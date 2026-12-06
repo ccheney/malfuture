@@ -587,14 +587,38 @@ export type NetCommandHandler = (
 export interface NetCommandAck {
   seq: number;
   status: 'applied' | 'rejected' | 'held' | 'sent' | 'unsent';
+  requestId?: string;
   reason?: string;
   have?: number;
   need?: number;
   missing?: string[];
+  deduplicated?: boolean;
 }
 
 /** How long a guest waits for the host's `cmd_ack` before it reports `sent`. */
-export const COMMAND_ACK_TIMEOUT_MS = 1_500;
+export const COMMAND_ACK_TIMEOUT_MS = 4_000;
+/** Bounded command outcome ring buffer kept for `getCommandStatus` and host `requestId` deduplication. */
+export const COMMAND_OUTCOME_HISTORY_SIZE = 200;
+
+function normalizeRequestId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const clean = raw.trim().slice(0, 64);
+  return clean || undefined;
+}
+
+export interface NetSessionDiagnostics {
+  stalled: boolean;
+  stallReason: string | null;
+  stalledPeer: string | null;
+  firstSnapshotReceived: boolean;
+  lastAuthoritativeUpdateAgeMs: number | null;
+  canCommand: boolean;
+  canReclaimSlot: boolean;
+  reconnecting: boolean;
+  reconnectState: 'idle' | 'reconnecting' | 'failed';
+  reconnectAttempts: number;
+  recoveryHint: string | null;
+}
 
 export interface BroadcastSnapshotOptions {
   force?: boolean;
@@ -933,7 +957,18 @@ export class NetSession {
   _introTimer: ReturnType<typeof setTimeout> | null;
   _introHeldCommands: Array<{ team: number; cmd: string; payload: Record<string, unknown>; peerId: string }>;
   /** Guest: commands sent with `ack: true` that the host has not answered yet (seq -> waiter). */
-  _pendingAcks: Map<number, { resolve: (ack: NetCommandAck) => void; timer: ReturnType<typeof setTimeout> }>;
+  _pendingAcks: Map<
+    number,
+    { resolve: (ack: NetCommandAck) => void; timer: ReturnType<typeof setTimeout>; requestId?: string }
+  >;
+  /** Bounded ring of recent command outcomes (seq -> ack), updated even if a late `cmd_ack` lands after timeout. */
+  _commandOutcomes: Map<number, NetCommandAck>;
+  /** Maps client `requestId` -> `seq` for `getCommandStatus(requestId)` lookups. */
+  _commandRequestIndex: Map<string, number>;
+  /** Host: bounded ring of `(team:requestId) -> ack` for idempotent command retries across stalls/reconnects. */
+  _hostRequestOutcomes: Map<string, NetCommandAck>;
+  /** Host: last wall-clock ms each peer acked a snapshot (for identifying stalled peers). */
+  _peerLastAckAt: Map<string, number>;
   _replayTxSeq: number;
   _replayRxBuffers: Map<string, ReplayRxBuffer>;
   /** The current match has ended (set by the app at game over; cleared at match start). */
@@ -1038,6 +1073,10 @@ export class NetSession {
     this._introTimer = null;
     this._introHeldCommands = [];
     this._pendingAcks = new Map();
+    this._commandOutcomes = new Map();
+    this._commandRequestIndex = new Map();
+    this._hostRequestOutcomes = new Map();
+    this._peerLastAckAt = new Map();
     this._replayTxSeq = 0;
     this._replayRxBuffers = new Map();
     this._matchOver = false;
@@ -1193,6 +1232,10 @@ export class NetSession {
               ? base.state
               : 'negotiating';
 
+    const peerCount =
+      typeof base.peerCount === 'number' && Number.isFinite(base.peerCount) ? base.peerCount : peers.length;
+    const diag = this.getSessionDiagnostics();
+
     return {
       ...base,
       role: this.role,
@@ -1201,10 +1244,113 @@ export class NetSession {
       localTeam: this.localTeam,
       isSpectatorHost: this.isSpectatorHost,
       inMatch: this.inMatch,
+      hostLost: this.isHostLost(),
+      peerCount,
       snapNegotiated,
       dataChannelOpenMs,
       connectionPhase,
+      stalled: diag.stalled,
+      stallReason: diag.stallReason,
+      stalledPeer: diag.stalledPeer,
+      firstSnapshotReceived: diag.firstSnapshotReceived,
+      lastAuthoritativeUpdateAgeMs: diag.lastAuthoritativeUpdateAgeMs,
+      canCommand: diag.canCommand,
+      canReclaimSlot: diag.canReclaimSlot,
+      reconnecting: diag.reconnecting,
+      reconnectState: diag.reconnectState,
+      reconnectAttempts: diag.reconnectAttempts,
+      recoveryHint: diag.recoveryHint,
       stats: { ...this.stats },
+    };
+  }
+
+  /**
+   * Authoritative connection, stall, and recovery diagnostics for HUD, `getNetStatus()`, and WebMCP.
+   */
+  getSessionDiagnostics(now = Date.now(), stallThresholdMs = 2_000): NetSessionDiagnostics {
+    const base = typeof this.room.getStatus === 'function' ? this.room.getStatus() : {};
+    const reconnecting = this.isReconnecting();
+    const reconnectState: 'idle' | 'reconnecting' | 'failed' = reconnecting
+      ? 'reconnecting'
+      : base.reconnectState === 'failed'
+        ? 'failed'
+        : 'idle';
+    const reconnectAttempts =
+      typeof base.reconnectAttempts === 'number' && Number.isFinite(base.reconnectAttempts)
+        ? base.reconnectAttempts
+        : 0;
+    const lastDisconnectReason =
+      typeof base.lastDisconnectReason === 'string' && base.lastDisconnectReason ? base.lastDisconnectReason : null;
+    const firstSnapshotReceived = this.role !== 'guest' || this.stats.snapshotsReceived > 0;
+    const lastSnapAt = this.stats.lastSnapshotAt || 0;
+    const age = this.role === 'guest' ? (lastSnapAt > 0 ? Math.max(0, Math.round(now - lastSnapAt)) : null) : 0;
+    const hostName =
+      this.lobbyState?.hostName || this.lobbyState?.slots?.[0]?.name || this.room.getPeers?.()[0]?.callsign || 'Host';
+
+    let stalled = false;
+    let stallReason: string | null = null;
+    let stalledPeer: string | null = null;
+    let recoveryHint: string | null = null;
+
+    if (this.role === 'guest') {
+      if (reconnecting) {
+        stalled = true;
+        stallReason = `Reconnecting to ${hostName} in room ${this.roomCode}${lastDisconnectReason ? ` (${lastDisconnectReason})` : ''}`;
+        stalledPeer = hostName;
+        recoveryHint = 'Automatic reconnect is in progress; wait for snapshot resync before issuing orders.';
+      } else if (this._hostLost) {
+        stalled = true;
+        stallReason = `Disconnected from ${hostName}${lastDisconnectReason ? ` (${lastDisconnectReason})` : ''}`;
+        stalledPeer = hostName;
+        recoveryHint = this._matchRejected
+          ? 'Match rejected rejoin (seat unavailable).'
+          : 'Call reconnect_session or click RECONNECT in the HUD to rejoin and reclaim your seat.';
+      } else if (this.inMatch && !firstSnapshotReceived) {
+        stallReason = `Waiting for first authoritative match snapshot from ${hostName}`;
+        stalledPeer = hostName;
+      } else if (this.inMatch && age !== null && age > stallThresholdMs) {
+        stalled = true;
+        stallReason = `No authoritative snapshot from ${hostName} for ${(age / 1000).toFixed(1)}s (host tab may be throttled or link congested)`;
+        stalledPeer = hostName;
+        recoveryHint = 'Wait for host snapshots to resume or call reconnect_session if the stall persists.';
+      }
+    } else if (this.role === 'host' && this.inMatch) {
+      // Surface any connected guest whose snapshot ack is lagging behind the ack window
+      const lagging: string[] = [];
+      for (const p of this.room.getPeers()) {
+        if (!p?.peerId || this._rejectedMidMatchPeers.has(p.peerId)) continue;
+        const lastAckAt = this._peerLastAckAt.get(p.peerId) || 0;
+        if (lastAckAt > 0 && now - lastAckAt > Math.max(stallThresholdMs * 2, 4_000)) {
+          const slotIdx = this._peerToSlot.get(p.peerId);
+          const name = (slotIdx != null ? this.lobbyState?.slots?.[slotIdx]?.name : null) || p.callsign || p.peerId;
+          lagging.push(name);
+        }
+      }
+      if (lagging.length > 0) {
+        stalledPeer = lagging.join(', ');
+        stallReason = `Guest ack lagging: ${stalledPeer}`;
+      }
+    }
+
+    const canCommand =
+      !this.isSpectatorHost &&
+      this.localTeam >= 0 &&
+      (this.role !== 'guest' || (this.inMatch && !this._hostLost && !reconnecting && firstSnapshotReceived));
+    const canReclaimSlot =
+      this.role === 'guest' && Boolean(this.roomCode) && !this._matchRejected && (this.inMatch || this._hostLost);
+
+    return {
+      stalled,
+      stallReason,
+      stalledPeer,
+      firstSnapshotReceived,
+      lastAuthoritativeUpdateAgeMs: age,
+      canCommand,
+      canReclaimSlot,
+      reconnecting,
+      reconnectState,
+      reconnectAttempts,
+      recoveryHint,
     };
   }
 
@@ -1361,6 +1507,10 @@ export class NetSession {
     this._hostLost = false;
     this._matchRejected = false;
     this._settlePendingAcks();
+    this._commandOutcomes.clear();
+    this._commandRequestIndex.clear();
+    this._hostRequestOutcomes.clear();
+    this._peerLastAckAt.clear();
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
@@ -2164,6 +2314,8 @@ export class NetSession {
     this.localTeam = this.isSpectatorHost ? -1 : 0;
     this._disconnectedMatchSeats.clear();
     this._rejectedMidMatchPeers.clear();
+    this._hostRequestOutcomes.clear();
+    this._peerLastAckAt.clear();
     this._resetReplayDelivery();
     this._resetMatchEnd();
     this._lastEventSeq = 0;
@@ -2403,63 +2555,157 @@ export class NetSession {
     return true;
   }
 
+  _recordCommandOutcome(ack: NetCommandAck): void {
+    if (ack.seq > 0) {
+      this._commandOutcomes.set(ack.seq, { ...ack });
+      while (this._commandOutcomes.size > COMMAND_OUTCOME_HISTORY_SIZE) {
+        const oldest = this._commandOutcomes.keys().next().value;
+        if (oldest === undefined) break;
+        this._commandOutcomes.delete(oldest);
+      }
+    }
+    if (ack.requestId && ack.seq > 0) {
+      this._commandRequestIndex.set(ack.requestId, ack.seq);
+      while (this._commandRequestIndex.size > COMMAND_OUTCOME_HISTORY_SIZE) {
+        const oldest = this._commandRequestIndex.keys().next().value;
+        if (oldest === undefined) break;
+        this._commandRequestIndex.delete(oldest);
+      }
+    }
+  }
+
+  _recordHostRequestOutcome(team: number, requestId: string, ack: NetCommandAck): void {
+    const key = `${team}:${requestId}`;
+    this._hostRequestOutcomes.set(key, { ...ack, requestId });
+    while (this._hostRequestOutcomes.size > COMMAND_OUTCOME_HISTORY_SIZE) {
+      const oldest = this._hostRequestOutcomes.keys().next().value;
+      if (oldest === undefined) break;
+      this._hostRequestOutcomes.delete(oldest);
+    }
+  }
+
   /**
-   * Send a command and learn what happened to it (#167).
-   * - Guest: sends `{ t: 'cmd', ..., seq, ack: true }` and resolves with the host's `cmd_ack`, or
-   *   `sent` after `timeoutMs` (older hosts never answer), or on `leave()` / host loss.
+   * Look up the latest known outcome of a command by its numeric `commandId` (`seq`) or string `requestId`.
+   * Captures late host `cmd_ack` answers that landed after the initial await timeout.
+   */
+  getCommandStatus(commandIdOrRequestId: number | string): NetCommandAck | null {
+    let seq: number | undefined;
+    if (typeof commandIdOrRequestId === 'number' && Number.isInteger(commandIdOrRequestId)) {
+      seq = commandIdOrRequestId;
+    } else if (typeof commandIdOrRequestId === 'string') {
+      const clean = normalizeRequestId(commandIdOrRequestId);
+      if (clean) seq = this._commandRequestIndex.get(clean);
+    }
+    if (seq === undefined) return null;
+    const found = this._commandOutcomes.get(seq);
+    return found ? { ...found } : null;
+  }
+
+  /**
+   * Send a command and learn what happened to it (#167, #299, #300).
+   * - Guest: sends `{ t: 'cmd', ..., seq, ack: true, requestId? }` and resolves with the host's `cmd_ack`, or
+   *   `sent` after `timeoutMs` (older hosts never answer), or on `leave()` / host loss. Late host answers are
+   *   still recorded for `getCommandStatus(seq | requestId)`.
    * - Host / Offline: runs it through `onCommand` (or the intro hold) and resolves at once.
    * The pending map lives here only: no sim, save, snapshot or replay state is involved.
    */
   sendCommandAwaitAck(
     cmd: NetCommandName | string,
     payload: Record<string, unknown> = {},
-    { timeoutMs = COMMAND_ACK_TIMEOUT_MS }: { timeoutMs?: number } = {}
+    { timeoutMs = COMMAND_ACK_TIMEOUT_MS, requestId }: { timeoutMs?: number; requestId?: string } = {}
   ): Promise<NetCommandAck> {
+    const cleanReqId = normalizeRequestId(requestId);
     if (this.isSpectatorHost || this.localTeam < 0 || !SUPPORTED_COMMANDS.has(cmd)) {
-      return Promise.resolve({ seq: 0, status: 'rejected', reason: 'REJECTED' });
+      return Promise.resolve({
+        seq: 0,
+        status: 'rejected',
+        reason: !SUPPORTED_COMMANDS.has(cmd) ? 'UNSUPPORTED_COMMAND' : 'NO_SEAT',
+        ...(cleanReqId ? { requestId: cleanReqId } : {}),
+      });
     }
     const seq = ++this._cmdSeq;
     if (this.role !== 'guest') {
+      if (cleanReqId) {
+        const cached = this._hostRequestOutcomes.get(`${this.localTeam}:${cleanReqId}`);
+        if (cached) {
+          const dup: NetCommandAck = { ...cached, seq, deduplicated: true };
+          this._recordCommandOutcome(dup);
+          return Promise.resolve(dup);
+        }
+      }
       this.stats.commandsSent++;
       if (this._isIntroHoldActive()) {
         this._holdIntroCommand(this.localTeam, cmd, payload || {}, this.localPeerId);
-        return Promise.resolve({ seq, status: 'held' });
+        const heldAck: NetCommandAck = { seq, status: 'held', ...(cleanReqId ? { requestId: cleanReqId } : {}) };
+        this._recordCommandOutcome(heldAck);
+        if (cleanReqId) this._recordHostRequestOutcome(this.localTeam, cleanReqId, heldAck);
+        return Promise.resolve(heldAck);
       }
-      const ack = commandResultToAck(seq, this.onCommand(this.localTeam, cmd, payload || {}, this.localPeerId));
-      return Promise.resolve(ack || { seq, status: 'applied' });
+      const rawAck = commandResultToAck(seq, this.onCommand(this.localTeam, cmd, payload || {}, this.localPeerId));
+      const finalAck: NetCommandAck = {
+        ...(rawAck || { seq, status: 'applied' }),
+        ...(cleanReqId ? { requestId: cleanReqId } : {}),
+      };
+      this._recordCommandOutcome(finalAck);
+      if (cleanReqId) this._recordHostRequestOutcome(this.localTeam, cleanReqId, finalAck);
+      return Promise.resolve(finalAck);
     }
-    if (this._hostLost) return Promise.resolve({ seq, status: 'unsent', reason: 'DISCONNECTED' });
+    if (this._hostLost) {
+      const unsent: NetCommandAck = {
+        seq,
+        status: 'unsent',
+        reason: 'DISCONNECTED',
+        ...(cleanReqId ? { requestId: cleanReqId } : {}),
+      };
+      this._recordCommandOutcome(unsent);
+      return Promise.resolve(unsent);
+    }
     return new Promise<NetCommandAck>((resolve) => {
+      const pendingAck: NetCommandAck = {
+        seq,
+        status: 'sent',
+        ...(cleanReqId ? { requestId: cleanReqId } : {}),
+      };
+      this._recordCommandOutcome(pendingAck);
       const timer = setTimeout(
         () => {
           this._pendingAcks.delete(seq);
-          resolve({ seq, status: 'sent' });
+          resolve({ ...pendingAck });
         },
         Math.max(1, Number(timeoutMs) || COMMAND_ACK_TIMEOUT_MS)
       );
       (timer as { unref?: () => void }).unref?.();
       // Registered before sending: a fast (or in-memory) host may answer inside sendToHost.
-      this._pendingAcks.set(seq, { resolve, timer });
-      const packet = { t: 'cmd', cmd, payload: payload || {}, seq, ack: true };
+      this._pendingAcks.set(seq, { resolve, timer, requestId: cleanReqId });
+      const packet: Record<string, unknown> = { t: 'cmd', cmd, payload: payload || {}, seq, ack: true };
+      if (cleanReqId) packet.requestId = cleanReqId;
       if (this.room.sendToHost(packet)) {
         this.stats.commandsSent++;
       } else {
-        this._settleAck({ seq, status: 'unsent' });
+        this._settleAck({
+          seq,
+          status: 'unsent',
+          ...(cleanReqId ? { requestId: cleanReqId } : {}),
+        });
       }
     });
   }
 
   _settleAck(ack: NetCommandAck): void {
     const waiter = this._pendingAcks.get(ack.seq);
+    const enriched: NetCommandAck = waiter?.requestId && !ack.requestId ? { ...ack, requestId: waiter.requestId } : ack;
+    this._recordCommandOutcome(enriched);
     if (!waiter) return;
     this._pendingAcks.delete(ack.seq);
     clearTimeout(waiter.timer);
-    waiter.resolve(ack);
+    waiter.resolve(enriched);
   }
 
   /** Resolve every unanswered command as `sent` (the session is leaving or lost its host). */
   _settlePendingAcks(): void {
-    for (const seq of [...this._pendingAcks.keys()]) this._settleAck({ seq, status: 'sent' });
+    for (const [seq, waiter] of [...this._pendingAcks.entries()]) {
+      this._settleAck({ seq, status: 'sent', ...(waiter.requestId ? { requestId: waiter.requestId } : {}) });
+    }
   }
 
   /**
@@ -2985,6 +3231,7 @@ export class NetSession {
     }
     const ackSeq = typeof msg.netSeq === 'number' && Number.isFinite(msg.netSeq) ? Math.floor(msg.netSeq) : 0;
     if (ackSeq > 0) {
+      this._peerLastAckAt.set(peerId, Date.now());
       const prev = this._peerAckedNetSeq.get(peerId) || 0;
       if (ackSeq > prev) this._peerAckedNetSeq.set(peerId, ackSeq);
       const msgEv =
@@ -3035,8 +3282,10 @@ export class NetSession {
 
     if (this.inMatch) {
       // Check whether this peer is reclaiming a disconnected human seat (either auto-reconnect
-      // keeping the same peerId, or a manual rejoin matching the disconnected commander's callsign).
+      // keeping the same peerId, a manual rejoin matching the disconnected commander's callsign,
+      // OR a fast reload/rejoin arriving before the host's 25s peer timeout drops the old handle).
       let reclaimed: DisconnectedMatchSeat | null = null;
+      let replacedOldPeerId: string | null = null;
       for (const seat of this._disconnectedMatchSeats.values()) {
         if (seat.prevPeerId === peerId) {
           reclaimed = seat;
@@ -3052,8 +3301,47 @@ export class NetSession {
           }
         }
       }
+      if (!reclaimed) {
+        // Check active human slots: either same peerId re-handshaking, or same callsign reloading
+        // before the old dead DataChannel timed out on the host.
+        const minIdx = this._minGuestSlotIndex();
+        const lower = cleanName.toLowerCase();
+        for (let i = minIdx; i < this.lobbyState.slots.length; i++) {
+          const slot = this.lobbyState.slots[i];
+          if (!slot || slot.type !== 'human') continue;
+          if (slot.peerId === peerId) {
+            reclaimed = { slotIndex: slot.slotIndex, name: slot.name, prevPeerId: peerId, disconnectedAt: Date.now() };
+            break;
+          }
+          if (slot.name.toLowerCase() === lower) {
+            const prevPid = slot.peerId;
+            // Allow same-callsign takeover when the old peer is gone or belongs to a reloaded session.
+            reclaimed = {
+              slotIndex: slot.slotIndex,
+              name: slot.name,
+              prevPeerId: prevPid || peerId,
+              disconnectedAt: Date.now(),
+            };
+            if (prevPid && prevPid !== peerId) {
+              replacedOldPeerId = prevPid;
+            }
+            break;
+          }
+        }
+      }
 
       if (reclaimed && this._lastMatchStartWire) {
+        if (replacedOldPeerId) {
+          this._peerToSlot.delete(replacedOldPeerId);
+          this._peerAckedNetSeq.delete(replacedOldPeerId);
+          this._peerAckedEventSeq.delete(replacedOldPeerId);
+          this._peerNeedsKeyframe.delete(replacedOldPeerId);
+          this._peerKeyframeEventFloor.delete(replacedOldPeerId);
+          this._peerLastKeyframeSeq.delete(replacedOldPeerId);
+          this._peerLastKeyframeSentAt.delete(replacedOldPeerId);
+          this._peerLastAckAt.delete(replacedOldPeerId);
+          this.room.disconnectPeer?.(replacedOldPeerId, 'superseded_by_rejoin');
+        }
         this._disconnectedMatchSeats.delete(reclaimed.slotIndex);
         this._rejectedMidMatchPeers.delete(peerId);
         const slot = this.lobbyState.slots[reclaimed.slotIndex];
@@ -3216,24 +3504,62 @@ export class NetSession {
   }
 
   _handleGuestCommand(peerId: string, msg: Record<string, unknown>): void {
-    if (!this.inMatch) return;
+    // Only guests that ask (`ack: true`) get an answer; older guests never send the flag.
+    const seq = msg.ack === true && Number.isInteger(msg.seq) && (msg.seq as number) > 0 ? (msg.seq as number) : 0;
+    const requestId = normalizeRequestId(msg.requestId);
+    const sendReject = (reason: string) => {
+      if (seq) {
+        this.room.send(peerId, {
+          t: 'cmd_ack',
+          seq,
+          status: 'rejected',
+          reason,
+          ...(requestId ? { requestId } : {}),
+        });
+      }
+    };
+
+    if (!this.inMatch) {
+      sendReject('NOT_IN_MATCH');
+      return;
+    }
     const cmd = msg.cmd;
-    if (typeof cmd !== 'string' || !SUPPORTED_COMMANDS.has(cmd)) return;
+    if (typeof cmd !== 'string' || !SUPPORTED_COMMANDS.has(cmd)) {
+      sendReject('UNSUPPORTED_COMMAND');
+      return;
+    }
 
     const slotIndex = this._peerToSlot.get(peerId);
-    if (slotIndex == null || slotIndex < this._minGuestSlotIndex()) return;
+    if (slotIndex == null || slotIndex < this._minGuestSlotIndex()) {
+      sendReject('NO_SEAT');
+      return;
+    }
+
+    if (requestId) {
+      const cached = this._hostRequestOutcomes.get(`${slotIndex}:${requestId}`);
+      if (cached) {
+        if (seq) {
+          this.room.send(peerId, { t: 'cmd_ack', ...cached, seq, requestId, deduplicated: true });
+        }
+        return;
+      }
+    }
 
     this.stats.commandsReceived++;
     const payload = msg.payload && typeof msg.payload === 'object' ? (msg.payload as Record<string, unknown>) : {};
-    // Only guests that ask (`ack: true`) get an answer; older guests never send the flag.
-    const seq = msg.ack === true && Number.isInteger(msg.seq) && (msg.seq as number) > 0 ? (msg.seq as number) : 0;
     if (this._isIntroHoldActive()) {
       this._holdIntroCommand(slotIndex, cmd, payload, peerId);
-      if (seq) this.room.send(peerId, { t: 'cmd_ack', seq, status: 'held' });
+      const heldAck: NetCommandAck = { seq, status: 'held', ...(requestId ? { requestId } : {}) };
+      if (requestId) this._recordHostRequestOutcome(slotIndex, requestId, heldAck);
+      if (seq) this.room.send(peerId, { t: 'cmd_ack', ...heldAck });
       return;
     }
     const ack = commandResultToAck(seq, this.onCommand(slotIndex, cmd as NetCommandName, payload, peerId));
-    if (seq && ack) this.room.send(peerId, { t: 'cmd_ack', ...ack });
+    if (ack) {
+      const stamped: NetCommandAck = requestId ? { ...ack, requestId } : ack;
+      if (requestId) this._recordHostRequestOutcome(slotIndex, requestId, stamped);
+      if (seq) this.room.send(peerId, { t: 'cmd_ack', ...stamped });
+    }
   }
 
   _handleGuestIntroReady(peerId: string): void {
@@ -3252,6 +3578,7 @@ export class NetSession {
     this._peerKeyframeEventFloor.delete(peerId);
     this._peerLastKeyframeSeq.delete(peerId);
     this._peerLastKeyframeSentAt.delete(peerId);
+    this._peerLastAckAt.delete(peerId);
     const slotIndex = this._peerToSlot.get(peerId);
     this._peerToSlot.delete(peerId);
     if (slotIndex == null || !this.lobbyState) return;
@@ -3390,6 +3717,38 @@ export class NetSession {
         this._hostLost = false;
         this._matchRejected = false;
         this.room.setInMatch?.(true);
+        // Reconstruct lobbyState when joining directly into a running match (e.g. after a reload)
+        // so roster/host metadata stays populated instead of null (#300).
+        if (!this.lobbyState && incomingCfg && Array.isArray(incomingCfg.slots)) {
+          this.lobbyState = {
+            mapgenVersion: this.mapgenVersion,
+            roomCode: typeof msg.roomCode === 'string' && msg.roomCode ? msg.roomCode : this.roomCode,
+            mapId: incomingCfg.mapId || incomingCfg.map || 'rustbasin',
+            procedural: makeDefaultProcedural((incomingCfg.procedural || {}) as unknown as Record<string, unknown>),
+            mutators: makeDefaultMutators((incomingCfg.mutators || {}) as unknown as Record<string, unknown>),
+            startingCredits: Number(incomingCfg.startingCredits) || 3000,
+            gameMode: normalizeGameModeId(incomingCfg.gameMode),
+            siegeConfig: incomingCfg.siegeConfig ?? null,
+            monolithSiegeConfig: incomingCfg.monolithSiegeConfig ?? null,
+            superweaponConfig: incomingCfg.superweaponConfig ?? null,
+            nomadicConfig: incomingCfg.nomadicConfig ?? null,
+            gauntletConfig: incomingCfg.gauntletConfig ?? null,
+            isSpectatorHost: Boolean(msg.isSpectatorHost),
+            hostName: incomingCfg.slots[0]?.name || 'Host',
+            slots: incomingCfg.slots.map((s, idx) => ({
+              slotIndex: s.slotIndex ?? idx,
+              type: s.type === 'human' ? 'human' : 'ai',
+              peerId: s.peerId ?? null,
+              name: s.name || `Player ${idx + 1}`,
+              faction: s.faction || DEFAULT_SLOT_FACTIONS[idx % DEFAULT_SLOT_FACTIONS.length],
+              allianceTeam: s.allianceTeam ?? idx + 1,
+              ...(s.siegeRole ? { siegeRole: s.siegeRole } : {}),
+              aiDifficulty: s.aiDifficulty || s.difficulty || 'normal',
+              ready: true,
+              colorIndex: s.colorIndex ?? idx,
+            })),
+          };
+        }
         this._resetReplayDelivery();
         this._resetMatchEnd();
         this._lastAppliedNetSeq = 0;
@@ -3603,16 +3962,25 @@ export class NetSession {
 
       case 'cmd_ack': {
         const seq = Number(msg.seq);
-        if (!Number.isInteger(seq) || !this._pendingAcks.has(seq)) return;
+        if (!Number.isInteger(seq) || seq <= 0) return;
         const status =
           msg.status === 'applied' || msg.status === 'rejected' || msg.status === 'held' ? msg.status : null;
         if (!status) return;
         const ack: NetCommandAck = { seq, status };
+        const reqId = normalizeRequestId(msg.requestId);
+        if (reqId) ack.requestId = reqId;
         if (typeof msg.reason === 'string') ack.reason = msg.reason.slice(0, 40);
         if (Number.isFinite(msg.have)) ack.have = Number(msg.have);
         if (Number.isFinite(msg.need)) ack.need = Number(msg.need);
         if (Array.isArray(msg.missing)) ack.missing = msg.missing.slice(0, 8).map((m) => String(m).slice(0, 40));
-        this._settleAck(ack);
+        if (msg.deduplicated === true) ack.deduplicated = true;
+        // Always record the outcome (even if the await timed out earlier) so `getCommandStatus` sees it.
+        if (this._pendingAcks.has(seq)) {
+          this._settleAck(ack);
+        } else if (this._commandOutcomes.has(seq) || (reqId && this._commandRequestIndex.has(reqId))) {
+          const prev = this._commandOutcomes.get(seq);
+          this._recordCommandOutcome(prev?.requestId && !ack.requestId ? { ...ack, requestId: prev.requestId } : ack);
+        }
         break;
       }
 
@@ -3679,6 +4047,10 @@ export class NetSession {
     if (this.role !== 'guest') return;
     this._hostLost = true;
     this._settlePendingAcks();
+    this._commandOutcomes.clear();
+    this._commandRequestIndex.clear();
+    this._hostRequestOutcomes.clear();
+    this._peerLastAckAt.clear();
     const msg = reason || 'Host disconnected';
     this.postSystemChat(`Connection lost: ${msg}`);
     this.onHostDisconnected(msg);

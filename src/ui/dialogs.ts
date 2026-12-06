@@ -2607,9 +2607,42 @@ export class DialogsController {
         this.onToggleChatTranslation(showTranslated);
       },
       onToggleReady: () => {
-        const mySlot = this.mpState.slots[this.mpState.localTeam];
+        // Flush any uncommitted live callsign edit first so the blur/change does not race the ready toggle (#297).
+        if (this.mpCallsignLiveInput && this.mpCallsignLiveInput.value.trim()) {
+          const clean = this.mpCallsignLiveInput.value.trim().slice(0, 18);
+          try {
+            localStorage.setItem('malfuture_callsign', clean);
+          } catch {}
+        }
+        let mySlot = this.mpState.localTeam >= 0 ? this.mpState.slots[this.mpState.localTeam] : undefined;
+        if ((!mySlot || mySlot.type !== 'human') && this.mpState.localPeerId) {
+          mySlot = this.mpState.slots.find((s) => s && s.type === 'human' && s.peerId === this.mpState.localPeerId);
+        }
         if (!mySlot || mySlot.type !== 'human') return;
-        this.onMultiplayerMySlotChange({ ready: !mySlot.ready });
+        const nextReady = !mySlot.ready;
+        // Optimistically reflect toggled ready state immediately while host confirms (#297).
+        mySlot.ready = nextReady;
+        this.frontRoom?.syncRoomChrome({
+          isOnline: this.mpState.role === 'host' || this.mpState.role === 'guest',
+          isHost: this.mpState.role === 'host',
+          isGuest: this.mpState.role === 'guest',
+          roomCode: this.mpState.roomCode,
+          peerCount: this.mpState.peerCount,
+          humanCount: this.mpState.slots.filter((s) => s.type === 'human').length,
+          maxSlots: this.mpState.slots.filter((s) => s.type !== 'closed').length || 2,
+          rttMs: this.mpState.rttMs,
+          connectionPhase: this.mpState.connectionPhase,
+          trackerConnectedCount: this.mpState.trackerConnectedCount,
+          trackerTotalCount: this.mpState.trackerTotalCount,
+          snapNegotiated: this.mpState.snapNegotiated,
+          dataChannelOpenMs: this.mpState.dataChannelOpenMs,
+          publicMode: this.mpState.publicMode,
+          publicListed: this.mpState.publicListed,
+          isSpectatorHost: Boolean(this.mpState.isSpectatorHost),
+          localTeam: mySlot.slotIndex,
+          slots: this.mpState.slots,
+        });
+        this.onMultiplayerMySlotChange({ ready: nextReady });
       },
       onLaunchMatch: () => this.onMultiplayerLaunch(this.getSkirmishOptions()),
       onUiClick: () => this.onUiClick(),
@@ -3783,16 +3816,31 @@ export class DialogsController {
       const clean = commitCallsign(mpCallsignInput.value, { normalizeInput: true });
       mpCallsignInput.value = clean;
     });
+    mpCallsignInput?.addEventListener('blur', () => {
+      const clean = commitCallsign(mpCallsignInput.value, { normalizeInput: true });
+      mpCallsignInput.value = clean;
+    });
 
     const mpCallsignLiveInput = this.mpCallsignLiveInput;
     mpCallsignLiveInput?.addEventListener('input', () => {
       const val = mpCallsignLiveInput.value;
+      const trimmed = val.trim().slice(0, 18);
+      if (trimmed) {
+        saveCallsign(trimmed);
+        if (this.mpCallsignInput && this.mpCallsignInput !== document.activeElement) {
+          this.mpCallsignInput.value = trimmed;
+        }
+      }
       if (liveCallsignTimer !== null) clearTimeout(liveCallsignTimer);
       liveCallsignTimer = setTimeout(() => {
         if (val.trim()) commitCallsign(val, { normalizeInput: false, sendLive: true });
       }, 220);
     });
     mpCallsignLiveInput?.addEventListener('change', () => {
+      if (liveCallsignTimer !== null) clearTimeout(liveCallsignTimer);
+      commitCallsign(mpCallsignLiveInput.value, { normalizeInput: true, sendLive: true });
+    });
+    mpCallsignLiveInput?.addEventListener('blur', () => {
       if (liveCallsignTimer !== null) clearTimeout(liveCallsignTimer);
       commitCallsign(mpCallsignLiveInput.value, { normalizeInput: true, sendLive: true });
     });
@@ -4185,6 +4233,25 @@ export class DialogsController {
     if (this.autosaveBanner) {
       this.autosaveBanner.hidden = isMp || (!this._autosaveSummary && !this._autosaveNotice);
     }
+  }
+
+  setWebMcpStatus(opts: { enabled: boolean; available: boolean; source: string }): void {
+    this.frontRoom?.setWebMcpStatus(opts);
+  }
+
+  setCallsign(name: string): string {
+    const clean =
+      String(name || '')
+        .trim()
+        .slice(0, 18) || 'Commander';
+    try {
+      localStorage.setItem('malfuture_callsign', clean);
+    } catch {
+      // Ignore storage failures
+    }
+    if (this.mpCallsignInput) this.mpCallsignInput.value = clean;
+    if (this.mpCallsignLiveInput) this.mpCallsignLiveInput.value = clean;
+    return clean;
   }
 
   openMultiplayerJoin(code = ''): void {

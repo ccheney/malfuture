@@ -32,6 +32,8 @@ export const DEFAULT_ICE_SERVERS: readonly RTCIceServer[] = Object.freeze([
 export const MAX_GUEST_PEERS = 5; // Host + 5 Guests = 6 Players
 export const PING_INTERVAL_MS = 2000;
 export const PEER_TIMEOUT_MS = 25000;
+/** Extra timeout grace during initial 3D scene load after entering a match (prevents multi-tab launch timeouts). */
+export const MATCH_LOAD_GRACE_MS = 35000;
 export const SNAPSHOT_BACKPRESSURE_BYTES = 64 * 1024;
 export const REPLAY_BACKPRESSURE_BYTES = 256 * 1024;
 export const CHANNEL_MAX_BUFFERED_BYTES = 1024 * 1024;
@@ -39,7 +41,8 @@ const CHUNK_THRESHOLD_CHARS = 16384;
 const MANUAL_ICE_TIMEOUT_MS = 2500;
 const TRACKER_ICE_TIMEOUT_MS = 2200;
 const TRACKER_OFFER_TTL_MS = 90000;
-const DEFAULT_RECONNECT_TIMEOUT_MS = 15000;
+const DEFAULT_RECONNECT_TIMEOUT_MS = 25000;
+const RECONNECT_TRACKER_RETRY_MS = 5000;
 const BACKPRESSURE_ERROR_THROTTLE_MS = 5000;
 
 export interface SendFrameOptions {
@@ -113,6 +116,10 @@ export interface P2PRoomStatus {
   rttMs: number | null;
   snapNegotiated: boolean;
   dataChannelOpenMs: number | null;
+  reconnecting: boolean;
+  reconnectState: 'idle' | 'reconnecting' | 'failed';
+  reconnectAttempts: number;
+  lastDisconnectReason: string | null;
 }
 
 export interface DataChannelLike {
@@ -557,7 +564,12 @@ export class P2PRoom {
   private _manualClose: boolean;
   private _reconnecting: boolean;
   private _reconnectAttempted: boolean;
+  private _reconnectState: 'idle' | 'reconnecting' | 'failed';
+  private _reconnectAttempts: number;
+  private _lastDisconnectReason: string | null;
   private _reconnectTimer: ReturnType<typeof setTimeout> | null;
+  private _reconnectAnnounceTimer: ReturnType<typeof setInterval> | null;
+  private _matchLoadGraceUntil: number;
   private _joinEnableTrackers: boolean;
   private _peers: Map<string, PeerRecord>;
   private _pendingTrackerOffers: Map<string, PendingOfferRecord>;
@@ -619,7 +631,12 @@ export class P2PRoom {
     this._manualClose = false;
     this._reconnecting = false;
     this._reconnectAttempted = false;
+    this._reconnectState = 'idle';
+    this._reconnectAttempts = 0;
+    this._lastDisconnectReason = null;
     this._reconnectTimer = null;
+    this._reconnectAnnounceTimer = null;
+    this._matchLoadGraceUntil = 0;
     this._joinEnableTrackers = true;
 
     // Active & pending WebRTC state
@@ -642,7 +659,19 @@ export class P2PRoom {
   }
 
   setInMatch(inMatch: boolean): void {
-    this.inMatch = Boolean(inMatch);
+    const next = Boolean(inMatch);
+    if (next && !this.inMatch) {
+      const now = Date.now();
+      this._matchLoadGraceUntil = now + MATCH_LOAD_GRACE_MS;
+      for (const peer of this._peers.values()) {
+        if (peer.open && peer.lastSeen < now) {
+          peer.lastSeen = now;
+        }
+      }
+    } else if (!next) {
+      this._matchLoadGraceUntil = 0;
+    }
+    this.inMatch = next;
   }
 
   setMaxPeers(n: number): void {
@@ -662,6 +691,10 @@ export class P2PRoom {
     this.inMatch = false;
     this._reconnecting = false;
     this._reconnectAttempted = false;
+    this._reconnectState = 'idle';
+    this._reconnectAttempts = 0;
+    this._lastDisconnectReason = null;
+    this._matchLoadGraceUntil = 0;
     const epoch = ++this._sessionEpoch;
 
     const requestedCode = opts.roomCode ? normalizeRoomCode(opts.roomCode) : generateRoomCode();
@@ -710,6 +743,10 @@ export class P2PRoom {
     this.inMatch = false;
     this._reconnecting = false;
     this._reconnectAttempted = false;
+    this._reconnectState = 'idle';
+    this._reconnectAttempts = 0;
+    this._lastDisconnectReason = null;
+    this._matchLoadGraceUntil = 0;
     this._joinEnableTrackers = opts.enableTrackers !== false;
     const epoch = ++this._sessionEpoch;
 
@@ -963,6 +1000,10 @@ export class P2PRoom {
       rttMs: this.getRttMs(),
       snapNegotiated,
       dataChannelOpenMs,
+      reconnecting: this._reconnecting,
+      reconnectState: this._reconnectState,
+      reconnectAttempts: this._reconnectAttempts,
+      lastDisconnectReason: this._lastDisconnectReason,
     };
   }
 
@@ -1155,12 +1196,20 @@ export class P2PRoom {
     this._manualClose = true;
     this._reconnecting = false;
     this._reconnectAttempted = false;
+    this._reconnectState = 'idle';
+    this._reconnectAttempts = 0;
+    this._lastDisconnectReason = null;
+    this._matchLoadGraceUntil = 0;
     this.inMatch = false;
     this._sessionEpoch++;
 
     if (this._reconnectTimer) {
       clearTimeout(this._reconnectTimer);
       this._reconnectTimer = null;
+    }
+    if (this._reconnectAnnounceTimer) {
+      clearInterval(this._reconnectAnnounceTimer);
+      this._reconnectAnnounceTimer = null;
     }
     if (this._pingTimer) {
       clearInterval(this._pingTimer);
@@ -1293,7 +1342,12 @@ export class P2PRoom {
       if (this.role === 'host') {
         if (msg.sig === 'bc_join') {
           const guestId = msg.from;
-          if (!guestId || this._peers.has(guestId)) return;
+          if (!guestId) return;
+          const existing = this._peers.get(guestId);
+          if (existing) {
+            if (!this._canSupersedeStalePeer(existing)) return;
+            this._supersedeStalePeer(guestId, 'reconnecting_peer');
+          }
           if (this._activeOrConnectingPeerCount() >= this.maxPeers) return;
 
           const offerCreatedAt = Date.now();
@@ -1676,7 +1730,11 @@ export class P2PRoom {
       // - Guest only answers Host offers (`H:...`)
       if (this.role === 'host') {
         if (!offerId.startsWith('G:')) return;
-        if (this._peers.has(remotePeerId)) return;
+        const existing = this._peers.get(remotePeerId);
+        if (existing) {
+          if (!this._canSupersedeStalePeer(existing)) return;
+          this._supersedeStalePeer(remotePeerId, 'reconnecting_peer');
+        }
         if (this._activeOrConnectingPeerCount() >= this.maxPeers) return;
       } else if (this.role === 'guest') {
         if (!offerId.startsWith('H:')) return;
@@ -1985,9 +2043,14 @@ export class P2PRoom {
       if (this.role === 'guest') {
         this.state = 'connected';
         this._reconnecting = false;
+        this._reconnectState = 'idle';
         if (this._reconnectTimer) {
           clearTimeout(this._reconnectTimer);
           this._reconnectTimer = null;
+        }
+        if (this._reconnectAnnounceTimer) {
+          clearInterval(this._reconnectAnnounceTimer);
+          this._reconnectAnnounceTimer = null;
         }
         if (this._bcJoinTimer) {
           clearInterval(this._bcJoinTimer);
@@ -2260,15 +2323,19 @@ export class P2PRoom {
       }
 
       const timedOut: string[] = [];
+      const inLoadGrace = this.inMatch && this._matchLoadGraceUntil > 0 && now < this._matchLoadGraceUntil;
+      const effectivePeerTimeoutMs = inLoadGrace
+        ? Math.max(this.peerTimeoutMs, MATCH_LOAD_GRACE_MS)
+        : this.peerTimeoutMs;
       for (const peer of this._peers.values()) {
         if (!peer.open) {
-          // Drop half-open peer connections stuck > 15s
-          if (now - peer.connectedAt > Math.max(this.peerTimeoutMs, 15000)) {
+          // Drop half-open peer connections stuck > 15s (or peerTimeoutMs)
+          if (now - peer.connectedAt > Math.max(effectivePeerTimeoutMs, 15000)) {
             timedOut.push(peer.peerId);
           }
           continue;
         }
-        if (now - peer.lastSeen > this.peerTimeoutMs) {
+        if (now - peer.lastSeen > effectivePeerTimeoutMs) {
           timedOut.push(peer.peerId);
           continue;
         }
@@ -2332,10 +2399,34 @@ export class P2PRoom {
     this._bcJoinTimer = setInterval(sendJoin, 500);
   }
 
+  /**
+   * True when an existing peer entry on the host is stale/closed and safe to supersede
+   * when that same peerId sends a fresh reconnect handshake before `peerTimeoutMs` expires.
+   */
+  _canSupersedeStalePeer(peer: PeerRecord): boolean {
+    if (!peer.open || !peer.dc || peer.dc.readyState !== 'open') return true;
+    const staleThreshold = Math.max(this.pingIntervalMs * 2, 4000);
+    return Date.now() - peer.lastSeen > staleThreshold;
+  }
+
+  _supersedeStalePeer(peerId: string, reason: string): void {
+    const existing = this._peers.get(peerId);
+    if (!existing) return;
+    this._peers.delete(peerId);
+    this._disposePeerHandles(existing);
+    if (existing.joinedEmitted) {
+      this._emitStatus();
+      this.onPeerLeft(peerId, reason);
+    }
+  }
+
   _startGuestReconnect(prevHostPeerId: string, reason: string): void {
     const epoch = this._sessionEpoch;
     this._reconnecting = true;
     this._reconnectAttempted = true;
+    this._reconnectState = 'reconnecting';
+    this._reconnectAttempts++;
+    this._lastDisconnectReason = reason || 'disconnected';
     this.hostPeerId = null;
     this.state = 'joining';
     this._emitStatus();
@@ -2361,7 +2452,8 @@ export class P2PRoom {
       }
     }
 
-    if (canTrackers) {
+    const triggerTrackers = () => {
+      if (epoch !== this._sessionEpoch || !this._reconnecting) return;
       if (this._trackerSockets.size > 0) {
         for (const entry of this._trackerSockets.values()) {
           if (entry.state === 'open') {
@@ -2373,6 +2465,12 @@ export class P2PRoom {
       } else {
         this._startTrackers(epoch);
       }
+    };
+
+    if (canTrackers) {
+      triggerTrackers();
+      if (this._reconnectAnnounceTimer) clearInterval(this._reconnectAnnounceTimer);
+      this._reconnectAnnounceTimer = setInterval(triggerTrackers, RECONNECT_TRACKER_RETRY_MS);
     }
 
     if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
@@ -2388,7 +2486,13 @@ export class P2PRoom {
       clearTimeout(this._reconnectTimer);
       this._reconnectTimer = null;
     }
+    if (this._reconnectAnnounceTimer) {
+      clearInterval(this._reconnectAnnounceTimer);
+      this._reconnectAnnounceTimer = null;
+    }
     this._reconnecting = false;
+    this._reconnectState = 'failed';
+    this._lastDisconnectReason = reason || this._lastDisconnectReason || 'disconnected';
     this.state = 'closed';
     if (this._bcJoinTimer) {
       clearInterval(this._bcJoinTimer);

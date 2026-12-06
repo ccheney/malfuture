@@ -96,6 +96,7 @@ interface KeyboardLockLike {
 
 interface Navigator {
   keyboard?: KeyboardLockLike;
+  modelContext?: ModelContextLike;
 }
 
 interface LanguageModelSessionLike {

@@ -1,5 +1,5 @@
 /**
- * WebMCP session phase and connection state (#167).
+ * WebMCP session phase and connection state (#167, #297-#301).
  *
  * Wall-clock reads happen here and in `NetSession`, never in the simulation. Nothing in this module
  * touches sim state; it only reads what the bridge passes in.
@@ -7,6 +7,17 @@
 
 /** Which tool set is registered: on the home/setup screen, in a multiplayer lobby, in a match, on the end screen, or none. */
 export type WebMcpPhase = 'home' | 'lobby' | 'match' | 'ended' | 'none';
+
+/** High-level session lifecycle phase returned by `get_session_status` and `get_lobby_status`. */
+export type WebMcpUnifiedPhase =
+  | 'home'
+  | 'lobby'
+  | 'loading'
+  | 'live'
+  | 'stalled'
+  | 'reconnecting'
+  | 'disconnected'
+  | 'ended';
 
 /** What decides the tool phase (main.ts reads these from the sim, the dialogs and `NetSession`). */
 export interface WebMcpPhaseInputs {
@@ -68,6 +79,20 @@ export interface WebMcpSessionInfo {
   lastSnapshotAt?: number;
   rttMs?: number | null;
   roomCode?: string;
+  inMatch?: boolean;
+  peerCount?: number;
+  localTeam?: number;
+  firstSnapshotReceived?: boolean;
+  reconnecting?: boolean;
+  reconnectState?: 'idle' | 'reconnecting' | 'failed';
+  reconnectAttempts?: number;
+  stalled?: boolean;
+  stallReason?: string | null;
+  stalledPeer?: string | null;
+  canCommand?: boolean;
+  canReclaimSlot?: boolean;
+  recoveryHint?: string | null;
+  connectionPhase?: string;
 }
 
 export interface WebMcpSessionStatus {
@@ -76,6 +101,15 @@ export interface WebMcpSessionStatus {
   /** Guest: ms since the last host snapshot (null before the first one); host and offline: 0. */
   lastAuthoritativeUpdateAgeMs: number | null;
   rttMs: number | null;
+  reconnecting?: boolean;
+  reconnectState?: 'idle' | 'reconnecting' | 'failed';
+  peerCount?: number;
+  firstSnapshotReceived?: boolean;
+  canCommand?: boolean;
+  canReclaimSlot?: boolean;
+  stallReason?: string | null;
+  stalledPeer?: string | null;
+  recoveryHint?: string | null;
 }
 
 /**
@@ -97,14 +131,58 @@ export function resolveSessionStatus(
   else if (role === 'guest' && info?.hostLost) state = 'disconnected';
   else if (role === 'guest' && age !== null && age > SESSION_STALL_MS) state = 'stalled';
   else state = 'live';
-  return { state, role, lastAuthoritativeUpdateAgeMs: age, rttMs: role === 'offline' ? null : rttMs };
+
+  const out: WebMcpSessionStatus = {
+    state,
+    role,
+    lastAuthoritativeUpdateAgeMs: age,
+    rttMs: role === 'offline' ? null : rttMs,
+  };
+  if (info?.reconnecting !== undefined) out.reconnecting = Boolean(info.reconnecting);
+  if (info?.reconnectState !== undefined) out.reconnectState = info.reconnectState;
+  if (typeof info?.peerCount === 'number') out.peerCount = info.peerCount;
+  if (info?.firstSnapshotReceived !== undefined) out.firstSnapshotReceived = Boolean(info.firstSnapshotReceived);
+  if (info?.canCommand !== undefined) out.canCommand = Boolean(info.canCommand);
+  if (info?.canReclaimSlot !== undefined) out.canReclaimSlot = Boolean(info.canReclaimSlot);
+  if (info?.stallReason !== undefined) out.stallReason = info.stallReason;
+  if (info?.stalledPeer !== undefined) out.stalledPeer = info.stalledPeer;
+  if (info?.recoveryHint !== undefined) out.recoveryHint = info.recoveryHint;
+  return out;
 }
 
 /**
- * Tools kept on the end screen: the match result stays readable, and post-match chat works, until the
- * player leaves.
+ * Resolves a single clean phase across home, lobby, loading/match launch, live play, stalls,
+ * reconnecting, disconnected, and match end (#298, #299, #300).
+ */
+export function resolveUnifiedSessionPhase(
+  toolPhase: WebMcpPhase,
+  info: WebMcpSessionInfo | null | undefined,
+  { gameOver = false, now = Date.now() }: { gameOver?: boolean; now?: number } = {}
+): WebMcpUnifiedPhase {
+  if (gameOver || toolPhase === 'ended') return 'ended';
+  if (toolPhase === 'home') return 'home';
+  const role = info?.role === 'host' || info?.role === 'guest' ? info.role : 'offline';
+  if (role === 'guest' && info?.reconnecting) return 'reconnecting';
+  if (role === 'guest' && info?.hostLost) return 'disconnected';
+  if (toolPhase === 'lobby') return 'lobby';
+  if (toolPhase === 'none') {
+    if (info?.inMatch) return 'loading';
+    if (role !== 'offline') return 'lobby';
+    return 'home';
+  }
+  const status = resolveSessionStatus(info, { gameOver, now });
+  if (role === 'guest' && info?.firstSnapshotReceived === false) return 'loading';
+  if (status.state === 'disconnected') return 'disconnected';
+  if (status.state === 'stalled') return 'stalled';
+  return 'live';
+}
+
+/**
+ * Tools kept on the end screen: session status and match result stay readable, and post-match chat
+ * works, until the player leaves.
  */
 export const WEBMCP_ENDED_TOOL_NAMES: readonly string[] = Object.freeze([
+  'get_session_status',
   'get_match_status',
   'get_chat_history',
   'send_chat',

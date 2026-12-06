@@ -174,7 +174,9 @@ const BIOME_RGB: Record<string | number, readonly [number, number, number]> = {
 
 export interface MinimapCallbacks {
   onPanCamera?: (wx: number, wz: number) => void;
-  onIssueMove?: (wx: number, wz: number, queue?: boolean) => void;
+  onIssueMove?: (wx: number, wz: number, queue?: boolean, attackMove?: boolean) => void;
+  /** True when the player is in Attack-Move cursor mode (`G`), so left-click on the minimap issues attack-move instead of panning. */
+  isAttackMoveMode?: () => boolean;
 }
 
 export interface MinimapCameraLike {
@@ -710,7 +712,8 @@ export class MinimapController {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D | null;
   onPanCamera: (wx: number, wz: number) => void;
-  onIssueMove: (wx: number, wz: number, queue?: boolean) => void;
+  onIssueMove: (wx: number, wz: number, queue?: boolean, attackMove?: boolean) => void;
+  isAttackMoveMode: () => boolean;
   activeLens: string;
   size: number;
   private _dpr: number;
@@ -751,11 +754,12 @@ export class MinimapController {
   private _lastRenderIgnoreFog = false;
   private _lastPortalTitle = '';
 
-  constructor(canvas: HTMLCanvasElement, { onPanCamera, onIssueMove }: MinimapCallbacks = {}) {
+  constructor(canvas: HTMLCanvasElement, { onPanCamera, onIssueMove, isAttackMoveMode }: MinimapCallbacks = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.onPanCamera = onPanCamera || (() => {});
     this.onIssueMove = onIssueMove || (() => {});
+    this.isAttackMoveMode = isAttackMoveMode || (() => false);
     this.activeLens = 'standard';
 
     this.size = 228;
@@ -823,17 +827,22 @@ export class MinimapController {
 
     this.canvas.addEventListener('pointerdown', (e: PointerEvent) => {
       if (e.button === 0) {
+        const { wx, wz } = this._eventToWorld(e);
+        if (this.isAttackMoveMode()) {
+          this.onIssueMove(wx, wz, Boolean(e.shiftKey), true);
+          return;
+        }
         this._draggingLeft = true;
         try {
           this.canvas.setPointerCapture?.(e.pointerId);
         } catch {
           // Synthetic pointer-locked clicks may not have an active browser pointerId
         }
-        const { wx, wz } = this._eventToWorld(e);
         this.onPanCamera(wx, wz);
       } else if (e.button === 2) {
         const { wx, wz } = this._eventToWorld(e);
-        this.onIssueMove(wx, wz, Boolean(e.shiftKey));
+        const attackMove = Boolean(e.ctrlKey) || this.isAttackMoveMode();
+        this.onIssueMove(wx, wz, Boolean(e.shiftKey), attackMove);
       }
     });
 

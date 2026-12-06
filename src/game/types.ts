@@ -1043,6 +1043,14 @@ export type CommandFailureCode =
   | 'INVALID_AMOUNT'
   | 'CREDIT_STORAGE_FULL'
   | 'ALLOY_STORAGE_FULL'
+  | 'NOT_YOUR_UNIT'
+  | 'INVALID_COORDS'
+  | 'BUILDING_NOT_FOUND'
+  | 'NO_TARGET'
+  | 'NOT_IN_MATCH'
+  | 'NO_SEAT'
+  | 'UNSUPPORTED_COMMAND'
+  | 'ALREADY_MAX_TIER'
   | 'REJECTED'
   | PlacementFailureReason;
 

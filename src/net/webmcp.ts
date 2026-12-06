@@ -1,13 +1,12 @@
 /**
- * WebMCP (`document.modelContext`) Bridge (`src/net/webmcp.js`).
+ * WebMCP (`navigator.modelContext` / `document.modelContext`) Bridge (`src/net/webmcp.js`).
  *
- * Exposes MALFUTURE's Fog-of-War-safe tactical intel (12 read-only tools, plus `audit_map` in dev) and
- * validated command pipeline (12 co-pilot action tools) via W3C WebMCP
- * `document.modelContext.registerTool` (with `provideContext` fallback and
- * per-tool `AbortController` lifecycle cleanup). The registered set follows the phase: the match set,
- * a short read-only and chat set on the end screen, and lobby and chat tools in a multiplayer lobby.
+ * Exposes MALFUTURE's Fog-of-War-safe tactical intel, strategic rules reference, and validated
+ * command pipeline via W3C WebMCP (`navigator.modelContext.registerTool`, with `document.modelContext`
+ * and `provideContext` fallbacks and per-tool `AbortController` lifecycle cleanup), plus a direct
+ * `invokeTool()` / `listTools()` facade for `window.__MALFUTURE__.agent`.
  *
- * Zero runtime dependencies; completely safe no-op when `document.modelContext`
+ * Zero runtime dependencies; completely safe no-op for native registration when `modelContext`
  * is unavailable.
  */
 
@@ -58,6 +57,7 @@ import {
   getRememberedChoke,
   getRememberedCryoLeak,
   getRememberedGeoVent,
+  getRememberedSalvageNode,
   getRememberedTransformer,
 } from '../game/fogMemory.js';
 import {
@@ -89,15 +89,20 @@ import {
 } from '../game/config.js';
 import { evaluateGauntletMedal, isGauntletCombatOrSpecialistUnit } from '../game/tacticalGauntletSystem.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../game/crystalSim.js';
+import { RELIC_REVEAL_TIME } from '../game/relicSystem.js';
+import { DIRECTIVES, DOCTRINES } from '../game/strategySystem.js';
 import { SUPPORTED_COMMANDS } from './netSync.js';
 import { isOptimisticQueueEntry } from '../game/sim/netSnapshotApply.js';
 import { buildTacticalTools, readMarketPrice } from './webmcp/tacticalTools.js';
+import { buildGameRulesBrief } from './webmcp/gameRules.js';
 import {
   ChatLog,
   buildChatTools,
+  buildClientSetupTools,
   buildLobbyTools,
   type ChatLobbyToolContext,
   type ChatMessageLike,
+  type WebMcpClientSettingsPatch,
   type WebMcpLobbyStatus,
 } from './webmcp/chatLobbyTools.js';
 import { resolveMatchWinner } from '../game/replayManager.js';
@@ -105,8 +110,10 @@ import { buildHomeTools, type HomeToolActions } from './webmcp/homeTools.js';
 import {
   WEBMCP_ENDED_TOOL_NAMES,
   resolveSessionStatus,
+  resolveUnifiedSessionPhase,
   type WebMcpPhase,
   type WebMcpSessionInfo,
+  type WebMcpUnifiedPhase,
 } from './webmcp/session.js';
 
 export { TACTICAL_SNAPSHOT_CAPS, buildTacticalSnapshot, readMarketPrice } from './webmcp/tacticalTools.js';
@@ -120,9 +127,11 @@ export {
   type ChatLogEntry,
   type LobbyNetLike,
   type ChatMessageLike,
+  type WebMcpClientSettingsPatch,
   type WebMcpLobbySlot,
   type WebMcpLobbyStatus,
 } from './webmcp/chatLobbyTools.js';
+export { buildGameRulesBrief } from './webmcp/gameRules.js';
 export {
   WEBMCP_HOME_TOOL_NAMES,
   type HomeOpenLobbyEntry,
@@ -135,6 +144,7 @@ export {
   SESSION_STALL_MS,
   WEBMCP_ENDED_TOOL_NAMES,
   resolveSessionStatus,
+  resolveUnifiedSessionPhase,
   resolveWebMcpPhase,
   shouldRefreshNetStatus,
   type WebMcpPhase,
@@ -142,9 +152,12 @@ export {
   type WebMcpSessionInfo,
   type WebMcpSessionState,
   type WebMcpSessionStatus,
+  type WebMcpUnifiedPhase,
 } from './webmcp/session.js';
 
 export const WEBMCP_READONLY_TOOL_NAMES = Object.freeze([
+  'get_session_status',
+  'get_game_rules',
   'get_match_status',
   'get_economy_status',
   'get_visible_units',
@@ -155,6 +168,8 @@ export const WEBMCP_READONLY_TOOL_NAMES = Object.freeze([
   'get_sector_geography',
   'find_route',
   'describe_place',
+  'find_placement',
+  'get_command_status',
   'get_tactical_snapshot',
   'get_chat_history',
 ] as const);
@@ -181,6 +196,11 @@ export const WEBMCP_ACTION_TOOL_NAMES = Object.freeze([
   'issue_unit_order',
   'research_tech',
   'sell_building',
+  'repair_building',
+  'set_rally_point',
+  'upgrade_yard',
+  'choose_doctrine',
+  'set_directive',
   'trigger_superweapon',
   'set_camera_focus',
   'tour_map',
@@ -188,6 +208,7 @@ export const WEBMCP_ACTION_TOOL_NAMES = Object.freeze([
   'surrender',
   'trade_alloy',
   'send_chat',
+  'reconnect_session',
 ] as const);
 
 /** `underAttack` lists own entities hit within this many ms (bridge memory, wall clock). */
@@ -202,10 +223,15 @@ export const WEBMCP_TOOL_NAMES = Object.freeze([
   ...WEBMCP_ACTION_TOOL_NAMES,
 ]);
 
-/** Registered in a multiplayer lobby (before the match starts), in this order (#167). */
+/** Registered in a multiplayer lobby (before the match starts), in this order (#167, #298-#301). */
 export const WEBMCP_LOBBY_TOOL_NAMES = Object.freeze([
+  'get_session_status',
+  'get_game_rules',
   'get_lobby_status',
   'set_ready',
+  'set_callsign',
+  'set_client_settings',
+  'reconnect_session',
   'get_chat_history',
   'send_chat',
 ] as const);
@@ -400,9 +426,14 @@ export interface VisibleSnapshot {
     id: number;
     x: number;
     z: number;
+    state: 'ground' | 'carried' | 'socketed';
     carrierId: number | null;
+    carrierTeam: number | null;
     socketBuildingId: number | null;
+    socketTeam: number | null;
     ownerTeam: number | null;
+    exposed: boolean;
+    actionHint: string;
   }>;
   visibleCaches: Array<{ id: unknown; kind: unknown; x: number; z: number; isDropPod: boolean }>;
   visibleVaults: Array<{ id: unknown; x: number; z: number; hp: number }>;
@@ -414,6 +445,8 @@ export interface VisibleSnapshot {
       x: number;
       z: number;
       owner: number;
+      visibleNow?: boolean;
+      captureProgress?: number;
     }>;
     scrapFields: Array<{ id: number; x: number; z: number; amount: number }>;
     /** Generated maps use string ids (`substation_0`); hand-made fixtures may use numbers. Keep the type. */
@@ -484,6 +517,10 @@ export interface WebMcpDispatchResult {
   status?: WebMcpCommandStatus;
   /** Guest command sequence number the host answered (the `cmd_ack` seq). */
   commandId?: number;
+  /** Optional client-supplied idempotency key. */
+  requestId?: string;
+  /** True when the host replayed a cached outcome for a retried `requestId`. */
+  deduplicated?: boolean;
   /** Refusal code (`INSUFFICIENT_CREDITS`, ...) and the team's own have/need. */
   reason?: string;
   have?: number;
@@ -495,6 +532,8 @@ export interface WebMcpDispatchResult {
 export function ackToDispatchResult(ack: {
   seq: number;
   status: WebMcpCommandStatus;
+  requestId?: string;
+  deduplicated?: boolean;
   reason?: string;
   have?: number;
   need?: number;
@@ -505,6 +544,8 @@ export function ackToDispatchResult(ack: {
     remote: true,
     status: ack.status,
     ...(ack.seq ? { commandId: ack.seq } : {}),
+    ...(ack.requestId ? { requestId: ack.requestId } : {}),
+    ...(ack.deduplicated ? { deduplicated: true } : {}),
     ...(ack.reason ? { reason: ack.reason } : {}),
     ...(ack.have !== undefined ? { have: ack.have } : {}),
     ...(ack.need !== undefined ? { need: ack.need } : {}),
@@ -685,8 +726,24 @@ export interface WebMcpBridgeOptions {
   getLocalTeam?: () => number;
   dispatchCommand?: (
     cmd: string,
-    payload: Record<string, unknown>
+    payload: Record<string, unknown>,
+    opts?: { requestId?: string }
   ) => boolean | WebMcpDispatchResult | Promise<WebMcpDispatchResult>;
+  getCommandStatus?: (commandIdOrRequestId: number | string) => {
+    seq: number;
+    status: WebMcpCommandStatus;
+    requestId?: string;
+    deduplicated?: boolean;
+    reason?: string;
+    have?: number;
+    need?: number;
+    missing?: string[];
+  } | null;
+  reconnectSession?: () => boolean;
+  setCallsign?: (callsign: string) => { ok: boolean; callsign?: string; error?: string } | boolean;
+  setClientSettings?: (
+    patch: WebMcpClientSettingsPatch
+  ) => { ok: boolean; settings?: Record<string, unknown>; error?: string } | boolean;
   setCameraFocus?: (x: number, z: number, opts?: { entityId?: number }) => boolean | void;
   getCameraPose?: () => CameraPose | null;
   playCameraPath?: (path: CameraPath) => boolean | void;
@@ -723,6 +780,8 @@ interface RunCommandResult {
   remote?: boolean;
   status?: WebMcpCommandStatus;
   commandId?: number;
+  requestId?: string;
+  deduplicated?: boolean;
   cmd?: string;
   payload?: Record<string, unknown>;
   /** Code from the local pre-check or the host's reply (`INSUFFICIENT_CREDITS`, `POP_CAP`, ...). */
@@ -754,6 +813,14 @@ const FAILURE_TEXT: Record<string, string> = {
   BUILDING_CAP: 'structure cap reached for Nomadic Protocol',
   YARD_CAP: 'maximum Construction Yards reached for Nomadic Protocol',
   ZERO_BASE_MODE: 'base building and unit training are disabled in Tactical Gauntlet',
+  NOT_YOUR_UNIT: 'no alive local-team units matched',
+  INVALID_COORDS: 'coordinates must be finite numbers',
+  BUILDING_NOT_FOUND: 'owned building not found',
+  NO_TARGET: 'target is missing or invalid',
+  NOT_IN_MATCH: 'not currently in an active match',
+  NO_SEAT: 'this client does not hold a commanding seat in the match',
+  UNSUPPORTED_COMMAND: 'unsupported command',
+  ALREADY_MAX_TIER: 'Construction Yard is already at maximum tier',
   REJECTED: 'rejected by the simulation',
 };
 
@@ -772,11 +839,15 @@ function commandOutcome(res: RunCommandResult): {
   remote: boolean;
   status: WebMcpCommandStatus;
   commandId?: number;
+  requestId?: string;
+  deduplicated?: boolean;
 } {
   return {
     remote: Boolean(res.remote),
     status: res.status || (res.remote ? 'sent' : 'applied'),
     ...(res.commandId !== undefined ? { commandId: res.commandId } : {}),
+    ...(res.requestId ? { requestId: res.requestId } : {}),
+    ...(res.deduplicated ? { deduplicated: true } : {}),
   };
 }
 
@@ -1925,17 +1996,78 @@ export function buildVisibleSnapshot(
   }
 
   const visibleRelics: VisibleSnapshot['visibleRelics'] = [];
+  const simTimeSec = Number(sim.time) || 0;
   for (const r of sim.relics?.relics || []) {
     if (!r) continue;
-    const carriedByVisible = r.carrierId != null && visibleUnitIds.has(r.carrierId);
-    if (!carriedByVisible && !isWorldPositionVisible(sim, r.x, r.z, localTeam)) continue;
+    const rawR = r as {
+      id: number;
+      x: number;
+      z: number;
+      carrierId?: number | null;
+      carrierTeam?: number;
+      socketBuildingId?: number | null;
+      socketTeam?: number;
+      ownerTeam?: number | null;
+      exposed?: boolean;
+      revealAt?: number;
+    };
+    const isCarried = rawR.carrierId != null;
+    const isSocketed = rawR.socketBuildingId != null;
+    const carrierTeam = typeof rawR.carrierTeam === 'number' && rawR.carrierTeam >= 0 ? rawR.carrierTeam : null;
+    const socketTeam = typeof rawR.socketTeam === 'number' && rawR.socketTeam >= 0 ? rawR.socketTeam : null;
+    const ownerTeam =
+      isSocketed && socketTeam !== null
+        ? socketTeam
+        : isCarried && carrierTeam !== null
+          ? carrierTeam
+          : typeof rawR.ownerTeam === 'number' && rawR.ownerTeam >= 0
+            ? rawR.ownerTeam
+            : null;
+    // Matches `src/ui/minimap.ts`: exposed/global-revealed cores, carried cores, and friendly socketed cores are visible.
+    const globallyExposed =
+      isCarried ||
+      Boolean(rawR.exposed) ||
+      (typeof rawR.revealAt === 'number' && simTimeSec >= rawR.revealAt) ||
+      (rawR.revealAt === undefined && rawR.exposed === undefined && simTimeSec >= RELIC_REVEAL_TIME);
+    const carriedByVisible = isCarried && visibleUnitIds.has(rawR.carrierId!);
+    const friendlySocket = isSocketed && socketTeam !== null && isAllyOrOwn(sim, localTeam, socketTeam);
+    if (
+      !globallyExposed &&
+      !carriedByVisible &&
+      !friendlySocket &&
+      !isWorldPositionVisible(sim, rawR.x, rawR.z, localTeam)
+    ) {
+      continue;
+    }
+    const state: 'ground' | 'carried' | 'socketed' = isSocketed ? 'socketed' : isCarried ? 'carried' : 'ground';
+    const isOwnTeam = ownerTeam === localTeam;
+    const isFriendly = ownerTeam !== null && isAllyOrOwn(sim, localTeam, ownerTeam);
+    const actionHint =
+      state === 'ground'
+        ? 'HIGH PRIORITY: Send unit with pickupRelic (or move within 3u), then escort carrier back to your Yard or Tech Lab to socket.'
+        : state === 'carried'
+          ? isOwnTeam
+            ? 'URGENT: Your unit is carrying a Singularity Core! Escort it immediately to your Construction Yard (yard) or Tech Lab (tech) to socket — do NOT send it into enemy fire!'
+            : isFriendly
+              ? 'Allied unit carrying a Singularity Core — escort to their base.'
+              : 'ENEMY CARRIER: Intercept and destroy carrier to force a drop and seize the Singularity Core!'
+          : isOwnTeam
+            ? 'Socketed in your base — defend this structure to keep your Singularity Core bonuses.'
+            : isFriendly
+              ? 'Socketed in an allied base.'
+              : 'ENEMY SOCKETED CORE: Destroy the enemy Yard/Tech Lab to dislodge this core and stop Ascendance bonuses!';
     visibleRelics.push({
-      id: r.id,
-      x: round1(r.x),
-      z: round1(r.z),
-      carrierId: r.carrierId ?? null,
-      socketBuildingId: r.socketBuildingId ?? null,
-      ownerTeam: typeof r.ownerTeam === 'number' ? r.ownerTeam : null,
+      id: rawR.id,
+      x: round1(rawR.x),
+      z: round1(rawR.z),
+      state,
+      carrierId: rawR.carrierId ?? null,
+      carrierTeam,
+      socketBuildingId: rawR.socketBuildingId ?? null,
+      socketTeam,
+      ownerTeam,
+      exposed: Boolean(rawR.exposed || globallyExposed),
+      actionHint,
     });
   }
 
@@ -1969,23 +2101,45 @@ export function buildVisibleSnapshot(
   }
 
   const visibleSalvageNodes: VisibleSnapshot['visibleObjectives']['salvageNodes'] = [];
+  const salvageFog = getFogForTeam(sim, localTeam);
   for (const sn of sim.salvageNodes || []) {
     if (!sn) continue;
-    const snTx = (sn as { tx?: number }).tx;
-    const snTz = (sn as { tz?: number }).tz;
-    const ownOrAlly = isAllyOrOwn(sim, localTeam, sn.owner);
-    const vis =
+    const snRec = sn as {
+      id: number;
+      tx?: number;
+      tz?: number;
+      x: number;
+      z: number;
+      owner?: number;
+      captureTeam?: number;
+      captureProgress?: number;
+    };
+    const snTx = snRec.tx;
+    const snTz = snRec.tz;
+    const ownOrAlly = isAllyOrOwn(sim, localTeam, snRec.owner);
+    const liveVis =
       ownOrAlly ||
       (snTx != null && snTz != null && isTileVisible(sim, snTx, snTz, localTeam)) ||
-      isWorldPositionVisible(sim, sn.x, sn.z, localTeam);
-    if (!vis) continue;
+      isWorldPositionVisible(sim, snRec.x, snRec.z, localTeam);
+    const explored =
+      liveVis ||
+      (snTx != null && snTz != null && isTileExplored(sim, snTx, snTz, localTeam)) ||
+      isWorldPositionExplored(sim, snRec.x, snRec.z, localTeam);
+    if (!explored) continue;
+    // Matches `src/ui/minimap.ts`: explored relays keep their last-seen owner via fogMemory (zero-cheat).
+    const remembered = getRememberedSalvageNode(sim, snRec, localTeam, !salvageFog, salvageFog ?? undefined);
+    const resolvedOwner = liveVis ? (snRec.owner ?? -1) : remembered.owner;
     visibleSalvageNodes.push({
-      id: sn.id,
+      id: snRec.id,
       tx: snTx,
       tz: snTz,
-      x: round1(sn.x),
-      z: round1(sn.z),
-      owner: sn.owner ?? -1,
+      x: round1(snRec.x),
+      z: round1(snRec.z),
+      owner: resolvedOwner,
+      visibleNow: liveVis,
+      ...(liveVis && typeof snRec.captureProgress === 'number' && snRec.captureProgress > 0
+        ? { captureProgress: round1(snRec.captureProgress) }
+        : {}),
     });
   }
 
@@ -2177,6 +2331,10 @@ function validateSchemaInput(
       if (typeof val !== 'boolean') {
         return { valid: false, error: `Parameter "${key}" must be a boolean`, data: inputObj };
       }
+    } else if (expectedType === 'object') {
+      if (typeof val !== 'object' || val === null || Array.isArray(val)) {
+        return { valid: false, error: `Parameter "${key}" must be an object`, data: inputObj };
+      }
     } else if (expectedType === 'array') {
       if (!Array.isArray(val)) {
         return { valid: false, error: `Parameter "${key}" must be an array`, data: inputObj };
@@ -2200,26 +2358,103 @@ function validateSchemaInput(
   return { valid: true, error: null, data: inputObj };
 }
 
+interface PendingPlacementFootprint {
+  tx: number;
+  tz: number;
+  w: number;
+  h: number;
+  hasExitApron: boolean;
+  expiresAt: number;
+  type: string;
+}
+
+const PENDING_PLACEMENT_TTL_MS = 4_000;
+
+function footprintsConflict(
+  ax: number,
+  az: number,
+  aw: number,
+  ah: number,
+  aExit: boolean,
+  bx: number,
+  bz: number,
+  bw: number,
+  bh: number,
+  bExit: boolean
+): boolean {
+  const aMaxZ = az + ah + (aExit ? 1 : 0);
+  const bMaxZ = bz + bh + (bExit ? 1 : 0);
+  return ax < bx + bw && ax + aw > bx && az < bMaxZ && aMaxZ > bz;
+}
+
 function findValidBuildingPlacement(
   sim: WebMcpSimLike | null | undefined,
   team: number,
-  type: string
+  type: string,
+  opts: {
+    near?: { x?: number; z?: number; tx?: number; tz?: number } | null;
+    reserved?: readonly PendingPlacementFootprint[];
+  } = {}
 ): { tx: number; tz: number } | null {
   if (!sim || typeof sim.canPlaceBuilding !== 'function') return null;
-  const anchor =
-    (sim.buildings || []).find((b) => b && b.team === team && b.hp > 0 && b.type === 'yard') ||
-    (sim.buildings || []).find((b) => b && b.team === team && b.hp > 0);
-  if (!anchor) return null;
+  const def = BUILDINGS[type];
+  const w = def?.w ?? 2;
+  const h = def?.h ?? 2;
+  const hasExitApron =
+    typeof (sim as { hasExitApron?: (t: string) => boolean }).hasExitApron === 'function'
+      ? Boolean((sim as { hasExitApron: (t: string) => boolean }).hasExitApron(type))
+      : Boolean(def?.trains || type === 'refinery' || type === 'smelter');
 
-  const baseTx = Math.floor(anchor.tx ?? anchor.x / TILE_SIZE);
-  const baseTz = Math.floor(anchor.tz ?? anchor.z / TILE_SIZE);
+  let baseTx: number | null = null;
+  let baseTz: number | null = null;
+  const near = opts.near;
+  if (near && typeof near === 'object') {
+    if (
+      typeof near.tx === 'number' &&
+      Number.isFinite(near.tx) &&
+      typeof near.tz === 'number' &&
+      Number.isFinite(near.tz)
+    ) {
+      baseTx = Math.floor(near.tx);
+      baseTz = Math.floor(near.tz);
+    } else if (
+      typeof near.x === 'number' &&
+      Number.isFinite(near.x) &&
+      typeof near.z === 'number' &&
+      Number.isFinite(near.z)
+    ) {
+      baseTx = Math.floor(near.x / TILE_SIZE);
+      baseTz = Math.floor(near.z / TILE_SIZE);
+    }
+  }
+  if (baseTx === null || baseTz === null) {
+    const anchor =
+      (sim.buildings || []).find((b) => b && b.team === team && b.hp > 0 && b.type === 'yard') ||
+      (sim.buildings || []).find((b) => b && b.team === team && b.hp > 0);
+    if (!anchor) return null;
+    baseTx = Math.floor(anchor.tx ?? anchor.x / TILE_SIZE);
+    baseTz = Math.floor(anchor.tz ?? anchor.z / TILE_SIZE);
+  }
 
-  for (let r = 2; r <= 20; r++) {
+  const reserved = opts.reserved || [];
+  const collidesReserved = (tx: number, tz: number): boolean => {
+    for (let i = 0; i < reserved.length; i++) {
+      const r = reserved[i];
+      if (footprintsConflict(tx, tz, w, h, hasExitApron, r.tx, r.tz, r.w, r.h, r.hasExitApron)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const minR = near ? 0 : 2;
+  for (let r = minR; r <= 24; r++) {
     for (let dz = -r; dz <= r; dz++) {
       for (let dx = -r; dx <= r; dx++) {
-        if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+        if (r > 0 && Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
         const tx = baseTx + dx;
         const tz = baseTz + dz;
+        if (collidesReserved(tx, tz)) continue;
         if (sim.canPlaceBuilding(team, type, tx, tz)) {
           return { tx, tz };
         }
@@ -2227,6 +2462,62 @@ function findValidBuildingPlacement(
     }
   }
   return null;
+}
+
+/** 8-way compass direction from normalized delta vector (North = -Z, East = +X). */
+function compassDirectionFromVector(dx: number, dz: number): string {
+  const angle = Math.atan2(dz, dx); // 0 = E, pi/2 = S, -pi/2 = N
+  const dirs = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
+  const idx = ((Math.round((angle / (Math.PI * 2)) * 8) % 8) + 8) % 8;
+  return dirs[idx];
+}
+
+/**
+ * FoW-safe scout frontier waypoints derived strictly from map bounds and the local team's own
+ * exploration grid (never inspects enemies, hidden objectives, or unexplored terrain).
+ */
+function computeScoutFrontiers(
+  sim: WebMcpSimLike,
+  localTeam: number
+): Array<{ sector: string; tx: number; tz: number; x: number; z: number; distFromBase: number }> {
+  const mapSize = sim.map?.size || sim.map?.width || MAP_SIZE;
+  const anchor =
+    (sim.buildings || []).find((b) => b && b.team === localTeam && b.hp > 0 && b.type === 'yard') ||
+    (sim.buildings || []).find((b) => b && b.team === localTeam && b.hp > 0) ||
+    (sim.units || []).find((u) => u && u.team === localTeam && u.hp > 0);
+  const ax = anchor ? anchor.x : mapSize * TILE_SIZE * 0.5;
+  const az = anchor ? anchor.z : mapSize * TILE_SIZE * 0.5;
+
+  const gridLabels = [
+    ['NW', 0.2, 0.2],
+    ['N', 0.5, 0.18],
+    ['NE', 0.8, 0.2],
+    ['W', 0.18, 0.5],
+    ['CENTER', 0.5, 0.5],
+    ['E', 0.82, 0.5],
+    ['SW', 0.2, 0.8],
+    ['S', 0.5, 0.82],
+    ['SE', 0.8, 0.8],
+  ] as const;
+
+  const out: Array<{ sector: string; tx: number; tz: number; x: number; z: number; distFromBase: number }> = [];
+  for (const [sector, fx, fz] of gridLabels) {
+    const tx = clamp(Math.floor(mapSize * fx), 2, mapSize - 3);
+    const tz = clamp(Math.floor(mapSize * fz), 2, mapSize - 3);
+    if (isTileExplored(sim, tx, tz, localTeam)) continue;
+    const x = round1((tx + 0.5) * TILE_SIZE);
+    const z = round1((tz + 0.5) * TILE_SIZE);
+    out.push({
+      sector,
+      tx,
+      tz,
+      x,
+      z,
+      distFromBase: round1(Math.hypot(x - ax, z - az)),
+    });
+  }
+  out.sort((a, b) => a.distFromBase - b.distFromBase);
+  return out.slice(0, 6);
 }
 
 function computeMissingPrereqs(sim: WebMcpSimLike, team: number, prereqs: string[] | undefined): string[] {
@@ -2257,8 +2548,28 @@ export class WebMcpBridge {
   private _dispatchCommand:
     | ((
         cmd: string,
-        payload: Record<string, unknown>
+        payload: Record<string, unknown>,
+        opts?: { requestId?: string }
       ) => boolean | WebMcpDispatchResult | Promise<WebMcpDispatchResult>)
+    | null;
+  private _getCommandStatus:
+    | ((commandIdOrRequestId: number | string) => {
+        seq: number;
+        status: WebMcpCommandStatus;
+        requestId?: string;
+        deduplicated?: boolean;
+        reason?: string;
+        have?: number;
+        need?: number;
+        missing?: string[];
+      } | null)
+    | null;
+  private _reconnectSession: (() => boolean) | null;
+  private _setCallsign: ((callsign: string) => { ok: boolean; callsign?: string; error?: string } | boolean) | null;
+  private _setClientSettings:
+    | ((
+        patch: WebMcpClientSettingsPatch
+      ) => { ok: boolean; settings?: Record<string, unknown>; error?: string } | boolean)
     | null;
   private _setCameraFocus: ((x: number, z: number, opts?: { entityId?: number }) => boolean | void) | null;
   private _getCameraPose: (() => CameraPose | null) | null;
@@ -2285,9 +2596,12 @@ export class WebMcpBridge {
   /** Chat received by this player, paged by a bridge-local counter (not the host's message id). */
   private _chatLog: ChatLog;
   private _phase: WebMcpPhase;
-  /** Bridge-only damage memory for `underAttack` (never sim state): entity key -> last hp and hit time. */
-  private _hpMemory: Map<string, { hp: number; hitAt: number }>;
+  /** Bridge-only damage memory for `underAttack` (never sim state): entity key -> last hp, hit time, and damage window. */
+  private _hpMemory: Map<string, { hp: number; hitAt: number; recentDamage: number; windowStartAt: number }>;
   private _hpMemorySim: unknown;
+  /** Short-lived client-side footprint reservations so chained `place_building` calls never collide on the same tile. */
+  private _pendingPlacements: PendingPlacementFootprint[];
+  private _pendingPlacementsSim: unknown;
   private _enabled: boolean;
   private _allowDevTools: boolean;
   private _toolControllers: AbortController[];
@@ -2303,6 +2617,10 @@ export class WebMcpBridge {
     this._getLocalTeam =
       typeof opts.getLocalTeam === 'function' ? opts.getLocalTeam : () => this._getSim()?.localTeam ?? 0;
     this._dispatchCommand = typeof opts.dispatchCommand === 'function' ? opts.dispatchCommand : null;
+    this._getCommandStatus = typeof opts.getCommandStatus === 'function' ? opts.getCommandStatus : null;
+    this._reconnectSession = typeof opts.reconnectSession === 'function' ? opts.reconnectSession : null;
+    this._setCallsign = typeof opts.setCallsign === 'function' ? opts.setCallsign : null;
+    this._setClientSettings = typeof opts.setClientSettings === 'function' ? opts.setClientSettings : null;
     this._setCameraFocus = typeof opts.setCameraFocus === 'function' ? opts.setCameraFocus : null;
     this._getCameraPose = typeof opts.getCameraPose === 'function' ? opts.getCameraPose : null;
     this._playCameraPath = typeof opts.playCameraPath === 'function' ? opts.playCameraPath : null;
@@ -2324,6 +2642,8 @@ export class WebMcpBridge {
     this._phase = 'none';
     this._hpMemory = new Map();
     this._hpMemorySim = null;
+    this._pendingPlacements = [];
+    this._pendingPlacementsSim = null;
     this._enabled = opts.enabled !== false;
     this._allowDevTools = opts.allowDevTools !== false;
 
@@ -2337,10 +2657,165 @@ export class WebMcpBridge {
 
   _getModelContext(): ModelContextBridgeLike | null {
     if (this._modelContext) return this._modelContext;
+    if (typeof globalThis.navigator !== 'undefined' && globalThis.navigator?.modelContext) {
+      return globalThis.navigator.modelContext as ModelContextBridgeLike;
+    }
     if (typeof globalThis.document !== 'undefined' && globalThis.document?.modelContext) {
       return globalThis.document.modelContext as ModelContextBridgeLike;
     }
     return null;
+  }
+
+  getModelContextSource(): 'injected' | 'navigator' | 'document' | 'none' {
+    if (this._modelContext) return 'injected';
+    if (typeof globalThis.navigator !== 'undefined' && globalThis.navigator?.modelContext) return 'navigator';
+    if (typeof globalThis.document !== 'undefined' && globalThis.document?.modelContext) return 'document';
+    return 'none';
+  }
+
+  /**
+   * Lists the currently active tool definitions (name, description, inputSchema, annotations)
+   * for fallback callers such as `window.__MALFUTURE__.agent` and same-origin `postMessage`.
+   */
+  listTools(): Array<{
+    name: string;
+    description: string;
+    inputSchema: JsonSchemaLike;
+    annotations?: WebMcpToolDefinitionLike['annotations'];
+  }> {
+    const phase = this._phase === 'none' ? (this._getSim() ? 'match' : 'home') : this._phase;
+    return this.buildToolsForPhase(phase).map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: t.inputSchema,
+      ...(t.annotations ? { annotations: t.annotations } : {}),
+    }));
+  }
+
+  /**
+   * Invokes any tool available in the current phase through the exact same schema validation and
+   * zero-cheat guards as native WebMCP (`navigator.modelContext`).
+   */
+  async invokeTool(name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    const phase = this._phase === 'none' ? (this._getSim() ? 'match' : 'home') : this._phase;
+    const tools = this.buildToolsForPhase(phase);
+    const tool = tools.find((t) => t.name === name);
+    if (!tool) {
+      return {
+        ok: false,
+        error: `Tool "${name}" is not available in phase "${phase}". Available tools: ${tools.map((t) => t.name).join(', ')}`,
+      };
+    }
+    const raw = await tool.execute(args && typeof args === 'object' ? args : {});
+    try {
+      return JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return { ok: true, raw };
+    }
+  }
+
+  getUnifiedPhase(): WebMcpUnifiedPhase {
+    const sim = this._getSim();
+    return resolveUnifiedSessionPhase(this._phase, this._getSessionInfo(), {
+      gameOver: Boolean(sim?.gameOver),
+      now: this._now(),
+    });
+  }
+
+  getSessionSnapshot(): Record<string, unknown> {
+    const sim = this._getSim();
+    const info = this._getSessionInfo();
+    const now = this._now();
+    const session = resolveSessionStatus(info, {
+      gameOver: Boolean(sim?.gameOver),
+      now,
+    });
+    const phase = resolveUnifiedSessionPhase(this._phase, info, {
+      gameOver: Boolean(sim?.gameOver),
+      now,
+    });
+    const localTeam = sim ? this._getLocalTeam() : (info?.localTeam ?? 0);
+    const canCommand =
+      !this._isObserving() &&
+      !this._isReplay() &&
+      !this._isPaused() &&
+      Boolean(sim && !sim.gameOver) &&
+      localTeam >= 0 &&
+      (info?.canCommand ?? (session.state !== 'disconnected' && !info?.reconnecting));
+
+    return {
+      ok: true,
+      phase,
+      toolPhase: this._phase,
+      state: session.state,
+      role: session.role,
+      roomCode: info?.roomCode || '',
+      inMatch: Boolean(info?.inMatch ?? (sim && !sim.gameOver)),
+      localTeam,
+      peerCount: info?.peerCount ?? (session.role === 'offline' ? 0 : 1),
+      firstSnapshotReceived:
+        info?.firstSnapshotReceived ?? (session.role !== 'guest' || (info?.lastSnapshotAt ?? 0) > 0),
+      rttMs: session.rttMs,
+      lastAuthoritativeUpdateAgeMs: session.lastAuthoritativeUpdateAgeMs,
+      stalled: Boolean(info?.stalled ?? session.state === 'stalled'),
+      stallReason: info?.stallReason ?? (session.state === 'stalled' ? 'Authoritative host snapshots stalled' : null),
+      stalledPeer: info?.stalledPeer ?? null,
+      reconnecting: Boolean(info?.reconnecting),
+      reconnectState: info?.reconnectState ?? (info?.reconnecting ? 'reconnecting' : 'idle'),
+      reconnectAttempts: info?.reconnectAttempts ?? 0,
+      canCommand,
+      canReclaimSlot: Boolean(info?.canReclaimSlot),
+      recoveryHint: info?.recoveryHint ?? null,
+      tick: sim?.tick ?? null,
+      timeSec: sim ? round1(sim.time) : null,
+      webmcpAvailable: this.isSupported(),
+      modelContextSource: this.getModelContextSource(),
+    };
+  }
+
+  _prunePendingPlacements(sim: WebMcpSimLike, team: number): PendingPlacementFootprint[] {
+    const now = this._now();
+    if (this._pendingPlacementsSim !== sim) {
+      this._pendingPlacements = [];
+      this._pendingPlacementsSim = sim;
+    }
+    this._pendingPlacements = this._pendingPlacements.filter((p) => {
+      if (now >= p.expiresAt) return false;
+      // Drop reservation as soon as the host snapshot confirms a building at that tile.
+      const exists = (sim.buildings || []).some(
+        (b) => b && b.hp > 0 && b.team === team && b.tx === p.tx && b.tz === p.tz
+      );
+      return !exists;
+    });
+    return this._pendingPlacements;
+  }
+
+  _reservePendingPlacement(sim: WebMcpSimLike, type: string, tx: number, tz: number): PendingPlacementFootprint {
+    const def = BUILDINGS[type];
+    const hasExitApron =
+      typeof (sim as { hasExitApron?: (t: string) => boolean }).hasExitApron === 'function'
+        ? Boolean((sim as { hasExitApron: (t: string) => boolean }).hasExitApron(type))
+        : Boolean(def?.trains || type === 'refinery' || type === 'smelter');
+    const entry: PendingPlacementFootprint = {
+      type,
+      tx,
+      tz,
+      w: def?.w ?? 2,
+      h: def?.h ?? 2,
+      hasExitApron,
+      expiresAt: this._now() + PENDING_PLACEMENT_TTL_MS,
+    };
+    if (this._pendingPlacementsSim !== sim) {
+      this._pendingPlacements = [];
+      this._pendingPlacementsSim = sim;
+    }
+    this._pendingPlacements.push(entry);
+    return entry;
+  }
+
+  _releasePendingPlacement(entry: PendingPlacementFootprint): void {
+    const idx = this._pendingPlacements.indexOf(entry);
+    if (idx >= 0) this._pendingPlacements.splice(idx, 1);
   }
 
   isSupported(): boolean {
@@ -2498,8 +2973,13 @@ export class WebMcpBridge {
   }
 
   /** Send one command and wait for its outcome (the host's ack on a guest). */
-  async _runCommand(cmd: string, payload: Record<string, unknown>, actionSummary: string): Promise<RunCommandResult> {
-    return await this._beginCommand(cmd, payload, actionSummary);
+  async _runCommand(
+    cmd: string,
+    payload: Record<string, unknown>,
+    actionSummary: string,
+    opts?: { requestId?: string }
+  ): Promise<RunCommandResult> {
+    return await this._beginCommand(cmd, payload, actionSummary, opts);
   }
 
   /**
@@ -2509,7 +2989,8 @@ export class WebMcpBridge {
   _beginCommand(
     cmd: string,
     payload: Record<string, unknown>,
-    actionSummary: string
+    actionSummary: string,
+    opts?: { requestId?: string }
   ): RunCommandResult | Promise<RunCommandResult> {
     if (!SUPPORTED_COMMANDS.has(cmd)) {
       return { ok: false, error: `Unsupported command "${cmd}"` };
@@ -2538,7 +3019,7 @@ export class WebMcpBridge {
     if (failure) return failureResult(cmd, failure);
 
     if (typeof this._dispatchCommand === 'function') {
-      const dispatchResult = this._dispatchCommand(cmd, payload);
+      const dispatchResult = this._dispatchCommand(cmd, payload, opts);
       if (dispatchResult && typeof (dispatchResult as Promise<unknown>).then === 'function') {
         return (dispatchResult as Promise<WebMcpDispatchResult>).then(
           (res) => this._finishDispatch(cmd, payload, actionSummary, res, Boolean(sim.isNetClient)),
@@ -2565,7 +3046,14 @@ export class WebMcpBridge {
     try {
       this._onAction({ cmd, payload, summary: actionSummary, remote: false });
     } catch {}
-    return { ok: true, remote: false, status: 'applied', cmd, payload };
+    return {
+      ok: true,
+      remote: false,
+      status: 'applied',
+      ...(opts?.requestId ? { requestId: opts.requestId } : {}),
+      cmd,
+      payload,
+    };
   }
 
   /**
@@ -2615,16 +3103,41 @@ export class WebMcpBridge {
       this._hpMemorySim = sim;
     }
     const seen = new Set<string>();
+    const recentInfo = new Map<string, { recentDamage: number; attackType: string | null; direction: string | null }>();
     const recent = <T extends UnitState | BuildingState>(e: T, key: string): boolean => {
       seen.add(key);
       const prev = this._hpMemory.get(key);
-      const hitNow =
-        (Number(e.selfRepairCooldown) || 0) > 0 ||
-        (Number(e.hitFlash) || 0) > 0 ||
-        (prev !== undefined && e.hp < prev.hp - 0.01);
+      const hpDrop = prev !== undefined && e.hp < prev.hp - 0.01 ? prev.hp - e.hp : 0;
+      const hitNow = (Number(e.selfRepairCooldown) || 0) > 0 || (Number(e.hitFlash) || 0) > 0 || hpDrop > 0;
       const hitAt = hitNow ? now : (prev?.hitAt ?? -Infinity);
-      this._hpMemory.set(key, { hp: e.hp, hitAt });
-      return now - hitAt <= UNDER_ATTACK_MEMORY_MS;
+      const windowExpired = !prev || now - prev.windowStartAt > UNDER_ATTACK_MEMORY_MS;
+      const recentDamage = windowExpired ? hpDrop : prev.recentDamage + hpDrop;
+      const windowStartAt = windowExpired && hpDrop > 0 ? now : (prev?.windowStartAt ?? now);
+      this._hpMemory.set(key, { hp: e.hp, hitAt, recentDamage, windowStartAt });
+      const active = now - hitAt <= UNDER_ATTACK_MEMORY_MS;
+      if (active) {
+        const rec = e as unknown as Record<string, unknown>;
+        const lastHitTick = typeof rec._lastHitTick === 'number' ? rec._lastHitTick : -9999;
+        const freshHitMeta = sim.tick != null ? sim.tick - lastHitTick <= 120 : true;
+        const attackType =
+          freshHitMeta && typeof rec._lastHitType === 'string' && rec._lastHitType ? rec._lastHitType : null;
+        let direction: string | null = null;
+        if (
+          freshHitMeta &&
+          typeof rec._lastHitDirX === 'number' &&
+          Number.isFinite(rec._lastHitDirX) &&
+          typeof rec._lastHitDirZ === 'number' &&
+          Number.isFinite(rec._lastHitDirZ)
+        ) {
+          direction = compassDirectionFromVector(rec._lastHitDirX, rec._lastHitDirZ);
+        }
+        recentInfo.set(key, {
+          recentDamage: Math.round(recentDamage),
+          attackType,
+          direction,
+        });
+      }
+      return active;
     };
     const damagedUnits = (sim.units || []).filter(
       (u) => u && u.hp > 0 && u.team === localTeam && recent(u, `u${u.id}`)
@@ -2638,22 +3151,34 @@ export class WebMcpBridge {
       windowSec: UNDER_ATTACK_MEMORY_MS / 1000,
       unitCount: damagedUnits.length,
       buildingCount: damagedBuildings.length,
-      units: damagedUnits.slice(0, 8).map((u) => ({
-        id: u.id,
-        type: u.type,
-        x: round1(u.x),
-        z: round1(u.z),
-        hp: Math.round(u.hp),
-        maxHp: Math.round(u.maxHp || u.hp),
-      })),
-      buildings: damagedBuildings.slice(0, 8).map((b) => ({
-        id: b.id,
-        type: b.type,
-        x: round1(b.x),
-        z: round1(b.z),
-        hp: Math.round(b.hp),
-        maxHp: Math.round(b.maxHp || b.hp),
-      })),
+      units: damagedUnits.slice(0, 8).map((u) => {
+        const meta = recentInfo.get(`u${u.id}`);
+        return {
+          id: u.id,
+          type: u.type,
+          x: round1(u.x),
+          z: round1(u.z),
+          hp: Math.round(u.hp),
+          maxHp: Math.round(u.maxHp || u.hp),
+          recentDamage: meta?.recentDamage ?? 0,
+          ...(meta?.attackType ? { attackType: meta.attackType } : {}),
+          ...(meta?.direction ? { direction: meta.direction } : {}),
+        };
+      }),
+      buildings: damagedBuildings.slice(0, 8).map((b) => {
+        const meta = recentInfo.get(`b${b.id}`);
+        return {
+          id: b.id,
+          type: b.type,
+          x: round1(b.x),
+          z: round1(b.z),
+          hp: Math.round(b.hp),
+          maxHp: Math.round(b.maxHp || b.hp),
+          recentDamage: meta?.recentDamage ?? 0,
+          ...(meta?.attackType ? { attackType: meta.attackType } : {}),
+          ...(meta?.direction ? { direction: meta.direction } : {}),
+        };
+      }),
     };
   }
 
@@ -2665,7 +3190,11 @@ export class WebMcpBridge {
     dispatchResult: boolean | WebMcpDispatchResult | null | undefined,
     isNetClient: boolean
   ): RunCommandResult {
-    const ids = (r: WebMcpDispatchResult) => (r.commandId !== undefined ? { commandId: r.commandId } : {});
+    const ids = (r: WebMcpDispatchResult) => ({
+      ...(r.commandId !== undefined ? { commandId: r.commandId } : {}),
+      ...(r.requestId ? { requestId: r.requestId } : {}),
+      ...(r.deduplicated ? { deduplicated: true } : {}),
+    });
     if (dispatchResult && typeof dispatchResult === 'object') {
       const remote = Boolean(dispatchResult.remote ?? true);
       if (!dispatchResult.ok || dispatchResult.status === 'rejected' || dispatchResult.status === 'unsent') {
@@ -2753,9 +3282,76 @@ export class WebMcpBridge {
       now: () => this._now(),
       sendChat: this._sendChat,
       getLobbyStatus: this._getLobbyStatus,
+      getUnifiedPhase: () => this.getUnifiedPhase(),
       setReady: this._setReady,
+      setCallsign: this._setCallsign ?? undefined,
+      setClientSettings: this._setClientSettings ?? undefined,
       onAction: (info) => this._onAction(info),
     };
+  }
+
+  _buildSharedSessionTools(): {
+    getSessionStatus: WebMcpToolDefinitionLike;
+    getGameRules: WebMcpToolDefinitionLike;
+    reconnectSession: WebMcpToolDefinitionLike;
+  } {
+    const getSessionStatus = this._wrapTool(
+      {
+        name: 'get_session_status',
+        description:
+          'Always-available session & connection status across home, lobby, loading, live play, stalls, reconnects, and match end. Reports unified phase, role, roomCode, peerCount, firstSnapshotReceived, rttMs, snapshot age, stallReason/stalledPeer, reconnecting, canCommand, canReclaimSlot, and recoveryHint.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { readOnlyHint: true },
+      },
+      () => this.getSessionSnapshot()
+    );
+
+    const getGameRules = this._wrapTool(
+      {
+        name: 'get_game_rules',
+        description:
+          'Read the complete MALFUTURE strategic mechanics & rules guide: Vitrix/Alloy economy (Alloy Salvage Relays for passive Alloy, Scrap Fields, Black Market), Singularity Cores (pickup, escort-to-Yard/Tech-Lab socketing, Tier 1-3 bonuses, Ascendance Victory, counterplay), Construction Yard pop-cap upgrades, Caches/Vaults, Landmarks, Garrisons, Doctrines/Directives, and coordinate rules.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { readOnlyHint: true },
+      },
+      () => buildGameRulesBrief(this._getSim(), this._getLocalTeam())
+    );
+
+    const reconnectSession = this._wrapTool(
+      {
+        name: 'reconnect_session',
+        description:
+          'Guest multiplayer recovery: trigger a reconnect attempt to the current room code to reclaim your seat and resync snapshots after a disconnect or stall.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { readOnlyHint: false },
+      },
+      () => {
+        const info = this._getSessionInfo();
+        if (info?.role !== 'guest') {
+          return { ok: false, error: 'reconnect_session is only available for multiplayer guests' };
+        }
+        if (!this._reconnectSession) {
+          return { ok: false, error: 'Reconnect handler is unavailable' };
+        }
+        const started = Boolean(this._reconnectSession());
+        if (!started) {
+          return { ok: false, error: 'Unable to start reconnect (missing roomCode or session not guest)' };
+        }
+        this._onAction({
+          cmd: 'reconnectSession',
+          payload: { roomCode: info.roomCode || '' },
+          summary: `Reconnecting to ${info.roomCode || 'host'}`,
+          remote: false,
+        });
+        return {
+          ok: true,
+          roomCode: info.roomCode || '',
+          session: this.getSessionSnapshot(),
+        };
+      }
+    );
+
+    return { getSessionStatus, getGameRules, reconnectSession };
   }
 
   /** The tools registered in `phase` (`match` is the full in-match set from `buildTools`). */
@@ -2765,17 +3361,32 @@ export class WebMcpBridge {
     }
     if (phase === 'lobby') {
       const ctx = this._chatLobbyContext();
+      const { getSessionStatus, getGameRules, reconnectSession } = this._buildSharedSessionTools();
       const { getLobbyStatus, setReady } = buildLobbyTools(ctx);
+      const { setCallsign, setClientSettings } = buildClientSetupTools(ctx);
       const { getChatHistory, sendChat } = buildChatTools(ctx);
-      return [getLobbyStatus, setReady, getChatHistory, sendChat];
+      return [
+        getSessionStatus,
+        getGameRules,
+        getLobbyStatus,
+        setReady,
+        setCallsign,
+        setClientSettings,
+        reconnectSession,
+        getChatHistory,
+        sendChat,
+      ];
     }
     if (phase === 'home') {
-      return buildHomeTools({
+      const { getSessionStatus, getGameRules } = this._buildSharedSessionTools();
+      const { setCallsign, setClientSettings } = buildClientSetupTools(this._chatLobbyContext());
+      const homeTools = buildHomeTools({
         wrapTool: (def, handler) => this._wrapTool(def, handler),
         actions: this._homeActions,
         isOnline: this._isOnline,
         onAction: (info) => this._onAction(info),
       });
+      return [getSessionStatus, getGameRules, ...homeTools, setCallsign, setClientSettings];
     }
     return this.buildTools();
   }
@@ -2892,6 +3503,26 @@ export class WebMcpBridge {
         const harvesterIncomeRate = round1(activeHarvesters.length * 6.0 * harvestMult * yieldMult);
         const vtxNetIncome = round1(relayIncome + harvesterIncomeRate);
 
+        const constructingBuildings = (sim.buildings || [])
+          .filter((b) => b && b.team === localTeam && b.hp > 0 && (b.buildProgress ?? 1.0) < 1.0)
+          .map((b) => {
+            const def = BUILDINGS[b.type];
+            const progress = clamp(Number(b.buildProgress ?? 0), 0, 1);
+            const buildTimeSec = def?.buildTime ?? 0;
+            const remainingSec = buildTimeSec > 0 ? round1(buildTimeSec * (1 - progress)) : 0;
+            return {
+              id: b.id,
+              type: b.type,
+              tx: b.tx,
+              tz: b.tz,
+              buildProgress: round1(progress),
+              buildTimeSec,
+              remainingSec,
+            };
+          });
+        const yardQueue = authoritative(ts.queues?.building);
+        const yardBusy = yardQueue.length > 0 || Boolean(ts.readyBuilding) || constructingBuildings.length > 0;
+
         return {
           ok: true,
           localTeam,
@@ -2916,11 +3547,13 @@ export class WebMcpBridge {
           popQueued: pop.queued ?? 0,
           popCap: pop.cap ?? 0,
           yardTier: yard?.yardTier ?? 1,
+          yardBusy,
+          constructingBuildings,
           // Black-market price, credits per 100 Alloy (trade_alloy); a guest's copy can lag one snapshot
           marketPrice: readMarketPrice(sim),
           readyBuilding: ts.readyBuilding ?? null,
           queues: {
-            building: authoritative(ts.queues?.building).map((q) => ({
+            building: yardQueue.map((q) => ({
               type: q.type,
               progress: round1(q.progress),
               buildTime: q.buildTime,
@@ -3043,7 +3676,7 @@ export class WebMcpBridge {
       {
         name: 'get_map_objectives',
         description:
-          'List Fog-of-War visible Vitrix crystals, Singularity Cores, caches, vaults, salvage relays, and map objectives.',
+          'List Fog-of-War-safe Vitrix crystals, Singularity Cores (exposed/visible, with pickup/socket actionHint), explored Alloy Salvage Relays (capture early for passive Alloy/sec), scrap fields, caches, vaults, tech landmarks, explored places, and unexplored scoutFrontiers.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -3057,6 +3690,19 @@ export class WebMcpBridge {
         const { sim, localTeam } = requireActiveSim();
         const snap = buildVisibleSnapshot(sim, localTeam, { maxCrystals: input.maxCrystals });
         if (!snap) throw new Error('No active match simulation');
+        const graphPlaces = Array.isArray(sim.map?.worldGraph?.places) ? sim.map.worldGraph.places : [];
+        const exploredPlaces = graphPlaces
+          .filter((p) => p && isTileExplored(sim, p.tx, p.tz, localTeam))
+          .slice(0, 24)
+          .map((p) => ({
+            name: p.name,
+            kind: p.kind,
+            tx: p.tx,
+            tz: p.tz,
+            x: round1((p.tx + 0.5) * TILE_SIZE),
+            z: round1((p.tz + 0.5) * TILE_SIZE),
+          }));
+        const scoutFrontiers = computeScoutFrontiers(sim, localTeam);
         return {
           ok: true,
           localTeam,
@@ -3065,6 +3711,8 @@ export class WebMcpBridge {
           caches: snap.visibleCaches,
           vaults: snap.visibleVaults,
           ...snap.visibleObjectives,
+          exploredPlaces,
+          scoutFrontiers,
         };
       }
     );
@@ -3074,101 +3722,173 @@ export class WebMcpBridge {
       {
         name: 'get_tech_and_build_options',
         description:
-          'List buildable structures, trainable units, available research upgrades, and commander powers for the local team.',
-        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+          'List buildable structures, trainable units, research upgrades, commander powers, and faction doctrines/directives. Pass kind, affordableOnly, availableOnly, id, or compact: true to keep results small.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            kind: {
+              type: 'string',
+              enum: ['all', 'buildings', 'units', 'research', 'powers'],
+              description: 'Optional category filter (default: "all")',
+            },
+            affordableOnly: { type: 'boolean', description: 'Return only items currently affordable' },
+            availableOnly: {
+              type: 'boolean',
+              description: 'Return only items with prerequisites met (canQueue/ready)',
+            },
+            id: { type: 'string', description: 'Optional specific item id to inspect' },
+            compact: {
+              type: 'boolean',
+              description: 'Return compact one-line summaries (id, cost, alloyCost, prereqsMet, canQueue)',
+            },
+          },
+          additionalProperties: false,
+        },
         annotations: { readOnlyHint: true },
       },
-      () => {
+      (input: {
+        kind?: 'all' | 'buildings' | 'units' | 'research' | 'powers';
+        affordableOnly?: boolean;
+        availableOnly?: boolean;
+        id?: string;
+        compact?: boolean;
+      }) => {
         const { sim, localTeam } = requireActiveSim();
         const ts = sim.teams?.[localTeam];
         if (!ts) throw new Error(`Invalid local team ${localTeam}`);
-        const getCost = (base: number, kind: 'unit' | 'building' = 'building'): number =>
-          typeof sim.getEffectiveCost === 'function' ? sim.getEffectiveCost(localTeam, base, kind) : base;
+        const kind = input?.kind || 'all';
+        const affordableOnly = Boolean(input?.affordableOnly);
+        const availableOnly = Boolean(input?.availableOnly);
+        const filterId = typeof input?.id === 'string' && input.id.trim() ? input.id.trim() : null;
+        const compact = Boolean(input?.compact);
+        const getCost = (base: number, itemKind: 'unit' | 'building' = 'building'): number =>
+          typeof sim.getEffectiveCost === 'function' ? sim.getEffectiveCost(localTeam, base, itemKind) : base;
         const hasPrereqs = (reqs: string[]): boolean =>
           typeof sim.hasPrereqs === 'function' ? Boolean(sim.hasPrereqs(localTeam, reqs)) : true;
 
-        const buildings = BUILDING_ORDER.map((id) => BUILDINGS[id])
-          .filter((def) => def && def.buildable)
-          .map((def) => {
-            const cost = getCost(def.cost, 'building');
-            const alloyCost = getCost(def.alloyCost || 0, 'building');
-            const prereqsMet = hasPrereqs(def.prereq);
-            const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
-            const affordable = ts.credits >= cost && (ts.alloy ?? 0) >= alloyCost;
-            return {
-              id: def.id,
-              name: def.name,
-              w: def.w,
-              h: def.h,
-              cost,
-              alloyCost,
-              power: def.power,
-              prereq: def.prereq || [],
-              prereqsMet,
-              missingPrereqs,
-              affordable,
-              canQueue: prereqsMet && affordable,
-            };
-          });
+        const wantBuildings = kind === 'all' || kind === 'buildings';
+        const wantUnits = kind === 'all' || kind === 'units';
+        const wantResearch = kind === 'all' || kind === 'research';
+        const wantPowers = kind === 'all' || kind === 'powers';
 
-        const units = UNIT_ORDER.map((id) => UNITS[id])
-          .filter(Boolean)
-          .map((def) => {
-            const cost = getCost(def.cost, 'unit');
-            const alloyCost = getCost(def.alloyCost || 0, 'unit');
-            const prereqsMet = hasPrereqs(def.prereq);
-            const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
-            const canQueue =
-              typeof sim.canQueueProduction === 'function'
-                ? Boolean(sim.canQueueProduction(localTeam, def.category, def.id))
-                : prereqsMet && ts.credits >= cost && (ts.alloy ?? 0) >= alloyCost;
-            return {
-              id: def.id,
-              name: def.name,
-              category: def.category,
-              cost,
-              alloyCost,
-              popCost: def.popCost ?? 1,
-              prereq: def.prereq || [],
-              prereqsMet,
-              missingPrereqs,
-              canQueue,
-            };
-          });
+        const buildings = wantBuildings
+          ? BUILDING_ORDER.map((id) => BUILDINGS[id])
+              .filter((def) => def && def.buildable && (!filterId || def.id === filterId))
+              .map((def) => {
+                const cost = getCost(def.cost, 'building');
+                const alloyCost = getCost(def.alloyCost || 0, 'building');
+                const prereqsMet = hasPrereqs(def.prereq);
+                const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
+                const affordable = ts.credits >= cost && (ts.alloy ?? 0) >= alloyCost;
+                const canQueue = prereqsMet && affordable;
+                return compact
+                  ? { id: def.id, cost, alloyCost, buildTime: def.buildTime, prereqsMet, affordable, canQueue }
+                  : {
+                      id: def.id,
+                      name: def.name,
+                      w: def.w,
+                      h: def.h,
+                      cost,
+                      alloyCost,
+                      buildTime: def.buildTime,
+                      power: def.power,
+                      prereq: def.prereq || [],
+                      prereqsMet,
+                      missingPrereqs,
+                      affordable,
+                      canQueue,
+                    };
+              })
+              .filter((b) => (!affordableOnly || b.affordable) && (!availableOnly || b.canQueue))
+          : [];
 
-        const research = RESEARCH_ORDER.map((id) => RESEARCH[id])
-          .filter(Boolean)
-          .map((def) => {
-            const prereqsMet = hasPrereqs(def.prereq);
-            const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
-            return {
-              id: def.id,
-              name: def.name,
-              cost: def.cost,
-              alloyCost: def.alloyCost || 0,
-              prereq: def.prereq || [],
-              prereqsMet,
-              missingPrereqs,
-              completed: Boolean(ts.research?.has?.(def.id)),
-              canQueue:
-                typeof sim.canQueueResearch === 'function' ? Boolean(sim.canQueueResearch(localTeam, def.id)) : false,
-            };
-          });
+        const units = wantUnits
+          ? UNIT_ORDER.map((id) => UNITS[id])
+              .filter((def) => Boolean(def) && (!filterId || def.id === filterId))
+              .map((def) => {
+                const cost = getCost(def.cost, 'unit');
+                const alloyCost = getCost(def.alloyCost || 0, 'unit');
+                const prereqsMet = hasPrereqs(def.prereq);
+                const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
+                const affordable = ts.credits >= cost && (ts.alloy ?? 0) >= alloyCost;
+                const canQueue =
+                  typeof sim.canQueueProduction === 'function'
+                    ? Boolean(sim.canQueueProduction(localTeam, def.category, def.id))
+                    : prereqsMet && affordable;
+                return compact
+                  ? { id: def.id, category: def.category, cost, alloyCost, prereqsMet, affordable, canQueue }
+                  : {
+                      id: def.id,
+                      name: def.name,
+                      category: def.category,
+                      cost,
+                      alloyCost,
+                      buildTime: def.buildTime,
+                      popCost: def.popCost ?? 1,
+                      prereq: def.prereq || [],
+                      prereqsMet,
+                      missingPrereqs,
+                      affordable,
+                      canQueue,
+                    };
+              })
+              .filter((u) => (!affordableOnly || u.affordable) && (!availableOnly || u.canQueue))
+          : [];
 
-        const powers = Object.values(POWERS).map((p) => {
-          const prereqsMet = hasPrereqs(p.prereq);
-          const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, p.prereq);
-          const cooldownRemaining = round1(ts.powerCooldowns?.[p.id] || 0);
-          return {
-            id: p.id,
-            name: p.name,
-            prereq: p.prereq || [],
-            prereqsMet,
-            missingPrereqs,
-            cooldownRemaining,
-            ready: prereqsMet && cooldownRemaining <= 0 && (p.id !== 'catalyst_strike' || !ts.lowPower),
-          };
-        });
+        const research = wantResearch
+          ? RESEARCH_ORDER.map((id) => RESEARCH[id])
+              .filter((def) => Boolean(def) && (!filterId || def.id === filterId))
+              .map((def) => {
+                const prereqsMet = hasPrereqs(def.prereq);
+                const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
+                const affordable = ts.credits >= def.cost && (ts.alloy ?? 0) >= (def.alloyCost || 0);
+                const completed = Boolean(ts.research?.has?.(def.id));
+                const canQueue =
+                  typeof sim.canQueueResearch === 'function' ? Boolean(sim.canQueueResearch(localTeam, def.id)) : false;
+                return compact
+                  ? { id: def.id, cost: def.cost, alloyCost: def.alloyCost || 0, prereqsMet, completed, canQueue }
+                  : {
+                      id: def.id,
+                      name: def.name,
+                      cost: def.cost,
+                      alloyCost: def.alloyCost || 0,
+                      prereq: def.prereq || [],
+                      prereqsMet,
+                      missingPrereqs,
+                      affordable,
+                      completed,
+                      canQueue,
+                    };
+              })
+              .filter(
+                (r) =>
+                  (!affordableOnly || ((r as { affordable?: boolean }).affordable ?? true)) &&
+                  (!availableOnly || r.canQueue)
+              )
+          : [];
+
+        const powers = wantPowers
+          ? Object.values(POWERS)
+              .filter((p) => !filterId || p.id === filterId)
+              .map((p) => {
+                const prereqsMet = hasPrereqs(p.prereq);
+                const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, p.prereq);
+                const cooldownRemaining = round1(ts.powerCooldowns?.[p.id] || 0);
+                const ready = prereqsMet && cooldownRemaining <= 0 && (p.id !== 'catalyst_strike' || !ts.lowPower);
+                return compact
+                  ? { id: p.id, prereqsMet, cooldownRemaining, ready }
+                  : {
+                      id: p.id,
+                      name: p.name,
+                      prereq: p.prereq || [],
+                      prereqsMet,
+                      missingPrereqs,
+                      cooldownRemaining,
+                      ready,
+                    };
+              })
+              .filter((p) => !availableOnly || p.ready)
+          : [];
 
         const docBonuses = sim.strategy?.getDoctrineBonuses?.(localTeam) ?? null;
         const dirBonuses = sim.strategy?.getDirectiveBonuses?.(localTeam) ?? null;
@@ -3179,6 +3899,15 @@ export class WebMcpBridge {
           stratMap?.doctrines?.[localTeam] ??
           null;
         const activeDirectiveId = (dirBonuses?.activeId as string | null | undefined) ?? dirBonuses?.id ?? null;
+        const availableDoctrines = Object.values(DOCTRINES)
+          .filter((d) => d.faction === ts.faction)
+          .map((d) => ({ id: d.id, branch: d.branch, name: d.name }));
+        const availableDirectives = Object.values(DIRECTIVES).map((d) => ({
+          id: d.id,
+          name: d.name,
+          requiredResearch: d.requiredResearch,
+          unlocked: Boolean(ts.research?.has?.(d.requiredResearch)),
+        }));
 
         return {
           ok: true,
@@ -3189,17 +3918,19 @@ export class WebMcpBridge {
             activeId: activeDoctrineId,
             branch: (docBonuses?.branch as string | null | undefined) ?? null,
             name: (docBonuses?.name as string | null | undefined) ?? null,
+            options: availableDoctrines,
           },
           directives: {
             activeId: activeDirectiveId,
             activeTimer: round1(dirBonuses?.activeTimer ?? 0),
             cooldownTimer: round1(dirBonuses?.cooldownTimer ?? 0),
             unlocked: sim.strategy?.getUnlockedDirectives?.(localTeam) ?? [],
+            options: availableDirectives,
           },
-          buildings,
-          units,
-          research,
-          powers,
+          ...(wantBuildings ? { buildings } : {}),
+          ...(wantUnits ? { units } : {}),
+          ...(wantResearch ? { research } : {}),
+          ...(wantPowers ? { powers } : {}),
         };
       }
     );
@@ -4034,19 +4765,27 @@ export class WebMcpBridge {
     const trainUnit = this._wrapTool(
       {
         name: 'train_unit',
-        description: 'Queue unit production on local production structures via dispatchCommand("trainUnit").',
+        description:
+          'Queue unit production on local production structures via dispatchCommand("trainUnit"). Returns both aggregate counts and a per-unit results list.',
         inputSchema: {
           type: 'object',
           properties: {
-            type: { type: 'string', description: 'Unit type id (e.g. droid, rocket, harvester, tank, gunship)' },
+            type: {
+              type: 'string',
+              description: 'Unit type id (e.g. droid, rocket, harvester, salvager, tank, gunship)',
+            },
             count: { type: 'integer', minimum: 1, maximum: 10 },
+            requestId: {
+              type: 'string',
+              description: 'Optional idempotency key prefix that survives retries/reconnects',
+            },
           },
           required: ['type'],
           additionalProperties: false,
         },
         annotations: { readOnlyHint: false },
       },
-      async (input: { type: string; count?: number }) => {
+      async (input: { type: string; count?: number; requestId?: string }) => {
         const def = UNITS[input.type];
         if (!def) {
           return { ok: false, error: `Unknown unit type "${input.type}"` };
@@ -4057,7 +4796,13 @@ export class WebMcpBridge {
         const pending: Array<RunCommandResult | Promise<RunCommandResult>> = [];
         let stopped: RunCommandResult | null = null;
         for (let i = 0; i < count; i++) {
-          const res = this._beginCommand('trainUnit', { type: def.id, category: def.category }, `Train ${def.name}`);
+          const reqId = input.requestId ? (count === 1 ? input.requestId : `${input.requestId}:${i}`) : undefined;
+          const res = this._beginCommand(
+            'trainUnit',
+            { type: def.id, category: def.category },
+            `Train ${def.name}`,
+            reqId ? { requestId: reqId } : undefined
+          );
           if (!(res instanceof Promise) && !res.ok) {
             stopped = res;
             break;
@@ -4069,16 +4814,32 @@ export class WebMcpBridge {
         let firstRejected: RunCommandResult | null = null;
         let remote = false;
         const commandIds: number[] = [];
-        for (const r of results) {
+        const perUnit: Array<{ index: number; status: string; commandId?: number; reason?: string }> = [];
+        for (let i = 0; i < results.length; i++) {
+          const r = results[i];
           if (r.ok) {
             const status = commandOutcome(r).status;
             if (status === 'applied' || status === 'held' || status === 'sent') tally[status]++;
             remote = remote || Boolean(r.remote);
+            perUnit.push({ index: i, status, ...(r.commandId !== undefined ? { commandId: r.commandId } : {}) });
           } else {
             tally.rejected++;
             firstRejected = firstRejected || r;
+            perUnit.push({
+              index: i,
+              status: r.status || 'rejected',
+              ...(r.commandId !== undefined ? { commandId: r.commandId } : {}),
+              ...(r.reason ? { reason: r.reason } : {}),
+            });
           }
           if (r.commandId !== undefined) commandIds.push(r.commandId);
+        }
+        if (stopped) {
+          perUnit.push({
+            index: results.length,
+            status: 'rejected',
+            ...(stopped.reason ? { reason: stopped.reason } : {}),
+          });
         }
         const queued = tally.applied + tally.held + tally.sent;
         if (queued === 0) {
@@ -4103,6 +4864,7 @@ export class WebMcpBridge {
           requested: count,
           queued,
           ...tally,
+          results: perUnit,
           ...(commandIds.length ? { commandIds } : {}),
           ...(stopped || firstRejected
             ? {
@@ -4118,7 +4880,8 @@ export class WebMcpBridge {
     const placeBuilding = this._wrapTool(
       {
         name: 'place_building',
-        description: 'Place a structure at (tx, tz) or auto-place near base via dispatchCommand("placeBuilding").',
+        description:
+          'Place a structure at integer tile (tx, tz) or auto-place near base (autoPlaceNearBase: true, with optional near anchor). Client-side footprint reservation prevents chained auto-place calls from colliding on the same tile before host snapshots return.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -4129,26 +4892,58 @@ export class WebMcpBridge {
             tx: { type: 'integer' },
             tz: { type: 'integer' },
             autoPlaceNearBase: { type: 'boolean' },
+            near: {
+              type: 'object',
+              description: 'Optional anchor { x, z } or { tx, tz } for auto-placement',
+            },
+            requestId: { type: 'string', description: 'Optional idempotency key that survives retries/reconnects' },
           },
           required: ['type'],
           additionalProperties: false,
         },
         annotations: { readOnlyHint: false },
       },
-      async (input: { type: string; tx?: number; tz?: number; autoPlaceNearBase?: boolean }) => {
+      async (input: {
+        type: string;
+        tx?: number;
+        tz?: number;
+        autoPlaceNearBase?: boolean;
+        near?: { x?: number; z?: number; tx?: number; tz?: number };
+        requestId?: string;
+      }) => {
         const def = BUILDINGS[input.type];
         if (!def || !def.buildable) {
           return { ok: false, error: `Unknown or unbuildable structure type "${input.type}"` };
         }
         const { sim, localTeam } = requireActiveSim();
 
+        // Check if missing prereqs are currently under construction so agents know to wait rather than rebuild.
+        const constructingPrereqs = (def.prereq || [])
+          .map((req) =>
+            (sim.buildings || []).find(
+              (b) => b && b.team === localTeam && b.hp > 0 && b.type === req && (b.buildProgress ?? 1.0) < 1.0
+            )
+          )
+          .filter((b): b is BuildingState => Boolean(b))
+          .map((b) => {
+            const pDef = BUILDINGS[b.type];
+            const prog = clamp(Number(b.buildProgress ?? 0), 0, 1);
+            return {
+              type: b.type,
+              id: b.id,
+              buildProgress: round1(prog),
+              remainingSec: pDef?.buildTime ? round1(pDef.buildTime * (1 - prog)) : 0,
+            };
+          });
+
+        const reserved = this._prunePendingPlacements(sim, localTeam);
         let tx = input.tx;
         let tz = input.tz;
         if (typeof tx !== 'number' || !Number.isInteger(tx) || typeof tz !== 'number' || !Number.isInteger(tz)) {
           if (input.autoPlaceNearBase === false) {
             return { ok: false, error: 'Missing tile coordinates (tx, tz) or autoPlaceNearBase: true' };
           }
-          const spot = findValidBuildingPlacement(sim, localTeam, def.id);
+          const spot = findValidBuildingPlacement(sim, localTeam, def.id, { near: input.near, reserved });
           if (!spot) {
             return { ok: false, error: `No valid placement tile found near base for "${def.id}"` };
           }
@@ -4157,17 +4952,38 @@ export class WebMcpBridge {
         } else if (typeof sim.getPlacementFailureReason === 'function') {
           const reason = sim.getPlacementFailureReason(localTeam, def.id, tx, tz);
           if (reason) {
-            return { ok: false, error: `Cannot place "${def.id}" at (${tx}, ${tz}): ${reason}` };
+            return { ok: false, reason, error: `Cannot place "${def.id}" at (${tx}, ${tz}): ${reason}` };
           }
         }
 
+        const reservation = this._reservePendingPlacement(sim, def.id, tx, tz);
         const res = await this._runCommand(
           'placeBuilding',
           { type: def.id, tx, tz },
-          `Place ${def.name} (${tx},${tz})`
+          `Place ${def.name} (${tx},${tz})`,
+          input.requestId ? { requestId: input.requestId } : undefined
         );
-        if (!res.ok) return res;
-        return { ok: true, ...commandOutcome(res), type: def.id, tx, tz };
+        if (!res.ok) {
+          this._releasePendingPlacement(reservation);
+          if (res.reason === 'MISSING_PREREQ' && constructingPrereqs.length > 0) {
+            return {
+              ...res,
+              constructingPrereqs,
+              waitHint: `Prerequisite under construction (${constructingPrereqs.map((p) => `${p.type} ${Math.round(p.buildProgress * 100)}%, ~${p.remainingSec}s left`).join('; ')}); wait for completion instead of rebuilding.`,
+            };
+          }
+          return res;
+        }
+        return {
+          ok: true,
+          ...commandOutcome(res),
+          type: def.id,
+          tx,
+          tz,
+          x: round1((tx + def.w * 0.5) * TILE_SIZE),
+          z: round1((tz + def.h * 0.5) * TILE_SIZE),
+          buildTimeSec: def.buildTime,
+        };
       }
     );
 
@@ -4176,11 +4992,15 @@ export class WebMcpBridge {
       {
         name: 'issue_unit_order',
         description:
-          'Issue tactical orders (move, attackMove, patrol, stop, attackTarget, harvest, salvage, capture, setStance) to owned units.',
+          'Issue tactical orders (move, attackMove, patrol, stop, attackTarget, harvest, salvage, capture, pickupRelic, dropRelic, garrison, ungarrison, setStance) to owned units. move/attackMove/patrol accept EITHER world (x, z) OR tile (tx, tz). unitIds accepts an integer array or "army" (all combat units).',
         inputSchema: {
           type: 'object',
           properties: {
-            unitIds: { type: 'array', items: { type: 'integer' } },
+            unitIds: {
+              type: ['array', 'string'],
+              items: { type: 'integer' },
+              description: 'Owned unit IDs array, or "army" (all combat units), "combat", "idle", "scouts"',
+            },
             order: {
               type: 'string',
               enum: [
@@ -4192,25 +5012,45 @@ export class WebMcpBridge {
                 'harvest',
                 'salvage',
                 'capture',
+                'pickupRelic',
+                'dropRelic',
+                'garrison',
+                'ungarrison',
                 'setStance',
               ],
             },
-            x: { type: 'number' },
-            z: { type: 'number' },
-            tx: { type: 'integer' },
-            tz: { type: 'integer' },
+            x: {
+              type: 'number',
+              description: 'World X coordinate (move, attackMove, patrol, harvest, salvage, capture)',
+            },
+            z: {
+              type: 'number',
+              description: 'World Z coordinate (move, attackMove, patrol, harvest, salvage, capture)',
+            },
+            tx: { type: 'integer', description: 'Tile X coordinate (move, attackMove, patrol, harvest, salvage)' },
+            tz: { type: 'integer', description: 'Tile Z coordinate (move, attackMove, patrol, harvest, salvage)' },
             targetId: {
               type: ['integer', 'string'],
-              description: 'Entity id (attackTarget, salvage returnCargo building), or a landmark id for capture',
+              description:
+                'Entity id (attackTarget, salvage returnCargo building), landmark id (capture), relic id (pickupRelic), or garrison id (garrison/ungarrison)',
             },
             landmarkId: {
               type: ['string', 'integer'],
               description: 'Tech Landmark id exactly as get_map_objectives returns it (e.g. "substation_0")',
             },
+            relicId: {
+              type: 'integer',
+              description: 'Singularity Core id (for pickupRelic)',
+            },
+            strongpointId: {
+              type: ['integer', 'string'],
+              description: 'Garrison strongpoint id (for garrison / ungarrison)',
+            },
             scrapFieldId: { type: 'integer' },
             returnCargo: { type: 'boolean' },
             stance: { type: 'string', enum: ['aggressive', 'guard', 'hold'] },
             queue: { type: 'boolean' },
+            requestId: { type: 'string', description: 'Optional idempotency key that survives retries/reconnects' },
           },
           required: ['unitIds', 'order'],
           additionalProperties: false,
@@ -4218,7 +5058,7 @@ export class WebMcpBridge {
         annotations: { readOnlyHint: false },
       },
       async (input: {
-        unitIds: number[];
+        unitIds: number[] | string;
         order: string;
         x?: number;
         z?: number;
@@ -4226,47 +5066,109 @@ export class WebMcpBridge {
         tz?: number;
         targetId?: number | string;
         landmarkId?: number | string;
+        relicId?: number;
+        strongpointId?: number | string;
         scrapFieldId?: number;
         returnCargo?: boolean;
         stance?: string;
         queue?: boolean;
+        requestId?: string;
       }) => {
-        if (!input.unitIds.length) {
-          return { ok: false, error: 'unitIds must contain at least one unit ID' };
-        }
         const { sim, localTeam } = requireActiveSim();
-        const matchedOwnUnits = (sim.units || []).filter(
-          (u) => u && u.hp > 0 && u.team === localTeam && input.unitIds.includes(u.id)
-        );
-        const ownIds = matchedOwnUnits.map((u) => u.id);
-        if (ownIds.length === 0) {
-          return { ok: false, error: 'No alive local-team units matched unitIds' };
+        let matchedOwnUnits: UnitState[];
+        if (typeof input.unitIds === 'string') {
+          const sel = input.unitIds.trim().toLowerCase();
+          const allOwn = (sim.units || []).filter((u) => u && u.hp > 0 && u.team === localTeam);
+          if (sel === 'army' || sel === 'combat') {
+            matchedOwnUnits = allOwn.filter((u) => u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv');
+          } else if (sel === 'idle') {
+            matchedOwnUnits = allOwn.filter(
+              (u) =>
+                u.type !== 'harvester' &&
+                u.type !== 'salvager' &&
+                u.type !== 'mcv' &&
+                String(u.state || 'IDLE').toUpperCase() === 'IDLE'
+            );
+          } else if (sel === 'scouts') {
+            matchedOwnUnits = allOwn.filter((u) => u.type === 'scout' || u.type === 'skimmer' || u.type === 'droid');
+          } else {
+            return {
+              ok: false,
+              error: `Unknown unitIds selector "${input.unitIds}". Pass an array of integer unit IDs or "army" | "combat" | "idle" | "scouts".`,
+            };
+          }
+        } else {
+          const idList = input.unitIds;
+          if (!idList.length) {
+            return { ok: false, error: 'unitIds must contain at least one unit ID' };
+          }
+          matchedOwnUnits = (sim.units || []).filter(
+            (u) => u && u.hp > 0 && u.team === localTeam && idList.includes(u.id)
+          );
         }
+        const ownIds = matchedOwnUnits.map((u) => u.id);
+        if (ownIds.length === 0 && input.order !== 'ungarrison') {
+          return { ok: false, reason: 'NOT_YOUR_UNIT', error: 'No alive local-team units matched unitIds' };
+        }
+
+        // Resolve world (x, z) from either explicit (x, z) or tile (tx, tz)
+        const resolveWorldCoords = (): { x: number; z: number } | null => {
+          if (
+            typeof input.x === 'number' &&
+            Number.isFinite(input.x) &&
+            typeof input.z === 'number' &&
+            Number.isFinite(input.z)
+          ) {
+            return { x: input.x, z: input.z };
+          }
+          if (
+            typeof input.tx === 'number' &&
+            Number.isInteger(input.tx) &&
+            typeof input.tz === 'number' &&
+            Number.isInteger(input.tz)
+          ) {
+            return { x: (input.tx + 0.5) * TILE_SIZE, z: (input.tz + 0.5) * TILE_SIZE };
+          }
+          return null;
+        };
 
         let cmd: string;
         let payload: Record<string, unknown>;
+        let moveTarget: { x: number; z: number } | null = null;
         switch (input.order) {
           case 'move':
           case 'attackMove': {
-            if (!Number.isFinite(input.x) || !Number.isFinite(input.z)) {
-              return { ok: false, error: `Order "${input.order}" requires finite x and z coordinates` };
+            const coords = resolveWorldCoords();
+            if (!coords) {
+              return {
+                ok: false,
+                reason: 'INVALID_COORDS',
+                error: `Order "${input.order}" requires finite world (x, z) or integer tile (tx, tz) coordinates`,
+              };
             }
+            moveTarget = coords;
             cmd = 'move';
             payload = {
               unitIds: ownIds,
-              x: input.x,
-              z: input.z,
+              x: coords.x,
+              z: coords.z,
               attackMove: input.order === 'attackMove',
               queue: Boolean(input.queue),
             };
             break;
           }
           case 'patrol': {
-            if (!Number.isFinite(input.x) || !Number.isFinite(input.z)) {
-              return { ok: false, error: 'Order "patrol" requires finite x and z coordinates' };
+            const coords = resolveWorldCoords();
+            if (!coords) {
+              return {
+                ok: false,
+                reason: 'INVALID_COORDS',
+                error: 'Order "patrol" requires finite world (x, z) or integer tile (tx, tz) coordinates',
+              };
             }
+            moveTarget = coords;
             cmd = 'move';
-            payload = { unitIds: ownIds, x: input.x, z: input.z, patrol: true };
+            payload = { unitIds: ownIds, x: coords.x, z: coords.z, patrol: true };
             break;
           }
           case 'stop': {
@@ -4382,6 +5284,67 @@ export class WebMcpBridge {
             payload = { unitIds: engineerIds, landmarkId: lm.id };
             break;
           }
+          case 'pickupRelic': {
+            const snap = buildVisibleSnapshot(sim, localTeam, { includeCrystals: false });
+            const groundRelics = (snap?.visibleRelics || []).filter((r) => r.state === 'ground');
+            const reqRelicId =
+              typeof input.relicId === 'number'
+                ? input.relicId
+                : typeof input.targetId === 'number'
+                  ? input.targetId
+                  : undefined;
+            const chosen = reqRelicId !== undefined ? groundRelics.find((r) => r.id === reqRelicId) : groundRelics[0];
+            if (!chosen) {
+              return {
+                ok: false,
+                error:
+                  reqRelicId !== undefined
+                    ? notVisibleError('Ground Singularity Core', reqRelicId)
+                    : 'No visible ground Singularity Core available to pick up',
+              };
+            }
+            moveTarget = { x: chosen.x, z: chosen.z };
+            cmd = 'pickupRelic';
+            payload = { unitIds: ownIds, relicId: chosen.id };
+            break;
+          }
+          case 'dropRelic': {
+            cmd = 'dropRelic';
+            payload = { unitIds: ownIds };
+            break;
+          }
+          case 'garrison': {
+            const garrisons = sim.worldMechanics?.garrisons || [];
+            const rawSpId = input.strongpointId ?? input.targetId;
+            const sp =
+              rawSpId !== undefined
+                ? garrisons.find((g) => g && !g.destroyed && (g.id === rawSpId || String(g.id) === String(rawSpId)))
+                : undefined;
+            if (
+              !sp ||
+              (!isAllyOrOwn(sim, localTeam, sp.owner) && !isWorldPositionVisible(sim, sp.x, sp.z, localTeam))
+            ) {
+              return {
+                ok: false,
+                error:
+                  rawSpId !== undefined
+                    ? notVisibleError('Garrison strongpoint', rawSpId)
+                    : 'Order "garrison" requires strongpointId (or targetId)',
+              };
+            }
+            cmd = 'garrison';
+            payload = { unitIds: ownIds, strongpointId: sp.id };
+            break;
+          }
+          case 'ungarrison': {
+            const rawSpId = input.strongpointId ?? input.targetId;
+            if (rawSpId === undefined) {
+              return { ok: false, error: 'Order "ungarrison" requires strongpointId (or targetId)' };
+            }
+            cmd = 'ungarrison';
+            payload = { strongpointId: rawSpId };
+            break;
+          }
           case 'setStance': {
             if (!input.stance) {
               return { ok: false, error: 'Order "setStance" requires stance (aggressive | guard | hold)' };
@@ -4394,9 +5357,59 @@ export class WebMcpBridge {
             return { ok: false, error: `Unsupported order "${input.order}"` };
         }
 
-        const res = await this._runCommand(cmd, payload, `${input.order} (${ownIds.length} units)`);
+        // Pre-check pathfinding for ground move orders so agents get immediate blocked/unreachable feedback (#299).
+        let pathWarning: string | undefined;
+        const unreachableUnitIds: number[] = [];
+        const pf = (
+          sim as unknown as {
+            pathfinder?: {
+              findPathWorld?: (
+                sx: number,
+                sz: number,
+                gx: number,
+                gz: number,
+                opts?: { teamId?: number; movementClass?: string }
+              ) => unknown[];
+              isWorldWalkable?: (wx: number, wz: number) => boolean;
+            };
+          }
+        ).pathfinder;
+        if (moveTarget && pf && typeof pf.findPathWorld === 'function') {
+          const destBlocked =
+            typeof pf.isWorldWalkable === 'function' && !pf.isWorldWalkable(moveTarget.x, moveTarget.z);
+          for (const u of matchedOwnUnits) {
+            if ((u as { flying?: boolean }).flying) continue;
+            const movementClass =
+              (u as { movementClass?: string; maglev?: boolean }).movementClass ||
+              ((u as { maglev?: boolean }).maglev ? 'hover' : 'ground');
+            const path = pf.findPathWorld(u.x, u.z, moveTarget.x, moveTarget.z, {
+              teamId: localTeam,
+              movementClass,
+            });
+            if (!Array.isArray(path) || path.length === 0) {
+              unreachableUnitIds.push(u.id);
+            }
+          }
+          if (unreachableUnitIds.length > 0) {
+            pathWarning = destBlocked ? 'TARGET_UNREACHABLE' : 'EXIT_BLOCKED';
+          }
+        }
+
+        const res = await this._runCommand(
+          cmd,
+          payload,
+          `${input.order} (${ownIds.length} units)`,
+          input.requestId ? { requestId: input.requestId } : undefined
+        );
         if (!res.ok) return res;
-        return { ok: true, ...commandOutcome(res), order: input.order, unitCount: ownIds.length };
+        return {
+          ok: true,
+          ...commandOutcome(res),
+          order: input.order,
+          unitCount: ownIds.length,
+          ...(moveTarget ? { x: round1(moveTarget.x), z: round1(moveTarget.z) } : {}),
+          ...(pathWarning ? { pathWarning, unreachableUnitIds } : {}),
+        };
       }
     );
 
@@ -4756,7 +5769,319 @@ export class WebMcpBridge {
       }
     );
 
+    // 16b. find_placement (read-only)
+    const findPlacement = this._wrapTool(
+      {
+        name: 'find_placement',
+        description:
+          'Find a valid build tile (tx, tz) for a building type near your base or near an optional anchor { x, z } / { tx, tz }, respecting pending auto-placed footprints.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            type: { type: 'string', description: 'Building type id (e.g. power, refinery, droidbay, factory, turret)' },
+            near: { type: 'object', description: 'Optional anchor { x, z } or { tx, tz }' },
+          },
+          required: ['type'],
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+      },
+      (input: { type: string; near?: { x?: number; z?: number; tx?: number; tz?: number } }) => {
+        const def = BUILDINGS[input.type];
+        if (!def || !def.buildable) {
+          return { ok: false, error: `Unknown or unbuildable structure type "${input.type}"` };
+        }
+        const { sim, localTeam } = requireActiveSim();
+        const reserved = this._prunePendingPlacements(sim, localTeam);
+        const spot = findValidBuildingPlacement(sim, localTeam, def.id, { near: input.near, reserved });
+        if (!spot) {
+          return { ok: false, error: `No valid placement tile found for "${def.id}"` };
+        }
+        return {
+          ok: true,
+          type: def.id,
+          tx: spot.tx,
+          tz: spot.tz,
+          x: round1((spot.tx + def.w * 0.5) * TILE_SIZE),
+          z: round1((spot.tz + def.h * 0.5) * TILE_SIZE),
+          w: def.w,
+          h: def.h,
+        };
+      }
+    );
+
+    // 16c. get_command_status (read-only)
+    const getCommandStatus = this._wrapTool(
+      {
+        name: 'get_command_status',
+        description:
+          'Look up the latest known host outcome of a previous command by numeric commandId or string requestId (captures late host cmd_ack replies after timeout).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            commandId: {
+              type: 'integer',
+              minimum: 1,
+              description: 'Numeric commandId returned by an earlier action tool',
+            },
+            requestId: { type: 'string', description: 'Client requestId passed to an earlier action tool' },
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+      },
+      (input: { commandId?: number; requestId?: string }) => {
+        const key = input.commandId ?? input.requestId;
+        if (key === undefined || key === '') {
+          return { ok: false, error: 'Provide either commandId or requestId' };
+        }
+        if (!this._getCommandStatus) {
+          return { ok: false, error: 'Command outcome lookup is unavailable in this session' };
+        }
+        const found = this._getCommandStatus(key);
+        if (!found) {
+          return { ok: true, found: false, query: key };
+        }
+        return {
+          ok: true,
+          found: true,
+          commandId: found.seq,
+          status: found.status,
+          ...(found.requestId ? { requestId: found.requestId } : {}),
+          ...(found.deduplicated ? { deduplicated: true } : {}),
+          ...(found.reason ? { reason: found.reason, detail: commandFailureText(found.reason) } : {}),
+          ...(found.have !== undefined ? { have: found.have } : {}),
+          ...(found.need !== undefined ? { need: found.need } : {}),
+          ...(found.missing?.length ? { missing: found.missing } : {}),
+        };
+      }
+    );
+
+    // 16d. repair_building
+    const repairBuilding = this._wrapTool(
+      {
+        name: 'repair_building',
+        description: 'Toggle field repair (or toggle power when togglePower: true) on an owned building.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            buildingId: { type: 'integer', description: 'Owned building entity ID' },
+            togglePower: {
+              type: 'boolean',
+              description: 'When true, toggles building power online/offline instead of repair',
+            },
+            requestId: { type: 'string' },
+          },
+          required: ['buildingId'],
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: false },
+      },
+      async (input: { buildingId: number; togglePower?: boolean; requestId?: string }) => {
+        const res = await this._runCommand(
+          'repairBuilding',
+          { buildingId: input.buildingId, ...(input.togglePower ? { togglePower: true } : {}) },
+          input.togglePower ? `Toggle power #${input.buildingId}` : `Repair building #${input.buildingId}`,
+          input.requestId ? { requestId: input.requestId } : undefined
+        );
+        if (!res.ok) return res;
+        return {
+          ok: true,
+          ...commandOutcome(res),
+          buildingId: input.buildingId,
+          action: input.togglePower ? 'togglePower' : 'repair',
+        };
+      }
+    );
+
+    // 16e. set_rally_point
+    const setRallyPoint = this._wrapTool(
+      {
+        name: 'set_rally_point',
+        description:
+          'Set the unit rally point for owned production buildings (by buildingId, buildingIds, or buildingType such as "droidbay", "factory", "helipad", or "all"). Accepts world (x, z) or tile (tx, tz).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            buildingId: { type: 'integer' },
+            buildingIds: { type: 'array', items: { type: 'integer' } },
+            buildingType: { type: 'string', enum: ['droidbay', 'factory', 'helipad', 'all'] },
+            x: { type: 'number' },
+            z: { type: 'number' },
+            tx: { type: 'integer' },
+            tz: { type: 'integer' },
+            requestId: { type: 'string' },
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: false },
+      },
+      async (input: {
+        buildingId?: number;
+        buildingIds?: number[];
+        buildingType?: string;
+        x?: number;
+        z?: number;
+        tx?: number;
+        tz?: number;
+        requestId?: string;
+      }) => {
+        const { sim, localTeam } = requireActiveSim();
+        const wx =
+          typeof input.x === 'number' && Number.isFinite(input.x)
+            ? input.x
+            : typeof input.tx === 'number' && Number.isInteger(input.tx)
+              ? (input.tx + 0.5) * TILE_SIZE
+              : NaN;
+        const wz =
+          typeof input.z === 'number' && Number.isFinite(input.z)
+            ? input.z
+            : typeof input.tz === 'number' && Number.isInteger(input.tz)
+              ? (input.tz + 0.5) * TILE_SIZE
+              : NaN;
+        if (!Number.isFinite(wx) || !Number.isFinite(wz)) {
+          return {
+            ok: false,
+            reason: 'INVALID_COORDS',
+            error: 'set_rally_point requires world (x, z) or tile (tx, tz)',
+          };
+        }
+        let targetIds: number[] = [];
+        if (Array.isArray(input.buildingIds) && input.buildingIds.length > 0) {
+          targetIds = input.buildingIds;
+        } else if (typeof input.buildingId === 'number') {
+          targetIds = [input.buildingId];
+        } else {
+          const typeFilter = input.buildingType || 'all';
+          targetIds = (sim.buildings || [])
+            .filter(
+              (b) =>
+                b &&
+                b.hp > 0 &&
+                b.team === localTeam &&
+                (typeFilter === 'all'
+                  ? b.type === 'droidbay' || b.type === 'factory' || b.type === 'helipad'
+                  : b.type === typeFilter)
+            )
+            .map((b) => b.id);
+        }
+        if (targetIds.length === 0) {
+          return { ok: false, reason: 'BUILDING_NOT_FOUND', error: 'No matching owned production buildings found' };
+        }
+        const res = await this._runCommand(
+          'setRally',
+          { buildingIds: targetIds, x: wx, z: wz },
+          `Set rally (${round1(wx)}, ${round1(wz)})`,
+          input.requestId ? { requestId: input.requestId } : undefined
+        );
+        if (!res.ok) return res;
+        return { ok: true, ...commandOutcome(res), buildingIds: targetIds, x: round1(wx), z: round1(wz) };
+      }
+    );
+
+    // 16f. upgrade_yard
+    const upgradeYard = this._wrapTool(
+      {
+        name: 'upgrade_yard',
+        description:
+          'Upgrade your Construction Yard to the next tier to raise population cap (32 -> 56 -> 84 -> 120), or cancel an active upgrade with cancel: true.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            buildingId: {
+              type: 'integer',
+              description: 'Optional Construction Yard ID (defaults to your primary Yard)',
+            },
+            cancel: { type: 'boolean', description: 'When true, cancels an in-progress Yard upgrade' },
+            requestId: { type: 'string' },
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: false },
+      },
+      async (input: { buildingId?: number; cancel?: boolean; requestId?: string }) => {
+        const cmd = input.cancel ? 'cancelYardUpgrade' : 'upgradeYard';
+        const res = await this._runCommand(
+          cmd,
+          input.buildingId !== undefined ? { buildingId: input.buildingId } : {},
+          input.cancel ? 'Cancel Yard upgrade' : 'Upgrade Construction Yard',
+          input.requestId ? { requestId: input.requestId } : undefined
+        );
+        if (!res.ok) return res;
+        return { ok: true, ...commandOutcome(res), action: input.cancel ? 'cancel' : 'upgrade' };
+      }
+    );
+
+    // 16g. choose_doctrine
+    const chooseDoctrine = this._wrapTool(
+      {
+        name: 'choose_doctrine',
+        description:
+          'Lock in a permanent faction doctrine specialization (inspect your faction doctrine IDs in get_tech_and_build_options -> doctrines.options).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            doctrineId: { type: 'string', description: 'Doctrine ID for your faction' },
+            requestId: { type: 'string' },
+          },
+          required: ['doctrineId'],
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: false },
+      },
+      async (input: { doctrineId: string; requestId?: string }) => {
+        if (!Object.prototype.hasOwnProperty.call(DOCTRINES, input.doctrineId)) {
+          return { ok: false, error: `Unknown doctrineId "${input.doctrineId}"` };
+        }
+        const res = await this._runCommand(
+          'chooseDoctrine',
+          { doctrineId: input.doctrineId },
+          `Choose doctrine ${input.doctrineId}`,
+          input.requestId ? { requestId: input.requestId } : undefined
+        );
+        if (!res.ok) return res;
+        return { ok: true, ...commandOutcome(res), doctrineId: input.doctrineId };
+      }
+    );
+
+    // 16h. set_directive
+    const setDirective = this._wrapTool(
+      {
+        name: 'set_directive',
+        description:
+          'Activate a researched corporate directive/edict (martial_overdrive, silent_grid, scorched_earth) for a timed team-wide buff.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            directiveId: {
+              type: 'string',
+              enum: Object.keys(DIRECTIVES),
+              description: 'Researched directive ID to activate',
+            },
+            requestId: { type: 'string' },
+          },
+          required: ['directiveId'],
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: false },
+      },
+      async (input: { directiveId: string; requestId?: string }) => {
+        const res = await this._runCommand(
+          'setDirective',
+          { directiveId: input.directiveId },
+          `Activate directive ${input.directiveId}`,
+          input.requestId ? { requestId: input.requestId } : undefined
+        );
+        if (!res.ok) return res;
+        return { ok: true, ...commandOutcome(res), directiveId: input.directiveId };
+      }
+    );
+
+    const { getSessionStatus, getGameRules, reconnectSession } = this._buildSharedSessionTools();
+
     const tools: WebMcpToolDefinitionLike[] = [
+      getSessionStatus,
+      getGameRules,
       getMatchStatus,
       getEconomyStatus,
       getVisibleUnits,
@@ -4767,6 +6092,8 @@ export class WebMcpBridge {
       getSectorGeography,
       findRoute,
       describePlace,
+      findPlacement,
+      getCommandStatus,
     ];
 
     const { getTacticalSnapshot, tradeAlloy } = buildTacticalTools({
@@ -4783,7 +6110,7 @@ export class WebMcpBridge {
       getNomadic: (sim, team) => buildNomadicWebMcpSummary(sim, team, this._ignoreFog()),
       getMonolithSiege: (sim, team) => buildMonolithSiegeWebMcpSummary(sim, team, this._ignoreFog()),
       getGauntlet: (sim, team) => buildGauntletWebMcpSummary(sim, team, this._ignoreFog()),
-      runCommand: (cmd, payload, summary) => this._runCommand(cmd, payload, summary),
+      runCommand: (cmd, payload, summary, opts) => this._runCommand(cmd, payload, summary, opts),
     });
     const chatTools = buildChatTools(this._chatLobbyContext());
     tools.push(getTacticalSnapshot, chatTools.getChatHistory);
@@ -4812,13 +6139,19 @@ export class WebMcpBridge {
       issueUnitOrder,
       researchTech,
       sellBuilding,
+      repairBuilding,
+      setRallyPoint,
+      upgradeYard,
+      chooseDoctrine,
+      setDirective,
       triggerSuperweapon,
       setCameraFocus,
       tourMap,
       togglePause,
       surrender,
       tradeAlloy,
-      chatTools.sendChat
+      chatTools.sendChat,
+      reconnectSession
     );
 
     return tools;

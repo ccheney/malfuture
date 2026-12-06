@@ -471,7 +471,15 @@ test('#167 2.2: production, research and trade failure reasons are pure reads wi
     code: 'MISSING_PREREQ',
     missing: ['factory'],
   });
-  assert.equal(sim.getNetCommandFailureReason(0, 'move', { unitIds: [1], x: 1, z: 1 }), null, 'no check for orders');
+  assert.deepEqual(
+    sim.getNetCommandFailureReason(0, 'move', { unitIds: [999999], x: 1, z: 1 }),
+    { code: 'NOT_YOUR_UNIT' },
+    'invalid unitIds report NOT_YOUR_UNIT'
+  );
+  const ownUnit = sim.units.find((u) => u.team === 0 && u.hp > 0);
+  if (ownUnit) {
+    assert.equal(sim.getNetCommandFailureReason(0, 'move', { unitIds: [ownUnit.id], x: 1, z: 1 }), null);
+  }
 
   // Market: buy spends credits, sell sells alloy
   const trade = (action, amount) => sim.getNetCommandFailureReason(0, 'tradeMarket', { action, amount })?.code ?? null;

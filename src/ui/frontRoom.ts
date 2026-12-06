@@ -224,6 +224,7 @@ export class FrontRoomController {
   btnMpCopyLink: HTMLButtonElement | null;
   mpStatusPill: HTMLElement | null;
   mpSnapBadge: HTMLElement | null;
+  mpWebMcpBadge: HTMLElement | null;
   mpPublicGroup: HTMLElement | null;
   btnMpPublicToggle: HTMLButtonElement | null;
   btnMpPrivateToggle: HTMLButtonElement | null;
@@ -268,6 +269,7 @@ export class FrontRoomController {
     this.btnMpCopyLink = byId('btn-mp-copy-link') as HTMLButtonElement | null;
     this.mpStatusPill = byId('mp-status-pill');
     this.mpSnapBadge = byId('mp-snap-badge');
+    this.mpWebMcpBadge = byId('mp-webmcp-badge');
     this.mpPublicGroup = byId('mp-public-group');
     this.btnMpPublicToggle = byId('btn-mp-public-toggle') as HTMLButtonElement | null;
     this.btnMpPrivateToggle = byId('btn-mp-private-toggle') as HTMLButtonElement | null;
@@ -494,6 +496,25 @@ export class FrontRoomController {
       input.focus?.();
     }
     return true;
+  }
+
+  setWebMcpStatus(opts: { enabled: boolean; available: boolean; source: string }): void {
+    if (!this.mpWebMcpBadge) return;
+    if (!opts.enabled) {
+      this.mpWebMcpBadge.hidden = true;
+      return;
+    }
+    this.mpWebMcpBadge.hidden = false;
+    if (opts.available) {
+      this.mpWebMcpBadge.textContent = 'WEBMCP';
+      this.mpWebMcpBadge.classList.add('is-fast');
+      this.mpWebMcpBadge.title = `WebMCP active (${opts.source}.modelContext) + window.__MALFUTURE__.agent`;
+    } else {
+      this.mpWebMcpBadge.textContent = 'AGENT API';
+      this.mpWebMcpBadge.classList.remove('is-fast');
+      this.mpWebMcpBadge.title =
+        'WebMCP unavailable (navigator.modelContext missing in this browser — enable Chrome WebMCP flag/origin trial). Fallback API active: window.__MALFUTURE__.agent';
+    }
   }
 
   syncRoomChrome(opts: SyncRoomChromeOptions): void {

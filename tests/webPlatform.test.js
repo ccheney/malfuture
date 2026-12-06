@@ -236,16 +236,16 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   assert.equal(bridge.isSupported(), true);
   assert.equal(bridge.syncMatchState({ inMatch: true, modalOpen: false }), true);
   assert.equal(bridge.isRegistered(), true);
-  assert.equal(registered.size, 25);
+  assert.equal(registered.size, WEBMCP_TOOL_NAMES.length);
   assert.deepEqual(bridge.getRegisteredToolNames(), [...WEBMCP_TOOL_NAMES]);
 
-  // Verify 12 readOnlyHint tools + 1 dev readOnlyHint tool and 12 action tools with consequentialHint on sell_building, trigger_superweapon, surrender
+  // Verify readOnlyHint tools + 1 dev readOnlyHint tool and action tools with consequentialHint on sell_building, trigger_superweapon, surrender
   for (const name of [...WEBMCP_READONLY_TOOL_NAMES, ...WEBMCP_DEV_TOOL_NAMES]) {
     assert.equal(registered.get(name).tool.annotations?.readOnlyHint, true, `${name} must have readOnlyHint: true`);
   }
-  assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 12);
+  assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 16);
   assert.equal(WEBMCP_DEV_TOOL_NAMES.length, 1);
-  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 12);
+  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 18);
 
   const firstVig = sim.map.vignettes?.[0];
   if (firstVig) {
@@ -432,10 +432,10 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   bridge.syncMatchState({ inMatch: true, modalOpen: true });
   assert.equal(bridge.isRegistered(), false);
   assert.equal(registered.size, 0);
-  assert.equal(abortedSignals.length, 25);
+  assert.equal(abortedSignals.length, WEBMCP_TOOL_NAMES.length);
 
   bridge.syncMatchState({ inMatch: true, modalOpen: false });
-  assert.equal(registered.size, 25);
+  assert.equal(registered.size, WEBMCP_TOOL_NAMES.length);
   bridge.setEnabled(false);
   assert.equal(registered.size, 0);
   bridge.destroy();
