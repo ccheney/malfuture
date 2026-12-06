@@ -423,6 +423,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     sleepers: deltaSnap.sleepers !== undefined ? deltaSnap.sleepers : baseSnap.sleepers,
     hazards: deltaSnap.hazards !== undefined ? deltaSnap.hazards : baseSnap.hazards,
     strategy: deltaSnap.strategy !== undefined ? deltaSnap.strategy : baseSnap.strategy,
+    waveSurvival: deltaSnap.waveSurvival !== undefined ? deltaSnap.waveSurvival : baseSnap.waveSurvival,
     events: deltaSnap.events || [],
   };
 }
@@ -1381,6 +1382,7 @@ export const netCommandsMethods = {
         sleepers: packVersionedSubsystem(this.sleepers as NetVersionedSubsystem),
         hazards: packVersionedSubsystem(this.hazards as NetVersionedSubsystem),
         strategy: packVersionedSubsystem(this.strategy as NetVersionedSubsystem),
+        waveSurvival: this.waveSurvival ? packVersionedSubsystem(this.waveSurvival as NetVersionedSubsystem) : null,
         events,
       };
       return fullSnap;
@@ -1507,6 +1509,12 @@ export const netCommandsMethods = {
       baseline.monolithSiege
     );
     if (monolithSiegeDelta !== undefined) deltaSnap.monolithSiege = monolithSiegeDelta;
+    if (this.waveSurvival) {
+      const waveDelta = diffVersionedSubsystem(this.waveSurvival as NetVersionedSubsystem, baseline.waveSurvival);
+      if (waveDelta !== undefined) deltaSnap.waveSurvival = waveDelta;
+    } else if (baseline.waveSurvival) {
+      deltaSnap.waveSurvival = null;
+    }
 
     return deltaSnap as unknown as NetSnapshot;
   },

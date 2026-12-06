@@ -743,6 +743,9 @@ export const harvesterMethods = {
           u.harvestAccum -= want;
           u.cargo += want;
           field.amount = Math.max(0, field.amount - want);
+          if (field.isWreckagePile) {
+            this.waveSurvival?.onWreckageReclaimed?.(u.team, want);
+          }
           if (field.amount <= 0 && field.isWreckagePile) {
             const removeIdx = fieldIdx >= 0 ? fieldIdx : this.scrapFields.indexOf(field);
             if (removeIdx >= 0) this.scrapFields.splice(removeIdx, 1);

@@ -1712,6 +1712,9 @@ export class StrategySystem {
           const ts = sim.teams[rig.team];
           ts.alloy = Math.min(ts.alloyStorageCap || 1000, (ts.alloy || 0) + awardAlloy);
         }
+        (
+          sim as { waveSurvival?: { onWreckageReclaimed?: (team: number, amount: number) => void } } | null | undefined
+        )?.waveSurvival?.onWreckageReclaimed?.(rig.team, awardAlloy);
 
         if (tow.targetKind === 'unit') {
           targetObj.hp = 0;

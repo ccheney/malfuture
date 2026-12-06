@@ -25,6 +25,7 @@ import { versionMismatchError } from '../versionRefusal.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
 import { AIController } from '../ai.js';
 import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
+import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import type {
   SimAIController,
   SimActiveSwarm,
@@ -36,6 +37,7 @@ import type {
   SimScrapField,
   SimStats,
   SimUnitRepairDrone,
+  SimWaveSurvivalSystem,
   SimWreckage,
   Simulation,
 } from '../simulation.js';
@@ -312,6 +314,7 @@ interface SavedSnapshot {
   sleepers?: Record<string, unknown> | null;
   hazards?: Record<string, unknown> | null;
   strategy?: Record<string, unknown> | null;
+  waveSurvival?: Record<string, unknown> | null;
 }
 
 /**
@@ -815,6 +818,7 @@ export const serializationMethods = {
       this.hazards,
       this.strategy,
       this.monolithSiege,
+      this.waveSurvival,
     ]) {
       (sys as { markNetDirty?: () => void } | null | undefined)?.markNetDirty?.();
     }
@@ -1098,6 +1102,7 @@ export const serializationMethods = {
       sleepers: this.sleepers?.serialize?.() || null,
       hazards: this.hazards?.serialize?.() || null,
       strategy: this.strategy?.serialize?.() || null,
+      waveSurvival: this.waveSurvival?.serialize?.() || null,
     };
   },
 
@@ -1686,6 +1691,19 @@ export const serializationMethods = {
       }
     } else {
       this.monolithSiege = null;
+    }
+    if (this.gameMode === 'siege_protocol') {
+      if (!this.waveSurvival) {
+        this.waveSurvival = new WaveSurvivalSystem(
+          this as unknown as ConstructorParameters<typeof WaveSurvivalSystem>[0]
+        ) as unknown as SimWaveSurvivalSystem;
+      }
+      if (snap.waveSurvival) {
+        this.waveSurvival.restore?.(snap.waveSurvival);
+      }
+      this.waveSurvival.markNetDirty?.();
+    } else {
+      this.waveSurvival = null;
     }
     this.pathfinder?.invalidateReachabilityCache?.();
     this._updateFog();

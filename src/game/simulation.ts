@@ -31,6 +31,7 @@ import { SleeperSystem } from './sleeperSystem.js';
 import { HazardSystem } from './hazardSystem.js';
 import { StrategySystem } from './strategySystem.js';
 import { MonolithSiegeSystem } from './monolithSiegeSystem.js';
+import { WaveSurvivalSystem } from './waveSurvivalSystem.js';
 import type {
   CommandFailure,
   BlueprintBuff,
@@ -1253,11 +1254,16 @@ export interface SimStrategySystem {
 }
 
 export interface SimWaveSurvivalSystem {
+  _netVer?: number;
   wavesCleared?: number;
   finalWaveCleared?: boolean;
   ledger?: { wavesCleared?: number };
   getSnapshot?: () => WaveSurvivalSnapshot;
   update?: (dt: number) => void;
+  onHostileKilled?: (unit: UnitState, attacker?: { team?: number; kind?: string } | null) => void;
+  onDamageDealt?: (attackerTeam: number, amount: number) => void;
+  onWreckageReclaimed?: (team: number, amount: number) => void;
+  markNetDirty?: () => void;
   packNet?: () => Record<string, unknown> | null;
   applyNet?: (data: Record<string, unknown>) => void;
   serialize?: () => Record<string, unknown> | null;
@@ -2000,6 +2006,10 @@ export class Simulation {
     ) as unknown as SimStrategySystem;
     if (this.gameMode === 'monolith_siege') {
       this.monolithSiege = new MonolithSiegeSystem(this);
+    } else if (this.gameMode === 'siege_protocol') {
+      this.waveSurvival = new WaveSurvivalSystem(
+        this as unknown as ConstructorParameters<typeof WaveSurvivalSystem>[0]
+      ) as unknown as SimWaveSurvivalSystem;
     }
     this._rebuildEntityIndexMaps();
     this._rebuildDiplomacyMatrices();
@@ -2446,6 +2456,7 @@ export class Simulation {
       this.hazards?.update(stepDt);
       this.strategy?.update(stepDt);
       this.monolithSiege?.update(stepDt);
+      this.waveSurvival?.update?.(stepDt);
     }
 
     this._cleanupDead();
