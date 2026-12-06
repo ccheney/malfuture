@@ -53,6 +53,7 @@ const _anchoredStylesDocs = new WeakSet<Document>();
 const _popoverAriaStates = new WeakMap<HTMLElement, SharedPopoverAriaState>();
 const _hoverControllers = new WeakMap<HTMLElement, HoverController>();
 const _activeAnchorByPopover = new WeakMap<HTMLElement, HTMLElement>();
+const HUD_ACTIVE_ANCHOR = '--hud-active-anchor';
 
 const ANCHORED_CONTAINER_CSS = `
 @supports (container-type: anchored) {
@@ -576,13 +577,34 @@ function clearDynamicAnchor(popoverEl: HTMLElement): void {
   _activeAnchorByPopover.delete(popoverEl);
 }
 
+/**
+ * The anchor names a trigger already carries, without the shared tooltip name. A trigger that also opens its own
+ * popover (the jukebox and alloy market buttons) names itself in the stylesheet, and that popover's
+ * `position-anchor` needs the name to stay.
+ */
+function ownAnchorNames(triggerEl: HTMLElement): string[] {
+  if (typeof getComputedStyle !== 'function') return [];
+  let value = '';
+  try {
+    value = getComputedStyle(triggerEl).getPropertyValue('anchor-name') || '';
+  } catch {
+    return [];
+  }
+  return value
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name.startsWith('--') && name !== HUD_ACTIVE_ANCHOR);
+}
+
 function setDynamicAnchor(popoverEl: HTMLElement, triggerEl: HTMLElement): void {
   const prev = _activeAnchorByPopover.get(popoverEl);
   if (prev && prev !== triggerEl && prev.style) {
     prev.style.removeProperty('anchor-name');
   }
   if (triggerEl && triggerEl.style) {
-    triggerEl.style.setProperty('anchor-name', '--hud-active-anchor');
+    // An inline `anchor-name` replaces the stylesheet value, so keep the trigger's own names in the list.
+    const names = [...ownAnchorNames(triggerEl), HUD_ACTIVE_ANCHOR];
+    triggerEl.style.setProperty('anchor-name', names.join(', '));
     _activeAnchorByPopover.set(popoverEl, triggerEl);
   }
 }
