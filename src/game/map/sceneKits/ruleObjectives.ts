@@ -8,7 +8,10 @@
  * Strictly independent of src/engine, src/ui, and src/ai, with zero transcendental maths.
  */
 
+import { PASSABLE_CITY_PROP_TYPES } from '../../../assets/passablePropTypes.js';
 import type { KitRule, SceneKit, ZoneId } from './types.js';
+
+const PASSABLE_HAZARD_PROPS = PASSABLE_CITY_PROP_TYPES;
 
 const HALF_PI = 1.5707963267948966;
 const ALL_ZONES: ZoneId[] = [
@@ -414,10 +417,25 @@ function makeHazardGroundingKit(
       footprint: [5, 5],
     },
     ground: { padRadius: 0, padBiome: 'none', markings: 'none', stain: 'none' },
-    nucleus: { propType: nucleusProp, dx: 0, dz: 0, surface: 'land', blocksPath: true },
-    satellites: [{ propType: fenceProp, dx: 3, dz: 0, surface: 'land', blocksPath: true, optional: true }],
+    nucleus: {
+      propType: nucleusProp,
+      dx: 0,
+      dz: 0,
+      surface: 'land',
+      blocksPath: !PASSABLE_HAZARD_PROPS.has(nucleusProp),
+    },
+    satellites: [
+      {
+        propType: fenceProp,
+        dx: 3,
+        dz: 0,
+        surface: 'land',
+        blocksPath: !PASSABLE_HAZARD_PROPS.has(fenceProp),
+        optional: true,
+      },
+    ],
     lights: warningHue ? [{ dx: 0, dz: 0, color: warningHue, radius: 7.5, intensity: 0.7 }] : [],
-    emitters: warningHue ? [{ dx: 0, dz: 0, kind: emitterKind, intensity: 0.82, color: warningHue }] : [],
+    emitters: [{ dx: 0, dz: 0, kind: emitterKind, intensity: 0.82, ...(warningHue ? { color: warningHue } : {}) }],
     signs: [],
     states: ['intact'],
     blocking: 'none',

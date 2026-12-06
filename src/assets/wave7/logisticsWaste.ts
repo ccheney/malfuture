@@ -51,7 +51,7 @@ export const LOGISTICS_WASTE_PROP_STATS: Record<string, Wave7CityPropStat> = {
 export const LOGISTICS_WASTE_PROP_SPECS = LOGISTICS_WASTE_PROP_STATS;
 
 export const LOGISTICS_WASTE_NON_BUILDING_PROP_TYPES: string[] = Object.keys(LOGISTICS_WASTE_PROP_STATS);
-export const LOGISTICS_WASTE_PASSABLE_PROP_TYPES: string[] = ['droneChargingPad', 'scrapPileSmall'];
+export { LOGISTICS_WASTE_PASSABLE_PROP_TYPES } from '../passablePropTypes.js';
 export const LOGISTICS_WASTE_NON_SHADOW_PROP_TYPES: string[] = ['scrapPileSmall', 'droneChargingPad'];
 export const LOGISTICS_WASTE_RECOLORABLE_PROP_TYPES: string[] = [];
 

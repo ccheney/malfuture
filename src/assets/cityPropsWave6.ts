@@ -20,18 +20,7 @@ export interface Wave6CityPropStat extends CityPropStat {
   passable?: boolean;
 }
 
-export const WAVE6_PASSABLE_PROP_TYPES = new Set<string>([
-  'highwayGantrySpan',
-  'crosswalkSignalArch',
-  'tunnelPortalArch',
-  'tunnelRoofVentDeck',
-  'sectorEdgeBlastPortal',
-  'neonLanternArch',
-  'supplyHelipad',
-  'steamVentGrate',
-  'hologramProjectorPad',
-  'overgrownConservatoryArch',
-]);
+export { WAVE6_PASSABLE_PROP_TYPES } from './passablePropTypes.js';
 
 export const WAVE6_NON_SHADOW_PROPS = new Set<string>([
   'jerseyBarrierRun',

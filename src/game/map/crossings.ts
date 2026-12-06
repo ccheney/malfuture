@@ -8,7 +8,61 @@ import { BIOME, isInsideSpawnBuildZone, type MapTunnel, type SpawnPoint, type Ti
 import type { Crossing, CrossingKind, LinkClass } from './worldGraph.js';
 
 export type CrossingRouteMode = 'highway' | 'arterial' | 'portal' | 'track';
-export type CrossingObstacleKind = 'water' | 'cliff' | 'low_ground';
+export type CrossingObstacleKind = 'water' | 'cliff' | 'cliff_step' | 'low_ground';
+
+/**
+ * Distinguish an elevated cliff ridge (`'tunnel'`) from a one-sided mesa/terrace step (`'ramp'`).
+ * Rejects slopes adjacent to an upper walkable plateau (`isLowerPlateauSkirt`), road endpoints
+ * that already sit near or above the cliff crest (`maxCliffH < maxEndH + 0.35`), and isolated
+ * spikes without elevated ridge mass flanking the midpoint.
+ */
+function isElevatedCliffRidge(params: {
+  biomes: Uint8Array;
+  heights: Float32Array;
+  walkGrid: Uint8Array;
+  gridSize: number;
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  midTx: number;
+  midTz: number;
+  maxEndH: number;
+  maxCliffH: number;
+  requireBothFlanks: boolean;
+}): boolean {
+  const { biomes, heights, walkGrid, gridSize, ax, az, bx, bz, midTx, midTz, maxEndH, maxCliffH, requireBothFlanks } =
+    params;
+  if (maxCliffH < maxEndH + 0.35) return false;
+  for (let oz = -3; oz <= 3; oz++) {
+    for (let ox = -3; ox <= 3; ox++) {
+      const nx = clampVal(midTx + ox, 0, gridSize - 1);
+      const nz = clampVal(midTz + oz, 0, gridSize - 1);
+      const nIdx = nz * gridSize + nx;
+      if (walkGrid[nIdx] === 1 && biomes[nIdx] !== BIOME.CLIFF && heights[nIdx] > maxCliffH + 0.2) {
+        return false;
+      }
+    }
+  }
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len = Math.hypot(dx, dz) || 1;
+  const pnx = -dz / len;
+  const pnz = dx / len;
+  const sideH = (sign: number): number => {
+    let best = -Infinity;
+    for (let k = 1; k <= 2; k++) {
+      const sx = clampVal(Math.round(midTx + pnx * k * sign), 0, gridSize - 1);
+      const sz = clampVal(Math.round(midTz + pnz * k * sign), 0, gridSize - 1);
+      const sh = heights[sz * gridSize + sx];
+      if (sh > best) best = sh;
+    }
+    return best;
+  };
+  const sPos = sideH(1) >= maxEndH + 0.3;
+  const sNeg = sideH(-1) >= maxEndH + 0.3;
+  return requireBothFlanks ? sPos && sNeg : sPos || sNeg;
+}
 
 export interface CrossingCandidate {
   fromCell: number;
@@ -82,6 +136,8 @@ export interface InspectAndStampPolylineParams {
   allowTunnels: boolean;
   allowFords?: boolean;
   paintAsphalt: boolean;
+  /** When `paintAsphalt` is false (e.g. preset link adoption), allow stamping viaducts where both plateau ends are already ASPHALT. */
+  allowViaductOnAsphalt?: boolean;
   halfWidth?: number;
   biomes: Uint8Array;
   heights: Float32Array;
@@ -174,6 +230,7 @@ export function segmentTouchesObstacle(
 export function chooseCrossingKind(params: ChooseCrossingParams): CrossingKind {
   const { obstacleKind, spanTiles, seepTiles, linkClass } = params;
   if (obstacleKind === 'cliff') return 'tunnel';
+  if (obstacleKind === 'cliff_step') return 'ramp';
   if (obstacleKind === 'low_ground') return 'viaduct';
 
   if (linkClass === 'track') {
@@ -304,46 +361,82 @@ export function precomputeCrossingCandidates(params: PrecomputeCrossingParams): 
           if (waterCount >= 2 && cliffCount >= 2) break;
 
           const eH = heights[eTz * gridSize + eTx];
-          let obstacleKind: CrossingObstacleKind;
+          const minEndH = Math.min(cH, eH);
+          const maxEndH = Math.max(cH, eH);
+          let obstacleKind: CrossingObstacleKind = 'low_ground';
           let firstSpanIdx = firstObsIdx;
           let lastSpanIdx = lastObsIdx;
           let obstacleTiles = 0;
 
-          if (cliffCount >= 2) {
-            if (firstObsIdx <= 0 || lastObsIdx >= rayTiles.length - 1) continue;
-            obstacleKind = 'cliff';
-            obstacleTiles = cliffCount;
-          } else if (waterCount >= 2) {
+          if (waterCount >= 2) {
             if (firstObsIdx <= 0 || lastObsIdx >= rayTiles.length - 1) continue;
             obstacleKind = 'water';
             obstacleTiles = waterCount;
           } else {
-            // Check for dry low-ground gorge/valley between two elevated plateaus -> viaduct
             if (waterCount > 0) break;
-            const minEndH = Math.min(cH, eH);
-            if (cH < 0.55 || eH < 0.55 || Math.abs(cH - eH) > 0.7) continue;
-            let lowCount = 0;
-            let firstLow = -1;
-            let lastLow = -1;
-            for (let ri = 1; ri < rayTiles.length - 1; ri++) {
-              const rh = heights[rayTiles[ri].tz * gridSize + rayTiles[ri].tx];
-              if (rh <= minEndH - 0.35) {
-                lowCount++;
-                if (firstLow < 0) firstLow = ri;
-                lastLow = ri;
+
+            // Check dry low-ground gorge between two elevated plateaus FIRST (even when rims have BIOME.CLIFF skirts) -> viaduct
+            let isViaductGorge = false;
+            if (cH >= 0.55 && eH >= 0.55 && Math.abs(cH - eH) <= 0.7) {
+              let lowCount = 0;
+              let firstLow = -1;
+              let lastLow = -1;
+              let maxMidH = -Infinity;
+              for (let ri = 1; ri < rayTiles.length - 1; ri++) {
+                const rh = heights[rayTiles[ri].tz * gridSize + rayTiles[ri].tx];
+                if (rh > maxMidH) maxMidH = rh;
+                if (rh <= minEndH - 0.35) {
+                  lowCount++;
+                  if (firstLow < 0) firstLow = ri;
+                  lastLow = ri;
+                }
+              }
+              if (lowCount >= 4 && firstLow > 0 && lastLow < rayTiles.length - 1 && maxMidH <= maxEndH + 0.35) {
+                isViaductGorge = true;
+                obstacleKind = 'low_ground';
+                obstacleTiles = lowCount;
+                firstSpanIdx = firstObsIdx >= 0 ? Math.min(firstObsIdx, firstLow) : firstLow;
+                lastSpanIdx = lastObsIdx >= 0 ? Math.max(lastObsIdx, lastLow) : lastLow;
               }
             }
-            if (lowCount < 4 || firstLow <= 0 || lastLow >= rayTiles.length - 1) continue;
-            obstacleKind = 'low_ground';
-            obstacleTiles = lowCount;
-            firstSpanIdx = firstLow;
-            lastSpanIdx = lastLow;
+
+            if (!isViaductGorge) {
+              if (cliffCount < 2 || firstObsIdx <= 0 || lastObsIdx >= rayTiles.length - 1) continue;
+              // Distinguish an elevated interior ridge ('tunnel') from a one-sided mesa step ('ramp'),
+              // requiring elevated terrain on both perpendicular flanks at the midpoint so open corners
+              // or plateau side-skirts don't spawn open-air tunnel portals.
+              let maxCliffH = -Infinity;
+              for (let ri = firstObsIdx; ri <= lastObsIdx; ri++) {
+                if (rayTiles[ri].b === BIOME.CLIFF) {
+                  const ch = heights[rayTiles[ri].tz * gridSize + rayTiles[ri].tx];
+                  if (ch > maxCliffH) maxCliffH = ch;
+                }
+              }
+              const midTile = rayTiles[Math.floor((firstObsIdx + lastObsIdx) * 0.5)];
+              const hasRidgeRoof = isElevatedCliffRidge({
+                biomes,
+                heights,
+                walkGrid,
+                gridSize,
+                ax: cTx,
+                az: cTz,
+                bx: eTx,
+                bz: eTz,
+                midTx: midTile.tx,
+                midTz: midTile.tz,
+                maxEndH,
+                maxCliffH,
+                requireBothFlanks: true,
+              });
+              obstacleKind = hasRidgeRoof ? 'cliff' : 'cliff_step';
+              obstacleTiles = cliffCount;
+            }
           }
 
           let extraObsOutsideRun = false;
           for (let ri = firstSpanIdx; ri <= lastSpanIdx; ri++) {
             const b = rayTiles[ri].b;
-            if (obstacleKind === 'cliff' && isWaterOrSeepBiome(b)) {
+            if ((obstacleKind === 'cliff' || obstacleKind === 'cliff_step') && isWaterOrSeepBiome(b)) {
               extraObsOutsideRun = true;
               break;
             }
@@ -359,8 +452,10 @@ export function precomputeCrossingCandidates(params: PrecomputeCrossingParams): 
           if (extraObsOutsideRun) break;
 
           // Anchor on dry bank tiles framing the obstacle
-          const aIdx = Math.max(0, firstSpanIdx - (obstacleTiles <= 4 ? 2 : 1));
-          const bIdx = Math.min(rayTiles.length - 1, lastSpanIdx + (obstacleTiles <= 4 ? 2 : 1));
+          let aIdx = Math.max(0, firstSpanIdx - (obstacleTiles <= 4 ? 2 : 1));
+          let bIdx = Math.min(rayTiles.length - 1, lastSpanIdx + (obstacleTiles <= 4 ? 2 : 1));
+          while (aIdx > 0 && !isFineDryWalkable(rayTiles[aIdx].tx, rayTiles[aIdx].tz)) aIdx--;
+          while (bIdx < rayTiles.length - 1 && !isFineDryWalkable(rayTiles[bIdx].tx, rayTiles[bIdx].tz)) bIdx++;
           const ax = rayTiles[aIdx].tx;
           const az = rayTiles[aIdx].tz;
           const bx = rayTiles[bIdx].tx;
@@ -372,7 +467,12 @@ export function precomputeCrossingCandidates(params: PrecomputeCrossingParams): 
           if (isInsideSpawnBuildZone(mx, mz, spawns)) continue;
 
           const spanTiles = Math.hypot(bx - ax, bz - az);
-          const limit = obstacleKind === 'cliff' ? maxTunnelSpan : obstacleKind === 'low_ground' ? 32 : maxBridgeSpan;
+          const limit =
+            obstacleKind === 'cliff' || obstacleKind === 'cliff_step'
+              ? maxTunnelSpan
+              : obstacleKind === 'low_ground'
+                ? 32
+                : maxBridgeSpan;
           const minSpan = obstacleKind === 'low_ground' ? 6.0 : 4.0;
           if (spanTiles < minSpan) continue;
           if (spanTiles > limit) break;
@@ -392,11 +492,12 @@ export function precomputeCrossingCandidates(params: PrecomputeCrossingParams): 
           else if (kind === 'bridge') baseCost = 1100 + spanInt * 95;
           else if (kind === 'causeway') baseCost = 1400 + spanInt * 110;
           else if (kind === 'viaduct') baseCost = 1050 + spanInt * 85;
-          else if (kind === 'tunnel') baseCost = 1350 + spanInt * 125;
+          else if (kind === 'tunnel' || kind === 'ramp') baseCost = 1350 + spanInt * 125;
           else baseCost = 1200 + spanInt * 100;
 
           const modePenalty = mode === 'portal' ? 900 : mode === 'track' ? 350 : 0;
-          const slopePen = kind === 'tunnel' ? 0 : Math.round(Math.max(0, Math.abs(eH - cH) - 0.5) * 450);
+          const slopePen =
+            kind === 'tunnel' || kind === 'ramp' ? 0 : Math.round(Math.max(0, Math.abs(eH - cH) - 0.5) * 450);
 
           const toCell = ez * cw + ex;
           let list = byFrom.get(fromCell);
@@ -494,9 +595,41 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
     return { crossing: { kind: 'ford', a: [rAx, rAz], b: [rBx, rBz] } };
   }
 
+  if (kind === 'ramp') {
+    if (span < 3.5 || span > 22.0) return null;
+    const ha = heights[rAz * gridSize + rAx];
+    const hb = heights[rBz * gridSize + rBx];
+    const endHa = ha > 0 ? ha : 0.22;
+    const endHb = hb > 0 ? hb : 0.22;
+    const hw = Math.min(halfWidth, 1.45);
+
+    const minX = Math.max(2, Math.floor(Math.min(rAx, rBx) - hw - 1));
+    const maxX = Math.min(gridSize - 3, Math.ceil(Math.max(rAx, rBx) + hw + 1));
+    const minZ = Math.max(2, Math.floor(Math.min(rAz, rBz) - hw - 1));
+    const maxZ = Math.min(gridSize - 3, Math.ceil(Math.max(rAz, rBz) + hw + 1));
+    const dx = rBx - rAx;
+    const dz = rBz - rAz;
+    const lenSq = dx * dx + dz * dz || 1;
+    for (let tz = minZ; tz <= maxZ; tz++) {
+      for (let tx = minX; tx <= maxX; tx++) {
+        if (distToSeg2D(tx, tz, rAx, rAz, rBx, rBz) > hw) continue;
+        if (isInsideSpawnBuildZone(tx, tz, spawns)) continue;
+        const idx = tz * gridSize + tx;
+        if (fineKeepout && fineKeepout[idx]) continue;
+        if (biomes[idx] === BIOME.CONCRETE || isWaterOrSeepBiome(biomes[idx])) continue;
+        const tProj = clampVal(((tx - rAx) * dx + (tz - rAz) * dz) / lenSq, 0, 1);
+        biomes[idx] = BIOME.ASPHALT;
+        heights[idx] = clampVal(endHa + (endHb - endHa) * tProj, 0.08, 3.5);
+        walkGrid[idx] = 1;
+        buildGrid[idx] = 1;
+      }
+    }
+    return { crossing: { kind: 'ramp', a: [rAx, rAz], b: [rBx, rBz] } };
+  }
+
   if (kind === 'tunnel') {
     if (span < 4.0 || span > 18.5) return null;
-    if (seenTunnelMidpoints && seenTunnelMidpoints.some((m) => Math.hypot(m.x - mx, m.z - mz) < 8.0)) {
+    if (seenTunnelMidpoints && seenTunnelMidpoints.some((m) => Math.hypot(m.x - mx, m.z - mz) < 11.0)) {
       return null;
     }
     const ha = heights[rAz * gridSize + rAx];
@@ -603,7 +736,7 @@ export function stampCrossing(params: StampCrossingParams): StampCrossingResult 
       const b = biomes[idx];
       if (b === BIOME.CONCRETE) continue;
       if (kind === 'viaduct') {
-        if (isWaterOrSeepBiome(b) || b === BIOME.FORD || b === BIOME.RAMP || b === BIOME.CLIFF) continue;
+        if (isWaterOrSeepBiome(b) || b === BIOME.FORD || b === BIOME.RAMP) continue;
         const wetN = isWetTile(tx, tz - 1) || isWetTile(tx, tz - 2);
         const wetS = isWetTile(tx, tz + 1) || isWetTile(tx, tz + 2);
         const wetE = isWetTile(tx + 1, tz) || isWetTile(tx + 2, tz);
@@ -881,6 +1014,7 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
     allowTunnels,
     allowFords = true,
     paintAsphalt,
+    allowViaductOnAsphalt = false,
     halfWidth = 1.45,
     biomes,
     heights,
@@ -991,6 +1125,129 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
   const crossingProtected = new Uint8Array(gridSize * gridSize);
   let rejected = false;
 
+  // Detect dry low-ground plateau-to-plateau viaduct spans BEFORE cliff runs so cliff-rimmed gorges
+  // stamp a single elevated viaduct rather than turning both plateau rims into tunnels/ramps.
+  const sampledInViaduct = new Uint8Array(sampled.length);
+  if (
+    (paintAsphalt || allowViaductOnAsphalt) &&
+    allowBridges &&
+    (linkClass === 'highway' || linkClass === 'arterial' || linkClass === 'portal')
+  ) {
+    const hasWetNearby = (tx: number, tz: number, rad = 2): boolean => {
+      const x0 = Math.max(0, tx - rad);
+      const x1 = Math.min(gridSize - 1, tx + rad);
+      const z0 = Math.max(0, tz - rad);
+      const z1 = Math.min(gridSize - 1, tz + rad);
+      for (let z = z0; z <= z1; z++) {
+        for (let x = x0; x <= x1; x++) {
+          if (isWaterOrSeepBiome(biomes[z * gridSize + x])) return true;
+        }
+      }
+      return false;
+    };
+    let i = 0;
+    while (i < sampled.length - 5) {
+      const p0 = sampled[i];
+      const idx0 = p0.tz * gridSize + p0.tx;
+      const h0 = heights[idx0];
+      if (
+        h0 < 0.55 ||
+        isObstacleBiome(biomes[idx0]) ||
+        (!paintAsphalt && biomes[idx0] !== BIOME.ASPHALT) ||
+        crossingProtected[idx0] ||
+        isInsideSpawnBuildZone(p0.tx, p0.tz, spawns) ||
+        hasWetNearby(p0.tx, p0.tz, 2)
+      ) {
+        i++;
+        continue;
+      }
+      // Look ahead for a dry low-ground gorge (>= 4 tiles <= minEndH - 0.35) returning to a matching plateau (>= 0.55)
+      let j = i + 1;
+      let lowTiles = 0;
+      let maxLowH = -Infinity;
+      let maxMidH = -Infinity;
+      let hitObs = false;
+      while (j < sampled.length) {
+        const pj = sampled[j];
+        const jIdx = pj.tz * gridSize + pj.tx;
+        const jb = biomes[jIdx];
+        if (
+          isWaterOrSeepBiome(jb) ||
+          jb === BIOME.CONCRETE ||
+          crossingProtected[jIdx] ||
+          hasWetNearby(pj.tx, pj.tz, 2)
+        ) {
+          hitObs = true;
+          break;
+        }
+        const hj = heights[jIdx];
+        const spanNow = Math.hypot(pj.tx - p0.tx, pj.tz - p0.tz);
+        if (spanNow > 34.0) break;
+        if (hj > maxMidH) maxMidH = hj;
+        if (hj <= h0 - 0.35) {
+          lowTiles++;
+          if (hj > maxLowH) maxLowH = hj;
+          j++;
+          continue;
+        }
+        const maxEnd = Math.max(h0, hj);
+        if (
+          jb !== BIOME.CLIFF &&
+          (paintAsphalt || jb === BIOME.ASPHALT) &&
+          lowTiles >= 4 &&
+          hj >= 0.55 &&
+          Math.abs(hj - h0) <= 0.7 &&
+          spanNow >= 6.0 &&
+          maxMidH <= maxEnd + 0.35 &&
+          maxLowH <= Math.min(h0, hj) - 0.35
+        ) {
+          const vRes = stampCrossing({
+            kind: 'viaduct',
+            ax: p0.tx,
+            az: p0.tz,
+            bx: pj.tx,
+            bz: pj.tz,
+            halfWidth,
+            biomes,
+            heights,
+            walkGrid,
+            buildGrid,
+            spawns,
+            fineKeepout,
+            roadHeight,
+            gridSize,
+            tileSize,
+            seenBridgeMidpoints,
+          });
+          if (vRes) {
+            linkCrossings.push(vRes.crossing);
+            for (let k = i; k <= j; k++) sampledInViaduct[k] = 1;
+            const minX = Math.max(2, Math.floor(Math.min(p0.tx, pj.tx) - halfWidth - 1));
+            const maxX = Math.min(gridSize - 3, Math.ceil(Math.max(p0.tx, pj.tx) + halfWidth + 1));
+            const minZ = Math.max(2, Math.floor(Math.min(p0.tz, pj.tz) - halfWidth - 1));
+            const maxZ = Math.min(gridSize - 3, Math.ceil(Math.max(p0.tz, pj.tz) + halfWidth + 1));
+            for (let tz = minZ; tz <= maxZ; tz++) {
+              for (let tx = minX; tx <= maxX; tx++) {
+                if (distToSeg2D(tx, tz, p0.tx, p0.tz, pj.tx, pj.tz) <= halfWidth) {
+                  crossingProtected[tz * gridSize + tx] = 1;
+                }
+              }
+            }
+          }
+          i = j;
+          break;
+        }
+        if (jb === BIOME.CLIFF) {
+          j++;
+          continue;
+        }
+        if (lowTiles === 0) break;
+        j++;
+      }
+      if (hitObs || j === i + 1 || i < j) i++;
+    }
+  }
+
   for (let r = 0; r < runs.length; r++) {
     const run = runs[r];
     const obsCount = run.endIdx - run.startIdx + 1;
@@ -1056,7 +1313,45 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
     }
 
     if (run.obstacleKind === 'cliff') {
-      if (allowTunnels && obsCount >= 2 && spanTiles >= 4.0 && spanTiles <= 18.0) {
+      let coveredByViaduct = false;
+      for (let si = run.startIdx; si <= run.endIdx; si++) {
+        if (sampledInViaduct[si]) {
+          coveredByViaduct = true;
+          break;
+        }
+      }
+      if (coveredByViaduct) continue;
+
+      const ha = heights[aPt.tz * gridSize + aPt.tx];
+      const hb = heights[bPt.tz * gridSize + bPt.tx];
+      const maxEndH = Math.max(ha, hb);
+      let maxCliffH = -Infinity;
+      for (let si = run.startIdx; si <= run.endIdx; si++) {
+        const st = sampled[si];
+        const sh = heights[st.tz * gridSize + st.tx];
+        if (sh > maxCliffH) maxCliffH = sh;
+      }
+      const midTile = sampled[Math.floor((run.startIdx + run.endIdx) * 0.5)];
+      const isElevatedRidge = isElevatedCliffRidge({
+        biomes,
+        heights,
+        walkGrid,
+        gridSize,
+        ax: aPt.tx,
+        az: aPt.tz,
+        bx: bPt.tx,
+        bz: bPt.tz,
+        midTx: midTile.tx,
+        midTz: midTile.tz,
+        maxEndH,
+        maxCliffH,
+        requireBothFlanks: true,
+      });
+      const bothEndsPaved =
+        paintAsphalt ||
+        (biomes[aPt.tz * gridSize + aPt.tx] === BIOME.ASPHALT && biomes[bPt.tz * gridSize + bPt.tx] === BIOME.ASPHALT);
+
+      if (isElevatedRidge && bothEndsPaved && allowTunnels && obsCount >= 2 && spanTiles >= 4.0 && spanTiles <= 18.0) {
         const res = stampCrossing({
           kind: 'tunnel',
           ax: aPt.tx,
@@ -1079,6 +1374,39 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
         if (res) {
           linkCrossings.push(res.crossing);
           if (res.tunnel) tunnels.push(res.tunnel);
+          const minX = Math.max(2, Math.floor(Math.min(aPt.tx, bPt.tx) - 2));
+          const maxX = Math.min(gridSize - 3, Math.ceil(Math.max(aPt.tx, bPt.tx) + 2));
+          const minZ = Math.max(2, Math.floor(Math.min(aPt.tz, bPt.tz) - 2));
+          const maxZ = Math.min(gridSize - 3, Math.ceil(Math.max(aPt.tz, bPt.tz) + 2));
+          for (let tz = minZ; tz <= maxZ; tz++) {
+            for (let tx = minX; tx <= maxX; tx++) {
+              if (distToSeg2D(tx, tz, aPt.tx, aPt.tz, bPt.tx, bPt.tz) <= 1.5) {
+                crossingProtected[tz * gridSize + tx] = 1;
+              }
+            }
+          }
+        }
+      } else if (paintAsphalt && spanTiles >= 3.5 && spanTiles <= 22.0) {
+        // One-sided mesa/terrace step: pave a graded ramp across the cliff skirt without stamping an open-air tunnel
+        const res = stampCrossing({
+          kind: 'ramp',
+          ax: aPt.tx,
+          az: aPt.tz,
+          bx: bPt.tx,
+          bz: bPt.tz,
+          halfWidth: Math.min(halfWidth, 1.45),
+          biomes,
+          heights,
+          walkGrid,
+          buildGrid,
+          spawns,
+          fineKeepout,
+          roadHeight,
+          gridSize,
+          tileSize,
+        });
+        if (res) {
+          linkCrossings.push(res.crossing);
           const minX = Math.max(2, Math.floor(Math.min(aPt.tx, bPt.tx) - 2));
           const maxX = Math.min(gridSize - 3, Math.ceil(Math.max(aPt.tx, bPt.tx) + 2));
           const minZ = Math.max(2, Math.floor(Math.min(aPt.tz, bPt.tz) - 2));
@@ -1251,104 +1579,6 @@ export function inspectPolylineAndStampCrossings(params: InspectAndStampPolyline
     return { crossings: linkCrossings, rejected: true };
   }
 
-  // Detect dry low-ground plateau-to-plateau viaduct spans along the remaining dry polyline
-  if (paintAsphalt && allowBridges && (linkClass === 'highway' || linkClass === 'arterial' || linkClass === 'portal')) {
-    const hasWetNearby = (tx: number, tz: number, rad = 2): boolean => {
-      const x0 = Math.max(0, tx - rad);
-      const x1 = Math.min(gridSize - 1, tx + rad);
-      const z0 = Math.max(0, tz - rad);
-      const z1 = Math.min(gridSize - 1, tz + rad);
-      for (let z = z0; z <= z1; z++) {
-        for (let x = x0; x <= x1; x++) {
-          if (isWaterOrSeepBiome(biomes[z * gridSize + x])) return true;
-        }
-      }
-      return false;
-    };
-    let i = 0;
-    while (i < sampled.length - 5) {
-      const p0 = sampled[i];
-      const idx0 = p0.tz * gridSize + p0.tx;
-      const h0 = heights[idx0];
-      if (
-        h0 < 0.65 ||
-        isObstacleBiome(biomes[idx0]) ||
-        crossingProtected[idx0] ||
-        isInsideSpawnBuildZone(p0.tx, p0.tz, spawns) ||
-        hasWetNearby(p0.tx, p0.tz, 2)
-      ) {
-        i++;
-        continue;
-      }
-      // Look ahead for a dry low-ground gorge (>= 4 tiles <= h0 - 0.50) returning to a matching plateau (>= 0.65)
-      let j = i + 1;
-      let lowTiles = 0;
-      let hitObs = false;
-      while (j < sampled.length) {
-        const pj = sampled[j];
-        const jIdx = pj.tz * gridSize + pj.tx;
-        const jb = biomes[jIdx];
-        if (
-          isWaterOrSeepBiome(jb) ||
-          jb === BIOME.CLIFF ||
-          jb === BIOME.CONCRETE ||
-          crossingProtected[jIdx] ||
-          hasWetNearby(pj.tx, pj.tz, 2)
-        ) {
-          hitObs = true;
-          break;
-        }
-        const hj = heights[jIdx];
-        const spanNow = Math.hypot(pj.tx - p0.tx, pj.tz - p0.tz);
-        if (spanNow > 34.0) break;
-        if (hj <= h0 - 0.5) {
-          lowTiles++;
-          j++;
-          continue;
-        }
-        if (lowTiles >= 4 && hj >= 0.65 && Math.abs(hj - h0) <= 0.65 && spanNow >= 6.0) {
-          const vRes = stampCrossing({
-            kind: 'viaduct',
-            ax: p0.tx,
-            az: p0.tz,
-            bx: pj.tx,
-            bz: pj.tz,
-            halfWidth,
-            biomes,
-            heights,
-            walkGrid,
-            buildGrid,
-            spawns,
-            fineKeepout,
-            roadHeight,
-            gridSize,
-            tileSize,
-            seenBridgeMidpoints,
-          });
-          if (vRes) {
-            linkCrossings.push(vRes.crossing);
-            const minX = Math.max(2, Math.floor(Math.min(p0.tx, pj.tx) - halfWidth - 1));
-            const maxX = Math.min(gridSize - 3, Math.ceil(Math.max(p0.tx, pj.tx) + halfWidth + 1));
-            const minZ = Math.max(2, Math.floor(Math.min(p0.tz, pj.tz) - halfWidth - 1));
-            const maxZ = Math.min(gridSize - 3, Math.ceil(Math.max(p0.tz, pj.tz) + halfWidth + 1));
-            for (let tz = minZ; tz <= maxZ; tz++) {
-              for (let tx = minX; tx <= maxX; tx++) {
-                if (distToSeg2D(tx, tz, p0.tx, p0.tz, pj.tx, pj.tz) <= halfWidth) {
-                  crossingProtected[tz * gridSize + tx] = 1;
-                }
-              }
-            }
-          }
-          i = j;
-          break;
-        }
-        if (lowTiles === 0) break;
-        j++;
-      }
-      if (hitObs || j === i + 1 || i < j) i++;
-    }
-  }
-
   if (paintAsphalt) {
     stampCutAndFillRoadPolyline({
       pts,
@@ -1389,6 +1619,8 @@ export function tunnelCrossSectionTiles(
   const len = Math.hypot(dx, dz) || 1;
   const nx = -dz / len;
   const nz = dx / len;
+  const fx = dx / len;
+  const fz = dz / len;
   const push = (tx: number, tz: number): boolean => {
     if (tx < 0 || tz < 0 || tx >= gridSize || tz >= gridSize) return false;
     const idx = tz * gridSize + tx;
@@ -1400,10 +1632,14 @@ export function tunnelCrossSectionTiles(
     return true;
   };
   for (const t of tunnel.tiles || []) {
-    push(t.tx, t.tz);
-    for (const side of [1, -1]) {
-      for (let k = 1; k <= maxHalfWidth; k++) {
-        if (!push(Math.round(t.tx + nx * k * side), Math.round(t.tz + nz * k * side))) break;
+    for (const along of [0, -0.5, 0.5]) {
+      const cx = t.tx + fx * along;
+      const cz = t.tz + fz * along;
+      push(Math.round(cx), Math.round(cz));
+      for (const side of [1, -1]) {
+        for (let k = 0.5; k <= maxHalfWidth; k += 0.5) {
+          if (!push(Math.round(cx + nx * k * side), Math.round(cz + nz * k * side))) break;
+        }
       }
     }
   }

@@ -29,7 +29,7 @@ export const ENERGY_SIGNAL_PROP_STATS: Record<string, Wave7CityPropStat> = {
 export const ENERGY_SIGNAL_PROP_SPECS = ENERGY_SIGNAL_PROP_STATS;
 
 export const ENERGY_SIGNAL_NON_BUILDING_PROP_TYPES: string[] = Object.keys(ENERGY_SIGNAL_PROP_STATS);
-export const ENERGY_SIGNAL_PASSABLE_PROP_TYPES: string[] = [];
+export { ENERGY_SIGNAL_PASSABLE_PROP_TYPES } from '../passablePropTypes.js';
 export const ENERGY_SIGNAL_NON_SHADOW_PROP_TYPES: string[] = [];
 export const ENERGY_SIGNAL_RECOLORABLE_PROP_TYPES: string[] = [];
 

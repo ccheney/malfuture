@@ -1918,12 +1918,26 @@ function planTapGeometry(
     let jx = Math.round(proj.x);
     let jz = Math.round(proj.z);
     let endPlaceId: number | null = null;
-    // A power line is split only where both halves keep two of its planned pylons (#45 row).
+    // A power line is split only where both halves keep two of its planned pylons (#45 row), and a
+    // pipeline is not split next to a planned pipe bridge whose approaches would be cut in half.
     const splitKeepsPylons =
       need !== 'power' ||
       (pylonsNear(ctx, subPolyline(host.path, cum, 0, proj.s)) >= 2 &&
         pylonsNear(ctx, subPolyline(host.path, cum, proj.s, total)) >= 2);
-    if (proj.s < TAP_HOST_END_GAP || total - proj.s < TAP_HOST_END_GAP || !splitKeepsPylons) {
+    const splitClearsPipeBridges =
+      need !== 'pipeline' ||
+      !(ctx.map.utilityPlan?.sites || []).some(
+        (st) =>
+          st.type === 'pipeBridge' &&
+          distanceToPath(st.tx, st.tz, host.path) <= PIPE_BRIDGE_SITE_REACH &&
+          Math.abs(projectOntoPolyline(host.path, cum, st.tx, st.tz).s - proj.s) < PIPE_BRIDGE_SITE_REACH + 1
+      );
+    if (
+      proj.s < TAP_HOST_END_GAP ||
+      total - proj.s < TAP_HOST_END_GAP ||
+      !splitKeepsPylons ||
+      !splitClearsPipeBridges
+    ) {
       const end = getPlaceById(graph, proj.s < total * 0.5 ? host.from : host.to);
       if (!end) return null;
       mode = 'end';

@@ -53,7 +53,12 @@ import { resolveMapTheme } from './map/mapThemes.js';
 import { COVER_FIELD_FAIRNESS_TOLERANCE } from './map/coverFields.js';
 import { measureSpawnWalkToPoints } from './map/mapAudit.js';
 import { emitCoverFields, runSceneStage } from './map/sceneComposer.js';
-import { buildCornerHeights, buildTerrainMesh, deformTerrainVertices } from './map/terrainMesh.js';
+import {
+  buildCornerHeights,
+  buildTerrainMesh,
+  deformTerrainVertices,
+  resolveThemeGroundColors,
+} from './map/terrainMesh.js';
 import { cleanAsphaltArtifacts, generateUrbanDistricts } from './map/roadsAndUrban.js';
 import {
   routeInterCityHighways,
@@ -139,6 +144,7 @@ export {
   generateProceduralMap,
   buildTerrainMesh,
   deformTerrainVertices,
+  resolveThemeGroundColors,
   createWorldGraph,
   findRoadLinksAtTile,
   queryWhereRoadGoes,
@@ -254,6 +260,7 @@ export function generateMap(
     'explicitWaystations',
     'explicitGarrisons',
     'explicitSacred',
+    'explicitLandmarks',
     'explicitStealthParks',
     'explicitGeoVents',
     'explicitCryoLeaks',

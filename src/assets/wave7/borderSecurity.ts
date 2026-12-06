@@ -16,7 +16,7 @@ import type { Wave7CityPropStat } from '../cityPropsWave7.js';
 import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from '../models.js';
 import { PALETTE } from '../palette.js';
 
-export const BORDER_SECURITY_PASSABLE_PROP_TYPES: ReadonlyArray<string> = ['chevronPostRow'];
+export { BORDER_SECURITY_PASSABLE_PROP_TYPES } from '../passablePropTypes.js';
 
 export const BORDER_SECURITY_NON_SHADOW_PROP_TYPES: ReadonlyArray<string> = ['chevronPostRow'];
 

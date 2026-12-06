@@ -260,28 +260,19 @@ export const SWEEP_SHORT_MAPS_MAX = 5;
 export const SWEEP_SHORT_SITES_FLOOR = 25;
 export const SWEEP_SHORT_KITS_FLOOR = 9;
 // One sparse map may sit below the short-map floor, down to the floors here. It still counts as a
-// short map and must be an island map. Seed 17268 is that map: its network's utility sites are
-// reserved before scenes and spurs cross pipelines only where a bridge fits, which leaves room for
-// 20 scenic sites.
+// short map and must be an island map. Previously seed 17268 sat here at 20 sites / 7 kits; after
+// #224 restoration it now meets the full #55 minimum (40 sites / 14 kits), leaving 0 sparse maps.
 export const SWEEP_SPARSE_MAPS_MAX = 1;
 export const SWEEP_SPARSE_SITES_FLOOR = 20;
 export const SWEEP_SPARSE_KITS_FLOOR = 8;
-// Phase 2b (#64): the rule anchors take sites the general kits used. Seed 17268 drops to 7 kits, and
-// seed 3005 (dry, 38 sites) is the one map allowed short that is not an island map.
-export const SWEEP_SPARSE_KITS_FLOOR_BY_KEY = { 'procedural-17268': 7 };
-export const SWEEP_SHORT_NON_ISLAND_SITES_FLOOR = { 'procedural-3005': 38 };
+export const SWEEP_SPARSE_KITS_FLOOR_BY_KEY = {};
+export const SWEEP_SHORT_NON_ISLAND_SITES_FLOOR = {};
 // Phase 3 (#55 review): maps short of the #55 minimum beyond the allowance and floors above, each a
 // regression from master. Named with master's count and this generator's, held at this generator's
 // sites and kits, and left out of the shard's short-map count. A map that reaches the minimum again must
-// leave the list (13318, 14819 and 21376 left it with the cover field hosts, #112).
-export const SWEEP_SHORT_REGRESSIONS = {
-  'procedural-3005': { master: '38 sites, 14 kits', sites: 33, kits: 14 },
-  'procedural-17268': { master: '20 sites, 7 kits', sites: 18, kits: 9 },
-  'procedural-20823': { master: '40 sites, 14 kits', sites: 33, kits: 14 },
-  'procedural-22166': { master: '40 sites, 13 kits', sites: 32, kits: 14 },
-  // #112: the cover field hosts take one more site and one kind fewer here (39 sites, 7 kits).
-  'procedural-23430': { master: '40 sites, 12 kits', sites: 38, kits: 7 },
-};
+// leave the list (13318, 14819 and 21376 left it with the cover field hosts, #112; 17268, 20823,
+// 22166, 23430 and 3005 left it in #224).
+export const SWEEP_SHORT_REGRESSIONS = {};
 
 export function meetsScenicMinimum(report) {
   return report.scenicScenesCount >= SCENIC_SITES_RANGE[0] && report.scenicKitsCount >= SCENIC_KITS_RANGE[0];

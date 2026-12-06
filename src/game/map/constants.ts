@@ -52,7 +52,6 @@ export {
 };
 
 export const LEGACY_GEN_SIZE = 144;
-export const DEFAULT_ROAD_GRID_LINES = [28, 58, 88, 118, 148, 174];
 export const DEAD_COLOR_STYLE = 10;
 
 export const HAZARD_FAMILY_HUES = {
@@ -492,7 +491,6 @@ export interface LegacyMapRecipe {
   baseHeight: number;
   theme: string;
   preserveRoadElevation: boolean;
-  roadGridLines: number[] | null;
   presetRoads?: Array<Array<[number, number]>>;
   expansionHints: ExpansionHints;
 }
@@ -515,7 +513,6 @@ export interface LegacyMapContext {
   baseHeight: number;
   theme: string;
   preserveRoadElevation: boolean;
-  roadGridLines: number[] | null;
   presetRoads: Array<Array<[number, number]>>;
   expansionHints: ExpansionHints;
 }
@@ -913,6 +910,7 @@ export const PROP_ID_STAGES: readonly string[] = Object.freeze([
   'highway_dressing',
   'expansion_frame',
   'frontier_outpost',
+  'hazard_board',
   'acid_islet',
   'sky_drone',
   'rock_crag',

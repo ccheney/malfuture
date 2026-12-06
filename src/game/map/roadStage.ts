@@ -70,7 +70,8 @@ export function finalizeRoadStage(map: GameMapLike, opts: RoadStageOptions): voi
     const radii = districtRadiusByPlaceId(graph, opts.districts);
     const terrain = { biomes: map.biomes, walkGrid: map.walkGrid, gridSize: MAP_SIZE };
     const resourceIds: number[] = [];
-    for (let i = 0; i < graph.places.length; i++) if (graph.places[i].kind === 'resource') resourceIds.push(i);
+    for (let i = 0; i < graph.places.length; i++)
+      if (graph.places[i].kind === 'resource') resourceIds.push(graph.places[i].id);
     for (let i = 0; i < resourceIds.length; i++) {
       addTrackLink(graph, terrain, resourceIds[i], radii, opts.trackCounter);
     }

@@ -20,7 +20,7 @@ import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from '../mod
 import { PALETTE } from '../palette.js';
 
 // Small pieces (a pole, a brazier) are walked past, not around (#75): they block no tile.
-export const SETTLEMENT_PASSABLE_PROP_TYPES: readonly string[] = ['shrineGate', 'stringLightPole', 'frontierBrazier'];
+export { SETTLEMENT_PASSABLE_PROP_TYPES } from '../passablePropTypes.js';
 
 export const SETTLEMENT_NON_SHADOW_PROP_TYPES: readonly string[] = ['stringLightPole', 'frontierBrazier'];
 

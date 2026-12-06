@@ -287,12 +287,9 @@ test('Phase 3 (#78): every preset has four regions with four different district 
 });
 
 // #78 "Tests to replace": every registered prop type appears on at least one preset at its played
-// seed, apart from the named exceptions; each preset places at least its theme's stored floor of
+// seed, apart from any named exceptions; each preset places at least its theme's stored floor of
 // types; scene props come from the kit that placed them and natural props from the theme's natural set.
-const TYPES_ON_NO_PRESET = new Map([
-  ['viaductPier', 'waits for a viaduct crossing kind in the world graph (#71)'],
-  ['viaductDeck', 'waits for a viaduct crossing kind in the world graph (#71)'],
-]);
+const TYPES_ON_NO_PRESET = new Map();
 const NATURAL_STAGES = {
   acid_islet: 'isletProps',
   rock_crag: 'rockProps',

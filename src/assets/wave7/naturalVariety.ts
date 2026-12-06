@@ -21,12 +21,7 @@ import type { Wave7CityPropStat } from '../cityPropsWave7.js';
 import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelMap } from '../models.js';
 import { PALETTE } from '../palette.js';
 
-export const NATURAL_VARIETY_PASSABLE_PROP_TYPES: ReadonlyArray<string> = [
-  'reedBed',
-  'dryGrassTuft',
-  'thornScrub',
-  'marshFungus',
-];
+export { NATURAL_VARIETY_PASSABLE_PROP_TYPES } from '../passablePropTypes.js';
 
 export const NATURAL_VARIETY_NON_SHADOW_PROP_TYPES: ReadonlyArray<string> = [
   'reedBed',

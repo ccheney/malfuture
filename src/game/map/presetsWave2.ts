@@ -243,7 +243,6 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       { tx: 28, tz: 66 },
       { tx: 115, tz: 77 }
     );
-    ctx.roadGridLines = [24, 48, 96, 120];
     expansionHints.explicitBridges = [
       [38, 42, 38, 62, 1.6],
       [GC, 58, GC, 86, 1.6],
@@ -506,7 +505,6 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       { tx: 54, tz: 34 },
       { tx: 89, tz: 109 }
     );
-    ctx.roadGridLines = [22, 122];
     expansionHints.explicitGeoVents = [
       [GC, 64],
       [GC, 80],
@@ -699,7 +697,6 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
       { tx: GC, tz: 30 },
       { tx: GC, tz: 113 }
     );
-    ctx.roadGridLines = [24, 48, 96, 120];
     expansionHints.explicitBridges = [
       [34, 48, 46, 48, 1.5],
       [98, 96, 110, 96, 1.5],

@@ -6,12 +6,10 @@ import { MAP_SIZE, clamp, type SeededRNG } from '../../engine/math.js';
 import {
   BIOME,
   LEGACY_GEN_SIZE,
-  DEFAULT_ROAD_GRID_LINES,
   distToSegment,
   isInsideSpawnBuildZone,
   type TilePoint,
   type SpawnPoint,
-  type SeepNode,
   type SalvageNode,
   type UrbanDistrict,
   type MapBridge,
@@ -105,66 +103,6 @@ export function paintAsphaltPolyline(
           buildGrid[idx] = 1;
         }
       }
-    }
-  }
-}
-
-export function paintCityRoadGrid(
-  biomes: Uint8Array,
-  heights: Float32Array,
-  walkGrid: Uint8Array,
-  buildGrid: Uint8Array,
-  spawns: readonly SpawnPoint[],
-  seepNodes: readonly SeepNode[],
-  salvageNodes: readonly SalvageNode[],
-  starterClusters: readonly TilePoint[] | null = null,
-  gridLines: readonly number[] = DEFAULT_ROAD_GRID_LINES,
-  preserveElevation = false
-): void {
-  const scale = MAP_SIZE / LEGACY_GEN_SIZE;
-  const clusterOff = Math.round(12 * scale);
-  const clusters: readonly TilePoint[] = starterClusters || [
-    { tx: spawns[0].tx + clusterOff, tz: spawns[0].tz - clusterOff },
-    { tx: spawns[1].tx - clusterOff, tz: spawns[1].tz + clusterOff },
-  ];
-
-  const paintRoadTile = (tx: number, tz: number): void => {
-    if (tx < 3 || tx >= MAP_SIZE - 3 || tz < 3 || tz >= MAP_SIZE - 3) return;
-    const idx = tz * MAP_SIZE + tx;
-    if (biomes[idx] !== BIOME.DIRT || walkGrid[idx] !== 1) return;
-
-    for (let i = 0; i < spawns.length; i++) {
-      if (Math.hypot(tx - spawns[i].tx, tz - spawns[i].tz) <= 12.0) return;
-    }
-    for (let i = 0; i < clusters.length; i++) {
-      if (Math.hypot(tx - clusters[i].tx, tz - clusters[i].tz) <= 10.0 * scale) return;
-    }
-    for (let i = 0; i < seepNodes.length; i++) {
-      if (Math.hypot(tx - seepNodes[i].tx, tz - seepNodes[i].tz) <= 7.0 * scale) return;
-    }
-    for (let i = 0; i < salvageNodes.length; i++) {
-      if (Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) <= 3.5) return;
-    }
-
-    biomes[idx] = BIOME.ASPHALT;
-    if (!preserveElevation) {
-      heights[idx] = Math.max(0.08, heights[idx]);
-    }
-    walkGrid[idx] = 1;
-    buildGrid[idx] = 1;
-  };
-
-  for (let g = 0; g < gridLines.length; g++) {
-    const line = gridLines[g];
-    // North-South 2-tile-wide boulevard
-    for (let tz = 3; tz < MAP_SIZE - 3; tz++) {
-      paintRoadTile(line, tz);
-      paintRoadTile(line + 1, tz);
-    }
-    // East-West 2-tile-wide boulevard
-    for (let tx = 3; tx < MAP_SIZE - 3; tx++) {
-      paintRoadTile(tx, line);
-      paintRoadTile(tx, line + 1);
     }
   }
 }

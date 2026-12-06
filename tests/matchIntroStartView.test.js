@@ -24,7 +24,8 @@ const PRESET_IDS = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m
 // a 20-tile circle round the spawn, so only signs in the 18 to 20 tile ring start explored. Measured at the played
 // seeds; the list must match exactly. The cover field hosts (#112) shift the scene draw, so the lit sites at
 // triad_foundry:1, slag_delta:2, spire_citadel_hex:0 and shattered_causeway:0 now stand 20 to 25 tiles out and
-// joined the list (45 explored at hand-over before #112, 41 since).
+// joined the list (45 explored at hand-over before #112, 41 since; 39 after #224 fixes vitrix_basin:0
+// start-view symmetry and restores nomad_badlands:1 viaduct routing).
 const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
   'bridgehead:0',
   'triad_foundry:1',
@@ -35,6 +36,7 @@ const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
   'fourway_overpass:0',
   'fourway_overpass:1',
   'fourway_overpass:2',
+  'vitrix_basin:0',
   'vitrix_basin:1',
   'vitrix_basin:2',
   'vitrix_basin:3',
@@ -51,6 +53,7 @@ const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
   'resonator_spire:5',
   'blackout_megaplex:0',
   'neon_undercity:3',
+  'nomad_badlands:1',
   'nomad_badlands:5',
 ];
 
@@ -111,7 +114,7 @@ function roadLeavesStartFrame(map, sp) {
   return false;
 }
 
-test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out of every frame, the #81 lit skyline sign at 67 of 77 spawns and explored at tick 0 at 41 (#111, #112)', () => {
+test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out of every frame, the #81 lit skyline sign at 67 of 77 spawns and explored at tick 0 at 39 (#111, #112, #224)', () => {
   assert.equal(PRESET_IDS.length, 21);
   const failures = [];
   const fogged = [];
@@ -164,5 +167,5 @@ test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out o
     START_VIEW_SIGN_FOGGED_AT_TICK_0,
     'spawns whose start-view sign is fogged are the named ones'
   );
-  assert.equal(seenAtTick0, 41, 'the sign is explored at hand-over at 41 of 77 spawns');
+  assert.equal(seenAtTick0, 39, 'the sign is explored at hand-over at 39 of 77 spawns');
 });

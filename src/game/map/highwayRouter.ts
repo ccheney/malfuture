@@ -740,6 +740,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       allowTunnels: boolean;
       allowFords?: boolean;
       paintAsphalt: boolean;
+      allowViaductOnAsphalt?: boolean;
       halfWidth?: number;
     }
   ): { crossings: Crossing[]; rejected: boolean } => {
@@ -750,6 +751,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       allowTunnels: options.allowTunnels,
       allowFords: options.allowFords ?? true,
       paintAsphalt: options.paintAsphalt,
+      allowViaductOnAsphalt: options.allowViaductOnAsphalt ?? false,
       halfWidth: options.halfWidth ?? 1.45,
       biomes,
       heights,
@@ -784,27 +786,37 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     if (span < 4) continue;
     const mx = (rAx + rBx) * 0.5;
     const mz = (rAz + rBz) * 0.5;
-    seenBridgeMidpoints.push({ ax: rAx, az: rAz, bx: rBx, bz: rBz, mx, mz });
-    autoBridges.push([ax, az, bx, bz, hw ?? 1.6]);
     // The crossing kind follows the same rule as every routed crossing (chooseCrossingKind).
     let obstacleTiles = 0;
     let seepTiles = 0;
+    let lowTiles = 0;
+    const hA = heights[rAz * gridSize + rAx];
+    const hB = heights[rBz * gridSize + rBx];
+    const minEndH = Math.min(hA, hB);
     const steps = Math.max(1, Math.ceil(span));
     for (let k = 0; k <= steps; k++) {
       const tx = Math.round(rAx + ((rBx - rAx) * k) / steps);
       const tz = Math.round(rAz + ((rBz - rAz) * k) / steps);
-      const b = biomes[tz * gridSize + tx];
+      const idx = tz * gridSize + tx;
+      const b = biomes[idx];
       if (b === BIOME.WATER || b === BIOME.SEEP) obstacleTiles++;
       if (b === BIOME.SEEP) seepTiles++;
+      if (heights[idx] <= minEndH - 0.35) lowTiles++;
+    }
+    const isDryViaduct = obstacleTiles === 0 && hA >= 0.55 && hB >= 0.55 && lowTiles >= 4;
+    const crKind = chooseCrossingKind({
+      obstacleKind: isDryViaduct ? 'low_ground' : 'water',
+      spanTiles: span,
+      obstacleTiles: isDryViaduct ? lowTiles : obstacleTiles,
+      seepTiles,
+      linkClass: 'highway',
+    });
+    if (crKind !== 'viaduct') {
+      seenBridgeMidpoints.push({ ax: rAx, az: rAz, bx: rBx, bz: rBz, mx, mz });
+      autoBridges.push([ax, az, bx, bz, hw ?? 1.6]);
     }
     requiredBridgeCrossings.push({
-      kind: chooseCrossingKind({
-        obstacleKind: 'water',
-        spanTiles: span,
-        obstacleTiles,
-        seepTiles,
-        linkClass: 'highway',
-      }),
+      kind: crKind,
       a: [rAx, rAz],
       b: [rBx, rBz],
     });
@@ -831,6 +843,25 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     places: [...hubPlaces, ...scenePlaces],
     districtRadiusById,
     requiredCrossings: requiredBridgeCrossings,
+    inspectLinkCrossings: (path) => {
+      // Only inspect preset links whose endpoints/approach are already paved on asphalt,
+      // and never force-pave over unbridged water/seep spokes that skipped obstacles.
+      const s0 = path[0];
+      const s1 = path[path.length - 1];
+      const b0 = biomes[s0[1] * gridSize + s0[0]];
+      const b1 = biomes[s1[1] * gridSize + s1[0]];
+      if (b0 !== BIOME.ASPHALT && b0 !== BIOME.CONCRETE && b1 !== BIOME.ASPHALT && b1 !== BIOME.CONCRETE) {
+        return [];
+      }
+      return inspectAndPaintRoad(path, {
+        linkClass: 'highway',
+        allowBridges: true,
+        allowTunnels: true,
+        allowFords: false,
+        paintAsphalt: false,
+        allowViaductOnAsphalt: true,
+      }).crossings;
+    },
   });
 
   // A required preset bridge that no preset road carries joins the graph at its two bridgeheads (a
@@ -863,13 +894,6 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     if (pB.kind === 'junction') unmatchedBridgeheads.push(pB);
   }
 
-  (globalThis as any).__dbg0 = {
-    req: JSON.stringify(requiredBridgeCrossings),
-    matched: [...matchedRequiredIdx],
-    links: worldGraph.links.map(
-      (l) => `${l.id}:${l.from}->${l.to} cr=${JSON.stringify(l.crossings)} p=${JSON.stringify(l.path)}`
-    ),
-  }; // DBG
   // Helper: trace whether two hubs are already connected by existing BIOME.ASPHALT roads on the coarse grid
   const findExistingAsphaltPath = (ax: number, az: number, bx: number, bz: number): Array<[number, number]> | null => {
     const sx = clamp(Math.floor(ax / cellStep), 1, cw - 2);

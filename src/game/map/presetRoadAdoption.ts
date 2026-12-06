@@ -10,7 +10,7 @@
  * Pure and deterministic: no randomness, no clock, plain arrays only.
  */
 
-import type { Crossing, Place, WorldGraph } from './worldGraph.js';
+import type { Crossing, Link, Place, WorldGraph } from './worldGraph.js';
 import {
   addLink,
   addPlace,
@@ -39,8 +39,10 @@ export interface PresetRoadAdoptionInput {
   places: readonly Place[];
   /** District radius by district place id. */
   districtRadiusById: ReadonlyMap<number, number>;
-  /** Required crossings from preset bridge lists. */
+  /** Required crossings from preset bridge/viaduct/tunnel lists. */
   requiredCrossings: readonly Crossing[];
+  /** Optional crossing detector for adopted preset links without an explicit crossing entry. */
+  inspectLinkCrossings?: (path: ReadonlyArray<readonly [number, number]>) => Crossing[];
 }
 
 export interface PresetRoadAdoptionResult {
@@ -84,7 +86,7 @@ function segmentIntersection(
 }
 
 export function adoptPresetRoads(input: PresetRoadAdoptionInput): PresetRoadAdoptionResult {
-  const { graph, polylines, places, districtRadiusById, requiredCrossings } = input;
+  const { graph, polylines, places, districtRadiusById, requiredCrossings, inspectLinkCrossings } = input;
   const cums = polylines.map((pts) => polylineCumulative(pts));
   const cuts: CutPoint[][] = polylines.map(() => []);
 
@@ -178,7 +180,7 @@ export function adoptPresetRoads(input: PresetRoadAdoptionInput): PresetRoadAdop
 
   const linkIds: number[] = [];
   const seenPaths = new Set<string>();
-  const linkPaths: Array<{ id: number; path: Array<[number, number]> }> = [];
+  const linkPaths: Array<{ id: number; link: Link; path: Array<[number, number]> }> = [];
   for (let i = 0; i < polylines.length; i++) {
     const pts = polylines[i];
     const cum = cums[i];
@@ -211,28 +213,50 @@ export function adoptPresetRoads(input: PresetRoadAdoptionInput): PresetRoadAdop
       seenPaths.add(key);
       const link = addLink(graph, 'highway', from.place.id, to.place.id, path, [], 'intact');
       linkIds.push(link.id);
-      linkPaths.push({ id: link.id, path });
+      linkPaths.push({ id: link.id, link, path });
     }
   }
 
-  // 5. Each required bridge goes on exactly one adopted link: the one passing nearest its midpoint.
+  // 5. Each required crossing (bridge/causeway/viaduct/tunnel) goes on exactly one adopted link: the one passing nearest its midpoint.
   const matchedCrossings = new Set<number>();
   for (let ci = 0; ci < requiredCrossings.length; ci++) {
     const cr = requiredCrossings[ci];
     const mx = (cr.a[0] + cr.b[0]) * 0.5;
     const mz = (cr.a[1] + cr.b[1]) * 0.5;
-    let bestId = -1;
+    let bestLink: Link | null = null;
     let bestD = BRIDGE_MATCH_DIST;
     for (let k = 0; k < linkPaths.length; k++) {
       const d = distanceToPath(mx, mz, linkPaths[k].path);
       if (d <= bestD) {
         bestD = d;
-        bestId = linkPaths[k].id;
+        bestLink = linkPaths[k].link;
       }
     }
-    if (bestId < 0) continue;
-    graph.links[bestId].crossings.push({ kind: cr.kind, a: [cr.a[0], cr.a[1]], b: [cr.b[0], cr.b[1]] });
+    if (!bestLink) continue;
+    bestLink.crossings.push({ kind: cr.kind, a: [cr.a[0], cr.a[1]], b: [cr.b[0], cr.b[1]] });
     matchedCrossings.add(ci);
+  }
+
+  // 6. Inspect adopted preset links for additional viaduct/tunnel crossings not covered by explicit bridge hints.
+  if (inspectLinkCrossings) {
+    for (let k = 0; k < linkPaths.length; k++) {
+      const { link, path } = linkPaths[k];
+      const detected = inspectLinkCrossings(path);
+      for (let di = 0; di < detected.length; di++) {
+        const cr = detected[di];
+        if (cr.kind !== 'viaduct' && cr.kind !== 'tunnel') continue;
+        const mx = (cr.a[0] + cr.b[0]) * 0.5;
+        const mz = (cr.a[1] + cr.b[1]) * 0.5;
+        const already = link.crossings.some((existing) => {
+          const ex = (existing.a[0] + existing.b[0]) * 0.5;
+          const ez = (existing.a[1] + existing.b[1]) * 0.5;
+          return Math.hypot(ex - mx, ez - mz) < 6.0;
+        });
+        if (!already) {
+          link.crossings.push(cr);
+        }
+      }
+    }
   }
 
   return { matchedCrossings, linkIds };

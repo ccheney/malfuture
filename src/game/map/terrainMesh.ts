@@ -3,7 +3,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, smoothstep } from '../../engine/math.js';
-import { PALETTE } from '../../assets/palette.js';
+import { PALETTE, hexToRgb, type RGB } from '../../assets/palette.js';
 import {
   BIOME,
   TERRAIN_VERTEX_STRIDE,
@@ -15,6 +15,60 @@ import {
   type FlattenCraterBounds,
   type GameMapLike,
 } from './constants.js';
+
+export interface ThemeGroundColors {
+  hasThemeGround: boolean;
+  primary: RGB;
+  dark: RGB;
+  highlight: RGB;
+}
+
+function parseGroundHex(hex: unknown, fallback: RGB): RGB {
+  if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) return fallback;
+  return hexToRgb(hex);
+}
+
+/**
+ * Resolve the 3-color ground palette (`[primary, dark, highlight]`) from `map.mapTheme.ground`,
+ * falling back to `PALETTE.terrain` when a test or caller supplies a map without `mapTheme`.
+ */
+export function resolveThemeGroundColors(
+  map: { mapTheme?: { ground?: readonly (string | undefined)[] } } | null | undefined
+): ThemeGroundColors {
+  const ground = map?.mapTheme?.ground;
+  const hasThemeGround =
+    Array.isArray(ground) && ground.length >= 2 && typeof ground[0] === 'string' && typeof ground[1] === 'string';
+  if (!hasThemeGround) {
+    return {
+      hasThemeGround: false,
+      primary: PALETTE.terrain.dirt,
+      dark: PALETTE.terrain.dirtDark,
+      highlight: PALETTE.terrain.sandstone,
+    };
+  }
+  const primary = parseGroundHex(ground[0], PALETTE.terrain.dirt);
+  const dark = parseGroundHex(ground[1], PALETTE.terrain.dirtDark);
+  const highlight = parseGroundHex(ground[2], primary);
+  return { hasThemeGround: true, primary, dark, highlight };
+}
+
+function sampleCornerMatScale(biomes: Uint8Array | undefined, gx: number, gz: number): number {
+  if (!biomes) return 1.0;
+  let sum = 0;
+  let count = 0;
+  for (let dz = -1; dz <= 0; dz++) {
+    const tz = gz + dz;
+    if (tz < 0 || tz >= MAP_SIZE) continue;
+    const row = tz * MAP_SIZE;
+    for (let dx = -1; dx <= 0; dx++) {
+      const tx = gx + dx;
+      if (tx < 0 || tx >= MAP_SIZE) continue;
+      sum += biomes[row + tx] === BIOME.CONCRETE ? 0.6 : 1.0;
+      count++;
+    }
+  }
+  return count > 0 ? sum / count : 1.0;
+}
 
 export function buildCornerHeights(heights: Float32Array): Float32Array {
   const stride = MAP_SIZE + 1;
@@ -92,6 +146,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
   let vertBase = 0;
 
   // Precompute tile colors & corner-blended vertices so biome boundaries transition organically
+  const groundColors = resolveThemeGroundColors(map);
   const tileR = new Float32Array(N);
   const tileG = new Float32Array(N);
   const tileB = new Float32Array(N);
@@ -145,26 +200,49 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
 
       if (biome === BIOME.DIRT) {
         const t = clamp(0.28 + h * 0.45 + moist * 0.27, 0, 1);
-        const dr = lerp(PALETTE.terrain.dirt[0], PALETTE.terrain.dirtDark[0], t) + band * 0.45;
-        const dg = lerp(PALETTE.terrain.dirt[1], PALETTE.terrain.dirtDark[1], t) + band * 0.38;
-        const db = lerp(PALETTE.terrain.dirt[2], PALETTE.terrain.dirtDark[2], t) + band * 0.32;
+        const dr = lerp(groundColors.primary[0], groundColors.dark[0], t) + band * 0.42;
+        const dg = lerp(groundColors.primary[1], groundColors.dark[1], t) + band * 0.36;
+        const db = lerp(groundColors.primary[2], groundColors.dark[2], t) + band * 0.32;
 
-        // Weathered dark-concrete / urban-slate cyberpunk pavement & plazas with slab variation
+        // Theme-authored 3-color ground blend across slabs & macro elevation
         const slabH = hash2D(tx >> 1, tz >> 1, map.seed + 911);
         const slabT = clamp(slabH * 0.62 + h * 0.38, 0, 1);
-        const isBasaltCaldera = !LEGACY_2P_MAPS.has(map.id) && map.theme === 'voltaic_caldera';
-        let pr = lerp(isBasaltCaldera ? 0.25 : 0.3, isBasaltCaldera ? 0.38 : 0.43, slabT) + band * 0.16;
-        let pg = lerp(isBasaltCaldera ? 0.27 : 0.32, isBasaltCaldera ? 0.4 : 0.44, slabT) + band * 0.16;
-        let pb = lerp(isBasaltCaldera ? 0.31 : 0.36, isBasaltCaldera ? 0.44 : 0.47, slabT) + band * 0.16;
+        let pr: number, pg: number, pb: number;
+        if (groundColors.hasThemeGround) {
+          const elevT = clamp(((map.heights[idx] ?? 0) - 0.35) * 0.14, 0, 0.24);
+          const baseR =
+            slabT < 0.5
+              ? lerp(groundColors.dark[0], groundColors.primary[0], slabT * 2)
+              : lerp(groundColors.primary[0], groundColors.highlight[0], (slabT - 0.5) * 2);
+          const baseG =
+            slabT < 0.5
+              ? lerp(groundColors.dark[1], groundColors.primary[1], slabT * 2)
+              : lerp(groundColors.primary[1], groundColors.highlight[1], (slabT - 0.5) * 2);
+          const baseB =
+            slabT < 0.5
+              ? lerp(groundColors.dark[2], groundColors.primary[2], slabT * 2)
+              : lerp(groundColors.primary[2], groundColors.highlight[2], (slabT - 0.5) * 2);
+          pr = lerp(baseR, groundColors.highlight[0], elevT) + band * 0.24;
+          pg = lerp(baseG, groundColors.highlight[1], elevT) + band * 0.24;
+          pb = lerp(baseB, groundColors.highlight[2], elevT) + band * 0.24;
+        } else {
+          const isBasaltCaldera = !LEGACY_2P_MAPS.has(map.id) && map.theme === 'voltaic_caldera';
+          pr = lerp(isBasaltCaldera ? 0.25 : 0.3, isBasaltCaldera ? 0.38 : 0.43, slabT) + band * 0.16;
+          pg = lerp(isBasaltCaldera ? 0.27 : 0.32, isBasaltCaldera ? 0.4 : 0.44, slabT) + band * 0.16;
+          pb = lerp(isBasaltCaldera ? 0.31 : 0.36, isBasaltCaldera ? 0.44 : 0.47, slabT) + band * 0.16;
+        }
 
         // Slightly lighter concrete sidewalk curb tone on tiles adjacent to asphalt boulevards
         if (hasAdjacentBiome(map.biomes, tx, tz, BIOME.ASPHALT, 1)) {
-          pr = lerp(pr, 0.46, 0.68);
-          pg = lerp(pg, 0.47, 0.68);
-          pb = lerp(pb, 0.5, 0.68);
+          const curbR = groundColors.hasThemeGround ? lerp(groundColors.highlight[0], 0.46, 0.45) : 0.46;
+          const curbG = groundColors.hasThemeGround ? lerp(groundColors.highlight[1], 0.47, 0.45) : 0.47;
+          const curbB = groundColors.hasThemeGround ? lerp(groundColors.highlight[2], 0.5, 0.45) : 0.5;
+          pr = lerp(pr, curbR, 0.55);
+          pg = lerp(pg, curbG, 0.55);
+          pb = lerp(pb, curbB, 0.55);
         }
 
-        // Smooth blend to organic rust-terracotta soil near MARSH/SEEP or high moisture > 0.45
+        // Smooth blend to organic damp soil near MARSH/SEEP or high moisture > 0.45
         const nearOrganic =
           hasAdjacentBiome(map.biomes, tx, tz, BIOME.MARSH, 2) || hasAdjacentBiome(map.biomes, tx, tz, BIOME.SEEP, 3);
         const moistBlend = moist > 0.45 ? smoothstep(0.45, 0.65, moist) : 0.0;
@@ -221,9 +299,16 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
         g = 0.44 + band * 0.2 + tread;
         b = 0.48 + band * 0.2 + tread;
       } else {
-        r = PALETTE.terrain.cliff[0] + band * 0.4;
-        g = PALETTE.terrain.cliff[1] + band * 0.35;
-        b = PALETTE.terrain.cliff[2] + band * 0.35;
+        if (groundColors.hasThemeGround) {
+          const cliffT = clamp(0.24 + h * 0.32 + clamp(((map.heights[idx] ?? 0) - 0.5) * 0.12, 0, 0.24), 0, 0.72);
+          r = lerp(groundColors.dark[0], groundColors.highlight[0], cliffT) + band * 0.35;
+          g = lerp(groundColors.dark[1], groundColors.highlight[1], cliffT) + band * 0.32;
+          b = lerp(groundColors.dark[2], groundColors.highlight[2], cliffT) + band * 0.32;
+        } else {
+          r = PALETTE.terrain.cliff[0] + band * 0.4;
+          g = PALETTE.terrain.cliff[1] + band * 0.35;
+          b = PALETTE.terrain.cliff[2] + band * 0.35;
+        }
       }
 
       if (trackRutMask[idx] && (biome === BIOME.DIRT || biome === BIOME.MARSH)) {
@@ -520,9 +605,7 @@ export function sculptCraterOnMap(
       const dist = Math.hypot(cx - wx, cz - wz);
       if (dist >= outerR) continue;
 
-      const tIdx = Math.min(gz, MAP_SIZE - 1) * MAP_SIZE + Math.min(gx, MAP_SIZE - 1);
-      const biome = map.biomes[tIdx];
-      const matScale = biome === BIOME.CONCRETE ? 0.6 : 1.0;
+      const matScale = sampleCornerMatScale(map.biomes, gx, gz);
       const cIdx = gz * stride + gx;
       const baseH = baseCornerHeights[cIdx];
 
@@ -755,8 +838,7 @@ export function deformTerrainVertices(
       return rawH;
     }
 
-    const tIdx = Math.min(gz, MAP_SIZE - 1) * MAP_SIZE + Math.min(gx, MAP_SIZE - 1);
-    const matScale = map.biomes && map.biomes[tIdx] === BIOME.CONCRETE ? 0.6 : 1.0;
+    const matScale = sampleCornerMatScale(map.biomes, gx, gz);
 
     if (rawDelta < -0.02 || depth >= 0.36) {
       // Deep dramatic sunken blast bowl (up to -1.55 world units below original ground)

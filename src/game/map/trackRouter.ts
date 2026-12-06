@@ -12,7 +12,7 @@
  */
 
 import { BIOME } from './constants.js';
-import { addLink, attachRoadEnd, type Crossing, type Link, type WorldGraph } from './worldGraph.js';
+import { addLink, attachRoadEnd, getPlaceById, type Crossing, type Link, type WorldGraph } from './worldGraph.js';
 
 const STRAIGHT_COST = 10;
 const DIAGONAL_COST = 14;
@@ -194,7 +194,7 @@ export function addTrackLink(
   districtRadiusById: ReadonlyMap<number, number>,
   counter: { expansions: number }
 ): Link | null {
-  const res = graph.places[resourcePlaceId];
+  const res = getPlaceById(graph, resourcePlaceId);
   if (!res) return null;
   const route = routeTrackToRoad(terrain, res.tx, res.tz, counter);
   if (!route || route.path.length < 2) return null;

@@ -67,7 +67,8 @@ export function paintCliffMesa(
   buildGrid: Uint8Array,
   seed: number,
   spawns: readonly TilePoint[],
-  gridSize = MAP_SIZE
+  gridSize = MAP_SIZE,
+  preserveWater = false
 ): void {
   const spawnKeepout = 13.0 * (gridSize / LEGACY_GEN_SIZE);
   const minX = Math.max(2, Math.floor(cx - radius - 2));
@@ -87,7 +88,9 @@ export function paintCliffMesa(
       const jitter = (fbm2D(tx * 0.14, tz * 0.14, seed + 53) - 0.5) * 1.6;
       if (Math.hypot(tx - cx, tz - cz) + jitter <= radius) {
         const idx = tz * gridSize + tx;
-        if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE) continue;
+        const b = biomes[idx];
+        if (b === BIOME.ASPHALT || b === BIOME.CONCRETE) continue;
+        if (preserveWater && (b === BIOME.WATER || b === BIOME.SEEP || b === BIOME.FORD)) continue;
         biomes[idx] = BIOME.CLIFF;
         heights[idx] = height;
         walkGrid[idx] = 0;
