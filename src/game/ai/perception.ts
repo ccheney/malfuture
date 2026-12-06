@@ -18,12 +18,14 @@ import type {
   CitadelBreachPhase,
   CoverField,
   CrossingKind,
+  DoomsdayTelemetryState,
   MonolithSiegeState,
   SiegeRole,
   TeamState,
   UnitDef,
   UnitState,
 } from '../types.js';
+import { AEGIS_SHIELD_MAX_HP } from '../strategySystem.js';
 
 export const PERCEPTION_UPDATE_INTERVAL = 0.5;
 export const UNIT_MEMORY_DECAY_SEC = 16.0;
@@ -123,6 +125,9 @@ export interface AIBuildingState extends Partial<BuildingState> {
   rocketStage?: string;
   poweredOff?: boolean;
   empTimer?: number;
+  shieldHp?: number;
+  maxShieldHp?: number;
+  shieldMaxHp?: number;
   selfRepairCooldown?: number;
   hitFlash?: number;
 }
@@ -332,6 +337,26 @@ export interface AISimulationLike {
     siegeDurationSec?: number;
     getState?: () => MonolithSiegeState;
   } | null;
+  superweaponConfig?: {
+    economyPace?: string;
+    catalystCap?: number | 'unlimited';
+    catalystCooldownSec?: number;
+    wonderCountdownSec?: number;
+    globalTelemetry?: boolean;
+  } | null;
+  doomsday?: {
+    active?: boolean;
+    config?: {
+      economyPace?: string;
+      catalystCap?: number | 'unlimited';
+      catalystCooldownSec?: number;
+      wonderCountdownSec?: number;
+      globalTelemetry?: boolean;
+    };
+    pendingStrikes?: Array<{ id: number; team: number; x: number; z: number; delayRemaining: number }>;
+    getCatalystCapLimit?: () => number | null;
+    getState?: (viewerTeam?: number) => DoomsdayTelemetryState;
+  } | null;
   mutators?: {
     bridges?: boolean;
     sacredVictory?: boolean;
@@ -492,6 +517,7 @@ export interface AISimulationLike {
   strategy?: {
     doctrines?: Record<number, unknown>;
     directives?: Record<number, { activeTimer: number; cooldownTimer: number } | undefined>;
+    shieldDomes?: Map<number, { buildingId: number; team: number; shieldHp: number; maxShieldHp: number }>;
     wonderStages?: Record<number, number>;
     wonderVictory?: {
       active?: boolean;
@@ -554,6 +580,11 @@ export interface KnownEnemyBuilding {
   isYard: boolean;
   hpEst: number;
   maxHp: number;
+  shieldHpEst?: number;
+  maxShieldHp?: number;
+  poweredOff?: boolean;
+  empDisabled?: boolean;
+  wonderStage?: number;
 }
 
 export interface KnownEnemyUnit {
@@ -933,12 +964,54 @@ export interface NomadicPerceptionIntel {
   ownMcvThreatPos: { x: number; z: number } | null;
 }
 
+export interface DoomsdayEnemySummary {
+  team: number;
+  cannonCount: number;
+  totalCannonCount: number;
+  constructingCannonCount: number;
+  readyCannonCount: number;
+  onlineCannonCount: number;
+  lowPower: boolean;
+  wonderStage: number;
+  wonderCountdownRemaining: number | null;
+  hasUnrevealedLauncher: boolean;
+  hasUnrevealedWonder: boolean;
+  revealedLaunchers: Array<{ buildingId: number; x: number; z: number; status: string }>;
+  revealedWonders: Array<{ buildingId: number; x: number; z: number; stage: number }>;
+}
+
+export interface DoomsdayPerceptionIntel {
+  active: boolean;
+  economyPace: string;
+  catalystCapLimit: number | null;
+  catalystCooldownSec: number;
+  wonderCountdownSec: number;
+  globalTelemetry: boolean;
+  ownCannonCount: number;
+  ownReadyCannonCount: number;
+  ownConstructingCannonCount: number;
+  ownOnlineCannonCount: number;
+  ownNextReadySec: number | null;
+  ownAegisCount: number;
+  ownWonderCount: number;
+  ownWonderStage: number;
+  incomingThreatStrikes: Array<{ id: number; team: number; x: number; z: number; delayRemaining: number }>;
+  enemies: DoomsdayEnemySummary[];
+  enemyHasUnrevealedSuperweapon: boolean;
+  enemyHasActiveCountdown: boolean;
+  knownEnemyShieldDomes: KnownEnemyBuilding[];
+  knownEnemyPowerPlants: KnownEnemyBuilding[];
+  knownEnemySuperweapons: KnownEnemyBuilding[];
+  knownEnemyWonders: KnownEnemyBuilding[];
+}
+
 export interface AIPerceptionSnapshot {
   time: number;
   team: number;
   fog: AIFogLike | null;
   siegeContext?: MonolithSiegeContext | null;
   nomadicIntel?: NomadicPerceptionIntel | null;
+  doomsdayIntel?: DoomsdayPerceptionIntel | null;
   myBuildings: AIBuildingState[];
   myUnits: AIUnitState[];
   knownEnemyBuildings: Map<number, KnownEnemyBuilding>;
@@ -1151,6 +1224,7 @@ export class AIPerception {
   knownScrapFields: KnownScrapField[];
   knownOasisPings: KnownOasisPing[];
   nomadicIntel: NomadicPerceptionIntel | null;
+  doomsdayIntel: DoomsdayPerceptionIntel | null;
   knownWreckage: KnownWreckage[];
   knownCrashedHulks: KnownCrashedHulk[];
   _cachedSnapshot: AIPerceptionSnapshot | null;
@@ -1243,6 +1317,7 @@ export class AIPerception {
     this.knownScrapFields = [];
     this.knownOasisPings = [];
     this.nomadicIntel = null;
+    this.doomsdayIntel = null;
     this.knownWreckage = [];
     this.knownCrashedHulks = [];
     this._cachedSnapshot = null;
@@ -1373,6 +1448,9 @@ export class AIPerception {
     // 9. Nomadic Protocol telemetry (FoW-gated local depletion, global Oasis pings, spotted MCVs)
     this._updateNomadicIntel(myBuildings, myUnits, fog, now);
 
+    // 10. Doomsday Protocol telemetry (strictly FoW-gated enemy domes/power/silos + public telemetry)
+    this._updateDoomsdayIntel(myBuildings);
+
     this._cachedSnapshot = this._buildSnapshot();
     return this._cachedSnapshot;
   }
@@ -1461,6 +1539,21 @@ export class AIPerception {
       const isProduction = PRODUCTION_BUILDING_TYPES.has(b.type) || Boolean(def?.trains);
       const isYard = b.type === 'yard';
       const maxHp = b.maxHp || def?.hp || b.hp;
+      const domeRec = b.type === 'aegis_dome' ? this.sim.strategy?.shieldDomes?.get?.(b.id) : undefined;
+      const maxShieldHp =
+        b.type === 'aegis_dome'
+          ? (domeRec?.maxShieldHp ?? b.maxShieldHp ?? b.shieldMaxHp ?? AEGIS_SHIELD_MAX_HP)
+          : undefined;
+      const shieldHpEst =
+        b.type === 'aegis_dome'
+          ? (b.buildProgress ?? 1.0) < 1.0
+            ? 0
+            : (domeRec?.shieldHp ?? b.shieldHp ?? maxShieldHp)
+          : undefined;
+      const poweredOff = Boolean(b.poweredOff);
+      const empDisabled = (b.empTimer || 0) > 1.5;
+      const wonderStage =
+        b.type === 'wonder' ? (this.sim.strategy?.wonderStages?.[b.id] ?? b.wonderStage ?? 1) : undefined;
       if (existing) {
         existing.type = b.type;
         existing.team = b.team;
@@ -1476,6 +1569,11 @@ export class AIPerception {
         existing.isYard = isYard;
         existing.hpEst = b.hp;
         existing.maxHp = maxHp;
+        existing.shieldHpEst = shieldHpEst;
+        existing.maxShieldHp = maxShieldHp;
+        existing.poweredOff = poweredOff;
+        existing.empDisabled = empDisabled;
+        existing.wonderStage = wonderStage;
       } else {
         this.knownEnemyBuildings.set(b.id, {
           id: b.id,
@@ -1493,6 +1591,11 @@ export class AIPerception {
           isYard,
           hpEst: b.hp,
           maxHp,
+          shieldHpEst,
+          maxShieldHp,
+          poweredOff,
+          empDisabled,
+          wonderStage,
         });
       }
     }
@@ -2852,6 +2955,134 @@ export class AIPerception {
     };
   }
 
+  _updateDoomsdayIntel(myBuildings: AIBuildingState[]): void {
+    const sim = this.sim;
+    const doomsdayActive = sim?.gameMode === 'superweapon_race' || Boolean(sim?.doomsday?.active);
+    if (!doomsdayActive) {
+      this.doomsdayIntel = null;
+      return;
+    }
+
+    // Viewer-scoped Doomsday telemetry (never leaks unrevealed enemy coordinates: x/z stay null under FoW)
+    const tel = typeof sim.doomsday?.getState === 'function' ? sim.doomsday.getState(this.team) : null;
+    const cfg = tel?.config || sim.doomsday?.config || sim.superweaponConfig || {};
+    const globalTelemetry =
+      tel?.globalTelemetry ?? (cfg.globalTelemetry !== undefined ? Boolean(cfg.globalTelemetry) : true);
+    const rawCap = tel?.catalystCapLimit !== undefined ? tel.catalystCapLimit : sim.doomsday?.getCatalystCapLimit?.();
+    const catalystCapLimit =
+      rawCap === null
+        ? null
+        : typeof rawCap === 'number'
+          ? rawCap
+          : cfg.catalystCap === 'unlimited'
+            ? null
+            : typeof cfg.catalystCap === 'number'
+              ? cfg.catalystCap
+              : 2;
+
+    const knownEnemyShieldDomes: KnownEnemyBuilding[] = [];
+    const knownEnemyPowerPlants: KnownEnemyBuilding[] = [];
+    const knownEnemySuperweapons: KnownEnemyBuilding[] = [];
+    const knownEnemyWonders: KnownEnemyBuilding[] = [];
+    for (const eb of this.knownEnemyBuildings.values()) {
+      if (!eb) continue;
+      if (eb.type === 'aegis_dome') knownEnemyShieldDomes.push(eb);
+      else if (eb.type === 'power' || eb.type === 'geotap') knownEnemyPowerPlants.push(eb);
+      else if (eb.type === 'superweapon') knownEnemySuperweapons.push(eb);
+      else if (eb.type === 'wonder') knownEnemyWonders.push(eb);
+    }
+
+    let ownCannonCount = 0;
+    let ownAegisCount = 0;
+    let ownWonderCount = 0;
+    let ownWonderStage = 0;
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      if (!b || b.hp <= 0) continue;
+      if (b.type === 'superweapon') ownCannonCount++;
+      else if (b.type === 'aegis_dome') ownAegisCount++;
+      else if (b.type === 'wonder') {
+        ownWonderCount++;
+        const st = sim.strategy?.wonderStages?.[b.id] ?? b.wonderStage ?? 1;
+        if (st > ownWonderStage) ownWonderStage = st;
+      }
+    }
+
+    const ownTel = tel?.teams?.find((t) => t.team === this.team);
+    const enemies: DoomsdayEnemySummary[] = [];
+    let enemyHasUnrevealedSuperweapon = false;
+    let enemyHasActiveCountdown = false;
+
+    if (tel && globalTelemetry && Array.isArray(tel.teams)) {
+      for (let i = 0; i < tel.teams.length; i++) {
+        const et = tel.teams[i];
+        if (!et || et.defeated || !this.isEnemy(et.team)) continue;
+        const revealedLaunchers = (et.cannons || [])
+          .filter((c) => c.revealed && c.x !== null && c.z !== null)
+          .map((c) => ({ buildingId: c.buildingId, x: c.x!, z: c.z!, status: c.status }));
+        const revealedWonders = (et.wonders || [])
+          .filter((w) => w.revealed && w.x !== null && w.z !== null)
+          .map((w) => ({ buildingId: w.buildingId, x: w.x!, z: w.z!, stage: w.stage }));
+        const hasUnrevealedLauncher = (et.cannons || []).some((c) => !c.revealed);
+        const hasUnrevealedWonder = (et.wonders || []).some((w) => !w.revealed);
+        if (hasUnrevealedLauncher || hasUnrevealedWonder) enemyHasUnrevealedSuperweapon = true;
+        if ((et.wonderCountdownRemaining ?? 0) > 0 || (et.readyCannonCount || 0) > 0) {
+          enemyHasActiveCountdown = true;
+        }
+        enemies.push({
+          team: et.team,
+          cannonCount: et.cannonCount,
+          totalCannonCount: et.totalCannonCount,
+          constructingCannonCount: et.constructingCannonCount,
+          readyCannonCount: et.readyCannonCount,
+          onlineCannonCount: et.onlineCannonCount,
+          lowPower: Boolean(et.lowPower),
+          wonderStage: et.wonderStage,
+          wonderCountdownRemaining: et.wonderCountdownRemaining,
+          hasUnrevealedLauncher,
+          hasUnrevealedWonder,
+          revealedLaunchers,
+          revealedWonders,
+        });
+      }
+    }
+
+    const incomingThreatStrikes = (tel?.pendingStrikes || [])
+      .filter((s) => s.revealed && s.x !== null && s.z !== null && this.isEnemy(s.team))
+      .map((s) => ({
+        id: s.id,
+        team: s.team,
+        x: s.x!,
+        z: s.z!,
+        delayRemaining: s.delayRemaining,
+      }));
+
+    this.doomsdayIntel = {
+      active: true,
+      economyPace: String(cfg.economyPace || 'fast'),
+      catalystCapLimit,
+      catalystCooldownSec: typeof cfg.catalystCooldownSec === 'number' ? cfg.catalystCooldownSec : 45,
+      wonderCountdownSec: typeof cfg.wonderCountdownSec === 'number' ? cfg.wonderCountdownSec : 150,
+      globalTelemetry,
+      ownCannonCount: ownTel?.cannonCount ?? ownCannonCount,
+      ownReadyCannonCount: ownTel?.readyCannonCount ?? 0,
+      ownConstructingCannonCount: ownTel?.constructingCannonCount ?? 0,
+      ownOnlineCannonCount: ownTel?.onlineCannonCount ?? 0,
+      ownNextReadySec: ownTel?.nextReadySec ?? null,
+      ownAegisCount,
+      ownWonderCount,
+      ownWonderStage: ownTel?.wonderStage ?? ownWonderStage,
+      incomingThreatStrikes,
+      enemies,
+      enemyHasUnrevealedSuperweapon,
+      enemyHasActiveCountdown,
+      knownEnemyShieldDomes,
+      knownEnemyPowerPlants,
+      knownEnemySuperweapons,
+      knownEnemyWonders,
+    };
+  }
+
   _buildSnapshot(): AIPerceptionSnapshot {
     return {
       time: this.sim?.time || 0,
@@ -2888,6 +3119,7 @@ export class AIPerception {
       knownWreckage: this.knownWreckage,
       knownCrashedHulks: this.knownCrashedHulks,
       nomadicIntel: this.nomadicIntel,
+      doomsdayIntel: this.doomsdayIntel,
       underAttack: this.underAttack,
       baseThreatPos: this.baseThreatPos ? { ...this.baseThreatPos } : null,
       recentDamageEvents: this.recentDamageEvents,

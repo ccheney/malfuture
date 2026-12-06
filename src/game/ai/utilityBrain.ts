@@ -454,8 +454,9 @@ export class AIUtilityBrain {
     let refCount = 0;
     let hasFactory = false;
     let hasRadar = false;
+    let hasLaunchpad = false;
     let hasTech = false;
-    let hasSuperweapon = false;
+    let superweaponCount = 0;
     let wonder: AIBuildingState | null = null;
     for (let i = 0; i < myBuildings.length; i++) {
       const b = myBuildings[i];
@@ -463,10 +464,14 @@ export class AIUtilityBrain {
       if (b.type === 'refinery') refCount++;
       else if (b.type === 'factory') hasFactory = true;
       else if (b.type === 'radar') hasRadar = true;
+      else if (b.type === 'launchpad') hasLaunchpad = true;
       else if (b.type === 'tech') hasTech = true;
-      else if (b.type === 'superweapon') hasSuperweapon = true;
+      else if (b.type === 'superweapon') superweaponCount++;
       else if (b.type === 'wonder') wonder = b;
     }
+    const hasSuperweapon = superweaponCount > 0;
+    const dd = snap.doomsdayIntel;
+    const doomsdayActive = Boolean(dd?.active || sim?.gameMode === 'superweapon_race');
 
     let harvCount = 0;
     const combatUnits: AIUnitState[] = [];
@@ -527,8 +532,12 @@ export class AIUtilityBrain {
       const midgameCurve = clamp((time - 90) / 240, 0, 0.45);
       const missingTier = (!hasFactory ? 0.25 : 0) + (!hasRadar ? 0.2 : 0) + (!hasTech ? 0.3 : 0);
       techRaw = 0.1 + surplus * 0.55 + midgameCurve * 0.45 + missingTier * 0.45;
+      if (doomsdayActive) {
+        const coldWarMissing = (!hasRadar ? 0.28 : 0) + (!hasLaunchpad ? 0.22 : 0) + (!hasTech ? 0.3 : 0);
+        techRaw += coldWarMissing * 0.6 + (dd?.enemyHasUnrevealedSuperweapon ? 0.15 : 0);
+      }
       if (siegeRole === 'attacker' && (!hasRadar || !hasTech)) techRaw += 0.2;
-      if (hasTech && credits < 1000) techRaw *= 0.45;
+      if (hasTech && credits < 1000 && !doomsdayActive) techRaw *= 0.45;
     }
     const techUp = clamp(techRaw * w.techUp, 0, 1.35);
 
@@ -707,7 +716,9 @@ export class AIUtilityBrain {
       const wonderStage = wonder ? (sim?.strategy?.wonderStages?.[wonder.id] ?? wonder.wonderStage ?? 1) : 0;
       if (wonder && wonderStage < 3 && (wonder.buildProgress ?? 1) >= 1) {
         const canStage = credits >= 2200 && alloy >= 750;
-        wonderRaw = canStage ? 0.92 : 0.42;
+        wonderRaw = canStage ? (doomsdayActive ? 1.05 : 0.92) : doomsdayActive ? 0.52 : 0.42;
+      } else if (!wonder && doomsdayActive && time >= 140 && (hasSuperweapon || (credits >= 3200 && alloy >= 1000))) {
+        wonderRaw = 0.68;
       } else if (!wonder && time >= 420 && credits >= 3800 && alloy >= 1200) {
         wonderRaw = 0.62;
       }
@@ -715,10 +726,16 @@ export class AIUtilityBrain {
     const advanceWonder = clamp(wonderRaw * w.advanceWonder, 0, 1.35);
 
     let superRaw = 0;
-    const superTimeGate = siegeRole === 'attacker' ? 220 : 360;
-    if (allowTech && hasTech && !hasSuperweapon && time >= superTimeGate) {
+    const superTimeGate = doomsdayActive ? 50 : siegeRole === 'attacker' ? 220 : 360;
+    const swCap = doomsdayActive ? (dd?.catalystCapLimit === null ? 3 : (dd?.catalystCapLimit ?? 2)) : 1;
+    const wantAnotherSuperweapon = doomsdayActive ? superweaponCount < swCap : !hasSuperweapon;
+    if (allowTech && hasTech && wantAnotherSuperweapon && time >= superTimeGate) {
       const richFactor = clamp((credits - 2800) / 3000, 0, 0.5) + clamp((alloy - 900) / 1100, 0, 0.5);
-      if (siegeRole === 'defender') {
+      if (doomsdayActive) {
+        const armsRaceBias = superweaponCount === 0 ? 0.58 : 0.42;
+        const saturationNeed = (dd?.knownEnemyShieldDomes?.length || 0) > 0 && superweaponCount < 2 ? 0.25 : 0;
+        superRaw = armsRaceBias + saturationNeed + richFactor * 0.5;
+      } else if (siegeRole === 'defender') {
         superRaw = credits >= 5200 && alloy >= 1900 ? 0.45 : 0.05;
       } else {
         superRaw = (siegeRole === 'attacker' ? 0.34 : 0.15) + richFactor * 0.72;
@@ -863,14 +880,24 @@ export class AIUtilityBrain {
     // 3. Black Market rebalancing
     if (this._marketCooldown <= 0) {
       const nom = snap.nomadicIntel;
+      const ddActive = Boolean(snap.doomsdayIntel?.active || sim.gameMode === 'superweapon_race');
+      const hasTech = myBuildings.some((b) => b && b.hp > 0 && b.type === 'tech');
       const credits = teamState.credits || 0;
       const alloy = teamState.alloy || 0;
       const creditCap = teamState.storageCap || 2000;
       const alloyCap = teamState.alloyStorageCap || 1000;
       const hasRefinery = myBuildings.some((b) => b && b.hp > 0 && b.type === 'refinery');
-      const alloyBuyFloor = siegeRole === 'attacker' ? 320 : siegeRole === 'defender' ? 240 : 120;
-      const creditBuyFloor = siegeRole ? 1150 : 1400;
-      const alloySellFloor = siegeRole === 'defender' ? 1100 : 800;
+      const alloyBuyFloor = ddActive
+        ? hasTech
+          ? 950
+          : 550
+        : siegeRole === 'attacker'
+          ? 320
+          : siegeRole === 'defender'
+            ? 240
+            : 120;
+      const creditBuyFloor = ddActive ? 1600 : siegeRole ? 1150 : 1400;
+      const alloySellFloor = ddActive ? 1600 : siegeRole === 'defender' ? 1100 : 800;
       const emergencyRefSell = Boolean(nom?.active && nom.hasYard && !hasRefinery && credits < 2000 && alloy >= 300);
       if (emergencyRefSell) {
         const sellAlloy = Math.min(350, Math.max(120, Math.round((alloy - 120) * 0.6)));
@@ -884,7 +911,8 @@ export class AIUtilityBrain {
         alloy < alloyBuyFloor &&
         alloy < alloyCap - 40
       ) {
-        const spendVtx = Math.min(500, Math.max(200, Math.round((credits - 900) * 0.5)));
+        const spendCap = ddActive ? 800 : 500;
+        const spendVtx = Math.min(spendCap, Math.max(200, Math.round((credits - 900) * 0.5)));
         if (sim.executeNetCommand(this.teamId, 'tradeMarket', { action: 'buy_alloy', amount: spendVtx })) {
           actions.marketTrade = { action: 'buy_alloy', amount: spendVtx };
           this._marketCooldown = 8.0;
