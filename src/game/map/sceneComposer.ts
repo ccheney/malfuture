@@ -63,7 +63,7 @@ import {
   refreshRoadDistanceField,
 } from './fields.js';
 import { resolveRegionDistrictStyle } from './mapThemes.js';
-import { assignLandUseZones, buildWalkableOutskirtsMask, getZoneAt } from './landUse.js';
+import { assignLandUseZones, buildWalkableOutskirtsMask, getZoneAt, ZONE_INDEX_BY_ID } from './landUse.js';
 import { isNearMajorRoadStructure } from './networkPlanning.js';
 import { blockingFootprintSize, blockingFootprintTiles, buildLinkCoreMask, pushCatenaryLink } from './propPlacement.js';
 import { DEFAULT_SCENE_KITS, HAZARD_GROUNDING_KITS } from './sceneKits/index.js';
@@ -501,6 +501,14 @@ interface PlanContext {
   fieldCache: Map<FieldId, Float32Array>;
   queue: Int32Array;
   stamp: number;
+  walkFieldEpoch: number;
+  terrainWalkDirty: boolean;
+  cachedCoverWalkEpoch: number;
+  cachedCoverWalkFields: Uint16Array[] | null;
+  baseMeta: Uint16Array | null;
+  baseSpurOk: Uint8Array | null;
+  scoredBiBuf: Int32Array | null;
+  scoredValBuf: Float64Array | null;
 }
 
 function buildPlanContext(map: GameMapLike, fields: MapFields): PlanContext {
@@ -644,6 +652,14 @@ function buildPlanContext(map: GameMapLike, fields: MapFields): PlanContext {
     fieldCache: new Map(),
     queue: new Int32Array(N),
     stamp: 0,
+    walkFieldEpoch: 0,
+    terrainWalkDirty: false,
+    cachedCoverWalkEpoch: -1,
+    cachedCoverWalkFields: null,
+    baseMeta: null,
+    baseSpurOk: null,
+    scoredBiBuf: null,
+    scoredValBuf: null,
   };
   for (const site of ctx.existing) recordSite(ctx, site);
   return ctx;
@@ -771,11 +787,21 @@ function placeCoverHostSet(
   const footArea = (k: SceneKit): number => k.site.footprint[0] * k.site.footprint[1];
   const coverKits = [...hostKits].sort((a, b) => footArea(a) - footArea(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   // The walk the fairness rule measures, on the ground as the plan has left it so far (planned blocking
-  // parts count as blocked).
+  // parts count as blocked). Reuse `ctx.fields.spawnPathDistances` (or the previous pass's fields)
+  // whenever walkGrid/heights/blocked have not changed.
   const { map } = ctx;
-  const walkGrid = new Uint8Array(map.walkGrid.length);
-  for (let i = 0; i < walkGrid.length; i++) walkGrid[i] = map.walkGrid[i] && !ctx.blocked[i] ? 1 : 0;
-  const walkFields = computeSpawnWalkableDistanceFields(map.spawns, ctx.size, map.biomes, map.heights, walkGrid);
+  let walkFields: Uint16Array[];
+  if (ctx.walkFieldEpoch === 0 && ctx.fields.spawnPathDistances.length === spawnCount) {
+    walkFields = ctx.fields.spawnPathDistances;
+  } else if (ctx.cachedCoverWalkEpoch === ctx.walkFieldEpoch && ctx.cachedCoverWalkFields) {
+    walkFields = ctx.cachedCoverWalkFields;
+  } else {
+    const walkGrid = new Uint8Array(map.walkGrid.length);
+    for (let i = 0; i < walkGrid.length; i++) walkGrid[i] = map.walkGrid[i] && !ctx.blocked[i] ? 1 : 0;
+    walkFields = computeSpawnWalkableDistanceFields(map.spawns, ctx.size, map.biomes, map.heights, walkGrid);
+    ctx.cachedCoverWalkEpoch = ctx.walkFieldEpoch;
+    ctx.cachedCoverWalkFields = walkFields;
+  }
   const ownerOf = (walk: readonly number[]): { owner: number; d: number; spread: number } => {
     let owner = -1;
     let d = Infinity;
@@ -1761,7 +1787,11 @@ function commitDraft(ctx: PlanContext, draft: SiteDraft, sites: PlannedSite[]): 
     for (const idx of draft.padTiles) if (map.biomes[idx] !== BIOME.ASPHALT) paved.push(idx);
   }
   for (const idx of draft.spurPaint) if (map.biomes[idx] !== BIOME.ASPHALT) paved.push(idx);
+  let terrainChanged = false;
   for (const idx of draft.padTiles) {
+    if (map.biomes[idx] !== draft.padBiome || map.heights[idx] !== draft.padHeight || map.walkGrid[idx] !== 1) {
+      terrainChanged = true;
+    }
     map.biomes[idx] = draft.padBiome;
     map.heights[idx] = draft.padHeight;
     map.walkGrid[idx] = 1;
@@ -1769,9 +1799,16 @@ function commitDraft(ctx: PlanContext, draft: SiteDraft, sites: PlannedSite[]): 
     changed.push(idx);
   }
   for (const idx of draft.spurPaint) {
+    if (map.biomes[idx] !== BIOME.ASPHALT || map.walkGrid[idx] !== 1) {
+      terrainChanged = true;
+    }
     map.biomes[idx] = BIOME.ASPHALT;
     map.walkGrid[idx] = 1;
     map.buildGrid[idx] = 1;
+  }
+  if (terrainChanged) {
+    ctx.terrainWalkDirty = true;
+    ctx.walkFieldEpoch++;
   }
   if (changed.length > 0) refreshCornerHeightsAround(map, changed);
 
@@ -1815,17 +1852,21 @@ function commitDraft(ctx: PlanContext, draft: SiteDraft, sites: PlannedSite[]): 
   };
   for (const idx of draft.footprint) reserve(idx);
   for (const idx of draft.padTiles) reserve(idx);
+  let blockedChanged = false;
   for (const p of draft.parts) {
     const idx = p.tz * size + p.tx;
     reserve(idx);
     if (p.blocking) {
+      if (!ctx.blocked[idx] && map.walkGrid[idx]) blockedChanged = true;
       ctx.blocked[idx] = 1;
       for (const fIdx of blockingFootprintTiles(p.propType, p.tx, p.tz, size)) {
         reserve(fIdx);
+        if (!ctx.blocked[fIdx] && map.walkGrid[fIdx]) blockedChanged = true;
         ctx.blocked[fIdx] = 1;
       }
     }
   }
+  if (blockedChanged && !terrainChanged) ctx.walkFieldEpoch++;
 
   const w = map.tileToWorld(draft.tx, draft.tz);
   const kit = draft.kit;
@@ -2093,18 +2134,45 @@ function candidateField(ctx: PlanContext, base: readonly Candidate[], fieldId: F
 
 /** Score and order the candidates for one kit (best first, ties on tile index). */
 function rankCandidates(ctx: PlanContext, kit: SceneKit, base: readonly Candidate[], salt: number): Candidate[] {
-  const zoneSet = new Set<ZoneId>(kit.zones);
+  let kitZoneMask = 0;
+  for (let i = 0; i < kit.zones.length; i++) {
+    const zi = ZONE_INDEX_BY_ID[kit.zones[i]];
+    if (zi !== undefined) kitZoneMask |= 1 << zi;
+  }
   const nucleusPassable = isPartPassable(kit.nucleus);
   const spurServed =
     (kit.access === 'highway' || kit.access === 'arterial' || kit.access === 'track') &&
     kit.nucleus.surface !== 'asphalt_overhead';
   const coverHost = isCoverHostKit(kit);
-  const scored: Array<{ c: Candidate; score: number }> = [];
-  for (const c of base) {
-    if (!ctx.relaxed && zoneSet.size > 0 && !zoneSet.has(c.zone)) continue;
+  const offLaneKit = kit.blocking === 'offLane';
+  const baseMeta = ctx.baseMeta;
+  let baseSpurOk = ctx.baseSpurOk;
+  if (spurServed && !baseSpurOk && baseMeta) {
+    baseSpurOk = new Uint8Array(base.length);
+    for (let i = 0; i < base.length; i++) {
+      const c = base[i];
+      if (spurMayReach(ctx, c.tx, c.tz)) baseSpurOk[i] = 1;
+    }
+    ctx.baseSpurOk = baseSpurOk;
+  }
+  const scoredBi = ctx.scoredBiBuf;
+  const scoredVal = ctx.scoredValBuf;
+  let count = 0;
+  const useScratch = Boolean(scoredBi && scoredVal && scoredBi.length >= base.length);
+  const fallbackScored: Array<{ c: Candidate; score: number }> | null = useScratch ? null : [];
+
+  for (let bi = 0; bi < base.length; bi++) {
+    const c = base[bi];
+    if (baseMeta) {
+      const meta = baseMeta[bi];
+      if (!ctx.relaxed && kitZoneMask !== 0 && (meta & kitZoneMask) === 0) continue;
+      if (offLaneKit && (meta & 0x100) !== 0) continue;
+    } else {
+      if (!ctx.relaxed && kitZoneMask !== 0 && ((1 << ZONE_INDEX_BY_ID[c.zone]) & kitZoneMask) === 0) continue;
+      if (offLaneKit && (ctx.fields.lanes[c.idx] || ctx.resourceKeepout[c.idx])) continue;
+    }
     if (ctx.occupied[c.idx]) continue;
     if (coverHost && !isCoverFieldSpotClear(ctx.map, c.tx, c.tz, ctx.coverBlockers)) continue;
-    if (kit.blocking === 'offLane' && (ctx.fields.lanes[c.idx] || ctx.resourceKeepout[c.idx])) continue;
     if (!nucleusPassable && ctx.linkCore[c.idx]) continue;
     let vetoed = false;
     for (const v of kit.site.veto) {
@@ -2123,14 +2191,28 @@ function rankCandidates(ctx: PlanContext, kit: SceneKit, base: readonly Candidat
       }
     }
     if (unfed) continue;
-    if (spurServed && !spurMayReach(ctx, c.tx, c.tz)) continue;
+    if (spurServed && !(baseSpurOk ? baseSpurOk[bi] : spurMayReach(ctx, c.tx, c.tz))) continue;
     let score = 1;
     for (const [f, w] of kit.site.want) score += w * candidateField(ctx, base, f, c);
     score += hash2D(c.tx, c.tz, (ctx.map.seed ^ salt) >>> 0) * 0.01;
-    scored.push({ c, score });
+    if (useScratch) {
+      scoredBi![count] = bi;
+      scoredVal![bi] = score;
+      count++;
+    } else {
+      fallbackScored!.push({ c, score });
+    }
   }
-  scored.sort((a, b) => b.score - a.score || a.c.idx - b.c.idx);
-  return scored.map((s) => s.c);
+  if (!useScratch) {
+    fallbackScored!.sort((a, b) => b.score - a.score || a.c.idx - b.c.idx);
+    return fallbackScored!.map((s) => s.c);
+  }
+  const indices: number[] = new Array(count);
+  for (let i = 0; i < count; i++) indices[i] = scoredBi![i];
+  indices.sort((a, b) => scoredVal![b] - scoredVal![a] || base[a].idx - base[b].idx);
+  const out: Candidate[] = new Array(count);
+  for (let i = 0; i < count; i++) out[i] = base[indices[i]];
+  return out;
 }
 
 /**
@@ -3068,6 +3150,16 @@ export function planSceneSites(
   };
 
   const base = collectBaseCandidates(ctx);
+  const baseMeta = new Uint16Array(base.length);
+  for (let i = 0; i < base.length; i++) {
+    const c = base[i];
+    const zBit = 1 << (ZONE_INDEX_BY_ID[c.zone] ?? 0);
+    const offLane = ctx.fields.lanes[c.idx] || ctx.resourceKeepout[c.idx] ? 0x100 : 0;
+    baseMeta[i] = zBit | offLane;
+  }
+  ctx.baseMeta = baseMeta;
+  ctx.scoredBiBuf = new Int32Array(base.length);
+  ctx.scoredValBuf = new Float64Array(base.length);
   const sectorCounts = new Int32Array(Math.max(1, (map.spawns || []).length));
   const ranked = new Map<string, Candidate[]>();
   const active: SceneKit[] = [];
@@ -3309,6 +3401,7 @@ export function planSceneSites(
 
   // Terrain changed under pads and spurs: refresh the road-distance field (zones keep their assignment).
   refreshRoadDistanceField(map, map.fields);
+  (map as GameMapLike & { _fieldsWalkDirty?: boolean })._fieldsWalkDirty = ctx.terrainWalkDirty;
   map.sceneSites = [...ctx.existing, ...sites.map((s) => s.site)];
   return {
     sites,

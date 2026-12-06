@@ -525,6 +525,7 @@ export interface ProceduralMapOptions {
   waterLevel?: string;
   seed?: number | string;
   previewOnly?: boolean;
+  graphOnly?: boolean;
 }
 
 export interface ProceduralConfigSummary {

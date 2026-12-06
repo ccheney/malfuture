@@ -683,7 +683,10 @@ export class FtueCoachController {
   private _baseline: FtueBaseline | null = null;
   private _completedIds = new Set<FtueMilestoneId>();
   private _lastEvaluation: FtueEvaluationResult | null = null;
+  private _lastEvalTick = -1;
   private _lastRenderSig = '';
+  private _lastVisShow: boolean | null = null;
+  private _lastVisReduced: boolean | null = null;
   private _localTeam = 0;
   private _factionId: string = 'ironbloom';
 
@@ -845,6 +848,8 @@ export class FtueCoachController {
     this._awaitingHandover = Boolean(opts.awaitHandover);
     this._visible = !this._awaitingHandover;
     this._ensureDom();
+    this._lastEvalTick =
+      typeof (sim as { tick?: number } | null)?.tick === 'number' ? (sim as { tick: number }).tick : -1;
     this._evaluateAndRender(sim);
     this._syncVisibility();
     this._emitStatus();
@@ -872,11 +877,13 @@ export class FtueCoachController {
   notifyAttackMove(): void {
     if (!this._active) return;
     this._attackMoveObserved = true;
+    this._lastEvalTick = -1;
   }
 
   setKeybinds(keybinds: Partial<KeybindMap> | null | undefined): void {
     this._keybinds = normalizeKeybindMap(keybinds);
     this._lastRenderSig = '';
+    this._lastEvalTick = -1;
   }
 
   setReducedMotion(enabled: boolean): void {
@@ -916,7 +923,10 @@ export class FtueCoachController {
     this._baseline = null;
     this._completedIds.clear();
     this._lastEvaluation = null;
+    this._lastEvalTick = -1;
     this._lastRenderSig = '';
+    this._lastVisShow = null;
+    this._lastVisReduced = null;
     this._syncVisibility();
   }
 
@@ -955,7 +965,11 @@ export class FtueCoachController {
       return;
     }
 
-    this._evaluateAndRender(sim);
+    const simTick = typeof (sim as { tick?: number }).tick === 'number' ? (sim as { tick: number }).tick : null;
+    if (simTick === null || simTick !== this._lastEvalTick || this._lastEvaluation === null) {
+      if (simTick !== null) this._lastEvalTick = simTick;
+      this._evaluateAndRender(sim);
+    }
     this._syncVisibility(Boolean(opts.modalOpen));
   }
 
@@ -1062,9 +1076,15 @@ export class FtueCoachController {
   private _syncVisibility(modalOpen = false): void {
     if (!this._rootEl) return;
     const show = this._active && this._visible && !this._awaitingHandover && !modalOpen;
-    this._rootEl.hidden = !show;
-    this._rootEl.classList.toggle('is-active', show);
-    this._rootEl.classList.toggle('is-reduced-motion', this._reducedMotion);
+    if (this._lastVisShow !== show) {
+      this._lastVisShow = show;
+      this._rootEl.hidden = !show;
+      this._rootEl.classList.toggle('is-active', show);
+    }
+    if (this._lastVisReduced !== this._reducedMotion) {
+      this._lastVisReduced = this._reducedMotion;
+      this._rootEl.classList.toggle('is-reduced-motion', this._reducedMotion);
+    }
   }
 
   getActiveObjectiveTarget(): FtueObjectiveTarget | null {

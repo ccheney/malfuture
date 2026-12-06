@@ -1288,6 +1288,9 @@ export class HUDController {
   _lastHudSelKey: string = '';
   _lastProducerTabSelKey: string = '';
   _lastBuildInfoKey: string = '';
+  _buildInfoVtxChip: HTMLElement | null = null;
+  _buildInfoAlloyChip: HTMLElement | null = null;
+  _powerFillEls: Map<string, HTMLElement | null> = new Map();
   _lastMapObjKey: string = '';
   _overlaySelectedSet: Set<number> = new Set();
   _inspectorSelectedSet: Set<number> = new Set();
@@ -3028,7 +3031,11 @@ export class HUDController {
     const selKey = `${selIds?.length || 0}:${selIds?.[0] ?? ''}:${uiState.selectedMapObject?.id ?? ''}:${uiState.mode || ''}:${uiState.placement?.active ? uiState.placement.type : ''}:${uiState.paused ? 1 : 0}:${uiState.simSpeed || 1}:${uiState.muted ? 1 : 0}:${uiState.musicMuted ? 1 : 0}`;
     const tick = sim.tick;
     const infoOpen = Boolean(this._activeInfoTrigger && this._activeInfoMeta && isPopoverOpen(this.buildInfoCard));
-    if (!infoOpen) this._lastBuildInfoKey = '';
+    if (!infoOpen) {
+      this._lastBuildInfoKey = '';
+      this._buildInfoVtxChip = null;
+      this._buildInfoAlloyChip = null;
+    }
 
     const heavyDue =
       tick === undefined ||
@@ -3113,6 +3120,8 @@ export class HUDController {
       const dockKey = `dock:${def.id}:${factionId}:${title}:${liveKey || def.tierText || ''}`;
       if (this._lastBuildInfoKey === dockKey) return;
       this._lastBuildInfoKey = dockKey;
+      this._buildInfoVtxChip = null;
+      this._buildInfoAlloyChip = null;
       card.innerHTML = `
         <div class="info-card-head">
           <h3 class="info-card-title">${title}</h3>
@@ -3143,6 +3152,8 @@ export class HUDController {
       const pwrKey = `power:${def.id}:${factionId}:${hotkey}:${prereqsMet ? 1 : 0}:${onlineMet ? 1 : 0}:${team.lowPower ? 1 : 0}:${cdBucket}:${ownedTypes.size}`;
       if (this._lastBuildInfoKey === pwrKey) return;
       this._lastBuildInfoKey = pwrKey;
+      this._buildInfoVtxChip = null;
+      this._buildInfoAlloyChip = null;
       const stats: Array<[string, string]> = [];
       stats.push(['COOLDOWN', `${def.cooldown}s`]);
       if (def.radiusTiles || def.radius) stats.push(['RADIUS', `${def.radiusTiles || def.radius} TILES`]);
@@ -3184,8 +3195,43 @@ export class HUDController {
     for (const b of sim?.buildings || []) {
       if (b && !b.dead && b.hp > 0 && b.team === playerTeam) ownedTypes.add(b.type);
     }
-    const cardKey = `${kind}:${def.id}:${hotkey}:${factionDef?.id || ''}:${Math.floor(credits)}:${Math.floor(alloy)}:${ownedTypes.size}:${team.research?.size || 0}:${(sim?.buildings || []).length}`;
-    if (this._lastBuildInfoKey === cardKey) return;
+    const factionId = factionDef?.id || team.faction || this._activeFaction || 'ironbloom';
+    const isResearchDone = (id: string): boolean => {
+      if (sim && typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
+      const r = team.research;
+      if (!r) return false;
+      return r instanceof Set ? r.has(id) : Array.isArray(r) ? r.includes(id) : Boolean(r[id]);
+    };
+    const prereqList: string[] = def.prereq || [];
+    let prereqMask = '';
+    let prereqsMet = true;
+    for (let i = 0; i < prereqList.length; i++) {
+      const p = prereqList[i];
+      const met = ownedTypes.has(p) || isResearchDone(p);
+      prereqMask += met ? '1' : '0';
+      if (!met) prereqsMet = false;
+    }
+
+    const { vtx: effCost, alloy: effAlloy } = getEffectiveItemCost(sim, playerTeam, kind, def);
+    const popUsage = kind === 'unit' && typeof sim?.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
+    const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
+    const popBlocked = Boolean(
+      popUsage && (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? 120)
+    );
+    const doneItem = kind === 'research' && isResearchDone(def.id);
+    const isReady = team.readyBuilding === def.id;
+    const yardTier = team.yardTier ?? 1;
+    const lackVtx = credits < effCost;
+    const lackAlloy = alloy < effAlloy;
+    const canToggleInPlace = typeof card.querySelector === 'function';
+    const cardKey = `${kind}:${def.id}:${hotkey}:${factionId}:${effCost}:${effAlloy}:${prereqMask}:${doneItem ? 1 : 0}:${isReady ? 1 : 0}:${popBlocked ? 1 : 0}:${yardTier}${canToggleInPlace ? '' : `:${lackVtx ? 1 : 0}:${lackAlloy ? 1 : 0}`}`;
+    if (this._lastBuildInfoKey === cardKey) {
+      if (canToggleInPlace) {
+        this._buildInfoVtxChip?.classList?.toggle('lack', lackVtx);
+        this._buildInfoAlloyChip?.classList?.toggle('lack', lackAlloy);
+      }
+      return;
+    }
     this._lastBuildInfoKey = cardKey;
 
     const stats: Array<[string, string]> = [];
@@ -3210,7 +3256,6 @@ export class HUDController {
       stats.push(['RAD SHLD', `${Math.round(def.radResist * 100)}%`]);
     }
 
-    const factionId = factionDef?.id || team.faction || this._activeFaction || 'ironbloom';
     const bonuses: string[] = [];
     if (kind === 'building') {
       if (def.spawnsHarvester) {
@@ -3260,13 +3305,6 @@ export class HUDController {
       }
     }
 
-    const isResearchDone = (id: string): boolean => {
-      if (sim && typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
-      const r = team.research;
-      if (!r) return false;
-      return r instanceof Set ? r.has(id) : Array.isArray(r) ? r.includes(id) : Boolean(r[id]);
-    };
-    const prereqList: string[] = def.prereq || [];
     const prereqNames = prereqList.map((p: string) => {
       const pDef =
         (BUILDINGS as Record<string, HudEntityDef>)[p] ||
@@ -3276,34 +3314,24 @@ export class HUDController {
       const met = ownedTypes.has(p) || isResearchDone(p);
       return formatRequirement(pName, met, Boolean((RESEARCH as Record<string, unknown>)[p]));
     });
-    const prereqsMet = prereqList.every((p: string) => ownedTypes.has(p) || isResearchDone(p));
 
-    const { vtx: effCost, alloy: effAlloy } = getEffectiveItemCost(sim, playerTeam, kind, def);
     const pwrChip =
       kind === 'building' && def.power
         ? `<span class="ch info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power} PWR</span>`
         : '';
     const alloyChip =
-      effAlloy > 0
-        ? `<span class="ch info-cost-chip alloy ${alloy < effAlloy ? 'lack' : ''}">${effAlloy} ALLOY</span>`
-        : '';
-    const popUsage = kind === 'unit' && typeof sim?.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
-    const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
-    const popBlocked = Boolean(
-      popUsage && (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? 120)
-    );
+      effAlloy > 0 ? `<span class="ch info-cost-chip alloy ${lackAlloy ? 'lack' : ''}">${effAlloy} ALLOY</span>` : '';
     const popChip =
       kind === 'unit' ? `<span class="ch info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} POP</span>` : '';
     if (popBlocked) {
       bonuses.unshift(`POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, factionId).toUpperCase()}`);
     }
 
-    const doneItem = kind === 'research' && isResearchDone(def.id);
     const stateLabel = doneItem
       ? 'ONLINE'
       : !prereqsMet
         ? 'LOCKED'
-        : team.readyBuilding === def.id
+        : isReady
           ? 'PLACING'
           : kind === 'research'
             ? 'RESEARCH'
@@ -3316,7 +3344,7 @@ export class HUDController {
         <span class="ch info-card-tier ${!prereqsMet ? 'is-locked' : kind === 'research' ? 'is-orchid' : ''}">${stateLabel}</span>
       </div>
       <div class="info-card-costs">
-        <span class="ch info-cost-chip vtx ${credits < effCost ? 'lack' : ''}">$${effCost} VTX</span>
+        <span class="ch info-cost-chip vtx ${lackVtx ? 'lack' : ''}">$${effCost} VTX</span>
         ${alloyChip}
         ${popChip}
         ${pwrChip}
@@ -3327,6 +3355,8 @@ export class HUDController {
       ${bonuses.length ? `<div class="info-card-bonus">${bonuses.join(' · ')}</div>` : ''}
       <div class="info-card-req nm ${prereqsMet ? 'met' : 'locked'}">REQ: ${prereqNames.length ? prereqNames.join(' + ') : 'NONE'}</div>
     `;
+    this._buildInfoVtxChip = canToggleInPlace ? card.querySelector<HTMLElement>('.info-cost-chip.vtx') : null;
+    this._buildInfoAlloyChip = canToggleInPlace ? card.querySelector<HTMLElement>('.info-cost-chip.alloy') : null;
   }
 
   _updateCommanderPowers(sim: HudSimLike, team: Record<string, any>, uiState: Record<string, any>): void {
@@ -3369,34 +3399,40 @@ export class HUDController {
           : Number(def?.cooldown || 45);
       const { state, fillPct } = getPowerButtonState(unlocked, cd, fullCd, isActive);
 
-      btn.disabled = state === 'cooldown';
-      btn.setAttribute('aria-disabled', String(state === 'locked' || state === 'cooldown'));
-      btn.classList.toggle('locked', state === 'locked');
-      btn.classList.toggle('lk', state === 'locked');
-      btn.classList.toggle('cooldown', state === 'cooldown');
-      btn.classList.toggle('ready', state === 'ready');
-      btn.classList.toggle('active', state === 'active');
-      btn.classList.toggle('on', state === 'active');
-      btn.setAttribute('aria-pressed', String(state === 'active'));
+      if (this._domCache[`pwrState:${powerId}`] !== state) {
+        this._domCache[`pwrState:${powerId}`] = state;
+        btn.disabled = state === 'cooldown';
+        btn.setAttribute('aria-disabled', String(state === 'locked' || state === 'cooldown'));
+        btn.classList.toggle('locked', state === 'locked');
+        btn.classList.toggle('lk', state === 'locked');
+        btn.classList.toggle('cooldown', state === 'cooldown');
+        btn.classList.toggle('ready', state === 'ready');
+        btn.classList.toggle('active', state === 'active');
+        btn.classList.toggle('on', state === 'active');
+        btn.setAttribute('aria-pressed', String(state === 'active'));
+      }
 
-      const fillEl = btn.querySelector<HTMLElement>('.power-cd-fill');
+      let fillEl = this._powerFillEls.get(powerId);
+      if (fillEl === undefined) {
+        fillEl = btn.querySelector<HTMLElement>('.power-cd-fill');
+        this._powerFillEls.set(powerId, fillEl);
+      }
       if (fillEl) {
-        fillEl.style.width = `${fillPct.toFixed(1)}%`;
+        this._setStyleWidth(`pwrFill:${powerId}`, fillEl, `${fillPct.toFixed(1)}%`);
       }
 
-      if (!owned) {
-        statusEl.textContent = `LOCKED · ${lockedLabel}`;
-      } else if (lowPowerBlocked) {
-        statusEl.textContent = 'LOCKED · LOW PWR';
-      } else if (!online) {
-        statusEl.textContent = 'LOCKED · OFFLINE';
-      } else if (isActive) {
-        statusEl.textContent = 'TARGETING';
-      } else if (cd > 0.05) {
-        statusEl.textContent = `COOLDOWN · ${Math.ceil(cd)}s`;
-      } else {
-        statusEl.textContent = 'READY';
-      }
+      const statusText = !owned
+        ? `LOCKED · ${lockedLabel}`
+        : lowPowerBlocked
+          ? 'LOCKED · LOW PWR'
+          : !online
+            ? 'LOCKED · OFFLINE'
+            : isActive
+              ? 'TARGETING'
+              : cd > 0.05
+                ? `COOLDOWN · ${Math.ceil(cd)}s`
+                : 'READY';
+      this._setText(`pwrText:${powerId}`, statusEl, statusText);
     };
 
     const factionId = team.faction || this._activeFaction || 'ironbloom';
@@ -4415,7 +4451,7 @@ export class HUDController {
         this._renderMapObjectInspector(sim, uiState);
         return;
       }
-      if (this.inspectorCard) this.inspectorCard.hidden = true;
+      this._setHidden('inspCardHidden', this.inspectorCard, true);
       this._lastInspectorKey = '';
       this._lastSquadKey = '';
       this._lastStatsKey = '';
@@ -4442,28 +4478,31 @@ export class HUDController {
         this._renderMapObjectInspector(sim, uiState);
         return;
       }
-      if (this.inspectorCard) this.inspectorCard.hidden = true;
+      this._setHidden('inspCardHidden', this.inspectorCard, true);
       this._lastInspectorKey = '';
       this._lastSquadKey = '';
       this._lastStatsKey = '';
       return;
     }
 
-    if (this.inspectorCard) this.inspectorCard.classList.remove('is-map-object');
+    if (this.inspectorCard) {
+      this._setHidden('inspCardHidden', this.inspectorCard, false);
+      if (this._domCache.inspMapObjCls !== false) {
+        this._domCache.inspMapObjCls = false;
+        this.inspectorCard.classList.remove('is-map-object');
+      }
+    }
     this._lastMapObjKey = '';
-    if (this.inspectorHpRow) this.inspectorHpRow.hidden = false;
-    if (this.inspectorHpLabel) this.inspectorHpLabel.textContent = 'HP';
-    if (this.inspectorEmblem) {
+    this._setHidden('inspHpRowHidden', this.inspectorHpRow, false);
+    this._setText('inspHpLabel', this.inspectorHpLabel, 'HP');
+    if (this.inspectorEmblem && this._domCache.inspEmblemBorder !== '') {
+      this._domCache.inspEmblemBorder = '';
       this.inspectorEmblem.style.borderColor = '';
       this.inspectorEmblem.style.color = '';
     }
-    if (this.inspectorHint) {
+    if (this.inspectorHint && this._domCache.inspHintBrief !== false) {
+      this._domCache.inspHintBrief = false;
       this.inspectorHint.classList.remove('is-map-brief');
-    }
-
-    if (this.inspectorCard) {
-      this.inspectorCard.hidden = false;
-      this.inspectorCard.classList.remove('is-map-object');
     }
     const primary = entities[0];
     const isBuilding = selectedUnits.length === 0;
@@ -4493,49 +4532,48 @@ export class HUDController {
     const ownerColorHex = this._getTeamColorHex(sim, primary.team);
 
     if (multi) {
-      if (this.inspectorName) {
-        this.inspectorName.textContent = `${entities.length} × ${isBuilding ? 'STRUCTURES' : 'COMBAT SQUAD'}`;
-      }
-      if (this.inspectorSub) {
-        this.inspectorSub.textContent = this.readOnlyMode
+      this._setText(
+        'inspName',
+        this.inspectorName,
+        `${entities.length} × ${isBuilding ? 'STRUCTURES' : 'COMBAT SQUAD'}`
+      );
+      this._setText(
+        'inspSub',
+        this.inspectorSub,
+        this.readOnlyMode
           ? `${ownerCallsign} · ${ownerFaction}`
           : isOwn
             ? 'GROUP SELECTION'
             : isEnemy
               ? `HOSTILE · P${primary.team + 1} ${ownerFaction}`
-              : `ALLY · P${primary.team + 1} ${ownerFaction}`;
-      }
+              : `ALLY · P${primary.team + 1} ${ownerFaction}`
+      );
     } else {
-      if (this.inspectorName) {
-        this.inspectorName.textContent = (getDefName(def, ownerTeam?.faction) || primary.type).toUpperCase();
-      }
-      if (this.inspectorSub) {
-        this.inspectorSub.textContent = this.readOnlyMode
+      this._setText(
+        'inspName',
+        this.inspectorName,
+        (getDefName(def, ownerTeam?.faction) || primary.type).toUpperCase()
+      );
+      this._setText(
+        'inspSub',
+        this.inspectorSub,
+        this.readOnlyMode
           ? `${ownerCallsign} · ${this._formatEntityState(primary, isBuilding)}`
           : isOwn
             ? this._formatEntityState(primary, isBuilding)
             : isEnemy
               ? `HOSTILE · P${primary.team + 1} ${ownerFaction}`
-              : `ALLY · P${primary.team + 1} ${ownerFaction}`;
-      }
+              : `ALLY · P${primary.team + 1} ${ownerFaction}`
+      );
     }
-    if (this.inspectorSub) {
-      this.inspectorSub.style.color = this.readOnlyMode
-        ? ownerColorHex
-        : isOwn
-          ? ''
-          : isEnemy
-            ? ownerColorHex
-            : '#3ef7ff';
+    const subBorderColor = this.readOnlyMode ? ownerColorHex : isOwn ? '' : isEnemy ? ownerColorHex : '#3ef7ff';
+    if (this.inspectorSub && this._domCache.inspSubColor !== subBorderColor) {
+      this._domCache.inspSubColor = subBorderColor;
+      this.inspectorSub.style.color = subBorderColor;
     }
-    if (this.inspectorCard) {
-      this.inspectorCard.style.borderColor = this.readOnlyMode
-        ? ownerColorHex
-        : isOwn
-          ? ''
-          : isEnemy
-            ? ownerColorHex
-            : '#3ef7ff';
+    if (this.inspectorCard && this._domCache.inspCardBorder !== subBorderColor) {
+      this._domCache.inspCardBorder = subBorderColor;
+      this.inspectorCard.style.borderColor = subBorderColor;
     }
 
     let totalHp = 0;
@@ -4560,19 +4598,20 @@ export class HUDController {
     }
 
     if (this.inspectorEmblemCount) {
-      this.inspectorEmblemCount.hidden = !multi;
-      if (multi) this.inspectorEmblemCount.textContent = `×${entities.length}`;
+      this._setHidden('inspCountHidden', this.inspectorEmblemCount, !multi);
+      if (multi) this._setText('inspCountText', this.inspectorEmblemCount, `×${entities.length}`);
     }
 
     const hpRatio = clamp(totalHp / Math.max(1, totalMaxHp), 0, 1);
     if (this.inspectorHpFill) {
-      this.inspectorHpFill.style.width = `${(hpRatio * 100).toFixed(1)}%`;
-      this.inspectorHpFill.className =
-        'bar-fill hp-fill' + (hpRatio < 0.3 ? ' crit pulse' : hpRatio < 0.6 ? ' warn' : '');
+      this._setStyleWidth('inspHpW', this.inspectorHpFill, `${(hpRatio * 100).toFixed(1)}%`);
+      this._setClass(
+        'inspHpCls',
+        this.inspectorHpFill,
+        'bar-fill hp-fill' + (hpRatio < 0.3 ? ' crit pulse' : hpRatio < 0.6 ? ' warn' : '')
+      );
     }
-    if (this.inspectorHpText) {
-      this.inspectorHpText.textContent = `${Math.ceil(totalHp)} / ${Math.ceil(totalMaxHp)}`;
-    }
+    this._setText('inspHpText', this.inspectorHpText, `${Math.ceil(totalHp)} / ${Math.ceil(totalMaxHp)}`);
 
     // Harvester & Salvager Cargo Bar
     const harv = !multi && !isBuilding && primary.type === 'harvester' ? primary : null;
@@ -4585,25 +4624,25 @@ export class HUDController {
         harv.cargoVariant === 2 ||
         (harv.cargoVoltaic || 0) > (harv.cargoViridian || 0) ||
         harv.dominantVariant === 'voltaic';
-      if (this.inspectorCargoRow) this.inspectorCargoRow.hidden = false;
-      if (this.inspectorCargoLabel) this.inspectorCargoLabel.textContent = 'VITRIX';
-      if (this.inspectorCargoFill) {
-        this.inspectorCargoFill.style.width = `${clamp((cargo / cap) * 100, 0, 100).toFixed(1)}%`;
-        this.inspectorCargoFill.className = voltaic ? 'bar-fill cargo-fill voltaic' : 'bar-fill cargo-fill';
-      }
-      if (this.inspectorCargoText) this.inspectorCargoText.textContent = `${Math.floor(cargo)} / ${cap}`;
+      this._setHidden('inspCargoHidden', this.inspectorCargoRow, false);
+      this._setText('inspCargoLabel', this.inspectorCargoLabel, 'VITRIX');
+      this._setStyleWidth('inspCargoW', this.inspectorCargoFill, `${clamp((cargo / cap) * 100, 0, 100).toFixed(1)}%`);
+      this._setClass(
+        'inspCargoCls',
+        this.inspectorCargoFill,
+        voltaic ? 'bar-fill cargo-fill voltaic' : 'bar-fill cargo-fill'
+      );
+      this._setText('inspCargoText', this.inspectorCargoText, `${Math.floor(cargo)} / ${cap}`);
     } else if (salv) {
       const cap = Math.max(1, salv.cargoCap || salv.cargoCapacity || def?.cargoCap || 32);
       const cargo = Math.max(0, salv.cargo || 0);
-      if (this.inspectorCargoRow) this.inspectorCargoRow.hidden = false;
-      if (this.inspectorCargoLabel) this.inspectorCargoLabel.textContent = 'ALLOY';
-      if (this.inspectorCargoFill) {
-        this.inspectorCargoFill.style.width = `${clamp((cargo / cap) * 100, 0, 100).toFixed(1)}%`;
-        this.inspectorCargoFill.className = 'bar-fill cargo-fill alloy';
-      }
-      if (this.inspectorCargoText) this.inspectorCargoText.textContent = `${Math.floor(cargo)} / ${cap}`;
+      this._setHidden('inspCargoHidden', this.inspectorCargoRow, false);
+      this._setText('inspCargoLabel', this.inspectorCargoLabel, 'ALLOY');
+      this._setStyleWidth('inspCargoW', this.inspectorCargoFill, `${clamp((cargo / cap) * 100, 0, 100).toFixed(1)}%`);
+      this._setClass('inspCargoCls', this.inspectorCargoFill, 'bar-fill cargo-fill alloy');
+      this._setText('inspCargoText', this.inspectorCargoText, `${Math.floor(cargo)} / ${cap}`);
     } else {
-      if (this.inspectorCargoRow) this.inspectorCargoRow.hidden = true;
+      this._setHidden('inspCargoHidden', this.inspectorCargoRow, true);
     }
 
     // Drone Reserve Bar (Drone Carrier `swarmer`, Drone Hive `hive`, & Repair Depot `repairbay`)
@@ -4628,51 +4667,64 @@ export class HUDController {
           def?.droneRegenRate ??
           (primary.type === 'swarmer' ? 4.5 : primary.type === 'repairbay' ? 0.14 : 3.5);
         const ratio = clamp(dRes / dMax, 0, 1);
-        this.inspectorDroneRow.hidden = false;
+        this._setHidden('inspDroneHidden', this.inspectorDroneRow, false);
         if (this.inspectorDroneFill) {
-          this.inspectorDroneFill.style.width = `${(ratio * 100).toFixed(1)}%`;
-          this.inspectorDroneFill.style.background =
+          this._setStyleWidth('inspDroneW', this.inspectorDroneFill, `${(ratio * 100).toFixed(1)}%`);
+          const droneBg =
             ratio < 0.2
               ? 'linear-gradient(90deg,#e25236,#ff8b4a)'
               : primary.type === 'repairbay'
                 ? 'linear-gradient(90deg,#39d872,#8bff54)'
                 : 'linear-gradient(90deg,#1eb8e6,#54f7ff)';
+          if (this._domCache.inspDroneBg !== droneBg) {
+            this._domCache.inspDroneBg = droneBg;
+            this.inspectorDroneFill.style.background = droneBg;
+          }
         }
         const extra = dDep > 0 ? ` · ${dDep} OUT` : dRes < dMax ? ` +${regen.toFixed(2)}/s` : '';
-        if (this.inspectorDroneText) this.inspectorDroneText.textContent = `${dRes}/${dMax}${extra}`;
+        this._setText('inspDroneText', this.inspectorDroneText, `${dRes}/${dMax}${extra}`);
       } else {
-        this.inspectorDroneRow.hidden = true;
+        this._setHidden('inspDroneHidden', this.inspectorDroneRow, true);
       }
     }
 
     const ownerFactionId = ownerTeam?.faction || this._activeFaction || 'ironbloom';
     if (this.inspectorVet) {
-      this.inspectorVet.hidden = maxVetRank <= 0;
-      const rankTitle = getVetRankName(maxVetRank, ownerFactionId).toUpperCase();
-      this.inspectorVet.textContent = maxVetRank >= 2 ? `★★ ${rankTitle}` : `★ ${rankTitle}`;
-      this.inspectorVet.classList.toggle('elite', maxVetRank >= 2);
+      this._setHidden('inspVetHidden', this.inspectorVet, maxVetRank <= 0);
+      if (maxVetRank > 0) {
+        const rankTitle = getVetRankName(maxVetRank, ownerFactionId).toUpperCase();
+        this._setText('inspVetText', this.inspectorVet, maxVetRank >= 2 ? `★★ ${rankTitle}` : `★ ${rankTitle}`);
+        const isElite = maxVetRank >= 2;
+        if (this._domCache.inspVetElite !== isElite) {
+          this._domCache.inspVetElite = isElite;
+          this.inspectorVet.classList.toggle('elite', isElite);
+        }
+      }
     }
 
     if (this.inspectorKills) {
-      this.inspectorKills.hidden = totalKills <= 0;
-      this.inspectorKills.textContent = `KILLS ${totalKills}`;
+      this._setHidden('inspKillsHidden', this.inspectorKills, totalKills <= 0);
+      if (totalKills > 0) this._setText('inspKillsText', this.inspectorKills, `KILLS ${totalKills}`);
     }
     if (this.inspectorRad) {
-      this.inspectorRad.hidden = !(anyRad || anyCorrosion);
+      this._setHidden('inspRadHidden', this.inspectorRad, !(anyRad || anyCorrosion));
       if (anyRad && anyCorrosion) {
-        this.inspectorRad.textContent = 'RAD / CORROSION';
+        this._setText('inspRadText', this.inspectorRad, 'RAD / CORROSION');
       } else if (anyCorrosion) {
-        this.inspectorRad.textContent = 'CORROSION';
+        this._setText('inspRadText', this.inspectorRad, 'CORROSION');
       } else if (anyRad) {
-        this.inspectorRad.textContent = 'RAD HAZARD';
+        this._setText('inspRadText', this.inspectorRad, 'RAD HAZARD');
       }
     }
-    if (this.inspectorEmp) this.inspectorEmp.hidden = !anyEmp;
-    if (this.inspectorPower) this.inspectorPower.hidden = !anyLowPower;
+    this._setHidden('inspEmpHidden', this.inspectorEmp, !anyEmp);
+    this._setHidden('inspPowerHidden', this.inspectorPower, !anyLowPower);
 
     const hasEngineer = !isBuilding && selectedUnits.some((u) => u.type === 'engineer' || UNITS[u.type]?.isEngineer);
     if (this.inspectorHint) {
-      this.inspectorHint.classList.remove('is-map-brief');
+      if (this._domCache.inspHintBrief !== false) {
+        this._domCache.inspHintBrief = false;
+        this.inspectorHint.classList.remove('is-map-brief');
+      }
       if (this.readOnlyMode && isBuilding && !multi) {
         const trainsCat =
           def?.trains || (primary.type === 'yard' ? 'building' : primary.type === 'techlab' ? 'research' : '');
@@ -4686,15 +4738,15 @@ export class HUDController {
             (Object.hasOwn(RESEARCH, qType) && RESEARCH[qType]) ||
             null;
           const qName = qDef ? getDefName(qDef, ownerFactionId) : qType;
-          this.inspectorHint.textContent = `ACTIVE QUEUE: ${qName.toUpperCase()} (${pct}%)`;
-          this.inspectorHint.hidden = false;
+          this._setText('inspHintText', this.inspectorHint, `ACTIVE QUEUE: ${qName.toUpperCase()} (${pct}%)`);
+          this._setHidden('inspHintHidden', this.inspectorHint, false);
         } else {
-          this.inspectorHint.textContent = '';
-          this.inspectorHint.hidden = true;
+          this._setText('inspHintText', this.inspectorHint, '');
+          this._setHidden('inspHintHidden', this.inspectorHint, true);
         }
       } else {
-        this.inspectorHint.textContent = '';
-        this.inspectorHint.hidden = true;
+        this._setText('inspHintText', this.inspectorHint, '');
+        this._setHidden('inspHintHidden', this.inspectorHint, true);
       }
     }
 
@@ -4708,7 +4760,7 @@ export class HUDController {
       for (const [type, cnt] of counts) {
         squadKey += `${type}:${cnt}|`;
       }
-      this.inspectorSquadStrip.hidden = false;
+      this._setHidden('inspSquadHidden', this.inspectorSquadStrip, false);
       if (squadKey !== this._lastSquadKey) {
         this._lastSquadKey = squadKey;
         this.inspectorSquadStrip.replaceChildren();
@@ -4721,7 +4773,7 @@ export class HUDController {
         }
       }
     } else {
-      if (this.inspectorSquadStrip) this.inspectorSquadStrip.hidden = true;
+      this._setHidden('inspSquadHidden', this.inspectorSquadStrip, true);
       this._lastSquadKey = '';
     }
 
@@ -4732,7 +4784,11 @@ export class HUDController {
           : getEntityInspectorData(sim as unknown as SimulationLike, primary as any)
       ) as ReturnType<typeof getEntityInspectorData> & { role?: string };
       if (!multi && statsData.role && isOwn && this.inspectorSub) {
-        this.inspectorSub.textContent = `${statsData.role.toUpperCase()} · ${this._formatEntityState(primary, isBuilding, true)}`;
+        this._setText(
+          'inspSub',
+          this.inspectorSub,
+          `${statsData.role.toUpperCase()} · ${this._formatEntityState(primary, isBuilding, true)}`
+        );
       }
       const statsKey =
         `${statsData.description}|` +
@@ -4839,15 +4895,19 @@ export class HUDController {
 
     const firstCombatStance = selectedUnits.find((u) => Boolean(UNITS[u.type]?.weapon))?.stance;
 
-    if (this.cmdAttackMove) this.cmdAttackMove.hidden = !hasCombatUnits;
+    this._setHidden('cmdAttackHidden', this.cmdAttackMove, !hasCombatUnits);
     if (this.cmdPatrol) {
-      this.cmdPatrol.hidden = !hasCombatUnits;
-      this.cmdPatrol.setAttribute('aria-pressed', String(uiState.mode === 'patrol'));
+      this._setHidden('cmdPatrolHidden', this.cmdPatrol, !hasCombatUnits);
+      const patrolPressed = uiState.mode === 'patrol';
+      if (this._domCache.cmdPatrolPressed !== patrolPressed) {
+        this._domCache.cmdPatrolPressed = patrolPressed;
+        this.cmdPatrol.setAttribute('aria-pressed', String(patrolPressed));
+      }
     }
-    if (this.cmdStop) this.cmdStop.hidden = !hasUnits;
+    this._setHidden('cmdStopHidden', this.cmdStop, !hasUnits);
     const teamFaction = ownerFactionId;
     if (this.cmdPackYard) {
-      this.cmdPackYard.hidden = !selectedYard;
+      this._setHidden('cmdPackHidden', this.cmdPackYard, !selectedYard);
       if (selectedYard) {
         const isPacking = Boolean(selectedYard.packing);
         const packText = isPacking ? ' CANCEL PACK' : ` PACK TO ${getDefShort(UNITS.mcv, teamFaction).toUpperCase()}`;
@@ -4874,7 +4934,7 @@ export class HUDController {
       }
     }
     if (this.cmdDeployMcv) {
-      this.cmdDeployMcv.hidden = !hasMcv;
+      this._setHidden('cmdDeployHidden', this.cmdDeployMcv, !hasMcv);
       if (hasMcv) {
         const deployText = ` DEPLOY ${getDefShort(BUILDINGS.yard, teamFaction).toUpperCase()}`;
         if (this._cmdDeployText !== deployText) {
@@ -4887,22 +4947,26 @@ export class HUDController {
       }
     }
     if (this.stanceGroup) {
-      this.stanceGroup.hidden = !hasCombatUnits;
+      this._setHidden('stanceGroupHidden', this.stanceGroup, !hasCombatUnits);
       if (hasCombatUnits) {
         const activeStance = this._normalizeStance(firstCombatStance ?? primary.stance);
-        for (const btn of this.stanceBtns) {
-          btn.setAttribute('aria-pressed', String(btn.dataset.stance === activeStance));
+        if (this._domCache.activeStance !== activeStance) {
+          this._domCache.activeStance = activeStance;
+          for (const btn of this.stanceBtns) {
+            btn.setAttribute('aria-pressed', String(btn.dataset.stance === activeStance));
+          }
         }
       }
     }
-    if (this.cmdReturn) this.cmdReturn.hidden = !hasHarv;
-    if (this.cmdRally) this.cmdRally.hidden = !hasProdBuilding;
+    this._setHidden('cmdReturnHidden', this.cmdReturn, !hasHarv);
+    this._setHidden('cmdRallyHidden', this.cmdRally, !hasProdBuilding);
     if (this.cmdRepair) {
       const damaged = finishedOwnBuildings.some((b) => (b.hp ?? 0) < (b.maxHp ?? 0) || b.repairing);
       this._setHidden('cmdRepairHidden', this.cmdRepair, !hasOwnBuilding || !damaged);
       const repairing = finishedOwnBuildings.some((b) => Boolean(b.repairing));
       this._setText('cmdRepairText', this.cmdRepair, repairing ? 'REPAIRING' : 'REPAIR');
-      if (this.cmdRepair.getAttribute('aria-pressed') !== String(repairing)) {
+      if (this._domCache.cmdRepairPressed !== repairing) {
+        this._domCache.cmdRepairPressed = repairing;
         this.cmdRepair.setAttribute('aria-pressed', String(repairing));
       }
     }
@@ -4911,7 +4975,7 @@ export class HUDController {
       this._setHidden('cmdSellHidden', this.cmdSell, !sellable);
     }
     if (this.cmdPowerToggle) {
-      this.cmdPowerToggle.hidden = !hasOwnBuilding;
+      this._setHidden('cmdPowerHidden', this.cmdPowerToggle, !hasOwnBuilding);
       if (hasOwnBuilding) {
         const isOff = Boolean(primary.powerDisabled || primary.poweredOff);
         if (this._lastPowerToggleOff !== isOff || !this._cmdPowerTextSpan) {
@@ -4934,9 +4998,7 @@ export class HUDController {
         }
       }
     }
-    if (this.cmdCancelConstruction) {
-      this.cmdCancelConstruction.hidden = unfinishedOwnBuildings.length === 0;
-    }
+    this._setHidden('cmdCancelHidden', this.cmdCancelConstruction, unfinishedOwnBuildings.length === 0);
     if (this.expansionHud || this.hudV2) {
       const expExtras = this.expansionHud?.getInspectorExtras?.(
         sim as unknown as SimulationLike & Record<string, any>,
@@ -5335,7 +5397,7 @@ export class HUDController {
       | null;
     if (!info) {
       uiState.selectedMapObject = null;
-      if (this.inspectorCard) this.inspectorCard.hidden = true;
+      this._setHidden('inspCardHidden', this.inspectorCard, true);
       this._lastInspectorKey = '';
       this._lastSquadKey = '';
       this._lastExpKey = '';
@@ -5350,8 +5412,11 @@ export class HUDController {
     this._lastMapObjKey = mapObjKey;
 
     if (this.inspectorCard) {
-      this.inspectorCard.hidden = false;
-      this.inspectorCard.classList.add('is-map-object');
+      this._setHidden('inspCardHidden', this.inspectorCard, false);
+      if (this._domCache.inspMapObjCls !== true) {
+        this._domCache.inspMapObjCls = true;
+        this.inspectorCard.classList.add('is-map-object');
+      }
     }
     this._lastSquadKey = '';
     this._lastExpKey = '';
@@ -5365,43 +5430,48 @@ export class HUDController {
         '';
     }
     if (this.inspectorEmblem) {
+      this._domCache.inspEmblemBorder = accent;
       this.inspectorEmblem.style.borderColor = accent;
       this.inspectorEmblem.style.color = accent;
     }
 
-    if (this.inspectorName) this.inspectorName.textContent = info.title || 'MAP OBJECT';
+    this._setText('inspName', this.inspectorName, info.title || 'MAP OBJECT');
+    this._setText('inspSub', this.inspectorSub, info.subtitle || 'INTERACTABLE');
     if (this.inspectorSub) {
-      this.inspectorSub.textContent = info.subtitle || 'INTERACTABLE';
+      this._domCache.inspSubColor = accent;
       this.inspectorSub.style.color = accent;
     }
-    if (this.inspectorCard) this.inspectorCard.style.borderColor = accent;
+    if (this.inspectorCard) {
+      this._domCache.inspCardBorder = accent;
+      this.inspectorCard.style.borderColor = accent;
+    }
 
     if (this.inspectorHpRow) {
       if (info.barText || info.barLabel) {
-        this.inspectorHpRow.hidden = false;
-        if (this.inspectorHpLabel) this.inspectorHpLabel.textContent = info.barLabel || 'INFO';
+        this._setHidden('inspHpRowHidden', this.inspectorHpRow, false);
+        this._setText('inspHpLabel', this.inspectorHpLabel, info.barLabel || 'INFO');
         if (this.inspectorHpFill) {
-          this.inspectorHpFill.style.width = `${pct.toFixed(1)}%`;
-          this.inspectorHpFill.className = `bar-fill ${info.barClass || 'hp-fill'}`;
+          this._setStyleWidth('inspHpW', this.inspectorHpFill, `${pct.toFixed(1)}%`);
+          this._setClass('inspHpCls', this.inspectorHpFill, `bar-fill ${info.barClass || 'hp-fill'}`);
         }
-        if (this.inspectorHpText) this.inspectorHpText.textContent = info.barText || '';
+        this._setText('inspHpText', this.inspectorHpText, info.barText || '');
       } else {
-        this.inspectorHpRow.hidden = true;
+        this._setHidden('inspHpRowHidden', this.inspectorHpRow, true);
       }
     }
 
-    if (this.inspectorCargoRow) this.inspectorCargoRow.hidden = true;
-    if (this.inspectorDroneRow) this.inspectorDroneRow.hidden = true;
+    this._setHidden('inspCargoHidden', this.inspectorCargoRow, true);
+    this._setHidden('inspDroneHidden', this.inspectorDroneRow, true);
     if (this.inspectorDesc) this.inspectorDesc.hidden = true;
     if (this.inspectorStats) this.inspectorStats.hidden = true;
     if (this.inspectorBuffs) this.inspectorBuffs.hidden = true;
     this._lastStatsKey = '';
-    if (this.inspectorVet) this.inspectorVet.hidden = true;
-    if (this.inspectorKills) this.inspectorKills.hidden = true;
-    if (this.inspectorRad) this.inspectorRad.hidden = true;
-    if (this.inspectorEmp) this.inspectorEmp.hidden = true;
-    if (this.inspectorPower) this.inspectorPower.hidden = true;
-    if (this.inspectorSquadStrip) this.inspectorSquadStrip.hidden = true;
+    this._setHidden('inspVetHidden', this.inspectorVet, true);
+    this._setHidden('inspKillsHidden', this.inspectorKills, true);
+    this._setHidden('inspRadHidden', this.inspectorRad, true);
+    this._setHidden('inspEmpHidden', this.inspectorEmp, true);
+    this._setHidden('inspPowerHidden', this.inspectorPower, true);
+    this._setHidden('inspSquadHidden', this.inspectorSquadStrip, true);
 
     if (this._expBadgesEl) {
       this._expBadgesEl.replaceChildren();
@@ -5424,6 +5494,9 @@ export class HUDController {
     if (this._expActionsEl) this._expActionsEl.replaceChildren();
 
     if (this.inspectorHint) {
+      this._domCache.inspHintBrief = true;
+      this._domCache.inspHintHidden = false;
+      this._domCache.inspHintText = undefined;
       this.inspectorHint.classList.add('is-map-brief');
       this.inspectorHint.hidden = false;
       this.inspectorHint.replaceChildren();
@@ -5582,15 +5655,17 @@ export class HUDController {
     sim: HudSimLike | null | undefined,
     camera: { viewProj?: Float32Array | number[] } | null | undefined,
     uiState: Record<string, any>,
-    timeSec = 0
+    timeSec = 0,
+    cachedCssW = 0,
+    cachedCssH = 0
   ): void {
     const canvas = this.overlayCanvas;
     const ctx = this.overlayCtx;
     if (!canvas || !ctx || !camera) return;
 
     const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
+    const w = cachedCssW > 1 ? cachedCssW : canvas.clientWidth;
+    const h = cachedCssH > 1 ? cachedCssH : canvas.clientHeight;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);

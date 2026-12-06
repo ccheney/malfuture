@@ -2109,16 +2109,22 @@ const OCTO_DIRS: ReadonlyArray<readonly [number, number]> = [
   [1, 1],
 ];
 
+let _labelCompIdBuf = new Int32Array(0);
+let _labelQueueBuf = new Int32Array(0);
+
 function labelAsphalt8(
   biomes: Uint8Array,
   gridSize: number,
   excludeMask: Uint8Array | null = null
 ): { compId: Int32Array; compSizes: number[]; compTiles: number[][] } {
   const N = gridSize * gridSize;
-  const compId = new Int32Array(N).fill(-1);
+  if (_labelCompIdBuf.length < N) _labelCompIdBuf = new Int32Array(N);
+  if (_labelQueueBuf.length < N) _labelQueueBuf = new Int32Array(N);
+  const compId = _labelCompIdBuf.length === N ? _labelCompIdBuf : _labelCompIdBuf.subarray(0, N);
+  compId.fill(-1);
   const compSizes: number[] = [];
   const compTiles: number[][] = [];
-  const q = new Int32Array(N);
+  const q = _labelQueueBuf;
 
   for (let i = 0; i < N; i++) {
     if (biomes[i] !== BIOME.ASPHALT || compId[i] >= 0 || (excludeMask && excludeMask[i])) continue;
@@ -2281,6 +2287,12 @@ function paintApronPath(
   }
 }
 
+let _linkVisitBuf = new Int32Array(0);
+let _linkDistBuf = new Int16Array(0);
+let _linkParentBuf = new Int32Array(0);
+let _linkQueueBuf = new Int32Array(0);
+let _linkStamp = 0;
+
 function findShortestWalkableLink(
   starts: readonly number[],
   isGoalTile: (idx: number) => boolean,
@@ -2294,20 +2306,37 @@ function findShortestWalkableLink(
 ): number[] | null {
   if (starts.length === 0) return null;
   const N = gridSize * gridSize;
-  const dist = new Int16Array(N).fill(-1);
-  const parent = new Int32Array(N).fill(-1);
-  const q: number[] = [];
+  if (_linkVisitBuf.length < N) {
+    _linkVisitBuf = new Int32Array(N);
+    _linkDistBuf = new Int16Array(N);
+    _linkParentBuf = new Int32Array(N);
+    _linkQueueBuf = new Int32Array(N);
+    _linkStamp = 0;
+  }
+  _linkStamp++;
+  if (_linkStamp >= 0x7ffffff0) {
+    _linkVisitBuf.fill(0);
+    _linkStamp = 1;
+  }
+  const stamp = _linkStamp;
+  const visit = _linkVisitBuf;
+  const dist = _linkDistBuf;
+  const parent = _linkParentBuf;
+  const q = _linkQueueBuf;
+  let qTail = 0;
 
   for (let i = 0; i < starts.length; i++) {
     const s = starts[i];
-    if (dist[s] >= 0) continue;
+    if (visit[s] === stamp) continue;
+    visit[s] = stamp;
     dist[s] = 0;
-    q.push(s);
+    parent[s] = -1;
+    q[qTail++] = s;
   }
 
   let goal = -1;
   let head = 0;
-  while (head < q.length) {
+  while (head < qTail) {
     const cur = q[head++];
     const dCur = dist[cur];
     if (dCur > 0 && isGoalTile(cur)) {
@@ -2324,13 +2353,14 @@ function findShortestWalkableLink(
       if (nx < 2 || nx >= gridSize - 2 || nz < 2 || nz >= gridSize - 2) continue;
       if (bounds && (nx < bounds.minX || nx > bounds.maxX || nz < bounds.minZ || nz > bounds.maxZ)) continue;
       const nIdx = nz * gridSize + nx;
-      if (dist[nIdx] >= 0) continue;
+      if (visit[nIdx] === stamp) continue;
       const b = biomes[nIdx];
       if (b !== BIOME.ASPHALT && (blocked[nIdx] || b !== BIOME.DIRT)) continue;
       if (maxStepDh > 0 && Math.abs(heights[nIdx] - hCur) > maxStepDh) continue;
+      visit[nIdx] = stamp;
       dist[nIdx] = dCur + 1;
       parent[nIdx] = cur;
-      q.push(nIdx);
+      q[qTail++] = nIdx;
     }
   }
 

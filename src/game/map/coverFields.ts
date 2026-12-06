@@ -168,10 +168,17 @@ export function measureCoverFieldWalkDistances(
     biomes: Uint8Array;
     heights: Float32Array;
     walkGrid: Uint8Array;
+    fields?: { spawnPathDistances?: Uint16Array[] };
+    _fieldsWalkDirty?: boolean;
   },
   hosts: ReadonlyArray<{ tx: number; tz: number }>
 ): number[][] {
   if (hosts.length === 0 || map.spawns.length === 0) return hosts.map(() => []);
-  const spawnFields = computeSpawnWalkableDistanceFields(map.spawns, map.size, map.biomes, map.heights, map.walkGrid);
+  const spawnFields =
+    !map._fieldsWalkDirty &&
+    map.fields?.spawnPathDistances &&
+    map.fields.spawnPathDistances.length === map.spawns.length
+      ? map.fields.spawnPathDistances
+      : computeSpawnWalkableDistanceFields(map.spawns, map.size, map.biomes, map.heights, map.walkGrid);
   return hosts.map((h) => spawnFields.map((f) => sampleSpawnWalkDistance(f, map.size, h.tx, h.tz)));
 }

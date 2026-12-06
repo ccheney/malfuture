@@ -30,6 +30,7 @@ export class FogOfWar {
   texData: Uint8Array | null;
   texData32: Uint32Array | null;
   version: number;
+  exploredVersion: number;
 
   constructor(size = MAP_SIZE, opts: FogOfWarOptions = {}) {
     this.size = size;
@@ -39,6 +40,7 @@ export class FogOfWar {
     this.texData = this._trackTexture ? new Uint8Array(N * 4) : null;
     this.texData32 = this.texData ? new Uint32Array(this.texData.buffer) : null;
     this.version = 1;
+    this.exploredVersion = 1;
     this.syncTexData();
   }
 
@@ -46,6 +48,7 @@ export class FogOfWar {
     this.grid.fill(FOG_UNEXPLORED);
     this.syncTexData();
     this.version++;
+    this.exploredVersion++;
   }
 
   revealCircle(centerTx: number, centerTz: number, radiusTiles: number): void {
@@ -56,6 +59,7 @@ export class FogOfWar {
     const minZ = Math.max(0, Math.floor(centerTz - r));
     const maxZ = Math.min(maxCoord, Math.ceil(centerTz + r));
     const grid = this.grid;
+    let newlyExplored = false;
 
     for (let tz = minZ; tz <= maxZ; tz++) {
       const dz = tz + 0.5 - centerTz;
@@ -87,8 +91,21 @@ export class FogOfWar {
       }
       if (sx <= ex) {
         const row = tz * size;
-        grid.fill(FOG_VISIBLE, row + sx, row + ex + 1);
+        const start = row + sx;
+        const end = row + ex + 1;
+        if (!newlyExplored) {
+          for (let i = start; i < end; i++) {
+            if (grid[i] === FOG_UNEXPLORED) {
+              newlyExplored = true;
+              break;
+            }
+          }
+        }
+        grid.fill(FOG_VISIBLE, start, end);
       }
+    }
+    if (newlyExplored) {
+      this.exploredVersion++;
     }
   }
 

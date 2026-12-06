@@ -192,11 +192,17 @@ interface SpawnPathResult {
   parent: Int32Array;
 }
 
+const _octileDeltasCache = new Map<number, Int32Array>();
+
 /** Octile neighbour offsets in `OCTO_WEIGHTED` order, as tile-index deltas for a `size`-wide grid. */
 function octileIndexDeltas(size: number): Int32Array {
-  const out = new Int32Array(OCTO_WEIGHTED.length);
-  for (let d = 0; d < OCTO_WEIGHTED.length; d++) out[d] = OCTO_WEIGHTED[d][1] * size + OCTO_WEIGHTED[d][0];
-  return out;
+  let cached = _octileDeltasCache.get(size);
+  if (!cached) {
+    cached = new Int32Array(OCTO_WEIGHTED.length);
+    for (let d = 0; d < OCTO_WEIGHTED.length; d++) cached[d] = OCTO_WEIGHTED[d][1] * size + OCTO_WEIGHTED[d][0];
+    _octileDeltasCache.set(size, cached);
+  }
+  return cached;
 }
 
 /**
@@ -245,6 +251,11 @@ export function buildTerrainStepMask(
   return mask;
 }
 
+const _dialHeads = new Int32Array(8);
+const _dialTails = new Int32Array(8);
+let _dialBuckets: Int32Array[] | null = null;
+const _spawnResultsByFields = new WeakMap<MapFields, readonly SpawnPathResult[]>();
+
 /**
  * Octile Dijkstra (integer 5 / 7 weights, Dial buckets) from `startIdx` over `stepMask`. Returns raw
  * costs (`RAW_COST_INF` where unreached) and the parent tree. Ties settle in push order, which depends
@@ -263,11 +274,15 @@ export function octileCostField(
   if (startIdx < 0) return;
   const deltas = octileIndexDeltas(size);
   // 8 circular buckets (largest edge 7 < 8), each a growable typed array emptied when its cost is done.
-  const cap = 1024;
-  const buckets: Int32Array[] = [];
-  const heads = new Int32Array(8);
-  const tails = new Int32Array(8);
-  for (let b = 0; b < 8; b++) buckets.push(new Int32Array(cap));
+  if (!_dialBuckets) {
+    _dialBuckets = [];
+    for (let b = 0; b < 8; b++) _dialBuckets.push(new Int32Array(1024));
+  }
+  const buckets = _dialBuckets;
+  const heads = _dialHeads;
+  const tails = _dialTails;
+  heads.fill(0);
+  tails.fill(0);
   rawCost[startIdx] = 0;
   buckets[0][tails[0]++] = startIdx;
   let active = 1;
@@ -648,7 +663,7 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
     }
   }
 
-  return {
+  const fieldsOut: MapFields = {
     size,
     slope,
     distToWater,
@@ -660,6 +675,8 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
     ...(mapData.mapTheme?.zoneMix ? { zoneMix: { ...mapData.mapTheme.zoneMix } } : {}),
     anchorLanes,
   };
+  _spawnResultsByFields.set(fieldsOut, spawnResults);
+  return fieldsOut;
 }
 
 /**
@@ -670,6 +687,26 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
 export function computeKeptWalkPaths(mapData: MapDataFields, blocked: Uint8Array): Uint8Array {
   const size = mapData.size;
   const N = size * size;
+  const salvageNodes = (mapData.salvageNodes || [])
+    .map((n) => ({ tx: clampInt(Math.round(n.tx), 0, size - 1), tz: clampInt(Math.round(n.tz), 0, size - 1) }))
+    .sort((a, b) => a.tz * size + a.tx - (b.tz * size + b.tx));
+
+  const mapExt = mapData as MapDataFields & { fields?: MapFields; _fieldsWalkDirty?: boolean };
+  const cachedResults =
+    !mapExt._fieldsWalkDirty && mapExt.fields ? _spawnResultsByFields.get(mapExt.fields) : undefined;
+  if (cachedResults && cachedResults.length === (mapData.spawns || []).length) {
+    let anyBlocked = false;
+    for (let i = 0; i < N; i++) {
+      if (blocked[i] && mapData.walkGrid[i]) {
+        anyBlocked = true;
+        break;
+      }
+    }
+    if (!anyBlocked) {
+      return markKeptWalkPaths(mapData, cachedResults, salvageNodes);
+    }
+  }
+
   const walk = new Uint8Array(mapData.walkGrid);
   for (let i = 0; i < N; i++) if (blocked[i]) walk[i] = 0;
   const stepMask = buildTerrainStepMask(size, mapData.biomes, mapData.heights, walk);
@@ -677,9 +714,6 @@ export function computeKeptWalkPaths(mapData: MapDataFields, blocked: Uint8Array
   const spawnResults = (mapData.spawns || []).map((sp) =>
     computeSpawnWalkableField(sp.tx, sp.tz, size, mapData.biomes, walk, stepMask, rawCost)
   );
-  const salvageNodes = (mapData.salvageNodes || [])
-    .map((n) => ({ tx: clampInt(Math.round(n.tx), 0, size - 1), tz: clampInt(Math.round(n.tz), 0, size - 1) }))
-    .sort((a, b) => a.tz * size + a.tx - (b.tz * size + b.tx));
   return markKeptWalkPaths({ ...mapData, walkGrid: walk }, spawnResults, salvageNodes);
 }
 
