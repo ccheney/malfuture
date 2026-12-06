@@ -354,6 +354,33 @@ dialog::backdrop {
   font-weight: 500;
   letter-spacing: 0.02em;
   color: #9cb0c7;
+  white-space: nowrap;
+}
+
+/* The selected mode's one-line description, inline after its name. It takes whatever width the
+   header leaves (contain keeps it from widening the banner) and ends in an ellipsis if it runs out;
+   the full line is its tooltip. */
+.lobby-title-row:has(.lobby-mode-tagline) {
+  flex: 1 1 100%;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.lobby-mode-tagline {
+  flex: 1 1 0;
+  min-width: 0;
+  contain: inline-size;
+  margin: 0;
+  padding-left: 14px;
+  border-left: 1px solid rgba(138, 186, 224, 0.28);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: #c3d1e0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lobby-banner-right {

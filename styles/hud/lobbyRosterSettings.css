@@ -1620,24 +1620,6 @@
   border-top-right-radius: 0;
 }
 
-.mode-brief-lead {
-  margin: 0;
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: #e6eef7;
-}
-
-.mode-brief-kind {
-  margin-right: 6px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--mode-accent);
-}
-
 .mode-brief-terms {
   margin: 0;
   display: flex;
