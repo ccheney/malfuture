@@ -732,7 +732,11 @@
         <div class="lobby-banner-left">
           <div class="lobby-title-row">
             <h1 id="skirmish-title" class="comic-title lobby-title">MALFUTURE</h1>
-            <p class="banner-sub lobby-sub">Skirmish Setup</p>
+            <p id="lobby-subtitle" class="banner-sub lobby-sub">Skirmish Setup</p>
+          </div>
+          <div id="lobby-gamemode-toggle" class="lobby-mode-toggle lobby-gamemode-toggle" role="tablist" aria-label="Game Mode">
+            <button type="button" role="tab" id="btn-gamemode-skirmish" class="lobby-mode-btn" data-game-mode="skirmish" aria-selected="true" tabindex="0">Skirmish</button>
+            <button type="button" role="tab" id="btn-gamemode-siege" class="lobby-mode-btn" data-game-mode="siege_protocol" aria-selected="false" tabindex="-1">Siege Protocol</button>
           </div>
         </div>
         <div class="lobby-banner-right">
@@ -863,6 +867,39 @@
                 <div id="lobby-roster-list" class="lobby-roster-list"></div>
               </section>
 
+              <section id="lobby-siege-panel" class="lobby-panel lobby-siege-panel" hidden aria-label="Siege Protocol Settings">
+                <div class="lobby-panel-head">
+                  <span class="lobby-panel-title">Siege Protocol</span>
+                  <span id="lobby-siege-hint" class="lobby-panel-meta">180s Grace · 1.00× Wave Budget</span>
+                </div>
+                <div class="lobby-siege-grid">
+                  <div class="lobby-siege-field lobby-siege-field-wide">
+                    <span class="lobby-opt-label">Variant</span>
+                    <div id="siege-variant-group" class="lobby-seg-group lobby-siege-seg-3" role="group" aria-label="Siege Variant">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-siege-variant="endless" aria-pressed="true">Endless Siege</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-variant="holdout_15" aria-pressed="false">Holdout — 15 Waves</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-variant="holdout_20" aria-pressed="false">Holdout — 20 Waves</button>
+                    </div>
+                  </div>
+                  <div class="lobby-siege-field">
+                    <span class="lobby-opt-label">Difficulty</span>
+                    <div id="siege-difficulty-group" class="lobby-seg-group lobby-siege-seg-4" role="group" aria-label="Siege Difficulty">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-siege-difficulty="standard" aria-pressed="true">Standard</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="hard" aria-pressed="false">Hard</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="brutal" aria-pressed="false">Brutal</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-difficulty="nightmare" aria-pressed="false">Nightmare</button>
+                    </div>
+                  </div>
+                  <div class="lobby-siege-field">
+                    <span class="lobby-opt-label">Defeat Rule</span>
+                    <div id="siege-defeat-group" class="lobby-seg-group lobby-siege-seg-2" role="group" aria-label="Siege Defeat Rule">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-siege-defeat="essential" aria-pressed="true">Essential Base</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-siege-defeat="all_buildings" aria-pressed="false">Every Structure</button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
               <section id="lobby-faction-brief" class="lobby-panel lobby-faction-brief" aria-label="Selected Faction Brief" aria-live="polite"></section>
 
               <section id="mp-chat-panel" class="lobby-panel mp-chat-panel" hidden aria-label="Multiplayer Lobby Chat">
@@ -922,10 +959,17 @@
             <section class="lobby-panel lobby-theater-panel" aria-label="Battlefield Map Selection">
               <div class="lobby-panel-head">
                 <span class="lobby-panel-title">Battlefield Map</span>
-                <span class="lobby-panel-meta">192×192 Sector</span>
+                <div class="lobby-map-head-right">
+                  <label id="lobby-siege-include-wrap" class="lobby-siege-include-toggle" hidden>
+                    <input type="checkbox" id="lobby-siege-include-skirmish">
+                    <span>Include Skirmish Maps</span>
+                  </label>
+                  <span class="lobby-panel-meta">192×192 Sector</span>
+                </div>
               </div>
 
               <div id="lobby-map-tabs" class="lobby-tablist" role="tablist" aria-label="Map Category">
+                <button type="button" role="tab" id="tab-map-survival" class="lobby-tab" data-category="survival" aria-selected="false" tabindex="-1" hidden>Survival</button>
                 <button type="button" role="tab" id="tab-map-2p" class="lobby-tab" data-category="2" aria-selected="true" tabindex="0">2P</button>
                 <button type="button" role="tab" id="tab-map-3p" class="lobby-tab" data-category="3" aria-selected="false" tabindex="-1">3P</button>
                 <button type="button" role="tab" id="tab-map-4p" class="lobby-tab" data-category="4" aria-selected="false" tabindex="-1">4P</button>

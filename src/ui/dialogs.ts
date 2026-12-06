@@ -10,11 +10,16 @@ import {
   AI_DIFFICULTY_ORDER,
   MAP_CATALOG,
   MAPS,
+  SURVIVAL_MAP_BY_ID,
   PROCEDURAL_OPTIONS,
+  SIEGE_PROTOCOL_CONFIG,
   BUILDINGS,
   UNITS,
   RESEARCH,
   POWERS,
+  getMapsForMode,
+  getSiegeCoopMultiplier,
+  normalizeSiegeConfig,
   getDefName,
   getDefShort,
   getDefDesc,
@@ -44,7 +49,31 @@ import { ExpansionHud, EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from
 import { attachFallbackTooltip } from './popoverHelpers.js';
 import { normalizeMatchIntroMode, type MatchIntroMode } from './introSettings.js';
 import { isFirstTimeFtuePlayer, loadFtueState } from './ftueCoach.js';
-import { formatMatchHistoryBadge, loadMatchHistory, type MatchHistoryState } from './matchHistory.js';
+import {
+  SIEGE_BEST_STORAGE_KEY,
+  clearSiegeBestMemoryFallback,
+  formatMatchHistoryBadge,
+  formatSiegeBestBadge,
+  getSiegePersonalBest,
+  loadMatchHistory,
+  loadSiegePersonalBests,
+  recordSiegePersonalBest,
+  type MatchHistoryState,
+  type SiegeBestComparison,
+  type SiegeBestStorageLike,
+  type SiegePersonalBestEntry,
+  type SiegePersonalBestStore,
+} from './matchHistory.js';
+export {
+  SIEGE_BEST_STORAGE_KEY,
+  clearSiegeBestMemoryFallback,
+  loadSiegePersonalBests,
+  recordSiegePersonalBest,
+  type SiegeBestComparison,
+  type SiegeBestStorageLike,
+  type SiegePersonalBestEntry,
+  type SiegePersonalBestStore,
+};
 import { normalizeRoomCode } from '../net/p2p.js';
 import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
@@ -56,6 +85,11 @@ import type {
   GameModeId,
   PowerDef,
   ResearchDef,
+  SiegeConfig,
+  SiegeDefeatRule,
+  SiegeDifficulty,
+  SiegePortalDef,
+  SiegeVariant,
   SimulationLike,
   UnitDef,
   WavePlayerScoreEntry,
@@ -175,28 +209,8 @@ export interface DebriefStatCell {
   badge?: string;
 }
 
-export const SIEGE_BEST_STORAGE_KEY = 'postflesh.siegeBest.v1';
-
-export interface SiegeBestStorageLike {
-  getItem: (key: string) => string | null;
-  setItem: (key: string, value: string) => void;
-  removeItem?: (key: string) => void;
-}
-
-export interface SiegePersonalBestEntry {
-  bestScore: number;
-  bestWavesCleared: number;
-  bestSurvivalTimeSec: number;
-  updatedAt: number;
-}
-
-export interface SiegePersonalBestStore {
-  version: 1;
-  overall: SiegePersonalBestEntry;
-  byKey: Record<string, SiegePersonalBestEntry>;
-}
-
 export interface SiegeEndgameStats {
+  mapId?: string;
   wavesCleared: number;
   targetWaves?: number | null;
   survivalTimeSec: number;
@@ -209,140 +223,6 @@ export interface SiegeEndgameStats {
   variant?: string;
   difficulty?: string;
   ledger?: WaveScoreLedger | null;
-}
-
-export interface SiegeBestComparison {
-  isNewBest: boolean;
-  previousBestScore: number;
-  bestScore: number;
-  bestWavesCleared: number;
-  bestSurvivalTimeSec: number;
-}
-
-const siegeBestMemoryStore = new Map<string, string>();
-
-const siegeBestMemoryStorage: SiegeBestStorageLike = {
-  getItem: (key: string) => (siegeBestMemoryStore.has(key) ? (siegeBestMemoryStore.get(key) ?? null) : null),
-  setItem: (key: string, value: string) => {
-    siegeBestMemoryStore.set(key, String(value));
-  },
-  removeItem: (key: string) => {
-    siegeBestMemoryStore.delete(key);
-  },
-};
-
-export function clearSiegeBestMemoryFallback(): void {
-  siegeBestMemoryStore.clear();
-}
-
-function resolveSiegeBestStorage(explicit?: SiegeBestStorageLike | null): SiegeBestStorageLike {
-  if (explicit) return explicit;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
-  } catch {
-    // Ignore sandboxed storage access errors
-  }
-  try {
-    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    if (desc && 'value' in desc && desc.value) return desc.value as SiegeBestStorageLike;
-  } catch {
-    // Ignore
-  }
-  return siegeBestMemoryStorage;
-}
-
-function emptySiegeBestEntry(): SiegePersonalBestEntry {
-  return { bestScore: 0, bestWavesCleared: 0, bestSurvivalTimeSec: 0, updatedAt: 0 };
-}
-
-function normalizeSiegeBestEntry(raw: unknown): SiegePersonalBestEntry {
-  if (!raw || typeof raw !== 'object') return emptySiegeBestEntry();
-  const r = raw as Partial<SiegePersonalBestEntry>;
-  const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
-  return {
-    bestScore: Math.floor(n(r.bestScore)),
-    bestWavesCleared: Math.floor(n(r.bestWavesCleared)),
-    bestSurvivalTimeSec: Math.round(n(r.bestSurvivalTimeSec) * 10) / 10,
-    updatedAt: Math.floor(n(r.updatedAt)),
-  };
-}
-
-export function loadSiegePersonalBests(storage?: SiegeBestStorageLike | null): SiegePersonalBestStore {
-  const store = resolveSiegeBestStorage(storage);
-  try {
-    const raw = store.getItem(SIEGE_BEST_STORAGE_KEY);
-    if (!raw) return { version: 1, overall: emptySiegeBestEntry(), byKey: {} };
-    const parsed = JSON.parse(raw) as Partial<SiegePersonalBestStore> | null;
-    if (!parsed || typeof parsed !== 'object') return { version: 1, overall: emptySiegeBestEntry(), byKey: {} };
-    const byKey: Record<string, SiegePersonalBestEntry> = {};
-    if (parsed.byKey && typeof parsed.byKey === 'object') {
-      for (const [k, v] of Object.entries(parsed.byKey)) {
-        if (k) byKey[k] = normalizeSiegeBestEntry(v);
-      }
-    }
-    return {
-      version: 1,
-      overall: normalizeSiegeBestEntry(parsed.overall),
-      byKey,
-    };
-  } catch {
-    return { version: 1, overall: emptySiegeBestEntry(), byKey: {} };
-  }
-}
-
-export function recordSiegePersonalBest(
-  input: {
-    score: number;
-    wavesCleared: number;
-    survivalTimeSec: number;
-    variant?: string;
-    difficulty?: string;
-    now?: number;
-  },
-  storage?: SiegeBestStorageLike | null
-): SiegeBestComparison {
-  const store = resolveSiegeBestStorage(storage);
-  const state = loadSiegePersonalBests(store);
-  const key = `${input.variant || 'endless'}:${input.difficulty || 'standard'}`;
-  const prevEntry = state.byKey[key] || emptySiegeBestEntry();
-  const score = Math.max(0, Math.round(Number(input.score) || 0));
-  const waves = Math.max(0, Math.floor(Number(input.wavesCleared) || 0));
-  const survivalSec = Math.max(0, Math.round((Number(input.survivalTimeSec) || 0) * 10) / 10);
-  const prevBest = prevEntry.bestScore;
-  const isNewBest = score > 0 && score > prevBest;
-  const now = Number.isFinite(input.now) ? Number(input.now) : Date.now();
-
-  const nextEntry: SiegePersonalBestEntry = {
-    bestScore: Math.max(prevBest, score),
-    bestWavesCleared: Math.max(prevEntry.bestWavesCleared, waves),
-    bestSurvivalTimeSec: Math.max(prevEntry.bestSurvivalTimeSec, survivalSec),
-    updatedAt: isNewBest || waves > prevEntry.bestWavesCleared ? now : prevEntry.updatedAt,
-  };
-  state.byKey[key] = nextEntry;
-  state.overall = {
-    bestScore: Math.max(state.overall.bestScore, score),
-    bestWavesCleared: Math.max(state.overall.bestWavesCleared, waves),
-    bestSurvivalTimeSec: Math.max(state.overall.bestSurvivalTimeSec, survivalSec),
-    updatedAt: Math.max(state.overall.updatedAt, nextEntry.updatedAt),
-  };
-
-  try {
-    store.setItem(SIEGE_BEST_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    try {
-      siegeBestMemoryStorage.setItem(SIEGE_BEST_STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }
-
-  return {
-    isNewBest,
-    previousBestScore: prevBest,
-    bestScore: nextEntry.bestScore,
-    bestWavesCleared: nextEntry.bestWavesCleared,
-    bestSurvivalTimeSec: nextEntry.bestSurvivalTimeSec,
-  };
 }
 
 export function computeSiegeDebriefStats(
@@ -758,6 +638,13 @@ export interface LobbySlotConfig {
 }
 
 export interface LobbyState {
+  gameMode?: 'skirmish' | 'siege_protocol';
+  siegeConfig?: SiegeConfig;
+  siegePlayers?: number;
+  includeSkirmishMaps?: boolean;
+  skirmishCategory?: string;
+  skirmishMapId?: string;
+  skirmishAlliances?: number[];
   category: string;
   mapId: string;
   procedural: LobbyProceduralConfig;
@@ -1003,6 +890,8 @@ interface LobbyCardGraph {
 interface LobbyCardJob {
   mapId: string;
   theme: string;
+  players?: number;
+  breachPortals?: ReadonlyArray<Partial<SiegePortalDef>> | null;
   canvas: HTMLCanvasElement;
   thumb: HTMLElement;
   baseColors: string[];
@@ -1429,9 +1318,19 @@ export class DialogsController {
   btnLobbySaves: HTMLButtonElement | null;
   btnLobbyHelp: HTMLButtonElement | null;
 
+  lobbySubtitle: HTMLElement | null;
+  lobbyGamemodeToggle: HTMLElement | null;
   lobbyModeToggle: HTMLElement | null;
   lobbyTheaterPanel: HTMLElement | null;
   lobbyOptionsPanel: HTMLElement | null;
+  lobbySiegePanel: HTMLElement | null;
+  lobbySiegeHint: HTMLElement | null;
+  siegeVariantGroup: HTMLElement | null;
+  siegeDifficultyGroup: HTMLElement | null;
+  siegeDefeatGroup: HTMLElement | null;
+  lobbySiegeIncludeWrap: HTMLElement | null;
+  lobbySiegeIncludeSkirmish: HTMLInputElement | null;
+  tabMapSurvival: HTMLElement | null;
 
   autosaveBanner: HTMLElement | null;
   autosaveBannerText: HTMLElement | null;
@@ -1810,9 +1709,19 @@ export class DialogsController {
     this.btnLobbySaves = document.getElementById('btn-lobby-saves') as HTMLButtonElement | null;
     this.btnLobbyHelp = document.getElementById('btn-lobby-help') as HTMLButtonElement | null;
 
+    this.lobbySubtitle = document.getElementById('lobby-subtitle');
+    this.lobbyGamemodeToggle = document.getElementById('lobby-gamemode-toggle');
     this.lobbyModeToggle = document.getElementById('lobby-mode-toggle');
     this.lobbyTheaterPanel = document.querySelector<HTMLElement>('.lobby-theater-panel');
     this.lobbyOptionsPanel = document.querySelector<HTMLElement>('.lobby-options-panel');
+    this.lobbySiegePanel = document.getElementById('lobby-siege-panel');
+    this.lobbySiegeHint = document.getElementById('lobby-siege-hint');
+    this.siegeVariantGroup = document.getElementById('siege-variant-group');
+    this.siegeDifficultyGroup = document.getElementById('siege-difficulty-group');
+    this.siegeDefeatGroup = document.getElementById('siege-defeat-group');
+    this.lobbySiegeIncludeWrap = document.getElementById('lobby-siege-include-wrap');
+    this.lobbySiegeIncludeSkirmish = document.getElementById('lobby-siege-include-skirmish') as HTMLInputElement | null;
+    this.tabMapSurvival = document.getElementById('tab-map-survival');
 
     this.autosaveBanner = document.getElementById('autosave-banner');
     this.autosaveBannerText = document.getElementById('autosave-banner-text');
@@ -2091,6 +2000,10 @@ export class DialogsController {
 
     const procDefaults = PROCEDURAL_OPTIONS?.defaults || {};
     this.lobbyState = {
+      gameMode: 'skirmish',
+      siegeConfig: { ...SIEGE_PROTOCOL_CONFIG.defaults },
+      siegePlayers: 1,
+      includeSkirmishMaps: false,
       category: '2',
       mapId: 'rustbasin',
       procedural: {
@@ -2139,7 +2052,20 @@ export class DialogsController {
     this._renderLobbyAll();
   }
 
+  _isSiegeMode(): boolean {
+    return this.lobbyState?.gameMode === 'siege_protocol';
+  }
+
   _getActivePlayerCount(): number {
+    if (
+      typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol'
+    ) {
+      if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
+        const procP = Number(this.lobbyState.procedural.players) || 2;
+        return Math.max(2, Math.min(4, procP));
+      }
+      return Math.max(1, Math.min(4, Number(this.lobbyState.siegePlayers) || 1));
+    }
     if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
       return this.lobbyState.procedural.players || 2;
     }
@@ -2661,9 +2587,18 @@ export class DialogsController {
       });
     }
 
-    // Team quick presets
+    // Team quick presets & Siege defender count selector
     if (this.lobbyTeamPresets) {
       this.lobbyTeamPresets.addEventListener('click', (e: MouseEvent) => {
+        const siegeBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-players]');
+        if (siegeBtn) {
+          if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+          const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+          const nextCount = Math.max(minP, Math.min(4, Number(siegeBtn.dataset.siegePlayers) || minP));
+          this._setSiegeDefenderCount(nextCount);
+          this.onUiClick();
+          return;
+        }
         const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-preset]');
         if (!btn) return;
         const preset = btn.dataset.preset;
@@ -2680,6 +2615,55 @@ export class DialogsController {
         this.onUiClick();
       });
     }
+
+    // Top-level Game Mode selector (Skirmish | Siege Protocol)
+    if (this.lobbyGamemodeToggle) {
+      this.lobbyGamemodeToggle.addEventListener('click', (e: MouseEvent) => {
+        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-game-mode]');
+        if (!btn) return;
+        const nextMode = btn.dataset.gameMode === 'siege_protocol' ? 'siege_protocol' : 'skirmish';
+        this._selectGameMode(nextMode);
+        this.onUiClick();
+      });
+    }
+
+    // Siege Protocol Settings Panel (Variant, Difficulty, Defeat Rule)
+    const updateSiegeCfg = (patch: Partial<SiegeConfig>, refreshCards = false): void => {
+      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+      this.lobbyState.siegeConfig = normalizeSiegeConfig({
+        ...(this.lobbyState.siegeConfig || SIEGE_PROTOCOL_CONFIG.defaults),
+        ...patch,
+      });
+      this._renderSiegePanel();
+      this._syncMutatorVisibility();
+      if (refreshCards) this._renderMapCards();
+      this._renderSummaryPill();
+      this._notifyMpHostConfig();
+      this.onUiClick();
+    };
+    this.siegeVariantGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-variant]');
+      if (!btn?.dataset.siegeVariant) return;
+      updateSiegeCfg({ variant: btn.dataset.siegeVariant as SiegeVariant }, true);
+    });
+    this.siegeDifficultyGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-difficulty]');
+      if (!btn?.dataset.siegeDifficulty) return;
+      updateSiegeCfg({ difficulty: btn.dataset.siegeDifficulty as SiegeDifficulty }, true);
+    });
+    this.siegeDefeatGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-defeat]');
+      if (!btn?.dataset.siegeDefeat) return;
+      updateSiegeCfg({ defeatRule: btn.dataset.siegeDefeat as SiegeDefeatRule }, false);
+    });
+
+    // Siege Protocol "Include Skirmish Maps" toggle
+    this.lobbySiegeIncludeSkirmish?.addEventListener('change', () => {
+      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+      this._setIncludeSkirmishMaps(Boolean(this.lobbySiegeIncludeSkirmish?.checked));
+      this.onUiClick();
+    });
 
     // Lobby Settings, Saves & Field Manual buttons (stacked native <dialog> modals)
     this.btnLobbySettings?.addEventListener('click', () => {
@@ -2963,10 +2947,16 @@ export class DialogsController {
 
   _buildMpLobbyConfig() {
     const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
-    const playerCount = this._getActivePlayerCount();
+    const isSiege = this._isSiegeMode();
+    const rawCount = this._getActivePlayerCount();
+    const playerCount = isSiege ? Math.max(2, Math.min(4, rawCount)) : rawCount;
     const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
     return {
-      mapId: isProc ? 'procedural' : this.lobbyState.mapId || 'rustbasin',
+      gameMode: isSiege ? 'siege_protocol' : 'skirmish',
+      ...(isSiege
+        ? { siegeConfig: normalizeSiegeConfig(this.lobbyState.siegeConfig || SIEGE_PROTOCOL_CONFIG.defaults) }
+        : {}),
+      mapId: isProc ? 'procedural' : this.lobbyState.mapId || (isSiege ? 'bastion_caldera' : 'rustbasin'),
       procedural: {
         enabled: isProc,
         players: playerCount,
@@ -2979,16 +2969,32 @@ export class DialogsController {
       startingCredits: this.lobbyState.startingCredits || 1500,
       mutators: { ...EXPANSION_MUTATOR_DEFAULTS, ...(this.lobbyState.mutators || {}) },
       playerCount,
+      ...(isSiege
+        ? {
+            slots: Array.from({ length: playerCount }, (_, i) => ({
+              slotIndex: i,
+              type: i === 0 ? 'human' : 'open',
+              faction: this.lobbyState.slots[i]?.faction || DEFAULT_SLOT_FACTIONS[i % DEFAULT_SLOT_FACTIONS.length],
+              allianceTeam: 1,
+              aiDifficulty: this.lobbyState.slots[i]?.difficulty || 'normal',
+              colorIndex: this.lobbyState.slots[i]?.colorIndex ?? i,
+            })),
+          }
+        : {}),
     };
   }
 
   _buildQuickMatchLobbyConfig(desiredPlayers = 0) {
     const base = this._buildMpLobbyConfig();
-    const targetCount = [2, 3, 4, 6].includes(Number(desiredPlayers)) ? Number(desiredPlayers) : base.playerCount;
+    const isSiege = this._isSiegeMode();
+    const rawTarget = [2, 3, 4, 6].includes(Number(desiredPlayers)) ? Number(desiredPlayers) : base.playerCount;
+    const targetCount = isSiege ? Math.max(2, Math.min(4, rawTarget)) : rawTarget;
     const isProc = Boolean(base.procedural?.enabled || base.mapId === 'procedural');
     let mapId = base.mapId;
     if (isProc) {
       base.procedural.players = targetCount;
+    } else if (isSiege && SURVIVAL_MAP_BY_ID[mapId]) {
+      // Survival maps natively support 1P-4P co-op
     } else if (MAPS[mapId]?.players !== targetCount) {
       const matching = MAP_CATALOG.find((m) => m.players === targetCount);
       if (matching) {
@@ -2999,7 +3005,7 @@ export class DialogsController {
       slotIndex: i,
       type: i === 0 ? 'human' : 'open',
       faction: this.lobbyState.slots[i]?.faction || DEFAULT_SLOT_FACTIONS[i % DEFAULT_SLOT_FACTIONS.length],
-      allianceTeam: i + 1,
+      allianceTeam: isSiege ? 1 : i + 1,
       aiDifficulty: this.lobbyState.slots[i]?.difficulty || 'normal',
       colorIndex: i,
     }));
@@ -3121,6 +3127,9 @@ export class DialogsController {
 
   setLobbyMode(mode = 'solo'): void {
     this._lobbyMode = mode === 'multiplayer' ? 'multiplayer' : 'solo';
+    if (this._lobbyMode === 'multiplayer' && this._isSiegeMode() && (this.lobbyState.siegePlayers || 1) < 2) {
+      this.lobbyState.siegePlayers = 2;
+    }
     this._renderMultiplayerChrome();
     this._renderRoster();
     this._renderSummaryPill();
@@ -3306,12 +3315,30 @@ export class DialogsController {
       this._lobbyMode = 'multiplayer';
     }
 
+    // Sync gameMode & siegeConfig from authoritative lobby state
+    if (lobby.gameMode === 'siege_protocol' || lobby.siegeConfig) {
+      this.lobbyState.gameMode = 'siege_protocol';
+      this.lobbyState.siegeConfig = normalizeSiegeConfig(lobby.siegeConfig);
+      if (Array.isArray(lobby.slots) && lobby.slots.length >= 1) {
+        this.lobbyState.siegePlayers = Math.max(1, Math.min(4, lobby.slots.length));
+      }
+      if (lobby.mapId && lobby.mapId !== 'procedural' && !SURVIVAL_MAP_BY_ID[lobby.mapId]) {
+        this.lobbyState.includeSkirmishMaps = true;
+      }
+    } else if (lobby.gameMode === 'skirmish') {
+      this.lobbyState.gameMode = 'skirmish';
+    }
+
     // Sync map, procedural, and credits from authoritative lobby state
     if (lobby.mapId) {
       if (lobby.mapId === 'procedural' || lobby.procedural?.enabled) {
         this.lobbyState.mapId = 'procedural';
         this.lobbyState.category = 'procedural';
         this.lobbyState.procedural.enabled = true;
+      } else if (SURVIVAL_MAP_BY_ID[lobby.mapId]) {
+        this.lobbyState.mapId = lobby.mapId;
+        this.lobbyState.category = 'survival';
+        this.lobbyState.procedural.enabled = false;
       } else if (MAPS[lobby.mapId]) {
         this.lobbyState.mapId = lobby.mapId;
         this.lobbyState.category = String(MAPS[lobby.mapId].players || 2);
@@ -3343,10 +3370,28 @@ export class DialogsController {
 
   _renderMultiplayerChrome(): void {
     const isMp = this._lobbyMode === 'multiplayer';
+    const isSiege = this._isSiegeMode();
     const role = this.mpState.role || 'offline';
     const isOnline = isMp && (role === 'host' || role === 'guest');
     const isHost = isMp && role === 'host';
     const isGuest = isMp && role === 'guest';
+
+    if (this.skirmishDialog) {
+      this.skirmishDialog.dataset.gameMode = isSiege ? 'siege_protocol' : 'skirmish';
+    }
+    if (this.lobbySubtitle) {
+      this.lobbySubtitle.textContent = isSiege ? 'Siege Protocol' : 'Skirmish Setup';
+    }
+    if (this.lobbyGamemodeToggle) {
+      for (const btn of this.lobbyGamemodeToggle.querySelectorAll<HTMLElement>('[data-game-mode]')) {
+        const selected = btn.dataset.gameMode === (isSiege ? 'siege_protocol' : 'skirmish');
+        btn.setAttribute('aria-selected', String(selected));
+        btn.tabIndex = selected ? 0 : -1;
+        if ('disabled' in btn) {
+          (btn as HTMLButtonElement).disabled = isGuest;
+        }
+      }
+    }
 
     // Mode tab toggle states
     if (this.lobbyModeToggle) {
@@ -3454,8 +3499,11 @@ export class DialogsController {
     if (this.mpChatPanel) this.mpChatPanel.hidden = !isOnline;
 
     // Action footer buttons
-    if (this.btnDeploySkirmish) this.btnDeploySkirmish.hidden = isMp;
-    if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp;
+    if (this.btnDeploySkirmish) {
+      this.btnDeploySkirmish.hidden = isMp;
+      this.btnDeploySkirmish.textContent = isSiege ? 'Deploy Siege' : 'Deploy Skirmish';
+    }
+    if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp || isSiege;
     if (this.mpOfflineHint) this.mpOfflineHint.hidden = !(isMp && !isOnline);
     if (this.btnMpLaunch) this.btnMpLaunch.hidden = !isHost;
     if (this.btnMpReady) {
@@ -3471,12 +3519,110 @@ export class DialogsController {
     if (this.mpGuestWaitLabel) this.mpGuestWaitLabel.hidden = !isGuest;
   }
 
+  _selectGameMode(mode: 'skirmish' | 'siege_protocol'): void {
+    const nextMode: 'skirmish' | 'siege_protocol' = mode === 'siege_protocol' ? 'siege_protocol' : 'skirmish';
+    const curMode: 'skirmish' | 'siege_protocol' = this._isSiegeMode() ? 'siege_protocol' : 'skirmish';
+    if (nextMode === curMode) return;
+
+    if (nextMode === 'siege_protocol') {
+      this.lobbyState.skirmishCategory = this.lobbyState.category;
+      this.lobbyState.skirmishMapId = this.lobbyState.mapId;
+      this.lobbyState.skirmishAlliances = this.lobbyState.slots.map((s) => s.allianceTeam);
+      this.lobbyState.gameMode = 'siege_protocol';
+      this.lobbyState.siegeConfig = normalizeSiegeConfig(this.lobbyState.siegeConfig);
+      const mpFloor = this._lobbyMode === 'multiplayer' ? 2 : 1;
+      this.lobbyState.siegePlayers = Math.max(mpFloor, Math.min(4, Number(this.lobbyState.siegePlayers) || mpFloor));
+      for (let i = 0; i < 4; i++) {
+        if (this.lobbyState.slots[i]) this.lobbyState.slots[i].allianceTeam = 1;
+      }
+      if (!this.lobbyState.includeSkirmishMaps) {
+        this.lobbyState.category = 'survival';
+        this.lobbyState.procedural.enabled = false;
+        if (!SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]) {
+          this.lobbyState.mapId = getMapsForMode('siege_protocol')[0]?.id || 'bastion_caldera';
+        }
+      } else if (this.lobbyState.category === '6') {
+        this.lobbyState.category = '4';
+        this.lobbyState.mapId = MAP_CATALOG.find((m) => m.players === 4)?.id || 'bastion_caldera';
+      } else if (this.lobbyState.category === 'procedural') {
+        this.lobbyState.procedural.players = Math.max(2, Math.min(4, Number(this.lobbyState.procedural.players) || 2));
+      }
+      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
+        const mpCount = Math.max(2, Math.min(4, this.mpState.slots.length || this.lobbyState.siegePlayers));
+        for (let i = 0; i < mpCount; i++) {
+          this.onMultiplayerHostSlotChange(i, { allianceTeam: 1 });
+        }
+      }
+    } else {
+      this.lobbyState.gameMode = 'skirmish';
+      if (Array.isArray(this.lobbyState.skirmishAlliances) && this.lobbyState.skirmishAlliances.length >= 2) {
+        for (let i = 0; i < Math.min(6, this.lobbyState.slots.length); i++) {
+          const savedTeam = this.lobbyState.skirmishAlliances[i];
+          if (savedTeam != null) this.lobbyState.slots[i].allianceTeam = savedTeam;
+        }
+      } else {
+        this._resetTeamsToFFA(6);
+      }
+      const prevCat = this.lobbyState.skirmishCategory;
+      const prevMap = this.lobbyState.skirmishMapId;
+      if (prevCat && prevMap && (prevMap === 'procedural' || (MAPS[prevMap] && !SURVIVAL_MAP_BY_ID[prevMap]))) {
+        this.lobbyState.category = prevCat;
+        this.lobbyState.mapId = prevMap;
+        this.lobbyState.procedural.enabled = prevCat === 'procedural' || prevMap === 'procedural';
+      } else if (this.lobbyState.category === 'survival' || SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]) {
+        this.lobbyState.category = '2';
+        this.lobbyState.mapId = MAP_CATALOG.find((m) => m.players === 2)?.id || 'rustbasin';
+        this.lobbyState.procedural.enabled = false;
+      }
+    }
+    this._renderLobbyAll();
+    this._notifyMpHostConfig();
+  }
+
+  _setSiegeDefenderCount(count: number): void {
+    const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+    const clamped = Math.max(minP, Math.min(4, Math.floor(Number(count) || minP)));
+    this.lobbyState.siegePlayers = clamped;
+    if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
+      this.lobbyState.procedural.players = Math.max(2, Math.min(4, clamped));
+    }
+    for (let i = 0; i < clamped; i++) {
+      if (this.lobbyState.slots[i]) this.lobbyState.slots[i].allianceTeam = 1;
+    }
+    this._renderLobbyAll();
+    this._notifyMpHostConfig();
+  }
+
+  _setIncludeSkirmishMaps(include: boolean): void {
+    this.lobbyState.includeSkirmishMaps = Boolean(include);
+    if (!this.lobbyState.includeSkirmishMaps && this._isSiegeMode()) {
+      this.lobbyState.category = 'survival';
+      this.lobbyState.procedural.enabled = false;
+      if (!SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]) {
+        this.lobbyState.mapId = getMapsForMode('siege_protocol')[0]?.id || 'bastion_caldera';
+      }
+    }
+    this._renderLobbyAll();
+    this._notifyMpHostConfig();
+  }
+
   _selectMapCategory(cat: string): void {
     const prevCount = this._getActivePlayerCount();
     this.lobbyState.category = String(cat);
     if (cat === 'procedural') {
       this.lobbyState.procedural.enabled = true;
       this.lobbyState.mapId = 'procedural';
+      if (
+        typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol'
+      ) {
+        this.lobbyState.procedural.players = Math.max(2, Math.min(4, Number(this.lobbyState.procedural.players) || 2));
+      }
+    } else if (cat === 'survival') {
+      this.lobbyState.procedural.enabled = false;
+      const survivalMaps = getMapsForMode('siege_protocol');
+      if (!survivalMaps.some((m) => m.id === this.lobbyState.mapId) && survivalMaps.length > 0) {
+        this.lobbyState.mapId = survivalMaps[0].id;
+      }
     } else {
       const targetPlayers = Number(cat) || 2;
       this.lobbyState.procedural.enabled = false;
@@ -3487,7 +3633,7 @@ export class DialogsController {
       }
     }
     const nextCount = this._getActivePlayerCount();
-    if (nextCount !== prevCount) {
+    if (!this._isSiegeMode() && nextCount !== prevCount) {
       this._resetTeamsToFFA(nextCount);
     }
     this._renderLobbyAll();
@@ -3535,6 +3681,7 @@ export class DialogsController {
 
   _renderLobbyAll(): void {
     this._renderMultiplayerChrome();
+    this._renderSiegePanel();
     this._renderMapTabs();
     this._renderMapCards();
     this._renderProceduralControls();
@@ -3543,6 +3690,7 @@ export class DialogsController {
     this._renderCreditsGroup();
     if (this.lobbyMutatorsHost) {
       this._mutatorHud?.syncMutators?.(this.lobbyMutatorsHost, this.lobbyState.mutators);
+      this._syncMutatorVisibility();
     }
     this._renderMapPreview();
     this._renderSummaryPill();
@@ -3550,17 +3698,83 @@ export class DialogsController {
     this.syncFtueUi();
   }
 
+  _renderSiegePanel(): void {
+    const isSiege = this._isSiegeMode();
+    if (!this.lobbySiegePanel) return;
+    this.lobbySiegePanel.hidden = !isSiege;
+    const isGuest = this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest';
+    this.lobbySiegePanel.classList.toggle('is-readonly', isGuest);
+    if (!isSiege) return;
+
+    const cfg = normalizeSiegeConfig(this.lobbyState.siegeConfig);
+    this.lobbyState.siegeConfig = cfg;
+
+    if (this.siegeVariantGroup) {
+      for (const btn of this.siegeVariantGroup.querySelectorAll<HTMLElement>('[data-siege-variant]')) {
+        const active = btn.dataset.siegeVariant === cfg.variant;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.siegeDifficultyGroup) {
+      for (const btn of this.siegeDifficultyGroup.querySelectorAll<HTMLElement>('[data-siege-difficulty]')) {
+        const active = btn.dataset.siegeDifficulty === cfg.difficulty;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.siegeDefeatGroup) {
+      for (const btn of this.siegeDefeatGroup.querySelectorAll<HTMLElement>('[data-siege-defeat]')) {
+        const active = btn.dataset.siegeDefeat === cfg.defeatRule;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.lobbySiegeHint) {
+      const diffSpec = SIEGE_PROTOCOL_CONFIG.difficulties[cfg.difficulty];
+      const defCount = this._getActivePlayerCount();
+      const coopMult = getSiegeCoopMultiplier(defCount);
+      this.lobbySiegeHint.textContent = `${diffSpec.graceSec}s Grace · ${coopMult.toFixed(2)}× Wave Budget · Wave Director Hidden`;
+    }
+  }
+
+  _syncMutatorVisibility(): void {
+    if (!this.lobbyMutatorsHost) return;
+    const isSiege = this._isSiegeMode();
+    const cfg = normalizeSiegeConfig(this.lobbyState.siegeConfig);
+    const toggleItem = (selector: string, hidden: boolean): void => {
+      const el = this.lobbyMutatorsHost?.querySelector<HTMLElement>(selector);
+      const item = el?.closest?.('.mutator-item') as HTMLElement | null;
+      if (item) item.hidden = hidden;
+    };
+    toggleItem('[data-mutator="diplomacy"]', isSiege);
+    toggleItem('[data-mutator="sacredVictory"]', isSiege);
+    toggleItem('[data-mutator="relicVictory"]', isSiege && cfg.variant === 'endless');
+  }
+
   _renderMapTabs(): void {
+    const isSiege = this._isSiegeMode();
+    const includeSkirmish = Boolean(this.lobbyState.includeSkirmishMaps);
+    if (this.lobbySiegeIncludeWrap) {
+      this.lobbySiegeIncludeWrap.hidden = !isSiege;
+    }
+    if (this.lobbySiegeIncludeSkirmish) {
+      this.lobbySiegeIncludeSkirmish.checked = includeSkirmish;
+      this.lobbySiegeIncludeSkirmish.disabled = this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest';
+    }
     if (!this.lobbyMapTabs) return;
     const cat = this.lobbyState.category;
-    let activeTabId = 'tab-map-2p';
+    let activeTabId = isSiege ? 'tab-map-survival' : 'tab-map-2p';
     for (const tab of this.lobbyMapTabs.querySelectorAll<HTMLElement>('[role="tab"]')) {
-      const selected = tab.dataset.category === cat;
+      const tabCat = tab.dataset.category || '';
+      const tabHidden = isSiege ? (tabCat !== 'survival' && !includeSkirmish) || tabCat === '6' : tabCat === 'survival';
+      tab.hidden = tabHidden;
+      const selected = !tabHidden && tabCat === cat;
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
       if (selected) activeTabId = tab.id;
     }
-    const isProc = cat === 'procedural';
+    const isProc = cat === 'procedural' && (!isSiege || includeSkirmish);
     if (this.lobbyPrebuiltPanel) {
       this.lobbyPrebuiltPanel.hidden = isProc;
       if (!isProc) this.lobbyPrebuiltPanel.setAttribute('aria-labelledby', activeTabId);
@@ -3582,10 +3796,16 @@ export class DialogsController {
     }
   ): GeneratedMapPreview {
     const isProc = mapId === 'procedural' && Boolean(procOpts);
+    const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
+    const survivalPlayers = isSurvival
+      ? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4))
+      : undefined;
     const cacheKey =
       isProc && procOpts
         ? `proc:${procOpts.players}:${procOpts.theme}:${procOpts.resources}:${procOpts.urbanDensity}:${procOpts.waterLevel}:${procOpts.seed}`
-        : `map:${mapId}`;
+        : isSurvival && survivalPlayers
+          ? `map:${mapId}:${survivalPlayers}`
+          : `map:${mapId}`;
     const hit = this._previewMapCache.get(cacheKey);
     if (hit) {
       this._previewMapCache.delete(cacheKey);
@@ -3604,7 +3824,11 @@ export class DialogsController {
             seed: procOpts.seed,
             previewOnly: true,
           })
-        : generateMap(mapId, undefined, { previewOnly: true });
+        : generateMap(
+            mapId,
+            undefined,
+            isSurvival && survivalPlayers ? { previewOnly: true, players: survivalPlayers } : { previewOnly: true }
+          );
 
     while (this._previewMapCache.size >= PREVIEW_MAP_CACHE_LIMIT) {
       const oldest = this._previewMapCache.keys().next().value;
@@ -3616,29 +3840,44 @@ export class DialogsController {
   }
 
   /** Card graph for a preset: from the cache, from a preview map already generated, or null if not built yet. */
-  _peekCardGraph(mapId: string, theme: string): LobbyCardGraph | null {
-    const hit = this._cardGraphCache.get(mapId);
+  _peekCardGraph(mapId: string, theme: string, playersOverride?: number): LobbyCardGraph | null {
+    const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
+    const players = isSurvival
+      ? (playersOverride ?? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
+      : undefined;
+    const graphKey = isSurvival && players ? `${mapId}:${players}` : mapId;
+    const hit = this._cardGraphCache.get(graphKey);
     if (hit) return hit;
-    const previewMap = this._previewMapCache.get(`map:${mapId}`);
+    const previewKey = isSurvival && players ? `map:${mapId}:${players}` : `map:${mapId}`;
+    const previewMap = this._previewMapCache.get(previewKey);
     if (!previewMap) return null;
     const graph: LobbyCardGraph = {
       data: extractWorldGraphDiagramData(previewMap),
       accentColor: resolveThemeAccentColor(previewMap.mapTheme || theme),
     };
-    this._cardGraphCache.set(mapId, graph);
+    this._cardGraphCache.set(graphKey, graph);
     return graph;
   }
 
   /** Build one card graph (generates the preset's graphOnly preview once, keeps only the graph). */
-  _buildCardGraph(mapId: string, theme: string): LobbyCardGraph {
-    const peeked = this._peekCardGraph(mapId, theme);
+  _buildCardGraph(mapId: string, theme: string, playersOverride?: number): LobbyCardGraph {
+    const peeked = this._peekCardGraph(mapId, theme, playersOverride);
     if (peeked) return peeked;
-    const previewMap = generateMap(mapId, undefined, { previewOnly: true, graphOnly: true });
+    const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
+    const players = isSurvival
+      ? (playersOverride ?? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
+      : undefined;
+    const graphKey = isSurvival && players ? `${mapId}:${players}` : mapId;
+    const previewMap = generateMap(
+      mapId,
+      undefined,
+      isSurvival && players ? { previewOnly: true, graphOnly: true, players } : { previewOnly: true, graphOnly: true }
+    );
     const graph: LobbyCardGraph = {
       data: extractWorldGraphDiagramData(previewMap),
       accentColor: resolveThemeAccentColor(previewMap.mapTheme || theme),
     };
-    this._cardGraphCache.set(mapId, graph);
+    this._cardGraphCache.set(graphKey, graph);
     return graph;
   }
 
@@ -3652,6 +3891,7 @@ export class DialogsController {
         compact: true,
         accentColor: graph.accentColor,
         baseColors: job.baseColors,
+        ...(job.breachPortals ? { breachPortals: job.breachPortals } : {}),
       });
     }
     job.thumb.classList.remove('is-pending');
@@ -3673,7 +3913,7 @@ export class DialogsController {
       const job = this._cardQueue.shift();
       if (job && job.canvas.isConnected !== false) {
         try {
-          this._drawCardGraph(job, this._buildCardGraph(job.mapId, job.theme));
+          this._drawCardGraph(job, this._buildCardGraph(job.mapId, job.theme, job.players));
         } catch {
           job.thumb.classList.remove('is-pending');
         }
@@ -3684,13 +3924,22 @@ export class DialogsController {
 
   _renderMapCards(): void {
     if (!this.lobbyMapCards || this.lobbyState.category === 'procedural') return;
-    const targetPlayers = Number(this.lobbyState.category) || 2;
-    const maps = MAP_CATALOG.filter((m) => m.players === targetPlayers);
+    const isSiege = this.lobbyState?.gameMode === 'siege_protocol';
+    const isSurvivalCat = this.lobbyState.category === 'survival';
+    const maps = isSurvivalCat
+      ? getMapsForMode('siege_protocol')
+      : MAP_CATALOG.filter((m) => m.players === (Number(this.lobbyState.category) || 2));
     this.lobbyMapCards.replaceChildren();
     this._cancelCardQueue();
 
-    const activeSlots = this.lobbyState.slots.slice(0, targetPlayers);
+    const activeCount =
+      typeof this._getActivePlayerCount === 'function'
+        ? this._getActivePlayerCount()
+        : Number(this.lobbyState.category) || 2;
+    const activeSlots = this.lobbyState.slots.slice(0, activeCount);
     const baseColors = activeSlots.map((s) => getTeamColor(s.colorIndex).primaryHex);
+    const siegeCfg = normalizeSiegeConfig(this.lobbyState.siegeConfig);
+    const siegeStore = isSiege ? loadSiegePersonalBests() : null;
 
     for (const m of maps) {
       const selected = m.id === this.lobbyState.mapId;
@@ -3711,8 +3960,16 @@ export class DialogsController {
       thumb.appendChild(miniCanvas);
 
       // Cached graphs draw now; the rest show a placeholder and draw one per idle callback
-      const job: LobbyCardJob = { mapId: m.id, theme: m.theme, canvas: miniCanvas, thumb, baseColors };
-      const cachedGraph = this._peekCardGraph(m.id, m.theme);
+      const cardPlayers = SURVIVAL_MAP_BY_ID[m.id] ? activeCount : undefined;
+      const job: LobbyCardJob = {
+        mapId: m.id,
+        theme: m.theme,
+        players: cardPlayers,
+        canvas: miniCanvas,
+        thumb,
+        baseColors,
+      };
+      const cachedGraph = this._peekCardGraph(m.id, m.theme, cardPlayers);
       if (cachedGraph) {
         this._drawCardGraph(job, cachedGraph);
       } else {
@@ -3728,6 +3985,21 @@ export class DialogsController {
 
       const badges = document.createElement('div');
       badges.className = 'lobby-map-card-badges';
+      if (isSiege && siegeStore) {
+        const bestEntry = getSiegePersonalBest(siegeStore, {
+          mapId: m.id,
+          difficulty: siegeCfg.difficulty,
+          variant: siegeCfg.variant,
+        });
+        const bestBadge = formatSiegeBestBadge(bestEntry);
+        if (bestBadge.hasRecord) {
+          const recEl = document.createElement('span');
+          recEl.className = 'lobby-map-record-badge';
+          recEl.textContent = bestBadge.text;
+          recEl.title = bestBadge.title;
+          badges.appendChild(recEl);
+        }
+      }
       const chip = document.createElement('span');
       chip.className = `lobby-map-theme-chip theme-${m.theme}`;
       chip.textContent = THEME_LABELS[m.theme] || m.theme;
@@ -3754,9 +4026,12 @@ export class DialogsController {
 
   _renderProceduralControls(): void {
     const proc = this.lobbyState.procedural;
+    const isSiege = this._isSiegeMode();
     if (this.procPlayersGroup) {
       for (const btn of this.procPlayersGroup.querySelectorAll<HTMLElement>('[data-players]')) {
-        const active = Number(btn.dataset.players) === proc.players;
+        const pVal = Number(btn.dataset.players);
+        btn.hidden = isSiege && pVal > 4;
+        const active = pVal === proc.players;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
       }
@@ -3782,6 +4057,23 @@ export class DialogsController {
   _renderTeamPresets(count: number, activeSlots: LobbySlotConfig[]): void {
     if (!this.lobbyTeamPresets) return;
     this.lobbyTeamPresets.replaceChildren();
+    if (
+      typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol'
+    ) {
+      const counts = this._lobbyMode === 'multiplayer' ? [2, 3, 4] : [1, 2, 3, 4];
+      for (const c of counts) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'comic-btn lobby-preset-btn';
+        btn.dataset.siegePlayers = String(c);
+        const active = count === c;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+        btn.textContent = c === 1 ? '1P Solo' : `${c}P Co-op`;
+        this.lobbyTeamPresets.appendChild(btn);
+      }
+      return;
+    }
     const presets =
       count === 2
         ? []
@@ -3825,11 +4117,20 @@ export class DialogsController {
       this._renderMultiplayerRoster();
       return;
     }
+    const isSiege =
+      typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol';
     const count = this._getActivePlayerCount();
     const activeSlots = this.lobbyState.slots.slice(0, count);
+    if (isSiege) {
+      for (const s of activeSlots) s.allianceTeam = 1;
+    }
 
     if (this.lobbyRosterCount) {
-      this.lobbyRosterCount.textContent = `${count} slots · ${this._getAllianceModeLabel(activeSlots)}`;
+      this.lobbyRosterCount.textContent = isSiege
+        ? count === 1
+          ? '1 DEFENDER · SOLO'
+          : `${count} DEFENDERS · CO-OP ALLY`
+        : `${count} slots · ${this._getAllianceModeLabel(activeSlots)}`;
     }
     this._renderTeamPresets(count, activeSlots);
 
@@ -3850,8 +4151,8 @@ export class DialogsController {
         idCell,
         i,
         tc,
-        slot.isHuman ? 'You (Commander)' : `AI Commander ${i + 1}`,
-        slot.isHuman ? 'Local Player' : tc.name
+        slot.isHuman ? 'You (Commander)' : isSiege ? `Allied AI ${i + 1}` : `AI Commander ${i + 1}`,
+        slot.isHuman ? (isSiege ? 'Defender' : 'Local Player') : tc.name
       );
 
       // Column 2: Faction selector
@@ -3913,43 +4214,58 @@ export class DialogsController {
         diffCell = diffSel;
       }
 
-      // Column 4: Alliance Team selector (Team 1..6)
-      const teamSel = document.createElement('select');
-      teamSel.className = 'lobby-select lobby-slot-team';
-      teamSel.name = `slotTeam_${i}`;
-      teamSel.setAttribute('aria-label', `Slot ${i + 1} Alliance Team`);
-      for (let t = 1; t <= 6; t++) {
-        const opt = document.createElement('option');
-        opt.value = String(t);
-        opt.textContent = `Team ${t}`;
-        if (slot.allianceTeam === t) opt.selected = true;
-        teamSel.appendChild(opt);
-      }
-      teamSel.addEventListener('change', () => {
-        slot.allianceTeam = Number(teamSel.value) || i + 1;
-        this._renderTeamPresets(count, this.lobbyState.slots.slice(0, count));
-        if (this.lobbyRosterCount) {
-          this.lobbyRosterCount.textContent = `${count} SLOTS · ${this._getAllianceModeLabel(this.lobbyState.slots.slice(0, count))}`;
+      // Column 4: Alliance Team selector (locked to Alliance 0 / Team 1 in Siege Protocol)
+      let teamCell: HTMLSelectElement | HTMLDivElement;
+      if (isSiege) {
+        slot.allianceTeam = 1;
+        teamCell = document.createElement('div');
+        teamCell.className = 'lobby-ally-lock-pill';
+        teamCell.textContent = 'ALLY · T1';
+        teamCell.title = 'All Siege Protocol defenders share Alliance 1 against the Wave Director';
+      } else {
+        const teamSel = document.createElement('select');
+        teamSel.className = 'lobby-select lobby-slot-team';
+        teamSel.name = `slotTeam_${i}`;
+        teamSel.setAttribute('aria-label', `Slot ${i + 1} Alliance Team`);
+        for (let t = 1; t <= 6; t++) {
+          const opt = document.createElement('option');
+          opt.value = String(t);
+          opt.textContent = `Team ${t}`;
+          if (slot.allianceTeam === t) opt.selected = true;
+          teamSel.appendChild(opt);
         }
-        this._renderMapPreview();
-        this._renderSummaryPill();
-        this.onUiClick();
-      });
+        teamSel.addEventListener('change', () => {
+          slot.allianceTeam = Number(teamSel.value) || i + 1;
+          this._renderTeamPresets(count, this.lobbyState.slots.slice(0, count));
+          if (this.lobbyRosterCount) {
+            this.lobbyRosterCount.textContent = `${count} SLOTS · ${this._getAllianceModeLabel(this.lobbyState.slots.slice(0, count))}`;
+          }
+          this._renderMapPreview();
+          this._renderSummaryPill();
+          this.onUiClick();
+        });
+        teamCell = teamSel;
+      }
 
-      row.append(idCell, factionSel, diffCell, teamSel);
+      row.append(idCell, factionSel, diffCell, teamCell);
       this.lobbyRosterList.appendChild(row);
     }
   }
 
   _renderMultiplayerRoster(): void {
     if (!this.lobbyRosterList) return;
-    const slots = this.mpState.slots;
+    const isSiege =
+      typeof this._isSiegeMode === 'function' ? this._isSiegeMode() : this.lobbyState?.gameMode === 'siege_protocol';
+    const rawSlots = this.mpState.slots;
+    const slots = isSiege ? rawSlots.slice(0, 4) : rawSlots;
     const count = slots.length;
     const isHost = this.mpState.role === 'host';
     const localTeam = this.mpState.localTeam;
 
     if (this.lobbyRosterCount) {
-      this.lobbyRosterCount.textContent = `${count} SLOTS · ${this._getAllianceModeLabel(slots)}`;
+      this.lobbyRosterCount.textContent = isSiege
+        ? `${count} DEFENDERS · CO-OP ALLY`
+        : `${count} SLOTS · ${this._getAllianceModeLabel(slots)}`;
     }
     if (isHost) {
       this._renderTeamPresets(count, slots);
@@ -4103,10 +4419,14 @@ export class DialogsController {
               : slotType.toUpperCase();
       }
 
-      // Column 4: Alliance Team selector (editable for own slot or Host)
+      // Column 4: Alliance Team selector (locked to Alliance 1 in Siege Protocol)
       let teamCell: HTMLSelectElement | HTMLDivElement;
-      const canEditTeam = isMe || (isHost && slotType !== 'closed');
-      if (canEditTeam && slotType !== 'closed') {
+      const canEditTeam = !isSiege && (isMe || (isHost && slotType !== 'closed'));
+      if (isSiege) {
+        teamCell = document.createElement('div');
+        teamCell.className = 'lobby-ally-lock-pill';
+        teamCell.textContent = slotType === 'closed' ? '—' : 'ALLY · T1';
+      } else if (canEditTeam && slotType !== 'closed') {
         const teamSel = document.createElement('select');
         teamSel.className = 'lobby-select lobby-slot-team';
         teamSel.name = `mpTeam_${i}`;
@@ -4170,13 +4490,18 @@ export class DialogsController {
     if (!this.lobbySummaryPill) return;
     const count = this._getActivePlayerCount();
     const activeSlots = this.lobbyState.slots.slice(0, count);
-    const mode = this._getAllianceModeLabel(activeSlots);
+    const isSiege = this._isSiegeMode();
+    const mode = isSiege
+      ? `${SIEGE_PROTOCOL_CONFIG.variants[normalizeSiegeConfig(this.lobbyState.siegeConfig).variant].label} · ${SIEGE_PROTOCOL_CONFIG.difficulties[normalizeSiegeConfig(this.lobbyState.siegeConfig).difficulty].label}`
+      : this._getAllianceModeLabel(activeSlots);
     const isProc = this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural';
     const mapLabel = isProc
       ? `${THEME_LABELS[this.lobbyState.procedural.theme] || 'Megacity'} #${this.lobbyState.procedural.seed}`
       : MAPS[this.lobbyState.mapId]?.name || 'Rustbasin Gulch';
     const creditsStr = `$${this.lobbyState.startingCredits.toLocaleString()}`;
-    this.lobbySummaryPill.textContent = `${count}P · ${mapLabel} · ${mode} · ${creditsStr}`;
+    this.lobbySummaryPill.textContent = isSiege
+      ? `${count}P Siege · ${mapLabel} · ${mode} · ${creditsStr}`
+      : `${count}P · ${mapLabel} · ${mode} · ${creditsStr}`;
   }
 
   _getPreviewSpawnCoords(layout: string, playerCount: number): number[][] {
@@ -4346,6 +4671,7 @@ export class DialogsController {
     }
 
     const isProc = this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural';
+    const isSiege = this._isSiegeMode();
     const mapMeta = MAPS[this.lobbyState.mapId] || MAPS.rustbasin;
     const proc = this.lobbyState.procedural;
     const playerCount = this._getActivePlayerCount();
@@ -4367,7 +4693,9 @@ export class DialogsController {
 
     // Update intel text & spec badges alongside canvas
     if (this.lobbyPreviewBadge) {
-      this.lobbyPreviewBadge.textContent = `${playerCount}P · ${THEME_LABELS[theme] || theme}`;
+      this.lobbyPreviewBadge.textContent = isSiege
+        ? `${playerCount === 1 ? '1P SOLO' : `${playerCount}P CO-OP`} · ${THEME_LABELS[theme] || theme}`
+        : `${playerCount}P · ${THEME_LABELS[theme] || theme}`;
     }
     if (this.lobbyPreviewName) {
       this.lobbyPreviewName.textContent = isProc ? `Procedural Sector #${seed}` : mapMeta.name;
@@ -4436,7 +4764,9 @@ export class DialogsController {
     const H = canvas.height;
     const cacheKey = isProc
       ? `proc:${playerCount}:${theme}:${resources}:${urbanDensity}:${waterLevel}:${seed}`
-      : `map:${mapMeta.id}`;
+      : SURVIVAL_MAP_BY_ID[mapMeta.id]
+        ? `map:${mapMeta.id}:${playerCount}`
+        : `map:${mapMeta.id}`;
 
     if (this._previewCacheKey !== cacheKey || !this._previewMap) {
       const previewMap = isProc
@@ -4546,7 +4876,7 @@ export class DialogsController {
       ctx.fillText(String(i + 1), px, py + 0.5);
 
       // Alliance team mini-tag when playing team matches (2v2 / 3v3 / 2v1)
-      if (!isFFA) {
+      if (!isFFA && !isSiege) {
         const tagX = px + 6 > W - 18 ? px - 21 : px + 6;
         const tagY = py - 14 < 2 ? py + 4 : py - 14;
         ctx.fillStyle = 'rgba(7, 11, 17, 0.9)';
@@ -4554,6 +4884,33 @@ export class DialogsController {
         ctx.fillStyle = '#f5b93b';
         ctx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, monospace';
         ctx.fillText(`T${slot.allianceTeam}`, tagX + 7.5, tagY + 5.5);
+      }
+    }
+
+    // Breach Portal ingress diamonds on Siege Protocol map preview
+    if (isSiege && Array.isArray(previewMap?.breachPortals) && previewMap.breachPortals.length > 0) {
+      const sx = W / MAP_SIZE;
+      const sy = H / MAP_SIZE;
+      const pr = 6;
+      for (const portal of previewMap.breachPortals) {
+        if (!portal || !Number.isFinite(portal.tx) || !Number.isFinite(portal.tz)) continue;
+        const px = Math.round((portal.tx + 0.5) * sx);
+        const py = Math.round((portal.tz + 0.5) * sy);
+        ctx.fillStyle = '#ff4757';
+        ctx.beginPath();
+        ctx.moveTo(px, py - pr);
+        ctx.lineTo(px + pr, py);
+        ctx.lineTo(px, py + pr);
+        ctx.lineTo(px - pr, py);
+        ctx.closePath?.();
+        ctx.fill();
+        ctx.strokeStyle = '#070b11';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(px, py, 2, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   }
@@ -4918,7 +5275,10 @@ export class DialogsController {
    */
   getSkirmishOptions() {
     const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
-    const mapId = isProc ? 'procedural' : this.lobbyState.mapId || 'rustbasin';
+    const isSiege = this.lobbyState.gameMode === 'siege_protocol';
+    const hasGameModeField = 'gameMode' in this.lobbyState;
+    const siegeCfg = isSiege ? normalizeSiegeConfig(this.lobbyState.siegeConfig) : undefined;
+    const mapId = isProc ? 'procedural' : this.lobbyState.mapId || (isSiege ? 'bastion_caldera' : 'rustbasin');
     const playerCount = this._getActivePlayerCount();
     const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
 
@@ -4932,14 +5292,28 @@ export class DialogsController {
           : s.difficulty && AI_DIFFICULTIES[s.difficulty as keyof typeof AI_DIFFICULTIES]
             ? s.difficulty
             : 'normal',
-      allianceTeam: Math.max(1, Math.min(6, Number(s.allianceTeam) || idx + 1)),
+      allianceTeam: isSiege ? 1 : Math.max(1, Math.min(6, Number(s.allianceTeam) || idx + 1)),
       colorIndex: s.colorIndex ?? idx,
     }));
 
     const playerFaction = resolvedSlots[0]?.faction || 'ironbloom';
     const aiFaction = resolvedSlots[1]?.faction || (playerFaction === 'ironbloom' ? 'glassbone' : 'ironbloom');
+    const baseMutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...(this.lobbyState.mutators || {}) };
+    const mutators = isSiege
+      ? {
+          ...baseMutators,
+          diplomacy: false,
+          sacredVictory: false,
+          ...(siegeCfg?.variant === 'endless' ? { relicVictory: false } : {}),
+        }
+      : baseMutators;
 
     return {
+      ...(isSiege
+        ? { gameMode: 'siege_protocol' as GameModeId, siegeConfig: siegeCfg }
+        : hasGameModeField
+          ? { gameMode: 'skirmish' as GameModeId }
+          : {}),
       mapId,
       procedural: {
         enabled: isProc,
@@ -4953,7 +5327,7 @@ export class DialogsController {
       playerFaction,
       aiFaction,
       startingCredits: this.lobbyState.startingCredits || 1500,
-      mutators: { ...EXPANSION_MUTATOR_DEFAULTS, ...(this.lobbyState.mutators || {}) },
+      mutators,
       slots: resolvedSlots,
       // Backward-compatible legacy aliases
       map: mapId,
@@ -4968,16 +5342,33 @@ export class DialogsController {
 
   setSkirmishOptions(opts: Record<string, any> = {}): void {
     if (!opts || typeof opts !== 'object') return;
+    const isSiege = opts.gameMode === 'siege_protocol' || Boolean(opts.siegeConfig);
+    if (isSiege) {
+      this.lobbyState.gameMode = 'siege_protocol';
+      this.lobbyState.siegeConfig = normalizeSiegeConfig(opts.siegeConfig);
+      if (typeof opts.includeSkirmishMaps === 'boolean') {
+        this.lobbyState.includeSkirmishMaps = opts.includeSkirmishMaps;
+      }
+    } else if ('gameMode' in this.lobbyState) {
+      this.lobbyState.gameMode = 'skirmish';
+    }
+
     const mapId = opts.mapId || opts.map;
     if (mapId) {
       if (mapId === 'procedural' || opts.procedural?.enabled) {
         this.lobbyState.mapId = 'procedural';
         this.lobbyState.category = 'procedural';
         this.lobbyState.procedural.enabled = true;
+        if (isSiege) this.lobbyState.includeSkirmishMaps = true;
+      } else if (SURVIVAL_MAP_BY_ID[mapId]) {
+        this.lobbyState.mapId = mapId;
+        this.lobbyState.procedural.enabled = false;
+        this.lobbyState.category = 'survival';
       } else if (MAPS[mapId]) {
         this.lobbyState.mapId = mapId;
         this.lobbyState.procedural.enabled = false;
         this.lobbyState.category = String(MAPS[mapId].players || 2);
+        if (isSiege) this.lobbyState.includeSkirmishMaps = true;
       }
     }
 
@@ -5000,17 +5391,40 @@ export class DialogsController {
       this.lobbyState.startingCredits = Number(opts.startingCredits);
     }
     if (opts.mutators && typeof opts.mutators === 'object') {
-      this.lobbyState.mutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...opts.mutators };
+      const nextMutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...opts.mutators };
+      if (isSiege) {
+        // Keep existing Skirmish diplomacy/sacred/relicVictory preferences intact when restoring Siege options
+        nextMutators.diplomacy = this.lobbyState.mutators?.diplomacy ?? EXPANSION_MUTATOR_DEFAULTS.diplomacy;
+        nextMutators.sacredVictory =
+          this.lobbyState.mutators?.sacredVictory ?? EXPANSION_MUTATOR_DEFAULTS.sacredVictory;
+        if (this.lobbyState.siegeConfig?.variant === 'endless') {
+          nextMutators.relicVictory = this.lobbyState.mutators?.relicVictory ?? EXPANSION_MUTATOR_DEFAULTS.relicVictory;
+        }
+      }
+      this.lobbyState.mutators = nextMutators;
     }
 
-    if (Array.isArray(opts.slots) && opts.slots.length >= 2) {
-      for (let i = 0; i < Math.min(opts.slots.length, 6); i++) {
-        const src = opts.slots[i];
+    const defenderSlots = Array.isArray(opts.slots)
+      ? opts.slots.filter((s: { isWaveDirector?: boolean } | null | undefined) => s && !s.isWaveDirector)
+      : [];
+    if (isSiege) {
+      const rawCount = Number(opts.siegePlayers) || defenderSlots.length || Number(opts.procedural?.players) || 1;
+      this.lobbyState.siegePlayers = Math.max(1, Math.min(4, Math.floor(rawCount)));
+    }
+
+    const minIncomingSlots = isSiege ? 1 : 2;
+    if (defenderSlots.length >= minIncomingSlots) {
+      for (let i = 0; i < Math.min(defenderSlots.length, 6); i++) {
+        const src = defenderSlots[i];
         if (!src) continue;
         const dst = this.lobbyState.slots[i];
         if (src.faction) dst.faction = src.faction;
         if (src.difficulty) dst.difficulty = src.difficulty;
-        if (src.allianceTeam != null) dst.allianceTeam = Number(src.allianceTeam) || i + 1;
+        if (isSiege) {
+          dst.allianceTeam = 1;
+        } else if (src.allianceTeam != null) {
+          dst.allianceTeam = Number(src.allianceTeam) || i + 1;
+        }
         if (src.colorIndex != null) dst.colorIndex = Number(src.colorIndex);
       }
     } else {
@@ -6271,6 +6685,7 @@ export class DialogsController {
         let bestInfo: SiegeBestComparison;
         if (!observerMode && !isReplayPlayback) {
           bestInfo = recordSiegePersonalBest({
+            mapId: siegeStats.mapId,
             score: siegeStats.score,
             wavesCleared: siegeStats.wavesCleared,
             survivalTimeSec: siegeStats.survivalTimeSec,
@@ -6279,8 +6694,11 @@ export class DialogsController {
           });
         } else {
           const stored = loadSiegePersonalBests();
-          const key = `${siegeStats.variant || 'endless'}:${siegeStats.difficulty || 'standard'}`;
-          const prev = stored.byKey[key] || stored.overall;
+          const prev = getSiegePersonalBest(stored, {
+            mapId: siegeStats.mapId,
+            difficulty: siegeStats.difficulty,
+            variant: siegeStats.variant,
+          });
           bestInfo = {
             isNewBest: false,
             previousBestScore: prev.bestScore,

@@ -12,7 +12,7 @@
 
 import { MAP_SIZE, clamp } from '../engine/math.js';
 import { ROAD_LINK_CLASSES } from '../game/map/worldGraph.js';
-import type { MapTheme, Place, WorldGraph } from '../game/types.js';
+import type { MapTheme, Place, SiegePortalDef, WorldGraph } from '../game/types.js';
 
 export interface WorldGraphDiagramNode {
   id: number;
@@ -21,6 +21,15 @@ export interface WorldGraphDiagramNode {
   tz: number;
   name: string;
   baseIndex: number;
+}
+
+export interface WorldGraphDiagramPortal {
+  id: string;
+  name: string;
+  tx: number;
+  tz: number;
+  sector?: string;
+  laneTag?: string;
 }
 
 export interface WorldGraphDiagramLink {
@@ -36,12 +45,14 @@ export interface WorldGraphDiagramData {
   bases: WorldGraphDiagramNode[];
   districts: WorldGraphDiagramNode[];
   links: WorldGraphDiagramLink[];
+  breachPortals?: WorldGraphDiagramPortal[];
 }
 
 export type WorldGraphSource =
   | WorldGraph
   | {
       worldGraph?: WorldGraph | null;
+      breachPortals?: ReadonlyArray<Partial<SiegePortalDef>> | null;
       size?: number;
       mapSize?: number;
     }
@@ -68,6 +79,10 @@ export interface WorldGraphDiagramOptions {
   accentColor?: string;
   /** Secondary highlight color for districts. */
   districtColor?: string;
+  /** Breach Portal marker accent color (defaults to crimson/vermilion '#ff4757'). */
+  portalColor?: string;
+  /** Optional explicit Breach Portals to overlay (overrides extracted portals when provided). */
+  breachPortals?: ReadonlyArray<Partial<SiegePortalDef>> | null;
   /** Optional base palette per player index. */
   baseColors?: readonly string[];
   /** Optional overall opacity multiplier [0..1]. */
@@ -81,6 +96,7 @@ export interface WorldGraphDrawStats {
   drawnLinks: number;
   basesDrawn: number;
   districtsDrawn: number;
+  portalsDrawn: number;
   activeTip: [number, number] | null;
 }
 
@@ -165,9 +181,31 @@ export function resolveThemeAccentColor(theme?: MapTheme | string | null): strin
   return '#2cf6ff';
 }
 
+function normalizeDiagramPortals(
+  rawPortals: ReadonlyArray<Partial<SiegePortalDef>> | null | undefined,
+  mapSize: number
+): WorldGraphDiagramPortal[] {
+  if (!Array.isArray(rawPortals) || rawPortals.length === 0) return [];
+  const out: WorldGraphDiagramPortal[] = [];
+  for (let i = 0; i < rawPortals.length; i++) {
+    const p = rawPortals[i];
+    if (!p || !Number.isFinite(p.tx) || !Number.isFinite(p.tz)) continue;
+    out.push({
+      id: String(p.id || `portal_${i + 1}`),
+      name: String(p.name || p.sector || `Breach ${i + 1}`),
+      tx: clamp(Number(p.tx), 0, mapSize),
+      tz: clamp(Number(p.tz), 0, mapSize),
+      ...(p.sector ? { sector: String(p.sector) } : {}),
+      ...(p.laneTag ? { laneTag: String(p.laneTag) } : {}),
+    });
+  }
+  return out;
+}
+
 /**
  * Extract strictly filtered `worldGraph` render data containing ONLY bases, districts,
- * and highway/arterial/track road links. Rule kits, caches, vaults, and hazards are excluded.
+ * highway/arterial/track road links, and explicit Breach Portals when present.
+ * Rule kits, caches, vaults, and hazards are excluded.
  */
 export function extractWorldGraphDiagramData(
   source: WorldGraphSource | WorldGraphDiagramData,
@@ -182,11 +220,14 @@ export function extractWorldGraphDiagramData(
     Array.isArray(source.bases) &&
     Array.isArray(source.districts)
   ) {
+    const mapSize = mapSizeOverride && mapSizeOverride > 0 ? mapSizeOverride : source.mapSize || MAP_SIZE;
+    const portals = normalizeDiagramPortals(source.breachPortals, mapSize);
     return {
-      mapSize: mapSizeOverride && mapSizeOverride > 0 ? mapSizeOverride : source.mapSize || MAP_SIZE,
+      mapSize,
       bases: source.bases,
       districts: source.districts,
       links: source.links,
+      ...(portals.length > 0 ? { breachPortals: portals } : {}),
     };
   }
 
@@ -195,9 +236,18 @@ export function extractWorldGraphDiagramData(
   const bases: WorldGraphDiagramNode[] = [];
   const districts: WorldGraphDiagramNode[] = [];
   const links: WorldGraphDiagramLink[] = [];
+  const rawSourcePortals =
+    source && typeof source === 'object' && 'breachPortals' in source ? source.breachPortals : undefined;
+  const breachPortals = normalizeDiagramPortals(rawSourcePortals, mapSize);
 
   if (!graph) {
-    return { mapSize, bases, districts, links };
+    return {
+      mapSize,
+      bases,
+      districts,
+      links,
+      ...(breachPortals.length > 0 ? { breachPortals } : {}),
+    };
   }
 
   const rawPlaces = Array.isArray(graph.places) ? graph.places : [];
@@ -269,7 +319,13 @@ export function extractWorldGraphDiagramData(
     links.push(sortable[i].item);
   }
 
-  return { mapSize, bases, districts, links };
+  return {
+    mapSize,
+    bases,
+    districts,
+    links,
+    ...(breachPortals.length > 0 ? { breachPortals } : {}),
+  };
 }
 
 /**
@@ -336,6 +392,7 @@ export function drawWorldGraphDiagram(
     drawnLinks: 0,
     basesDrawn: 0,
     districtsDrawn: 0,
+    portalsDrawn: 0,
     activeTip: null,
   };
   if (!ctx || options.width <= 0 || options.height <= 0) return stats;
@@ -487,6 +544,55 @@ export function drawWorldGraphDiagram(
     ctx.lineWidth = compact ? 1.1 : 1.5;
     ctx.stroke();
     stats.basesDrawn++;
+  }
+
+  // 4. Breach Portals (crisp crimson/amber ingress diamonds for Siege Protocol)
+  const portals = options.breachPortals
+    ? normalizeDiagramPortals(options.breachPortals, data.mapSize)
+    : data.breachPortals || [];
+  if (portals.length > 0) {
+    const portalColor = options.portalColor || '#ff4757';
+    const portalR = compact ? Math.max(2.9, Math.min(w, h) * 0.052) : Math.max(4.8, Math.min(w, h) * 0.019);
+    const pulse = options.pulseTimeSec !== undefined ? 0.9 + 0.18 * Math.sin(options.pulseTimeSec * 4.5) : 1;
+    for (let i = 0; i < portals.length; i++) {
+      const p = portals[i];
+      const px = toX(p.tx);
+      const py = toY(p.tz);
+
+      if (!compact) {
+        const haloR = portalR * 1.65 * pulse;
+        ctx.strokeStyle = 'rgba(255, 71, 87, 0.55)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(px, py - haloR);
+        ctx.lineTo(px + haloR, py);
+        ctx.lineTo(px, py + haloR);
+        ctx.lineTo(px - haloR, py);
+        ctx.lineTo(px, py - haloR);
+        ctx.closePath?.();
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = portalColor;
+      ctx.beginPath();
+      ctx.moveTo(px, py - portalR);
+      ctx.lineTo(px + portalR, py);
+      ctx.lineTo(px, py + portalR);
+      ctx.lineTo(px - portalR, py);
+      ctx.lineTo(px, py - portalR);
+      ctx.closePath?.();
+      ctx.fill();
+
+      ctx.strokeStyle = '#050910';
+      ctx.lineWidth = compact ? 1.0 : 1.35;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(px, py, compact ? Math.max(0.9, portalR * 0.32) : Math.max(1.5, portalR * 0.34), 0, Math.PI * 2);
+      ctx.fill();
+      stats.portalsDrawn++;
+    }
   }
 
   ctx.restore();

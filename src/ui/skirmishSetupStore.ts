@@ -9,7 +9,8 @@
  * and a typed seed stays as typed. Every field is checked on load and a bad one is dropped, so the lobby
  * keeps its own default for it. UI-layer module, Node-safe; nothing on the simulation path imports it.
  */
-import { AI_DIFFICULTIES, FACTIONS, MAPS, PROCEDURAL_OPTIONS } from '../game/config.js';
+import { AI_DIFFICULTIES, FACTIONS, MAPS, PROCEDURAL_OPTIONS, normalizeSiegeConfig } from '../game/config.js';
+import type { SiegeConfig } from '../game/types.js';
 import { TEAM_COLORS } from '../assets/palette.js';
 import { EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 
@@ -41,6 +42,9 @@ export interface SkirmishSetupProcedural {
 
 export interface SkirmishSetupRecord {
   version: number;
+  gameMode?: 'skirmish' | 'siege_protocol';
+  siegeConfig?: SiegeConfig;
+  includeSkirmishMaps?: boolean;
   /** A preset map id or `'procedural'`. */
   mapId?: string;
   procedural?: SkirmishSetupProcedural;
@@ -52,6 +56,9 @@ export interface SkirmishSetupRecord {
 
 /** The parts of the dialogs' `lobbyState` the record is taken from. */
 export interface SkirmishLobbyLike {
+  gameMode?: string;
+  siegeConfig?: Partial<SiegeConfig>;
+  includeSkirmishMaps?: boolean;
   mapId?: string;
   procedural?: {
     enabled?: boolean;
@@ -129,10 +136,13 @@ function normalizeProcedural(raw: unknown): SkirmishSetupProcedural | undefined 
   return Object.keys(out).length ? out : undefined;
 }
 
-function normalizeSlot(raw: unknown, idx: number): SkirmishSetupSlot {
-  // Solo Skirmish Setup has one human, in the first slot; every other slot is an AI commander.
+function normalizeSlot(raw: unknown, idx: number, isSiege = false): SkirmishSetupSlot {
+  // Solo Setup has one human, in the first slot; every other slot is an AI commander.
   const slot: SkirmishSetupSlot = { isHuman: idx === 0 };
-  if (!isRecord(raw)) return slot;
+  if (!isRecord(raw)) {
+    if (isSiege) slot.allianceTeam = 1;
+    return slot;
+  }
   if (typeof raw.faction === 'string' && (raw.faction === 'random' || FACTIONS[raw.faction]))
     slot.faction = raw.faction;
   if (
@@ -142,8 +152,12 @@ function normalizeSlot(raw: unknown, idx: number): SkirmishSetupSlot {
   ) {
     slot.difficulty = raw.difficulty;
   }
-  const team = intIn(raw.allianceTeam, 1, MAX_TEAMS);
-  if (team !== undefined) slot.allianceTeam = team;
+  if (isSiege) {
+    slot.allianceTeam = 1;
+  } else {
+    const team = intIn(raw.allianceTeam, 1, MAX_TEAMS);
+    if (team !== undefined) slot.allianceTeam = team;
+  }
   const color = intIn(raw.colorIndex, 0, TEAM_COLORS.length - 1);
   if (color !== undefined) slot.colorIndex = color;
   return slot;
@@ -156,6 +170,18 @@ function normalizeSlot(raw: unknown, idx: number): SkirmishSetupSlot {
 export function normalizeSkirmishSetup(raw: unknown): SkirmishSetupRecord | null {
   if (!isRecord(raw) || raw.version !== SKIRMISH_SETUP_VERSION) return null;
   const record: SkirmishSetupRecord = { version: SKIRMISH_SETUP_VERSION, slots: [] };
+  const isSiege = raw.gameMode === 'siege_protocol';
+  if (isSiege) {
+    record.gameMode = 'siege_protocol';
+    if (isRecord(raw.siegeConfig)) {
+      record.siegeConfig = normalizeSiegeConfig(raw.siegeConfig as Partial<SiegeConfig>);
+    }
+    if (typeof raw.includeSkirmishMaps === 'boolean') {
+      record.includeSkirmishMaps = raw.includeSkirmishMaps;
+    }
+  } else if (raw.gameMode === 'skirmish') {
+    record.gameMode = 'skirmish';
+  }
   const mapId = typeof raw.mapId === 'string' && (raw.mapId === 'procedural' || MAPS[raw.mapId]) ? raw.mapId : null;
   if (mapId) record.mapId = mapId;
   const procedural = normalizeProcedural(raw.procedural);
@@ -167,11 +193,23 @@ export function normalizeSkirmishSetup(raw: unknown): SkirmishSetupRecord | null
   if (mutators) record.mutators = mutators;
 
   // The roster has as many slots as the chosen map seats; with no valid map the roster is not restored.
-  const players = mapId === 'procedural' ? (procedural?.players ?? null) : mapId ? Number(MAPS[mapId].players) : null;
-  if (players && players >= 2) {
+  let players: number | null = null;
+  if (isSiege && mapId) {
+    if (mapId === 'procedural') {
+      const procP = procedural?.players ?? null;
+      players = procP && procP >= 1 && procP <= 4 ? procP : 4;
+    } else {
+      const storedP = intIn(raw.players, 1, 4);
+      players = storedP ?? Math.max(1, Math.min(4, Number(MAPS[mapId].players) || 1));
+    }
+  } else {
+    players = mapId === 'procedural' ? (procedural?.players ?? null) : mapId ? Number(MAPS[mapId].players) : null;
+  }
+  const minPlayers = isSiege ? 1 : 2;
+  if (players && players >= minPlayers) {
     const rawSlots = Array.isArray(raw.slots) ? raw.slots : [];
     record.players = players;
-    record.slots = Array.from({ length: players }, (_, i) => normalizeSlot(rawSlots[i], i));
+    record.slots = Array.from({ length: players }, (_, i) => normalizeSlot(rawSlots[i], i, isSiege));
   }
   return record;
 }
@@ -180,8 +218,14 @@ export function normalizeSkirmishSetup(raw: unknown): SkirmishSetupRecord | null
 export function captureSkirmishSetup(lobby: SkirmishLobbyLike, playerCount: number): SkirmishSetupRecord {
   const proc = lobby.procedural || {};
   const isProc = Boolean(proc.enabled || lobby.mapId === 'procedural');
-  const raw = {
+  const isSiege = lobby.gameMode === 'siege_protocol';
+  const raw: Record<string, unknown> = {
     version: SKIRMISH_SETUP_VERSION,
+    ...(isSiege ? { gameMode: 'siege_protocol' } : {}),
+    ...(isSiege && lobby.siegeConfig ? { siegeConfig: lobby.siegeConfig } : {}),
+    ...(isSiege && typeof lobby.includeSkirmishMaps === 'boolean'
+      ? { includeSkirmishMaps: lobby.includeSkirmishMaps }
+      : {}),
     mapId: isProc ? 'procedural' : lobby.mapId,
     procedural: {
       // As the launch does: the procedural card takes the active seat count, also for a preset map.
@@ -261,6 +305,10 @@ export function shouldRestoreSkirmishSetup({
 /** The options `DialogsController.setSkirmishOptions` takes for a record. */
 export function skirmishSetupToOptions(record: SkirmishSetupRecord): Record<string, unknown> {
   const opts: Record<string, unknown> = {};
+  if (record.gameMode) opts.gameMode = record.gameMode;
+  if (record.siegeConfig) opts.siegeConfig = { ...record.siegeConfig };
+  if (typeof record.includeSkirmishMaps === 'boolean') opts.includeSkirmishMaps = record.includeSkirmishMaps;
+  if (record.gameMode === 'siege_protocol' && record.players) opts.siegePlayers = record.players;
   if (record.mapId) opts.mapId = record.mapId;
   if (record.procedural) {
     const { seedText, ...rest } = record.procedural;
@@ -272,7 +320,8 @@ export function skirmishSetupToOptions(record: SkirmishSetupRecord): Record<stri
   }
   if (record.startingCredits) opts.startingCredits = record.startingCredits;
   if (record.mutators) opts.mutators = { ...record.mutators };
-  if (record.slots.length >= 2) {
+  const minSlots = record.gameMode === 'siege_protocol' ? 1 : 2;
+  if (record.slots.length >= minSlots) {
     opts.slots = record.slots.map((s, i) => ({ ...s, slotIndex: i }));
   }
   return opts;

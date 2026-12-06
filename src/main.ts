@@ -53,10 +53,12 @@ import {
   SIM_DT,
   FACTIONS,
   MAPS,
+  SURVIVAL_MAP_BY_ID,
   BUILDINGS,
   UNITS,
   RESEARCH,
   POWERS,
+  normalizeSiegeConfig,
   getDefName,
   getHoloCueMeta,
 } from './game/config.js';
@@ -245,6 +247,7 @@ interface MatchSlotOpt {
   name?: string;
   faction?: string;
   difficulty?: string;
+  isWaveDirector?: boolean;
   [key: string]: unknown;
 }
 
@@ -2427,19 +2430,38 @@ async function main(): Promise<void> {
       .slice(0, 28);
     const soloCallsign = soloCallsignRaw || 'Commander';
     const slotsWithNames =
-      Array.isArray(opts.slots) && opts.slots.length >= 2
+      Array.isArray(opts.slots) && opts.slots.length >= 1
         ? opts.slots.map((s, idx) => ({
             ...s,
             name:
               (s.name && String(s.name).trim().slice(0, 28)) ||
-              (s.type === 'human' || s.isHuman
-                ? idx === 0
-                  ? soloCallsign
-                  : `Commander ${idx + 1}`
-                : `AI Commander ${idx + 1}`),
+              (s.isWaveDirector
+                ? 'Wave Director'
+                : s.type === 'human' || s.isHuman
+                  ? idx === 0
+                    ? soloCallsign
+                    : `Commander ${idx + 1}`
+                  : `AI Commander ${idx + 1}`),
           }))
         : null;
     const rawSlots = slotsWithNames;
+    const gameMode = opts.gameMode || (opts.siegeConfig ? 'siege_protocol' : undefined);
+    const siegeConfig =
+      gameMode === 'siege_protocol'
+        ? normalizeSiegeConfig(opts.siegeConfig || currentMatchOpts.siegeConfig)
+        : undefined;
+    const siegeDefenderCount =
+      gameMode === 'siege_protocol'
+        ? Math.max(
+            1,
+            Math.min(
+              4,
+              rawSlots
+                ? rawSlots.filter((s) => !s.isWaveDirector).length || 1
+                : Number(opts.siegePlayers) || Number(procedural?.players) || 1
+            )
+          )
+        : undefined;
 
     const matchConfig: MatchOpts = {
       mapId,
@@ -2451,8 +2473,8 @@ async function main(): Promise<void> {
       difficulty,
       startingCredits,
       mutators,
-      ...(opts.gameMode ? { gameMode: opts.gameMode } : {}),
-      ...(opts.siegeConfig ? { siegeConfig: { ...opts.siegeConfig } } : {}),
+      ...(gameMode ? { gameMode } : {}),
+      ...(siegeConfig ? { siegeConfig } : {}),
       slots: rawSlots,
       seed: mapSeed,
       localTeam,
@@ -2471,7 +2493,9 @@ async function main(): Promise<void> {
       opts.isReplay && opts.weatherEnabled !== undefined ? Boolean(opts.weatherEnabled) : settings.weatherEnabled;
     const simTimeOfDay = opts.isReplay && typeof opts.timeOfDay === 'number' ? opts.timeOfDay : undefined;
 
-    const map = generateMap(mapId, mapSeed, procedural || undefined);
+    const mapGenOpts =
+      procedural || (SURVIVAL_MAP_BY_ID[mapId] && siegeDefenderCount ? { players: siegeDefenderCount } : undefined);
+    const map = generateMap(mapId, mapSeed, mapGenOpts);
     const { map: _ignoredMapName, ...simMatchOpts } = matchConfig;
     sim = new Simulation(map, {
       ...simMatchOpts,
@@ -3606,14 +3630,21 @@ async function main(): Promise<void> {
           size?: number;
           mapTheme?: import('./game/types.js').MapTheme | null;
           worldGraph?: import('./game/types.js').WorldGraph;
+          breachPortals?: ReadonlyArray<Partial<import('./game/types.js').SiegePortalDef>>;
         }
       | undefined;
     if (mapData?.worldGraph) {
+      const breachPortals =
+        sim?.gameMode === 'siege_protocol' && typeof sim.waveSurvival?.getPortals === 'function'
+          ? sim.waveSurvival.getPortals()
+          : mapData.breachPortals;
       bootSplash.setMatchContext({
         mapId: mapData.id,
         mapName: mapData.name || MAPS[mapData.id || '']?.name || mapData.id,
         mapTheme: mapData.mapTheme ?? null,
+        gameMode: sim?.gameMode,
         worldGraph: mapData.worldGraph,
+        breachPortals,
         mapSize: mapData.size,
         revealedLinks: 0,
       });
@@ -3662,7 +3693,8 @@ async function main(): Promise<void> {
       {
         mapId,
         mapName: mapId === 'procedural' ? 'Procedural Sector' : MAPS[mapId]?.name || mapId,
-        mapTheme: opts.procedural?.theme ?? null,
+        mapTheme: opts.procedural?.theme ?? MAPS[mapId]?.theme ?? null,
+        gameMode: opts.gameMode,
       },
       12,
       'GENERATING SECTOR TOPOLOGY'
@@ -6959,6 +6991,7 @@ async function main(): Promise<void> {
         siegeStats:
           isSiegeMatch && wsSnap
             ? {
+                mapId: finishedSim.map?.id || currentMatchOpts.mapId || 'bastion_caldera',
                 wavesCleared: wsSnap.ledger?.wavesCleared ?? 0,
                 targetWaves: wsSnap.targetWaves ?? null,
                 survivalTimeSec: wsSnap.ledger?.survivalTimeSec ?? finishedSim.time ?? 0,

@@ -729,3 +729,52 @@
   border-radius: 50%;
   display: inline-block;
 }
+
+/* Siege Protocol Survival Map Controls & Personal-Best Record Badges */
+.lobby-map-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lobby-siege-include-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #b7cae0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.lobby-siege-include-toggle[hidden] {
+  display: none;
+}
+
+.lobby-siege-include-toggle input[type='checkbox'] {
+  accent-color: var(--amber);
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+.lobby-tab[hidden],
+.lobby-seg-btn[hidden] {
+  display: none;
+}
+
+.lobby-map-record-badge {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid rgba(245, 185, 59, 0.52);
+  background: rgba(245, 185, 59, 0.14);
+  color: #ffe08a;
+  white-space: nowrap;
+}
