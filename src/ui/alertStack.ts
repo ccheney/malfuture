@@ -48,11 +48,33 @@ const SIEGE_CUE_SEVERITY: Record<string, number> = {
   wave_boss: 5,
 };
 
+/** Doomsday Protocol alert families supporting merged stack chips & FoW-gated [B] JUMP (#206). */
+export const DOOMSDAY_ALERT_FAMILIES = new Set(['doomsday_built', 'doomsday_ready', 'doomsday_launch', 'wonder_stage']);
+
+const DOOMSDAY_CUE_SEVERITY: Record<string, number> = {
+  doomsday_built: 3,
+  doomsday_ready: 4,
+  wonder_stage: 4,
+  doomsday_launch: 5,
+};
+
 /** Sim ping kinds that are one fight: base attack, unit or harvester attack, enemy detected. */
 const COMBAT_PING_KINDS = new Set(['attack', 'unit_attack', 'enemy']);
 
 /** The merge family of an announcer cue and its ping kind, or null for a notice with no place. */
 export function alertFamilyFor(cue?: string | null, pingKind?: string | null): string | null {
+  if (cue === 'doomsday_launch' || cue === 'catalyst_launch' || pingKind === 'doomsday_launch') {
+    return 'doomsday_launch';
+  }
+  if (cue === 'doomsday_ready' || pingKind === 'doomsday_ready') {
+    return 'doomsday_ready';
+  }
+  if (cue === 'doomsday_built' || pingKind === 'doomsday_built') {
+    return 'doomsday_built';
+  }
+  if (cue === 'wonder_stage' || pingKind === 'wonder_stage' || pingKind === 'wonder') {
+    return 'wonder_stage';
+  }
   if (cue === 'wave_boss' || pingKind === 'wave_boss') return 'wave_boss';
   if (cue === 'wave_telegraph' || cue === 'wave_incoming' || pingKind === 'wave_telegraph' || pingKind === 'wave') {
     return 'wave_telegraph';
@@ -94,14 +116,17 @@ export function alertToastOptions(
   const sev =
     (cue && COMBAT_CUE_SEVERITY[cue]) ||
     (cue && SIEGE_CUE_SEVERITY[cue]) ||
+    (cue && DOOMSDAY_CUE_SEVERITY[cue]) ||
     (family && SIEGE_CUE_SEVERITY[family]) ||
+    (family && DOOMSDAY_CUE_SEVERITY[family]) ||
     0;
   const opts: AlertToastOptions = { family, severity: sev };
   const isSiegeFamily = Boolean(family && SIEGE_ALERT_FAMILIES.has(family));
-  if ((pingKind || isSiegeFamily) && Number.isFinite(wx) && Number.isFinite(wz)) {
+  const isDoomsdayFamily = Boolean(family && DOOMSDAY_ALERT_FAMILIES.has(family));
+  if ((pingKind || isSiegeFamily || isDoomsdayFamily) && Number.isFinite(wx) && Number.isFinite(wz)) {
     opts.x = wx as number;
     opts.z = wz as number;
-    if (isSiegeFamily) opts.jump = true;
+    if (isSiegeFamily || isDoomsdayFamily) opts.jump = true;
   }
   return opts;
 }
@@ -168,11 +193,16 @@ export class AlertStackModel {
   /** The live chip a notice merges into, if any. */
   findMatch(input: AlertChipInput, now: number): AlertChip | null {
     const family = input.family || null;
+    const isDoomsday = Boolean(family && DOOMSDAY_ALERT_FAMILIES.has(family));
     const placed = Boolean(family) && hasPlace(input.x, input.z);
     let best: AlertChip | null = null;
     let bestD = Infinity;
     for (const c of this.chips) {
       if (c.expiresAt <= now) continue;
+      if (isDoomsday) {
+        if (c.family === family) return c;
+        continue;
+      }
       if (placed) {
         if (c.family !== family || c.x == null || c.z == null) continue;
         // Multi-vector Siege telegraphs and boss alerts merge cleanly into one portal-jump chip
