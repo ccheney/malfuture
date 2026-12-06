@@ -210,7 +210,133 @@ export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rust
 
 export type FactionSelectionId = FactionId | 'random';
 
-export type GameModeId = 'skirmish' | 'siege_protocol' | 'monolith_siege' | 'nomadic_mcv';
+export type GameModeId = 'skirmish' | 'siege_protocol' | 'monolith_siege' | 'nomadic_mcv' | 'superweapon_race';
+export type SuperweaponEconomyPace = 'fast' | 'overdrive';
+export type SuperweaponCatalystCap = 1 | 2 | 'unlimited';
+
+export interface SuperweaponRaceConfig {
+  economyPace: SuperweaponEconomyPace;
+  catalystCap: SuperweaponCatalystCap;
+  catalystCooldownSec: number;
+  wonderCountdownSec: number;
+  globalTelemetry: boolean;
+}
+
+export type DoomsdayLauncherStatus = 'constructing' | 'ready' | 'charging' | 'offline';
+
+export interface DoomsdayLauncherTelemetry {
+  buildingId: number;
+  team: number;
+  status: DoomsdayLauncherStatus;
+  cooldownRemaining: number;
+  fullCooldown: number;
+  chargeProgress: number;
+  constructing: boolean;
+  buildProgress: number;
+  online: boolean;
+  lowPower: boolean;
+  poweredOff: boolean;
+  empDisabled: boolean;
+  revealed: boolean;
+  x: number | null;
+  z: number | null;
+}
+
+export interface DoomsdayWonderTelemetry {
+  buildingId: number;
+  team: number;
+  stage: number;
+  constructing: boolean;
+  buildProgress: number;
+  ascendanceActive: boolean;
+  countdownRemaining: number;
+  countdownDuration: number;
+  revealed: boolean;
+  x: number | null;
+  z: number | null;
+}
+
+export interface DoomsdayTeamTelemetry {
+  team: number;
+  faction: FactionId | string;
+  name: string;
+  allianceTeam: number;
+  defeated: boolean;
+  cannonCount: number;
+  totalCannonCount: number;
+  constructingCannonCount: number;
+  onlineCannonCount: number;
+  readyCannonCount: number;
+  offlineCannonCount: number;
+  lowPower: boolean;
+  nextReadySec: number | null;
+  cannons: DoomsdayLauncherTelemetry[];
+  wonderStage: number;
+  wonders: DoomsdayWonderTelemetry[];
+  wonderCountdownRemaining: number | null;
+  wonderCountdownDuration: number | null;
+}
+
+export interface DoomsdayPendingStrike {
+  id: number;
+  team: number;
+  launcherId: number;
+  x: number;
+  z: number;
+  delayRemaining: number;
+  totalDelay: number;
+  launchedAtSec: number;
+}
+
+export interface DoomsdayTelemetryStrike {
+  id: number;
+  team: number;
+  launcherId: number;
+  delayRemaining: number;
+  totalDelay: number;
+  launchedAtSec: number;
+  revealed: boolean;
+  x: number | null;
+  z: number | null;
+}
+
+export type DoomsdayAnnouncementKind = 'doomsday_built' | 'doomsday_ready' | 'doomsday_launch' | 'wonder_stage';
+
+export interface DoomsdayAnnouncement {
+  seq: number;
+  kind: DoomsdayAnnouncementKind;
+  team: number;
+  faction: string;
+  buildingId: number | null;
+  stage?: number;
+  time: number;
+  label: string;
+  revealed: boolean;
+  x: number | null;
+  z: number | null;
+}
+
+export interface DoomsdayTelemetryState {
+  active: boolean;
+  config: SuperweaponRaceConfig;
+  economyMult: number;
+  techTimeMult: number;
+  catalystCapLimit: number | null;
+  strikeWindupSec: number;
+  elapsedSec: number;
+  globalTelemetry: boolean;
+  teams: DoomsdayTeamTelemetry[];
+  pendingStrikes: DoomsdayTelemetryStrike[];
+  wonderVictory: {
+    active: boolean;
+    team: number;
+    alliance: number;
+    buildingId: number | null;
+    timeLeft: number;
+    duration: number;
+  };
+  announcements: DoomsdayAnnouncement[];
+}
 export type NomadicDepletionRate = 'fast' | 'extreme';
 export type NomadicMaxYardCount = 1 | 2;
 
@@ -1014,6 +1140,8 @@ export interface NetSnapshot {
   monolithSiege?: Record<string, unknown> | null;
   nomadicConfig?: NomadicConfig | null;
   nomadic?: Record<string, unknown> | null;
+  superweaponConfig?: SuperweaponRaceConfig | null;
+  doomsday?: Record<string, unknown> | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
@@ -1056,6 +1184,16 @@ export interface SimulationLike {
   nomadic?: {
     getState?: () => NomadicState;
     suppressCrystalRegrowth?: () => boolean;
+    [key: string]: unknown;
+  } | null;
+  superweaponConfig?: SuperweaponRaceConfig | null;
+  doomsday?: {
+    active: boolean;
+    getState?: (viewerTeam?: number) => DoomsdayTelemetryState;
+    getEconomyYieldMult?: () => number;
+    getBuildTimeMult?: (category: string, type: string) => number;
+    getCatalystBaseCooldownSec?: () => number;
+    getWonderCountdownSec?: () => number;
     [key: string]: unknown;
   } | null;
   mutators?: Partial<MatchMutators> & Record<string, unknown>;

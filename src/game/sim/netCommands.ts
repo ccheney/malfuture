@@ -417,6 +417,9 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     monolithSiege: deltaSnap.monolithSiege !== undefined ? deltaSnap.monolithSiege : baseSnap.monolithSiege,
     nomadicConfig: deltaSnap.nomadicConfig !== undefined ? deltaSnap.nomadicConfig : baseSnap.nomadicConfig,
     nomadic: deltaSnap.nomadic !== undefined ? deltaSnap.nomadic : baseSnap.nomadic,
+    superweaponConfig:
+      deltaSnap.superweaponConfig !== undefined ? deltaSnap.superweaponConfig : baseSnap.superweaponConfig,
+    doomsday: deltaSnap.doomsday !== undefined ? deltaSnap.doomsday : baseSnap.doomsday,
     victoryReason: deltaSnap.victoryReason !== undefined ? deltaSnap.victoryReason : baseSnap.victoryReason,
     relics: deltaSnap.relics !== undefined ? deltaSnap.relics : baseSnap.relics,
     caches: deltaSnap.caches !== undefined ? deltaSnap.caches : baseSnap.caches,
@@ -1389,6 +1392,8 @@ export const netCommandsMethods = {
         monolithSiege: packVersionedSubsystem(this.monolithSiege as NetVersionedSubsystem),
         nomadicConfig: this.nomadicConfig ? { ...this.nomadicConfig } : null,
         nomadic: packVersionedSubsystem(this.nomadic as NetVersionedSubsystem),
+        superweaponConfig: this.superweaponConfig ? { ...this.superweaponConfig } : null,
+        doomsday: packVersionedSubsystem(this.doomsday as NetVersionedSubsystem),
         victoryReason: this.victoryReason || null,
         relics: packVersionedSubsystem(this.relics as NetVersionedSubsystem),
         caches: packVersionedSubsystem(this.caches as NetVersionedSubsystem),
@@ -1417,6 +1422,7 @@ export const netCommandsMethods = {
     const siegeConfigSnap = this.siegeConfig ? { ...this.siegeConfig } : null;
     const monolithSiegeConfigSnap = this.monolithSiegeConfig ? { ...this.monolithSiegeConfig } : null;
     const nomadicConfigSnap = this.nomadicConfig ? { ...this.nomadicConfig } : null;
+    const superweaponConfigSnap = this.superweaponConfig ? { ...this.superweaponConfig } : null;
     const victoryReasonSnap = this.victoryReason || null;
 
     const unitDiff = diffEntityRows(units, baseline.units);
@@ -1491,6 +1497,9 @@ export const netCommandsMethods = {
     if (!deepEqualJson(nomadicConfigSnap, baseline.nomadicConfig ?? null)) {
       deltaSnap.nomadicConfig = nomadicConfigSnap;
     }
+    if (!deepEqualJson(superweaponConfigSnap, baseline.superweaponConfig ?? null)) {
+      deltaSnap.superweaponConfig = superweaponConfigSnap;
+    }
     if (victoryReasonSnap !== baseline.victoryReason) deltaSnap.victoryReason = victoryReasonSnap;
 
     const diffVersionedSubsystem = (
@@ -1536,6 +1545,8 @@ export const netCommandsMethods = {
     }
     const nomadicDelta = diffVersionedSubsystem(this.nomadic as NetVersionedSubsystem, baseline.nomadic);
     if (nomadicDelta !== undefined) deltaSnap.nomadic = nomadicDelta;
+    const doomsdayDelta = diffVersionedSubsystem(this.doomsday as NetVersionedSubsystem, baseline.doomsday);
+    if (doomsdayDelta !== undefined) deltaSnap.doomsday = doomsdayDelta;
 
     return deltaSnap as unknown as NetSnapshot;
   },

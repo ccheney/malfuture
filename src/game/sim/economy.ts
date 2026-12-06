@@ -638,7 +638,10 @@ export const economyMethods = {
       const docSalMult = this.strategy?.getDoctrineBonuses?.(t)?.salvageMult ?? 1.0;
       const logBoost = this.strategy?.getLogisticsBoost?.(t) ?? 1.0;
       const yieldMult =
-        (this.relics?.getTeamBonuses?.(t)?.yieldMult ?? 1.0) * logBoost * this._getUnfairAiMult(t, 'incomeMult');
+        (this.relics?.getTeamBonuses?.(t)?.yieldMult ?? 1.0) *
+        logBoost *
+        (this.doomsday?.getEconomyYieldMult?.() ?? 1.0) *
+        this._getUnfairAiMult(t, 'incomeMult');
       ts.alloyIncome = rate * yieldMult * docSalMult;
       const gained = ts.alloyIncome * dt;
       this.depositAlloy(t, gained);
@@ -840,8 +843,10 @@ export const economyMethods = {
     const swReady = Boolean(sw && !ts.lowPower && (ts.powerCooldowns?.catalyst_strike || 0) <= 0);
     if (swReady && !this._prevLocalSuperweaponReady && sw) {
       this._prevLocalSuperweaponReady = true;
-      const catName = getDefName(POWERS.catalyst_strike, this._getTeamFactionId(lt)).toUpperCase();
-      this.pushAlertPing('superweapon', sw.x, sw.z, `${catName} READY`, 'superweapon_ready');
+      if (!this.doomsday?.active) {
+        const catName = getDefName(POWERS.catalyst_strike, this._getTeamFactionId(lt)).toUpperCase();
+        this.pushAlertPing('superweapon', sw.x, sw.z, `${catName} READY`, 'superweapon_ready');
+      }
     } else if (!swReady) {
       this._prevLocalSuperweaponReady = false;
     }

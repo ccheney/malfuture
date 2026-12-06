@@ -9,6 +9,7 @@ import {
   REPAIR_CONFIG,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
+  normalizeSuperweaponRaceConfig,
   normalizeGameModeId,
   normalizeSiegeConfig,
 } from '../config.js';
@@ -17,6 +18,7 @@ import { MAPGEN_VERSION, type NetSnapshot } from '../types.js';
 import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import { NomadicSystem } from '../nomadicSystem.js';
+import { SuperweaponModeSystem } from '../superweaponMode.js';
 import type {
   SimActiveSwarm,
   SimBuildingState,
@@ -210,6 +212,24 @@ export const netSnapshotApplyMethods = {
       }
     } else {
       this.nomadic = null;
+    }
+    if (snap.superweaponConfig !== undefined) {
+      this.superweaponConfig =
+        this.gameMode === 'superweapon_race' ? normalizeSuperweaponRaceConfig(snap.superweaponConfig) : null;
+    } else if (this.gameMode === 'superweapon_race' && !this.superweaponConfig) {
+      this.superweaponConfig = normalizeSuperweaponRaceConfig(null);
+    } else if (this.gameMode !== 'superweapon_race') {
+      this.superweaponConfig = null;
+    }
+    if (this.gameMode === 'superweapon_race') {
+      if (!this.doomsday) {
+        this.doomsday = new SuperweaponModeSystem(this, { skipInit: true });
+      }
+      if (snap.doomsday) {
+        this.doomsday.applyNet(snap.doomsday);
+      }
+    } else {
+      this.doomsday = null;
     }
 
     // 1. Sync team state & stats
