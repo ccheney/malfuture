@@ -59,6 +59,8 @@ interface WorkerMessageInput {
   action?: string;
   slotId?: unknown;
   payload?: SavePayloadLike;
+  jsonBytes?: Uint8Array | ArrayBufferLike;
+  metaInput?: SavePayloadLike;
   includeEmpty?: unknown;
   replayId?: unknown;
   bytes?: Uint8Array | ArrayBufferLike;
@@ -363,31 +365,20 @@ async function cleanStaleTempFiles(dirHandle: OpfsDirectoryHandle): Promise<numb
 async function pruneOldAutoReplays(excludeReplayId?: string): Promise<number> {
   try {
     const replaysDir = await getSubDir(REPLAYS_DIR);
-    let tmpRemoved = 0;
     const byId = new Map<string, number>();
+    const tmpRemovals: Array<Promise<boolean>> = [];
+    const metaReads: Array<{ replayId: string; name: string }> = [];
 
     for await (const [name] of replaysDir.entries()) {
       if (name.endsWith('.tmp') || name.endsWith('.tmp.gz')) {
-        if (await removeFileIfExists(replaysDir, name).catch(() => false)) {
-          tmpRemoved++;
-        }
+        tmpRemovals.push(removeFileIfExists(replaysDir, name).catch(() => false));
         continue;
       }
       if (name.endsWith('.meta.json')) {
         const replayId = name.slice(0, -'.meta.json'.length);
         if (replayId === excludeReplayId) continue;
         if (!replayId.startsWith('auto-') && !replayId.startsWith('replay-')) continue;
-        const raw = await readFileBytes(replaysDir, name);
-        let savedAt = 0;
-        if (raw) {
-          try {
-            const meta = JSON.parse(new TextDecoder().decode(raw)) as { savedAt?: unknown };
-            savedAt = Number(meta?.savedAt) || 0;
-          } catch {
-            savedAt = 0;
-          }
-        }
-        byId.set(replayId, savedAt);
+        metaReads.push({ replayId, name });
       } else if (name.endsWith('.malfreplay')) {
         const replayId = name.slice(0, -'.malfreplay'.length);
         if (replayId === excludeReplayId) continue;
@@ -398,16 +389,49 @@ async function pruneOldAutoReplays(excludeReplayId?: string): Promise<number> {
       }
     }
 
+    const decoder = new TextDecoder();
+    const [tmpResults, metaResults] = await Promise.all([
+      Promise.all(tmpRemovals),
+      Promise.all(
+        metaReads.map(async ({ replayId, name }) => {
+          const raw = await readFileBytes(replaysDir, name).catch(() => null);
+          let savedAt = 0;
+          if (raw) {
+            try {
+              const meta = JSON.parse(decoder.decode(raw)) as { savedAt?: unknown };
+              savedAt = Number(meta?.savedAt) || 0;
+            } catch {
+              savedAt = 0;
+            }
+          }
+          return { replayId, savedAt };
+        })
+      ),
+    ]);
+    let tmpRemoved = 0;
+    for (let i = 0; i < tmpResults.length; i++) {
+      if (tmpResults[i]) tmpRemoved++;
+    }
+    for (let i = 0; i < metaResults.length; i++) {
+      byId.set(metaResults[i].replayId, metaResults[i].savedAt);
+    }
+
     const candidates = Array.from(byId.entries(), ([replayId, savedAt]) => ({ replayId, savedAt }));
     const toRemove = selectReplaysToPrune(candidates, excludeReplayId, 3);
+    const removeResults = await Promise.all(
+      toRemove.map(async (id) => {
+        const [r1, r2, r3, r4] = await Promise.all([
+          removeFileIfExists(replaysDir, `${id}.malfreplay`).catch(() => false),
+          removeFileIfExists(replaysDir, `${id}.meta.json`).catch(() => false),
+          removeFileIfExists(replaysDir, `${id}.tmp.gz`).catch(() => false),
+          removeFileIfExists(replaysDir, `${id}.tmp`).catch(() => false),
+        ]);
+        return r1 || r2 || r3 || r4;
+      })
+    );
     let removed = 0;
-    for (let i = 0; i < toRemove.length; i++) {
-      const id = toRemove[i];
-      const r1 = await removeFileIfExists(replaysDir, `${id}.malfreplay`).catch(() => false);
-      const r2 = await removeFileIfExists(replaysDir, `${id}.meta.json`).catch(() => false);
-      const r3 = await removeFileIfExists(replaysDir, `${id}.tmp.gz`).catch(() => false);
-      const r4 = await removeFileIfExists(replaysDir, `${id}.tmp`).catch(() => false);
-      if (r1 || r2 || r3 || r4) removed++;
+    for (let i = 0; i < removeResults.length; i++) {
+      if (removeResults[i]) removed++;
     }
     return removed + tmpRemoved;
   } catch {
@@ -415,12 +439,31 @@ async function pruneOldAutoReplays(excludeReplayId?: string): Promise<number> {
   }
 }
 
-async function handleSaveSlot(slotIdRaw: unknown, payload: SavePayloadLike | undefined) {
+async function handleSaveSlot(
+  slotIdRaw: unknown,
+  payload: SavePayloadLike | undefined,
+  jsonBytesInput?: Uint8Array | ArrayBufferLike,
+  metaInput?: SavePayloadLike
+) {
   const slotId = sanitizeSlotId(slotIdRaw);
   const savesDir = await getSubDir(SAVES_DIR);
-  const json = JSON.stringify(payload);
-  const { bytes, compressed, uncompressedBytes } = await gzipString(json);
-  const meta = buildSlotMeta(slotId, payload, bytes.byteLength, uncompressedBytes, compressed);
+  let bytes: Uint8Array<ArrayBuffer>;
+  let compressed: boolean;
+  let uncompressedBytes: number;
+  if (jsonBytesInput) {
+    const rawBytes = toArrayBufferUint8Array(jsonBytesInput);
+    uncompressedBytes = rawBytes.byteLength;
+    const gz = await gzipBytes(rawBytes);
+    bytes = gz.bytes;
+    compressed = gz.compressed;
+  } else {
+    const json = JSON.stringify(payload);
+    const gz = await gzipString(json);
+    bytes = gz.bytes;
+    compressed = gz.compressed;
+    uncompressedBytes = gz.uncompressedBytes;
+  }
+  const meta = buildSlotMeta(slotId, metaInput ?? payload, bytes.byteLength, uncompressedBytes, compressed);
   const metaBytes = new TextEncoder().encode(JSON.stringify(meta));
 
   const finalName = `${slotId}.json.gz`;
@@ -656,7 +699,7 @@ async function dispatchWorkerMessage(msg: WorkerMessageInput) {
       return { ok: true, estimate };
     }
     case 'saveSlot':
-      return handleSaveSlot(msg.slotId, msg.payload);
+      return handleSaveSlot(msg.slotId, msg.payload, msg.jsonBytes, msg.metaInput);
     case 'loadSlot':
       return handleLoadSlot(msg.slotId);
     case 'hasSlot':
@@ -690,7 +733,15 @@ if (isWorkerScope) {
     const id = msg.id;
     try {
       const res = await dispatchWorkerMessage(msg);
-      self.postMessage({ id, ...res });
+      const transfer: Transferable[] = [];
+      const resBytes = (res as { bytes?: unknown }).bytes;
+      if (resBytes instanceof Uint8Array && resBytes.buffer instanceof ArrayBuffer) {
+        transfer.push(resBytes.buffer);
+      }
+      (self as unknown as { postMessage: (msg: unknown, transfer?: Transferable[]) => void }).postMessage(
+        { id, ...res },
+        transfer
+      );
     } catch (err) {
       const info = getErrorInfo(err);
       self.postMessage({

@@ -660,7 +660,8 @@ export const harvesterMethods = {
     }
 
     if (u.state === SALVAGER_STATE.MOVE_TO_SCRAP) {
-      const field = (this.scrapFields || []).find((sf) => sf && sf.id === u.targetScrapId && sf.amount > 0);
+      const candField = u.targetScrapId != null ? this.scrapFieldById.get(u.targetScrapId) : undefined;
+      const field = candField && candField.amount > 0 ? candField : undefined;
       if (!field) {
         u.targetScrapId = null;
         if (!this._advanceWaypointOrPatrol(u)) {

@@ -28,6 +28,7 @@ import type {
 import { createTeamState } from './economy.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.js';
+import { PROP_HASH_CELL, propBucketKey } from './propsAndCraters.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 
 interface SavedTeamState {
@@ -479,6 +480,25 @@ const keyframeObjectCopies = new WeakMap<object, WeakMap<object, object>>();
 function keyframeTransientFields(sim: Simulation): Array<[string, Record<string, unknown>, string]> {
   const out: Array<[string, Record<string, unknown>, string]> = [];
   const s = sim as unknown as Record<string, unknown>;
+  for (const k of [
+    '_unitGridCells',
+    '_unitGridGroundCells',
+    '_unitGridAirCells',
+    '_unitGridDirtyCells',
+    '_bldGridCells',
+    '_bldGridDirtyCells',
+    '_propHash',
+    '_infSourcesCache',
+    '_exitApronGrid',
+    '_strTargetCache',
+    '_repairDroneTargetCounts',
+    '_onlineTrainersBuf',
+    '_aoeUnitsPool',
+    '_aoeBuildingsPool',
+    '_yardCounts',
+  ]) {
+    if (s[k] && typeof s[k] === 'object') out.push([`sim.${k}`, s, k]);
+  }
   const cs = s.crystalSim as Record<string, unknown> | null | undefined;
   if (cs && typeof cs === 'object') {
     for (const k of [
@@ -714,6 +734,69 @@ export const serializationMethods = {
     // The ambient-city unit mask is cleared through a module-level dirty list that belongs to the
     // timeline that ran last; make the next update clear the whole mask instead.
     delete self._ambientMaskSimRef;
+
+    // Reset and rebuild transient spatial hashes and caches skipped by captureKeyframe.
+    if (Array.isArray(this._unitGridCells)) {
+      for (let i = 0; i < this._unitGridCells.length; i++) {
+        this._unitGridCells[i].length = 0;
+        this._unitGridGroundCells[i].length = 0;
+        this._unitGridAirCells[i].length = 0;
+      }
+      this._unitGridDirtyCells.length = 0;
+    }
+    this._unitGridBuiltTick = -1;
+    this._rebuildUnitSpatialGrid();
+
+    if (Array.isArray(this._bldGridCells)) {
+      for (let i = 0; i < this._bldGridCells.length; i++) {
+        this._bldGridCells[i].length = 0;
+      }
+      this._bldGridDirtyCells.length = 0;
+    }
+    this._bldSpatialBuiltVer = -1;
+    this._bldSpatialBuiltLen = -1;
+    this._ensureBuildingSpatialGrid();
+
+    if (this._propHash instanceof Map) {
+      this._propHash.clear();
+      for (let i = 0; i < this.destructibleProps.length; i++) {
+        const p = this.destructibleProps[i];
+        if (!p) continue;
+        const hx = Math.floor(p.x / PROP_HASH_CELL);
+        const hz = Math.floor(p.z / PROP_HASH_CELL);
+        const key = propBucketKey(hx, hz);
+        let bucket = this._propHash.get(key);
+        if (!bucket) {
+          bucket = [];
+          this._propHash.set(key, bucket);
+        }
+        bucket.push(p);
+      }
+    }
+
+    if (Array.isArray(this._infSourcesCache)) {
+      this._infSourcesCache.fill(undefined);
+    }
+    this._exitApronBuiltVer = -1;
+    this._exitApronBuiltLen = -1;
+    this._strTargetCache?.clear();
+    this._repairDroneTargetCounts?.clear();
+    this._aoeUnitsPoolDepth = 0;
+    this._aoeBuildingsPoolDepth = 0;
+    for (let i = 0; i < (this._aoeUnitsPool?.length || 0); i++) this._aoeUnitsPool[i].length = 0;
+    for (let i = 0; i < (this._aoeBuildingsPool?.length || 0); i++) this._aoeBuildingsPool[i].length = 0;
+    this._ensureCrystalObstructGrid();
+    for (const sys of [
+      this.relics,
+      this.caches,
+      this.worldMechanics,
+      this.disasters,
+      this.sleepers,
+      this.hazards,
+      this.strategy,
+    ]) {
+      (sys as { markNetDirty?: () => void } | null | undefined)?.markNetDirty?.();
+    }
 
     // Render caches compare these counters by value; move every one past both timelines.
     const bump = Math.max(prevVersion, readVersionMax(collectVersionHolders(this))) + 1;

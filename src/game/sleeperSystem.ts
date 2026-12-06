@@ -157,12 +157,18 @@ export class SleeperSystem {
   sim: SleeperSimLike;
   sleepers: SleeperEntry[];
   nextSleeperId: number;
+  _netVer: number;
 
   constructor(sim: SleeperSimLike) {
     this.sim = sim;
     this.sleepers = [];
     this.nextSleeperId = 1;
+    this._netVer = 1;
     this._initExistingBuildings();
+  }
+
+  markNetDirty(): void {
+    this._netVer++;
   }
 
   _initExistingBuildings(): void {
@@ -307,6 +313,7 @@ export class SleeperSystem {
     };
 
     this.sleepers.push(sleeper);
+    this._netVer++;
     if (building.kind === 'building' || building.type === 'sleeper') {
       const rec = building as Record<string, unknown>;
       rec.stealthed = sleeper.stealthed;
@@ -335,6 +342,7 @@ export class SleeperSystem {
         count++;
       }
     }
+    if (count > 0) this._netVer++;
     return count;
   }
 
@@ -515,6 +523,7 @@ export class SleeperSystem {
     s.revealTimer = SLEEPER_SPRUNG_REVEAL_TIME;
     s.exposedTimer = Math.max(s.exposedTimer || 0, SLEEPER_SPRUNG_REVEAL_TIME);
     s.sprungTimer = 0;
+    this._netVer++;
 
     const sim = this.sim;
     let hitCount = 0;
@@ -559,7 +568,10 @@ export class SleeperSystem {
       }
 
       if (s.buildingId !== null) {
-        const b = buildings.find((item) => item && item.id === s.buildingId);
+        const simBldById = (sim as { buildingById?: Map<number, BuildingState> } | null)?.buildingById;
+        const b = simBldById
+          ? simBldById.get(s.buildingId)
+          : buildings.find((item) => item && item.id === s.buildingId);
         if (b) {
           b.stealthed = false;
           b.sleeperState = 'sprung';
@@ -627,13 +639,27 @@ export class SleeperSystem {
       const s = this.sleepers[i];
       if (!s) {
         this.sleepers.splice(i, 1);
+        this._netVer++;
         continue;
       }
+
+      const prevX = s.x;
+      const prevY = s.y;
+      const prevZ = s.z;
+      const prevTeam = s.team;
+      const prevState = s.state;
+      const prevStealthed = s.stealthed;
+      const prevGrace = s.graceTimer;
+      const prevBattery = s.battery;
+      const prevExposed = s.exposedTimer;
+      const prevReveal = s.revealTimer;
+      const prevAmbush = s.ambushShotsRemaining;
 
       if (s.buildingId !== null) {
         const b = bldById.get(s.buildingId);
         if (!b || b.hp <= 0) {
           this.sleepers.splice(i, 1);
+          this._netVer++;
           continue;
         }
         s.x = b.x;
@@ -729,6 +755,22 @@ export class SleeperSystem {
           s.ambushShotsRemaining = b.ambushShotsRemaining ?? s.ambushShotsRemaining ?? 0;
         }
       }
+
+      if (
+        s.x !== prevX ||
+        s.y !== prevY ||
+        s.z !== prevZ ||
+        s.team !== prevTeam ||
+        s.state !== prevState ||
+        s.stealthed !== prevStealthed ||
+        s.graceTimer !== prevGrace ||
+        s.battery !== prevBattery ||
+        s.exposedTimer !== prevExposed ||
+        s.revealTimer !== prevReveal ||
+        s.ambushShotsRemaining !== prevAmbush
+      ) {
+        this._netVer++;
+      }
     }
   }
 
@@ -807,24 +849,32 @@ export class SleeperSystem {
       typeof data.nextSleeperId === 'number' && Number.isFinite(data.nextSleeperId) ? data.nextSleeperId : 1;
     this.sleepers = Array.isArray(data.sleepers) ? data.sleepers.map((s) => ({ ...s })) : [];
     const buildings = this.sim?.buildings || [];
+    const simBldById = (this.sim as { buildingById?: Map<number, BuildingState> } | null)?.buildingById;
     for (let i = 0; i < this.sleepers.length; i++) {
       const s = this.sleepers[i];
       if (s.buildingId === null) continue;
-      const b = buildings.find((item) => item && item.id === s.buildingId);
+      const b = simBldById ? simBldById.get(s.buildingId) : buildings.find((item) => item && item.id === s.buildingId);
       if (b) {
         b.sleeperState = s.state;
         b.stealthed = s.stealthed && s.exposedTimer <= 0;
         if (s.ambushShotsRemaining !== undefined) b.ambushShotsRemaining = s.ambushShotsRemaining;
       }
     }
+    this._netVer++;
     return true;
   }
 
   packNet(): { sleepers: SleeperNetRow[] } {
     const r1 = (n: number) => Math.round((n || 0) * 10) / 10;
+    const simBldById = (this.sim as { buildingById?: Map<number, BuildingState> } | null)?.buildingById;
     return {
       sleepers: this.sleepers.map((s) => {
-        const b = s.buildingId !== null ? this.sim?.buildings?.find((item) => item && item.id === s.buildingId) : null;
+        const b =
+          s.buildingId !== null
+            ? simBldById
+              ? simBldById.get(s.buildingId)
+              : this.sim?.buildings?.find((item) => item && item.id === s.buildingId)
+            : null;
         return [
           s.id,
           s.buildingId,
@@ -839,7 +889,7 @@ export class SleeperSystem {
           r1(s.exposedTimer),
           r1(s.revealTimer),
           b?.ambushShotsRemaining ?? s.ambushShotsRemaining ?? 0,
-        ];
+        ] as SleeperNetRow;
       }),
     };
   }
@@ -849,6 +899,7 @@ export class SleeperSystem {
     if (Array.isArray(data.sleepers)) {
       const byId = new Map(this.sleepers.map((s) => [s.id, s]));
       const buildings = this.sim?.buildings || [];
+      const simBldById = (this.sim as { buildingById?: Map<number, BuildingState> } | null)?.buildingById;
       this.sleepers = data.sleepers.map((row) => {
         const prev = byId.get(row[0]) || {
           triggerRadius: SLEEPER_TRIGGER_RADIUS,
@@ -877,7 +928,9 @@ export class SleeperSystem {
           ambushShotsRemaining: row[12] ?? prev.ambushShotsRemaining ?? 0,
         };
         if (next.buildingId !== null) {
-          const b = buildings.find((item) => item && item.id === next.buildingId);
+          const b = simBldById
+            ? simBldById.get(next.buildingId)
+            : buildings.find((item) => item && item.id === next.buildingId);
           if (b) {
             b.sleeperState = next.state;
             b.stealthed = next.stealthed && next.exposedTimer <= 0;
@@ -887,6 +940,7 @@ export class SleeperSystem {
         return next;
       });
     }
+    this._netVer++;
     return true;
   }
 }

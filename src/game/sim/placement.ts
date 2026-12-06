@@ -131,26 +131,42 @@ export const placementMethods = {
   _rebuildInfluenceField(this: Simulation): void {
     const field = this.influenceField;
     const sources = this.getInfluenceSources(this.localTeam ?? 0);
+    field.fill(0);
     if (sources.length === 0) {
-      field.fill(0);
       this.influenceDirty = true;
       return;
     }
     const sCount = sources.length;
-    for (let tz = 0; tz < MAP_SIZE; tz++) {
-      const cz = tz + 0.5;
-      const rowOff = tz * MAP_SIZE;
-      for (let tx = 0; tx < MAP_SIZE; tx++) {
-        const cx = tx + 0.5;
-        let minSd = Infinity;
-        for (let s = 0; s < sCount; s++) {
-          const src = sources[s];
-          const sd = Math.hypot(cx - src.tx, cz - src.tz) - src.radiusTiles;
-          if (sd < minSd) minSd = sd;
+    for (let s = 0; s < sCount; s++) {
+      const src = sources[s];
+      const r = src.radiusTiles;
+      const outerR = r + 2;
+      const outerR2 = outerR * outerR;
+      const innerR = r - 2;
+      const innerR2 = innerR >= 0 ? innerR * innerR : -1;
+      const minTx = clamp(Math.floor(src.tx - outerR - 0.5), 0, MAP_SIZE - 1);
+      const maxTx = clamp(Math.ceil(src.tx + outerR - 0.5), 0, MAP_SIZE - 1);
+      const minTz = clamp(Math.floor(src.tz - outerR - 0.5), 0, MAP_SIZE - 1);
+      const maxTz = clamp(Math.ceil(src.tz + outerR - 0.5), 0, MAP_SIZE - 1);
+      for (let tz = minTz; tz <= maxTz; tz++) {
+        const dz = tz + 0.5 - src.tz;
+        const dz2 = dz * dz;
+        const rowOff = tz * MAP_SIZE;
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          const dx = tx + 0.5 - src.tx;
+          const d2 = dx * dx + dz2;
+          if (d2 >= outerR2) continue;
+          const idx = rowOff + tx;
+          if (field[idx] === 255) continue;
+          if (d2 <= innerR2) {
+            field[idx] = 255;
+          } else {
+            // Smooth linear ramp over +/- 2.0 tiles: 0 outside, 128 exact border, 255 deep inside
+            const sd = Math.sqrt(d2) - r;
+            const val = Math.round(clamp(0.5 - sd * 0.25, 0, 1) * 255);
+            if (val > field[idx]) field[idx] = val;
+          }
         }
-        // Smooth linear ramp over +/- 2.0 tiles: 0 outside, 128 exact border, 255 deep inside
-        const norm = clamp(0.5 - minSd * 0.25, 0, 1);
-        field[rowOff + tx] = Math.round(norm * 255);
       }
     }
     this.influenceDirty = true;

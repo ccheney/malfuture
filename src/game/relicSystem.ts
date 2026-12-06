@@ -297,6 +297,7 @@ export class RelicSystem {
     number,
     { coreCount: number; faction: string; dropBunkerCooldown: number; value: RelicTeamBonusesFull }
   >;
+  _netVer: number;
 
   constructor(sim: RelicSimLike) {
     this.sim = sim;
@@ -313,7 +314,12 @@ export class RelicSystem {
     };
     this._revealAnnounced = false;
     this._teamBonusCache = new Map();
+    this._netVer = 1;
     this._initInitialRelics();
+  }
+
+  markNetDirty(): void {
+    this._netVer++;
   }
 
   _initInitialRelics(): void {
@@ -403,6 +409,7 @@ export class RelicSystem {
       lastAlertTime: -999,
     };
     this.relics.push(relic);
+    this._netVer++;
     if (relic.exposed && sim?._simInitialized) {
       this._emitAudio('relic_alert', { x: relic.x, z: relic.z, relicId: relic.id });
       sim.pushAlertPing?.('relic', relic.x, relic.z, 'SINGULARITY CORE DETECTED', 'relic_detected');
@@ -472,6 +479,7 @@ export class RelicSystem {
     bestRelic.y = unit.y;
     bestRelic.z = unit.z;
     bestRelic.exposed = true;
+    this._netVer++;
 
     this._applyCarrierModifiers(unit, bestRelic);
 
@@ -533,6 +541,7 @@ export class RelicSystem {
     relic.z = dropPos.z;
     relic.cooldown = reason === 'manual' ? 2.5 : 0.75;
     relic.exposed = true;
+    this._netVer++;
 
     this._triggerDropShockwave(relic.x, relic.y, relic.z, prevTeam, unitId);
     this._emitPopup('CORE DROPPED!', relic.x, relic.z, prevTeam >= 0 ? prevTeam : 0, '#ff9c38');
@@ -648,7 +657,9 @@ export class RelicSystem {
     relic.y = building.y ?? getGroundY(this.sim, building.x, building.z);
     relic.z = building.z;
     relic.exposed = true;
+    this._netVer++;
     relic.cooldown = 0;
+    this._netVer++;
 
     const total = this.getTeamCoreCount(unit.team);
     this._emitPopup(`CORE SOCKETED (${total}/${MAX_VAULT_CORES})`, building.x, building.z, unit.team, '#3ef7ff');
@@ -698,6 +709,7 @@ export class RelicSystem {
     }
 
     if (released.length > 0) {
+      this._netVer++;
       this._emitPopup(
         reason === 'heist' ? 'CORES EJECTED!' : 'CORE RELEASED!',
         building.x ?? released[0].x,
@@ -754,6 +766,7 @@ export class RelicSystem {
       }
       stolenOrEjected.push(r);
     }
+    this._netVer++;
 
     building.empTimer = Math.max(building.empTimer || 0, 4.0);
     this.sim?.pushEffect?.({
@@ -860,6 +873,7 @@ export class RelicSystem {
 
     const pos = findSafeDropSpot(this.sim, wx, wz, 8);
     this.dropBunkerCooldowns[team] = DROP_BUNKER_COOLDOWN;
+    this._netVer++;
 
     const spawned: unknown[] = [];
     if (typeof this.sim?.spawnUnit === 'function') {
@@ -965,9 +979,15 @@ export class RelicSystem {
   }
 
   _updateAscendance(dt: number): void {
+    const prevActive = this.ascendance.active;
+    const prevTeam = this.ascendance.team;
+    const prevAlliance = this.ascendance.alliance;
+    const prevTime = Math.round((this.ascendance.timeLeft || 0) * 10);
+    const prevCores = this.ascendance.totalCores;
     const sim = this.sim;
     if (!sim || sim.gameOver || sim.mutators?.relicVictory === false) {
       this.ascendance.active = false;
+      if (prevActive) this._netVer++;
       return;
     }
 
@@ -980,6 +1000,7 @@ export class RelicSystem {
       this.ascendance.team = -1;
       this.ascendance.alliance = -1;
       this.ascendance.timeLeft = this.ascendance.duration;
+      if (prevActive || prevCores !== totalCores) this._netVer++;
       return;
     }
 
@@ -1007,6 +1028,7 @@ export class RelicSystem {
       this.ascendance.team = -1;
       this.ascendance.alliance = -1;
       this.ascendance.timeLeft = this.ascendance.duration;
+      if (prevActive || prevCores !== totalCores) this._netVer++;
       return;
     }
 
@@ -1019,6 +1041,15 @@ export class RelicSystem {
       this._emitAudio('relic_alert', { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5, team: firstTeam, ascendance: true });
     } else {
       this.ascendance.timeLeft = Math.max(0, this.ascendance.timeLeft - dt);
+    }
+    if (
+      prevActive !== this.ascendance.active ||
+      prevTeam !== this.ascendance.team ||
+      prevAlliance !== this.ascendance.alliance ||
+      prevCores !== this.ascendance.totalCores ||
+      prevTime !== Math.round((this.ascendance.timeLeft || 0) * 10)
+    ) {
+      this._netVer++;
     }
     if (this.ascendance.timeLeft <= 0) {
       const lt = sim.localTeam ?? 0;
@@ -1040,9 +1071,11 @@ export class RelicSystem {
     if (!this.sim || dt <= 0) return;
 
     // Tick Ironbloom Drop-Bunker cooldowns
+    let dirty = false;
     for (const k in this.dropBunkerCooldowns) {
       if (this.dropBunkerCooldowns[k] > 0) {
         this.dropBunkerCooldowns[k] = Math.max(0, this.dropBunkerCooldowns[k] - dt);
+        dirty = true;
       }
     }
 
@@ -1064,10 +1097,14 @@ export class RelicSystem {
     for (let i = 0; i < this.relics.length; i++) {
       const r = this.relics[i];
       r.phase = (r.phase + dt * 1.8) % (Math.PI * 2);
-      if (r.cooldown > 0) r.cooldown = Math.max(0, r.cooldown - dt);
+      if (r.cooldown > 0) {
+        r.cooldown = Math.max(0, r.cooldown - dt);
+        dirty = true;
+      }
 
       if (!r.exposed && (this.sim.time || 0) >= (r.revealAt ?? RELIC_REVEAL_TIME)) {
         r.exposed = true;
+        dirty = true;
         if (!this._revealAnnounced) {
           this._revealAnnounced = true;
           this._emitAudio('relic_detected', { x: r.x, z: r.z, relicId: r.id });
@@ -1081,11 +1118,15 @@ export class RelicSystem {
           this.dropFromCarrier(carrier || { id: r.carrierId, x: r.x, z: r.z, team: r.carrierTeam }, 'killed');
           continue;
         }
-        r.x = carrier.x;
-        r.y = carrier.y ?? getGroundY(this.sim, carrier.x, carrier.z);
-        r.z = carrier.z;
-        r.carrierTeam = carrier.team;
-        r.exposed = true;
+        const ny = carrier.y ?? getGroundY(this.sim, carrier.x, carrier.z);
+        if (r.x !== carrier.x || r.z !== carrier.z || r.y !== ny || r.carrierTeam !== carrier.team || !r.exposed) {
+          r.x = carrier.x;
+          r.y = ny;
+          r.z = carrier.z;
+          r.carrierTeam = carrier.team;
+          r.exposed = true;
+          dirty = true;
+        }
 
         // Check return to own Yard or Resonance Lab
         if (this.getTeamCoreCount(carrier.team) < MAX_VAULT_CORES) {
@@ -1105,10 +1146,14 @@ export class RelicSystem {
         if (!b || b.hp <= 0) {
           this.releaseFromBuilding({ id: r.socketBuildingId, x: r.x, z: r.z, team: r.socketTeam }, 'destroyed');
         } else {
-          r.x = b.x;
-          r.y = b.y ?? getGroundY(this.sim, b.x, b.z);
-          r.z = b.z;
-          r.socketTeam = b.team;
+          const ny = b.y ?? getGroundY(this.sim, b.x, b.z);
+          if (r.x !== b.x || r.z !== b.z || r.y !== ny || r.socketTeam !== b.team) {
+            r.x = b.x;
+            r.y = ny;
+            r.z = b.z;
+            r.socketTeam = b.team;
+            dirty = true;
+          }
         }
       } else if (r.cooldown <= 0) {
         // Sapper (+35% priority radius) checked before general ground units
@@ -1184,6 +1229,7 @@ export class RelicSystem {
       }
     }
 
+    if (dirty) this._netVer++;
     this._updateAscendance(dt);
   }
 
@@ -1268,6 +1314,7 @@ export class RelicSystem {
         if (carrier) this._applyCarrierModifiers(carrier, r);
       }
     }
+    this._netVer++;
     return true;
   }
 
@@ -1375,6 +1422,7 @@ export class RelicSystem {
     if (data.dropBunkerCooldowns) {
       this.dropBunkerCooldowns = { ...data.dropBunkerCooldowns };
     }
+    this._netVer++;
     return true;
   }
 }

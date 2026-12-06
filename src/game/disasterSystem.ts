@@ -341,10 +341,12 @@ export class DisasterSystem {
   _acidPopupCooldown: number;
   _wreckSmokeTimer: number;
   _seepBaseHeight: number;
+  _netVer: number;
 
   constructor(sim: DisasterSimLike) {
     this.sim = sim;
     this.rng = new SeededRNG(((sim?.seed ?? 1337) ^ 0x517cc1b7) >>> 0);
+    this._netVer = 1;
 
     this.mode = this._resolveMode();
     this.ionStormBias = this._resolveIonStormBias();
@@ -680,12 +682,15 @@ export class DisasterSystem {
     }
 
     if (resolved === DISASTER_TYPES.ORBITAL_CRASH) {
+      this._netVer++;
       return this._startOrbitalCrash(opts);
     }
     if (resolved === DISASTER_TYPES.ION_STORM) {
+      this._netVer++;
       return this._startIonStorm(opts);
     }
     if (resolved === DISASTER_TYPES.ACID_SURGE) {
+      this._netVer++;
       return this._startAcidSurge(opts);
     }
     return null;
@@ -1735,6 +1740,7 @@ export class DisasterSystem {
     this.activeDisaster = null;
     this.skyTint = 'none';
     this.skyTintIntensity = 0;
+    this._netVer++;
   }
 
   /**
@@ -1753,6 +1759,7 @@ export class DisasterSystem {
         this.cinematic.active = false;
         this.cinematic = null;
       }
+      this._netVer++;
     }
 
     // Sync mutator mode if lobby/settings changed
@@ -1760,9 +1767,13 @@ export class DisasterSystem {
     if (currentMode !== this.mode) {
       this.mode = currentMode;
       this.nextDisasterTimer = this._rollNextDelay(true);
+      this._netVer++;
     }
 
     // Update transient lightning bolts & shockwave domes
+    if (this.lightningBolts.length > 0 || this.shockwaves.length > 0) {
+      this._netVer++;
+    }
     for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
       const bolt = this.lightningBolts[i];
       bolt.life -= dt;
@@ -1804,6 +1815,7 @@ export class DisasterSystem {
     // Advance active disaster
     const d = this.activeDisaster;
     if (d) {
+      this._netVer++;
       d.elapsed += dt;
       d.timeLeft = Math.max(0, d.timeLeft - dt);
 
@@ -2202,7 +2214,12 @@ export class DisasterSystem {
     if (this.ionStormActive) {
       this._applyIonStormEntityModifiers();
     }
+    this._netVer++;
     return true;
+  }
+
+  markNetDirty(): void {
+    this._netVer++;
   }
 
   packNet() {
@@ -2318,6 +2335,7 @@ export class DisasterSystem {
       cs.voltaicSpreadMult = this.ionStormActive ? 2.0 : 1.0;
       cs.hyperBloomMult = this.acidSurgeActive ? 2.4 : 1.0;
     }
+    this._netVer++;
     return true;
   }
 }

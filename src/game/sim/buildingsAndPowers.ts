@@ -562,7 +562,8 @@ export const buildingsAndPowersMethods = {
   },
 
   toggleBuildingPower(this: Simulation, team: number, buildingId: number): boolean {
-    const b = this.buildings.find((item) => item.id === buildingId && item.team === team && item.hp > 0);
+    const cand = this.buildingById.get(buildingId);
+    const b = cand && cand.team === team && cand.hp > 0 ? cand : undefined;
     if (!b) return false;
     b.poweredOff = !b.poweredOff;
     this._influenceVersion = (this._influenceVersion || 0) + 1;
@@ -638,27 +639,46 @@ export const buildingsAndPowersMethods = {
 
       const killedSwarms = this._interceptProjectilesInRadius(gx, gz, radius + 2.0, team);
 
-      for (let i = this.units.length - 1; i >= 0; i--) {
-        const u = this.units[i];
-        if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
-        const d = Math.hypot(u.x - gx, u.z - gz);
-        if (d <= radius + (u.radius || 0.5)) {
-          u.empTimer = Math.max(u.empTimer || 0, empDur);
-          const falloff = 1.0 - 0.35 * clamp(d / radius, 0, 1);
-          const mult = u.flying ? 2.2 : u.category === 'droid' ? 1.5 : 1.0;
-          this.damageUnit(u, baseDmg * mult * falloff, launcher);
+      const matchedUnits = this._acquireAoeUnitsBuf();
+      try {
+        this._querySpatialUnits(gx, gz, radius + 2.5, true, matchedUnits);
+        for (let i = 0; i < matchedUnits.length; i++) {
+          const u = matchedUnits[i];
+          if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
+          const lim = radius + (u.radius || 0.5);
+          const dx = u.x - gx;
+          const dz = u.z - gz;
+          if (dx * dx + dz * dz <= lim * lim) {
+            const d = Math.hypot(dx, dz);
+            u.empTimer = Math.max(u.empTimer || 0, empDur);
+            const falloff = 1.0 - 0.35 * clamp(d / radius, 0, 1);
+            const mult = u.flying ? 2.2 : u.category === 'droid' ? 1.5 : 1.0;
+            this.damageUnit(u, baseDmg * mult * falloff, launcher);
+          }
         }
+      } finally {
+        this._releaseAoeUnitsBuf(matchedUnits);
       }
-      for (let i = this.buildings.length - 1; i >= 0; i--) {
-        const b = this.buildings[i];
-        if (!b || b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
-        const bRadius = Math.max(b.w, b.h) * 0.8;
-        const d = Math.hypot(b.x - gx, b.z - gz);
-        if (d <= radius + bRadius) {
-          b.empTimer = Math.max(b.empTimer || 0, empDur * 0.8);
-          const falloff = 1.0 - 0.35 * clamp(d / (radius + bRadius), 0, 1);
-          this.damageBuilding(b, baseDmg * 0.55 * falloff, launcher);
+
+      const matchedBuildings = this._acquireAoeBuildingsBuf();
+      try {
+        this._querySpatialBuildings(gx, gz, radius + 5.0, matchedBuildings);
+        for (let i = 0; i < matchedBuildings.length; i++) {
+          const b = matchedBuildings[i];
+          if (!b || b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
+          const bRadius = Math.max(b.w, b.h) * 0.8;
+          const lim = radius + bRadius;
+          const dx = b.x - gx;
+          const dz = b.z - gz;
+          if (dx * dx + dz * dz <= lim * lim) {
+            const d = Math.hypot(dx, dz);
+            b.empTimer = Math.max(b.empTimer || 0, empDur * 0.8);
+            const falloff = 1.0 - 0.35 * clamp(d / lim, 0, 1);
+            this.damageBuilding(b, baseDmg * 0.55 * falloff, launcher);
+          }
         }
+      } finally {
+        this._releaseAoeBuildingsBuf(matchedBuildings);
       }
 
       this.pushEffect({
@@ -759,24 +779,43 @@ export const buildingsAndPowersMethods = {
       this._alertCivilians(gx, gz, 26);
 
       // 420 AoE damage (r = 7.5) to enemy units & buildings
-      for (let i = this.units.length - 1; i >= 0; i--) {
-        const u = this.units[i];
-        if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
-        const d = Math.hypot(u.x - gx, u.z - gz);
-        if (d <= radius + (u.radius || 0.5)) {
-          const falloff = 1.0 - 0.35 * clamp(d / radius, 0, 1);
-          this.damageUnit(u, baseDmg * falloff, launcher);
+      const matchedUnits = this._acquireAoeUnitsBuf();
+      try {
+        this._querySpatialUnits(gx, gz, radius + 2.5, true, matchedUnits);
+        for (let i = 0; i < matchedUnits.length; i++) {
+          const u = matchedUnits[i];
+          if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
+          const lim = radius + (u.radius || 0.5);
+          const dx = u.x - gx;
+          const dz = u.z - gz;
+          if (dx * dx + dz * dz <= lim * lim) {
+            const d = Math.hypot(dx, dz);
+            const falloff = 1.0 - 0.35 * clamp(d / radius, 0, 1);
+            this.damageUnit(u, baseDmg * falloff, launcher);
+          }
         }
+      } finally {
+        this._releaseAoeUnitsBuf(matchedUnits);
       }
-      for (let i = this.buildings.length - 1; i >= 0; i--) {
-        const b = this.buildings[i];
-        if (!b || b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
-        const bRadius = Math.max(b.w, b.h) * 0.8;
-        const d = Math.hypot(b.x - gx, b.z - gz);
-        if (d <= radius + bRadius) {
-          const falloff = 1.0 - 0.35 * clamp(d / (radius + bRadius), 0, 1);
-          this.damageBuilding(b, baseDmg * falloff, launcher, { projectile: 'catalyst' });
+
+      const matchedBuildings = this._acquireAoeBuildingsBuf();
+      try {
+        this._querySpatialBuildings(gx, gz, radius + 5.0, matchedBuildings);
+        for (let i = 0; i < matchedBuildings.length; i++) {
+          const b = matchedBuildings[i];
+          if (!b || b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
+          const bRadius = Math.max(b.w, b.h) * 0.8;
+          const lim = radius + bRadius;
+          const dx = b.x - gx;
+          const dz = b.z - gz;
+          if (dx * dx + dz * dz <= lim * lim) {
+            const d = Math.hypot(dx, dz);
+            const falloff = 1.0 - 0.35 * clamp(d / lim, 0, 1);
+            this.damageBuilding(b, baseDmg * falloff, launcher, { projectile: 'catalyst' });
+          }
         }
+      } finally {
+        this._releaseAoeBuildingsBuf(matchedBuildings);
       }
 
       // Detonate existing Voltaic crystals inside strike radius
@@ -802,6 +841,7 @@ export const buildingsAndPowersMethods = {
 
       // Seed fresh volatile Voltaic crystals around impact
       let seeded = 0;
+      this._ensureCrystalObstructGrid();
       const obstructGrid = this.crystalObstructGrid || (this.pathfinder ? this.pathfinder.propGrid : null);
       for (let dz = -2; dz <= 2 && seeded < 6; dz++) {
         for (let dx = -2; dx <= 2 && seeded < 6; dx++) {
@@ -1060,9 +1100,9 @@ export const buildingsAndPowersMethods = {
         for (let rIdx = sat.launchingRockets.length - 1; rIdx >= 0; rIdx--) {
           const r = sat.launchingRockets[rIdx];
           r.age += dt;
-          const pad = this.buildings.find(
-            (item) => item && item.id === r.buildingId && item.type === 'launchpad' && item.team === t && item.hp > 0
-          );
+          const candPad = r.buildingId != null ? this.buildingById.get(r.buildingId) : undefined;
+          const pad =
+            candPad && candPad.type === 'launchpad' && candPad.team === t && candPad.hp > 0 ? candPad : undefined;
           const padAlive = Boolean(pad);
           const { catchCarriageY, catchArmClose, events, completed, aborted } = updateStarshipMissionKinematics(
             r,
@@ -1444,7 +1484,11 @@ export const buildingsAndPowersMethods = {
   },
 
   _updateBuildings(this: Simulation, dt: number): void {
-    const yardCounts = new Int32Array(this.teams.length);
+    if (!this._yardCounts || this._yardCounts.length < this.teams.length) {
+      this._yardCounts = new Int32Array(this.teams.length);
+    }
+    const yardCounts = this._yardCounts;
+    yardCounts.fill(0, 0, this.teams.length);
     for (let yi = 0; yi < this.buildings.length; yi++) {
       const yb = this.buildings[yi];
       if (yb && yb.type === 'yard' && yb.hp > 0 && (yb.buildProgress ?? 1.0) >= 1.0 && !yb.poweredOff && !yb.packing) {

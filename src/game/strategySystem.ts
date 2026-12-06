@@ -737,9 +737,11 @@ export class StrategySystem {
   _levSyncLen: number;
   _domeSyncTick: number;
   _domeSyncLen: number;
+  _netVer: number;
 
   constructor(sim: StrategySimLike) {
     this.sim = sim;
+    this._netVer = 1;
     this.logisticsDrones = [];
     this._nextDroneId = 1;
 
@@ -1013,6 +1015,7 @@ export class StrategySystem {
       const to = d.toId !== null ? bldById.get(d.toId) : undefined;
       if (!from || !to || from.team !== d.team || to.team !== d.team) {
         this.logisticsDrones.splice(i, 1);
+        this._netVer++;
         continue;
       }
       const dist = Math.max(4.0, Math.hypot(to.x - from.x, to.z - from.z));
@@ -1035,6 +1038,7 @@ export class StrategySystem {
       d.z = lerp(curFrom.z, curTo.z, d.t);
       d.y = Math.max(curFrom.y || 0, curTo.y || 0) + arcY;
       d.yaw = Math.atan2(curTo.x - curFrom.x, curTo.z - curFrom.z);
+      this._netVer++;
     }
 
     // Spawn drones up to target count per team
@@ -1063,6 +1067,7 @@ export class StrategySystem {
           yaw: Math.atan2(to.x - from.x, to.z - from.z),
           cargoType: current % 2 === 0 ? 'alloy' : 'ammo',
         });
+        this._netVer++;
         current++;
       }
     }
@@ -1128,7 +1133,9 @@ export class StrategySystem {
           rechargeDelay: 0,
         };
         this.shieldDomes.set(b.id, dome);
+        this._netVer++;
       } else {
+        if (dome.team !== b.team || dome.maxShieldHp !== maxPool) this._netVer++;
         dome.team = b.team;
         dome.maxShieldHp = maxPool;
         dome.shieldHp = Math.min(maxPool, dome.shieldHp);
@@ -1144,6 +1151,7 @@ export class StrategySystem {
       }
       if (dome.rechargeDelay <= 0 && remDt > 0 && online && dome.shieldHp < dome.maxShieldHp) {
         dome.shieldHp = Math.min(dome.maxShieldHp, dome.shieldHp + AEGIS_RECHARGE_RATE * shieldMult * remDt);
+        this._netVer++;
       }
 
       b.shieldHp = dome.shieldHp;
@@ -1154,6 +1162,7 @@ export class StrategySystem {
     for (const id of this.shieldDomes.keys()) {
       if (!aliveDomeIds.has(id)) {
         this.shieldDomes.delete(id);
+        this._netVer++;
       }
     }
   }
@@ -1203,6 +1212,7 @@ export class StrategySystem {
     bestDome.shieldHp -= absorbed;
     bestDome.rechargeDelay = AEGIS_RECHARGE_DELAY;
     bestBuilding.shieldHp = bestDome.shieldHp;
+    this._netVer++;
 
     return {
       absorbed,
@@ -1256,6 +1266,7 @@ export class StrategySystem {
     state.cooldownTimer = def.cooldown;
     this.directives[team] = state;
     this._directiveCache.delete(team);
+    this._netVer++;
 
     this.sim?.recalculateEconomy?.();
     this._emitAudio('directive_activated', { team, edictId: def.id });
@@ -1322,10 +1333,12 @@ export class StrategySystem {
   // 5. Dynamic Black-Market Exchange
   // -------------------------------------------------------------------------
   _recomputeMarketPrice(): number {
+    const prev = this.marketPrice;
     const wave = Math.sin(this.marketTime * 0.045) * 55 + Math.cos(this.marketTime * 0.019) * 30;
     this.marketPrice = Math.round(
       clamp(MARKET_BASE_PRICE + wave + this.marketDemand, MARKET_MIN_PRICE, MARKET_MAX_PRICE)
     );
+    if (this.marketPrice !== prev) this._netVer++;
     return this.marketPrice;
   }
 
@@ -1451,6 +1464,7 @@ export class StrategySystem {
 
     this.doctrines[team] = doc.id;
     this._doctrineCache.delete(team);
+    this._netVer++;
     if (typeof this.sim?._recalcUnitStats === 'function' && Array.isArray(this.sim?.units)) {
       for (let i = 0; i < this.sim.units.length; i++) {
         const u = this.sim.units[i];
@@ -1530,10 +1544,13 @@ export class StrategySystem {
     let foundObj: StrategyUnitLike | StrategyWreckLike | StrategyHulkLike | null = null;
 
     const units = sim?.units || [];
+    const uMap = sim?.unitById as Map<number, StrategyUnitLike> | undefined;
     const targetUnit =
       typeof targetId === 'object' && targetId?.kind === 'unit'
         ? (targetId as unknown as StrategyUnitLike)
-        : units.find((u) => u && u.id === rawId);
+        : uMap
+          ? uMap.get(Number(rawId))
+          : units.find((u) => u && u.id === rawId);
     if (
       targetUnit &&
       targetUnit.hp > 0 &&
@@ -1581,6 +1598,7 @@ export class StrategySystem {
       x: fx,
       z: fz,
     });
+    this._netVer++;
     this._emitPopup('TOW LATCHED', rigUnit.x, rigUnit.z, rigUnit.team, '#ffc14d');
     return { ok: true, rigId: rigUnit.id, targetKind: foundKind, targetId: foundObj.id };
   }
@@ -1589,10 +1607,13 @@ export class StrategySystem {
     const sim = this.sim;
     const units = sim?.units || [];
     const buildings = sim?.buildings || [];
+    const uMap = sim?.unitById as Map<number, StrategyUnitLike> | undefined;
 
     for (let i = this.activeTows.length - 1; i >= 0; i--) {
       const tow = this.activeTows[i];
-      const rig = units.find((u) => u && u.id === tow.rigId && u.hp > 0);
+      this._netVer++;
+      const rigCand = uMap ? uMap.get(tow.rigId) : units.find((u) => u && u.id === tow.rigId);
+      const rig = rigCand && rigCand.hp > 0 ? rigCand : undefined;
       if (!rig) {
         this.activeTows.splice(i, 1);
         continue;
@@ -1600,7 +1621,8 @@ export class StrategySystem {
 
       let targetObj: { id: number; x?: number; z?: number; y?: number; [key: string]: unknown } | null = null;
       if (tow.targetKind === 'unit') {
-        targetObj = units.find((u) => u && u.id === tow.targetId && u.hp > 0) || null;
+        const tCand = uMap ? uMap.get(tow.targetId) : units.find((u) => u && u.id === tow.targetId);
+        targetObj = tCand && tCand.hp > 0 ? tCand : null;
       } else if (tow.targetKind === 'wreck') {
         targetObj = (sim?.wreckage || []).find((w) => w && w.id === tow.targetId) || null;
       } else if (tow.targetKind === 'hulk') {
@@ -1705,12 +1727,14 @@ export class StrategySystem {
           targetObj.scrapped = true;
           targetObj.salvaged = true;
           targetObj.hp = 0;
+          (sim?.disasters as { markNetDirty?: () => void } | undefined)?.markNetDirty?.();
         }
 
         this.blueprintBuffs[rig.team] = {
           timer: BLUEPRINT_BUFF_DURATION,
           damageMult: BLUEPRINT_DAMAGE_MULT,
         };
+        this._netVer++;
         rig.towingTargetId = null;
         rig.towingTargetKind = null;
         this.activeTows.splice(i, 1);
@@ -1758,6 +1782,7 @@ export class StrategySystem {
       const buff = this.blueprintBuffs[teamKey];
       if (!buff) continue;
       buff.timer = Math.max(0, buff.timer - dt);
+      this._netVer++;
       if (buff.timer <= 0) {
         delete this.blueprintBuffs[teamKey];
       }
@@ -1839,7 +1864,13 @@ export class StrategySystem {
     buildingId: number | StrategyBuildingLike
   ): false | { ok: true; buildingId: number; timer: number; armorDR: number } {
     const buildings = this.sim?.buildings || [];
-    const b = typeof buildingId === 'object' ? buildingId : buildings.find((item) => item && item.id === buildingId);
+    const bMap = this.sim?.buildingById as Map<number, StrategyBuildingLike> | undefined;
+    const b =
+      typeof buildingId === 'object'
+        ? buildingId
+        : bMap
+          ? bMap.get(buildingId)
+          : buildings.find((item) => item && item.id === buildingId);
     if (!b || b.hp <= 0 || b.team !== team || (b.buildProgress ?? 1.0) < 1.0) return false;
 
     const existing = this.lockdowns[b.id];
@@ -1851,6 +1882,7 @@ export class StrategySystem {
       cooldown: LOCKDOWN_DURATION + LOCKDOWN_COOLDOWN,
       dr: LOCKDOWN_DR,
     };
+    this._netVer++;
     b.lockedDown = true;
     b.lockdownTimer = LOCKDOWN_DURATION;
     b.lockdownArmorMult = 1.0 / (1.0 - LOCKDOWN_DR);
@@ -1892,6 +1924,7 @@ export class StrategySystem {
       timer: SABOTAGE_DURATION,
     };
     this.sapperCooldowns[sapper.id] = SABOTAGE_COOLDOWN;
+    this._netVer++;
     enemyFactory.sabotaged = true;
     enemyFactory.sabotageTimer = SABOTAGE_DURATION;
 
@@ -1941,7 +1974,13 @@ export class StrategySystem {
     buildingId: number | StrategyBuildingLike
   ): false | { ok: true; buildingId: number; stage: number; ascendanceActive: boolean } {
     const buildings = this.sim?.buildings || [];
-    const b = typeof buildingId === 'object' ? buildingId : buildings.find((item) => item && item.id === buildingId);
+    const bMap = this.sim?.buildingById as Map<number, StrategyBuildingLike> | undefined;
+    const b =
+      typeof buildingId === 'object'
+        ? buildingId
+        : bMap
+          ? bMap.get(buildingId)
+          : buildings.find((item) => item && item.id === buildingId);
     if (!b || b.type !== 'wonder' || b.hp <= 0 || b.team !== team) return false;
     if ((b.buildProgress ?? 1.0) < 1.0) return false;
 
@@ -1972,6 +2011,7 @@ export class StrategySystem {
     const nextStage = currentStage + 1;
     this.wonderStages[b.id] = nextStage;
     b.wonderStage = nextStage;
+    this._netVer++;
 
     const fac = this.sim?.teams?.[team]?.faction || 'ironbloom';
     const wonderShort = getDefShort(BUILDINGS.wonder, fac).toUpperCase();
@@ -2030,6 +2070,7 @@ export class StrategySystem {
       this.wonderVictory.alliance = alliance;
       this.wonderVictory.buildingId = building.id;
       this.wonderVictory.timeLeft = this.wonderVictory.duration;
+      this._netVer++;
       this.sim?.pushAlert?.('wonder', `${wonderName} ASCENDANCE COUNTDOWN INITIATED!`, building.x, building.z, team);
       this.sim?.pushAlertPing?.(
         'wonder',
@@ -2049,6 +2090,7 @@ export class StrategySystem {
       if (this.wonderStages[b.id] === undefined) {
         this.wonderStages[b.id] = b.wonderStage ?? 1;
         b.wonderStage = this.wonderStages[b.id];
+        this._netVer++;
       }
     }
 
@@ -2063,10 +2105,12 @@ export class StrategySystem {
       this.wonderVictory.alliance = -1;
       this.wonderVictory.buildingId = null;
       this.wonderVictory.timeLeft = this.wonderVictory.duration;
+      this._netVer++;
       return;
     }
 
     this.wonderVictory.timeLeft = Math.max(0, this.wonderVictory.timeLeft - dt);
+    this._netVer++;
     if (this.wonderVictory.timeLeft <= 0 && this.sim) {
       const lt = this.sim.localTeam ?? 0;
       this.sim.gameOver = true;
@@ -2114,6 +2158,7 @@ export class StrategySystem {
     entry.stance = normStance;
     entry.cooldown = opts.force ? 0 : DIPLOMACY_COOLDOWN;
     this.diplomacy[key] = entry;
+    this._netVer++;
 
     // `allianceTeam` stays the lobby record: the stance map alone drives isAllyTeam / isEnemyTeam,
     // so a human-to-human change never moves either team's relationship with an AI teammate.
@@ -2155,7 +2200,10 @@ export class StrategySystem {
         changed = true;
       }
     }
-    if (changed) this.sim?._rebuildDiplomacyMatrices?.();
+    if (changed) {
+      this._netVer++;
+      this.sim?._rebuildDiplomacyMatrices?.();
+    }
     return changed;
   }
 
@@ -2179,6 +2227,7 @@ export class StrategySystem {
     }
     this.bounties[targetTeam].total += amt;
     this.bounties[targetTeam].contributors[team] = (this.bounties[targetTeam].contributors[team] || 0) + amt;
+    this._netVer++;
 
     const faction = this.sim?.teams?.[team]?.faction;
     const targetFaction = this.sim?.teams?.[targetTeam]?.faction;
@@ -2206,6 +2255,7 @@ export class StrategySystem {
 
     const payout = pool.total;
     delete this.bounties[targetTeam];
+    this._netVer++;
 
     if (typeof this.sim?.depositCredits === 'function') {
       this.sim.depositCredits(killerTeam, payout, WORLD_SIZE * 0.5, WORLD_SIZE * 0.5);
@@ -2270,11 +2320,13 @@ export class StrategySystem {
     this._recomputeMarketPrice();
 
     // Update Directives
+    let dirty = false;
     for (const teamKey in this.directives) {
       const d = this.directives[teamKey];
       if (!d) continue;
       if (d.activeTimer > 0) {
         d.activeTimer = Math.max(0, d.activeTimer - dt);
+        dirty = true;
         if (d.activeTimer <= 0) {
           d.activeId = null;
           this.sim?.recalculateEconomy?.();
@@ -2282,6 +2334,7 @@ export class StrategySystem {
       }
       if (d.cooldownTimer > 0) {
         d.cooldownTimer = Math.max(0, d.cooldownTimer - dt);
+        dirty = true;
       }
     }
 
@@ -2299,6 +2352,7 @@ export class StrategySystem {
     for (const bIdKey in this.lockdowns) {
       const ld = this.lockdowns[bIdKey];
       if (!ld) continue;
+      if (ld.timer > 0 || ld.cooldown > 0) dirty = true;
       ld.timer = Math.max(0, ld.timer - dt);
       ld.cooldown = Math.max(0, ld.cooldown - dt);
       const b = getBld(Number(bIdKey));
@@ -2309,6 +2363,7 @@ export class StrategySystem {
       }
       if (ld.cooldown <= 0 && ld.timer <= 0) {
         delete this.lockdowns[bIdKey];
+        dirty = true;
       }
     }
 
@@ -2316,6 +2371,7 @@ export class StrategySystem {
     for (const bIdKey in this.sabotages) {
       const sab = this.sabotages[bIdKey];
       if (!sab) continue;
+      if (sab.timer > 0) dirty = true;
       sab.timer = Math.max(0, sab.timer - dt);
       const b = getBld(Number(bIdKey));
       if (b) {
@@ -2324,6 +2380,7 @@ export class StrategySystem {
       }
       if (sab.timer <= 0) {
         delete this.sabotages[bIdKey];
+        dirty = true;
       }
     }
     for (const uIdKey in this.sapperCooldowns) {
@@ -2336,8 +2393,10 @@ export class StrategySystem {
       const entry = this.diplomacy[k];
       if (entry && entry.cooldown > 0) {
         entry.cooldown = Math.max(0, entry.cooldown - dt);
+        dirty = true;
       }
     }
+    if (dirty) this._netVer++;
 
     this._updateLogisticsDrones(dt);
     this._syncShieldDomes(dt);
@@ -2450,7 +2509,12 @@ export class StrategySystem {
     // Saves from builds where the AI made truces come back with every AI pair at its lobby stance.
     this.resetAiStances();
     this._syncEntityMirrorFields();
+    this._netVer++;
     return true;
+  }
+
+  markNetDirty(): void {
+    this._netVer++;
   }
 
   _syncEntityMirrorFields(): void {
@@ -2696,6 +2760,7 @@ export class StrategySystem {
       }));
     }
     this._syncEntityMirrorFields();
+    this._netVer++;
     return true;
   }
 }

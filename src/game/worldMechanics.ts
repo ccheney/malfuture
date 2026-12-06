@@ -698,10 +698,12 @@ export class WorldMechanics {
   sacredVictory: SacredVictoryState;
   collapsibleChokes: CollapsibleChoke[];
   private _initiallySeveredLinkIds: Set<number>;
+  _netVer: number;
 
   constructor(sim: WorldMechanicsSimLike) {
     this.sim = sim;
     clearFogMemory(sim);
+    this._netVer = 1;
     this.techLandmarks = [];
     this.skydropCooldowns = {};
     this.maglev = {
@@ -1275,6 +1277,7 @@ export class WorldMechanics {
     target.owner = sapper.team;
     target.captureTeam = -1;
     target.captureProgress = 0;
+    this._netVer++;
     this._onLandmarkCaptured(target, sapper.team, prevOwner);
     return target;
   }
@@ -1304,6 +1307,7 @@ export class WorldMechanics {
 
     const pos = findSafeWalkableSpot(this.sim, wx, wz, 8);
     this.skydropCooldowns[team] = SKYDROP_COOLDOWN;
+    this._netVer++;
 
     const spawned: unknown[] = [];
     if (typeof this.sim?.spawnUnit === 'function') {
@@ -1346,6 +1350,7 @@ export class WorldMechanics {
 
     train.hp = isEmp ? 0 : Math.max(0, train.hp - dmg);
     train.hitFlash = 1.0;
+    this._netVer++;
 
     if (train.hp <= 0 || isEmp) {
       train.state = 'derailed';
@@ -1449,6 +1454,7 @@ export class WorldMechanics {
 
     b.state = 'destroyed';
     b.hp = 0;
+    this._netVer++;
     this._setBridgeWalkability(b, false);
     this._syncWorldGraphCrossingStates();
 
@@ -1494,6 +1500,7 @@ export class WorldMechanics {
     if (meta.instant) return this.destroyBridge(bridgeId);
     if (!Number.isFinite(dmg) || dmg <= 0) return false;
     b.hp = Math.max(0, b.hp - dmg);
+    this._netVer++;
     if (b.hp <= 0) {
       return this.destroyBridge(bridgeId);
     }
@@ -1525,6 +1532,7 @@ export class WorldMechanics {
     target.holoTeam = sapper.team;
     target.holoTimer = 45.0;
     target.holoActive = true;
+    this._netVer++;
     this._setBridgeWalkability(target, true);
     this._syncWorldGraphCrossingStates();
 
@@ -1585,6 +1593,7 @@ export class WorldMechanics {
       vetRank: unit.vetRank || 0,
       yaw: unit.yaw || 0,
     });
+    this._netVer++;
 
     // Remove unit from active field array while sheltered inside bunker
     const units = this.sim?.units;
@@ -1640,6 +1649,7 @@ export class WorldMechanics {
 
     sp.occupants.length = 0;
     sp.owner = -1;
+    this._netVer++;
     this._emitPopup('GARRISON EJECTED', sp.x, sp.z, team, '#f5c438');
     return ejected;
   }
@@ -1680,6 +1690,7 @@ export class WorldMechanics {
     if (isClearer) mult *= 1.65;
 
     sp.hp = Math.max(0, sp.hp - dmg * mult);
+    this._netVer++;
     if (sp.hp <= 0) {
       sp.destroyed = true;
       if (isClearer) {
@@ -1763,6 +1774,7 @@ export class WorldMechanics {
     c.hp = 0;
     c.debrisHp = c.debrisMaxHp || 350;
     c.clearTimer = 45.0;
+    this._netVer++;
     this._setChokeWalkability(c, true);
     this._syncWorldGraphCrossingStates();
 
@@ -1806,6 +1818,7 @@ export class WorldMechanics {
 
     c.state = 'cleared';
     c.debrisHp = 0;
+    this._netVer++;
     this._setChokeWalkability(c, false);
     this._syncWorldGraphCrossingStates();
 
@@ -1828,11 +1841,13 @@ export class WorldMechanics {
     if (this.sim?.mutators?.sceneRules === false && isNewSceneRuleItem('choke', c)) return false;
     if (c.state === 'intact') {
       c.hp = Math.max(0, c.hp - dmg);
+      this._netVer++;
       if (c.hp <= 0) return this.collapseChoke(chokeId, attacker);
       return true;
     }
     if (c.state === 'collapsed') {
       c.debrisHp = Math.max(0, c.debrisHp - dmg);
+      this._netVer++;
       if (c.debrisHp <= 0) return this.clearChoke(chokeId, attacker);
       return true;
     }
@@ -1852,6 +1867,7 @@ export class WorldMechanics {
       const k = keys[i];
       if (this.skydropCooldowns[k] > 0) {
         this.skydropCooldowns[k] = Math.max(0, this.skydropCooldowns[k] - dt);
+        this._netVer++;
       }
     }
 
@@ -2012,6 +2028,7 @@ export class WorldMechanics {
         point.captureProgress = 0;
       }
       point.captureProgress = Math.min(1, point.captureProgress + dt / captureSec);
+      this._netVer++;
       if (point.captureProgress >= 1) {
         const prev = point.owner;
         point.owner = soleTeam;
@@ -2022,6 +2039,7 @@ export class WorldMechanics {
     } else if (soleTeam === -1 && point.captureProgress > 0) {
       point.captureProgress = Math.max(0, point.captureProgress - dt * 0.25);
       if (point.captureProgress <= 0) point.captureTeam = -1;
+      this._netVer++;
     }
     return { captured: false };
   }
@@ -2067,6 +2085,7 @@ export class WorldMechanics {
         train.hp = train.maxHp;
         train.cargoRemaining = 3;
         train.speed = 6.0;
+        this._netVer++;
       }
       return;
     }
@@ -2089,9 +2108,11 @@ export class WorldMechanics {
         train.state = 'running';
         train.dockedStationId = -1;
         train.speed = 3.5;
+        this._netVer++;
       }
       return;
     }
+    this._netVer++;
 
     // Smooth deceleration when approaching a ready waystation
     const cruiseSpeed = 14.5;
@@ -2169,6 +2190,7 @@ export class WorldMechanics {
         const rem = Math.max(0, (b.holoTimer ?? 45.0) - dt);
         b.holoTimer = rem;
         b.holoActive = rem > 0;
+        this._netVer++;
         if (rem <= 0) {
           this.destroyBridge(b.id);
         }
@@ -2286,7 +2308,11 @@ export class WorldMechanics {
       }
 
       if (target) {
-        g.turretYaw = lerpAngle(g.turretYaw, Math.atan2(target.x - g.x, target.z - g.z), clamp(dt * 8.0, 0, 1));
+        const nextYaw = lerpAngle(g.turretYaw, Math.atan2(target.x - g.x, target.z - g.z), clamp(dt * 8.0, 0, 1));
+        if (nextYaw !== g.turretYaw) {
+          g.turretYaw = nextYaw;
+          this._netVer++;
+        }
         if (g.cooldown <= 0) {
           g.cooldown = cooldownBase;
           const totalDmg = droidCount * 14 + rocketCount * 24;
@@ -2328,7 +2354,10 @@ export class WorldMechanics {
     }
 
     if (!sim || sim.gameOver || sim.mutators?.sacredVictory === false || this.sacredSites.length < 3) {
-      this.sacredVictory.active = false;
+      if (this.sacredVictory.active) {
+        this.sacredVictory.active = false;
+        this._netVer++;
+      }
       return;
     }
 
@@ -2352,6 +2381,7 @@ export class WorldMechanics {
     }
 
     if (!allHeld || soleAlliance === null) {
+      if (this.sacredVictory.active) this._netVer++;
       this.sacredVictory.active = false;
       this.sacredVictory.alliance = -1;
       this.sacredVictory.team = -1;
@@ -2368,6 +2398,7 @@ export class WorldMechanics {
     } else {
       this.sacredVictory.timeLeft = Math.max(0, this.sacredVictory.timeLeft - dt);
     }
+    this._netVer++;
     if (this.sacredVictory.timeLeft <= 0) {
       const lt = sim.localTeam ?? 0;
       sim.gameOver = true;
@@ -2554,7 +2585,12 @@ export class WorldMechanics {
     }
     this._reblockClosedCrossings();
     this._syncWorldGraphCrossingStates();
+    this._netVer++;
     return true;
+  }
+
+  markNetDirty(): void {
+    this._netVer++;
   }
 
   /**
@@ -2791,6 +2827,7 @@ export class WorldMechanics {
       this._reblockClosedCrossings();
       this._syncWorldGraphCrossingStates();
     }
+    this._netVer++;
     return true;
   }
 }

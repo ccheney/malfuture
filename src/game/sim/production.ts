@@ -16,9 +16,41 @@ import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.j
 import type { CommandFailure } from '../types.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 
+const PRODUCTION_LANES: ReadonlyArray<readonly [string, string]> = [
+  ['droid', 'droidbay'],
+  ['vehicle', 'factory'],
+  ['vehicle', 'helipad'],
+];
+
 export const productionMethods = {
-  getOnlineTrainers(this: Simulation, team: number, trainerType: string): SimBuildingState[] {
-    const out: SimBuildingState[] = [];
+  _collectOnlineTrainers(
+    this: Simulation,
+    team: number,
+    trainerType: string,
+    out: SimBuildingState[],
+    skipSabotaged = false
+  ): SimBuildingState[] {
+    out.length = 0;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const b = this.buildings[i];
+      if (
+        b &&
+        b.team === team &&
+        b.hp > 0 &&
+        (b.buildProgress ?? 1.0) >= 1.0 &&
+        !b.poweredOff &&
+        !b.packing &&
+        b.type === trainerType &&
+        (!skipSabotaged || !this.strategy?.isBuildingSabotaged?.(b))
+      ) {
+        out.push(b);
+      }
+    }
+    return out;
+  },
+
+  _countOnlineTrainers(this: Simulation, team: number, trainerType: string): number {
+    let count = 0;
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
       if (
@@ -30,10 +62,14 @@ export const productionMethods = {
         !b.packing &&
         b.type === trainerType
       ) {
-        out.push(b);
+        count++;
       }
     }
-    return out;
+    return count;
+  },
+
+  getOnlineTrainers(this: Simulation, team: number, trainerType: string): SimBuildingState[] {
+    return this._collectOnlineTrainers(team, trainerType, [], false);
   },
 
   canQueueProduction(this: Simulation, team: number, category: string, type: string): boolean {
@@ -82,7 +118,7 @@ export const productionMethods = {
     const def = UNITS[type];
     if (!def || def.category !== category) return { code: 'UNKNOWN_TYPE' };
     const trainerType = def.trainer || (category === 'droid' ? 'droidbay' : 'factory');
-    const trainerCount = Math.max(1, this.getOnlineTrainers(team, trainerType).length);
+    const trainerCount = Math.max(1, this._countOnlineTrainers(team, trainerType));
     const maxQueue = Math.min(30, 5 * trainerCount);
     let laneCount = 0;
     const catQueue = ts.queues[category] || [];
@@ -521,13 +557,8 @@ export const productionMethods = {
 
       // Per-trainer-lane independent queues: multiple buildings multiply speed & spawn round-robin
       if (!ts._trainerRoundRobin) ts._trainerRoundRobin = {};
-      const lanes: Array<[string, string]> = [
-        ['droid', 'droidbay'],
-        ['vehicle', 'factory'],
-        ['vehicle', 'helipad'],
-      ];
-      for (let li = 0; li < lanes.length; li++) {
-        const [cat, trainerType] = lanes[li];
+      for (let li = 0; li < PRODUCTION_LANES.length; li++) {
+        const [cat, trainerType] = PRODUCTION_LANES[li];
         const q = ts.queues[cat];
         if (!q || q.length === 0) continue;
 
@@ -542,9 +573,7 @@ export const productionMethods = {
         }
         if (activeIdx < 0) continue;
 
-        const trainers = this.getOnlineTrainers(t, trainerType).filter(
-          (tr) => !this.strategy?.isBuildingSabotaged?.(tr)
-        );
+        const trainers = this._collectOnlineTrainers(t, trainerType, this._onlineTrainersBuf, true);
         if (trainers.length === 0) continue;
 
         let trainerSpeed = 0;
@@ -736,6 +765,22 @@ export const productionMethods = {
 
     this.units.push(unit);
     this.unitById.set(unit.id, unit);
+    if (this._unitGridBuiltTick === this.tick) {
+      unit._simIdx = this.units.length - 1;
+      const invCell = 1.0 / this._unitGridCellSize;
+      const dim = this._unitGridDim;
+      const maxC = dim - 1;
+      const cx = clamp(Math.floor(unit.x * invCell) || 0, 0, maxC);
+      const cz = clamp(Math.floor(unit.z * invCell) || 0, 0, maxC);
+      const cIdx = cz * dim + cx;
+      const cell = this._unitGridCells?.[cIdx];
+      if (cell) {
+        if (cell.length === 0) this._unitGridDirtyCells.push(cIdx);
+        cell.push(unit);
+        if (unit.flying) this._unitGridAirCells[cIdx].push(unit);
+        else this._unitGridGroundCells[cIdx].push(unit);
+      }
+    }
     this.stats[team].unitsBuilt++;
     return unit;
   },

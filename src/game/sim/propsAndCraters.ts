@@ -221,7 +221,8 @@ export const propsAndCratersMethods = {
 
     let assigned = false;
     for (let i = 0; i < ids.length; i++) {
-      const u = this.units.find((item) => item.id === ids[i] && item.hp > 0);
+      const cand = this.unitById.get(ids[i]);
+      const u = cand && cand.hp > 0 ? cand : undefined;
       if (!u || !u.weapon) continue;
       u.waypoints = [];
       u.patrolPoints = [];
@@ -398,6 +399,13 @@ export const propsAndCratersMethods = {
         }
       }
     }
+    this._crystalObstructDirty = false;
+  },
+
+  _ensureCrystalObstructGrid(this: Simulation): void {
+    if (this._crystalObstructDirty) {
+      this._rebuildCrystalObstructGrid();
+    }
   },
 
   _scrubObstructedCrystals(this: Simulation): void {
@@ -440,6 +448,7 @@ export const propsAndCratersMethods = {
     if (this.map.walkGrid[idx] !== 1) return false;
     if (this.pathfinder?.buildingGrid?.[idx]) return false;
     if (this.pathfinder?.propGrid?.[idx]) return false;
+    this._ensureCrystalObstructGrid();
     if (this.crystalObstructGrid?.[idx]) return false;
     return true;
   },
@@ -506,7 +515,7 @@ export const propsAndCratersMethods = {
     prop.hp = 0;
     prop.collapseProgress = 0;
     this._collapsingProps.push(prop);
-    this._rebuildCrystalObstructGrid();
+    this._crystalObstructDirty = true;
     this.propsVersion++;
     this._recordNetEvent({ k: 'prop', propId: prop.propId });
 
@@ -790,38 +799,55 @@ export const propsAndCratersMethods = {
     const attackerTeam = attacker?.team;
     this._collateralDepth++;
     try {
-      for (let i = this.units.length - 1; i >= 0; i--) {
-        const u = this.units[i];
-        if (!u || u.hp <= 0 || u.id === excludeId) continue;
-        if (enemiesOnly && attackerTeam !== undefined && !this.isEnemyTeam(attackerTeam, u.team)) continue;
-        if (u.flying && empDuration <= 0) continue;
-        const effR = radius + (u.radius || 0.5);
-        const d = Math.hypot(u.x - wx, u.z - wz);
-        if (d <= effR) {
-          const falloff = 1.0 - 0.5 * clamp(d / effR, 0, 1);
-          if (empDuration > 0) {
-            u.empTimer = Math.max(u.empTimer || 0, empDuration);
-          }
-          if (damage > 0) {
-            this.damageUnit(u, damage * falloff, attacker);
+      const matchedUnits = this._acquireAoeUnitsBuf();
+      try {
+        this._querySpatialUnits(wx, wz, radius + 2.5, empDuration > 0, matchedUnits);
+        for (let i = 0; i < matchedUnits.length; i++) {
+          const u = matchedUnits[i];
+          if (!u || u.hp <= 0 || u.id === excludeId) continue;
+          if (enemiesOnly && attackerTeam !== undefined && !this.isEnemyTeam(attackerTeam, u.team)) continue;
+          if (u.flying && empDuration <= 0) continue;
+          const effR = radius + (u.radius || 0.5);
+          const dx = u.x - wx;
+          const dz = u.z - wz;
+          if (dx * dx + dz * dz <= effR * effR) {
+            const d = Math.hypot(dx, dz);
+            const falloff = 1.0 - 0.5 * clamp(d / effR, 0, 1);
+            if (empDuration > 0) {
+              u.empTimer = Math.max(u.empTimer || 0, empDuration);
+            }
+            if (damage > 0) {
+              this.damageUnit(u, damage * falloff, attacker);
+            }
           }
         }
+      } finally {
+        this._releaseAoeUnitsBuf(matchedUnits);
       }
-      for (let i = this.buildings.length - 1; i >= 0; i--) {
-        const b = this.buildings[i];
-        if (!b || b.hp <= 0 || b.id === excludeId) continue;
-        if (enemiesOnly && attackerTeam !== undefined && !this.isEnemyTeam(attackerTeam, b.team)) continue;
-        const effR = radius + Math.max(b.w, b.h) * 0.8;
-        const d = Math.hypot(b.x - wx, b.z - wz);
-        if (d <= effR) {
-          const falloff = 1.0 - 0.5 * clamp(d / effR, 0, 1);
-          if (empDuration > 0) {
-            b.empTimer = Math.max(b.empTimer || 0, empDuration * 0.8);
-          }
-          if (damage > 0) {
-            this.damageBuilding(b, damage * 0.75 * falloff, attacker);
+
+      const matchedBuildings = this._acquireAoeBuildingsBuf();
+      try {
+        this._querySpatialBuildings(wx, wz, radius + 5.0, matchedBuildings);
+        for (let i = 0; i < matchedBuildings.length; i++) {
+          const b = matchedBuildings[i];
+          if (!b || b.hp <= 0 || b.id === excludeId) continue;
+          if (enemiesOnly && attackerTeam !== undefined && !this.isEnemyTeam(attackerTeam, b.team)) continue;
+          const effR = radius + Math.max(b.w, b.h) * 0.8;
+          const dx = b.x - wx;
+          const dz = b.z - wz;
+          if (dx * dx + dz * dz <= effR * effR) {
+            const d = Math.hypot(dx, dz);
+            const falloff = 1.0 - 0.5 * clamp(d / effR, 0, 1);
+            if (empDuration > 0) {
+              b.empTimer = Math.max(b.empTimer || 0, empDuration * 0.8);
+            }
+            if (damage > 0) {
+              this.damageBuilding(b, damage * 0.75 * falloff, attacker);
+            }
           }
         }
+      } finally {
+        this._releaseAoeBuildingsBuf(matchedBuildings);
       }
       this._damageGroundTrafficInRadius(wx, wz, radius + 0.8, damage);
     } finally {

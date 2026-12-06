@@ -244,6 +244,7 @@ export class CacheVaultSystem {
   dropTimer: number;
   _hasActiveOvershield: boolean;
   _fallbackRng: SeededRNG;
+  _netVer: number;
 
   constructor(sim: CacheVaultSimLike) {
     this.sim = sim;
@@ -256,7 +257,12 @@ export class CacheVaultSystem {
     this.nextNeutralId = 1;
     this.dropTimer = ORBITAL_POD_INTERVAL;
     this._hasActiveOvershield = false;
+    this._netVer = 1;
     this._initInitialCachesAndVaults();
+  }
+
+  markNetDirty(): void {
+    this._netVer++;
   }
 
   _getMode(): string {
@@ -372,6 +378,7 @@ export class CacheVaultSystem {
       phase: rngRange(this._rng(), 0, Math.PI * 2, this._fallbackRng),
     };
     this.caches.push(cache);
+    this._netVer++;
     return cache;
   }
 
@@ -513,6 +520,7 @@ export class CacheVaultSystem {
       crackedByTeam: -1,
     };
     this.vaults.push(vault);
+    this._netVer++;
     return vault;
   }
 
@@ -522,6 +530,7 @@ export class CacheVaultSystem {
     if (!ent) return false;
     ent.hp = Math.max(0, ent.hp - dmg);
     ent.hitFlash = 1.0;
+    this._netVer++;
 
     if (ent.hp <= 0) {
       this.sim?.pushEffect?.({
@@ -588,6 +597,7 @@ export class CacheVaultSystem {
     const anyAlive = this.neutralEntities.some((e) => e.vaultId === vaultId && e.hp > 0);
     if (!anyAlive) {
       v.unlocked = true;
+      this._netVer++;
       this._emitPopup('VAULT UNLOCKED!', v.x, v.z, this.sim?.localTeam ?? 0, '#ffd94a');
     }
   }
@@ -801,6 +811,7 @@ export class CacheVaultSystem {
     const team = unit.team;
     vault.cracked = true;
     vault.crackedByTeam = team;
+    this._netVer++;
 
     let granted = false;
     if (vault.rewardType === 'relic' && sim?.relics && sim.mutators?.relics !== false) {
@@ -918,12 +929,17 @@ export class CacheVaultSystem {
           e.y = getGroundY(sim, e.x, e.z);
           e.yaw = lerpAngle(e.yaw || 0, Math.atan2(dx, dz), clamp(dt * 5.0, 0, 1));
           e.turretYaw = e.yaw;
+          this._netVer++;
         }
       }
 
       if (target) {
         const aimYaw = Math.atan2(target.x - e.x, target.z - e.z);
-        e.turretYaw = lerpAngle(e.turretYaw, aimYaw, clamp(dt * 7.5, 0, 1));
+        const nextYaw = lerpAngle(e.turretYaw, aimYaw, clamp(dt * 7.5, 0, 1));
+        if (nextYaw !== e.turretYaw) {
+          e.turretYaw = nextYaw;
+          this._netVer++;
+        }
         if ((e.cooldown || 0) <= 0) {
           e.cooldown = e.fireCooldown || 1.0;
           sim?.pushEffect?.({
@@ -980,10 +996,14 @@ export class CacheVaultSystem {
 
     // 2. Periodic Orbital Drop-Pods (~110s)
     if (mode !== 'off') {
+      const prevTimerR1 = Math.round((this.dropTimer || 0) * 10);
       this.dropTimer -= dt;
       if (this.dropTimer <= 0) {
         this.dropTimer = ORBITAL_POD_INTERVAL;
         this.spawnOrbitalDropPod();
+      }
+      if (prevTimerR1 !== Math.round((this.dropTimer || 0) * 10)) {
+        this._netVer++;
       }
     }
 
@@ -998,13 +1018,18 @@ export class CacheVaultSystem {
       const c = this.caches[i];
       if (c.collected) {
         this.caches.splice(i, 1);
+        this._netVer++;
         continue;
       }
       c.phase = (c.phase + dt * 2.0) % (Math.PI * 2);
-      if (c.dropAnim > 0) c.dropAnim = Math.max(0, c.dropAnim - dt * 1.5);
+      if (c.dropAnim > 0) {
+        c.dropAnim = Math.max(0, c.dropAnim - dt * 1.5);
+        this._netVer++;
+      }
 
       if (c.armed) {
         c.fuseTimer -= dt;
+        this._netVer++;
         if (c.fuseTimer <= 0) {
           this._detonateVoltaicDecoy(c);
           this.caches.splice(i, 1);
@@ -1049,6 +1074,7 @@ export class CacheVaultSystem {
         }
       }
       if (triggerUnit) {
+        this._netVer++;
         if (c.kind === 'voltaic_decoy') {
           c.armed = true;
           c.fuseTimer = 1.5;
@@ -1159,6 +1185,7 @@ export class CacheVaultSystem {
     this._hasActiveOvershield = Boolean(
       this.sim?.units?.some((u) => u && u.hp > 0 && ((u.overshieldTimer as number) || 0) > 0)
     );
+    this._netVer++;
     return true;
   }
 
@@ -1293,6 +1320,7 @@ export class CacheVaultSystem {
         return e;
       });
     }
+    this._netVer++;
     return true;
   }
 }
