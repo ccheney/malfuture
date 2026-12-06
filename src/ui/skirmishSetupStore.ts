@@ -9,10 +9,19 @@
  * and a typed seed stays as typed. Every field is checked on load and a bad one is dropped, so the lobby
  * keeps its own default for it. UI-layer module, Node-safe; nothing on the simulation path imports it.
  */
-import { AI_DIFFICULTIES, FACTIONS, MAPS, PROCEDURAL_OPTIONS, normalizeSiegeConfig } from '../game/config.js';
-import type { SiegeConfig } from '../game/types.js';
+import {
+  AI_DIFFICULTIES,
+  FACTIONS,
+  MAPS,
+  PROCEDURAL_OPTIONS,
+  normalizeSiegeConfig,
+  normalizeSuperweaponRaceConfig,
+} from '../game/config.js';
+import type { SiegeConfig, SuperweaponRaceConfig } from '../game/types.js';
 import { TEAM_COLORS } from '../assets/palette.js';
 import { EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
+
+export const normalizeSuperweaponConfig = normalizeSuperweaponRaceConfig;
 
 export const SKIRMISH_SETUP_STORAGE_KEY = 'postflesh.skirmishSetup.v1';
 export const SKIRMISH_SETUP_VERSION = 1;
@@ -42,8 +51,9 @@ export interface SkirmishSetupProcedural {
 
 export interface SkirmishSetupRecord {
   version: number;
-  gameMode?: 'skirmish' | 'siege_protocol';
+  gameMode?: 'skirmish' | 'siege_protocol' | 'superweapon_race';
   siegeConfig?: SiegeConfig;
+  superweaponConfig?: SuperweaponRaceConfig;
   includeSkirmishMaps?: boolean;
   /** A preset map id or `'procedural'`. */
   mapId?: string;
@@ -58,6 +68,7 @@ export interface SkirmishSetupRecord {
 export interface SkirmishLobbyLike {
   gameMode?: string;
   siegeConfig?: Partial<SiegeConfig>;
+  superweaponConfig?: Partial<SuperweaponRaceConfig>;
   includeSkirmishMaps?: boolean;
   mapId?: string;
   procedural?: {
@@ -171,6 +182,7 @@ export function normalizeSkirmishSetup(raw: unknown): SkirmishSetupRecord | null
   if (!isRecord(raw) || raw.version !== SKIRMISH_SETUP_VERSION) return null;
   const record: SkirmishSetupRecord = { version: SKIRMISH_SETUP_VERSION, slots: [] };
   const isSiege = raw.gameMode === 'siege_protocol';
+  const isDoomsday = raw.gameMode === 'superweapon_race';
   if (isSiege) {
     record.gameMode = 'siege_protocol';
     if (isRecord(raw.siegeConfig)) {
@@ -178,6 +190,13 @@ export function normalizeSkirmishSetup(raw: unknown): SkirmishSetupRecord | null
     }
     if (typeof raw.includeSkirmishMaps === 'boolean') {
       record.includeSkirmishMaps = raw.includeSkirmishMaps;
+    }
+  } else if (isDoomsday) {
+    record.gameMode = 'superweapon_race';
+    if (isRecord(raw.superweaponConfig)) {
+      record.superweaponConfig = normalizeSuperweaponRaceConfig(
+        raw.superweaponConfig as Partial<SuperweaponRaceConfig>
+      );
     }
   } else if (raw.gameMode === 'skirmish') {
     record.gameMode = 'skirmish';
@@ -219,10 +238,12 @@ export function captureSkirmishSetup(lobby: SkirmishLobbyLike, playerCount: numb
   const proc = lobby.procedural || {};
   const isProc = Boolean(proc.enabled || lobby.mapId === 'procedural');
   const isSiege = lobby.gameMode === 'siege_protocol';
+  const isDoomsday = lobby.gameMode === 'superweapon_race';
   const raw: Record<string, unknown> = {
     version: SKIRMISH_SETUP_VERSION,
-    ...(isSiege ? { gameMode: 'siege_protocol' } : {}),
+    ...(isSiege ? { gameMode: 'siege_protocol' } : isDoomsday ? { gameMode: 'superweapon_race' } : {}),
     ...(isSiege && lobby.siegeConfig ? { siegeConfig: lobby.siegeConfig } : {}),
+    ...(isDoomsday && lobby.superweaponConfig ? { superweaponConfig: lobby.superweaponConfig } : {}),
     ...(isSiege && typeof lobby.includeSkirmishMaps === 'boolean'
       ? { includeSkirmishMaps: lobby.includeSkirmishMaps }
       : {}),
@@ -307,6 +328,7 @@ export function skirmishSetupToOptions(record: SkirmishSetupRecord): Record<stri
   const opts: Record<string, unknown> = {};
   if (record.gameMode) opts.gameMode = record.gameMode;
   if (record.siegeConfig) opts.siegeConfig = { ...record.siegeConfig };
+  if (record.superweaponConfig) opts.superweaponConfig = { ...record.superweaponConfig };
   if (typeof record.includeSkirmishMaps === 'boolean') opts.includeSkirmishMaps = record.includeSkirmishMaps;
   if (record.gameMode === 'siege_protocol' && record.players) opts.siegePlayers = record.players;
   if (record.mapId) opts.mapId = record.mapId;

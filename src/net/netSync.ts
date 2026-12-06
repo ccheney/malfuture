@@ -33,8 +33,9 @@ import {
   type NetSnapshot,
   type SiegeConfig,
   type SimulationLike,
+  type SuperweaponRaceConfig,
 } from '../game/types.js';
-import { normalizeGameModeId, normalizeSiegeConfig } from '../game/config.js';
+import { normalizeGameModeId, normalizeSiegeConfig, normalizeSuperweaponRaceConfig } from '../game/config.js';
 import { resolveMapSeed } from '../game/map/constants.js';
 import { MATCH_INTRO_DURATION_SEC } from '../engine/introTimeline.js';
 import { versionMismatchError, versionRefusalMessage } from '../game/versionRefusal.js';
@@ -250,6 +251,7 @@ export interface LobbyState {
   startingCredits: number;
   gameMode: GameModeId;
   siegeConfig: SiegeConfig | null;
+  superweaponConfig?: SuperweaponRaceConfig | null;
   isSpectatorHost?: boolean;
   hostName?: string;
   slots: LobbySlot[];
@@ -277,6 +279,7 @@ export interface LobbyInitInput {
   startingCredits?: number;
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
+  superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   playerCount?: number;
   isSpectatorHost?: boolean;
   slots?: LobbySlotInput[];
@@ -289,6 +292,7 @@ export interface LobbyConfigPatch {
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
+  superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   playerCount?: number;
   isSpectatorHost?: boolean;
 }
@@ -394,6 +398,7 @@ export interface MatchConfigInput {
   startingCredits?: number;
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
+  superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
   [key: string]: unknown;
@@ -405,6 +410,7 @@ export interface ResolvedMatchConfig {
   map: string;
   gameMode: GameModeId;
   siegeConfig: SiegeConfig | null;
+  superweaponConfig?: SuperweaponRaceConfig | null;
   procedural: LobbyProceduralConfig;
   startingCredits: number;
   mutators: LobbyMutators;
@@ -1186,6 +1192,8 @@ export class NetSession {
     const mapId = initial.mapId || initial.map || (procedural.enabled ? 'procedural' : 'rustbasin');
     const gameMode = normalizeGameModeId(initial.gameMode);
     const siegeConfig = gameMode === 'siege_protocol' ? normalizeSiegeConfig(initial.siegeConfig) : null;
+    const superweaponConfig =
+      gameMode === 'superweapon_race' ? normalizeSuperweaponRaceConfig(initial.superweaponConfig) : null;
     const desiredCount = Math.max(
       2,
       Math.min(
@@ -1242,6 +1250,7 @@ export class NetSession {
       startingCredits: Number(initial.startingCredits) || 3000,
       gameMode,
       siegeConfig,
+      superweaponConfig,
       isSpectatorHost: spectatorHost,
       hostName: this.callsign,
       slots,
@@ -1343,7 +1352,7 @@ export class NetSession {
         ...patch.mutators,
       });
     }
-    if (patch.gameMode !== undefined || patch.siegeConfig !== undefined) {
+    if (patch.gameMode !== undefined || patch.siegeConfig !== undefined || patch.superweaponConfig !== undefined) {
       const prevMode = normalizeGameModeId(this.lobbyState.gameMode);
       const nextMode = patch.gameMode !== undefined ? normalizeGameModeId(patch.gameMode) : prevMode;
       this.lobbyState.gameMode = nextMode;
@@ -1352,6 +1361,7 @@ export class NetSession {
           ...(this.lobbyState.siegeConfig || {}),
           ...(patch.siegeConfig && typeof patch.siegeConfig === 'object' ? patch.siegeConfig : {}),
         });
+        this.lobbyState.superweaponConfig = null;
         if (prevMode !== 'siege_protocol') {
           for (const s of this.lobbyState.slots) {
             s.allianceTeam = 1;
@@ -1359,6 +1369,19 @@ export class NetSession {
         }
       } else {
         this.lobbyState.siegeConfig = null;
+        if (prevMode === 'siege_protocol') {
+          for (const s of this.lobbyState.slots) {
+            s.allianceTeam = s.slotIndex + 1;
+          }
+        }
+        if (nextMode === 'superweapon_race') {
+          this.lobbyState.superweaponConfig = normalizeSuperweaponRaceConfig({
+            ...(this.lobbyState.superweaponConfig || {}),
+            ...(patch.superweaponConfig && typeof patch.superweaponConfig === 'object' ? patch.superweaponConfig : {}),
+          });
+        } else {
+          this.lobbyState.superweaponConfig = null;
+        }
       }
     }
 
@@ -1630,6 +1653,15 @@ export class NetSession {
             ...(baseConfig.siegeConfig && typeof baseConfig.siegeConfig === 'object' ? baseConfig.siegeConfig : {}),
           })
         : null;
+    const superweaponConfig =
+      gameMode === 'superweapon_race'
+        ? normalizeSuperweaponRaceConfig({
+            ...(this.lobbyState.superweaponConfig || {}),
+            ...(baseConfig.superweaponConfig && typeof baseConfig.superweaponConfig === 'object'
+              ? baseConfig.superweaponConfig
+              : {}),
+          })
+        : null;
     const mapId = baseConfig.mapId || baseConfig.map || this.lobbyState.mapId || 'rustbasin';
     const isProc = Boolean(
       baseConfig.procedural?.enabled || this.lobbyState.procedural?.enabled || mapId === 'procedural'
@@ -1704,6 +1736,7 @@ export class NetSession {
       map: mapId,
       gameMode,
       siegeConfig,
+      superweaponConfig,
       procedural: makeDefaultProcedural({
         ...this.lobbyState.procedural,
         ...(baseConfig.procedural || {}),
@@ -2660,6 +2693,10 @@ export class NetSession {
         this.lobbyState.gameMode = normalizeGameModeId(this.lobbyState.gameMode);
         this.lobbyState.siegeConfig =
           this.lobbyState.gameMode === 'siege_protocol' ? normalizeSiegeConfig(this.lobbyState.siegeConfig) : null;
+        this.lobbyState.superweaponConfig =
+          this.lobbyState.gameMode === 'superweapon_race'
+            ? normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig)
+            : null;
         this._peerToSlot.clear();
         let mySlot = -1;
         for (const s of this.lobbyState.slots || []) {
@@ -2694,6 +2731,10 @@ export class NetSession {
           incomingCfg.gameMode = normalizeGameModeId(incomingCfg.gameMode);
           incomingCfg.siegeConfig =
             incomingCfg.gameMode === 'siege_protocol' ? normalizeSiegeConfig(incomingCfg.siegeConfig) : null;
+          incomingCfg.superweaponConfig =
+            incomingCfg.gameMode === 'superweapon_race'
+              ? normalizeSuperweaponRaceConfig(incomingCfg.superweaponConfig)
+              : null;
         }
         const slotPeerMap = (msg.slotPeerMap || {}) as Record<string, SlotPeerMapEntry>;
         this._peerToSlot.clear();

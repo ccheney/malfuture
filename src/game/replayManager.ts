@@ -4,9 +4,22 @@
  * Pure ES module with zero runtime npm dependencies.
  */
 
-import { FACTIONS, MAPS, SIM_DT, normalizeGameModeId, normalizeSiegeConfig } from './config.js';
+import {
+  FACTIONS,
+  MAPS,
+  SIM_DT,
+  normalizeGameModeId,
+  normalizeSiegeConfig,
+  normalizeSuperweaponRaceConfig,
+} from './config.js';
 import { gzipString, gunzipToString, isGzipBytes } from './storageWorker.js';
-import { MAPGEN_VERSION, type GameModeId, type SiegeConfig, type SimulationLike } from './types.js';
+import {
+  MAPGEN_VERSION,
+  type GameModeId,
+  type SiegeConfig,
+  type SimulationLike,
+  type SuperweaponRaceConfig,
+} from './types.js';
 import { versionMismatchError } from './versionRefusal.js';
 import type { SimKeyframe } from './sim/serialization.js';
 
@@ -41,6 +54,9 @@ export const VALID_PLAYBACK_SPEEDS = Object.freeze([0.5, 1, 2, 4, 8] as const);
 export type ReplayEventType =
   | 'elimination'
   | 'superweapon'
+  | 'superweapon_built'
+  | 'catalyst_launch'
+  | 'wonder_stage'
   | 'relic'
   | 'battle'
   | 'ascendance'
@@ -150,6 +166,7 @@ export interface ReplayHeaderInput {
   matchConfig?: Record<string, unknown>;
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
+  superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   teams?: Array<Record<string, unknown>>;
   localTeam?: number;
   mutators?: Record<string, unknown> | null;
@@ -331,8 +348,21 @@ function normalizeHeader(raw: ReplayHeaderInput = {}): ReplayHeader {
     } else if ('siegeConfig' in matchConfig) {
       matchConfig.siegeConfig = null;
     }
-  } else if (src.siegeConfig && typeof src.siegeConfig === 'object') {
-    matchConfig.siegeConfig = normalizeSiegeConfig(src.siegeConfig);
+    if (normalizedMode === 'superweapon_race') {
+      matchConfig.superweaponConfig = normalizeSuperweaponRaceConfig(
+        (src.superweaponConfig as Partial<SuperweaponRaceConfig> | undefined) ??
+          (matchConfig.superweaponConfig as Partial<SuperweaponRaceConfig> | undefined)
+      );
+    } else if ('superweaponConfig' in matchConfig) {
+      matchConfig.superweaponConfig = null;
+    }
+  } else {
+    if (src.siegeConfig && typeof src.siegeConfig === 'object') {
+      matchConfig.siegeConfig = normalizeSiegeConfig(src.siegeConfig);
+    }
+    if (src.superweaponConfig && typeof src.superweaponConfig === 'object') {
+      matchConfig.superweaponConfig = normalizeSuperweaponRaceConfig(src.superweaponConfig);
+    }
   }
 
   return {
@@ -827,6 +857,103 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     feedInt(ws.ledger?.totalScore ?? 0);
     feedInt(ws.ledger?.kills ?? 0);
     feedInt(ws.ledger?.bossesDestroyed ?? 0);
+  }
+
+  const dd = (
+    simAny as {
+      doomsday?: {
+        active?: boolean;
+        config?: SuperweaponRaceConfig;
+        elapsedSec?: number;
+        nextStrikeId?: number;
+        nextAnnouncementSeq?: number;
+        rng?: { state?: number };
+        launchers?: Map<
+          number,
+          {
+            buildingId: number;
+            team: number;
+            cooldownRemaining: number;
+            fullCooldown: number;
+            builtAnnounced: boolean;
+            readyAnnounced: boolean;
+          }
+        >;
+        pendingStrikes?: Array<{
+          id: number;
+          team: number;
+          launcherId: number;
+          x: number;
+          z: number;
+          delayRemaining: number;
+          totalDelay: number;
+        }>;
+        seenWonders?: Map<number, number>;
+      } | null;
+      strategy?: {
+        wonderVictory?: { active?: boolean; team?: number; timeLeft?: number; duration?: number } | null;
+      } | null;
+    }
+  ).doomsday;
+  if (dd && dd.active) {
+    feedInt(1);
+    feedStr(dd.config?.economyPace);
+    feedStr(String(dd.config?.catalystCap ?? 2));
+    feedInt(Math.round((dd.config?.catalystCooldownSec ?? 45) * 100));
+    feedInt(Math.round((dd.config?.wonderCountdownSec ?? 150) * 100));
+    feedInt(dd.config?.globalTelemetry ? 1 : 0);
+    feedInt(Math.round((dd.elapsedSec ?? 0) * 1000));
+    feedInt(dd.nextStrikeId ?? 1);
+    feedInt(dd.nextAnnouncementSeq ?? 1);
+    feedInt(dd.rng?.state ?? 0);
+
+    const launchers =
+      dd.launchers instanceof Map ? Array.from(dd.launchers.values()).sort((a, b) => a.buildingId - b.buildingId) : [];
+    feedInt(launchers.length);
+    for (let i = 0; i < launchers.length; i++) {
+      const l = launchers[i];
+      feedInt(l.buildingId);
+      feedInt(l.team);
+      feedInt(Math.round((l.cooldownRemaining ?? 0) * 1000));
+      feedInt(Math.round((l.fullCooldown ?? 0) * 1000));
+      feedInt(l.builtAnnounced ? 1 : 0);
+      feedInt(l.readyAnnounced ? 1 : 0);
+    }
+
+    const strikes = Array.isArray(dd.pendingStrikes) ? dd.pendingStrikes.slice().sort((a, b) => a.id - b.id) : [];
+    feedInt(strikes.length);
+    for (let i = 0; i < strikes.length; i++) {
+      const s = strikes[i];
+      feedInt(s.id);
+      feedInt(s.team);
+      feedInt(s.launcherId);
+      feedInt(Math.round((s.x ?? 0) * 100));
+      feedInt(Math.round((s.z ?? 0) * 100));
+      feedInt(Math.round((s.delayRemaining ?? 0) * 1000));
+      feedInt(Math.round((s.totalDelay ?? 0) * 1000));
+    }
+
+    const wonders =
+      dd.seenWonders instanceof Map ? Array.from(dd.seenWonders.entries()).sort((a, b) => a[0] - b[0]) : [];
+    feedInt(wonders.length);
+    for (let i = 0; i < wonders.length; i++) {
+      feedInt(wonders[i][0]);
+      feedInt(wonders[i][1]);
+    }
+
+    const wv = (
+      simAny as {
+        strategy?: {
+          wonderVictory?: { active?: boolean; team?: number; timeLeft?: number; duration?: number } | null;
+        } | null;
+      }
+    ).strategy?.wonderVictory;
+    if (wv) {
+      feedInt(wv.active ? 1 : 0);
+      feedInt(wv.team ?? -1);
+      feedInt(Math.round((wv.timeLeft ?? 0) * 1000));
+      feedInt(Math.round((wv.duration ?? 0) * 1000));
+    }
   }
 
   return (h >>> 0).toString(16).padStart(8, '0');

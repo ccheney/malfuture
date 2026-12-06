@@ -737,6 +737,7 @@
           <div id="lobby-gamemode-toggle" class="lobby-mode-toggle lobby-gamemode-toggle" role="tablist" aria-label="Game Mode">
             <button type="button" role="tab" id="btn-gamemode-skirmish" class="lobby-mode-btn" data-game-mode="skirmish" aria-selected="true" tabindex="0">Skirmish</button>
             <button type="button" role="tab" id="btn-gamemode-siege" class="lobby-mode-btn" data-game-mode="siege_protocol" aria-selected="false" tabindex="-1">Siege Protocol</button>
+            <button type="button" role="tab" id="btn-gamemode-doomsday" class="lobby-mode-btn" data-game-mode="superweapon_race" aria-selected="false" tabindex="-1">Doomsday Protocol</button>
           </div>
         </div>
         <div class="lobby-banner-right">
@@ -895,6 +896,38 @@
                     <div id="siege-defeat-group" class="lobby-seg-group lobby-siege-seg-2" role="group" aria-label="Siege Defeat Rule">
                       <button type="button" class="comic-btn lobby-seg-btn active" data-siege-defeat="essential" aria-pressed="true">Essential Base</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-siege-defeat="all_buildings" aria-pressed="false">Every Structure</button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section id="lobby-doomsday-panel" class="lobby-panel lobby-doomsday-panel" hidden aria-label="Doomsday Protocol Settings">
+                <div class="lobby-panel-head">
+                  <span class="lobby-panel-title">Doomsday Protocol</span>
+                  <span id="lobby-doomsday-hint" class="lobby-panel-meta">1.75× Pace · -40% Tech · Cap 2 · 150s Wonder</span>
+                </div>
+                <div class="lobby-doomsday-grid">
+                  <div class="lobby-doomsday-field">
+                    <span class="lobby-opt-label">Catalyst Cap</span>
+                    <div id="doomsday-cap-group" class="lobby-seg-group lobby-doomsday-seg-3" role="group" aria-label="Catalyst Cap">
+                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-cap="1" aria-pressed="false">1</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-cap="2" aria-pressed="true">2</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-cap="unlimited" aria-pressed="false">Unlimited</button>
+                    </div>
+                  </div>
+                  <div class="lobby-doomsday-field">
+                    <span class="lobby-opt-label">Economy Pace</span>
+                    <div id="doomsday-pace-group" class="lobby-seg-group lobby-doomsday-seg-2" role="group" aria-label="Economy Pace">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-pace="fast" aria-pressed="true">Fast</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-pace="overdrive" aria-pressed="false">Overdrive</button>
+                    </div>
+                  </div>
+                  <div class="lobby-doomsday-field lobby-doomsday-field-wide">
+                    <span class="lobby-opt-label">Wonder Countdown</span>
+                    <div id="doomsday-wonder-group" class="lobby-seg-group lobby-doomsday-seg-3" role="group" aria-label="Wonder Countdown">
+                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-wonder="120" aria-pressed="false">120s</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-doomsday-wonder="150" aria-pressed="true">150s</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-doomsday-wonder="240" aria-pressed="false">240s</button>
                     </div>
                   </div>
                 </div>

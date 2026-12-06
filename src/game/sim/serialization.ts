@@ -1761,6 +1761,8 @@ export const serializationMethods = {
       }
       if (snap.doomsday) {
         this.doomsday.restore(snap.doomsday);
+      } else {
+        this.doomsday.syncNow();
       }
       this.doomsday.markNetDirty();
     } else {

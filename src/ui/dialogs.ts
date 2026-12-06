@@ -13,13 +13,16 @@ import {
   SURVIVAL_MAP_BY_ID,
   PROCEDURAL_OPTIONS,
   SIEGE_PROTOCOL_CONFIG,
+  SUPERWEAPON_RACE_CONFIG,
   BUILDINGS,
   UNITS,
   RESEARCH,
   POWERS,
   getMapsForMode,
   getSiegeCoopMultiplier,
+  getSuperweaponEconomyMult,
   normalizeSiegeConfig,
+  normalizeSuperweaponRaceConfig,
   getDefName,
   getDefShort,
   getDefDesc,
@@ -91,10 +94,15 @@ import type {
   SiegePortalDef,
   SiegeVariant,
   SimulationLike,
+  SuperweaponCatalystCap,
+  SuperweaponEconomyPace,
+  SuperweaponRaceConfig,
   UnitDef,
   WavePlayerScoreEntry,
   WaveScoreLedger,
 } from '../game/types.js';
+
+export const normalizeSuperweaponConfig = normalizeSuperweaponRaceConfig;
 
 export interface TwoStepSurrenderState {
   armed: boolean;
@@ -638,8 +646,9 @@ export interface LobbySlotConfig {
 }
 
 export interface LobbyState {
-  gameMode?: 'skirmish' | 'siege_protocol';
+  gameMode?: 'skirmish' | 'siege_protocol' | 'superweapon_race';
   siegeConfig?: SiegeConfig;
+  superweaponConfig?: SuperweaponRaceConfig;
   siegePlayers?: number;
   includeSkirmishMaps?: boolean;
   skirmishCategory?: string;
@@ -1330,6 +1339,11 @@ export class DialogsController {
   siegeDefeatGroup: HTMLElement | null;
   lobbySiegeIncludeWrap: HTMLElement | null;
   lobbySiegeIncludeSkirmish: HTMLInputElement | null;
+  lobbyDoomsdayPanel: HTMLElement | null;
+  lobbyDoomsdayHint: HTMLElement | null;
+  doomsdayCapGroup: HTMLElement | null;
+  doomsdayPaceGroup: HTMLElement | null;
+  doomsdayWonderGroup: HTMLElement | null;
   tabMapSurvival: HTMLElement | null;
 
   autosaveBanner: HTMLElement | null;
@@ -1721,6 +1735,11 @@ export class DialogsController {
     this.siegeDefeatGroup = document.getElementById('siege-defeat-group');
     this.lobbySiegeIncludeWrap = document.getElementById('lobby-siege-include-wrap');
     this.lobbySiegeIncludeSkirmish = document.getElementById('lobby-siege-include-skirmish') as HTMLInputElement | null;
+    this.lobbyDoomsdayPanel = document.getElementById('lobby-doomsday-panel');
+    this.lobbyDoomsdayHint = document.getElementById('lobby-doomsday-hint');
+    this.doomsdayCapGroup = document.getElementById('doomsday-cap-group');
+    this.doomsdayPaceGroup = document.getElementById('doomsday-pace-group');
+    this.doomsdayWonderGroup = document.getElementById('doomsday-wonder-group');
     this.tabMapSurvival = document.getElementById('tab-map-survival');
 
     this.autosaveBanner = document.getElementById('autosave-banner');
@@ -2002,6 +2021,7 @@ export class DialogsController {
     this.lobbyState = {
       gameMode: 'skirmish',
       siegeConfig: { ...SIEGE_PROTOCOL_CONFIG.defaults },
+      superweaponConfig: { ...SUPERWEAPON_RACE_CONFIG.defaults },
       siegePlayers: 1,
       includeSkirmishMaps: false,
       category: '2',
@@ -2054,6 +2074,16 @@ export class DialogsController {
 
   _isSiegeMode(): boolean {
     return this.lobbyState?.gameMode === 'siege_protocol';
+  }
+
+  _isDoomsdayMode(): boolean {
+    return this.lobbyState?.gameMode === 'superweapon_race';
+  }
+
+  _getLobbyGameMode(): 'skirmish' | 'siege_protocol' | 'superweapon_race' {
+    if (this._isSiegeMode()) return 'siege_protocol';
+    if (this._isDoomsdayMode()) return 'superweapon_race';
+    return 'skirmish';
   }
 
   _getActivePlayerCount(): number {
@@ -2616,17 +2646,56 @@ export class DialogsController {
       });
     }
 
-    // Top-level Game Mode selector (Skirmish | Siege Protocol)
+    // Top-level Game Mode selector (Skirmish | Siege Protocol | Doomsday Protocol)
     if (this.lobbyGamemodeToggle) {
       this.lobbyGamemodeToggle.addEventListener('click', (e: MouseEvent) => {
         if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
         const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-game-mode]');
         if (!btn) return;
-        const nextMode = btn.dataset.gameMode === 'siege_protocol' ? 'siege_protocol' : 'skirmish';
+        const rawMode = btn.dataset.gameMode;
+        const nextMode =
+          rawMode === 'siege_protocol'
+            ? 'siege_protocol'
+            : rawMode === 'superweapon_race'
+              ? 'superweapon_race'
+              : 'skirmish';
         this._selectGameMode(nextMode);
         this.onUiClick();
       });
     }
+
+    // Doomsday Protocol Settings Panel (Catalyst Cap, Economy Pace, Wonder Countdown)
+    const updateDoomsdayCfg = (patch: Partial<SuperweaponRaceConfig>): void => {
+      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+      this.lobbyState.superweaponConfig = normalizeSuperweaponRaceConfig({
+        ...(this.lobbyState.superweaponConfig || SUPERWEAPON_RACE_CONFIG.defaults),
+        ...patch,
+      });
+      this._renderDoomsdayPanel();
+      this._renderSummaryPill();
+      this._notifyMpHostConfig();
+      this.onUiClick();
+    };
+    this.doomsdayCapGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-doomsday-cap]');
+      if (!btn?.dataset.doomsdayCap) return;
+      const rawCap = btn.dataset.doomsdayCap;
+      const catalystCap: SuperweaponCatalystCap = rawCap === 'unlimited' ? 'unlimited' : rawCap === '1' ? 1 : 2;
+      updateDoomsdayCfg({ catalystCap });
+    });
+    this.doomsdayPaceGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-doomsday-pace]');
+      if (!btn?.dataset.doomsdayPace) return;
+      const economyPace: SuperweaponEconomyPace = btn.dataset.doomsdayPace === 'overdrive' ? 'overdrive' : 'fast';
+      updateDoomsdayCfg({ economyPace });
+    });
+    this.doomsdayWonderGroup?.addEventListener('click', (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-doomsday-wonder]');
+      if (!btn?.dataset.doomsdayWonder) return;
+      const wonderCountdownSec = Number(btn.dataset.doomsdayWonder);
+      if (!Number.isFinite(wonderCountdownSec)) return;
+      updateDoomsdayCfg({ wonderCountdownSec });
+    });
 
     // Siege Protocol Settings Panel (Variant, Difficulty, Defeat Rule)
     const updateSiegeCfg = (patch: Partial<SiegeConfig>, refreshCards = false): void => {
@@ -2948,13 +3017,21 @@ export class DialogsController {
   _buildMpLobbyConfig() {
     const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
     const isSiege = this._isSiegeMode();
+    const isDoomsday = this._isDoomsdayMode();
     const rawCount = this._getActivePlayerCount();
     const playerCount = isSiege ? Math.max(2, Math.min(4, rawCount)) : rawCount;
     const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
     return {
-      gameMode: isSiege ? 'siege_protocol' : 'skirmish',
+      gameMode: isSiege ? 'siege_protocol' : isDoomsday ? 'superweapon_race' : 'skirmish',
       ...(isSiege
         ? { siegeConfig: normalizeSiegeConfig(this.lobbyState.siegeConfig || SIEGE_PROTOCOL_CONFIG.defaults) }
+        : {}),
+      ...(isDoomsday
+        ? {
+            superweaponConfig: normalizeSuperweaponRaceConfig(
+              this.lobbyState.superweaponConfig || SUPERWEAPON_RACE_CONFIG.defaults
+            ),
+          }
         : {}),
       mapId: isProc ? 'procedural' : this.lobbyState.mapId || (isSiege ? 'bastion_caldera' : 'rustbasin'),
       procedural: {
@@ -3315,7 +3392,7 @@ export class DialogsController {
       this._lobbyMode = 'multiplayer';
     }
 
-    // Sync gameMode & siegeConfig from authoritative lobby state
+    // Sync gameMode & mode-specific configs from authoritative lobby state
     if (lobby.gameMode === 'siege_protocol' || lobby.siegeConfig) {
       this.lobbyState.gameMode = 'siege_protocol';
       this.lobbyState.siegeConfig = normalizeSiegeConfig(lobby.siegeConfig);
@@ -3325,6 +3402,9 @@ export class DialogsController {
       if (lobby.mapId && lobby.mapId !== 'procedural' && !SURVIVAL_MAP_BY_ID[lobby.mapId]) {
         this.lobbyState.includeSkirmishMaps = true;
       }
+    } else if (lobby.gameMode === 'superweapon_race' || lobby.superweaponConfig) {
+      this.lobbyState.gameMode = 'superweapon_race';
+      this.lobbyState.superweaponConfig = normalizeSuperweaponRaceConfig(lobby.superweaponConfig);
     } else if (lobby.gameMode === 'skirmish') {
       this.lobbyState.gameMode = 'skirmish';
     }
@@ -3370,21 +3450,28 @@ export class DialogsController {
 
   _renderMultiplayerChrome(): void {
     const isMp = this._lobbyMode === 'multiplayer';
-    const isSiege = this._isSiegeMode();
+    const curMode = this._getLobbyGameMode();
+    const isSiege = curMode === 'siege_protocol';
+    const isDoomsday = curMode === 'superweapon_race';
     const role = this.mpState.role || 'offline';
     const isOnline = isMp && (role === 'host' || role === 'guest');
     const isHost = isMp && role === 'host';
     const isGuest = isMp && role === 'guest';
 
     if (this.skirmishDialog) {
-      this.skirmishDialog.dataset.gameMode = isSiege ? 'siege_protocol' : 'skirmish';
+      this.skirmishDialog.dataset.gameMode = curMode;
     }
     if (this.lobbySubtitle) {
-      this.lobbySubtitle.textContent = isSiege ? 'Siege Protocol' : 'Skirmish Setup';
+      this.lobbySubtitle.textContent =
+        curMode === 'siege_protocol'
+          ? 'Siege Protocol'
+          : curMode === 'superweapon_race'
+            ? 'Doomsday Protocol'
+            : 'Skirmish Setup';
     }
     if (this.lobbyGamemodeToggle) {
       for (const btn of this.lobbyGamemodeToggle.querySelectorAll<HTMLElement>('[data-game-mode]')) {
-        const selected = btn.dataset.gameMode === (isSiege ? 'siege_protocol' : 'skirmish');
+        const selected = btn.dataset.gameMode === curMode;
         btn.setAttribute('aria-selected', String(selected));
         btn.tabIndex = selected ? 0 : -1;
         if ('disabled' in btn) {
@@ -3501,7 +3588,11 @@ export class DialogsController {
     // Action footer buttons
     if (this.btnDeploySkirmish) {
       this.btnDeploySkirmish.hidden = isMp;
-      this.btnDeploySkirmish.textContent = isSiege ? 'Deploy Siege' : 'Deploy Skirmish';
+      this.btnDeploySkirmish.textContent = isSiege
+        ? 'Deploy Siege'
+        : isDoomsday
+          ? 'Deploy Doomsday'
+          : 'Deploy Skirmish';
     }
     if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp || isSiege;
     if (this.mpOfflineHint) this.mpOfflineHint.hidden = !(isMp && !isOnline);
@@ -3519,9 +3610,10 @@ export class DialogsController {
     if (this.mpGuestWaitLabel) this.mpGuestWaitLabel.hidden = !isGuest;
   }
 
-  _selectGameMode(mode: 'skirmish' | 'siege_protocol'): void {
-    const nextMode: 'skirmish' | 'siege_protocol' = mode === 'siege_protocol' ? 'siege_protocol' : 'skirmish';
-    const curMode: 'skirmish' | 'siege_protocol' = this._isSiegeMode() ? 'siege_protocol' : 'skirmish';
+  _selectGameMode(mode: 'skirmish' | 'siege_protocol' | 'superweapon_race'): void {
+    const nextMode: 'skirmish' | 'siege_protocol' | 'superweapon_race' =
+      mode === 'siege_protocol' ? 'siege_protocol' : mode === 'superweapon_race' ? 'superweapon_race' : 'skirmish';
+    const curMode = this._getLobbyGameMode();
     if (nextMode === curMode) return;
 
     if (nextMode === 'siege_protocol') {
@@ -3554,18 +3646,34 @@ export class DialogsController {
         }
       }
     } else {
-      this.lobbyState.gameMode = 'skirmish';
-      if (Array.isArray(this.lobbyState.skirmishAlliances) && this.lobbyState.skirmishAlliances.length >= 2) {
-        for (let i = 0; i < Math.min(6, this.lobbyState.slots.length); i++) {
-          const savedTeam = this.lobbyState.skirmishAlliances[i];
-          if (savedTeam != null) this.lobbyState.slots[i].allianceTeam = savedTeam;
+      this.lobbyState.gameMode = nextMode;
+      if (nextMode === 'superweapon_race') {
+        this.lobbyState.superweaponConfig = normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig);
+      }
+      if (curMode === 'siege_protocol') {
+        if (Array.isArray(this.lobbyState.skirmishAlliances) && this.lobbyState.skirmishAlliances.length >= 2) {
+          for (let i = 0; i < Math.min(6, this.lobbyState.slots.length); i++) {
+            const savedTeam = this.lobbyState.skirmishAlliances[i];
+            if (savedTeam != null) this.lobbyState.slots[i].allianceTeam = savedTeam;
+          }
+        } else {
+          this._resetTeamsToFFA(6);
         }
-      } else {
-        this._resetTeamsToFFA(6);
+        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
+          const mpCount = Math.max(2, Math.min(6, this.mpState.slots.length || 2));
+          for (let i = 0; i < mpCount; i++) {
+            this.onMultiplayerHostSlotChange(i, { allianceTeam: this.lobbyState.slots[i]?.allianceTeam ?? i + 1 });
+          }
+        }
       }
       const prevCat = this.lobbyState.skirmishCategory;
       const prevMap = this.lobbyState.skirmishMapId;
-      if (prevCat && prevMap && (prevMap === 'procedural' || (MAPS[prevMap] && !SURVIVAL_MAP_BY_ID[prevMap]))) {
+      if (
+        curMode === 'siege_protocol' &&
+        prevCat &&
+        prevMap &&
+        (prevMap === 'procedural' || (MAPS[prevMap] && !SURVIVAL_MAP_BY_ID[prevMap]))
+      ) {
         this.lobbyState.category = prevCat;
         this.lobbyState.mapId = prevMap;
         this.lobbyState.procedural.enabled = prevCat === 'procedural' || prevMap === 'procedural';
@@ -3682,6 +3790,7 @@ export class DialogsController {
   _renderLobbyAll(): void {
     this._renderMultiplayerChrome();
     this._renderSiegePanel();
+    this._renderDoomsdayPanel();
     this._renderMapTabs();
     this._renderMapCards();
     this._renderProceduralControls();
@@ -3735,6 +3844,45 @@ export class DialogsController {
       const defCount = this._getActivePlayerCount();
       const coopMult = getSiegeCoopMultiplier(defCount);
       this.lobbySiegeHint.textContent = `${diffSpec.graceSec}s Grace · ${coopMult.toFixed(2)}× Wave Budget · Wave Director Hidden`;
+    }
+  }
+
+  _renderDoomsdayPanel(): void {
+    const isDoomsday = typeof this._isDoomsdayMode === 'function' ? this._isDoomsdayMode() : false;
+    if (!this.lobbyDoomsdayPanel) return;
+    this.lobbyDoomsdayPanel.hidden = !isDoomsday;
+    const isGuest = this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest';
+    this.lobbyDoomsdayPanel.classList.toggle('is-readonly', isGuest);
+    if (!isDoomsday) return;
+
+    const cfg = normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig);
+    this.lobbyState.superweaponConfig = cfg;
+
+    if (this.doomsdayCapGroup) {
+      for (const btn of this.doomsdayCapGroup.querySelectorAll<HTMLElement>('[data-doomsday-cap]')) {
+        const active = btn.dataset.doomsdayCap === String(cfg.catalystCap);
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.doomsdayPaceGroup) {
+      for (const btn of this.doomsdayPaceGroup.querySelectorAll<HTMLElement>('[data-doomsday-pace]')) {
+        const active = btn.dataset.doomsdayPace === cfg.economyPace;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.doomsdayWonderGroup) {
+      for (const btn of this.doomsdayWonderGroup.querySelectorAll<HTMLElement>('[data-doomsday-wonder]')) {
+        const active = Number(btn.dataset.doomsdayWonder) === cfg.wonderCountdownSec;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
+    if (this.lobbyDoomsdayHint) {
+      const paceMult = getSuperweaponEconomyMult(cfg.economyPace);
+      const capLabel = cfg.catalystCap === 'unlimited' ? 'Unlimited' : String(cfg.catalystCap);
+      this.lobbyDoomsdayHint.textContent = `${paceMult.toFixed(2)}× Pace · -40% Tech · Cap ${capLabel} · ${cfg.wonderCountdownSec}s Wonder`;
     }
   }
 
@@ -3925,10 +4073,11 @@ export class DialogsController {
   _renderMapCards(): void {
     if (!this.lobbyMapCards || this.lobbyState.category === 'procedural') return;
     const isSiege = this.lobbyState?.gameMode === 'siege_protocol';
+    const curMode = typeof this._getLobbyGameMode === 'function' ? this._getLobbyGameMode() : 'skirmish';
     const isSurvivalCat = this.lobbyState.category === 'survival';
     const maps = isSurvivalCat
       ? getMapsForMode('siege_protocol')
-      : MAP_CATALOG.filter((m) => m.players === (Number(this.lobbyState.category) || 2));
+      : getMapsForMode(curMode).filter((m) => m.players === (Number(this.lobbyState.category) || 2));
     this.lobbyMapCards.replaceChildren();
     this._cancelCardQueue();
 
@@ -4491,6 +4640,8 @@ export class DialogsController {
     const count = this._getActivePlayerCount();
     const activeSlots = this.lobbyState.slots.slice(0, count);
     const isSiege = this._isSiegeMode();
+    const isDoomsday = typeof this._isDoomsdayMode === 'function' ? this._isDoomsdayMode() : false;
+    const doomsdayCfg = isDoomsday ? normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig) : null;
     const mode = isSiege
       ? `${SIEGE_PROTOCOL_CONFIG.variants[normalizeSiegeConfig(this.lobbyState.siegeConfig).variant].label} · ${SIEGE_PROTOCOL_CONFIG.difficulties[normalizeSiegeConfig(this.lobbyState.siegeConfig).difficulty].label}`
       : this._getAllianceModeLabel(activeSlots);
@@ -4499,9 +4650,15 @@ export class DialogsController {
       ? `${THEME_LABELS[this.lobbyState.procedural.theme] || 'Megacity'} #${this.lobbyState.procedural.seed}`
       : MAPS[this.lobbyState.mapId]?.name || 'Rustbasin Gulch';
     const creditsStr = `$${this.lobbyState.startingCredits.toLocaleString()}`;
-    this.lobbySummaryPill.textContent = isSiege
-      ? `${count}P Siege · ${mapLabel} · ${mode} · ${creditsStr}`
-      : `${count}P · ${mapLabel} · ${mode} · ${creditsStr}`;
+    if (isSiege) {
+      this.lobbySummaryPill.textContent = `${count}P Siege · ${mapLabel} · ${mode} · ${creditsStr}`;
+    } else if (isDoomsday && doomsdayCfg) {
+      const paceLabel = doomsdayCfg.economyPace === 'overdrive' ? 'Overdrive' : 'Fast';
+      const capLabel = doomsdayCfg.catalystCap === 'unlimited' ? '∞' : String(doomsdayCfg.catalystCap);
+      this.lobbySummaryPill.textContent = `${count}P Doomsday · ${mapLabel} · ${mode} · ${paceLabel} · Cap ${capLabel} · ${creditsStr}`;
+    } else {
+      this.lobbySummaryPill.textContent = `${count}P · ${mapLabel} · ${mode} · ${creditsStr}`;
+    }
   }
 
   _getPreviewSpawnCoords(layout: string, playerCount: number): number[][] {
@@ -5276,8 +5433,10 @@ export class DialogsController {
   getSkirmishOptions() {
     const isProc = Boolean(this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
     const isSiege = this.lobbyState.gameMode === 'siege_protocol';
+    const isDoomsday = this.lobbyState.gameMode === 'superweapon_race';
     const hasGameModeField = 'gameMode' in this.lobbyState;
     const siegeCfg = isSiege ? normalizeSiegeConfig(this.lobbyState.siegeConfig) : undefined;
+    const superweaponCfg = isDoomsday ? normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig) : undefined;
     const mapId = isProc ? 'procedural' : this.lobbyState.mapId || (isSiege ? 'bastion_caldera' : 'rustbasin');
     const playerCount = this._getActivePlayerCount();
     const seed = parseSeedValue(this.lobbyState.procedural.seedText ?? this.lobbyState.procedural.seed);
@@ -5311,9 +5470,11 @@ export class DialogsController {
     return {
       ...(isSiege
         ? { gameMode: 'siege_protocol' as GameModeId, siegeConfig: siegeCfg }
-        : hasGameModeField
-          ? { gameMode: 'skirmish' as GameModeId }
-          : {}),
+        : isDoomsday
+          ? { gameMode: 'superweapon_race' as GameModeId, superweaponConfig: superweaponCfg }
+          : hasGameModeField
+            ? { gameMode: 'skirmish' as GameModeId }
+            : {}),
       mapId,
       procedural: {
         enabled: isProc,
@@ -5343,12 +5504,16 @@ export class DialogsController {
   setSkirmishOptions(opts: Record<string, any> = {}): void {
     if (!opts || typeof opts !== 'object') return;
     const isSiege = opts.gameMode === 'siege_protocol' || Boolean(opts.siegeConfig);
+    const isDoomsday = !isSiege && (opts.gameMode === 'superweapon_race' || Boolean(opts.superweaponConfig));
     if (isSiege) {
       this.lobbyState.gameMode = 'siege_protocol';
       this.lobbyState.siegeConfig = normalizeSiegeConfig(opts.siegeConfig);
       if (typeof opts.includeSkirmishMaps === 'boolean') {
         this.lobbyState.includeSkirmishMaps = opts.includeSkirmishMaps;
       }
+    } else if (isDoomsday) {
+      this.lobbyState.gameMode = 'superweapon_race';
+      this.lobbyState.superweaponConfig = normalizeSuperweaponRaceConfig(opts.superweaponConfig);
     } else if ('gameMode' in this.lobbyState) {
       this.lobbyState.gameMode = 'skirmish';
     }

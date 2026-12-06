@@ -132,6 +132,46 @@ export interface TimelineSimLike {
     isWaveUnit?: (unitId: number) => boolean;
   } | null;
   relics?: { relics?: RelicList } | null;
+  doomsday?: {
+    active?: boolean;
+    getState?: (viewerTeam?: number) => {
+      active?: boolean;
+      pendingStrikes?: Array<{
+        id?: number;
+        team?: number;
+        launcherId?: number;
+        x?: number | null;
+        z?: number | null;
+      }>;
+      announcements?: Array<{
+        seq?: number;
+        kind?: string;
+        team?: number;
+        buildingId?: number | null;
+        stage?: number;
+        label?: string;
+        x?: number | null;
+        z?: number | null;
+      }>;
+    };
+    announcements?: Array<{
+      seq?: number;
+      kind?: string;
+      team?: number;
+      buildingId?: number | null;
+      stage?: number;
+      label?: string;
+      rawX?: number | null;
+      rawZ?: number | null;
+    }>;
+    pendingStrikes?: Array<{
+      id?: number;
+      team?: number;
+      launcherId?: number;
+      x?: number;
+      z?: number;
+    }>;
+  } | null;
   alertPings?: ArrayLike<
     | {
         kind?: string;
@@ -160,6 +200,7 @@ export class ReplayEventTracker {
   lastWaveStarted = 0;
   lastBossWave = 0;
   lastWavesCleared = 0;
+  lastDoomsdayAnnouncementSeq = 0;
 
   reset(): void {
     this.defeated.clear();
@@ -168,6 +209,7 @@ export class ReplayEventTracker {
     this.lastWaveStarted = 0;
     this.lastBossWave = 0;
     this.lastWavesCleared = 0;
+    this.lastDoomsdayAnnouncementSeq = 0;
   }
 
   collect(sim: TimelineSimLike): ReplayTimelineEvent[] {
@@ -256,10 +298,70 @@ export class ReplayEventTracker {
       }
     }
 
+    const dd = sim.doomsday;
+    const ddActive = Boolean(dd && dd.active !== false && (sim.gameMode === 'superweapon_race' || dd.active));
+    if (dd && ddActive) {
+      const ddState = typeof dd.getState === 'function' ? dd.getState(-1) : null;
+      const anns = Array.isArray(ddState?.announcements)
+        ? ddState.announcements
+        : Array.isArray(dd.announcements)
+          ? dd.announcements
+          : [];
+      const strikes = Array.isArray(ddState?.pendingStrikes)
+        ? ddState.pendingStrikes
+        : Array.isArray(dd.pendingStrikes)
+          ? dd.pendingStrikes
+          : [];
+      for (let i = 0; i < anns.length; i++) {
+        const ann = anns[i];
+        const seq = Number(ann?.seq) || 0;
+        if (!ann || seq <= this.lastDoomsdayAnnouncementSeq) continue;
+        this.lastDoomsdayAnnouncementSeq = seq;
+        const kind = ann.kind;
+        const team = Number.isInteger(ann.team) ? (ann.team as number) : 0;
+        const rawX = (ann as { x?: number | null; rawX?: number | null }).x ?? (ann as { rawX?: number | null }).rawX;
+        const rawZ = (ann as { z?: number | null; rawZ?: number | null }).z ?? (ann as { rawZ?: number | null }).rawZ;
+        if (kind === 'doomsday_built') {
+          out.push({
+            tick: sim.tick,
+            type: 'superweapon_built',
+            team,
+            label: ann.label || `${teamName(team)} CATALYST ONLINE`,
+            ...(typeof rawX === 'number' && Number.isFinite(rawX) ? { x: rawX } : {}),
+            ...(typeof rawZ === 'number' && Number.isFinite(rawZ) ? { z: rawZ } : {}),
+          });
+        } else if (kind === 'doomsday_launch') {
+          const strike =
+            strikes.find((s) => s && ann.buildingId != null && s.launcherId === ann.buildingId) ||
+            strikes.find((s) => s && s.team === team);
+          const sx = typeof strike?.x === 'number' && Number.isFinite(strike.x) ? strike.x : rawX;
+          const sz = typeof strike?.z === 'number' && Number.isFinite(strike.z) ? strike.z : rawZ;
+          out.push({
+            tick: sim.tick,
+            type: 'catalyst_launch',
+            team,
+            label: ann.label || `${teamName(team)} CATALYST LAUNCH`,
+            ...(typeof sx === 'number' && Number.isFinite(sx) ? { x: sx } : {}),
+            ...(typeof sz === 'number' && Number.isFinite(sz) ? { z: sz } : {}),
+          });
+        } else if (kind === 'wonder_stage') {
+          out.push({
+            tick: sim.tick,
+            type: 'wonder_stage',
+            team,
+            label: ann.label || `${teamName(team)} WONDER STAGE ${ann.stage ?? 1}/3`,
+            ...(typeof rawX === 'number' && Number.isFinite(rawX) ? { x: rawX } : {}),
+            ...(typeof rawZ === 'number' && Number.isFinite(rawZ) ? { z: rawZ } : {}),
+          });
+        }
+      }
+    }
+
     const pings = sim.alertPings || [];
     for (let i = 0; i < pings.length; i++) {
       const p = pings[i];
       if (!p || (p.kind !== 'superweapon' && p.kind !== 'attack')) continue;
+      if (p.kind === 'superweapon' && ddActive) continue;
       // Only a ping on its first tick counts, so one strike gives one event.
       if (p.duration != null && (p.life ?? 0) < p.duration - 0.1) continue;
       const superweapon = p.kind === 'superweapon';
