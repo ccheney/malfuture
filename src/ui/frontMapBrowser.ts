@@ -529,7 +529,7 @@ export class FrontMapBrowserController {
       : pool.presetMaps.some((m) => m.id === curId)
         ? curId
         : pool.presetMaps[0]?.id || 'rustbasin';
-    this._procSnapshot = { ...this._cb.getProceduralState() };
+    this._procSnapshot = structuredClone(this._cb.getProceduralState());
     this.renderBrowser();
   }
 

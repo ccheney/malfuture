@@ -765,7 +765,8 @@
 }
 
 .lobby-tab[hidden],
-.lobby-seg-btn[hidden] {
+.lobby-seg-btn[hidden],
+.lobby-select[hidden] {
   display: none;
 }
 

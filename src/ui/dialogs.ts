@@ -1896,6 +1896,14 @@ export class DialogsController {
   _cardIdleHandle: number | null;
   _previewOffscreen: HTMLCanvasElement | null;
   _previewDebounceTimer: ReturnType<typeof setTimeout> | null;
+  _mapBrowserSnapshot: {
+    procedural: LobbyProceduralConfig;
+    mapId: string;
+    category: string;
+    siegePlayers: number | undefined;
+    mapPlayerCount: number;
+    slotTeams: number[];
+  } | null;
   _autosaveSummary: AutosaveSummary | null;
   _autosaveNotice: string | null;
   _lobbyMode: string;
@@ -2324,6 +2332,7 @@ export class DialogsController {
     this._cardIdleHandle = null;
     this._previewOffscreen = null;
     this._previewDebounceTimer = null;
+    this._mapBrowserSnapshot = null;
     this._autosaveSummary = null;
     this._autosaveNotice = null;
     this._lobbyMode = 'solo'; // 'solo' | 'multiplayer'
@@ -2516,15 +2525,43 @@ export class DialogsController {
       isGuestReadonly: () => this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest',
       onSelectStepMap: (mapId: string) => this._commitSelectedMap(mapId),
       onCommitBrowserSelection: ({ mapId, playerFilter }) => {
+        this._mapBrowserSnapshot = null;
         this._commitSelectedMap(mapId, playerFilter);
         this.setFrontView('setup');
       },
       onCancelBrowser: (restoreProc) => {
-        if (restoreProc && !this.lobbyState.procedural.enabled) {
+        const snap = this._mapBrowserSnapshot;
+        this._mapBrowserSnapshot = null;
+        if (this._previewDebounceTimer) {
+          clearTimeout(this._previewDebounceTimer);
+          this._previewDebounceTimer = null;
+        }
+        if (snap) {
           this.lobbyState.procedural = {
-            ...restoreProc,
+            ...structuredClone(snap.procedural),
+            seedText: snap.procedural.seedText ?? String(snap.procedural.seed),
+          };
+          this.lobbyState.mapId = snap.mapId;
+          this.lobbyState.category = snap.category;
+          if (snap.siegePlayers !== undefined) {
+            this.lobbyState.siegePlayers = snap.siegePlayers;
+          }
+          for (let i = 0; i < Math.min(this.lobbyState.slots.length, snap.slotTeams.length); i++) {
+            this.lobbyState.slots[i].allianceTeam = snap.slotTeams[i];
+          }
+          if (this.procSeed) {
+            this.procSeed.value = this.lobbyState.procedural.seedText ?? String(this.lobbyState.procedural.seed);
+          }
+          this._renderLobbyAll();
+          this._notifyMpHostConfig();
+        } else if (restoreProc) {
+          this.lobbyState.procedural = {
+            ...structuredClone(restoreProc),
             seedText: restoreProc.seedText ?? String(restoreProc.seed),
           };
+          if (this.procSeed) {
+            this.procSeed.value = this.lobbyState.procedural.seedText ?? String(this.lobbyState.procedural.seed);
+          }
           this._renderProceduralControls();
         }
         this.setFrontView('setup');
@@ -4041,8 +4078,25 @@ export class DialogsController {
     return null;
   }
 
+  _captureMapBrowserSnapshot(): void {
+    this._mapBrowserSnapshot = {
+      procedural: {
+        ...structuredClone(this.lobbyState.procedural),
+        seedText: this.lobbyState.procedural.seedText ?? String(this.lobbyState.procedural.seed),
+      },
+      mapId: this.lobbyState.mapId,
+      category: this.lobbyState.category,
+      siegePlayers: this.lobbyState.siegePlayers,
+      mapPlayerCount: this._getActivePlayerCount(),
+      slotTeams: this.lobbyState.slots.map((s) => s.allianceTeam),
+    };
+  }
+
   setFrontView(view: FrontViewId = 'menu'): FrontViewId {
     const prev = this.frontViewHost?.currentView;
+    if (view === 'maps' && prev !== 'maps') {
+      this._captureMapBrowserSnapshot();
+    }
     const next = this.frontViewHost ? this.frontViewHost.showView(view) : view;
     if (prev === 'maps' && next !== 'maps') {
       this._cancelCardQueue();
@@ -4149,10 +4203,12 @@ export class DialogsController {
         view: 'setup',
       });
     }
-    if (normalized) {
-      this.btnMpJoin?.focus();
-    } else {
-      this.mpRoomInput?.focus();
+    if (this.frontViewHost?.currentView === 'multiplayer') {
+      if (normalized) {
+        this.btnMpJoin?.focus();
+      } else {
+        this.mpRoomInput?.focus();
+      }
     }
   }
 
@@ -4624,6 +4680,13 @@ export class DialogsController {
         this.lobbyState.category = '4';
         this.lobbyState.mapId = MAP_CATALOG.find((m) => m.players === 4)?.id || 'bastion_caldera';
       } else if (this.lobbyState.category === 'procedural') {
+        this.lobbyState.procedural.players = Math.max(2, Math.min(4, Number(this.lobbyState.procedural.players) || 2));
+      }
+      if (
+        this.lobbyState.procedural.enabled ||
+        this.lobbyState.mapId === 'procedural' ||
+        this.lobbyState.category === 'procedural'
+      ) {
         this.lobbyState.procedural.players = Math.max(2, Math.min(4, Number(this.lobbyState.procedural.players) || 2));
       }
       if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {

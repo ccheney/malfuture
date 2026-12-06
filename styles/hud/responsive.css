@@ -84,15 +84,24 @@
   }
 
   #match-setup .fs-cols {
-    grid-template-columns: minmax(0, 320fr) minmax(0, 560fr) minmax(0, 310fr);
+    grid-template-columns: minmax(0, 310fr) minmax(0, 580fr) minmax(0, 300fr);
     padding: 12px 24px;
     gap: 16px;
   }
 
   #match-setup .fs-col-commanders .lobby-slot-row.fc-rr {
-    grid-template-columns: 3px 20px minmax(0, 1fr) 140px 88px 94px;
-    gap: 6px;
+    grid-template-columns: 3px 18px minmax(0, 1fr) 138px 114px 102px;
+    gap: 5px;
     padding-right: 8px;
+  }
+
+  #match-setup .fs-col-commanders .fc-stp-btn {
+    width: 18px;
+  }
+
+  #match-setup .fs-col-commanders .fc-stp-val {
+    font-size: 10.5px;
+    letter-spacing: 0.05em;
   }
 
   #match-setup .fs-ft.lobby-actions {
@@ -325,6 +334,10 @@
 
   #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #lobby-roster-list {
     display: none;
+  }
+
+  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] .fc-col-body {
+    overflow: hidden;
   }
 
   #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #mp-chat-panel:not([hidden]) {
