@@ -85,6 +85,7 @@ export interface RelicSimLike extends Omit<SimulationLike, 'map'> {
   victoryReason?: string | null;
   mutators?: { relics?: boolean; relicVictory?: boolean; [key: string]: unknown };
   map?: NonNullable<SimulationLike['map']> & {
+    spawns?: Array<{ tx: number; tz: number }>;
     relicSpawns?: RelicSpawnInput[];
     tileToWorld?: (tx: number, tz: number) => { x: number; z: number };
   };
@@ -326,6 +327,11 @@ export class RelicSystem {
     const sim = this.sim;
     if (!sim || sim.mutators?.relics === false) return;
 
+    if (sim.gameMode === 'siege_protocol') {
+      this._initSiegeGraduatedRelics();
+      return;
+    }
+
     const spawns = sim.map?.relicSpawns;
     if (Array.isArray(spawns)) {
       for (let i = 0; i < spawns.length; i++) {
@@ -353,6 +359,128 @@ export class RelicSystem {
       this.spawnRelicAt(fallbackPts[i].x, fallbackPts[i].z, {
         expose: false,
         revealAt: RELIC_REVEAL_TIME,
+        source: 'map',
+      });
+    }
+  }
+
+  /**
+   * Ensures exactly 3 Singularity Cores spawn at graduated distances (Mid-Ring -> Outer Rim)
+   * away from defender Core Construction Yards in Siege Protocol.
+   */
+  _initSiegeGraduatedRelics(): void {
+    const sim = this.sim;
+    if (!sim) return;
+
+    const defenderAnchors: Array<{ x: number; z: number }> = [];
+    const buildings = sim.buildings || [];
+    const teams = sim.teams || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0 || b.type !== 'yard') continue;
+      if (teams[b.team]?.isWaveDirector) continue;
+      defenderAnchors.push({ x: b.x, z: b.z });
+    }
+    if (defenderAnchors.length === 0 && Array.isArray(sim.map?.spawns)) {
+      let defenderCount = 0;
+      for (let i = 0; i < teams.length; i++) {
+        if (teams[i] && !teams[i].isWaveDirector) defenderCount++;
+      }
+      const limit = Math.max(1, defenderCount || 1);
+      for (let i = 0; i < Math.min(limit, sim.map.spawns.length); i++) {
+        const sp = sim.map.spawns[i];
+        const coords = resolveSpawnCoords(sim, sp);
+        if (coords) defenderAnchors.push(coords);
+      }
+    }
+    if (defenderAnchors.length === 0) {
+      defenderAnchors.push({ x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 });
+    }
+
+    let cx = 0;
+    let cz = 0;
+    for (let i = 0; i < defenderAnchors.length; i++) {
+      cx += defenderAnchors[i].x;
+      cz += defenderAnchors[i].z;
+    }
+    cx /= defenderAnchors.length;
+    cz /= defenderAnchors.length;
+
+    const minDistToDefenders = (wx: number, wz: number): number => {
+      let best = Infinity;
+      for (let i = 0; i < defenderAnchors.length; i++) {
+        const d = Math.hypot(wx - defenderAnchors[i].x, wz - defenderAnchors[i].z);
+        if (d < best) best = d;
+      }
+      return best;
+    };
+
+    const minSafeFromDefenders = 32; // >= 16 tiles away from defender Yards
+    const chosen: Array<{ x: number; z: number; expose: boolean; revealAt: number; dist: number }> = [];
+
+    const mapSpawns = sim.map?.relicSpawns;
+    if (Array.isArray(mapSpawns) && mapSpawns.length > 0) {
+      const resolved: Array<{ x: number; z: number; expose: boolean; revealAt: number; dist: number }> = [];
+      for (let i = 0; i < mapSpawns.length; i++) {
+        const raw = resolveSpawnCoords(sim, mapSpawns[i]);
+        if (!raw) continue;
+        let wx = raw.x;
+        let wz = raw.z;
+        if (minDistToDefenders(wx, wz) < minSafeFromDefenders) {
+          const ang = Math.atan2(wz - cz, wx - cx) || i * 2.094 + 0.4;
+          wx = clamp(cx + Math.cos(ang) * (54 + i * 20), TILE_SIZE * 4, WORLD_SIZE - TILE_SIZE * 4);
+          wz = clamp(cz + Math.sin(ang) * (54 + i * 20), TILE_SIZE * 4, WORLD_SIZE - TILE_SIZE * 4);
+        }
+        const safe = findSafeDropSpot(sim, wx, wz, 10);
+        resolved.push({
+          x: safe.x,
+          z: safe.z,
+          expose: Boolean(mapSpawns[i]?.expose),
+          revealAt: mapSpawns[i]?.revealAt ?? RELIC_REVEAL_TIME,
+          dist: minDistToDefenders(safe.x, safe.z),
+        });
+      }
+      resolved.sort((a, b) => a.dist - b.dist);
+      if (resolved.length >= 3) {
+        const midIdx = Math.floor((resolved.length - 1) / 2);
+        chosen.push(resolved[0], resolved[midIdx], resolved[resolved.length - 1]);
+      } else {
+        chosen.push(...resolved);
+      }
+    }
+
+    if (chosen.length < 3) {
+      const centerX = WORLD_SIZE * 0.5;
+      const centerZ = WORLD_SIZE * 0.5;
+      const offCenter = Math.hypot(centerX - cx, centerZ - cz) > 20;
+      const baseAng = offCenter ? Math.atan2(centerZ - cz, centerX - cx) : 0.4;
+      const angles = offCenter
+        ? [baseAng - 0.55, baseAng, baseAng + 0.55]
+        : [baseAng, baseAng + 2.094, baseAng + 4.189];
+      const rings = [56, 84, 112]; // Mid-Ring -> Mid-Outer -> Outer Rim in world units
+
+      for (let i = chosen.length; i < 3; i++) {
+        const r = rings[i];
+        const ang = angles[i];
+        const rawX = clamp(cx + Math.cos(ang) * r, TILE_SIZE * 4, WORLD_SIZE - TILE_SIZE * 4);
+        const rawZ = clamp(cz + Math.sin(ang) * r, TILE_SIZE * 4, WORLD_SIZE - TILE_SIZE * 4);
+        const safe = findSafeDropSpot(sim, rawX, rawZ, 12);
+        chosen.push({
+          x: safe.x,
+          z: safe.z,
+          expose: false,
+          revealAt: RELIC_REVEAL_TIME,
+          dist: minDistToDefenders(safe.x, safe.z),
+        });
+      }
+    }
+
+    chosen.sort((a, b) => a.dist - b.dist);
+    for (let i = 0; i < 3; i++) {
+      const c = chosen[i];
+      this.spawnRelicAt(c.x, c.z, {
+        expose: c.expose,
+        revealAt: c.revealAt,
         source: 'map',
       });
     }
