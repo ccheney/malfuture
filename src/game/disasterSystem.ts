@@ -72,9 +72,12 @@ export interface DisasterTriggerOptions {
   tz?: number;
   warningDuration?: number;
   skipWarning?: boolean;
+  skipCinematic?: boolean;
   impactDuration?: number;
   entryAngle?: number;
   duration?: number;
+  minYardTiles?: number;
+  ring?: 'mid' | 'outer' | 'mid_outer';
 }
 
 export interface FreighterPos {
@@ -130,6 +133,7 @@ export interface ActiveDisasterState {
   reentryCueSent?: boolean;
   impactTriggered?: boolean;
   aftershockSent?: boolean;
+  skipCinematic?: boolean;
 }
 
 export interface CrashedHulkPiece {
@@ -417,6 +421,7 @@ export class DisasterSystem {
   }
 
   _rollNextDelay(isFirst = false): number {
+    if (this.sim?.gameMode === 'siege_protocol') return Infinity;
     const cfg = DISASTER_CADENCE[this.mode] || DISASTER_CADENCE.standard;
     if (!cfg.enabled) return Infinity;
     const min = isFirst ? cfg.firstMin : cfg.repeatMin;
@@ -499,11 +504,19 @@ export class DisasterSystem {
 
   /**
    * Yard-safe targeting for Orbital Derelict Crash:
-   * picks mid-map / contested walkable tiles >= 18 tiles from all Construction Yards.
+   * picks mid-map / contested walkable tiles clear of all Construction Yards
+   * (and Mid-Ring / Outer Rim coordinates in Siege Protocol).
    */
   pickImpactSpot(opts: DisasterTriggerOptions = {}): { tx: number; tz: number; wx: number; wz: number } {
     const sim = this.sim;
     const map = sim?.map;
+    const isSiege = sim?.gameMode === 'siege_protocol';
+    const minYardSafe =
+      typeof opts.minYardTiles === 'number' && Number.isFinite(opts.minYardTiles)
+        ? Math.max(ORBITAL_YARD_SAFE_TILES, opts.minYardTiles)
+        : isSiege
+          ? 22
+          : ORBITAL_YARD_SAFE_TILES;
 
     if (
       typeof opts.wx === 'number' &&
@@ -538,6 +551,14 @@ export class DisasterSystem {
       tx: Number.isFinite(y.tx) ? y.tx + (y.w || 3) * 0.5 : Math.floor(y.x / TILE_SIZE),
       tz: Number.isFinite(y.tz) ? y.tz + (y.h || 3) * 0.5 : Math.floor(y.z / TILE_SIZE),
     }));
+    const defenderBuildings = isSiege
+      ? (sim?.buildings || [])
+          .filter((b) => b && b.hp > 0 && !sim?.teams?.[b.team]?.isWaveDirector)
+          .map((b) => ({
+            tx: Number.isFinite(b.tx) ? b.tx + (b.w || 2) * 0.5 : Math.floor(b.x / TILE_SIZE),
+            tz: Number.isFinite(b.tz) ? b.tz + (b.h || 2) * 0.5 : Math.floor(b.z / TILE_SIZE),
+          }))
+      : [];
     const spawns = map?.spawns || [];
     const spawnBounds = spawns.map((s) => getSpawnZoneBounds(s));
 
@@ -546,17 +567,25 @@ export class DisasterSystem {
         const yt = yardTiles[i];
         if (Math.hypot(tx - yt.tx, tz - yt.tz) < minYardTiles) return false;
       }
+      if (isSiege) {
+        const minDefBldTiles = Math.min(14, minYardTiles);
+        for (let i = 0; i < defenderBuildings.length; i++) {
+          const db = defenderBuildings[i];
+          if (Math.hypot(tx - db.tx, tz - db.tz) < minDefBldTiles) return false;
+        }
+      }
       for (let i = 0; i < spawnBounds.length; i++) {
         const b = spawnBounds[i];
         // Keep well clear of spawn pads as well
         if (tx >= b.minX - 6 && tx <= b.maxX + 6 && tz >= b.minZ - 6 && tz <= b.maxZ + 6) {
-          if (yardTiles.length === 0) return false;
+          if (yardTiles.length === 0 || isSiege) return false;
         }
       }
       return true;
     };
 
     const half = MAP_SIZE * 0.5;
+    const ring = opts.ring || (isSiege ? 'mid_outer' : undefined);
     interface SpotCandidate {
       tx: number;
       tz: number;
@@ -566,8 +595,8 @@ export class DisasterSystem {
     const candidates: SpotCandidate[] = [];
     const fallbackCandidates: SpotCandidate[] = [];
 
-    for (let tz = 14; tz <= MAP_SIZE - 15; tz += 2) {
-      for (let tx = 14; tx <= MAP_SIZE - 15; tx += 2) {
+    for (let tz = 10; tz <= MAP_SIZE - 11; tz += 2) {
+      for (let tx = 10; tx <= MAP_SIZE - 11; tx += 2) {
         const idx = tz * MAP_SIZE + tx;
         const biome = map?.biomes ? map.biomes[idx] : BIOME.DIRT;
         const walk = map?.walkGrid ? map.walkGrid[idx] : 1;
@@ -593,16 +622,22 @@ export class DisasterSystem {
         }
 
         const centerDist = Math.hypot(tx - half, tz - half);
-        let score = 40 - centerDist * 0.55;
+        let score = ring
+          ? ring === 'outer'
+            ? centerDist * 0.45
+            : ring === 'mid'
+              ? 36 - Math.abs(centerDist - 30) * 0.7
+              : 32 - Math.abs(centerDist - 34) * 0.45
+          : 40 - centerDist * 0.55;
         if (biome === BIOME.SEEP) score -= 18;
         else if (biome === BIOME.MARSH) score -= 4;
         if (walk === 1) score += 8;
         if (minHulkDist < 16) score -= 24;
-        if (minYardDist >= ORBITAL_YARD_SAFE_TILES && minYardDist <= 38) score += 6;
+        if (minYardDist >= minYardSafe && minYardDist <= 48) score += 8;
         score += this._randRange(-4, 4);
 
         const entry: SpotCandidate = { tx, tz, score, minYardDist };
-        if (isSafeFromYards(tx, tz, ORBITAL_YARD_SAFE_TILES)) {
+        if (isSafeFromYards(tx, tz, minYardSafe)) {
           candidates.push(entry);
         } else {
           fallbackCandidates.push(entry);
@@ -852,6 +887,7 @@ export class DisasterSystem {
       reentryCueSent: false,
       impactTriggered: false,
       aftershockSent: false,
+      skipCinematic: Boolean(opts.skipCinematic),
     };
 
     this.activeDisaster = disaster;
@@ -911,14 +947,16 @@ export class DisasterSystem {
       };
     }
 
-    this._startCinematic(disaster, {
-      subtitle: 'ORBITAL DREADNOUGHT ENTERING ATMOSPHERE — ALL COMMANDS LOCKED',
-      focusX: lerp(sx, disaster.wx, 0.45),
-      focusZ: lerp(sz, disaster.wz, 0.45),
-      targetHeight: 74,
-      duration: disaster.duration,
-      revealRadius: 28,
-    });
+    if (!disaster.skipCinematic) {
+      this._startCinematic(disaster, {
+        subtitle: 'ORBITAL DREADNOUGHT ENTERING ATMOSPHERE — ALL COMMANDS LOCKED',
+        focusX: lerp(sx, disaster.wx, 0.45),
+        focusZ: lerp(sz, disaster.wz, 0.45),
+        targetHeight: 74,
+        duration: disaster.duration,
+        revealRadius: 28,
+      });
+    }
   }
 
   _executeOrbitalImpact(disaster: ActiveDisasterState): void {
@@ -1084,7 +1122,7 @@ export class DisasterSystem {
 
     // Spawn 4-6 high-yield Alloy Caches around the crash perimeter
     const cacheCount = this._randInt(4, 6);
-    if (typeof sim?.caches?.spawnAlloyCache === 'function') {
+    if (sim?.mutators?.caches !== 'off' && typeof sim?.caches?.spawnAlloyCache === 'function') {
       for (let i = 0; i < cacheCount; i++) {
         const ang = yaw + (i / cacheCount) * Math.PI * 2 + this._randRange(-0.22, 0.22);
         const dist = this._randRange(7.5, 12.8);
@@ -1101,19 +1139,21 @@ export class DisasterSystem {
 
     // Spawn Singularity Core inside the cracked dreadnought bridge
     if (typeof sim?.relics?.spawnRelicAt === 'function') {
-      sim.relics.spawnRelicAt(hulk.bridgePos.x, hulk.bridgePos.z, {
+      const spawnedRelic = sim.relics.spawnRelicAt(hulk.bridgePos.x, hulk.bridgePos.z, {
         expose: true,
         source: 'orbital_crash',
       });
-      this._emitAudio('relic_alert', { x: hulk.bridgePos.x, z: hulk.bridgePos.z });
-      this._emitAlert(
-        'SINGULARITY CORE EXPOSED IN DREADNOUGHT WRECKAGE!',
-        hulk.bridgePos.x,
-        hulk.bridgePos.z,
-        'relic',
-        'relic_detected',
-        8.0
-      );
+      if (spawnedRelic) {
+        this._emitAudio('relic_alert', { x: hulk.bridgePos.x, z: hulk.bridgePos.z });
+        this._emitAlert(
+          'SINGULARITY CORE EXPOSED IN DREADNOUGHT WRECKAGE!',
+          hulk.bridgePos.x,
+          hulk.bridgePos.z,
+          'relic',
+          'relic_detected',
+          8.0
+        );
+      }
     }
 
     this._pushPopup('DREADNOUGHT IMPACT!', wx, groundY + 5.0, wz, '#ff9238', 2.8);
@@ -1170,7 +1210,10 @@ export class DisasterSystem {
       typeof opts.duration === 'number' && Number.isFinite(opts.duration)
         ? Math.max(1, opts.duration)
         : ION_STORM_DURATION;
-    const focal = this._pickIonFocalSpot();
+    const focal =
+      typeof opts.wx === 'number' && Number.isFinite(opts.wx) && typeof opts.wz === 'number' && Number.isFinite(opts.wz)
+        ? { x: clamp(opts.wx, 12, WORLD_SIZE - 12), z: clamp(opts.wz, 12, WORLD_SIZE - 12) }
+        : this._pickIonFocalSpot();
     const disaster: ActiveDisasterState = {
       id: this._nextDisasterId++,
       type: DISASTER_TYPES.ION_STORM,
@@ -1184,6 +1227,7 @@ export class DisasterSystem {
       wx: focal.x,
       wz: focal.z,
       radius: WORLD_SIZE * 0.5,
+      skipCinematic: Boolean(opts.skipCinematic),
     };
 
     this.activeDisaster = disaster;
@@ -1203,14 +1247,16 @@ export class DisasterSystem {
 
     this._applyIonStormEntityModifiers();
     this._spawnIonLightning(focal.x, focal.z);
-    this._startCinematic(disaster, {
-      subtitle: 'ELECTROMAGNETIC ION STORM ERUPTING — ALL COMMANDS LOCKED',
-      focusX: focal.x,
-      focusZ: focal.z,
-      targetHeight: 52,
-      duration: Math.min(duration, ION_CINEMATIC_DURATION),
-      revealRadius: 18,
-    });
+    if (!opts.skipCinematic) {
+      this._startCinematic(disaster, {
+        subtitle: 'ELECTROMAGNETIC ION STORM ERUPTING — ALL COMMANDS LOCKED',
+        focusX: focal.x,
+        focusZ: focal.z,
+        targetHeight: 52,
+        duration: Math.min(duration, ION_CINEMATIC_DURATION),
+        revealRadius: 18,
+      });
+    }
     this._emitAudio('ion_storm', { x: focal.x, z: focal.z });
     this._emitAlert(
       'ION STORM ACTIVE: Gunships slowed, Drone Sorties disrupted, Voltaic crystals surging!',
@@ -1477,7 +1523,10 @@ export class DisasterSystem {
       typeof opts.duration === 'number' && Number.isFinite(opts.duration)
         ? Math.max(1, opts.duration)
         : ACID_SURGE_DURATION;
-    const focal = this._pickAcidFocalSpot();
+    const focal =
+      typeof opts.wx === 'number' && Number.isFinite(opts.wx) && typeof opts.wz === 'number' && Number.isFinite(opts.wz)
+        ? { x: clamp(opts.wx, 12, WORLD_SIZE - 12), z: clamp(opts.wz, 12, WORLD_SIZE - 12) }
+        : this._pickAcidFocalSpot();
     const disaster: ActiveDisasterState = {
       id: this._nextDisasterId++,
       type: DISASTER_TYPES.ACID_SURGE,
@@ -1491,6 +1540,7 @@ export class DisasterSystem {
       wx: focal.x,
       wz: focal.z,
       radius: WORLD_SIZE * 0.5,
+      skipCinematic: Boolean(opts.skipCinematic),
     };
 
     this.activeDisaster = disaster;
@@ -1509,14 +1559,16 @@ export class DisasterSystem {
       cs.hyperBloomMult = 2.4;
     }
 
-    this._startCinematic(disaster, {
-      subtitle: 'ACID SEEP SURGE RISING — ALL COMMANDS LOCKED',
-      focusX: focal.x,
-      focusZ: focal.z,
-      targetHeight: 52,
-      duration: Math.min(duration, ACID_CINEMATIC_DURATION),
-      revealRadius: 18,
-    });
+    if (!opts.skipCinematic) {
+      this._startCinematic(disaster, {
+        subtitle: 'ACID SEEP SURGE RISING — ALL COMMANDS LOCKED',
+        focusX: focal.x,
+        focusZ: focal.z,
+        targetHeight: 52,
+        duration: Math.min(duration, ACID_CINEMATIC_DURATION),
+        revealRadius: 18,
+      });
+    }
     this._emitAudio('acid_surge', { x: focal.x, z: focal.z });
     this._emitAlert(
       'ACID SEEP SURGE: Lowlands flooding! Vitrix crystal fields hyper-blooming!',
@@ -2000,8 +2052,8 @@ export class DisasterSystem {
       return;
     }
 
-    // Auto-disaster cadence countdown when idle and enabled
-    if (this.mode !== 'off' && Number.isFinite(this.nextDisasterTimer)) {
+    // Auto-disaster cadence countdown when idle and enabled (suppressed in Siege Protocol where WaveSurvivalSystem schedules beats)
+    if (this.sim?.gameMode !== 'siege_protocol' && this.mode !== 'off' && Number.isFinite(this.nextDisasterTimer)) {
       this.nextDisasterTimer -= dt;
       if (this.nextDisasterTimer <= 0) {
         const nextType = this._pickAutoDisasterType();

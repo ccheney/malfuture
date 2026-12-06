@@ -44,6 +44,7 @@ export interface CacheEntry {
   amount?: number | null;
   isDropPod: boolean;
   dropAnim: number;
+  ttl?: number | null;
   armed: boolean;
   fuseTimer: number;
   triggeredByTeam?: number;
@@ -131,6 +132,14 @@ export interface CacheVaultSimLike extends Omit<SimulationLike, 'map' | 'relics'
   _emitAudioEvent?: (ev: Record<string, unknown>) => void;
   pushEffect?: (effect: Record<string, unknown>) => void;
   pushAlert?: (kind: string, message: string, x: number, z: number, team: number) => void;
+  pushAlertPing?: (
+    kind: string,
+    x: number,
+    z: number,
+    label: string,
+    cue?: string | null,
+    duration?: number
+  ) => unknown;
   depositCredits?: (team: number, amount: number, x?: number, z?: number) => number;
   depositAlloy?: (team: number, amount: number, opts?: Record<string, unknown>) => number;
   _recalcUnitStats?: (unit: UnitState) => void;
@@ -305,9 +314,9 @@ export class CacheVaultSystem {
         }
       }
     } else {
-      // Fallback 4 vaults
+      // Fallback 4 vaults (placed in outer sectors for Siege Protocol)
       const mid = WORLD_SIZE * 0.5;
-      const off = WORLD_SIZE * 0.2;
+      const off = sim.gameMode === 'siege_protocol' ? WORLD_SIZE * 0.34 : WORLD_SIZE * 0.2;
       const pts = [
         { x: mid - off, z: mid },
         { x: mid + off, z: mid },
@@ -356,12 +365,13 @@ export class CacheVaultSystem {
     kind = 'alloy_pallet',
     wx = 0,
     wz = 0,
-    opts: { amount?: number | null; isDropPod?: boolean } = {}
+    opts: { amount?: number | null; isDropPod?: boolean; ttl?: number | null } = {}
   ): CacheEntry {
     const sim = this.sim;
     const x = clamp(wx, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
     const z = clamp(wz, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
     const y = getGroundY(sim, x, z);
+    const ttl = typeof opts.ttl === 'number' && Number.isFinite(opts.ttl) && opts.ttl > 0 ? opts.ttl : null;
     const cache: CacheEntry = {
       id: this.nextCacheId++,
       kind,
@@ -371,6 +381,7 @@ export class CacheVaultSystem {
       amount: opts.amount ?? null,
       isDropPod: Boolean(opts.isDropPod),
       dropAnim: opts.isDropPod ? 1.0 : 0,
+      ttl,
       armed: false,
       fuseTimer: 0,
       triggeredByTeam: -1,
@@ -395,15 +406,29 @@ export class CacheVaultSystem {
     });
   }
 
-  spawnOrbitalDropPod(wx: number | null = null, wz: number | null = null): CacheEntry | null {
+  spawnOrbitalDropPod(
+    wx: number | null = null,
+    wz: number | null = null,
+    opts: {
+      kind?: string;
+      amount?: number | null;
+      emitPing?: boolean;
+      pingLabel?: string;
+      ttlSec?: number | null;
+    } = {}
+  ): CacheEntry | null {
     const sim = this.sim;
     if (!sim || this._getMode() === 'off') return null;
     const spot =
       typeof wx === 'number' && Number.isFinite(wx) && typeof wz === 'number' && Number.isFinite(wz)
         ? { x: clamp(wx, TILE_SIZE, WORLD_SIZE - TILE_SIZE), z: clamp(wz, TILE_SIZE, WORLD_SIZE - TILE_SIZE) }
         : findClearDistrictSpot(sim, sim.rng, 22);
-    const kind = this._pickRandomCacheKind();
-    const cache = this.spawnCache(kind, spot.x, spot.z, { isDropPod: true });
+    const kind = opts.kind || this._pickRandomCacheKind();
+    const cache = this.spawnCache(kind, spot.x, spot.z, {
+      amount: opts.amount ?? null,
+      isDropPod: true,
+      ttl: opts.ttlSec ?? null,
+    });
 
     sim.pushEffect?.({
       type: 'explosion',
@@ -419,21 +444,22 @@ export class CacheVaultSystem {
     });
     this._emitPopup('ORBITAL DROP-POD!', spot.x, spot.z, sim.localTeam ?? 0, '#3ef7ff');
     this._emitAudio('cache_drop', { x: spot.x, z: spot.z, cacheId: cache.id });
+    if (opts.emitPing || sim.gameMode === 'siege_protocol') {
+      const defaultLabels: Record<string, string> = {
+        alloy_pallet: 'ORBITAL SUPPLY POD: ALLOY PALLET',
+        combat_chip: 'ORBITAL SUPPLY POD: COMBAT CHIP',
+        nano_kit: 'ORBITAL SUPPLY POD: NANO-REPAIR KIT',
+      };
+      const label = opts.pingLabel || defaultLabels[kind] || 'ORBITAL SUPPLY POD';
+      sim.pushAlert?.('cache', label, spot.x, spot.z, sim.localTeam ?? 0);
+      sim.pushAlertPing?.('cache', spot.x, spot.z, label, 'cache_drop', 7.5);
+    }
     return cache;
   }
 
-  spawnVault(wx: number, wz: number, rewardType: string | null = null): VaultEntry {
+  private _spawnVaultGuards(vaultId: number, x: number, z: number): number[] {
     const sim = this.sim;
-    const x = clamp(wx, TILE_SIZE * 2, WORLD_SIZE - TILE_SIZE * 2);
-    const z = clamp(wz, TILE_SIZE * 2, WORLD_SIZE - TILE_SIZE * 2);
-    const y = getGroundY(sim, x, z);
-    const vaultId = this.nextVaultId++;
-
-    const rewardPool = ['jackpot', 'tech', 'relic'];
-    const chosenReward = rewardType || rewardPool[(vaultId - 1) % rewardPool.length];
-
     const guardIds: number[] = [];
-    // Spawn 1-2 rogue turrets and 1 sentry mech guarding the vault
     const turretOffsets = [
       [-3.4, -2.6],
       [3.4, 2.6],
@@ -503,6 +529,39 @@ export class CacheVaultSystem {
     };
     this.neutralEntities.push(mech);
     guardIds.push(mech.id);
+    return guardIds;
+  }
+
+  refreshVault(vaultId: number, rewardType: string | null = null): VaultEntry | null {
+    const v = this.vaults.find((item) => item && item.id === vaultId);
+    if (!v) return null;
+    if (rewardType) {
+      v.rewardType = rewardType;
+    }
+    this.neutralEntities = this.neutralEntities.filter((e) => e && (e.vaultId !== vaultId || e.hp > 0));
+    const aliveIds = this.neutralEntities.filter((e) => e.vaultId === vaultId && e.hp > 0).map((e) => e.id);
+    if (aliveIds.length === 0) {
+      v.guardIds = this._spawnVaultGuards(v.id, v.x, v.z);
+    } else {
+      v.guardIds = aliveIds;
+    }
+    v.unlocked = false;
+    v.cracked = false;
+    v.crackedByTeam = -1;
+    this._netVer++;
+    return v;
+  }
+
+  spawnVault(wx: number, wz: number, rewardType: string | null = null): VaultEntry {
+    const sim = this.sim;
+    const x = clamp(wx, TILE_SIZE * 2, WORLD_SIZE - TILE_SIZE * 2);
+    const z = clamp(wz, TILE_SIZE * 2, WORLD_SIZE - TILE_SIZE * 2);
+    const y = getGroundY(sim, x, z);
+    const vaultId = this.nextVaultId++;
+
+    const rewardPool = ['jackpot', 'tech', 'relic'];
+    const chosenReward = rewardType || rewardPool[(vaultId - 1) % rewardPool.length];
+    const guardIds = this._spawnVaultGuards(vaultId, x, z);
 
     const tile = sim?.map?.worldToTile?.(x, z) || { tx: Math.floor(x / TILE_SIZE), tz: Math.floor(z / TILE_SIZE) };
     const vault: VaultEntry = {
@@ -994,8 +1053,8 @@ export class CacheVaultSystem {
       this._hasActiveOvershield = anyActive;
     }
 
-    // 2. Periodic Orbital Drop-Pods (~110s)
-    if (mode !== 'off') {
+    // 2. Periodic Orbital Drop-Pods (~110s in Skirmish; Siege Protocol triggers timed lull drops)
+    if (mode !== 'off' && sim.gameMode !== 'siege_protocol') {
       const prevTimerR1 = Math.round((this.dropTimer || 0) * 10);
       this.dropTimer -= dt;
       if (this.dropTimer <= 0) {
@@ -1025,6 +1084,14 @@ export class CacheVaultSystem {
       if (c.dropAnim > 0) {
         c.dropAnim = Math.max(0, c.dropAnim - dt * 1.5);
         this._netVer++;
+      }
+      if (typeof c.ttl === 'number' && c.ttl > 0) {
+        c.ttl = Math.max(0, c.ttl - dt);
+        this._netVer++;
+        if (c.ttl <= 0) {
+          this.caches.splice(i, 1);
+          continue;
+        }
       }
 
       if (c.armed) {
@@ -1206,7 +1273,8 @@ export class CacheVaultSystem {
             r1(c.fuseTimer),
             c.amount ?? null,
             r1(c.dropAnim),
-          ] as [number, string, number, number, number, number, number, number, number | null, number]
+            c.ttl != null ? r1(c.ttl) : null,
+          ] as [number, string, number, number, number, number, number, number, number | null, number, number | null]
       ),
       vaults: this.vaults.map(
         (v) =>
@@ -1243,7 +1311,21 @@ export class CacheVaultSystem {
     data:
       | {
           dropTimer?: number;
-          caches?: Array<[number, string, number, number, number, number, number, number, (number | null)?, number?]>;
+          caches?: Array<
+            [
+              number,
+              string,
+              number,
+              number,
+              number,
+              number,
+              number,
+              number,
+              (number | null)?,
+              number?,
+              (number | null)?,
+            ]
+          >;
           vaults?: Array<[number, number, number, number, number, number, number]>;
           neutralEntities?: Array<[number, string, number, number, number, number, number, number, number]>;
         }
@@ -1269,6 +1351,7 @@ export class CacheVaultSystem {
           phase: prev?.phase ?? 0,
           amount: row[8] !== undefined ? row[8] : (prev?.amount ?? null),
           dropAnim: typeof row[9] === 'number' ? row[9] : (prev?.dropAnim ?? 0),
+          ttl: row[10] !== undefined ? row[10] : (prev?.ttl ?? null),
         };
       });
     }

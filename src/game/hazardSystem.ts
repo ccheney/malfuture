@@ -742,6 +742,9 @@ export class HazardSystem {
   sealCryoLeak(engineer: UnitState | null | undefined, leakId: number | string | null = null): CryoLeak | null {
     if (this.sim?.mutators?.sceneRules === false) return null;
     if (!engineer || engineer.hp <= 0 || !(engineer.isEngineer || engineer.type === 'engineer')) return null;
+    if (this.sim?.gameMode === 'siege_protocol' && this.sim?.teams?.[engineer.team]?.isWaveDirector) {
+      return null;
+    }
 
     let target: CryoLeak | null = null;
     if (leakId !== null && leakId !== undefined) {
@@ -806,6 +809,14 @@ export class HazardSystem {
     attacker: { team?: number } | null = null
   ): { destroyed: boolean; transformer: StreetTransformer; hp: number; stunnedCount: number } | null {
     if (!Number.isFinite(dmg) || dmg <= 0) return null;
+    if (
+      this.sim?.gameMode === 'siege_protocol' &&
+      typeof attacker?.team === 'number' &&
+      attacker.team >= 0 &&
+      this.sim?.teams?.[attacker.team]?.isWaveDirector
+    ) {
+      return null;
+    }
     const t =
       typeof idOrObj === 'object'
         ? this.streetTransformers.find((item) => item === idOrObj || item.id === idOrObj?.id)
@@ -1099,6 +1110,7 @@ export class HazardSystem {
         for (let ui = 0; ui < units.length; ui++) {
           const u = units[ui];
           if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
+          if (sim?.gameMode === 'siege_protocol' && sim?.teams?.[u.team]?.isWaveDirector) continue;
           if (Math.hypot(u.x - c.pumpX, u.z - c.pumpZ) <= 4.2) {
             this.sealCryoLeak(u, c.id);
             break;

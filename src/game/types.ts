@@ -353,6 +353,17 @@ export interface WaveScoreLedger {
   perTeam: Record<number, WavePlayerScoreEntry>;
 }
 
+export type SiegeEventType = 'ion_storm' | 'acid_surge' | 'orbital_crash' | 'orbital_supply_drop' | 'guarded_vault';
+
+export interface WaveEventRecord {
+  wave: number;
+  type: SiegeEventType;
+  phase: WavePhase;
+  x: number;
+  z: number;
+  time: number;
+}
+
 export interface WaveSurvivalSnapshot {
   wave: number;
   targetWaves: number | null;
@@ -368,6 +379,8 @@ export interface WaveSurvivalSnapshot {
   activePortals: SiegePortalDef[];
   compositionPreview: WaveCompositionPreviewItem[] | null;
   activeEvent: string | null;
+  nextEventWave?: number;
+  lastEvent?: WaveEventRecord | null;
   score: number;
   ledger: WaveScoreLedger;
 }

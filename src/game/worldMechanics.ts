@@ -289,6 +289,14 @@ export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog
   _emitAudioEvent?: (ev: Record<string, unknown>) => void;
   pushEffect?: (effect: Record<string, unknown>) => void;
   pushAlert?: (kind: string, message: string, x: number, z: number, team: number) => void;
+  pushAlertPing?: (
+    kind: string,
+    x: number,
+    z: number,
+    label: string,
+    cue?: string | null,
+    duration?: number
+  ) => unknown;
   spawnUnit?: (team: number, type: string, x: number, z: number, yaw?: number) => UnitState | null;
   _recalcUnitStats?: (unit: UnitState) => void;
   stats?: Array<{ unitsBuilt?: number; [key: string]: unknown }>;
@@ -1248,6 +1256,10 @@ export class WorldMechanics {
     this._emitPopup(labelMap[target.type] || 'TECH LANDMARK CAPTURED!', target.x, target.z, team, '#3ef7ff');
     this._emitAudio('tech_captured', { x: target.x, z: target.z, team, landmarkType: target.type });
     this.sim?.pushAlert?.('capture', labelMap[target.type] || 'Tech Landmark captured!', target.x, target.z, team);
+    if (this.sim?.teams?.[team]?.isWaveDirector) {
+      const short = lmCfg?.short || 'TECH LANDMARK';
+      this.sim.pushAlertPing?.('capture', target.x, target.z, `HOSTILE SAPPER SEIZED ${short}`, null, 6.5);
+    }
   }
 
   captureLandmark(
@@ -1765,7 +1777,18 @@ export class WorldMechanics {
     this.sim?.pathfinder?.invalidateReachabilityCache?.();
   }
 
+  private _isWaveDirectorAttacker(attacker: { team?: number } | null | undefined): boolean {
+    const t = attacker?.team;
+    return (
+      this.sim?.gameMode === 'siege_protocol' &&
+      typeof t === 'number' &&
+      t >= 0 &&
+      Boolean(this.sim?.teams?.[t]?.isWaveDirector)
+    );
+  }
+
   collapseChoke(chokeId: number | string, attacker: { team?: number } | null = null): boolean {
+    if (this._isWaveDirectorAttacker(attacker)) return false;
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state !== 'intact') return false;
     if (this.sim?.mutators?.sceneRules === false && isNewSceneRuleItem('choke', c)) return false;
@@ -1813,6 +1836,7 @@ export class WorldMechanics {
   }
 
   clearChoke(chokeId: number | string, attacker: { team?: number } | null = null): boolean {
+    if (this._isWaveDirectorAttacker(attacker)) return false;
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state !== 'collapsed') return false;
 
@@ -1836,6 +1860,7 @@ export class WorldMechanics {
   }
 
   damageChoke(chokeId: number | string, dmg: number, attacker: { team?: number } | null = null): boolean {
+    if (this._isWaveDirectorAttacker(attacker)) return false;
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state === 'cleared' || !Number.isFinite(dmg) || dmg <= 0) return false;
     if (this.sim?.mutators?.sceneRules === false && isNewSceneRuleItem('choke', c)) return false;

@@ -13,14 +13,18 @@ import {
   getSiegeTargetWaves,
   normalizeSiegeConfig,
 } from './config.js';
+import { isNewSceneRuleItem } from './expansionConfig.js';
 import type { SiegePhasePoolSpec } from './expansionConfig.js';
+import { BIOME } from './map/constants.js';
 import type {
   FactionId,
   SiegeConfig,
   SiegeDifficulty,
+  SiegeEventType,
   SiegePortalDef,
   UnitState,
   WaveCompositionPreviewItem,
+  WaveEventRecord,
   WavePhase,
   WavePlayerScoreEntry,
   WaveScoreLedger,
@@ -90,9 +94,18 @@ export interface WaveSimLike {
   seed: number;
   tick: number;
   time: number;
+  gameMode?: string;
   localTeam?: number;
   gameOver?: boolean;
   siegeConfig?: SiegeConfig | null;
+  mutators?: {
+    disasters?: string | boolean;
+    caches?: string | boolean;
+    relics?: boolean;
+    bridges?: boolean;
+    sceneRules?: boolean;
+    [key: string]: unknown;
+  };
   teams: WaveTeamLike[];
   buildings: WaveBuildingLike[];
   units: WaveUnitLike[];
@@ -101,6 +114,23 @@ export interface WaveSimLike {
   stats?: Array<{ earned?: number; alloyEarned?: number }>;
   orbitalSats?: Array<{ active?: boolean }>;
   orbitalSat?: { active?: boolean } | null;
+  disasters?: {
+    activeDisaster?: { type?: string } | null;
+    triggerDisaster?: (type: string, opts?: Record<string, unknown>) => unknown;
+  } | null;
+  caches?: {
+    vaults?: Array<{ id: number; x: number; z: number; unlocked?: boolean; cracked?: boolean; rewardType?: string }>;
+    spawnOrbitalDropPod?: (
+      wx?: number | null,
+      wz?: number | null,
+      opts?: Record<string, unknown>
+    ) => { id?: number; x?: number; z?: number } | null;
+    spawnVault?: (wx: number, wz: number, rewardType?: string | null) => { id?: number; x?: number; z?: number } | null;
+    refreshVault?: (vaultId: number, rewardType?: string | null) => { id?: number; x?: number; z?: number } | null;
+  } | null;
+  relics?: {
+    relics?: Array<{ id: number }>;
+  } | null;
   worldMechanics?: {
     bridges?: WaveBridgeLike[];
     techLandmarks?: WaveLandmarkLike[];
@@ -111,6 +141,7 @@ export interface WaveSimLike {
     size?: number;
     spawns?: Array<{ tx: number; tz: number }>;
     walkGrid?: Uint8Array;
+    biomes?: Uint8Array;
     breachPortals?: SiegePortalDef[];
     worldGraph?: WorldGraph;
     tileToWorld?: (tx: number, tz: number) => { x: number; z: number };
@@ -191,6 +222,9 @@ const ECONOMY_TYPES = new Set(['refinery', 'extractor', 'power', 'geotap', 'silo
 const VANGUARD_UNITS = new Set(['scout', 'skimmer', 'droid', 'swarmer']);
 const TAIL_UNITS = new Set(['siege', 'railgun', 'gunship', 'leviathan']);
 const ROAD_LINK_CLASSES = new Set(['highway', 'arterial', 'track']);
+const PRIMARY_TECH_LANDMARKS = new Set(['overwatch_spire', 'geo_reactor', 'nano_gantry', 'skydrop_pad']);
+const DISASTER_EVENT_POOL: readonly SiegeEventType[] = ['ion_storm', 'acid_surge', 'orbital_crash'];
+const LULL_SUPPLY_KINDS = ['alloy_pallet', 'combat_chip', 'nano_kit'] as const;
 
 function sectorLabelFromTile(tx: number, tz: number): string {
   const cx = MAP_SIZE * 0.5;
@@ -241,6 +275,12 @@ export class WaveSurvivalSystem {
   waveFaction: FactionId;
   isBossWave: boolean;
   activeEvent: string | null;
+  nextEventWave: number;
+  lastEventWave: number;
+  lastEventType: SiegeEventType | null;
+  lastEventCategory: 'disaster' | 'lull_raid' | null;
+  pendingLullEvent: SiegeEventType | null;
+  eventHistory: WaveEventRecord[];
 
   portals: SiegePortalDef[];
   activePortals: SiegePortalDef[];
@@ -284,6 +324,12 @@ export class WaveSurvivalSystem {
     this.waveFaction = SIEGE_PROTOCOL_CONFIG.factionRotation[0];
     this.isBossWave = false;
     this.activeEvent = null;
+    this.nextEventWave = this.rng.int(2, 3);
+    this.lastEventWave = 0;
+    this.lastEventType = null;
+    this.lastEventCategory = null;
+    this.pendingLullEvent = null;
+    this.eventHistory = [];
 
     this.portals = this._resolvePortals();
     this.activePortals = [];
@@ -677,6 +723,9 @@ export class WaveSurvivalSystem {
   }
 
   private _beginTelegraph(nextWave: number): void {
+    if (this.activeEvent === 'orbital_supply_drop' || this.activeEvent === 'guarded_vault') {
+      this.activeEvent = null;
+    }
     this.wave = nextWave;
     this.phase = 'telegraph';
     this.phaseDuration = SIEGE_PROTOCOL_CONFIG.timing.telegraphSec;
@@ -892,12 +941,400 @@ export class WaveSurvivalSystem {
 
   private _rolledSpawnSpan = 18;
 
-  private _hasEngineerObjectives(): boolean {
+  private _isMutatorDisastersEnabled(): boolean {
+    const raw = this.sim.mutators?.disasters;
+    return raw !== 'off' && raw !== false;
+  }
+
+  private _isMutatorCachesEnabled(): boolean {
+    const raw = this.sim.mutators?.caches;
+    return raw !== 'off' && raw !== false;
+  }
+
+  private _isMutatorRelicsEnabled(): boolean {
+    return this.sim.mutators?.relics !== false;
+  }
+
+  private _getDefenderYardsAndSpawns(): Array<{ tx: number; tz: number }> {
+    const pts: Array<{ tx: number; tz: number }> = [];
+    const teams = this.sim.teams || [];
+    const buildings = this.sim.buildings || [];
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0 || b.type !== 'yard') continue;
+      if (teams[b.team]?.isWaveDirector) continue;
+      pts.push({
+        tx: Math.floor(b.x / TILE_WORLD),
+        tz: Math.floor(b.z / TILE_WORLD),
+      });
+    }
+    const spawns = this.sim.map?.spawns || [];
+    const defCount = this._getDefenderCount();
+    for (let i = 0; i < Math.min(defCount, spawns.length); i++) {
+      const s = spawns[i];
+      if (s) pts.push({ tx: s.tx, tz: s.tz });
+    }
+    if (pts.length === 0) {
+      pts.push({ tx: Math.floor(MAP_SIZE * 0.5), tz: Math.floor(MAP_SIZE * 0.5) });
+    }
+    return pts;
+  }
+
+  private _pickRingSpot(
+    ring: 'mid' | 'outer' | 'mid_outer',
+    minYardTiles = 20,
+    extraAvoidPoints: Array<{ x: number; z: number; r: number }> = []
+  ): { x: number; z: number } {
+    const map = this.sim.map;
+    const yardPts = this._getDefenderYardsAndSpawns();
+    const defBlds = this._getDefenderBuildings();
+    const half = MAP_SIZE * 0.5;
+
+    interface RingCandidate {
+      tx: number;
+      tz: number;
+      score: number;
+      minYardDist: number;
+    }
+    const candidates: RingCandidate[] = [];
+    const fallbacks: RingCandidate[] = [];
+
+    for (let tz = 8; tz <= MAP_SIZE - 9; tz += 3) {
+      for (let tx = 8; tx <= MAP_SIZE - 9; tx += 3) {
+        const idx = tz * MAP_SIZE + tx;
+        const walk = map?.walkGrid ? map.walkGrid[idx] : 1;
+        if (walk !== 1) continue;
+        const biome = map?.biomes ? map.biomes[idx] : BIOME.DIRT;
+        if (biome === BIOME.CLIFF || biome === BIOME.WATER || biome === BIOME.SEEP) continue;
+
+        let minYardDist = Infinity;
+        for (let i = 0; i < yardPts.length; i++) {
+          const d = Math.hypot(tx - yardPts[i].tx, tz - yardPts[i].tz);
+          if (d < minYardDist) minYardDist = d;
+        }
+
+        const w = tileToWorldFallback(map, tx, tz);
+        let tooCloseToDefBld = false;
+        for (let i = 0; i < defBlds.length; i++) {
+          if (Math.hypot(w.x - defBlds[i].x, w.z - defBlds[i].z) < 20) {
+            tooCloseToDefBld = true;
+            break;
+          }
+        }
+        let nearPortal = false;
+        for (let i = 0; i < this.portals.length; i++) {
+          const p = this.portals[i];
+          if (Math.hypot(tx - p.tx, tz - p.tz) < 6) {
+            nearPortal = true;
+            break;
+          }
+        }
+        let nearAvoid = false;
+        for (let i = 0; i < extraAvoidPoints.length; i++) {
+          const av = extraAvoidPoints[i];
+          if (Math.hypot(w.x - av.x, w.z - av.z) < av.r) {
+            nearAvoid = true;
+            break;
+          }
+        }
+
+        const centerDist = Math.hypot(tx - half, tz - half);
+        let score =
+          ring === 'outer'
+            ? centerDist * 0.65
+            : ring === 'mid'
+              ? 36 - Math.abs(centerDist - 30) * 0.75
+              : 32 - Math.abs(centerDist - 34) * 0.45;
+        if (biome === BIOME.MARSH) score -= 5;
+        if (nearPortal) score -= 18;
+        if (nearAvoid) score -= 24;
+        if (tooCloseToDefBld) score -= 16;
+        score += this.rng.range(-2, 2);
+
+        const entry: RingCandidate = { tx, tz, score, minYardDist };
+        if (minYardDist >= minYardTiles && !tooCloseToDefBld && !nearPortal && !nearAvoid) {
+          candidates.push(entry);
+        } else if (minYardDist >= minYardTiles) {
+          fallbacks.push(entry);
+        } else if (fallbacks.length < 32) {
+          fallbacks.push(entry);
+        }
+      }
+    }
+
+    let picked: { tx: number; tz: number };
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => b.score - a.score);
+      const poolSize = Math.min(8, candidates.length);
+      picked = candidates[this.rng.int(0, poolSize - 1)];
+    } else if (fallbacks.length > 0) {
+      fallbacks.sort((a, b) => b.minYardDist - a.minYardDist || b.score - a.score);
+      picked = fallbacks[0];
+    } else {
+      picked = { tx: Math.floor(half), tz: Math.floor(half) };
+    }
+
+    const world = tileToWorldFallback(map, picked.tx, picked.tz);
+    return {
+      x: clamp(world.x, TILE_WORLD * 2, WORLD_SIZE - TILE_WORLD * 2),
+      z: clamp(world.z, TILE_WORLD * 2, WORLD_SIZE - TILE_WORLD * 2),
+    };
+  }
+
+  private _pickFromPoolNoRepeat<T extends string>(pool: readonly T[], lastValue: string | null): T {
+    if (pool.length <= 1) return pool[0];
+    const filtered = lastValue ? pool.filter((item) => item !== lastValue) : pool;
+    const choices = filtered.length > 0 ? filtered : pool;
+    return choices[this.rng.int(0, choices.length - 1)];
+  }
+
+  private _scheduleWaveEventForWave(waveNum: number): void {
+    // If a lull raid was pending from an overlapped wave without a lull, dispatch it before rolling next beat.
+    if (this.pendingLullEvent) {
+      const pending = this.pendingLullEvent;
+      this.pendingLullEvent = null;
+      this.triggerWaveEvent(pending);
+      this.nextEventWave = waveNum + this.rng.int(2, 3);
+      return;
+    }
+
+    if (waveNum < this.nextEventWave) return;
+
+    const disastersOn = this._isMutatorDisastersEnabled();
+    const cachesOn = this._isMutatorCachesEnabled();
+    const targetWaves = getSiegeTargetWaves(this._getConfig().variant);
+    const isFinalHoldout = targetWaves !== null && waveNum >= targetWaves;
+
+    const canDisaster = disastersOn && Boolean(this.sim.disasters?.triggerDisaster);
+    const canLullRaid = cachesOn && Boolean(this.sim.caches) && !isFinalHoldout;
+
+    if (!canDisaster && !canLullRaid) {
+      this.nextEventWave = waveNum + this.rng.int(2, 3);
+      return;
+    }
+
+    let category: 'disaster' | 'lull_raid';
+    if (canDisaster && canLullRaid) {
+      if (this.lastEventCategory === 'disaster') {
+        category = 'lull_raid';
+      } else if (this.lastEventCategory === 'lull_raid') {
+        category = 'disaster';
+      } else {
+        category = this.rng.next() < 0.5 ? 'disaster' : 'lull_raid';
+      }
+    } else {
+      category = canDisaster ? 'disaster' : 'lull_raid';
+    }
+
+    if (category === 'disaster') {
+      const chosen = this._pickFromPoolNoRepeat(DISASTER_EVENT_POOL, this.lastEventType);
+      this.triggerWaveEvent(chosen);
+      this.nextEventWave = waveNum + this.rng.int(2, 3);
+    } else {
+      const lullPool: readonly SiegeEventType[] =
+        waveNum >= 4 ? ['orbital_supply_drop', 'guarded_vault'] : ['orbital_supply_drop'];
+      this.pendingLullEvent = this._pickFromPoolNoRepeat(lullPool, this.lastEventType);
+    }
+  }
+
+  triggerWaveEvent(
+    eventType: SiegeEventType,
+    opts: { wx?: number; wz?: number; kind?: string; force?: boolean } = {}
+  ): boolean {
+    const force = Boolean(opts.force);
+    const isDisaster = eventType === 'ion_storm' || eventType === 'acid_surge' || eventType === 'orbital_crash';
+    if (isDisaster && !force && !this._isMutatorDisastersEnabled()) return false;
+    if (!isDisaster && !force && !this._isMutatorCachesEnabled()) return false;
+
+    let firedX = WORLD_SIZE * 0.5;
+    let firedZ = WORLD_SIZE * 0.5;
+    let success = false;
+
+    if (eventType === 'orbital_crash') {
+      if (!this.sim.disasters?.triggerDisaster) return false;
+      const spot =
+        typeof opts.wx === 'number' &&
+        Number.isFinite(opts.wx) &&
+        typeof opts.wz === 'number' &&
+        Number.isFinite(opts.wz)
+          ? { x: opts.wx, z: opts.wz }
+          : this._pickRingSpot('mid_outer', 22);
+      const res = this.sim.disasters.triggerDisaster('orbital_crash', {
+        wx: spot.x,
+        wz: spot.z,
+        minYardTiles: 22,
+        ring: 'mid_outer',
+        skipCinematic: true,
+      });
+      if (res) {
+        firedX = spot.x;
+        firedZ = spot.z;
+        success = true;
+      }
+    } else if (eventType === 'ion_storm') {
+      if (!this.sim.disasters?.triggerDisaster) return false;
+      const portal = this.activePortals[0];
+      const spot =
+        typeof opts.wx === 'number' &&
+        Number.isFinite(opts.wx) &&
+        typeof opts.wz === 'number' &&
+        Number.isFinite(opts.wz)
+          ? { x: opts.wx, z: opts.wz }
+          : portal && typeof portal.x === 'number' && typeof portal.z === 'number'
+            ? { x: portal.x, z: portal.z }
+            : this._pickRingSpot('mid', 18);
+      const res = this.sim.disasters.triggerDisaster('ion_storm', {
+        wx: spot.x,
+        wz: spot.z,
+        skipCinematic: true,
+      });
+      if (res) {
+        firedX = spot.x;
+        firedZ = spot.z;
+        success = true;
+      }
+    } else if (eventType === 'acid_surge') {
+      if (!this.sim.disasters?.triggerDisaster) return false;
+      const spot =
+        typeof opts.wx === 'number' &&
+        Number.isFinite(opts.wx) &&
+        typeof opts.wz === 'number' &&
+        Number.isFinite(opts.wz)
+          ? { x: opts.wx, z: opts.wz }
+          : this._pickRingSpot('mid_outer', 18);
+      const res = this.sim.disasters.triggerDisaster('acid_surge', {
+        wx: spot.x,
+        wz: spot.z,
+        skipCinematic: true,
+      });
+      if (res) {
+        firedX = spot.x;
+        firedZ = spot.z;
+        success = true;
+      }
+    } else if (eventType === 'orbital_supply_drop') {
+      if (!this.sim.caches?.spawnOrbitalDropPod) return false;
+      const kind = opts.kind || LULL_SUPPLY_KINDS[this.rng.int(0, LULL_SUPPLY_KINDS.length - 1)];
+      const spot =
+        typeof opts.wx === 'number' &&
+        Number.isFinite(opts.wx) &&
+        typeof opts.wz === 'number' &&
+        Number.isFinite(opts.wz)
+          ? { x: opts.wx, z: opts.wz }
+          : this._pickRingSpot('mid_outer', 18);
+      const ttlSec = Math.max(60, Math.round(this.phaseDuration || 75));
+      const pod = this.sim.caches.spawnOrbitalDropPod(spot.x, spot.z, {
+        kind,
+        emitPing: true,
+        ttlSec,
+      });
+      if (pod) {
+        firedX = pod.x ?? spot.x;
+        firedZ = pod.z ?? spot.z;
+        success = true;
+      }
+    } else if (eventType === 'guarded_vault') {
+      if (!this.sim.caches) return false;
+      const vaults = this.sim.caches.vaults || [];
+      const relicsCount = this.sim.relics?.relics?.length ?? 0;
+      const rewardPool =
+        this._isMutatorRelicsEnabled() && relicsCount < 5
+          ? (['jackpot', 'tech', 'relic'] as const)
+          : (['jackpot', 'tech'] as const);
+      const rewardType = rewardPool[this.rng.int(0, rewardPool.length - 1)];
+
+      const crackedOuter = vaults.filter((v) => v && v.cracked);
+      if (crackedOuter.length > 0 && typeof this.sim.caches.refreshVault === 'function') {
+        const picked = crackedOuter[this.rng.int(0, crackedOuter.length - 1)];
+        const refreshed = this.sim.caches.refreshVault(picked.id, rewardType);
+        if (refreshed) {
+          firedX = refreshed.x ?? picked.x;
+          firedZ = refreshed.z ?? picked.z;
+          success = true;
+        }
+      } else if (typeof this.sim.caches.spawnVault === 'function') {
+        const avoid = vaults.filter((v) => v && !v.cracked).map((v) => ({ x: v.x, z: v.z, r: 28 }));
+        const spot =
+          typeof opts.wx === 'number' &&
+          Number.isFinite(opts.wx) &&
+          typeof opts.wz === 'number' &&
+          Number.isFinite(opts.wz)
+            ? { x: opts.wx, z: opts.wz }
+            : this._pickRingSpot('outer', 22, avoid);
+        const created = this.sim.caches.spawnVault(spot.x, spot.z, rewardType);
+        if (created) {
+          firedX = created.x ?? spot.x;
+          firedZ = created.z ?? spot.z;
+          success = true;
+        }
+      }
+      if (success) {
+        this.sim.pushAlert?.('vault', 'GUARDED CORPORATE VAULT LOCATED!', firedX, firedZ, this.sim.localTeam ?? 0);
+        this.sim.pushAlertPing?.('vault', firedX, firedZ, 'CORPORATE VAULT RAID OBJECTIVE', null, 7.5);
+      }
+    }
+
+    if (!success) return false;
+
+    this.activeEvent = eventType;
+    this.lastEventWave = this.wave;
+    this.lastEventType = eventType;
+    this.lastEventCategory = isDisaster ? 'disaster' : 'lull_raid';
+    this.eventHistory.push({
+      wave: this.wave,
+      type: eventType,
+      phase: this.phase,
+      x: Math.round(firedX * 10) / 10,
+      z: Math.round(firedZ * 10) / 10,
+      time: Math.round((this.sim.time || 0) * 10) / 10,
+    });
+    if (this.eventHistory.length > 24) {
+      this.eventHistory.shift();
+    }
+    this._netVer++;
+    return true;
+  }
+
+  private _enterLull(lullSec: number): void {
+    this.phase = 'lull';
+    this.phaseDuration = lullSec;
+    this.phaseTimeLeft = lullSec;
+    if (this.pendingLullEvent) {
+      const ev = this.pendingLullEvent;
+      this.pendingLullEvent = null;
+      this.triggerWaveEvent(ev);
+      this.nextEventWave = this.wave + this.rng.int(2, 3);
+    }
+  }
+
+  private _getEligibleBrokenBridges(): WaveBridgeLike[] {
+    if (this.sim.mutators?.bridges === false) return [];
     const wm = this.sim.worldMechanics;
-    if (!wm) return false;
-    if (wm.bridges?.some((b) => b && b.state === 'destroyed')) return true;
-    if (wm.techLandmarks?.some((l) => l && l.owner === -1)) return true;
-    return false;
+    if (!wm || !Array.isArray(wm.bridges)) return [];
+    return wm.bridges.filter((b) => b && b.state === 'destroyed');
+  }
+
+  private _getEligibleNeutralLandmarks(): WaveLandmarkLike[] {
+    const wm = this.sim.worldMechanics;
+    if (!wm || !Array.isArray(wm.techLandmarks)) return [];
+    const sceneRulesOn = this.sim.mutators?.sceneRules !== false;
+    return wm.techLandmarks.filter(
+      (l) => l && l.owner === -1 && (sceneRulesOn || !isNewSceneRuleItem('techLandmark', l))
+    );
+  }
+
+  private _hasEngineerObjectives(): boolean {
+    if (this._getEligibleBrokenBridges().length > 0) return true;
+    const landmarks = this._getEligibleNeutralLandmarks();
+    if (landmarks.length === 0) return false;
+    const defUnits = this._getDefenderFallbackUnits();
+    const defBlds = this._getDefenderBuildings();
+    return landmarks.some((lm) => {
+      const hasGuard =
+        defUnits.some((du) => Math.hypot(du.x - lm.x, du.z - lm.z) <= 14) ||
+        defBlds.some((db) => db.weapon && Math.hypot(db.x - lm.x, db.z - lm.z) <= 16);
+      return !hasGuard;
+    });
   }
 
   private _beginSpawning(): void {
@@ -916,6 +1353,7 @@ export class WaveSurvivalSystem {
       this.sim.teams[dirTeam].faction = this.waveFaction;
     }
 
+    this._scheduleWaveEventForWave(this.wave);
     this._dispatchDueSubWaves();
   }
 
@@ -1185,7 +1623,7 @@ export class WaveSurvivalSystem {
 
     if (u.type === 'engineer' || u.isEngineer) {
       const wm = this.sim.worldMechanics;
-      const brokenBridges = (wm?.bridges || []).filter((b) => b && b.state === 'destroyed');
+      const brokenBridges = this._getEligibleBrokenBridges();
       if (brokenBridges.length > 0) {
         brokenBridges.sort(
           (a, b) =>
@@ -1203,7 +1641,7 @@ export class WaveSurvivalSystem {
         return;
       }
 
-      const neutralLandmarks = (wm?.techLandmarks || []).filter((l) => l && l.owner === -1);
+      const neutralLandmarks = this._getEligibleNeutralLandmarks();
       if (neutralLandmarks.length > 0) {
         const defUnits = this._getDefenderFallbackUnits();
         const defBlds = this._getDefenderBuildings();
@@ -1214,7 +1652,11 @@ export class WaveSurvivalSystem {
           const guardB =
             defUnits.filter((du) => Math.hypot(du.x - b.x, du.z - b.z) <= 14).length +
             defBlds.filter((db) => db.weapon && Math.hypot(db.x - b.x, db.z - b.z) <= 16).length;
-          return guardA - guardB || Math.hypot(a.x - u.x, a.z - u.z) - Math.hypot(b.x - u.x, b.z - u.z);
+          const prioA = PRIMARY_TECH_LANDMARKS.has(a.type) ? 0 : 1;
+          const prioB = PRIMARY_TECH_LANDMARKS.has(b.type) ? 0 : 1;
+          return (
+            guardA - guardB || prioA - prioB || Math.hypot(a.x - u.x, a.z - u.z) - Math.hypot(b.x - u.x, b.z - u.z)
+          );
         });
         const lm = neutralLandmarks[0];
         if (Math.hypot(u.x - lm.x, u.z - lm.z) <= 4.2 && wm?.captureLandmark) {
@@ -1297,26 +1739,20 @@ export class WaveSurvivalSystem {
       }
 
       if (u.type === 'engineer' || u.isEngineer) {
-        const hasBrokenBridge = Boolean(wm?.bridges?.some((b) => b && b.state === 'destroyed'));
-        const hasNeutralLm = Boolean(wm?.techLandmarks?.some((l) => l && l.owner === -1));
-        if (wm?.bridges) {
-          for (let bi = 0; bi < wm.bridges.length; bi++) {
-            const br = wm.bridges[bi];
-            if (
-              br &&
-              br.state === 'destroyed' &&
-              Math.hypot(u.x - (br.kioskX ?? br.x), u.z - (br.kioskZ ?? br.z)) <= 4.2
-            ) {
-              wm.hackBridge?.(u, br.id);
-            }
+        const brokenBridges = this._getEligibleBrokenBridges();
+        const neutralLms = this._getEligibleNeutralLandmarks();
+        const hasBrokenBridge = brokenBridges.length > 0;
+        const hasNeutralLm = neutralLms.length > 0;
+        for (let bi = 0; bi < brokenBridges.length; bi++) {
+          const br = brokenBridges[bi];
+          if (Math.hypot(u.x - (br.kioskX ?? br.x), u.z - (br.kioskZ ?? br.z)) <= 4.2) {
+            wm?.hackBridge?.(u, br.id);
           }
         }
-        if (wm?.techLandmarks) {
-          for (let li = 0; li < wm.techLandmarks.length; li++) {
-            const lm = wm.techLandmarks[li];
-            if (lm && lm.owner === -1 && Math.hypot(u.x - lm.x, u.z - lm.z) <= 4.2) {
-              wm.captureLandmark?.(u, lm.id);
-            }
+        for (let li = 0; li < neutralLms.length; li++) {
+          const lm = neutralLms[li];
+          if (Math.hypot(u.x - lm.x, u.z - lm.z) <= 4.2) {
+            wm?.captureLandmark?.(u, lm.id);
           }
         }
         if (
@@ -1425,9 +1861,7 @@ export class WaveSurvivalSystem {
           this.phaseTimeLeft = 0;
         } else {
           const lullSec = this.getLullDuration(this.wave);
-          this.phase = 'lull';
-          this.phaseDuration = lullSec;
-          this.phaseTimeLeft = lullSec;
+          this._enterLull(lullSec);
         }
       } else if (this.phaseTimeLeft <= 0) {
         // Overlap timeout expired: build snowball pressure by telegraphing the next wave
@@ -1436,6 +1870,13 @@ export class WaveSurvivalSystem {
           this._beginTelegraph(this.wave + 1);
         }
       }
+    }
+
+    if (
+      (this.activeEvent === 'ion_storm' || this.activeEvent === 'acid_surge' || this.activeEvent === 'orbital_crash') &&
+      !this.sim.disasters?.activeDisaster
+    ) {
+      this.activeEvent = null;
     }
 
     this._updateDirectorUnitAI(dt);
@@ -1462,6 +1903,7 @@ export class WaveSurvivalSystem {
       perTeamCopy[Number(k)] = { ...v };
     }
 
+    const lastEv = this.eventHistory.length > 0 ? this.eventHistory[this.eventHistory.length - 1] : null;
     return {
       wave: this.wave,
       targetWaves,
@@ -1477,6 +1919,8 @@ export class WaveSurvivalSystem {
       activePortals: this.activePortals.map((p) => ({ ...p })),
       compositionPreview: canPreview ? this.plannedComposition.map((c) => ({ ...c })) : null,
       activeEvent: this.activeEvent,
+      nextEventWave: this.nextEventWave,
+      lastEvent: lastEv ? { ...lastEv } : null,
       score: this.ledger.totalScore,
       ledger: {
         ...this.ledger,
@@ -1502,6 +1946,12 @@ export class WaveSurvivalSystem {
       waveFaction: this.waveFaction,
       isBossWave: this.isBossWave,
       activeEvent: this.activeEvent,
+      nextEventWave: this.nextEventWave,
+      lastEventWave: this.lastEventWave,
+      lastEventType: this.lastEventType,
+      lastEventCategory: this.lastEventCategory,
+      pendingLullEvent: this.pendingLullEvent,
+      eventHistory: this.eventHistory.map((e) => ({ ...e })),
       activePortals: this.activePortals.map((p) => ({ ...p })),
       plannedComposition: this.plannedComposition.map((c) => ({ ...c })),
       subWaves: this.subWaves.map((sw) => ({
@@ -1548,6 +1998,16 @@ export class WaveSurvivalSystem {
     this.waveFaction = (typeof d.waveFaction === 'string' ? d.waveFaction : 'ironbloom') as FactionId;
     this.isBossWave = Boolean(d.isBossWave);
     this.activeEvent = typeof d.activeEvent === 'string' ? d.activeEvent : null;
+    this.nextEventWave =
+      typeof d.nextEventWave === 'number' && Number.isFinite(d.nextEventWave) ? d.nextEventWave : this.wave + 2;
+    this.lastEventWave = typeof d.lastEventWave === 'number' && Number.isFinite(d.lastEventWave) ? d.lastEventWave : 0;
+    this.lastEventType = typeof d.lastEventType === 'string' ? (d.lastEventType as SiegeEventType) : null;
+    this.lastEventCategory =
+      d.lastEventCategory === 'disaster' || d.lastEventCategory === 'lull_raid' ? d.lastEventCategory : null;
+    this.pendingLullEvent = typeof d.pendingLullEvent === 'string' ? (d.pendingLullEvent as SiegeEventType) : null;
+    this.eventHistory = Array.isArray(d.eventHistory)
+      ? (d.eventHistory as WaveEventRecord[]).map((e) => ({ ...e }))
+      : [];
 
     this.activePortals = Array.isArray(d.activePortals)
       ? (d.activePortals as SiegePortalDef[]).map((p) => ({ ...p }))
@@ -1626,6 +2086,12 @@ export class WaveSurvivalSystem {
       waveFaction: this.waveFaction,
       isBossWave: this.isBossWave,
       activeEvent: this.activeEvent,
+      nextEventWave: this.nextEventWave,
+      lastEventWave: this.lastEventWave,
+      lastEventType: this.lastEventType,
+      lastEventCategory: this.lastEventCategory,
+      pendingLullEvent: this.pendingLullEvent,
+      eventHistory: this.eventHistory.map((e) => ({ ...e })),
       activePortals: this.activePortals.map((p) => ({ ...p })),
       plannedComposition: this.plannedComposition.map((c) => ({ ...c })),
       totalWaveHostiles: this.totalWaveHostiles,
@@ -1656,6 +2122,25 @@ export class WaveSurvivalSystem {
     if (typeof d.waveFaction === 'string') this.waveFaction = d.waveFaction as FactionId;
     if (d.isBossWave !== undefined) this.isBossWave = Boolean(d.isBossWave);
     if (d.activeEvent !== undefined) this.activeEvent = typeof d.activeEvent === 'string' ? d.activeEvent : null;
+    if (typeof d.nextEventWave === 'number' && Number.isFinite(d.nextEventWave)) {
+      this.nextEventWave = d.nextEventWave;
+    }
+    if (typeof d.lastEventWave === 'number' && Number.isFinite(d.lastEventWave)) {
+      this.lastEventWave = d.lastEventWave;
+    }
+    if (d.lastEventType !== undefined) {
+      this.lastEventType = typeof d.lastEventType === 'string' ? (d.lastEventType as SiegeEventType) : null;
+    }
+    if (d.lastEventCategory !== undefined) {
+      this.lastEventCategory =
+        d.lastEventCategory === 'disaster' || d.lastEventCategory === 'lull_raid' ? d.lastEventCategory : null;
+    }
+    if (d.pendingLullEvent !== undefined) {
+      this.pendingLullEvent = typeof d.pendingLullEvent === 'string' ? (d.pendingLullEvent as SiegeEventType) : null;
+    }
+    if (Array.isArray(d.eventHistory)) {
+      this.eventHistory = (d.eventHistory as WaveEventRecord[]).map((e) => ({ ...e }));
+    }
     if (Array.isArray(d.activePortals)) {
       this.activePortals = (d.activePortals as SiegePortalDef[]).map((p) => ({ ...p }));
     }
