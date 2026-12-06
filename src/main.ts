@@ -108,6 +108,7 @@ import {
 } from './game/replaySession.js';
 import {
   HUDController,
+  SiegeCueTracker,
   computeBuildShortfall,
   formatFundsToastDetail,
   getEffectiveItemCost,
@@ -192,7 +193,16 @@ import {
   type ReviewDebugApi,
   type ReviewLoadMapOptions,
 } from './dev/reviewMode.js';
-import type { BuildingDef, FactionId, PowerDef, ResearchDef, SimulationLike, UnitDef } from './game/types.js';
+import type {
+  BuildingDef,
+  FactionId,
+  GameModeId,
+  PowerDef,
+  ResearchDef,
+  SiegeConfig,
+  SimulationLike,
+  UnitDef,
+} from './game/types.js';
 import {
   MatchIntroSession,
   advanceHeldSimulation,
@@ -274,6 +284,8 @@ interface MatchOpts {
   startingCredits?: number;
   procedural?: ProceduralOpts | null;
   mutators?: Record<string, unknown> | null;
+  gameMode?: GameModeId;
+  siegeConfig?: Partial<SiegeConfig> | null;
   slots?: MatchSlotOpt[] | null;
   seed?: number;
   localTeam?: number;
@@ -924,10 +936,12 @@ async function main(): Promise<void> {
 
   // Track audio triggers across sim ticks
   let lastAudioSeq = 0;
+  const siegeCueTracker = new SiegeCueTracker();
   /** Drop queued sim audio and alert events without playing them (after a replay seek). */
   const discardPendingSimEvents = () => {
     if (!sim) return;
     lastAudioSeq = discardSimEventQueue(sim as unknown as Parameters<typeof discardSimEventQueue>[0]);
+    siegeCueTracker.seedFromSim(sim as unknown as HudSimLike);
   };
 
   let lastAlertTime = -1;
@@ -1831,10 +1845,39 @@ async function main(): Promise<void> {
       }
       return;
     }
+    const chipJump = hudRef?.hudV2?.getLatestJumpableAlert?.();
+    if (chipJump && Number.isFinite(chipJump.x) && Number.isFinite(chipJump.z)) {
+      camera.jumpTo(chipJump.x, chipJump.z);
+      if (typeof audio.playRadarPing === 'function') {
+        audio.playRadarPing('lock', sim.teams?.[getLocalTeam()]?.faction);
+      } else {
+        audio.playClick();
+      }
+      return;
+    }
     if (sim.alerts && sim.alerts.length > 0) {
       const latest = sim.alerts[sim.alerts.length - 1];
       if (latest) {
         camera.jumpTo(latest.x ?? WORLD_SIZE * 0.5, latest.z ?? WORLD_SIZE * 0.5);
+        if (typeof audio.playRadarPing === 'function') {
+          audio.playRadarPing('lock', sim.teams?.[getLocalTeam()]?.faction);
+        } else {
+          audio.playClick();
+        }
+        return;
+      }
+    }
+    if (sim.gameMode === 'siege_protocol') {
+      const wsSnap = sim.waveSurvival?.getSnapshot?.();
+      const p0 = wsSnap?.activePortals?.[0];
+      if (
+        p0 &&
+        typeof p0.x === 'number' &&
+        typeof p0.z === 'number' &&
+        Number.isFinite(p0.x) &&
+        Number.isFinite(p0.z)
+      ) {
+        camera.jumpTo(p0.x, p0.z);
         if (typeof audio.playRadarPing === 'function') {
           audio.playRadarPing('lock', sim.teams?.[getLocalTeam()]?.faction);
         } else {
@@ -2295,6 +2338,7 @@ async function main(): Promise<void> {
 
     hudRef?.resetForMatch?.();
     holoComms.resetForMatch?.();
+    siegeCueTracker.reset();
     webMcp?.clearChat?.();
     dialogsRef?.resetPublishPanels?.();
 
@@ -2394,6 +2438,8 @@ async function main(): Promise<void> {
       difficulty,
       startingCredits,
       mutators,
+      ...(opts.gameMode ? { gameMode: opts.gameMode } : {}),
+      ...(opts.siegeConfig ? { siegeConfig: { ...opts.siegeConfig } } : {}),
       slots: rawSlots,
       seed: mapSeed,
       localTeam,
@@ -2929,6 +2975,7 @@ async function main(): Promise<void> {
     lastAudioSeq = sim.audioEvents?.length || 0;
     lastAlertTime = sim.time || -1;
     lastReadyBuilding = sim.teams?.[0]?.readyBuilding || null;
+    siegeCueTracker.seedFromSim(sim as unknown as HudSimLike);
 
     resetMatchIntro();
     introSession.reset();
@@ -4038,6 +4085,44 @@ async function main(): Promise<void> {
       dialogs.setSkirmishOptions(rematchOpts);
       if (!online) rememberSkirmishSetup('newSeedRematch', true);
       startSkirmish({ ...rematchOpts, startPaused: false });
+    },
+    onContinueEndless: () => {
+      if (!sim || sim.gameMode !== 'siege_protocol') return;
+      if (netSession.isGuest()) return;
+      const ok = sim.continueSiegeEndless?.();
+      if (!ok) return;
+      if (currentMatchOpts.siegeConfig) {
+        currentMatchOpts = {
+          ...currentMatchOpts,
+          siegeConfig: { ...currentMatchOpts.siegeConfig, variant: 'endless' },
+        };
+      }
+      if (netSession.isHost()) {
+        netSession.broadcastSnapshot(sim as unknown as SimulationLike);
+      }
+      endgameShown = false;
+      defeatSequencePending = false;
+      matchHistoryRecorded = false;
+      endScreenDismissed = false;
+      setPaused(false);
+      dialogs.hasActiveMatch = true;
+      music.setContext({ mode: 'ambient', matchOver: false });
+      siegeCueTracker.seedFromSim(sim as unknown as HudSimLike);
+      syncWebMcp();
+      syncWakeLockWanted();
+      const lt = getLocalTeam();
+      const fac = sim.teams?.[lt]?.faction || 'ironbloom';
+      hudRef?.hudV2?.pushToast?.('✓ ENDLESS ESCALATION ENGAGED', 'Endless wave protocol active.', 'success', 4200);
+      holoComms.showTransmission({
+        cue: 'wave_cleared',
+        faction: fac,
+        title: 'ENDLESS PROTOCOL ACTIVE',
+        subtitle: 'Holdout threshold surpassed. Endless wave escalation engaged.',
+        severity: 'normal',
+        durationMs: 3200,
+        captions: settings.captionsEnabled,
+      });
+      audio.playRadarPing?.('lock', fac);
     },
     onReplayCoach: () => {
       resetFtueState();
@@ -6062,6 +6147,34 @@ async function main(): Promise<void> {
     if ((sim.projectiles?.length || 0) >= 4) {
       music.notifyCombat(0.35, false);
     }
+
+    siegeCueTracker.update(
+      sim as unknown as HudSimLike,
+      { localFaction, captionsEnabled: settings.captionsEnabled },
+      {
+        onToast: (title, detail, tone, durationMs, opts) => {
+          hud.hudV2?.pushToast?.(title, detail, tone, durationMs, opts);
+        },
+        onHoloComms: (opts) => {
+          holoComms.showTransmission(opts);
+        },
+        onRadarPing: (kind, fac) => {
+          audio.playRadarPing?.(kind, fac);
+        },
+        onAlert: (fac) => {
+          audio.playAlert?.(fac);
+        },
+        onPromote: (fac) => {
+          audio.playPromote?.(fac);
+        },
+        onExpansionSfx: (kind, opts) => {
+          audio.playExpansionSfx?.(kind, opts);
+        },
+        onCombatMusic: (heat, urgent) => {
+          music.notifyCombat(heat, urgent);
+        },
+      }
+    );
   };
 
   // Expose QA & Inspection API on window.__POSTFLESH__
@@ -6699,6 +6812,20 @@ async function main(): Promise<void> {
     }
     metrics.simMs = performance.now() - simT0;
 
+    if (sim && !sim.gameOver && endgameShown) {
+      // Host transitioned a Holdout victory into Endless mode: resume guest cleanly.
+      if (dialogs.endgameDialog?.open) {
+        dialogs.closeAll();
+      }
+      endgameShown = false;
+      defeatSequencePending = false;
+      endScreenDismissed = false;
+      setPaused(false);
+      dialogs.hasActiveMatch = true;
+      music.setContext({ mode: 'ambient', matchOver: false });
+      siegeCueTracker.seedFromSim(sim as unknown as HudSimLike);
+    }
+
     if (sim && sim.gameOver && !endgameShown && !defeatSequencePending) {
       const finishedSim = sim;
       // Guests learn the result only from a snapshot that carries it: send it now, unthrottled (a
@@ -6753,10 +6880,45 @@ async function main(): Promise<void> {
         sacred_resonator: 'ALL 3 SACRED RESONATORS HELD TO ASCENDANCE',
         relic_ascendance: 'SINGULARITY CORE VAULT ASCENDANCE COMPLETE',
         wonder_ascendance: 'STAGE 3 WONDER ASCENDANCE COMPLETE',
+        siege_holdout: 'ALL HOLDOUT WAVES REPELLED — CITADEL SECURED',
+        siege_defeat: 'CITADEL DEFENSES OVERRUN BY WAVE ASSAULT',
       };
+      const isSiegeMatch = finishedSim.gameMode === 'siege_protocol';
+      const wsSnap =
+        isSiegeMatch && typeof finishedSim.waveSurvival?.getSnapshot === 'function'
+          ? finishedSim.waveSurvival.getSnapshot()
+          : null;
+      const canContinueEndless = Boolean(
+        isSiegeMatch &&
+        isVictory &&
+        !isObserverEndgame &&
+        !replayManager.playback &&
+        finishedSim.siegeConfig?.variant !== 'endless' &&
+        (!netSession.isOnline() || netSession.isHost())
+      );
       const endgamePayload = {
         victory: isVictory,
         observerMode: isObserverEndgame,
+        gameMode: finishedSim.gameMode,
+        isReplayPlayback: Boolean(replayManager.playback),
+        canContinueEndless,
+        siegeStats:
+          isSiegeMatch && wsSnap
+            ? {
+                wavesCleared: wsSnap.ledger?.wavesCleared ?? 0,
+                targetWaves: wsSnap.targetWaves ?? null,
+                survivalTimeSec: wsSnap.ledger?.survivalTimeSec ?? finishedSim.time ?? 0,
+                score: wsSnap.score ?? wsSnap.ledger?.totalScore ?? 0,
+                bossesDestroyed: wsSnap.ledger?.bossesDestroyed ?? 0,
+                unitsKilled: wsSnap.ledger?.kills ?? 0,
+                wreckageReclaimed: wsSnap.ledger?.wreckageReclaimed ?? 0,
+                earlyClearBonus: wsSnap.ledger?.earlyClearBonus ?? 0,
+                peakIncomePerMin: (wsSnap.ledger as { peakIncomePerMin?: number } | undefined)?.peakIncomePerMin ?? 0,
+                variant: finishedSim.siegeConfig?.variant || 'endless',
+                difficulty: finishedSim.siegeConfig?.difficulty || 'standard',
+                ledger: wsSnap.ledger ?? null,
+              }
+            : null,
         canRematch: canOfferSoloRematch({
           online: netSession.isOnline(),
           multiplayer: currentMatchWasMultiplayer,
@@ -6794,6 +6956,7 @@ async function main(): Promise<void> {
           allianceTeam: t.allianceTeam,
           colorIndex: t.colorIndex,
           isHuman: Boolean(t.isHuman),
+          isWaveDirector: Boolean(t.isWaveDirector),
           defeated: Boolean(t.defeated),
           kills: finishedSim.stats?.[t.id]?.kills || 0,
           unitsBuilt: finishedSim.stats?.[t.id]?.unitsBuilt || 0,
@@ -6993,6 +7156,7 @@ async function main(): Promise<void> {
         minimapViewOptions(isObserving(), povTeam, Boolean(renderer?.ignoreFog))
       );
       uiState.observerPovTeam = isObserving() ? povTeam : null;
+      (uiState as Record<string, unknown>).ignoreFog = Boolean(renderer?.ignoreFog);
       ftueCoach.update(sim as unknown as FtueSimLike, {
         paused: uiState.paused,
         modalOpen: dialogs.isAnyModalOpen(),

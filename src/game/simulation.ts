@@ -1267,6 +1267,8 @@ export interface SimWaveSurvivalSystem {
   finalWaveCleared?: boolean;
   ledger?: { wavesCleared?: number };
   getSnapshot?: () => WaveSurvivalSnapshot;
+  getPortals?: () => SiegePortalDef[];
+  continueEndless?: () => boolean;
   update?: (dt: number) => void;
   onHostileKilled?: (unit: UnitState, attacker?: { team?: number; kind?: string } | null) => void;
   onDamageDealt?: (attackerTeam: number, amount: number) => void;
@@ -2744,6 +2746,11 @@ export class Simulation {
     if (this.gameOver && anyNewSuddenDeath && !this.victoryReason) {
       this.victoryReason = 'sudden_death_mcv';
     }
+  }
+
+  continueSiegeEndless(): boolean {
+    if (this.gameMode !== 'siege_protocol' || !this.waveSurvival) return false;
+    return Boolean(this.waveSurvival.continueEndless?.());
   }
 
   _checkSiegeProtocolVictory(): void {

@@ -994,6 +994,13 @@ export const netCommandsMethods = {
         return Boolean(this.strategy.sabotageFactory(sapper, bTarget));
       }
 
+      case 'continueSiegeEndless': {
+        if (this.isNetClient || this.gameMode !== 'siege_protocol') return false;
+        const ts = this.teams?.[team];
+        if (!ts || ts.isWaveDirector || ts.defeated) return false;
+        return Boolean(this.continueSiegeEndless?.());
+      }
+
       default:
         return false;
     }

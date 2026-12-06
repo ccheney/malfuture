@@ -3,7 +3,7 @@
  * Renders terrain biomes, Vitrix crystal blooms, Fog of War shroud, team units/buildings,
  * alert ping rings, and live white camera frustum trapezoid.
  */
-import type { SimulationLike } from '../game/types.js';
+import type { SimulationLike, WaveSurvivalSnapshot } from '../game/types.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
 import {
   PALETTE,
@@ -39,7 +39,14 @@ import {
   type VisibilitySimLike,
   type VisibilityUnitLike,
 } from '../game/visibilityHelpers.js';
-import { renderMinimapLensOverlay } from './hudV2.js';
+import {
+  formatBreachPortalTooltip,
+  getSiegePortalList,
+  isBreachPortalActive,
+  isReducedMotionPreferred,
+  renderMinimapLensOverlay,
+  type ResolvedSiegePortal,
+} from './hudV2.js';
 
 export const DISTRICT_STYLE_HEX: readonly string[] = [
   '#ff2e9e', // 0: Neo-Tokyo Magenta
@@ -230,6 +237,27 @@ export function resolveMinimapFogView(
   return { ignoreFog: Boolean(options?.ignoreFog) || rawTeam < 0, playerTeam: rawTeam >= 0 ? rawTeam : -1 };
 }
 
+/** Finds the closest Siege Protocol Breach Portal within `maxDistWorld` of `(wx, wz)`. */
+export function hitTestBreachPortal(
+  sim: MinimapSimLike | null | undefined,
+  wx: number,
+  wz: number,
+  maxDistWorld = 18
+): ResolvedSiegePortal | null {
+  const portals = getSiegePortalList(sim);
+  let best: ResolvedSiegePortal | null = null;
+  let bestD = maxDistWorld;
+  for (let i = 0; i < portals.length; i++) {
+    const p = portals[i];
+    const d = Math.hypot(p.wx - wx, p.wz - wz);
+    if (d <= bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
 export class MinimapController {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D | null;
@@ -267,6 +295,10 @@ export class MinimapController {
   private _unitColorPool: number[][];
   private _appEl: HTMLElement | null;
   private _draggingLeft: boolean;
+  private _lastRenderSim: MinimapSimLike | null = null;
+  private _lastRenderTeam = 0;
+  private _lastRenderIgnoreFog = false;
+  private _lastPortalTitle = '';
 
   constructor(canvas: HTMLCanvasElement, { onPanCamera, onIssueMove }: MinimapCallbacks = {}) {
     this.canvas = canvas;
@@ -343,9 +375,31 @@ export class MinimapController {
     });
 
     this.canvas.addEventListener('pointermove', (e: PointerEvent) => {
-      if (!this._draggingLeft) return;
       const { wx, wz } = this._eventToWorld(e);
-      this.onPanCamera(wx, wz);
+      if (this._draggingLeft) {
+        this.onPanCamera(wx, wz);
+        return;
+      }
+      if (this._lastRenderSim?.gameMode === 'siege_protocol') {
+        const hit = hitTestBreachPortal(this._lastRenderSim, wx, wz);
+        const nextTitle = hit
+          ? formatBreachPortalTooltip(this._lastRenderSim, hit, this._lastRenderTeam, this._lastRenderIgnoreFog)
+          : '';
+        if (nextTitle !== this._lastPortalTitle) {
+          this._lastPortalTitle = nextTitle;
+          this.canvas.title = nextTitle;
+        }
+      } else if (this._lastPortalTitle) {
+        this._lastPortalTitle = '';
+        this.canvas.title = '';
+      }
+    });
+
+    this.canvas.addEventListener('pointerleave', () => {
+      if (this._lastPortalTitle) {
+        this._lastPortalTitle = '';
+        this.canvas.title = '';
+      }
     });
 
     const endDrag = (e: PointerEvent) => {
@@ -468,6 +522,9 @@ export class MinimapController {
     const W = this.size;
     const H = this.size;
     const { ignoreFog, playerTeam } = resolveMinimapFogView(sim, options);
+    this._lastRenderSim = sim;
+    this._lastRenderTeam = playerTeam;
+    this._lastRenderIgnoreFog = ignoreFog;
 
     ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
 
@@ -1135,6 +1192,9 @@ export class MinimapController {
 
     // Singularity Relics (critical objectives rendered crisp atop fog)
     this._drawExpansionRelics(ctx, sim, fog, playerTeam, W, H, timeSec);
+
+    // Siege Protocol Breach Portals & Directional Ingress Telegraphs (#188)
+    this._drawBreachPortals(ctx, sim, W, H, timeSec);
 
     // Orbital Impact Ballistic Corridor & Target Reticle
     this._drawOrbitalWarning(ctx, sim, W, H, timeSec);
@@ -1911,6 +1971,101 @@ export class MinimapController {
       ctx.strokeStyle = isCarried ? '#2cf6ff' : '#f5b93b';
       ctx.lineWidth = 0.85;
       ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  _drawBreachPortals(ctx: CanvasRenderingContext2D, sim: MinimapSimLike, W: number, H: number, timeSec: number): void {
+    if (sim.gameMode !== 'siege_protocol') return;
+    const portals = getSiegePortalList(sim);
+    if (portals.length === 0) return;
+
+    const wsSnap: WaveSurvivalSnapshot | null =
+      typeof sim.waveSurvival?.getSnapshot === 'function' ? sim.waveSurvival.getSnapshot() : null;
+    const sem = getSemanticPalette();
+    const reducedMotion = isReducedMotionPreferred();
+    const isTelegraph = wsSnap?.phase === 'telegraph';
+    const isSpawning = wsSnap?.phase === 'spawning';
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+
+    for (let i = 0; i < portals.length; i++) {
+      const portal = portals[i];
+      const px = (portal.wx / WORLD_SIZE) * W;
+      const py = (portal.wz / WORLD_SIZE) * H;
+      const active = (isTelegraph || isSpawning) && isBreachPortalActive(portal, wsSnap);
+      const col = active ? (wsSnap?.isBossWave ? sem.enemyHex : sem.warningHex) : '#c842ff';
+
+      ctx.save();
+      if (active) {
+        const ringPhase = reducedMotion ? 0.42 : (timeSec * 1.35 + i * 0.25) % 1;
+        const ringRadius = 5.0 + ringPhase * 10.5;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.7;
+        ctx.globalAlpha = reducedMotion ? 0.85 : (1 - ringPhase) * 0.9;
+        ctx.beginPath();
+        ctx.arc(px, py, ringRadius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Directional ingress arrow pointing inward from portal toward the Citadel
+        const dx = cx - px;
+        const dy = cy - py;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const ux = dx / dist;
+        const uy = dy / dist;
+        const pulseShift = reducedMotion ? 0 : Math.sin(timeSec * 6.0 + i) * 2.0;
+        const tailDist = 6.5 + pulseShift;
+        const tipDist = 17.5 + pulseShift;
+        const tx0 = px + ux * tailDist;
+        const ty0 = py + uy * tailDist;
+        const tx1 = px + ux * tipDist;
+        const ty1 = py + uy * tipDist;
+        const perpX = -uy;
+        const perpY = ux;
+
+        ctx.globalAlpha = isTelegraph ? 0.94 : 0.72;
+        ctx.strokeStyle = '#080c12';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(tx0, ty0);
+        ctx.lineTo(tx1, ty1);
+        ctx.stroke();
+
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(tx0, ty0);
+        ctx.lineTo(tx1, ty1);
+        ctx.stroke();
+
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(tx1 + ux * 3.2, ty1 + uy * 3.2);
+        ctx.lineTo(tx1 - ux * 2.2 + perpX * 2.8, ty1 - uy * 2.2 + perpY * 2.8);
+        ctx.lineTo(tx1 - ux * 2.2 - perpX * 2.8, ty1 - uy * 2.2 - perpY * 2.8);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Persistent Breach Portal diamond glyph
+      const r = active ? 4.4 : 3.6;
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.moveTo(px, py - r);
+      ctx.lineTo(px + r, py);
+      ctx.lineTo(px, py + r);
+      ctx.lineTo(px - r, py);
+      ctx.closePath();
+      ctx.fillStyle = '#080c12';
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = active ? 1.6 : 1.25;
+      ctx.stroke();
+
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(px, py, active ? 1.5 : 1.1, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
   }

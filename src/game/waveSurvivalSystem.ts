@@ -1933,6 +1933,39 @@ export class WaveSurvivalSystem {
     this._netVer++;
   }
 
+  /**
+   * Transitions a completed Holdout match seamlessly into Endless escalation while preserving
+   * current wave progress, score ledger, structures, and units.
+   */
+  continueEndless(): boolean {
+    if (!this.sim || this.sim.gameMode !== 'siege_protocol') return false;
+    const cfg = this._getConfig();
+    this.sim.siegeConfig = {
+      ...cfg,
+      variant: 'endless',
+    };
+    this.finalWaveCleared = false;
+    const simWritable = this.sim as WaveSimLike & {
+      winner?: number | null;
+      winningTeam?: number | null;
+      winningAlliance?: number | null;
+      victoryReason?: string | null;
+    };
+    simWritable.gameOver = false;
+    simWritable.winner = null;
+    simWritable.winningTeam = null;
+    simWritable.winningAlliance = null;
+    simWritable.victoryReason = null;
+
+    if (this.phase === 'active' && this.waveUnits.size === 0) {
+      const lullSec = this.getLullDuration(this.wave);
+      this._enterLull(lullSec);
+    }
+    this._recomputeTotalScore();
+    this._netVer++;
+    return true;
+  }
+
   serialize(): Record<string, unknown> {
     return {
       rngState: this.rng.state >>> 0,
