@@ -10,7 +10,7 @@ import {
   LEGACY_2P_MAPS,
   hash2D,
   fbm2D,
-  hasAdjacentBiome,
+  createBiomeAdjacency,
   type CraterBounds,
   type FlattenCraterBounds,
   type GameMapLike,
@@ -147,6 +147,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
 
   // Precompute tile colors & corner-blended vertices so biome boundaries transition organically
   const groundColors = resolveThemeGroundColors(map);
+  const hasBiomeNear = createBiomeAdjacency(map.biomes);
   const tileR = new Float32Array(N);
   const tileG = new Float32Array(N);
   const tileB = new Float32Array(N);
@@ -233,7 +234,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
         }
 
         // Slightly lighter concrete sidewalk curb tone on tiles adjacent to asphalt boulevards
-        if (hasAdjacentBiome(map.biomes, tx, tz, BIOME.ASPHALT, 1)) {
+        if (hasBiomeNear(tx, tz, BIOME.ASPHALT, 1)) {
           const curbR = groundColors.hasThemeGround ? lerp(groundColors.highlight[0], 0.46, 0.45) : 0.46;
           const curbG = groundColors.hasThemeGround ? lerp(groundColors.highlight[1], 0.47, 0.45) : 0.47;
           const curbB = groundColors.hasThemeGround ? lerp(groundColors.highlight[2], 0.5, 0.45) : 0.5;
@@ -243,8 +244,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
         }
 
         // Smooth blend to organic damp soil near MARSH/SEEP or high moisture > 0.45
-        const nearOrganic =
-          hasAdjacentBiome(map.biomes, tx, tz, BIOME.MARSH, 2) || hasAdjacentBiome(map.biomes, tx, tz, BIOME.SEEP, 3);
+        const nearOrganic = hasBiomeNear(tx, tz, BIOME.MARSH, 2) || hasBiomeNear(tx, tz, BIOME.SEEP, 3);
         const moistBlend = moist > 0.45 ? smoothstep(0.45, 0.65, moist) : 0.0;
         const themeWarmth = map.isProcedural && map.theme === 'wasteland' ? 0.42 : 0.0;
         const organicBlend = Math.max(nearOrganic ? Math.max(moistBlend, 0.72) : moistBlend, themeWarmth);
@@ -439,19 +439,17 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
       let sx = rawNx[cIdx] * 2.0,
         sy = rawNy[cIdx] * 2.0,
         sz = rawNz[cIdx] * 2.0;
-      for (const [ox, oz] of [
-        [-1, 0],
-        [1, 0],
-        [0, -1],
-        [0, 1],
-      ]) {
-        const nxCoord = clamp(cx + ox, 0, stride - 1);
-        const nzCoord = clamp(cz + oz, 0, stride - 1);
-        const nIdx = nzCoord * stride + nxCoord;
-        sx += rawNx[nIdx];
-        sy += rawNy[nIdx];
-        sz += rawNz[nIdx];
-      }
+      const mx = cx > 0 ? cx - 1 : 0;
+      const px = cx + 1 < stride ? cx + 1 : stride - 1;
+      const mz = cz > 0 ? cz - 1 : 0;
+      const pz = cz + 1 < stride ? cz + 1 : stride - 1;
+      const nIdxW = cz * stride + mx;
+      const nIdxE = cz * stride + px;
+      const nIdxN = mz * stride + cx;
+      const nIdxS = pz * stride + cx;
+      sx += rawNx[nIdxW] + rawNx[nIdxE] + rawNx[nIdxN] + rawNx[nIdxS];
+      sy += rawNy[nIdxW] + rawNy[nIdxE] + rawNy[nIdxN] + rawNy[nIdxS];
+      sz += rawNz[nIdxW] + rawNz[nIdxE] + rawNz[nIdxN] + rawNz[nIdxS];
       const len = Math.hypot(sx, sy, sz) || 1;
       cornerNx[cIdx] = sx / len;
       cornerNy[cIdx] = sy / len;
@@ -479,82 +477,70 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
       const y3 = map.cornerHeights[cIdx3];
 
       const emissive = tileEmissive[idx];
-      const corners = [
-        [
-          x0,
-          y0,
-          z0,
-          x0 / WORLD_SIZE,
-          z0 / WORLD_SIZE,
-          cornerNx[cIdx0],
-          cornerNy[cIdx0],
-          cornerNz[cIdx0],
-          cornerR[cIdx0],
-          cornerG[cIdx0],
-          cornerB[cIdx0],
-          cornerSpec[cIdx0],
-        ],
-        [
-          x1,
-          y1,
-          z0,
-          x1 / WORLD_SIZE,
-          z0 / WORLD_SIZE,
-          cornerNx[cIdx1],
-          cornerNy[cIdx1],
-          cornerNz[cIdx1],
-          cornerR[cIdx1],
-          cornerG[cIdx1],
-          cornerB[cIdx1],
-          cornerSpec[cIdx1],
-        ],
-        [
-          x1,
-          y2,
-          z1,
-          x1 / WORLD_SIZE,
-          z1 / WORLD_SIZE,
-          cornerNx[cIdx2],
-          cornerNy[cIdx2],
-          cornerNz[cIdx2],
-          cornerR[cIdx2],
-          cornerG[cIdx2],
-          cornerB[cIdx2],
-          cornerSpec[cIdx2],
-        ],
-        [
-          x0,
-          y3,
-          z1,
-          x0 / WORLD_SIZE,
-          z1 / WORLD_SIZE,
-          cornerNx[cIdx3],
-          cornerNy[cIdx3],
-          cornerNz[cIdx3],
-          cornerR[cIdx3],
-          cornerG[cIdx3],
-          cornerB[cIdx3],
-          cornerSpec[cIdx3],
-        ],
-      ];
+      const u0 = x0 / WORLD_SIZE;
+      const u1 = x1 / WORLD_SIZE;
+      const v0 = z0 / WORLD_SIZE;
+      const v1 = z1 / WORLD_SIZE;
 
-      for (let c = 0; c < 4; c++) {
-        const [vx, vy, vz, u, v, cnx, cny, cnz, cr, cg, cb, cs] = corners[c];
-        vertices[vOffset++] = vx;
-        vertices[vOffset++] = vy;
-        vertices[vOffset++] = vz;
-        vertices[vOffset++] = cnx;
-        vertices[vOffset++] = cny;
-        vertices[vOffset++] = cnz;
-        vertices[vOffset++] = u;
-        vertices[vOffset++] = v;
-        vertices[vOffset++] = cr;
-        vertices[vOffset++] = cg;
-        vertices[vOffset++] = cb;
-        vertices[vOffset++] = emissive;
-        vertices[vOffset++] = cs;
-        vertices[vOffset++] = 0.0;
-      }
+      vertices[vOffset++] = x0;
+      vertices[vOffset++] = y0;
+      vertices[vOffset++] = z0;
+      vertices[vOffset++] = cornerNx[cIdx0];
+      vertices[vOffset++] = cornerNy[cIdx0];
+      vertices[vOffset++] = cornerNz[cIdx0];
+      vertices[vOffset++] = u0;
+      vertices[vOffset++] = v0;
+      vertices[vOffset++] = cornerR[cIdx0];
+      vertices[vOffset++] = cornerG[cIdx0];
+      vertices[vOffset++] = cornerB[cIdx0];
+      vertices[vOffset++] = emissive;
+      vertices[vOffset++] = cornerSpec[cIdx0];
+      vertices[vOffset++] = 0.0;
+
+      vertices[vOffset++] = x1;
+      vertices[vOffset++] = y1;
+      vertices[vOffset++] = z0;
+      vertices[vOffset++] = cornerNx[cIdx1];
+      vertices[vOffset++] = cornerNy[cIdx1];
+      vertices[vOffset++] = cornerNz[cIdx1];
+      vertices[vOffset++] = u1;
+      vertices[vOffset++] = v0;
+      vertices[vOffset++] = cornerR[cIdx1];
+      vertices[vOffset++] = cornerG[cIdx1];
+      vertices[vOffset++] = cornerB[cIdx1];
+      vertices[vOffset++] = emissive;
+      vertices[vOffset++] = cornerSpec[cIdx1];
+      vertices[vOffset++] = 0.0;
+
+      vertices[vOffset++] = x1;
+      vertices[vOffset++] = y2;
+      vertices[vOffset++] = z1;
+      vertices[vOffset++] = cornerNx[cIdx2];
+      vertices[vOffset++] = cornerNy[cIdx2];
+      vertices[vOffset++] = cornerNz[cIdx2];
+      vertices[vOffset++] = u1;
+      vertices[vOffset++] = v1;
+      vertices[vOffset++] = cornerR[cIdx2];
+      vertices[vOffset++] = cornerG[cIdx2];
+      vertices[vOffset++] = cornerB[cIdx2];
+      vertices[vOffset++] = emissive;
+      vertices[vOffset++] = cornerSpec[cIdx2];
+      vertices[vOffset++] = 0.0;
+
+      vertices[vOffset++] = x0;
+      vertices[vOffset++] = y3;
+      vertices[vOffset++] = z1;
+      vertices[vOffset++] = cornerNx[cIdx3];
+      vertices[vOffset++] = cornerNy[cIdx3];
+      vertices[vOffset++] = cornerNz[cIdx3];
+      vertices[vOffset++] = u0;
+      vertices[vOffset++] = v1;
+      vertices[vOffset++] = cornerR[cIdx3];
+      vertices[vOffset++] = cornerG[cIdx3];
+      vertices[vOffset++] = cornerB[cIdx3];
+      vertices[vOffset++] = emissive;
+      vertices[vOffset++] = cornerSpec[cIdx3];
+      vertices[vOffset++] = 0.0;
 
       indices[iOffset++] = vertBase;
       indices[iOffset++] = vertBase + 3;

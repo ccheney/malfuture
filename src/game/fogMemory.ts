@@ -202,10 +202,15 @@ function maxFogAcrossPoints(grid: ResolvedGrid | null, points: ReadonlyArray<{ x
   return best;
 }
 
-function entityKey(prefix: string, obj: { id?: string | number; x?: number; z?: number }): string {
+function entityKey(
+  prefix: string,
+  obj: { id?: string | number; x?: number; z?: number },
+  wx?: number,
+  wz?: number
+): string {
   if (obj.id !== undefined && obj.id !== null) return `${prefix}:${String(obj.id)}`;
-  const rx = Math.round((obj.x ?? 0) * 10);
-  const rz = Math.round((obj.z ?? 0) * 10);
+  const rx = Math.round((wx ?? obj.x ?? 0) * 10);
+  const rz = Math.round((wz ?? obj.z ?? 0) * 10);
   return `${prefix}:${rx},${rz}`;
 }
 
@@ -237,12 +242,14 @@ export function getRememberedTechLandmark(
   },
   team = 0,
   ignoreFog = false,
-  fogOverride?: unknown
+  fogOverride?: unknown,
+  wx?: number,
+  wz?: number
 ): RememberedOwnerState {
-  const key = entityKey('landmark', lm);
+  const key = entityKey('landmark', lm, wx, wz);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, lm.x ?? 0, lm.z ?? 0);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? lm.x ?? 0, wz ?? lm.z ?? 0);
   const live = readLandmarkLive(lm);
   if (vis >= FOG_VISIBLE) {
     bucket?.set(key, live);
@@ -292,12 +299,14 @@ export function getRememberedGarrison(
   },
   team = 0,
   ignoreFog = false,
-  fogOverride?: unknown
+  fogOverride?: unknown,
+  wx?: number,
+  wz?: number
 ): RememberedGarrisonState {
-  const key = entityKey('garrison', g);
+  const key = entityKey('garrison', g, wx, wz);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, g.x ?? 0, g.z ?? 0);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? g.x ?? 0, wz ?? g.z ?? 0);
   const live = readGarrisonLive(g);
   if (vis >= FOG_VISIBLE) {
     bucket?.set(key, live);
@@ -339,12 +348,14 @@ export function getRememberedWaystation(
   },
   team = 0,
   ignoreFog = false,
-  fogOverride?: unknown
+  fogOverride?: unknown,
+  wx?: number,
+  wz?: number
 ): RememberedOwnerState {
-  const key = entityKey('waystation', ws);
+  const key = entityKey('waystation', ws, wx, wz);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, ws.x ?? 0, ws.z ?? 0);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? ws.x ?? 0, wz ?? ws.z ?? 0);
   const live = readWaystationLive(ws);
   if (vis >= FOG_VISIBLE) {
     bucket?.set(key, live);
@@ -368,12 +379,14 @@ export function getRememberedSacredSite(
   },
   team = 0,
   ignoreFog = false,
-  fogOverride?: unknown
+  fogOverride?: unknown,
+  wx?: number,
+  wz?: number
 ): RememberedOwnerState {
-  const key = entityKey('sacred', s);
+  const key = entityKey('sacred', s, wx, wz);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, s.x ?? 0, s.z ?? 0);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? s.x ?? 0, wz ?? s.z ?? 0);
   const live: RememberedOwnerState = {
     owner: s.owner ?? s.team ?? -1,
     captureTeam: s.captureTeam ?? -1,
@@ -503,16 +516,18 @@ export function getRememberedChoke(
   },
   team = 0,
   ignoreFog = false,
-  fogOverride?: unknown
+  fogOverride?: unknown,
+  wx?: number,
+  wz?: number
 ): RememberedChokeState {
-  const key = entityKey('choke', ch);
+  const key = entityKey('choke', ch, wx, wz);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
   const vis =
     ignoreFog || !grid
       ? FOG_VISIBLE
       : maxFogAcrossPoints(grid, [
-          { x: ch.x, z: ch.z },
+          { x: wx ?? ch.x, z: wz ?? ch.z },
           { x: ch.x1, z: ch.z1 },
           { x: ch.x2, z: ch.z2 },
         ]);
@@ -574,12 +589,14 @@ export function getRememberedGeoVent(
   gv: { id?: string | number; x?: number; z?: number; suppressed?: boolean; tappedBuildingId?: unknown },
   team = 0,
   ignoreFog = false,
-  fogOverride?: unknown
+  fogOverride?: unknown,
+  wx?: number,
+  wz?: number
 ): RememberedGeoVentState {
-  const key = entityKey('geo', gv);
+  const key = entityKey('geo', gv, wx, wz);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, gv.x ?? 0, gv.z ?? 0);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? gv.x ?? 0, wz ?? gv.z ?? 0);
   const live: RememberedGeoVentState = {
     suppressed: Boolean(gv.suppressed || (gv.tappedBuildingId !== undefined && gv.tappedBuildingId !== null)),
   };
@@ -597,12 +614,14 @@ export function getRememberedTransformer(
   st: { id?: string | number; x?: number; z?: number; destroyed?: boolean; hp?: number; maxHp?: number },
   team = 0,
   ignoreFog = false,
-  fogOverride?: unknown
+  fogOverride?: unknown,
+  wx?: number,
+  wz?: number
 ): RememberedTransformerState {
-  const key = entityKey('xfmr', st);
+  const key = entityKey('xfmr', st, wx, wz);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, st.x ?? 0, st.z ?? 0);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? st.x ?? 0, wz ?? st.z ?? 0);
   const destroyed = Boolean(st.destroyed || (typeof st.hp === 'number' && st.hp <= 0));
   const live: RememberedTransformerState = {
     destroyed,
@@ -633,12 +652,14 @@ export function getRememberedVault(
   },
   team = 0,
   ignoreFog = false,
-  fogOverride?: unknown
+  fogOverride?: unknown,
+  wx?: number,
+  wz?: number
 ): RememberedVaultState {
-  const key = entityKey('vault', v);
+  const key = entityKey('vault', v, wx, wz);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, v.x ?? 0, v.z ?? 0);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? v.x ?? 0, wz ?? v.z ?? 0);
   const live: RememberedVaultState = {
     state: v.state ?? (v.opened ? 'opened' : v.cracked ? 'cracked' : 'locked'),
     unlocked: Boolean(v.unlocked),
@@ -677,12 +698,14 @@ export function getRememberedCache(
   },
   team = 0,
   ignoreFog = false,
-  fogOverride?: unknown
+  fogOverride?: unknown,
+  wx?: number,
+  wz?: number
 ): RememberedCacheState {
-  const key = entityKey('cache', c);
+  const key = entityKey('cache', c, wx, wz);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, c.x ?? 0, c.z ?? 0);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? c.x ?? 0, wz ?? c.z ?? 0);
   const live: RememberedCacheState = {
     collected: Boolean(c.collected),
     open: Boolean(c.open),

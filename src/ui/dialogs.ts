@@ -3587,7 +3587,11 @@ export class DialogsController {
         ? `proc:${procOpts.players}:${procOpts.theme}:${procOpts.resources}:${procOpts.urbanDensity}:${procOpts.waterLevel}:${procOpts.seed}`
         : `map:${mapId}`;
     const hit = this._previewMapCache.get(cacheKey);
-    if (hit) return hit;
+    if (hit) {
+      this._previewMapCache.delete(cacheKey);
+      this._previewMapCache.set(cacheKey, hit);
+      return hit;
+    }
 
     const previewMap =
       isProc && procOpts
@@ -3625,11 +3629,11 @@ export class DialogsController {
     return graph;
   }
 
-  /** Build one card graph (generates the preset's preview once, keeps only the graph). */
+  /** Build one card graph (generates the preset's graphOnly preview once, keeps only the graph). */
   _buildCardGraph(mapId: string, theme: string): LobbyCardGraph {
     const peeked = this._peekCardGraph(mapId, theme);
     if (peeked) return peeked;
-    const previewMap = generateMap(mapId, undefined, { previewOnly: true });
+    const previewMap = generateMap(mapId, undefined, { previewOnly: true, graphOnly: true });
     const graph: LobbyCardGraph = {
       data: extractWorldGraphDiagramData(previewMap),
       accentColor: resolveThemeAccentColor(previewMap.mapTheme || theme),

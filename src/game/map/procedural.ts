@@ -57,7 +57,7 @@ import {
 import {
   scatterSectorPoints,
   placeContestedSalvageNodes,
-  relaysOutsideContestedBand,
+  relaysOutsideContestedBandWithCosts,
   RELAY_REPICK_ROUNDS,
   snapshotRoadTerrain,
   seedCluster,
@@ -1032,7 +1032,12 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     );
     return plan;
   };
-  const pickRelays = (plan: HighwayRouterResult, repick?: number[], avoid?: TilePoint[]): void =>
+  const pickRelays = (
+    plan: HighwayRouterResult,
+    repick?: number[],
+    avoid?: TilePoint[],
+    spawnCosts?: readonly Int32Array[]
+  ): void =>
     placeContestedSalvageNodes({
       salvageNodes,
       spawns,
@@ -1045,6 +1050,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
       autoBridges: plan.autoBridges,
       repick,
       avoid,
+      spawnCosts,
     });
   if (contestedRelays) {
     pickRelays(runRoadStage());
@@ -1054,10 +1060,10 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   const triedRelays: TilePoint[] = [];
   if (contestedRelays) {
     for (let round = 0; round < RELAY_REPICK_ROUNDS; round++) {
-      const outside = relaysOutsideContestedBand(salvageNodes, spawns, roadTerrain);
+      const { outside, costs } = relaysOutsideContestedBandWithCosts(salvageNodes, spawns, roadTerrain);
       if (outside.length === 0) break;
       for (const i of outside) triedRelays.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
-      pickRelays(highwayPlan, outside, triedRelays);
+      pickRelays(highwayPlan, outside, triedRelays, costs ?? undefined);
       restoreRoadTerrain?.();
       highwayPlan = runRoadStage();
     }
@@ -1066,7 +1072,8 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   const cornerHeights = buildCornerHeights(heights);
   const baseCornerHeights = new Float32Array(cornerHeights);
   const craterDepth = new Float32Array(N);
-  const previewOnly = !!procOpts.previewOnly;
+  const graphOnly = !!procOpts.graphOnly;
+  const previewOnly = graphOnly || !!procOpts.previewOnly;
   const mapTheme = resolveMapTheme('procedural', theme);
 
   const map = createMapObject({
@@ -1150,10 +1157,10 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   runFinalRoadStage();
   if (contestedRelays) {
     for (let round = 0; round < RELAY_REPICK_ROUNDS; round++) {
-      const outside = relaysOutsideContestedBand(salvageNodes, spawns, roadTerrain);
+      const { outside, costs } = relaysOutsideContestedBandWithCosts(salvageNodes, spawns, roadTerrain);
       if (outside.length === 0) break;
       for (const i of outside) triedRelays.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
-      pickRelays(highwayPlan, outside, triedRelays);
+      pickRelays(highwayPlan, outside, triedRelays, costs ?? undefined);
       restoreRoadTerrain?.();
       delete map.severedOverpass;
       highwayPlan = runRoadStage();
@@ -1167,52 +1174,58 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   map.cornerHeights.set(buildCornerHeights(heights));
   map.baseCornerHeights.set(map.cornerHeights);
 
-  const starterRad = clamp(2.8 * Math.sqrt(resSpec.crystalMult), 2.5, 3.2);
-  const starterTiles = resources === 'scarce' ? 10 : resources === 'abundant' ? 14 : resources === 'rich' ? 13 : 12;
-  const starterAmt = Math.round(clamp(82 * Math.pow(resSpec.crystalMult, 0.2), 74, 88));
-  for (const c of starterClusters) {
-    seedCluster(initialCrystals, used, map, c.tx, c.tz, starterRad, 1, starterAmt, rng, {
-      targetTiles: starterTiles,
-    });
-  }
-
-  const seepTiles = resources === 'scarce' ? 14 : resources === 'abundant' ? 19 : resources === 'rich' ? 17 : 16;
-  for (const node of seepNodes) {
-    const nodeVariant = node.variant ?? 0;
-    const baseRad = nodeVariant === 2 ? 3.2 : 3.0;
-    const rad = clamp(baseRad * Math.sqrt(resSpec.crystalMult), 2.8, 3.4);
-    const baseAmt = Math.round(clamp((nodeVariant === 2 ? 80 : 76) * Math.pow(resSpec.crystalMult, 0.2), 70, 90));
-    const nodeVar = nodeVariant >= 2 ? nodeVariant : 2;
-    seedCluster(initialCrystals, used, map, node.tx, node.tz, rad, nodeVar, baseAmt, rng, {
-      targetTiles: seepTiles,
-      starfireCore: nodeVariant >= 2 ? 2 : 1,
-    });
-  }
-
-  const procScrapCount = resources === 'abundant' || players >= 6 ? 6 : resources === 'rich' || players >= 3 ? 5 : 4;
-  populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, procScrapCount, trackCounter);
-
-  attachExpansionFeatures(map, rng, used, {
-    midAngles,
-    autoBridges: highwayPlan.autoBridges,
-  });
-  // Scene sites (terrain and graph, previews too), then the utility plan with the scene reservations
-  // and taps (#45, #48), then scene props on match maps. The preview's terrain and graph match the match map's.
-  const sceneStats = runSceneStage(map, used, previewOnly);
-
-  const propStats = previewOnly
-    ? { placementAttempts: 0, propsPlaced: 0 }
-    : populateRichProps(map, used, rng, {
-        densityMult,
-        allowSparseDry: waterLevel === 'dry',
+  let sceneStats = { sceneExpansions: 0, utilityExpansions: 0 };
+  let propStats = { placementAttempts: 0, propsPlaced: 0 };
+  if (!graphOnly) {
+    const starterRad = clamp(2.8 * Math.sqrt(resSpec.crystalMult), 2.5, 3.2);
+    const starterTiles = resources === 'scarce' ? 10 : resources === 'abundant' ? 14 : resources === 'rich' ? 13 : 12;
+    const starterAmt = Math.round(clamp(82 * Math.pow(resSpec.crystalMult, 0.2), 74, 88));
+    for (const c of starterClusters) {
+      seedCluster(initialCrystals, used, map, c.tx, c.tz, starterRad, 1, starterAmt, rng, {
+        targetTiles: starterTiles,
       });
-  // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
-  assignSeededPlaceNames(map, seed);
-  // Stage 12: a warning row beside each hazard still without a board (#100); no random numbers.
-  if (!previewOnly) placeHazardWarningBoards(map, used);
-  // Stage 13: cover fields (#112), once every prop stands: fair on the audit's own walk measure.
-  if (!previewOnly)
-    emitCoverFields(map, (hosts) => measureSpawnWalkToPoints(map, hosts), COVER_FIELD_FAIRNESS_TOLERANCE);
+    }
+
+    const seepTiles = resources === 'scarce' ? 14 : resources === 'abundant' ? 19 : resources === 'rich' ? 17 : 16;
+    for (const node of seepNodes) {
+      const nodeVariant = node.variant ?? 0;
+      const baseRad = nodeVariant === 2 ? 3.2 : 3.0;
+      const rad = clamp(baseRad * Math.sqrt(resSpec.crystalMult), 2.8, 3.4);
+      const baseAmt = Math.round(clamp((nodeVariant === 2 ? 80 : 76) * Math.pow(resSpec.crystalMult, 0.2), 70, 90));
+      const nodeVar = nodeVariant >= 2 ? nodeVariant : 2;
+      seedCluster(initialCrystals, used, map, node.tx, node.tz, rad, nodeVar, baseAmt, rng, {
+        targetTiles: seepTiles,
+        starfireCore: nodeVariant >= 2 ? 2 : 1,
+      });
+    }
+
+    const procScrapCount = resources === 'abundant' || players >= 6 ? 6 : resources === 'rich' || players >= 3 ? 5 : 4;
+    populateScrapFields(map, spawns, starterClusters, seepNodes, salvageNodes, used, rng, procScrapCount, trackCounter);
+
+    attachExpansionFeatures(map, rng, used, {
+      midAngles,
+      autoBridges: highwayPlan.autoBridges,
+    });
+    // Scene sites (terrain and graph, previews too), then the utility plan with the scene reservations
+    // and taps (#45, #48), then scene props on match maps. The preview's terrain and graph match the match map's.
+    sceneStats = runSceneStage(map, used, previewOnly);
+
+    propStats = previewOnly
+      ? { placementAttempts: 0, propsPlaced: 0 }
+      : populateRichProps(map, used, rng, {
+          densityMult,
+          allowSparseDry: waterLevel === 'dry',
+        });
+    // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
+    assignSeededPlaceNames(map, seed);
+    // Stage 12: a warning row beside each hazard still without a board (#100); no random numbers.
+    if (!previewOnly) placeHazardWarningBoards(map, used);
+    // Stage 13: cover fields (#112), once every prop stands: fair on the audit's own walk measure.
+    if (!previewOnly)
+      emitCoverFields(map, (hosts) => measureSpawnWalkToPoints(map, hosts), COVER_FIELD_FAIRNESS_TOLERANCE);
+  } else {
+    assignSeededPlaceNames(map, seed);
+  }
 
   map.generationMetrics = {
     routerNodeExpansions: highwayPlan.routerNodeExpansions,

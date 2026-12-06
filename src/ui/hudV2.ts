@@ -527,8 +527,14 @@ export function renderMinimapLensOverlay(
     if (amounts) {
       const crystalVer = crystals?.version ?? -1;
       const fogObj = sim.fog && !(sim.fog instanceof Uint8Array) && !Array.isArray(sim.fog) ? sim.fog : null;
-      const fogVer = fogObj?.version ?? -1;
-      const cacheKey = `${crystalVer}:${fogVer}:${W}x${H}:${playerTeam}`;
+      const fogVer = effectiveIgnore ? 'all' : (fogObj?.exploredVersion ?? fogObj?.version ?? -1);
+      const dpr =
+        typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+          ? Math.min(2, window.devicePixelRatio)
+          : 1;
+      const targetW = Math.max(1, Math.round(W * dpr));
+      const targetH = Math.max(1, Math.round(H * dpr));
+      const cacheKey = `${crystalVer}:${fogVer}:${effectiveIgnore ? 1 : 0}:${W}x${H}:${dpr}:${playerTeam}`;
       const hasDoc = typeof document !== 'undefined';
 
       const drawClusters = (targetCtx: CanvasRenderingContext2D): void => {
@@ -574,10 +580,11 @@ export function renderMinimapLensOverlay(
           _econLensCtx = _econLensCanvas.getContext('2d');
         }
         if (_econLensCanvas && _econLensCtx) {
-          if (_econLensKey !== cacheKey || _econLensCanvas.width !== W || _econLensCanvas.height !== H) {
+          if (_econLensKey !== cacheKey || _econLensCanvas.width !== targetW || _econLensCanvas.height !== targetH) {
             _econLensKey = cacheKey;
-            if (_econLensCanvas.width !== W) _econLensCanvas.width = W;
-            if (_econLensCanvas.height !== H) _econLensCanvas.height = H;
+            if (_econLensCanvas.width !== targetW) _econLensCanvas.width = targetW;
+            if (_econLensCanvas.height !== targetH) _econLensCanvas.height = targetH;
+            _econLensCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
             _econLensCtx.clearRect(0, 0, W, H);
             drawClusters(_econLensCtx);
           }

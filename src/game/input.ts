@@ -718,6 +718,7 @@ export class InputController {
   _lastWallTileKey: string;
   _lastHoverPickAt = 0;
   _cachedCanvasRect: { left: number; top: number; width: number; height: number } | null = null;
+  _canvasResizeObserver: ResizeObserver | null = null;
   _pointerOverHud = false;
   _lastLockedHudCheckAt = 0;
   _lastLockedHudResult = false;
@@ -932,17 +933,12 @@ export class InputController {
 
   _getCanvasRect(): { left: number; top: number; width: number; height: number } {
     const cached = this._cachedCanvasRect;
-    const cw = this.canvas?.clientWidth || 0;
-    const ch = this.canvas?.clientHeight || 0;
-    if (
-      cached &&
-      cached.width > 1 &&
-      (cw <= 0 || Math.abs(cw - cached.width) <= 1) &&
-      (ch <= 0 || Math.abs(ch - cached.height) <= 1)
-    ) {
+    if (cached && cached.width > 1 && cached.height > 1) {
       return cached;
     }
     const rect = typeof this.canvas?.getBoundingClientRect === 'function' ? this.canvas.getBoundingClientRect() : null;
+    const cw = this.canvas?.clientWidth || 0;
+    const ch = this.canvas?.clientHeight || 0;
     const resolved = {
       left: rect && Number.isFinite(rect.left) ? rect.left : 0,
       top: rect && Number.isFinite(rect.top) ? rect.top : 0,
@@ -1367,6 +1363,8 @@ export class InputController {
   destroy() {
     this.releaseLocks();
     this.resetInputState();
+    this._canvasResizeObserver?.disconnect();
+    this._canvasResizeObserver = null;
     this._abortController?.abort();
   }
 
@@ -1426,6 +1424,14 @@ export class InputController {
       );
       window.addEventListener('resize', () => this._invalidateCanvasRect(), opts);
       window.addEventListener('scroll', () => this._invalidateCanvasRect(), { passive: true, ...(opts || {}) });
+      if (typeof ResizeObserver !== 'undefined' && this.canvas) {
+        try {
+          this._canvasResizeObserver = new ResizeObserver(() => this._invalidateCanvasRect());
+          this._canvasResizeObserver.observe(this.canvas);
+        } catch {
+          // Minimal test mock canvases are not DOM Elements
+        }
+      }
       window.addEventListener(
         'pointerleave',
         () => {
@@ -1704,14 +1710,15 @@ export class InputController {
               if (hitUnit || hitBuilding) {
                 this.uiState.hoveredMapObject = null;
               } else {
+                const canvasRect = this._getCanvasRect();
                 const mapObj = pickMapObjectAtScreen(
                   sim as SimulationLike,
                   playerTeam,
                   this.pointerClientX,
                   this.pointerClientY,
                   this.camera.viewProj,
-                  this.canvas.clientWidth || 1,
-                  this.canvas.clientHeight || 1,
+                  canvasRect.width || 1,
+                  canvasRect.height || 1,
                   this.screenToWorld(this.pointerClientX, this.pointerClientY)
                 );
                 this.uiState.hoveredMapObject = mapObj ? { kind: mapObj.kind, id: mapObj.id } : null;
@@ -1953,8 +1960,9 @@ export class InputController {
               this.releasePointerLock();
               return;
             }
-            const w = this.canvas.clientWidth || 1;
-            const h = this.canvas.clientHeight || 1;
+            const lockRect = this._getCanvasRect();
+            const w = lockRect.width || 1;
+            const h = lockRect.height || 1;
             this._pointerLocked = true;
             this.pointerInside = true;
             if (!Number.isFinite(this.pointerClientX) || this.pointerClientX <= 0) {
@@ -2093,8 +2101,8 @@ export class InputController {
     skipLockedDelta = false
   ): void {
     const rect = this._getCanvasRect();
-    const w = this.canvas.clientWidth || rect.width || 1;
-    const h = this.canvas.clientHeight || rect.height || 1;
+    const w = rect.width || 1;
+    const h = rect.height || 1;
     if (this.isPointerLocked()) {
       if (skipLockedDelta) return;
       const scale = this._getLockedMovementScale(e);
@@ -2125,7 +2133,8 @@ export class InputController {
         ? this.camera.pitch
         : (CAMERA_DEFAULTS.pitchDeg * Math.PI) / 180;
     const sinPitch = Math.max(0.25, Math.sin(pitch));
-    const viewportH = Math.max(1, this.canvas.clientHeight || 720);
+    const rect = typeof this._getCanvasRect === 'function' ? this._getCanvasRect() : null;
+    const viewportH = Math.max(1, (rect ? rect.height : this.canvas?.clientHeight) || 720);
     const scaleX = (2 * camHeight * Math.tan(fovRad * 0.5)) / (viewportH * sinPitch);
     const scaleZ = scaleX / sinPitch;
     if (typeof this.camera.panBy === 'function') {
@@ -2143,8 +2152,9 @@ export class InputController {
   }
 
   screenToWorld(sx: number, sy: number): { wx: number; wy: number; wz: number } | null {
-    const w = this.canvas.clientWidth || 1;
-    const h = this.canvas.clientHeight || 1;
+    const rect = this._getCanvasRect();
+    const w = rect.width || 1;
+    const h = rect.height || 1;
     const sim = this.getSim();
     const cam = this.camera;
     const camKey = `${sx}|${sy}|${w}|${h}|${cam.targetX ?? 0}|${cam.targetZ ?? 0}|${cam.height ?? 0}|${cam.yaw ?? 0}|${sim?.tick ?? -1}`;
@@ -2776,14 +2786,15 @@ export class InputController {
 
     if (!hit) {
       if (!e.shiftKey) {
+        const clickRect = this._getCanvasRect();
         const mapObj = pickMapObjectAtScreen(
           sim as SimulationLike,
           playerTeam,
           this.pointerClientX,
           this.pointerClientY,
           this.camera.viewProj,
-          this.canvas.clientWidth || 1,
-          this.canvas.clientHeight || 1,
+          clickRect.width || 1,
+          clickRect.height || 1,
           this.screenToWorld(this.pointerClientX, this.pointerClientY)
         );
         this.uiState.selectedIds = [];
@@ -2822,8 +2833,9 @@ export class InputController {
     const maxX = Math.max(m.x0 ?? 0, m.x1 ?? 0);
     const minY = Math.min(m.y0 ?? 0, m.y1 ?? 0);
     const maxY = Math.max(m.y0 ?? 0, m.y1 ?? 0);
-    const w = this.canvas.clientWidth || 1;
-    const h = this.canvas.clientHeight || 1;
+    const marqueeRect = this._getCanvasRect();
+    const w = marqueeRect.width || 1;
+    const h = marqueeRect.height || 1;
     const playerTeam = this._getLocalTeam(sim);
 
     const picked: InputUnitLike[] = [];
@@ -2865,8 +2877,9 @@ export class InputController {
 
   _selectAllVisibleOfType(sim: InputSimLike, unitType: string): void {
     if (!this.camera.viewProj) return;
-    const w = this.canvas.clientWidth || 1;
-    const h = this.canvas.clientHeight || 1;
+    const visRect = this._getCanvasRect();
+    const w = visRect.width || 1;
+    const h = visRect.height || 1;
     const playerTeam = this._getLocalTeam(sim);
     const ids: number[] = [];
     for (const u of sim.units || []) {
@@ -3372,8 +3385,9 @@ export class InputController {
     filterFn: ((u: InputUnitLike) => boolean) | null = null
   ): InputUnitLike | null {
     if (!this.camera.viewProj) return null;
-    const w = this.canvas.clientWidth || 1;
-    const h = this.canvas.clientHeight || 1;
+    const pickRect = this._getCanvasRect();
+    const w = pickRect.width || 1;
+    const h = pickRect.height || 1;
     let best: InputUnitLike | null = null;
     let bestScore = Infinity;
 
@@ -3418,8 +3432,9 @@ export class InputController {
           : null;
 
     const world = this.screenToWorld(sx, sy);
-    const w = this.canvas.clientWidth || 1;
-    const h = this.canvas.clientHeight || 1;
+    const bPickRect = this._getCanvasRect();
+    const w = bPickRect.width || 1;
+    const h = bPickRect.height || 1;
 
     let best: InputBuildingLike | null = null;
     let bestDist = Infinity;
@@ -4039,8 +4054,9 @@ export class InputController {
       const margin = 20;
       const winW = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 0;
       const winH = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 0;
-      const w = Math.max(winW, this.canvas.clientWidth || 1);
-      const h = Math.max(winH, this.canvas.clientHeight || 1);
+      const edgeRect = this._getCanvasRect();
+      const w = Math.max(winW, edgeRect.width || 1);
+      const h = Math.max(winH, edgeRect.height || 1);
       if (this.pointerClientX < margin) right -= 1;
       else if (this.pointerClientX > w - margin) right += 1;
       if (this.pointerClientY < margin) forward += 1;

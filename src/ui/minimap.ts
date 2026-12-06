@@ -118,6 +118,20 @@ export function getDistrictStyleHex(mode?: ColorblindMode): readonly string[] {
   return DISTRICT_STYLE_PRESETS[resolved] || DISTRICT_STYLE_HEX;
 }
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x04030201]).buffer)[0] === 0x01;
+const packRgba32 = (r: number, g: number, b: number, a: number): number => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
+
+const PACKED_CRYSTAL_STARFIRE_HIGH = packRgba32(248, 224, 148, 225);
+const PACKED_CRYSTAL_STARFIRE_LOW = packRgba32(235, 122, 198, 225);
+const PACKED_CRYSTAL_VOLTAIC_HIGH = packRgba32(160, 246, 255, 225);
+const PACKED_CRYSTAL_VOLTAIC_LOW = packRgba32(48, 216, 232, 225);
+const PACKED_CRYSTAL_VIRIDIAN_HIGH = packRgba32(144, 232, 88, 225);
+const PACKED_CRYSTAL_VIRIDIAN_LOW = packRgba32(64, 196, 104, 225);
+
+const PACKED_FOG_UNEXPLORED = packRgba32(7, 11, 18, 232);
+const PACKED_FOG_EXPLORED = packRgba32(7, 11, 18, 118);
+const PACKED_FOG_VISIBLE = packRgba32(7, 11, 18, 0);
+
 function parseHexRgb(hex: unknown): readonly [number, number, number] | null {
   if (typeof hex !== 'string') return null;
   const clean = hex.startsWith('#') ? hex.slice(1) : hex;
@@ -272,17 +286,20 @@ export class MinimapController {
   private _crystalCanvas: HTMLCanvasElement;
   private _crystalCtx: CanvasRenderingContext2D;
   private _crystalImage: ImageData;
+  private _crystalImage32: Uint32Array | null;
   private _lastCrystalSim: MinimapSimLike | null;
   private _lastCrystalVer: unknown;
   private _lastCrystalFogVer: unknown;
   private _fogCanvas: HTMLCanvasElement;
   private _fogCtx: CanvasRenderingContext2D;
   private _fogImage: ImageData;
+  private _fogImage32: Uint32Array | null;
   private _lastFogSim: MinimapSimLike | null;
   private _lastFogVer: unknown;
   private _influenceCanvas: HTMLCanvasElement;
   private _influenceCtx: CanvasRenderingContext2D;
   private _influenceImage: ImageData;
+  private _influenceImage32: Uint32Array | null;
   private _lastInfSim: MinimapSimLike | null;
   private _lastInfVer: number;
   private _bezelCanvas: HTMLCanvasElement;
@@ -322,6 +339,10 @@ export class MinimapController {
     this._crystalCanvas.height = MAP_SIZE;
     this._crystalCtx = this._crystalCanvas.getContext('2d')!;
     this._crystalImage = this._crystalCtx.createImageData(MAP_SIZE, MAP_SIZE);
+    this._crystalImage32 =
+      IS_LITTLE_ENDIAN && this._crystalImage.data?.buffer instanceof ArrayBuffer
+        ? new Uint32Array(this._crystalImage.data.buffer)
+        : null;
     this._lastCrystalSim = null;
     this._lastCrystalVer = null;
     this._lastCrystalFogVer = null;
@@ -331,6 +352,10 @@ export class MinimapController {
     this._fogCanvas.height = MAP_SIZE;
     this._fogCtx = this._fogCanvas.getContext('2d')!;
     this._fogImage = this._fogCtx.createImageData(MAP_SIZE, MAP_SIZE);
+    this._fogImage32 =
+      IS_LITTLE_ENDIAN && this._fogImage.data?.buffer instanceof ArrayBuffer
+        ? new Uint32Array(this._fogImage.data.buffer)
+        : null;
     this._lastFogSim = null;
     this._lastFogVer = null;
 
@@ -339,6 +364,10 @@ export class MinimapController {
     this._influenceCanvas.height = MAP_SIZE;
     this._influenceCtx = this._influenceCanvas.getContext('2d')!;
     this._influenceImage = this._influenceCtx.createImageData(MAP_SIZE, MAP_SIZE);
+    this._influenceImage32 =
+      IS_LITTLE_ENDIAN && this._influenceImage.data?.buffer instanceof ArrayBuffer
+        ? new Uint32Array(this._influenceImage.data.buffer)
+        : null;
     this._lastInfSim = null;
     this._lastInfVer = -1;
     this._bezelCanvas = document.createElement('canvas');
@@ -447,6 +476,7 @@ export class MinimapController {
 
     const img = this._terrainCtx.createImageData(MAP_SIZE, MAP_SIZE);
     const data = img.data;
+    const data32 = IS_LITTLE_ENDIAN && data?.buffer instanceof ArrayBuffer ? new Uint32Array(data.buffer) : null;
     const terrain = sim.terrain || sim.map || sim;
     const biomes = terrain.biomes || terrain.biome || terrain.tiles;
     const heights = terrain.heights || terrain.height;
@@ -484,11 +514,18 @@ export class MinimapController {
         const dx = hR - hL;
         const dz = hD - hU;
         const shade = clamp(0.92 + h * 0.055 - dx * 0.14 - dz * 0.12, 0.58, 1.32);
-        const p = idx * 4;
-        data[p] = clamp(Math.round(rgbR * shade), 0, 255);
-        data[p + 1] = clamp(Math.round(rgbG * shade), 0, 255);
-        data[p + 2] = clamp(Math.round(rgbB * shade), 0, 255);
-        data[p + 3] = 255;
+        const cr = clamp(Math.round(rgbR * shade), 0, 255);
+        const cg = clamp(Math.round(rgbG * shade), 0, 255);
+        const cb = clamp(Math.round(rgbB * shade), 0, 255);
+        if (data32) {
+          data32[idx] = (0xff000000 | (cb << 16) | (cg << 8) | cr) >>> 0;
+        } else {
+          const p = idx * 4;
+          data[p] = cr;
+          data[p + 1] = cg;
+          data[p + 2] = cb;
+          data[p + 3] = 255;
+        }
       }
     }
     this._terrainCtx.putImageData(img, 0, 0);
@@ -546,66 +583,91 @@ export class MinimapController {
     // Terrain infrastructure (Maglev Rail & Bridges) drawn BEFORE Fog so unexplored zones stay calm & dark
     this._drawExpansionInfrastructure(ctx, sim, fog, W, H, timeSec);
 
-    // Vitrix crystal concentrations (cached offscreen by crystalSim.version & fog.version)
+    // Vitrix crystal concentrations (cached offscreen by crystalSim.version & fog.exploredVersion)
     const crystals = sim.crystalSim || sim.crystals;
     const crystalAmount = crystals?.amount || sim.crystalAmount;
     const crystalVariant = crystals?.variant || crystals?.type || sim.crystalVariant || sim.crystalType;
     if (crystalAmount) {
       const crystalVer = crystals?.version;
+      const crystalFogObj = fogObj ?? fowObj;
+      const crystalFogVer = ignoreFog
+        ? 'all'
+        : `${playerTeam}:${crystalFogObj?.exploredVersion ?? crystalFogObj?.version ?? 'none'}`;
       const canSkipCrystals =
         crystalVer !== undefined &&
-        (fog ? fogObj?.version !== undefined || fowObj?.version !== undefined : true) &&
+        (fog ? crystalFogObj?.exploredVersion !== undefined || crystalFogObj?.version !== undefined : true) &&
         this._lastCrystalSim === sim &&
         this._lastCrystalVer === crystalVer &&
-        this._lastCrystalFogVer === fogVer;
+        this._lastCrystalFogVer === crystalFogVer;
 
       if (!canSkipCrystals) {
-        const cData = this._crystalImage.data;
-        for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
-          const p = i * 4;
-          const amt = crystalAmount[i];
-          if (amt <= 0 || (fog && fog[i] === 0)) {
-            cData[p + 3] = 0;
-            continue;
-          }
-          const v = crystalVariant ? crystalVariant[i] : 1;
-          const isStarfire = v === 3 || v === 'starfire';
-          const isVoltaic = v === 2 || v === 'voltaic';
-          if (isStarfire) {
-            if (amt > 60) {
-              cData[p] = 248;
-              cData[p + 1] = 224;
-              cData[p + 2] = 148;
-            } else {
-              cData[p] = 235;
-              cData[p + 1] = 122;
-              cData[p + 2] = 198;
+        const cData32 = this._crystalImage32;
+        if (cData32) {
+          for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
+            const amt = crystalAmount[i];
+            if (amt <= 0 || (fog && fog[i] === 0)) {
+              cData32[i] = 0;
+              continue;
             }
-          } else if (isVoltaic) {
-            if (amt > 60) {
-              cData[p] = 160;
-              cData[p + 1] = 246;
-              cData[p + 2] = 255;
+            const v = crystalVariant ? crystalVariant[i] : 1;
+            const isStarfire = v === 3 || v === 'starfire';
+            const isVoltaic = v === 2 || v === 'voltaic';
+            if (isStarfire) {
+              cData32[i] = amt > 60 ? PACKED_CRYSTAL_STARFIRE_HIGH : PACKED_CRYSTAL_STARFIRE_LOW;
+            } else if (isVoltaic) {
+              cData32[i] = amt > 60 ? PACKED_CRYSTAL_VOLTAIC_HIGH : PACKED_CRYSTAL_VOLTAIC_LOW;
             } else {
-              cData[p] = 48;
-              cData[p + 1] = 216;
-              cData[p + 2] = 232;
+              cData32[i] = amt > 60 ? PACKED_CRYSTAL_VIRIDIAN_HIGH : PACKED_CRYSTAL_VIRIDIAN_LOW;
             }
-          } else if (amt > 60) {
-            cData[p] = 144;
-            cData[p + 1] = 232;
-            cData[p + 2] = 88;
-          } else {
-            cData[p] = 64;
-            cData[p + 1] = 196;
-            cData[p + 2] = 104;
           }
-          cData[p + 3] = 225;
+        } else {
+          const cData = this._crystalImage.data;
+          for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
+            const p = i * 4;
+            const amt = crystalAmount[i];
+            if (amt <= 0 || (fog && fog[i] === 0)) {
+              cData[p + 3] = 0;
+              continue;
+            }
+            const v = crystalVariant ? crystalVariant[i] : 1;
+            const isStarfire = v === 3 || v === 'starfire';
+            const isVoltaic = v === 2 || v === 'voltaic';
+            if (isStarfire) {
+              if (amt > 60) {
+                cData[p] = 248;
+                cData[p + 1] = 224;
+                cData[p + 2] = 148;
+              } else {
+                cData[p] = 235;
+                cData[p + 1] = 122;
+                cData[p + 2] = 198;
+              }
+            } else if (isVoltaic) {
+              if (amt > 60) {
+                cData[p] = 160;
+                cData[p + 1] = 246;
+                cData[p + 2] = 255;
+              } else {
+                cData[p] = 48;
+                cData[p + 1] = 216;
+                cData[p + 2] = 232;
+              }
+            } else if (amt > 60) {
+              cData[p] = 144;
+              cData[p + 1] = 232;
+              cData[p + 2] = 88;
+            } else {
+              cData[p] = 64;
+              cData[p + 1] = 196;
+              cData[p + 2] = 104;
+            }
+            cData[p + 3] = 225;
+          }
         }
         this._crystalCtx.putImageData(this._crystalImage, 0, 0);
         this._lastCrystalSim = sim;
         this._lastCrystalVer = crystalVer;
-        this._lastCrystalFogVer = fogVer;
+        this._lastCrystalFogVer = crystalFogVer;
       }
 
       ctx.save();
@@ -620,14 +682,22 @@ export class MinimapController {
       const canSkipFog = fogVer !== undefined && this._lastFogSim === sim && this._lastFogVer === fogVer;
 
       if (!canSkipFog) {
-        const fData = this._fogImage.data;
-        for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
-          const vis = fog[i];
-          const p = i * 4;
-          fData[p] = 7;
-          fData[p + 1] = 11;
-          fData[p + 2] = 18;
-          fData[p + 3] = vis === 0 ? 232 : vis === 1 ? 118 : 0;
+        const fData32 = this._fogImage32;
+        if (fData32) {
+          for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
+            const vis = fog[i];
+            fData32[i] = vis === 0 ? PACKED_FOG_UNEXPLORED : vis === 1 ? PACKED_FOG_EXPLORED : PACKED_FOG_VISIBLE;
+          }
+        } else {
+          const fData = this._fogImage.data;
+          for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
+            const vis = fog[i];
+            const p = i * 4;
+            fData[p] = 7;
+            fData[p + 1] = 11;
+            fData[p + 2] = 18;
+            fData[p + 3] = vis === 0 ? 232 : vis === 1 ? 118 : 0;
+          }
         }
         this._fogCtx.putImageData(this._fogImage, 0, 0);
         this._lastFogSim = sim;
@@ -676,6 +746,7 @@ export class MinimapController {
       const needsInfRebuild = this._lastInfSim !== sim || this._lastInfVer !== infVer || Boolean(sim.influenceDirty);
 
       if (needsInfRebuild) {
+        const iData32 = this._influenceImage32;
         const iData = this._influenceImage.data;
         const teamHex = this._teamColorHex(sim, playerTeam);
         const hr = parseInt(teamHex.slice(1, 3), 16) || 44;
@@ -684,12 +755,13 @@ export class MinimapController {
         const rCol = Math.round(hr * 0.55 + 44 * 0.45);
         const gCol = Math.round(hg * 0.55 + 246 * 0.45);
         const bCol = Math.round(hb * 0.55 + 255 * 0.45);
+        const packedEdge = packRgba32(rCol, gCol, bCol, 240);
+        const packedInner = packRgba32(rCol, gCol, bCol, 10);
 
         for (let z = 0; z < MAP_SIZE; z++) {
           const row = z * MAP_SIZE;
           for (let x = 0; x < MAP_SIZE; x++) {
             const idx = row + x;
-            const p = idx * 4;
             const v = infField[idx];
             if (v >= 128) {
               const isEdge =
@@ -697,19 +769,19 @@ export class MinimapController {
                 (x < MAP_SIZE - 1 && infField[idx + 1] < 128) ||
                 (z > 0 && infField[idx - MAP_SIZE] < 128) ||
                 (z < MAP_SIZE - 1 && infField[idx + MAP_SIZE] < 128);
-              if (isEdge) {
-                iData[p] = rCol;
-                iData[p + 1] = gCol;
-                iData[p + 2] = bCol;
-                iData[p + 3] = 240;
+              if (iData32) {
+                iData32[idx] = isEdge ? packedEdge : packedInner;
               } else {
+                const p = idx * 4;
                 iData[p] = rCol;
                 iData[p + 1] = gCol;
                 iData[p + 2] = bCol;
-                iData[p + 3] = 10;
+                iData[p + 3] = isEdge ? 240 : 10;
               }
+            } else if (iData32) {
+              iData32[idx] = 0;
             } else {
-              iData[p + 3] = 0;
+              iData[idx * 4 + 3] = 0;
             }
           }
         }
@@ -1545,7 +1617,7 @@ export class MinimapController {
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!this._isTileExplored(fog, tx, tz)) continue;
-      const memG = getRememberedGarrison(sim, { ...g, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
+      const memG = getRememberedGarrison(sim, g, playerTeam, !fog, fog, pos.wx, pos.wz);
       if (memG.destroyed) continue;
       const owner = memG.owner;
       const px = (pos.wx / WORLD_SIZE) * W;
@@ -1564,7 +1636,7 @@ export class MinimapController {
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!this._isTileExplored(fog, tx, tz)) continue;
-      const owner = getRememberedWaystation(sim, { ...ws, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog).owner;
+      const owner = getRememberedWaystation(sim, ws, playerTeam, !fog, fog, pos.wx, pos.wz).owner;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
       ctx.fillStyle = '#080c12';
@@ -1582,7 +1654,7 @@ export class MinimapController {
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!c.exposed && !this._isTileExplored(fog, tx, tz)) continue;
-      const memC = getRememberedCache(sim, { ...c, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
+      const memC = getRememberedCache(sim, c, playerTeam, !fog, fog, pos.wx, pos.wz);
       if (memC.collected || c.pickedUp) continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
@@ -1605,7 +1677,7 @@ export class MinimapController {
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!v.exposed && !this._isTileExplored(fog, tx, tz)) continue;
-      const memV = getRememberedVault(sim, { ...v, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
+      const memV = getRememberedVault(sim, v, playerTeam, !fog, fog, pos.wx, pos.wz);
       if (memV.cracked || memV.opened || v.looted || v.collected) continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
@@ -1642,7 +1714,7 @@ export class MinimapController {
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!this._isTileExplored(fog, tx, tz)) continue;
-      const owner = getRememberedTechLandmark(sim, { ...l, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog).owner;
+      const owner = getRememberedTechLandmark(sim, l, playerTeam, !fog, fog, pos.wx, pos.wz).owner;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
       const col = owner >= 0 ? this._teamColorHex(sim, owner) : '#2cf6ff';
@@ -1670,7 +1742,7 @@ export class MinimapController {
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!this._isTileExplored(fog, tx, tz)) continue;
-      const owner = getRememberedSacredSite(sim, { ...s, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog).owner;
+      const owner = getRememberedSacredSite(sim, s, playerTeam, !fog, fog, pos.wx, pos.wz).owner;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
       const col = owner >= 0 ? this._teamColorHex(sim, owner) : '#e2f7ff';
@@ -1750,7 +1822,7 @@ export class MinimapController {
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!this._isTileExplored(fog, tx, tz)) continue;
-      const memCh = getRememberedChoke(sim, { ...ch, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
+      const memCh = getRememberedChoke(sim, ch, playerTeam, !fog, fog, pos.wx, pos.wz);
       if (memCh.state === 'cleared') continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
@@ -1828,7 +1900,7 @@ export class MinimapController {
       if (!this._isTileExplored(fog, tx, tz)) continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
-      const { suppressed } = getRememberedGeoVent(sim, { ...gv, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog);
+      const { suppressed } = getRememberedGeoVent(sim, gv, playerTeam, !fog, fog, pos.wx, pos.wz);
       const col = suppressed ? '#70c890' : '#ff9914';
       const r = 3.0;
       ctx.save();
@@ -1858,7 +1930,7 @@ export class MinimapController {
       const tx = Math.floor(pos.wx / TILE_SIZE);
       const tz = Math.floor(pos.wz / TILE_SIZE);
       if (!this._isTileExplored(fog, tx, tz)) continue;
-      if (getRememberedTransformer(sim, { ...st, x: pos.wx, z: pos.wz }, playerTeam, !fog, fog).destroyed) continue;
+      if (getRememberedTransformer(sim, st, playerTeam, !fog, fog, pos.wx, pos.wz).destroyed) continue;
       const px = (pos.wx / WORLD_SIZE) * W;
       const py = (pos.wz / WORLD_SIZE) * H;
       ctx.save();

@@ -1180,6 +1180,7 @@ async function main(): Promise<void> {
   let lastCinTitle = '';
   let lastCinSubtitle = '';
   let lastFrameSimTick = -1;
+  let lastObserverHudSig = '';
   let lastSignageExtractTick = -1;
   let lastSignageExtractSec = -999;
   let canvasCssDirty = true;
@@ -2357,6 +2358,7 @@ async function main(): Promise<void> {
     lastTickerDisaster = '';
     lastCapturedRelics = 0;
     lastFrameSimTick = -1;
+    lastObserverHudSig = '';
     lastSignageExtractTick = -1;
     lastSignageExtractSec = -999;
     canvasCssDirty = true;
@@ -5597,6 +5599,8 @@ async function main(): Promise<void> {
       canvasCssDirty = true;
     }).observe(gameCanvas);
   }
+  cachedCanvasCssW = gameCanvas.clientWidth || window.innerWidth || 0;
+  cachedCanvasCssH = gameCanvas.clientHeight || window.innerHeight || 0;
   window.addEventListener('resize', () => {
     cachedCanvasCssW = gameCanvas.clientWidth;
     cachedCanvasCssH = gameCanvas.clientHeight;
@@ -5696,8 +5700,8 @@ async function main(): Promise<void> {
   };
 
   const isWorldPosInViewport = (wx: number, wz: number): boolean => {
-    const vw = gameCanvas?.clientWidth || window.innerWidth || 0;
-    const vh = gameCanvas?.clientHeight || window.innerHeight || 0;
+    const vw = cachedCanvasCssW > 1 ? cachedCanvasCssW : gameCanvas?.clientWidth || window.innerWidth || 0;
+    const vh = cachedCanvasCssH > 1 ? cachedCanvasCssH : gameCanvas?.clientHeight || window.innerHeight || 0;
     if (vw <= 0 || vh <= 0) return false;
     const wy = sim?.map?.getHeightAtWorld?.(wx, wz) ?? 0;
     const proj = camera.worldToScreen(wx, Number.isFinite(wy) ? wy : 0, wz, vw, vh);
@@ -7159,7 +7163,7 @@ async function main(): Promise<void> {
       (uiState as Record<string, unknown>).ignoreFog = Boolean(renderer?.ignoreFog);
       ftueCoach.update(sim as unknown as FtueSimLike, {
         paused: uiState.paused,
-        modalOpen: dialogs.isAnyModalOpen(),
+        modalOpen,
         introHeld: isOpeningCameraHeld() || loadingScreenHoldsIntro,
         dt: rawDt,
       });
@@ -7169,13 +7173,27 @@ async function main(): Promise<void> {
         : null;
       hud.update(renderSim as unknown as HudSimLike, uiState, metrics, music.getState());
       if (observerHud?.active) {
-        observerHud.update(
-          sim as unknown as Parameters<typeof observerHud.update>[0],
-          replayManager.playback ? replayManager.playback.getState() : null,
-          replayManager.playback?.replay?.summary?.events || []
-        );
+        const pbState = replayManager.playback ? replayManager.playback.getState() : null;
+        const obsSig = `${simTick}|${observerHud.activeTab}|${observerHud.povMode}|${observerHud.graphMetric}|${observerHud.casterVisible ? 1 : 0}|${pbState ? `${pbState.paused ? 1 : 0}:${pbState.speed}:${pbState.ended ? 1 : 0}:${pbState.currentTick}:${pbState.totalTicks}` : ''}|${sim.winner ?? ''}`;
+        if (obsSig !== lastObserverHudSig) {
+          lastObserverHudSig = obsSig;
+          observerHud.update(
+            sim as unknown as Parameters<typeof observerHud.update>[0],
+            pbState,
+            replayManager.playback?.replay?.summary?.events || []
+          );
+        }
+      } else if (lastObserverHudSig) {
+        lastObserverHudSig = '';
       }
-      hud.renderOverlay(renderSim as unknown as HudSimLike, camera, uiState, timeSec);
+      hud.renderOverlay(
+        renderSim as unknown as HudSimLike,
+        camera,
+        uiState,
+        timeSec,
+        cachedCanvasCssW,
+        cachedCanvasCssH
+      );
     }
     metrics.renderMs = performance.now() - renderT0;
   }

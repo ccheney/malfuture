@@ -332,6 +332,8 @@ export interface ContestedSalvageOptions {
    * back to an earlier tile that did the same.
    */
   avoid?: readonly TilePoint[];
+  /** Optional precomputed per-spawn walk cost fields from `relaysOutsideContestedBandWithCosts`. */
+  spawnCosts?: readonly Int32Array[];
 }
 
 /** Distance in tiles a re-picked relay keeps from the tiles in `ContestedSalvageOptions.avoid`. */
@@ -356,9 +358,13 @@ export function placeContestedSalvageNodes({
   gridSize = MAP_SIZE,
   repick,
   avoid = [],
+  spawnCosts: precomputedSpawnCosts,
 }: ContestedSalvageOptions): void {
   if (!Array.isArray(salvageNodes) || salvageNodes.length === 0 || spawns.length < 2) return;
-  const spawnCosts = computeSpawnWalkCostFields(spawns, gridSize, biomes, heights, walkGrid);
+  const spawnCosts =
+    precomputedSpawnCosts && precomputedSpawnCosts.length === spawns.length
+      ? precomputedSpawnCosts
+      : computeSpawnWalkCostFields(spawns, gridSize, biomes, heights, walkGrid);
   const slots = repick ? [...repick] : salvageNodes.map((_, i) => i);
   const fixed = salvageNodes.filter((_, i) => !slots.includes(i));
 
@@ -474,6 +480,26 @@ export function snapshotRoadTerrain(terrain: RoadProbeTerrain): () => void {
 }
 
 /**
+ * Same as `relaysOutsideContestedBand`, also returning the computed per-spawn walk cost fields so a
+ * subsequent `placeContestedSalvageNodes` re-pick on the same terrain can reuse them directly.
+ */
+export function relaysOutsideContestedBandWithCosts(
+  salvageNodes: readonly SalvageNode[],
+  spawns: readonly SpawnPoint[],
+  terrain: Pick<RoadProbeTerrain, 'biomes' | 'heights' | 'walkGrid'>,
+  gridSize = MAP_SIZE
+): { outside: number[]; costs: Int32Array[] | null } {
+  if (spawns.length < 2) return { outside: [], costs: null };
+  const costs = computeSpawnWalkCostFields(spawns, gridSize, terrain.biomes, terrain.heights, terrain.walkGrid);
+  const outside: number[] = [];
+  for (let i = 0; i < salvageNodes.length; i++) {
+    const { tx, tz } = salvageNodes[i];
+    if (contestedFootprintDiffAt(costs, gridSize, tx, tz, 2) > CONTESTED_MAX_DIFF) outside.push(i);
+  }
+  return { outside, costs };
+}
+
+/**
  * Indices of the relays that are outside the contested band (#64) on the current terrain, measured
  * from the open tiles around each (`contestedFootprintDiffAt`).
  */
@@ -483,14 +509,7 @@ export function relaysOutsideContestedBand(
   terrain: Pick<RoadProbeTerrain, 'biomes' | 'heights' | 'walkGrid'>,
   gridSize = MAP_SIZE
 ): number[] {
-  if (spawns.length < 2) return [];
-  const costs = computeSpawnWalkCostFields(spawns, gridSize, terrain.biomes, terrain.heights, terrain.walkGrid);
-  const outside: number[] = [];
-  for (let i = 0; i < salvageNodes.length; i++) {
-    const { tx, tz } = salvageNodes[i];
-    if (contestedFootprintDiffAt(costs, gridSize, tx, tz, 2) > CONTESTED_MAX_DIFF) outside.push(i);
-  }
-  return outside;
+  return relaysOutsideContestedBandWithCosts(salvageNodes, spawns, terrain, gridSize).outside;
 }
 
 export function seedCluster(

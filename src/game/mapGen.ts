@@ -92,7 +92,7 @@ import {
 import {
   spreadSalvageNodes,
   placeContestedSalvageNodes,
-  relaysOutsideContestedBand,
+  relaysOutsideContestedBandWithCosts,
   RELAY_REPICK_ROUNDS,
   snapshotRoadTerrain,
   seedCluster,
@@ -164,7 +164,8 @@ export function generateMap(
       : procOpts && typeof procOpts === 'object'
         ? procOpts
         : null;
-  const previewOnly = !!extraOpts?.previewOnly;
+  const graphOnly = !!extraOpts?.graphOnly;
+  const previewOnly = graphOnly || !!extraOpts?.previewOnly;
 
   if (mapId === 'procedural') {
     const opts: ProceduralMapOptions = extraOpts ? { ...extraOpts } : {};
@@ -424,7 +425,7 @@ export function generateMap(
     if (autoBridgesBefore) expansionHints.autoBridges = autoBridgesBefore;
     else delete expansionHints.autoBridges;
   };
-  const pickRelays = (repick?: number[], avoid?: TilePoint[]): void =>
+  const pickRelays = (repick?: number[], avoid?: TilePoint[], spawnCosts?: readonly Int32Array[]): void =>
     placeContestedSalvageNodes({
       salvageNodes,
       spawns,
@@ -437,6 +438,7 @@ export function generateMap(
       autoBridges: [...(expansionHints.explicitBridges || []), ...(expansionHints.autoBridges || [])],
       repick,
       avoid,
+      spawnCosts,
     });
   if (contestedRelays) {
     runRoadStage();
@@ -447,10 +449,10 @@ export function generateMap(
   if (contestedRelays) {
     const tried: TilePoint[] = [];
     for (let round = 0; round < RELAY_REPICK_ROUNDS; round++) {
-      const outside = relaysOutsideContestedBand(salvageNodes, spawns, roadTerrain);
+      const { outside, costs } = relaysOutsideContestedBandWithCosts(salvageNodes, spawns, roadTerrain);
       if (outside.length === 0) break;
       for (const i of outside) tried.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
-      pickRelays(outside, tried);
+      pickRelays(outside, tried, costs ?? undefined);
       resetRoadStage();
       highwayPlan = runRoadStage();
     }
@@ -524,48 +526,54 @@ export function generateMap(
   map.cornerHeights.set(buildCornerHeights(heights));
   map.baseCornerHeights.set(map.cornerHeights);
 
-  for (const c of starterClusters) {
-    seedCluster(initialCrystals, used, map, c.tx, c.tz, 2.8, 1, 82, rng, { targetTiles: 12 });
+  let sceneStats = { sceneExpansions: 0, utilityExpansions: 0 };
+  let propStats = { placementAttempts: 0, propsPlaced: 0 };
+  if (!graphOnly) {
+    for (const c of starterClusters) {
+      seedCluster(initialCrystals, used, map, c.tx, c.tz, 2.8, 1, 82, rng, { targetTiles: 12 });
+    }
+
+    for (const node of seepNodes) {
+      const nodeVariant = node.variant ?? 0;
+      const rad = clamp(nodeVariant === 2 ? 3.2 : 3.0, 2.8, 3.4);
+      const baseAmt = nodeVariant >= 2 ? 80 : 76;
+      const nodeVar = nodeVariant >= 2 ? nodeVariant : 2;
+      const starCore = nodeVariant >= 2 ? 2 : 1;
+      seedCluster(initialCrystals, used, map, node.tx, node.tz, rad, nodeVar, baseAmt, rng, {
+        targetTiles: 16,
+        starfireCore: starCore,
+      });
+    }
+
+    const contestedScrapCount = spawns.length >= 6 ? 6 : spawns.length >= 3 ? 5 : 4;
+    populateScrapFields(
+      map,
+      spawns,
+      starterClusters,
+      seepNodes,
+      salvageNodes,
+      used,
+      rng,
+      contestedScrapCount,
+      trackCounter
+    );
+
+    attachExpansionFeatures(map, rng, used, expansionHints);
+    // Scene sites (terrain and graph, previews too), then the utility plan with the scene reservations
+    // and taps (#45, #48), then scene props on match maps. The preview's terrain and graph match the match map's.
+    sceneStats = runSceneStage(map, used, previewOnly);
+
+    propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
+    // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
+    assignSeededPlaceNames(map, seed);
+    // Stage 12: a warning row beside each hazard still without a board (#100); no random numbers.
+    if (!previewOnly) placeHazardWarningBoards(map, used);
+    // Stage 13: cover fields (#112), once every prop stands: fair on the audit's own walk measure.
+    if (!previewOnly)
+      emitCoverFields(map, (hosts) => measureSpawnWalkToPoints(map, hosts), COVER_FIELD_FAIRNESS_TOLERANCE);
+  } else {
+    assignSeededPlaceNames(map, seed);
   }
-
-  for (const node of seepNodes) {
-    const nodeVariant = node.variant ?? 0;
-    const rad = clamp(nodeVariant === 2 ? 3.2 : 3.0, 2.8, 3.4);
-    const baseAmt = nodeVariant >= 2 ? 80 : 76;
-    const nodeVar = nodeVariant >= 2 ? nodeVariant : 2;
-    const starCore = nodeVariant >= 2 ? 2 : 1;
-    seedCluster(initialCrystals, used, map, node.tx, node.tz, rad, nodeVar, baseAmt, rng, {
-      targetTiles: 16,
-      starfireCore: starCore,
-    });
-  }
-
-  const contestedScrapCount = spawns.length >= 6 ? 6 : spawns.length >= 3 ? 5 : 4;
-  populateScrapFields(
-    map,
-    spawns,
-    starterClusters,
-    seepNodes,
-    salvageNodes,
-    used,
-    rng,
-    contestedScrapCount,
-    trackCounter
-  );
-
-  attachExpansionFeatures(map, rng, used, expansionHints);
-  // Scene sites (terrain and graph, previews too), then the utility plan with the scene reservations
-  // and taps (#45, #48), then scene props on match maps. The preview's terrain and graph match the match map's.
-  const sceneStats = runSceneStage(map, used, previewOnly);
-
-  const propStats = previewOnly ? { placementAttempts: 0, propsPlaced: 0 } : populateRichProps(map, used, rng);
-  // Stage 11: Deterministic seeded place names across all worldGraph places & sceneSites
-  assignSeededPlaceNames(map, seed);
-  // Stage 12: a warning row beside each hazard still without a board (#100); no random numbers.
-  if (!previewOnly) placeHazardWarningBoards(map, used);
-  // Stage 13: cover fields (#112), once every prop stands: fair on the audit's own walk measure.
-  if (!previewOnly)
-    emitCoverFields(map, (hosts) => measureSpawnWalkToPoints(map, hosts), COVER_FIELD_FAIRNESS_TOLERANCE);
 
   map.generationMetrics = {
     routerNodeExpansions: highwayPlan.routerNodeExpansions,
