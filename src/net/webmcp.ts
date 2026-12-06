@@ -15,11 +15,17 @@ import type {
   BuildingState,
   CommandFailure,
   Crossing,
+  GameModeId,
   Link,
   Place,
   SceneSite,
+  SiegePortalDef,
   SimulationLike,
   UnitState,
+  WaveCompositionPreviewItem,
+  WavePhase,
+  WaveSurvivalSnapshot,
+  WaveThreatClass,
   WorldGraph,
 } from '../game/types.js';
 import type { MapDataFields } from '../game/map/constants.js';
@@ -226,8 +232,16 @@ export interface WebMcpSimLike extends Omit<
   /** The local player's radar pings, exactly as the HUD shows them (also kept on guests). */
   alertPings?: Array<{ id?: number; kind?: string; label?: string; x: number; z: number; age?: number }>;
   mutators?: Record<string, unknown>;
+  gameMode?: GameModeId;
   victoryReason?: string | null;
   isNetClient?: boolean;
+  orbitalSats?: Array<{ active?: boolean }>;
+  orbitalSat?: { active?: boolean; team?: number } | null;
+  waveSurvival?: {
+    getSnapshot?: () => WaveSurvivalSnapshot;
+    plannedComposition?: WaveCompositionPreviewItem[];
+    [key: string]: unknown;
+  } | null;
   disasters?: {
     activeDisaster?: { type?: string } | null;
     getSortieRangeMult?: (entity: UnitState | BuildingState) => number;
@@ -456,6 +470,34 @@ export function ackToDispatchResult(ack: {
   };
 }
 
+export interface WaveSurvivalWebMcpPortalSummary {
+  id: string;
+  name: string;
+  sector?: string;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+}
+
+export interface WaveSurvivalWebMcpSummary {
+  wave: number;
+  targetWaves: number | null;
+  phase: WavePhase;
+  phaseTimeLeft: number;
+  timeToNextWave: number;
+  remainingHostiles: number;
+  totalWaveHostiles: number;
+  threatClass: WaveThreatClass;
+  waveFaction: string;
+  isBossWave: boolean;
+  activePortals: WaveSurvivalWebMcpPortalSummary[];
+  score: number;
+  activeEvent: string | null;
+  intelUnlocked: boolean;
+  compositionPreview: WaveCompositionPreviewItem[] | null;
+}
+
 export interface WebMcpBridgeOptions {
   modelContext?: ModelContextBridgeLike | null;
   getSim?: () => WebMcpSimLike | null;
@@ -476,6 +518,8 @@ export interface WebMcpBridgeOptions {
   isReplay?: () => boolean;
   /** True while the local user observes (replay playback or spectator host): every command is refused. */
   isObserving?: () => boolean;
+  /** Optional FoW/intel bypass for observer/replay WebMCP callers (also active when `localTeam < 0`). */
+  ignoreFog?: boolean | (() => boolean);
   onAction?: (info: { cmd: string; payload: Record<string, unknown>; summary: string; remote: boolean }) => void;
   /** Multiplayer link state for `get_match_status.session` (#167). */
   getSessionInfo?: () => WebMcpSessionInfo | null;
@@ -796,6 +840,102 @@ function isEntityVisibleTo(sim: WebMcpSimLike, entity: UnitState | BuildingState
 /** One answer for unknown, destroyed and fogged ids, so a client cannot tell which ids exist. */
 function notVisibleError(what: string, id: unknown): string {
   return `${what} ${String(id)} is not visible: unknown, destroyed, or hidden in Fog of War`;
+}
+
+/**
+ * Strict FoW / Radar Recon gate for Siege Protocol wave composition previews (#189).
+ * Composition preview is revealed only when `ignoreFog` / `localTeam < 0` applies, or when
+ * `localTeam` (or an allied, non-defeated defender) has an operational Radar, owns an
+ * Overwatch Spire, or has an active Starlink pass.
+ */
+export function hasSiegeWaveIntelForWebMcp(
+  sim: WebMcpSimLike | null | undefined,
+  localTeam: number = sim?.localTeam ?? 0,
+  ignoreFog = false
+): boolean {
+  if (!sim) return false;
+  if (ignoreFog || localTeam < 0) return true;
+  const teams = Array.isArray(sim.teams) ? sim.teams : [];
+  const isFriendlyDefender = (teamId: number): boolean => {
+    if (teamId < 0) return false;
+    const ts = teams[teamId] as { isWaveDirector?: boolean; defeated?: boolean } | undefined;
+    if (ts && (ts.isWaveDirector || ts.defeated)) return false;
+    return isAllyOrOwn(sim, localTeam, teamId);
+  };
+
+  for (const b of sim.buildings || []) {
+    if (!b || b.hp <= 0 || b.type !== 'radar') continue;
+    if ((b.buildProgress ?? 1.0) < 1.0 || b.poweredOff || b.packing || (b.empTimer || 0) > 1.5) continue;
+    const ts = teams[b.team];
+    if (ts?.lowPower) continue;
+    if (isFriendlyDefender(b.team)) return true;
+  }
+
+  const landmarks = sim.worldMechanics?.techLandmarks || [];
+  for (const lm of landmarks) {
+    if (!lm || lm.type !== 'overwatch_spire' || (lm.owner ?? -1) < 0) continue;
+    if (isFriendlyDefender(lm.owner!)) return true;
+  }
+
+  const sats = sim.orbitalSats || [];
+  for (let t = 0; t < sats.length; t++) {
+    if (sats[t]?.active && isFriendlyDefender(t)) return true;
+  }
+  if (sim.orbitalSat?.active) {
+    const satTeam = sim.orbitalSat.team ?? localTeam;
+    if (isFriendlyDefender(satTeam)) return true;
+  }
+  return false;
+}
+
+/** Builds the read-only Siege Protocol WebMCP summary (null outside `siege_protocol`). */
+export function buildWaveSurvivalWebMcpSummary(
+  sim: WebMcpSimLike | null | undefined,
+  localTeam: number = sim?.localTeam ?? 0,
+  ignoreFog = false
+): WaveSurvivalWebMcpSummary | null {
+  if (!sim || sim.gameMode !== 'siege_protocol' || !sim.waveSurvival) return null;
+  const wsSnap = typeof sim.waveSurvival.getSnapshot === 'function' ? sim.waveSurvival.getSnapshot() : null;
+  if (!wsSnap) return null;
+
+  const inWavePhase = wsSnap.phase === 'telegraph' || wsSnap.phase === 'spawning' || wsSnap.phase === 'active';
+  const intelUnlocked = hasSiegeWaveIntelForWebMcp(sim, localTeam, ignoreFog);
+  const rawComp = wsSnap.compositionPreview ?? sim.waveSurvival.plannedComposition ?? null;
+  const compositionPreview: WaveCompositionPreviewItem[] | null =
+    inWavePhase && intelUnlocked && Array.isArray(rawComp)
+      ? rawComp.map((c) => ({
+          unitType: c.unitType,
+          count: c.count,
+          ...(c.veterancy ? { veterancy: c.veterancy } : {}),
+        }))
+      : null;
+
+  const round2 = (v: number): number => Math.round((Number(v) || 0) * 100) / 100;
+  return {
+    wave: wsSnap.wave,
+    targetWaves: wsSnap.targetWaves ?? null,
+    phase: wsSnap.phase,
+    phaseTimeLeft: round2(wsSnap.phaseTimeLeft),
+    timeToNextWave: round2(wsSnap.timeToNextWave),
+    remainingHostiles: wsSnap.remainingHostiles,
+    totalWaveHostiles: wsSnap.totalWaveHostiles,
+    threatClass: wsSnap.threatClass,
+    waveFaction: wsSnap.waveFaction,
+    isBossWave: Boolean(wsSnap.isBossWave),
+    activePortals: (wsSnap.activePortals || []).map((p: SiegePortalDef) => ({
+      id: p.id,
+      name: p.name,
+      ...(p.sector ? { sector: p.sector } : {}),
+      tx: p.tx,
+      tz: p.tz,
+      x: round1(p.x ?? (p.tx + 0.5) * TILE_SIZE),
+      z: round1(p.z ?? (p.tz + 0.5) * TILE_SIZE),
+    })),
+    score: wsSnap.score,
+    activeEvent: wsSnap.activeEvent ?? null,
+    intelUnlocked,
+    compositionPreview,
+  };
 }
 
 function isUnitIdle(u: UnitState | null | undefined): boolean {
@@ -1302,6 +1442,7 @@ export class WebMcpBridge {
   private _isOnline: () => boolean;
   private _isReplay: () => boolean;
   private _isObserving: () => boolean;
+  private _ignoreFog: () => boolean;
   private _onAction: (info: {
     cmd: string;
     payload: Record<string, unknown>;
@@ -1343,6 +1484,7 @@ export class WebMcpBridge {
     this._isOnline = typeof opts.isOnline === 'function' ? opts.isOnline : () => false;
     this._isReplay = typeof opts.isReplay === 'function' ? opts.isReplay : () => false;
     this._isObserving = typeof opts.isObserving === 'function' ? opts.isObserving : () => false;
+    this._ignoreFog = typeof opts.ignoreFog === 'function' ? opts.ignoreFog : () => Boolean(opts.ignoreFog);
     this._onAction = typeof opts.onAction === 'function' ? opts.onAction : () => {};
     this._getSessionInfo = typeof opts.getSessionInfo === 'function' ? opts.getSessionInfo : () => null;
     this._now = typeof opts.now === 'function' ? opts.now : () => Date.now();
@@ -1830,11 +1972,14 @@ export class WebMcpBridge {
           now: this._now(),
         });
         const result = resolveMatchWinner(sim as unknown as Parameters<typeof resolveMatchWinner>[0]);
+        const isSiege = sim.gameMode === 'siege_protocol';
+        const waveSurvival = isSiege ? buildWaveSurvivalWebMcpSummary(sim, localTeam, this._ignoreFog()) : null;
         return {
           ok: true,
           mapId,
           mapName: mapMeta?.name || sim.map?.name || mapId,
           mode: this._isOnline() ? 'multiplayer' : 'skirmish',
+          ...(isSiege ? { gameMode: sim.gameMode } : {}),
           session,
           paused: Boolean(this._isPaused()),
           gameOver: Boolean(sim.gameOver),
@@ -1858,12 +2003,14 @@ export class WebMcpBridge {
           activeDisaster: sim.disasters?.activeDisaster?.type || null,
           underAttack,
           alerts: ownAlerts,
+          ...(waveSurvival ? { waveSurvival } : {}),
           teams: (sim.teams || []).map((t) => ({
             id: t.id,
             faction: t.faction,
             allianceTeam: t.allianceTeam,
             defeated: Boolean(t.defeated),
             isHuman: Boolean(t.isHuman),
+            ...((t as { isWaveDirector?: boolean }).isWaveDirector ? { isWaveDirector: true } : {}),
           })),
         };
       }
@@ -3782,6 +3929,7 @@ export class WebMcpBridge {
       sessionStatus: (sim) =>
         resolveSessionStatus(this._getSessionInfo(), { gameOver: Boolean(sim.gameOver), now: this._now() }),
       isPaused: () => Boolean(this._isPaused()),
+      getWaveSurvival: (sim, team) => buildWaveSurvivalWebMcpSummary(sim, team, this._ignoreFog()),
       runCommand: (cmd, payload, summary) => this._runCommand(cmd, payload, summary),
     });
     const chatTools = buildChatTools(this._chatLobbyContext());
