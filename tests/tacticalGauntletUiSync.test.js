@@ -713,8 +713,8 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
       const slot2Row = dom.byId.get('lobby-roster-list').children[1];
       assert.ok(slot2Row, 'Skirmish Slot 2 roster row rendered');
       assert.ok(
-        slot2Row.querySelector('select.lobby-slot-diff'),
-        'Skirmish Slot 2 renders AI difficulty <select> after leaving 2P Co-op Gauntlet'
+        slot2Row.querySelector('.lobby-slot-diff'),
+        'Skirmish Slot 2 renders AI difficulty stepper after leaving 2P Co-op Gauntlet'
       );
       assert.equal(slot2Row.querySelector('.lobby-human-pill'), null, 'Skirmish Slot 2 must not keep HUMAN pill');
 
