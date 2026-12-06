@@ -1153,6 +1153,7 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
   if (shouldSpread) {
     const stepDt = cs._spreadAccum;
     cs._spreadAccum = 0;
+    const suppressRegrowth = Boolean(sim.nomadic?.suppressCrystalRegrowth?.());
 
     // 1. Update elastic growth animation for newly sprouted crystals (0.1 -> 1.0 over 1.2s)
     const amount = cs.amount;
@@ -1211,8 +1212,8 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
         const variantMult = baseVariantMult * surgeBloomMult;
         const selfMoistMult = getMoistureFactor(moisture[idx]);
 
-        // Grow existing surface crystal up to maxAmount
-        if (amt < CRYSTAL_CONFIG.maxAmount) {
+        // Grow existing surface crystal up to maxAmount (suppressed in Nomadic Protocol so deposits remain strictly finite)
+        if (!suppressRegrowth && amt < CRYSTAL_CONFIG.maxAmount) {
           amountFrac[idx] += baseMaturationRate * selfMoistMult * variantMult * stepDt;
           if (amountFrac[idx] >= 1.0) {
             const add = Math.floor(amountFrac[idx]);
@@ -1223,12 +1224,13 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
         }
 
         // Maintain own root saturation
-        if (roots[idx] < 1.0) {
+        if (!suppressRegrowth && roots[idx] < 1.0) {
           roots[idx] = Math.min(1.0, roots[idx] + 0.2 * stepDt);
           needsRebuild = true;
         }
 
         // Spread roots into neighboring tiles (proportional to density)
+        if (suppressRegrowth) continue;
         const densityFactor = 0.45 + 0.55 * (amt / CRYSTAL_CONFIG.maxAmount);
         const emitStrength = baseSpreadRate * variantMult * densityFactor * stepDt;
 

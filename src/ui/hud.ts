@@ -3841,6 +3841,8 @@ export class HUDController {
             BLOCKED_EXIT_ZONE: 'BLOCKED · EXIT CLEARANCE',
             BLOCKED_TERRAIN: 'BLOCKED · TERRAIN',
             BLOCKED_ENTITY: 'BLOCKED · OBSTRUCTED',
+            BUILDING_CAP: 'BLOCKED · STRUCTURE CAP',
+            YARD_CAP: 'BLOCKED · MAX YARDS',
           };
           blockedShortLabel = SHORT_TAG[reason] || 'BLOCKED · INVALID';
         }

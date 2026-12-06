@@ -8,12 +8,15 @@ import {
   BUILDINGS,
   REPAIR_CONFIG,
   normalizeMonolithSiegeConfig,
+  normalizeNomadicConfig,
+  normalizeGameModeId,
   normalizeSiegeConfig,
 } from '../config.js';
 import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
 import { MAPGEN_VERSION, type NetSnapshot } from '../types.js';
 import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
+import { NomadicSystem } from '../nomadicSystem.js';
 import type {
   SimActiveSwarm,
   SimBuildingState,
@@ -188,6 +191,27 @@ export const netSnapshotApplyMethods = {
     if (snap.winningAlliance !== undefined) this.winningAlliance = snap.winningAlliance;
     if (snap.gameOver !== undefined) this.gameOver = Boolean(snap.gameOver);
 
+    if (snap.gameMode !== undefined) {
+      this.gameMode = normalizeGameModeId(snap.gameMode);
+    }
+    if (snap.nomadicConfig !== undefined) {
+      this.nomadicConfig = this.gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(snap.nomadicConfig) : null;
+    } else if (this.gameMode === 'nomadic_mcv' && !this.nomadicConfig) {
+      this.nomadicConfig = normalizeNomadicConfig(null);
+    } else if (this.gameMode !== 'nomadic_mcv') {
+      this.nomadicConfig = null;
+    }
+    if (this.gameMode === 'nomadic_mcv') {
+      if (!this.nomadic) {
+        this.nomadic = new NomadicSystem(this, { skipInit: true });
+      }
+      if (snap.nomadic) {
+        this.nomadic.applyNet(snap.nomadic);
+      }
+    } else {
+      this.nomadic = null;
+    }
+
     // 1. Sync team state & stats
     const lt = this.localTeam ?? 0;
     if (Array.isArray(snap.teams)) {
@@ -333,6 +357,7 @@ export const netSnapshotApplyMethods = {
         const overshieldTimer = (row[22] as number | undefined) ?? 0;
         const towingTargetId = (row[23] as number | null | undefined) ?? null;
         const towingTargetKind = (row[24] as string | null | undefined) ?? null;
+        const unitYardTier = row.length > 25 && typeof row[25] === 'number' ? row[25] : undefined;
 
         seenUnitIds.add(id);
         let u = existingById.get(id);
@@ -361,6 +386,9 @@ export const netSnapshotApplyMethods = {
             u.overshieldTimer = overshieldTimer;
             u.towingTargetId = towingTargetId;
             u.towingTargetKind = towingTargetKind;
+          }
+          if (unitYardTier !== undefined) {
+            u.yardTier = unitYardTier;
           }
           u._netX = x;
           u._netY = y;
@@ -397,6 +425,9 @@ export const netSnapshotApplyMethods = {
               u.overshieldTimer = overshieldTimer;
               u.towingTargetId = towingTargetId;
               u.towingTargetKind = towingTargetKind;
+            }
+            if (unitYardTier !== undefined) {
+              u.yardTier = unitYardTier;
             }
             u._netX = x;
             u._netY = y;
@@ -490,7 +521,7 @@ export const netSnapshotApplyMethods = {
           existing.selfRepairActive = selfRepairActive;
           existing.packing = packing;
           existing.packProgress = packProgress;
-          existing.packDuration = 3.0;
+          existing.packDuration = this.nomadic?.active ? this.nomadic.getPackDurationSec() : 3.0;
           if (row.length > 21) {
             existing.rallyPoint =
               typeof rallyX === 'number' &&
@@ -600,7 +631,7 @@ export const netSnapshotApplyMethods = {
             selfRepairActive,
             packing,
             packProgress,
-            packDuration: 3.0,
+            packDuration: this.nomadic?.active ? this.nomadic.getPackDurationSec() : 3.0,
             unloading: false,
             sparkTimer: 0,
             animPhase: (id * 0.73) % (Math.PI * 2),
@@ -989,14 +1020,6 @@ export const netSnapshotApplyMethods = {
     }
     if (snap.mutators && typeof snap.mutators === 'object') {
       this.mutators = { ...MUTATOR_DEFAULTS, ...snap.mutators };
-    }
-    if (snap.gameMode !== undefined) {
-      this.gameMode =
-        snap.gameMode === 'siege_protocol'
-          ? 'siege_protocol'
-          : snap.gameMode === 'monolith_siege'
-            ? 'monolith_siege'
-            : 'skirmish';
     }
     if (snap.siegeConfig !== undefined) {
       this.siegeConfig =

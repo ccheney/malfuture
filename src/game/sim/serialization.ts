@@ -10,6 +10,8 @@ import {
   BUILDINGS,
   CRYSTAL_CONFIG,
   normalizeMonolithSiegeConfig,
+  normalizeNomadicConfig,
+  normalizeGameModeId,
   normalizeSiegeConfig,
 } from '../config.js';
 import { FogOfWar } from '../fogOfWar.js';
@@ -17,10 +19,12 @@ import {
   MAPGEN_VERSION,
   type GameModeId,
   type MonolithSiegeConfig,
+  type NomadicConfig,
   type SiegeConfig,
   type SiegeRole,
 } from '../types.js';
 import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
+import { NomadicSystem } from '../nomadicSystem.js';
 import { versionMismatchError } from '../versionRefusal.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
 import { AIController } from '../ai.js';
@@ -304,6 +308,8 @@ interface SavedSnapshot {
   siegeConfig?: SiegeConfig | null;
   monolithSiegeConfig?: MonolithSiegeConfig | null;
   monolithSiege?: Record<string, unknown> | null;
+  nomadicConfig?: NomadicConfig | null;
+  nomadic?: Record<string, unknown> | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
@@ -819,6 +825,7 @@ export const serializationMethods = {
       this.strategy,
       this.monolithSiege,
       this.waveSurvival,
+      this.nomadic,
     ]) {
       (sys as { markNetDirty?: () => void } | null | undefined)?.markNetDirty?.();
     }
@@ -1093,6 +1100,8 @@ export const serializationMethods = {
       siegeConfig: this.siegeConfig ? { ...this.siegeConfig } : null,
       monolithSiegeConfig: this.monolithSiegeConfig ? { ...this.monolithSiegeConfig } : null,
       monolithSiege: this.monolithSiege?.serialize?.() || null,
+      nomadicConfig: this.nomadicConfig ? { ...this.nomadicConfig } : null,
+      nomadic: this.nomadic?.serialize?.() || null,
       victoryReason: this.victoryReason || null,
       relics: this.relics?.serialize?.() || null,
       caches: this.caches?.serialize?.() || null,
@@ -1136,15 +1145,11 @@ export const serializationMethods = {
     this.winningAlliance = snap.winningAlliance ?? null;
     this.gameOver = Boolean(snap.gameOver);
 
-    this.gameMode =
-      snap.gameMode === 'siege_protocol'
-        ? 'siege_protocol'
-        : snap.gameMode === 'monolith_siege'
-          ? 'monolith_siege'
-          : 'skirmish';
+    this.gameMode = normalizeGameModeId(snap.gameMode);
     this.siegeConfig = this.gameMode === 'siege_protocol' ? normalizeSiegeConfig(snap.siegeConfig) : null;
     this.monolithSiegeConfig =
       this.gameMode === 'monolith_siege' ? normalizeMonolithSiegeConfig(snap.monolithSiegeConfig) : null;
+    this.nomadicConfig = this.gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(snap.nomadicConfig) : null;
 
     // 1. Restore teams & stats
     if (Array.isArray(snap.teams) && snap.teams.length > 0) {
@@ -1704,6 +1709,16 @@ export const serializationMethods = {
       this.waveSurvival.markNetDirty?.();
     } else {
       this.waveSurvival = null;
+    }
+    if (this.gameMode === 'nomadic_mcv') {
+      if (!this.nomadic) {
+        this.nomadic = new NomadicSystem(this, { skipInit: true });
+      }
+      if (snap.nomadic) {
+        this.nomadic.restore(snap.nomadic);
+      }
+    } else {
+      this.nomadic = null;
     }
     this.pathfinder?.invalidateReachabilityCache?.();
     this._updateFog();

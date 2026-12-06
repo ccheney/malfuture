@@ -1533,6 +1533,7 @@ export const buildingsAndPowersMethods = {
             mcv._prevHp = mcv.hp;
             this._selectionSwaps.push({ team: teamId, oldId, newId: mcv.id });
             this._recordNetEvent({ k: 'selSwap', team: teamId, oldId, newId: mcv.id });
+            this.nomadic?.recordRelocation?.(teamId);
           }
           this.pushEffect({
             type: 'build_slam',

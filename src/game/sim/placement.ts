@@ -341,6 +341,12 @@ export const placementMethods = {
     }
 
     const wallUpgradeTarget = this.getWallReplacementTarget(team, type, tx, tz);
+    const capFail = this.nomadic?.getBuildingCapFailure?.(team, type, {
+      isWallUpgrade: Boolean(wallUpgradeTarget),
+    });
+    if (capFail) {
+      return capFail.code as PlacementFailureReason;
+    }
     const salvageNodes = this.map.salvageNodes || [];
     let blockedByEntity = false;
     let blockedByExit = false;
@@ -529,6 +535,15 @@ export const placementMethods = {
     const instant = !!options.instant || (fromReady && !fromAIReady);
 
     const upgradeWall = this.getWallReplacementTarget(team, type, tx, tz);
+    if (
+      this.nomadic?.active &&
+      !this.nomadic.canPlaceBuildingType(team, type, {
+        isWallUpgrade: Boolean(upgradeWall),
+        free,
+      })
+    ) {
+      return null;
+    }
     if (options.ignoreInfluence) {
       if (!this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) return null;
     } else {

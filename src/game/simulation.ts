@@ -16,6 +16,8 @@ import {
   normalizeSiegeConfig,
   getSiegeTargetWaves,
   normalizeMonolithSiegeConfig,
+  normalizeNomadicConfig,
+  normalizeGameModeId,
 } from './config.js';
 import { generateMap, resolveMapSeed } from './mapGen.js';
 import { createCrystalSim, updateCrystalSim, type CrystalSeepNode, type CrystalSimLike } from './crystalSim.js';
@@ -32,6 +34,7 @@ import { HazardSystem } from './hazardSystem.js';
 import { StrategySystem } from './strategySystem.js';
 import { MonolithSiegeSystem } from './monolithSiegeSystem.js';
 import { WaveSurvivalSystem } from './waveSurvivalSystem.js';
+import { NomadicSystem } from './nomadicSystem.js';
 import type {
   CommandFailure,
   BlueprintBuff,
@@ -42,6 +45,7 @@ import type {
   LeviathanAuraBonuses,
   MapTheme,
   MonolithSiegeConfig,
+  NomadicConfig,
   ProductionQueueItem,
   RelicTeamBonuses,
   RocketFlameKind,
@@ -1308,6 +1312,7 @@ export interface SimulationOptions {
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
   monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
+  nomadicConfig?: Partial<NomadicConfig> | null;
   dayNightEnabled?: boolean;
   timeOfDay?: number;
   weatherEnabled?: boolean;
@@ -1322,8 +1327,10 @@ export class Simulation {
   gameMode: GameModeId;
   siegeConfig: SiegeConfig | null;
   monolithSiegeConfig: MonolithSiegeConfig | null;
+  nomadicConfig: NomadicConfig | null;
   waveSurvival: SimWaveSurvivalSystem | null;
   monolithSiege: MonolithSiegeSystem | null;
+  nomadic: NomadicSystem | null;
   mutators: Record<string, unknown>;
   victoryReason: string | null;
   seed: number;
@@ -1373,6 +1380,7 @@ export class Simulation {
   _victoryCoreProd: Int32Array;
   _victoryTotalUnits: Int32Array;
   _victoryMcv: Int32Array;
+  _victoryYard: Int32Array;
   _victoryCombatUnits: Int32Array;
   _victoryCapable: Uint8Array;
   _victoryAliveTeams: Uint32Array;
@@ -1509,16 +1517,18 @@ export class Simulation {
       gameMode = 'skirmish',
       siegeConfig = null,
       monolithSiegeConfig = null,
+      nomadicConfig = null,
     } = options;
 
     this.isNetClient = Boolean(isNetClient);
-    this.gameMode =
-      gameMode === 'siege_protocol' ? 'siege_protocol' : gameMode === 'monolith_siege' ? 'monolith_siege' : 'skirmish';
+    this.gameMode = normalizeGameModeId(gameMode);
     this.siegeConfig = this.gameMode === 'siege_protocol' ? normalizeSiegeConfig(siegeConfig) : null;
     this.monolithSiegeConfig =
       this.gameMode === 'monolith_siege' ? normalizeMonolithSiegeConfig(monolithSiegeConfig) : null;
+    this.nomadicConfig = this.gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(nomadicConfig) : null;
     this.waveSurvival = null;
     this.monolithSiege = null;
+    this.nomadic = null;
     this.mutators = {
       ...MUTATOR_DEFAULTS,
       ...(mutators && typeof mutators === 'object' ? mutators : {}),
@@ -1828,6 +1838,7 @@ export class Simulation {
     this._victoryCoreProd = new Int32Array(vLen);
     this._victoryTotalUnits = new Int32Array(vLen);
     this._victoryMcv = new Int32Array(vLen);
+    this._victoryYard = new Int32Array(vLen);
     this._victoryCombatUnits = new Int32Array(vLen);
     this._victoryCapable = new Uint8Array(vLen);
     this._victoryAliveTeams = new Uint32Array(vLen);
@@ -2010,6 +2021,9 @@ export class Simulation {
       this.waveSurvival = new WaveSurvivalSystem(
         this as unknown as ConstructorParameters<typeof WaveSurvivalSystem>[0]
       ) as unknown as SimWaveSurvivalSystem;
+    }
+    if (this.gameMode === 'nomadic_mcv') {
+      this.nomadic = new NomadicSystem(this);
     }
     this._rebuildEntityIndexMaps();
     this._rebuildDiplomacyMatrices();
@@ -2457,6 +2471,7 @@ export class Simulation {
       this.strategy?.update(stepDt);
       this.monolithSiege?.update(stepDt);
       this.waveSurvival?.update?.(stepDt);
+      this.nomadic?.update(stepDt);
     }
 
     this._cleanupDead();
@@ -2555,6 +2570,7 @@ export class Simulation {
       this._victoryCoreProd = new Int32Array(teamCount);
       this._victoryTotalUnits = new Int32Array(teamCount);
       this._victoryMcv = new Int32Array(teamCount);
+      this._victoryYard = new Int32Array(teamCount);
       this._victoryCombatUnits = new Int32Array(teamCount);
       this._victoryCapable = new Uint8Array(teamCount);
       this._victoryAliveTeams = new Uint32Array(teamCount);
@@ -2563,18 +2579,21 @@ export class Simulation {
     const coreProdCount = this._victoryCoreProd;
     const totalUnits = this._victoryTotalUnits;
     const mcvCount = this._victoryMcv;
+    const yardCount = this._victoryYard;
     const combatUnits = this._victoryCombatUnits;
     const capable = this._victoryCapable;
     essentialCount.fill(0, 0, teamCount);
     coreProdCount.fill(0, 0, teamCount);
     totalUnits.fill(0, 0, teamCount);
     mcvCount.fill(0, 0, teamCount);
+    yardCount.fill(0, 0, teamCount);
     combatUnits.fill(0, 0, teamCount);
     capable.fill(0, 0, teamCount);
 
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
       if (!b || b.hp <= 0 || b.team < 0 || b.team >= teamCount) continue;
+      if (b.type === 'yard') yardCount[b.team]++;
       const def = BUILDINGS[b.type];
       if (!def || def.nonEssentialForVictory) continue;
       essentialCount[b.team]++;
@@ -2594,12 +2613,21 @@ export class Simulation {
       }
     }
 
+    const suddenDeathMcv = this.gameMode === 'nomadic_mcv' && Boolean(this.nomadic?.isSuddenDeathMcvEnabled());
+    let anyNewSuddenDeath = false;
+
     for (let t = 0; t < teamCount; t++) {
       const ts = this.teams[t];
       if (!ts) continue;
       const wasDefeated = Boolean(ts.defeated);
       if (ts.surrendered) {
         ts.defeated = true;
+      } else if (suddenDeathMcv && yardCount[t] === 0 && mcvCount[t] === 0) {
+        ts.defeated = true;
+        if (!wasDefeated) {
+          anyNewSuddenDeath = true;
+          this.nomadic?.markTeamSuddenDeathEliminated?.(t);
+        }
       } else if (
         essentialCount[t] === 0 &&
         mcvCount[t] === 0 &&
@@ -2693,6 +2721,9 @@ export class Simulation {
       this.winner = lt;
       this.winningTeam = lt;
       this.winningAlliance = this.teams[lt]?.allianceTeam ?? lt + 1;
+    }
+    if (this.gameOver && anyNewSuddenDeath && !this.victoryReason) {
+      this.victoryReason = 'sudden_death_mcv';
     }
   }
 

@@ -71,6 +71,75 @@ export const environmentAndFogMethods = {
       const spawn = teamSpawns[team];
       if (!spawn) continue;
 
+      const dxCenter = centerTile - spawn.tx;
+      const dzCenter = centerTile - spawn.tz;
+      const dLen = Math.hypot(dxCenter, dzCenter) || 1;
+      const ux = dxCenter / dLen;
+      const uz = dzCenter / dLen;
+      const yaw = Math.atan2(ux, uz);
+      const px = -uz;
+      const pz = ux;
+
+      const isClearEscortPos = (wx: number, wz: number, pad = 1.2): boolean => {
+        const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+        const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+        if (this.map?.walkGrid && this.map.walkGrid[tz * MAP_SIZE + tx] !== 1) return false;
+        for (let bi = 0; bi < this.buildings.length; bi++) {
+          const b = this.buildings[bi];
+          if (!b || b.team !== team || b.hp <= 0) continue;
+          const minX = b.tx * TILE_SIZE - pad;
+          const maxX = (b.tx + b.w) * TILE_SIZE + pad;
+          const minZ = b.tz * TILE_SIZE - pad;
+          const maxZ = (b.tz + b.h) * TILE_SIZE + pad;
+          if (wx >= minX && wx <= maxX && wz >= minZ && wz <= maxZ) return false;
+        }
+        return true;
+      };
+      const resolveClearEscortPos = (wx: number, wz: number): [number, number] => {
+        const cx0 = clamp(wx, 4, WORLD_SIZE - 4);
+        const cz0 = clamp(wz, 4, WORLD_SIZE - 4);
+        if (isClearEscortPos(cx0, cz0)) return [cx0, cz0];
+        for (let step = 1; step <= 8; step++) {
+          const d = step * TILE_SIZE;
+          const probes: Array<[number, number]> = [
+            [cx0 + ux * d, cz0 + uz * d],
+            [cx0 + px * d, cz0 + pz * d],
+            [cx0 - px * d, cz0 - pz * d],
+            [cx0 + (ux + px) * d * 0.75, cz0 + (uz + pz) * d * 0.75],
+            [cx0 + (ux - px) * d * 0.75, cz0 + (uz - pz) * d * 0.75],
+          ];
+          for (let pi = 0; pi < probes.length; pi++) {
+            const cx = clamp(probes[pi][0], 4, WORLD_SIZE - 4);
+            const cz = clamp(probes[pi][1], 4, WORLD_SIZE - 4);
+            if (isClearEscortPos(cx, cz)) return [cx, cz];
+          }
+        }
+        return [cx0, cz0];
+      };
+
+      // Nomadic Protocol: Caravan Start — undeployed MCV + harvester, salvager, scout, and 2 droid escorts
+      if (this.gameMode === 'nomadic_mcv') {
+        const [mx, mz] = resolveClearEscortPos((spawn.tx + 0.5) * TILE_SIZE, (spawn.tz + 0.5) * TILE_SIZE);
+        const mcv = this.spawnUnit(team, 'mcv', mx, mz, yaw);
+        if (mcv) {
+          mcv.yardTier = 1;
+        }
+        const fx = clamp((spawn.tx + ux * 5.5) * TILE_SIZE, 4, WORLD_SIZE - 4);
+        const fz = clamp((spawn.tz + uz * 5.5) * TILE_SIZE, 4, WORLD_SIZE - 4);
+        const [d1x, d1z] = resolveClearEscortPos(fx - px * 1.4, fz - pz * 1.4);
+        const [d2x, d2z] = resolveClearEscortPos(fx + px * 1.4, fz + pz * 1.4);
+        const [scx, scz] = resolveClearEscortPos(fx + ux * 2.2, fz + uz * 2.2);
+        const [hx, hz] = resolveClearEscortPos(fx - ux * 2.0 - px * 2.4, fz - uz * 2.0 - pz * 2.4);
+        const [sx, sz] = resolveClearEscortPos(fx - ux * 2.0 + px * 2.4, fz - uz * 2.0 + pz * 2.4);
+
+        this.spawnUnit(team, 'droid', d1x, d1z, yaw);
+        this.spawnUnit(team, 'droid', d2x, d2z, yaw);
+        this.spawnUnit(team, 'scout', scx, scz, yaw);
+        this.spawnUnit(team, 'harvester', hx, hz, yaw);
+        this.spawnUnit(team, 'salvager', sx, sz, yaw);
+        continue;
+      }
+
       // Construction Yard (BUILDINGS.yard.w x BUILDINGS.yard.h, e.g. 4x4) centered at spawn
       const yardTx = clamp(spawn.tx - Math.floor(yw / 2), 1, MAP_SIZE - yw - 1);
       const yardTz = clamp(spawn.tz - Math.floor(yh / 2), 1, MAP_SIZE - yh - 1);
@@ -82,11 +151,6 @@ export const environmentAndFogMethods = {
         spawns.length === 2 &&
         this.teams.length === 2 &&
         (team === 0 || team === 1);
-      const dxCenter = centerTile - spawn.tx;
-      const dzCenter = centerTile - spawn.tz;
-      const dLen = Math.hypot(dxCenter, dzCenter) || 1;
-      const ux = dxCenter / dLen;
-      const uz = dzCenter / dLen;
 
       let refPlaced: SimBuildingState | null = null;
       const midTz = clamp(spawn.tz - Math.floor(rh / 2), 1, MAP_SIZE - rh - 1);
@@ -137,46 +201,6 @@ export const environmentAndFogMethods = {
       }
 
       // Starting escort units (2 Enforcer Droids + 1 Recon Buggy) placed outside BOTH Yard & Refinery footprints
-      const yaw = Math.atan2(ux, uz);
-      const px = -uz;
-      const pz = ux;
-      const isClearEscortPos = (wx: number, wz: number, pad = 1.2): boolean => {
-        const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
-        const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
-        if (this.map?.walkGrid && this.map.walkGrid[tz * MAP_SIZE + tx] !== 1) return false;
-        for (let bi = 0; bi < this.buildings.length; bi++) {
-          const b = this.buildings[bi];
-          if (!b || b.team !== team || b.hp <= 0) continue;
-          const minX = b.tx * TILE_SIZE - pad;
-          const maxX = (b.tx + b.w) * TILE_SIZE + pad;
-          const minZ = b.tz * TILE_SIZE - pad;
-          const maxZ = (b.tz + b.h) * TILE_SIZE + pad;
-          if (wx >= minX && wx <= maxX && wz >= minZ && wz <= maxZ) return false;
-        }
-        return true;
-      };
-      const resolveClearEscortPos = (wx: number, wz: number): [number, number] => {
-        const cx0 = clamp(wx, 4, WORLD_SIZE - 4);
-        const cz0 = clamp(wz, 4, WORLD_SIZE - 4);
-        if (isClearEscortPos(cx0, cz0)) return [cx0, cz0];
-        for (let step = 1; step <= 8; step++) {
-          const d = step * TILE_SIZE;
-          const probes: Array<[number, number]> = [
-            [cx0 + ux * d, cz0 + uz * d],
-            [cx0 + px * d, cz0 + pz * d],
-            [cx0 - px * d, cz0 - pz * d],
-            [cx0 + (ux + px) * d * 0.75, cz0 + (uz + pz) * d * 0.75],
-            [cx0 + (ux - px) * d * 0.75, cz0 + (uz - pz) * d * 0.75],
-          ];
-          for (let pi = 0; pi < probes.length; pi++) {
-            const cx = clamp(probes[pi][0], 4, WORLD_SIZE - 4);
-            const cz = clamp(probes[pi][1], 4, WORLD_SIZE - 4);
-            if (isClearEscortPos(cx, cz)) return [cx, cz];
-          }
-        }
-        return [cx0, cz0];
-      };
-
       const fx = clamp((spawn.tx + ux * 6.5) * TILE_SIZE, 4, WORLD_SIZE - 4);
       const fz = clamp((spawn.tz + uz * 6.5) * TILE_SIZE, 4, WORLD_SIZE - 4);
       const [d1x, d1z] = resolveClearEscortPos(fx - px * 1.4, fz - pz * 1.4);

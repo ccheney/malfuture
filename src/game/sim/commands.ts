@@ -630,7 +630,7 @@ export const commandsMethods = {
     }
     b.packing = true;
     b.packProgress = 0;
-    b.packDuration = 3.0;
+    b.packDuration = this.nomadic?.active ? this.nomadic.getPackDurationSec() : 3.0;
     if (team === (this.localTeam ?? 0)) {
       this.popups.push({
         text: 'PACKING TO MCV...',
@@ -712,6 +712,21 @@ export const commandsMethods = {
     );
     if (uIdx < 0) return null;
     const u = this.units[uIdx];
+    if (this.nomadic?.active && !this.nomadic.canDeployMcv(team)) {
+      if (team === (this.localTeam ?? 0)) {
+        this.popups.push({
+          text: `MAX YARDS (${this.nomadic.config.maxYardCount}) REACHED!`,
+          x: u.x,
+          y: u.y + 2.6,
+          z: u.z,
+          team,
+          color: '#ff6b4a',
+          life: 1.5,
+          maxLife: 1.5,
+        });
+      }
+      return null;
+    }
     const yardDef = BUILDINGS.yard || { w: 4, h: 4 };
     const yw = yardDef.w || 4;
     const yh = yardDef.h || 4;
@@ -755,11 +770,12 @@ export const commandsMethods = {
     this.units.splice(uIdx, 1);
     this.unitById.delete(u.id);
 
+    const deployDuration = this.nomadic?.active ? this.nomadic.getDeployDurationSec() : 2.5;
     const yard = this.placeBuilding(team, 'yard', spot.tx, spot.tz, {
       free: true,
       instant: false,
       ignoreInfluence: true,
-      buildDuration: 2.5,
+      buildDuration: deployDuration,
       yardTier: preservedTier,
     });
     if (!yard) return null;

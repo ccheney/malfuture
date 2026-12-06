@@ -9,9 +9,13 @@ import { MAP_SIZE } from '../engine/math.js';
 import type {
   CitadelTier,
   FactionId,
+  GameModeId,
   MonolithDefenderResources,
   MonolithSiegeConfig,
   MonolithSiegeDurationSec,
+  NomadicConfig,
+  NomadicDepletionRate,
+  NomadicMaxYardCount,
   SiegeConfig,
   SiegeDefeatRule,
   SiegeDifficulty,
@@ -1004,5 +1008,96 @@ export function normalizeMonolithSiegeConfig(raw?: Partial<MonolithSiegeConfig> 
     siegeDurationSec,
     citadelTier,
     defenderResources,
+  };
+}
+
+export function normalizeGameModeId(raw: unknown): GameModeId {
+  if (raw === 'siege_protocol' || raw === 'monolith_siege' || raw === 'nomadic_mcv') {
+    return raw;
+  }
+  return 'skirmish';
+}
+
+export const NOMADIC_PROTOCOL_CONFIG = {
+  defaults: {
+    depletionRate: 'fast' as NomadicDepletionRate,
+    suddenDeathMcv: true,
+    maxYardCount: 1 as NomadicMaxYardCount,
+    buildingCap: 14,
+    packDurationSec: 4.0,
+    salvageRefundMult: 0.85,
+  },
+  depletionRates: {
+    fast: {
+      id: 'fast' as NomadicDepletionRate,
+      label: 'Fast Depletion (45%)',
+      reserveScale: 0.45,
+      suppressRegrowth: true,
+      suppressTrickle: true,
+    },
+    extreme: {
+      id: 'extreme' as NomadicDepletionRate,
+      label: 'Extreme Depletion (35%)',
+      reserveScale: 0.35,
+      suppressRegrowth: true,
+      suppressTrickle: true,
+    },
+  },
+  caravanStart: {
+    startingCredits: 2200,
+    startingAlloy: 400,
+    baseStorage: 2500,
+    baseAlloyStorage: 1200,
+    deployDurationSec: 2.0,
+    droids: 2,
+    scouts: 1,
+    harvesters: 1,
+    salvagers: 1,
+  },
+  limits: {
+    minBuildingCap: 6,
+    maxBuildingCap: 40,
+    minPackDurationSec: 1.0,
+    maxPackDurationSec: 12.0,
+    minSalvageRefundMult: 0.5,
+    maxSalvageRefundMult: 1.0,
+  },
+} as const;
+
+export function getNomadicReserveScale(rate: NomadicDepletionRate | undefined | null): number {
+  if (rate === 'extreme') return NOMADIC_PROTOCOL_CONFIG.depletionRates.extreme.reserveScale;
+  return NOMADIC_PROTOCOL_CONFIG.depletionRates.fast.reserveScale;
+}
+
+export function normalizeNomadicConfig(raw?: Partial<NomadicConfig> | null): NomadicConfig {
+  const def = NOMADIC_PROTOCOL_CONFIG.defaults;
+  const lim = NOMADIC_PROTOCOL_CONFIG.limits;
+  const depletionRate: NomadicDepletionRate =
+    raw?.depletionRate === 'fast' || raw?.depletionRate === 'extreme' ? raw.depletionRate : def.depletionRate;
+  const suddenDeathMcv = raw?.suddenDeathMcv !== undefined ? Boolean(raw.suddenDeathMcv) : def.suddenDeathMcv;
+  const maxYardCount: NomadicMaxYardCount =
+    raw?.maxYardCount === 1 || raw?.maxYardCount === 2 ? raw.maxYardCount : def.maxYardCount;
+  const rawCap = raw?.buildingCap;
+  const buildingCap =
+    typeof rawCap === 'number' && Number.isFinite(rawCap)
+      ? Math.max(lim.minBuildingCap, Math.min(lim.maxBuildingCap, Math.round(rawCap)))
+      : def.buildingCap;
+  const rawPack = raw?.packDurationSec;
+  const packDurationSec =
+    typeof rawPack === 'number' && Number.isFinite(rawPack)
+      ? Math.round(Math.max(lim.minPackDurationSec, Math.min(lim.maxPackDurationSec, rawPack)) * 100) / 100
+      : def.packDurationSec;
+  const rawRefund = raw?.salvageRefundMult;
+  const salvageRefundMult =
+    typeof rawRefund === 'number' && Number.isFinite(rawRefund)
+      ? Math.round(Math.max(lim.minSalvageRefundMult, Math.min(lim.maxSalvageRefundMult, rawRefund)) * 100) / 100
+      : def.salvageRefundMult;
+  return {
+    depletionRate,
+    suddenDeathMcv,
+    maxYardCount,
+    buildingCap,
+    packDurationSec,
+    salvageRefundMult,
   };
 }

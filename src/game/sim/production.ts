@@ -104,6 +104,8 @@ export const productionMethods = {
     if (category === 'building') {
       const def = BUILDINGS[type];
       if (!def || !def.buildable) return { code: 'UNKNOWN_TYPE' };
+      const capFail = this.nomadic?.getBuildingCapFailure?.(team, type);
+      if (capFail) return capFail;
       if (ts.readyBuilding || ts.queues.building.length > 0) return { code: 'BUILD_PENDING' };
       if (!this.hasPrereqs(team, def.prereq)) {
         return { code: 'MISSING_PREREQ', missing: this._missingPrereqs(team, def.prereq) };
@@ -156,6 +158,8 @@ export const productionMethods = {
     if (!ts) return { code: 'REJECTED' };
     if (!def || !def.buildable) return { code: 'UNKNOWN_TYPE' };
     if (ts.readyBuilding === type) return null;
+    const capFail = this.nomadic?.getBuildingCapFailure?.(team, type);
+    if (capFail) return capFail;
     if (!this.hasPrereqs(team, def.prereq)) {
       return { code: 'MISSING_PREREQ', missing: this._missingPrereqs(team, def.prereq) };
     }
