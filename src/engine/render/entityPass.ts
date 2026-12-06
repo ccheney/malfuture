@@ -4,7 +4,21 @@
  */
 
 import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
-import { VERTEX_STRIDE_BYTES, bindVertexLayout } from '../gl.js';
+import { setStaticSampler } from '../gl.js';
+import {
+  ENTITY_OUTLINE_STRIDE_FLOATS,
+  canUseHardwareInstancing,
+  disposeSharedPartBatches,
+  ensurePartGbufStorage,
+  ensurePartOutlineStorage,
+  ensurePartShadowStorage,
+  flushGbufPartBatches,
+  flushShadowPartBatches,
+  getOrCreateSharedPartBatch,
+  packPartGbufInstance,
+  packPartShadowInstance,
+  uploadBufferSlice,
+} from './partBatchPool.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import { getRememberedScrapField } from '../../game/fogMemory.js';
@@ -41,14 +55,6 @@ import {
   type RendererContext,
 } from './programsAndBuffers.js';
 
-const ENTITY_GBUF_STRIDE_FLOATS = 36;
-const ENTITY_GBUF_STRIDE_BYTES = ENTITY_GBUF_STRIDE_FLOATS * 4;
-const ENTITY_SHADOW_STRIDE_FLOATS = 12;
-const ENTITY_SHADOW_STRIDE_BYTES = ENTITY_SHADOW_STRIDE_FLOATS * 4;
-const ENTITY_OUTLINE_STRIDE_FLOATS = 16;
-const ENTITY_OUTLINE_STRIDE_BYTES = ENTITY_OUTLINE_STRIDE_FLOATS * 4;
-const INITIAL_PART_BATCH_CAP = 16;
-
 interface FallbackPartDraw {
   item: RenderableItem;
   part: ModelPartLike;
@@ -76,202 +82,13 @@ const _fallbackGbufParts: FallbackPartDraw[] = [];
 const _fallbackShadowParts: FallbackShadowDraw[] = [];
 const _fallbackOutlineParts: FallbackOutlineDraw[] = [];
 
-function uploadEntitySlice(
-  gl: { ARRAY_BUFFER: number; bufferSubData: (target: number, offset: number, data: ArrayBufferView) => void },
-  data: Float32Array,
-  floatCount: number
-): void {
-  if (gl.bufferSubData.length >= 5) {
-    (
-      gl.bufferSubData as unknown as (
-        target: number,
-        dstByteOffset: number,
-        srcData: Float32Array,
-        srcOffset: number,
-        length: number
-      ) => void
-    )(gl.ARRAY_BUFFER, 0, data, 0, floatCount);
-  } else {
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, floatCount));
-  }
-}
-
 function getOrCreatePartBatch(ctx: RendererContext, part: ModelPartLike): EntityPartBatch | null {
-  if (!part || !part.vbo || !part.ebo || !part.indexCount) return null;
   let map = ctx._entityPartBatches;
   if (!map) {
     map = new Map();
     ctx._entityPartBatches = map;
   }
-  let batch = map.get(part);
-  if (!batch) {
-    batch = {
-      part,
-      gbufVao: null,
-      gbufVbo: null,
-      gbufData: null,
-      gbufCap: 0,
-      gbufCount: 0,
-      shadowVao: null,
-      shadowVbo: null,
-      shadowData: null,
-      shadowCap: 0,
-      shadowCount: 0,
-      outlineVao: null,
-      outlineVbo: null,
-      outlineData: null,
-      outlineCap: 0,
-      outlineCount: 0,
-    };
-    map.set(part, batch);
-  }
-  return batch;
-}
-
-function ensureGbufStorage(gl: WebGL2RenderingContext, batch: EntityPartBatch, needed: number): Float32Array {
-  if (!batch.gbufVao) {
-    const vao = gl.createVertexArray();
-    const vbo = gl.createBuffer();
-    const cap = Math.max(INITIAL_PART_BATCH_CAP, needed);
-    const data = new Float32Array(cap * ENTITY_GBUF_STRIDE_FLOATS);
-
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, batch.part.vbo ?? null);
-    bindVertexLayout(gl);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, batch.part.ebo ?? null);
-
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
-    for (let k = 0; k < 9; k++) {
-      const loc = 5 + k;
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, ENTITY_GBUF_STRIDE_BYTES, k * 16);
-      gl.vertexAttribDivisor(loc, 1);
-    }
-
-    gl.bindVertexArray(null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-
-    batch.gbufVao = vao;
-    batch.gbufVbo = vbo;
-    batch.gbufData = data;
-    batch.gbufCap = cap;
-    return data;
-  }
-
-  if (needed > batch.gbufCap || !batch.gbufData) {
-    let nextCap = Math.max(INITIAL_PART_BATCH_CAP, batch.gbufCap);
-    while (nextCap < needed) nextCap *= 2;
-    const nextData = new Float32Array(nextCap * ENTITY_GBUF_STRIDE_FLOATS);
-    if (batch.gbufData && batch.gbufCount > 0) {
-      nextData.set(batch.gbufData.subarray(0, batch.gbufCount * ENTITY_GBUF_STRIDE_FLOATS));
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, batch.gbufVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, nextData.byteLength, gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    batch.gbufData = nextData;
-    batch.gbufCap = nextCap;
-  }
-  return batch.gbufData;
-}
-
-function ensureShadowStorage(gl: WebGL2RenderingContext, batch: EntityPartBatch, needed: number): Float32Array {
-  if (!batch.shadowVao) {
-    const vao = gl.createVertexArray();
-    const vbo = gl.createBuffer();
-    const cap = Math.max(INITIAL_PART_BATCH_CAP, needed);
-    const data = new Float32Array(cap * ENTITY_SHADOW_STRIDE_FLOATS);
-
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, batch.part.vbo ?? null);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE_BYTES, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, batch.part.ebo ?? null);
-
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
-    for (let k = 0; k < 3; k++) {
-      const loc = 5 + k;
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, ENTITY_SHADOW_STRIDE_BYTES, k * 16);
-      gl.vertexAttribDivisor(loc, 1);
-    }
-
-    gl.bindVertexArray(null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-
-    batch.shadowVao = vao;
-    batch.shadowVbo = vbo;
-    batch.shadowData = data;
-    batch.shadowCap = cap;
-    return data;
-  }
-
-  if (needed > batch.shadowCap || !batch.shadowData) {
-    let nextCap = Math.max(INITIAL_PART_BATCH_CAP, batch.shadowCap);
-    while (nextCap < needed) nextCap *= 2;
-    const nextData = new Float32Array(nextCap * ENTITY_SHADOW_STRIDE_FLOATS);
-    if (batch.shadowData && batch.shadowCount > 0) {
-      nextData.set(batch.shadowData.subarray(0, batch.shadowCount * ENTITY_SHADOW_STRIDE_FLOATS));
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, batch.shadowVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, nextData.byteLength, gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    batch.shadowData = nextData;
-    batch.shadowCap = nextCap;
-  }
-  return batch.shadowData;
-}
-
-function ensureOutlineStorage(gl: WebGL2RenderingContext, batch: EntityPartBatch, needed: number): Float32Array {
-  if (!batch.outlineVao) {
-    const vao = gl.createVertexArray();
-    const vbo = gl.createBuffer();
-    const cap = Math.max(INITIAL_PART_BATCH_CAP, needed);
-    const data = new Float32Array(cap * ENTITY_OUTLINE_STRIDE_FLOATS);
-
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, batch.part.vbo ?? null);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE_BYTES, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, batch.part.ebo ?? null);
-
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
-    for (let k = 0; k < 4; k++) {
-      const loc = 5 + k;
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, ENTITY_OUTLINE_STRIDE_BYTES, k * 16);
-      gl.vertexAttribDivisor(loc, 8);
-    }
-
-    gl.bindVertexArray(null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-
-    batch.outlineVao = vao;
-    batch.outlineVbo = vbo;
-    batch.outlineData = data;
-    batch.outlineCap = cap;
-    return data;
-  }
-
-  if (needed > batch.outlineCap || !batch.outlineData) {
-    let nextCap = Math.max(INITIAL_PART_BATCH_CAP, batch.outlineCap);
-    while (nextCap < needed) nextCap *= 2;
-    const nextData = new Float32Array(nextCap * ENTITY_OUTLINE_STRIDE_FLOATS);
-    if (batch.outlineData && batch.outlineCount > 0) {
-      nextData.set(batch.outlineData.subarray(0, batch.outlineCount * ENTITY_OUTLINE_STRIDE_FLOATS));
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, batch.outlineVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, nextData.byteLength, gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    batch.outlineData = nextData;
-    batch.outlineCap = nextCap;
-  }
-  return batch.outlineData;
+  return getOrCreateSharedPartBatch(map, part);
 }
 
 const CLEAR_COLOR_0 = new Float32Array([PALETTE.ink[0], PALETTE.ink[1], PALETTE.ink[2], 1.0]);
@@ -1507,20 +1324,7 @@ export const entityPassMethods = {
   },
 
   _disposeEntityPartBatches(this: RendererContext, freeGpu = true): void {
-    const map = this._entityPartBatches;
-    if (!map) return;
-    const gl = this.gl;
-    if (freeGpu && gl && !gl.isContextLost?.()) {
-      for (const batch of map.values()) {
-        if (batch.gbufVao) gl.deleteVertexArray(batch.gbufVao);
-        if (batch.gbufVbo) gl.deleteBuffer(batch.gbufVbo);
-        if (batch.shadowVao) gl.deleteVertexArray(batch.shadowVao);
-        if (batch.shadowVbo) gl.deleteBuffer(batch.shadowVbo);
-        if (batch.outlineVao) gl.deleteVertexArray(batch.outlineVao);
-        if (batch.outlineVbo) gl.deleteBuffer(batch.outlineVbo);
-      }
-    }
-    map.clear();
+    disposeSharedPartBatches(this.gl, this._entityPartBatches, freeGpu);
   },
 
   _drawEntitiesShadowInstanced(
@@ -1531,12 +1335,7 @@ export const entityPassMethods = {
   ): boolean {
     const gl = this.gl;
     const smProg = this.programs.shadowMatrixInstanced;
-    if (
-      !smProg ||
-      typeof gl.createVertexArray !== 'function' ||
-      typeof gl.vertexAttribDivisor !== 'function' ||
-      typeof gl.drawElementsInstanced !== 'function'
-    ) {
+    if (!smProg || !canUseHardwareInstancing(gl)) {
       return false;
     }
 
@@ -1559,20 +1358,8 @@ export const entityPassMethods = {
           continue;
         }
         const idx = batch.shadowCount;
-        const data = ensureShadowStorage(gl, batch, idx + 1);
-        const o = idx * ENTITY_SHADOW_STRIDE_FLOATS;
-        data[o] = m[0];
-        data[o + 1] = m[4];
-        data[o + 2] = m[8];
-        data[o + 3] = m[12];
-        data[o + 4] = m[1];
-        data[o + 5] = m[5];
-        data[o + 6] = m[9];
-        data[o + 7] = m[13];
-        data[o + 8] = m[2];
-        data[o + 9] = m[6];
-        data[o + 10] = m[10];
-        data[o + 11] = m[14];
+        const data = ensurePartShadowStorage(gl, batch, idx + 1);
+        packPartShadowInstance(data, idx, m);
         if (idx === 0) _activeShadowBatches.push(batch);
         batch.shadowCount = idx + 1;
       }
@@ -1583,25 +1370,7 @@ export const entityPassMethods = {
       if (smProg._uniforms.uLightViewProj) {
         gl.uniformMatrix4fv(smProg._uniforms.uLightViewProj, false, this._lightViewProj);
       }
-      for (let b = 0; b < _activeShadowBatches.length; b++) {
-        const batch = _activeShadowBatches[b];
-        const count = batch.shadowCount;
-        batch.shadowCount = 0;
-        if (count <= 0 || !batch.shadowData) continue;
-        gl.bindBuffer(gl.ARRAY_BUFFER, batch.shadowVbo);
-        uploadEntitySlice(gl, batch.shadowData, count * ENTITY_SHADOW_STRIDE_FLOATS);
-        gl.bindVertexArray(batch.shadowVao);
-        gl.drawElementsInstanced(
-          gl.TRIANGLES,
-          batch.part.indexCount,
-          batch.part.indexType || gl.UNSIGNED_INT,
-          0,
-          count
-        );
-        this._stats.drawCalls++;
-        this._stats.triangles += (batch.part.indexCount / 3) * count;
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      flushShadowPartBatches(gl, _activeShadowBatches, this._stats);
     }
 
     if (_fallbackShadowParts.length > 0 && this.programs.shadowDepth) {
@@ -1710,44 +1479,28 @@ export const entityPassMethods = {
           }
 
           const idx = batch.gbufCount;
-          const data = ensureGbufStorage(gl, batch, idx + 1);
-          const o = idx * ENTITY_GBUF_STRIDE_FLOATS;
-          data[o] = m[0];
-          data[o + 1] = m[4];
-          data[o + 2] = m[8];
-          data[o + 3] = m[12];
-          data[o + 4] = m[1];
-          data[o + 5] = m[5];
-          data[o + 6] = m[9];
-          data[o + 7] = m[13];
-          data[o + 8] = m[2];
-          data[o + 9] = m[6];
-          data[o + 10] = m[10];
-          data[o + 11] = m[14];
-          data[o + 12] = pCol[0] ?? 1.0;
-          data[o + 13] = pCol[1] ?? 1.0;
-          data[o + 14] = pCol[2] ?? 1.0;
-          data[o + 15] = item.objectId;
-          data[o + 16] = sCol[0] ?? 1.0;
-          data[o + 17] = sCol[1] ?? 1.0;
-          data[o + 18] = sCol[2] ?? 1.0;
-          data[o + 19] = item.hitFlash;
-          data[o + 20] = aCol[0] ?? 1.0;
-          data[o + 21] = aCol[1] ?? 1.0;
-          data[o + 22] = aCol[2] ?? 1.0;
-          data[o + 23] = item.emissiveBoost;
-          data[o + 24] = tintR;
-          data[o + 25] = tintG;
-          data[o + 26] = tintB;
-          data[o + 27] = item.buildProgress;
-          data[o + 28] = trimR;
-          data[o + 29] = trimG;
-          data[o + 30] = trimB;
-          data[o + 31] = vetRank;
-          data[o + 32] = clampedSnow;
-          data[o + 33] = stealthFade;
-          data[o + 34] = 0.0;
-          data[o + 35] = 0.0;
+          const data = ensurePartGbufStorage(gl, batch, idx + 1);
+          packPartGbufInstance(
+            data,
+            idx,
+            m,
+            pCol,
+            item.objectId,
+            sCol,
+            item.hitFlash,
+            aCol,
+            item.emissiveBoost,
+            tintR,
+            tintG,
+            tintB,
+            item.buildProgress,
+            trimR,
+            trimG,
+            trimB,
+            vetRank,
+            clampedSnow,
+            stealthFade
+          );
 
           if (idx === 0) _activeGbufBatches.push(batch);
           batch.gbufCount = idx + 1;
@@ -1757,26 +1510,7 @@ export const entityPassMethods = {
       if (_activeGbufBatches.length > 0) {
         gl.useProgram(iProg);
         this._bindCommonLightingUniforms(iProg, camera, time);
-        for (let b = 0; b < _activeGbufBatches.length; b++) {
-          const batch = _activeGbufBatches[b];
-          const count = batch.gbufCount;
-          batch.gbufCount = 0;
-          if (count <= 0 || !batch.gbufData) continue;
-          gl.bindBuffer(gl.ARRAY_BUFFER, batch.gbufVbo);
-          uploadEntitySlice(gl, batch.gbufData, count * ENTITY_GBUF_STRIDE_FLOATS);
-          gl.bindVertexArray(batch.gbufVao);
-          gl.drawElementsInstanced(
-            gl.TRIANGLES,
-            batch.part.indexCount,
-            batch.part.indexType || gl.UNSIGNED_INT,
-            0,
-            count
-          );
-          this._stats.drawCalls++;
-          this._stats.triangles += (batch.part.indexCount / 3) * count;
-        }
-        gl.bindBuffer(gl.ARRAY_BUFFER, null);
-        _activeGbufBatches.length = 0;
+        flushGbufPartBatches(gl, _activeGbufBatches, this._stats);
       }
 
       if (_fallbackGbufParts.length === 0) return;
@@ -1859,6 +1593,7 @@ export const entityPassMethods = {
   ): void {
     const gl = this.gl;
     if (!this.gbuffer) return;
+    this._commonTexturesBoundSeq = -1;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
     gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);
 
@@ -1907,12 +1642,7 @@ export const entityPassMethods = {
 
     const gl = this.gl;
     const oiProg = this.programs.unitOutlineInstanced;
-    const canInstanceOutlines = Boolean(
-      oiProg &&
-      typeof gl.createVertexArray === 'function' &&
-      typeof gl.vertexAttribDivisor === 'function' &&
-      typeof gl.drawElementsInstanced === 'function'
-    );
+    const canInstanceOutlines = Boolean(oiProg && canUseHardwareInstancing(gl));
     const prog = this.programs.unitOutline;
     if (!canInstanceOutlines && !prog) return;
 
@@ -1940,7 +1670,7 @@ export const entityPassMethods = {
       const uboOk = Boolean(oiProg._hasCommonLightingUbo && this._syncCommonLightingUbo?.(camera, time));
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt1);
-      if (ou.uNormalDepthIdTex) gl.uniform1i(ou.uNormalDepthIdTex, 0);
+      setStaticSampler(gl, oiProg, 'uNormalDepthIdTex', ou.uNormalDepthIdTex, 0);
       if (ou.uResolution) gl.uniform2f(ou.uResolution, this.width, this.height);
       if (ou.uOutlineAlpha) gl.uniform1f(ou.uOutlineAlpha, 1.0);
       if (ou.uOutlineRadiusNdc) gl.uniform2f(ou.uOutlineRadiusNdc, radNdcX, radNdcY);
@@ -1977,7 +1707,7 @@ export const entityPassMethods = {
             continue;
           }
           const idx = batch.outlineCount;
-          const data = ensureOutlineStorage(gl, batch, idx + 1);
+          const data = ensurePartOutlineStorage(gl, batch, idx + 1);
           const o = idx * ENTITY_OUTLINE_STRIDE_FLOATS;
           data[o] = m[0];
           data[o + 1] = m[4];
@@ -2008,7 +1738,7 @@ export const entityPassMethods = {
           if (count <= 0 || !batch.outlineData) continue;
           const instCount = count * 8;
           gl.bindBuffer(gl.ARRAY_BUFFER, batch.outlineVbo);
-          uploadEntitySlice(gl, batch.outlineData, count * ENTITY_OUTLINE_STRIDE_FLOATS);
+          uploadBufferSlice(gl, batch.outlineData, count * ENTITY_OUTLINE_STRIDE_FLOATS);
           gl.bindVertexArray(batch.outlineVao);
           gl.drawElementsInstanced(
             gl.TRIANGLES,
@@ -2027,16 +1757,19 @@ export const entityPassMethods = {
       if (_fallbackOutlineParts.length > 0 && prog) {
         const u = prog._uniforms;
         gl.useProgram(prog);
+        const uboOk = Boolean(prog._hasCommonLightingUbo && this._syncCommonLightingUbo?.(camera, time));
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt1);
-        if (u.uNormalDepthIdTex) gl.uniform1i(u.uNormalDepthIdTex, 0);
+        setStaticSampler(gl, prog, 'uNormalDepthIdTex', u.uNormalDepthIdTex, 0);
         if (u.uResolution) gl.uniform2f(u.uResolution, this.width, this.height);
-        if (u.uViewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
-        if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera.view);
         if (u.uOutlineAlpha) gl.uniform1f(u.uOutlineAlpha, 1.0);
-        if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
-        if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
         if (u.uOutlineRadiusNdc) gl.uniform2f(u.uOutlineRadiusNdc, radNdcX, radNdcY);
+        if (!uboOk) {
+          if (u.uViewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+          if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera.view);
+          if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+          if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+        }
         for (let f = 0; f < _fallbackOutlineParts.length; f++) {
           const entry = _fallbackOutlineParts[f];
           if (u.uOutlineColor) gl.uniform3f(u.uOutlineColor, entry.r, entry.g, entry.b);
@@ -2060,15 +1793,18 @@ export const entityPassMethods = {
     if (!prog) return;
     const u = prog._uniforms;
     gl.useProgram(prog);
+    const uboOk = Boolean(prog._hasCommonLightingUbo && this._syncCommonLightingUbo?.(camera, time));
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt1);
-    if (u.uNormalDepthIdTex) gl.uniform1i(u.uNormalDepthIdTex, 0);
+    setStaticSampler(gl, prog, 'uNormalDepthIdTex', u.uNormalDepthIdTex, 0);
     if (u.uResolution) gl.uniform2f(u.uResolution, this.width, this.height);
-    if (u.uViewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
-    if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera.view);
     if (u.uOutlineAlpha) gl.uniform1f(u.uOutlineAlpha, 1.0);
-    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
-    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+    if (!uboOk) {
+      if (u.uViewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
+      if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera.view);
+      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+    }
     if (u.uOutlineRadiusNdc) {
       gl.uniform2f(u.uOutlineRadiusNdc, radNdcX, radNdcY);
     }

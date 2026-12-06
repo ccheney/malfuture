@@ -4,6 +4,7 @@
  */
 
 import { clamp } from '../math.js';
+import { setStaticSampler } from '../gl.js';
 import type { CameraLike, RendererContext } from './programsAndBuffers.js';
 
 interface ImpactFrameState {
@@ -98,7 +99,7 @@ export const postProcessMethods = {
     gl.viewport(0, 0, b.width, b.height);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt2);
-    gl.uniform1i(u.uTex, 0);
+    setStaticSampler(gl, prog, 'uTex', u.uTex, 0);
     gl.uniform2f(u.uDirection, 1, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
@@ -142,47 +143,49 @@ export const postProcessMethods = {
     // Pass 1: Half-res Screen-Space Ray-Traced Neon GI & Reflections -> rt.fboA
     const giU = giProg._uniforms;
     gl.useProgram(giProg);
+    const giUboOk = Boolean(giProg._hasCommonLightingUbo && camera && this._syncCommonLightingUbo?.(camera, time));
     gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fboA);
     gl.viewport(0, 0, rt.width, rt.height);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt0);
-    gl.uniform1i(giU.uColorTex, 0);
+    setStaticSampler(gl, giProg, 'uColorTex', giU.uColorTex, 0);
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt1);
-    gl.uniform1i(giU.uNormalDepthIdTex, 1);
+    setStaticSampler(gl, giProg, 'uNormalDepthIdTex', giU.uNormalDepthIdTex, 1);
 
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt2);
-    gl.uniform1i(giU.uEmissiveTex, 2);
+    setStaticSampler(gl, giProg, 'uEmissiveTex', giU.uEmissiveTex, 2);
 
     const hasHeightField = Boolean(this.bakedLightTex && this.heightFieldTex && camera?.invViewProj);
     if (this.bakedLightTex && giU.uBakedLightTex) {
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, this.bakedLightTex);
-      gl.uniform1i(giU.uBakedLightTex, 3);
+      setStaticSampler(gl, giProg, 'uBakedLightTex', giU.uBakedLightTex, 3);
     }
     if (this.heightFieldTex && giU.uHeightFieldTex) {
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
-      gl.uniform1i(giU.uHeightFieldTex, 4);
+      setStaticSampler(gl, giProg, 'uHeightFieldTex', giU.uHeightFieldTex, 4);
     }
     if (giU.uInvViewProj && camera?.invViewProj) {
       gl.uniformMatrix4fv(giU.uInvViewProj, false, camera.invViewProj);
     }
-    if (giU.uCameraPos && camera?.eye) {
-      gl.uniform3fv(giU.uCameraPos, camera.eye);
-    }
-    if (giU.uMapWorldSize) gl.uniform1f(giU.uMapWorldSize, this.mapWorldSize);
     if (giU.uHasHeightField) gl.uniform1f(giU.uHasHeightField, hasHeightField ? 1.0 : 0.0);
-
     if (giU.uResolution) gl.uniform2f(giU.uResolution, rt.width, rt.height);
-    if (giU.uTime) gl.uniform1f(giU.uTime, time);
-    if (giU.uWeatherNight) gl.uniform1f(giU.uWeatherNight, this._envUniforms.night);
-    if (giU.uWeatherWetness) gl.uniform1f(giU.uWeatherWetness, this._envUniforms.wetness);
-    if (giU.uWeatherSnow) gl.uniform1f(giU.uWeatherSnow, this._envUniforms.snow);
-    if (giU.uHdrEnabled) gl.uniform1f(giU.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+    if (!giUboOk) {
+      if (giU.uCameraPos && camera?.eye) {
+        gl.uniform3fv(giU.uCameraPos, camera.eye);
+      }
+      if (giU.uMapWorldSize) gl.uniform1f(giU.uMapWorldSize, this.mapWorldSize);
+      if (giU.uTime) gl.uniform1f(giU.uTime, time);
+      if (giU.uWeatherNight) gl.uniform1f(giU.uWeatherNight, this._envUniforms.night);
+      if (giU.uWeatherWetness) gl.uniform1f(giU.uWeatherWetness, this._envUniforms.wetness);
+      if (giU.uWeatherSnow) gl.uniform1f(giU.uWeatherSnow, this._envUniforms.snow);
+      if (giU.uHdrEnabled) gl.uniform1f(giU.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+    }
 
     let cUvX = 0.5;
     let cUvY = 0.5;
@@ -227,13 +230,13 @@ export const postProcessMethods = {
     gl.useProgram(bProg);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt1);
-    gl.uniform1i(bU.uNormalDepthIdTex, 1);
+    setStaticSampler(gl, bProg, 'uNormalDepthIdTex', bU.uNormalDepthIdTex, 1);
     gl.uniform2f(bU.uTexelSize, 1 / rt.width, 1 / rt.height);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fboB);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, rt.texA);
-    gl.uniform1i(bU.uTex, 0);
+    setStaticSampler(gl, bProg, 'uTex', bU.uTex, 0);
     gl.uniform2f(bU.uDirection, 1, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
@@ -248,12 +251,12 @@ export const postProcessMethods = {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
 
-  _drawCompositePass(this: RendererContext, camera?: CameraLike | null): void {
+  _drawCompositePass(this: RendererContext, camera?: CameraLike | null, time = 0): void {
     const gl = this.gl;
     const prog = this.programs.composite;
     const gb = this.gbuffer;
     const b = this.bloom;
-    if (!prog || !gb || !b) return;
+    if (!prog || !gb) return;
     const u = prog._uniforms;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -262,33 +265,32 @@ export const postProcessMethods = {
     gl.disable(gl.BLEND);
 
     gl.useProgram(prog);
+    const compUboOk = Boolean(prog._hasCommonLightingUbo && camera && this._syncCommonLightingUbo?.(camera, time));
     gl.bindVertexArray(this.quad.vao);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt0);
-    gl.uniform1i(u.uColorTex, 0);
+    setStaticSampler(gl, prog, 'uColorTex', u.uColorTex, 0);
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt1);
-    gl.uniform1i(u.uNormalDepthIdTex, 1);
+    setStaticSampler(gl, prog, 'uNormalDepthIdTex', u.uNormalDepthIdTex, 1);
 
     gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, b.texB);
-    gl.uniform1i(u.uBloomTex, 2);
+    gl.bindTexture(gl.TEXTURE_2D, b?.texB ?? gb.rt2);
+    setStaticSampler(gl, prog, 'uBloomTex', u.uBloomTex, 2);
 
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt2);
-    gl.uniform1i(u.uEmissiveTex, 3);
+    setStaticSampler(gl, prog, 'uEmissiveTex', u.uEmissiveTex, 3);
 
-    if (this.rtgi && u.uRayTraceTex) {
+    if (u.uRayTraceTex) {
       gl.activeTexture(gl.TEXTURE4);
-      gl.bindTexture(gl.TEXTURE_2D, this.rtgi.texA);
-      gl.uniform1i(u.uRayTraceTex, 4);
+      gl.bindTexture(gl.TEXTURE_2D, this.rtgi?.texA ?? gb.rt2);
+      setStaticSampler(gl, prog, 'uRayTraceTex', u.uRayTraceTex, 4);
     }
 
     gl.uniform2f(u.uResolution, this.width, this.height);
-    gl.uniform3fv(u.uInkColor, this.inkColor);
-    if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, this.hazeColor);
     if (u.uCameraHeight) {
       const camH = camera?.eye?.[1] ?? camera?.height ?? 48.0;
       gl.uniform1f(u.uCameraHeight, Number.isFinite(camH) ? camH : 48.0);
@@ -312,23 +314,30 @@ export const postProcessMethods = {
       }
     }
 
-    const baseBloom = this.graphics.bloom ? 0.92 : 0.0;
-    gl.uniform1f(u.uBloomStrength, baseBloom + impactPunch * 0.85);
+    const baseBloom = this.graphics.bloom && b ? 0.92 : 0.0;
+    gl.uniform1f(u.uBloomStrength, b ? baseBloom + impactPunch * 0.85 : 0.0);
     if (u.uOutlineStrength) {
       const baseOutline = this.graphics.outlines ? 1.0 : 0.0;
       gl.uniform1f(u.uOutlineStrength, baseOutline > 0 ? baseOutline + impactPunch * 0.2 : 0.0);
     }
-    if (u.uWeatherLightning) {
-      gl.uniform1f(u.uWeatherLightning, this._envUniforms.lightning + impactPunch * 1.45);
+    if (u.uImpactLightning) {
+      gl.uniform1f(
+        u.uImpactLightning,
+        compUboOk ? impactPunch * 1.45 : this._envUniforms.lightning + impactPunch * 1.45
+      );
     }
-    const rtActive = Boolean(this.graphics.rayTracing && !this.perfRelief?.disableRtGi);
+    const rtActive = Boolean(this.graphics.rayTracing && !this.perfRelief?.disableRtGi && this.rtgi);
     if (u.uRayTraceStrength) gl.uniform1f(u.uRayTraceStrength, rtActive ? 1.0 : 0.0);
-    if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);
-    if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, this._envUniforms.disasterReentry || 0);
-    if (u.uIonStorm) gl.uniform1f(u.uIonStorm, this._envUniforms.ionStorm || 0);
-    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
     if (u.uHdrPeak) gl.uniform1f(u.uHdrPeak, this.hdrPeak ?? 2.6);
-    if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+    if (!compUboOk) {
+      gl.uniform3fv(u.uInkColor, this.inkColor);
+      if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, this.hazeColor);
+      if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);
+      if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, this._envUniforms.disasterReentry || 0);
+      if (u.uIonStorm) gl.uniform1f(u.uIonStorm, this._envUniforms.ionStorm || 0);
+      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
+      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
+    }
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     this._stats.drawCalls++;

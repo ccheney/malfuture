@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+// @include ./commonUbo.glsl
+
 in vec2 vUv;
 
 uniform sampler2D uColorTex;
@@ -10,23 +12,11 @@ uniform sampler2D uBakedLightTex;
 uniform sampler2D uHeightFieldTex;
 uniform vec2 uResolution;
 uniform mat4 uInvViewProj;
-uniform vec3 uCameraPos;
-uniform float uMapWorldSize;
 uniform float uHasHeightField;
-uniform float uTime;
-uniform float uWeatherNight;
-uniform float uWeatherWetness;
-uniform float uWeatherSnow;
-uniform float uHdrEnabled;
 uniform vec4 uCursorLightScreen;
 uniform vec3 uCursorLightColor;
 
 out vec4 outColor;
-
-vec3 safeNormalize(vec3 v) {
-  float len2 = dot(v, v);
-  return len2 > 1e-8 ? v * inversesqrt(len2) : vec3(0.0, 1.0, 0.0);
-}
 
 vec2 safeNormalize2(vec2 v) {
   float len2 = dot(v, v);

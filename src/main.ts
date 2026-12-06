@@ -1178,6 +1178,8 @@ async function main(): Promise<void> {
   let lastAppliedReliefAllowRtGi: boolean | null = null;
   let lastAppliedReliefShadowCadence = -1;
   let lastAppliedReliefMaxLights = -1;
+  let lastAppliedReliefParticleScale = -1;
+  let lastAppliedReliefAllowExtraShadows: boolean | null = null;
   const renderHoverWorld = { wx: 0, wy: 0 as number | undefined, wz: 0, active: false };
   const renderSelectedIds = new Set<number>();
   const renderUiStateObj: Record<string, any> = {
@@ -6317,7 +6319,9 @@ async function main(): Promise<void> {
       relief.dprScale !== lastAppliedReliefDprScale ||
       relief.allowRtGi !== lastAppliedReliefAllowRtGi ||
       relief.shadowCadence !== lastAppliedReliefShadowCadence ||
-      relief.maxPointLights !== lastAppliedReliefMaxLights
+      relief.maxPointLights !== lastAppliedReliefMaxLights ||
+      relief.particleScale !== lastAppliedReliefParticleScale ||
+      relief.allowExtraShadows !== lastAppliedReliefAllowExtraShadows
     ) {
       reliefChanged = true;
       lastAppliedReliefLevel = relief.level;
@@ -6326,6 +6330,8 @@ async function main(): Promise<void> {
       lastAppliedReliefAllowRtGi = relief.allowRtGi;
       lastAppliedReliefShadowCadence = relief.shadowCadence;
       lastAppliedReliefMaxLights = relief.maxPointLights;
+      lastAppliedReliefParticleScale = relief.particleScale;
+      lastAppliedReliefAllowExtraShadows = relief.allowExtraShadows;
       renderer?.setPerfRelief({
         level: relief.level,
         dprCap: relief.dprCap,
@@ -6339,6 +6345,8 @@ async function main(): Promise<void> {
         signageIntervalMs: relief.signageIntervalMs,
         maxEnvLights: relief.maxEnvLights,
         enableWetCurbSsr: relief.enableWetCurbSsr,
+        particleScale: relief.particleScale,
+        allowExtraShadows: relief.allowExtraShadows,
       });
     }
 

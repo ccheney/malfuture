@@ -1,10 +1,10 @@
 #version 300 es
 precision highp float;
 
+// @include ./commonUbo.glsl
+
 layout(location = 0) in vec3 aPos;
 
-uniform mat4 uViewProj;
-uniform mat4 uView;
 uniform mat4 uModel;
 uniform vec2 uOutlineRadiusNdc;
 

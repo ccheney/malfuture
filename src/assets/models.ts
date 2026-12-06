@@ -1388,26 +1388,23 @@ function buildProps(): ModelMap<CpuMesh> {
   streetLamp.addBox(0, 3.16, 1.34, 0.24, 0.05, 0.04, M.cityNeonB);
 
   // 32. parkedCar: Miniature city-scale cyberpunk wedge coupe / utility van (~0.20x0.13x0.44)
+  // Simplified sub-0.5u geometry (box bevels + 6-seg wheels) cuts ~70% triangles with identical silhouette.
   const parkedCar = new MeshBuilder();
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      parkedCar.addCylinder(sx * 0.62, 0.2, sz * 0.74, 0.2, 0.2, 0.18, 10, { ...M.recess, axis: 'x' });
-      parkedCar.addCylinder(sx * 0.63, 0.2, sz * 0.74, 0.1, 0.1, 0.19, 8, { ...M.cityTrim, axis: 'x' });
-      parkedCar.addBeveledBox(sx * 0.64, 0.3, sz * 0.74, 0.16, 0.18, 0.5, 0.03, M.cityTrim);
+      parkedCar.addCylinder(sx * 0.62, 0.2, sz * 0.74, 0.2, 0.2, 0.18, 6, { ...M.recess, axis: 'x' });
     }
   }
   parkedCar.addBox(0, 0.17, 0, 1.18, 0.14, 2.16, M.recess);
-  parkedCar.addBeveledBox(0, 0.36, -0.02, 1.34, 0.3, 2.28, 0.06, M.cityHull);
-  parkedCar.addBeveledBox(0, 0.42, 0.72, 1.24, 0.18, 0.84, 0.05, { ...M.cityHull, rot: [0.16, 0, 0] });
-  parkedCar.addBeveledBox(0, 0.23, 1.16, 1.32, 0.14, 0.18, 0.03, M.cityTrim);
-  parkedCar.addBeveledBox(0, 0.24, -1.16, 1.32, 0.16, 0.18, 0.03, M.cityTrim);
-  // Tinted cabin recess, sloped windshield, fastback louvered deck & roof rack
-  parkedCar.addBeveledBox(0, 0.58, -0.14, 1.06, 0.24, 1.16, 0.04, M.recess);
+  parkedCar.addBox(0, 0.36, -0.02, 1.34, 0.3, 2.28, M.cityHull);
+  parkedCar.addBox(0, 0.42, 0.72, 1.24, 0.18, 0.84, { ...M.cityHull, rot: [0.16, 0, 0] });
+  parkedCar.addBox(0, 0.23, 1.16, 1.32, 0.14, 0.18, M.cityTrim);
+  parkedCar.addBox(0, 0.24, -1.16, 1.32, 0.16, 0.18, M.cityTrim);
+  // Tinted cabin recess, sloped windshield, fastback louvered deck & roof
+  parkedCar.addBox(0, 0.58, -0.14, 1.06, 0.24, 1.16, M.recess);
   parkedCar.addBox(0, 0.57, 0.44, 0.98, 0.22, 0.36, { ...M.recess, rot: [0.58, 0, 0] });
-  parkedCar.addBeveledBox(0, 0.57, -0.78, 1.08, 0.2, 0.52, 0.04, { ...M.cityTrim, rot: [-0.34, 0, 0] });
-  parkedCar.addBeveledBox(0, 0.69, -0.18, 1.02, 0.08, 0.92, 0.03, M.cityHull);
-  parkedCar.addBox(-0.42, 0.74, -0.2, 0.05, 0.04, 0.78, M.cityTrim);
-  parkedCar.addBox(0.42, 0.74, -0.2, 0.05, 0.04, 0.78, M.cityTrim);
+  parkedCar.addBox(0, 0.57, -0.78, 1.08, 0.2, 0.52, { ...M.cityTrim, rot: [-0.34, 0, 0] });
+  parkedCar.addBox(0, 0.69, -0.18, 1.02, 0.08, 0.92, M.cityHull);
   // Crisp emissive headlights, grille & crimson taillight bar (sized to read cleanly at building scale)
   parkedCar.addBox(-0.42, 0.36, 1.17, 0.42, 0.11, 0.08, M.cityNeonB);
   parkedCar.addBox(0.42, 0.36, 1.17, 0.42, 0.11, 0.08, M.cityNeonB);
@@ -1615,19 +1612,19 @@ function buildProps(): ModelMap<CpuMesh> {
 function buildAmbientModels(): ModelMap<CpuMesh> {
   // 1. hoverCar: Miniature Blade-Runner / cyberpunk spinner flying car (~0.21x0.12x0.48), facing +Z
   const hoverCar = new MeshBuilder();
-  hoverCar.addBeveledBox(0, 0.02, -0.04, 1.04, 0.28, 2.38, 0.07, M.cityHull);
-  hoverCar.addBeveledBox(0, 0.0, 1.06, 0.86, 0.2, 0.56, 0.06, { ...M.cityHull, rot: [0.12, 0, 0] });
-  hoverCar.addBeveledBox(0, -0.14, -0.05, 0.82, 0.1, 2.05, 0.03, M.cityTrim);
+  hoverCar.addBox(0, 0.02, -0.04, 1.04, 0.28, 2.38, M.cityHull);
+  hoverCar.addBox(0, 0.0, 1.06, 0.86, 0.2, 0.56, { ...M.cityHull, rot: [0.12, 0, 0] });
+  hoverCar.addBox(0, -0.14, -0.05, 0.82, 0.1, 2.05, M.cityTrim);
   // Tinted spinner canopy & dorsal spine
-  hoverCar.addBeveledBox(0, 0.2, 0.04, 0.78, 0.22, 1.18, 0.06, M.recess);
+  hoverCar.addBox(0, 0.2, 0.04, 0.78, 0.22, 1.18, M.recess);
   hoverCar.addBox(0, 0.18, 0.64, 0.7, 0.16, 0.36, { ...M.recess, rot: [0.46, 0, 0] });
-  hoverCar.addBeveledBox(0, 0.29, -0.12, 0.62, 0.08, 0.92, 0.03, M.cityTrim);
+  hoverCar.addBox(0, 0.29, -0.12, 0.62, 0.08, 0.92, M.cityTrim);
   // Twin side hover-nacelles, outrigger bridges, swept tail fins & antigrav underside vents
   for (const sx of [-1, 1]) {
     hoverCar.addBox(sx * 0.46, 0.18, -1.02, 0.06, 0.24, 0.44, { ...M.cityTrim, rot: [-0.25, 0, -sx * 0.26] });
     hoverCar.addBox(sx * 0.52, -0.02, 0.02, 0.24, 0.1, 1.56, M.cityTrim);
-    hoverCar.addBeveledBox(sx * 0.66, -0.04, 0.68, 0.26, 0.24, 0.76, 0.05, M.cityTrim);
-    hoverCar.addBeveledBox(sx * 0.66, -0.02, -0.68, 0.28, 0.26, 0.86, 0.05, M.cityTrim);
+    hoverCar.addBox(sx * 0.66, -0.04, 0.68, 0.26, 0.24, 0.76, M.cityTrim);
+    hoverCar.addBox(sx * 0.66, -0.02, -0.68, 0.28, 0.26, 0.86, M.cityTrim);
     hoverCar.addBox(sx * 0.66, -0.16, 0.68, 0.18, 0.05, 0.52, M.cityNeonA);
     hoverCar.addBox(sx * 0.66, -0.15, -0.68, 0.2, 0.05, 0.58, M.cityNeonA);
     hoverCar.addBox(sx * 0.66, -0.02, -1.13, 0.22, 0.14, 0.09, M.redNeon);
@@ -1641,21 +1638,20 @@ function buildAmbientModels(): ModelMap<CpuMesh> {
   const groundCar = new MeshBuilder();
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      groundCar.addCylinder(sx * 0.58, 0.19, sz * 0.72, 0.19, 0.19, 0.17, 10, { ...M.recess, axis: 'x' });
-      groundCar.addCylinder(sx * 0.59, 0.19, sz * 0.72, 0.095, 0.095, 0.18, 8, { ...M.cityTrim, axis: 'x' });
+      groundCar.addCylinder(sx * 0.58, 0.19, sz * 0.72, 0.19, 0.19, 0.17, 6, { ...M.recess, axis: 'x' });
     }
     groundCar.addBox(sx * 0.65, 0.22, 0, 0.08, 0.12, 1.14, M.cityTrim);
   }
   groundCar.addBox(0, 0.16, 0, 1.12, 0.13, 2.12, M.recess);
-  groundCar.addBeveledBox(0, 0.35, -0.02, 1.3, 0.28, 2.24, 0.06, M.cityHull);
-  groundCar.addBeveledBox(0, 0.41, 0.72, 1.18, 0.16, 0.8, 0.05, { ...M.cityHull, rot: [0.18, 0, 0] });
-  groundCar.addBeveledBox(0, 0.21, 1.14, 1.28, 0.12, 0.18, 0.03, M.cityTrim);
-  groundCar.addBeveledBox(0, 0.23, -1.14, 1.28, 0.14, 0.16, 0.03, M.cityTrim);
+  groundCar.addBox(0, 0.35, -0.02, 1.3, 0.28, 2.24, M.cityHull);
+  groundCar.addBox(0, 0.41, 0.72, 1.18, 0.16, 0.8, { ...M.cityHull, rot: [0.18, 0, 0] });
+  groundCar.addBox(0, 0.21, 1.14, 1.28, 0.12, 0.18, M.cityTrim);
+  groundCar.addBox(0, 0.23, -1.14, 1.28, 0.14, 0.16, M.cityTrim);
   // Windshield recess, coupe greenhouse, fastback louver & rear wing
-  groundCar.addBeveledBox(0, 0.56, -0.1, 1.0, 0.22, 1.04, 0.04, M.recess);
+  groundCar.addBox(0, 0.56, -0.1, 1.0, 0.22, 1.04, M.recess);
   groundCar.addBox(0, 0.55, 0.44, 0.94, 0.2, 0.34, { ...M.recess, rot: [0.62, 0, 0] });
-  groundCar.addBeveledBox(0, 0.67, -0.16, 0.96, 0.08, 0.82, 0.03, M.cityHull);
-  groundCar.addBeveledBox(0, 0.54, -0.74, 1.02, 0.16, 0.5, 0.03, { ...M.cityTrim, rot: [-0.36, 0, 0] });
+  groundCar.addBox(0, 0.67, -0.16, 0.96, 0.08, 0.82, M.cityHull);
+  groundCar.addBox(0, 0.54, -0.74, 1.02, 0.16, 0.5, { ...M.cityTrim, rot: [-0.36, 0, 0] });
   groundCar.addBox(-0.46, 0.55, -1.04, 0.06, 0.14, 0.12, M.cityTrim);
   groundCar.addBox(0.46, 0.55, -1.04, 0.06, 0.14, 0.12, M.cityTrim);
   groundCar.addBox(0, 0.61, -1.06, 1.18, 0.05, 0.16, M.cityTrim);

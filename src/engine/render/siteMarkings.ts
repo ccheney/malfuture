@@ -14,6 +14,8 @@
 
 export type MarkingRgb = readonly [number, number, number] | number[] | Float32Array;
 
+const _paintScratch: [number, number, number] = [0, 0, 0];
+
 /** fxOverlay mode of the first marking kind; kind `i` draws with mode `SITE_MARKING_MODE_BASE + i`. */
 export const SITE_MARKING_MODE_BASE = 18;
 
@@ -304,11 +306,10 @@ export function emitSiteMarking(
   let paint: MarkingRgb = style.paint;
   if (owner >= 0) {
     const oc = teamColor(owner);
-    paint = [
-      style.paint[0] * 0.84 + oc[0] * 0.16,
-      style.paint[1] * 0.84 + oc[1] * 0.16,
-      style.paint[2] * 0.84 + oc[2] * 0.16,
-    ];
+    _paintScratch[0] = style.paint[0] * 0.84 + oc[0] * 0.16;
+    _paintScratch[1] = style.paint[1] * 0.84 + oc[1] * 0.16;
+    _paintScratch[2] = style.paint[2] * 0.84 + oc[2] * 0.16;
+    paint = _paintScratch;
   }
   const variant = state.variant ? 1 : 0;
   emitQuad(

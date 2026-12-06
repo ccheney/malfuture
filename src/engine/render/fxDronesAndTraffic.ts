@@ -111,7 +111,7 @@ export function isAmbientLifeEnabled(perfRelief?: PerfReliefOptions | null): boo
   return (perfRelief?.level ?? 0) < 2;
 }
 
-function fillOpenFlatDustDevils(
+export function fillOpenFlatDustDevils(
   sim: RenderSimulationLike | null | undefined,
   bounds: CullBounds | null | undefined,
   wetness: number,
@@ -243,7 +243,7 @@ function getAmbientPropSources(staticProps: readonly PropInstanceLike[]): Ambien
   return built;
 }
 
-function fillHighMastLampMoths(
+export function fillHighMastLampMoths(
   sim: RenderSimulationLike | null | undefined,
   staticProps: readonly PropInstanceLike[] | null | undefined,
   bounds: CullBounds | null | undefined,

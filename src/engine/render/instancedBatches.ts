@@ -10,6 +10,7 @@ import {
   MAX_CRYSTAL_INSTANCES,
   isCityBuildingProp,
   isDeadPropColorStyle,
+  isShadowCastingProp,
   encodeObjectId,
   type CameraLike,
   type CullBounds,
@@ -279,28 +280,11 @@ export const instancedBatchesMethods = {
     let maskLo = 0xffffffff;
     let maskHi = 0xffffffff;
     const camBounds = this._ambientCullBounds;
-    const shadowBounds = this._shadowCullBounds;
     if (camBounds && camBounds.maxX > camBounds.minX && camBounds.maxZ > camBounds.minZ) {
-      const minX =
-        shadowBounds && shadowBounds.maxX > shadowBounds.minX
-          ? Math.min(camBounds.minX, shadowBounds.minX)
-          : camBounds.minX;
-      const maxX =
-        shadowBounds && shadowBounds.maxX > shadowBounds.minX
-          ? Math.max(camBounds.maxX, shadowBounds.maxX)
-          : camBounds.maxX;
-      const minZ =
-        shadowBounds && shadowBounds.maxZ > shadowBounds.minZ
-          ? Math.min(camBounds.minZ, shadowBounds.minZ)
-          : camBounds.minZ;
-      const maxZ =
-        shadowBounds && shadowBounds.maxZ > shadowBounds.minZ
-          ? Math.max(camBounds.maxZ, shadowBounds.maxZ)
-          : camBounds.maxZ;
-      const cx0 = clamp(Math.floor(minX / chunkSize), 0, CHUNK_GRID - 1);
-      const cx1 = clamp(Math.floor(maxX / chunkSize), 0, CHUNK_GRID - 1);
-      const cz0 = clamp(Math.floor(minZ / chunkSize), 0, CHUNK_GRID - 1);
-      const cz1 = clamp(Math.floor(maxZ / chunkSize), 0, CHUNK_GRID - 1);
+      const cx0 = clamp(Math.floor(camBounds.minX / chunkSize), 0, CHUNK_GRID - 1);
+      const cx1 = clamp(Math.floor(camBounds.maxX / chunkSize), 0, CHUNK_GRID - 1);
+      const cz0 = clamp(Math.floor(camBounds.minZ / chunkSize), 0, CHUNK_GRID - 1);
+      const cz1 = clamp(Math.floor(camBounds.maxZ / chunkSize), 0, CHUNK_GRID - 1);
       maskLo = 0;
       maskHi = 0;
       for (let cz = cz0; cz <= cz1; cz++) {
@@ -487,6 +471,7 @@ export const instancedBatchesMethods = {
           scaleMult: propScaleMult,
           heightScale,
           count: list.length,
+          camVisibleCount: 0,
           visibleCount: 0,
           vbo,
           instData,
@@ -494,12 +479,13 @@ export const instancedBatchesMethods = {
           chunks,
           chunkGrid: CHUNK_GRID,
           chunkSize,
+          _lastCamMaskLo: -1,
+          _lastCamMaskHi: -1,
           _lastMaskLo: -1,
           _lastMaskHi: -1,
           _dirty: true,
           parts,
-          castShadow:
-            type !== 'bushMoss' && type !== 'sporeFern' && type !== 'acidIslet' && type !== 'cyberCrateCluster',
+          castShadow: isShadowCastingProp(type),
         });
       } else {
         gl.deleteBuffer(vbo);
@@ -561,47 +547,75 @@ export const instancedBatchesMethods = {
 
   _prepareVisiblePropBatches(this: RendererContext, camBounds: CullBounds, shadowBounds: CullBounds): void {
     if (this._propBatches.length === 0) return;
-    const minX = Math.min(camBounds.minX, shadowBounds.minX);
-    const maxX = Math.max(camBounds.maxX, shadowBounds.maxX);
-    const minZ = Math.min(camBounds.minZ, shadowBounds.minZ);
-    const maxZ = Math.max(camBounds.maxZ, shadowBounds.maxZ);
-
     const CHUNK_GRID = 8;
     const chunkSize = Math.max(1, this.mapWorldSize / CHUNK_GRID);
-    const cx0 = clamp(Math.floor(minX / chunkSize), 0, CHUNK_GRID - 1);
-    const cx1 = clamp(Math.floor(maxX / chunkSize), 0, CHUNK_GRID - 1);
-    const cz0 = clamp(Math.floor(minZ / chunkSize), 0, CHUNK_GRID - 1);
-    const cz1 = clamp(Math.floor(maxZ / chunkSize), 0, CHUNK_GRID - 1);
 
-    let maskLo = 0;
-    let maskHi = 0;
-    for (let cz = cz0; cz <= cz1; cz++) {
-      for (let cx = cx0; cx <= cx1; cx++) {
-        const cid = cz * CHUNK_GRID + cx;
-        if (cid < 32) maskLo = (maskLo | (1 << cid)) >>> 0;
-        else maskHi = (maskHi | (1 << (cid - 32))) >>> 0;
+    const computeChunkMask = (b: CullBounds | null | undefined): [number, number] => {
+      if (!b || !(b.maxX > b.minX) || !(b.maxZ > b.minZ)) return [0, 0];
+      const cx0 = clamp(Math.floor(b.minX / chunkSize), 0, CHUNK_GRID - 1);
+      const cx1 = clamp(Math.floor(b.maxX / chunkSize), 0, CHUNK_GRID - 1);
+      const cz0 = clamp(Math.floor(b.minZ / chunkSize), 0, CHUNK_GRID - 1);
+      const cz1 = clamp(Math.floor(b.maxZ / chunkSize), 0, CHUNK_GRID - 1);
+      let lo = 0;
+      let hi = 0;
+      for (let cz = cz0; cz <= cz1; cz++) {
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const cid = cz * CHUNK_GRID + cx;
+          if (cid < 32) lo = (lo | (1 << cid)) >>> 0;
+          else hi = (hi | (1 << (cid - 32))) >>> 0;
+        }
       }
-    }
+      return [lo, hi];
+    };
+
+    const [camMaskLo, camMaskHi] = computeChunkMask(camBounds);
+    const [rawShadowLo, rawShadowHi] = computeChunkMask(shadowBounds);
+    const unionMaskLo = (camMaskLo | rawShadowLo) >>> 0;
+    const unionMaskHi = (camMaskHi | rawShadowHi) >>> 0;
 
     const gl = this.gl;
     let boundAny = false;
     for (let b = 0; b < this._propBatches.length; b++) {
       const batch = this._propBatches[b];
-      if (!batch._dirty && batch._lastMaskLo === maskLo && batch._lastMaskHi === maskHi) {
+      const castsShadow = Boolean(batch.castShadow && isShadowCastingProp(batch.type));
+      const targetLo = castsShadow ? unionMaskLo : camMaskLo;
+      const targetHi = castsShadow ? unionMaskHi : camMaskHi;
+      if (
+        !batch._dirty &&
+        batch._lastCamMaskLo === camMaskLo &&
+        batch._lastCamMaskHi === camMaskHi &&
+        batch._lastMaskLo === targetLo &&
+        batch._lastMaskHi === targetHi
+      ) {
         continue;
       }
       const chunks = batch.chunks;
       const dst = batch.instData;
       let writeFloats = 0;
+      // Pack camera-visible chunks first [0 .. camVisibleCount] so G-Buffer draws only on-screen props.
       for (let c = 0; c < chunks.length; c++) {
         const chunk = chunks[c];
-        if ((chunk.bitLo & maskLo) === 0 && (chunk.bitHi & maskHi) === 0) continue;
+        if ((chunk.bitLo & camMaskLo) === 0 && (chunk.bitHi & camMaskHi) === 0) continue;
         dst.set(chunk.data, writeFloats);
         writeFloats += chunk.data.length;
       }
+      batch.camVisibleCount = writeFloats >> 3;
+
+      // Append shadow-only chunks [camVisibleCount .. visibleCount] from the same VBO.
+      if (castsShadow) {
+        for (let c = 0; c < chunks.length; c++) {
+          const chunk = chunks[c];
+          if ((chunk.bitLo & rawShadowLo) === 0 && (chunk.bitHi & rawShadowHi) === 0) continue;
+          if ((chunk.bitLo & camMaskLo) !== 0 || (chunk.bitHi & camMaskHi) !== 0) continue;
+          dst.set(chunk.data, writeFloats);
+          writeFloats += chunk.data.length;
+        }
+      }
       batch.visibleCount = writeFloats >> 3;
-      batch._lastMaskLo = maskLo;
-      batch._lastMaskHi = maskHi;
+      batch._lastCamMaskLo = camMaskLo;
+      batch._lastCamMaskHi = camMaskHi;
+      batch._lastMaskLo = targetLo;
+      batch._lastMaskHi = targetHi;
       batch._dirty = false;
       if (writeFloats > 0) {
         gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
@@ -979,7 +993,7 @@ export const instancedBatchesMethods = {
 
       for (let i = 0; i < this._propBatches.length; i++) {
         const batch = this._propBatches[i];
-        const drawCount = batch.visibleCount ?? batch.count;
+        const drawCount = batch.camVisibleCount ?? batch.visibleCount ?? batch.count;
         if (drawCount <= 0) continue;
         if (pProg._uniforms.uPropHeightScale) {
           gl.uniform1f(pProg._uniforms.uPropHeightScale, batch.heightScale ?? 1.0);

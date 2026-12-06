@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+// @include ./commonUbo.glsl
+
 in float vLinearDepth;
 
 uniform sampler2D uNormalDepthIdTex;
@@ -8,8 +10,6 @@ uniform vec2 uResolution;
 uniform vec3 uOutlineColor;
 uniform float uObjectId;
 uniform float uOutlineAlpha;
-uniform float uHdrEnabled;
-uniform float uHdrP3;
 
 out vec4 outColor;
 

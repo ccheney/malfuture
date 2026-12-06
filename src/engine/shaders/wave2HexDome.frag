@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+// @include ./commonUbo.glsl
+
 in vec3 vLocalPos;
 in vec3 vWorldPos;
 in vec3 vWorldNormal;
@@ -8,14 +10,10 @@ in float vLinearDepth;
 
 uniform sampler2D uDepthTex;
 uniform vec2 uResolution;
-uniform vec3 uCameraPos;
 uniform vec3 uColor;
 uniform float uShieldRatio;
 uniform float uHitPulse;
-uniform float uTime;
 uniform float uSkipDepthTest;
-uniform float uHdrEnabled;
-uniform float uHdrP3;
 
 out vec4 outColor;
 
@@ -38,11 +36,6 @@ float hexEdgeDist(vec2 p) {
   p.x += mod(floor(p.y), 2.0) * 0.5;
   vec2 f = fract(p) - 0.5;
   return max(abs(f.x), abs(f.x) * 0.5 + abs(f.y) * 0.8660254);
-}
-
-vec3 safeNormalize(vec3 v) {
-  float len2 = dot(v, v);
-  return len2 > 1e-8 ? v * inversesqrt(len2) : vec3(0.0, 1.0, 0.0);
 }
 
 void main() {

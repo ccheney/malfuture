@@ -362,12 +362,7 @@ function sanitizeSignageLine(raw: unknown, maxLen = 72, fallback = ''): string {
   return cleaned;
 }
 
-/**
- * Return normalized `[u0, v0, u1, v1]` texture coordinates for atlas slot `slotIndex`.
- * `v0` corresponds to top of tile (`y`), `v1` to bottom (`y + h`) under WebGL2 default UNPACK_FLIP_Y=false.
- */
-export function getAtlasSlotUv(slotIndex: number): [number, number, number, number] {
-  const slot = SIGNAGE_SLOTS[slotIndex] || SIGNAGE_SLOTS[0];
+const SIGNAGE_SLOT_UVS: ReadonlyArray<[number, number, number, number]> = SIGNAGE_SLOTS.map((slot) => {
   const padX = 2 / SIGNAGE_ATLAS_WIDTH;
   const padY = 2 / SIGNAGE_ATLAS_HEIGHT;
   return [
@@ -376,6 +371,14 @@ export function getAtlasSlotUv(slotIndex: number): [number, number, number, numb
     (slot.x + slot.w) / SIGNAGE_ATLAS_WIDTH - padX,
     (slot.y + slot.h) / SIGNAGE_ATLAS_HEIGHT - padY,
   ];
+});
+
+/**
+ * Return normalized `[u0, v0, u1, v1]` texture coordinates for atlas slot `slotIndex`.
+ * `v0` corresponds to top of tile (`y`), `v1` to bottom (`y + h`) under WebGL2 default UNPACK_FLIP_Y=false.
+ */
+export function getAtlasSlotUv(slotIndex: number): [number, number, number, number] {
+  return SIGNAGE_SLOT_UVS[slotIndex] || SIGNAGE_SLOT_UVS[0];
 }
 
 /**

@@ -201,11 +201,7 @@ export const WAYFINDING_SLOTS: readonly WayfindingSlotDef[] = (() => {
 
 const WAYFINDING_STYLE_ID = 'world-wayfinding-atlas-styles';
 
-/**
- * Return normalized `[u0, v0, u1, v1]` texture coordinates for wayfinding slot `slotIndex`.
- */
-export function getWayfindingSlotUv(slotIndex: number): [number, number, number, number] {
-  const slot = WAYFINDING_SLOTS[slotIndex] || WAYFINDING_SLOTS[0];
+const WAYFINDING_SLOT_UVS: ReadonlyArray<[number, number, number, number]> = WAYFINDING_SLOTS.map((slot) => {
   const padX = 2 / WAYFINDING_ATLAS_WIDTH;
   const padY = 2 / WAYFINDING_ATLAS_HEIGHT;
   return [
@@ -214,6 +210,13 @@ export function getWayfindingSlotUv(slotIndex: number): [number, number, number,
     (slot.x + slot.w) / WAYFINDING_ATLAS_WIDTH - padX,
     (slot.y + slot.h) / WAYFINDING_ATLAS_HEIGHT - padY,
   ];
+});
+
+/**
+ * Return normalized `[u0, v0, u1, v1]` texture coordinates for wayfinding slot `slotIndex`.
+ */
+export function getWayfindingSlotUv(slotIndex: number): [number, number, number, number] {
+  return WAYFINDING_SLOT_UVS[slotIndex] || WAYFINDING_SLOT_UVS[0];
 }
 
 function cleanLabel(raw: unknown, fallback = 'SECTOR NODE'): string {

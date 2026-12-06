@@ -6,7 +6,7 @@
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { deformTerrainVertices } from '../../game/mapGen.js';
-import { VERTEX_STRIDE_FLOATS } from '../gl.js';
+import { VERTEX_STRIDE_FLOATS, setStaticSampler } from '../gl.js';
 import { refreshMapTextureMipmaps } from '../proceduralTextures.js';
 import {
   TILE_COLOR_MAP,
@@ -690,49 +690,49 @@ export const terrainPassMethods = {
 
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, this.procTex.noiseTex);
-    if (tProg._uniforms.uNoiseTex) gl.uniform1i(tProg._uniforms.uNoiseTex, 4);
+    setStaticSampler(gl, tProg, 'uNoiseTex', tProg._uniforms.uNoiseTex, 4);
 
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D, this.rootTex);
-    if (tProg._uniforms.uRootTex) gl.uniform1i(tProg._uniforms.uRootTex, 5);
+    setStaticSampler(gl, tProg, 'uRootTex', tProg._uniforms.uRootTex, 5);
 
     gl.activeTexture(gl.TEXTURE6);
     gl.bindTexture(gl.TEXTURE_2D, this.biomeTex);
-    if (tProg._uniforms.uBiomeTex) gl.uniform1i(tProg._uniforms.uBiomeTex, 6);
+    setStaticSampler(gl, tProg, 'uBiomeTex', tProg._uniforms.uBiomeTex, 6);
 
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_2D, this.influenceTex);
-    if (tProg._uniforms.uInfluenceTex) gl.uniform1i(tProg._uniforms.uInfluenceTex, 7);
+    setStaticSampler(gl, tProg, 'uInfluenceTex', tProg._uniforms.uInfluenceTex, 7);
 
     if (this.snowTrackTex) {
       gl.activeTexture(gl.TEXTURE8);
       gl.bindTexture(gl.TEXTURE_2D, this.snowTrackTex);
-      if (tProg._uniforms.uSnowTrackTex) gl.uniform1i(tProg._uniforms.uSnowTrackTex, 8);
+      setStaticSampler(gl, tProg, 'uSnowTrackTex', tProg._uniforms.uSnowTrackTex, 8);
     }
     if (this.roadTex) {
       gl.activeTexture(gl.TEXTURE9);
       gl.bindTexture(gl.TEXTURE_2D, this.roadTex);
-      if (tProg._uniforms.uRoadTex) gl.uniform1i(tProg._uniforms.uRoadTex, 9);
+      setStaticSampler(gl, tProg, 'uRoadTex', tProg._uniforms.uRoadTex, 9);
     }
     if (this.bakedLightTex) {
       gl.activeTexture(gl.TEXTURE11);
       gl.bindTexture(gl.TEXTURE_2D, this.bakedLightTex);
-      if (tProg._uniforms.uBakedLightTex) gl.uniform1i(tProg._uniforms.uBakedLightTex, 11);
+      setStaticSampler(gl, tProg, 'uBakedLightTex', tProg._uniforms.uBakedLightTex, 11);
     }
     if (this.decalMapTex) {
       gl.activeTexture(gl.TEXTURE12);
       gl.bindTexture(gl.TEXTURE_2D, this.decalMapTex);
-      if (tProg._uniforms.uDecalMapTex) gl.uniform1i(tProg._uniforms.uDecalMapTex, 12);
+      setStaticSampler(gl, tProg, 'uDecalMapTex', tProg._uniforms.uDecalMapTex, 12);
     }
     if (this.decalAtlasTex) {
       gl.activeTexture(gl.TEXTURE13);
       gl.bindTexture(gl.TEXTURE_2D, this.decalAtlasTex);
-      if (tProg._uniforms.uDecalAtlasTex) gl.uniform1i(tProg._uniforms.uDecalAtlasTex, 13);
+      setStaticSampler(gl, tProg, 'uDecalAtlasTex', tProg._uniforms.uDecalAtlasTex, 13);
     }
     if (this.heightFieldTex && tProg._uniforms.uHeightFieldTex) {
       gl.activeTexture(gl.TEXTURE14);
       gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
-      gl.uniform1i(tProg._uniforms.uHeightFieldTex, 14);
+      setStaticSampler(gl, tProg, 'uHeightFieldTex', tProg._uniforms.uHeightFieldTex, 14);
     }
     if (tProg._uniforms.uHasHeightField) {
       gl.uniform1f(tProg._uniforms.uHasHeightField, this.heightFieldTex ? 1.0 : 0.0);

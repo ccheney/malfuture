@@ -411,6 +411,11 @@ export class SearchlightController {
   private _propsLen = -1;
   private _entries: SearchlightEntry[] = [];
   private _order: Array<{ e: SearchlightEntry; d2: number }> = [];
+  private _orderPool: Array<{ e: SearchlightEntry; d2: number }> = [];
+  private _beamPool: SearchlightBeam[] = [];
+  private _poolLightPool: SearchlightPoolLight[] = [];
+  private _litPool: Array<{ beam: SearchlightBeam; idx: number }> = [];
+  private _litScratch: Array<{ beam: SearchlightBeam; idx: number }> = [];
 
   /** Light entries for the current prop list (for tests and debugging). */
   get entries(): readonly SearchlightEntry[] {
@@ -448,6 +453,7 @@ export class SearchlightController {
 
     const order = this._order;
     order.length = 0;
+    let orderCursor = 0;
     for (let i = 0; i < this._entries.length; i++) {
       const e = this._entries[i];
       const p = e.cand.prop;
@@ -456,11 +462,22 @@ export class SearchlightController {
       const pz = e.cand.z;
       if (b && (px + 28 < b.minX || px - 28 > b.maxX || pz + 28 < b.minZ || pz - 28 > b.maxZ)) continue;
       if (!input.isExplored(px, pz)) continue;
-      order.push({ e, d2: (px - camX) * (px - camX) + (pz - camZ) * (pz - camZ) });
+      const d2 = (px - camX) * (px - camX) + (pz - camZ) * (pz - camZ);
+      let slot = this._orderPool[orderCursor];
+      if (!slot) {
+        slot = { e, d2 };
+        this._orderPool[orderCursor] = slot;
+      } else {
+        slot.e = e;
+        slot.d2 = d2;
+      }
+      orderCursor++;
+      order.push(slot);
     }
     order.sort((a, c) => a.d2 - c.d2);
 
     let trackSlots = budget.maxTracking;
+    let beamCursor = 0;
     for (let k = 0; k < order.length; k++) {
       const e = order[k].e;
       const { spec, prop: p } = e.cand;
@@ -517,42 +534,101 @@ export class SearchlightController {
       const endY = input.sampleHeight(endX, endZ) + 0.25;
       const flicker = 1.0 + v.flickerDepth * Math.sin(this.clock * v.flickerRate + v.seed) * Math.sin(this.clock * 1.7);
       const halfWidth = spec.beamWidth * sc * v.widthMul;
-      this.beams.push({
-        lampX: px,
-        lampY,
-        lampZ: pz,
-        endX,
-        endY,
-        endZ,
-        angle,
-        halfWidth,
-        color: v.color,
-        intensity: v.intensity * flicker,
-        motes: Math.round(budget.motesPerBeam * v.dust),
-        seed: v.seed,
-        tracking: Boolean(target),
-        poolRadius: halfWidth * 1.6 + 0.8,
-      });
+      const motes = Math.round(budget.motesPerBeam * v.dust);
+      const intensity = v.intensity * flicker;
+      const tracking = Boolean(target);
+      const poolRadius = halfWidth * 1.6 + 0.8;
+
+      let beam = this._beamPool[beamCursor];
+      if (!beam) {
+        beam = {
+          lampX: px,
+          lampY,
+          lampZ: pz,
+          endX,
+          endY,
+          endZ,
+          angle,
+          halfWidth,
+          color: v.color,
+          intensity,
+          motes,
+          seed: v.seed,
+          tracking,
+          poolRadius,
+        };
+        this._beamPool[beamCursor] = beam;
+      } else {
+        beam.lampX = px;
+        beam.lampY = lampY;
+        beam.lampZ = pz;
+        beam.endX = endX;
+        beam.endY = endY;
+        beam.endZ = endZ;
+        beam.angle = angle;
+        beam.halfWidth = halfWidth;
+        beam.color = v.color;
+        beam.intensity = intensity;
+        beam.motes = motes;
+        beam.seed = v.seed;
+        beam.tracking = tracking;
+        beam.poolRadius = poolRadius;
+      }
+      beamCursor++;
+      this.beams.push(beam);
     }
 
     // Pools that add real light: tracked pools first, then nearest the camera, only on visible ground.
-    if (budget.maxPoolLights > 0) {
-      const lit = this.beams
-        .map((beam, idx) => ({ beam, idx }))
-        .filter(({ beam }) => input.isVisible(beam.endX, beam.endZ))
-        .sort((a, c) => (a.beam.tracking === c.beam.tracking ? a.idx - c.idx : a.beam.tracking ? -1 : 1));
+    if (budget.maxPoolLights > 0 && this.beams.length > 0) {
+      const lit = this._litScratch;
+      lit.length = 0;
+      let litCursor = 0;
+      for (let i = 0; i < this.beams.length; i++) {
+        const beam = this.beams[i];
+        if (!input.isVisible(beam.endX, beam.endZ)) continue;
+        let slot = this._litPool[litCursor];
+        if (!slot) {
+          slot = { beam, idx: i };
+          this._litPool[litCursor] = slot;
+        } else {
+          slot.beam = beam;
+          slot.idx = i;
+        }
+        litCursor++;
+        lit.push(slot);
+      }
+      if (lit.length > 1) {
+        lit.sort((a, c) => (a.beam.tracking === c.beam.tracking ? a.idx - c.idx : a.beam.tracking ? -1 : 1));
+      }
+      let plCursor = 0;
       for (let i = 0; i < lit.length && this.poolLights.length < budget.maxPoolLights; i++) {
         const beam = lit[i].beam;
-        this.poolLights.push({
-          x: beam.endX,
-          y: beam.endY + 1.6,
-          z: beam.endZ,
-          radius: beam.poolRadius * 2.4,
-          r: beam.color[0],
-          g: beam.color[1],
-          b: beam.color[2],
-          intensity: 0.9 * beam.intensity * (0.35 + 0.65 * night),
-        });
+        const plIntensity = 0.9 * beam.intensity * (0.35 + 0.65 * night);
+        let pl = this._poolLightPool[plCursor];
+        if (!pl) {
+          pl = {
+            x: beam.endX,
+            y: beam.endY + 1.6,
+            z: beam.endZ,
+            radius: beam.poolRadius * 2.4,
+            r: beam.color[0],
+            g: beam.color[1],
+            b: beam.color[2],
+            intensity: plIntensity,
+          };
+          this._poolLightPool[plCursor] = pl;
+        } else {
+          pl.x = beam.endX;
+          pl.y = beam.endY + 1.6;
+          pl.z = beam.endZ;
+          pl.radius = beam.poolRadius * 2.4;
+          pl.r = beam.color[0];
+          pl.g = beam.color[1];
+          pl.b = beam.color[2];
+          pl.intensity = plIntensity;
+        }
+        plCursor++;
+        this.poolLights.push(pl);
       }
     }
   }

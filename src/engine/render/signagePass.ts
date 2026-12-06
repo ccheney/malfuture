@@ -10,7 +10,7 @@ import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE, getActiveColorblindMode, getTeamColor } from '../../assets/palette.js';
 import { WAVE7_SIGNAGE_MOUNTS } from '../../assets/cityPropsWave7.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
-import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
+import { VERTEX_STRIDE_FLOATS, createDynamicBuffer, setStaticSampler } from '../gl.js';
 import {
   HERO_ANIM_SLOT_INDICES,
   getAtlasSlotUv,
@@ -120,6 +120,8 @@ export interface SignageCollectOptions {
     | ((sim: RenderSimulationLike | null | undefined, tx: number, tz: number, w: number, h: number) => boolean)
     | null;
   sampleTerrainHeight?: ((wx: number, wz: number) => number) | null;
+  outQuads?: SignageQuad[] | null;
+  quadPool?: SignageQuad[] | null;
 }
 
 export const SIGNAGE_ANIM_MODE = {
@@ -203,6 +205,9 @@ export interface SignReactiveMemory {
 
 export interface ReactiveSignState {
   mapRef: unknown;
+  lastSimRef?: unknown;
+  lastTick?: number;
+  lastIgnoreFog?: boolean;
   districts: Map<string, DistrictReactiveMemory>;
   substations: Map<string, SubstationReactiveMemory>;
   signs: Map<string, SignReactiveMemory>;
@@ -516,6 +521,7 @@ interface SignageIndexEntry {
   prop: PropInstanceLike;
   idx: number;
   mounts: SignageMount[];
+  signKeys: string[];
 }
 
 interface SignageSpatialIndex {
@@ -603,7 +609,10 @@ function getSignageSpatialIndex(
       const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
       const mounts = resolvePropSignageMounts(p.type, wx, wz, hazardAnchors);
       if (mounts.length === 0) continue;
-      const entry = { prop: p, idx: i, mounts };
+      const rxKey = Math.round(wx * 100);
+      const rzKey = Math.round(wz * 100);
+      const signKeys = mounts.map((_mt, m) => `${p.type}@${rxKey},${rzKey}#${m}`);
+      const entry = { prop: p, idx: i, mounts, signKeys };
       flat.push(entry);
       const cx = clamp(Math.floor(wx / chunkSize), 0, SIGNAGE_CHUNK_GRID - 1);
       const cz = clamp(Math.floor(wz / chunkSize), 0, SIGNAGE_CHUNK_GRID - 1);
@@ -632,6 +641,9 @@ interface AbandonedSiteArea {
   radius: number;
 }
 
+const EMPTY_ABANDONED_AREAS: AbandonedSiteArea[] = [];
+const _abandonedAreasCache = new WeakMap<object, AbandonedSiteArea[]>();
+
 function collectAbandonedAreas(sim: RenderSimulationLike | null | undefined): AbandonedSiteArea[] {
   const sites = (
     sim?.map as
@@ -648,7 +660,9 @@ function collectAbandonedAreas(sim: RenderSimulationLike | null | undefined): Ab
         }
       | undefined
   )?.sceneSites;
-  if (!Array.isArray(sites) || sites.length === 0) return [];
+  if (!Array.isArray(sites) || sites.length === 0) return EMPTY_ABANDONED_AREAS;
+  const cached = _abandonedAreasCache.get(sites);
+  if (cached) return cached;
   const out: AbandonedSiteArea[] = [];
   for (let i = 0; i < sites.length; i++) {
     const s = sites[i];
@@ -658,6 +672,7 @@ function collectAbandonedAreas(sim: RenderSimulationLike | null | undefined): Ab
     const fpMax = Math.max(s.footprint?.[0] ?? 4, s.footprint?.[1] ?? 4, (s.padRadius ?? 2) * 2);
     out.push({ wx, wz, radius: (fpMax * 0.5 + 3.5) * TILE_SIZE });
   }
+  _abandonedAreasCache.set(sites, out);
   return out;
 }
 
@@ -691,6 +706,7 @@ export function updateReactiveSigns(
   ignoreFog = false
 ): ReactiveSignState {
   if (!sim) return state;
+  const simTick = (sim as { tick?: number }).tick;
   const map = sim.map as
     | (RenderMapLike & {
         urbanDistricts?: ReadonlyArray<{ id?: string; cx: number; cz: number; radius?: number }>;
@@ -716,11 +732,27 @@ export function updateReactiveSigns(
 
   if (map && state.mapRef !== map) {
     state.mapRef = map;
+    state.lastSimRef = null;
+    state.lastTick = undefined;
     state.districts.clear();
     state.substations.clear();
     state.signs.clear();
     state.lastSeenDisasterSec = null;
     state.anyVisiblePowerLost = false;
+  }
+
+  if (
+    typeof simTick === 'number' &&
+    state.lastSimRef === sim &&
+    state.lastTick === simTick &&
+    state.lastIgnoreFog === ignoreFog
+  ) {
+    return state;
+  }
+  if (typeof simTick === 'number') {
+    state.lastSimRef = sim;
+    state.lastTick = simTick;
+    state.lastIgnoreFog = ignoreFog;
   }
 
   const localTeam =
@@ -934,8 +966,103 @@ export function collectVisibleSignageQuads({
   ignoreFog = false,
   isBuildingExplored = null,
   sampleTerrainHeight = null,
+  outQuads = null,
+  quadPool = null,
 }: SignageCollectOptions): SignageQuad[] {
-  const streetQuads: SignageQuad[] = [];
+  const streetQuads: SignageQuad[] = outQuads ?? [];
+  streetQuads.length = 0;
+  let poolCursor = 0;
+  const allocQuad = (
+    cx: number,
+    cy: number,
+    cz: number,
+    rx: number,
+    rz: number,
+    nx: number,
+    nz: number,
+    hw: number,
+    hh: number,
+    uv: [number, number, number, number],
+    tint: RgbTuple,
+    glitchAmt: number,
+    emissive: number,
+    seed: number,
+    atlas: 'live' | 'wayfinding',
+    slotIndex: number,
+    dead: boolean | undefined,
+    animMode: number | undefined
+  ): SignageQuad => {
+    if (quadPool) {
+      let q = quadPool[poolCursor];
+      if (!q) {
+        q = {
+          cx,
+          cy,
+          cz,
+          rx,
+          rz,
+          nx,
+          nz,
+          hw,
+          hh,
+          uv,
+          tint,
+          glitchAmt,
+          emissive,
+          seed,
+          atlas,
+          tier: 'street',
+          slotIndex,
+          dead,
+          animMode,
+        };
+        quadPool[poolCursor] = q;
+      } else {
+        q.cx = cx;
+        q.cy = cy;
+        q.cz = cz;
+        q.rx = rx;
+        q.rz = rz;
+        q.nx = nx;
+        q.nz = nz;
+        q.hw = hw;
+        q.hh = hh;
+        q.uv = uv;
+        q.tint = tint;
+        q.glitchAmt = glitchAmt;
+        q.emissive = emissive;
+        q.seed = seed;
+        q.atlas = atlas;
+        q.tier = 'street';
+        q.slotIndex = slotIndex;
+        q.dead = dead;
+        q.animMode = animMode;
+      }
+      poolCursor++;
+      return q;
+    }
+    return {
+      cx,
+      cy,
+      cz,
+      rx,
+      rz,
+      nx,
+      nz,
+      hw,
+      hh,
+      uv,
+      tint,
+      glitchAmt,
+      emissive,
+      seed,
+      atlas,
+      tier: 'street',
+      slotIndex,
+      dead,
+      animMode,
+    };
+  };
   const maxD2 = maxDist * maxDist;
   const abandonedAreas = collectAbandonedAreas(sim);
 
@@ -1004,7 +1131,8 @@ export function collectVisibleSignageQuads({
     m: number,
     isExpansionEntity: boolean,
     isDeadSign: boolean,
-    infCache: Map<PropInstanceLike, RgbTuple | null> | null
+    infCache: Map<PropInstanceLike, RgbTuple | null> | null,
+    precomputedKey?: string
   ): SignageQuad => {
     const type = isExpansionEntity ? 'rail_waystation' : p.type;
     const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
@@ -1042,7 +1170,7 @@ export function collectVisibleSignageQuads({
     if (!isDeadSign && reactiveState) {
       const tx = wx / TILE_SIZE;
       const tz = wz / TILE_SIZE;
-      const signKey = `${type}@${Math.round(wx * 100)},${Math.round(wz * 100)}#${m}`;
+      const signKey = precomputedKey ?? `${type}@${Math.round(wx * 100)},${Math.round(wz * 100)}#${m}`;
       const mapTiles = sim?.map?.size ?? sim?.map?.width ?? 192;
       const signTx = clamp(Math.floor(tx), 0, mapTiles - 1);
       const signTz = clamp(Math.floor(tz), 0, mapTiles - 1);
@@ -1108,7 +1236,7 @@ export function collectVisibleSignageQuads({
 
     const animMode = resolveSignageAnimMode(mt.slotType, slotIndex, isWayfinding, isDeadSign);
 
-    return {
+    return allocQuad(
       cx,
       cy,
       cz,
@@ -1119,17 +1247,16 @@ export function collectVisibleSignageQuads({
       hw,
       hh,
       uv,
-      tint: isDeadSign ? PALETTE.metal.gunmetal : tint,
+      isDeadSign ? PALETTE.metal.gunmetal : tint,
       // A dead mount neither glitches nor glows (#77): emissive 0 means no glow in signage.frag.
-      glitchAmt: mt.dead ? 0.0 : isDeadSign ? 0.0 : glitchAmt,
-      emissive: mt.dead ? 0 : isDeadSign ? 0.18 : isExpansionEntity ? 1.35 : 1.25,
-      seed: (seedBase + m) * 0.13,
-      atlas: isWayfinding ? 'wayfinding' : 'live',
-      tier: 'street',
+      mt.dead ? 0.0 : isDeadSign ? 0.0 : glitchAmt,
+      mt.dead ? 0 : isDeadSign ? 0.18 : isExpansionEntity ? 1.35 : 1.25,
+      (seedBase + m) * 0.13,
+      isWayfinding ? 'wayfinding' : 'live',
       slotIndex,
-      dead: isDeadSign,
-      animMode,
-    };
+      isDeadSign,
+      animMode
+    );
   };
 
   // Street tier (<= 1,024 quads within maxDist = 70 u)
@@ -1138,7 +1265,8 @@ export function collectVisibleSignageQuads({
     i: number,
     isExpansionEntity: boolean,
     infCache: Map<PropInstanceLike, RgbTuple | null> | null,
-    indexedMounts: SignageMount[] | null = null
+    indexedMounts: SignageMount[] | null = null,
+    indexedKeys: string[] | null = null
   ): void => {
     if (!p || p.state === 'destroyed') return;
     if (p.hp !== undefined && p.hp <= 0) return;
@@ -1165,7 +1293,9 @@ export function collectVisibleSignageQuads({
 
     for (let m = 0; m < mounts.length && streetQuads.length < MAX_STREET_QUADS; m++) {
       const isDeadSign = abandonedProp || Boolean(mounts[m].dead);
-      streetQuads.push(buildPropMountQuad(p, i, mounts[m], m, isExpansionEntity, isDeadSign, infCache));
+      streetQuads.push(
+        buildPropMountQuad(p, i, mounts[m], m, isExpansionEntity, isDeadSign, infCache, indexedKeys?.[m])
+      );
     }
   };
 
@@ -1181,7 +1311,7 @@ export function collectVisibleSignageQuads({
           const bucket = staticIndex.chunks[cz * SIGNAGE_CHUNK_GRID + cx];
           for (let i = 0; i < bucket.length && streetQuads.length < MAX_STREET_QUADS; i++) {
             const entry = bucket[i];
-            emitProp(entry.prop, entry.idx, false, staticIndex.tintCache, entry.mounts);
+            emitProp(entry.prop, entry.idx, false, staticIndex.tintCache, entry.mounts, entry.signKeys);
           }
         }
       }
@@ -1189,7 +1319,7 @@ export function collectVisibleSignageQuads({
       const flat = staticIndex.flat;
       for (let i = 0; i < flat.length && streetQuads.length < MAX_STREET_QUADS; i++) {
         const entry = flat[i];
-        emitProp(entry.prop, entry.idx, false, staticIndex.tintCache, entry.mounts);
+        emitProp(entry.prop, entry.idx, false, staticIndex.tintCache, entry.mounts, entry.signKeys);
       }
     }
   }
@@ -1277,25 +1407,28 @@ export function collectVisibleSignageQuads({
         const nx = sinM * cosP + cosM * sinP;
         const nz = -sinM * sinP + cosM * cosP;
 
-        streetQuads.push({
-          cx,
-          cy,
-          cz,
-          rx,
-          rz,
-          nx,
-          nz,
-          hw: mt.w * 0.5,
-          hh: mt.h * 0.5,
-          uv,
-          tint,
-          glitchAmt: bGlitch,
-          emissive: bEmissive,
-          seed: (seedBase + m) * 0.17,
-          atlas: 'live',
-          tier: 'street',
-          slotIndex,
-        });
+        streetQuads.push(
+          allocQuad(
+            cx,
+            cy,
+            cz,
+            rx,
+            rz,
+            nx,
+            nz,
+            mt.w * 0.5,
+            mt.h * 0.5,
+            uv,
+            tint,
+            bGlitch,
+            bEmissive,
+            (seedBase + m) * 0.17,
+            'live',
+            slotIndex,
+            undefined,
+            undefined
+          )
+        );
       }
     }
   }
@@ -1313,6 +1446,9 @@ export class SignagePass {
   reactiveState: ReactiveSignState;
   _verts: Float32Array;
   _indices: Uint32Array;
+  _quadsScratch: SignageQuad[];
+  _quadsPool: SignageQuad[];
+  _visibleLiveSlots: Set<number>;
   lastQuadCount: number;
 
   constructor(gl: GLContextLike) {
@@ -1322,6 +1458,9 @@ export class SignagePass {
     this.reactiveState = createReactiveSignState();
     this._verts = new Float32Array(MAX_SIGNAGE_VERTS * VERTEX_STRIDE_FLOATS);
     this._indices = new Uint32Array(MAX_SIGNAGE_INDICES);
+    this._quadsScratch = [];
+    this._quadsPool = [];
+    this._visibleLiveSlots = new Set();
     this.lastQuadCount = 0;
   }
 
@@ -1415,11 +1554,14 @@ export class SignagePass {
       ignoreFog,
       isBuildingExplored,
       sampleTerrainHeight,
+      outQuads: this._quadsScratch,
+      quadPool: this._quadsPool,
     });
 
     atlas.setPerfLevel?.(resolvedPerfLevel);
     if (typeof atlas.setVisibleSlots === 'function') {
-      const visibleLiveSlots = new Set<number>();
+      const visibleLiveSlots = this._visibleLiveSlots;
+      visibleLiveSlots.clear();
       for (let i = 0; i < quads.length; i++) {
         const q = quads[i];
         if (q.atlas !== 'wayfinding' && typeof q.slotIndex === 'number') {
@@ -1544,13 +1686,14 @@ export class SignagePass {
     }
 
     const u = program._uniforms;
+    const gl2 = gl as unknown as WebGL2RenderingContext;
     gl.activeTexture(gl.TEXTURE11);
     gl.bindTexture(gl.TEXTURE_2D, atlas.texture);
-    if (u.uSignageTex) gl.uniform1i(u.uSignageTex, 11);
+    setStaticSampler(gl2, program, 'uSignageTex', u.uSignageTex, 11);
     const tex12 = (gl as unknown as { TEXTURE12?: number }).TEXTURE12 ?? 0x84cc;
     gl.activeTexture(tex12);
     gl.bindTexture(gl.TEXTURE_2D, wfAtlas?.texture ?? atlas.texture);
-    if (u.uWayfindingTex) gl.uniform1i(u.uWayfindingTex, 12);
+    setStaticSampler(gl2, program, 'uWayfindingTex', u.uWayfindingTex, 12);
     if (u.uDeadSignBrightness) gl.uniform1f(u.uDeadSignBrightness, 0.22);
     if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrEnabled ? 1.0 : 0.0);
 

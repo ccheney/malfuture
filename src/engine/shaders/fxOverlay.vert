@@ -1,14 +1,13 @@
 #version 300 es
 precision highp float;
 
+// @include ./commonUbo.glsl
+
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 aColor;
 layout(location = 4) in vec3 aFlags; // x: emissiveBoost, y: alpha, z: mode
-
-uniform mat4 uViewProj;
-uniform mat4 uView;
 
 out vec2 vUv;
 out vec3 vColor;

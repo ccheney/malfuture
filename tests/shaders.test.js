@@ -494,7 +494,10 @@ test('Theme haze and sky look (#88): distinct haze RGB per theme at identical ti
  */
 async function runPassAgainstShader(method, fragSource, extras, args) {
   const { postProcessMethods } = await import('../src/engine/render/postProcess.js');
-  const names = [...fragSource.matchAll(/uniform\s+\w+\s+(\w+)\s*;/g)].map((m) => m[1]);
+  const names = [
+    ...[...fragSource.matchAll(/uniform\s+\w+\s+(\w+)\s*;/g)].map((m) => m[1]),
+    ...[...fragSource.matchAll(/^#define\s+(u\w+)\s+/gm)].map((m) => m[1]),
+  ];
   const samplers = [...fragSource.matchAll(/uniform\s+sampler2D\s+(\w+)\s*;/g)].map((m) => m[1]);
   const uniformsObj = Object.fromEntries(names.map((n) => [n, n]));
   const prog = { _uniforms: uniformsObj };

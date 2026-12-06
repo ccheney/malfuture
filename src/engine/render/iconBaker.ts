@@ -9,10 +9,13 @@ import { acquireProgram } from '../gl.js';
 import {
   getFactionColors,
   type MeshBounds,
+  type ModelPartLike,
   type ProgramLike,
   type RenderEntityData,
   type RendererContext,
 } from './programsAndBuffers.js';
+
+const SHARED_FACTION_ICON_CACHE = new WeakMap<object, Record<string, Record<string, string>>>();
 
 export const ICON_STUDIO_VS = /* glsl */ `#version 300 es
 precision highp float;
@@ -105,52 +108,91 @@ void main() {
 
 export const iconBakerMethods = {
   /**
-   * Live 3D Cel-Shaded Isometric Icon Baker (cached per faction).
-   * Renders all 17 buildings + 13 units from the faction's unique 3D models into
-   * crisp 96x96 studio thumbnails with auto-framed AABB camera, cel lighting,
-   * emissive neon pop, comic edge ink, and dark cyberpunk radial vignette backdrop.
+   * Live 3D Cel-Shaded Isometric Icon Baker (cached per modelLibrary & faction).
+   * Renders all 17 buildings + 13 units from the faction's unique 3D models into a single
+   * 576x480 (6x5 tiles of 96x96) atlas FBO with 1 synchronous readPixels stall, then composites
+   * onto a pre-rendered cyberpunk backdrop per icon.
    */
   bakeFactionIcons(this: RendererContext, faction = 'ironbloom'): Record<string, string> {
     const fac = faction || 'ironbloom';
     if (this._iconCache[fac]) {
       return this._iconCache[fac];
     }
+    const modelLib = this.modelLibrary;
+    if (modelLib && typeof modelLib === 'object') {
+      const shared = SHARED_FACTION_ICON_CACHE.get(modelLib);
+      if (shared?.[fac]) {
+        this._iconCache[fac] = shared[fac];
+        return shared[fac];
+      }
+    }
     const gl = this.gl;
-    if (!gl || !this.modelLibrary || typeof document === 'undefined') {
+    if (!gl || !modelLib || typeof document === 'undefined') {
       return {};
     }
 
     const ICON_SIZE = 96;
+    const ATLAS_COLS = 6;
+    const entries: Array<{
+      id: string;
+      isBuilding: boolean;
+      model: { parts: ModelPartLike[]; bounds?: MeshBounds | null };
+    }> = [];
+    for (const id of Object.keys(BUILDINGS)) {
+      const model = this._getBuildingModel(id, fac);
+      if (model && Array.isArray(model.parts) && model.parts.length > 0) {
+        entries.push({ id, isBuilding: true, model: { parts: model.parts, bounds: model.bounds } });
+      }
+    }
+    for (const id of Object.keys(UNITS)) {
+      const model = this._getUnitModel(id, fac);
+      if (model && Array.isArray(model.parts) && model.parts.length > 0) {
+        entries.push({ id, isBuilding: false, model: { parts: model.parts, bounds: model.bounds } });
+      }
+    }
+    if (entries.length === 0) {
+      this._iconCache[fac] = {};
+      return {};
+    }
+
+    const ATLAS_ROWS = Math.max(5, Math.ceil(entries.length / ATLAS_COLS));
+    const ATLAS_W = ATLAS_COLS * ICON_SIZE;
+    const ATLAS_H = ATLAS_ROWS * ICON_SIZE;
+    const neededBytes = ATLAS_W * ATLAS_H * 4;
+
     if (!this._iconProgram) {
       this._iconProgram =
         this.programs?.iconStudio || (acquireProgram(gl, ICON_STUDIO_VS, ICON_STUDIO_FS) as ProgramLike);
     }
-    if (!this._iconFbo) {
-      this._iconColorTex = gl.createTexture();
+    const needAtlasAlloc = !this._iconFbo || !this._iconPixels || this._iconPixels.length !== neededBytes;
+    if (needAtlasAlloc) {
+      if (!this._iconColorTex) this._iconColorTex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, this._iconColorTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, ICON_SIZE, ICON_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, ATLAS_W, ATLAS_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-      this._iconDepthRb = gl.createRenderbuffer();
+      if (!this._iconDepthRb) this._iconDepthRb = gl.createRenderbuffer();
       gl.bindRenderbuffer(gl.RENDERBUFFER, this._iconDepthRb);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, ICON_SIZE, ICON_SIZE);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, ATLAS_W, ATLAS_H);
 
-      this._iconFbo = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this._iconFbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this._iconColorTex, 0);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this._iconDepthRb);
+      if (!this._iconFbo) {
+        this._iconFbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this._iconFbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this._iconColorTex, 0);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this._iconDepthRb);
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindRenderbuffer(gl.RENDERBUFFER, null);
       gl.bindTexture(gl.TEXTURE_2D, null);
+      this._iconPixels = new Uint8Array(neededBytes);
     }
     if (!this._iconCanvas) {
       this._iconCanvas = document.createElement('canvas');
       this._iconCanvas.width = ICON_SIZE;
       this._iconCanvas.height = ICON_SIZE;
-      this._iconPixels = new Uint8Array(ICON_SIZE * ICON_SIZE * 4);
     }
 
     const ctx2d = this._iconCanvas.getContext('2d');
@@ -161,12 +203,18 @@ export const iconBakerMethods = {
     tmpCanvas.width = ICON_SIZE;
     tmpCanvas.height = ICON_SIZE;
     const tmpCtx = tmpCanvas.getContext('2d');
-    if (!tmpCtx) return {};
+    const backdropCanvas = document.createElement('canvas');
+    backdropCanvas.width = ICON_SIZE;
+    backdropCanvas.height = ICON_SIZE;
+    const backdropCtx = backdropCanvas.getContext('2d');
+    if (!tmpCtx || !backdropCtx) return {};
 
     // Save full GL state before mutating any bindings or flags
     const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
     const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
     const prevViewport = gl.getParameter(gl.VIEWPORT) as Int32Array | number[] | null;
+    const prevScissor = gl.isEnabled?.(gl.SCISSOR_TEST) ?? false;
+    const prevScissorBox = gl.getParameter?.(gl.SCISSOR_BOX) as Int32Array | number[] | null;
     const prevClear = gl.getParameter(gl.COLOR_CLEAR_VALUE) as Float32Array | number[] | null;
     const prevBlend = gl.isEnabled(gl.BLEND);
     const prevDepth = gl.isEnabled(gl.DEPTH_TEST);
@@ -193,147 +241,115 @@ export const iconBakerMethods = {
 
     const iconCanvas = this._iconCanvas;
     const iconPixels = this._iconPixels;
-
-    const renderSingleIcon = (id: string, isBuilding: boolean): string | null => {
-      const model = isBuilding ? this._getBuildingModel(id, fac) : this._getUnitModel(id, fac);
-      if (!model || !Array.isArray(model.parts) || model.parts.length === 0) return null;
-
-      let b: MeshBounds | null | undefined = model.bounds;
-      if (!b) {
-        if (isBuilding) {
-          const def = BUILDINGS[id] || { w: 2, h: 2 };
-          const hw = def.w * TILE_SIZE * 0.5;
-          const hd = def.h * TILE_SIZE * 0.5;
-          const r = Math.max(hw, hd);
-          b = { minX: -hw, maxX: hw, minY: 0, maxY: Math.max(2.4, r * 1.15), minZ: -hd, maxZ: hd };
-        } else {
-          const r = (UNITS[id]?.radius || 0.7) * 1.5;
-          b = { minX: -r, maxX: r, minY: 0, maxY: Math.max(1.2, r * 1.6), minZ: -r, maxZ: r };
-        }
-      }
-
-      const cx = (b.minX + b.maxX) * 0.5;
-      const cy = (b.minY + b.maxY) * 0.5;
-      const cz = (b.minZ + b.maxZ) * 0.5;
-      const dx = Math.max(0.4, b.maxX - b.minX);
-      const dy = Math.max(0.4, b.maxY - b.minY);
-      const dz = Math.max(0.4, b.maxZ - b.minZ);
-      const radius = Math.max(0.55, Math.hypot(dx, dy, dz) * 0.5);
-      const dist = (radius / tanHalfFov) * (isBuilding ? 1.16 : 1.1);
-
-      const azim = isBuilding ? 0.68 : 0.76;
-      const elev = isBuilding ? 0.5 : 0.42;
-      target[0] = cx;
-      target[1] = cy;
-      target[2] = cz;
-      eye[0] = cx + Math.sin(azim) * Math.cos(elev) * dist;
-      eye[1] = cy + Math.sin(elev) * dist;
-      eye[2] = cz + Math.cos(azim) * Math.cos(elev) * dist;
-
-      Mat4.lookAt(view, eye, target, up);
-      Mat4.multiply(viewProj, proj, view);
-      gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
-      gl.uniform3fv(u.uCamPos, eye);
-
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      Mat4.identity(baseIdentity);
-
-      const dummyEntity: RenderEntityData = {
-        id: 1,
-        type: id,
-        faction: fac,
-        yaw: 0,
-        turretYaw: isBuilding ? 0.25 : 0.18,
-        cargo: 20,
-        cargoCapacity: 35,
-        built: true,
-        buildProgress: 1.0,
-        wallMask: id === 'wall' || id === 'wallturret' || id === 'wallgate' ? 2 | 8 : 0,
-        wallTier: 1,
-      };
-      const parts = model.parts;
-      for (let p = 0; p < parts.length; p++) {
-        const part = parts[p];
-        if (this._shouldSkipPart(part, dummyEntity, isBuilding)) continue;
-        this._computePartMatrix(partWorld, baseIdentity, part, dummyEntity, isBuilding, 0.35, null, parts);
-        gl.uniformMatrix4fv(u.uModel, false, partWorld);
-        gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(partWorld));
-        gl.bindVertexArray(part.vao);
-        gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
-      }
-
-      gl.readPixels(0, 0, ICON_SIZE, ICON_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, iconPixels);
-
-      // Flip Y into tmpImg
-      const dst = tmpImg.data;
-      const src = iconPixels;
-      const rowBytes = ICON_SIZE * 4;
-      for (let y = 0; y < ICON_SIZE; y++) {
-        const srcOff = (ICON_SIZE - 1 - y) * rowBytes;
-        dst.set(src.subarray(srcOff, srcOff + rowBytes), y * rowBytes);
-      }
-      tmpCtx.putImageData(tmpImg, 0, 0);
-
-      // Paint subtle dark cyberpunk radial vignette backdrop + faction rim glow, then composite 3D render
-      const grad = ctx2d.createRadialGradient(
-        ICON_SIZE * 0.5,
-        ICON_SIZE * 0.56,
-        6,
-        ICON_SIZE * 0.5,
-        ICON_SIZE * 0.5,
-        ICON_SIZE * 0.64
-      );
-      grad.addColorStop(0, `${facPalHex.primaryHex || '#e25236'}36`);
-      grad.addColorStop(0.52, '#141b26');
-      grad.addColorStop(1, '#090d14');
-      ctx2d.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
-      ctx2d.fillStyle = grad;
-      ctx2d.fillRect(0, 0, ICON_SIZE, ICON_SIZE);
-
-      // Subtle tactical grid crosshairs behind silhouette
-      ctx2d.strokeStyle = 'rgba(255,255,255,0.05)';
-      ctx2d.lineWidth = 1;
-      ctx2d.beginPath();
-      ctx2d.moveTo(0, ICON_SIZE * 0.5);
-      ctx2d.lineTo(ICON_SIZE, ICON_SIZE * 0.5);
-      ctx2d.moveTo(ICON_SIZE * 0.5, 0);
-      ctx2d.lineTo(ICON_SIZE * 0.5, ICON_SIZE);
-      ctx2d.stroke();
-
-      ctx2d.drawImage(tmpCanvas, 0, 0);
-      return iconCanvas.toDataURL('image/png');
-    };
-
     const result: Record<string, string> = {};
+
     try {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this._iconFbo);
       gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
-      gl.viewport(0, 0, ICON_SIZE, ICON_SIZE);
       gl.disable(gl.BLEND);
       gl.enable(gl.DEPTH_TEST);
       gl.depthMask(true);
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.BACK);
       gl.clearColor(0, 0, 0, 0);
+      if (gl.SCISSOR_TEST !== undefined) gl.disable(gl.SCISSOR_TEST);
+      gl.viewport(0, 0, ATLAS_W, ATLAS_H);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      if (gl.SCISSOR_TEST !== undefined) gl.enable(gl.SCISSOR_TEST);
       gl.useProgram(prog);
       gl.uniform3fv(u.uFactionPrimary, facColors.primary);
       gl.uniform3fv(u.uFactionSecondary, facColors.secondary);
       gl.uniform3fv(u.uFactionAccent, facColors.accent);
 
-      for (const id of Object.keys(BUILDINGS)) {
-        const url = renderSingleIcon(id, true);
-        if (url) result[id] = url;
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        const { id, isBuilding, model } = entry;
+        if (!model) continue;
+        const colIdx = i % ATLAS_COLS;
+        const rowIdx = Math.floor(i / ATLAS_COLS);
+        const vx = colIdx * ICON_SIZE;
+        const vy = rowIdx * ICON_SIZE;
+        gl.viewport(vx, vy, ICON_SIZE, ICON_SIZE);
+        gl.scissor?.(vx, vy, ICON_SIZE, ICON_SIZE);
+
+        let b: MeshBounds | null | undefined = model.bounds;
+        if (!b) {
+          if (isBuilding) {
+            const def = BUILDINGS[id] || { w: 2, h: 2 };
+            const hw = def.w * TILE_SIZE * 0.5;
+            const hd = def.h * TILE_SIZE * 0.5;
+            const r = Math.max(hw, hd);
+            b = { minX: -hw, maxX: hw, minY: 0, maxY: Math.max(2.4, r * 1.15), minZ: -hd, maxZ: hd };
+          } else {
+            const r = (UNITS[id]?.radius || 0.7) * 1.5;
+            b = { minX: -r, maxX: r, minY: 0, maxY: Math.max(1.2, r * 1.6), minZ: -r, maxZ: r };
+          }
+        }
+
+        const cx = (b.minX + b.maxX) * 0.5;
+        const cy = (b.minY + b.maxY) * 0.5;
+        const cz = (b.minZ + b.maxZ) * 0.5;
+        const dx = Math.max(0.4, b.maxX - b.minX);
+        const dy = Math.max(0.4, b.maxY - b.minY);
+        const dz = Math.max(0.4, b.maxZ - b.minZ);
+        const radius = Math.max(0.55, Math.hypot(dx, dy, dz) * 0.5);
+        const dist = (radius / tanHalfFov) * (isBuilding ? 1.16 : 1.1);
+
+        const azim = isBuilding ? 0.68 : 0.76;
+        const elev = isBuilding ? 0.5 : 0.42;
+        target[0] = cx;
+        target[1] = cy;
+        target[2] = cz;
+        eye[0] = cx + Math.sin(azim) * Math.cos(elev) * dist;
+        eye[1] = cy + Math.sin(elev) * dist;
+        eye[2] = cz + Math.cos(azim) * Math.cos(elev) * dist;
+
+        Mat4.lookAt(view, eye, target, up);
+        Mat4.multiply(viewProj, proj, view);
+        gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
+        gl.uniform3fv(u.uCamPos, eye);
+
+        Mat4.identity(baseIdentity);
+        const dummyEntity: RenderEntityData = {
+          id: 1,
+          type: id,
+          faction: fac,
+          yaw: 0,
+          turretYaw: isBuilding ? 0.25 : 0.18,
+          cargo: 20,
+          cargoCapacity: 35,
+          built: true,
+          buildProgress: 1.0,
+          wallMask: id === 'wall' || id === 'wallturret' || id === 'wallgate' ? 2 | 8 : 0,
+          wallTier: 1,
+        };
+        const parts = model.parts;
+        for (let p = 0; p < parts.length; p++) {
+          const part = parts[p];
+          if (this._shouldSkipPart(part, dummyEntity, isBuilding)) continue;
+          this._computePartMatrix(partWorld, baseIdentity, part, dummyEntity, isBuilding, 0.35, null, parts);
+          gl.uniformMatrix4fv(u.uModel, false, partWorld);
+          gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(partWorld));
+          gl.bindVertexArray(part.vao);
+          gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+        }
       }
-      for (const id of Object.keys(UNITS)) {
-        const url = renderSingleIcon(id, false);
-        if (url) result[id] = url;
-      }
+
+      // One synchronous GPU->CPU readback for the entire faction atlas
+      gl.readPixels(0, 0, ATLAS_W, ATLAS_H, gl.RGBA, gl.UNSIGNED_BYTE, iconPixels);
     } finally {
       // Restore full GL state even if rendering fails partway through
       gl.bindVertexArray(null);
       gl.useProgram(prevProgram ?? null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
       if (prevViewport) gl.viewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+      if (prevScissorBox && gl.scissor) {
+        gl.scissor(prevScissorBox[0], prevScissorBox[1], prevScissorBox[2], prevScissorBox[3]);
+      }
+      if (gl.SCISSOR_TEST !== undefined) {
+        if (prevScissor) gl.enable(gl.SCISSOR_TEST);
+        else gl.disable(gl.SCISSOR_TEST);
+      }
       if (prevClear) gl.clearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
       if (typeof prevDepthMask === 'boolean') gl.depthMask(prevDepthMask);
       if (typeof prevCullMode === 'number') gl.cullFace(prevCullMode);
@@ -345,7 +361,57 @@ export const iconBakerMethods = {
       else gl.disable(gl.CULL_FACE);
     }
 
+    // Pre-paint faction vignette + crosshair backdrop once, then slice each tile from the atlas
+    const grad = backdropCtx.createRadialGradient(
+      ICON_SIZE * 0.5,
+      ICON_SIZE * 0.56,
+      6,
+      ICON_SIZE * 0.5,
+      ICON_SIZE * 0.5,
+      ICON_SIZE * 0.64
+    );
+    grad.addColorStop(0, `${facPalHex.primaryHex || '#e25236'}36`);
+    grad.addColorStop(0.52, '#141b26');
+    grad.addColorStop(1, '#090d14');
+    backdropCtx.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
+    backdropCtx.fillStyle = grad;
+    backdropCtx.fillRect(0, 0, ICON_SIZE, ICON_SIZE);
+    backdropCtx.strokeStyle = 'rgba(255,255,255,0.05)';
+    backdropCtx.lineWidth = 1;
+    backdropCtx.beginPath();
+    backdropCtx.moveTo(0, ICON_SIZE * 0.5);
+    backdropCtx.lineTo(ICON_SIZE, ICON_SIZE * 0.5);
+    backdropCtx.moveTo(ICON_SIZE * 0.5, 0);
+    backdropCtx.lineTo(ICON_SIZE * 0.5, ICON_SIZE);
+    backdropCtx.stroke();
+
+    const dst = tmpImg.data;
+    const rowBytes = ICON_SIZE * 4;
+    for (let i = 0; i < entries.length; i++) {
+      const colIdx = i % ATLAS_COLS;
+      const rowIdx = Math.floor(i / ATLAS_COLS);
+      const vx = colIdx * ICON_SIZE;
+      const vy = rowIdx * ICON_SIZE;
+      for (let y = 0; y < ICON_SIZE; y++) {
+        const srcOff = ((vy + ICON_SIZE - 1 - y) * ATLAS_W + vx) * 4;
+        dst.set(iconPixels.subarray(srcOff, srcOff + rowBytes), y * rowBytes);
+      }
+      tmpCtx.putImageData(tmpImg, 0, 0);
+      ctx2d.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
+      ctx2d.drawImage(backdropCanvas, 0, 0);
+      ctx2d.drawImage(tmpCanvas, 0, 0);
+      result[entries[i].id] = iconCanvas.toDataURL('image/png');
+    }
+
     this._iconCache[fac] = result;
+    if (modelLib && typeof modelLib === 'object') {
+      let shared = SHARED_FACTION_ICON_CACHE.get(modelLib);
+      if (!shared) {
+        shared = Object.create(null) as Record<string, Record<string, string>>;
+        SHARED_FACTION_ICON_CACHE.set(modelLib, shared);
+      }
+      shared[fac] = result;
+    }
     return result;
   },
 };
