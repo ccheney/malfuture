@@ -803,15 +803,122 @@
   </div>
 
   <!-- Skirmish & Custom Match Lobby Modal -->
-  <dialog id="skirmish-dialog" class="comic-dialog skirmish-dialog" aria-labelledby="skirmish-title">
+  <dialog id="skirmish-dialog" class="comic-dialog skirmish-dialog" aria-labelledby="skirmish-title" data-front-view="menu">
     <div class="lobby-fx lobby-fx-under" aria-hidden="true"><span class="lobby-fx-fill"></span></div>
-    <div id="main-menu" class="dialog-chrome lobby-chrome">
+    <section id="front-menu" class="front-menu" data-front-view="menu" aria-label="Main Menu">
+      <div class="fm-veil" aria-hidden="true"></div>
+      <div class="fm-wm">
+        <h1>MALFUTURE</h1>
+        <p>NEON MONOLITH</p>
+      </div>
+      <div id="front-menu-top-chrome" class="fm-tr front-top-chrome">
+        <div id="lobby-history-badge" class="lobby-history-badge" aria-live="polite" title="Local Skirmish History">RECORD 0W · 0M</div>
+        <button type="button" id="btn-lobby-settings" class="bt ib fm-cog" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path stroke-width="2.4" stroke-linecap="butt" d="M8 1v2M8 13v2M1 8h2M13 8h2M11.54 4.46l1.41-1.41M4.46 11.54l-1.41 1.41M11.54 11.54l1.41 1.41M4.46 4.46L3.05 3.05"/><circle cx="8" cy="8" r="4.4"/><circle cx="8" cy="8" r="1.6"/></svg>
+        </button>
+      </div>
+      <nav class="fm-ml" aria-label="Main menu">
+        <div id="front-continue" class="fm-cont" hidden>
+          <button type="button" id="btn-resume-autosave" class="fm-cgo">
+            <span class="fm-cpl" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5l7 4.5-7 4.5z"/></svg></span>
+            <span class="fm-ctx"><b id="front-continue-title">CONTINUE</b><small id="front-continue-sub">SAVED MATCH</small></span>
+            <span id="front-continue-time" class="nm fm-ctm"></span>
+          </button>
+          <button type="button" id="btn-discard-autosave" class="bt ib fm-cclose" aria-label="Discard saved match" title="Discard saved match">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+          </button>
+        </div>
+        <div class="lb fm-mlb">GAME MODES</div>
+        <div id="front-mode-list" class="fm-modes">
+          <button type="button" class="fm-mr on" data-front-mode="skirmish" style="--a: var(--voltaic)" aria-current="true">
+            <span><span class="fm-mn">Skirmish</span><span class="fm-kd">Base Conquest</span></span>
+            <span class="nm fm-pc">2-6P</span>
+            <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
+          </button>
+          <button type="button" class="fm-mr" data-front-mode="siege_protocol" style="--a: var(--vermilion)" aria-current="false">
+            <span><span class="fm-mn">Siege Protocol</span><span class="fm-kd">Co-op Wave Defense</span></span>
+            <span class="nm fm-pc">1-4P CO-OP</span>
+            <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
+          </button>
+          <button type="button" class="fm-mr" data-front-mode="monolith_siege" style="--a: var(--amber)" aria-current="false">
+            <span><span class="fm-mn">Monolith Siege</span><span class="fm-kd">Citadel Assault</span></span>
+            <span class="nm fm-pc">2-6P · DEF vs ATK</span>
+            <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
+          </button>
+          <button type="button" class="fm-mr" data-front-mode="superweapon_race" style="--a: var(--orchid)" aria-current="false">
+            <span><span class="fm-mn">Doomsday Protocol</span><span class="fm-kd">Superweapon Arms Race</span></span>
+            <span class="nm fm-pc">2-6P</span>
+            <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
+          </button>
+          <button type="button" class="fm-mr" data-front-mode="nomadic_mcv" style="--a: var(--acid-lime)" aria-current="false">
+            <span><span class="fm-mn">Nomadic Protocol</span><span class="fm-kd">Mobile Base Survival</span></span>
+            <span class="nm fm-pc">2-6P</span>
+            <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
+          </button>
+          <button type="button" class="fm-mr" data-front-mode="tactical_gauntlet" style="--a: var(--gauntlet-accent)" aria-current="false">
+            <span><span class="fm-mn">Tactical Gauntlet</span><span class="fm-kd">Commando Operation</span></span>
+            <span class="nm fm-pc">1-2P CO-OP</span>
+            <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
+          </button>
+        </div>
+        <div class="fm-sep" aria-hidden="true"></div>
+        <button type="button" id="btn-front-multiplayer" class="fm-mr fm-mp" style="--a: #e3ebf5">
+          <span class="fm-ico">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2.2 2.2 2.2 8.8 0 11M8 2.5c-2.2 2.2-2.2 8.8 0 11"/></svg>
+            <span><span class="fm-mn">MULTIPLAYER</span><span class="fm-kd">QUICK MATCH · ROOMS · OPEN LOBBIES</span></span>
+          </span>
+          <span></span>
+          <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
+        </button>
+      </nav>
+      <div class="fm-sec">
+        <button type="button" id="btn-front-guided-skirmish" class="bt" title="Start the saved Skirmish setup with the First-Match Coach on">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2"/><path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15"/></svg>GUIDED SKIRMISH
+        </button>
+        <button type="button" id="btn-lobby-saves" class="bt">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h8l2 2v9H3zM5.5 2.5v3.5h5V2.5M5.5 13.5v-4h5v4"/></svg>SAVES &amp; REPLAYS
+        </button>
+        <button type="button" id="btn-lobby-help" class="bt">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h4.2L8 4v9l-.8-1H3zM13 3H8.8L8 4v9l.8-1H13z"/></svg>FIELD MANUAL
+        </button>
+        <button type="button" id="btn-front-settings" class="bt">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path stroke-width="2.4" stroke-linecap="butt" d="M8 1v2M8 13v2M1 8h2M13 8h2M11.54 4.46l1.41-1.41M4.46 11.54l-1.41 1.41M11.54 11.54l1.41 1.41M4.46 4.46L3.05 3.05"/><circle cx="8" cy="8" r="4.4"/><circle cx="8" cy="8" r="1.6"/></svg>SETTINGS
+        </button>
+      </div>
+      <section id="front-brief" class="pl fm-brief" style="--a: var(--voltaic); --c: 18px" aria-label="Mode brief" aria-live="polite">
+        <i class="fm-acc" aria-hidden="true"></i>
+        <span id="front-brief-kind" class="fm-bkd">BASE CONQUEST</span>
+        <h2 id="front-brief-name">SKIRMISH</h2>
+        <p id="front-brief-tag" class="fm-tg">Build a base, mine Vitrix and Alloy, and break every rival commander.</p>
+        <div class="fm-meta">
+          <span id="front-brief-players" class="ch">2-6P</span>
+          <span id="front-brief-maps" class="ch">21 MAPS + CUSTOM SEED</span>
+        </div>
+        <div id="front-brief-strip" class="fm-strip"></div>
+        <div class="fm-wl">
+          <span class="lb">WIN</span>
+          <ul id="front-brief-win"></ul>
+          <span class="lb">LOSE</span>
+          <ul id="front-brief-lose" class="lose"></ul>
+        </div>
+        <div class="fm-bact">
+          <button type="button" id="btn-front-match-setup" class="bt pr dep">
+            MATCH SETUP <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>
+          </button>
+          <button type="button" id="btn-front-host-online" class="bt dep">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c2.2 2.2 2.2 8.8 0 11M8 2.5c-2.2 2.2-2.2 8.8 0 11"/></svg>HOST ONLINE
+          </button>
+        </div>
+      </section>
+    </section>
+
+    <div id="match-setup" class="dialog-chrome lobby-chrome" data-front-view="setup" hidden>
       <div class="dialog-banner lobby-banner">
         <div class="lobby-banner-left">
           <div class="lobby-title-row">
             <h1 id="skirmish-title" class="comic-title lobby-title">MALFUTURE</h1>
             <p id="lobby-subtitle" class="banner-sub lobby-sub">Skirmish Setup</p>
-            <p id="lobby-mode-tagline" class="lobby-mode-tagline" title="Classic RTS: Build a base, mine Vitrix and Alloy, and break every rival commander.">Build a base, mine Vitrix and Alloy, and break every rival commander.</p>
+            <p id="lobby-mode-tagline" class="lobby-mode-tagline" title="Base Conquest: Build a base, mine Vitrix and Alloy, and break every rival commander.">Build a base, mine Vitrix and Alloy, and break every rival commander.</p>
           </div>
           <div id="lobby-gamemode-toggle" class="lobby-mode-toggle lobby-gamemode-toggle" role="tablist" aria-label="Game Mode">
             <button type="button" role="tab" id="btn-gamemode-skirmish" class="lobby-mode-btn" data-game-mode="skirmish" aria-selected="true" tabindex="0">Skirmish</button>
@@ -823,28 +930,17 @@
           </div>
         </div>
         <div class="lobby-banner-right">
-          <div id="lobby-history-badge" class="lobby-history-badge" aria-live="polite" title="Local Skirmish History">RECORD 0W · 0M</div>
-          <div id="lobby-mode-toggle" class="lobby-mode-toggle" role="tablist" aria-label="Lobby Mode">
-            <button type="button" role="tab" id="btn-mode-solo" class="lobby-mode-btn" data-mode="solo" aria-selected="true" tabindex="0">Solo Skirmish</button>
-            <button type="button" role="tab" id="btn-mode-mp" class="lobby-mode-btn" data-mode="multiplayer" aria-selected="false" tabindex="-1">Multiplayer</button>
-          </div>
+          <div id="setup-top-chrome" class="front-top-chrome"></div>
+          <button type="button" id="btn-setup-back" class="front-back-btn">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>MAIN MENU
+          </button>
         </div>
       </div>
 
       <form id="skirmish-form" method="dialog" class="dialog-body lobby-body">
-        <div id="autosave-banner" class="autosave-banner" hidden role="region" aria-label="Saved Match Recovery">
-          <div class="autosave-banner-left">
-            <span class="autosave-dot" aria-hidden="true"></span>
-            <span id="autosave-banner-text" class="autosave-banner-text">SAVED MATCH FOUND</span>
-          </div>
-          <div class="autosave-banner-actions">
-            <button type="button" id="btn-discard-autosave" class="comic-btn autosave-discard-btn">Discard</button>
-            <button type="button" id="btn-resume-autosave" class="comic-btn dialog-btn primary autosave-resume-btn">Resume Match</button>
-          </div>
-        </div>
-
-        <!-- Multiplayer (P2P) Connection Bar & Collapsible Direct SDP Drawer -->
-        <section id="mp-bar" class="mp-bar" hidden aria-label="Multiplayer Connection">
+        <div id="setup-mp-bar-slot">
+          <!-- Multiplayer (P2P) Connection Bar & Collapsible Direct SDP Drawer -->
+          <section id="mp-bar" class="mp-bar" hidden aria-label="Multiplayer Connection">
           <div id="mp-offline-card" class="mp-row">
             <div class="mp-field-inline">
               <label for="mp-callsign" class="mp-inline-label">Callsign</label>
@@ -925,7 +1021,8 @@
               <textarea id="mp-manual-answer-in" class="mp-sdp-text" rows="2" placeholder="Paste Guest MF-ANSWER-... here"></textarea>
             </div>
           </div>
-        </section>
+          </section>
+        </div>
 
         <div class="lobby-grid">
           <!-- Left Column: Commanders, Faction Brief, Starting Credits & Tactical Mutators Tab -->
@@ -1287,11 +1384,7 @@
         </div>
 
         <div class="dialog-actions lobby-actions">
-          <div class="lobby-actions-left">
-            <button type="button" id="btn-lobby-settings" class="comic-btn dialog-btn secondary">⚙ Settings</button>
-            <button type="button" id="btn-lobby-saves" class="comic-btn dialog-btn secondary">Saves &amp; Replays</button>
-            <button type="button" id="btn-lobby-help" class="comic-btn dialog-btn secondary">Field Manual</button>
-          </div>
+          <div class="lobby-actions-left"></div>
           <div class="lobby-actions-right">
             <div id="lobby-summary-pill" class="lobby-summary-pill" aria-live="polite">2P · Rustbasin Gulch · 1v1 · $1,500</div>
             <span id="mp-offline-hint" class="mp-footer-hint" hidden>Host or join a room above</span>
@@ -1305,6 +1398,30 @@
         </div>
       </form>
     </div>
+    <section id="front-maps" class="fm-subview" data-front-view="maps" hidden aria-label="Map Browser">
+      <div class="fm-subview-bar">
+        <div class="fm-subview-left">
+          <button type="button" id="btn-maps-back" class="front-back-btn">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>BACK TO SETUP
+          </button>
+          <span class="fm-subview-title">MAP BROWSER</span>
+        </div>
+        <div id="front-maps-top-chrome" class="front-top-chrome"></div>
+      </div>
+      <div class="fm-subview-body"></div>
+    </section>
+    <section id="front-multiplayer" class="fm-subview" data-front-view="multiplayer" hidden aria-label="Multiplayer">
+      <div class="fm-subview-bar">
+        <div class="fm-subview-left">
+          <button type="button" id="btn-mp-back" class="front-back-btn">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>MAIN MENU
+          </button>
+          <span class="fm-subview-title">MULTIPLAYER</span>
+        </div>
+        <div id="front-mp-top-chrome" class="front-top-chrome"></div>
+      </div>
+      <div id="front-mp-bar-slot" class="fm-subview-body"></div>
+    </section>
     <div class="lobby-fx lobby-fx-over" aria-hidden="true">
       <span class="lobby-fx-ignite"></span>
       <span class="lobby-fx-edge lobby-fx-edge-top"></span>
