@@ -119,6 +119,7 @@ import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js
 import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
 import { FrontMenuController } from './frontMenu.js';
 import { FrontMultiplayerController } from './frontMultiplayer.js';
+import { FrontSetupController } from './frontSetup.js';
 import { loadSkirmishSetup, parseSeedValue, skirmishSetupToOptions } from './skirmishSetupStore.js';
 import {
   MODE_SETTING_FIELDS,
@@ -970,6 +971,16 @@ export interface LobbyState {
   skirmishCategory?: string;
   skirmishMapId?: string;
   skirmishAlliances?: number[];
+  modeMaps?: Partial<
+    Record<
+      LobbyGameMode,
+      {
+        mapId: string;
+        category: string;
+        proceduralEnabled: boolean;
+      }
+    >
+  >;
   category: string;
   mapId: string;
   procedural: LobbyProceduralConfig;
@@ -1639,6 +1650,7 @@ export class DialogsController {
   frontViewHost: FrontViewHost;
   frontMenu: FrontMenuController;
   frontMultiplayer: FrontMultiplayerController;
+  frontSetup: FrontSetupController;
   matchSetup: HTMLElement | null;
   skirmishForm: HTMLFormElement | null;
   btnSetupBack: HTMLButtonElement | null;
@@ -2413,6 +2425,7 @@ export class DialogsController {
       },
       startingCredits: procDefaults.startingCredits || 1500,
       mutators: { ...EXPANSION_MUTATOR_DEFAULTS },
+      modeMaps: {},
       slots: Array.from({ length: 6 }, (_, i) => ({
         slotIndex: i,
         isHuman: i === 0,
@@ -2432,6 +2445,11 @@ export class DialogsController {
         onMutatorChange: (nextMutators) => {
           this.lobbyState.mutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...nextMutators };
           this._renderModeBrief();
+          this.frontSetup?.syncMutatorBadge(
+            this._getLobbyGameMode(),
+            this.lobbyState.siegeConfig?.variant,
+            this.lobbyState.mutators
+          );
           this._renderSummaryPill();
           this._notifyMpHostConfig();
           this.onUiClick();
@@ -2504,6 +2522,13 @@ export class DialogsController {
         this.onUiClick();
       },
       renderMapThumbnail: (mapId, canvas) => this._renderFrontThumbnail(mapId, canvas),
+    });
+    this.frontSetup = new FrontSetupController({
+      onSelectMode: (mode) => {
+        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+        this._selectGameMode(mode);
+      },
+      onUiClick: () => this.onUiClick(),
     });
 
     this._installSwitchFallback();
@@ -2597,20 +2622,49 @@ export class DialogsController {
   _bindEvents(): void {
     const skirmishDialog = this.skirmishDialog;
     if (skirmishDialog) {
-      skirmishDialog.addEventListener('cancel', (e: Event) => {
-        if (this.frontViewHost?.currentView === 'multiplayer') {
+      const handleFrontViewEscape = (e: Event): boolean => {
+        const view = this.frontViewHost?.currentView;
+        if (view === 'multiplayer') {
           e.preventDefault();
           this.onUiClick();
           this.setLobbyMode('solo');
           this.setFrontView('menu');
+          return true;
         }
+        if (view === 'setup') {
+          e.preventDefault();
+          const isOnlineRoom =
+            this._lobbyMode === 'multiplayer' && (this.mpState.role === 'host' || this.mpState.role === 'guest');
+          if (!isOnlineRoom) {
+            if (this.mpState.role === 'offline') this.setLobbyMode('solo');
+            this.setFrontView('menu');
+            this.onUiClick();
+          }
+          return true;
+        }
+        if (view === 'menu' && !this._isPauseMenu) {
+          e.preventDefault();
+          return true;
+        }
+        return false;
+      };
+      skirmishDialog.addEventListener('cancel', (e: Event) => {
+        handleFrontViewEscape(e);
       });
       skirmishDialog.addEventListener('keydown', (e: KeyboardEvent) => {
-        if (e.key === 'Escape' && this.frontViewHost?.currentView === 'multiplayer') {
-          e.preventDefault();
-          this.onUiClick();
-          this.setLobbyMode('solo');
-          this.setFrontView('menu');
+        if (e.key !== 'Escape' || e.defaultPrevented || !skirmishDialog.open) return;
+        if (
+          this.helpDialog?.open ||
+          this.techDialog?.open ||
+          this.settingsDialog?.open ||
+          this.savesDialog?.open ||
+          this.endgameDialog?.open ||
+          this.commandMenuDialog?.open
+        ) {
+          return;
+        }
+        if (handleFrontViewEscape(e)) {
+          e.stopPropagation();
         }
       });
       skirmishDialog.addEventListener('close', () => {
@@ -4353,23 +4407,13 @@ export class DialogsController {
       this.skirmishDialog.dataset.gameMode = curMode;
     }
     if (this.lobbySubtitle) {
-      this.lobbySubtitle.textContent =
-        curMode === 'siege_protocol'
-          ? 'Siege Protocol'
-          : curMode === 'monolith_siege'
-            ? 'Monolith Siege'
-            : curMode === 'superweapon_race'
-              ? 'Doomsday Protocol'
-              : curMode === 'nomadic_mcv'
-                ? 'Nomadic Protocol'
-                : curMode === 'tactical_gauntlet'
-                  ? 'Tactical Gauntlet'
-                  : 'Skirmish Setup';
+      this.lobbySubtitle.textContent = getModeBrief(curMode).name;
     }
     this._renderModeBrief();
     if (this.lobbyGamemodeToggle) {
       for (const btn of this.lobbyGamemodeToggle.querySelectorAll<HTMLElement>('[data-game-mode]')) {
         const selected = btn.dataset.gameMode === curMode;
+        btn.classList.toggle('on', selected);
         btn.setAttribute('aria-selected', String(selected));
         btn.tabIndex = selected ? 0 : -1;
         if ('disabled' in btn) {
@@ -4377,6 +4421,11 @@ export class DialogsController {
         }
       }
     }
+    this.frontSetup?.syncModeChrome(curMode, getModeBrief(curMode, this._getModeBriefContext()), {
+      isGuest,
+      mutators: this.lobbyState.mutators,
+      siegeVariant: this.lobbyState.siegeConfig?.variant,
+    });
 
     if (this.btnSetupBack) {
       this.btnSetupBack.hidden = isOnline;
@@ -4494,7 +4543,7 @@ export class DialogsController {
                 ? 'Deploy Operation'
                 : 'Deploy Skirmish';
     }
-    if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp || isSiege || isGauntlet;
+    if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp || curMode !== 'skirmish';
     if (this.mpOfflineHint) this.mpOfflineHint.hidden = !(isMp && !isOnline);
     if (this.btnMpLaunch) this.btnMpLaunch.hidden = !isHost;
     if (this.btnMpReady) {
@@ -4533,7 +4582,14 @@ export class DialogsController {
                 : 'skirmish';
     const curMode = this._getLobbyGameMode();
     if (nextMode === curMode) return;
-    if (curMode !== 'siege_protocol' && curMode !== 'tactical_gauntlet') {
+    if (!this.lobbyState.modeMaps) this.lobbyState.modeMaps = {};
+    this.lobbyState.modeMaps[curMode] = {
+      mapId: this.lobbyState.mapId,
+      category: this.lobbyState.category,
+      proceduralEnabled: Boolean(this.lobbyState.procedural.enabled),
+    };
+    const savedModeMap = this.lobbyState.modeMaps[nextMode];
+    if (curMode !== 'siege_protocol' && curMode !== 'tactical_gauntlet' && curMode !== 'monolith_siege') {
       this.lobbyState.skirmishCategory = this.lobbyState.category;
       this.lobbyState.skirmishMapId = this.lobbyState.mapId;
       this.lobbyState.skirmishAlliances = this.lobbyState.slots.map((s) => s.allianceTeam);
@@ -4552,7 +4608,16 @@ export class DialogsController {
       for (let i = 0; i < 4; i++) {
         if (this.lobbyState.slots[i]) this.lobbyState.slots[i].allianceTeam = 1;
       }
-      if (!this.lobbyState.includeSkirmishMaps) {
+      if (
+        savedModeMap &&
+        (this.lobbyState.includeSkirmishMaps
+          ? savedModeMap.mapId === 'procedural' || MAPS[savedModeMap.mapId]
+          : Boolean(SURVIVAL_MAP_BY_ID[savedModeMap.mapId]))
+      ) {
+        this.lobbyState.category = savedModeMap.category;
+        this.lobbyState.mapId = savedModeMap.mapId;
+        this.lobbyState.procedural.enabled = savedModeMap.proceduralEnabled;
+      } else if (!this.lobbyState.includeSkirmishMaps) {
         this.lobbyState.category = 'survival';
         this.lobbyState.procedural.enabled = false;
         if (!SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]) {
@@ -4579,9 +4644,12 @@ export class DialogsController {
       } else if (nextMode === 'monolith_siege') {
         this.lobbyState.monolithSiegeConfig = normalizeMonolithSiegeConfig(this.lobbyState.monolithSiegeConfig);
       } else if (nextMode === 'tactical_gauntlet') {
-        const curOp = GAUNTLET_MAP_BY_ID[this.lobbyState.gauntletConfig?.operationId || '']
-          ? this.lobbyState.gauntletConfig!.operationId
-          : getMapsForMode('tactical_gauntlet')[0]?.id || 'gauntlet_blackout';
+        const opFromSaved = savedModeMap && GAUNTLET_MAP_BY_ID[savedModeMap.mapId] ? savedModeMap.mapId : undefined;
+        const curOp = opFromSaved
+          ? opFromSaved
+          : GAUNTLET_MAP_BY_ID[this.lobbyState.gauntletConfig?.operationId || '']
+            ? this.lobbyState.gauntletConfig!.operationId
+            : getMapsForMode('tactical_gauntlet')[0]?.id || 'gauntlet_blackout';
         this.lobbyState.gauntletConfig = normalizeGauntletConfig({
           ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
           operationId: curOp as GauntletOperationId,
@@ -4598,7 +4666,10 @@ export class DialogsController {
         this.lobbyState.mapId = curOp;
         this.lobbyState.procedural.enabled = false;
       }
-      if (curMode === 'siege_protocol' || curMode === 'tactical_gauntlet') {
+      if (
+        (curMode === 'siege_protocol' || curMode === 'tactical_gauntlet' || curMode === 'monolith_siege') &&
+        nextMode !== 'monolith_siege'
+      ) {
         if (Array.isArray(this.lobbyState.skirmishAlliances) && this.lobbyState.skirmishAlliances.length >= 2) {
           for (let i = 0; i < Math.min(6, this.lobbyState.slots.length); i++) {
             const savedTeam = this.lobbyState.skirmishAlliances[i];
@@ -4618,22 +4689,32 @@ export class DialogsController {
       const prevMap = this.lobbyState.skirmishMapId;
       if (nextMode === 'monolith_siege') {
         if (
-          this.lobbyState.category === 'survival' ||
-          this.lobbyState.category === 'gauntlet' ||
-          SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ||
-          NOMAD_MAP_BY_ID[this.lobbyState.mapId] ||
-          GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
+          savedModeMap &&
+          (savedModeMap.mapId === 'procedural' ||
+            getMapsForMode('monolith_siege').some((m) => m.id === savedModeMap.mapId))
         ) {
-          this.lobbyState.category = '4';
-        }
-        if (this.lobbyState.category !== 'procedural') {
-          const catNum = Number(this.lobbyState.category);
-          const validCat = catNum === 2 || catNum === 3 || catNum === 4 ? catNum : 4;
-          this.lobbyState.category = String(validCat);
-          if (!SIEGE_MAP_BY_ID[this.lobbyState.mapId]) {
-            this.lobbyState.mapId = getMapsForMode('monolith_siege')[0]?.id || 'monolith_citadel';
+          this.lobbyState.category = savedModeMap.category;
+          this.lobbyState.mapId = savedModeMap.mapId;
+          this.lobbyState.procedural.enabled = savedModeMap.proceduralEnabled;
+        } else {
+          if (
+            this.lobbyState.category === 'survival' ||
+            this.lobbyState.category === 'gauntlet' ||
+            SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ||
+            NOMAD_MAP_BY_ID[this.lobbyState.mapId] ||
+            GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
+          ) {
+            this.lobbyState.category = '4';
           }
-          this.lobbyState.procedural.enabled = false;
+          if (this.lobbyState.category !== 'procedural') {
+            const catNum = Number(this.lobbyState.category);
+            const validCat = catNum === 2 || catNum === 3 || catNum === 4 ? catNum : 4;
+            this.lobbyState.category = String(validCat);
+            if (!SIEGE_MAP_BY_ID[this.lobbyState.mapId]) {
+              this.lobbyState.mapId = getMapsForMode('monolith_siege')[0]?.id || 'monolith_citadel';
+            }
+            this.lobbyState.procedural.enabled = false;
+          }
         }
         const activeP = this._getActivePlayerCount();
         normalizeMonolithSlotRoles(this.lobbyState.slots, activeP);
@@ -4642,20 +4723,37 @@ export class DialogsController {
         this.lobbyState.procedural.enabled = false;
       } else if (nextMode === 'nomadic_mcv') {
         if (
-          this.lobbyState.category === 'survival' ||
-          this.lobbyState.category === 'gauntlet' ||
-          SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ||
-          SIEGE_MAP_BY_ID[this.lobbyState.mapId] ||
-          GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
+          savedModeMap &&
+          (savedModeMap.mapId === 'procedural' ||
+            getMapsForMode('nomadic_mcv').some((m) => m.id === savedModeMap.mapId))
         ) {
-          this.lobbyState.category = '4';
-        } else if (this.lobbyState.category === '3') {
-          this.lobbyState.category = '4';
+          this.lobbyState.category = savedModeMap.category;
+          this.lobbyState.mapId = savedModeMap.mapId;
+          this.lobbyState.procedural.enabled = savedModeMap.proceduralEnabled;
+        } else {
+          if (
+            this.lobbyState.category === 'survival' ||
+            this.lobbyState.category === 'gauntlet' ||
+            SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ||
+            SIEGE_MAP_BY_ID[this.lobbyState.mapId] ||
+            GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
+          ) {
+            this.lobbyState.category = '4';
+          } else if (this.lobbyState.category === '3') {
+            this.lobbyState.category = '4';
+          }
+          if (this.lobbyState.category !== 'procedural') {
+            this.lobbyState.mapId = getMapsForMode('nomadic_mcv')[0]?.id || 'caravan_wastes';
+            this.lobbyState.procedural.enabled = false;
+          }
         }
-        if (this.lobbyState.category !== 'procedural') {
-          this.lobbyState.mapId = getMapsForMode('nomadic_mcv')[0]?.id || 'caravan_wastes';
-          this.lobbyState.procedural.enabled = false;
-        }
+      } else if (
+        savedModeMap &&
+        (savedModeMap.mapId === 'procedural' || getMapsForMode(nextMode).some((m) => m.id === savedModeMap.mapId))
+      ) {
+        this.lobbyState.category = savedModeMap.category;
+        this.lobbyState.mapId = savedModeMap.mapId;
+        this.lobbyState.procedural.enabled = savedModeMap.proceduralEnabled;
       } else if (
         (curMode === 'siege_protocol' || curMode === 'tactical_gauntlet') &&
         prevCat &&
@@ -4685,7 +4783,6 @@ export class DialogsController {
         this.lobbyState.procedural.enabled = false;
       }
       if (curMode === 'monolith_siege' && nextMode !== 'monolith_siege') {
-        this._resetTeamsToFFA(6);
         for (const s of this.lobbyState.slots) delete s.siegeRole;
       }
     }
@@ -4828,6 +4925,10 @@ export class DialogsController {
 
   _selectLeftTab(tabName = 'setup'): void {
     const active = tabName === 'mutators' ? 'mutators' : 'setup';
+    if (this.frontSetup) {
+      this.frontSetup.syncLeftTab(active);
+      return;
+    }
     if (this.lobbyLeftTabs) {
       for (const tab of this.lobbyLeftTabs.querySelectorAll<HTMLElement>('[role="tab"]')) {
         const sel = tab.dataset.leftTab === active;
@@ -4900,6 +5001,7 @@ export class DialogsController {
       this.lobbySiegeHint.textContent = `${defCount} ${defCount === 1 ? 'Defender' : 'Defenders'} · Waves ×${coopMult.toFixed(2)}`;
     }
     this._renderModeSettingDescs('siege_protocol');
+    this.frontSetup?.syncRulesValues('siege_protocol', this._getModeBriefContext(), this.lobbyState.startingCredits);
     this._renderModeBrief();
   }
 
@@ -4942,6 +5044,7 @@ export class DialogsController {
       this.lobbyDoomsdayHint.textContent = `${paceMult.toFixed(2)}× Pace · -${techPct}% Tech · Cap ${capLabel} · ${cfg.wonderCountdownSec}s Wonder`;
     }
     this._renderModeSettingDescs('superweapon_race');
+    this.frontSetup?.syncRulesValues('superweapon_race', this._getModeBriefContext(), this.lobbyState.startingCredits);
     this._renderModeBrief();
   }
 
@@ -4986,6 +5089,7 @@ export class DialogsController {
       this.lobbyNomadicHint.textContent = `${resPct}% Reserves · ${packSec}s Pack · ${refundPct}% Salvage · ${sdLabel} · Cap ${cfg.buildingCap}`;
     }
     this._renderModeSettingDescs('nomadic_mcv');
+    this.frontSetup?.syncRulesValues('nomadic_mcv', this._getModeBriefContext(), this.lobbyState.startingCredits);
     this._renderModeBrief();
   }
 
@@ -5021,10 +5125,15 @@ export class DialogsController {
     };
   }
 
-  /** The brief card under the roster: what the selected mode is, and how it is won and lost. */
+  /** The mode header & route chips: what the selected mode is, and how it is won and lost. */
   _renderModeBrief(): void {
-    if (!this.lobbyModeBrief || typeof document === 'undefined') return;
+    if (typeof document === 'undefined') return;
     const brief = getModeBrief(this._getLobbyGameMode(), this._getModeBriefContext());
+    if (this.frontSetup && (this.frontSetup.winHost || this.frontSetup.loseHost || this.frontSetup.taglineEl)) {
+      this.frontSetup.syncModeHeader(brief);
+      return;
+    }
+    if (!this.lobbyModeBrief) return;
     if (this.lobbyModeTagline) {
       this.lobbyModeTagline.textContent = brief.tagline;
       this.lobbyModeTagline.title = `${brief.kind}: ${brief.tagline}`;
@@ -5114,6 +5223,7 @@ export class DialogsController {
         `${atkCount} ${atkCount === 1 ? 'Attacker' : 'Attackers'}`;
     }
     this._renderModeSettingDescs('monolith_siege');
+    this.frontSetup?.syncRulesValues('monolith_siege', this._getModeBriefContext(), this.lobbyState.startingCredits);
     this._renderModeBrief();
   }
 
@@ -5175,6 +5285,7 @@ export class DialogsController {
       this.lobbyGauntletHint.textContent = `${opName} · ${coopLabel}`;
     }
     this._renderModeSettingDescs('tactical_gauntlet');
+    this.frontSetup?.syncRulesValues('tactical_gauntlet', this._getModeBriefContext(), this.lobbyState.startingCredits);
     this._renderModeBrief();
   }
 
@@ -5194,6 +5305,7 @@ export class DialogsController {
     toggleItem('[data-mutator="diplomacy"]', hideDiploAndSacred);
     toggleItem('[data-mutator="sacredVictory"]', hideDiploAndSacred);
     toggleItem('[data-mutator="relicVictory"]', hideRelic);
+    this.frontSetup?.syncMutatorBadge(this._getLobbyGameMode(), cfg.variant, this.lobbyState.mutators);
   }
 
   _renderMapTabs(): void {
@@ -5587,6 +5699,11 @@ export class DialogsController {
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+    this.frontSetup?.syncRulesValues(
+      this._getLobbyGameMode(),
+      this._getModeBriefContext(),
+      this.lobbyState.startingCredits
+    );
   }
 
   _renderTeamPresets(count: number, activeSlots: LobbySlotConfig[]): void {
@@ -7280,6 +7397,7 @@ export class DialogsController {
 
   setSkirmishOptions(opts: Record<string, any> = {}): void {
     if (!opts || typeof opts !== 'object') return;
+    if (this.lobbyState) this.lobbyState.modeMaps = {};
     const isSiege = opts.gameMode === 'siege_protocol' || Boolean(opts.siegeConfig);
     const isMonolith = !isSiege && (opts.gameMode === 'monolith_siege' || Boolean(opts.monolithSiegeConfig));
     const isDoomsday =
