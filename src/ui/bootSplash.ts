@@ -8,7 +8,7 @@
 
 import { clamp } from '../engine/math.js';
 import { resolveMapTheme } from '../game/map/mapThemes.js';
-import type { MapTheme } from '../game/types.js';
+import type { GameModeId, MapTheme, SiegePortalDef } from '../game/types.js';
 import {
   drawWorldGraphDiagram,
   extractWorldGraphDiagramData,
@@ -53,7 +53,9 @@ export interface BootMatchContext {
   mapName?: string;
   mapTheme?: MapTheme | string | null;
   themeLabel?: string;
+  gameMode?: GameModeId;
   worldGraph?: WorldGraphSource;
+  breachPortals?: ReadonlyArray<Partial<SiegePortalDef>> | null;
   mapSize?: number;
   linkProgress?: number;
   revealedLinks?: number;
@@ -664,6 +666,11 @@ export class BootSplashController {
     if (this.mapThemeEl) {
       this.mapThemeEl.textContent = themeLine;
     }
+    const kickerEl = this.matchMetaEl?.querySelector?.('.boot-match-kicker') as HTMLElement | null;
+    if (kickerEl) {
+      kickerEl.textContent =
+        context.gameMode === 'siege_protocol' ? 'SIEGE PROTOCOL // SECTOR DEPLOYMENT' : 'SECTOR DEPLOYMENT';
+    }
     if (this.matchMetaEl) {
       this.matchMetaEl.hidden = false;
     }
@@ -678,15 +685,35 @@ export class BootSplashController {
         linkProgress: context.linkProgress,
         revealedLinks: context.revealedLinks,
         accentColor: this._matchAccentColor,
+        breachPortals: context.breachPortals,
       });
     }
   }
 
   setWorldGraph(
     source: WorldGraphSource,
-    opts: { mapSize?: number; linkProgress?: number; revealedLinks?: number; accentColor?: string } = {}
+    opts: {
+      mapSize?: number;
+      linkProgress?: number;
+      revealedLinks?: number;
+      accentColor?: string;
+      breachPortals?: ReadonlyArray<Partial<SiegePortalDef>> | null;
+    } = {}
   ): void {
-    const data = extractWorldGraphDiagramData(source, opts.mapSize);
+    const rawPortals =
+      opts.breachPortals && opts.breachPortals.length > 0
+        ? opts.breachPortals
+        : source && typeof source === 'object' && 'breachPortals' in source
+          ? source.breachPortals
+          : undefined;
+    const data = extractWorldGraphDiagramData(
+      rawPortals && source && typeof source === 'object' && 'places' in source
+        ? { worldGraph: source, breachPortals: rawPortals, size: opts.mapSize }
+        : rawPortals && source && typeof source === 'object' && ('worldGraph' in source || 'bases' in source)
+          ? { ...source, breachPortals: rawPortals }
+          : source,
+      opts.mapSize
+    );
     this._worldGraphData = data;
     if (opts.accentColor) {
       this._matchAccentColor = opts.accentColor;
@@ -727,6 +754,7 @@ export class BootSplashController {
     currentRevealedLinks: number;
     bases: number;
     districts: number;
+    portals: number;
     mapTheme: MapTheme | null;
   } {
     const total = this._worldGraphData?.links.length ?? 0;
@@ -737,6 +765,7 @@ export class BootSplashController {
       currentRevealedLinks: this._roadRevealCurrent,
       bases: this._worldGraphData?.bases.length ?? 0,
       districts: this._worldGraphData?.districts.length ?? 0,
+      portals: this._worldGraphData?.breachPortals?.length ?? 0,
       mapTheme: this._activeMapTheme,
     };
   }
