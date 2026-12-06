@@ -9,6 +9,7 @@ import {
   MAPS,
   SIM_DT,
   normalizeGameModeId,
+  normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSiegeConfig,
   normalizeSuperweaponRaceConfig,
@@ -17,9 +18,12 @@ import { gzipString, gunzipToString, isGzipBytes } from './storageWorker.js';
 import {
   MAPGEN_VERSION,
   type GameModeId,
+  type MonolithSiegeConfig,
+  type MonolithSiegeState,
   type NomadicConfig,
   type NomadicOasisEntry,
   type SiegeConfig,
+  type SiegeRole,
   type SimulationLike,
   type SuperweaponRaceConfig,
 } from './types.js';
@@ -68,7 +72,8 @@ export type ReplayEventType =
   | 'boss_spawn'
   | 'wave_cleared'
   | 'mcv_relocate'
-  | 'oasis_bloom';
+  | 'oasis_bloom'
+  | 'citadel_breach';
 
 /**
  * Day/night and weather toggles change a recorded match (weather draws from the sim RNG and
@@ -84,6 +89,7 @@ export interface ReplayTeamMeta {
   name: string;
   faction: string;
   allianceTeam: number;
+  siegeRole?: SiegeRole;
   colorIndex: number;
   isHuman: boolean;
   difficulty: string;
@@ -172,6 +178,7 @@ export interface ReplayHeaderInput {
   matchConfig?: Record<string, unknown>;
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
+  monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
   teams?: Array<Record<string, unknown>>;
@@ -321,12 +328,15 @@ function normalizeTeamMeta(raw: Record<string, unknown> | undefined, idx: number
   const id = Number.isInteger(t.id) ? (t.id as number) : idx;
   const isHuman = t.isHuman !== undefined ? Boolean(t.isHuman) : id === 0;
   const fallbackName = isHuman ? (id === 0 ? 'Commander' : `Commander ${id + 1}`) : `AI Commander ${id + 1}`;
+  const siegeRole: SiegeRole | undefined =
+    t.siegeRole === 'defender' || t.siegeRole === 'attacker' ? t.siegeRole : undefined;
   return {
     ...t,
     id,
     name: sanitizeReplayText(t.name, 28, fallbackName),
     faction: normalizeFactionId(t.faction),
     allianceTeam: Number.isInteger(t.allianceTeam) ? (t.allianceTeam as number) : id + 1,
+    ...(siegeRole ? { siegeRole } : {}),
     colorIndex: Number.isInteger(t.colorIndex) ? (t.colorIndex as number) : id,
     isHuman,
     difficulty: String(t.difficulty || t.aiDifficulty || 'normal'),
@@ -371,6 +381,14 @@ function normalizeHeader(raw: ReplayHeaderInput = {}): ReplayHeader {
     } else if ('nomadicConfig' in matchConfig) {
       matchConfig.nomadicConfig = null;
     }
+    if (normalizedMode === 'monolith_siege') {
+      matchConfig.monolithSiegeConfig = normalizeMonolithSiegeConfig(
+        (src.monolithSiegeConfig as Partial<MonolithSiegeConfig> | undefined) ??
+          (matchConfig.monolithSiegeConfig as Partial<MonolithSiegeConfig> | undefined)
+      );
+    } else if ('monolithSiegeConfig' in matchConfig) {
+      matchConfig.monolithSiegeConfig = null;
+    }
   } else {
     if (src.siegeConfig && typeof src.siegeConfig === 'object') {
       matchConfig.siegeConfig = normalizeSiegeConfig(src.siegeConfig);
@@ -380,6 +398,9 @@ function normalizeHeader(raw: ReplayHeaderInput = {}): ReplayHeader {
     }
     if (src.nomadicConfig && typeof src.nomadicConfig === 'object') {
       matchConfig.nomadicConfig = normalizeNomadicConfig(src.nomadicConfig);
+    }
+    if (src.monolithSiegeConfig && typeof src.monolithSiegeConfig === 'object') {
+      matchConfig.monolithSiegeConfig = normalizeMonolithSiegeConfig(src.monolithSiegeConfig);
     }
   }
 
@@ -1071,6 +1092,55 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
         feedInt(u.id ?? 0);
         feedInt(u.yardTier ?? 1);
       }
+    }
+  }
+
+  const ms = (
+    simAny as {
+      monolithSiege?: {
+        active?: boolean;
+        config?: MonolithSiegeConfig;
+        clockRemainingSec?: number;
+        elapsedSec?: number;
+        reliefArrived?: boolean;
+        firstOuterBreachAtSec?: number | null;
+        firstInnerBreachAtSec?: number | null;
+        defenderTeams?: number[];
+        attackerTeams?: number[];
+        rng?: { state?: number };
+        getState?: () => MonolithSiegeState;
+      } | null;
+    }
+  ).monolithSiege;
+  if (ms && ms.active) {
+    const msState = typeof ms.getState === 'function' ? ms.getState() : null;
+    feedInt(1);
+    feedInt(msState?.siegeDurationSec ?? ms.config?.siegeDurationSec ?? 1200);
+    feedStr(msState?.citadelTier ?? ms.config?.citadelTier);
+    feedStr(msState?.defenderResources ?? ms.config?.defenderResources);
+    feedInt(Math.round((msState?.clockRemainingSec ?? ms.clockRemainingSec ?? 0) * 100));
+    feedInt(Math.round((msState?.elapsedSec ?? ms.elapsedSec ?? 0) * 100));
+    feedInt((msState?.reliefArrived ?? ms.reliefArrived) ? 1 : 0);
+    feedInt(Math.round((msState?.firstOuterBreachAtSec ?? ms.firstOuterBreachAtSec ?? -1) * 10));
+    feedInt(Math.round((msState?.firstInnerBreachAtSec ?? ms.firstInnerBreachAtSec ?? -1) * 10));
+    feedInt(ms.rng?.state ?? 0);
+    const defs = msState?.defenderTeams ?? ms.defenderTeams ?? [];
+    feedInt(defs.length);
+    for (let i = 0; i < defs.length; i++) feedInt(defs[i] ?? -1);
+    const atks = msState?.attackerTeams ?? ms.attackerTeams ?? [];
+    feedInt(atks.length);
+    for (let i = 0; i < atks.length; i++) feedInt(atks[i] ?? -1);
+    if (msState?.integrity) {
+      feedInt(msState.integrity.outerBaileyHp ?? 0);
+      feedInt(msState.integrity.outerBaileyMaxHp ?? 0);
+      feedInt(msState.integrity.outerBaileyStanding ?? 0);
+      feedInt(msState.integrity.innerKeepHp ?? 0);
+      feedInt(msState.integrity.innerKeepMaxHp ?? 0);
+      feedInt(msState.integrity.innerKeepStanding ?? 0);
+      feedStr(msState.integrity.phase);
+    }
+    for (let i = 0; i < teams.length; i++) {
+      feedStr((teams[i] as { siegeRole?: string }).siegeRole);
     }
   }
 

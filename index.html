@@ -460,6 +460,34 @@
         </div>
       </section>
 
+      <!-- Monolith Siege Topbar Siege Clock & Citadel Integrity Pill (#198) -->
+      <section id="monolith-siege-pill" class="pl monolith-siege-pill" hidden aria-label="Monolith Siege Clock &amp; Citadel Integrity" data-phase="intact" data-role="defender">
+        <div class="monolith-siege-head">
+          <span id="monolith-role-badge" class="ch monolith-role-badge">DEFENDER</span>
+          <span id="monolith-phase-badge" class="ch monolith-phase-badge" data-phase="intact">HOLDOUT</span>
+          <span id="monolith-clock-timer" class="nm monolith-clock-timer">20:00</span>
+        </div>
+        <div id="monolith-clock-progress" class="bar monolith-clock-bar" role="progressbar" aria-label="Orbital Relief countdown" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+          <i id="monolith-clock-fill" class="bar-i monolith-clock-fill"></i>
+        </div>
+        <div class="monolith-meters">
+          <div class="monolith-meter-row">
+            <span class="lb monolith-meter-lbl">OUTER</span>
+            <div id="monolith-outer-bar" class="bar monolith-meter-bar" role="progressbar" aria-label="Outer Bailey integrity" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+              <i id="monolith-outer-fill" class="bar-i monolith-outer-fill"></i>
+            </div>
+            <span id="monolith-outer-text" class="nm monolith-meter-val">100%</span>
+          </div>
+          <div class="monolith-meter-row">
+            <span class="lb monolith-meter-lbl">KEEP</span>
+            <div id="monolith-keep-bar" class="bar monolith-meter-bar" role="progressbar" aria-label="Inner Keep integrity" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+              <i id="monolith-keep-fill" class="bar-i monolith-keep-fill"></i>
+            </div>
+            <span id="monolith-keep-text" class="nm monolith-meter-val">100%</span>
+          </div>
+        </div>
+      </section>
+
       <!-- In-Match Pause Status Banner -->
       <div id="pause-banner" class="pl pause-banner" hidden role="status" aria-live="polite">
         <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
@@ -765,6 +793,7 @@
           <div id="lobby-gamemode-toggle" class="lobby-mode-toggle lobby-gamemode-toggle" role="tablist" aria-label="Game Mode">
             <button type="button" role="tab" id="btn-gamemode-skirmish" class="lobby-mode-btn" data-game-mode="skirmish" aria-selected="true" tabindex="0">Skirmish</button>
             <button type="button" role="tab" id="btn-gamemode-siege" class="lobby-mode-btn" data-game-mode="siege_protocol" aria-selected="false" tabindex="-1">Siege Protocol</button>
+            <button type="button" role="tab" id="btn-gamemode-monolith" class="lobby-mode-btn" data-game-mode="monolith_siege" aria-selected="false" tabindex="-1">Monolith Siege</button>
             <button type="button" role="tab" id="btn-gamemode-doomsday" class="lobby-mode-btn" data-game-mode="superweapon_race" aria-selected="false" tabindex="-1">Doomsday Protocol</button>
             <button type="button" role="tab" id="btn-gamemode-nomadic" class="lobby-mode-btn" data-game-mode="nomadic_mcv" aria-selected="false" tabindex="-1">Nomadic Protocol</button>
           </div>
@@ -988,6 +1017,38 @@
                       <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-cap="10" aria-pressed="false">10 (Lean)</button>
                       <button type="button" class="comic-btn lobby-seg-btn active" data-nomadic-cap="14" aria-pressed="true">14 (Standard)</button>
                       <button type="button" class="comic-btn lobby-seg-btn" data-nomadic-cap="20" aria-pressed="false">20 (Expanded)</button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section id="lobby-monolith-panel" class="lobby-panel lobby-monolith-panel" hidden aria-label="Monolith Siege Settings">
+                <div class="lobby-panel-head">
+                  <span class="lobby-panel-title">Monolith Siege</span>
+                  <span id="lobby-monolith-hint" class="lobby-panel-meta">20m Relief · Standard Citadel · 1 Defender vs 3 Attackers</span>
+                </div>
+                <div class="lobby-monolith-grid">
+                  <div class="lobby-monolith-field lobby-monolith-field-wide">
+                    <span class="lobby-opt-label">Role Assignment</span>
+                    <div id="monolith-role-group" class="lobby-seg-group lobby-monolith-seg-3" role="group" aria-label="Your Monolith Siege Role">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-role="defender" aria-pressed="true">Defender</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-role="attacker" aria-pressed="false">Attacker</button>
+                      <button type="button" id="btn-monolith-swap-sides" class="comic-btn lobby-seg-btn monolith-swap-btn" title="Flip Attacker and Defender sides">⇄ Swap Sides</button>
+                    </div>
+                  </div>
+                  <div class="lobby-monolith-field">
+                    <span class="lobby-opt-label">Siege Duration</span>
+                    <div id="monolith-duration-group" class="lobby-seg-group lobby-monolith-seg-3" role="group" aria-label="Siege Duration">
+                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-duration="900" aria-pressed="false">15m</button>
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-duration="1200" aria-pressed="true">20m</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-duration="1500" aria-pressed="false">25m</button>
+                    </div>
+                  </div>
+                  <div class="lobby-monolith-field">
+                    <span class="lobby-opt-label">Citadel Tier</span>
+                    <div id="monolith-tier-group" class="lobby-seg-group lobby-monolith-seg-2" role="group" aria-label="Citadel Tier">
+                      <button type="button" class="comic-btn lobby-seg-btn active" data-monolith-tier="standard" aria-pressed="true">Standard</button>
+                      <button type="button" class="comic-btn lobby-seg-btn" data-monolith-tier="fortified" aria-pressed="false">Fortified</button>
                     </div>
                   </div>
                 </div>
@@ -1682,6 +1743,7 @@
         <form method="dialog" class="endgame-footer-actions">
           <button type="submit" value="setup" class="bt dialog-btn secondary">CHANGE SETUP</button>
           <button type="submit" value="new-seed" id="btn-endgame-new-seed" class="bt dialog-btn secondary">NEW SEED REMATCH</button>
+          <button type="submit" value="swap-sides" id="btn-endgame-swap-sides" class="bt dialog-btn secondary" hidden>SWAP SIDES REMATCH</button>
           <button type="submit" value="continue-endless" id="btn-endgame-continue-endless" class="bt pr dialog-btn primary endgame-continue-btn" hidden>CONTINUE ENDLESS</button>
           <button type="submit" value="replay" id="btn-endgame-play-again" class="bt pr dialog-btn primary" autofocus>PLAY AGAIN</button>
         </form>

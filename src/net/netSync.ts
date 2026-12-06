@@ -28,16 +28,20 @@ import {
   type FactionId,
   type FactionSelectionId,
   type GameModeId,
+  type MonolithSiegeConfig,
+  type MonolithSiegeSplit,
   type NetCommand,
   type NetCommandName,
   type NetSnapshot,
   type NomadicConfig,
   type SiegeConfig,
+  type SiegeRole,
   type SimulationLike,
   type SuperweaponRaceConfig,
 } from '../game/types.js';
 import {
   normalizeGameModeId,
+  normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSiegeConfig,
   normalizeSuperweaponRaceConfig,
@@ -243,6 +247,7 @@ export interface LobbySlot {
   name: string;
   faction: FactionSelectionId;
   allianceTeam: number;
+  siegeRole?: SiegeRole;
   aiDifficulty: AiDifficulty;
   ready: boolean;
   colorIndex: number;
@@ -257,6 +262,7 @@ export interface LobbyState {
   startingCredits: number;
   gameMode: GameModeId;
   siegeConfig: SiegeConfig | null;
+  monolithSiegeConfig?: MonolithSiegeConfig | null;
   superweaponConfig?: SuperweaponRaceConfig | null;
   nomadicConfig?: NomadicConfig | null;
   isSpectatorHost?: boolean;
@@ -272,6 +278,7 @@ export interface LobbySlotInput {
   name?: string;
   faction?: string;
   allianceTeam?: number;
+  siegeRole?: SiegeRole;
   aiDifficulty?: string;
   difficulty?: string;
   ready?: boolean;
@@ -286,6 +293,7 @@ export interface LobbyInitInput {
   startingCredits?: number;
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
+  monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
   playerCount?: number;
@@ -300,8 +308,10 @@ export interface LobbyConfigPatch {
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
+  monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
+  swapMonolithSides?: boolean;
   playerCount?: number;
   isSpectatorHost?: boolean;
 }
@@ -310,6 +320,7 @@ export interface HostSlotPatch {
   type?: string;
   faction?: string;
   allianceTeam?: number;
+  siegeRole?: SiegeRole;
   aiDifficulty?: string;
   difficulty?: string;
   ready?: boolean;
@@ -319,6 +330,7 @@ export interface HostSlotPatch {
 export interface MySlotPatch {
   faction?: string;
   allianceTeam?: number;
+  siegeRole?: SiegeRole;
   ready?: boolean;
   name?: string;
 }
@@ -387,6 +399,7 @@ export interface ResolvedMatchSlot {
   difficulty: AiDifficulty;
   aiDifficulty: AiDifficulty;
   allianceTeam: number;
+  siegeRole?: SiegeRole;
   colorIndex: number;
 }
 
@@ -397,6 +410,7 @@ export interface SlotPeerMapEntry {
   name: string;
   faction: FactionId;
   allianceTeam: number;
+  siegeRole?: SiegeRole;
   aiDifficulty: AiDifficulty;
 }
 
@@ -407,6 +421,7 @@ export interface MatchConfigInput {
   startingCredits?: number;
   gameMode?: GameModeId;
   siegeConfig?: Partial<SiegeConfig> | null;
+  monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
   procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
@@ -420,6 +435,7 @@ export interface ResolvedMatchConfig {
   map: string;
   gameMode: GameModeId;
   siegeConfig: SiegeConfig | null;
+  monolithSiegeConfig?: MonolithSiegeConfig | null;
   superweaponConfig?: SuperweaponRaceConfig | null;
   nomadicConfig?: NomadicConfig | null;
   procedural: LobbyProceduralConfig;
@@ -644,6 +660,111 @@ function makeDefaultProcedural(patch: Record<string, unknown> = {}): LobbyProced
   };
 }
 
+export interface MonolithRoleSlotLike {
+  siegeRole?: SiegeRole;
+  allianceTeam?: number;
+  type?: string;
+}
+
+/**
+ * Normalizes Monolith Siege Defender/Attacker roles across active slots, enforcing
+ * >= 1 Defender and >= 1 Attacker and keeping allianceTeam synced (Defender=1, Attacker=2).
+ */
+export function normalizeMonolithSlotRoles<T extends MonolithRoleSlotLike>(
+  slots: T[],
+  activeCount = slots.length
+): T[] {
+  const limit = Math.max(0, Math.min(slots.length, activeCount));
+  const activeIndices: number[] = [];
+  for (let i = 0; i < limit; i++) {
+    const s = slots[i];
+    if (!s || s.type === 'closed') continue;
+    activeIndices.push(i);
+    if (s.siegeRole !== 'defender' && s.siegeRole !== 'attacker') {
+      s.siegeRole = activeIndices.length === 1 ? 'defender' : 'attacker';
+    }
+  }
+  if (activeIndices.length >= 2) {
+    if (!activeIndices.some((idx) => slots[idx].siegeRole === 'defender')) {
+      slots[activeIndices[0]].siegeRole = 'defender';
+    }
+    if (!activeIndices.some((idx) => slots[idx].siegeRole === 'attacker')) {
+      const last = activeIndices[activeIndices.length - 1];
+      slots[last].siegeRole = 'attacker';
+    }
+  } else if (activeIndices.length === 1) {
+    slots[activeIndices[0]].siegeRole = 'defender';
+  }
+  for (const idx of activeIndices) {
+    slots[idx].allianceTeam = slots[idx].siegeRole === 'defender' ? 1 : 2;
+  }
+  return slots;
+}
+
+/**
+ * Assigns a Monolith Siege role to a single slot while guaranteeing >= 1 Defender and >= 1 Attacker.
+ */
+export function setMonolithSlotRole<T extends MonolithRoleSlotLike>(
+  slots: T[],
+  targetIndex: number,
+  nextRole: SiegeRole,
+  activeCount = slots.length
+): T[] {
+  const limit = Math.max(0, Math.min(slots.length, activeCount));
+  if (targetIndex < 0 || targetIndex >= limit || !slots[targetIndex] || slots[targetIndex].type === 'closed') {
+    return normalizeMonolithSlotRoles(slots, activeCount);
+  }
+  normalizeMonolithSlotRoles(slots, activeCount);
+  const opposite: SiegeRole = nextRole === 'defender' ? 'attacker' : 'defender';
+  slots[targetIndex].siegeRole = nextRole;
+  const activeOther = [];
+  for (let i = 0; i < limit; i++) {
+    if (i === targetIndex || !slots[i] || slots[i].type === 'closed') continue;
+    activeOther.push(i);
+  }
+  if (activeOther.length > 0 && !activeOther.some((idx) => slots[idx].siegeRole === opposite)) {
+    slots[activeOther[0]].siegeRole = opposite;
+  }
+  return normalizeMonolithSlotRoles(slots, activeCount);
+}
+
+/**
+ * Flips all active Monolith Siege slots between Defender and Attacker.
+ */
+export function swapMonolithSlotRoles<T extends MonolithRoleSlotLike>(slots: T[], activeCount = slots.length): T[] {
+  const limit = Math.max(0, Math.min(slots.length, activeCount));
+  normalizeMonolithSlotRoles(slots, activeCount);
+  for (let i = 0; i < limit; i++) {
+    const s = slots[i];
+    if (!s || s.type === 'closed') continue;
+    s.siegeRole = s.siegeRole === 'defender' ? 'attacker' : 'defender';
+  }
+  return normalizeMonolithSlotRoles(slots, activeCount);
+}
+
+/**
+ * Maps active Defender/Attacker counts onto canonical Monolith Siege split hints (`1v1`, `1v2`, `2v2`, `1v3`).
+ */
+export function deriveMonolithSiegeSplit(
+  slots: ReadonlyArray<MonolithRoleSlotLike>,
+  activeCount = slots.length
+): MonolithSiegeSplit | undefined {
+  const limit = Math.max(0, Math.min(slots.length, activeCount));
+  let def = 0;
+  let atk = 0;
+  for (let i = 0; i < limit; i++) {
+    const s = slots[i];
+    if (!s || s.type === 'closed') continue;
+    if (s.siegeRole === 'defender') def++;
+    else if (s.siegeRole === 'attacker') atk++;
+  }
+  if (def === 1 && atk === 1) return '1v1';
+  if (def === 1 && atk === 2) return '1v2';
+  if (def === 2 && atk === 2) return '2v2';
+  if (def === 1 && atk === 3) return '1v3';
+  return undefined;
+}
+
 function makeDefaultSlot(slotIndex: number, overrides: LobbySlotInput = {}): LobbySlot {
   const type: LobbySlotType =
     typeof overrides.type === 'string' && VALID_SLOT_TYPES.has(overrides.type)
@@ -659,6 +780,8 @@ function makeDefaultSlot(slotIndex: number, overrides: LobbySlotInput = {}): Lob
         : type === 'closed'
           ? 'Closed'
           : 'Open Slot';
+  const siegeRole: SiegeRole | undefined =
+    overrides.siegeRole === 'defender' || overrides.siegeRole === 'attacker' ? overrides.siegeRole : undefined;
   return {
     slotIndex,
     type,
@@ -666,6 +789,7 @@ function makeDefaultSlot(slotIndex: number, overrides: LobbySlotInput = {}): Lob
     name: sanitizeName(overrides.name, defaultName),
     faction: normalizeFaction(overrides.faction, DEFAULT_SLOT_FACTIONS[slotIndex % DEFAULT_SLOT_FACTIONS.length]),
     allianceTeam: normalizeAllianceTeam(overrides.allianceTeam, slotIndex + 1),
+    ...(siegeRole ? { siegeRole } : {}),
     aiDifficulty: normalizeDifficulty(overrides.aiDifficulty ?? overrides.difficulty, 'normal'),
     ready: type === 'human' ? Boolean(overrides.ready ?? slotIndex === 0) : true,
     colorIndex: Number.isInteger(overrides.colorIndex) ? (overrides.colorIndex as number) : slotIndex,
@@ -1203,6 +1327,8 @@ export class NetSession {
     const mapId = initial.mapId || initial.map || (procedural.enabled ? 'procedural' : 'rustbasin');
     const gameMode = normalizeGameModeId(initial.gameMode);
     const siegeConfig = gameMode === 'siege_protocol' ? normalizeSiegeConfig(initial.siegeConfig) : null;
+    const monolithSiegeConfig =
+      gameMode === 'monolith_siege' ? normalizeMonolithSiegeConfig(initial.monolithSiegeConfig) : null;
     const superweaponConfig =
       gameMode === 'superweapon_race' ? normalizeSuperweaponRaceConfig(initial.superweaponConfig) : null;
     const nomadicConfig = gameMode === 'nomadic_mcv' ? normalizeNomadicConfig(initial.nomadicConfig) : null;
@@ -1253,6 +1379,10 @@ export class NetSession {
       }
     }
 
+    if (gameMode === 'monolith_siege') {
+      normalizeMonolithSlotRoles(slots);
+    }
+
     return {
       mapgenVersion: this.mapgenVersion,
       roomCode: this.roomCode,
@@ -1262,6 +1392,7 @@ export class NetSession {
       startingCredits: Number(initial.startingCredits) || 3000,
       gameMode,
       siegeConfig,
+      monolithSiegeConfig,
       superweaponConfig,
       nomadicConfig,
       isSpectatorHost: spectatorHost,
@@ -1368,8 +1499,10 @@ export class NetSession {
     if (
       patch.gameMode !== undefined ||
       patch.siegeConfig !== undefined ||
+      patch.monolithSiegeConfig !== undefined ||
       patch.superweaponConfig !== undefined ||
-      patch.nomadicConfig !== undefined
+      patch.nomadicConfig !== undefined ||
+      patch.swapMonolithSides !== undefined
     ) {
       const prevMode = normalizeGameModeId(this.lobbyState.gameMode);
       const nextMode = patch.gameMode !== undefined ? normalizeGameModeId(patch.gameMode) : prevMode;
@@ -1379,19 +1512,37 @@ export class NetSession {
           ...(this.lobbyState.siegeConfig || {}),
           ...(patch.siegeConfig && typeof patch.siegeConfig === 'object' ? patch.siegeConfig : {}),
         });
+        this.lobbyState.monolithSiegeConfig = null;
         this.lobbyState.superweaponConfig = null;
         this.lobbyState.nomadicConfig = null;
         if (prevMode !== 'siege_protocol') {
           for (const s of this.lobbyState.slots) {
             s.allianceTeam = 1;
+            delete s.siegeRole;
           }
         }
       } else {
         this.lobbyState.siegeConfig = null;
-        if (prevMode === 'siege_protocol') {
+        if (prevMode === 'siege_protocol' || (prevMode === 'monolith_siege' && nextMode !== 'monolith_siege')) {
           for (const s of this.lobbyState.slots) {
             s.allianceTeam = s.slotIndex + 1;
+            delete s.siegeRole;
           }
+        }
+        if (nextMode === 'monolith_siege') {
+          this.lobbyState.monolithSiegeConfig = normalizeMonolithSiegeConfig({
+            ...(this.lobbyState.monolithSiegeConfig || {}),
+            ...(patch.monolithSiegeConfig && typeof patch.monolithSiegeConfig === 'object'
+              ? patch.monolithSiegeConfig
+              : {}),
+          });
+          if (patch.swapMonolithSides) {
+            swapMonolithSlotRoles(this.lobbyState.slots);
+          } else {
+            normalizeMonolithSlotRoles(this.lobbyState.slots);
+          }
+        } else {
+          this.lobbyState.monolithSiegeConfig = null;
         }
         if (nextMode === 'superweapon_race') {
           this.lobbyState.superweaponConfig = normalizeSuperweaponRaceConfig({
@@ -1416,6 +1567,9 @@ export class NetSession {
     if (patch.playerCount !== undefined) {
       const targetCount = Math.max(2, Math.min(MAX_PLAYERS, Math.floor(Number(patch.playerCount))));
       this._resizeLobbySlots(targetCount);
+      if (this.lobbyState.gameMode === 'monolith_siege') {
+        normalizeMonolithSlotRoles(this.lobbyState.slots);
+      }
     }
 
     this._broadcastLobbyState();
@@ -1487,7 +1641,13 @@ export class NetSession {
     if (patch.faction !== undefined) {
       slot.faction = normalizeFaction(patch.faction, slot.faction);
     }
-    if (patch.allianceTeam !== undefined) {
+    if (this.lobbyState.gameMode === 'monolith_siege') {
+      if (patch.siegeRole === 'defender' || patch.siegeRole === 'attacker') {
+        setMonolithSlotRole(this.lobbyState.slots, slotIndex, patch.siegeRole);
+      } else if (patch.type !== undefined) {
+        normalizeMonolithSlotRoles(this.lobbyState.slots);
+      }
+    } else if (patch.allianceTeam !== undefined) {
       slot.allianceTeam = normalizeAllianceTeam(patch.allianceTeam, slot.allianceTeam);
     }
     if (patch.aiDifficulty !== undefined || patch.difficulty !== undefined) {
@@ -1512,7 +1672,7 @@ export class NetSession {
   /**
    * Local player (Host or Guest) updates their own callsign / faction / allianceTeam / ready toggle.
    */
-  updateMySlot({ faction, allianceTeam, ready, name }: MySlotPatch = {}): boolean {
+  updateMySlot({ faction, allianceTeam, siegeRole, ready, name }: MySlotPatch = {}): boolean {
     if (name !== undefined) {
       this.callsign = sanitizeName(name, this.callsign || 'Commander');
     }
@@ -1527,6 +1687,7 @@ export class NetSession {
       return this.updateHostSlot(0, {
         faction,
         allianceTeam,
+        siegeRole,
         ready,
         name: name !== undefined ? this.callsign : undefined,
       });
@@ -1535,6 +1696,7 @@ export class NetSession {
       const msg: Record<string, unknown> = { t: 'slot_update' };
       if (faction !== undefined) msg.faction = normalizeFaction(faction, 'ironbloom');
       if (allianceTeam !== undefined) msg.allianceTeam = normalizeAllianceTeam(allianceTeam, 1);
+      if (siegeRole === 'defender' || siegeRole === 'attacker') msg.siegeRole = siegeRole;
       if (ready !== undefined) msg.ready = Boolean(ready);
       if (name !== undefined) msg.name = this.callsign;
       return this.room.sendToHost(msg);
@@ -1680,6 +1842,15 @@ export class NetSession {
             ...(baseConfig.siegeConfig && typeof baseConfig.siegeConfig === 'object' ? baseConfig.siegeConfig : {}),
           })
         : null;
+    const monolithSiegeConfig =
+      gameMode === 'monolith_siege'
+        ? normalizeMonolithSiegeConfig({
+            ...(this.lobbyState.monolithSiegeConfig || {}),
+            ...(baseConfig.monolithSiegeConfig && typeof baseConfig.monolithSiegeConfig === 'object'
+              ? baseConfig.monolithSiegeConfig
+              : {}),
+          })
+        : null;
     const superweaponConfig =
       gameMode === 'superweapon_race'
         ? normalizeSuperweaponRaceConfig({
@@ -1721,6 +1892,9 @@ export class NetSession {
     this._peerToSlot.clear();
 
     const sourceSlots = this.lobbyState.slots;
+    if (gameMode === 'monolith_siege') {
+      normalizeMonolithSlotRoles(sourceSlots);
+    }
     for (let i = 0; i < sourceSlots.length; i++) {
       const s = sourceSlots[i];
       if (s.type === 'closed') continue;
@@ -1730,8 +1904,18 @@ export class NetSession {
       const faction = resolveConcreteFaction(s.faction, mapSeed + teamIdx * 37);
       const aiDifficulty = normalizeDifficulty(s.aiDifficulty, 'normal');
       const isDirectorSlot = Boolean((s as LobbySlot & { isWaveDirector?: boolean }).isWaveDirector);
+      const siegeRole: SiegeRole | undefined =
+        gameMode === 'monolith_siege' ? (s.siegeRole === 'defender' ? 'defender' : 'attacker') : undefined;
       const allianceTeam =
-        gameMode === 'siege_protocol' ? (isDirectorSlot ? 99 : 1) : normalizeAllianceTeam(s.allianceTeam, teamIdx + 1);
+        gameMode === 'siege_protocol'
+          ? isDirectorSlot
+            ? 99
+            : 1
+          : gameMode === 'monolith_siege'
+            ? siegeRole === 'defender'
+              ? 1
+              : 2
+            : normalizeAllianceTeam(s.allianceTeam, teamIdx + 1);
       const name = effectiveType === 'human' ? s.name : `AI Commander ${teamIdx + 1}`;
 
       const resolvedSlot: ResolvedMatchSlot = {
@@ -1744,6 +1928,7 @@ export class NetSession {
         difficulty: aiDifficulty,
         aiDifficulty,
         allianceTeam,
+        ...(siegeRole ? { siegeRole } : {}),
         colorIndex: Number.isInteger(s.colorIndex) ? s.colorIndex : teamIdx,
       };
       activeSlots.push(resolvedSlot);
@@ -1755,6 +1940,7 @@ export class NetSession {
         name,
         faction,
         allianceTeam,
+        ...(siegeRole ? { siegeRole } : {}),
         aiDifficulty,
       };
       if (resolvedSlot.peerId) {
@@ -1772,6 +1958,7 @@ export class NetSession {
       map: mapId,
       gameMode,
       siegeConfig,
+      monolithSiegeConfig,
       superweaponConfig,
       nomadicConfig,
       procedural: makeDefaultProcedural({
@@ -1801,6 +1988,7 @@ export class NetSession {
       name: s.name,
       faction: s.faction,
       allianceTeam: s.allianceTeam,
+      ...(s.siegeRole ? { siegeRole: s.siegeRole } : {}),
       aiDifficulty: s.aiDifficulty,
       ready: true,
       colorIndex: s.colorIndex,
@@ -2623,7 +2811,11 @@ export class NetSession {
     if (msg.faction !== undefined) {
       slot.faction = normalizeFaction(msg.faction, slot.faction);
     }
-    if (msg.allianceTeam !== undefined) {
+    if (this.lobbyState.gameMode === 'monolith_siege') {
+      if (msg.siegeRole === 'defender' || msg.siegeRole === 'attacker') {
+        setMonolithSlotRole(this.lobbyState.slots, slotIndex, msg.siegeRole);
+      }
+    } else if (msg.allianceTeam !== undefined) {
       slot.allianceTeam = normalizeAllianceTeam(msg.allianceTeam, slot.allianceTeam);
     }
     if (msg.ready !== undefined) {
@@ -2730,6 +2922,13 @@ export class NetSession {
         this.lobbyState.gameMode = normalizeGameModeId(this.lobbyState.gameMode);
         this.lobbyState.siegeConfig =
           this.lobbyState.gameMode === 'siege_protocol' ? normalizeSiegeConfig(this.lobbyState.siegeConfig) : null;
+        this.lobbyState.monolithSiegeConfig =
+          this.lobbyState.gameMode === 'monolith_siege'
+            ? normalizeMonolithSiegeConfig(this.lobbyState.monolithSiegeConfig)
+            : null;
+        if (this.lobbyState.gameMode === 'monolith_siege' && Array.isArray(this.lobbyState.slots)) {
+          normalizeMonolithSlotRoles(this.lobbyState.slots);
+        }
         this.lobbyState.superweaponConfig =
           this.lobbyState.gameMode === 'superweapon_race'
             ? normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig)
@@ -2770,6 +2969,10 @@ export class NetSession {
           incomingCfg.gameMode = normalizeGameModeId(incomingCfg.gameMode);
           incomingCfg.siegeConfig =
             incomingCfg.gameMode === 'siege_protocol' ? normalizeSiegeConfig(incomingCfg.siegeConfig) : null;
+          incomingCfg.monolithSiegeConfig =
+            incomingCfg.gameMode === 'monolith_siege'
+              ? normalizeMonolithSiegeConfig(incomingCfg.monolithSiegeConfig)
+              : null;
           incomingCfg.superweaponConfig =
             incomingCfg.gameMode === 'superweapon_race'
               ? normalizeSuperweaponRaceConfig(incomingCfg.superweaponConfig)

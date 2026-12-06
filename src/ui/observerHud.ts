@@ -869,11 +869,13 @@ export class ObserverHud {
     const modeTag =
       gm === 'siege_protocol'
         ? 'SIEGE PROTOCOL · '
-        : gm === 'superweapon_race'
-          ? 'DOOMSDAY PROTOCOL · '
-          : gm === 'nomadic_mcv'
-            ? 'NOMADIC PROTOCOL · '
-            : '';
+        : gm === 'monolith_siege'
+          ? 'MONOLITH SIEGE · '
+          : gm === 'superweapon_race'
+            ? 'DOOMSDAY PROTOCOL · '
+            : gm === 'nomadic_mcv'
+              ? 'NOMADIC PROTOCOL · '
+              : '';
     meta.textContent = `${modeTag}MAP: ${String(replay.header?.mapId || '').toUpperCase()} · DURATION: ${formatMatchTime(durSec)} · ${replay.header?.teams?.length || 2} PLAYERS`;
 
     const grid = document.createElement('div');

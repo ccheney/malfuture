@@ -294,6 +294,26 @@ export interface VisibleHostileMcvTransit {
   yardTier: number;
 }
 
+export interface VisibleCitadelPerimeterMarker {
+  id: number;
+  ring: 'outer' | 'inner';
+  type: string;
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  hpPct: number;
+}
+
+export interface VisibleCitadelPerimeterState {
+  visible: boolean;
+  phase: 'intact' | 'outer_bailey' | 'inner_keep' | 'collapsed';
+  center: { x: number; z: number; tx: number; tz: number } | null;
+  outerRadiusWorld: number;
+  innerRadiusWorld: number;
+  markers: VisibleCitadelPerimeterMarker[];
+}
+
 function resolveSimFogGridForTeam(sim: MinimapSimLike, playerTeam: number): Uint8Array | number[] | null {
   if (playerTeam >= 0 && Array.isArray(sim.teamFogs) && sim.teamFogs[playerTeam]?.grid instanceof Uint8Array) {
     return sim.teamFogs[playerTeam].grid;
@@ -407,6 +427,101 @@ export function getVisibleHostileMcvTransits(
     });
   }
   return out;
+}
+
+/**
+ * Returns visible Citadel perimeter markers & ring bounds for Monolith Siege minimap rendering (#198).
+ * Strictly FoW-gated: Attackers only see Citadel center/structures once their tiles are explored.
+ */
+export function getVisibleCitadelPerimeterMarkers(
+  sim: MinimapSimLike | null | undefined,
+  playerTeam = 0,
+  ignoreFog = false
+): VisibleCitadelPerimeterState {
+  const empty: VisibleCitadelPerimeterState = {
+    visible: false,
+    phase: 'intact',
+    center: null,
+    outerRadiusWorld: 44,
+    innerRadiusWorld: 22,
+    markers: [],
+  };
+  const simAny = sim as Record<string, any> | null | undefined;
+  const ms = simAny?.monolithSiege as
+    | {
+        active?: boolean;
+        getState?: () => {
+          citadelCenter?: { tx: number; tz: number; x: number; z: number } | null;
+          outerBaileyBuildingIds?: number[];
+          innerKeepBuildingIds?: number[];
+          integrity?: { phase?: 'intact' | 'outer_bailey' | 'inner_keep' | 'collapsed' };
+        };
+        citadelCenter?: { tx: number; tz: number; x: number; z: number } | null;
+      }
+    | null
+    | undefined;
+  if (!sim || (sim.gameMode !== 'monolith_siege' && !ms?.active)) return empty;
+
+  const msState = typeof ms?.getState === 'function' ? ms.getState() : null;
+  const cc = msState?.citadelCenter ?? ms?.citadelCenter ?? null;
+  const phase = msState?.integrity?.phase ?? 'intact';
+
+  const isObserver = playerTeam < 0;
+  const teamRole = !isObserver ? (sim.teams?.[playerTeam] as { siegeRole?: string } | undefined)?.siegeRole : undefined;
+  const fullIntel = Boolean(ignoreFog || isObserver || teamRole === 'defender');
+  const fog = fullIntel ? null : resolveSimFogGridForTeam(sim, playerTeam);
+
+  const outerIds = new Set<number>(
+    Array.isArray(msState?.outerBaileyBuildingIds) ? msState.outerBaileyBuildingIds : []
+  );
+  const innerIds = new Set<number>(Array.isArray(msState?.innerKeepBuildingIds) ? msState.innerKeepBuildingIds : []);
+
+  const markers: VisibleCitadelPerimeterMarker[] = [];
+  const buildings = (sim.buildings || []) as Array<Record<string, any>>;
+  let maxOuterDist = 0;
+  let maxInnerDist = 0;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b || b.dead || !(b.hp > 0)) continue;
+    const isOuter = outerIds.has(b.id);
+    const isInner = innerIds.has(b.id);
+    if (!isOuter && !isInner) continue;
+    const wx = Number.isFinite(b.x) ? b.x : (Number(b.tx || 0) + Number(b.w || 1) * 0.5) * TILE_SIZE;
+    const wz = Number.isFinite(b.z) ? b.z : (Number(b.tz || 0) + Number(b.h || 1) * 0.5) * TILE_SIZE;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    if (!fullIntel && !isTileExploredInFog(fog, tx, tz)) continue;
+    if (cc) {
+      const dist = Math.hypot(wx - cc.x, wz - cc.z);
+      if (isOuter && dist > maxOuterDist) maxOuterDist = dist;
+      if (isInner && dist > maxInnerDist) maxInnerDist = dist;
+    }
+    const maxHp = Math.max(1, Number(b.maxHp) || 1);
+    markers.push({
+      id: Number(b.id),
+      ring: isInner ? 'inner' : 'outer',
+      type: String(b.type || 'wall'),
+      x: wx,
+      z: wz,
+      tx,
+      tz,
+      hpPct: clamp(Number(b.hp) / maxHp, 0, 1),
+    });
+  }
+
+  const centerExplored = Boolean(cc && (fullIntel || isTileExploredInFog(fog, cc.tx, cc.tz) || markers.length > 0));
+  if (!centerExplored && markers.length === 0) {
+    return empty;
+  }
+
+  return {
+    visible: true,
+    phase,
+    center: centerExplored && cc ? { ...cc } : null,
+    outerRadiusWorld: maxOuterDist > 0 ? clamp(maxOuterDist, 24, 120) : 44,
+    innerRadiusWorld: maxInnerDist > 0 ? clamp(maxInnerDist, 14, 72) : 22,
+    markers,
+  };
 }
 
 export class MinimapController {
@@ -1415,6 +1530,9 @@ export class MinimapController {
 
     // Nomadic Protocol Oasis Bloom Beacons & Strictly FoW-Gated Hostile MCV Transit Pings (#203)
     this._drawNomadicBeacons(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
+
+    // Monolith Siege Citadel Perimeter Markers & Breach Ring (#198, strictly FoW-gated)
+    this._drawCitadelPerimeter(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
 
     // Electromagnetic Scanline / Static Interference during Ion Storm
     if (sim.disasters?.ionStormActive || sim.disasterSystem?.ionStormActive || sim.ionStormActive) {
@@ -2538,6 +2656,71 @@ export class MinimapController {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Renders Monolith Siege Citadel perimeter rings & key outer/inner markers (#198, strictly FoW-gated).
+   */
+  _drawCitadelPerimeter(
+    ctx: CanvasRenderingContext2D,
+    sim: MinimapSimLike,
+    playerTeam: number,
+    ignoreFog: boolean,
+    W: number,
+    H: number,
+    timeSec: number
+  ): void {
+    const state = getVisibleCitadelPerimeterMarkers(sim, playerTeam, ignoreFog);
+    if (!state.visible) return;
+
+    const reducedMotion = isReducedMotionPreferred();
+    const ringCol =
+      state.phase === 'collapsed'
+        ? '#ff4757'
+        : state.phase === 'inner_keep'
+          ? '#ff6b4a'
+          : state.phase === 'outer_bailey'
+            ? '#f5b93b'
+            : '#2cf6ff';
+
+    if (state.center) {
+      const cx = (state.center.x / WORLD_SIZE) * W;
+      const cy = (state.center.z / WORLD_SIZE) * H;
+      const outerR = Math.max(8, (state.outerRadiusWorld / WORLD_SIZE) * W);
+      const innerR = Math.max(4, (state.innerRadiusWorld / WORLD_SIZE) * W);
+      const pulse = reducedMotion ? 0.65 : 0.55 + 0.35 * Math.sin(timeSec * 3.2);
+
+      ctx.save();
+      ctx.strokeStyle = ringCol;
+      ctx.globalAlpha = state.phase === 'intact' ? 0.65 : 0.45 + pulse * 0.45;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 2.5]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (let i = 0; i < state.markers.length; i++) {
+      const m = state.markers[i];
+      if (m.type === 'wall' && i % 2 === 1) continue;
+      const px = (m.x / WORLD_SIZE) * W;
+      const py = (m.z / WORLD_SIZE) * H;
+      const isStrong = m.type === 'gate' || m.type === 'wallturret' || m.type === 'turret' || m.type === 'yard';
+      ctx.save();
+      ctx.fillStyle = m.ring === 'inner' ? '#2cf6ff' : ringCol;
+      ctx.globalAlpha = isStrong ? 0.92 : 0.62;
+      const sz = isStrong ? 2.6 : 1.6;
+      ctx.fillRect(px - sz * 0.5, py - sz * 0.5, sz, sz);
       ctx.restore();
     }
   }

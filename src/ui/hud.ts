@@ -66,15 +66,18 @@ import {
 } from './popoverHelpers.js';
 import type {
   BuildingDef,
+  CitadelBreachPhase,
   DoomsdayAnnouncement,
   DoomsdayTelemetryState,
   DoomsdayTelemetryStrike,
   FactionId,
   HudCallbacks,
+  MonolithSiegeState,
   NomadicConfig,
   NomadicOasisEntry,
   PowerDef,
   ResearchDef,
+  SiegeRole,
   SimulationLike,
   UnitDef,
   WavePhase,
@@ -1110,6 +1113,144 @@ export function getNomadicCaravanViewState(
   };
 }
 
+export type MonolithPhaseBadgeLabel = 'HOLDOUT' | 'OUTER BAILEY' | 'INNER KEEP' | 'BREACHED' | 'RELIEF';
+
+export interface MonolithSiegeViewState {
+  visible: boolean;
+  role: SiegeRole | 'observer';
+  roleText: 'DEFENDER' | 'ATTACKER' | 'OBSERVER';
+  phase: CitadelBreachPhase;
+  phaseKey: CitadelBreachPhase | 'relief';
+  phaseText: MonolithPhaseBadgeLabel;
+  clockRemainingSec: number;
+  siegeDurationSec: number;
+  timerText: string;
+  clockFillPct: number;
+  outerPct: number;
+  outerText: string;
+  keepPct: number;
+  keepText: string;
+  totalPct: number;
+  citadelRevealed: boolean;
+  targetX: number | null;
+  targetZ: number | null;
+}
+
+/**
+ * Computes presentation state for the Monolith Siege Topbar Siege Clock & Citadel Integrity Pill (#198).
+ * Strictly enforces Fog of War on camera-jump coordinates (`targetX` / `targetZ`) for Attackers.
+ */
+export function getMonolithSiegeViewState(
+  sim: HudSimLike | null | undefined,
+  playerTeam = 0,
+  ignoreFog = false
+): MonolithSiegeViewState {
+  const empty: MonolithSiegeViewState = {
+    visible: false,
+    role: 'defender',
+    roleText: 'DEFENDER',
+    phase: 'intact',
+    phaseKey: 'intact',
+    phaseText: 'HOLDOUT',
+    clockRemainingSec: 0,
+    siegeDurationSec: 1200,
+    timerText: '20:00',
+    clockFillPct: 100,
+    outerPct: 100,
+    outerText: '100%',
+    keepPct: 100,
+    keepText: '100%',
+    totalPct: 100,
+    citadelRevealed: false,
+    targetX: null,
+    targetZ: null,
+  };
+  const simAny = sim as Record<string, any> | null | undefined;
+  const ms = simAny?.monolithSiege as
+    | {
+        active?: boolean;
+        getState?: () => MonolithSiegeState;
+        clockRemainingSec?: number;
+        siegeDurationSec?: number;
+        reliefArrived?: boolean;
+        citadelCenter?: { tx: number; tz: number; x: number; z: number } | null;
+        computeIntegrity?: () => MonolithSiegeState['integrity'];
+      }
+    | null
+    | undefined;
+  if (!sim || (sim.gameMode !== 'monolith_siege' && !ms?.active)) {
+    return empty;
+  }
+
+  const msState: Partial<MonolithSiegeState> | null =
+    typeof ms?.getState === 'function' ? ms.getState() : (ms as Partial<MonolithSiegeState> | null);
+  const integrity = msState?.integrity || (typeof ms?.computeIntegrity === 'function' ? ms.computeIntegrity() : null);
+
+  const isObserver = playerTeam < 0;
+  const teamRoleRaw = !isObserver
+    ? (sim.teams?.[playerTeam] as { siegeRole?: SiegeRole } | undefined)?.siegeRole
+    : undefined;
+  const role: SiegeRole | 'observer' = isObserver ? 'observer' : teamRoleRaw === 'attacker' ? 'attacker' : 'defender';
+  const roleText: 'DEFENDER' | 'ATTACKER' | 'OBSERVER' =
+    role === 'observer' ? 'OBSERVER' : role === 'attacker' ? 'ATTACKER' : 'DEFENDER';
+
+  const siegeDurationSec = Math.max(60, Number(msState?.siegeDurationSec ?? ms?.siegeDurationSec) || 1200);
+  const clockRemainingSec = Math.max(
+    0,
+    Number(msState?.clockRemainingSec ?? ms?.clockRemainingSec ?? siegeDurationSec)
+  );
+  const reliefArrived = Boolean(msState?.reliefArrived ?? ms?.reliefArrived) || clockRemainingSec <= 0;
+  const phase: CitadelBreachPhase = integrity?.phase || 'intact';
+  const phaseKey: CitadelBreachPhase | 'relief' = reliefArrived ? 'relief' : phase;
+  const phaseText: MonolithPhaseBadgeLabel = reliefArrived
+    ? 'RELIEF'
+    : phase === 'collapsed'
+      ? 'BREACHED'
+      : phase === 'inner_keep'
+        ? 'INNER KEEP'
+        : phase === 'outer_bailey'
+          ? 'OUTER BAILEY'
+          : 'HOLDOUT';
+
+  const clockFillPct = clamp(Math.round((clockRemainingSec / siegeDurationSec) * 100), 0, 100);
+  const outerPct = clamp(Math.round((integrity?.outerBaileyPct ?? 1) * 100), 0, 100);
+  const keepPct = clamp(Math.round((integrity?.innerKeepPct ?? 1) * 100), 0, 100);
+  const totalPct = clamp(Math.round((integrity?.totalPct ?? 1) * 100), 0, 100);
+
+  const cc = msState?.citadelCenter ?? ms?.citadelCenter ?? null;
+  let citadelRevealed = Boolean(ignoreFog || isObserver || role === 'defender');
+  if (!citadelRevealed && cc) {
+    const teamFog = (simAny?.teamFogs?.[playerTeam]?.grid ||
+      (simAny?.fog as { grid?: Uint8Array } | undefined)?.grid) as Uint8Array | undefined;
+    if (teamFog && teamFog.length >= MAP_SIZE * MAP_SIZE) {
+      const tx = clamp(Math.floor(cc.tx), 0, MAP_SIZE - 1);
+      const tz = clamp(Math.floor(cc.tz), 0, MAP_SIZE - 1);
+      citadelRevealed = (teamFog[tz * MAP_SIZE + tx] ?? 0) >= 1;
+    }
+  }
+
+  return {
+    visible: true,
+    role,
+    roleText,
+    phase,
+    phaseKey,
+    phaseText,
+    clockRemainingSec,
+    siegeDurationSec,
+    timerText: formatWaveTimerMmSs(clockRemainingSec),
+    clockFillPct,
+    outerPct,
+    outerText: `${outerPct}%`,
+    keepPct,
+    keepText: `${keepPct}%`,
+    totalPct,
+    citadelRevealed,
+    targetX: citadelRevealed && cc && Number.isFinite(cc.x) ? cc.x : null,
+    targetZ: citadelRevealed && cc && Number.isFinite(cc.z) ? cc.z : null,
+  };
+}
+
 export interface DoomsdayCueHooks {
   onToast?: (title: string, detail: string, tone: string, durationMs: number, opts: AlertToastOptions) => void;
   onHoloComms?: (opts: {
@@ -2032,6 +2173,19 @@ export class HUDController {
   nomadicReserveTextEl: HTMLElement | null;
   _nomadicLocalPeakByAnchor: Map<string, number> = new Map();
   _nomadicLastView: NomadicCaravanViewState | null = null;
+  monolithPillEl: HTMLElement | null;
+  monolithRoleBadgeEl: HTMLElement | null;
+  monolithPhaseBadgeEl: HTMLElement | null;
+  monolithClockTimerEl: HTMLElement | null;
+  monolithClockProgressEl: HTMLElement | null;
+  monolithClockFillEl: HTMLElement | null;
+  monolithOuterBarEl: HTMLElement | null;
+  monolithOuterFillEl: HTMLElement | null;
+  monolithOuterTextEl: HTMLElement | null;
+  monolithKeepBarEl: HTMLElement | null;
+  monolithKeepFillEl: HTMLElement | null;
+  monolithKeepTextEl: HTMLElement | null;
+  _monolithLastView: MonolithSiegeViewState | null = null;
   btnTech: HTMLButtonElement | null;
   btnSpeed: HTMLButtonElement | null;
   btnPause: HTMLButtonElement | null;
@@ -2277,6 +2431,19 @@ export class HUDController {
     this.nomadicReserveTextEl = document.getElementById('nomadic-reserve-text');
     this._nomadicLocalPeakByAnchor = new Map();
     this._nomadicLastView = null;
+    this.monolithPillEl = document.getElementById('monolith-siege-pill');
+    this.monolithRoleBadgeEl = document.getElementById('monolith-role-badge');
+    this.monolithPhaseBadgeEl = document.getElementById('monolith-phase-badge');
+    this.monolithClockTimerEl = document.getElementById('monolith-clock-timer');
+    this.monolithClockProgressEl = document.getElementById('monolith-clock-progress');
+    this.monolithClockFillEl = document.getElementById('monolith-clock-fill');
+    this.monolithOuterBarEl = document.getElementById('monolith-outer-bar');
+    this.monolithOuterFillEl = document.getElementById('monolith-outer-fill');
+    this.monolithOuterTextEl = document.getElementById('monolith-outer-text');
+    this.monolithKeepBarEl = document.getElementById('monolith-keep-bar');
+    this.monolithKeepFillEl = document.getElementById('monolith-keep-fill');
+    this.monolithKeepTextEl = document.getElementById('monolith-keep-text');
+    this._monolithLastView = null;
     this.btnTech = document.getElementById('btn-tech') as HTMLButtonElement | null;
     this.btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement | null;
     this.btnPause = document.getElementById('btn-pause') as HTMLButtonElement | null;
@@ -3124,6 +3291,9 @@ export class HUDController {
     });
     this.nomadicPillEl?.addEventListener('click', () => {
       this.handleNomadicPillJump();
+    });
+    this.monolithPillEl?.addEventListener('click', () => {
+      this.handleMonolithPillJump();
     });
 
     this.btnPowerEmp?.addEventListener('click', () => this._handlePowerClick('emp_shockwave', this.btnPowerEmp));
@@ -4663,6 +4833,63 @@ export class HUDController {
     this._updateWaveTracker(sim, uiState);
     this._updateDoomsdayStack(sim, uiState);
     this._updateNomadicCaravanHud(sim, uiState);
+    this._updateMonolithSiegeHud(sim, uiState);
+  }
+
+  handleMonolithPillJump(): boolean {
+    const view = this._monolithLastView;
+    if (!view || !view.visible || !view.citadelRevealed || view.targetX === null || view.targetZ === null) {
+      return false;
+    }
+    this.cb.onUiClick?.();
+    this.cb.onJumpToTarget?.({ x: view.targetX, z: view.targetZ });
+    return true;
+  }
+
+  _updateMonolithSiegeHud(sim: HudSimLike, uiState: Record<string, any> = {}): void {
+    const pill = this.monolithPillEl;
+    if (!pill) return;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
+    const view = getMonolithSiegeViewState(sim, playerTeam, ignoreFog);
+    this._monolithLastView = view;
+    this._setHidden('monolithPillHidden', pill, !view.visible);
+    if (!view.visible) return;
+
+    const stateSig = `${view.phaseKey}|${view.role}|${view.citadelRevealed ? 1 : 0}`;
+    if (this._domCache.monolithStateKey !== stateSig) {
+      this._domCache.monolithStateKey = stateSig;
+      if (pill.dataset) {
+        pill.dataset.phase = view.phaseKey;
+        pill.dataset.role = view.role;
+        pill.dataset.revealed = view.citadelRevealed ? 'true' : 'false';
+      }
+      if (this.monolithPhaseBadgeEl?.dataset) {
+        this.monolithPhaseBadgeEl.dataset.phase = view.phaseKey;
+      }
+    }
+
+    this._setText('monolithRole', this.monolithRoleBadgeEl, view.roleText);
+    this._setText('monolithPhase', this.monolithPhaseBadgeEl, view.phaseText);
+    this._setText('monolithClock', this.monolithClockTimerEl, view.timerText);
+    this._setText('monolithOuterText', this.monolithOuterTextEl, view.outerText);
+    this._setText('monolithKeepText', this.monolithKeepTextEl, view.keepText);
+
+    if (this._domCache.monolithClockPct !== view.clockFillPct) {
+      this._domCache.monolithClockPct = view.clockFillPct;
+      if (this.monolithClockFillEl?.style) this.monolithClockFillEl.style.width = `${view.clockFillPct}%`;
+      this.monolithClockProgressEl?.setAttribute?.('aria-valuenow', String(view.clockFillPct));
+    }
+    if (this._domCache.monolithOuterPct !== view.outerPct) {
+      this._domCache.monolithOuterPct = view.outerPct;
+      if (this.monolithOuterFillEl?.style) this.monolithOuterFillEl.style.width = `${view.outerPct}%`;
+      this.monolithOuterBarEl?.setAttribute?.('aria-valuenow', String(view.outerPct));
+    }
+    if (this._domCache.monolithKeepPct !== view.keepPct) {
+      this._domCache.monolithKeepPct = view.keepPct;
+      if (this.monolithKeepFillEl?.style) this.monolithKeepFillEl.style.width = `${view.keepPct}%`;
+      this.monolithKeepBarEl?.setAttribute?.('aria-valuenow', String(view.keepPct));
+    }
   }
 
   handleNomadicPillJump(): boolean {
