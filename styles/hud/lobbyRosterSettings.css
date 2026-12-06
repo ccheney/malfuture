@@ -2147,9 +2147,13 @@
 
 @media (max-width: 1360px) {
   .fs-col-commanders .lobby-slot-row.fc-rr {
-    grid-template-columns: 3px 20px minmax(0, 1fr) 140px 88px 94px;
-    gap: 6px;
+    grid-template-columns: 3px 18px minmax(0, 1fr) 138px 114px 102px;
+    gap: 5px;
     padding-right: 8px;
+  }
+
+  .fs-col-commanders .fc-stp-btn {
+    width: 18px;
   }
 }
 
