@@ -100,6 +100,7 @@ export const productionMethods = {
   getProductionFailureReason(this: Simulation, team: number, category: string, type: string): CommandFailure | null {
     const ts = this.teams[team];
     if (!ts) return { code: 'REJECTED' };
+    if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
 
     if (category === 'building') {
       const def = BUILDINGS[type];
@@ -158,6 +159,7 @@ export const productionMethods = {
     const ts = this.teams[team];
     const def = BUILDINGS[type];
     if (!ts) return { code: 'REJECTED' };
+    if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
     if (!def || !def.buildable) return { code: 'UNKNOWN_TYPE' };
     if (ts.readyBuilding === type) return null;
     const capFail =
@@ -176,6 +178,7 @@ export const productionMethods = {
 
   queueProduction(this: Simulation, team: number, category: string, type: string): boolean {
     if (!this.canQueueProduction(team, category, type)) {
+      if (this.tacticalGauntlet?.active) return false;
       const tsCheck = this.teams[team];
       const defCheck = category === 'building' ? BUILDINGS[type] : UNITS[type];
       if (tsCheck && defCheck && team === (this.localTeam ?? 0) && this.hasPrereqs(team, defCheck.prereq)) {

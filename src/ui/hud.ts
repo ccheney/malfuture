@@ -4320,6 +4320,7 @@ export class HUDController {
             BLOCKED_ENTITY: 'BLOCKED · OBSTRUCTED',
             BUILDING_CAP: 'BLOCKED · STRUCTURE CAP',
             YARD_CAP: 'BLOCKED · MAX YARDS',
+            ZERO_BASE_MODE: 'BLOCKED · NO BASE',
           };
           blockedShortLabel = SHORT_TAG[reason] || 'BLOCKED · INVALID';
         }

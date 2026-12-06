@@ -616,6 +616,7 @@ export const commandsMethods = {
   },
 
   startPackYard(this: Simulation, team: number, buildingId: number): boolean {
+    if (this.tacticalGauntlet?.active) return false;
     const cand = this.buildingById.get(buildingId);
     const b = cand && cand.team === team && cand.type === 'yard' && cand.hp > 0 ? cand : undefined;
     if (!b || (b.buildProgress ?? 1.0) < 1.0) return false;
@@ -707,6 +708,7 @@ export const commandsMethods = {
   },
 
   deployMcv(this: Simulation, team: number, unitId: number): SimBuildingState | null {
+    if (this.tacticalGauntlet?.active) return null;
     const uIdx = this.units.findIndex(
       (u) => u && u.id === unitId && u.team === team && u.hp > 0 && (u.type === 'mcv' || UNITS[u.type]?.isMcv)
     );

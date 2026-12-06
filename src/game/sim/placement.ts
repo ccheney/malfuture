@@ -322,10 +322,11 @@ export const placementMethods = {
     type: string,
     tx: number,
     tz: number,
-    options: { ignoreInfluence?: boolean } = {}
+    options: { ignoreInfluence?: boolean; free?: boolean } = {}
   ): PlacementFailureReason | null {
     const def = BUILDINGS[type];
     if (!def) return 'BLOCKED_TERRAIN';
+    if (this.tacticalGauntlet?.active && !options.free) return 'ZERO_BASE_MODE';
     if (!Number.isInteger(tx) || !Number.isInteger(tz)) return 'BLOCKED_TERRAIN';
     if (!this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) {
       return 'BLOCKED_TERRAIN';
@@ -485,7 +486,7 @@ export const placementMethods = {
     type: string,
     tx: number,
     tz: number,
-    options: { ignoreInfluence?: boolean } = {}
+    options: { ignoreInfluence?: boolean; free?: boolean } = {}
   ): boolean {
     return this.getPlacementFailureReason(team, type, tx, tz, options) === null;
   },
@@ -530,6 +531,7 @@ export const placementMethods = {
     const ts = this.teams[team];
     const free = !!options.free;
     if (!free && !def.buildable) return null;
+    if (this.tacticalGauntlet?.active && !free) return null;
     if (!Number.isInteger(tx) || !Number.isInteger(tz)) return null;
     const fromReady = !free && ts.readyBuilding === type;
     const fromAIReady = fromReady && Boolean(ts._readyFromAI);
@@ -552,7 +554,7 @@ export const placementMethods = {
       if (!this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) return null;
     } else {
       const hasTeamBuilding = this.buildings.some((b) => b.team === team && b.hp > 0);
-      if (!this.canPlaceBuilding(team, type, tx, tz, { ignoreInfluence: !hasTeamBuilding })) {
+      if (!this.canPlaceBuilding(team, type, tx, tz, { ignoreInfluence: !hasTeamBuilding, free })) {
         return null;
       }
     }

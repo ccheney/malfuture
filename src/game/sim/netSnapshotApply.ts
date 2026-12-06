@@ -10,6 +10,7 @@ import {
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSuperweaponRaceConfig,
+  normalizeGauntletConfig,
   normalizeGameModeId,
   normalizeSiegeConfig,
 } from '../config.js';
@@ -19,6 +20,7 @@ import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import { NomadicSystem } from '../nomadicSystem.js';
 import { SuperweaponModeSystem } from '../superweaponMode.js';
+import { TacticalGauntletSystem } from '../tacticalGauntletSystem.js';
 import type {
   SimActiveSwarm,
   SimBuildingState,
@@ -230,6 +232,23 @@ export const netSnapshotApplyMethods = {
       }
     } else {
       this.doomsday = null;
+    }
+    if (snap.gauntletConfig !== undefined) {
+      this.gauntletConfig = this.gameMode === 'tactical_gauntlet' ? normalizeGauntletConfig(snap.gauntletConfig) : null;
+    } else if (this.gameMode === 'tactical_gauntlet' && !this.gauntletConfig) {
+      this.gauntletConfig = normalizeGauntletConfig(null);
+    } else if (this.gameMode !== 'tactical_gauntlet') {
+      this.gauntletConfig = null;
+    }
+    if (this.gameMode === 'tactical_gauntlet') {
+      if (!this.tacticalGauntlet) {
+        this.tacticalGauntlet = new TacticalGauntletSystem(this, { skipInit: true });
+      }
+      if (snap.tacticalGauntlet) {
+        this.tacticalGauntlet.applyNet(snap.tacticalGauntlet);
+      }
+    } else {
+      this.tacticalGauntlet = null;
     }
 
     // 1. Sync team state & stats

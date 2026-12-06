@@ -210,7 +210,13 @@ export type FactionId = 'ironbloom' | 'glassbone' | 'chitin' | 'aurelia' | 'rust
 
 export type FactionSelectionId = FactionId | 'random';
 
-export type GameModeId = 'skirmish' | 'siege_protocol' | 'monolith_siege' | 'nomadic_mcv' | 'superweapon_race';
+export type GameModeId =
+  | 'skirmish'
+  | 'siege_protocol'
+  | 'monolith_siege'
+  | 'nomadic_mcv'
+  | 'superweapon_race'
+  | 'tactical_gauntlet';
 export type SuperweaponEconomyPace = 'fast' | 'overdrive';
 export type SuperweaponCatalystCap = 1 | 2 | 'unlimited';
 
@@ -371,6 +377,126 @@ export interface NomadicState {
   elapsedSec: number;
   totalRelocations: number;
   teamStats: Record<number, NomadicTeamStats>;
+}
+
+export type GauntletLoadoutId = 'combined_arms' | 'stealth_specops' | 'heavy_breacher';
+export type GauntletObjectivePriority = 'primary' | 'secondary';
+export type GauntletObjectiveKind = 'destroy' | 'capture' | 'reach' | 'blackout';
+export type GauntletMedal = 'gold' | 'silver' | 'bronze';
+
+export interface GauntletObjective {
+  id: string;
+  label: string;
+  priority: GauntletObjectivePriority;
+  kind: GauntletObjectiveKind;
+  completed: boolean;
+  failed?: boolean;
+  current?: number;
+  target?: number;
+  progress?: number;
+  desc?: string;
+  sectorId?: string;
+  x?: number;
+  z?: number;
+  tx?: number;
+  tz?: number;
+  radius?: number;
+  requireAll?: boolean;
+  targetCount?: number;
+  targetBuildingType?: string;
+  targetBuildingTypes?: string[];
+  targetBuildingIds?: number[];
+  targetUnitIds?: number[];
+  targetUnitTypes?: string[];
+  targetLandmarkType?: string;
+  targetLandmarkIds?: Array<number | string>;
+  targetSalvageIds?: number[];
+  targetTransformerIds?: Array<number | string>;
+  completedAtSec?: number | null;
+}
+
+export interface GauntletCheckpoint {
+  id: string;
+  label?: string;
+  tx?: number;
+  tz?: number;
+  x: number;
+  z: number;
+  radius: number;
+  reached: boolean;
+  reachedAtSec: number | null;
+  reachedByTeam?: number | null;
+  sectorId?: string;
+  reinforcementType?: string;
+}
+
+export interface GauntletMedalThresholds {
+  goldMaxTimeSec: number;
+  silverMaxTimeSec: number;
+  goldMinPreservationPct: number;
+  silverMinPreservationPct: number;
+  goldMinSecondaryPct: number;
+  silverMinSecondaryPct: number;
+}
+
+export interface GauntletConfig {
+  loadout: GauntletLoadoutId;
+  operationId: string;
+  difficulty: 'standard' | 'hard' | 'brutal' | string;
+  objectives: GauntletObjective[];
+  checkpoints: GauntletCheckpoint[];
+  medalThresholds: GauntletMedalThresholds;
+  allowSapperCapture: boolean;
+  allowSkydrop: boolean;
+}
+
+export interface GauntletLoadoutUnitEntry {
+  type: string;
+  count: number;
+}
+
+export interface GauntletLoadoutSpec {
+  id: GauntletLoadoutId;
+  name: string;
+  shortName: string;
+  desc: string;
+  units: readonly GauntletLoadoutUnitEntry[];
+  totalUnits: number;
+}
+
+export interface GauntletMedalBreakdown {
+  medal: GauntletMedal;
+  completionTimeSec: number;
+  squadAlive: number;
+  squadInitial: number;
+  squadPreservationPct: number;
+  secondaryCompleted: number;
+  secondaryTotal: number;
+  secondaryPct: number;
+  score: number;
+}
+
+export interface GauntletState {
+  active: boolean;
+  config: GauntletConfig;
+  loadout: GauntletLoadoutId;
+  elapsedSec: number;
+  playerTeams: number[];
+  hostileTeams: number[];
+  initialSquadCount: number;
+  aliveSquadCount: number;
+  preservationPct: number;
+  pendingSkydropCount: number;
+  objectives: GauntletObjective[];
+  checkpoints: GauntletCheckpoint[];
+  primaryCompleted: number;
+  primaryTotal: number;
+  secondaryCompleted: number;
+  secondaryTotal: number;
+  allPrimaryComplete: boolean;
+  medal: GauntletMedal | null;
+  medalBreakdown: GauntletMedalBreakdown | null;
+  outcome: 'ongoing' | 'victory' | 'defeat';
 }
 export type SiegeRole = 'attacker' | 'defender';
 export type MonolithSiegeDurationSec = 900 | 1200 | 1500;
@@ -721,7 +847,8 @@ export type PlacementFailureReason =
   | 'BLOCKED_TERRAIN'
   | 'BLOCKED_ENTITY'
   | 'BUILDING_CAP'
-  | 'YARD_CAP';
+  | 'YARD_CAP'
+  | 'ZERO_BASE_MODE';
 
 /**
  * Why a command would be (or was) refused, from read-only checks on the sender's own team (#167).
@@ -1143,6 +1270,8 @@ export interface NetSnapshot {
   nomadic?: Record<string, unknown> | null;
   superweaponConfig?: SuperweaponRaceConfig | null;
   doomsday?: Record<string, unknown> | null;
+  gauntletConfig?: GauntletConfig | null;
+  tacticalGauntlet?: Record<string, unknown> | null;
   victoryReason?: string | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
@@ -1195,6 +1324,12 @@ export interface SimulationLike {
     getBuildTimeMult?: (category: string, type: string) => number;
     getCatalystBaseCooldownSec?: () => number;
     getWonderCountdownSec?: () => number;
+    [key: string]: unknown;
+  } | null;
+  gauntletConfig?: GauntletConfig | null;
+  tacticalGauntlet?: {
+    active: boolean;
+    getState?: () => GauntletState;
     [key: string]: unknown;
   } | null;
   mutators?: Partial<MatchMutators> & Record<string, unknown>;

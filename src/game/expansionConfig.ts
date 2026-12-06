@@ -5,11 +5,19 @@
  * - Tactical Feature Definitions (Tech Landmarks, Supply Caches, Relic Tiers, Disasters, Garrisons, Collapsible Chokes, Starfire Vitrix)
  */
 
-import { MAP_SIZE } from '../engine/math.js';
+import { MAP_SIZE, TILE_SIZE } from '../engine/math.js';
 import type {
   CitadelTier,
   FactionId,
   GameModeId,
+  GauntletCheckpoint,
+  GauntletConfig,
+  GauntletLoadoutId,
+  GauntletLoadoutSpec,
+  GauntletMedalThresholds,
+  GauntletObjective,
+  GauntletObjectiveKind,
+  GauntletObjectivePriority,
   MonolithDefenderResources,
   MonolithSiegeConfig,
   MonolithSiegeDurationSec,
@@ -1015,7 +1023,13 @@ export function normalizeMonolithSiegeConfig(raw?: Partial<MonolithSiegeConfig> 
 }
 
 export function normalizeGameModeId(raw: unknown): GameModeId {
-  if (raw === 'siege_protocol' || raw === 'monolith_siege' || raw === 'nomadic_mcv' || raw === 'superweapon_race') {
+  if (
+    raw === 'siege_protocol' ||
+    raw === 'monolith_siege' ||
+    raw === 'nomadic_mcv' ||
+    raw === 'superweapon_race' ||
+    raw === 'tactical_gauntlet'
+  ) {
     return raw;
   }
   return 'skirmish';
@@ -1180,5 +1194,297 @@ export function normalizeSuperweaponRaceConfig(raw?: Partial<SuperweaponRaceConf
     catalystCooldownSec,
     wonderCountdownSec,
     globalTelemetry,
+  };
+}
+
+export const GAUNTLET_LOADOUTS: Record<GauntletLoadoutId, GauntletLoadoutSpec> = {
+  combined_arms: {
+    id: 'combined_arms',
+    name: 'Combined Arms Spearhead',
+    shortName: 'COMBINED ARMS',
+    desc: 'Balanced armored column with Recon Buggy, dual Tanks, Rocket & Enforcer Droids, Sapper, and Tow-Rig.',
+    units: [
+      { type: 'scout', count: 1 },
+      { type: 'tank', count: 2 },
+      { type: 'rocket', count: 2 },
+      { type: 'droid', count: 2 },
+      { type: 'engineer', count: 1 },
+      { type: 'towrig', count: 1 },
+    ],
+    totalUnits: 9,
+  },
+  stealth_specops: {
+    id: 'stealth_specops',
+    name: 'Stealth Spec-Ops Detachment',
+    shortName: 'STEALTH SPEC-OPS',
+    desc: 'Amphibious hover-skimmers, EMP Stalker disruptor, Purge troopers, Rocket AT, dual Sappers, and Tow-Rig.',
+    units: [
+      { type: 'skimmer', count: 2 },
+      { type: 'empwalker', count: 1 },
+      { type: 'purge', count: 2 },
+      { type: 'rocket', count: 2 },
+      { type: 'engineer', count: 2 },
+      { type: 'towrig', count: 1 },
+    ],
+    totalUnits: 10,
+  },
+  heavy_breacher: {
+    id: 'heavy_breacher',
+    name: 'Heavy Breacher Column',
+    shortName: 'HEAVY BREACHER',
+    desc: 'Artillery Siege Tank, twin Medium Tanks, Flamer garrison-clearer, Swarmer carrier, Sapper, and Tow-Rig.',
+    units: [
+      { type: 'siege', count: 1 },
+      { type: 'tank', count: 2 },
+      { type: 'flamer', count: 1 },
+      { type: 'swarmer', count: 1 },
+      { type: 'engineer', count: 1 },
+      { type: 'towrig', count: 1 },
+    ],
+    totalUnits: 7,
+  },
+};
+
+export const TACTICAL_GAUNTLET_CONFIG = {
+  defaults: {
+    loadout: 'combined_arms' as GauntletLoadoutId,
+    operationId: 'custom',
+    difficulty: 'standard',
+    allowSapperCapture: true,
+    allowSkydrop: true,
+    medalThresholds: {
+      goldMaxTimeSec: 420,
+      silverMaxTimeSec: 720,
+      goldMinPreservationPct: 70,
+      silverMinPreservationPct: 40,
+      goldMinSecondaryPct: 100,
+      silverMinSecondaryPct: 0,
+    } as GauntletMedalThresholds,
+  },
+  loadoutOrder: ['combined_arms', 'stealth_specops', 'heavy_breacher'] as readonly GauntletLoadoutId[],
+  loadouts: GAUNTLET_LOADOUTS,
+} as const;
+
+export function normalizeGauntletLoadoutId(raw: unknown): GauntletLoadoutId {
+  if (raw === 'combined_arms' || raw === 'stealth_specops' || raw === 'heavy_breacher') {
+    return raw;
+  }
+  return TACTICAL_GAUNTLET_CONFIG.defaults.loadout;
+}
+
+export function getGauntletLoadoutSpec(loadout: unknown): GauntletLoadoutSpec {
+  return GAUNTLET_LOADOUTS[normalizeGauntletLoadoutId(loadout)];
+}
+
+/**
+ * Splits a Gauntlet Strike Loadout deterministically across 1..N co-op player teams.
+ * Even unit counts split equally first; odd/singleton units alternate round-robin across players
+ * so every co-op player receives a playable strike slice with support/specialist balance.
+ */
+export function splitGauntletLoadout(loadout: unknown, playerCount = 1): string[][] {
+  const count = Math.max(1, Math.min(6, Math.floor(Number.isFinite(playerCount) ? playerCount : 1)));
+  const spec = getGauntletLoadoutSpec(loadout);
+  const buckets: string[][] = Array.from({ length: count }, () => []);
+  let remainderCursor = 0;
+
+  for (let i = 0; i < spec.units.length; i++) {
+    const entry = spec.units[i];
+    const perPlayer = Math.floor(entry.count / count);
+    const rem = entry.count % count;
+    for (let p = 0; p < count; p++) {
+      for (let k = 0; k < perPlayer; k++) {
+        buckets[p].push(entry.type);
+      }
+    }
+    for (let r = 0; r < rem; r++) {
+      buckets[remainderCursor % count].push(entry.type);
+      remainderCursor++;
+    }
+  }
+  return buckets;
+}
+
+export function normalizeGauntletObjective(
+  raw: Partial<GauntletObjective> | null | undefined,
+  idx = 0
+): GauntletObjective | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const kind: GauntletObjectiveKind =
+    raw.kind === 'destroy' || raw.kind === 'capture' || raw.kind === 'reach' || raw.kind === 'blackout'
+      ? raw.kind
+      : 'destroy';
+  const priority: GauntletObjectivePriority = raw.priority === 'secondary' ? 'secondary' : 'primary';
+  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `obj_${idx + 1}`;
+  const label = typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : `Objective ${idx + 1}`;
+  const out: GauntletObjective = {
+    id,
+    label,
+    priority,
+    kind,
+    completed: Boolean(raw.completed),
+    failed: Boolean(raw.failed),
+    current: typeof raw.current === 'number' && Number.isFinite(raw.current) ? Math.max(0, raw.current) : 0,
+    target: typeof raw.target === 'number' && Number.isFinite(raw.target) ? Math.max(0, raw.target) : 1,
+    progress:
+      typeof raw.progress === 'number' && Number.isFinite(raw.progress) ? Math.max(0, Math.min(1, raw.progress)) : 0,
+    completedAtSec:
+      typeof raw.completedAtSec === 'number' && Number.isFinite(raw.completedAtSec) ? raw.completedAtSec : null,
+  };
+  if (typeof raw.desc === 'string') out.desc = raw.desc;
+  if (typeof raw.sectorId === 'string') out.sectorId = raw.sectorId;
+  if (typeof raw.tx === 'number' && Number.isFinite(raw.tx)) out.tx = raw.tx;
+  if (typeof raw.tz === 'number' && Number.isFinite(raw.tz)) out.tz = raw.tz;
+  if (typeof raw.x === 'number' && Number.isFinite(raw.x)) {
+    out.x = raw.x;
+  } else if (out.tx !== undefined) {
+    out.x = (out.tx + 0.5) * TILE_SIZE;
+  }
+  if (typeof raw.z === 'number' && Number.isFinite(raw.z)) {
+    out.z = raw.z;
+  } else if (out.tz !== undefined) {
+    out.z = (out.tz + 0.5) * TILE_SIZE;
+  }
+  if (typeof raw.radius === 'number' && Number.isFinite(raw.radius) && raw.radius > 0) {
+    out.radius = raw.radius;
+  } else if (kind === 'reach') {
+    out.radius = 8;
+  }
+  if (raw.requireAll !== undefined) out.requireAll = Boolean(raw.requireAll);
+  if (typeof raw.targetCount === 'number' && Number.isFinite(raw.targetCount) && raw.targetCount > 0) {
+    out.targetCount = Math.round(raw.targetCount);
+  }
+  if (typeof raw.targetBuildingType === 'string' && raw.targetBuildingType) {
+    out.targetBuildingType = raw.targetBuildingType;
+  }
+  if (Array.isArray(raw.targetBuildingTypes)) {
+    out.targetBuildingTypes = raw.targetBuildingTypes.filter((s): s is string => typeof s === 'string' && s.length > 0);
+  }
+  if (Array.isArray(raw.targetBuildingIds)) {
+    out.targetBuildingIds = raw.targetBuildingIds.filter(
+      (n): n is number => typeof n === 'number' && Number.isFinite(n)
+    );
+  }
+  if (Array.isArray(raw.targetUnitIds)) {
+    out.targetUnitIds = raw.targetUnitIds.filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+  }
+  if (Array.isArray(raw.targetUnitTypes)) {
+    out.targetUnitTypes = raw.targetUnitTypes.filter((s): s is string => typeof s === 'string' && s.length > 0);
+  }
+  if (typeof raw.targetLandmarkType === 'string' && raw.targetLandmarkType) {
+    out.targetLandmarkType = raw.targetLandmarkType;
+  }
+  if (Array.isArray(raw.targetLandmarkIds)) {
+    out.targetLandmarkIds = raw.targetLandmarkIds.filter(
+      (v): v is number | string => typeof v === 'number' || typeof v === 'string'
+    );
+  }
+  if (Array.isArray(raw.targetSalvageIds)) {
+    out.targetSalvageIds = raw.targetSalvageIds.filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+  }
+  if (Array.isArray(raw.targetTransformerIds)) {
+    out.targetTransformerIds = raw.targetTransformerIds.filter(
+      (v): v is number | string => typeof v === 'number' || typeof v === 'string'
+    );
+  }
+  return out;
+}
+
+export function normalizeGauntletCheckpoint(
+  raw: Partial<GauntletCheckpoint> | null | undefined,
+  idx = 0
+): GauntletCheckpoint | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const tx = typeof raw.tx === 'number' && Number.isFinite(raw.tx) ? raw.tx : undefined;
+  const tz = typeof raw.tz === 'number' && Number.isFinite(raw.tz) ? raw.tz : undefined;
+  const x = typeof raw.x === 'number' && Number.isFinite(raw.x) ? raw.x : tx !== undefined ? (tx + 0.5) * TILE_SIZE : 0;
+  const z = typeof raw.z === 'number' && Number.isFinite(raw.z) ? raw.z : tz !== undefined ? (tz + 0.5) * TILE_SIZE : 0;
+  const radius = typeof raw.radius === 'number' && Number.isFinite(raw.radius) && raw.radius > 0 ? raw.radius : 8;
+  const cp: GauntletCheckpoint = {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `cp_${idx + 1}`,
+    x,
+    z,
+    radius,
+    reached: Boolean(raw.reached),
+    reachedAtSec: typeof raw.reachedAtSec === 'number' && Number.isFinite(raw.reachedAtSec) ? raw.reachedAtSec : null,
+  };
+  if (typeof raw.label === 'string' && raw.label.trim()) cp.label = raw.label.trim();
+  if (tx !== undefined) cp.tx = tx;
+  if (tz !== undefined) cp.tz = tz;
+  if (typeof raw.reachedByTeam === 'number' || raw.reachedByTeam === null) cp.reachedByTeam = raw.reachedByTeam;
+  if (typeof raw.sectorId === 'string') cp.sectorId = raw.sectorId;
+  if (typeof raw.reinforcementType === 'string') cp.reinforcementType = raw.reinforcementType;
+  return cp;
+}
+
+export function normalizeGauntletConfig(raw?: Partial<GauntletConfig> | null): GauntletConfig {
+  const def = TACTICAL_GAUNTLET_CONFIG.defaults;
+  const defMedals = def.medalThresholds;
+  const loadout = normalizeGauntletLoadoutId(raw?.loadout);
+  const operationId =
+    typeof raw?.operationId === 'string' && raw.operationId.trim() ? raw.operationId.trim() : def.operationId;
+  const difficulty =
+    typeof raw?.difficulty === 'string' && raw.difficulty.trim() ? raw.difficulty.trim() : def.difficulty;
+  const rawMedals = raw?.medalThresholds;
+  const goldMaxTimeSec =
+    typeof rawMedals?.goldMaxTimeSec === 'number' &&
+    Number.isFinite(rawMedals.goldMaxTimeSec) &&
+    rawMedals.goldMaxTimeSec > 0
+      ? rawMedals.goldMaxTimeSec
+      : defMedals.goldMaxTimeSec;
+  const silverMaxTimeSec =
+    typeof rawMedals?.silverMaxTimeSec === 'number' &&
+    Number.isFinite(rawMedals.silverMaxTimeSec) &&
+    rawMedals.silverMaxTimeSec >= goldMaxTimeSec
+      ? rawMedals.silverMaxTimeSec
+      : Math.max(goldMaxTimeSec, defMedals.silverMaxTimeSec);
+  const goldMinPreservationPct =
+    typeof rawMedals?.goldMinPreservationPct === 'number' && Number.isFinite(rawMedals.goldMinPreservationPct)
+      ? Math.max(0, Math.min(100, rawMedals.goldMinPreservationPct))
+      : defMedals.goldMinPreservationPct;
+  const silverMinPreservationPct =
+    typeof rawMedals?.silverMinPreservationPct === 'number' && Number.isFinite(rawMedals.silverMinPreservationPct)
+      ? Math.max(0, Math.min(goldMinPreservationPct, rawMedals.silverMinPreservationPct))
+      : Math.min(goldMinPreservationPct, defMedals.silverMinPreservationPct);
+  const goldMinSecondaryPct =
+    typeof rawMedals?.goldMinSecondaryPct === 'number' && Number.isFinite(rawMedals.goldMinSecondaryPct)
+      ? Math.max(0, Math.min(100, rawMedals.goldMinSecondaryPct))
+      : defMedals.goldMinSecondaryPct;
+  const silverMinSecondaryPct =
+    typeof rawMedals?.silverMinSecondaryPct === 'number' && Number.isFinite(rawMedals.silverMinSecondaryPct)
+      ? Math.max(0, Math.min(goldMinSecondaryPct, rawMedals.silverMinSecondaryPct))
+      : Math.min(goldMinSecondaryPct, defMedals.silverMinSecondaryPct);
+
+  const objectives: GauntletObjective[] = [];
+  if (Array.isArray(raw?.objectives)) {
+    for (let i = 0; i < raw.objectives.length; i++) {
+      const obj = normalizeGauntletObjective(raw.objectives[i], i);
+      if (obj) objectives.push(obj);
+    }
+  }
+  const checkpoints: GauntletCheckpoint[] = [];
+  if (Array.isArray(raw?.checkpoints)) {
+    for (let i = 0; i < raw.checkpoints.length; i++) {
+      const cp = normalizeGauntletCheckpoint(raw.checkpoints[i], i);
+      if (cp) checkpoints.push(cp);
+    }
+  }
+
+  return {
+    loadout,
+    operationId,
+    difficulty,
+    objectives,
+    checkpoints,
+    medalThresholds: {
+      goldMaxTimeSec,
+      silverMaxTimeSec,
+      goldMinPreservationPct,
+      silverMinPreservationPct,
+      goldMinSecondaryPct,
+      silverMinSecondaryPct,
+    },
+    allowSapperCapture:
+      raw?.allowSapperCapture !== undefined ? Boolean(raw.allowSapperCapture) : def.allowSapperCapture,
+    allowSkydrop: raw?.allowSkydrop !== undefined ? Boolean(raw.allowSkydrop) : def.allowSkydrop,
   };
 }
