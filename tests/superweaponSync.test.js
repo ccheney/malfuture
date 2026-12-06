@@ -370,7 +370,8 @@ function createLobbyDomHarness() {
   skirmishDialog.appendChild(toggleGroup);
   skirmishDialog.appendChild(reg('lobby-subtitle', 'p'));
   skirmishDialog.appendChild(reg('lobby-history-badge'));
-  skirmishDialog.appendChild(reg('lobby-mode-toggle'));
+  skirmishDialog.appendChild(reg('btn-front-multiplayer', 'button'));
+  skirmishDialog.appendChild(reg('btn-front-host-online', 'button'));
   skirmishDialog.appendChild(reg('lobby-summary-pill'));
 
   const theaterPanel = createMockElement('div');
