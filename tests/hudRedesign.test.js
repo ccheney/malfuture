@@ -1291,6 +1291,32 @@ test('inspector: nothing in the card scrolls, and no line is wider or taller tha
   assert.ok(getMultiSelectionSummary(sim, [a, b], false).buffs.some((x) => x.label === relic.label));
 });
 
+test('debrief grade ring: on a short screen the body scrolls, the ring keeps its size and the label stays below it', () => {
+  // The ring SVG is absolutely positioned at a fixed size. If .gr (or .endgame-main) may shrink, a short
+  // dialog squeezes the box and TACTICAL GRADE rides up into the ring (owner screenshot).
+  const sheets = ['styles/hud/lobbyRosterSettings.css', 'styles/hud/responsive.css', 'styles/hud/tokens.css'];
+  const rules = sheets.flatMap((f) => cssRules(read(...f.split('/'))).map((r) => ({ ...r, file: f })));
+  const base = (sel) => {
+    const r = rules.find((x) => x.sel === sel);
+    assert.ok(r, `${sel} rule exists`);
+    return r.body;
+  };
+  const px = (body, prop) => Number(new RegExp(`(?:^|\\n)\\s*${prop}:\\s*([\\d.]+)px`).exec(body)?.[1]);
+
+  assert.match(base('.endgame-main'), /flex:\s*1 0 auto;/, '.endgame-main grows but never shrinks');
+  assert.match(base('.gr'), /flex:\s*none;/, '.gr never shrinks below the ring');
+  assert.equal(px(base('.gr'), 'height'), px(base('.gr-svg'), 'height'), 'the box is as tall as the ring');
+  assert.equal(px(base('.gr'), 'width'), px(base('.gr-svg'), 'width'), 'the box is as wide as the ring');
+  assert.match(base('.endgame-body'), /overflow:\s*auto;/, 'a short dialog scrolls its body instead');
+
+  // No later rule (media queries included) gives either box its shrink back.
+  for (const { sel, body, file } of rules) {
+    const parts = sel.split(',').map((s) => s.trim());
+    if (!parts.some((s) => /(^|\s)(\.gr|\.endgame-main)$/.test(s))) continue;
+    assert.doesNotMatch(body, /flex-shrink:\s*[1-9]|min-height:\s*0[;\s]|flex:\s*1;/, `${file}: ${sel}`);
+  }
+});
+
 test('alert stack: one stack at the bottom-left, above the inspector, LOW POWER at its base (owner feedback)', () => {
   const html = read('index.html');
   const slice = (open, close) => html.slice(html.indexOf(open), html.indexOf(close, html.indexOf(open)));

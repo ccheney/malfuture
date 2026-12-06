@@ -690,9 +690,10 @@
   color: var(--muted-txt);
 }
 
+/* Grows into spare room but never shrinks below its content: on a short screen .endgame-body
+   scrolls instead, so the grade ring keeps its full size and the label stays below it. */
 .endgame-main {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   gap: 28px;
   align-items: stretch;
@@ -708,8 +709,10 @@
   padding-top: 8px;
 }
 
+/* flex: none, because the ring SVG is a fixed 132 px: a shrunk box would let the label ride up into it. */
 .gr {
   position: relative;
+  flex: none;
   width: 132px;
   height: 132px;
   display: grid;
@@ -960,6 +963,7 @@
   .endgame-grade-col {
     width: 100%;
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: flex-start;
   }
 }
