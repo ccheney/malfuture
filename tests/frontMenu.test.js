@@ -7,6 +7,7 @@ import { DialogsController } from '../src/ui/dialogs.js';
 import { FRONT_VIEWS, FrontViewHost, normalizeFrontView } from '../src/ui/frontViewHost.js';
 import { FRONT_MENU_MODES, formatContinueState, getModeMenuMeta } from '../src/ui/frontMenu.js';
 import { getModeBrief } from '../src/ui/lobbyModeBriefs.js';
+import { saveSkirmishSetup } from '../src/ui/skirmishSetupStore.js';
 
 const rootDir = path.resolve(import.meta.dirname, '..');
 const read = (...parts) => fs.readFileSync(path.join(rootDir, ...parts), 'utf8');
@@ -272,8 +273,16 @@ function installMenuHarness() {
 
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
+  const prevLocalStorage = globalThis.localStorage;
   const prevHtmlInput = globalThis.HTMLInputElement;
   const prevHtmlDialog = globalThis.HTMLDialogElement;
+
+  const store = new Map();
+  const mockLocalStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
 
   globalThis.document = {
     body: createFakeElement('body'),
@@ -285,18 +294,22 @@ function installMenuHarness() {
     addEventListener() {},
   };
   globalThis.window = {
+    localStorage: mockLocalStorage,
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     addEventListener() {},
     removeEventListener() {},
   };
+  globalThis.localStorage = mockLocalStorage;
   globalThis.HTMLInputElement = function HTMLInputElement() {};
   globalThis.HTMLDialogElement = function HTMLDialogElement() {};
 
   return {
     byId,
+    mockLocalStorage,
     restore() {
       globalThis.document = prevDoc;
       globalThis.window = prevWin;
+      globalThis.localStorage = prevLocalStorage;
       globalThis.HTMLInputElement = prevHtmlInput;
       globalThis.HTMLDialogElement = prevHtmlDialog;
     },
@@ -482,6 +495,57 @@ describe('Issue #288: View host, entry points and main menu', () => {
       assert.equal(guided.length, 1);
       assert.equal(guided[0].gameMode, 'skirmish');
       assert.equal(guided[0].forceFtue, true);
+
+      // Guided Skirmish restores the saved Skirmish setup from skirmishSetupStore even after unlaunched Setup edits
+      saveSkirmishSetup({
+        version: 1,
+        gameMode: 'skirmish',
+        mapId: 'quadrant_megaplex',
+        startingCredits: 3000,
+        slots: [
+          { isHuman: true, faction: 'chitin', allianceTeam: 1 },
+          { isHuman: false, faction: 'glassbone', difficulty: 'hard', allianceTeam: 2 },
+          { isHuman: false, faction: 'aurelia', difficulty: 'normal', allianceTeam: 3 },
+          { isHuman: false, faction: 'rustborn', difficulty: 'normal', allianceTeam: 4 },
+        ],
+      });
+      dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true });
+      dialogs.setFrontView('setup');
+      dialogs.lobbyState.mapId = 'rustbasin';
+      dialogs.lobbyState.startingCredits = 1000;
+      dialogs._selectGameMode('nomadic_mcv');
+      dom.byId.get('btn-setup-back').click();
+      dom.byId.get('btn-front-guided-skirmish').click();
+      assert.equal(guided.length, 2);
+      assert.equal(guided[1].gameMode, 'skirmish');
+      assert.equal(guided[1].mapId, 'quadrant_megaplex');
+      assert.equal(guided[1].startingCredits, 3000);
+      assert.equal(guided[1].playerFaction, 'chitin');
+      assert.equal(guided[1].forceFtue, true);
+
+      // Returning to 'menu' refreshes Brief win routes (after mutator edits) and Continue card
+      dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true });
+      dialogs.frontMenu.setSelectedMode('skirmish');
+      dialogs.setFrontView('setup');
+      dialogs.lobbyState.mutators.relicVictory = false;
+      dialogs.lobbyState.mutators.sacredVictory = false;
+      dialogs._autosaveSummary = {
+        mapId: 'quadrant_megaplex',
+        mapName: 'Quadrant Megaplex',
+        elapsedSec: 125,
+        buildings: 4,
+        units: 9,
+      };
+      dialogs.setFrontView('menu');
+      const winLines = dom.byId.get('front-brief-win').children.map((li) => li.textContent);
+      assert.equal(
+        winLines.some((t) => t.startsWith('Relics for') || t.startsWith('3 Resonators for')),
+        false
+      );
+      assert.equal(dom.byId.get('front-continue').hidden, false);
+      assert.equal(dom.byId.get('front-continue-time').textContent, '02:05');
+      dialogs._autosaveSummary = null;
+      dialogs.skirmishDialog.close('');
 
       // Pause menu entry -> Menu with Continue reading RESUME BATTLE and btnResumeSkirmish visible
       dialogs.hasActiveMatch = true;
