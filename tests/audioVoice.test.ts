@@ -1317,9 +1317,9 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
     assert.equal(openLandBeds.length, 1);
     assert.equal(openLandBeds[0].bedKind, 'wind', 'the crystal themes play the wind bed');
 
-    // Verify all 8 beds & 3 one-shots URLs are exposed
-    assert.equal(Object.keys(SOUND_BED_URLS).length, 8);
-    assert.equal(Object.keys(AMBIENCE_ONESHOT_URLS).length, 3);
+    // Verify all 12 beds (8 base + 4 Solarpunk) & 5 one-shots (3 base + 2 Solarpunk) URLs are exposed
+    assert.equal(Object.keys(SOUND_BED_URLS).length, 12);
+    assert.equal(Object.keys(AMBIENCE_ONESHOT_URLS).length, 5);
 
     ambience.destroy();
   } finally {
@@ -1524,12 +1524,12 @@ test('AmbienceAudioEngine one-shot scheduler is seed-deterministic, handles 404 
   }
 });
 
-test('ElevenLabs ambience beds & one-shots (#91): all 8 looping beds run 20 to 30 s and the 3 one-shots are short cues', () => {
+test('Ambience beds & one-shots (#91 + Solarpunk): all 12 looping beds run 20 to 30 s and the 5 one-shots are short cues', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const bedEntries = Object.entries(SOUND_BED_URLS);
   const oneShotEntries = Object.entries(AMBIENCE_ONESHOT_URLS);
-  assert.equal(bedEntries.length, 8, `Expected 8 ambience bed URLs, got ${bedEntries.length}`);
-  assert.equal(oneShotEntries.length, 3, `Expected 3 ambience one-shot URLs, got ${oneShotEntries.length}`);
+  assert.equal(bedEntries.length, 12, `Expected 12 ambience bed URLs, got ${bedEntries.length}`);
+  assert.equal(oneShotEntries.length, 5, `Expected 5 ambience one-shot URLs, got ${oneShotEntries.length}`);
 
   // Lengths read from the MPEG frames: #91 asks for 20 to 30 s beds; one-shots are short cues.
   for (const [id, url] of bedEntries) {
@@ -1550,7 +1550,7 @@ test('ElevenLabs ambience beds & one-shots (#91): all 8 looping beds run 20 to 3
 
 test('the wobbling siren and creak one-shots are gone, and the beds that used them play none', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  assert.deepEqual([...AMBIENCE_ONESHOT_IDS], ['chime', 'ship_horn', 'arc_pop']);
+  assert.deepEqual([...AMBIENCE_ONESHOT_IDS], ['chime', 'ship_horn', 'arc_pop', 'sp_chime', 'sp_bird']);
   for (const file of ['amb_oneshot_far_siren.mp3', 'amb_oneshot_gantry_creak.mp3']) {
     assert.ok(!fs.existsSync(path.join(rootDir, 'assets', 'sfx', file)), `${file} is deleted`);
   }

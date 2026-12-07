@@ -18,6 +18,7 @@ export interface MusicTrack {
   mood: 'ambient' | 'battle' | 'cataclysm' | string;
   beatless?: boolean;
   tag: string;
+  themeScope?: 'solarpunk';
   available: boolean;
 }
 
@@ -25,6 +26,8 @@ export interface MusicMapSlot {
   ambient: string;
   beatless: string;
   battle: string;
+  cataclysm?: readonly string[];
+  exclusivePool?: boolean;
 }
 
 export interface MusicCatalog {
@@ -794,6 +797,58 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       tag: 'Industrial Smelter Battle',
       available: true,
     },
+    // Helios Commons (Solarpunk) — strictly theme-scoped soundtrack
+    'solarpunk-canopy-morning': {
+      id: 'solarpunk-canopy-morning',
+      title: 'Canopy Morning',
+      url: './assets/music/solarpunk-canopy-morning.mp3',
+      bpm: 100,
+      mood: 'ambient',
+      tag: 'Helios Commons',
+      themeScope: 'solarpunk',
+      available: true,
+    },
+    'solarpunk-sunwell-stillness': {
+      id: 'solarpunk-sunwell-stillness',
+      title: 'Sunwell Stillness',
+      url: './assets/music/solarpunk-sunwell-stillness.mp3',
+      bpm: 76,
+      mood: 'ambient',
+      beatless: true,
+      tag: 'Sunwell Calm',
+      themeScope: 'solarpunk',
+      available: true,
+    },
+    'solarpunk-helios-vanguard': {
+      id: 'solarpunk-helios-vanguard',
+      title: 'Helios Vanguard',
+      url: './assets/music/solarpunk-helios-vanguard.mp3',
+      bpm: 132,
+      mood: 'battle',
+      tag: 'Helios Battle',
+      themeScope: 'solarpunk',
+      available: true,
+    },
+    'solarpunk-solstice-surge': {
+      id: 'solarpunk-solstice-surge',
+      title: 'Solstice Surge',
+      url: './assets/music/solarpunk-solstice-surge.mp3',
+      bpm: 140,
+      mood: 'cataclysm',
+      tag: 'Solstice Defense',
+      themeScope: 'solarpunk',
+      available: true,
+    },
+    'solarpunk-equinox-reckoning': {
+      id: 'solarpunk-equinox-reckoning',
+      title: 'Equinox Reckoning',
+      url: './assets/music/solarpunk-equinox-reckoning.mp3',
+      bpm: 144,
+      mood: 'cataclysm',
+      tag: 'Equinox Climax',
+      themeScope: 'solarpunk',
+      available: true,
+    },
   },
   maps: {
     // 2P maps
@@ -907,6 +962,14 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       beatless: 'distant-spire',
       battle: 'nomad-convoy',
     },
+    // Solarpunk skirmish map (2-6P) — strictly isolated Solarpunk pool
+    helios_commons: {
+      ambient: 'solarpunk-canopy-morning',
+      beatless: 'solarpunk-sunwell-stillness',
+      battle: 'solarpunk-helios-vanguard',
+      cataclysm: ['solarpunk-solstice-surge', 'solarpunk-equinox-reckoning'],
+      exclusivePool: true,
+    },
   },
   factions: {
     ironbloom: {
@@ -939,8 +1002,12 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
 
 export const TRACK_MAP = SOUNDTRACK_CATALOG.tracks;
 
-export function listAmbientSoundtrackTracks(sortByTitle = false): MusicCatalogEntry[] {
-  const tracks = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && t.mood === 'ambient');
+export function listAmbientSoundtrackTracks(sortByTitle = false, themeScope?: 'solarpunk' | null): MusicCatalogEntry[] {
+  const tracks = Object.values(TRACK_MAP).filter((t) => {
+    if (!t || t.available === false || t.mood !== 'ambient') return false;
+    if (themeScope === 'solarpunk') return t.themeScope === 'solarpunk';
+    return !t.themeScope;
+  });
   const ordered = sortByTitle ? tracks.slice().sort((a, b) => a.title.localeCompare(b.title)) : tracks;
   return ordered.map((t) => ({
     id: t.id,
@@ -952,7 +1019,10 @@ export function listAmbientSoundtrackTracks(sortByTitle = false): MusicCatalogEn
   }));
 }
 const AMBIENT_TRACK_COUNT = Object.values(TRACK_MAP).filter(
-  (t) => t && t.available !== false && t.mood === 'ambient'
+  (t) => t && t.available !== false && t.mood === 'ambient' && !t.themeScope
+).length;
+const SOLARPUNK_AMBIENT_TRACK_COUNT = Object.values(TRACK_MAP).filter(
+  (t) => t && t.available !== false && t.mood === 'ambient' && t.themeScope === 'solarpunk'
 ).length;
 
 const RECENT_STORAGE_KEY = 'malfuture_music_recent_v1';
@@ -976,6 +1046,13 @@ const VOLTAIC_PACK: MusicMapSlot = {
   ambient: 'theme-voltaic-spire-resonance',
   beatless: 'theme-sunken-toxic-drift',
   battle: 'theme-foundry-smelter-drive',
+};
+const SOLARPUNK_PACK: MusicMapSlot = {
+  ambient: 'solarpunk-canopy-morning',
+  beatless: 'solarpunk-sunwell-stillness',
+  battle: 'solarpunk-helios-vanguard',
+  cataclysm: ['solarpunk-solstice-surge', 'solarpunk-equinox-reckoning'],
+  exclusivePool: true,
 };
 
 /** Maps every `MapTheme.music` cue from `src/game/map/mapThemes.ts` to cohesive Phase 4 theme packs (#92). */
@@ -1001,6 +1078,7 @@ export const THEME_MUSIC_PACKS: Readonly<Record<string, MusicMapSlot>> = {
   basin_tension: VOLTAIC_PACK,
   citadel_ascent: VOLTAIC_PACK,
   monolith_hymn: VOLTAIC_PACK,
+  solarpunk_commons: SOLARPUNK_PACK,
 };
 
 /** Eight 2-second Suno discovery cues played once when exploring Tier-1 landmarks (#92). */
@@ -1052,6 +1130,25 @@ export const DISCOVERY_STINGERS: readonly DiscoveryStingerSpec[] = [
     title: 'Grid Substation Discovery',
     url: './assets/music/stingers/discover-grid-substation.mp3',
     kitIds: ['grid_power_substation', 'substation_switchyard', 'tank_farm_depot'],
+  },
+  // Helios Commons (Solarpunk) discovery stingers
+  {
+    id: 'sp-supertree',
+    title: 'Helios Conservatory Discovery',
+    url: './assets/music/stingers/discover-sp-supertree.mp3',
+    kitIds: ['sp_helios_conservatory'],
+  },
+  {
+    id: 'sp-waterwheel',
+    title: 'Waterwheel Aqueduct Discovery',
+    url: './assets/music/stingers/discover-sp-waterwheel.mp3',
+    kitIds: ['sp_waterwheel_aqueduct'],
+  },
+  {
+    id: 'sp-market',
+    title: 'Artisan Market Discovery',
+    url: './assets/music/stingers/discover-sp-market.mp3',
+    kitIds: ['sp_artisan_market'],
   },
 ];
 
@@ -1260,6 +1357,15 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     key: 'F',
     ambientTrack: 'rustbasin-drift',
   },
+  helios_commons: {
+    id: 'intro-helios_commons',
+    mapId: 'helios_commons',
+    title: 'Helios Commons Intro Stinger',
+    url: './assets/music/stingers/intro-helios_commons.mp3',
+    bpm: 100,
+    key: 'D',
+    ambientTrack: 'solarpunk-canopy-morning',
+  },
 };
 
 export function resolveIntroStinger(mapId?: string, themeMusic?: string): MapIntroStingerSpec {
@@ -1267,6 +1373,9 @@ export function resolveIntroStinger(mapId?: string, themeMusic?: string): MapInt
     return MAP_INTRO_STINGERS[mapId];
   }
   const key = (themeMusic || '').toLowerCase();
+  if (key.includes('solarpunk') || key.includes('helios')) {
+    return MAP_INTRO_STINGERS.helios_commons;
+  }
   if (key.includes('megacity') || key.includes('blackout') || key.includes('neon') || key.includes('ringline')) {
     return MAP_INTRO_STINGERS.blackout_megaplex;
   }
@@ -1699,24 +1808,68 @@ export class MusicEngine {
     }
   }
 
+  private _getExclusiveSlot(mode: MusicPoolMode = this.mode): MusicMapSlot | undefined {
+    if (mode === 'menu') return undefined;
+    const mapSlot = SOUNDTRACK_CATALOG.maps[this.mapId];
+    if (mapSlot?.exclusivePool) return mapSlot;
+    const themeSlot = this.themeMusic ? THEME_MUSIC_PACKS[this.themeMusic] : undefined;
+    if (themeSlot?.exclusivePool) return themeSlot;
+    return undefined;
+  }
+
+  private _pickAvailableUnique(ids: readonly (string | undefined)[]): string[] {
+    const out: string[] = [];
+    for (const id of ids) {
+      if (!id || out.includes(id)) continue;
+      const track = TRACK_MAP[id];
+      if (track && track.available !== false) {
+        out.push(id);
+      }
+    }
+    return out;
+  }
+
   private _resolvePool(mode: MusicPoolMode = this.mode): string[] {
     const mapSlot = mode !== 'menu' ? SOUNDTRACK_CATALOG.maps[this.mapId] : undefined;
     const factionSlot = mode === 'menu' && this.factionId ? SOUNDTRACK_CATALOG.factions[this.factionId] : undefined;
+    const exclusiveSlot = this._getExclusiveSlot(mode);
+
+    // Strictly isolated theme pool (e.g., Helios Commons Solarpunk): ZERO cyberpunk tracks may enter.
+    if (exclusiveSlot) {
+      if (mode === 'cataclysm') {
+        const cat = this._fisherYatesShuffle(this._pickAvailableUnique(exclusiveSlot.cataclysm ?? []));
+        const battle = this._pickAvailableUnique([exclusiveSlot.battle]).filter((id) => !cat.includes(id));
+        return [...cat, ...battle];
+      }
+      if (mode === 'battle') {
+        const battle = this._pickAvailableUnique([exclusiveSlot.battle]);
+        const cat = this._fisherYatesShuffle(
+          this._pickAvailableUnique(exclusiveSlot.cataclysm ?? []).filter((id) => !battle.includes(id))
+        );
+        return [...battle, ...cat];
+      }
+      if (mode === 'beatless') {
+        return this._pickAvailableUnique([exclusiveSlot.beatless]);
+      }
+      return this._pickAvailableUnique([exclusiveSlot.ambient, exclusiveSlot.beatless]);
+    }
+
+    // Standard (non-exclusive) pool: filter out all theme-scoped tracks so Solarpunk never leaks into cyberpunk maps or menu.
     if (mode === 'cataclysm') {
       const cat = this._fisherYatesShuffle(
         Object.values(TRACK_MAP)
-          .filter((t) => t && t.available !== false && t.mood === 'cataclysm')
+          .filter((t) => t && t.available !== false && !t.themeScope && t.mood === 'cataclysm')
           .map((t) => t.id)
       );
       const battleAvail = Object.values(TRACK_MAP)
-        .filter((t) => t && t.available !== false && t.mood === 'battle')
+        .filter((t) => t && t.available !== false && !t.themeScope && t.mood === 'battle')
         .map((t) => t.id);
       const preferredBattle = mapSlot?.battle && battleAvail.includes(mapSlot.battle) ? [mapSlot.battle] : [];
       const restBattle = this._fisherYatesShuffle(battleAvail.filter((id) => id !== preferredBattle[0]));
       return [...cat, ...preferredBattle, ...restBattle];
     }
 
-    const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false);
+    const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && !t.themeScope);
     let moodAvail: MusicTrack[];
     if (mode === 'battle') {
       moodAvail = allAvail.filter((t) => t.mood === 'battle' || t.mood === 'cataclysm');
@@ -1797,8 +1950,16 @@ export class MusicEngine {
   }
 
   private _resolveAllTracksPool(): string[] {
-    // Only calm/ambient tracks belong in the jukebox shuffle list; battle/cataclysm tracks play strictly in combat
-    const calmAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && t.mood === 'ambient');
+    const exclusiveSlot = this._getExclusiveSlot(this.mode);
+    if (exclusiveSlot) {
+      return this._pickAvailableUnique([exclusiveSlot.ambient, exclusiveSlot.beatless]).filter(
+        (id) => TRACK_MAP[id]?.mood === 'ambient'
+      );
+    }
+    // Only calm/ambient non-scoped tracks belong in the standard jukebox shuffle list; battle/cataclysm tracks play strictly in combat
+    const calmAvail = Object.values(TRACK_MAP).filter(
+      (t) => t && t.available !== false && !t.themeScope && t.mood === 'ambient'
+    );
     const ids = calmAvail.map((t) => t.id);
     if (ids.length <= 1) return ids;
     const recentSet = new Set(this._loadRecentTracks());
@@ -1815,8 +1976,8 @@ export class MusicEngine {
   }
 
   getCatalog(): MusicCatalogEntry[] {
-    // Expose only calm/ambient tracks to the player jukebox; battle music plays strictly in battle
-    return listAmbientSoundtrackTracks(true);
+    // Expose only calm/ambient tracks matching the active map's theme scope; battle music plays strictly in battle
+    return listAmbientSoundtrackTracks(true, this._getExclusiveSlot(this.mode) ? 'solarpunk' : null);
   }
 
   private _resetAllTracksBag(): string[] {
@@ -1979,7 +2140,7 @@ export class MusicEngine {
       return;
     }
 
-    if (isMatchStart) {
+    if (isMatchStart || modeChanged) {
       this._resetAllTracksBag();
     }
     const bag = this._resetShuffleBag(this.mode);
@@ -2405,7 +2566,7 @@ export class MusicEngine {
       mode: this.mode,
       manualMode: this.manualMode,
       trackMood: track ? track.mood : this.mode,
-      totalTracks: AMBIENT_TRACK_COUNT,
+      totalTracks: this._getExclusiveSlot(this.mode) ? SOLARPUNK_AMBIENT_TRACK_COUNT : AMBIENT_TRACK_COUNT,
       mapId: this.mapId,
       factionId: this.factionId,
       trackId: this._currentTrackId,
@@ -2511,7 +2672,7 @@ export class MusicEngine {
     const slotTrack = slotId ? TRACK_MAP[slotId] : undefined;
     if (slotTrack && slotTrack.available !== false) return slotTrack.id;
     const fallback = Object.values(TRACK_MAP).find(
-      (t) => t && t.available !== false && t.mood === 'ambient' && t.beatless
+      (t) => t && t.available !== false && !t.themeScope && t.mood === 'ambient' && t.beatless
     );
     return fallback ? fallback.id : null;
   }
