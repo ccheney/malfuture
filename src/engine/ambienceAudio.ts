@@ -33,7 +33,6 @@ export const AMBIENCE_BED_IDS = [
   'transformer',
   'flare',
   'harbor',
-  'pipeline',
   'neon_crowd',
   'rain_metal',
   'geothermal',
@@ -47,7 +46,6 @@ export const SOUND_BED_URLS: Readonly<Record<AmbienceBedId, string>> = {
   transformer: './assets/sfx/amb_transformer.mp3',
   flare: './assets/sfx/amb_flare.mp3',
   harbor: './assets/sfx/amb_harbor.mp3',
-  pipeline: './assets/sfx/amb_pipeline.mp3',
   neon_crowd: './assets/sfx/amb_neon_crowd.mp3',
   rain_metal: './assets/sfx/amb_rain_metal.mp3',
   geothermal: './assets/sfx/amb_geothermal.mp3',
@@ -81,7 +79,6 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   transformer: 'transformer',
   flare: 'flare',
   harbor: 'harbor',
-  pipeline: 'pipeline',
   neon_crowd: 'neon_crowd',
   rain_metal: 'rain_metal',
   geothermal: 'geothermal',
@@ -89,11 +86,6 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   amb_refinery_flare: 'flare',
   amb_flare_roar: 'flare',
   amb_wreckage_smolder: 'flare',
-  amb_tank_farm: 'pipeline',
-  amb_pump_station: 'pipeline',
-  amb_pump_wash: 'pipeline',
-  amb_sluice_drain: 'pipeline',
-  amb_cryo_pump: 'pipeline',
   amb_substation_hum: 'transformer',
   amb_solar_hum: 'transformer',
   amb_radar_sweep: 'transformer',
@@ -106,7 +98,6 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   amb_container_yard: 'highway',
   amb_scrapyard_crane: 'highway',
   amb_gantry_weld: 'transformer',
-  amb_quarry_crusher: 'pipeline',
   amb_depot_idle: 'highway',
   amb_highway_checkpoint: 'highway',
   amb_toll_gate: 'highway',
@@ -117,9 +108,6 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   amb_shanty_market: 'neon_crowd',
   amb_neon_buzz: 'neon_crowd',
   amb_transit_chime: 'neon_crowd',
-  // Greenhouse misters run on irrigation pumps; the harbour bed would put crane motors indoors.
-  amb_greenhouse_mist: 'pipeline',
-  amb_conservatory_mist: 'pipeline',
   amb_conservatory_hum: 'harbor',
   amb_harbor_wash: 'harbor',
   amb_geo_flare: 'geothermal',
@@ -128,10 +116,27 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   amb_relic_hum: 'transformer',
 };
 
+/**
+ * Sources that play no bed. They all played the pipeline loop, a constant broadband hiss, which is
+ * removed along with its file: steam and mist vents, pumps, tank farms, sluices, the quarry crusher
+ * and greenhouse misters go quiet rather than borrow another bed.
+ */
+export const SILENT_AMBIENCE_SOUNDS: ReadonlySet<string> = new Set([
+  'pipeline',
+  'steam',
+  'mist',
+  'amb_tank_farm',
+  'amb_pump_station',
+  'amb_pump_wash',
+  'amb_sluice_drain',
+  'amb_cryo_pump',
+  'amb_quarry_crusher',
+  'amb_greenhouse_mist',
+  'amb_conservatory_mist',
+]);
+
 const EMITTER_KIND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   flare: 'flare',
-  steam: 'pipeline',
-  mist: 'pipeline',
   vent: 'geothermal',
   hologram: 'neon_crowd',
 };
@@ -152,7 +157,8 @@ const THEME_AMBIENCE_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   voltaic_arc: 'transformer',
   grid_hum: 'transformer',
   trench_static: 'transformer',
-  foundry_press: 'pipeline',
+  // The foundry theme played the pipeline hiss; it now plays the open-land wind bed.
+  foundry_press: 'wind',
   crystal_chime: 'wind',
   spire_resonance: 'wind',
   maglev_rail: 'highway',
@@ -167,7 +173,6 @@ const BED_TO_ONESHOT: Readonly<Record<AmbienceBedId, AmbienceOneShotId | null>> 
   transformer: 'arc_pop',
   flare: null,
   harbor: 'ship_horn',
-  pipeline: null,
   neon_crowd: null,
   rain_metal: null,
   geothermal: 'arc_pop',
@@ -187,7 +192,6 @@ const BED_BASE_GAIN: Readonly<Record<AmbienceBedId, number>> = {
   transformer: 0.52,
   flare: 0.6,
   harbor: 0.54,
-  pipeline: 0.56,
   neon_crowd: 0.52,
   // Rain is a whole-screen bed for as long as it rains, so it sits well under the other beds.
   rain_metal: 0.3,
@@ -211,7 +215,6 @@ export const AMBIENCE_BED_MEASURED_RMS_DBFS: Readonly<Record<AmbienceBedId, numb
   transformer: -38.7,
   flare: -9.9,
   harbor: -24.4,
-  pipeline: -22.3,
   neon_crowd: -25.7,
   rain_metal: -18.8,
   geothermal: -21.4,
@@ -226,7 +229,8 @@ export function bedLevelTrim(bed: AmbienceBedId): number {
 /**
  * Length of the equal-power crossfade folded into the end of a decoded bed. Measured on the ten bed
  * files: at 1.0 s the level step across the loop point (50 ms windows) is below the 95th percentile of
- * each file's own window-to-window changes; at 0.25 s three beds (transformer, harbor, pipeline) were above it.
+ * each file's own window-to-window changes; at 0.25 s three beds (transformer, harbor, and the since-removed
+ * pipeline bed) were above it.
  */
 export const AMBIENCE_LOOP_CROSSFADE_SEC = 1.0;
 
@@ -264,15 +268,18 @@ export function prepareLoopedBedChannels(
 export function collectMapAmbienceBeds(map: AmbienceMapLike | null | undefined): AmbienceBedId[] {
   const beds = new Set<AmbienceBedId>();
   beds.add(resolveThemeAmbienceBed(map?.mapTheme?.ambience));
+  const add = (bed: AmbienceBedId | null): void => {
+    if (bed) beds.add(bed);
+  };
   for (const em of map?.ambientEmitters ?? []) {
     if (!em) continue;
-    beds.add(resolveSoundBedKind(typeof em.sound === 'string' && em.sound ? em.sound : em.kind, 'flare'));
+    add(resolveSoundBedKind(typeof em.sound === 'string' && em.sound ? em.sound : em.kind, 'flare'));
   }
   for (const site of map?.sceneSites ?? []) {
-    if (site && typeof site.sound === 'string' && site.sound) beds.add(resolveSoundBedKind(site.sound, 'wind'));
+    if (site && typeof site.sound === 'string' && site.sound) add(resolveSoundBedKind(site.sound, 'wind'));
   }
   for (const d of map?.urbanDistricts ?? []) {
-    if (d) beds.add(resolveSoundBedKind(d.kind || 'neon_crowd', 'neon_crowd'));
+    if (d) add(resolveSoundBedKind(d.kind || 'neon_crowd', 'neon_crowd'));
   }
   return [...beds];
 }
@@ -448,13 +455,18 @@ export function nextAmbienceRand(state: number): [number, number] {
 }
 
 /**
- * Resolve any SceneKit `sound`, emitter `kind`, or district `kind` to one of the
- * 10 canonical looping ambience beds.
+ * Resolve any SceneKit `sound`, emitter `kind`, or district `kind` to one of the looping ambience
+ * beds, or to null for a source that plays none (`SILENT_AMBIENCE_SOUNDS` and pipe, pump, steam,
+ * industrial or foundry labels).
  */
-export function resolveSoundBedKind(soundOrKind?: string | null, fallbackBed: AmbienceBedId = 'wind'): AmbienceBedId {
+export function resolveSoundBedKind(
+  soundOrKind?: string | null,
+  fallbackBed: AmbienceBedId = 'wind'
+): AmbienceBedId | null {
   if (!soundOrKind || typeof soundOrKind !== 'string') return fallbackBed;
   const raw = soundOrKind.trim().toLowerCase();
   if (!raw) return fallbackBed;
+  if (SILENT_AMBIENCE_SOUNDS.has(raw)) return null;
 
   if (KIT_SOUND_TO_BED[raw]) return KIT_SOUND_TO_BED[raw];
   if (raw.startsWith('amb_')) {
@@ -485,7 +497,7 @@ export function resolveSoundBedKind(soundOrKind?: string | null, fallbackBed: Am
     raw.includes('industrial') ||
     raw.includes('foundry')
   ) {
-    return 'pipeline';
+    return null;
   }
   if (raw.includes('flare') || raw.includes('smolder') || raw.includes('fire') || raw.includes('burn')) return 'flare';
   if (
@@ -528,7 +540,7 @@ export function resolveSoundBedKind(soundOrKind?: string | null, fallbackBed: Am
 export function resolveThemeAmbienceBed(themeAmbience?: string | null): AmbienceBedId {
   if (!themeAmbience || typeof themeAmbience !== 'string') return 'wind';
   const key = themeAmbience.trim().toLowerCase();
-  return THEME_AMBIENCE_TO_BED[key] || resolveSoundBedKind(key, 'wind');
+  return THEME_AMBIENCE_TO_BED[key] || resolveSoundBedKind(key, 'wind') || 'wind';
 }
 
 /** The one-shot a source plays now and then, or null when it plays none. */
@@ -684,6 +696,7 @@ export function selectAmbienceSlotAssignments(
     if (!fog.visible) continue;
     const rawSound = typeof em.sound === 'string' && em.sound ? em.sound : em.kind;
     const bedKind = resolveSoundBedKind(rawSound, 'flare');
+    if (!bedKind) continue;
     if (nearDuplicate(em.x, em.z, bedKind, 6)) continue;
 
     const spatial = computeFoggedSpatial(em.x, em.z, 78, fog.maxAirFreq);
@@ -721,6 +734,7 @@ export function selectAmbienceSlotAssignments(
     if (!rawSound) continue;
 
     const bedKind = resolveSoundBedKind(rawSound, 'wind');
+    if (!bedKind) continue;
     if (nearDuplicate(site.x, site.z, bedKind, 9)) continue;
 
     const spatial = computeFoggedSpatial(site.x, site.z, 82, fog.maxAirFreq);
@@ -751,6 +765,7 @@ export function selectAmbienceSlotAssignments(
     const d = districts[i];
     if (!d || !Number.isFinite(d.cx) || !Number.isFinite(d.cz)) continue;
     const bedKind = resolveSoundBedKind(d.kind || 'neon_crowd', 'neon_crowd');
+    if (!bedKind) continue;
     const radius = Number.isFinite(d.radius) ? Number(d.radius) : 18;
     const maxDist = Math.max(82, radius + 42);
     const spatial = computeSpatialParams(listener, d.cx, d.cz, {
@@ -1161,11 +1176,6 @@ export class AmbienceAudioEngine {
         case 'harbor': {
           lp = lp * 0.9 + white * 0.1;
           sample = lp * (0.55 + 0.45 * Math.sin(phase * 2)) + Math.sin(twoPi * 52 * t) * 0.06;
-          break;
-        }
-        case 'pipeline': {
-          lp = lp * 0.72 + white * 0.28;
-          sample = lp * 0.45 + Math.sin(twoPi * 92 * t) * 0.12;
           break;
         }
         case 'neon_crowd': {

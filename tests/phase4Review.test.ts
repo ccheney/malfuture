@@ -1440,11 +1440,11 @@ test('Item 10: a loaded save plays no cue for landmarks already explored; the ne
   });
 });
 
-test('Question on #91: mist plays the pump bed, not the harbour bed', async () => {
+test('Question on #91: mist plays no bed (the pump hiss is removed), not the harbour bed', async () => {
   const { resolveSoundBedKind } = await import('../src/engine/ambienceAudio.js');
-  assert.equal(resolveSoundBedKind('mist'), 'pipeline');
-  assert.equal(resolveSoundBedKind('amb_greenhouse_mist'), 'pipeline');
-  assert.equal(resolveSoundBedKind('amb_conservatory_mist'), 'pipeline');
+  assert.equal(resolveSoundBedKind('mist'), null);
+  assert.equal(resolveSoundBedKind('amb_greenhouse_mist'), null);
+  assert.equal(resolveSoundBedKind('amb_conservatory_mist'), null);
   assert.equal(resolveSoundBedKind('amb_harbor_wash'), 'harbor', 'harbour kits keep the harbour bed');
 });
 
