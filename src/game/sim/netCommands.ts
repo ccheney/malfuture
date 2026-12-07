@@ -1121,16 +1121,30 @@ export const netCommandsMethods = {
 
       case 'towTarget': {
         const ids = ownUnitIds(p.unitIds ?? p.ids ?? (p.rigId != null ? [p.rigId] : []));
+        // The first selected rig with a free tether takes the job; a busy one only answers if no other can.
         let rig: SimUnitState | undefined;
         for (let i = 0; i < ids.length; i++) {
           const u = this.unitById.get(ids[i]);
-          if (u && (u.type === 'towrig' || UNITS[u.type]?.isTowRig)) {
+          if (!u || !(u.type === 'towrig' || UNITS[u.type]?.isTowRig)) continue;
+          if (u.towingTargetId == null) {
             rig = u;
             break;
           }
+          rig ??= u;
         }
         if (!rig || !this.strategy) return false;
-        return Boolean(this.strategy.towTarget(rig, p.targetId));
+        const kind = p.targetKind;
+        const target =
+          typeof p.targetId === 'number' && (kind === 'unit' || kind === 'wreck' || kind === 'hulk')
+            ? { id: p.targetId, kind }
+            : p.targetId;
+        if (this.strategy.towTarget(rig, target)) return true;
+        // Out of tow range: human teams' rigs drive over and latch on arrival.
+        return typeof p.targetId === 'number'
+          ? Boolean(
+              this.strategy.orderTowFetch?.(rig, { id: p.targetId, kind: typeof kind === 'string' ? kind : undefined })
+            )
+          : false;
       }
 
       case 'sabotageFactory': {

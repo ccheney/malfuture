@@ -1,0 +1,741 @@
+/**
+ * Tow rig auto-salvage for human teams, every faction.
+ *
+ * Each free rig claims its own wreck or crashed hulk that the team can see right now, tows it to the
+ * nearest drop-off, and goes back to guarding the team's harvesters and salvagers between jobs. A
+ * rig gives up a claimed wreck that drops out of the team's sight. A player order (move, attack,
+ * patrol, stop) takes the rig over until it has sat idle for a few seconds; Hold stance turns the
+ * automation off for that rig. AI teams keep the squad commander's own tow logic, net clients never
+ * run this, and Tactical Gauntlet commando rigs are left alone.
+ *
+ * Sight is a plain team-sight test (any allied unit or building whose sight circle covers the
+ * point), not the fog grid: only the local team's grid is fresh every tick, and this must decide
+ * the same way on the host, in a replay and in a headless run.
+ */
+
+import { TILE_SIZE } from '../engine/math.js';
+import { BUILDINGS, UNITS } from './config.js';
+
+/** The automation runs one pass every this many sim ticks. */
+export const TOW_AUTO_PASS_TICKS = 10;
+/** A rig latches when this close; the tow rig's own `towRange` is 6.5. */
+export const TOW_AUTO_LATCH_DIST = 6.0;
+/** Seconds a rig must sit idle after a player order before the automation takes it back. */
+export const TOW_AUTO_MANUAL_RESUME_S = 8;
+/** Seconds a claimed wreck may sit outside the team's sight before the rig turns back. */
+export const TOW_AUTO_LOST_SIGHT_S = 1.5;
+/** Seconds between two orders the automation gives the same rig. */
+export const TOW_AUTO_REISSUE_S = 1.5;
+/** Distance from its escort at which a guarding rig stops chasing and drives back. */
+export const TOW_AUTO_GUARD_LEASH = 16;
+const GUARD_RING = 4.0;
+const GUARD_SLACK = 7.0;
+const GUARD_GOAL_DRIFT = 5.0;
+const FETCH_RETRIES = 3;
+const FAIL_COOLDOWN_S = 30;
+const DANGER_PAD = 3.0;
+const DROP_OFF_TYPES = new Set(['refinery', 'yard', 'extractor']);
+const BASE_ANCHOR_TYPES = ['refinery', 'smelter', 'yard', 'extractor'];
+
+export type TowAutoMode = 'fetch' | 'deliver' | 'guard';
+export type TowAutoTargetKind = 'wreck' | 'hulk' | 'unit';
+
+export interface TowAutoEntry {
+  rigId: number;
+  mode: TowAutoMode;
+  targetKind: TowAutoTargetKind | null;
+  targetId: number | null;
+  /** The player ordered this job: the rig keeps going when the target drops out of sight. */
+  manualJob: boolean;
+  /** A player order is in charge of the rig; the automation waits. */
+  manual: boolean;
+  idleFor: number;
+  lostFor: number;
+  goalX: number;
+  goalZ: number;
+  issuedAt: number;
+  retries: number;
+  failKey: string | null;
+  failUntil: number;
+}
+
+export type TowAutoNetRow = [number, number, number, number, number];
+
+interface TowAutoUnit {
+  id: number;
+  type: string;
+  team: number;
+  hp: number;
+  x: number;
+  z: number;
+  state?: string;
+  stance?: string;
+  sight?: number;
+  empTimer?: number;
+  garrisonedIn?: unknown;
+  hasRelicId?: unknown;
+  isSalvager?: boolean;
+  towingTargetId?: number | null;
+  attackTargetId?: unknown;
+  _engagedTargetId?: number | null;
+  waypoints?: unknown[];
+  patrolPoints?: unknown[];
+  pathBlocked?: boolean;
+  [key: string]: unknown;
+}
+
+interface TowAutoBuilding {
+  id: number;
+  type: string;
+  team: number;
+  hp: number;
+  x: number;
+  z: number;
+  w?: number;
+  h?: number;
+  sight?: number;
+  buildProgress?: number;
+  weapon?: { range?: number } | null;
+  [key: string]: unknown;
+}
+
+interface TowAutoHulk {
+  id: number;
+  x?: number;
+  z?: number;
+  wx?: number;
+  wz?: number;
+  hp?: number;
+  scrapped?: boolean;
+  salvaged?: boolean;
+  [key: string]: unknown;
+}
+
+export interface TowAutoSim {
+  tick?: number;
+  time?: number;
+  isNetClient?: boolean;
+  teams?: Array<{ defeated?: boolean; isWaveDirector?: boolean; [key: string]: unknown } | null | undefined>;
+  aiControllers?: Array<{ team: number } | null | undefined>;
+  tacticalGauntlet?: { active?: boolean; [key: string]: unknown } | null;
+  units?: TowAutoUnit[];
+  buildings?: TowAutoBuilding[];
+  wreckage?: Array<{ id: number; x: number; z: number; [key: string]: unknown }>;
+  disasters?: { crashedHulks?: TowAutoHulk[]; [key: string]: unknown } | null;
+  unitById?: Map<number, TowAutoUnit>;
+  isAllyTeam?: (a: number, b: number) => boolean;
+  isEnemyTeam?: (a: number, b: number) => boolean;
+  issueMove?: (ids: number[], x: number, z: number, opts?: { attackMove?: boolean }) => void;
+  [key: string]: unknown;
+}
+
+export interface TowAutoHost {
+  readonly sim: TowAutoSim | null | undefined;
+  readonly activeTows: ReadonlyArray<{ rigId: number; targetKind: string; targetId: number }>;
+  towTarget(rig: TowAutoUnit, target: { id: number; kind: TowAutoTargetKind }): unknown;
+  markNetDirty(): void;
+}
+
+interface TowCandidate {
+  kind: TowAutoTargetKind;
+  id: number;
+  key: string;
+  x: number;
+  z: number;
+}
+
+interface TeamView {
+  team: number;
+  sight: number[];
+  dropOffs: TowAutoBuilding[];
+  danger: number[];
+  escorts: TowAutoUnit[];
+  anchor: { x: number; z: number; ring: number } | null;
+}
+
+const MODE_CODES: TowAutoMode[] = ['guard', 'fetch', 'deliver'];
+const KIND_CODES: Array<TowAutoTargetKind | null> = [null, 'wreck', 'hulk', 'unit'];
+
+export function isTowRigUnit(u: { type?: string } | null | undefined): boolean {
+  return Boolean(u && (u.type === 'towrig' || (UNITS[u.type ?? ''] as { isTowRig?: boolean } | undefined)?.isTowRig));
+}
+
+export function towTargetKey(kind: TowAutoTargetKind, id: number): string {
+  return `${kind}:${id}`;
+}
+
+function normalizeKind(kind: unknown): TowAutoTargetKind | null {
+  return kind === 'wreck' || kind === 'hulk' || kind === 'unit' ? kind : null;
+}
+
+function finiteOr(n: unknown, fallback: number): number {
+  return typeof n === 'number' && Number.isFinite(n) ? n : fallback;
+}
+
+function newEntry(rigId: number): TowAutoEntry {
+  return {
+    rigId,
+    mode: 'guard',
+    targetKind: null,
+    targetId: null,
+    manualJob: false,
+    manual: false,
+    idleFor: 0,
+    lostFor: 0,
+    goalX: 0,
+    goalZ: 0,
+    issuedAt: -1e9,
+    retries: 0,
+    failKey: null,
+    failUntil: 0,
+  };
+}
+
+function isRigIdle(rig: TowAutoUnit): boolean {
+  return (
+    rig.state === 'IDLE' &&
+    rig.attackTargetId == null &&
+    !(Array.isArray(rig.waypoints) && rig.waypoints.length > 0) &&
+    !(Array.isArray(rig.patrolPoints) && rig.patrolPoints.length > 0)
+  );
+}
+
+function isRigAvailable(rig: TowAutoUnit): boolean {
+  return (
+    rig.hp > 0 &&
+    !((rig.empTimer || 0) > 0) &&
+    rig.garrisonedIn == null &&
+    rig.hasRelicId == null &&
+    rig.stance !== 'hold'
+  );
+}
+
+function buildingEdgeDist(x: number, z: number, b: TowAutoBuilding): number {
+  const halfW = (b.w || 2) * TILE_SIZE * 0.5;
+  const halfH = (b.h || 2) * TILE_SIZE * 0.5;
+  return Math.hypot(Math.max(0, Math.abs(x - b.x) - halfW), Math.max(0, Math.abs(z - b.z) - halfH));
+}
+
+function hulkPos(h: TowAutoHulk): { x: number; z: number } {
+  return { x: finiteOr(h.x, finiteOr(h.wx, 0)), z: finiteOr(h.z, finiteOr(h.wz, 0)) };
+}
+
+export class TowRigAutomation {
+  entries = new Map<number, TowAutoEntry>();
+  private issuing = false;
+
+  constructor(private readonly host: TowAutoHost) {}
+
+  /** True when this team's tow rigs run on their own. */
+  isTeamAutomated(team: number): boolean {
+    const sim = this.host.sim;
+    if (!sim || sim.isNetClient || sim.tacticalGauntlet?.active) return false;
+    const t = sim.teams?.[team];
+    if (!t || t.defeated || t.isWaveDirector) return false;
+    const ais = sim.aiControllers || [];
+    for (let i = 0; i < ais.length; i++) {
+      if (ais[i] && ais[i]!.team === team) return false;
+    }
+    return true;
+  }
+
+  /** A player order reached these units: any tow rig among them follows it and stops auto-salvage for now. */
+  noteManualOrder(unitIds: number | readonly number[]): void {
+    if (this.issuing) return;
+    const sim = this.host.sim;
+    if (!sim || sim.isNetClient) return;
+    const ids = Array.isArray(unitIds) ? unitIds : [unitIds as number];
+    for (let i = 0; i < ids.length; i++) {
+      const rig = sim.unitById?.get(ids[i]);
+      if (!rig || rig.hp <= 0 || !isTowRigUnit(rig) || !this.isTeamAutomated(rig.team)) continue;
+      const entry = this.ensure(rig.id);
+      entry.manual = true;
+      entry.idleFor = 0;
+      this.release(entry);
+    }
+  }
+
+  /** The player sent a rig after a wreck, hulk or stunned enemy that is out of tow range: drive there and latch. */
+  orderFetch(rig: TowAutoUnit, target: { id: number; kind?: unknown }): boolean {
+    if (!rig || rig.hp <= 0 || !isTowRigUnit(rig) || !this.isTeamAutomated(rig.team)) return false;
+    if (rig.towingTargetId != null) return false;
+    const found = this.resolveTarget(rig.team, target.id, normalizeKind(target.kind));
+    if (!found) return false;
+    const entry = this.ensure(rig.id);
+    for (const other of this.entries.values()) {
+      if (other !== entry && other.mode === 'fetch' && other.targetKind === found.kind && other.targetId === found.id) {
+        this.release(other);
+      }
+    }
+    entry.manual = false;
+    entry.idleFor = 0;
+    entry.mode = 'fetch';
+    entry.targetKind = found.kind;
+    entry.targetId = found.id;
+    entry.manualJob = true;
+    entry.lostFor = 0;
+    entry.retries = 0;
+    this.issue(rig, entry, found.x, found.z, false, this.now());
+    this.host.markNetDirty();
+    return true;
+  }
+
+  update(dt: number): void {
+    const sim = this.host.sim;
+    if (!sim || sim.isNetClient) return;
+    if ((sim.tick ?? 0) % TOW_AUTO_PASS_TICKS !== 0) return;
+    const passDt = dt * TOW_AUTO_PASS_TICKS;
+    const units = sim.units || [];
+
+    const rigsByTeam = new Map<number, TowAutoUnit[]>();
+    const live = new Set<number>();
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.hp <= 0 || !isTowRigUnit(u) || !this.isTeamAutomated(u.team)) continue;
+      live.add(u.id);
+      const list = rigsByTeam.get(u.team);
+      if (list) list.push(u);
+      else rigsByTeam.set(u.team, [u]);
+    }
+    let dirty = false;
+    for (const id of Array.from(this.entries.keys())) {
+      if (!live.has(id)) {
+        this.entries.delete(id);
+        dirty = true;
+      }
+    }
+    for (const [team, rigs] of rigsByTeam) {
+      if (this.runTeam(team, rigs, passDt)) dirty = true;
+    }
+    if (dirty) this.host.markNetDirty();
+  }
+
+  serialize(): TowAutoEntry[] {
+    return Array.from(this.entries.values()).map((e) => ({ ...e }));
+  }
+
+  restore(raw: unknown): void {
+    this.entries.clear();
+    if (!Array.isArray(raw)) return;
+    for (let i = 0; i < raw.length; i++) {
+      const r = raw[i] as Partial<TowAutoEntry> | null | undefined;
+      if (!r || typeof r.rigId !== 'number' || !Number.isFinite(r.rigId)) continue;
+      const e = newEntry(r.rigId);
+      e.mode = r.mode === 'fetch' || r.mode === 'deliver' ? r.mode : 'guard';
+      e.targetKind = normalizeKind(r.targetKind);
+      e.targetId = typeof r.targetId === 'number' && Number.isFinite(r.targetId) ? r.targetId : null;
+      if (e.targetKind == null || e.targetId == null) {
+        e.targetKind = null;
+        e.targetId = null;
+      }
+      e.manualJob = Boolean(r.manualJob);
+      e.manual = Boolean(r.manual);
+      e.idleFor = finiteOr(r.idleFor, 0);
+      e.lostFor = finiteOr(r.lostFor, 0);
+      e.goalX = finiteOr(r.goalX, 0);
+      e.goalZ = finiteOr(r.goalZ, 0);
+      e.issuedAt = finiteOr(r.issuedAt, -1e9);
+      e.retries = finiteOr(r.retries, 0);
+      e.failKey = typeof r.failKey === 'string' ? r.failKey : null;
+      e.failUntil = finiteOr(r.failUntil, 0);
+      this.entries.set(e.rigId, e);
+    }
+  }
+
+  packNet(): TowAutoNetRow[] {
+    const rows: TowAutoNetRow[] = [];
+    for (const e of this.entries.values()) {
+      rows.push([
+        e.rigId,
+        MODE_CODES.indexOf(e.mode),
+        KIND_CODES.indexOf(e.targetKind),
+        e.targetId ?? -1,
+        (e.manual ? 1 : 0) | (e.manualJob ? 2 : 0),
+      ]);
+    }
+    return rows;
+  }
+
+  applyNet(rows: unknown): void {
+    if (!Array.isArray(rows)) return;
+    const next = new Map<number, TowAutoEntry>();
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i] as unknown[];
+      if (!Array.isArray(row) || typeof row[0] !== 'number') continue;
+      const e = this.entries.get(row[0]) ?? newEntry(row[0]);
+      e.mode = MODE_CODES[Number(row[1])] ?? 'guard';
+      e.targetKind = KIND_CODES[Number(row[2])] ?? null;
+      e.targetId = e.targetKind && typeof row[3] === 'number' && row[3] >= 0 ? row[3] : null;
+      const flags = Number(row[4]) || 0;
+      e.manual = (flags & 1) !== 0;
+      e.manualJob = (flags & 2) !== 0;
+      next.set(e.rigId, e);
+    }
+    this.entries = next;
+  }
+
+  private now(): number {
+    return this.host.sim?.time ?? 0;
+  }
+
+  private ensure(rigId: number): TowAutoEntry {
+    let e = this.entries.get(rigId);
+    if (!e) {
+      e = newEntry(rigId);
+      this.entries.set(rigId, e);
+    }
+    return e;
+  }
+
+  private release(entry: TowAutoEntry): void {
+    entry.mode = 'guard';
+    entry.targetKind = null;
+    entry.targetId = null;
+    entry.manualJob = false;
+    entry.lostFor = 0;
+    entry.retries = 0;
+  }
+
+  private issue(rig: TowAutoUnit, entry: TowAutoEntry, x: number, z: number, attackMove: boolean, now: number): void {
+    const sim = this.host.sim;
+    if (!sim?.issueMove) return;
+    this.issuing = true;
+    try {
+      sim.issueMove([rig.id], x, z, { attackMove });
+    } finally {
+      this.issuing = false;
+    }
+    entry.goalX = x;
+    entry.goalZ = z;
+    entry.issuedAt = now;
+  }
+
+  private canSee(view: TeamView, x: number, z: number): boolean {
+    const s = view.sight;
+    for (let i = 0; i < s.length; i += 3) {
+      const dx = x - s[i];
+      const dz = z - s[i + 1];
+      if (dx * dx + dz * dz <= s[i + 2]) return true;
+    }
+    return false;
+  }
+
+  private inDanger(view: TeamView, x: number, z: number): boolean {
+    const d = view.danger;
+    for (let i = 0; i < d.length; i += 3) {
+      const dx = x - d[i];
+      const dz = z - d[i + 1];
+      if (dx * dx + dz * dz <= d[i + 2]) return true;
+    }
+    return false;
+  }
+
+  private buildView(team: number): TeamView {
+    const sim = this.host.sim!;
+    const ally = (t: number): boolean => (sim.isAllyTeam ? sim.isAllyTeam(team, t) : t === team);
+    const enemy = (t: number): boolean => (sim.isEnemyTeam ? sim.isEnemyTeam(team, t) : t !== team);
+    const view: TeamView = { team, sight: [], dropOffs: [], danger: [], escorts: [], anchor: null };
+    const units = sim.units || [];
+    const buildings = sim.buildings || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.hp <= 0 || !ally(u.team)) continue;
+      const r = (u.sight || UNITS[u.type]?.sight || 8) * TILE_SIZE;
+      view.sight.push(u.x, u.z, r * r);
+      if (
+        u.team === team &&
+        u.garrisonedIn == null &&
+        (u.type === 'harvester' || u.type === 'salvager' || u.isSalvager)
+      ) {
+        view.escorts.push(u);
+      }
+    }
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0 || !ally(b.team)) continue;
+      const r = (b.sight || BUILDINGS[b.type]?.sight || 8) * TILE_SIZE;
+      view.sight.push(b.x, b.z, r * r);
+      if (b.team === team && (b.buildProgress ?? 1) >= 1 && DROP_OFF_TYPES.has(b.type)) view.dropOffs.push(b);
+    }
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0 || b.type === 'sleeper' || !enemy(b.team)) continue;
+      const range = (b.weapon ?? BUILDINGS[b.type]?.weapon)?.range;
+      if (!range || !this.canSee(view, b.x, b.z)) continue;
+      const r = range + DANGER_PAD;
+      view.danger.push(b.x, b.z, r * r);
+    }
+    view.escorts.sort((a, b) => a.id - b.id);
+    for (let ti = 0; ti < BASE_ANCHOR_TYPES.length && !view.anchor; ti++) {
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
+        if (!b || b.hp <= 0 || b.team !== team || b.type !== BASE_ANCHOR_TYPES[ti]) continue;
+        view.anchor = { x: b.x, z: b.z, ring: Math.max(b.w || 2, b.h || 2) * TILE_SIZE * 0.5 + GUARD_RING };
+        break;
+      }
+    }
+    return view;
+  }
+
+  /** The live target for a claim, or null when it is gone or no longer towable. */
+  private resolveTarget(team: number, id: number, kind: TowAutoTargetKind | null): TowCandidate | null {
+    const sim = this.host.sim;
+    if (!sim || typeof id !== 'number') return null;
+    if (kind === 'unit' || kind == null) {
+      const u = sim.unitById?.get(id);
+      const enemy = u && (sim.isEnemyTeam ? sim.isEnemyTeam(team, u.team) : u.team !== team);
+      if (u && u.hp > 0 && enemy && (u.empTimer || 0) > 0) {
+        return { kind: 'unit', id, key: towTargetKey('unit', id), x: u.x, z: u.z };
+      }
+      if (kind === 'unit') return null;
+    }
+    if (kind === 'wreck' || kind == null) {
+      const w = (sim.wreckage || []).find((item) => item && item.id === id);
+      if (w) return { kind: 'wreck', id, key: towTargetKey('wreck', id), x: w.x, z: w.z };
+      if (kind === 'wreck') return null;
+    }
+    const h = (sim.disasters?.crashedHulks || []).find(
+      (item) => item && item.id === id && !item.scrapped && !item.salvaged && (item.hp ?? 1) > 0
+    );
+    if (!h) return null;
+    const p = hulkPos(h);
+    return { kind: 'hulk', id, key: towTargetKey('hulk', id), x: p.x, z: p.z };
+  }
+
+  private nearestDropOff(view: TeamView, x: number, z: number): TowAutoBuilding | null {
+    let best: TowAutoBuilding | null = null;
+    let bestD = Infinity;
+    for (let i = 0; i < view.dropOffs.length; i++) {
+      const b = view.dropOffs[i];
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  private runTeam(team: number, rigs: TowAutoUnit[], passDt: number): boolean {
+    const now = this.now();
+    const view = this.buildView(team);
+    let dirty = false;
+    const towed = new Set<string>();
+    for (let i = 0; i < this.host.activeTows.length; i++) {
+      const t = this.host.activeTows[i];
+      const kind = normalizeKind(t.targetKind);
+      if (kind) towed.add(towTargetKey(kind, t.targetId));
+    }
+
+    const free: TowAutoUnit[] = [];
+    for (let i = 0; i < rigs.length; i++) {
+      const rig = rigs[i];
+      const entry = this.ensure(rig.id);
+      const before = `${entry.mode}|${entry.targetKind}|${entry.targetId}|${entry.manual}`;
+      if (!isRigAvailable(rig)) {
+        if (rig.stance === 'hold' && entry.mode === 'fetch') this.release(entry);
+        continue;
+      }
+      if (entry.manual) {
+        entry.idleFor = isRigIdle(rig) ? entry.idleFor + passDt : 0;
+        if (entry.idleFor < TOW_AUTO_MANUAL_RESUME_S) continue;
+        entry.manual = false;
+        entry.idleFor = 0;
+        this.release(entry);
+      }
+      if (rig.towingTargetId != null) {
+        if (entry.mode !== 'deliver') {
+          this.release(entry);
+          entry.mode = 'deliver';
+        }
+        this.deliver(rig, entry, view, now);
+      } else {
+        if (entry.mode === 'deliver') this.release(entry);
+        if (entry.mode === 'fetch') this.fetch(rig, entry, view, towed, passDt, now);
+        if (entry.mode === 'guard') free.push(rig);
+      }
+      if (`${entry.mode}|${entry.targetKind}|${entry.targetId}|${entry.manual}` !== before) dirty = true;
+    }
+
+    const assigned = this.assign(free, view, towed, now);
+    if (assigned.size > 0) dirty = true;
+    const guards = free.filter((r) => !assigned.has(r.id));
+    this.guard(guards, view, now);
+    return dirty;
+  }
+
+  private fetch(
+    rig: TowAutoUnit,
+    entry: TowAutoEntry,
+    view: TeamView,
+    towed: ReadonlySet<string>,
+    passDt: number,
+    now: number
+  ): void {
+    const target = entry.targetId != null ? this.resolveTarget(rig.team, entry.targetId, entry.targetKind) : null;
+    if (!target || towed.has(target.key)) {
+      this.release(entry);
+      return;
+    }
+    if (!entry.manualJob) {
+      entry.lostFor = this.canSee(view, target.x, target.z) ? 0 : entry.lostFor + passDt;
+      if (entry.lostFor >= TOW_AUTO_LOST_SIGHT_S) {
+        this.release(entry);
+        return;
+      }
+    }
+    const d = Math.hypot(target.x - rig.x, target.z - rig.z);
+    if (d <= TOW_AUTO_LATCH_DIST) {
+      if (this.host.towTarget(rig, { id: target.id, kind: target.kind })) {
+        this.release(entry);
+        entry.mode = 'deliver';
+        this.deliver(rig, entry, view, now);
+      } else {
+        this.fail(entry, target.key, now);
+      }
+      return;
+    }
+    if (rig.pathBlocked) {
+      this.fail(entry, target.key, now);
+      return;
+    }
+    const goalDrift = Math.hypot(entry.goalX - target.x, entry.goalZ - target.z);
+    const stalled = isRigIdle(rig);
+    if ((stalled || goalDrift > 2.0) && now - entry.issuedAt >= TOW_AUTO_REISSUE_S) {
+      if (stalled && goalDrift <= 2.0 && ++entry.retries > FETCH_RETRIES) {
+        this.fail(entry, target.key, now);
+        return;
+      }
+      this.issue(rig, entry, target.x, target.z, false, now);
+    }
+  }
+
+  private fail(entry: TowAutoEntry, key: string, now: number): void {
+    this.release(entry);
+    entry.failKey = key;
+    entry.failUntil = now + FAIL_COOLDOWN_S;
+  }
+
+  private deliver(rig: TowAutoUnit, entry: TowAutoEntry, view: TeamView, now: number): void {
+    const drop = this.nearestDropOff(view, rig.x, rig.z);
+    if (!drop || buildingEdgeDist(rig.x, rig.z, drop) <= 3.0) return;
+    const goalDrift = Math.hypot(entry.goalX - drop.x, entry.goalZ - drop.z);
+    if ((isRigIdle(rig) || goalDrift > 3.0) && now - entry.issuedAt >= TOW_AUTO_REISSUE_S) {
+      this.issue(rig, entry, drop.x, drop.z, false, now);
+    }
+  }
+
+  /** Pairs free rigs with unclaimed wrecks the team can see, nearest pair first. Returns the rigs it sent. */
+  private assign(free: TowAutoUnit[], view: TeamView, towed: ReadonlySet<string>, now: number): Set<number> {
+    const sent = new Set<number>();
+    if (free.length === 0 || view.dropOffs.length === 0) return sent;
+    const sim = this.host.sim!;
+    const claimed = new Set<string>();
+    const teamRigIds = new Set<number>();
+    const units = sim.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (u && u.team === view.team && isTowRigUnit(u)) teamRigIds.add(u.id);
+    }
+    for (const e of this.entries.values()) {
+      if (e.mode === 'fetch' && e.targetKind && e.targetId != null && teamRigIds.has(e.rigId)) {
+        claimed.add(towTargetKey(e.targetKind, e.targetId));
+      }
+    }
+
+    const cands: TowCandidate[] = [];
+    const consider = (c: TowCandidate): void => {
+      if (claimed.has(c.key) || towed.has(c.key)) return;
+      if (!this.canSee(view, c.x, c.z) || this.inDanger(view, c.x, c.z)) return;
+      cands.push(c);
+    };
+    const wrecks = sim.wreckage || [];
+    for (let i = 0; i < wrecks.length; i++) {
+      const w = wrecks[i];
+      if (w) consider({ kind: 'wreck', id: w.id, key: towTargetKey('wreck', w.id), x: w.x, z: w.z });
+    }
+    const hulks = sim.disasters?.crashedHulks || [];
+    for (let i = 0; i < hulks.length; i++) {
+      const h = hulks[i];
+      if (!h || h.scrapped || h.salvaged || (h.hp ?? 1) <= 0) continue;
+      const p = hulkPos(h);
+      consider({ kind: 'hulk', id: h.id, key: towTargetKey('hulk', h.id), x: p.x, z: p.z });
+    }
+    if (cands.length === 0) return sent;
+
+    const pairs: Array<{ d: number; r: number; c: number }> = [];
+    for (let r = 0; r < free.length; r++) {
+      const rig = free[r];
+      const entry = this.entries.get(rig.id)!;
+      for (let c = 0; c < cands.length; c++) {
+        const cand = cands[c];
+        if (entry.failKey === cand.key && now < entry.failUntil) continue;
+        pairs.push({ d: Math.hypot(cand.x - rig.x, cand.z - rig.z), r, c });
+      }
+    }
+    pairs.sort((a, b) => a.d - b.d || free[a.r].id - free[b.r].id || cands[a.c].id - cands[b.c].id);
+    const usedCand = new Set<number>();
+    for (let i = 0; i < pairs.length; i++) {
+      const p = pairs[i];
+      const rig = free[p.r];
+      if (sent.has(rig.id) || usedCand.has(p.c)) continue;
+      const cand = cands[p.c];
+      const entry = this.entries.get(rig.id)!;
+      entry.mode = 'fetch';
+      entry.targetKind = cand.kind;
+      entry.targetId = cand.id;
+      entry.manualJob = false;
+      entry.lostFor = 0;
+      entry.retries = 0;
+      sent.add(rig.id);
+      usedCand.add(p.c);
+      if (p.d <= TOW_AUTO_LATCH_DIST) this.fetch(rig, entry, view, towed, 0, now);
+      else this.issue(rig, entry, cand.x, cand.z, false, now);
+    }
+    return sent;
+  }
+
+  /** Spreads idle rigs over the team's harvesters and salvagers, or rings them round the base when there are none. */
+  private guard(rigs: TowAutoUnit[], view: TeamView, now: number): void {
+    if (rigs.length === 0) return;
+    const sorted = rigs.slice().sort((a, b) => a.id - b.id);
+    for (let i = 0; i < sorted.length; i++) {
+      const rig = sorted[i];
+      const entry = this.entries.get(rig.id)!;
+      let cx: number;
+      let cz: number;
+      let ring: number;
+      if (view.escorts.length > 0) {
+        const escort = view.escorts[i % view.escorts.length];
+        cx = escort.x;
+        cz = escort.z;
+        ring = GUARD_RING;
+      } else if (view.anchor) {
+        cx = view.anchor.x;
+        cz = view.anchor.z;
+        ring = view.anchor.ring;
+      } else {
+        continue;
+      }
+      const angle = (i / sorted.length) * Math.PI * 2 + 0.6;
+      const gx = cx + Math.cos(angle) * ring;
+      const gz = cz + Math.sin(angle) * ring;
+      if (now - entry.issuedAt < TOW_AUTO_REISSUE_S) continue;
+      const fromCentre = Math.hypot(rig.x - cx, rig.z - cz);
+      const fromGoal = Math.hypot(rig.x - gx, rig.z - gz);
+      const engaged = rig._engagedTargetId != null || rig.state === 'ATTACKING';
+      if (fromCentre > TOW_AUTO_GUARD_LEASH + ring) {
+        // Too far out: a plain move ignores fights on the way back.
+        if (rig.state !== 'MOVING' || Math.hypot(entry.goalX - gx, entry.goalZ - gz) > GUARD_GOAL_DRIFT) {
+          this.issue(rig, entry, gx, gz, false, now);
+        }
+        continue;
+      }
+      if (engaged) continue;
+      const drift = Math.hypot(entry.goalX - gx, entry.goalZ - gz);
+      if (fromGoal > GUARD_SLACK && (isRigIdle(rig) || drift > GUARD_GOAL_DRIFT)) {
+        this.issue(rig, entry, gx, gz, true, now);
+      }
+    }
+  }
+}

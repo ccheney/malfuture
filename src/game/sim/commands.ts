@@ -195,6 +195,7 @@ export const commandsMethods = {
   ): void {
     if (!Number.isFinite(wx) || !Number.isFinite(wz)) return;
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+    this.strategy?.noteManualTowOrder?.(ids);
     const attackMove = !!options.attackMove;
     const queue = !!options.queue;
     const gx = clamp(wx, 1.0, WORLD_SIZE - 1.0);
@@ -253,6 +254,7 @@ export const commandsMethods = {
     if (!Number.isFinite(ax) || !Number.isFinite(az)) return;
     if ((bx !== undefined || bz !== undefined) && (!Number.isFinite(bx) || !Number.isFinite(bz))) return;
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+    this.strategy?.noteManualTowOrder?.(ids);
     const hasTwoPoints = bx !== undefined && bz !== undefined;
     const queue = Boolean(options?.queue);
     for (let i = 0; i < ids.length; i++) {
@@ -341,6 +343,7 @@ export const commandsMethods = {
     const queue = Boolean(options?.queue);
     const target = this.findEntityById(targetId);
     if (!target || target.hp <= 0) return;
+    this.strategy?.noteManualTowOrder?.(unitIds);
 
     forEachLivingUnit(this, unitIds, (u) => {
       if (u.isEngineer && target.kind === 'building') {
@@ -564,6 +567,7 @@ export const commandsMethods = {
   },
 
   issueStop(this: Simulation, unitIds: number | number[]): void {
+    this.strategy?.noteManualTowOrder?.(unitIds);
     forEachLivingUnit(this, unitIds, (u) => {
       u.path = [];
       resetUnitCombatOrders(u);
