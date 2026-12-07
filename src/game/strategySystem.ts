@@ -1559,14 +1559,15 @@ export class StrategySystem {
   // -------------------------------------------------------------------------
   towTarget(
     rigUnit: StrategyUnitLike | null | undefined,
-    targetId: number | { id: number; kind?: string; [key: string]: unknown } | null | undefined
+    targetId: number | { id: number; kind?: string } | null | undefined
   ): false | { ok: true; rigId: number; targetKind: TowTargetKind; targetId: number } {
     if (!rigUnit || rigUnit.hp <= 0) return false;
     if (rigUnit.towingTargetId !== undefined && rigUnit.towingTargetId !== null) return false;
 
     const sim = this.sim;
-    const rawId = typeof targetId === 'object' ? targetId?.id : targetId;
-    if (rawId === undefined || rawId === null) return false;
+    // The target is always looked up by a finite numeric id.
+    const rawId: unknown = typeof targetId === 'object' && targetId ? targetId.id : targetId;
+    if (typeof rawId !== 'number' || !Number.isFinite(rawId)) return false;
 
     // Search EMP-stunned enemy mechs/vehicles first
     let foundKind: TowTargetKind | null = null;
@@ -1579,11 +1580,9 @@ export class StrategySystem {
     const targetUnit =
       kindHint === 'wreck' || kindHint === 'hulk'
         ? undefined
-        : typeof targetId === 'object' && kindHint === 'unit' && typeof targetId?.hp === 'number'
-          ? (targetId as unknown as StrategyUnitLike)
-          : uMap
-            ? uMap.get(Number(rawId))
-            : units.find((u) => u && u.id === rawId);
+        : uMap
+          ? uMap.get(rawId)
+          : units.find((u) => u && u.id === rawId);
     if (
       targetUnit &&
       targetUnit.hp > 0 &&
