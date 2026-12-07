@@ -15,6 +15,7 @@
 
 import { TILE_SIZE } from '../engine/math.js';
 import { BUILDINGS, UNITS } from './config.js';
+import { isEnemyUnitConcealedToViewer } from './visibilityHelpers.js';
 
 /** The automation runs one pass every this many sim ticks. */
 export const TOW_AUTO_PASS_TICKS = 10;
@@ -61,6 +62,9 @@ export interface TowAutoEntry {
 
 export type TowAutoNetRow = [number, number, number, number, number];
 
+type ConcealUnit = Parameters<typeof isEnemyUnitConcealedToViewer>[0];
+type ConcealSim = Parameters<typeof isEnemyUnitConcealedToViewer>[1];
+
 interface TowAutoUnit {
   id: number;
   type: string;
@@ -76,6 +80,10 @@ interface TowAutoUnit {
   hasRelicId?: unknown;
   isSalvager?: boolean;
   towingTargetId?: number | null;
+  flying?: boolean;
+  category?: string;
+  maxHp?: number;
+  weapon?: { range?: number } | null;
   attackTargetId?: unknown;
   _engagedTargetId?: number | null;
   waypoints?: unknown[];
@@ -126,6 +134,7 @@ export interface TowAutoSim {
   isAllyTeam?: (a: number, b: number) => boolean;
   isEnemyTeam?: (a: number, b: number) => boolean;
   issueMove?: (ids: number[], x: number, z: number, opts?: { attackMove?: boolean }) => void;
+  issueStop?: (ids: number[]) => void;
   [key: string]: unknown;
 }
 
@@ -201,13 +210,7 @@ function isRigIdle(rig: TowAutoUnit): boolean {
 }
 
 function isRigAvailable(rig: TowAutoUnit): boolean {
-  return (
-    rig.hp > 0 &&
-    !((rig.empTimer || 0) > 0) &&
-    rig.garrisonedIn == null &&
-    rig.hasRelicId == null &&
-    rig.stance !== 'hold'
-  );
+  return rig.hp > 0 && !((rig.empTimer || 0) > 0) && rig.garrisonedIn == null && rig.hasRelicId == null;
 }
 
 function buildingEdgeDist(x: number, z: number, b: TowAutoBuilding): number {
@@ -374,6 +377,30 @@ export class TowRigAutomation {
     this.entries = next;
   }
 
+  /** A player tow latched: the rig is the automation's again, so it hauls the load home. */
+  noteLatched(rigId: number): void {
+    const entry = this.entries.get(rigId);
+    if (!entry) return;
+    entry.manual = false;
+    entry.idleFor = 0;
+  }
+
+  private hasRepairWork(rig: TowAutoUnit): boolean {
+    const sim = this.host.sim;
+    const def = UNITS[rig.type] as { repairRate?: number; towRange?: number } | undefined;
+    if (!sim || !(def?.repairRate && def.repairRate > 0)) return false;
+    const reach = def.towRange ?? 6.5;
+    const units = sim.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const o = units[i];
+      if (!o || o.id === rig.id || o.hp <= 0 || o.flying || o.category !== 'vehicle') continue;
+      if (typeof o.maxHp !== 'number' || o.hp >= o.maxHp) continue;
+      if (!(sim.isAllyTeam ? sim.isAllyTeam(rig.team, o.team) : o.team === rig.team)) continue;
+      if (Math.hypot(o.x - rig.x, o.z - rig.z) <= reach) return true;
+    }
+    return false;
+  }
+
   private now(): number {
     return this.host.sim?.time ?? 0;
   }
@@ -396,15 +423,20 @@ export class TowRigAutomation {
     entry.retries = 0;
   }
 
-  private issue(rig: TowAutoUnit, entry: TowAutoEntry, x: number, z: number, attackMove: boolean, now: number): void {
-    const sim = this.host.sim;
-    if (!sim?.issueMove) return;
+  /** Runs a sim order without it counting as a player order. */
+  private own(order: () => void): void {
     this.issuing = true;
     try {
-      sim.issueMove([rig.id], x, z, { attackMove });
+      order();
     } finally {
       this.issuing = false;
     }
+  }
+
+  private issue(rig: TowAutoUnit, entry: TowAutoEntry, x: number, z: number, attackMove: boolean, now: number): void {
+    const sim = this.host.sim;
+    if (!sim?.issueMove) return;
+    this.own(() => sim.issueMove!([rig.id], x, z, { attackMove }));
     entry.goalX = x;
     entry.goalZ = z;
     entry.issuedAt = now;
@@ -464,6 +496,15 @@ export class TowRigAutomation {
       if (!range || !this.canSee(view, b.x, b.z)) continue;
       const r = range + DANGER_PAD;
       view.danger.push(b.x, b.z, r * r);
+    }
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.hp <= 0 || !enemy(u.team)) continue;
+      const range = (u.weapon ?? UNITS[u.type]?.weapon)?.range;
+      if (!range || !this.canSee(view, u.x, u.z)) continue;
+      if (isEnemyUnitConcealedToViewer(u as ConcealUnit, sim as ConcealSim, team)) continue;
+      const r = range + DANGER_PAD;
+      view.danger.push(u.x, u.z, r * r);
     }
     view.escorts.sort((a, b) => a.id - b.id);
     for (let ti = 0; ti < BASE_ANCHOR_TYPES.length && !view.anchor; ti++) {
@@ -532,18 +573,25 @@ export class TowRigAutomation {
       const rig = rigs[i];
       const entry = this.ensure(rig.id);
       const before = `${entry.mode}|${entry.targetKind}|${entry.targetId}|${entry.manual}`;
-      if (!isRigAvailable(rig)) {
-        if (rig.stance === 'hold' && entry.mode === 'fetch') this.release(entry);
+      // Hold stance: only a tow the player ordered still runs, up to the latch.
+      if (!isRigAvailable(rig)) continue;
+      if (rig.stance === 'hold' && !(entry.mode === 'fetch' && entry.manualJob)) {
+        if (entry.mode !== 'guard') this.release(entry);
         continue;
       }
       if (entry.manual) {
-        entry.idleFor = isRigIdle(rig) ? entry.idleFor + passDt : 0;
+        // A rig parked by the player stays while it has friendly armor to weld.
+        entry.idleFor = isRigIdle(rig) && !this.hasRepairWork(rig) ? entry.idleFor + passDt : 0;
         if (entry.idleFor < TOW_AUTO_MANUAL_RESUME_S) continue;
         entry.manual = false;
         entry.idleFor = 0;
         this.release(entry);
       }
       if (rig.towingTargetId != null) {
+        if (rig.stance === 'hold') {
+          this.release(entry);
+          continue;
+        }
         if (entry.mode !== 'deliver') {
           this.release(entry);
           entry.mode = 'deliver';
@@ -583,11 +631,21 @@ export class TowRigAutomation {
         this.release(entry);
         return;
       }
+      if (this.inDanger(view, target.x, target.z)) {
+        this.fail(entry, target.key, now);
+        return;
+      }
     }
     const d = Math.hypot(target.x - rig.x, target.z - rig.z);
     if (d <= TOW_AUTO_LATCH_DIST) {
       if (this.host.towTarget(rig, { id: target.id, kind: target.kind })) {
         this.release(entry);
+        if (rig.stance === 'hold') {
+          // Hold: latch where it stands and wait for the player.
+          const sim = this.host.sim;
+          if (sim?.issueStop) this.own(() => sim.issueStop!([rig.id]));
+          return;
+        }
         entry.mode = 'deliver';
         this.deliver(rig, entry, view, now);
       } else {

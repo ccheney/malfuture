@@ -1630,6 +1630,7 @@ export class StrategySystem {
       z: fz,
     });
     this._netVer++;
+    this.towAuto.noteLatched(rigUnit.id);
     this._emitPopup('TOW LATCHED', rigUnit.x, rigUnit.z, rigUnit.team, '#ffc14d');
     return { ok: true, rigId: rigUnit.id, targetKind: foundKind, targetId: foundObj.id };
   }
