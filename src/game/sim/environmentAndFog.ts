@@ -25,7 +25,27 @@ function collectSiegeRoleTeams(sim: Simulation): { defenderTeams: number[]; atta
   return { defenderTeams, attackerTeams };
 }
 
+/**
+ * The influence area drawn around a base is also seen: most structures' own sight is shorter than
+ * their influence radius (the yard sees 11 tiles of its 22), which hid enemies inside the ring until
+ * they came near a building. Covers the team and its allies, salvage relays and pylons included.
+ */
+function revealTeamInfluence(sim: Simulation, fog: SimFog, teamId: number): void {
+  for (let t = 0; t < sim.teams.length; t++) {
+    if (t !== teamId && !sim.isAllyTeam(teamId, t)) continue;
+    const sources = sim.getInfluenceSources(t);
+    for (let i = 0; i < sources.length; i++) {
+      const s = sources[i];
+      const tx = Number.isFinite(s.tx) ? s.tx : s.x / TILE_SIZE;
+      const tz = Number.isFinite(s.tz) ? s.tz : s.z / TILE_SIZE;
+      const r = Number.isFinite(s.radiusTiles) ? s.radiusTiles : s.radiusWorld / TILE_SIZE;
+      if (Number.isFinite(tx) && Number.isFinite(tz) && r > 0) fog.revealCircle(tx, tz, r);
+    }
+  }
+}
+
 function revealSharedTeamVision(sim: Simulation, fog: SimFog, teamId: number, fallbackSingleSat: boolean): void {
+  revealTeamInfluence(sim, fog, teamId);
   if (sim.orbitalSats && sim.orbitalSats.length > 0) {
     for (let t = 0; t < sim.orbitalSats.length; t++) {
       const sat = sim.orbitalSats[t];
