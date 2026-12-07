@@ -73,6 +73,15 @@ function spawnPack(sim: Simulation, type: string, n: number, team = 0): SimUnitS
   return Array.from({ length: n }, (_, i) => must(sim.spawnUnit(team, type, yard.x + 4 + i * 1.5, yard.z + 8, 0)));
 }
 
+/** Spawns one UGV and steps until it is driving a patrol hop. */
+function spawnMidHop(sim: Simulation): SimUnitState {
+  const [u] = spawnPack(sim, 'droid', 1);
+  run(sim, 3);
+  for (let i = 0; i < 400 && u.state !== 'ATTACK_MOVE'; i++) sim.step(SIM_DT);
+  assert.equal(u.state, 'ATTACK_MOVE');
+  return u;
+}
+
 /** A walkable point straight out from the yard, `out` world units beyond the edge of the team's area. */
 function pointOutside(sim: Simulation, out: number): { x: number; z: number } {
   const yard = yardOf(sim);
@@ -192,6 +201,21 @@ test('a player order takes a UGV off patrol until it has sat idle inside the bas
   assert.ok(Math.hypot(u.x - parked.x, u.z - parked.z) > 3, 'it drove off on patrol');
 });
 
+test('a shift-queued player order on a UGV mid-hop runs at once instead of waiting behind the hop', () => {
+  const sim = makeSim();
+  const u = spawnMidHop(sim);
+  const e = must(entryOf(sim, u));
+  assert.equal(e.mode, 'travel');
+  const yard = yardOf(sim);
+  const target = { x: yard.x - 6, z: yard.z + 10 };
+  assert.ok(Math.hypot(e.goalX - target.x, e.goalZ - target.z) > 1, 'the hop goes somewhere else');
+  sim.issueMove([u.id], target.x, target.z, { queue: true });
+  const goal = must(u.moveGoal, 'the queued order is the current move');
+  assert.ok(Math.hypot(goal.x - target.x, goal.z - target.z) < 0.5, 'it heads for the queued point');
+  assert.equal(u.waypoints?.length ?? 0, 0, 'nothing left queued behind the hop');
+  assert.equal(entryOf(sim, u)?.manual, true);
+});
+
 test('a UGV the player parks outside the base stays there', () => {
   const sim = makeSim();
   const [u] = spawnPack(sim, 'droid', 1);
@@ -205,11 +229,7 @@ test('a UGV the player parks outside the base stays there', () => {
 
 test('Hold stance stops a patrolling UGV where it is; leaving Hold sends it back on patrol', () => {
   const sim = makeSim();
-  const [u] = spawnPack(sim, 'droid', 1);
-  run(sim, 3);
-  // Catch it mid-drive.
-  for (let i = 0; i < 400 && u.state !== 'ATTACK_MOVE'; i++) sim.step(SIM_DT);
-  assert.equal(u.state, 'ATTACK_MOVE');
+  const u = spawnMidHop(sim);
   assert.ok(sim.setUnitStance([u.id], 'hold'));
   runPass(sim);
   assert.equal(u.state, 'IDLE', 'the patrol move was stopped');

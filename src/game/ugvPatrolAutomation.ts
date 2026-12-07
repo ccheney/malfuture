@@ -269,6 +269,8 @@ export class UgvPatrolAutomation {
       const u = sim.unitById?.get(id);
       if (!u || u.hp <= 0 || !isPatrolUgvType(u.type) || !isPatrolTeam(sim, u.team)) continue;
       const entry = this.ensure(u.id);
+      // Drop the patrol hop first so a queued order runs at once instead of waiting behind it.
+      if ((entry.mode === 'travel' || entry.mode === 'return') && this.followsOwnMove(u, entry)) this.stop(u);
       changed ||= !entry.manual || entry.mode !== 'idle';
       entry.manual = true;
       entry.idleFor = 0;
@@ -307,16 +309,17 @@ export class UgvPatrolAutomation {
     const passDt = dt * UGV_PATROL_PASS_TICKS;
 
     const byTeam = new Map<number, UgvUnit[]>();
+    const live = new Set<number>();
     for (const u of sim.units || []) {
       if (!u || u.hp <= 0 || !isPatrolUgvType(u.type) || !isPatrolTeam(sim, u.team)) continue;
+      live.add(u.id);
       const list = byTeam.get(u.team);
       if (list) list.push(u);
       else byTeam.set(u.team, [u]);
     }
     let changed = false;
     for (const id of Array.from(this.entries.keys())) {
-      const u = sim.unitById?.get(id);
-      if (!u || !byTeam.get(u.team)?.includes(u)) {
+      if (!live.has(id)) {
         this.entries.delete(id);
         changed = true;
       }
