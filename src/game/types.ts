@@ -45,8 +45,8 @@ export type ZoneId =
   | 'market_fringe'
   | 'open_flats';
 
-export type NaturalSetId = 'arid' | 'urban_scrub' | 'marsh' | 'volcanic' | 'coastal' | 'highland';
-export type SignTone = 'corporate' | 'industrial' | 'frontier' | 'bio' | 'military' | 'blackout';
+export type NaturalSetId = 'arid' | 'urban_scrub' | 'marsh' | 'volcanic' | 'coastal' | 'highland' | 'solarpunk_garden';
+export type SignTone = 'corporate' | 'industrial' | 'frontier' | 'bio' | 'military' | 'blackout' | 'solarpunk';
 
 export interface MapThemeSky {
   time?: number;
@@ -74,6 +74,7 @@ export interface MapTheme {
   signTone: SignTone;
   ambience: string;
   music: string;
+  assetPack?: 'cyberpunk' | 'solarpunk';
 }
 
 export interface MapFields {

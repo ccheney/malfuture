@@ -12,6 +12,7 @@ import {
   FACTIONS,
   NOMAD_MAP_BY_ID,
   SIEGE_MAP_BY_ID,
+  getSelectableMapPlayerCounts,
   getSiegeCoopMultiplier,
 } from '../game/config.js';
 import type { FactionId, SiegeRole } from '../game/types.js';
@@ -190,15 +191,14 @@ export function getMapSupportedPlayerCounts(
   isProcedural: boolean
 ): readonly number[] | null {
   if (isProcedural) return null;
-  if (mode === 'monolith_siege') {
-    const meta = SIEGE_MAP_BY_ID[mapId];
-    return meta?.supportedPlayers?.length ? meta.supportedPlayers : null;
+  if (mode === 'siege_protocol' || mode === 'tactical_gauntlet') return null;
+  if (SIEGE_MAP_BY_ID[mapId]) {
+    return mode === 'monolith_siege' ? getSelectableMapPlayerCounts(mapId) : null;
   }
-  if (mode === 'nomadic_mcv') {
-    const meta = NOMAD_MAP_BY_ID[mapId];
-    return meta?.supportedPlayers?.length ? meta.supportedPlayers : null;
+  if (NOMAD_MAP_BY_ID[mapId]) {
+    return mode === 'nomadic_mcv' ? getSelectableMapPlayerCounts(mapId) : null;
   }
-  return null;
+  return getSelectableMapPlayerCounts(mapId);
 }
 
 export function stepCycle<T>(list: readonly T[], current: T, dir: -1 | 1): T {
@@ -506,7 +506,7 @@ export class FrontCommandersController {
     if (this.teamPresetsEl) {
       const hidePresets =
         opts.mode === 'tactical_gauntlet' ||
-        (opts.mode === 'nomadic_mcv' && Boolean(supportedCounts)) ||
+        (opts.mode === 'nomadic_mcv' && Boolean(NOMAD_MAP_BY_ID[opts.mapId]) && Boolean(supportedCounts)) ||
         !opts.hasTeamPresets;
       this.teamPresetsEl.hidden = hidePresets;
     }

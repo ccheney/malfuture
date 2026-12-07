@@ -192,7 +192,7 @@ export function generateMap(
     GAUNTLET_MAP_BY_ID[id] ||
     null;
   const isWave2 = !!WAVE2_MAP_BY_ID[id];
-  const reqPlayers = [1, 2, 3, 4, 6].includes(Number(extraOpts?.players))
+  const reqPlayers = [1, 2, 3, 4, 5, 6].includes(Number(extraOpts?.players))
     ? Number(extraOpts?.players)
     : expansionMeta?.players || null;
   // An options object carries a procedural seed, which a preset never reads (see resolveMapSeed).
