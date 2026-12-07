@@ -184,9 +184,15 @@ export const BASE_ALLOY_STORAGE = 1000;
 export const BUILD_RADIUS_TILES = 22;
 export const SALVAGE_INFLUENCE_RADIUS = 10;
 export const BASE_ALLOY_TRICKLE = 0.5;
-export const SALVAGE_RELAY_RATE = 2.4;
-export const SALVAGE_RELAY_VTX_RATE = 8.0;
+export const SALVAGE_RELAY_RATE = 15;
+export const SALVAGE_RELAY_VTX_RATE = 8;
 export const SALVAGE_SMELTER_RATE = 0;
+/** Share of a unit's Alloy cost left in its wreck as a salvage pile when it dies. */
+export const WRECK_SALVAGE_FRACTION = 0.6;
+/** Alloy in the salvage pile a destroyed city building leaves, and paid per building cleared by placement. */
+export const URBAN_BUILDING_SALVAGE_ALLOY = 75;
+/** Most Alloy one placement pays for the city buildings it clears. */
+export const URBAN_CLEAR_SALVAGE_CAP = 225;
 /**
  * Alloy Smelters smelt overflow Vitrix: while a team's VTX sits at or above this fraction of its VTX
  * storage, each finished, powered smelter turns VTX into Alloy, never taking VTX below the line.

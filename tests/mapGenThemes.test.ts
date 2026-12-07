@@ -1,7 +1,7 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { MAP_CATALOG } from '../src/game/config.js';
-import { generateMap } from '../src/game/mapGen.js';
+import { CONTESTED_SCRAP_ALLOY, STARTER_SCRAP_ALLOY, generateMap } from '../src/game/mapGen.js';
 import { auditMap } from '../src/game/map/mapAudit.js';
 import {
   WAVE7_CRASHED_HULK_PARTS,
@@ -436,7 +436,7 @@ test('Phase 3 (#77): an unmet power need leaves every prop of the site dead and 
 });
 
 // Review item 2: a theme moves and dresses resources but does not change what they are worth. Every
-// contested salvage yard on every preset holds 3,200 Alloy and every starter deposit 1,400, as on master.
+// contested salvage yard on every preset holds CONTESTED_SCRAP_ALLOY and every starter deposit STARTER_SCRAP_ALLOY.
 test('Phase 3 (#79): every contested salvage yard on every preset holds the same reserve', () => {
   const failures: string[] = [];
   for (const { mapId, map } of presets()) {
@@ -444,7 +444,7 @@ test('Phase 3 (#79): every contested salvage yard on every preset holds the same
     const contested = fields.filter((f) => !f.isStarter);
     if (contested.length < 4) failures.push(`${mapId}: ${contested.length} contested yards`);
     for (const f of fields) {
-      const want = f.isStarter ? 1400 : 3200;
+      const want = f.isStarter ? STARTER_SCRAP_ALLOY : CONTESTED_SCRAP_ALLOY;
       if (f.maxAmount !== want) failures.push(`${mapId}: yard ${f.id} holds ${f.maxAmount}, not ${want}`);
     }
   }
