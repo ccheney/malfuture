@@ -5085,12 +5085,17 @@ test('Observer mode hides the player HUD by real ids and keeps the minimap and s
     observerCss,
     /@media \(max-width: 960px\) \{[\s\S]*body\.observer-mode #command-sidebar \{\s*display: none;/
   );
-  // 5P–6P observer scoreboard keeps #btn-music-picker compact, reserves #tactical-strip via CSS var,
-  // wraps into balanced 3-column rows instead of 5+1 overlapping, and moves diplomacy clear of the caster dock.
+  // Observer hides player-only diplomacy drawer, uses a left-side vertical collapsible scoreboard
+  // (2 vertical columns for 5P–6P expanded; compact mode hides stats), and uses #06121a on cyan toggle fill.
+  assert.ok(hidden.includes('#hudv2-diplomacy-drawer'), 'observer mode hides player diplomacy drawer');
   assert.match(observerCss, /body\.observer-mode #btn-music-picker \{\s*width:\s*clamp\(/);
-  assert.match(observerCss, /\.obs-scoreboard-bar \{[^}]*var\(--obs-top-right-reserve/);
-  assert.match(observerCss, /\.obs-scoreboard-bar\[data-cols='3'\] \{[^}]*repeat\(3,/);
-  assert.match(observerCss, /body\.observer-mode \.hudv2-diplomacy-drawer \{\s*right:\s*368px;/);
+  assert.match(observerCss, /\.obs-scoreboard-bar \{[^}]*max-block-size:\s*calc\(100dvh - 306px\)/);
+  assert.match(observerCss, /\.obs-scoreboard-bar\[data-cols='2'\]:not\(\.is-compact\) \{[^}]*repeat\(2,/);
+  assert.match(
+    observerCss,
+    /\.obs-scoreboard-bar\.is-compact \.obs-team-meta,\s*\.obs-scoreboard-bar\.is-compact \.obs-team-metrics \{\s*display:\s*none;/
+  );
+  assert.match(observerCss, /\.obs-scoreboard-toggle\[aria-pressed='true'\] \{[^}]*color:\s*#06121a;/);
 });
 
 test('The phone gate stands aside while the spectate bypass is active (#123)', () => {

@@ -480,6 +480,7 @@ export class ObserverHud {
   activeTab: CasterTabId = 'economy';
   graphMetric: GraphMetricId = 'armyValue';
   casterVisible = true;
+  scoreboardCompact = false;
   autoDirector = false;
   povMode = 'observer';
 
@@ -489,6 +490,9 @@ export class ObserverHud {
   directorState: AutoDirectorState = { targetX: 0, targetZ: 0, lastSwitchAt: -10, lastScore: 0 };
 
   private _scoreboardEl: HTMLElement | null = null;
+  private _scoreboardToolbarEl: HTMLElement | null = null;
+  private _scoreboardCountEl: HTMLElement | null = null;
+  private _scoreboardToggleBtn: HTMLButtonElement | null = null;
   private _lastAvailScoreboardWidth = 0;
   private _casterDockEl: HTMLElement | null = null;
   private _casterBodyEl: HTMLElement | null = null;
@@ -742,7 +746,28 @@ export class ObserverHud {
     bottom.append(divBanner, timelineRow, controlsRow);
     this._bottomBarEl = bottom;
 
-    this.root.append(scoreboard, dock, bottom);
+    const scoreboardToolbar = document.createElement('div');
+    scoreboardToolbar.className = 'obs-scoreboard-toolbar';
+    scoreboardToolbar.setAttribute('aria-label', 'Scoreboard Display Controls');
+    const scoreboardCount = document.createElement('span');
+    scoreboardCount.className = 'obs-scoreboard-count';
+    scoreboardCount.textContent = 'PLAYERS';
+    const scoreboardToggle = document.createElement('button');
+    scoreboardToggle.type = 'button';
+    scoreboardToggle.className = 'obs-scoreboard-toggle';
+    scoreboardToggle.textContent = 'HIDE STATS';
+    scoreboardToggle.setAttribute('aria-pressed', 'false');
+    scoreboardToggle.setAttribute('aria-label', 'Collapse or expand player scoreboard stats');
+    scoreboardToggle.addEventListener('click', (ev: MouseEvent) => {
+      releasePointerFocus(scoreboardToggle, ev);
+      this.toggleScoreboardCompact();
+    });
+    scoreboardToolbar.append(scoreboardCount, scoreboardToggle);
+    this._scoreboardToolbarEl = scoreboardToolbar;
+    this._scoreboardCountEl = scoreboardCount;
+    this._scoreboardToggleBtn = scoreboardToggle;
+
+    this.root.append(scoreboard, dock, bottom, scoreboardToolbar);
   }
 
   enter(mode: ObserverModeKind = 'replay', povMode = 'observer'): void {
@@ -791,7 +816,7 @@ export class ObserverHud {
     this.hideBriefingCard();
   }
 
-  /** Keeps `.obs-scoreboard-bar` clear of `#tactical-strip` across viewport sizes and HUD scales. */
+  /** Keeps `.obs-scoreboard-bar` clear of top-right chrome and caster dock across viewport sizes. */
   syncTopRightReserve(): void {
     if (!this._scoreboardEl || typeof document === 'undefined' || typeof window === 'undefined') return;
     if (window.innerWidth <= 960) {
@@ -803,30 +828,40 @@ export class ObserverHud {
     const strip = document.getElementById('tactical-strip');
     const rect = strip && typeof strip.getBoundingClientRect === 'function' ? strip.getBoundingClientRect() : null;
     if (rect && rect.width > 0 && rect.left > 0) {
-      // Reserve strip footprint from viewport right edge + 12px gap + 12px scoreboard left inset.
-      const reserve = Math.max(320, Math.ceil(window.innerWidth - rect.left + 24));
+      // Reserve right-side HUD (strip + caster dock column) so left-side columns never collide.
+      const reserve = Math.max(380, Math.ceil(window.innerWidth - rect.left + 24));
       this._scoreboardEl.style.setProperty('--obs-top-right-reserve', `${reserve}px`);
-      this._lastAvailScoreboardWidth = Math.max(220, window.innerWidth - reserve);
+      this._lastAvailScoreboardWidth = Math.max(240, window.innerWidth - reserve);
     } else if (window.innerWidth > 0) {
-      this._lastAvailScoreboardWidth = Math.max(220, window.innerWidth - 500);
+      this._lastAvailScoreboardWidth = Math.max(240, window.innerWidth - 392);
     }
     this._syncScoreboardColumns();
   }
 
-  /** Picks a balanced column count for 5P–6P scoreboards so rows never orphan a single card or clip. */
+  /** Picks 1 or 2 vertical columns on the left so 5P–6P cards stay compact and never overlap HUD chrome. */
   private _syncScoreboardColumns(): void {
     if (!this._scoreboardEl) return;
     const teamCount = Number(this._scoreboardEl.dataset.teamCount || 0);
-    const avail = this._lastAvailScoreboardWidth;
-    if (!(avail > 0) || teamCount < 5) {
-      delete this._scoreboardEl.dataset.cols;
+    if (this.scoreboardCompact || teamCount < 5) {
+      this._scoreboardEl.dataset.cols = '1';
       return;
     }
-    const singleRowMin = teamCount === 6 ? 1140 : 950;
-    const cols = avail >= singleRowMin ? String(teamCount) : avail >= 580 ? '3' : '2';
+    const avail = this._lastAvailScoreboardWidth;
+    const cols = avail <= 0 || avail >= 560 ? '2' : '1';
     if (this._scoreboardEl.dataset.cols !== cols) {
       this._scoreboardEl.dataset.cols = cols;
     }
+  }
+
+  toggleScoreboardCompact(force?: boolean): boolean {
+    this.scoreboardCompact = force !== undefined ? Boolean(force) : !this.scoreboardCompact;
+    this._scoreboardEl?.classList.toggle('is-compact', this.scoreboardCompact);
+    if (this._scoreboardToggleBtn) {
+      this._scoreboardToggleBtn.setAttribute('aria-pressed', String(this.scoreboardCompact));
+      setText(this._scoreboardToggleBtn, this.scoreboardCompact ? 'SHOW STATS' : 'HIDE STATS');
+    }
+    this._syncScoreboardColumns();
+    return this.scoreboardCompact;
   }
 
   private _startTopRightReserveWatch(): void {
@@ -1160,13 +1195,11 @@ export class ObserverHud {
     const nameEl = document.createElement('span');
     nameEl.className = 'obs-team-name';
     nameEl.textContent = s.name;
+    nameEl.title = s.name;
     ident.append(dot, nameEl);
 
     const tags = document.createElement('div');
     tags.className = 'obs-team-tags';
-    const facBadge = document.createElement('span');
-    facBadge.className = 'obs-badge';
-    facBadge.textContent = `T${s.allianceTeam} ${s.factionShort}`;
     const koBadge = document.createElement('span');
     koBadge.className = 'obs-badge is-dead';
     koBadge.textContent = 'KO';
@@ -1175,12 +1208,20 @@ export class ObserverHud {
     const eyeBtn = document.createElement('button');
     eyeBtn.type = 'button';
     eyeBtn.className = 'obs-pov-eye';
-    eyeBtn.addEventListener('click', (ev) => {
+    eyeBtn.addEventListener('click', (ev: MouseEvent) => {
       ev.stopPropagation();
+      releasePointerFocus(eyeBtn, ev);
       this._togglePovFor(teamId);
     });
-    tags.append(facBadge, koBadge, eyeBtn);
+    tags.append(koBadge, eyeBtn);
     head.append(ident, tags);
+
+    const meta = document.createElement('div');
+    meta.className = 'obs-team-meta';
+    const facBadge = document.createElement('span');
+    facBadge.className = 'obs-badge';
+    facBadge.textContent = `T${s.allianceTeam} · ${s.factionShort}`;
+    meta.appendChild(facBadge);
 
     const metrics = document.createElement('div');
     metrics.className = 'obs-team-metrics';
@@ -1209,7 +1250,7 @@ export class ObserverHud {
     const yrd = addMetric('YRD');
     const arm = addMetric('ARM');
 
-    card.append(head, metrics);
+    card.append(head, meta, metrics);
     return {
       card,
       koBadge,
@@ -1250,6 +1291,12 @@ export class ObserverHud {
   private _renderScoreboard(snapshots: ObserverTeamSnapshot[]): void {
     if (!this._scoreboardEl) return;
     const teamCountStr = String(snapshots.length);
+    if (this._scoreboardCountEl) {
+      setText(this._scoreboardCountEl, `PLAYERS · ${snapshots.length}`);
+    }
+    if (this._scoreboardToolbarEl) {
+      this._scoreboardToolbarEl.hidden = snapshots.length === 0;
+    }
     if (this._scoreboardEl.dataset.teamCount !== teamCountStr) {
       this._scoreboardEl.dataset.teamCount = teamCountStr;
       this._syncScoreboardColumns();

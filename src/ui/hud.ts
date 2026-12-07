@@ -690,7 +690,8 @@ export function getVisibleDoomsdayStrikes(
 export function getDoomsdayStackViewState(
   sim: HudSimLike | null | undefined,
   playerTeam = 0,
-  ignoreFog = false
+  ignoreFog = false,
+  isObserver = false
 ): DoomsdayStackViewState {
   const empty: DoomsdayStackViewState = {
     visible: false,
@@ -718,7 +719,7 @@ export function getDoomsdayStackViewState(
     const t = rawTeams[i];
     if (!t) continue;
     const relation: DoomsdayTeamRowView['relation'] =
-      viewerTeam < 0
+      isObserver || viewerTeam < 0
         ? 'observer'
         : t.team === viewerTeam
           ? 'self'
@@ -4614,9 +4615,10 @@ export class HUDController {
       this._updateProductionCards(sim, team, uiState);
     }
     this._updateCursorAndModeBanner(uiState, sim);
-    this._updateInspector(sim, uiState);
-    this.expansionHud?.update?.(sim as unknown as SimulationLike & Record<string, any>, uiState);
-    this.hudV2?.update?.(sim as unknown as SimulationLike & Record<string, any>, uiState);
+    const hudUiState = this.readOnlyMode || playerTeam < 0 ? { ...uiState, readOnly: true, isObserver: true } : uiState;
+    this._updateInspector(sim, hudUiState);
+    this.expansionHud?.update?.(sim as unknown as SimulationLike & Record<string, any>, hudUiState);
+    this.hudV2?.update?.(sim as unknown as SimulationLike & Record<string, any>, hudUiState);
     this._updateDebugPanel(sim, uiState, metrics);
     if (metrics && metrics.perfGovernor) {
       this.updatePerfGovernorPill(metrics.perfGovernor as PerfGovernorState);
@@ -5745,7 +5747,7 @@ export class HUDController {
 
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
-    const view = getDoomsdayStackViewState(sim, playerTeam, ignoreFog);
+    const view = getDoomsdayStackViewState(sim, playerTeam, ignoreFog, this.readOnlyMode || playerTeam < 0);
     this._setHidden('doomsdayStackHidden', stackEl, !view.visible);
     if (!view.visible) return;
 
@@ -6766,8 +6768,9 @@ export class HUDController {
     }
 
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
-    const isOwn = !this.readOnlyMode && primary.team === playerTeam;
-    const isEnemy = !this.readOnlyMode && this._isEnemyTeam(sim, playerTeam, primary.team);
+    const isObserver = this.readOnlyMode || playerTeam < 0;
+    const isOwn = !isObserver && primary.team === playerTeam;
+    const isEnemy = !isObserver && this._isEnemyTeam(sim, playerTeam, primary.team);
     const ownerTeam = sim.teams?.[primary.team];
     const ownerCallsign = (ownerTeam?.name || `P${primary.team + 1}`).trim();
     const ownerFaction =
@@ -6783,7 +6786,7 @@ export class HUDController {
       this._setText(
         'inspSub',
         this.inspectorSub,
-        this.readOnlyMode
+        isObserver
           ? `${ownerCallsign} · ${ownerFaction}`
           : isOwn
             ? 'GROUP SELECTION'
@@ -6800,7 +6803,7 @@ export class HUDController {
       this._setText(
         'inspSub',
         this.inspectorSub,
-        this.readOnlyMode
+        isObserver
           ? `${ownerCallsign} · ${this._formatEntityState(primary, isBuilding)}`
           : isOwn
             ? this._formatEntityState(primary, isBuilding)
@@ -6809,7 +6812,7 @@ export class HUDController {
               : `ALLY · P${primary.team + 1} ${ownerFaction}`
       );
     }
-    const subBorderColor = this.readOnlyMode ? ownerColorHex : isOwn ? '' : isEnemy ? ownerColorHex : '#3ef7ff';
+    const subBorderColor = isObserver ? ownerColorHex : isOwn ? '' : isEnemy ? ownerColorHex : '#3ef7ff';
     if (this.inspectorSub && this._domCache.inspSubColor !== subBorderColor) {
       this._domCache.inspSubColor = subBorderColor;
       this.inspectorSub.style.color = subBorderColor;
@@ -7615,9 +7618,10 @@ export class HUDController {
 
   _renderMapObjectInspector(sim: HudSimLike, uiState: Record<string, any>): void {
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
-    const info = describeMapObject(sim as unknown as SimulationLike, uiState.selectedMapObject, playerTeam) as
-      | (ReturnType<typeof describeMapObject> & Record<string, any>)
-      | null;
+    const isObserver = this.readOnlyMode || playerTeam < 0;
+    const info = describeMapObject(sim as unknown as SimulationLike, uiState.selectedMapObject, playerTeam, {
+      observer: isObserver,
+    }) as (ReturnType<typeof describeMapObject> & Record<string, any>) | null;
     if (!info) {
       uiState.selectedMapObject = null;
       this._setHidden('inspCardHidden', this.inspectorCard, true);
@@ -8993,11 +8997,12 @@ export class HUDController {
     timeSec = 0
   ): void {
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const isObserver = this.readOnlyMode || playerTeam < 0;
     const sel = uiState?.selectedMapObject || null;
     const hov = uiState?.hoveredMapObject || null;
 
     if (sel) {
-      const info = describeMapObject(sim as unknown as SimulationLike, sel, playerTeam);
+      const info = describeMapObject(sim as unknown as SimulationLike, sel, playerTeam, { observer: isObserver });
       if (info) {
         const cf = this._findCoverFieldForMapObject(sim, sel, info);
         if (cf) {
@@ -9046,7 +9051,7 @@ export class HUDController {
     }
 
     if (hov && (!sel || hov.kind !== sel.kind || hov.id !== sel.id)) {
-      const info = describeMapObject(sim as unknown as SimulationLike, hov, playerTeam);
+      const info = describeMapObject(sim as unknown as SimulationLike, hov, playerTeam, { observer: isObserver });
       if (info) {
         const cf = this._findCoverFieldForMapObject(sim, hov, info);
         if (cf) {
