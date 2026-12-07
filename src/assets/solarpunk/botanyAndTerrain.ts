@@ -424,35 +424,37 @@ export function buildBotanyAndTerrainProps({
     spBanyanGrove.addCylinder(rx * 1.18, 0.78, rz * 1.18, 0.018, 0.015, 0.72, 5, SP_MAT.bark);
   }
   // Broad sculpted 3-tier Ghibli canopy
-  addSpCanopy(spBanyanGrove, 0, 1.48, 0, 1.18, 1101, { squash: 0.52, lobeCount: 8 });
-  addSpCanopy(spBanyanGrove, 0.25, 1.72, -0.18, 0.68, 1102, { squash: 0.55, lobeCount: 5 });
+  addSpCanopy(spBanyanGrove, 0, 1.56, 0, 1.52, 1101, { squash: 0.52, lobeCount: 8 });
+  addSpCanopy(spBanyanGrove, 0.34, 1.92, -0.22, 0.94, 1102, { squash: 0.56, lobeCount: 6 });
+  addSpPuff(spBanyanGrove, -0.58, 1.44, 0.38, 0.62, 0.34, 0.58, 7, SP_MAT.leafSun, 0.7);
 
   // 2. spBlossomTree: Golden-amber & soft coral seasonal blossom accent tree (Ref 05)
   const spBlossomTree = new MeshBuilder();
-  spBlossomTree.addCylinder(0, 0.48, 0, 0.14, 0.26, 0.96, 7, SP_MAT.bark);
+  spBlossomTree.addCylinder(0, 0.52, 0, 0.16, 0.28, 1.04, 7, SP_MAT.bark);
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + 0.4;
     spBlossomTree.addPipe(
       [
-        [Math.cos(a) * 0.24, 0.0, Math.sin(a) * 0.24],
-        [Math.cos(a) * 0.08, 0.5, Math.sin(a) * 0.08],
-        [Math.cos(a) * 0.44, 1.14, Math.sin(a) * 0.44],
+        [Math.cos(a) * 0.26, 0.0, Math.sin(a) * 0.26],
+        [Math.cos(a) * 0.1, 0.54, Math.sin(a) * 0.1],
+        [Math.cos(a) * 0.52, 1.24, Math.sin(a) * 0.52],
       ],
-      0.068,
+      0.078,
       6,
       SP_MAT.bark
     );
   }
-  addSpCanopy(spBlossomTree, 0, 1.46, 0, 0.96, 1201, {
+  addSpPuff(spBlossomTree, 0, 1.32, 0, 0.88, 0.36, 0.86, 7, SP_MAT.leafMid, 0.4);
+  addSpCanopy(spBlossomTree, 0, 1.62, 0, 1.26, 1201, {
     sunMat: SP_MAT.blossomGold,
     midMat: SP_MAT.blossomCoral,
     deepMat: SP_MAT.terracotta,
-    squash: 0.66,
+    squash: 0.64,
     lobeCount: 7,
   });
   // Cream-gold top flower tufts for sunlit highlights
-  addSpPuff(spBlossomTree, -0.26, 1.76, 0.22, 0.28, 0.2, 0.26, 6, SP_MAT.blossomCream, 0.3);
-  addSpPuff(spBlossomTree, 0.32, 1.68, -0.18, 0.26, 0.19, 0.24, 6, SP_MAT.blossomGold, 1.1);
+  addSpPuff(spBlossomTree, -0.34, 2.02, 0.28, 0.42, 0.26, 0.38, 6, SP_MAT.blossomCream, 0.3);
+  addSpPuff(spBlossomTree, 0.4, 1.92, -0.24, 0.38, 0.25, 0.34, 6, SP_MAT.blossomGold, 1.1);
 
   // 3. spCypressPair: Tall Mediterranean columnar cypresses framing avenues & plazas (Ref 05)
   const spCypressPair = new MeshBuilder();
@@ -467,19 +469,17 @@ export function buildBotanyAndTerrainProps({
   addCypress(-0.34, -0.06, 2.38, 0.32);
   addCypress(0.32, 0.14, 1.94, 0.28);
 
-  // 4. spBambooClump: Slender segmented emerald bamboo stalks arching softly with leaf sprays (Ref 05)
+  // 4. spBambooClump: Lush emerald bamboo grove with sturdy culms & bright feathery leaf crowns (Ref 05)
   const spBambooClump = new MeshBuilder();
   const rngBam = new SeededRNG(1404);
   const stalkSpecs: ReadonlyArray<[number, number, number, number, number]> = [
-    [0.0, 0.0, 2.25, 0.055, 0.08],
-    [-0.24, 0.14, 2.05, 0.05, 0.18],
-    [0.24, -0.12, 1.92, 0.048, -0.16],
-    [-0.14, -0.24, 1.78, 0.046, 0.15],
-    [0.18, 0.22, 1.66, 0.045, -0.14],
-    [-0.36, -0.08, 1.54, 0.042, 0.22],
-    [0.34, 0.08, 1.48, 0.042, -0.22],
-    [0.04, -0.34, 1.38, 0.04, 0.14],
-    [-0.08, 0.34, 1.32, 0.038, -0.18],
+    [0.0, 0.0, 2.48, 0.085, 0.09],
+    [-0.32, 0.18, 2.26, 0.078, 0.2],
+    [0.32, -0.16, 2.12, 0.075, -0.18],
+    [-0.18, -0.32, 1.98, 0.072, 0.17],
+    [0.24, 0.28, 1.84, 0.07, -0.16],
+    [-0.44, -0.1, 1.68, 0.066, 0.24],
+    [0.42, 0.12, 1.62, 0.066, -0.24],
   ];
   for (let i = 0; i < stalkSpecs.length; i++) {
     const [bx, bz, bh, br, lean] = stalkSpecs[i];
@@ -496,31 +496,30 @@ export function buildBotanyAndTerrainProps({
       ],
       br,
       5,
-      i % 2 === 0 ? SP_MAT.bambooGreen : SP_MAT.leafMid
+      i % 2 === 0 ? SP_MAT.bambooGreen : SP_MAT.leafSun
     );
     // Segmented bamboo nodes
-    for (const frac of [0.28, 0.56, 0.82]) {
+    for (const frac of [0.32, 0.64]) {
       const nx = bx + (tipX - bx) * frac;
       const nz = bz + (tipZ - bz) * frac;
-      spBambooClump.addCylinder(nx, bh * frac, nz, br * 1.28, br * 1.28, 0.03, 5, SP_MAT.bambooNode);
+      spBambooClump.addCylinder(nx, bh * frac, nz, br * 1.25, br * 1.25, 0.04, 5, SP_MAT.bambooNode);
     }
-    // Delicate upper leaf spray
-    for (let k = 0; k < 3; k++) {
-      const la = dirA + (k - 1) * 0.9;
-      spBambooClump.addBox(
-        tipX + Math.cos(la) * 0.14,
-        bh * rngBam.range(0.76, 0.98),
-        tipZ + Math.sin(la) * 0.14,
-        0.24,
-        0.03,
-        0.09,
-        {
-          ...(k === 0 ? SP_MAT.leafSun : SP_MAT.bambooGreen),
-          rot: [0.28, -la, 0.25],
-        }
-      );
-    }
+    // Bold Ligne-Claire feathery emerald crown puffs so bamboo reads vivid green at RTS zoom
+    addSpPuff(
+      spBambooClump,
+      tipX,
+      bh * 0.94,
+      tipZ,
+      0.38,
+      0.24,
+      0.36,
+      6,
+      i % 2 === 0 ? SP_MAT.leafSun : SP_MAT.bambooGreen,
+      i * 0.7
+    );
   }
+  addSpPuff(spBambooClump, 0, 2.38, 0, 0.62, 0.34, 0.58, 7, SP_MAT.leafSun, 0.3);
+  addSpPuff(spBambooClump, 0, 1.72, 0, 0.68, 0.32, 0.64, 7, SP_MAT.leafMid, 1.1);
 
   // 5. spTerracedPlanter (passable): Low stepped travertine & cedar raised herb beds with marigolds
   const spTerracedPlanter = new MeshBuilder();
@@ -603,23 +602,25 @@ export function buildBotanyAndTerrainProps({
     }
   }
 
-  // 7. spWildflowerTuft (passable): Low sage-clover meadow tufts with golden/coral/lavender blossoms
+  // 7. spWildflowerTuft (passable): Lush Moebius flowering shrub & meadow bush cluster readable at RTS zoom
   const spWildflowerTuft = new MeshBuilder();
-  const rngWf = new SeededRNG(1707);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + rngWf.range(-0.2, 0.2);
-    const d = rngWf.range(0.14, 0.54);
-    const gx = Math.cos(a) * d;
-    const gz = Math.sin(a) * d;
-    const gh = rngWf.range(0.16, 0.28);
-    spWildflowerTuft.addBox(gx, gh * 0.5, gz, 0.14, gh, 0.05, {
-      ...(i % 2 === 0 ? SP_MAT.moss : SP_MAT.leafSun),
-      rot: [rngWf.range(-0.3, 0.3), a, rngWf.range(-0.25, 0.25)],
-    });
-    const flowerMat = i % 3 === 0 ? SP_MAT.blossomGold : i % 3 === 1 ? SP_MAT.blossomCoral : SP_MAT.blossomLavender;
-    spWildflowerTuft.addBox(gx, gh + 0.03, gz, 0.07, 0.06, 0.07, flowerMat);
+  // Broad sculpted emerald & sunlit-sage foliage cushions
+  addSpPuff(spWildflowerTuft, 0, 0.24, 0, 0.62, 0.28, 0.58, 7, SP_MAT.leafDeep, 0.2);
+  addSpPuff(spWildflowerTuft, -0.34, 0.3, 0.2, 0.44, 0.26, 0.42, 6, SP_MAT.leafMid, 0.9);
+  addSpPuff(spWildflowerTuft, 0.36, 0.28, -0.18, 0.42, 0.24, 0.4, 6, SP_MAT.leafSun, 1.7);
+  addSpPuff(spWildflowerTuft, 0.06, 0.42, 0.08, 0.42, 0.24, 0.38, 6, SP_MAT.leafSun, 2.4);
+  // Bold golden-marigold, coral & cream wildflower blossom clusters
+  const bloomSpots: ReadonlyArray<[number, number, number, MaterialDef]> = [
+    [-0.28, 0.46, 0.22, SP_MAT.blossomGold],
+    [0.32, 0.44, -0.14, SP_MAT.blossomCoral],
+    [0.08, 0.58, 0.1, SP_MAT.blossomCream],
+    [-0.08, 0.42, -0.28, SP_MAT.blossomGold],
+    [0.22, 0.38, 0.3, SP_MAT.blossomLavender],
+  ];
+  for (let i = 0; i < bloomSpots.length; i++) {
+    const [fx, fy, fz, fMat] = bloomSpots[i];
+    addSpPuff(spWildflowerTuft, fx, fy, fz, 0.14, 0.1, 0.14, 5, fMat, i * 0.8);
   }
-  addSpPuff(spWildflowerTuft, 0, 0.11, 0, 0.28, 0.11, 0.26, 6, SP_MAT.moss, 0.4);
 
   // 8. spMossyLimestoneCrag: Golden-buff stratified limestone boulders topped with lush sage moss (Ref 05)
   const spMossyLimestoneCrag = new MeshBuilder();

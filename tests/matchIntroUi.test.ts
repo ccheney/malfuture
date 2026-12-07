@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
-import { MAP_CATALOG } from '../src/game/config.js';
+import { MAP_CATALOG, getSelectableMapPlayerCounts } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { SOUNDTRACK_CATALOG, MusicEngine, MAP_INTRO_STINGERS, resolveIntroStinger } from '../src/engine/music.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
@@ -37,10 +37,10 @@ import {
 import { createFakeElement, type FakeElement } from './testDom.js';
 import { assertIntroSampleOnPlayerSide, createIntroOverlayDomHost } from './mapRenderBatchHelpers.js';
 
-test('Phase 6 (#106): all 21 map intro stingers exist on disk (>50 KB), match each map ambient track BPM, and MusicEngine handles headless playback/stop', () => {
+test('Phase 6 (#106): all 22 map intro stingers exist on disk (>50 KB), match each map ambient track BPM, and MusicEngine handles headless playback/stop', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const presetMapIds = Object.keys(SOUNDTRACK_CATALOG.maps) as Array<keyof typeof SOUNDTRACK_CATALOG.maps>;
-  assert.equal(presetMapIds.length, 21, 'Expected 21 preset maps in SOUNDTRACK_CATALOG.maps');
+  assert.equal(presetMapIds.length, 22, 'Expected 22 preset maps in SOUNDTRACK_CATALOG.maps');
 
   for (const mapId of presetMapIds) {
     const spec = MAP_INTRO_STINGERS[mapId];
@@ -495,7 +495,7 @@ test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and 
       }
     };
 
-    const twoPlayerMaps = MAP_CATALOG.filter((m) => m.players === 2);
+    const twoPlayerMaps = MAP_CATALOG.filter((m) => getSelectableMapPlayerCounts(m.id)?.includes(2) ?? m.players === 2);
     proto._renderMapCards.call(mockLobbySelf);
     assert.equal(cardsHost.children.length, twoPlayerMaps.length);
     assert.equal(mockLobbySelf._cardQueue.length, twoPlayerMaps.length, 'Opening a tab queues cards, generates none');
@@ -505,7 +505,8 @@ test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and 
     assert.equal(mockLobbySelf._previewMapCache.size, 0, 'Cards keep the graph only, never whole maps');
 
     for (const mapMeta of twoPlayerMaps) {
-      const cached = mockLobbySelf._cardGraphCache.get(mapMeta.id);
+      const cached =
+        mockLobbySelf._cardGraphCache.get(mapMeta.id) || mockLobbySelf._cardGraphCache.get(`${mapMeta.id}:2`);
       assert.ok((cached?.data?.links?.length ?? 0) > 0, `Card graph for ${mapMeta.id} must have road links`);
       assert.ok((cached?.data?.bases.length ?? 0) >= 2, `Card graph for ${mapMeta.id} must have bases`);
     }

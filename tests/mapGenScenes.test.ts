@@ -145,9 +145,10 @@ test('Phase 2a Tier-2 Scene Kits: >=30 kits regroup outskirts scatter, keep loos
   for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
     const map = generateMap(mapId);
     const report = auditMap(map);
+    const maxProps = mapId === 'helios_commons' ? 6800 : 4800;
     assert.ok(
-      map.props.length >= 1800 && map.props.length <= 4800,
-      `${mapId}: props out of 1800..4800 (${map.props.length})`
+      map.props.length >= 1800 && map.props.length <= maxProps,
+      `${mapId}: props out of 1800..${maxProps} (${map.props.length})`
     );
     const sites = map.sceneSites ?? [];
     assert.ok(sites.length >= 40, `${mapId}: expected >=40 composed scenes (#50), got ${sites.length}`);
@@ -1047,9 +1048,10 @@ test('Natural-only outskirts scatter filtered by terrain mask and zone, off scen
   ];
 
   for (const map of maps) {
+    const maxProps = map.id === 'helios_commons' ? 6800 : 4800;
     assert.ok(
-      map.props.length >= 1800 && map.props.length <= 4800,
-      `${map.id}: expected prop count 1800..4800, got ${map.props.length}`
+      map.props.length >= 1800 && map.props.length <= maxProps,
+      `${map.id}: expected prop count 1800..${maxProps}, got ${map.props.length}`
     );
 
     const linkCoreMask = buildLinkCoreMask(map);

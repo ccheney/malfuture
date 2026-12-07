@@ -51,7 +51,7 @@ function expectGauntletVictoryAfterEliminating(sim: Simulation, buildings: SimBu
 describe('Tactical Gauntlet Curated Puzzle Operations (#211)', () => {
   test('catalog isolation preserves 21 skirmish presets and surfaces tactical_gauntlet maps via getMapsForMode', () => {
     const skirmishPresets = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-    expect(skirmishPresets.length).toBe(21);
+    expect(skirmishPresets.length).toBe(22);
     for (const id of GAUNTLET_IDS) {
       expect(skirmishPresets.some((m) => m.id === id)).toBe(false);
     }

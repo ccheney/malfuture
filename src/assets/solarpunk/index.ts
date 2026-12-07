@@ -58,6 +58,8 @@ import {
   buildSolarpunkTransitAndCrossingsProps,
 } from './transitAndCrossings.js';
 
+export { buildSolarpunkBridgeExpansionModels } from './transitAndCrossings.js';
+
 export { SOLARPUNK_PASSABLE_PROP_TYPES } from '../passablePropTypes.js';
 
 export const SOLARPUNK_BUILDING_PROP_TYPES = new Set<string>(ARCHITECTURE_BUILDING_PROP_TYPES);

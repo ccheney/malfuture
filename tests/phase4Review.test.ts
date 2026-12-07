@@ -1461,7 +1461,7 @@ test('Music order (#35, #92): map slots lead the match-start pool; the theme pac
     const packTracks = (slot: { ambient: string; beatless: string; battle: string }, mode: MusicPoolMode) =>
       mode === 'battle' ? [slot.battle] : mode === 'beatless' ? [slot.beatless] : [slot.ambient, slot.beatless];
     const presets = Object.keys(SOUNDTRACK_CATALOG.maps).filter((id) => PRESET_MAP_THEMES[id]);
-    assert.equal(presets.length, 21, 'all 21 presets have music slots and a theme');
+    assert.equal(presets.length, 22, 'all 22 presets have music slots and a theme');
     for (const mapId of presets) {
       const mapSlot = SOUNDTRACK_CATALOG.maps[mapId];
       const pack = THEME_MUSIC_PACKS[PRESET_MAP_THEMES[mapId].music];
@@ -1477,6 +1477,7 @@ test('Music order (#35, #92): map slots lead the match-start pool; the theme pac
               ? [mapSlot.beatless]
               : [mapSlot.ambient, mapSlot.beatless];
         assert.ok(own.includes(pool[0]), `${mapId} ${mode}: first track ${pool[0]} is one of the map's slots`);
+        if (mapSlot.exclusivePool) continue;
         const lastOwn = Math.max(...own.map((id) => pool.indexOf(id)));
         for (const id of packTracks(pack, mode)) {
           const at = pool.indexOf(id);
@@ -1567,7 +1568,7 @@ async function musicAccessSetups() {
     { mapId: 'procedural', themeMusic: PROCEDURAL_MAP_THEMES.wasteland.music },
   ];
   for (const s of setups) assert.ok(THEME_MUSIC_PACKS[s.themeMusic], `${s.mapId} has a theme pack`);
-  const available = Object.values(TRACK_MAP).filter((t) => t && t.available !== false);
+  const available = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && !t.themeScope);
   const calmIds = available.filter((t) => t.mood === 'ambient').map((t) => t.id);
   return { MusicEngine, TRACK_MAP, setups, available, calmIds };
 }

@@ -101,8 +101,8 @@ export const NATURAL_SETS: Readonly<Record<NaturalSetId, NaturalSetSpec>> = {
     'solarpunk_garden',
     ['spMossyLimestoneCrag', 'spSandstoneOutcrop'],
     ['spBanyanGrove', 'spBlossomTree', 'spCypressPair', 'spBambooClump'],
-    ['spLotusReedBed', 'spWildflowerTuft'],
-    ['spTerracedPlanter', 'spWildflowerTuft', 'spLotusReedBed', 'spWindChimeTotem'],
+    ['spLotusReedBed'],
+    ['spWildflowerTuft', 'spWildflowerTuft', 'spTerracedPlanter'],
     ['spGardenIslet'],
     ['spWindChimeTotem']
   ),

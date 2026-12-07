@@ -320,3 +320,78 @@ export function buildSolarpunkTransitAndCrossingsProps({
     spTimberFootbridge: wrap('spTimberFootbridge', spTimberFootbridge),
   };
 }
+
+/**
+ * Solarpunk expansion bridge variants (`sp_bridge_span_solid`, `sp_bridge_arch_pylon`,
+ * `sp_bridge_kiosk`) rendered by ExpansionRenderer exclusively on Solarpunk maps so
+ * destructible canal bridges match Helios Commons limestone, brass, and verdigris craft.
+ */
+export function buildSolarpunkBridgeExpansionModels(MeshBuilder: typeof MeshBuilderType) {
+  // 1. sp_bridge_span_solid — warm travertine deck, sandstone cobbles, brass inlay & stone-verdigris balustrades
+  const span = new MeshBuilder();
+  span.addBeveledBox(0, 0.22, 0, 5.6, 0.44, 2.2, 0.06, SP_MAT.travertine);
+  span.addBox(0, 0.46, 0, 4.44, 0.06, 2.18, SP_MAT.travertineWarm);
+  // Warm inlaid brass median strips instead of cyberpunk hazard stripes
+  span.addBox(0, 0.5, -0.55, 0.14, 0.03, 0.68, SP_MAT.brass);
+  span.addBox(0, 0.5, 0.55, 0.14, 0.03, 0.68, SP_MAT.brass);
+  // Side carved limestone curbs, verdigris iron balustrades, terracotta coping & trailing ivy
+  for (const sx of [-2.48, 2.48]) {
+    span.addBeveledBox(sx, 0.62, 0, 0.46, 0.34, 2.18, 0.04, SP_MAT.travertine);
+    span.addBox(sx, 0.84, 0, 0.5, 0.08, 2.2, SP_MAT.terracotta);
+    // Verdigris iron balusters + brass top rail
+    for (const sz of [-0.82, -0.28, 0.28, 0.82]) {
+      span.addCylinder(sx, 1.04, sz, 0.04, 0.045, 0.36, 5, SP_MAT.verdigris);
+    }
+    span.addBeveledBox(sx, 1.24, 0, 0.22, 0.09, 2.2, 0.02, SP_MAT.brass);
+    // Warm amber sill accent facing roadway
+    span.addBox(sx - Math.sign(sx) * 0.24, 0.66, 0, 0.05, 0.09, 1.55, SP_MAT.amberGlowSoft);
+    // Fluted sandstone arch piers underneath
+    span.addBeveledBox(sx * 0.84, -0.46, 0, 0.64, 1.12, 0.78, 0.06, SP_MAT.sandstone);
+    // Subtle outer ledge greenery
+    addSpPuff(span, sx + Math.sign(sx) * 0.24, 0.54, 0, 0.18, 0.14, 0.36, 5, SP_MAT.leafMid);
+  }
+
+  // 2. sp_bridge_arch_pylon — Art Nouveau travertine & verdigris-iron arched gateway piers with honey-gold lanterns
+  const pylon = new MeshBuilder();
+  for (const sx of [-2.68, 2.68]) {
+    pylon.addBeveledBox(sx, -0.55, 0, 1.04, 1.38, 1.24, 0.08, SP_MAT.sandstone);
+    pylon.addBeveledBox(sx, 2.42, 0, 0.62, 4.95, 0.78, 0.07, SP_MAT.travertine);
+    pylon.addBeveledBox(sx, 0.78, 0, 0.76, 0.28, 0.92, 0.04, SP_MAT.terracotta);
+    pylon.addBeveledBox(sx, 4.96, 0, 0.78, 0.3, 0.94, 0.05, SP_MAT.terracotta);
+    // Vertical verdigris Art Nouveau flutes & warm brass capitals
+    pylon.addBox(sx + Math.sign(sx) * 0.32, 2.65, 0, 0.08, 4.1, 0.26, SP_MAT.verdigris);
+    pylon.addCylinder(sx, 5.38, 0, 0.14, 0.2, 0.54, 7, SP_MAT.brass);
+    addSpLantern(pylon, sx, 5.82, 0, 0.26);
+  }
+  // Sweeping overhead Art Nouveau stone & verdigris arch rib spanning x = -2.68..2.68
+  addSpArch(pylon, 0, 4.18, 0, 5.26, 1.38, 0.24, SP_MAT.travertine, { steps: 12 });
+  addSpArch(pylon, 0, 4.18, 0.18, 5.18, 1.32, 0.09, SP_MAT.verdigris, { steps: 12 });
+  addSpArch(pylon, 0, 4.18, -0.18, 5.18, 1.32, 0.09, SP_MAT.verdigris, { steps: 12 });
+  // Crown solar-glass & brass sunburst crest medallion at apex
+  pylon.addCylinder(0, 5.56, 0, 0.42, 0.42, 0.24, 10, { ...SP_MAT.brass, axis: 'z' });
+  pylon.addCylinder(0, 5.56, 0, 0.26, 0.26, 0.28, 10, { ...SP_MAT.amberGlowSoft, axis: 'z' });
+
+  // 3. sp_bridge_kiosk — limestone & verdigris Art Nouveau civic sluice/bridge control kiosk
+  const kiosk = new MeshBuilder();
+  kiosk.addBeveledBox(0, 0.12, 0, 1.36, 0.24, 1.36, 0.05, SP_MAT.travertine);
+  kiosk.addBeveledBox(0, 0.78, -0.08, 0.9, 1.12, 0.76, 0.06, SP_MAT.travertineWarm);
+  kiosk.addBox(0, 0.96, 0.31, 0.66, 0.44, 0.09, { ...SP_MAT.solarGlassLight, rot: [-0.26, 0, 0] });
+  kiosk.addBox(0, 0.6, 0.36, 0.7, 0.14, 0.26, { ...SP_MAT.verdigris, rot: [0.32, 0, 0] });
+  kiosk.addCylinder(0.32, 1.62, -0.22, 0.035, 0.05, 0.68, 6, SP_MAT.brass);
+  addSpLantern(kiosk, 0.32, 2.02, -0.22, 0.15);
+
+  return {
+    sp_bridge_span_solid: {
+      id: 'sp_bridge_span_solid',
+      parts: { body: { mesh: span.build(), pivot: [0, 0, 0] as [number, number, number], parent: null } },
+    },
+    sp_bridge_arch_pylon: {
+      id: 'sp_bridge_arch_pylon',
+      parts: { body: { mesh: pylon.build(), pivot: [0, 0, 0] as [number, number, number], parent: null } },
+    },
+    sp_bridge_kiosk: {
+      id: 'sp_bridge_kiosk',
+      parts: { body: { mesh: kiosk.build(), pivot: [0, 0, 0] as [number, number, number], parent: null } },
+    },
+  };
+}

@@ -631,6 +631,7 @@ export const DISTRICT_KERB_ACCENT_SHARE_CEILING: Record<string, number> = {
   terrace_mesa: 0.05,
   neon_undercity: 0.09,
   nomad_badlands: 0.09,
+  helios_commons: 0.26,
 };
 export const SWEEP_DISTRICT_KERB_ACCENT_SHARE_CEILING = 0.19;
 

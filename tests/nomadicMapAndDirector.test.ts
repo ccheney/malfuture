@@ -56,7 +56,7 @@ function makeNomadicSim(opts: NomadicSimOpts = {}): Simulation {
 describe('Caravan Wastes & Nomadic Map Catalog (#201)', () => {
   test('preserves 21 skirmish presets in MAP_CATALOG and surfaces caravan_wastes in getMapsForMode("nomadic_mcv")', () => {
     const skirmishPresets = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-    expect(skirmishPresets.length).toBe(21);
+    expect(skirmishPresets.length).toBe(22);
     expect(skirmishPresets.some((m) => m.id === 'caravan_wastes')).toBe(false);
 
     expect(NOMAD_MAPS.map((m) => m.id)).toEqual(['caravan_wastes']);
@@ -130,7 +130,7 @@ describe('Caravan Wastes & Nomadic Map Catalog (#201)', () => {
 
   test('all 21 existing skirmish presets initialize cleanly in Nomadic Protocol', () => {
     const skirmishPresets = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-    expect(skirmishPresets.length).toBe(21);
+    expect(skirmishPresets.length).toBe(22);
     for (const meta of skirmishPresets) {
       const sim = new Simulation({
         mapId: meta.id,

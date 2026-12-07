@@ -949,6 +949,64 @@ function buildSparklinePoints(values: number[], w: number, h: number): { line: s
  * Manages the 2048x2048 mipmapped WebGL2 cyberpunk signage atlas texture, supporting both
  * HTML-in-Canvas (`gl.texElementSubImage2D`) and procedural Canvas2D fallback (`gl.texSubImage2D`).
  */
+function computeTelemetryMetrics(st: SignageState, fallbackEconomyHistory: number[], defaultEdict: string) {
+  const ecoHist = st.economyHistory && st.economyHistory.length >= 2 ? st.economyHistory : fallbackEconomyHistory;
+  const prod = Math.max(0, st.localPowerProduced ?? 40);
+  const cons = Math.max(0, st.localPowerConsumed ?? 0);
+  const pwrRatio = cons > 0 ? clamp(prod / Math.max(1, cons * 1.4), 0, 1) : 1.0;
+  const lowPwr = Boolean(st.localLowPower || cons > prod);
+  const swRatio = clamp(st.localSuperweaponCharge ?? 0, 0, 1);
+  const swPct = Math.round(swRatio * 100);
+  const swReady = Boolean(st.localSuperweaponReady || swRatio >= 0.995);
+  const edictLabel = st.activeEdict ? st.activeEdict.replace(/_/g, ' ').toUpperCase() : defaultEdict;
+  return { ecoHist, prod, cons, pwrRatio, lowPwr, swRatio, swPct, swReady, edictLabel };
+}
+
+function buildHqDescriptors(
+  st: SignageState,
+  persistedCallsigns: Record<number, string>,
+  reentry: boolean,
+  ion: boolean,
+  solarpunkStyle?: { brass: string; warmGold: string }
+): SignageTileDescriptor[] {
+  const teamSummaries = st.teamSummaries || [];
+  const callsigns = st.playerCallsigns || persistedCallsigns || {};
+  const hqDescriptors: SignageTileDescriptor[] = [];
+  for (let tid = 0; tid < 6; tid++) {
+    const ts = teamSummaries[tid];
+    const tFaction = ts?.faction || (tid === 1 ? 'glassbone' : tid === 2 ? 'chitin' : 'ironbloom');
+    const tBrand = FACTION_SIGNAGE_BRANDS[tFaction] || FACTION_SIGNAGE_BRANDS.ironbloom;
+    const callsign = sanitizeCallsignForSignage(ts?.callsign || callsigns[tid] || `P${tid + 1}`);
+    const tier = ts?.yardTier ?? 1;
+    const hpPct = ts ? Math.round(ts.yardHpRatio * 100) : 100;
+    const edictSub = ts?.activeEdict ? ` · ${ts.activeEdict.replace(/_/g, ' ').toUpperCase()}` : '';
+    if (solarpunkStyle) {
+      hqDescriptors.push({
+        kicker: `WARD ${tid + 1} · ${tBrand.name} · T${tier}`,
+        title: callsign,
+        sub: `HALL INTEGRITY ${hpPct}%${edictSub}`,
+        border: hpPct < 40 ? '#c96444' : solarpunkStyle.brass,
+        accent: solarpunkStyle.warmGold,
+        alert: hpPct < 35 || reentry,
+        ion,
+        solarpunk: true,
+        enamelTone: 'teal',
+      });
+    } else {
+      hqDescriptors.push({
+        kicker: `P${tid + 1} // ${tBrand.name} · T${tier}`,
+        title: callsign,
+        sub: `HQ INTEGRITY ${hpPct}%${edictSub}`,
+        border: hpPct < 40 ? '#ff3850' : tBrand.primary,
+        accent: tBrand.accent,
+        alert: hpPct < 35 || reentry,
+        ion,
+      });
+    }
+  }
+  return hqDescriptors;
+}
+
 export class HtmlSignageAtlas {
   gl: WebGL2RenderingContext;
   canvas: DrawableCanvasLike | null;
@@ -1614,15 +1672,11 @@ export class HtmlSignageAtlas {
     const brand = FACTION_SIGNAGE_BRANDS[st.dominantFaction] || FACTION_SIGNAGE_BRANDS.ironbloom;
     const rateStr = (st.marketRate ?? 1.0).toFixed(2);
     const trendArrow = (st.marketTrend ?? 0) >= 0 ? '▲' : '▼';
-    const ecoHist = st.economyHistory && st.economyHistory.length >= 2 ? st.economyHistory : this._economyHistory;
-    const prod = Math.max(0, st.localPowerProduced ?? 40);
-    const cons = Math.max(0, st.localPowerConsumed ?? 0);
-    const pwrRatio = cons > 0 ? clamp(prod / Math.max(1, cons * 1.4), 0, 1) : 1.0;
-    const lowPwr = Boolean(st.localLowPower || cons > prod);
-    const swRatio = clamp(st.localSuperweaponCharge ?? 0, 0, 1);
-    const swPct = Math.round(swRatio * 100);
-    const swReady = Boolean(st.localSuperweaponReady || swRatio >= 0.995);
-    const edictLabel = st.activeEdict ? st.activeEdict.replace(/_/g, ' ').toUpperCase() : 'SOLAR HARMONY';
+    const { ecoHist, prod, cons, pwrRatio, lowPwr, swRatio, swPct, swReady, edictLabel } = computeTelemetryMetrics(
+      st,
+      this._economyHistory,
+      'SOLAR HARMONY'
+    );
 
     const brass = '#c99c4a';
     const warmGold = '#efc56a';
@@ -1640,29 +1694,7 @@ export class HtmlSignageAtlas {
       78
     );
 
-    const teamSummaries = st.teamSummaries || [];
-    const callsigns = st.playerCallsigns || this._persistedCallsigns;
-    const hqDescriptors: SignageTileDescriptor[] = [];
-    for (let tid = 0; tid < 6; tid++) {
-      const ts = teamSummaries[tid];
-      const tFaction = ts?.faction || (tid === 1 ? 'glassbone' : tid === 2 ? 'chitin' : 'ironbloom');
-      const tBrand = FACTION_SIGNAGE_BRANDS[tFaction] || FACTION_SIGNAGE_BRANDS.ironbloom;
-      const callsign = sanitizeCallsignForSignage(ts?.callsign || callsigns[tid] || `P${tid + 1}`);
-      const tier = ts?.yardTier ?? 1;
-      const hpPct = ts ? Math.round(ts.yardHpRatio * 100) : 100;
-      const edictSub = ts?.activeEdict ? ` · ${ts.activeEdict.replace(/_/g, ' ').toUpperCase()}` : '';
-      hqDescriptors.push({
-        kicker: `WARD ${tid + 1} · ${tBrand.name} · T${tier}`,
-        title: callsign,
-        sub: `HALL INTEGRITY ${hpPct}%${edictSub}`,
-        border: hpPct < 40 ? '#c96444' : brass,
-        accent: warmGold,
-        alert: hpPct < 35 || reentry,
-        ion,
-        solarpunk: true,
-        enamelTone: 'teal',
-      });
-    }
+    const hqDescriptors = buildHqDescriptors(st, this._persistedCallsigns, reentry, ion, { brass, warmGold });
 
     const descriptors: SignageTileDescriptor[] = [
       // 0..3: Wide
@@ -2031,15 +2063,11 @@ export class HtmlSignageAtlas {
           ? '!! ACID SURGE WARNING !!'
           : null;
 
-    const ecoHist = st.economyHistory && st.economyHistory.length >= 2 ? st.economyHistory : this._economyHistory;
-    const prod = Math.max(0, st.localPowerProduced ?? 40);
-    const cons = Math.max(0, st.localPowerConsumed ?? 0);
-    const pwrRatio = cons > 0 ? clamp(prod / Math.max(1, cons * 1.4), 0, 1) : 1.0;
-    const lowPwr = Boolean(st.localLowPower || cons > prod);
-    const swRatio = clamp(st.localSuperweaponCharge ?? 0, 0, 1);
-    const swPct = Math.round(swRatio * 100);
-    const swReady = Boolean(st.localSuperweaponReady || swRatio >= 0.995);
-    const edictLabel = st.activeEdict ? st.activeEdict.replace(/_/g, ' ').toUpperCase() : 'GRID NOMINAL';
+    const { ecoHist, prod, cons, pwrRatio, lowPwr, swRatio, swPct, swReady, edictLabel } = computeTelemetryMetrics(
+      st,
+      this._economyHistory,
+      'GRID NOMINAL'
+    );
     const newsLine = sanitizeSignageLine(
       st.newsHeadline ||
         (reentry
@@ -2048,27 +2076,7 @@ export class HtmlSignageAtlas {
       78
     );
 
-    const teamSummaries = st.teamSummaries || [];
-    const callsigns = st.playerCallsigns || this._persistedCallsigns;
-    const hqDescriptors: SignageTileDescriptor[] = [];
-    for (let tid = 0; tid < 6; tid++) {
-      const ts = teamSummaries[tid];
-      const tFaction = ts?.faction || (tid === 1 ? 'glassbone' : tid === 2 ? 'chitin' : 'ironbloom');
-      const tBrand = FACTION_SIGNAGE_BRANDS[tFaction] || FACTION_SIGNAGE_BRANDS.ironbloom;
-      const callsign = sanitizeCallsignForSignage(ts?.callsign || callsigns[tid] || `P${tid + 1}`);
-      const tier = ts?.yardTier ?? 1;
-      const hpPct = ts ? Math.round(ts.yardHpRatio * 100) : 100;
-      const edictSub = ts?.activeEdict ? ` · ${ts.activeEdict.replace(/_/g, ' ').toUpperCase()}` : '';
-      hqDescriptors.push({
-        kicker: `P${tid + 1} // ${tBrand.name} · T${tier}`,
-        title: callsign,
-        sub: `HQ INTEGRITY ${hpPct}%${edictSub}`,
-        border: hpPct < 40 ? '#ff3850' : tBrand.primary,
-        accent: tBrand.accent,
-        alert: hpPct < 35 || reentry,
-        ion,
-      });
-    }
+    const hqDescriptors = buildHqDescriptors(st, this._persistedCallsigns, reentry, ion);
 
     const descriptors: SignageTileDescriptor[] = [
       // 0..3: Wide

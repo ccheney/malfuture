@@ -17,7 +17,7 @@ function startAngleForCount(pCount: number): number {
   if (pCount === 2) return 135;
   if (pCount === 3) return 150;
   if (pCount === 4) return 135;
-  if (pCount === 5) return 126;
+  if (pCount === 5) return 54;
   return 150;
 }
 

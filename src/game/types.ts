@@ -75,7 +75,6 @@ export interface MapTheme {
   signTone: SignTone;
   ambience: string;
   music: string;
-  assetPack?: 'cyberpunk' | 'solarpunk';
 }
 
 export interface MapFields {

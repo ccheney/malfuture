@@ -62,6 +62,7 @@ import {
   SOLARPUNK_MEGA_TOWERS,
   SOLARPUNK_SAFE_1X1_FALLBACKS,
   SOLARPUNK_STREET_FURNITURE_TYPES,
+  SOLARPUNK_URBAN_TREES,
   SOLARPUNK_UTILITY_PROP_MAP,
   isSolarpunkMap,
 } from './solarpunkPools.js';
@@ -101,7 +102,8 @@ export function populateRichProps(
   const allowSparseDry = !!propOpts.allowSparseDry;
   const isLegacy2P = LEGACY_2P_MAPS.has(map.id) && densityMult >= 0.72 && !map.isProcedural;
   const scaleCount = (n: number): number => Math.max(2, Math.round(n * densityMult));
-  const maxPropCap = densityMult < 0.65 ? 2500 : densityMult > 0.95 ? 4600 : 4300;
+  const baseMaxPropCap = densityMult < 0.65 ? 2500 : densityMult > 0.95 ? 4600 : 4300;
+  const maxPropCap = solarpunk ? Math.max(baseMaxPropCap, 9200) : baseMaxPropCap;
   const occupied = new Set<number>();
   // The prop stage repaints only DIRT tiles to CONCRETE (outpost and service pads), after the last
   // CONCRETE query, so the cached adjacency stays exact for every query below.
@@ -735,6 +737,10 @@ export function populateRichProps(
         const fk = megaStreetPool[rng.int(0, megaStreetPool.length - 1)];
         return { kind: fk, minS: 0.92, maxS: 1.18, yaw: getDistrictBlockYaw(fk, tx, tz) };
       }
+      if (solarpunk && roll > 0.74) {
+        const tk = SOLARPUNK_URBAN_TREES[rng.int(0, SOLARPUNK_URBAN_TREES.length - 1)];
+        return { kind: tk, minS: 1.12, maxS: 1.62, yaw: null };
+      }
       if (distRatio < 0.56) {
         if (roll < 0.16) {
           const pk = megaPlazaPool[rng.int(0, megaPlazaPool.length - 1)];
@@ -756,6 +762,10 @@ export function populateRichProps(
         const fk = indRoadsideFurn[rng.int(0, indRoadsideFurn.length - 1)];
         return { kind: fk, minS: 0.92, maxS: 1.14, yaw: getCardinalRoadYaw(fk, tx, tz) };
       }
+      if (solarpunk && roll > 0.78) {
+        const tk = SOLARPUNK_URBAN_TREES[rng.int(0, SOLARPUNK_URBAN_TREES.length - 1)];
+        return { kind: tk, minS: 1.1, maxS: 1.58, yaw: null };
+      }
       if (roll < 0.85) {
         const ik = indPropPool[rng.int(0, indPropPool.length - 1)];
         return clampFootprint({ kind: ik, minS: 0.96, maxS: 1.36, yaw: getDistrictBlockYaw(ik, tx, tz) });
@@ -769,6 +779,10 @@ export function populateRichProps(
       const fk = bioRoadsideFurn[rng.int(0, bioRoadsideFurn.length - 1)];
       return { kind: fk, minS: 0.92, maxS: 1.18, yaw: getDistrictBlockYaw(fk, tx, tz) };
     }
+    if (solarpunk && roll > 0.62) {
+      const tk = SOLARPUNK_URBAN_TREES[rng.int(0, SOLARPUNK_URBAN_TREES.length - 1)];
+      return { kind: tk, minS: 1.16, maxS: 1.68, yaw: null };
+    }
     if (roll < 0.84) {
       const bk = bioPropPool[rng.int(0, bioPropPool.length - 1)];
       return clampFootprint({ kind: bk, minS: 0.94, maxS: 1.36, yaw: getDistrictBlockYaw(bk, tx, tz) });
@@ -777,10 +791,11 @@ export function populateRichProps(
     return clampFootprint({ kind: ak, minS: 0.92, maxS: 1.22, yaw: getDistrictBlockYaw(ak, tx, tz) });
   };
 
-  const districtBudget = Math.min(
-    Math.round(maxPropCap * 0.67),
+  const baseDistrictBudget = Math.min(
+    Math.round(baseMaxPropCap * 0.67),
     densityMult < 0.65 ? 1450 : densityMult > 0.95 ? 3050 : 2750
   );
+  const districtBudget = solarpunk ? Math.round(baseDistrictBudget * 0.88) : baseDistrictBudget;
 
   const lotStride = densityMult < 0.65 ? 3 : 2;
   const lotMinDist = densityMult < 0.65 ? 3.2 : densityMult > 0.95 ? 1.98 : 2.15;
@@ -1094,9 +1109,48 @@ export function populateRichProps(
     'crystal_blight',
     'industrial_fringe',
   ]);
-  const TREE_ZONES = new Set(['waterfront', 'market_fringe', 'crystal_blight', 'open_flats', 'border']);
-  const FERN_ZONES = new Set(['crystal_blight', 'waterfront', 'scrap_wastes', 'open_flats']);
-  const BUSH_ZONES = new Set(['waterfront', 'crystal_blight', 'market_fringe', 'open_flats', 'border', 'scrap_wastes']);
+  const TREE_ZONES = new Set(
+    solarpunk
+      ? [
+          'waterfront',
+          'market_fringe',
+          'crystal_blight',
+          'open_flats',
+          'border',
+          'energy_belt',
+          'industrial_fringe',
+          'scrap_wastes',
+        ]
+      : ['waterfront', 'market_fringe', 'crystal_blight', 'open_flats', 'border']
+  );
+  const FERN_ZONES = new Set(
+    solarpunk
+      ? [
+          'crystal_blight',
+          'waterfront',
+          'scrap_wastes',
+          'open_flats',
+          'market_fringe',
+          'border',
+          'energy_belt',
+          'industrial_fringe',
+        ]
+      : ['crystal_blight', 'waterfront', 'scrap_wastes', 'open_flats']
+  );
+  const BUSH_ZONES = new Set(
+    solarpunk
+      ? [
+          'waterfront',
+          'crystal_blight',
+          'market_fringe',
+          'open_flats',
+          'border',
+          'scrap_wastes',
+          'energy_belt',
+          'industrial_fringe',
+        ]
+      : ['waterfront', 'crystal_blight', 'market_fringe', 'open_flats', 'border', 'scrap_wastes']
+  );
 
   const naturalSet = getThemeNaturalSet(map.mapTheme);
 
@@ -1146,22 +1200,35 @@ export function populateRichProps(
   activeStage = 'tree_cluster';
   const treePool = naturalSet.treeProps.length > 0 ? naturalSet.treeProps : ['treeCluster'];
   const treeKinds = new Set<string>(treePool);
-  const treeCap = scaleCount(300);
+  const treeCap = scaleCount(solarpunk ? 1650 : 300);
   let treeCount = 0;
-  for (const pool of [riverbankTiles, cliffRimTiles, marshTiles, baseRimTiles, dirtScatterTiles]) {
-    const cap = scaleCount(pool === riverbankTiles ? 90 : 66);
+  const treePools = solarpunk
+    ? [riverbankTiles, cliffRimTiles, marshTiles, baseRimTiles, roadsideTiles, dirtScatterTiles]
+    : [riverbankTiles, cliffRimTiles, marshTiles, baseRimTiles, dirtScatterTiles];
+  for (const pool of treePools) {
+    const cap = scaleCount(
+      solarpunk
+        ? pool === riverbankTiles
+          ? 440
+          : pool === dirtScatterTiles
+            ? 680
+            : 280
+        : pool === riverbankTiles
+          ? 90
+          : 66
+    );
     let here = 0;
     for (let i = 0; i < pool.length && here < cap && treeCount < treeCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
       if (!canPlaceNaturalOutskirts(tx, tz, TREE_ZONES, true, false)) continue;
-      const dist = pool === dirtScatterTiles ? 7.6 : 4.8;
+      const dist = solarpunk ? (pool === dirtScatterTiles ? 3.0 : 2.2) : pool === dirtScatterTiles ? 7.6 : 4.8;
       if (!farEnough(treeKinds, tx, tz, dist)) continue;
       const zone = getEffectiveZone(tx, tz);
       const treeKind =
         (zone === 'waterfront' || zone === 'market_fringe') && treePool.includes('cyberPineGrove') && rng.next() < 0.28
           ? 'cyberPineGrove'
           : treePool[rng.int(0, treePool.length - 1)];
-      addProp(treeKind, tx, tz, 0.92, 1.52);
+      addProp(treeKind, tx, tz, solarpunk ? 1.15 : 0.92, solarpunk ? 1.88 : 1.52);
       treeCount++;
       here++;
     }
@@ -1170,15 +1237,22 @@ export function populateRichProps(
   activeStage = 'spore_fern';
   const fernPool = naturalSet.fernProps.length > 0 ? naturalSet.fernProps : ['sporeFern'];
   const fernKinds = new Set<string>(fernPool);
-  const fernCap = scaleCount(130);
+  const fernCap = scaleCount(solarpunk ? 260 : 130);
   let fernCount = 0;
-  for (const pool of [marshTiles, riverbankTiles, baseRimTiles, ...(isLegacy2P ? [] : [dirtScatterTiles])]) {
+  // On Solarpunk, keep `spLotusReedBed` strictly along wetlands & canal banks (never dry meadows)
+  const fernPools = solarpunk
+    ? [marshTiles, riverbankTiles]
+    : [marshTiles, riverbankTiles, baseRimTiles, ...(isLegacy2P ? [] : [dirtScatterTiles])];
+  for (const pool of fernPools) {
     for (let i = 0; i < pool.length && fernCount < fernCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceNaturalOutskirts(tx, tz, FERN_ZONES, false, false, true) || !farEnough(fernKinds, tx, tz, 5.5))
+      if (
+        !canPlaceNaturalOutskirts(tx, tz, FERN_ZONES, false, false, true) ||
+        !farEnough(fernKinds, tx, tz, solarpunk ? 2.6 : 5.5)
+      )
         continue;
       const fernKind = fernPool[rng.int(0, fernPool.length - 1)];
-      addProp(fernKind, tx, tz, 0.85, 1.38);
+      addProp(fernKind, tx, tz, solarpunk ? 1.0 : 0.85, solarpunk ? 1.55 : 1.38);
       fernCount++;
     }
   }
@@ -1186,16 +1260,76 @@ export function populateRichProps(
   activeStage = 'bush_moss';
   const bushPool = naturalSet.bushProps.length > 0 ? naturalSet.bushProps : ['bushMoss'];
   const bushKinds = new Set<string>(bushPool);
-  const bushCap = scaleCount(178);
+  const bushCap = scaleCount(solarpunk ? 1450 : 178);
   let bushCount = 0;
-  for (const pool of [marshTiles, riverbankTiles, cliffRimTiles, roadsideTiles, dirtScatterTiles]) {
+  for (const pool of [marshTiles, riverbankTiles, cliffRimTiles, roadsideTiles, baseRimTiles, dirtScatterTiles]) {
     for (let i = 0; i < pool.length && bushCount < bushCap && props.length < maxPropCap; i++) {
       const [tx, tz] = pool[i];
-      if (!canPlaceNaturalOutskirts(tx, tz, BUSH_ZONES, false, false, true) || !farEnough(bushKinds, tx, tz, 5.5))
+      if (
+        !canPlaceNaturalOutskirts(tx, tz, BUSH_ZONES, false, false, true) ||
+        !farEnough(bushKinds, tx, tz, solarpunk ? 2.1 : 5.5)
+      )
         continue;
       const bushKind = bushPool[rng.int(0, bushPool.length - 1)];
-      addProp(bushKind, tx, tz, 0.82, 1.36);
+      addProp(bushKind, tx, tz, solarpunk ? 1.05 : 0.82, solarpunk ? 1.65 : 1.36);
       bushCount++;
+    }
+  }
+
+  // Solarpunk lush garden-city park canopy & passable flowering meadow undergrowth across
+  // district lawns, central-island greens, and canal-bank verges (strictly off roads/lanes/keepouts).
+  if (solarpunk) {
+    activeStage = 'solarpunk_park';
+    const spCanopyPool = ['spBanyanGrove', 'spBlossomTree', 'spCypressPair', 'spBambooClump'];
+    const spCanopySet = new Set<string>(spCanopyPool);
+    const spShrubSet = new Set<string>(['spWildflowerTuft']);
+    const canPlaceSolarpunkLawn = (tx: number, tz: number, skipDistrict: boolean, blocking: boolean): boolean => {
+      const idx = tz * MAP_SIZE + tx;
+      const b = biomes[idx];
+      if (b !== BIOME.DIRT && b !== BIOME.MARSH) return false;
+      if (sceneFootprintMask[idx] || linkCoreMask[idx] || (skipDistrict && districtFootprintMask[idx])) return false;
+      if (blocking) {
+        if ((lanesMask && lanesMask[idx]) || (anchorLanesMask && anchorLanesMask[idx])) return false;
+        if (isTacticalAvenue(tx, tz)) return false;
+      }
+      return canPlaceProp(tx, tz, blocking, false);
+    };
+
+    // 1. Lush urban park trees inside district lawns & central island greens
+    const parkTreeCap = scaleCount(750);
+    let parkTreeCount = 0;
+    for (let di = 0; di < districts.length && parkTreeCount < parkTreeCap && props.length < maxPropCap; di++) {
+      for (const [tx, tz] of districtTileBuckets[di].allTiles) {
+        if (parkTreeCount >= parkTreeCap || props.length >= maxPropCap) break;
+        if (!canPlaceSolarpunkLawn(tx, tz, false, true) || !farEnough(spCanopySet, tx, tz, 2.2)) continue;
+        addProp(spCanopyPool[rng.int(0, spCanopyPool.length - 1)], tx, tz, 1.15, 1.72);
+        parkTreeCount++;
+      }
+    }
+
+    // 2. Passable flowering shrubs carpeting open district lawns & lane-adjacent verges
+    // (100% passable — units walk freely over spWildflowerTuft without blocking attack lanes!)
+    const meadowShrubCap = scaleCount(1200);
+    let meadowShrubCount = 0;
+    const placeMeadowShrubs = (
+      tiles: Array<[number, number]>,
+      skipDistrict: boolean,
+      minDist: number,
+      minS: number,
+      maxS: number
+    ): void => {
+      for (const [tx, tz] of tiles) {
+        if (meadowShrubCount >= meadowShrubCap || props.length >= maxPropCap) break;
+        if (!canPlaceSolarpunkLawn(tx, tz, skipDistrict, false) || !farEnough(spShrubSet, tx, tz, minDist)) continue;
+        addProp('spWildflowerTuft', tx, tz, minS, maxS);
+        meadowShrubCount++;
+      }
+    };
+    for (let di = 0; di < districts.length; di++) {
+      placeMeadowShrubs(districtTileBuckets[di].allTiles, false, 2.1, 1.0, 1.52);
+    }
+    for (const pool of [riverbankTiles, roadsideTiles, baseRimTiles, dirtScatterTiles]) {
+      placeMeadowShrubs(pool, true, 2.2, 1.05, 1.62);
     }
   }
 
