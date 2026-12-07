@@ -1054,6 +1054,8 @@ export class HudV2 extends CachedDomController {
   private _diplomacyOpen: boolean;
   private _vtxEvents: Array<{ t: number; amount: number }>;
   private _lastCredits: number | null;
+  private _lastVtxTeam: number | null;
+  private _vtxWindowStart: number;
   private _lastSimRef: AnyRecord | null;
   private _lastSimTime: number | null;
   private _lastMarketPrice: number | null;
@@ -1130,6 +1132,8 @@ export class HudV2 extends CachedDomController {
     // VTX/min rolling income estimator (handles harvester burst deposits smoothly)
     this._vtxEvents = [];
     this._lastCredits = null;
+    this._lastVtxTeam = null;
+    this._vtxWindowStart = 0;
     this._lastSimRef = null;
     this._lastSimTime = null;
     this._lastMarketPrice = null;
@@ -2076,23 +2080,34 @@ export class HudV2 extends CachedDomController {
     }
 
     const now = Number(sim.time ?? 0);
-    const credits = Number(team.credits ?? 0);
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const rawEarned = sim.stats?.[playerTeam]?.earned;
+    const hasEarnedStat = typeof rawEarned === 'number' && Number.isFinite(rawEarned);
+    const sample = hasEarnedStat ? rawEarned : Number(team.credits ?? 0);
 
-    if (this._lastSimRef !== sim || this._lastSimTime == null || now < this._lastSimTime - 1) {
+    if (
+      this._lastSimRef !== sim ||
+      this._lastVtxTeam !== playerTeam ||
+      this._lastSimTime == null ||
+      now < this._lastSimTime - 1
+    ) {
       this._lastSimRef = sim;
+      this._lastVtxTeam = playerTeam;
       this._lastSimTime = now;
-      this._lastCredits = credits;
+      this._vtxWindowStart = now;
+      this._lastCredits = sample;
       this._vtxEvents.length = 0;
     } else if (now > this._lastSimTime && this._lastCredits != null) {
-      const delta = credits - this._lastCredits;
-      // Record positive non-refund mining/relay deposits (ignore large instant refunds/starting spikes)
-      if (delta > 0.01 && delta < 450) {
+      const delta = sample - this._lastCredits;
+      // stats.earned records exact gross VTX earned (unaffected by spending or overflow smelting);
+      // fallback credits tracking uses a high spike guard so boosted/Voltaic/Starfire unloads count.
+      if (delta > 0.01 && (hasEarnedStat || delta < 2500)) {
         this._vtxEvents.push({ t: now, amount: delta });
       }
-      this._lastCredits = credits;
+      this._lastCredits = sample;
       this._lastSimTime = now;
     } else {
-      this._lastCredits = credits;
+      this._lastCredits = sample;
     }
 
     const windowSec = 25;
@@ -2102,15 +2117,15 @@ export class HudV2 extends CachedDomController {
 
     let windowSum = 0;
     for (const ev of this._vtxEvents) windowSum += ev.amount;
-    if (this._vtxEvents.length >= 2 && now > 2) {
-      const span = clamp(now - this._vtxEvents[0].t + 1, 5, windowSec);
+    const elapsed = now - this._vtxWindowStart;
+    if (this._vtxEvents.length > 0 && now > 2 && (this._vtxEvents.length >= 2 || elapsed >= 15)) {
+      const span = clamp(elapsed, 5, windowSec);
       return (windowSum / span) * 60;
     }
 
     // Immediate baseline from relays + active friendly harvesters before first harvest cycle completes
     const relayPerMin = Number(team.vtxRelayIncome ?? 0) * 60;
     let harvCount = 0;
-    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     for (const u of sim.units || []) {
       if (u && !u.dead && u.hp > 0 && u.team === playerTeam && u.type === 'harvester') harvCount++;
     }
@@ -2826,6 +2841,8 @@ export class HudV2 extends CachedDomController {
     this._lastSimRef = null;
     this._lastSimTime = null;
     this._lastCredits = null;
+    this._lastVtxTeam = null;
+    this._vtxWindowStart = 0;
     this._lastMarketPrice = null;
     this._buyCost100 = null;
     this._vtxEvents.length = 0;

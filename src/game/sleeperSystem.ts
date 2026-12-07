@@ -349,6 +349,11 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
     const sim = this.sim;
     let hitCount = 0;
     let totalDamage = 0;
+    const lt = sim?.localTeam ?? 0;
+    const isViewerSide = (team: number): boolean =>
+      lt >= 0 &&
+      (team === lt || Boolean((sim as { isAllyTeam?: (a: number, b: number) => boolean })?.isAllyTeam?.(lt, team)));
+    let hitViewerSide = false;
 
     if (sim) {
       const units = sim.units || [];
@@ -362,6 +367,7 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
           const dmg = Math.round(s.burstDamage * falloff);
           u.empTimer = Math.max(u.empTimer || 0, s.empDuration * falloff);
           applyUnitDamageFallback(sim, u, dmg, { kind: 'sleeper', id: s.id, team: s.team }, { isSleeperBurst: true });
+          if (isViewerSide(u.team)) hitViewerSide = true;
           hitCount++;
           totalDamage += dmg;
         }
@@ -381,6 +387,7 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
           } else {
             b.hp = Math.max(0, b.hp - bDmg);
           }
+          if (isViewerSide(b.team)) hitViewerSide = true;
         }
       }
 
@@ -426,7 +433,16 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
       const sName = getDefName(BUILDINGS.sleeper, sFac).toUpperCase();
       this._emitPopup(`${sShort} SPRUNG!`, s.x, s.z, s.team, '#38e8ff');
       this._emitAudio('sleeper_sprung', { x: s.x, z: s.z, team: s.team, sleeperId: s.id });
-      sim.pushAlertPing?.('ambush', s.x, s.z, `${sName} DETONATED`, 'sleeper_sprung');
+      const fog = ((typeof sim.getTeamFog === 'function' && lt >= 0 ? sim.getTeamFog(lt) : null) ||
+        (sim as { fog?: unknown }).fog) as { isWorldVisible?: (x: number, z: number) => boolean } | null | undefined;
+      const visibleToLocal =
+        lt < 0 ||
+        isViewerSide(s.team) ||
+        hitViewerSide ||
+        Boolean(fog && typeof fog.isWorldVisible === 'function' && fog.isWorldVisible(s.x, s.z));
+      if (visibleToLocal) {
+        sim.pushAlertPing?.('ambush', s.x, s.z, `${sName} DETONATED`, 'sleeper_sprung');
+      }
     }
 
     return { ok: true, sleeper: s, hitCount, totalDamage };

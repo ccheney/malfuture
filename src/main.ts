@@ -2002,51 +2002,59 @@ async function main(): Promise<void> {
 
   const jumpToAlert = () => {
     if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
+    const activeSim = sim;
     cancelCameraGlide();
-    const ping = typeof sim.getLatestAlertPing === 'function' ? sim.getLatestAlertPing() : null;
-    if (ping && Number.isFinite(ping.x) && Number.isFinite(ping.z)) {
-      camera.jumpTo(ping.x, ping.z);
+    const jumpAndLock = (x: number, z: number) => {
+      camera.jumpTo(x, z);
       if (typeof audio.playRadarPing === 'function') {
-        audio.playRadarPing('lock', sim.teams?.[getLocalTeam()]?.faction);
+        audio.playRadarPing('lock', activeSim.teams?.[getLocalTeam()]?.faction);
       } else {
         audio.playClick();
       }
+    };
+    const ping = typeof sim.getLatestAlertPing === 'function' ? sim.getLatestAlertPing() : null;
+    const hasLivePing = Array.isArray(sim.alertPings) && sim.alertPings.length > 0;
+    if (hasLivePing && ping && Number.isFinite(ping.x) && Number.isFinite(ping.z)) {
+      jumpAndLock(ping.x, ping.z);
       return;
     }
     const chipJump = hudRef?.hudV2?.getLatestJumpableAlert?.();
     if (chipJump && Number.isFinite(chipJump.x) && Number.isFinite(chipJump.z)) {
-      camera.jumpTo(chipJump.x, chipJump.z);
-      if (typeof audio.playRadarPing === 'function') {
-        audio.playRadarPing('lock', sim.teams?.[getLocalTeam()]?.faction);
-      } else {
-        audio.playClick();
-      }
+      jumpAndLock(chipJump.x, chipJump.z);
       return;
     }
-    if (sim.alerts && sim.alerts.length > 0) {
-      let latest: (typeof sim.alerts)[number] | null = null;
+    const findViewerAlert = (maxAgeSec?: number): (typeof activeSim.alerts)[number] | null => {
+      if (!activeSim.alerts || activeSim.alerts.length === 0) return null;
       const alertView = {
         localTeam: getLocalTeam(),
         ignoreFog: Boolean(renderer?.ignoreFog),
-        isAllyTeam: (a: number, b: number) => Boolean(sim?.isAllyTeam?.(a, b)),
+        isAllyTeam: (a: number, b: number) => Boolean(activeSim.isAllyTeam?.(a, b)),
       };
-      for (let i = sim.alerts.length - 1; i >= 0; i--) {
-        const a = sim.alerts[i];
-        // Jump to this viewer's own alerts, never to another team's out in the fog.
-        if (a && isAlertForViewer(a, alertView) && !(a.type === 'superweapon' && a.x === 0 && a.z === 0)) {
-          latest = a;
-          break;
-        }
+      const now = activeSim.time ?? 0;
+      for (let i = activeSim.alerts.length - 1; i >= 0; i--) {
+        const a = activeSim.alerts[i];
+        if (!a || !isAlertForViewer(a, alertView)) continue;
+        if (maxAgeSec !== undefined && now - (a.time ?? 0) >= maxAgeSec) break;
+        // Skip alerts emitted without real world coordinates (e.g. legacy (0, 0) placeholders).
+        if (!Number.isFinite(a.x) || !Number.isFinite(a.z) || (a.x === 0 && a.z === 0)) continue;
+        return a;
       }
-      if (latest) {
-        camera.jumpTo(latest.x ?? WORLD_SIZE * 0.5, latest.z ?? WORLD_SIZE * 0.5);
-        if (typeof audio.playRadarPing === 'function') {
-          audio.playRadarPing('lock', sim.teams?.[getLocalTeam()]?.faction);
-        } else {
-          audio.playClick();
-        }
-        return;
-      }
+      return null;
+    };
+    // Match the alert ticker button: prefer a fresh viewer alert over an already-expired ping.
+    const freshAlert = findViewerAlert(10.0);
+    if (freshAlert) {
+      jumpAndLock(freshAlert.x ?? WORLD_SIZE * 0.5, freshAlert.z ?? WORLD_SIZE * 0.5);
+      return;
+    }
+    if (ping && Number.isFinite(ping.x) && Number.isFinite(ping.z)) {
+      jumpAndLock(ping.x, ping.z);
+      return;
+    }
+    const latest = findViewerAlert();
+    if (latest) {
+      jumpAndLock(latest.x ?? WORLD_SIZE * 0.5, latest.z ?? WORLD_SIZE * 0.5);
+      return;
     }
     if (sim.gameMode === 'siege_protocol') {
       const wsSnap = sim.waveSurvival?.getSnapshot?.();
@@ -2058,12 +2066,7 @@ async function main(): Promise<void> {
         Number.isFinite(p0.x) &&
         Number.isFinite(p0.z)
       ) {
-        camera.jumpTo(p0.x, p0.z);
-        if (typeof audio.playRadarPing === 'function') {
-          audio.playRadarPing('lock', sim.teams?.[getLocalTeam()]?.faction);
-        } else {
-          audio.playClick();
-        }
+        jumpAndLock(p0.x, p0.z);
         return;
       }
     }

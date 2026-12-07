@@ -5139,6 +5139,7 @@ export class HUDController {
     for (let i = alerts.length - 1; i >= 0; i--) {
       const a = alerts[i];
       if (!a || (a.time ?? 0) <= this._lastAlertTouchTime) break;
+      if (!isAlertForViewer(a, alertView)) continue;
       if (a.type === 'attack' && Number.isFinite(a.x) && Number.isFinite(a.z)) {
         this.hudV2?.touchAlert?.('combat', a.x, a.z);
       }

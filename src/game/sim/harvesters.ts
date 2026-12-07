@@ -121,6 +121,25 @@ function routeHarvesterToWorld(
   });
 }
 
+function countSiblingHarvesterClaims(
+  sim: Simulation,
+  u: SimUnitState,
+  getKey: (other: SimUnitState) => number | null
+): Map<number, number> | null {
+  let counts: Map<number, number> | null = null;
+  for (let i = 0; i < sim.units.length; i++) {
+    const other = sim.units[i];
+    if (!other || other.id === u.id || other.team !== u.team || other.hp <= 0 || other.type !== 'harvester') {
+      continue;
+    }
+    const key = getKey(other);
+    if (key == null) continue;
+    if (!counts) counts = new Map();
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return counts;
+}
+
 export const harvesterMethods = {
   _clearWorkerPathBlocked(this: Simulation, u: SimUnitState): void {
     if (!u) return;
@@ -358,10 +377,10 @@ export const harvesterMethods = {
 
       if (u.harvestAccum >= 1.0) {
         const want = Math.min(Math.floor(u.harvestAccum), u.cargoCapacity - u.cargo);
-        u.harvestAccum -= want;
         if (want > 0) {
           const res = this.crystalSim.harvestTile(tc.tx, tc.tz, want);
           if (res.harvested > 0) {
+            u.harvestAccum = Math.max(0, u.harvestAccum - res.harvested);
             u.cargo += res.harvested;
             u.cargoValue += res.value;
             if (res.variant === CRYSTAL_STARFIRE) u.cargoStarfire = (u.cargoStarfire || 0) + res.harvested;
@@ -374,6 +393,8 @@ export const harvesterMethods = {
                   ? CRYSTAL_VOLTAIC
                   : CRYSTAL_VIRIDIAN;
             this.stats[u.team].harvested += res.harvested;
+          } else {
+            u.harvestAccum = Math.min(u.harvestAccum, 1.0);
           }
         }
       }
@@ -497,7 +518,8 @@ export const harvesterMethods = {
       ref.unloading = true;
       u.yaw = lerpAngle(u.yaw, Math.PI, clamp(u.turnRate * dt, 0, 1));
       u.turretYaw = u.yaw;
-      u.unloadTimer += dt;
+      const refAdjMult = this.strategy?.getAdjacencyBonus?.(ref)?.prodSpeedMult ?? 1.0;
+      u.unloadTimer += dt * refAdjMult;
 
       if (u.unloadTimer >= u.unloadTime) {
         const payout = Math.round(
@@ -528,6 +550,13 @@ export const harvesterMethods = {
     const rx = ref ? ref.x : u.x;
     const rz = ref ? ref.z : u.z;
 
+    // Track crystal tiles already claimed by sibling harvesters so fleets fan out across the field.
+    const claimedTiles = countSiblingHarvesterClaims(this, u, (other) => {
+      if (other.state !== HARV_STATE.HARVESTING && other.state !== HARV_STATE.MOVE_TO_CRYSTAL) return null;
+      const tc = other.targetCrystal;
+      return tc ? tc.tz * MAP_SIZE + tc.tx : null;
+    });
+
     let best: { tx: number; tz: number } | null = null;
     let bestScore = Infinity;
 
@@ -544,7 +573,8 @@ export const harvesterMethods = {
       const dRef = Math.hypot(wx - rx, wz - rz);
       const variant = cs.variant[idx];
       const variantBonus = variant === CRYSTAL_STARFIRE ? 12.0 : variant === CRYSTAL_VOLTAIC ? 6.0 : 0;
-      const score = dUnit * 0.7 + dRef * 0.55 - variantBonus - amt * 0.05;
+      const contentionPenalty = claimedTiles ? (claimedTiles.get(idx) || 0) * 2.5 : 0;
+      const score = dUnit * 0.7 + dRef * 0.55 - variantBonus - amt * 0.05 + contentionPenalty;
       if (score < bestScore) {
         bestScore = score;
         best = { tx, tz };
@@ -590,14 +620,24 @@ export const harvesterMethods = {
   },
 
   _findNearestRefinery(this: Simulation, u: SimUnitState): SimBuildingState | null {
+    // Spread harvesters across multiple refineries instead of queueing at a single busy dock.
+    const busyCounts = countSiblingHarvesterClaims(this, u, (other) =>
+      other.state === HARV_STATE.UNLOADING || other.state === HARV_STATE.RETURN_REFINERY
+        ? (other.targetRefineryId ?? null)
+        : null
+    );
+
     let best: SimBuildingState | null = null;
-    let bestDist = Infinity;
+    let bestScore = Infinity;
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
       if (b.team !== u.team || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0 || b.type !== 'refinery') continue;
       const d = Math.hypot(b.x - u.x, b.z - u.z);
-      if (d < bestDist) {
-        bestDist = d;
+      const busy = busyCounts ? busyCounts.get(b.id) || 0 : 0;
+      // Light load-balance penalty (~2.5 tiles per busy harvester) so nearby idle docks are used without long detours.
+      const score = d + busy * 5.0;
+      if (score < bestScore) {
+        bestScore = score;
         best = b;
       }
     }
@@ -906,7 +946,7 @@ export const harvesterMethods = {
         u.unloadTimer = 0;
         u.targetSmelterId = null;
         if (payout > 0) {
-          const added = Math.round(this.depositAlloy(u.team, payout));
+          const added = Math.round(this.depositAlloy(u.team, payout, { worldX: drop.x, worldZ: drop.z }));
           if (added > 0) {
             this.popups.push({
               text: `+${added} ALLOY`,

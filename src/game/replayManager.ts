@@ -50,9 +50,11 @@ export const REPLAY_VERSION = 2;
  * its whole base influence ring; small arms deal reduced damage to non-wall structures, which have
  * 25% more HP. 2.6.0: base scrap deposits hold 14,000 Alloy; salvage relays pay 15 Alloy/s;
  * every unit's wreck holds 60% of its Alloy cost; a destroyed city building leaves a 75-Alloy
- * salvage pile, and clearing one by placement pays 75 (up to 225).
+ * salvage pile, and clearing one by placement pays 75 (up to 225). 2.7.0: harvesters spread
+ * across multiple refineries and crystal tiles, preserve partial harvest progress, and unload
+ * faster at power-adjacent refineries.
  */
-export const REPLAY_SIM_VERSION = '2.6.0';
+export const REPLAY_SIM_VERSION = '2.7.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
