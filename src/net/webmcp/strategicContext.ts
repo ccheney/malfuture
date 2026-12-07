@@ -698,3 +698,287 @@ export function buildVictoryCountdowns(
   out.sort((a, b) => a.timeLeftSec - b.timeLeftSec);
   return out;
 }
+
+export interface CalldownAbilityState {
+  unlocked: boolean;
+  ready: boolean;
+  cooldownSec: number;
+}
+
+export interface CalldownsStatus {
+  dropBunker?: CalldownAbilityState;
+  skyDrop?: CalldownAbilityState;
+}
+
+/**
+ * Mirrors `expansionHud.ts` calldown availability for Tier-2 Relic Drop-Bunker
+ * and Sky-Drop Pad orbital reinforcements.
+ */
+export function buildCalldownsStatus(sim: WebMcpSimLike | null | undefined, localTeam: number): CalldownsStatus | null {
+  if (!sim || localTeam < 0) return null;
+  const ts = sim.teams?.[localTeam] as Record<string, unknown> | undefined;
+  if (!ts) return null;
+
+  const relicSys = sim.relics as {
+    getTeamBonuses?: (t: number) => {
+      coreCount?: number;
+      dropBunkerUnlocked?: boolean;
+      apex?: boolean;
+      dropBunkerCooldown?: number;
+    };
+    canUseDropBunker?: (t: number) => boolean;
+    getDropBunkerCooldown?: (t: number) => number;
+  } | null;
+  const bonuses = typeof relicSys?.getTeamBonuses === 'function' ? relicSys.getTeamBonuses(localTeam) : null;
+  const coreCount = Number(bonuses?.coreCount ?? 0);
+  const bunkerUnlocked = Boolean(
+    bonuses?.dropBunkerUnlocked || bonuses?.apex || coreCount >= 2 || relicSys?.canUseDropBunker?.(localTeam)
+  );
+  const bunkerCd = Math.max(
+    0,
+    Number(bonuses?.dropBunkerCooldown ?? relicSys?.getDropBunkerCooldown?.(localTeam) ?? ts.dropBunkerCooldown ?? 0)
+  );
+
+  const worldSys = sim.worldMechanics as {
+    techLandmarks?: Array<{ type?: string; owner?: number }>;
+    hasTechLandmark?: (t: number, kind: string) => boolean;
+    skyDropCooldowns?: Record<number, number>;
+    getSkyDropCooldown?: (t: number) => number;
+  } | null;
+  const hasSkyPad = Boolean(
+    (worldSys?.techLandmarks || []).some((l) => l && l.type === 'skydrop_pad' && l.owner === localTeam) ||
+    worldSys?.hasTechLandmark?.(localTeam, 'skydrop_pad') ||
+    ts.hasSkyDropPad
+  );
+  const skyCd = Math.max(
+    0,
+    Number(
+      worldSys?.getSkyDropCooldown?.(localTeam) ?? worldSys?.skyDropCooldowns?.[localTeam] ?? ts.skyDropCooldown ?? 0
+    )
+  );
+
+  if (!bunkerUnlocked && !hasSkyPad) return null;
+  return {
+    ...(bunkerUnlocked
+      ? { dropBunker: { unlocked: true, ready: bunkerCd <= 0.05, cooldownSec: round1(bunkerCd) } }
+      : {}),
+    ...(hasSkyPad ? { skyDrop: { unlocked: true, ready: skyCd <= 0.05, cooldownSec: round1(skyCd) } } : {}),
+  };
+}
+
+export interface PublicBountyEntry {
+  targetTeam: number;
+  targetName: string;
+  amount: number;
+}
+
+/**
+ * Returns all active public bounties (`sim.strategy.bounties`) sorted highest first.
+ */
+export function buildPublicBounties(sim: WebMcpSimLike | null | undefined): PublicBountyEntry[] {
+  const raw = (sim?.strategy as { bounties?: Record<string, { total?: number } | number> } | null)?.bounties;
+  if (!raw || !sim) return [];
+  const out: PublicBountyEntry[] = [];
+  for (const [key, val] of Object.entries(raw)) {
+    const targetTeam = Number(key);
+    const amount = Math.round(typeof val === 'number' ? val : Number(val?.total ?? 0));
+    if (!Number.isFinite(targetTeam) || amount <= 0) continue;
+    if (sim.teams?.[targetTeam]?.defeated) continue;
+    out.push({ targetTeam, targetName: resolveTeamLabel(sim, targetTeam), amount });
+  }
+  out.sort((a, b) => b.amount - a.amount);
+  return out;
+}
+
+export interface IncomingStrikeEntry {
+  id: number | string;
+  team: number;
+  teamName: string;
+  relation: 'own' | 'ally' | 'enemy';
+  x: number;
+  z: number;
+  remainingSec: number;
+  radius: number;
+}
+
+/**
+ * Returns globally broadcast or FoW-visible incoming superweapon strikes (e.g. Doomsday Catalyst launch).
+ */
+export function buildIncomingStrikes(sim: WebMcpSimLike | null | undefined, localTeam: number): IncomingStrikeEntry[] {
+  const dd = sim?.doomsday as {
+    getState?: (t: number) => {
+      globalTelemetry?: boolean;
+      pendingStrikes?: Array<Record<string, unknown>>;
+    };
+    pendingStrikes?: Array<Record<string, unknown>>;
+  } | null;
+  if (!sim || !dd) return [];
+  const state = typeof dd.getState === 'function' ? dd.getState(localTeam) : null;
+  const list = Array.isArray(state?.pendingStrikes)
+    ? state.pendingStrikes
+    : Array.isArray(dd.pendingStrikes)
+      ? dd.pendingStrikes
+      : [];
+  const fog = resolveFogForTeam(sim, localTeam);
+  const globalTel = state?.globalTelemetry !== false;
+  const out: IncomingStrikeEntry[] = [];
+  for (const s of list) {
+    if (!s) continue;
+    const sx = Number(s.x);
+    const sz = Number(s.z);
+    if (!Number.isFinite(sx) || !Number.isFinite(sz)) continue;
+    const rem = Number(s.remaining ?? s.remainingSec ?? s.eta ?? 0);
+    if (rem <= 0) continue;
+    const team = Number(s.team ?? -1);
+    const relation = resolveCountdownRelation(sim, localTeam, team, sim.teams?.[team]?.allianceTeam ?? null);
+    if (!globalTel && relation === 'enemy' && fog) {
+      const tx = Math.floor(sx / TILE_SIZE);
+      const tz = Math.floor(sz / TILE_SIZE);
+      if (typeof fog.isVisible === 'function' && !fog.isVisible(tx, tz)) continue;
+    }
+    out.push({
+      id: (s.id as number | string) ?? out.length,
+      team,
+      teamName: resolveTeamLabel(sim, team),
+      relation,
+      x: round1(sx),
+      z: round1(sz),
+      remainingSec: round1(rem),
+      radius: round1(Number(s.radius ?? 8)),
+    });
+  }
+  out.sort((a, b) => a.remainingSec - b.remainingSec);
+  return out;
+}
+
+/**
+ * Classifies a world position into `center | nw | ne | sw | se` using the same bounds as `computeExplorationSummary`.
+ */
+export function resolveSectorForPos(x: number, z: number, worldSize: number): string {
+  const half = worldSize * 0.5;
+  const lo = worldSize * 0.3;
+  const hi = worldSize * 0.7;
+  if (x >= lo && x <= hi && z >= lo && z <= hi) return 'center';
+  return `${z < half ? 'n' : 's'}${x < half ? 'w' : 'e'}`;
+}
+
+/**
+ * Sums remaining Vitrix crystal reserve within `radiusTiles` of a base anchor (strictly from the player's own base vicinity).
+ */
+export function computeBaseCrystalReserve(
+  sim: WebMcpSimLike | null | undefined,
+  anchor: { x: number; z: number },
+  radiusTiles = 26
+): { nearbyCrystalRemaining: number; crystalTileCount: number } | null {
+  const crystals = (sim as { crystals?: { amount?: Float32Array | Uint8Array; size?: number } } | null)?.crystals;
+  const arr = crystals?.amount;
+  if (!arr || arr.length === 0) return null;
+  const size = crystals?.size || sim?.map?.size || sim?.map?.width || MAP_SIZE;
+  const cx = Math.floor(anchor.x / TILE_SIZE);
+  const cz = Math.floor(anchor.z / TILE_SIZE);
+  const minX = Math.max(0, cx - radiusTiles);
+  const maxX = Math.min(size - 1, cx + radiusTiles);
+  const minZ = Math.max(0, cz - radiusTiles);
+  const maxZ = Math.min(size - 1, cz + radiusTiles);
+  const r2 = radiusTiles * radiusTiles;
+  let total = 0;
+  let tiles = 0;
+  for (let tz = minZ; tz <= maxZ; tz++) {
+    const rowOff = tz * size;
+    for (let tx = minX; tx <= maxX; tx++) {
+      const dx = tx - cx;
+      const dz = tz - cz;
+      if (dx * dx + dz * dz > r2) continue;
+      const amt = Number(arr[rowOff + tx] || 0);
+      if (amt > 0.5) {
+        total += amt;
+        tiles++;
+      }
+    }
+  }
+  return { nearbyCrystalRemaining: Math.round(total), crystalTileCount: tiles };
+}
+
+const HIGH_VALUE_POWER_TARGET_WEIGHT: Record<string, number> = {
+  wonder: 10,
+  superweapon: 8,
+  yard: 7,
+  tech: 5,
+  factory: 4,
+  launchpad: 4,
+  power: 3,
+  geotap: 3,
+  refinery: 3,
+};
+
+/**
+ * Selects the highest-impact target for AoE commander powers (Catalyst Strike / EMP Shockwave):
+ * prioritizes active enemy victory-countdown targets, then densest visible cluster of enemy entities/high-value structures.
+ */
+export function pickBestPowerClusterTarget(
+  enemyUnits: ReadonlyArray<Record<string, unknown>>,
+  enemyBuildings: ReadonlyArray<Record<string, unknown>>,
+  enemyGhosts: ReadonlyArray<Record<string, unknown>>,
+  victoryCountdowns: ReadonlyArray<VictoryCountdownEntry>
+): { x: number; z: number; reason: string } | null {
+  const enemyCountdown = victoryCountdowns.find((c) => c.relation === 'enemy' && c.targetPos);
+  if (enemyCountdown?.targetPos) {
+    return {
+      x: enemyCountdown.targetPos.x,
+      z: enemyCountdown.targetPos.z,
+      reason: `${enemyCountdown.teamName}'s ${enemyCountdown.kind} (${enemyCountdown.timeLeftSec}s left)`,
+    };
+  }
+  const allTargets: Array<{ x: number; z: number; weight: number; label: string }> = [];
+  for (const b of enemyBuildings) {
+    const bx = Number(b.x);
+    const bz = Number(b.z);
+    if (!Number.isFinite(bx) || !Number.isFinite(bz)) continue;
+    const type = String(b.type || 'building');
+    allTargets.push({ x: bx, z: bz, weight: HIGH_VALUE_POWER_TARGET_WEIGHT[type] ?? 1.5, label: `enemy ${type}` });
+  }
+  for (const u of enemyUnits) {
+    const ux = Number(u.x);
+    const uz = Number(u.z);
+    if (!Number.isFinite(ux) || !Number.isFinite(uz)) continue;
+    const type = String(u.type || 'unit');
+    const w = type === 'harvester' || type === 'mcv' ? 2.5 : 1.2;
+    allTargets.push({ x: ux, z: uz, weight: w, label: `enemy ${type}` });
+  }
+  if (allTargets.length > 0) {
+    let best = allTargets[0];
+    let bestScore = -1;
+    let bestNeighbors = 1;
+    let bestLabel = allTargets[0].label;
+    for (let i = 0; i < allTargets.length; i++) {
+      const c = allTargets[i];
+      let score = 0;
+      let count = 0;
+      let topNeighbor = c;
+      for (let j = 0; j < allTargets.length; j++) {
+        const o = allTargets[j];
+        if (Math.hypot(o.x - c.x, o.z - c.z) <= 12) {
+          score += o.weight;
+          count++;
+          if (o.weight > topNeighbor.weight) topNeighbor = o;
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+        bestNeighbors = count;
+        bestLabel = topNeighbor.label;
+      }
+    }
+    return {
+      x: round1(best.x),
+      z: round1(best.z),
+      reason: bestNeighbors > 1 ? `${bestLabel} cluster (${bestNeighbors} targets)` : bestLabel,
+    };
+  }
+  if (enemyGhosts.length > 0) {
+    const g = enemyGhosts[0];
+    return { x: round1(Number(g.x)), z: round1(Number(g.z)), reason: 'last-seen enemy position' };
+  }
+  return null;
+}

@@ -3894,3 +3894,192 @@ test('WebMCP broadcasts all timer-based victory countdowns, MCV expansion orders
     'pack_yard hidden when no Yard exists'
   );
 });
+
+test('WebMCP Phase 2: focus-fire, core intercept, retreat/repair, strike dodge, calldowns, power shed, garrisons, multi-base, crystals, and 6P diplomacy', async () => {
+  const { buildDecisionOptions } = await import('../src/net/webmcp/decisionSurface.js');
+  const { TILE_SIZE } = await import('../src/engine/math.js');
+
+  const mapSize = 128;
+  const crystals = new Float32Array(mapSize * mapSize);
+  crystals[20 * mapSize + 22] = 150;
+  for (let dz = -2; dz <= 2; dz++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      crystals[(100 + dz) * mapSize + (100 + dx)] = 400;
+    }
+  }
+
+  const simPhase2 = {
+    time: 600,
+    gameOver: false,
+    map: { size: mapSize, width: mapSize, height: mapSize },
+    crystals: { amount: crystals, size: mapSize },
+    fog: {
+      isExplored: (tx: number, tz: number) => tx < 64 && tz < 64,
+      isVisible: (tx: number, tz: number) => tx < 64 && tz < 64,
+    },
+    teams: ['ironbloom', 'aurelia', 'chitin', 'cobalt'].map((faction, id) => ({
+      id,
+      name: `Team${id + 1}`,
+      faction,
+      allianceTeam: id + 1,
+      defeated: false,
+    })),
+    isAllyTeam: (a: number, b: number) => a === b,
+    isEnemyTeam: (a: number, b: number) => a !== b,
+    buildings: [
+      { id: 1, type: 'yard', team: 0, x: 20 * TILE_SIZE, z: 20 * TILE_SIZE, hp: 2000 },
+      { id: 2, type: 'yard', team: 0, x: 100 * TILE_SIZE, z: 100 * TILE_SIZE, hp: 2000 },
+    ],
+    strategy: {
+      bounties: { 1: { total: 600, contributors: { 2: 600 } } },
+      getDiplomacy: () => 'war',
+    },
+    relics: {
+      getTeamBonuses: () => ({ coreCount: 2, dropBunkerUnlocked: true, dropBunkerCooldown: 0 }),
+      relics: [{ id: 1, socketBuildingId: 500, socketTeam: 1, x: 400, z: 400, exposed: true }],
+    },
+    worldMechanics: {
+      techLandmarks: [{ type: 'skydrop_pad', owner: 0 }],
+      skyDropCooldowns: { 0: 0 },
+    },
+    doomsday: {
+      getState: () => ({
+        globalTelemetry: true,
+        pendingStrikes: [{ id: 's1', team: 1, x: 26 * TILE_SIZE, z: 26 * TILE_SIZE, remaining: 4.5, radius: 8 }],
+      }),
+    },
+  } as unknown as WebMcpSimLike;
+
+  const surface = buildDecisionOptions({
+    sim: simPhase2,
+    unitGroups: {},
+    snapshot: {
+      localTeam: 0,
+      match: { tick: 3000, timeSec: 600, faction: 'ironbloom' },
+      economy: {
+        credits: 1500,
+        alloy: 300,
+        powerProduced: 80,
+        powerConsumed: 140,
+        lowPower: true,
+        popUsed: 10,
+        popCap: 56,
+        queueLengths: {},
+      },
+      mapSummary: { sizeWorld: mapSize * TILE_SIZE, ownBase: { x: 20 * TILE_SIZE, z: 20 * TILE_SIZE } },
+      ownBuildings: [
+        { id: 1, type: 'yard', x: 20 * TILE_SIZE, z: 20 * TILE_SIZE, hp: 2000, maxHp: 2000, constructing: false },
+        { id: 2, type: 'yard', x: 100 * TILE_SIZE, z: 100 * TILE_SIZE, hp: 2000, maxHp: 2000, constructing: false },
+        { id: 3, type: 'repairbay', x: 22 * TILE_SIZE, z: 20 * TILE_SIZE, hp: 1000, maxHp: 1000, constructing: false },
+        {
+          id: 4,
+          type: 'radar',
+          x: 18 * TILE_SIZE,
+          z: 20 * TILE_SIZE,
+          hp: 800,
+          maxHp: 800,
+          constructing: false,
+          poweredOff: false,
+        },
+        { id: 5, type: 'factory', x: 24 * TILE_SIZE, z: 20 * TILE_SIZE, hp: 200, maxHp: 1200, constructing: false },
+        { id: 6, type: 'power', x: 18 * TILE_SIZE, z: 22 * TILE_SIZE, hp: 200, maxHp: 800, constructing: true },
+      ],
+      ownUnits: [
+        { id: 60, type: 'droid', x: 26 * TILE_SIZE, z: 26 * TILE_SIZE, hp: 40, maxHp: 100 },
+        { id: 61, type: 'tank', x: 27 * TILE_SIZE, z: 26 * TILE_SIZE, hp: 120, maxHp: 400 },
+      ],
+      visibleEnemies: {
+        units: [
+          { id: 90, type: 'scout', team: 1, x: 35 * TILE_SIZE, z: 35 * TILE_SIZE },
+          { id: 91, type: 'tank', team: 1, x: 40 * TILE_SIZE, z: 40 * TILE_SIZE },
+        ],
+        buildings: [
+          { id: 95, type: 'wall', team: 1, x: 36 * TILE_SIZE, z: 36 * TILE_SIZE },
+          { id: 96, type: 'wonder', team: 1, x: 41 * TILE_SIZE, z: 40 * TILE_SIZE, wonderStage: 2 },
+        ],
+      },
+      objectives: {
+        salvageNodes: [{ id: 1, owner: -1, x: 50 * TILE_SIZE, z: 50 * TILE_SIZE }],
+        relics: [{ id: 3, state: 'carried', ownerTeam: 1, carrierId: 90, x: 35 * TILE_SIZE, z: 35 * TILE_SIZE }],
+        garrisons: [
+          { id: 70, type: 'fortified_ruin', x: 30 * TILE_SIZE, z: 30 * TILE_SIZE, owner: -1, occupants: 0 },
+          { id: 71, type: 'fortified_ruin', x: 24 * TILE_SIZE, z: 24 * TILE_SIZE, owner: 0, occupants: 2 },
+        ],
+      },
+    },
+    techOptions: {
+      buildings: [
+        { id: 'refinery', cost: 1000, alloyCost: 0, prereqsMet: true, canQueue: true },
+        { id: 'turret', cost: 400, alloyCost: 0, prereqsMet: true, canQueue: true },
+      ],
+      units: [],
+      research: [],
+      powers: [
+        { id: 'recon_sweep', ready: true },
+        { id: 'catalyst_strike', ready: true },
+      ],
+    },
+  });
+
+  assert.ok(
+    surface.questions.unassigned_units_order?.criteria.intercept_core_carrier,
+    'intercept_core_carrier offered'
+  );
+  assert.ok(
+    surface.questions.unassigned_units_order?.criteria.focus_enemy_wonder,
+    'focus_enemy_wonder offered over closer wall'
+  );
+  assert.ok(
+    surface.questions.unassigned_units_order?.criteria.retreat_to_repair,
+    'wounded squad offered retreat_to_repair'
+  );
+  assert.ok(
+    surface.questions.unassigned_units_order?.criteria.dodge_incoming_strike,
+    'squad inside strike blast offered dodge_incoming_strike'
+  );
+  assert.ok(
+    surface.questions.utility?.criteria.power_recon_sweep.includes('unexplored'),
+    'recon_sweep targets unexplored sector'
+  );
+  assert.ok(
+    surface.questions.utility?.criteria.power_catalyst_strike.includes('wonder'),
+    'catalyst_strike targets high-value wonder cluster'
+  );
+  assert.ok((surface.state.calldowns as Record<string, unknown>)?.dropBunker, 'dropBunker surfaced in state.calldowns');
+  assert.ok(surface.questions.utility?.criteria.calldown_drop_bunker, 'calldown_drop_bunker offered when ready');
+  assert.ok(surface.questions.utility?.criteria.calldown_drop_pod, 'calldown_drop_pod offered when ready');
+  assert.ok(surface.questions.utility?.criteria.power_down_radar, 'power_down_radar offered during brownout');
+  assert.ok(
+    surface.questions.utility?.criteria.sell_damaged_building,
+    'sell_damaged_building offered on <35% HP building'
+  );
+  assert.ok(
+    surface.questions.utility?.criteria.cancel_construction,
+    'cancel_construction offered on constructing building'
+  );
+  assert.ok(
+    surface.questions.unassigned_units_order?.criteria.garrison_strongpoint,
+    'garrison_strongpoint offered to infantry'
+  );
+  assert.ok(
+    surface.questions.utility?.criteria.ungarrison_strongpoint,
+    'ungarrison_strongpoint offered for occupied garrison'
+  );
+  assert.ok(surface.questions.utility?.criteria.set_rally_forward, 'set_rally_forward offered for factory');
+
+  const ownBase = surface.state.ownBase as Record<string, unknown>;
+  assert.equal(ownBase.sector, 'nw');
+  assert.equal(ownBase.yardCount, 2);
+  assert.equal(ownBase.nearbyCrystalRemaining, 150);
+  assert.equal(ownBase.expansionCrystalRemaining, 10000);
+  assert.ok(surface.questions.spend?.criteria.build_expansion_turret, 'multi-base expansion turret offered');
+  assert.deepEqual(
+    surface.actions.spend?.build_refinery?.args.near,
+    { x: 100 * TILE_SIZE, z: 100 * TILE_SIZE },
+    'refinery auto-anchors to richer crystal Yard'
+  );
+  assert.ok(Array.isArray(surface.state.bounties) && surface.state.bounties.length === 1);
+  assert.ok(surface.questions.utility?.criteria.diplomacy_ceasefire_1, 'multi-rival diplomacy includes rival 1');
+  assert.ok(surface.questions.utility?.criteria.diplomacy_ceasefire_2, 'multi-rival diplomacy includes rival 2');
+  assert.ok(surface.questions.utility?.criteria.diplomacy_ceasefire_3, 'multi-rival diplomacy includes rival 3');
+});

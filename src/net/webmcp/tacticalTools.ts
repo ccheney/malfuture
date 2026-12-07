@@ -25,7 +25,12 @@ import type {
 import { isOptimisticQueueEntry } from '../../game/sim/netSnapshotApply.js';
 import { LAUNCHPAD_CONFIG, UNITS } from '../../game/config.js';
 import { MAP_SIZE, TILE_SIZE } from '../../engine/math.js';
-import { buildVictoryCountdowns } from './strategicContext.js';
+import {
+  buildCalldownsStatus,
+  buildIncomingStrikes,
+  buildPublicBounties,
+  buildVictoryCountdowns,
+} from './strategicContext.js';
 import {
   getRememberedBridge,
   getRememberedChoke,
@@ -516,6 +521,9 @@ export function buildTacticalSnapshot(
     ...(!compact || snap.visibleObjectives.sacredResonators.length > 0
       ? { sacredResonators: snap.visibleObjectives.sacredResonators.slice(0, 8) }
       : {}),
+    ...(!compact || snap.visibleObjectives.garrisons.length > 0
+      ? { garrisons: snap.visibleObjectives.garrisons.slice(0, 10) }
+      : {}),
   };
 
   const underAttack = ctx.computeUnderAttack(sim, localTeam);
@@ -576,12 +584,18 @@ export function buildTacticalSnapshot(
   };
   const tacticalMap = buildTacticalMapFeatures(sim, localTeam);
   const victoryCountdowns = buildVictoryCountdowns(sim, localTeam, { objectives });
+  const calldowns = buildCalldownsStatus(sim, localTeam);
+  const bounties = buildPublicBounties(sim);
+  const incomingStrikes = buildIncomingStrikes(sim, localTeam);
 
   return {
     ok: true,
     localTeam,
     ...(compact ? { compact: true } : {}),
     ...(victoryCountdowns.length > 0 ? { victoryCountdowns } : {}),
+    ...(calldowns ? { calldowns } : {}),
+    ...(bounties.length > 0 ? { bounties } : {}),
+    ...(incomingStrikes.length > 0 ? { incomingStrikes } : {}),
     match: {
       mapId: snap.mapId,
       ...(specialMode.isSpecialMode ? { gameMode: sim.gameMode } : {}),
