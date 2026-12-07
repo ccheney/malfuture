@@ -43,10 +43,9 @@ export const REPLAY_VERSION = 2;
  * recording is reported as a version mismatch instead of a bare desync. 2.2.0: AI teams no longer
  * change stances or post bounties, and playback re-simulates the AI. 2.3.0: a team with no
  * Construction Yard and no MCV may train one MCV past the population cap. 2.4.0: human teams' tow
- * rigs salvage wrecks and guard harvesters on their own. 2.5.0: human teams' armed droids patrol the
- * base on their own.
+ * rigs salvage wrecks and guard harvesters on their own.
  */
-export const REPLAY_SIM_VERSION = '2.5.0';
+export const REPLAY_SIM_VERSION = '2.4.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
