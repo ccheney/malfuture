@@ -707,7 +707,7 @@ test('Stingers: every map opens at hand-over into the track its stinger was made
     const music = new MusicEngine();
     music.unlock();
     const ids = Object.keys(MAP_INTRO_STINGERS);
-    assert.equal(ids.length, 22);
+    assert.equal(ids.length, 27);
     let matched = 0;
     for (const mapId of ids) {
       const spec = MAP_INTRO_STINGERS[mapId];
@@ -726,7 +726,7 @@ test('Stingers: every map opens at hand-over into the track its stinger was made
       music.openIntroAmbient({ mapId, themeMusic: 'frontier_rust', factionId: 'ironbloom' });
       if (music.getState().trackId === spec.ambientTrack) matched++;
     }
-    assert.equal(matched, 22, '22 of 22 maps reach their own stinger track at hand-over');
+    assert.equal(matched, 27, '27 of 27 maps reach their own stinger track at hand-over');
   });
 });
 

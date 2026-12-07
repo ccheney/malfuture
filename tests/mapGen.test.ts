@@ -618,9 +618,9 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
 // ============================================================================
 
 // 26 (Test #28). All 17 Pre-Built Maps (2P/3P/4P/6P): Spawn Counts, Connectivity, Prop Invariants
-test('All 22 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2 + Helios Commons): spawn counts, A* connectivity, dense urban props, and zero invalid placements', () => {
+test('All 27 pre-built maps (15 core + 6 Wave 1 + 5 Wave 2 + Helios Commons): spawn counts, A* connectivity, dense urban props, and zero invalid placements', () => {
   const prebuilt = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-  assert.equal(prebuilt.length, 22, `Expected 22 pre-built maps in MAP_CATALOG, got ${prebuilt.length}`);
+  assert.equal(prebuilt.length, 27, `Expected 27 pre-built maps in MAP_CATALOG, got ${prebuilt.length}`);
 
   const WATER_OR_BRIDGE_PREBUILT = new Set([
     'acidIslet',
@@ -847,9 +847,9 @@ test('Road buildability & prop mesh integrity: structures place cleanly on BIOME
   }
 });
 
-// 64. All 5 Wave 1 Expansion Maps Generate Valid Terrain, Spawns, Roads & Expansion Metadata
-test('All 5 Wave 1 Expansion Maps generate valid spawns, A* connectivity, and expansion feature placements', () => {
-  assert.equal(EXPANSION_MAPS.length, 5);
+// 64. All 6 Wave 1 Expansion Maps Generate Valid Terrain, Spawns, Roads & Expansion Metadata
+test('All 6 Wave 1 Expansion Maps generate valid spawns, A* connectivity, and expansion feature placements', () => {
+  assert.equal(EXPANSION_MAPS.length, 6);
   for (const entry of EXPANSION_MAPS) {
     const map = generateMap(entry.id);
     assert.equal(map.spawns.length, entry.players, `${entry.id}: expected ${entry.players} spawns`);
@@ -869,7 +869,7 @@ test('All 5 Wave 1 Expansion Maps generate valid spawns, A* connectivity, and ex
 
 // 70. Wave 2 Maps (Sunken Harbor, Terrace Mesa, Neon Undercity, Nomad Badlands) & Biomes
 test('Wave 2 signature maps generate BIOME.WATER, FORD, RAMP, multi-tier elevation & hazards', () => {
-  assert.equal(WAVE2_MAPS.length, 4);
+  assert.equal(WAVE2_MAPS.length, 5);
   for (const wm of WAVE2_MAPS) {
     const map = generateMap(wm.id);
     assert.equal(map.spawns.length, wm.players, `${wm.id}: spawns mismatch`);

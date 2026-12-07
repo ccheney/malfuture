@@ -1541,7 +1541,7 @@ export function buildNewSeedRematchOptions(currentOpts: Record<string, any> = {}
       MAPS[mapId]?.players ||
       2
   );
-  const players = [2, 3, 4, 6].includes(rawPlayers) ? rawPlayers : 2;
+  const players = [2, 3, 4, 5, 6].includes(rawPlayers) ? rawPlayers : 2;
   const theme = String(currentOpts.procedural?.theme || MAPS[mapId]?.theme || 'megacity');
   return {
     ...currentOpts,
@@ -3299,7 +3299,7 @@ export class DialogsController {
         const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-players]');
         if (!btn) return;
         const rawP = Number(btn.dataset.players);
-        if (![2, 3, 4, 6].includes(rawP)) return;
+        if (![2, 3, 4, 5, 6].includes(rawP)) return;
         const p = this._isSiegeMode() ? Math.min(4, rawP) : rawP;
         this.lobbyState.procedural.players = p;
         if (this._isSiegeMode()) {
@@ -3977,13 +3977,7 @@ export class DialogsController {
     const isGauntlet = curMode === 'tactical_gauntlet';
     const isProc = Boolean(base.procedural?.enabled || base.mapId === 'procedural');
     const rawTarget = [2, 3, 4, 5, 6].includes(Number(desiredPlayers)) ? Number(desiredPlayers) : base.playerCount;
-    const targetCount = isGauntlet
-      ? 2
-      : isSiege
-        ? Math.max(2, Math.min(4, rawTarget))
-        : isProc && ![2, 3, 4, 6].includes(rawTarget)
-          ? 4
-          : rawTarget;
+    const targetCount = isGauntlet ? 2 : isSiege ? Math.max(2, Math.min(4, rawTarget)) : rawTarget;
     let mapId = base.mapId;
     if (isProc) {
       base.procedural.players = targetCount;
@@ -9534,7 +9528,7 @@ function applyLobbyProceduralPatch(
   p: Record<string, any> | null | undefined
 ): void {
   if (!p || typeof p !== 'object') return;
-  if (p.players && [2, 3, 4, 6].includes(Number(p.players))) {
+  if (p.players && [2, 3, 4, 5, 6].includes(Number(p.players))) {
     procedural.players = Number(p.players);
   }
   if (p.theme) procedural.theme = p.theme;

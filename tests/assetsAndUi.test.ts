@@ -2409,11 +2409,11 @@ test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (s
   );
 });
 
-test('MusicEngine._resolvePool puts the current map ambient, beatless, and battle slots first at match start across all 22 maps', () => {
+test('MusicEngine._resolvePool puts the current map ambient, beatless, and battle slots first at match start across all 27 maps', () => {
   const restoreAudio = installMockAudio();
   try {
     const prebuiltIds = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id);
-    assert.equal(prebuiltIds.length, 22, 'Expected 22 prebuilt maps');
+    assert.equal(prebuiltIds.length, 27, 'Expected 27 prebuilt maps');
 
     const eng = new MusicEngine();
     const priv = musicPriv(eng);

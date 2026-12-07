@@ -1461,7 +1461,7 @@ test('Music order (#35, #92): map slots lead the match-start pool; the theme pac
     const packTracks = (slot: { ambient: string; beatless: string; battle: string }, mode: MusicPoolMode) =>
       mode === 'battle' ? [slot.battle] : mode === 'beatless' ? [slot.beatless] : [slot.ambient, slot.beatless];
     const presets = Object.keys(SOUNDTRACK_CATALOG.maps).filter((id) => PRESET_MAP_THEMES[id]);
-    assert.equal(presets.length, 22, 'all 22 presets have music slots and a theme');
+    assert.equal(presets.length, 27, 'all 27 presets have music slots and a theme');
     for (const mapId of presets) {
       const mapSlot = SOUNDTRACK_CATALOG.maps[mapId];
       const pack = THEME_MUSIC_PACKS[PRESET_MAP_THEMES[mapId].music];

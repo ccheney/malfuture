@@ -21,7 +21,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('PRESET_MAP_IDS covers all 21 preset maps and excludes procedural', () => {
   const expected = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id);
-  assert.equal(PRESET_MAP_IDS.length, 22);
+  assert.equal(PRESET_MAP_IDS.length, 27);
   assert.deepEqual([...PRESET_MAP_IDS], expected);
   assert.ok(!PRESET_MAP_IDS.includes('procedural'));
 });

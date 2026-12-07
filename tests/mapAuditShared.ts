@@ -619,11 +619,15 @@ export const DISTRICT_KERB_ACCENT_SHARE_CEILING: Record<string, number> = {
   quadrant_megaplex: 0.13,
   fourway_overpass: 0.13,
   vitrix_basin: 0.08,
+  pentad_concourse: 0.1,
+  pentagon_caldera: 0.06,
+  fivefold_estuary: 0.09,
   six_sector_ring: 0.08,
   spire_citadel_hex: 0.09,
   grand_causeway: 0.11,
   orbital_graveyard: 0.1,
   maglev_ringline: 0.09,
+  pentad_ringline: 0.08,
   shattered_causeway: 0.11,
   resonator_spire: 0.07,
   blackout_megaplex: 0.1,
@@ -631,6 +635,7 @@ export const DISTRICT_KERB_ACCENT_SHARE_CEILING: Record<string, number> = {
   terrace_mesa: 0.05,
   neon_undercity: 0.09,
   nomad_badlands: 0.09,
+  canyon_pentad: 0.07,
   helios_commons: 0.26,
 };
 export const SWEEP_DISTRICT_KERB_ACCENT_SHARE_CEILING = 0.19;

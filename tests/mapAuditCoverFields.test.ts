@@ -9,7 +9,7 @@ import { PRESETS, assertCoverRows } from './mapAuditCoverShared.js';
 // spawn's walk distance to its nearest field, (max - min) / mean, is at most 0.15 (#64).
 
 test('cover audit (#112): every preset at its played seed has a fair cover field', { timeout: 120000 }, () => {
-  assert.equal(PRESETS.length, 22);
+  assert.equal(PRESETS.length, 27);
   for (const preset of PRESETS) {
     const map = generateMap(preset.id);
     assertCoverRows(`${preset.id}`, map, auditMap(map), true);

@@ -56,7 +56,7 @@ function makeNomadicSim(opts: NomadicSimOpts = {}): Simulation {
 describe('Caravan Wastes & Nomadic Map Catalog (#201)', () => {
   test('preserves 21 skirmish presets in MAP_CATALOG and surfaces caravan_wastes in getMapsForMode("nomadic_mcv")', () => {
     const skirmishPresets = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-    expect(skirmishPresets.length).toBe(22);
+    expect(skirmishPresets.length).toBe(27);
     expect(skirmishPresets.some((m) => m.id === 'caravan_wastes')).toBe(false);
 
     expect(NOMAD_MAPS.map((m) => m.id)).toEqual(['caravan_wastes']);
@@ -64,7 +64,7 @@ describe('Caravan Wastes & Nomadic Map Catalog (#201)', () => {
     expect(NOMAD_MAP_BY_ID.caravan_wastes).toBeDefined();
     expect(MAPS.caravan_wastes).toBeDefined();
     expect(MAPS.caravan_wastes.theme).toBe('wasteland');
-    expect(MAPS.caravan_wastes.configurablePlayers).toEqual([2, 4, 6]);
+    expect(MAPS.caravan_wastes.configurablePlayers).toEqual([2, 4, 5, 6]);
     expect(MAPS.caravan_wastes.modeTags).toEqual(['nomadic_mcv']);
 
     const nomadMaps = getMapsForMode('nomadic_mcv');
@@ -112,7 +112,7 @@ describe('Caravan Wastes & Nomadic Map Catalog (#201)', () => {
     expect(asphaltBandWidth).toBeGreaterThanOrEqual(3);
   });
 
-  for (const players of [2, 4, 6]) {
+  for (const players of [2, 4, 5, 6]) {
     test(`caravan_wastes passes full auditMap across ${players}P`, () => {
       const map = generateMap('caravan_wastes', undefined, { players });
       const report = auditMap(map);
@@ -130,7 +130,7 @@ describe('Caravan Wastes & Nomadic Map Catalog (#201)', () => {
 
   test('all 21 existing skirmish presets initialize cleanly in Nomadic Protocol', () => {
     const skirmishPresets = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-    expect(skirmishPresets.length).toBe(22);
+    expect(skirmishPresets.length).toBe(27);
     for (const meta of skirmishPresets) {
       const sim = new Simulation({
         mapId: meta.id,

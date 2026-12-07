@@ -1929,6 +1929,38 @@ export const MAP_CATALOG: MapMeta[] = [
     layout: 'quad_basin',
   },
 
+  // ---- 5-PLAYER MAPS ----
+  {
+    id: 'pentad_concourse',
+    name: 'Pentad Concourse',
+    players: 5,
+    theme: 'megacity',
+    tag: '5-Way Metro Ring',
+    subtitle: 'Five perimeter arcology wards orbiting a pentagonal boulevard and contested transit core',
+    desc: 'Five symmetrical perimeter arcology districts orbiting a pentagonal ring boulevard and contested megacity interchange.',
+    layout: 'pent_ring',
+  },
+  {
+    id: 'pentagon_caldera',
+    name: 'Pentagon Caldera',
+    players: 5,
+    theme: 'voltaic_caldera',
+    tag: '5P Voltaic Bowl',
+    subtitle: 'Five elevated basalt command ridges overlooking a volatile pentagonal Vitrix crater',
+    desc: 'Five terraced basalt command ridges converge on a sunken Voltaic super-crater ringed by high-yield crystal vents.',
+    layout: 'pent_caldera',
+  },
+  {
+    id: 'fivefold_estuary',
+    name: 'Fivefold Estuary',
+    players: 5,
+    theme: 'acid_marsh',
+    tag: '5-Bridge Island',
+    subtitle: 'Five-armed glowing acid estuary bridged by five highway causeways into a central refinery island',
+    desc: 'Five branching acid estuary channels isolate five sectors around a central refinery island linked by five bridgeable causeways.',
+    layout: 'pent_estuary',
+  },
+
   // ---- 6-PLAYER MAPS ----
   {
     id: 'six_sector_ring',
@@ -1983,7 +2015,7 @@ export const MAP_CATALOG: MapMeta[] = [
     id: 'procedural',
     name: 'Custom Procedural',
     players: 0,
-    configurablePlayers: [2, 3, 4, 6],
+    configurablePlayers: [2, 3, 4, 5, 6],
     theme: 'megacity',
     tag: 'Seeded Generator',
     subtitle: 'Custom seeded battlefield with tunable biome, resources, city density, and water',
@@ -2043,7 +2075,7 @@ export function getMapsForMode(mode: GameModeId): MapMeta[] {
 }
 
 export const PROCEDURAL_OPTIONS = {
-  players: [2, 3, 4, 6],
+  players: [2, 3, 4, 5, 6],
   themes: [
     { id: 'megacity', label: 'Megacity', desc: 'Dense cyberpunk urban blocks, neon avenues, and concrete plazas.' },
     { id: 'wasteland', label: 'Wasteland', desc: 'Sun-baked ochre ridges, rusted outposts, and open flanking lanes.' },

@@ -77,7 +77,7 @@ import { placeHazardWarningBoards } from './hazardBoards.js';
 import { assignSeededPlaceNames } from './placeNames.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
-  const players = [2, 3, 4, 6].includes(Number(procOpts.players)) ? Number(procOpts.players) : 2;
+  const players = [2, 3, 4, 5, 6].includes(Number(procOpts.players)) ? Number(procOpts.players) : 2;
   const theme =
     procOpts.theme && ['megacity', 'wasteland', 'acid_marsh', 'voltaic_caldera'].includes(procOpts.theme)
       ? procOpts.theme

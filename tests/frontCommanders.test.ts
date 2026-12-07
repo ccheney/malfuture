@@ -137,7 +137,7 @@ describe('Front Commanders column & Monolith/Nomadic 2P-6P (#283)', () => {
 
     assert.deepEqual(getMapSupportedPlayerCounts('monolith_citadel', 'monolith_siege', false), [2, 3, 4]);
     assert.deepEqual(getMapSupportedPlayerCounts('iron_bastion', 'monolith_siege', false), [2, 3, 4]);
-    assert.deepEqual(getMapSupportedPlayerCounts('caravan_wastes', 'nomadic_mcv', false), [2, 4, 6]);
+    assert.deepEqual(getMapSupportedPlayerCounts('caravan_wastes', 'nomadic_mcv', false), [2, 4, 5, 6]);
     assert.equal(getMapSupportedPlayerCounts('caravan_wastes', 'nomadic_mcv', true), null);
     assert.equal(getMapSupportedPlayerCounts('rustbasin', 'skirmish', false), null);
   });
@@ -196,7 +196,7 @@ describe('Front Commanders column & Monolith/Nomadic 2P-6P (#283)', () => {
       assert.equal(dom.get('lobby-map-player-counts').hidden, false);
       assert.deepEqual(
         dom.get('lobby-map-player-counts').children.map((b) => b.textContent),
-        ['2P', '4P', '6P']
+        ['2P', '4P', '5P', '6P']
       );
       assert.equal(dom.get('lobby-team-presets').hidden, true);
       dom

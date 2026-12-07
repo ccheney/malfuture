@@ -25,6 +25,7 @@ import {
 } from './terrainSculpting.js';
 import { applyCore2PRecipe } from './presetsCore2P.js';
 import { applyCoreMultiRecipe } from './presetsCoreMulti.js';
+import { apply5PRecipe } from './presets5P.js';
 import { applyWave1Recipe } from './presetsWave1.js';
 import { applyWave2Recipe } from './presetsWave2.js';
 import { applySurvivalRecipe } from './presetsSurvival.js';
@@ -610,6 +611,7 @@ export function runLegacyMapRecipe(
     applySolarpunkRecipe,
     applyCore2PRecipe,
     applyCoreMultiRecipe,
+    apply5PRecipe,
     applyCore6PRecipe,
     applyWave1Recipe,
     applyWave2Recipe,

@@ -34,6 +34,14 @@ const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
   'vitrix_basin:1',
   'vitrix_basin:2',
   'vitrix_basin:3',
+  'pentad_concourse:1',
+  'pentad_concourse:2',
+  'pentad_concourse:3',
+  'pentad_concourse:4',
+  'pentagon_caldera:0',
+  'fivefold_estuary:1',
+  'fivefold_estuary:3',
+  'fivefold_estuary:4',
   'six_sector_ring:2',
   'spire_citadel_hex:0',
   'spire_citadel_hex:1',
@@ -45,10 +53,15 @@ const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
   'shattered_causeway:1',
   'resonator_spire:3',
   'resonator_spire:5',
+  'pentad_ringline:1',
+  'pentad_ringline:4',
   'blackout_megaplex:0',
   'neon_undercity:3',
   'nomad_badlands:1',
   'nomad_badlands:5',
+  'canyon_pentad:2',
+  'canyon_pentad:3',
+  'canyon_pentad:4',
   'helios_commons:1',
   'helios_commons:3',
 ];
@@ -97,7 +110,7 @@ function roadLeavesStartFrame(map: GeneratedMap, sp: { tx: number; tz: number })
 }
 
 test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out of every frame, the #81 lit skyline sign at 71 of 81 spawns and explored at tick 0 at 41 (#111, #112, #224)', () => {
-  assert.equal(PRESET_IDS.length, 22);
+  assert.equal(PRESET_IDS.length, 27);
   const failures: string[] = [];
   const fogged: string[] = [];
   let spawns = 0;
@@ -149,12 +162,12 @@ test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out o
     assert.equal(filled, auditFilled, `${mapId}: the #81 audit counts the same spawns`);
   }
   assert.deepEqual(failures, [], failures.join('\n'));
-  assert.equal(spawns, 81);
-  assert.equal(served, 71, 'the #81 rule serves 71 of 81 spawns');
+  assert.equal(spawns, 106);
+  assert.equal(served, 96, 'the #81 rule serves 96 of 106 spawns');
   assert.deepEqual(
     fogged,
     START_VIEW_SIGN_FOGGED_AT_TICK_0,
     'spawns whose start-view sign is fogged are the named ones'
   );
-  assert.equal(seenAtTick0, 41, 'the sign is explored at hand-over at 41 of 81 spawns');
+  assert.equal(seenAtTick0, 53, 'the sign is explored at hand-over at 53 of 106 spawns');
 });
