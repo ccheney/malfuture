@@ -4,12 +4,12 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import * as CONFIG from '../config.js';
-import { BUILD_RADIUS_TILES, BUILDINGS } from '../config.js';
+import { BUILD_RADIUS_TILES, BUILDINGS, URBAN_BUILDING_SALVAGE_ALLOY, URBAN_CLEAR_SALVAGE_CAP } from '../config.js';
 import { BIOME } from '../mapGen.js';
 import { CRYSTAL_NONE } from '../crystalSim.js';
 import type { PlacementFailureReason } from '../types.js';
 import type { InfluenceSource, SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
-import { CRUSHABLE_STREET_PROPS, PROP_HASH_CELL } from './propsAndCraters.js';
+import { PROP_HASH_CELL, isUrbanBuildingProp } from './propsAndCraters.js';
 import {
   forEachFootprintTile,
   forEachIntactPropInCellRange,
@@ -615,7 +615,7 @@ export const placementMethods = {
       const overlapsFootprintTile = Array.isArray(p.blockedTiles) && p.blockedTiles.some((tIdx) => fpTileSet.has(tIdx));
       if (!inWorldBox && !overlapsFootprintTile) return;
 
-      const wasUrbanBuilding = !CRUSHABLE_STREET_PROPS.has(p.type) && (p.maxHp || 0) >= 100;
+      const wasUrbanBuilding = isUrbanBuildingProp(p);
       p.state = 'destroyed';
       p.hp = 0;
       p.scale = 0.0;
@@ -641,7 +641,7 @@ export const placementMethods = {
       this.propsVersion++;
       this.propsDirty = true;
       if (urbanSalvageCount > 0 && ts) {
-        const bonusAlloy = Math.min(45, urbanSalvageCount * 15);
+        const bonusAlloy = Math.min(URBAN_CLEAR_SALVAGE_CAP, urbanSalvageCount * URBAN_BUILDING_SALVAGE_ALLOY);
         const addedAlloy = Math.round(this.depositAlloy(team, bonusAlloy, { silent: true }) * 10) / 10;
         if (addedAlloy > 0) {
           this.popups.push({

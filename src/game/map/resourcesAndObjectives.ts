@@ -16,6 +16,8 @@ import {
   type CrystalTile,
   type ScrapFieldSpec,
   type GameMapLike,
+  STARTER_SCRAP_ALLOY,
+  CONTESTED_SCRAP_ALLOY,
 } from './constants.js';
 import { computeSpawnWalkCostFields } from './fields.js';
 import { addTrackLink } from './trackRouter.js';
@@ -679,7 +681,7 @@ export function populateScrapFields(
     });
   };
 
-  // 1. Starter scrap deposit per spawn (1400 Alloy, close to base pad)
+  // 1. Starter scrap deposit per spawn (STARTER_SCRAP_ALLOY, close to base pad)
   const cxMid = MAP_SIZE * 0.5;
   const czMid = MAP_SIZE * 0.5;
   for (let i = 0; i < spawns.length; i++) {
@@ -712,7 +714,7 @@ export function populateScrapFields(
       }
     }
     if (chosen) {
-      reserveScrapSpot(chosen.tx, chosen.tz, 1400, true);
+      reserveScrapSpot(chosen.tx, chosen.tz, STARTER_SCRAP_ALLOY, true);
     }
   }
 
@@ -741,7 +743,7 @@ export function populateScrapFields(
     gridSize: MAP_SIZE,
   });
   for (let i = 0; i < scattered.length; i++) {
-    reserveScrapSpot(scattered[i].tx, scattered[i].tz, 3200, false);
+    reserveScrapSpot(scattered[i].tx, scattered[i].tz, CONTESTED_SCRAP_ALLOY, false);
   }
   // Ensure at least 4 contested scrap yards even on constrained island maps
   let contestedNow = scrapFields.filter((s) => !s.isStarter).length;
@@ -750,7 +752,7 @@ export function populateScrapFields(
     const tz = rng.int(16, MAP_SIZE - 17);
     if (minDistToSpawns(tx, tz, spawns) < 22) continue;
     if (!isTileClearForScrap(tx, tz, 1)) continue;
-    reserveScrapSpot(tx, tz, 3200, false);
+    reserveScrapSpot(tx, tz, CONTESTED_SCRAP_ALLOY, false);
     contestedNow++;
   }
 
