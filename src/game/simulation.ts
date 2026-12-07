@@ -667,6 +667,10 @@ export interface SimAudioEvent {
   seq: number;
   type: string;
   time: number;
+  /** Combat cues: the team that fired, or owned what blew up. */
+  team?: number;
+  /** Combat cues: the team that was hit, or lost what blew up. */
+  victimTeam?: number;
   [key: string]: unknown;
 }
 

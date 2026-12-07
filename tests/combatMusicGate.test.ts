@@ -76,6 +76,22 @@ test('legacy alerts from other teams stay off the viewer minimap and alert feed'
   assert.equal(isAlertForViewer(null, view), false, 'no alert');
 });
 
+/** Bus and legacy-stream kinds that heat battle music in `dispatchAudioCues`. */
+const COMBAT_KINDS: ReadonlySet<string> = new Set([
+  'weapon',
+  'explosion',
+  'drone_launch',
+  'building_collapse',
+  'legacy:explosion',
+  'legacy:shot',
+  'legacy:muzzle',
+  'legacy:prism',
+  'legacy:rail',
+  'legacy:swarm',
+  'legacy:emp_pulse',
+  'legacy:emp_shockwave',
+]);
+
 type BusEvent = { kind: string; team?: number; victimTeam?: number; wx?: number; wz?: number };
 
 function homeOf(sim: Simulation, team: number): { x: number; z: number } {
@@ -95,9 +111,22 @@ function runSkirmish(left: number, right: number): { sim: Simulation; events: Bu
     must(sim.spawnUnit(right, 'tank', mx + 4, mz + k * 2));
   }
   const events: BusEvent[] = [];
+  let lastSeq = -1;
   for (let i = 0; i < 200; i++) {
     sim.step(0.05);
     events.push(...(sim.drainAudioEvents() as BusEvent[]));
+    for (const ev of sim.audioEvents as Array<{
+      seq?: number;
+      type: string;
+      team?: number;
+      victimTeam?: number;
+      x?: number;
+      z?: number;
+    }>) {
+      if ((ev.seq ?? 0) <= lastSeq) continue;
+      lastSeq = ev.seq ?? 0;
+      events.push({ kind: `legacy:${ev.type}`, team: ev.team, victimTeam: ev.victimTeam, wx: ev.x, wz: ev.z });
+    }
   }
   return { sim, events };
 }
@@ -120,8 +149,19 @@ test('two AI teams fighting out of sight never heat the viewer battle music', ()
     isAllyTeam: (x, y) => sim.isAllyTeam(x, y),
     isPosVisible: (x, z) => typeof x !== 'number' || typeof z !== 'number' || Boolean(fog?.isWorldVisible?.(x, z)),
   };
-  const combat = events.filter((e) => ['weapon', 'explosion', 'drone_launch', 'building_collapse'].includes(e.kind));
-  assert.equal(combat.filter((e) => shouldCombatCueHeatMusic(e, view)).length, 0, 'no AI-vs-AI cue heats music');
+  const combat = events.filter((e) => COMBAT_KINDS.has(e.kind));
+  assert.ok(
+    combat.some((e) => e.kind === 'legacy:explosion'),
+    'the skirmish destroys something on the legacy stream too'
+  );
+  for (const e of combat) {
+    assert.ok(e.team === 1 || e.team === 2, `${e.kind} carries a fighting team, got ${JSON.stringify(e)}`);
+  }
+  assert.deepEqual(
+    combat.filter((e) => shouldCombatCueHeatMusic(e, view)).map((e) => e.kind),
+    [],
+    'no AI-vs-AI cue heats music, in sight or not'
+  );
 });
 
 test('the viewer team joining a fight heats battle music', () => {

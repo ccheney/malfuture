@@ -6814,7 +6814,7 @@ async function main(): Promise<void> {
           case 'explosion': {
             const big = Boolean(ev.big || (typeof ev.radius === 'number' ? ev.radius : 0) >= 2.5);
             audio.playExplosion(big, evX, evZ, evFaction);
-            heatCombat(big ? 3.2 : 1.4, big, { team: evTeam, wx: evX, wz: evZ });
+            heatCombat(big ? 3.2 : 1.4, big, combatCue(ev, evX, evZ));
             break;
           }
           case 'voltaic':
@@ -6823,7 +6823,7 @@ async function main(): Promise<void> {
           case 'catalyst':
           case 'catalyst_strike':
             audio.playCrystalDetonate(evX, evZ);
-            heatCombat(4.5, true, { team: evTeam, wx: evX, wz: evZ });
+            heatCombat(4.5, true, combatCue(ev, evX, evZ));
             break;
           case 'shot':
           case 'muzzle': {
@@ -6835,26 +6835,26 @@ async function main(): Promise<void> {
                   ? ev.kind
                   : 'tracer';
             audio.playShot(proj, evX, evZ);
-            heatCombat(0.45, false, { team: evTeam, wx: evX, wz: evZ });
+            heatCombat(0.45, false, combatCue(ev, evX, evZ));
             break;
           }
           case 'prism':
           case 'beam':
             audio.playShot('prism', evX, evZ);
-            heatCombat(0.45, false, { team: evTeam, wx: evX, wz: evZ });
+            heatCombat(0.45, false, combatCue(ev, evX, evZ));
             break;
           case 'rail':
             audio.playShot('rail', evX, evZ);
-            heatCombat(1.2, false, { team: evTeam, wx: evX, wz: evZ });
+            heatCombat(1.2, false, combatCue(ev, evX, evZ));
             break;
           case 'swarm':
             audio.playShot('swarm', evX, evZ);
-            heatCombat(0.7, false, { team: evTeam, wx: evX, wz: evZ });
+            heatCombat(0.7, false, combatCue(ev, evX, evZ));
             break;
           case 'emp_shockwave':
           case 'emp_pulse':
             audio.playEmpShockwave(Boolean(ev.big), evX, evZ);
-            heatCombat(ev.big ? 3.5 : 1.5, Boolean(ev.big), { team: evTeam, wx: evX, wz: evZ });
+            heatCombat(ev.big ? 3.5 : 1.5, Boolean(ev.big), combatCue(ev, evX, evZ));
             break;
           case 'harvest':
           case 'harvest_spark':
@@ -6954,8 +6954,8 @@ async function main(): Promise<void> {
         audio.playExpansionSfx?.(kind, opts);
       },
       onCombatMusic: (heat: number, urgent?: boolean) => {
-        // Siege and doomsday cues are already scoped to what this viewer is told about.
-        heatCombat(heat, Boolean(urgent), {});
+        // Siege waves, doomsday launches and stage-3 wonders threaten every player, the viewer included.
+        heatCombat(heat, Boolean(urgent), { victimTeam: localTeam });
       },
     };
 
