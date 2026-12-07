@@ -1,7 +1,7 @@
 {
-  "name": "MALFUTURE — Cyberpunk RTS",
+  "name": "MALFUTURE — Free Cyberpunk Real-Time Strategy Game",
   "short_name": "MALFUTURE",
-  "description": "Command Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn in a browser-based cyberpunk real-time strategy game with destructible megacities and 2-6 player online multiplayer.",
+  "description": "Command Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn in a free, browser-based cyberpunk real-time strategy game with destructible megacities and 2-6 player online multiplayer.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

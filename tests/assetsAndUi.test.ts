@@ -1471,6 +1471,36 @@ test('player-facing text names no build tech, but keeps the post-quantum callout
   }
 });
 
+test('share, search and install metadata names no build tech and calls the game free', () => {
+  const techWords =
+    /WebGL|GLSL|shader|lockstep|WebRTC|SCTP|OPFS|IndexedDB|WebMCP|Vercel|TypeScript|Gemini|Prompt API|HTML-in-Canvas|Origin Trial|peer-to-peer|zero[- ](?:runtime[- ])?dep/i;
+  const tech = (t: string) => techWords.test(t) || /\b(?:SNAP|SDP|P2P)\b/.test(t);
+  const html = readRepoFile('index.html');
+  const head = html.slice(0, html.indexOf('</head>')).replace(/<!--[\s\S]*?-->/g, '');
+  const metas = [...head.matchAll(/<meta\b[^>]*\bcontent="([^"]*)"/g)].map((m) => m[1]);
+  assert.ok(metas.length >= 10, 'the head carries its share and search meta tags');
+  for (const content of metas) assert.ok(!tech(content), `meta tag names build tech: ${content}`);
+  const ld = head.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(ld, 'index.html carries JSON-LD structured data');
+  const game = JSON.parse(ld[1]) as { alternateName: string; description: string };
+  for (const text of [game.alternateName, game.description]) {
+    assert.ok(!tech(text), `structured data names build tech: ${text}`);
+  }
+  const manifest = JSON.parse(readRepoFile('manifest.webmanifest')) as { name: string; description: string };
+  for (const text of [manifest.name, manifest.description]) {
+    assert.ok(!tech(text), `web app manifest names build tech: ${text}`);
+  }
+  const title = html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
+  const named = (re: RegExp) => head.match(re)?.[1] ?? '';
+  for (const t of [
+    title,
+    named(/property="og:title" content="([^"]*)"/),
+    named(/name="twitter:title" content="([^"]*)"/),
+  ]) {
+    assert.match(t, /\bFree Cyberpunk Real-Time Strategy Game\b/, `share title leads with the free-game line: ${t}`);
+  }
+});
+
 test('Phase 5 Neon Atlas: HTML-in-Canvas 2048x2048 slots, callsign sanitization, building signage mounts & AI sector ticker', async () => {
   const {
     extractSignageStateFromSim,
