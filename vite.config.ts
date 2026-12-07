@@ -65,6 +65,22 @@ function copyStaticRuntimeAssets(buildId: string) {
   };
 }
 
+/** Runtime UI/3D frameworks banned to preserve zero runtime deps and the custom WebGL2/DOM engine. */
+const BANNED_FRAMEWORK_PATHS = [
+  { name: 'react', message: 'Zero-runtime-dependency direct DOM UI only.' },
+  { name: 'react-dom', message: 'Zero-runtime-dependency direct DOM UI only.' },
+  { name: 'three', message: 'Preserve the custom WebGL2 MRT renderer in src/engine/.' },
+  { name: 'babylonjs', message: 'Preserve the custom WebGL2 MRT renderer in src/engine/.' },
+  { name: 'phaser', message: 'Preserve the custom WebGL2 MRT renderer in src/engine/.' },
+  { name: 'pixi.js', message: 'Preserve the custom WebGL2 MRT renderer in src/engine/.' },
+  { name: 'vue', message: 'Zero-runtime-dependency direct DOM UI only.' },
+  { name: 'svelte', message: 'Zero-runtime-dependency direct DOM UI only.' },
+];
+
+const BANNED_FRAMEWORK_PATTERNS = [
+  { group: ['@babylonjs/*'], message: 'Preserve the custom WebGL2 MRT renderer in src/engine/.' },
+];
+
 export default defineConfig(({ command }) => {
   const buildId = resolveBuildId(command);
   return {
@@ -124,7 +140,99 @@ export default defineConfig(({ command }) => {
           },
         ],
         'import/no-duplicates': 'error',
+        'no-restricted-imports': [
+          'error',
+          {
+            paths: BANNED_FRAMEWORK_PATHS,
+            patterns: BANNED_FRAMEWORK_PATTERNS,
+          },
+        ],
       },
+      overrides: [
+        {
+          files: [
+            'src/game/simulation.ts',
+            'src/game/mapGen.ts',
+            'src/game/crystalSim.ts',
+            'src/game/pathfinding.ts',
+            'src/game/fogOfWar.ts',
+            'src/game/relicSystem.ts',
+            'src/game/cacheVaultSystem.ts',
+            'src/game/disasterSystem.ts',
+            'src/game/sleeperSystem.ts',
+            'src/game/hazardSystem.ts',
+            'src/game/strategySystem.ts',
+            'src/game/worldMechanics.ts',
+            'src/game/waveSurvivalSystem.ts',
+            'src/game/superweaponMode.ts',
+            'src/game/nomadicSystem.ts',
+            'src/game/monolithSiegeSystem.ts',
+            'src/game/tacticalGauntletSystem.ts',
+            'src/game/sim/**/*.ts',
+            'src/game/map/**/*.ts',
+            'src/game/ai/**/*.ts',
+          ],
+          rules: {
+            'no-restricted-globals': [
+              'error',
+              { name: 'window', message: 'Deterministic simulation/map/AI modules must not access browser globals.' },
+              { name: 'document', message: 'Deterministic simulation/map/AI modules must not access browser globals.' },
+              {
+                name: 'localStorage',
+                message: 'Deterministic simulation/map/AI modules must not access browser storage.',
+              },
+              {
+                name: 'sessionStorage',
+                message: 'Deterministic simulation/map/AI modules must not access browser storage.',
+              },
+            ],
+            'no-restricted-properties': [
+              'error',
+              {
+                object: 'Math',
+                property: 'random',
+                message: 'Use SeededRNG instead of Math.random() in deterministic simulation/map/AI modules.',
+              },
+              {
+                object: 'Date',
+                property: 'now',
+                message: 'Use simulation tick/time instead of Date.now() in deterministic simulation/map/AI modules.',
+              },
+              {
+                object: 'performance',
+                property: 'now',
+                message:
+                  'Use simulation tick/time instead of performance.now() in deterministic simulation/map/AI modules.',
+              },
+            ],
+            'no-restricted-imports': [
+              'error',
+              {
+                paths: BANNED_FRAMEWORK_PATHS,
+                patterns: [
+                  ...BANNED_FRAMEWORK_PATTERNS,
+                  {
+                    group: ['**/ui/**', '../ui/**', '../../ui/**'],
+                    message: 'Deterministic simulation/map/AI modules must not import UI modules.',
+                  },
+                  {
+                    group: ['**/net/**', '../net/**', '../../net/**'],
+                    message: 'Deterministic simulation/map/AI modules must not import network modules.',
+                  },
+                  {
+                    group: ['*factionLore*', '**/*factionLore*'],
+                    message: 'factionLore is display text only; simulation/map/AI logic must not branch on it.',
+                  },
+                  {
+                    group: ['**/engine/**', '../engine/**', '../../engine/**', '!**/engine/math.js'],
+                    message: 'Deterministic simulation/map/AI modules may only import engine/math.js from src/engine/.',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
       ignorePatterns: ['dist/**', 'node_modules/**', 'assets/**', 'docs/**', 'tools/**'],
     },
     test: {

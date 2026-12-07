@@ -731,7 +731,7 @@ test('Stingers: every map opens at hand-over into the track its stinger was made
 });
 
 test('Stingers: each measured key is one its track reads in (#106)', () => {
-  // Tonics measured from the first 20 s of each ambient track (STATUS.md, Phase 6 stinger provenance).
+  // Tonics measured from the first 20 s of each ambient track (Phase 6 stinger provenance).
   // slag-rain has no single tonic: Eb major, C minor and G minor read about equally, so any of the three counts.
   const TRACK_TONICS: Record<string, string[]> = {
     'neon-underpass': ['C'],

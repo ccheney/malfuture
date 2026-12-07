@@ -834,8 +834,13 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     feedInt(t.alloy ?? 0);
     feedInt(t.defeated ? 1 : 0);
     feedInt(typeof t.popCap === 'number' ? t.popCap : 0);
-    feedInt(typeof t.powerIn === 'number' ? t.powerIn : 0);
-    feedInt(typeof t.powerOut === 'number' ? t.powerOut : 0);
+    const tExt = t as typeof t & { powerProduced?: number; powerConsumed?: number };
+    feedInt(
+      typeof tExt.powerProduced === 'number' ? tExt.powerProduced : typeof t.powerIn === 'number' ? t.powerIn : 0
+    );
+    feedInt(
+      typeof tExt.powerConsumed === 'number' ? tExt.powerConsumed : typeof t.powerOut === 'number' ? t.powerOut : 0
+    );
   }
 
   const units = Array.isArray(sim.units)
@@ -874,6 +879,7 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     feedInt(b.tz ?? 0);
     feedInt(Math.round(((b as { buildProgress?: number }).buildProgress ?? 1) * 100));
     feedInt(Math.round(((b as { shieldHp?: number }).shieldHp ?? 0) * 10));
+    feedInt((b as { poweredOff?: boolean }).poweredOff ? 1 : 0);
   }
 
   const nodes = Array.isArray(simAny.salvageNodes)
