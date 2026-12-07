@@ -11,6 +11,7 @@
  */
 
 import type { MapTheme } from '../../types.js';
+import { isSolarpunkTheme } from '../solarpunkPools.js';
 import type { SceneKit } from './types.js';
 import { TIER1_VIGNETTE_KITS } from './tier1Vignettes.js';
 import { TIER2_SCATTER_KITS } from './tier2Scatter.js';
@@ -89,9 +90,12 @@ export function selectSceneKits(
   rng: SelectionRng,
   hasAnchor: (kit: SceneKit) => boolean
 ): SceneKitSelection {
-  const objective = kits.filter((k) => Boolean(k.rule));
+  const solarpunk = isSolarpunkTheme(theme);
+  const isSpKit = (k: SceneKit): boolean => k.id.startsWith('sp_') || k.id.startsWith('rule_sp_');
+  const matchesPack = (k: SceneKit): boolean => (solarpunk ? isSpKit(k) : !isSpKit(k));
+  const objective = kits.filter((k) => Boolean(k.rule) && matchesPack(k));
   // A start-view-only kit (#81) is drawn by the start-view pass alone.
-  const scenic = kits.filter((k) => !k.rule && !k.startViewOnly);
+  const scenic = kits.filter((k) => !k.rule && !k.startViewOnly && matchesPack(k));
   const inTheme = theme && theme.kits.length > 0 ? new Set<string>([...theme.kits, theme.hero]) : null;
   const heroId = inTheme ? theme?.hero : undefined;
   const anchored = scenic.filter((k) => k.anchorBind !== undefined && hasAnchor(k));
@@ -105,14 +109,17 @@ export function selectSceneKits(
     ),
   ];
   const span = SCENIC_KITS_PER_MAP_MAX - SCENIC_KITS_PER_MAP_MIN + 1;
-  const kitTarget = Math.min(anchored.length + drawn.length, SCENIC_KITS_PER_MAP_MIN + Math.floor(rng.next() * span));
+  const minTarget = solarpunk ? 12 : SCENIC_KITS_PER_MAP_MIN;
+  const rawTarget = SCENIC_KITS_PER_MAP_MIN + Math.floor(rng.next() * span);
+  const kitTarget = Math.min(anchored.length + drawn.length, Math.max(minTarget, rawTarget));
   const siteTarget = 42 + Math.floor(rng.next() * 13);
   const tailIds = new Set(SHARED_SMALL_KIT_IDS);
-  const tail = inTheme
-    ? seededShuffle(
-        scenic.filter((k) => tailIds.has(k.id) && !inTheme.has(k.id)),
-        rng
-      )
-    : [];
+  const tail =
+    inTheme && !solarpunk
+      ? seededShuffle(
+          scenic.filter((k) => tailIds.has(k.id) && !inTheme.has(k.id)),
+          rng
+        )
+      : [];
   return { objective, anchored, drawn, reserves: [], tail, kitTarget, siteTarget };
 }

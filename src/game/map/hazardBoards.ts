@@ -17,9 +17,12 @@ import {
   type MapProp,
 } from './constants.js';
 import { HAZARD_BOARD_RADIUS, buildWayfindingSignList, collectMapHazards } from './wayfindingSigns.js';
+import { isSolarpunkMap } from './solarpunkPools.js';
 
 /** The passable warning row a hazard with no board gets. */
 export const HAZARD_BOARD_FALLBACK_PROP = 'chevronPostRow';
+/** Solarpunk passable marker placed beside any unboarded crystal terrace on Solarpunk maps. */
+export const SOLARPUNK_HAZARD_BOARD_FALLBACK_PROP = 'spSolarBollardRow';
 /** Tiles around an objective that stay clear (the prop fill's objective clear radius). */
 const OBJECTIVE_CLEAR_RADIUS = 3;
 
@@ -93,12 +96,20 @@ export function placeHazardWarningBoards(map: GameMapLike, usedTiles: ReadonlySe
         }
       }
     }
-    const stage = site ? `scene_${site.kitId}` : 'hazard_board';
+    const solarpunk = isSolarpunkMap(map);
+    const boardType = solarpunk ? SOLARPUNK_HAZARD_BOARD_FALLBACK_PROP : HAZARD_BOARD_FALLBACK_PROP;
+    const stage = solarpunk
+      ? site?.kitId?.startsWith('sp_hazard_')
+        ? `scene_${site.kitId}`
+        : 'hazard_board'
+      : site
+        ? `scene_${site.kitId}`
+        : 'hazard_board';
     const { x, z } = map.tileToWorld(tx, tz);
     const prop: MapProp = {
       id: deriveStablePropId(stage, pick, 0),
       stage,
-      type: HAZARD_BOARD_FALLBACK_PROP,
+      type: boardType,
       x,
       y: map.getHeightAtWorld(x, z),
       z,
@@ -107,7 +118,7 @@ export function placeHazardWarningBoards(map: GameMapLike, usedTiles: ReadonlySe
       colorStyle: site?.state === 'abandoned' ? DEAD_COLOR_STYLE : -1,
     };
     map.props.push(prop);
-    if (site) site.propIds.push(prop.id as number);
+    if (site && stage.startsWith('scene_')) site.propIds.push(prop.id as number);
     occupied.add(pick);
     placed++;
   }

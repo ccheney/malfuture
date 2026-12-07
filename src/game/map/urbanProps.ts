@@ -48,6 +48,23 @@ import {
   populateHighwayAndBridgeDressing,
 } from './networkDressing.js';
 import { frameExpansionFeatures } from './expansionFeatures.js';
+import {
+  SOLARPUNK_2X2_BLOCKING_PROPS,
+  SOLARPUNK_BIO_CIVIC_ACCENTS,
+  SOLARPUNK_BIO_CIVIC_PROPS,
+  SOLARPUNK_COLORED_PROP_TYPES,
+  SOLARPUNK_INDUSTRIAL_ACCENTS,
+  SOLARPUNK_INDUSTRIAL_PROPS,
+  SOLARPUNK_KERB_PASSABLE_ACCENTS,
+  SOLARPUNK_MEGA_MID_BLOCKS,
+  SOLARPUNK_MEGA_PLAZA_LANDMARKS,
+  SOLARPUNK_MEGA_STREET_ACCENTS,
+  SOLARPUNK_MEGA_TOWERS,
+  SOLARPUNK_SAFE_1X1_FALLBACKS,
+  SOLARPUNK_STREET_FURNITURE_TYPES,
+  SOLARPUNK_UTILITY_PROP_MAP,
+  isSolarpunkMap,
+} from './solarpunkPools.js';
 
 /** Tiles around an objective kit's site kept free of district props: its capture radius (#51). */
 const OBJECTIVE_SITE_CLEAR_RADIUS = 3;
@@ -79,6 +96,7 @@ export function populateRichProps(
   propOpts: PopulatePropsOptions = {}
 ): PopulatePropsResult {
   const { biomes, walkGrid, spawns, salvageNodes, props } = map;
+  const solarpunk = isSolarpunkMap(map);
   const densityMult = propOpts.densityMult ?? 0.8;
   const allowSparseDry = !!propOpts.allowSparseDry;
   const isLegacy2P = LEGACY_2P_MAPS.has(map.id) && densityMult >= 0.72 && !map.isProcedural;
@@ -266,8 +284,10 @@ export function populateRichProps(
     !PASSABLE_OVERHEAD_PROPS.has(kind) &&
     (linkCoreMask[tz * MAP_SIZE + tx] === 1 || anchorLanesMask?.[tz * MAP_SIZE + tx] === 1);
   const onKeptPath = (tx: number, tz: number): boolean => anchorLanesMask?.[tz * MAP_SIZE + tx] === 1;
-  const kerbAccent = (tx: number, tz: number): string =>
-    KERB_PASSABLE_ACCENTS[(tx * 7 + tz * 3) % KERB_PASSABLE_ACCENTS.length];
+  const kerbPool = solarpunk ? SOLARPUNK_KERB_PASSABLE_ACCENTS : KERB_PASSABLE_ACCENTS;
+  const kerbAccent = (tx: number, tz: number): string => kerbPool[(tx * 7 + tz * 3) % kerbPool.length];
+  const isStreetFurniture = (kind: string): boolean =>
+    STREET_FURNITURE_TYPES.has(kind) || SOLARPUNK_STREET_FURNITURE_TYPES.has(kind);
 
   // Spatial hash for fast O(1) distance queries across props
   const cellSize = 10;
@@ -301,7 +321,7 @@ export function populateRichProps(
   // Exact cardinal alignment matching models.js local axes
   const getCardinalRoadYaw = (kind: string, tx: number, tz: number): number => {
     const { eRoad, wRoad, sRoad, nRoad } = getCardinalRoadAdj(tx, tz);
-    if (kind === 'parkedCar') {
+    if (kind === 'parkedCar' || kind === 'spSolarCargoTrike') {
       if (eRoad || wRoad) return eRoad ? 0 : Math.PI;
       if (nRoad || sRoad) return sRoad ? Math.PI * 0.5 : Math.PI * 1.5;
     } else {
@@ -347,7 +367,10 @@ export function populateRichProps(
     const dIdx = districtTileIndex[idx];
     const districtBias = resolveRegionDistrictStyle(map, dIdx, tx, tz, MAP_SIZE);
     const isColored =
-      COLORED_URBAN_TYPES.has(type) || COLORED_WAVE6_PROP_TYPES.has(type) || COLORED_WAVE7_PROP_TYPES.has(type);
+      COLORED_URBAN_TYPES.has(type) ||
+      COLORED_WAVE6_PROP_TYPES.has(type) ||
+      COLORED_WAVE7_PROP_TYPES.has(type) ||
+      SOLARPUNK_COLORED_PROP_TYPES.has(type);
     let colorStyle = -1;
     if (isColored) {
       // Draw as before so the stage stream stays aligned; a theme with district styles keeps its region style.
@@ -504,7 +527,7 @@ export function populateRichProps(
   if (map.utilityPlan) {
     placePlannedUtilityProps(map, map.utilityPlan, (site, stage, scaleMin, scaleMax) =>
       addProp(
-        site.type,
+        solarpunk ? SOLARPUNK_UTILITY_PROP_MAP[site.type] : site.type,
         site.tx,
         site.tz,
         scaleMin,
@@ -575,7 +598,7 @@ export function populateRichProps(
     let cursor = 0;
     for (let tIdx = 0; tIdx < typeList.length && props.length < maxPropCap; tIdx++) {
       const kind = typeList[tIdx];
-      const isFurn = STREET_FURNITURE_TYPES.has(kind);
+      const isFurn = isStreetFurniture(kind);
       let placed = false;
       for (let tries = 0; tries < tiles.length && !placed; tries++) {
         const [tx, tz] = tiles[(cursor + tries) % tiles.length];
@@ -591,6 +614,15 @@ export function populateRichProps(
     }
   };
 
+  const megaPlazaPool = solarpunk ? SOLARPUNK_MEGA_PLAZA_LANDMARKS : MEGA_PLAZA_LANDMARKS;
+  const megaTowerPool = solarpunk ? SOLARPUNK_MEGA_TOWERS : MEGA_TOWERS;
+  const megaMidPool = solarpunk ? SOLARPUNK_MEGA_MID_BLOCKS : MEGA_MID_BLOCKS;
+  const megaStreetPool = solarpunk ? SOLARPUNK_MEGA_STREET_ACCENTS : MEGA_STREET_ACCENTS;
+  const indPropPool = solarpunk ? SOLARPUNK_INDUSTRIAL_PROPS : INDUSTRIAL_PROPS;
+  const indAccentPool = solarpunk ? SOLARPUNK_INDUSTRIAL_ACCENTS : INDUSTRIAL_ACCENTS;
+  const bioPropPool = solarpunk ? SOLARPUNK_BIO_CIVIC_PROPS : BIO_CIVIC_PROPS;
+  const bioAccentPool = solarpunk ? SOLARPUNK_BIO_CIVIC_ACCENTS : BIO_CIVIC_ACCENTS;
+
   for (let di = 0; di < districts.length; di++) {
     const d = districts[di];
     const bucket = districtTileBuckets[di];
@@ -598,15 +630,15 @@ export function populateRichProps(
 
     activeStage = 'district_core';
     if (d.kind === 'megacity_core') {
-      seedFromDistrictList(bucket, MEGA_PLAZA_LANDMARKS, 3.6, 1.02, 1.32, false);
-      seedFromDistrictList(bucket, MEGA_TOWERS, 3.2, 1.08, 1.54, false);
-      seedFromDistrictList(bucket, MEGA_MID_BLOCKS, 3.0, 1.0, 1.42, false);
+      seedFromDistrictList(bucket, megaPlazaPool, 3.6, 1.02, 1.32, false);
+      seedFromDistrictList(bucket, megaTowerPool, 3.2, 1.08, 1.54, false);
+      seedFromDistrictList(bucket, megaMidPool, 3.0, 1.0, 1.42, false);
     } else if (d.kind === 'industrial_hub') {
-      seedFromDistrictList(bucket, INDUSTRIAL_PROPS, 3.2, 1.0, 1.36, false);
-      seedFromDistrictList(bucket, INDUSTRIAL_ACCENTS, 3.0, 0.94, 1.24, false);
+      seedFromDistrictList(bucket, indPropPool, 3.2, 1.0, 1.36, false);
+      seedFromDistrictList(bucket, indAccentPool, 3.0, 0.94, 1.24, false);
     } else {
-      seedFromDistrictList(bucket, BIO_CIVIC_PROPS, 3.2, 0.98, 1.34, false);
-      seedFromDistrictList(bucket, BIO_CIVIC_ACCENTS, 3.0, 0.94, 1.22, false);
+      seedFromDistrictList(bucket, bioPropPool, 3.2, 0.98, 1.34, false);
+      seedFromDistrictList(bucket, bioAccentPool, 3.0, 0.94, 1.22, false);
     }
 
     // Curb street furniture lining roads inside each district
@@ -619,17 +651,23 @@ export function populateRichProps(
       if (!farEnough(null, tx, tz, 3.1)) continue;
       const streetKind =
         d.kind === 'megacity_core'
-          ? MEGA_STREET_ACCENTS[i % MEGA_STREET_ACCENTS.length]
-          : i % 3 === 0
-            ? 'streetLamp'
-            : i % 3 === 1
-              ? 'cyberFence'
-              : 'parkedCar';
+          ? megaStreetPool[i % megaStreetPool.length]
+          : solarpunk
+            ? i % 3 === 0
+              ? 'spArtNouveauLamp'
+              : i % 3 === 1
+                ? 'spPergolaBench'
+                : 'spSolarCargoTrike'
+            : i % 3 === 0
+              ? 'streetLamp'
+              : i % 3 === 1
+                ? 'cyberFence'
+                : 'parkedCar';
       // A kerb tile on a kept-clear walk path takes no dressing; the kerb walk moves on (#19). A blocking
       // pick on a link core gives way to a passable accent, as before.
       if (!PASSABLE_OVERHEAD_PROPS.has(streetKind) && onKeptPath(tx, tz)) continue;
       const kind = blocksLane(streetKind, tx, tz) ? kerbAccent(tx, tz) : streetKind;
-      const isFurn = STREET_FURNITURE_TYPES.has(kind);
+      const isFurn = isStreetFurniture(kind);
       addProp(kind, tx, tz, 0.92, 1.15, isFurn ? getCardinalRoadYaw(kind, tx, tz) : null);
       curbCount++;
     }
@@ -658,8 +696,17 @@ export function populateRichProps(
     'holoMall',
     'skybridgeTwin',
     'corpPyramid',
+    ...SOLARPUNK_2X2_BLOCKING_PROPS,
   ]);
-  const SAFE_1X1_DISTRICT_FALLBACKS = ['habBlock', 'ramenArcade', 'transitArcade', 'cyberSpire', 'arcologyBlock'];
+  const SAFE_1X1_DISTRICT_FALLBACKS = solarpunk
+    ? SOLARPUNK_SAFE_1X1_FALLBACKS
+    : ['habBlock', 'ramenArcade', 'transitArcade', 'cyberSpire', 'arcologyBlock'];
+  const indRoadsideFurn = solarpunk
+    ? ['spArtNouveauLamp', 'spPergolaBench', 'spSolarCargoTrike']
+    : ['streetLamp', 'cyberFence', 'parkedCar'];
+  const bioRoadsideFurn = solarpunk
+    ? ['spArtNouveauLamp', 'spPergolaBench', 'spSolarCanopyArray', 'spTerracedPlanter']
+    : ['streetLamp', 'cyberFence', 'solarMarketCanopy', 'transitHubPavilion'];
 
   const pickDistrictProp = (
     district: UrbanDistrict,
@@ -685,48 +732,48 @@ export function populateRichProps(
 
     if (district.kind === 'megacity_core') {
       if (adjAsphalt && roll < 0.24) {
-        const fk = MEGA_STREET_ACCENTS[rng.int(0, MEGA_STREET_ACCENTS.length - 1)];
+        const fk = megaStreetPool[rng.int(0, megaStreetPool.length - 1)];
         return { kind: fk, minS: 0.92, maxS: 1.18, yaw: getDistrictBlockYaw(fk, tx, tz) };
       }
       if (distRatio < 0.56) {
         if (roll < 0.16) {
-          const pk = MEGA_PLAZA_LANDMARKS[rng.int(0, MEGA_PLAZA_LANDMARKS.length - 1)];
+          const pk = megaPlazaPool[rng.int(0, megaPlazaPool.length - 1)];
           return clampFootprint({ kind: pk, minS: 1.02, maxS: 1.34, yaw: getDistrictBlockYaw(pk, tx, tz) });
         }
-        const tk = MEGA_TOWERS[rng.int(0, MEGA_TOWERS.length - 1)];
+        const tk = megaTowerPool[rng.int(0, megaTowerPool.length - 1)];
         return clampFootprint({ kind: tk, minS: 1.06, maxS: 1.56, yaw: getDistrictBlockYaw(tk, tx, tz) });
       }
       if (roll < 0.52) {
-        const tk = MEGA_TOWERS[rng.int(0, MEGA_TOWERS.length - 1)];
+        const tk = megaTowerPool[rng.int(0, megaTowerPool.length - 1)];
         return clampFootprint({ kind: tk, minS: 0.98, maxS: 1.44, yaw: getDistrictBlockYaw(tk, tx, tz) });
       }
-      const mk = MEGA_MID_BLOCKS[rng.int(0, MEGA_MID_BLOCKS.length - 1)];
+      const mk = megaMidPool[rng.int(0, megaMidPool.length - 1)];
       return clampFootprint({ kind: mk, minS: 0.96, maxS: 1.38, yaw: getDistrictBlockYaw(mk, tx, tz) });
     }
 
     if (district.kind === 'industrial_hub') {
       if (adjAsphalt && roll < 0.2) {
-        const fk = ['streetLamp', 'cyberFence', 'parkedCar'][rng.int(0, 2)];
+        const fk = indRoadsideFurn[rng.int(0, indRoadsideFurn.length - 1)];
         return { kind: fk, minS: 0.92, maxS: 1.14, yaw: getCardinalRoadYaw(fk, tx, tz) };
       }
       if (roll < 0.85) {
-        const ik = INDUSTRIAL_PROPS[rng.int(0, INDUSTRIAL_PROPS.length - 1)];
+        const ik = indPropPool[rng.int(0, indPropPool.length - 1)];
         return clampFootprint({ kind: ik, minS: 0.96, maxS: 1.36, yaw: getDistrictBlockYaw(ik, tx, tz) });
       }
-      const ak = INDUSTRIAL_ACCENTS[rng.int(0, INDUSTRIAL_ACCENTS.length - 1)];
+      const ak = indAccentPool[rng.int(0, indAccentPool.length - 1)];
       return clampFootprint({ kind: ak, minS: 0.92, maxS: 1.24, yaw: getDistrictBlockYaw(ak, tx, tz) });
     }
 
     // bio_civic
     if (adjAsphalt && roll < 0.18) {
-      const fk = ['streetLamp', 'cyberFence', 'solarMarketCanopy', 'transitHubPavilion'][rng.int(0, 3)];
+      const fk = bioRoadsideFurn[rng.int(0, bioRoadsideFurn.length - 1)];
       return { kind: fk, minS: 0.92, maxS: 1.18, yaw: getDistrictBlockYaw(fk, tx, tz) };
     }
     if (roll < 0.84) {
-      const bk = BIO_CIVIC_PROPS[rng.int(0, BIO_CIVIC_PROPS.length - 1)];
+      const bk = bioPropPool[rng.int(0, bioPropPool.length - 1)];
       return clampFootprint({ kind: bk, minS: 0.94, maxS: 1.36, yaw: getDistrictBlockYaw(bk, tx, tz) });
     }
-    const ak = BIO_CIVIC_ACCENTS[rng.int(0, BIO_CIVIC_ACCENTS.length - 1)];
+    const ak = bioAccentPool[rng.int(0, bioAccentPool.length - 1)];
     return clampFootprint({ kind: ak, minS: 0.92, maxS: 1.22, yaw: getDistrictBlockYaw(ak, tx, tz) });
   };
 
@@ -779,7 +826,7 @@ export function populateRichProps(
           const yaw =
             spec.yaw === null
               ? null
-              : STREET_FURNITURE_TYPES.has(spec.kind)
+              : isStreetFurniture(spec.kind)
                 ? getCardinalRoadYaw(spec.kind, tx, tz)
                 : getDistrictBlockYaw(spec.kind, tx, tz);
           addProp(spec.kind, tx, tz, spec.minS, spec.maxS, yaw);
@@ -861,14 +908,17 @@ export function populateRichProps(
     }
   }
 
-  // Place monorailStation & monorailGantry inside a district fallback if no maglevRoute exists (route sites handled by SceneKits #49/#50)
+  // Place monorailStation & monorailGantry (or Solarpunk transit pavilion & pergola) inside a district fallback if no maglevRoute exists
   activeStage = 'maglev_rail';
   const maglevPts = Array.isArray(map.maglevRoute) ? map.maglevRoute : [];
   if (maglevPts.length < 2) {
+    const transitFallback = solarpunk
+      ? ['spTransitPavilion', 'spVinePergolaArch']
+      : ['monorailStation', 'monorailGantry'];
     for (let di = 0; di < districts.length; di++) {
       const bucket = districtTileBuckets[di];
       if (bucket.allTiles.length > 0) {
-        seedFromDistrictList(bucket, ['monorailStation', 'monorailGantry'], 4.0, 0.96, 1.14, false);
+        seedFromDistrictList(bucket, transitFallback, 4.0, 0.96, 1.14, false);
         break;
       }
     }
@@ -981,8 +1031,9 @@ export function populateRichProps(
   }
 
   // Keep skyDrones strictly over urban districts so outskirts contain zero ambient/built drone scatter (#54)
+  // Skipped on Solarpunk maps (gliding birds & golden pollen replace cyberpunk skyDrones in fxDronesAndTraffic).
   activeStage = 'district_infill';
-  const skyCap = scaleCount(38);
+  const skyCap = solarpunk ? 0 : scaleCount(38);
   let skyCount = 0;
   for (let di = 0; di < districts.length && skyCount < skyCap && props.length < maxPropCap; di++) {
     const dTiles = districtTileBuckets[di].allTiles;
