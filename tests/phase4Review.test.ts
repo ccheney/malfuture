@@ -1242,11 +1242,11 @@ test('Item 9: positional beds wait for explored fog; theme and district beds do 
     sceneSites: [
       {
         id: 's',
-        kitId: 'grid_power_substation',
+        kitId: 'container_yard',
         state: 'intact',
         x: 92,
         z: 96,
-        sound: 'amb_transformer',
+        sound: 'amb_container_yard',
       },
     ],
     urbanDistricts: [{ id: 'd', kind: 'commercial', cx: 96, cz: 104, radius: 18 }],
@@ -1263,7 +1263,7 @@ test('Item 9: positional beds wait for explored fog; theme and district beds do 
   assert.deepEqual(kinds(isExplored), ['district', 'fallback'], 'black shroud: no emitter or site bed');
   explored.add('50,48'); // the flare emitter's tile
   assert.deepEqual(kinds(isExplored), ['district', 'emitter', 'fallback']);
-  explored.add('46,48'); // the substation site's tile
+  explored.add('46,48'); // the container yard site's tile
   assert.deepEqual(kinds(isExplored), ['district', 'emitter', 'fallback', 'site']);
   assert.deepEqual(kinds(null), ['district', 'emitter', 'fallback', 'site'], 'fog off: everything in range plays');
 });
