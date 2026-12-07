@@ -253,6 +253,34 @@ const EXPANSION_PART_ORDER: Record<string, number> = {
   holo: 12,
 };
 
+/**
+ * World point the Acid Seep Surge geysers and mist rise from: the cinematic focus while it plays,
+ * then the surge's own focal spot. `getVisualState()` reports that spot as `wx`/`wz`. Returns null
+ * when no surge is known, so callers skip the effect rather than borrow the camera target, which
+ * made the rings follow the view across the map.
+ */
+export function getAcidSurgeFocus(
+  dVis: {
+    cinematic?: { active?: boolean; type?: string; kind?: string; focusX?: number; focusZ?: number } | null;
+    activeDisaster?: { type?: string; wx?: number; wz?: number } | null;
+  } | null
+): { x: number; z: number } | null {
+  const cin = dVis?.cinematic;
+  if (
+    cin?.active &&
+    (cin.type ?? cin.kind) === 'acid_surge' &&
+    Number.isFinite(cin.focusX) &&
+    Number.isFinite(cin.focusZ)
+  ) {
+    return { x: Number(cin.focusX), z: Number(cin.focusZ) };
+  }
+  const d = dVis?.activeDisaster;
+  if (d && d.type === 'acid_surge' && Number.isFinite(d.wx) && Number.isFinite(d.wz)) {
+    return { x: Number(d.wx), z: Number(d.wz) };
+  }
+  return null;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function getSimRelics(sim: any): any[] {
   return (
@@ -1648,13 +1676,10 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
         }
 
         // Acid Surge bubbling geyser mist & corrosive droplets
-        if (dVis.acidSurgeActive) {
-          const cin = dVis.cinematic;
-          const fallbackX = dVis.activeDisaster?.x ?? (sim?.map?.width ? sim.map.width * TILE_SIZE * 0.5 : 64);
-          const fallbackZ = dVis.activeDisaster?.z ?? (sim?.map?.height ? sim.map.height * TILE_SIZE * 0.5 : 64);
-          const isAcidCin = Boolean(cin?.active && (cin.type ?? cin.kind) === 'acid_surge');
-          const fx = isAcidCin ? cin.focusX : fallbackX;
-          const fz = isAcidCin ? cin.focusZ : fallbackZ;
+        const acidFocus = dVis.acidSurgeActive ? getAcidSurgeFocus(dVis) : null;
+        if (acidFocus) {
+          const fx = acidFocus.x;
+          const fz = acidFocus.z;
           const acidCount = pScale < 0.5 ? 1 : 2;
           for (let ap = 0; ap < acidCount; ap++) {
             const ang = this._rand() * Math.PI * 2;
@@ -3165,12 +3190,11 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
         }
       }
 
-      // Acid Surge luminous geyser rings & rising corrosive mist around seep nodes / focal spot
-      if (dVis.acidSurgeActive) {
-        const cin = dVis.cinematic;
-        const isAcidCin = Boolean(cin?.active && (cin.type ?? cin.kind) === 'acid_surge');
-        const fx = isAcidCin ? cin.focusX : (camera?.targetX ?? 64);
-        const fz = isAcidCin ? cin.focusZ : (camera?.targetZ ?? 64);
+      // Acid Surge luminous geyser rings & rising corrosive mist, fixed on the surge's focal spot
+      const acidFocus = dVis.acidSurgeActive ? getAcidSurgeFocus(dVis) : null;
+      if (acidFocus) {
+        const fx = acidFocus.x;
+        const fz = acidFocus.z;
         for (let g = 0; g < 6; g++) {
           const ang = (g / 6) * Math.PI * 2 + 0.35;
           const dist = g === 0 ? 0.5 : 4.5 + (g % 3) * 3.8;
