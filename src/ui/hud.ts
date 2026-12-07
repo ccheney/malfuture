@@ -5112,7 +5112,8 @@ export class HUDController {
     // The ticker shows this viewer's own alerts: another team's relic pickup or capture never reaches it.
     const alertView = {
       localTeam: playerTeam,
-      ignoreFog: playerTeam < 0,
+      // Same fog-off flag the minimap and the alert jump read.
+      ignoreFog: Boolean(uiState.ignoreFog || playerTeam < 0),
       isAllyTeam: (a: number, b: number) =>
         Boolean((sim as { isAllyTeam?: (x: number, y: number) => boolean }).isAllyTeam?.(a, b)),
     };
