@@ -141,7 +141,12 @@ test('AIEconomicSolver fast-techs radar -> launchpad + tech, places overlapping 
     sim.recalculateEconomy();
   }
 
-  assert.equal(buildOrder[0], 'radar', 'Prioritizes radar right after basic T1 foundation');
+  // The AI sees its whole base ring, so a geovent inside it is tapped first: that is T1 foundation too.
+  assert.equal(
+    buildOrder.filter((t) => t !== 'geotap')[0],
+    'radar',
+    'Prioritizes radar right after basic T1 foundation'
+  );
   assert.ok(buildOrder.includes('launchpad'), 'Builds Orbital Launchpad for Starshield recon');
   assert.ok(buildOrder.includes('tech'), 'Builds Resonance Lab (tech)');
   assert.ok(buildOrder.indexOf('radar') < buildOrder.indexOf('launchpad'), 'radar precedes launchpad');
@@ -439,6 +444,12 @@ test('Stalemate breaking dispatches gunship power-snipers, empwalker dome-breake
   const d2 = sim.spawnUnit(1, 'droid', aiYard.x - 5, aiYard.z + 3);
   const sapper = sim.spawnUnit(1, 'engineer', enemyPower.x - 6, enemyPower.z);
   assert.ok(g1 && g2 && emp && t1 && t2 && d1 && d2 && sapper);
+
+  // The AI sees its whole base ring, landmarks beside its yard included. Hand those to it, so the
+  // Sapper's next job is the infiltration under test rather than a landmark capture next door.
+  for (const lm of sim.worldMechanics?.techLandmarks ?? []) {
+    if (Math.hypot(lm.x - aiYard.x, lm.z - aiYard.z) <= 48) lm.owner = 1;
+  }
 
   const perc = new AIPerception(aiSim, 1, AI_DIFFICULTIES.brutal);
   const imap = new AIInfluenceMap(WORLD_SIZE);
