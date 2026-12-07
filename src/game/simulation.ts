@@ -1234,6 +1234,7 @@ export interface SimStrategySystem extends SimSerializableSubsystem {
   };
   towTarget: (rig: SimUnitState, targetId: unknown) => boolean;
   noteManualTowOrder?: (unitIds: number | readonly number[]) => void;
+  noteRallyOrder?: (unitId: number) => void;
   orderTowFetch?: (rig: SimUnitState, target: { id: number; kind?: string }) => boolean;
   sabotageFactory: (sapper: SimUnitState, building: SimBuildingState) => boolean;
 }
