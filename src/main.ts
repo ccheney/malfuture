@@ -87,6 +87,7 @@ import {
   normalizeGauntletConfig,
   getDefName,
   getHoloCueMeta,
+  getSelectableMapPlayerCounts,
 } from './game/config.js';
 import { isArmyUnit, isGauntletCombatOrSpecialistUnit } from './game/tacticalGauntletSystem.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
@@ -2779,7 +2780,9 @@ async function main(): Promise<void> {
             ? { players: monolithPlayerCount, ...(monolithSplit ? { siegeSplit: monolithSplit } : {}) }
             : GAUNTLET_MAP_BY_ID[mapId] && gauntletPlayerCount
               ? { players: gauntletPlayerCount }
-              : undefined);
+              : getSelectableMapPlayerCounts(mapId) && rawSlots && rawSlots.length >= 2
+                ? { players: rawSlots.length }
+                : undefined);
     const map = generateMap(mapId, mapSeed, mapGenOpts);
     const { map: _ignoredMapName, ...simMatchOpts } = matchConfig;
     sim = new Simulation(map, {
@@ -3273,7 +3276,9 @@ async function main(): Promise<void> {
             ? { players: savedTeamCount, ...(savedMonolithSplit ? { siegeSplit: savedMonolithSplit } : {}) }
             : GAUNTLET_MAP_BY_ID[mapId] && savedGauntletPlayers
               ? { players: savedGauntletPlayers }
-              : undefined);
+              : getSelectableMapPlayerCounts(mapId) && savedTeamCount >= 2
+                ? { players: savedTeamCount }
+                : undefined);
     const map = generateMap(mapId, mapSeed, restoreMapOpts);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
