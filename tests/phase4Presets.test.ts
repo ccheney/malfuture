@@ -135,8 +135,9 @@ test('Presets (#82): through fog only links and districts show; scene and prop l
 test('Presets (#90): on a generated map, emitter and site beds play only where the fog is explored', () => {
   const map = maps.get('rustbasin')!;
   const tile = (w: number): number => Math.floor(w / 2);
-  const emitter = (map.ambientEmitters ?? []).find((e) => e.sound)!;
-  assert.ok(emitter, 'rustbasin has an emitter with a sound');
+  // The first emitter whose sound still plays a bed (pipe, pump and power sources are silent).
+  const emitter = (map.ambientEmitters ?? []).find((e) => e.sound && resolveSoundBedKind(e.sound, 'flare'))!;
+  assert.ok(emitter, 'rustbasin has an emitter that plays a bed');
   const camera = { targetX: emitter.x, targetZ: emitter.z, height: 30, yaw: 0 };
   const explored = new Set<number>();
   const isExplored = (wx: number, wz: number): boolean => explored.has(tile(wz) * map.size + tile(wx));
