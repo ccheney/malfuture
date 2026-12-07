@@ -48,9 +48,11 @@ export const REPLAY_VERSION = 2;
  * the base influence area, attack what enters it and return; the yard alloy trickle doubles to
  * 0.5/s and smelters turn Vitrix into Alloy only above 90% of VTX storage; each team's fog reveals
  * its whole base influence ring; small arms deal reduced damage to non-wall structures, which have
- * 25% more HP.
+ * 25% more HP. 2.6.0: base scrap deposits hold 14,000 Alloy; salvage relays pay 15 Alloy/s;
+ * every unit's wreck holds 60% of its Alloy cost; a destroyed city building leaves a 75-Alloy
+ * salvage pile, and clearing one by placement pays 75 (up to 225).
  */
-export const REPLAY_SIM_VERSION = '2.5.0';
+export const REPLAY_SIM_VERSION = '2.6.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {

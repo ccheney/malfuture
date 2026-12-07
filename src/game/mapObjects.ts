@@ -16,6 +16,7 @@ import {
   UNITS,
   getDefName,
 } from './config.js';
+import { STARTER_SCRAP_ALLOY } from './mapGen.js';
 import { isNewSceneRuleItem } from './expansionConfig.js';
 import {
   getRememberedBridge,
@@ -1902,7 +1903,7 @@ export function describeMapObject(
     if (!sf) return null;
     const memSf = getRememberedScrapField(sim, sf, localTeam, false);
     if (memSf.depleted || memSf.amount <= 0) return null;
-    const maxAmt = Math.max(1, sf.maxAmount || memSf.amount || 1400);
+    const maxAmt = Math.max(1, sf.maxAmount || memSf.amount || STARTER_SCRAP_ALLOY);
     const ratio = clamp(memSf.amount / maxAmt, 0, 1);
     const title = sf.isWreckagePile
       ? 'BATTLEFIELD WRECKAGE'

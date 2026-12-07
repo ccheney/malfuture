@@ -3,7 +3,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
-import { BUILDINGS } from '../config.js';
+import { BUILDINGS, URBAN_BUILDING_SALVAGE_ALLOY } from '../config.js';
 import { BIOME, getSpawnZoneBounds } from '../mapGen.js';
 import { deriveStablePropId } from '../map/constants.js';
 import { computeCraterBounds, forEachCraterCorner } from '../map/terrainMesh.js';
@@ -53,6 +53,11 @@ export const CRUSHABLE_STREET_PROPS = new Set([
   'neonSign',
   'holoBillboard',
 ]);
+
+/** A city building, as opposed to street clutter: it leaves salvage when destroyed or cleared. */
+export function isUrbanBuildingProp(p: Pick<SimProp, 'type' | 'maxHp'>): boolean {
+  return !CRUSHABLE_STREET_PROPS.has(p.type) && (p.maxHp || 0) >= 100;
+}
 
 export interface PropSpec {
   hp: number;
@@ -616,6 +621,10 @@ export const propsAndCratersMethods = {
         this.pathfinder.clearPropTiles(prop.blockedTiles);
         this._unlockDemolishedTiles(prop.blockedTiles);
         this._collapsingProps.splice(i, 1);
+        // A fallen city building leaves a salvage pile on its cleared ground. Guests take piles from the host.
+        if (!this.isNetClient && isUrbanBuildingProp(prop)) {
+          this._dropWreckageScrap(prop.x, prop.z, URBAN_BUILDING_SALVAGE_ALLOY);
+        }
       }
     }
     if (dirty) {

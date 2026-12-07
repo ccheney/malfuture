@@ -28,6 +28,7 @@ import {
   MONOLITH_SIEGE_CONFIG,
   normalizeMonolithSiegeConfig,
 } from './config.js';
+import { STARTER_SCRAP_ALLOY } from './mapGen.js';
 import type { SimBuildingState, Simulation } from './simulation.js';
 import type {
   CitadelBreachPhase,
@@ -345,7 +346,7 @@ export class MonolithSiegeSystem {
       const stx = sf.tx ?? Math.floor((sf.x || 0) / TILE_SIZE);
       const stz = sf.tz ?? Math.floor((sf.z || 0) / TILE_SIZE);
       if (isNearAny(stx, stz, defSpawns, dual.internalDepositRadiusTiles)) {
-        const baseMax = sf.maxAmount || sf.amount || 1400;
+        const baseMax = sf.maxAmount || sf.amount || STARTER_SCRAP_ALLOY;
         const capped = clamp(
           Math.round(baseMax * resCfg.internalScrapCapFrac),
           dual.minCappedScrapAmount,
@@ -354,7 +355,7 @@ export class MonolithSiegeSystem {
         sf.maxAmount = Math.min(baseMax, capped);
         sf.amount = Math.min(sf.amount || sf.maxAmount, sf.maxAmount);
       } else if (isNearAny(stx, stz, atkSpawns, dual.attackerDepositRadiusTiles)) {
-        const baseMax = sf.maxAmount || sf.amount || 1400;
+        const baseMax = sf.maxAmount || sf.amount || STARTER_SCRAP_ALLOY;
         sf.maxAmount = Math.round(baseMax * resCfg.outerScrapBoostMult);
         sf.amount = Math.round((sf.amount || baseMax) * resCfg.outerScrapBoostMult);
       }
