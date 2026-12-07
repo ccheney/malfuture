@@ -12,17 +12,9 @@ import { isArmyUnit } from '../src/game/tacticalGauntletSystem.js';
 import { computeObserverSnapshot } from '../src/ui/observerHud.js';
 import { computeLobbyReadyState } from '../src/net/lobbyReady.js';
 import { buildLobbyTools } from '../src/net/webmcp/chatLobbyTools.js';
-import { readRepoFile } from './uiBatchHelpers.js';
+import { cssRuleBody as ruleBody, readRepoFile } from './uiBatchHelpers.js';
 
 const read = readRepoFile;
-
-/** Returns the declaration block of the first rule whose selector list is exactly `selector`. */
-function ruleBody(css: string, selector: string): string {
-  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const m = css.match(new RegExp(`(?:^|\\n)${esc}\\s*\\{([^}]*)\\}`));
-  assert.ok(m, `rule ${selector} exists`);
-  return m[1];
-}
 
 function fakeChip() {
   const classes = new Set<string>();

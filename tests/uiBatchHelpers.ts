@@ -21,6 +21,14 @@ export function readRepoFile(...parts: string[]): string {
   return fs.readFileSync(path.join(REPO_ROOT, ...parts), 'utf8');
 }
 
+/** Returns the declaration block of the first rule whose selector list is exactly `selector`. */
+export function cssRuleBody(css: string, selector: string): string {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = css.match(new RegExp(`(?:^|\\n)${esc}\\s*\\{([^}]*)\\}`));
+  if (!m) throw new Error(`rule ${selector} not found`);
+  return m[1];
+}
+
 export function splitTopLevelSelectors(sel: string, trim = true): string[] {
   const out: string[] = [];
   let depth = 0;
