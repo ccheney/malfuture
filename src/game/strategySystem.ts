@@ -26,6 +26,8 @@ import type {
   TeamState,
   UnitState,
 } from './types.js';
+import { TowRigAutomation } from './towRigAutomation.js';
+import type { TowAutoEntry, TowAutoFailRow, TowAutoNetRow, TowAutoSim, TowAutoTargetKind } from './towRigAutomation.js';
 import { emitWorldPopup, getGroundY, isTeamAlly } from './worldSystemHelpers.js';
 
 export interface StrategyAdjacencyResult {
@@ -315,6 +317,8 @@ export interface StrategySerializedState {
   doctrines?: Record<string, string>;
   blueprintBuffs?: Record<string, { timer: number; damageMult: number }>;
   activeTows?: TowEntry[];
+  towAuto?: TowAutoEntry[];
+  towAutoFailed?: TowAutoFailRow[];
   lockdowns?: Record<string, LockdownState>;
   sabotages?: Record<string, SabotageState>;
   sapperCooldowns?: Record<string, number>;
@@ -341,6 +345,8 @@ export interface StrategyNetData {
   sabotages?: Array<[number, number, number, number]>;
   blueprintBuffs?: Array<[number, number, number]>;
   activeTows?: Array<[number, number, TowTargetKind, number, number, number]>;
+  towAuto?: TowAutoNetRow[];
+  towAutoFailed?: TowAutoFailRow[];
 }
 
 export const ADJACENCY_MAX_GAP_TILES = 2.1;
@@ -731,6 +737,8 @@ export class StrategySystem {
   doctrines: Record<string, string>;
   blueprintBuffs: Record<string, { timer: number; damageMult: number }>;
   activeTows: TowEntry[];
+  /** Human teams' tow rigs fetching wrecks and guarding harvesters on their own. */
+  towAuto: TowRigAutomation;
   lockdowns: Record<string, LockdownState>;
   sabotages: Record<string, SabotageState>;
   sapperCooldowns: Record<string, number>;
@@ -764,6 +772,18 @@ export class StrategySystem {
     this.doctrines = {}; // team -> doctrineId
     this.blueprintBuffs = {}; // team -> { timer, damageMult }
     this.activeTows = []; // { rigId, team, targetKind, targetId, x, z }
+    // Getters, not copies: restore() and applyNet() replace `activeTows` with a new array.
+    const self = this;
+    this.towAuto = new TowRigAutomation({
+      get sim() {
+        return self.sim as unknown as TowAutoSim | null;
+      },
+      get activeTows() {
+        return self.activeTows;
+      },
+      towTarget: (rig, target) => self.towTarget(rig as unknown as StrategyUnitLike, target),
+      markNetDirty: () => self.markNetDirty(),
+    });
     this.lockdowns = {}; // buildingId -> { team, timer, cooldown }
     this.sabotages = {}; // buildingId -> { team, byTeam, timer }
     this.sapperCooldowns = {}; // unitId -> timer
@@ -1539,26 +1559,29 @@ export class StrategySystem {
   // -------------------------------------------------------------------------
   towTarget(
     rigUnit: StrategyUnitLike | null | undefined,
-    targetId: number | { id: number; kind?: string; [key: string]: unknown } | null | undefined
+    targetId: number | { id: number; kind?: string } | null | undefined
   ): false | { ok: true; rigId: number; targetKind: TowTargetKind; targetId: number } {
     if (!rigUnit || rigUnit.hp <= 0) return false;
     if (rigUnit.towingTargetId !== undefined && rigUnit.towingTargetId !== null) return false;
 
     const sim = this.sim;
-    const rawId = typeof targetId === 'object' ? targetId?.id : targetId;
-    if (rawId === undefined || rawId === null) return false;
+    // The target is always looked up by a finite numeric id.
+    const rawId: unknown = typeof targetId === 'object' && targetId ? targetId.id : targetId;
+    if (typeof rawId !== 'number' || !Number.isFinite(rawId)) return false;
 
     // Search EMP-stunned enemy mechs/vehicles first
     let foundKind: TowTargetKind | null = null;
     let foundObj: StrategyUnitLike | StrategyWreckLike | StrategyHulkLike | null = null;
 
+    // A `{ id, kind }` reference names the kind, since wreck, hulk and unit ids can collide.
+    const kindHint = typeof targetId === 'object' && targetId ? targetId.kind : undefined;
     const units = sim?.units || [];
     const uMap = sim?.unitById as Map<number, StrategyUnitLike> | undefined;
     const targetUnit =
-      typeof targetId === 'object' && targetId?.kind === 'unit'
-        ? (targetId as unknown as StrategyUnitLike)
+      kindHint === 'wreck' || kindHint === 'hulk'
+        ? undefined
         : uMap
-          ? uMap.get(Number(rawId))
+          ? uMap.get(rawId)
           : units.find((u) => u && u.id === rawId);
     if (
       targetUnit &&
@@ -1570,7 +1593,7 @@ export class StrategySystem {
       foundObj = targetUnit;
     }
 
-    if (!foundObj && Array.isArray(sim?.wreckage)) {
+    if (!foundObj && kindHint !== 'unit' && kindHint !== 'hulk' && Array.isArray(sim?.wreckage)) {
       const w = sim.wreckage.find((item) => item && item.id === rawId);
       if (w) {
         foundKind = 'wreck';
@@ -1578,7 +1601,7 @@ export class StrategySystem {
       }
     }
 
-    if (!foundObj && Array.isArray(sim?.disasters?.crashedHulks)) {
+    if (!foundObj && kindHint !== 'unit' && kindHint !== 'wreck' && Array.isArray(sim?.disasters?.crashedHulks)) {
       const h = sim.disasters.crashedHulks.find(
         (item) => item && item.id === rawId && !item.scrapped && !item.salvaged
       );
@@ -1608,8 +1631,23 @@ export class StrategySystem {
       z: fz,
     });
     this._netVer++;
+    this.towAuto.noteLatched(rigUnit.id);
     this._emitPopup('TOW LATCHED', rigUnit.x, rigUnit.z, rigUnit.team, '#ffc14d');
     return { ok: true, rigId: rigUnit.id, targetKind: foundKind, targetId: foundObj.id };
+  }
+
+  /** A player order reached these units; tow rigs among them leave auto-salvage until they sit idle. */
+  noteManualTowOrder(unitIds: number | readonly number[]): void {
+    this.towAuto.noteManualOrder(unitIds);
+  }
+
+  /** Sends a rig after a wreck, hulk or stunned enemy beyond tow range; false for AI teams or a bad target. */
+  orderTowFetch(
+    rigUnit: StrategyUnitLike | null | undefined,
+    target: { id: number; kind?: TowAutoTargetKind | string } | null | undefined
+  ): boolean {
+    if (!rigUnit || !target || typeof target.id !== 'number') return false;
+    return this.towAuto.orderFetch(rigUnit, target);
   }
 
   _updateTows(dt: number): void {
@@ -2435,6 +2473,7 @@ export class StrategySystem {
 
     this._updateLogisticsDrones(dt);
     this._syncShieldDomes(dt);
+    this.towAuto.update(dt);
     this._updateTows(dt);
     this._updateWonders(dt);
     this._checkBounties();
@@ -2488,6 +2527,8 @@ export class StrategySystem {
         { timer: number; damageMult: number }
       >,
       activeTows: this.activeTows.map((t) => ({ ...t })),
+      towAuto: this.towAuto.serialize(),
+      towAutoFailed: this.towAuto.serializeFailed(),
       lockdowns: JSON.parse(JSON.stringify(this.lockdowns)) as Record<string, LockdownState>,
       sabotages: JSON.parse(JSON.stringify(this.sabotages)) as Record<string, SabotageState>,
       sapperCooldowns: { ...this.sapperCooldowns },
@@ -2521,6 +2562,8 @@ export class StrategySystem {
       ? (JSON.parse(JSON.stringify(s.blueprintBuffs)) as Record<string, { timer: number; damageMult: number }>)
       : {};
     this.activeTows = Array.isArray(s.activeTows) ? s.activeTows.map((t) => ({ ...t })) : [];
+    this.towAuto.restore(s.towAuto);
+    this.towAuto.restoreFailed(s.towAutoFailed);
     this.lockdowns = s.lockdowns ? (JSON.parse(JSON.stringify(s.lockdowns)) as Record<string, LockdownState>) : {};
     this.sabotages = s.sabotages ? (JSON.parse(JSON.stringify(s.sabotages)) as Record<string, SabotageState>) : {};
     this.sapperCooldowns = { ...(s.sapperCooldowns || {}) };
@@ -2658,6 +2701,8 @@ export class StrategySystem {
         r2(buff.damageMult),
       ]),
       activeTows: this.activeTows.map((t) => [t.rigId, t.team, t.targetKind, t.targetId, r1(t.x), r1(t.z)]),
+      towAuto: this.towAuto.packNet(),
+      towAutoFailed: this.towAuto.serializeFailed(),
     };
   }
 
@@ -2799,6 +2844,8 @@ export class StrategySystem {
         z: row[5] || 0,
       }));
     }
+    if (Array.isArray(d.towAuto)) this.towAuto.applyNet(d.towAuto);
+    if (Array.isArray(d.towAutoFailed)) this.towAuto.restoreFailed(d.towAutoFailed);
     this._syncEntityMirrorFields();
     this._netVer++;
     return true;

@@ -214,6 +214,7 @@ export const propsAndCratersMethods = {
     const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const prop = this._propById.get(propId);
     if (!prop || prop.state !== 'intact') return false;
+    this.strategy?.noteManualTowOrder?.(ids);
 
     let assigned = false;
     for (let i = 0; i < ids.length; i++) {
