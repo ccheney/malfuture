@@ -20,6 +20,9 @@ import {
   YARD_TIERS,
   LAUNCHPAD_CONFIG,
   SALVAGE_SMELTER_RATE,
+  SMELTER_ALLOY_PER_SEC,
+  SMELTER_VTX_PER_ALLOY,
+  SMELTER_VTX_RESERVE_FRAC,
   SALVAGE_RELAY_RATE,
   SALVAGE_RELAY_VTX_RATE,
   getDefName,
@@ -4810,6 +4813,9 @@ export class HUDController {
           SALVAGE_SMELTER_RATE > 0
             ? `+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`
             : `Spawns 1 free ${getDefName(UNITS.salvager, factionId)} & serves as Alloy Scrap drop-off.`
+        );
+        bonuses.push(
+          `Smelts overflow VTX into Alloy (${SMELTER_VTX_PER_ALLOY} VTX : 1 Alloy, up to ${SMELTER_ALLOY_PER_SEC}/s) while VTX storage is ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full or more.`
         );
       }
       if (def.id === 'repairbay')
