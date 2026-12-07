@@ -9,6 +9,12 @@
  * by every rig on the team for a while. AI teams keep the squad commander's own tow logic, net
  * clients never run this, and Tactical Gauntlet commando rigs are left alone.
  *
+ * Rigs are light and keep out of fights. They only claim wrecks near the team's own buildings, and
+ * not when the straight route there passes enemy guns the team can see or a spot where a rig was
+ * recently hit. A rig that takes a hit drops its job, leaves a hot zone the whole team avoids for a
+ * while, and drives home; a badly damaged rig waits at the base. A tow the player ordered still runs
+ * under fire, as do the player's own orders.
+ *
  * Sight is a plain team-sight test (any allied unit or building whose sight circle covers the
  * point), not the fog grid: only the local team's grid is fresh every tick, and this must decide
  * the same way on the host, in a replay and in a headless run.
@@ -37,10 +43,31 @@ const FETCH_RETRIES = 3;
 /** Seconds every rig on a team skips a wreck after one of them failed to reach or latch it. */
 export const TOW_AUTO_FAIL_COOLDOWN_S = 30;
 const DANGER_PAD = 3.0;
+/** Seconds a rig that took a hit stays home before it takes another wreck. */
+export const TOW_AUTO_RETREAT_S = 20;
+/** A hit leaves a hot zone this wide that every rig on the team keeps out of... */
+export const TOW_AUTO_HOT_ZONE_RADIUS = 16;
+/** ...for this many seconds. */
+export const TOW_AUTO_HOT_ZONE_S = 45;
+/** Rigs only claim wrecks within this distance of one of their team's own buildings. */
+export const TOW_AUTO_HOME_LEASH = 40;
+/** Below this share of full health a rig takes no wrecks and waits at the base. */
+export const TOW_AUTO_LOW_HP = 0.4;
+/** Spacing of the danger checks along the straight route from a rig to a wreck. */
+const ROUTE_STEP = 6;
+/** A new hit this close to a team's hot zone refreshes that zone instead of adding one. */
+const HOT_ZONE_MERGE = 6;
+const MAX_HOT_ZONES_PER_TEAM = 24;
+/**
+ * Share of max hp a rig must lose between passes to count as hit. Gunfire clears it; the slow burn of
+ * Vitrix radiation or an acid surge (at most about 7 hp a pass) does not, so a rig parked near a
+ * crystal field does not mark its own base as a hot zone.
+ */
+const HIT_MIN_SHARE = 0.015;
 const DROP_OFF_TYPES = new Set(['refinery', 'yard', 'extractor']);
 const BASE_ANCHOR_TYPES = ['refinery', 'smelter', 'yard', 'extractor'];
 
-export type TowAutoMode = 'fetch' | 'deliver' | 'guard';
+export type TowAutoMode = 'fetch' | 'deliver' | 'guard' | 'retreat';
 export type TowAutoTargetKind = 'wreck' | 'hulk' | 'unit';
 
 export interface TowAutoEntry {
@@ -58,9 +85,16 @@ export interface TowAutoEntry {
   goalZ: number;
   issuedAt: number;
   retries: number;
+  /** The rig's hp at the last pass, or -1 before the first; a drop means it was hit. */
+  lastHp: number;
+  /** Sim time until which the rig stays home after a hit. */
+  retreatUntil: number;
 }
 
-export type TowAutoNetRow = [number, number, number, number, number];
+/** [rig id, mode code, kind code, target id, flags, retreat until, last hp]. */
+export type TowAutoNetRow = [number, number, number, number, number, number, number];
+/** A spot a team's rigs keep out of until sim time `until`: [team, x, z, until]. */
+export type TowAutoHotRow = [number, number, number, number];
 /** A target a team's rigs skip until sim time `until`: [team, kind code, target id, until]. */
 export type TowAutoFailRow = [number, number, number, number];
 
@@ -159,13 +193,16 @@ interface TowCandidate {
 interface TeamView {
   team: number;
   sight: number[];
+  /** The team's own buildings: wrecks near them are home ground. */
+  home: TowAutoBuilding[];
   dropOffs: TowAutoBuilding[];
+  /** Visible enemy guns and the team's hot zones, as x, z, radius² triples. */
   danger: number[];
   escorts: TowAutoUnit[];
   anchor: { x: number; z: number; ring: number } | null;
 }
 
-const MODE_CODES: TowAutoMode[] = ['guard', 'fetch', 'deliver'];
+const MODE_CODES: TowAutoMode[] = ['guard', 'fetch', 'deliver', 'retreat'];
 const KIND_CODES: Array<TowAutoTargetKind | null> = [null, 'wreck', 'hulk', 'unit'];
 
 export function isTowRigUnit(u: { type?: string } | null | undefined): boolean {
@@ -198,6 +235,8 @@ function newEntry(rigId: number): TowAutoEntry {
     goalZ: 0,
     issuedAt: -1e9,
     retries: 0,
+    lastHp: -1,
+    retreatUntil: -1e9,
   };
 }
 
@@ -224,8 +263,19 @@ function hulkPos(h: TowAutoHulk): { x: number; z: number } {
   return { x: finiteOr(h.x, finiteOr(h.wx, 0)), z: finiteOr(h.z, finiteOr(h.wz, 0)) };
 }
 
+function isFiniteNumber(n: unknown): n is number {
+  return typeof n === 'number' && Number.isFinite(n);
+}
+
+/** True when `row` is an array whose first `count` entries are all finite numbers. */
+function isFiniteRow(row: unknown, count: number): row is number[] {
+  if (!Array.isArray(row) || row.length < count) return false;
+  for (let i = 0; i < count; i++) if (!isFiniteNumber(row[i])) return false;
+  return true;
+}
+
 function isValidId(id: unknown): id is number {
-  return typeof id === 'number' && Number.isFinite(id);
+  return isFiniteNumber(id);
 }
 
 function failMemoryKey(team: number, key: string): string {
@@ -233,13 +283,33 @@ function failMemoryKey(team: number, key: string): string {
 }
 
 function entryStateKey(e: TowAutoEntry): string {
-  return `${e.mode}|${e.targetKind}|${e.targetId}|${e.manual}|${e.manualJob}`;
+  return `${e.mode}|${e.targetKind}|${e.targetId}|${e.manual}|${e.manualJob}|${e.retreatUntil}`;
+}
+
+function maxHpOf(rig: TowAutoUnit): number {
+  return typeof rig.maxHp === 'number' && rig.maxHp > 0 ? rig.maxHp : (UNITS[rig.type]?.hp ?? 0);
+}
+
+function isLowHealth(rig: TowAutoUnit): boolean {
+  const max = maxHpOf(rig);
+  return max > 0 && rig.hp < max * TOW_AUTO_LOW_HP;
+}
+
+interface HotZone {
+  team: number;
+  x: number;
+  z: number;
+  until: number;
 }
 
 export class TowRigAutomation {
   entries = new Map<number, TowAutoEntry>();
   /** `team|kind:id` -> sim time until which that team's rigs leave the target alone. */
   failed = new Map<string, number>();
+  /** Spots where a team's rigs were hit, in the order they were first recorded. */
+  hotZones: HotZone[] = [];
+  /** Set when a pass adds or refreshes a hot zone, so the guests hear about it. Never saved. */
+  private hotZonesChanged = false;
   private issuing = false;
   private readonly host: TowAutoHost;
 
@@ -323,6 +393,8 @@ export class TowRigAutomation {
       else rigsByTeam.set(u.team, [u]);
     }
     let dirty = this.pruneFailed(this.now());
+    if (this.pruneHotZones(this.now())) dirty = true;
+    this.hotZonesChanged = false;
     for (const id of Array.from(this.entries.keys())) {
       if (!live.has(id)) {
         this.entries.delete(id);
@@ -332,7 +404,7 @@ export class TowRigAutomation {
     for (const [team, rigs] of rigsByTeam) {
       if (this.runTeam(team, rigs, passDt)) dirty = true;
     }
-    if (dirty) this.host.markNetDirty();
+    if (dirty || this.hotZonesChanged) this.host.markNetDirty();
   }
 
   serialize(): TowAutoEntry[] {
@@ -346,7 +418,7 @@ export class TowRigAutomation {
       const r = raw[i] as Partial<TowAutoEntry> | null | undefined;
       if (!r || typeof r.rigId !== 'number' || !Number.isFinite(r.rigId)) continue;
       const e = newEntry(r.rigId);
-      e.mode = r.mode === 'fetch' || r.mode === 'deliver' ? r.mode : 'guard';
+      e.mode = r.mode === 'fetch' || r.mode === 'deliver' || r.mode === 'retreat' ? r.mode : 'guard';
       e.targetKind = normalizeKind(r.targetKind);
       e.targetId = typeof r.targetId === 'number' && Number.isFinite(r.targetId) ? r.targetId : null;
       if (e.targetKind == null || e.targetId == null) {
@@ -361,7 +433,24 @@ export class TowRigAutomation {
       e.goalZ = finiteOr(r.goalZ, 0);
       e.issuedAt = finiteOr(r.issuedAt, -1e9);
       e.retries = finiteOr(r.retries, 0);
+      e.lastHp = finiteOr(r.lastHp, -1);
+      e.retreatUntil = finiteOr(r.retreatUntil, -1e9);
       this.entries.set(e.rigId, e);
+    }
+  }
+
+  /** Hot zones as rows in the order they were recorded, for saves and net snapshots alike. */
+  serializeHotZones(): TowAutoHotRow[] {
+    return this.hotZones.map((h) => [h.team, h.x, h.z, h.until]);
+  }
+
+  restoreHotZones(raw: unknown): void {
+    this.hotZones = [];
+    if (!Array.isArray(raw)) return;
+    for (let i = 0; i < raw.length; i++) {
+      const row: unknown = raw[i];
+      if (!isFiniteRow(row, 4)) continue;
+      this.hotZones.push({ team: row[0], x: row[1], z: row[2], until: row[3] });
     }
   }
 
@@ -400,6 +489,8 @@ export class TowRigAutomation {
         KIND_CODES.indexOf(e.targetKind),
         e.targetId ?? -1,
         (e.manual ? 1 : 0) | (e.manualJob ? 2 : 0),
+        e.retreatUntil,
+        e.lastHp,
       ]);
     }
     return rows;
@@ -418,6 +509,8 @@ export class TowRigAutomation {
       const flags = Number(row[4]) || 0;
       e.manual = (flags & 1) !== 0;
       e.manualJob = (flags & 2) !== 0;
+      e.retreatUntil = finiteOr(row[5], -1e9);
+      e.lastHp = finiteOr(row[6], -1);
       next.set(e.rigId, e);
     }
     this.entries = next;
@@ -472,6 +565,115 @@ export class TowRigAutomation {
       }
     }
     return pruned;
+  }
+
+  private pruneHotZones(now: number): boolean {
+    const before = this.hotZones.length;
+    this.hotZones = this.hotZones.filter((h) => now < h.until);
+    return this.hotZones.length !== before;
+  }
+
+  /** A rig on `team` was hit at (x, z): its teammates keep out of there for a while. */
+  private addHotZone(team: number, x: number, z: number, now: number): void {
+    const until = now + TOW_AUTO_HOT_ZONE_S;
+    this.hotZonesChanged = true;
+    let count = 0;
+    let oldest = -1;
+    for (let i = 0; i < this.hotZones.length; i++) {
+      const h = this.hotZones[i];
+      if (h.team !== team) continue;
+      if (Math.hypot(h.x - x, h.z - z) <= HOT_ZONE_MERGE) {
+        h.until = until;
+        return;
+      }
+      count++;
+      if (oldest < 0 || h.until < this.hotZones[oldest].until) oldest = i;
+    }
+    if (count >= MAX_HOT_ZONES_PER_TEAM && oldest >= 0) this.hotZones.splice(oldest, 1);
+    this.hotZones.push({ team, x, z, until });
+  }
+
+  /** Compares the rig's hp with the last pass; a drop is a hit, which marks a hot zone for the team. */
+  private noteHits(rig: TowAutoUnit, entry: TowAutoEntry, now: number): boolean {
+    const hit = entry.lastHp >= 0 && rig.hp < entry.lastHp - Math.max(0.5, maxHpOf(rig) * HIT_MIN_SHARE);
+    entry.lastHp = rig.hp;
+    if (hit) this.addHotZone(rig.team, rig.x, rig.z, now);
+    return hit;
+  }
+
+  /** The rig drops what it was doing (a claimed wreck is skipped by the whole team) and heads home. */
+  private startRetreat(rig: TowAutoUnit, entry: TowAutoEntry, view: TeamView, now: number, hit: boolean): void {
+    if (entry.mode === 'fetch' && entry.targetKind && entry.targetId != null) {
+      this.fail(rig.team, entry, towTargetKey(entry.targetKind, entry.targetId), now);
+    } else {
+      this.release(entry);
+    }
+    entry.mode = 'retreat';
+    if (hit) entry.retreatUntil = Math.max(entry.retreatUntil, now + TOW_AUTO_RETREAT_S);
+    entry.issuedAt = -1e9;
+    this.goHome(rig, entry, view, now);
+  }
+
+  /** Where a rig waits when it is home: a spot on the ring round the base anchor, spread by rig id. */
+  private homeSpot(
+    rig: TowAutoUnit,
+    view: TeamView
+  ): { x: number; z: number; cx: number; cz: number; ring: number } | null {
+    let cx: number;
+    let cz: number;
+    let ring: number;
+    if (view.anchor) {
+      cx = view.anchor.x;
+      cz = view.anchor.z;
+      ring = view.anchor.ring;
+    } else {
+      const drop = this.nearestDropOff(view, rig.x, rig.z);
+      if (!drop) return null;
+      cx = drop.x;
+      cz = drop.z;
+      ring = Math.max(drop.w || 2, drop.h || 2) * TILE_SIZE * 0.5 + GUARD_RING;
+    }
+    const angle = (rig.id % 12) * ((Math.PI * 2) / 12) + 0.6;
+    return { x: cx + Math.cos(angle) * ring, z: cz + Math.sin(angle) * ring, cx, cz, ring };
+  }
+
+  /** A plain move home, so the rig does not stop to trade shots on the way. */
+  private goHome(rig: TowAutoUnit, entry: TowAutoEntry, view: TeamView, now: number): void {
+    const spot = this.homeSpot(rig, view);
+    if (!spot) {
+      // No base left to go to: stop rather than keep the last order, which may be the trip it was hit on.
+      if (!isRigIdle(rig)) this.halt(rig);
+      return;
+    }
+    if (now - entry.issuedAt < TOW_AUTO_REISSUE_S) return;
+    const drift = Math.hypot(entry.goalX - spot.x, entry.goalZ - spot.z);
+    if (Math.hypot(rig.x - spot.cx, rig.z - spot.cz) <= spot.ring + GUARD_SLACK) {
+      // Already home: only cut short a trip back out, such as the job it was hit on.
+      if (!isRigIdle(rig) && drift > GUARD_GOAL_DRIFT) this.issue(rig, entry, spot.x, spot.z, false, now);
+      return;
+    }
+    if (isRigIdle(rig) || rig.state === 'ATTACKING' || rig._engagedTargetId != null || drift > GUARD_GOAL_DRIFT) {
+      this.issue(rig, entry, spot.x, spot.z, false, now);
+    }
+  }
+
+  /** True when the straight line from (x0, z0) to (x1, z1), ends included, crosses danger. */
+  private routeInDanger(view: TeamView, x0: number, z0: number, x1: number, z1: number): boolean {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const steps = Math.max(1, Math.ceil(len / ROUTE_STEP));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      if (this.inDanger(view, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t)) return true;
+    }
+    return false;
+  }
+
+  /** True when (x, z) is within the home leash of one of the team's own buildings. */
+  private nearHome(view: TeamView, x: number, z: number): boolean {
+    for (let i = 0; i < view.home.length; i++) {
+      if (buildingEdgeDist(x, z, view.home[i]) <= TOW_AUTO_HOME_LEASH) return true;
+    }
+    return false;
   }
 
   /** Halts a rig the automation had sent somewhere; the order does not count as the player's. */
@@ -570,7 +772,7 @@ export class TowRigAutomation {
     const sim = this.host.sim!;
     const ally = (t: number): boolean => (sim.isAllyTeam ? sim.isAllyTeam(team, t) : t === team);
     const enemy = (t: number): boolean => (sim.isEnemyTeam ? sim.isEnemyTeam(team, t) : t !== team);
-    const view: TeamView = { team, sight: [], dropOffs: [], danger: [], escorts: [], anchor: null };
+    const view: TeamView = { team, sight: [], home: [], dropOffs: [], danger: [], escorts: [], anchor: null };
     const units = sim.units || [];
     const buildings = sim.buildings || [];
     for (let i = 0; i < units.length; i++) {
@@ -591,7 +793,12 @@ export class TowRigAutomation {
       if (!b || b.hp <= 0 || !ally(b.team)) continue;
       const r = (b.sight || BUILDINGS[b.type]?.sight || 8) * TILE_SIZE;
       view.sight.push(b.x, b.z, r * r);
+      if (b.team === team) view.home.push(b);
       if (b.team === team && (b.buildProgress ?? 1) >= 1 && DROP_OFF_TYPES.has(b.type)) view.dropOffs.push(b);
+    }
+    for (let i = 0; i < this.hotZones.length; i++) {
+      const h = this.hotZones[i];
+      if (h.team === team) view.danger.push(h.x, h.z, TOW_AUTO_HOT_ZONE_RADIUS * TOW_AUTO_HOT_ZONE_RADIUS);
     }
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
@@ -714,6 +921,7 @@ export class TowRigAutomation {
     passDt: number,
     now: number
   ): boolean {
+    const hit = this.noteHits(rig, entry, now);
     if (!isRigAvailable(rig)) {
       // Stunned, garrisoned or carrying a relic: a teammate may take the wreck. No orders go to this rig.
       if (entry.mode === 'fetch') this.release(entry);
@@ -724,6 +932,7 @@ export class TowRigAutomation {
       if (entry.mode !== 'guard') this.releaseAndHalt(rig, entry);
       return false;
     }
+    // A player order is in charge below: it runs on even under fire.
     if (entry.manual) {
       // A rig parked by the player stays while it has friendly armor to weld.
       entry.idleFor = isRigIdle(rig) && !this.hasRepairWork(rig) ? entry.idleFor + passDt : 0;
@@ -737,6 +946,8 @@ export class TowRigAutomation {
         this.releaseAndHalt(rig, entry);
         return false;
       }
+      // Hauling is already the way home; a hit only keeps the rig there afterwards.
+      if (hit) entry.retreatUntil = Math.max(entry.retreatUntil, now + TOW_AUTO_RETREAT_S);
       if (entry.mode !== 'deliver') {
         this.release(entry);
         entry.mode = 'deliver';
@@ -745,13 +956,25 @@ export class TowRigAutomation {
       return false;
     }
     if (entry.mode === 'deliver') this.release(entry);
+    const playerTow = entry.mode === 'fetch' && entry.manualJob;
+    if (!playerTow && (hit || (entry.mode !== 'retreat' && (now < entry.retreatUntil || isLowHealth(rig))))) {
+      this.startRetreat(rig, entry, view, now, hit);
+      return false;
+    }
+    if (entry.mode === 'retreat') {
+      if (now < entry.retreatUntil || isLowHealth(rig)) {
+        this.goHome(rig, entry, view, now);
+        return false;
+      }
+      this.release(entry);
+    }
     if (entry.mode === 'fetch') this.fetch(rig, entry, view, towed, passDt, now);
     return entry.mode === 'guard';
   }
 
   /** Drops a fetch or haul the automation was running and stops the rig where it is. */
   private releaseAndHalt(rig: TowAutoUnit, entry: TowAutoEntry): void {
-    const wasMoving = entry.mode === 'fetch' || entry.mode === 'deliver';
+    const wasMoving = entry.mode === 'fetch' || entry.mode === 'deliver' || entry.mode === 'retreat';
     this.release(entry);
     if (wasMoving) this.halt(rig);
   }
@@ -775,7 +998,7 @@ export class TowRigAutomation {
         this.release(entry);
         return;
       }
-      if (this.inDanger(view, target.x, target.z)) {
+      if (this.routeInDanger(view, rig.x, rig.z, target.x, target.z)) {
         this.fail(rig.team, entry, target.key, now);
         return;
       }
@@ -837,7 +1060,7 @@ export class TowRigAutomation {
     const cands: TowCandidate[] = [];
     const consider = (c: TowCandidate): void => {
       if (claimed.has(c.key) || towed.has(c.key) || this.isFailed(view.team, c.key, now)) return;
-      if (!this.canSee(view, c.x, c.z) || this.inDanger(view, c.x, c.z)) return;
+      if (!this.canSee(view, c.x, c.z) || !this.nearHome(view, c.x, c.z) || this.inDanger(view, c.x, c.z)) return;
       cands.push(c);
     };
     const wrecks = sim.wreckage || [];
@@ -859,6 +1082,7 @@ export class TowRigAutomation {
       const rig = free[r];
       for (let c = 0; c < cands.length; c++) {
         const cand = cands[c];
+        if (this.routeInDanger(view, rig.x, rig.z, cand.x, cand.z)) continue;
         pairs.push({ d: Math.hypot(cand.x - rig.x, cand.z - rig.z), r, c });
       }
     }
@@ -888,14 +1112,16 @@ export class TowRigAutomation {
   private guard(rigs: TowAutoUnit[], view: TeamView, now: number): void {
     if (rigs.length === 0) return;
     const sorted = rigs.slice().sort((a, b) => a.id - b.id);
+    // Harvesters out where the team has been shot at, or under visible guns, are left to themselves.
+    const escorts = view.escorts.filter((e) => !this.inDanger(view, e.x, e.z));
     for (let i = 0; i < sorted.length; i++) {
       const rig = sorted[i];
       const entry = this.entries.get(rig.id)!;
       let cx: number;
       let cz: number;
       let ring: number;
-      if (view.escorts.length > 0) {
-        const escort = view.escorts[i % view.escorts.length];
+      if (escorts.length > 0) {
+        const escort = escorts[i % escorts.length];
         cx = escort.x;
         cz = escort.z;
         ring = GUARD_RING;

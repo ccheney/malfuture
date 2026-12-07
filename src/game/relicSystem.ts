@@ -1057,7 +1057,13 @@ export class RelicSystem {
       this.ascendance.alliance = soleAlliance;
       this.ascendance.team = firstTeam;
       this.ascendance.timeLeft = Math.max(0, this.ascendance.duration - dt);
-      sim.pushAlert?.('relic', 'RELIC ASCENDANCE COUNTDOWN INITIATED!', WORLD_SIZE * 0.5, WORLD_SIZE * 0.5, firstTeam);
+      sim.pushAlert?.(
+        'relic_ascendance',
+        'RELIC ASCENDANCE COUNTDOWN INITIATED!',
+        WORLD_SIZE * 0.5,
+        WORLD_SIZE * 0.5,
+        firstTeam
+      );
       this._emitAudio('relic_alert', { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5, team: firstTeam, ascendance: true });
     } else {
       this.ascendance.timeLeft = Math.max(0, this.ascendance.timeLeft - dt);

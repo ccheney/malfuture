@@ -183,10 +183,19 @@ export const BASE_STORAGE = 2000;
 export const BASE_ALLOY_STORAGE = 1000;
 export const BUILD_RADIUS_TILES = 22;
 export const SALVAGE_INFLUENCE_RADIUS = 10;
-export const BASE_ALLOY_TRICKLE = 0.25;
+export const BASE_ALLOY_TRICKLE = 0.5;
 export const SALVAGE_RELAY_RATE = 2.4;
 export const SALVAGE_RELAY_VTX_RATE = 8.0;
 export const SALVAGE_SMELTER_RATE = 0;
+/**
+ * Alloy Smelters smelt overflow Vitrix: while a team's VTX sits at or above this fraction of its VTX
+ * storage, each finished, powered smelter turns VTX into Alloy, never taking VTX below the line.
+ */
+export const SMELTER_VTX_RESERVE_FRAC = 0.9;
+/** Alloy per second one smelter produces from overflow VTX (halved on low power). */
+export const SMELTER_ALLOY_PER_SEC = 1.0;
+/** VTX consumed per Alloy smelted. */
+export const SMELTER_VTX_PER_ALLOY = 4;
 
 export const YARD_TIERS: Record<number, YardTierSpec> = {
   1: { tier: 1, name: 'Command Outpost', popCap: 32, cost: 0, alloyCost: 0, time: 0, hpBonus: 0, powerBonus: 0 },
@@ -212,6 +221,13 @@ export const YARD_TIERS: Record<number, YardTierSpec> = {
     powerBonus: 75,
   },
 };
+
+/**
+ * Share of small-arms damage (tracer weapons: K-9 Strikers, scouts, gunships, crane rigs) that
+ * reaches a structure other than a wall; walls have their own armor in `damageBuilding`. Light
+ * raiders harass a base instead of levelling it in seconds; heavy and siege weapons hit in full.
+ */
+export const STRUCTURE_SMALL_ARMS_MULT = 0.4;
 
 export const REPAIR_CONFIG = {
   combatDelay: 4.0,
@@ -472,7 +488,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 0,
     alloyCost: 0,
     buildTime: 0,
-    hp: 1800,
+    hp: 2250,
     power: 40,
     sight: 11,
     influenceRadius: 22,
@@ -480,7 +496,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     alloyStorage: 600,
     prereq: [],
     buildable: false,
-    desc: 'Core command hub. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.25 Alloy/s orbital drop-tether, and projects a 22-tile base influence zone. Upgradeable to Tier 4 for higher pop cap; pack into an MCV [U] to relocate.',
+    desc: 'Core command hub. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.5 Alloy/s orbital drop-tether, and projects a 22-tile base influence zone. Upgradeable to Tier 4 for higher pop cap; pack into an MCV [U] to relocate.',
   },
   power: {
     id: 'power',
@@ -493,7 +509,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 550,
     alloyCost: 0,
     buildTime: 7,
-    hp: 650,
+    hp: 810,
     power: 100,
     sight: 7,
     influenceRadius: 13,
@@ -513,7 +529,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 2000,
     alloyCost: 0,
     buildTime: 18,
-    hp: 1100,
+    hp: 1375,
     power: -35,
     sight: 9,
     influenceRadius: 13,
@@ -535,7 +551,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 450,
     alloyCost: 0,
     buildTime: 8,
-    hp: 500,
+    hp: 625,
     power: -10,
     sight: 6,
     influenceRadius: 10,
@@ -556,7 +572,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 1050,
     alloyCost: 0,
     buildTime: 13,
-    hp: 800,
+    hp: 1000,
     power: -20,
     sight: 8,
     influenceRadius: 12,
@@ -566,7 +582,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     buildable: true,
     alloyRate: 0,
     spawnsSalvager: true,
-    desc: 'Alloy processing plant & Salvage Crawler drop-off (+300 Alloy cap). Includes 1 free Salvage Crawler to harvest scrap fields and wreckage.',
+    desc: 'Alloy processing plant & Salvage Crawler drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Salvage Crawler to harvest scrap fields and wreckage.',
   },
   alloysilo: {
     id: 'alloysilo',
@@ -580,7 +596,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 500,
     alloyCost: 0,
     buildTime: 9,
-    hp: 700,
+    hp: 875,
     power: -10,
     sight: 6,
     influenceRadius: 10,
@@ -601,7 +617,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 900,
     alloyCost: 0,
     buildTime: 9,
-    hp: 800,
+    hp: 1000,
     power: -20,
     sight: 8,
     influenceRadius: 13,
@@ -703,7 +719,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 580,
     alloyCost: 120,
     buildTime: 9.0,
-    hp: 1050,
+    hp: 1310,
     power: -15,
     sight: 10,
     influenceRadius: 10,
@@ -734,7 +750,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 2200,
     alloyCost: 360,
     buildTime: 20,
-    hp: 1250,
+    hp: 1560,
     power: -40,
     sight: 9,
     influenceRadius: 13,
@@ -755,7 +771,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 1400,
     alloyCost: 340,
     buildTime: 16,
-    hp: 750,
+    hp: 940,
     power: -25,
     sight: 15,
     influenceRadius: 16,
@@ -776,7 +792,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 1100,
     alloyCost: 120,
     buildTime: 18,
-    hp: 1150,
+    hp: 1440,
     power: -45,
     sight: 10,
     influenceRadius: 14,
@@ -798,7 +814,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 1750,
     alloyCost: 580,
     buildTime: 18,
-    hp: 720,
+    hp: 900,
     power: -30,
     sight: 12,
     influenceRadius: 10,
@@ -837,7 +853,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 1650,
     alloyCost: 540,
     buildTime: 17,
-    hp: 680,
+    hp: 850,
     power: -35,
     sight: 13,
     influenceRadius: 10,
@@ -871,7 +887,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 2500,
     alloyCost: 500,
     buildTime: 22,
-    hp: 1050,
+    hp: 1310,
     power: -45,
     sight: 10,
     influenceRadius: 14,
@@ -900,7 +916,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 1350,
     alloyCost: 380,
     buildTime: 14,
-    hp: 620,
+    hp: 775,
     power: -25,
     sight: 12,
     influenceRadius: 10,
@@ -934,7 +950,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 2800,
     alloyCost: 850,
     buildTime: 24,
-    hp: 900,
+    hp: 1125,
     power: -50,
     sight: 12,
     influenceRadius: 16,
@@ -954,7 +970,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 2100,
     alloyCost: 680,
     buildTime: 20,
-    hp: 850,
+    hp: 1060,
     power: -35,
     sight: 10,
     influenceRadius: 13,
@@ -976,7 +992,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 2300,
     alloyCost: 760,
     buildTime: 20,
-    hp: 1150,
+    hp: 1440,
     power: -60,
     sight: 12,
     influenceRadius: 10,
@@ -1006,7 +1022,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     cost: 5800,
     alloyCost: 1850,
     buildTime: 32,
-    hp: 1500,
+    hp: 1875,
     power: -80,
     sight: 12,
     influenceRadius: 16,

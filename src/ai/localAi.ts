@@ -35,6 +35,17 @@ export const AI_COPY_SLOT_LIMITS = Object.freeze({
   debriefSignoff: 90,
 } as const);
 
+/**
+ * Lengths the debrief prompt asks for, well under the schema caps above, so the model finishes its
+ * sentences before the cap can stop it.
+ */
+const DEBRIEF_PROMPT_BUDGETS = Object.freeze({
+  headline: 64,
+  turningPoint: 170,
+  listItem: 100,
+  signoff: 64,
+} as const);
+
 export interface FactionAiPersona {
   name: string;
   callsign: string;
@@ -521,6 +532,51 @@ export function sanitizePlainText(raw: unknown, maxLen = 360): string {
   return text;
 }
 
+/** Text this close to its schema `maxLength` was most likely stopped by the cap, not by the model. */
+const GENERATED_CUT_MARGIN = 3;
+/** A kept sentence must be at least this long; a shorter head is no answer. */
+const MIN_KEPT_SENTENCE = 24;
+const SENTENCE_END_RE = /[.!?…]["'”’)\]]*$/;
+const SENTENCE_BREAK_RE = /[.!?…]["'”’)\]]*(?=\s)/g;
+const DANGLING_END_RE = /[-–—,;:&/]$/;
+
+/**
+ * The schema's `maxLength` makes the model stop mid-word when it writes past the cap ("leading to
+ * strategic dis-"). Text that ends that way is trimmed back to its last full sentence, or comes back
+ * as '' when no sentence is left, so the caller shows deterministic copy instead of a broken line.
+ * Short text that is not near the cap is kept as written, so terse items without a full stop pass.
+ */
+export function finishGeneratedSentence(raw: unknown, maxLen: number): string {
+  const text = sanitizePlainText(raw, 0);
+  if (!text) return '';
+  const nearCap = text.length >= maxLen - GENERATED_CUT_MARGIN;
+  if (!nearCap && !DANGLING_END_RE.test(text)) return text;
+  if (text.length <= maxLen && SENTENCE_END_RE.test(text)) return text;
+  const head = `${text.slice(0, maxLen)} `;
+  let cut = -1;
+  for (const m of head.matchAll(SENTENCE_BREAK_RE)) cut = (m.index ?? 0) + m[0].length;
+  return cut >= MIN_KEPT_SENTENCE ? head.slice(0, cut) : '';
+}
+
+/**
+ * A headline or sign-off has no full stop to repair to: one that reaches its cap or ends on a
+ * dangling joiner was cut, and comes back as '' so the caller uses its deterministic line.
+ */
+export function finishGeneratedLabel(raw: unknown, maxLen: number): string {
+  const text = sanitizePlainText(raw, 0);
+  if (!text || text.length >= maxLen - GENERATED_CUT_MARGIN || DANGLING_END_RE.test(text)) return '';
+  return text;
+}
+
+/** The first sentence that fits `maxLen`, so deterministic copy drops clauses instead of being cut. */
+function firstFitting(candidates: string[], maxLen: number): string {
+  for (const c of candidates) {
+    const text = sanitizePlainText(c, 0);
+    if (text.length <= maxLen) return text;
+  }
+  return sanitizePlainText(candidates[candidates.length - 1], maxLen);
+}
+
 function normalizeFactionId(faction: unknown): FactionId {
   const f = String(faction || '')
     .trim()
@@ -642,7 +698,8 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
   else tacticalGrade = 'D';
 
   const reasonStr = sanitizePlainText(matchSummary.victoryReason || matchSummary.reason || '', 80);
-  const opponentSummary = sanitizePlainText(summarizeOpponents(matchSummary), 110);
+  // Uncut: a summary too long for the line is dropped whole by firstFitting below.
+  const opponentSummary = sanitizePlainText(summarizeOpponents(matchSummary), 0);
   const mapLabel = sanitizePlainText(matchSummary.mapName || '', 40);
   const placeKillCounts = Array.isArray(matchSummary.placeKillCounts)
     ? matchSummary.placeKillCounts
@@ -676,24 +733,21 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
         AI_COPY_SLOT_LIMITS.debriefHeadline
       );
 
-  let turningPoint;
+  // Most detailed first: the opponent and place clauses are dropped, not cut, when the line runs long.
   const vsClause = opponentSummary ? ` against ${opponentSummary}` : '';
-  if (reasonStr) {
-    turningPoint = sanitizePlainText(
-      `${victory ? 'Decisive outcome achieved' : 'Match decided'}${vsClause}${hotspotClause} via ${reasonStr.toLowerCase()} after ${Math.round(mins)} min (${enemiesDestroyed} kills vs ${unitsLost} losses).`,
-      AI_COPY_SLOT_LIMITS.debriefTurningPoint
-    );
-  } else if (victory) {
-    turningPoint = sanitizePlainText(
-      `Sustained combat efficiency${vsClause}${hotspotClause} (${enemiesDestroyed} enemy kills, $${Math.round(creditsHarvested).toLocaleString()} harvested over ${Math.round(mins)} min) overwhelmed hostile production.`,
-      AI_COPY_SLOT_LIMITS.debriefTurningPoint
-    );
-  } else {
-    turningPoint = sanitizePlainText(
-      `Attrition${vsClause}${hotspotClause} tilted against your forces after ${Math.round(mins)} min (${unitsLost} losses vs ${enemiesDestroyed} kills) before late-tier infrastructure stabilized.`,
-      AI_COPY_SLOT_LIMITS.debriefTurningPoint
-    );
-  }
+  const clauseSets = [`${vsClause}${hotspotClause}`, hotspotClause, vsClause, ''];
+  const turningPoint = firstFitting(
+    clauseSets.map((clauses) => {
+      if (reasonStr) {
+        return `${victory ? 'Decisive outcome achieved' : 'Match decided'}${clauses} via ${reasonStr.toLowerCase()} after ${Math.round(mins)} min (${enemiesDestroyed} kills vs ${unitsLost} losses).`;
+      }
+      if (victory) {
+        return `Sustained combat efficiency${clauses} (${enemiesDestroyed} enemy kills, $${Math.round(creditsHarvested).toLocaleString()} harvested over ${Math.round(mins)} min) overwhelmed hostile production.`;
+      }
+      return `Attrition${clauses} tilted against your forces after ${Math.round(mins)} min (${unitsLost} losses vs ${enemiesDestroyed} kills) before late-tier infrastructure stabilized.`;
+    }),
+    AI_COPY_SLOT_LIMITS.debriefTurningPoint
+  );
 
   const strengths = [];
   if (topHotspot && topHotspot.kills >= 2) {
@@ -1697,7 +1751,7 @@ export class LocalAiManager {
         placeLines.length > 0 ? `Fighting by place: ${placeLines.join('; ')}.` : '',
         reasonLabel ? `Victory condition / reason: ${reasonLabel}.` : '',
         opponentSummary ? `Opponents faced: ${opponentSummary}.` : '',
-        `Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, 1-2 sentence turningPoint referencing the outcome, opponents and the places above when given (name no other place), 2-3 strengths, 2 improvements, and a short commanderSignoff.`,
+        `Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, a headline under ${DEBRIEF_PROMPT_BUDGETS.headline} characters, a turningPoint of 1-2 complete sentences under ${DEBRIEF_PROMPT_BUDGETS.turningPoint} characters referencing the outcome, the opponents and at most two of the places above when given (name no other place), 2-3 strengths and 2 improvements of one complete sentence under ${DEBRIEF_PROMPT_BUDGETS.listItem} characters each, and a commanderSignoff under ${DEBRIEF_PROMPT_BUDGETS.signoff} characters.`,
       ]
         .filter(Boolean)
         .join('\n');
@@ -1711,30 +1765,33 @@ export class LocalAiManager {
 
       const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as Record<string, unknown> | null;
       if (parsed && typeof parsed === 'object') {
-        const headline = sanitizePlainText(parsed.headline, AI_COPY_SLOT_LIMITS.debriefHeadline);
+        // A slot the length cap cut short is repaired to a full sentence or replaced by deterministic copy.
+        const headline =
+          finishGeneratedLabel(parsed.headline, AI_COPY_SLOT_LIMITS.debriefHeadline) || fallback.headline;
         const tacticalGrade =
           typeof parsed.tacticalGrade === 'string' && VALID_GRADES.has(parsed.tacticalGrade)
             ? parsed.tacticalGrade
             : fallback.tacticalGrade;
-        const turningPoint = sanitizePlainText(parsed.turningPoint, AI_COPY_SLOT_LIMITS.debriefTurningPoint);
+        const turningPoint =
+          finishGeneratedSentence(parsed.turningPoint, AI_COPY_SLOT_LIMITS.debriefTurningPoint) ||
+          fallback.turningPoint;
         const strengths = Array.isArray(parsed.strengths)
           ? parsed.strengths
-              .map((s: unknown) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.debriefStrength))
+              .map((s: unknown) => finishGeneratedSentence(s, AI_COPY_SLOT_LIMITS.debriefStrength))
               .filter(Boolean)
               .slice(0, 3)
           : [];
         const improvements = Array.isArray(parsed.improvements)
           ? parsed.improvements
-              .map((s: unknown) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.debriefImprovement))
+              .map((s: unknown) => finishGeneratedSentence(s, AI_COPY_SLOT_LIMITS.debriefImprovement))
               .filter(Boolean)
               .slice(0, 3)
           : [];
-        const commanderSignoff = sanitizePlainText(
-          parsed.commanderSignoff || persona.signoff,
-          AI_COPY_SLOT_LIMITS.debriefSignoff
-        );
+        const commanderSignoff =
+          finishGeneratedLabel(parsed.commanderSignoff, AI_COPY_SLOT_LIMITS.debriefSignoff) ||
+          fallback.commanderSignoff;
 
-        if (headline && turningPoint && strengths.length > 0 && improvements.length > 0) {
+        if (strengths.length > 0 && improvements.length > 0) {
           return {
             headline,
             tacticalGrade,

@@ -3252,3 +3252,29 @@ test('Issue #223: InputController pointercancel/Escape wall abort, KeyZ non-comb
     restore();
   }
 });
+
+test('black market: BUY 100 spends the shown price and really buys 100 Alloy', async () => {
+  const { HudV2 } = await import('../src/ui/hudV2.js');
+  const trades: Array<[string, number]> = [];
+  const v2 = new HudV2({
+    callbacks: { onTradeMarket: (action: string, amount: number) => trades.push([action, amount]) },
+  });
+  v2._buyHundredAlloy();
+  assert.equal(trades.length, 0, 'no trade before the HUD has read a price');
+
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
+  sim.step(1 / 20); // the exchange refreshes its price every tick
+  const team = sim.teams[0];
+  team.credits = 3000;
+  team.alloy = 0;
+  const strat = sim.strategy as unknown as { marketPrice: number };
+  v2.marketBarEl = { querySelector: () => null } as unknown as HTMLElement;
+  v2._updateEconomyAndMarket(sim, team, strat, null);
+  v2._buyHundredAlloy();
+  assert.deepEqual(trades, [['buy_alloy', strat.marketPrice]], 'the click spends the shown price');
+
+  assert.ok(sim.executeNetCommand(0, 'tradeMarket', { action: 'buy_alloy', amount: trades[0][1] }));
+  assert.ok(Math.abs(team.alloy - 100) < 1, `one click buys 100 Alloy (got ${team.alloy})`);
+  assert.equal(team.credits, 3000 - trades[0][1]);
+  v2.dispose();
+});

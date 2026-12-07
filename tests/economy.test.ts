@@ -15,6 +15,9 @@ import {
   SALVAGE_RELAY_VTX_RATE,
   SALVAGE_SMELTER_RATE,
   BASE_ALLOY_TRICKLE,
+  SMELTER_ALLOY_PER_SEC,
+  SMELTER_VTX_PER_ALLOY,
+  SMELTER_VTX_RESERVE_FRAC,
   YARD_TIERS,
   MAP_CATALOG,
   SALVAGE_INFLUENCE_RADIUS,
@@ -1576,7 +1579,7 @@ test('Finite AoE4 Crystal Veins & Seep Node depletion: reserve exhausts with zer
 // 98. Active Salvage Harvesting Economy (Zero Passive Smelter, Salvage Crawler Cycle & Exhaustion)
 test('Active Salvage Economy: SALVAGE_SMELTER_RATE === 0, Smelter spawns Salvage Crawler, gathers scrapFields & deposits Alloy', () => {
   assert.equal(SALVAGE_SMELTER_RATE, 0, 'SALVAGE_SMELTER_RATE must be 0');
-  assert.equal(BASE_ALLOY_TRICKLE, 0.25, 'BASE_ALLOY_TRICKLE must be 0.25');
+  assert.equal(BASE_ALLOY_TRICKLE, 0.5, 'BASE_ALLOY_TRICKLE must be 0.5');
 
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
   assert.ok(
@@ -1589,7 +1592,10 @@ test('Active Salvage Economy: SALVAGE_SMELTER_RATE === 0, Smelter spawns Salvage
   const smelter = placeNearAnchor(sim, 0, 'extractor', sp0);
   assert.ok(smelter, 'Expected Alloy Smelter placement near spawn');
   sim.step(SIM_DT);
-  assert.ok(Math.abs(sim.teams[0].alloyIncome - BASE_ALLOY_TRICKLE) < 0.01, 'Smelter adds 0 passive Alloy income');
+  assert.ok(
+    Math.abs(sim.teams[0].alloyIncome - BASE_ALLOY_TRICKLE) < 0.01,
+    'Smelter adds no Alloy income while VTX storage has room'
+  );
 
   const salvager = sim.units.find((u) => u.team === 0 && u.type === 'salvager');
   assert.ok(salvager, 'Completed Alloy Smelter must spawn a free Salvage Crawler');
@@ -1637,7 +1643,8 @@ test('Active Salvage Economy: SALVAGE_SMELTER_RATE === 0, Smelter spawns Salvage
     if (salvager.state === SALVAGER_STATE.GATHER_SCRAP || salvager.cargo > 0) sawGathering = true;
     if (salvager.state === SALVAGER_STATE.RETURN_SMELTER || salvager.state === SALVAGER_STATE.UNLOAD_SCRAP)
       sawReturning = true;
-    if (sim.teams[0].alloy > alloyBefore + 20) {
+    // Discount the yard trickle so only a Salvager deposit counts.
+    if (sim.teams[0].alloy - BASE_ALLOY_TRICKLE * (i + 1) * SIM_DT > alloyBefore + 20) {
       deposited = true;
       break;
     }
@@ -1964,4 +1971,59 @@ test('Phase 2b (#56): Substations capture independently by unique ID and grant +
   assert.equal(wm.getTeamPowerBonus(0), 60, 'Single substation grants +60 power');
   assert.equal(wm.getTeamPowerBonus(1), 60, 'Second substation grants +60 power to opponent');
   assert.equal(sim.teams[0].powerProduced, powerBefore0 + 60, 'Recalculated economy applies +60 substation power');
+});
+
+test('Alloy Smelter smelts overflow VTX into Alloy, never below the reserve line and never past Alloy storage', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
+  const sp0 = sim.map.spawns[0];
+  assert.ok(placeNearAnchor(sim, 0, 'power', sp0), 'Expected power plant placement near spawn');
+  const smelter = placeNearAnchor(sim, 0, 'extractor', sp0);
+  assert.ok(smelter, 'Expected Alloy Smelter placement near spawn');
+  for (const u of sim.units) if (u.team === 0 && (u.type === 'salvager' || u.type === 'harvester')) u.hp = 0;
+  sim.step(SIM_DT);
+  const ts = sim.teams[0];
+  const reserve = ts.storageCap * SMELTER_VTX_RESERVE_FRAC;
+
+  // Below the line: nothing is smelted.
+  ts.credits = reserve - 50;
+  ts.alloy = 0;
+  sim.step(SIM_DT);
+  assert.equal(ts.credits, reserve - 50, 'VTX below the reserve line is never smelted');
+  assert.equal(ts.lowPower, false, 'The test base has power');
+  // The yard trickle, after this faction's yield multiplier.
+  const trickle = ts.alloyIncome;
+  assert.ok(
+    trickle >= BASE_ALLOY_TRICKLE - 0.01 && trickle < BASE_ALLOY_TRICKLE * 1.5,
+    `Only the yard trickle (${trickle})`
+  );
+
+  // Full VTX storage: one smelter makes SMELTER_ALLOY_PER_SEC on top of the trickle, at 4 VTX per Alloy.
+  ts.credits = ts.storageCap;
+  ts.alloy = 0;
+  const steps = Math.round(5 / SIM_DT);
+  for (let i = 0; i < steps; i++) sim.step(SIM_DT);
+  const smelted = ts.alloy - trickle * steps * SIM_DT;
+  assert.ok(Math.abs(smelted - SMELTER_ALLOY_PER_SEC * 5) < 0.05, `5 s of smelting yields ~5 Alloy (got ${smelted})`);
+  assert.ok(
+    Math.abs(ts.storageCap - ts.credits - smelted * SMELTER_VTX_PER_ALLOY) < 0.5,
+    'Smelting costs SMELTER_VTX_PER_ALLOY VTX per Alloy'
+  );
+  assert.ok(Math.abs(ts.alloyIncome - trickle - SMELTER_ALLOY_PER_SEC) < 0.01, 'Alloy income shows the smelting');
+
+  // Just above the line: smelting stops at the line.
+  ts.credits = reserve + 2;
+  for (let i = 0; i < 40; i++) sim.step(SIM_DT);
+  assert.ok(Math.abs(ts.credits - reserve) < 1e-6, `Smelting stops at the reserve line (${ts.credits} vs ${reserve})`);
+
+  // Full Alloy storage: VTX is kept.
+  ts.credits = ts.storageCap;
+  ts.alloy = ts.alloyStorageCap;
+  sim.step(SIM_DT);
+  assert.equal(ts.credits, ts.storageCap, 'No VTX is smelted into full Alloy storage');
+
+  // An unpowered smelter does nothing.
+  smelter.poweredOff = true;
+  ts.alloy = 0;
+  sim.step(SIM_DT);
+  assert.equal(ts.credits, ts.storageCap, 'A powered-off smelter does not smelt');
 });

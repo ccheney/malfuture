@@ -7,6 +7,7 @@ import { VETERANCY } from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
 import type { WeaponDef } from '../types.js';
 import type { SimBuildingState, SimProjectile, SimTarget, SimUnitState, Simulation } from '../simulation.js';
+import { combatCueTeam } from './combatCues.js';
 import {
   ensureUnitSpatialGrid,
   forEachRadiusTile,
@@ -183,6 +184,8 @@ export const weaponsAndProjectilesMethods = {
         kind: 'weapon',
         weaponType: weapon.projectile,
         faction: this._getTeamFactionId(attacker.team),
+        team: attacker.team,
+        victimTeam: combatCueTeam(target),
         wx: mx,
         wz: mz,
       });
@@ -431,6 +434,8 @@ export const weaponsAndProjectilesMethods = {
       this._emitAudioEvent({
         kind: 'drone_launch',
         faction: this._getTeamFactionId(attacker.team),
+        team: attacker.team,
+        victimTeam: combatCueTeam(target),
         wx: mx,
         wz: mz,
       });
@@ -680,12 +685,21 @@ export const weaponsAndProjectilesMethods = {
       maxLife: isExplosion ? 0.5 : 0.25,
     });
     if (isExplosion) {
-      this.pushAudioEvent('explosion', { x: p.tx, z: p.tz, radius: fxRadius, big: p.type === 'mortar' });
+      this.pushAudioEvent('explosion', {
+        x: p.tx,
+        z: p.tz,
+        radius: fxRadius,
+        big: p.type === 'mortar',
+        team: p.team,
+        victimTeam: combatCueTeam(target),
+      });
       this._emitAudioEvent({
         kind: 'explosion',
         blastKind: fxProfile || 'heavy_armor',
         size: p.type === 'mortar' ? 'large' : 'small',
         faction: this._getTeamFactionId(p.team),
+        team: p.team,
+        victimTeam: combatCueTeam(target),
         wx: p.tx,
         wz: p.tz,
       });

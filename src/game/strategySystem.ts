@@ -27,7 +27,16 @@ import type {
   UnitState,
 } from './types.js';
 import { TowRigAutomation } from './towRigAutomation.js';
-import type { TowAutoEntry, TowAutoFailRow, TowAutoNetRow, TowAutoSim, TowAutoTargetKind } from './towRigAutomation.js';
+import type {
+  TowAutoEntry,
+  TowAutoFailRow,
+  TowAutoHotRow,
+  TowAutoNetRow,
+  TowAutoSim,
+  TowAutoTargetKind,
+} from './towRigAutomation.js';
+import { UgvPatrolAutomation } from './ugvPatrolAutomation.js';
+import type { UgvPatrolEntry, UgvPatrolNetRow, UgvPatrolSim } from './ugvPatrolAutomation.js';
 import { emitWorldPopup, getGroundY, isTeamAlly } from './worldSystemHelpers.js';
 
 export interface StrategyAdjacencyResult {
@@ -319,6 +328,8 @@ export interface StrategySerializedState {
   activeTows?: TowEntry[];
   towAuto?: TowAutoEntry[];
   towAutoFailed?: TowAutoFailRow[];
+  towAutoHot?: TowAutoHotRow[];
+  ugvPatrol?: UgvPatrolEntry[];
   lockdowns?: Record<string, LockdownState>;
   sabotages?: Record<string, SabotageState>;
   sapperCooldowns?: Record<string, number>;
@@ -347,6 +358,8 @@ export interface StrategyNetData {
   activeTows?: Array<[number, number, TowTargetKind, number, number, number]>;
   towAuto?: TowAutoNetRow[];
   towAutoFailed?: TowAutoFailRow[];
+  towAutoHot?: TowAutoHotRow[];
+  ugvPatrol?: UgvPatrolNetRow[];
 }
 
 export const ADJACENCY_MAX_GAP_TILES = 2.1;
@@ -739,6 +752,8 @@ export class StrategySystem {
   activeTows: TowEntry[];
   /** Human teams' tow rigs fetching wrecks and guarding harvesters on their own. */
   towAuto: TowRigAutomation;
+  /** Human teams' UGVs patrolling the base on their own. */
+  ugvPatrol: UgvPatrolAutomation;
   lockdowns: Record<string, LockdownState>;
   sabotages: Record<string, SabotageState>;
   sapperCooldowns: Record<string, number>;
@@ -782,6 +797,12 @@ export class StrategySystem {
         return self.activeTows;
       },
       towTarget: (rig, target) => self.towTarget(rig as unknown as StrategyUnitLike, target),
+      markNetDirty: () => self.markNetDirty(),
+    });
+    this.ugvPatrol = new UgvPatrolAutomation({
+      get sim() {
+        return self.sim as unknown as UgvPatrolSim | null;
+      },
       markNetDirty: () => self.markNetDirty(),
     });
     this.lockdowns = {}; // buildingId -> { team, timer, cooldown }
@@ -1639,6 +1660,12 @@ export class StrategySystem {
   /** A player order reached these units; tow rigs among them leave auto-salvage until they sit idle. */
   noteManualTowOrder(unitIds: number | readonly number[]): void {
     this.towAuto.noteManualOrder(unitIds);
+    this.ugvPatrol.noteManualOrder(unitIds);
+  }
+
+  /** A new unit set off for its factory's rally point; a UGV sent inside the base keeps patrolling. */
+  noteRallyOrder(unitId: number): void {
+    this.ugvPatrol.noteRallyOrder(unitId);
   }
 
   /** Sends a rig after a wreck, hulk or stunned enemy beyond tow range; false for AI teams or a bad target. */
@@ -2475,6 +2502,7 @@ export class StrategySystem {
     this._syncShieldDomes(dt);
     this.towAuto.update(dt);
     this._updateTows(dt);
+    this.ugvPatrol.update(dt);
     this._updateWonders(dt);
     this._checkBounties();
   }
@@ -2529,6 +2557,8 @@ export class StrategySystem {
       activeTows: this.activeTows.map((t) => ({ ...t })),
       towAuto: this.towAuto.serialize(),
       towAutoFailed: this.towAuto.serializeFailed(),
+      towAutoHot: this.towAuto.serializeHotZones(),
+      ugvPatrol: this.ugvPatrol.serialize(),
       lockdowns: JSON.parse(JSON.stringify(this.lockdowns)) as Record<string, LockdownState>,
       sabotages: JSON.parse(JSON.stringify(this.sabotages)) as Record<string, SabotageState>,
       sapperCooldowns: { ...this.sapperCooldowns },
@@ -2564,6 +2594,8 @@ export class StrategySystem {
     this.activeTows = Array.isArray(s.activeTows) ? s.activeTows.map((t) => ({ ...t })) : [];
     this.towAuto.restore(s.towAuto);
     this.towAuto.restoreFailed(s.towAutoFailed);
+    this.towAuto.restoreHotZones(s.towAutoHot);
+    this.ugvPatrol.restore(s.ugvPatrol);
     this.lockdowns = s.lockdowns ? (JSON.parse(JSON.stringify(s.lockdowns)) as Record<string, LockdownState>) : {};
     this.sabotages = s.sabotages ? (JSON.parse(JSON.stringify(s.sabotages)) as Record<string, SabotageState>) : {};
     this.sapperCooldowns = { ...(s.sapperCooldowns || {}) };
@@ -2703,6 +2735,8 @@ export class StrategySystem {
       activeTows: this.activeTows.map((t) => [t.rigId, t.team, t.targetKind, t.targetId, r1(t.x), r1(t.z)]),
       towAuto: this.towAuto.packNet(),
       towAutoFailed: this.towAuto.serializeFailed(),
+      towAutoHot: this.towAuto.serializeHotZones(),
+      ugvPatrol: this.ugvPatrol.packNet(),
     };
   }
 
@@ -2846,6 +2880,8 @@ export class StrategySystem {
     }
     if (Array.isArray(d.towAuto)) this.towAuto.applyNet(d.towAuto);
     if (Array.isArray(d.towAutoFailed)) this.towAuto.restoreFailed(d.towAutoFailed);
+    if (Array.isArray(d.towAutoHot)) this.towAuto.restoreHotZones(d.towAutoHot);
+    if (Array.isArray(d.ugvPatrol)) this.ugvPatrol.applyNet(d.ugvPatrol);
     this._syncEntityMirrorFields();
     this._netVer++;
     return true;
