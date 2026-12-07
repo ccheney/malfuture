@@ -121,7 +121,12 @@ test('api/signal enforces Origin, Fetch Metadata, header, roomCode, peerId, and 
   const hijackRes = await invokeSignal(handler, { action: 'host', roomCode, peerId: generatePeerId(), maxPeers: 6 });
   assert.equal(hijackRes.status, 409, 'Room hijacking without hostSecret blocked');
 
-  // 5. Audio/Video SDPs rejected; DataChannel-only SDP accepted
+  // 5. Audio/Video SDPs rejected; DataChannel-only SDP accepted & preserves RFC 4566 trailing \r\n
+  const validSdpCheck = validateDataChannelSdp(VALID_DC_SDP);
+  assert.equal(validSdpCheck.ok, true);
+  if (validSdpCheck.ok) {
+    assert.equal(validSdpCheck.sdp.endsWith('\r\n'), true, 'Chrome WebRTC requires trailing CRLF on SDP');
+  }
   const videoSdp = `${VALID_DC_SDP}\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n`;
   assert.equal(validateDataChannelSdp(videoSdp).ok, false);
   const badOffer = await invokeSignal(handler, {

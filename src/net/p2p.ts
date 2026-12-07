@@ -2630,9 +2630,10 @@ export class P2PRoom {
     if (epoch !== this._sessionEpoch || this.role !== 'host' || !this._signalHostSecret) return;
     const remotePeerId = String(incoming?.peerId || '');
     const offerId = String(incoming?.offerId || '');
-    const remoteSdp = String(incoming?.sdp || '');
-    if (!remotePeerId || !offerId || !remoteSdp || remotePeerId === this.localPeerId) return;
+    const rawSdp = String(incoming?.sdp || '').trim();
+    if (!remotePeerId || !offerId || !rawSdp || remotePeerId === this.localPeerId) return;
     if (!this._prepareHostSeatForPeer(remotePeerId)) return;
+    const remoteSdp = `${rawSdp.replace(/\r?\n/g, '\r\n')}\r\n`;
 
     const localSdp = await this._answerRemoteOffer(
       remotePeerId,
@@ -2745,7 +2746,8 @@ export class P2PRoom {
 
     const ansObj = res?.answer as { type?: string; sdp?: string } | null;
     const hostPeerId = typeof res?.hostPeerId === 'string' ? res.hostPeerId : '';
-    if (res?.ok && ansObj?.sdp && hostPeerId) {
+    const ansSdp = ansObj?.sdp ? `${ansObj.sdp.trim().replace(/\r?\n/g, '\r\n')}\r\n` : '';
+    if (res?.ok && ansSdp && hostPeerId) {
       this._signalGuestOffer = null;
       this.hostPeerId = hostPeerId;
       const nowMs = Date.now();
@@ -2758,11 +2760,11 @@ export class P2PRoom {
         offerCreatedAt: pending.createdAt,
         handshakeStartedAt: nowMs,
         localSdp: pending.pc.localDescription?.sdp || '',
-        remoteSdp: ansObj.sdp,
+        remoteSdp: ansSdp,
       });
       this._attachDataChannel(peer, pending.dc);
       try {
-        await pending.pc.setRemoteDescription({ type: 'answer', sdp: ansObj.sdp });
+        await pending.pc.setRemoteDescription({ type: 'answer', sdp: ansSdp });
       } catch {
         this._removePeer(hostPeerId, 'signal_answer_failed');
       }

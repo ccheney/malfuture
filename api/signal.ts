@@ -138,21 +138,23 @@ function hashClientIp(req: IncomingMessage): string {
  */
 export function validateDataChannelSdp(raw: unknown): { ok: true; sdp: string } | { ok: false; error: string } {
   if (typeof raw !== 'string') return { ok: false, error: 'Missing SDP string' };
-  const sdp = raw.trim();
-  if (sdp.length < 40) return { ok: false, error: 'SDP too short' };
-  if (Buffer.byteLength(sdp, 'utf8') > SIGNAL_MAX_SDP_BYTES) {
+  const trimmed = raw.trim();
+  if (trimmed.length < 40) return { ok: false, error: 'SDP too short' };
+  if (Buffer.byteLength(trimmed, 'utf8') > SIGNAL_MAX_SDP_BYTES) {
     return { ok: false, error: `SDP exceeds ${SIGNAL_MAX_SDP_BYTES} byte limit` };
   }
-  if (!sdp.startsWith('v=0')) return { ok: false, error: 'Invalid SDP header' };
-  if (/(^|\r?\n)m=(audio|video)\b/i.test(sdp)) {
+  if (!trimmed.startsWith('v=0')) return { ok: false, error: 'Invalid SDP header' };
+  if (/(^|\r?\n)m=(audio|video)\b/i.test(trimmed)) {
     return { ok: false, error: 'Audio/video media SDPs are prohibited; DataChannel only' };
   }
-  if (!/(^|\r?\n)m=application\b/i.test(sdp)) {
+  if (!/(^|\r?\n)m=application\b/i.test(trimmed)) {
     return { ok: false, error: 'SDP must declare a WebRTC DataChannel (m=application)' };
   }
-  if (!/(^|\r?\n)a=ice-ufrag:/i.test(sdp) || !/(^|\r?\n)a=fingerprint:/i.test(sdp)) {
+  if (!/(^|\r?\n)a=ice-ufrag:/i.test(trimmed) || !/(^|\r?\n)a=fingerprint:/i.test(trimmed)) {
     return { ok: false, error: 'SDP missing ICE/DTLS attributes' };
   }
+  // Chrome WebRTC (RFC 4566) strictly requires CRLF line endings including a trailing \r\n.
+  const sdp = `${trimmed.replace(/\r?\n/g, '\r\n')}\r\n`;
   return { ok: true, sdp };
 }
 

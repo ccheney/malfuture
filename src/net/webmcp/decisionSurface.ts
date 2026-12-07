@@ -18,15 +18,24 @@ import { BUILDINGS, RESEARCH, UNITS } from '../../game/config.js';
 import type { WebMcpSimLike, WebMcpToolDefinitionLike } from '../webmcp.js';
 import { findValidBuildingPlacements, inspectGeoVentReach } from './placementHelpers.js';
 import {
+  buildCalldownsStatus,
   buildFactionProfile,
+  buildIncomingStrikes,
+  buildPublicBounties,
   buildRecentEventsDigest,
   buildRichUnitGroupStatus,
   buildRivalStandings,
   buildTechProgression,
   buildVictoryCountdowns,
+  computeBaseCrystalReserve,
   computeExplorationSummary,
   formatActivePlan,
+  pickBestPowerClusterTarget,
+  resolveSectorForPos,
+  type CalldownsStatus,
   type DecisionHistoryEntry,
+  type IncomingStrikeEntry,
+  type PublicBountyEntry,
   type StrategicPlanState,
   type VictoryCountdownEntry,
 } from './strategicContext.js';
@@ -55,6 +64,9 @@ const FAST_UNIT_TYPES = new Set(['scout', 'gunship', 'flamer', 'swarmer']);
 const HEAVY_UNIT_TYPES = new Set(['tank', 'railgun', 'siege', 'empwalker', 'rocket', 'purge']);
 const WORKER_OR_AUTO_TYPES = new Set(['harvester', 'salvager', 'mcv', 'towrig']);
 const UGV_PATROL_TYPES = new Set(['droid', 'rocket', 'purge']);
+const GARRISONABLE_INFANTRY_TYPES = new Set(['droid', 'rocket', 'sapper']);
+const HIGH_VALUE_ENEMY_BUILDINGS = ['wonder', 'superweapon', 'yard', 'power', 'geotap'] as const;
+const SHEDDABLE_POWER_BUILDINGS = ['radar', 'launchpad', 'tech', 'helipad', 'factory', 'droidbay'] as const;
 const SPATIALLY_GATED_BUILDINGS = new Set(['geotap', 'wall', 'wallgate', 'wallturret', 'relay_pylon']);
 
 function round1(n: number): number {
@@ -192,6 +204,14 @@ export function buildDecisionOptions(params: {
   ) as Array<Record<string, unknown>>;
   const relics = (Array.isArray(objectives.relics) ? objectives.relics : []) as Array<Record<string, unknown>>;
   const groundCores = relics.filter((r) => r.state === 'ground');
+  const enemyCarriedCore = relics.find(
+    (r) => r.state === 'carried' && typeof r.ownerTeam === 'number' && r.ownerTeam !== localTeam
+  );
+  const garrisons = (Array.isArray(objectives.garrisons) ? objectives.garrisons : []) as Array<Record<string, unknown>>;
+  const openGarrisons = garrisons
+    .filter((g) => (Number(g.owner ?? -1) < 0 || Number(g.owner) === localTeam) && Number(g.occupants ?? 0) < 4)
+    .sort((a, b) => dist2d(a, baseAnchor) - dist2d(b, baseAnchor));
+  const ownOccupiedGarrison = garrisons.find((g) => Number(g.owner) === localTeam && Number(g.occupants ?? 0) > 0);
 
   const stealthParks = (Array.isArray(tacticalMap.stealthParks) ? tacticalMap.stealthParks : []) as Array<
     Record<string, unknown>
@@ -231,6 +251,29 @@ export function buildDecisionOptions(params: {
     : sim
       ? buildVictoryCountdowns(sim, localTeam, snapshot)
       : [];
+  const calldowns: CalldownsStatus | null =
+    snapshot.calldowns && typeof snapshot.calldowns === 'object'
+      ? (snapshot.calldowns as CalldownsStatus)
+      : sim
+        ? buildCalldownsStatus(sim, localTeam)
+        : null;
+  const bounties: PublicBountyEntry[] = Array.isArray(snapshot.bounties)
+    ? (snapshot.bounties as PublicBountyEntry[])
+    : sim
+      ? buildPublicBounties(sim)
+      : [];
+  const incomingStrikes: IncomingStrikeEntry[] = Array.isArray(snapshot.incomingStrikes)
+    ? (snapshot.incomingStrikes as IncomingStrikeEntry[])
+    : sim
+      ? buildIncomingStrikes(sim, localTeam)
+      : [];
+  const ownBaseSector = resolveSectorForPos(baseAnchor.x, baseAnchor.z, worldSize);
+  const homeCrystalReserve = sim ? computeBaseCrystalReserve(sim, baseAnchor) : null;
+  const expansionYard = completedYards.length >= 2 ? completedYards[1] : null;
+  const expansionAnchor = expansionYard
+    ? { x: Number(expansionYard.x ?? baseAnchor.x), z: Number(expansionYard.z ?? baseAnchor.z) }
+    : null;
+  const expansionCrystalReserve = sim && expansionAnchor ? computeBaseCrystalReserve(sim, expansionAnchor) : null;
   const canEventuallyPlaceBuildings = hasYard || mcvs.length > 0;
   const groupStatus = buildRichUnitGroupStatus(ownUnits, unitGroups, enemyUnits);
   const formattedPlan = formatActivePlan(activePlan, {
@@ -262,6 +305,8 @@ export function buildDecisionOptions(params: {
     timeSec,
     faction: factionId,
     ...(victoryCountdowns.length > 0 ? { victoryCountdowns } : {}),
+    ...(calldowns ? { calldowns } : {}),
+    ...(bounties.length > 0 ? { bounties } : {}),
     ...(factionProfile ? { factionProfile } : {}),
     activePlan: formattedPlan,
     ...(recentDecisionLines.length > 0 ? { recentDecisions: recentDecisionLines } : {}),
@@ -283,7 +328,11 @@ export function buildDecisionOptions(params: {
       queues: queueLengths,
     },
     ownBase: {
+      sector: ownBaseSector,
+      yardCount: completedYards.length,
       yardTier: yardUpgrade?.currentTier ?? Number(yard?.yardTier ?? 1),
+      ...(homeCrystalReserve ? { nearbyCrystalRemaining: homeCrystalReserve.nearbyCrystalRemaining } : {}),
+      ...(expansionCrystalReserve ? { expansionCrystalRemaining: expansionCrystalReserve.nearbyCrystalRemaining } : {}),
       nextYardUpgrade: yardUpgrade?.nextTier
         ? {
             tier: yardUpgrade.nextTier,
@@ -338,10 +387,12 @@ export function buildDecisionOptions(params: {
       groundCores: groundCores.length,
       carryingCoreCount: coreCarriers.length,
       ownSocketedCores: ((objectives.relicStatus || {}) as Record<string, unknown>).ownSocketed ?? 0,
+      ...(openGarrisons.length > 0 ? { openGarrisons: openGarrisons.length } : {}),
     },
     ...(Object.keys(tacticalMap).length > 0 ? { tacticalMap } : {}),
     threats: {
       underAttack: Boolean(underAttack.active),
+      ...(incomingStrikes.length > 0 ? { incomingStrikes } : {}),
       hitBuildings: (underAttack.buildings || []).slice(0, 4).map((b) => ({
         id: b.id,
         type: b.type,
@@ -456,11 +507,30 @@ export function buildDecisionOptions(params: {
           : 'Extends build influence +16 tiles from outer base edge (no out-of-reach GeoVents currently explored).';
       desc = `${reachNote} Supplies +35 power (vs Turbine Plant +100 power for 0 al).`;
     }
+    const useExpansionRefinery =
+      id === 'refinery' &&
+      expansionAnchor &&
+      expansionCrystalReserve &&
+      (!homeCrystalReserve ||
+        expansionCrystalReserve.nearbyCrystalRemaining > homeCrystalReserve.nearbyCrystalRemaining);
     spendCriteria[`build_${id}`] = `Build ${def?.name || id} (${costStr}, ${countStr}): ${desc}`;
     spendActions[`build_${id}`] = {
       tool: 'place_building',
-      args: { type: id, autoPlaceNearBase: true, zone: 'auto' },
+      args: {
+        type: id,
+        autoPlaceNearBase: true,
+        zone: 'auto',
+        ...(useExpansionRefinery ? { near: expansionAnchor } : {}),
+      },
     };
+    if (expansionAnchor && (id === 'turret' || id === 'factory' || id === 'refinery')) {
+      spendCriteria[`build_expansion_${id}`] =
+        `Build ${def?.name || id} at secondary expansion Yard (${round1(expansionAnchor.x)}, ${round1(expansionAnchor.z)}) (${costStr}).`;
+      spendActions[`build_expansion_${id}`] = {
+        tool: 'place_building',
+        args: { type: id, autoPlaceNearBase: true, zone: 'auto', near: expansionAnchor },
+      };
+    }
   }
 
   if (Object.keys(spendCriteria).length > 1) {
@@ -619,11 +689,51 @@ export function buildDecisionOptions(params: {
   }
 
   // Helper to build a neutral tactical order menu for any target selector (a named group or unassigned units)
-  const buildUnitOrderMenu = (selector: string | number[], unitCount: number, qKey: string, label: string) => {
+  const completedRepairBay = ownBuildings.find((b) => !b.constructing && b.type === 'repairbay') || null;
+  const enemyStrikes = incomingStrikes.filter((s) => s.relation === 'enemy');
+  const buildUnitOrderMenu = (
+    selector: string | number[],
+    members: ReadonlyArray<Record<string, unknown>>,
+    qKey: string,
+    label: string
+  ) => {
+    const unitCount = members.length;
     const crit: Record<string, string> = {
       hold: `Keep ${label} on current orders.`,
     };
     const act: Record<string, DecisionActionSpec> = {};
+
+    let hpSum = 0;
+    let maxHpSum = 0;
+    let cx = 0;
+    let cz = 0;
+    let hasGarrisonableInfantry = false;
+    for (const u of members) {
+      hpSum += Number(u.hp ?? 0);
+      maxHpSum += Math.max(1, Number(u.maxHp ?? 100));
+      cx += Number(u.x ?? baseAnchor.x);
+      cz += Number(u.z ?? baseAnchor.z);
+      if (GARRISONABLE_INFANTRY_TYPES.has(String(u.type || ''))) hasGarrisonableInfantry = true;
+    }
+    const avgHpPct = maxHpSum > 0 ? Math.round((hpSum / maxHpSum) * 100) : 100;
+    const centroid = unitCount > 0 ? { x: cx / unitCount, z: cz / unitCount } : baseAnchor;
+
+    for (const strike of enemyStrikes) {
+      const d = dist2d(centroid, strike);
+      if (d <= strike.radius + 18) {
+        const dx = centroid.x - strike.x;
+        const dz = centroid.z - strike.z;
+        const mag = Math.hypot(dx, dz) || 1;
+        const dodgeX = Math.max(16, Math.min(worldSize - 16, round1(strike.x + (dx / mag) * (strike.radius + 22))));
+        const dodgeZ = Math.max(16, Math.min(worldSize - 16, round1(strike.z + (dz / mag) * (strike.radius + 22))));
+        crit.dodge_incoming_strike = `Move ${label} (${unitCount}) out of incoming ${strike.teamName} superweapon blast at (${strike.x}, ${strike.z}) (${strike.remainingSec}s to impact) toward (${dodgeX}, ${dodgeZ}).`;
+        act.dodge_incoming_strike = {
+          tool: 'issue_unit_order',
+          args: { unitIds: selector, order: 'move', x: dodgeX, z: dodgeZ },
+        };
+        break;
+      }
+    }
 
     for (const cd of victoryCountdowns) {
       if (!cd.targetPos) continue;
@@ -677,6 +787,33 @@ export function buildDecisionOptions(params: {
       }
     }
 
+    if (enemyCarriedCore) {
+      crit.intercept_core_carrier = `Intercept enemy Singularity Core carrier (Team ${enemyCarriedCore.ownerTeam}) at (${round1(Number(enemyCarriedCore.x))}, ${round1(Number(enemyCarriedCore.z))}) to force a core drop.`;
+      act.intercept_core_carrier =
+        typeof enemyCarriedCore.carrierId === 'number' &&
+        enemyUnits.some((u) => Number(u.id) === Number(enemyCarriedCore.carrierId))
+          ? {
+              tool: 'issue_unit_order',
+              args: { unitIds: selector, order: 'attackTarget', targetId: enemyCarriedCore.carrierId },
+            }
+          : {
+              tool: 'issue_unit_order',
+              args: { unitIds: selector, order: 'attackMove', x: enemyCarriedCore.x, z: enemyCarriedCore.z },
+            };
+    }
+
+    if (avgHpPct < 65 && (completedRepairBay || dist2d(centroid, baseAnchor) > 24)) {
+      const retreatPt = completedRepairBay
+        ? { x: Number(completedRepairBay.x), z: Number(completedRepairBay.z) }
+        : baseAnchor;
+      const destLabel = completedRepairBay ? `Repair Bay #${completedRepairBay.id}` : 'home base';
+      crit.retreat_to_repair = `Retreat wounded ${label} (avg ${avgHpPct}% HP) back to ${destLabel} at (${round1(retreatPt.x)}, ${round1(retreatPt.z)}) to repair.`;
+      act.retreat_to_repair = {
+        tool: 'issue_unit_order',
+        args: { unitIds: selector, order: 'move', x: retreatPt.x, z: retreatPt.z },
+      };
+    }
+
     if (enemyBuildings.length > 0) {
       const eb = enemyBuildings[0];
       crit.attack_enemy_building = `Attack-move ${label} (${unitCount}) toward visible enemy ${eb.type} #${eb.id} at (${round1(Number(eb.x))}, ${round1(Number(eb.z))}).`;
@@ -684,6 +821,18 @@ export function buildDecisionOptions(params: {
         tool: 'issue_unit_order',
         args: { unitIds: selector, order: 'attackMove', x: eb.x, z: eb.z },
       };
+      for (const hvType of HIGH_VALUE_ENEMY_BUILDINGS) {
+        const hv = enemyBuildings.find((b) => b.type === hvType && b.id !== eb.id);
+        if (hv) {
+          crit[`focus_enemy_${hvType}`] =
+            `Focus-fire visible enemy ${hvType} #${hv.id} at (${round1(Number(hv.x))}, ${round1(Number(hv.z))}).`;
+          act[`focus_enemy_${hvType}`] = {
+            tool: 'issue_unit_order',
+            args: { unitIds: selector, order: 'attackTarget', targetId: hv.id },
+          };
+          break;
+        }
+      }
     } else if (enemyGhosts.length > 0) {
       const g = enemyGhosts[0];
       crit.move_last_seen_enemy = `Attack-move ${label} (${unitCount}) to last-seen enemy position (${round1(Number(g.x))}, ${round1(Number(g.z))}).`;
@@ -744,6 +893,15 @@ export function buildDecisionOptions(params: {
       act.enter_stealth_park = {
         tool: 'issue_unit_order',
         args: { unitIds: selector, order: 'move', x: park.x, z: park.z },
+      };
+    }
+
+    if (hasGarrisonableInfantry && openGarrisons.length > 0) {
+      const g = openGarrisons[0];
+      crit.garrison_strongpoint = `Garrison infantry from ${label} into fortified ${g.type || 'strongpoint'} #${g.id} at (${round1(Number(g.x))}, ${round1(Number(g.z))}) for cover and vision.`;
+      act.garrison_strongpoint = {
+        tool: 'issue_unit_order',
+        args: { unitIds: selector, order: 'garrison', strongpointId: g.id },
       };
     }
 
@@ -809,21 +967,30 @@ export function buildDecisionOptions(params: {
   // -------------------------------------------------------------------------
   // 4. PARALLEL ORDERS PER ACTIVE UNIT GROUP + UNASSIGNED + SPECIALISTS
   // -------------------------------------------------------------------------
+  const unitById = new Map<number, Record<string, unknown>>();
+  for (const u of ownUnits) unitById.set(Number(u.id), u);
+
   const assignedIds = new Set<number>();
   const groupNames = Object.keys(unitGroups).slice(0, 4);
   for (let i = 0; i < groupNames.length; i++) {
     const name = groupNames[i];
     const ids = unitGroups[name] || [];
     if (ids.length === 0) continue;
-    for (let j = 0; j < ids.length; j++) assignedIds.add(ids[j]);
-    buildUnitOrderMenu(`group:${name}`, ids.length, `group_${name}_order`, `group:${name}`);
+    const members: Array<Record<string, unknown>> = [];
+    for (let j = 0; j < ids.length; j++) {
+      assignedIds.add(ids[j]);
+      const u = unitById.get(ids[j]);
+      if (u) members.push(u);
+    }
+    if (members.length === 0) continue;
+    buildUnitOrderMenu(`group:${name}`, members, `group_${name}_order`, `group:${name}`);
   }
 
   const unassignedCombat = combatUnits.filter((u) => !assignedIds.has(Number(u.id)));
   if (unassignedCombat.length > 0) {
     buildUnitOrderMenu(
       unassignedCombat.map((u) => Number(u.id)),
-      unassignedCombat.length,
+      unassignedCombat,
       'unassigned_units_order',
       `unassigned combat units`
     );
@@ -1088,24 +1255,119 @@ export function buildDecisionOptions(params: {
     }
   }
 
-  // Commander Powers (Recon Sweep, EMP Shockwave, Catalyst Strike)
+  // Emergency Power Shedding / Restoration, Selling, Construction Cancel, Ungarrison & Rally Points
+  const powerSurplus = Number(econ.powerProduced ?? 0) - Number(econ.powerConsumed ?? 0);
+  if (econ.lowPower) {
+    for (const pType of SHEDDABLE_POWER_BUILDINGS) {
+      const onBld = ownBuildings.find((b) => !b.constructing && b.type === pType && !b.poweredOff);
+      if (onBld) {
+        utilCriteria[`power_down_${pType}`] =
+          `Power down ${pType} #${onBld.id} to relieve brownout and keep defenses/production at full speed.`;
+        utilActions[`power_down_${pType}`] = {
+          tool: 'repair_building',
+          args: { buildingId: onBld.id, togglePower: true },
+        };
+        break;
+      }
+    }
+  } else if (powerSurplus >= 35) {
+    const offBld = ownBuildings.find((b) => !b.constructing && Boolean(b.poweredOff));
+    if (offBld) {
+      utilCriteria[`power_up_${offBld.type}`] =
+        `Restore power to offline ${offBld.type} #${offBld.id} (current surplus +${powerSurplus}).`;
+      utilActions[`power_up_${offBld.type}`] = {
+        tool: 'repair_building',
+        args: { buildingId: offBld.id, togglePower: true },
+      };
+    }
+  }
+
+  const doomedBld = ownBuildings.find(
+    (b) =>
+      !b.constructing &&
+      b.type !== 'yard' &&
+      b.type !== 'wall' &&
+      Number(b.maxHp) > 0 &&
+      Number(b.hp) / Number(b.maxHp) < 0.35
+  );
+  if (doomedBld) {
+    utilCriteria.sell_damaged_building = `Sell critically damaged ${doomedBld.type} #${doomedBld.id} (${Math.round((Number(doomedBld.hp) / Number(doomedBld.maxHp)) * 100)}% HP) for 50% Vitrix refund.`;
+    utilActions.sell_damaged_building = { tool: 'sell_building', args: { buildingId: doomedBld.id } };
+  }
+
+  if (constructingBuildings.length > 0) {
+    const cb = constructingBuildings[0];
+    utilCriteria.cancel_construction = `Cancel in-progress ${cb.type} #${cb.id} construction to refund remaining credits/alloy.`;
+    utilActions.cancel_construction = {
+      tool: 'cancel_production',
+      args: { kind: 'construction', buildingId: cb.id },
+    };
+  }
+
+  if (ownOccupiedGarrison) {
+    utilCriteria.ungarrison_strongpoint = `Eject ${ownOccupiedGarrison.occupants} garrisoned unit(s) from strongpoint #${ownOccupiedGarrison.id} back into the field.`;
+    utilActions.ungarrison_strongpoint = {
+      tool: 'issue_unit_order',
+      args: { unitIds: [], order: 'ungarrison', strongpointId: ownOccupiedGarrison.id },
+    };
+  }
+
+  const prodBuilding = ownBuildings.find(
+    (b) => !b.constructing && (b.type === 'factory' || b.type === 'droidbay' || b.type === 'helipad')
+  );
+  const rallyTarget = openRelays[0] || enemyBuildings[0] || enemyGhosts[0] || null;
+  if (prodBuilding && rallyTarget) {
+    const rx = round1((baseAnchor.x + Number(rallyTarget.x)) * 0.5);
+    const rz = round1((baseAnchor.z + Number(rallyTarget.z)) * 0.5);
+    utilCriteria.set_rally_forward = `Set forward rally point for ${prodBuilding.type} #${prodBuilding.id} to (${rx}, ${rz}) so newly trained units stage forward.`;
+    utilActions.set_rally_forward = { tool: 'set_rally_point', args: { buildingId: prodBuilding.id, x: rx, z: rz } };
+  }
+
+  // Tier-2 Relic Drop-Bunker & Sky-Drop Pad Calldowns
+  const bestClusterTarget = pickBestPowerClusterTarget(enemyUnits, enemyBuildings, enemyGhosts, victoryCountdowns);
+  if (calldowns?.dropBunker?.ready) {
+    const bunkerPt = underAttack.active
+      ? underAttack.buildings?.[0] || baseAnchor
+      : openRelays[0] || bestClusterTarget || baseAnchor;
+    utilCriteria.calldown_drop_bunker = `Deploy orbital Drop-Bunker calldown at (${round1(Number(bunkerPt.x))}, ${round1(Number(bunkerPt.z))}) for instant forward firepower.`;
+    utilActions.calldown_drop_bunker = {
+      tool: 'use_tactical_ability',
+      args: { ability: 'drop_bunker', x: Number(bunkerPt.x), z: Number(bunkerPt.z) },
+    };
+  }
+  if (calldowns?.skyDrop?.ready) {
+    const podPt = bestClusterTarget || openRelays[0] || baseAnchor;
+    utilCriteria.calldown_drop_pod = `Deploy Sky-Drop reinforcement pod at (${round1(Number(podPt.x))}, ${round1(Number(podPt.z))}).`;
+    utilActions.calldown_drop_pod = {
+      tool: 'use_tactical_ability',
+      args: { ability: 'drop_pod', x: Number(podPt.x), z: Number(podPt.z) },
+    };
+  }
+
+  // Commander Powers (Recon Sweep targets unexplored sectors; EMP/Catalyst target highest-value cluster)
   const readyPowers = ((techOptions.powers || []) as Array<Record<string, unknown>>).filter((p) => p.ready);
-  const powerTarget = enemyUnits[0] || enemyBuildings[0] || enemyGhosts[0] || null;
+  const allSectorsMap = new Map(generateMapSectors(worldSize, { x: -999, z: -999 }).map((s) => [s.id, s]));
+  const unexploredSectorPt = exploration?.unexploredSectors?.length
+    ? allSectorsMap.get(exploration.unexploredSectors[0]) || null
+    : null;
   for (const p of readyPowers) {
     const pId = String(p.id);
     if (pId === 'recon_sweep') {
-      const target = powerTarget || { x: worldSize * 0.5, z: worldSize * 0.5 };
-      utilCriteria.power_recon_sweep = `Trigger Recon Sweep at (${round1(Number(target.x))}, ${round1(Number(target.z))}) to reveal Fog of War.`;
+      const target = unexploredSectorPt || bestClusterTarget || { x: worldSize * 0.5, z: worldSize * 0.5 };
+      const targetNote = unexploredSectorPt
+        ? `unexplored ${exploration!.unexploredSectors[0].toUpperCase()} sector`
+        : 'contested area';
+      utilCriteria.power_recon_sweep = `Trigger Recon Sweep on ${targetNote} (${round1(Number(target.x))}, ${round1(Number(target.z))}) to reveal Fog of War.`;
       utilActions.power_recon_sweep = {
         tool: 'trigger_superweapon',
         args: { powerId: 'recon_sweep', x: target.x, z: target.z },
       };
-    } else if (powerTarget && (pId === 'emp_shockwave' || pId === 'catalyst_strike')) {
+    } else if (bestClusterTarget && (pId === 'emp_shockwave' || pId === 'catalyst_strike')) {
       utilCriteria[`power_${pId}`] =
-        `Trigger ${pId} at (${round1(Number(powerTarget.x))}, ${round1(Number(powerTarget.z))}) on visible enemy forces.`;
+        `Trigger ${pId} at (${bestClusterTarget.x}, ${bestClusterTarget.z}) on ${bestClusterTarget.reason}.`;
       utilActions[`power_${pId}`] = {
         tool: 'trigger_superweapon',
-        args: { powerId: pId, x: powerTarget.x, z: powerTarget.z },
+        args: { powerId: pId, x: bestClusterTarget.x, z: bestClusterTarget.z },
       };
     }
   }
@@ -1126,15 +1388,31 @@ export function buildDecisionOptions(params: {
     }
   }
 
-  // Multiplayer Bounties & Diplomacy (strictly neutral, only when rivals exist)
-  const rivalTeam = enemyBuildings[0]?.team ?? enemyUnits[0]?.team ?? null;
-  if (typeof rivalTeam === 'number' && rivalTeam !== localTeam && credits >= 300) {
-    utilCriteria.post_bounty = `Post a 300 cr bounty on rival Team ${rivalTeam}.`;
-    utilActions.post_bounty = { tool: 'post_bounty', args: { targetTeam: rivalTeam, amount: 300 } };
+  // Multiplayer Bounties & Full 6P Diplomacy (strictly neutral, only when rivals exist)
+  const leaderRival =
+    standings?.rivals
+      ?.slice()
+      .sort((a, b) => b.wonderStage * 10 + b.socketedCores * 4 - (a.wonderStage * 10 + a.socketedCores * 4))[0] || null;
+  const bountyTargetTeam =
+    leaderRival?.team ??
+    (typeof enemyBuildings[0]?.team === 'number' ? Number(enemyBuildings[0].team) : null) ??
+    (typeof enemyUnits[0]?.team === 'number' ? Number(enemyUnits[0].team) : null);
+  if (typeof bountyTargetTeam === 'number' && bountyTargetTeam !== localTeam && credits >= 300) {
+    const existingBounty = bounties.find((b) => b.targetTeam === bountyTargetTeam)?.amount ?? 0;
+    const bName = leaderRival && leaderRival.team === bountyTargetTeam ? leaderRival.name : `Team ${bountyTargetTeam}`;
+    utilCriteria.post_bounty = `Post a 300 cr bounty on ${bName} (Team ${bountyTargetTeam}${existingBounty > 0 ? `, current pool ${existingBounty} cr` : ''}).`;
+    utilActions.post_bounty = { tool: 'post_bounty', args: { targetTeam: bountyTargetTeam, amount: 300 } };
   }
   if (standings && standings.playersAlive >= 3 && standings.rivals.length > 0) {
-    const dipTarget = standings.rivals.find((r) => r.diplomacy === 'war') || standings.rivals[0];
-    if (dipTarget) {
+    const dipCandidates = standings.rivals
+      .slice()
+      .sort(
+        (a, b) =>
+          (b.diplomacy === 'war' ? 1 : 0) - (a.diplomacy === 'war' ? 1 : 0) ||
+          b.wonderStage * 10 + b.socketedCores * 4 - (a.wonderStage * 10 + a.socketedCores * 4)
+      )
+      .slice(0, 3);
+    for (const dipTarget of dipCandidates) {
       if (dipTarget.diplomacy === 'war') {
         utilCriteria[`diplomacy_ceasefire_${dipTarget.team}`] =
           `Propose ceasefire with Team ${dipTarget.team} (${dipTarget.name}, ${dipTarget.faction}).`;
