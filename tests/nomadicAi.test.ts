@@ -319,6 +319,11 @@ test('Caravan Start deploys MCV, builds Refinery first, then executes sell -> pa
 test('Convoy Raiding & Protection: Oasis Bloom ping scouting, enemy MCV interception, and Sudden Death MCV defense collapse', () => {
   const { sim, yard1, aiSim, perc, imap, brain } = makeNomadicAiParts(505, 'glassbone');
   const squads = new AISquadCommander(aiSim, 1, AI_DIFFICULTIES.hard);
+  // The AI sees its whole base ring, landmarks beside its yard included. Hand those to it, so the
+  // scout's next job is the Oasis ping under test rather than a landmark capture next door.
+  for (const lm of sim.worldMechanics?.techLandmarks ?? []) {
+    if (Math.hypot(lm.x - yard1.x, lm.z - yard1.z) <= 48) lm.owner = 1;
+  }
 
   // 1. Global Oasis Bloom radar ping -> prioritized by scouting
   const pingX = 48;
