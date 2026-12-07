@@ -36,6 +36,7 @@ import {
   WAVE2_HAZARD_CONFIG,
 } from '../wave2MapConfig.js';
 import { DEFAULT_SCENE_KITS } from './sceneKits/index.js';
+import { SOLARPUNK_KERB_PASSABLE_ACCENTS, SOLARPUNK_SKYLINE_SIGN_PROP_TYPES } from './solarpunkPools.js';
 
 export const SURVIVAL_MAP_SEEDS: Record<string, number> = {
   bastion_caldera: 18401,
@@ -213,7 +214,10 @@ export const SKYLINE_SIGN_PROP_TYPES: ReadonlySet<string> = new Set<string>([
   'causewayCulvert',
   'marketStall',
   'shrineGate',
+  ...SOLARPUNK_SKYLINE_SIGN_PROP_TYPES,
 ]);
+
+export { SOLARPUNK_KERB_PASSABLE_ACCENTS };
 
 // Precomputed CAMERA_DEFAULTS ground projection constants (height=48, pitch=48deg, yaw=45deg, fov=34deg)
 const START_CAM_EYE_X = -30.560726665478168;
@@ -311,6 +315,8 @@ export const MAP_SEEDS: Record<string, number> = {
   ...SIEGE_MAP_SEEDS,
   // Tactical Gauntlet RTT puzzle operations
   ...GAUNTLET_MAP_SEEDS,
+  // Solarpunk 2-6P skirmish map
+  helios_commons: 24101,
 };
 
 export const LEGACY_2P_MAPS = new Set(['rustbasin', 'bridgehead', 'caldera']);
@@ -1247,6 +1253,16 @@ export function computeRegularSpawns(
       toPoint(angleOffsetDeg + 180),
       toPoint(angleOffsetDeg + 90),
       toPoint(angleOffsetDeg + 270),
+    ];
+  }
+  if (players === 5) {
+    // True 72-degree regular pentagon, ordered so Slot 0 vs Slot 1 sit across the basin
+    return [
+      toPoint(angleOffsetDeg),
+      toPoint(angleOffsetDeg + 144),
+      toPoint(angleOffsetDeg + 288),
+      toPoint(angleOffsetDeg + 72),
+      toPoint(angleOffsetDeg + 216),
     ];
   }
   // 6 players: opposite pairs so Slot 0 vs Slot 1 is always symmetric

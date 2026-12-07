@@ -25,7 +25,7 @@ const ALL_ZONES: ZoneId[] = [
   'open_flats',
 ];
 
-function makeObjectiveRuleKit(cfg: {
+export function makeObjectiveRuleKit(cfg: {
   id: string;
   name: string;
   rule: KitRule;

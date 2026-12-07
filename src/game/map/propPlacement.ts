@@ -28,6 +28,11 @@ import {
   WAVE7_CRASHED_HULK_PARTS,
   WAVE7_PASSABLE_PROP_TYPES,
 } from '../../assets/cityPropsWave7.js';
+import {
+  SOLARPUNK_2X2_BLOCKING_PROPS,
+  SOLARPUNK_NON_BLOCKING_AMBIENT_PROPS,
+  SOLARPUNK_PASSABLE_PROP_TYPES,
+} from './solarpunkPools.js';
 
 const DEFAULT_GRID_SIZE = 192;
 
@@ -49,9 +54,14 @@ export const NON_BLOCKING_AMBIENT_PROPS = new Set([
   'scavengerDroneFlock',
   'dustDevilVortex',
   'ashMothSwarm',
+  ...SOLARPUNK_NON_BLOCKING_AMBIENT_PROPS,
 ]);
 
-export const PASSABLE_OVERHEAD_PROPS = new Set<string>([...WAVE6_PASSABLE_PROP_TYPES, ...WAVE7_PASSABLE_PROP_TYPES]);
+export const PASSABLE_OVERHEAD_PROPS = new Set<string>([
+  ...WAVE6_PASSABLE_PROP_TYPES,
+  ...WAVE7_PASSABLE_PROP_TYPES,
+  ...SOLARPUNK_PASSABLE_PROP_TYPES,
+]);
 
 /** Whether a prop of `type` blocks the tile it stands on for walking (the audit's rule). */
 export function isWalkBlockingProp(type: string): boolean {
@@ -68,6 +78,7 @@ const WIDE_FOOTPRINTS = new Map<string, number>([
     .filter(([, st]) => st.footprint >= 2 && !st.passable)
     .map(([type, st]): [string, number] => [type, Math.round(st.footprint)]),
   ...WAVE7_CRASHED_HULK_PARTS.map((type): [string, number] => [type, 3]),
+  ...[...SOLARPUNK_2X2_BLOCKING_PROPS].map((type): [string, number] => [type, 2]),
 ]);
 
 /** Footprint side in tiles of a blocking map prop: 1 unless listed in `WIDE_FOOTPRINTS`. */
@@ -141,6 +152,11 @@ export const GATEWAY_SIGN_MOUNT_TYPES = new Set<string>([
   'neonBillboardStack',
   'neonSign',
   'sectorEdgeBlastPortal',
+  'spCivicMosaicArch',
+  'spBotanicalSignpost',
+  'spGardenGatewayPortal',
+  'spVinePergolaArch',
+  'spNoticeBoard',
 ]);
 
 export interface LinkCoreMaskOptions {

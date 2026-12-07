@@ -59,6 +59,7 @@ export interface MapThemeSky {
 export interface MapTheme {
   id: string;
   brief: string;
+  assetPack?: 'cyberpunk' | 'solarpunk';
   ground: [string, string, string?];
   zoneMix: Partial<Record<ZoneId, number>>;
   kits: string[];
