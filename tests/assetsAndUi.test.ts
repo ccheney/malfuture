@@ -165,7 +165,7 @@ interface MusicEnginePrivates {
   _fade: { duration: number };
   _shuffleBags?: Record<string, string[]>;
   _transitionMode(mode: string): void;
-  _resolvePool(mode: string): string[];
+  _resolvePool(mode: string, preferMapSlots?: boolean): string[];
   _clearErrorRetryTimer?: () => void;
 }
 
@@ -2405,7 +2405,7 @@ test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (s
   );
 });
 
-test('MusicEngine._resolvePool prefers current map ambient, beatless, and battle slots across all 21 maps', () => {
+test('MusicEngine._resolvePool puts the current map ambient, beatless, and battle slots first at match start across all 21 maps', () => {
   const restoreAudio = installMockAudio();
   try {
     const prebuiltIds = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id);
@@ -2419,7 +2419,7 @@ test('MusicEngine._resolvePool prefers current map ambient, beatless, and battle
 
       eng.setContext({ mode: 'ambient', mapId, factionId: 'ironbloom' });
 
-      const ambientPool = priv._resolvePool('ambient');
+      const ambientPool = priv._resolvePool('ambient', true);
       assert.equal(ambientPool[0], slot.ambient, `${mapId}: ambient pool must start with ${slot.ambient}`);
       if (slot.beatless && slot.beatless !== slot.ambient) {
         assert.equal(ambientPool[1], slot.beatless, `${mapId}: ambient pool second slot should be ${slot.beatless}`);
@@ -2429,7 +2429,7 @@ test('MusicEngine._resolvePool prefers current map ambient, beatless, and battle
         `${mapId}: ambient pool must only contain ambient tracks`
       );
 
-      const beatlessPool = priv._resolvePool('beatless');
+      const beatlessPool = priv._resolvePool('beatless', true);
       assert.equal(beatlessPool[0], slot.beatless, `${mapId}: beatless pool must start with ${slot.beatless}`);
       assert.ok(
         beatlessPool.every(
@@ -2438,7 +2438,7 @@ test('MusicEngine._resolvePool prefers current map ambient, beatless, and battle
         `${mapId}: beatless pool must only contain beatless ambient tracks`
       );
 
-      const battlePool = priv._resolvePool('battle');
+      const battlePool = priv._resolvePool('battle', true);
       assert.equal(battlePool[0], slot.battle, `${mapId}: battle pool must start with ${slot.battle}`);
       assert.ok(
         battlePool.every((id) => {
