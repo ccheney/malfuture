@@ -154,6 +154,25 @@ function findTeamYard(
       );
 }
 
+/** Own economy building (preferred drop-off, then yard, then any live building) for storage alert jumps. */
+function findTeamEconomyAnchor(
+  sim: Simulation,
+  team: number,
+  preferredType: 'refinery' | 'extractor'
+): { x: number; z: number } | null {
+  let yard: SimBuildingState | null = null;
+  let anyOwn: SimBuildingState | null = null;
+  for (let i = 0; i < sim.buildings.length; i++) {
+    const b = sim.buildings[i];
+    if (!b || b.team !== team || b.hp <= 0) continue;
+    if (b.type === preferredType && (b.buildProgress ?? 1.0) >= 1.0) return { x: b.x, z: b.z };
+    if (!yard && b.type === 'yard') yard = b;
+    if (!anyOwn) anyOwn = b;
+  }
+  const fallback = yard || anyOwn;
+  return fallback ? { x: fallback.x, z: fallback.z } : null;
+}
+
 export const economyMethods = {
   getEffectiveCost(
     this: Simulation,
@@ -465,9 +484,12 @@ export const economyMethods = {
       this.pushAudioEvent('unload', { x: worldX || 0, z: worldZ || 0, amount: added, team });
     }
     const lt = this.localTeam ?? 0;
+    const hasWorldPos =
+      typeof worldX === 'number' && Number.isFinite(worldX) && typeof worldZ === 'number' && Number.isFinite(worldZ);
+    const alertPos = hasWorldPos ? { x: worldX, z: worldZ } : findTeamEconomyAnchor(this, team, 'refinery');
     if (added < wanted && team === lt) {
       const siloName = getDefName(BUILDINGS.silo, this._getTeamFactionId(team)) || 'Silos';
-      this.pushAlert('storage', `${siloName}s needed! Credit storage full.`, worldX || 0, worldZ || 0, team);
+      this.pushAlert('storage', `${siloName}s needed! Credit storage full.`, alertPos?.x ?? 0, alertPos?.z ?? 0, team);
     }
     if (this._simInitialized && team === lt && ts.credits >= ts.storageCap) {
       if (this.time - (this._announceCooldowns.silos_full ?? -999) >= 30.0) {
@@ -476,8 +498,8 @@ export const economyMethods = {
           kind: 'announce',
           cue: 'silos_full',
           faction: this._getTeamFactionId(team),
-          wx: worldX || 0,
-          wz: worldZ || 0,
+          wx: alertPos?.x ?? 0,
+          wz: alertPos?.z ?? 0,
           label: 'SILOS NEEDED',
         });
       }
@@ -485,7 +507,12 @@ export const economyMethods = {
     return added;
   },
 
-  depositAlloy(this: Simulation, team: number, amount: number, { silent = false }: { silent?: boolean } = {}): number {
+  depositAlloy(
+    this: Simulation,
+    team: number,
+    amount: number,
+    { silent = false, worldX, worldZ }: { silent?: boolean; worldX?: number; worldZ?: number } = {}
+  ): number {
     const ts = this.teams[team];
     if (!ts || !Number.isFinite(amount) || amount <= 0) return 0;
     const cap = ts.alloyStorageCap || BASE_ALLOY_STORAGE;
@@ -506,7 +533,16 @@ export const economyMethods = {
     ) {
       ts._alloyAlertCooldown = this.time;
       const alloySiloName = getDefName(BUILDINGS.alloysilo, this._getTeamFactionId(team)) || 'Alloy Vaults';
-      this.pushAlert('alloy_storage', `${alloySiloName} needed! Alloy storage full.`, 0, 0, team);
+      const hasWorldPos =
+        typeof worldX === 'number' && Number.isFinite(worldX) && typeof worldZ === 'number' && Number.isFinite(worldZ);
+      const alertPos = hasWorldPos ? { x: worldX, z: worldZ } : findTeamEconomyAnchor(this, team, 'extractor');
+      this.pushAlert(
+        'alloy_storage',
+        `${alloySiloName} needed! Alloy storage full.`,
+        alertPos?.x ?? 0,
+        alertPos?.z ?? 0,
+        team
+      );
     }
     return added;
   },

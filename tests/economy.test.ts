@@ -214,6 +214,7 @@ test('Harvester autonomously seeks, harvests, returns, unloads, and deposits cre
     sim.alerts.some((a) => a.type === 'storage' && a.message === 'Bolted Hopper Tanks needed! Credit storage full.'),
     'Partial storage overflow must name the Rustborn silo'
   );
+  sim.time = 25;
   sim.alerts.length = 0;
   sim.teams[0].faction = 'chitin';
   sim.depositCredits(0, 100, ref2.x, ref2.z);
@@ -2026,4 +2027,111 @@ test('Alloy Smelter smelts overflow VTX into Alloy, never below the reserve line
   ts.alloy = 0;
   sim.step(SIM_DT);
   assert.equal(ts.credits, ts.storageCap, 'A powered-off smelter does not smelt');
+});
+
+test('Alloy and VTX storage-full alerts are local-team only and target own base structures, never (0, 0)', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
+  const sp0 = sim.map.spawns[0];
+  const smelter = placeNearAnchor(sim, 0, 'extractor', sp0);
+  const yard0 = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  const ref0 = sim.buildings.find((b) => b.team === 0 && b.type === 'refinery');
+  assert.ok(smelter && yard0 && ref0, 'Expected local team yard, refinery, and smelter');
+
+  sim.time = 25;
+  sim.alerts.length = 0;
+  // Enemy (team 1) alloy & credit overflow must never emit a notification for localTeam 0.
+  sim.teams[1].alloy = sim.teams[1].alloyStorageCap;
+  sim.teams[1].credits = sim.teams[1].storageCap;
+  sim.depositAlloy(1, 50);
+  sim.depositCredits(1, 200);
+  assert.equal(
+    sim.alerts.filter((a) => a.type === 'alloy_storage' || a.type === 'storage').length,
+    0,
+    'Enemy storage overflow must never emit a storage alert to the local player'
+  );
+
+  // Local team alloy overflow with no explicit world coords must anchor at own smelter/yard, never (0, 0).
+  sim.teams[0].alloy = sim.teams[0].alloyStorageCap;
+  sim.depositAlloy(0, 50);
+  const alloyAlert = sim.alerts.find((a) => a.type === 'alloy_storage');
+  assert.ok(alloyAlert, 'Expected local alloy_storage alert when Alloy storage is full');
+  assert.equal(alloyAlert.team, 0);
+  assert.ok(alloyAlert.x !== 0 || alloyAlert.z !== 0, 'alloy_storage alert must not use (0, 0)');
+  assert.equal(alloyAlert.x, smelter.x, 'alloy_storage alert anchors at own smelter X');
+  assert.equal(alloyAlert.z, smelter.z, 'alloy_storage alert anchors at own smelter Z');
+
+  // Local team VTX overflow with no explicit world coords must anchor at own refinery/yard, never (0, 0).
+  sim.teams[0].credits = sim.teams[0].storageCap;
+  sim.depositCredits(0, 200);
+  const vtxAlert = sim.alerts.find((a) => a.type === 'storage');
+  assert.ok(vtxAlert, 'Expected local storage alert when VTX storage is full');
+  assert.equal(vtxAlert.team, 0);
+  assert.ok(vtxAlert.x !== 0 || vtxAlert.z !== 0, 'storage alert must not use (0, 0)');
+  assert.equal(vtxAlert.x, ref0.x, 'storage alert anchors at own refinery X');
+  assert.equal(vtxAlert.z, ref0.z, 'storage alert anchors at own refinery Z');
+});
+
+test('Harvesters spread across crystal tiles and nearby refineries, and unload faster at power-adjacent refineries', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
+  const ref0 = sim.buildings.find((b) => b.team === 0 && b.type === 'refinery');
+  const harv0 = sim.units.find((u) => u.team === 0 && u.type === 'harvester');
+  assert.ok(ref0 && harv0, 'Expected starting refinery and harvester');
+
+  // Crystal spreading: a second harvester at the same spot picks a distinct tile when harv0 claims one.
+  const firstTile = sim._findBestCrystalForHarvester(harv0);
+  assert.ok(firstTile, 'Expected at least one harvestable crystal tile');
+  harv0.targetCrystal = firstTile;
+  harv0.state = 'HARVESTING';
+  const harv1 = sim.spawnUnit(0, 'harvester', harv0.x, harv0.z, 0);
+  assert.ok(harv1, 'Expected second harvester');
+  const secondTile = sim._findBestCrystalForHarvester(harv1);
+  assert.ok(secondTile, 'Expected crystal tile for second harvester');
+  assert.ok(
+    secondTile.tx !== firstTile.tx || secondTile.tz !== firstTile.tz,
+    'Second harvester should spread to an unclaimed crystal tile instead of stacking on the same tile'
+  );
+
+  // Power-adjacent refinery speeds up unloading via powered_hub prodSpeedMult.
+  const powerNextToRef = placeNearAnchor(sim, 0, 'power', { tx: ref0.tx, tz: ref0.tz });
+  assert.ok(powerNextToRef, 'Expected power plant adjacent to refinery');
+  sim._influenceVersion = (sim._influenceVersion || 0) + 1;
+  const adj = sim.strategy?.getAdjacencyBonus?.(ref0);
+  assert.ok((adj?.prodSpeedMult ?? 1) > 1.0, 'Expected powered_hub bonus on refinery next to power plant');
+  harv0.targetRefineryId = ref0.id;
+  harv0.state = 'UNLOADING';
+  harv0.unloadTimer = 0;
+  sim._updateHarvester(harv0, SIM_DT);
+  assert.ok(
+    harv0.unloadTimer > SIM_DT * 1.05,
+    `Power-adjacent refinery should advance unloadTimer faster than 1x dt (got ${harv0.unloadTimer})`
+  );
+});
+
+test('Enemy sleeper detonation in unexplored fog between non-viewer teams does not emit a local alert ping', () => {
+  const sim = new Simulation({ mapId: 'quadrant_megaplex', players: 4, enableAI: false, weatherEnabled: false });
+  sim.localTeam = 0;
+  sim.alertPings.length = 0;
+  const sp2 = sim.map.spawns[2];
+  const w2 = sim.map.tileToWorld(sp2.tx, sp2.tz);
+  // Ensure tile is unexplored/not visible to team 0.
+  const fog0 = sim.getTeamFog(0) as { isWorldVisible?: (x: number, z: number) => boolean } | null;
+  assert.ok(
+    fog0?.isWorldVisible && !fog0.isWorldVisible(w2.x, w2.z),
+    'Team 2 spawn should be outside team 0 live vision'
+  );
+  const sleepers = sim.sleepers as unknown as {
+    registerSleeper: (input: { team: number; x: number; z: number }) => { id: number } | null;
+    springSleeper: (team: number, id: number) => { ok: boolean } | null;
+  };
+  const sleeper = sleepers.registerSleeper({ team: 2, x: w2.x, z: w2.z });
+  assert.ok(sleeper, 'Expected sleeper registration');
+  // Detonate against a team 3 enemy unit far inside fog.
+  sim.spawnUnit(3, 'droid', w2.x + 0.5, w2.z + 0.5, 0);
+  const res = sleepers.springSleeper(2, sleeper.id);
+  assert.equal(res?.ok, true);
+  assert.equal(
+    sim.alertPings.filter((p) => p.kind === 'ambush').length,
+    0,
+    'Hidden enemy-vs-enemy sleeper detonation must not push an ambush alert ping to localTeam 0'
+  );
 });

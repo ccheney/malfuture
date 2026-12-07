@@ -3278,3 +3278,39 @@ test('black market: BUY 100 spends the shown price and really buys 100 Alloy', a
   assert.equal(team.credits, 3000 - trades[0][1]);
   v2.dispose();
 });
+
+test('HUD VTX/min estimator tracks large boosted harvester deposits (>= 450) and ignores spending/smelting', async () => {
+  const { HudV2 } = await import('../src/ui/hudV2.js');
+  const v2 = new HudV2({});
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
+  const team = sim.teams[0];
+  team.storageCap = 50000;
+  team.credits = 1000;
+  sim.stats[0].earned = 0;
+
+  // Prime estimator at t=10
+  sim.time = 10;
+  v2._estimateVtxPerMin(sim, team, null);
+
+  // Two large 640-VTX boosted Voltaic deposits while also spending 900 VTX on production
+  sim.time = 20;
+  sim.depositCredits(0, 640);
+  team.credits -= 900; // net credits dropped, but gross VTX earned rose by 640
+  v2._estimateVtxPerMin(sim, team, null);
+
+  sim.time = 30;
+  sim.depositCredits(0, 640);
+  const rate = v2._estimateVtxPerMin(sim, team, null);
+  assert.ok(
+    rate >= 3000 && rate <= 4500,
+    `Expected ~3840 VTX/min from 1280 VTX earned over 20s despite spending and >450 deposits (got ${rate})`
+  );
+  v2.dispose();
+});
+
+test('jumpToAlert prioritizes live pings and fresh viewer alerts over expired _lastAlertPing and skips (0, 0)', () => {
+  const main = read('src', 'main.ts');
+  assert.match(main, /const hasLivePing = Array\.isArray\(sim\.alertPings\) && sim\.alertPings\.length > 0;/);
+  assert.match(main, /const freshAlert = findViewerAlert\(10\.0\);/);
+  assert.match(main, /\(a\.x === 0 && a\.z === 0\)/);
+});
