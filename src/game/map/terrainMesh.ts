@@ -3,7 +3,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, smoothstep } from '../../engine/math.js';
-import { PALETTE, hexToRgb, type RGB } from '../../assets/palette.js';
+import { PALETTE, SOLARPUNK_TERRAIN_PALETTE, hexToRgb, isSolarpunkMap, type RGB } from '../../assets/palette.js';
 import {
   BIOME,
   TERRAIN_VERTEX_STRIDE,
@@ -146,6 +146,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
   let vertBase = 0;
 
   // Precompute tile colors & corner-blended vertices so biome boundaries transition organically
+  const isSolarpunk = isSolarpunkMap(map);
   const groundColors = resolveThemeGroundColors(map);
   const hasBiomeNear = createBiomeAdjacency(map.biomes);
   const tileR = new Float32Array(N);
@@ -235,12 +236,21 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
 
         // Slightly lighter concrete sidewalk curb tone on tiles adjacent to asphalt boulevards
         if (hasBiomeNear(tx, tz, BIOME.ASPHALT, 1)) {
-          const curbR = groundColors.hasThemeGround ? lerp(groundColors.highlight[0], 0.46, 0.45) : 0.46;
-          const curbG = groundColors.hasThemeGround ? lerp(groundColors.highlight[1], 0.47, 0.45) : 0.47;
-          const curbB = groundColors.hasThemeGround ? lerp(groundColors.highlight[2], 0.5, 0.45) : 0.5;
-          pr = lerp(pr, curbR, 0.55);
-          pg = lerp(pg, curbG, 0.55);
-          pb = lerp(pb, curbB, 0.55);
+          if (isSolarpunk) {
+            const curbR = lerp(groundColors.highlight[0], SOLARPUNK_TERRAIN_PALETTE.asphaltLight[0], 0.55);
+            const curbG = lerp(groundColors.highlight[1], SOLARPUNK_TERRAIN_PALETTE.asphaltLight[1], 0.55);
+            const curbB = lerp(groundColors.highlight[2], SOLARPUNK_TERRAIN_PALETTE.asphaltLight[2], 0.55);
+            pr = lerp(pr, curbR, 0.52);
+            pg = lerp(pg, curbG, 0.52);
+            pb = lerp(pb, curbB, 0.52);
+          } else {
+            const curbR = groundColors.hasThemeGround ? lerp(groundColors.highlight[0], 0.46, 0.45) : 0.46;
+            const curbG = groundColors.hasThemeGround ? lerp(groundColors.highlight[1], 0.47, 0.45) : 0.47;
+            const curbB = groundColors.hasThemeGround ? lerp(groundColors.highlight[2], 0.5, 0.45) : 0.5;
+            pr = lerp(pr, curbR, 0.55);
+            pg = lerp(pg, curbG, 0.55);
+            pb = lerp(pb, curbB, 0.55);
+          }
         }
 
         // Smooth blend to organic damp soil near MARSH/SEEP or high moisture > 0.45
@@ -253,53 +263,149 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
         g = lerp(pg, dg, organicBlend);
         b = lerp(pb, db, organicBlend);
       } else if (biome === BIOME.CONCRETE) {
-        const t = h * 0.35;
-        r = lerp(PALETTE.terrain.concrete[0], PALETTE.terrain.concreteLight[0], t) + band * 0.22;
-        g = lerp(PALETTE.terrain.concrete[1], PALETTE.terrain.concreteLight[1], t) + band * 0.22;
-        b = lerp(PALETTE.terrain.concrete[2], PALETTE.terrain.concreteLight[2], t) + band * 0.22;
+        if (isSolarpunk) {
+          // Sunlit travertine tilework (#c8bfa8 -> #d8d0bc)
+          const t = clamp(h * 0.65 + (hash2D(tx >> 1, tz >> 1, map.seed + 313) - 0.5) * 0.25, 0, 1);
+          r = lerp(SOLARPUNK_TERRAIN_PALETTE.concrete[0], SOLARPUNK_TERRAIN_PALETTE.concreteLight[0], t) + band * 0.16;
+          g = lerp(SOLARPUNK_TERRAIN_PALETTE.concrete[1], SOLARPUNK_TERRAIN_PALETTE.concreteLight[1], t) + band * 0.16;
+          b = lerp(SOLARPUNK_TERRAIN_PALETTE.concrete[2], SOLARPUNK_TERRAIN_PALETTE.concreteLight[2], t) + band * 0.15;
+        } else {
+          const t = h * 0.35;
+          r = lerp(PALETTE.terrain.concrete[0], PALETTE.terrain.concreteLight[0], t) + band * 0.22;
+          g = lerp(PALETTE.terrain.concrete[1], PALETTE.terrain.concreteLight[1], t) + band * 0.22;
+          b = lerp(PALETTE.terrain.concrete[2], PALETTE.terrain.concreteLight[2], t) + band * 0.22;
+        }
       } else if (biome === BIOME.ASPHALT) {
-        const stripe = (tx + tz) % 6 === 0 && h > 0.72 ? 0.035 : 0.0;
-        r = PALETTE.terrain.asphalt[0] + band * 0.25 + stripe;
-        g = PALETTE.terrain.asphalt[1] + band * 0.25 + stripe;
-        b = PALETTE.terrain.asphalt[2] + band * 0.25 + stripe * 0.7;
+        if (isSolarpunk) {
+          // Pale permeable sandstone-cobble promenades (#a89d86 with subtle stone variation)
+          const stoneT = clamp(h * 0.55 + ((tx + tz) % 3 === 0 ? 0.18 : 0.0), 0, 1);
+          r =
+            lerp(SOLARPUNK_TERRAIN_PALETTE.asphalt[0], SOLARPUNK_TERRAIN_PALETTE.asphaltLight[0], stoneT) + band * 0.14;
+          g =
+            lerp(SOLARPUNK_TERRAIN_PALETTE.asphalt[1], SOLARPUNK_TERRAIN_PALETTE.asphaltLight[1], stoneT) + band * 0.14;
+          b =
+            lerp(SOLARPUNK_TERRAIN_PALETTE.asphalt[2], SOLARPUNK_TERRAIN_PALETTE.asphaltLight[2], stoneT) + band * 0.12;
+        } else {
+          const stripe = (tx + tz) % 6 === 0 && h > 0.72 ? 0.035 : 0.0;
+          r = PALETTE.terrain.asphalt[0] + band * 0.25 + stripe;
+          g = PALETTE.terrain.asphalt[1] + band * 0.25 + stripe;
+          b = PALETTE.terrain.asphalt[2] + band * 0.25 + stripe * 0.7;
+        }
       } else if (biome === BIOME.MARSH) {
-        r = PALETTE.terrain.marsh[0] + band * 0.32;
-        g = PALETTE.terrain.marsh[1] + band * 0.48 + moist * 0.04;
-        b = PALETTE.terrain.marsh[2] + band * 0.32;
-        if (moist > 0.78) {
-          eg = 0.08 * moist;
-          er = 0.03 * moist;
+        if (isSolarpunk) {
+          // Clean lush terraced rain-garden & clover-moss (#467255 -> #5e8a5c)
+          const mT = clamp(h * 0.58 + moist * 0.32, 0, 1);
+          r = lerp(SOLARPUNK_TERRAIN_PALETTE.marsh[0], SOLARPUNK_TERRAIN_PALETTE.marshHighlight[0], mT) + band * 0.18;
+          g = lerp(SOLARPUNK_TERRAIN_PALETTE.marsh[1], SOLARPUNK_TERRAIN_PALETTE.marshHighlight[1], mT) + band * 0.22;
+          b = lerp(SOLARPUNK_TERRAIN_PALETTE.marsh[2], SOLARPUNK_TERRAIN_PALETTE.marshHighlight[2], mT) + band * 0.16;
+        } else {
+          r = PALETTE.terrain.marsh[0] + band * 0.32;
+          g = PALETTE.terrain.marsh[1] + band * 0.48 + moist * 0.04;
+          b = PALETTE.terrain.marsh[2] + band * 0.32;
+          if (moist > 0.78) {
+            eg = 0.08 * moist;
+            er = 0.03 * moist;
+          }
         }
       } else if (biome === BIOME.SEEP) {
-        r = PALETTE.terrain.seep[0];
-        g = PALETTE.terrain.seep[1];
-        b = PALETTE.terrain.seep[2];
-        er = 0.25;
-        eg = 0.75 + band * 0.3;
-        eb = 0.18;
+        if (isSolarpunk) {
+          const wave = fbm2D(tx * 0.16, tz * 0.16, map.seed + 409);
+          r = lerp(SOLARPUNK_TERRAIN_PALETTE.waterMid[0], SOLARPUNK_TERRAIN_PALETTE.waterCrest[0], wave);
+          g = lerp(SOLARPUNK_TERRAIN_PALETTE.waterMid[1], SOLARPUNK_TERRAIN_PALETTE.waterCrest[1], wave);
+          b = lerp(SOLARPUNK_TERRAIN_PALETTE.waterMid[2], SOLARPUNK_TERRAIN_PALETTE.waterCrest[2], wave);
+          eg = 0.06 * wave;
+          eb = 0.08 * wave;
+        } else {
+          r = PALETTE.terrain.seep[0];
+          g = PALETTE.terrain.seep[1];
+          b = PALETTE.terrain.seep[2];
+          er = 0.25;
+          eg = 0.75 + band * 0.3;
+          eb = 0.18;
+        }
       } else if (biome === BIOME.WATER) {
-        // Rich deep teal-blue coastal bay & canal water
         const wave = fbm2D(tx * 0.14, tz * 0.14, map.seed + 409);
-        r = lerp(0.04, 0.1, wave) + band * 0.16;
-        g = lerp(0.24, 0.42, wave) + band * 0.22;
-        b = lerp(0.38, 0.56, wave) + band * 0.26;
-        eg = 0.03 * wave;
-        eb = 0.08 * wave;
+        if (isSolarpunk) {
+          // Bright clear turquoise freshwater canal water matching ref01_daylight_overview
+          const midT = clamp(wave * 1.15, 0, 1);
+          const crestT = smoothstep(0.62, 0.92, wave);
+          r =
+            lerp(
+              lerp(SOLARPUNK_TERRAIN_PALETTE.waterDeep[0], SOLARPUNK_TERRAIN_PALETTE.waterMid[0], midT),
+              SOLARPUNK_TERRAIN_PALETTE.waterCrest[0],
+              crestT * 0.65
+            ) +
+            band * 0.12;
+          g =
+            lerp(
+              lerp(SOLARPUNK_TERRAIN_PALETTE.waterDeep[1], SOLARPUNK_TERRAIN_PALETTE.waterMid[1], midT),
+              SOLARPUNK_TERRAIN_PALETTE.waterCrest[1],
+              crestT * 0.65
+            ) +
+            band * 0.16;
+          b =
+            lerp(
+              lerp(SOLARPUNK_TERRAIN_PALETTE.waterDeep[2], SOLARPUNK_TERRAIN_PALETTE.waterMid[2], midT),
+              SOLARPUNK_TERRAIN_PALETTE.waterCrest[2],
+              crestT * 0.65
+            ) +
+            band * 0.18;
+          eg = 0.05 * wave;
+          eb = 0.07 * wave;
+        } else {
+          // Rich deep teal-blue coastal bay & canal water
+          r = lerp(0.04, 0.1, wave) + band * 0.16;
+          g = lerp(0.24, 0.42, wave) + band * 0.22;
+          b = lerp(0.38, 0.56, wave) + band * 0.26;
+          eg = 0.03 * wave;
+          eb = 0.08 * wave;
+        }
       } else if (biome === BIOME.FORD) {
-        // Shallow turquoise-slate crossing bed
         const ripple = fbm2D(tx * 0.22, tz * 0.22, map.seed + 521);
-        r = lerp(0.22, 0.33, ripple) + band * 0.2;
-        g = lerp(0.45, 0.56, ripple) + band * 0.22;
-        b = lerp(0.48, 0.58, ripple) + band * 0.22;
-        eb = 0.03;
+        if (isSolarpunk) {
+          // Translucent sunlit turquoise-mint over warm limestone pebbles
+          const pebbleT = clamp(ripple * 0.55 + h * 0.25, 0, 0.55);
+          r =
+            lerp(SOLARPUNK_TERRAIN_PALETTE.fordShallow[0], SOLARPUNK_TERRAIN_PALETTE.fordPebble[0], pebbleT) +
+            band * 0.12;
+          g =
+            lerp(SOLARPUNK_TERRAIN_PALETTE.fordShallow[1], SOLARPUNK_TERRAIN_PALETTE.fordPebble[1], pebbleT) +
+            band * 0.14;
+          b =
+            lerp(SOLARPUNK_TERRAIN_PALETTE.fordShallow[2], SOLARPUNK_TERRAIN_PALETTE.fordPebble[2], pebbleT) +
+            band * 0.12;
+          eg = 0.03;
+          eb = 0.04;
+        } else {
+          // Shallow turquoise-slate crossing bed
+          r = lerp(0.22, 0.33, ripple) + band * 0.2;
+          g = lerp(0.45, 0.56, ripple) + band * 0.22;
+          b = lerp(0.48, 0.58, ripple) + band * 0.22;
+          eb = 0.03;
+        }
       } else if (biome === BIOME.RAMP) {
         // Grooved driveable switchback ramp surface
         const tread = (tx + tz) % 2 === 0 ? 0.025 : -0.015;
-        r = 0.42 + band * 0.2 + tread;
-        g = 0.44 + band * 0.2 + tread;
-        b = 0.48 + band * 0.2 + tread;
+        if (isSolarpunk) {
+          r = SOLARPUNK_TERRAIN_PALETTE.ramp[0] + band * 0.16 + tread;
+          g = SOLARPUNK_TERRAIN_PALETTE.ramp[1] + band * 0.16 + tread;
+          b = SOLARPUNK_TERRAIN_PALETTE.ramp[2] + band * 0.14 + tread;
+        } else {
+          r = 0.42 + band * 0.2 + tread;
+          g = 0.44 + band * 0.2 + tread;
+          b = 0.48 + band * 0.2 + tread;
+        }
       } else {
-        if (groundColors.hasThemeGround) {
+        if (isSolarpunk) {
+          // Warm stratified golden-buff limestone (#9b8566 -> #c4ad87)
+          const cliffT = clamp(0.22 + h * 0.38 + clamp(((map.heights[idx] ?? 0) - 0.45) * 0.16, 0, 0.34), 0, 0.92);
+          r =
+            lerp(SOLARPUNK_TERRAIN_PALETTE.cliffDark[0], SOLARPUNK_TERRAIN_PALETTE.cliffLight[0], cliffT) + band * 0.24;
+          g =
+            lerp(SOLARPUNK_TERRAIN_PALETTE.cliffDark[1], SOLARPUNK_TERRAIN_PALETTE.cliffLight[1], cliffT) + band * 0.22;
+          b =
+            lerp(SOLARPUNK_TERRAIN_PALETTE.cliffDark[2], SOLARPUNK_TERRAIN_PALETTE.cliffLight[2], cliffT) + band * 0.2;
+        } else if (groundColors.hasThemeGround) {
           const cliffT = clamp(0.24 + h * 0.32 + clamp(((map.heights[idx] ?? 0) - 0.5) * 0.12, 0, 0.24), 0, 0.72);
           r = lerp(groundColors.dark[0], groundColors.highlight[0], cliffT) + band * 0.35;
           g = lerp(groundColors.dark[1], groundColors.highlight[1], cliffT) + band * 0.32;
@@ -313,9 +419,15 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
 
       if (trackRutMask[idx] && (biome === BIOME.DIRT || biome === BIOME.MARSH)) {
         const rutMod = (tx + tz) % 2 === 0 ? 0.84 : 0.91;
-        r = lerp(r * rutMod, 0.24, 0.22);
-        g = lerp(g * rutMod, 0.21, 0.22);
-        b = lerp(b * rutMod, 0.19, 0.22);
+        if (isSolarpunk) {
+          r = lerp(r * (0.92 + (rutMod - 0.84) * 0.5), 0.62, 0.2);
+          g = lerp(g * (0.92 + (rutMod - 0.84) * 0.5), 0.58, 0.2);
+          b = lerp(b * (0.92 + (rutMod - 0.84) * 0.5), 0.46, 0.2);
+        } else {
+          r = lerp(r * rutMod, 0.24, 0.22);
+          g = lerp(g * rutMod, 0.21, 0.22);
+          b = lerp(b * rutMod, 0.19, 0.22);
+        }
       }
 
       tileR[idx] = clamp(r, 0, 1);

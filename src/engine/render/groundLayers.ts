@@ -8,7 +8,7 @@
 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
 import { CAMERA_DEFAULTS } from '../camera.js';
-import { PALETTE, hexToRgb } from '../../assets/palette.js';
+import { PALETTE, SOLARPUNK_TERRAIN_PALETTE, hexToRgb, isSolarpunkMap } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
 import { HAZARD_FAMILY_HUES, SKYLINE_SIGN_PROP_TYPES } from '../../game/map/constants.js';
 import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../../game/map/mapThemes.js';
@@ -2283,6 +2283,14 @@ export function resolveBaseThemeHazeRgb(map: RenderMapLike | null | undefined): 
     return parseColorRgb(PRESET_MAP_THEMES[m.id]!.sky.haze, PALETTE.haze);
   }
 
+  if (isSolarpunkMap(m)) {
+    return [
+      SOLARPUNK_TERRAIN_PALETTE.dayHaze[0],
+      SOLARPUNK_TERRAIN_PALETTE.dayHaze[1],
+      SOLARPUNK_TERRAIN_PALETTE.dayHaze[2],
+    ];
+  }
+
   const themeKey = typeof m?.theme === 'string' ? m.theme.toLowerCase() : '';
   if (themeKey) {
     if (ARCHETYPE_THEMES[themeKey]?.sky?.haze) {
@@ -2347,6 +2355,15 @@ export function applyThemeHazeColor(
   const twilight = clamp(1 - Math.abs(elev) / 0.42, 0, 1) * (1 - nightSmooth * 0.45);
   const snowBoost = clamp(envUniforms?.snow ?? 0, 0, 1) * 0.18 * (1 - nightSmooth * 0.7);
 
+  if (isSolarpunkMap(map)) {
+    // Breathable deep indigo-teal twilight horizon haze (#243d4c) transitioning from sunlit mint-cerulean (#bfe0d4)
+    const [nr, ng, nb] = SOLARPUNK_TERRAIN_PALETTE.twilightHaze;
+    out[0] = clamp(tr + (nr - tr) * nightSmooth + twilight * 0.16 + snowBoost, 0, 1);
+    out[1] = clamp(tg + (ng - tg) * nightSmooth + twilight * 0.08 + snowBoost, 0, 1);
+    out[2] = clamp(tb + (nb - tb) * nightSmooth + twilight * 0.02 + snowBoost * 1.1, 0, 1);
+    return;
+  }
+
   // Night deepens toward a theme-tinted nocturnal shade rather than collapsing all themes to one constant
   const nightR = tr * 0.26 + 0.014;
   const nightG = tg * 0.28 + 0.018;
@@ -2373,6 +2390,12 @@ const LOW_GROUND_CLUTTER_PROPS = new Set<string>([
   'cableSpool',
   'droneChargingPad',
   'hologramProjectorPad',
+  'spWildflowerTuft',
+  'spLotusReedBed',
+  'spTerracedPlanter',
+  'spGardenIslet',
+  'spAmphoraPlanters',
+  'spSolarBollardRow',
 ]);
 
 export function encodeHeightFieldByte(worldY: number): number {

@@ -4,7 +4,7 @@
  */
 
 import { TILE_SIZE, clamp, lerp } from '../math.js';
-import { PALETTE } from '../../assets/palette.js';
+import { PALETTE, isSolarpunkMap } from '../../assets/palette.js';
 import { BUILDINGS, SIM_DT } from '../../game/config.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import { numVal, optNum, strVal } from './subRendererCommon.js';
@@ -271,6 +271,106 @@ const G_HEAD_WARM: RgbTuple = [1.0, 0.95, 0.8];
 const G_HEAD_CYAN: RgbTuple = [0.4, 0.94, 1.0];
 const G_TAIL_RED: RgbTuple = [1.0, 0.2, 0.18];
 
+// Solarpunk living sky & bioluminescent twilight palette (all strictly outside hazard hue bands, #80)
+const SP_BIRD_WHITE: RgbTuple = [0.97, 0.98, 0.99];
+const SP_BIRD_SHADOW: RgbTuple = [0.22, 0.3, 0.38];
+const SP_POLLEN_GOLD: RgbTuple = [0.957, 0.863, 0.541];
+const SP_FIREFLY_AMBER: RgbTuple = [0.937, 0.773, 0.416]; // #efc56a
+const SP_SPORE_AQUA: RgbTuple = [0.282, 0.749, 0.706]; // #48bfb4
+const _spMoteColScratch: [number, number, number] = [0, 0, 0];
+const DEFAULT_BOUNDS: CullBounds = { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
+
+const SOLARPUNK_BIO_ANCHOR_PROPS = new Set<string>([
+  'spSupertreeTower',
+  'spConservatoryDome',
+  'spBanyanGrove',
+  'spBlossomTree',
+  'spLotusReedBed',
+  'spArtNouveauLamp',
+  'spStoneArchBridgePylon',
+  'spGardenIslet',
+  'spTerracedPlanter',
+]);
+
+export interface SolarpunkBirdState {
+  x: number;
+  y: number;
+  z: number;
+  dirX: number;
+  dirZ: number;
+  wingLift: number;
+  scale: number;
+}
+
+/**
+ * Compute deterministic soaring white bird flock positions inside `bounds` for Solarpunk daylight skies.
+ * Strictly FoW-gated via `isWorldVisible`.
+ */
+export function collectSolarpunkBirdFlocks(
+  mapWorldSize: number,
+  bounds: CullBounds | null | undefined,
+  time: number,
+  nightAmt: number,
+  trafficScale = 1.0,
+  reducedMotion = false,
+  isWorldVisible?: ((wx: number, wz: number) => boolean) | null,
+  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null
+): SolarpunkBirdState[] {
+  const out: SolarpunkBirdState[] = [];
+  const dayWeight = clamp(1.0 - nightAmt * 1.15, 0, 1);
+  if (dayWeight <= 0.02 || trafficScale <= 0.01) return out;
+  const worldSz = Math.max(64, mapWorldSize || 384);
+  const { minX, maxX, minZ, maxZ } = bounds ?? DEFAULT_BOUNDS;
+  const flockCount = Math.max(2, Math.round(7 * clamp(trafficScale, 0.25, 1)));
+  const animTime = reducedMotion ? time * 0.25 : time;
+
+  for (let f = 0; f < flockCount; f++) {
+    const seed = f * 2.39996 + 1.17;
+    const cx = worldSz * (0.24 + ((f * 0.37) % 0.52));
+    const cz = worldSz * (0.24 + ((f * 0.61 + 0.19) % 0.52));
+    const rx = worldSz * (0.14 + (f % 3) * 0.055);
+    const rz = worldSz * (0.12 + ((f + 1) % 3) * 0.05);
+    const speed = (0.085 + (f % 4) * 0.018) * (f % 2 === 0 ? 1 : -1);
+    const ang = animTime * speed + seed;
+    const leadX = cx + Math.cos(ang) * rx;
+    const leadZ = cz + Math.sin(ang) * rz;
+    if (leadX + 12 < minX || leadX - 12 > maxX || leadZ + 12 < minZ || leadZ - 12 > maxZ) continue;
+
+    const vx = -Math.sin(ang) * rx * speed;
+    const vz = Math.cos(ang) * rz * speed;
+    const vLen = Math.hypot(vx, vz) || 1;
+    const dirX = vx / vLen;
+    const dirZ = vz / vLen;
+    const rightX = -dirZ;
+    const rightZ = dirX;
+
+    const birdsInFlock = 3 + (f % 3);
+    for (let b = 0; b < birdsInFlock; b++) {
+      const rank = b === 0 ? 0 : Math.ceil(b * 0.5);
+      const side = b === 0 ? 0 : b % 2 === 1 ? 1 : -1;
+      const bx = leadX - dirX * (rank * 1.45) + rightX * (side * rank * 1.18);
+      const bz = leadZ - dirZ * (rank * 1.45) + rightZ * (side * rank * 1.18);
+      if (bx < minX || bx > maxX || bz < minZ || bz > maxZ) continue;
+      if (isWorldVisible && !isWorldVisible(bx, bz)) continue;
+      const gy = sampleTerrainHeight ? sampleTerrainHeight(bx, bz) : 0;
+      const flapPhase = animTime * (4.6 + (b % 3) * 0.45) + seed * 3.0 + b * 1.4;
+      const glideMod = 0.45 + 0.55 * Math.max(0, Math.sin(animTime * 0.65 + seed + b * 0.7));
+      const wingLift = Math.sin(flapPhase) * 0.14 * glideMod;
+      const by = gy + 7.2 + (f % 3) * 1.15 + Math.sin(animTime * 0.8 + b + seed) * 0.35;
+      out.push({
+        x: bx,
+        y: by,
+        z: bz,
+        dirX,
+        dirZ,
+        wingLift,
+        scale: b === 0 ? 1.08 : 0.88 + (b % 2) * 0.1,
+      });
+    }
+  }
+  return out;
+}
+
 const _dustScratch: DustDevilAnchor[] = [];
 const _dustPool: DustDevilAnchor[] = [];
 const _mothScratch: LampMothCluster[] = [];
@@ -281,8 +381,6 @@ const _skyDronePool: SkyDroneOrbit[] = [];
 function latticeStart(tMin: number, step: number): number {
   return Math.ceil(Math.max(4, tMin) / step) * step;
 }
-
-const DEFAULT_BOUNDS: CullBounds = { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
 
 export function getEffectiveTrafficScale(relief: PerfReliefOptions | null | undefined): number {
   if (relief?.ambientTrafficScale != null && Number.isFinite(relief.ambientTrafficScale)) {
@@ -1058,6 +1156,9 @@ export const fxDronesAndTrafficMethods = {
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike
   ): void {
+    // Solarpunk maps use soaring bird flocks & golden pollen/bioluminescent spores instead of neon traffic streaks
+    if (isSolarpunkMap(sim?.map || this.map)) return;
+
     // 4b. Slim Blade-Runner Hover-Car & Ground-Car Light Trails (camera-culled to zero off-screen FX cost)
     const trafficScale = getEffectiveTrafficScale(this.perfRelief);
     if (trafficScale <= 0.01) return;
@@ -1188,6 +1289,173 @@ export const fxDronesAndTrafficMethods = {
     fxBounds: CullBounds
   ): void {
     if (!isAmbientLifeEnabled(this.perfRelief)) return;
+
+    if (isSolarpunkMap(sim?.map || this.map)) {
+      const nightAmt = clamp(this._envUniforms?.night ?? 0, 0, 1);
+      const dayWeight = clamp(1.0 - nightAmt * 1.15, 0, 1);
+      const trafficScale = getEffectiveTrafficScale(this.perfRelief);
+      const reducedMotion = isRenderReducedMotion(this);
+      const animTime = reducedMotion ? time * 0.25 : time;
+
+      // 1. Daytime soaring white bird flocks gliding high over canals & plazas (ref01_daylight_overview)
+      if (dayWeight > 0.02) {
+        const birds = collectSolarpunkBirdFlocks(
+          this.mapWorldSize || 384,
+          fxBounds,
+          time,
+          nightAmt,
+          trafficScale,
+          reducedMotion,
+          (wx, wz) => this._isWorldVisible(sim, wx, wz),
+          (wx, wz) => this.sampleTerrainHeight(wx, wz)
+        );
+        const birdAlpha = 0.92 * dayWeight;
+        for (let i = 0; i < birds.length; i++) {
+          const bd = birds[i];
+          const rightX = -bd.dirZ;
+          const rightZ = bd.dirX;
+          const span = 0.44 * bd.scale;
+          const sweep = 0.2 * bd.scale;
+          const lx = bd.x - rightX * span - bd.dirX * sweep;
+          const lz = bd.z - rightZ * span - bd.dirZ * sweep;
+          const rx = bd.x + rightX * span - bd.dirX * sweep;
+          const rz = bd.z + rightZ * span - bd.dirZ * sweep;
+          const tipY = bd.y + bd.wingLift;
+
+          // Subtle ink shadow-edge under wings for Moebius / Ligne-Claire crispness
+          this._pushGroundLine(
+            bd.x + bd.dirX * 0.14 * bd.scale,
+            bd.y - 0.03,
+            bd.z + bd.dirZ * 0.14 * bd.scale,
+            lx,
+            tipY - 0.03,
+            lz,
+            0.075 * bd.scale,
+            SP_BIRD_SHADOW,
+            0.0,
+            birdAlpha * 0.48,
+            0
+          );
+          this._pushGroundLine(
+            bd.x + bd.dirX * 0.14 * bd.scale,
+            bd.y - 0.03,
+            bd.z + bd.dirZ * 0.14 * bd.scale,
+            rx,
+            tipY - 0.03,
+            rz,
+            0.075 * bd.scale,
+            SP_BIRD_SHADOW,
+            0.0,
+            birdAlpha * 0.48,
+            0
+          );
+          // Crisp white swept gull/swallow wings
+          this._pushGroundLine(
+            bd.x + bd.dirX * 0.16 * bd.scale,
+            bd.y,
+            bd.z + bd.dirZ * 0.16 * bd.scale,
+            lx,
+            tipY,
+            lz,
+            0.056 * bd.scale,
+            SP_BIRD_WHITE,
+            0.25,
+            birdAlpha,
+            0
+          );
+          this._pushGroundLine(
+            bd.x + bd.dirX * 0.16 * bd.scale,
+            bd.y,
+            bd.z + bd.dirZ * 0.16 * bd.scale,
+            rx,
+            tipY,
+            rz,
+            0.056 * bd.scale,
+            SP_BIRD_WHITE,
+            0.25,
+            birdAlpha,
+            0
+          );
+        }
+      }
+
+      // 2. Daytime sunlit golden pollen motes crossfading smoothly into twilight golden-amber (#efc56a)
+      //    & aquamarine (#48bfb4) bioluminescent fireflies / canopy spores (ref02_twilight_overview_v2)
+      const { minX, maxX, minZ, maxZ } = fxBounds;
+      const mapSize = this.map?.size ?? 192;
+      const stepTiles = trafficScale < 0.6 ? 12 : 9;
+      const tMinX = latticeStart(Math.floor(minX / TILE_SIZE), stepTiles);
+      const tMaxX = Math.min(mapSize - 3, Math.ceil(maxX / TILE_SIZE));
+      const tMinZ = latticeStart(Math.floor(minZ / TILE_SIZE), stepTiles);
+      const tMaxZ = Math.min(mapSize - 3, Math.ceil(maxZ / TILE_SIZE));
+      const biomes = (sim?.map as { biomes?: Uint8Array } | null | undefined)?.biomes;
+
+      let moteBudget = Math.max(12, Math.round(48 * clamp(trafficScale, 0.3, 1)));
+      for (let tz = tMinZ; tz <= tMaxZ && moteBudget > 0; tz += stepTiles) {
+        for (let tx = tMinX; tx <= tMaxX && moteBudget > 0; tx += stepTiles) {
+          const cellSeed = tx * 0.73 + tz * 1.19;
+          const baseWx = (tx + 0.5) * TILE_SIZE;
+          const baseWz = (tz + 0.5) * TILE_SIZE;
+          if (!this._isWorldVisible(sim, baseWx, baseWz)) continue;
+          const gy = this.sampleTerrainHeight(baseWx, baseWz);
+          const tileBiome = biomes ? biomes[tz * mapSize + tx] : 0;
+          const isWaterOrGarden = tileBiome === 3 || tileBiome === 6 || tileBiome === 7;
+          const countHere = isWaterOrGarden ? 3 : 2;
+
+          for (let m = 0; m < countHere && moteBudget > 0; m++) {
+            moteBudget--;
+            const seed = cellSeed + m * 2.17;
+            const driftX = Math.sin(animTime * (0.42 + (m % 3) * 0.14) + seed * 1.7) * 2.4;
+            const driftZ = Math.cos(animTime * (0.38 + (m % 2) * 0.16) + seed * 2.3) * 2.4;
+            const wx = baseWx + driftX;
+            const wz = baseWz + driftZ;
+            const wy = gy + 0.55 + ((seed * 1.37) % 2.1) + Math.sin(animTime * 1.25 + seed * 3.1) * 0.38;
+
+            const pulse = 0.52 + 0.48 * Math.sin(animTime * (1.8 + (m % 3) * 0.55) + seed * 4.3);
+            const useAqua = (isWaterOrGarden && m % 2 === 0) || (m === 1 && ((tx + tz) & 1) === 0);
+            const twilightCol = useAqua ? SP_SPORE_AQUA : SP_FIREFLY_AMBER;
+            _spMoteColScratch[0] = lerp(SP_POLLEN_GOLD[0], twilightCol[0], nightAmt);
+            _spMoteColScratch[1] = lerp(SP_POLLEN_GOLD[1], twilightCol[1], nightAmt);
+            _spMoteColScratch[2] = lerp(SP_POLLEN_GOLD[2], twilightCol[2], nightAmt);
+            const sz = lerp(0.085, 0.135, nightAmt) * (0.85 + 0.3 * pulse);
+            const emissive = lerp(0.45, 1.75, nightAmt) * pulse;
+            const alpha = lerp(0.42, 0.88, nightAmt) * (0.65 + 0.35 * pulse);
+            this._pushBillboardQuad(wx, wy, wz, sz, sz, camera, _spMoteColScratch, emissive, alpha, 1.0);
+          }
+        }
+      }
+
+      // 3. Extra bioluminescent canopy spores & lantern fireflies hovering around Solarpunk botanical/lamp props at twilight
+      if (nightAmt > 0.08 && Array.isArray(this.staticProps) && this.staticProps.length > 0) {
+        let bioProps = 0;
+        for (let i = 0; i < this.staticProps.length && bioProps < 16; i++) {
+          const p = this.staticProps[i];
+          if (!p || p.state === 'destroyed' || isDeadPropColorStyle(p.colorStyle)) continue;
+          if (!SOLARPUNK_BIO_ANCHOR_PROPS.has(p.type)) continue;
+          const px = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
+          const pz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
+          if (px < minX || px > maxX || pz < minZ || pz > maxZ) continue;
+          if (!this._isWorldVisible(sim, px, pz)) continue;
+          bioProps++;
+          const baseY = typeof p.y === 'number' && Number.isFinite(p.y) ? p.y : this.sampleTerrainHeight(px, pz);
+          const isCanopy = p.type === 'spSupertreeTower' || p.type === 'spBanyanGrove' || p.type === 'spLotusReedBed';
+          const hBase = p.type === 'spSupertreeTower' ? 4.2 : isCanopy ? 2.0 : 1.4;
+          const seed = p.seed ?? i * 1.91;
+          for (let k = 0; k < 3; k++) {
+            const ph = seed + k * 2.094;
+            const ang = animTime * (0.75 + k * 0.22) + ph;
+            const rad = 0.75 + (k % 2) * 0.65;
+            const fx = px + Math.cos(ang) * rad;
+            const fz = pz + Math.sin(ang * 0.88) * rad;
+            const fy = baseY + hBase + Math.sin(animTime * 1.4 + ph) * 0.42;
+            const pulse = 0.55 + 0.45 * Math.sin(animTime * 2.4 + ph * 2.1);
+            const col = isCanopy && k !== 0 ? SP_SPORE_AQUA : SP_FIREFLY_AMBER;
+            this._pushBillboardQuad(fx, fy, fz, 0.115, 0.115, camera, col, 1.8 * pulse, nightAmt * 0.88 * pulse, 1.0);
+          }
+        }
+      }
+      return;
+    }
 
     // 1. Dust devils spinning gently across dry open flats
     const dustDevils = fillOpenFlatDustDevils(
