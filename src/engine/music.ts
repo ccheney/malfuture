@@ -1068,8 +1068,7 @@ export function resolveDiscoveryStinger(kitId: string): DiscoveryStingerSpec | n
  * `key` is the strongest key reading measured from the file, not the key asked for. On a short one-shot the
  * mode is approximate, and so is the tonic where the fifth is as loud as the root. Every tonic is one its
  * ambient track reads in. `fourway_overpass`, `grand_causeway`, `slag_delta` and `sunken_harbor` are takes
- * shifted up one semitone to get there, and three of them stay a loose match (STATUS.md, Phase 6 stinger
- * provenance).
+ * shifted up one semitone to get there, and three of them stay a loose match (Phase 6 stinger provenance).
  */
 export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> = {
   rustbasin: {

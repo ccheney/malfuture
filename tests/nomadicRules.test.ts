@@ -559,6 +559,7 @@ test('Determinism, save/load, Replay v2 keyframe, and NetSync full + delta round
 
   // Upgrade Yard to T2 and start packing mid-transit for Save/Load & NetSync test
   simA._applyYardTierStats(yardA, 2, { healDelta: true });
+  simA.recalculateEconomy();
   assert.equal(simA.startPackYard(0, yardA.id), true);
   stepTicks(simA, 20); // 1s into 4s pack
 

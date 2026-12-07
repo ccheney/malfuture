@@ -1,0 +1,394 @@
+import { test } from 'vite-plus/test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
+import {
+  AI_DIFFICULTIES,
+  AI_DIFFICULTY_ORDER,
+  BUILDINGS,
+  BUILDING_ORDER,
+  FACTION_ORDER,
+  RESEARCH,
+  SALVAGE_SMELTER_RATE,
+  SIM_DT,
+  SIM_TICK_HZ,
+  UNITS,
+  UNIT_ORDER,
+  YARD_TIERS,
+} from '../src/game/config.js';
+import { FACTION_LORE } from '../src/game/factionLore.js';
+import { getEntityInspectorData } from '../src/game/entityStats.js';
+import type { SimulationLike } from '../src/game/types.js';
+import { Simulation } from '../src/game/simulation.js';
+import { computeSimCheckpointHash, type ReplaySimLike } from '../src/game/replayManager.js';
+import { SUPPORTED_COMMAND_LIST } from '../src/net/netSync.js';
+import { buildCpuModels } from '../src/assets/models.js';
+import { shouldCopyStaticAsset } from '../vite.config.js';
+
+const ROOT = resolve(import.meta.dirname, '..');
+
+function walkFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walkFiles(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+function decodeOriginTrialPayload(token: string): { origin: string; feature: string; expiry: number } {
+  const buf = Buffer.from(token.trim(), 'base64');
+  // Chrome Origin-Trial v3 wire format: [1B version][64B signature][4B big-endian payload length][JSON payload]
+  const payloadLen = buf.readUInt32BE(65);
+  const jsonStr = buf.subarray(69, 69 + payloadLen).toString('utf8');
+  return JSON.parse(jsonStr) as { origin: string; feature: string; expiry: number };
+}
+
+test('zero runtime npm dependencies and pinned Bun runtime in .tool-versions', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+    dependencies?: Record<string, string>;
+    optionalDependencies?: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+    packageManager?: string;
+  };
+  assert.equal(Object.keys(pkg.dependencies ?? {}).length, 0, 'package.json must have zero runtime dependencies');
+  assert.equal(
+    Object.keys(pkg.optionalDependencies ?? {}).length,
+    0,
+    'package.json must have zero optionalDependencies'
+  );
+  assert.equal(Object.keys(pkg.peerDependencies ?? {}).length, 0, 'package.json must have zero peerDependencies');
+  assert.ok(Object.keys(pkg.devDependencies ?? {}).length > 0, 'package.json must retain devDependencies');
+
+  const toolVersions = readFileSync(join(ROOT, '.tool-versions'), 'utf8').trim();
+  const bunLine = toolVersions
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l.startsWith('bun '));
+  assert.ok(bunLine, '.tool-versions must pin bun');
+  const pinnedVersion = bunLine.split(/\s+/)[1];
+  assert.equal(pkg.packageManager, `bun@${pinnedVersion}`, 'packageManager must match .tool-versions bun pin');
+});
+
+test('100% strict TypeScript across src/, api/, tests/, and vite.config.ts (0 .js source files)', () => {
+  const forbiddenExt = new Set(['.js', '.jsx', '.mjs', '.cjs']);
+  for (const dir of ['src', 'api', 'tests']) {
+    const bad = walkFiles(join(ROOT, dir)).filter((f) => forbiddenExt.has(extname(f)));
+    assert.deepEqual(bad, [], `Found forbidden JavaScript files under ${dir}/: ${bad.join(', ')}`);
+  }
+
+  const tsconfig = JSON.parse(readFileSync(join(ROOT, 'tsconfig.json'), 'utf8')) as {
+    compilerOptions: Record<string, unknown>;
+    include: string[];
+  };
+  assert.equal(tsconfig.compilerOptions.strict, true, 'tsconfig.json must enforce strict: true');
+  assert.equal(tsconfig.compilerOptions.isolatedModules, true, 'tsconfig.json must enforce isolatedModules: true');
+  assert.equal(tsconfig.compilerOptions.allowJs, false, 'tsconfig.json must enforce allowJs: false');
+  assert.equal(tsconfig.compilerOptions.noEmit, true, 'tsconfig.json must enforce noEmit: true');
+  for (const inc of ['src/**/*', 'api/**/*', 'tests/**/*', 'vite.config.ts']) {
+    assert.ok(tsconfig.include.includes(inc), `tsconfig.json include missing ${inc}`);
+  }
+
+  const badSpecs: string[] = [];
+  const relImportRe = /(?:^|\s)(?:from|import)\s+['"](\.[^'"]+)['"]/gm;
+  for (const dir of ['src', 'api', 'tests']) {
+    for (const file of walkFiles(join(ROOT, dir))) {
+      if (!file.endsWith('.ts')) continue;
+      const src = readFileSync(file, 'utf8');
+      for (const m of src.matchAll(relImportRe)) {
+        const spec = m[1];
+        if (!/\.(?:js|mjs|json|css)$|\?raw$/.test(spec)) {
+          badSpecs.push(`${file.slice(ROOT.length + 1)} -> ${spec}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(badSpecs, [], `Relative TS imports must use explicit .js/.mjs/.json/.css/?raw extensions`);
+});
+
+test('core deterministic 20 Hz, finite economy, pop-cap tiers, fair AI, and exit-apron invariants', () => {
+  assert.equal(SIM_TICK_HZ, 20, 'simulation tick rate must stay 20 Hz');
+  assert.equal(SIM_DT, 1 / 20, 'SIM_DT must equal 1 / 20');
+  assert.equal(SALVAGE_SMELTER_RATE, 0, 'SALVAGE_SMELTER_RATE must remain 0 (Alloy comes from relays/salvage)');
+
+  assert.deepEqual(
+    [YARD_TIERS[1].popCap, YARD_TIERS[2].popCap, YARD_TIERS[3].popCap, YARD_TIERS[4].popCap],
+    [32, 56, 84, 120],
+    'YARD_TIERS population caps must remain 32 -> 56 -> 84 -> 120'
+  );
+
+  for (const diffId of ['easy', 'normal', 'hard', 'brutal'] as const) {
+    assert.ok(AI_DIFFICULTY_ORDER.includes(diffId), `Missing fair AI difficulty ${diffId}`);
+    const spec = AI_DIFFICULTIES[diffId];
+    assert.equal(spec.incomeMult, 1.0, `Fair AI ${diffId} must run at 1.0x income`);
+    assert.equal(spec.buildRateMult, 1.0, `Fair AI ${diffId} must run at 1.0x build rate`);
+  }
+  assert.ok(AI_DIFFICULTIES.unfair.incomeMult > 1.0, 'unfair AI should remain the sole opt-in boosted difficulty');
+
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 101 });
+  for (const [bType, def] of Object.entries(BUILDINGS)) {
+    const expectsApron = Boolean(
+      def.trains || def.spawnsHarvester || def.spawnsSalvager || bType === 'refinery' || bType === 'extractor'
+    );
+    assert.equal(sim.hasExitApron(bType), expectsApron, `${bType} exit apron mismatch`);
+    if (expectsApron) {
+      const apron = sim.getBuildingExitApron(bType, 20, 20);
+      assert.equal(apron.length, def.w, `${bType} south exit apron must span footprint width`);
+      assert.ok(
+        apron.every((t) => t.tz === 20 + def.h),
+        `${bType} exit apron must sit 1 tile south of footprint`
+      );
+    }
+  }
+});
+
+test('cross-cutting completeness: every unit, building, and research id has lore, 3D model, and inspector metadata across all 5 factions', () => {
+  const models = buildCpuModels();
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 42 });
+
+  const buildingKeys = Object.keys(BUILDINGS);
+  assert.ok(buildingKeys.includes('yard'), 'BUILDINGS must include yard');
+  for (const id of BUILDING_ORDER) {
+    assert.ok(BUILDINGS[id], `BUILDING_ORDER entry ${id} missing from BUILDINGS`);
+  }
+  for (const id of buildingKeys) {
+    if (id !== 'yard') {
+      assert.ok(BUILDING_ORDER.includes(id), `BUILDINGS entry ${id} missing from BUILDING_ORDER`);
+    }
+    const def = BUILDINGS[id];
+    assert.ok(Number.isFinite(def.hp) && def.hp > 0, `Building ${id} must have finite positive HP`);
+    for (const faction of FACTION_ORDER) {
+      const lore = FACTION_LORE[faction].buildings[id];
+      assert.ok(lore?.name && lore?.short && lore?.desc, `Missing factionLore.buildings.${id} for ${faction}`);
+      assert.ok(models.buildingsByFaction[faction]?.[id], `Missing 3D building model ${id} for ${faction}`);
+    }
+    const insp = getEntityInspectorData(
+      sim as unknown as SimulationLike,
+      {
+        entityKind: 'building',
+        id: 9000,
+        type: id,
+        owner: 0,
+        hp: def.hp,
+        maxHp: def.hp,
+        tx: 10,
+        tz: 10,
+        x: 20,
+        z: 20,
+        complete: true,
+      } as never
+    );
+    assert.ok(
+      insp.role &&
+        insp.description &&
+        Number.isFinite(insp.maxHp) &&
+        !/undefined|NaN/.test(`${insp.role} ${insp.description}`),
+      `Invalid inspector data for building ${id}`
+    );
+  }
+
+  const unitKeys = Object.keys(UNITS);
+  assert.deepEqual([...UNIT_ORDER].sort(), [...unitKeys].sort(), 'UNIT_ORDER and UNITS keys must match exactly');
+  for (const id of unitKeys) {
+    const def = UNITS[id];
+    assert.ok(Number.isFinite(def.hp) && def.hp > 0, `Unit ${id} must have finite positive HP`);
+    for (const faction of FACTION_ORDER) {
+      const lore = FACTION_LORE[faction].units[id];
+      assert.ok(lore?.name && lore?.short && lore?.desc, `Missing factionLore.units.${id} for ${faction}`);
+      assert.ok(models.unitsByFaction[faction]?.[id], `Missing 3D unit model ${id} for ${faction}`);
+    }
+    const insp = getEntityInspectorData(
+      sim as unknown as SimulationLike,
+      {
+        entityKind: 'unit',
+        id: 9001,
+        type: id,
+        owner: 0,
+        hp: def.hp,
+        maxHp: def.hp,
+        x: 20,
+        z: 20,
+        vx: 0,
+        vz: 0,
+        vet: 0,
+        kills: 0,
+      } as never
+    );
+    assert.ok(
+      insp.role &&
+        insp.description &&
+        Number.isFinite(insp.maxHp) &&
+        !/undefined|NaN/.test(`${insp.role} ${insp.description}`),
+      `Invalid inspector data for unit ${id}`
+    );
+  }
+
+  for (const id of Object.keys(RESEARCH)) {
+    for (const faction of FACTION_ORDER) {
+      const lore = FACTION_LORE[faction].research[id];
+      assert.ok(lore?.name && lore?.short && lore?.desc, `Missing factionLore.research.${id} for ${faction}`);
+    }
+  }
+});
+
+test('styles/hud.css stays an @import-only manifest covering every styles/hud/*.css sheet in cascade order', () => {
+  const manifest = readFileSync(join(ROOT, 'styles/hud.css'), 'utf8');
+  const stripped = manifest.replace(/\/\*[\s\S]*?\*\//g, '');
+  const lines = stripped
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const imported: string[] = [];
+  for (const line of lines) {
+    const m = /^@import\s+['"]\.\/hud\/([^'"]+\.css)['"];$/.exec(line);
+    assert.ok(m, `styles/hud.css must contain only @import './hud/*.css'; rules — found: ${line}`);
+    imported.push(m[1]);
+  }
+  assert.equal(imported[0], 'tokens.css', 'styles/hud.css must import tokens.css first');
+  assert.equal(imported[imported.length - 1], 'responsive.css', 'styles/hud.css must import responsive.css last');
+  assert.equal(new Set(imported).size, imported.length, 'styles/hud.css must not import duplicate sheets');
+
+  const onDisk = readdirSync(join(ROOT, 'styles/hud'))
+    .filter((f) => f.endsWith('.css'))
+    .sort();
+  assert.deepEqual([...imported].sort(), onDisk, 'styles/hud.css must import every sheet in styles/hud/');
+});
+
+test('api/ helper prefix convention, static asset filter, and og-video size budget', () => {
+  const PUBLIC_API_ROUTES = new Set(['matchmake.ts', 'replays.ts', 'replay-page.ts', 'replay-og.ts']);
+  const apiFiles = readdirSync(join(ROOT, 'api')).filter((f) => f.endsWith('.ts'));
+  for (const file of apiFiles) {
+    if (!PUBLIC_API_ROUTES.has(file)) {
+      assert.ok(
+        file.startsWith('_'),
+        `Non-endpoint helper api/${file} must be _-prefixed so Vercel does not expose it as a serverless route`
+      );
+    }
+  }
+
+  const assetsDir = join(ROOT, 'assets');
+  assert.equal(shouldCopyStaticAsset(join(assetsDir, 'fonts/barlow-400.woff2'), assetsDir), false);
+  assert.equal(shouldCopyStaticAsset(join(assetsDir, 'fonts/OFL-Barlow.txt'), assetsDir), true);
+  assert.equal(shouldCopyStaticAsset(join(assetsDir, 'portraits/ironbloom.png'), assetsDir), false);
+  assert.equal(shouldCopyStaticAsset(join(assetsDir, 'portraits/ironbloom.webp'), assetsDir), true);
+  assert.equal(shouldCopyStaticAsset(join(assetsDir, 'lobby-bg/lobby-bg.png'), assetsDir), false);
+  assert.equal(shouldCopyStaticAsset(join(assetsDir, 'lobby-bg/lobby-bg-1600.webp'), assetsDir), true);
+  assert.equal(shouldCopyStaticAsset(join(assetsDir, 'music/acid-harbor.mp3'), assetsDir), true);
+
+  const ogVideoSize = statSync(join(assetsDir, 'og-video.mp4')).size;
+  assert.ok(ogVideoSize < 5 * 1024 * 1024, `assets/og-video.mp4 must stay under 5 MB (got ${ogVideoSize} bytes)`);
+});
+
+test('Vercel redirects, /r/:id rewrite, Chrome Origin-Trial headers, and commented index.html meta slots', () => {
+  const vercel = JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8')) as {
+    rewrites: Array<{ source: string; destination: string }>;
+    redirects: Array<{ has?: Array<{ value: string }>; destination: string; statusCode: number }>;
+    headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
+  };
+
+  assert.ok(
+    vercel.rewrites.some((r) => r.source === '/r/:id' && r.destination === '/api/replay-page?id=:id'),
+    'vercel.json must rewrite /r/:id to /api/replay-page?id=:id'
+  );
+  for (const host of ['malfuture.cheney.dev', 'www.malfuture.com']) {
+    assert.ok(
+      vercel.redirects.some(
+        (r) =>
+          r.statusCode === 301 &&
+          r.destination.startsWith('https://malfuture.com/') &&
+          r.has?.some((h) => h.value === host)
+      ),
+      `vercel.json must 301-redirect ${host} to https://malfuture.com/`
+    );
+  }
+
+  const rootBlock = vercel.headers.find((h) => h.source === '/(.*)');
+  assert.ok(rootBlock, 'vercel.json must have a /(.*) headers block');
+  const perms = rootBlock.headers.find((h) => h.key === 'Permissions-Policy');
+  assert.equal(perms?.value, 'tools=(self)', 'vercel.json must set Permissions-Policy: tools=(self)');
+
+  const otHeader = rootBlock.headers.find((h) => h.key === 'Origin-Trial');
+  assert.ok(otHeader, 'vercel.json must serve Origin-Trial header');
+  const payloads = otHeader.value.split(',').map((tok) => decodeOriginTrialPayload(tok));
+  for (const p of payloads) {
+    assert.equal(p.origin, 'https://malfuture.com:443', `Origin-Trial token ${p.feature} has unexpected origin`);
+  }
+  const features = new Set(payloads.map((p) => p.feature));
+  for (const required of ['WebMCP', 'WebRtcSctpSnap', 'HTMLInCanvas', 'AIPromptAPIParams']) {
+    assert.ok(features.has(required), `Origin-Trial header missing ${required}`);
+  }
+
+  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  const htmlWithoutComments = html.replace(/<!--[\s\S]*?-->/g, '');
+  assert.equal(
+    /<meta[^>]+http-equiv=["']origin-trial["']/i.test(htmlWithoutComments),
+    false,
+    'index.html must keep origin-trial <meta> tags commented out so local/dev origins do not log warnings'
+  );
+});
+
+test('runtime asset loaders route relative ./assets/ URLs through resolveAssetUrl for /r/:id replay pages', () => {
+  for (const rel of [
+    'src/engine/audio.ts',
+    'src/engine/music.ts',
+    'src/engine/ambienceAudio.ts',
+    'src/ui/holoPortrait.ts',
+  ]) {
+    const src = readFileSync(join(ROOT, rel), 'utf8');
+    assert.ok(src.includes('resolveAssetUrl'), `${rel} must use resolveAssetUrl from src/engine/assetUrl.ts`);
+  }
+});
+
+test('net snapshot building row-length contract (28 standard / 32 launchpad), replay checkpoint sensitivity, and command handler parity', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 55 });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(yard, 'Expected starting yard');
+
+  // Verify every packed building row respects exact 28 (normal) or 32 (launchpad) wire length
+  const snap = sim.packNetSnapshot();
+  const rows = snap.buildings as unknown[][];
+  assert.ok(rows.length > 0, 'Expected buildings in snapshot');
+  for (const row of rows) {
+    const bType = row[2];
+    const expectedLen = bType === 'launchpad' ? 32 : 28;
+    assert.equal(
+      row.length,
+      expectedLen,
+      `Building snapshot row for ${String(bType)} must have exact length ${expectedLen} (got ${row.length}); bit-pack flags in row[11] rather than colliding with launchpad tail row[28..31]`
+    );
+  }
+
+  // Verify building power toggle changes replay checkpoint hash and round-trips through save + net snapshot
+  const hashBefore = computeSimCheckpointHash(sim as unknown as ReplaySimLike);
+  sim.toggleBuildingPower(0, yard.id);
+  const hashAfter = computeSimCheckpointHash(sim as unknown as ReplaySimLike);
+  assert.notEqual(
+    hashAfter,
+    hashBefore,
+    'computeSimCheckpointHash must detect building poweredOff / power grid changes'
+  );
+
+  const restored = new Simulation({ mapId: 'rustbasin', seed: 55 });
+  restored.restoreState(sim.serializeState());
+  assert.equal(
+    restored.buildingById.get(yard.id)?.poweredOff,
+    true,
+    'poweredOff must survive serializeState/restoreState'
+  );
+
+  const guest = new Simulation({ mapId: 'rustbasin', seed: 55 });
+  guest.applyNetSnapshot(sim.packNetSnapshot());
+  assert.equal(
+    guest.buildingById.get(yard.id)?.poweredOff,
+    true,
+    'poweredOff must survive packNetSnapshot/applyNetSnapshot'
+  );
+
+  // Every command registered in SUPPORTED_COMMAND_LIST must have a matching case in netCommands.ts
+  const netCommandsSrc = readFileSync(join(ROOT, 'src/game/sim/netCommands.ts'), 'utf8');
+  const missingHandlers = SUPPORTED_COMMAND_LIST.filter((cmd) => !netCommandsSrc.includes(`case '${cmd}':`));
+  assert.deepEqual(missingHandlers, [], `SUPPORTED_COMMAND_LIST commands missing handlers in netCommands.ts`);
+});
