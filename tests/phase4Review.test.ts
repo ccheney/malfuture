@@ -1449,10 +1449,11 @@ test('Question on #91: mist plays no bed (the pump hiss is removed), not the har
 });
 
 type MusicPoolMode = 'ambient' | 'beatless' | 'battle';
+/** The pool a match opens with: the map's and theme pack's own slots lead it. */
 const resolveMusicPool = (music: unknown, mode: MusicPoolMode): string[] =>
-  (music as { _resolvePool: (m: MusicPoolMode) => string[] })._resolvePool(mode);
+  (music as { _resolvePool: (m: MusicPoolMode, preferMapSlots: boolean) => string[] })._resolvePool(mode, true);
 
-test('Music order (#35, #92): map slots lead every pool; the theme pack follows, and leads on a procedural map', async () => {
+test('Music order (#35, #92): map slots lead the match-start pool; the theme pack follows, and leads on a procedural map', async () => {
   const { MusicEngine, SOUNDTRACK_CATALOG, THEME_MUSIC_PACKS } = await import('../src/engine/music.js');
   const { PRESET_MAP_THEMES, PROCEDURAL_MAP_THEMES } = await import('../src/game/map/mapThemes.js');
   await withMockAudio(() => {
@@ -1492,6 +1493,68 @@ test('Music order (#35, #92): map slots lead every pool; the theme pack follows,
         assert.equal(pool[0], packTracks(pack, mode)[0], `procedural ${theme.id} ${mode}: the pack leads`);
       }
     }
+  });
+});
+
+test('Music shuffle: after the map song opens a match, every change of song picks a random track not just heard', async () => {
+  const { MusicEngine, SOUNDTRACK_CATALOG, TRACK_MAP } = await import('../src/engine/music.js');
+  type MusicPriv = {
+    _currentTrackId: string;
+    _transitionMode(mode: string): void;
+    _advanceTrack(immediate?: boolean): void;
+  };
+  const priv = (m: unknown) => m as MusicPriv;
+  const isCombat = (id: string) => TRACK_MAP[id]?.mood === 'battle' || TRACK_MAP[id]?.mood === 'cataclysm';
+  const slot = SOUNDTRACK_CATALOG.maps.rustbasin;
+  await withMockAudio(() => {
+    const firstBattle = new Set<string>();
+    let firstBattleWasMapSlot = 0;
+    const firstCalmAfterBattle = new Set<string>();
+    const runs = 30;
+    for (let run = 0; run < runs; run++) {
+      const music = new MusicEngine();
+      const now = () => priv(music)._currentTrackId;
+      music.setContext({ mode: 'ambient', mapId: 'rustbasin', mapSeed: run, factionId: 'ironbloom' });
+      assert.equal(now(), slot.ambient, 'the map song opens the match');
+      const calm = [now()];
+      const combat: string[] = [];
+
+      priv(music)._transitionMode('battle');
+      combat.push(now());
+      firstBattle.add(now());
+      if (now() === slot.battle) firstBattleWasMapSlot++;
+
+      priv(music)._transitionMode('ambient');
+      calm.push(now());
+      firstCalmAfterBattle.add(now());
+
+      priv(music)._transitionMode('battle');
+      combat.push(now());
+      music.setContext({ mode: 'cataclysm' });
+      combat.push(now());
+      music.setContext({ mode: 'ambient' });
+      calm.push(now());
+      priv(music)._advanceTrack(false);
+      calm.push(now());
+
+      assert.ok(combat.every(isCombat), 'battle and cataclysm play combat tracks');
+      assert.ok(
+        calm.every((id) => TRACK_MAP[id]?.mood === 'ambient'),
+        'calm stretches play calm tracks'
+      );
+      assert.equal(new Set(combat).size, combat.length, `run ${run}: no combat track repeats (${combat.join(', ')})`);
+      assert.equal(new Set(calm).size, calm.length, `run ${run}: no calm track repeats (${calm.join(', ')})`);
+    }
+    assert.ok(firstBattle.size >= 8, `the first battle track varies (${firstBattle.size} distinct in ${runs} runs)`);
+    assert.ok(
+      firstBattleWasMapSlot < runs / 3,
+      `the map's battle track is not favoured (${firstBattleWasMapSlot}/${runs})`
+    );
+    assert.ok(firstCalmAfterBattle.size >= 10, `the calm track after a battle varies (${firstCalmAfterBattle.size})`);
+    assert.ok(
+      !firstCalmAfterBattle.has(slot.ambient),
+      'the calm track after a battle is never the map song just heard'
+    );
   });
 });
 
