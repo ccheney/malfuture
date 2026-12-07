@@ -36,6 +36,10 @@ export const AMBIENCE_BED_IDS = [
   'neon_crowd',
   'rain_metal',
   'geothermal',
+  'solarpunk_breeze',
+  'solarpunk_canal',
+  'solarpunk_commons',
+  'solarpunk_turbine',
 ] as const;
 
 export type AmbienceBedId = (typeof AMBIENCE_BED_IDS)[number];
@@ -49,13 +53,17 @@ export const SOUND_BED_URLS: Readonly<Record<AmbienceBedId, string>> = {
   neon_crowd: './assets/sfx/amb_neon_crowd.mp3',
   rain_metal: './assets/sfx/amb_rain_metal.mp3',
   geothermal: './assets/sfx/amb_geothermal.mp3',
+  solarpunk_breeze: './assets/sfx/amb_solarpunk_breeze.mp3',
+  solarpunk_canal: './assets/sfx/amb_solarpunk_canal.mp3',
+  solarpunk_commons: './assets/sfx/amb_solarpunk_commons.mp3',
+  solarpunk_turbine: './assets/sfx/amb_solarpunk_turbine.mp3',
 };
 
 /**
  * The siren sweep (`far_siren`) and the creak (`gantry_creak`) are gone: both wobbled, and each nearby source
  * replayed one every 9 to 23 s. Beds that used them play no one-shot.
  */
-export const AMBIENCE_ONESHOT_IDS = ['chime', 'ship_horn', 'arc_pop'] as const;
+export const AMBIENCE_ONESHOT_IDS = ['chime', 'ship_horn', 'arc_pop', 'sp_chime', 'sp_bird'] as const;
 
 export type AmbienceOneShotId = (typeof AMBIENCE_ONESHOT_IDS)[number];
 
@@ -63,6 +71,8 @@ export const AMBIENCE_ONESHOT_URLS: Readonly<Record<AmbienceOneShotId, string>> 
   chime: './assets/sfx/amb_oneshot_chime.mp3',
   ship_horn: './assets/sfx/amb_oneshot_ship_horn.mp3',
   arc_pop: './assets/sfx/amb_oneshot_arc_pop.mp3',
+  sp_chime: './assets/sfx/amb_oneshot_sp_chime.mp3',
+  sp_bird: './assets/sfx/amb_oneshot_sp_bird.mp3',
 };
 
 /** Level trim per ambience one-shot. The ship horn is loud and carries, so it plays well under the rest. */
@@ -70,6 +80,8 @@ export const AMBIENCE_ONESHOT_GAIN_TRIM: Readonly<Record<AmbienceOneShotId, numb
   chime: 1,
   ship_horn: 0.4,
   arc_pop: 1,
+  sp_chime: 1,
+  sp_bird: 0.65,
 };
 
 const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
@@ -82,6 +94,17 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   neon_crowd: 'neon_crowd',
   rain_metal: 'rain_metal',
   geothermal: 'geothermal',
+  solarpunk_breeze: 'solarpunk_breeze',
+  solarpunk_canal: 'solarpunk_canal',
+  solarpunk_commons: 'solarpunk_commons',
+  solarpunk_turbine: 'solarpunk_turbine',
+  // Solarpunk (Helios Commons) kit sound strings
+  amb_sp_conservatory: 'solarpunk_commons',
+  amb_sp_waterwheel: 'solarpunk_canal',
+  amb_sp_market: 'solarpunk_commons',
+  amb_sp_turbine: 'solarpunk_turbine',
+  amb_sp_garden: 'solarpunk_breeze',
+  amb_sp_transit: 'solarpunk_commons',
   // SceneKit `sound` strings from tier1/tier2/tier3/rule kits
   amb_refinery_flare: 'flare',
   amb_flare_roar: 'flare',
@@ -164,6 +187,7 @@ const THEME_AMBIENCE_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   maglev_rail: 'highway',
   neon_downpour: 'rain_metal',
   undercity_rain: 'rain_metal',
+  solarpunk_garden: 'solarpunk_breeze',
 };
 
 /** One-shot per bed; null for a bed that plays none. */
@@ -176,6 +200,10 @@ const BED_TO_ONESHOT: Readonly<Record<AmbienceBedId, AmbienceOneShotId | null>> 
   neon_crowd: null,
   rain_metal: null,
   geothermal: 'arc_pop',
+  solarpunk_breeze: 'sp_bird',
+  solarpunk_commons: 'sp_chime',
+  solarpunk_canal: null,
+  solarpunk_turbine: null,
 };
 
 const RAW_SOUND_TO_ONESHOT: Readonly<Record<string, AmbienceOneShotId>> = {
@@ -184,6 +212,10 @@ const RAW_SOUND_TO_ONESHOT: Readonly<Record<string, AmbienceOneShotId>> = {
   amb_harbor_wash: 'ship_horn',
   amb_substation_hum: 'arc_pop',
   amb_gantry_weld: 'arc_pop',
+  amb_sp_conservatory: 'sp_chime',
+  amb_sp_market: 'sp_chime',
+  amb_sp_transit: 'sp_chime',
+  amb_sp_garden: 'sp_bird',
 };
 
 const BED_BASE_GAIN: Readonly<Record<AmbienceBedId, number>> = {
@@ -196,6 +228,10 @@ const BED_BASE_GAIN: Readonly<Record<AmbienceBedId, number>> = {
   // Rain is a whole-screen bed for as long as it rains, so it sits well under the other beds.
   rain_metal: 0.3,
   geothermal: 0.58,
+  solarpunk_breeze: 0.44,
+  solarpunk_canal: 0.5,
+  solarpunk_commons: 0.48,
+  solarpunk_turbine: 0.44,
 };
 
 /** Low-pass corner of the weather rain bed: rolls off the hiss so the rain stays in the background. */
@@ -218,6 +254,10 @@ export const AMBIENCE_BED_MEASURED_RMS_DBFS: Readonly<Record<AmbienceBedId, numb
   neon_crowd: -25.7,
   rain_metal: -18.8,
   geothermal: -21.4,
+  solarpunk_breeze: -48.5,
+  solarpunk_canal: -23.8,
+  solarpunk_commons: -20.4,
+  solarpunk_turbine: -38.2,
 };
 
 /** Linear gain that brings a decoded bed file to AMBIENCE_BED_TARGET_RMS_DBFS. */
@@ -267,19 +307,34 @@ export function prepareLoopedBedChannels(
 /** Beds a map can play: its theme bed, plus every bed named by an emitter, site or district. */
 export function collectMapAmbienceBeds(map: AmbienceMapLike | null | undefined): AmbienceBedId[] {
   const beds = new Set<AmbienceBedId>();
-  beds.add(resolveThemeAmbienceBed(map?.mapTheme?.ambience));
+  const themeBed = resolveThemeAmbienceBed(map?.mapTheme?.ambience);
+  const isSolarpunkTheme = themeBed === 'solarpunk_breeze';
+  beds.add(themeBed);
   const add = (bed: AmbienceBedId | null): void => {
     if (bed) beds.add(bed);
   };
   for (const em of map?.ambientEmitters ?? []) {
     if (!em) continue;
-    add(resolveSoundBedKind(typeof em.sound === 'string' && em.sound ? em.sound : em.kind, 'flare'));
+    add(
+      resolveSoundBedKind(
+        typeof em.sound === 'string' && em.sound ? em.sound : em.kind,
+        isSolarpunkTheme ? 'solarpunk_breeze' : 'flare'
+      )
+    );
   }
   for (const site of map?.sceneSites ?? []) {
-    if (site && typeof site.sound === 'string' && site.sound) add(resolveSoundBedKind(site.sound, 'wind'));
+    if (site && typeof site.sound === 'string' && site.sound) {
+      add(resolveSoundBedKind(site.sound, isSolarpunkTheme ? 'solarpunk_breeze' : 'wind'));
+    }
   }
   for (const d of map?.urbanDistricts ?? []) {
-    if (d) add(resolveSoundBedKind(d.kind || 'neon_crowd', 'neon_crowd'));
+    if (d) {
+      const resolved = resolveSoundBedKind(
+        d.kind || (isSolarpunkTheme ? 'solarpunk_commons' : 'neon_crowd'),
+        isSolarpunkTheme ? 'solarpunk_commons' : 'neon_crowd'
+      );
+      add(isSolarpunkTheme && resolved && !resolved.startsWith('solarpunk_') ? 'solarpunk_commons' : resolved);
+    }
   }
   return [...beds];
 }
@@ -475,6 +530,26 @@ export function resolveSoundBedKind(
   }
   if (EMITTER_KIND_TO_BED[raw]) return EMITTER_KIND_TO_BED[raw];
   if (THEME_AMBIENCE_TO_BED[raw]) return THEME_AMBIENCE_TO_BED[raw];
+
+  // Keyword heuristics for Solarpunk sound labels (checked before cyberpunk fallbacks)
+  if (raw.includes('solarpunk') || raw.startsWith('amb_sp_') || raw.startsWith('sp_')) {
+    if (raw.includes('canal') || raw.includes('water') || raw.includes('weir') || raw.includes('aqueduct')) {
+      return 'solarpunk_canal';
+    }
+    if (raw.includes('turbine') || raw.includes('wind') || raw.includes('solar')) {
+      return 'solarpunk_turbine';
+    }
+    if (
+      raw.includes('commons') ||
+      raw.includes('market') ||
+      raw.includes('conservatory') ||
+      raw.includes('transit') ||
+      raw.includes('plaza')
+    ) {
+      return 'solarpunk_commons';
+    }
+    return 'solarpunk_breeze';
+  }
 
   // Keyword heuristics for districts or custom kit sound labels
   if (raw.includes('rain') || raw.includes('downpour') || raw.includes('storm')) return 'rain_metal';
@@ -760,11 +835,20 @@ export function selectAmbienceSlotAssignments(
   }
 
   // 3. Read map.urbanDistricts (broad zone beds)
+  const themeFallbackBed = resolveThemeAmbienceBed(map?.mapTheme?.ambience);
+  const isSolarpunkTheme = themeFallbackBed === 'solarpunk_breeze';
   const districts = Array.isArray(map?.urbanDistricts) ? map!.urbanDistricts : [];
   for (let i = 0; i < districts.length; i++) {
     const d = districts[i];
     if (!d || !Number.isFinite(d.cx) || !Number.isFinite(d.cz)) continue;
-    const bedKind = resolveSoundBedKind(d.kind || 'neon_crowd', 'neon_crowd');
+    const rawDistrictBed = resolveSoundBedKind(
+      d.kind || (isSolarpunkTheme ? 'solarpunk_commons' : 'neon_crowd'),
+      isSolarpunkTheme ? 'solarpunk_commons' : 'neon_crowd'
+    );
+    const bedKind =
+      isSolarpunkTheme && rawDistrictBed && !rawDistrictBed.startsWith('solarpunk_')
+        ? 'solarpunk_commons'
+        : rawDistrictBed;
     if (!bedKind) continue;
     const radius = Number.isFinite(d.radius) ? Number(d.radius) : 18;
     const maxDist = Math.max(82, radius + 42);
@@ -1194,6 +1278,26 @@ export class AmbienceAudioEngine {
           sample = brown * 0.95 + lp * 0.22;
           break;
         }
+        case 'solarpunk_breeze': {
+          lp = lp * 0.95 + white * 0.05;
+          sample = lp * (0.55 + 0.35 * Math.sin(phase));
+          break;
+        }
+        case 'solarpunk_canal': {
+          lp = lp * 0.86 + white * 0.14;
+          sample = lp * (0.5 + 0.3 * Math.sin(phase * 3));
+          break;
+        }
+        case 'solarpunk_commons': {
+          lp = lp * 0.9 + white * 0.1;
+          sample = lp * 0.4 + Math.sin(twoPi * 293.66 * t) * 0.03;
+          break;
+        }
+        case 'solarpunk_turbine': {
+          brown = clamp(brown * 0.94 + white * 0.06, -1, 1);
+          sample = brown * (0.45 + 0.35 * Math.sin(phase * 2)) + Math.sin(twoPi * 146.83 * t) * 0.05;
+          break;
+        }
       }
       data[i] = clamp(sample * 0.5, -0.95, 0.95);
     }
@@ -1234,6 +1338,11 @@ export class AmbienceAudioEngine {
       let s = 0;
       if (kind === 'chime') {
         s = Math.sin(Math.PI * 2 * 660 * t) * 0.35 + Math.sin(Math.PI * 2 * 990 * t) * 0.2;
+      } else if (kind === 'sp_chime') {
+        s = Math.sin(Math.PI * 2 * 587.33 * t) * 0.32 + Math.sin(Math.PI * 2 * 880 * t) * 0.22;
+      } else if (kind === 'sp_bird') {
+        const chirpFreq = 2100 + Math.sin(Math.PI * 2 * 6 * t) * 350;
+        s = Math.sin(Math.PI * 2 * chirpFreq * t) * 0.28;
       } else if (kind === 'ship_horn') {
         s = Math.sin(Math.PI * 2 * 110 * t) * 0.35 + Math.sin(Math.PI * 2 * 165 * t) * 0.2;
       } else {
