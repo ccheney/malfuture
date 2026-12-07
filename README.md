@@ -43,7 +43,7 @@ Eight skirmish mutators alter match rules (`src/game/expansionConfig.ts`): Singu
 
 ## Multiplayer, AI, and replays
 
-Online matches support 2-6 players over browser WebRTC (`RTCPeerConnection` and `RTCDataChannel`) in a host-star topology (`src/net/p2p.ts`, `src/net/netSync.ts`). Signaling works across three layers: public WebTorrent WSS trackers for internet and LAN rooms, same-origin `BroadcastChannel` for sub-15 ms multi-tab play, and copy-paste manual SDP offer/answer tokens for air-gapped connections. The transport supports DataChannel backpressure, in-match reconnection with seat reclaim, and optional WebRTC SCTP SNAP negotiation. Public room discovery and Quick Match run through `api/matchmake.ts` using native WebCrypto and `node:crypto` NIST post-quantum cryptography (`ML-KEM-768` / hybrid `X25519-ML-KEM-768` envelopes, `ML-DSA-65` signatures, and `AES-256-GCM`).
+Online matches support 2-6 players over browser WebRTC (`RTCPeerConnection` and `RTCDataChannel`) in a host-star topology (`src/net/p2p.ts`, `src/net/netSync.ts`). Signaling works across three layers: a first-party locked-down `/api/signal` mailbox (`api/signal.ts`, backed by Upstash Redis with same-origin, fetch-metadata, custom-header, `MALF-XXXX` / `-MF0100-` format, timing-safe `hostSecret`, DataChannel-only SDP, and per-IP rate-limit checks) for internet and LAN rooms, same-origin `BroadcastChannel` for sub-15 ms multi-tab play, and copy-paste manual SDP offer/answer tokens for air-gapped connections. Room joins accept both `MALF-XXXX` codes and full invite URLs (`https://malfuture.com/?room=MALF-XXXX`). The transport supports DataChannel backpressure, in-match reconnection with seat reclaim, and optional WebRTC SCTP SNAP negotiation. Public room discovery and Quick Match run through `api/matchmake.ts` using native WebCrypto and `node:crypto` NIST post-quantum cryptography (`ML-KEM-768` / hybrid `X25519-ML-KEM-768` envelopes, `ML-DSA-65` signatures, and `AES-256-GCM`).
 
 Offline opponents and co-op allies run on a five-layer Cognitive AI (`src/game/ai/`) combining scout-gated perception, influence maps, utility scoring, an economic solver, squad command, and cover-field staging. Four fair difficulties (`Easy`, `Normal`, `Hard`, `Brutal`) operate at 1.0x income and build rates with strict Fog of War; `Insane` (`unfair`) applies an opt-in 1.4x economic and build multiplier (`src/game/config.ts`).
 
@@ -59,7 +59,7 @@ Audio runs on Web Audio and dual-deck HTML audio (`src/engine/music.ts`, `src/en
 
 Three browser-native interfaces extend desktop play without third-party runtimes:
 
-- WebMCP and Agent API (`src/net/webmcp.ts`, `src/net/webmcp/`): registers phase-aware `navigator.modelContext` tools (9 home tools, 10 lobby tools, 39 in-match tactical tools, and 5 post-match tools) enforced under strict Fog of War, mirrored on `window.__MALFUTURE__.agent` when `navigator.modelContext` is absent.
+- WebMCP and Agent API (`src/net/webmcp.ts`, `src/net/webmcp/`): registers phase-aware `navigator.modelContext` tools (9 home tools, 10 lobby tools, 47 in-match tools split across 20 read-only and 27 action tools, 5 post-match tools, and 1 dev-only `audit_map` tool) enforced under strict Fog of War, mirrored on `window.__MALFUTURE__.agent` when `navigator.modelContext` is absent. Includes `get_decision_options` (`src/net/webmcp/decisionSurface.ts`) for a neutral `{ state, questions, actions }` decision surface covering unified Vitrix/Alloy spending, multi-front unit groups, global victory countdowns (`Wonder Ascendance`, `Singularity Core Ascendance`, `Sacred Resonators`, `Orbital Relief`), MCV expansion and multi-base anchors, Tier-2 calldowns, garrisons, commander powers, diplomacy, and session-local strategic plan memory (`set_strategic_plan`).
 - On-device Chrome Built-in AI (`src/ai/localAi.ts`): uses Chrome's `LanguageModel`, `LanguageDetector`, and `Translator` APIs for faction banter, post-match Orbital Tactical Debriefs, and lobby chat translation, with deterministic offline fallbacks when unavailable.
 - Local Voice Commander (`src/game/voiceCommander.ts`): wraps the Web Speech API with local processing and RTS command biasing so voice orders stay on device.
 
@@ -89,16 +89,16 @@ MALFUTURE targets desktop viewports (`960 px` and wider) with mouse selection, c
 | Path | Contents |
 | --- | --- |
 | `src/main.ts` | Application boot, game loop, settings, autosave, and `window.__MALFUTURE__` bridge |
-| `src/game/` | 20 Hz simulation facade, 16 `sim/` modules, map generator (`map/`), Cognitive AI (`ai/`), mode directors, input, replays, voice |
-| `src/engine/` | WebGL2 MRT renderer facade, 20 `render/` pass modules, 32 GLSL ES 3.00 shaders (`shaders/`), camera, audio, music, perf governor |
+| `src/game/` | 20 Hz simulation facade, 18 `sim/` modules, map generator (`map/`), Cognitive AI (`ai/`), mode directors, input, replays, voice |
+| `src/engine/` | WebGL2 MRT renderer facade, 21 `render/` pass modules, 32 GLSL ES 3.00 shaders (`shaders/`), camera, audio, music, perf governor |
 | `src/assets/` | Procedural 3D building, unit, and city prop geometry plus faction palettes |
-| `src/ui/` | Direct-DOM HUD, lobby setup, map browser, tech tree, minimap, dialogs, and keybind store |
-| `src/net/` | WebRTC P2P transport, SNAP/snapshot sync, matchmaking client, browser WebCrypto PQC, and WebMCP bridge |
+| `src/ui/` | Direct-DOM HUD, global victory countdown banners, lobby setup, map browser, tech tree, minimap, dialogs, and keybind store |
+| `src/net/` | WebRTC P2P transport, SNAP/snapshot sync, matchmaking client, browser WebCrypto PQC, and WebMCP bridge (12 `webmcp/` submodules) |
 | `src/ai/` | On-device Chrome Built-in AI manager and deterministic offline fallbacks |
 | `styles/` | Hand-authored modular CSS (`hud.css` manifest importing `hud/*.css`) |
-| `api/` | Vercel TypeScript serverless endpoints (`matchmake.ts`, `replays.ts`, `replay-page.ts`, `replay-og.ts`) and `_`-prefixed helpers |
+| `api/` | Five Vercel TypeScript serverless endpoints (`signal.ts`, `matchmake.ts`, `replays.ts`, `replay-page.ts`, `replay-og.ts`) and `_`-prefixed helpers |
 | `assets/` | Static runtime audio (`music/`, `sfx/`), self-hosted fonts, posters, portraits, and share media copied to `dist/assets/` |
-| `tests/` | 95 TypeScript Vite+ test suites covering simulation, maps, AI, shaders, UI, PQC, networking, replays, and WebMCP |
+| `tests/` | 110 TypeScript Vite+ test suites covering simulation, maps, AI, shaders, UI, PQC, signaling, networking, replays, and WebMCP |
 | `tools/` | Offline GLSL validator (`verify-shaders.mjs`), AI mirror-balance runner, intro frame profiler, and screenshot capture scripts |
 
 ## Local development and verification
@@ -134,7 +134,7 @@ Individual commands from `package.json`:
 
 ## Deployment
 
-Production builds deploy to Vercel (`vercel.json`) with `bun run build` outputting static assets to `dist/` and exposing four serverless API routes: `/api/matchmake`, `/api/replays`, `/api/replay-page` (rewritten from `/r/:id`), and `/api/replay-og`. Matchmaking and hosted replay publishing use Upstash Redis REST when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set (with optional `REPLAY_ADMIN_TOKEN` for moderation); without Redis configured, replay upload returns `503` while client-side `.malfreplay` export/import and P2P tracker/manual signaling continue working normally.
+Production builds deploy to Vercel (`vercel.json`) with `bun run build` outputting static assets to `dist/` and exposing five serverless API routes: `/api/signal`, `/api/matchmake`, `/api/replays`, `/api/replay-page` (rewritten from `/r/:id`), and `/api/replay-og`. First-party WebRTC signaling (`/api/signal`), matchmaking, and hosted replay publishing use Upstash Redis REST when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set (with optional `REPLAY_ADMIN_TOKEN` for moderation); without Redis configured, replay upload and `/api/signal` return `503` while client-side `.malfreplay` export/import, same-origin `BroadcastChannel`, and manual SDP token signaling continue working normally.
 
 Production HTTP headers in `vercel.json` serve the Chrome Origin Trial tokens for `https://malfuture.com` (`WebMCP`, `WebRtcSctpSnap`, `HTMLInCanvas`, and `AIPromptAPIParams`) along with `Permissions-Policy: tools=(self)`.
 
