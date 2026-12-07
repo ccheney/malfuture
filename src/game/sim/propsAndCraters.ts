@@ -12,6 +12,7 @@ import { WAVE4_CITY_PROP_STATS } from '../../assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
 import { WAVE7_CITY_PROP_STATS, WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
+import { SOLARPUNK_PASSABLE_PROP_TYPES, SOLARPUNK_PROP_STATS } from '../../assets/solarpunk/index.js';
 import type { SimBuildingState, SimProp, SimUnitState, Simulation } from '../simulation.js';
 import { combatCueTeam } from './combatCues.js';
 import {
@@ -110,6 +111,7 @@ export const PROP_SPECS: Record<string, PropSpec> = {
   ...WAVE5_CITY_PROP_STATS,
   ...WAVE6_CITY_PROP_STATS,
   ...WAVE7_CITY_PROP_STATS,
+  ...SOLARPUNK_PROP_STATS,
 };
 
 /** Expansion prop meshes placed directly into map.props (kept separate from PROP_SPECS so PROP_SPECS keys match lib.props). */
@@ -268,7 +270,10 @@ export const propsAndCratersMethods = {
       if (!spec) continue;
 
       const isPassable = Boolean(
-        spec.passable || WAVE6_PASSABLE_PROP_TYPES.has(p.type) || WAVE7_PASSABLE_PROP_TYPES.has(p.type)
+        spec.passable ||
+        WAVE6_PASSABLE_PROP_TYPES.has(p.type) ||
+        WAVE7_PASSABLE_PROP_TYPES.has(p.type) ||
+        SOLARPUNK_PASSABLE_PROP_TYPES.has(p.type)
       );
       const blockedTiles: number[] = [];
       if (!isPassable) {

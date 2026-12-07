@@ -63,4 +63,29 @@ export const WAVE7_PASSABLE_PROP_TYPES = new Set<string>([
   ...GROUND_CLUTTER_PASSABLE_PROP_TYPES,
 ]);
 
-export const PASSABLE_CITY_PROP_TYPES = new Set<string>([...WAVE6_PASSABLE_PROP_TYPES, ...WAVE7_PASSABLE_PROP_TYPES]);
+export const SOLARPUNK_PASSABLE_PROP_TYPES = new Set<string>([
+  'spSolarCanopyArray',
+  'spTerracedPlanter',
+  'spLotusReedBed',
+  'spWildflowerTuft',
+  'spVinePergolaArch',
+  'spAqueductSpan',
+  'spGardenGatewayPortal',
+  'spTimberFootbridge',
+  'spArtNouveauLamp',
+  'spPergolaBench',
+  'spSolarCargoTrike',
+  'spAmphoraPlanters',
+  'spWindChimeTotem',
+  'spSolarBollardRow',
+  'spCivicMosaicArch',
+  'spBotanicalSignpost',
+  'spNoticeBoard',
+  'spCanalMarkerPost',
+]);
+
+export const PASSABLE_CITY_PROP_TYPES = new Set<string>([
+  ...WAVE6_PASSABLE_PROP_TYPES,
+  ...WAVE7_PASSABLE_PROP_TYPES,
+  ...SOLARPUNK_PASSABLE_PROP_TYPES,
+]);
