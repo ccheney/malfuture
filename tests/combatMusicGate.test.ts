@@ -6,6 +6,7 @@ import type { Simulation } from '../src/game/simulation.js';
 import {
   isAlertForViewer,
   isViewerTeam,
+  newestViewerAlertSince,
   shouldCombatCueHeatMusic,
   type CombatMusicContext,
 } from '../src/game/visibilityHelpers.js';
@@ -74,6 +75,39 @@ test('legacy alerts from other teams stay off the viewer minimap and alert feed'
   assert.equal(isAlertForViewer({ type: 'relic', team: 1 }, ctx({ localTeam: -1 })), true, 'observer');
   assert.equal(isAlertForViewer({ type: 'relic', team: 1 }, ctx({ ignoreFog: true })), true, 'fog off');
   assert.equal(isAlertForViewer(null, view), false, 'no alert');
+});
+
+test('the alert sound finds the viewer alert behind a newer alert from another team', () => {
+  const view = ctx();
+  const alerts = [
+    { type: 'attack', team: 0, time: 4 },
+    { type: 'attack', team: 0, time: 10 },
+    { type: 'relic', team: 1, time: 10 },
+  ];
+  const first = newestViewerAlertSince(alerts, 5, view);
+  assert.equal(first.alert, alerts[1], 'own alert under a rival relic pickup still beeps');
+  assert.equal(first.newestTime, 10);
+  const again = newestViewerAlertSince(alerts, first.newestTime, view);
+  assert.equal(again.alert, null, 'nothing beeps twice');
+  assert.equal(again.newestTime, 10);
+
+  const rivalOnly = newestViewerAlertSince([{ type: 'capture', team: 2, time: 12 }], 10, view);
+  assert.equal(rivalOnly.alert, null, 'another team alert stays quiet');
+  assert.equal(rivalOnly.newestTime, 12, 'and is still marked heard');
+
+  const stale = newestViewerAlertSince([{ type: 'attack', team: 0, time: 3 }], 10, view);
+  assert.deepEqual(stale, { alert: null, newestTime: 10 }, 'old alerts are ignored');
+  assert.deepEqual(newestViewerAlertSince(null, -1, view), { alert: null, newestTime: -1 });
+});
+
+test('a relic theft cue names the thief and the robbed team', () => {
+  const src = readFileSync(join(ROOT, 'src/game/relicSystem.ts'), 'utf8');
+  assert.match(src, /_emitAudio\('relic_stolen', \{[^}]*team: sapper\.team,[^}]*victimTeam: building\.team/);
+  const main = readFileSync(join(ROOT, 'src/main.ts'), 'utf8');
+  assert.match(main, /case 'relic_stolen':[\s\S]{0,300}?heatCombat\(2\.2, true, combatCue\(ev, wx, wz\)\)/);
+  const robbed = { team: 1, victimTeam: 0 };
+  assert.equal(shouldCombatCueHeatMusic(robbed, fogged), true, 'theft from the viewer counts in the fog');
+  assert.equal(shouldCombatCueHeatMusic({ team: 1, victimTeam: 2 }, ctx()), false, 'theft between rivals does not');
 });
 
 /** Bus and legacy-stream kinds that heat battle music in `dispatchAudioCues`. */
