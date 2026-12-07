@@ -1260,7 +1260,6 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
         { x: 105, z: 96, kind: 'vent', intensity: 0.9, sound: 'amb_geo_flare' }, // ~9m -> geothermal
         { x: 112, z: 96, kind: 'hologram', intensity: 0.9, sound: 'amb_neon_buzz' }, // ~16m -> neon_crowd
         { x: 118, z: 96, kind: 'flare', intensity: 0.9, sound: 'amb_flare_roar' }, // ~22m -> flare
-        { x: 122, z: 120, kind: 'mist', intensity: 0.9, sound: 'amb_relic_hum' }, // ~35m -> silent (transformer bed removed)
       ],
       urbanDistricts: [{ id: 'd0', kind: 'commercial', cx: 110, cz: 110, radius: 18 }],
     };
@@ -2398,6 +2397,10 @@ test('the whining transformer bed is gone and the sources that played it are sil
     'power_district',
     'grid_substation',
     'radar_site',
+    'arc_lamp',
+    'solar_array',
+    'transform_yard',
+    'xformer_bank',
   ];
   for (const raw of silenced) assert.equal(resolveSoundBedKind(raw, 'flare'), null, `${raw} plays no bed`);
   for (const theme of ['voltaic_arc', 'grid_hum', 'trench_static']) {
