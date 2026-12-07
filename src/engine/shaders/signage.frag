@@ -167,13 +167,14 @@ void main() {
   float isDeadSign = step(19.5, rem100);
   float rem20 = rem100 - isDeadSign * 20.0;
   float isWayfinding = step(9.5, rem20);
-  float glitch = clamp(rem20 - isWayfinding * 10.0, 0.0, 1.0);
+  bool isSolarpunk = uSolarpunkMode > 0.5;
+  float glitch = isSolarpunk ? 0.0 : clamp(rem20 - isWayfinding * 10.0, 0.0, 1.0);
   // An emissive of exactly 0 is a dead mount (#77): it writes nothing to the emissive target.
   float emBoost = vFlags.y <= 0.0 ? 0.0 : max(0.25, vFlags.y);
   float seed = vFlags.z;
 
   vec2 uv = vUv;
-  float flicker = 0.96 + 0.04 * sin(uTime * 2.4 + seed * 17.3);
+  float flicker = isSolarpunk ? 1.0 : (0.96 + 0.04 * sin(uTime * 2.4 + seed * 17.3));
   vec4 tileRect = getSignageTileRect(vUv);
   vec2 tileLocal = clamp((vUv - tileRect.xy) / max(tileRect.zw, vec2(0.001)), 0.0, 1.0);
   float animWipeBoost = 0.0;
@@ -214,8 +215,8 @@ void main() {
     flicker *= mix(0.18, 1.0, dropMask);
   }
 
-  // Subtle CRT micro-scanline modulation
-  float scanline = 0.92 + 0.08 * sin(gl_FragCoord.y * 1.45 + uTime * 4.0);
+  // Subtle CRT micro-scanline modulation (disabled on Solarpunk enamel/stained-glass boards)
+  float scanline = isSolarpunk ? 1.0 : (0.92 + 0.08 * sin(gl_FragCoord.y * 1.45 + uTime * 4.0));
 
   vec2 clampedUv = clamp(uv, 0.001, 0.999);
   vec4 texSample = isWayfinding > 0.5 ? texture(uWayfindingTex, clampedUv) : texture(uSignageTex, clampedUv);
@@ -232,8 +233,10 @@ void main() {
   if (texSample.a < 0.05) discard;
 
   // Apply subtle territory influence tinting without washing out signage contrast
-  vec3 signCol = mix(texSample.rgb, texSample.rgb * (vec3(0.55) + vColor * 0.72), 0.28);
-  if (animWipeBoost > 0.001) {
+  vec3 signCol = isSolarpunk
+    ? mix(texSample.rgb, texSample.rgb * (vec3(0.76) + vColor * 0.34), 0.16)
+    : mix(texSample.rgb, texSample.rgb * (vec3(0.55) + vColor * 0.72), 0.28);
+  if (!isSolarpunk && animWipeBoost > 0.001) {
     signCol += (vec3(0.20, 0.85, 1.0) + vColor * 0.35) * animWipeBoost;
   }
   signCol *= flipPhaseBoost;
@@ -260,20 +263,21 @@ void main() {
 
   float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
   float fogVis = fogMasks.x * mix(0.26, 1.0, fogMasks.y);
-  float nightBoost = 1.0 + uWeatherNight * 0.85;
-  if (isDeadSign < 0.5 && emBoost < 0.9) {
+  float nightBoost = isSolarpunk ? mix(0.26, 0.92, uWeatherNight) : (1.0 + uWeatherNight * 0.85);
+  if (isDeadSign < 0.5 && !isSolarpunk && emBoost < 0.9) {
     signCol *= mix(0.24, 1.0, clamp(emBoost / 0.9, 0.0, 1.0));
   }
   float glowStrength = emBoost * nightBoost * flicker * scanline * deadGlowScale * introWave;
 
-  vec3 litColor = signCol * scanline * flicker * mix(0.55, 1.0, fogMasks.y) * mix(1.0, clamp(introWave, 0.22, 1.35), clamp(uIntroPowerWave.w, 0.0, 1.0));
+  vec3 spWarmBacklight = isSolarpunk ? mix(vec3(1.0), vec3(1.04, 0.96, 0.84), uWeatherNight) : vec3(1.0);
+  vec3 litColor = signCol * spWarmBacklight * scanline * flicker * mix(0.55, 1.0, fogMasks.y) * mix(1.0, clamp(introWave, 0.22, 1.35), clamp(uIntroPowerWave.w, 0.0, 1.0));
   litColor = applyAtmosphericHaze(litColor, vViewPos);
 
   vec3 cloudEmissive = vec3(0.0);
   vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
   litColor = mix(fogCloudCol, litColor, fogMasks.x);
 
-  vec3 outGlow = signCol * glowStrength * fogVis * 0.95 + cloudEmissive * (1.0 - fogMasks.x);
+  vec3 outGlow = signCol * spWarmBacklight * glowStrength * fogVis * (isSolarpunk ? 0.62 : 0.95) + cloudEmissive * (1.0 - fogMasks.x);
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;

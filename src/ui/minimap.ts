@@ -13,6 +13,7 @@ import {
   getActiveColorblindMode,
   getSemanticPalette,
   getTeamColor,
+  isSolarpunkMap,
   normalizeColorblindMode,
   type ColorblindMode,
 } from '../assets/palette.js';
@@ -63,6 +64,11 @@ export const DISTRICT_STYLE_HEX: readonly string[] = [
   '#ffd147', // 7: Chalk Solar-Tech
   '#3ee0c2', // 8: Verdigris Foundry
   '#8c9ab0', // 9: Stealth Blacknet
+  '#5c6166', // 10: Dead / Abandoned (DEAD_COLOR_STYLE)
+  '#efc56a', // 11: Solarpunk Terracotta & Brass Ward (outside hazard hue bands, #80)
+  '#5cc9b8', // 12: Solarpunk Travertine & Sage Ward (outside hazard hue bands, #80)
+  '#e88c68', // 13: Solarpunk Cedar & Copper Ward (outside hazard hue bands, #80)
+  '#52a8c8', // 14: Solarpunk Chalk & Ochre Ward (outside hazard hue bands, #80)
 ];
 
 export const DISTRICT_STYLE_PRESETS: Readonly<Record<ColorblindMode, readonly string[]>> = Object.freeze({
@@ -78,6 +84,11 @@ export const DISTRICT_STYLE_PRESETS: Readonly<Record<ColorblindMode, readonly st
     '#7ec8f2', // 7: Pale Sky
     '#b892ff', // 8: Lavender
     '#9eb3c7', // 9: Steel
+    '#5c6166', // 10: Dead
+    '#e69f00', // 11: Solarpunk Amber
+    '#56b4e9', // 12: Solarpunk Sky
+    '#cc79a7', // 13: Solarpunk Rose
+    '#f0e442', // 14: Solarpunk Sun
   ],
   protanopia: [
     '#56b4e9',
@@ -90,6 +101,11 @@ export const DISTRICT_STYLE_PRESETS: Readonly<Record<ColorblindMode, readonly st
     '#7ec8f2',
     '#b892ff',
     '#9eb3c7',
+    '#5c6166',
+    '#e69f00',
+    '#56b4e9',
+    '#cc79a7',
+    '#f0e442',
   ],
   tritanopia: [
     '#009e73', // 0: Bio-Teal
@@ -102,6 +118,11 @@ export const DISTRICT_STYLE_PRESETS: Readonly<Record<ColorblindMode, readonly st
     '#6be8c4', // 7: Mint
     '#ff9170', // 8: Coral
     '#9eb3c7', // 9: Steel
+    '#5c6166', // 10: Dead
+    '#f0e442', // 11: Solarpunk Gold
+    '#009e73', // 12: Solarpunk Jade
+    '#ff9170', // 13: Solarpunk Coral
+    '#56b4e9', // 14: Solarpunk Cerulean
   ],
   high_contrast: [
     '#00f6ff',
@@ -114,6 +135,11 @@ export const DISTRICT_STYLE_PRESETS: Readonly<Record<ColorblindMode, readonly st
     '#ffd147',
     '#70ffe0',
     '#c8d4e3',
+    '#5c6166',
+    '#ffd147',
+    '#70ffe0',
+    '#ff9170',
+    '#70b8ff',
   ],
 });
 
@@ -165,6 +191,28 @@ const BIOME_RGB: Record<string | number, readonly [number, number, number]> = {
   ford: [28, 70, 84],
   8: [68, 64, 58], // BIOME.RAMP
   ramp: [68, 64, 58],
+};
+
+const SOLARPUNK_BIOME_RGB: Record<string | number, readonly [number, number, number]> = {
+  0: [92, 106, 74], // BIOME.DIRT (desaturated sage meadow)
+  dirt: [92, 106, 74],
+  1: [148, 140, 122], // BIOME.CONCRETE (sunlit travertine)
+  concrete: [148, 140, 122],
+  2: [128, 120, 102], // BIOME.ASPHALT (pale sandstone promenade)
+  asphalt: [128, 120, 102],
+  3: [62, 98, 72], // BIOME.MARSH (rain-garden moss)
+  marsh: [62, 98, 72],
+  4: [34, 124, 134], // BIOME.SEEP (freshwater fallback)
+  seep: [34, 124, 134],
+  5: [116, 100, 78], // BIOME.CLIFF (golden limestone)
+  cliff: [116, 100, 78],
+  rock: [116, 100, 78],
+  6: [30, 124, 138], // BIOME.WATER (turquoise canal)
+  water: [30, 124, 138],
+  7: [66, 146, 138], // BIOME.FORD (sunlit turquoise-mint ford)
+  ford: [66, 146, 138],
+  8: [134, 126, 108], // BIOME.RAMP
+  ramp: [134, 126, 108],
 };
 
 export interface MinimapCallbacks {
@@ -1017,6 +1065,8 @@ export class MinimapController {
     const heights = terrain.heights || terrain.height;
     const groundPrimary = parseHexRgb(sim.map?.mapTheme?.ground?.[0]);
     const groundSecondary = parseHexRgb(sim.map?.mapTheme?.ground?.[1]);
+    const isSolarpunk = isSolarpunkMap(sim.map);
+    const biomePalette = isSolarpunk ? SOLARPUNK_BIOME_RGB : BIOME_RGB;
 
     for (let tz = 0; tz < MAP_SIZE; tz++) {
       for (let tx = 0; tx < MAP_SIZE; tx++) {
@@ -1028,18 +1078,20 @@ export class MinimapController {
         } else if (typeof sim.getTileBiome === 'function') {
           b = sim.getTileBiome(tx, tz);
         }
-        const baseRgb = BIOME_RGB[b] || BIOME_RGB.dirt;
+        const baseRgb = biomePalette[b] || biomePalette.dirt;
         let rgbR = baseRgb[0];
         let rgbG = baseRgb[1];
         let rgbB = baseRgb[2];
-        if ((b === 0 || b === 'dirt') && groundPrimary) {
-          rgbR = rgbR * 0.62 + groundPrimary[0] * 0.38;
-          rgbG = rgbG * 0.62 + groundPrimary[1] * 0.38;
-          rgbB = rgbB * 0.62 + groundPrimary[2] * 0.38;
-        } else if ((b === 1 || b === 'concrete' || b === 5 || b === 'cliff' || b === 'rock') && groundSecondary) {
-          rgbR = rgbR * 0.72 + groundSecondary[0] * 0.28;
-          rgbG = rgbG * 0.72 + groundSecondary[1] * 0.28;
-          rgbB = rgbB * 0.72 + groundSecondary[2] * 0.28;
+        if (!isSolarpunk) {
+          if ((b === 0 || b === 'dirt') && groundPrimary) {
+            rgbR = rgbR * 0.62 + groundPrimary[0] * 0.38;
+            rgbG = rgbG * 0.62 + groundPrimary[1] * 0.38;
+            rgbB = rgbB * 0.62 + groundPrimary[2] * 0.38;
+          } else if ((b === 1 || b === 'concrete' || b === 5 || b === 'cliff' || b === 'rock') && groundSecondary) {
+            rgbR = rgbR * 0.72 + groundSecondary[0] * 0.28;
+            rgbG = rgbG * 0.72 + groundSecondary[1] * 0.28;
+            rgbB = rgbB * 0.72 + groundSecondary[2] * 0.28;
+          }
         }
         const h = heights ? heights[idx] || 0 : 0;
         const hL = heights && tx > 0 ? heights[idx - 1] || h : h;
@@ -2042,12 +2094,14 @@ export class MinimapController {
       ctx.save();
       ctx.lineWidth = 2;
       ctx.globalAlpha = 0.8;
+      const nStyles = Math.max(1, districtStyleHex.length);
       for (let q = 0; q < regionStyles.length; q++) {
         const x0 = q & 1 ? W - 1 : 1;
         const y0 = q & 2 ? H - 1 : 1;
         const sx = q & 1 ? -1 : 1;
         const sy = q & 2 ? -1 : 1;
-        ctx.strokeStyle = districtStyleHex[((regionStyles[q] % 10) + 10) % 10] || '#3899ff';
+        const st = regionStyles[q];
+        ctx.strokeStyle = districtStyleHex[((st % nStyles) + nStyles) % nStyles] || '#3899ff';
         ctx.beginPath();
         ctx.moveTo(x0, y0 + sy * arm);
         ctx.lineTo(x0, y0);
@@ -2059,11 +2113,13 @@ export class MinimapController {
 
     // Explored-only District Style Markers (reflecting theme.districtStyles palette per region)
     const districts = Array.isArray(sim.map?.urbanDistricts) ? sim.map.urbanDistricts : [];
+    const nDistrictStyles = Math.max(1, districtStyleHex.length);
     for (let di = 0; di < districts.length; di++) {
       const d = districts[di];
       if (!d || !this._isTileExplored(fog, Math.round(d.cx), Math.round(d.cz))) continue;
       const styleIdx = resolveRegionDistrictStyle(sim.map ?? {}, di, d.cx, d.cz, MAP_SIZE);
-      const styleHex = districtStyleHex[((styleIdx % 10) + 10) % 10] || '#3899ff';
+      const styleHex =
+        districtStyleHex[((styleIdx % nDistrictStyles) + nDistrictStyles) % nDistrictStyles] || '#3899ff';
       const px = ((d.cx * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * W;
       const py = ((d.cz * TILE_SIZE + TILE_SIZE * 0.5) / WORLD_SIZE) * H;
       const rad = clamp(((d.radius || 8) * TILE_SIZE * W) / WORLD_SIZE, 4, 18);

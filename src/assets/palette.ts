@@ -106,10 +106,41 @@ export function hexToRgb(hex: string): RGB {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
+export interface SolarpunkMapLike {
+  id?: string | null;
+  theme?: string | null;
+  mapTheme?: {
+    id?: string | null;
+    assetPack?: string | null;
+    signTone?: string | null;
+    [key: string]: unknown;
+  } | null;
+  [key: string]: unknown;
+}
+
 /**
- * District neon styles 0-9: two emissive colours each (neon A, neon B), linear RGB. The prop shader
- * (`propInstanced.vert`) holds the same table; the map generator reads it to keep a style whose neon
- * sits in a hazard hue band off a map with that hazard (#80).
+ * Strict isolation predicate for Solarpunk maps (e.g. `helios_commons`).
+ * Returns false for all existing cyberpunk maps so their visuals remain pixel-identical.
+ */
+export function isSolarpunkMap(map: SolarpunkMapLike | object | null | undefined): boolean {
+  if (!map || typeof map !== 'object') return false;
+  const m = map as SolarpunkMapLike;
+  return (
+    m.theme === 'solarpunk' ||
+    m.mapTheme?.assetPack === 'solarpunk' ||
+    m.mapTheme?.signTone === 'solarpunk' ||
+    m.id === 'helios_commons' ||
+    m.mapTheme?.id === 'helios_commons'
+  );
+}
+
+/**
+ * District neon / architectural glow styles:
+ * - 0..9: Cyberpunk district styles
+ * - 10: Dead / Abandoned placeholder (`DEAD_COLOR_STYLE`)
+ * - 11..14: Dedicated Solarpunk wards (all strictly outside MALFUTURE's 4 hazard hue bands, #80)
+ *
+ * Each entry holds two emissive colours (glow A, glow B) in linear RGB matching `propInstanced.vert`.
  */
 export const DISTRICT_STYLE_NEONS: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
   [1.0, 0.18, 0.62, 0.18, 0.94, 1.0], // 0: Neo-Tokyo Magenta
@@ -122,7 +153,34 @@ export const DISTRICT_STYLE_NEONS: ReadonlyArray<readonly [number, number, numbe
   [1.0, 0.82, 0.28, 0.28, 0.9, 0.88], // 7: Chalk Solar-Tech
   [1.0, 0.42, 0.12, 0.34, 0.95, 0.68], // 8: Verdigris Foundry
   [0.95, 0.18, 0.24, 0.34, 0.72, 1.0], // 9: Stealth Blacknet
+  [0.09, 0.1, 0.11, 0.11, 0.11, 0.12], // 10: Dead / Abandoned (DEAD_COLOR_STYLE)
+  [0.937, 0.773, 0.416, 0.282, 0.749, 0.706], // 11: Solarpunk Terracotta & Brass Ward (#efc56a / #48bfb4)
+  [0.361, 0.788, 0.722, 0.941, 0.812, 0.49], // 12: Solarpunk Travertine & Sage Ward (#5cc9b8 / #f0cf7d)
+  [0.91, 0.549, 0.408, 0.384, 0.8, 0.722], // 13: Solarpunk Cedar & Copper Ward (#e88c68 / #62ccb8)
+  [0.949, 0.788, 0.408, 0.322, 0.659, 0.784], // 14: Solarpunk Chalk & Ochre Ward (#f2c968 / #52a8c8)
 ];
+
+/**
+ * Locked Solarpunk terrain & freshwater surface colors (used only when `isSolarpunkMap(map)` is true).
+ */
+export const SOLARPUNK_TERRAIN_PALETTE = {
+  concrete: hexToRgb('#c8bfa8'),
+  concreteLight: hexToRgb('#d8d0bc'),
+  asphalt: hexToRgb('#a89d86'),
+  asphaltLight: hexToRgb('#bfb59d'),
+  marsh: hexToRgb('#467255'),
+  marshHighlight: hexToRgb('#5e8a5c'),
+  waterDeep: hexToRgb('#146d7a'),
+  waterMid: hexToRgb('#2496a3'),
+  waterCrest: hexToRgb('#6cd2d6'),
+  fordShallow: hexToRgb('#4eb0a2'),
+  fordPebble: hexToRgb('#c8bfa4'),
+  cliffDark: hexToRgb('#9b8566'),
+  cliffLight: hexToRgb('#c4ad87'),
+  ramp: hexToRgb('#bfb49c'),
+  dayHaze: hexToRgb('#bfe0d4'),
+  twilightHaze: hexToRgb('#243d4c'),
+} as const;
 
 export const PALETTE: PaletteConfig = {
   inkHex: '#111318',

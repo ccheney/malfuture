@@ -7,7 +7,7 @@ layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 aColor;
 layout(location = 4) in vec3 aFlags;
 layout(location = 5) in vec4 iPosScale;     // wx, wy, wz, scale
-layout(location = 6) in vec4 iRotPhaseType; // yaw, seed, colorStyle (-1=unstyled, 0..9=palettes, 10=dead), objectId
+layout(location = 6) in vec4 iRotPhaseType; // yaw, seed, colorStyle (-1=unstyled, 0..9=cyberpunk, 10=dead, 11..14=solarpunk), objectId
 
 // @include ./commonUbo.glsl
 uniform float uPropHeightScale;
@@ -70,6 +70,22 @@ void resolveBuildingPalette(int idx, out vec3 hull, out vec3 trim, out vec3 neon
     // Stealth Blacknet
     hull = vec3(0.16, 0.18, 0.21); trim = vec3(0.30, 0.34, 0.39);
     neonA = vec3(0.95, 0.18, 0.24); neonB = vec3(0.34, 0.72, 1.00);
+  } else if (idx == 11) {
+    // Solarpunk: Terracotta & Brass Ward
+    hull = vec3(0.722, 0.463, 0.329); trim = vec3(0.549, 0.427, 0.275);
+    neonA = vec3(0.937, 0.773, 0.416); neonB = vec3(0.282, 0.749, 0.706);
+  } else if (idx == 12) {
+    // Solarpunk: Travertine & Sage Ward
+    hull = vec3(0.831, 0.800, 0.722); trim = vec3(0.329, 0.471, 0.392);
+    neonA = vec3(0.361, 0.788, 0.722); neonB = vec3(0.941, 0.812, 0.490);
+  } else if (idx == 13) {
+    // Solarpunk: Cedar & Copper Ward
+    hull = vec3(0.612, 0.435, 0.306); trim = vec3(0.302, 0.522, 0.471);
+    neonA = vec3(0.910, 0.549, 0.408); neonB = vec3(0.384, 0.800, 0.722);
+  } else if (idx == 14) {
+    // Solarpunk: Chalk & Ochre Ward
+    hull = vec3(0.875, 0.843, 0.769); trim = vec3(0.690, 0.545, 0.322);
+    neonA = vec3(0.949, 0.788, 0.408); neonB = vec3(0.322, 0.659, 0.784);
   } else {
     // 10 (DEAD_COLOR_STYLE): Dead / Abandoned (powered-down weathered ash/slate & dark unlit neon faces)
     hull = vec3(0.22, 0.23, 0.24); trim = vec3(0.14, 0.14, 0.15);
@@ -81,7 +97,7 @@ void main() {
   float yaw = iRotPhaseType.x;
   float seed = iRotPhaseType.y;
   float styleIdx = iRotPhaseType.z;
-  bool isDeadStyle = styleIdx > 9.5;
+  bool isDeadStyle = abs(styleIdx - 10.0) < 0.5;
   float rawEmissive = mod(aFlags.x, 10.0);
   float blinkMode = floor(aFlags.x / 10.0 + 0.05);
   float rawSpecHatch = mod(aFlags.y, 10.0);

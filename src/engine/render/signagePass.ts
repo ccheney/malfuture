@@ -7,7 +7,7 @@
  */
 
 import { TILE_SIZE, clamp } from '../math.js';
-import { PALETTE, getActiveColorblindMode, getTeamColor } from '../../assets/palette.js';
+import { PALETTE, getActiveColorblindMode, getTeamColor, isSolarpunkMap } from '../../assets/palette.js';
 import { WAVE7_SIGNAGE_MOUNTS } from '../../assets/cityPropsWave7.js';
 import { SOLARPUNK_SIGNAGE_MOUNTS } from '../../assets/solarpunk/index.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
@@ -1061,6 +1061,8 @@ export function collectVisibleSignageQuads({
     };
   };
   const maxD2 = maxDist * maxDist;
+  const isSolarpunk = isSolarpunkMap(sim?.map);
+  const solarpunkNeutralTint: RgbTuple = [0.957, 0.91, 0.808];
   const abandonedAreas = collectAbandonedAreas(sim);
 
   const isExplored = (wx: number, wz: number): boolean => {
@@ -1117,7 +1119,7 @@ export function collectVisibleSignageQuads({
     return (
       infTint ||
       (typeof ownerTeam === 'number' && ownerTeam >= 0 ? resolveTeamInfluenceTint(sim, ownerTeam) : null) ||
-      PALETTE.vitrix.voltaicMid
+      (isSolarpunk ? solarpunkNeutralTint : PALETTE.vitrix.voltaicMid)
     );
   };
 
@@ -1231,7 +1233,9 @@ export function collectVisibleSignageQuads({
     const hw = mt.w * 0.5 * sc;
     const hh = mt.h * 0.5 * heightScale * sc;
 
-    const animMode = resolveSignageAnimMode(mt.slotType, slotIndex, isWayfinding, isDeadSign);
+    const animMode = isSolarpunk
+      ? SIGNAGE_ANIM_MODE.STATIC
+      : resolveSignageAnimMode(mt.slotType, slotIndex, isWayfinding, isDeadSign);
 
     return allocQuad(
       cx,
@@ -1245,9 +1249,9 @@ export function collectVisibleSignageQuads({
       hh,
       uv,
       isDeadSign ? PALETTE.metal.gunmetal : tint,
-      // A dead mount neither glitches nor glows (#77): emissive 0 means no glow in signage.frag.
-      mt.dead ? 0.0 : isDeadSign ? 0.0 : glitchAmt,
-      mt.dead ? 0 : isDeadSign ? 0.18 : isExpansionEntity ? 1.35 : 1.25,
+      // A dead mount neither glitches nor glows (#77); Solarpunk Art Nouveau enamel boards never glitch.
+      isSolarpunk ? 0.0 : mt.dead ? 0.0 : isDeadSign ? 0.0 : glitchAmt,
+      mt.dead ? 0 : isDeadSign ? 0.18 : isSolarpunk ? 0.78 : isExpansionEntity ? 1.35 : 1.25,
       (seedBase + m) * 0.13,
       isWayfinding ? 'wayfinding' : 'live',
       slotIndex,
@@ -1383,7 +1387,13 @@ export function collectVisibleSignageQuads({
         : lowPower
           ? baseEmissive * (0.45 + 0.1 * Math.sin(time * 13.7 + i * 2.3) * Math.sin(time * 5.3 + i))
           : baseEmissive;
-      const bGlitch = poweredOff ? Math.max(glitchAmt, 0.35) : lowPower ? Math.max(glitchAmt, 0.18) : glitchAmt;
+      const bGlitch = isSolarpunk
+        ? 0.0
+        : poweredOff
+          ? Math.max(glitchAmt, 0.35)
+          : lowPower
+            ? Math.max(glitchAmt, 0.18)
+            : glitchAmt;
       const tint = resolveTeamInfluenceTint(sim, teamId);
       const seedBase = Math.round((b.seed ?? (typeof b.id === 'number' ? b.id : i) * 11 + wx * 0.25 + wz * 0.45) * 10);
 

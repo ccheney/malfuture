@@ -5,7 +5,14 @@
 
 import { TILE_SIZE, clamp, lerp, Mat4, Vec3 } from '../math.js';
 import { COMMON_LIGHTING_UBO_BINDING, COMMON_LIGHTING_UBO_FLOATS } from '../gl.js';
-import { PALETTE, getActiveColorblindMode, getTeamColor, hexToRgb } from '../../assets/palette.js';
+import {
+  PALETTE,
+  SOLARPUNK_TERRAIN_PALETTE,
+  getActiveColorblindMode,
+  getTeamColor,
+  hexToRgb,
+  isSolarpunkMap,
+} from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import { getSceneKitById } from '../../game/map/sceneKits/index.js';
 import { INTRO_WAVE_PATH_MAX_POINTS, gradeIntroNight } from '../introTimeline.js';
@@ -1171,12 +1178,14 @@ export const lightingMethods = {
 
   _updateEnvironmentLighting(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
     const dn = sim?.dayNight;
-    const t = dn && dn.enabled !== false ? (dn.timeOfDay ?? 0.28) : 0.28;
+    const isSolarpunk = isSolarpunkMap(sim?.map || this.map);
+    (this as { _solarpunkMode?: boolean })._solarpunkMode = isSolarpunk;
+    const t = dn && dn.enabled !== false ? (dn.timeOfDay ?? (isSolarpunk ? 0.34 : 0.28)) : isSolarpunk ? 0.34 : 0.28;
     const w = sim?.weather;
     const wEnabled = w && w.enabled !== false;
 
     const elev = Math.cos((t - 0.35) * Math.PI * 2);
-    // Night blend: 0 during bright day (t ~ 0.28), smooth ramp to 1 at dusk/midnight/predawn (e.g. t=0.04 -> 1.0)
+    // Night blend: 0 during bright day (t ~ 0.28..0.34), smooth ramp to 1 at dusk/midnight/predawn (e.g. t=0.04 -> 1.0)
     const night = clamp((-elev + 0.16) / 0.52, 0, 1);
     const nightSmooth = gradeIntroNight(night * night * (3 - 2 * night), this._introDayGrade);
     // Dawn/Dusk twilight warmth around solar horizon crossing (elev ~ 0)
@@ -1198,32 +1207,90 @@ export const lightingMethods = {
     const overcast = wEnabled
       ? clamp((w.precipIntensity || 0) * 0.45 + (w.type === 'windstorm' ? 0.22 : 0), 0, 0.62)
       : 0;
-    const baseSun = PALETTE.sunLight;
-    const baseAmb = PALETTE.skyAmbient;
-    const baseShad = PALETTE.shadowTint;
-    const baseHaze = PALETTE.haze;
-
-    // Warm dawn/dusk sun -> balanced nocturnal moonlight (non-icy)
-    const sr = lerp(baseSun[0], 0.35, nightSmooth) + twilight * 0.24;
-    const sg = lerp(baseSun[1], 0.4, nightSmooth) - twilight * 0.04;
-    const sb = lerp(baseSun[2], 0.52, nightSmooth) - twilight * 0.22;
-    const sunDim = 1.0 - overcast * 0.48;
-    this.sunColor[0] = clamp(sr * sunDim, 0.12, 1.35);
-    this.sunColor[1] = clamp(sg * sunDim, 0.14, 1.35);
-    this.sunColor[2] = clamp(sb * lerp(sunDim, 1.0, 0.25), 0.18, 1.35);
-
-    this.skyAmbient[0] = clamp(lerp(baseAmb[0], 0.22, nightSmooth) * (1.0 - overcast * 0.25) + twilight * 0.1, 0, 1);
-    this.skyAmbient[1] = clamp(lerp(baseAmb[1], 0.25, nightSmooth) * (1.0 - overcast * 0.2) + twilight * 0.03, 0, 1);
-    this.skyAmbient[2] = clamp(lerp(baseAmb[2], 0.33, nightSmooth) - twilight * 0.04, 0, 1);
-
-    this.shadowTint[0] = lerp(baseShad[0], 0.17, nightSmooth);
-    this.shadowTint[1] = lerp(baseShad[1], 0.19, nightSmooth);
-    this.shadowTint[2] = lerp(baseShad[2], 0.26, nightSmooth);
-
     const snowHazeBoost = (wEnabled ? w.snowDepth || 0 : 0) * 0.18 * (1 - nightSmooth * 0.7);
-    this.hazeColor[0] = clamp(lerp(baseHaze[0], 0.07, nightSmooth) + twilight * 0.14 + snowHazeBoost, 0, 1);
-    this.hazeColor[1] = clamp(lerp(baseHaze[1], 0.09, nightSmooth) + twilight * 0.05 + snowHazeBoost, 0, 1);
-    this.hazeColor[2] = clamp(lerp(baseHaze[2], 0.14, nightSmooth) + twilight * 0.01 + snowHazeBoost * 1.15, 0, 1);
+
+    if (isSolarpunk) {
+      // Golden-morning daylight -> breathable indigo-teal & warm amber-lantern twilight
+      // Strictly gated on Solarpunk maps so cyberpunk maps stay pixel-identical.
+      const spDaySun: readonly [number, number, number] = [1.04, 0.96, 0.84];
+      const spNightSun: readonly [number, number, number] = [0.46, 0.5, 0.56];
+      const spDayAmb: readonly [number, number, number] = [0.44, 0.56, 0.68];
+      const spNightAmb: readonly [number, number, number] = [0.2, 0.32, 0.4];
+      const spDayShad: readonly [number, number, number] = [0.24, 0.32, 0.44];
+      const spNightShad: readonly [number, number, number] = [0.16, 0.24, 0.32];
+      const spDayHaze = SOLARPUNK_TERRAIN_PALETTE.dayHaze;
+      const spNightHaze = SOLARPUNK_TERRAIN_PALETTE.twilightHaze;
+
+      const sr = lerp(spDaySun[0], spNightSun[0], nightSmooth) + twilight * 0.22 + nightSmooth * 0.04;
+      const sg = lerp(spDaySun[1], spNightSun[1], nightSmooth) + twilight * 0.04;
+      const sb = lerp(spDaySun[2], spNightSun[2], nightSmooth) - twilight * 0.14;
+      const sunDim = 1.0 - overcast * 0.38;
+      this.sunColor[0] = clamp(sr * sunDim, 0.18, 1.35);
+      this.sunColor[1] = clamp(sg * sunDim, 0.2, 1.35);
+      this.sunColor[2] = clamp(sb * lerp(sunDim, 1.0, 0.25), 0.22, 1.35);
+
+      this.skyAmbient[0] = clamp(
+        lerp(spDayAmb[0], spNightAmb[0], nightSmooth) * (1.0 - overcast * 0.18) + twilight * 0.1,
+        0,
+        1
+      );
+      this.skyAmbient[1] = clamp(
+        lerp(spDayAmb[1], spNightAmb[1], nightSmooth) * (1.0 - overcast * 0.15) + twilight * 0.04,
+        0,
+        1
+      );
+      this.skyAmbient[2] = clamp(
+        lerp(spDayAmb[2], spNightAmb[2], nightSmooth) * (1.0 - overcast * 0.1) - twilight * 0.02,
+        0,
+        1
+      );
+
+      this.shadowTint[0] = lerp(spDayShad[0], spNightShad[0], nightSmooth);
+      this.shadowTint[1] = lerp(spDayShad[1], spNightShad[1], nightSmooth);
+      this.shadowTint[2] = lerp(spDayShad[2], spNightShad[2], nightSmooth);
+
+      this.hazeColor[0] = clamp(
+        lerp(spDayHaze[0], spNightHaze[0], nightSmooth) + twilight * 0.16 + snowHazeBoost,
+        0,
+        1
+      );
+      this.hazeColor[1] = clamp(
+        lerp(spDayHaze[1], spNightHaze[1], nightSmooth) + twilight * 0.08 + snowHazeBoost,
+        0,
+        1
+      );
+      this.hazeColor[2] = clamp(
+        lerp(spDayHaze[2], spNightHaze[2], nightSmooth) + twilight * 0.02 + snowHazeBoost * 1.1,
+        0,
+        1
+      );
+    } else {
+      const baseSun = PALETTE.sunLight;
+      const baseAmb = PALETTE.skyAmbient;
+      const baseShad = PALETTE.shadowTint;
+      const baseHaze = PALETTE.haze;
+
+      // Warm dawn/dusk sun -> balanced nocturnal moonlight (non-icy)
+      const sr = lerp(baseSun[0], 0.35, nightSmooth) + twilight * 0.24;
+      const sg = lerp(baseSun[1], 0.4, nightSmooth) - twilight * 0.04;
+      const sb = lerp(baseSun[2], 0.52, nightSmooth) - twilight * 0.22;
+      const sunDim = 1.0 - overcast * 0.48;
+      this.sunColor[0] = clamp(sr * sunDim, 0.12, 1.35);
+      this.sunColor[1] = clamp(sg * sunDim, 0.14, 1.35);
+      this.sunColor[2] = clamp(sb * lerp(sunDim, 1.0, 0.25), 0.18, 1.35);
+
+      this.skyAmbient[0] = clamp(lerp(baseAmb[0], 0.22, nightSmooth) * (1.0 - overcast * 0.25) + twilight * 0.1, 0, 1);
+      this.skyAmbient[1] = clamp(lerp(baseAmb[1], 0.25, nightSmooth) * (1.0 - overcast * 0.2) + twilight * 0.03, 0, 1);
+      this.skyAmbient[2] = clamp(lerp(baseAmb[2], 0.33, nightSmooth) - twilight * 0.04, 0, 1);
+
+      this.shadowTint[0] = lerp(baseShad[0], 0.17, nightSmooth);
+      this.shadowTint[1] = lerp(baseShad[1], 0.19, nightSmooth);
+      this.shadowTint[2] = lerp(baseShad[2], 0.26, nightSmooth);
+
+      this.hazeColor[0] = clamp(lerp(baseHaze[0], 0.07, nightSmooth) + twilight * 0.14 + snowHazeBoost, 0, 1);
+      this.hazeColor[1] = clamp(lerp(baseHaze[1], 0.09, nightSmooth) + twilight * 0.05 + snowHazeBoost, 0, 1);
+      this.hazeColor[2] = clamp(lerp(baseHaze[2], 0.14, nightSmooth) + twilight * 0.01 + snowHazeBoost * 1.15, 0, 1);
+    }
 
     this._envUniforms.snow = wEnabled ? w.snowDepth || 0 : w?.snowDepth || 0;
     this._envUniforms.wetness = wEnabled ? w.wetness || 0 : w?.wetness || 0;
@@ -1263,6 +1330,8 @@ export const lightingMethods = {
     const hdrP3 = Boolean(hdr && this.hdrColorSpace === 'display-p3-linear');
     const disableSsr = this.perfRelief?.enableWetCurbSsr === false;
     const ignoreFog = Boolean(this.ignoreFog);
+    const spHolder = this as { _solarpunkMode?: boolean; _uboSyncedSolarpunk?: boolean };
+    const solarpunk = Boolean(spHolder._solarpunkMode ?? isSolarpunkMap(this.map));
 
     const needsUpload =
       seq === 0 ||
@@ -1272,7 +1341,8 @@ export const lightingMethods = {
       this._uboSyncedIgnoreFog !== ignoreFog ||
       this._uboSyncedHdr !== hdr ||
       this._uboSyncedHdrP3 !== hdrP3 ||
-      this._uboSyncedDisableSsr !== disableSsr;
+      this._uboSyncedDisableSsr !== disableSsr ||
+      spHolder._uboSyncedSolarpunk !== solarpunk;
 
     if (needsUpload) {
       d.set(camera?.viewProj || UBO_IDENTITY_MAT4, 0);
@@ -1335,7 +1405,7 @@ export const lightingMethods = {
       d[84] = hdrP3 ? 1.0 : 0.0;
       d[85] = disableSsr ? 1.0 : 0.0;
       d[86] = this._pointLightCount;
-      d[87] = 0.0;
+      d[87] = solarpunk ? 1.0 : 0.0;
 
       d.set(this._pointLightPosRad, 88);
       d.set(this._pointLightColor, 184);
@@ -1352,6 +1422,7 @@ export const lightingMethods = {
       this._uboSyncedHdr = hdr;
       this._uboSyncedHdrP3 = hdrP3;
       this._uboSyncedDisableSsr = disableSsr;
+      spHolder._uboSyncedSolarpunk = solarpunk;
     }
 
     return true;
@@ -1391,6 +1462,10 @@ export const lightingMethods = {
       if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
       if (u.uDisableWetCurbSsr) {
         gl.uniform1f(u.uDisableWetCurbSsr, this.perfRelief?.enableWetCurbSsr === false ? 1.0 : 0.0);
+      }
+      if (u.uSolarpunkMode) {
+        const sp = Boolean((this as { _solarpunkMode?: boolean })._solarpunkMode ?? isSolarpunkMap(this.map));
+        gl.uniform1f(u.uSolarpunkMode, sp ? 1.0 : 0.0);
       }
 
       if (u.uPointLightCount) gl.uniform1i(u.uPointLightCount, this._pointLightCount);

@@ -91,7 +91,7 @@ void main() {
   if (fogMasks.x < 0.008) discard;
 
   float seedRand = vSeedRand;
-  bool isDead = vStyleIdx > 9.5;
+  bool isDead = abs(vStyleIdx - 10.0) < 0.5;
   vec3 baseColor = vColor;
   vec3 pNeonA = vNeonA;
   vec3 pNeonB = vNeonB;
@@ -138,9 +138,10 @@ void main() {
       float isLit = isDead ? 0.0 : (cellHash < occThresh ? (1.0 - isToggleRoom * 0.85 * switchWave) : 0.0);
 
       // Realistic cyberpunk interior tones + ~22% district neon accent rooms
-      vec3 warmGold = vec3(1.00, 0.76, 0.38);
-      vec3 warmIvory = vec3(1.00, 0.91, 0.76);
-      vec3 coolFluoro = vec3(0.74, 0.94, 1.00);
+      // On Solarpunk maps, warm stained-glass amber/parchment & serene aquamarine conservatory windows
+      vec3 warmGold = uSolarpunkMode > 0.5 ? vec3(0.94, 0.77, 0.42) : vec3(1.00, 0.76, 0.38);
+      vec3 warmIvory = uSolarpunkMode > 0.5 ? vec3(0.96, 0.91, 0.80) : vec3(1.00, 0.91, 0.76);
+      vec3 coolFluoro = uSolarpunkMode > 0.5 ? vec3(0.36, 0.79, 0.72) : vec3(0.74, 0.94, 1.00);
       vec3 roomCol = colorHash < 0.38
         ? warmGold
         : colorHash < 0.64
@@ -153,10 +154,13 @@ void main() {
       float paneGrad = mix(0.76, 1.08, fUv.y);
       vec3 darkGlass = isDead
         ? (uInkColor * 1.05 + vec3(0.025, 0.03, 0.038))
-        : (uInkColor * 1.15 + vec3(0.04, 0.07, 0.11));
+        : (uSolarpunkMode > 0.5
+          ? (uInkColor * 0.95 + vec3(0.08, 0.16, 0.19))
+          : (uInkColor * 1.15 + vec3(0.04, 0.07, 0.11)));
       baseColor = mix(darkGlass, roomCol * paneGrad, isLit);
       windowMask = isLit;
-      float wInt = mix(0.45, 1.18, uWeatherNight) * (0.85 + 0.30 * fract(cellHash * 3.9));
+      float wInt = (uSolarpunkMode > 0.5 ? mix(0.20, 1.05, uWeatherNight) : mix(0.45, 1.18, uWeatherNight))
+        * (0.85 + 0.30 * fract(cellHash * 3.9));
       windowGlow = isDead ? vec3(0.0) : roomCol * paneGrad * (isLit * wInt);
     }
   }
@@ -210,6 +214,9 @@ void main() {
     float cadence = 1.0;
     if (blinkMode > 0) {
       cadence = evaluatePropBlink(blinkMode, uTime, vWorldPos, vLocalPos, vSeed);
+    } else if (uSolarpunkMode > 0.5) {
+      // Calm, steady Solarpunk solar-lantern & bioluminescent breathing (zero dying-neon ballast flicker)
+      cadence = 0.95 + 0.05 * sin(uTime * 1.1 + vSeed * 19.0);
     } else {
       // Mostly rock-steady cyberpunk neon; ~8% of signs exhibit a subtle ballast dip every ~7-15s
       float signHash = fract(vSeed * 13.7 + floor(vLocalPos.y * 1.1 + 0.5) * 2.9);
