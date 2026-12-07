@@ -19,8 +19,6 @@ export const DATA_CHANNEL_LABEL = 'malfuture';
 export const DEFAULT_TRACKERS: readonly string[] = Object.freeze([
   'wss://tracker.openwebtorrent.com',
   'wss://tracker.webtorrent.dev',
-  'wss://tracker.files.fm:7073/announce',
-  'wss://tracker.btorrent.xyz',
 ]);
 
 export const DEFAULT_ICE_SERVERS: readonly RTCIceServer[] = Object.freeze([
