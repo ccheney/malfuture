@@ -27,7 +27,7 @@ import type {
   UnitState,
 } from './types.js';
 import { TowRigAutomation } from './towRigAutomation.js';
-import type { TowAutoEntry, TowAutoNetRow, TowAutoSim, TowAutoTargetKind } from './towRigAutomation.js';
+import type { TowAutoEntry, TowAutoFailRow, TowAutoNetRow, TowAutoSim, TowAutoTargetKind } from './towRigAutomation.js';
 import { emitWorldPopup, getGroundY, isTeamAlly } from './worldSystemHelpers.js';
 
 export interface StrategyAdjacencyResult {
@@ -318,6 +318,7 @@ export interface StrategySerializedState {
   blueprintBuffs?: Record<string, { timer: number; damageMult: number }>;
   activeTows?: TowEntry[];
   towAuto?: TowAutoEntry[];
+  towAutoFailed?: TowAutoFailRow[];
   lockdowns?: Record<string, LockdownState>;
   sabotages?: Record<string, SabotageState>;
   sapperCooldowns?: Record<string, number>;
@@ -345,6 +346,7 @@ export interface StrategyNetData {
   blueprintBuffs?: Array<[number, number, number]>;
   activeTows?: Array<[number, number, TowTargetKind, number, number, number]>;
   towAuto?: TowAutoNetRow[];
+  towAutoFailed?: TowAutoFailRow[];
 }
 
 export const ADJACENCY_MAX_GAP_TILES = 2.1;
@@ -2527,6 +2529,7 @@ export class StrategySystem {
       >,
       activeTows: this.activeTows.map((t) => ({ ...t })),
       towAuto: this.towAuto.serialize(),
+      towAutoFailed: this.towAuto.serializeFailed(),
       lockdowns: JSON.parse(JSON.stringify(this.lockdowns)) as Record<string, LockdownState>,
       sabotages: JSON.parse(JSON.stringify(this.sabotages)) as Record<string, SabotageState>,
       sapperCooldowns: { ...this.sapperCooldowns },
@@ -2561,6 +2564,7 @@ export class StrategySystem {
       : {};
     this.activeTows = Array.isArray(s.activeTows) ? s.activeTows.map((t) => ({ ...t })) : [];
     this.towAuto.restore(s.towAuto);
+    this.towAuto.restoreFailed(s.towAutoFailed);
     this.lockdowns = s.lockdowns ? (JSON.parse(JSON.stringify(s.lockdowns)) as Record<string, LockdownState>) : {};
     this.sabotages = s.sabotages ? (JSON.parse(JSON.stringify(s.sabotages)) as Record<string, SabotageState>) : {};
     this.sapperCooldowns = { ...(s.sapperCooldowns || {}) };
@@ -2699,6 +2703,7 @@ export class StrategySystem {
       ]),
       activeTows: this.activeTows.map((t) => [t.rigId, t.team, t.targetKind, t.targetId, r1(t.x), r1(t.z)]),
       towAuto: this.towAuto.packNet(),
+      towAutoFailed: this.towAuto.serializeFailed(),
     };
   }
 
@@ -2841,6 +2846,7 @@ export class StrategySystem {
       }));
     }
     if (Array.isArray(d.towAuto)) this.towAuto.applyNet(d.towAuto);
+    if (Array.isArray(d.towAutoFailed)) this.towAuto.restoreFailed(d.towAutoFailed);
     this._syncEntityMirrorFields();
     this._netVer++;
     return true;

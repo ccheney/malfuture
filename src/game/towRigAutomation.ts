@@ -5,8 +5,9 @@
  * nearest drop-off, and goes back to guarding the team's harvesters and salvagers between jobs. A
  * rig gives up a claimed wreck that drops out of the team's sight. A player order (move, attack,
  * patrol, stop) takes the rig over until it has sat idle for a few seconds; Hold stance turns the
- * automation off for that rig. AI teams keep the squad commander's own tow logic, net clients never
- * run this, and Tactical Gauntlet commando rigs are left alone.
+ * automation off for that rig. A wreck a rig cannot reach, or that sits under enemy guns, is skipped
+ * by every rig on the team for a while. AI teams keep the squad commander's own tow logic, net
+ * clients never run this, and Tactical Gauntlet commando rigs are left alone.
  *
  * Sight is a plain team-sight test (any allied unit or building whose sight circle covers the
  * point), not the fog grid: only the local team's grid is fresh every tick, and this must decide
@@ -33,7 +34,8 @@ const GUARD_RING = 4.0;
 const GUARD_SLACK = 7.0;
 const GUARD_GOAL_DRIFT = 5.0;
 const FETCH_RETRIES = 3;
-const FAIL_COOLDOWN_S = 30;
+/** Seconds every rig on a team skips a wreck after one of them failed to reach or latch it. */
+export const TOW_AUTO_FAIL_COOLDOWN_S = 30;
 const DANGER_PAD = 3.0;
 const DROP_OFF_TYPES = new Set(['refinery', 'yard', 'extractor']);
 const BASE_ANCHOR_TYPES = ['refinery', 'smelter', 'yard', 'extractor'];
@@ -56,11 +58,11 @@ export interface TowAutoEntry {
   goalZ: number;
   issuedAt: number;
   retries: number;
-  failKey: string | null;
-  failUntil: number;
 }
 
 export type TowAutoNetRow = [number, number, number, number, number];
+/** A target a team's rigs skip until sim time `until`: [team, kind code, target id, until]. */
+export type TowAutoFailRow = [number, number, number, number];
 
 type ConcealUnit = Parameters<typeof isEnemyUnitConcealedToViewer>[0];
 type ConcealSim = Parameters<typeof isEnemyUnitConcealedToViewer>[1];
@@ -123,8 +125,9 @@ export interface TowAutoSim {
   tick?: number;
   time?: number;
   isNetClient?: boolean;
-  teams?: Array<{ defeated?: boolean; isWaveDirector?: boolean; [key: string]: unknown } | null | undefined>;
-  aiControllers?: Array<{ team: number } | null | undefined>;
+  teams?: Array<
+    { isHuman?: boolean; defeated?: boolean; isWaveDirector?: boolean; [key: string]: unknown } | null | undefined
+  >;
   tacticalGauntlet?: { active?: boolean; [key: string]: unknown } | null;
   units?: TowAutoUnit[];
   buildings?: TowAutoBuilding[];
@@ -195,8 +198,6 @@ function newEntry(rigId: number): TowAutoEntry {
     goalZ: 0,
     issuedAt: -1e9,
     retries: 0,
-    failKey: null,
-    failUntil: 0,
   };
 }
 
@@ -223,8 +224,22 @@ function hulkPos(h: TowAutoHulk): { x: number; z: number } {
   return { x: finiteOr(h.x, finiteOr(h.wx, 0)), z: finiteOr(h.z, finiteOr(h.wz, 0)) };
 }
 
+function isValidId(id: unknown): id is number {
+  return typeof id === 'number' && Number.isFinite(id);
+}
+
+function failMemoryKey(team: number, key: string): string {
+  return `${team}|${key}`;
+}
+
+function entryStateKey(e: TowAutoEntry): string {
+  return `${e.mode}|${e.targetKind}|${e.targetId}|${e.manual}|${e.manualJob}`;
+}
+
 export class TowRigAutomation {
   entries = new Map<number, TowAutoEntry>();
+  /** `team|kind:id` -> sim time until which that team's rigs leave the target alone. */
+  failed = new Map<string, number>();
   private issuing = false;
   private readonly host: TowAutoHost;
 
@@ -237,12 +252,7 @@ export class TowRigAutomation {
     const sim = this.host.sim;
     if (!sim || sim.isNetClient || sim.tacticalGauntlet?.active) return false;
     const t = sim.teams?.[team];
-    if (!t || t.defeated || t.isWaveDirector) return false;
-    const ais = sim.aiControllers || [];
-    for (let i = 0; i < ais.length; i++) {
-      if (ais[i] && ais[i]!.team === team) return false;
-    }
-    return true;
+    return Boolean(t && t.isHuman && !t.defeated && !t.isWaveDirector);
   }
 
   /** A player order reached these units: any tow rig among them follows it and stops auto-salvage for now. */
@@ -261,17 +271,26 @@ export class TowRigAutomation {
     }
   }
 
-  /** The player sent a rig after a wreck, hulk or stunned enemy that is out of tow range: drive there and latch. */
+  /**
+   * The player sent a rig after a wreck, hulk or stunned enemy that is out of tow range: drive there
+   * and latch. The team must see the target now; one it cannot see is refused the same way as an id
+   * that names nothing. Crashed hulks need live sight too: the sim keeps no per-team memory of them
+   * that is the same on the host, in a replay and in a headless run.
+   */
   orderFetch(rig: TowAutoUnit, target: { id: number; kind?: unknown }): boolean {
     if (!rig || rig.hp <= 0 || !isTowRigUnit(rig) || !this.isTeamAutomated(rig.team)) return false;
-    if (rig.towingTargetId != null) return false;
-    const found = this.resolveTarget(rig.team, target.id, normalizeKind(target.kind));
+    if (rig.towingTargetId != null || !target || !isValidId(target.id)) return false;
+    const view = this.buildView(rig.team);
+    const found = this.resolveTarget(rig.team, target.id, normalizeKind(target.kind), view);
     if (!found) return false;
+    const sim = this.host.sim;
     const entry = this.ensure(rig.id);
+    // A teammate's claim on the same target moves to this rig; other teams keep theirs.
     for (const other of this.entries.values()) {
-      if (other !== entry && other.mode === 'fetch' && other.targetKind === found.kind && other.targetId === found.id) {
-        this.release(other);
+      if (other === entry || other.mode !== 'fetch' || other.targetKind !== found.kind || other.targetId !== found.id) {
+        continue;
       }
+      if (sim?.unitById?.get(other.rigId)?.team === rig.team) this.release(other);
     }
     entry.manual = false;
     entry.idleFor = 0;
@@ -281,7 +300,7 @@ export class TowRigAutomation {
     entry.manualJob = true;
     entry.lostFor = 0;
     entry.retries = 0;
-    this.issue(rig, entry, found.x, found.z, false, this.now());
+    this.sendFetch(rig, entry, found, this.now());
     this.host.markNetDirty();
     return true;
   }
@@ -303,7 +322,7 @@ export class TowRigAutomation {
       if (list) list.push(u);
       else rigsByTeam.set(u.team, [u]);
     }
-    let dirty = false;
+    let dirty = this.pruneFailed(this.now());
     for (const id of Array.from(this.entries.keys())) {
       if (!live.has(id)) {
         this.entries.delete(id);
@@ -342,9 +361,33 @@ export class TowRigAutomation {
       e.goalZ = finiteOr(r.goalZ, 0);
       e.issuedAt = finiteOr(r.issuedAt, -1e9);
       e.retries = finiteOr(r.retries, 0);
-      e.failKey = typeof r.failKey === 'string' ? r.failKey : null;
-      e.failUntil = finiteOr(r.failUntil, 0);
       this.entries.set(e.rigId, e);
+    }
+  }
+
+  /** Failure memory as rows sorted by team, kind and id, for saves and net snapshots alike. */
+  serializeFailed(): TowAutoFailRow[] {
+    const rows: TowAutoFailRow[] = [];
+    for (const [k, until] of this.failed) {
+      const bar = k.indexOf('|');
+      const colon = k.indexOf(':', bar);
+      const kind = normalizeKind(k.slice(bar + 1, colon));
+      if (!kind) continue;
+      rows.push([Number(k.slice(0, bar)), KIND_CODES.indexOf(kind), Number(k.slice(colon + 1)), until]);
+    }
+    rows.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+    return rows;
+  }
+
+  restoreFailed(raw: unknown): void {
+    this.failed.clear();
+    if (!Array.isArray(raw)) return;
+    for (let i = 0; i < raw.length; i++) {
+      const row = raw[i] as unknown[];
+      if (!Array.isArray(row) || !isValidId(row[0]) || !isValidId(row[2]) || !isValidId(row[3])) continue;
+      const kind = KIND_CODES[Number(row[1])];
+      if (!kind) continue;
+      this.failed.set(failMemoryKey(row[0], towTargetKey(kind, row[2])), row[3]);
     }
   }
 
@@ -408,6 +451,54 @@ export class TowRigAutomation {
     return this.host.sim?.time ?? 0;
   }
 
+  private isFailed(team: number, key: string, now: number): boolean {
+    const until = this.failed.get(failMemoryKey(team, key));
+    return until !== undefined && now < until;
+  }
+
+  /** Every rig on `team` leaves this target alone for a while. */
+  private fail(team: number, entry: TowAutoEntry, key: string, now: number): void {
+    this.release(entry);
+    this.failed.set(failMemoryKey(team, key), now + TOW_AUTO_FAIL_COOLDOWN_S);
+    this.host.markNetDirty();
+  }
+
+  private pruneFailed(now: number): boolean {
+    let pruned = false;
+    for (const [k, until] of Array.from(this.failed)) {
+      if (now >= until) {
+        this.failed.delete(k);
+        pruned = true;
+      }
+    }
+    return pruned;
+  }
+
+  /** Halts a rig the automation had sent somewhere; the order does not count as the player's. */
+  private halt(rig: TowAutoUnit): void {
+    const sim = this.host.sim;
+    if (sim?.issueStop) this.own(() => sim.issueStop!([rig.id]));
+  }
+
+  /**
+   * Drives a rig at its claimed target. The path is worked out inside the move order, so a target
+   * with no ground route is known at once: the team marks it as failed and the rig stops, or for a
+   * player's tow order keeps the move as a plain player order.
+   */
+  private sendFetch(rig: TowAutoUnit, entry: TowAutoEntry, target: TowCandidate, now: number): boolean {
+    const blocked = this.issue(rig, entry, target.x, target.z, false, now);
+    if (!blocked) return true;
+    const manualJob = entry.manualJob;
+    this.fail(rig.team, entry, target.key, now);
+    if (manualJob) {
+      entry.manual = true;
+      entry.idleFor = 0;
+    } else {
+      this.halt(rig);
+    }
+    return false;
+  }
+
   private ensure(rigId: number): TowAutoEntry {
     let e = this.entries.get(rigId);
     if (!e) {
@@ -436,13 +527,23 @@ export class TowRigAutomation {
     }
   }
 
-  private issue(rig: TowAutoUnit, entry: TowAutoEntry, x: number, z: number, attackMove: boolean, now: number): void {
+  /** Moves the rig; true when the move found no ground route to the goal. */
+  private issue(
+    rig: TowAutoUnit,
+    entry: TowAutoEntry,
+    x: number,
+    z: number,
+    attackMove: boolean,
+    now: number
+  ): boolean {
     const sim = this.host.sim;
-    if (!sim?.issueMove) return;
+    if (!sim?.issueMove) return false;
     this.own(() => sim.issueMove!([rig.id], x, z, { attackMove }));
     entry.goalX = x;
     entry.goalZ = z;
     entry.issuedAt = now;
+    // The flag is left over from an older move when the goal is within arm's reach.
+    return rig.pathBlocked === true && Math.hypot(x - rig.x, z - rig.z) > 1.5;
   }
 
   private canSee(view: TeamView, x: number, z: number): boolean {
@@ -521,21 +622,37 @@ export class TowRigAutomation {
     return view;
   }
 
-  /** The live target for a claim, or null when it is gone or no longer towable. */
-  private resolveTarget(team: number, id: number, kind: TowAutoTargetKind | null): TowCandidate | null {
+  /**
+   * The live target for a claim, or null when it is gone or no longer towable. With a `view`, a
+   * target the team cannot see counts as gone.
+   */
+  private resolveTarget(
+    team: number,
+    id: number,
+    kind: TowAutoTargetKind | null,
+    view?: TeamView
+  ): TowCandidate | null {
     const sim = this.host.sim;
-    if (!sim || typeof id !== 'number') return null;
+    if (!sim || !isValidId(id)) return null;
+    const seen = (x: number, z: number): boolean => !view || this.canSee(view, x, z);
     if (kind === 'unit' || kind == null) {
       const u = sim.unitById?.get(id);
       const enemy = u && (sim.isEnemyTeam ? sim.isEnemyTeam(team, u.team) : u.team !== team);
-      if (u && u.hp > 0 && enemy && (u.empTimer || 0) > 0) {
+      if (
+        u &&
+        u.hp > 0 &&
+        enemy &&
+        (u.empTimer || 0) > 0 &&
+        seen(u.x, u.z) &&
+        !(view && isEnemyUnitConcealedToViewer(u as ConcealUnit, sim as ConcealSim, team))
+      ) {
         return { kind: 'unit', id, key: towTargetKey('unit', id), x: u.x, z: u.z };
       }
       if (kind === 'unit') return null;
     }
     if (kind === 'wreck' || kind == null) {
       const w = (sim.wreckage || []).find((item) => item && item.id === id);
-      if (w) return { kind: 'wreck', id, key: towTargetKey('wreck', id), x: w.x, z: w.z };
+      if (w && seen(w.x, w.z)) return { kind: 'wreck', id, key: towTargetKey('wreck', id), x: w.x, z: w.z };
       if (kind === 'wreck') return null;
     }
     const h = (sim.disasters?.crashedHulks || []).find(
@@ -543,6 +660,7 @@ export class TowRigAutomation {
     );
     if (!h) return null;
     const p = hulkPos(h);
+    if (!seen(p.x, p.z)) return null;
     return { kind: 'hulk', id, key: towTargetKey('hulk', id), x: p.x, z: p.z };
   }
 
@@ -575,37 +693,9 @@ export class TowRigAutomation {
     for (let i = 0; i < rigs.length; i++) {
       const rig = rigs[i];
       const entry = this.ensure(rig.id);
-      const before = `${entry.mode}|${entry.targetKind}|${entry.targetId}|${entry.manual}`;
-      // Hold stance: only a tow the player ordered still runs, up to the latch.
-      if (!isRigAvailable(rig)) continue;
-      if (rig.stance === 'hold' && !(entry.mode === 'fetch' && entry.manualJob)) {
-        if (entry.mode !== 'guard') this.release(entry);
-        continue;
-      }
-      if (entry.manual) {
-        // A rig parked by the player stays while it has friendly armor to weld.
-        entry.idleFor = isRigIdle(rig) && !this.hasRepairWork(rig) ? entry.idleFor + passDt : 0;
-        if (entry.idleFor < TOW_AUTO_MANUAL_RESUME_S) continue;
-        entry.manual = false;
-        entry.idleFor = 0;
-        this.release(entry);
-      }
-      if (rig.towingTargetId != null) {
-        if (rig.stance === 'hold') {
-          this.release(entry);
-          continue;
-        }
-        if (entry.mode !== 'deliver') {
-          this.release(entry);
-          entry.mode = 'deliver';
-        }
-        this.deliver(rig, entry, view, now);
-      } else {
-        if (entry.mode === 'deliver') this.release(entry);
-        if (entry.mode === 'fetch') this.fetch(rig, entry, view, towed, passDt, now);
-        if (entry.mode === 'guard') free.push(rig);
-      }
-      if (`${entry.mode}|${entry.targetKind}|${entry.targetId}|${entry.manual}` !== before) dirty = true;
+      const before = entryStateKey(entry);
+      if (this.runRig(rig, entry, view, towed, passDt, now)) free.push(rig);
+      if (entryStateKey(entry) !== before) dirty = true;
     }
 
     const assigned = this.assign(free, view, towed, now);
@@ -613,6 +703,57 @@ export class TowRigAutomation {
     const guards = free.filter((r) => !assigned.has(r.id));
     this.guard(guards, view, now);
     return dirty;
+  }
+
+  /** One rig's turn in a pass; true when it is free to take a wreck or guard. */
+  private runRig(
+    rig: TowAutoUnit,
+    entry: TowAutoEntry,
+    view: TeamView,
+    towed: ReadonlySet<string>,
+    passDt: number,
+    now: number
+  ): boolean {
+    if (!isRigAvailable(rig)) {
+      // Stunned, garrisoned or carrying a relic: a teammate may take the wreck. No orders go to this rig.
+      if (entry.mode === 'fetch') this.release(entry);
+      return false;
+    }
+    // Hold stance: only a tow the player ordered still runs, up to the latch.
+    if (rig.stance === 'hold' && !(entry.mode === 'fetch' && entry.manualJob)) {
+      if (entry.mode !== 'guard') this.releaseAndHalt(rig, entry);
+      return false;
+    }
+    if (entry.manual) {
+      // A rig parked by the player stays while it has friendly armor to weld.
+      entry.idleFor = isRigIdle(rig) && !this.hasRepairWork(rig) ? entry.idleFor + passDt : 0;
+      if (entry.idleFor < TOW_AUTO_MANUAL_RESUME_S) return false;
+      entry.manual = false;
+      entry.idleFor = 0;
+      this.release(entry);
+    }
+    if (rig.towingTargetId != null) {
+      if (rig.stance === 'hold') {
+        this.releaseAndHalt(rig, entry);
+        return false;
+      }
+      if (entry.mode !== 'deliver') {
+        this.release(entry);
+        entry.mode = 'deliver';
+      }
+      this.deliver(rig, entry, view, now);
+      return false;
+    }
+    if (entry.mode === 'deliver') this.release(entry);
+    if (entry.mode === 'fetch') this.fetch(rig, entry, view, towed, passDt, now);
+    return entry.mode === 'guard';
+  }
+
+  /** Drops a fetch or haul the automation was running and stops the rig where it is. */
+  private releaseAndHalt(rig: TowAutoUnit, entry: TowAutoEntry): void {
+    const wasMoving = entry.mode === 'fetch' || entry.mode === 'deliver';
+    this.release(entry);
+    if (wasMoving) this.halt(rig);
   }
 
   private fetch(
@@ -635,7 +776,7 @@ export class TowRigAutomation {
         return;
       }
       if (this.inDanger(view, target.x, target.z)) {
-        this.fail(entry, target.key, now);
+        this.fail(rig.team, entry, target.key, now);
         return;
       }
     }
@@ -645,36 +786,25 @@ export class TowRigAutomation {
         this.release(entry);
         if (rig.stance === 'hold') {
           // Hold: latch where it stands and wait for the player.
-          const sim = this.host.sim;
-          if (sim?.issueStop) this.own(() => sim.issueStop!([rig.id]));
+          this.halt(rig);
           return;
         }
         entry.mode = 'deliver';
         this.deliver(rig, entry, view, now);
       } else {
-        this.fail(entry, target.key, now);
+        this.fail(rig.team, entry, target.key, now);
       }
-      return;
-    }
-    if (rig.pathBlocked) {
-      this.fail(entry, target.key, now);
       return;
     }
     const goalDrift = Math.hypot(entry.goalX - target.x, entry.goalZ - target.z);
     const stalled = isRigIdle(rig);
     if ((stalled || goalDrift > 2.0) && now - entry.issuedAt >= TOW_AUTO_REISSUE_S) {
       if (stalled && goalDrift <= 2.0 && ++entry.retries > FETCH_RETRIES) {
-        this.fail(entry, target.key, now);
+        this.fail(rig.team, entry, target.key, now);
         return;
       }
-      this.issue(rig, entry, target.x, target.z, false, now);
+      this.sendFetch(rig, entry, target, now);
     }
-  }
-
-  private fail(entry: TowAutoEntry, key: string, now: number): void {
-    this.release(entry);
-    entry.failKey = key;
-    entry.failUntil = now + FAIL_COOLDOWN_S;
   }
 
   private deliver(rig: TowAutoUnit, entry: TowAutoEntry, view: TeamView, now: number): void {
@@ -706,7 +836,7 @@ export class TowRigAutomation {
 
     const cands: TowCandidate[] = [];
     const consider = (c: TowCandidate): void => {
-      if (claimed.has(c.key) || towed.has(c.key)) return;
+      if (claimed.has(c.key) || towed.has(c.key) || this.isFailed(view.team, c.key, now)) return;
       if (!this.canSee(view, c.x, c.z) || this.inDanger(view, c.x, c.z)) return;
       cands.push(c);
     };
@@ -727,10 +857,8 @@ export class TowRigAutomation {
     const pairs: Array<{ d: number; r: number; c: number }> = [];
     for (let r = 0; r < free.length; r++) {
       const rig = free[r];
-      const entry = this.entries.get(rig.id)!;
       for (let c = 0; c < cands.length; c++) {
         const cand = cands[c];
-        if (entry.failKey === cand.key && now < entry.failUntil) continue;
         pairs.push({ d: Math.hypot(cand.x - rig.x, cand.z - rig.z), r, c });
       }
     }
@@ -751,7 +879,7 @@ export class TowRigAutomation {
       sent.add(rig.id);
       usedCand.add(p.c);
       if (p.d <= TOW_AUTO_LATCH_DIST) this.fetch(rig, entry, view, towed, 0, now);
-      else this.issue(rig, entry, cand.x, cand.z, false, now);
+      else this.sendFetch(rig, entry, cand, now);
     }
     return sent;
   }
