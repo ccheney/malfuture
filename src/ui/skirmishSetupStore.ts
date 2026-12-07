@@ -14,9 +14,8 @@ import {
   FACTIONS,
   GAUNTLET_MAP_BY_ID,
   MAPS,
-  NOMAD_MAP_BY_ID,
   PROCEDURAL_OPTIONS,
-  SIEGE_MAP_BY_ID,
+  getSelectableMapPlayerCounts,
   normalizeGauntletConfig,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
@@ -281,22 +280,22 @@ export function normalizeSkirmishSetup(raw: unknown): SkirmishSetupRecord | null
       const storedP = intIn(raw.players, 1, 4);
       players = storedP ?? Math.max(1, Math.min(4, Number(MAPS[mapId].players) || 1));
     }
-  } else if (isNomadic && mapId && NOMAD_MAP_BY_ID[mapId]) {
-    const supported = NOMAD_MAP_BY_ID[mapId].supportedPlayers;
-    const storedP = intIn(raw.players, 2, 6);
-    players = storedP && (!supported || supported.includes(storedP)) ? storedP : Number(MAPS[mapId].players) || 4;
-  } else if (isMonolithSiege && mapId && SIEGE_MAP_BY_ID[mapId]) {
-    const supported = SIEGE_MAP_BY_ID[mapId].supportedPlayers;
-    const storedP = intIn(raw.players, 2, 4);
-    players = storedP && (!supported || supported.includes(storedP)) ? storedP : Number(MAPS[mapId].players) || 4;
   } else if (isGauntlet) {
     const storedP = intIn(raw.players, 1, 2);
     players = storedP ?? 1;
     if (mapId && !GAUNTLET_MAP_BY_ID[mapId]) {
       delete record.mapId;
     }
+  } else if (mapId && mapId !== 'procedural') {
+    const supported = getSelectableMapPlayerCounts(MAPS[mapId]);
+    if (supported) {
+      const storedP = intIn(raw.players, 2, MAX_TEAMS);
+      players = storedP && supported.includes(storedP) ? storedP : Number(MAPS[mapId].players) || supported[0] || 4;
+    } else {
+      players = Number(MAPS[mapId].players) || null;
+    }
   } else {
-    players = mapId === 'procedural' ? (procedural?.players ?? null) : mapId ? Number(MAPS[mapId].players) : null;
+    players = mapId === 'procedural' ? (procedural?.players ?? null) : null;
   }
   const minPlayers = isSiege || isGauntlet ? 1 : 2;
   if (players && players >= minPlayers) {
@@ -432,6 +431,9 @@ export function skirmishSetupToOptions(record: SkirmishSetupRecord): Record<stri
   if (record.gameMode === 'monolith_siege' && record.players) opts.monolithPlayers = record.players;
   if (record.gameMode === 'nomadic_mcv' && record.players) opts.nomadicPlayers = record.players;
   if (record.gameMode === 'tactical_gauntlet' && record.players) opts.gauntletPlayers = record.players;
+  if (record.players && record.mapId && getSelectableMapPlayerCounts(record.mapId)) {
+    opts.players = record.players;
+  }
   if (record.mapId) opts.mapId = record.mapId;
   if (record.procedural) {
     const { seedText, ...rest } = record.procedural;

@@ -19,6 +19,7 @@ import {
   SIEGE_MAP_BY_ID,
   SURVIVAL_MAP_BY_ID,
   getMapsForMode,
+  getSelectableMapPlayerCounts,
 } from '../game/config.js';
 import type { MapMeta } from '../game/types.js';
 import { FRONT_MENU_ACCENTS } from './frontMenu.js';
@@ -167,18 +168,20 @@ export function mapMatchesPlayerFilter(map: MapMeta, playerFilter: string): bool
   if (!playerFilter || playerFilter === 'all') return true;
   const target = Number(playerFilter);
   if (!Number.isFinite(target)) return true;
-  if (SIEGE_MAP_BY_ID[map.id] || NOMAD_MAP_BY_ID[map.id]) {
-    return Array.isArray(map.supportedPlayers) ? map.supportedPlayers.includes(target) : map.players === target;
+  const supported = getSelectableMapPlayerCounts(map);
+  if (supported) {
+    return supported.includes(target);
   }
   return map.players === target;
 }
 
-/** Player-count badge label shown on map cards (`2P`, `1-4P`, `2-4P`, `2/4/6P`, `1-2P`). */
+/** Player-count badge label shown on map cards (`2P`, `1-4P`, `2-4P`, `2-6P`, `2/4/6P`, `1-2P`). */
 export function formatMapPlayerBadge(map: MapMeta): string {
   if (SURVIVAL_MAP_BY_ID[map.id]) return '1-4P';
   if (GAUNTLET_MAP_BY_ID[map.id]) return '1-2P';
-  if ((SIEGE_MAP_BY_ID[map.id] || NOMAD_MAP_BY_ID[map.id]) && Array.isArray(map.supportedPlayers)) {
-    const sorted = [...map.supportedPlayers].sort((a, b) => a - b);
+  const supported = getSelectableMapPlayerCounts(map);
+  if (supported) {
+    const sorted = [...supported].sort((a, b) => a - b);
     if (sorted.length > 1) {
       const contiguous = sorted.every((v, idx) => idx === 0 || v === sorted[idx - 1] + 1);
       return contiguous ? `${sorted[0]}-${sorted[sorted.length - 1]}P` : `${sorted.join('/')}P`;
@@ -234,8 +237,9 @@ export function computePlayerFilterOptions(
 ): MapFilterOption[] {
   const countsPresent = new Set<number>();
   for (const m of presetMaps) {
-    if ((SIEGE_MAP_BY_ID[m.id] || NOMAD_MAP_BY_ID[m.id]) && Array.isArray(m.supportedPlayers)) {
-      for (const p of m.supportedPlayers) countsPresent.add(p);
+    const supported = getSelectableMapPlayerCounts(m);
+    if (supported) {
+      for (const p of supported) countsPresent.add(p);
     } else if (m.players > 0) {
       countsPresent.add(m.players);
     }
@@ -801,7 +805,7 @@ export class FrontMapBrowserController {
       this._cb.queueCardThumbnail({
         mapId: m.id,
         theme: m.theme,
-        players: isModeSpecificMap(m.id) ? m.players || 4 : undefined,
+        players: isModeSpecificMap(m.id) || Boolean(getSelectableMapPlayerCounts(m)) ? m.players || 4 : undefined,
         canvas: miniCanvas,
         thumb,
       });
