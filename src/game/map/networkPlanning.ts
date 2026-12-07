@@ -17,6 +17,7 @@ import {
   type UrbanDistrict,
 } from './constants.js';
 import { addPlace, findSeverableRoadLinks } from './worldGraph.js';
+import { isSolarpunkMap } from './solarpunkPools.js';
 
 const DEFAULT_GRID_SIZE = 192;
 
@@ -236,6 +237,7 @@ export const SEVERED_SITE_RESERVE = 2;
  * gap. The detour is visual until #50 makes the cut a pathing obstacle.
  */
 export function cutSeveredOverpass(map: GameMapLike, usedTiles: Set<number>): void {
+  if (isSolarpunkMap(map)) return;
   const gridSize = map.size || DEFAULT_GRID_SIZE;
   const graph = map.worldGraph;
   if (!graph) return;

@@ -71,7 +71,14 @@ import { resolveRegionDistrictStyle } from './mapThemes.js';
 import { assignLandUseZones, buildWalkableOutskirtsMask, getZoneAt, ZONE_INDEX_BY_ID } from './landUse.js';
 import { isNearMajorRoadStructure } from './networkPlanning.js';
 import { blockingFootprintSize, blockingFootprintTiles, buildLinkCoreMask, pushCatenaryLink } from './propPlacement.js';
-import { DEFAULT_SCENE_KITS, HAZARD_GROUNDING_KITS } from './sceneKits/index.js';
+import { DEFAULT_SCENE_KITS, HAZARD_GROUNDING_KITS, SOLARPUNK_HAZARD_GROUNDING_KITS } from './sceneKits/index.js';
+import {
+  ALL_SOLARPUNK_PROP_TYPES,
+  SOLARPUNK_COLORED_PROP_TYPES,
+  SOLARPUNK_COLORS,
+  SOLARPUNK_PASSABLE_PROP_TYPES,
+  isSolarpunkMap,
+} from './solarpunkPools.js';
 import {
   SCENIC_KITS_PER_MAP_MAX,
   SCENIC_SITES_PER_MAP_MAX,
@@ -171,12 +178,17 @@ const MAX_ATTEMPTS_PER_SLOT = 16;
 
 const WAVE6_COLORED_SET = new Set<string>(WAVE6_COLORED_PROP_TYPES);
 const WAVE7_COLORED_SET = new Set<string>(WAVE7_COLORED_PROP_TYPES);
-/** Scene part types a unit walks through (Wave 6 and Wave 7 overhead and ground pieces). */
-const PASSABLE_SCENE_PROP_TYPES = new Set<string>([...WAVE6_PASSABLE_PROP_TYPES, ...WAVE7_PASSABLE_PROP_TYPES]);
+/** Scene part types a unit walks through (Wave 6, Wave 7, and Solarpunk overhead and ground pieces). */
+const PASSABLE_SCENE_PROP_TYPES = new Set<string>([
+  ...WAVE6_PASSABLE_PROP_TYPES,
+  ...WAVE7_PASSABLE_PROP_TYPES,
+  ...SOLARPUNK_PASSABLE_PROP_TYPES,
+]);
 const CONCRETE_PAD_LAND_PROPS = new Set<string>([
   ...Object.keys(WAVE6_CITY_PROP_STATS),
   ...Object.keys(WAVE7_CITY_PROP_STATS),
   ...WAVE7_CRASHED_HULK_PARTS,
+  ...ALL_SOLARPUNK_PROP_TYPES,
   'holoBillboard',
   'streetLamp',
   'cyberCrateCluster',
@@ -1507,7 +1519,7 @@ function planKitParts(
   for (const sign of kit.signs) {
     place(
       {
-        propType: sign.propType ?? 'cantileverSignMast',
+        propType: sign.propType ?? (isSolarpunkMap(ctx.map) ? 'spBotanicalSignpost' : 'cantileverSignMast'),
         dx: sign.dx,
         dz: sign.dz,
         dyaw: sign.dyaw,
@@ -2486,6 +2498,16 @@ const HAZARD_KIT_BY_FAMILY: Readonly<Record<NonNullable<SceneSite['hazardKind']>
   acid: 'hazard_acid_outfall',
 };
 
+/** Hazard family -> its Solarpunk grounding kit (#80). */
+const SOLARPUNK_HAZARD_KIT_BY_FAMILY: Readonly<Record<NonNullable<SceneSite['hazardKind']>, string>> = {
+  heat: 'sp_hazard_geo_wellhead',
+  cryo: 'sp_hazard_cryo_rupture',
+  emp: 'sp_hazard_transformer_node',
+  stealth: 'sp_hazard_stealth_edge',
+  choke: 'sp_hazard_choke_perimeter',
+  acid: 'sp_hazard_crystal_weir',
+};
+
 /** A hazard counts as grounded when a scene site stands within this many tiles of it (#80). */
 export const HAZARD_SITE_REACH = 8;
 
@@ -2540,8 +2562,13 @@ function composeHazardKits(ctx: PlanContext, sites: PlannedSite[]): void {
   // A tap from a line's end place starts at that place; a base place never feeds a hazard.
   const fromBase = (taps: readonly TapPlan[]): boolean =>
     taps.some((t) => t.mode === 'end' && t.endPlaceId !== null && getPlaceById(graph, t.endPlaceId)?.kind === 'base');
+  const solarpunk = isSolarpunkMap(map);
+  const spKitById = solarpunk ? new Map(SOLARPUNK_HAZARD_GROUNDING_KITS.map((k) => [k.id, k])) : null;
+  const warningSignProp = solarpunk ? 'spSolarBollardRow' : HAZARD_WARNING_SIGN;
   for (const [family, list, prefix] of families) {
-    const kit = kitById.get(HAZARD_KIT_BY_FAMILY[family]);
+    const kit = solarpunk
+      ? spKitById?.get(SOLARPUNK_HAZARD_KIT_BY_FAMILY[family])
+      : kitById.get(HAZARD_KIT_BY_FAMILY[family]);
     if (!kit || !Array.isArray(list)) continue;
     for (let i = 0; i < list.length; i++) {
       const h = list[i];
@@ -2564,7 +2591,7 @@ function composeHazardKits(ctx: PlanContext, sites: PlannedSite[]): void {
         const nz = htz + oz;
         if (nx < 4 || nx >= size - 4 || nz < 4 || nz >= size - 4) continue;
         if (ctx.structureKeepout[nz * size + nx]) continue;
-        const nucleusType = warningOnly ? HAZARD_WARNING_SIGN : kit.nucleus.propType;
+        const nucleusType = warningOnly ? warningSignProp : kit.nucleus.propType;
         if (!canPlacePart(ctx, check, nucleusType, !warningOnly, nx, nz, kit.nucleus.surface ?? 'land')) continue;
         const parts: PlannedPart[] = [];
         const yaw = vectorToYaw(htx - nx, htz - nz);
@@ -2694,9 +2721,13 @@ function emitterAt(
   return { tx, tz, dx, dz, kind, intensity, color };
 }
 
-/** Edge portal kit: the blast portal over the portal road, barriers and a light pylon on the shoulders. */
+/** Edge portal kit: the blast portal (or Solarpunk valley gateway) over the portal road, shoulders dressed cleanly. */
 function composePortalKit(ctx: PlanContext, kit: SceneKit, budget: number, sites: PlannedSite[]): number {
   const { map, size } = ctx;
+  const solarpunk = isSolarpunkMap(map);
+  const portalProp = solarpunk ? 'spGardenGatewayPortal' : 'sectorEdgeBlastPortal';
+  const shoulderProp = solarpunk ? 'spSolarBollardRow' : 'jerseyBarrierRun';
+  const lightProp = solarpunk ? 'spArtNouveauLamp' : 'highwayLightPylon';
   let placed = 0;
   const limit = Math.min(kit.maxCount ?? 4, budget);
   for (const ep of map.edgePortals || []) {
@@ -2712,7 +2743,7 @@ function composePortalKit(ctx: PlanContext, kit: SceneKit, budget: number, sites
     // `anchorPart` clamps a part 3 tiles in from the edge; check the keep-out where the portal will stand.
     if (
       !keepClear(clampInt(cx, 3, size - 4), clampInt(cz, 3, size - 4)) ||
-      !anchorPart(ctx, check, parts, 'sectorEdgeBlastPortal', cx, cz, 'asphalt_overhead', ep.yaw, 1.05)
+      !anchorPart(ctx, check, parts, portalProp, cx, cz, 'asphalt_overhead', ep.yaw, 1.05)
     ) {
       continue;
     }
@@ -2726,7 +2757,7 @@ function composePortalKit(ctx: PlanContext, kit: SceneKit, budget: number, sites
           ctx,
           check,
           parts,
-          'jerseyBarrierRun',
+          shoulderProp,
           ep.tx + rpx * side * 2.2,
           ep.tz + rpz * side * 2.2,
           'land',
@@ -2738,7 +2769,7 @@ function composePortalKit(ctx: PlanContext, kit: SceneKit, budget: number, sites
         ctx,
         check,
         parts,
-        'highwayLightPylon',
+        lightProp,
         ep.tx + rpx * 2.6 + rfx * 2.0,
         ep.tz + rpz * 2.6 + rfz * 2.0,
         'land',
@@ -2746,10 +2777,15 @@ function composePortalKit(ctx: PlanContext, kit: SceneKit, budget: number, sites
         1.05
       );
     }
-    const emitters = [
-      emitterAt(cx, cz, 'hologram', 1.0, '#44f0ff'),
-      emitterAt(cx, cz, 'vent', 0.85, '#ffaa44', rpx * 1.4, rpz * 1.4),
-    ];
+    const emitters = solarpunk
+      ? [
+          emitterAt(cx, cz, 'mist', 0.65, SOLARPUNK_COLORS.aquamarine),
+          emitterAt(cx, cz, 'mist', 0.5, SOLARPUNK_COLORS.warmAmber, rpx * 1.4, rpz * 1.4),
+        ]
+      : [
+          emitterAt(cx, cz, 'hologram', 1.0, '#44f0ff'),
+          emitterAt(cx, cz, 'vent', 0.85, '#ffaa44', rpx * 1.4, rpz * 1.4),
+        ];
     const portalPlace = findPlaceNear(map.worldGraph, 'portal', ep.tx, ep.tz, 8);
     commitDraft(
       ctx,
@@ -3152,9 +3188,12 @@ export function planSceneSites(
   // first, then the small start-view kit. A site whose sign would land outside the frame is not placed.
   // Ordinary caps; the frame is small, so a kit may stand in any outskirts zone.
   const spawns = map.spawns || [];
+  const solarpunk = isSolarpunkMap(map);
   const startViewKits = [
     ...(options.useAllKits ? generalKits : selection.drawn).filter(isStartViewKit),
-    ...kits.filter((k) => k.startViewOnly && isStartViewKit(k)),
+    ...kits.filter(
+      (k) => k.startViewOnly && isStartViewKit(k) && (solarpunk ? k.id.startsWith('sp_') : !k.id.startsWith('sp_'))
+    ),
   ];
   ctx.relaxed = true;
   for (let si = 0; si < spawns.length && startViewKits.length > 0; si++) {
@@ -3225,11 +3264,26 @@ export function planSceneSites(
 
   const kitMax = options.useAllKits ? Infinity : SCENIC_KITS_PER_MAP_MAX;
   const fillToMinimum = options.fillToMinimum ?? kits === DEFAULT_SCENE_KITS;
-  while (fillToMinimum && scenicCount() < SCENIC_SITES_PER_MAP_MIN && usedKits.size < kitMax && qi < queue.length) {
+  while (
+    fillToMinimum &&
+    (scenicCount() < SCENIC_SITES_PER_MAP_MIN || (solarpunk && usedKits.size < SCENE_TAIL_KITS_FLOOR)) &&
+    usedKits.size < kitMax &&
+    qi < queue.length
+  ) {
     const kit = queue[qi++];
     const order = rankCandidates(ctx, kit, base, (qi * 2654435761) >>> 0);
-    if (!hasGround(kit, order, quotaFor(kit))) continue;
-    placeQueued(kit, SCENIC_SITES_PER_MAP_MIN - scenicCount(), order);
+    if (!solarpunk && !hasGround(kit, order, quotaFor(kit))) continue;
+    placeQueued(kit, Math.max(1, SCENIC_SITES_PER_MAP_MIN - scenicCount()), order);
+  }
+  if (fillToMinimum && solarpunk && usedKits.size < SCENE_TAIL_KITS_FLOOR) {
+    ctx.relaxed = true;
+    for (let i = 0; i < queue.length && usedKits.size < SCENE_TAIL_KITS_FLOOR && usedKits.size < kitMax; i++) {
+      const kit = queue[i];
+      if (usedKits.has(kit.id)) continue;
+      const order = rankCandidates(ctx, kit, base, ((i + 1) * 2246822519) >>> 0);
+      placeQueued(kit, 1, order);
+    }
+    ctx.relaxed = false;
   }
   // 7b. The theme's own kits are placed inside their caps and spacing and the map is still under the
   // #55 minimum, or under 12 kinds of scene: the shared tail of small kits, one kit at a time, until
@@ -3442,7 +3496,8 @@ export function buildSceneProps(map: GameMapLike, plan: ScenePlan): void {
       const colored =
         COLORED_URBAN_TYPES.has(part.propType) ||
         WAVE6_COLORED_SET.has(part.propType) ||
-        WAVE7_COLORED_SET.has(part.propType);
+        WAVE7_COLORED_SET.has(part.propType) ||
+        SOLARPUNK_COLORED_PROP_TYPES.has(part.propType);
       const prop: MapProp = {
         id: deriveStablePropId(stage, tileIdx, slot),
         stage,

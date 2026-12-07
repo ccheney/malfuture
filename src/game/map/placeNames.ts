@@ -55,7 +55,119 @@ const TONE_PREFIXES: Record<SignTone, readonly string[]> = {
   bio: ['Spore', 'Canopy', 'Mire', 'Veridian', 'Brack', 'Lichen', 'Blight', 'Silt', 'Tidal', 'Algal'],
   military: ['Bastion', 'Redoubt', 'Picket', 'Flank', 'Ward', 'Rampart', 'Salient', 'Watch', 'Hardpoint', 'Silo'],
   blackout: ['Blackout', 'Deadgrid', 'Null', 'Subzero', 'Nightfall', 'Shadow', 'Static', 'Cold', 'Unlit', 'Mute'],
+  solarpunk: [
+    'Sunwell',
+    'Verbena',
+    'Cedar',
+    'Terracotta',
+    'Solstice',
+    'Banyan',
+    'Aqueduct',
+    'Clover',
+    'Cypress',
+    'Meadow',
+    'Linden',
+    'Helios',
+    'Saffron',
+    'Willow',
+    'Laurel',
+    'Travertine',
+  ],
 };
+
+const SOLARPUNK_CALLSIGNS = [
+  'Sunward',
+  'Equinox',
+  'Verdant',
+  'Alabaster',
+  'Jacaranda',
+  'Ochre',
+  'Marigold',
+  'Juniper',
+  'Halcyon',
+  'Sylvan',
+  'Amaranth',
+  'Acacia',
+] as const;
+
+const SOLARPUNK_BASE_NOUNS = [
+  'Ward',
+  'Terrace',
+  'Commons',
+  'Pavilion',
+  'Sanctuary',
+  'Grove',
+  'Citadel',
+  'Stead',
+] as const;
+
+const SOLARPUNK_DISTRICT_CORE_NOUNS = [
+  'Commons',
+  'Promenade',
+  'Conservatory',
+  'Terrace',
+  'Atrium',
+  'Pavilion',
+  'Gardens',
+  'Plaza',
+] as const;
+
+const SOLARPUNK_DISTRICT_IND_NOUNS = [
+  'Co-op',
+  'Waterworks',
+  'Mill',
+  'Orchard',
+  'Solarworks',
+  'Workshop',
+  'Weir',
+  'Cisterns',
+] as const;
+
+const SOLARPUNK_DISTRICT_BIO_NOUNS = [
+  'Conservatory',
+  'Arboretum',
+  'Sanctuary',
+  'Gardens',
+  'Terrace',
+  'Nursery',
+  'Glade',
+  'Botanica',
+] as const;
+
+const SOLARPUNK_SCENE_NOUNS = [
+  'Pavilion',
+  'Terrace',
+  'Conservatory',
+  'Orchard',
+  'Weir',
+  'Pergola',
+  'Commons',
+  'Cistern',
+  'Sanctuary',
+  'Market',
+  'Arbor',
+  'Gallery',
+] as const;
+
+const SOLARPUNK_RESOURCE_SALVAGE_NOUNS = [
+  'Cycle Hub',
+  'Relay Plaza',
+  'Exchange',
+  'Commons Relay',
+  'Reclaim Yard',
+] as const;
+const SOLARPUNK_RESOURCE_SEEP_NOUNS = ['Spring', 'Terrace', 'Bloom', 'Basin', 'Pocket', 'Grove'] as const;
+const SOLARPUNK_RESOURCE_STARFIRE_ADJS = ['Sunlit', 'Radiant', 'Golden', 'Solstice', 'Amber', 'Helios'] as const;
+const SOLARPUNK_RESOURCE_SCRAP_NOUNS = [
+  'Reclaim Field',
+  'Timber Yard',
+  'Craft Heap',
+  'Cycle Lot',
+  'Salvage Meadow',
+] as const;
+const SOLARPUNK_JUNCTION_NOUNS = ['Circle', 'Crossing', 'Promenade', 'Concourse', 'Way', 'Roundabout', 'Fork'] as const;
+const SOLARPUNK_JUNCTION_BRIDGE_NOUNS = ['Archway', 'Bridgehead', 'Canal Span', 'Weir Crossing', 'Landing'] as const;
+const SOLARPUNK_PORTAL_NOUNS = ['Valley Gate', 'Garden Arch', 'Portal', 'Pass', 'Overlook', 'Approach'] as const;
 
 const CALLSIGNS = [
   'Kestrel',
@@ -278,6 +390,7 @@ interface PlaceContext {
   sceneHintByPlaceId: Map<number, 'overpass' | 'vault' | 'site'>;
   mapSize: number;
   prefixes: readonly string[];
+  solarpunk: boolean;
 }
 
 function nearestMatch(
@@ -391,8 +504,10 @@ function buildPlaceContext(map: Partial<MapDataFields>, graph: WorldGraph): Plac
     }
   }
 
-  const tonePrefixes =
-    map.mapTheme?.signTone && TONE_PREFIXES[map.mapTheme.signTone]
+  const solarpunk = map.mapTheme?.signTone === 'solarpunk' || map.mapTheme?.assetPack === 'solarpunk';
+  const tonePrefixes = solarpunk
+    ? TONE_PREFIXES.solarpunk
+    : map.mapTheme?.signTone && TONE_PREFIXES[map.mapTheme.signTone]
       ? [...TONE_PREFIXES[map.mapTheme.signTone], ...EDGELANDS_PREFIXES]
       : EDGELANDS_PREFIXES;
 
@@ -404,96 +519,116 @@ function buildPlaceContext(map: Partial<MapDataFields>, graph: WorldGraph): Plac
     sceneHintByPlaceId,
     mapSize,
     prefixes: tonePrefixes,
+    solarpunk,
   };
 }
 
 function generateCandidateName(rng: SeededRNG, place: Place, ctx: PlaceContext): string {
   const kind: PlaceKind = place.kind;
   const prefixes = ctx.prefixes;
+  const callsigns = ctx.solarpunk ? SOLARPUNK_CALLSIGNS : CALLSIGNS;
 
   if (kind === 'base') {
+    const baseNouns = ctx.solarpunk ? SOLARPUNK_BASE_NOUNS : BASE_NOUNS;
     const roll = rng.int(0, 2);
-    if (roll === 0) return `FOB ${pick(rng, CALLSIGNS)}`;
-    if (roll === 1) return joinDistinctPair(pick(rng, CALLSIGNS), pick(rng, BASE_NOUNS));
-    return `${pick(rng, prefixes)} ${pick(rng, BASE_NOUNS)}`;
+    if (roll === 0)
+      return ctx.solarpunk
+        ? joinDistinctPair(pick(rng, prefixes), pick(rng, baseNouns))
+        : `FOB ${pick(rng, callsigns)}`;
+    if (roll === 1) return joinDistinctPair(pick(rng, callsigns), pick(rng, baseNouns));
+    return `${pick(rng, prefixes)} ${pick(rng, baseNouns)}`;
   }
 
   if (kind === 'district') {
     const dKind = ctx.districtKindByPlaceId.get(place.id);
     const nouns =
       dKind === 'industrial_hub'
-        ? DISTRICT_IND_NOUNS
+        ? ctx.solarpunk
+          ? SOLARPUNK_DISTRICT_IND_NOUNS
+          : DISTRICT_IND_NOUNS
         : dKind === 'bio_civic'
-          ? DISTRICT_BIO_NOUNS
-          : DISTRICT_CORE_NOUNS;
+          ? ctx.solarpunk
+            ? SOLARPUNK_DISTRICT_BIO_NOUNS
+            : DISTRICT_BIO_NOUNS
+          : ctx.solarpunk
+            ? SOLARPUNK_DISTRICT_CORE_NOUNS
+            : DISTRICT_CORE_NOUNS;
     const roll = rng.int(0, 3);
-    if (roll === 0) return joinDistinctPair(pick(rng, CALLSIGNS), pick(rng, nouns));
+    if (roll === 0) return joinDistinctPair(pick(rng, callsigns), pick(rng, nouns));
     if (roll === 1) return joinDistinctPair(pick(rng, prefixes), pick(rng, nouns));
-    if (roll === 2) return `${pick(rng, prefixes)}-${pick(rng, CALLSIGNS)} ${pick(rng, nouns)}`;
+    if (roll === 2) return `${pick(rng, prefixes)}-${pick(rng, callsigns)} ${pick(rng, nouns)}`;
     return `${pick(rng, prefixes)} ${pick(rng, nouns)} ${pick(rng, SECTOR_TAGS)}`;
   }
 
   if (kind === 'resource') {
     const rKind = ctx.resourceKindByPlaceId.get(place.id) ?? 'salvage';
+    const salvageNouns = ctx.solarpunk ? SOLARPUNK_RESOURCE_SALVAGE_NOUNS : RESOURCE_SALVAGE_NOUNS;
+    const seepNouns = ctx.solarpunk ? SOLARPUNK_RESOURCE_SEEP_NOUNS : RESOURCE_SEEP_NOUNS;
+    const starfireAdjs = ctx.solarpunk ? SOLARPUNK_RESOURCE_STARFIRE_ADJS : RESOURCE_STARFIRE_ADJS;
+    const scrapNouns = ctx.solarpunk ? SOLARPUNK_RESOURCE_SCRAP_NOUNS : RESOURCE_SCRAP_NOUNS;
     if (rKind === 'salvage') {
       return rng.next() < 0.65
-        ? joinDistinctPair(pick(rng, prefixes), pick(rng, RESOURCE_SALVAGE_NOUNS))
-        : `${pick(rng, CALLSIGNS)} ${pick(rng, RESOURCE_SALVAGE_NOUNS)}`;
+        ? joinDistinctPair(pick(rng, prefixes), pick(rng, salvageNouns))
+        : `${pick(rng, callsigns)} ${pick(rng, salvageNouns)}`;
     }
     if (rKind === 'starfire') {
       return rng.next() < 0.65
-        ? joinDistinctPair(pick(rng, RESOURCE_STARFIRE_ADJS), pick(rng, RESOURCE_SEEP_NOUNS))
-        : `${pick(rng, prefixes)} ${pick(rng, RESOURCE_STARFIRE_ADJS)} ${pick(rng, RESOURCE_SEEP_NOUNS)}`;
+        ? joinDistinctPair(pick(rng, starfireAdjs), pick(rng, seepNouns))
+        : `${pick(rng, prefixes)} ${pick(rng, starfireAdjs)} ${pick(rng, seepNouns)}`;
     }
     if (rKind === 'seep') {
-      return joinDistinctPair(pick(rng, prefixes), pick(rng, RESOURCE_SEEP_NOUNS));
+      return joinDistinctPair(pick(rng, prefixes), pick(rng, seepNouns));
     }
-    return joinDistinctPair(pick(rng, prefixes), pick(rng, RESOURCE_SCRAP_NOUNS));
+    return joinDistinctPair(pick(rng, prefixes), pick(rng, scrapNouns));
   }
 
   if (kind === 'junction') {
     const jKind = ctx.junctionKindByPlaceId.get(place.id) ?? 'road';
+    const bridgeNouns = ctx.solarpunk ? SOLARPUNK_JUNCTION_BRIDGE_NOUNS : JUNCTION_BRIDGE_NOUNS;
+    const juncNouns = ctx.solarpunk ? SOLARPUNK_JUNCTION_NOUNS : JUNCTION_NOUNS;
     if (jKind === 'maglev') {
       return rng.next() < 0.55
         ? `${pick(rng, prefixes)} ${pick(rng, JUNCTION_MAGLEV_NOUNS)}`
-        : `${pick(rng, CALLSIGNS)} ${pick(rng, JUNCTION_MAGLEV_NOUNS)}`;
+        : `${pick(rng, callsigns)} ${pick(rng, JUNCTION_MAGLEV_NOUNS)}`;
     }
     if (jKind === 'bridgehead') {
       return rng.next() < 0.55
-        ? `${pick(rng, prefixes)} ${pick(rng, JUNCTION_BRIDGE_NOUNS)}`
-        : `${getCardinalPrefix(place.tx, place.tz, ctx.mapSize)} ${pick(rng, JUNCTION_BRIDGE_NOUNS)}`;
+        ? `${pick(rng, prefixes)} ${pick(rng, bridgeNouns)}`
+        : `${getCardinalPrefix(place.tx, place.tz, ctx.mapSize)} ${pick(rng, bridgeNouns)}`;
     }
     const roll = rng.int(0, 2);
-    if (roll === 0) return joinDistinctPair(pick(rng, prefixes), pick(rng, JUNCTION_NOUNS));
-    if (roll === 1) return `${pick(rng, JUNCTION_NOUNS)} ${pick(rng, SECTOR_TAGS)}`;
-    return `${pick(rng, CALLSIGNS)} ${pick(rng, JUNCTION_NOUNS)}`;
+    if (roll === 0) return joinDistinctPair(pick(rng, prefixes), pick(rng, juncNouns));
+    if (roll === 1) return `${pick(rng, juncNouns)} ${pick(rng, SECTOR_TAGS)}`;
+    return `${pick(rng, callsigns)} ${pick(rng, juncNouns)}`;
   }
 
   if (kind === 'portal') {
+    const portalNouns = ctx.solarpunk ? SOLARPUNK_PORTAL_NOUNS : PORTAL_NOUNS;
     const dir = getCardinalPrefix(place.tx, place.tz, ctx.mapSize);
     const roll = rng.int(0, 2);
-    if (roll === 0) return `${dir} ${pick(rng, PORTAL_NOUNS)}`;
-    if (roll === 1) return `${dir} ${pick(rng, prefixes)} ${pick(rng, PORTAL_NOUNS)}`;
-    return joinDistinctPair(pick(rng, prefixes), pick(rng, PORTAL_NOUNS));
+    if (roll === 0) return `${dir} ${pick(rng, portalNouns)}`;
+    if (roll === 1) return `${dir} ${pick(rng, prefixes)} ${pick(rng, portalNouns)}`;
+    return joinDistinctPair(pick(rng, prefixes), pick(rng, portalNouns));
   }
 
   // 'scene'
   const sHint = ctx.sceneHintByPlaceId.get(place.id) ?? 'site';
-  if (sHint === 'overpass') {
+  if (!ctx.solarpunk && sHint === 'overpass') {
     return rng.next() < 0.55
       ? `${pick(rng, SCENE_OVERPASS_ADJS)} ${pick(rng, SCENE_OVERPASS_NOUNS)}`
       : `${pick(rng, prefixes)} ${pick(rng, SCENE_OVERPASS_NOUNS)}`;
   }
-  if (sHint === 'vault') {
+  if (!ctx.solarpunk && sHint === 'vault') {
     return rng.next() < 0.6
       ? `${pick(rng, SCENE_VAULT_ADJS)} ${pick(rng, SCENE_VAULT_NOUNS)}`
-      : `${pick(rng, CALLSIGNS)} ${pick(rng, SCENE_VAULT_NOUNS)}`;
+      : `${pick(rng, callsigns)} ${pick(rng, SCENE_VAULT_NOUNS)}`;
   }
 
+  const sceneNouns = ctx.solarpunk ? SOLARPUNK_SCENE_NOUNS : SCENE_NOUNS;
   const roll = rng.int(0, 2);
-  if (roll === 0) return joinDistinctPair(pick(rng, prefixes), pick(rng, SCENE_NOUNS));
-  if (roll === 1) return joinDistinctPair(pick(rng, CALLSIGNS), pick(rng, SCENE_NOUNS));
-  return `${pick(rng, prefixes)} ${pick(rng, SCENE_NOUNS)} ${pick(rng, SECTOR_TAGS)}`;
+  if (roll === 0) return joinDistinctPair(pick(rng, prefixes), pick(rng, sceneNouns));
+  if (roll === 1) return joinDistinctPair(pick(rng, callsigns), pick(rng, sceneNouns));
+  return `${pick(rng, prefixes)} ${pick(rng, sceneNouns)} ${pick(rng, SECTOR_TAGS)}`;
 }
 
 function claimUniqueName(rng: SeededRNG, usedNames: Set<string>, generate: () => string): string {

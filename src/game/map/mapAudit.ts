@@ -60,6 +60,11 @@ import {
   resolveSignRoadAnchor,
   type WayfindingSignSpec,
 } from './wayfindingSigns.js';
+import {
+  SOLARPUNK_KERB_PASSABLE_ACCENTS,
+  SOLARPUNK_NATURE_AND_AMBIENT_PROPS,
+  SOLARPUNK_PASSABLE_PROP_TYPES,
+} from './solarpunkPools.js';
 
 const AUDIT_BIOME = {
   DIRT: 0,
@@ -98,6 +103,7 @@ const NATURE_AND_AMBIENT_PROPS = new Set([
   'scavengerDroneFlock',
   'dustDevilVortex',
   'ashMothSwarm',
+  ...SOLARPUNK_NATURE_AND_AMBIENT_PROPS,
 ]);
 
 /** Unreached walk cost (`RAW_COST_INF` of `octileCostField`). */
@@ -878,6 +884,7 @@ export function isBlockingAuditPropType(type: string): boolean {
   return (
     !WAVE6_PASSABLE_PROP_TYPES.has(type) &&
     !WAVE7_PASSABLE_PROP_TYPES.has(type) &&
+    !SOLARPUNK_PASSABLE_PROP_TYPES.has(type) &&
     !NON_BLOCKING_AMBIENT_PROPS.has(type)
   );
 }
@@ -1679,8 +1686,14 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       }
     }
 
-    if (BRIDGE_SHAPED_PROPS.has(ip.type as 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge')) {
-      const bType = ip.type as 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge';
+    if (
+      BRIDGE_SHAPED_PROPS.has(ip.type as 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge') ||
+      (ip.type === 'spAqueductSpan' && ip.stage === 'network_bridges')
+    ) {
+      const bType: 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge' =
+        ip.type === 'spAqueductSpan'
+          ? 'pipeBridge'
+          : (ip.type as 'highwayCloverleaf' | 'ruinedOverpass' | 'pipeBridge');
       bridgePropsByType[bType]++;
       if (!isBridgePropOnValidGraphSite(mapData.worldGraph, biomes, size, bType, ip.tx, ip.tz, cachedSiteData)) {
         standaloneBridgePropsCount++;
@@ -1691,7 +1704,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       }
     }
 
-    if (ip.type === 'utilityPowerPylon') {
+    if (ip.type === 'utilityPowerPylon' || (ip.type === 'spSolarRelayPylon' && ip.stage === 'network_utility')) {
       let onPowerLink = false;
       for (let li = 0; li < powerLinks.length; li++) {
         if (distanceToPath(ip.tx, ip.tz, powerLinks[li].path) <= 5.5) {
@@ -1931,7 +1944,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
   let districtProps = 0;
   let districtKerbAccents = 0;
   {
-    const accents = new Set(KERB_PASSABLE_ACCENTS);
+    const accents = new Set([...KERB_PASSABLE_ACCENTS, ...SOLARPUNK_KERB_PASSABLE_ACCENTS]);
     for (const p of props) {
       if (!p.stage?.startsWith('district_')) continue;
       districtProps++;
@@ -2117,9 +2130,15 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     }
     for (const n of pathCounts.values()) if (n > 1) linksSharingPath += n;
 
-    const pipeBridgeTiles = indexedProps.filter((ip) => ip.type === 'pipeBridge');
+    const pipeBridgeTiles = indexedProps.filter(
+      (ip) => ip.type === 'pipeBridge' || (ip.type === 'spAqueductSpan' && ip.stage === 'network_bridges')
+    );
     const pipePieces = indexedProps.filter(
-      (ip) => ip.type === 'pipelineSegmentRun' || ip.type === 'pipelineJunctionValve'
+      (ip) =>
+        ip.type === 'pipelineSegmentRun' ||
+        ip.type === 'pipelineJunctionValve' ||
+        ip.type === 'spAqueductSegment' ||
+        ip.type === 'spBioswaleWeir'
     );
     const bridgeReach2 = PIPE_BRIDGE_SITE_REACH * PIPE_BRIDGE_SITE_REACH;
     for (let i = 0; i < cachedPipeCrossings.length; i++) {
@@ -2158,7 +2177,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       }
       if (!before || !after) pipeBridgesWithoutPipeOnBothApproaches++;
     }
-    const pylonTiles = indexedProps.filter((ip) => ip.type === 'utilityPowerPylon');
+    const pylonTiles = indexedProps.filter((ip) => ip.type === 'utilityPowerPylon' || ip.type === 'spSolarRelayPylon');
     for (let li = 0; li < powerLinks.length; li++) {
       let n = 0;
       for (let k = 0; k < pylonTiles.length && n < 2; k++) {
@@ -2542,7 +2561,7 @@ export function auditSurvivalMap(mapData: MapDataFields): SurvivalMapAuditReport
     edgePortalPlaces.some((pl) => Math.hypot(pl.tx - bp.tx, pl.tz - bp.tz) <= 4)
   ).length;
   const portalArchPropCount = props.filter(
-    (p) => p.type === 'sectorEdgeBlastPortal' || p.type === 'tunnelPortalArch'
+    (p) => p.type === 'sectorEdgeBlastPortal' || p.type === 'tunnelPortalArch' || p.type === 'spGardenGatewayPortal'
   ).length;
 
   let coreCx = size * 0.5;
