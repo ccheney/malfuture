@@ -29,6 +29,21 @@ export function cssRuleBody(css: string, selector: string): string {
   return m[1];
 }
 
+/**
+ * Every innermost rule in `css`, including those nested in @media or other at-rule blocks, with its
+ * selectors split and trimmed. Comments and leading `@import`-style statements are dropped so their
+ * text is never read as a selector.
+ */
+export function cssRules(css: string): { selectors: string[]; body: string }[] {
+  const out: { selectors: string[]; body: string }[] = [];
+  const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const m of bare.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const prelude = m[1].slice(m[1].lastIndexOf(';') + 1);
+    out.push({ selectors: splitTopLevelSelectors(prelude), body: m[2] });
+  }
+  return out;
+}
+
 export function splitTopLevelSelectors(sel: string, trim = true): string[] {
   const out: string[] = [];
   let depth = 0;
