@@ -40,7 +40,7 @@ export const SKIRMISH_SETUP_STORAGE_KEY = 'malfuture.skirmishSetup.v1';
 export const SKIRMISH_SETUP_VERSION = 1;
 /** The Starting Credits buttons in Skirmish Setup. */
 export const LOBBY_CREDIT_OPTIONS: readonly number[] = Object.freeze([1000, 1500, 3000, 7500]);
-export const PROCEDURAL_PLAYER_COUNTS: readonly number[] = Object.freeze([2, 3, 4, 6]);
+export const PROCEDURAL_PLAYER_COUNTS: readonly number[] = Object.freeze([2, 3, 4, 5, 6]);
 const MAX_TEAMS = 6;
 const MAX_SEED_TEXT = 16;
 

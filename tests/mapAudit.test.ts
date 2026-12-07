@@ -109,8 +109,8 @@ function collectReports(): CollectedReports {
   return collected;
 }
 
-test('Phase 0 Map Audit: all 22 presets enforce #28/#29 targets, valid work counters & report baseline metrics', () => {
-  assert.equal(PRESETS.length, 22, 'Expected 22 preset maps');
+test('Phase 0 Map Audit: all 27 presets enforce #28/#29 targets, valid work counters & report baseline metrics', () => {
+  assert.equal(PRESETS.length, 27, 'Expected 27 preset maps');
   const { presets: reports, wallMs } = collectReports();
 
   for (const report of reports) {

@@ -27,8 +27,8 @@ export const NOMAD_MAPS: MapMeta[] = [
     name: 'Caravan Wastes',
     shortName: 'Caravan',
     players: 4,
-    configurablePlayers: [2, 4, 6],
-    supportedPlayers: [2, 4, 6],
+    configurablePlayers: [2, 4, 5, 6],
+    supportedPlayers: [2, 4, 5, 6],
     size: MAP_SIZE,
     theme: 'wasteland',
     badge: '7 Oasis Basins',
@@ -38,7 +38,7 @@ export const NOMAD_MAPS: MapMeta[] = [
     subtitle:
       'Seven canyon oasis basins linked by wide MCV highways, Stealth Bio-Park ambush gorges, and Cryo bottlenecks',
     desc: 'Seven distinct frontier oasis basins ringed by wide MCV-friendly canyon highways. Ambush migrating convoys from overgrown Stealth Bio-Park gorges or bog down pursuing armor through ruptured Cryo-Coolant bottlenecks.',
-    teamsHint: '2P, 4P, or 6P Nomadic Protocol Caravan Theater',
+    teamsHint: '2P, 4P, 5P, or 6P Nomadic Protocol Caravan Theater',
     suggestedAlliances: ['1v1', '2v2', '3v3', 'FFA'],
     layout: 'nomad_oasis_canyons',
     seed: NOMAD_MAP_SEEDS.caravan_wastes,
@@ -124,7 +124,9 @@ export function applyNomadRecipe(ctx: LegacyMapContext): boolean {
   const spawns: SpawnPoint[] =
     pCount === 3
       ? computeRegularSpawns(3, 55, 145, GS)
-      : resolveStandardSpawns(pCount, GS, { fallbackCount: 6, fallbackRadius: 56, fallbackAngle: 150 });
+      : pCount === 5
+        ? computeRegularSpawns(5, 55, 54, GS)
+        : resolveStandardSpawns(pCount, GS, { fallbackCount: 6, fallbackRadius: 56, fallbackAngle: 150 });
   ctx.spawns = spawns;
 
   // Rolling frontier desert dunes

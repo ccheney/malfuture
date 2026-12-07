@@ -300,6 +300,10 @@ export const MAP_SEEDS: Record<string, number> = {
   quadrant_megaplex: 741287,
   fourway_overpass: 852913,
   vitrix_basin: 963421,
+  // 5P
+  pentad_concourse: 105197,
+  pentagon_caldera: 115249,
+  fivefold_estuary: 125303,
   // 6P
   six_sector_ring: 9733,
   spire_citadel_hex: 13901,
@@ -307,6 +311,7 @@ export const MAP_SEEDS: Record<string, number> = {
   // Expansion maps
   orbital_graveyard: 1384511,
   maglev_ringline: 5309,
+  pentad_ringline: 15731,
   shattered_causeway: 2746,
   resonator_spire: 2027,
   blackout_megaplex: 7541,

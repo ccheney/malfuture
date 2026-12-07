@@ -210,7 +210,7 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
 
   test('pure pool, filter, spec, and step helpers match mode rules and Siege 4P cap', () => {
     const skirmishPool = getModeMapPool('skirmish');
-    assert.equal(skirmishPool.presetMaps.length, 22);
+    assert.equal(skirmishPool.presetMaps.length, 27);
     assert.equal(skirmishPool.allowsCustomSeed, true);
 
     const siegeDefault = getModeMapPool('siege_protocol', { includeSkirmishMaps: false });
@@ -269,8 +269,9 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
     assert.equal(mapMatchesPlayerFilter(caravan, '2'), true);
     assert.equal(mapMatchesPlayerFilter(caravan, '3'), false);
     assert.equal(mapMatchesPlayerFilter(caravan, '4'), true);
+    assert.equal(mapMatchesPlayerFilter(caravan, '5'), true);
     assert.equal(mapMatchesPlayerFilter(caravan, '6'), true);
-    assert.equal(formatMapPlayerBadge(caravan), '2/4/6P');
+    assert.equal(formatMapPlayerBadge(caravan), '2/4/5/6P');
 
     // Prev/Next wrapping
     const first = skirmishPool.presetMaps[0];
@@ -286,8 +287,8 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
       const dialogs = new DialogsController();
       dialogs.openSkirmish({ isPauseMenu: false, view: 'setup' });
 
-      // Initial Skirmish Battlefield column: 1 / 22, 4 catalog specs, full desc in title
-      assert.equal(dom.get('lobby-map-pos').textContent, '1 / 22');
+      // Initial Skirmish Battlefield column: 1 / 27, 4 catalog specs, full desc in title
+      assert.equal(dom.get('lobby-map-pos').textContent, '1 / 27');
       assert.equal(dom.get('lobby-preview-name').textContent, 'Rustbasin Gulch');
       assert.equal(dom.get('lobby-preview-specs').children.length, 4);
       assert.equal(dom.get('lobby-preview-desc').title.length > 20, true);
@@ -296,25 +297,25 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
       // Next / Prev step through Skirmish pool cleanly
       dom.get('btn-map-next').click();
       assert.equal(dialogs.lobbyState.mapId, 'bridgehead');
-      assert.equal(dom.get('lobby-map-pos').textContent, '2 / 22');
+      assert.equal(dom.get('lobby-map-pos').textContent, '2 / 27');
       dom.get('btn-map-prev').click();
       assert.equal(dialogs.lobbyState.mapId, 'rustbasin');
-      assert.equal(dom.get('lobby-map-pos').textContent, '1 / 22');
+      assert.equal(dom.get('lobby-map-pos').textContent, '1 / 27');
 
       // Two-click map selection via CHANGE MAP -> Map Browser -> Filter -> Card -> Confirm
       dom.get('btn-change-map').click();
       assert.equal(dialogs.frontViewHost.currentView, 'maps');
       assert.equal(dom.get('front-maps').hidden, false);
-      assert.equal(dom.get('maps-shown-count').textContent, '22 OF 22 MAPS');
+      assert.equal(dom.get('maps-shown-count').textContent, '27 OF 27 MAPS');
 
       // Custom Seed leads grid on Skirmish
       const cards = dom.get('lobby-map-cards').children;
       assert.equal(cards[0].dataset.mapId, 'procedural');
-      assert.equal(cards.length, 23);
+      assert.equal(cards.length, 28);
 
       // Filter to 6P maps
       dom.get('maps-filter-players').querySelector('[data-player-filter="6"]')?.click();
-      assert.equal(dom.get('maps-shown-count').textContent, '6 OF 22 MAPS');
+      assert.equal(dom.get('maps-shown-count').textContent, '6 OF 27 MAPS');
 
       // Click Six-Sector Ring card: previews in Detail panel without committing yet
       dom.get('lobby-map-cards').querySelector('[data-map-id="six_sector_ring"]')?.click();
@@ -326,7 +327,7 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
       assert.equal(dialogs.frontViewHost.currentView, 'setup');
       assert.equal(dialogs.lobbyState.mapId, 'six_sector_ring');
       assert.equal(dom.get('lobby-preview-name').textContent, 'Six-Sector Ring');
-      assert.equal(dom.get('lobby-map-pos').textContent, '10 / 22');
+      assert.equal(dom.get('lobby-map-pos').textContent, '13 / 27');
 
       // Custom Seed card opens #lobby-procedural-panel with theme desc from PROCEDURAL_OPTIONS & dice roll
       dom.get('btn-change-map').click();

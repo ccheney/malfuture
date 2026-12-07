@@ -1134,7 +1134,7 @@ test('Skirmish Setup: every stored field is checked and a bad one falls back', (
     normalizeSkirmishSetup({
       version: 1,
       mapId: 'atlantis',
-      procedural: { players: 5, theme: 'moon', resources: 'rich', seedText: 'x'.repeat(40) },
+      procedural: { players: 7, theme: 'moon', resources: 'rich', seedText: 'x'.repeat(40) },
       startingCredits: 99999,
       mutators: { relics: 'yes', caches: 'mega', disasters: 'rare', bogus: true, diplomacy: false },
       slots: [{ faction: 'zerg' }, { faction: 'chitin', difficulty: 'godlike', allianceTeam: 9, colorIndex: 99 }],

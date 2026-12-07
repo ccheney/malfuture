@@ -19,7 +19,7 @@ const PLAYER_COUNTS = [1, 2, 3, 4];
 describe('Siege Protocol survival maps (#184)', () => {
   test('catalog isolation preserves 21 skirmish presets and exposes modeTags for siege_protocol', () => {
     const skirmishPresets = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-    expect(skirmishPresets.length).toBe(22);
+    expect(skirmishPresets.length).toBe(27);
     expect(SURVIVAL_MAPS.map((m) => m.id)).toEqual(SURVIVAL_IDS);
     expect(SURVIVAL_MAP_CATALOG.map((m) => m.id)).toEqual(SURVIVAL_IDS);
 

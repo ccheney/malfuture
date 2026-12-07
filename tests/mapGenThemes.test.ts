@@ -158,7 +158,7 @@ test('Phase 3 (#81): every preset spawn starts with a lit skyline sign in its 16
     assert.equal(filled, report.startViewSpawnsFilled, `${mapId}: the audit counts the same spawns`);
   }
   assert.deepEqual(unserved.sort(), Object.keys(START_VIEW_UNSERVED).sort(), 'unserved spawns are the named ones');
-  assert.equal(spawns - unserved.length, 71, 'presets serve 71 of 81 spawns');
+  assert.equal(spawns - unserved.length, 96, 'presets serve 96 of 106 spawns');
 });
 
 // #81 review: the start-view test reads a copy of the camera defaults. It must agree with the real
@@ -216,12 +216,16 @@ const RULE_LANDMARKS_MISSING_MAX: Record<string, number> = {
   bridgehead: 1,
   triad_foundry: 1,
   slag_delta: 2,
+  pentad_concourse: 2,
+  pentagon_caldera: 2,
+  fivefold_estuary: 1,
   six_sector_ring: 2,
   spire_citadel_hex: 1,
   grand_causeway: 1,
   orbital_graveyard: 1,
   maglev_ringline: 1,
   resonator_spire: 1,
+  canyon_pentad: 2,
 };
 test('Phase 3 (#67, #68): substation and cryo pump rule sites stand their Wave 7 landmark', () => {
   const failures: string[] = [];

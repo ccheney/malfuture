@@ -73,6 +73,6 @@ test('Framing: every preset spawn at 16:9 and 21:9 keeps each rival start out of
     }
   }
   assert.deepEqual(failures, [], failures.join('\n'));
-  assert.equal(spawns, 81);
+  assert.equal(spawns, 106);
   assert.ok(withLandmark > 0, 'some spawns pass a landmark on the way in');
 });

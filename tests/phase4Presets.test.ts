@@ -56,7 +56,7 @@ function litStats(state: GroundLayersState) {
 }
 
 test('Presets (#84, #90): emitters keep the five emitter kinds, and every sound names a bed or is silenced', () => {
-  assert.equal(PRESET_IDS.length, 22);
+  assert.equal(PRESET_IDS.length, 27);
   const unknown = '__unknown__' as unknown as Parameters<typeof resolveSoundBedKind>[1];
   for (const [id, map] of maps) {
     const emitters = map.ambientEmitters ?? [];

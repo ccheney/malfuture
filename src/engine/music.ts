@@ -899,6 +899,22 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       beatless: 'vitrix-wind',
       battle: 'swarm-blackout',
     },
+    // 5P maps
+    pentad_concourse: {
+      ambient: 'dust-orbit',
+      beatless: 'orbital-drift',
+      battle: 'orbital-burn',
+    },
+    pentagon_caldera: {
+      ambient: 'ghost-frequency',
+      beatless: 'distant-spire',
+      battle: 'obsidian-breaker',
+    },
+    fivefold_estuary: {
+      ambient: 'slag-rain',
+      beatless: 'rain-on-chrome',
+      battle: 'railgun-protocol',
+    },
     // 6P maps
     six_sector_ring: {
       ambient: 'dust-orbit',
@@ -922,6 +938,11 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       battle: 'dreadnought-fall',
     },
     maglev_ringline: {
+      ambient: 'neon-underpass',
+      beatless: 'skyline-mist',
+      battle: 'singularity-chase',
+    },
+    pentad_ringline: {
       ambient: 'neon-underpass',
       beatless: 'skyline-mist',
       battle: 'singularity-chase',
@@ -958,6 +979,11 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
       battle: 'megaplex-zero',
     },
     nomad_badlands: {
+      ambient: 'rustbasin-drift',
+      beatless: 'distant-spire',
+      battle: 'nomad-convoy',
+    },
+    canyon_pentad: {
       ambient: 'rustbasin-drift',
       beatless: 'distant-spire',
       battle: 'nomad-convoy',
@@ -1248,6 +1274,51 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     bpm: 80,
     key: 'Cm',
     ambientTrack: 'vitrix-nocturne',
+  },
+  pentad_concourse: {
+    id: 'intro-pentad_concourse',
+    mapId: 'pentad_concourse',
+    title: 'Pentad Concourse Intro Stinger',
+    url: './assets/music/stingers/intro-six_sector_ring.mp3',
+    bpm: 74,
+    key: 'C',
+    ambientTrack: 'dust-orbit',
+  },
+  pentagon_caldera: {
+    id: 'intro-pentagon_caldera',
+    mapId: 'pentagon_caldera',
+    title: 'Pentagon Caldera Intro Stinger',
+    url: './assets/music/stingers/intro-spire_citadel_hex.mp3',
+    bpm: 78,
+    key: 'Cm',
+    ambientTrack: 'ghost-frequency',
+  },
+  fivefold_estuary: {
+    id: 'intro-fivefold_estuary',
+    mapId: 'fivefold_estuary',
+    title: 'Fivefold Estuary Intro Stinger',
+    url: './assets/music/stingers/intro-grand_causeway.mp3',
+    bpm: 86,
+    key: 'Eb',
+    ambientTrack: 'slag-rain',
+  },
+  pentad_ringline: {
+    id: 'intro-pentad_ringline',
+    mapId: 'pentad_ringline',
+    title: 'Pentad Ringline Intro Stinger',
+    url: './assets/music/stingers/intro-maglev_ringline.mp3',
+    bpm: 76,
+    key: 'C',
+    ambientTrack: 'neon-underpass',
+  },
+  canyon_pentad: {
+    id: 'intro-canyon_pentad',
+    mapId: 'canyon_pentad',
+    title: 'Canyon Pentad Intro Stinger',
+    url: './assets/music/stingers/intro-nomad_badlands.mp3',
+    bpm: 96,
+    key: 'F',
+    ambientTrack: 'rustbasin-drift',
   },
   six_sector_ring: {
     id: 'intro-six_sector_ring',

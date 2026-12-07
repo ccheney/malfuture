@@ -92,7 +92,7 @@ describe('5-Player Support & Helios Commons Type/Catalog Contracts', () => {
 
     // Multi-player-count selector gating leaves all existing fixed/expansion/wave2 maps unchanged
     assert.deepEqual(getSelectableMapPlayerCounts('helios_commons'), [2, 3, 4, 5, 6]);
-    assert.deepEqual(getSelectableMapPlayerCounts('caravan_wastes'), [2, 4, 6]);
+    assert.deepEqual(getSelectableMapPlayerCounts('caravan_wastes'), [2, 4, 5, 6]);
     assert.deepEqual(getSelectableMapPlayerCounts('monolith_citadel'), [2, 3, 4]);
     assert.equal(getSelectableMapPlayerCounts('rustbasin'), null);
     assert.equal(getSelectableMapPlayerCounts('six_sector_ring'), null);
@@ -110,7 +110,7 @@ describe('5-Player Support & Helios Commons Type/Catalog Contracts', () => {
     assert.equal(formatMapPlayerBadge(helios), '2-6P');
     assert.equal(formatMapPlayerBadge(MAPS.rustbasin), '2P');
     assert.equal(formatMapPlayerBadge(MAPS.maglev_ringline), '4P');
-    assert.equal(formatMapPlayerBadge(MAPS.caravan_wastes), '2/4/6P');
+    assert.equal(formatMapPlayerBadge(MAPS.caravan_wastes), '2/4/5/6P');
     assert.equal(formatMapPlayerBadge(MAPS.monolith_citadel), '2-4P');
 
     // Player filter matching for helios_commons across 2, 3, 4, 5, 6
@@ -133,13 +133,13 @@ describe('5-Player Support & Helios Commons Type/Catalog Contracts', () => {
     );
     const fiveOpt = playerOpts.find((o) => o.id === '5');
     assert.equal(fiveOpt?.label, '5P');
-    assert.equal(fiveOpt?.count, 1);
+    assert.equal(fiveOpt?.count, 6);
 
     const biomeOpts = computeBiomeFilterOptions(skirmishPool.presetMaps, '5', 'all');
     const spBiome = biomeOpts.find((o) => o.id === 'solarpunk');
     assert.equal(spBiome?.label, 'SOLARPUNK');
     assert.equal(spBiome?.count, 1);
-    assert.equal(biomeOpts[0].count, 1);
+    assert.equal(biomeOpts[0].count, 6);
 
     // Commanders column player-count switcher exposes 2-6P on helios_commons only in compatible modes
     assert.deepEqual(getMapSupportedPlayerCounts('helios_commons', 'skirmish', false), [2, 3, 4, 5, 6]);
@@ -150,9 +150,9 @@ describe('5-Player Support & Helios Commons Type/Catalog Contracts', () => {
     assert.equal(getMapSupportedPlayerCounts('maglev_ringline', 'skirmish', false), null);
   });
 
-  test('skirmishSetupStore round-trips 2/3/4/5/6P on helios_commons while keeping fixed maps and procedural unchanged', () => {
-    assert.deepEqual([...PROCEDURAL_PLAYER_COUNTS], [2, 3, 4, 6]);
-    assert.deepEqual(PROCEDURAL_OPTIONS.players, [2, 3, 4, 6]);
+  test('skirmishSetupStore round-trips 2/3/4/5/6P on helios_commons and procedural maps', () => {
+    assert.deepEqual([...PROCEDURAL_PLAYER_COUNTS], [2, 3, 4, 5, 6]);
+    assert.deepEqual(PROCEDURAL_OPTIONS.players, [2, 3, 4, 5, 6]);
 
     for (const count of [2, 3, 4, 5, 6]) {
       const slots = Array.from({ length: count }, (_, idx) => ({
@@ -215,15 +215,23 @@ describe('5-Player Support & Helios Commons Type/Catalog Contracts', () => {
     });
     assert.equal(fixedExp?.players, 4);
 
-    // Procedural still rejects players: 5
+    // Procedural now accepts players: 5 and rejects out-of-range counts (e.g. 7)
     const procFive = normalizeSkirmishSetup({
       version: 1,
       mapId: 'procedural',
       procedural: { players: 5, theme: 'megacity' },
       slots: [],
     });
-    assert.equal(procFive?.procedural?.players, undefined);
-    assert.equal(procFive?.players, undefined);
+    assert.equal(procFive?.procedural?.players, 5);
+    assert.equal(procFive?.players, 5);
+
+    const procBad = normalizeSkirmishSetup({
+      version: 1,
+      mapId: 'procedural',
+      procedural: { players: 7, theme: 'megacity' },
+      slots: [],
+    });
+    assert.equal(procBad?.procedural?.players, undefined);
   });
 
   test('DialogsController switches 2-6P cleanly on helios_commons, renders 5P team presets, and keeps other maps locked', () => {
@@ -271,9 +279,9 @@ describe('5-Player Support & Helios Commons Type/Catalog Contracts', () => {
       assert.equal(dialogs.lobbyState.mapId, 'helios_commons');
       assert.equal(dialogs._getActivePlayerCount(), 5);
 
-      // Quick Match 5P targets helios_commons cleanly
+      // Quick Match 5P targets a 5P-capable map cleanly
       const qm5 = dialogs._buildQuickMatchLobbyConfig(5);
-      assert.equal(qm5.mapId, 'helios_commons');
+      assert.equal(mapMatchesPlayerFilter(MAPS[qm5.mapId], '5'), true);
       assert.equal(qm5.playerCount, 5);
       assert.equal(qm5.slots.length, 5);
 

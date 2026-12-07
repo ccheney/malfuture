@@ -37,10 +37,10 @@ import {
 import { createFakeElement, type FakeElement } from './testDom.js';
 import { assertIntroSampleOnPlayerSide, createIntroOverlayDomHost } from './mapRenderBatchHelpers.js';
 
-test('Phase 6 (#106): all 22 map intro stingers exist on disk (>50 KB), match each map ambient track BPM, and MusicEngine handles headless playback/stop', () => {
+test('Phase 6 (#106): all 27 map intro stingers exist on disk (>50 KB), match each map ambient track BPM, and MusicEngine handles headless playback/stop', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const presetMapIds = Object.keys(SOUNDTRACK_CATALOG.maps) as Array<keyof typeof SOUNDTRACK_CATALOG.maps>;
-  assert.equal(presetMapIds.length, 22, 'Expected 22 preset maps in SOUNDTRACK_CATALOG.maps');
+  assert.equal(presetMapIds.length, 27, 'Expected 27 preset maps in SOUNDTRACK_CATALOG.maps');
 
   for (const mapId of presetMapIds) {
     const spec = MAP_INTRO_STINGERS[mapId];
