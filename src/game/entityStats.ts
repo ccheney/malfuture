@@ -10,6 +10,9 @@ import {
   FACTIONS,
   RESEARCH,
   SALVAGE_SMELTER_RATE,
+  SMELTER_ALLOY_PER_SEC,
+  SMELTER_VTX_PER_ALLOY,
+  SMELTER_VTX_RESERVE_FRAC,
   UNITS,
   VETERANCY,
   YARD_TIERS,
@@ -689,6 +692,14 @@ export function getEntityInspectorData(
           title: `Active Alloy scrap drop-off for ${getDefName(UNITS.salvager, factionId)}s`,
         });
       }
+      stats.push({
+        id: 'smelt',
+        label: 'SMELT',
+        value: `+${SMELTER_ALLOY_PER_SEC}/s`,
+        delta: '',
+        state: 'normal',
+        title: `Smelts overflow VTX into Alloy (${SMELTER_VTX_PER_ALLOY} VTX : 1 Alloy) while VTX storage is ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full or more`,
+      });
     }
 
     if (buildingDef.creditsPerSec) {

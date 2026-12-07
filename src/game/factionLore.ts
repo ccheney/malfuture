@@ -120,7 +120,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       yard: {
         name: 'Union Foundry-Yard',
         short: 'FOUNDRY HQ',
-        desc: 'Core command hub. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.25 Alloy/s orbital drop-tether, and projects a 22-tile base influence zone. Upgradeable to Iron Monolith; pack into a Gantry Flag-Rig [U] to relocate.',
+        desc: 'Core command hub. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.5 Alloy/s orbital drop-tether, and projects a 22-tile base influence zone. Upgradeable to Iron Monolith; pack into a Gantry Flag-Rig [U] to relocate.',
       },
       power: {
         name: 'Blast-Stack Turbine',
@@ -140,7 +140,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       extractor: {
         name: 'Blast-Furnace Smelter',
         short: 'SMELTER',
-        desc: 'Alloy processing plant & Magnet-Crawler drop-off (+300 Alloy cap). Includes 1 free Magnet-Crawler to harvest scrap fields and wreckage.',
+        desc: 'Alloy processing plant & Magnet-Crawler drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Magnet-Crawler to harvest scrap fields and wreckage.',
       },
       alloysilo: {
         name: 'Ingot Gantry-Bunker',
@@ -514,7 +514,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       yard: {
         name: 'Stealth Arcology',
         short: 'ARCOLOGY',
-        desc: 'Faceted command arcology. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.25 Alloy/s orbital tether, and projects a 22-tile grid zone. Upgradeable to Obsidian Monolith; pack into an Arcology Carrier [U].',
+        desc: 'Faceted command arcology. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.5 Alloy/s orbital tether, and projects a 22-tile grid zone. Upgradeable to Obsidian Monolith; pack into an Arcology Carrier [U].',
       },
       power: {
         name: 'Torus Prism-Cell',
@@ -534,7 +534,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       extractor: {
         name: 'Molecular Reclaimer',
         short: 'RECLAIMER',
-        desc: 'Alloy processing node & Lattice Reclaimer drop-off (+300 Alloy cap). Includes 1 free Lattice Reclaimer.',
+        desc: 'Alloy processing node & Lattice Reclaimer drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Lattice Reclaimer.',
       },
       alloysilo: {
         name: 'Cryo-Alloy Pods',
@@ -908,7 +908,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       yard: {
         name: 'Brood Nexus',
         short: 'BROOD HUB',
-        desc: 'Living hive core. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.25 Alloy/s metabolic feed, and projects a 22-tile mycelial zone. Evolves to Apex Over-Hive; uproot into a Brood Matriarch [U].',
+        desc: 'Living hive core. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.5 Alloy/s metabolic feed, and projects a 22-tile mycelial zone. Evolves to Apex Over-Hive; uproot into a Brood Matriarch [U].',
       },
       power: {
         name: 'Vitrix Bio-Sac',
@@ -928,7 +928,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       extractor: {
         name: 'Slag-Siphon Maw',
         short: 'SIPHON MAW',
-        desc: 'Alloy digestion chamber & Carrion Scarab drop-off (+300 Alloy cap). Includes 1 free Carrion Scarab.',
+        desc: 'Alloy digestion chamber & Carrion Scarab drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Carrion Scarab.',
       },
       alloysilo: {
         name: 'Calcification Cistern',
@@ -1302,7 +1302,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       yard: {
         name: 'Directorate Citadel',
         short: 'CITADEL',
-        desc: 'Directorate command atrium (+15% grid power & reinforced shields). Supplies +40 Power, storage, +0.25 Alloy/s orbital drop, and 22-tile influence. Pack into an Executive Charter-Rig [U].',
+        desc: 'Directorate command atrium (+15% grid power & reinforced shields). Supplies +40 Power, storage, +0.5 Alloy/s orbital drop, and 22-tile influence. Pack into an Executive Charter-Rig [U].',
       },
       power: {
         name: 'Helios Micro-Reactor',
@@ -1322,7 +1322,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       extractor: {
         name: 'Matter Reclaimer',
         short: 'M-RECLAIM',
-        desc: 'Electro-magnetic scrap reclaimer & Asset Liquidator drop-off (+300 Alloy cap). Includes 1 free Asset Liquidator.',
+        desc: 'Electro-magnetic scrap reclaimer & Asset Liquidator drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Asset Liquidator.',
       },
       alloysilo: {
         name: 'Bullion Depository',
@@ -1696,7 +1696,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       yard: {
         name: 'Convoy Rig-Citadel',
         short: 'RIG-HUB',
-        desc: 'Welded convoy command hub. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.25 Alloy/s trickle, and 22-tile influence. Pack into a Nomad Land-Train [U].',
+        desc: 'Welded convoy command hub. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.5 Alloy/s trickle, and 22-tile influence. Pack into a Nomad Land-Train [U].',
       },
       power: {
         name: 'Diesel Dynamo Stack',
@@ -1716,7 +1716,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       extractor: {
         name: 'Scrapyard Smelt-Kiln',
         short: 'SMELT-KILN',
-        desc: 'Alloy smelt-kiln & Junk-Picker Rig drop-off (+300 Alloy cap). Includes 1 free Junk-Picker Rig.',
+        desc: 'Alloy smelt-kiln & Junk-Picker Rig drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Junk-Picker Rig.',
       },
       alloysilo: {
         name: 'Scrap Ingot Cage',
