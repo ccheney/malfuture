@@ -27,6 +27,11 @@ body.observer-mode #tactical-strip {
   padding: 0 10px;
 }
 
+/* Keep the track picker compact in observer mode so 5P–6P scoreboards keep the top row. */
+body.observer-mode #btn-music-picker {
+  width: clamp(112px, 10dvw, 156px);
+}
+
 /* The sidebar shrinks to the minimap in the bottom-left corner, left of the replay bar (x = 264). */
 body.observer-mode #command-sidebar {
   top: auto;
@@ -57,6 +62,11 @@ body.observer-mode #alert-stack {
   top: 68px;
   right: 368px;
   z-index: 25;
+}
+
+/* Diplomacy toggle stays clear of the caster dock column (3P–6P observer games). */
+body.observer-mode .hudv2-diplomacy-drawer {
+  right: 368px;
 }
 
 /* Below the diplomacy toggle when the drawer shows (3 or more players). */
@@ -108,13 +118,57 @@ body.observer-mode #inspector-card {
   position: fixed;
   top: 10px;
   left: 12px;
-  /* Clear of the system buttons (about 450px wide) in the top-right corner. */
-  max-width: calc(100vw - 486px);
-  display: flex;
-  flex-wrap: wrap;
+  /* Clear of #tactical-strip in the top-right corner. ObserverHud measures the strip's live
+     footprint into --obs-top-right-reserve; 500px already clears the compact observer ribbon. */
+  inline-size: max(220px, calc(100dvw - var(--obs-top-right-reserve, 500px)));
+  max-inline-size: calc(100dvw - 24px);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(192px, 236px));
   gap: 6px;
   align-items: stretch;
   pointer-events: none;
+}
+
+/* 5P–6P: fit all teams on one compact row when space allows; otherwise wrap into balanced
+   rows of 3 (never a 5+1 orphan) and 2 on narrow viewports. */
+.obs-scoreboard-bar[data-team-count='5'] {
+  grid-template-columns: repeat(5, minmax(184px, 224px));
+}
+
+.obs-scoreboard-bar[data-team-count='6'] {
+  grid-template-columns: repeat(6, minmax(184px, 218px));
+}
+
+.obs-scoreboard-bar[data-team-count='5'] .obs-team-card,
+.obs-scoreboard-bar[data-team-count='6'] .obs-team-card {
+  padding: 5px 7px;
+}
+
+.obs-scoreboard-bar[data-team-count='5'] .obs-team-metrics,
+.obs-scoreboard-bar[data-team-count='6'] .obs-team-metrics {
+  gap: 2px 4px;
+  font-size: 9.5px;
+}
+
+.obs-scoreboard-bar[data-cols='3'] {
+  grid-template-columns: repeat(3, minmax(184px, 232px));
+}
+
+.obs-scoreboard-bar[data-cols='2'] {
+  grid-template-columns: repeat(2, minmax(150px, 1fr));
+}
+
+/* Pure-CSS fallbacks before ResizeObserver measures #tactical-strip. */
+@media (max-width: 1640px) {
+  .obs-scoreboard-bar[data-team-count='6']:not([data-cols]) {
+    grid-template-columns: repeat(3, minmax(184px, 232px));
+  }
+}
+
+@media (max-width: 1450px) {
+  .obs-scoreboard-bar[data-team-count='5']:not([data-cols]) {
+    grid-template-columns: repeat(3, minmax(184px, 232px));
+  }
 }
 
 .obs-team-card {
@@ -122,8 +176,7 @@ body.observer-mode #inspector-card {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  min-width: 196px;
-  max-width: 244px;
+  min-width: 0;
   padding: 6px 8px;
   background: rgba(9, 14, 22, 0.9);
   border: 1px solid rgba(124, 178, 218, 0.28);
@@ -810,7 +863,8 @@ body.observer-mode #inspector-card {
 @media (max-width: 960px) {
   .obs-scoreboard-bar {
     top: 80px;
-    max-width: calc(100vw - 24px);
+    inline-size: calc(100dvw - 24px);
+    max-inline-size: calc(100dvw - 24px);
   }
   body.observer-mode #btn-music-picker {
     display: none;

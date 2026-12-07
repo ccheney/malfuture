@@ -486,3 +486,76 @@ test('createPovSimView bumps exploredVersion when team fog advances and FTUE coa
     true
   );
 });
+
+test('6-player observer scoreboard reserves live #tactical-strip width and picks balanced columns without overlap', () => {
+  const { root, briefing, doc } = makeDom();
+  let stripLeft = 1140;
+  let stripWidth = 448;
+  const fakeStrip = {
+    getBoundingClientRect: () => ({ left: stripLeft, width: stripWidth, top: 12, right: stripLeft + stripWidth }),
+  };
+  const docWithStrip = {
+    ...doc,
+    getElementById: (id: string) => (id === 'tactical-strip' ? fakeStrip : null),
+  };
+  const listeners = new Map<string, Set<() => void>>();
+  const fakeWin = {
+    innerWidth: 1600,
+    addEventListener(type: string, fn: () => void) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type)!.add(fn);
+    },
+    removeEventListener(type: string, fn: () => void) {
+      listeners.get(type)?.delete(fn);
+    },
+  };
+  const restore = overrideGlobals({ document: docWithStrip, window: fakeWin });
+  try {
+    const sim = new Simulation({
+      mapId: 'six_sector_ring',
+      players: 6,
+      localTeam: -1,
+      enableAI: false,
+      weatherEnabled: false,
+    });
+    sim.step(SIM_DT);
+    const hud = new ObserverHud(root as unknown as HTMLElement, briefing as unknown as HTMLElement);
+    hud.enter('live', 'observer');
+    hud.update(sim as unknown as ObsSimArg, {
+      ...playback,
+      currentTick: 1,
+      totalTicks: 1,
+      elapsedSec: 0.05,
+      totalSec: 0.05,
+    });
+
+    const scoreboard = root.children[0];
+    assert.equal(scoreboard.children.length, 6, 'all 6 player cards rendered');
+    assert.equal(scoreboard.dataset.teamCount, '6');
+    // At 1600px with strip at x=1140 (width 448): reserve = 1600 - 1140 + 24 = 484px, avail = 1116px (< 1140px) -> 3x2 balanced grid
+    assert.equal(scoreboard.style.getPropertyValue('--obs-top-right-reserve'), '484px');
+    assert.equal(
+      scoreboard.dataset.cols,
+      '3',
+      '1600px wraps 6 players into balanced 3x2 rows instead of 5+1 overlapping'
+    );
+
+    // On a 1920px screen with strip at x=1450: reserve = 494px, avail = 1426px (>= 1140px) -> single row of 6
+    fakeWin.innerWidth = 1920;
+    stripLeft = 1450;
+    hud.syncTopRightReserve();
+    assert.equal(scoreboard.style.getPropertyValue('--obs-top-right-reserve'), '494px');
+    assert.equal(scoreboard.dataset.cols, '6', '1920px fits all 6 players in one clean row clear of #tactical-strip');
+
+    // On a narrow 900px screen, reserve clears and 6 players drop to 2 columns
+    fakeWin.innerWidth = 900;
+    hud.syncTopRightReserve();
+    assert.equal(scoreboard.style.getPropertyValue('--obs-top-right-reserve'), '');
+    assert.equal(scoreboard.dataset.cols, '3');
+
+    hud.exit();
+    assert.equal(listeners.get('resize')?.size ?? 0, 0, 'exit removes resize listener');
+  } finally {
+    restore();
+  }
+});
