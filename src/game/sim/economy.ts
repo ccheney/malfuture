@@ -11,6 +11,9 @@ import {
   BASE_ALLOY_TRICKLE,
   SALVAGE_RELAY_RATE,
   SALVAGE_RELAY_VTX_RATE,
+  SMELTER_VTX_RESERVE_FRAC,
+  SMELTER_ALLOY_PER_SEC,
+  SMELTER_VTX_PER_ALLOY,
   FACTIONS,
   FACTION_ORDER,
   AI_DIFFICULTIES,
@@ -630,10 +633,12 @@ export const economyMethods = {
       let vtxBuildingRate = 0;
       let relayCount = 0;
       let hasYard = false;
+      let smelters = 0;
       for (let i = 0; i < this.buildings.length; i++) {
         const b = this.buildings[i];
         if (!b || b.hp <= 0 || b.team !== t || b.poweredOff || (b.buildProgress ?? 1.0) < 1.0) continue;
         if (b.type === 'yard') hasYard = true;
+        else if (b.type === 'extractor') smelters++;
         const bDef = BUILDINGS[b.type];
         if (bDef?.alloyRate) {
           rate += bDef.alloyRate * (ts.lowPower ? 0.5 : 1.0);
@@ -661,6 +666,20 @@ export const economyMethods = {
       ts.alloyIncome = rate * yieldMult * docSalMult;
       const gained = ts.alloyIncome * dt;
       this.depositAlloy(t, gained);
+
+      // Smelters turn overflow VTX into Alloy, so a team sitting on full VTX storage can still rebuild.
+      if (smelters > 0) {
+        const vtxCap = ts.storageCap || BASE_STORAGE;
+        const spareVtx = ts.credits - vtxCap * SMELTER_VTX_RESERVE_FRAC;
+        const alloyRoom = (ts.alloyStorageCap || BASE_ALLOY_STORAGE) - (ts.alloy ?? 0);
+        if (spareVtx > 0 && alloyRoom > 0) {
+          const maxAlloy = smelters * SMELTER_ALLOY_PER_SEC * (ts.lowPower ? 0.5 : 1.0) * dt;
+          const smelted = Math.min(maxAlloy, spareVtx / SMELTER_VTX_PER_ALLOY, alloyRoom);
+          ts.credits -= smelted * SMELTER_VTX_PER_ALLOY;
+          this.depositAlloy(t, smelted, { silent: true });
+          ts.alloyIncome += smelted / dt;
+        }
+      }
 
       const vtxRate = (relayCount * SALVAGE_RELAY_VTX_RATE + vtxBuildingRate) * yieldMult;
       ts.vtxRelayIncome = vtxRate;
