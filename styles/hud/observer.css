@@ -16,6 +16,7 @@ body.observer-mode #btn-surrender,
 body.observer-mode #replay-playback-bar,
 body.observer-mode #inspector-actions,
 body.observer-mode #hudv2-command-bar,
+body.observer-mode #hudv2-diplomacy-drawer,
 body.observer-mode #gauntlet-squad-panel,
 body.observer-mode #gauntlet-objectives-pill {
   display: none !important;
@@ -64,16 +65,6 @@ body.observer-mode #alert-stack {
   z-index: 25;
 }
 
-/* Diplomacy toggle stays clear of the caster dock column (3P–6P observer games). */
-body.observer-mode .hudv2-diplomacy-drawer {
-  right: 368px;
-}
-
-/* Below the diplomacy toggle when the drawer shows (3 or more players). */
-body.observer-mode #app:has(> .hudv2-diplomacy-drawer:not([hidden])) #alert-stack {
-  top: 104px;
-}
-
 /* Faction comms stay clear of the caster dock column. */
 body.observer-mode #holo-comms-panel {
   right: 368px;
@@ -111,63 +102,109 @@ body.observer-mode #inspector-card {
 }
 
 /* ----------------------------------------------------------------------------
- * Top Multi-Player Scoreboard Bar (2P–6P)
+ * Left-Side Vertical Collapsible Scoreboard (2P–6P)
  * ---------------------------------------------------------------------------- */
 
-.obs-scoreboard-bar {
+.obs-scoreboard-toolbar {
   position: fixed;
   top: 10px;
   left: 12px;
-  /* Clear of #tactical-strip in the top-right corner. ObserverHud measures the strip's live
-     footprint into --obs-top-right-reserve; 500px already clears the compact observer ribbon. */
-  inline-size: max(220px, calc(100dvw - var(--obs-top-right-reserve, 500px)));
-  max-inline-size: calc(100dvw - 24px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: rgba(9, 14, 22, 0.9);
+  border: 1px solid rgba(124, 178, 218, 0.3);
+  border-radius: 6px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
+  pointer-events: auto;
+}
+
+.obs-scoreboard-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #b4cbe0;
+  white-space: nowrap;
+}
+
+.obs-scoreboard-toggle {
+  background: rgba(20, 31, 48, 0.9);
+  border: 1px solid rgba(44, 246, 255, 0.35);
+  color: #d6ecff;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 2px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.obs-scoreboard-toggle:hover {
+  border-color: var(--voltaic);
+  color: #ffffff;
+}
+
+.obs-scoreboard-toggle[aria-pressed='true'] {
+  background: var(--voltaic);
+  border-color: var(--voltaic);
+  color: #06121a;
+}
+
+.obs-scoreboard-bar {
+  position: fixed;
+  top: 42px;
+  left: 12px;
+  /* Vertical left-hand rail: stays clear of top-right #tactical-strip, right caster dock,
+     and the bottom-left minimap (240px + 12px inset). */
+  max-inline-size: max(256px, calc(100dvw - var(--obs-top-right-reserve, 392px)));
+  max-block-size: calc(100dvh - 306px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(192px, 236px));
+  grid-template-columns: 280px;
   gap: 6px;
-  align-items: stretch;
+  align-items: start;
   pointer-events: none;
 }
 
-/* 5P–6P: fit all teams on one compact row when space allows; otherwise wrap into balanced
-   rows of 3 (never a 5+1 orphan) and 2 on narrow viewports. */
-.obs-scoreboard-bar[data-team-count='5'] {
-  grid-template-columns: repeat(5, minmax(184px, 224px));
+/* 5P–6P expanded: 2 vertical columns on the left (3 rows max, ~290px tall) for zero HUD overlap. */
+.obs-scoreboard-bar[data-team-count='5']:not(.is-compact):not([data-cols='1']),
+.obs-scoreboard-bar[data-team-count='6']:not(.is-compact):not([data-cols='1']),
+.obs-scoreboard-bar[data-cols='2']:not(.is-compact) {
+  grid-template-columns: repeat(2, minmax(248px, 276px));
 }
 
-.obs-scoreboard-bar[data-team-count='6'] {
-  grid-template-columns: repeat(6, minmax(184px, 218px));
+.obs-scoreboard-bar[data-cols='1'],
+.obs-scoreboard-bar.is-compact {
+  grid-template-columns: minmax(248px, 286px);
 }
 
-.obs-scoreboard-bar[data-team-count='5'] .obs-team-card,
-.obs-scoreboard-bar[data-team-count='6'] .obs-team-card {
-  padding: 5px 7px;
+.obs-scoreboard-bar.is-compact {
+  gap: 5px;
 }
 
-.obs-scoreboard-bar[data-team-count='5'] .obs-team-metrics,
-.obs-scoreboard-bar[data-team-count='6'] .obs-team-metrics {
-  gap: 2px 4px;
-  font-size: 9.5px;
+.obs-scoreboard-bar.is-compact .obs-team-card {
+  padding: 5px 8px;
+  gap: 0;
 }
 
-.obs-scoreboard-bar[data-cols='3'] {
-  grid-template-columns: repeat(3, minmax(184px, 232px));
+.obs-scoreboard-bar.is-compact .obs-team-meta,
+.obs-scoreboard-bar.is-compact .obs-team-metrics {
+  display: none;
 }
 
-.obs-scoreboard-bar[data-cols='2'] {
-  grid-template-columns: repeat(2, minmax(150px, 1fr));
-}
-
-/* Pure-CSS fallbacks before ResizeObserver measures #tactical-strip. */
-@media (max-width: 1640px) {
+@media (max-width: 1080px) {
+  .obs-scoreboard-bar[data-team-count='5']:not([data-cols]),
   .obs-scoreboard-bar[data-team-count='6']:not([data-cols]) {
-    grid-template-columns: repeat(3, minmax(184px, 232px));
-  }
-}
-
-@media (max-width: 1450px) {
-  .obs-scoreboard-bar[data-team-count='5']:not([data-cols]) {
-    grid-template-columns: repeat(3, minmax(184px, 232px));
+    grid-template-columns: minmax(248px, 286px);
   }
 }
 
@@ -177,7 +214,7 @@ body.observer-mode #inspector-card {
   flex-direction: column;
   gap: 3px;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 6px 9px;
   background: rgba(9, 14, 22, 0.9);
   border: 1px solid rgba(124, 178, 218, 0.28);
   border-top: 3px solid var(--team-col, #2cf6ff);
@@ -212,12 +249,14 @@ body.observer-mode #inspector-card {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
 }
 
 .obs-team-ident {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -232,12 +271,19 @@ body.observer-mode #inspector-card {
 
 .obs-team-name {
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
   color: #f3f7fc;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.obs-team-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline-start: 14px;
 }
 
 .obs-team-tags {
@@ -861,10 +907,13 @@ body.observer-mode #inspector-card {
 }
 
 @media (max-width: 960px) {
+  .obs-scoreboard-toolbar {
+    top: 64px;
+  }
   .obs-scoreboard-bar {
-    top: 80px;
-    inline-size: calc(100dvw - 24px);
+    top: 96px;
     max-inline-size: calc(100dvw - 24px);
+    max-block-size: calc(100dvh - 280px);
   }
   body.observer-mode #btn-music-picker {
     display: none;

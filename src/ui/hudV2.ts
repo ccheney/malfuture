@@ -2065,7 +2065,7 @@ export class HudV2 extends CachedDomController {
     this._updateEconomyAndMarket(sim, team, strat, summary);
     this._updateDirectivesAndDoctrines(sim, playerTeam, team, strat, summary);
     this._updateSquadTabs(sim, playerTeam, uiState);
-    this._updateDiplomacyDrawer(sim, playerTeam, team, strat, summary);
+    this._updateDiplomacyDrawer(sim, playerTeam, team, strat, summary, uiState);
     if (this.infoCardEl && isPopoverOpen(this.infoCardEl)) {
       refreshActiveTooltip(this.infoCardEl);
     }
@@ -2465,16 +2465,18 @@ export class HudV2 extends CachedDomController {
     playerTeam: number,
     team: AnyRecord,
     strat: AnyRecord | null,
-    summary: AnyRecord | null
+    summary: AnyRecord | null,
+    uiState: AnyRecord = {}
   ): void {
     if (!this.diplomacyEl) return;
 
     const teams: AnyRecord[] = Array.isArray(sim.teams) ? sim.teams : [];
-    // Diplomacy is between human players only: the panel and its top-bar button exist only when the
-    // match rule is on, there are 3+ teams and at least two of them are human, and it lists only the
-    // other humans. AI stances stay as the lobby set them.
+    const isObserver =
+      playerTeam < 0 || Boolean(uiState.isObserver || uiState.readOnly || uiState.observerPovTeam != null);
+    // Diplomacy is between human players only: hidden for observers, and shown only when the
+    // match rule is on, there are 3+ teams and at least two of them are human.
     const others = teams.filter((t, idx) => t && t.isHuman && (t.id ?? idx) !== playerTeam);
-    const hideDrawer = !team?.isHuman || !isDiplomacyAvailable(sim) || others.length === 0;
+    const hideDrawer = isObserver || !team?.isHuman || !isDiplomacyAvailable(sim) || others.length === 0;
     this._setHidden('diploDrawerHide', this.diplomacyEl, hideDrawer);
     if (hideDrawer) return;
 

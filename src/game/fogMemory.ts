@@ -172,6 +172,7 @@ function resolveGrid(fog: unknown): ResolvedGrid | null {
 
 function getEffectiveFog(sim: unknown, team: number, fogOverride?: unknown): ResolvedGrid | null {
   if (fogOverride) return resolveGrid(fogOverride);
+  if (team < 0) return null;
   const s = sim as {
     localTeam?: number;
     fog?: unknown;

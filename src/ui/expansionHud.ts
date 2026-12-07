@@ -304,15 +304,22 @@ function formatHolderLabel(
   sim: AnyRecord | null | undefined,
   playerTeam: number,
   teamId: number | null | undefined,
-  allianceTeam: number | null = null
+  allianceTeam: number | null = null,
+  isObserver = false
 ): string {
+  const neutral = isObserver || playerTeam < 0;
   if (teamId != null && teamId >= 0 && sim?.teams?.[teamId]) {
     const t = sim.teams[teamId];
     const faction = String(t.faction || 'COMMAND').toUpperCase();
+    if (neutral) {
+      const name = String(t.name || `P${teamId + 1}`).trim();
+      return `${name} · ${faction}`;
+    }
     const rel = isFriendlyTeam(sim, playerTeam, teamId) ? 'ALLY' : 'HOSTILE';
     return `P${teamId + 1} ${faction} · ${rel}`;
   }
   if (allianceTeam != null) {
+    if (neutral) return `TEAM ${allianceTeam}`;
     const pAll = sim?.teams?.[playerTeam]?.allianceTeam;
     const rel = pAll != null && pAll === allianceTeam ? 'ALLY' : 'HOSTILE';
     return `TEAM ${allianceTeam} · ${rel}`;
@@ -339,9 +346,20 @@ export function buildInspectorExtras(
   const actions: InspectorAction[] = [];
   if (!sim) return { badges, actions, hint: null };
   const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+  const isObserver =
+    playerTeam < 0 || Boolean(uiState?.isObserver || uiState?.readOnly || uiState?.observerPovTeam != null);
   const ids: number[] = Array.isArray(uiState?.selectedIds) ? uiState.selectedIds : [];
   const { idSet, selectedUnits, selectedBuildings } = collectSelectedAliveEntities(sim, ids);
-  const hint = populate({ sim, badges, actions, playerTeam, idSet, selectedUnits, selectedBuildings }) ?? null;
+  const hint =
+    populate({
+      sim,
+      badges,
+      actions,
+      playerTeam: isObserver ? -1 : playerTeam,
+      idSet,
+      selectedUnits,
+      selectedBuildings,
+    }) ?? null;
   return { badges, actions, hint };
 }
 
@@ -1239,15 +1257,17 @@ export class ExpansionHud extends CachedDomController {
     }
 
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const isObserver =
+      playerTeam < 0 || Boolean(uiState.isObserver || uiState.readOnly || uiState.observerPovTeam != null);
     const team = sim.teams?.[playerTeam] || sim.players?.[playerTeam] || {};
 
-    this._updateVaultStrip(sim, playerTeam, team, uiState);
+    this._updateVaultStrip(sim, playerTeam, team, uiState, isObserver);
     this._updateCataclysmBanner(sim);
-    this._updateAscendanceBanner(sim, playerTeam);
+    this._updateAscendanceBanner(sim, playerTeam, isObserver);
     this._updateOwnedAnchorsStrip(sim, resolveAnchorsTeam(sim, uiState));
   }
 
-  _updateVaultStrip(sim: AnyRecord, playerTeam: number, team: AnyRecord, uiState: AnyRecord): void {
+  _updateVaultStrip(sim: AnyRecord, playerTeam: number, team: AnyRecord, uiState: AnyRecord, isObserver = false): void {
     if (!this.vaultEl) return;
 
     const relicSys = sim.relics || sim.relicSystem || null;
@@ -1269,7 +1289,11 @@ export class ExpansionHud extends CachedDomController {
         const r = relicsList[i];
         if (!r) continue;
         if (r.socketTeam != null && r.socketTeam >= 0) {
-          if (isFriendlyTeam(sim, playerTeam, r.socketTeam)) {
+          if (isObserver) {
+            const holderName = String(sim.teams?.[r.socketTeam]?.name || `P${r.socketTeam + 1}`).trim();
+            slotClasses[i] = 'is-friendly-socket';
+            slotTitles[i] = `Core: Socketed by ${holderName}`;
+          } else if (isFriendlyTeam(sim, playerTeam, r.socketTeam)) {
             friendlySocketed++;
             slotClasses[i] = 'is-friendly-socket';
             slotTitles[i] = 'Core: Socketed in Friendly Vault';
@@ -1278,7 +1302,11 @@ export class ExpansionHud extends CachedDomController {
             slotTitles[i] = 'Core: Socketed by Hostile Force';
           }
         } else if (r.carrierTeam != null && r.carrierTeam >= 0) {
-          if (isFriendlyTeam(sim, playerTeam, r.carrierTeam)) {
+          if (isObserver) {
+            const holderName = String(sim.teams?.[r.carrierTeam]?.name || `P${r.carrierTeam + 1}`).trim();
+            slotClasses[i] = 'is-friendly-carrier';
+            slotTitles[i] = `Core: Carried by ${holderName}`;
+          } else if (isFriendlyTeam(sim, playerTeam, r.carrierTeam)) {
             friendlyCarried++;
             slotClasses[i] = 'is-friendly-carrier';
             slotTitles[i] = 'Core: Carried by Friendly Unit';
@@ -1428,7 +1456,7 @@ export class ExpansionHud extends CachedDomController {
     const asc = summary?.ascendance || relicSys?.ascendance || null;
     const ascLine =
       asc?.active && (asc.timeLeft ?? 0) > 0
-        ? `ASCENDANCE: ${formatHolderLabel(sim, playerTeam, asc.team ?? -1, asc.allianceTeam ?? asc.alliance ?? null)} · ${formatTimerClock(asc.timeLeft)}`
+        ? `ASCENDANCE: ${formatHolderLabel(sim, playerTeam, asc.team ?? -1, asc.allianceTeam ?? asc.alliance ?? null, isObserver)} · ${formatTimerClock(asc.timeLeft)}`
         : `ASCENDANCE VICTORY: Hold all ${Math.max(totalCores, 1)} cores for 5:00`;
 
     this._lastVaultPopoverData = {
@@ -1555,7 +1583,7 @@ export class ExpansionHud extends CachedDomController {
     this._setWidth('catBarW', this.cataclysmBarFill, `${pct.toFixed(1)}%`);
   }
 
-  _updateAscendanceBanner(sim: AnyRecord, playerTeam: number): void {
+  _updateAscendanceBanner(sim: AnyRecord, playerTeam: number, isObserver = false): void {
     if (!this.ascendanceEl) return;
 
     const relicSys = sim.relics || sim.relicSystem || null;
@@ -1585,22 +1613,27 @@ export class ExpansionHud extends CachedDomController {
     this._setHidden('ascHidden', this.ascendanceEl, !anyAsc);
     if (!anyAsc) return;
 
-    this._setHidden('ascRelicHidden', this.relicAscRow, !showRelicAsc);
-    if (showRelicAsc) {
-      const holderTeam = relicAsc?.team ?? relicSys?.ascendanceTeam ?? -1;
-      const holderAll = relicAsc?.allianceTeam ?? relicSys?.ascendanceAlliance ?? null;
+    const toneFor = (holderTeam: number, holderAll: number | null): string => {
+      if (isObserver) return 'is-neutral';
       const friendly =
         holderTeam >= 0
           ? isFriendlyTeam(sim, playerTeam, holderTeam)
           : holderAll != null && sim.teams?.[playerTeam]?.allianceTeam === holderAll;
+      return friendly ? 'is-friendly' : 'is-enemy';
+    };
+
+    this._setHidden('ascRelicHidden', this.relicAscRow, !showRelicAsc);
+    if (showRelicAsc) {
+      const holderTeam = relicAsc?.team ?? relicSys?.ascendanceTeam ?? -1;
+      const holderAll = relicAsc?.allianceTeam ?? relicSys?.ascendanceAlliance ?? null;
       const duration = Math.max(1, Number(relicAsc?.duration ?? 300));
       const pct = clamp(((duration - relicTimeLeft) / duration) * 100, 0, 100);
-      this._setClass(
-        'ascRelicCls',
-        this.relicAscRow,
-        `ascendance-row kind-relic ${friendly ? 'is-friendly' : 'is-enemy'}`
+      this._setClass('ascRelicCls', this.relicAscRow, `ascendance-row kind-relic ${toneFor(holderTeam, holderAll)}`);
+      this._setText(
+        'ascRelicHolder',
+        this.relicAscHolder,
+        formatHolderLabel(sim, playerTeam, holderTeam, holderAll, isObserver)
       );
-      this._setText('ascRelicHolder', this.relicAscHolder, formatHolderLabel(sim, playerTeam, holderTeam, holderAll));
       this._setText('ascRelicClock', this.relicAscClock, formatTimerClock(relicTimeLeft));
       this._setWidth('ascRelicFill', this.relicAscFill, `${pct.toFixed(1)}%`);
     }
@@ -1609,23 +1642,15 @@ export class ExpansionHud extends CachedDomController {
     if (showSacredAsc) {
       const holderTeam = sacredHud?.team ?? worldSys?.sacredControlTeam ?? -1;
       const holderAll = sacredHud?.allianceTeam ?? worldSys?.sacredControlAlliance ?? null;
-      const friendly =
-        holderTeam >= 0
-          ? isFriendlyTeam(sim, playerTeam, holderTeam)
-          : holderAll != null && sim.teams?.[playerTeam]?.allianceTeam === holderAll;
       const duration = Math.max(1, Number(sacredHud?.duration ?? 360));
       const held = sacredHud?.heldCount ?? 3;
       const total = sacredHud?.totalSites ?? 3;
       const pct = clamp(((duration - sacredTimeLeft) / duration) * 100, 0, 100);
-      this._setClass(
-        'ascSacredCls',
-        this.sacredAscRow,
-        `ascendance-row kind-sacred ${friendly ? 'is-friendly' : 'is-enemy'}`
-      );
+      this._setClass('ascSacredCls', this.sacredAscRow, `ascendance-row kind-sacred ${toneFor(holderTeam, holderAll)}`);
       this._setText(
         'ascSacredHolder',
         this.sacredAscHolder,
-        `${held}/${total} · ${formatHolderLabel(sim, playerTeam, holderTeam, holderAll)}`
+        `${held}/${total} · ${formatHolderLabel(sim, playerTeam, holderTeam, holderAll, isObserver)}`
       );
       this._setText('ascSacredClock', this.sacredAscClock, formatTimerClock(sacredTimeLeft));
       this._setWidth('ascSacredFill', this.sacredAscFill, `${pct.toFixed(1)}%`);

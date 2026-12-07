@@ -1,10 +1,13 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
+import { TILE_SIZE } from '../src/engine/math.js';
 import { SIM_DT, UNITS } from '../src/game/config.js';
+import { describeMapObject } from '../src/game/mapObjects.js';
 import { createPovSimView } from '../src/game/observerGate.js';
 import { LOCKED_CLICK_FORWARD_SELECTOR } from '../src/game/input.js';
 import { Simulation } from '../src/game/simulation.js';
 import { shouldActivateFtue } from '../src/ui/ftueCoach.js';
+import { HudV2 } from '../src/ui/hudV2.js';
 import { ObserverHud, computeObserverSnapshot, formatStat } from '../src/ui/observerHud.js';
 import { placeNearSpawn } from './helpers.js';
 import {
@@ -487,7 +490,7 @@ test('createPovSimView bumps exploredVersion when team fog advances and FTUE coa
   );
 });
 
-test('6-player observer scoreboard reserves live #tactical-strip width and picks balanced columns without overlap', () => {
+test('6-player observer scoreboard uses collapsible left-side vertical columns with unobstructed callsigns', () => {
   const { root, briefing, doc } = makeDom();
   let stripLeft = 1140;
   let stripWidth = 448;
@@ -518,6 +521,8 @@ test('6-player observer scoreboard reserves live #tactical-strip width and picks
       enableAI: false,
       weatherEnabled: false,
     });
+    sim.teams[0].name = 'gpt-6-luna-decider';
+    sim.teams[5].name = 'microsoft-decision-1';
     sim.step(SIM_DT);
     const hud = new ObserverHud(root as unknown as HTMLElement, briefing as unknown as HTMLElement);
     hud.enter('live', 'observer');
@@ -530,32 +535,116 @@ test('6-player observer scoreboard reserves live #tactical-strip width and picks
     });
 
     const scoreboard = root.children[0];
+    const toolbar = root.children[3];
     assert.equal(scoreboard.children.length, 6, 'all 6 player cards rendered');
     assert.equal(scoreboard.dataset.teamCount, '6');
-    // At 1600px with strip at x=1140 (width 448): reserve = 1600 - 1140 + 24 = 484px, avail = 1116px (< 1140px) -> 3x2 balanced grid
     assert.equal(scoreboard.style.getPropertyValue('--obs-top-right-reserve'), '484px');
+    assert.equal(scoreboard.dataset.cols, '2', '5P–6P expanded renders in 2 vertical columns on the left');
+
+    // Full callsigns sit in .obs-team-head while the faction badge moves to .obs-team-meta below.
+    const card0 = scoreboard.children[0];
+    const card5 = scoreboard.children[5];
+    const head0 = findAll(card0, (n) => n.classList.contains('obs-team-head'))[0];
+    const meta0 = findAll(card0, (n) => n.classList.contains('obs-team-meta'))[0];
+    const name0 = findAll(head0, (n) => n.classList.contains('obs-team-name'))[0];
+    const name5 = findAll(card5, (n) => n.classList.contains('obs-team-name'))[0];
+    assert.equal(name0.textContent, 'gpt-6-luna-decider');
+    assert.equal(name5.textContent, 'microsoft-decision-1');
+    assert.ok(meta0 && findAll(meta0, (n) => n.classList.contains('obs-badge')).length === 1);
     assert.equal(
-      scoreboard.dataset.cols,
-      '3',
-      '1600px wraps 6 players into balanced 3x2 rows instead of 5+1 overlapping'
+      findAll(head0, (n) => n.classList.contains('obs-badge') && !n.classList.contains('is-dead')).length,
+      0,
+      'faction badge does not compete with callsign width inside .obs-team-head'
     );
 
-    // On a 1920px screen with strip at x=1450: reserve = 494px, avail = 1426px (>= 1140px) -> single row of 6
-    fakeWin.innerWidth = 1920;
-    stripLeft = 1450;
-    hud.syncTopRightReserve();
-    assert.equal(scoreboard.style.getPropertyValue('--obs-top-right-reserve'), '494px');
-    assert.equal(scoreboard.dataset.cols, '6', '1920px fits all 6 players in one clean row clear of #tactical-strip');
+    // Toolbar shows player count and toggles compact callsign-only mode while dropping pointer focus.
+    const countEl = findAll(toolbar, (n) => n.classList.contains('obs-scoreboard-count'))[0];
+    const toggleBtn = findAll(toolbar, (n) => n.classList.contains('obs-scoreboard-toggle'))[0];
+    assert.equal(countEl.textContent, 'PLAYERS · 6');
+    assert.equal(toggleBtn.textContent, 'HIDE STATS');
+    assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false');
+    assert.ok(matchesSelectorList(toggleBtn, LOCKED_CLICK_FORWARD_SELECTOR));
 
-    // On a narrow 900px screen, reserve clears and 6 players drop to 2 columns
-    fakeWin.innerWidth = 900;
+    toggleBtn.focus();
+    toggleBtn.dispatch('click', { detail: 1 });
+    assert.notEqual(doc.activeElement, toggleBtn, 'mouse click drops focus so Space still pauses');
+    assert.equal(hud.scoreboardCompact, true);
+    assert.equal(scoreboard.classList.contains('is-compact'), true);
+    assert.equal(scoreboard.dataset.cols, '1', 'compact callsign-only list stacks in 1 slim left column');
+    assert.equal(toggleBtn.textContent, 'SHOW STATS');
+    assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true');
+
+    // Expand again restores the 2-column vertical stats view.
+    toggleBtn.dispatch('click', { detail: 1 });
+    assert.equal(hud.scoreboardCompact, false);
+    assert.equal(scoreboard.classList.contains('is-compact'), false);
+    assert.equal(scoreboard.dataset.cols, '2');
+    assert.equal(toggleBtn.textContent, 'HIDE STATS');
+    assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false');
+
+    // Narrow viewport (< 560px available) drops cleanly to 1 vertical column.
+    fakeWin.innerWidth = 520;
     hud.syncTopRightReserve();
     assert.equal(scoreboard.style.getPropertyValue('--obs-top-right-reserve'), '');
-    assert.equal(scoreboard.dataset.cols, '3');
+    assert.equal(scoreboard.dataset.cols, '1');
 
     hud.exit();
     assert.equal(listeners.get('resize')?.size ?? 0, 0, 'exit removes resize listener');
   } finally {
     restore();
   }
+});
+
+test('observer map-object inspection uses commander callsigns instead of YOUR CONTROL / ALLY / HOSTILE and hides diplomacy', () => {
+  const sim = new Simulation({
+    mapId: 'six_sector_ring',
+    players: 6,
+    localTeam: -1,
+    enableAI: false,
+    weatherEnabled: false,
+  });
+  sim.teams[0].name = 'gpt-6-luna-decider';
+  sim.teams[0].isHuman = true;
+  sim.teams[1].name = 'gemini-decision-1';
+  sim.step(SIM_DT);
+
+  const relay = sim.salvageNodes[0];
+  assert.ok(relay, 'six_sector_ring has a salvage relay');
+  relay.owner = 0;
+  sim.teamFogs[0].revealCircle(relay.x / TILE_SIZE, relay.z / TILE_SIZE, 8);
+
+  // Even when viewing team 0 POV (localTeam = 0 via createPovSimView), observer flag prevents YOUR CONTROL / ALLY / HOSTILE labels.
+  const povView = createPovSimView(sim, 0).view as unknown as Parameters<typeof describeMapObject>[0];
+  const obsPovDesc = describeMapObject(povView, { kind: 'salvage_relay', id: relay.id }, 0, { observer: true });
+  assert.ok(obsPovDesc, 'salvage relay described in observer POV');
+  assert.equal(obsPovDesc.subtitle, 'OBJECTIVE · GPT-6-LUNA-DECIDER');
+  assert.equal(obsPovDesc.ringBadge, 'CLAIMED · GPT-6-LUNA-DECIDER');
+  assert.ok(!obsPovDesc.subtitle.includes('YOUR CONTROL'));
+  assert.ok(!obsPovDesc.subtitle.includes('ALLY'));
+  assert.ok(!obsPovDesc.subtitle.includes('HOSTILE'));
+  assert.ok(!obsPovDesc.benefit.includes('friendly'));
+
+  // Global observer (localTeam = -1) also uses the owner's callsign rather than HOSTILE.
+  relay.owner = 1;
+  const simLike = sim as unknown as Parameters<typeof describeMapObject>[0];
+  const obsAllDesc = describeMapObject(simLike, { kind: 'salvage_relay', id: relay.id }, -1);
+  assert.ok(obsAllDesc);
+  assert.equal(obsAllDesc.subtitle, 'OBJECTIVE · GEMINI-DECISION-1');
+  assert.ok(!obsAllDesc.subtitle.includes('HOSTILE'));
+
+  // Diplomacy drawer stays hidden in observer mode even when inspecting a human slot's POV.
+  sim.teams[1].isHuman = true;
+  const drawer = createFrontFakeElement('div');
+  drawer.hidden = false;
+  const hud2 = new HudV2({});
+  hud2.diplomacyEl = drawer as unknown as HTMLElement;
+  hud2._updateDiplomacyDrawer(
+    sim as unknown as Parameters<HudV2['_updateDiplomacyDrawer']>[0],
+    0,
+    sim.teams[0],
+    sim.strategy,
+    null,
+    { isObserver: true, readOnly: true }
+  );
+  assert.equal(drawer.hidden, true, 'observer mode hides player diplomacy drawer');
 });

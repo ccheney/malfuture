@@ -8,6 +8,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp, projectToScreen, type Mat4Like } from '../engine/math.js';
+import { getTeamColor } from '../assets/palette.js';
 import {
   BUILDINGS,
   SALVAGE_RELAY_RATE,
@@ -735,9 +736,15 @@ function isWorldVisible(sim: SimulationLike | null | undefined, localTeam: numbe
 function getTeamLabel(
   sim: SimulationLike | null | undefined,
   team: number | null | undefined,
-  localTeam: number
+  localTeam: number,
+  isObserver = false
 ): string {
   if (team === undefined || team === null || team < 0) return 'NEUTRAL';
+  if (isObserver || localTeam < 0) {
+    const teamInfo = sim?.teams?.[team] as { name?: string } | undefined;
+    const callsign = typeof teamInfo?.name === 'string' ? teamInfo.name.trim() : '';
+    return (callsign || `P${team + 1}`).toUpperCase();
+  }
   if (team === localTeam) return 'YOUR CONTROL';
   if (typeof sim?.isAllyTeam === 'function' && sim.isAllyTeam(localTeam, team)) {
     return `ALLY P${team + 1}`;
@@ -749,9 +756,14 @@ function getTeamAccent(
   sim: SimulationLike | null | undefined,
   team: number | null | undefined,
   localTeam: number,
-  neutralHex = '#f5c438'
+  neutralHex = '#f5c438',
+  isObserver = false
 ): string {
   if (team === undefined || team === null || team < 0) return neutralHex;
+  if (isObserver || localTeam < 0) {
+    const teamColor = (sim?.teams?.[team] as { color?: { hex?: string } } | undefined)?.color?.hex;
+    return teamColor || getTeamColor(team).hex;
+  }
   if (team === localTeam) return '#8bff54';
   if (typeof sim?.isAllyTeam === 'function' && sim.isAllyTeam(localTeam, team)) return '#2cf6ff';
   return '#ff4757';
@@ -1307,10 +1319,12 @@ export function pickMapObjectAtScreen(
 export function describeMapObject(
   sim: SimulationLike | null | undefined,
   ref: MapObjectRef | null | undefined,
-  localTeam = 0
+  localTeam = 0,
+  opts: { observer?: boolean } = {}
 ): MapObjectDescription | null {
   if (!sim || !ref || !ref.kind) return null;
   const { kind, id } = ref;
+  const isObserver = Boolean(opts.observer) || localTeam < 0;
   // Unit and building names in the how-to text are the viewer's own faction names (#125).
   const viewerFaction = (sim.teams?.[localTeam] as { faction?: string } | undefined)?.faction || 'ironbloom';
   const kitName = (def: { id?: string; name?: string } | undefined): string => getDefName(def, viewerFaction);
@@ -1320,8 +1334,8 @@ export function describeMapObject(
     if (!n) return null;
     const mem = getRememberedSalvageNode(sim, n, localTeam, false);
     const owner = mem.owner;
-    const ownerLabel = getTeamLabel(sim, owner, localTeam);
-    const accent = getTeamAccent(sim, owner, localTeam, '#f5c438');
+    const ownerLabel = getTeamLabel(sim, owner, localTeam, isObserver);
+    const accent = getTeamAccent(sim, owner, localTeam, '#f5c438', isObserver);
     const prog = owner >= 0 ? 1 : clamp(mem.captureProgress || 0, 0, 1);
     const ringLabel = owner < 0 ? 'AMBER BRACKETS · CAPTURE POINT' : `CLAIMED · ${ownerLabel}`;
     return {
@@ -1343,7 +1357,9 @@ export function describeMapObject(
         `+${SALVAGE_INFLUENCE_RADIUS}T BUILD ZONE`,
       ],
       howToUse: 'Move any ground unit inside the amber corner brackets and hold uncontested for 3.5s to claim control.',
-      benefit: `Pays +${SALVAGE_RELAY_RATE} Alloy/s and +${SALVAGE_RELAY_VTX_RATE} VTX/s while projecting a friendly build zone around the relay.`,
+      benefit: isObserver
+        ? `Pays +${SALVAGE_RELAY_RATE} Alloy/s and +${SALVAGE_RELAY_VTX_RATE} VTX/s while projecting a build zone around the relay for its owner.`
+        : `Pays +${SALVAGE_RELAY_RATE} Alloy/s and +${SALVAGE_RELAY_VTX_RATE} VTX/s while projecting a friendly build zone around the relay.`,
       x: n.x,
       y: groundY(sim, n.x, n.z, n.y),
       z: n.z,
@@ -1356,8 +1372,8 @@ export function describeMapObject(
     if (!s) return null;
     const mem = getRememberedSacredSite(sim, s, localTeam, false);
     const owner = mem.owner;
-    const ownerLabel = getTeamLabel(sim, owner, localTeam);
-    const accent = getTeamAccent(sim, owner, localTeam, '#ffd447');
+    const ownerLabel = getTeamLabel(sim, owner, localTeam, isObserver);
+    const accent = getTeamAccent(sim, owner, localTeam, '#ffd447', isObserver);
     const prog = owner >= 0 ? 1 : clamp(mem.captureProgress || 0, 0, 1);
     return {
       kind,
@@ -1372,10 +1388,12 @@ export function describeMapObject(
       barText: owner >= 0 ? 'CONNECTED' : `${Math.round(prog * 100)}%`,
       barClass: 'cargo-fill voltaic',
       badges: ['HOLD ALL 3 TO WIN', '4.5s CAPTURE'],
-      howToUse:
-        'Station friendly combat units inside the 8-point star rune for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.',
-      benefit:
-        'Controlling all 3 Sacred Resonators starts a 6-minute Sacred Ascendance Victory countdown for your alliance.',
+      howToUse: isObserver
+        ? 'Station combat units inside the 8-point star rune for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.'
+        : 'Station friendly combat units inside the 8-point star rune for 4.5s to capture. Hold all 3 Resonators on the map simultaneously.',
+      benefit: isObserver
+        ? 'Controlling all 3 Sacred Resonators starts a 6-minute Sacred Ascendance Victory countdown for the holding alliance.'
+        : 'Controlling all 3 Sacred Resonators starts a 6-minute Sacred Ascendance Victory countdown for your alliance.',
       x: s.x,
       y: groundY(sim, s.x, s.z, s.y),
       z: s.z,
@@ -1394,8 +1412,8 @@ export function describeMapObject(
     };
     const mem = getRememberedTechLandmark(sim, lm, localTeam, false);
     const owner = mem.owner;
-    const ownerLabel = getTeamLabel(sim, owner, localTeam);
-    const accent = getTeamAccent(sim, owner, localTeam, '#2cf6ff');
+    const ownerLabel = getTeamLabel(sim, owner, localTeam, isObserver);
+    const accent = getTeamAccent(sim, owner, localTeam, '#2cf6ff', isObserver);
     const prog = owner >= 0 ? 1 : clamp(mem.captureProgress || 0, 0, 1);
     return {
       kind,
@@ -1555,7 +1573,7 @@ export function describeMapObject(
     const cap = g.maxOccupants || g.capacity || (isRuin ? 3 : 4);
     const armorPct = isRuin ? 20 : isPrecinct ? 40 : 35;
     const rangeBonus = isRuin ? '+1.5 RANGE' : isPrecinct ? '+3.0 RANGE' : '+2.5 RANGE';
-    const ownerLabel = occCount > 0 ? getTeamLabel(sim, memG.owner, localTeam) : 'EMPTY BUNKER';
+    const ownerLabel = occCount > 0 ? getTeamLabel(sim, memG.owner, localTeam, isObserver) : 'EMPTY BUNKER';
     const maxHp = Math.max(1, g.maxHp || 1200);
     const curHp = memG.hp ?? maxHp;
     const ratio = clamp(curHp / maxHp, 0, 1);
@@ -1566,7 +1584,7 @@ export function describeMapObject(
       title,
       subtitle: `GARRISONABLE STRUCTURE · ${ownerLabel} (${occCount}/${cap})`,
       ringBadge: 'AMBER RING · INFANTRY GARRISON',
-      accentColor: getTeamAccent(sim, occCount > 0 ? memG.owner : -1, localTeam, '#f5b93b'),
+      accentColor: getTeamAccent(sim, occCount > 0 ? memG.owner : -1, localTeam, '#f5b93b', isObserver),
       emblemKey: 'garrison',
       barLabel: 'HP',
       barRatio: ratio,
@@ -2007,9 +2025,9 @@ export function describeMapObject(
     if (!ws) return null;
     const memWs = getRememberedWaystation(sim, ws, localTeam, false);
     const owner = memWs.owner;
-    const ownerLabel = getTeamLabel(sim, owner, localTeam);
+    const ownerLabel = getTeamLabel(sim, owner, localTeam, isObserver);
     const prog = owner >= 0 ? 1 : Math.max(0, Math.min(1, memWs.captureProgress));
-    const accent = getTeamAccent(sim, owner, localTeam, '#ffd166');
+    const accent = getTeamAccent(sim, owner, localTeam, '#ffd166', isObserver);
     return {
       kind: 'waystation',
       id: ws.id ?? id,
