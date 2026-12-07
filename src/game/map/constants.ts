@@ -85,6 +85,11 @@ export {
   type ZoneId,
 };
 
+/** Alloy in the base scrap deposit beside each spawn. */
+export const STARTER_SCRAP_ALLOY = 14000;
+/** Alloy in each contested scrap yard out on the map. */
+export const CONTESTED_SCRAP_ALLOY = 3200;
+
 export const LEGACY_GEN_SIZE = 144;
 export const DEAD_COLOR_STYLE = 10;
 

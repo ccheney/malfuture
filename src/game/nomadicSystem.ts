@@ -33,7 +33,7 @@ import { BUILDINGS, NOMADIC_PROTOCOL_CONFIG, UNITS, getNomadicReserveScale, norm
 import { CrystalSim, CRYSTAL_STARFIRE, type CrystalSimLike } from './crystalSim.js';
 import type { CacheVaultSystem } from './cacheVaultSystem.js';
 import type { DisasterSystem } from './disasterSystem.js';
-import { BIOME, getSpawnZoneBounds } from './mapGen.js';
+import { BIOME, CONTESTED_SCRAP_ALLOY, STARTER_SCRAP_ALLOY, getSpawnZoneBounds } from './mapGen.js';
 import type { Simulation } from './simulation.js';
 import type {
   CommandFailure,
@@ -261,7 +261,7 @@ export class NomadicSystem {
     }
 
     forEachNonNull(this.sim.scrapFields, (sf) => {
-      const baseMax = sf.maxAmount || sf.amount || (sf.isStarter ? 1400 : 3200);
+      const baseMax = sf.maxAmount || sf.amount || (sf.isStarter ? STARTER_SCRAP_ALLOY : CONTESTED_SCRAP_ALLOY);
       const baseAmt = sf.amount ?? baseMax;
       const scaledMax = Math.max(100, Math.round(baseMax * scale));
       const scaledAmt = Math.min(scaledMax, Math.max(100, Math.round(baseAmt * scale)));

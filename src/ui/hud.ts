@@ -68,7 +68,7 @@ import {
   resolveTacticalGauntletContext,
   tallyGauntletObjectives,
 } from '../net/modeTelemetry.js';
-import { formatCeilClockMmSs } from './domUtils.js';
+import { formatCeilClockMmSs, formatPopupText } from './domUtils.js';
 import {
   attachFallbackTooltip,
   closePopover,
@@ -8691,9 +8691,10 @@ export class HUDController {
       ctx.lineJoin = 'round';
       ctx.lineWidth = 4;
       ctx.strokeStyle = '#111318';
-      ctx.strokeText(p.text, scr.x, scr.y);
+      const text = formatPopupText(p.text);
+      ctx.strokeText(text, scr.x, scr.y);
       ctx.fillStyle = p.color || '#f5c438';
-      ctx.fillText(p.text, scr.x, scr.y);
+      ctx.fillText(text, scr.x, scr.y);
     }
     ctx.restore();
   }
