@@ -1612,7 +1612,7 @@ function setupVoiceTestAudio({ clipSec = 2.0 }: { clipSec?: number } = {}): Voic
   const voiceBufs = new Set<MockAudioBuffer | null>();
   const baseClass = createMockAudioContextClass();
   class VoiceMockCtx extends baseClass {
-    createGain(): MockGainNode {
+    override createGain(): MockGainNode {
       const g = super.createGain();
       g.disconnected = false;
       g.disconnect = function () {
@@ -1623,7 +1623,7 @@ function setupVoiceTestAudio({ clipSec = 2.0 }: { clipSec?: number } = {}): Voic
     createDelay() {
       return createMockNode({ delayTime: createMockAudioParam(0) });
     }
-    createBufferSource(): MockBufferSourceNode {
+    override createBufferSource(): MockBufferSourceNode {
       const ctx = this;
       const src: MockBufferSourceNode = createMockNode({
         buffer: null as MockAudioBuffer | null,
@@ -2464,18 +2464,18 @@ test('Priority SFX voice stealing, orbital/expansion global tracking & distance 
   const createdGains: MockGainNode[] = [];
   const baseClass = createMockAudioContextClass();
   class StealMockCtx extends baseClass {
-    createGain(): MockGainNode {
+    override createGain(): MockGainNode {
       const g = super.createGain();
       createdGains.push(g);
       return g;
     }
-    createBiquadFilter(): MockBiquadFilterNode {
+    override createBiquadFilter(): MockBiquadFilterNode {
       filterCreateCount++;
       const f = super.createBiquadFilter();
       createdFilters.push(f);
       return f;
     }
-    createBufferSource(): MockBufferSourceNode {
+    override createBufferSource(): MockBufferSourceNode {
       const s = super.createBufferSource();
       s.stopCalls = [];
       s.stop = function (when?: number) {
@@ -3349,27 +3349,27 @@ test('Issue #222: Web Audio nodes disconnect onended without leaks and track tru
       };
       return node;
     }
-    createGain(): MockGainNode {
+    override createGain(): MockGainNode {
       return this._track(super.createGain());
     }
-    createBiquadFilter(): MockBiquadFilterNode {
+    override createBiquadFilter(): MockBiquadFilterNode {
       return this._track(super.createBiquadFilter());
     }
-    createWaveShaper() {
+    override createWaveShaper() {
       return this._track(super.createWaveShaper());
     }
-    createStereoPanner() {
+    override createStereoPanner() {
       return this._track(super.createStereoPanner());
     }
     createIIRFilter() {
       return this._track(createMockNode());
     }
-    createOscillator(): MockOscillatorNode {
+    override createOscillator(): MockOscillatorNode {
       const osc = this._track(super.createOscillator());
       createdOscs.push(osc);
       return osc;
     }
-    createBufferSource(): MockBufferSourceNode {
+    override createBufferSource(): MockBufferSourceNode {
       const src = this._track(super.createBufferSource());
       createdSources.push(src);
       return src;
