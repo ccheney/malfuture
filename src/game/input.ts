@@ -2973,8 +2973,9 @@ export class InputController {
         (u) => isEnemy(u.team) && (u.empTimer || 0) > 0 && !u.flying
       );
       if (stunnedEnemy) {
-        if (!this._dispatch('towTarget', { unitIds: towIds, targetId: stunnedEnemy.id })) {
-          sim.executeNetCommand?.(playerTeam, 'towTarget', { unitIds: towIds, targetId: stunnedEnemy.id });
+        const towPayload = { unitIds: towIds, targetId: stunnedEnemy.id, targetKind: 'unit' };
+        if (!this._dispatch('towTarget', towPayload)) {
+          sim.executeNetCommand?.(playerTeam, 'towTarget', towPayload);
         }
         this._pushMarker(stunnedEnemy.x ?? 0, stunnedEnemy.z ?? 0, 'harvest');
         this.audio?.playExpansionSfx?.('tow_hook', {
@@ -3004,8 +3005,9 @@ export class InputController {
         if (towObj) {
           const tx = (towObj.x ?? (towObj as { wx?: number }).wx ?? 0) as number;
           const tz = (towObj.z ?? (towObj as { wz?: number }).wz ?? 0) as number;
-          if (!this._dispatch('towTarget', { unitIds: towIds, targetId: towObj.id })) {
-            sim.executeNetCommand?.(playerTeam, 'towTarget', { unitIds: towIds, targetId: towObj.id });
+          const towPayload = { unitIds: towIds, targetId: towObj.id, targetKind: nearWreck ? 'wreck' : 'hulk' };
+          if (!this._dispatch('towTarget', towPayload)) {
+            sim.executeNetCommand?.(playerTeam, 'towTarget', towPayload);
           }
           this._pushMarker(tx, tz, 'harvest');
           this.audio?.playExpansionSfx?.('tow_hook', {

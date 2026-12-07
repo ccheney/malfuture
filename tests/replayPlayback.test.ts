@@ -165,11 +165,12 @@ test('Issue #123: an AI takeover after a disconnect is recorded and plays back t
 test('Issue #123: replays recorded under older simulation rules are reported as a version mismatch', () => {
   assert.equal(
     REPLAY_SIM_VERSION,
-    '2.3.0',
-    'bumped for the launchpad command rework, then human-only diplomacy, then the MCV pop-cap recovery'
+    '2.4.0',
+    'bumped for the launchpad command rework, then human-only diplomacy, then the MCV pop-cap recovery, then tow rig auto-salvage'
   );
   assert.equal(replaySimVersionDiffers({ simVersion: '2.0.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: '2.1.0' }), true);
+  assert.equal(replaySimVersionDiffers({ simVersion: '2.3.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: REPLAY_SIM_VERSION }), false);
   assert.equal(replaySimVersionDiffers({}), false);
   assert.equal(replaySimVersionDiffers(null), false);
