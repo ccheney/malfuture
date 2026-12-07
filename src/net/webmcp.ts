@@ -81,6 +81,7 @@ import {
   RESEARCH_ORDER,
   POWERS,
   MAPS,
+  YARD_TIERS,
   getGauntletLoadoutSpec,
   getNomadicReserveScale,
   normalizeGauntletConfig,
@@ -109,11 +110,17 @@ import { buildGameRulesBrief } from './webmcp/gameRules.js';
 import { buildUnitTelemetry, resolveUnitRole, type UnitTelemetryExtras } from './webmcp/unitTelemetry.js';
 import {
   PENDING_PLACEMENT_TTL_MS,
+  PLACEMENT_ZONES,
+  buildPlacementSearchOptions,
   findValidBuildingPlacement,
   findValidBuildingPlacements,
   resolveBuildingExitApron,
   type PendingPlacementFootprint,
+  type PlacementZone,
 } from './webmcp/placementHelpers.js';
+import { WEBMCP_EXPANSION_ACTION_TOOL_NAMES, buildExpansionActionTools } from './webmcp/expansionTools.js';
+import { buildDecisionSurfaceTool } from './webmcp/decisionSurface.js';
+import type { DecisionHistoryEntry, StrategicPlanState } from './webmcp/strategicContext.js';
 import { WebMcpDeltaTracker, type DeltaEventListener } from './webmcp/deltaTracker.js';
 import { buildTacticalAdvice } from './webmcp/advisor.js';
 import {
@@ -195,6 +202,7 @@ export const WEBMCP_READONLY_TOOL_NAMES = Object.freeze([
   'get_tactical_snapshot',
   'get_tactical_delta',
   'get_advice',
+  'get_decision_options',
   'get_chat_history',
 ] as const);
 
@@ -234,6 +242,7 @@ export const WEBMCP_ACTION_TOOL_NAMES = Object.freeze([
   'trade_alloy',
   'send_chat',
   'reconnect_session',
+  ...WEBMCP_EXPANSION_ACTION_TOOL_NAMES,
 ] as const);
 
 /** `underAttack` lists own entities hit within this many ms (bridge memory, wall clock). */
@@ -417,6 +426,10 @@ export interface VisibleBuildingSummary {
   repairing: boolean;
   yardTier: number;
   upgradingTier: number;
+  rocketStage?: string;
+  rocketProgress?: number;
+  wonderStage?: number;
+  lockedDown?: boolean;
   queueLength: number;
   trainProgress: number;
   rallyPoint: { x: number; z: number } | null;
@@ -1904,6 +1917,21 @@ export function buildVisibleSnapshot(
         repairing: Boolean(b.repairing),
         yardTier: b.yardTier || 1,
         upgradingTier: b.upgradingTier || 0,
+        ...(b.type === 'launchpad'
+          ? {
+              rocketStage: (b as { rocketStage?: string }).rocketStage || 'empty',
+              rocketProgress: round1(Number((b as { rocketProgress?: number }).rocketProgress) || 0),
+            }
+          : {}),
+        ...(b.type === 'wonder'
+          ? {
+              wonderStage:
+                (sim.strategy as { wonderStages?: Record<number, number> } | undefined)?.wonderStages?.[b.id] ??
+                (b as { wonderStage?: number }).wonderStage ??
+                1,
+            }
+          : {}),
+        ...((b as { lockedDown?: boolean }).lockedDown ? { lockedDown: true } : {}),
         queueLength,
         trainProgress,
         rallyPoint: b.rallyPoint ? { x: round1(b.rallyPoint.x), z: round1(b.rallyPoint.z) } : null,
@@ -2481,6 +2509,10 @@ export class WebMcpBridge {
   /** Short-lived client-side footprint reservations so chained `place_building` calls never collide on the same tile. */
   private _pendingPlacements: PendingPlacementFootprint[];
   private _pendingPlacementsSim: unknown;
+  /** Bridge-only self-chosen strategic plan & recent action history for stateless decision clients (never sim state). */
+  private _strategicPlan: StrategicPlanState | null;
+  private _recentDecisions: DecisionHistoryEntry[];
+  private _strategicStateSim: unknown;
   private _enabled: boolean;
   private _allowDevTools: boolean;
   private _toolControllers: AbortController[];
@@ -2527,6 +2559,9 @@ export class WebMcpBridge {
     this._unitGroupsSim = null;
     this._pendingPlacements = [];
     this._pendingPlacementsSim = null;
+    this._strategicPlan = null;
+    this._recentDecisions = [];
+    this._strategicStateSim = null;
     this._enabled = opts.enabled !== false;
     this._allowDevTools = opts.allowDevTools !== false;
 
@@ -2932,6 +2967,24 @@ export class WebMcpBridge {
     this.unregisterAll();
   }
 
+  private _syncStrategicSim(sim: WebMcpSimLike | null): void {
+    if (sim !== this._strategicStateSim) {
+      this._strategicStateSim = sim;
+      this._strategicPlan = null;
+      this._recentDecisions = [];
+    }
+  }
+
+  private _recordDecision(tool: string, summary: string, ok: boolean): void {
+    const sim = this._getSim();
+    this._syncStrategicSim(sim);
+    const timeSec = Math.round(Number(sim?.time || 0));
+    this._recentDecisions.push({ timeSec, tool, summary: summary.slice(0, 80), ok });
+    if (this._recentDecisions.length > 10) {
+      this._recentDecisions.splice(0, this._recentDecisions.length - 10);
+    }
+  }
+
   /** Send one command and wait for its outcome (the host's ack on a guest). */
   async _runCommand(
     cmd: string,
@@ -2939,7 +2992,9 @@ export class WebMcpBridge {
     actionSummary: string,
     opts?: { requestId?: string }
   ): Promise<RunCommandResult> {
-    return await this._beginCommand(cmd, payload, actionSummary, opts);
+    const res = await this._beginCommand(cmd, payload, actionSummary, opts);
+    this._recordDecision(cmd, actionSummary || cmd, Boolean(res?.ok));
+    return res;
   }
 
   /**
@@ -3896,6 +3951,8 @@ export class WebMcpBridge {
                 return compact
                   ? {
                       id: def.id,
+                      uiCategory: (def as { uiCategory?: string }).uiCategory || null,
+                      desc: typeof def.desc === 'string' ? def.desc.slice(0, 140) : '',
                       cost: evalInfo.cost,
                       alloyCost: evalInfo.alloyCost,
                       buildTime: def.buildTime,
@@ -3944,6 +4001,7 @@ export class WebMcpBridge {
                       id: def.id,
                       role,
                       category: def.category,
+                      desc: typeof def.desc === 'string' ? def.desc.slice(0, 140) : '',
                       cost: evalInfo.cost,
                       alloyCost: evalInfo.alloyCost,
                       prereqsMet: evalInfo.prereqsMet,
@@ -3981,6 +4039,8 @@ export class WebMcpBridge {
                 return compact
                   ? {
                       id: def.id,
+                      name: def.name,
+                      desc: typeof def.desc === 'string' ? def.desc.slice(0, 140) : '',
                       cost: def.cost,
                       alloyCost: def.alloyCost || 0,
                       prereqsMet,
@@ -4054,10 +4114,35 @@ export class WebMcpBridge {
           unlocked: Boolean(ts.research?.has?.(d.requiredResearch)),
         }));
 
+        const ownYard = (sim.buildings || []).find(
+          (b) => b && b.team === localTeam && b.hp > 0 && b.type === 'yard' && (b.buildProgress ?? 1) >= 1
+        );
+        const curTier = Math.max(1, Math.min(4, Math.round(ownYard?.yardTier || 1)));
+        const nextTierSpec = curTier < 4 ? YARD_TIERS[curTier + 1] : null;
+        const yardUpgrading = Boolean(ownYard && (ownYard.upgradingTier || 0) > 0);
+        const yardUpgrade = ownYard
+          ? {
+              buildingId: ownYard.id,
+              currentTier: curTier,
+              nextTier: nextTierSpec ? curTier + 1 : null,
+              cost: nextTierSpec ? getCost(nextTierSpec.cost, 'building') : 0,
+              alloyCost: nextTierSpec ? getCost(nextTierSpec.alloyCost, 'building') : 0,
+              popCapAfter: nextTierSpec ? nextTierSpec.popCap : (YARD_TIERS[curTier]?.popCap ?? 120),
+              upgrading: yardUpgrading,
+              canUpgrade: Boolean(
+                nextTierSpec &&
+                !yardUpgrading &&
+                (ts.credits ?? 0) >= getCost(nextTierSpec.cost, 'building') &&
+                (ts.alloy ?? 0) >= getCost(nextTierSpec.alloyCost, 'building')
+              ),
+            }
+          : null;
+
         return {
           ok: true,
           localTeam,
           faction: ts.faction,
+          ...(yardUpgrade ? { yardUpgrade } : {}),
           completedResearch: Array.from(ts.research || []),
           doctrines: {
             activeId: activeDoctrineId,
@@ -5040,6 +5125,12 @@ export class WebMcpBridge {
               maximum: 32,
               description: 'Optional max search radius in tiles around near/base (1-32, default 24)',
             },
+            zone: {
+              type: 'string',
+              enum: [...PLACEMENT_ZONES],
+              description:
+                'Optional base layout zone hint ("auto" uses role-aware spacing; "frontline", "backline", "perimeter", "resource", "expansion")',
+            },
             requestId: { type: 'string', description: 'Optional idempotency key that survives retries/reconnects' },
           },
           required: ['type'],
@@ -5054,6 +5145,7 @@ export class WebMcpBridge {
         autoPlaceNearBase?: boolean;
         near?: { x?: number; z?: number; tx?: number; tz?: number };
         maxRadius?: number;
+        zone?: PlacementZone;
         requestId?: string;
       }) => {
         const checked = resolveBuildableStructure(input.type);
@@ -5087,11 +5179,7 @@ export class WebMcpBridge {
           if (input.autoPlaceNearBase === false) {
             return { ok: false, error: 'Missing tile coordinates (tx, tz) or autoPlaceNearBase: true' };
           }
-          const spot = findValidBuildingPlacement(sim, localTeam, def.id, {
-            near: input.near,
-            reserved,
-            ...(typeof input.maxRadius === 'number' ? { maxRadius: input.maxRadius } : {}),
-          });
+          const spot = findValidBuildingPlacement(sim, localTeam, def.id, buildPlacementSearchOptions(input, reserved));
           if (!spot) {
             return { ok: false, error: `No valid placement tile found near base for "${def.id}"` };
           }
@@ -5192,7 +5280,7 @@ export class WebMcpBridge {
             targetId: {
               type: ['integer', 'string'],
               description:
-                'Entity id (attackTarget, salvage returnCargo building), landmark id (capture), relic id (pickupRelic), or garrison id (garrison/ungarrison)',
+                'Entity id (attackTarget: unit/building id, "bridge:<id>", "choke:<id>", "garrison:<id>", "neutral:<id>" for Data Vaults, or "maglev:train"; salvage returnCargo building), landmark id (capture), relic id (pickupRelic), or garrison id (garrison/ungarrison)',
             },
             landmarkId: {
               type: ['string', 'integer'],
@@ -5991,6 +6079,12 @@ export class WebMcpBridge {
               maximum: 8,
               description: 'Maximum ranked candidate tiles to return (1-8, default 1)',
             },
+            zone: {
+              type: 'string',
+              enum: [...PLACEMENT_ZONES],
+              description:
+                'Optional base layout zone hint ("auto", "frontline", "backline", "perimeter", "resource", "expansion")',
+            },
           },
           required: ['type'],
           additionalProperties: false,
@@ -6002,6 +6096,7 @@ export class WebMcpBridge {
         near?: { x?: number; z?: number; tx?: number; tz?: number };
         maxRadius?: number;
         maxResults?: number;
+        zone?: PlacementZone;
       }) => {
         const checked = resolveBuildableStructure(input.type);
         if (!checked.ok) return checked.error;
@@ -6009,9 +6104,7 @@ export class WebMcpBridge {
         const { sim, localTeam } = requireActiveSim();
         const reserved = this._prunePendingPlacements(sim, localTeam);
         const candidates = findValidBuildingPlacements(sim, localTeam, def.id, {
-          near: input.near,
-          reserved,
-          ...(typeof input.maxRadius === 'number' ? { maxRadius: input.maxRadius } : {}),
+          ...buildPlacementSearchOptions(input, reserved),
           maxResults: typeof input.maxResults === 'number' ? input.maxResults : 1,
         });
         if (candidates.length === 0) {
@@ -6031,6 +6124,17 @@ export class WebMcpBridge {
         };
       }
     );
+
+    const listPrunedGroups = (sim: WebMcpSimLike, localTeam: number): Record<string, number[]> => {
+      const groups = this._getUnitGroupsMap(sim);
+      const out: Record<string, number[]> = {};
+      for (const [k, set] of groups) {
+        const kept = this._pruneGroupIds(sim, localTeam, set);
+        if (kept.length > 0) out[k] = kept;
+        else groups.delete(k);
+      }
+      return out;
+    };
 
     // 16b-2. manage_unit_group
     const manageUnitGroup = this._wrapTool(
@@ -6054,12 +6158,7 @@ export class WebMcpBridge {
         const { sim, localTeam } = requireActiveSim();
         const groups = this._getUnitGroupsMap(sim);
         if (input.action === 'list') {
-          const out: Record<string, number[]> = {};
-          for (const [k, set] of groups) {
-            const kept = this._pruneGroupIds(sim, localTeam, set);
-            if (kept.length > 0) out[k] = kept;
-            else groups.delete(k);
-          }
+          const out = listPrunedGroups(sim, localTeam);
           return { ok: true, groups: out, count: Object.keys(out).length };
         }
         const cleanName = String(input.name ?? '')
@@ -6482,8 +6581,31 @@ export class WebMcpBridge {
       getGauntlet: (sim, team) => buildGauntletWebMcpSummary(sim, team, this._ignoreFog()),
       runCommand: (cmd, payload, summary, opts) => this._runCommand(cmd, payload, summary, opts),
     });
+    const getDecisionOptions = buildDecisionSurfaceTool({
+      wrapTool: this._wrapTool.bind(this),
+      requireActiveSim,
+      getTacticalSnapshot: () =>
+        this.invokeTool('get_tactical_snapshot', { compact: true }) as Promise<Record<string, unknown>>,
+      getTechOptions: () =>
+        this.invokeTool('get_tech_and_build_options', { compact: true }) as Promise<Record<string, unknown>>,
+      listUnitGroups: () => {
+        const { sim, localTeam } = requireActiveSim();
+        return listPrunedGroups(sim, localTeam);
+      },
+      getStrategicPlan: () => {
+        const { sim } = requireActiveSim();
+        this._syncStrategicSim(sim);
+        return this._strategicPlan;
+      },
+      getRecentDecisions: () => {
+        const { sim } = requireActiveSim();
+        this._syncStrategicSim(sim);
+        return this._recentDecisions;
+      },
+    });
+
     const chatTools = buildChatTools(this._chatLobbyContext());
-    tools.push(getTacticalSnapshot, getTacticalDelta, getAdvice, chatTools.getChatHistory);
+    tools.push(getTacticalSnapshot, getTacticalDelta, getAdvice, getDecisionOptions, chatTools.getChatHistory);
 
     if (import.meta.env?.DEV && this._allowDevTools !== false) {
       const auditMapTool = this._wrapTool(
@@ -6502,6 +6624,24 @@ export class WebMcpBridge {
       );
       tools.push(auditMapTool);
     }
+
+    const expansionActionTools = buildExpansionActionTools({
+      wrapTool: this._wrapTool.bind(this),
+      requireActiveSim,
+      runCommand: (cmd, payload, summary, opts) => this._runCommand(cmd, payload, summary, opts),
+      setStrategicPlan: (focus) => {
+        const { sim } = requireActiveSim();
+        this._syncStrategicSim(sim);
+        const plan: StrategicPlanState = {
+          focus,
+          setAtSec: Math.round(Number(sim.time || 0)),
+          setAtTick: Number(sim.tick || 0),
+        };
+        this._strategicPlan = plan;
+        this._recordDecision('set_strategic_plan', `Plan -> ${focus}`, true);
+        return plan;
+      },
+    });
 
     tools.push(
       trainUnit,
@@ -6522,7 +6662,8 @@ export class WebMcpBridge {
       surrender,
       tradeAlloy,
       chatTools.sendChat,
-      reconnectSession
+      reconnectSession,
+      ...expansionActionTools
     );
 
     return tools;

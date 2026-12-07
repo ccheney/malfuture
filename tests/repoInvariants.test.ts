@@ -274,7 +274,7 @@ test('styles/hud.css stays an @import-only manifest covering every styles/hud/*.
 });
 
 test('api/ helper prefix convention, static asset filter, and og-video size budget', () => {
-  const PUBLIC_API_ROUTES = new Set(['matchmake.ts', 'replays.ts', 'replay-page.ts', 'replay-og.ts']);
+  const PUBLIC_API_ROUTES = new Set(['matchmake.ts', 'replays.ts', 'replay-page.ts', 'replay-og.ts', 'signal.ts']);
   const apiFiles = readdirSync(join(ROOT, 'api')).filter((f) => f.endsWith('.ts'));
   for (const file of apiFiles) {
     if (!PUBLIC_API_ROUTES.has(file)) {

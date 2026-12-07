@@ -93,7 +93,8 @@ export function buildGameRulesBrief(sim?: WebMcpSimLike | null, localTeam = 0, o
       'EARLY GAME ECONOMY (CRITICAL): Your Construction Yard trickles 0.5 Alloy/s and Alloy Smelters only smelt overflow VTX (4 VTX : 1 Alloy, up to 1 Alloy/s each, while VTX storage is 90% full or more). Immediately send your starting scout/droids out to explore and CAPTURE Alloy Salvage Relays (salvageNodes) by moving any unit within 7.5 world units for free passive Alloy/sec. Also train Salvagers to harvest Scrap Fields or use trade_alloy when needed.',
       'SINGULARITY CORES (MASSIVE BONUSES & VICTORY): Whenever a Singularity Core (relic) is visible or exposed on the ground, send units immediately with pickupRelic (or move within 3.0 world units). As soon as ANY own unit has hasRelicId != null (carryingRelicUnitIds in get_tactical_snapshot), IMMEDIATELY ESCORT THAT CARRIER BACK TO YOUR CONSTRUCTION YARD (yard) OR RESONANCE LAB (tech) to socket it (auto-sockets within 3.6 world units). Carriers move 35% slower and drop the core on death — NEVER march a core carrier into an enemy base!',
       'DENY ENEMY CORES: Intercept enemy core carriers (state: "carried") to force a drop and steal the core. Destroy enemy Construction Yards or Resonance Labs holding socketed cores to dislodge them and stop Ascendance Victory.',
-      'POWER & POP CAP: Keep powerProduced >= powerConsumed (low power slows production and disables defenses/superweapons). Upgrade your Construction Yard (upgrade_yard) to raise population cap (32 -> 56 -> 84 -> 120).',
+      'POWER & POP CAP: Keep powerProduced >= powerConsumed (low power slows production and disables defenses/superweapons). Upgrade your Construction Yard (upgrade_yard) to raise population cap (32 -> 56 -> 84 -> 120). Train MCVs at a War Foundry (or pack an existing Yard with pack_or_deploy_yard) and deploy them into additional Construction Yards for secondary bases or to rebuild after losing your Yard.',
+      'GLOBAL VICTORY COUNTDOWNS: Any active timer-based victory countdown (Wonder Stage-3 Ascendance, holding all Singularity Cores, holding all Sacred Resonators, or Monolith Siege Orbital Relief) is broadcast globally to all players in victoryCountdowns with remaining seconds and target coordinates — contest or destroy the objective before the timer hits 0 or that alliance wins immediately.',
       'MAP OBJECTIVES: Walk over Supply Caches for instant crates; attack Data Vaults to crack them open; send Engineers with order "capture" to claim Tech Landmarks; garrison infantry in Garrisons for cover/vision; claim Sacred Resonators if sacredVictory is active.',
     ],
     mechanics: {
@@ -156,6 +157,52 @@ export function buildGameRulesBrief(sim?: WebMcpSimLike | null, localTeam = 0, o
           : 'Sacred Victory mutator is disabled in this match.',
         doctrinesAndDirectives:
           'Use choose_doctrine to lock in a faction specialization and set_directive to activate researched corporate edicts (inspect unlocked options in get_tech_and_build_options).',
+      },
+      orbitalLaunchpad: {
+        prereq: 'Radar Array (radar) unlocks Orbital Launchpad (launchpad).',
+        workflow:
+          'Place launchpad -> call launchpad_action({ action: "build_rocket" }) once to build the reusable Starship stack -> call launchpad_action({ action: "build_sat" }) to load 5 Starshield satellites -> call launchpad_action({ action: "launch" }) to launch and sweep FoW across 2 orbital passes (inspect building.rocketStage and snapshot.orbital).',
+      },
+      wondersAndSuperweapons: {
+        wonder:
+          'Build a Wonder (wonder) in the late game and call advance_wonder through Stage 1 -> 2 -> 3 to trigger a globally broadcast Wonder Victory countdown (240s standard, 150s Doomsday). Rivals receive the Wonder coordinates and must destroy it before 0s.',
+        superweapon:
+          'Build a Superweapon Silo (superweapon) and fire catalyst_strike, emp_shockwave, or recon_sweep with trigger_superweapon.',
+        mcvAndExpansion:
+          'Train an MCV (mcv) at a War Foundry or pack an existing Construction Yard with pack_or_deploy_yard({ action: "pack_yard" }). Drive the MCV to an expansion site and call pack_or_deploy_yard({ action: "deploy_mcv" }) to establish a secondary base or rebuild a destroyed Yard.',
+      },
+      baseLayoutAndFortifications: {
+        zones:
+          'place_building({ autoPlaceNearBase: true, zone }) uses role-aware street spacing by default: refineries near crystals, smelters near scrap, defenses on the forward arc, power/tech/launchpad/wonder in backline. Walls form 1-tile perimeter rings; wallgate and wallturret convert spaced perimeter walls in-place.',
+        repairAndSupport:
+          'Build Repair Bay (repairbay) to dispatch 6 automated repair drones across your base. Use repair_building to toggle field repair or building power, and use_tactical_ability({ ability: "lockdown", buildingId }) for +60% emergency armor.',
+      },
+      tacticalAbilitiesAndDiplomacy: {
+        abilities:
+          'use_tactical_ability supports drop_pod, drop_bunker, lockdown, hack_bridge, sabotage_factory, spring_sleeper, tow_target (for Tow Rigs recovering wrecks/crippled vehicles), and attack_prop.',
+        diplomacyAndBounties:
+          'In multiplayer human matches with diplomacy enabled, use set_diplomacy (war/ceasefire/ally) and post_bounty to shift FFA alliances or place credits on the match leader.',
+        mobileCommand: 'Use pack_or_deploy_yard to pack a Yard into an MCV or deploy an MCV at an expansion.',
+      },
+      squadGroupsAndPassiveAutomation: {
+        unitGroups:
+          'Use manage_unit_group ({ action: "set" | "add" | "remove" | "clear" | "list", name, unitIds }) to run multiple independent fronts (e.g. group:raiders, group:heavy, group:specops) via issue_unit_order({ unitIds: "group:<name>", ... }), or order individual unit IDs directly.',
+        ugvBasePatrol:
+          'Armed droid-class UGVs left un-ordered inside your base automatically patrol your base perimeter and intercept raiders (manual orders or Hold stance override automation; resumes after 10s idle in base). Leave 2-3 droids at home for free base security.',
+        towRigAutomation:
+          'Tow Rigs (towrig) automatically salvage visible wrecks/hulks near your base AND automatically guard your Harvesters and Salvagers between jobs unless manually overridden.',
+      },
+      environmentalWarfare: {
+        geothermalVents:
+          'Explored untapped geoVents appear in snapshot.tacticalMap.untappedGeoVents and get_sector_geography. Place a Geothermal Tap (geotap) directly on a vent for clean power; use Relay Pylons (relay_pylon) to extend build influence to distant vents.',
+        bridgesAndChokes:
+          'Blow up intact bridges (order: "attackTarget", targetId: "bridge:<id>") or collapse chokes (targetId: "choke:<id>") to sever enemy flank routes; restore destroyed bridges with use_tactical_ability({ ability: "hack_bridge", unitIds, bridgeId }).',
+        stealthParks:
+          'Move flankers or ambush units inside explored Stealth Parks (snapshot.tacticalMap.stealthParks) to conceal them until they strike.',
+        transformersAndCryoLeaks:
+          'Street Transformers emit an AoE EMP stun when damaged/destroyed near enemy armies; Cryo Coolant Leaks slow and freeze passing units (Engineers automatically seal a leak when moved onto it).',
+        dataVaultsAndEmpCombo:
+          'Crack Data Vaults with order: "attackTarget", targetId: "neutral:<id>". In major battles, trigger_superweapon({ powerId: "emp_shockwave", x, z }) on clustered enemies immediately before charging in with heavy armor.',
       },
     },
     ...(ts ? { yourFaction: ts.faction } : {}),

@@ -309,6 +309,16 @@ test('P2P room codes/tokens and Host <-> Guest executeNetCommand, packNetSnapsho
   const code = generateRoomCode();
   assert.equal(isValidRoomCode(code), true, `Generated room code must be valid: ${code}`);
   assert.equal(normalizeRoomCode(code.slice(5).toLowerCase()), code, '4-char lowercase normalizes to MALF-XXXX');
+  assert.equal(
+    normalizeRoomCode(`https://malfuture.com/?room=${code}`),
+    code,
+    'Full invite URL normalizes to MALF-XXXX'
+  );
+  assert.equal(
+    normalizeRoomCode(`http://127.0.0.1:5173/?room=${code.toLowerCase()}&foo=1`),
+    code,
+    'Local invite URL with extra query params normalizes to MALF-XXXX'
+  );
   const tok = encodeManualToken('MF-OFFER-', {
     id: 'o1',
     sdp: 'v=0',

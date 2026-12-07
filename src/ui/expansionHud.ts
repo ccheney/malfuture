@@ -396,6 +396,10 @@ export class ExpansionHud extends CachedDomController {
   sacredAscHolder: HTMLElement | null;
   sacredAscClock: HTMLElement | null;
   sacredAscFill: HTMLElement | null;
+  wonderAscRow: HTMLElement | null;
+  wonderAscHolder: HTMLElement | null;
+  wonderAscClock: HTMLElement | null;
+  wonderAscFill: HTMLElement | null;
   anchorsEl: HTMLElement | null;
   anchorsCountEl: HTMLElement | null;
   anchorsListEl: HTMLElement | null;
@@ -442,6 +446,10 @@ export class ExpansionHud extends CachedDomController {
     this.sacredAscHolder = null;
     this.sacredAscClock = null;
     this.sacredAscFill = null;
+    this.wonderAscRow = null;
+    this.wonderAscHolder = null;
+    this.wonderAscClock = null;
+    this.wonderAscFill = null;
     this.anchorsEl = null;
     this.anchorsCountEl = null;
     this.anchorsListEl = null;
@@ -961,6 +969,16 @@ export class ExpansionHud extends CachedDomController {
               <div id="ascendance-sacred-fill" class="ascendance-fill"></div>
             </div>
           </div>
+          <div id="ascendance-wonder-row" class="ascendance-row kind-wonder" hidden>
+            <div class="ascendance-head">
+              <span class="ascendance-title">★ WONDER ASCENDANCE</span>
+              <span id="ascendance-wonder-holder" class="ascendance-holder">P1 · ALLY</span>
+              <span id="ascendance-wonder-clock" class="ascendance-clock">04:00</span>
+            </div>
+            <div class="ascendance-track">
+              <div id="ascendance-wonder-fill" class="ascendance-fill"></div>
+            </div>
+          </div>
         `;
         this.ascendanceEl = el;
       }
@@ -974,6 +992,11 @@ export class ExpansionHud extends CachedDomController {
       this.sacredAscHolder = this.ascendanceEl.querySelector('#ascendance-sacred-holder');
       this.sacredAscClock = this.ascendanceEl.querySelector('#ascendance-sacred-clock');
       this.sacredAscFill = this.ascendanceEl.querySelector('#ascendance-sacred-fill');
+
+      this.wonderAscRow = this.ascendanceEl.querySelector('#ascendance-wonder-row');
+      this.wonderAscHolder = this.ascendanceEl.querySelector('#ascendance-wonder-holder');
+      this.wonderAscClock = this.ascendanceEl.querySelector('#ascendance-wonder-clock');
+      this.wonderAscFill = this.ascendanceEl.querySelector('#ascendance-wonder-fill');
     }
 
     if (host && this.ascendanceEl.parentElement !== host) {
@@ -1609,7 +1632,12 @@ export class ExpansionHud extends CachedDomController {
         : 0;
     const showSacredAsc = Boolean((sacredHud?.active || worldSys?.sacredVictoryActive) && sacredTimeLeft > 0);
 
-    const anyAsc = showRelicAsc || showSacredAsc;
+    // 3. Wonder Ascendance Countdown (240s standard / 150s Doomsday)
+    const wonderVictory = sim.strategy?.wonderVictory || null;
+    const wonderTimeLeft = wonderVictory?.active ? Math.max(0, Number(wonderVictory.timeLeft ?? 0)) : 0;
+    const showWonderAsc = Boolean(wonderVictory?.active && wonderTimeLeft > 0);
+
+    const anyAsc = showRelicAsc || showSacredAsc || showWonderAsc;
     this._setHidden('ascHidden', this.ascendanceEl, !anyAsc);
     if (!anyAsc) return;
 
@@ -1654,6 +1682,22 @@ export class ExpansionHud extends CachedDomController {
       );
       this._setText('ascSacredClock', this.sacredAscClock, formatTimerClock(sacredTimeLeft));
       this._setWidth('ascSacredFill', this.sacredAscFill, `${pct.toFixed(1)}%`);
+    }
+
+    this._setHidden('ascWonderHidden', this.wonderAscRow, !showWonderAsc);
+    if (showWonderAsc) {
+      const holderTeam = Number(wonderVictory?.team ?? -1);
+      const holderAll = wonderVictory?.alliance != null ? Number(wonderVictory.alliance) : null;
+      const duration = Math.max(1, Number(wonderVictory?.duration ?? 240));
+      const pct = clamp(((duration - wonderTimeLeft) / duration) * 100, 0, 100);
+      this._setClass('ascWonderCls', this.wonderAscRow, `ascendance-row kind-wonder ${toneFor(holderTeam, holderAll)}`);
+      this._setText(
+        'ascWonderHolder',
+        this.wonderAscHolder,
+        formatHolderLabel(sim, playerTeam, holderTeam, holderAll, isObserver)
+      );
+      this._setText('ascWonderClock', this.wonderAscClock, formatTimerClock(wonderTimeLeft));
+      this._setWidth('ascWonderFill', this.wonderAscFill, `${pct.toFixed(1)}%`);
     }
   }
 
