@@ -18,7 +18,16 @@ import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { WakeLockManager } from './engine/wakeLock.js';
 import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
-import { shouldPlayHudStrategySfx, shouldPlaySimStrategyAudio } from './game/visibilityHelpers.js';
+import {
+  isAlertForViewer,
+  newestViewerAlertSince,
+  isViewerTeam,
+  shouldCombatCueHeatMusic,
+  shouldPlayHudStrategySfx,
+  shouldPlaySimStrategyAudio,
+  type CombatCueTeams,
+  type CombatMusicContext,
+} from './game/visibilityHelpers.js';
 import { AmbienceAudioEngine } from './engine/ambienceAudio.js';
 import { MusicEngine } from './engine/music.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
@@ -2015,9 +2024,15 @@ async function main(): Promise<void> {
     }
     if (sim.alerts && sim.alerts.length > 0) {
       let latest: (typeof sim.alerts)[number] | null = null;
+      const alertView = {
+        localTeam: getLocalTeam(),
+        ignoreFog: Boolean(renderer?.ignoreFog),
+        isAllyTeam: (a: number, b: number) => Boolean(sim?.isAllyTeam?.(a, b)),
+      };
       for (let i = sim.alerts.length - 1; i >= 0; i--) {
         const a = sim.alerts[i];
-        if (a && !(a.type === 'superweapon' && a.x === 0 && a.z === 0)) {
+        // Jump to this viewer's own alerts, never to another team's out in the fog.
+        if (a && isAlertForViewer(a, alertView) && !(a.type === 'superweapon' && a.x === 0 && a.z === 0)) {
           latest = a;
           break;
         }
@@ -6472,6 +6487,23 @@ async function main(): Promise<void> {
     const cueIgnoreFog = Boolean(renderer?.ignoreFog);
     const cueVisible = (x: number | undefined, z: number | undefined): boolean =>
       isPositionalCueVisible(cueView, cueIgnoreFog, x, z);
+    // Battle music follows fights the viewer's team or an ally is in; a cue that names no team must be in sight.
+    const musicView: CombatMusicContext = {
+      localTeam,
+      ignoreFog: cueIgnoreFog,
+      isAllyTeam: (a, b) => Boolean(sim?.isAllyTeam?.(a, b)),
+      isPosVisible: cueVisible,
+    };
+    const heatCombat = (weight: number, urgent: boolean, cue: CombatCueTeams): void => {
+      if (shouldCombatCueHeatMusic(cue, musicView)) music.notifyCombat(weight, urgent);
+    };
+    /** The shooter and victim teams a sim combat cue (weapon, explosion, drone launch, collapse) carries. */
+    const combatCue = (ev: { team?: unknown; victimTeam?: unknown }, x?: number, z?: number): CombatCueTeams => ({
+      team: typeof ev.team === 'number' ? ev.team : undefined,
+      victimTeam: typeof ev.victimTeam === 'number' ? ev.victimTeam : undefined,
+      wx: x,
+      wz: z,
+    });
 
     // 1. Drain structured faction-tagged audio & announcer event bus (sim.drainAudioEvents)
     const drained = typeof sim.drainAudioEvents === 'function' ? sim.drainAudioEvents() : null;
@@ -6519,7 +6551,8 @@ async function main(): Promise<void> {
               hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800, alertToastOptions(ev.cue, ev.pingKind, wx, wz));
             }
             if (ev.cue === 'under_attack' || ev.cue === 'unit_under_attack') {
-              music.notifyCombat(3.5, true);
+              // The sim raises these only for the local team's own units and buildings.
+              heatCombat(3.5, true, { victimTeam: localTeam, wx, wz });
               handledAlert = true;
             } else if (ev.cue === 'construction_complete') {
               handledBuildComplete = true;
@@ -6543,10 +6576,10 @@ async function main(): Promise<void> {
             break;
           }
           case 'weapon':
+            heatCombat(ev.weaponType === 'rail' ? 1.2 : 0.45, false, combatCue(ev, wx, wz));
             // Gunfire inside the fog stays silent (zero-cheat fog); observers with full vision hear it all.
             if (!cueVisible(wx, wz)) break;
             audio.playWeapon?.(ev.weaponType || ev.projectile || 'tracer', wx, wz, fac);
-            music.notifyCombat(ev.weaponType === 'rail' ? 1.2 : 0.45, false);
             break;
           case 'explosion': {
             const big = Boolean(
@@ -6557,7 +6590,7 @@ async function main(): Promise<void> {
               ev.blastKind === 'fuel_thermobaric'
             );
             audio.playExplosion?.(ev.blastKind || ev.size || big, wx, wz, fac);
-            music.notifyCombat(big ? 3.2 : 1.4, big);
+            heatCombat(big ? 3.2 : 1.4, big, combatCue(ev, wx, wz));
             break;
           }
           case 'build_start':
@@ -6575,22 +6608,22 @@ async function main(): Promise<void> {
             break;
           case 'drone_launch':
             audio.playDroneLaunch?.(fac, wx, wz);
-            music.notifyCombat(0.7, false);
+            heatCombat(0.7, false, combatCue(ev, wx, wz));
             break;
           case 'drone_return':
             audio.playDroneReturn?.(fac, wx, wz);
             break;
           case 'building_collapse':
             audio.playBuildingCollapse?.(wx, wz, fac);
-            music.notifyCombat(3.6, true);
+            heatCombat(3.6, true, combatCue(ev, wx, wz));
             break;
           case 'crater_impact':
+            // No music heat: a shell's crater comes with its explosion cue, and an orbital strike with its own.
             audio.playCraterImpact?.(wx, wz, typeof ev.size === 'number' ? ev.size : Number(ev.size) || 1.0, fac);
-            music.notifyCombat(2.4, true);
             break;
           case 'power':
             audio.playPower?.(ev.cue || ev.powerId || '', wx, wz, fac);
-            music.notifyCombat(3.5, true);
+            heatCombat(3.5, true, { wx, wz });
             triggerAiBanter(fac, 'superweapon', { powerId: ev.powerId || ev.cue });
             break;
           case 'radar_ping':
@@ -6599,16 +6632,17 @@ async function main(): Promise<void> {
             break;
           case 'relic_stolen':
             audio.playExpansionSfx?.(ev.kind, { wx, wz, faction: fac });
-            music.notifyCombat(2.2, true);
+            // The thief's team and the robbed socket's team: a theft from the viewer counts in the fog too.
+            heatCombat(2.2, true, combatCue(ev, wx, wz));
             triggerAiBanter(fac, 'relic');
             break;
           case 'acid_surge':
             triggerAiBanter(fac, 'disaster', { eventName: 'Acid Seep Surge' });
-            music.notifyCombat(1.8, false);
+            heatCombat(1.8, false, { wx, wz });
             break;
           case 'rocket_launch':
             audio.playRocketLaunch?.(wx, wz, fac);
-            music.notifyCombat(2.2, true);
+            heatCombat(2.2, true, { wx, wz });
             break;
           case 'stage_sep':
             audio.playStageSep?.(wx, wz, fac);
@@ -6655,7 +6689,7 @@ async function main(): Promise<void> {
               ev.kind === 'ion_thunder' ||
               ev.kind === 'relic_alert'
             ) {
-              music.notifyCombat(3.5, true);
+              heatCombat(3.5, true, { wx, wz });
             }
             break;
           case 'sleeper_spring':
@@ -6695,7 +6729,7 @@ async function main(): Promise<void> {
             break;
           case 'geovent_eruption':
             audio.playExpansionSfx?.('geotap_vent', { wx, wz, faction: fac });
-            music.notifyCombat(1.5);
+            heatCombat(1.5, false, { wx, wz });
             break;
           case 'cryo_boil':
           case 'cryo_flash_boil':
@@ -6710,7 +6744,7 @@ async function main(): Promise<void> {
             break;
           case 'transformer_emp':
             audio.playEmpShockwave?.(true, wx, wz, fac);
-            music.notifyCombat(2.2, true);
+            heatCombat(2.2, true, { wx, wz });
             break;
           case 'factory_sabotaged': {
             const stratOk = shouldPlaySimStrategyAudio(ev.kind, {
@@ -6782,7 +6816,7 @@ async function main(): Promise<void> {
           case 'explosion': {
             const big = Boolean(ev.big || (typeof ev.radius === 'number' ? ev.radius : 0) >= 2.5);
             audio.playExplosion(big, evX, evZ, evFaction);
-            music.notifyCombat(big ? 3.2 : 1.4, big);
+            heatCombat(big ? 3.2 : 1.4, big, combatCue(ev, evX, evZ));
             break;
           }
           case 'voltaic':
@@ -6791,7 +6825,7 @@ async function main(): Promise<void> {
           case 'catalyst':
           case 'catalyst_strike':
             audio.playCrystalDetonate(evX, evZ);
-            music.notifyCombat(4.5, true);
+            heatCombat(4.5, true, combatCue(ev, evX, evZ));
             break;
           case 'shot':
           case 'muzzle': {
@@ -6803,26 +6837,26 @@ async function main(): Promise<void> {
                   ? ev.kind
                   : 'tracer';
             audio.playShot(proj, evX, evZ);
-            music.notifyCombat(0.45, false);
+            heatCombat(0.45, false, combatCue(ev, evX, evZ));
             break;
           }
           case 'prism':
           case 'beam':
             audio.playShot('prism', evX, evZ);
-            music.notifyCombat(0.45, false);
+            heatCombat(0.45, false, combatCue(ev, evX, evZ));
             break;
           case 'rail':
             audio.playShot('rail', evX, evZ);
-            music.notifyCombat(1.2, false);
+            heatCombat(1.2, false, combatCue(ev, evX, evZ));
             break;
           case 'swarm':
             audio.playShot('swarm', evX, evZ);
-            music.notifyCombat(0.7, false);
+            heatCombat(0.7, false, combatCue(ev, evX, evZ));
             break;
           case 'emp_shockwave':
           case 'emp_pulse':
             audio.playEmpShockwave(Boolean(ev.big), evX, evZ);
-            music.notifyCombat(ev.big ? 3.5 : 1.5, Boolean(ev.big));
+            heatCombat(ev.big ? 3.5 : 1.5, Boolean(ev.big), combatCue(ev, evX, evZ));
             break;
           case 'harvest':
           case 'harvest_spark':
@@ -6860,7 +6894,7 @@ async function main(): Promise<void> {
           case 'alert':
             if (evTeam == null || evTeam === localTeam) {
               audio.playAlert();
-              music.notifyCombat(3.5, true);
+              heatCombat(3.5, true, { victimTeam: localTeam });
               handledAlert = true;
             }
             break;
@@ -6885,19 +6919,28 @@ async function main(): Promise<void> {
     lastReadyBuilding = team ? team.readyBuilding : null;
 
     if (!handledAlert && sim.alerts && sim.alerts.length > 0) {
-      const latest = sim.alerts[sim.alerts.length - 1];
-      if (latest.time > lastAlertTime) {
-        lastAlertTime = latest.time;
+      // Only the viewer's own alerts beep: another team's relic pickup or capture stays quiet, and every new
+      // alert is marked heard so none beeps twice.
+      const { alert: latest, newestTime } = newestViewerAlertSince(sim.alerts, lastAlertTime, musicView);
+      lastAlertTime = newestTime;
+      if (latest) {
         audio.playAlert();
         if (latest.type === 'attack' || latest.kind === 'attack') {
-          music.notifyCombat(3.5, true);
+          heatCombat(3.5, true, { victimTeam: latest.team ?? localTeam, wx: latest.x, wz: latest.z });
         }
       }
     }
 
-    if ((sim.projectiles?.length || 0) >= 4) {
-      music.notifyCombat(0.35, false);
+    // Shells in flight keep the music up while the viewer's side fires them or an enemy aims them at it.
+    let viewerShells = 0;
+    for (const p of sim.projectiles ?? []) {
+      if (!p) continue;
+      const inFight =
+        isViewerTeam(p.team, musicView) ||
+        (typeof p.targetId === 'number' && isViewerTeam(sim.findEntityById(p.targetId)?.team, musicView));
+      if (inFight && ++viewerShells >= 4) break;
     }
+    if (viewerShells >= 4) heatCombat(0.35, false, { team: localTeam });
 
     const sharedCueCallbacks = {
       onToast: (title: string, detail: string, tone: string, durationMs: number, opts?: AlertToastOptions) => {
@@ -6916,7 +6959,8 @@ async function main(): Promise<void> {
         audio.playExpansionSfx?.(kind, opts);
       },
       onCombatMusic: (heat: number, urgent?: boolean) => {
-        music.notifyCombat(heat, urgent);
+        // Siege waves, doomsday launches and stage-3 wonders threaten every player, the viewer included.
+        heatCombat(heat, Boolean(urgent), { victimTeam: localTeam });
       },
     };
 

@@ -62,8 +62,18 @@ test('AI skirmish on the played rustbasin map: sixth AI unit by tick 3800, econo
     sim.step(SIM_DT);
     if (sixthUnitTick === null && sim.stats[1].unitsBuilt >= 6) sixthUnitTick = t;
     if (t === 800) {
+      // A unit holding a tech landmark beside its own base is not a rush. The AI may take landmarks
+      // within 48 of home during the scout grace period, and now that a team sees its whole base
+      // influence ring it spots the substation 40 units from its yard at once and claims it.
+      const homeLandmarks = worldMech(sim).techLandmarks.filter(
+        (lm) => Math.hypot(lm.x - neWorld.x, lm.z - neWorld.z) <= 48
+      );
       const earlyRushers = sim.units.filter(
-        (u) => u.team === 1 && u.type !== 'harvester' && Math.hypot(u.x - neWorld.x, u.z - neWorld.z) > 28
+        (u) =>
+          u.team === 1 &&
+          u.type !== 'harvester' &&
+          Math.hypot(u.x - neWorld.x, u.z - neWorld.z) > 28 &&
+          !homeLandmarks.some((lm) => Math.hypot(u.x - lm.x, u.z - lm.z) <= 8)
       );
       assert.equal(earlyRushers.length, 0, 'AI must respect opening grace period before rushing');
     }

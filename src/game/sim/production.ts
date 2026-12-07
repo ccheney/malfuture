@@ -672,6 +672,7 @@ export const productionMethods = {
             activeTrainer.rallyPoint
           ) {
             this.issueMove([unit.id], activeTrainer.rallyPoint.x, activeTrainer.rallyPoint.z, { attackMove: true });
+            this.strategy?.noteRallyOrder?.(unit.id);
           }
           if (t === (this.localTeam ?? 0)) {
             this._emitAudioEvent({

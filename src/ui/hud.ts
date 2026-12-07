@@ -20,6 +20,9 @@ import {
   YARD_TIERS,
   LAUNCHPAD_CONFIG,
   SALVAGE_SMELTER_RATE,
+  SMELTER_ALLOY_PER_SEC,
+  SMELTER_VTX_PER_ALLOY,
+  SMELTER_VTX_RESERVE_FRAC,
   SALVAGE_RELAY_RATE,
   SALVAGE_RELAY_VTX_RATE,
   getDefName,
@@ -55,6 +58,7 @@ import {
   formatWaveCompositionPreview,
   hasSiegeWaveIntel,
 } from './hudV2.js';
+import { isAlertForViewer } from '../game/visibilityHelpers.js';
 import { shouldShowAlertTicker, type AlertToastOptions } from './alertStack.js';
 import {
   collectSelectedAliveEntities,
@@ -4811,6 +4815,9 @@ export class HUDController {
             ? `+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`
             : `Spawns 1 free ${getDefName(UNITS.salvager, factionId)} & serves as Alloy Scrap drop-off.`
         );
+        bonuses.push(
+          `Smelts overflow VTX into Alloy (${SMELTER_VTX_PER_ALLOY} VTX : 1 Alloy, up to ${SMELTER_ALLOY_PER_SEC}/s) while VTX storage is ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full or more.`
+        );
       }
       if (def.id === 'repairbay')
         bonuses.push(
@@ -5107,7 +5114,22 @@ export class HUDController {
     this._setText('armyCount', this.armyCountEl, String(armyCount));
 
     const alerts = sim.alerts || [];
-    const latestLegacy = alerts.length > 0 ? alerts[alerts.length - 1] : null;
+    const newestLegacy = alerts.length > 0 ? alerts[alerts.length - 1] : null;
+    // The ticker shows this viewer's own alerts: another team's relic pickup or capture never reaches it.
+    const alertView = {
+      localTeam: playerTeam,
+      // Same fog-off flag the minimap and the alert jump read.
+      ignoreFog: Boolean(uiState.ignoreFog || playerTeam < 0),
+      isAllyTeam: (a: number, b: number) =>
+        Boolean((sim as { isAllyTeam?: (x: number, y: number) => boolean }).isAllyTeam?.(a, b)),
+    };
+    let latestLegacy: (typeof alerts)[number] | null = null;
+    for (let i = alerts.length - 1; i >= 0; i--) {
+      if (isAlertForViewer(alerts[i], alertView)) {
+        latestLegacy = alerts[i];
+        break;
+      }
+    }
     const activePings = sim.alertPings || [];
     const latestPing = activePings.length > 0 ? activePings[activePings.length - 1] : null;
     const isFreshLegacy = latestLegacy && (sim.time ?? 0) - (latestLegacy.time ?? 0) < 10.0;
@@ -5121,7 +5143,7 @@ export class HUDController {
         this.hudV2?.touchAlert?.('combat', a.x, a.z);
       }
     }
-    if (latestLegacy) this._lastAlertTouchTime = Math.max(this._lastAlertTouchTime, latestLegacy.time ?? 0);
+    if (newestLegacy) this._lastAlertTouchTime = Math.max(this._lastAlertTouchTime, newestLegacy.time ?? 0);
     if (this.alertTextEl && this.alertBtn) {
       const { hasAlert, urgent, text: alertTxt } = getAlertButtonState(latestPing, isFreshLegacy ? latestLegacy : null);
       const activity = this.hudV2?.getAlertStackActivity?.() ?? { live: 0, msSinceLastNotice: Infinity };

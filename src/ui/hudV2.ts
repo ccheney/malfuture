@@ -1057,6 +1057,8 @@ export class HudV2 extends CachedDomController {
   private _lastSimRef: AnyRecord | null;
   private _lastSimTime: number | null;
   private _lastMarketPrice: number | null;
+  /** VTX the BUY button spends: the shown price of 100 Alloy, so a click buys 100 Alloy. */
+  private _buyCost100: number | null;
   private _toasts: ToastEntry[];
   private _toastSeq: number;
   private _toastTimers: Set<ReturnType<typeof setTimeout>>;
@@ -1131,6 +1133,7 @@ export class HudV2 extends CachedDomController {
     this._lastSimRef = null;
     this._lastSimTime = null;
     this._lastMarketPrice = null;
+    this._buyCost100 = null;
 
     // Toast stack state (kept even headless for unit inspection)
     this._toasts = [];
@@ -1319,7 +1322,7 @@ export class HudV2 extends CachedDomController {
             </button>
             <button type="button" id="hudv2-sell-alloy" class="bt hudv2-mkt-btn sell" title="Sell 100 Alloy for VTX">
               <span>SELL 100</span>
-              <span id="hudv2-sell-sub" class="nm hudv2-mkt-sub">+272 VTX</span>
+              <span id="hudv2-sell-sub" class="nm hudv2-mkt-sub">+320 VTX</span>
             </button>
           </div>
         `;
@@ -1341,7 +1344,7 @@ export class HudV2 extends CachedDomController {
         this.btnBuyAlloy.dataset.bound = '1';
         this.btnBuyAlloy.addEventListener('click', () => {
           this.cb.onUiClick?.();
-          this.cb.onTradeMarket?.('buy_alloy', 100);
+          this._buyHundredAlloy();
         });
       }
       if (this.btnSellAlloy && !this.btnSellAlloy.dataset.bound) {
@@ -2114,6 +2117,11 @@ export class HudV2 extends CachedDomController {
     return relayPerMin + harvCount * 220;
   }
 
+  /** BUY 100: `buy_alloy` takes the VTX to spend, so send the shown price of 100 Alloy. */
+  _buyHundredAlloy(): void {
+    if (this._buyCost100 != null) this.cb.onTradeMarket?.('buy_alloy', this._buyCost100);
+  }
+
   _updateEconomyAndMarket(sim: AnyRecord, team: AnyRecord, strat: AnyRecord | null, summary: AnyRecord | null): void {
     if (!this.marketBarEl) return;
 
@@ -2139,7 +2147,9 @@ export class HudV2 extends CachedDomController {
 
     const rawPrice = Number(strat?.marketPrice ?? summary?.marketPrice ?? 320);
     const cost100 = rawPrice > 0 && rawPrice < 40 ? Math.round(rawPrice * 100) : Math.max(50, Math.round(rawPrice));
-    const sell100 = Math.round(cost100 * 0.85);
+    // The exchange pays the same price per 100 Alloy that it charges.
+    const sell100 = cost100;
+    this._buyCost100 = cost100;
 
     this._setText('mktVal', this.marketPriceEl, `100A : ${cost100}V`);
 
@@ -2817,6 +2827,7 @@ export class HudV2 extends CachedDomController {
     this._lastSimTime = null;
     this._lastCredits = null;
     this._lastMarketPrice = null;
+    this._buyCost100 = null;
     this._vtxEvents.length = 0;
   }
 

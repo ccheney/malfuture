@@ -667,6 +667,10 @@ export interface SimAudioEvent {
   seq: number;
   type: string;
   time: number;
+  /** Combat cues: the team that fired, or owned what blew up. */
+  team?: number;
+  /** Combat cues: the team that was hit, or lost what blew up. */
+  victimTeam?: number;
   [key: string]: unknown;
 }
 
@@ -682,6 +686,10 @@ export interface SimBusAudioEvent {
   faction?: string;
   powerId?: string;
   targetTeam?: number;
+  /** Combat cues: the team that fired, or owned what blew up. */
+  team?: number;
+  /** Combat cues: the team that was hit, or lost what blew up. */
+  victimTeam?: number;
   stance?: string;
   amount?: number;
   wx?: number;
@@ -1226,6 +1234,7 @@ export interface SimStrategySystem extends SimSerializableSubsystem {
   };
   towTarget: (rig: SimUnitState, targetId: unknown) => boolean;
   noteManualTowOrder?: (unitIds: number | readonly number[]) => void;
+  noteRallyOrder?: (unitId: number) => void;
   orderTowFetch?: (rig: SimUnitState, target: { id: number; kind?: string }) => boolean;
   sabotageFactory: (sapper: SimUnitState, building: SimBuildingState) => boolean;
 }

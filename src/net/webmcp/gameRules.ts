@@ -90,7 +90,7 @@ export function buildGameRulesBrief(sim?: WebMcpSimLike | null, localTeam = 0, o
       tip: 'move, attackMove, and patrol accept EITHER world (x, z) OR tile (tx, tz) coordinates. Buildings place at integer tile (tx, tz) or autoPlaceNearBase: true (with optional near anchor).',
     },
     strategicPriorities: [
-      'EARLY GAME ECONOMY (CRITICAL): Alloy Smelters generate 0 passive Alloy on their own. Immediately send your starting scout/droids out to explore and CAPTURE Alloy Salvage Relays (salvageNodes) by moving any unit within 7.5 world units for free passive Alloy/sec. Also train Salvagers to harvest Scrap Fields or use trade_alloy when needed.',
+      'EARLY GAME ECONOMY (CRITICAL): Your Construction Yard trickles 0.5 Alloy/s and Alloy Smelters only smelt overflow VTX (4 VTX : 1 Alloy, up to 1 Alloy/s each, while VTX storage is 90% full or more). Immediately send your starting scout/droids out to explore and CAPTURE Alloy Salvage Relays (salvageNodes) by moving any unit within 7.5 world units for free passive Alloy/sec. Also train Salvagers to harvest Scrap Fields or use trade_alloy when needed.',
       'SINGULARITY CORES (MASSIVE BONUSES & VICTORY): Whenever a Singularity Core (relic) is visible or exposed on the ground, send units immediately with pickupRelic (or move within 3.0 world units). As soon as ANY own unit has hasRelicId != null (carryingRelicUnitIds in get_tactical_snapshot), IMMEDIATELY ESCORT THAT CARRIER BACK TO YOUR CONSTRUCTION YARD (yard) OR RESONANCE LAB (tech) to socket it (auto-sockets within 3.6 world units). Carriers move 35% slower and drop the core on death — NEVER march a core carrier into an enemy base!',
       'DENY ENEMY CORES: Intercept enemy core carriers (state: "carried") to force a drop and steal the core. Destroy enemy Construction Yards or Resonance Labs holding socketed cores to dislodge them and stop Ascendance Victory.',
       'POWER & POP CAP: Keep powerProduced >= powerConsumed (low power slows production and disables defenses/superweapons). Upgrade your Construction Yard (upgrade_yard) to raise population cap (32 -> 56 -> 84 -> 120).',
@@ -100,7 +100,7 @@ export function buildGameRulesBrief(sim?: WebMcpSimLike | null, localTeam = 0, o
       economy: {
         vitrixCredits: 'Harvested from crystal fields by Harvesters and refined at Refineries.',
         alloy:
-          'CRITICAL: Alloy Smelters produce ZERO passive Alloy (SALVAGE_SMELTER_RATE = 0). Acquire Alloy via: (1) Capturing Alloy Salvage Relays (park any unit within 7.5 world units until captured for continuous passive Alloy/sec), (2) Harvesting Scrap Fields and battlefield wreckage with Salvager units, or (3) Buying/selling on the Black Market (trade_alloy).',
+          'Construction Yards trickle 0.5 Alloy/s. Each Alloy Smelter smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1 Alloy/s) only while VTX storage is 90% full or more, never below that line. Acquire more Alloy via: (1) Capturing Alloy Salvage Relays (park any unit within 7.5 world units until captured for continuous passive Alloy/sec), (2) Harvesting Scrap Fields and battlefield wreckage with Salvager units, or (3) Buying/selling on the Black Market (trade_alloy).',
         power:
           'Turbines (power) generate power. Low power slows unit/building production and disables defenses & Catalyst Strike.',
         yardTiers: yardPopCaps,
