@@ -55,7 +55,7 @@ test('Helios Commons: 100% Solarpunk prop purity, all 48 sp* props placed, zero 
 
   const forbiddenPlaceWords = /\b(slag|smelter|shanty|boneyard|bunker|fob|tollgate)\b/i;
 
-  for (const players of [2, 3, 4, 6]) {
+  for (const players of [2, 3, 4, 5, 6]) {
     const map = generateMap('helios_commons', undefined, { players });
     assert.equal(map.spawns.length, players, `P=${players}: spawn count matches`);
     assert.equal(map.mapTheme?.assetPack, 'solarpunk', `P=${players}: solarpunk assetPack`);
