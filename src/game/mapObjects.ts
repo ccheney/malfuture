@@ -441,6 +441,133 @@ export const SCENE_KIT_LORE: Readonly<Record<string, SceneKitLoreEntry>> = {
     howToUse: 'Use the boneyard silhouettes for navigation along desolate scrap-waste approaches.',
     ringBadge: 'BONEYARD · DEAD SIGNAGE',
   },
+  // --- Solarpunk Scene Kits (Helios Commons) ---
+  sp_helios_conservatory: {
+    subtitle: 'HERO BIOPHILIC CONSERVATORY PLAZA',
+    lore: 'A monumental photovoltaic Supertree and stained-glass geodesic atrium anchor the central Sunwell island.',
+    howToUse: 'Control the conservatory plaza to dominate inner canal bridges and late-game crystal harvests.',
+    ringBadge: 'HERO LANDMARK · HELIOS CONSERVATORY',
+  },
+  sp_vertical_forest_ward: {
+    subtitle: 'CLT VERTICAL FOREST RESIDENCES',
+    lore: 'Staggered timber-and-travertine towers lift living tree terraces high above sunlit pedestrian lanes.',
+    howToUse: 'Use the tall garden towers as line-of-sight anchors when defending mid-ring approaches.',
+    ringBadge: 'GARDEN WARD · VERTICAL FOREST',
+  },
+  sp_civic_pavilion_plaza: {
+    subtitle: 'ART NOUVEAU CIVIC HALL & FOUNTAIN',
+    lore: 'Sweeping brass arches, a limestone sundial, and a bubbling travertine basin mark this community plaza.',
+    howToUse: 'Rally mobile squads around the open fountain courtyard before pushing down adjacent promenades.',
+    ringBadge: 'CIVIC PLAZA · SUNDIAL HALL',
+  },
+  sp_waterwheel_aqueduct: {
+    subtitle: 'CANAL WATERWHEEL & AQUEDUCT HUB',
+    lore: 'An undershot cedar waterwheel turns steadily beneath carved limestone arches feeding the canal network.',
+    howToUse: 'Scout the reed-lined waterwheel bank for flanking infantry crossing nearby pebble fords.',
+    ringBadge: 'HYDRO HUB · WATERWHEEL MILL',
+  },
+  sp_transit_garden_hub: {
+    subtitle: 'GARDEN RINGLINE ECO-TRANSIT HUB',
+    lore: 'Curved verdigris-iron canopies and ceramic mosaic arches welcome solar cargo trikes along the boulevard.',
+    howToUse: 'Watch the transit hub crossroads—armies pivoting between lanes frequently pass this landmark.',
+    ringBadge: 'TRANSIT HUB · GARDEN RINGLINE',
+  },
+  sp_skybridge_terrace: {
+    subtitle: 'TWIN-TOWER VINE SKYBRIDGE',
+    lore: 'Elevated glass galleries draped in climbing ivy link twin sandstone towers above terraced herb beds.',
+    howToUse: 'Position ranged units behind the terraced planters while armor maneuvers past the twin towers.',
+    ringBadge: 'TERRACE · SKYBRIDGE GALLERY',
+  },
+  sp_aquaponics_garden: {
+    subtitle: 'HELICAL AQUAPONICS VERTICAL FARM',
+    lore: 'Turquoise irrigation spirals descend through glass crop trays paired with a copper rainwater cistern.',
+    howToUse: 'Use the spiral farm as a mid-ring waypoint between expansion crystal pockets and main lanes.',
+    ringBadge: 'FOOD-TECH · AQUAPONICS SPIRAL',
+  },
+  sp_solar_orchard: {
+    subtitle: 'TRACKING SOLAR SUNFLOWER GROVE',
+    lore: 'Hexagonal photovoltaic petals tilt toward the morning sun beside blossom trees and shaded canopies.',
+    howToUse: 'The passable solar pergolas let fast raiders cut cleanly across the orchard during flanks.',
+    ringBadge: 'SOLAR GROVE · TRACKING ARRAY',
+  },
+  sp_wind_ridge: {
+    subtitle: 'HELIX WIND-TURBINE POWER RIDGE',
+    lore: 'Quiet vertical-axis brass turbines spin atop sandstone outcrops above terraced earthen thermal batteries.',
+    howToUse: 'Occupy the elevated wind ridge to spot incoming outer-ring raids along the basin perimeter.',
+    ringBadge: 'WIND RIDGE · HELIX TURBINE',
+  },
+  sp_artisan_market: {
+    subtitle: 'ARTISAN COMMONS MARKET · INFANTRY COVER',
+    lore: 'Curved bamboo shade roofs shelter timber stalls, terracotta amphorae, and a cooperative notice board.',
+    howToUse: 'Garrison infantry under the market canopies to gain cover protection during mid-ring firefights.',
+    ringBadge: 'COVER FIELD · ARTISAN MARKET',
+  },
+  sp_seed_sanctuary: {
+    subtitle: 'CEDAR & LIMESTONE SEED LIBRARY',
+    lore: 'Columnar cypresses and kinetic brass wind chimes surround a vaulted community seed sanctuary.',
+    howToUse: 'Stage quiet flanking detachments behind the cypress grove before striking rival expansions.',
+    ringBadge: 'SANCTUARY · SEED LIBRARY',
+  },
+  sp_bamboo_coop: {
+    subtitle: 'BAMBOO MAKER CO-OP · INFANTRY COVER',
+    lore: 'Arched laminated-bamboo trusses, emerald stalks, and a tool-share kiosk form a sheltered craft yard.',
+    howToUse: 'Hold the bamboo workshop perimeter with infantry squads to anchor nearby crystal expansions.',
+    ringBadge: 'COVER FIELD · BAMBOO CO-OP',
+  },
+  sp_lotus_bioswale: {
+    subtitle: 'STEPPED LOTUS BIOSWALE WETLAND',
+    lore: 'Mossy golden limestone crags and lotus-filled reed shelves filter clear turquoise canal runoff.',
+    howToUse: 'Track enemy crossings near the timber footbridge where wetland creeks meet the ring road.',
+    ringBadge: 'BIOSWALE · LOTUS WEIR',
+  },
+  sp_pergola_promenade: {
+    subtitle: 'VINE-DRAPED PROMENADE GATEWAY',
+    lore: 'A mosaic civic arch and flowering timber pergola frame the sunlit avenue leading from the garden ward.',
+    howToUse: 'Every pergola and lamp along the promenade is passable—form up armies right through the arch.',
+    ringBadge: 'PROMENADE · MOSAIC ARCH',
+  },
+  sp_edge_gateway_portal: {
+    subtitle: 'VALLEY GARDEN ENTRANCE PORTAL',
+    lore: 'A grand limestone and solar-glass gateway welcomes outer-valley routes across the terraced rim.',
+    howToUse: 'Units pass freely beneath the valley portal arch when sweeping along the outer connector ring.',
+    ringBadge: 'VALLEY GATE · GARDEN PORTAL',
+  },
+  sp_hazard_geo_wellhead: {
+    subtitle: 'SOLAR-THERMAL CISTERN VENT',
+    lore: 'A copper-roofed cistern regulates deep thermal steam beneath the garden basin with bollard markers.',
+    howToUse: 'Keep lightly armored units clear of periodic thermal discharges around the marked cistern.',
+    ringBadge: 'THERMAL VENT · SOLAR CISTERN',
+  },
+  sp_hazard_cryo_rupture: {
+    subtitle: 'AQUEDUCT SLUICE COOLANT RUN',
+    lore: 'Carved limestone sluice channels vent chilled alpine meltwater across the stone apron.',
+    howToUse: 'Watch the bollard perimeter—chilled mist slows columns crossing directly over the sluice.',
+    ringBadge: 'COOLANT SLUICE · AQUEDUCT RUN',
+  },
+  sp_hazard_transformer_node: {
+    subtitle: 'MICRO-GRID THERMAL BATTERY POD',
+    lore: 'Brass-capped earthen battery columns discharge excess solar-grid charge near the road shoulder.',
+    howToUse: 'Avoid bunching shield-reliant squads next to the glowing battery columns during surges.',
+    ringBadge: 'GRID NODE · BATTERY POD',
+  },
+  sp_hazard_stealth_edge: {
+    subtitle: 'BOTANICAL TRELLIS CANOPY GLADE',
+    lore: 'Dense flowering trellises cast deep dappled shade concealing squads beneath the hanging vines.',
+    howToUse: 'Scout the shaded pergola glade carefully—ambush squads can hide beneath the thick canopy.',
+    ringBadge: 'SHADE GLADE · VINE TRELLIS',
+  },
+  sp_hazard_choke_perimeter: {
+    subtitle: 'SOLAR BOLLARD CROSSING GATE',
+    lore: 'Low copper-and-stone solar bollards mark a narrow structural crossing along the terraced boulevard.',
+    howToUse: 'Control the bollard approach to funnel advancing armor through a predictable firing lane.',
+    ringBadge: 'CROSSING GATE · SOLAR BOLLARDS',
+  },
+  sp_hazard_crystal_weir: {
+    subtitle: 'STONE-RIMMED CRYSTAL GARDEN WEIR',
+    lore: 'A stepped limestone filtration weir borders a living Vitrix crystal bloom fed by clean runoff.',
+    howToUse: 'Send harvesters along the clear meadow side of the weir to mine the crystal bloom efficiently.',
+    ringBadge: 'CRYSTAL WEIR · GARDEN TERRACE',
+  },
 };
 
 function sanitizeCosmeticLore(raw: unknown, maxLen = 220): string {

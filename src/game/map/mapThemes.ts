@@ -6,6 +6,7 @@
 import { DISTRICT_STYLE_NEONS } from '../../assets/palette.js';
 import type { MapTheme, NaturalSetId, ZoneId } from '../types.js';
 import { hazardHueBandOf, type HazardHueFamily } from './constants.js';
+import { SOLARPUNK_THEME_KIT_IDS } from './sceneKits/solarpunkKits.js';
 
 export type { MapTheme };
 
@@ -96,6 +97,15 @@ export const NATURAL_SETS: Readonly<Record<NaturalSetId, NaturalSetSpec>> = {
     ['acidIslet'],
     ['dustDevilVortex', 'ashMothSwarm']
   ),
+  solarpunk_garden: makeNaturalSet(
+    'solarpunk_garden',
+    ['spMossyLimestoneCrag', 'spSandstoneOutcrop'],
+    ['spBanyanGrove', 'spBlossomTree', 'spCypressPair', 'spBambooClump'],
+    ['spLotusReedBed', 'spWildflowerTuft'],
+    ['spTerracedPlanter', 'spWildflowerTuft', 'spLotusReedBed', 'spWindChimeTotem'],
+    ['spGardenIslet'],
+    ['spWindChimeTotem']
+  ),
 };
 
 type ThemeLookPreset = Pick<MapTheme, 'districtStyles' | 'naturalSet' | 'sky' | 'signTone' | 'ambience' | 'music'>;
@@ -125,6 +135,29 @@ const VOLTAIC_CALDERA_LOOK: ThemeLookPreset = {
   signTone: 'industrial',
   ambience: 'voltaic_arc',
   music: 'reactor_surge',
+};
+
+const SOLARPUNK_COMMONS_LOOK: Omit<MapTheme, 'id' | 'brief' | 'propTypeFloor'> = {
+  assetPack: 'solarpunk',
+  ground: ['#7f8f64', '#5a6849', '#b8a982'],
+  zoneMix: {
+    market_fringe: 1.45,
+    waterfront: 1.4,
+    open_flats: 1.25,
+    energy_belt: 1.15,
+    border: 1.05,
+    industrial_fringe: 0.9,
+    crystal_blight: 0.85,
+    scrap_wastes: 0.7,
+  },
+  hero: 'sp_helios_conservatory',
+  kits: [...SOLARPUNK_THEME_KIT_IDS],
+  districtStyles: [11, 12, 13, 14],
+  naturalSet: 'solarpunk_garden',
+  sky: { time: 0.34, lockNight: false, weatherBias: 'clear', haze: '#bfe0d4' },
+  signTone: 'solarpunk',
+  ambience: 'solarpunk_garden',
+  music: 'solarpunk_commons',
 };
 
 const URBAN_FORTRESS_KITS: readonly string[] = [
@@ -274,6 +307,11 @@ export const ARCHETYPE_THEMES: Record<string, MapTheme> = {
       'tank_farm_depot',
     ],
     ...VOLTAIC_CALDERA_LOOK,
+  },
+  solarpunk: {
+    id: 'solarpunk',
+    brief: 'Sunlit biophilic garden terraces, turquoise freshwater canals, and Art Nouveau eco-districts.',
+    ...SOLARPUNK_COMMONS_LOOK,
   },
 };
 
@@ -1273,6 +1311,13 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
     ambience: 'canal_flow',
     music: 'causeway_beat',
   },
+  helios_commons: {
+    id: 'helios_commons',
+    brief:
+      'Radially terraced Solarpunk eco-city with turquoise canals, vertical forest wards, and a central conservatory.',
+    ...SOLARPUNK_COMMONS_LOOK,
+    propTypeFloor: 45,
+  },
 };
 export const PROCEDURAL_MAP_THEMES: Record<string, MapTheme> = {
   wasteland: ARCHETYPE_THEMES.wasteland,
@@ -1337,8 +1382,11 @@ export function resolveRegionStyles(
   for (const st of theme?.districtStyles ?? []) {
     if (!pool.includes(st) && isStyleClearOfHazards(st, families)) pool.push(st);
   }
-  for (let st = 0; st < DISTRICT_STYLE_NEONS.length && pool.length < MAP_REGION_COUNT; st++) {
-    if (!pool.includes(st) && isStyleClearOfHazards(st, families)) pool.push(st);
+  if (theme?.assetPack !== 'solarpunk') {
+    const cyberpunkMax = Math.min(10, DISTRICT_STYLE_NEONS.length);
+    for (let st = 0; st < cyberpunkMax && pool.length < MAP_REGION_COUNT; st++) {
+      if (!pool.includes(st) && isStyleClearOfHazards(st, families)) pool.push(st);
+    }
   }
   if (pool.length === 0) pool.push(...(theme?.districtStyles?.length ? theme.districtStyles : [4]));
   return Array.from({ length: MAP_REGION_COUNT }, (_, q) => pool[q % pool.length]);

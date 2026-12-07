@@ -31,6 +31,7 @@ import { applySurvivalRecipe } from './presetsSurvival.js';
 import { applyNomadRecipe } from './presetsNomad.js';
 import { applySiegeRecipe } from './presetsSiege.js';
 import { applyGauntletRecipe } from './presetsGauntlet.js';
+import { applySolarpunkRecipe } from './presetsSolarpunk.js';
 
 function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
   const {
@@ -606,6 +607,7 @@ export function runLegacyMapRecipe(
   };
 
   for (const applyRecipe of [
+    applySolarpunkRecipe,
     applyCore2PRecipe,
     applyCoreMultiRecipe,
     applyCore6PRecipe,

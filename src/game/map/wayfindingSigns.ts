@@ -95,8 +95,11 @@ export const DESTINATION_SIGN_FACES: Readonly<Record<string, readonly number[]>>
   highwayGantrySpan: [0, Math.PI],
   cantileverSignMast: [0],
   highwayTollBooth: [0],
+  spVinePergolaArch: [0, Math.PI],
+  spCivicMosaicArch: [0, Math.PI],
+  spBotanicalSignpost: [0],
 });
-export const PORTAL_SIGN_PROPS: ReadonlySet<string> = new Set(['sectorEdgeBlastPortal']);
+export const PORTAL_SIGN_PROPS: ReadonlySet<string> = new Set(['sectorEdgeBlastPortal', 'spGardenGatewayPortal']);
 export const CROSSING_SIGN_PROPS: ReadonlySet<string> = new Set([
   'bridgeSuspensionPylon',
   'tunnelPortalArch',
@@ -104,6 +107,9 @@ export const CROSSING_SIGN_PROPS: ReadonlySet<string> = new Set([
   'viaductPier',
   'viaductDeck',
   'causewayCulvert',
+  'spStoneArchBridgePylon',
+  'spCanalMarkerPost',
+  'spTimberFootbridge',
 ]);
 /**
  * Props whose sign mount carries a hazard board (#100): the barrier and pipe fences and the passable
@@ -117,6 +123,9 @@ export const HAZARD_WARNING_BOARD_PROPS: ReadonlySet<string> = new Set([
   'pipelineJunctionValve',
   'pipelineSegmentRun',
   'chevronPostRow',
+  'spSolarBollardRow',
+  'spNoticeBoard',
+  'spAqueductSegment',
 ]);
 /** Props that carry a hazard board in the sign list: the same props, so every listed board is drawn. */
 export const HAZARD_BOARD_PROPS: ReadonlySet<string> = HAZARD_WARNING_BOARD_PROPS;
@@ -125,9 +134,20 @@ export const CLOSED_ROAD_SIGN_PROPS: ReadonlySet<string> = new Set([
   'checkpointBarricade',
   'jerseyBarrierRun',
   'highwayGantrySpan',
+  'spBotanicalSignpost',
+  'spVinePergolaArch',
+  'spSolarBollardRow',
 ]);
 /** Gateway mounts whose aspect is close to a 4:1 wide plate (billboards and tall neon keep their tiles). */
-export const GATEWAY_SIGN_PROPS: ReadonlySet<string> = new Set(['neonLanternArch', 'shrineGate', 'cantileverSignMast']);
+export const GATEWAY_SIGN_PROPS: ReadonlySet<string> = new Set([
+  'neonLanternArch',
+  'shrineGate',
+  'cantileverSignMast',
+  'spCivicMosaicArch',
+  'spBotanicalSignpost',
+  'spNoticeBoard',
+  'spVinePergolaArch',
+]);
 
 /** A closed-road board stands within this many tiles of one end of its severed link's path. */
 export const CLOSED_ROAD_END_RADIUS = 6.5;
@@ -724,8 +744,9 @@ export function buildWayfindingSignList(map: WayfindingSignMapInput | null | und
       placeId: best.placeId,
     });
   }
+  const portalGantryTypes = new Set(['highwayGantrySpan', 'spVinePergolaArch']);
   for (const p of portals) {
-    const gantry = nearestProp(entries, new Set(['highwayGantrySpan']), p.tx, p.tz, PORTAL_GANTRY_RADIUS, taken);
+    const gantry = nearestProp(entries, portalGantryTypes, p.tx, p.tz, PORTAL_GANTRY_RADIUS, taken);
     if (!gantry) continue;
     take(gantry);
     signs.push({
