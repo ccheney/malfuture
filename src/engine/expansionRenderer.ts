@@ -254,10 +254,11 @@ const EXPANSION_PART_ORDER: Record<string, number> = {
 };
 
 /**
- * World point the Acid Seep Surge geysers and mist rise from: the cinematic focus while it plays,
- * then the surge's own focal spot. `getVisualState()` reports that spot as `wx`/`wz`. Returns null
- * when no surge is known, so callers skip the effect rather than borrow the camera target, which
- * made the rings follow the view across the map.
+ * World point the Acid Seep Surge geysers and mist rise from. Prefers the surge's own focal spot,
+ * which `getVisualState()` reports as `wx`/`wz`: the cinematic focus is clamped to the map interior,
+ * so switching from it when the cinematic ends would jump the rings. The cinematic focus is only a
+ * fallback when the spot is unknown. Returns null when neither is known, so callers skip the effect
+ * rather than borrow the camera target, which made the rings follow the view across the map.
  */
 export function getAcidSurgeFocus(
   dVis: {
@@ -265,6 +266,10 @@ export function getAcidSurgeFocus(
     activeDisaster?: { type?: string; wx?: number; wz?: number } | null;
   } | null
 ): { x: number; z: number } | null {
+  const d = dVis?.activeDisaster;
+  if (d && d.type === 'acid_surge' && Number.isFinite(d.wx) && Number.isFinite(d.wz)) {
+    return { x: Number(d.wx), z: Number(d.wz) };
+  }
   const cin = dVis?.cinematic;
   if (
     cin?.active &&
@@ -273,10 +278,6 @@ export function getAcidSurgeFocus(
     Number.isFinite(cin.focusZ)
   ) {
     return { x: Number(cin.focusX), z: Number(cin.focusZ) };
-  }
-  const d = dVis?.activeDisaster;
-  if (d && d.type === 'acid_surge' && Number.isFinite(d.wx) && Number.isFinite(d.wz)) {
-    return { x: Number(d.wx), z: Number(d.wz) };
   }
   return null;
 }
