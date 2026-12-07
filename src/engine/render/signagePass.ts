@@ -9,6 +9,7 @@
 import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE, getActiveColorblindMode, getTeamColor } from '../../assets/palette.js';
 import { WAVE7_SIGNAGE_MOUNTS } from '../../assets/cityPropsWave7.js';
+import { SOLARPUNK_SIGNAGE_MOUNTS } from '../../assets/solarpunk/index.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer, setStaticSampler } from '../gl.js';
 import {
@@ -375,6 +376,7 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   // Hazard board on the middle chevron post of the passable warning row (#100).
   chevronPostRow: [{ x: 0, y: 0.46, z: 0.14, w: 0.34, h: 0.34, yaw: 0, slotType: 'hazard' }],
   ...WAVE7_SIGNAGE_MOUNTS,
+  ...SOLARPUNK_SIGNAGE_MOUNTS,
 
   // Wave 7 Ruins & Megastructure dead/unlit sign mounts (#70)
   deadBillboardFrame: [{ x: 0, y: 2.07, z: 0.1, w: 2.18, h: 0.96, yaw: 0, slotType: 'wide', dead: true }],

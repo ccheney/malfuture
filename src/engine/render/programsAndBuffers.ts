@@ -13,6 +13,7 @@ import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_LIGHT_EMITTERS, WAVE6_NON_SHADOW_PROPS } from '../../assets/cityPropsWave6.js';
 import { NON_BUILDING_PROP_TYPES, isCityBuildingProp } from '../../assets/propClassification.js';
 import { WAVE7_LIGHT_EMITTERS, WAVE7_NON_SHADOW_PROPS } from '../../assets/cityPropsWave7.js';
+import { SOLARPUNK_LIGHT_EMITTERS, SOLARPUNK_NON_SHADOW_PROP_TYPES } from '../../assets/solarpunk/index.js';
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
@@ -1542,6 +1543,7 @@ export const NON_SHADOW_PROP_TYPES = new Set<string>([
   'parkedCar',
   ...WAVE6_NON_SHADOW_PROPS,
   ...WAVE7_NON_SHADOW_PROPS,
+  ...SOLARPUNK_NON_SHADOW_PROP_TYPES,
 ]);
 
 export function registerNonShadowPropTypes(types: Iterable<string>): void {
@@ -1715,12 +1717,13 @@ export interface CityGlowSpec {
   y?: number;
 }
 
-export { WAVE6_LIGHT_EMITTERS, WAVE7_LIGHT_EMITTERS };
+export { WAVE6_LIGHT_EMITTERS, WAVE7_LIGHT_EMITTERS, SOLARPUNK_LIGHT_EMITTERS };
 
 const STATIC_CITY_GLOW_SPECS: Record<string, CityGlowSpec> = {
   ...WAVE5_LIGHT_EMITTERS,
   ...WAVE6_LIGHT_EMITTERS,
   ...WAVE7_LIGHT_EMITTERS,
+  ...SOLARPUNK_LIGHT_EMITTERS,
   megaTower: { r: 0.28, g: 0.9, b: 1.0, intensity: 1.25 },
   cyberSpire: { r: 0.96, g: 0.28, b: 0.78, intensity: 1.35 },
   holoMall: { r: 0.34, g: 0.88, b: 1.0, intensity: 1.15 },
