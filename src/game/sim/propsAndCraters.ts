@@ -493,7 +493,13 @@ export const propsAndCratersMethods = {
     const rad = prop.radius || 1.5;
     const isTinyProp = CRUSHABLE_STREET_PROPS.has(prop.type);
 
-    this.pushAudioEvent('explosion', { x: prop.x, z: prop.z, radius: rad * 2.2, big: !isTinyProp });
+    this.pushAudioEvent('explosion', {
+      x: prop.x,
+      z: prop.z,
+      radius: rad * 2.2,
+      big: !isTinyProp,
+      team: combatCueTeam(attacker),
+    });
     if (prop.explosive) {
       this._emitAudioEvent({
         kind: 'explosion',
@@ -792,7 +798,7 @@ export const propsAndCratersMethods = {
           }
         }
       });
-      this._damageGroundTrafficInRadius(wx, wz, radius + 0.8, damage);
+      this._damageGroundTrafficInRadius(wx, wz, radius + 0.8, damage, attackerTeam);
     } finally {
       this._collateralDepth--;
     }

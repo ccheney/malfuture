@@ -685,7 +685,14 @@ export const weaponsAndProjectilesMethods = {
       maxLife: isExplosion ? 0.5 : 0.25,
     });
     if (isExplosion) {
-      this.pushAudioEvent('explosion', { x: p.tx, z: p.tz, radius: fxRadius, big: p.type === 'mortar' });
+      this.pushAudioEvent('explosion', {
+        x: p.tx,
+        z: p.tz,
+        radius: fxRadius,
+        big: p.type === 'mortar',
+        team: p.team,
+        victimTeam: combatCueTeam(target),
+      });
       this._emitAudioEvent({
         kind: 'explosion',
         blastKind: fxProfile || 'heavy_armor',

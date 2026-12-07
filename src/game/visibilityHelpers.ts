@@ -197,7 +197,7 @@ export function shouldCombatCueHeatMusic(cue: CombatCueTeams, ctx: CombatMusicCo
 }
 
 /** Alerts every player hears about, whichever team raised them: victory countdowns and bounties. */
-const GAME_WIDE_ALERT_TYPES: ReadonlySet<string> = new Set(['sacred', 'wonder', 'bounty']);
+const GAME_WIDE_ALERT_TYPES: ReadonlySet<string> = new Set(['sacred', 'wonder', 'relic_ascendance', 'bounty']);
 
 /**
  * Whether a `sim.alerts` entry is for this viewer: one raised for the viewer's team or an ally, one that
