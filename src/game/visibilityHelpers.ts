@@ -213,3 +213,34 @@ export function isAlertForViewer(
   if (!isTeamId(alert.team)) return true;
   return isViewerTeam(alert.team, ctx) || GAME_WIDE_ALERT_TYPES.has(alert.type ?? '');
 }
+
+/** A `sim.alerts` entry as the alert sound reads it. */
+export interface TimedAlertLike {
+  readonly type?: string;
+  readonly kind?: string;
+  readonly team?: number | null;
+  readonly time: number;
+}
+
+/**
+ * The alerts raised since `sinceTime`: `alert` is the newest one for this viewer (null when every new alert
+ * belongs to another team), and `newestTime` is the newest alert time of any team, so the caller can mark all
+ * of them heard and none beeps twice. Another team's alert raised after the viewer's own does not hide it.
+ */
+export function newestViewerAlertSince<T extends TimedAlertLike>(
+  alerts: readonly (T | null | undefined)[] | null | undefined,
+  sinceTime: number,
+  ctx: ViewerTeamContext
+): { alert: T | null; newestTime: number } {
+  let newestTime = sinceTime;
+  let alert: T | null = null;
+  if (!alerts) return { alert, newestTime };
+  for (let i = alerts.length - 1; i >= 0; i--) {
+    const a = alerts[i];
+    if (!a) continue;
+    if (!(a.time > sinceTime)) break;
+    if (a.time > newestTime) newestTime = a.time;
+    if (!alert && isAlertForViewer(a, ctx)) alert = a;
+  }
+  return { alert, newestTime };
+}

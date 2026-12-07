@@ -20,6 +20,7 @@ import { WakeLockManager } from './engine/wakeLock.js';
 import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
 import {
   isAlertForViewer,
+  newestViewerAlertSince,
   isViewerTeam,
   shouldCombatCueHeatMusic,
   shouldPlayHudStrategySfx,
@@ -6631,7 +6632,8 @@ async function main(): Promise<void> {
             break;
           case 'relic_stolen':
             audio.playExpansionSfx?.(ev.kind, { wx, wz, faction: fac });
-            heatCombat(2.2, true, { wx, wz });
+            // The thief's team and the robbed socket's team: a theft from the viewer counts in the fog too.
+            heatCombat(2.2, true, combatCue(ev, wx, wz));
             triggerAiBanter(fac, 'relic');
             break;
           case 'acid_surge':
@@ -6917,23 +6919,26 @@ async function main(): Promise<void> {
     lastReadyBuilding = team ? team.readyBuilding : null;
 
     if (!handledAlert && sim.alerts && sim.alerts.length > 0) {
-      // Only the viewer's own alerts beep: another team's relic pickup or capture stays quiet.
-      const latest = sim.alerts[sim.alerts.length - 1];
-      if (latest.time > lastAlertTime) {
-        lastAlertTime = latest.time;
-        if (isAlertForViewer(latest, musicView)) {
-          audio.playAlert();
-          if (latest.type === 'attack' || latest.kind === 'attack') {
-            heatCombat(3.5, true, { victimTeam: latest.team ?? localTeam, wx: latest.x, wz: latest.z });
-          }
+      // Only the viewer's own alerts beep: another team's relic pickup or capture stays quiet, and every new
+      // alert is marked heard so none beeps twice.
+      const { alert: latest, newestTime } = newestViewerAlertSince(sim.alerts, lastAlertTime, musicView);
+      lastAlertTime = newestTime;
+      if (latest) {
+        audio.playAlert();
+        if (latest.type === 'attack' || latest.kind === 'attack') {
+          heatCombat(3.5, true, { victimTeam: latest.team ?? localTeam, wx: latest.x, wz: latest.z });
         }
       }
     }
 
-    // Shells in flight keep the music up only while the viewer's side is firing them.
+    // Shells in flight keep the music up while the viewer's side fires them or an enemy aims them at it.
     let viewerShells = 0;
     for (const p of sim.projectiles ?? []) {
-      if (p && isViewerTeam(p.team, musicView) && ++viewerShells >= 4) break;
+      if (!p) continue;
+      const inFight =
+        isViewerTeam(p.team, musicView) ||
+        (typeof p.targetId === 'number' && isViewerTeam(sim.findEntityById(p.targetId)?.team, musicView));
+      if (inFight && ++viewerShells >= 4) break;
     }
     if (viewerShells >= 4) heatCombat(0.35, false, { team: localTeam });
 
