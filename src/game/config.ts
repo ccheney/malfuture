@@ -183,10 +183,19 @@ export const BASE_STORAGE = 2000;
 export const BASE_ALLOY_STORAGE = 1000;
 export const BUILD_RADIUS_TILES = 22;
 export const SALVAGE_INFLUENCE_RADIUS = 10;
-export const BASE_ALLOY_TRICKLE = 0.25;
+export const BASE_ALLOY_TRICKLE = 0.5;
 export const SALVAGE_RELAY_RATE = 2.4;
 export const SALVAGE_RELAY_VTX_RATE = 8.0;
 export const SALVAGE_SMELTER_RATE = 0;
+/**
+ * Alloy Smelters smelt overflow Vitrix: while a team's VTX sits at or above this fraction of its VTX
+ * storage, each finished, powered smelter turns VTX into Alloy, never taking VTX below the line.
+ */
+export const SMELTER_VTX_RESERVE_FRAC = 0.9;
+/** Alloy per second one smelter produces from overflow VTX (halved on low power). */
+export const SMELTER_ALLOY_PER_SEC = 1.0;
+/** VTX consumed per Alloy smelted. */
+export const SMELTER_VTX_PER_ALLOY = 4;
 
 export const YARD_TIERS: Record<number, YardTierSpec> = {
   1: { tier: 1, name: 'Command Outpost', popCap: 32, cost: 0, alloyCost: 0, time: 0, hpBonus: 0, powerBonus: 0 },
@@ -480,7 +489,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     alloyStorage: 600,
     prereq: [],
     buildable: false,
-    desc: 'Core command hub. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.25 Alloy/s orbital drop-tether, and projects a 22-tile base influence zone. Upgradeable to Tier 4 for higher pop cap; pack into an MCV [U] to relocate.',
+    desc: 'Core command hub. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.5 Alloy/s orbital drop-tether, and projects a 22-tile base influence zone. Upgradeable to Tier 4 for higher pop cap; pack into an MCV [U] to relocate.',
   },
   power: {
     id: 'power',
@@ -566,7 +575,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     buildable: true,
     alloyRate: 0,
     spawnsSalvager: true,
-    desc: 'Alloy processing plant & Salvage Crawler drop-off (+300 Alloy cap). Includes 1 free Salvage Crawler to harvest scrap fields and wreckage.',
+    desc: 'Alloy processing plant & Salvage Crawler drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Salvage Crawler to harvest scrap fields and wreckage.',
   },
   alloysilo: {
     id: 'alloysilo',
