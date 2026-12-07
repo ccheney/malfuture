@@ -5085,6 +5085,12 @@ test('Observer mode hides the player HUD by real ids and keeps the minimap and s
     observerCss,
     /@media \(max-width: 960px\) \{[\s\S]*body\.observer-mode #command-sidebar \{\s*display: none;/
   );
+  // 5P–6P observer scoreboard keeps #btn-music-picker compact, reserves #tactical-strip via CSS var,
+  // wraps into balanced 3-column rows instead of 5+1 overlapping, and moves diplomacy clear of the caster dock.
+  assert.match(observerCss, /body\.observer-mode #btn-music-picker \{\s*width:\s*clamp\(/);
+  assert.match(observerCss, /\.obs-scoreboard-bar \{[^}]*var\(--obs-top-right-reserve/);
+  assert.match(observerCss, /\.obs-scoreboard-bar\[data-cols='3'\] \{[^}]*repeat\(3,/);
+  assert.match(observerCss, /body\.observer-mode \.hudv2-diplomacy-drawer \{\s*right:\s*368px;/);
 });
 
 test('The phone gate stands aside while the spectate bypass is active (#123)', () => {

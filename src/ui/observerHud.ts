@@ -489,6 +489,7 @@ export class ObserverHud {
   directorState: AutoDirectorState = { targetX: 0, targetZ: 0, lastSwitchAt: -10, lastScore: 0 };
 
   private _scoreboardEl: HTMLElement | null = null;
+  private _lastAvailScoreboardWidth = 0;
   private _casterDockEl: HTMLElement | null = null;
   private _casterBodyEl: HTMLElement | null = null;
   private _casterTabs: Map<CasterTabId, HTMLButtonElement> = new Map();
@@ -520,6 +521,8 @@ export class ObserverHud {
   private _lastPovKey = '';
   private _graphCanvas: HTMLCanvasElement | null = null;
   private _scrubbing = false;
+  private _stripResizeObserver: ResizeObserver | null = null;
+  private _onWindowResize: (() => void) | null = null;
 
   constructor(
     root: HTMLElement | null = typeof document !== 'undefined' ? document.getElementById('observer-hud-root') : null,
@@ -774,16 +777,84 @@ export class ObserverHud {
     if (this._exitBtn) {
       this._exitBtn.textContent = isLive ? 'MENU' : 'EXIT';
     }
+    this._startTopRightReserveWatch();
   }
 
   exit(): void {
     this.active = false;
     this.autoDirector = false;
+    this._stopTopRightReserveWatch();
     if (typeof document !== 'undefined') {
       document.body?.classList?.remove('observer-mode');
     }
     if (this.root) this.root.hidden = true;
     this.hideBriefingCard();
+  }
+
+  /** Keeps `.obs-scoreboard-bar` clear of `#tactical-strip` across viewport sizes and HUD scales. */
+  syncTopRightReserve(): void {
+    if (!this._scoreboardEl || typeof document === 'undefined' || typeof window === 'undefined') return;
+    if (window.innerWidth <= 960) {
+      this._scoreboardEl.style.removeProperty('--obs-top-right-reserve');
+      this._lastAvailScoreboardWidth = Math.max(0, window.innerWidth - 24);
+      this._syncScoreboardColumns();
+      return;
+    }
+    const strip = document.getElementById('tactical-strip');
+    const rect = strip && typeof strip.getBoundingClientRect === 'function' ? strip.getBoundingClientRect() : null;
+    if (rect && rect.width > 0 && rect.left > 0) {
+      // Reserve strip footprint from viewport right edge + 12px gap + 12px scoreboard left inset.
+      const reserve = Math.max(320, Math.ceil(window.innerWidth - rect.left + 24));
+      this._scoreboardEl.style.setProperty('--obs-top-right-reserve', `${reserve}px`);
+      this._lastAvailScoreboardWidth = Math.max(220, window.innerWidth - reserve);
+    } else if (window.innerWidth > 0) {
+      this._lastAvailScoreboardWidth = Math.max(220, window.innerWidth - 500);
+    }
+    this._syncScoreboardColumns();
+  }
+
+  /** Picks a balanced column count for 5P–6P scoreboards so rows never orphan a single card or clip. */
+  private _syncScoreboardColumns(): void {
+    if (!this._scoreboardEl) return;
+    const teamCount = Number(this._scoreboardEl.dataset.teamCount || 0);
+    const avail = this._lastAvailScoreboardWidth;
+    if (!(avail > 0) || teamCount < 5) {
+      delete this._scoreboardEl.dataset.cols;
+      return;
+    }
+    const singleRowMin = teamCount === 6 ? 1140 : 950;
+    const cols = avail >= singleRowMin ? String(teamCount) : avail >= 580 ? '3' : '2';
+    if (this._scoreboardEl.dataset.cols !== cols) {
+      this._scoreboardEl.dataset.cols = cols;
+    }
+  }
+
+  private _startTopRightReserveWatch(): void {
+    this._stopTopRightReserveWatch();
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const sync = () => this.syncTopRightReserve();
+    this._onWindowResize = sync;
+    window.addEventListener('resize', sync);
+    const strip = document.getElementById('tactical-strip');
+    if (strip && typeof ResizeObserver !== 'undefined') {
+      this._stripResizeObserver = new ResizeObserver(sync);
+      this._stripResizeObserver.observe(strip);
+    }
+    sync();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(sync);
+    }
+  }
+
+  private _stopTopRightReserveWatch(): void {
+    if (this._stripResizeObserver) {
+      this._stripResizeObserver.disconnect();
+      this._stripResizeObserver = null;
+    }
+    if (this._onWindowResize && typeof window !== 'undefined') {
+      window.removeEventListener('resize', this._onWindowResize);
+      this._onWindowResize = null;
+    }
   }
 
   setCasterTab(tab: CasterTabId): void {
@@ -1178,6 +1249,11 @@ export class ObserverHud {
 
   private _renderScoreboard(snapshots: ObserverTeamSnapshot[]): void {
     if (!this._scoreboardEl) return;
+    const teamCountStr = String(snapshots.length);
+    if (this._scoreboardEl.dataset.teamCount !== teamCountStr) {
+      this._scoreboardEl.dataset.teamCount = teamCountStr;
+      this._syncScoreboardColumns();
+    }
     const structKey = this._teamStructureKey(snapshots);
     if (structKey !== this._scoreboardStructKey) {
       this._scoreboardStructKey = structKey;
