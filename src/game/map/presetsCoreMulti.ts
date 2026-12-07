@@ -4,7 +4,16 @@
  */
 
 import { clamp, lerp, smoothstep } from '../../engine/math.js';
-import { BIOME, fbm2D, paintDisk, computeRegularSpawns, type LegacyMapContext } from './constants.js';
+import { BIOME, fbm2D, computeRegularSpawns, type LegacyMapContext } from './constants.js';
+import {
+  createCorner4PSpawns,
+  forEachNoiseTile,
+  paintDiskZone,
+  paintFlatNoiseTerrain,
+  pushCardinalAndDiagSalvageNodes,
+  pushQuadAndCardinalSeepNodes,
+  pushQuadSeepNodes,
+} from './presetHelpers.js';
 import { paintAsphaltPolyline, paintRingRoad, paintSpawnSpokesAndRing } from './roadsAndUrban.js';
 import { paintCliffMesa, paintSeepStream } from './terrainSculpting.js';
 
@@ -32,15 +41,7 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     const spawns = computeRegularSpawns(3, 54, 150, GS);
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        heights[idx] = (n - 0.5) * 0.3;
-        biomes[idx] = BIOME.DIRT;
-        moisture[idx] = 0.14;
-      }
-    }
+    paintFlatNoiseTerrain(ctx, 0.3, 0.14);
 
     // Three industrial acid coolant trenches along the mid-sector angles (90°, 210°, 330°)
     for (const deg of [90, 210, 330]) {
@@ -86,29 +87,25 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     const spawns = computeRegularSpawns(3, 54, 135, GS);
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const dCenter = Math.hypot(tx - GC, tz - GC);
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        if (dCenter < 4.5) {
-          biomes[idx] = BIOME.SEEP;
-          heights[idx] = -0.72;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (dCenter < 14.5) {
-          biomes[idx] = BIOME.MARSH;
-          heights[idx] = -0.18;
-          moisture[idx] = clamp(1.0 - (dCenter - 4.5) / 11.0, 0.52, 0.96);
-          buildGrid[idx] = 0;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = (n - 0.5) * 0.42 + smoothstep(24, 56, dCenter) * 0.72;
-          moisture[idx] = clamp(0.46 * (1.0 - (dCenter - 14.5) / 22.0), 0.12, 0.46);
-        }
+    forEachNoiseTile(ctx, 0.055, (tx, tz, idx, n) => {
+      const dCenter = Math.hypot(tx - GC, tz - GC);
+      if (dCenter < 4.5) {
+        biomes[idx] = BIOME.SEEP;
+        heights[idx] = -0.72;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (dCenter < 14.5) {
+        biomes[idx] = BIOME.MARSH;
+        heights[idx] = -0.18;
+        moisture[idx] = clamp(1.0 - (dCenter - 4.5) / 11.0, 0.52, 0.96);
+        buildGrid[idx] = 0;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = (n - 0.5) * 0.42 + smoothstep(24, 56, dCenter) * 0.72;
+        moisture[idx] = clamp(0.46 * (1.0 - (dCenter - 14.5) / 22.0), 0.12, 0.46);
       }
-    }
+    });
 
     // Rocky basalt mesa arcs between spawns
     for (const deg of [75, 195, 315]) {
@@ -165,15 +162,7 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     const spawns = computeRegularSpawns(3, 54, 150, GS);
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        heights[idx] = (n - 0.5) * 0.34;
-        biomes[idx] = BIOME.DIRT;
-        moisture[idx] = 0.22;
-      }
-    }
+    paintFlatNoiseTerrain(ctx, 0.34, 0.22);
 
     // Three wide branching acid estuaries from center out to edges along 90°, 210°, 330°
     for (const deg of [90, 210, 330]) {
@@ -190,10 +179,7 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     }
 
     // Central fertile Vitrix island inside the estuary confluence
-    paintDisk(biomes, GC, GC, 12.0, BIOME.DIRT, GS);
-    paintDisk(heights, GC, GC, 12.0, 0.22, GS);
-    paintDisk(walkGrid, GC, GC, 12.0, 1, GS);
-    paintDisk(buildGrid, GC, GC, 12.0, 0, GS);
+    paintDiskZone(ctx, GC, GC, 12.0, BIOME.DIRT, 0.22, 0);
 
     for (const [cx, cz, cr] of [
       [12, 12, 6.0],
@@ -246,23 +232,10 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     // 4P Megacity: Four fortified megacity quadrants linked by orthogonal neon boulevards
     ctx.theme = 'megacity';
     ctx.baseHeight = 0.2;
-    const spawns = [
-      { tx: 18, tz: 125 }, // SW
-      { tx: 125, tz: 18 }, // NE
-      { tx: 18, tz: 18 }, // NW
-      { tx: 125, tz: 125 }, // SE
-    ];
+    const spawns = createCorner4PSpawns();
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        heights[idx] = (n - 0.5) * 0.26;
-        biomes[idx] = BIOME.DIRT;
-        moisture[idx] = 0.12;
-      }
-    }
+    paintFlatNoiseTerrain(ctx, 0.26, 0.12);
 
     // 4 quadrant drainage basins tucked off the main boulevards
     paintSeepStream(
@@ -369,24 +342,8 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     );
     paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, 0.14, 2.5, GS, true, presetRoads);
 
-    seepNodes.push(
-      { tx: 57, tz: 57, variant: 2 },
-      { tx: 86, tz: 86, variant: 2 },
-      { tx: 57, tz: 86, variant: 2 },
-      { tx: 86, tz: 57, variant: 2 },
-      { tx: GC, tz: 24, variant: 1 },
-      { tx: GC, tz: 119, variant: 1 },
-      { tx: 24, tz: GC, variant: 1 },
-      { tx: 119, tz: GC, variant: 1 }
-    );
-    salvageNodes.push(
-      { tx: 46, tz: GC },
-      { tx: 97, tz: GC },
-      { tx: GC, tz: 46 },
-      { tx: GC, tz: 97 },
-      { tx: 36, tz: 36 },
-      { tx: 107, tz: 107 }
-    );
+    pushQuadAndCardinalSeepNodes(seepNodes, 57, 86, 2, 24, 119, 1, GC);
+    pushCardinalAndDiagSalvageNodes(salvageNodes, 46, 97, 36, 107, GC);
     return true;
   }
 
@@ -394,45 +351,33 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     // 4P Acid Marsh: Cruciform acid canals crossed by four elevated highway causeways
     ctx.theme = 'acid_marsh';
     ctx.baseHeight = 0.25;
-    const spawns = [
-      { tx: 18, tz: 125 }, // SW
-      { tx: 125, tz: 18 }, // NE
-      { tx: 18, tz: 18 }, // NW
-      { tx: 125, tz: 125 }, // SE
-    ];
+    const spawns = createCorner4PSpawns();
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        const warpX = (fbm2D(tx * 0.05, tz * 0.05, seed + 17) - 0.5) * 4.5;
-        const warpZ = (fbm2D(tx * 0.05, tz * 0.05, seed + 37) - 0.5) * 4.5;
-        const dCross = Math.min(Math.abs(tx - GC + warpX), Math.abs(tz - GC + warpZ));
-        if (dCross < 4.6) {
-          biomes[idx] = BIOME.SEEP;
-          heights[idx] = -0.88;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (dCross < 10.8) {
-          biomes[idx] = BIOME.MARSH;
-          heights[idx] = -0.22;
-          moisture[idx] = clamp(1.0 - (dCross - 4.6) / 6.8, 0.58, 0.96);
-          buildGrid[idx] = 0;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = (n - 0.5) * 0.34;
-          moisture[idx] = clamp(0.55 - (dCross - 10.8) * 0.03, 0.14, 0.55);
-        }
+    forEachNoiseTile(ctx, 0.055, (tx, tz, idx, n) => {
+      const warpX = (fbm2D(tx * 0.05, tz * 0.05, seed + 17) - 0.5) * 4.5;
+      const warpZ = (fbm2D(tx * 0.05, tz * 0.05, seed + 37) - 0.5) * 4.5;
+      const dCross = Math.min(Math.abs(tx - GC + warpX), Math.abs(tz - GC + warpZ));
+      if (dCross < 4.6) {
+        biomes[idx] = BIOME.SEEP;
+        heights[idx] = -0.88;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (dCross < 10.8) {
+        biomes[idx] = BIOME.MARSH;
+        heights[idx] = -0.22;
+        moisture[idx] = clamp(1.0 - (dCross - 4.6) / 6.8, 0.58, 0.96);
+        buildGrid[idx] = 0;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = (n - 0.5) * 0.34;
+        moisture[idx] = clamp(0.55 - (dCross - 10.8) * 0.03, 0.14, 0.55);
       }
-    }
+    });
 
     // Central overpass island
-    paintDisk(biomes, GC, GC, 13.0, BIOME.DIRT, GS);
-    paintDisk(heights, GC, GC, 13.0, 0.25, GS);
-    paintDisk(walkGrid, GC, GC, 13.0, 1, GS);
-    paintDisk(buildGrid, GC, GC, 13.0, 0, GS);
+    paintDiskZone(ctx, GC, GC, 13.0, BIOME.DIRT, 0.25, 0);
 
     // Outer corner cliffs
     for (const [cx, cz, cr] of [
@@ -504,29 +449,25 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     ];
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const dCenter = Math.hypot(tx - GC, tz - GC);
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        if (dCenter < 5.0) {
-          biomes[idx] = BIOME.SEEP;
-          heights[idx] = -0.78;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (dCenter < 20.0) {
-          biomes[idx] = BIOME.MARSH;
-          heights[idx] = -0.22;
-          moisture[idx] = clamp(1.0 - (dCenter - 5.0) / 16.0, 0.54, 0.96);
-          buildGrid[idx] = 0;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = (n - 0.5) * 0.4 + smoothstep(26, 52, dCenter) * 1.15;
-          moisture[idx] = clamp(0.48 * (1.0 - (dCenter - 20.0) / 24.0), 0.12, 0.48);
-        }
+    forEachNoiseTile(ctx, 0.055, (tx, tz, idx, n) => {
+      const dCenter = Math.hypot(tx - GC, tz - GC);
+      if (dCenter < 5.0) {
+        biomes[idx] = BIOME.SEEP;
+        heights[idx] = -0.78;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (dCenter < 20.0) {
+        biomes[idx] = BIOME.MARSH;
+        heights[idx] = -0.22;
+        moisture[idx] = clamp(1.0 - (dCenter - 5.0) / 16.0, 0.54, 0.96);
+        buildGrid[idx] = 0;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = (n - 0.5) * 0.4 + smoothstep(26, 52, dCenter) * 1.15;
+        moisture[idx] = clamp(0.48 * (1.0 - (dCenter - 20.0) / 24.0), 0.12, 0.48);
       }
-    }
+    });
 
     // 4 corner caldera mesas framing the diagonal expansion valleys
     for (const [cx, cz, cr] of [
@@ -586,16 +527,8 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
     paintRingRoad(GC, GC, 24, 1.05, 24, biomes, heights, walkGrid, buildGrid, 0.22, GS, false, presetRoads);
     paintRingRoad(GC, GC, 46, 1.05, 28, biomes, heights, walkGrid, buildGrid, 0.95, GS, false, presetRoads);
 
-    seepNodes.push(
-      { tx: 60, tz: 60, variant: 2 },
-      { tx: 83, tz: 83, variant: 2 },
-      { tx: 60, tz: 83, variant: 2 },
-      { tx: 83, tz: 60, variant: 2 },
-      { tx: 32, tz: 32, variant: 1 },
-      { tx: 111, tz: 111, variant: 1 },
-      { tx: 32, tz: 111, variant: 1 },
-      { tx: 111, tz: 32, variant: 1 }
-    );
+    pushQuadSeepNodes(seepNodes, 60, 83, 60, 83, 2, true);
+    pushQuadSeepNodes(seepNodes, 32, 111, 32, 111, 1, true);
     salvageNodes.push(
       { tx: 42, tz: 42 },
       { tx: 101, tz: 101 },

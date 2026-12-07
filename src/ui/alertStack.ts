@@ -256,25 +256,11 @@ export class AlertStackModel {
         if (family === 'wave_telegraph' || family === 'wave_boss') {
           return c;
         }
-        if (family === 'mcv_transit') {
-          const d = Math.hypot(c.x - (input.x as number), c.z - (input.z as number));
-          if (d <= this.radius && d < bestD) {
-            best = c;
-            bestD = d;
-          }
+        if (family === 'wave_event' && c.title === input.title) return c;
+        // Outside combat, mcv_transit, and wave_event, a place can hold different events (a core detected, then dropped).
+        if (family !== 'combat' && family !== 'mcv_transit' && family !== 'wave_event' && c.title !== input.title) {
           continue;
         }
-        if (family === 'wave_event') {
-          if (c.title === input.title) return c;
-          const d = Math.hypot(c.x - (input.x as number), c.z - (input.z as number));
-          if (d <= this.radius && d < bestD) {
-            best = c;
-            bestD = d;
-          }
-          continue;
-        }
-        // Outside combat a place can hold different events (a core detected, then dropped).
-        if (family !== 'combat' && c.title !== input.title) continue;
         const d = Math.hypot(c.x - (input.x as number), c.z - (input.z as number));
         if (d <= this.radius && d < bestD) {
           best = c;

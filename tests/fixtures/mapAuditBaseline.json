@@ -1,5 +1,5 @@
 {
-  "regenerate": "UPDATE_MAP_AUDIT_BASELINE=1 npx vitest run tests/mapAudit.test.js",
+  "regenerate": "UPDATE_MAP_AUDIT_BASELINE=1 bun run test -- tests/mapAudit.test.ts",
   "mapgenVersion": 7,
   "workCounterCap": 1.25,
   "presets": {

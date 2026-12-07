@@ -9,6 +9,17 @@ import { RESEARCH, RESEARCH_ORDER, VETERANCY } from './config.js';
 import { detonateCrystal } from './crystalSim.js';
 import type { CrystalSimLike } from './crystalSim.js';
 import type { SimulationLike, TeamState, UnitState } from './types.js';
+import {
+  emitWorldAudio,
+  emitWorldPopup,
+  findFirstUnitInRadius,
+  findNearestUnitInRange,
+  getCardinalOffsets,
+  getGroundY,
+  resolveMapSpawns,
+  resolveWorldPos,
+  type WorldAudioAlertHooks,
+} from './worldSystemHelpers.js';
 
 export const CACHE_PICKUP_RADIUS = 3.2;
 export const VAULT_CRACK_RADIUS = 4.6;
@@ -102,7 +113,7 @@ export interface CacheRngLike {
   next?: () => number;
 }
 
-export interface CacheVaultSimLike extends Omit<SimulationLike, 'map' | 'relics' | 'fog'> {
+export interface CacheVaultSimLike extends Omit<SimulationLike, 'map' | 'relics' | 'fog'>, WorldAudioAlertHooks {
   rng?: CacheRngLike;
   mutators?: { caches?: string; relics?: boolean; [key: string]: unknown };
   map?: NonNullable<SimulationLike['map']> & {
@@ -133,18 +144,6 @@ export interface CacheVaultSimLike extends Omit<SimulationLike, 'map' | 'relics'
         spawnRelicAt?: (x: number, z: number, opts?: Record<string, unknown>) => unknown;
       })
     | null;
-  pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
-  _emitAudioEvent?: (ev: Record<string, unknown>) => void;
-  pushEffect?: (effect: Record<string, unknown>) => void;
-  pushAlert?: (kind: string, message: string, x: number, z: number, team: number) => void;
-  pushAlertPing?: (
-    kind: string,
-    x: number,
-    z: number,
-    label: string,
-    cue?: string | null,
-    duration?: number
-  ) => unknown;
   depositCredits?: (team: number, amount: number, x?: number, z?: number) => number;
   depositAlloy?: (team: number, amount: number, opts?: Record<string, unknown>) => number;
   _recalcUnitStats?: (unit: UnitState) => void;
@@ -153,56 +152,6 @@ export interface CacheVaultSimLike extends Omit<SimulationLike, 'map' | 'relics'
   damageUnit?: (unit: UnitState, dmg: number, source: unknown, opts?: Record<string, unknown>) => void;
   _applyResearchBonus?: (team: number, techId: string) => void;
   recalculateEconomy?: () => void;
-}
-
-function resolvePos(
-  sim: CacheVaultSimLike | null | undefined,
-  pt: CachePosInput | null | undefined
-): { x: number; z: number } | null {
-  if (!pt) return null;
-  let x: number;
-  let z: number;
-  if (typeof pt.wx === 'number' && Number.isFinite(pt.wx) && typeof pt.wz === 'number' && Number.isFinite(pt.wz)) {
-    x = pt.wx;
-    z = pt.wz;
-  } else if (
-    typeof pt.x === 'number' &&
-    Number.isFinite(pt.x) &&
-    typeof pt.z === 'number' &&
-    Number.isFinite(pt.z) &&
-    pt.tx === undefined
-  ) {
-    x = pt.x;
-    z = pt.z;
-  } else if (
-    typeof pt.tx === 'number' &&
-    Number.isFinite(pt.tx) &&
-    typeof pt.tz === 'number' &&
-    Number.isFinite(pt.tz)
-  ) {
-    if (typeof sim?.map?.tileToWorld === 'function') {
-      const w = sim.map.tileToWorld(pt.tx, pt.tz);
-      x = w.x;
-      z = w.z;
-    } else {
-      x = (pt.tx + 0.5) * TILE_SIZE;
-      z = (pt.tz + 0.5) * TILE_SIZE;
-    }
-  } else {
-    return null;
-  }
-  return {
-    x: clamp(x, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
-    z: clamp(z, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
-  };
-}
-
-function getGroundY(sim: CacheVaultSimLike | null | undefined, x: number, z: number): number {
-  if (typeof sim?.map?.getHeightAtWorld === 'function') {
-    const y = sim.map.getHeightAtWorld(x, z);
-    return Number.isFinite(y) ? y : 0;
-  }
-  return 0;
 }
 
 function rngNext(rng: CacheRngLike | undefined, fallback?: SeededRNG): number {
@@ -225,9 +174,7 @@ function findClearDistrictSpot(
   avoidDistFromSpawns = 24,
   fallback?: SeededRNG
 ): { x: number; z: number } {
-  const spawns = (sim?.map?.spawns || [])
-    .map((s) => resolvePos(sim, s))
-    .filter((p): p is { x: number; z: number } => Boolean(p));
+  const spawns = resolveMapSpawns(sim);
   for (let attempt = 0; attempt < 40; attempt++) {
     const tx = Math.floor(rngNext(rng, fallback) * (MAP_SIZE - 16)) + 8;
     const tz = Math.floor(rngNext(rng, fallback) * (MAP_SIZE - 16)) + 8;
@@ -257,9 +204,7 @@ export function findTransitHighwaySpot(
   avoidDistFromSpawns = 22,
   fallback?: SeededRNG
 ): { x: number; z: number } {
-  const spawns = (sim?.map?.spawns || [])
-    .map((s) => resolvePos(sim, s))
-    .filter((p): p is { x: number; z: number } => Boolean(p));
+  const spawns = resolveMapSpawns(sim);
   const isClear = (tx: number, tz: number, wx: number, wz: number): boolean => {
     if (tx < 8 || tx >= MAP_SIZE - 8 || tz < 8 || tz >= MAP_SIZE - 8) return false;
     if (sim?.map?.walkGrid && sim.map.walkGrid[tz * MAP_SIZE + tx] !== 1) return false;
@@ -367,7 +312,7 @@ export class CacheVaultSystem {
     if (Array.isArray(cacheSpawns)) {
       for (let i = 0; i < cacheSpawns.length; i++) {
         const pt = cacheSpawns[i];
-        const pos = resolvePos(sim, pt);
+        const pos = resolveWorldPos(sim, pt);
         if (!pos) continue;
         const kind = pt.kind || this._pickRandomCacheKind();
         this.spawnCache(kind, pos.x, pos.z, { isDropPod: false });
@@ -384,7 +329,7 @@ export class CacheVaultSystem {
     if (Array.isArray(vaultSpawns)) {
       for (let i = 0; i < vaultSpawns.length; i++) {
         const pt = vaultSpawns[i];
-        const pos = resolvePos(sim, pt);
+        const pos = resolveWorldPos(sim, pt);
         if (pos) {
           this.spawnVault(pos.x, pos.z, pt.rewardType || null);
         }
@@ -393,12 +338,7 @@ export class CacheVaultSystem {
       // Fallback 4 vaults (placed in outer sectors for Siege Protocol)
       const mid = WORLD_SIZE * 0.5;
       const off = sim.gameMode === 'siege_protocol' ? WORLD_SIZE * 0.34 : WORLD_SIZE * 0.2;
-      const pts = [
-        { x: mid - off, z: mid },
-        { x: mid + off, z: mid },
-        { x: mid, z: mid - off },
-        { x: mid, z: mid + off },
-      ];
+      const pts = getCardinalOffsets(mid, off);
       for (let i = 0; i < pts.length; i++) {
         this.spawnVault(pts[i].x, pts[i].z);
       }
@@ -415,26 +355,11 @@ export class CacheVaultSystem {
   }
 
   _emitPopup(text: string, x: number, z: number, team = 0, color = '#3ef7ff'): void {
-    if (!this.sim?.popups) return;
-    this.sim.popups.push({
-      text,
-      x,
-      y: getGroundY(this.sim, x, z) + 2.8,
-      z,
-      team,
-      color,
-      life: 1.9,
-      maxLife: 1.9,
-    });
+    emitWorldPopup(this.sim, text, x, z, team, color, { yOffset: 2.8, life: 1.9 });
   }
 
   _emitAudio(kind: string, data: Record<string, unknown> = {}): void {
-    if (typeof this.sim?.pushAudioEvent === 'function') {
-      this.sim.pushAudioEvent(kind, data);
-    }
-    if (typeof this.sim?._emitAudioEvent === 'function') {
-      this.sim._emitAudioEvent({ kind, ...data });
-    }
+    emitWorldAudio(this.sim, kind, data, true);
   }
 
   spawnCache(
@@ -698,6 +623,14 @@ export class CacheVaultSystem {
     return true;
   }
 
+  private _forEachAliveNeutral(wx: number, wz: number, visitor: (e: NeutralEntity, dist: number) => void): void {
+    for (let i = 0; i < this.neutralEntities.length; i++) {
+      const e = this.neutralEntities[i];
+      if (!e || e.hp <= 0) continue;
+      visitor(e, Math.hypot(e.x - wx, e.z - wz));
+    }
+  }
+
   damageNeutralEntitiesInRadius(
     wx: number,
     wz: number,
@@ -707,30 +640,25 @@ export class CacheVaultSystem {
   ): number {
     if (!Number.isFinite(dmg) || dmg <= 0 || radius <= 0) return 0;
     let hits = 0;
-    for (let i = 0; i < this.neutralEntities.length; i++) {
-      const e = this.neutralEntities[i];
-      if (!e || e.hp <= 0) continue;
-      const d = Math.hypot(e.x - wx, e.z - wz);
-      if (d <= radius + (e.radius || 0.8)) {
-        const falloff = 1.0 - 0.5 * clamp(d / (radius + (e.radius || 0.8)), 0, 1);
+    this._forEachAliveNeutral(wx, wz, (e, d) => {
+      const hitRadius = radius + (e.radius || 0.8);
+      if (d <= hitRadius) {
+        const falloff = 1.0 - 0.5 * clamp(d / hitRadius, 0, 1);
         if (this.damageNeutralEntity(e.id, dmg * falloff, attacker)) hits++;
       }
-    }
+    });
     return hits;
   }
 
   getNearestNeutralTarget(wx: number, wz: number, maxRange = 16): NeutralEntity | null {
     let best: NeutralEntity | null = null;
     let bestDist = maxRange;
-    for (let i = 0; i < this.neutralEntities.length; i++) {
-      const e = this.neutralEntities[i];
-      if (!e || e.hp <= 0) continue;
-      const d = Math.hypot(e.x - wx, e.z - wz);
+    this._forEachAliveNeutral(wx, wz, (e, d) => {
       if (d <= bestDist) {
         bestDist = d;
         best = e;
       }
-    }
+    });
     return best;
   }
 
@@ -1004,7 +932,6 @@ export class CacheVaultSystem {
 
   _updateNeutralEntities(dt: number): void {
     const sim = this.sim;
-    const units = sim?.units || [];
 
     for (let i = 0; i < this.neutralEntities.length; i++) {
       const e = this.neutralEntities[i];
@@ -1014,48 +941,13 @@ export class CacheVaultSystem {
       if ((e.cooldown || 0) > 0) e.cooldown = Math.max(0, (e.cooldown || 0) - dt);
 
       // Find nearest living unit of any player/AI team within range
-      let target: UnitState | null = null;
-      let bestDist = e.range || 0;
-      let bestIdx = Infinity;
-      if (sim?._unitGridBuiltTick === sim?.tick && sim?._unitGridCells) {
-        const range = e.range || 0;
-        const invCell = 1.0 / (sim._unitGridCellSize || 10);
-        const dim = sim._unitGridDim || 29;
-        const maxC = dim - 1;
-        const minCx = clamp(Math.floor((e.x - range) * invCell), 0, maxC);
-        const maxCx = clamp(Math.floor((e.x + range) * invCell), 0, maxC);
-        const minCz = clamp(Math.floor((e.z - range) * invCell), 0, maxC);
-        const maxCz = clamp(Math.floor((e.z + range) * invCell), 0, maxC);
-        for (let cz = minCz; cz <= maxCz; cz++) {
-          const rowOff = cz * dim;
-          for (let cx = minCx; cx <= maxCx; cx++) {
-            const cell = sim._unitGridCells[rowOff + cx];
-            for (let ui = 0; ui < cell.length; ui++) {
-              const u = cell[ui];
-              if (!u || u.hp <= 0 || u.team < 0 || u.garrisonedIn) continue;
-              if (u.flying && !e.canHitAir) continue;
-              const d = Math.hypot(u.x - e.x, u.z - e.z);
-              const idx = u._simIdx ?? ui;
-              if (d < bestDist || (d === bestDist && idx < bestIdx)) {
-                bestDist = d;
-                bestIdx = idx;
-                target = u;
-              }
-            }
-          }
-        }
-      } else {
-        for (let ui = 0; ui < units.length; ui++) {
-          const u = units[ui];
-          if (!u || u.hp <= 0 || u.team < 0 || u.garrisonedIn) continue;
-          if (u.flying && !e.canHitAir) continue;
-          const d = Math.hypot(u.x - e.x, u.z - e.z);
-          if (d <= bestDist) {
-            bestDist = d;
-            target = u;
-          }
-        }
-      }
+      const target = findNearestUnitInRange(
+        sim,
+        e.x,
+        e.z,
+        e.range || 0,
+        (u) => u.hp > 0 && u.team >= 0 && !u.garrisonedIn && (!u.flying || Boolean(e.canHitAir))
+      );
 
       if (e.type === 'sentry_mech' && !target && (e.speed || 0) > 0) {
         // Patrol smoothly around anchor vault
@@ -1150,13 +1042,9 @@ export class CacheVaultSystem {
       }
     }
 
-    const useGrid = sim._unitGridBuiltTick === sim.tick && Boolean(sim._unitGridCells);
-    const invCell = useGrid ? 1.0 / (sim._unitGridCellSize || 10) : 0;
-    const dim = useGrid ? sim._unitGridDim || 29 : 0;
-    const maxC = dim - 1;
+    const isEligiblePicker = (u: UnitState): boolean => u.hp > 0 && !u.garrisonedIn && u.team >= 0;
 
     // 3. Update caches & trigger pickups / decoy fuses
-    const pickupR2 = CACHE_PICKUP_RADIUS * CACHE_PICKUP_RADIUS;
     for (let i = this.caches.length - 1; i >= 0; i--) {
       const c = this.caches[i];
       if (c.collected) {
@@ -1188,42 +1076,7 @@ export class CacheVaultSystem {
         continue;
       }
 
-      let triggerUnit: UnitState | null = null;
-      if (useGrid && sim._unitGridCells) {
-        const minCx = clamp(Math.floor((c.x - CACHE_PICKUP_RADIUS) * invCell), 0, maxC);
-        const maxCx = clamp(Math.floor((c.x + CACHE_PICKUP_RADIUS) * invCell), 0, maxC);
-        const minCz = clamp(Math.floor((c.z - CACHE_PICKUP_RADIUS) * invCell), 0, maxC);
-        const maxCz = clamp(Math.floor((c.z + CACHE_PICKUP_RADIUS) * invCell), 0, maxC);
-        let bestIdx = Infinity;
-        for (let cz = minCz; cz <= maxCz; cz++) {
-          const rowOff = cz * dim;
-          for (let cx = minCx; cx <= maxCx; cx++) {
-            const cell = sim._unitGridCells[rowOff + cx];
-            for (let ui = 0; ui < cell.length; ui++) {
-              const u = cell[ui];
-              if (!u || u.hp <= 0 || u.garrisonedIn || u.team < 0) continue;
-              const dx = u.x - c.x;
-              const dz = u.z - c.z;
-              if (dx * dx + dz * dz <= pickupR2) {
-                const idx = u._simIdx ?? ui;
-                if (idx < bestIdx) {
-                  bestIdx = idx;
-                  triggerUnit = u;
-                }
-              }
-            }
-          }
-        }
-      } else {
-        for (let ui = 0; ui < units.length; ui++) {
-          const u = units[ui];
-          if (!u || u.hp <= 0 || u.garrisonedIn || u.team < 0) continue;
-          if (Math.hypot(u.x - c.x, u.z - c.z) <= CACHE_PICKUP_RADIUS) {
-            triggerUnit = u;
-            break;
-          }
-        }
-      }
+      const triggerUnit = findFirstUnitInRadius(sim, c.x, c.z, CACHE_PICKUP_RADIUS, isEligiblePicker);
       if (triggerUnit) {
         this._netVer++;
         if (c.kind === 'voltaic_decoy') {
@@ -1252,43 +1105,7 @@ export class CacheVaultSystem {
       if (!v.unlocked) continue;
 
       const vR = Math.max(v.radius || 0, VAULT_CRACK_RADIUS);
-      const vR2 = vR * vR;
-      let crackUnit: UnitState | null = null;
-      if (useGrid && sim._unitGridCells) {
-        const minCx = clamp(Math.floor((v.x - vR) * invCell), 0, maxC);
-        const maxCx = clamp(Math.floor((v.x + vR) * invCell), 0, maxC);
-        const minCz = clamp(Math.floor((v.z - vR) * invCell), 0, maxC);
-        const maxCz = clamp(Math.floor((v.z + vR) * invCell), 0, maxC);
-        let bestIdx = Infinity;
-        for (let cz = minCz; cz <= maxCz; cz++) {
-          const rowOff = cz * dim;
-          for (let cx = minCx; cx <= maxCx; cx++) {
-            const cell = sim._unitGridCells[rowOff + cx];
-            for (let ui = 0; ui < cell.length; ui++) {
-              const u = cell[ui];
-              if (!u || u.hp <= 0 || u.garrisonedIn || u.team < 0) continue;
-              const dx = u.x - v.x;
-              const dz = u.z - v.z;
-              if (dx * dx + dz * dz <= vR2) {
-                const idx = u._simIdx ?? ui;
-                if (idx < bestIdx) {
-                  bestIdx = idx;
-                  crackUnit = u;
-                }
-              }
-            }
-          }
-        }
-      } else {
-        for (let ui = 0; ui < units.length; ui++) {
-          const u = units[ui];
-          if (!u || u.hp <= 0 || u.garrisonedIn || u.team < 0) continue;
-          if (Math.hypot(u.x - v.x, u.z - v.z) <= vR) {
-            crackUnit = u;
-            break;
-          }
-        }
-      }
+      const crackUnit = findFirstUnitInRadius(sim, v.x, v.z, vR, isEligiblePicker);
       if (crackUnit) {
         this._crackVault(v, crackUnit);
       }

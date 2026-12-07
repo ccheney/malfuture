@@ -7,6 +7,7 @@ import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, SIM_DT } from '../../game/config.js';
 import { isRenderReducedMotion } from './postProcess.js';
+import { numVal, optNum, strVal } from './subRendererCommon.js';
 import {
   createRepairDroneFlightState,
   pushDepotRepairDroneFx,
@@ -281,7 +282,9 @@ function latticeStart(tMin: number, step: number): number {
   return Math.ceil(Math.max(4, tMin) / step) * step;
 }
 
-function getEffectiveTrafficScale(relief: PerfReliefOptions | null | undefined): number {
+const DEFAULT_BOUNDS: CullBounds = { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
+
+export function getEffectiveTrafficScale(relief: PerfReliefOptions | null | undefined): number {
   if (relief?.ambientTrafficScale != null && Number.isFinite(relief.ambientTrafficScale)) {
     return clamp(relief.ambientTrafficScale, 0, 1);
   }
@@ -323,10 +326,7 @@ export function fillOpenFlatDustDevils(
     | null
     | undefined;
   if (!mapObj) return out;
-  const minX = bounds ? bounds.minX : -1e9;
-  const maxX = bounds ? bounds.maxX : 1e9;
-  const minZ = bounds ? bounds.minZ : -1e9;
-  const maxZ = bounds ? bounds.maxZ : 1e9;
+  const { minX, maxX, minZ, maxZ } = bounds ?? DEFAULT_BOUNDS;
 
   const pushDust = (x: number, y: number, z: number, radius: number, seed: number): void => {
     const idx = out.length;
@@ -443,10 +443,7 @@ export function fillHighMastLampMoths(
 ): LampMothCluster[] {
   out.length = 0;
   if (!Array.isArray(staticProps) || staticProps.length === 0) return out;
-  const minX = bounds ? bounds.minX : -1e9;
-  const maxX = bounds ? bounds.maxX : 1e9;
-  const minZ = bounds ? bounds.minZ : -1e9;
-  const maxZ = bounds ? bounds.maxZ : 1e9;
+  const { minX, maxX, minZ, maxZ } = bounds ?? DEFAULT_BOUNDS;
   const lamps = getAmbientPropSources(staticProps).lamps;
   for (let k = 0; k < lamps.length && out.length < 14; k++) {
     const { prop: p, index: i } = lamps[k];
@@ -646,18 +643,6 @@ export function collectIndustrialSkyDrones(
   return fillIndustrialSkyDrones(sim, staticProps, bounds, [], null, null, isWorldVisible, sampleTerrainHeight);
 }
 
-function numVal(v: unknown, fallback = 0): number {
-  return typeof v === 'number' ? v : fallback;
-}
-
-function optNum(v: unknown): number | undefined {
-  return typeof v === 'number' ? v : undefined;
-}
-
-function strVal(v: unknown, fallback = ''): string {
-  return typeof v === 'string' ? v : fallback;
-}
-
 export const fxDronesAndTrafficMethods = {
   _pushDroneSwarmFx(
     this: RendererContext,
@@ -829,8 +814,11 @@ export const fxDronesAndTrafficMethods = {
     fxBounds: CullBounds
   ): void {
     // 2d. Autonomous Base Repair Depot Drones & Self-Repair Micro-Drones
-    const { minX: fxMinX, maxX: fxMaxX, minZ: fxMinZ, maxZ: fxMaxZ } = fxBounds;
     const repairDrones = sim?.repairDrones || [];
+    const fxMinX = fxBounds.minX;
+    const fxMaxX = fxBounds.maxX;
+    const fxMinZ = fxBounds.minZ;
+    const fxMaxZ = fxBounds.maxZ;
     let flightStates = repairDroneFlightByCtx.get(this);
     if (!flightStates) {
       flightStates = new Map();
@@ -994,8 +982,11 @@ export const fxDronesAndTrafficMethods = {
     fxBounds: CullBounds
   ): void {
     // 2e. 3D Battlefield Tactical Radar Alert Ping Markers (sim.alertPings)
-    const { minX: fxMinX, maxX: fxMaxX, minZ: fxMinZ, maxZ: fxMaxZ } = fxBounds;
     const alertPings = sim?.alertPings || [];
+    const fxMinX = fxBounds.minX;
+    const fxMaxX = fxBounds.maxX;
+    const fxMinZ = fxBounds.minZ;
+    const fxMaxZ = fxBounds.maxZ;
     for (let i = 0; i < alertPings.length; i++) {
       const p = alertPings[i];
       if (!p) continue;

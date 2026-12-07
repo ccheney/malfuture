@@ -9,7 +9,7 @@
  */
 
 import { PASSABLE_CITY_PROP_TYPES } from '../../../assets/passablePropTypes.js';
-import type { KitRule, SceneKit, ZoneId } from './types.js';
+import type { KitRule, PartSpec, SceneKit, ZoneId } from './types.js';
 
 const PASSABLE_HAZARD_PROPS = PASSABLE_CITY_PROP_TYPES;
 
@@ -82,6 +82,13 @@ function makeObjectiveRuleKit(cfg: {
     blocking: 'none',
     maxCount: 16,
   };
+}
+
+function archPadSatellites(archPropType: string): PartSpec[] {
+  return [
+    { propType: archPropType, dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
+    { propType: 'hologramProjectorPad', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
+  ];
 }
 
 export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
@@ -191,10 +198,7 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     rule: { host: 'garrison', type: 'garrison_strongpoint' },
     tier: 'major',
     nucleusProp: 'tunnelPortalArch',
-    satellites: [
-      { propType: 'crosswalkSignalArch', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'hologramProjectorPad', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
-    ],
+    satellites: archPadSatellites('crosswalkSignalArch'),
     lightColor: '#ff8f3a',
     emitterKind: 'hologram',
     emitterColor: '#ff8f3a',
@@ -206,10 +210,7 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     rule: { host: 'garrison', type: 'precinct_bunker' },
     tier: 'major',
     nucleusProp: 'crosswalkSignalArch',
-    satellites: [
-      { propType: 'neonLanternArch', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'hologramProjectorPad', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
-    ],
+    satellites: archPadSatellites('neonLanternArch'),
     lightColor: '#48ceff',
     emitterKind: 'hologram',
     emitterColor: '#48ceff',
@@ -352,10 +353,7 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     rule: { host: 'waystation' },
     tier: 'major',
     nucleusProp: 'crosswalkSignalArch',
-    satellites: [
-      { propType: 'neonLanternArch', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'hologramProjectorPad', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
-    ],
+    satellites: archPadSatellites('neonLanternArch'),
     lightColor: '#48ceff',
     emitterKind: 'hologram',
     emitterColor: '#48ceff',
@@ -367,10 +365,7 @@ export const RULE_OBJECTIVE_KITS: readonly SceneKit[] = [
     rule: { host: 'bridge' },
     tier: 'major',
     nucleusProp: 'highwayGantrySpan',
-    satellites: [
-      { propType: 'crosswalkSignalArch', dx: -3, dz: 0, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'hologramProjectorPad', dx: 0, dz: 3, surface: 'land', blocksPath: false, optional: true },
-    ],
+    satellites: archPadSatellites('crosswalkSignalArch'),
     lightColor: '#ffd166',
     emitterKind: 'hologram',
     emitterColor: '#ffd166',

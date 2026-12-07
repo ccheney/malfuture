@@ -7,6 +7,8 @@
  * here writes sim state.
  */
 
+import { snapCameraFocus } from './cameraPath.js';
+
 /** Height the camera holds while it watches an orbital crash (the sim's orbital cinematic height). */
 export const ORBITAL_CRASH_CAMERA_HEIGHT = 74;
 /** Corridor fraction the camera looks at when the hulk enters the atmosphere (sim: `_enterOrbitalImpactPhase`). */
@@ -226,12 +228,7 @@ export function stepDisasterCameraPose(
     pose.z += (pose.goalZ - pose.z) * followBlend;
     pose.height += (pose.goalHeight - pose.height) * followBlend;
   }
-  camera.targetX = pose.x;
-  camera.goalTargetX = pose.x;
-  camera.targetZ = pose.z;
-  camera.goalTargetZ = pose.z;
-  camera.height = pose.height;
-  camera.goalHeight = pose.height;
+  snapCameraFocus(camera, pose.x, pose.z, pose.height);
   // Heading is held at the goal it had when the takeover began; the camera eases onto it as usual.
   camera.goalYaw = pose.yaw;
 }

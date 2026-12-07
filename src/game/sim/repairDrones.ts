@@ -14,6 +14,61 @@ import type {
   Simulation,
 } from '../simulation.js';
 import type { AttackerLike } from './combatDamage.js';
+import { recordKillCredit } from './simHelpers.js';
+
+function refreshSwarmTargetPos(
+  sim: Simulation,
+  s: Simulation['activeSwarms'][number]
+): { tgt: SimTarget | null; prop: ReturnType<Simulation['_propById']['get']> | null } {
+  const tgt = s.targetId != null ? sim.findEntityById(s.targetId) : null;
+  const prop = s.targetPropId != null ? sim._propById.get(s.targetPropId) : null;
+  if (tgt && tgt.hp > 0) {
+    s.targetX = tgt.x;
+    s.targetY = (tgt.y ?? sim.map.getHeightAtWorld(tgt.x, tgt.z)) + (tgt.flying ? 0.2 : 0.9);
+    s.targetZ = tgt.z;
+  } else if (prop && prop.state === 'intact') {
+    s.targetX = prop.x;
+    s.targetY = (prop.y ?? 0) + 1.0;
+    s.targetZ = prop.z;
+  }
+  return { tgt, prop };
+}
+
+function applyDroneDamage<T extends { hp: number; hitFlash: number }>(
+  drone: T,
+  amount: number,
+  onKill: () => void
+): void {
+  if (!drone || drone.hp <= 0 || amount <= 0) return;
+  drone.hp -= amount;
+  drone.hitFlash = 1.0;
+  if (drone.hp <= 0) {
+    drone.hp = 0;
+    onKill();
+  }
+}
+
+function steerRepairDroneToward(
+  sim: Simulation,
+  d: SimRepairDrone,
+  dx: number,
+  dz: number,
+  dist: number,
+  empSpeedMult: number,
+  dt: number,
+  refGroundY: number,
+  hoverHeight: number
+): void {
+  const step = Math.min(dist, (d.speed || 18) * empSpeedMult * dt);
+  if (dist > 0.001) {
+    d.x += (dx / dist) * step;
+    d.z += (dz / dist) * step;
+    d.yaw = Math.atan2(dx, dz);
+  }
+  const gY = sim.map.getHeightAtWorld(d.x, d.z);
+  const desiredY = Math.max(gY, refGroundY) + hoverHeight;
+  d.y = lerp(d.y, desiredY, clamp(dt * 8.0, 0, 1));
+}
 
 export function isUnitInCombatForSelfRepair(u: SimUnitState): boolean {
   return (
@@ -58,17 +113,7 @@ export const repairDronesMethods = {
       const launcher = s.launcherId != null ? this.findEntityById(s.launcherId) : null;
 
       if (s.phase === 'outbound') {
-        const tgt = s.targetId != null ? this.findEntityById(s.targetId) : null;
-        const prop = s.targetPropId != null ? this._propById.get(s.targetPropId) : null;
-        if (tgt && tgt.hp > 0) {
-          s.targetX = tgt.x;
-          s.targetY = (tgt.y ?? this.map.getHeightAtWorld(tgt.x, tgt.z)) + (tgt.flying ? 0.2 : 0.9);
-          s.targetZ = tgt.z;
-        } else if (prop && prop.state === 'intact') {
-          s.targetX = prop.x;
-          s.targetY = (prop.y ?? 0) + 1.0;
-          s.targetZ = prop.z;
-        }
+        refreshSwarmTargetPos(this, s);
 
         const dx = s.targetX - s.x;
         const dz = s.targetZ - s.z;
@@ -98,17 +143,7 @@ export const repairDronesMethods = {
       }
 
       if (s.phase === 'attacking') {
-        const tgt = s.targetId != null ? this.findEntityById(s.targetId) : null;
-        const prop = s.targetPropId != null ? this._propById.get(s.targetPropId) : null;
-        if (tgt && tgt.hp > 0) {
-          s.targetX = tgt.x;
-          s.targetY = (tgt.y ?? this.map.getHeightAtWorld(tgt.x, tgt.z)) + (tgt.flying ? 0.2 : 0.9);
-          s.targetZ = tgt.z;
-        } else if (prop && prop.state === 'intact') {
-          s.targetX = prop.x;
-          s.targetY = (prop.y ?? 0) + 1.0;
-          s.targetZ = prop.z;
-        }
+        const { tgt, prop } = refreshSwarmTargetPos(this, s);
 
         const orbitAng = s.timer * 10.5 + (s.weaveSeed || 0);
         s.x = s.targetX + Math.cos(orbitAng) * 0.65;
@@ -346,13 +381,7 @@ export const repairDronesMethods = {
     amount: number,
     attacker: AttackerLike | null = null
   ): void {
-    if (!drone || drone.hp <= 0 || amount <= 0) return;
-    drone.hp -= amount;
-    drone.hitFlash = 1.0;
-    if (drone.hp <= 0) {
-      drone.hp = 0;
-      this.killRepairDrone(drone, attacker);
-    }
+    applyDroneDamage(drone, amount, () => this.killRepairDrone(drone, attacker));
   },
 
   killRepairDrone(this: Simulation, drone: SimRepairDrone, attacker: AttackerLike | null = null): void {
@@ -375,13 +404,7 @@ export const repairDronesMethods = {
       life: 0.35,
       maxLife: 0.35,
     });
-    if (attacker && attacker.team !== undefined && this.isEnemyTeam(attacker.team, drone.team)) {
-      this.stats[attacker.team].kills++;
-      attacker.kills = (attacker.kills || 0) + 1;
-      if (attacker.kind === 'unit') {
-        this._checkVeterancy(attacker as unknown as SimUnitState);
-      }
-    }
+    recordKillCredit(this, attacker, drone.team);
   },
 
   _updateRepairDrones(this: Simulation, dt: number): void {
@@ -504,15 +527,7 @@ export const repairDronesMethods = {
           } else {
             d.phase = 'outbound';
             d.beamActive = false;
-            const step = Math.min(dist, (d.speed || 18) * empSpeedMult * dt);
-            if (dist > 0.001) {
-              d.x += (dx / dist) * step;
-              d.z += (dz / dist) * step;
-              d.yaw = Math.atan2(dx, dz);
-            }
-            const gY = this.map.getHeightAtWorld(d.x, d.z);
-            const desiredY = Math.max(gY, tgtGround) + hoverH;
-            d.y = lerp(d.y, desiredY, clamp(dt * 8.0, 0, 1));
+            steerRepairDroneToward(this, d, dx, dz, dist, empSpeedMult, dt, tgtGround, hoverH);
           }
           continue;
         }
@@ -523,15 +538,17 @@ export const repairDronesMethods = {
       const dx = depot.x - d.x;
       const dz = depot.z - d.z;
       const dist = Math.hypot(dx, dz);
-      const step = Math.min(dist, (d.speed || 18) * empSpeedMult * dt);
-      if (dist > 0.001) {
-        d.x += (dx / dist) * step;
-        d.z += (dz / dist) * step;
-        d.yaw = Math.atan2(dx, dz);
-      }
-      const groundY = this.map.getHeightAtWorld(d.x, d.z);
-      const desiredY = Math.max(groundY, depot.y) + (d.hoverHeight || def.droneHoverHeight || 2.4);
-      d.y = lerp(d.y, desiredY, clamp(dt * 8.0, 0, 1));
+      steerRepairDroneToward(
+        this,
+        d,
+        dx,
+        dz,
+        dist,
+        empSpeedMult,
+        dt,
+        depot.y,
+        d.hoverHeight || def.droneHoverHeight || 2.4
+      );
 
       if (dist < 1.5) {
         depot.droneDeployed = Math.max(0, (depot.droneDeployed || 0) - 1);
@@ -631,13 +648,7 @@ export const repairDronesMethods = {
     amount: number,
     attacker: AttackerLike | null = null
   ): void {
-    if (!drone || drone.hp <= 0 || amount <= 0) return;
-    drone.hp -= amount;
-    drone.hitFlash = 1.0;
-    if (drone.hp <= 0) {
-      drone.hp = 0;
-      this.killUnitRepairDrone(drone, attacker);
-    }
+    applyDroneDamage(drone, amount, () => this.killUnitRepairDrone(drone, attacker));
   },
 
   killUnitRepairDrone(this: Simulation, drone: SimUnitRepairDrone, _attacker: AttackerLike | null = null): void {

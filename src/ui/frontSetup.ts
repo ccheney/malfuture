@@ -9,6 +9,7 @@
 
 import { FRONT_MENU_ACCENTS, FRONT_MENU_MODES } from './frontMenu.js';
 import { EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
+import { handleRovingTabKeydown, syncSelectedTabButton } from './domUtils.js';
 import {
   MODE_SETTING_FIELDS,
   getModeBrief,
@@ -265,26 +266,18 @@ export class FrontSetupController {
 
     this.modeTablist.addEventListener('keydown', (e: KeyboardEvent) => {
       const tabs = [...(this.modeTablist?.querySelectorAll<HTMLElement>('[data-game-mode]') || [])];
-      if (tabs.length === 0) return;
-      const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-      const idx = tabs.indexOf(active as HTMLElement);
-      if (idx === -1) return;
-      let next = -1;
-      if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
-      else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
-      else if (e.key === 'Home') next = 0;
-      else if (e.key === 'End') next = tabs.length - 1;
-      if (next >= 0) {
-        const nextTab = tabs[next];
-        if ((nextTab as HTMLButtonElement).disabled) return;
-        e.preventDefault();
-        nextTab.focus?.();
-        const mode = normalizeSetupMode(nextTab.dataset.gameMode);
-        if (FRONT_MENU_MODES.includes(mode)) {
-          this._cb.onSelectMode(mode);
-          this._cb.onUiClick?.();
-        }
-      }
+      handleRovingTabKeydown(
+        e,
+        tabs,
+        (nextTab) => {
+          const mode = normalizeSetupMode(nextTab.dataset.gameMode);
+          if (FRONT_MENU_MODES.includes(mode)) {
+            this._cb.onSelectMode(mode);
+            this._cb.onUiClick?.();
+          }
+        },
+        { skipDisabled: true }
+      );
     });
   }
 
@@ -309,13 +302,7 @@ export class FrontSetupController {
         const btnMode = normalizeSetupMode(btn.dataset.gameMode);
         const btnMeta = getSetupModeMeta(btnMode);
         btn.style?.setProperty('--a', btnMeta.accent);
-        const selected = btnMode === mode;
-        btn.classList.toggle('on', selected);
-        btn.setAttribute('aria-selected', String(selected));
-        btn.tabIndex = selected ? 0 : -1;
-        if ('disabled' in btn) {
-          (btn as HTMLButtonElement).disabled = isGuest;
-        }
+        syncSelectedTabButton(btn, btnMode === mode, isGuest);
       }
     }
 

@@ -5,6 +5,7 @@
 
 import type { ComicRenderer, RenderCameraLike } from '../renderer.js';
 import { VERTEX_STRIDE_FLOATS, bindVertexLayout, setStaticSampler } from '../gl.js';
+import { setStandardAlphaBlend } from './partBatchPool.js';
 import {
   SHADOW_RES,
   createRendererPrograms,
@@ -101,12 +102,7 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
     gl.viewport(0, 0, renderer.width, renderer.height);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
-    gl.enable(gl.BLEND);
-    if (gl.blendFuncSeparate) {
-      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-    } else {
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    }
+    setStandardAlphaBlend(gl);
 
     const bindOverlayCommon = (prog: ProgramLike): void => {
       const u = prog._uniforms;

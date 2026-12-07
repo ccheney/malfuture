@@ -188,6 +188,49 @@ export function groupSocketedVaults(
 }
 
 /** Pure: the snapshot body from a visible snapshot plus the bridge lookups (exported for tests). */
+export interface SpecialGameModeResolvers {
+  getWaveSurvival?: (sim: WebMcpSimLike, team: number) => unknown;
+  getDoomsday?: (sim: WebMcpSimLike, team: number) => unknown;
+  getNomadic?: (sim: WebMcpSimLike, team: number) => unknown;
+  getMonolithSiege?: (sim: WebMcpSimLike, team: number) => unknown;
+  getGauntlet?: (sim: WebMcpSimLike, team: number) => unknown;
+}
+
+export function resolveSpecialGameModeSummaries(
+  sim: WebMcpSimLike,
+  localTeam: number,
+  resolvers: SpecialGameModeResolvers
+): {
+  isSpecialMode: boolean;
+  fields: Record<string, unknown>;
+} {
+  const mode = sim.gameMode;
+  const isSiege = mode === 'siege_protocol';
+  const isDoomsday = mode === 'superweapon_race';
+  const isNomadic = mode === 'nomadic_mcv';
+  const isMonolith = mode === 'monolith_siege';
+  const isGauntlet = mode === 'tactical_gauntlet';
+  const waveSurvival =
+    isSiege && typeof resolvers.getWaveSurvival === 'function' ? resolvers.getWaveSurvival(sim, localTeam) : null;
+  const doomsday =
+    isDoomsday && typeof resolvers.getDoomsday === 'function' ? resolvers.getDoomsday(sim, localTeam) : null;
+  const nomadic = isNomadic && typeof resolvers.getNomadic === 'function' ? resolvers.getNomadic(sim, localTeam) : null;
+  const monolithSiege =
+    isMonolith && typeof resolvers.getMonolithSiege === 'function' ? resolvers.getMonolithSiege(sim, localTeam) : null;
+  const gauntlet =
+    isGauntlet && typeof resolvers.getGauntlet === 'function' ? resolvers.getGauntlet(sim, localTeam) : null;
+  return {
+    isSpecialMode: isSiege || isDoomsday || isNomadic || isMonolith || isGauntlet,
+    fields: {
+      ...(waveSurvival ? { waveSurvival } : {}),
+      ...(doomsday ? { doomsday } : {}),
+      ...(nomadic ? { nomadic } : {}),
+      ...(monolithSiege ? { monolithSiege } : {}),
+      ...(gauntlet ? { gauntlet } : {}),
+    },
+  };
+}
+
 export function buildTacticalSnapshot(
   ctx: TacticalToolContext,
   sim: WebMcpSimLike,
@@ -220,18 +263,7 @@ export function buildTacticalSnapshot(
   // A guest's pending (unconfirmed) entries are not in the host's queue.
   const queueLen = (q: unknown) => (Array.isArray(q) ? q.filter((e) => !isOptimisticQueueEntry(e)).length : 0);
 
-  const isSiege = sim.gameMode === 'siege_protocol';
-  const isDoomsday = sim.gameMode === 'superweapon_race';
-  const isNomadic = sim.gameMode === 'nomadic_mcv';
-  const isMonolith = sim.gameMode === 'monolith_siege';
-  const isGauntlet = sim.gameMode === 'tactical_gauntlet';
-  const waveSurvival =
-    isSiege && typeof ctx.getWaveSurvival === 'function' ? ctx.getWaveSurvival(sim, localTeam) : null;
-  const doomsday = isDoomsday && typeof ctx.getDoomsday === 'function' ? ctx.getDoomsday(sim, localTeam) : null;
-  const nomadic = isNomadic && typeof ctx.getNomadic === 'function' ? ctx.getNomadic(sim, localTeam) : null;
-  const monolithSiege =
-    isMonolith && typeof ctx.getMonolithSiege === 'function' ? ctx.getMonolithSiege(sim, localTeam) : null;
-  const gauntlet = isGauntlet && typeof ctx.getGauntlet === 'function' ? ctx.getGauntlet(sim, localTeam) : null;
+  const specialMode = resolveSpecialGameModeSummaries(sim, localTeam, ctx);
 
   // Strategic objectives summary (Singularity Cores, Alloy Salvage Relays, scrap, caches, vaults, landmarks).
   // Strictly built from FoW-safe `buildVisibleSnapshot` + own team's relic bonuses + public Ascendance timer.
@@ -312,7 +344,7 @@ export function buildTacticalSnapshot(
     ...(compact ? { compact: true } : {}),
     match: {
       mapId: snap.mapId,
-      ...(isSiege || isDoomsday || isNomadic || isMonolith || isGauntlet ? { gameMode: sim.gameMode } : {}),
+      ...(specialMode.isSpecialMode ? { gameMode: sim.gameMode } : {}),
       timeSec: snap.time,
       tick: snap.tick,
       paused: Boolean(ctx.isPaused()),
@@ -326,11 +358,7 @@ export function buildTacticalSnapshot(
         : {}),
       session: ctx.sessionStatus(sim),
     },
-    ...(waveSurvival ? { waveSurvival } : {}),
-    ...(doomsday ? { doomsday } : {}),
-    ...(nomadic ? { nomadic } : {}),
-    ...(monolithSiege ? { monolithSiege } : {}),
-    ...(gauntlet ? { gauntlet } : {}),
+    ...specialMode.fields,
     mapSummary,
     threatSummary,
     economy: {

@@ -10,6 +10,7 @@ import {
   BIOME,
   isInsideSpawnBuildZone,
   minDistToSpawns,
+  stampSegmentMask,
   type AmbientEmitterAnchor,
   type CatenaryLink,
   type GameMapLike,
@@ -29,10 +30,6 @@ import {
 } from '../../assets/cityPropsWave7.js';
 
 const DEFAULT_GRID_SIZE = 192;
-
-function clampInt(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v;
-}
 
 export const WAVE6_PROP_TYPES = new Set<string>(Object.keys(WAVE6_CITY_PROP_STATS));
 export const WAVE7_PROP_TYPES = new Set<string>(Object.keys(WAVE7_CITY_PROP_STATS));
@@ -167,33 +164,6 @@ export function buildLinkCoreMask(map: GameMapLike, options: LinkCoreMaskOptions
     if (biomes[i] === BIOME.ASPHALT) mask[i] = 1;
   }
 
-  const stampSegment = (ax: number, az: number, bx: number, bz: number, r: number): void => {
-    const r2 = r * r;
-    const dx = bx - ax;
-    const dz = bz - az;
-    const lenSq = dx * dx + dz * dz;
-    const x0 = clampInt(Math.floor(Math.min(ax, bx) - r), 0, size - 1);
-    const x1 = clampInt(Math.ceil(Math.max(ax, bx) + r), 0, size - 1);
-    const z0 = clampInt(Math.floor(Math.min(az, bz) - r), 0, size - 1);
-    const z1 = clampInt(Math.ceil(Math.max(az, bz) + r), 0, size - 1);
-    for (let tz = z0; tz <= z1; tz++) {
-      const row = tz * size;
-      for (let tx = x0; tx <= x1; tx++) {
-        let d2: number;
-        if (lenSq < 1e-6) {
-          d2 = (tx - ax) * (tx - ax) + (tz - az) * (tz - az);
-        } else {
-          const rawT = ((tx - ax) * dx + (tz - az) * dz) / lenSq;
-          const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
-          const px = ax + dx * t;
-          const pz = az + dz * t;
-          d2 = (tx - px) * (tx - px) + (tz - pz) * (tz - pz);
-        }
-        if (d2 <= r2) mask[row + tx] = 1;
-      }
-    }
-  };
-
   const placesById = new Map((map.worldGraph?.places || []).map((p) => [p.id, p]));
   const trimR = options.trimSceneTerminusRadius ?? 0;
   const trimRSq = trimR * trimR;
@@ -222,43 +192,17 @@ export function buildLinkCoreMask(map: GameMapLike, options: LinkCoreMaskOptions
     const trimTo = Boolean(
       trimR > 0 && toPlace?.kind === 'scene' && (endPt[0] - toPlace.tx) ** 2 + (endPt[1] - toPlace.tz) ** 2 <= 2.25
     );
+    const skipTrim =
+      trimFrom || trimTo
+        ? (tx: number, tz: number): boolean =>
+            Boolean(
+              (trimFrom && fromPlace && (tx - fromPlace.tx) ** 2 + (tz - fromPlace.tz) ** 2 <= trimRSq) ||
+              (trimTo && toPlace && (tx - toPlace.tx) ** 2 + (tz - toPlace.tz) ** 2 <= trimRSq)
+            )
+        : undefined;
 
     for (let s = 0; s < l.path.length - 1; s++) {
-      const ax = l.path[s][0];
-      const az = l.path[s][1];
-      const bx = l.path[s + 1][0];
-      const bz = l.path[s + 1][1];
-      if (!trimFrom && !trimTo) {
-        stampSegment(ax, az, bx, bz, r);
-        continue;
-      }
-      // Stamp segment while keeping the inner scene pad/apron around the scene Place clear
-      const r2 = r * r;
-      const dx = bx - ax;
-      const dz = bz - az;
-      const lenSq = dx * dx + dz * dz;
-      const x0 = clampInt(Math.floor(Math.min(ax, bx) - r), 0, size - 1);
-      const x1 = clampInt(Math.ceil(Math.max(ax, bx) + r), 0, size - 1);
-      const z0 = clampInt(Math.floor(Math.min(az, bz) - r), 0, size - 1);
-      const z1 = clampInt(Math.ceil(Math.max(az, bz) + r), 0, size - 1);
-      for (let tz = z0; tz <= z1; tz++) {
-        const row = tz * size;
-        for (let tx = x0; tx <= x1; tx++) {
-          if (trimFrom && fromPlace && (tx - fromPlace.tx) ** 2 + (tz - fromPlace.tz) ** 2 <= trimRSq) continue;
-          if (trimTo && toPlace && (tx - toPlace.tx) ** 2 + (tz - toPlace.tz) ** 2 <= trimRSq) continue;
-          let d2: number;
-          if (lenSq < 1e-6) {
-            d2 = (tx - ax) * (tx - ax) + (tz - az) * (tz - az);
-          } else {
-            const rawT = ((tx - ax) * dx + (tz - az) * dz) / lenSq;
-            const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
-            const px = ax + dx * t;
-            const pz = az + dz * t;
-            d2 = (tx - px) * (tx - px) + (tz - pz) * (tz - pz);
-          }
-          if (d2 <= r2) mask[row + tx] = 1;
-        }
-      }
+      stampSegmentMask(mask, size, l.path[s][0], l.path[s][1], l.path[s + 1][0], l.path[s + 1][1], r, skipTrim);
     }
   }
 

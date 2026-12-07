@@ -15,11 +15,13 @@ import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
+import { forEachMapTile } from './aiHelpers.js';
 import type {
   AIBuildingState,
   AIFogLike,
   AIPerceptionSnapshot,
   AISimulationLike,
+  DamageAlertEvent,
   KnownEnemyUnit,
   KnownOasisPing,
   KnownRelay,
@@ -244,43 +246,20 @@ export class AIInfluenceMap {
     return Number.isFinite(val) ? val : 0;
   }
 
-  _addGaussian(layer: Float32Array, wx: number, wz: number, peakValue: number, radiusWorld: number): void {
-    if (!Number.isFinite(wx) || !Number.isFinite(wz) || !Number.isFinite(peakValue) || peakValue === 0) return;
+  _applyGaussian(
+    layer: Float32Array,
+    wx: number,
+    wz: number,
+    peakValue: number,
+    radiusWorld: number,
+    sigmaScale: number,
+    maxMode: boolean
+  ): void {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz) || !Number.isFinite(peakValue)) return;
+    if (maxMode ? peakValue <= 0 : peakValue === 0) return;
     const r = Math.max(this.cellSize, Number.isFinite(radiusWorld) ? radiusWorld : 12);
     const cs = this.cellSize;
-    const sigma = r * 0.48;
-    const invTwoSigma2 = 1.0 / (2.0 * sigma * sigma);
-    const r2 = r * r;
-
-    const cx = clamp(Math.floor(wx / cs), 0, GRID_SIZE - 1);
-    const cz = clamp(Math.floor(wz / cs), 0, GRID_SIZE - 1);
-    const rCells = Math.ceil(r / cs);
-    const minX = Math.max(0, cx - rCells);
-    const maxX = Math.min(GRID_SIZE - 1, cx + rCells);
-    const minZ = Math.max(0, cz - rCells);
-    const maxZ = Math.min(GRID_SIZE - 1, cz + rCells);
-
-    for (let gz = minZ; gz <= maxZ; gz++) {
-      const cellZ = (gz + 0.5) * cs;
-      const dz = cellZ - wz;
-      const dz2 = dz * dz;
-      const row = gz * GRID_SIZE;
-      for (let gx = minX; gx <= maxX; gx++) {
-        const cellX = (gx + 0.5) * cs;
-        const dx = cellX - wx;
-        const d2 = dx * dx + dz2;
-        if (d2 > r2) continue;
-        const falloff = Math.exp(-d2 * invTwoSigma2);
-        layer[row + gx] += peakValue * falloff;
-      }
-    }
-  }
-
-  _stampMaxGaussian(layer: Float32Array, wx: number, wz: number, peakValue: number, radiusWorld: number): void {
-    if (!Number.isFinite(wx) || !Number.isFinite(wz) || !Number.isFinite(peakValue) || peakValue <= 0) return;
-    const r = Math.max(this.cellSize, Number.isFinite(radiusWorld) ? radiusWorld : 12);
-    const cs = this.cellSize;
-    const sigma = r * 0.5;
+    const sigma = r * sigmaScale;
     const invTwoSigma2 = 1.0 / (2.0 * sigma * sigma);
     const r2 = r * r;
 
@@ -303,9 +282,101 @@ export class AIInfluenceMap {
         const d2 = dx * dx + dz2;
         if (d2 > r2) continue;
         const v = peakValue * Math.exp(-d2 * invTwoSigma2);
-        if (v > layer[row + gx]) layer[row + gx] = v;
+        if (maxMode) {
+          if (v > layer[row + gx]) layer[row + gx] = v;
+        } else {
+          layer[row + gx] += v;
+        }
       }
     }
+  }
+
+  _addGaussian(layer: Float32Array, wx: number, wz: number, peakValue: number, radiusWorld: number): void {
+    this._applyGaussian(layer, wx, wz, peakValue, radiusWorld, 0.48, false);
+  }
+
+  _stampMaxGaussian(layer: Float32Array, wx: number, wz: number, peakValue: number, radiusWorld: number): void {
+    this._applyGaussian(layer, wx, wz, peakValue, radiusWorld, 0.5, true);
+  }
+
+  _forEachNeighborCell(
+    gx: number,
+    gz: number,
+    radius: number,
+    visitor: (nx: number, nz: number, nIdx: number, dx: number, dz: number) => void
+  ): void {
+    for (let dz = -radius; dz <= radius; dz++) {
+      const nz = gz + dz;
+      if (nz < 0 || nz >= GRID_SIZE) continue;
+      const row = nz * GRID_SIZE;
+      for (let dx = -radius; dx <= radius; dx++) {
+        const nx = gx + dx;
+        if (nx < 0 || nx >= GRID_SIZE) continue;
+        visitor(nx, nz, row + nx, dx, dz);
+      }
+    }
+  }
+
+  _forEachGridCell(visitor: (gx: number, gz: number, idx: number, wx: number, wz: number) => void): void {
+    const cs = this.cellSize;
+    for (let gz = 0; gz < GRID_SIZE; gz++) {
+      const wz = (gz + 0.5) * cs;
+      const row = gz * GRID_SIZE;
+      for (let gx = 0; gx < GRID_SIZE; gx++) {
+        visitor(gx, gz, row + gx, (gx + 0.5) * cs, wz);
+      }
+    }
+  }
+
+  _stampDamageEvents(
+    layer: Float32Array,
+    dmgEvents: DamageAlertEvent[] | undefined,
+    now: number,
+    severityMult: number,
+    radius: number
+  ): void {
+    if (!Array.isArray(dmgEvents)) return;
+    for (let i = 0; i < dmgEvents.length; i++) {
+      const ev = dmgEvents[i];
+      if (!ev) continue;
+      const age = Math.max(0, now - (ev.time ?? now));
+      const recency = clamp(1.0 - age / 8.0, 0.1, 1.0);
+      this._addGaussian(layer, ev.x, ev.z, (ev.severity || 1.5) * severityMult * recency, radius);
+    }
+  }
+
+  _buildFallbackCell(wx: number, wz: number): InfluenceWorldCell & { threat: number; control: number } {
+    const fallbackCell = this.worldToCell(wx, wz);
+    const fallbackPos = this.cellToWorld(fallbackCell.gx, fallbackCell.gz);
+    return {
+      ...fallbackPos,
+      ...fallbackCell,
+      threat: this.sample('threat', fallbackPos.wx, fallbackPos.wz),
+      control: this.sample('control', fallbackPos.wx, fallbackPos.wz),
+    };
+  }
+
+  _computeRelayAdjacency(wx: number, wz: number, closePenalty: number, nearRadius: number, nearBonus: number): number {
+    const relays = this._lastKnownRelays;
+    if (!Array.isArray(relays)) return 0;
+    let relayAdj = 0;
+    for (let ri = 0; ri < relays.length; ri++) {
+      const r = relays[ri];
+      if (!r) continue;
+      const dr = Math.hypot(wx - r.x, wz - r.z);
+      if (dr < 5.5) relayAdj -= closePenalty;
+      else if (dr <= nearRadius) relayAdj += nearBonus;
+    }
+    return relayAdj;
+  }
+
+  _computeBuildingOccupancyPenalty(wx: number, wz: number, penalty: number): number {
+    const bGrid = this._lastBuildingGrid;
+    if (!bGrid) return 0;
+    const mapSize = this._lastMapSize || MAP_SIZE;
+    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, mapSize - 1);
+    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, mapSize - 1);
+    return bGrid[tz * mapSize + tx] !== 0 ? penalty : 0;
   }
 
   _refreshTerrainCache(sim: AISimulationLike | null | undefined): void {
@@ -381,16 +452,10 @@ export class AIInfluenceMap {
         const idx = gz * GRID_SIZE + gx;
         if (edgeCopy[idx] > 0 || this._hoverWalkable[idx] <= 0.1) continue;
         let maxN = 0;
-        for (let dz = -1; dz <= 1; dz++) {
-          const nz = gz + dz;
-          if (nz < 0 || nz >= GRID_SIZE) continue;
-          for (let dx = -1; dx <= 1; dx++) {
-            const nx = gx + dx;
-            if (nx < 0 || nx >= GRID_SIZE) continue;
-            const nv = edgeCopy[nz * GRID_SIZE + nx];
-            if (nv > maxN) maxN = nv;
-          }
-        }
+        this._forEachNeighborCell(gx, gz, 1, (_nx, _nz, nIdx) => {
+          const nv = edgeCopy[nIdx];
+          if (nv > maxN) maxN = nv;
+        });
         if (maxN > 0) {
           this._waterEdge[idx] = maxN * 0.7;
         }
@@ -561,15 +626,7 @@ export class AIInfluenceMap {
     }
 
     const dmgEvents = perceptionSnapshot.recentDamageEvents;
-    if (Array.isArray(dmgEvents)) {
-      for (let i = 0; i < dmgEvents.length; i++) {
-        const ev = dmgEvents[i];
-        if (!ev) continue;
-        const age = Math.max(0, now - (ev.time ?? now));
-        const recency = clamp(1.0 - age / 8.0, 0.1, 1.0);
-        this._addGaussian(this.threat, ev.x, ev.z, (ev.severity || 1.5) * 1.8 * recency, 12);
-      }
-    }
+    this._stampDamageEvents(this.threat, dmgEvents, now, 1.8, 12);
 
     const neutralGuardsCol = perceptionSnapshot.knownNeutralGuards;
     if (neutralGuardsCol) {
@@ -625,15 +682,7 @@ export class AIInfluenceMap {
       }
     }
 
-    if (Array.isArray(dmgEvents)) {
-      for (let i = 0; i < dmgEvents.length; i++) {
-        const ev = dmgEvents[i];
-        if (!ev) continue;
-        const age = Math.max(0, now - (ev.time ?? now));
-        const recency = clamp(1.0 - age / 8.0, 0.1, 1.0);
-        this._addGaussian(this.vulnerability, ev.x, ev.z, 5.5 * (ev.severity || 1.5) * recency, 16);
-      }
-    }
+    this._stampDamageEvents(this.vulnerability, dmgEvents, now, 5.5, 16);
 
     if (perceptionSnapshot.underAttack && perceptionSnapshot.baseThreatPos) {
       const bp = perceptionSnapshot.baseThreatPos;
@@ -682,73 +731,44 @@ export class AIInfluenceMap {
         cs.activeCrystalTiles && cs.activeCrystalCount !== undefined && cs.activeCrystalCount >= 0
       );
 
+      const accumulateCrystalTile = (tx: number, tz: number, idx: number, wx: number, wz: number): void => {
+        const a = amt[idx];
+        if (a <= 0) return;
+        const v = variant[idx];
+        if (v <= 0) return;
+
+        if (fog) {
+          if (!isTileExplored(tx, tz, wx, wz)) return;
+        } else {
+          let nearHome = false;
+          for (let bi = 0; bi < myBuildings.length; bi++) {
+            const dx = wx - myBuildings[bi].x;
+            const dz = wz - myBuildings[bi].z;
+            if (dx * dx + dz * dz <= 24 * 24) {
+              nearHome = true;
+              break;
+            }
+          }
+          if (!nearHome) return;
+        }
+
+        const gx = clamp(Math.floor(wx * invCellSz), 0, GRID_SIZE - 1);
+        const gz = clamp(Math.floor(wz * invCellSz), 0, GRID_SIZE - 1);
+        const val = (a / 100) * getCrystalValue(v);
+        this._crystalGrid[gz * GRID_SIZE + gx] += val * 0.45;
+      };
+
       if (useActive) {
         const activeTiles = cs.activeCrystalTiles!;
         const activeCount = cs.activeCrystalCount!;
         for (let k = 0; k < activeCount; k++) {
           const idx = activeTiles[k];
-          const a = amt[idx];
-          if (a <= 0) continue;
-          const v = variant[idx];
-          if (v <= 0) continue;
           const tx = idx % mapSize;
           const tz = (idx - tx) / mapSize;
-          const wx = (tx + 0.5) * TILE_SIZE;
-          const wz = (tz + 0.5) * TILE_SIZE;
-
-          if (fog) {
-            if (!isTileExplored(tx, tz, wx, wz)) continue;
-          } else {
-            let nearHome = false;
-            for (let bi = 0; bi < myBuildings.length; bi++) {
-              const dx = wx - myBuildings[bi].x;
-              const dz = wz - myBuildings[bi].z;
-              if (dx * dx + dz * dz <= 24 * 24) {
-                nearHome = true;
-                break;
-              }
-            }
-            if (!nearHome) continue;
-          }
-
-          const gx = clamp(Math.floor(wx * invCellSz), 0, GRID_SIZE - 1);
-          const gz = clamp(Math.floor(wz * invCellSz), 0, GRID_SIZE - 1);
-          const val = (a / 100) * getCrystalValue(v);
-          this._crystalGrid[gz * GRID_SIZE + gx] += val * 0.45;
+          accumulateCrystalTile(tx, tz, idx, (tx + 0.5) * TILE_SIZE, (tz + 0.5) * TILE_SIZE);
         }
       } else {
-        for (let tz = 0; tz < mapSize; tz++) {
-          const row = tz * mapSize;
-          const wz = (tz + 0.5) * TILE_SIZE;
-          for (let tx = 0; tx < mapSize; tx++) {
-            const idx = row + tx;
-            const a = amt[idx];
-            if (a <= 0) continue;
-            const v = variant[idx];
-            if (v <= 0) continue;
-
-            const wx = (tx + 0.5) * TILE_SIZE;
-            if (fog) {
-              if (!isTileExplored(tx, tz, wx, wz)) continue;
-            } else {
-              let nearHome = false;
-              for (let bi = 0; bi < myBuildings.length; bi++) {
-                const dx = wx - myBuildings[bi].x;
-                const dz = wz - myBuildings[bi].z;
-                if (dx * dx + dz * dz <= 24 * 24) {
-                  nearHome = true;
-                  break;
-                }
-              }
-              if (!nearHome) continue;
-            }
-
-            const gx = clamp(Math.floor(wx * invCellSz), 0, GRID_SIZE - 1);
-            const gz = clamp(Math.floor(wz * invCellSz), 0, GRID_SIZE - 1);
-            const val = (a / 100) * getCrystalValue(v);
-            this._crystalGrid[gz * GRID_SIZE + gx] += val * 0.45;
-          }
-        }
+        forEachMapTile(mapSize, accumulateCrystalTile);
       }
 
       // Smooth crystal clusters across neighboring cells for continuous gradients
@@ -920,48 +940,41 @@ export class AIInfluenceMap {
     const laneDx = primaryTarget.x - homeX;
     const laneDz = primaryTarget.z - homeZ;
     const laneLen2 = laneDx * laneDx + laneDz * laneDz || 1;
-    const cs = this.cellSize;
 
-    for (let gz = 0; gz < GRID_SIZE; gz++) {
-      const wz = (gz + 0.5) * cs;
-      const row = gz * GRID_SIZE;
-      for (let gx = 0; gx < GRID_SIZE; gx++) {
-        const idx = row + gx;
-        const trav = Math.max(this._walkable[idx], this._hoverWalkable[idx] * 0.9);
-        if (trav <= 0.08) continue;
+    this._forEachGridCell((_gx, _gz, idx, wx, wz) => {
+      const trav = Math.max(this._walkable[idx], this._hoverWalkable[idx] * 0.9);
+      if (trav <= 0.08) return;
 
-        const wx = (gx + 0.5) * cs;
-        const t = clamp(((wx - homeX) * laneDx + (wz - homeZ) * laneDz) / laneLen2, 0, 1);
-        const projX = homeX + laneDx * t;
-        const projZ = homeZ + laneDz * t;
-        const perpDist = Math.hypot(wx - projX, wz - projZ);
+      const t = clamp(((wx - homeX) * laneDx + (wz - homeZ) * laneDz) / laneLen2, 0, 1);
+      const projX = homeX + laneDx * t;
+      const projZ = homeZ + laneDz * t;
+      const perpDist = Math.hypot(wx - projX, wz - projZ);
 
-        // Favor off-main-lane bands (20..80 units off centerline) in the forward half
-        const offLane = clamp((perpDist - 8) / 28, 0, 1.35);
-        const forwardArc = t > 0.1 && t < 0.96 ? 0.45 + 0.55 * Math.sin(t * Math.PI) : 0.25;
-        const lowThreat = 1.0 / (1.0 + this.threat[idx] * 0.45);
+      // Favor off-main-lane bands (20..80 units off centerline) in the forward half
+      const offLane = clamp((perpDist - 8) / 28, 0, 1.35);
+      const forwardArc = t > 0.1 && t < 0.96 ? 0.45 + 0.55 * Math.sin(t * Math.PI) : 0.25;
+      const lowThreat = 1.0 / (1.0 + this.threat[idx] * 0.45);
 
-        // Bonus near enemy expansion / harvester routes or resource pockets in forward half
-        let routeBonus = 1.0 + Math.min(0.45, this.resource[idx] * 0.02);
-        const distToEnemy = Math.hypot(wx - primaryTarget.x, wz - primaryTarget.z);
-        if (distToEnemy >= 18 && distToEnemy <= 56) {
-          routeBonus += 0.35;
-        }
-        for (let hi = 0; hi < enemyHarvs.length; hi++) {
-          const dh = Math.hypot(wx - enemyHarvs[hi].x, wz - enemyHarvs[hi].z);
-          if (dh >= 10 && dh <= 40) {
-            routeBonus += 0.45;
-            break;
-          }
-        }
-
-        // Water/ford edge boost for hover Skimmers
-        const waterBonus = 1.0 + this._waterEdge[idx] * 0.65;
-
-        const score = trav * offLane * forwardArc * lowThreat * routeBonus * waterBonus * 6.0;
-        this.flankCorridor[idx] = Number.isFinite(score) ? score : 0;
+      // Bonus near enemy expansion / harvester routes or resource pockets in forward half
+      let routeBonus = 1.0 + Math.min(0.45, this.resource[idx] * 0.02);
+      const distToEnemy = Math.hypot(wx - primaryTarget.x, wz - primaryTarget.z);
+      if (distToEnemy >= 18 && distToEnemy <= 56) {
+        routeBonus += 0.35;
       }
-    }
+      for (let hi = 0; hi < enemyHarvs.length; hi++) {
+        const dh = Math.hypot(wx - enemyHarvs[hi].x, wz - enemyHarvs[hi].z);
+        if (dh >= 10 && dh <= 40) {
+          routeBonus += 0.45;
+          break;
+        }
+      }
+
+      // Water/ford edge boost for hover Skimmers
+      const waterBonus = 1.0 + this._waterEdge[idx] * 0.65;
+
+      const score = trav * offLane * forwardArc * lowThreat * routeBonus * waterBonus * 6.0;
+      this.flankCorridor[idx] = Number.isFinite(score) ? score : 0;
+    });
   }
 
   _populateCoverLayer(sim: AISimulationLike | null | undefined, snap: Partial<AIPerceptionSnapshot>): void {
@@ -985,144 +998,80 @@ export class AIInfluenceMap {
     const rMin2 = rMin * rMin;
     const rMax2 = rMax * rMax;
 
-    let bestGx = -1;
-    let bestGz = -1;
-    let bestThreat = 0;
-    let bestControl = 0;
+    let best: SafestTileResult | null = null;
     let bestScore = -Infinity;
-    const cs = this.cellSize;
 
-    for (let gz = 0; gz < GRID_SIZE; gz++) {
-      const wz = (gz + 0.5) * cs;
-      const dz = wz - cz;
-      const dz2 = dz * dz;
-      const row = gz * GRID_SIZE;
-      for (let gx = 0; gx < GRID_SIZE; gx++) {
-        const idx = row + gx;
-        if (this._walkable[idx] < 0.25) continue;
-        const wx = (gx + 0.5) * cs;
-        const dx = wx - cx;
-        const d2 = dx * dx + dz2;
-        if (d2 < rMin2 || d2 > rMax2) continue;
+    this._forEachGridCell((gx, gz, idx, cellWx, cellWz) => {
+      if (this._walkable[idx] < 0.25) return;
+      const dx = cellWx - cx;
+      const dz = cellWz - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < rMin2 || d2 > rMax2) return;
 
-        const threat = this.threat[idx];
-        const control = this.control[idx];
-        const score = control * 0.45 - threat * 1.6 - Math.sqrt(d2) * 0.02;
-        if (score > bestScore) {
-          bestScore = score;
-          bestGx = gx;
-          bestGz = gz;
-          bestThreat = threat;
-          bestControl = control;
-        }
+      const threat = this.threat[idx];
+      const control = this.control[idx];
+      const score = control * 0.45 - threat * 1.6 - Math.sqrt(d2) * 0.02;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { wx: cellWx, wz: cellWz, x: cellWx, z: cellWz, gx, gz, threat, control, score };
       }
-    }
+    });
 
-    if (bestGx >= 0) {
-      const bx = (bestGx + 0.5) * cs;
-      const bz = (bestGz + 0.5) * cs;
-      return {
-        wx: bx,
-        wz: bz,
-        x: bx,
-        z: bz,
-        gx: bestGx,
-        gz: bestGz,
-        threat: bestThreat,
-        control: bestControl,
-        score: bestScore,
-      };
-    }
-    const fallbackCell = this.worldToCell(cx, cz);
-    const fallbackPos = this.cellToWorld(fallbackCell.gx, fallbackCell.gz);
-    return {
-      ...fallbackPos,
-      ...fallbackCell,
-      threat: this.sample('threat', fallbackPos.wx, fallbackPos.wz),
-      control: this.sample('control', fallbackPos.wx, fallbackPos.wz),
-      score: 0,
-    };
+    if (best) return best;
+    return { ...this._buildFallbackCell(cx, cz), score: 0 };
   }
 
   findBestAttackEntry(targetX: number, targetZ: number, preferFlank = false, preferCover = false): AttackEntryResult {
     const tx = Number.isFinite(targetX) ? targetX : this.worldSize * 0.5;
     const tz = Number.isFinite(targetZ) ? targetZ : this.worldSize * 0.5;
-    const minR = 12;
-    const maxR = 40;
-    const minR2 = minR * minR;
-    const maxR2 = maxR * maxR;
+    const minR2 = 12 * 12;
+    const maxR2 = 40 * 40;
 
-    let bestGx = -1;
-    let bestGz = -1;
-    let bestThreat = 0;
-    let bestControl = 0;
-    let bestFlank = 0;
-    let bestCover = 0;
+    let best: AttackEntryResult | null = null;
     let bestScore = -Infinity;
-    const cs = this.cellSize;
 
-    for (let gz = 0; gz < GRID_SIZE; gz++) {
-      const wz = (gz + 0.5) * cs;
-      const dz = wz - tz;
-      const dz2 = dz * dz;
-      const row = gz * GRID_SIZE;
-      for (let gx = 0; gx < GRID_SIZE; gx++) {
-        const idx = row + gx;
-        const trav = preferFlank ? Math.max(this._walkable[idx], this._hoverWalkable[idx]) : this._walkable[idx];
-        if (trav < 0.25) continue;
+    this._forEachGridCell((gx, gz, idx, cellWx, cellWz) => {
+      const trav = preferFlank ? Math.max(this._walkable[idx], this._hoverWalkable[idx]) : this._walkable[idx];
+      if (trav < 0.25) return;
 
-        const wx = (gx + 0.5) * cs;
-        const dx = wx - tx;
-        const d2 = dx * dx + dz2;
-        if (d2 < minR2 || d2 > maxR2) continue;
+      const dx = cellWx - tx;
+      const dz = cellWz - tz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < minR2 || d2 > maxR2) return;
 
-        const threat = this.threat[idx];
-        const control = this.control[idx];
-        const flank = this.flankCorridor[idx];
-        const cover = this.cover[idx];
-        const score =
-          (preferFlank ? flank * 2.2 : flank * 0.6) +
-          (preferCover ? cover * 1.4 : cover * 0.25) +
-          control * 0.4 -
-          threat * 1.25;
-        if (score > bestScore) {
-          bestScore = score;
-          bestGx = gx;
-          bestGz = gz;
-          bestThreat = threat;
-          bestControl = control;
-          bestFlank = flank;
-          bestCover = cover;
-        }
+      const threat = this.threat[idx];
+      const control = this.control[idx];
+      const flank = this.flankCorridor[idx];
+      const cover = this.cover[idx];
+      const score =
+        (preferFlank ? flank * 2.2 : flank * 0.6) +
+        (preferCover ? cover * 1.4 : cover * 0.25) +
+        control * 0.4 -
+        threat * 1.25;
+      if (score > bestScore) {
+        bestScore = score;
+        best = {
+          wx: cellWx,
+          wz: cellWz,
+          x: cellWx,
+          z: cellWz,
+          gx,
+          gz,
+          threat,
+          control,
+          flankCorridor: flank,
+          cover,
+          score,
+        };
       }
-    }
+    });
 
-    if (bestGx >= 0) {
-      const bx = (bestGx + 0.5) * cs;
-      const bz = (bestGz + 0.5) * cs;
-      return {
-        wx: bx,
-        wz: bz,
-        x: bx,
-        z: bz,
-        gx: bestGx,
-        gz: bestGz,
-        threat: bestThreat,
-        control: bestControl,
-        flankCorridor: bestFlank,
-        cover: bestCover,
-        score: bestScore,
-      };
-    }
-    const fallbackCell = this.worldToCell(tx, tz);
-    const fallbackPos = this.cellToWorld(fallbackCell.gx, fallbackCell.gz);
+    if (best) return best;
+    const fallback = this._buildFallbackCell(tx, tz);
     return {
-      ...fallbackPos,
-      ...fallbackCell,
-      threat: this.sample('threat', fallbackPos.wx, fallbackPos.wz),
-      control: this.sample('control', fallbackPos.wx, fallbackPos.wz),
-      flankCorridor: this.sample('flankCorridor', fallbackPos.wx, fallbackPos.wz),
-      cover: this.sample('cover', fallbackPos.wx, fallbackPos.wz),
+      ...fallback,
+      flankCorridor: this.sample('flankCorridor', fallback.wx, fallback.wz),
+      cover: this.sample('cover', fallback.wx, fallback.wz),
       score: 0,
     };
   }
@@ -1132,35 +1081,27 @@ export class AIInfluenceMap {
     const cz = Number.isFinite(refZ) ? refZ : this.worldSize * 0.5;
     const rMin2 = Math.max(0, minRadius) * Math.max(0, minRadius);
     const rMax2 = Math.max(minRadius + this.cellSize, maxRadius) * Math.max(minRadius + this.cellSize, maxRadius);
-    const cs = this.cellSize;
 
     let best: CoverSpotResult | null = null;
     let bestScore = -Infinity;
 
-    for (let gz = 0; gz < GRID_SIZE; gz++) {
-      const wz = (gz + 0.5) * cs;
+    this._forEachGridCell((gx, gz, idx, wx, wz) => {
+      if (this._walkable[idx] < 0.35) return;
+      const cover = this.cover[idx];
+      if (cover <= 0.1) return;
+      const dx = wx - cx;
       const dz = wz - cz;
-      const dz2 = dz * dz;
-      const row = gz * GRID_SIZE;
-      for (let gx = 0; gx < GRID_SIZE; gx++) {
-        const idx = row + gx;
-        if (this._walkable[idx] < 0.35) continue;
-        const cover = this.cover[idx];
-        if (cover <= 0.1) continue;
-        const wx = (gx + 0.5) * cs;
-        const dx = wx - cx;
-        const d2 = dx * dx + dz2;
-        if (d2 < rMin2 || d2 > rMax2) continue;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < rMin2 || d2 > rMax2) return;
 
-        const threat = this.threat[idx];
-        const control = this.control[idx];
-        const score = cover * 2.5 + control * 0.3 - threat * 0.9;
-        if (score > bestScore) {
-          bestScore = score;
-          best = { wx, wz, x: wx, z: wz, gx, gz, cover, threat, control, score };
-        }
+      const threat = this.threat[idx];
+      const control = this.control[idx];
+      const score = cover * 2.5 + control * 0.3 - threat * 0.9;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { wx, wz, x: wx, z: wz, gx, gz, cover, threat, control, score };
       }
-    }
+    });
     return best;
   }
 
@@ -1168,65 +1109,34 @@ export class AIInfluenceMap {
     const hx = Number.isFinite(homeX) ? homeX : this.worldSize * 0.5;
     const hz = Number.isFinite(homeZ) ? homeZ : this.worldSize * 0.5;
     const minDist = 22;
-    const relays = this._lastKnownRelays;
-    const bGrid = this._lastBuildingGrid;
-    const mapSize = this._lastMapSize || MAP_SIZE;
 
     const scan = (minWalkable: number): ExpansionSpotResult | null => {
       let best: ExpansionSpotResult | null = null;
       let bestScore = -Infinity;
 
-      for (let gz = 0; gz < GRID_SIZE; gz++) {
-        const row = gz * GRID_SIZE;
-        for (let gx = 0; gx < GRID_SIZE; gx++) {
-          const idx = row + gx;
-          if (this._walkable[idx] < minWalkable) continue;
+      this._forEachGridCell((gx, gz, idx, wx, wz) => {
+        if (this._walkable[idx] < minWalkable) return;
 
-          const res = this.resource[idx];
-          if (res <= 0.1) continue;
+        const res = this.resource[idx];
+        if (res <= 0.1) return;
 
-          const p = this.cellToWorld(gx, gz);
-          const dist = Math.hypot(p.wx - hx, p.wz - hz);
-          if (dist < minDist) continue;
+        const dist = Math.hypot(wx - hx, wz - hz);
+        if (dist < minDist) return;
 
-          // Avoid sitting directly on dense crystal veins or Salvage Relay pads where deployMcv fails
-          const crystalVal = this._crystalGrid[idx] || 0;
-          let relayAdj = 0;
-          if (Array.isArray(relays)) {
-            for (let ri = 0; ri < relays.length; ri++) {
-              const r = relays[ri];
-              if (!r) continue;
-              const dr = Math.hypot(p.wx - r.x, p.wz - r.z);
-              if (dr < 5.5) {
-                relayAdj -= 30;
-              } else if (dr <= 15.0) {
-                relayAdj += 3.5;
-              }
-            }
-          }
-          let bldPen = 0;
-          if (bGrid) {
-            const tx = clamp(Math.floor(p.wx / TILE_SIZE), 0, mapSize - 1);
-            const tz = clamp(Math.floor(p.wz / TILE_SIZE), 0, mapSize - 1);
-            if (bGrid[tz * mapSize + tx] !== 0) bldPen = 24;
-          }
+        // Avoid sitting directly on dense crystal veins or Salvage Relay pads where deployMcv fails
+        const crystalVal = this._crystalGrid[idx] || 0;
+        const relayAdj = this._computeRelayAdjacency(wx, wz, 30, 15.0, 3.5);
+        const bldPen = this._computeBuildingOccupancyPenalty(wx, wz, 24);
 
-          const threat = this.threat[idx];
-          const control = this.control[idx];
-          const score =
-            res * 1.6 +
-            control * 0.35 -
-            threat * 1.4 -
-            dist * 0.06 -
-            Math.min(18, crystalVal * 1.1) -
-            bldPen +
-            relayAdj;
-          if (score > bestScore) {
-            bestScore = score;
-            best = { ...p, gx, gz, resource: res, threat, control, score };
-          }
+        const threat = this.threat[idx];
+        const control = this.control[idx];
+        const score =
+          res * 1.6 + control * 0.35 - threat * 1.4 - dist * 0.06 - Math.min(18, crystalVal * 1.1) - bldPen + relayAdj;
+        if (score > bestScore) {
+          bestScore = score;
+          best = { wx, wz, x: wx, z: wz, gx, gz, resource: res, threat, control, score };
         }
-      }
+      });
       return best;
     };
 
@@ -1251,10 +1161,8 @@ export class AIInfluenceMap {
     const minDist = options.minDist ?? 48;
     const maxThreat = options.maxThreat ?? 7.5;
     const minResourceScore = options.minResourceScore ?? 1.2;
-    const relays = this._lastKnownRelays;
     const oasisPings = this._lastOasisPings;
     const fog = this._lastFog;
-    const bGrid = this._lastBuildingGrid;
     const mapSize = this._lastMapSize || MAP_SIZE;
     const hasFogCheck = Boolean(
       fog && (typeof fog.isWorldExplored === 'function' || typeof fog.isExplored === 'function')
@@ -1264,127 +1172,96 @@ export class AIInfluenceMap {
       let best: RelocationBasinResult | null = null;
       let bestScore = -Infinity;
 
-      for (let gz = 0; gz < GRID_SIZE; gz++) {
-        const row = gz * GRID_SIZE;
-        for (let gx = 0; gx < GRID_SIZE; gx++) {
-          const idx = row + gx;
-          if (this._walkable[idx] < minWalkable) continue;
+      this._forEachGridCell((gx, gz, idx, wx, wz) => {
+        if (this._walkable[idx] < minWalkable) return;
 
-          // Ensure enough surrounding flat space for a 4x4 Construction Yard + Refinery
-          let walkSum = 0;
-          let walkCount = 0;
-          let maxNeighborThreat = this.threat[idx];
-          for (let dz = -1; dz <= 1; dz++) {
-            const nz = gz + dz;
-            if (nz < 0 || nz >= GRID_SIZE) continue;
-            for (let dx = -1; dx <= 1; dx++) {
-              const nx = gx + dx;
-              if (nx < 0 || nx >= GRID_SIZE) continue;
-              const nIdx = nz * GRID_SIZE + nx;
-              walkSum += this._walkable[nIdx];
-              walkCount++;
-              if (this.threat[nIdx] > maxNeighborThreat) maxNeighborThreat = this.threat[nIdx];
+        // Ensure enough surrounding flat space for a 4x4 Construction Yard + Refinery
+        let walkSum = 0;
+        let walkCount = 0;
+        let maxNeighborThreat = this.threat[idx];
+        this._forEachNeighborCell(gx, gz, 1, (_nx, _nz, nIdx) => {
+          walkSum += this._walkable[nIdx];
+          walkCount++;
+          if (this.threat[nIdx] > maxNeighborThreat) maxNeighborThreat = this.threat[nIdx];
+        });
+        if (walkCount === 0 || walkSum / walkCount < 0.52) return;
+
+        if (hasFogCheck) {
+          const tx = clamp(Math.floor(wx / TILE_SIZE), 0, mapSize - 1);
+          const tz = clamp(Math.floor(wz / TILE_SIZE), 0, mapSize - 1);
+          const explored =
+            typeof fog!.isWorldExplored === 'function'
+              ? fog!.isWorldExplored(wx, wz)
+              : Boolean(fog!.isExplored?.(tx, tz));
+          if (!explored) return;
+        }
+
+        const dist = Math.hypot(wx - hx, wz - hz);
+        if (dist < minDist) return;
+
+        const threat = Math.max(this.threat[idx], maxNeighborThreat * 0.85);
+        if (threat > threatCap) return;
+
+        // Sum scouted Vitrix & Scrap within ~18 world units (~4 grid cells)
+        let crystalRichness = 0;
+        let scrapRichness = 0;
+        this._forEachNeighborCell(gx, gz, 4, (_nx, _nz, nIdx, dx, dz) => {
+          const dCells = Math.hypot(dx, dz);
+          if (dCells > 4.2) return;
+          const wFalloff = 1.0 / (1.0 + dCells * 0.25);
+          crystalRichness += (this._crystalGrid[nIdx] || 0) * wFalloff;
+          scrapRichness += (this._scrapGrid[nIdx] || 0) * wFalloff;
+        });
+
+        const basinRes = crystalRichness + scrapRichness * 0.7;
+        if (basinRes < minResourceScore) return;
+
+        let oasisBonus = 0;
+        if (Array.isArray(oasisPings)) {
+          for (let oi = 0; oi < oasisPings.length; oi++) {
+            const op = oasisPings[oi];
+            if (!op || !op.explored) continue;
+            if (Math.hypot(wx - op.x, wz - op.z) <= 20) {
+              oasisBonus = Math.max(oasisBonus, 14.0);
             }
-          }
-          if (walkCount === 0 || walkSum / walkCount < 0.52) continue;
-
-          const p = this.cellToWorld(gx, gz);
-          if (hasFogCheck) {
-            const tx = clamp(Math.floor(p.wx / TILE_SIZE), 0, mapSize - 1);
-            const tz = clamp(Math.floor(p.wz / TILE_SIZE), 0, mapSize - 1);
-            const explored =
-              typeof fog!.isWorldExplored === 'function'
-                ? fog!.isWorldExplored(p.wx, p.wz)
-                : Boolean(fog!.isExplored?.(tx, tz));
-            if (!explored) continue;
-          }
-
-          const dist = Math.hypot(p.wx - hx, p.wz - hz);
-          if (dist < minDist) continue;
-
-          const threat = Math.max(this.threat[idx], maxNeighborThreat * 0.85);
-          if (threat > threatCap) continue;
-
-          // Sum scouted Vitrix & Scrap within ~18 world units (~4 grid cells)
-          let crystalRichness = 0;
-          let scrapRichness = 0;
-          for (let dz = -4; dz <= 4; dz++) {
-            const nz = gz + dz;
-            if (nz < 0 || nz >= GRID_SIZE) continue;
-            for (let dx = -4; dx <= 4; dx++) {
-              const nx = gx + dx;
-              if (nx < 0 || nx >= GRID_SIZE) continue;
-              const dCells = Math.hypot(dx, dz);
-              if (dCells > 4.2) continue;
-              const nIdx = nz * GRID_SIZE + nx;
-              const wFalloff = 1.0 / (1.0 + dCells * 0.25);
-              crystalRichness += (this._crystalGrid[nIdx] || 0) * wFalloff;
-              scrapRichness += (this._scrapGrid[nIdx] || 0) * wFalloff;
-            }
-          }
-
-          const basinRes = crystalRichness + scrapRichness * 0.7;
-          if (basinRes < minResourceScore) continue;
-
-          let oasisBonus = 0;
-          if (Array.isArray(oasisPings)) {
-            for (let oi = 0; oi < oasisPings.length; oi++) {
-              const op = oasisPings[oi];
-              if (!op || !op.explored) continue;
-              if (Math.hypot(p.wx - op.x, p.wz - op.z) <= 20) {
-                oasisBonus = Math.max(oasisBonus, 14.0);
-              }
-            }
-          }
-
-          const crystalOnCell = this._crystalGrid[idx] || 0;
-          let relayAdj = 0;
-          if (Array.isArray(relays)) {
-            for (let ri = 0; ri < relays.length; ri++) {
-              const r = relays[ri];
-              if (!r) continue;
-              const dr = Math.hypot(p.wx - r.x, p.wz - r.z);
-              if (dr < 5.5) relayAdj -= 35;
-              else if (dr <= 16.0) relayAdj += 4.0;
-            }
-          }
-
-          let bldPen = 0;
-          if (bGrid) {
-            const tx = clamp(Math.floor(p.wx / TILE_SIZE), 0, mapSize - 1);
-            const tz = clamp(Math.floor(p.wz / TILE_SIZE), 0, mapSize - 1);
-            if (bGrid[tz * mapSize + tx] !== 0) bldPen = 30;
-          }
-
-          const control = this.control[idx];
-          const score =
-            crystalRichness * 2.2 +
-            scrapRichness * 1.4 +
-            oasisBonus +
-            control * 0.3 -
-            threat * 3.8 -
-            dist * 0.08 -
-            Math.min(20, crystalOnCell * 2.0) -
-            bldPen +
-            relayAdj;
-
-          if (score > bestScore) {
-            bestScore = score;
-            best = {
-              ...p,
-              gx,
-              gz,
-              resource: this.resource[idx],
-              threat,
-              control,
-              score,
-              crystalRichness,
-              scrapRichness,
-              basinScore: score,
-            };
           }
         }
-      }
+
+        const crystalOnCell = this._crystalGrid[idx] || 0;
+        const relayAdj = this._computeRelayAdjacency(wx, wz, 35, 16.0, 4.0);
+        const bldPen = this._computeBuildingOccupancyPenalty(wx, wz, 30);
+
+        const control = this.control[idx];
+        const score =
+          crystalRichness * 2.2 +
+          scrapRichness * 1.4 +
+          oasisBonus +
+          control * 0.3 -
+          threat * 3.8 -
+          dist * 0.08 -
+          Math.min(20, crystalOnCell * 2.0) -
+          bldPen +
+          relayAdj;
+
+        if (score > bestScore) {
+          bestScore = score;
+          best = {
+            wx,
+            wz,
+            x: wx,
+            z: wz,
+            gx,
+            gz,
+            resource: this.resource[idx],
+            threat,
+            control,
+            score,
+            crystalRichness,
+            scrapRichness,
+            basinScore: score,
+          };
+        }
+      });
       return best;
     };
 
@@ -1399,38 +1276,32 @@ export class AIInfluenceMap {
     const hx = Number.isFinite(homeX) ? homeX : this.worldSize * 0.5;
     const hz = Number.isFinite(homeZ) ? homeZ : this.worldSize * 0.5;
     const maxR2 = 42 * 42;
+    const midX = this.worldSize * 0.5;
+    const midZ = this.worldSize * 0.5;
 
     let best: DefenseHotspotResult | null = null;
     let bestScore = -Infinity;
 
-    for (let gz = 0; gz < GRID_SIZE; gz++) {
-      const row = gz * GRID_SIZE;
-      for (let gx = 0; gx < GRID_SIZE; gx++) {
-        const idx = row + gx;
-        if (this._walkable[idx] < 0.25) continue;
+    this._forEachGridCell((gx, gz, idx, wx, wz) => {
+      if (this._walkable[idx] < 0.25) return;
+      const dx = wx - hx;
+      const dz = wz - hz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > maxR2) return;
 
-        const p = this.cellToWorld(gx, gz);
-        const dx = p.wx - hx;
-        const dz = p.wz - hz;
-        const d2 = dx * dx + dz * dz;
-        if (d2 > maxR2) continue;
+      const vuln = this.vulnerability[idx];
+      const threat = this.threat[idx];
+      const dist = Math.sqrt(d2);
+      // If no active threat yet, prefer a forward perimeter guard spot ~14-20u toward center
+      const toMid = Math.hypot(wx - midX, wz - midZ);
+      const idleBias = Math.max(0, 1.0 - Math.abs(dist - 16) / 16) * 0.2 - toMid * 0.001;
+      const score = vuln * 2.5 + threat * 1.1 + idleBias;
 
-        const vuln = this.vulnerability[idx];
-        const threat = this.threat[idx];
-        const dist = Math.sqrt(d2);
-        // If no active threat yet, prefer a forward perimeter guard spot ~14-20u toward center
-        const midX = this.worldSize * 0.5;
-        const midZ = this.worldSize * 0.5;
-        const toMid = Math.hypot(p.wx - midX, p.wz - midZ);
-        const idleBias = Math.max(0, 1.0 - Math.abs(dist - 16) / 16) * 0.2 - toMid * 0.001;
-        const score = vuln * 2.5 + threat * 1.1 + idleBias;
-
-        if (score > bestScore) {
-          bestScore = score;
-          best = { ...p, gx, gz, vulnerability: vuln, threat, score };
-        }
+      if (score > bestScore) {
+        bestScore = score;
+        best = { wx, wz, x: wx, z: wz, gx, gz, vulnerability: vuln, threat, score };
       }
-    }
+    });
 
     if (best) return best;
     const fallbackCell = this.worldToCell(hx, hz);

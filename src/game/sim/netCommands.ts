@@ -14,6 +14,146 @@ import {
 } from '../types.js';
 import type { SimBuildingState, SimNetEvent, SimUnitState, Simulation } from '../simulation.js';
 import { serializeWaypoints } from './commands.js';
+import { packModeConfigFields, snapshotUnitPrevPose, stepSingleDronePrevAndFlash } from './simHelpers.js';
+
+function hasOwnLivingUnit(sim: Simulation, team: number, rawIds: unknown): boolean {
+  const arr = Array.isArray(rawIds) ? rawIds : rawIds != null ? [rawIds] : [];
+  return arr.some((id) => {
+    const u = typeof id === 'number' ? sim.unitById.get(id) : undefined;
+    return Boolean(u && u.hp > 0 && u.team === team);
+  });
+}
+
+function extractFiniteCoords(p: Record<string, unknown>): { wx: number; wz: number } | null {
+  const wx = p.x ?? p.wx;
+  const wz = p.z ?? p.wz;
+  if (typeof wx !== 'number' || !Number.isFinite(wx) || typeof wz !== 'number' || !Number.isFinite(wz)) {
+    return null;
+  }
+  return { wx, wz };
+}
+
+function extractBuildingIds(p: Record<string, unknown>): unknown[] {
+  return Array.isArray(p.buildingIds) && p.buildingIds.length > 0
+    ? p.buildingIds
+    : p.buildingId != null || p.id != null
+      ? [p.buildingId ?? p.id]
+      : [];
+}
+
+function resolvePayloadTile(sim: Simulation, p: Record<string, unknown>): { tx: number; tz: number } | null {
+  let tx = p.tx;
+  let tz = p.tz;
+  if (typeof tx !== 'number' || !Number.isFinite(tx) || typeof tz !== 'number' || !Number.isFinite(tz)) {
+    const coords = extractFiniteCoords(p);
+    if (coords) {
+      const tile = sim.map.worldToTile(coords.wx, coords.wz);
+      tx = tile.tx;
+      tz = tile.tz;
+    }
+  }
+  if (typeof tx !== 'number' || !Number.isFinite(tx) || typeof tz !== 'number' || !Number.isFinite(tz)) {
+    return null;
+  }
+  return { tx, tz };
+}
+
+function findTeamYardBuilding(
+  sim: Simulation,
+  team: number,
+  ownBuilding: (id: unknown) => SimBuildingState | null,
+  id: unknown
+): SimBuildingState | null {
+  const b =
+    ownBuilding(id) ||
+    sim.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0) ||
+    null;
+  return b && b.type === 'yard' ? b : null;
+}
+
+function packCommonRepairDroneFields(
+  d: {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    hp: number;
+    maxHp: number;
+    phase: string;
+    beamActive: boolean;
+    beamX: number;
+    beamY: number;
+    beamZ: number;
+  },
+  r2: (n: number) => number
+): unknown[] {
+  return [
+    r2(d.x),
+    r2(d.y),
+    r2(d.z),
+    r2(d.yaw),
+    Math.round(d.hp),
+    Math.round(d.maxHp),
+    d.phase,
+    d.beamActive ? 1 : 0,
+    r2(d.beamX),
+    r2(d.beamY),
+    r2(d.beamZ),
+  ];
+}
+
+interface InterpolatableDrone {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw?: number;
+  prevX?: number;
+  prevY?: number;
+  prevZ?: number;
+  hitFlash?: number;
+  _netX?: number;
+  _netY?: number;
+  _netZ?: number;
+  _netYaw?: number;
+}
+
+function interpolateDroneList(
+  drones: InterpolatableDrone[],
+  map0: Map<number, unknown[]> | undefined,
+  map1: Map<number, unknown[]> | undefined,
+  xCol: number,
+  hasJitterPair: boolean,
+  bufferFrac: number,
+  stepDt: number,
+  alpha: number
+): void {
+  for (let i = 0; i < drones.length; i++) {
+    const d = drones[i];
+    if (!d) continue;
+    stepSingleDronePrevAndFlash(d, stepDt);
+    if (hasJitterPair && map0 && map1) {
+      const r0 = map0.get(d.id);
+      const r1 = map1.get(d.id);
+      if (r0 && r1) {
+        d._netX = lerp(r0[xCol] as number, r1[xCol] as number, bufferFrac);
+        d._netY = lerp(r0[xCol + 1] as number, r1[xCol + 1] as number, bufferFrac);
+        d._netZ = lerp(r0[xCol + 2] as number, r1[xCol + 2] as number, bufferFrac);
+        d._netYaw = lerpAngle(
+          (r0[xCol + 3] as number | undefined) ?? 0,
+          (r1[xCol + 3] as number | undefined) ?? 0,
+          bufferFrac
+        );
+      }
+    }
+    if (d._netX !== undefined && Number.isFinite(d._netX) && d._netZ !== undefined && Number.isFinite(d._netZ)) {
+      d.x = lerp(d.x, d._netX, alpha);
+      d.y = lerp(d.y, d._netY ?? d.y, alpha);
+      d.z = lerp(d.z, d._netZ, alpha);
+      d.yaw = lerpAngle(d.yaw || 0, d._netYaw ?? d.yaw ?? 0, alpha);
+    }
+  }
+}
 
 export interface NetCrystalDelta {
   version: number;
@@ -522,18 +662,8 @@ export const netCommandsMethods = {
         return null;
       }
       case 'move': {
-        const rawIds = p.unitIds ?? p.ids;
-        const arr = Array.isArray(rawIds) ? rawIds : rawIds != null ? [rawIds] : [];
-        const hasOwn = arr.some((id) => {
-          const u = typeof id === 'number' ? this.unitById.get(id) : undefined;
-          return Boolean(u && u.hp > 0 && u.team === team);
-        });
-        if (!hasOwn) return { code: 'NOT_YOUR_UNIT' };
-        const wx = p.x ?? p.wx;
-        const wz = p.z ?? p.wz;
-        if (typeof wx !== 'number' || !Number.isFinite(wx) || typeof wz !== 'number' || !Number.isFinite(wz)) {
-          return { code: 'INVALID_COORDS' };
-        }
+        if (!hasOwnLivingUnit(this, team, p.unitIds ?? p.ids)) return { code: 'NOT_YOUR_UNIT' };
+        if (!extractFiniteCoords(p)) return { code: 'INVALID_COORDS' };
         return null;
       }
       case 'stop':
@@ -541,23 +671,11 @@ export const netCommandsMethods = {
       case 'pickupRelic':
       case 'dropRelic':
       case 'garrison': {
-        const rawIds = p.unitIds ?? p.ids;
-        const arr = Array.isArray(rawIds) ? rawIds : rawIds != null ? [rawIds] : [];
-        const hasOwn = arr.some((id) => {
-          const u = typeof id === 'number' ? this.unitById.get(id) : undefined;
-          return Boolean(u && u.hp > 0 && u.team === team);
-        });
-        if (!hasOwn) return { code: 'NOT_YOUR_UNIT' };
+        if (!hasOwnLivingUnit(this, team, p.unitIds ?? p.ids)) return { code: 'NOT_YOUR_UNIT' };
         return null;
       }
       case 'attackTarget': {
-        const rawIds = p.unitIds ?? p.ids;
-        const arr = Array.isArray(rawIds) ? rawIds : rawIds != null ? [rawIds] : [];
-        const hasOwn = arr.some((id) => {
-          const u = typeof id === 'number' ? this.unitById.get(id) : undefined;
-          return Boolean(u && u.hp > 0 && u.team === team);
-        });
-        if (!hasOwn) return { code: 'NOT_YOUR_UNIT' };
+        if (!hasOwnLivingUnit(this, team, p.unitIds ?? p.ids)) return { code: 'NOT_YOUR_UNIT' };
         const targetId = p.targetId ?? p.id;
         if (typeof targetId !== 'number' && typeof targetId !== 'string') return { code: 'NO_TARGET' };
         return null;
@@ -570,17 +688,8 @@ export const netCommandsMethods = {
         return null;
       }
       case 'setRally': {
-        const wx = p.x ?? p.wx;
-        const wz = p.z ?? p.wz;
-        if (typeof wx !== 'number' || !Number.isFinite(wx) || typeof wz !== 'number' || !Number.isFinite(wz)) {
-          return { code: 'INVALID_COORDS' };
-        }
-        const ids =
-          Array.isArray(p.buildingIds) && p.buildingIds.length > 0
-            ? p.buildingIds
-            : p.buildingId != null || p.id != null
-              ? [p.buildingId ?? p.id]
-              : [];
+        if (!extractFiniteCoords(p)) return { code: 'INVALID_COORDS' };
+        const ids = extractBuildingIds(p);
         const hasOwn = ids.some((id) => {
           const b = typeof id === 'number' ? this.buildingById.get(id) : undefined;
           return Boolean(b && b.hp > 0 && b.team === team);
@@ -686,21 +795,9 @@ export const netCommandsMethods = {
           this.issueReturnCargo(ids, ref ? ref.id : null, { queue });
           return true;
         }
-        let tx = p.tx;
-        let tz = p.tz;
-        if (typeof tx !== 'number' || !Number.isFinite(tx) || typeof tz !== 'number' || !Number.isFinite(tz)) {
-          const wx = p.x ?? p.wx;
-          const wz = p.z ?? p.wz;
-          if (typeof wx === 'number' && Number.isFinite(wx) && typeof wz === 'number' && Number.isFinite(wz)) {
-            const tile = this.map.worldToTile(wx, wz);
-            tx = tile.tx;
-            tz = tile.tz;
-          }
-        }
-        if (typeof tx !== 'number' || !Number.isFinite(tx) || typeof tz !== 'number' || !Number.isFinite(tz)) {
-          return false;
-        }
-        this.issueHarvest(ids, tx, tz, { queue });
+        const tile = resolvePayloadTile(this, p);
+        if (!tile) return false;
+        this.issueHarvest(ids, tile.tx, tile.tz, { queue });
         return true;
       }
 
@@ -772,21 +869,13 @@ export const netCommandsMethods = {
       }
 
       case 'setRally': {
-        const wx = p.x ?? p.wx;
-        const wz = p.z ?? p.wz;
-        if (typeof wx !== 'number' || !Number.isFinite(wx) || typeof wz !== 'number' || !Number.isFinite(wz)) {
-          return false;
-        }
-        const ids =
-          Array.isArray(p.buildingIds) && p.buildingIds.length > 0
-            ? p.buildingIds
-            : p.buildingId != null || p.id != null
-              ? [p.buildingId ?? p.id]
-              : [];
+        const coords = extractFiniteCoords(p);
+        if (!coords) return false;
+        const ids = extractBuildingIds(p);
         let any = false;
         for (let i = 0; i < ids.length; i++) {
           const b = ownBuilding(ids[i]);
-          if (b && this.setRallyPoint(b.id, wx, wz)) {
+          if (b && this.setRallyPoint(b.id, coords.wx, coords.wz)) {
             any = true;
           }
         }
@@ -810,18 +899,14 @@ export const netCommandsMethods = {
       }
 
       case 'upgradeYard': {
-        const b =
-          ownBuilding(p.buildingId ?? p.id) ||
-          this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0);
-        if (!b || b.type !== 'yard') return false;
+        const b = findTeamYardBuilding(this, team, ownBuilding, p.buildingId ?? p.id);
+        if (!b) return false;
         return this.upgradeYard(team, b.id);
       }
 
       case 'cancelYardUpgrade': {
-        const b =
-          ownBuilding(p.buildingId ?? p.id) ||
-          this.buildings.find((item) => item && item.team === team && item.type === 'yard' && item.hp > 0);
-        if (!b || b.type !== 'yard') return false;
+        const b = findTeamYardBuilding(this, team, ownBuilding, p.buildingId ?? p.id);
+        if (!b) return false;
         return this.cancelYardUpgrade(team, b.id);
       }
 
@@ -844,21 +929,9 @@ export const netCommandsMethods = {
         if (typeof fieldId === 'number') {
           return this.issueSalvage(ids, fieldId, null, { queue });
         }
-        let tx = p.tx;
-        let tz = p.tz;
-        if (typeof tx !== 'number' || !Number.isFinite(tx) || typeof tz !== 'number' || !Number.isFinite(tz)) {
-          const wx = p.x ?? p.wx;
-          const wz = p.z ?? p.wz;
-          if (typeof wx === 'number' && Number.isFinite(wx) && typeof wz === 'number' && Number.isFinite(wz)) {
-            const tile = this.map.worldToTile(wx, wz);
-            tx = tile.tx;
-            tz = tile.tz;
-          }
-        }
-        if (typeof tx !== 'number' || !Number.isFinite(tx) || typeof tz !== 'number' || !Number.isFinite(tz)) {
-          return false;
-        }
-        return this.issueSalvage(ids, tx, tz, { queue });
+        const tile = resolvePayloadTile(this, p);
+        if (!tile) return false;
+        return this.issueSalvage(ids, tile.tx, tile.tz, { queue });
       }
 
       case 'surrender': {
@@ -990,33 +1063,15 @@ export const netCommandsMethods = {
       }
 
       case 'triggerDropPod': {
-        const wx = p.x ?? p.wx;
-        const wz = p.z ?? p.wz;
-        if (
-          typeof wx !== 'number' ||
-          !Number.isFinite(wx) ||
-          typeof wz !== 'number' ||
-          !Number.isFinite(wz) ||
-          !this.worldMechanics
-        ) {
-          return false;
-        }
-        return Boolean(this.worldMechanics.triggerDropPod(team, wx, wz));
+        const coords = extractFiniteCoords(p);
+        if (!coords || !this.worldMechanics) return false;
+        return Boolean(this.worldMechanics.triggerDropPod(team, coords.wx, coords.wz));
       }
 
       case 'triggerDropBunker': {
-        const wx = p.x ?? p.wx;
-        const wz = p.z ?? p.wz;
-        if (
-          typeof wx !== 'number' ||
-          !Number.isFinite(wx) ||
-          typeof wz !== 'number' ||
-          !Number.isFinite(wz) ||
-          !this.relics
-        ) {
-          return false;
-        }
-        return Boolean(this.relics.triggerDropBunker(team, wx, wz));
+        const coords = extractFiniteCoords(p);
+        if (!coords || !this.relics) return false;
+        return Boolean(this.relics.triggerDropBunker(team, coords.wx, coords.wz));
       }
 
       case 'triggerDisaster': {
@@ -1292,22 +1347,7 @@ export const netCommandsMethods = {
     for (let i = 0; i < this.repairDrones.length; i++) {
       const d = this.repairDrones[i];
       if (!d || d.hp <= 0) continue;
-      repairDrones.push([
-        d.id,
-        d.team,
-        d.depotId,
-        r2(d.x),
-        r2(d.y),
-        r2(d.z),
-        r2(d.yaw),
-        Math.round(d.hp),
-        Math.round(d.maxHp),
-        d.phase,
-        d.beamActive ? 1 : 0,
-        r2(d.beamX),
-        r2(d.beamY),
-        r2(d.beamZ),
-      ]);
+      repairDrones.push([d.id, d.team, d.depotId, ...packCommonRepairDroneFields(d, r2)]);
     }
 
     const unitRepairDrones: unknown[][] = [];
@@ -1320,17 +1360,7 @@ export const netCommandsMethods = {
         d.ownerUnitId,
         d.slotIndex,
         d.slotCount,
-        r2(d.x),
-        r2(d.y),
-        r2(d.z),
-        r2(d.yaw),
-        Math.round(d.hp),
-        Math.round(d.maxHp),
-        d.phase,
-        d.beamActive ? 1 : 0,
-        r2(d.beamX),
-        r2(d.beamY),
-        r2(d.beamZ),
+        ...packCommonRepairDroneFields(d, r2),
         r2(d.orbitSeed),
       ]);
     }
@@ -1500,18 +1530,11 @@ export const netCommandsMethods = {
             }
           : null,
         weather: this.weather ? { ...this.weather } : null,
-        mutators: this.mutators ? { ...this.mutators } : null,
-        gameMode: this.gameMode || 'skirmish',
-        siegeConfig: this.siegeConfig ? { ...this.siegeConfig } : null,
-        monolithSiegeConfig: this.monolithSiegeConfig ? { ...this.monolithSiegeConfig } : null,
+        ...packModeConfigFields(this),
         monolithSiege: packVersionedSubsystem(this.monolithSiege as NetVersionedSubsystem),
-        nomadicConfig: this.nomadicConfig ? { ...this.nomadicConfig } : null,
         nomadic: packVersionedSubsystem(this.nomadic as NetVersionedSubsystem),
-        superweaponConfig: this.superweaponConfig ? { ...this.superweaponConfig } : null,
         doomsday: packVersionedSubsystem(this.doomsday as NetVersionedSubsystem),
-        gauntletConfig: this.gauntletConfig ? normalizeGauntletConfig(this.gauntletConfig) : null,
         tacticalGauntlet: packVersionedSubsystem(this.tacticalGauntlet as NetVersionedSubsystem),
-        victoryReason: this.victoryReason || null,
         relics: packVersionedSubsystem(this.relics as NetVersionedSubsystem),
         caches: packVersionedSubsystem(this.caches as NetVersionedSubsystem),
         worldMechanics: packVersionedSubsystem(this.worldMechanics as NetVersionedSubsystem),
@@ -1741,9 +1764,7 @@ export const netCommandsMethods = {
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u) continue;
-      u.prevX = u.x;
-      u.prevZ = u.z;
-      u.prevYaw = u.yaw;
+      snapshotUnitPrevPose(u);
       if (hasJitterPair && idx0 && idx1) {
         const r0 = idx0.units.get(u.id);
         const r1 = idx1.units.get(u.id);
@@ -1862,55 +1883,26 @@ export const netCommandsMethods = {
       }
     }
 
-    for (let i = 0; i < this.repairDrones.length; i++) {
-      const d = this.repairDrones[i];
-      if (!d) continue;
-      d.prevX = d.x;
-      d.prevY = d.y;
-      d.prevZ = d.z;
-      d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
-      if (hasJitterPair && idx0 && idx1) {
-        const r0 = idx0.repairDrones.get(d.id);
-        const r1 = idx1.repairDrones.get(d.id);
-        if (r0 && r1) {
-          d._netX = lerp(r0[3] as number, r1[3] as number, bufferFrac);
-          d._netY = lerp(r0[4] as number, r1[4] as number, bufferFrac);
-          d._netZ = lerp(r0[5] as number, r1[5] as number, bufferFrac);
-          d._netYaw = lerpAngle((r0[6] as number | undefined) ?? 0, (r1[6] as number | undefined) ?? 0, bufferFrac);
-        }
-      }
-      if (d._netX !== undefined && Number.isFinite(d._netX) && d._netZ !== undefined && Number.isFinite(d._netZ)) {
-        d.x = lerp(d.x, d._netX, alpha);
-        d.y = lerp(d.y, d._netY ?? d.y, alpha);
-        d.z = lerp(d.z, d._netZ, alpha);
-        d.yaw = lerpAngle(d.yaw || 0, d._netYaw ?? d.yaw ?? 0, alpha);
-      }
-    }
-
-    for (let i = 0; i < this.unitRepairDrones.length; i++) {
-      const d = this.unitRepairDrones[i];
-      if (!d) continue;
-      d.prevX = d.x;
-      d.prevY = d.y;
-      d.prevZ = d.z;
-      d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
-      if (hasJitterPair && idx0 && idx1) {
-        const r0 = idx0.unitRepairDrones.get(d.id);
-        const r1 = idx1.unitRepairDrones.get(d.id);
-        if (r0 && r1) {
-          d._netX = lerp(r0[5] as number, r1[5] as number, bufferFrac);
-          d._netY = lerp(r0[6] as number, r1[6] as number, bufferFrac);
-          d._netZ = lerp(r0[7] as number, r1[7] as number, bufferFrac);
-          d._netYaw = lerpAngle((r0[8] as number | undefined) ?? 0, (r1[8] as number | undefined) ?? 0, bufferFrac);
-        }
-      }
-      if (d._netX !== undefined && Number.isFinite(d._netX) && d._netZ !== undefined && Number.isFinite(d._netZ)) {
-        d.x = lerp(d.x, d._netX, alpha);
-        d.y = lerp(d.y, d._netY ?? d.y, alpha);
-        d.z = lerp(d.z, d._netZ, alpha);
-        d.yaw = lerpAngle(d.yaw || 0, d._netYaw ?? d.yaw ?? 0, alpha);
-      }
-    }
+    interpolateDroneList(
+      this.repairDrones,
+      idx0?.repairDrones,
+      idx1?.repairDrones,
+      3,
+      hasJitterPair,
+      bufferFrac,
+      stepDt,
+      alpha
+    );
+    interpolateDroneList(
+      this.unitRepairDrones,
+      idx0?.unitRepairDrones,
+      idx1?.unitRepairDrones,
+      5,
+      hasJitterPair,
+      bufferFrac,
+      stepDt,
+      alpha
+    );
 
     this._updateCollapsingProps(stepDt);
     this._updateAmbientCity(stepDt);

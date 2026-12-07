@@ -84,7 +84,7 @@ MALFUTURE targets desktop viewports (`960 px` and wider) with mouse selection, c
 
 ## Repository layout
 
-`package.json` contains `devDependencies` only (`@moreplease/glslang`, `@types/node`, `oxfmt`, `oxlint`, `typescript`, `vite`, and `vitest`); the shipped browser bundle has zero runtime libraries. Source code under `src/` and `api/` compiles as strict TypeScript (`strict: true`, `isolatedModules: true`, `allowJs: false`). Large systems use stable facades (`simulation.ts`, `mapGen.ts`, `renderer.ts`, `styles/hud.css`) backed by focused submodules.
+`package.json` contains `devDependencies` only (`@moreplease/glslang`, `@types/node`, `jscpd`, `typescript`, `vite` aliased to `@voidzero-dev/vite-plus-core`, and `vite-plus`); the shipped browser bundle has zero runtime libraries. Source code and tests under `src/`, `api/`, `tests/`, and `vite.config.ts` compile as strict TypeScript (`strict: true`, `isolatedModules: true`, `allowJs: false`). Large systems use stable facades (`simulation.ts`, `mapGen.ts`, `renderer.ts`, `styles/hud.css`) backed by focused submodules.
 
 | Path | Contents |
 | --- | --- |
@@ -98,41 +98,43 @@ MALFUTURE targets desktop viewports (`960 px` and wider) with mouse selection, c
 | `styles/` | Hand-authored modular CSS (`hud.css` manifest importing `hud/*.css`) |
 | `api/` | Vercel TypeScript serverless endpoints (`matchmake.ts`, `replays.ts`, `replay-page.ts`, `replay-og.ts`) and `_`-prefixed helpers |
 | `assets/` | Static runtime audio (`music/`, `sfx/`), self-hosted fonts, posters, portraits, and share media copied to `dist/assets/` |
-| `tests/` | 95 Vitest suites covering simulation, maps, AI, shaders, UI, PQC, networking, replays, and WebMCP |
+| `tests/` | 95 TypeScript Vite+ test suites covering simulation, maps, AI, shaders, UI, PQC, networking, replays, and WebMCP |
 | `tools/` | Offline GLSL validator (`verify-shaders.mjs`), AI mirror-balance runner, intro frame profiler, and screenshot capture scripts |
 
 ## Local development and verification
 
-Prerequisites: Node.js and npm.
+Prerequisites: [asdf-vm](https://asdf-vm.com/) managing Bun (pinned in `.tool-versions`).
 
-Install dev tooling and launch the Vite development server:
+Install dev tooling and launch the Vite+ development server:
 
 ```bash
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
-Run the full verification gate (strict TypeScript typecheck, `oxlint`, `oxfmt` check, offline `@moreplease/glslang` GLSL ES 3.00 validation, all Vitest suites, and the Vite production build):
+Run the full verification gate (`vp check` for formatting + Oxlint + `tsrs` strict TypeScript checking, offline `@moreplease/glslang` GLSL ES 3.00 validation, `jscpd` duplication check with AI reporting, all Vite+ test suites, and the Vite+ production build):
 
 ```bash
-npm run verify:all
+bun run verify:all
 ```
 
 Individual commands from `package.json`:
 
 | Command | Action |
 | --- | --- |
-| `npm run typecheck` | Run `tsc --noEmit` across `src/` and `api/` |
-| `npm run lint` | Lint with `oxlint` |
-| `npm run format` / `npm run format:check` | Format or verify formatting with `oxfmt` |
-| `npm run verify:shaders` | Compile and validate all 32 GLSL ES 3.00 shaders offline with `@moreplease/glslang` |
-| `npm run test` | Run all Vitest suites in `tests/` |
-| `npm run build` / `npm run preview` | Build production bundle into `dist/` and preview locally |
-| `npm run balance` | Run offline headless AI mirror-match balance checks (`tools/mirror-balance.mjs`) |
+| `bun run check` | Run unified `vp check` (format, Oxlint, and type-aware TypeScript checking) |
+| `bun run typecheck` | Run `vp check --no-fmt --no-lint` across `src/`, `api/`, `tests/`, and `vite.config.ts` |
+| `bun run lint` | Lint with `vp lint` (Oxlint) |
+| `bun run format` / `bun run format:check` | Format or verify formatting with `vp fmt` (Oxfmt) |
+| `bun run verify:shaders` | Compile and validate all 32 GLSL ES 3.00 shaders offline with `@moreplease/glslang` |
+| `bun run cpd` | Detect copy-paste duplication with `jscpd` (`ai` reporter, `.jscpd.json`) |
+| `bun run test` | Run all TypeScript Vite+ test suites in `tests/` (`vp test --reporter=agent`) |
+| `bun run build` / `bun run preview` | Build production bundle into `dist/` (`vp build`) and preview locally (`vp preview`) |
+| `bun run balance` | Run offline headless AI mirror-match balance checks (`bun tools/mirror-balance.mjs`) |
 
 ## Deployment
 
-Production builds deploy to Vercel (`vercel.json`) with `npm run build` outputting static assets to `dist/` and exposing four serverless API routes: `/api/matchmake`, `/api/replays`, `/api/replay-page` (rewritten from `/r/:id`), and `/api/replay-og`. Matchmaking and hosted replay publishing use Upstash Redis REST when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set (with optional `REPLAY_ADMIN_TOKEN` for moderation); without Redis configured, replay upload returns `503` while client-side `.malfreplay` export/import and P2P tracker/manual signaling continue working normally.
+Production builds deploy to Vercel (`vercel.json`) with `bun run build` outputting static assets to `dist/` and exposing four serverless API routes: `/api/matchmake`, `/api/replays`, `/api/replay-page` (rewritten from `/r/:id`), and `/api/replay-og`. Matchmaking and hosted replay publishing use Upstash Redis REST when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set (with optional `REPLAY_ADMIN_TOKEN` for moderation); without Redis configured, replay upload returns `503` while client-side `.malfreplay` export/import and P2P tracker/manual signaling continue working normally.
 
 Production HTTP headers in `vercel.json` serve the Chrome Origin Trial tokens for `https://malfuture.com` (`WebMCP`, `WebRtcSctpSnap`, `HTMLInCanvas`, and `AIPromptAPIParams`) along with `Permissions-Policy: tools=(self)`.
 

@@ -7,8 +7,10 @@ import {
   BIOME,
   LEGACY_GEN_SIZE,
   MAPGEN_VERSION,
+  OCTO_WEIGHTED_DIRS,
   fbm2D,
   distToSegment,
+  floodWalkableReach,
   getSpawnZoneBounds,
   isInsideSpawnBuildZone,
   type TilePoint,
@@ -19,7 +21,13 @@ import {
   type CraterBounds,
   type FlattenCraterBounds,
 } from './constants.js';
-import { inspectPolylineAndStampCrossings, precomputeCrossingCandidates, type CrossingCandidate } from './crossings.js';
+import {
+  forEachSegmentBoundingTile,
+  inspectPolylineAndStampCrossings,
+  precomputeCrossingCandidates,
+  reconstructCoarseCrossingPath,
+  type CrossingCandidate,
+} from './crossings.js';
 import { sculptCraterOnMap, flattenCraterAreaOnMap } from './terrainMesh.js';
 
 export interface RollingHillsOptions {
@@ -301,6 +309,27 @@ export function paintSwitchbackRamp(
   }
 }
 
+function isPavedOrRampBiome(b: number): boolean {
+  return b === BIOME.ASPHALT || b === BIOME.CONCRETE || b === BIOME.RAMP;
+}
+
+function forEachPolylineCorridorTile(
+  points: ReadonlyArray<readonly number[]>,
+  outerRadius: number,
+  maxRawD: number,
+  gridSize: number,
+  visit: (tx: number, tz: number, idx: number, rawD: number) => void
+): void {
+  for (let p = 0; p < points.length - 1; p++) {
+    const [ax, az] = points[p];
+    const [bx, bz] = points[p + 1];
+    forEachSegmentBoundingTile(ax, az, bx, bz, outerRadius + 2, 1, gridSize, (tx, tz, idx) => {
+      const rawD = distToSegment(tx, tz, ax, az, bx, bz);
+      if (rawD <= maxRawD) visit(tx, tz, idx, rawD);
+    });
+  }
+}
+
 /**
  * Paints a navigable deep teal-blue BIOME.WATER canal/river polyline.
  */
@@ -316,38 +345,25 @@ export function paintWaterStream(
   seed: number,
   gridSize = MAP_SIZE
 ): void {
-  for (let p = 0; p < points.length - 1; p++) {
-    const [ax, az] = points[p];
-    const [bx, bz] = points[p + 1];
-    const minX = Math.max(1, Math.floor(Math.min(ax, bx) - bankRadius - 2));
-    const maxX = Math.min(gridSize - 2, Math.ceil(Math.max(ax, bx) + bankRadius + 2));
-    const minZ = Math.max(1, Math.floor(Math.min(az, bz) - bankRadius - 2));
-    const maxZ = Math.min(gridSize - 2, Math.ceil(Math.max(az, bz) + bankRadius + 2));
-    for (let tz = minZ; tz <= maxZ; tz++) {
-      for (let tx = minX; tx <= maxX; tx++) {
-        const idx = tz * gridSize + tx;
-        if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE || biomes[idx] === BIOME.RAMP) continue;
-        const rawD = distToSegment(tx, tz, ax, az, bx, bz);
-        if (rawD > bankRadius + 0.8) continue;
-        const jitter = (fbm2D(tx * 0.13, tz * 0.13, seed + 37) - 0.5) * 1.4;
-        const d = rawD + jitter;
-        if (d <= waterRadius) {
-          biomes[idx] = BIOME.WATER;
-          heights[idx] = -0.86;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (d <= bankRadius && biomes[idx] !== BIOME.WATER) {
-          heights[idx] = Math.min(
-            heights[idx],
-            lerp(-0.2, 0.14, (d - waterRadius) / Math.max(0.5, bankRadius - waterRadius))
-          );
-          moisture[idx] = Math.max(moisture[idx], 0.65);
-          buildGrid[idx] = 0;
-        }
-      }
+  forEachPolylineCorridorTile(points, bankRadius, bankRadius + 0.8, gridSize, (tx, tz, idx, rawD) => {
+    if (isPavedOrRampBiome(biomes[idx])) return;
+    const jitter = (fbm2D(tx * 0.13, tz * 0.13, seed + 37) - 0.5) * 1.4;
+    const d = rawD + jitter;
+    if (d <= waterRadius) {
+      biomes[idx] = BIOME.WATER;
+      heights[idx] = -0.86;
+      moisture[idx] = 1.0;
+      walkGrid[idx] = 0;
+      buildGrid[idx] = 0;
+    } else if (d <= bankRadius && biomes[idx] !== BIOME.WATER) {
+      heights[idx] = Math.min(
+        heights[idx],
+        lerp(-0.2, 0.14, (d - waterRadius) / Math.max(0.5, bankRadius - waterRadius))
+      );
+      moisture[idx] = Math.max(moisture[idx], 0.65);
+      buildGrid[idx] = 0;
     }
-  }
+  });
 }
 
 /**
@@ -373,7 +389,7 @@ export function paintWaterBay(
   for (let tz = minZ; tz <= maxZ; tz++) {
     for (let tx = minX; tx <= maxX; tx++) {
       const idx = tz * gridSize + tx;
-      if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE || biomes[idx] === BIOME.RAMP) continue;
+      if (isPavedOrRampBiome(biomes[idx])) continue;
       const nx = (tx - cx) / Math.max(1, rx);
       const nz = (tz - cz) / Math.max(1, rz);
       const jitter = (fbm2D(tx * 0.09, tz * 0.09, seed + 193) - 0.5) * 0.24;
@@ -409,24 +425,16 @@ export function paintFordCrossing(
   depth = -0.22,
   gridSize = MAP_SIZE
 ): void {
-  const minX = Math.max(2, Math.floor(Math.min(ax, bx) - halfWidth - 1));
-  const maxX = Math.min(gridSize - 3, Math.ceil(Math.max(ax, bx) + halfWidth + 1));
-  const minZ = Math.max(2, Math.floor(Math.min(az, bz) - halfWidth - 1));
-  const maxZ = Math.min(gridSize - 3, Math.ceil(Math.max(az, bz) + halfWidth + 1));
-  for (let tz = minZ; tz <= maxZ; tz++) {
-    for (let tx = minX; tx <= maxX; tx++) {
-      if (distToSegment(tx, tz, ax, az, bx, bz) <= halfWidth) {
-        const idx = tz * gridSize + tx;
-        const curB = biomes[idx];
-        if (curB !== BIOME.WATER && curB !== BIOME.SEEP && curB !== BIOME.MARSH) continue;
-        biomes[idx] = BIOME.FORD;
-        heights[idx] = depth;
-        moisture[idx] = Math.max(moisture[idx], 0.9);
-        walkGrid[idx] = 1;
-        buildGrid[idx] = 0;
-      }
-    }
-  }
+  forEachSegmentBoundingTile(ax, az, bx, bz, halfWidth + 1, 2, gridSize, (tx, tz, idx) => {
+    if (distToSegment(tx, tz, ax, az, bx, bz) > halfWidth) return;
+    const curB = biomes[idx];
+    if (curB !== BIOME.WATER && curB !== BIOME.SEEP && curB !== BIOME.MARSH) return;
+    biomes[idx] = BIOME.FORD;
+    heights[idx] = depth;
+    moisture[idx] = Math.max(moisture[idx], 0.9);
+    walkGrid[idx] = 1;
+    buildGrid[idx] = 0;
+  });
 }
 
 export function paintSeepStream(
@@ -441,41 +449,28 @@ export function paintSeepStream(
   seed: number,
   gridSize = MAP_SIZE
 ): void {
-  for (let p = 0; p < points.length - 1; p++) {
-    const [ax, az] = points[p];
-    const [bx, bz] = points[p + 1];
-    const minX = Math.max(1, Math.floor(Math.min(ax, bx) - marshRadius - 2));
-    const maxX = Math.min(gridSize - 2, Math.ceil(Math.max(ax, bx) + marshRadius + 2));
-    const minZ = Math.max(1, Math.floor(Math.min(az, bz) - marshRadius - 2));
-    const maxZ = Math.min(gridSize - 2, Math.ceil(Math.max(az, bz) + marshRadius + 2));
-    for (let tz = minZ; tz <= maxZ; tz++) {
-      for (let tx = minX; tx <= maxX; tx++) {
-        const idx = tz * gridSize + tx;
-        if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE) continue;
-        const rawD = distToSegment(tx, tz, ax, az, bx, bz);
-        if (rawD > marshRadius + 0.7) continue;
-        const jitter = (fbm2D(tx * 0.14, tz * 0.14, seed + 19) - 0.5) * 1.3;
-        const d = rawD + jitter;
-        if (d <= seepRadius) {
-          biomes[idx] = BIOME.SEEP;
-          heights[idx] = -0.6;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (d <= marshRadius) {
-          if (biomes[idx] !== BIOME.SEEP) {
-            biomes[idx] = BIOME.MARSH;
-            heights[idx] = Math.min(heights[idx], -0.18);
-            moisture[idx] = Math.max(
-              moisture[idx],
-              clamp(1.0 - (d - seepRadius) / (marshRadius - seepRadius + 0.1), 0.58, 0.96)
-            );
-            buildGrid[idx] = 0;
-          }
-        }
+  forEachPolylineCorridorTile(points, marshRadius, marshRadius + 0.7, gridSize, (tx, tz, idx, rawD) => {
+    if (biomes[idx] === BIOME.ASPHALT || biomes[idx] === BIOME.CONCRETE) return;
+    const jitter = (fbm2D(tx * 0.14, tz * 0.14, seed + 19) - 0.5) * 1.3;
+    const d = rawD + jitter;
+    if (d <= seepRadius) {
+      biomes[idx] = BIOME.SEEP;
+      heights[idx] = -0.6;
+      moisture[idx] = 1.0;
+      walkGrid[idx] = 0;
+      buildGrid[idx] = 0;
+    } else if (d <= marshRadius) {
+      if (biomes[idx] !== BIOME.SEEP) {
+        biomes[idx] = BIOME.MARSH;
+        heights[idx] = Math.min(heights[idx], -0.18);
+        moisture[idx] = Math.max(
+          moisture[idx],
+          clamp(1.0 - (d - seepRadius) / (marshRadius - seepRadius + 0.1), 0.58, 0.96)
+        );
+        buildGrid[idx] = 0;
       }
     }
-  }
+  });
 }
 
 export function stampSalvagePad(
@@ -671,41 +666,7 @@ export function ensureMapConnectivity(map: ConnectivityMapInput): void {
   if (!Array.isArray(spawns) || spawns.length < 2) return;
   const size = map.size || MAP_SIZE;
   const N = size * size;
-  const visited = new Uint8Array(N);
-  const isPassable = (idx: number): boolean => {
-    if (walkGrid[idx] !== 1) return false;
-    const b = biomes[idx];
-    return b !== BIOME.CLIFF && b !== BIOME.SEEP && b !== BIOME.WATER;
-  };
-  const canStep = (aIdx: number, bIdx: number): boolean => {
-    if (biomes[aIdx] === BIOME.RAMP || biomes[bIdx] === BIOME.RAMP) return true;
-    return Math.abs(heights[aIdx] - heights[bIdx]) <= 1.45;
-  };
-
-  const queue = new Int32Array(N);
-  let head = 0;
-  let tail = 0;
-  const startIdx = spawns[0].tz * size + spawns[0].tx;
-  visited[startIdx] = 1;
-  queue[tail++] = startIdx;
-
-  while (head < tail) {
-    const cur = queue[head++];
-    const cx = cur % size;
-    const cz = (cur - cx) / size;
-    const neighbors = [
-      cx + 1 < size ? cur + 1 : -1,
-      cx - 1 >= 0 ? cur - 1 : -1,
-      cz + 1 < size ? cur + size : -1,
-      cz - 1 >= 0 ? cur - size : -1,
-    ];
-    for (let k = 0; k < 4; k++) {
-      const nIdx = neighbors[k];
-      if (nIdx < 0 || visited[nIdx] || !isPassable(nIdx) || !canStep(cur, nIdx)) continue;
-      visited[nIdx] = 1;
-      queue[tail++] = nIdx;
-    }
-  }
+  const visited = floodWalkableReach(walkGrid, biomes, heights, size, spawns[0].tx, spawns[0].tz);
 
   // If any spawn is disconnected, route to nearest reachable tile and buy crossings via crossings.ts (never pave bare water)
   const autoBridges = map.autoBridges || [];
@@ -780,16 +741,7 @@ export function ensureMapConnectivity(map: ConnectivityMapInput): void {
     gScore[startCell] = 0;
     let found = false;
 
-    const dirs: ReadonlyArray<readonly [number, number, number]> = [
-      [1, 0, 100],
-      [-1, 0, 100],
-      [0, 1, 100],
-      [0, -1, 100],
-      [1, 1, 141],
-      [1, -1, 141],
-      [-1, 1, 141],
-      [-1, -1, 141],
-    ];
+    const dirs = OCTO_WEIGHTED_DIRS;
 
     while (open.length > 0) {
       let bestPos = 0;
@@ -852,27 +804,19 @@ export function ensureMapConnectivity(map: ConnectivityMapInput): void {
 
     let pts: Array<[number, number]>;
     if (found) {
-      const rev: Array<[number, number]> = [[targetTx, targetTz]];
-      let trace = goalCell;
-      while (trace >= 0 && trace !== startCell) {
-        const cross = cameCrossing[trace];
-        if (cross) {
-          rev.push([cross.bx, cross.bz]);
-          rev.push([cross.ax, cross.az]);
-          trace = cameFrom[trace];
-        } else {
-          trace = cameFrom[trace];
-          if (trace >= 0 && trace !== startCell) {
-            rev.push([
-              clamp((trace % cw) * cellStep + 2, 4, size - 5),
-              clamp(Math.floor(trace / cw) * cellStep + 2, 4, size - 5),
-            ]);
-          }
-        }
-      }
-      rev.push([s.tx, s.tz]);
-      rev.reverse();
-      pts = rev;
+      pts = reconstructCoarseCrossingPath(
+        startCell,
+        goalCell,
+        s.tx,
+        s.tz,
+        targetTx,
+        targetTz,
+        cameFrom,
+        cameCrossing,
+        cw,
+        cellStep,
+        size
+      );
     } else {
       pts = [
         [s.tx, s.tz],

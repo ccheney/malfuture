@@ -5,7 +5,7 @@
  */
 
 import type { MapFields } from '../types.js';
-import { BIOME, type MapDataFields } from './constants.js';
+import { BIOME, forEachDiskTile, type MapDataFields } from './constants.js';
 import { ROAD_LINK_CLASSES } from './worldGraph.js';
 
 export type { MapFields };
@@ -331,20 +331,15 @@ function computeSpawnWalkableField(
   rawCost: Int32Array
 ): SpawnPathResult {
   const N = size * size;
-  const distances = new Uint16Array(N);
-  distances.fill(FIELD_DIST_UNREACHABLE);
   const parent = new Int32Array(N);
   const startIdx = findNearestWalkableTile(startTx, startTz, size, biomes, walkGrid, 8);
   octileCostField(size, stepMask, startIdx, rawCost, parent);
-  if (startIdx < 0) return { startIdx: -1, distances, parent };
-  for (let i = 0; i < N; i++) {
-    const c = rawCost[i];
-    if (c < RAW_COST_INF) {
-      const tiles = Math.floor((c + 2) / 5);
-      distances[i] = tiles < FIELD_DIST_UNREACHABLE ? tiles : FIELD_DIST_UNREACHABLE - 1;
-    }
+  if (startIdx < 0) {
+    const distances = new Uint16Array(N);
+    distances.fill(FIELD_DIST_UNREACHABLE);
+    return { startIdx: -1, distances, parent };
   }
-  return { startIdx, distances, parent };
+  return { startIdx, distances: costFieldToTiles(rawCost), parent };
 }
 
 function markShortestPath(parent: Int32Array, startIdx: number, goalIdx: number, coreMask: Uint8Array): void {
@@ -378,23 +373,14 @@ function pickClosestWalkableTarget(
 
   let bestIdx = -1;
   let bestDist = FIELD_DIST_UNREACHABLE;
-  const r2Max = radius * radius;
-  for (let dz = -radius; dz <= radius; dz++) {
-    const nz = cz + dz;
-    if (nz < 0 || nz >= size) continue;
-    for (let dx = -radius; dx <= radius; dx++) {
-      const nx = cx + dx;
-      if (nx < 0 || nx >= size) continue;
-      if (dx * dx + dz * dz > r2Max) continue;
-      const idx = nz * size + nx;
-      if (!isWalkableTerrainTile(biomes, walkGrid, idx)) continue;
-      const d = distances[idx];
-      if (d < bestDist || (d === bestDist && d < FIELD_DIST_UNREACHABLE && (bestIdx < 0 || idx < bestIdx))) {
-        bestDist = d;
-        bestIdx = idx;
-      }
+  forEachDiskTile(cx, cz, radius, size, (_nx, _nz, idx) => {
+    if (!isWalkableTerrainTile(biomes, walkGrid, idx)) return;
+    const d = distances[idx];
+    if (d < bestDist || (d === bestDist && d < FIELD_DIST_UNREACHABLE && (bestIdx < 0 || idx < bestIdx))) {
+      bestDist = d;
+      bestIdx = idx;
     }
-  }
+  });
   return bestIdx;
 }
 
@@ -537,18 +523,9 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
   for (let di = 0; di < districts.length; di++) {
     const d = districts[di];
     const r = Math.max(0, Math.round(d.radius));
-    const r2 = r * r;
-    const x0 = clampInt(Math.floor(d.cx - r), 0, size - 1);
-    const x1 = clampInt(Math.ceil(d.cx + r), 0, size - 1);
-    const z0 = clampInt(Math.floor(d.cz - r), 0, size - 1);
-    const z1 = clampInt(Math.ceil(d.cz + r), 0, size - 1);
-    for (let tz = z0; tz <= z1; tz++) {
-      for (let tx = x0; tx <= x1; tx++) {
-        if ((tx - d.cx) * (tx - d.cx) + (tz - d.cz) * (tz - d.cz) <= r2) {
-          districtSeeds.push(tz * size + tx);
-        }
-      }
-    }
+    forEachDiskTile(d.cx, d.cz, r, size, (_tx, _tz, idx) => {
+      districtSeeds.push(idx);
+    });
   }
 
   const distToWater = computeBfsDistanceField(size, waterSeeds);
@@ -579,19 +556,16 @@ export function computeMapFields(mapData: MapDataFields): MapFields {
   }
 
   // 2. Shortest paths from spawns to salvage nodes, seep nodes, and crystal fields
-  const salvageNodes = [...(mapData.salvageNodes || [])]
-    .map((n) => ({
-      tx: clampInt(Math.round(n.tx), 0, size - 1),
-      tz: clampInt(Math.round(n.tz), 0, size - 1),
-    }))
-    .sort((a, b) => a.tz * size + a.tx - (b.tz * size + b.tx));
+  const collectSortedNodes = (list: ReadonlyArray<{ tx: number; tz: number }> | undefined) =>
+    [...(list || [])]
+      .map((n) => ({
+        tx: clampInt(Math.round(n.tx), 0, size - 1),
+        tz: clampInt(Math.round(n.tz), 0, size - 1),
+      }))
+      .sort((a, b) => a.tz * size + a.tx - (b.tz * size + b.tx));
 
-  const seepNodes = [...(mapData.seepNodes || [])]
-    .map((n) => ({
-      tx: clampInt(Math.round(n.tx), 0, size - 1),
-      tz: clampInt(Math.round(n.tz), 0, size - 1),
-    }))
-    .sort((a, b) => a.tz * size + a.tx - (b.tz * size + b.tx));
+  const salvageNodes = collectSortedNodes(mapData.salvageNodes);
+  const seepNodes = collectSortedNodes(mapData.seepNodes);
 
   const crystalAnchors = extractCrystalClusterAnchors(mapData.initialCrystals || [], size);
 

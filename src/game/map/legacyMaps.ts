@@ -4,14 +4,15 @@
  */
 
 import { clamp, lerp, smoothstep } from '../../engine/math.js';
+import { BIOME, fbm2D, computeRegularSpawns, type LegacyMapContext, type LegacyMapRecipe } from './constants.js';
 import {
-  BIOME,
-  fbm2D,
-  paintDisk,
-  computeRegularSpawns,
-  type LegacyMapContext,
-  type LegacyMapRecipe,
-} from './constants.js';
+  createSixPlayerSplitSpawns,
+  forEachNoiseTile,
+  paintCliffMesaList,
+  paintDiskZone,
+  paintFlatNoiseTerrain,
+  unitDirToCenter,
+} from './presetHelpers.js';
 import { paintAsphaltPolyline, paintRingRoad, paintSpawnSpokesAndRing } from './roadsAndUrban.js';
 import {
   paintCliffMesa,
@@ -57,15 +58,7 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
     const spawns = computeRegularSpawns(6, 55, 150, GS);
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        heights[idx] = (n - 0.5) * 0.26;
-        biomes[idx] = BIOME.DIRT;
-        moisture[idx] = 0.12;
-      }
-    }
+    paintFlatNoiseTerrain(ctx, 0.26, 0.12);
 
     // 6 compact acid-coolant basins nestled in the mid-ring pockets between spokes
     for (const deg of [0, 60, 120, 180, 240, 300]) {
@@ -76,14 +69,17 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
     }
 
     // Outer corner cliffs
-    for (const [cx, cz, cr] of [
-      [10, 10, 6.2],
-      [133, 10, 6.2],
-      [10, 133, 6.2],
-      [133, 133, 6.2],
-    ]) {
-      paintCliffMesa(cx, cz, cr, 2.3, biomes, heights, walkGrid, buildGrid, seed + cx + cz, spawns, GS);
-    }
+    paintCliffMesaList(
+      ctx,
+      [
+        [10, 10, 6.2],
+        [133, 10, 6.2],
+        [10, 133, 6.2],
+        [133, 133, 6.2],
+      ],
+      2.3,
+      (cx, cz) => cx + cz
+    );
 
     // Crisp 2-tile metro ring boulevards + 6 radial spokes to compact central intersection
     paintRingRoad(GC, GC, 23, 1.05, 24, biomes, heights, walkGrid, buildGrid, 0.14, GS, false, presetRoads);
@@ -106,50 +102,42 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
     const spawns = computeRegularSpawns(6, 55, 150, GS);
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const dCenter = Math.hypot(tx - GC, tz - GC);
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        if (dCenter < 16.5) {
-          // Elevated central Voltaic Citadel plateau
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = 1.35 + (n - 0.5) * 0.2;
-          moisture[idx] = 0.2;
-        } else if (dCenter < 19.5) {
-          // Citadel cliff wall (bridged by 6 ramps)
-          biomes[idx] = BIOME.CLIFF;
-          heights[idx] = 1.65;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (dCenter < 25.5) {
-          // Sunken glowing acid moat encircling the citadel
-          biomes[idx] = BIOME.SEEP;
-          heights[idx] = -0.82;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (dCenter < 31.0) {
-          biomes[idx] = BIOME.MARSH;
-          heights[idx] = -0.2;
-          moisture[idx] = clamp(1.0 - (dCenter - 25.5) / 6.0, 0.58, 0.96);
-          buildGrid[idx] = 0;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = (n - 0.5) * 0.38 + smoothstep(32, 54, dCenter) * 0.85;
-          moisture[idx] = clamp(0.45 * (1.0 - (dCenter - 31.0) / 18.0), 0.12, 0.45);
-        }
+    forEachNoiseTile(ctx, 0.055, (tx, tz, idx, n) => {
+      const dCenter = Math.hypot(tx - GC, tz - GC);
+      if (dCenter < 16.5) {
+        // Elevated central Voltaic Citadel plateau
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = 1.35 + (n - 0.5) * 0.2;
+        moisture[idx] = 0.2;
+      } else if (dCenter < 19.5) {
+        // Citadel cliff wall (bridged by 6 ramps)
+        biomes[idx] = BIOME.CLIFF;
+        heights[idx] = 1.65;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (dCenter < 25.5) {
+        // Sunken glowing acid moat encircling the citadel
+        biomes[idx] = BIOME.SEEP;
+        heights[idx] = -0.82;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (dCenter < 31.0) {
+        biomes[idx] = BIOME.MARSH;
+        heights[idx] = -0.2;
+        moisture[idx] = clamp(1.0 - (dCenter - 25.5) / 6.0, 0.58, 0.96);
+        buildGrid[idx] = 0;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = (n - 0.5) * 0.38 + smoothstep(32, 54, dCenter) * 0.85;
+        moisture[idx] = clamp(0.45 * (1.0 - (dCenter - 31.0) / 18.0), 0.12, 0.45);
       }
-    }
+    });
 
     // 6 wide bridge-ramps crossing the acid moat and climbing onto the central citadel
     for (let i = 0; i < spawns.length; i++) {
       const s = spawns[i];
-      const dx = GC - s.tx;
-      const dz = GC - s.tz;
-      const len = Math.hypot(dx, dz) || 1;
-      const ux = dx / len;
-      const uz = dz / len;
+      const { ux, uz } = unitDirToCenter(s.tx, s.tz, GC);
       const moatOuter = [Math.round(GC - ux * 33), Math.round(GC - uz * 33)];
       const citadelEdge = [Math.round(GC - ux * 13), Math.round(GC - uz * 13)];
       paintAsphaltPolyline(
@@ -177,19 +165,12 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
         presetRoads
       );
     }
-    paintDisk(biomes, GC, GC, 2.4, BIOME.ASPHALT, GS);
-    paintDisk(heights, GC, GC, 2.4, 1.35, GS);
-    paintDisk(walkGrid, GC, GC, 2.4, 1, GS);
-    paintDisk(buildGrid, GC, GC, 2.4, 0, GS);
+    paintDiskZone(ctx, GC, GC, 2.4, BIOME.ASPHALT, 1.35, 0);
     paintRingRoad(GC, GC, 46, 1.05, 30, biomes, heights, walkGrid, buildGrid, 0.65, GS, false, presetRoads);
     const spireBridges: Array<[number, number, number, number, number]> = [];
     for (let i = 0; i < spawns.length; i++) {
       const s = spawns[i];
-      const dx = GC - s.tx;
-      const dz = GC - s.tz;
-      const len = Math.hypot(dx, dz) || 1;
-      const ux = dx / len;
-      const uz = dz / len;
+      const { ux, uz } = unitDirToCenter(s.tx, s.tz, GC);
       spireBridges.push([
         Math.round(GC - ux * 29),
         Math.round(GC - uz * 29),
@@ -200,14 +181,17 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
     }
     expansionHints.explicitBridges = spireBridges;
 
-    for (const [cx, cz, cr] of [
-      [10, 10, 6.2],
-      [133, 10, 6.2],
-      [10, 133, 6.2],
-      [133, 133, 6.2],
-    ]) {
-      paintCliffMesa(cx, cz, cr, 2.6, biomes, heights, walkGrid, buildGrid, seed + cx, spawns, GS);
-    }
+    paintCliffMesaList(
+      ctx,
+      [
+        [10, 10, 6.2],
+        [133, 10, 6.2],
+        [10, 133, 6.2],
+        [133, 133, 6.2],
+      ],
+      2.6,
+      (cx) => cx
+    );
 
     for (const deg of [0, 60, 120, 180, 240, 300]) {
       const rad = (deg * Math.PI) / 180;
@@ -222,46 +206,32 @@ function applyCore6PRecipe(ctx: LegacyMapContext): boolean {
     // 'grand_causeway' — 6P Acid Marsh 3v3 Split Theater (3 West vs 3 East across bridged acid canal)
     ctx.theme = 'acid_marsh';
     ctx.baseHeight = 0.26;
-    const spawns = [
-      { tx: 20, tz: 118 }, // West-South (Slot 0)
-      { tx: 123, tz: 25 }, // East-North (Slot 1)
-      { tx: 18, tz: GC }, // West-Mid   (Slot 2)
-      { tx: 125, tz: GC }, // East-Mid   (Slot 3)
-      { tx: 20, tz: 25 }, // West-North (Slot 4)
-      { tx: 123, tz: 118 }, // East-South (Slot 5)
-    ];
+    const spawns = createSixPlayerSplitSpawns(GC);
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        const warp = (fbm2D(tx * 0.04, tz * 0.04, seed + 29) - 0.5) * 8.0;
-        const dCanal = Math.abs(tx - GC + warp);
-        if (dCanal < 6.5) {
-          biomes[idx] = BIOME.SEEP;
-          heights[idx] = -0.92;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (dCanal < 13.5) {
-          biomes[idx] = BIOME.MARSH;
-          heights[idx] = -0.22;
-          moisture[idx] = clamp(1.0 - (dCanal - 6.5) / 7.5, 0.58, 0.96);
-          buildGrid[idx] = 0;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = (n - 0.5) * 0.34;
-          moisture[idx] = clamp(0.56 - (dCanal - 13.5) * 0.025, 0.14, 0.56);
-        }
+    forEachNoiseTile(ctx, 0.055, (tx, tz, idx, n) => {
+      const warp = (fbm2D(tx * 0.04, tz * 0.04, seed + 29) - 0.5) * 8.0;
+      const dCanal = Math.abs(tx - GC + warp);
+      if (dCanal < 6.5) {
+        biomes[idx] = BIOME.SEEP;
+        heights[idx] = -0.92;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (dCanal < 13.5) {
+        biomes[idx] = BIOME.MARSH;
+        heights[idx] = -0.22;
+        moisture[idx] = clamp(1.0 - (dCanal - 6.5) / 7.5, 0.58, 0.96);
+        buildGrid[idx] = 0;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = (n - 0.5) * 0.34;
+        moisture[idx] = clamp(0.56 - (dCanal - 13.5) * 0.025, 0.14, 0.56);
       }
-    }
+    });
 
     // Central fortified Voltaic island inside the grand canal
-    paintDisk(biomes, GC, GC, 12.0, BIOME.DIRT, GS);
-    paintDisk(heights, GC, GC, 12.0, 0.26, GS);
-    paintDisk(walkGrid, GC, GC, 12.0, 1, GS);
-    paintDisk(buildGrid, GC, GC, 12.0, 0, GS);
+    paintDiskZone(ctx, GC, GC, 12.0, BIOME.DIRT, 0.26, 0);
 
     // Scenic flank rock walls behind north & south edges
     for (const [cx, cz, cr] of [

@@ -8,13 +8,140 @@
  * this stage paints or removes asphalt, so later stages see the final road terrain.
  */
 
-import { MAP_SIZE } from '../../engine/math.js';
-import type { ExpansionHints, GameMapLike, SalvageNode, SeepNode, TilePoint, UrbanDistrict } from './constants.js';
-import { reconcileRoadEndsAndFragments } from './highwayRouter.js';
+import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../../engine/math.js';
+import type {
+  CrystalTile,
+  ExpansionHints,
+  GameMapLike,
+  MapProp,
+  SalvageNode,
+  SeepNode,
+  SpawnPoint,
+  TilePoint,
+  UrbanDistrict,
+} from './constants.js';
+import { connectBasePadsToRoads, reconcileRoadEndsAndFragments, type HighwayRouterResult } from './highwayRouter.js';
 import { cutSeveredOverpass } from './networkPlanning.js';
-import { buildMapBridges, buildMapViaducts } from './roadsAndUrban.js';
+import { buildMapBridges, buildMapViaducts, cleanAsphaltArtifacts } from './roadsAndUrban.js';
+import { buildCornerHeights } from './terrainMesh.js';
 import { addTrackLink } from './trackRouter.js';
 import { attachBridgeIdsToCrossings, attachTunnelIdsToCrossings, districtRadiusByPlaceId } from './worldGraph.js';
+
+export function allocateMapTileArrays(size = MAP_SIZE) {
+  const n = size * size;
+  return {
+    heights: new Float32Array(n),
+    biomes: new Uint8Array(n),
+    moisture: new Float32Array(n),
+    walkGrid: new Uint8Array(n),
+    buildGrid: new Uint8Array(n),
+  };
+}
+
+export function runConnectedRoadPass(
+  runRoadBlock: () => HighwayRouterResult,
+  biomes: Uint8Array,
+  heights: Float32Array,
+  walkGrid: Uint8Array,
+  buildGrid: Uint8Array,
+  spawns: readonly SpawnPoint[],
+  preserveElevation: boolean,
+  starterClusters: readonly TilePoint[],
+  seepNodes: readonly SeepNode[],
+  salvageNodes: readonly SalvageNode[]
+): HighwayRouterResult {
+  const plan = runRoadBlock();
+  cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
+  connectBasePadsToRoads(
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    preserveElevation,
+    MAP_SIZE,
+    starterClusters,
+    seepNodes,
+    salvageNodes
+  );
+  return plan;
+}
+
+export function buildCoreMapSpatialFields(params: {
+  heights: Float32Array;
+  cornerHeights: Float32Array;
+  baseCornerHeights: Float32Array;
+  craterDepth: Float32Array;
+  biomes: Uint8Array;
+  moisture: Float32Array;
+  walkGrid: Uint8Array;
+  buildGrid: Uint8Array;
+  seepNodes: SeepNode[];
+  salvageNodes: SalvageNode[];
+  initialCrystals: CrystalTile[];
+  props: MapProp[];
+  urbanDistricts: UrbanDistrict[];
+  highwayPlan: HighwayRouterResult;
+  spawns: SpawnPoint[];
+}) {
+  return {
+    size: MAP_SIZE,
+    tileSize: TILE_SIZE,
+    worldSize: WORLD_SIZE,
+    heights: params.heights,
+    cornerHeights: params.cornerHeights,
+    baseCornerHeights: params.baseCornerHeights,
+    craterDepth: params.craterDepth,
+    biomes: params.biomes,
+    moisture: params.moisture,
+    walkGrid: params.walkGrid,
+    buildGrid: params.buildGrid,
+    tiles: params.biomes,
+    seepNodes: params.seepNodes,
+    seeps: params.seepNodes,
+    salvageNodes: params.salvageNodes,
+    initialCrystals: params.initialCrystals,
+    props: params.props,
+    urbanDistricts: params.urbanDistricts,
+    tunnels: params.highwayPlan.tunnels,
+    edgePortals: params.highwayPlan.edgePortals,
+    worldGraph: params.highwayPlan.worldGraph,
+    spawns: params.spawns,
+  };
+}
+
+export function markSalvageClearZones(salvageNodes: readonly SalvageNode[], used: Set<number>): void {
+  for (const s of salvageNodes) {
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        used.add((s.tz + dz) * MAP_SIZE + (s.tx + dx));
+      }
+    }
+  }
+}
+
+export function syncMapCornerHeights(map: GameMapLike, heights: Float32Array): void {
+  map.cornerHeights.set(buildCornerHeights(heights));
+  map.baseCornerHeights.set(map.cornerHeights);
+}
+
+export function buildMapGenerationMetrics(
+  highwayPlan: HighwayRouterResult,
+  propStats: { placementAttempts: number },
+  propsLength: number,
+  sceneStats: { sceneExpansions: number; utilityExpansions: number },
+  trackCounter: { expansions: number }
+) {
+  return {
+    routerNodeExpansions: highwayPlan.routerNodeExpansions,
+    placementAttempts: propStats.placementAttempts,
+    propsPlaced: propsLength,
+    networkNodeExpansions: highwayPlan.networkNodeExpansions,
+    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + sceneStats.utilityExpansions,
+    sceneNodeExpansions: sceneStats.sceneExpansions,
+    trackNodeExpansions: trackCounter.expansions,
+  };
+}
 
 export interface RoadStageOptions {
   /** Tiles later stages must keep free (crystals, props). Bridge kiosks and the severed site are added. */

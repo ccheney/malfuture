@@ -6,12 +6,38 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS } from '../config.js';
 import { BIOME, getSpawnZoneBounds } from '../mapGen.js';
 import { deriveStablePropId } from '../map/constants.js';
+import { computeCraterBounds, forEachCraterCorner } from '../map/terrainMesh.js';
 import { CRYSTAL_NONE } from '../crystalSim.js';
 import { WAVE4_CITY_PROP_STATS } from '../../assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
 import { WAVE7_CITY_PROP_STATS, WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
 import type { SimBuildingState, SimProp, SimUnitState, Simulation } from '../simulation.js';
+import {
+  PROP_HASH_CELL,
+  applyRadiusFalloff,
+  forEachAoeBuilding,
+  forEachIntactPropInWorldRadius,
+  insertPropIntoHash,
+  propBucketKey,
+  resetUnitCombatOrders,
+} from './simHelpers.js';
+
+export { PROP_HASH_CELL, propBucketKey };
+
+function buildDebrisNetPayload(
+  k: 'rubble' | 'wreck',
+  item: { id: number; x: number; z: number; yaw: number; scale: number }
+): { k: 'rubble' | 'wreck'; id: number; x: number; z: number; yaw: number; scale: number } {
+  return {
+    k,
+    id: item.id,
+    x: Math.round(item.x * 10) / 10,
+    z: Math.round(item.z * 10) / 10,
+    yaw: Math.round(item.yaw * 100) / 100,
+    scale: Math.round(item.scale * 100) / 100,
+  };
+}
 
 export const MAX_RUBBLE_PILES = 300;
 export const MAX_WRECKAGE = 320;
@@ -25,12 +51,6 @@ export const CRUSHABLE_STREET_PROPS = new Set([
   'neonSign',
   'holoBillboard',
 ]);
-
-export const PROP_HASH_CELL = 8;
-
-export function propBucketKey(cx: number, cz: number): number {
-  return ((cx + 256) << 12) | (cz + 256);
-}
 
 export interface PropSpec {
   hp: number;
@@ -144,12 +164,7 @@ export const propsAndCratersMethods = {
     }
     this.rubbleVersion++;
     this._recordNetEvent({
-      k: 'rubble',
-      id: item.id,
-      x: Math.round(item.x * 10) / 10,
-      z: Math.round(item.z * 10) / 10,
-      yaw: Math.round(item.yaw * 100) / 100,
-      scale: Math.round(item.scale * 100) / 100,
+      ...buildDebrisNetPayload('rubble', item),
       tx: item.tx,
       tz: item.tz,
     });
@@ -175,42 +190,23 @@ export const propsAndCratersMethods = {
     }
     this.wreckageVersion++;
     this._recordNetEvent({
-      k: 'wreck',
-      id: item.id,
-      x: Math.round(item.x * 10) / 10,
-      z: Math.round(item.z * 10) / 10,
-      yaw: Math.round(item.yaw * 100) / 100,
-      scale: Math.round(item.scale * 100) / 100,
+      ...buildDebrisNetPayload('wreck', item),
       colorStyle: item.colorStyle,
     });
   },
 
   pickDestructibleProp(this: Simulation, wx: number, wz: number, maxDist = 2.6): SimProp | null {
     if (!Number.isFinite(wx) || !Number.isFinite(wz) || this.destructibleProps.length === 0) return null;
-    const searchR = maxDist + 3.5;
-    const minCx = Math.floor((wx - searchR) / PROP_HASH_CELL);
-    const maxCx = Math.floor((wx + searchR) / PROP_HASH_CELL);
-    const minCz = Math.floor((wz - searchR) / PROP_HASH_CELL);
-    const maxCz = Math.floor((wz + searchR) / PROP_HASH_CELL);
-
     let best: SimProp | null = null;
     let bestScore = Infinity;
-    for (let cz = minCz; cz <= maxCz; cz++) {
-      for (let cx = minCx; cx <= maxCx; cx++) {
-        const bucket = this._propHash.get(propBucketKey(cx, cz));
-        if (!bucket) continue;
-        for (let i = 0; i < bucket.length; i++) {
-          const p = bucket[i];
-          if (!p || p.state !== 'intact') continue;
-          const d = Math.hypot(p.x - wx, p.z - wz);
-          const effMax = maxDist + (p.radius || 0.8) * 0.35;
-          if (d <= effMax && d < bestScore) {
-            bestScore = d;
-            best = p;
-          }
-        }
+    forEachIntactPropInWorldRadius(this._propHash, wx, wz, maxDist + 3.5, (p) => {
+      const d = Math.hypot(p.x - wx, p.z - wz);
+      const effMax = maxDist + (p.radius || 0.8) * 0.35;
+      if (d <= effMax && d < bestScore) {
+        bestScore = d;
+        best = p;
       }
-    }
+    });
     return best;
   },
 
@@ -224,12 +220,7 @@ export const propsAndCratersMethods = {
       const cand = this.unitById.get(ids[i]);
       const u = cand && cand.hp > 0 ? cand : undefined;
       if (!u || !u.weapon) continue;
-      u.waypoints = [];
-      u.patrolPoints = [];
-      u.engineerTargetId = null;
-      u.attackTargetId = null;
-      u.attackPropId = null;
-      u.attackMove = false;
+      resetUnitCombatOrders(u);
       u.attackPropId = prop.propId;
       u.state = 'ATTACK_PROP';
       u.path = this._computePathForUnit(u, prop.x, prop.z);
@@ -336,16 +327,7 @@ export const propsAndCratersMethods = {
 
       this.destructibleProps.push(p);
       this._propById.set(p.propId, p);
-
-      const hx = Math.floor(p.x / PROP_HASH_CELL);
-      const hz = Math.floor(p.z / PROP_HASH_CELL);
-      const key = propBucketKey(hx, hz);
-      let bucket = this._propHash.get(key);
-      if (!bucket) {
-        bucket = [];
-        this._propHash.set(key, bucket);
-      }
-      bucket.push(p);
+      insertPropIntoHash(this._propHash, p);
     }
 
     this.pathfinder.updatePropObstacles(this.destructibleProps);
@@ -485,28 +467,14 @@ export const propsAndCratersMethods = {
     if (!Number.isFinite(wx) || !Number.isFinite(wz) || radius <= 0 || dmg <= 0) return;
     if (this.destructibleProps.length === 0) return;
 
-    const searchR = radius + 3.5;
-    const minCx = Math.floor((wx - searchR) / PROP_HASH_CELL);
-    const maxCx = Math.floor((wx + searchR) / PROP_HASH_CELL);
-    const minCz = Math.floor((wz - searchR) / PROP_HASH_CELL);
-    const maxCz = Math.floor((wz + searchR) / PROP_HASH_CELL);
-
-    for (let cz = minCz; cz <= maxCz; cz++) {
-      for (let cx = minCx; cx <= maxCx; cx++) {
-        const bucket = this._propHash.get(propBucketKey(cx, cz));
-        if (!bucket) continue;
-        for (let i = 0; i < bucket.length; i++) {
-          const p = bucket[i];
-          if (!p || p.state !== 'intact') continue;
-          const d = Math.hypot(p.x - wx, p.z - wz);
-          const effR = radius + (p.radius || 1.2);
-          if (d <= effR) {
-            const falloff = 1.0 - 0.45 * clamp(d / effR, 0, 1);
-            this.damageProp(p, dmg * falloff, attacker);
-          }
-        }
+    forEachIntactPropInWorldRadius(this._propHash, wx, wz, radius + 3.5, (p) => {
+      const d = Math.hypot(p.x - wx, p.z - wz);
+      const effR = radius + (p.radius || 1.2);
+      if (d <= effR) {
+        const falloff = 1.0 - 0.45 * clamp(d / effR, 0, 1);
+        this.damageProp(p, dmg * falloff, attacker);
       }
-    }
+    });
   },
 
   _collapseProp(this: Simulation, prop: SimProp, attacker: AttackerRef | null = null): void {
@@ -647,10 +615,7 @@ export const propsAndCratersMethods = {
     }
 
     const outerR = radius * 1.18;
-    const minTx = clamp(Math.floor((wx - outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
-    const maxTx = clamp(Math.ceil((wx + outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
-    const minTz = clamp(Math.floor((wz - outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
-    const maxTz = clamp(Math.ceil((wz + outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
+    const { minTx, maxTx, minTz, maxTz } = computeCraterBounds(wx, wz, outerR, 0);
 
     if (typeof this.map.sculptCrater === 'function') {
       const bounds = this.map.sculptCrater(wx, wz, radius, depth);
@@ -669,35 +634,23 @@ export const propsAndCratersMethods = {
       const innerR = radius * 0.82;
       const lipSpan = Math.max(0.001, outerR - innerR);
 
-      const minGx = clamp(Math.floor((wx - outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
-      const maxGx = clamp(Math.ceil((wx + outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
-      const minGz = clamp(Math.floor((wz - outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
-      const maxGz = clamp(Math.ceil((wz + outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
+      forEachCraterCorner(wx, wz, outerR, (gx, gz, dist) => {
+        const tIdx = Math.min(gz, MAP_SIZE - 1) * MAP_SIZE + Math.min(gx, MAP_SIZE - 1);
+        const biome = this.map.biomes[tIdx];
+        const matScale = biome === BIOME.CONCRETE ? 0.5 : 1.0;
+        const cIdx = gz * stride + gx;
 
-      for (let gz = minGz; gz <= maxGz; gz++) {
-        const cz = gz * TILE_SIZE;
-        for (let gx = minGx; gx <= maxGx; gx++) {
-          const cx = gx * TILE_SIZE;
-          const dist = Math.hypot(cx - wx, cz - wz);
-          if (dist >= outerR) continue;
-
-          const tIdx = Math.min(gz, MAP_SIZE - 1) * MAP_SIZE + Math.min(gx, MAP_SIZE - 1);
-          const biome = this.map.biomes[tIdx];
-          const matScale = biome === BIOME.CONCRETE ? 0.5 : 1.0;
-          const cIdx = gz * stride + gx;
-
-          if (dist <= innerR) {
-            const t = dist / Math.max(0.001, innerR);
-            const bowl = 0.5 * (1.0 + Math.cos(t * Math.PI));
-            const delta = -depth * matScale * bowl;
-            this.map.cornerHeights[cIdx] = Math.max(-2.0, this.map.cornerHeights[cIdx] + delta);
-          } else {
-            const lt = (dist - innerR) / lipSpan;
-            const lip = Math.sin(lt * Math.PI) * clamp(depth * 0.28, 0.08, 0.44) * matScale;
-            this.map.cornerHeights[cIdx] = Math.max(-2.0, this.map.cornerHeights[cIdx] + lip);
-          }
+        if (dist <= innerR) {
+          const t = dist / Math.max(0.001, innerR);
+          const bowl = 0.5 * (1.0 + Math.cos(t * Math.PI));
+          const delta = -depth * matScale * bowl;
+          this.map.cornerHeights[cIdx] = Math.max(-2.0, this.map.cornerHeights[cIdx] + delta);
+        } else {
+          const lt = (dist - innerR) / lipSpan;
+          const lip = Math.sin(lt * Math.PI) * clamp(depth * 0.28, 0.08, 0.44) * matScale;
+          this.map.cornerHeights[cIdx] = Math.max(-2.0, this.map.cornerHeights[cIdx] + lip);
         }
-      }
+      });
 
       for (let tz = minTz; tz <= maxTz; tz++) {
         const tzW = (tz + 0.5) * TILE_SIZE;
@@ -808,11 +761,8 @@ export const propsAndCratersMethods = {
           if (enemiesOnly && attackerTeam !== undefined && !this.isEnemyTeam(attackerTeam, u.team)) continue;
           if (u.flying && empDuration <= 0) continue;
           const effR = radius + (u.radius || 0.5);
-          const dx = u.x - wx;
-          const dz = u.z - wz;
-          if (dx * dx + dz * dz <= effR * effR) {
-            const d = Math.hypot(dx, dz);
-            const falloff = 1.0 - 0.5 * clamp(d / effR, 0, 1);
+          const falloff = applyRadiusFalloff(u.x - wx, u.z - wz, effR);
+          if (falloff !== null) {
             if (empDuration > 0) {
               u.empTimer = Math.max(u.empTimer || 0, empDuration);
             }
@@ -825,30 +775,19 @@ export const propsAndCratersMethods = {
         this._releaseAoeUnitsBuf(matchedUnits);
       }
 
-      const matchedBuildings = this._acquireAoeBuildingsBuf();
-      try {
-        this._querySpatialBuildings(wx, wz, radius + 5.0, matchedBuildings);
-        for (let i = 0; i < matchedBuildings.length; i++) {
-          const b = matchedBuildings[i];
-          if (!b || b.hp <= 0 || b.id === excludeId) continue;
-          if (enemiesOnly && attackerTeam !== undefined && !this.isEnemyTeam(attackerTeam, b.team)) continue;
-          const effR = radius + Math.max(b.w, b.h) * 0.8;
-          const dx = b.x - wx;
-          const dz = b.z - wz;
-          if (dx * dx + dz * dz <= effR * effR) {
-            const d = Math.hypot(dx, dz);
-            const falloff = 1.0 - 0.5 * clamp(d / effR, 0, 1);
-            if (empDuration > 0) {
-              b.empTimer = Math.max(b.empTimer || 0, empDuration * 0.8);
-            }
-            if (damage > 0) {
-              this.damageBuilding(b, damage * 0.75 * falloff, attacker);
-            }
+      forEachAoeBuilding(this, wx, wz, radius + 5.0, excludeId, (b) => {
+        if (enemiesOnly && attackerTeam !== undefined && !this.isEnemyTeam(attackerTeam, b.team)) return;
+        const effR = radius + Math.max(b.w, b.h) * 0.8;
+        const falloff = applyRadiusFalloff(b.x - wx, b.z - wz, effR);
+        if (falloff !== null) {
+          if (empDuration > 0) {
+            b.empTimer = Math.max(b.empTimer || 0, empDuration * 0.8);
+          }
+          if (damage > 0) {
+            this.damageBuilding(b, damage * 0.75 * falloff, attacker);
           }
         }
-      } finally {
-        this._releaseAoeBuildingsBuf(matchedBuildings);
-      }
+      });
       this._damageGroundTrafficInRadius(wx, wz, radius + 0.8, damage);
     } finally {
       this._collateralDepth--;

@@ -7,7 +7,7 @@
  * Strictly independent of src/engine, src/ui, and src/ai, with zero transcendental maths.
  */
 
-import type { SceneKit } from './types.js';
+import { landNucleus, landSat, landSite, makeSubstationKit, type SceneKit } from './types.js';
 
 const HALF_PI = 1.5707963267948966;
 
@@ -57,24 +57,22 @@ export const TIER3_PLACE_KITS: readonly SceneKit[] = [
     name: 'Cryo & Fuel Tank Farm',
     zones: ['industrial_fringe', 'energy_belt', 'scrap_wastes', 'open_flats'],
     tier: 'major',
-    site: {
-      want: [
+    site: landSite(
+      [
         ['nearRoad', 3],
         ['flat', 2],
       ],
-      veto: ['spawnZone', 'resourceKeepout', 'onWater', 'lane'],
-      spacing: 26,
-      footprint: [5, 5],
-    },
+      26
+    ),
     access: 'arterial',
-    nucleus: { propType: 'sphericalTank', dx: 0, dz: 0, surface: 'land', blocksPath: true },
+    nucleus: landNucleus('sphericalTank'),
     satellites: [
-      { propType: 'sphericalTank', dx: 2, dz: 0, surface: 'land', optional: true },
-      { propType: 'storageTankCluster', dx: -2, dz: 0, surface: 'land', optional: true },
-      { propType: 'pipelineExpansionLoop', dx: 0, dz: -2, surface: 'land', optional: true },
-      { propType: 'pipelineStraight', dx: 2, dz: -2, surface: 'land', optional: true },
-      { propType: 'pipelineJunctionValve', dx: -2, dz: 2, surface: 'land', optional: true },
-      { propType: 'cableSpool', dx: 2, dz: 2, surface: 'land', blocksPath: false, optional: true },
+      landSat('sphericalTank', 2, 0),
+      landSat('storageTankCluster', -2, 0),
+      landSat('pipelineExpansionLoop', 0, -2),
+      landSat('pipelineStraight', 2, -2),
+      landSat('pipelineJunctionValve', -2, 2),
+      landSat('cableSpool', 2, 2, { blocksPath: false }),
     ],
     ground: { padRadius: 1, padBiome: 'concrete', markings: 'hazard', stain: 'oil' },
     needs: ['power', 'pipeline'],
@@ -87,64 +85,43 @@ export const TIER3_PLACE_KITS: readonly SceneKit[] = [
     blocking: 'offLane',
     maxCount: 1,
   },
-  {
+  makeSubstationKit({
     id: 'substation_switchyard',
     name: 'High-Voltage Switchyard',
-    zones: ['energy_belt', 'industrial_fringe', 'border', 'open_flats'],
-    tier: 'major',
-    site: {
-      want: [
-        ['nearRoad', 2],
-        ['flat', 2],
-        ['offDistrict', 1],
-      ],
-      veto: ['spawnZone', 'resourceKeepout', 'onWater', 'lane'],
-      spacing: 26,
-      footprint: [5, 5],
-    },
-    access: 'arterial',
-    nucleus: { propType: 'substationYard', dx: 0, dz: 0, surface: 'land', blocksPath: true },
     satellites: [
-      { propType: 'batteryBank', dx: 2, dz: 0, surface: 'land', optional: true },
-      { propType: 'relayMast', dx: -2, dz: -2, surface: 'land', optional: true },
-      { propType: 'cableSpool', dx: 2, dz: 2, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'chevronPostRow', dx: -2, dz: 2, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'brokenPylon', dx: 2, dz: -2, surface: 'land', optional: true },
+      landSat('batteryBank', 2, 0),
+      landSat('relayMast', -2, -2),
+      landSat('cableSpool', 2, 2, { blocksPath: false }),
+      landSat('chevronPostRow', -2, 2, { blocksPath: false }),
+      landSat('brokenPylon', 2, -2),
     ],
-    ground: { padRadius: 1, padBiome: 'concrete', markings: 'hazard', stain: 'none' },
-    feeds: ['power'],
     lights: [{ dx: 0, dz: 0, y: 2.5, color: '#45c2ff', radius: 12.5, intensity: 0.88, dynamic: true }],
     emitters: [{ dx: 0, dz: 0, kind: 'hologram', intensity: 0.85, color: '#45c2ff' }],
     signs: [{ dx: 0, dz: -2, propType: 'cantileverSignMast' }],
-    sound: 'amb_substation_hum',
     soundId: 'amb_substation_hum',
-    states: ['intact', 'abandoned'],
-    blocking: 'offLane',
     maxCount: 1,
-  },
+  }),
   {
     id: 'container_freight_yard',
     name: 'Container Freight Yard',
     zones: ['industrial_fringe', 'waterfront', 'market_fringe', 'open_flats'],
     tier: 'major',
-    site: {
-      want: [
+    site: landSite(
+      [
         ['nearRoad', 3],
         ['flat', 2],
       ],
-      veto: ['spawnZone', 'resourceKeepout', 'onWater', 'lane'],
-      spacing: 26,
-      footprint: [5, 5],
-    },
+      26
+    ),
     access: 'arterial',
-    nucleus: { propType: 'gantryCrane', dx: 0, dz: 0, surface: 'land', blocksPath: true },
+    nucleus: landNucleus('gantryCrane'),
     satellites: [
-      { propType: 'containerStack', dx: 2, dz: 0, surface: 'land', optional: true },
-      { propType: 'containerStack', dx: -2, dz: 0, surface: 'land', optional: true },
-      { propType: 'palletStack', dx: 2, dz: 2, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'tarpedCargo', dx: -2, dz: 2, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'frontierHaulTruck', dx: 0, dz: 2, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'coneRow', dx: -2, dz: -2, surface: 'land', blocksPath: false, optional: true },
+      landSat('containerStack', 2, 0),
+      landSat('containerStack', -2, 0),
+      landSat('palletStack', 2, 2, { blocksPath: false }),
+      landSat('tarpedCargo', -2, 2, { blocksPath: false }),
+      landSat('frontierHaulTruck', 0, 2, { blocksPath: false }),
+      landSat('coneRow', -2, -2, { blocksPath: false }),
     ],
     ground: { padRadius: 1, padBiome: 'concrete', markings: 'depot', stain: 'oil' },
     needs: ['power'],
@@ -162,24 +139,22 @@ export const TIER3_PLACE_KITS: readonly SceneKit[] = [
     name: 'Magnet Breaker Scrapyard',
     zones: ['scrap_wastes', 'industrial_fringe', 'open_flats', 'border'],
     tier: 'major',
-    site: {
-      want: [
+    site: landSite(
+      [
         ['nearRoad', 2],
         ['flat', 2],
       ],
-      veto: ['spawnZone', 'resourceKeepout', 'onWater', 'lane'],
-      spacing: 24,
-      footprint: [5, 5],
-    },
+      24
+    ),
     access: 'arterial',
-    nucleus: { propType: 'magnetCrane', dx: 0, dz: 0, surface: 'land', blocksPath: true },
+    nucleus: landNucleus('magnetCrane'),
     satellites: [
-      { propType: 'scrapPileLarge', dx: 2, dz: 0, surface: 'land', optional: true },
-      { propType: 'scrapPileMedium', dx: -2, dz: 0, surface: 'land', optional: true },
-      { propType: 'scrapPileSmall', dx: 0, dz: -2, surface: 'land', optional: true },
-      { propType: 'crushedCarStack', dx: -2, dz: -2, surface: 'land', optional: true },
-      { propType: 'tyreStack', dx: 2, dz: 2, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'scavengerDroneFlock', dx: -2, dz: 2, surface: 'land', blocksPath: false, optional: true },
+      landSat('scrapPileLarge', 2, 0),
+      landSat('scrapPileMedium', -2, 0),
+      landSat('scrapPileSmall', 0, -2),
+      landSat('crushedCarStack', -2, -2),
+      landSat('tyreStack', 2, 2, { blocksPath: false }),
+      landSat('scavengerDroneFlock', -2, 2, { blocksPath: false }),
     ],
     ground: { padRadius: 0, padBiome: 'none', markings: 'depot', stain: 'oil' },
     needs: ['power'],
@@ -197,24 +172,22 @@ export const TIER3_PLACE_KITS: readonly SceneKit[] = [
     name: 'Outskirts Shanty Settlement',
     zones: ['market_fringe', 'scrap_wastes', 'border', 'open_flats', 'waterfront'],
     tier: 'major',
-    site: {
-      want: [
+    site: landSite(
+      [
         ['nearRoad', 3],
         ['flat', 2],
       ],
-      veto: ['spawnZone', 'resourceKeepout', 'onWater', 'lane'],
-      spacing: 24,
-      footprint: [5, 5],
-    },
+      24
+    ),
     access: 'arterial',
-    nucleus: { propType: 'shantyHutA', dx: 0, dz: 0, surface: 'land', blocksPath: true },
+    nucleus: landNucleus('shantyHutA'),
     satellites: [
-      { propType: 'shantyHutB', dx: 2, dz: 0, surface: 'land', optional: true },
-      { propType: 'marketStall', dx: -2, dz: 0, surface: 'land', optional: true },
-      { propType: 'stringLightPole', dx: 2, dz: 2, surface: 'land', optional: true },
-      { propType: 'waterCollector', dx: -2, dz: -2, surface: 'land', optional: true },
-      { propType: 'frontierBrazier', dx: 0, dz: 2, surface: 'land', optional: true },
-      { propType: 'shrineGate', dx: 0, dz: -2, surface: 'land', blocksPath: false, optional: true },
+      landSat('shantyHutB', 2, 0),
+      landSat('marketStall', -2, 0),
+      landSat('stringLightPole', 2, 2),
+      landSat('waterCollector', -2, -2),
+      landSat('frontierBrazier', 0, 2),
+      landSat('shrineGate', 0, -2, { blocksPath: false }),
     ],
     ground: { padRadius: 0, padBiome: 'none', markings: 'none', stain: 'none' },
     needs: ['power'],
@@ -376,25 +349,23 @@ export const TIER3_PLACE_KITS: readonly SceneKit[] = [
     name: 'Sector Border Wall',
     zones: ['border', 'industrial_fringe', 'scrap_wastes', 'open_flats'],
     tier: 'major',
-    site: {
-      want: [
+    site: landSite(
+      [
         ['mapEdge', 3],
         ['nearRoad', 2],
         ['flat', 1],
       ],
-      veto: ['spawnZone', 'resourceKeepout', 'onWater', 'lane'],
-      spacing: 24,
-      footprint: [5, 5],
-    },
+      24
+    ),
     access: 'arterial',
-    nucleus: { propType: 'securityBarrierArm', dx: 0, dz: 0, surface: 'land', blocksPath: true },
+    nucleus: landNucleus('securityBarrierArm'),
     satellites: [
-      { propType: 'borderWallSegment', dx: 2, dz: 0, surface: 'land', optional: true },
-      { propType: 'borderWallSegment', dx: -2, dz: 0, surface: 'land', optional: true },
-      { propType: 'searchlightWatchtower', dx: 2, dz: -2, surface: 'land', optional: true },
-      { propType: 'chevronPostRow', dx: 0, dz: 2, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'tankTrapCluster', dx: -2, dz: 2, surface: 'land', optional: true },
-      { propType: 'coneRow', dx: 2, dz: 2, surface: 'land', blocksPath: false, optional: true },
+      landSat('borderWallSegment', 2, 0),
+      landSat('borderWallSegment', -2, 0),
+      landSat('searchlightWatchtower', 2, -2),
+      landSat('chevronPostRow', 0, 2, { blocksPath: false }),
+      landSat('tankTrapCluster', -2, 2),
+      landSat('coneRow', 2, 2, { blocksPath: false }),
     ],
     ground: { padRadius: 0, padBiome: 'none', markings: 'lanes', stain: 'none' },
     needs: ['power'],

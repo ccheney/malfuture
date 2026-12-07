@@ -21,8 +21,10 @@ import type {
   SimRepairDrone,
   SimRocketStagePose,
   SimStarshipMissionPhase,
+  SimUnitState,
   Simulation,
 } from '../simulation.js';
+import { forEachSpatialUnitInBox } from './simHelpers.js';
 import {
   LAUNCHPAD_STACK,
   CARRIAGE,
@@ -43,6 +45,108 @@ const ARM_CLOSE_READY = 0.35;
 function smoothstep01(a: number, b: number, x: number): number {
   const t = clamp((x - a) / Math.max(1e-5, b - a), 0, 1);
   return t * t * (3 - 2 * t);
+}
+
+function applyPowerAreaHit(
+  sim: Simulation,
+  team: number,
+  gx: number,
+  gz: number,
+  radius: number,
+  onUnit: (u: SimUnitState, falloff: number) => void,
+  onBuilding: (b: SimBuildingState, falloff: number) => void
+): void {
+  const matchedUnits = sim._acquireAoeUnitsBuf();
+  try {
+    sim._querySpatialUnits(gx, gz, radius + 2.5, true, matchedUnits);
+    for (let i = 0; i < matchedUnits.length; i++) {
+      const u = matchedUnits[i];
+      if (!u || u.hp <= 0 || !sim.isEnemyTeam(team, u.team)) continue;
+      const lim = radius + (u.radius || 0.5);
+      const dx = u.x - gx;
+      const dz = u.z - gz;
+      if (dx * dx + dz * dz <= lim * lim) {
+        const d = Math.hypot(dx, dz);
+        const falloff = 1.0 - 0.35 * clamp(d / radius, 0, 1);
+        onUnit(u, falloff);
+      }
+    }
+  } finally {
+    sim._releaseAoeUnitsBuf(matchedUnits);
+  }
+
+  const matchedBuildings = sim._acquireAoeBuildingsBuf();
+  try {
+    sim._querySpatialBuildings(gx, gz, radius + 5.0, matchedBuildings);
+    for (let i = 0; i < matchedBuildings.length; i++) {
+      const b = matchedBuildings[i];
+      if (!b || b.hp <= 0 || !sim.isEnemyTeam(team, b.team)) continue;
+      const bRadius = Math.max(b.w, b.h) * 0.8;
+      const lim = radius + bRadius;
+      const dx = b.x - gx;
+      const dz = b.z - gz;
+      if (dx * dx + dz * dz <= lim * lim) {
+        const d = Math.hypot(dx, dz);
+        const falloff = 1.0 - 0.35 * clamp(d / lim, 0, 1);
+        onBuilding(b, falloff);
+      }
+    }
+  } finally {
+    sim._releaseAoeBuildingsBuf(matchedBuildings);
+  }
+}
+
+function startNextOrbitPass(
+  sat: SimOrbitalSat,
+  lanes: ReadonlyArray<readonly [number, number, number, number]>,
+  resetGap: boolean
+): void {
+  sat.passIndex = (sat.passIndex + 1) % lanes.length;
+  const lane = lanes[sat.passIndex];
+  sat.startX = lane[0];
+  sat.startZ = lane[1];
+  sat.endX = lane[2];
+  sat.endZ = lane[3];
+  sat.x = sat.startX;
+  sat.z = sat.startZ;
+  sat.progress = 0;
+  if (resetGap) sat.gapTimer = 0;
+  sat.active = true;
+}
+
+function emitMechazillaCatchFx(
+  sim: Simulation,
+  r: SimLaunchingRocket,
+  facId: string,
+  team: number,
+  isLocal: boolean,
+  pinYOffset: number,
+  popupYOffset: number,
+  text: string,
+  color: string
+): void {
+  sim.pushEffect({
+    type: 'build_slam',
+    x: r.padX,
+    y: r.padY + pinYOffset,
+    z: r.padZ,
+    radius: 3.0,
+    life: 0.5,
+    maxLife: 0.5,
+  });
+  sim._emitAudioEvent({ kind: 'mechazilla_catch', faction: facId, wx: r.padX, wz: r.padZ });
+  if (isLocal) {
+    sim.popups.push({
+      text,
+      x: r.padX,
+      y: r.padY + popupYOffset,
+      z: r.padZ,
+      team,
+      color,
+      life: 1.8,
+      maxLife: 1.8,
+    });
+  }
 }
 
 function makeDefaultStagePose(x: number, y: number, z: number, yaw: number): SimRocketStagePose {
@@ -310,6 +414,13 @@ function updateStarshipMissionKinematics(
   // --- Starship (Stage 2) Trajectory ---
   if (!ship.crashed) {
     ship.visible = true;
+    const placeShipAlongApproach = (dr: number, alt: number, pitch: number): void => {
+      ship.x = bx0 + ux * dr;
+      ship.y = by0 + alt;
+      ship.z = bz0 + uz * dr;
+      ship.yaw = lerpAngle(flightYaw, PAD_YAW, smoothstep01(17.6, 19.6, t));
+      ship.pitch = pitch;
+    };
     if (t < 4.0) {
       // Stacked atop Super Heavy along the booster's body axis
       const sp = Math.sin(booster.pitch);
@@ -384,13 +495,7 @@ function updateStarshipMissionKinematics(
         events.push('sonic_boom');
       }
       const u = smoothstep01(16.5, 18.2, t);
-      const dr = lerp(4.8, 1.8, u);
-      const alt = lerp(14.0, 8.2, u);
-      ship.x = bx0 + ux * dr;
-      ship.y = by0 + alt;
-      ship.z = bz0 + uz * dr;
-      ship.yaw = lerpAngle(flightYaw, PAD_YAW, smoothstep01(17.6, 19.6, t));
-      ship.pitch = lerp(1.38, 0.0, smoothstep01(16.5, 17.6, t));
+      placeShipAlongApproach(lerp(4.8, 1.8, u), lerp(14.0, 8.2, u), lerp(1.38, 0.0, smoothstep01(16.5, 17.6, t)));
       ship.throttle = 1.0;
       ship.flameKind = 'landing_gold';
     } else if (r.padDestroyed && t >= 19.5) {
@@ -399,13 +504,7 @@ function updateStarshipMissionKinematics(
     } else if (t < 21.2) {
       // Hover slide laterally into upper Mechazilla chopsticks + clamp at T+20.0s
       const approachU = smoothstep01(18.2, 19.9, t);
-      const dr = lerp(1.8, 0.0, approachU);
-      const alt = lerp(8.2, LAUNCHPAD_STACK.shipHoverY, approachU);
-      ship.x = bx0 + ux * dr;
-      ship.y = by0 + alt;
-      ship.z = bz0 + uz * dr;
-      ship.yaw = lerpAngle(flightYaw, PAD_YAW, smoothstep01(17.6, 19.6, t));
-      ship.pitch = 0.0;
+      placeShipAlongApproach(lerp(1.8, 0.0, approachU), lerp(8.2, LAUNCHPAD_STACK.shipHoverY, approachU), 0.0);
       ship.throttle = t < 20.1 ? 0.55 : 0.0;
       ship.flameKind = t < 20.1 ? 'landing_gold' : 'none';
       if (!r.padDestroyed && !r.shipCatchFired && t >= 20.0) {
@@ -505,7 +604,12 @@ export interface StarshieldNode {
   t: number;
 }
 
-export function getStarshieldPositions(sat: Partial<SimOrbitalSat> | null | undefined): StarshieldNode[] {
+export function getStarshieldPositions(
+  sat:
+    | Pick<Partial<SimOrbitalSat>, 'x' | 'z' | 'progress' | 'startX' | 'startZ' | 'endX' | 'endZ' | 'satCount'>
+    | null
+    | undefined
+): StarshieldNode[] {
   if (!sat) return [];
   const sx = sat.startX ?? sat.x ?? 0;
   const sz = sat.startZ ?? sat.z ?? 0;
@@ -654,47 +758,22 @@ export const buildingsAndPowersMethods = {
 
       const killedSwarms = this._interceptProjectilesInRadius(gx, gz, radius + 2.0, team);
 
-      const matchedUnits = this._acquireAoeUnitsBuf();
-      try {
-        this._querySpatialUnits(gx, gz, radius + 2.5, true, matchedUnits);
-        for (let i = 0; i < matchedUnits.length; i++) {
-          const u = matchedUnits[i];
-          if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
-          const lim = radius + (u.radius || 0.5);
-          const dx = u.x - gx;
-          const dz = u.z - gz;
-          if (dx * dx + dz * dz <= lim * lim) {
-            const d = Math.hypot(dx, dz);
-            u.empTimer = Math.max(u.empTimer || 0, empDur);
-            const falloff = 1.0 - 0.35 * clamp(d / radius, 0, 1);
-            const mult = u.flying ? 2.2 : u.category === 'droid' ? 1.5 : 1.0;
-            this.damageUnit(u, baseDmg * mult * falloff, launcher);
-          }
+      applyPowerAreaHit(
+        this,
+        team,
+        gx,
+        gz,
+        radius,
+        (u, falloff) => {
+          u.empTimer = Math.max(u.empTimer || 0, empDur);
+          const mult = u.flying ? 2.2 : u.category === 'droid' ? 1.5 : 1.0;
+          this.damageUnit(u, baseDmg * mult * falloff, launcher);
+        },
+        (b, falloff) => {
+          b.empTimer = Math.max(b.empTimer || 0, empDur * 0.8);
+          this.damageBuilding(b, baseDmg * 0.55 * falloff, launcher);
         }
-      } finally {
-        this._releaseAoeUnitsBuf(matchedUnits);
-      }
-
-      const matchedBuildings = this._acquireAoeBuildingsBuf();
-      try {
-        this._querySpatialBuildings(gx, gz, radius + 5.0, matchedBuildings);
-        for (let i = 0; i < matchedBuildings.length; i++) {
-          const b = matchedBuildings[i];
-          if (!b || b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
-          const bRadius = Math.max(b.w, b.h) * 0.8;
-          const lim = radius + bRadius;
-          const dx = b.x - gx;
-          const dz = b.z - gz;
-          if (dx * dx + dz * dz <= lim * lim) {
-            const d = Math.hypot(dx, dz);
-            b.empTimer = Math.max(b.empTimer || 0, empDur * 0.8);
-            const falloff = 1.0 - 0.35 * clamp(d / lim, 0, 1);
-            this.damageBuilding(b, baseDmg * 0.55 * falloff, launcher);
-          }
-        }
-      } finally {
-        this._releaseAoeBuildingsBuf(matchedBuildings);
-      }
+      );
 
       this.pushEffect({
         type: 'emp_dome',
@@ -812,44 +891,19 @@ export const buildingsAndPowersMethods = {
     this._alertCivilians(gx, gz, 26);
 
     // 420 AoE damage (r = 7.5) to enemy units & buildings
-    const matchedUnits = this._acquireAoeUnitsBuf();
-    try {
-      this._querySpatialUnits(gx, gz, radius + 2.5, true, matchedUnits);
-      for (let i = 0; i < matchedUnits.length; i++) {
-        const u = matchedUnits[i];
-        if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
-        const lim = radius + (u.radius || 0.5);
-        const dx = u.x - gx;
-        const dz = u.z - gz;
-        if (dx * dx + dz * dz <= lim * lim) {
-          const d = Math.hypot(dx, dz);
-          const falloff = 1.0 - 0.35 * clamp(d / radius, 0, 1);
-          this.damageUnit(u, baseDmg * falloff, attacker);
-        }
+    applyPowerAreaHit(
+      this,
+      team,
+      gx,
+      gz,
+      radius,
+      (u, falloff) => {
+        this.damageUnit(u, baseDmg * falloff, attacker);
+      },
+      (b, falloff) => {
+        this.damageBuilding(b, baseDmg * falloff, attacker, { projectile: 'catalyst' });
       }
-    } finally {
-      this._releaseAoeUnitsBuf(matchedUnits);
-    }
-
-    const matchedBuildings = this._acquireAoeBuildingsBuf();
-    try {
-      this._querySpatialBuildings(gx, gz, radius + 5.0, matchedBuildings);
-      for (let i = 0; i < matchedBuildings.length; i++) {
-        const b = matchedBuildings[i];
-        if (!b || b.hp <= 0 || !this.isEnemyTeam(team, b.team)) continue;
-        const bRadius = Math.max(b.w, b.h) * 0.8;
-        const lim = radius + bRadius;
-        const dx = b.x - gx;
-        const dz = b.z - gz;
-        if (dx * dx + dz * dz <= lim * lim) {
-          const d = Math.hypot(dx, dz);
-          const falloff = 1.0 - 0.35 * clamp(d / lim, 0, 1);
-          this.damageBuilding(b, baseDmg * falloff, attacker, { projectile: 'catalyst' });
-        }
-      }
-    } finally {
-      this._releaseAoeBuildingsBuf(matchedBuildings);
-    }
+    );
 
     // Detonate existing Voltaic crystals inside strike radius
     const center = this.map.worldToTile(gx, gz);
@@ -1183,17 +1237,7 @@ export const buildingsAndPowersMethods = {
                 (sat.passesRemaining || 0) + LAUNCHPAD_CONFIG.maxPasses
               );
               if (!sat.active) {
-                sat.passIndex = (sat.passIndex + 1) % lanes.length;
-                const lane = lanes[sat.passIndex];
-                sat.startX = lane[0];
-                sat.startZ = lane[1];
-                sat.endX = lane[2];
-                sat.endZ = lane[3];
-                sat.x = sat.startX;
-                sat.z = sat.startZ;
-                sat.progress = 0;
-                sat.gapTimer = 0;
-                sat.active = true;
+                startNextOrbitPass(sat, lanes, true);
               }
               this.pushEffect({
                 type: 'ring',
@@ -1226,28 +1270,17 @@ export const buildingsAndPowersMethods = {
                 });
               }
             } else if (ev === 'booster_catch') {
-              this.pushEffect({
-                type: 'build_slam',
-                x: r.padX,
-                y: r.padY + LAUNCHPAD_STACK.boosterHoverY + LAUNCHPAD_STACK.boosterPinY,
-                z: r.padZ,
-                radius: 3.0,
-                life: 0.5,
-                maxLife: 0.5,
-              });
-              this._emitAudioEvent({ kind: 'mechazilla_catch', faction: facId, wx: r.padX, wz: r.padZ });
-              if (isLocal) {
-                this.popups.push({
-                  text: 'BOOSTER CAUGHT!',
-                  x: r.padX,
-                  y: r.padY + 5.8,
-                  z: r.padZ,
-                  team: t,
-                  color: '#ffbe2e',
-                  life: 1.8,
-                  maxLife: 1.8,
-                });
-              }
+              emitMechazillaCatchFx(
+                this,
+                r,
+                facId,
+                t,
+                isLocal,
+                LAUNCHPAD_STACK.boosterHoverY + LAUNCHPAD_STACK.boosterPinY,
+                5.8,
+                'BOOSTER CAUGHT!',
+                '#ffbe2e'
+              );
             } else if (ev === 'sonic_boom') {
               this.pushEffect({
                 type: 'ring',
@@ -1261,28 +1294,17 @@ export const buildingsAndPowersMethods = {
               });
               this._emitAudioEvent({ kind: 'sonic_boom', faction: facId, wx: r.ship.x, wz: r.ship.z });
             } else if (ev === 'ship_catch') {
-              this.pushEffect({
-                type: 'build_slam',
-                x: r.padX,
-                y: r.padY + LAUNCHPAD_STACK.shipHoverY + LAUNCHPAD_STACK.shipPinY,
-                z: r.padZ,
-                radius: 3.0,
-                life: 0.5,
-                maxLife: 0.5,
-              });
-              this._emitAudioEvent({ kind: 'mechazilla_catch', faction: facId, wx: r.padX, wz: r.padZ });
-              if (isLocal) {
-                this.popups.push({
-                  text: 'STARSHIP CAUGHT!',
-                  x: r.padX,
-                  y: r.padY + 7.2,
-                  z: r.padZ,
-                  team: t,
-                  color: '#a8ff4a',
-                  life: 1.8,
-                  maxLife: 1.8,
-                });
-              }
+              emitMechazillaCatchFx(
+                this,
+                r,
+                facId,
+                t,
+                isLocal,
+                LAUNCHPAD_STACK.shipHoverY + LAUNCHPAD_STACK.shipPinY,
+                7.2,
+                'STARSHIP CAUGHT!',
+                '#a8ff4a'
+              );
             } else if (ev === 'booster_crash') {
               this.pushEffect({
                 type: 'explosion',
@@ -1462,16 +1484,7 @@ export const buildingsAndPowersMethods = {
       } else if ((sat.passesRemaining || 0) > 0) {
         sat.gapTimer = Math.max(0, sat.gapTimer - dt);
         if (sat.gapTimer <= 0) {
-          sat.passIndex = (sat.passIndex + 1) % lanes.length;
-          const lane = lanes[sat.passIndex];
-          sat.startX = lane[0];
-          sat.startZ = lane[1];
-          sat.endX = lane[2];
-          sat.endZ = lane[3];
-          sat.x = sat.startX;
-          sat.z = sat.startZ;
-          sat.progress = 0;
-          sat.active = true;
+          startNextOrbitPass(sat, lanes, false);
         }
       }
 
@@ -1838,30 +1851,17 @@ export const buildingsAndPowersMethods = {
         let allyNear = false;
         let enemyNear = false;
         if (this._unitGridBuiltTick === this.tick && this._unitGridCells) {
-          const invCell = 1.0 / this._unitGridCellSize;
-          const maxC = this._unitGridDim - 1;
-          const minCx = clamp(Math.floor((b.x - 5.0) * invCell), 0, maxC);
-          const maxCx = clamp(Math.floor((b.x + 5.0) * invCell), 0, maxC);
-          const minCz = clamp(Math.floor((b.z - 5.0) * invCell), 0, maxC);
-          const maxCz = clamp(Math.floor((b.z + 5.0) * invCell), 0, maxC);
-          for (let cz = minCz; cz <= maxCz; cz++) {
-            const rowOff = cz * this._unitGridDim;
-            for (let cx = minCx; cx <= maxCx; cx++) {
-              const cell = this._unitGridCells[rowOff + cx];
-              for (let ui = 0; ui < cell.length; ui++) {
-                const u = cell[ui];
-                if (!u || u.hp <= 0 || u.flying) continue;
-                const ddx = u.x - b.x;
-                const ddz = u.z - b.z;
-                const d2 = ddx * ddx + ddz * ddz;
-                if (this.isAllyTeam(b.team, u.team)) {
-                  if (d2 <= 4.8 * 4.8) allyNear = true;
-                } else if (this.isEnemyTeam(b.team, u.team)) {
-                  if (d2 <= 4.2 * 4.2) enemyNear = true;
-                }
-              }
+          forEachSpatialUnitInBox(this, b.x - 5.0, b.x + 5.0, b.z - 5.0, b.z + 5.0, this._unitGridCells, (u) => {
+            if (!u || u.hp <= 0 || u.flying) return;
+            const ddx = u.x - b.x;
+            const ddz = u.z - b.z;
+            const d2 = ddx * ddx + ddz * ddz;
+            if (this.isAllyTeam(b.team, u.team)) {
+              if (d2 <= 4.8 * 4.8) allyNear = true;
+            } else if (this.isEnemyTeam(b.team, u.team)) {
+              if (d2 <= 4.2 * 4.2) enemyNear = true;
             }
-          }
+          });
         } else {
           for (let ui = 0; ui < this.units.length; ui++) {
             const u = this.units[ui];

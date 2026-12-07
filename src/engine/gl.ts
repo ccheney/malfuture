@@ -716,19 +716,23 @@ export async function compileProgramsAsync(
     item.program = program;
   };
 
+  const assertCompileActive = (): void => {
+    if (signal?.aborted) {
+      cleanupPending();
+      throw new DOMException('Shader compilation aborted', 'AbortError');
+    }
+    if (gl.isContextLost?.()) {
+      cleanupPending();
+      invalidateShaderRegistry(gl, false);
+      throw new Error('WebGL2 context lost during async shader compilation');
+    }
+  };
+
   // Phase 1: When KHR_parallel_shader_compile is present, queue all shader compiles & program links upfront
   // without blocking queries. When absent, spread compileShader/linkProgram across frames via fallbackBatchSize.
   if (ext) {
     for (const item of pendingItems) {
-      if (signal?.aborted) {
-        cleanupPending();
-        throw new DOMException('Shader compilation aborted', 'AbortError');
-      }
-      if (gl.isContextLost?.()) {
-        cleanupPending();
-        invalidateShaderRegistry(gl, false);
-        throw new Error('WebGL2 context lost during async shader compilation');
-      }
+      assertCompileActive();
       queueItem(item);
     }
   }
@@ -776,16 +780,7 @@ export async function compileProgramsAsync(
 
   while (pendingItems.length > 0) {
     await scheduleNextFrame();
-
-    if (signal?.aborted) {
-      cleanupPending();
-      throw new DOMException('Shader compilation aborted', 'AbortError');
-    }
-    if (gl.isContextLost?.()) {
-      cleanupPending();
-      invalidateShaderRegistry(gl, false);
-      throw new Error('WebGL2 context lost during async shader compilation');
-    }
+    assertCompileActive();
 
     if (ext) {
       for (let i = pendingItems.length - 1; i >= 0; i--) {
@@ -918,6 +913,41 @@ export function bindVertexLayout(gl: WebGL2RenderingContext): void {
  * Upload an indexed mesh using the standard 14-float vertex layout and Uint32 indices.
  * Pass `{ dynamic: true }` for meshes whose vertex buffer is updated via gl.bufferSubData.
  */
+function createIndexedVao(
+  gl: WebGL2RenderingContext,
+  vertexInit: Float32Array | number,
+  vboUsage: number,
+  indexInit: Uint32Array | number,
+  eboUsage: number
+): { vao: WebGLVertexArrayObject | null; vbo: WebGLBuffer | null; ebo: WebGLBuffer | null } {
+  const vao = gl.createVertexArray();
+  const vbo = gl.createBuffer();
+  const ebo = gl.createBuffer();
+
+  gl.bindVertexArray(vao);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  if (typeof vertexInit === 'number') {
+    gl.bufferData(gl.ARRAY_BUFFER, vertexInit, vboUsage);
+  } else {
+    gl.bufferData(gl.ARRAY_BUFFER, vertexInit, vboUsage);
+  }
+  bindVertexLayout(gl);
+
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+  if (typeof indexInit === 'number') {
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexInit, eboUsage);
+  } else {
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexInit, eboUsage);
+  }
+
+  gl.bindVertexArray(null);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+
+  return { vao, vbo, ebo };
+}
+
 export function uploadMesh(
   gl: WebGL2RenderingContext,
   cpuMesh: CpuMeshInput,
@@ -929,22 +959,7 @@ export function uploadMesh(
   const vboUsage = typeof options === 'number' ? options : options?.dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW;
   const eboUsage = typeof options === 'number' ? options : gl.STATIC_DRAW;
 
-  const vao = gl.createVertexArray();
-  const vbo = gl.createBuffer();
-  const ebo = gl.createBuffer();
-
-  gl.bindVertexArray(vao);
-
-  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  gl.bufferData(gl.ARRAY_BUFFER, vertData, vboUsage);
-  bindVertexLayout(gl);
-
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxData, eboUsage);
-
-  gl.bindVertexArray(null);
-  gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+  const { vao, vbo, ebo } = createIndexedVao(gl, vertData, vboUsage, idxData, eboUsage);
 
   return {
     vao,
@@ -980,22 +995,13 @@ export function createDynamicBuffer(
   let maxVertices = initialMaxVertices;
   let maxIndices = initialMaxIndices;
 
-  const vao = gl.createVertexArray();
-  const vbo = gl.createBuffer();
-  const ebo = gl.createBuffer();
-
-  gl.bindVertexArray(vao);
-
-  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  gl.bufferData(gl.ARRAY_BUFFER, maxVertices * VERTEX_STRIDE_BYTES, gl.DYNAMIC_DRAW);
-  bindVertexLayout(gl);
-
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, maxIndices * 4, gl.DYNAMIC_DRAW);
-
-  gl.bindVertexArray(null);
-  gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+  const { vao, vbo, ebo } = createIndexedVao(
+    gl,
+    maxVertices * VERTEX_STRIDE_BYTES,
+    gl.DYNAMIC_DRAW,
+    maxIndices * 4,
+    gl.DYNAMIC_DRAW
+  );
 
   const state: DynamicBufferState = {
     vao,

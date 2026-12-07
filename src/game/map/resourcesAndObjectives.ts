@@ -5,6 +5,7 @@
 import { MAP_SIZE, clamp, smoothstep, type SeededRNG } from '../../engine/math.js';
 import {
   BIOME,
+  isFlat3x3Tile,
   minDistToSpawns,
   getSpawnZoneBounds,
   isInsideSpawnBuildZone,
@@ -135,23 +136,7 @@ export function scatterSectorPoints({
     }
   }
 
-  const isFlat = (tx: number, tz: number): boolean => {
-    let minH = Infinity;
-    let maxH = -Infinity;
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const nx = tx + dx;
-        const nz = tz + dz;
-        if (nx < 1 || nx >= gridSize - 1 || nz < 1 || nz >= gridSize - 1) return false;
-        const nIdx = nz * gridSize + nx;
-        if (walkGrid[nIdx] !== 1) return false;
-        const h = heights[nIdx];
-        if (h < minH) minH = h;
-        if (h > maxH) maxH = h;
-      }
-    }
-    return maxH - minH <= 0.55;
-  };
+  const isFlat = (tx: number, tz: number): boolean => isFlat3x3Tile(tx, tz, heights, walkGrid, gridSize, 0.55);
 
   const evalCandidate = (
     tx: number,
@@ -538,21 +523,29 @@ export function seedCluster(
   const minZ = Math.max(2, Math.floor(cz - searchRadius));
   const maxZ = Math.min(MAP_SIZE - 3, Math.ceil(cz + searchRadius));
 
-  if (targetTiles) {
-    const candidates: Array<{ tx: number; tz: number; idx: number; d: number; sortKey: number }> = [];
+  const forEachValidCrystalTile = (
+    maxDist: number,
+    visit: (tx: number, tz: number, idx: number, d: number) => void
+  ): void => {
     for (let tz = minZ; tz <= maxZ; tz++) {
       for (let tx = minX; tx <= maxX; tx++) {
         const idx = tz * MAP_SIZE + tx;
-        if (usedSet.has(idx)) continue;
-        if (map.walkGrid[idx] !== 1) continue;
+        if (usedSet.has(idx) || map.walkGrid[idx] !== 1) continue;
         const b = map.biomes[idx];
-        if (b === BIOME.CONCRETE || b === BIOME.ASPHALT || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
+        if (b === BIOME.CONCRETE || b === BIOME.ASPHALT || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP) {
           continue;
+        }
         const d = Math.hypot(tx - cx, tz - cz);
-        if (d > searchRadius) continue;
-        candidates.push({ tx, tz, idx, d, sortKey: d + rng.range(-0.35, 0.35) });
+        if (d <= maxDist) visit(tx, tz, idx, d);
       }
     }
+  };
+
+  if (targetTiles) {
+    const candidates: Array<{ tx: number; tz: number; idx: number; d: number; sortKey: number }> = [];
+    forEachValidCrystalTile(searchRadius, (tx, tz, idx, d) => {
+      candidates.push({ tx, tz, idx, d, sortKey: d + rng.range(-0.35, 0.35) });
+    });
     candidates.sort((a, b) => a.sortKey - b.sortKey);
     const chosen = candidates.slice(0, targetTiles);
     for (let i = 0; i < chosen.length; i++) {
@@ -567,28 +560,18 @@ export function seedCluster(
   }
 
   let count = 0;
-  for (let tz = minZ; tz <= maxZ; tz++) {
-    for (let tx = minX; tx <= maxX; tx++) {
-      const idx = tz * MAP_SIZE + tx;
-      if (usedSet.has(idx)) continue;
-      if (map.walkGrid[idx] !== 1) continue;
-      const b = map.biomes[idx];
-      if (b === BIOME.CONCRETE || b === BIOME.ASPHALT || b === BIOME.WATER || b === BIOME.FORD || b === BIOME.RAMP)
-        continue;
-      const d = Math.hypot(tx - cx, tz - cz);
-      if (d > radius) continue;
-      const prob = smoothstep(radius + 0.3, 0.3, d);
-      if (rng.next() < prob * 0.85) {
-        usedSet.add(idx);
-        const tileVar = count < starfireCore && d <= 1.25 ? 3 : variant;
-        const amt = Math.round(
-          clamp(baseAmount * (0.45 + 0.55 * (1 - d / (radius + 0.5)) + rng.range(-0.15, 0.2)), 18, 95)
-        );
-        crystals.push({ tx, tz, amount: amt, variant: tileVar });
-        count++;
-      }
+  forEachValidCrystalTile(radius, (tx, tz, idx, d) => {
+    const prob = smoothstep(radius + 0.3, 0.3, d);
+    if (rng.next() < prob * 0.85) {
+      usedSet.add(idx);
+      const tileVar = count < starfireCore && d <= 1.25 ? 3 : variant;
+      const amt = Math.round(
+        clamp(baseAmount * (0.45 + 0.55 * (1 - d / (radius + 0.5)) + rng.range(-0.15, 0.2)), 18, 95)
+      );
+      crystals.push({ tx, tz, amount: amt, variant: tileVar });
+      count++;
     }
-  }
+  });
   return count;
 }
 

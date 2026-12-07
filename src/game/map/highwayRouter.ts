@@ -7,7 +7,18 @@
 import { MAP_SIZE, TILE_SIZE, clamp, SeededRNG } from '../../engine/math.js';
 import {
   BIOME,
+  CARDINAL_DIRS,
+  OCTO_WEIGHTED_DIRS,
+  ROW_MAJOR_OCTO_DIRS,
+  countCoarseOctoNeighbors,
+  forEachBridgeSpanSample,
   isInsideSpawnBuildZone,
+  labelAsphaltComponents,
+  markMaskDisk,
+  markMaskSquare,
+  pushMapList,
+  simplifyCollinearPath,
+  simplifyPolylineBy,
   type MapBridge,
   type MapEdgePortal,
   type MapTunnel,
@@ -20,7 +31,9 @@ import {
 import {
   chooseCrossingKind,
   inspectPolylineAndStampCrossings,
+  isWaterBracketedTile,
   precomputeCrossingCandidates,
+  reconstructCoarseCrossingPath,
   segmentTouchesObstacle,
   type CrossingCandidate,
 } from './crossings.js';
@@ -89,25 +102,61 @@ interface PlannedGraphEdge {
   cls: LinkClass;
 }
 
-const CARDINAL: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
-
-const OCTO_INT: ReadonlyArray<readonly [number, number, number]> = [
-  [1, 0, 100],
-  [-1, 0, 100],
-  [0, 1, 100],
-  [0, -1, 100],
-  [1, 1, 141],
-  [1, -1, 141],
-  [-1, 1, 141],
-  [-1, -1, 141],
-];
+const CARDINAL = CARDINAL_DIRS;
+const OCTO_INT = OCTO_WEIGHTED_DIRS;
 
 const DETOUR_RATIO_THRESHOLD = 1.55;
+
+function findNextPrimEdge(
+  n: number,
+  inTree: Uint8Array,
+  weight: (u: number, v: number) => number
+): { u: number; v: number } | null {
+  let bestU = -1;
+  let bestV = -1;
+  let bestD = Infinity;
+  for (let u = 0; u < n; u++) {
+    if (!inTree[u]) continue;
+    for (let v = 0; v < n; v++) {
+      if (inTree[v]) continue;
+      const d = weight(u, v);
+      if (d < bestD) {
+        bestD = d;
+        bestU = u;
+        bestV = v;
+      }
+    }
+  }
+  return bestU >= 0 && bestV >= 0 ? { u: bestU, v: bestV } : null;
+}
+
+function forEachCoarseOctoNeighbor(
+  cx: number,
+  cz: number,
+  cw: number,
+  visit: (nx: number, nz: number, nIdx: number, stepDist: number) => void
+): void {
+  for (let d = 0; d < OCTO_INT.length; d++) {
+    const [ox, oz, stepDist] = OCTO_INT[d];
+    const nx = cx + ox;
+    const nz = cz + oz;
+    if (nx < 1 || nx >= cw - 1 || nz < 1 || nz >= cw - 1) continue;
+    visit(nx, nz, nz * cw + nx, stepDist);
+  }
+}
+
+function simplifyPolylineWith(
+  pts: Array<[number, number]>,
+  minCross: number,
+  maxDist: number,
+  mustKeep?: (px: number, pz: number, cx: number, cz: number, nx: number, nz: number) => boolean
+): Array<[number, number]> {
+  return simplifyPolylineBy(pts, (px, pz, cx, cz, nx, nz) => {
+    const cross = Math.abs((cx - px) * (nz - cz) - (cz - pz) * (nx - cx));
+    const d = Math.hypot(cx - px, cz - pz);
+    return Boolean(mustKeep?.(px, pz, cx, cz, nx, nz)) || cross > minCross || d >= maxDist;
+  });
+}
 
 function shortestGraphDist(
   adj: ReadonlyArray<ReadonlyArray<{ to: number; w: number }>>,
@@ -194,24 +243,10 @@ function planDistrictRoadEdges(nodes: readonly HubNode[]): PlannedGraphEdge[] {
   };
 
   for (let step = 1; step < n; step++) {
-    let bestU = -1;
-    let bestV = -1;
-    let bestD = Infinity;
-    for (let u = 0; u < n; u++) {
-      if (!inTree[u]) continue;
-      for (let v = 0; v < n; v++) {
-        if (inTree[v]) continue;
-        const d = distMat[u * n + v];
-        if (d < bestD) {
-          bestD = d;
-          bestU = u;
-          bestV = v;
-        }
-      }
-    }
-    if (bestU >= 0 && bestV >= 0) {
-      inTree[bestV] = 1;
-      addEdge(bestU, bestV, 'highway');
+    const next = findNextPrimEdge(n, inTree, (u, v) => distMat[u * n + v]);
+    if (next) {
+      inTree[next.v] = 1;
+      addEdge(next.u, next.v, 'highway');
     }
   }
 
@@ -591,26 +626,19 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       else if (searchCategory === 'network') networkNodeExpansions++;
       else utilityNodeExpansions++;
       if (cur === goalIdx) {
-        const rev: Array<[number, number]> = [[bx, bz]];
-        let trace = cur;
-        while (trace >= 0 && trace !== startIdx) {
-          const cross = cameCrossing[trace];
-          if (cross) {
-            rev.push([cross.bx, cross.bz]);
-            rev.push([cross.ax, cross.az]);
-            trace = cameFrom[trace];
-          } else {
-            trace = cameFrom[trace];
-            if (trace >= 0 && trace !== startIdx) {
-              const tx = clamp((trace % cw) * cellStep + 2, 4, gridSize - 5);
-              const tz = clamp(Math.floor(trace / cw) * cellStep + 2, 4, gridSize - 5);
-              rev.push([tx, tz]);
-            }
-          }
-        }
-        rev.push([ax, az]);
-        rev.reverse();
-        return rev;
+        return reconstructCoarseCrossingPath(
+          startIdx,
+          cur,
+          ax,
+          az,
+          bx,
+          bz,
+          cameFrom,
+          cameCrossing,
+          cw,
+          cellStep,
+          gridSize
+        );
       }
       state[cur] = 2;
       const cx = cur % cw;
@@ -620,17 +648,12 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       const ch = heights[cTz * gridSize + cTx];
 
       // 1. Standard 1-cell moves strictly on non-obstacle tiles (never step into water/cliff except track goal)
-      for (let d = 0; d < OCTO_INT.length; d++) {
-        const [ox, oz, stepDist] = OCTO_INT[d];
-        const nx = cx + ox;
-        const nz = cz + oz;
-        if (nx < 1 || nx >= cw - 1 || nz < 1 || nz >= cw - 1) continue;
-        const nIdx = nz * cw + nx;
-        if (state[nIdx] === 2) continue;
+      forEachCoarseOctoNeighbor(cx, cz, cw, (nx, nz, nIdx, stepDist) => {
+        if (state[nIdx] === 2) return;
 
         const info = sampleCellCost(nx, nz, mode);
         const isTrackGoal = mode === 'track' && nIdx === goalIdx;
-        if (!isUtilityMode && (info.isWater || info.isCliff) && !isTrackGoal) continue;
+        if (!isUtilityMode && (info.isWater || info.isCliff) && !isTrackGoal) return;
 
         const nTx = clamp(nx * cellStep + 2, 2, gridSize - 3);
         const nTz = clamp(nz * cellStep + 2, 2, gridSize - 3);
@@ -640,7 +663,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
           mode !== 'track' &&
           segmentTouchesObstacle(cTx, cTz, nTx, nTz, biomes, gridSize)
         ) {
-          continue;
+          return;
         }
 
         const nh = heights[nTz * gridSize + nTx];
@@ -663,7 +686,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
             pushHeap(nIdx);
           }
         }
-      }
+      });
 
       // 2. Precomputed crossing arcs from bank/cliff cells in 8 directions
       const cands: CrossingCandidate[] | undefined = crossingMap.get(cur);
@@ -704,30 +727,16 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
   };
 
   // Smooth jagged 4-tile steps by removing redundant collinear/near-collinear waypoints when clear of obstacles
-  const simplifyPolyline = (pts: Array<[number, number]>): Array<[number, number]> => {
-    if (pts.length <= 2) return pts;
-    const out: Array<[number, number]> = [pts[0]];
-    for (let i = 1; i < pts.length - 1; i++) {
-      const [px, pz] = out[out.length - 1];
-      const [cx, cz] = pts[i];
-      const [nx, nz] = pts[i + 1];
-      const dx1 = cx - px;
-      const dz1 = cz - pz;
-      const dx2 = nx - cx;
-      const dz2 = nz - cz;
-      const cross = Math.abs(dx1 * dz2 - dz1 * dx2);
-      const d = Math.hypot(cx - px, cz - pz);
-      const keepForObstacle =
+  const simplifyPolyline = (pts: Array<[number, number]>): Array<[number, number]> =>
+    simplifyPolylineWith(
+      pts,
+      1.5,
+      10,
+      (px, pz, cx, cz, nx, nz) =>
         segmentTouchesObstacle(px, pz, cx, cz, biomes, gridSize) ||
         segmentTouchesObstacle(cx, cz, nx, nz, biomes, gridSize) ||
-        segmentTouchesObstacle(px, pz, nx, nz, biomes, gridSize);
-      if (keepForObstacle || cross > 1.5 || d >= 10) {
-        out.push([cx, cz]);
-      }
-    }
-    out.push(pts[pts.length - 1]);
-    return out;
-  };
+        segmentTouchesObstacle(px, pz, nx, nz, biomes, gridSize)
+    );
 
   const seenBridgeMidpoints: Array<{ ax: number; az: number; bx: number; bz: number; mx: number; mz: number }> = [];
   const seenTunnelMidpoints: Array<{ x: number; z: number }> = [];
@@ -946,26 +955,21 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       }
       const cx = cur % cw;
       const cz = Math.floor(cur / cw);
-      for (let d = 0; d < OCTO_INT.length; d++) {
-        const [ox, oz, stepDist] = OCTO_INT[d];
-        const nx = cx + ox;
-        const nz = cz + oz;
-        if (nx < 1 || nx >= cw - 1 || nz < 1 || nz >= cw - 1) continue;
-        const nIdx = nz * cw + nx;
-        if (state[nIdx] !== 0) continue;
-        if (!isAsphaltCell(nx, nz)) continue;
+      forEachCoarseOctoNeighbor(cx, cz, cw, (nx, nz, nIdx, stepDist) => {
+        if (state[nIdx] !== 0) return;
+        if (!isAsphaltCell(nx, nz)) return;
         // Never step directly over water/cliff without asphalt
         const cTx = clamp(cx * cellStep + 2, 2, gridSize - 3);
         const cTz = clamp(cz * cellStep + 2, 2, gridSize - 3);
         const nTx = clamp(nx * cellStep + 2, 2, gridSize - 3);
         const nTz = clamp(nz * cellStep + 2, 2, gridSize - 3);
-        if (biomes[nTz * gridSize + nTx] === BIOME.WATER || biomes[nTz * gridSize + nTx] === BIOME.SEEP) continue;
-        if (biomes[cTz * gridSize + cTx] === BIOME.WATER || biomes[cTz * gridSize + cTx] === BIOME.SEEP) continue;
+        if (biomes[nTz * gridSize + nTx] === BIOME.WATER || biomes[nTz * gridSize + nTx] === BIOME.SEEP) return;
+        if (biomes[cTz * gridSize + cTx] === BIOME.WATER || biomes[cTz * gridSize + cTx] === BIOME.SEEP) return;
         state[nIdx] = 1;
         cameFrom[nIdx] = cur;
         gScore[nIdx] = gScore[cur] + stepDist;
         q.push(nIdx);
-      }
+      });
     }
     return null;
   };
@@ -1036,19 +1040,9 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         if (l.state !== 'intact') continue;
         if (l.cls !== 'highway' && l.cls !== 'arterial') continue;
         if (!hubIdSet.has(l.from) || !hubIdSet.has(l.to)) continue;
-        let aList = adj.get(l.from);
-        if (!aList) {
-          aList = [];
-          adj.set(l.from, aList);
-        }
-        aList.push(l.to);
+        pushMapList(adj, l.from, l.to);
         if (l.to !== l.from) {
-          let bList = adj.get(l.to);
-          if (!bList) {
-            bList = [];
-            adj.set(l.to, bList);
-          }
-          bList.push(l.from);
+          pushMapList(adj, l.to, l.from);
         }
       }
       const compOf = new Map<number, number>();
@@ -1581,32 +1575,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
         }
       }
 
-      const compId = new Int32Array(N).fill(-1);
-      const compSizes: number[] = [];
-      const q = new Int32Array(N);
-      for (let i = 0; i < N; i++) {
-        if (biomes[i] !== BIOME.ASPHALT || compId[i] >= 0 || mask[i]) continue;
-        const cid = compSizes.length;
-        let head = 0;
-        let tail = 0;
-        compId[i] = cid;
-        q[tail++] = i;
-        while (head < tail) {
-          const cur = q[head++];
-          const cx = cur % gridSize;
-          const cz = (cur - cx) / gridSize;
-          for (let d = 0; d < OCTO_INT.length; d++) {
-            const nx = cx + OCTO_INT[d][0];
-            const nz = cz + OCTO_INT[d][1];
-            if (nx < 0 || nx >= gridSize || nz < 0 || nz >= gridSize) continue;
-            const nIdx = nz * gridSize + nx;
-            if (compId[nIdx] >= 0 || biomes[nIdx] !== BIOME.ASPHALT || mask[nIdx]) continue;
-            compId[nIdx] = cid;
-            q[tail++] = nIdx;
-          }
-        }
-        compSizes.push(tail);
-      }
+      const { compId, compSizes } = labelAsphaltComponents(biomes, gridSize, mask);
 
       const compReachesPlace = new Uint8Array(compSizes.length);
       for (let pi = 0; pi < placePositions.length; pi++) {
@@ -1629,19 +1598,10 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
 
     // A connector tile must take paint from inspectAndPaintRoad (which skips obstacles, marsh,
     // concrete and tiles pinched between wet tiles), or the painted connector would have gaps.
-    const isWetTile = (x: number, z: number): boolean => {
-      if (x < 0 || x >= gridSize || z < 0 || z >= gridSize) return false;
-      const b = biomes[z * gridSize + x];
-      return b === BIOME.WATER || b === BIOME.SEEP;
-    };
     const isConnectorPaintable = (x: number, z: number): boolean => {
       const b = biomes[z * gridSize + x];
       if (b !== BIOME.DIRT && b !== BIOME.ASPHALT && b !== BIOME.RAMP) return false;
-      const wetN = isWetTile(x, z - 1) || isWetTile(x, z - 2);
-      const wetS = isWetTile(x, z + 1) || isWetTile(x, z + 2);
-      const wetE = isWetTile(x + 1, z) || isWetTile(x + 2, z);
-      const wetW = isWetTile(x - 1, z) || isWetTile(x - 2, z);
-      return !((wetN && wetS) || (wetE && wetW));
+      return !isWaterBracketedTile(biomes, gridSize, x, z);
     };
 
     // Shortest walk over paintable land (8-neighbour BFS, fixed neighbour order) from a bridge end to
@@ -1720,16 +1680,7 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
       if (raw.length < 2) return null;
       // Keep every turn (only collinear runs merge), so the painted line never cuts a corner across
       // a tile the walk avoided.
-      const pts: Array<[number, number]> = [raw[0]];
-      for (let i = 1; i < raw.length - 1; i++) {
-        const dx0 = raw[i][0] - raw[i - 1][0];
-        const dz0 = raw[i][1] - raw[i - 1][1];
-        const dx1 = raw[i + 1][0] - raw[i][0];
-        const dz1 = raw[i + 1][1] - raw[i][1];
-        if (dx0 !== dx1 || dz0 !== dz1) pts.push(raw[i]);
-      }
-      pts.push(raw[raw.length - 1]);
-      return pts;
+      return simplifyCollinearPath(raw);
     };
 
     const sideReachesPlace = (compId: Int32Array, compReachesPlace: Uint8Array, sx: number, sz: number): boolean => {
@@ -1781,26 +1732,8 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
 
   // 5. Route 'power' and 'pipeline' utility links between bases, districts, and resource/utility nodes (#45)
   searchCategory = 'utility';
-  const simplifyUtilityPolyline = (pts: Array<[number, number]>): Array<[number, number]> => {
-    if (pts.length <= 2) return pts;
-    const out: Array<[number, number]> = [pts[0]];
-    for (let i = 1; i < pts.length - 1; i++) {
-      const [px, pz] = out[out.length - 1];
-      const [cx, cz] = pts[i];
-      const [nx, nz] = pts[i + 1];
-      const dx1 = cx - px;
-      const dz1 = cz - pz;
-      const dx2 = nx - cx;
-      const dz2 = nz - cz;
-      const cross = Math.abs(dx1 * dz2 - dz1 * dx2);
-      const d = Math.hypot(cx - px, cz - pz);
-      if (cross > 1.2 || d >= 14) {
-        out.push([cx, cz]);
-      }
-    }
-    out.push(pts[pts.length - 1]);
-    return out;
-  };
+  const simplifyUtilityPolyline = (pts: Array<[number, number]>): Array<[number, number]> =>
+    simplifyPolylineWith(pts, 1.2, 14);
 
   const markPowerCells = (pts: ReadonlyArray<readonly [number, number]>): void => {
     for (let i = 0; i < pts.length - 1; i++) {
@@ -1822,24 +1755,13 @@ export function routeInterCityHighways(input: HighwayRouterInput): HighwayRouter
     inTree[0] = 1;
     const edgeSeen = new Set<string>();
     for (let step = 1; step < n; step++) {
-      let bestU = -1;
-      let bestV = -1;
-      let bestD2 = Infinity;
-      for (let u = 0; u < n; u++) {
-        if (!inTree[u]) continue;
-        for (let v = 0; v < n; v++) {
-          if (inTree[v]) continue;
-          const dx = nodes[v].tx - nodes[u].tx;
-          const dz = nodes[v].tz - nodes[u].tz;
-          const d2 = dx * dx + dz * dz;
-          if (d2 < bestD2) {
-            bestD2 = d2;
-            bestU = u;
-            bestV = v;
-          }
-        }
-      }
-      if (bestU < 0 || bestV < 0) break;
+      const next = findNextPrimEdge(n, inTree, (u, v) => {
+        const dx = nodes[v].tx - nodes[u].tx;
+        const dz = nodes[v].tz - nodes[u].tz;
+        return dx * dx + dz * dz;
+      });
+      if (!next) break;
+      const { u: bestU, v: bestV } = next;
       inTree[bestV] = 1;
       const a = nodes[bestU];
       const b = nodes[bestV];
@@ -1990,36 +1912,28 @@ export function paintDistrictStreetGrids(
     const r2 = r * r;
     const spacing = d.kind === 'megacity_core' ? 10 : 12;
 
+    const tryPaintStreetTile = (tx: number, tz: number): void => {
+      if ((tx - d.cx) ** 2 + (tz - d.cz) ** 2 > r2) return;
+      if (!canPaintStreet(tx, tz)) return;
+      const idx = tz * gridSize + tx;
+      biomes[idx] = BIOME.ASPHALT;
+      if (!preserveElevation) heights[idx] = Math.max(0.08, heights[idx]);
+      walkGrid[idx] = 1;
+      buildGrid[idx] = 1;
+    };
+
     // Paint N/S and E/W 2-tile avenues centered on the district hub
     for (let off = -spacing; off <= spacing; off += spacing) {
       const roadX = d.cx + off;
       for (let dz = -r; dz <= r; dz++) {
         const tz = d.cz + dz;
-        for (let w = 0; w <= 1; w++) {
-          const tx = roadX + w;
-          if ((tx - d.cx) ** 2 + (tz - d.cz) ** 2 > r2) continue;
-          if (!canPaintStreet(tx, tz)) continue;
-          const idx = tz * gridSize + tx;
-          biomes[idx] = BIOME.ASPHALT;
-          if (!preserveElevation) heights[idx] = Math.max(0.08, heights[idx]);
-          walkGrid[idx] = 1;
-          buildGrid[idx] = 1;
-        }
+        for (let w = 0; w <= 1; w++) tryPaintStreetTile(roadX + w, tz);
       }
 
       const roadZ = d.cz + off;
       for (let dx = -r; dx <= r; dx++) {
         const tx = d.cx + dx;
-        for (let w = 0; w <= 1; w++) {
-          const tz = roadZ + w;
-          if ((tx - d.cx) ** 2 + (tz - d.cz) ** 2 > r2) continue;
-          if (!canPaintStreet(tx, tz)) continue;
-          const idx = tz * gridSize + tx;
-          biomes[idx] = BIOME.ASPHALT;
-          if (!preserveElevation) heights[idx] = Math.max(0.08, heights[idx]);
-          walkGrid[idx] = 1;
-          buildGrid[idx] = 1;
-        }
+        for (let w = 0; w <= 1; w++) tryPaintStreetTile(tx, roadZ + w);
       }
     }
   }
@@ -2098,61 +2012,12 @@ export interface RoadCleanupContext {
   gridSize?: number;
 }
 
-const OCTO_DIRS: ReadonlyArray<readonly [number, number]> = [
-  [-1, -1],
-  [0, -1],
-  [1, -1],
-  [-1, 0],
-  [1, 0],
-  [-1, 1],
-  [0, 1],
-  [1, 1],
-];
-
-let _labelCompIdBuf = new Int32Array(0);
-let _labelQueueBuf = new Int32Array(0);
-
 function labelAsphalt8(
   biomes: Uint8Array,
   gridSize: number,
   excludeMask: Uint8Array | null = null
 ): { compId: Int32Array; compSizes: number[]; compTiles: number[][] } {
-  const N = gridSize * gridSize;
-  if (_labelCompIdBuf.length < N) _labelCompIdBuf = new Int32Array(N);
-  if (_labelQueueBuf.length < N) _labelQueueBuf = new Int32Array(N);
-  const compId = _labelCompIdBuf.length === N ? _labelCompIdBuf : _labelCompIdBuf.subarray(0, N);
-  compId.fill(-1);
-  const compSizes: number[] = [];
-  const compTiles: number[][] = [];
-  const q = _labelQueueBuf;
-
-  for (let i = 0; i < N; i++) {
-    if (biomes[i] !== BIOME.ASPHALT || compId[i] >= 0 || (excludeMask && excludeMask[i])) continue;
-    const cid = compSizes.length;
-    let head = 0;
-    let tail = 0;
-    q[tail++] = i;
-    compId[i] = cid;
-    const tiles: number[] = [];
-    while (head < tail) {
-      const cur = q[head++];
-      tiles.push(cur);
-      const cx = cur % gridSize;
-      const cz = (cur - cx) / gridSize;
-      for (let d = 0; d < OCTO_DIRS.length; d++) {
-        const nx = cx + OCTO_DIRS[d][0];
-        const nz = cz + OCTO_DIRS[d][1];
-        if (nx < 0 || nx >= gridSize || nz < 0 || nz >= gridSize) continue;
-        const nIdx = nz * gridSize + nx;
-        if (compId[nIdx] >= 0 || biomes[nIdx] !== BIOME.ASPHALT || (excludeMask && excludeMask[nIdx])) continue;
-        compId[nIdx] = cid;
-        q[tail++] = nIdx;
-      }
-    }
-    compSizes.push(tiles.length);
-    compTiles.push(tiles);
-  }
-  return { compId, compSizes, compTiles };
+  return labelAsphaltComponents(biomes, gridSize, excludeMask, true, ROW_MAJOR_OCTO_DIRS);
 }
 
 function findPrimaryRoadCid(
@@ -2202,11 +2067,6 @@ function buildBlockedRoadPaintMask(
 ): Uint8Array {
   const N = gridSize * gridSize;
   const blocked = new Uint8Array(N);
-  const isWet = (tx: number, tz: number): boolean => {
-    if (tx < 0 || tx >= gridSize || tz < 0 || tz >= gridSize) return false;
-    const b = biomes[tz * gridSize + tx];
-    return b === BIOME.WATER || b === BIOME.SEEP;
-  };
   for (let tz = 0; tz < gridSize; tz++) {
     for (let tx = 0; tx < gridSize; tx++) {
       const i = tz * gridSize + tx;
@@ -2215,38 +2075,21 @@ function buildBlockedRoadPaintMask(
         blocked[i] = 1;
         continue;
       }
-      if (b !== BIOME.ASPHALT) {
-        const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
-        const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
-        const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
-        const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
-        if ((wetN && wetS) || (wetE && wetW)) {
-          blocked[i] = 1;
-        }
+      if (b !== BIOME.ASPHALT && isWaterBracketedTile(biomes, gridSize, tx, tz)) {
+        blocked[i] = 1;
       }
     }
   }
-  const blockDisk = (cx: number, cz: number, r: number): void => {
-    const r2 = r * r;
-    for (let z = Math.max(0, Math.floor(cz - r)); z <= Math.min(gridSize - 1, Math.ceil(cz + r)); z++) {
-      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(gridSize - 1, Math.ceil(cx + r)); x++) {
-        if ((x - cx) * (x - cx) + (z - cz) * (z - cz) <= r2) {
-          blocked[z * gridSize + x] = 1;
-        }
-      }
-    }
-  };
   for (let i = 0; i < spawns.length; i++) {
-    const s = spawns[i];
-    for (let z = Math.max(0, s.tz - 7); z <= Math.min(gridSize - 1, s.tz + 7); z++) {
-      for (let x = Math.max(0, s.tx - 7); x <= Math.min(gridSize - 1, s.tx + 7); x++) {
-        blocked[z * gridSize + x] = 1;
-      }
-    }
+    markMaskSquare(blocked, spawns[i].tx, spawns[i].tz, 7, gridSize);
   }
-  for (let i = 0; i < starterClusters.length; i++) blockDisk(starterClusters[i].tx, starterClusters[i].tz, 4.2);
-  for (let i = 0; i < seepNodes.length; i++) blockDisk(seepNodes[i].tx, seepNodes[i].tz, 3.2);
-  for (let i = 0; i < salvageNodes.length; i++) blockDisk(salvageNodes[i].tx, salvageNodes[i].tz, 2.2);
+  for (let i = 0; i < starterClusters.length; i++) {
+    markMaskDisk(blocked, starterClusters[i].tx, starterClusters[i].tz, 4.2, gridSize);
+  }
+  for (let i = 0; i < seepNodes.length; i++) markMaskDisk(blocked, seepNodes[i].tx, seepNodes[i].tz, 3.2, gridSize);
+  for (let i = 0; i < salvageNodes.length; i++) {
+    markMaskDisk(blocked, salvageNodes[i].tx, salvageNodes[i].tz, 2.2, gridSize);
+  }
   return blocked;
 }
 
@@ -2347,9 +2190,9 @@ function findShortestWalkableLink(
     const cx = cur % gridSize;
     const cz = (cur - cx) / gridSize;
     const hCur = heights[cur];
-    for (let d = 0; d < OCTO_DIRS.length; d++) {
-      const nx = cx + OCTO_DIRS[d][0];
-      const nz = cz + OCTO_DIRS[d][1];
+    for (let d = 0; d < ROW_MAJOR_OCTO_DIRS.length; d++) {
+      const nx = cx + ROW_MAJOR_OCTO_DIRS[d][0];
+      const nz = cz + ROW_MAJOR_OCTO_DIRS[d][1];
       if (nx < 2 || nx >= gridSize - 2 || nz < 2 || nz >= gridSize - 2) continue;
       if (bounds && (nx < bounds.minX || nx > bounds.maxX || nz < bounds.minZ || nz > bounds.maxZ)) continue;
       const nIdx = nz * gridSize + nx;
@@ -2588,24 +2431,10 @@ export function reconcileRoadEndsAndFragments(ctx: RoadCleanupContext): void {
   // Collect crossing endpoints (bridges, viaducts, tunnels) from worldGraph + tunnels
   const crossingPts: Array<{ tx: number; tz: number }> = [];
   const protectedMask = new Uint8Array(N);
-  const markProtected = (cx: number, cz: number, r: number): void => {
-    const r2 = r * r;
-    for (let z = Math.max(0, Math.floor(cz - r)); z <= Math.min(gridSize - 1, Math.ceil(cz + r)); z++) {
-      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(gridSize - 1, Math.ceil(cx + r)); x++) {
-        if ((x - cx) * (x - cx) + (z - cz) * (z - cz) <= r2) {
-          protectedMask[z * gridSize + x] = 1;
-        }
-      }
-    }
-  };
+  const markProtected = (cx: number, cz: number, r: number): void => markMaskDisk(protectedMask, cx, cz, r, gridSize);
 
   for (let i = 0; i < spawns.length; i++) {
-    const s = spawns[i];
-    for (let z = Math.max(0, s.tz - 9); z <= Math.min(gridSize - 1, s.tz + 9); z++) {
-      for (let x = Math.max(0, s.tx - 9); x <= Math.min(gridSize - 1, s.tx + 9); x++) {
-        protectedMask[z * gridSize + x] = 1;
-      }
-    }
+    markMaskSquare(protectedMask, spawns[i].tx, spawns[i].tz, 9, gridSize);
   }
   for (let i = 0; i < tunnels.length; i++) {
     const t = tunnels[i];
@@ -2617,15 +2446,8 @@ export function reconcileRoadEndsAndFragments(ctx: RoadCleanupContext): void {
   }
   const bridgeCovered = new Uint8Array(N);
   const markBridgeCov = (cx: number, cz: number, r: number): void => {
-    const r2 = r * r;
-    for (let z = Math.max(0, Math.floor(cz - r)); z <= Math.min(gridSize - 1, Math.ceil(cz + r)); z++) {
-      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(gridSize - 1, Math.ceil(cx + r)); x++) {
-        if ((x - cx) * (x - cx) + (z - cz) * (z - cz) <= r2) {
-          bridgeCovered[z * gridSize + x] = 1;
-          protectedMask[z * gridSize + x] = 1;
-        }
-      }
-    }
+    markMaskDisk(bridgeCovered, cx, cz, r, gridSize);
+    markMaskDisk(protectedMask, cx, cz, r, gridSize);
   };
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
@@ -2635,13 +2457,7 @@ export function reconcileRoadEndsAndFragments(ctx: RoadCleanupContext): void {
     if (Array.isArray(br.tiles)) {
       for (let j = 0; j < br.tiles.length; j++) markBridgeCov(br.tiles[j].tx, br.tiles[j].tz, 2.5);
     }
-    if (br.ax !== undefined && br.az !== undefined && br.bx !== undefined && br.bz !== undefined) {
-      const steps = Math.max(4, Math.ceil(Math.hypot(br.bx - br.ax, br.bz - br.az)));
-      for (let s = 0; s <= steps; s++) {
-        const t = s / steps;
-        markBridgeCov(br.ax + (br.bx - br.ax) * t, br.az + (br.bz - br.az) * t, 2.5);
-      }
-    }
+    forEachBridgeSpanSample(br, 1, (px, pz) => markBridgeCov(px, pz, 2.5));
   }
   if (worldGraph) {
     for (let i = 0; i < worldGraph.links.length; i++) {
@@ -2654,36 +2470,23 @@ export function reconcileRoadEndsAndFragments(ctx: RoadCleanupContext): void {
           const bx = cr.b[0];
           const bz = cr.b[1];
           crossingPts.push({ tx: ax, tz: az }, { tx: bx, tz: bz });
-          const steps = Math.max(4, Math.ceil(Math.hypot(bx - ax, bz - az) * 1.5));
-          for (let s = 0; s <= steps; s++) {
-            const frac = s / steps;
-            const px = ax + (bx - ax) * frac;
-            const pz = az + (bz - az) * frac;
+          forEachBridgeSpanSample({ ax, az, bx, bz }, 1.5, (px, pz) => {
             markProtected(px, pz, 2.5);
             if (bridges.length === 0 && (cr.kind === 'bridge' || cr.kind === 'causeway')) {
               markBridgeCov(px, pz, 2.5);
             }
-          }
+          });
         }
       }
     }
   }
 
   // Never leave bare ASPHALT pinched between WATER/SEEP outside bridge decks.
-  const isWetTile = (tx: number, tz: number): boolean => {
-    if (tx < 0 || tx >= gridSize || tz < 0 || tz >= gridSize) return false;
-    const b = biomes[tz * gridSize + tx];
-    return b === BIOME.WATER || b === BIOME.SEEP;
-  };
   for (let tz = 2; tz < gridSize - 2; tz++) {
     for (let tx = 2; tx < gridSize - 2; tx++) {
       const idx = tz * gridSize + tx;
       if (biomes[idx] !== BIOME.ASPHALT || bridgeCovered[idx] || walkGrid[idx] !== 1) continue;
-      const wetN = isWetTile(tx, tz - 1) || isWetTile(tx, tz - 2);
-      const wetS = isWetTile(tx, tz + 1) || isWetTile(tx, tz + 2);
-      const wetE = isWetTile(tx + 1, tz) || isWetTile(tx + 2, tz);
-      const wetW = isWetTile(tx - 1, tz) || isWetTile(tx - 2, tz);
-      if ((wetN && wetS) || (wetE && wetW)) {
+      if (isWaterBracketedTile(biomes, gridSize, tx, tz)) {
         biomes[idx] = BIOME.DIRT;
       }
     }
@@ -2728,12 +2531,7 @@ export function reconcileRoadEndsAndFragments(ctx: RoadCleanupContext): void {
       for (let gz = 0; gz < cw; gz++) {
         for (let gx = 0; gx < cw; gx++) {
           if (!coarse[gz * cw + gx]) continue;
-          let nb = 0;
-          for (let d = 0; d < OCTO_DIRS.length; d++) {
-            const nx = gx + OCTO_DIRS[d][0];
-            const nz = gz + OCTO_DIRS[d][1];
-            if (nx >= 0 && nx < cw && nz >= 0 && nz < cw && coarse[nz * cw + nx]) nb++;
-          }
+          const nb = countCoarseOctoNeighbors(coarse, cw, gx, gz);
           if (nb <= 1) {
             const centerTx = gx * cellSize + cellSize * 0.5;
             const centerTz = gz * cellSize + cellSize * 0.5;
@@ -2925,13 +2723,7 @@ export function reconcileRoadEndsAndFragments(ctx: RoadCleanupContext): void {
         for (let gz = 0; gz < cw2 && remainingEnds === 0; gz++) {
           for (let gx = 0; gx < cw2 && remainingEnds === 0; gx++) {
             if (!c2[gz * cw2 + gx]) continue;
-            let nb = 0;
-            for (let d = 0; d < OCTO_DIRS.length; d++) {
-              const nx = gx + OCTO_DIRS[d][0];
-              const nz = gz + OCTO_DIRS[d][1];
-              if (nx >= 0 && nx < cw2 && nz >= 0 && nz < cw2 && c2[nz * cw2 + nx]) nb++;
-            }
-            if (nb <= 1 && !isNearPlace(gx * 6 + 3, gz * 6 + 3, 0)) {
+            if (countCoarseOctoNeighbors(c2, cw2, gx, gz) <= 1 && !isNearPlace(gx * 6 + 3, gz * 6 + 3, 0)) {
               remainingEnds++;
             }
           }

@@ -1755,85 +1755,27 @@ export class LocalAiManager {
     return fallback;
   }
 
-  /**
-   * Generate a punchy in-world cyberpunk orbital broadcast headline for the Sector News Ticker
-   * signage banner, optionally enriched via an already-ready on-device Chrome `LanguageModel`.
-   */
-  async generateSectorTickerHeadline(context: SectorTickerContext = {}): Promise<SectorTickerResult> {
-    const fallback = buildDeterministicSectorHeadline(context);
+  async _runWithModeSession<T>(
+    mode: SamplingMode,
+    timeoutMs: number,
+    fallback: T,
+    task: (baseSession: LocalLanguageModelSession, signal: AbortSignal) => Promise<T | null | undefined>
+  ): Promise<T> {
     if (this._destroyed || !this._enabled) {
       return fallback;
     }
 
-    const baseSession = await this._ensureModeSession('creative');
+    const baseSession = await this._ensureModeSession(mode);
     if (!baseSession) {
       return fallback;
     }
 
-    const { signal, cleanup } = this._trackAbortSignal(Math.min(this._promptTimeoutMs || 3500, 3500));
+    const { signal, cleanup } = this._trackAbortSignal(timeoutMs);
     try {
-      const sector = sanitizePlainText(context.mapName || context.mapId || 'SECTOR 07', 28);
-      const factionId = normalizeFactionId(context.faction);
-      const districtNames = (Array.isArray(context.districtNames) ? context.districtNames : [])
-        .map((d) => sanitizePlainText(d, 24))
-        .filter(Boolean)
-        .slice(0, 4);
-      const landmarkNames = (Array.isArray(context.landmarkNames) ? context.landmarkNames : [])
-        .map((l) => sanitizePlainText(l, 24))
-        .filter(Boolean)
-        .slice(0, 4);
-      const compactCtx = sanitizePlainText(
-        JSON.stringify({
-          sector,
-          themeId: context.themeId || undefined,
-          signTone: context.signTone || undefined,
-          faction: factionId,
-          districtNames,
-          landmarkNames,
-          matchTimeSec: Math.round(Number(context.matchTimeSec ?? 0)),
-          credits: Math.round(Number(context.credits ?? 0)),
-          alloy: Math.round(Number(context.alloy ?? 0)),
-          activeDisaster: context.activeDisaster || null,
-          superweaponPct: Math.round(Number(context.superweaponPct ?? 0)),
-          intactBridges: context.intactBridges ?? context.bridgeCount ?? 0,
-          tunnelCount: context.tunnelCount ?? 0,
-        }),
-        420
-      );
-      const prompt = [
-        `Write ONE cyberpunk orbital news ticker headline referencing real districtNames/landmarkNames (plain text JSON {"headline": "..."}, max ${AI_COPY_SLOT_LIMITS.tickerHeadline} chars) based on:`,
-        compactCtx,
-      ].join('\n');
-      const raw = await this._withPromptSession(baseSession, signal, (session) =>
-        session.prompt(prompt, {
-          responseConstraint: TICKER_JSON_SCHEMA,
-          signal,
-        })
-      );
-      let extracted = '';
-      if (typeof raw === 'string' && raw.trim().startsWith('{')) {
-        try {
-          const parsed = JSON.parse(raw) as { headline?: unknown };
-          if (typeof parsed?.headline === 'string') extracted = parsed.headline;
-        } catch {
-          extracted = raw;
-        }
-      } else if (typeof raw === 'string') {
-        extracted = raw;
-      } else if (raw && typeof raw === 'object' && typeof (raw as { headline?: unknown }).headline === 'string') {
-        extracted = String((raw as { headline?: unknown }).headline);
-      }
-      const cleaned = sanitizePlainText(extracted, AI_COPY_SLOT_LIMITS.tickerHeadline)
-        .replace(/^["'`]+|["'`]+$/g, '')
-        .toUpperCase();
-      if (cleaned.length >= 12) {
-        return {
-          headline: cleaned,
-          source: 'ai',
-        };
-      }
+      const result = await task(baseSession, signal);
+      if (result != null) return result;
     } catch {
-      // Fall back cleanly to deterministic orbital broadcast headline
+      // Fall back cleanly to deterministic output
     } finally {
       cleanup();
     }
@@ -1842,115 +1784,181 @@ export class LocalAiManager {
   }
 
   /**
+   * Generate a punchy in-world cyberpunk orbital broadcast headline for the Sector News Ticker
+   * signage banner, optionally enriched via an already-ready on-device Chrome `LanguageModel`.
+   */
+  async generateSectorTickerHeadline(context: SectorTickerContext = {}): Promise<SectorTickerResult> {
+    const fallback = buildDeterministicSectorHeadline(context);
+    return this._runWithModeSession(
+      'creative',
+      Math.min(this._promptTimeoutMs || 3500, 3500),
+      fallback,
+      async (baseSession, signal) => {
+        const sector = sanitizePlainText(context.mapName || context.mapId || 'SECTOR 07', 28);
+        const factionId = normalizeFactionId(context.faction);
+        const districtNames = (Array.isArray(context.districtNames) ? context.districtNames : [])
+          .map((d) => sanitizePlainText(d, 24))
+          .filter(Boolean)
+          .slice(0, 4);
+        const landmarkNames = (Array.isArray(context.landmarkNames) ? context.landmarkNames : [])
+          .map((l) => sanitizePlainText(l, 24))
+          .filter(Boolean)
+          .slice(0, 4);
+        const compactCtx = sanitizePlainText(
+          JSON.stringify({
+            sector,
+            themeId: context.themeId || undefined,
+            signTone: context.signTone || undefined,
+            faction: factionId,
+            districtNames,
+            landmarkNames,
+            matchTimeSec: Math.round(Number(context.matchTimeSec ?? 0)),
+            credits: Math.round(Number(context.credits ?? 0)),
+            alloy: Math.round(Number(context.alloy ?? 0)),
+            activeDisaster: context.activeDisaster || null,
+            superweaponPct: Math.round(Number(context.superweaponPct ?? 0)),
+            intactBridges: context.intactBridges ?? context.bridgeCount ?? 0,
+            tunnelCount: context.tunnelCount ?? 0,
+          }),
+          420
+        );
+        const prompt = [
+          `Write ONE cyberpunk orbital news ticker headline referencing real districtNames/landmarkNames (plain text JSON {"headline": "..."}, max ${AI_COPY_SLOT_LIMITS.tickerHeadline} chars) based on:`,
+          compactCtx,
+        ].join('\n');
+        const raw = await this._withPromptSession(baseSession, signal, (session) =>
+          session.prompt(prompt, {
+            responseConstraint: TICKER_JSON_SCHEMA,
+            signal,
+          })
+        );
+        let extracted = '';
+        if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+          try {
+            const parsed = JSON.parse(raw) as { headline?: unknown };
+            if (typeof parsed?.headline === 'string') extracted = parsed.headline;
+          } catch {
+            extracted = raw;
+          }
+        } else if (typeof raw === 'string') {
+          extracted = raw;
+        } else if (raw && typeof raw === 'object' && typeof (raw as { headline?: unknown }).headline === 'string') {
+          extracted = String((raw as { headline?: unknown }).headline);
+        }
+        const cleaned = sanitizePlainText(extracted, AI_COPY_SLOT_LIMITS.tickerHeadline)
+          .replace(/^["'`]+|["'`]+$/g, '')
+          .toUpperCase();
+        if (cleaned.length >= 12) {
+          return {
+            headline: cleaned,
+            source: 'ai',
+          };
+        }
+        return null;
+      }
+    );
+  }
+
+  /**
    * Generate match signage copy (ticker lines, ad slogans, shop names, and per-site lore polish)
    * in ONE constrained batch call behind match-start user activation, falling back cleanly per theme.
    */
   async generateMatchSignageCopyBatch(input: MatchSignageCopyBatchInput = {}): Promise<MatchSignageCopyBatchResult> {
     const fallback = buildDeterministicMatchSignageCopy(input);
-    if (this._destroyed || !this._enabled) {
-      return fallback;
-    }
+    return this._runWithModeSession(
+      'creative',
+      Math.max(this._promptTimeoutMs, 6_000),
+      fallback,
+      async (baseSession, signal) => {
+        const sites = (Array.isArray(input.sites) ? input.sites : []).slice(0, 6).map((s) => ({
+          name: sanitizePlainText(s.name, 40),
+          zone: s.zone || 'open_flats',
+          authoredLore: sanitizePlainText(s.authoredLore || '', 90),
+        }));
+        const compactInput = sanitizePlainText(
+          JSON.stringify({
+            mapName: input.mapName || input.mapId || 'Contested Sector',
+            themeId: input.themeId || 'default',
+            signTone: fallback.themeTone,
+            faction: normalizeFactionId(input.faction),
+            districtNames: (input.districtNames || []).slice(0, 6),
+            landmarkNames: (input.landmarkNames || []).slice(0, 8),
+            sites,
+          }),
+          900
+        );
+        const prompt = [
+          `Generate grounded cyberpunk street/orbital signage copy for this RTS map in ONE JSON batch.`,
+          `Ground tickerLines, adSlogans, shopNames, and siteLore in the provided districtNames, landmarkNames, and site names.`,
+          `Max lengths: tickerLines <= ${AI_COPY_SLOT_LIMITS.tickerHeadline}, adSlogans <= ${AI_COPY_SLOT_LIMITS.adSlogan}, shopNames <= ${AI_COPY_SLOT_LIMITS.shopName}, siteLore.lore <= ${AI_COPY_SLOT_LIMITS.siteLore}. Plain text only.`,
+          compactInput,
+        ].join('\n');
 
-    const baseSession = await this._ensureModeSession('creative');
-    if (!baseSession) {
-      return fallback;
-    }
+        const raw = await this._withPromptSession(baseSession, signal, (session) =>
+          session.prompt(prompt, {
+            responseConstraint: SIGNAGE_BATCH_JSON_SCHEMA,
+            signal,
+          })
+        );
+        const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as {
+          tickerLines?: unknown[];
+          adSlogans?: unknown[];
+          shopNames?: unknown[];
+          siteLore?: Array<{ siteName?: unknown; lore?: unknown }>;
+        } | null;
 
-    const { signal, cleanup } = this._trackAbortSignal(Math.max(this._promptTimeoutMs, 6_000));
-    try {
-      const sites = (Array.isArray(input.sites) ? input.sites : []).slice(0, 6).map((s) => ({
-        name: sanitizePlainText(s.name, 40),
-        zone: s.zone || 'open_flats',
-        authoredLore: sanitizePlainText(s.authoredLore || '', 90),
-      }));
-      const compactInput = sanitizePlainText(
-        JSON.stringify({
-          mapName: input.mapName || input.mapId || 'Contested Sector',
-          themeId: input.themeId || 'default',
-          signTone: fallback.themeTone,
-          faction: normalizeFactionId(input.faction),
-          districtNames: (input.districtNames || []).slice(0, 6),
-          landmarkNames: (input.landmarkNames || []).slice(0, 8),
-          sites,
-        }),
-        900
-      );
-      const prompt = [
-        `Generate grounded cyberpunk street/orbital signage copy for this RTS map in ONE JSON batch.`,
-        `Ground tickerLines, adSlogans, shopNames, and siteLore in the provided districtNames, landmarkNames, and site names.`,
-        `Max lengths: tickerLines <= ${AI_COPY_SLOT_LIMITS.tickerHeadline}, adSlogans <= ${AI_COPY_SLOT_LIMITS.adSlogan}, shopNames <= ${AI_COPY_SLOT_LIMITS.shopName}, siteLore.lore <= ${AI_COPY_SLOT_LIMITS.siteLore}. Plain text only.`,
-        compactInput,
-      ].join('\n');
+        if (parsed && typeof parsed === 'object') {
+          const tickerLines = Array.isArray(parsed.tickerLines)
+            ? parsed.tickerLines
+                .map((s) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.tickerHeadline).toUpperCase())
+                .filter(Boolean)
+                .slice(0, 4)
+            : [];
+          const adSlogans = Array.isArray(parsed.adSlogans)
+            ? parsed.adSlogans
+                .map((s) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.adSlogan).toUpperCase())
+                .filter(Boolean)
+                .slice(0, 4)
+            : [];
+          const shopNames = Array.isArray(parsed.shopNames)
+            ? parsed.shopNames
+                .map((s) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.shopName).toUpperCase())
+                .filter(Boolean)
+                .slice(0, 4)
+            : [];
 
-      const raw = await this._withPromptSession(baseSession, signal, (session) =>
-        session.prompt(prompt, {
-          responseConstraint: SIGNAGE_BATCH_JSON_SCHEMA,
-          signal,
-        })
-      );
-      const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as {
-        tickerLines?: unknown[];
-        adSlogans?: unknown[];
-        shopNames?: unknown[];
-        siteLore?: Array<{ siteName?: unknown; lore?: unknown }>;
-      } | null;
+          // Model lore only, and only for sites that were sent: the model must not name new places.
+          const siteLore: Record<string, string> = {};
+          const inputSites = Array.isArray(input.sites) ? input.sites : [];
+          if (Array.isArray(parsed.siteLore)) {
+            for (const entry of parsed.siteLore) {
+              if (!entry || typeof entry !== 'object') continue;
+              const sName = sanitizePlainText(entry.siteName, 48);
+              const lore = sanitizePlainText(entry.lore, AI_COPY_SLOT_LIMITS.siteLore);
+              if (!sName || !lore) continue;
+              const matched = inputSites.find(
+                (s) => s.name.trim().toLowerCase() === sName.toLowerCase() || s.id === sName
+              );
+              if (!matched) continue;
+              if (matched.id) siteLore[matched.id] = lore;
+              siteLore[matched.name] = lore;
+            }
+          }
 
-      if (parsed && typeof parsed === 'object') {
-        const tickerLines = Array.isArray(parsed.tickerLines)
-          ? parsed.tickerLines
-              .map((s) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.tickerHeadline).toUpperCase())
-              .filter(Boolean)
-              .slice(0, 4)
-          : [];
-        const adSlogans = Array.isArray(parsed.adSlogans)
-          ? parsed.adSlogans
-              .map((s) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.adSlogan).toUpperCase())
-              .filter(Boolean)
-              .slice(0, 4)
-          : [];
-        const shopNames = Array.isArray(parsed.shopNames)
-          ? parsed.shopNames
-              .map((s) => sanitizePlainText(s, AI_COPY_SLOT_LIMITS.shopName).toUpperCase())
-              .filter(Boolean)
-              .slice(0, 4)
-          : [];
-
-        // Model lore only, and only for sites that were sent: the model must not name new places.
-        const siteLore: Record<string, string> = {};
-        const inputSites = Array.isArray(input.sites) ? input.sites : [];
-        if (Array.isArray(parsed.siteLore)) {
-          for (const entry of parsed.siteLore) {
-            if (!entry || typeof entry !== 'object') continue;
-            const sName = sanitizePlainText(entry.siteName, 48);
-            const lore = sanitizePlainText(entry.lore, AI_COPY_SLOT_LIMITS.siteLore);
-            if (!sName || !lore) continue;
-            const matched = inputSites.find(
-              (s) => s.name.trim().toLowerCase() === sName.toLowerCase() || s.id === sName
-            );
-            if (!matched) continue;
-            if (matched.id) siteLore[matched.id] = lore;
-            siteLore[matched.name] = lore;
+          if (tickerLines.length > 0 || adSlogans.length > 0 || shopNames.length > 0) {
+            return {
+              tickerLines: tickerLines.length > 0 ? tickerLines : fallback.tickerLines,
+              adSlogans: adSlogans.length > 0 ? adSlogans : fallback.adSlogans,
+              shopNames: shopNames.length > 0 ? shopNames : fallback.shopNames,
+              siteLore,
+              themeTone: fallback.themeTone,
+              source: 'ai',
+            };
           }
         }
-
-        if (tickerLines.length > 0 || adSlogans.length > 0 || shopNames.length > 0) {
-          return {
-            tickerLines: tickerLines.length > 0 ? tickerLines : fallback.tickerLines,
-            adSlogans: adSlogans.length > 0 ? adSlogans : fallback.adSlogans,
-            shopNames: shopNames.length > 0 ? shopNames : fallback.shopNames,
-            siteLore,
-            themeTone: fallback.themeTone,
-            source: 'ai',
-          };
-        }
+        return null;
       }
-    } catch {
-      // Fall back cleanly to deterministic theme-authored copy
-    } finally {
-      cleanup();
-    }
-
-    return fallback;
+    );
   }
 
   /**

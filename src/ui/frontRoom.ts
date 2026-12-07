@@ -326,19 +326,14 @@ export class FrontRoomController {
     if (this._bound) return;
     this._bound = true;
 
-    this.mpRoomCodeBadge?.addEventListener('click', () => {
+    const copyRoomCode = () => {
       const code = this._cb.getRoomCode();
       if (!code) return;
       this._cb.onUiClick?.();
       this._copyText(code, this.btnMpCopyCode, 'COPY CODE');
-    });
-
-    this.btnMpCopyCode?.addEventListener('click', () => {
-      const code = this._cb.getRoomCode();
-      if (!code) return;
-      this._cb.onUiClick?.();
-      this._copyText(code, this.btnMpCopyCode, 'COPY CODE');
-    });
+    };
+    this.mpRoomCodeBadge?.addEventListener('click', copyRoomCode);
+    this.btnMpCopyCode?.addEventListener('click', copyRoomCode);
 
     this.btnMpCopyLink?.addEventListener('click', () => {
       const code = this._cb.getRoomCode();

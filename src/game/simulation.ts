@@ -45,6 +45,7 @@ import type {
   BuildingState,
   CoverField,
   FactionId,
+  FindPathWorldFn,
   GameModeId,
   GauntletConfig,
   LeviathanAuraBonuses,
@@ -58,6 +59,7 @@ import type {
   SiegeConfig,
   SiegePortalDef,
   SiegeRole,
+  SimRelicEntry,
   StarshipMissionPhase,
   StrategyAdjacencyBonuses,
   StrategyDirectiveBonuses,
@@ -95,6 +97,7 @@ import { serializationMethods } from './sim/serialization.js';
 export { SAVE_VERSION, validateSavedSnapshot, validateSavedMatchPayload } from './sim/serialization.js';
 import { netCommandsMethods } from './sim/netCommands.js';
 import { netSnapshotApplyMethods } from './sim/netSnapshotApply.js';
+import { createAiControllersForSim, snapshotUnitPrevPose, stepDronePrevAndDecay } from './sim/simHelpers.js';
 
 export interface SimQueueItem extends ProductionQueueItem {
   cost?: number;
@@ -1017,13 +1020,7 @@ export interface SimPathfinder {
     teamAlliance?: number | { teamAlliance?: number; teamId?: number; movementClass?: string },
     movementClass?: string
   ) => { tx: number; tz: number } | null;
-  findPathWorld: (
-    sx: number,
-    sz: number,
-    tx: number,
-    tz: number,
-    opts?: { teamAlliance?: number; teamId?: number; movementClass?: string; allowPartial?: boolean }
-  ) => Array<{ x: number; z: number }>;
+  findPathWorld: FindPathWorldFn;
   _gridVersion?: number;
   invalidateReachabilityCache?: () => void;
   [key: string]: unknown;
@@ -1041,17 +1038,16 @@ export interface SimFog {
   [key: string]: unknown;
 }
 
-export interface SimRelicSystem {
-  relics: Array<{
-    id: number;
-    x: number;
-    y?: number;
-    z: number;
-    exposed?: boolean;
-    socketBuildingId?: number | null;
-    carrierId?: number | null;
-    [key: string]: unknown;
-  }>;
+export interface SimSerializableSubsystem {
+  packNet?: () => Record<string, unknown> | null;
+  applyNet?: (data: Record<string, unknown>) => void;
+  serialize?: () => Record<string, unknown> | null;
+  restore?: (data: Record<string, unknown>) => void;
+  [key: string]: unknown;
+}
+
+export interface SimRelicSystem extends SimSerializableSubsystem {
+  relics: SimRelicEntry[];
   cores: Array<{ socketBuildingId?: number | null; [key: string]: unknown }>;
   ascendance?: { active?: boolean; [key: string]: unknown } | null;
   update: (dt: number) => void;
@@ -1068,14 +1064,9 @@ export interface SimRelicSystem {
   tryPickup: (u: SimUnitState, relicId: number) => boolean;
   dropFromCarrier: (unitId: number, reason: string) => boolean;
   triggerDropBunker: (team: number, wx: number, wz: number) => boolean;
-  packNet?: () => Record<string, unknown> | null;
-  applyNet?: (data: Record<string, unknown>) => void;
-  serialize?: () => Record<string, unknown> | null;
-  restore?: (data: Record<string, unknown>) => void;
-  [key: string]: unknown;
 }
 
-export interface SimCacheVaultSystem {
+export interface SimCacheVaultSystem extends SimSerializableSubsystem {
   vaults: VaultEntry[];
   neutralEntities: Array<SimExternalTarget & { id: number }>;
   caches: CacheEntry[];
@@ -1083,14 +1074,9 @@ export interface SimCacheVaultSystem {
   getNearestNeutralTarget: (x: number, z: number, maxRange: number) => (SimExternalTarget & { id: number }) | null;
   damageNeutralEntity: (id: number | string, dmg: number, attacker: unknown) => void;
   damageNeutralEntitiesInRadius?: (wx: number, wz: number, radius: number, dmg: number, attacker: unknown) => void;
-  packNet?: () => Record<string, unknown> | null;
-  applyNet?: (data: Record<string, unknown>) => void;
-  serialize?: () => Record<string, unknown> | null;
-  restore?: (data: Record<string, unknown>) => void;
-  [key: string]: unknown;
 }
 
-export interface SimWorldMechanics {
+export interface SimWorldMechanics extends SimSerializableSubsystem {
   sacredSites: Array<Record<string, unknown>>;
   techLandmarks: Array<{
     id: number | string;
@@ -1137,14 +1123,9 @@ export interface SimWorldMechanics {
   captureLandmark: (unit: SimUnitState, landmarkId: number | string) => boolean;
   triggerDropPod: (team: number, wx: number, wz: number) => boolean;
   getHighGroundBonus?: (attacker: unknown, target: unknown) => { damageMult?: number; dmgMult?: number } | null;
-  packNet?: () => Record<string, unknown> | null;
-  applyNet?: (data: Record<string, unknown>) => void;
-  serialize?: () => Record<string, unknown> | null;
-  restore?: (data: Record<string, unknown>) => void;
-  [key: string]: unknown;
 }
 
-export interface SimDisasterSystem {
+export interface SimDisasterSystem extends SimSerializableSubsystem {
   activeDisaster?: {
     type?: string;
     phase?: string;
@@ -1177,28 +1158,18 @@ export interface SimDisasterSystem {
   getSortieRangeMult: (entity: { x: number; z: number }) => number;
   getUnitSpeedMult?: (unit: SimUnitState) => number;
   triggerDisaster?: (type: string, payload?: Record<string, unknown>) => boolean;
-  packNet?: () => Record<string, unknown> | null;
-  applyNet?: (data: Record<string, unknown>) => void;
-  serialize?: () => Record<string, unknown> | null;
-  restore?: (data: Record<string, unknown>) => void;
-  [key: string]: unknown;
 }
 
-export interface SimSleeperSystem {
+export interface SimSleeperSystem extends SimSerializableSubsystem {
   update: (dt: number) => void;
   exposeInRadius?: (gx: number, gz: number, radius: number, duration: number, team: number) => void;
   registerSleeper?: (building: SimBuildingState) => void;
   isVisibleToTeam: (building: SimBuildingState, team: number) => boolean;
   springSleeper?: (team: number, id: unknown) => boolean;
   getSleeperState?: (idOrObj: unknown) => { state?: string; [key: string]: unknown } | null;
-  packNet?: () => Record<string, unknown> | null;
-  applyNet?: (data: Record<string, unknown>) => void;
-  serialize?: () => Record<string, unknown> | null;
-  restore?: (data: Record<string, unknown>) => void;
-  [key: string]: unknown;
 }
 
-export interface SimHazardSystem {
+export interface SimHazardSystem extends SimSerializableSubsystem {
   geoVents: Array<{ x: number; z: number; radius?: number; [key: string]: unknown }>;
   streetTransformers: Array<{
     id: number;
@@ -1217,14 +1188,9 @@ export interface SimHazardSystem {
   damageTransformer: (id: number, dmg: number, attacker: unknown) => void;
   getAccuracyMult?: (attacker: unknown) => number;
   triggerFlashBoil?: (wx: number, wz: number, radius: number) => void;
-  packNet?: () => Record<string, unknown> | null;
-  applyNet?: (data: Record<string, unknown>) => void;
-  serialize?: () => Record<string, unknown> | null;
-  restore?: (data: Record<string, unknown>) => void;
-  [key: string]: unknown;
 }
 
-export interface SimStrategySystem {
+export interface SimStrategySystem extends SimSerializableSubsystem {
   diplomacy?: Record<string, { stance: string; [key: string]: unknown }>;
   update: (dt: number) => void;
   getTeamPowerBonus?: (team: number) => number;
@@ -1260,14 +1226,9 @@ export interface SimStrategySystem {
   };
   towTarget: (rig: SimUnitState, targetId: unknown) => boolean;
   sabotageFactory: (sapper: SimUnitState, building: SimBuildingState) => boolean;
-  packNet?: () => Record<string, unknown> | null;
-  applyNet?: (data: Record<string, unknown>) => void;
-  serialize?: () => Record<string, unknown> | null;
-  restore?: (data: Record<string, unknown>) => void;
-  [key: string]: unknown;
 }
 
-export interface SimWaveSurvivalSystem {
+export interface SimWaveSurvivalSystem extends SimSerializableSubsystem {
   _netVer?: number;
   wavesCleared?: number;
   finalWaveCleared?: boolean;
@@ -1280,11 +1241,6 @@ export interface SimWaveSurvivalSystem {
   onDamageDealt?: (attackerTeam: number, amount: number) => void;
   onWreckageReclaimed?: (team: number, amount: number) => void;
   markNetDirty?: () => void;
-  packNet?: () => Record<string, unknown> | null;
-  applyNet?: (data: Record<string, unknown>) => void;
-  serialize?: () => Record<string, unknown> | null;
-  restore?: (data: Record<string, unknown>) => void;
-  [key: string]: unknown;
 }
 
 export interface SimAIController {
@@ -1705,32 +1661,43 @@ export class Simulation {
       allianceTeam: number;
       colorIndex: number;
     }> = [];
+    const resolveSlotHuman = (s: SimulationSlot, idx: number): boolean =>
+      s.isHuman !== undefined
+        ? Boolean(s.isHuman)
+        : s.isAI !== undefined
+          ? !s.isAI
+          : s.type === 'human'
+            ? true
+            : s.type === 'ai'
+              ? false
+              : idx === 0;
+    const resolveDefaultPair = (): [string, string] => {
+      const p0 = resolveFaction(playerFaction, 0);
+      const p1 = resolveFaction(
+        options.aiFaction !== undefined ? aiFaction : p0 === 'ironbloom' ? 'glassbone' : 'ironbloom',
+        1
+      );
+      return [p0, p1];
+    };
+    const buildSlotBase = (s: SimulationSlot, idx: number, isHuman: boolean, allianceTeam: number) => ({
+      slotIndex: idx,
+      name: s.name,
+      isHuman,
+      faction: resolveFaction(s.faction, idx),
+      difficulty: s.difficulty || s.aiDifficulty || difficulty,
+      allianceTeam: s.allianceTeam !== undefined ? s.allianceTeam : allianceTeam,
+      colorIndex: s.colorIndex !== undefined ? s.colorIndex : idx,
+    });
     if (this.gameMode === 'monolith_siege') {
       if (Array.isArray(slots) && slots.length >= 2) {
         const activeCount = Math.min(slots.length, maxSlots);
         for (let i = 0; i < activeCount; i++) {
           const s = slots[i] || {};
-          const slotIsHuman =
-            s.isHuman !== undefined
-              ? Boolean(s.isHuman)
-              : s.isAI !== undefined
-                ? !s.isAI
-                : s.type === 'human'
-                  ? true
-                  : s.type === 'ai'
-                    ? false
-                    : i === 0;
           const siegeRole: SiegeRole =
             s.siegeRole === 'defender' || s.siegeRole === 'attacker' ? s.siegeRole : i === 0 ? 'defender' : 'attacker';
           resolvedSlots.push({
-            slotIndex: i,
-            name: s.name,
-            isHuman: slotIsHuman,
+            ...buildSlotBase(s, i, resolveSlotHuman(s, i), siegeRole === 'defender' ? 1 : 2),
             siegeRole,
-            faction: resolveFaction(s.faction, i),
-            difficulty: s.difficulty || s.aiDifficulty || difficulty,
-            allianceTeam: s.allianceTeam !== undefined ? s.allianceTeam : siegeRole === 'defender' ? 1 : 2,
-            colorIndex: s.colorIndex !== undefined ? s.colorIndex : i,
           });
         }
         if (!resolvedSlots.some((s) => s.siegeRole === 'defender') && resolvedSlots.length > 0) {
@@ -1742,19 +1709,14 @@ export class Simulation {
           resolvedSlots[resolvedSlots.length - 1].allianceTeam = 2;
         }
       } else {
-        const p0Faction = resolveFaction(playerFaction, 0);
-        const p1Faction = resolveFaction(
-          options.aiFaction !== undefined ? aiFaction : p0Faction === 'ironbloom' ? 'glassbone' : 'ironbloom',
-          1
-        );
+        const [p0Faction, p1Faction] = resolveDefaultPair();
         for (let i = 0; i < maxSlots; i++) {
-          const f = i === 0 ? p0Faction : i === 1 ? p1Faction : FACTION_ORDER[i % FACTION_ORDER.length];
           const siegeRole: SiegeRole = i === 0 ? 'defender' : 'attacker';
           resolvedSlots.push({
             slotIndex: i,
             isHuman: i === 0,
             siegeRole,
-            faction: f,
+            faction: i === 0 ? p0Faction : i === 1 ? p1Faction : FACTION_ORDER[i % FACTION_ORDER.length],
             difficulty,
             allianceTeam: siegeRole === 'defender' ? 1 : 2,
             colorIndex: i,
@@ -1767,26 +1729,9 @@ export class Simulation {
         for (let i = 0; i < activeCount; i++) {
           const s = slots[i] || {};
           const isWaveDirector = Boolean(s.isWaveDirector);
-          const slotIsHuman = isWaveDirector
-            ? false
-            : s.isHuman !== undefined
-              ? Boolean(s.isHuman)
-              : s.isAI !== undefined
-                ? !s.isAI
-                : s.type === 'human'
-                  ? true
-                  : s.type === 'ai'
-                    ? false
-                    : i === 0;
           resolvedSlots.push({
-            slotIndex: i,
-            name: s.name,
-            isHuman: slotIsHuman,
+            ...buildSlotBase(s, i, isWaveDirector ? false : resolveSlotHuman(s, i), isWaveDirector ? 99 : 1),
             isWaveDirector,
-            faction: resolveFaction(s.faction, i),
-            difficulty: s.difficulty || s.aiDifficulty || difficulty,
-            allianceTeam: s.allianceTeam !== undefined ? s.allianceTeam : isWaveDirector ? 99 : 1,
-            colorIndex: s.colorIndex !== undefined ? s.colorIndex : i,
           });
         }
         if (!resolvedSlots.some((s) => s.isWaveDirector) && resolvedSlots.length < 6) {
@@ -1804,11 +1749,7 @@ export class Simulation {
           });
         }
       } else {
-        const p0Faction = resolveFaction(playerFaction, 0);
-        const p1Faction = resolveFaction(
-          options.aiFaction !== undefined ? aiFaction : p0Faction === 'ironbloom' ? 'glassbone' : 'ironbloom',
-          1
-        );
+        const [p0Faction, p1Faction] = resolveDefaultPair();
         resolvedSlots.push(
           {
             slotIndex: 0,
@@ -1832,38 +1773,19 @@ export class Simulation {
         );
       }
     } else if (this.gameMode === 'tactical_gauntlet') {
-      if (Array.isArray(slots) && slots.length >= 1) {
-        const activeCount = Math.min(slots.length, 6);
-        for (let i = 0; i < activeCount; i++) {
-          const s = slots[i] || {};
-          const slotIsHuman =
-            s.isHuman !== undefined
-              ? Boolean(s.isHuman)
-              : s.isAI !== undefined
-                ? !s.isAI
-                : s.type === 'human'
-                  ? true
-                  : s.type === 'ai'
-                    ? false
-                    : i === 0;
+      const gauntletSlots = Array.isArray(slots) && slots.length >= 1 ? slots.slice(0, 6) : null;
+      if (gauntletSlots) {
+        for (let i = 0; i < gauntletSlots.length; i++) {
+          const s = gauntletSlots[i] || {};
+          const slotIsHuman = resolveSlotHuman(s, i);
           const slotAlliance = s.allianceTeam !== undefined ? s.allianceTeam : slotIsHuman ? 1 : 2;
           resolvedSlots.push({
-            slotIndex: i,
-            name: s.name,
-            isHuman: slotIsHuman,
+            ...buildSlotBase(s, i, slotIsHuman, slotAlliance),
             ...(s.isHostileTeam || (!slotIsHuman && slotAlliance !== 1) ? { isHostileTeam: true } : {}),
-            faction: resolveFaction(s.faction, i),
-            difficulty: s.difficulty || s.aiDifficulty || difficulty,
-            allianceTeam: slotAlliance,
-            colorIndex: s.colorIndex !== undefined ? s.colorIndex : i,
           });
         }
       } else {
-        const p0Faction = resolveFaction(playerFaction, 0);
-        const p1Faction = resolveFaction(
-          options.aiFaction !== undefined ? aiFaction : p0Faction === 'ironbloom' ? 'glassbone' : 'ironbloom',
-          1
-        );
+        const [p0Faction, p1Faction] = resolveDefaultPair();
         resolvedSlots.push(
           {
             slotIndex: 0,
@@ -1889,38 +1811,16 @@ export class Simulation {
       const activeCount = Math.min(slots.length, maxSlots);
       for (let i = 0; i < activeCount; i++) {
         const s = slots[i] || {};
-        const slotIsHuman =
-          s.isHuman !== undefined
-            ? Boolean(s.isHuman)
-            : s.isAI !== undefined
-              ? !s.isAI
-              : s.type === 'human'
-                ? true
-                : s.type === 'ai'
-                  ? false
-                  : i === 0;
-        resolvedSlots.push({
-          slotIndex: i,
-          name: s.name,
-          isHuman: slotIsHuman,
-          faction: resolveFaction(s.faction, i),
-          difficulty: s.difficulty || s.aiDifficulty || difficulty,
-          allianceTeam: s.allianceTeam !== undefined ? s.allianceTeam : i + 1,
-          colorIndex: s.colorIndex !== undefined ? s.colorIndex : i,
-        });
+        resolvedSlots.push(buildSlotBase(s, i, resolveSlotHuman(s, i), i + 1));
       }
     } else {
-      const p0Faction = resolveFaction(playerFaction, 0);
-      const p1Faction = resolveFaction(
-        options.aiFaction !== undefined ? aiFaction : p0Faction === 'ironbloom' ? 'glassbone' : 'ironbloom',
-        1
-      );
+      const [p0Faction, p1Faction] = resolveDefaultPair();
+      const defaultFactions = [p0Faction, p1Faction];
       for (let i = 0; i < maxSlots; i++) {
-        const f = i === 0 ? p0Faction : i === 1 ? p1Faction : FACTION_ORDER[i % FACTION_ORDER.length];
         resolvedSlots.push({
           slotIndex: i,
           isHuman: i === 0,
-          faction: f,
+          faction: defaultFactions[i] ?? FACTION_ORDER[i % FACTION_ORDER.length],
           difficulty,
           allianceTeam: i + 1,
           colorIndex: i,
@@ -2185,29 +2085,26 @@ export class Simulation {
     this._prevLocalLowPower = this.localTeam >= 0 ? Boolean(this.teams[this.localTeam]?.lowPower) : false;
     this._simInitialized = true;
 
-    this.aiControllers = [];
-    if (enableAI && !this.isNetClient) {
-      for (let i = 0; i < this.teams.length; i++) {
-        if (
-          !this.teams[i].isHuman &&
-          this.teams[i].isAI !== false &&
-          !this.teams[i].isWaveDirector &&
-          !(this.tacticalGauntlet?.active && this.tacticalGauntlet.isHostileTeam(i))
-        ) {
-          this.aiControllers.push(
-            new AIController(this, i, { difficulty: this.teams[i].difficulty }) as unknown as SimAIController
-          );
-        }
-      }
-    }
+    this.aiControllers =
+      enableAI && !this.isNetClient
+        ? createAiControllersForSim(this, (i) =>
+            Boolean(this.tacticalGauntlet?.active && this.tacticalGauntlet.isHostileTeam(i))
+          )
+        : [];
     this.ai = this.aiControllers[0] || null;
   }
 
-  enableAIForTeam(teamIndex: number, difficulty = 'normal'): boolean {
-    if (this.isNetClient) return false;
+  _getToggleableAITeam(teamIndex: number): SimTeamState | null {
+    if (this.isNetClient) return null;
     const ts = this.teams[teamIndex];
-    if (!ts || ts.defeated || ts.isWaveDirector) return false;
-    if (this.tacticalGauntlet?.active && this.tacticalGauntlet.isHostileTeam(teamIndex)) return false;
+    if (!ts || ts.defeated || ts.isWaveDirector) return null;
+    if (this.tacticalGauntlet?.active && this.tacticalGauntlet.isHostileTeam(teamIndex)) return null;
+    return ts;
+  }
+
+  enableAIForTeam(teamIndex: number, difficulty = 'normal'): boolean {
+    const ts = this._getToggleableAITeam(teamIndex);
+    if (!ts) return false;
     ts.isHuman = false;
     ts.isAI = true;
     ts.difficulty = Object.hasOwn(AI_DIFFICULTIES, difficulty) ? difficulty : 'normal';
@@ -2222,10 +2119,8 @@ export class Simulation {
   }
 
   disableAIForTeam(teamIndex: number): boolean {
-    if (this.isNetClient) return false;
-    const ts = this.teams[teamIndex];
-    if (!ts || ts.defeated || ts.isWaveDirector) return false;
-    if (this.tacticalGauntlet?.active && this.tacticalGauntlet.isHostileTeam(teamIndex)) return false;
+    const ts = this._getToggleableAITeam(teamIndex);
+    if (!ts) return false;
     ts.isHuman = true;
     ts.isAI = false;
     this.aiControllers = this.aiControllers.filter((c) => !c || c.team !== teamIndex);
@@ -2356,44 +2251,37 @@ export class Simulation {
     this.pathfinder?.invalidateReachabilityCache?.();
   }
 
-  isEnemyTeam(teamA: number | null | undefined, teamB: number | null | undefined): boolean {
+  _checkTeamRelation(
+    teamA: number | null | undefined,
+    teamB: number | null | undefined,
+    mode: 'enemy' | 'ally'
+  ): boolean {
     if (teamA === undefined || teamA === null || teamB === undefined || teamB === null) return false;
     if (teamA < 0 || teamB < 0) return false;
-    if (teamA === teamB) return false;
+    if (teamA === teamB) return mode === 'ally';
     if (teamA < 8 && teamB < 8) {
-      return this._enemyMatrix[(teamA << 3) | teamB] === 1;
+      const mat = mode === 'enemy' ? this._enemyMatrix : this._allyMatrix;
+      return mat[(teamA << 3) | teamB] === 1;
     }
     const key = teamA < teamB ? `${teamA}:${teamB}` : `${teamB}:${teamA}`;
     const diplo = this.strategy?.diplomacy?.[key];
     if (diplo) {
-      return diplo.stance === 'war';
+      return diplo.stance === (mode === 'enemy' ? 'war' : 'ally');
     }
     const a = this.teams[teamA];
     const b = this.teams[teamB];
     if (a && b && a.allianceTeam !== undefined && b.allianceTeam !== undefined) {
-      return a.allianceTeam !== b.allianceTeam;
+      return mode === 'enemy' ? a.allianceTeam !== b.allianceTeam : a.allianceTeam === b.allianceTeam;
     }
-    return teamA !== teamB;
+    return mode === 'enemy' ? teamA !== teamB : false;
+  }
+
+  isEnemyTeam(teamA: number | null | undefined, teamB: number | null | undefined): boolean {
+    return this._checkTeamRelation(teamA, teamB, 'enemy');
   }
 
   isAllyTeam(teamA: number | null | undefined, teamB: number | null | undefined): boolean {
-    if (teamA === undefined || teamA === null || teamB === undefined || teamB === null) return false;
-    if (teamA < 0 || teamB < 0) return false;
-    if (teamA === teamB) return true;
-    if (teamA < 8 && teamB < 8) {
-      return this._allyMatrix[(teamA << 3) | teamB] === 1;
-    }
-    const key = teamA < teamB ? `${teamA}:${teamB}` : `${teamB}:${teamA}`;
-    const diplo = this.strategy?.diplomacy?.[key];
-    if (diplo) {
-      return diplo.stance === 'ally';
-    }
-    const a = this.teams[teamA];
-    const b = this.teams[teamB];
-    if (a && b && a.allianceTeam !== undefined && b.allianceTeam !== undefined) {
-      return a.allianceTeam === b.allianceTeam;
-    }
-    return false;
+    return this._checkTeamRelation(teamA, teamB, 'ally');
   }
 
   pushEffect(fx: SimEffect | null): SimEffect | null {
@@ -2570,9 +2458,7 @@ export class Simulation {
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u) continue;
-      u.prevX = u.x;
-      u.prevZ = u.z;
-      u.prevYaw = u.yaw;
+      snapshotUnitPrevPose(u);
       u.hitFlash = Math.max(0, (u.hitFlash || 0) - stepDt * 6);
       u.empTimer = Math.max(0, (u.empTimer || 0) - stepDt);
     }
@@ -2595,24 +2481,8 @@ export class Simulation {
       }
     }
 
-    for (let i = 0; i < this.repairDrones.length; i++) {
-      const d = this.repairDrones[i];
-      if (!d) continue;
-      d.prevX = d.x;
-      d.prevY = d.y;
-      d.prevZ = d.z;
-      d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
-      d.empTimer = Math.max(0, (d.empTimer || 0) - stepDt);
-    }
-    for (let i = 0; i < this.unitRepairDrones.length; i++) {
-      const d = this.unitRepairDrones[i];
-      if (!d) continue;
-      d.prevX = d.x;
-      d.prevY = d.y;
-      d.prevZ = d.z;
-      d.hitFlash = Math.max(0, (d.hitFlash || 0) - stepDt * 6);
-      d.empTimer = Math.max(0, (d.empTimer || 0) - stepDt);
-    }
+    stepDronePrevAndDecay(this.repairDrones, stepDt, true);
+    stepDronePrevAndDecay(this.unitRepairDrones, stepDt, true);
 
     this.tick++;
     this.time += stepDt;
@@ -2756,21 +2626,16 @@ export class Simulation {
     return true;
   }
 
-  _checkVictory(): void {
-    if (this.gameOver) return;
-    if (this.gameMode === 'siege_protocol') {
-      this._checkSiegeProtocolVictory();
-      return;
-    }
-    if (this.gameMode === 'monolith_siege') {
-      this._checkMonolithSiegeVictory();
-      return;
-    }
-    if (this.gameMode === 'tactical_gauntlet') {
-      this._checkTacticalGauntletVictory();
-      return;
-    }
-    const teamCount = this.teams.length;
+  _tallyVictoryAssets(teamCount: number): {
+    essentialCount: Int32Array;
+    allBuildingsCount: Int32Array;
+    coreProdCount: Int32Array;
+    totalUnits: Int32Array;
+    mcvCount: Int32Array;
+    yardCount: Int32Array;
+    combatUnits: Int32Array;
+    capable: Uint8Array;
+  } {
     if (this._victoryEssential.length < teamCount) {
       this._victoryEssential = new Int32Array(teamCount);
       this._victoryCoreProd = new Int32Array(teamCount);
@@ -2782,6 +2647,7 @@ export class Simulation {
       this._victoryAliveTeams = new Uint32Array(teamCount);
     }
     const essentialCount = this._victoryEssential;
+    const allBuildingsCount = new Int32Array(teamCount);
     const coreProdCount = this._victoryCoreProd;
     const totalUnits = this._victoryTotalUnits;
     const mcvCount = this._victoryMcv;
@@ -2799,6 +2665,7 @@ export class Simulation {
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
       if (!b || b.hp <= 0 || b.team < 0 || b.team >= teamCount) continue;
+      allBuildingsCount[b.team]++;
       if (b.type === 'yard') yardCount[b.team]++;
       const def = BUILDINGS[b.type];
       if (!def || def.nonEssentialForVictory) continue;
@@ -2812,6 +2679,83 @@ export class Simulation {
       if (u.type === 'mcv' || UNITS[u.type]?.isMcv) mcvCount[u.team]++;
       else if (u.type !== 'harvester' && u.type !== 'salvager' && !u.isSalvager) combatUnits[u.team]++;
     }
+    return {
+      essentialCount,
+      allBuildingsCount,
+      coreProdCount,
+      totalUnits,
+      mcvCount,
+      yardCount,
+      combatUnits,
+      capable,
+    };
+  }
+
+  _isTeamOutOfAssets(
+    teamIndex: number,
+    essentialCount: Int32Array,
+    mcvCount: Int32Array,
+    totalUnits: Int32Array,
+    combatUnits: Int32Array
+  ): boolean {
+    return (
+      essentialCount[teamIndex] === 0 &&
+      mcvCount[teamIndex] === 0 &&
+      (totalUnits[teamIndex] === 0 || combatUnits[teamIndex] === 0 || (this.stats[teamIndex]?.buildingsBuilt || 0) > 0)
+    );
+  }
+
+  _resolveTeamVictoryOutcome(winTeamObj: SimTeamState | null, reason: string, teamCount: number, lt: number): void {
+    this.gameOver = true;
+    this.victoryReason = reason;
+    if (!winTeamObj) {
+      this.winningTeam = -1;
+      this.winningAlliance = -1;
+      this.winner = -1;
+      return;
+    }
+    this.winningTeam = winTeamObj.id;
+    this.winningAlliance = winTeamObj.allianceTeam ?? winTeamObj.id + 1;
+    this.winner =
+      lt >= 0 && this.isAllyTeam(lt, winTeamObj.id) ? lt : teamCount === 2 ? winTeamObj.id : this.winningAlliance;
+  }
+
+  _forEachTeamDefeatCheck(
+    teamCount: number,
+    checkDefeat: (t: number, ts: SimTeamState, wasDefeated: boolean) => void
+  ): void {
+    for (let t = 0; t < teamCount; t++) {
+      const ts = this.teams[t];
+      if (!ts) continue;
+      const wasDefeated = Boolean(ts.defeated);
+      if (ts.surrendered) {
+        ts.defeated = true;
+      } else {
+        checkDefeat(t, ts, wasDefeated);
+      }
+      if (ts.defeated && !wasDefeated) {
+        this._scuttleDefeatedTeam(t);
+      }
+    }
+  }
+
+  _checkVictory(): void {
+    if (this.gameOver) return;
+    if (this.gameMode === 'siege_protocol') {
+      this._checkSiegeProtocolVictory();
+      return;
+    }
+    if (this.gameMode === 'monolith_siege') {
+      this._checkMonolithSiegeVictory();
+      return;
+    }
+    if (this.gameMode === 'tactical_gauntlet') {
+      this._checkTacticalGauntletVictory();
+      return;
+    }
+    const teamCount = this.teams.length;
+    const { essentialCount, coreProdCount, totalUnits, mcvCount, yardCount, combatUnits, capable } =
+      this._tallyVictoryAssets(teamCount);
 
     for (let t = 0; t < teamCount; t++) {
       if (this.teams[t] && !this.teams[t].defeated) {
@@ -2822,23 +2766,14 @@ export class Simulation {
     const suddenDeathMcv = this.gameMode === 'nomadic_mcv' && Boolean(this.nomadic?.isSuddenDeathMcvEnabled());
     let anyNewSuddenDeath = false;
 
-    for (let t = 0; t < teamCount; t++) {
-      const ts = this.teams[t];
-      if (!ts) continue;
-      const wasDefeated = Boolean(ts.defeated);
-      if (ts.surrendered) {
-        ts.defeated = true;
-      } else if (suddenDeathMcv && yardCount[t] === 0 && mcvCount[t] === 0) {
+    this._forEachTeamDefeatCheck(teamCount, (t, ts, wasDefeated) => {
+      if (suddenDeathMcv && yardCount[t] === 0 && mcvCount[t] === 0) {
         ts.defeated = true;
         if (!wasDefeated) {
           anyNewSuddenDeath = true;
           this.nomadic?.markTeamSuddenDeathEliminated?.(t);
         }
-      } else if (
-        essentialCount[t] === 0 &&
-        mcvCount[t] === 0 &&
-        (totalUnits[t] === 0 || combatUnits[t] === 0 || (this.stats[t]?.buildingsBuilt || 0) > 0)
-      ) {
+      } else if (this._isTeamOutOfAssets(t, essentialCount, mcvCount, totalUnits, combatUnits)) {
         ts.defeated = true;
       } else if (
         coreProdCount[t] === 0 &&
@@ -2855,10 +2790,7 @@ export class Simulation {
         }
         if (enemyCapable) ts.defeated = true;
       }
-      if (ts.defeated && !wasDefeated) {
-        this._scuttleDefeatedTeam(t);
-      }
-    }
+    });
 
     const lt = this.localTeam ?? 0;
     let humanCount = 0;
@@ -2941,34 +2873,13 @@ export class Simulation {
   _checkSiegeProtocolVictory(): void {
     if (this.gameOver) return;
     const teamCount = this.teams.length;
-    const essentialCount = new Int32Array(teamCount);
-    const allBuildingsCount = new Int32Array(teamCount);
-    const mcvCount = new Int32Array(teamCount);
-
-    for (let i = 0; i < this.buildings.length; i++) {
-      const b = this.buildings[i];
-      if (!b || b.hp <= 0 || b.team < 0 || b.team >= teamCount) continue;
-      allBuildingsCount[b.team]++;
-      const def = BUILDINGS[b.type];
-      if (!def || def.nonEssentialForVictory) continue;
-      essentialCount[b.team]++;
-    }
-    for (let i = 0; i < this.units.length; i++) {
-      const u = this.units[i];
-      if (!u || u.hp <= 0 || u.team < 0 || u.team >= teamCount) continue;
-      if (u.type === 'mcv' || UNITS[u.type]?.isMcv) mcvCount[u.team]++;
-    }
+    const { essentialCount, allBuildingsCount, mcvCount } = this._tallyVictoryAssets(teamCount);
 
     const cfg = this.siegeConfig || normalizeSiegeConfig(null);
     const defeatRule = cfg.defeatRule;
 
-    for (let t = 0; t < teamCount; t++) {
-      const ts = this.teams[t];
-      if (!ts) continue;
-      const wasDefeated = Boolean(ts.defeated);
-      if (ts.surrendered) {
-        ts.defeated = true;
-      } else if (ts.isWaveDirector) {
+    this._forEachTeamDefeatCheck(teamCount, (t, ts) => {
+      if (ts.isWaveDirector) {
         // Wave Director never auto-defeats for 0 buildings or 0 units during wave lulls.
       } else if (defeatRule === 'all_buildings') {
         if (allBuildingsCount[t] === 0 && mcvCount[t] === 0) {
@@ -2977,10 +2888,7 @@ export class Simulation {
       } else if (essentialCount[t] === 0 && mcvCount[t] === 0) {
         ts.defeated = true;
       }
-      if (ts.defeated && !wasDefeated) {
-        this._scuttleDefeatedTeam(t);
-      }
-    }
+    });
 
     const lt = this.localTeam ?? 0;
     let defenderCount = 0;
@@ -3041,59 +2949,29 @@ export class Simulation {
         (lt >= 0 && this.teams[lt] && !this.teams[lt].isWaveDirector && !this.teams[lt].defeated
           ? this.teams[lt]
           : firstAliveDefender);
-      this.gameOver = true;
-      this.victoryReason = wonderWinnerTeam !== null ? 'wonder_ascendance' : 'siege_holdout';
-      this.winningTeam = winTeamObj.id;
-      this.winningAlliance = winTeamObj.allianceTeam ?? winTeamObj.id + 1;
-      this.winner =
-        lt >= 0 && this.isAllyTeam(lt, winTeamObj.id) ? lt : teamCount === 2 ? winTeamObj.id : this.winningAlliance;
+      this._resolveTeamVictoryOutcome(
+        winTeamObj,
+        wonderWinnerTeam !== null ? 'wonder_ascendance' : 'siege_holdout',
+        teamCount,
+        lt
+      );
     }
   }
 
   _checkMonolithSiegeVictory(): void {
     if (this.gameOver) return;
     const teamCount = this.teams.length;
-    const essentialCount = new Int32Array(teamCount);
-    const totalUnits = new Int32Array(teamCount);
-    const mcvCount = new Int32Array(teamCount);
-    const combatUnits = new Int32Array(teamCount);
+    const { essentialCount, totalUnits, mcvCount, combatUnits } = this._tallyVictoryAssets(teamCount);
 
-    for (let i = 0; i < this.buildings.length; i++) {
-      const b = this.buildings[i];
-      if (!b || b.hp <= 0 || b.team < 0 || b.team >= teamCount) continue;
-      const def = BUILDINGS[b.type];
-      if (!def || def.nonEssentialForVictory) continue;
-      essentialCount[b.team]++;
-    }
-    for (let i = 0; i < this.units.length; i++) {
-      const u = this.units[i];
-      if (!u || u.hp <= 0 || u.team < 0 || u.team >= teamCount) continue;
-      totalUnits[u.team]++;
-      if (u.type === 'mcv' || UNITS[u.type]?.isMcv) mcvCount[u.team]++;
-      else if (u.type !== 'harvester' && u.type !== 'salvager' && !u.isSalvager) combatUnits[u.team]++;
-    }
-
-    for (let t = 0; t < teamCount; t++) {
-      const ts = this.teams[t];
-      if (!ts) continue;
-      const wasDefeated = Boolean(ts.defeated);
-      if (ts.surrendered) {
-        ts.defeated = true;
-      } else if (ts.siegeRole === 'defender') {
+    this._forEachTeamDefeatCheck(teamCount, (t, ts) => {
+      if (ts.siegeRole === 'defender') {
         if (essentialCount[t] === 0 && mcvCount[t] === 0) {
           ts.defeated = true;
         }
-      } else if (
-        essentialCount[t] === 0 &&
-        mcvCount[t] === 0 &&
-        (totalUnits[t] === 0 || combatUnits[t] === 0 || (this.stats[t]?.buildingsBuilt || 0) > 0)
-      ) {
+      } else if (this._isTeamOutOfAssets(t, essentialCount, mcvCount, totalUnits, combatUnits)) {
         ts.defeated = true;
       }
-      if (ts.defeated && !wasDefeated) {
-        this._scuttleDefeatedTeam(t);
-      }
-    }
+    });
 
     const lt = this.localTeam ?? 0;
     let defenderCount = 0;
@@ -3118,18 +2996,7 @@ export class Simulation {
     }
 
     const resolveOutcome = (winTeamObj: SimTeamState | null, reason: string): void => {
-      this.gameOver = true;
-      this.victoryReason = reason;
-      if (!winTeamObj) {
-        this.winningTeam = -1;
-        this.winningAlliance = -1;
-        this.winner = -1;
-        return;
-      }
-      this.winningTeam = winTeamObj.id;
-      this.winningAlliance = winTeamObj.allianceTeam ?? winTeamObj.id + 1;
-      this.winner =
-        lt >= 0 && this.isAllyTeam(lt, winTeamObj.id) ? lt : teamCount === 2 ? winTeamObj.id : this.winningAlliance;
+      this._resolveTeamVictoryOutcome(winTeamObj, reason, teamCount, lt);
     };
 
     // 1. All Defenders defeated -> Attacker victory (Citadel falls)

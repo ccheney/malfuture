@@ -9,6 +9,8 @@
  *   4. `prefersReducedMotion`, `shouldPlayMatchIntro`, `resolveMatchCameraPose`, and `MatchIntroSession`
  */
 
+import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
+
 export type MatchIntroMode = 'always' | 'first_visit' | 'never';
 
 export const MATCH_INTRO_MODES: readonly MatchIntroMode[] = Object.freeze(['always', 'first_visit', 'never'] as const);
@@ -81,20 +83,10 @@ export interface MatchIntroSkipResult {
   shouldNotifyReady: boolean;
 }
 
-const memoryFallbackStore = new Map<string, string>();
-
-const memoryFallbackStorage: IntroStorageLike = {
-  getItem: (key: string) => (memoryFallbackStore.has(key) ? (memoryFallbackStore.get(key) ?? null) : null),
-  setItem: (key: string, value: string) => {
-    memoryFallbackStore.set(key, String(value));
-  },
-  removeItem: (key: string) => {
-    memoryFallbackStore.delete(key);
-  },
-};
+const introMemory = createMemoryStorage();
 
 export function clearIntroSettingsMemoryFallback(): void {
-  memoryFallbackStore.clear();
+  introMemory.clear();
 }
 
 export function normalizeMatchIntroMode(raw: unknown): MatchIntroMode {
@@ -133,23 +125,7 @@ export function createDefaultIntroSettings(): IntroSettingsState {
 }
 
 function resolveStorage(explicitStorage?: IntroStorageLike | null): IntroStorageLike {
-  if (explicitStorage) return explicitStorage;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage;
-    }
-  } catch {
-    // Accessing window.localStorage can throw SecurityError in restricted frames
-  }
-  try {
-    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    if (desc && 'value' in desc && desc.value) {
-      return desc.value as IntroStorageLike;
-    }
-  } catch {
-    // Fall through to in-memory fallback
-  }
-  return memoryFallbackStorage;
+  return resolveLocalStorage(explicitStorage, introMemory.storage);
 }
 
 export function loadIntroSettings(storage?: IntroStorageLike | null): IntroSettingsState {
@@ -192,7 +168,7 @@ export function saveIntroSettings(
   } catch {
     // Fallback to in-memory store if storage quota / private mode rejects writes
     try {
-      memoryFallbackStorage.setItem(INTRO_SETTINGS_STORAGE_KEY, serialized);
+      introMemory.storage.setItem(INTRO_SETTINGS_STORAGE_KEY, serialized);
     } catch {
       // No-op
     }

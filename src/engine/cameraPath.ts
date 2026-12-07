@@ -205,18 +205,47 @@ export function sampleCameraPath(path: CameraPath, elapsedSec: number): CameraPa
   };
 }
 
+export interface CameraFocusTarget {
+  targetX: number;
+  goalTargetX: number;
+  targetZ: number;
+  goalTargetZ: number;
+  height: number;
+  goalHeight: number;
+}
+
+/**
+ * Snap both current and goal focus position & height on a camera-like target.
+ */
+export function snapCameraFocus(camera: CameraFocusTarget, x: number, z: number, height: number): void {
+  camera.targetX = x;
+  camera.goalTargetX = x;
+  camera.targetZ = z;
+  camera.goalTargetZ = z;
+  camera.height = height;
+  camera.goalHeight = height;
+}
+
 /**
  * Apply a sampled camera path pose onto an `RTSCamera` while keeping the fixed 48° pitch.
  */
 export function applyCameraPathPose(camera: RTSCamera, pose: CameraPose): void {
   camera.pitch = CAMERA_PATH_FIXED_PITCH_DEG * DEG2RAD;
-  camera.targetX = pose.x;
-  camera.goalTargetX = pose.x;
-  camera.targetZ = pose.z;
-  camera.goalTargetZ = pose.z;
-  camera.height = pose.height;
-  camera.goalHeight = pose.height;
+  snapCameraFocus(camera, pose.x, pose.z, pose.height);
   camera.updateMatrices();
+}
+
+function forEachBasePlaceWorld(
+  places: ReadonlyArray<Place>,
+  tileSize: number,
+  visitor: (place: Place, px: number, pz: number) => void
+): void {
+  for (let i = 0; i < places.length; i++) {
+    const p = places[i];
+    if (p.kind !== 'base') continue;
+    const [px, pz] = tileToWorld(p.tx, p.tz, tileSize);
+    visitor(p, px, pz);
+  }
 }
 
 function findPlayerBasePlace(
@@ -227,16 +256,13 @@ function findPlayerBasePlace(
 ): Place | null {
   let bestBase: Place | null = null;
   let bestBaseD2 = Infinity;
-  for (let i = 0; i < places.length; i++) {
-    const p = places[i];
-    if (p.kind !== 'base') continue;
-    const [px, pz] = tileToWorld(p.tx, p.tz, tileSize);
+  forEachBasePlaceWorld(places, tileSize, (p, px, pz) => {
     const d2 = (px - spawnWorldX) ** 2 + (pz - spawnWorldZ) ** 2;
     if (d2 < bestBaseD2) {
       bestBaseD2 = d2;
       bestBase = p;
     }
-  }
+  });
   return bestBase;
 }
 
@@ -535,24 +561,27 @@ export function buildGlideTimeWarp(
  * every rival start and 12 nearer the player than any of them, never a rule kit or hazard. Hero and major sites win
  * ties; a site inside the Yard footprint is penalised (#104).
  */
+export interface IntroSceneSiteLike {
+  id?: string;
+  name?: string;
+  x?: number;
+  z?: number;
+  tx?: number;
+  tz?: number;
+  tier?: string;
+  rule?: unknown;
+  hazardKind?: string;
+}
+
+export interface IntroMapLike {
+  size?: number;
+  spawns?: Array<{ tx: number; tz: number }>;
+  worldGraph?: import('../game/types.js').WorldGraph;
+  sceneSites?: IntroSceneSiteLike[];
+}
+
 export function findNearestDecorationLandmark(
-  mapData:
-    | {
-        size?: number;
-        sceneSites?: Array<{
-          id?: string;
-          name?: string;
-          x?: number;
-          z?: number;
-          tx?: number;
-          tz?: number;
-          tier?: string;
-          rule?: unknown;
-          hazardKind?: string;
-        }>;
-      }
-    | null
-    | undefined,
+  mapData: IntroMapLike | null | undefined,
   spawnX: number,
   spawnZ: number,
   enemySpawns: ReadonlyArray<{ x: number; z: number }>
@@ -641,14 +670,11 @@ export function buildMatchIntroPath(
   // Collect enemy base locations so every intermediate keyframe stays strictly on the player's side
   const enemyPoints: Array<{ x: number; z: number }> = [];
   const enemyMinSep = 16 * tileSize;
-  for (let i = 0; i < places.length; i++) {
-    const p = places[i];
-    if (p.kind !== 'base') continue;
-    const [px, pz] = tileToWorld(p.tx, p.tz, tileSize);
+  forEachBasePlaceWorld(places, tileSize, (_p, px, pz) => {
     if (Math.hypot(px - spawnWorld.x, pz - spawnWorld.z) > enemyMinSep) {
       enemyPoints.push({ x: px, z: pz });
     }
-  }
+  });
   if (Array.isArray(options.enemySpawns)) {
     for (let i = 0; i < options.enemySpawns.length; i++) {
       const ep = resolveWorldPoint(options.enemySpawns[i], tileSize, NaN, NaN);

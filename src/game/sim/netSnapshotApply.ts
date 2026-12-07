@@ -427,6 +427,22 @@ export const netSnapshotApplyMethods = {
               this.pushAlertPing('unit_attack', u.x, u.z, 'UNIT UNDER ATTACK', 'unit_under_attack');
             }
           }
+        } else {
+          u = this.spawnUnit(team, type, x, z, yaw) ?? undefined;
+          if (u) {
+            u.id = id;
+            u.x = x;
+            u.y = y;
+            u.z = z;
+            u.prevX = x;
+            u.prevZ = z;
+            u.yaw = yaw;
+            u.prevYaw = yaw;
+            u.turretYaw = turretYaw;
+            existingById.set(id, u);
+          }
+        }
+        if (u) {
           u.hp = hp;
           u.maxHp = maxHp;
           u.state = state;
@@ -465,58 +481,6 @@ export const netSnapshotApplyMethods = {
           u._netZ = z;
           u._netYaw = yaw;
           u._netTurretYaw = turretYaw;
-        } else {
-          u = this.spawnUnit(team, type, x, z, yaw) ?? undefined;
-          if (u) {
-            u.id = id;
-            u.x = x;
-            u.y = y;
-            u.z = z;
-            u.prevX = x;
-            u.prevZ = z;
-            u.yaw = yaw;
-            u.prevYaw = yaw;
-            u.turretYaw = turretYaw;
-            u.hp = hp;
-            u.maxHp = maxHp;
-            u.state = state;
-            u.cargo = cargo;
-            u.kills = kills;
-            u.vetRank = vetRank;
-            u.empTimer = empTimer;
-            u.selfRepairActive = selfRepairActive;
-            u.waypoints = waypoints;
-            if (droneReserve !== undefined) u.droneReserve = droneReserve;
-            if (droneMax !== undefined) u.droneMax = droneMax;
-            if (selfRepairDrones !== undefined) u.selfRepairDrones = selfRepairDrones;
-            if (selfRepairDronesMax !== undefined) u.selfRepairDronesMax = selfRepairDronesMax;
-            if (row.length > 21) {
-              u.overshield = overshield;
-              u.overshieldTimer = overshieldTimer;
-              u.towingTargetId = towingTargetId;
-              u.towingTargetKind = towingTargetKind;
-            }
-            if (unitYardTier !== undefined) {
-              u.yardTier = unitYardTier;
-            }
-            if (stance !== undefined) u.stance = stance;
-            if (moveGoal !== undefined) u.moveGoal = moveGoal;
-            if (attackTargetId !== undefined) u.attackTargetId = attackTargetId;
-            if (engagedTargetId !== undefined) u._engagedTargetId = engagedTargetId;
-            if (pathBlockedCode !== undefined) {
-              u.pathBlocked = pathBlockedCode > 0;
-              u.pathBlockedReason = pathBlockedCode === 2 ? 'no_path' : pathBlockedCode === 1 ? 'blocked' : undefined;
-            }
-            if (lastArrivedTick !== undefined && lastArrivedTick >= 0) {
-              u._lastArrivedTick = lastArrivedTick;
-            }
-            u._netX = x;
-            u._netY = y;
-            u._netZ = z;
-            u._netYaw = yaw;
-            u._netTurretYaw = turretYaw;
-            existingById.set(id, u);
-          }
         }
       }
 

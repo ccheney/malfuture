@@ -26,6 +26,7 @@ import type {
   TeamState,
   UnitState,
 } from './types.js';
+import { emitWorldPopup, getGroundY, isTeamAlly } from './worldSystemHelpers.js';
 
 export interface StrategyAdjacencyResult {
   powerBonus: number;
@@ -613,14 +614,6 @@ interface SpatialBoundsLike {
   z: number;
 }
 
-function getGroundY(sim: StrategySimLike | null | undefined, x: number, z: number): number {
-  if (typeof sim?.map?.getHeightAtWorld === 'function') {
-    const y = sim.map.getHeightAtWorld(x, z);
-    return Number.isFinite(y) ? y : 0;
-  }
-  return 0;
-}
-
 function getBuildingGapTiles(a: SpatialBoundsLike, b: SpatialBoundsLike): number {
   if (
     a.tx !== undefined &&
@@ -842,24 +835,11 @@ export class StrategySystem {
     if (entry) {
       return entry.stance === 'ally';
     }
-    if (typeof this.sim?.isAllyTeam === 'function') {
-      return this.sim.isAllyTeam(teamA, teamB);
-    }
-    return teamA === teamB;
+    return isTeamAlly(this.sim, teamA, teamB);
   }
 
   _emitPopup(text: string, x: number, z: number, team = 0, color = '#7ef0ff'): void {
-    if (!Array.isArray(this.sim?.popups)) return;
-    this.sim.popups.push({
-      text,
-      x,
-      y: getGroundY(this.sim, x, z) + 2.8,
-      z,
-      team,
-      color,
-      life: 1.8,
-      maxLife: 1.8,
-    });
+    emitWorldPopup(this.sim, text, x, z, team, color);
   }
 
   _emitAudio(kind: string, data: Record<string, unknown> = {}): void {
@@ -1895,18 +1875,19 @@ export class StrategySystem {
   // -------------------------------------------------------------------------
   // 9. Compound Lockdowns & Factory Sabotage
   // -------------------------------------------------------------------------
+  private _resolveBuilding(buildingId: number | StrategyBuildingLike): StrategyBuildingLike | undefined {
+    if (typeof buildingId === 'object') return buildingId;
+    const bMap = this.sim?.buildingById as Map<number, StrategyBuildingLike> | undefined;
+    if (bMap) return bMap.get(buildingId);
+    const buildings = this.sim?.buildings || [];
+    return buildings.find((item) => item && item.id === buildingId);
+  }
+
   triggerLockdown(
     team: number,
     buildingId: number | StrategyBuildingLike
   ): false | { ok: true; buildingId: number; timer: number; armorDR: number } {
-    const buildings = this.sim?.buildings || [];
-    const bMap = this.sim?.buildingById as Map<number, StrategyBuildingLike> | undefined;
-    const b =
-      typeof buildingId === 'object'
-        ? buildingId
-        : bMap
-          ? bMap.get(buildingId)
-          : buildings.find((item) => item && item.id === buildingId);
+    const b = this._resolveBuilding(buildingId);
     if (!b || b.hp <= 0 || b.team !== team || (b.buildProgress ?? 1.0) < 1.0) return false;
 
     const existing = this.lockdowns[b.id];
@@ -2009,14 +1990,7 @@ export class StrategySystem {
     team: number,
     buildingId: number | StrategyBuildingLike
   ): false | { ok: true; buildingId: number; stage: number; ascendanceActive: boolean } {
-    const buildings = this.sim?.buildings || [];
-    const bMap = this.sim?.buildingById as Map<number, StrategyBuildingLike> | undefined;
-    const b =
-      typeof buildingId === 'object'
-        ? buildingId
-        : bMap
-          ? bMap.get(buildingId)
-          : buildings.find((item) => item && item.id === buildingId);
+    const b = this._resolveBuilding(buildingId);
     if (!b || b.type !== 'wonder' || b.hp <= 0 || b.team !== team) return false;
     if ((b.buildProgress ?? 1.0) < 1.0) return false;
 

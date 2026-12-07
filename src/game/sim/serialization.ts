@@ -17,27 +17,18 @@ import {
   normalizeSiegeConfig,
 } from '../config.js';
 import { FogOfWar } from '../fogOfWar.js';
-import {
-  MAPGEN_VERSION,
-  type GameModeId,
-  type GauntletConfig,
-  type MonolithSiegeConfig,
-  type NomadicConfig,
-  type SiegeConfig,
-  type SiegeRole,
-  type SuperweaponRaceConfig,
-} from '../types.js';
+import { MAPGEN_VERSION, type MatchModeAndSystemFields, type SiegeRole } from '../types.js';
 import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
 import { NomadicSystem } from '../nomadicSystem.js';
 import { SuperweaponModeSystem } from '../superweaponMode.js';
 import { TacticalGauntletSystem } from '../tacticalGauntletSystem.js';
 import { versionMismatchError } from '../versionRefusal.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
-import { AIController } from '../ai.js';
 import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
+import { decodeBase64 } from '../storageManager.js';
+import { createAiControllersForSim, insertPropIntoHash, packModeConfigFields } from './simHelpers.js';
 import type {
-  SimAIController,
   SimActiveSwarm,
   SimBuildingState,
   SimOrbitalSat,
@@ -55,7 +46,6 @@ import type {
 import { createTeamState } from './economy.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.js';
-import { PROP_HASH_CELL, propBucketKey } from './propsAndCraters.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 
 interface SavedTeamState {
@@ -270,7 +260,7 @@ export function validateSavedMatchPayload(rawSaved: unknown, expectedMapgen: num
   validateSavedSnapshot(saved.sim, expectedMapgen);
 }
 
-interface SavedSnapshot {
+interface SavedSnapshot extends MatchModeAndSystemFields {
   v?: number;
   mapgenVersion?: number;
   rngState?: number;
@@ -316,27 +306,8 @@ interface SavedSnapshot {
     maxLife: number;
   }>;
   mutators?: Record<string, unknown> | null;
-  gameMode?: GameModeId;
-  siegeConfig?: SiegeConfig | null;
-  monolithSiegeConfig?: MonolithSiegeConfig | null;
-  monolithSiege?: Record<string, unknown> | null;
-  nomadicConfig?: NomadicConfig | null;
-  nomadic?: Record<string, unknown> | null;
-  superweaponConfig?: SuperweaponRaceConfig | null;
-  doomsday?: Record<string, unknown> | null;
-  gauntletConfig?: GauntletConfig | null;
-  tacticalGauntlet?: Record<string, unknown> | null;
-  victoryReason?: string | null;
-  relics?: Record<string, unknown> | null;
-  caches?: Record<string, unknown> | null;
-  worldMechanics?: Record<string, unknown> | null;
   /** Per-team last-seen state of rule objects under fog (#61); absent in older saves. */
   fogMemory?: FogMemorySnapshot;
-  disasters?: Record<string, unknown> | null;
-  sleepers?: Record<string, unknown> | null;
-  hazards?: Record<string, unknown> | null;
-  strategy?: Record<string, unknown> | null;
-  waveSurvival?: Record<string, unknown> | null;
 }
 
 /**
@@ -806,16 +777,7 @@ export const serializationMethods = {
       this._propHash.clear();
       for (let i = 0; i < this.destructibleProps.length; i++) {
         const p = this.destructibleProps[i];
-        if (!p) continue;
-        const hx = Math.floor(p.x / PROP_HASH_CELL);
-        const hz = Math.floor(p.z / PROP_HASH_CELL);
-        const key = propBucketKey(hx, hz);
-        let bucket = this._propHash.get(key);
-        if (!bucket) {
-          bucket = [];
-          this._propHash.set(key, bucket);
-        }
-        bucket.push(p);
+        if (p) insertPropIntoHash(this._propHash, p);
       }
     }
 
@@ -1118,18 +1080,11 @@ export const serializationMethods = {
       explored,
       teamFogsExplored,
       reconZones: this.reconZones.map((rz) => ({ ...rz })),
-      mutators: this.mutators ? { ...this.mutators } : null,
-      gameMode: this.gameMode || 'skirmish',
-      siegeConfig: this.siegeConfig ? { ...this.siegeConfig } : null,
-      monolithSiegeConfig: this.monolithSiegeConfig ? { ...this.monolithSiegeConfig } : null,
+      ...packModeConfigFields(this),
       monolithSiege: this.monolithSiege?.serialize?.() || null,
-      nomadicConfig: this.nomadicConfig ? { ...this.nomadicConfig } : null,
       nomadic: this.nomadic?.serialize?.() || null,
-      superweaponConfig: this.superweaponConfig ? { ...this.superweaponConfig } : null,
       doomsday: this.doomsday?.serialize?.() || null,
-      gauntletConfig: this.gauntletConfig ? normalizeGauntletConfig(this.gauntletConfig) : null,
       tacticalGauntlet: this.tacticalGauntlet?.serialize?.() || null,
-      victoryReason: this.victoryReason || null,
       relics: this.relics?.serialize?.() || null,
       caches: this.caches?.serialize?.() || null,
       worldMechanics: this.worldMechanics?.serialize?.() || null,
@@ -1147,24 +1102,18 @@ export const serializationMethods = {
     validateSavedSnapshot(rawSnap, this.map?.mapgenVersion ?? MAPGEN_VERSION);
     const snap = rawSnap as SavedSnapshot;
 
-    const decodeBytes = (b64: unknown): Uint8Array | null => {
-      if (typeof b64 !== 'string' || b64.length === 0) return null;
-      if (typeof Buffer !== 'undefined') {
-        const buf = Buffer.from(b64, 'base64');
-        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-      }
-      const bin = atob(b64);
-      const out = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-      return out;
-    };
+    const decodeBytes = (b64: unknown): Uint8Array | null =>
+      typeof b64 === 'string' && b64.length > 0 ? decodeBase64(b64) : null;
 
-    if (typeof snap.rngState === 'number' && Number.isFinite(snap.rngState) && this.rng) {
-      this.rng.state = snap.rngState;
-    }
-    if (typeof snap.ambientRngState === 'number' && Number.isFinite(snap.ambientRngState) && this._ambientRng) {
-      this._ambientRng.state = snap.ambientRngState;
-    }
+    const applySavedRngStates = (): void => {
+      if (typeof snap.rngState === 'number' && Number.isFinite(snap.rngState) && this.rng) {
+        this.rng.state = snap.rngState;
+      }
+      if (typeof snap.ambientRngState === 'number' && Number.isFinite(snap.ambientRngState) && this._ambientRng) {
+        this._ambientRng.state = snap.ambientRngState;
+      }
+    };
+    applySavedRngStates();
     this.time = snap.time !== undefined && Number.isFinite(snap.time) ? snap.time : 0;
     this.tick = snap.tick !== undefined && Number.isFinite(snap.tick) ? snap.tick : 0;
     this.winner = snap.winner ?? null;
@@ -1699,19 +1648,10 @@ export const serializationMethods = {
 
     // 11. Rebuild AI controllers if active, economy, influence, spatial hash & terrain dirty flags
     if (this.aiControllers && this.aiControllers.length > 0) {
-      this.aiControllers = [];
-      for (let i = 0; i < this.teams.length; i++) {
-        if (
-          !this.teams[i].isHuman &&
-          this.teams[i].isAI !== false &&
-          !this.teams[i].isWaveDirector &&
-          !(this.gameMode === 'tactical_gauntlet' && !this.teams[i].isHuman)
-        ) {
-          this.aiControllers.push(
-            new AIController(this, i, { difficulty: this.teams[i].difficulty }) as unknown as SimAIController
-          );
-        }
-      }
+      this.aiControllers = createAiControllersForSim(
+        this,
+        (i) => this.gameMode === 'tactical_gauntlet' && !this.teams[i].isHuman
+      );
       this.ai = this.aiControllers[0] || null;
     }
 
@@ -1814,12 +1754,7 @@ export const serializationMethods = {
     this._checkVictory();
     // Re-apply saved RNG states after entity/prop/system restoration so spawnUnit() calls
     // during reconstruction do not shift deterministic simulation RNG streams.
-    if (typeof snap.rngState === 'number' && Number.isFinite(snap.rngState) && this.rng) {
-      this.rng.state = snap.rngState;
-    }
-    if (typeof snap.ambientRngState === 'number' && Number.isFinite(snap.ambientRngState) && this._ambientRng) {
-      this._ambientRng.state = snap.ambientRngState;
-    }
+    applySavedRngStates();
     return true;
   },
 };

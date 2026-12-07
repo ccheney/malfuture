@@ -17,237 +17,52 @@
  *   node tools/capture-review-screenshots.mjs --out /tmp/out --maps rustbasin,blackout_megaplex
  */
 
-import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, '..');
+import {
+  ROOT,
+  cleanupSessionResources,
+  findChromeBinary,
+  getFreePort,
+  launchChromeCdp,
+  parseCliArgs,
+  runToolMain,
+  startViteDevServer,
+} from './cdp-browser.mjs';
 
 function parseArgs(argv) {
-  const opts = {
-    out: path.resolve(ROOT, '.review-screenshots'),
-    maps: null,
-    seed: undefined,
-    tod: 0.85,
-    width: 1280,
-    height: 720,
-    hud: false,
-    url: null,
-    port: 0,
-    chrome: null,
-    help: false,
-  };
-
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    const next = () => {
-      if (i + 1 >= argv.length) throw new Error(`Missing value for ${arg}`);
-      return argv[++i];
-    };
-    if (arg === '--help' || arg === '-h') opts.help = true;
-    else if (arg === '--out' || arg === '-o') opts.out = path.resolve(next());
-    else if (arg === '--maps' || arg === '-m') opts.maps = next().split(',').map((s) => s.trim()).filter(Boolean);
-    else if (arg === '--seed') opts.seed = Number(next());
-    else if (arg === '--tod') opts.tod = Number(next());
-    else if (arg === '--width') opts.width = Math.max(980, Number(next()) || 1280);
-    else if (arg === '--height') opts.height = Math.max(560, Number(next()) || 720);
-    else if (arg === '--hud') opts.hud = true;
-    else if (arg === '--url') opts.url = next().replace(/\/+$/, '');
-    else if (arg === '--port') opts.port = Number(next()) || 0;
-    else if (arg === '--chrome') opts.chrome = next();
-    else throw new Error(`Unknown argument: ${arg}`);
-  }
-  return opts;
-}
-
-function findChromeBinary(explicitPath) {
-  const candidates = [
-    explicitPath,
-    process.env.CHROME_BIN,
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium',
-    '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-  ].filter(Boolean);
-
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
-async function getFreePort() {
-  return await new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      const port = typeof addr === 'object' && addr ? addr.port : 0;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-async function startViteDevServer(port) {
-  const viteBin = path.resolve(ROOT, 'node_modules/vite/bin/vite.js');
-  const proc = spawn(process.execPath, [viteBin, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
-    cwd: ROOT,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  let logs = '';
-  proc.stdout.on('data', (d) => {
-    logs += d.toString();
-  });
-  proc.stderr.on('data', (d) => {
-    logs += d.toString();
-  });
-
-  const url = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 25000;
-  while (Date.now() < deadline) {
-    if (proc.exitCode !== null) {
-      throw new Error(`Vite dev server exited early (${proc.exitCode}):\n${logs}`);
+  return parseCliArgs(
+    argv,
+    {
+      out: path.resolve(ROOT, '.review-screenshots'),
+      maps: null,
+      seed: undefined,
+      tod: 0.85,
+      width: 1280,
+      height: 720,
+      hud: false,
+      url: null,
+      port: 0,
+      chrome: null,
+      help: false,
+    },
+    (arg, next, opts) => {
+      if (arg === '--out' || arg === '-o') opts.out = path.resolve(next());
+      else if (arg === '--maps' || arg === '-m')
+        opts.maps = next()
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+      else if (arg === '--seed') opts.seed = Number(next());
+      else if (arg === '--tod') opts.tod = Number(next());
+      else if (arg === '--width') opts.width = Math.max(980, Number(next()) || 1280);
+      else if (arg === '--height') opts.height = Math.max(560, Number(next()) || 720);
+      else if (arg === '--hud') opts.hud = true;
+      else if (arg === '--port') opts.port = Number(next()) || 0;
+      else return false;
+      return true;
     }
-    try {
-      const res = await fetch(url);
-      if (res.ok) return { url, proc };
-    } catch {
-      // Wait for server socket
-    }
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  proc.kill('SIGTERM');
-  throw new Error(`Timed out waiting for Vite dev server on ${url}:\n${logs}`);
-}
-
-class CdpClient {
-  constructor(ws) {
-    this.ws = ws;
-    this.nextId = 1;
-    this.pending = new Map();
-    ws.addEventListener('message', (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.id && this.pending.has(msg.id)) {
-        const { resolve, reject } = this.pending.get(msg.id);
-        this.pending.delete(msg.id);
-        if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-        else resolve(msg.result);
-      }
-    });
-    ws.addEventListener('close', () => {
-      for (const { reject } of this.pending.values()) {
-        reject(new Error('CDP WebSocket closed'));
-      }
-      this.pending.clear();
-    });
-  }
-
-  send(method, params = {}) {
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  async eval(expression) {
-    const res = await this.send('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (res.exceptionDetails) {
-      const text = res.exceptionDetails.exception?.description || res.exceptionDetails.text || 'Evaluation error';
-      throw new Error(text);
-    }
-    return res.result?.value;
-  }
-
-  close() {
-    try {
-      this.ws.close();
-    } catch {
-      // Ignore
-    }
-  }
-}
-
-async function launchChromeCdp(chromePath, width, height) {
-  const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'malfuture-review-chrome-'));
-  const proc = spawn(
-    chromePath,
-    [
-      '--headless=new',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${userDataDir}`,
-      `--window-size=${width},${height}`,
-      '--mute-audio',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-background-timer-throttling',
-      '--disable-renderer-backgrounding',
-      '--disable-backgrounding-occluded-windows',
-      'about:blank',
-    ],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
   );
-
-  let stderr = '';
-  const browserWsUrl = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Timed out launching Chrome:\n${stderr}`)), 15000);
-    proc.stderr.on('data', (chunk) => {
-      stderr += chunk.toString();
-      const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (match) {
-        clearTimeout(timer);
-        resolve(match[1]);
-      }
-    });
-    proc.on('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Chrome exited (${code}) before DevTools was ready:\n${stderr}`));
-    });
-  });
-
-  const httpBase = browserWsUrl.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/browser\/.*$/, '');
-  const targets = await fetch(`${httpBase}/json/list`).then((r) => r.json());
-  const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
-  if (!pageTarget?.webSocketDebuggerUrl) {
-    throw new Error('No debuggable Chrome page target found');
-  }
-
-  const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener('open', resolve, { once: true });
-    ws.addEventListener('error', reject, { once: true });
-  });
-
-  const cdp = new CdpClient(ws);
-  await cdp.send('Page.enable');
-  await cdp.send('Runtime.enable');
-  await cdp.send('Emulation.setDeviceMetricsOverride', {
-    width,
-    height,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
-
-  const cleanup = async () => {
-    cdp.close();
-    if (proc.exitCode === null) proc.kill('SIGKILL');
-    await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {});
-  };
-
-  return { cdp, cleanup };
 }
 
 async function waitForReviewReady(cdp) {
@@ -298,7 +113,7 @@ async function main() {
       baseUrl = viteServer.url;
     }
 
-    chromeSession = await launchChromeCdp(chromePath, opts.width, opts.height);
+    chromeSession = await launchChromeCdp(chromePath, opts.width, opts.height, 'malfuture-review-chrome-');
     const { cdp } = chromeSession;
 
     const firstMap = opts.maps?.[0] || 'rustbasin';
@@ -382,12 +197,8 @@ async function main() {
     const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
     console.log(`Captured ${totalShots} screenshots across ${targetMaps.length} maps in ${elapsedSec}s -> ${opts.out}`);
   } finally {
-    if (chromeSession) await chromeSession.cleanup();
-    if (viteServer) viteServer.proc.kill('SIGTERM');
+    await cleanupSessionResources(chromeSession, viteServer);
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+runToolMain(main);

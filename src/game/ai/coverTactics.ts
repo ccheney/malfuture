@@ -43,6 +43,25 @@ function tieBreak(a: CoverSpot, b: CoverSpot): number {
   return a.x - b.x || a.z - b.z;
 }
 
+function pickBestCoverField(
+  fields: ReadonlyArray<CoverSpot | null | undefined>,
+  scoreField: (f: CoverSpot) => number | null
+): CoverSpot | null {
+  let best: CoverSpot | null = null;
+  let bestD = Infinity;
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    if (!isUsable(f)) continue;
+    const dist = scoreField(f);
+    if (dist === null) continue;
+    if (dist < bestD || (dist === bestD && best && tieBreak(f, best) < 0)) {
+      best = f;
+      bestD = dist;
+    }
+  }
+  return best;
+}
+
 /**
  * Staging field for a defending or idle infantry group: the known field nearest home within
  * `reach`, and nearer home than `enemyAnchor` (the nearest known enemy base) when one is known.
@@ -53,20 +72,12 @@ export function pickStagingCoverField(
   enemyAnchor: { x: number; z: number } | null,
   reach = COVER_STAGING_REACH
 ): CoverSpot | null {
-  let best: CoverSpot | null = null;
-  let bestD = Infinity;
-  for (let i = 0; i < fields.length; i++) {
-    const f = fields[i];
-    if (!isUsable(f)) continue;
+  return pickBestCoverField(fields, (f) => {
     const dHome = d2(f.x, f.z, home.x, home.z);
-    if (dHome > reach) continue;
-    if (enemyAnchor && dHome >= d2(f.x, f.z, enemyAnchor.x, enemyAnchor.z)) continue;
-    if (dHome < bestD || (dHome === bestD && best && tieBreak(f, best) < 0)) {
-      best = f;
-      bestD = dHome;
-    }
-  }
-  return best;
+    if (dHome > reach) return null;
+    if (enemyAnchor && dHome >= d2(f.x, f.z, enemyAnchor.x, enemyAnchor.z)) return null;
+    return dHome;
+  });
 }
 
 /**
@@ -81,19 +92,11 @@ export function pickAttackCoverField(
   range = COVER_ATTACK_STAGING_RANGE
 ): CoverSpot | null {
   const dFromTarget = d2(from.x, from.z, target.x, target.z);
-  let best: CoverSpot | null = null;
-  let bestD = Infinity;
-  for (let i = 0; i < fields.length; i++) {
-    const f = fields[i];
-    if (!isUsable(f)) continue;
+  return pickBestCoverField(fields, (f) => {
     const dTarget = d2(f.x, f.z, target.x, target.z);
-    if (dTarget <= 10 || dTarget > range) continue;
+    if (dTarget <= 10 || dTarget > range) return null;
     const dFrom = d2(f.x, f.z, from.x, from.z);
-    if (dFrom <= 14 || dFrom >= dFromTarget) continue;
-    if (dTarget < bestD || (dTarget === bestD && best && tieBreak(f, best) < 0)) {
-      best = f;
-      bestD = dTarget;
-    }
-  }
-  return best;
+    if (dFrom <= 14 || dFrom >= dFromTarget) return null;
+    return dTarget;
+  });
 }

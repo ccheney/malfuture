@@ -4,7 +4,16 @@
  */
 
 import { clamp, lerp, smoothstep } from '../../engine/math.js';
-import { BIOME, fbm2D, distToSegment, paintDisk, computeRegularSpawns, type LegacyMapContext } from './constants.js';
+import { BIOME, fbm2D, distToSegment, computeRegularSpawns, type LegacyMapContext } from './constants.js';
+import {
+  createSixPlayerSplitSpawns,
+  forEachNoiseTile,
+  paintDiskZone,
+  paintFlatNoiseTerrain,
+  pushCardinalAndDiagSalvageNodes,
+  pushQuadAndCardinalSeepNodes,
+  resolveStandardSpawns,
+} from './presetHelpers.js';
 import { paintAsphaltPolyline, paintRingRoad, paintSpawnSpokesAndRing } from './roadsAndUrban.js';
 import { paintCliffMesa, paintSeepStream } from './terrainSculpting.js';
 
@@ -32,49 +41,37 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
     ctx.baseHeight = 0.65;
     ctx.preserveRoadElevation = true;
     const pCount = reqPlayers || 4;
-    let spawns;
-    if (pCount === 2) {
-      spawns = [
-        { tx: 18, tz: 125 },
-        { tx: 125, tz: 18 },
-      ];
-    } else if (pCount === 4) {
-      spawns = [
+    const spawns = resolveStandardSpawns(pCount, GS, {
+      fourP: [
         { tx: 20, tz: 123 },
         { tx: 123, tz: 20 },
         { tx: 20, tz: 20 },
         { tx: 123, tz: 123 },
-      ];
-    } else {
-      spawns = computeRegularSpawns(pCount, 55, 150, GS);
-    }
+      ],
+    });
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        const dCenter = Math.hypot(tx - GC, tz - GC);
-        const warpZ = (fbm2D(tx * 0.05, tz * 0.05, seed + 41) - 0.5) * 3.2;
-        const inTrenchX = tx >= 20 && tx <= 123;
-        const dTrench = Math.abs(tz - GC + warpZ);
-        if (inTrenchX && dTrench < 8.0) {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = -0.32 + (n - 0.5) * 0.16;
-          moisture[idx] = 0.44;
-        } else if (inTrenchX && dTrench >= 8.0 && dTrench < 10.6) {
-          // Upturned dreadnought trench rim ridges (broken cleanly at bridge crossings)
-          biomes[idx] = BIOME.CLIFF;
-          heights[idx] = 1.65;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = (n - 0.5) * 0.36 + smoothstep(26, 60, dCenter) * 0.55;
-          moisture[idx] = 0.2;
-        }
+    forEachNoiseTile(ctx, 0.055, (tx, tz, idx, n) => {
+      const dCenter = Math.hypot(tx - GC, tz - GC);
+      const warpZ = (fbm2D(tx * 0.05, tz * 0.05, seed + 41) - 0.5) * 3.2;
+      const inTrenchX = tx >= 20 && tx <= 123;
+      const dTrench = Math.abs(tz - GC + warpZ);
+      if (inTrenchX && dTrench < 8.0) {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = -0.32 + (n - 0.5) * 0.16;
+        moisture[idx] = 0.44;
+      } else if (inTrenchX && dTrench >= 8.0 && dTrench < 10.6) {
+        // Upturned dreadnought trench rim ridges (broken cleanly at bridge crossings)
+        biomes[idx] = BIOME.CLIFF;
+        heights[idx] = 1.65;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = (n - 0.5) * 0.36 + smoothstep(26, 60, dCenter) * 0.55;
+        moisture[idx] = 0.2;
       }
-    }
+    });
 
     // 3 glowing reactor impact craters inside the dreadnought spine
     for (const cx of [44, GC, 100]) {
@@ -167,33 +164,10 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
     ctx.baseHeight = 0.22;
     ctx.preserveRoadElevation = true;
     const pCount = reqPlayers || 4;
-    let spawns;
-    if (pCount === 2) {
-      spawns = [
-        { tx: 18, tz: 125 },
-        { tx: 125, tz: 18 },
-      ];
-    } else if (pCount === 4) {
-      spawns = [
-        { tx: 18, tz: 125 },
-        { tx: 125, tz: 18 },
-        { tx: 18, tz: 18 },
-        { tx: 125, tz: 125 },
-      ];
-    } else {
-      spawns = computeRegularSpawns(pCount, 55, 150, GS);
-    }
+    const spawns = resolveStandardSpawns(pCount, GS);
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        heights[idx] = (n - 0.5) * 0.22;
-        biomes[idx] = BIOME.DIRT;
-        moisture[idx] = 0.14;
-      }
-    }
+    paintFlatNoiseTerrain(ctx, 0.22, 0.14);
 
     // Elevated Maglev Freight Ring embankment & track corridor (r ~ 36 octagonal loop)
     const maglevPts: Array<[number, number]> = [
@@ -234,9 +208,7 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       [36, GC],
     ];
     for (const [wx, wz] of wsCoords) {
-      paintDisk(biomes, wx, wz, 3.6, BIOME.ASPHALT, GS);
-      paintDisk(heights, wx, wz, 3.6, 0.72, GS);
-      paintDisk(walkGrid, wx, wz, 3.6, 1, GS);
+      paintDiskZone(ctx, wx, wz, 3.6, BIOME.ASPHALT, 0.72);
     }
 
     // Coolant basins inside the 4 urban quadrants + orthogonal boulevards
@@ -333,24 +305,8 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
     );
     paintSpawnSpokesAndRing(spawns, 1.05, biomes, heights, walkGrid, buildGrid, null, 2.6, GS, false, presetRoads);
 
-    seepNodes.push(
-      { tx: 60, tz: 60, variant: 2 },
-      { tx: 83, tz: 83, variant: 2 },
-      { tx: 60, tz: 83, variant: 2 },
-      { tx: 83, tz: 60, variant: 2 },
-      { tx: GC, tz: 20, variant: 1 },
-      { tx: GC, tz: 123, variant: 1 },
-      { tx: 20, tz: GC, variant: 1 },
-      { tx: 123, tz: GC, variant: 1 }
-    );
-    salvageNodes.push(
-      { tx: 46, tz: GC },
-      { tx: 97, tz: GC },
-      { tx: GC, tz: 46 },
-      { tx: GC, tz: 97 },
-      { tx: 34, tz: 34 },
-      { tx: 109, tz: 109 }
-    );
+    pushQuadAndCardinalSeepNodes(seepNodes, 60, 83, 2, 20, 123, 1, GC);
+    pushCardinalAndDiagSalvageNodes(salvageNodes, 46, 97, 34, 109, GC);
     expansionHints.explicitMaglev = maglevPts;
     expansionHints.explicitWaystations = [
       [GC, 34, 0],
@@ -394,41 +350,30 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
         { tx: 123, tz: 118 },
       ];
     } else {
-      spawns = [
-        { tx: 20, tz: 118 },
-        { tx: 123, tz: 25 },
-        { tx: 18, tz: GC },
-        { tx: 125, tz: GC },
-        { tx: 20, tz: 25 },
-        { tx: 123, tz: 118 },
-      ];
+      spawns = createSixPlayerSplitSpawns(GC);
     }
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        const warp = (fbm2D(tx * 0.04, tz * 0.04, seed + 61) - 0.5) * 4.5;
-        const dSea = Math.abs(tx - GC + warp);
-        if (dSea < 13.5) {
-          biomes[idx] = BIOME.SEEP;
-          heights[idx] = -0.95;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (dSea < 19.5) {
-          biomes[idx] = BIOME.MARSH;
-          heights[idx] = -0.22;
-          moisture[idx] = clamp(1.0 - (dSea - 13.5) / 6.5, 0.58, 0.96);
-          buildGrid[idx] = 0;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = (n - 0.5) * 0.32;
-          moisture[idx] = clamp(0.55 - (dSea - 19.5) * 0.03, 0.14, 0.55);
-        }
+    forEachNoiseTile(ctx, 0.055, (tx, tz, idx, n) => {
+      const warp = (fbm2D(tx * 0.04, tz * 0.04, seed + 61) - 0.5) * 4.5;
+      const dSea = Math.abs(tx - GC + warp);
+      if (dSea < 13.5) {
+        biomes[idx] = BIOME.SEEP;
+        heights[idx] = -0.95;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (dSea < 19.5) {
+        biomes[idx] = BIOME.MARSH;
+        heights[idx] = -0.22;
+        moisture[idx] = clamp(1.0 - (dSea - 13.5) / 6.5, 0.58, 0.96);
+        buildGrid[idx] = 0;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = (n - 0.5) * 0.32;
+        moisture[idx] = clamp(0.55 - (dSea - 19.5) * 0.03, 0.14, 0.55);
       }
-    }
+    });
 
     // 4 fortified mid-sea Vault Islands alternating piers to West & East shores (never creating a dry bypass)
     const islandSpecs = [
@@ -438,10 +383,7 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       { cx: GC, cz: 108, shoreX: 89, coastX: 111 },
     ];
     for (const isl of islandSpecs) {
-      paintDisk(biomes, isl.cx, isl.cz, 5.2, BIOME.DIRT, GS);
-      paintDisk(heights, isl.cx, isl.cz, 5.2, 0.3, GS);
-      paintDisk(walkGrid, isl.cx, isl.cz, 5.2, 1, GS);
-      paintDisk(buildGrid, isl.cx, isl.cz, 5.2, 0, GS);
+      paintDiskZone(ctx, isl.cx, isl.cz, 5.2, BIOME.DIRT, 0.3, 0);
       paintAsphaltPolyline(
         [
           [isl.coastX, isl.cz],
@@ -570,41 +512,37 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
     const spawns = computeRegularSpawns(pCount, 56, angleOff, GS);
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const dCenter = Math.hypot(tx - GC, tz - GC);
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        if (dCenter < 20.0) {
-          // Tier 3: Top Sacred Citadel Plateau
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = 2.05 + (n - 0.5) * 0.14;
-          moisture[idx] = 0.16;
-        } else if (dCenter < 22.8) {
-          // Upper cliff wall
-          biomes[idx] = BIOME.CLIFF;
-          heights[idx] = 2.15;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (dCenter < 37.0) {
-          // Tier 2: Middle Terrace Ring
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = 1.25 + (n - 0.5) * 0.18;
-          moisture[idx] = 0.18;
-        } else if (dCenter < 39.8) {
-          // Lower cliff wall
-          biomes[idx] = BIOME.CLIFF;
-          heights[idx] = 1.35;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else {
-          // Tier 1: Outer Foothills
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = 0.45 + (n - 0.5) * 0.24;
-          moisture[idx] = 0.2;
-        }
+    forEachNoiseTile(ctx, 0.055, (tx, tz, idx, n) => {
+      const dCenter = Math.hypot(tx - GC, tz - GC);
+      if (dCenter < 20.0) {
+        // Tier 3: Top Sacred Citadel Plateau
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = 2.05 + (n - 0.5) * 0.14;
+        moisture[idx] = 0.16;
+      } else if (dCenter < 22.8) {
+        // Upper cliff wall
+        biomes[idx] = BIOME.CLIFF;
+        heights[idx] = 2.15;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (dCenter < 37.0) {
+        // Tier 2: Middle Terrace Ring
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = 1.25 + (n - 0.5) * 0.18;
+        moisture[idx] = 0.18;
+      } else if (dCenter < 39.8) {
+        // Lower cliff wall
+        biomes[idx] = BIOME.CLIFF;
+        heights[idx] = 1.35;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else {
+        // Tier 1: Outer Foothills
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = 0.45 + (n - 0.5) * 0.24;
+        moisture[idx] = 0.2;
       }
-    }
+    });
 
     // 6 wide paved climb ramps from outer foothills -> mid terrace -> top Sacred Citadel
     const rampCount = 6;
@@ -669,9 +607,7 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
       [81, 77],
     ];
     for (const [sx, sz] of sacredTargets) {
-      paintDisk(biomes, sx, sz, 3.0, BIOME.ASPHALT, GS);
-      paintDisk(heights, sx, sz, 3.0, 2.05, GS);
-      paintDisk(walkGrid, sx, sz, 3.0, 1, GS);
+      paintDiskZone(ctx, sx, sz, 3.0, BIOME.ASPHALT, 2.05);
     }
 
     for (const deg of [0, 60, 120, 180, 240, 300]) {
@@ -693,33 +629,10 @@ export function applyWave1Recipe(ctx: LegacyMapContext): boolean {
     ctx.theme = 'megacity';
     ctx.baseHeight = 0.18;
     const pCount = reqPlayers || 2;
-    let spawns;
-    if (pCount === 2) {
-      spawns = [
-        { tx: 18, tz: 125 },
-        { tx: 125, tz: 18 },
-      ];
-    } else if (pCount === 4) {
-      spawns = [
-        { tx: 18, tz: 125 },
-        { tx: 125, tz: 18 },
-        { tx: 18, tz: 18 },
-        { tx: 125, tz: 125 },
-      ];
-    } else {
-      spawns = computeRegularSpawns(pCount, 54, 150, GS);
-    }
+    const spawns = resolveStandardSpawns(pCount, GS, { fallbackRadius: 54 });
     ctx.spawns = spawns;
 
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        heights[idx] = (n - 0.5) * 0.22;
-        biomes[idx] = BIOME.DIRT;
-        moisture[idx] = 0.2;
-      }
-    }
+    paintFlatNoiseTerrain(ctx, 0.22, 0.2);
 
     // Neon-acid industrial cooling pockets flanking the central Overwatch corridor
     paintSeepStream(

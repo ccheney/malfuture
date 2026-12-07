@@ -17,8 +17,9 @@ import {
   type SpawnPoint,
 } from './constants.js';
 export { NOMAD_MAP_SEEDS };
+import { fillDirtAndRollingHills, resolveStandardSpawns } from './presetHelpers.js';
 import { paintAsphaltPolyline, paintRingRoad, paintSpawnSpokesAndRing } from './roadsAndUrban.js';
-import { paintCliffMesa, paintRollingHills } from './terrainSculpting.js';
+import { paintCliffMesa } from './terrainSculpting.js';
 
 export const NOMAD_MAPS: MapMeta[] = [
   {
@@ -103,10 +104,8 @@ export function applyNomadRecipe(ctx: LegacyMapContext): boolean {
     reqPlayers,
     GS,
     GC,
-    GN,
     heights,
     biomes,
-    moisture,
     walkGrid,
     buildGrid,
     seepNodes,
@@ -122,38 +121,20 @@ export function applyNomadRecipe(ctx: LegacyMapContext): boolean {
   ctx.preserveRoadElevation = true;
 
   const pCount = reqPlayers || 4;
-  let spawns: SpawnPoint[];
-  if (pCount === 2) {
-    spawns = [
-      { tx: 18, tz: 125 },
-      { tx: 125, tz: 18 },
-    ];
-  } else if (pCount === 4) {
-    spawns = [
-      { tx: 18, tz: 125 },
-      { tx: 125, tz: 18 },
-      { tx: 18, tz: 18 },
-      { tx: 125, tz: 125 },
-    ];
-  } else if (pCount === 3) {
-    spawns = computeRegularSpawns(3, 55, 145, GS);
-  } else {
-    spawns = computeRegularSpawns(6, 56, 150, GS);
-  }
+  const spawns: SpawnPoint[] =
+    pCount === 3
+      ? computeRegularSpawns(3, 55, 145, GS)
+      : resolveStandardSpawns(pCount, GS, { fallbackCount: 6, fallbackRadius: 56, fallbackAngle: 150 });
   ctx.spawns = spawns;
 
   // Rolling frontier desert dunes
-  for (let i = 0; i < GN; i++) {
-    biomes[i] = BIOME.DIRT;
-    moisture[i] = 0.14;
-  }
-  paintRollingHills(
-    heights,
-    biomes,
-    seed,
-    { baseHeight: 0.28, amplitude: 0.36, frequency: 0.032, duneWeight: 0.55, duneAngle: 0.55 },
-    GS
-  );
+  fillDirtAndRollingHills(ctx, 0.14, {
+    baseHeight: 0.28,
+    amplitude: 0.36,
+    frequency: 0.032,
+    duneWeight: 0.55,
+    duneAngle: 0.55,
+  });
 
   // 7 distinct flat, MCV-deployable Resource Oasis Basins (1 central + 6 ring canyons)
   const oasisBasins: OasisBasinDef[] = [{ id: 'oasis_center', tx: GC, tz: GC, radius: 10 }];

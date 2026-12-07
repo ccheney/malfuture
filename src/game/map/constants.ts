@@ -27,6 +27,7 @@ import {
   type ZoneId,
 } from '../types.js';
 import { EXPANSION_MAPS } from '../expansionConfig.js';
+import { pointToSegmentDist } from './worldGraph.js';
 import {
   WAVE2_MAPS,
   WAVE2_MAP_CATALOG,
@@ -530,19 +531,13 @@ export interface OasisBasinDef {
   radius: number;
 }
 
-export interface LegacyMapRecipe {
-  genHeights: Float32Array;
-  genBiomes: Uint8Array;
-  genMoisture: Float32Array;
-  genWalkGrid: Uint8Array;
-  genBuildGrid: Uint8Array;
+interface LegacyMapSharedFields {
   spawns: SpawnPoint[];
   seepNodes: SeepNode[];
   salvageNodes: SalvageNode[];
   baseHeight: number;
   theme: string;
   preserveRoadElevation: boolean;
-  presetRoads?: Array<Array<[number, number]>>;
   expansionHints: ExpansionHints;
   starterClusters?: TilePoint[];
   breachPortals?: SiegePortalDef[];
@@ -554,7 +549,16 @@ export interface LegacyMapRecipe {
   citadelBlueprint?: CitadelBlueprintHint;
 }
 
-export interface LegacyMapContext {
+export interface LegacyMapRecipe extends LegacyMapSharedFields {
+  genHeights: Float32Array;
+  genBiomes: Uint8Array;
+  genMoisture: Float32Array;
+  genWalkGrid: Uint8Array;
+  genBuildGrid: Uint8Array;
+  presetRoads?: Array<Array<[number, number]>>;
+}
+
+export interface LegacyMapContext extends LegacyMapSharedFields {
   id: string;
   seed: number;
   reqPlayers: number | null;
@@ -567,22 +571,7 @@ export interface LegacyMapContext {
   moisture: Float32Array;
   walkGrid: Uint8Array;
   buildGrid: Uint8Array;
-  spawns: SpawnPoint[];
-  seepNodes: SeepNode[];
-  salvageNodes: SalvageNode[];
-  baseHeight: number;
-  theme: string;
-  preserveRoadElevation: boolean;
   presetRoads: Array<Array<[number, number]>>;
-  expansionHints: ExpansionHints;
-  starterClusters?: TilePoint[];
-  breachPortals?: SiegePortalDef[];
-  survival?: boolean;
-  siege?: boolean;
-  gauntlet?: boolean;
-  oasisBasins?: OasisBasinDef[];
-  roleSpawns?: RoleSpawns;
-  citadelBlueprint?: CitadelBlueprintHint;
 }
 
 export interface ProceduralMapOptions {
@@ -1126,12 +1115,7 @@ export function fbm2D(x: number, z: number, seed: number, octaves = 3): number {
 }
 
 export function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const lenSq = dx * dx + dz * dz;
-  if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az);
-  const t = clamp(((px - ax) * dx + (pz - az) * dz) / lenSq, 0, 1);
-  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+  return pointToSegmentDist(px, pz, ax, az, bx, bz);
 }
 
 export function paintDisk(
@@ -1274,6 +1258,377 @@ export function computeRegularSpawns(
     toPoint(angleOffsetDeg + 120),
     toPoint(angleOffsetDeg + 300),
   ];
+}
+
+export const CARDINAL_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+
+export const OCTO_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [1, -1],
+  [-1, 1],
+  [-1, -1],
+];
+
+export const ROW_MAJOR_OCTO_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [-1, -1],
+  [0, -1],
+  [1, -1],
+  [-1, 0],
+  [1, 0],
+  [-1, 1],
+  [0, 1],
+  [1, 1],
+];
+
+export const OCTO_WEIGHTED_DIRS: ReadonlyArray<readonly [number, number, number]> = [
+  [1, 0, 100],
+  [-1, 0, 100],
+  [0, 1, 100],
+  [0, -1, 100],
+  [1, 1, 141],
+  [1, -1, 141],
+  [-1, 1, 141],
+  [-1, -1, 141],
+];
+
+export function pushMapList<K, V>(map: Map<K, V[]>, key: K, val: V): void {
+  let list = map.get(key);
+  if (!list) {
+    list = [];
+    map.set(key, list);
+  }
+  list.push(val);
+}
+
+export function simplifyCollinearPath(raw: ReadonlyArray<[number, number]>): Array<[number, number]> {
+  if (raw.length <= 2) return raw.slice();
+  const out: Array<[number, number]> = [raw[0]];
+  for (let i = 1; i < raw.length - 1; i++) {
+    const dx0 = raw[i][0] - raw[i - 1][0];
+    const dz0 = raw[i][1] - raw[i - 1][1];
+    const dx1 = raw[i + 1][0] - raw[i][0];
+    const dz1 = raw[i + 1][1] - raw[i][1];
+    if (dx0 !== dx1 || dz0 !== dz1) out.push(raw[i]);
+  }
+  out.push(raw[raw.length - 1]);
+  return out;
+}
+
+export function forEachDiskTile(
+  cx: number,
+  cz: number,
+  radius: number,
+  size: number,
+  visit: (tx: number, tz: number, idx: number, d2: number) => void
+): void {
+  const r2 = radius * radius;
+  const x0 = clamp(Math.floor(cx - radius), 0, size - 1);
+  const x1 = clamp(Math.ceil(cx + radius), 0, size - 1);
+  const z0 = clamp(Math.floor(cz - radius), 0, size - 1);
+  const z1 = clamp(Math.ceil(cz + radius), 0, size - 1);
+  for (let tz = z0; tz <= z1; tz++) {
+    const dz = tz - cz;
+    const dz2 = dz * dz;
+    const row = tz * size;
+    for (let tx = x0; tx <= x1; tx++) {
+      const dx = tx - cx;
+      const d2 = dx * dx + dz2;
+      if (d2 <= r2) visit(tx, tz, row + tx, d2);
+    }
+  }
+}
+
+export function forEachCardinalNeighbor(idx: number, size: number, visit: (nIdx: number) => void): void {
+  const cx = idx % size;
+  const cz = (idx - cx) / size;
+  for (let d = 0; d < 4; d++) {
+    const nx = cx + CARDINAL_DIRS[d][0];
+    const nz = cz + CARDINAL_DIRS[d][1];
+    if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
+    visit(nz * size + nx);
+  }
+}
+
+export function floodWalkableReach(
+  walk: Uint8Array,
+  biomes: Uint8Array,
+  heights: Float32Array,
+  size: number,
+  startTx: number,
+  startTz: number
+): Uint8Array {
+  const N = size * size;
+  const visited = new Uint8Array(N);
+  const queue = new Int32Array(N);
+  const isPassable = (idx: number): boolean => {
+    if (walk[idx] !== 1) return false;
+    const b = biomes[idx];
+    return b !== BIOME.CLIFF && b !== BIOME.WATER && b !== BIOME.SEEP;
+  };
+  const canStep = (aIdx: number, bIdx: number): boolean =>
+    biomes[aIdx] === BIOME.RAMP || biomes[bIdx] === BIOME.RAMP || Math.abs(heights[aIdx] - heights[bIdx]) <= 1.45;
+  const startIdx = clamp(startTz, 0, size - 1) * size + clamp(startTx, 0, size - 1);
+  let head = 0;
+  let tail = 0;
+  visited[startIdx] = 1;
+  queue[tail++] = startIdx;
+  while (head < tail) {
+    const cur = queue[head++];
+    forEachCardinalNeighbor(cur, size, (nIdx) => {
+      if (visited[nIdx] || !isPassable(nIdx) || !canStep(cur, nIdx)) return;
+      visited[nIdx] = 1;
+      queue[tail++] = nIdx;
+    });
+  }
+  return visited;
+}
+
+export function markMaskDisk(mask: Uint8Array, cx: number, cz: number, r: number, gridSize: number): void {
+  forEachDiskTile(cx, cz, r, gridSize, (_tx, _tz, idx) => {
+    mask[idx] = 1;
+  });
+}
+
+export function markMaskSquare(mask: Uint8Array, cx: number, cz: number, halfSpan: number, gridSize: number): void {
+  const x0 = Math.max(0, cx - halfSpan);
+  const x1 = Math.min(gridSize - 1, cx + halfSpan);
+  const z0 = Math.max(0, cz - halfSpan);
+  const z1 = Math.min(gridSize - 1, cz + halfSpan);
+  for (let z = z0; z <= z1; z++) {
+    const row = z * gridSize;
+    for (let x = x0; x <= x1; x++) {
+      mask[row + x] = 1;
+    }
+  }
+}
+
+export function countCoarseOctoNeighbors(grid: Uint8Array, cw: number, gx: number, gz: number): number {
+  let nb = 0;
+  for (let d = 0; d < OCTO_DIRS.length; d++) {
+    const nx = gx + OCTO_DIRS[d][0];
+    const nz = gz + OCTO_DIRS[d][1];
+    if (nx >= 0 && nx < cw && nz >= 0 && nz < cw && grid[nz * cw + nx]) nb++;
+  }
+  return nb;
+}
+
+export function forEachBridgeSpanSample(
+  br: { ax?: number; az?: number; bx?: number; bz?: number },
+  stepScale: number,
+  visit: (px: number, pz: number) => void
+): void {
+  if (br.ax === undefined || br.az === undefined || br.bx === undefined || br.bz === undefined) return;
+  const steps = Math.max(4, Math.ceil(Math.hypot(br.bx - br.ax, br.bz - br.az) * stepScale));
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    visit(br.ax + (br.bx - br.ax) * t, br.az + (br.bz - br.az) * t);
+  }
+}
+
+export function getBridgeEndpoints(br: {
+  tx: number;
+  tz: number;
+  ax?: number;
+  az?: number;
+  bx?: number;
+  bz?: number;
+}): { ax: number; az: number; bx: number; bz: number } {
+  return {
+    ax: br.ax ?? br.tx,
+    az: br.az ?? br.tz,
+    bx: br.bx ?? br.tx,
+    bz: br.bz ?? br.tz,
+  };
+}
+
+export function labelAsphaltComponents(
+  biomes: Uint8Array,
+  gridSize: number,
+  excludeMask?: Uint8Array | null,
+  collectTiles = false,
+  dirs: ReadonlyArray<readonly [number, number]> = OCTO_DIRS
+): { compId: Int32Array; compSizes: number[]; compTiles: number[][] } {
+  const N = gridSize * gridSize;
+  const compId = new Int32Array(N).fill(-1);
+  const compSizes: number[] = [];
+  const compTiles: number[][] = [];
+  const q = new Int32Array(N);
+  for (let i = 0; i < N; i++) {
+    if (biomes[i] !== BIOME.ASPHALT || compId[i] >= 0 || (excludeMask && excludeMask[i])) continue;
+    const cid = compSizes.length;
+    let head = 0;
+    let tail = 0;
+    compId[i] = cid;
+    q[tail++] = i;
+    const tiles: number[] | null = collectTiles ? [] : null;
+    while (head < tail) {
+      const cur = q[head++];
+      if (tiles) tiles.push(cur);
+      const cx = cur % gridSize;
+      const cz = (cur - cx) / gridSize;
+      for (let d = 0; d < dirs.length; d++) {
+        const nx = cx + dirs[d][0];
+        const nz = cz + dirs[d][1];
+        if (nx < 0 || nx >= gridSize || nz < 0 || nz >= gridSize) continue;
+        const nIdx = nz * gridSize + nx;
+        if (compId[nIdx] >= 0 || biomes[nIdx] !== BIOME.ASPHALT || (excludeMask && excludeMask[nIdx])) continue;
+        compId[nIdx] = cid;
+        q[tail++] = nIdx;
+      }
+    }
+    compSizes.push(tail);
+    if (tiles) compTiles.push(tiles);
+  }
+  return { compId, compSizes, compTiles };
+}
+
+export const CARDINAL_RING_3_4_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  [3, 0],
+  [-3, 0],
+  [0, 3],
+  [0, -3],
+  [3, 2],
+  [-3, 2],
+  [3, -2],
+  [-3, -2],
+  [4, 0],
+  [-4, 0],
+  [0, 4],
+  [0, -4],
+];
+
+export function buildSortedRingOffsets(
+  minR2: number,
+  maxR: number,
+  maxR2 = maxR * maxR
+): ReadonlyArray<readonly [number, number]> {
+  const out: Array<readonly [number, number, number]> = [];
+  const r = Math.floor(maxR);
+  for (let dz = -r; dz <= r; dz++) {
+    for (let dx = -r; dx <= r; dx++) {
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= minR2 && d2 <= maxR2) out.push([dx, dz, d2]);
+    }
+  }
+  out.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
+  return out.map(([dx, dz]) => [dx, dz] as const);
+}
+
+export function isFlat3x3Tile(
+  tx: number,
+  tz: number,
+  heights: Float32Array,
+  walkGrid: Uint8Array,
+  gridSize: number,
+  maxDiff = 0.55
+): boolean {
+  let minH = Infinity;
+  let maxH = -Infinity;
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = tx + dx;
+      const nz = tz + dz;
+      if (nx < 1 || nx >= gridSize - 1 || nz < 1 || nz >= gridSize - 1) return false;
+      const nIdx = nz * gridSize + nx;
+      if (walkGrid[nIdx] !== 1) return false;
+      const h = heights[nIdx];
+      if (h < minH) minH = h;
+      if (h > maxH) maxH = h;
+    }
+  }
+  return maxH - minH <= maxDiff;
+}
+
+export function markStandardAnchorKeepouts(
+  map: GameMapLike,
+  markSquare: (tx: number, tz: number, r: number) => void
+): void {
+  const markList = (list: ReadonlyArray<TilePoint> | undefined, r: number): void => {
+    if (!Array.isArray(list)) return;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (a && Number.isFinite(a.tx) && Number.isFinite(a.tz)) markSquare(a.tx, a.tz, r);
+    }
+  };
+  markList(map.relicSpawns, 1);
+  markList(map.cacheSpawns, 1);
+  markList(map.vaultSpawns, 2);
+  markList(map.techLandmarks, 2);
+  markList(map.waystations, 2);
+  markList(map.garrisons, 2);
+  markList(map.sacredSites, 2);
+  markList(map.collapsibleChokes, 1);
+  markList(map.stealthParks, 2);
+  markList(map.geoVents, 1);
+  markList(map.cryoLeaks, 1);
+  markList(map.streetTransformers, 1);
+}
+
+export function stampSegmentMask(
+  mask: Uint8Array,
+  size: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  r: number,
+  skip?: (tx: number, tz: number) => boolean
+): void {
+  const r2 = r * r;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  const x0 = clamp(Math.floor(Math.min(ax, bx) - r), 0, size - 1);
+  const x1 = clamp(Math.ceil(Math.max(ax, bx) + r), 0, size - 1);
+  const z0 = clamp(Math.floor(Math.min(az, bz) - r), 0, size - 1);
+  const z1 = clamp(Math.ceil(Math.max(az, bz) + r), 0, size - 1);
+  for (let tz = z0; tz <= z1; tz++) {
+    const row = tz * size;
+    for (let tx = x0; tx <= x1; tx++) {
+      if (skip && skip(tx, tz)) continue;
+      let d2: number;
+      if (lenSq < 1e-6) {
+        d2 = (tx - ax) * (tx - ax) + (tz - az) * (tz - az);
+      } else {
+        const rawT = ((tx - ax) * dx + (tz - az) * dz) / lenSq;
+        const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
+        const px = ax + dx * t;
+        const pz = az + dz * t;
+        d2 = (tx - px) * (tx - px) + (tz - pz) * (tz - pz);
+      }
+      if (d2 <= r2) mask[row + tx] = 1;
+    }
+  }
+}
+
+export function simplifyPolylineBy(
+  pts: ReadonlyArray<readonly [number, number]>,
+  keepPoint: (px: number, pz: number, cx: number, cz: number, nx: number, nz: number) => boolean
+): Array<[number, number]> {
+  if (pts.length <= 2) return pts.map(([x, z]) => [x, z]);
+  const out: Array<[number, number]> = [[pts[0][0], pts[0][1]]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, pz] = out[out.length - 1];
+    const [cx, cz] = pts[i];
+    const [nx, nz] = pts[i + 1];
+    if (keepPoint(px, pz, cx, cz, nx, nz)) out.push([cx, cz]);
+  }
+  const last = pts[pts.length - 1];
+  out.push([last[0], last[1]]);
+  return out;
+}
+
+export function simplifyCollinearTurns(pts: ReadonlyArray<readonly [number, number]>): Array<[number, number]> {
+  return simplifyPolylineBy(pts, (px, pz, cx, cz, nx, nz) => (cx - px) * (nz - cz) - (cz - pz) * (nx - cx) !== 0);
 }
 
 export function computeStarterClusters(spawns: readonly TilePoint[], gridSize = MAP_SIZE): TilePoint[] {

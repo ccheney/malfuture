@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createUpstashClient, handleOptionsPreflight, readStreamBuffer } from './_http.js';
+import { sanitizeReplayText as sanitizeText } from '../src/game/replayManager.js';
 import {
   PqcError,
   exportPublicBundle,
@@ -113,15 +115,6 @@ interface ActionContext {
 
 function roomKey(code: string): string {
   return `${ROOM_KEY_PREFIX}${code}`;
-}
-
-function sanitizeText(raw: unknown, maxLen: number, fallback = ''): string {
-  const s = String(raw ?? '')
-    .replace(/[\r\n\t]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, maxLen);
-  return s || fallback;
 }
 
 function clampInt(raw: unknown, min: number, max: number, fallback: number): number {
@@ -242,50 +235,7 @@ export function createMemoryStore(nowFn: () => number = Date.now): MatchmakerSto
 }
 
 export function createUpstashStore(url: string, token: string): MatchmakerStore {
-  const baseUrl = String(url || '').replace(/\/+$/, '');
-
-  async function redisCmd(args: unknown[]): Promise<unknown> {
-    const resp = await fetch(baseUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(args),
-    });
-    if (!resp.ok) {
-      throw new Error(`Upstash HTTP ${resp.status}`);
-    }
-    const data = (await resp.json()) as { error?: string; result?: unknown } | null;
-    if (data && data.error) {
-      throw new Error(`Upstash error: ${data.error}`);
-    }
-    return data ? data.result : null;
-  }
-
-  async function redisPipeline(commands: unknown[][]): Promise<unknown[]> {
-    const resp = await fetch(`${baseUrl}/pipeline`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(commands),
-    });
-    if (!resp.ok) {
-      throw new Error(`Upstash pipeline HTTP ${resp.status}`);
-    }
-    const results = (await resp.json()) as Array<{ result?: unknown; error?: string } | null>;
-    if (!Array.isArray(results) || results.length !== commands.length) {
-      throw new Error('Upstash pipeline returned malformed result array');
-    }
-    return results.map((r) => {
-      if (r && r.error) {
-        throw new Error(`Upstash error: ${r.error}`);
-      }
-      return r ? r.result : null;
-    });
-  }
+  const { redisCmd, redisPipeline } = createUpstashClient(url, token, { pipelineErrorPrefix: 'Upstash error' });
 
   return {
     async listRooms(): Promise<RoomRecord[]> {
@@ -372,19 +322,12 @@ async function readBody(req: MatchmakerRequest): Promise<Record<string, unknown>
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
   }
 
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
-    total += buf.length;
-    if (total > MAX_BODY_BYTES) {
-      const err: HttpError = new Error('Payload too large');
-      err.statusCode = 413;
-      throw err;
-    }
-    chunks.push(buf);
-  }
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  const rawBuf = await readStreamBuffer(req, MAX_BODY_BYTES, () => {
+    const err: HttpError = new Error('Payload too large');
+    err.statusCode = 413;
+    return err;
+  });
+  const raw = rawBuf.toString('utf8').trim();
   if (!raw) return {};
   const parsed = JSON.parse(raw) as unknown;
   return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
@@ -524,6 +467,70 @@ function isPqcKeyringInstance(raw: unknown): raw is PqcServerKeyring {
   );
 }
 
+function buildRoomRecord(
+  code: string,
+  hostSecret: string,
+  body: Record<string, unknown>,
+  existing: RoomRecord | null,
+  players: number,
+  maxPlayers: number,
+  pqcKeys: ReturnType<typeof extractRoomPqcKeys>,
+  nowMs: number
+): RoomRecord {
+  return {
+    code,
+    hostSecret,
+    hostName: sanitizeText(body.hostName || body.callsign, MAX_HOST_NAME_LEN, existing?.hostName || 'Commander'),
+    players,
+    maxPlayers,
+    mapId: sanitizeText(body.mapId, 32, existing?.mapId || 'rustbasin'),
+    mapName: sanitizeText(body.mapName, 40, existing?.mapName || 'Rustbasin Gulch'),
+    gameMode: sanitizeText(body.gameMode, 32, existing?.gameMode || 'skirmish'),
+    createdAt: existing?.createdAt || nowMs,
+    ...pqcKeys,
+  };
+}
+
+async function upsertListedRoom(
+  store: MatchmakerStore,
+  ctx: ActionContext,
+  opts: {
+    code: string;
+    hostSecret: string;
+    body: Record<string, unknown>;
+    existing: RoomRecord | null;
+    players: number;
+    maxPlayers: number;
+    pqcKeys: ReturnType<typeof extractRoomPqcKeys>;
+    includeCredentials: boolean;
+  }
+): Promise<ActionResult> {
+  if (opts.players >= opts.maxPlayers) {
+    await store.deleteRoom(opts.code);
+    return { statusCode: 200, payload: { ok: true, listed: false, reason: 'full' } };
+  }
+  const record = buildRoomRecord(
+    opts.code,
+    opts.hostSecret,
+    opts.body,
+    opts.existing,
+    opts.players,
+    opts.maxPlayers,
+    opts.pqcKeys,
+    ctx.now()
+  );
+  await store.putRoom(record, ctx.ttlSec);
+  return {
+    statusCode: 200,
+    payload: {
+      ok: true,
+      listed: true,
+      ...(opts.includeCredentials ? { roomCode: opts.code, hostSecret: opts.hostSecret } : {}),
+      room: sanitizePublicRoom(record),
+    },
+  };
+}
+
 async function executeAction(
   action: string,
   body: Record<string, unknown>,
@@ -580,18 +587,16 @@ async function executeAction(
 
     const hostSecret = generateHostSecret();
     const maxPlayers = desiredPlayers > 0 ? desiredPlayers : clampInt(body.defaultPlayers, 2, 6, 2);
-    const record: RoomRecord = {
+    const record = buildRoomRecord(
       code,
       hostSecret,
-      hostName: sanitizeText(body.callsign, MAX_HOST_NAME_LEN, 'Commander'),
-      players: 1,
+      { ...body, hostName: undefined },
+      null,
+      1,
       maxPlayers,
-      mapId: sanitizeText(body.mapId, 32, 'rustbasin'),
-      mapName: sanitizeText(body.mapName, 40, 'Rustbasin Gulch'),
-      gameMode: sanitizeText(body.gameMode, 32, 'skirmish'),
-      createdAt: ctx.now(),
-      ...pqcKeys,
-    };
+      pqcKeys,
+      ctx.now()
+    );
     await store.putRoom(record, ctx.ttlSec);
 
     return {
@@ -626,52 +631,38 @@ async function executeAction(
     const pqcKeys = extractRoomPqcKeys(body, existing);
     const maxPlayers = clampInt(body.maxPlayers, 2, 6, 2);
     const players = body.players !== undefined ? clampInt(body.players, 0, 6, 0) : 1;
-    if (players >= maxPlayers) {
-      await store.deleteRoom(code);
-      return { statusCode: 200, payload: { ok: true, listed: false, reason: 'full' } };
-    }
-
     const hostSecret = existing ? existing.hostSecret : generateHostSecret();
-    const record: RoomRecord = {
+    return upsertListedRoom(store, ctx, {
       code,
       hostSecret,
-      hostName: sanitizeText(body.hostName || body.callsign, MAX_HOST_NAME_LEN, existing?.hostName || 'Commander'),
+      body,
+      existing,
       players,
       maxPlayers,
-      mapId: sanitizeText(body.mapId, 32, existing?.mapId || 'rustbasin'),
-      mapName: sanitizeText(body.mapName, 40, existing?.mapName || 'Rustbasin Gulch'),
-      gameMode: sanitizeText(body.gameMode, 32, existing?.gameMode || 'skirmish'),
-      createdAt: existing?.createdAt || ctx.now(),
-      ...pqcKeys,
-    };
-    await store.putRoom(record, ctx.ttlSec);
-    return {
-      statusCode: 200,
-      payload: {
-        ok: true,
-        listed: true,
-        roomCode: code,
-        hostSecret,
-        room: sanitizePublicRoom(record),
-      },
-    };
+      pqcKeys,
+      includeCredentials: true,
+    });
   }
 
-  if (action === 'heartbeat') {
+  if (action === 'heartbeat' || action === 'close') {
     const code = normalizeRoomCode(body.roomCode);
     if (!ROOM_CODE_RE.test(code)) {
       return { statusCode: 400, payload: { ok: false, error: 'Invalid roomCode or hostSecret' } };
     }
-
     const existing = await store.getRoom(code);
     const authRes = await authorizeHostAction({
-      action: 'heartbeat',
+      action,
       code,
       body,
       existing,
       consumeNonce: ctx.consumeNonce,
       nowMs: ctx.now(),
     });
+    if (action === 'close') {
+      await store.deleteRoom(code);
+      return { statusCode: 200, payload: { ok: true, listed: false } };
+    }
+
     const pqcKeys = extractRoomPqcKeys(body, existing);
     if (authRes.hostPqcPublicKey && !pqcKeys.hostPqcPublicKey) {
       pqcKeys.hostPqcPublicKey = authRes.hostPqcPublicKey;
@@ -680,51 +671,18 @@ async function executeAction(
 
     const maxPlayers = clampInt(body.maxPlayers, 2, 6, existing?.maxPlayers || 2);
     const players = clampInt(body.players, 0, 6, existing?.players ?? 1);
-    if (players >= maxPlayers) {
-      await store.deleteRoom(code);
-      return { statusCode: 200, payload: { ok: true, listed: false, reason: 'full' } };
-    }
-
     const secret = String(body.hostSecret || '');
-    const record: RoomRecord = {
+    const hostSecret = existing ? existing.hostSecret : HOST_SECRET_RE.test(secret) ? secret : generateHostSecret();
+    return upsertListedRoom(store, ctx, {
       code,
-      hostSecret: existing ? existing.hostSecret : HOST_SECRET_RE.test(secret) ? secret : generateHostSecret(),
-      hostName: sanitizeText(body.hostName || body.callsign, MAX_HOST_NAME_LEN, existing?.hostName || 'Commander'),
-      players,
-      maxPlayers,
-      mapId: sanitizeText(body.mapId, 32, existing?.mapId || 'rustbasin'),
-      mapName: sanitizeText(body.mapName, 40, existing?.mapName || 'Rustbasin Gulch'),
-      gameMode: sanitizeText(body.gameMode, 32, existing?.gameMode || 'skirmish'),
-      createdAt: existing?.createdAt || ctx.now(),
-      ...pqcKeys,
-    };
-    await store.putRoom(record, ctx.ttlSec);
-    return {
-      statusCode: 200,
-      payload: {
-        ok: true,
-        listed: true,
-        room: sanitizePublicRoom(record),
-      },
-    };
-  }
-
-  if (action === 'close') {
-    const code = normalizeRoomCode(body.roomCode);
-    if (!ROOM_CODE_RE.test(code)) {
-      return { statusCode: 400, payload: { ok: false, error: 'Invalid roomCode or hostSecret' } };
-    }
-    const existing = await store.getRoom(code);
-    await authorizeHostAction({
-      action: 'close',
-      code,
+      hostSecret,
       body,
       existing,
-      consumeNonce: ctx.consumeNonce,
-      nowMs: ctx.now(),
+      players,
+      maxPlayers,
+      pqcKeys,
+      includeCredentials: false,
     });
-    await store.deleteRoom(code);
-    return { statusCode: 200, payload: { ok: true, listed: false } };
   }
 
   return { statusCode: 400, payload: { ok: false, error: `Unknown action: ${action}` } };
@@ -786,13 +744,8 @@ export function createMatchmakerHandler(opts: MatchmakerHandlerOptions = {}): Ma
   }
 
   const handler: MatchmakerHandler = async function matchmakeHandler(req, res): Promise<void> {
+    if (handleOptionsPreflight(req, res)) return;
     const method = String(req.method || 'GET').toUpperCase();
-    if (method === 'OPTIONS') {
-      res.statusCode = 204;
-      res.setHeader('Cache-Control', 'no-store');
-      res.end();
-      return;
-    }
 
     let body: Record<string, unknown> = {};
     if (method === 'POST') {

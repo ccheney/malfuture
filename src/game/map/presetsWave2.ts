@@ -4,6 +4,7 @@
  */
 
 import { BIOME, computeRegularSpawns, type LegacyMapContext } from './constants.js';
+import { createCorner4PSpawns, fillDirtAndRollingHills, resolveStandardSpawns } from './presetHelpers.js';
 import { paintAsphaltPolyline, paintRingRoad, paintSpawnSpokesAndRing } from './roadsAndUrban.js';
 import {
   paintRollingHills,
@@ -268,29 +269,17 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
     ctx.baseHeight = 0.28;
     ctx.preserveRoadElevation = true;
     const pCount = reqPlayers || 2;
-    let spawns;
-    if (pCount === 2) {
-      spawns = [
+    const spawns = resolveStandardSpawns(pCount, GS, {
+      twoP: [
         { tx: 16, tz: 127 },
         { tx: 127, tz: 16 },
-      ];
-    } else if (pCount === 4) {
-      spawns = [
-        { tx: 18, tz: 125 },
-        { tx: 125, tz: 18 },
-        { tx: 18, tz: 18 },
-        { tx: 125, tz: 125 },
-      ];
-    } else {
-      spawns = computeRegularSpawns(pCount, 56, 135, GS);
-    }
+      ],
+      fallbackRadius: 56,
+      fallbackAngle: 135,
+    });
     ctx.spawns = spawns;
 
-    for (let i = 0; i < GN; i++) {
-      biomes[i] = BIOME.DIRT;
-      moisture[i] = 0.14;
-    }
-    paintRollingHills(heights, biomes, seed, { baseHeight: 0.28, amplitude: 0.45, frequency: 0.038 }, GS);
+    fillDirtAndRollingHills(ctx, 0.14, { baseHeight: 0.28, amplitude: 0.45, frequency: 0.038 });
 
     // Canyon oasis water stream + shallow fords in outer NW/SE flanks
     paintWaterStream(
@@ -527,27 +516,16 @@ export function applyWave2Recipe(ctx: LegacyMapContext): boolean {
     ctx.baseHeight = 0.2;
     ctx.preserveRoadElevation = true;
     const pCount = reqPlayers || 4;
-    let spawns;
-    if (pCount === 2) {
-      spawns = [
-        { tx: 18, tz: 125 },
-        { tx: 125, tz: 18 },
-      ];
-    } else {
-      spawns = [
-        { tx: 18, tz: 125 },
-        { tx: 125, tz: 18 },
-        { tx: 18, tz: 18 },
-        { tx: 125, tz: 125 },
-      ];
-    }
+    const spawns =
+      pCount === 2
+        ? [
+            { tx: 18, tz: 125 },
+            { tx: 125, tz: 18 },
+          ]
+        : createCorner4PSpawns();
     ctx.spawns = spawns;
 
-    for (let i = 0; i < GN; i++) {
-      biomes[i] = BIOME.DIRT;
-      moisture[i] = 0.18;
-    }
-    paintRollingHills(heights, biomes, seed, { baseHeight: 0.2, amplitude: 0.22, frequency: 0.04 }, GS);
+    fillDirtAndRollingHills(ctx, 0.18, { baseHeight: 0.2, amplitude: 0.22, frequency: 0.04 });
 
     // Central elevated Sky-Plaza terrace (>= 1.8m) with 4 switchback ramps
     paintTerracedPlateau(GC, GC, 16, 16, 1.95, biomes, heights, walkGrid, buildGrid, seed + 17, spawns, {}, GS);

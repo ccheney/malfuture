@@ -744,6 +744,18 @@ export function attachFallbackTooltip(
   if (!ctrl.boundPopover) {
     ctrl.boundPopover = true;
 
+    const clearOpenPopoverState = () => {
+      if (ctrl.activeTrigger) {
+        ctrl.activeTrigger.classList.remove('interest-source');
+      }
+      ctrl.activeTrigger = null;
+      ctrl.appliedSource = null;
+      ctrl.activeIsNative = false;
+      ctrl.isOpen = false;
+      ctrl.lastClosedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      clearDynamicAnchor(popoverEl);
+    };
+
     if (supportsInterestFor()) {
       popoverEl.addEventListener('interest', (event: Event) => {
         const source = (event as Event & { source?: HTMLElement | null }).source;
@@ -758,17 +770,7 @@ export function attachFallbackTooltip(
         ctrl.isOpen = true;
         applyContentAndPosition(source, triggerEntry);
       });
-      popoverEl.addEventListener('loseinterest', () => {
-        if (ctrl.activeTrigger) {
-          ctrl.activeTrigger.classList.remove('interest-source');
-        }
-        ctrl.activeTrigger = null;
-        ctrl.appliedSource = null;
-        ctrl.activeIsNative = false;
-        ctrl.isOpen = false;
-        ctrl.lastClosedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        clearDynamicAnchor(popoverEl);
-      });
+      popoverEl.addEventListener('loseinterest', clearOpenPopoverState);
     }
 
     popoverEl.addEventListener('pointerenter', () => {
@@ -818,15 +820,7 @@ export function attachFallbackTooltip(
         const toggleEvt = event as ToggleEvent;
         const open = toggleEvt.newState ? toggleEvt.newState === 'open' : isPopoverOpen(popoverEl);
         if (!open) {
-          if (ctrl.activeTrigger) {
-            ctrl.activeTrigger.classList.remove('interest-source');
-          }
-          ctrl.activeTrigger = null;
-          ctrl.appliedSource = null;
-          ctrl.activeIsNative = false;
-          ctrl.isOpen = false;
-          ctrl.lastClosedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-          clearDynamicAnchor(popoverEl);
+          clearOpenPopoverState();
         }
       },
       { capture: true }

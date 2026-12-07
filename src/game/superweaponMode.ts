@@ -14,6 +14,16 @@
 
 import { SeededRNG, clamp } from '../engine/math.js';
 import {
+  countLiveTeamBuildings,
+  forEachLiveEntity,
+  forEachPlayableTeam,
+  isPlainRecord,
+  packActiveModeState,
+  resolveModeActiveFlag,
+  restoreModeRngState,
+  round2,
+} from './modeHelpers.js';
+import {
   BASE_ALLOY_STORAGE,
   BASE_STORAGE,
   BUILDINGS,
@@ -159,10 +169,7 @@ export class SuperweaponModeSystem {
     this.bootstrapped = true;
 
     const mult = this.getEconomyYieldMult();
-    const teams = this.sim.teams || [];
-    for (let t = 0; t < teams.length; t++) {
-      const ts = teams[t];
-      if (!ts || ts.isWaveDirector) continue;
+    forEachPlayableTeam(this.sim.teams, (ts) => {
       ts.credits = Math.round(ts.credits * mult);
       ts.alloy = Math.round((ts.alloy ?? STARTING_ALLOY) * mult);
       ts.baseStorage = Math.max(ts.baseStorage || BASE_STORAGE, Math.round(BASE_STORAGE * mult), ts.credits);
@@ -173,7 +180,7 @@ export class SuperweaponModeSystem {
         ts.alloy
       );
       ts.alloyStorageCap = Math.max(ts.alloyStorageCap || 0, ts.baseAlloyStorage);
-    }
+    });
 
     this.markNetDirty();
   }
@@ -182,14 +189,11 @@ export class SuperweaponModeSystem {
     team: number,
     opts: { includeReadyAndQueue?: boolean; completedOnly?: boolean } = {}
   ): number {
-    let count = 0;
-    const buildings = this.sim.buildings || [];
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b || b.team !== team || b.hp <= 0 || b.type !== 'superweapon') continue;
-      if (opts.completedOnly && (b.buildProgress ?? 1.0) < 1.0) continue;
-      count++;
-    }
+    let count = countLiveTeamBuildings(
+      this.sim.buildings,
+      team,
+      (b) => b.type === 'superweapon' && (!opts.completedOnly || (b.buildProgress ?? 1.0) >= 1.0)
+    );
     if (opts.includeReadyAndQueue) {
       const ts = this.sim.teams?.[team];
       if (ts?.readyBuilding === 'superweapon') count++;
@@ -268,23 +272,19 @@ export class SuperweaponModeSystem {
     if (fog?.isWorldExplored?.(strike.x, strike.z)) return true;
     const warnRadius = (POWERS.catalyst_strike?.radius ?? 7.5) + 8.0;
     const warnSq = warnRadius * warnRadius;
-    const buildings = this.sim.buildings || [];
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b || b.hp <= 0 || !this.sim.isAllyTeam?.(viewerTeam, b.team)) continue;
-      const dx = b.x - strike.x;
-      const dz = b.z - strike.z;
-      if (dx * dx + dz * dz <= warnSq) return true;
-    }
-    const units = this.sim.units || [];
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u || u.hp <= 0 || !this.sim.isAllyTeam?.(viewerTeam, u.team)) continue;
-      const dx = u.x - strike.x;
-      const dz = u.z - strike.z;
-      if (dx * dx + dz * dz <= warnSq) return true;
-    }
-    return false;
+    const isAllyNearStrike = (
+      list: ReadonlyArray<{ hp: number; team: number; x: number; z: number } | null | undefined>
+    ) => {
+      let near = false;
+      forEachLiveEntity(list, (e) => {
+        if (near || !this.sim.isAllyTeam?.(viewerTeam, e.team)) return;
+        const dx = e.x - strike.x;
+        const dz = e.z - strike.z;
+        if (dx * dx + dz * dz <= warnSq) near = true;
+      });
+      return near;
+    };
+    return isAllyNearStrike(this.sim.buildings) || isAllyNearStrike(this.sim.units);
   }
 
   private _recordAnnouncement(
@@ -349,11 +349,8 @@ export class SuperweaponModeSystem {
   private _syncLaunchersAndWonders(): void {
     const aliveSuperweapons: SimBuildingState[] = [];
     const aliveWonderIds = new Set<number>();
-    const buildings = this.sim.buildings || [];
 
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b || b.hp <= 0) continue;
+    forEachLiveEntity(this.sim.buildings, (b) => {
       if (b.type === 'superweapon') {
         aliveSuperweapons.push(b);
       } else if (b.type === 'wonder') {
@@ -374,7 +371,7 @@ export class SuperweaponModeSystem {
           );
         }
       }
-    }
+    });
 
     for (const id of this.seenWonders.keys()) {
       if (!aliveWonderIds.has(id)) {
@@ -427,13 +424,7 @@ export class SuperweaponModeSystem {
         const online = this._isBuildingOnline(b);
         if (online && rec.cooldownRemaining <= 0 && !rec.readyAnnounced) {
           rec.readyAnnounced = true;
-          const fac = this._getTeamFactionId(b.team);
-          const catName = getDefName(POWERS.catalyst_strike, fac).toUpperCase();
-          const teamLabel = this.sim.teams?.[b.team]?.name || `TEAM ${b.team + 1}`;
-          this._recordAnnouncement('doomsday_ready', b.team, b.id, `${teamLabel}: ${catName} READY`, b.x, b.z, {
-            pingKind: 'superweapon',
-            pingCue: 'superweapon_ready',
-          });
+          this._announceLauncherReady(b);
         } else if (!online || rec.cooldownRemaining > 0) {
           if (rec.cooldownRemaining > 0) rec.readyAnnounced = false;
         }
@@ -445,6 +436,16 @@ export class SuperweaponModeSystem {
         this.launchers.delete(id);
       }
     }
+  }
+
+  private _announceLauncherReady(b: SimBuildingState, teamName?: string): void {
+    const fac = this._getTeamFactionId(b.team);
+    const catName = getDefName(POWERS.catalyst_strike, fac).toUpperCase();
+    const teamLabel = teamName || this.sim.teams?.[b.team]?.name || `TEAM ${b.team + 1}`;
+    this._recordAnnouncement('doomsday_ready', b.team, b.id, `${teamLabel}: ${catName} READY`, b.x, b.z, {
+      pingKind: 'superweapon',
+      pingCue: 'superweapon_ready',
+    });
   }
 
   private _syncTeamPowerCooldown(team: number): void {
@@ -484,7 +485,7 @@ export class SuperweaponModeSystem {
     }
   }
 
-  onBuildingPlaced(building: SimBuildingState | null | undefined): void {
+  private _onStrategicBuildingChanged(building: SimBuildingState | null | undefined): void {
     if (!this.active || !building) return;
     if (building.type === 'superweapon' || building.type === 'wonder') {
       this.syncNow();
@@ -492,12 +493,12 @@ export class SuperweaponModeSystem {
     }
   }
 
+  onBuildingPlaced(building: SimBuildingState | null | undefined): void {
+    this._onStrategicBuildingChanged(building);
+  }
+
   onBuildingCompleted(building: SimBuildingState | null | undefined): void {
-    if (!this.active || !building) return;
-    if (building.type === 'superweapon' || building.type === 'wonder') {
-      this.syncNow();
-      this.markNetDirty();
-    }
+    this._onStrategicBuildingChanged(building);
   }
 
   onWonderStageAdvanced(team: number, building: SimBuildingState, stage: number): void {
@@ -518,41 +519,36 @@ export class SuperweaponModeSystem {
     this.markNetDirty();
   }
 
-  hasReadyLauncher(team: number): boolean {
-    if (!this.active) return false;
+  private _findReadyLauncher(
+    team: number,
+    requireRecord: boolean
+  ): { building: SimBuildingState; record: DoomsdayLauncherRecord | undefined } | null {
+    if (!this.active) return null;
     const ts = this.sim.teams?.[team];
-    if (!ts || ts.defeated || ts.lowPower) return false;
+    if (!ts || ts.defeated || ts.lowPower) return null;
     this._syncLaunchersAndWonders();
     const active = this._getActiveLaunchersForTeam(team);
     for (let i = 0; i < active.length; i++) {
       const b = active[i];
       if (!this._isBuildingOnline(b)) continue;
       const rec = this.launchers.get(b.id);
-      if (!rec || rec.cooldownRemaining <= 0) return true;
+      if (requireRecord ? rec && rec.cooldownRemaining <= 0 : !rec || rec.cooldownRemaining <= 0) {
+        return { building: b, record: rec };
+      }
     }
-    return false;
+    return null;
+  }
+
+  hasReadyLauncher(team: number): boolean {
+    return this._findReadyLauncher(team, false) !== null;
   }
 
   launchCatalystStrike(team: number, wx: number, wz: number): boolean {
-    if (!this.active) return false;
-    const ts = this.sim.teams?.[team];
-    if (!ts || ts.defeated || ts.lowPower) return false;
-
-    this._syncLaunchersAndWonders();
-    const active = this._getActiveLaunchersForTeam(team);
-    let chosen: SimBuildingState | null = null;
-    let chosenRec: DoomsdayLauncherRecord | null = null;
-    for (let i = 0; i < active.length; i++) {
-      const b = active[i];
-      if (!this._isBuildingOnline(b)) continue;
-      const rec = this.launchers.get(b.id);
-      if (rec && rec.cooldownRemaining <= 0) {
-        chosen = b;
-        chosenRec = rec;
-        break;
-      }
-    }
-    if (!chosen || !chosenRec) return false;
+    const ready = this._findReadyLauncher(team, true);
+    if (!ready || !ready.record) return false;
+    const ts = this.sim.teams![team];
+    const chosen = ready.building;
+    const chosenRec = ready.record;
 
     const fullCd = Math.max(1, this.sim.getPowerFullCooldown(team, 'catalyst_strike'));
     chosenRec.fullCooldown = fullCd;
@@ -648,13 +644,7 @@ export class SuperweaponModeSystem {
             rec.cooldownRemaining = 0;
             if (!rec.readyAnnounced) {
               rec.readyAnnounced = true;
-              const fac = this._getTeamFactionId(b.team);
-              const catName = getDefName(POWERS.catalyst_strike, fac).toUpperCase();
-              const teamLabel = ts.name || `TEAM ${b.team + 1}`;
-              this._recordAnnouncement('doomsday_ready', b.team, b.id, `${teamLabel}: ${catName} READY`, b.x, b.z, {
-                pingKind: 'superweapon',
-                pingCue: 'superweapon_ready',
-              });
+              this._announceLauncherReady(b, ts.name);
             }
           }
         }
@@ -921,12 +911,21 @@ export class SuperweaponModeSystem {
     };
   }
 
-  restore(data: Record<string, unknown> | null | undefined): boolean {
-    if (!data || typeof data !== 'object') return false;
-    this.active = data.active !== undefined ? Boolean(data.active) : this.sim.gameMode === 'superweapon_race';
-    if (typeof data.rngState === 'number' && Number.isFinite(data.rngState)) {
-      this.rng.state = data.rngState >>> 0;
+  private _restoreSeenWonders(raw: unknown): void {
+    this.seenWonders.clear();
+    if (!Array.isArray(raw)) return;
+    for (let i = 0; i < raw.length; i++) {
+      const pair = raw[i];
+      if (Array.isArray(pair) && typeof pair[0] === 'number' && typeof pair[1] === 'number') {
+        this.seenWonders.set(pair[0], pair[1]);
+      }
     }
+  }
+
+  restore(data: Record<string, unknown> | null | undefined): boolean {
+    if (!isPlainRecord(data)) return false;
+    this.active = resolveModeActiveFlag(data, this.sim.gameMode, 'superweapon_race');
+    restoreModeRngState(this.rng, data.rngState);
     this.config = normalizeSuperweaponRaceConfig(
       (data.config as Partial<SuperweaponRaceConfig>) || this.sim.superweaponConfig
     );
@@ -1008,35 +1007,23 @@ export class SuperweaponModeSystem {
       }
     }
 
-    this.seenWonders.clear();
-    if (Array.isArray(data.seenWonders)) {
-      for (let i = 0; i < data.seenWonders.length; i++) {
-        const pair = data.seenWonders[i];
-        if (Array.isArray(pair) && typeof pair[0] === 'number' && typeof pair[1] === 'number') {
-          this.seenWonders.set(pair[0], pair[1]);
-        }
-      }
-    }
+    this._restoreSeenWonders(data.seenWonders);
 
     this._lastNetSignature = '';
-    this._netVer++;
+    this.markNetDirty();
     return true;
   }
 
   packNet(): Record<string, unknown> | null {
-    if (!this.active) return null;
-    const r2 = (n: number): number => Math.round((n || 0) * 100) / 100;
-    return {
-      active: this.active,
-      config: { ...this.config },
-      elapsedSec: r2(this.elapsedSec),
+    return packActiveModeState(this.active, this.config, {
+      elapsedSec: round2(this.elapsedSec),
       nextStrikeId: this.nextStrikeId,
       nextAnnouncementSeq: this.nextAnnouncementSeq,
       launchers: Array.from(this.launchers.values()).map((l) => [
         l.buildingId,
         l.team,
-        r2(l.cooldownRemaining),
-        r2(l.fullCooldown),
+        round2(l.cooldownRemaining),
+        round2(l.fullCooldown),
         l.builtAnnounced ? 1 : 0,
         l.readyAnnounced ? 1 : 0,
       ]),
@@ -1044,11 +1031,11 @@ export class SuperweaponModeSystem {
         s.id,
         s.team,
         s.launcherId,
-        r2(s.x),
-        r2(s.z),
-        r2(s.delayRemaining),
-        r2(s.totalDelay),
-        r2(s.launchedAtSec),
+        round2(s.x),
+        round2(s.z),
+        round2(s.delayRemaining),
+        round2(s.totalDelay),
+        round2(s.launchedAtSec),
       ]),
       announcements: this.announcements.map((a) => [
         a.seq,
@@ -1057,18 +1044,18 @@ export class SuperweaponModeSystem {
         a.faction,
         a.buildingId,
         a.stage ?? null,
-        r2(a.time),
+        round2(a.time),
         a.label,
-        a.rawX !== null ? r2(a.rawX) : null,
-        a.rawZ !== null ? r2(a.rawZ) : null,
+        a.rawX !== null ? round2(a.rawX) : null,
+        a.rawZ !== null ? round2(a.rawZ) : null,
       ]),
       seenWonders: Array.from(this.seenWonders.entries()),
-    };
+    });
   }
 
   applyNet(data: Record<string, unknown> | null | undefined): boolean {
-    if (!data || typeof data !== 'object') return false;
-    this.active = data.active !== undefined ? Boolean(data.active) : this.sim.gameMode === 'superweapon_race';
+    if (!isPlainRecord(data)) return false;
+    this.active = resolveModeActiveFlag(data, this.sim.gameMode, 'superweapon_race');
     if (data.config && typeof data.config === 'object') {
       this.config = normalizeSuperweaponRaceConfig(data.config as Partial<SuperweaponRaceConfig>);
     }
@@ -1133,13 +1120,7 @@ export class SuperweaponModeSystem {
       }
     }
     if (Array.isArray(data.seenWonders)) {
-      this.seenWonders.clear();
-      for (let i = 0; i < data.seenWonders.length; i++) {
-        const pair = data.seenWonders[i];
-        if (Array.isArray(pair) && typeof pair[0] === 'number' && typeof pair[1] === 'number') {
-          this.seenWonders.set(pair[0], pair[1]);
-        }
-      }
+      this._restoreSeenWonders(data.seenWonders);
     }
     this.bootstrapped = true;
     this._lastNetSignature = '';

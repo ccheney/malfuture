@@ -10,6 +10,7 @@ import { vectorToYaw } from './direction.js';
 import {
   BIOME,
   DEAD_COLOR_STYLE,
+  buildSortedRingOffsets,
   deriveStablePropId,
   isInsideSpawnBuildZone,
   type GameMapLike,
@@ -23,19 +24,7 @@ export const HAZARD_BOARD_FALLBACK_PROP = 'chevronPostRow';
 const OBJECTIVE_CLEAR_RADIUS = 3;
 
 /** Tile offsets within the board radius, nearest first, then by row and column. */
-const BOARD_OFFSETS: ReadonlyArray<readonly [number, number]> = (() => {
-  const out: Array<readonly [number, number, number]> = [];
-  const r = Math.floor(HAZARD_BOARD_RADIUS);
-  for (let dz = -r; dz <= r; dz++) {
-    for (let dx = -r; dx <= r; dx++) {
-      const d2 = dx * dx + dz * dz;
-      if (d2 > HAZARD_BOARD_RADIUS * HAZARD_BOARD_RADIUS) continue;
-      out.push([dx, dz, d2]);
-    }
-  }
-  out.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
-  return out.map(([dx, dz]) => [dx, dz] as const);
-})();
+const BOARD_OFFSETS: ReadonlyArray<readonly [number, number]> = buildSortedRingOffsets(0, HAZARD_BOARD_RADIUS);
 
 /**
  * Stand a warning row beside each hazard the wayfinding sign list leaves without a board. Open ground

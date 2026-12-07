@@ -20,6 +20,7 @@ import {
   gzipString,
   gunzipToString,
   buildSlotMeta,
+  sortSlotRecords,
 } from './storageWorker.js';
 import type { ReplayMeta, SavePayloadLike, SaveSlotMeta } from './storageWorker.js';
 
@@ -109,7 +110,7 @@ function encodeBase64(u8: Uint8Array): string {
   return btoa(bin);
 }
 
-function decodeBase64(b64: string): Uint8Array {
+export function decodeBase64(b64: string): Uint8Array {
   if (typeof Buffer !== 'undefined') {
     const buf = Buffer.from(b64, 'base64');
     return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -144,32 +145,6 @@ function idbReqPromise<T>(req: IDBRequest<T>): Promise<T> {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error || new Error('Save storage request failed'));
   });
-}
-
-function sortSlotRecords(foundMap: Map<string, SaveSlotMeta>, includeEmpty: boolean): SaveSlotMeta[] {
-  const ordered: SaveSlotMeta[] = [];
-  const seen = new Set<string>();
-  for (const id of SAVE_SLOT_IDS) {
-    seen.add(id);
-    const existing = foundMap.get(id);
-    if (existing) {
-      ordered.push(existing);
-    } else if (includeEmpty) {
-      ordered.push({
-        slotId: id,
-        occupied: false,
-        savedAt: null,
-        summary: null,
-        byteLength: 0,
-        uncompressedBytes: 0,
-        compressed: false,
-      });
-    }
-  }
-  for (const [id, meta] of foundMap.entries()) {
-    if (!seen.has(id)) ordered.push(meta);
-  }
-  return ordered;
 }
 
 export class StorageManager {
@@ -427,20 +402,13 @@ export class StorageManager {
     if (this._backend === 'indexeddb') {
       const db = await this._ensureFallbackDb();
       if (db) {
-        for (let attempt = 0; attempt < 6; attempt++) {
-          try {
-            const tx = db.transaction(IDB_SAVES_STORE, 'readwrite');
-            const store = tx.objectStore(IDB_SAVES_STORE);
-            await idbReqPromise(store.put({ slotId, meta, bytes, compressed }));
-            return { ok: true, slotId, meta };
-          } catch (err) {
-            if (!isQuotaExceededError(err)) break;
-            const pruned = await this._fallbackPruneOldReplays();
-            if (pruned <= 0) {
-              return { ok: false, slotId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
-            }
-          }
-        }
+        const res = await this._tryWithQuotaRetry(async () => {
+          const tx = db.transaction(IDB_SAVES_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_SAVES_STORE);
+          await idbReqPromise(store.put({ slotId, meta, bytes, compressed }));
+        }, null);
+        if (res.ok) return { ok: true, slotId, meta };
+        if (res.quotaError) return { ok: false, slotId, errorCode: 'QuotaExceededError', error: res.quotaError };
       }
     }
 
@@ -448,51 +416,82 @@ export class StorageManager {
     if (ls && this._backend !== 'memory') {
       const storedValue = compressed ? `gz:${encodeBase64(bytes)}` : json;
       const metaJson = JSON.stringify(meta);
-      for (let attempt = 0; attempt < 6; attempt++) {
-        try {
+      const res = await this._tryWithQuotaRetry(
+        async () => {
           ls.setItem(`${LS_SAVE_PREFIX}${slotId}`, storedValue);
           ls.setItem(`${LS_META_PREFIX}${slotId}`, metaJson);
-          return { ok: true, slotId, meta };
-        } catch (err) {
+        },
+        () => {
           try {
             ls.removeItem(`${LS_SAVE_PREFIX}${slotId}`);
             ls.removeItem(`${LS_META_PREFIX}${slotId}`);
           } catch {
             // Ignore cleanup failure
           }
-          if (!isQuotaExceededError(err)) break;
-          const pruned = await this._fallbackPruneOldReplays();
-          if (pruned <= 0) {
-            return { ok: false, slotId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
-          }
         }
-      }
+      );
+      if (res.ok) return { ok: true, slotId, meta };
+      if (res.quotaError) return { ok: false, slotId, errorCode: 'QuotaExceededError', error: res.quotaError };
     }
 
     this._memorySaves.set(slotId, { meta, bytes, compressed });
     return { ok: true, slotId, meta };
   }
 
-  async _fallbackLoadSlot(slotId: string): Promise<unknown> {
-    if (this._backend === 'indexeddb') {
-      const db = await this._ensureFallbackDb();
-      if (db) {
-        try {
-          const tx = db.transaction(IDB_SAVES_STORE, 'readonly');
-          const rec = (await idbReqPromise(tx.objectStore(IDB_SAVES_STORE).get(slotId))) as IdbSaveRecord | undefined;
-          if (rec?.bytes) {
-            const raw = rec.bytes instanceof Uint8Array ? rec.bytes : new Uint8Array(rec.bytes);
-            const json = await gunzipToString(raw);
-            return JSON.parse(json) as unknown;
-          }
-          const memFallback = this._memorySaves.get(slotId);
-          if (memFallback) {
-            return JSON.parse(await gunzipToString(memFallback.bytes)) as unknown;
-          }
-          return null;
-        } catch {
-          // Fall through to localStorage / memory
+  async _tryWithQuotaRetry(
+    writeFn: () => Promise<void>,
+    onError: (() => void) | null,
+    excludeReplayId?: string
+  ): Promise<{ ok: true } | { ok: false; quotaError?: string }> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        await writeFn();
+        return { ok: true };
+      } catch (err) {
+        onError?.();
+        if (!isQuotaExceededError(err)) break;
+        const pruned = await this._fallbackPruneOldReplays(excludeReplayId);
+        if (pruned <= 0) {
+          return { ok: false, quotaError: getErrMsg(err, 'Quota exceeded') };
         }
+      }
+    }
+    return { ok: false };
+  }
+
+  async _readIdbRecord<T>(
+    storeName: string,
+    key: string
+  ): Promise<{ ok: true; record: T | undefined } | { ok: false }> {
+    if (this._backend !== 'indexeddb') return { ok: false };
+    const db = await this._ensureFallbackDb();
+    if (!db) return { ok: false };
+    try {
+      const tx = db.transaction(storeName, 'readonly');
+      const record = (await idbReqPromise(tx.objectStore(storeName).get(key))) as T | undefined;
+      return { ok: true, record };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  async _fallbackLoadSlot(slotId: string): Promise<unknown> {
+    const idbRes = await this._readIdbRecord<IdbSaveRecord>(IDB_SAVES_STORE, slotId);
+    if (idbRes.ok) {
+      try {
+        if (idbRes.record?.bytes) {
+          const raw =
+            idbRes.record.bytes instanceof Uint8Array ? idbRes.record.bytes : new Uint8Array(idbRes.record.bytes);
+          const json = await gunzipToString(raw);
+          return JSON.parse(json) as unknown;
+        }
+        const memFallback = this._memorySaves.get(slotId);
+        if (memFallback) {
+          return JSON.parse(await gunzipToString(memFallback.bytes)) as unknown;
+        }
+        return null;
+      } catch {
+        // Fall through to localStorage / memory
       }
     }
 
@@ -518,18 +517,8 @@ export class StorageManager {
   }
 
   async _fallbackHasSlot(slotId: string): Promise<boolean> {
-    if (this._backend === 'indexeddb') {
-      const db = await this._ensureFallbackDb();
-      if (db) {
-        try {
-          const tx = db.transaction(IDB_SAVES_STORE, 'readonly');
-          const rec = (await idbReqPromise(tx.objectStore(IDB_SAVES_STORE).get(slotId))) as IdbSaveRecord | undefined;
-          if (rec) return true;
-        } catch {
-          // Fall through
-        }
-      }
-    }
+    const idbRes = await this._readIdbRecord<IdbSaveRecord>(IDB_SAVES_STORE, slotId);
+    if (idbRes.ok && idbRes.record) return true;
     const ls = this._getLocalStorage();
     if (ls && this._backend !== 'memory') {
       try {
@@ -827,19 +816,16 @@ export class StorageManager {
     if (this._backend === 'indexeddb') {
       const db = await this._ensureFallbackDb();
       if (db) {
-        for (let attempt = 0; attempt < 6; attempt++) {
-          try {
+        const res = await this._tryWithQuotaRetry(
+          async () => {
             const tx = db.transaction(IDB_REPLAYS_STORE, 'readwrite');
             await idbReqPromise(tx.objectStore(IDB_REPLAYS_STORE).put({ replayId, meta: fullMeta, bytes: gz.bytes }));
-            return { ok: true, replayId, meta: fullMeta };
-          } catch (err) {
-            if (!isQuotaExceededError(err)) break;
-            const pruned = await this._fallbackPruneOldReplays(replayId);
-            if (pruned <= 0) {
-              return { ok: false, replayId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
-            }
-          }
-        }
+          },
+          null,
+          replayId
+        );
+        if (res.ok) return { ok: true, replayId, meta: fullMeta };
+        if (res.quotaError) return { ok: false, replayId, errorCode: 'QuotaExceededError', error: res.quotaError };
       }
     }
 
@@ -847,25 +833,23 @@ export class StorageManager {
     if (ls && this._backend !== 'memory') {
       const b64 = encodeBase64(gz.bytes);
       const metaJson = JSON.stringify(fullMeta);
-      for (let attempt = 0; attempt < 6; attempt++) {
-        try {
+      const res = await this._tryWithQuotaRetry(
+        async () => {
           ls.setItem(`${LS_REPLAY_PREFIX}${replayId}`, b64);
           ls.setItem(`${LS_REPLAY_META_PREFIX}${replayId}`, metaJson);
-          return { ok: true, replayId, meta: fullMeta };
-        } catch (err) {
+        },
+        () => {
           try {
             ls.removeItem(`${LS_REPLAY_PREFIX}${replayId}`);
             ls.removeItem(`${LS_REPLAY_META_PREFIX}${replayId}`);
           } catch {
             // Ignore cleanup failure
           }
-          if (!isQuotaExceededError(err)) break;
-          const pruned = await this._fallbackPruneOldReplays(replayId);
-          if (pruned <= 0) {
-            return { ok: false, replayId, errorCode: 'QuotaExceededError', error: getErrMsg(err, 'Quota exceeded') };
-          }
-        }
-      }
+        },
+        replayId
+      );
+      if (res.ok) return { ok: true, replayId, meta: fullMeta };
+      if (res.quotaError) return { ok: false, replayId, errorCode: 'QuotaExceededError', error: res.quotaError };
     }
 
     this._memoryReplays.set(replayId, { meta: fullMeta, bytes: gz.bytes });

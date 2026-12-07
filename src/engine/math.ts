@@ -63,6 +63,20 @@ export class SeededRNG {
   }
 }
 
+export function mulberry32(seed: number): () => number {
+  const rng = new SeededRNG(seed);
+  return () => rng.next();
+}
+
+const COMPASS_8_DIRS = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'] as const;
+
+/** 8-way compass direction from delta vector (North = -Z, East = +X). */
+export function compassDirectionFromDelta(dx: number, dz: number): string {
+  const angle = Math.atan2(dz, dx);
+  const idx = ((Math.round((angle / (Math.PI * 2)) * 8) % 8) + 8) % 8;
+  return COMPASS_8_DIRS[idx];
+}
+
 export const Vec2 = {
   len: (x: number, y: number): number => Math.hypot(x, y),
   dist: (ax: number, ay: number, bx: number, by: number): number => Math.hypot(bx - ax, by - ay),

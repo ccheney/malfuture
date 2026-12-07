@@ -120,6 +120,19 @@ export interface InputCameraLike {
   [key: string]: unknown;
 }
 
+function panCameraScreen(camera: InputCameraLike, sx: number, sz: number): void {
+  if (typeof camera.panBy === 'function') {
+    camera.panBy(sx, sz, false);
+  } else if (typeof camera.panScreen === 'function') {
+    camera.panScreen(sx, sz);
+  } else if (typeof camera.pan === 'function') {
+    const yaw = camera.yaw ?? Math.PI * 0.25;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    camera.pan(sx * cos - sz * sin, sx * sin + sz * cos);
+  }
+}
+
 export interface InputUiStateLike {
   mode: string;
   selectedIds: number[];
@@ -1120,16 +1133,8 @@ export class InputController {
       if (this.uiState?.hoveredMapObject?.kind === 'scrap_field') {
         return true;
       }
-      if (world && Array.isArray(sim.scrapFields)) {
-        const localTeam = sim.localTeam ?? sim.playerTeam ?? 0;
-        const hitField = sim.scrapFields.some((sf) => {
-          if (!sf || !this._isWorldExplored(sim, sf.x, sf.z)) return false;
-          const mem = getRememberedScrapField(sim, sf, localTeam, false);
-          return (
-            !mem.depleted && mem.amount > 0 && Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
-          );
-        });
-        if (hitField) return true;
+      if (world && this._findScrapFieldNearWorld(sim, world.wx, world.wz, sim.localTeam ?? sim.playerTeam ?? 0)) {
+        return true;
       }
     }
     return false;
@@ -2145,18 +2150,11 @@ export class InputController {
     const viewportH = Math.max(1, (rect ? rect.height : this.canvas?.clientHeight) || 720);
     const scaleX = (2 * camHeight * Math.tan(fovRad * 0.5)) / (viewportH * sinPitch);
     const scaleZ = scaleX / sinPitch;
-    if (typeof this.camera.panBy === 'function') {
-      this.camera.panBy(-dx * scaleX, -dy * scaleZ, false);
-    } else if (typeof this.camera.panScreen === 'function') {
-      this.camera.panScreen(-dx * scaleX, -dy * scaleZ);
-    } else if (typeof this.camera.pan === 'function') {
-      const yaw = this.camera.yaw ?? Math.PI * 0.25;
-      const cos = Math.cos(yaw);
-      const sin = Math.sin(yaw);
-      const sx = -dx * scaleX;
-      const sz = -dy * scaleZ;
-      this.camera.pan(sx * cos - sz * sin, sx * sin + sz * cos);
-    }
+    panCameraScreen(this.camera, -dx * scaleX, -dy * scaleZ);
+  }
+
+  _panCameraScreen(sx: number, sz: number): void {
+    panCameraScreen(this.camera, sx, sz);
   }
 
   screenToWorld(sx: number, sy: number): { wx: number; wy: number; wz: number } | null {
@@ -2212,6 +2210,22 @@ export class InputController {
     return null;
   }
 
+  _getPlacementFootprintTile(
+    type: string | null | undefined,
+    wx: number,
+    wz: number
+  ): { bw: number; bh: number; tx: number; tz: number } {
+    const def = type ? (BUILDINGS as Record<string, BuildingDef>)[type] : undefined;
+    const bw = def?.w || 2;
+    const bh = def?.h || 2;
+    return {
+      bw,
+      bh,
+      tx: clamp(Math.floor(wx / TILE_SIZE - (bw - 1) * 0.5), 0, MAP_SIZE - bw),
+      tz: clamp(Math.floor(wz / TILE_SIZE - (bh - 1) * 0.5), 0, MAP_SIZE - bh),
+    };
+  }
+
   refreshPlacement(): void {
     const sim = this.getSim();
     const p = this.uiState.placement;
@@ -2222,17 +2236,18 @@ export class InputController {
       return;
     }
 
-    const def = p.type ? (BUILDINGS as Record<string, BuildingDef>)[p.type] : undefined;
-    const bw = def?.w || 2;
-    const bh = def?.h || 2;
+    const {
+      bw,
+      bh,
+      tx: camTx,
+      tz: camTz,
+    } = this._getPlacementFootprintTile(p.type, this.camera.targetX ?? 0, this.camera.targetZ ?? 0);
     const playerTeam = this._getLocalTeam(sim);
     const canPlace = (tx: number, tz: number): boolean =>
       typeof sim.canPlaceBuilding === 'function'
         ? Boolean(sim.canPlaceBuilding(playerTeam, p.type as string, tx, tz))
         : true;
 
-    const camTx = clamp(Math.floor((this.camera.targetX ?? 0) / TILE_SIZE - (bw - 1) * 0.5), 0, MAP_SIZE - bw);
-    const camTz = clamp(Math.floor((this.camera.targetZ ?? 0) / TILE_SIZE - (bh - 1) * 0.5), 0, MAP_SIZE - bh);
     if (canPlace(camTx, camTz)) {
       p.tx = camTx;
       p.tz = camTz;
@@ -2276,11 +2291,7 @@ export class InputController {
       p.valid = false;
       return;
     }
-    const def = p.type ? (BUILDINGS as Record<string, BuildingDef>)[p.type] : undefined;
-    const bw = def?.w || 2;
-    const bh = def?.h || 2;
-    const tx = clamp(Math.floor(world.wx / TILE_SIZE - (bw - 1) * 0.5), 0, MAP_SIZE - bw);
-    const tz = clamp(Math.floor(world.wz / TILE_SIZE - (bh - 1) * 0.5), 0, MAP_SIZE - bh);
+    const { bw, bh, tx, tz } = this._getPlacementFootprintTile(p.type, world.wx, world.wz);
     p.tx = tx;
     p.tz = tz;
     const localTeam = this._getLocalTeam(sim);
@@ -2539,7 +2550,24 @@ export class InputController {
       .map((u) => u.id);
   }
 
-  _issueAttackMoveAtPointer(e: { shiftKey?: boolean } | null = null): void {
+  _tryIssueAttackPropAtWorld(sim: InputSimLike, combatIds: number[], wx: number, wz: number): boolean {
+    if (combatIds.length === 0 || typeof sim.pickDestructibleProp !== 'function') return false;
+    const rawProp = sim.pickDestructibleProp(wx, wz, 2.6);
+    const prop = rawProp && this._isWorldExplored(sim, rawProp.x ?? wx, rawProp.z ?? wz) ? rawProp : null;
+    if (!prop) return false;
+    if (!this._dispatch('attackProp', { unitIds: combatIds, propId: prop.propId })) {
+      sim.issueAttackProp?.(combatIds, prop.propId);
+    }
+    this._pushMarker(prop.x ?? wx, prop.z ?? wz, 'attack');
+    this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
+    return true;
+  }
+
+  _runSelectedUnitPointerOrder(
+    e: { shiftKey?: boolean } | null,
+    clearPropHover: boolean,
+    action: (sim: InputSimLike, world: { wx: number; wz: number }, unitIds: number[], queue: boolean) => void
+  ): void {
     if (this.readOnly) return;
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
@@ -2547,71 +2575,52 @@ export class InputController {
     if (sim && world) {
       const unitIds = this._getSelectedFriendlyUnitIds(sim);
       if (unitIds.length > 0) {
-        const combatIds = this._getSelectedCombatUnitIds(sim);
-        const rawProp = combatIds.length > 0 ? sim.pickDestructibleProp?.(world.wx, world.wz, 2.6) : null;
-        const prop =
-          rawProp && this._isWorldExplored(sim, rawProp.x ?? world.wx, rawProp.z ?? world.wz) ? rawProp : null;
-        if (prop) {
-          if (!this._dispatch('attackProp', { unitIds: combatIds, propId: prop.propId })) {
-            sim.issueAttackProp?.(combatIds, prop.propId);
-          }
-          this._pushMarker(prop.x ?? world.wx, prop.z ?? world.wz, 'attack');
-          this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
-        } else {
-          if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, attackMove: true, queue })) {
-            sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove: true, queue });
-          }
-          this._pushMarker(world.wx, world.wz, 'attack');
-          this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
-        }
+        action(sim, world, unitIds, queue);
       }
     }
-    this._clearPropHover();
+    if (clearPropHover) this._clearPropHover();
     this.uiState.mode = 'normal';
     this.onModeChange();
     this._syncVirtualCursorState();
+  }
+
+  _issueAttackMoveAtPointer(e: { shiftKey?: boolean } | null = null): void {
+    this._runSelectedUnitPointerOrder(e, true, (sim, world, unitIds, queue) => {
+      const combatIds = this._getSelectedCombatUnitIds(sim);
+      if (!this._tryIssueAttackPropAtWorld(sim, combatIds, world.wx, world.wz)) {
+        if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, attackMove: true, queue })) {
+          sim.issueMove?.(unitIds, world.wx, world.wz, { attackMove: true, queue });
+        }
+        this._pushMarker(world.wx, world.wz, 'attack');
+        this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
+      }
+    });
   }
 
   _issuePatrolAtPointer(e: { shiftKey?: boolean } | null = null): void {
-    if (this.readOnly) return;
-    const sim = this.getSim();
-    const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
-    const queue = Boolean(e?.shiftKey);
-    if (sim && world) {
-      const unitIds = this._getSelectedFriendlyUnitIds(sim);
-      if (unitIds.length > 0) {
-        if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, patrol: true, queue })) {
-          if (typeof sim.issuePatrol === 'function') {
-            sim.issuePatrol(unitIds, world.wx, world.wz, undefined, undefined, { queue });
-          } else {
-            sim.issueMove?.(unitIds, world.wx, world.wz, { patrol: true, queue });
-          }
+    this._runSelectedUnitPointerOrder(e, false, (sim, world, unitIds, queue) => {
+      if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, patrol: true, queue })) {
+        if (typeof sim.issuePatrol === 'function') {
+          sim.issuePatrol(unitIds, world.wx, world.wz, undefined, undefined, { queue });
+        } else {
+          sim.issueMove?.(unitIds, world.wx, world.wz, { patrol: true, queue });
         }
-        this._pushMarker(world.wx, world.wz, 'patrol');
-        this.audio?.playClick?.();
       }
-    }
-    this.uiState.mode = 'normal';
-    this.onModeChange();
-    this._syncVirtualCursorState();
+      this._pushMarker(world.wx, world.wz, 'patrol');
+      this.audio?.playClick?.();
+    });
   }
 
-  _castCalldownAtPointer(cmdName: string, markerKind = 'recon'): void {
+  _castAbilityAtPointer(
+    markerKind: string,
+    invoke: (sim: InputSimLike, playerTeam: number, wx: number, wz: number) => boolean | undefined
+  ): void {
     if (this.readOnly) return;
     const sim = this.getSim();
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
     if (sim && world) {
       const playerTeam = this._getLocalTeam(sim);
-      const routed = this._dispatch(cmdName, { wx: world.wx, wz: world.wz });
-      let ok: boolean | undefined = true;
-      if (!routed) {
-        if (cmdName === 'triggerDropBunker') {
-          ok = sim.relics?.triggerDropBunker?.(playerTeam, world.wx, world.wz);
-        } else if (cmdName === 'triggerDropPod') {
-          ok = sim.worldMechanics?.triggerDropPod?.(playerTeam, world.wx, world.wz);
-        }
-      }
-      if (ok !== false) {
+      if (invoke(sim, playerTeam, world.wx, world.wz) !== false) {
         this._pushMarker(world.wx, world.wz, markerKind);
         this.audio?.playClick?.();
       }
@@ -2620,21 +2629,24 @@ export class InputController {
     this.onModeChange();
   }
 
-  _castPowerAtPointer(powerId: string): void {
-    if (this.readOnly) return;
-    const sim = this.getSim();
-    const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
-    if (sim && world) {
-      const playerTeam = this._getLocalTeam(sim);
-      const routed = this._dispatch('usePower', { powerId, wx: world.wx, wz: world.wz });
-      const ok = routed ? true : sim.castPower?.(playerTeam, powerId, world.wx, world.wz);
-      if (ok !== false) {
-        this._pushMarker(world.wx, world.wz, powerId === 'catalyst_strike' ? 'catalyst' : 'recon');
-        this.audio?.playClick?.();
+  _castCalldownAtPointer(cmdName: string, markerKind = 'recon'): void {
+    this._castAbilityAtPointer(markerKind, (sim, playerTeam, wx, wz) => {
+      if (this._dispatch(cmdName, { wx, wz })) return true;
+      if (cmdName === 'triggerDropBunker') {
+        return sim.relics?.triggerDropBunker?.(playerTeam, wx, wz);
       }
-    }
-    this.uiState.mode = 'normal';
-    this.onModeChange();
+      if (cmdName === 'triggerDropPod') {
+        return sim.worldMechanics?.triggerDropPod?.(playerTeam, wx, wz);
+      }
+      return true;
+    });
+  }
+
+  _castPowerAtPointer(powerId: string): void {
+    this._castAbilityAtPointer(powerId === 'catalyst_strike' ? 'catalyst' : 'recon', (sim, playerTeam, wx, wz) => {
+      if (this._dispatch('usePower', { powerId, wx, wz })) return true;
+      return sim.castPower?.(playerTeam, powerId, wx, wz);
+    });
   }
 
   _issueRallyAtPointer() {
@@ -2653,42 +2665,47 @@ export class InputController {
     this.onModeChange();
   }
 
-  _repairAtPointer() {
-    if (this.readOnly) return;
+  _pickFriendlyBuildingAtPointer(): {
+    sim: InputSimLike;
+    playerTeam: number;
+    hitB: InputBuildingLike;
+  } | null {
+    if (this.readOnly) return null;
     const sim = this.getSim();
-    if (!sim) return;
+    if (!sim) return null;
     const playerTeam = this._getLocalTeam(sim);
     const hitB = this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, playerTeam);
-    if (hitB) {
-      if (!this._dispatch('repairBuilding', { buildingId: hitB.id })) {
-        if (typeof sim.repairBuilding === 'function') sim.repairBuilding(playerTeam, hitB.id);
-        else if (typeof sim.toggleRepair === 'function') sim.toggleRepair(hitB.id);
-        else hitB.repairing = !hitB.repairing;
-      }
-      this.audio?.playClick?.();
+    return hitB ? { sim, playerTeam, hitB } : null;
+  }
+
+  _repairAtPointer() {
+    const picked = this._pickFriendlyBuildingAtPointer();
+    if (!picked) return;
+    const { sim, playerTeam, hitB } = picked;
+    if (!this._dispatch('repairBuilding', { buildingId: hitB.id })) {
+      if (typeof sim.repairBuilding === 'function') sim.repairBuilding(playerTeam, hitB.id);
+      else if (typeof sim.toggleRepair === 'function') sim.toggleRepair(hitB.id);
+      else hitB.repairing = !hitB.repairing;
     }
+    this.audio?.playClick?.();
   }
 
   _sellAtPointer() {
-    if (this.readOnly) return;
-    const sim = this.getSim();
-    if (!sim) return;
-    const playerTeam = this._getLocalTeam(sim);
-    const hitB = this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, playerTeam);
-    if (hitB) {
-      if (hitB.type === 'yard') {
-        const fac = this._getLocalFaction(sim);
-        this.onUiNotify?.(
-          `${getDefName(BUILDINGS.yard, fac)} cannot be sold — press [${formatKeyCodeLabel(this.keybinds.packDeploy)}] to pack into ${getDefName(UNITS.mcv, fac)}`
-        );
-        this._playAudioOrClick('playError');
-        return;
-      }
-      if (!this._dispatch('sellBuilding', { buildingId: hitB.id })) {
-        if (typeof sim.sellBuilding === 'function') sim.sellBuilding(playerTeam, hitB.id);
-      }
-      this._playAudioOrClick('playUnload');
+    const picked = this._pickFriendlyBuildingAtPointer();
+    if (!picked) return;
+    const { sim, playerTeam, hitB } = picked;
+    if (hitB.type === 'yard') {
+      const fac = this._getLocalFaction(sim);
+      this.onUiNotify?.(
+        `${getDefName(BUILDINGS.yard, fac)} cannot be sold — press [${formatKeyCodeLabel(this.keybinds.packDeploy)}] to pack into ${getDefName(UNITS.mcv, fac)}`
+      );
+      this._playAudioOrClick('playError');
+      return;
     }
+    if (!this._dispatch('sellBuilding', { buildingId: hitB.id })) {
+      if (typeof sim.sellBuilding === 'function') sim.sellBuilding(playerTeam, hitB.id);
+    }
+    this._playAudioOrClick('playUnload');
   }
 
   _handleLeftDown(e: PointerEvent): void {
@@ -2849,15 +2866,7 @@ export class InputController {
     const picked: InputUnitLike[] = [];
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam) continue;
-      const yOff = (UNITS as Record<string, UnitDef>)[u.type]?.flying ? 2.4 : 0.6;
-      const scr = projectToScreen(
-        u.x ?? u.wx ?? 0,
-        (u.y ?? u.wy ?? 0) + yOff,
-        u.z ?? u.wz ?? 0,
-        this.camera.viewProj,
-        w,
-        h
-      );
+      const scr = this._projectUnitToScreen(u, w, h);
       if (!scr || !scr.visible) continue;
       if (scr.x >= minX && scr.x <= maxX && scr.y >= minY && scr.y <= maxY) {
         picked.push(u);
@@ -2883,6 +2892,11 @@ export class InputController {
     }
   }
 
+  _projectUnitToScreen(u: InputUnitLike, w: number, h: number) {
+    const yOff = (UNITS as Record<string, UnitDef>)[u.type]?.flying ? 2.4 : 0.6;
+    return projectToScreen(u.x ?? u.wx ?? 0, (u.y ?? u.wy ?? 0) + yOff, u.z ?? u.wz ?? 0, this.camera.viewProj!, w, h);
+  }
+
   _selectAllVisibleOfType(sim: InputSimLike, unitType: string): void {
     if (!this.camera.viewProj) return;
     const visRect = this._getCanvasRect();
@@ -2892,15 +2906,7 @@ export class InputController {
     const ids: number[] = [];
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam || u.type !== unitType) continue;
-      const yOff = (UNITS as Record<string, UnitDef>)[u.type]?.flying ? 2.4 : 0.6;
-      const scr = projectToScreen(
-        u.x ?? u.wx ?? 0,
-        (u.y ?? u.wy ?? 0) + yOff,
-        u.z ?? u.wz ?? 0,
-        this.camera.viewProj,
-        w,
-        h
-      );
+      const scr = this._projectUnitToScreen(u, w, h);
       if (scr && scr.visible && scr.x >= 0 && scr.x <= w && scr.y >= 0 && scr.y <= h) {
         ids.push(u.id);
       }
@@ -3270,14 +3276,8 @@ export class InputController {
     const salvagerIds = selectedUnits
       .filter((u) => u.type === 'salvager' || u.isSalvager || (UNITS as Record<string, UnitDef>)[u.type]?.isSalvager)
       .map((u) => u.id);
-    if (salvagerIds.length > 0 && Array.isArray(sim.scrapFields)) {
-      const scrapField = sim.scrapFields.find((sf) => {
-        if (!sf || !this._isWorldExplored(sim, sf.x, sf.z)) return false;
-        const mem = getRememberedScrapField(sim, sf, playerTeam, false);
-        return (
-          !mem.depleted && mem.amount > 0 && Math.hypot(sf.x - world.wx, sf.z - world.wz) <= (sf.radius || 2.8) + 1.5
-        );
-      });
+    if (salvagerIds.length > 0) {
+      const scrapField = this._findScrapFieldNearWorld(sim, world.wx, world.wz, playerTeam);
       if (scrapField) {
         if (
           !this._dispatch('salvage', {
@@ -3312,17 +3312,8 @@ export class InputController {
 
     // 3b. Force-fire demolish intact destructible city building (direct Right-Click or Ctrl+Right-Click with combat units)
     const combatIds = this._getSelectedCombatUnitIds(sim);
-    if (combatIds.length > 0 && typeof sim.pickDestructibleProp === 'function') {
-      const rawProp = sim.pickDestructibleProp(world.wx, world.wz, 2.6);
-      const prop = rawProp && this._isWorldExplored(sim, rawProp.x ?? world.wx, rawProp.z ?? world.wz) ? rawProp : null;
-      if (prop) {
-        if (!this._dispatch('attackProp', { unitIds: combatIds, propId: prop.propId })) {
-          sim.issueAttackProp?.(combatIds, prop.propId);
-        }
-        this._pushMarker(prop.x ?? world.wx, prop.z ?? world.wz, 'attack');
-        this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
-        return;
-      }
+    if (this._tryIssueAttackPropAtWorld(sim, combatIds, world.wx, world.wz)) {
+      return;
     }
 
     // 4. Default ground move (Shift+Right-Click queues waypoints)
@@ -3335,26 +3326,41 @@ export class InputController {
     this._playAudioOrClick('playOrder', attackMove ? 'attack' : 'move', this._getLocalFaction(sim));
   }
 
-  _isWorldExplored(sim: InputSimLike, wx: number, wz: number): boolean {
+  _findScrapFieldNearWorld(sim: InputSimLike, wx: number, wz: number, team: number) {
+    if (!Array.isArray(sim.scrapFields)) return null;
+    return (
+      sim.scrapFields.find((sf) => {
+        if (!sf || !this._isWorldExplored(sim, sf.x, sf.z)) return false;
+        const mem = getRememberedScrapField(sim, sf, team, false);
+        return !mem.depleted && mem.amount > 0 && Math.hypot(sf.x - wx, sf.z - wz) <= (sf.radius || 2.8) + 1.5;
+      }) ?? null
+    );
+  }
+
+  _resolveFogTileAtWorld(sim: InputSimLike, wx: number, wz: number) {
     const localTeam = this._getLocalTeam(sim);
-    if (localTeam < 0) return true;
+    if (localTeam < 0) return null;
     const fog = sim.getTeamFog?.(localTeam) ?? sim.fog;
-    if (!fog) return true;
-    if (typeof fog.isWorldExplored === 'function') return fog.isWorldExplored(wx, wz);
+    if (!fog) return null;
     const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
     const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    return { fog, tx, tz };
+  }
+
+  _isWorldExplored(sim: InputSimLike, wx: number, wz: number): boolean {
+    const res = this._resolveFogTileAtWorld(sim, wx, wz);
+    if (!res) return true;
+    const { fog, tx, tz } = res;
+    if (typeof fog.isWorldExplored === 'function') return fog.isWorldExplored(wx, wz);
     if (typeof fog.isExplored === 'function') return fog.isExplored(tx, tz);
     if (fog.grid) return (fog.grid[tz * MAP_SIZE + tx] ?? 0) >= 1;
     return true;
   }
 
   _isWorldVisible(sim: InputSimLike, wx: number, wz: number): boolean {
-    const localTeam = this._getLocalTeam(sim);
-    if (localTeam < 0) return true;
-    const fog = sim.getTeamFog?.(localTeam) ?? sim.fog;
-    if (!fog) return true;
-    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
-    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+    const res = this._resolveFogTileAtWorld(sim, wx, wz);
+    if (!res) return true;
+    const { fog, tx, tz } = res;
     if (fog.grid) return (fog.grid[tz * MAP_SIZE + tx] ?? 0) >= 2;
     return this._isWorldExplored(sim, wx, wz);
   }
@@ -3519,15 +3525,19 @@ export class InputController {
     return this._getSelectedFriendlyBuildings(sim).map((b) => b.id);
   }
 
+  _applyLocalRallyPoints(sim: InputSimLike, buildingIds: number[], wx: number, wz: number): void {
+    const idSet = new Set(buildingIds);
+    for (const b of sim.buildings || []) {
+      if (b && idSet.has(b.id) && (BUILDINGS as Record<string, BuildingDef>)[b.type]?.trains) {
+        b.rallyPoint = { x: wx, z: wz };
+      }
+    }
+  }
+
   _setRally(sim: InputSimLike, buildingIds: number[], wx: number, wz: number): void {
     if (this.readOnly) return;
     if (this._dispatch('setRally', { buildingIds, wx, wz })) {
-      const idSet = new Set(buildingIds);
-      for (const b of sim.buildings || []) {
-        if (b && idSet.has(b.id) && (BUILDINGS as Record<string, BuildingDef>)[b.type]?.trains) {
-          b.rallyPoint = { x: wx, z: wz };
-        }
-      }
+      this._applyLocalRallyPoints(sim, buildingIds, wx, wz);
       return;
     }
     if (typeof sim.setRallyPoint === 'function') {
@@ -3536,12 +3546,7 @@ export class InputController {
       }
       return;
     }
-    const idSet = new Set(buildingIds);
-    for (const b of sim.buildings || []) {
-      if (b && idSet.has(b.id) && (BUILDINGS as Record<string, BuildingDef>)[b.type]?.trains) {
-        b.rallyPoint = { x: wx, z: wz };
-      }
-    }
+    this._applyLocalRallyPoints(sim, buildingIds, wx, wz);
   }
 
   _pushMarker(wx: number, wz: number, kind: string): void {
@@ -3977,18 +3982,23 @@ export class InputController {
     return u.state === 'IDLE' && !u.attackTargetId && !u.attackPropId && (!u.waypoints || u.waypoints.length === 0);
   }
 
-  cycleIdleWorker(sim: InputSimLike | null | undefined = this.getSim()): InputUnitLike | null {
+  _cycleIdleUnit(
+    sim: InputSimLike | null | undefined,
+    predicate: (u: InputUnitLike) => boolean,
+    emptyMessage: string,
+    indexKey: '_idleWorkerCycleIdx' | '_idleCombatCycleIdx'
+  ): InputUnitLike | null {
     if (!sim) return null;
     const playerTeam = this._getLocalTeam(sim);
-    const idleWorkers = (sim.units || [])
-      .filter((u) => u && u.team === playerTeam && this._isUnitIdleWorker(u))
+    const idleUnits = (sim.units || [])
+      .filter((u) => u && u.team === playerTeam && predicate(u))
       .sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
-    if (idleWorkers.length === 0) {
-      this.onUiNotify?.('No idle workers');
+    if (idleUnits.length === 0) {
+      this.onUiNotify?.(emptyMessage);
       return null;
     }
-    const unit = idleWorkers[this._idleWorkerCycleIdx % idleWorkers.length];
-    this._idleWorkerCycleIdx = (this._idleWorkerCycleIdx + 1) % idleWorkers.length;
+    const unit = idleUnits[this[indexKey] % idleUnits.length];
+    this[indexKey] = (this[indexKey] + 1) % idleUnits.length;
     this.uiState.selectedIds = [unit.id];
     this.uiState.selectedMapObject = null;
     const wx = unit.x ?? unit.wx ?? 0;
@@ -3999,26 +4009,12 @@ export class InputController {
     return unit;
   }
 
+  cycleIdleWorker(sim: InputSimLike | null | undefined = this.getSim()): InputUnitLike | null {
+    return this._cycleIdleUnit(sim, (u) => this._isUnitIdleWorker(u), 'No idle workers', '_idleWorkerCycleIdx');
+  }
+
   cycleIdleCombatUnit(sim: InputSimLike | null | undefined = this.getSim()): InputUnitLike | null {
-    if (!sim) return null;
-    const playerTeam = this._getLocalTeam(sim);
-    const idleCombat = (sim.units || [])
-      .filter((u) => u && u.team === playerTeam && this._isUnitIdleCombat(u))
-      .sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
-    if (idleCombat.length === 0) {
-      this.onUiNotify?.('No idle combat units');
-      return null;
-    }
-    const unit = idleCombat[this._idleCombatCycleIdx % idleCombat.length];
-    this._idleCombatCycleIdx = (this._idleCombatCycleIdx + 1) % idleCombat.length;
-    this.uiState.selectedIds = [unit.id];
-    this.uiState.selectedMapObject = null;
-    const wx = unit.x ?? unit.wx ?? 0;
-    const wz = unit.z ?? unit.wz ?? 0;
-    if (typeof this.camera.jumpTo === 'function') this.camera.jumpTo(wx, wz);
-    else this.camera.focusOn?.(wx, wz);
-    this.audio?.playClick?.();
-    return unit;
+    return this._cycleIdleUnit(sim, (u) => this._isUnitIdleCombat(u), 'No idle combat units', '_idleCombatCycleIdx');
   }
 
   _centerOnHomeYard(sim: InputSimLike | null | undefined): void {
@@ -4098,16 +4094,7 @@ export class InputController {
       const panSpeed = 34 * heightScale * (this.panSpeedMult || 1.0) * dt;
       const fx = right / len;
       const fz = -forward / len;
-      if (typeof this.camera.panBy === 'function') {
-        this.camera.panBy(fx * panSpeed, fz * panSpeed, false);
-      } else if (typeof this.camera.panScreen === 'function') {
-        this.camera.panScreen(fx * panSpeed, fz * panSpeed);
-      } else if (typeof this.camera.pan === 'function') {
-        const yaw = this.camera.yaw ?? Math.PI * 0.25;
-        const cos = Math.cos(yaw);
-        const sin = Math.sin(yaw);
-        this.camera.pan((fx * cos - fz * sin) * panSpeed, (fx * sin + fz * cos) * panSpeed);
-      }
+      this._panCameraScreen(fx * panSpeed, fz * panSpeed);
     }
 
     if (this._lockedHoverDirty && this.isPointerLocked() && !this._leftDown && !this._wallPainting) {

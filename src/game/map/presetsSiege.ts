@@ -10,7 +10,7 @@
  * Pure deterministic map recipes (144x144 gen grid upsampled to 192x192).
  */
 
-import { MAP_SIZE, clamp, lerp } from '../../engine/math.js';
+import { MAP_SIZE, clamp } from '../../engine/math.js';
 import type { GameModeId, MapMeta, MonolithSiegeSplit } from '../types.js';
 import {
   BIOME,
@@ -23,6 +23,7 @@ import {
   type SpawnPoint,
 } from './constants.js';
 export { SIEGE_MAP_SEEDS };
+import { forEachNoiseTile, paintPortalSpur, paintRampWithCenterRoad } from './presetHelpers.js';
 import { paintAsphaltPolyline, paintRingRoad } from './roadsAndUrban.js';
 import {
   paintCliffMesa,
@@ -178,66 +179,6 @@ function buildRoleAndActiveSpawns(
   };
 }
 
-function paintRampWithCenterRoad(
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-  rampHalfW: number,
-  roadHalfW: number,
-  hStart: number,
-  hEnd: number,
-  biomes: Uint8Array,
-  heights: Float32Array,
-  walkGrid: Uint8Array,
-  buildGrid: Uint8Array,
-  gridSize: number,
-  recordTo?: Array<Array<[number, number]>>
-): void {
-  paintSwitchbackRamp(
-    [
-      [ax, az],
-      [bx, bz],
-    ],
-    rampHalfW,
-    hStart,
-    hEnd,
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    gridSize
-  );
-  paintAsphaltPolyline(
-    [
-      [ax, az],
-      [bx, bz],
-    ],
-    roadHalfW,
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    (t) => lerp(hStart, hEnd, t),
-    gridSize,
-    false,
-    recordTo
-  );
-  const minX = clamp(Math.floor(Math.min(ax, bx) - rampHalfW - 1), 2, gridSize - 3);
-  const maxX = clamp(Math.ceil(Math.max(ax, bx) + rampHalfW + 1), 2, gridSize - 3);
-  const minZ = clamp(Math.floor(Math.min(az, bz) - rampHalfW - 1), 2, gridSize - 3);
-  const maxZ = clamp(Math.ceil(Math.max(az, bz) + rampHalfW + 1), 2, gridSize - 3);
-  for (let tz = minZ; tz <= maxZ; tz++) {
-    for (let tx = minX; tx <= maxX; tx++) {
-      const idx = tz * gridSize + tx;
-      if (biomes[idx] === BIOME.RAMP) {
-        walkGrid[idx] = 1;
-        buildGrid[idx] = 0;
-      }
-    }
-  }
-}
-
 function paintFlatDiskZone(
   cx: number,
   cz: number,
@@ -264,24 +205,6 @@ function paintFlatDiskZone(
       buildGrid[idx] = 1;
     }
   }
-}
-
-function paintPortalSpur(ax: number, az: number, bx: number, bz: number, h: number, ctx: LegacyMapContext): void {
-  paintAsphaltPolyline(
-    [
-      [ax, az],
-      [bx, bz],
-    ],
-    1.1,
-    ctx.biomes,
-    ctx.heights,
-    ctx.walkGrid,
-    ctx.buildGrid,
-    h,
-    ctx.GS,
-    false,
-    ctx.presetRoads
-  );
 }
 
 function buildCitadelBlueprint(anchorTx: number, anchorTz: number, radius: number): CitadelBlueprintHint {
@@ -358,29 +281,25 @@ export function applySiegeRecipe(ctx: LegacyMapContext): boolean {
     ctx.starterClusters = spawns.map((sp, i) => clusterByRolePos(sp, i));
 
     // Base outer caldera topography + mid-ring sunken acid moat (r = 33.5..39.5)
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.05, tz * 0.05, seed);
-        const dCenter = Math.hypot(tx - GC, tz - GC);
-        if (dCenter >= 33.5 && dCenter <= 39.5) {
-          biomes[idx] = BIOME.SEEP;
-          heights[idx] = -0.84;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (dCenter > 39.5 && dCenter <= 42.5) {
-          biomes[idx] = BIOME.MARSH;
-          heights[idx] = -0.18;
-          moisture[idx] = clamp(1.0 - (dCenter - 39.5) / 3.2, 0.56, 0.94);
-          buildGrid[idx] = 0;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = 0.28 + (n - 0.5) * 0.26 + Math.max(0, (dCenter - 58) / 22) * 0.35;
-          moisture[idx] = 0.18;
-        }
+    forEachNoiseTile(ctx, 0.05, (tx, tz, idx, n) => {
+      const dCenter = Math.hypot(tx - GC, tz - GC);
+      if (dCenter >= 33.5 && dCenter <= 39.5) {
+        biomes[idx] = BIOME.SEEP;
+        heights[idx] = -0.84;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (dCenter > 39.5 && dCenter <= 42.5) {
+        biomes[idx] = BIOME.MARSH;
+        heights[idx] = -0.18;
+        moisture[idx] = clamp(1.0 - (dCenter - 39.5) / 3.2, 0.56, 0.94);
+        buildGrid[idx] = 0;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = 0.28 + (n - 0.5) * 0.26 + Math.max(0, (dCenter - 58) / 22) * 0.35;
+        moisture[idx] = 0.18;
       }
-    }
+    });
 
     // Shallow BIOME.FORD flank channels for skimmer raids & flanking infantry (NW 210°, NE 330°, South 105°)
     const fordAngles = [210, 330, 108];

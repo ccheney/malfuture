@@ -3,7 +3,7 @@
  * Strictly independent of src/engine, src/ui, and src/ai, with zero transcendental maths.
  */
 
-import type { SceneKit, ZoneId } from './types.js';
+import { landSat, makeSubstationKit, type SceneKit, type ZoneId } from './types.js';
 
 const HALF_PI = 1.5707963267948966;
 const ALL_ZONES: ZoneId[] = [
@@ -386,37 +386,18 @@ export const TIER1_VIGNETTE_KITS: readonly SceneKit[] = [
     blocking: 'offLane',
     maxCount: 4,
   },
-  {
+  makeSubstationKit({
     id: 'grid_power_substation',
     name: 'Grid Power Substation',
-    zones: ['energy_belt', 'industrial_fringe', 'border', 'open_flats'],
-    tier: 'major',
-    site: {
-      want: [
-        ['nearRoad', 2],
-        ['flat', 2],
-        ['offDistrict', 1],
-      ],
-      veto: ['spawnZone', 'resourceKeepout', 'onWater', 'lane'],
-      spacing: 26,
-      footprint: [5, 5],
-    },
-    access: 'arterial',
-    nucleus: { propType: 'substationYard', dx: 0, dz: 0, surface: 'land', blocksPath: true },
     satellites: [
-      { propType: 'batteryBank', dx: 0, dz: -2, surface: 'land', optional: true },
-      { propType: 'relayMast', dx: 2, dz: 0, surface: 'land', optional: true },
-      { propType: 'cableSpool', dx: -2, dz: 0, surface: 'land', blocksPath: false, optional: true },
-      { propType: 'chevronPostRow', dx: 2, dz: 2, surface: 'land', blocksPath: false, optional: true },
+      landSat('batteryBank', 0, -2),
+      landSat('relayMast', 2, 0),
+      landSat('cableSpool', -2, 0, { blocksPath: false }),
+      landSat('chevronPostRow', 2, 2, { blocksPath: false }),
     ],
-    ground: { padRadius: 1, padBiome: 'concrete', markings: 'hazard', stain: 'none' },
-    feeds: ['power'],
     lights: [{ dx: 0, dz: 0, color: '#44cdff', radius: 11, intensity: 0.8, dynamic: true }],
     emitters: [{ dx: 0, dz: 0, kind: 'hologram', intensity: 0.85, color: '#44cdff' }],
     signs: [{ dx: -2, dz: 2, propType: 'cantileverSignMast' }],
-    sound: 'amb_substation_hum',
-    states: ['intact', 'abandoned'],
-    blocking: 'offLane',
     maxCount: 4,
-  },
+  }),
 ];

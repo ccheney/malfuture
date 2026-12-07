@@ -18,8 +18,11 @@ import { WORLD_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { UNITS, POWERS } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
+import { pointToSegmentDist } from '../map/worldGraph.js';
 import { AEGIS_SHIELD_MAX_HP, AEGIS_SHIELD_RADIUS } from '../strategySystem.js';
+import { getBuildingEdgeDist } from '../worldSystemHelpers.js';
 import type { WeaponDef } from '../types.js';
+import { isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
 import {
   COVER_FIELD_CAPACITY,
   COVER_RESERVE_REACH,
@@ -430,22 +433,7 @@ function distSq2D(
   return dx * dx + dz * dz;
 }
 
-function distToSegment2D(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const lenSq = dx * dx + dz * dz;
-  if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az);
-  const t = clamp(((px - ax) * dx + (pz - az) * dz) / lenSq, 0, 1);
-  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
-}
-
-function getBuildingEdgeDist(wx: number, wz: number, b: { x: number; z: number; w?: number; h?: number }): number {
-  const halfW = (b.w || 2) * TILE_SIZE * 0.5;
-  const halfH = (b.h || 2) * TILE_SIZE * 0.5;
-  const dx = Math.max(0, Math.abs(wx - b.x) - halfW);
-  const dz = Math.max(0, Math.abs(wz - b.z) - halfH);
-  return Math.hypot(dx, dz);
-}
+const distToSegment2D = pointToSegmentDist;
 
 function toArray<T>(
   collection: readonly T[] | Map<unknown, T> | { values?: () => IterableIterator<T> } | null | undefined
@@ -458,28 +446,17 @@ function toArray<T>(
   return [];
 }
 
-function isCombatUnit(u: AIUnitState | null | undefined): boolean {
-  return Boolean(
-    u &&
-    u.hp > 0 &&
-    !u.garrisonedIn &&
-    u.type !== 'harvester' &&
-    u.type !== 'salvager' &&
-    !UNITS[u.type]?.isSalvager &&
-    u.type !== 'mcv' &&
-    !u.isMcv &&
-    u.type !== 'towrig' &&
-    !UNITS[u.type]?.isTowRig &&
-    !u.isEngineer &&
-    u.type !== 'engineer' &&
-    u.weapon
-  );
+interface ObjectiveContext {
+  teamState: AITeamState;
+  myUnits: AIUnitState[];
+  visibleUnits: VisibleEnemyLike[];
+  perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined;
+  influenceMap: AIInfluenceMap | null | undefined;
+  home: { x: number; z: number };
 }
 
-function isHighValueRetreatCandidate(u: AIUnitState | null | undefined): boolean {
-  if (!u || u.hp <= 0 || u.garrisonedIn) return false;
-  if (u.hasRelicId != null) return false;
-  if (
+function isNonCombatUtilityUnit(u: AIUnitState): boolean {
+  return Boolean(
     u.type === 'harvester' ||
     u.type === 'salvager' ||
     UNITS[u.type]?.isSalvager ||
@@ -487,9 +464,19 @@ function isHighValueRetreatCandidate(u: AIUnitState | null | undefined): boolean
     u.isMcv ||
     u.type === 'towrig' ||
     UNITS[u.type]?.isTowRig
-  ) {
-    return false;
-  }
+  );
+}
+
+function isCombatUnit(u: AIUnitState | null | undefined): boolean {
+  return Boolean(
+    u && u.hp > 0 && !u.garrisonedIn && !isNonCombatUtilityUnit(u) && !u.isEngineer && u.type !== 'engineer' && u.weapon
+  );
+}
+
+function isHighValueRetreatCandidate(u: AIUnitState | null | undefined): boolean {
+  if (!u || u.hp <= 0 || u.garrisonedIn) return false;
+  if (u.hasRelicId != null) return false;
+  if (isNonCombatUtilityUnit(u)) return false;
   return u.category === 'vehicle' || u.type === 'leviathan' || u.type === 'skimmer' || u.type === 'gunship';
 }
 
@@ -613,31 +600,11 @@ export class AISquadCommander {
   }
 
   _isEnemy(otherTeam: number | null | undefined): boolean {
-    if (otherTeam === undefined || otherTeam === null || otherTeam < 0) return false;
-    if (otherTeam === this.team) return false;
-    if (typeof this.sim?.isEnemyTeam === 'function') {
-      return this.sim.isEnemyTeam(this.team, otherTeam);
-    }
-    const myTeam = this.sim?.teams?.[this.team];
-    const other = this.sim?.teams?.[otherTeam];
-    if (myTeam && other && myTeam.allianceTeam !== undefined && other.allianceTeam !== undefined) {
-      return myTeam.allianceTeam !== other.allianceTeam;
-    }
-    return true;
+    return isEnemyTeamFor(this.sim, this.team, otherTeam);
   }
 
   _isAlly(otherTeam: number | null | undefined): boolean {
-    if (otherTeam === undefined || otherTeam === null || otherTeam < 0) return false;
-    if (otherTeam === this.team) return true;
-    if (typeof this.sim?.isAllyTeam === 'function') {
-      return this.sim.isAllyTeam(this.team, otherTeam);
-    }
-    const myTeam = this.sim?.teams?.[this.team];
-    const other = this.sim?.teams?.[otherTeam];
-    if (myTeam && other && myTeam.allianceTeam !== undefined && other.allianceTeam !== undefined) {
-      return myTeam.allianceTeam === other.allianceTeam;
-    }
-    return otherTeam === this.team;
+    return isAllyTeamFor(this.sim, this.team, otherTeam);
   }
 
   _getMinDiffWaveSize(): number {
@@ -650,16 +617,21 @@ export class AISquadCommander {
     return 8;
   }
 
-  _getScoutGraceSec(teamState: AITeamState | null | undefined): number {
-    const base =
-      this.diffConfig.scoutGraceSec ??
-      (this.difficulty === 'easy' ? 120 : this.difficulty === 'normal' ? 55 : this.difficulty === 'hard' ? 42 : 41);
+  _applyGraceModifiers(base: number, teamState: AITeamState | null | undefined, siegeAttackerCap: number): number {
     const faction = teamState?.faction || teamState?.factionId || 'ironbloom';
     const eff = faction === 'chitin' ? Math.max(41, Math.round(base * 0.95)) : base;
     const role = teamState?.siegeRole || getMonolithSiegeContext(this.sim, this.team)?.role;
     if (this.sim?.gameMode === 'monolith_siege' && role === 'attacker') {
-      return Math.min(eff, this.difficulty === 'easy' ? 60 : 24);
+      return Math.min(eff, siegeAttackerCap);
     }
+    return eff;
+  }
+
+  _getScoutGraceSec(teamState: AITeamState | null | undefined): number {
+    const base =
+      this.diffConfig.scoutGraceSec ??
+      (this.difficulty === 'easy' ? 120 : this.difficulty === 'normal' ? 55 : this.difficulty === 'hard' ? 42 : 41);
+    const eff = this._applyGraceModifiers(base, teamState, this.difficulty === 'easy' ? 60 : 24);
     if (this.sim?.gameMode === 'superweapon_race') {
       return Math.min(eff, this.difficulty === 'easy' ? 75 : 25);
     }
@@ -670,16 +642,161 @@ export class AISquadCommander {
     const base =
       this.diffConfig.attackGraceSec ??
       (this.difficulty === 'easy' ? 240 : this.difficulty === 'normal' ? 160 : this.difficulty === 'hard' ? 110 : 85);
-    const faction = teamState?.faction || teamState?.factionId || 'ironbloom';
-    const eff = faction === 'chitin' ? Math.max(41, Math.round(base * 0.95)) : base;
-    const role = teamState?.siegeRole || getMonolithSiegeContext(this.sim, this.team)?.role;
-    if (this.sim?.gameMode === 'monolith_siege' && role === 'attacker') {
-      return Math.min(
-        eff,
-        this.difficulty === 'easy' ? 140 : this.difficulty === 'normal' ? 105 : this.difficulty === 'hard' ? 80 : 65
+    const siegeCap =
+      this.difficulty === 'easy' ? 140 : this.difficulty === 'normal' ? 105 : this.difficulty === 'hard' ? 80 : 65;
+    return this._applyGraceModifiers(base, teamState, siegeCap);
+  }
+
+  _getLandmarkUrgency(
+    teamState: AITeamState,
+    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined
+  ): { sceneRulesOn: boolean; lowPowerUrgency: boolean; needsRecon: boolean } {
+    return {
+      sceneRulesOn: this.sim.mutators?.sceneRules !== false,
+      lowPowerUrgency:
+        Boolean(teamState.lowPower) || (teamState.powerProduced ?? 0) < (teamState.powerConsumed ?? 0) + 35,
+      needsRecon:
+        (perceptionSnap?.inferredEnemySpawns?.length || 0) > 0 ||
+        ((perceptionSnap?.knownEnemyBuildings?.size || 0) === 0 && (perceptionSnap?.knownEnemyUnits?.size || 0) === 0),
+    };
+  }
+
+  _pickEngineerCaptureTarget(
+    sapper: AIUnitState,
+    candidates: KnownEnemyBuilding[],
+    myUnits: AIUnitState[],
+    influenceMap: AIInfluenceMap | null | undefined,
+    prio: (type: string) => number,
+    allyRadius: number,
+    maxThreat: number
+  ): KnownEnemyBuilding | undefined {
+    candidates.sort(
+      (a, b) =>
+        dist2D(sapper.x, sapper.z, a.x, a.z) - prio(a.type) - (dist2D(sapper.x, sapper.z, b.x, b.z) - prio(b.type))
+    );
+    return candidates.find((tb) => {
+      const nearAlly = myUnits.some((u) => isCombatUnit(u) && dist2D(u.x, u.z, tb.x, tb.z) < allyRadius);
+      const threat = influenceMap?.sample?.('threat', tb.x, tb.z) || 0;
+      return nearAlly || threat < maxThreat;
+    });
+  }
+
+  _getSectorVisitKey(x: number, z: number, step = 8): string {
+    return `${Math.round(x / step) * step},${Math.round(z / step) * step}`;
+  }
+
+  _findUnexploredInferredPoint(
+    inferred: ReadonlyArray<{ x: number; z: number } | null | undefined>,
+    home: { x: number; z: number },
+    fog: AIFogLike | null,
+    isBlocked: (x: number, z: number) => boolean
+  ): { x: number; z: number } | null {
+    for (let i = 0; i < inferred.length; i++) {
+      const sp = inferred[i];
+      if (!sp || !Number.isFinite(sp.x) || !Number.isFinite(sp.z)) continue;
+      if (dist2D(sp.x, sp.z, home.x, home.z) < 32) continue;
+      if (isBlocked(sp.x, sp.z)) continue;
+      if (!fog || typeof fog.isWorldExplored !== 'function' || !fog.isWorldExplored(sp.x, sp.z)) {
+        return { x: sp.x, z: sp.z };
+      }
+    }
+    return null;
+  }
+
+  _reconcileCaptureSquad<TId>(
+    assignments: Map<number, TId>,
+    target: { id: TId; x: number; z: number },
+    unitPool: AIUnitState[],
+    desiredCount: number,
+    buildIdlePool?: () => AIUnitState[]
+  ): AIUnitState[] {
+    const assigned: AIUnitState[] = [];
+    for (const [uid, tid] of assignments.entries()) {
+      if (tid !== target.id) continue;
+      const u = unitPool.find((item) => item.id === uid);
+      if (u && !this.activeDefendingIds.has(u.id) && !this.retreatingUnitIds.has(u.id)) {
+        assigned.push(u);
+      } else {
+        assignments.delete(uid);
+      }
+    }
+
+    if (assigned.length < desiredCount) {
+      const pool = buildIdlePool
+        ? buildIdlePool()
+        : unitPool
+            .filter((u) => u.state === 'IDLE' && !this._isUnitReserved(u.id))
+            .sort((a, b) => dist2D(a.x, a.z, target.x, target.z) - dist2D(b.x, b.z, target.x, target.z));
+      for (let i = 0; i < pool.length && assigned.length < desiredCount; i++) {
+        const u = pool[i];
+        assignments.set(u.id, target.id);
+        assigned.push(u);
+      }
+    }
+    return assigned;
+  }
+
+  _dispatchCaptureSquad(
+    assigned: AIUnitState[],
+    target: { x: number; z: number },
+    visibleUnits: VisibleEnemyLike[],
+    arrivalRadius: number,
+    getAttackMove: (movingCount: number) => boolean = () => false
+  ): void {
+    const nearbyEnemy = visibleUnits.find((e) => dist2D(e.x, e.z, target.x, target.z) <= 12);
+    if (nearbyEnemy) {
+      const attackers = assigned.filter(
+        (u) => (!nearbyEnemy.flying || u.weapon?.canHitAir) && u.attackTargetId !== nearbyEnemy.id
+      );
+      if (attackers.length > 0) {
+        this.sim.issueAttack?.(
+          attackers.map((u) => u.id),
+          nearbyEnemy.id
+        );
+      }
+      return;
+    }
+
+    const needMove = assigned.filter((u) => dist2D(u.x, u.z, target.x, target.z) > arrivalRadius && u.state === 'IDLE');
+    if (needMove.length > 0) {
+      this.sim.issueMove?.(
+        needMove.map((u) => u.id),
+        target.x,
+        target.z,
+        { attackMove: getAttackMove(needMove.length) }
       );
     }
-    return eff;
+  }
+
+  _dispatchFlankRaid(
+    units: AIUnitState[],
+    target: { x: number; z: number; id?: number },
+    waypoint: { x: number; z: number } | null,
+    minWaypointDist: number,
+    directAttackId?: number
+  ): void {
+    const ids = units.map((u) => u.id);
+    const now = this.sim.time || 0;
+    for (let i = 0; i < units.length; i++) {
+      this.flankAssignments.set(units[i].id, {
+        targetX: target.x,
+        targetZ: target.z,
+        waypointX: waypoint?.x ?? target.x,
+        waypointZ: waypoint?.z ?? target.z,
+        assignedAt: now,
+      });
+    }
+    const useWaypoint = Boolean(
+      waypoint && (minWaypointDist <= 0 || dist2D(units[0].x, units[0].z, target.x, target.z) > minWaypointDist)
+    );
+    if (useWaypoint && waypoint) {
+      this.sim.issueMove?.(ids, waypoint.x, waypoint.z, { attackMove: false });
+      this.sim.issueMove?.(ids, target.x, target.z, { attackMove: true, queue: true });
+    } else if (directAttackId !== undefined) {
+      this.sim.issueAttack?.(ids, directAttackId);
+    } else {
+      this.sim.issueMove?.(ids, target.x, target.z, { attackMove: true });
+    }
   }
 
   _getHomeAnchor(myBuildings: AIBuildingState[]): { x: number; z: number } {
@@ -1089,8 +1206,17 @@ export class AISquadCommander {
     // 7. Sappers: repair critical buildings, hack bridges, seal cryo leaks, capture landmarks, sabotage factories
     this._handleSappers(teamState, myBuildings, myUnits, perceptionSnap, influenceMap, home);
 
+    const objectiveCtx: ObjectiveContext = {
+      teamState,
+      myUnits,
+      visibleUnits: visible.units,
+      perceptionSnap,
+      influenceMap,
+      home,
+    };
+
     // 8. Exposed Relic pickup + 2-3 escorts (prioritized over routine scouting/relays)
-    this._handleRelicPickup(teamState, myUnits, visible.units, perceptionSnap, influenceMap, home);
+    this._handleRelicPickup(objectiveCtx);
 
     // 9. Tier-4 Leviathan frontline armor escort (stay inside 12-tile command aura)
     this._handleLeviathanEscorts(myUnits);
@@ -1099,7 +1225,7 @@ export class AISquadCommander {
     const lowPowerForSub =
       Boolean(teamState.lowPower) || (teamState.powerProduced ?? 0) < (teamState.powerConsumed ?? 0) + 35;
     if (lowPowerForSub) {
-      this._handleLandmarkCapture(teamState, myUnits, visible.units, perceptionSnap, influenceMap, home);
+      this._handleLandmarkCapture(objectiveCtx);
     }
     this._handleGarrisons(myUnits, perceptionSnap, influenceMap, home);
 
@@ -1108,11 +1234,11 @@ export class AISquadCommander {
 
     // 10b2. Sacred Resonators (KOTH) & Maglev Waystations / Cargo Drops
     this._handleSacredSites(teamState, myUnits, visible.units, perceptionSnap, influenceMap, brainState, home);
-    this._handleMaglevObjectives(teamState, myUnits, visible.units, perceptionSnap, influenceMap, home);
+    this._handleMaglevObjectives(objectiveCtx);
 
     // 10c. Known Tech Landmark capture (watch posts, substations, landmarks from surplus units)
     if (!lowPowerForSub) {
-      this._handleLandmarkCapture(teamState, myUnits, visible.units, perceptionSnap, influenceMap, home);
+      this._handleLandmarkCapture(objectiveCtx);
     }
 
     // 10d. Clear collapsed chokes/tunnels & destroy/collapse enemy-occupied tactical crossings
@@ -2245,13 +2371,8 @@ export class AISquadCommander {
     );
     if (sappers.length === 0) return;
 
-    const sceneRulesOn = this.sim.mutators?.sceneRules !== false;
+    const { sceneRulesOn, lowPowerUrgency, needsRecon } = this._getLandmarkUrgency(teamState, perceptionSnap);
     const bridgesOn = this.sim.mutators?.bridges !== false;
-    const lowPowerUrgency =
-      Boolean(teamState.lowPower) || (teamState.powerProduced ?? 0) < (teamState.powerConsumed ?? 0) + 35;
-    const needsRecon =
-      (perceptionSnap?.inferredEnemySpawns?.length || 0) > 0 ||
-      ((perceptionSnap?.knownEnemyBuildings?.size || 0) === 0 && (perceptionSnap?.knownEnemyUnits?.size || 0) === 0);
 
     const siegeCtx = perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team);
     const siegeRole = siegeCtx?.role ?? null;
@@ -2375,8 +2496,12 @@ export class AISquadCommander {
         perceptionSnap?.doomsdayIntel?.active || this.sim?.gameMode === 'superweapon_race'
       );
       if (isAttacker && captureCandidates.length > 0) {
-        captureCandidates.sort((a, b) => {
-          const prio = (t: string): number =>
+        const capTarget = this._pickEngineerCaptureTarget(
+          sapper,
+          captureCandidates,
+          myUnits,
+          influenceMap,
+          (t) =>
             t === 'repairbay'
               ? 40
               : t === 'yard'
@@ -2385,16 +2510,10 @@ export class AISquadCommander {
                   ? 30
                   : t === 'aegis_dome' || t === 'obelisk'
                     ? 28
-                    : 16;
-          return (
-            dist2D(sapper.x, sapper.z, a.x, a.z) - prio(a.type) - (dist2D(sapper.x, sapper.z, b.x, b.z) - prio(b.type))
-          );
-        });
-        const capTarget = captureCandidates.find((tb) => {
-          const nearAlly = myUnits.some((u) => isCombatUnit(u) && dist2D(u.x, u.z, tb.x, tb.z) < 16);
-          const threat = influenceMap?.sample?.('threat', tb.x, tb.z) || 0;
-          return nearAlly || threat < 3.5;
-        });
+                    : 16,
+          16,
+          3.5
+        );
         if (capTarget) {
           this.sim.issueEngineerAction?.([sapper.id], capTarget.id);
           continue;
@@ -2410,8 +2529,12 @@ export class AISquadCommander {
         );
         if (doomsdayTargets.length > 0) {
           const hasEnemyShield = knownEnemyBlds.some((b) => b.type === 'aegis_dome');
-          doomsdayTargets.sort((a, b) => {
-            const prio = (t: string): number =>
+          const capTarget = this._pickEngineerCaptureTarget(
+            sapper,
+            doomsdayTargets,
+            myUnits,
+            influenceMap,
+            (t) =>
               t === 'power' || t === 'geotap'
                 ? hasEnemyShield
                   ? 55
@@ -2420,18 +2543,10 @@ export class AISquadCommander {
                   ? 48
                   : t === 'superweapon' || t === 'wonder'
                     ? 46
-                    : 20;
-            return (
-              dist2D(sapper.x, sapper.z, a.x, a.z) -
-              prio(a.type) -
-              (dist2D(sapper.x, sapper.z, b.x, b.z) - prio(b.type))
-            );
-          });
-          const capTarget = doomsdayTargets.find((tb) => {
-            const nearAlly = myUnits.some((u) => isCombatUnit(u) && dist2D(u.x, u.z, tb.x, tb.z) < 18);
-            const threat = influenceMap?.sample?.('threat', tb.x, tb.z) || 0;
-            return nearAlly || threat < 5.5;
-          });
+                    : 20,
+            18,
+            5.5
+          );
           if (capTarget) {
             this.sim.issueEngineerAction?.([sapper.id], capTarget.id);
             continue;
@@ -2476,30 +2591,30 @@ export class AISquadCommander {
     const mid = WORLD_SIZE * 0.5;
     pushPoint(mid, mid, 'center');
 
-    if (this.sim?.gameMode === 'monolith_siege' && typeof this.sim?.map?.tileToWorld === 'function') {
+    const map = this.sim?.map;
+    const tileToWorld = map?.tileToWorld;
+    const addSpawnLandmark = (sp: { tx: number; tz: number } | null | undefined): void => {
+      if (!sp || !map || typeof tileToWorld !== 'function') return;
+      const w = tileToWorld.call(map, sp.tx, sp.tz);
+      if (dist2D(w.x, w.z, homeX, homeZ) > 36) {
+        pushPoint(w.x, w.z, 'spawn');
+      }
+    };
+
+    if (this.sim?.gameMode === 'monolith_siege' && map && typeof tileToWorld === 'function') {
       const role = getMonolithSiegeContext(this.sim, this.team)?.role;
-      const roleList = role === 'attacker' ? this.sim.map.roleSpawns?.defender : this.sim.map.roleSpawns?.attacker;
+      const roleList = role === 'attacker' ? map.roleSpawns?.defender : map.roleSpawns?.attacker;
       if (Array.isArray(roleList)) {
         for (let i = 0; i < roleList.length; i++) {
-          const sp = roleList[i];
-          if (!sp) continue;
-          const w = this.sim.map.tileToWorld(sp.tx, sp.tz);
-          if (dist2D(w.x, w.z, homeX, homeZ) > 36) {
-            pushPoint(w.x, w.z, 'spawn');
-          }
+          addSpawnLandmark(roleList[i]);
         }
       }
     }
 
-    if (Array.isArray(this.sim?.map?.spawns) && typeof this.sim?.map?.tileToWorld === 'function') {
-      for (let i = 0; i < this.sim.map.spawns.length; i++) {
+    if (map && Array.isArray(map.spawns) && typeof tileToWorld === 'function') {
+      for (let i = 0; i < map.spawns.length; i++) {
         if (this.sim.gameMode !== 'monolith_siege' && (i === this.team || this._isAlly(i))) continue;
-        const sp = this.sim.map.spawns[i];
-        if (!sp) continue;
-        const w = this.sim.map.tileToWorld(sp.tx, sp.tz);
-        if (dist2D(w.x, w.z, homeX, homeZ) > 36) {
-          pushPoint(w.x, w.z, 'spawn');
-        }
+        addSpawnLandmark(map.spawns[i]);
       }
     }
 
@@ -2536,6 +2651,12 @@ export class AISquadCommander {
 
     const landmarks = this._ensureExploreLandmarks(home.x, home.z);
 
+    const now = this.sim.time || 0;
+    const isRecentlyVisited = (x: number, z: number, cooldownSec: number): boolean => {
+      const lastVisit = this._visitedSectors.get(this._getSectorVisitKey(x, z)) ?? -Infinity;
+      return now - lastVisit <= cooldownSec;
+    };
+
     // Nomadic Protocol: prioritize scouting unvisited global Oasis Bloom / Drop-Pod radar pings
     const nom = perceptionSnap?.nomadicIntel;
     if (nom?.active && Array.isArray(nom.knownOasisPings) && nom.knownOasisPings.length > 0) {
@@ -2543,9 +2664,7 @@ export class AISquadCommander {
         .filter((p) => {
           if (!p || p.explored) return false;
           if (fog && typeof fog.isWorldExplored === 'function' && fog.isWorldExplored(p.x, p.z)) return false;
-          const key = `${Math.round(p.x / 8) * 8},${Math.round(p.z / 8) * 8}`;
-          const lastVisit = this._visitedSectors.get(key) ?? -Infinity;
-          if ((this.sim.time || 0) - lastVisit <= 35) return false;
+          if (isRecentlyVisited(p.x, p.z, 35)) return false;
           return !nearKnownGuard({ x: p.x, z: p.z, kind: 'oasis' });
         })
         .sort((a, b) => dist2D(a.x, a.z, home.x, home.z) - dist2D(b.x, b.z, home.x, home.z));
@@ -2553,19 +2672,12 @@ export class AISquadCommander {
         return { x: unvisitedPings[0].x, z: unvisitedPings[0].z, kind: 'oasis' };
       }
     }
-    const unexplored: ExploreLandmark[] = [];
-    for (let i = 0; i < landmarks.length; i++) {
-      const pt = landmarks[i];
-      if (nearKnownGuard(pt)) continue;
-      const key = `${Math.round(pt.x / 8) * 8},${Math.round(pt.z / 8) * 8}`;
-      const lastVisit = this._visitedSectors.get(key) ?? -Infinity;
-      if (
+    const safeLandmarks = landmarks.filter((pt) => !nearKnownGuard(pt));
+    const unexplored = safeLandmarks.filter(
+      (pt) =>
         (!fog || typeof fog.isWorldExplored !== 'function' || !fog.isWorldExplored(pt.x, pt.z)) &&
-        (this.sim.time || 0) - lastVisit > 45
-      ) {
-        unexplored.push(pt);
-      }
-    }
+        !isRecentlyVisited(pt.x, pt.z, 45)
+    );
     unexplored.sort((a, b) => dist2D(a.x, a.z, home.x, home.z) - dist2D(b.x, b.z, home.x, home.z));
 
     // First recon target should push straight toward the map center (where contested relays & scrap gather)
@@ -2575,18 +2687,11 @@ export class AISquadCommander {
     }
 
     const inferred = perceptionSnap?.inferredEnemyBases || perceptionSnap?.inferredEnemySpawns || [];
-    for (let i = 0; i < inferred.length; i++) {
-      const sp = inferred[i];
-      if (!sp || !Number.isFinite(sp.x) || !Number.isFinite(sp.z)) continue;
-      if (dist2D(sp.x, sp.z, home.x, home.z) < 32) continue;
-      const key = `${Math.round(sp.x / 8) * 8},${Math.round(sp.z / 8) * 8}`;
-      const lastVisit = this._visitedSectors.get(key) ?? -Infinity;
-      if (
-        (!fog || typeof fog.isWorldExplored !== 'function' || !fog.isWorldExplored(sp.x, sp.z)) &&
-        (this.sim.time || 0) - lastVisit > 45
-      ) {
-        return { x: sp.x, z: sp.z, kind: 'inferred' };
-      }
+    const inferredTarget = this._findUnexploredInferredPoint(inferred, home, fog, (x, z) =>
+      isRecentlyVisited(x, z, 45)
+    );
+    if (inferredTarget) {
+      return { ...inferredTarget, kind: 'inferred' };
     }
 
     if (unexplored.length > 0) {
@@ -2600,11 +2705,9 @@ export class AISquadCommander {
     // Re-scout stalest sector if everything was explored once
     let stalest: ExploreLandmark | null = null;
     let oldestTime = Infinity;
-    for (let i = 0; i < landmarks.length; i++) {
-      const pt = landmarks[i];
-      if (nearKnownGuard(pt)) continue;
-      const key = `${Math.round(pt.x / 8) * 8},${Math.round(pt.z / 8) * 8}`;
-      const t = this._visitedSectors.get(key) ?? -1000;
+    for (let i = 0; i < safeLandmarks.length; i++) {
+      const pt = safeLandmarks[i];
+      const t = this._visitedSectors.get(this._getSectorVisitKey(pt.x, pt.z)) ?? -1000;
       if (t < oldestTime) {
         oldestTime = t;
         stalest = pt;
@@ -2620,21 +2723,16 @@ export class AISquadCommander {
   ): ExploreLandmark | null {
     const now = this.sim?.time || 0;
     const isRecentlyScanned = (x: number, z: number, cooldownSec = 24): boolean => {
-      const key = `${Math.round(x / 10) * 10},${Math.round(z / 10) * 10}`;
+      const key = this._getSectorVisitKey(x, z, 10);
       const last = this._reconSweepHistory.get(key) ?? -Infinity;
       return now - last < cooldownSec;
     };
 
     // 1. Unexplored enemy spawns / inferred bases first (strictly FoW-gated)
     const inferred = [...(perceptionSnap?.inferredEnemyBases || []), ...(perceptionSnap?.inferredEnemySpawns || [])];
-    for (let i = 0; i < inferred.length; i++) {
-      const sp = inferred[i];
-      if (!sp || !Number.isFinite(sp.x) || !Number.isFinite(sp.z)) continue;
-      if (dist2D(sp.x, sp.z, home.x, home.z) < 32) continue;
-      if (isRecentlyScanned(sp.x, sp.z, 26)) continue;
-      if (!fog || typeof fog.isWorldExplored !== 'function' || !fog.isWorldExplored(sp.x, sp.z)) {
-        return { x: sp.x, z: sp.z, kind: 'doomsday_spawn' };
-      }
+    const spawnTarget = this._findUnexploredInferredPoint(inferred, home, fog, (x, z) => isRecentlyScanned(x, z, 26));
+    if (spawnTarget) {
+      return { ...spawnTarget, kind: 'doomsday_spawn' };
     }
 
     // 2. If enemy has unrevealed silos/wonders or we lack silo/power intel, sweep unexplored perimeter around inferred/known enemy bases
@@ -2826,60 +2924,19 @@ export class AISquadCommander {
     const node = targets[0];
     const desiredPair = this.difficulty === 'easy' && combatUnits.length < 4 ? 1 : 2;
 
-    const assigned: AIUnitState[] = [];
-    for (const [uid, nid] of this.relayCaptureAssignments.entries()) {
-      if (nid === node.id) {
-        const u = myUnits.find((item) => item.id === uid);
-        if (u && !this.activeDefendingIds.has(u.id) && !this.retreatingUnitIds.has(u.id)) {
-          assigned.push(u);
-        } else {
-          this.relayCaptureAssignments.delete(uid);
-        }
-      }
-    }
-
-    if (assigned.length < desiredPair) {
-      const candidates = combatUnits
+    const assigned = this._reconcileCaptureSquad(this.relayCaptureAssignments, node, myUnits, desiredPair, () =>
+      combatUnits
         .filter((u) => u.state === 'IDLE' && !u.flying && u.hasRelicId == null && !this._isUnitReserved(u.id))
         .sort((a, b) => {
           const prefA = a.type === 'scout' ? -25 : a.type === 'droid' || a.type === 'tank' ? -10 : 0;
           const prefB = b.type === 'scout' ? -25 : b.type === 'droid' || b.type === 'tank' ? -10 : 0;
           return prefA + dist2D(a.x, a.z, node.x, node.z) - (prefB + dist2D(b.x, b.z, node.x, node.z));
-        });
-
-      for (let i = 0; i < candidates.length && assigned.length < desiredPair; i++) {
-        const u = candidates[i];
-        this.relayCaptureAssignments.set(u.id, node.id);
-        assigned.push(u);
-      }
-    }
-
+        })
+    );
     if (assigned.length === 0) return;
 
     // Contest visible threats near the relay using direct issueAttack (no 1-2 unit attackMove trickles)
-    const nearbyEnemy = visibleUnits.find((e) => dist2D(e.x, e.z, node.x, node.z) <= 12);
-    if (nearbyEnemy) {
-      const attackers = assigned.filter(
-        (u) => (!nearbyEnemy.flying || u.weapon?.canHitAir) && u.attackTargetId !== nearbyEnemy.id
-      );
-      if (attackers.length > 0) {
-        this.sim.issueAttack?.(
-          attackers.map((u) => u.id),
-          nearbyEnemy.id
-        );
-      }
-      return;
-    }
-
-    const needMove = assigned.filter((u) => dist2D(u.x, u.z, node.x, node.z) > 5.2 && u.state === 'IDLE');
-    if (needMove.length > 0) {
-      this.sim.issueMove?.(
-        needMove.map((u) => u.id),
-        node.x,
-        node.z,
-        { attackMove: false }
-      );
-    }
+    this._dispatchCaptureSquad(assigned, node, visibleUnits, 5.2);
   }
 
   _handleSacredSites(
@@ -2926,64 +2983,15 @@ export class AISquadCommander {
     if (combatGround.length === 0) return;
     if (!urgent && combatGround.length <= this.garrisonReserve) return;
 
-    const assigned: AIUnitState[] = [];
-    for (const [uid, sid] of this.sacredCaptureAssignments.entries()) {
-      if (sid === site.id) {
-        const u = combatGround.find((item) => item.id === uid);
-        if (u && !this.activeDefendingIds.has(u.id) && !this.retreatingUnitIds.has(u.id)) {
-          assigned.push(u);
-        } else {
-          this.sacredCaptureAssignments.delete(uid);
-        }
-      }
-    }
-
     const desiredCount = urgent ? Math.min(4, Math.max(2, combatGround.length)) : Math.min(2, combatGround.length);
-    if (assigned.length < desiredCount) {
-      const pool = combatGround
-        .filter((u) => u.state === 'IDLE' && !this._isUnitReserved(u.id))
-        .sort((a, b) => dist2D(a.x, a.z, site.x, site.z) - dist2D(b.x, b.z, site.x, site.z));
-      for (let i = 0; i < pool.length && assigned.length < desiredCount; i++) {
-        const u = pool[i];
-        this.sacredCaptureAssignments.set(u.id, site.id);
-        assigned.push(u);
-      }
-    }
+    const assigned = this._reconcileCaptureSquad(this.sacredCaptureAssignments, site, combatGround, desiredCount);
     if (assigned.length === 0) return;
 
-    const nearbyEnemy = visibleUnits.find((e) => dist2D(e.x, e.z, site.x, site.z) <= 12);
-    if (nearbyEnemy) {
-      const attackers = assigned.filter(
-        (u) => (!nearbyEnemy.flying || u.weapon?.canHitAir) && u.attackTargetId !== nearbyEnemy.id
-      );
-      if (attackers.length > 0) {
-        this.sim.issueAttack?.(
-          attackers.map((u) => u.id),
-          nearbyEnemy.id
-        );
-      }
-      return;
-    }
-
-    const needMove = assigned.filter((u) => dist2D(u.x, u.z, site.x, site.z) > 4.6 && u.state === 'IDLE');
-    if (needMove.length > 0) {
-      this.sim.issueMove?.(
-        needMove.map((u) => u.id),
-        site.x,
-        site.z,
-        { attackMove: urgent && needMove.length >= 4 }
-      );
-    }
+    this._dispatchCaptureSquad(assigned, site, visibleUnits, 4.6, (movingCount) => urgent && movingCount >= 4);
   }
 
-  _handleMaglevObjectives(
-    teamState: AITeamState,
-    myUnits: AIUnitState[],
-    visibleUnits: VisibleEnemyLike[],
-    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
-    influenceMap: AIInfluenceMap | null | undefined,
-    home: { x: number; z: number }
-  ): void {
+  _handleMaglevObjectives(ctx: ObjectiveContext): void {
+    const { teamState, myUnits, visibleUnits, perceptionSnap, influenceMap, home } = ctx;
     if (perceptionSnap?.underAttack) return;
     const isDefender = getMonolithSiegeContext(this.sim, this.team)?.role === 'defender';
 
@@ -3024,73 +3032,19 @@ export class AISquadCommander {
     const combatGround = myUnits.filter((u) => isCombatUnit(u) && !u.flying && u.hasRelicId == null);
     if (combatGround.length <= this.garrisonReserve || combatGround.length < 2) return;
 
-    const assigned: AIUnitState[] = [];
-    for (const [uid, wid] of this.waystationCaptureAssignments.entries()) {
-      if (wid === target.id) {
-        const u = combatGround.find((item) => item.id === uid);
-        if (u && !this.activeDefendingIds.has(u.id) && !this.retreatingUnitIds.has(u.id)) {
-          assigned.push(u);
-        } else {
-          this.waystationCaptureAssignments.delete(uid);
-        }
-      }
-    }
-
     const desiredCount = Math.min(2, Math.max(1, combatGround.length - this.garrisonReserve));
-    if (assigned.length < desiredCount) {
-      const pool = combatGround
-        .filter((u) => u.state === 'IDLE' && !this._isUnitReserved(u.id))
-        .sort((a, b) => dist2D(a.x, a.z, target.x, target.z) - dist2D(b.x, b.z, target.x, target.z));
-      for (let i = 0; i < pool.length && assigned.length < desiredCount; i++) {
-        const u = pool[i];
-        this.waystationCaptureAssignments.set(u.id, target.id);
-        assigned.push(u);
-      }
-    }
+    const assigned = this._reconcileCaptureSquad(this.waystationCaptureAssignments, target, combatGround, desiredCount);
     if (assigned.length === 0) return;
 
-    const nearbyEnemy = visibleUnits.find((e) => dist2D(e.x, e.z, target.x, target.z) <= 12);
-    if (nearbyEnemy) {
-      const attackers = assigned.filter(
-        (u) => (!nearbyEnemy.flying || u.weapon?.canHitAir) && u.attackTargetId !== nearbyEnemy.id
-      );
-      if (attackers.length > 0) {
-        this.sim.issueAttack?.(
-          attackers.map((u) => u.id),
-          nearbyEnemy.id
-        );
-      }
-      return;
-    }
-
-    const needMove = assigned.filter((u) => dist2D(u.x, u.z, target.x, target.z) > 4.2 && u.state === 'IDLE');
-    if (needMove.length > 0) {
-      this.sim.issueMove?.(
-        needMove.map((u) => u.id),
-        target.x,
-        target.z,
-        { attackMove: false }
-      );
-    }
+    this._dispatchCaptureSquad(assigned, target, visibleUnits, 4.2);
   }
 
-  _handleLandmarkCapture(
-    teamState: AITeamState,
-    myUnits: AIUnitState[],
-    visibleUnits: VisibleEnemyLike[],
-    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
-    influenceMap: AIInfluenceMap | null | undefined,
-    home: { x: number; z: number }
-  ): void {
+  _handleLandmarkCapture(ctx: ObjectiveContext): void {
+    const { teamState, myUnits, visibleUnits, perceptionSnap, influenceMap, home } = ctx;
     const knownLandmarks = perceptionSnap?.knownLandmarks || [];
     if (knownLandmarks.length === 0) return;
 
-    const sceneRulesOn = this.sim.mutators?.sceneRules !== false;
-    const lowPowerUrgency =
-      Boolean(teamState.lowPower) || (teamState.powerProduced ?? 0) < (teamState.powerConsumed ?? 0) + 35;
-    const needsRecon =
-      (perceptionSnap?.inferredEnemySpawns?.length || 0) > 0 ||
-      ((perceptionSnap?.knownEnemyBuildings?.size || 0) === 0 && (perceptionSnap?.knownEnemyUnits?.size || 0) === 0);
+    const { sceneRulesOn, lowPowerUrgency, needsRecon } = this._getLandmarkUrgency(teamState, perceptionSnap);
 
     const isDefender = getMonolithSiegeContext(this.sim, this.team)?.role === 'defender';
     const candidates = knownLandmarks.filter((lm) => {
@@ -3135,60 +3089,24 @@ export class AISquadCommander {
     if (combatGround.length === 0) return;
     if (!urgentPower && targetDist > 48 && combatGround.length <= this.garrisonReserve) return;
 
-    const assigned: AIUnitState[] = [];
-    for (const [uid, lid] of this.landmarkCaptureAssignments.entries()) {
-      if (lid === target.id) {
-        const u = combatGround.find((item) => item.id === uid);
-        if (u && !this.activeDefendingIds.has(u.id) && !this.retreatingUnitIds.has(u.id)) {
-          assigned.push(u);
-        } else {
-          this.landmarkCaptureAssignments.delete(uid);
-        }
-      }
-    }
-
     const desiredCount = urgentPower || combatGround.length < 3 ? 1 : 2;
-    if (assigned.length < desiredCount) {
-      const idlePool = combatGround
-        .filter((u) => u.state === 'IDLE' && !this._isUnitReserved(u.id))
-        .sort((a, b) => {
-          const prefA = a.type === 'scout' ? -20 : a.type === 'droid' || a.type === 'rocket' ? -12 : 0;
-          const prefB = b.type === 'scout' ? -20 : b.type === 'droid' || b.type === 'rocket' ? -12 : 0;
-          return prefA + dist2D(a.x, a.z, target.x, target.z) - (prefB + dist2D(b.x, b.z, target.x, target.z));
-        });
-
-      for (let i = 0; i < idlePool.length && assigned.length < desiredCount; i++) {
-        const u = idlePool[i];
-        this.landmarkCaptureAssignments.set(u.id, target.id);
-        assigned.push(u);
-      }
-    }
-
+    const assigned = this._reconcileCaptureSquad(
+      this.landmarkCaptureAssignments,
+      target,
+      combatGround,
+      desiredCount,
+      () =>
+        combatGround
+          .filter((u) => u.state === 'IDLE' && !this._isUnitReserved(u.id))
+          .sort((a, b) => {
+            const prefA = a.type === 'scout' ? -20 : a.type === 'droid' || a.type === 'rocket' ? -12 : 0;
+            const prefB = b.type === 'scout' ? -20 : b.type === 'droid' || b.type === 'rocket' ? -12 : 0;
+            return prefA + dist2D(a.x, a.z, target.x, target.z) - (prefB + dist2D(b.x, b.z, target.x, target.z));
+          })
+    );
     if (assigned.length === 0) return;
 
-    const nearbyEnemy = visibleUnits.find((e) => dist2D(e.x, e.z, target.x, target.z) <= 12);
-    if (nearbyEnemy) {
-      const attackers = assigned.filter(
-        (u) => (!nearbyEnemy.flying || u.weapon?.canHitAir) && u.attackTargetId !== nearbyEnemy.id
-      );
-      if (attackers.length > 0) {
-        this.sim.issueAttack?.(
-          attackers.map((u) => u.id),
-          nearbyEnemy.id
-        );
-      }
-      return;
-    }
-
-    const needMove = assigned.filter((u) => dist2D(u.x, u.z, target.x, target.z) > 4.2 && u.state === 'IDLE');
-    if (needMove.length > 0) {
-      this.sim.issueMove?.(
-        needMove.map((u) => u.id),
-        target.x,
-        target.z,
-        { attackMove: false }
-      );
-    }
+    this._dispatchCaptureSquad(assigned, target, visibleUnits, 4.2);
   }
 
   _handleGarrisons(
@@ -3396,14 +3314,8 @@ export class AISquadCommander {
     }
   }
 
-  _handleRelicPickup(
-    _teamState: AITeamState,
-    myUnits: AIUnitState[],
-    visibleUnits: VisibleEnemyLike[],
-    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
-    influenceMap: AIInfluenceMap | null | undefined,
-    home: { x: number; z: number }
-  ): void {
+  _handleRelicPickup(ctx: ObjectiveContext): void {
+    const { myUnits, visibleUnits, perceptionSnap, influenceMap, home } = ctx;
     if (this.relicCooldown > 0 || perceptionSnap?.underAttack) return;
     const isDefender =
       (perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team))?.role === 'defender';
@@ -3437,13 +3349,7 @@ export class AISquadCommander {
         u.state === 'IDLE' &&
         u.hasRelicId == null &&
         !u.flying &&
-        u.type !== 'harvester' &&
-        u.type !== 'salvager' &&
-        !UNITS[u.type]?.isSalvager &&
-        u.type !== 'mcv' &&
-        !u.isMcv &&
-        u.type !== 'towrig' &&
-        !UNITS[u.type]?.isTowRig &&
+        !isNonCombatUtilityUnit(u) &&
         !this._isUnitReserved(u.id)
     );
     if (idlePool.length === 0) return;
@@ -3895,25 +3801,9 @@ export class AISquadCommander {
     if (idleGunships.length >= 2 && powerOrSiloTargets.length > 0) {
       const target = powerOrSiloTargets[0];
       const raidWing = idleGunships.slice(0, Math.min(4, idleGunships.length));
-      const ids = raidWing.map((u) => u.id);
       const waypoint = this._findWaterOrFlankWaypoint(home, target, influenceMap, perceptionSnap);
-      const now = this.sim.time || 0;
       this.doomsdayRaidCooldown = 28;
-      for (let i = 0; i < raidWing.length; i++) {
-        this.flankAssignments.set(raidWing[i].id, {
-          targetX: target.x,
-          targetZ: target.z,
-          waypointX: waypoint?.x ?? target.x,
-          waypointZ: waypoint?.z ?? target.z,
-          assignedAt: now,
-        });
-      }
-      if (waypoint && dist2D(raidWing[0].x, raidWing[0].z, target.x, target.z) > 22) {
-        this.sim.issueMove?.(ids, waypoint.x, waypoint.z, { attackMove: false });
-        this.sim.issueMove?.(ids, target.x, target.z, { attackMove: true, queue: true });
-      } else {
-        this.sim.issueAttack?.(ids, target.id);
-      }
+      this._dispatchFlankRaid(raidWing, target, waypoint, 22, target.id);
       return;
     }
 
@@ -3945,25 +3835,9 @@ export class AISquadCommander {
 
     idleEscorts.sort((a, b) => dist2D(a.x, a.z, empTarget.x, empTarget.z) - dist2D(b.x, b.z, empTarget.x, empTarget.z));
     const strikeTeam = [idleEmps[0], ...idleEscorts.slice(0, Math.min(4, idleEscorts.length))];
-    const ids = strikeTeam.map((u) => u.id);
     const waypoint = this._findWaterOrFlankWaypoint(home, empTarget, influenceMap, perceptionSnap);
-    const now = this.sim.time || 0;
     this.doomsdayRaidCooldown = 30;
-    for (let i = 0; i < strikeTeam.length; i++) {
-      this.flankAssignments.set(strikeTeam[i].id, {
-        targetX: empTarget.x,
-        targetZ: empTarget.z,
-        waypointX: waypoint?.x ?? empTarget.x,
-        waypointZ: waypoint?.z ?? empTarget.z,
-        assignedAt: now,
-      });
-    }
-    if (waypoint && dist2D(idleEmps[0].x, idleEmps[0].z, empTarget.x, empTarget.z) > 26) {
-      this.sim.issueMove?.(ids, waypoint.x, waypoint.z, { attackMove: false });
-      this.sim.issueMove?.(ids, empTarget.x, empTarget.z, { attackMove: true, queue: true });
-    } else {
-      this.sim.issueMove?.(ids, empTarget.x, empTarget.z, { attackMove: true });
-    }
+    this._dispatchFlankRaid(strikeTeam, empTarget, waypoint, 26);
   }
 
   _handleFlankingRaids(
@@ -4008,26 +3882,8 @@ export class AISquadCommander {
     if (!target) return;
 
     const waypoint = this._findWaterOrFlankWaypoint(home, target, influenceMap, perceptionSnap);
-    const ids = flankers.map((u) => u.id);
-    const now = this.sim.time || 0;
     this.flankCooldown = 35;
-
-    for (let i = 0; i < flankers.length; i++) {
-      this.flankAssignments.set(flankers[i].id, {
-        targetX: target.x,
-        targetZ: target.z,
-        waypointX: waypoint?.x ?? target.x,
-        waypointZ: waypoint?.z ?? target.z,
-        assignedAt: now,
-      });
-    }
-
-    if (waypoint) {
-      this.sim.issueMove?.(ids, waypoint.x, waypoint.z, { attackMove: false });
-      this.sim.issueMove?.(ids, target.x, target.z, { attackMove: true, queue: true });
-    } else {
-      this.sim.issueMove?.(ids, target.x, target.z, { attackMove: true });
-    }
+    this._dispatchFlankRaid(flankers, target, waypoint, 0);
   }
 
   _handleAttackWaves(

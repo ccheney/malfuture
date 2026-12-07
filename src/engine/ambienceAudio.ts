@@ -16,6 +16,7 @@
 import { resolveAssetUrl } from './assetUrl.js';
 import { WORLD_SIZE, clamp } from './math.js';
 import { computeSpatialParams, type SpatialListener, type SpatialParams } from './audio.js';
+import { getWindowAudioContextCtor } from './synthAudio.js';
 
 export const MIN_AMBIENCE_SLOTS = 4;
 export const MAX_AMBIENCE_SLOTS = 6;
@@ -662,6 +663,20 @@ export function selectAmbienceSlotAssignments(
 
   // 1. Read map.ambientEmitters (read-only)
   const emitters = Array.isArray(map?.ambientEmitters) ? map!.ambientEmitters : [];
+  const computeFoggedSpatial = (x: number, z: number, maxDist: number, maxAirFreq: number): SpatialParams | null => {
+    const rawSpatial = computeSpatialParams(listener, x, z, {
+      maxDist,
+      minGain: 0,
+      panScale: 0.76,
+      heightInfluence: 1.0,
+    });
+    if (!rawSpatial.audible) return null;
+    return {
+      ...rawSpatial,
+      airFreq: Math.min(rawSpatial.airFreq, maxAirFreq),
+    };
+  };
+
   for (let i = 0; i < emitters.length; i++) {
     const em = emitters[i];
     if (!em || !Number.isFinite(em.x) || !Number.isFinite(em.z)) continue;
@@ -671,17 +686,8 @@ export function selectAmbienceSlotAssignments(
     const bedKind = resolveSoundBedKind(rawSound, 'flare');
     if (nearDuplicate(em.x, em.z, bedKind, 6)) continue;
 
-    const rawSpatial = computeSpatialParams(listener, em.x, em.z, {
-      maxDist: 78,
-      minGain: 0,
-      panScale: 0.76,
-      heightInfluence: 1.0,
-    });
-    if (!rawSpatial.audible) continue;
-    const spatial: SpatialParams = {
-      ...rawSpatial,
-      airFreq: Math.min(rawSpatial.airFreq, fog.maxAirFreq),
-    };
+    const spatial = computeFoggedSpatial(em.x, em.z, 78, fog.maxAirFreq);
+    if (!spatial) continue;
 
     const intensity = clamp(Number.isFinite(em.intensity) ? Number(em.intensity) : 0.85, 0.15, 1.5);
     const onScreen = isPointInCameraFrustum(em.x, em.z, camera, 8);
@@ -717,17 +723,8 @@ export function selectAmbienceSlotAssignments(
     const bedKind = resolveSoundBedKind(rawSound, 'wind');
     if (nearDuplicate(site.x, site.z, bedKind, 9)) continue;
 
-    const rawSpatial = computeSpatialParams(listener, site.x, site.z, {
-      maxDist: 82,
-      minGain: 0,
-      panScale: 0.76,
-      heightInfluence: 1.0,
-    });
-    if (!rawSpatial.audible) continue;
-    const spatial: SpatialParams = {
-      ...rawSpatial,
-      airFreq: Math.min(rawSpatial.airFreq, fog.maxAirFreq),
-    };
+    const spatial = computeFoggedSpatial(site.x, site.z, 82, fog.maxAirFreq);
+    if (!spatial) continue;
 
     const onScreen = isPointInCameraFrustum(site.x, site.z, camera, 10);
     const targetGain = clamp(spatial.gain * 0.9 * BED_BASE_GAIN[bedKind] * fog.gainScale, 0, 1.0);
@@ -961,12 +958,7 @@ export class AmbienceAudioEngine {
 
     let ctx = externalCtx;
     if (!ctx) {
-      if (typeof window === 'undefined') return false;
-      const win = window as unknown as {
-        AudioContext?: typeof AudioContext;
-        webkitAudioContext?: typeof AudioContext;
-      };
-      const AudioCtx = win.AudioContext || win.webkitAudioContext;
+      const AudioCtx = getWindowAudioContextCtor();
       if (!AudioCtx) return false;
       try {
         ctx = new AudioCtx({ latencyHint: 'interactive' });

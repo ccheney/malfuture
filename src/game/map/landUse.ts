@@ -5,7 +5,13 @@
  */
 
 import type { MapFields, MapLandUseZones, ZoneId } from '../types.js';
-import { BIOME, getSpawnZoneBounds, type MapDataFields } from './constants.js';
+import {
+  BIOME,
+  forEachCardinalNeighbor,
+  forEachDiskTile,
+  getSpawnZoneBounds,
+  type MapDataFields,
+} from './constants.js';
 
 export type { MapLandUseZones, ZoneId };
 
@@ -34,13 +40,6 @@ export const ZONE_INDEX_BY_ID: Readonly<Record<ZoneId, number>> = {
 };
 
 const OPEN_FLATS_INDEX = ZONE_INDEX_BY_ID.open_flats;
-
-const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
 
 interface ZoneSeed {
   idx: number;
@@ -79,21 +78,9 @@ export function buildWalkableOutskirtsMask(mapData: MapDataFields): Uint8Array {
   for (let di = 0; di < urbanDistricts.length; di++) {
     const d = urbanDistricts[di];
     const r = Math.max(0, Math.round(d.radius));
-    const r2 = r * r;
-    const x0 = clampInt(Math.floor(d.cx - r), 0, size - 1);
-    const x1 = clampInt(Math.ceil(d.cx + r), 0, size - 1);
-    const z0 = clampInt(Math.floor(d.cz - r), 0, size - 1);
-    const z1 = clampInt(Math.ceil(d.cz + r), 0, size - 1);
-    for (let tz = z0; tz <= z1; tz++) {
-      const dz = tz - d.cz;
-      const row = tz * size;
-      for (let tx = x0; tx <= x1; tx++) {
-        const dx = tx - d.cx;
-        if (dx * dx + dz * dz <= r2) {
-          mask[row + tx] = 0;
-        }
-      }
-    }
+    forEachDiskTile(d.cx, d.cz, r, size, (_tx, _tz, idx) => {
+      mask[idx] = 0;
+    });
   }
 
   return mask;
@@ -232,25 +219,11 @@ export function assignLandUseZones(mapData: MapDataFields, fields: MapFields): M
     const innerR = Math.max(1, Math.round(d.radius));
     const outerR = innerR + 3;
     const innerR2 = innerR * innerR;
-    const outerR2 = outerR * outerR;
-    const x0 = clampInt(Math.floor(d.cx - outerR), 0, size - 1);
-    const x1 = clampInt(Math.ceil(d.cx + outerR), 0, size - 1);
-    const z0 = clampInt(Math.floor(d.cz - outerR), 0, size - 1);
-    const z1 = clampInt(Math.ceil(d.cz + outerR), 0, size - 1);
-    for (let tz = z0; tz <= z1; tz++) {
-      const dz = tz - d.cz;
-      const row = tz * size;
-      for (let tx = x0; tx <= x1; tx++) {
-        const dx = tx - d.cx;
-        const d2 = dx * dx + dz * dz;
-        if (d2 > innerR2 && d2 <= outerR2) {
-          const idx = row + tx;
-          if (outskirtsMask[idx]) {
-            seeds.push({ idx, zoneIdx, maxSteps: zoneSteps });
-          }
-        }
+    forEachDiskTile(d.cx, d.cz, outerR, size, (_tx, _tz, idx, d2) => {
+      if (d2 > innerR2 && outskirtsMask[idx]) {
+        seeds.push({ idx, zoneIdx, maxSteps: zoneSteps });
       }
-    }
+    });
   }
 
   // 3. scrap_wastes: salvage nodes and scrap fields
@@ -364,19 +337,13 @@ export function assignLandUseZones(mapData: MapDataFields, fields: MapFields): M
     for (let i = 0; i < frontier.length; i++) {
       const cur = frontier[i];
       const nextSteps = cur.maxSteps - 1;
-      const cx = cur.idx % size;
-      const cz = (cur.idx - cx) / size;
-      for (let d = 0; d < 4; d++) {
-        const nx = cx + CARDINAL_4[d][0];
-        const nz = cz + CARDINAL_4[d][1];
-        if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
-        const nIdx = nz * size + nx;
-        if (!outskirtsMask[nIdx] || grid[nIdx] !== ZONE_NONE) continue;
+      forEachCardinalNeighbor(cur.idx, size, (nIdx) => {
+        if (!outskirtsMask[nIdx] || grid[nIdx] !== ZONE_NONE) return;
         grid[nIdx] = cur.zoneIdx;
         if (nextSteps > 0) {
           nextFrontier.push({ idx: nIdx, zoneIdx: cur.zoneIdx, maxSteps: nextSteps });
         }
-      }
+      });
     }
     frontier = nextFrontier;
   }

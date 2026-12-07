@@ -18,7 +18,6 @@ import {
 import { gzipString, gunzipToString, isGzipBytes } from './storageWorker.js';
 import {
   MAPGEN_VERSION,
-  type GameModeId,
   type GauntletCheckpoint,
   type GauntletConfig,
   type GauntletMedalBreakdown,
@@ -27,6 +26,7 @@ import {
   type MonolithSiegeState,
   type NomadicConfig,
   type NomadicOasisEntry,
+  type PartialModeConfigFields,
   type SiegeConfig,
   type SiegeRole,
   type SimulationLike,
@@ -173,7 +173,7 @@ export interface ReplayHeader {
   [key: string]: unknown;
 }
 
-export interface ReplayHeaderInput {
+export interface ReplayHeaderInput extends PartialModeConfigFields {
   title?: string;
   simVersion?: string;
   mapId?: string;
@@ -185,12 +185,6 @@ export interface ReplayHeaderInput {
   timeOfDay?: number;
   procedural?: Record<string, unknown> | null;
   matchConfig?: Record<string, unknown>;
-  gameMode?: GameModeId;
-  siegeConfig?: Partial<SiegeConfig> | null;
-  monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
-  superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
-  nomadicConfig?: Partial<NomadicConfig> | null;
-  gauntletConfig?: Partial<GauntletConfig> | null;
   teams?: Array<Record<string, unknown>>;
   localTeam?: number;
   mutators?: Record<string, unknown> | null;
@@ -309,13 +303,36 @@ function cloneValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function sanitizeReplayText(raw: unknown, maxLen: number, fallback = ''): string {
+export function sanitizeReplayText(raw: unknown, maxLen: number, fallback = ''): string {
   const s = String(raw ?? '')
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLen);
   return s || fallback;
+}
+
+export function validateReplayTeamEntries(
+  teams: unknown,
+  minTeams: number,
+  maxTeams: number,
+  onInvalid: (msg: string) => never
+): void {
+  if (!Array.isArray(teams) || teams.length < minTeams || teams.length > maxTeams) {
+    onInvalid(`teams must list ${minTeams} to ${maxTeams} teams`);
+  }
+  for (let i = 0; i < teams.length; i++) {
+    const t = teams[i] as unknown;
+    if (!t || typeof t !== 'object' || Array.isArray(t)) {
+      onInvalid(`team ${i} must be an object`);
+    }
+    const team = t as Record<string, unknown>;
+    for (const key of ['name', 'faction'] as const) {
+      if (team[key] !== undefined && team[key] !== null && typeof team[key] !== 'string') {
+        onInvalid(`team ${i} ${key} must be a string`);
+      }
+    }
+  }
 }
 
 export function buildDefaultReplayTitle(teams: Array<{ name?: unknown }>, mapId: string): string {
@@ -1306,21 +1323,9 @@ function validateReplayBounds(obj: Record<string, unknown>): void {
   }
   // An empty or missing team list means the header did not record teams (the match config does).
   if (hdr.teams !== undefined && !(Array.isArray(hdr.teams) && hdr.teams.length === 0)) {
-    if (!Array.isArray(hdr.teams) || hdr.teams.length < MIN_REPLAY_TEAMS || hdr.teams.length > MAX_REPLAY_TEAMS) {
-      throw new Error(`Invalid .malfreplay payload: a replay holds ${MIN_REPLAY_TEAMS} to ${MAX_REPLAY_TEAMS} teams`);
-    }
-    for (let i = 0; i < hdr.teams.length; i++) {
-      const t = hdr.teams[i] as unknown;
-      if (!t || typeof t !== 'object' || Array.isArray(t)) {
-        throw new Error(`Invalid .malfreplay payload: team ${i} must be an object`);
-      }
-      const team = t as Record<string, unknown>;
-      for (const key of ['name', 'faction'] as const) {
-        if (team[key] !== undefined && team[key] !== null && typeof team[key] !== 'string') {
-          throw new Error(`Invalid .malfreplay payload: team ${i} ${key} must be a string`);
-        }
-      }
-    }
+    validateReplayTeamEntries(hdr.teams, MIN_REPLAY_TEAMS, MAX_REPLAY_TEAMS, (msg) => {
+      throw new Error(`Invalid .malfreplay payload: ${msg}`);
+    });
   }
   if (Array.isArray(obj.commands) && obj.commands.length > MAX_REPLAY_COMMANDS) {
     throw new Error(`Invalid .malfreplay payload: more than ${MAX_REPLAY_COMMANDS} commands`);

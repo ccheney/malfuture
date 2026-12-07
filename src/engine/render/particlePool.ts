@@ -12,6 +12,7 @@ import {
   isDeadPropColorStyle,
   type CameraLike,
   type CullBounds,
+  type EmitPooledParticleFn,
   type PooledParticle,
   type RenderSimulationLike,
   type RendererContext,
@@ -274,31 +275,98 @@ function recycleParticleSlot(p: PooledParticle | undefined): void {
   }
 }
 
-function assignParticle(
-  target: PooledParticle,
-  kind: string,
-  x: number,
-  y: number,
-  z: number,
-  vx: number,
-  vy: number,
-  vz: number,
-  size: number,
-  endSize: number,
-  life: number,
-  maxLife: number,
-  gravity: number,
-  drag: number,
-  bounce: number,
-  rot: number,
-  vrot: number,
-  r: number,
-  g: number,
-  b: number,
+function resolveParticleCap(ctx: RendererContext): number {
+  const rawCap = ctx.perfRelief?.maxParticles;
+  return rawCap !== null && rawCap !== undefined && Number.isFinite(rawCap)
+    ? clamp(Math.floor(rawCap), 1, MAX_PARTICLES)
+    : MAX_PARTICLES;
+}
+
+function resolveAmbientBoundsLimits(bounds: CullBounds | null | undefined): [number, number, number, number] {
+  return bounds ? [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ] : [-1e9, 1e9, -1e9, 1e9];
+}
+
+function wrapWeatherAxis(drift: number, center: number, span: number, halfSpan: number): number {
+  return center + ((((drift - center + halfSpan) % span) + span) % span) - halfSpan;
+}
+
+function emitVelocityStreakQuad(
+  ctx: RendererContext,
+  p: PooledParticle,
+  dirX: number,
+  dirY: number,
+  dirZ: number,
+  streakLen: number,
+  sz: number,
+  fxCam: number,
+  fyCam: number,
+  fzCam: number,
+  rx: number,
+  ry: number,
+  rz: number,
   emissive: number,
   alpha: number,
-  fxMode: number
-): PooledParticle {
+  mode: number
+): void {
+  // Side vector perpendicular to velocity and camera view direction
+  let sx = dirY * fzCam - dirZ * fyCam;
+  let sy = dirZ * fxCam - dirX * fzCam;
+  let szVec = dirX * fyCam - dirY * fxCam;
+  const sLen = Math.hypot(sx, sy, szVec);
+  if (sLen > 0.001) {
+    sx = (sx / sLen) * sz;
+    sy = (sy / sLen) * sz;
+    szVec = (szVec / sLen) * sz;
+  } else {
+    sx = rx * sz;
+    sy = ry * sz;
+    szVec = rz * sz;
+  }
+
+  const tx = p.x - dirX * streakLen;
+  const ty = p.y - dirY * streakLen;
+  const tz = p.z - dirZ * streakLen;
+
+  _q0[0] = tx - sx;
+  _q0[1] = ty - sy;
+  _q0[2] = tz - szVec;
+  _q1[0] = tx + sx;
+  _q1[1] = ty + sy;
+  _q1[2] = tz + szVec;
+  _q2[0] = p.x + sx;
+  _q2[1] = p.y + sy;
+  _q2[2] = p.z + szVec;
+  _q3[0] = p.x - sx;
+  _q3[1] = p.y - sy;
+  _q3[2] = p.z - szVec;
+
+  ctx._pushFxQuad(_q0, _q1, _q2, _q3, _colScratch, emissive, alpha, mode, 0);
+}
+
+function assignParticle(target: PooledParticle, ...args: Parameters<EmitPooledParticleFn>): PooledParticle {
+  const [
+    kind,
+    x,
+    y,
+    z,
+    vx,
+    vy,
+    vz,
+    size,
+    endSize,
+    maxLife,
+    gravity,
+    drag,
+    bounce,
+    rot,
+    vrot,
+    r,
+    g,
+    b,
+    emissive,
+    alpha,
+    fxMode,
+  ] = args;
   target.kind = kind;
   target.x = x;
   target.y = y;
@@ -308,7 +376,7 @@ function assignParticle(
   target.vz = vz;
   target.size = size;
   target.endSize = endSize;
-  target.life = life;
+  target.life = maxLife;
   target.maxLife = maxLife;
   target.gravity = gravity;
   target.drag = drag;
@@ -341,11 +409,7 @@ export const particlePoolMethods = {
 
   _pushParticle(this: RendererContext, p: PooledParticle): void {
     (p as HitstopPooledParticle).hitstopTime = _armedHitstopSeconds;
-    const rawCap = this.perfRelief?.maxParticles;
-    const cap =
-      rawCap !== null && rawCap !== undefined && Number.isFinite(rawCap)
-        ? clamp(Math.floor(rawCap), 1, MAX_PARTICLES)
-        : MAX_PARTICLES;
+    const cap = resolveParticleCap(this);
     if (this._particles.length < cap) {
       this._particles.push(p);
     } else {
@@ -356,91 +420,16 @@ export const particlePoolMethods = {
     }
   },
 
-  _emitPooledParticle(
-    this: RendererContext,
-    kind: string,
-    x: number,
-    y: number,
-    z: number,
-    vx: number,
-    vy: number,
-    vz: number,
-    size: number,
-    endSize: number,
-    maxLife: number,
-    gravity: number,
-    drag: number,
-    bounce: number,
-    rot: number,
-    vrot: number,
-    r: number,
-    g: number,
-    b: number,
-    emissive: number,
-    alpha: number,
-    fxMode: number
-  ): void {
-    const rawCap = this.perfRelief?.maxParticles;
-    const cap =
-      rawCap !== null && rawCap !== undefined && Number.isFinite(rawCap)
-        ? clamp(Math.floor(rawCap), 1, MAX_PARTICLES)
-        : MAX_PARTICLES;
+  _emitPooledParticle(this: RendererContext, ...args: Parameters<EmitPooledParticleFn>): void {
+    const cap = resolveParticleCap(this);
     if (this._particles.length < cap) {
       const slot = _freeParticleSlots.pop() || ({} as PooledParticle);
-      assignParticle(
-        slot,
-        kind,
-        x,
-        y,
-        z,
-        vx,
-        vy,
-        vz,
-        size,
-        endSize,
-        maxLife,
-        maxLife,
-        gravity,
-        drag,
-        bounce,
-        rot,
-        vrot,
-        r,
-        g,
-        b,
-        emissive,
-        alpha,
-        fxMode
-      );
+      assignParticle(slot, ...args);
       this._particles.push(slot);
     } else {
       const idx = this._particleCursor % cap;
       const slot = this._particles[idx] || _freeParticleSlots.pop() || ({} as PooledParticle);
-      assignParticle(
-        slot,
-        kind,
-        x,
-        y,
-        z,
-        vx,
-        vy,
-        vz,
-        size,
-        endSize,
-        maxLife,
-        maxLife,
-        gravity,
-        drag,
-        bounce,
-        rot,
-        vrot,
-        r,
-        g,
-        b,
-        emissive,
-        alpha,
-        fxMode
-      );
+      assignParticle(slot, ...args);
       this._particles[idx] = slot;
       this._particleCursor = (idx + 1) % cap;
     }
@@ -541,10 +530,7 @@ export const particlePoolMethods = {
         this._particles.length < Math.min(poolCap, 720)
       ) {
         const bounds = this._ambientCullBounds;
-        const cMinX = bounds ? bounds.minX : -1e9;
-        const cMaxX = bounds ? bounds.maxX : 1e9;
-        const cMinZ = bounds ? bounds.minZ : -1e9;
-        const cMaxZ = bounds ? bounds.maxZ : 1e9;
+        const [cMinX, cMaxX, cMinZ, cMaxZ] = resolveAmbientBoundsLimits(bounds);
         const sProps = this.staticProps || [];
         const pStride = Math.max(1, Math.floor(sProps.length / 360));
         let ambientEmitted = 0;
@@ -1009,11 +995,7 @@ export const particlePoolMethods = {
     const fxCam = -v[2],
       fyCam = -v[6],
       fzCam = -v[10];
-    const bounds = this._ambientCullBounds;
-    const cMinX = bounds ? bounds.minX : -1e9;
-    const cMaxX = bounds ? bounds.maxX : 1e9;
-    const cMinZ = bounds ? bounds.minZ : -1e9;
-    const cMaxZ = bounds ? bounds.maxZ : 1e9;
+    const [cMinX, cMaxX, cMinZ, cMaxZ] = resolveAmbientBoundsLimits(this._ambientCullBounds);
 
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
@@ -1046,77 +1028,46 @@ export const particlePoolMethods = {
         const dirY = spd > 0.05 ? p.vy / spd : 1;
         const dirZ = spd > 0.05 ? p.vz / spd : 0;
         const streakLen = clamp(spd * (p.kind === 'arc' ? 0.14 : 0.095), sz * 2.2, 2.2);
-
-        // Side vector perpendicular to velocity and camera view direction
-        let sx = dirY * fzCam - dirZ * fyCam;
-        let sy = dirZ * fxCam - dirX * fzCam;
-        let szVec = dirX * fyCam - dirY * fxCam;
-        const sLen = Math.hypot(sx, sy, szVec);
-        if (sLen > 0.001) {
-          sx = (sx / sLen) * sz;
-          sy = (sy / sLen) * sz;
-          szVec = (szVec / sLen) * sz;
-        } else {
-          sx = rx * sz;
-          sy = ry * sz;
-          szVec = rz * sz;
-        }
-
-        const tx = p.x - dirX * streakLen;
-        const ty = p.y - dirY * streakLen;
-        const tz = p.z - dirZ * streakLen;
-
-        _q0[0] = tx - sx;
-        _q0[1] = ty - sy;
-        _q0[2] = tz - szVec;
-        _q1[0] = tx + sx;
-        _q1[1] = ty + sy;
-        _q1[2] = tz + szVec;
-        _q2[0] = p.x + sx;
-        _q2[1] = p.y + sy;
-        _q2[2] = p.z + szVec;
-        _q3[0] = p.x - sx;
-        _q3[1] = p.y - sy;
-        _q3[2] = p.z - szVec;
-
-        this._pushFxQuad(_q0, _q1, _q2, _q3, _colScratch, p.emissive, alpha, 0.0, 0);
+        emitVelocityStreakQuad(
+          this,
+          p,
+          dirX,
+          dirY,
+          dirZ,
+          streakLen,
+          sz,
+          fxCam,
+          fyCam,
+          fzCam,
+          rx,
+          ry,
+          rz,
+          p.emissive,
+          alpha,
+          0.0
+        );
       } else if (isEmber) {
         const flicker = 0.72 + 0.28 * Math.sin(p.life * 26.0 + p.rot);
         const spd = Math.hypot(p.vx, p.vy, p.vz);
         if (spd > 1.0) {
-          const dirX = p.vx / spd;
-          const dirY = p.vy / spd;
-          const dirZ = p.vz / spd;
-          const streakLen = clamp(spd * 0.07, sz * 1.6, 0.85);
-          let sx = dirY * fzCam - dirZ * fyCam;
-          let sy = dirZ * fxCam - dirX * fzCam;
-          let szVec = dirX * fyCam - dirY * fxCam;
-          const sLen = Math.hypot(sx, sy, szVec);
-          if (sLen > 0.001) {
-            sx = (sx / sLen) * sz;
-            sy = (sy / sLen) * sz;
-            szVec = (szVec / sLen) * sz;
-          } else {
-            sx = rx * sz;
-            sy = ry * sz;
-            szVec = rz * sz;
-          }
-          const tx = p.x - dirX * streakLen;
-          const ty = p.y - dirY * streakLen;
-          const tz = p.z - dirZ * streakLen;
-          _q0[0] = tx - sx;
-          _q0[1] = ty - sy;
-          _q0[2] = tz - szVec;
-          _q1[0] = tx + sx;
-          _q1[1] = ty + sy;
-          _q1[2] = tz + szVec;
-          _q2[0] = p.x + sx;
-          _q2[1] = p.y + sy;
-          _q2[2] = p.z + szVec;
-          _q3[0] = p.x - sx;
-          _q3[1] = p.y - sy;
-          _q3[2] = p.z - szVec;
-          this._pushFxQuad(_q0, _q1, _q2, _q3, _colScratch, p.emissive * flicker, alpha, 1.0, 0);
+          emitVelocityStreakQuad(
+            this,
+            p,
+            p.vx / spd,
+            p.vy / spd,
+            p.vz / spd,
+            clamp(spd * 0.07, sz * 1.6, 0.85),
+            sz,
+            fxCam,
+            fyCam,
+            fzCam,
+            rx,
+            ry,
+            rz,
+            p.emissive * flicker,
+            alpha,
+            1.0
+          );
         } else {
           this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive * flicker, alpha, 1.0);
         }
@@ -1205,10 +1156,8 @@ export const particlePoolMethods = {
         const h1 = hash01(i * 3.1 + 1.0);
         const h2 = hash01(i * 5.7 + 2.0);
         const h3 = hash01(i * 9.3 + 4.0);
-        const driftX = h1 * span + wx * 0.55 * time;
-        const driftZ = h2 * span + wz * 0.55 * time;
-        const px = cx + ((((driftX - cx + halfSpan) % span) + span) % span) - halfSpan;
-        const pz = cz + ((((driftZ - cz + halfSpan) % span) + span) % span) - halfSpan;
+        const px = wrapWeatherAxis(h1 * span + wx * 0.55 * time, cx, span, halfSpan);
+        const pz = wrapWeatherAxis(h2 * span + wz * 0.55 * time, cz, span, halfSpan);
         const phase = (time * (fallSpd / skyH) + h3) % 1.0;
         const py = baseY + (1.0 - phase) * skyH;
 
@@ -1265,10 +1214,13 @@ export const particlePoolMethods = {
         const h2 = hash01(i * 4.3 + 11.0);
         const h3 = hash01(i * 7.1 + 19.0);
         const swirl = Math.sin(time * 2.2 + i * 1.7) * (type === 'blizzard' ? 1.4 : 0.7);
-        const driftX = h1 * span + wx * windPush * time + swirl;
-        const driftZ = h2 * span + wz * windPush * time + Math.cos(time * 1.9 + i) * 0.6;
-        const px = cx + ((((driftX - cx + halfSpan) % span) + span) % span) - halfSpan;
-        const pz = cz + ((((driftZ - cz + halfSpan) % span) + span) % span) - halfSpan;
+        const px = wrapWeatherAxis(h1 * span + wx * windPush * time + swirl, cx, span, halfSpan);
+        const pz = wrapWeatherAxis(
+          h2 * span + wz * windPush * time + Math.cos(time * 1.9 + i) * 0.6,
+          cz,
+          span,
+          halfSpan
+        );
         const phase = (time * (fallSpd / skyH) + h3) % 1.0;
         const py = baseY + (1.0 - phase) * skyH;
         const sz = (0.09 + (i % 4) * 0.032) * (type === 'blizzard' ? 1.2 : 1.0);

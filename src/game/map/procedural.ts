@@ -4,7 +4,7 @@
  * rotational spawn symmetry and full A* connectivity.
  */
 
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, smoothstep, SeededRNG } from '../../engine/math.js';
+import { MAP_SIZE, clamp, smoothstep, SeededRNG } from '../../engine/math.js';
 import {
   BIOME,
   LEGACY_GEN_SIZE,
@@ -33,12 +33,7 @@ import {
   cleanAsphaltArtifacts,
   generateUrbanDistricts,
 } from './roadsAndUrban.js';
-import {
-  routeInterCityHighways,
-  paintDistrictStreetGrids,
-  connectBasePadsToRoads,
-  type HighwayRouterResult,
-} from './highwayRouter.js';
+import { routeInterCityHighways, paintDistrictStreetGrids, type HighwayRouterResult } from './highwayRouter.js';
 import {
   createMapObject,
   paintCliffMesa,
@@ -68,7 +63,15 @@ import { resolveMapTheme } from './mapThemes.js';
 import { COVER_FIELD_FAIRNESS_TOLERANCE } from './coverFields.js';
 import { measureSpawnWalkToPoints } from './mapAudit.js';
 import { emitCoverFields, runSceneStage } from './sceneComposer.js';
-import { finalizeRoadStage } from './roadStage.js';
+import {
+  allocateMapTileArrays,
+  buildCoreMapSpatialFields,
+  buildMapGenerationMetrics,
+  finalizeRoadStage,
+  markSalvageClearZones,
+  runConnectedRoadPass,
+  syncMapCornerHeights,
+} from './roadStage.js';
 import { populateRichProps } from './urbanProps.js';
 import { placeHazardWarningBoards } from './hazardBoards.js';
 import { assignSeededPlaceNames } from './placeNames.js';
@@ -94,11 +97,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   const densityMult = PROC_DENSITY_PRESETS[urbanDensity];
 
   const N = MAP_SIZE * MAP_SIZE;
-  const heights = new Float32Array(N);
-  const biomes = new Uint8Array(N);
-  const moisture = new Float32Array(N);
-  const walkGrid = new Uint8Array(N);
-  const buildGrid = new Uint8Array(N);
+  const { heights, biomes, moisture, walkGrid, buildGrid } = allocateMapTileArrays(MAP_SIZE);
   walkGrid.fill(1);
   buildGrid.fill(1);
 
@@ -1015,23 +1014,19 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   const roadTerrain = { biomes, heights, walkGrid, buildGrid, moisture };
   const contestedRelays = spawns.length >= 2 && salvageNodes.length > 0;
   const restoreRoadTerrain = contestedRelays ? snapshotRoadTerrain(roadTerrain) : null;
-  const runRoadStage = (): HighwayRouterResult => {
-    const plan = runRoadBlock();
-    cleanAsphaltArtifacts(biomes, walkGrid, MAP_SIZE);
-    connectBasePadsToRoads(
+  const runRoadStage = (): HighwayRouterResult =>
+    runConnectedRoadPass(
+      runRoadBlock,
       biomes,
       heights,
       walkGrid,
       buildGrid,
       spawns,
       false,
-      MAP_SIZE,
       starterClusters,
       seepNodes,
       salvageNodes
     );
-    return plan;
-  };
   const pickRelays = (
     plan: HighwayRouterResult,
     repick?: number[],
@@ -1058,16 +1053,20 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   }
   let highwayPlan = runRoadStage();
   const triedRelays: TilePoint[] = [];
-  if (contestedRelays) {
+  const repickOutOfBandRelays = (onAfterRestore: () => void): void => {
+    if (!contestedRelays) return;
     for (let round = 0; round < RELAY_REPICK_ROUNDS; round++) {
       const { outside, costs } = relaysOutsideContestedBandWithCosts(salvageNodes, spawns, roadTerrain);
       if (outside.length === 0) break;
       for (const i of outside) triedRelays.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
       pickRelays(highwayPlan, outside, triedRelays, costs ?? undefined);
       restoreRoadTerrain?.();
-      highwayPlan = runRoadStage();
+      onAfterRestore();
     }
-  }
+  };
+  repickOutOfBandRelays(() => {
+    highwayPlan = runRoadStage();
+  });
 
   const cornerHeights = buildCornerHeights(heights);
   const baseCornerHeights = new Float32Array(cornerHeights);
@@ -1100,41 +1099,30 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
       spawnLayout,
       roadTopology,
     },
-    size: MAP_SIZE,
-    tileSize: TILE_SIZE,
-    worldSize: WORLD_SIZE,
-    heights,
-    cornerHeights,
-    baseCornerHeights,
-    craterDepth,
-    biomes,
-    moisture,
-    walkGrid,
-    buildGrid,
-    tiles: biomes,
-    seepNodes,
-    seeps: seepNodes,
-    salvageNodes,
-    initialCrystals,
-    props,
-    urbanDistricts,
-    tunnels: highwayPlan.tunnels,
-    edgePortals: highwayPlan.edgePortals,
-    worldGraph: highwayPlan.worldGraph,
-    spawns,
+    ...buildCoreMapSpatialFields({
+      heights,
+      cornerHeights,
+      baseCornerHeights,
+      craterDepth,
+      biomes,
+      moisture,
+      walkGrid,
+      buildGrid,
+      seepNodes,
+      salvageNodes,
+      initialCrystals,
+      props,
+      urbanDistricts,
+      highwayPlan,
+      spawns,
+    }),
   });
 
   // Seed initial crystals scaled by resources
   const used = new Set<number>();
   const seedRelayUsedTiles = (): void => {
     used.clear();
-    for (const s of salvageNodes) {
-      for (let dz = -2; dz <= 2; dz++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          used.add((s.tz + dz) * MAP_SIZE + (s.tx + dx));
-        }
-      }
-    }
+    markSalvageClearZones(salvageNodes, used);
   };
   seedRelayUsedTiles();
 
@@ -1155,24 +1143,16 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     });
   };
   runFinalRoadStage();
-  if (contestedRelays) {
-    for (let round = 0; round < RELAY_REPICK_ROUNDS; round++) {
-      const { outside, costs } = relaysOutsideContestedBandWithCosts(salvageNodes, spawns, roadTerrain);
-      if (outside.length === 0) break;
-      for (const i of outside) triedRelays.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
-      pickRelays(highwayPlan, outside, triedRelays, costs ?? undefined);
-      restoreRoadTerrain?.();
-      delete map.severedOverpass;
-      highwayPlan = runRoadStage();
-      map.tunnels = highwayPlan.tunnels;
-      map.edgePortals = highwayPlan.edgePortals;
-      map.worldGraph = highwayPlan.worldGraph;
-      seedRelayUsedTiles();
-      runFinalRoadStage();
-    }
-  }
-  map.cornerHeights.set(buildCornerHeights(heights));
-  map.baseCornerHeights.set(map.cornerHeights);
+  repickOutOfBandRelays(() => {
+    delete map.severedOverpass;
+    highwayPlan = runRoadStage();
+    map.tunnels = highwayPlan.tunnels;
+    map.edgePortals = highwayPlan.edgePortals;
+    map.worldGraph = highwayPlan.worldGraph;
+    seedRelayUsedTiles();
+    runFinalRoadStage();
+  });
+  syncMapCornerHeights(map, heights);
 
   let sceneStats = { sceneExpansions: 0, utilityExpansions: 0 };
   let propStats = { placementAttempts: 0, propsPlaced: 0 };
@@ -1227,15 +1207,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     assignSeededPlaceNames(map, seed);
   }
 
-  map.generationMetrics = {
-    routerNodeExpansions: highwayPlan.routerNodeExpansions,
-    placementAttempts: propStats.placementAttempts,
-    propsPlaced: map.props.length,
-    networkNodeExpansions: highwayPlan.networkNodeExpansions,
-    utilityNodeExpansions: highwayPlan.utilityNodeExpansions + sceneStats.utilityExpansions,
-    sceneNodeExpansions: sceneStats.sceneExpansions,
-    trackNodeExpansions: trackCounter.expansions,
-  };
+  map.generationMetrics = buildMapGenerationMetrics(highwayPlan, propStats, map.props.length, sceneStats, trackCounter);
 
   return map;
 }

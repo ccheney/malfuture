@@ -9,6 +9,7 @@
 
 import {
   BIOME,
+  getBridgeEndpoints,
   isInsideSpawnBuildZone,
   minDistToSpawns,
   type GameMapLike,
@@ -509,10 +510,7 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
   ];
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
-    const ax = br.ax ?? br.tx;
-    const az = br.az ?? br.tz;
-    const bx = br.bx ?? br.tx;
-    const bz = br.bz ?? br.tz;
+    const { ax, az, bx, bz } = getBridgeEndpoints(br);
     const hasAxis = bx !== ax || bz !== az;
     const yaw = br.yaw ?? vectorToYaw(bx - ax, bz - az);
     const [fx, fz] = hasAxis ? unitDir(bx - ax, bz - az) : yawToDir(yaw);

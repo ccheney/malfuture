@@ -1,11 +1,39 @@
 import crypto from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
+import {
+  MAX_SIGNED_RESPONSE_SKEW_MS,
+  buildCanonicalBundleSigningPayload,
+  buildSignedResponseMessageText,
+  isSignedResponseMetadataValid,
+} from '../src/net/pqcShared.js';
+import type {
+  PqcAeadAlgorithm,
+  PqcDsaAlgorithm,
+  PqcEnvelopeAlgorithm,
+  PqcHostAuth,
+  PqcHybridKemAlgorithm,
+  PqcKemAlgorithm,
+  PqcPublicKeyBundle,
+  PqcRequestEnvelope,
+  PqcResponseEnvelope,
+  PqcResponseSignature,
+  PqcUnsupportedCapabilities,
+} from '../src/net/pqcShared.js';
 
-export type PqcKemAlgorithm = 'ML-KEM-512' | 'ML-KEM-768' | 'ML-KEM-1024';
-export type PqcHybridKemAlgorithm = 'X25519-ML-KEM-768' | 'X25519-ML-KEM-1024';
-export type PqcEnvelopeAlgorithm = PqcKemAlgorithm | PqcHybridKemAlgorithm;
-export type PqcDsaAlgorithm = 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87';
-export type PqcAeadAlgorithm = 'AES-256-GCM';
+export { MAX_SIGNED_RESPONSE_SKEW_MS, buildCanonicalBundleSigningPayload };
+export type {
+  PqcAeadAlgorithm,
+  PqcDsaAlgorithm,
+  PqcEnvelopeAlgorithm,
+  PqcHostAuth,
+  PqcHybridKemAlgorithm,
+  PqcKemAlgorithm,
+  PqcPublicKeyBundle,
+  PqcRequestEnvelope,
+  PqcResponseEnvelope,
+  PqcResponseSignature,
+  PqcUnsupportedCapabilities,
+};
 
 export const DEFAULT_PQC_KEM_ALGORITHM: PqcKemAlgorithm = 'ML-KEM-768';
 export const DEFAULT_PQC_DSA_ALGORITHM: PqcDsaAlgorithm = 'ML-DSA-65';
@@ -18,69 +46,9 @@ export const SUPPORTED_HYBRID_KEM_ALGORITHMS: readonly PqcHybridKemAlgorithm[] =
 export const SUPPORTED_DSA_ALGORITHMS: readonly PqcDsaAlgorithm[] = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
 export const SUPPORTED_AEAD_ALGORITHMS: readonly PqcAeadAlgorithm[] = ['AES-256-GCM'];
 
-const MAX_HOST_AUTH_SKEW_MS = 120_000;
+const MAX_HOST_AUTH_SKEW_MS = MAX_SIGNED_RESPONSE_SKEW_MS;
 const HOST_AUTH_NONCE_TTL_SEC = 240;
 const HOST_AUTH_NONCE_RE = /^[A-Za-z0-9_-]{16,128}$/;
-
-export interface PqcPublicKeyBundle {
-  v: 1;
-  supported: true;
-  ephemeral: boolean;
-  keyId: string;
-  kem: { alg: PqcKemAlgorithm; publicKey: string };
-  hybridKem: { alg: PqcHybridKemAlgorithm; mlKemPublicKey: string; x25519PublicKey: string } | null;
-  dsa: { alg: PqcDsaAlgorithm; publicKey: string };
-  supportedAlgorithms: {
-    kem: PqcKemAlgorithm[];
-    hybridKem: PqcHybridKemAlgorithm[];
-    dsa: PqcDsaAlgorithm[];
-    aead: PqcAeadAlgorithm[];
-  };
-  signature: string;
-}
-
-export interface PqcUnsupportedCapabilities {
-  supported: false;
-  reason: string;
-}
-
-export interface PqcRequestEnvelope {
-  v: 1;
-  alg: PqcEnvelopeAlgorithm;
-  keyId: string;
-  kemCiphertext: string;
-  x25519PublicKey?: string;
-  salt: string;
-  iv: string;
-  ciphertext: string;
-  tag: string;
-}
-
-export interface PqcResponseEnvelope {
-  v: 1;
-  alg: PqcEnvelopeAlgorithm;
-  keyId: string;
-  iv: string;
-  ciphertext: string;
-  tag: string;
-  sigAlg: PqcDsaAlgorithm;
-  signature: string;
-}
-
-export interface PqcResponseSignature {
-  v: 1;
-  keyId: string;
-  alg: PqcDsaAlgorithm;
-  timestamp: number;
-  signature: string;
-}
-
-export interface PqcHostAuth {
-  alg: PqcDsaAlgorithm;
-  timestamp: number;
-  nonce: string;
-  signature: string;
-}
 
 export interface PqcServerKeyring {
   keyId: string;
@@ -269,37 +237,6 @@ function getHybridAlgForKem(kemAlg: PqcKemAlgorithm): PqcHybridKemAlgorithm | nu
   if (kemAlg === 'ML-KEM-768') return 'X25519-ML-KEM-768';
   if (kemAlg === 'ML-KEM-1024') return 'X25519-ML-KEM-1024';
   return null;
-}
-
-export function buildCanonicalBundleSigningPayload(bundleWithoutSig: Omit<PqcPublicKeyBundle, 'signature'>): string {
-  const ordered = {
-    v: bundleWithoutSig.v,
-    supported: bundleWithoutSig.supported,
-    ephemeral: bundleWithoutSig.ephemeral,
-    keyId: bundleWithoutSig.keyId,
-    kem: {
-      alg: bundleWithoutSig.kem.alg,
-      publicKey: bundleWithoutSig.kem.publicKey,
-    },
-    hybridKem: bundleWithoutSig.hybridKem
-      ? {
-          alg: bundleWithoutSig.hybridKem.alg,
-          mlKemPublicKey: bundleWithoutSig.hybridKem.mlKemPublicKey,
-          x25519PublicKey: bundleWithoutSig.hybridKem.x25519PublicKey,
-        }
-      : null,
-    dsa: {
-      alg: bundleWithoutSig.dsa.alg,
-      publicKey: bundleWithoutSig.dsa.publicKey,
-    },
-    supportedAlgorithms: {
-      kem: [...bundleWithoutSig.supportedAlgorithms.kem],
-      hybridKem: [...bundleWithoutSig.supportedAlgorithms.hybridKem],
-      dsa: [...bundleWithoutSig.supportedAlgorithms.dsa],
-      aead: [...bundleWithoutSig.supportedAlgorithms.aead],
-    },
-  };
-  return `malfuture-pqc-v1:bundle:${JSON.stringify(ordered)}`;
 }
 
 export function exportPublicBundle(keyring: PqcServerKeyring): PqcPublicKeyBundle {
@@ -502,17 +439,31 @@ export function openPqcRequestEnvelope(
   };
 }
 
+function encryptAesGcmJson(
+  key: Buffer,
+  ivBuf: Buffer,
+  aad: Buffer,
+  payload: Record<string, unknown>
+): { ctBuf: Buffer; tagBuf: Buffer } {
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, ivBuf);
+  cipher.setAAD(aad);
+  const ptBuf = Buffer.from(JSON.stringify(payload), 'utf8');
+  const ctBuf = Buffer.concat([cipher.update(ptBuf), cipher.final()]);
+  return { ctBuf, tagBuf: cipher.getAuthTag() };
+}
+
 export function sealPqcResponseEnvelope(
   keyring: PqcServerKeyring,
   session: PqcEnvelopeServerSession,
   payload: Record<string, unknown>
 ): PqcResponseEnvelope {
   const ivBuf = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', session.respKey, ivBuf);
-  cipher.setAAD(buildResponseAad(session.alg, session.keyId));
-  const ptBuf = Buffer.from(JSON.stringify(payload), 'utf8');
-  const ctBuf = Buffer.concat([cipher.update(ptBuf), cipher.final()]);
-  const tagBuf = cipher.getAuthTag();
+  const { ctBuf, tagBuf } = encryptAesGcmJson(
+    session.respKey,
+    ivBuf,
+    buildResponseAad(session.alg, session.keyId),
+    payload
+  );
 
   const iv = toBase64Url(ivBuf);
   const ciphertext = toBase64Url(ctBuf);
@@ -567,11 +518,7 @@ export function sealPqcRequestEnvelope(
   const ivBuf = crypto.randomBytes(12);
   const { reqKey, respKey } = deriveSessionKeys(ikm, saltBuf, alg);
 
-  const cipher = crypto.createCipheriv('aes-256-gcm', reqKey, ivBuf);
-  cipher.setAAD(buildRequestAad(alg, bundle.keyId));
-  const ptBuf = Buffer.from(JSON.stringify(payload), 'utf8');
-  const ctBuf = Buffer.concat([cipher.update(ptBuf), cipher.final()]);
-  const tagBuf = cipher.getAuthTag();
+  const { ctBuf, tagBuf } = encryptAesGcmJson(reqKey, ivBuf, buildRequestAad(alg, bundle.keyId), payload);
 
   const envelope: PqcRequestEnvelope = {
     v: 1,
@@ -634,7 +581,7 @@ export function openPqcResponseEnvelope<T = Record<string, unknown>>(
 }
 
 function buildSignedResponseMessage(keyId: string, timestamp: number, payload: Record<string, unknown>): Buffer {
-  return Buffer.from(`malfuture-pqc-v1:signed-resp:${keyId}:${timestamp}:${JSON.stringify(payload)}`, 'utf8');
+  return Buffer.from(buildSignedResponseMessageText(keyId, timestamp, payload), 'utf8');
 }
 
 export function signPqcResponsePayload(
@@ -653,8 +600,6 @@ export function signPqcResponsePayload(
   };
 }
 
-export const MAX_SIGNED_RESPONSE_SKEW_MS = MAX_HOST_AUTH_SKEW_MS;
-
 export function verifyPqcResponsePayloadSignature(
   bundle: PqcPublicKeyBundle,
   payload: Record<string, unknown>,
@@ -662,14 +607,7 @@ export function verifyPqcResponsePayloadSignature(
   nowMs = Date.now()
 ): boolean {
   try {
-    if (
-      !sig ||
-      sig.v !== 1 ||
-      sig.keyId !== bundle.keyId ||
-      sig.alg !== bundle.dsa.alg ||
-      !Number.isFinite(sig.timestamp) ||
-      Math.abs(nowMs - sig.timestamp) > MAX_SIGNED_RESPONSE_SKEW_MS
-    ) {
+    if (!isSignedResponseMetadataValid(bundle, sig, nowMs)) {
       return false;
     }
     const dsaDer = fromBase64Url(bundle.dsa.publicKey);
@@ -682,71 +620,67 @@ export function verifyPqcResponsePayloadSignature(
   }
 }
 
-export function validateDsaPublicKey(
+function validateSpkiPublicKey<TAlg extends string>(
   publicKeyB64: unknown,
-  algRaw: unknown
-): { alg: PqcDsaAlgorithm; publicKey: string } {
+  algRaw: unknown,
+  cfg: {
+    defaultAlg: TAlg;
+    isValidAlg: (value: unknown) => value is TAlg;
+    algFamily: string;
+    fieldName: string;
+  }
+): { alg: TAlg; publicKey: string } {
   if (!isNativePqcSupported()) {
     throw new PqcError('PQC unavailable on server runtime', 501, 'PQC_UNAVAILABLE');
   }
-  const alg: PqcDsaAlgorithm =
+  const alg: TAlg =
     algRaw === undefined || algRaw === null || algRaw === ''
-      ? DEFAULT_PQC_DSA_ALGORITHM
-      : isPqcDsaAlgorithm(algRaw)
+      ? cfg.defaultAlg
+      : cfg.isValidAlg(algRaw)
         ? algRaw
         : (() => {
-            throw new PqcError(`Unsupported ML-DSA algorithm: ${String(algRaw)}`, 400, 'PQC_UNSUPPORTED_ALG');
+            throw new PqcError(`Unsupported ${cfg.algFamily} algorithm: ${String(algRaw)}`, 400, 'PQC_UNSUPPORTED_ALG');
           })();
 
   if (typeof publicKeyB64 !== 'string' || !publicKeyB64) {
-    throw new PqcError('Missing hostPqcPublicKey', 400, 'PQC_INVALID_KEY');
+    throw new PqcError(`Missing ${cfg.fieldName}`, 400, 'PQC_INVALID_KEY');
   }
-  let der: Buffer;
   try {
-    der = fromBase64Url(publicKeyB64);
+    const der = fromBase64Url(publicKeyB64);
     const pubKey = crypto.createPublicKey({ key: der, format: 'der', type: 'spki' });
     if (pubKey.asymmetricKeyType !== alg.toLowerCase()) {
-      throw new PqcError(`hostPqcPublicKey does not match ${alg}`, 400, 'PQC_INVALID_KEY');
+      throw new PqcError(`${cfg.fieldName} does not match ${alg}`, 400, 'PQC_INVALID_KEY');
     }
     const canonical = pubKey.export({ type: 'spki', format: 'der' }) as Buffer;
     return { alg, publicKey: toBase64Url(canonical) };
   } catch (err) {
     if (err instanceof PqcError) throw err;
-    throw new PqcError('Malformed hostPqcPublicKey', 400, 'PQC_INVALID_KEY');
+    throw new PqcError(`Malformed ${cfg.fieldName}`, 400, 'PQC_INVALID_KEY');
   }
+}
+
+export function validateDsaPublicKey(
+  publicKeyB64: unknown,
+  algRaw: unknown
+): { alg: PqcDsaAlgorithm; publicKey: string } {
+  return validateSpkiPublicKey(publicKeyB64, algRaw, {
+    defaultAlg: DEFAULT_PQC_DSA_ALGORITHM,
+    isValidAlg: isPqcDsaAlgorithm,
+    algFamily: 'ML-DSA',
+    fieldName: 'hostPqcPublicKey',
+  });
 }
 
 export function validateKemPublicKey(
   publicKeyB64: unknown,
   algRaw: unknown
 ): { alg: PqcKemAlgorithm; publicKey: string } {
-  if (!isNativePqcSupported()) {
-    throw new PqcError('PQC unavailable on server runtime', 501, 'PQC_UNAVAILABLE');
-  }
-  const alg: PqcKemAlgorithm =
-    algRaw === undefined || algRaw === null || algRaw === ''
-      ? DEFAULT_PQC_KEM_ALGORITHM
-      : isPqcKemAlgorithm(algRaw)
-        ? algRaw
-        : (() => {
-            throw new PqcError(`Unsupported ML-KEM algorithm: ${String(algRaw)}`, 400, 'PQC_UNSUPPORTED_ALG');
-          })();
-
-  if (typeof publicKeyB64 !== 'string' || !publicKeyB64) {
-    throw new PqcError('Missing hostKemPublicKey', 400, 'PQC_INVALID_KEY');
-  }
-  try {
-    const der = fromBase64Url(publicKeyB64);
-    const pubKey = crypto.createPublicKey({ key: der, format: 'der', type: 'spki' });
-    if (pubKey.asymmetricKeyType !== alg.toLowerCase()) {
-      throw new PqcError(`hostKemPublicKey does not match ${alg}`, 400, 'PQC_INVALID_KEY');
-    }
-    const canonical = pubKey.export({ type: 'spki', format: 'der' }) as Buffer;
-    return { alg, publicKey: toBase64Url(canonical) };
-  } catch (err) {
-    if (err instanceof PqcError) throw err;
-    throw new PqcError('Malformed hostKemPublicKey', 400, 'PQC_INVALID_KEY');
-  }
+  return validateSpkiPublicKey(publicKeyB64, algRaw, {
+    defaultAlg: DEFAULT_PQC_KEM_ALGORITHM,
+    isValidAlg: isPqcKemAlgorithm,
+    algFamily: 'ML-KEM',
+    fieldName: 'hostKemPublicKey',
+  });
 }
 
 export function buildHostAuthMessage(action: string, roomCode: string, timestamp: number, nonce: string): Buffer {

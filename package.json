@@ -1,30 +1,35 @@
 {
   "name": "malfuture",
-  "private": true,
   "version": "1.0.0",
+  "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
-    "lint": "oxlint",
-    "typecheck": "tsc --noEmit",
-    "format": "oxfmt vite.config.js vitest.config.js tsconfig.json api/ src/ tests/",
-    "format:check": "oxfmt --check vite.config.js vitest.config.js tsconfig.json api/ src/ tests/",
-    "test": "vitest run",
-    "verify:sim": "vitest run",
-    "verify:shaders": "node tools/verify-shaders.mjs",
-    "verify:build": "vite build",
-    "balance": "node tools/mirror-balance.mjs",
-    "verify:all": "npm run typecheck && npm run lint && npm run format:check && npm run verify:shaders && npm run test && npm run build"
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview",
+    "check": "vp check",
+    "lint": "vp lint",
+    "typecheck": "vp check --no-fmt --no-lint",
+    "format": "vp fmt",
+    "format:check": "vp fmt --check",
+    "test": "vp test --reporter=agent",
+    "verify:sim": "vp test --reporter=agent",
+    "verify:shaders": "bun tools/verify-shaders.mjs",
+    "verify:build": "vp build",
+    "cpd": "jscpd --summary",
+    "balance": "bun tools/mirror-balance.mjs",
+    "verify:all": "bun run check && bun run verify:shaders && bun run cpd && bun run test && bun run build"
   },
   "devDependencies": {
     "@moreplease/glslang": "^16.6.0-1",
     "@types/node": "^26.6.11",
-    "oxfmt": "^0.81.0",
-    "oxlint": "^1.96.0",
+    "jscpd": "^5.4.3",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1",
-    "vitest": "^5.1.2"
-  }
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
+  },
+  "packageManager": "bun@1.4.5"
 }

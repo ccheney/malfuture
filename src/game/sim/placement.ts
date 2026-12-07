@@ -8,8 +8,14 @@ import { BUILD_RADIUS_TILES, BUILDINGS } from '../config.js';
 import { BIOME } from '../mapGen.js';
 import { CRYSTAL_NONE } from '../crystalSim.js';
 import type { PlacementFailureReason } from '../types.js';
-import type { InfluenceSource, SimBuildingState, Simulation } from '../simulation.js';
-import { CRUSHABLE_STREET_PROPS, PROP_HASH_CELL, propBucketKey } from './propsAndCraters.js';
+import type { InfluenceSource, SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
+import { CRUSHABLE_STREET_PROPS, PROP_HASH_CELL } from './propsAndCraters.js';
+import {
+  forEachFootprintTile,
+  forEachIntactPropInCellRange,
+  forEachSpatialUnitInBox,
+  isBuildingTileFootprintBlocked,
+} from './simHelpers.js';
 
 export interface PlaceBuildingOptions {
   free?: boolean;
@@ -256,15 +262,7 @@ export const placementMethods = {
   },
 
   willBulldozeProps(this: Simulation, tx: number, tz: number, w = 1, h = 1): boolean {
-    for (let dz = 0; dz < h; dz++) {
-      for (let dx = 0; dx < w; dx++) {
-        const cx = tx + dx;
-        const cz = tz + dz;
-        if (!this.map.inBounds(cx, cz)) continue;
-        if (this.pathfinder.propGrid[cz * MAP_SIZE + cx] !== 0) return true;
-      }
-    }
-    return false;
+    return forEachFootprintTile(this.map, tx, tz, w, h, (_cx, _cz, idx) => this.pathfinder.propGrid[idx] !== 0);
   },
 
   hasExitApron(this: Simulation, type: string): boolean {
@@ -355,42 +353,13 @@ export const placementMethods = {
     let blockedByTerrain = false;
 
     const apronGrid = this._ensureExitApronGrid();
-
-    for (let dz = 0; dz < def.h; dz++) {
-      for (let dx = 0; dx < def.w; dx++) {
-        const cx = tx + dx;
-        const cz = tz + dz;
-        const idx = cz * MAP_SIZE + cx;
-        const biome = this.map.biomes[idx];
-        const hasGate = this.pathfinder.gateTeamGrid ? this.pathfinder.gateTeamGrid[idx] >= 0 : false;
-        const hasBuilding = this.pathfinder.buildingGrid[idx] !== 0 || hasGate;
-
-        if (hasBuilding && (!wallUpgradeTarget || hasGate)) {
-          blockedByEntity = true;
-        } else if (!wallUpgradeTarget && apronGrid[idx] !== 0) {
-          blockedByExit = true;
-        }
-        if (biome === BIOME.SEEP || biome === BIOME.WATER) {
-          blockedByTerrain = true;
-        } else if (
-          !def.isWall &&
-          biome === BIOME.CLIFF &&
-          this.map.walkGrid[idx] === 0 &&
-          this.pathfinder.propGrid[idx] === 0
-        ) {
-          blockedByTerrain = true;
-        }
-        if (!def.isWall) {
-          for (let s = 0; s < salvageNodes.length; s++) {
-            const sn = salvageNodes[s];
-            if (Math.abs(cx - sn.tx) <= 1 && Math.abs(cz - sn.tz) <= 1) {
-              blockedByEntity = true;
-              break;
-            }
-          }
-        }
-      }
-    }
+    const fpOpts = { isWall: Boolean(def.isWall), isWallUpgrade: Boolean(wallUpgradeTarget) };
+    forEachFootprintTile(this.map, tx, tz, def.w, def.h, (cx, cz, idx) => {
+      const check = isBuildingTileFootprintBlocked(this, cx, cz, idx, apronGrid, salvageNodes, fpOpts);
+      if (check.blockedByEntity) blockedByEntity = true;
+      if (check.blockedByExit) blockedByExit = true;
+      if (check.blockedByTerrain) blockedByTerrain = true;
+    });
 
     if (!blockedByEntity && !blockedByExit && this.hasExitApron(type)) {
       const ownApron = this.getBuildingExitApron(type, tx, tz);
@@ -447,31 +416,31 @@ export const placementMethods = {
     const maxX = (tx + def.w) * TILE_SIZE;
     const minZ = tz * TILE_SIZE;
     const maxZ = (tz + def.h) * TILE_SIZE;
+    const blocksPlacement = (u: SimUnitState): boolean =>
+      u.hp > 0 &&
+      this.isEnemyTeam(team, u.team) &&
+      !u.flying &&
+      u.x >= minX - u.radius &&
+      u.x <= maxX + u.radius &&
+      u.z >= minZ - u.radius &&
+      u.z <= maxZ + u.radius;
     if (this._unitGridBuiltTick === this.tick && this._unitGridCells) {
-      const invCell = 1.0 / this._unitGridCellSize;
-      const maxC = this._unitGridDim - 1;
-      const minCx = clamp(Math.floor((minX - 2.5) * invCell), 0, maxC);
-      const maxCx = clamp(Math.floor((maxX + 2.5) * invCell), 0, maxC);
-      const minCz = clamp(Math.floor((minZ - 2.5) * invCell), 0, maxC);
-      const maxCz = clamp(Math.floor((maxZ + 2.5) * invCell), 0, maxC);
-      for (let cz = minCz; cz <= maxCz; cz++) {
-        const rowOff = cz * this._unitGridDim;
-        for (let cx = minCx; cx <= maxCx; cx++) {
-          const cell = this._unitGridCells[rowOff + cx];
-          for (let i = 0; i < cell.length; i++) {
-            const u = cell[i];
-            if (u.hp <= 0 || !this.isEnemyTeam(team, u.team) || u.flying) continue;
-            if (u.x >= minX - u.radius && u.x <= maxX + u.radius && u.z >= minZ - u.radius && u.z <= maxZ + u.radius) {
-              return 'BLOCKED_ENTITY';
-            }
-          }
-        }
+      if (
+        forEachSpatialUnitInBox(
+          this,
+          minX - 2.5,
+          maxX + 2.5,
+          minZ - 2.5,
+          maxZ + 2.5,
+          this._unitGridCells,
+          blocksPlacement
+        )
+      ) {
+        return 'BLOCKED_ENTITY';
       }
     } else {
       for (let i = 0; i < this.units.length; i++) {
-        const u = this.units[i];
-        if (u.hp <= 0 || !this.isEnemyTeam(team, u.team) || u.flying) continue;
-        if (u.x >= minX - u.radius && u.x <= maxX + u.radius && u.z >= minZ - u.radius && u.z <= maxZ + u.radius) {
+        if (blocksPlacement(this.units[i])) {
           return 'BLOCKED_ENTITY';
         }
       }
@@ -495,23 +464,17 @@ export const placementMethods = {
     if (!this.crystalSim) return false;
     const cs = this.crystalSim;
     let cleared = false;
-    for (let dz = 0; dz < h; dz++) {
-      for (let dx = 0; dx < w; dx++) {
-        const cx = tx + dx;
-        const cz = tz + dz;
-        if (!this.map.inBounds(cx, cz)) continue;
-        const idx = cz * MAP_SIZE + cx;
-        if (cs.amount[idx] > 0 || cs.roots[idx] > 0) {
-          cs.amount[idx] = 0;
-          cs.amountFrac[idx] = 0;
-          cs.variant[idx] = CRYSTAL_NONE;
-          cs.growthScale[idx] = 0;
-          cs.roots[idx] = 0;
-          cs.rootVariant[idx] = CRYSTAL_NONE;
-          cleared = true;
-        }
+    forEachFootprintTile(this.map, tx, tz, w, h, (_cx, _cz, idx) => {
+      if (cs.amount[idx] > 0 || cs.roots[idx] > 0) {
+        cs.amount[idx] = 0;
+        cs.amountFrac[idx] = 0;
+        cs.variant[idx] = CRYSTAL_NONE;
+        cs.growthScale[idx] = 0;
+        cs.roots[idx] = 0;
+        cs.rootVariant[idx] = CRYSTAL_NONE;
+        cleared = true;
       }
-    }
+    });
     if (cleared) {
       cs.rebuildRenderData();
     }
@@ -633,19 +596,13 @@ export const placementMethods = {
 
     // Auto-bulldoze ALL obstructing props & city buildings inside footprint (walls & buildings alike)
     const fpTileSet = new Set<number>();
-    for (let dz = 0; dz < def.h; dz++) {
-      for (let dx = 0; dx < def.w; dx++) {
-        const cx = tx + dx;
-        const cz = tz + dz;
-        if (!this.map.inBounds(cx, cz)) continue;
-        const idx = cz * MAP_SIZE + cx;
-        fpTileSet.add(idx);
-        if (this.map.biomes[idx] !== BIOME.SEEP) {
-          this.map.walkGrid[idx] = 1;
-          this.map.buildGrid[idx] = 1;
-        }
+    forEachFootprintTile(this.map, tx, tz, def.w, def.h, (_cx, _cz, idx) => {
+      fpTileSet.add(idx);
+      if (this.map.biomes[idx] !== BIOME.SEEP) {
+        this.map.walkGrid[idx] = 1;
+        this.map.buildGrid[idx] = 1;
       }
-    }
+    });
 
     const minPcx = Math.floor((clearMinX - 4) / PROP_HASH_CELL);
     const maxPcx = Math.floor((clearMaxX + 4) / PROP_HASH_CELL);
@@ -653,42 +610,33 @@ export const placementMethods = {
     const maxPcz = Math.floor((clearMaxZ + 4) / PROP_HASH_CELL);
     let crushedAnyProp = false;
     let urbanSalvageCount = 0;
-    for (let cz = minPcz; cz <= maxPcz; cz++) {
-      for (let cx = minPcx; cx <= maxPcx; cx++) {
-        const bucket = this._propHash.get(propBucketKey(cx, cz));
-        if (!bucket) continue;
-        for (let i = 0; i < bucket.length; i++) {
-          const p = bucket[i];
-          if (!p || p.state !== 'intact') continue;
-          const inWorldBox = p.x >= clearMinX && p.x <= clearMaxX && p.z >= clearMinZ && p.z <= clearMaxZ;
-          const overlapsFootprintTile =
-            Array.isArray(p.blockedTiles) && p.blockedTiles.some((tIdx) => fpTileSet.has(tIdx));
-          if (!inWorldBox && !overlapsFootprintTile) continue;
+    forEachIntactPropInCellRange(this._propHash, minPcx, maxPcx, minPcz, maxPcz, (p) => {
+      const inWorldBox = p.x >= clearMinX && p.x <= clearMaxX && p.z >= clearMinZ && p.z <= clearMaxZ;
+      const overlapsFootprintTile = Array.isArray(p.blockedTiles) && p.blockedTiles.some((tIdx) => fpTileSet.has(tIdx));
+      if (!inWorldBox && !overlapsFootprintTile) return;
 
-          const wasUrbanBuilding = !CRUSHABLE_STREET_PROPS.has(p.type) && (p.maxHp || 0) >= 100;
-          p.state = 'destroyed';
-          p.hp = 0;
-          p.scale = 0.0;
-          p.blocksPath = false;
-          this.pathfinder.clearPropTiles(p.blockedTiles);
-          this._unlockDemolishedTiles(p.blockedTiles);
-          crushedAnyProp = true;
-          this._recordNetEvent({ k: 'prop', propId: p.propId, instant: true });
-          if (wasUrbanBuilding) {
-            urbanSalvageCount++;
-            this.pushEffect({
-              type: 'dust_puff',
-              x: p.x,
-              y: p.y + 0.6,
-              z: p.z,
-              radius: 2.2,
-              life: 0.45,
-              maxLife: 0.45,
-            });
-          }
-        }
+      const wasUrbanBuilding = !CRUSHABLE_STREET_PROPS.has(p.type) && (p.maxHp || 0) >= 100;
+      p.state = 'destroyed';
+      p.hp = 0;
+      p.scale = 0.0;
+      p.blocksPath = false;
+      this.pathfinder.clearPropTiles(p.blockedTiles);
+      this._unlockDemolishedTiles(p.blockedTiles);
+      crushedAnyProp = true;
+      this._recordNetEvent({ k: 'prop', propId: p.propId, instant: true });
+      if (wasUrbanBuilding) {
+        urbanSalvageCount++;
+        this.pushEffect({
+          type: 'dust_puff',
+          x: p.x,
+          y: p.y + 0.6,
+          z: p.z,
+          radius: 2.2,
+          life: 0.45,
+          maxLife: 0.45,
+        });
       }
-    }
+    });
     if (crushedAnyProp) {
       this.propsVersion++;
       this.propsDirty = true;

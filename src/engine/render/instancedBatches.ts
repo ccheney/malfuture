@@ -5,6 +5,7 @@
  */
 
 import { TILE_SIZE, clamp } from '../math.js';
+import { drawInstancedPartList, uploadBufferSlice } from './partBatchPool.js';
 import {
   DEAD_COLOR_STYLE,
   MAX_CRYSTAL_INSTANCES,
@@ -15,6 +16,7 @@ import {
   type CameraLike,
   type CullBounds,
   type InstancedBatchPart,
+  type ModelEntryLike,
   type ModelPartLike,
   type PropChunk,
   type PropInstanceLike,
@@ -48,24 +50,110 @@ interface AmbientPackItem {
   colorStyle?: number;
 }
 
-function uploadBufferSlice(
-  gl: { ARRAY_BUFFER: number; bufferSubData: (target: number, offset: number, data: ArrayBufferView) => void },
-  data: Float32Array,
-  floatCount: number
-): void {
-  if (gl.bufferSubData.length >= 5) {
-    (
-      gl.bufferSubData as unknown as (
-        target: number,
-        dstByteOffset: number,
-        srcData: Float32Array,
-        srcOffset: number,
-        length: number
-      ) => void
-    )(gl.ARRAY_BUFFER, 0, data, 0, floatCount);
-  } else {
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, floatCount));
+function createDynamicInstancedBatchParts(
+  ctx: RendererContext,
+  gl: WebGL2RenderingContext,
+  validParts: ModelPartLike[],
+  byteLength: number
+): { vbo: WebGLBuffer | null; parts: InstancedBatchPart[] } | null {
+  const vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, byteLength, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
+  const parts: InstancedBatchPart[] = [];
+  for (let k = 0; k < validParts.length; k++) {
+    const vao = ctx._createInstancedVao(validParts[k], vbo);
+    if (vao) parts.push({ mesh: validParts[k], vao });
   }
+  if (parts.length === 0) {
+    gl.deleteBuffer(vbo);
+    return null;
+  }
+  return { vbo, parts };
+}
+
+function deleteBatchGpuResources(
+  gl: WebGL2RenderingContext,
+  batch: { vbo: WebGLBuffer | null; parts: InstancedBatchPart[] }
+): void {
+  if (batch.vbo) gl.deleteBuffer(batch.vbo);
+  for (let p = 0; p < batch.parts.length; p++) {
+    if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
+  }
+}
+
+function disposeNamedInstancedBatches<K extends string>(
+  gl: WebGL2RenderingContext | null | undefined,
+  record: Record<K, { vbo: WebGLBuffer | null; parts: InstancedBatchPart[] } | null>,
+  keys: readonly K[],
+  freeGpu: boolean
+): void {
+  const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
+  for (const key of keys) {
+    const batch = record[key];
+    if (!batch) continue;
+    if (canFree && gl) deleteBatchGpuResources(gl, batch);
+    record[key] = null;
+  }
+}
+
+function resolveValidModelParts(model: ModelEntryLike | ModelPartLike | null | undefined): ModelPartLike[] {
+  if (!model) return [];
+  const rawParts: ModelPartLike[] = Array.isArray((model as ModelEntryLike).parts)
+    ? ((model as ModelEntryLike).parts as ModelPartLike[])
+    : [model as ModelPartLike];
+  return rawParts.filter((part) => part && part.vao && part.indexCount > 0);
+}
+
+function packVisibleInstancedList<T extends { x?: number; y?: number; z?: number; scale?: number; yaw?: number }>(
+  ctx: RendererContext,
+  gl: WebGL2RenderingContext,
+  batch: { maxCount: number; count: number; vbo: WebGLBuffer | null; instData: Float32Array } | null,
+  list: T[] | undefined,
+  sim: RenderSimulationLike | null | undefined,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+  fillInstance: (
+    item: T,
+    index: number,
+    count: number,
+    wx: number,
+    wy: number,
+    wz: number,
+    data: Float32Array,
+    offset: number
+  ) => boolean
+): boolean {
+  if (!batch) return false;
+  if (!Array.isArray(list) || list.length === 0) {
+    batch.count = 0;
+    return false;
+  }
+  const data = batch.instData;
+  const max = batch.maxCount;
+  let count = 0;
+  for (let i = 0; i < list.length && count < max; i++) {
+    const item = list[i];
+    if (!item) continue;
+    const wx = item.x ?? 0;
+    const wz = item.z ?? 0;
+    if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
+    if (!ctx._isWorldVisible(sim, wx, wz)) continue;
+    const wy = item.y !== undefined ? item.y : ctx.sampleTerrainHeight(wx, wz);
+    if (fillInstance(item, i, count, wx, wy, wz, data, count * 8)) {
+      count++;
+    }
+  }
+  batch.count = count;
+  if (count > 0) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
+    uploadBufferSlice(gl, data, count * 8);
+    return true;
+  }
+  return false;
 }
 
 interface CrystalSpatialChunk {
@@ -170,43 +258,25 @@ export const instancedBatchesMethods = {
         const cz = clamp(Math.floor(wz / chunkSize), 0, CHUNK_GRID - 1);
         const chunk = chunks[cz * CHUNK_GRID + cx];
         const targetVol = splitVoltaicMesh && typeFloat > 0.5;
-        if (targetVol) {
-          let buf = chunk.vol;
-          const o = chunk.volFloats;
-          if (o + 8 > buf.length) {
-            const grown = new Float32Array(buf.length * 2);
-            grown.set(buf);
-            buf = grown;
-            chunk.vol = grown;
-          }
-          buf[o] = wx;
-          buf[o + 1] = wy;
-          buf[o + 2] = wz;
-          buf[o + 3] = scale;
-          buf[o + 4] = yaw;
-          buf[o + 5] = phase;
-          buf[o + 6] = typeFloat;
-          buf[o + 7] = encodeObjectId(objSlot);
-          chunk.volFloats = o + 8;
-        } else {
-          let buf = chunk.vir;
-          const o = chunk.virFloats;
-          if (o + 8 > buf.length) {
-            const grown = new Float32Array(buf.length * 2);
-            grown.set(buf);
-            buf = grown;
-            chunk.vir = grown;
-          }
-          buf[o] = wx;
-          buf[o + 1] = wy;
-          buf[o + 2] = wz;
-          buf[o + 3] = scale;
-          buf[o + 4] = yaw;
-          buf[o + 5] = phase;
-          buf[o + 6] = typeFloat;
-          buf[o + 7] = encodeObjectId(objSlot);
-          chunk.virFloats = o + 8;
+        let buf = targetVol ? chunk.vol : chunk.vir;
+        const o = targetVol ? chunk.volFloats : chunk.virFloats;
+        if (o + 8 > buf.length) {
+          const grown = new Float32Array(buf.length * 2);
+          grown.set(buf);
+          buf = grown;
+          if (targetVol) chunk.vol = grown;
+          else chunk.vir = grown;
         }
+        buf[o] = wx;
+        buf[o + 1] = wy;
+        buf[o + 2] = wz;
+        buf[o + 3] = scale;
+        buf[o + 4] = yaw;
+        buf[o + 5] = phase;
+        buf[o + 6] = typeFloat;
+        buf[o + 7] = encodeObjectId(objSlot);
+        if (targetVol) chunk.volFloats = o + 8;
+        else chunk.virFloats = o + 8;
       };
 
       if (cSysMeta && cSysMeta.instanceData && typeof cSysMeta.instanceCount === 'number') {
@@ -350,11 +420,7 @@ export const instancedBatchesMethods = {
     const gl = this.gl;
     if (freeGpu && gl && !gl.isContextLost?.()) {
       for (let i = 0; i < this._propBatches.length; i++) {
-        const batch = this._propBatches[i];
-        if (batch.vbo) gl.deleteBuffer(batch.vbo);
-        for (let p = 0; p < batch.parts.length; p++) {
-          if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
-        }
+        deleteBatchGpuResources(gl, this._propBatches[i]);
       }
     }
     this._propBatches = [];
@@ -452,20 +518,8 @@ export const instancedBatchesMethods = {
         chunks.push(bucket);
       }
 
-      const vbo = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, instData.byteLength, gl.DYNAMIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
-
-      const parts: InstancedBatchPart[] = [];
-      for (let k = 0; k < validParts.length; k++) {
-        const vao = this._createInstancedVao(validParts[k], vbo);
-        if (vao) {
-          parts.push({ mesh: validParts[k], vao });
-        }
-      }
-
-      if (parts.length > 0) {
+      const created = createDynamicInstancedBatchParts(this, gl, validParts, instData.byteLength);
+      if (created) {
         this._propBatches.push({
           type,
           scaleMult: propScaleMult,
@@ -473,7 +527,7 @@ export const instancedBatchesMethods = {
           count: list.length,
           camVisibleCount: 0,
           visibleCount: 0,
-          vbo,
+          vbo: created.vbo,
           instData,
           props: list,
           chunks,
@@ -484,11 +538,9 @@ export const instancedBatchesMethods = {
           _lastMaskLo: -1,
           _lastMaskHi: -1,
           _dirty: true,
-          parts,
+          parts: created.parts,
           castShadow: isShadowCastingProp(type),
         });
-      } else {
-        gl.deleteBuffer(vbo);
       }
     }
   },
@@ -627,19 +679,7 @@ export const instancedBatchesMethods = {
   },
 
   _disposeDebrisBatches(this: RendererContext, freeGpu = true): void {
-    const gl = this.gl;
-    const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
-    for (const key of ['rubbleMound', 'unitWreck'] as const) {
-      const batch = this._debrisBatches[key];
-      if (!batch) continue;
-      if (canFree) {
-        if (batch.vbo) gl.deleteBuffer(batch.vbo);
-        for (let p = 0; p < batch.parts.length; p++) {
-          if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
-        }
-      }
-      this._debrisBatches[key] = null;
-    }
+    disposeNamedInstancedBatches(this.gl, this._debrisBatches, ['rubbleMound', 'unitWreck'] as const, freeGpu);
   },
 
   _setupDebrisBatches(this: RendererContext): void {
@@ -655,35 +695,20 @@ export const instancedBatchesMethods = {
 
     for (let s = 0; s < specs.length; s++) {
       const { key, maxCount } = specs[s];
-      const model = debrisModels[key];
-      if (!model) continue;
-      const rawParts: ModelPartLike[] = Array.isArray(model.parts) ? model.parts : [model as ModelPartLike];
-      const validParts = rawParts.filter((part) => part && part.vao && part.indexCount > 0);
+      const validParts = resolveValidModelParts(debrisModels[key]);
       if (validParts.length === 0) continue;
 
       const instData = new Float32Array(maxCount * 8);
-      const vbo = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, instData.byteLength, gl.DYNAMIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
-
-      const parts: InstancedBatchPart[] = [];
-      for (let k = 0; k < validParts.length; k++) {
-        const vao = this._createInstancedVao(validParts[k], vbo);
-        if (vao) parts.push({ mesh: validParts[k], vao });
-      }
-
-      if (parts.length > 0) {
+      const created = createDynamicInstancedBatchParts(this, gl, validParts, instData.byteLength);
+      if (created) {
         this._debrisBatches[key] = {
           key,
           maxCount,
           count: 0,
-          vbo,
+          vbo: created.vbo,
           instData,
-          parts,
+          parts: created.parts,
         };
-      } else {
-        gl.deleteBuffer(vbo);
       }
     }
   },
@@ -761,37 +786,30 @@ export const instancedBatchesMethods = {
       list: DebrisPackItem[] | undefined,
       seedOffset: number
     ): void => {
-      if (!batch) return;
-      if (!Array.isArray(list) || list.length === 0) {
-        batch.count = 0;
-        return;
-      }
-      const data = batch.instData;
-      const max = batch.maxCount;
-      let count = 0;
-      for (let i = 0; i < list.length && count < max; i++) {
-        const item = list[i];
-        if (!item) continue;
-        const wx = item.x ?? 0;
-        const wz = item.z ?? 0;
-        if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
-        if (!this._isWorldVisible(sim, wx, wz)) continue;
-        const wy = item.y !== undefined ? item.y : this.sampleTerrainHeight(wx, wz);
-        const o = count * 8;
-        data[o] = wx;
-        data[o + 1] = wy;
-        data[o + 2] = wz;
-        data[o + 3] = item.scale ?? 1.0;
-        data[o + 4] = item.yaw ?? 0;
-        data[o + 5] = ((item.id ?? i) * 1.6180339 + seedOffset) % 100;
-        data[o + 6] = item.colorStyle !== undefined && Number.isFinite(item.colorStyle) ? item.colorStyle : -1.0;
-        data[o + 7] = encodeObjectId(195 + (count % 14));
-        count++;
-      }
-      batch.count = count;
-      if (count > 0) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
-        uploadBufferSlice(gl, data, count * 8);
+      if (
+        packVisibleInstancedList(
+          this,
+          gl,
+          batch,
+          list,
+          sim,
+          minX,
+          maxX,
+          minZ,
+          maxZ,
+          (item, i, count, wx, wy, wz, data, o) => {
+            data[o] = wx;
+            data[o + 1] = wy;
+            data[o + 2] = wz;
+            data[o + 3] = item.scale ?? 1.0;
+            data[o + 4] = item.yaw ?? 0;
+            data[o + 5] = ((item.id ?? i) * 1.6180339 + seedOffset) % 100;
+            data[o + 6] = item.colorStyle !== undefined && Number.isFinite(item.colorStyle) ? item.colorStyle : -1.0;
+            data[o + 7] = encodeObjectId(195 + (count % 14));
+            return true;
+          }
+        )
+      ) {
         boundAny = true;
       }
     };
@@ -814,19 +832,12 @@ export const instancedBatchesMethods = {
   },
 
   _disposeAmbientBatches(this: RendererContext, freeGpu = true): void {
-    const gl = this.gl;
-    const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
-    for (const key of ['hoverCar', 'groundCar', 'civilian'] as const) {
-      const batch = this._ambientBatches[key];
-      if (!batch) continue;
-      if (canFree) {
-        if (batch.vbo) gl.deleteBuffer(batch.vbo);
-        for (let p = 0; p < batch.parts.length; p++) {
-          if (batch.parts[p].vao) gl.deleteVertexArray(batch.parts[p].vao);
-        }
-      }
-      this._ambientBatches[key] = null;
-    }
+    disposeNamedInstancedBatches(
+      this.gl,
+      this._ambientBatches,
+      ['hoverCar', 'groundCar', 'civilian'] as const,
+      freeGpu
+    );
   },
 
   _setupAmbientBatches(this: RendererContext): void {
@@ -843,36 +854,21 @@ export const instancedBatchesMethods = {
 
     for (let s = 0; s < specs.length; s++) {
       const { key, maxCount, castShadow } = specs[s];
-      const model = ambientModels[key];
-      if (!model) continue;
-      const rawParts: ModelPartLike[] = Array.isArray(model.parts) ? model.parts : [model as ModelPartLike];
-      const validParts = rawParts.filter((part) => part && part.vao && part.indexCount > 0);
+      const validParts = resolveValidModelParts(ambientModels[key]);
       if (validParts.length === 0) continue;
 
       const instData = new Float32Array(maxCount * 8);
-      const vbo = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, instData.byteLength, gl.DYNAMIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
-
-      const parts: InstancedBatchPart[] = [];
-      for (let k = 0; k < validParts.length; k++) {
-        const vao = this._createInstancedVao(validParts[k], vbo);
-        if (vao) parts.push({ mesh: validParts[k], vao });
-      }
-
-      if (parts.length > 0) {
+      const created = createDynamicInstancedBatchParts(this, gl, validParts, instData.byteLength);
+      if (created) {
         this._ambientBatches[key] = {
           key,
           maxCount,
           count: 0,
-          vbo,
+          vbo: created.vbo,
           instData,
-          parts,
+          parts: created.parts,
           castShadow,
         };
-      } else {
-        gl.deleteBuffer(vbo);
       }
     }
   },
@@ -923,51 +919,32 @@ export const instancedBatchesMethods = {
       list: AmbientPackItem[] | undefined,
       kind: 'hoverCar' | 'groundCar' | 'civilian'
     ): void => {
-      if (!batch) return;
-      if (!Array.isArray(list) || list.length === 0) {
-        batch.count = 0;
-        return;
-      }
-      const data = batch.instData;
-      const max = batch.maxCount;
-      let count = 0;
-
-      for (let i = 0; i < list.length && count < max; i++) {
-        const item = list[i];
-        if (!item) continue;
-        if (kind === 'groundCar' && item.alive === false) continue;
-
-        const wx = item.x ?? 0;
-        const wz = item.z ?? 0;
-        if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
-        if (!this._isWorldVisible(sim, wx, wz)) continue;
-
-        const scale = item.scale ?? 1.0;
-        let wy = item.y !== undefined ? item.y : this.sampleTerrainHeight(wx, wz);
-        if (kind === 'civilian') {
-          wy += Math.abs(Math.sin(item.bobPhase || 0)) * 0.024 * scale;
+      const seedOffset = kind === 'civilian' ? 37.1 : kind === 'groundCar' ? 19.3 : 7.7;
+      packVisibleInstancedList(
+        this,
+        gl,
+        batch,
+        list,
+        sim,
+        minX,
+        maxX,
+        minZ,
+        maxZ,
+        (item, i, count, wx, wyBase, wz, data, o) => {
+          if (kind === 'groundCar' && item.alive === false) return false;
+          const scale = item.scale ?? 1.0;
+          const wy = kind === 'civilian' ? wyBase + Math.abs(Math.sin(item.bobPhase || 0)) * 0.024 * scale : wyBase;
+          data[o] = wx;
+          data[o + 1] = wy;
+          data[o + 2] = wz;
+          data[o + 3] = scale;
+          data[o + 4] = item.yaw ?? 0;
+          data[o + 5] = (i * 1.6180339 + seedOffset) % 100;
+          data[o + 6] = item.colorStyle !== undefined && Number.isFinite(item.colorStyle) ? item.colorStyle : i % 10;
+          data[o + 7] = encodeObjectId(210 + (count % 40));
+          return true;
         }
-        const yaw = item.yaw ?? 0;
-        const seed = (i * 1.6180339 + (kind === 'civilian' ? 37.1 : kind === 'groundCar' ? 19.3 : 7.7)) % 100;
-        const styleIdx = item.colorStyle !== undefined && Number.isFinite(item.colorStyle) ? item.colorStyle : i % 10;
-
-        const o = count * 8;
-        data[o] = wx;
-        data[o + 1] = wy;
-        data[o + 2] = wz;
-        data[o + 3] = scale;
-        data[o + 4] = yaw;
-        data[o + 5] = seed;
-        data[o + 6] = styleIdx;
-        data[o + 7] = encodeObjectId(210 + (count % 40));
-        count++;
-      }
-
-      batch.count = count;
-      if (count > 0) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
-        uploadBufferSlice(gl, data, count * 8);
-      }
+      );
     };
 
     packBatch(this._ambientBatches.hoverCar, sim?.hoverTraffic, 'hoverCar');
@@ -998,38 +975,20 @@ export const instancedBatchesMethods = {
         if (pProg._uniforms.uPropHeightScale) {
           gl.uniform1f(pProg._uniforms.uPropHeightScale, batch.heightScale ?? 1.0);
         }
-        for (let p = 0; p < batch.parts.length; p++) {
-          const part = batch.parts[p];
-          gl.bindVertexArray(part.vao);
-          gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, drawCount);
-          this._stats.drawCalls++;
-          this._stats.triangles += (part.mesh.indexCount / 3) * drawCount;
-        }
+        drawInstancedPartList(gl, batch.parts, drawCount, this._stats);
       }
 
       if (pProg._uniforms.uPropHeightScale) gl.uniform1f(pProg._uniforms.uPropHeightScale, 1.0);
       for (const key of ['hoverCar', 'groundCar', 'civilian'] as const) {
         const batch = this._ambientBatches[key];
         if (!batch || batch.count <= 0) continue;
-        for (let p = 0; p < batch.parts.length; p++) {
-          const part = batch.parts[p];
-          gl.bindVertexArray(part.vao);
-          gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, batch.count);
-          this._stats.drawCalls++;
-          this._stats.triangles += (part.mesh.indexCount / 3) * batch.count;
-        }
+        drawInstancedPartList(gl, batch.parts, batch.count, this._stats);
       }
 
       for (const key of ['rubbleMound', 'unitWreck'] as const) {
         const batch = this._debrisBatches[key];
         if (!batch || batch.count <= 0) continue;
-        for (let p = 0; p < batch.parts.length; p++) {
-          const part = batch.parts[p];
-          gl.bindVertexArray(part.vao);
-          gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, batch.count);
-          this._stats.drawCalls++;
-          this._stats.triangles += (part.mesh.indexCount / 3) * batch.count;
-        }
+        drawInstancedPartList(gl, batch.parts, batch.count, this._stats);
       }
     }
 

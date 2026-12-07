@@ -15,6 +15,7 @@ import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, detonateCrystalsInRadius } from './crys
 import type { CrystalSim, CrystalSimLike } from './crystalSim.js';
 import { CRYSTAL_CONFIG } from './config.js';
 import type { BuildingState, SimulationLike, UnitState } from './types.js';
+import { applyRadialBlastDamage, pickScoredTileCandidate, type WorldAudioAlertHooks } from './worldSystemHelpers.js';
 
 export const DISASTER_TYPES = Object.freeze({
   ORBITAL_CRASH: 'orbital_crash',
@@ -243,7 +244,7 @@ export interface DisasterHistoryEntry {
   tz: number;
 }
 
-export interface DisasterSimLike extends Omit<SimulationLike, 'map' | 'caches' | 'relics'> {
+export interface DisasterSimLike extends Omit<SimulationLike, 'map' | 'caches' | 'relics'>, WorldAudioAlertHooks {
   seed?: number;
   cameraShake?: number;
   ionStormActive?: boolean;
@@ -287,12 +288,7 @@ export interface DisasterSimLike extends Omit<SimulationLike, 'map' | 'caches' |
   relics?: { spawnRelicAt?: (x: number, z: number, opts?: Record<string, unknown>) => unknown } | null;
   popups?: Array<Record<string, unknown>>;
   lights?: Array<Record<string, unknown>>;
-  pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
-  _emitAudioEvent?: (ev: Record<string, unknown>) => void;
   _getTeamFactionId?: (team: number) => string;
-  pushAlert?: (kind: string, message: string, x: number, z: number, team: number) => void;
-  pushAlertPing?: (kind: string, x: number, z: number, label: string, cue?: string | null, duration?: number) => void;
-  pushEffect?: (effect: Record<string, unknown>) => void;
   destroyPropsInRadius?: (wx: number, wz: number, radius: number) => number;
   damageProp?: (prop: unknown, dmg: number, source: unknown) => void;
   _damageNearbyProps?: (wx: number, wz: number, radius: number, dmg: number, source: unknown) => void;
@@ -670,17 +666,13 @@ export class DisasterSystem {
       }
     }
 
-    let picked: { tx: number; tz: number };
-    if (candidates.length > 0) {
-      candidates.sort((a, b) => b.score - a.score);
-      const poolSize = Math.min(12, candidates.length);
-      picked = candidates[this._randInt(0, poolSize - 1)];
-    } else if (fallbackCandidates.length > 0) {
-      fallbackCandidates.sort((a, b) => b.minYardDist - a.minYardDist || b.score - a.score);
-      picked = fallbackCandidates[0];
-    } else {
-      picked = { tx: Math.floor(half), tz: Math.floor(half) };
-    }
+    const picked = pickScoredTileCandidate(
+      candidates,
+      fallbackCandidates,
+      12,
+      (min, max) => this._randInt(min, max),
+      half
+    );
 
     const w = map?.tileToWorld
       ? map.tileToWorld(picked.tx, picked.tz)
@@ -1218,60 +1210,40 @@ export class DisasterSystem {
     if (!sim) return;
     const baseDmg = 2400;
 
-    if (Array.isArray(sim.units)) {
-      for (let i = sim.units.length - 1; i >= 0; i--) {
-        const u = sim.units[i];
-        if (!u || u.hp <= 0) continue;
-        const effR = radius + (u.radius || 0.5);
-        const d = Math.hypot(u.x - wx, u.z - wz);
-        if (d <= effR) {
-          const falloff = 1.0 - 0.6 * clamp(d / effR, 0, 1);
-          const dmg = baseDmg * falloff;
-          if (typeof sim.damageUnit === 'function') {
-            sim.damageUnit(u, dmg, null, { isDisaster: true });
-          } else {
-            u.hp = Math.max(0, u.hp - dmg);
-          }
-        }
-      }
-    }
-
-    if (Array.isArray(sim.buildings)) {
-      for (let i = sim.buildings.length - 1; i >= 0; i--) {
-        const b = sim.buildings[i];
-        if (!b || b.hp <= 0) continue;
-        const effR = radius + Math.max(b.w || 2, b.h || 2) * 0.85;
-        const d = Math.hypot(b.x - wx, b.z - wz);
-        if (d <= effR) {
-          const falloff = 1.0 - 0.55 * clamp(d / effR, 0, 1);
-          const dmg = baseDmg * 0.92 * falloff;
-          if (typeof sim.damageBuilding === 'function') {
-            sim.damageBuilding(b, dmg, null, { isDisaster: true });
-          } else {
-            b.hp = Math.max(0, b.hp - dmg);
-          }
-        }
-      }
-    }
+    applyRadialBlastDamage(sim, wx, wz, radius, baseDmg, {
+      unitFalloffSlope: 0.6,
+      useEffRadiusForUnitFalloff: true,
+      buildingRadiusPad: (b) => Math.max(b.w || 2, b.h || 2) * 0.85,
+      buildingFalloffSlope: 0.55,
+      buildingDamageMult: 0.92,
+      unitMeta: { isDisaster: true },
+      buildingMeta: { isDisaster: true },
+    });
 
     if (typeof sim._damageGroundTrafficInRadius === 'function') {
       sim._damageGroundTrafficInRadius(wx, wz, radius + 1.5, baseDmg);
     }
   }
 
-  _startIonStorm(opts: DisasterTriggerOptions = {}) {
+  private _createGlobalDisaster(
+    type: DisasterType,
+    label: string,
+    opts: DisasterTriggerOptions,
+    defaultDuration: number,
+    pickFocal: () => { x: number; z: number }
+  ): ActiveDisasterState {
     const duration =
       typeof opts.duration === 'number' && Number.isFinite(opts.duration)
         ? Math.max(1, opts.duration)
-        : ION_STORM_DURATION;
+        : defaultDuration;
     const focal =
       typeof opts.wx === 'number' && Number.isFinite(opts.wx) && typeof opts.wz === 'number' && Number.isFinite(opts.wz)
         ? { x: clamp(opts.wx, 12, WORLD_SIZE - 12), z: clamp(opts.wz, 12, WORLD_SIZE - 12) }
-        : this._pickIonFocalSpot();
+        : pickFocal();
     const disaster: ActiveDisasterState = {
       id: this._nextDisasterId++,
-      type: DISASTER_TYPES.ION_STORM,
-      label: 'VITRIX ION STORM',
+      type,
+      label,
       phase: 'active',
       duration,
       timeLeft: duration,
@@ -1283,8 +1255,20 @@ export class DisasterSystem {
       radius: WORLD_SIZE * 0.5,
       skipCinematic: Boolean(opts.skipCinematic),
     };
-
     this.activeDisaster = disaster;
+    return disaster;
+  }
+
+  _startIonStorm(opts: DisasterTriggerOptions = {}) {
+    const disaster = this._createGlobalDisaster(
+      DISASTER_TYPES.ION_STORM,
+      'VITRIX ION STORM',
+      opts,
+      ION_STORM_DURATION,
+      () => this._pickIonFocalSpot()
+    );
+    const duration = disaster.duration;
+    const focal = { x: disaster.wx, z: disaster.wz };
     this.ionStormActive = true;
     this.minimapStatic = true;
     this.skyTint = 'ion';
@@ -1573,31 +1557,15 @@ export class DisasterSystem {
   }
 
   _startAcidSurge(opts: DisasterTriggerOptions = {}) {
-    const duration =
-      typeof opts.duration === 'number' && Number.isFinite(opts.duration)
-        ? Math.max(1, opts.duration)
-        : ACID_SURGE_DURATION;
-    const focal =
-      typeof opts.wx === 'number' && Number.isFinite(opts.wx) && typeof opts.wz === 'number' && Number.isFinite(opts.wz)
-        ? { x: clamp(opts.wx, 12, WORLD_SIZE - 12), z: clamp(opts.wz, 12, WORLD_SIZE - 12) }
-        : this._pickAcidFocalSpot();
-    const disaster: ActiveDisasterState = {
-      id: this._nextDisasterId++,
-      type: DISASTER_TYPES.ACID_SURGE,
-      label: 'ACID SEEP SURGE',
-      phase: 'active',
-      duration,
-      timeLeft: duration,
-      elapsed: 0,
-      tx: clamp(Math.floor(focal.x / TILE_SIZE), 0, MAP_SIZE - 1),
-      tz: clamp(Math.floor(focal.z / TILE_SIZE), 0, MAP_SIZE - 1),
-      wx: focal.x,
-      wz: focal.z,
-      radius: WORLD_SIZE * 0.5,
-      skipCinematic: Boolean(opts.skipCinematic),
-    };
-
-    this.activeDisaster = disaster;
+    const disaster = this._createGlobalDisaster(
+      DISASTER_TYPES.ACID_SURGE,
+      'ACID SEEP SURGE',
+      opts,
+      ACID_SURGE_DURATION,
+      () => this._pickAcidFocalSpot()
+    );
+    const duration = disaster.duration;
+    const focal = { x: disaster.wx, z: disaster.wz };
     this.acidSurgeActive = true;
     this.acidLevelOffset = 0.2;
     this.skyTint = 'acid';
@@ -2302,14 +2270,7 @@ export class DisasterSystem {
     this.activeDisaster = data.activeDisaster
       ? (JSON.parse(JSON.stringify(data.activeDisaster)) as ActiveDisasterState)
       : null;
-    this.skyTint = data.skyTint || 'none';
-    this.skyTintIntensity =
-      typeof data.skyTintIntensity === 'number' && Number.isFinite(data.skyTintIntensity) ? data.skyTintIntensity : 0;
-    this.ionStormActive = Boolean(data.ionStormActive);
-    this.acidSurgeActive = Boolean(data.acidSurgeActive);
-    this.acidLevelOffset =
-      typeof data.acidLevelOffset === 'number' && Number.isFinite(data.acidLevelOffset) ? data.acidLevelOffset : 0;
-    this.minimapStatic = Boolean(data.minimapStatic);
+    this._applyEnvironmentFields(data);
     this.crashedHulks = Array.isArray(data.crashedHulks) ? data.crashedHulks.map((h) => normalizeCrashedHulk(h)) : [];
     this.history = Array.isArray(data.history) ? data.history.map((h) => ({ ...h })) : [];
     this._nextDisasterId = data.nextDisasterId || (this.activeDisaster?.id ? this.activeDisaster.id + 1 : 1);
@@ -2323,6 +2284,33 @@ export class DisasterSystem {
     this.lightningBolts = [];
     this.shockwaves = [];
 
+    this._syncExternalDisasterState();
+    if (this.ionStormActive) {
+      this._applyIonStormEntityModifiers();
+    }
+    this._netVer++;
+    return true;
+  }
+
+  private _applyEnvironmentFields(data: {
+    skyTint?: string;
+    skyTintIntensity?: number;
+    ionStormActive?: boolean;
+    acidSurgeActive?: boolean;
+    acidLevelOffset?: number;
+    minimapStatic?: boolean;
+  }): void {
+    this.skyTint = data.skyTint || 'none';
+    this.skyTintIntensity =
+      typeof data.skyTintIntensity === 'number' && Number.isFinite(data.skyTintIntensity) ? data.skyTintIntensity : 0;
+    this.ionStormActive = Boolean(data.ionStormActive);
+    this.acidSurgeActive = Boolean(data.acidSurgeActive);
+    this.acidLevelOffset =
+      typeof data.acidLevelOffset === 'number' && Number.isFinite(data.acidLevelOffset) ? data.acidLevelOffset : 0;
+    this.minimapStatic = Boolean(data.minimapStatic);
+  }
+
+  private _syncExternalDisasterState(): void {
     if (this.sim) {
       this.sim.ionStormActive = this.ionStormActive;
       this.sim.acidSurgeActive = this.acidSurgeActive;
@@ -2333,11 +2321,6 @@ export class DisasterSystem {
       cs.voltaicSpreadMult = this.ionStormActive ? 2.0 : 1.0;
       cs.hyperBloomMult = this.acidSurgeActive ? 2.4 : 1.0;
     }
-    if (this.ionStormActive) {
-      this._applyIonStormEntityModifiers();
-    }
-    this._netVer++;
-    return true;
   }
 
   markNetDirty(): void {
@@ -2426,14 +2409,7 @@ export class DisasterSystem {
     if (data.ionStormBias !== undefined) {
       this.ionStormBias = data.ionStormBias;
     }
-    this.skyTint = data.skyTint || 'none';
-    this.skyTintIntensity =
-      typeof data.skyTintIntensity === 'number' && Number.isFinite(data.skyTintIntensity) ? data.skyTintIntensity : 0;
-    this.ionStormActive = Boolean(data.ionStormActive);
-    this.acidSurgeActive = Boolean(data.acidSurgeActive);
-    this.acidLevelOffset =
-      typeof data.acidLevelOffset === 'number' && Number.isFinite(data.acidLevelOffset) ? data.acidLevelOffset : 0;
-    this.minimapStatic = Boolean(data.minimapStatic);
+    this._applyEnvironmentFields(data);
     this.activeDisaster = data.activeDisaster ? { ...data.activeDisaster } : null;
     this.cinematic = data.cinematic ? { ...data.cinematic } : null;
 
@@ -2447,16 +2423,7 @@ export class DisasterSystem {
       this.shockwaves = data.shockwaves.map((s) => ({ ...s }));
     }
 
-    if (this.sim) {
-      this.sim.ionStormActive = this.ionStormActive;
-      this.sim.acidSurgeActive = this.acidSurgeActive;
-      this.sim.acidLevelOffset = this.acidLevelOffset;
-    }
-    const cs = this._getCrystalSim();
-    if (cs) {
-      cs.voltaicSpreadMult = this.ionStormActive ? 2.0 : 1.0;
-      cs.hyperBloomMult = this.acidSurgeActive ? 2.4 : 1.0;
-    }
+    this._syncExternalDisasterState();
     this._netVer++;
     return true;
   }

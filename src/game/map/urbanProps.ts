@@ -30,6 +30,7 @@ import {
 import { generateUrbanDistricts } from './roadsAndUrban.js';
 import { getZoneAt } from './landUse.js';
 import { getThemeNaturalSet, resolveRegionDistrictStyle } from './mapThemes.js';
+import { buildDistrictTileIndexFromList } from './networkPlanning.js';
 import {
   blockingFootprintTiles,
   buildLinkCoreMask,
@@ -99,6 +100,24 @@ export function populateRichProps(
     occupied.add(pIdx);
     propTileMap[pIdx] = 1;
   }
+  const forEachRectTile = (
+    cx: number,
+    cz: number,
+    hw: number,
+    hh: number,
+    visit: (tx: number, tz: number, dx: number, dz: number, idx: number) => void
+  ): void => {
+    for (let dz = -hh; dz <= hh; dz++) {
+      const tz = cz + dz;
+      if (tz < 0 || tz >= MAP_SIZE) continue;
+      for (let dx = -hw; dx <= hw; dx++) {
+        const tx = cx + dx;
+        if (tx < 0 || tx >= MAP_SIZE) continue;
+        visit(tx, tz, dx, dz, tz * MAP_SIZE + tx);
+      }
+    }
+  };
+
   // A scenic site reserves its footprint (an odd-sized square centred on its tile). An objective kit frames
   // an objective that already reserves its anchor (below) and its own parts hold their tiles (above), so
   // it reserves only its clear capture disk (OBJECTIVE_SITE_CLEAR_RADIUS), not its whole framing square.
@@ -108,15 +127,9 @@ export function populateRichProps(
       const r2 = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS * OBJECTIVE_SITE_CLEAR_RADIUS : Infinity;
       const hw = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS : Math.max(1, Math.floor((site.footprint?.[0] ?? 3) * 0.5));
       const hh = site.rule ? OBJECTIVE_SITE_CLEAR_RADIUS : Math.max(1, Math.floor((site.footprint?.[1] ?? 3) * 0.5));
-      for (let dz = -hh; dz <= hh; dz++) {
-        const tz = site.tz + dz;
-        if (tz < 0 || tz >= MAP_SIZE) continue;
-        for (let dx = -hw; dx <= hw; dx++) {
-          const tx = site.tx + dx;
-          if (tx < 0 || tx >= MAP_SIZE || dx * dx + dz * dz > r2) continue;
-          occupied.add(tz * MAP_SIZE + tx);
-        }
-      }
+      forEachRectTile(site.tx, site.tz, hw, hh, (_tx, _tz, dx, dz, idx) => {
+        if (dx * dx + dz * dz <= r2) occupied.add(idx);
+      });
     }
   }
 
@@ -155,30 +168,17 @@ export function populateRichProps(
   }
 
   for (const s of salvageNodes) {
-    for (let dz = -2; dz <= 2; dz++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const ntx = s.tx + dx;
-        const ntz = s.tz + dz;
-        if (ntx >= 0 && ntx < MAP_SIZE && ntz >= 0 && ntz < MAP_SIZE) {
-          occupied.add(ntz * MAP_SIZE + ntx);
-        }
-      }
-    }
+    forEachRectTile(s.tx, s.tz, 2, 2, (_tx, _tz, _dx, _dz, idx) => {
+      occupied.add(idx);
+    });
   }
   const scrapFields = map.scrapFields || [];
   for (let i = 0; i < scrapFields.length; i++) {
     const sf = scrapFields[i];
-    for (let dz = -2; dz <= 2; dz++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const ntx = sf.tx + dx;
-        const ntz = sf.tz + dz;
-        if (ntx >= 0 && ntx < MAP_SIZE && ntz >= 0 && ntz < MAP_SIZE) {
-          const idx = ntz * MAP_SIZE + ntx;
-          occupied.add(idx);
-          crystalBuildingClearance[idx] = 1;
-        }
-      }
-    }
+    forEachRectTile(sf.tx, sf.tz, 2, 2, (_tx, _tz, _dx, _dz, idx) => {
+      occupied.add(idx);
+      crystalBuildingClearance[idx] = 1;
+    });
   }
 
   // Reserve clean clearance around expansion tactical anchors so urban props never overlap them.
@@ -289,30 +289,18 @@ export function populateRichProps(
     Array.isArray(map.urbanDistricts) && map.urbanDistricts.length > 0
       ? map.urbanDistricts
       : generateUrbanDistricts(map, rng, densityMult);
-  const districtTileIndex = new Int16Array(MAP_SIZE * MAP_SIZE);
-  districtTileIndex.fill(-1);
-  for (let di = 0; di < districts.length; di++) {
-    const d = districts[di];
-    const r2 = d.radius * d.radius;
-    const x0 = Math.max(2, d.cx - d.radius);
-    const x1 = Math.min(MAP_SIZE - 3, d.cx + d.radius);
-    const z0 = Math.max(2, d.cz - d.radius);
-    const z1 = Math.min(MAP_SIZE - 3, d.cz + d.radius);
-    for (let tz = z0; tz <= z1; tz++) {
-      for (let tx = x0; tx <= x1; tx++) {
-        if ((tx - d.cx) ** 2 + (tz - d.cz) ** 2 <= r2) {
-          districtTileIndex[tz * MAP_SIZE + tx] = di;
-        }
-      }
-    }
-  }
+  const districtTileIndex = buildDistrictTileIndexFromList(districts, MAP_SIZE);
+
+  const getCardinalRoadAdj = (tx: number, tz: number) => ({
+    eRoad: tx + 1 < MAP_SIZE && biomes[tz * MAP_SIZE + tx + 1] === BIOME.ASPHALT,
+    wRoad: tx - 1 >= 0 && biomes[tz * MAP_SIZE + tx - 1] === BIOME.ASPHALT,
+    sRoad: tz + 1 < MAP_SIZE && biomes[(tz + 1) * MAP_SIZE + tx] === BIOME.ASPHALT,
+    nRoad: tz - 1 >= 0 && biomes[(tz - 1) * MAP_SIZE + tx] === BIOME.ASPHALT,
+  });
 
   // Exact cardinal alignment matching models.js local axes
   const getCardinalRoadYaw = (kind: string, tx: number, tz: number): number => {
-    const eRoad = tx + 1 < MAP_SIZE && biomes[tz * MAP_SIZE + tx + 1] === BIOME.ASPHALT;
-    const wRoad = tx - 1 >= 0 && biomes[tz * MAP_SIZE + tx - 1] === BIOME.ASPHALT;
-    const sRoad = tz + 1 < MAP_SIZE && biomes[(tz + 1) * MAP_SIZE + tx] === BIOME.ASPHALT;
-    const nRoad = tz - 1 >= 0 && biomes[(tz - 1) * MAP_SIZE + tx] === BIOME.ASPHALT;
+    const { eRoad, wRoad, sRoad, nRoad } = getCardinalRoadAdj(tx, tz);
     if (kind === 'parkedCar') {
       if (eRoad || wRoad) return eRoad ? 0 : Math.PI;
       if (nRoad || sRoad) return sRoad ? Math.PI * 0.5 : Math.PI * 1.5;
@@ -393,15 +381,9 @@ export function populateRichProps(
 
   // Reserve a tight 3-tile ring around Salvage Relays for clean capture
   for (const s of salvageNodes) {
-    for (let dz = -3; dz <= 3; dz++) {
-      for (let dx = -3; dx <= 3; dx++) {
-        const ntx = s.tx + dx;
-        const ntz = s.tz + dz;
-        if (ntx >= 0 && ntx < MAP_SIZE && ntz >= 0 && ntz < MAP_SIZE) {
-          occupied.add(ntz * MAP_SIZE + ntx);
-        }
-      }
-    }
+    forEachRectTile(s.tx, s.tz, 3, 3, (_tx, _tz, _dx, _dz, idx) => {
+      occupied.add(idx);
+    });
   }
 
   const outerRidgeTiles: Array<[number, number]> = [];
@@ -575,10 +557,7 @@ export function populateRichProps(
   // Clean 2-tile walkable cross-alleys inside dense districts so units path smoothly
   const isTacticalAvenue = (tx: number, tz: number): boolean => (tx + 10) % 20 < 2 || (tz + 10) % 20 < 2;
   const getDistrictBlockYaw = (kind: string, tx: number, tz: number): number => {
-    const eRoad = tx + 1 < MAP_SIZE && biomes[tz * MAP_SIZE + tx + 1] === BIOME.ASPHALT;
-    const wRoad = tx - 1 >= 0 && biomes[tz * MAP_SIZE + tx - 1] === BIOME.ASPHALT;
-    const sRoad = tz + 1 < MAP_SIZE && biomes[(tz + 1) * MAP_SIZE + tx] === BIOME.ASPHALT;
-    const nRoad = tz - 1 >= 0 && biomes[(tz - 1) * MAP_SIZE + tx] === BIOME.ASPHALT;
+    const { eRoad, wRoad, sRoad, nRoad } = getCardinalRoadAdj(tx, tz);
     if (eRoad || wRoad || nRoad || sRoad) return getCardinalRoadYaw(kind, tx, tz);
     return ((tx + tz) & 3) * (Math.PI * 0.5);
   };
@@ -995,15 +974,9 @@ export function populateRichProps(
       const site = map.sceneSites[i];
       const hw = Math.max(1, Math.ceil((site.footprint?.[0] ?? 3) * 0.5));
       const hh = Math.max(1, Math.ceil((site.footprint?.[1] ?? 3) * 0.5));
-      for (let dz = -hh; dz <= hh; dz++) {
-        const tz = site.tz + dz;
-        if (tz < 0 || tz >= MAP_SIZE) continue;
-        for (let dx = -hw; dx <= hw; dx++) {
-          const tx = site.tx + dx;
-          if (tx < 0 || tx >= MAP_SIZE) continue;
-          sceneFootprintMask[tz * MAP_SIZE + tx] = 1;
-        }
-      }
+      forEachRectTile(site.tx, site.tz, hw, hh, (_tx, _tz, _dx, _dz, idx) => {
+        sceneFootprintMask[idx] = 1;
+      });
     }
   }
 

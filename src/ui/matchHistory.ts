@@ -7,6 +7,7 @@
  */
 
 import { FACTIONS, AI_DIFFICULTIES } from '../game/config.js';
+import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
 
 export const MATCH_HISTORY_STORAGE_KEY = 'malfuture.matchHistory.v1';
 
@@ -43,20 +44,10 @@ export interface MatchHistoryBadgeView {
   hasMatches: boolean;
 }
 
-const memoryFallbackStore = new Map<string, string>();
-
-const memoryFallbackStorage: MatchHistoryStorageLike = {
-  getItem: (key: string) => (memoryFallbackStore.has(key) ? (memoryFallbackStore.get(key) ?? null) : null),
-  setItem: (key: string, value: string) => {
-    memoryFallbackStore.set(key, String(value));
-  },
-  removeItem: (key: string) => {
-    memoryFallbackStore.delete(key);
-  },
-};
+const matchHistoryMemory = createMemoryStorage();
 
 export function clearMatchHistoryMemoryFallback(): void {
-  memoryFallbackStore.clear();
+  matchHistoryMemory.clear();
 }
 
 export function createDefaultMatchHistory(): MatchHistoryState {
@@ -71,23 +62,7 @@ export function createDefaultMatchHistory(): MatchHistoryState {
 }
 
 function resolveStorage(explicitStorage?: MatchHistoryStorageLike | null): MatchHistoryStorageLike {
-  if (explicitStorage) return explicitStorage;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage;
-    }
-  } catch {
-    // Accessing window.localStorage can throw SecurityError in sandboxed frames
-  }
-  try {
-    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    if (desc && 'value' in desc && desc.value) {
-      return desc.value as MatchHistoryStorageLike;
-    }
-  } catch {
-    // Fall through to in-memory store
-  }
-  return memoryFallbackStorage;
+  return resolveLocalStorage(explicitStorage, matchHistoryMemory.storage);
 }
 
 function normalizeCount(raw: unknown): number {
@@ -143,7 +118,7 @@ function persistMatchHistory(state: MatchHistoryState, storage?: MatchHistorySto
     store.setItem(MATCH_HISTORY_STORAGE_KEY, serialized);
   } catch {
     try {
-      memoryFallbackStorage.setItem(MATCH_HISTORY_STORAGE_KEY, serialized);
+      matchHistoryMemory.storage.setItem(MATCH_HISTORY_STORAGE_KEY, serialized);
     } catch {
       // No-op
     }
@@ -295,36 +270,14 @@ export interface SiegeBestBadgeView {
   hasRecord: boolean;
 }
 
-const siegeBestMemoryStore = new Map<string, string>();
-
-const siegeBestMemoryStorage: SiegeBestStorageLike = {
-  getItem: (key: string) => (siegeBestMemoryStore.has(key) ? (siegeBestMemoryStore.get(key) ?? null) : null),
-  setItem: (key: string, value: string) => {
-    siegeBestMemoryStore.set(key, String(value));
-  },
-  removeItem: (key: string) => {
-    siegeBestMemoryStore.delete(key);
-  },
-};
+const siegeBestMemory = createMemoryStorage();
 
 export function clearSiegeBestMemoryFallback(): void {
-  siegeBestMemoryStore.clear();
+  siegeBestMemory.clear();
 }
 
 function resolveSiegeBestStorage(explicit?: SiegeBestStorageLike | null): SiegeBestStorageLike {
-  if (explicit) return explicit;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
-  } catch {
-    // Ignore sandboxed storage access errors
-  }
-  try {
-    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    if (desc && 'value' in desc && desc.value) return desc.value as SiegeBestStorageLike;
-  } catch {
-    // Ignore
-  }
-  return siegeBestMemoryStorage;
+  return resolveLocalStorage(explicit, siegeBestMemory.storage);
 }
 
 function emptySiegeBestEntry(): SiegePersonalBestEntry {
@@ -439,7 +392,7 @@ export function recordSiegePersonalBest(
     store.setItem(SIEGE_BEST_STORAGE_KEY, JSON.stringify(state));
   } catch {
     try {
-      siegeBestMemoryStorage.setItem(SIEGE_BEST_STORAGE_KEY, JSON.stringify(state));
+      siegeBestMemory.storage.setItem(SIEGE_BEST_STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore storage quota errors
     }
@@ -519,36 +472,14 @@ const MEDAL_RANK_ORDER: Record<GauntletMedalRankId, number> = {
   gold: 3,
 };
 
-const gauntletMedalsMemoryStore = new Map<string, string>();
-
-const gauntletMedalsMemoryStorage: SiegeBestStorageLike = {
-  getItem: (key: string) => (gauntletMedalsMemoryStore.has(key) ? (gauntletMedalsMemoryStore.get(key) ?? null) : null),
-  setItem: (key: string, value: string) => {
-    gauntletMedalsMemoryStore.set(key, String(value));
-  },
-  removeItem: (key: string) => {
-    gauntletMedalsMemoryStore.delete(key);
-  },
-};
+const gauntletMedalsMemory = createMemoryStorage();
 
 export function clearGauntletMedalsMemoryFallback(): void {
-  gauntletMedalsMemoryStore.clear();
+  gauntletMedalsMemory.clear();
 }
 
 function resolveGauntletMedalsStorage(explicit?: SiegeBestStorageLike | null): SiegeBestStorageLike {
-  if (explicit) return explicit;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
-  } catch {
-    // Ignore sandboxed storage access errors
-  }
-  try {
-    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    if (desc && 'value' in desc && desc.value) return desc.value as SiegeBestStorageLike;
-  } catch {
-    // Ignore
-  }
-  return gauntletMedalsMemoryStorage;
+  return resolveLocalStorage(explicit, gauntletMedalsMemory.storage);
 }
 
 function normalizeMedalId(raw: unknown): GauntletMedalRankId | null {
@@ -733,7 +664,7 @@ export function recordGauntletMedal(
     store.setItem(GAUNTLET_MEDALS_STORAGE_KEY, JSON.stringify(state));
   } catch {
     try {
-      gauntletMedalsMemoryStorage.setItem(GAUNTLET_MEDALS_STORAGE_KEY, JSON.stringify(state));
+      gauntletMedalsMemory.storage.setItem(GAUNTLET_MEDALS_STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore storage quota errors
     }

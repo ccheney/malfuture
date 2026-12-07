@@ -7,34 +7,88 @@
  * here. Terrain-only rules: no props, no randomness, no clock.
  */
 
-import { BIOME, isInsideSpawnBuildZone, minDistToSpawns, type GameMapLike } from './constants.js';
+import {
+  BIOME,
+  CARDINAL_DIRS,
+  isInsideSpawnBuildZone,
+  labelAsphaltComponents,
+  minDistToSpawns,
+  type GameMapLike,
+  type UrbanDistrict,
+} from './constants.js';
 import { addPlace, findSeverableRoadLinks } from './worldGraph.js';
 
 const DEFAULT_GRID_SIZE = 192;
 
-const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
+/** Builds a coarse occupancy grid where each cell is 1 if any fine tile in it matches `isOccupied`. */
+export function buildCoarseOccupancyGrid(
+  size: number,
+  cellSize: number,
+  isOccupied: (idx: number) => boolean
+): { cw: number; coarse: Uint8Array } {
+  const cw = Math.ceil(size / cellSize);
+  const coarse = new Uint8Array(cw * cw);
+  for (let tz = 0; tz < size; tz++) {
+    const gz = Math.floor(tz / cellSize);
+    const row = tz * size;
+    for (let tx = 0; tx < size; tx++) {
+      if (isOccupied(row + tx)) coarse[gz * cw + Math.floor(tx / cellSize)] = 1;
+    }
+  }
+  return { cw, coarse };
+}
 
-const OCTO_8: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [1, 1],
-  [1, -1],
-  [-1, 1],
-  [-1, -1],
-];
+/** Detects a coarse 8x8 settlement road loop of length >= 6 cells. */
+export function hasCoarseSettlementLoop(size: number, isRoadTile: (idx: number) => boolean): boolean {
+  const { cw: gw, coarse } = buildCoarseOccupancyGrid(size, 8, isRoadTile);
+  const gN = gw * gw;
+  const edges: Array<[number, number]> = [];
+  for (let gz = 0; gz < gw; gz++) {
+    for (let gx = 0; gx < gw; gx++) {
+      const u = gz * gw + gx;
+      if (!coarse[u]) continue;
+      if (gx + 1 < gw && coarse[u + 1]) edges.push([u, u + 1]);
+      if (gz + 1 < gw && coarse[u + gw]) edges.push([u, u + gw]);
+    }
+  }
+  const dist = new Int16Array(gN);
+  const q2 = new Int32Array(gN);
+  for (let e = 0; e < edges.length; e++) {
+    const [u, v] = edges[e];
+    dist.fill(-1);
+    dist[u] = 0;
+    let head = 0;
+    let tail = 0;
+    q2[tail++] = u;
+    while (head < tail) {
+      const cur = q2[head++];
+      if (cur === v) break;
+      const dCur = dist[cur];
+      const cx = cur % gw;
+      const cz = (cur - cx) / gw;
+      for (let d = 0; d < 4; d++) {
+        const nx = cx + CARDINAL_DIRS[d][0];
+        const nz = cz + CARDINAL_DIRS[d][1];
+        if (nx < 0 || nx >= gw || nz < 0 || nz >= gw) continue;
+        const nIdx = nz * gw + nx;
+        if (!coarse[nIdx]) continue;
+        if ((cur === u && nIdx === v) || (cur === v && nIdx === u)) continue;
+        if (dist[nIdx] >= 0) continue;
+        dist[nIdx] = dCur + 1;
+        q2[tail++] = nIdx;
+      }
+    }
+    if (dist[v] >= 5) return true;
+  }
+  return false;
+}
 
-/** Tiles of each district footprint (`radius` circle), -1 outside every district. */
-export function buildDistrictTileIndex(map: GameMapLike): Int16Array {
-  const gridSize = map.size || DEFAULT_GRID_SIZE;
+/** Builds a tile-to-district index (`-1` outside all districts) from a district list. */
+export function buildDistrictTileIndexFromList(
+  districts: readonly UrbanDistrict[],
+  gridSize = DEFAULT_GRID_SIZE
+): Int16Array {
   const index = new Int16Array(gridSize * gridSize).fill(-1);
-  const districts = map.urbanDistricts || [];
   for (let di = 0; di < districts.length; di++) {
     const d = districts[di];
     const r2 = d.radius * d.radius;
@@ -49,6 +103,11 @@ export function buildDistrictTileIndex(map: GameMapLike): Int16Array {
     }
   }
   return index;
+}
+
+/** Tiles of each district footprint (`radius` circle), -1 outside every district. */
+export function buildDistrictTileIndex(map: GameMapLike): Int16Array {
+  return buildDistrictTileIndexFromList(map.urbanDistricts || [], map.size || DEFAULT_GRID_SIZE);
 }
 
 export function computePolylineMidpoint(path: ReadonlyArray<readonly [number, number]>): {
@@ -132,36 +191,11 @@ function verifyRoadNetworkAndLoopIntact(map: GameMapLike, excludedIndices: Reado
   const isAsphalt = (idx: number): boolean => biomes[idx] === BIOME.ASPHALT && !excludedIndices.has(idx);
 
   // 1. Verify single connected asphalt component touching all spawns & districts
-  const compId = new Int32Array(N).fill(-1);
-  const compSizes: number[] = [];
-  const queue = new Int32Array(N);
-  for (let i = 0; i < N; i++) {
-    if (!isAsphalt(i) || compId[i] >= 0) continue;
-    const cid = compSizes.length;
-    if (cid >= 1) {
-      // Any second asphalt fragment created by severing disqualifies this cut
-      return false;
-    }
-    let head = 0;
-    let tail = 0;
-    compId[i] = cid;
-    queue[tail++] = i;
-    while (head < tail) {
-      const cur = queue[head++];
-      const cx = cur % size;
-      const cz = (cur - cx) / size;
-      for (let d = 0; d < OCTO_8.length; d++) {
-        const nx = cx + OCTO_8[d][0];
-        const nz = cz + OCTO_8[d][1];
-        if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
-        const nIdx = nz * size + nx;
-        if (compId[nIdx] >= 0 || !isAsphalt(nIdx)) continue;
-        compId[nIdx] = cid;
-        queue[tail++] = nIdx;
-      }
-    }
-    compSizes.push(tail);
+  const excludeMask = new Uint8Array(N);
+  for (const idx of excludedIndices) {
+    if (idx >= 0 && idx < N) excludeMask[idx] = 1;
   }
+  const { compId, compSizes } = labelAsphaltComponents(biomes, size, excludeMask);
   if (compSizes.length !== 1) return false;
 
   const touchesRoadNear = (cx: number, cz: number, r: number): boolean => {
@@ -182,57 +216,7 @@ function verifyRoadNetworkAndLoopIntact(map: GameMapLike, excludedIndices: Reado
 
   // 2. If >= 3 settlements exist, verify coarse 8x8 settlement loop still holds
   if (spawns.length + districts.length >= 3) {
-    const cellSize = 8;
-    const gw = Math.ceil(size / cellSize);
-    const gN = gw * gw;
-    const coarse = new Uint8Array(gN);
-    for (let tz = 0; tz < size; tz++) {
-      const gz = Math.floor(tz / cellSize);
-      const row = tz * size;
-      for (let tx = 0; tx < size; tx++) {
-        if (isAsphalt(row + tx)) coarse[gz * gw + Math.floor(tx / cellSize)] = 1;
-      }
-    }
-    const edges: Array<[number, number]> = [];
-    for (let gz = 0; gz < gw; gz++) {
-      for (let gx = 0; gx < gw; gx++) {
-        const u = gz * gw + gx;
-        if (!coarse[u]) continue;
-        if (gx + 1 < gw && coarse[u + 1]) edges.push([u, u + 1]);
-        if (gz + 1 < gw && coarse[u + gw]) edges.push([u, u + gw]);
-      }
-    }
-    const dist = new Int16Array(gN);
-    const q2 = new Int32Array(gN);
-    let hasLoop = false;
-    for (let e = 0; e < edges.length && !hasLoop; e++) {
-      const [u, v] = edges[e];
-      dist.fill(-1);
-      dist[u] = 0;
-      let head = 0;
-      let tail = 0;
-      q2[tail++] = u;
-      while (head < tail) {
-        const cur = q2[head++];
-        if (cur === v) break;
-        const dCur = dist[cur];
-        const cx = cur % gw;
-        const cz = (cur - cx) / gw;
-        for (let d = 0; d < 4; d++) {
-          const nx = cx + CARDINAL_4[d][0];
-          const nz = cz + CARDINAL_4[d][1];
-          if (nx < 0 || nx >= gw || nz < 0 || nz >= gw) continue;
-          const nIdx = nz * gw + nx;
-          if (!coarse[nIdx]) continue;
-          if ((cur === u && nIdx === v) || (cur === v && nIdx === u)) continue;
-          if (dist[nIdx] >= 0) continue;
-          dist[nIdx] = dCur + 1;
-          q2[tail++] = nIdx;
-        }
-      }
-      if (dist[v] >= 5) hasLoop = true;
-    }
-    if (!hasLoop) return false;
+    if (!hasCoarseSettlementLoop(size, isAsphalt)) return false;
   }
 
   return true;
