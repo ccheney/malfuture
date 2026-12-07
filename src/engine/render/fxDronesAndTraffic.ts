@@ -258,6 +258,23 @@ const ALERT_UNIT_ATTACK_COL: RgbTuple = [1.0, 0.68, 0.17];
 const ALERT_SUPER_COL: RgbTuple = [0.78, 0.26, 1.0];
 const ALERT_INFO_COL: RgbTuple = [0.17, 0.96, 1.0];
 const ALERT_CORE_DEFAULT: RgbTuple = [1.0, 0.92, 0.85];
+/**
+ * Size and brightness of the in-world alert ping (attack, unit under fire, superweapon, info). The ring grows
+ * from ringMinRadius to ringMaxRadius world units and fades as it grows.
+ */
+export const ALERT_PING = {
+  ringMinRadius: 0.8,
+  ringMaxRadius: 3.0,
+  ringSpeed: 0.9,
+  ringAlpha: 0.55,
+  beamHeight: 4.5,
+  beamHalfWidth: 0.08,
+  beamAlpha: 0.24,
+  dotHeight: 2.0,
+  dotSize: 0.45,
+  dotAlpha: 0.65,
+  emissive: 1.4,
+} as const;
 const TAIL_PALETTE: readonly RgbTuple[] = [
   [1.0, 0.24, 0.22],
   [1.0, 0.22, 0.64],
@@ -1008,46 +1025,55 @@ export const fxDronesAndTrafficMethods = {
               : ALERT_INFO_COL;
       const colCore = kind === 'superweapon' ? ALERT_INFO_COL : ALERT_CORE_DEFAULT;
 
-      // 2 staggered expanding tactical ground rings
-      for (let rIdx = 0; rIdx < 2; rIdx++) {
-        const phase = (time * 1.45 + i * 0.31 + rIdx * 0.5) % 1;
-        const rr = 1.2 + phase * 4.4;
-        const ra = (1.0 - phase) * 0.92 * fade;
-        this._pushFxQuadRaw(
-          px - rr,
-          py,
-          pz - rr,
-          px + rr,
-          py,
-          pz - rr,
-          px + rr,
-          py,
-          pz + rr,
-          px - rr,
-          py,
-          pz + rr,
-          col[0],
-          col[1],
-          col[2],
-          1.9,
-          ra,
-          3.0,
-          1
-        );
-      }
-      // Pulsing vertical tactical locator beam + diamond reticle overhead
-      const pulse = 0.65 + 0.35 * Math.sin(time * 11.0 + i * 1.9);
-      this._pushVerticalColumn(px, py, pz, 9.5, 0.22 * pulse, camera, col, 1.9, 0.42 * fade);
+      // One thin ring that grows out from the alert spot, a short faint beam and a small dot. Kept small and dim
+      // so the alert reads at a glance without covering the units and buildings under it.
+      const phase = (time * ALERT_PING.ringSpeed + i * 0.31) % 1;
+      const rr = ALERT_PING.ringMinRadius + phase * (ALERT_PING.ringMaxRadius - ALERT_PING.ringMinRadius);
+      const ra = (1.0 - phase) * ALERT_PING.ringAlpha * fade;
+      this._pushFxQuadRaw(
+        px - rr,
+        py,
+        pz - rr,
+        px + rr,
+        py,
+        pz - rr,
+        px + rr,
+        py,
+        pz + rr,
+        px - rr,
+        py,
+        pz + rr,
+        col[0],
+        col[1],
+        col[2],
+        ALERT_PING.emissive,
+        ra,
+        3.0,
+        1
+      );
+      const pulse = 0.8 + 0.2 * Math.sin(time * 6.0 + i * 1.9);
+      this._pushVerticalColumn(
+        px,
+        py,
+        pz,
+        ALERT_PING.beamHeight,
+        ALERT_PING.beamHalfWidth * pulse,
+        camera,
+        col,
+        ALERT_PING.emissive,
+        ALERT_PING.beamAlpha * fade
+      );
+      const dot = ALERT_PING.dotSize * pulse;
       this._pushBillboardQuad(
         px,
-        py + 3.2 + Math.sin(time * 5.0 + i) * 0.35,
+        py + ALERT_PING.dotHeight,
         pz,
-        0.95 * pulse,
-        0.95 * pulse,
+        dot,
+        dot,
         camera,
         colCore,
-        2.2,
-        0.92 * fade,
+        ALERT_PING.emissive,
+        ALERT_PING.dotAlpha * fade,
         1.0
       );
     }
