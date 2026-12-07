@@ -13,6 +13,7 @@ import { WAVE5_CITY_PROP_STATS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
 import { WAVE7_CITY_PROP_STATS, WAVE7_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave7.js';
 import type { SimBuildingState, SimProp, SimUnitState, Simulation } from '../simulation.js';
+import { combatCueTeam } from './combatCues.js';
 import {
   PROP_HASH_CELL,
   applyRadiusFalloff,
@@ -499,6 +500,7 @@ export const propsAndCratersMethods = {
         blastKind: 'fuel_thermobaric',
         size: isTinyProp ? 'small' : 'large',
         faction: this._getTeamFactionId(attacker?.team ?? this.localTeam ?? 0),
+        team: combatCueTeam(attacker),
         wx: prop.x,
         wz: prop.z,
       });
@@ -506,6 +508,7 @@ export const propsAndCratersMethods = {
       this._emitAudioEvent({
         kind: 'building_collapse',
         faction: this._getTeamFactionId(attacker?.team ?? this.localTeam ?? 0),
+        team: combatCueTeam(attacker),
         wx: prop.x,
         wz: prop.z,
       });

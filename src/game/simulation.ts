@@ -682,6 +682,10 @@ export interface SimBusAudioEvent {
   faction?: string;
   powerId?: string;
   targetTeam?: number;
+  /** Combat cues: the team that fired, or owned what blew up. */
+  team?: number;
+  /** Combat cues: the team that was hit, or lost what blew up. */
+  victimTeam?: number;
   stance?: string;
   amount?: number;
   wx?: number;
