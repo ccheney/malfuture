@@ -31,11 +31,15 @@ test('Battlefield preview gives up height before the map name, tag and specs do'
 
 test('room and breakpoint overrides never pin the preview canvas to a fixed size', () => {
   for (const sheet of MAP_SHEETS) {
-    for (const body of rulesFor(sheet, "#match-setup[data-room='true'] #lobby-map-preview")) {
-      assert.doesNotMatch(body, /(?:^|[\s;])(?:width|height):\s*\d+px/, `${sheet}: room canvas scales to its box`);
-    }
-    for (const body of rulesFor(sheet, '#lobby-map-preview')) {
-      assert.doesNotMatch(body, /(?:^|[\s;])(?:width|height):\s*\d+px/, `${sheet}: canvas scales to its box`);
+    const canvasRules = cssRules(readRepoFile('styles', 'hud', sheet)).filter((r) =>
+      r.selectors.some((s) => s.endsWith('#lobby-map-preview'))
+    );
+    for (const { selectors, body } of canvasRules) {
+      assert.doesNotMatch(
+        body,
+        /(?:^|[\s;])(?:width|height):\s*\d+px/,
+        `${sheet}: ${selectors.join(', ')} lets the canvas scale to its box`
+      );
     }
   }
   const roomBox = rulesFor('multiplayer.css', "#match-setup[data-room='true'] .fs-pv");
