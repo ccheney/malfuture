@@ -69,7 +69,7 @@ function withMockAudio<T>(fn: () => T): T {
 }
 
 interface MusicEnginePriv {
-  _resolvePool(mode: string): string[];
+  _resolvePool(mode: string, preferMapSlots?: boolean): string[];
   _resolveAllTracksPool(): string[];
   _clearErrorRetryTimer(): void;
 }
@@ -185,14 +185,23 @@ test('Solarpunk music pool is strictly isolated in both directions (zero cyberpu
         themeMusic: 'solarpunk_commons',
       });
 
-      const ambPool = priv._resolvePool('ambient');
-      assert.deepEqual(ambPool, ['solarpunk-canopy-morning', 'solarpunk-sunwell-stillness']);
+      const ambStartPool = priv._resolvePool('ambient', true);
+      assert.deepEqual(ambStartPool, ['solarpunk-canopy-morning', 'solarpunk-sunwell-stillness']);
+      const ambShuffled = priv._resolvePool('ambient', false);
+      assert.deepEqual([...ambShuffled].sort(), ['solarpunk-canopy-morning', 'solarpunk-sunwell-stillness']);
       assert.deepEqual(priv._resolvePool('beatless'), ['solarpunk-sunwell-stillness']);
 
-      const battlePool = priv._resolvePool('battle');
-      assert.equal(battlePool[0], 'solarpunk-helios-vanguard');
-      assert.equal(battlePool.length, 3);
-      assert.ok(battlePool.every((id) => TRACK_MAP[id]?.themeScope === 'solarpunk'));
+      const battleStartPool = priv._resolvePool('battle', true);
+      assert.equal(battleStartPool[0], 'solarpunk-helios-vanguard');
+      assert.equal(battleStartPool.length, 3);
+      assert.ok(battleStartPool.every((id) => TRACK_MAP[id]?.themeScope === 'solarpunk'));
+
+      const battleShuffled = priv._resolvePool('battle', false);
+      assert.deepEqual([...battleShuffled].sort(), [
+        'solarpunk-equinox-reckoning',
+        'solarpunk-helios-vanguard',
+        'solarpunk-solstice-surge',
+      ]);
 
       const catPool = priv._resolvePool('cataclysm');
       assert.equal(catPool.length, 3);

@@ -14,8 +14,9 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp, lerp } from './math.js';
-import { PALETTE, getPalette } from '../assets/palette.js';
+import { PALETTE, getPalette, isSolarpunkMap } from '../assets/palette.js';
 import { buildExpansionModels } from '../assets/expansionModels.js';
+import { buildSolarpunkBridgeExpansionModels } from '../assets/solarpunk/index.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { buildFilletedMaglevPath, computeMaglevBridgeClearanceY, sampleClosedPath } from '../game/worldMechanics.js';
 import { isNewSceneRuleItem } from '../game/expansionConfig.js';
@@ -711,6 +712,14 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       const pylonModel = this._buildSuspensionPylonModel();
       if (pylonModel) this.models.bridge_suspension_pylon = pylonModel;
     }
+
+    const spBridgeModels = buildSolarpunkBridgeExpansionModels(MeshBuilder);
+    for (const [key, item] of Object.entries(spBridgeModels)) {
+      if (!this.models[key]) {
+        const norm = this._normalizeModel(item);
+        if (norm) this.models[key] = norm;
+      }
+    }
   }
 
   private _buildSuspensionPylonModel(): NormalizedExpansionModel | null {
@@ -1255,6 +1264,10 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     }
 
     // 9. Destructible & Holo Bridges + Kiosks
+    const solarpunkBridges = isSolarpunkMap(sim?.map);
+    const solidSpanModel = solarpunkBridges ? 'sp_bridge_span_solid' : 'bridge_span_solid';
+    const pylonModel = solarpunkBridges ? 'sp_bridge_arch_pylon' : 'bridge_suspension_pylon';
+    const kioskModel = solarpunkBridges ? 'sp_bridge_kiosk' : 'bridge_kiosk';
     for (const br of getSimBridges(sim)) {
       if (!br) continue;
       const { lenTiles, wx, wz, lenWorld, yaw, dx, dz, deckY } = resolveBridgeGeometry(br);
@@ -1267,7 +1280,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
           for (const side of [-1, 1]) {
             const sx = wx + dx * side * (lenWorld * 0.5 - 0.9);
             const sz = wz + dz * side * (lenWorld * 0.5 - 0.9);
-            pushMesh('bridge_span_solid', sx, deckY - 0.12, sz, {
+            pushMesh(solidSpanModel, sx, deckY - 0.12, sz, {
               rx: side * 0.16,
               yaw,
               scale: [1.0, 1.0, 0.72],
@@ -1275,7 +1288,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
             });
           }
         } else {
-          const spanModel = memBr.state === 'holo' ? 'bridge_span_holo' : 'bridge_span_solid';
+          const spanModel = memBr.state === 'holo' ? 'bridge_span_holo' : solidSpanModel;
           const count = Math.max(1, Math.round(lenWorld / 2.2));
           const segLen = lenWorld / count;
           const szScale = segLen / 2.2;
@@ -1295,7 +1308,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
               lenTiles >= 18 ? [-lenWorld * 0.28, 0, lenWorld * 0.28] : [-lenWorld * 0.24, lenWorld * 0.24];
             for (let pIdx = 0; pIdx < pylonOffsets.length; pIdx++) {
               const pOff = pylonOffsets[pIdx];
-              pushMesh('bridge_suspension_pylon', wx + dx * pOff, deckY, wz + dz * pOff, {
+              pushMesh(pylonModel, wx + dx * pOff, deckY, wz + dz * pOff, {
                 yaw,
                 team: memBr.state === 'holo' ? holoTeam : -1,
                 emissiveBoost: memBr.state === 'holo' ? 1.45 : 1.05,
@@ -1310,7 +1323,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       const [kx, kz] = resolveBridgeKioskXZ(br);
       if (kx !== null && kz !== null && inBounds(kx, kz, 6.0) && this._isExplored(sim, kx, kz)) {
         const ky = this._sampleHeight(sim, kx, kz);
-        pushMesh('bridge_kiosk', kx, ky, kz, {
+        pushMesh(kioskModel, kx, ky, kz, {
           team: memBr.state === 'holo' ? holoTeam : -1,
           emissiveBoost: memBr.state === 'destroyed' ? 1.55 : 1.0,
         });
@@ -2186,6 +2199,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
 
     // 5. Bridges (Holo Deck Glow, Suspension Stay Cables & Destroyed Kiosk Indicators)
     const bridges = getSimBridges(sim);
+    const solarpunkCables = isSolarpunkMap(sim?.map);
     for (let i = 0; i < bridges.length; i++) {
       const br = bridges[i];
       if (!br) continue;
@@ -2197,9 +2211,13 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
         const saddleY = deckY + 5.55;
         const anchorY = deckY + 1.15;
         const isHolo = memBr.state === 'holo';
-        const cableCol: RgbColor = isHolo ? PALETTE.vitrix.voltaicCore : [0.58, 0.84, 0.94];
-        const cableEmissive = isHolo ? 1.9 : 0.85;
-        const cableAlpha = isHolo ? 0.84 : 0.72;
+        const cableCol: RgbColor = isHolo
+          ? PALETTE.vitrix.voltaicCore
+          : solarpunkCables
+            ? [0.82, 0.68, 0.36]
+            : [0.58, 0.84, 0.94];
+        const cableEmissive = isHolo ? 1.9 : solarpunkCables ? 0.28 : 0.85;
+        const cableAlpha = isHolo ? 0.84 : solarpunkCables ? 0.68 : 0.72;
         const pylonOffsets =
           lenTiles >= 18 ? [-lenWorld * 0.28, 0, lenWorld * 0.28] : [-lenWorld * 0.24, lenWorld * 0.24];
         const stepSpan = lenWorld * 0.085;

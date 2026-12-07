@@ -297,9 +297,9 @@ function assertWave7PropBatch(
 }
 
 // 30 (Test #32). 75-Track OST Catalog (67 base + 8 Phase 4 Suno Theme Packs), 8 Discovery Stingers & Audio Asset Integrity
-test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 cataclysm), all 5 factions & 21 maps + theme packs mapped, and all 75 MP3s + 8 discovery stingers exist on disk', async () => {
+test('80-track OST catalog (51 ambient incl. 25+ beatless + 24 battle + 5 cataclysm), all 5 factions & 22 maps + theme packs mapped, and all 80 MP3s + 11 discovery stingers exist on disk', async () => {
   const tracks = Object.values(SOUNDTRACK_CATALOG.tracks);
-  assert.equal(tracks.length, 75, `Expected 75 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
+  assert.equal(tracks.length, 80, `Expected 80 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
 
   let ambient = 0;
   let battle = 0;
@@ -321,10 +321,10 @@ test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 catacl
     assert.ok(stat.size > 1_000_000, `MP3 file ${rel} must be > 1 MB (got ${stat.size} bytes)`);
   }
 
-  assert.equal(ambient, 49, `Expected 49 ambient tracks, got ${ambient}`);
-  assert.equal(battle, 23, `Expected 23 battle tracks, got ${battle}`);
-  assert.equal(cataclysm, 3, `Expected 3 cataclysm tracks, got ${cataclysm}`);
-  assert.ok(beatless >= 24, `Expected >= 24 pure beatless ambient tracks, got ${beatless}`);
+  assert.equal(ambient, 51, `Expected 51 ambient tracks, got ${ambient}`);
+  assert.equal(battle, 24, `Expected 24 battle tracks, got ${battle}`);
+  assert.equal(cataclysm, 5, `Expected 5 cataclysm tracks, got ${cataclysm}`);
+  assert.ok(beatless >= 25, `Expected >= 25 pure beatless ambient tracks, got ${beatless}`);
 
   // Phase 4 (#92): Theme-pack coverage + 8 two-second discovery stingers
   const { PRESET_MAP_THEMES, PROCEDURAL_MAP_THEMES } = await import('../src/game/map/mapThemes.js');
@@ -335,7 +335,11 @@ test('75-track OST catalog (49 ambient incl. 24+ beatless + 23 battle + 3 catacl
     assert.equal(SOUNDTRACK_CATALOG.tracks[slot.beatless]?.beatless, true);
     assert.equal(SOUNDTRACK_CATALOG.tracks[slot.battle]?.mood, 'battle');
   }
-  assert.equal(DISCOVERY_STINGERS.length, 8, `Expected 8 Tier-1 discovery stingers, got ${DISCOVERY_STINGERS.length}`);
+  assert.equal(
+    DISCOVERY_STINGERS.length,
+    11,
+    `Expected 11 Tier-1 discovery stingers, got ${DISCOVERY_STINGERS.length}`
+  );
   for (const stinger of DISCOVERY_STINGERS) {
     const abs = path.join(rootDir, stinger.url.replace(/^\.\//, ''));
     assert.ok(fs.existsSync(abs), `Discovery stinger MP3 must exist on disk: ${stinger.url}`);
@@ -2405,11 +2409,11 @@ test('SignagePass mounts sq_hazard (slot 10) only near hazards and bldg_power (s
   );
 });
 
-test('MusicEngine._resolvePool puts the current map ambient, beatless, and battle slots first at match start across all 21 maps', () => {
+test('MusicEngine._resolvePool puts the current map ambient, beatless, and battle slots first at match start across all 22 maps', () => {
   const restoreAudio = installMockAudio();
   try {
     const prebuiltIds = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id);
-    assert.equal(prebuiltIds.length, 21, 'Expected 21 prebuilt maps');
+    assert.equal(prebuiltIds.length, 22, 'Expected 22 prebuilt maps');
 
     const eng = new MusicEngine();
     const priv = musicPriv(eng);

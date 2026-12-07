@@ -5,6 +5,7 @@ import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS } from '../src/assets/cityPropsWave6.js';
 import { WAVE7_CITY_PROP_STATS } from '../src/assets/cityPropsWave7.js';
+import { SOLARPUNK_PROP_STATS } from '../src/assets/solarpunk/index.js';
 
 export function assertAllFinite(arr: ArrayLike<number>, label: string): void {
   for (let i = 0; i < arr.length; i++) {
@@ -110,6 +111,7 @@ export const REGISTERED_PROP_TYPES: Set<string> = new Set([
   ...Object.keys(WAVE5_CITY_PROP_STATS),
   ...Object.keys(WAVE6_CITY_PROP_STATS),
   ...Object.keys(WAVE7_CITY_PROP_STATS),
+  ...Object.keys(SOLARPUNK_PROP_STATS),
 ]);
 
 /** Duration of an MPEG-1/2 Layer III file from its frame headers (skips an ID3v2 tag). */

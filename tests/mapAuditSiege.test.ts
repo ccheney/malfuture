@@ -78,7 +78,7 @@ function expectAttackerYardsNear(
 describe('Monolith Siege Asymmetric Fortress Maps (#196)', () => {
   test('catalog isolation preserves 21 skirmish presets and surfaces monolith_siege maps via getMapsForMode', () => {
     const skirmishPresets = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-    expect(skirmishPresets.length).toBe(21);
+    expect(skirmishPresets.length).toBe(22);
     for (const id of SIEGE_IDS) {
       expect(skirmishPresets.some((m) => m.id === id)).toBe(false);
     }

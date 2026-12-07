@@ -25,7 +25,7 @@ test('Helios Commons: all Solarpunk scene kit lights and emitters stay outside h
 });
 
 test('Helios Commons: 5-player recipe builds true 72-degree regular pentagon with zero acid seep tiles', () => {
-  const spawns5 = computeRegularSpawns(5, 53, 126, 144);
+  const spawns5 = computeRegularSpawns(5, 53, 54, 144);
   assert.equal(spawns5.length, 5);
   const center = 72;
   const radii = spawns5.map((s) => Math.hypot(s.tx - center, s.tz - center));

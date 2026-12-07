@@ -707,7 +707,7 @@ test('Stingers: every map opens at hand-over into the track its stinger was made
     const music = new MusicEngine();
     music.unlock();
     const ids = Object.keys(MAP_INTRO_STINGERS);
-    assert.equal(ids.length, 21);
+    assert.equal(ids.length, 22);
     let matched = 0;
     for (const mapId of ids) {
       const spec = MAP_INTRO_STINGERS[mapId];
@@ -726,7 +726,7 @@ test('Stingers: every map opens at hand-over into the track its stinger was made
       music.openIntroAmbient({ mapId, themeMusic: 'frontier_rust', factionId: 'ironbloom' });
       if (music.getState().trackId === spec.ambientTrack) matched++;
     }
-    assert.equal(matched, 21, '21 of 21 maps reach their own stinger track at hand-over');
+    assert.equal(matched, 22, '22 of 22 maps reach their own stinger track at hand-over');
   });
 });
 
@@ -744,6 +744,7 @@ test('Stingers: each measured key is one its track reads in (#106)', () => {
     'amber-relay': ['D'],
     'chrome-horizon': ['Eb'],
     'slag-rain': ['Eb', 'C', 'G'],
+    'solarpunk-canopy-morning': ['D'],
   };
   const offTonic: string[] = [];
   for (const spec of Object.values(MAP_INTRO_STINGERS)) {

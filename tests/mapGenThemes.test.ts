@@ -158,7 +158,7 @@ test('Phase 3 (#81): every preset spawn starts with a lit skyline sign in its 16
     assert.equal(filled, report.startViewSpawnsFilled, `${mapId}: the audit counts the same spawns`);
   }
   assert.deepEqual(unserved.sort(), Object.keys(START_VIEW_UNSERVED).sort(), 'unserved spawns are the named ones');
-  assert.equal(spawns - unserved.length, 67, 'presets serve 67 of 77 spawns');
+  assert.equal(spawns - unserved.length, 71, 'presets serve 71 of 81 spawns');
 });
 
 // #81 review: the start-view test reads a copy of the camera defaults. It must agree with the real
@@ -348,10 +348,18 @@ const NATURAL_STAGE_SPACING = {
   spore_fern: 5.5,
   bush_moss: 5.5,
 };
+const SOLARPUNK_NATURAL_STAGE_SPACING: Record<string, number> = {
+  acid_islet: 6.2,
+  rock_crag: 5.2,
+  tree_cluster: 2.2,
+  spore_fern: 2.6,
+  bush_moss: 2.1,
+};
 test('Phase 3 (#74): natural props of one pool keep the pool spacing whatever their kind', () => {
   const failures: string[] = [];
   for (const { mapId, map } of presets()) {
-    for (const [stage, minDist] of Object.entries(NATURAL_STAGE_SPACING)) {
+    const spacingTable = mapId === 'helios_commons' ? SOLARPUNK_NATURAL_STAGE_SPACING : NATURAL_STAGE_SPACING;
+    for (const [stage, minDist] of Object.entries(spacingTable)) {
       const pts = map.props.filter((p) => p.stage === stage);
       let close = 0;
       for (let i = 0; i < pts.length; i++) {

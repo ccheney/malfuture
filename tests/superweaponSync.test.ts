@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, test } from 'vite-plus/test';
-import { MAP_CATALOG, SIM_DT, SURVIVAL_MAPS, getMapsForMode } from '../src/game/config.js';
+import {
+  MAP_CATALOG,
+  SIM_DT,
+  SURVIVAL_MAPS,
+  getMapsForMode,
+  getSelectableMapPlayerCounts,
+} from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { PlaybackController } from '../src/game/replayManager.js';
 import { ReplayEventTracker, buildReplaySummary } from '../src/game/replaySession.js';
@@ -82,7 +88,7 @@ describe('Issue #208: Doomsday Protocol lobby ruleset controls, setup store & ma
 
       // All 21 existing 2P-6P maps + procedural are available in Doomsday Protocol
       const nonProcMaps = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-      expect(nonProcMaps).toHaveLength(21);
+      expect(nonProcMaps).toHaveLength(22);
       const modeMaps = getMapsForMode('superweapon_race');
       expect(modeMaps.filter((m) => m.id !== 'procedural').map((m) => m.id)).toEqual(nonProcMaps.map((m) => m.id));
       expect(modeMaps.some((m) => m.id === 'procedural')).toBe(true);
@@ -90,7 +96,12 @@ describe('Issue #208: Doomsday Protocol lobby ruleset controls, setup store & ma
       // Check rendered map cards across 2P, 3P, 4P, 6P filters in the Map Browser (led by Custom Seed)
       for (const cat of ['2', '3', '4', '6']) {
         ctrl.frontMapBrowser?.setPlayerFilter(cat);
-        const expectedIds = ['procedural', ...nonProcMaps.filter((m) => m.players === Number(cat)).map((m) => m.id)];
+        const expectedIds = [
+          'procedural',
+          ...nonProcMaps
+            .filter((m) => getSelectableMapPlayerCounts(m.id)?.includes(Number(cat)) ?? m.players === Number(cat))
+            .map((m) => m.id),
+        ];
         const renderedIds = dom.get('lobby-map-cards').children.map((c) => c.dataset.mapId);
         expect(renderedIds).toEqual(expectedIds);
       }

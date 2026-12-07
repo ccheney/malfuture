@@ -90,11 +90,12 @@ void main() {
     }
   }
 
-  vec3 foamCol = isSolarpunk ? vec3(0.92, 0.99, 0.97) : vec3(0.86, 0.98, 0.96);
-  float totalFoam = clamp(shoreFoam * 0.92 + fordRipples + wakeFoam * 0.95, 0.0, 1.0);
+  vec3 foamCol = isSolarpunk ? vec3(0.76, 0.94, 0.91) : vec3(0.86, 0.98, 0.96);
+  float shoreWeight = isSolarpunk ? 0.48 : 0.92;
+  float totalFoam = clamp(shoreFoam * shoreWeight + fordRipples + wakeFoam * 0.95, 0.0, 1.0);
   vec3 contourInkCol = isSolarpunk ? vec3(0.07, 0.32, 0.38) : uInkColor * 1.15;
-  waterCol = mix(waterCol, contourInkCol, inkContour * (isSolarpunk ? 0.32 : 0.42) * (1.0 - totalFoam));
-  waterCol = mix(waterCol, foamCol, totalFoam * 0.88);
+  waterCol = mix(waterCol, contourInkCol, inkContour * (isSolarpunk ? 0.28 : 0.42) * (1.0 - totalFoam));
+  waterCol = mix(waterCol, foamCol, totalFoam * (isSolarpunk ? 0.72 : 0.88));
 
   // Comic shadow & specular glint
   vec3 N = safeNormalize(vWorldNormal);
@@ -109,9 +110,9 @@ void main() {
   // Subtle depth darkening in deep channels (and gentle aquamarine twilight bioluminescent reflection on Solarpunk maps)
   waterCol *= mix(1.06, 0.86, smoothstep(0.15, 1.1, waterDepth) * (1.0 - isFord));
   float spBioPulse = 0.82 + 0.18 * sin(uTime * 1.6 + vWorldPos.x * 0.28 + vWorldPos.z * 0.22);
-  vec3 spTwilightBio = vec3(0.282, 0.749, 0.706) * (0.28 + bandCrest * 0.42 + shoreProx * 0.25) * uWeatherNight * spBioPulse;
+  vec3 spTwilightBio = vec3(0.282, 0.749, 0.706) * (0.18 + bandCrest * 0.34) * uWeatherNight * spBioPulse;
   if (isSolarpunk) {
-    waterCol += spTwilightBio * 0.34;
+    waterCol += spTwilightBio * 0.24;
   }
 
   waterCol = applyExploredTwilight(waterCol, fogMasks.y);
@@ -122,7 +123,7 @@ void main() {
 
   vec3 waterGlow = (crestTeal * bandCrest * 0.20 + foamCol * wakeFoam * 0.24) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
   if (isSolarpunk) {
-    waterGlow += spTwilightBio * 0.62 * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+    waterGlow += spTwilightBio * 0.22 * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
   }
   waterGlow += cloudEmissive * (1.0 - fogMasks.x);
 

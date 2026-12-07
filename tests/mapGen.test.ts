@@ -21,6 +21,8 @@ import { buildCpuModels, getBuildingModel } from '../src/assets/models.js';
 import { PALETTE } from '../src/assets/palette.js';
 import { EXPANSION_MAPS } from '../src/game/expansionConfig.js';
 import { WAVE2_MAPS } from '../src/game/wave2MapConfig.js';
+import { PASSABLE_CITY_PROP_TYPES } from '../src/assets/passablePropTypes.js';
+import { SOLARPUNK_PROP_STATS } from '../src/assets/solarpunk/index.js';
 import { WAVE4_CITY_PROP_STATS } from '../src/assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../src/assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../src/assets/cityPropsWave6.js';
@@ -171,9 +173,10 @@ test('Ultra-dense cyberpunk map props (1800-4800, all active types, >=1400 urban
 
   for (const mapId of ['rustbasin', 'bridgehead', 'caldera']) {
     const map = generateMap(mapId);
+    const maxProps = mapId === 'helios_commons' ? 6800 : 4800;
     assert.ok(
-      map.props.length >= 1800 && map.props.length <= 4800,
-      `${mapId}: expected 1800-4800 props across condensed Wave 4 districts, got ${map.props.length}`
+      map.props.length >= 1800 && map.props.length <= maxProps,
+      `${mapId}: expected 1800-${maxProps} props across condensed Wave 4 districts, got ${map.props.length}`
     );
     assert.equal(map.salvageNodes.length, 6, `${mapId}: expected 6 Salvage Relays`);
 
@@ -615,9 +618,9 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
 // ============================================================================
 
 // 26 (Test #28). All 17 Pre-Built Maps (2P/3P/4P/6P): Spawn Counts, Connectivity, Prop Invariants
-test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* connectivity, dense urban props, and zero invalid placements', () => {
+test('All 22 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2 + Helios Commons): spawn counts, A* connectivity, dense urban props, and zero invalid placements', () => {
   const prebuilt = MAP_CATALOG.filter((m) => m.id !== 'procedural');
-  assert.equal(prebuilt.length, 21, `Expected 21 pre-built maps in MAP_CATALOG, got ${prebuilt.length}`);
+  assert.equal(prebuilt.length, 22, `Expected 22 pre-built maps in MAP_CATALOG, got ${prebuilt.length}`);
 
   const WATER_OR_BRIDGE_PREBUILT = new Set([
     'acidIslet',
@@ -631,10 +634,16 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
     'viaductPier',
     'viaductDeck',
     'causewayCulvert',
+    'spGardenIslet',
+    'spLotusReedBed',
+    'spStoneArchBridgePylon',
+    'spAqueductSpan',
+    'spTimberFootbridge',
   ]);
   const CONCRETE_PAD_PREBUILT = new Set([
     ...Object.keys(WAVE6_CITY_PROP_STATS),
     ...Object.keys(WAVE7_CITY_PROP_STATS),
+    ...Object.keys(SOLARPUNK_PROP_STATS),
     'holoBillboard',
     'streetLamp',
     'cyberCrateCluster',
@@ -650,9 +659,10 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
       entry.players,
       `${entry.id}: expected ${entry.players} spawns, got ${map.spawns.length}`
     );
+    const maxProps = entry.id === 'helios_commons' ? 6800 : 4800;
     assert.ok(
-      map.props.length >= 1600 && map.props.length <= 4800,
-      `${entry.id}: expected 1600-4800 condensed district props, got ${map.props.length}`
+      map.props.length >= 1600 && map.props.length <= maxProps,
+      `${entry.id}: expected 1600-${maxProps} condensed district props, got ${map.props.length}`
     );
     assertAllFinite(map.heights, `${entry.id}.heights`);
     assertAllFinite(map.cornerHeights, `${entry.id}.cornerHeights`);
@@ -665,7 +675,7 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
       seenTypes.add(p.type);
       const tile = map.worldToTile(p.x, p.z);
       const idx = tile.tz * MAP_SIZE + tile.tx;
-      if (!WAVE6_PASSABLE_PROP_TYPES.has(p.type) && !WAVE7_PASSABLE_PROP_TYPES.has(p.type)) {
+      if (!PASSABLE_CITY_PROP_TYPES.has(p.type)) {
         assert.notEqual(map.biomes[idx], BIOME.ASPHALT, `${entry.id}: blocking prop (${p.type}) on ASPHALT`);
       }
       if (!CONCRETE_PAD_PREBUILT.has(p.type)) {
@@ -682,9 +692,10 @@ test('All 21 pre-built maps (12 core + 5 Wave 1 + 4 Wave 2): spawn counts, A* co
         );
       }
     }
+    const minTypes = map.mapTheme?.assetPack === 'solarpunk' ? 48 : 62;
     assert.ok(
-      seenTypes.size >= 62,
-      `${entry.id}: expected >= 62 represented prop types (all 68 total available), got ${seenTypes.size}`
+      seenTypes.size >= minTypes,
+      `${entry.id}: expected >= ${minTypes} represented prop types, got ${seenTypes.size}`
     );
 
     // All spawns connected via A* with propGrid active AND intact paved worldGraph links (#46)

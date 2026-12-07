@@ -49,6 +49,8 @@ const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
   'neon_undercity:3',
   'nomad_badlands:1',
   'nomad_badlands:5',
+  'helios_commons:1',
+  'helios_commons:3',
 ];
 
 /** True when the asphalt within 12 tiles of the spawn runs, connected, out of the spawn's 16:9 start frame. */
@@ -94,8 +96,8 @@ function roadLeavesStartFrame(map: GeneratedMap, sp: { tx: number; tz: number })
   return false;
 }
 
-test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out of every frame, the #81 lit skyline sign at 67 of 77 spawns and explored at tick 0 at 39 (#111, #112, #224)', () => {
-  assert.equal(PRESET_IDS.length, 21);
+test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out of every frame, the #81 lit skyline sign at 71 of 81 spawns and explored at tick 0 at 41 (#111, #112, #224)', () => {
+  assert.equal(PRESET_IDS.length, 22);
   const failures: string[] = [];
   const fogged: string[] = [];
   let spawns = 0;
@@ -147,12 +149,12 @@ test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out o
     assert.equal(filled, auditFilled, `${mapId}: the #81 audit counts the same spawns`);
   }
   assert.deepEqual(failures, [], failures.join('\n'));
-  assert.equal(spawns, 77);
-  assert.equal(served, 67, 'the #81 rule serves 67 of 77 spawns');
+  assert.equal(spawns, 81);
+  assert.equal(served, 71, 'the #81 rule serves 71 of 81 spawns');
   assert.deepEqual(
     fogged,
     START_VIEW_SIGN_FOGGED_AT_TICK_0,
     'spawns whose start-view sign is fogged are the named ones'
   );
-  assert.equal(seenAtTick0, 39, 'the sign is explored at hand-over at 39 of 77 spawns');
+  assert.equal(seenAtTick0, 41, 'the sign is explored at hand-over at 41 of 81 spawns');
 });

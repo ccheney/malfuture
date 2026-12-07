@@ -358,7 +358,7 @@ export const SOLARPUNK_SCENIC_KITS: readonly SceneKit[] = [
       ['nearRoad', 1],
     ],
     spacing: 18,
-    access: 'track',
+    access: 'arterial',
     nucleus: 'spAquaponicsSpiral',
     satellites: [
       passableSat('spTerracedPlanter', 2, 0),
@@ -389,7 +389,7 @@ export const SOLARPUNK_SCENIC_KITS: readonly SceneKit[] = [
       ['offDistrict', 1],
     ],
     spacing: 18,
-    access: 'track',
+    access: 'none',
     nucleus: 'spSolarSunflower',
     satellites: [
       passableSat('spSolarCanopyArray', 2, 0),
@@ -421,7 +421,7 @@ export const SOLARPUNK_SCENIC_KITS: readonly SceneKit[] = [
       ['offDistrict', 2],
     ],
     spacing: 20,
-    access: 'track',
+    access: 'none',
     nucleus: 'spHelixWindTurbine',
     satellites: [
       landSat('spEarthenBatteryBank', 2, 0),
@@ -484,7 +484,7 @@ export const SOLARPUNK_SCENIC_KITS: readonly SceneKit[] = [
       ['offDistrict', 1],
     ],
     spacing: 18,
-    access: 'track',
+    access: 'none',
     nucleus: 'spSeedLibrary',
     satellites: [
       landSat('spCypressPair', 2, 0),
@@ -514,7 +514,7 @@ export const SOLARPUNK_SCENIC_KITS: readonly SceneKit[] = [
       ['nearRoad', 1],
     ],
     spacing: 18,
-    access: 'track',
+    access: 'arterial',
     nucleus: 'spBambooWorkshop',
     satellites: [
       landSat('spBambooClump', 2, 0),

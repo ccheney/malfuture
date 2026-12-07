@@ -176,13 +176,23 @@ export const SOLARPUNK_COLORED_PROP_TYPES: ReadonlySet<string> = new Set([
   'spCanalMarkerPost',
 ]);
 
+/** Lush Solarpunk canopy trees woven into garden-city districts & boulevards. */
+export const SOLARPUNK_URBAN_TREES: readonly string[] = [
+  'spBanyanGrove',
+  'spBlossomTree',
+  'spCypressPair',
+  'spBambooClump',
+];
+
 /** Passable kerb accents substituted when a blocking district pick would close a link core. */
 export const SOLARPUNK_KERB_PASSABLE_ACCENTS: readonly string[] = [
   'spArtNouveauLamp',
+  'spTerracedPlanter',
+  'spWildflowerTuft',
   'spPergolaBench',
+  'spAmphoraPlanters',
   'spTerracedPlanter',
   'spSolarBollardRow',
-  'spAmphoraPlanters',
   'spWindChimeTotem',
 ];
 
@@ -229,12 +239,14 @@ export const SOLARPUNK_MEGA_MID_BLOCKS: readonly string[] = [
 
 export const SOLARPUNK_MEGA_STREET_ACCENTS: readonly string[] = [
   'spArtNouveauLamp',
+  'spTerracedPlanter',
+  'spWildflowerTuft',
   'spPergolaBench',
   'spSolarCargoTrike',
   'spAmphoraPlanters',
   'spNoticeBoard',
-  'spSolarBollardRow',
   'spTerracedPlanter',
+  'spSolarBollardRow',
   'spWindChimeTotem',
 ];
 
@@ -270,8 +282,10 @@ export const SOLARPUNK_BIO_CIVIC_PROPS: readonly string[] = [
 ];
 
 export const SOLARPUNK_BIO_CIVIC_ACCENTS: readonly string[] = [
-  'spSolarCanopyArray',
   'spTerracedPlanter',
+  'spWildflowerTuft',
+  'spLotusReedBed',
+  'spSolarCanopyArray',
   'spPergolaBench',
   'spToolShareKiosk',
   'spSundialTotem',

@@ -10,6 +10,8 @@ export const COVER_HOST_KITS = new Set([
   'shanty_settlement',
   'quarry_crusher_pit',
   'sign_boneyard_lot',
+  'sp_artisan_market',
+  'sp_bamboo_coop',
 ]);
 
 export function assertCoverRows(label: string, map: GeneratedMap, report: MapAuditReport, requireField: boolean): void {

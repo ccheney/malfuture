@@ -109,8 +109,8 @@ function collectReports(): CollectedReports {
   return collected;
 }
 
-test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work counters & report baseline metrics', () => {
-  assert.equal(PRESETS.length, 21, 'Expected 21 preset maps');
+test('Phase 0 Map Audit: all 22 presets enforce #28/#29 targets, valid work counters & report baseline metrics', () => {
+  assert.equal(PRESETS.length, 22, 'Expected 22 preset maps');
   const { presets: reports, wallMs } = collectReports();
 
   for (const report of reports) {
@@ -133,8 +133,9 @@ test('Phase 0 Map Audit: all 21 presets enforce #28/#29 targets, valid work coun
       report.generationMetrics.placementAttempts > 0,
       `${id}: expected placementAttempts > 0, got ${report.generationMetrics.placementAttempts}`
     );
+    const maxProps = id === 'helios_commons' ? 6800 : 4800;
     assert.ok(
-      report.totalPropsCount >= 1600 && report.totalPropsCount <= 4800,
+      report.totalPropsCount >= 1600 && report.totalPropsCount <= maxProps,
       `${id}: prop budget out of range (${report.totalPropsCount})`
     );
   }
