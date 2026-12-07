@@ -2925,6 +2925,9 @@ export class NetSession {
         this._peerAckedNetSeq.delete(peer.peerId);
         this._peerNeedsKeyframe.add(peer.peerId);
       } else if (this.role === 'guest') {
+        // Guest connected or reconnected to Host: clear any prior host-lost state
+        this._hostLost = false;
+        this._matchRejected = false;
         // Immediately introduce ourselves to Host with map generator version
         this.room.sendToHost({
           t: 'hello',
@@ -3603,6 +3606,8 @@ export class NetSession {
           this._refuseHostVersion(incomingState.mapgenVersion);
           return;
         }
+        this._hostLost = false;
+        this._matchRejected = false;
         this.lobbyState = cloneJson(incomingState);
         this.lobbyState.gameMode = normalizeGameModeId(this.lobbyState.gameMode);
         this.lobbyState.siegeConfig =

@@ -16,6 +16,8 @@ import {
   type WebMcpSimLike,
   type WebMcpToolDefinitionLike,
 } from '../src/net/webmcp.js';
+import { findValidBuildingPlacements, inspectGeoVentReach } from '../src/net/webmcp/placementHelpers.js';
+import { buildDecisionOptions } from '../src/net/webmcp/decisionSurface.js';
 import {
   LocalAiManager,
   SUPPORTED_AI_FACTIONS,
@@ -546,9 +548,9 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   for (const name of [...WEBMCP_READONLY_TOOL_NAMES, ...WEBMCP_DEV_TOOL_NAMES]) {
     assert.equal(registered.get(name)?.tool.annotations?.readOnlyHint, true, `${name} must have readOnlyHint: true`);
   }
-  assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 19);
+  assert.equal(WEBMCP_READONLY_TOOL_NAMES.length, 20);
   assert.equal(WEBMCP_DEV_TOOL_NAMES.length, 1);
-  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 19);
+  assert.equal(WEBMCP_ACTION_TOOL_NAMES.length, 27);
 
   const firstVig = asTestMap(sim.map).vignettes?.[0];
   if (firstVig) {
@@ -3469,4 +3471,426 @@ test('Issue #223: vercel.json scopes immutable caching to Vite hashed files and 
   assert.equal(re.test('/assets/lobby-bg/lobby-bg-1600.webp'), false);
   assert.equal(re.test('/assets/music/ironbloom.mp3'), false);
   assert.equal(re.test('/assets/og-image.png'), false);
+});
+
+test('WebMCP placementHelpers & decisionSurface: relay_pylon extends outer perimeter, walls stay 1-tile crisp, and spend unifies shared budget', () => {
+  const yardTx = 40;
+  const yardTz = 40;
+  const yardCx = yardTx + 2;
+  const yardCz = yardTz + 2;
+  const wallCoords = [
+    [53, 37],
+    [53, 38],
+    [53, 39],
+  ];
+  const buildings: Array<Record<string, unknown>> = [
+    {
+      id: 1,
+      team: 0,
+      type: 'yard',
+      tx: yardTx,
+      tz: yardTz,
+      x: yardCx * TILE_SIZE,
+      z: yardCz * TILE_SIZE,
+      w: 4,
+      h: 4,
+      hp: 2000,
+      buildProgress: 1,
+    },
+    ...wallCoords.map(([tx, tz], idx) => ({
+      id: 10 + idx,
+      team: 0,
+      type: 'wall',
+      tx,
+      tz,
+      x: (tx + 0.5) * TILE_SIZE,
+      z: (tz + 0.5) * TILE_SIZE,
+      w: 1,
+      h: 1,
+      hp: 1200,
+      buildProgress: 1,
+    })),
+  ];
+
+  // Explored untapped geoVent outside the Yard's 22-tile build influence (at tx=72, tz=42 -> dist ~30)
+  const outVent = { tx: 72, tz: 42 };
+  const occupied = new Set(wallCoords.map(([tx, tz]) => `${tx},${tz}`));
+  const mockSim = {
+    map: { size: 128, geoVents: [outVent] },
+    buildings,
+    units: [],
+    salvageNodes: [],
+    fog: {
+      isExplored: () => true,
+      isVisible: () => true,
+      isWorldVisible: () => true,
+      isWorldExplored: () => true,
+    },
+    isInBuildInfluence: (_team: number, tx: number, tz: number) => Math.hypot(tx - yardCx, tz - yardCz) <= 22,
+    canPlaceBuilding: (_team: number, type: string, tx: number, tz: number) => {
+      if (tx < 2 || tz < 2 || tx > 124 || tz > 124) return false;
+      if (occupied.has(`${tx},${tz}`)) return false;
+      if (type === 'geotap')
+        return tx === outVent.tx && tz === outVent.tz && Math.hypot(tx - yardCx, tz - yardCz) <= 22;
+      return Math.hypot(tx - yardCx, tz - yardCz) <= 22;
+    },
+  } as unknown as WebMcpSimLike;
+
+  // 1. GeoVent reach distinguishes out-of-reach explored vents
+  const reach = inspectGeoVentReach(mockSim, 0);
+  assert.equal(reach.inReachGeoVents, 0);
+  assert.equal(reach.outOfReachGeoVents, 1);
+
+  // 2. Relay Pylon places at the outer build perimeter (>= 15 tiles from Yard), steering toward the out-of-reach GeoVent
+  const pylonHits = findValidBuildingPlacements(mockSim, 0, 'relay_pylon', { maxResults: 3 });
+  assert.ok(pylonHits.length > 0, 'relay_pylon should find outer perimeter extension spot');
+  const bestPylon = pylonHits[0];
+  assert.ok(
+    bestPylon.distTiles >= 15,
+    `relay_pylon must extend outside core base (>=15 tiles), got ${bestPylon.distTiles}`
+  );
+  assert.ok(
+    bestPylon.tx > yardCx + 14,
+    `relay_pylon should steer east toward out-of-reach GeoVent (tx=${bestPylon.tx})`
+  );
+
+  // 3. Walls stay strictly on ring 11, never attach T-junction stubs, and leave cardinal gate openings open
+  const wallHits = findValidBuildingPlacements(mockSim, 0, 'wall', { maxResults: 8 });
+  assert.ok(wallHits.length > 0);
+  for (const h of wallHits) {
+    assert.equal(Math.max(Math.abs(h.tx - yardCx), Math.abs(h.tz - yardCz)), 11, 'wall must stay strictly on ring 11');
+    assert.notEqual(`${h.tx},${h.tz}`, '52,38', 'must not attach T-junction stub to middle wall tile');
+    assert.notEqual(`${h.tx},${h.tz}`, '54,38', 'must not attach T-junction stub to middle wall tile');
+    const isCardinalGap =
+      (Math.abs(h.tx - yardCx) <= 1 && Math.abs(h.tz - yardCz) === 11) ||
+      (Math.abs(h.tz - yardCz) <= 1 && Math.abs(h.tx - yardCx) === 11);
+    assert.equal(isCardinalGap, false, 'plain wall must leave cardinal gate slots open for harvesters/gates');
+  }
+
+  // 4. Unified `spend` decision surface + strategicContext (plan, history, intel, faction, tech tree, groupStatus, transformer & sleeper)
+  const mockSimWithTeams = {
+    ...mockSim,
+    teams: [
+      { id: 0, name: 'P1', faction: 'ironbloom', defeated: false },
+      { id: 1, name: 'P2', faction: 'aurelia', defeated: false },
+      { id: 2, name: 'P3', faction: 'chitin', defeated: false },
+    ],
+  } as unknown as WebMcpSimLike;
+
+  const surface = buildDecisionOptions({
+    sim: mockSimWithTeams,
+    activePlan: { focus: 'save_for:factory', setAtSec: 5, setAtTick: 25 },
+    recentDecisions: [{ timeSec: 18, tool: 'train_unit', summary: 'Train droid', ok: true }],
+    snapshot: {
+      localTeam: 0,
+      match: { tick: 100, timeSec: 20, faction: 'ironbloom' },
+      economy: {
+        credits: 450,
+        alloy: 80,
+        powerProduced: 40,
+        powerConsumed: 55,
+        lowPower: true,
+        popUsed: 2,
+        popCap: 32,
+        queueLengths: { vehicle: 0 },
+      },
+      ownStats: { kills: 6, unitsLost: 3, buildingsLost: 0, unitsBuilt: 10, buildingsBuilt: 4 },
+      mapSummary: { sizeWorld: 512, ownBase: { x: yardCx * TILE_SIZE, z: yardCz * TILE_SIZE } },
+      ownBuildings: [
+        {
+          id: 1,
+          type: 'yard',
+          x: yardCx * TILE_SIZE,
+          z: yardCz * TILE_SIZE,
+          hp: 2000,
+          maxHp: 2000,
+          constructing: false,
+        },
+        {
+          id: 2,
+          type: 'power',
+          x: (yardCx - 4) * TILE_SIZE,
+          z: yardCz * TILE_SIZE,
+          hp: 300,
+          maxHp: 810,
+          constructing: true,
+        },
+        {
+          id: 3,
+          type: 'sleeper',
+          x: (yardCx + 7) * TILE_SIZE,
+          z: yardCz * TILE_SIZE,
+          hp: 600,
+          maxHp: 600,
+          constructing: false,
+        },
+        {
+          id: 4,
+          type: 'factory',
+          x: (yardCx + 4) * TILE_SIZE,
+          z: (yardCz - 3) * TILE_SIZE,
+          hp: 1500,
+          maxHp: 1500,
+          constructing: false,
+        },
+      ],
+      ownUnits: [
+        {
+          id: 50,
+          type: 'scout',
+          x: (yardCx + 3) * TILE_SIZE,
+          z: yardCz * TILE_SIZE,
+          hp: 100,
+          maxHp: 100,
+          isIdle: true,
+        },
+      ],
+      visibleEnemies: {
+        units: [{ id: 99, type: 'droid', team: 1, x: (yardCx + 8) * TILE_SIZE, z: yardCz * TILE_SIZE }],
+        buildings: [],
+      },
+      tacticalMap: {
+        activeTransformers: [{ id: 7, x: (yardCx + 9) * TILE_SIZE, z: yardCz * TILE_SIZE }],
+      },
+      underAttack: {
+        active: true,
+        buildings: [{ id: 1, type: 'yard', x: yardCx * TILE_SIZE, z: yardCz * TILE_SIZE, hp: 1800 }],
+      },
+      objectives: {},
+    },
+    techOptions: {
+      buildings: [
+        { id: 'wall', cost: 55, alloyCost: 0, prereqsMet: true, canQueue: true },
+        { id: 'relay_pylon', cost: 360, alloyCost: 60, prereqsMet: true, canQueue: true },
+        { id: 'geotap', cost: 1200, alloyCost: 260, prereqsMet: true, canQueue: true },
+        { id: 'droidbay', cost: 900, alloyCost: 0, prereqsMet: true, canQueue: false },
+        { id: 'factory', cost: 2200, alloyCost: 360, prereqsMet: true, canQueue: false },
+        { id: 'tech', cost: 2800, alloyCost: 850, prereqsMet: false, missingPrereqs: ['radar'], canQueue: false },
+      ],
+      units: [{ id: 'droid', cost: 180, alloyCost: 0, role: 'infantry', prereqsMet: true, canQueue: true }],
+      research: [
+        {
+          id: 'upg_armor_hp',
+          name: 'Reinforced Plating',
+          cost: 650,
+          alloyCost: 150,
+          prereqsMet: false,
+          completed: false,
+        },
+      ],
+    },
+    unitGroups: { raiders: [50] },
+  });
+
+  assert.equal('build' in surface.questions, false, 'legacy split build question replaced by unified spend');
+  assert.equal('train' in surface.questions, false, 'legacy split train question replaced by unified spend');
+  assert.ok(surface.questions.spend, 'unified spend question must exist');
+  assert.ok(surface.questions.plan, 'self-chosen strategic plan question must exist when heldSec >= 12');
+  assert.ok(surface.questions.plan.criteria.plan_droidbay, 'plan allows saving for unowned droidbay');
+  assert.equal(
+    surface.questions.plan.criteria.plan_factory,
+    undefined,
+    'already-owned factory is not re-offered as save_for plan'
+  );
+  assert.equal((surface.state.activePlan as Record<string, unknown>).focus, 'save_for:factory');
+  assert.equal((surface.state.activePlan as Record<string, unknown>).creditsProgress, '450/2200');
+  assert.deepEqual((surface.state.ownBase as Record<string, unknown>).idleProduction, ['factory']);
+  assert.equal((surface.state.ownStats as Record<string, unknown>).kills, 6);
+  assert.ok(Array.isArray(surface.state.recentDecisions) && surface.state.recentDecisions.length === 1);
+  assert.equal((surface.state.factionProfile as Record<string, unknown>).id, 'ironbloom');
+  assert.ok(
+    (surface.state.techProgression as Record<string, unknown>).lockedStructures,
+    'techProgression previews locked tech'
+  );
+  assert.equal((surface.state.intel as Record<string, unknown>).exploredPct, 100);
+  assert.equal((surface.state.intel as Record<string, unknown>).playersAlive, 3);
+  assert.ok(
+    (surface.state.ownBase as { groupStatus?: Record<string, unknown> }).groupStatus?.raiders,
+    'rich groupStatus exposed'
+  );
+  assert.ok(
+    surface.questions.group_raiders_order?.criteria.engage_near_transformer,
+    'transformer EMP opportunity offered'
+  );
+  assert.ok(surface.questions.utility?.criteria.spring_sleeper, 'sleeper ambush trigger offered when enemy nearby');
+  assert.ok(
+    surface.questions.spend.criteria.save.includes('droidbay'),
+    'save option lists unlocked unaffordable unowned targets'
+  );
+  assert.equal(
+    surface.questions.spend.criteria.save.includes('factory'),
+    false,
+    'save does not bait saving for already-owned factory'
+  );
+  assert.ok(surface.questions.spend.criteria.train_droid, 'unit training competes directly in spend');
+  assert.ok(surface.questions.spend.criteria.build_wall, 'placeable wall appears in spend');
+  assert.ok(surface.questions.spend.criteria.build_relay_pylon, 'placeable relay_pylon appears in spend');
+  assert.equal(
+    surface.questions.spend.criteria.build_geotap,
+    undefined,
+    'unplaceable geotap (no in-reach vent) is omitted'
+  );
+  assert.equal(
+    (surface.state.economy as Record<string, unknown>).pendingPower,
+    100,
+    'pendingPower reflects constructing Turbine Plant'
+  );
+  assert.equal((surface.state.ownBase as Record<string, unknown>).combatUnitCount, 1);
+  assert.equal((surface.state.mapReach as Record<string, unknown>).outOfReachGeoVents, 1);
+  assert.ok(surface.questions.utility?.criteria.pack_yard, 'pack_yard is offered when a completed Yard exists');
+});
+
+test('WebMCP broadcasts all timer-based victory countdowns, MCV expansion orders, and lost-Yard guard', async () => {
+  const { buildDecisionOptions } = await import('../src/net/webmcp/decisionSurface.js');
+  const { buildVictoryCountdowns } = await import('../src/net/webmcp/strategicContext.js');
+
+  const simWithCountdowns = {
+    time: 400,
+    gameOver: false,
+    teams: [
+      { id: 0, name: 'Alpha', faction: 'ironbloom', allianceTeam: 1, defeated: false },
+      { id: 1, name: 'Beta', faction: 'aurelia', allianceTeam: 2, defeated: false },
+      { id: 2, name: 'Gamma', faction: 'chitin', allianceTeam: 3, defeated: false },
+    ],
+    isAllyTeam: (a: number, b: number) => a === b,
+    isEnemyTeam: (a: number, b: number) => a !== b,
+    buildings: [
+      { id: 10, type: 'yard', team: 0, x: 80, z: 80, hp: 2000 },
+      { id: 201, type: 'wonder', team: 1, x: 420, z: 410, hp: 5000, wonderStage: 3 },
+      { id: 301, type: 'yard', team: 2, x: 440, z: 90, hp: 2500 },
+    ],
+    strategy: {
+      wonderVictory: { active: true, team: 1, alliance: 2, buildingId: 201, timeLeft: 142.4, duration: 240 },
+    },
+    relics: {
+      ascendance: { active: true, team: 2, alliance: 3, timeLeft: 215.0, duration: 300, totalCores: 5 },
+      relics: [
+        { id: 1, socketBuildingId: 301, socketTeam: 2, x: 440, z: 90, exposed: true },
+        { id: 2, socketBuildingId: 301, socketTeam: 2, x: 440, z: 90, exposed: true },
+      ],
+    },
+    worldMechanics: {
+      sacredVictory: { active: true, team: 1, alliance: 2, timeLeft: 310.5, duration: 360 },
+      sacredSites: [{ id: 1, owner: 1, x: 256, z: 256 }],
+    },
+  } as unknown as WebMcpSimLike;
+
+  const countdowns = buildVictoryCountdowns(simWithCountdowns, 0, null);
+  assert.equal(countdowns.length, 3, 'all 3 active countdowns broadcast');
+  assert.equal(countdowns[0].kind, 'wonder_ascendance', 'sorted by most imminent timeLeftSec first');
+  assert.equal(countdowns[0].relation, 'enemy');
+  assert.deepEqual(countdowns[0].targetPos, { x: 420, z: 410 });
+  assert.equal(countdowns[1].kind, 'relic_ascendance');
+  assert.deepEqual(countdowns[1].targetPos, { x: 440, z: 90 });
+  assert.equal(countdowns[2].kind, 'sacred_resonators');
+  assert.deepEqual(countdowns[2].targetPos, { x: 256, z: 256 });
+
+  const ownPerspective = buildVictoryCountdowns(simWithCountdowns, 1, null);
+  const ownWonder = ownPerspective.find((c) => c.kind === 'wonder_ascendance');
+  assert.equal(ownWonder?.relation, 'own');
+
+  // Decision surface exposes victoryCountdowns + contest orders + dedicated mcv_order
+  const surface = buildDecisionOptions({
+    sim: simWithCountdowns,
+    unitGroups: {},
+    snapshot: {
+      localTeam: 0,
+      match: { tick: 2000, timeSec: 400, faction: 'ironbloom' },
+      economy: {
+        credits: 1200,
+        alloy: 200,
+        powerProduced: 200,
+        powerConsumed: 100,
+        popUsed: 4,
+        popCap: 32,
+        queueLengths: {},
+      },
+      mapSummary: { sizeWorld: 512, ownBase: { x: 80, z: 80 } },
+      ownBuildings: [{ id: 10, type: 'yard', x: 80, z: 80, hp: 2000, maxHp: 2000, constructing: false }],
+      ownUnits: [
+        { id: 51, type: 'tank', x: 100, z: 100, hp: 400, maxHp: 400 },
+        { id: 52, type: 'mcv', x: 90, z: 90, hp: 1000, maxHp: 1000 },
+      ],
+      visibleEnemies: { units: [], buildings: [] },
+      objectives: {
+        scrapFields: [{ id: 1, x: 260, z: 260 }],
+      },
+    },
+    techOptions: { buildings: [], units: [], research: [] },
+  });
+
+  assert.ok(Array.isArray(surface.state.victoryCountdowns) && surface.state.victoryCountdowns.length === 3);
+  assert.ok(
+    surface.questions.unassigned_units_order?.criteria.contest_wonder_ascendance,
+    'contest_wonder_ascendance order offered'
+  );
+  assert.deepEqual(surface.actions.unassigned_units_order?.contest_wonder_ascendance.args, {
+    unitIds: [51],
+    order: 'attackMove',
+    x: 420,
+    z: 410,
+  });
+  assert.ok(
+    surface.questions.unassigned_units_order?.criteria.contest_relic_ascendance,
+    'contest_relic_ascendance order offered'
+  );
+  assert.ok(
+    surface.questions.unassigned_units_order?.criteria.contest_sacred_resonators,
+    'contest_sacred_resonators order offered'
+  );
+  assert.ok(surface.questions.mcv_order?.criteria.deploy_mcv, 'mcv_order offers deploy_mcv');
+  assert.ok(
+    surface.questions.mcv_order?.criteria.move_mcv_scrap_expansion,
+    'mcv_order offers driving to distant scrap expansion'
+  );
+  assert.ok(surface.questions.mcv_order?.criteria.move_mcv_se, 'mcv_order offers driving to expansion sector');
+
+  // Rival standings report exposed socketedCores & Stage-3 Wonder without leaking hidden buildings
+  const rivals = (
+    surface.state.intel as { rivals: Array<{ team: number; socketedCores: number; wonderStage: number }> }
+  ).rivals;
+  assert.equal(rivals.find((r) => r.team === 2)?.socketedCores, 2);
+  assert.equal(rivals.find((r) => r.team === 1)?.wonderStage, 3);
+
+  // Lost-Yard guard: when no Yard and no MCV remain, hide impossible save_for:<building> plans
+  const lostYardSurface = buildDecisionOptions({
+    sim: null,
+    unitGroups: {},
+    activePlan: { focus: 'save_for:droidbay', setAtSec: 398, setAtTick: 1990 },
+    snapshot: {
+      localTeam: 0,
+      match: { tick: 2000, timeSec: 400, faction: 'ironbloom' },
+      economy: {
+        credits: 300,
+        alloy: 0,
+        powerProduced: 100,
+        powerConsumed: 50,
+        popUsed: 0,
+        popCap: 0,
+        queueLengths: {},
+      },
+      mapSummary: { sizeWorld: 512, ownBase: { x: 80, z: 80 } },
+      ownBuildings: [{ id: 11, type: 'factory', x: 96, z: 80, hp: 1200, maxHp: 1200, constructing: false }],
+      ownUnits: [],
+      visibleEnemies: { units: [], buildings: [] },
+      objectives: {},
+    },
+    techOptions: {
+      buildings: [{ id: 'droidbay', cost: 900, alloyCost: 0, prereqsMet: true, canQueue: false }],
+      units: [{ id: 'mcv', cost: 1600, alloyCost: 200, role: 'builder', prereqsMet: true, canQueue: false }],
+      research: [],
+    },
+  });
+
+  assert.ok(lostYardSurface.questions.plan, 'invalidated save_for:droidbay plan immediately re-opens questions.plan');
+  assert.equal(
+    lostYardSurface.questions.plan?.criteria.plan_droidbay,
+    undefined,
+    'impossible building save_for is hidden without Yard/MCV'
+  );
+  assert.equal(
+    lostYardSurface.questions.utility?.criteria.pack_yard,
+    undefined,
+    'pack_yard hidden when no Yard exists'
+  );
 });

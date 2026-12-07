@@ -23,7 +23,16 @@ import type {
   WebMcpSessionStatus,
 } from '../webmcp.js';
 import { isOptimisticQueueEntry } from '../../game/sim/netSnapshotApply.js';
+import { LAUNCHPAD_CONFIG, UNITS } from '../../game/config.js';
 import { MAP_SIZE, TILE_SIZE } from '../../engine/math.js';
+import { buildVictoryCountdowns } from './strategicContext.js';
+import {
+  getRememberedBridge,
+  getRememberedChoke,
+  getRememberedCryoLeak,
+  getRememberedGeoVent,
+  getRememberedTransformer,
+} from '../../game/fogMemory.js';
 import { buildThreatSummary, type EnemyGhostEntry, type RecentLossSummary } from './deltaTracker.js';
 
 /** Caps that keep one snapshot small; `truncated` says when a list was cut. */
@@ -34,7 +43,7 @@ export const TACTICAL_SNAPSHOT_CAPS = Object.freeze({
   enemyBuildings: 20,
 });
 
-interface CommandOutcomeLike {
+export interface WebMcpCommandOutcome {
   ok: boolean;
   error?: string;
   remote?: boolean;
@@ -46,12 +55,21 @@ interface CommandOutcomeLike {
   need?: number;
 }
 
-export interface TacticalToolContext {
+export interface WebMcpCommandRunnerContext {
   wrapTool: <TInput extends Record<string, unknown>>(
     def: Omit<WebMcpToolDefinitionLike, 'execute'>,
     handler: (input: TInput) => unknown | Promise<unknown>
   ) => WebMcpToolDefinitionLike;
   requireActiveSim: () => { sim: WebMcpSimLike; localTeam: number };
+  runCommand: (
+    cmd: string,
+    payload: Record<string, unknown>,
+    summary: string,
+    opts?: { requestId?: string }
+  ) => Promise<WebMcpCommandOutcome>;
+}
+
+export interface TacticalToolContext extends WebMcpCommandRunnerContext {
   buildSnapshot: (sim: WebMcpSimLike, localTeam: number) => VisibleSnapshot | null;
   collectAlerts: (
     sim: WebMcpSimLike,
@@ -88,12 +106,6 @@ export interface TacticalToolContext {
   getNomadic?: (sim: WebMcpSimLike, localTeam: number) => NomadicWebMcpSummary | null;
   getMonolithSiege?: (sim: WebMcpSimLike, localTeam: number) => MonolithSiegeWebMcpSummary | null;
   getGauntlet?: (sim: WebMcpSimLike, localTeam: number) => GauntletWebMcpSummary | null;
-  runCommand: (
-    cmd: string,
-    payload: Record<string, unknown>,
-    summary: string,
-    opts?: { requestId?: string }
-  ) => Promise<CommandOutcomeLike>;
 }
 
 /** Black-market price in credits per 100 Alloy (the guest copy can lag the host by one snapshot). */
@@ -157,8 +169,43 @@ function compactOwnBuilding(b: VisibleBuildingSummary): Record<string, unknown> 
     out.yardTier = b.yardTier;
     if (b.upgradingTier && b.upgradingTier > 0) out.upgradingTier = b.upgradingTier;
   }
+  if (b.type === 'launchpad') {
+    out.rocketStage = b.rocketStage || 'empty';
+    if (typeof b.rocketProgress === 'number' && b.rocketProgress > 0) out.rocketProgress = b.rocketProgress;
+  }
+  if (b.type === 'wonder' && typeof b.wonderStage === 'number') {
+    out.wonderStage = b.wonderStage;
+  }
+  if (b.lockedDown) out.lockedDown = true;
   if (b.rallyPoint) out.rallyPoint = b.rallyPoint;
   return out;
+}
+
+const TURRET_TYPES = new Set(['turret', 'sam', 'aa_turret', 'hive', 'emptower', 'obelisk', 'wallturret']);
+
+function summarizeForceComposition(
+  unitList: ReadonlyArray<{ type: string }>,
+  buildingList: ReadonlyArray<{ type: string }>
+): { infantry: number; armor: number; air: number; specialist: number; economic: number; turrets: number } {
+  let infantry = 0;
+  let armor = 0;
+  let air = 0;
+  let specialist = 0;
+  let economic = 0;
+  for (let i = 0; i < unitList.length; i++) {
+    const t = unitList[i].type;
+    const def = UNITS[t] as { category?: string; flying?: boolean; air?: boolean } | undefined;
+    if (t === 'harvester' || t === 'salvager' || t === 'mcv') economic++;
+    else if (def?.flying || def?.air || def?.category === 'air' || t === 'gunship') air++;
+    else if (t === 'engineer' || t === 'towrig' || t === 'empwalker') specialist++;
+    else if (def?.category === 'vehicle' || t === 'tank' || t === 'siege' || t === 'railgun' || t === 'flamer') armor++;
+    else infantry++;
+  }
+  let turrets = 0;
+  for (let i = 0; i < buildingList.length; i++) {
+    if (TURRET_TYPES.has(buildingList[i].type)) turrets++;
+  }
+  return { infantry, armor, air, specialist, economic, turrets };
 }
 
 export function groupSocketedVaults(
@@ -228,6 +275,164 @@ export function resolveSpecialGameModeSummaries(
       ...(monolithSiege ? { monolithSiege } : {}),
       ...(gauntlet ? { gauntlet } : {}),
     },
+  };
+}
+
+function isPointExploredForTeam(sim: WebMcpSimLike, localTeam: number, wx: number, wz: number): boolean {
+  const fog =
+    (typeof sim.getTeamFog === 'function' ? sim.getTeamFog(localTeam) : null) ||
+    (Array.isArray(sim.teamFogs) ? sim.teamFogs[localTeam] : null) ||
+    sim.fog ||
+    null;
+  if (!fog) return true;
+  if (typeof fog.isWorldExplored === 'function') return Boolean(fog.isWorldExplored(wx, wz));
+  if (typeof fog.isExplored === 'function') {
+    return Boolean(fog.isExplored(Math.floor(wx / TILE_SIZE), Math.floor(wz / TILE_SIZE)));
+  }
+  return true;
+}
+
+function buildTacticalMapFeatures(sim: WebMcpSimLike, localTeam: number) {
+  const map = sim.map;
+  const hz = (sim as { hazards?: Record<string, unknown> }).hazards || {};
+  const fog =
+    (typeof sim.getTeamFog === 'function' ? sim.getTeamFog(localTeam) : null) ||
+    (Array.isArray(sim.teamFogs) ? sim.teamFogs[localTeam] : null) ||
+    sim.fog ||
+    null;
+  const resolveCoords = (rec: Record<string, unknown>) => {
+    const x = typeof rec.x === 'number' ? rec.x : typeof rec.tx === 'number' ? (rec.tx + 0.5) * TILE_SIZE : NaN;
+    const z = typeof rec.z === 'number' ? rec.z : typeof rec.tz === 'number' ? (rec.tz + 0.5) * TILE_SIZE : NaN;
+    return Number.isFinite(x) && Number.isFinite(z) ? { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10 } : null;
+  };
+
+  const geoRaw = (hz.geoVents ?? map?.geoVents) as Array<Record<string, unknown>> | undefined;
+  const untappedGeoVents: Array<{ id: unknown; x: number; z: number }> = [];
+  for (const v of Array.isArray(geoRaw) ? geoRaw : []) {
+    if (!v) continue;
+    const pt = resolveCoords(v);
+    if (!pt || !isPointExploredForTeam(sim, localTeam, pt.x, pt.z)) continue;
+    const mem = getRememberedGeoVent(
+      sim,
+      v as Parameters<typeof getRememberedGeoVent>[1],
+      localTeam,
+      !fog,
+      fog ?? undefined
+    );
+    if (!mem.suppressed) untappedGeoVents.push({ id: v.id ?? untappedGeoVents.length, x: pt.x, z: pt.z });
+    if (untappedGeoVents.length >= 8) break;
+  }
+
+  const parksRaw = (hz.stealthParks ?? map?.stealthParks) as Array<Record<string, unknown>> | undefined;
+  const stealthParks: Array<{ id: unknown; x: number; z: number }> = [];
+  for (const p of Array.isArray(parksRaw) ? parksRaw : []) {
+    if (!p) continue;
+    const pt = resolveCoords(p);
+    if (!pt || !isPointExploredForTeam(sim, localTeam, pt.x, pt.z)) continue;
+    stealthParks.push({ id: p.id ?? stealthParks.length, x: pt.x, z: pt.z });
+    if (stealthParks.length >= 8) break;
+  }
+
+  const transRaw = (hz.transformers ?? hz.streetTransformers ?? map?.streetTransformers) as
+    | Array<Record<string, unknown>>
+    | undefined;
+  const activeTransformers: Array<{ id: unknown; x: number; z: number }> = [];
+  for (const t of Array.isArray(transRaw) ? transRaw : []) {
+    if (!t) continue;
+    const pt = resolveCoords(t);
+    if (!pt || !isPointExploredForTeam(sim, localTeam, pt.x, pt.z)) continue;
+    const mem = getRememberedTransformer(
+      sim,
+      t as Parameters<typeof getRememberedTransformer>[1],
+      localTeam,
+      !fog,
+      fog ?? undefined
+    );
+    if (!mem.destroyed) activeTransformers.push({ id: t.id ?? activeTransformers.length, x: pt.x, z: pt.z });
+    if (activeTransformers.length >= 8) break;
+  }
+
+  const cryoRaw = (hz.cryoLeaks ?? map?.cryoLeaks) as Array<Record<string, unknown>> | undefined;
+  const activeCryoLeaks: Array<{ id: unknown; x: number; z: number }> = [];
+  for (const c of Array.isArray(cryoRaw) ? cryoRaw : []) {
+    if (!c) continue;
+    const pt = resolveCoords(c);
+    if (!pt || !isPointExploredForTeam(sim, localTeam, pt.x, pt.z)) continue;
+    const mem = getRememberedCryoLeak(
+      sim,
+      c as Parameters<typeof getRememberedCryoLeak>[1],
+      localTeam,
+      !fog,
+      fog ?? undefined
+    );
+    if (!mem.sealed) activeCryoLeaks.push({ id: c.id ?? activeCryoLeaks.length, x: pt.x, z: pt.z });
+    if (activeCryoLeaks.length >= 8) break;
+  }
+
+  const wm = (
+    sim as {
+      worldMechanics?: { bridges?: Array<Record<string, unknown>>; collapsibleChokes?: Array<Record<string, unknown>> };
+    }
+  ).worldMechanics;
+  const bridges: Array<{ id: unknown; targetId: string; state: string; x: number; z: number }> = [];
+  for (const br of Array.isArray(wm?.bridges) ? wm.bridges : []) {
+    if (!br) continue;
+    const pt = resolveCoords(br);
+    if (!pt || !isPointExploredForTeam(sim, localTeam, pt.x, pt.z)) continue;
+    const mem = getRememberedBridge(
+      sim,
+      br as Parameters<typeof getRememberedBridge>[1],
+      localTeam,
+      !fog,
+      fog ?? undefined
+    );
+    bridges.push({
+      id: br.id,
+      targetId: `bridge:${String(br.id)}`,
+      state: String(mem.state || br.state || 'intact'),
+      x: pt.x,
+      z: pt.z,
+    });
+    if (bridges.length >= 8) break;
+  }
+
+  const chokes: Array<{ id: unknown; targetId: string; state: string; x: number; z: number }> = [];
+  for (const ch of Array.isArray(wm?.collapsibleChokes) ? wm.collapsibleChokes : []) {
+    if (!ch) continue;
+    const pt = resolveCoords(ch);
+    if (!pt || !isPointExploredForTeam(sim, localTeam, pt.x, pt.z)) continue;
+    const mem = getRememberedChoke(
+      sim,
+      ch as Parameters<typeof getRememberedChoke>[1],
+      localTeam,
+      !fog,
+      fog ?? undefined
+    );
+    const state = String(mem.state || ch.state || 'intact');
+    if (state !== 'cleared') {
+      chokes.push({ id: ch.id, targetId: `choke:${String(ch.id)}`, state, x: pt.x, z: pt.z });
+    }
+    if (chokes.length >= 8) break;
+  }
+
+  if (
+    untappedGeoVents.length === 0 &&
+    stealthParks.length === 0 &&
+    activeTransformers.length === 0 &&
+    activeCryoLeaks.length === 0 &&
+    bridges.length === 0 &&
+    chokes.length === 0
+  ) {
+    return null;
+  }
+
+  return {
+    ...(untappedGeoVents.length ? { untappedGeoVents } : {}),
+    ...(stealthParks.length ? { stealthParks } : {}),
+    ...(activeTransformers.length ? { activeTransformers } : {}),
+    ...(activeCryoLeaks.length ? { activeCryoLeaks } : {}),
+    ...(bridges.length ? { bridges } : {}),
+    ...(chokes.length ? { chokes } : {}),
   };
 }
 
@@ -338,10 +543,45 @@ export function buildTacticalSnapshot(
       ? ctx.getDelta({ sinceTick: opts.sinceTick })
       : null;
 
+  const ownLaunchpads = ownBuildings
+    .filter((b) => b.type === 'launchpad' && !b.constructing)
+    .map((b) => ({
+      id: b.id,
+      rocketStage: b.rocketStage || 'empty',
+      rocketProgress: b.rocketProgress ?? 0,
+    }));
+  const teamSat = (
+    sim.orbitalSats as
+      | Array<{ passesRemaining?: number; launchingRockets?: Array<{ satsDeployed?: boolean }> }>
+      | undefined
+  )?.[localTeam];
+  const ridingCount = Array.isArray(teamSat?.launchingRockets)
+    ? teamSat.launchingRockets.filter((r) => r && !r.satsDeployed).length
+    : 0;
+  const passesRemaining = Number(teamSat?.passesRemaining) || 0;
+  const orbital =
+    ownLaunchpads.length > 0 || passesRemaining > 0
+      ? {
+          passesRemaining,
+          orbitFull:
+            passesRemaining + ridingCount * LAUNCHPAD_CONFIG.maxPasses + LAUNCHPAD_CONFIG.maxPasses >
+            LAUNCHPAD_CONFIG.maxOrbitPasses,
+          launchpads: ownLaunchpads,
+        }
+      : null;
+
+  const composition = {
+    own: summarizeForceComposition(own, ownBuildings),
+    visibleEnemies: summarizeForceComposition(enemyUnits, enemyBuildings),
+  };
+  const tacticalMap = buildTacticalMapFeatures(sim, localTeam);
+  const victoryCountdowns = buildVictoryCountdowns(sim, localTeam, { objectives });
+
   return {
     ok: true,
     localTeam,
     ...(compact ? { compact: true } : {}),
+    ...(victoryCountdowns.length > 0 ? { victoryCountdowns } : {}),
     match: {
       mapId: snap.mapId,
       ...(specialMode.isSpecialMode ? { gameMode: sim.gameMode } : {}),
@@ -361,6 +601,9 @@ export function buildTacticalSnapshot(
     ...specialMode.fields,
     mapSummary,
     threatSummary,
+    composition,
+    ...(orbital ? { orbital } : {}),
+    ...(tacticalMap ? { tacticalMap } : {}),
     economy: {
       credits: Math.floor(ts?.credits ?? 0),
       alloy: Math.floor(ts?.alloy ?? 0),
