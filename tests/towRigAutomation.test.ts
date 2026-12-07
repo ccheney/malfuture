@@ -546,3 +546,19 @@ test('a rig that dies or is stunned mid-job frees its wreck for a teammate', () 
     assert.equal(entryOf(sim, rig2)?.targetId, wreck.id, 'a teammate takes the wreck');
   }
 });
+
+test('towTarget only takes a finite numeric target id', () => {
+  const { sim, ref } = setup();
+  const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
+  const wreck = pushWreck(sim, { x: rig.x + 2, z: rig.z });
+  for (const targetId of [{ id: wreck.id, kind: 'wreck' }, String(wreck.id), Number.NaN, null]) {
+    assert.equal(
+      sim.executeNetCommand(0, 'towTarget', { unitIds: [rig.id], targetId, targetKind: 'wreck' }),
+      false,
+      `targetId ${JSON.stringify(targetId)} is refused`
+    );
+  }
+  assert.equal(rig.towingTargetId ?? null, null);
+  assert.ok(sim.executeNetCommand(0, 'towTarget', { unitIds: [rig.id], targetId: wreck.id, targetKind: 'wreck' }));
+  assert.equal(rig.towingTargetId, wreck.id);
+});
