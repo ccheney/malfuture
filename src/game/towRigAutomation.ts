@@ -58,7 +58,6 @@ const ROUTE_STEP = 6;
 /** A new hit this close to a team's hot zone refreshes that zone instead of adding one. */
 const HOT_ZONE_MERGE = 6;
 const MAX_HOT_ZONES_PER_TEAM = 24;
-/** Smallest hp drop between two passes that counts as a hit. */
 /**
  * Share of max hp a rig must lose between passes to count as hit. Gunfire clears it; the slow burn of
  * Vitrix radiation or an acid surge (at most about 7 hp a pass) does not, so a rig parked near a
@@ -264,8 +263,19 @@ function hulkPos(h: TowAutoHulk): { x: number; z: number } {
   return { x: finiteOr(h.x, finiteOr(h.wx, 0)), z: finiteOr(h.z, finiteOr(h.wz, 0)) };
 }
 
+function isFiniteNumber(n: unknown): n is number {
+  return typeof n === 'number' && Number.isFinite(n);
+}
+
+/** True when `row` is an array whose first `count` entries are all finite numbers. */
+function isFiniteRow(row: unknown, count: number): row is number[] {
+  if (!Array.isArray(row) || row.length < count) return false;
+  for (let i = 0; i < count; i++) if (!isFiniteNumber(row[i])) return false;
+  return true;
+}
+
 function isValidId(id: unknown): id is number {
-  return typeof id === 'number' && Number.isFinite(id);
+  return isFiniteNumber(id);
 }
 
 function failMemoryKey(team: number, key: string): string {
@@ -438,10 +448,8 @@ export class TowRigAutomation {
     this.hotZones = [];
     if (!Array.isArray(raw)) return;
     for (let i = 0; i < raw.length; i++) {
-      const row = raw[i] as unknown[];
-      if (!Array.isArray(row) || !isValidId(row[0]) || !isValidId(row[1]) || !isValidId(row[2]) || !isValidId(row[3])) {
-        continue;
-      }
+      const row: unknown = raw[i];
+      if (!isFiniteRow(row, 4)) continue;
       this.hotZones.push({ team: row[0], x: row[1], z: row[2], until: row[3] });
     }
   }
@@ -632,7 +640,12 @@ export class TowRigAutomation {
   /** A plain move home, so the rig does not stop to trade shots on the way. */
   private goHome(rig: TowAutoUnit, entry: TowAutoEntry, view: TeamView, now: number): void {
     const spot = this.homeSpot(rig, view);
-    if (!spot || now - entry.issuedAt < TOW_AUTO_REISSUE_S) return;
+    if (!spot) {
+      // No base left to go to: stop rather than keep the last order, which may be the trip it was hit on.
+      if (!isRigIdle(rig)) this.halt(rig);
+      return;
+    }
+    if (now - entry.issuedAt < TOW_AUTO_REISSUE_S) return;
     const drift = Math.hypot(entry.goalX - spot.x, entry.goalZ - spot.z);
     if (Math.hypot(rig.x - spot.cx, rig.z - spot.cz) <= spot.ring + GUARD_SLACK) {
       // Already home: only cut short a trip back out, such as the job it was hit on.

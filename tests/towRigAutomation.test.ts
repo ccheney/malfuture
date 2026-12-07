@@ -652,6 +652,31 @@ test('a rig hit on its way to a wreck drops the job, marks the spot for the team
   assert.notEqual(entryOf(sim, rig)?.mode, 'retreat', 'the rig goes back to work once it has rested');
 });
 
+test('a rig hit with no base left to go home to stops instead of driving on to the wreck', () => {
+  const { sim, wreck, rig } = fetchUnderway();
+  for (const b of sim.buildings) {
+    if (b.team === 0 && ['refinery', 'smelter', 'yard', 'extractor'].includes(b.type)) b.hp = 0;
+  }
+  sim._cleanupDead();
+  // A power plant keeps the team in the game; it is no anchor and takes no drop-offs.
+  must(placeNearSpawn(sim, 0, 'power'), 'power plant placed');
+  sim._checkVictory();
+  assert.equal(sim.gameOver, false, 'the team is still in the game');
+  assert.ok(
+    !sim.buildings.some(
+      (b) => b.team === 0 && b.hp > 0 && ['refinery', 'smelter', 'yard', 'extractor'].includes(b.type)
+    )
+  );
+  sim.damageUnit(rig, 60, null);
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.mode, 'retreat', 'the rig retreats');
+  const before = Math.hypot(wreck.x - rig.x, wreck.z - rig.z);
+  run(sim, 2);
+  const goal = rig.moveGoal;
+  assert.ok(!goal || Math.hypot(goal.x - wreck.x, goal.z - wreck.z) > 4, 'the rig no longer has orders to the wreck');
+  assert.ok(Math.hypot(wreck.x - rig.x, wreck.z - rig.z) >= before - 1, 'the rig does not close on the wreck');
+});
+
 test('a rig ambushed by a real enemy gun gets away and does not stop to trade shots', () => {
   const { sim, wreck, rig } = fetchUnderway();
   run(sim, 4);
