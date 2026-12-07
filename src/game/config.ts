@@ -1959,6 +1959,19 @@ export const MAP_CATALOG: MapMeta[] = [
   ...EXPANSION_MAPS,
   ...WAVE2_MAPS,
 
+  // ---- SOLARPUNK SKIRMISH MAP ----
+  {
+    id: 'helios_commons',
+    name: 'Helios Commons',
+    players: 4,
+    supportedPlayers: [2, 3, 4, 5, 6],
+    theme: 'solarpunk',
+    tag: 'Solarpunk 2–6P',
+    subtitle: 'Sunlit biophilic garden terraces, turquoise canals, and vertical forests around a central conservatory',
+    desc: 'Radially terraced Solarpunk eco-city built from scratch for balanced 2P, 3P, 4P, 5P, and 6P skirmishes.',
+    layout: 'radial_terrace',
+  },
+
   // ---- CUSTOM PROCEDURAL MODE ----
   {
     id: 'procedural',
@@ -1976,6 +1989,24 @@ export const MAP_CATALOG: MapMeta[] = [
 export const MAPS: Record<string, MapMeta> = Object.fromEntries(
   [...MAP_CATALOG, ...SURVIVAL_MAPS, ...NOMAD_MAPS, ...SIEGE_MAPS, ...GAUNTLET_MAPS].map((m) => [m.id, m])
 );
+
+/**
+ * Returns the selectable player counts for a multi-player-count preset map
+ * (Nomad/Siege multi-count maps and non-expansion skirmish maps with `supportedPlayers`
+ * such as `helios_commons`), or `null` for fixed-count, expansion, survival, gauntlet, or procedural maps.
+ */
+export function getSelectableMapPlayerCounts(mapOrId: MapMeta | string | null | undefined): readonly number[] | null {
+  const meta = typeof mapOrId === 'string' ? MAPS[mapOrId] : mapOrId;
+  if (!meta || meta.id === 'procedural') return null;
+  if (SURVIVAL_MAP_BY_ID[meta.id] || GAUNTLET_MAP_BY_ID[meta.id]) return null;
+  if (SIEGE_MAP_BY_ID[meta.id] || NOMAD_MAP_BY_ID[meta.id]) {
+    return Array.isArray(meta.supportedPlayers) && meta.supportedPlayers.length > 1 ? meta.supportedPlayers : null;
+  }
+  if (!meta.expansion && Array.isArray(meta.supportedPlayers) && meta.supportedPlayers.length > 1) {
+    return meta.supportedPlayers;
+  }
+  return null;
+}
 
 /**
  * Returns the map catalog entries compatible with a game mode.
