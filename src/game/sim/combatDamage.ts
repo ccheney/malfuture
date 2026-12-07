@@ -14,6 +14,7 @@ import type {
   WeaponLike,
 } from '../simulation.js';
 import { coverFieldMultiplierAfterWall, getCoverDamageMultiplier } from './combat.js';
+import { combatCueTeam } from './combatCues.js';
 import {
   applyRadiusFalloff,
   ensureUnitSpatialGrid,
@@ -203,7 +204,7 @@ export const combatDamageMethods = {
       }
     }
     this._damageNearbyProps(wx, wz, radius + 0.6, splashDmg * 0.9, attacker);
-    this._damageGroundTrafficInRadius(wx, wz, radius + 1.0, splashDmg);
+    this._damageGroundTrafficInRadius(wx, wz, radius + 1.0, splashDmg, attackerTeam);
     this.caches?.damageNeutralEntitiesInRadius?.(wx, wz, radius, splashDmg, attacker);
     if (this.worldMechanics) {
       for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {
@@ -478,12 +479,21 @@ export const combatDamageMethods = {
           });
         }
       }
-      this.pushAudioEvent('explosion', { x: unit.x, z: unit.z, radius: fxRadius, big });
+      this.pushAudioEvent('explosion', {
+        x: unit.x,
+        z: unit.z,
+        radius: fxRadius,
+        big,
+        team: combatCueTeam(attacker),
+        victimTeam: unit.team,
+      });
       this._emitAudioEvent({
         kind: 'explosion',
         blastKind: blastProfile,
         size: big ? 'large' : isVehicle ? 'medium' : 'small',
         faction: this._getTeamFactionId(unit.team),
+        team: combatCueTeam(attacker),
+        victimTeam: unit.team,
         wx: unit.x,
         wz: unit.z,
       });
@@ -581,12 +591,21 @@ export const combatDamageMethods = {
       life: 0.95,
       maxLife: 0.95,
     });
-    this.pushAudioEvent('explosion', { x: building.x, z: building.z, radius: expRadius, big: true });
+    this.pushAudioEvent('explosion', {
+      x: building.x,
+      z: building.z,
+      radius: expRadius,
+      big: true,
+      team: combatCueTeam(attacker),
+      victimTeam: building.team,
+    });
     this._emitAudioEvent({
       kind: 'explosion',
       blastKind: blastProfile,
       size: 'large',
       faction: this._getTeamFactionId(building.team),
+      team: combatCueTeam(attacker),
+      victimTeam: building.team,
       wx: building.x,
       wz: building.z,
     });
