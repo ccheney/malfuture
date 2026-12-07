@@ -15,6 +15,7 @@
  */
 
 import { clamp } from './math.js';
+import { isSolarpunkMap } from '../assets/palette.js';
 import {
   allocateAtlasTextureStorage,
   createAtlasCanvas,
@@ -105,6 +106,8 @@ export interface SignageState {
   /** Match ad slogan and shop name from the Prompt API batch or its authored fallback (#102). */
   adSlogan?: string;
   shopName?: string;
+  /** True when rendering Art Nouveau enamel signage on a Solarpunk map (e.g. helios_commons). */
+  solarpunk?: boolean;
 }
 
 export interface SignagePosterMeta {
@@ -174,6 +177,37 @@ export const SIGNAGE_POSTERS: readonly SignagePosterMeta[] = [
   },
 ];
 
+export const SOLARPUNK_SIGNAGE_POSTERS: readonly SignagePosterMeta[] = [
+  {
+    id: 'sp_harvest_coop',
+    url: './assets/posters/solarpunk/poster_sp_harvest_coop.png',
+    slotId: 'wide_faction',
+    slotIndex: 2,
+    subject: 'Sunwell Harvest Cooperative botanical civic poster',
+  },
+  {
+    id: 'sp_solar_grid',
+    url: './assets/posters/solarpunk/poster_sp_solar_grid.png',
+    slotId: 'sq_monument',
+    slotIndex: 8,
+    subject: 'Helios Solar Grid telemetry and micro-grid civic emblem',
+  },
+  {
+    id: 'sp_water_commons',
+    url: './assets/posters/solarpunk/poster_sp_water_commons.png',
+    slotId: 'wide_harbor',
+    slotIndex: 17,
+    subject: 'Aqueduct Water Guild daylighted freshwater commons poster',
+  },
+  {
+    id: 'sp_transit_ring',
+    url: './assets/posters/solarpunk/poster_sp_transit_ring.png',
+    slotId: 'wide_highway',
+    slotIndex: 16,
+    subject: 'Garden Ringline Art Nouveau civic transit map',
+  },
+];
+
 export interface SignageTileDescriptor {
   kicker: string;
   title: string;
@@ -188,6 +222,8 @@ export interface SignageTileDescriptor {
   svgValues?: number[];
   svgAlert?: boolean;
   animBucket?: number;
+  solarpunk?: boolean;
+  enamelTone?: 'parchment' | 'teal';
 }
 
 interface SignageTileRefs {
@@ -650,6 +686,7 @@ export function extractSignageStateFromSim(
     // own brownout is the LOW PWR state, read from its power summary above.
     disasterWarningSec: null,
     zonePowerLost: false,
+    solarpunk: isSolarpunkMap(sim?.map),
   };
 }
 
@@ -807,6 +844,50 @@ function injectAtlasStylesOnce(): void {
     #world-signage-atlas .sg-marquee .sg-title {
       font-size: 32px;
       white-space: nowrap;
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk {
+      border: 4px solid var(--sg-border, #c99c4a);
+      box-shadow: inset 0 0 0 3px rgba(201, 156, 74, 0.35);
+      background: linear-gradient(155deg, #f7eed9 0%, #efe0be 100%);
+      color: #173a3a;
+      font-family: Georgia, 'Times New Roman', serif;
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk.sg-enamel-teal {
+      background: linear-gradient(155deg, #1d4a49 0%, #133131 100%);
+      color: #f4e8ce;
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk::after {
+      display: none;
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk > .sg-poster {
+      opacity: 0.48;
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk.has-poster::before {
+      background: linear-gradient(135deg, rgba(244, 232, 206, 0.72), rgba(244, 232, 206, 0.42));
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk.sg-enamel-teal.has-poster::before {
+      background: linear-gradient(135deg, rgba(23, 58, 58, 0.74), rgba(23, 58, 58, 0.42));
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk .sg-title {
+      text-shadow: none;
+      letter-spacing: 0.04em;
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk .sg-kicker {
+      color: var(--sg-accent, #8c6d46);
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk.sg-enamel-teal .sg-kicker {
+      color: var(--sg-accent, #efc56a);
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk .sg-sub {
+      color: #2f5954;
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk.sg-enamel-teal .sg-sub {
+      color: #d6cbb0;
+    }
+    #world-signage-atlas .sg-tile.sg-solarpunk.is-alert {
+      border-color: #c96444;
+      background: linear-gradient(155deg, #54231c 0%, #311410 100%);
+      color: #f8ecd2;
     }
     @keyframes sg-neon-flicker {
       0%, 92%, 100% {
@@ -1290,7 +1371,8 @@ export class HtmlSignageAtlas {
       Math.ceil(prev.disasterWarningSec ?? -1) !== Math.ceil(next.disasterWarningSec ?? -1) ||
       Boolean(prev.zonePowerLost) !== Boolean(next.zonePowerLost) ||
       (prev.adSlogan ?? '') !== (next.adSlogan ?? '') ||
-      (prev.shopName ?? '') !== (next.shopName ?? '')
+      (prev.shopName ?? '') !== (next.shopName ?? '') ||
+      Boolean(prev.solarpunk) !== Boolean(next.solarpunk)
     ) {
       return true;
     }
@@ -1326,6 +1408,18 @@ export class HtmlSignageAtlas {
       this._dirty = true;
     }
     this.enabled = next;
+  }
+
+  /**
+   * Switch live signage skin between `'cyberpunk'` (default) and `'solarpunk'` (Art Nouveau enamel).
+   */
+  setTheme(theme: 'cyberpunk' | 'solarpunk'): void {
+    const isSp = theme === 'solarpunk';
+    if (Boolean(this._state.solarpunk) !== isSp) {
+      this._state = { ...this._state, solarpunk: isSp };
+      this.slotSignatures.fill('');
+      this._dirty = true;
+    }
   }
 
   /**
@@ -1510,10 +1604,407 @@ export class HtmlSignageAtlas {
     const posterReady = posterImg && posterImg.complete && posterImg.naturalWidth > 0 ? 1 : 0;
     const posterPart = d.posterUrl ? `|p:${d.posterUrl}:${posterReady}` : '';
     const animPart = d.animBucket !== undefined ? `|a:${d.animBucket}` : '';
-    return `${slotIdx}|${d.kicker}|${d.title}|${d.sub}|${d.border}|${d.accent}|${d.alert ? 1 : 0}|${d.ion ? 1 : 0}${svgPart}${posterPart}${animPart}`;
+    const spPart = d.solarpunk ? `|sp:${d.enamelTone ?? 'parchment'}` : '';
+    return `${slotIdx}|${d.kicker}|${d.title}|${d.sub}|${d.border}|${d.accent}|${d.alert ? 1 : 0}|${d.ion ? 1 : 0}${svgPart}${posterPart}${animPart}${spPart}`;
+  }
+
+  private _buildSolarpunkTileDescriptors(st: SignageState): SignageTileDescriptor[] {
+    const reentry = (st.disasterReentry || 0) > 0.15;
+    const ion = (st.ionStorm || 0) > 0.15;
+    const brand = FACTION_SIGNAGE_BRANDS[st.dominantFaction] || FACTION_SIGNAGE_BRANDS.ironbloom;
+    const rateStr = (st.marketRate ?? 1.0).toFixed(2);
+    const trendArrow = (st.marketTrend ?? 0) >= 0 ? '▲' : '▼';
+    const ecoHist = st.economyHistory && st.economyHistory.length >= 2 ? st.economyHistory : this._economyHistory;
+    const prod = Math.max(0, st.localPowerProduced ?? 40);
+    const cons = Math.max(0, st.localPowerConsumed ?? 0);
+    const pwrRatio = cons > 0 ? clamp(prod / Math.max(1, cons * 1.4), 0, 1) : 1.0;
+    const lowPwr = Boolean(st.localLowPower || cons > prod);
+    const swRatio = clamp(st.localSuperweaponCharge ?? 0, 0, 1);
+    const swPct = Math.round(swRatio * 100);
+    const swReady = Boolean(st.localSuperweaponReady || swRatio >= 0.995);
+    const edictLabel = st.activeEdict ? st.activeEdict.replace(/_/g, ' ').toUpperCase() : 'SOLAR HARMONY';
+
+    const brass = '#c99c4a';
+    const warmGold = '#efc56a';
+    const aqua = '#48bfb4';
+    const deepTeal = '#173a3a';
+    const terracotta = '#b87654';
+
+    const pHarvest = './assets/posters/solarpunk/poster_sp_harvest_coop.png';
+    const pSolar = './assets/posters/solarpunk/poster_sp_solar_grid.png';
+    const pWater = './assets/posters/solarpunk/poster_sp_water_commons.png';
+    const pTransit = './assets/posters/solarpunk/poster_sp_transit_ring.png';
+
+    const newsLine = sanitizeSignageLine(
+      st.newsHeadline || `HELIOS CHRONICLE · SOLAR OUTPUT NOMINAL · EXCHANGE ${rateStr} VTX/ALY`,
+      78
+    );
+
+    const teamSummaries = st.teamSummaries || [];
+    const callsigns = st.playerCallsigns || this._persistedCallsigns;
+    const hqDescriptors: SignageTileDescriptor[] = [];
+    for (let tid = 0; tid < 6; tid++) {
+      const ts = teamSummaries[tid];
+      const tFaction = ts?.faction || (tid === 1 ? 'glassbone' : tid === 2 ? 'chitin' : 'ironbloom');
+      const tBrand = FACTION_SIGNAGE_BRANDS[tFaction] || FACTION_SIGNAGE_BRANDS.ironbloom;
+      const callsign = sanitizeCallsignForSignage(ts?.callsign || callsigns[tid] || `P${tid + 1}`);
+      const tier = ts?.yardTier ?? 1;
+      const hpPct = ts ? Math.round(ts.yardHpRatio * 100) : 100;
+      const edictSub = ts?.activeEdict ? ` · ${ts.activeEdict.replace(/_/g, ' ').toUpperCase()}` : '';
+      hqDescriptors.push({
+        kicker: `WARD ${tid + 1} · ${tBrand.name} · T${tier}`,
+        title: callsign,
+        sub: `HALL INTEGRITY ${hpPct}%${edictSub}`,
+        border: hpPct < 40 ? '#c96444' : brass,
+        accent: warmGold,
+        alert: hpPct < 35 || reentry,
+        ion,
+        solarpunk: true,
+        enamelTone: 'teal',
+      });
+    }
+
+    const descriptors: SignageTileDescriptor[] = [
+      // 0..3: Wide
+      {
+        kicker: 'HELIOS SOLAR GRID · LIVE',
+        title: reentry ? 'SHELTER ADVISORY' : `HELIOS SOLAR GRID`,
+        sub: reentry ? 'SEEK CONSERVATORY COVER' : `COMMONS EXCHANGE ${rateStr} ${trendArrow}`,
+        border: brass,
+        accent: deepTeal,
+        alert: reentry,
+        ion,
+        svgKind: 'sparkline',
+        svgValues: ecoHist,
+        posterUrl: pSolar,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+      {
+        kicker: 'SUNWELL COOPERATIVE',
+        title: st.bounty ? `REWARD ${st.bounty.reward} VTX` : 'SUNWELL HARVEST CO-OP',
+        sub: st.bounty ? `BOUNTY · ${String(st.bounty.targetFaction).toUpperCase()}` : 'SEASONAL PRODUCE & SEED SHARE',
+        border: brass,
+        accent: warmGold,
+        alert: reentry,
+        ion,
+        posterUrl: pHarvest,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+      {
+        kicker: 'BOTANICAL COMMONS',
+        title: 'SUNWELL HARVEST CO-OP',
+        sub: `${brand.name} · TERRACED ORCHARDS`,
+        border: brass,
+        accent: terracotta,
+        alert: false,
+        ion,
+        posterUrl: pHarvest,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+      {
+        kicker: 'HYDROLOGY GUILD',
+        title: 'AQUEDUCT FLOW OPTIMAL',
+        sub: 'CRYSTAL CANALS & BIOSWALE WEIRS',
+        border: brass,
+        accent: aqua,
+        alert: false,
+        ion,
+        posterUrl: pWater,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+
+      // 4..7: Tall
+      {
+        kicker: 'HELIOS',
+        title: 'SUNWELL',
+        sub: 'GARDEN WARD',
+        border: brass,
+        accent: deepTeal,
+        alert: reentry,
+        ion,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+      {
+        kicker: 'TERRACE',
+        title: 'CANOPY',
+        sub: 'OPEN COMMONS',
+        border: brass,
+        accent: warmGold,
+        alert: reentry,
+        ion,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+      {
+        kicker: 'MARKET',
+        title: 'ORCHARD',
+        sub: 'HARVEST HALL',
+        border: brass,
+        accent: terracotta,
+        alert: false,
+        ion,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+      {
+        kicker: 'SOLAR',
+        title: 'COMMONS',
+        sub: 'CIVIC ARCH',
+        border: brass,
+        accent: aqua,
+        alert: reentry,
+        ion,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+
+      // 8..11: Square
+      {
+        kicker: 'SOLAR ARCHIVE',
+        title: 'HELIOS',
+        sub: 'CONSERVATORY',
+        border: brass,
+        accent: warmGold,
+        alert: false,
+        ion,
+        posterUrl: pSolar,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+      {
+        kicker: 'MICRO-GRID',
+        title: st.zonePowerLost ? 'GRID OFFLINE' : lowPwr ? 'LOW RESERVE' : 'SOLAR OPTIMAL',
+        sub: st.zonePowerLost ? 'CHECK RELAY PYLON' : `GRID ${prod}/${cons} MW`,
+        border: st.zonePowerLost ? '#c96444' : brass,
+        accent: aqua,
+        alert: Boolean(st.zonePowerLost),
+        ion,
+        svgKind: 'powerbar',
+        svgRatio: st.zonePowerLost ? 0.1 : pwrRatio,
+        svgAlert: Boolean(st.zonePowerLost || lowPwr),
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+      {
+        kicker: 'CANAL WEIR',
+        title: 'FLOW CLEAR',
+        sub: 'AQUEDUCT GUILD',
+        border: brass,
+        accent: deepTeal,
+        alert: false,
+        ion,
+        posterUrl: pWater,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+      {
+        kicker: 'CO-OP MARKET',
+        title: 'HARVEST',
+        sub: 'ARTISAN PAVILION',
+        border: brass,
+        accent: terracotta,
+        alert: false,
+        ion,
+        posterUrl: pHarvest,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+
+      // 12..15: Marquee
+      {
+        kicker: 'CIVIC TRANSIT',
+        title: `GARDEN RINGLINE · NEXT TRAM ${st.trainEtaSec}s`,
+        sub: 'SOLAR SHUTTLE LOOP',
+        border: brass,
+        accent: deepTeal,
+        alert: false,
+        ion,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+      {
+        kicker: 'COOPERATIVE LEDGER',
+        title: `SUNWELL HARVEST CO-OP · VTX ${rateStr} ${trendArrow}`,
+        sub: 'MATERIAL CYCLE',
+        border: brass,
+        accent: warmGold,
+        alert: reentry,
+        ion,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+      {
+        kicker: 'CONSERVATORY PLAZA',
+        title: 'HELIOS SOLAR GRID · ALL TERRACES OPEN',
+        sub: 'SUNWELL SANCTUARY',
+        border: brass,
+        accent: deepTeal,
+        alert: false,
+        ion,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+      {
+        kicker: 'AQUEDUCT TELEMETRY',
+        title: st.zonePowerLost ? 'MICRO-GRID RELAY INTERVENTION' : 'AQUEDUCT FLOW OPTIMAL · PROMENADES CLEAR',
+        sub: 'COMMONS DISPATCH',
+        border: brass,
+        accent: aqua,
+        alert: Boolean(st.zonePowerLost),
+        ion,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+
+      // 16..19: Infrastructure
+      {
+        kicker: 'GARDEN RINGLINE',
+        title: (st.bridgesDestroyed ?? 0) > 0 ? 'BRIDGE REPAIR NEEDED' : 'GARDEN RINGLINE · CLEAR',
+        sub: 'LIMESTONE PROMENADE CORRIDOR',
+        border: brass,
+        accent: deepTeal,
+        alert: (st.bridgesDestroyed ?? 0) > 0,
+        ion,
+        posterUrl: pTransit,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+      {
+        kicker: 'AQUEDUCT WATER GUILD',
+        title: 'AQUEDUCT FLOW OPTIMAL',
+        sub: 'FRESHWATER CANAL LOCKS OPEN',
+        border: brass,
+        accent: aqua,
+        alert: false,
+        ion,
+        posterUrl: pWater,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+      {
+        kicker: 'TERRACE PASSAGE',
+        title: 'SHADED PERGOLA WALK',
+        sub: 'PEDESTRIAN & CONVOY CLEARANCE',
+        border: brass,
+        accent: deepTeal,
+        alert: false,
+        ion,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+      {
+        kicker: 'VALLEY GATEWAY',
+        title: 'HELIOS COMMONS PORTAL',
+        sub: 'WELCOME TO THE SUNWELL BASIN',
+        border: brass,
+        accent: warmGold,
+        alert: reentry,
+        ion,
+        posterUrl: pTransit,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+
+      // 20..22: Player Structure Telemetry
+      {
+        kicker: 'HARVEST EXCHANGE',
+        title: `${st.localCredits ?? 0} VTX · ${st.localAlloy ?? 0} ALY`,
+        sub: `RATE ${rateStr} ${trendArrow}`,
+        border: brass,
+        accent: warmGold,
+        alert: false,
+        ion,
+        svgKind: 'sparkline',
+        svgValues: ecoHist,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+      {
+        kicker: 'SOLAR CATALYST ARRAY',
+        title: st.hasSuperweaponBuilding ? (swReady ? 'ARRAY READY' : `CHARGING ${swPct}%`) : 'ARRAY STANDBY',
+        sub: st.hasSuperweaponBuilding ? (lowPwr ? 'LOW RESERVE HOLD' : 'SOLAR ALIGNMENT') : 'HELIOS FOCUS',
+        border: brass,
+        accent: warmGold,
+        alert: swReady,
+        ion,
+        svgKind: 'ring',
+        svgRatio: st.hasSuperweaponBuilding ? swRatio : 0.15,
+        svgAlert: swReady,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+      {
+        kicker: `HELIOS SOLAR GRID · ${edictLabel}`,
+        title: st.zonePowerLost
+          ? 'GRID OFFLINE'
+          : lowPwr
+            ? `RESERVE LOW ${prod}/${cons} MW`
+            : `SOLAR SURPLUS ${prod}/${cons} MW`,
+        sub: st.zonePowerLost ? 'CHECK RELAY SUBGRID' : 'CLEAN COMMUNITY MICRO-GRID',
+        border: st.zonePowerLost || lowPwr ? '#c96444' : brass,
+        accent: aqua,
+        alert: Boolean(st.zonePowerLost || lowPwr),
+        ion,
+        svgKind: 'powerbar',
+        svgRatio: st.zonePowerLost ? 0.1 : pwrRatio,
+        svgAlert: Boolean(st.zonePowerLost || lowPwr),
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+
+      // 23..28: Multiplayer HQ Callsign Marquees
+      ...hqDescriptors,
+
+      // 29..31: Commons Kiosk, Ringline & Chronicle
+      {
+        kicker: 'SEED & TOOL LIBRARY',
+        title: 'SUNWELL HARVEST CO-OP',
+        sub: 'OPEN COMMUNITY WORKSHOP',
+        border: brass,
+        accent: deepTeal,
+        alert: false,
+        ion,
+        posterUrl: pHarvest,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+      {
+        kicker: 'GARDEN RINGLINE',
+        title: 'HELIOS SOLAR GRID · WAYPOINT',
+        sub: 'SOLAR SHUTTLE & CARGO TRIKE BAY',
+        border: brass,
+        accent: warmGold,
+        alert: reentry,
+        ion,
+        posterUrl: pTransit,
+        solarpunk: true,
+        enamelTone: 'teal',
+      },
+      {
+        kicker: 'HELIOS CHRONICLE',
+        title: newsLine,
+        sub: 'CIVIC BULLETIN BOARD',
+        border: brass,
+        accent: deepTeal,
+        alert: reentry,
+        ion,
+        solarpunk: true,
+        enamelTone: 'parchment',
+      },
+    ];
+
+    return descriptors;
   }
 
   _buildTileDescriptors(st: SignageState): SignageTileDescriptor[] {
+    if (st.solarpunk) {
+      return this._buildSolarpunkTileDescriptors(st);
+    }
     const reentry = (st.disasterReentry || 0) > 0.15;
     const ion = (st.ionStorm || 0) > 0.15;
     const acid = (st.acidSurge || 0) > 0.15;
@@ -1935,9 +2426,10 @@ export class HtmlSignageAtlas {
       this._pendingDirtySlots.add(i);
       dirtyCount++;
 
-      const isHeroPulse = d.animBucket !== undefined && d.animBucket % 2 === 1;
+      const isHeroPulse = !d.solarpunk && d.animBucket !== undefined && d.animBucket % 2 === 1;
       const hasPoster = Boolean(d.posterUrl);
-      refs.el.className = `sg-tile sg-${slot.kind}${hasPoster ? ' has-poster' : ''}${d.alert ? ' is-alert' : ''}${d.ion ? ' is-ion' : ''}${isHeroPulse ? ' is-hero-pulse' : ''}`;
+      const spClass = d.solarpunk ? ` sg-solarpunk${d.enamelTone === 'teal' ? ' sg-enamel-teal' : ''}` : '';
+      refs.el.className = `sg-tile sg-${slot.kind}${spClass}${hasPoster ? ' has-poster' : ''}${d.alert ? ' is-alert' : ''}${d.ion ? ' is-ion' : ''}${isHeroPulse ? ' is-hero-pulse' : ''}`;
       if (refs.posterImg) {
         if (d.posterUrl) {
           if (refs.posterImg.dataset.posterSrc !== d.posterUrl) {
@@ -1992,15 +2484,23 @@ export class HtmlSignageAtlas {
     slotIdx: number,
     timeSec: number
   ): void {
+    const isSp = Boolean(d.solarpunk);
+    const isSpTeal = isSp && d.enamelTone === 'teal';
+    const fontFamily = isSp ? 'Georgia, serif' : 'monospace';
+
     // Clear slot rect cleanly before redrawing
-    ctx.fillStyle = '#060911';
+    ctx.fillStyle = isSp ? (isSpTeal ? '#133131' : '#f4e8ce') : '#060911';
     ctx.fillRect(s.x, s.y, s.w, s.h);
 
     // Background
-    ctx.fillStyle = d.alert ? '#26080f' : d.ion ? '#170b2b' : '#091224';
+    if (isSp) {
+      ctx.fillStyle = d.alert ? '#4a211b' : isSpTeal ? '#173a3a' : '#f4e8ce';
+    } else {
+      ctx.fillStyle = d.alert ? '#26080f' : d.ion ? '#170b2b' : '#091224';
+    }
     ctx.fillRect(s.x + 2, s.y + 2, s.w - 4, s.h - 4);
 
-    // #98: Optional Nano Banana 256x256 poster artwork behind text with dark contrast scrim
+    // #98: Optional Nano Banana 256x256 poster artwork behind text with contrast scrim
     if (d.posterUrl) {
       const posterImg = this._getOrLoadPosterImage(d.posterUrl, slotIdx);
       if (posterImg && posterImg.complete && posterImg.naturalWidth > 0) {
@@ -2016,35 +2516,47 @@ export class HtmlSignageAtlas {
         const drawH = imgAspect > dstAspect ? dstH : dstW / Math.max(0.01, imgAspect);
         const drawX = s.x + 2 + (dstW - drawW) * 0.5;
         const drawY = s.y + 2 + (dstH - drawH) * 0.5;
-        ctx.globalAlpha = 0.34;
+        ctx.globalAlpha = isSp ? 0.46 : 0.34;
         ctx.drawImage(posterImg, drawX, drawY, drawW, drawH);
         ctx.globalAlpha = 1;
-        ctx.fillStyle = 'rgba(6, 10, 20, 0.54)';
+        ctx.fillStyle = isSp
+          ? isSpTeal
+            ? 'rgba(23, 58, 58, 0.56)'
+            : 'rgba(244, 232, 206, 0.56)'
+          : 'rgba(6, 10, 20, 0.54)';
         ctx.fillRect(s.x + 2, s.y + 2, dstW, dstH);
         ctx.restore();
       }
     }
 
-    // Neon border
+    // Border (thin double brass frame on Solarpunk enamel boards, neon border on cyberpunk)
     ctx.strokeStyle = d.border;
-    ctx.lineWidth = s.kind === 'hq' ? 5 : 4;
+    ctx.lineWidth = isSp ? 3 : s.kind === 'hq' ? 5 : 4;
     ctx.strokeRect(s.x + 4, s.y + 4, s.w - 8, s.h - 8);
-
-    // Subtle scanline accent bars
-    ctx.fillStyle = 'rgba(255,255,255,0.04)';
-    for (let y = s.y + 12; y < s.y + s.h - 8; y += 12) {
-      ctx.fillRect(s.x + 8, y, s.w - 16, 2);
+    if (isSp) {
+      ctx.strokeStyle = 'rgba(201, 156, 74, 0.52)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(s.x + 10, s.y + 10, s.w - 20, s.h - 20);
+    } else {
+      // Subtle scanline accent bars (cyberpunk only)
+      ctx.fillStyle = 'rgba(255,255,255,0.04)';
+      for (let y = s.y + 12; y < s.y + s.h - 8; y += 12) {
+        ctx.fillRect(s.x + 8, y, s.w - 16, 2);
+      }
     }
+
+    const titleColor = isSp ? (d.alert || isSpTeal ? '#f4e8ce' : '#173a3a') : '#f2fbff';
+    const subColor = isSp ? (d.alert || isSpTeal ? '#d6cbb0' : '#2f5954') : '#b9d6f0';
 
     if (s.kind === 'tall') {
       ctx.fillStyle = d.accent;
-      ctx.font = 'bold 20px monospace';
+      ctx.font = `bold 20px ${fontFamily}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillText(d.kicker, s.x + s.w * 0.5, s.y + 18, s.w - 24);
 
-      ctx.fillStyle = '#f2fbff';
-      ctx.font = '900 34px monospace';
+      ctx.fillStyle = titleColor;
+      ctx.font = `900 34px ${fontFamily}`;
       const chars = Array.from(d.title).slice(0, 8);
       const stepY = Math.min(44, (s.h - 130) / Math.max(1, chars.length));
       const startY = s.y + (s.h - chars.length * stepY) * 0.5;
@@ -2053,40 +2565,44 @@ export class HtmlSignageAtlas {
       }
 
       ctx.fillStyle = d.border;
-      ctx.font = 'bold 18px monospace';
+      ctx.font = `bold 18px ${fontFamily}`;
       ctx.fillText(d.sub, s.x + s.w * 0.5, s.y + s.h - 40, s.w - 24);
       return;
     }
 
     if (s.kind === 'marquee') {
       ctx.fillStyle = d.accent;
-      ctx.font = 'bold 16px monospace';
+      ctx.font = `bold 16px ${fontFamily}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText(d.kicker, s.x + 18, s.y + 14, s.w - 36);
 
-      const isStaticHero = HERO_ANIM_SLOT_SET.has(slotIdx) || d.animBucket === undefined;
+      const isStaticHero = isSp || HERO_ANIM_SLOT_SET.has(slotIdx) || d.animBucket === undefined;
       const scrollOffset = isStaticHero ? 0 : ((timeSec * 48 + slotIdx * 70) % 120) - 60;
       ctx.save();
       ctx.beginPath();
       ctx.rect(s.x + 12, s.y + 38, s.w - 24, s.h - 52);
       ctx.clip();
-      ctx.fillStyle = '#f2fbff';
-      ctx.font = '900 30px monospace';
+      ctx.fillStyle = titleColor;
+      ctx.font = `900 30px ${fontFamily}`;
       ctx.fillText(d.title, s.x + 22 - scrollOffset * 0.4, s.y + 50, s.w - 44);
       ctx.restore();
       return;
     }
 
     ctx.fillStyle = d.accent;
-    ctx.font = 'bold 18px monospace';
+    ctx.font = `bold 18px ${fontFamily}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillText(d.kicker, s.x + 18, s.y + 18, s.w - 36);
 
-    ctx.fillStyle = '#f2fbff';
+    ctx.fillStyle = titleColor;
     ctx.font =
-      s.kind === 'square' ? '900 32px monospace' : s.kind === 'hq' ? '900 44px monospace' : '900 38px monospace';
+      s.kind === 'square'
+        ? `900 32px ${fontFamily}`
+        : s.kind === 'hq'
+          ? `900 44px ${fontFamily}`
+          : `900 38px ${fontFamily}`;
     ctx.fillText(d.title, s.x + 18, s.y + s.h * 0.42, s.w - 36);
 
     // Vector micro-chart / gauge overlays matching DOM SVG widgets
@@ -2097,7 +2613,7 @@ export class HtmlSignageAtlas {
       const gh = 48;
       const pts = d.svgValues && d.svgValues.length >= 2 ? d.svgValues : [1, 1.05, 1.02, 1.1];
       const { min, span } = computeSeriesBounds(pts);
-      ctx.strokeStyle = d.border;
+      ctx.strokeStyle = isSp ? '#48bfb4' : d.border;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       for (let p = 0; p < pts.length; p++) {
@@ -2112,13 +2628,13 @@ export class HtmlSignageAtlas {
       const rCx = s.x + s.w - 50;
       const rCy = s.y + s.h - 48;
       const rad = 22;
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.strokeStyle = isSp ? 'rgba(201,156,74,0.28)' : 'rgba(255,255,255,0.16)';
       ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.arc(rCx, rCy, rad, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = d.svgAlert ? '#ffe066' : d.border;
+      ctx.strokeStyle = d.svgAlert ? '#efc56a' : isSp ? '#48bfb4' : d.border;
       ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.arc(rCx, rCy, rad, -Math.PI * 0.5, -Math.PI * 0.5 + clamp(d.svgRatio ?? 0, 0, 1) * Math.PI * 2);
@@ -2129,10 +2645,24 @@ export class HtmlSignageAtlas {
       const filled = Math.round(clamp(d.svgRatio ?? 0, 0, 1) * 10);
       for (let b = 0; b < 10; b++) {
         ctx.fillStyle =
-          b < filled ? (d.svgAlert ? '#ff4757' : b >= 8 ? '#62ff9c' : d.border) : 'rgba(255,255,255,0.14)';
+          b < filled
+            ? d.svgAlert
+              ? isSp
+                ? '#e88c68'
+                : '#ff4757'
+              : b >= 8
+                ? isSp
+                  ? '#5e8a5c'
+                  : '#62ff9c'
+                : isSp
+                  ? '#48bfb4'
+                  : d.border
+            : isSp
+              ? 'rgba(201,156,74,0.22)'
+              : 'rgba(255,255,255,0.14)';
         ctx.fillRect(bx + b * 13, by, 9, 20);
       }
-    } else if (s.kind === 'wide' || s.kind === 'square') {
+    } else if (!isSp && (s.kind === 'wide' || s.kind === 'square')) {
       const barCount = 8;
       const barW = 10;
       for (let b = 0; b < barCount; b++) {
@@ -2144,8 +2674,8 @@ export class HtmlSignageAtlas {
       }
     }
 
-    ctx.fillStyle = '#b9d6f0';
-    ctx.font = 'bold 17px monospace';
+    ctx.fillStyle = subColor;
+    ctx.font = `bold 17px ${fontFamily}`;
     ctx.fillText(d.sub, s.x + 18, s.y + s.h - 40, s.w - 164);
   }
 

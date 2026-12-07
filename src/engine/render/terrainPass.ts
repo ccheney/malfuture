@@ -4,7 +4,7 @@
  */
 
 import { TILE_SIZE, clamp, lerp } from '../math.js';
-import { PALETTE } from '../../assets/palette.js';
+import { PALETTE, SOLARPUNK_TERRAIN_PALETTE, isSolarpunkMap } from '../../assets/palette.js';
 import { deformTerrainVertices, resolveThemeGroundColors } from '../../game/mapGen.js';
 import { VERTEX_STRIDE_FLOATS, setStaticSampler } from '../gl.js';
 import { refreshMapTextureMipmaps } from '../proceduralTextures.js';
@@ -403,6 +403,7 @@ export const terrainPassMethods = {
       }
     }
 
+    const isSolarpunk = isSolarpunkMap(map);
     const groundColors = resolveThemeGroundColors(map);
     const tileCount = size * size;
     const vertices = new Float32Array(tileCount * 4 * VERTEX_STRIDE_FLOATS);
@@ -491,7 +492,24 @@ export const terrainPassMethods = {
           const macro = Math.sin(wtx * 0.22) * Math.cos(wtz * 0.24);
           let cr: number, cg: number, cb: number;
           if (isCliff) {
-            if (groundColors.hasThemeGround) {
+            if (isSolarpunk) {
+              const ct = clamp(0.32 + macro * 0.2, 0.08, 0.85);
+              cr = clamp(
+                lerp(SOLARPUNK_TERRAIN_PALETTE.cliffDark[0], SOLARPUNK_TERRAIN_PALETTE.cliffLight[0], ct),
+                0,
+                1
+              );
+              cg = clamp(
+                lerp(SOLARPUNK_TERRAIN_PALETTE.cliffDark[1], SOLARPUNK_TERRAIN_PALETTE.cliffLight[1], ct),
+                0,
+                1
+              );
+              cb = clamp(
+                lerp(SOLARPUNK_TERRAIN_PALETTE.cliffDark[2], SOLARPUNK_TERRAIN_PALETTE.cliffLight[2], ct),
+                0,
+                1
+              );
+            } else if (groundColors.hasThemeGround) {
               const ct = clamp(0.28 + macro * 0.16, 0.08, 0.65);
               cr = clamp(lerp(groundColors.dark[0], groundColors.highlight[0], ct), 0, 1);
               cg = clamp(lerp(groundColors.dark[1], groundColors.highlight[1], ct), 0, 1);
@@ -505,9 +523,43 @@ export const terrainPassMethods = {
             }
           } else if (kind === 'concrete') {
             const t = clamp(0.22 + macro * 0.22, 0, 1);
-            cr = clamp(lerp(PALETTE.terrain.concrete[0], PALETTE.terrain.concreteLight[0], t), 0, 1);
-            cg = clamp(lerp(PALETTE.terrain.concrete[1], PALETTE.terrain.concreteLight[1], t), 0, 1);
-            cb = clamp(lerp(PALETTE.terrain.concrete[2], PALETTE.terrain.concreteLight[2], t), 0, 1);
+            const c0 = isSolarpunk ? SOLARPUNK_TERRAIN_PALETTE.concrete : PALETTE.terrain.concrete;
+            const c1 = isSolarpunk ? SOLARPUNK_TERRAIN_PALETTE.concreteLight : PALETTE.terrain.concreteLight;
+            cr = clamp(lerp(c0[0], c1[0], t), 0, 1);
+            cg = clamp(lerp(c0[1], c1[1], t), 0, 1);
+            cb = clamp(lerp(c0[2], c1[2], t), 0, 1);
+          } else if (isSolarpunk && kind === 'asphalt') {
+            const t = clamp(0.3 + macro * 0.25, 0, 1);
+            cr = clamp(lerp(SOLARPUNK_TERRAIN_PALETTE.asphalt[0], SOLARPUNK_TERRAIN_PALETTE.asphaltLight[0], t), 0, 1);
+            cg = clamp(lerp(SOLARPUNK_TERRAIN_PALETTE.asphalt[1], SOLARPUNK_TERRAIN_PALETTE.asphaltLight[1], t), 0, 1);
+            cb = clamp(lerp(SOLARPUNK_TERRAIN_PALETTE.asphalt[2], SOLARPUNK_TERRAIN_PALETTE.asphaltLight[2], t), 0, 1);
+          } else if (isSolarpunk && kind === 'marsh') {
+            const t = clamp(0.35 + macro * 0.3, 0, 1);
+            cr = clamp(lerp(SOLARPUNK_TERRAIN_PALETTE.marsh[0], SOLARPUNK_TERRAIN_PALETTE.marshHighlight[0], t), 0, 1);
+            cg = clamp(lerp(SOLARPUNK_TERRAIN_PALETTE.marsh[1], SOLARPUNK_TERRAIN_PALETTE.marshHighlight[1], t), 0, 1);
+            cb = clamp(lerp(SOLARPUNK_TERRAIN_PALETTE.marsh[2], SOLARPUNK_TERRAIN_PALETTE.marshHighlight[2], t), 0, 1);
+          } else if (isSolarpunk && (kind === 'water' || kind === 'seep')) {
+            const t = clamp(0.4 + macro * 0.3, 0, 1);
+            cr = clamp(lerp(SOLARPUNK_TERRAIN_PALETTE.waterDeep[0], SOLARPUNK_TERRAIN_PALETTE.waterMid[0], t), 0, 1);
+            cg = clamp(lerp(SOLARPUNK_TERRAIN_PALETTE.waterDeep[1], SOLARPUNK_TERRAIN_PALETTE.waterMid[1], t), 0, 1);
+            cb = clamp(lerp(SOLARPUNK_TERRAIN_PALETTE.waterDeep[2], SOLARPUNK_TERRAIN_PALETTE.waterMid[2], t), 0, 1);
+          } else if (isSolarpunk && kind === 'ford') {
+            const t = clamp(0.3 + macro * 0.25, 0, 1);
+            cr = clamp(
+              lerp(SOLARPUNK_TERRAIN_PALETTE.fordShallow[0], SOLARPUNK_TERRAIN_PALETTE.fordPebble[0], t * 0.45),
+              0,
+              1
+            );
+            cg = clamp(
+              lerp(SOLARPUNK_TERRAIN_PALETTE.fordShallow[1], SOLARPUNK_TERRAIN_PALETTE.fordPebble[1], t * 0.45),
+              0,
+              1
+            );
+            cb = clamp(
+              lerp(SOLARPUNK_TERRAIN_PALETTE.fordShallow[2], SOLARPUNK_TERRAIN_PALETTE.fordPebble[2], t * 0.45),
+              0,
+              1
+            );
           } else if (kind === 'dirt') {
             const t = clamp(0.32 + macro * 0.28 + 0.1 * Math.sin((wtx + wtz) * 0.14), 0, 1);
             if (groundColors.hasThemeGround) {

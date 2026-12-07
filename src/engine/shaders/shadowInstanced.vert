@@ -13,7 +13,7 @@ uniform float uTime;
 
 void main() {
   float seed = iRotPhaseType.y;
-  bool isDeadStyle = iRotPhaseType.z > 9.5;
+  bool isDeadStyle = abs(iRotPhaseType.z - 10.0) < 0.5;
   int spinPart = isDeadStyle ? 0 : int(floor(aFlags.y / 10.0 + 0.05));
   vec3 animPos = aPos;
   if (spinPart == 1) {

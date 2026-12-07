@@ -122,10 +122,17 @@ void main() {
   float brushHigh = smoothstep(0.50, 0.70, brushNoise);
   float brushLow = smoothstep(0.50, 0.70, 1.0 - brushNoise);
 
-  vec3 marshCol = vec3(0.185, 0.335, 0.255);
-  vec3 mossTint = vec3(0.275, 0.455, 0.215);
-  vec3 concreteCol = mix(vec3(0.325, 0.362, 0.405), vec3(0.395, 0.435, 0.480), noiseA.b * 0.6 + noiseB.b * 0.4) * mix(0.42, 1.0, craterDarken);
-  vec3 asphaltCol = mix(vec3(0.145, 0.158, 0.180), vec3(0.195, 0.210, 0.236), noiseB.g * 0.55 + noiseC.r * 0.45) * mix(0.42, 1.0, craterDarken);
+  bool isSolarpunk = uSolarpunkMode > 0.5;
+  vec3 marshCol = isSolarpunk ? vec3(0.275, 0.447, 0.333) : vec3(0.185, 0.335, 0.255);
+  vec3 mossTint = isSolarpunk ? vec3(0.369, 0.541, 0.361) : vec3(0.275, 0.455, 0.215);
+  vec3 concreteCol = (isSolarpunk
+    ? mix(vec3(0.784, 0.749, 0.659), vec3(0.847, 0.816, 0.737), noiseA.b * 0.6 + noiseB.b * 0.4)
+    : mix(vec3(0.325, 0.362, 0.405), vec3(0.395, 0.435, 0.480), noiseA.b * 0.6 + noiseB.b * 0.4)
+  ) * mix(0.42, 1.0, craterDarken);
+  vec3 asphaltCol = (isSolarpunk
+    ? mix(vec3(0.659, 0.616, 0.525), vec3(0.755, 0.715, 0.625), noiseB.g * 0.55 + noiseC.r * 0.45)
+    : mix(vec3(0.145, 0.158, 0.180), vec3(0.195, 0.210, 0.236), noiseB.g * 0.55 + noiseC.r * 0.45)
+  ) * mix(0.42, 1.0, craterDarken);
 
   // Preserve vertex-baked cyberpunk urban pavement, natural terracotta dirt, and charred crater soot
   vec3 landAlbedo = vColor * (0.94 + brushNoise * 0.12 + (noiseC.r - 0.5) * 0.10 * isNatural);
@@ -135,7 +142,7 @@ void main() {
   // Subtle cliff strata on steeper rocky faces
   if (vWorldNormal.y < 0.84) {
     float ledgeMask = smoothstep(0.62, 0.84, vWorldNormal.y);
-    vec3 sandstone = vec3(0.75, 0.56, 0.40) * mix(0.45, 1.0, craterDarken);
+    vec3 sandstone = (isSolarpunk ? vec3(0.769, 0.678, 0.529) : vec3(0.75, 0.56, 0.40)) * mix(0.45, 1.0, craterDarken);
     landAlbedo = mix(landAlbedo, sandstone, ledgeMask * 0.42);
     float cliffWeight = smoothstep(0.84, 0.62, vWorldNormal.y);
     float contourFrac = fract(vWorldPos.y * 1.25 + noiseA.r * 0.45);
@@ -143,11 +150,12 @@ void main() {
     landAlbedo = mix(landAlbedo, uInkColor * 1.32, contourLine * cliffWeight * 0.54);
   }
 
-  // Weathered industrial concrete base pads, architectural expansion seams, chamfered curb trim & subway grates
+  // Weathered industrial concrete base pads (or sunlit Solarpunk travertine paving), seams & trim
   if (concreteMask > 0.001) {
     vec2 blockCell = floor(vWorldPos.xz / 44.0);
     float blockTone = fract(sin(dot(blockCell, vec2(41.3, 97.7))) * 43758.5453);
-    concreteCol = mix(concreteCol, concreteCol * vec3(0.84, 0.90, 1.06), blockTone * 0.45);
+    vec3 blockTint = isSolarpunk ? vec3(1.03, 0.99, 0.93) : vec3(0.84, 0.90, 1.06);
+    concreteCol = mix(concreteCol, concreteCol * blockTint, blockTone * (isSolarpunk ? 0.28 : 0.45));
     landAlbedo = mix(landAlbedo, concreteCol, concreteMask * 0.86);
   }
   float urbanPaveMask = clamp(max(concreteMask, isUrbanPavement) * (1.0 - asphaltMask) * (1.0 - waterMask) * (1.0 - marshMask), 0.0, 1.0);
@@ -168,20 +176,29 @@ void main() {
     // Chamfered concrete pad outer curb trim transition where concrete meets dirt/marsh
     float concreteTrimEdge = smoothstep(0.20, 0.34, concreteMask) * (1.0 - smoothstep(0.46, 0.68, concreteMask)) * urbanPaveMask * craterDarken;
     float concreteOuterLip = smoothstep(0.22, 0.27, concreteMask) * (1.0 - smoothstep(0.29, 0.35, concreteMask)) * urbanPaveMask * craterDarken;
-    landAlbedo *= mix(1.0, 0.92 + slabHash * 0.14 + (noiseC.g - 0.5) * 0.08, urbanPaveMask * 0.80);
-    landAlbedo = mix(landAlbedo, landAlbedo * 1.10, slabChamfer * 0.42 * craterDarken);
-    landAlbedo = mix(landAlbedo, concreteCol * 1.14, concreteTrimEdge * 0.48);
-    landAlbedo = mix(landAlbedo, uInkColor * 1.45, clamp(paveSeam * 0.42 + concreteOuterLip * 0.36, 0.0, 0.65));
+    if (isSolarpunk) {
+      // Sunlit travertine tilework with thin warm limestone mortar seams and zero subway grates
+      landAlbedo *= mix(1.0, 0.96 + slabHash * 0.08 + (noiseC.g - 0.5) * 0.04, urbanPaveMask * 0.72);
+      landAlbedo = mix(landAlbedo, landAlbedo * 1.06, slabChamfer * 0.38 * craterDarken);
+      landAlbedo = mix(landAlbedo, concreteCol * 1.08, concreteTrimEdge * 0.44);
+      vec3 warmMortar = vec3(0.50, 0.45, 0.37) * mix(0.45, 1.0, craterDarken);
+      landAlbedo = mix(landAlbedo, warmMortar, clamp(paveSeam * 0.34 + concreteOuterLip * 0.32, 0.0, 0.52));
+    } else {
+      landAlbedo *= mix(1.0, 0.92 + slabHash * 0.14 + (noiseC.g - 0.5) * 0.08, urbanPaveMask * 0.80);
+      landAlbedo = mix(landAlbedo, landAlbedo * 1.10, slabChamfer * 0.42 * craterDarken);
+      landAlbedo = mix(landAlbedo, concreteCol * 1.14, concreteTrimEdge * 0.48);
+      landAlbedo = mix(landAlbedo, uInkColor * 1.45, clamp(paveSeam * 0.42 + concreteOuterLip * 0.36, 0.0, 0.65));
 
-    // Recessed cyberpunk sidewalk utility / subway ventilation grates with subtle under-glow
-    if (slabHash > 0.88) {
-      vec2 gLocal = abs(slabUv - vec2(0.5));
-      float inGrate = (1.0 - smoothstep(0.18, 0.22, max(gLocal.x, gLocal.y))) * urbanPaveMask * craterDarken;
-      float slatBar = step(0.45, fract(slabUv.x * 16.0));
-      landAlbedo = mix(landAlbedo, uInkColor * 1.25, inGrate * slatBar * 0.65);
-      if (slabHash > 0.955) {
-        vec3 subCol = slabHash > 0.978 ? vec3(0.18, 0.88, 1.0) : vec3(1.0, 0.58, 0.18);
-        grateGlow += subCol * (inGrate * (1.0 - slatBar) * (0.28 + uWeatherNight * 0.72));
+      // Recessed cyberpunk sidewalk utility / subway ventilation grates with subtle under-glow
+      if (slabHash > 0.88) {
+        vec2 gLocal = abs(slabUv - vec2(0.5));
+        float inGrate = (1.0 - smoothstep(0.18, 0.22, max(gLocal.x, gLocal.y))) * urbanPaveMask * craterDarken;
+        float slatBar = step(0.45, fract(slabUv.x * 16.0));
+        landAlbedo = mix(landAlbedo, uInkColor * 1.25, inGrate * slatBar * 0.65);
+        if (slabHash > 0.955) {
+          vec3 subCol = slabHash > 0.978 ? vec3(0.18, 0.88, 1.0) : vec3(1.0, 0.58, 0.18);
+          grateGlow += subCol * (inGrate * (1.0 - slatBar) * (0.28 + uWeatherNight * 0.72));
+        }
       }
     }
   }
@@ -206,68 +223,100 @@ void main() {
       roadLong = (vWorldPos.x - vWorldPos.z) * 0.70710678;
     }
 
-    // Subtle darker tire-wear tracks centered in each lane (~0.95u from centerline)
-    float tireTrack = (1.0 - smoothstep(0.10, 0.34, abs(centerDist - 0.95))) * corridorMask;
-    // Wet-gutter channel along inner curb edge (~0.0..0.48u inside asphalt boundary)
-    gutterMask = smoothstep(-0.02, 0.09, roadSdf) * (1.0 - smoothstep(0.28, 0.62, roadSdf)) * asphaltMask;
+    if (isSolarpunk) {
+      // Sunlit pale sandstone-cobble promenades with clean stone curb edging & warm flagstone seams
+      vec2 cobbleGrid = vec2(roadLong * 0.65, signedCenter * 0.85);
+      float cobbleRow = floor(cobbleGrid.y);
+      vec2 cobbleStagger = vec2(cobbleGrid.x + mod(cobbleRow, 2.0) * 0.5, cobbleGrid.y);
+      vec2 cobbleCell = floor(cobbleStagger);
+      float cobbleHash = fract(sin(dot(cobbleCell, vec2(127.1, 311.7))) * 43758.5453);
+      vec2 cobbleUv = fract(cobbleStagger);
+      vec2 cobbleEdge = min(cobbleUv, 1.0 - cobbleUv);
+      float cobbleSeam = (1.0 - smoothstep(0.025, 0.065, min(cobbleEdge.x, cobbleEdge.y))) * asphaltMask * craterDarken;
 
-    // Crisp, to-scale lane markings proportioned to street vehicles (~0.6u-0.75u car width)
-    float dashPhase = fract(roadLong * 0.42);
-    float centerDash = smoothstep(0.068, 0.020, centerDist)
-      * smoothstep(0.18, 0.24, dashPhase)
-      * (1.0 - smoothstep(0.62, 0.68, dashPhase))
-      * corridorMask;
+      float curbJoint = 1.0 - smoothstep(0.02, 0.06, abs(fract(roadLong * 0.5) - 0.5));
+      float curbCrown = smoothstep(-0.22, -0.08, roadSdf) * (1.0 - smoothstep(0.00, 0.07, roadSdf));
+      vec3 curbStone = mix(vec3(0.76, 0.72, 0.62), vec3(0.89, 0.86, 0.77), curbCrown * 0.72)
+        * (1.0 - curbJoint * 0.14)
+        * mix(0.45, 1.0, craterDarken);
+      vec3 stoneMortar = vec3(0.50, 0.46, 0.38) * mix(0.45, 1.0, craterDarken);
+      vec3 centerInlay = vec3(0.86, 0.82, 0.72) * mix(0.45, 1.0, craterDarken);
+      float centerStrip = smoothstep(0.14, 0.04, centerDist) * corridorMask * 0.42;
+      float shoulderTrim = smoothstep(0.09, 0.02, abs(roadSdf - 0.28)) * asphaltMask * 0.38;
 
-    // Constant-width outer shoulder edge line inset cleanly inside curb (works around turns & intersections)
-    float shoulderLine = smoothstep(0.062, 0.018, abs(roadSdf - 0.32)) * asphaltMask;
+      vec3 promenadeCol = asphaltCol * (0.95 + cobbleHash * 0.10);
+      promenadeCol = mix(promenadeCol, centerInlay, clamp(centerStrip + shoulderTrim, 0.0, 0.55) * craterDarken);
+      promenadeCol = mix(promenadeCol, stoneMortar, cobbleSeam * 0.24);
 
-    // Approach-lane stop bar & perpendicular zebra crosswalk bars at grid crossings / junctions
-    float crosswalkZone = smoothstep(0.10, 0.19, corridorRaw)
-      * (1.0 - smoothstep(0.32, 0.44, corridorRaw))
-      * asphaltMask
-      * smoothstep(0.28, 0.46, roadSdf);
-    float zebraPhase = fract(signedCenter * 1.65 + 0.25);
-    float zebraBar = smoothstep(0.16, 0.24, zebraPhase) * (1.0 - smoothstep(0.72, 0.80, zebraPhase));
-    float crosswalk = crosswalkZone * zebraBar;
+      landAlbedo = mix(landAlbedo, promenadeCol, asphaltMask * 0.96);
+      landAlbedo = mix(landAlbedo, curbStone, curbLip * 0.88);
+      gutterMask = 0.0;
+      roadGlow = vec3(0.0);
+    } else {
+      // Subtle darker tire-wear tracks centered in each lane (~0.95u from centerline)
+      float tireTrack = (1.0 - smoothstep(0.10, 0.34, abs(centerDist - 0.95))) * corridorMask;
+      // Wet-gutter channel along inner curb edge (~0.0..0.48u inside asphalt boundary)
+      gutterMask = smoothstep(-0.02, 0.09, roadSdf) * (1.0 - smoothstep(0.28, 0.62, roadSdf)) * asphaltMask;
 
-    float stopZone = smoothstep(0.36, 0.42, corridorRaw) * (1.0 - smoothstep(0.46, 0.54, corridorRaw)) * asphaltMask;
-    float stopBar = stopZone * step(0.14, centerDist) * smoothstep(0.30, 0.46, roadSdf);
+      // Crisp, to-scale lane markings proportioned to street vehicles (~0.6u-0.75u car width)
+      float dashPhase = fract(roadLong * 0.42);
+      float centerDash = smoothstep(0.068, 0.020, centerDist)
+        * smoothstep(0.18, 0.24, dashPhase)
+        * (1.0 - smoothstep(0.62, 0.68, dashPhase))
+        * corridorMask;
 
-    // Subtle recessed road edge cat's-eye reflectors every ~4 world units
-    float studCycle = fract(roadLong * 0.25);
-    float catEye = smoothstep(0.055, 0.015, abs(studCycle - 0.5))
-      * smoothstep(0.065, 0.020, abs(roadSdf - 0.26))
-      * corridorMask * craterDarken;
+      // Constant-width outer shoulder edge line inset cleanly inside curb (works around turns & intersections)
+      float shoulderLine = smoothstep(0.062, 0.018, abs(roadSdf - 0.32)) * asphaltMask;
 
-    vec3 roadAmber = vec3(0.78, 0.60, 0.22);
-    vec3 roadWhite = vec3(0.76, 0.80, 0.84);
-    // Chamfered concrete curb trim: lighter bevel crown, darker gutter lip & expansion joints every 2u
-    float curbJoint = 1.0 - smoothstep(0.02, 0.06, abs(fract(roadLong * 0.5) - 0.5));
-    float curbCrown = smoothstep(-0.22, -0.08, roadSdf) * (1.0 - smoothstep(0.00, 0.07, roadSdf));
-    vec3 curbConcrete = mix(vec3(0.22, 0.25, 0.29), vec3(0.34, 0.38, 0.43), curbCrown * 0.68)
-      * (1.0 - curbJoint * 0.18)
-      * mix(0.45, 1.0, craterDarken);
+      // Approach-lane stop bar & perpendicular zebra crosswalk bars at grid crossings / junctions
+      float crosswalkZone = smoothstep(0.10, 0.19, corridorRaw)
+        * (1.0 - smoothstep(0.32, 0.44, corridorRaw))
+        * asphaltMask
+        * smoothstep(0.28, 0.46, roadSdf);
+      float zebraPhase = fract(signedCenter * 1.65 + 0.25);
+      float zebraBar = smoothstep(0.16, 0.24, zebraPhase) * (1.0 - smoothstep(0.72, 0.80, zebraPhase));
+      float crosswalk = crosswalkZone * zebraBar;
 
-    float tarSeam = smoothstep(0.86, 0.95, noiseB.b) * asphaltMask * craterDarken;
-    float paintWear = 0.88 + noiseC.r * 0.12;
-    vec3 roadPainted = asphaltCol * (1.0 - tireTrack * 0.16 - tarSeam * 0.22 - gutterMask * 0.12);
-    roadPainted = mix(roadPainted, roadAmber, centerDash * 0.76 * paintWear * craterDarken);
-    roadPainted = mix(
-      roadPainted,
-      roadWhite,
-      clamp(shoulderLine * 0.42 + stopBar * 0.54 + crosswalk * 0.68, 0.0, 0.72) * paintWear * craterDarken
-    );
+      float stopZone = smoothstep(0.36, 0.42, corridorRaw) * (1.0 - smoothstep(0.46, 0.54, corridorRaw)) * asphaltMask;
+      float stopBar = stopZone * step(0.14, centerDist) * smoothstep(0.30, 0.46, roadSdf);
 
-    landAlbedo = mix(landAlbedo, roadPainted, asphaltMask * 0.97);
-    landAlbedo = mix(landAlbedo, curbConcrete, curbLip * 0.86);
+      // Subtle recessed road edge cat's-eye reflectors every ~4 world units
+      float studCycle = fract(roadLong * 0.25);
+      float catEye = smoothstep(0.055, 0.015, abs(studCycle - 0.5))
+        * smoothstep(0.065, 0.020, abs(roadSdf - 0.26))
+        * corridorMask * craterDarken;
 
-    // Subtle recessed avenue cat's-eye & sidewalk vent glow (zero intersection contour blobs)
-    vec3 studGlowCol = mix(vec3(0.22, 0.86, 1.0), vec3(1.0, 0.68, 0.22), step(0.5, fract(roadLong * 0.05)));
-    roadGlow = studGlowCol * (catEye * (0.14 + uWeatherNight * 0.42)) + grateGlow;
+      vec3 roadAmber = vec3(0.78, 0.60, 0.22);
+      vec3 roadWhite = vec3(0.76, 0.80, 0.84);
+      // Chamfered concrete curb trim: lighter bevel crown, darker gutter lip & expansion joints every 2u
+      float curbJoint = 1.0 - smoothstep(0.02, 0.06, abs(fract(roadLong * 0.5) - 0.5));
+      float curbCrown = smoothstep(-0.22, -0.08, roadSdf) * (1.0 - smoothstep(0.00, 0.07, roadSdf));
+      vec3 curbConcrete = mix(vec3(0.22, 0.25, 0.29), vec3(0.34, 0.38, 0.43), curbCrown * 0.68)
+        * (1.0 - curbJoint * 0.18)
+        * mix(0.45, 1.0, craterDarken);
+
+      float tarSeam = smoothstep(0.86, 0.95, noiseB.b) * asphaltMask * craterDarken;
+      float paintWear = 0.88 + noiseC.r * 0.12;
+      vec3 roadPainted = asphaltCol * (1.0 - tireTrack * 0.16 - tarSeam * 0.22 - gutterMask * 0.12);
+      roadPainted = mix(roadPainted, roadAmber, centerDash * 0.76 * paintWear * craterDarken);
+      roadPainted = mix(
+        roadPainted,
+        roadWhite,
+        clamp(shoulderLine * 0.42 + stopBar * 0.54 + crosswalk * 0.68, 0.0, 0.72) * paintWear * craterDarken
+      );
+
+      landAlbedo = mix(landAlbedo, roadPainted, asphaltMask * 0.97);
+      landAlbedo = mix(landAlbedo, curbConcrete, curbLip * 0.86);
+
+      // Subtle recessed avenue cat's-eye & sidewalk vent glow (zero intersection contour blobs)
+      vec3 studGlowCol = mix(vec3(0.22, 0.86, 1.0), vec3(1.0, 0.68, 0.22), step(0.5, fract(roadLong * 0.05)));
+      roadGlow = studGlowCol * (catEye * (0.14 + uWeatherNight * 0.42)) + grateGlow;
+    }
   }
 
-  // Damp muddy-moss bank collar before river water
-  landAlbedo = mix(landAlbedo, vec3(0.18, 0.27, 0.20), shoreWetMask * 0.52);
+  // Damp muddy-moss bank collar before river water (warm limestone pebble shore on Solarpunk maps)
+  vec3 shoreCol = isSolarpunk ? vec3(0.58, 0.59, 0.49) : vec3(0.18, 0.27, 0.20);
+  landAlbedo = mix(landAlbedo, shoreCol, shoreWetMask * (isSolarpunk ? 0.38 : 0.52));
   landAlbedo = clamp(landAlbedo * (1.0 + (brushHigh - brushLow) * 0.045), 0.0, 1.0);
 
   // Map-space baked ground decals: parking bays, helipad H, hazard rings, stains, track ballast & wet apron hooks
@@ -391,7 +440,9 @@ void main() {
   float rainPuddle = uWeatherWetness > 0.005
     ? smoothstep(0.56, 0.69, pField) * (0.50 + 0.50 * asphaltMask) * smoothstep(0.08, 0.68, uWeatherWetness)
     : 0.0;
-  float nocturnalPuddle = smoothstep(0.66, 0.78, pField) * (0.38 + 0.62 * gutterMask) * (0.28 + 0.72 * uWeatherNight);
+  float nocturnalPuddle = isSolarpunk
+    ? 0.0
+    : smoothstep(0.66, 0.78, pField) * (0.38 + 0.62 * gutterMask) * (0.28 + 0.72 * uWeatherNight);
   float puddleMask = clamp(max(rainPuddle, nocturnalPuddle * 0.68) * flatUrban, 0.0, 1.0);
   if (uWeatherWetness > 0.005) {
     float wetFactor = uWeatherWetness * (1.0 - snowFinal) * (1.0 - waterMask);
@@ -564,19 +615,25 @@ void main() {
     float crestMask = smoothstep(0.60, 0.82, waveField);
     float shoreFoam = smoothstep(0.74, 0.44, max(splatOrg.r, elevFloodMask * 0.82) + (noiseB.r - 0.5) * 0.18) * waterMask;
 
-    vec3 seepBase = mix(vec3(0.525, 0.859, 0.388), vec3(0.60, 0.96, 0.34), clamp(acidSurge * 0.65, 0.0, 1.0));
-    vec3 seepMint = mix(vec3(0.682, 0.949, 0.533), vec3(0.84, 1.00, 0.52), clamp(acidSurge * 0.65, 0.0, 1.0));
-    vec3 oliveInk = vec3(0.14, 0.31, 0.14);
+    vec3 seepBase = isSolarpunk
+      ? vec3(0.141, 0.588, 0.639)
+      : mix(vec3(0.525, 0.859, 0.388), vec3(0.60, 0.96, 0.34), clamp(acidSurge * 0.65, 0.0, 1.0));
+    vec3 seepMint = isSolarpunk
+      ? vec3(0.424, 0.824, 0.839)
+      : mix(vec3(0.682, 0.949, 0.533), vec3(0.84, 1.00, 0.52), clamp(acidSurge * 0.65, 0.0, 1.0));
+    vec3 oliveInk = isSolarpunk ? vec3(0.06, 0.28, 0.34) : vec3(0.14, 0.31, 0.14);
 
     vec3 waterCol = mix(seepBase, seepMint, crestMask * 0.62 + shoreFoam * 0.78);
-    waterCol = mix(waterCol, oliveInk, rippleLine * 0.50 * (1.0 - shoreFoam * 0.7));
+    waterCol = mix(waterCol, oliveInk, rippleLine * (isSolarpunk ? 0.30 : 0.50) * (1.0 - shoreFoam * 0.7));
     waterCol *= mix(0.84, 1.05, landShadow);
     waterCol = applyExploredTwilight(waterCol, fogMasks.y);
     waterCol = applyAtmosphericHaze(waterCol, vViewPos, vWorldPos.y);
     waterCol = mix(fogCloudCol, waterCol, fogMasks.x);
 
     float waterPulse = (0.84 + 0.16 * sin(uTime * 2.2 + noiseA.r * 6.283)) * (1.0 + acidSurge * 0.25);
-    vec3 riverGlow = mix(seepBase * 0.38, seepMint * 0.65, crestMask * 0.5 + shoreFoam * 0.5);
+    vec3 riverGlow = isSolarpunk
+      ? vec3(0.282, 0.749, 0.706) * (0.14 + uWeatherNight * 0.42) * (0.55 + crestMask * 0.45)
+      : mix(seepBase * 0.38, seepMint * 0.65, crestMask * 0.5 + shoreFoam * 0.5);
     riverGlow *= waterPulse * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
 
     finalTerrain = mix(litLand, waterCol, waterMask);
