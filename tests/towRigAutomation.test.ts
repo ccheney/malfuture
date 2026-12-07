@@ -233,3 +233,50 @@ test('towTarget honours the target kind when a wreck id matches a stunned enemy 
   const res = strat(sim).towTarget(rig, { id: foe.id, kind: 'wreck' });
   assert.ok(res && res.targetKind === 'wreck', 'the wreck is latched, not the stunned tank');
 });
+
+test('rigs leave wrecks guarded by visible enemy units alone, and drop a claim when enemies show up', () => {
+  const { sim, ref } = setup();
+  const spot = pointAlongPath(sim, ref, 14);
+  const wreck = pushWreck(sim, spot);
+  const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.targetId, wreck.id, 'an unguarded wreck is claimed');
+
+  const tank = must(sim.spawnUnit(1, 'tank', spot.x + 2, spot.z, 0));
+  tank.stance = 'hold';
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.targetId ?? null, null, 'the claim is dropped once an enemy tank stands by it');
+
+  const rig2 = must(sim.spawnUnit(0, 'towrig', ref.x + 1, ref.z + 3, 0));
+  runPass(sim);
+  assert.equal(entryOf(sim, rig2)?.targetId ?? null, null, 'no fresh rig takes it while the tank is there');
+});
+
+test('a tow the player orders runs on a Hold rig up to the latch, and a player latch hauls home', () => {
+  {
+    const { sim, ref } = setup();
+    // Far enough out that no drop-off is in reach when it latches.
+    const wreck = pushWreck(sim, pointAlongPath(sim, ref, 44));
+    const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
+    sim.setUnitStance([rig.id], 'hold');
+    assert.ok(sim.executeNetCommand(0, 'towTarget', { unitIds: [rig.id], targetId: wreck.id, targetKind: 'wreck' }));
+    run(sim, 30, () => rig.towingTargetId === wreck.id);
+    assert.equal(rig.towingTargetId, wreck.id, 'the Hold rig still drives over and latches');
+    run(sim, 3);
+    assert.equal(entryOf(sim, rig)?.mode, 'guard', 'Hold keeps it from hauling on its own');
+    assert.equal(rig.towingTargetId, wreck.id, 'the load stays on the tether');
+    assert.equal(rig.state, 'IDLE', 'the rig waits where it latched');
+  }
+  {
+    const { sim, ref } = setup();
+    const spot = pointAlongPath(sim, ref, 12);
+    const rig = must(sim.spawnUnit(0, 'towrig', spot.x, spot.z, 0));
+    sim.issueStop([rig.id]);
+    assert.equal(entryOf(sim, rig)?.manual, true);
+    const wreck = pushWreck(sim, { x: spot.x + 2, z: spot.z });
+    assert.ok(sim.executeNetCommand(0, 'towTarget', { unitIds: [rig.id], targetId: wreck.id, targetKind: 'wreck' }));
+    assert.equal(entryOf(sim, rig)?.manual, false, 'latching hands the rig back to the automation');
+    run(sim, 30, () => !sim.wreckage.some((w) => w.id === wreck.id));
+    assert.ok(!sim.wreckage.some((w) => w.id === wreck.id), 'and it delivers the load without waiting');
+  }
+});
