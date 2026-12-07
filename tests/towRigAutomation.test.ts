@@ -5,6 +5,9 @@ import { SIM_DT, UNITS } from '../src/game/config.js';
 import { Simulation, type SimUnitState } from '../src/game/simulation.js';
 import {
   TOW_AUTO_FAIL_COOLDOWN_S,
+  TOW_AUTO_HOT_ZONE_S,
+  TOW_AUTO_LOW_HP,
+  TOW_AUTO_RETREAT_S,
   TOW_AUTO_GUARD_LEASH,
   TOW_AUTO_MANUAL_RESUME_S,
   TOW_AUTO_PASS_TICKS,
@@ -78,6 +81,62 @@ function runPass(sim: Simulation): void {
   while (sim.tick % TOW_AUTO_PASS_TICKS !== 0);
 }
 
+/** Drops a wreck `dist` along the path from the refinery, with a scout on Hold keeping it in sight. */
+function spottedWreck(
+  sim: Simulation,
+  ref: { x: number; z: number },
+  dist: number
+): { spot: { x: number; z: number }; wreck: Wreck } {
+  const spot = pointAlongPath(sim, ref, dist);
+  const wreck = pushWreck(sim, spot);
+  must(sim.spawnUnit(0, 'scout', spot.x + 1, spot.z, 0)).stance = 'hold';
+  return { spot, wreck };
+}
+
+/** A rig 40 out with a wreck beside it, steps until it is hauling that wreck home. */
+function haulUnderway(): { sim: Simulation; ref: { x: number; z: number }; rig: SimUnitState; wreck: Wreck } {
+  const { sim, ref } = setup();
+  const spot = pointAlongPath(sim, ref, 40);
+  const rig = must(sim.spawnUnit(0, 'towrig', spot.x, spot.z, 0));
+  const wreck = pushWreck(sim, { x: spot.x + 2, z: spot.z });
+  run(sim, 3, () => rig.towingTargetId === wreck.id && rig.state === 'MOVING');
+  return { sim, ref, rig, wreck };
+}
+
+/** Steps a live sim and its restored copy side by side, failing on the first tick they differ. */
+function stepInParity(
+  sim: Simulation,
+  re: Simulation,
+  rig: SimUnitState,
+  seconds: number,
+  extra: (s: Simulation) => unknown
+): void {
+  const rr = must(re.unitById.get(rig.id));
+  for (let i = 0; i < Math.round(seconds / SIM_DT); i++) {
+    sim.step(SIM_DT);
+    re.step(SIM_DT);
+    const live = JSON.stringify([entryOf(sim, rig), extra(sim)]);
+    const restored = JSON.stringify([entryOf(re, rr), extra(re)]);
+    if (live !== restored || rig.x !== rr.x || rig.z !== rr.z) {
+      assert.fail(`diverged at tick ${sim.tick}: ${live} vs ${restored}`);
+    }
+  }
+}
+
+/** A guest sim (team 1) brought up to date from the host's net snapshot. */
+function guestOf(sim: Simulation): Simulation {
+  const guest = new Simulation({
+    mapId: 'rustbasin',
+    playerFaction: 'rustborn',
+    aiFaction: 'aurelia',
+    enableAI: false,
+    isNetClient: true,
+    localTeam: 1,
+  });
+  guest.applyNetSnapshot(JSON.parse(JSON.stringify(sim.packNetSnapshot(0))));
+  return guest;
+}
+
 test('free tow rigs each claim a different visible wreck, the spare rig guards, and both wrecks reach the refinery', () => {
   const { sim, ref } = setup();
   const a = pointAlongPath(sim, ref, 10);
@@ -106,7 +165,8 @@ test('free tow rigs each claim a different visible wreck, the spare rig guards, 
 
 test('a rig sent after a wreck turns back when the team loses sight of it', () => {
   const { sim, ref } = setup();
-  const far = pointAlongPath(sim, ref, 72);
+  // Inside the home leash, out of the base buildings' sight.
+  const far = pointAlongPath(sim, ref, 50);
   const wreck = pushWreck(sim, far);
   const spotter = must(sim.spawnUnit(0, 'scout', far.x + 1, far.z, 0));
   const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
@@ -125,7 +185,7 @@ test('a rig sent after a wreck turns back when the team loses sight of it', () =
     'the wreck is still out there'
   );
   const goal = must(rig.moveGoal, 'the rig has somewhere to go');
-  assert.ok(Math.hypot(goal.x - far.x, goal.z - far.z) > 30, 'the rig heads back toward base, not to the wreck');
+  assert.ok(Math.hypot(goal.x - far.x, goal.z - far.z) > 12, 'the rig goes back to guarding, not on to the wreck');
 });
 
 test('a player order takes a rig off auto-salvage until it has sat idle, then it goes back to work', () => {
@@ -376,31 +436,14 @@ test('a save taken right after a rig is sent at an unreachable wreck plays out t
   // The walls are test-only grid edits, not part of the save.
   ringOff(re, a);
   ringOff(re, b);
-  const rr = must(re.unitById.get(rig.id));
-  for (let i = 0; i < Math.round((TOW_AUTO_FAIL_COOLDOWN_S + 10) / SIM_DT); i++) {
-    sim.step(SIM_DT);
-    re.step(SIM_DT);
-    const live = JSON.stringify([entryOf(sim, rig), strat(sim).towAuto.serializeFailed()]);
-    const restored = JSON.stringify([entryOf(re, rr), strat(re).towAuto.serializeFailed()]);
-    if (live !== restored || rig.x !== rr.x || rig.z !== rr.z) {
-      assert.fail(`diverged at tick ${sim.tick}: ${live} vs ${restored}`);
-    }
-  }
+  stepInParity(sim, re, rig, TOW_AUTO_FAIL_COOLDOWN_S + 10, (s) => strat(s).towAuto.serializeFailed());
 });
 
 test('the net snapshot carries tow rig claims and the failed-wreck memory to a guest', () => {
   const { sim, rig } = unreachableSetup();
   runPass(sim);
   runPass(sim);
-  const guest = new Simulation({
-    mapId: 'rustbasin',
-    playerFaction: 'rustborn',
-    aiFaction: 'aurelia',
-    enableAI: false,
-    isNetClient: true,
-    localTeam: 1,
-  });
-  guest.applyNetSnapshot(JSON.parse(JSON.stringify(sim.packNetSnapshot(0))));
+  const guest = guestOf(sim);
   const host = strat(sim).towAuto;
   const net = strat(guest).towAuto;
   assert.ok(host.failed.size > 0);
@@ -452,11 +495,7 @@ test('Hold set mid-fetch or mid-haul stops the rig where it is', () => {
     assert.ok(Math.hypot(rig.x - at.x, rig.z - at.z) < 1, 'the rig stays put');
   }
   {
-    const { sim, ref } = setup();
-    const spot = pointAlongPath(sim, ref, 40);
-    const rig = must(sim.spawnUnit(0, 'towrig', spot.x, spot.z, 0));
-    const wreck = pushWreck(sim, { x: spot.x + 2, z: spot.z });
-    run(sim, 3, () => rig.towingTargetId === wreck.id && rig.state === 'MOVING');
+    const { sim, rig, wreck } = haulUnderway();
     assert.equal(entryOf(sim, rig)?.mode, 'deliver');
     assert.ok(sim.executeNetCommand(0, 'setStance', { unitIds: [rig.id], stance: 'hold' }));
     runPass(sim);
@@ -491,7 +530,7 @@ test('a far tow order on a target the team cannot see is refused the same as an 
 
 test('an enemy the team cannot see does not make a rig drop its claim', () => {
   const { sim, ref } = setup();
-  const far = pointAlongPath(sim, ref, 72);
+  const far = pointAlongPath(sim, ref, 50);
   const wreck = pushWreck(sim, far);
   const sightR = (UNITS.scout.sight ?? 8) * TILE_SIZE;
   const range = must(UNITS.tank.weapon?.range);
@@ -561,4 +600,245 @@ test('towTarget only takes a finite numeric target id', () => {
   assert.equal(rig.towingTargetId ?? null, null);
   assert.ok(sim.executeNetCommand(0, 'towTarget', { unitIds: [rig.id], targetId: wreck.id, targetKind: 'wreck' }));
   assert.equal(rig.towingTargetId, wreck.id);
+});
+
+// ---------------------------------------------------------------------------
+// Rigs keep out of fights: retreat under fire, hot zones, route danger, home leash, low health.
+// ---------------------------------------------------------------------------
+
+interface AutoInternals {
+  addHotZone(team: number, x: number, z: number, now: number): void;
+}
+
+/** A rig on its way to a wreck 40 units out, with a scout keeping the wreck in sight. */
+function fetchUnderway(): { sim: Simulation; ref: { x: number; z: number }; wreck: Wreck; rig: SimUnitState } {
+  const { sim, ref } = setup();
+  const { wreck } = spottedWreck(sim, ref, 40);
+  const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.targetId, wreck.id, 'the rig sets out for the wreck');
+  run(sim, 2);
+  return { sim, ref, wreck, rig };
+}
+
+function nearOwnBase(sim: Simulation, p: { x: number; z: number }, within: number): boolean {
+  return sim.buildings.some((b) => b.team === 0 && b.hp > 0 && Math.hypot(p.x - b.x, p.z - b.z) <= within);
+}
+
+test('a rig hit on its way to a wreck drops the job, marks the spot for the team and drives home', () => {
+  const { sim, ref, wreck, rig } = fetchUnderway();
+  sim.damageUnit(rig, 60, null);
+  runPass(sim);
+  const e = must(entryOf(sim, rig));
+  assert.equal(e.mode, 'retreat', 'the rig retreats');
+  assert.equal(e.targetId, null, 'the claim is dropped');
+  const auto = strat(sim).towAuto;
+  assert.ok(
+    auto.hotZones.some((h) => h.team === 0 && Math.hypot(h.x - rig.x, h.z - rig.z) < 8),
+    'the hit leaves a hot zone where it happened'
+  );
+  assert.ok(
+    auto.serializeFailed().some((r) => r[0] === 0 && r[2] === wreck.id),
+    'the wreck is skipped by the whole team'
+  );
+  const goal = must(rig.moveGoal, 'the rig has orders');
+  assert.ok(nearOwnBase(sim, goal, 16), `the rig heads home, goal ${goal.x.toFixed(1)},${goal.z.toFixed(1)}`);
+
+  const rig2 = must(sim.spawnUnit(0, 'towrig', ref.x + 1, ref.z + 3, 0));
+  runPass(sim);
+  assert.equal(entryOf(sim, rig2)?.targetId ?? null, null, 'a teammate does not take the wreck either');
+
+  run(sim, TOW_AUTO_RETREAT_S + 1);
+  assert.notEqual(entryOf(sim, rig)?.mode, 'retreat', 'the rig goes back to work once it has rested');
+});
+
+test('a rig hit with no base left to go home to stops instead of driving on to the wreck', () => {
+  const { sim, wreck, rig } = fetchUnderway();
+  for (const b of sim.buildings) {
+    if (b.team === 0 && ['refinery', 'smelter', 'yard', 'extractor'].includes(b.type)) b.hp = 0;
+  }
+  sim._cleanupDead();
+  // A power plant keeps the team in the game; it is no anchor and takes no drop-offs.
+  must(placeNearSpawn(sim, 0, 'power'), 'power plant placed');
+  sim._checkVictory();
+  assert.equal(sim.gameOver, false, 'the team is still in the game');
+  assert.ok(
+    !sim.buildings.some(
+      (b) => b.team === 0 && b.hp > 0 && ['refinery', 'smelter', 'yard', 'extractor'].includes(b.type)
+    )
+  );
+  sim.damageUnit(rig, 60, null);
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.mode, 'retreat', 'the rig retreats');
+  const before = Math.hypot(wreck.x - rig.x, wreck.z - rig.z);
+  run(sim, 2);
+  const goal = rig.moveGoal;
+  assert.ok(!goal || Math.hypot(goal.x - wreck.x, goal.z - wreck.z) > 4, 'the rig no longer has orders to the wreck');
+  assert.ok(Math.hypot(wreck.x - rig.x, wreck.z - rig.z) >= before - 1, 'the rig does not close on the wreck');
+});
+
+test('a rig ambushed by a real enemy gun gets away and does not stop to trade shots', () => {
+  const { sim, wreck, rig } = fetchUnderway();
+  run(sim, 4);
+  assert.equal(entryOf(sim, rig)?.mode, 'fetch', 'the rig is well out from the base');
+  // An enemy tank on Hold appears just ahead of the rig, already in range.
+  const dx = wreck.x - rig.x;
+  const dz = wreck.z - rig.z;
+  const len = Math.hypot(dx, dz);
+  const tank = must(sim.spawnUnit(1, 'tank', rig.x + (dx / len) * 7, rig.z + (dz / len) * 7, 0));
+  tank.stance = 'hold';
+  const range = must(UNITS.tank.weapon?.range);
+  const hp0 = rig.hp;
+  let attacking = 0;
+  let retreated = false;
+  run(sim, 20, () => {
+    if (rig.state === 'ATTACKING') attacking++;
+    if (entryOf(sim, rig)?.mode === 'retreat') retreated = true;
+    return false;
+  });
+  assert.ok(rig.hp > 0 && sim.units.includes(rig), 'the rig survives');
+  assert.ok(rig.hp < hp0, 'the tank did hit it');
+  assert.ok(retreated, 'the real hit sends the rig home');
+  assert.ok(
+    Math.hypot(rig.x - tank.x, rig.z - tank.z) > range,
+    `the rig is out of the tank’s reach: rig ${rig.x.toFixed(1)},${rig.z.toFixed(1)} tank ${tank.x.toFixed(1)},${tank.z.toFixed(1)}`
+  );
+  assert.ok(nearOwnBase(sim, rig, 24), `the rig is back at the base, at ${rig.x.toFixed(1)},${rig.z.toFixed(1)}`);
+  assert.ok(
+    attacking * SIM_DT < 1.5,
+    `the rig does not stand and fight, ${(attacking * SIM_DT).toFixed(2)}s attacking`
+  );
+  assert.ok(
+    strat(sim).towAuto.hotZones.some((h) => h.team === 0),
+    'the team remembers where it was hit'
+  );
+  assert.notEqual(entryOf(sim, rig)?.targetId, wreck.id, 'and the wreck is left alone');
+});
+
+test('the slow burn of radiation does not count as being shot at', () => {
+  const { sim, wreck, rig } = fetchUnderway();
+  for (let i = 0; i < 6; i++) {
+    sim.damageUnit(rig, 6, null, { isRadiation: true });
+    runPass(sim);
+  }
+  assert.equal(entryOf(sim, rig)?.targetId, wreck.id, 'the rig keeps its job');
+  assert.equal(strat(sim).towAuto.hotZones.length, 0, 'and marks no hot zone');
+});
+
+test('a hit while hauling keeps the rig home after the delivery', () => {
+  const { sim, ref, rig, wreck } = haulUnderway();
+  assert.equal(rig.towingTargetId, wreck.id, 'the rig latches the wreck');
+  sim.damageUnit(rig, 40, null);
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.mode, 'deliver', 'a loaded rig keeps hauling home');
+  run(sim, 30, () => !sim.wreckage.includes(wreck));
+  assert.ok(!sim.wreckage.includes(wreck), 'the load is delivered');
+  pushWreck(sim, pointAlongPath(sim, ref, 10));
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.mode, 'retreat', 'and the rig rests at home before the next job');
+});
+
+test('rigs skip a wreck whose straight route passes enemy guns the team can see', () => {
+  const { sim, ref } = setup();
+  const { spot, wreck } = spottedWreck(sim, ref, 50);
+  const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
+  // A tank two thirds of the way out, pushed off the line away from the base: the wreck itself is out of
+  // its reach, but the straight route passes within it.
+  const dx = spot.x - rig.x;
+  const dz = spot.z - rig.z;
+  const len = Math.hypot(dx, dz);
+  let px = -dz / len;
+  let pz = dx / len;
+  const mid = { x: rig.x + dx * 0.66, z: rig.z + dz * 0.66 };
+  if (Math.hypot(mid.x + px - ref.x, mid.z + pz - ref.z) < Math.hypot(mid.x - ref.x, mid.z - ref.z)) {
+    px = -px;
+    pz = -pz;
+  }
+  const tank = must(sim.spawnUnit(1, 'tank', mid.x + px * 8, mid.z + pz * 8, 0));
+  tank.stance = 'hold';
+  const reach = must(UNITS.tank.weapon?.range) + 3;
+  assert.ok(Math.hypot(tank.x - spot.x, tank.z - spot.z) > reach, 'the wreck itself is out of the tank’s reach');
+  runPass(sim);
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.targetId ?? null, null, 'the rig does not drive past the tank');
+
+  tank.hp = 0;
+  sim.units.splice(sim.units.indexOf(tank), 1);
+  sim.unitById.delete(tank.id);
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.targetId, wreck.id, 'with the tank gone the wreck is claimed');
+});
+
+test('a hot zone keeps the team’s rigs off a wreck until it cools down', () => {
+  const { sim, ref } = setup();
+  const spot = pointAlongPath(sim, ref, 20);
+  const wreck = pushWreck(sim, spot);
+  (strat(sim).towAuto as unknown as AutoInternals).addHotZone(0, spot.x, spot.z, sim.time);
+  const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.targetId ?? null, null, 'no rig drives into the hot zone');
+  run(sim, TOW_AUTO_HOT_ZONE_S + 5, () => entryOf(sim, rig)?.targetId === wreck.id);
+  assert.equal(strat(sim).towAuto.hotZones.length, 0, 'the hot zone has expired');
+  assert.equal(entryOf(sim, rig)?.targetId, wreck.id, 'then the wreck is claimed');
+});
+
+test('rigs only claim wrecks near the team’s own buildings', () => {
+  const { sim, ref } = setup();
+  spottedWreck(sim, ref, 84);
+  const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
+  runPass(sim);
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.targetId ?? null, null, 'a wreck far from home is left alone');
+});
+
+test('a badly damaged rig waits at the base and goes back to work once repaired', () => {
+  const { sim, ref } = setup();
+  const wreck = pushWreck(sim, pointAlongPath(sim, ref, 14));
+  const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
+  const full = rig.maxHp ?? must(UNITS.towrig.hp);
+  rig.hp = full * TOW_AUTO_LOW_HP * 0.5;
+  runPass(sim);
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.mode, 'retreat', 'the damaged rig stays home');
+  assert.equal(entryOf(sim, rig)?.targetId ?? null, null);
+  rig.hp = full;
+  runPass(sim);
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.targetId, wreck.id, 'repaired, it takes the wreck');
+});
+
+test('a player tow order still runs when the rig is hit', () => {
+  const { sim, ref } = setup();
+  const { wreck } = spottedWreck(sim, ref, 45);
+  const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
+  assert.ok(strat(sim).orderTowFetch(rig, { id: wreck.id, kind: 'wreck' }), 'the order is accepted');
+  run(sim, 2);
+  sim.damageUnit(rig, 60, null);
+  runPass(sim);
+  const e = must(entryOf(sim, rig));
+  assert.equal(e.mode, 'fetch', 'the player’s job goes on');
+  assert.equal(e.targetId, wreck.id);
+});
+
+test('a save taken while a rig retreats from a hot zone plays out the same once restored', () => {
+  const { sim, rig } = fetchUnderway();
+  sim.damageUnit(rig, 60, null);
+  runPass(sim);
+  assert.equal(entryOf(sim, rig)?.mode, 'retreat');
+  const re = makeSim();
+  re.restoreState(JSON.parse(JSON.stringify(sim.serializeState())));
+  stepInParity(sim, re, rig, TOW_AUTO_RETREAT_S + 5, (s) => strat(s).towAuto.serializeHotZones());
+});
+
+test('the net snapshot carries hot zones and retreating rigs to a guest', () => {
+  const { sim, rig } = fetchUnderway();
+  sim.damageUnit(rig, 60, null);
+  runPass(sim);
+  const guest = guestOf(sim);
+  const host = strat(sim).towAuto;
+  const net = strat(guest).towAuto;
+  assert.ok(host.hotZones.length > 0);
+  assert.deepEqual(net.serializeHotZones(), host.serializeHotZones());
+  assert.deepEqual(net.packNet(), host.packNet());
+  assert.equal(net.entries.get(rig.id)?.mode, 'retreat');
 });
