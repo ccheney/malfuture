@@ -3,7 +3,14 @@
  */
 
 import { MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
-import { REPAIR_CONFIG, BUILDINGS, STRUCTURE_SMALL_ARMS_MULT, UNITS, getDefName } from '../config.js';
+import {
+  REPAIR_CONFIG,
+  BUILDINGS,
+  STRUCTURE_SMALL_ARMS_MULT,
+  UNITS,
+  WRECK_SALVAGE_FRACTION,
+  getDefName,
+} from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
 import type {
   SimBuildingState,
@@ -550,9 +557,10 @@ export const combatDamageMethods = {
     if (unit.type === 'harvester' && unit.cargo > 0) {
       this._scatterCrystalBurst(unit.x, unit.z, unit.cargoVariant || CRYSTAL_VIRIDIAN, 4, 38);
     }
+    // Every unit leaves WRECK_SALVAGE_FRACTION of its Alloy cost behind as a salvage pile.
     const uAlloyCost = UNITS[unit.type]?.alloyCost || 0;
-    if (isVehicle && uAlloyCost > 0) {
-      this._dropWreckageScrap(unit.x, unit.z, Math.max(8, Math.round(uAlloyCost * 0.15)));
+    if (uAlloyCost > 0) {
+      this._dropWreckageScrap(unit.x, unit.z, Math.round(uAlloyCost * WRECK_SALVAGE_FRACTION));
     }
     this.relics?.onUnitDeath?.(unit);
     if (this.strategy?.getDirectiveBonuses?.(unit.team)?.volatileWrecks) {

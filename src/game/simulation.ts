@@ -21,7 +21,7 @@ import {
   normalizeGauntletConfig,
   normalizeGameModeId,
 } from './config.js';
-import { generateMap, resolveMapSeed } from './mapGen.js';
+import { CONTESTED_SCRAP_ALLOY, STARTER_SCRAP_ALLOY, generateMap, resolveMapSeed } from './mapGen.js';
 import { createCrystalSim, updateCrystalSim, type CrystalSeepNode, type CrystalSimLike } from './crystalSim.js';
 import { Pathfinder } from './pathfinding.js';
 import { FogOfWar } from './fogOfWar.js';
@@ -1994,8 +1994,8 @@ export class Simulation {
         x: sf.x ?? w.x,
         y: sf.y ?? this.map.getHeightAtWorld(w.x, w.z),
         z: sf.z ?? w.z,
-        amount: sf.amount ?? (sf.isStarter ? 1400 : 3200),
-        maxAmount: sf.maxAmount ?? sf.amount ?? (sf.isStarter ? 1400 : 3200),
+        amount: sf.amount ?? (sf.isStarter ? STARTER_SCRAP_ALLOY : CONTESTED_SCRAP_ALLOY),
+        maxAmount: sf.maxAmount ?? sf.amount ?? (sf.isStarter ? STARTER_SCRAP_ALLOY : CONTESTED_SCRAP_ALLOY),
         isStarter: Boolean(sf.isStarter),
         isWreckagePile: Boolean(sf.isWreckagePile),
       };

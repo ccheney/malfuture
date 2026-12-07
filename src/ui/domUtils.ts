@@ -54,6 +54,18 @@ export function formatClockMmSs(sec: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/**
+ * Floating world text for display: any number with a fraction is shown whole from 10 up and to one
+ * decimal below 10 ("+$101.6199" -> "+$102", "+2.44A" -> "+2.4A"). The sim keeps the exact value.
+ */
+export function formatPopupText(text: unknown): string {
+  return String(text ?? '').replace(/\d+\.\d+/g, (m) => {
+    const n = Number(m);
+    if (!Number.isFinite(n)) return m;
+    return n >= 10 ? String(Math.round(n)) : String(Math.round(n * 10) / 10);
+  });
+}
+
 export function formatCeilClockMmSs(sec: unknown): string {
   const raw = Number(sec);
   const s = Math.max(0, Math.ceil(Number.isFinite(raw) ? raw : 0));
