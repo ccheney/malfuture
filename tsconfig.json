@@ -1,14 +1,19 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
+    "target": "ES2025",
+    "lib": ["ES2025", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "moduleDetection": "force",
     "allowJs": false,
     "checkJs": false,
     "noEmit": true,
     "strict": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "noImplicitOverride": true,
+    "noUncheckedSideEffectImports": true,
     "skipLibCheck": true,
-    "isolatedModules": true,
     "types": ["node"]
   },
   "include": ["src/**/*", "api/**/*", "tests/**/*", "vite.config.ts"]

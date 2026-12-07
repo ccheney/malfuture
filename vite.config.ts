@@ -90,7 +90,7 @@ export default defineConfig(({ command }) => {
       __MALFUTURE_BUILD_ID__: JSON.stringify(buildId),
     },
     build: {
-      target: 'es2022',
+      target: 'es2025',
       outDir: 'dist',
       emptyOutDir: true,
       chunkSizeWarningLimit: 1200,
@@ -122,7 +122,7 @@ export default defineConfig(({ command }) => {
       },
       env: {
         browser: true,
-        es2022: true,
+        es2025: true,
         node: true,
       },
       options: {

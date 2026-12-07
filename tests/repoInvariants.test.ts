@@ -83,8 +83,24 @@ test('100% strict TypeScript across src/, api/, tests/, and vite.config.ts (0 .j
     compilerOptions: Record<string, unknown>;
     include: string[];
   };
+  assert.equal(tsconfig.compilerOptions.target, 'ES2025', 'tsconfig.json must target ES2025');
   assert.equal(tsconfig.compilerOptions.strict, true, 'tsconfig.json must enforce strict: true');
-  assert.equal(tsconfig.compilerOptions.isolatedModules, true, 'tsconfig.json must enforce isolatedModules: true');
+  assert.equal(
+    tsconfig.compilerOptions.verbatimModuleSyntax,
+    true,
+    'tsconfig.json must enforce verbatimModuleSyntax: true'
+  );
+  assert.equal(
+    tsconfig.compilerOptions.erasableSyntaxOnly,
+    true,
+    'tsconfig.json must enforce erasableSyntaxOnly: true'
+  );
+  assert.equal(
+    tsconfig.compilerOptions.noImplicitOverride,
+    true,
+    'tsconfig.json must enforce noImplicitOverride: true'
+  );
+  assert.equal(tsconfig.compilerOptions.moduleDetection, 'force', 'tsconfig.json must enforce moduleDetection: force');
   assert.equal(tsconfig.compilerOptions.allowJs, false, 'tsconfig.json must enforce allowJs: false');
   assert.equal(tsconfig.compilerOptions.noEmit, true, 'tsconfig.json must enforce noEmit: true');
   for (const inc of ['src/**/*', 'api/**/*', 'tests/**/*', 'vite.config.ts']) {

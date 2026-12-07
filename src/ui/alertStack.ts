@@ -225,11 +225,13 @@ export class AlertStackModel {
   /** When a chip was last added or refreshed by a notice, for the fallback alert button. */
   lastNoticeAt = Number.NEGATIVE_INFINITY;
   private _seq = 0;
+  readonly cap: number;
+  readonly radius: number;
 
-  constructor(
-    readonly cap = ALERT_STACK_CAP,
-    readonly radius = ALERT_MERGE_RADIUS
-  ) {}
+  constructor(cap = ALERT_STACK_CAP, radius = ALERT_MERGE_RADIUS) {
+    this.cap = cap;
+    this.radius = radius;
+  }
 
   /** Chips still on screen at `now`. */
   live(now: number): AlertChip[] {
