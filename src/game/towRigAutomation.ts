@@ -226,8 +226,11 @@ function hulkPos(h: TowAutoHulk): { x: number; z: number } {
 export class TowRigAutomation {
   entries = new Map<number, TowAutoEntry>();
   private issuing = false;
+  private readonly host: TowAutoHost;
 
-  constructor(private readonly host: TowAutoHost) {}
+  constructor(host: TowAutoHost) {
+    this.host = host;
+  }
 
   /** True when this team's tow rigs run on their own. */
   isTeamAutomated(team: number): boolean {
