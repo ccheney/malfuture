@@ -166,7 +166,7 @@ test('Issue #123: replays recorded under older simulation rules are reported as 
   assert.equal(
     REPLAY_SIM_VERSION,
     '2.5.0',
-    'bumped for the launchpad command rework, then human-only diplomacy, then the MCV pop-cap recovery, then tow rig auto-salvage, then tow rigs keeping out of fights'
+    'bumped for the launchpad command rework, then human-only diplomacy, then the MCV pop-cap recovery, then tow rig auto-salvage, then the Dec 7 batch (tow rigs keeping out of fights, UGV base patrol, alloy rebalance, base ring vision, small arms vs structures)'
   );
   assert.equal(replaySimVersionDiffers({ simVersion: '2.0.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: '2.1.0' }), true);
