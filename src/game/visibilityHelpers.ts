@@ -151,3 +151,65 @@ export function shouldPlaySimStrategyAudio(kind: string, ctx: StrategyAudioConte
   }
   return true;
 }
+
+/** Who is looking: the local team (or replay POV team), its allies, and whether fog is lifted (observers). */
+export interface ViewerTeamContext {
+  localTeam: number;
+  ignoreFog: boolean;
+  isAllyTeam?: (a: number, b: number) => boolean;
+}
+
+function isTeamId(team: unknown): team is number {
+  return typeof team === 'number' && Number.isInteger(team) && team >= 0;
+}
+
+/** True when `team` is the viewer's team or one of its allies. */
+export function isViewerTeam(team: number | null | undefined, ctx: ViewerTeamContext): boolean {
+  if (!isTeamId(team) || ctx.localTeam < 0) return false;
+  if (team === ctx.localTeam) return true;
+  return Boolean(ctx.isAllyTeam?.(ctx.localTeam, team));
+}
+
+/** The teams a combat cue names: the team that fired or owned what blew up, and the team that was hit. */
+export interface CombatCueTeams {
+  team?: number | null;
+  victimTeam?: number | null;
+  wx?: number;
+  wz?: number;
+}
+
+export interface CombatMusicContext extends ViewerTeamContext {
+  isPosVisible: (wx: number | undefined, wz: number | undefined) => boolean;
+}
+
+/**
+ * Whether a combat cue may raise the battle music. Observers with full vision hear every fight. A cue that
+ * names a shooter or a victim counts only when one of them is the viewer's team or an ally, wherever it
+ * happens: a fight between other teams never counts, seen or not. A cue that names neither (a disaster or
+ * another map event) counts when the viewer can see where it happens.
+ */
+export function shouldCombatCueHeatMusic(cue: CombatCueTeams, ctx: CombatMusicContext): boolean {
+  if (ctx.ignoreFog || ctx.localTeam < 0) return true;
+  if (isTeamId(cue.team) || isTeamId(cue.victimTeam)) {
+    return isViewerTeam(cue.team, ctx) || isViewerTeam(cue.victimTeam, ctx);
+  }
+  return ctx.isPosVisible(cue.wx, cue.wz);
+}
+
+/** Alerts every player hears about, whichever team raised them: victory countdowns and bounties. */
+const GAME_WIDE_ALERT_TYPES: ReadonlySet<string> = new Set(['sacred', 'wonder', 'bounty']);
+
+/**
+ * Whether a `sim.alerts` entry is for this viewer: one raised for the viewer's team or an ally, one that
+ * names no team, or a game-wide countdown. Another team's alerts (its relic pickups, captures, edicts) stay
+ * off the viewer's minimap, alert sound and alert jump. Observers with full vision see them all.
+ */
+export function isAlertForViewer(
+  alert: { readonly type?: string; readonly team?: number | null } | null | undefined,
+  ctx: ViewerTeamContext
+): boolean {
+  if (!alert) return false;
+  if (ctx.ignoreFog || ctx.localTeam < 0) return true;
+  if (!isTeamId(alert.team)) return true;
+  return isViewerTeam(alert.team, ctx) || GAME_WIDE_ALERT_TYPES.has(alert.type ?? '');
+}
