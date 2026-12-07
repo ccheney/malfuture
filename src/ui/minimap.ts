@@ -36,6 +36,7 @@ import { getStarshieldPositions } from '../game/sim/buildingsAndPowers.js';
 import { regionStylesForMap, resolveRegionDistrictStyle } from '../game/map/mapThemes.js';
 import {
   isEnemySleeperHiddenToViewer,
+  isAlertForViewer,
   isEnemyUnitConcealedToViewer,
   isIonStormActive,
   type VisibilityBuildingLike,
@@ -1735,9 +1736,15 @@ export class MinimapController {
       ctx.restore();
     }
 
-    // Legacy alert ping rings
+    // Legacy alert ping rings: the viewer's own alerts only, never another team's out in the fog
     const alerts = sim.alerts || [];
+    const alertView = {
+      localTeam: playerTeam,
+      ignoreFog,
+      isAllyTeam: (_a: number, b: number) => this._isFriendlyTeam(sim, b),
+    };
     for (const a of alerts) {
+      if (!isAlertForViewer(a, alertView)) continue;
       const age = timeSec - (a.time ?? 0);
       if (age < 0 || age > 6.0) continue;
       const px = ((a.x ?? a.wx ?? 0) / WORLD_SIZE) * W;

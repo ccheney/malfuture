@@ -9,6 +9,7 @@ import { getPlaceById, type Link, type WorldGraph } from '../map/worldGraph.js';
 import { MAX_EFFECTS } from './propsAndCraters.js';
 import { isTileInSpawnBounds } from '../worldSystemHelpers.js';
 import type { Simulation } from '../simulation.js';
+import { combatCueTeam } from './combatCues.js';
 
 export const ROAD_WEIGHT_SPUR = 1;
 export const ROAD_WEIGHT_UNCLASSIFIED = 2;
@@ -627,7 +628,15 @@ export const cityAmbientMethods = {
     }
   },
 
-  _damageGroundTrafficInRadius(this: Simulation, wx: number, wz: number, radius: number, dmg: number): void {
+  /** `team`, when given, is the side whose blast caught the traffic; it only tags the audio cue. */
+  _damageGroundTrafficInRadius(
+    this: Simulation,
+    wx: number,
+    wz: number,
+    radius: number,
+    dmg: number,
+    team?: number
+  ): void {
     if (dmg < 15 || this.groundTraffic.length === 0) return;
     const hitR = radius + 0.9;
     const hitR2 = hitR * hitR;
@@ -652,7 +661,13 @@ export const cityAmbientMethods = {
           life: 0.65,
           maxLife: 0.65,
         });
-        this.pushAudioEvent('explosion', { x: car.x, z: car.z, radius: 2.6, big: false });
+        this.pushAudioEvent('explosion', {
+          x: car.x,
+          z: car.z,
+          radius: 2.6,
+          big: false,
+          team: combatCueTeam({ team }),
+        });
         this._alertCivilians(car.x, car.z, 16);
       }
     }
