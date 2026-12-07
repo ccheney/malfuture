@@ -22,6 +22,8 @@ import {
   resolveThemeAmbienceBed,
   resolveOneShotForBed,
   AMBIENCE_LOOP_CROSSFADE_SEC,
+  SILENT_AMBIENCE_SOUNDS,
+  collectMapAmbienceBeds,
   selectAmbienceSlotAssignments,
   type AmbienceCandidate,
   type AmbienceUpdateInput,
@@ -1254,7 +1256,7 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
         { x: 52, z: 52, kind: 'flare', intensity: 1.0, sound: 'amb_refinery_flare' },
         { x: 46, z: 96, kind: 'mist', intensity: 1.0, sound: 'amb_harbor_wash' },
         // On-screen emitters
-        { x: 98, z: 96, kind: 'steam', intensity: 0.9, sound: 'amb_tank_farm' }, // ~2m -> pipeline
+        { x: 98, z: 96, kind: 'vent', intensity: 0.9, sound: 'amb_container_yard' }, // ~2m -> highway
         { x: 105, z: 96, kind: 'vent', intensity: 0.9, sound: 'amb_geo_flare' }, // ~9m -> geothermal
         { x: 112, z: 96, kind: 'hologram', intensity: 0.9, sound: 'amb_neon_buzz' }, // ~16m -> neon_crowd
         { x: 118, z: 96, kind: 'flare', intensity: 0.9, sound: 'amb_flare_roar' }, // ~22m -> flare
@@ -1271,7 +1273,7 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
     const slots = ambience.getSlotStates();
     const activeBeds = slots.filter((s) => s.active).map((s) => s.bedKind);
     assert.ok(activeBeds.includes('wind'), 'Default open-land wind fallback bed must remain active');
-    assert.ok(activeBeds.includes('pipeline'), 'Nearest on-screen emitter (pipeline) must claim a slot');
+    assert.ok(activeBeds.includes('highway'), 'Nearest on-screen emitter (highway) must claim a slot');
     assert.ok(activeBeds.includes('geothermal'), 'Second nearest on-screen emitter (geothermal) must claim a slot');
     assert.ok(activeBeds.includes('neon_crowd'), 'Third nearest on-screen emitter (neon_crowd) must claim a slot');
     assert.ok(!activeBeds.includes('harbor'), 'Off-screen emitter must not displace closer on-screen emitters');
@@ -1286,7 +1288,7 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
       assert.ok(snap, `${bed} holds a slot`);
       return ambi._slots[snap.index];
     };
-    const near = graphSlot('pipeline');
+    const near = graphSlot('highway');
     const far = graphSlot('neon_crowd');
     assert.ok(near.gainNode.gain.value > 0.01, 'the nearest bed is audible in the graph');
     assert.ok(near.gainNode.gain.value > far.gainNode.gain.value, 'a nearer emitter plays louder');
@@ -1315,8 +1317,8 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
     assert.equal(openLandBeds.length, 1);
     assert.equal(openLandBeds[0].bedKind, 'wind', 'the crystal themes play the wind bed');
 
-    // Verify all 9 beds & 3 one-shots URLs are exposed
-    assert.equal(Object.keys(SOUND_BED_URLS).length, 9);
+    // Verify all 8 beds & 3 one-shots URLs are exposed
+    assert.equal(Object.keys(SOUND_BED_URLS).length, 8);
     assert.equal(Object.keys(AMBIENCE_ONESHOT_URLS).length, 3);
 
     ambience.destroy();
@@ -1417,7 +1419,7 @@ test('AmbienceAudioEngine crossfades smoothly with setTargetAtTime and zero sudd
       mapTheme: { ambience: 'wind_dust' },
       ambientEmitters: [
         { x: 40, z: 96, kind: 'flare', intensity: 1.0, sound: 'amb_refinery_flare' },
-        { x: 160, z: 96, kind: 'steam', intensity: 1.0, sound: 'amb_tank_farm' },
+        { x: 160, z: 96, kind: 'vent', intensity: 1.0, sound: 'amb_container_yard' },
       ],
     };
 
@@ -1429,37 +1431,37 @@ test('AmbienceAudioEngine crossfades smoothly with setTargetAtTime and zero sudd
     const flareSlotBefore = ambience.getSlotStates().find((s) => s.bedKind === 'flare');
     assert.ok(flareSlotBefore && flareSlotBefore.currentGain > 0.35);
 
-    // Suddenly pan camera far right across to the pipeline emitter; verify single-frame step never jumps instantaneously
+    // Suddenly pan camera far right across to the highway emitter; verify single-frame step never jumps instantaneously
     const camRight = { targetX: 160, targetZ: 96, height: 32, yaw: 0 };
     ambience.update(0.016, { map, camera: camRight });
 
     const flareSlotAfterStep = ambience.getSlotStates().find((s) => s.index === flareSlotBefore.index);
-    const pipelineSlotAfterStep = ambience.getSlotStates().find((s) => s.bedKind === 'pipeline');
+    const highwaySlotAfterStep = ambience.getSlotStates().find((s) => s.bedKind === 'highway');
     assert.ok(flareSlotAfterStep);
     assert.ok(
       Math.abs(flareSlotAfterStep.currentGain - flareSlotBefore.currentGain) < 0.12,
       `Fade-out gain step too large: ${flareSlotBefore.currentGain} -> ${flareSlotAfterStep.currentGain}`
     );
-    assert.ok(pipelineSlotAfterStep);
+    assert.ok(highwaySlotAfterStep);
     assert.ok(
-      pipelineSlotAfterStep.currentGain < 0.12,
-      `Fade-in gain started too high in 16ms: ${pipelineSlotAfterStep.currentGain}`
+      highwaySlotAfterStep.currentGain < 0.12,
+      `Fade-in gain started too high in 16ms: ${highwaySlotAfterStep.currentGain}`
     );
 
     // Verify AudioParam used smooth setTargetAtTime (tau >= 0.08s) rather than abrupt jump
-    const internalSlot = ambienceInternals(ambience)._slots[pipelineSlotAfterStep.index];
+    const internalSlot = ambienceInternals(ambience)._slots[highwaySlotAfterStep.index];
     assert.ok(
       internalSlot.gainNode.gain.lastTau !== null && internalSlot.gainNode.gain.lastTau >= 0.15,
       'Slot gain ramp must use smooth time constant'
     );
 
-    // Sweep 1.5s more: flare fades cleanly to idle and pipeline settles up
+    // Sweep 1.5s more: flare fades cleanly to idle and highway settles up
     for (let i = 0; i < 30; i++) {
       ambience.update(0.05, { map, camera: camRight });
     }
-    const pipelineSettled = ambience.getSlotStates().find((s) => s.bedKind === 'pipeline');
+    const highwaySettled = ambience.getSlotStates().find((s) => s.bedKind === 'highway');
     const flareSettled = ambience.getSlotStates().find((s) => s.bedKind === 'flare');
-    assert.ok(pipelineSettled && pipelineSettled.currentGain > 0.35);
+    assert.ok(highwaySettled && highwaySettled.currentGain > 0.35);
     assert.equal(flareSettled, undefined, 'Off-range flare slot should cleanly retire after fading out');
   } finally {
     cleanup();
@@ -1522,11 +1524,11 @@ test('AmbienceAudioEngine one-shot scheduler is seed-deterministic, handles 404 
   }
 });
 
-test('ElevenLabs ambience beds & one-shots (#91): all 9 looping beds run 20 to 30 s and the 3 one-shots are short cues', () => {
+test('ElevenLabs ambience beds & one-shots (#91): all 8 looping beds run 20 to 30 s and the 3 one-shots are short cues', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const bedEntries = Object.entries(SOUND_BED_URLS);
   const oneShotEntries = Object.entries(AMBIENCE_ONESHOT_URLS);
-  assert.equal(bedEntries.length, 9, `Expected 9 ambience bed URLs, got ${bedEntries.length}`);
+  assert.equal(bedEntries.length, 8, `Expected 8 ambience bed URLs, got ${bedEntries.length}`);
   assert.equal(oneShotEntries.length, 3, `Expected 3 ambience one-shot URLs, got ${oneShotEntries.length}`);
 
   // Lengths read from the MPEG frames: #91 asks for 20 to 30 s beds; one-shots are short cues.
@@ -1552,7 +1554,7 @@ test('the wobbling siren and creak one-shots are gone, and the beds that used th
   for (const file of ['amb_oneshot_far_siren.mp3', 'amb_oneshot_gantry_creak.mp3']) {
     assert.ok(!fs.existsSync(path.join(rootDir, 'assets', 'sfx', file)), `${file} is deleted`);
   }
-  for (const bed of ['wind', 'highway', 'flare', 'pipeline', 'neon_crowd', 'rain_metal'] as const) {
+  for (const bed of ['wind', 'highway', 'flare', 'neon_crowd', 'rain_metal'] as const) {
     assert.equal(resolveOneShotForBed(bed), null, `${bed} plays no one-shot`);
   }
   for (const sound of ['amb_scrapyard_crane', 'amb_sign_creak', 'amb_highway_checkpoint', 'amb_precinct_hum']) {
@@ -2327,6 +2329,41 @@ test('Simulation applies 15s fog hysteresis and emits each disaster announcement
   assert.equal(ionEvs.length, 1, 'Ion storm disaster must emit ion_storm announcement exactly once');
 });
 
+test('the hissing pipeline bed is gone and the sources that played it are silent', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  assert.ok(!('pipeline' in SOUND_BED_URLS), 'no pipeline bed URL');
+  assert.ok(!fs.existsSync(path.join(rootDir, 'assets/sfx/amb_pipeline.mp3')), 'the pipeline bed file is removed');
+
+  // Every source that played the pipeline loop, and any pipe, pump, steam, industrial or foundry label,
+  // resolves to no bed instead of falling through to rain, flare, wind or the crowd bed.
+  for (const raw of [...SILENT_AMBIENCE_SOUNDS, 'amb_sluice_drain', 'steam', 'mist', 'pump_house', 'industrial_hub']) {
+    assert.equal(resolveSoundBedKind(raw, 'flare'), null, `${raw} plays no bed`);
+  }
+  assert.equal(resolveThemeAmbienceBed('foundry_press'), 'wind', 'the foundry theme plays the wind bed');
+  assert.equal(resolveSoundBedKind('amb_harbor_wash', 'wind'), 'harbor', 'harbour kits keep the harbour bed');
+
+  // A map whose only sources are steam vents, a tank farm and an industrial district plays only its theme bed.
+  const camera = { targetX: 100, targetZ: 100, height: 40, yaw: 0 };
+  const quietMap = {
+    seed: 11,
+    mapTheme: { ambience: 'foundry_press' },
+    ambientEmitters: [
+      { x: 100, z: 100, kind: 'steam', intensity: 1, sound: 'amb_tank_farm' },
+      { x: 104, z: 98, kind: 'steam', intensity: 1 },
+      { x: 96, z: 102, kind: 'mist', intensity: 1, sound: 'amb_greenhouse_mist' },
+    ],
+    sceneSites: [{ x: 102, z: 104, sound: 'amb_pump_station', state: 'intact' }],
+    urbanDistricts: [{ id: 'd0', kind: 'industrial_hub', cx: 100, cz: 100, radius: 18 }],
+  };
+  assert.deepEqual(collectMapAmbienceBeds(quietMap), ['wind'], 'only the theme bed is loaded');
+  const picked = selectAmbienceSlotAssignments({ map: quietMap, camera, sim: { weather: { type: 'clear' } } }, 6);
+  assert.deepEqual(
+    picked.map((c) => [c.sourceType, c.bedKind]),
+    [['fallback', 'wind']],
+    'no slot plays for a silenced source'
+  );
+});
+
 test('rain plays once and quietly, the crystal tone is gone and horns sit low', () => {
   const camera = { targetX: 100, targetZ: 100, height: 48, yaw: 0 };
   const rainBeds = (list: AmbienceCandidate[]) => list.filter((c) => c.bedKind === 'rain_metal');
@@ -2373,7 +2410,8 @@ test('rain plays once and quietly, the crystal tone is gone and horns sit low', 
     assert.equal(resolveThemeAmbienceBed(raw), 'wind', `${raw} theme plays the wind bed`);
   }
   for (const raw of ['amb_relic_hum', 'crystal', 'crystal_field', 'relic_vault', 'spire_glow']) {
-    assert.ok(resolveSoundBedKind(raw, 'wind') in SOUND_BED_URLS, `${raw} resolves to a shipped bed`);
+    const bed = resolveSoundBedKind(raw, 'wind');
+    assert.ok(bed !== null && bed in SOUND_BED_URLS, `${raw} resolves to a shipped bed`);
   }
   assert.equal(resolveSoundBedKind('amb_relic_hum', 'wind'), 'transformer');
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');

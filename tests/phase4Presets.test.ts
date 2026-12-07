@@ -55,7 +55,7 @@ function litStats(state: GroundLayersState) {
   return { lit, hot, white, sum, maxLuma };
 }
 
-test('Presets (#84, #90): emitters keep the five emitter kinds, and every sound names a bed', () => {
+test('Presets (#84, #90): emitters keep the five emitter kinds, and every sound names a bed or is silenced', () => {
   assert.equal(PRESET_IDS.length, 21);
   const unknown = '__unknown__' as unknown as Parameters<typeof resolveSoundBedKind>[1];
   for (const [id, map] of maps) {
@@ -68,14 +68,14 @@ test('Presets (#84, #90): emitters keep the five emitter kinds, and every sound 
       if (em.sound) {
         withSound++;
         const bed = resolveSoundBedKind(em.sound, unknown);
-        assert.ok(bed && bed in SOUND_BED_URLS, `${id}: emitter sound ${em.sound} names a bed`);
+        assert.ok(bed === null || bed in SOUND_BED_URLS, `${id}: emitter sound ${em.sound} names a bed`);
       }
     }
     assert.ok(withSound > 0, `${id}: some emitters carry a sound`);
     for (const site of map.sceneSites ?? []) {
       if (site.sound) {
         const bed = resolveSoundBedKind(site.sound, unknown);
-        assert.ok(bed && bed in SOUND_BED_URLS, `${id}: ${site.sound}`);
+        assert.ok(bed === null || bed in SOUND_BED_URLS, `${id}: ${site.sound}`);
       }
       if (site.wetApron) assert.ok((site.padRadius ?? 0) > 0, `${id}: ${site.id} is a wet apron only with a pad`);
     }
