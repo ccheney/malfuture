@@ -840,18 +840,13 @@
   user-select: text;
 }
 
-/* Battlefield preview fits inside 604px column height when Room Bar is visible at 1440x900 */
+/* Battlefield preview fits inside 604px column height when Room Bar is visible at 1440x900.
+   The canvas has no room override: the base rule scales it to fit, since this box can shrink below 308px. */
 #match-setup[data-room='true'] .fs-pv,
 #match-setup:has(#mp-bar:not([hidden])) .fs-pv {
   width: 100%;
   height: 308px;
   aspect-ratio: auto;
-}
-
-#match-setup[data-room='true'] #lobby-map-preview,
-#match-setup:has(#mp-bar:not([hidden])) #lobby-map-preview {
-  width: 308px;
-  height: 308px;
 }
 
 @media (max-height: 820px) {
@@ -860,12 +855,6 @@
     width: auto;
     height: 220px;
     aspect-ratio: 1;
-  }
-
-  #match-setup[data-room='true'] #lobby-map-preview,
-  #match-setup:has(#mp-bar:not([hidden])) #lobby-map-preview {
-    width: 100%;
-    height: 100%;
   }
 }
 

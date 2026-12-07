@@ -21,6 +21,29 @@ export function readRepoFile(...parts: string[]): string {
   return fs.readFileSync(path.join(REPO_ROOT, ...parts), 'utf8');
 }
 
+/** Returns the declaration block of the first rule whose selector list is exactly `selector`. */
+export function cssRuleBody(css: string, selector: string): string {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = css.match(new RegExp(`(?:^|\\n)${esc}\\s*\\{([^}]*)\\}`));
+  if (!m) throw new Error(`rule ${selector} not found`);
+  return m[1];
+}
+
+/**
+ * Every innermost rule in `css`, including those nested in @media or other at-rule blocks, with its
+ * selectors split and trimmed. Comments and leading `@import`-style statements are dropped so their
+ * text is never read as a selector.
+ */
+export function cssRules(css: string): { selectors: string[]; body: string }[] {
+  const out: { selectors: string[]; body: string }[] = [];
+  const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const m of bare.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const prelude = m[1].slice(m[1].lastIndexOf(';') + 1);
+    out.push({ selectors: splitTopLevelSelectors(prelude), body: m[2] });
+  }
+  return out;
+}
+
 export function splitTopLevelSelectors(sel: string, trim = true): string[] {
   const out: string[] = [];
   let depth = 0;

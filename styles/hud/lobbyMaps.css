@@ -586,8 +586,10 @@
 
 #lobby-map-preview {
   display: block;
+  /* Fills whatever box the layout gives it; contain keeps the fixed square bitmap square and uncropped */
   width: 100%;
   height: 100%;
+  object-fit: contain;
 }
 
 .lobby-preview-badge {
@@ -628,7 +630,8 @@
   font-size: 22px;
   font-weight: 700;
   letter-spacing: 0.05em;
-  line-height: 1.1;
+  /* Matches .fs-mnm: a 1.1 line box clips the display face's caps under overflow: hidden */
+  line-height: 1.25;
   text-transform: uppercase;
   color: var(--chalk);
   white-space: nowrap;
@@ -886,7 +889,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: none;
+  /* The preview gives up height when the column is short, so the map name, tag and specs keep theirs */
+  flex: 0 1 auto;
+  min-height: 140px;
   width: 100%;
   aspect-ratio: 1;
   background: #04070b;
@@ -902,13 +907,21 @@
   border-color: rgba(44, 246, 255, 0.5);
 }
 
+.fs-mapc > .fs-mnm,
+.fs-mapc > .fs-mtg,
+.fs-mapc > .fs-spec,
+.fs-mapc > .fs-mdesc {
+  flex: none;
+}
+
 .fs-mnm {
   margin-top: 10px;
   font-family: var(--font-display);
   font-size: 22px;
   font-weight: 700;
   letter-spacing: 0.05em;
-  line-height: 1.1;
+  /* The display face's caps run taller than 1.1em; a shorter line box clips them under overflow: hidden */
+  line-height: 1.25;
   text-transform: uppercase;
   color: var(--chalk);
   white-space: nowrap;
@@ -1330,6 +1343,12 @@
   min-height: 0;
   overflow-y: auto;
   padding-bottom: 12px;
+}
+
+/* The detail panel scrolls; without this its overflow-hidden title and tag shrink and clip instead */
+.maps-detail-map > .fs-mnm,
+.maps-detail-map > .fs-mtg {
+  flex: none;
 }
 
 .maps-detail-map[hidden] {
