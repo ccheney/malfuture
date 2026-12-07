@@ -675,7 +675,7 @@ function makeDefaultMutators(patch: Record<string, unknown> = {}): LobbyMutators
 function makeDefaultProcedural(patch: Record<string, unknown> = {}): LobbyProceduralConfig {
   return {
     enabled: Boolean(patch.enabled ?? false),
-    players: [2, 3, 4, 6].includes(Number(patch.players)) ? Number(patch.players) : 2,
+    players: [2, 3, 4, 5, 6].includes(Number(patch.players)) ? Number(patch.players) : 2,
     theme: String(patch.theme || 'megacity'),
     resources: String(patch.resources || 'standard'),
     urbanDensity: String(patch.urbanDensity || 'standard'),

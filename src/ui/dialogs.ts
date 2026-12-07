@@ -24,6 +24,7 @@ import {
   RESEARCH,
   POWERS,
   getMapsForMode,
+  getSelectableMapPlayerCounts,
   getSuperweaponEconomyMult,
   getSuperweaponTechTimeMult,
   getNomadicReserveScale,
@@ -2739,9 +2740,10 @@ export class DialogsController {
       return this.lobbyState.procedural.players || 2;
     }
     const meta = MAPS[this.lobbyState.mapId];
-    if (NOMAD_MAP_BY_ID[this.lobbyState.mapId] || SIEGE_MAP_BY_ID[this.lobbyState.mapId]) {
+    const supported = getSelectableMapPlayerCounts(meta);
+    if (supported) {
       const catPlayers = Number(this.lobbyState.category);
-      if (Number.isInteger(catPlayers) && meta?.supportedPlayers?.includes(catPlayers)) {
+      if (Number.isInteger(catPlayers) && supported.includes(catPlayers)) {
         return catPlayers;
       }
     }
@@ -3972,23 +3974,26 @@ export class DialogsController {
     const curMode = typeof this._getLobbyGameMode === 'function' ? this._getLobbyGameMode() : 'skirmish';
     const isSiege = curMode === 'siege_protocol';
     const isMonolith = curMode === 'monolith_siege';
-    const isNomadic = curMode === 'nomadic_mcv';
     const isGauntlet = curMode === 'tactical_gauntlet';
-    const rawTarget = [2, 3, 4, 6].includes(Number(desiredPlayers)) ? Number(desiredPlayers) : base.playerCount;
-    const targetCount = isGauntlet ? 2 : isSiege ? Math.max(2, Math.min(4, rawTarget)) : rawTarget;
     const isProc = Boolean(base.procedural?.enabled || base.mapId === 'procedural');
+    const rawTarget = [2, 3, 4, 5, 6].includes(Number(desiredPlayers)) ? Number(desiredPlayers) : base.playerCount;
+    const targetCount = isGauntlet
+      ? 2
+      : isSiege
+        ? Math.max(2, Math.min(4, rawTarget))
+        : isProc && ![2, 3, 4, 6].includes(rawTarget)
+          ? 4
+          : rawTarget;
     let mapId = base.mapId;
     if (isProc) {
       base.procedural.players = targetCount;
     } else if (isSiege && SURVIVAL_MAP_BY_ID[mapId]) {
       // Survival maps natively support 1P-4P co-op
-    } else if (isNomadic && NOMAD_MAP_BY_ID[mapId]?.supportedPlayers?.includes(targetCount)) {
-      // Dedicated nomadic maps scale across supported player counts
-    } else if (isMonolith && SIEGE_MAP_BY_ID[mapId]?.supportedPlayers?.includes(targetCount)) {
-      // Dedicated citadel siege maps scale cleanly between 2P, 3P, and 4P
+    } else if (getSelectableMapPlayerCounts(MAPS[mapId])?.includes(targetCount)) {
+      // Multi-player-count maps scale across supported player counts
     } else if (MAPS[mapId]?.players !== targetCount) {
       const matching = getMapsForMode(curMode).find(
-        (m) => m.players === targetCount || m.supportedPlayers?.includes(targetCount)
+        (m) => m.players === targetCount || Boolean(getSelectableMapPlayerCounts(m)?.includes(targetCount))
       );
       if (matching) {
         mapId = matching.id;
@@ -4496,12 +4501,10 @@ export class DialogsController {
         this.lobbyState.procedural.enabled = false;
       } else if (MAPS[lobby.mapId]) {
         this.lobbyState.mapId = lobby.mapId;
-        const nomadMeta = NOMAD_MAP_BY_ID[lobby.mapId];
-        const monolithMeta = SIEGE_MAP_BY_ID[lobby.mapId];
-        const multiMeta = nomadMeta || monolithMeta;
+        const supported = getSelectableMapPlayerCounts(MAPS[lobby.mapId]);
         const slotCount = Array.isArray(lobby.slots) ? lobby.slots.length : Number(lobby.procedural?.players);
         const catP =
-          multiMeta && Number.isInteger(slotCount) && multiMeta.supportedPlayers?.includes(slotCount)
+          supported && Number.isInteger(slotCount) && supported.includes(slotCount)
             ? slotCount
             : MAPS[lobby.mapId].players || 2;
         this.lobbyState.category = String(catP);
@@ -4806,12 +4809,19 @@ export class DialogsController {
           resetDisallowedCategoryToFour([SURVIVAL_MAP_BY_ID, NOMAD_MAP_BY_ID, GAUNTLET_MAP_BY_ID]);
           if (this.lobbyState.category !== 'procedural') {
             const catNum = Number(this.lobbyState.category);
-            const validCat = [2, 3, 4, 6].includes(catNum) ? catNum : 4;
+            const validCat = [2, 3, 4, 5, 6].includes(catNum) ? catNum : 4;
             this.lobbyState.category = String(validCat);
             if (validCat === 6) {
               if (!MAPS[this.lobbyState.mapId] || MAPS[this.lobbyState.mapId]?.players !== 6) {
                 const sixMap = getMapsForMode('monolith_siege').find((m) => m.players === 6);
                 this.lobbyState.mapId = sixMap?.id || 'six_sector_ring';
+              }
+            } else if (validCat === 5) {
+              if (!getSelectableMapPlayerCounts(this.lobbyState.mapId)?.includes(5)) {
+                const fiveMap = getMapsForMode('monolith_siege').find((m) =>
+                  Boolean(getSelectableMapPlayerCounts(m)?.includes(5))
+                );
+                this.lobbyState.mapId = fiveMap?.id || 'helios_commons';
               }
             } else if (!SIEGE_MAP_BY_ID[this.lobbyState.mapId]) {
               this.lobbyState.mapId = getMapsForMode('monolith_siege')[0]?.id || 'monolith_citadel';
@@ -4833,6 +4843,13 @@ export class DialogsController {
               if (!MAPS[this.lobbyState.mapId] || MAPS[this.lobbyState.mapId]?.players !== 3) {
                 const threeMap = getMapsForMode('nomadic_mcv').find((m) => m.players === 3);
                 this.lobbyState.mapId = threeMap?.id || 'triad_foundry';
+              }
+            } else if (catNum === 5) {
+              if (!getSelectableMapPlayerCounts(this.lobbyState.mapId)?.includes(5)) {
+                const fiveMap = getMapsForMode('nomadic_mcv').find((m) =>
+                  Boolean(getSelectableMapPlayerCounts(m)?.includes(5))
+                );
+                this.lobbyState.mapId = fiveMap?.id || 'helios_commons';
               }
             } else {
               this.lobbyState.mapId = getMapsForMode('nomadic_mcv')[0]?.id || 'caravan_wastes';
@@ -4865,9 +4882,12 @@ export class DialogsController {
         GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
       ) {
         const targetP = Number(this.lobbyState.category) || 2;
-        const fallbackCat = [2, 3, 4, 6].includes(targetP) ? targetP : 2;
+        const fallbackCat = [2, 3, 4, 5, 6].includes(targetP) ? targetP : 2;
         this.lobbyState.category = String(fallbackCat);
-        this.lobbyState.mapId = MAP_CATALOG.find((m) => m.players === fallbackCat)?.id || 'rustbasin';
+        this.lobbyState.mapId =
+          MAP_CATALOG.find(
+            (m) => m.players === fallbackCat || Boolean(getSelectableMapPlayerCounts(m)?.includes(fallbackCat))
+          )?.id || 'rustbasin';
         this.lobbyState.procedural.enabled = false;
       }
       if (curMode === 'monolith_siege' && nextMode !== 'monolith_siege') {
@@ -4932,14 +4952,15 @@ export class DialogsController {
         });
       } else if (SURVIVAL_MAP_BY_ID[mapId]) {
         this.lobbyState.category = 'survival';
-      } else if ((NOMAD_MAP_BY_ID[mapId] || SIEGE_MAP_BY_ID[mapId]) && meta?.supportedPlayers) {
+      } else if (getSelectableMapPlayerCounts(meta)) {
+        const supported = getSelectableMapPlayerCounts(meta)!;
         const filterP = Number(playerFilter);
         const curCatP = Number(this.lobbyState.category);
-        const nextP = meta.supportedPlayers.includes(filterP)
+        const nextP = supported.includes(filterP)
           ? filterP
-          : meta.supportedPlayers.includes(curCatP)
+          : supported.includes(curCatP)
             ? curCatP
-            : meta.players || meta.supportedPlayers[0] || 4;
+            : meta.players || supported[0] || 4;
         this.lobbyState.category = String(nextP);
       } else {
         this.lobbyState.category = String(meta?.players || 2);
@@ -4970,14 +4991,7 @@ export class DialogsController {
 
   _filterMapsForPlayerCount(curMode: LobbyGameMode, targetPlayers: number): MapMeta[] {
     return getMapsForMode(curMode).filter(
-      (m) =>
-        m.players === targetPlayers ||
-        (curMode === 'nomadic_mcv' &&
-          Boolean(NOMAD_MAP_BY_ID[m.id]) &&
-          Boolean(m.supportedPlayers?.includes(targetPlayers))) ||
-        (curMode === 'monolith_siege' &&
-          Boolean(SIEGE_MAP_BY_ID[m.id]) &&
-          Boolean(m.supportedPlayers?.includes(targetPlayers)))
+      (m) => m.players === targetPlayers || Boolean(getSelectableMapPlayerCounts(m)?.includes(targetPlayers))
     );
   }
 
@@ -5064,6 +5078,8 @@ export class DialogsController {
       slots[1].allianceTeam = 1;
       slots[2].allianceTeam = 2;
       slots[3].allianceTeam = 2;
+    } else if (preset === '3v2' && count === 5) {
+      for (let i = 0; i < 5; i++) slots[i].allianceTeam = i < 3 ? 1 : 2;
     } else if (preset === '3v3' && count === 6) {
       for (let i = 0; i < 6; i++) slots[i].allianceTeam = i < 3 ? 1 : 2;
     } else if (preset === '2v2v2' && count === 6) {
@@ -5900,11 +5916,16 @@ export class DialogsController {
                 { id: 'ffa', label: 'FFA' },
                 { id: '2v2', label: '2v2' },
               ]
-            : [
-                { id: 'ffa', label: 'FFA' },
-                { id: '3v3', label: '3v3' },
-                { id: '2v2v2', label: '2v2v2' },
-              ];
+            : count === 5
+              ? [
+                  { id: 'ffa', label: 'FFA' },
+                  { id: '3v2', label: '3v2' },
+                ]
+              : [
+                  { id: 'ffa', label: 'FFA' },
+                  { id: '3v3', label: '3v3' },
+                  { id: '2v2v2', label: '2v2v2' },
+                ];
 
     const modeLabel = this._getAllianceModeLabel(activeSlots);
     for (const p of presets) {
@@ -6443,6 +6464,14 @@ export class DialogsController {
         [0.84, 0.84],
       ];
     }
+    if (playerCount === 5) {
+      const pts = [];
+      for (let i = 0; i < 5; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+        pts.push([0.5 + Math.cos(ang) * 0.36, 0.5 + Math.sin(ang) * 0.36]);
+      }
+      return pts;
+    }
     // 6P symmetrical hex perimeter
     const pts = [];
     for (let i = 0; i < 6; i++) {
@@ -6653,9 +6682,10 @@ export class DialogsController {
       if (!mapIdOverride) return this._getActivePlayerCount();
       if (SURVIVAL_MAP_BY_ID[mapMeta.id]) return Math.max(1, Math.min(4, Number(this._getActivePlayerCount()) || 4));
       if (GAUNTLET_MAP_BY_ID[mapMeta.id]) return this._lobbyMode === 'multiplayer' ? 2 : 1;
-      if (NOMAD_MAP_BY_ID[mapMeta.id] || SIEGE_MAP_BY_ID[mapMeta.id]) {
+      const supported = getSelectableMapPlayerCounts(mapMeta);
+      if (supported) {
         const filterP = Number(this.frontMapBrowser?.playerFilter);
-        if (Number.isInteger(filterP) && mapMeta.supportedPlayers?.includes(filterP)) return filterP;
+        if (Number.isInteger(filterP) && supported.includes(filterP)) return filterP;
         return mapMeta.players || 4;
       }
       return mapMeta.players > 0 ? mapMeta.players : 2;
@@ -6689,9 +6719,8 @@ export class DialogsController {
     const cacheKey = isProc
       ? `proc:${playerCount}:${theme}:${resources}:${urbanDensity}:${waterLevel}:${seed}`
       : SURVIVAL_MAP_BY_ID[mapMeta.id] ||
-          NOMAD_MAP_BY_ID[mapMeta.id] ||
-          SIEGE_MAP_BY_ID[mapMeta.id] ||
-          GAUNTLET_MAP_BY_ID[mapMeta.id]
+          GAUNTLET_MAP_BY_ID[mapMeta.id] ||
+          Boolean(getSelectableMapPlayerCounts(mapMeta))
         ? `map:${mapMeta.id}:${playerCount}${siegeSplit ? `:${siegeSplit}` : ''}`
         : `map:${mapMeta.id}`;
 
@@ -7471,16 +7500,15 @@ export class DialogsController {
       } else if (MAPS[mapId]) {
         this.lobbyState.mapId = mapId;
         this.lobbyState.procedural.enabled = false;
-        const nomadMeta = NOMAD_MAP_BY_ID[mapId];
-        const monolithMeta = SIEGE_MAP_BY_ID[mapId];
-        const multiMeta = nomadMeta || monolithMeta;
+        const supported = getSelectableMapPlayerCounts(MAPS[mapId]);
         const reqP =
+          Number(opts.players) ||
           Number(opts.nomadicPlayers) ||
           Number(opts.monolithPlayers) ||
           (Array.isArray(opts.slots) ? opts.slots.length : 0) ||
           MAPS[mapId].players ||
           2;
-        const catP = multiMeta && multiMeta.supportedPlayers?.includes(reqP) ? reqP : MAPS[mapId].players || 2;
+        const catP = supported && supported.includes(reqP) ? reqP : MAPS[mapId].players || 2;
         this.lobbyState.category = String(catP);
         if (isSiege) this.lobbyState.includeSkirmishMaps = true;
       }
@@ -9538,6 +9566,8 @@ function resolveMultiCountMapMeta(
   const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
   const isSiegeMap = Boolean(SIEGE_MAP_BY_ID[mapId]);
   const isGauntletMap = Boolean(GAUNTLET_MAP_BY_ID[mapId]);
+  const isGenericMulti =
+    !isSurvival && !isNomad && !isSiegeMap && !isGauntletMap && Boolean(getSelectableMapPlayerCounts(mapId));
   const players = isSurvival
     ? (playersOverride ?? Math.max(1, Math.min(4, Number(self._getActivePlayerCount?.()) || 4)))
     : isNomad
@@ -9546,13 +9576,16 @@ function resolveMultiCountMapMeta(
         ? (playersOverride ?? Math.max(2, Math.min(4, Number(self._getActivePlayerCount?.()) || 4)))
         : isGauntletMap
           ? (playersOverride ?? Math.max(1, Math.min(2, Number(self._getActivePlayerCount?.()) || 1)))
-          : undefined;
+          : isGenericMulti
+            ? (playersOverride ??
+              Math.max(2, Math.min(6, Number(self._getActivePlayerCount?.()) || MAPS[mapId]?.players || 4)))
+            : undefined;
   const isMonolith = typeof self._isMonolithSiegeMode === 'function' ? self._isMonolithSiegeMode() : false;
   const siegeSplit =
     isSiegeMap && isMonolith && players && self.lobbyState?.slots
       ? deriveMonolithSiegeSplit(self.lobbyState.slots, players)
       : undefined;
-  const isMulti = isSurvival || isNomad || isSiegeMap || isGauntletMap;
+  const isMulti = isSurvival || isNomad || isSiegeMap || isGauntletMap || isGenericMulti;
   const graphKey = isMulti && players ? `${mapId}:${players}${siegeSplit ? `:${siegeSplit}` : ''}` : mapId;
   const previewKey = `map:${graphKey}`;
   return { isMulti, players, siegeSplit, graphKey, previewKey };

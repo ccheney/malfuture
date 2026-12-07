@@ -210,7 +210,7 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
 
   test('pure pool, filter, spec, and step helpers match mode rules and Siege 4P cap', () => {
     const skirmishPool = getModeMapPool('skirmish');
-    assert.equal(skirmishPool.presetMaps.length, 21);
+    assert.equal(skirmishPool.presetMaps.length, 22);
     assert.equal(skirmishPool.allowsCustomSeed, true);
 
     const siegeDefault = getModeMapPool('siege_protocol', { includeSkirmishMaps: false });
@@ -218,7 +218,7 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
     assert.equal(siegeDefault.allowsCustomSeed, false);
 
     const siegeExpanded = getModeMapPool('siege_protocol', { includeSkirmishMaps: true });
-    assert.equal(siegeExpanded.presetMaps.length, 19);
+    assert.equal(siegeExpanded.presetMaps.length, 20);
     assert.equal(siegeExpanded.allowsCustomSeed, true);
     assert.equal(
       siegeExpanded.presetMaps.some((m) => m.players > 4),
@@ -262,7 +262,7 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
     assert.equal(pOpts[0].label, 'ALL');
     assert.equal(pOpts[0].count, skirmishPool.presetMaps.filter((m) => m.theme === 'megacity').length);
     const bOpts = computeBiomeFilterOptions(skirmishPool.presetMaps, '6', 'all');
-    assert.equal(bOpts[0].count, 5);
+    assert.equal(bOpts[0].count, 6);
 
     // Nomad multi-player map matches 2P, 4P, 6P
     const caravan = getMapsForMode('nomadic_mcv').find((m) => m.id === 'caravan_wastes')!;
@@ -286,8 +286,8 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
       const dialogs = new DialogsController();
       dialogs.openSkirmish({ isPauseMenu: false, view: 'setup' });
 
-      // Initial Skirmish Battlefield column: 1 / 21, 4 catalog specs, full desc in title
-      assert.equal(dom.get('lobby-map-pos').textContent, '1 / 21');
+      // Initial Skirmish Battlefield column: 1 / 22, 4 catalog specs, full desc in title
+      assert.equal(dom.get('lobby-map-pos').textContent, '1 / 22');
       assert.equal(dom.get('lobby-preview-name').textContent, 'Rustbasin Gulch');
       assert.equal(dom.get('lobby-preview-specs').children.length, 4);
       assert.equal(dom.get('lobby-preview-desc').title.length > 20, true);
@@ -296,25 +296,25 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
       // Next / Prev step through Skirmish pool cleanly
       dom.get('btn-map-next').click();
       assert.equal(dialogs.lobbyState.mapId, 'bridgehead');
-      assert.equal(dom.get('lobby-map-pos').textContent, '2 / 21');
+      assert.equal(dom.get('lobby-map-pos').textContent, '2 / 22');
       dom.get('btn-map-prev').click();
       assert.equal(dialogs.lobbyState.mapId, 'rustbasin');
-      assert.equal(dom.get('lobby-map-pos').textContent, '1 / 21');
+      assert.equal(dom.get('lobby-map-pos').textContent, '1 / 22');
 
       // Two-click map selection via CHANGE MAP -> Map Browser -> Filter -> Card -> Confirm
       dom.get('btn-change-map').click();
       assert.equal(dialogs.frontViewHost.currentView, 'maps');
       assert.equal(dom.get('front-maps').hidden, false);
-      assert.equal(dom.get('maps-shown-count').textContent, '21 OF 21 MAPS');
+      assert.equal(dom.get('maps-shown-count').textContent, '22 OF 22 MAPS');
 
       // Custom Seed leads grid on Skirmish
       const cards = dom.get('lobby-map-cards').children;
       assert.equal(cards[0].dataset.mapId, 'procedural');
-      assert.equal(cards.length, 22);
+      assert.equal(cards.length, 23);
 
       // Filter to 6P maps
       dom.get('maps-filter-players').querySelector('[data-player-filter="6"]')?.click();
-      assert.equal(dom.get('maps-shown-count').textContent, '5 OF 21 MAPS');
+      assert.equal(dom.get('maps-shown-count').textContent, '6 OF 22 MAPS');
 
       // Click Six-Sector Ring card: previews in Detail panel without committing yet
       dom.get('lobby-map-cards').querySelector('[data-map-id="six_sector_ring"]')?.click();
@@ -326,7 +326,7 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
       assert.equal(dialogs.frontViewHost.currentView, 'setup');
       assert.equal(dialogs.lobbyState.mapId, 'six_sector_ring');
       assert.equal(dom.get('lobby-preview-name').textContent, 'Six-Sector Ring');
-      assert.equal(dom.get('lobby-map-pos').textContent, '10 / 21');
+      assert.equal(dom.get('lobby-map-pos').textContent, '10 / 22');
 
       // Custom Seed card opens #lobby-procedural-panel with theme desc from PROCEDURAL_OPTIONS & dice roll
       dom.get('btn-change-map').click();
@@ -355,7 +355,7 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
       assert.equal(dialogs.frontViewHost.currentView, 'setup');
       assert.equal(dialogs.lobbyState.mapId, 'procedural');
 
-      // Siege Protocol: 1 / 3 -> SKIRMISH MAPS switch -> 1 / 19 (max 4P) + Custom Seed capped at 4P
+      // Siege Protocol: 1 / 3 -> SKIRMISH MAPS switch -> 1 / 20 (max 4P) + Custom Seed capped at 4P
       dom.get('btn-gamemode-siege').click();
       assert.equal(dom.get('lobby-siege-include-wrap').hidden, false);
       assert.equal(dom.get('lobby-map-pos').textContent, '1 / 3');
@@ -365,7 +365,7 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
       dom.get('btn-maps-back').click();
 
       dom.get('lobby-siege-include-skirmish').click();
-      assert.equal(dom.get('lobby-map-pos').textContent, '1 / 19');
+      assert.equal(dom.get('lobby-map-pos').textContent, '1 / 20');
       dom.get('btn-change-map').click();
       const siegeCustom = dom.get('lobby-map-cards').querySelector('#btn-maps-custom-seed');
       assert.ok(siegeCustom, 'Custom Seed enabled when Siege Skirmish Maps is on');
