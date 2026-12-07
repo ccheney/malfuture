@@ -3,7 +3,7 @@
  */
 
 import { MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
-import { REPAIR_CONFIG, BUILDINGS, UNITS, getDefName } from '../config.js';
+import { REPAIR_CONFIG, BUILDINGS, STRUCTURE_SMALL_ARMS_MULT, UNITS, getDefName } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
 import type {
   SimBuildingState,
@@ -375,6 +375,8 @@ export const combatDamageMethods = {
       const tier = building.wallTier || 1;
       const tierMult = tier >= 3 ? 0.68 : tier === 2 ? 0.8 : 1.0;
       finalAmount *= armorMult * tierMult;
+    } else if ((meta?.projectile || attacker?.weapon?.projectile) === 'tracer') {
+      finalAmount *= STRUCTURE_SMALL_ARMS_MULT;
     }
     if (this.strategy?.isBuildingLockedDown?.(building)) {
       finalAmount *= 0.4;
