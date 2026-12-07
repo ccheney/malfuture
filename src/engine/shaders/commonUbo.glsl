@@ -11,7 +11,7 @@ layout(std140) uniform CommonLighting {
   vec4 uHazeColor_Night;     // floats  72..75  (xyz=uHazeColor, w=uWeatherNight)
   vec4 uCameraPos_Lightning; // floats  76..79  (xyz=uCameraPos, w=uWeatherLightning)
   vec4 uEnvExtra;            // floats  80..83  (x=uDisasterReentry, y=uIonStorm, z=uAcidLevelOffset, w=uHdrEnabled)
-  vec4 uFrameFlags;          // floats  84..87  (x=uHdrP3, y=uDisableWetCurbSsr, z=float(uPointLightCount), w=0.0)
+  vec4 uFrameFlags;          // floats  84..87  (x=uHdrP3, y=uDisableWetCurbSsr, z=float(uPointLightCount), w=uSolarpunkMode)
   vec4 uPointLightPosRad[24];// floats  88..183
   vec4 uPointLightColor[24]; // floats 184..279
 };
@@ -39,6 +39,7 @@ layout(std140) uniform CommonLighting {
 #define uHdrP3 (uFrameFlags.x)
 #define uDisableWetCurbSsr (uFrameFlags.y)
 #define uPointLightCount int(uFrameFlags.z)
+#define uSolarpunkMode (uFrameFlags.w)
 
 vec3 safeNormalize(vec3 v) {
   float len2 = dot(v, v);

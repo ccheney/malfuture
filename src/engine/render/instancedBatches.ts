@@ -5,6 +5,7 @@
  */
 
 import { TILE_SIZE, clamp } from '../math.js';
+import { isSolarpunkMap } from '../../assets/palette.js';
 import { drawInstancedPartList, uploadBufferSlice } from './partBatchPool.js';
 import {
   DEAD_COLOR_STYLE,
@@ -947,8 +948,13 @@ export const instancedBatchesMethods = {
       );
     };
 
-    packBatch(this._ambientBatches.hoverCar, sim?.hoverTraffic, 'hoverCar');
-    packBatch(this._ambientBatches.groundCar, sim?.groundTraffic, 'groundCar');
+    if (isSolarpunkMap(sim?.map || this.map)) {
+      if (this._ambientBatches.hoverCar) this._ambientBatches.hoverCar.count = 0;
+      if (this._ambientBatches.groundCar) this._ambientBatches.groundCar.count = 0;
+    } else {
+      packBatch(this._ambientBatches.hoverCar, sim?.hoverTraffic, 'hoverCar');
+      packBatch(this._ambientBatches.groundCar, sim?.groundTraffic, 'groundCar');
+    }
     packBatch(this._ambientBatches.civilian, sim?.civilians, 'civilian');
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
   },

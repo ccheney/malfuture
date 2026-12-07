@@ -138,24 +138,27 @@ test('Dead colour style (#77): DEAD_COLOR_STYLE === 10 exported cleanly and prop
   assert.equal(isDeadPropColorStyle(10), true);
   assert.equal(batchIsDeadPropColorStyle(10), true);
 
-  for (const activeStyle of [-1, 0, 1, 5, 9, undefined, null, NaN]) {
+  for (const activeStyle of [-1, 0, 1, 5, 9, 11, 12, 13, 14, undefined, null, NaN]) {
     assert.equal(isDeadPropColorStyle(activeStyle), false, `Style ${String(activeStyle)} must not be treated as dead`);
   }
 
   const { PROP_INSTANCED_VS, PROP_INSTANCED_FS } = shaderExports;
   assert.ok(
     PROP_INSTANCED_VS.includes('else if (idx == 9)'),
-    'propInstanced.vert must distinguish style 9 from dead 10+'
+    'propInstanced.vert must distinguish style 9 from dead 10 and Solarpunk 11..14'
   );
-  assert.ok(PROP_INSTANCED_VS.includes('isDeadStyle'), 'propInstanced.vert must detect dead styleIdx');
+  assert.ok(
+    PROP_INSTANCED_VS.includes('abs(styleIdx - 10.0) < 0.5'),
+    'propInstanced.vert must treat only style 10 as dead so Solarpunk styles 11..14 stay active'
+  );
   assert.ok(
     PROP_INSTANCED_VS.includes('aFlags.x > 0.1') && PROP_INSTANCED_VS.includes('aFlags.z <= 0.5'),
     'propInstanced.vert must weather both emissive sign/trim faces and unstyled props when dead'
   );
 
   assert.ok(
-    PROP_INSTANCED_FS.includes('bool isDead = vStyleIdx > 9.5;'),
-    'propInstanced.frag must check vStyleIdx > 9.5'
+    PROP_INSTANCED_FS.includes('bool isDead = abs(vStyleIdx - 10.0) < 0.5;'),
+    'propInstanced.frag must check abs(vStyleIdx - 10.0) < 0.5 so styles 11..14 stay active'
   );
   assert.ok(
     PROP_INSTANCED_FS.includes('float isLit = isDead ? 0.0'),
