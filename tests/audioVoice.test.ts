@@ -1260,7 +1260,6 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
         { x: 105, z: 96, kind: 'vent', intensity: 0.9, sound: 'amb_geo_flare' }, // ~9m -> geothermal
         { x: 112, z: 96, kind: 'hologram', intensity: 0.9, sound: 'amb_neon_buzz' }, // ~16m -> neon_crowd
         { x: 118, z: 96, kind: 'flare', intensity: 0.9, sound: 'amb_flare_roar' }, // ~22m -> flare
-        { x: 122, z: 120, kind: 'mist', intensity: 0.9, sound: 'amb_relic_hum' }, // ~35m -> transformer
       ],
       urbanDistricts: [{ id: 'd0', kind: 'commercial', cx: 110, cz: 110, radius: 18 }],
     };
@@ -1317,8 +1316,8 @@ test('AmbienceAudioEngine enforces 4..6 looping slot budget, prioritizes nearest
     assert.equal(openLandBeds.length, 1);
     assert.equal(openLandBeds[0].bedKind, 'wind', 'the crystal themes play the wind bed');
 
-    // Verify all 12 beds (8 base + 4 Solarpunk) & 5 one-shots (3 base + 2 Solarpunk) URLs are exposed
-    assert.equal(Object.keys(SOUND_BED_URLS).length, 12);
+    // Verify all 11 beds (7 base + 4 Solarpunk) & 5 one-shots (3 base + 2 Solarpunk) URLs are exposed
+    assert.equal(Object.keys(SOUND_BED_URLS).length, 11);
     assert.equal(Object.keys(AMBIENCE_ONESHOT_URLS).length, 5);
 
     ambience.destroy();
@@ -1524,11 +1523,11 @@ test('AmbienceAudioEngine one-shot scheduler is seed-deterministic, handles 404 
   }
 });
 
-test('Ambience beds & one-shots (#91 + Solarpunk): all 12 looping beds run 20 to 30 s and the 5 one-shots are short cues', () => {
+test('ElevenLabs ambience beds & one-shots (#91 + Solarpunk): all 11 looping beds run 20 to 30 s and the 5 one-shots are short cues', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const bedEntries = Object.entries(SOUND_BED_URLS);
   const oneShotEntries = Object.entries(AMBIENCE_ONESHOT_URLS);
-  assert.equal(bedEntries.length, 12, `Expected 12 ambience bed URLs, got ${bedEntries.length}`);
+  assert.equal(bedEntries.length, 11, `Expected 11 ambience bed URLs, got ${bedEntries.length}`);
   assert.equal(oneShotEntries.length, 5, `Expected 5 ambience one-shot URLs, got ${oneShotEntries.length}`);
 
   // Lengths read from the MPEG frames: #91 asks for 20 to 30 s beds; one-shots are short cues.
@@ -2329,6 +2328,21 @@ test('Simulation applies 15s fog hysteresis and emits each disaster announcement
   assert.equal(ionEvs.length, 1, 'Ion storm disaster must emit ion_storm announcement exactly once');
 });
 
+/** A map whose only sources are silenced loads and plays just its wind theme bed. */
+function assertOnlyWindThemeBedPlays(map: Parameters<typeof collectMapAmbienceBeds>[0]): void {
+  const camera = { targetX: 100, targetZ: 100, height: 40, yaw: 0 };
+  assert.deepEqual(collectMapAmbienceBeds(map), ['wind'], 'only the theme bed is loaded');
+  const picked = selectAmbienceSlotAssignments(
+    { map, camera, sim: { weather: { type: 'clear' } } } as Parameters<typeof selectAmbienceSlotAssignments>[0],
+    6
+  );
+  assert.deepEqual(
+    picked.map((c) => [c.sourceType, c.bedKind]),
+    [['fallback', 'wind']],
+    'no slot plays for a silenced source'
+  );
+}
+
 test('the hissing pipeline bed is gone and the sources that played it are silent', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   assert.ok(!('pipeline' in SOUND_BED_URLS), 'no pipeline bed URL');
@@ -2343,7 +2357,6 @@ test('the hissing pipeline bed is gone and the sources that played it are silent
   assert.equal(resolveSoundBedKind('amb_harbor_wash', 'wind'), 'harbor', 'harbour kits keep the harbour bed');
 
   // A map whose only sources are steam vents, a tank farm and an industrial district plays only its theme bed.
-  const camera = { targetX: 100, targetZ: 100, height: 40, yaw: 0 };
   const quietMap = {
     seed: 11,
     mapTheme: { ambience: 'foundry_press' },
@@ -2355,13 +2368,57 @@ test('the hissing pipeline bed is gone and the sources that played it are silent
     sceneSites: [{ x: 102, z: 104, sound: 'amb_pump_station', state: 'intact' }],
     urbanDistricts: [{ id: 'd0', kind: 'industrial_hub', cx: 100, cz: 100, radius: 18 }],
   };
-  assert.deepEqual(collectMapAmbienceBeds(quietMap), ['wind'], 'only the theme bed is loaded');
-  const picked = selectAmbienceSlotAssignments({ map: quietMap, camera, sim: { weather: { type: 'clear' } } }, 6);
-  assert.deepEqual(
-    picked.map((c) => [c.sourceType, c.bedKind]),
-    [['fallback', 'wind']],
-    'no slot plays for a silenced source'
+  assertOnlyWindThemeBedPlays(quietMap);
+});
+
+test('the whining transformer bed is gone and the sources that played it are silent', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  assert.ok(!('transformer' in SOUND_BED_URLS), 'no transformer bed URL');
+  assert.ok(
+    !fs.existsSync(path.join(rootDir, 'assets/sfx/amb_transformer.mp3')),
+    'the transformer bed file is removed'
   );
+
+  // Every kit sound that played the transformer loop, and any power, grid, radar or arc label, plays no bed.
+  const silenced = [
+    'amb_substation_hum',
+    'amb_solar_hum',
+    'amb_radar_sweep',
+    'amb_depot_beacon',
+    'amb_helipad_beacon',
+    'amb_precinct_hum',
+    'amb_monorail_hum',
+    'amb_portal_hum',
+    'amb_refuel_hum',
+    'amb_gantry_weld',
+    'amb_relic_hum',
+    'amb_transformer',
+    'transformer',
+    'power_district',
+    'grid_substation',
+    'radar_site',
+    'arc_lamp',
+    'solar_array',
+    'transform_yard',
+    'xformer_bank',
+  ];
+  for (const raw of silenced) assert.equal(resolveSoundBedKind(raw, 'flare'), null, `${raw} plays no bed`);
+  for (const theme of ['voltaic_arc', 'grid_hum', 'trench_static']) {
+    assert.equal(resolveThemeAmbienceBed(theme), 'wind', `the ${theme} theme plays the wind bed`);
+  }
+
+  // A power-grid map whose only sources are a substation, solar field and relic site plays only its theme bed.
+  const gridMap = {
+    seed: 12,
+    mapTheme: { ambience: 'grid_hum' },
+    ambientEmitters: [{ x: 100, z: 100, kind: 'mist', intensity: 1, sound: 'amb_relic_hum' }],
+    sceneSites: [
+      { x: 102, z: 104, sound: 'amb_substation_hum', state: 'intact' },
+      { x: 96, z: 98, sound: 'amb_solar_hum', state: 'intact' },
+    ],
+    urbanDistricts: [{ id: 'd0', kind: 'power', cx: 100, cz: 100, radius: 18 }],
+  };
+  assertOnlyWindThemeBedPlays(gridMap);
 });
 
 test('rain plays once and quietly, the crystal tone is gone and horns sit low', () => {
@@ -2409,11 +2466,15 @@ test('rain plays once and quietly, the crystal tone is gone and horns sit low', 
   for (const raw of ['crystal_chime', 'spire_resonance']) {
     assert.equal(resolveThemeAmbienceBed(raw), 'wind', `${raw} theme plays the wind bed`);
   }
-  for (const raw of ['amb_relic_hum', 'crystal', 'crystal_field', 'relic_vault', 'spire_glow']) {
+  for (const raw of ['crystal', 'crystal_field', 'relic_vault', 'spire_glow']) {
     const bed = resolveSoundBedKind(raw, 'wind');
     assert.ok(bed !== null && bed in SOUND_BED_URLS, `${raw} resolves to a shipped bed`);
   }
-  assert.equal(resolveSoundBedKind('amb_relic_hum', 'wind'), 'transformer');
+  assert.equal(
+    resolveSoundBedKind('amb_relic_hum', 'wind'),
+    null,
+    'relic sites lost their bed with the transformer loop'
+  );
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   assert.ok(!fs.existsSync(path.join(rootDir, 'assets/sfx/amb_crystal.mp3')), 'the crystal bed file is removed');
 

@@ -30,7 +30,6 @@ const AMBIENCE_RESELECT_JUMP = 12;
 export const AMBIENCE_BED_IDS = [
   'wind',
   'highway',
-  'transformer',
   'flare',
   'harbor',
   'neon_crowd',
@@ -47,7 +46,6 @@ export type AmbienceBedId = (typeof AMBIENCE_BED_IDS)[number];
 export const SOUND_BED_URLS: Readonly<Record<AmbienceBedId, string>> = {
   wind: './assets/sfx/amb_wind.mp3',
   highway: './assets/sfx/amb_highway.mp3',
-  transformer: './assets/sfx/amb_transformer.mp3',
   flare: './assets/sfx/amb_flare.mp3',
   harbor: './assets/sfx/amb_harbor.mp3',
   neon_crowd: './assets/sfx/amb_neon_crowd.mp3',
@@ -88,7 +86,6 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   // Canonical bed IDs
   wind: 'wind',
   highway: 'highway',
-  transformer: 'transformer',
   flare: 'flare',
   harbor: 'harbor',
   neon_crowd: 'neon_crowd',
@@ -109,18 +106,8 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   amb_refinery_flare: 'flare',
   amb_flare_roar: 'flare',
   amb_wreckage_smolder: 'flare',
-  amb_substation_hum: 'transformer',
-  amb_solar_hum: 'transformer',
-  amb_radar_sweep: 'transformer',
-  amb_depot_beacon: 'transformer',
-  amb_helipad_beacon: 'transformer',
-  amb_precinct_hum: 'transformer',
-  amb_monorail_hum: 'transformer',
-  amb_portal_hum: 'transformer',
-  amb_refuel_hum: 'transformer',
   amb_container_yard: 'highway',
   amb_scrapyard_crane: 'highway',
-  amb_gantry_weld: 'transformer',
   amb_depot_idle: 'highway',
   amb_highway_checkpoint: 'highway',
   amb_toll_gate: 'highway',
@@ -135,17 +122,30 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   amb_harbor_wash: 'harbor',
   amb_geo_flare: 'geothermal',
   amb_tunnel_vent: 'geothermal',
-  // Relic sites hum like a substation.
-  amb_relic_hum: 'transformer',
 };
 
 /**
- * Sources that play no bed. They all played the pipeline loop, a constant broadband hiss, which is
- * removed along with its file: steam and mist vents, pumps, tank farms, sluices, the quarry crusher
- * and greenhouse misters go quiet rather than borrow another bed.
+ * Sources that play no bed. They go quiet rather than borrow another bed.
+ * - The pipeline loop, a constant broadband hiss, is removed along with its file: steam and mist vents,
+ *   pumps, tank farms, sluices, the quarry crusher and greenhouse misters.
+ * - The transformer loop, a high-pitched electrical whine, is removed along with its file: substations,
+ *   solar fields, radar, beacons, precincts, the monorail, portals, refuel pads, gantry welders and relic sites.
  */
 export const SILENT_AMBIENCE_SOUNDS: ReadonlySet<string> = new Set([
   'pipeline',
+  'transformer',
+  'amb_transformer',
+  'amb_substation_hum',
+  'amb_solar_hum',
+  'amb_radar_sweep',
+  'amb_depot_beacon',
+  'amb_helipad_beacon',
+  'amb_precinct_hum',
+  'amb_monorail_hum',
+  'amb_portal_hum',
+  'amb_refuel_hum',
+  'amb_gantry_weld',
+  'amb_relic_hum',
   'steam',
   'mist',
   'amb_tank_farm',
@@ -177,9 +177,10 @@ const THEME_AMBIENCE_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   harbor_surf: 'harbor',
   acid_tide: 'harbor',
   harbor_fog: 'harbor',
-  voltaic_arc: 'transformer',
-  grid_hum: 'transformer',
-  trench_static: 'transformer',
+  // The power-grid themes played the transformer whine; they now play the open-land wind bed.
+  voltaic_arc: 'wind',
+  grid_hum: 'wind',
+  trench_static: 'wind',
   // The foundry theme played the pipeline hiss; it now plays the open-land wind bed.
   foundry_press: 'wind',
   crystal_chime: 'wind',
@@ -194,7 +195,6 @@ const THEME_AMBIENCE_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
 const BED_TO_ONESHOT: Readonly<Record<AmbienceBedId, AmbienceOneShotId | null>> = {
   wind: null,
   highway: null,
-  transformer: 'arc_pop',
   flare: null,
   harbor: 'ship_horn',
   neon_crowd: null,
@@ -208,10 +208,7 @@ const BED_TO_ONESHOT: Readonly<Record<AmbienceBedId, AmbienceOneShotId | null>> 
 
 const RAW_SOUND_TO_ONESHOT: Readonly<Record<string, AmbienceOneShotId>> = {
   amb_transit_chime: 'chime',
-  amb_relic_hum: 'chime',
   amb_harbor_wash: 'ship_horn',
-  amb_substation_hum: 'arc_pop',
-  amb_gantry_weld: 'arc_pop',
   amb_sp_conservatory: 'sp_chime',
   amb_sp_market: 'sp_chime',
   amb_sp_transit: 'sp_chime',
@@ -221,7 +218,6 @@ const RAW_SOUND_TO_ONESHOT: Readonly<Record<string, AmbienceOneShotId>> = {
 const BED_BASE_GAIN: Readonly<Record<AmbienceBedId, number>> = {
   wind: 0.42,
   highway: 0.56,
-  transformer: 0.52,
   flare: 0.6,
   harbor: 0.54,
   neon_crowd: 0.52,
@@ -243,12 +239,11 @@ export const AMBIENCE_BED_TARGET_RMS_DBFS = -22;
 /**
  * Measured RMS of each shipped bed file (ffmpeg volumedetect, mean_volume, 22 s stereo). The decode
  * path scales a bed by (target - measured) dB so the files sit at one level and the mix lives in
- * BED_BASE_GAIN alone. Peaks stay below 0 dBFS after the trim (transformer -12.6, highway -7.6).
+ * BED_BASE_GAIN alone. Peaks stay below 0 dBFS after the trim (highway -7.6).
  */
 export const AMBIENCE_BED_MEASURED_RMS_DBFS: Readonly<Record<AmbienceBedId, number>> = {
   wind: -23.5,
   highway: -35.8,
-  transformer: -38.7,
   flare: -9.9,
   harbor: -24.4,
   neon_crowd: -25.7,
@@ -269,8 +264,8 @@ export function bedLevelTrim(bed: AmbienceBedId): number {
 /**
  * Length of the equal-power crossfade folded into the end of a decoded bed. Measured on the ten bed
  * files: at 1.0 s the level step across the loop point (50 ms windows) is below the 95th percentile of
- * each file's own window-to-window changes; at 0.25 s three beds (transformer, harbor, and the since-removed
- * pipeline bed) were above it.
+ * each file's own window-to-window changes; at 0.25 s three beds (harbor, and the since-removed transformer
+ * and pipeline beds) were above it.
  */
 export const AMBIENCE_LOOP_CROSSFADE_SEC = 1.0;
 
@@ -511,8 +506,8 @@ export function nextAmbienceRand(state: number): [number, number] {
 
 /**
  * Resolve any SceneKit `sound`, emitter `kind`, or district `kind` to one of the looping ambience
- * beds, or to null for a source that plays none (`SILENT_AMBIENCE_SOUNDS` and pipe, pump, steam,
- * industrial or foundry labels).
+ * beds, or to null for a source that plays none (`SILENT_AMBIENCE_SOUNDS`; pipe, pump, steam,
+ * industrial or foundry labels; and transformer, substation, solar, power, grid, radar or arc labels).
  */
 export function resolveSoundBedKind(
   soundOrKind?: string | null,
@@ -605,7 +600,7 @@ export function resolveSoundBedKind(
     raw.includes('radar') ||
     raw.includes('arc')
   ) {
-    return 'transformer';
+    return null;
   }
   if (raw.includes('wind') || raw.includes('gust') || raw.includes('dune') || raw.includes('canyon')) return 'wind';
 
@@ -1241,14 +1236,6 @@ export class AmbienceAudioEngine {
         case 'highway': {
           brown = clamp(brown * 0.95 + white * 0.05, -1, 1);
           sample = brown * 0.8 + Math.sin(twoPi * 68 * t) * 0.08;
-          break;
-        }
-        case 'transformer': {
-          sample =
-            Math.sin(twoPi * 60 * t) * 0.25 +
-            Math.sin(twoPi * 120 * t) * 0.16 +
-            Math.sin(twoPi * 180 * t) * 0.08 +
-            white * 0.04;
           break;
         }
         case 'flare': {

@@ -1829,44 +1829,61 @@ export class MusicEngine {
     return out;
   }
 
-  private _resolvePool(mode: MusicPoolMode = this.mode): string[] {
-    const mapSlot = mode !== 'menu' ? SOUNDTRACK_CATALOG.maps[this.mapId] : undefined;
+  /**
+   * Shuffle `ids` so tracks not heard lately come first in random order, then recently heard ones from
+   * the least to the most recent, with the current track last. A change of song never repeats the
+   * song just heard while another is available.
+   */
+  private _shuffleFreshFirst(ids: readonly string[]): string[] {
+    const recent = this._loadRecentTracks();
+    const recentRank = new Map<string, number>();
+    recent.forEach((id, i) => recentRank.set(id, i));
+    if (this._currentTrackId) recentRank.set(this._currentTrackId, recent.length);
+    const fresh = ids.filter((id) => !recentRank.has(id));
+    const heard = ids.filter((id) => recentRank.has(id));
+    heard.sort((a, b) => (recentRank.get(a) ?? 0) - (recentRank.get(b) ?? 0));
+    return [...this._fisherYatesShuffle(fresh), ...heard];
+  }
+
+  /**
+   * The play order for a mode. The map's and theme pack's own tracks lead only when `preferMapSlots` is
+   * set, at the start of a match; every later change of song (into battle, cataclysm or back to calm,
+   * or a finished bag) shuffles the whole mood. Maps with `exclusivePool` shuffle strictly among their
+   * own songs and ignore the rest of the catalog.
+   */
+  private _resolvePool(mode: MusicPoolMode = this.mode, preferMapSlots = false): string[] {
+    const mapSlot = mode !== 'menu' && preferMapSlots ? SOUNDTRACK_CATALOG.maps[this.mapId] : undefined;
     const factionSlot = mode === 'menu' && this.factionId ? SOUNDTRACK_CATALOG.factions[this.factionId] : undefined;
     const exclusiveSlot = this._getExclusiveSlot(mode);
 
-    // Strictly isolated theme pool (e.g., Helios Commons Solarpunk): ZERO cyberpunk tracks may enter.
+    // Strictly isolated theme pool (e.g., Helios Commons Solarpunk): shuffle only this map's songs, ignore all others.
     if (exclusiveSlot) {
       if (mode === 'cataclysm') {
-        const cat = this._fisherYatesShuffle(this._pickAvailableUnique(exclusiveSlot.cataclysm ?? []));
+        const cat = this._shuffleFreshFirst(this._pickAvailableUnique(exclusiveSlot.cataclysm ?? []));
         const battle = this._pickAvailableUnique([exclusiveSlot.battle]).filter((id) => !cat.includes(id));
         return [...cat, ...battle];
       }
       if (mode === 'battle') {
         const battle = this._pickAvailableUnique([exclusiveSlot.battle]);
-        const cat = this._fisherYatesShuffle(
-          this._pickAvailableUnique(exclusiveSlot.cataclysm ?? []).filter((id) => !battle.includes(id))
-        );
-        return [...battle, ...cat];
+        const cat = this._pickAvailableUnique(exclusiveSlot.cataclysm ?? []).filter((id) => !battle.includes(id));
+        if (preferMapSlots) {
+          return [...battle, ...this._shuffleFreshFirst(cat)];
+        }
+        return this._shuffleFreshFirst([...battle, ...cat]);
       }
       if (mode === 'beatless') {
         return this._pickAvailableUnique([exclusiveSlot.beatless]);
       }
-      return this._pickAvailableUnique([exclusiveSlot.ambient, exclusiveSlot.beatless]);
+      const calm = this._pickAvailableUnique([exclusiveSlot.ambient, exclusiveSlot.beatless]);
+      return preferMapSlots ? calm : this._shuffleFreshFirst(calm);
     }
 
     // Standard (non-exclusive) pool: filter out all theme-scoped tracks so Solarpunk never leaks into cyberpunk maps or menu.
     if (mode === 'cataclysm') {
-      const cat = this._fisherYatesShuffle(
-        Object.values(TRACK_MAP)
-          .filter((t) => t && t.available !== false && !t.themeScope && t.mood === 'cataclysm')
-          .map((t) => t.id)
-      );
-      const battleAvail = Object.values(TRACK_MAP)
-        .filter((t) => t && t.available !== false && !t.themeScope && t.mood === 'battle')
-        .map((t) => t.id);
-      const preferredBattle = mapSlot?.battle && battleAvail.includes(mapSlot.battle) ? [mapSlot.battle] : [];
-      const restBattle = this._fisherYatesShuffle(battleAvail.filter((id) => id !== preferredBattle[0]));
-      return [...cat, ...preferredBattle, ...restBattle];
+      const avail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && !t.themeScope);
+      const cat = avail.filter((t) => t.mood === 'cataclysm').map((t) => t.id);
+      const battle = avail.filter((t) => t.mood === 'battle').map((t) => t.id);
+      return [...this._shuffleFreshFirst(cat), ...this._shuffleFreshFirst(battle)];
     }
 
     const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && !t.themeScope);
@@ -1905,7 +1922,8 @@ export class MusicEngine {
     }
     // The map's own slots lead (#35); its theme pack's tracks follow in the same pool, and lead on a
     // procedural map, which has no slots of its own (#92).
-    const themeSlot = mode !== 'menu' && this.themeMusic ? THEME_MUSIC_PACKS[this.themeMusic] : undefined;
+    const themeSlot =
+      mode !== 'menu' && preferMapSlots && this.themeMusic ? THEME_MUSIC_PACKS[this.themeMusic] : undefined;
     if (themeSlot) {
       const themeCandidates =
         mode === 'battle'
@@ -1923,56 +1941,22 @@ export class MusicEngine {
     const preferredSet = new Set(preferredIds);
     const restIds = eligibleIds.filter((id) => !preferredSet.has(id));
 
-    if (restIds.length <= 1) {
-      return [...preferredIds, ...restIds];
-    }
-
-    const recentSet = new Set(this._loadRecentTracks());
-    if (this._currentTrackId) {
-      recentSet.add(this._currentTrackId);
-    }
-
-    const fresh: string[] = [];
-    const recentlyPlayed: string[] = [];
-    for (const id of restIds) {
-      if (recentSet.has(id)) {
-        recentlyPlayed.push(id);
-      } else {
-        fresh.push(id);
-      }
-    }
-
-    const shuffledFresh = this._fisherYatesShuffle(fresh);
-    const shuffledRecent = this._fisherYatesShuffle(recentlyPlayed);
-
-    // Prefer current map's catalog slots first, then avoid recently played tracks before repeating
-    return [...preferredIds, ...shuffledFresh, ...shuffledRecent];
+    return [...preferredIds, ...this._shuffleFreshFirst(restIds)];
   }
 
   private _resolveAllTracksPool(): string[] {
     const exclusiveSlot = this._getExclusiveSlot(this.mode);
     if (exclusiveSlot) {
-      return this._pickAvailableUnique([exclusiveSlot.ambient, exclusiveSlot.beatless]).filter(
+      const calm = this._pickAvailableUnique([exclusiveSlot.ambient, exclusiveSlot.beatless]).filter(
         (id) => TRACK_MAP[id]?.mood === 'ambient'
       );
+      return this._shuffleFreshFirst(calm);
     }
     // Only calm/ambient non-scoped tracks belong in the standard jukebox shuffle list; battle/cataclysm tracks play strictly in combat
     const calmAvail = Object.values(TRACK_MAP).filter(
       (t) => t && t.available !== false && !t.themeScope && t.mood === 'ambient'
     );
-    const ids = calmAvail.map((t) => t.id);
-    if (ids.length <= 1) return ids;
-    const recentSet = new Set(this._loadRecentTracks());
-    if (this._currentTrackId) recentSet.add(this._currentTrackId);
-    const fresh: string[] = [];
-    const recent: string[] = [];
-    for (const id of ids) {
-      if (recentSet.has(id)) recent.push(id);
-      else fresh.push(id);
-    }
-    const shuffledFresh = this._fisherYatesShuffle(fresh);
-    const shuffledRecent = this._fisherYatesShuffle(recent);
-    return shuffledFresh.length > 0 ? [...shuffledFresh, ...shuffledRecent] : shuffledRecent;
+    return this._shuffleFreshFirst(calmAvail.map((t) => t.id));
   }
 
   getCatalog(): MusicCatalogEntry[] {
@@ -1986,8 +1970,8 @@ export class MusicEngine {
     return this._allTracksBag;
   }
 
-  private _resetShuffleBag(mode: MusicMode = this.mode): string[] {
-    this._shuffleBag = this._resolvePool(mode);
+  private _resetShuffleBag(mode: MusicMode = this.mode, preferMapSlots = false): string[] {
+    this._shuffleBag = this._resolvePool(mode, preferMapSlots);
     this._poolIndex = 0;
     return this._shuffleBag;
   }
@@ -2143,7 +2127,8 @@ export class MusicEngine {
     if (isMatchStart || modeChanged) {
       this._resetAllTracksBag();
     }
-    const bag = this._resetShuffleBag(this.mode);
+    // The map's own song opens a match; every later change of mode shuffles.
+    const bag = this._resetShuffleBag(this.mode, isMatchStart);
     const targetId = bag[0];
     if (targetId && (isMatchStart || targetId !== this._currentTrackId)) {
       this._switchToTrack(targetId, immediate, isMatchStart);
