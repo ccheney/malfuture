@@ -111,6 +111,46 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
   };
 }
 
+function removeBuildingAndRefresh(sim: Simulation, idx: number, b: SimBuildingState, team: number): void {
+  sim.buildings.splice(idx, 1);
+  sim.buildingById.delete(b.id);
+  sim._bldSpatialVer = (sim._bldSpatialVer || 0) + 1;
+  sim._influenceVersion = (sim._influenceVersion || 0) + 1;
+  sim.pathfinder.updateBuildingObstacles(sim.buildings, sim.teams);
+  sim._updateWallConnections();
+  sim.recalculateEconomy();
+  if (team === sim.localTeam) sim._rebuildInfluenceField();
+  sim._checkVictory();
+}
+
+function emitLowPowerAnnouncement(sim: Simulation, lt: number): void {
+  sim._announceCooldowns.low_power = sim.time;
+  const yard = sim.buildings.find((b) => b.team === lt && b.hp > 0);
+  sim._emitAudioEvent({
+    kind: 'announce',
+    cue: 'low_power',
+    faction: sim._getTeamFactionId(lt),
+    wx: yard?.x ?? 0,
+    wz: yard?.z ?? 0,
+    label: 'LOW POWER',
+  });
+}
+
+function findTeamYard(
+  sim: Simulation,
+  team: number,
+  buildingId: number | null,
+  fallbackPredicate: (item: SimBuildingState) => boolean
+): SimBuildingState | undefined {
+  return buildingId != null
+    ? sim.buildings.find(
+        (item) => item && item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0
+      )
+    : sim.buildings.find(
+        (item) => item && item.team === team && item.type === 'yard' && item.hp > 0 && fallbackPredicate(item)
+      );
+}
+
 export const economyMethods = {
   getEffectiveCost(
     this: Simulation,
@@ -200,15 +240,7 @@ export const economyMethods = {
       });
     }
 
-    this.buildings.splice(idx, 1);
-    this.buildingById.delete(b.id);
-    this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
-    this._influenceVersion = (this._influenceVersion || 0) + 1;
-    this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
-    this._updateWallConnections();
-    this.recalculateEconomy();
-    if (team === this.localTeam) this._rebuildInfluenceField();
-    this._checkVictory();
+    removeBuildingAndRefresh(this, idx, b, team);
     return true;
   },
 
@@ -261,16 +293,7 @@ export const economyMethods = {
     const isLow = lt >= 0 ? Boolean(this.teams[lt]?.lowPower) : false;
     if (lt >= 0 && this._simInitialized && isLow) {
       if (!this._prevLocalLowPower || this.time - (this._announceCooldowns.low_power ?? -999) >= 32.0) {
-        this._announceCooldowns.low_power = this.time;
-        const yard = this.buildings.find((b) => b.team === lt && b.hp > 0);
-        this._emitAudioEvent({
-          kind: 'announce',
-          cue: 'low_power',
-          faction: this._getTeamFactionId(lt),
-          wx: yard?.x ?? 0,
-          wz: yard?.z ?? 0,
-          label: 'LOW POWER',
-        });
+        emitLowPowerAnnouncement(this, lt);
       }
     }
     this._prevLocalLowPower = isLow;
@@ -358,22 +381,12 @@ export const economyMethods = {
     if (this.tacticalGauntlet?.active) return false;
     const ts = this.teams[team];
     if (!ts || ts.defeated) return false;
-    const b =
-      buildingId != null
-        ? this.buildings.find(
-            (item) => item && item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0
-          )
-        : this.buildings.find(
-            (item) =>
-              item &&
-              item.team === team &&
-              item.type === 'yard' &&
-              item.hp > 0 &&
-              (item.yardTier || 1) < 4 &&
-              !item.upgradingTier &&
-              !item.packing &&
-              (item.buildProgress ?? 1.0) >= 1.0
-          );
+    const b = findTeamYard(
+      this,
+      team,
+      buildingId,
+      (item) => (item.yardTier || 1) < 4 && !item.upgradingTier && !item.packing && (item.buildProgress ?? 1.0) >= 1.0
+    );
     if (!b || (b.buildProgress ?? 1.0) < 1.0 || b.packing) return false;
     const curTier = clamp(b.yardTier || 1, 1, 4);
     if (curTier >= 4 || (b.upgradingTier || 0) > 0) return false;
@@ -400,14 +413,7 @@ export const economyMethods = {
   cancelYardUpgrade(this: Simulation, team: number, buildingId: number | null = null): boolean {
     const ts = this.teams[team];
     if (!ts) return false;
-    const b =
-      buildingId != null
-        ? this.buildings.find(
-            (item) => item && item.id === buildingId && item.team === team && item.type === 'yard' && item.hp > 0
-          )
-        : this.buildings.find(
-            (item) => item && item.team === team && item.type === 'yard' && item.hp > 0 && (item.upgradingTier || 0) > 0
-          );
+    const b = findTeamYard(this, team, buildingId, (item) => (item.upgradingTier || 0) > 0);
     if (!b || !(b.upgradingTier > 0)) return false;
     const tierDef = YARD_TIERS[b.upgradingTier];
     const refundCredits = b._upgradePaidCredits ?? (tierDef?.cost || 0);
@@ -834,16 +840,7 @@ export const economyMethods = {
 
     // Periodic Low Power reminder every 32s while power deficit persists
     if (ts.lowPower && this.time - (this._announceCooldowns.low_power ?? -999) >= 32.0) {
-      this._announceCooldowns.low_power = this.time;
-      const yard = this.buildings.find((b) => b.team === lt && b.hp > 0);
-      this._emitAudioEvent({
-        kind: 'announce',
-        cue: 'low_power',
-        faction: this._getTeamFactionId(lt),
-        wx: yard?.x ?? 0,
-        wz: yard?.z ?? 0,
-        label: 'LOW POWER',
-      });
+      emitLowPowerAnnouncement(this, lt);
     }
 
     // Superweapon ready check
@@ -935,15 +932,7 @@ export const economyMethods = {
       maxLife: 1.4,
     });
 
-    this.buildings.splice(idx, 1);
-    this.buildingById.delete(b.id);
-    this._bldSpatialVer = (this._bldSpatialVer || 0) + 1;
-    this._influenceVersion = (this._influenceVersion || 0) + 1;
-    this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
-    this._updateWallConnections();
-    this.recalculateEconomy();
-    if (team === this.localTeam) this._rebuildInfluenceField();
-    this._checkVictory();
+    removeBuildingAndRefresh(this, idx, b, team);
     return true;
   },
 

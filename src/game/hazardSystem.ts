@@ -16,9 +16,19 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { isCityBuildingProp } from '../assets/propClassification.js';
-import { TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
 import { BIOME } from './mapGen.js';
 import type { BuildingState, SimulationLike, UnitState } from './types.js';
+import {
+  WorldSystemBase,
+  applyUnitDamageFallback,
+  forEachLivingUnit,
+  getBuildingEdgeDist,
+  getCardinalOffsets,
+  getGroundY,
+  isPositionRevealedBySensors,
+  resolveWorldPos,
+  type ReconZoneLike,
+} from './worldSystemHelpers.js';
 
 export const BIOME_FORD = BIOME.FORD ?? 7;
 
@@ -134,80 +144,13 @@ export interface HazardSimLike extends Omit<SimulationLike, 'map'> {
     tileToWorld?: (tx: number, tz: number) => { x: number; z: number };
   };
   popups?: Array<Record<string, unknown>>;
-  reconZones?: Array<{
-    life: number;
-    team: number;
-    x?: number;
-    z?: number;
-    tx?: number;
-    tz?: number;
-    radiusWorld?: number;
-    radiusTiles?: number;
-  }>;
+  reconZones?: ReconZoneLike[];
   repairDrones?: Array<{ x: number; z: number; hp: number; empTimer?: number }>;
   projectiles?: Array<{ x: number; z: number; type?: string; projectile?: string; kind?: string }>;
   isEnemyTeam?: (teamA: number, teamB: number) => boolean;
   pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
   pushEffect?: (effect: Record<string, unknown>) => void;
   damageUnit?: (unit: UnitState, dmg: number, source: unknown, opts?: Record<string, unknown>) => void;
-}
-
-function resolvePos(
-  sim: HazardSimLike | null | undefined,
-  pt: HazardPosInput | null | undefined
-): { x: number; z: number } | null {
-  if (!pt) return null;
-  let x: number;
-  let z: number;
-  if (typeof pt.wx === 'number' && Number.isFinite(pt.wx) && typeof pt.wz === 'number' && Number.isFinite(pt.wz)) {
-    x = pt.wx;
-    z = pt.wz;
-  } else if (
-    typeof pt.x === 'number' &&
-    Number.isFinite(pt.x) &&
-    typeof pt.z === 'number' &&
-    Number.isFinite(pt.z) &&
-    pt.tx === undefined
-  ) {
-    x = pt.x;
-    z = pt.z;
-  } else if (
-    typeof pt.tx === 'number' &&
-    Number.isFinite(pt.tx) &&
-    typeof pt.tz === 'number' &&
-    Number.isFinite(pt.tz)
-  ) {
-    if (typeof sim?.map?.tileToWorld === 'function') {
-      const w = sim.map.tileToWorld(pt.tx, pt.tz);
-      x = w.x;
-      z = w.z;
-    } else {
-      x = (pt.tx + 0.5) * TILE_SIZE;
-      z = (pt.tz + 0.5) * TILE_SIZE;
-    }
-  } else {
-    return null;
-  }
-  return {
-    x: clamp(x, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
-    z: clamp(z, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
-  };
-}
-
-function getGroundY(sim: HazardSimLike | null | undefined, x: number, z: number): number {
-  if (typeof sim?.map?.getHeightAtWorld === 'function') {
-    const y = sim.map.getHeightAtWorld(x, z);
-    return Number.isFinite(y) ? y : 0;
-  }
-  return 0;
-}
-
-function getBuildingEdgeDist(wx: number, wz: number, b: BuildingState): number {
-  const halfW = (b.w || 2) * TILE_SIZE * 0.5;
-  const halfH = (b.h || 2) * TILE_SIZE * 0.5;
-  const dx = Math.max(0, Math.abs(wx - b.x) - halfW);
-  const dz = Math.max(0, Math.abs(wz - b.z) - halfH);
-  return Math.hypot(dx, dz);
 }
 
 function isOpenCryoSpot(sim: HazardSimLike | null | undefined, wx: number, wz: number): boolean {
@@ -265,8 +208,7 @@ function snapCryoToOpenGround(sim: HazardSimLike | null | undefined, wx: number,
   return { x: wx, z: wz };
 }
 
-export class HazardSystem {
-  sim: HazardSimLike;
+export class HazardSystem extends WorldSystemBase<HazardSimLike> {
   stealthParks: StealthPark[];
   geoVents: GeoVent[];
   cryoLeaks: CryoLeak[];
@@ -280,10 +222,9 @@ export class HazardSystem {
   _geoTapCacheBldLen: number;
   _geoTapPowerByTeam: number[];
   _geoTapByVent: Array<BuildingState | null>;
-  _netVer: number;
 
   constructor(sim: HazardSimLike) {
-    this.sim = sim;
+    super(sim, '#6ef7ff', false);
     this.stealthParks = [];
     this.geoVents = [];
     this.cryoLeaks = [];
@@ -298,51 +239,21 @@ export class HazardSystem {
     this._geoTapCacheBldLen = -1;
     this._geoTapPowerByTeam = [0, 0, 0, 0, 0, 0, 0, 0];
     this._geoTapByVent = [];
-    this._netVer = 1;
 
     this._initFeatures();
   }
 
-  markNetDirty(): void {
-    this._netVer++;
-  }
-
-  _isEnemy(teamA: number | undefined, teamB: number | undefined): boolean {
-    if (teamA === undefined || teamB === undefined || teamA < 0 || teamB < 0) return false;
-    if (teamA === teamB) return false;
-    if (typeof this.sim?.isEnemyTeam === 'function') {
-      return this.sim.isEnemyTeam(teamA, teamB);
-    }
-    return teamA !== teamB;
-  }
-
-  _isAlly(teamA: number | undefined, teamB: number | undefined): boolean {
-    if (teamA === undefined || teamB === undefined || teamA < 0 || teamB < 0) return false;
-    if (teamA === teamB) return true;
-    if (typeof this.sim?.isAllyTeam === 'function') {
-      return this.sim.isAllyTeam(teamA, teamB);
-    }
-    return teamA === teamB;
-  }
-
-  _emitPopup(text: string, x: number, z: number, team = 0, color = '#6ef7ff'): void {
-    if (!Array.isArray(this.sim?.popups)) return;
-    this.sim.popups.push({
-      text,
-      x,
-      y: getGroundY(this.sim, x, z) + 2.8,
-      z,
-      team,
-      color,
-      life: 1.8,
-      maxLife: 1.8,
+  private _forEachActiveUnitInRadius(
+    x: number,
+    z: number,
+    radius: number,
+    visitor: (u: UnitState, dist: number) => void
+  ): void {
+    forEachLivingUnit(this.sim, (u) => {
+      if (u.garrisonedIn) return;
+      const dist = Math.hypot(u.x - x, u.z - z);
+      if (dist <= radius) visitor(u, dist);
     });
-  }
-
-  _emitAudio(kind: string, data: Record<string, unknown> = {}): void {
-    if (typeof this.sim?.pushAudioEvent === 'function') {
-      this.sim.pushAudioEvent(kind, data);
-    }
   }
 
   _initFeatures(): void {
@@ -354,7 +265,7 @@ export class HazardSystem {
     if (Array.isArray(map?.stealthParks)) {
       for (let i = 0; i < map.stealthParks.length; i++) {
         const pt = map.stealthParks[i];
-        const pos = resolvePos(sim, pt);
+        const pos = resolveWorldPos(sim, pt);
         if (!pos) continue;
         this.stealthParks.push({
           id: pt.id ?? this._nextParkId++,
@@ -388,7 +299,7 @@ export class HazardSystem {
     if (Array.isArray(map?.geoVents)) {
       for (let i = 0; i < map.geoVents.length; i++) {
         const pt = map.geoVents[i];
-        const pos = resolvePos(sim, pt);
+        const pos = resolveWorldPos(sim, pt);
         if (!pos) continue;
         const interval =
           typeof pt.eruptionInterval === 'number' && Number.isFinite(pt.eruptionInterval)
@@ -437,7 +348,7 @@ export class HazardSystem {
     if (Array.isArray(map?.cryoLeaks)) {
       for (let i = 0; i < map.cryoLeaks.length; i++) {
         const pt = map.cryoLeaks[i];
-        const rawPos = resolvePos(sim, pt);
+        const rawPos = resolveWorldPos(sim, pt);
         if (!rawPos) continue;
         const pos = snapCryoToOpenGround(sim, rawPos.x, rawPos.z);
         const pumpX =
@@ -494,7 +405,7 @@ export class HazardSystem {
     if (Array.isArray(map?.streetTransformers)) {
       for (let i = 0; i < map.streetTransformers.length; i++) {
         const pt = map.streetTransformers[i];
-        const pos = resolvePos(sim, pt);
+        const pos = resolveWorldPos(sim, pt);
         if (!pos) continue;
         const maxHp = typeof pt.maxHp === 'number' && Number.isFinite(pt.maxHp) ? pt.maxHp : TRANSFORMER_MAX_HP;
         this.streetTransformers.push({
@@ -519,12 +430,7 @@ export class HazardSystem {
       }
     } else {
       const off = WORLD_SIZE * 0.13;
-      const defaults = [
-        { x: mid - off, z: mid },
-        { x: mid + off, z: mid },
-        { x: mid, z: mid - off },
-        { x: mid, z: mid + off },
-      ];
+      const defaults = getCardinalOffsets(mid, off);
       for (let i = 0; i < defaults.length; i++) {
         const p = defaults[i];
         this.streetTransformers.push({
@@ -564,123 +470,11 @@ export class HazardSystem {
   }
 
   _isRevealedByViewer(x: number, z: number, subjectTeam: number, viewerTeam: number): boolean {
-    const sim = this.sim;
-    if (!sim) return false;
-    const detectMult =
-      (sim.strategy?.getDirectiveBonuses?.(subjectTeam) as { detectRadiusMult?: number } | null | undefined)
-        ?.detectRadiusMult ?? 1.0;
-
-    // 1. Recon Sweep zones
-    const reconZones = sim.reconZones;
-    if (Array.isArray(reconZones)) {
-      for (let i = 0; i < reconZones.length; i++) {
-        const rz = reconZones[i];
-        if (!rz || rz.life <= 0) continue;
-        if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, rz.team) : !this._isEnemy(subjectTeam, rz.team)) continue;
-        const rx = typeof rz.x === 'number' && Number.isFinite(rz.x) ? rz.x : ((rz.tx ?? 0) + 0.5) * TILE_SIZE;
-        const rzPos = typeof rz.z === 'number' && Number.isFinite(rz.z) ? rz.z : ((rz.tz ?? 0) + 0.5) * TILE_SIZE;
-        const radWorld =
-          (typeof rz.radiusWorld === 'number' && Number.isFinite(rz.radiusWorld)
-            ? rz.radiusWorld
-            : (rz.radiusTiles || 10) * TILE_SIZE) * detectMult;
-        if (Math.hypot(x - rx, z - rzPos) <= radWorld) return true;
-      }
-    }
-
-    // 2. Overwatch Spire & Watch Post radar landmarks
-    const landmarks = sim.worldMechanics?.techLandmarks;
-    if (Array.isArray(landmarks)) {
-      for (let i = 0; i < landmarks.length; i++) {
-        const lm = landmarks[i];
-        if (!lm || (lm.owner ?? -1) < 0) continue;
-        if (sim.mutators?.sceneRules === false && isNewSceneRuleItem('techLandmark', lm)) continue;
-        const lmCfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
-        const cfgRadar =
-          lmCfg && 'radarRadiusTiles' in lmCfg && typeof lmCfg.radarRadiusTiles === 'number'
-            ? lmCfg.radarRadiusTiles
-            : 0;
-        const radarTiles = lm.visionRadius || cfgRadar;
-        if (radarTiles <= 0) continue;
-        if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, lm.owner) : !this._isEnemy(subjectTeam, lm.owner)) continue;
-        const visWorld = radarTiles * TILE_SIZE * detectMult;
-        if (Math.hypot(x - lm.x, z - lm.z) <= visWorld) return true;
-      }
-    }
-
-    // 3. Adjacent detector (unit or building within 4.5u, scaled by detectRadiusMult)
-    const detRadius = STEALTH_DETECTOR_RADIUS * detectMult;
-    const detR2 = detRadius * detRadius;
-    if (sim._unitGridBuiltTick === sim.tick && sim._unitGridCells) {
-      const invCell = 1.0 / (sim._unitGridCellSize || 10);
-      const dim = sim._unitGridDim || 29;
-      const maxC = dim - 1;
-      const minCx = clamp(Math.floor((x - detRadius) * invCell), 0, maxC);
-      const maxCx = clamp(Math.floor((x + detRadius) * invCell), 0, maxC);
-      const minCz = clamp(Math.floor((z - detRadius) * invCell), 0, maxC);
-      const maxCz = clamp(Math.floor((z + detRadius) * invCell), 0, maxC);
-      for (let cz = minCz; cz <= maxCz; cz++) {
-        const rowOff = cz * dim;
-        for (let cx = minCx; cx <= maxCx; cx++) {
-          const cell = sim._unitGridCells[rowOff + cx];
-          for (let i = 0; i < cell.length; i++) {
-            const u = cell[i];
-            if (!u || u.hp <= 0 || u.garrisonedIn) continue;
-            if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, u.team) : !this._isEnemy(subjectTeam, u.team)) continue;
-            const dx = u.x - x;
-            const dz = u.z - z;
-            if (dx * dx + dz * dz <= detR2) return true;
-          }
-        }
-      }
-    } else {
-      const units = sim.units;
-      if (Array.isArray(units)) {
-        for (let i = 0; i < units.length; i++) {
-          const u = units[i];
-          if (!u || u.hp <= 0 || u.garrisonedIn) continue;
-          if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, u.team) : !this._isEnemy(subjectTeam, u.team)) continue;
-          if (Math.hypot(u.x - x, u.z - z) <= detRadius) return true;
-        }
-      }
-    }
-
-    const buildings = sim.buildings;
-    if (
-      sim._bldGridCells &&
-      sim._bldSpatialBuiltVer === (sim._bldSpatialVer || 0) &&
-      sim._bldSpatialBuiltLen === (buildings?.length ?? -1)
-    ) {
-      const invCell = 1.0 / (sim._unitGridCellSize || 10);
-      const dim = sim._unitGridDim || 29;
-      const maxC = dim - 1;
-      const minCx = clamp(Math.floor((x - detRadius) * invCell), 0, maxC);
-      const maxCx = clamp(Math.floor((x + detRadius) * invCell), 0, maxC);
-      const minCz = clamp(Math.floor((z - detRadius) * invCell), 0, maxC);
-      const maxCz = clamp(Math.floor((z + detRadius) * invCell), 0, maxC);
-      for (let cz = minCz; cz <= maxCz; cz++) {
-        const rowOff = cz * dim;
-        for (let cx = minCx; cx <= maxCx; cx++) {
-          const cell = sim._bldGridCells[rowOff + cx];
-          for (let i = 0; i < cell.length; i++) {
-            const b = cell[i];
-            if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
-            if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, b.team) : !this._isEnemy(subjectTeam, b.team)) continue;
-            const dx = b.x - x;
-            const dz = b.z - z;
-            if (dx * dx + dz * dz <= detR2) return true;
-          }
-        }
-      }
-    } else if (Array.isArray(buildings)) {
-      for (let i = 0; i < buildings.length; i++) {
-        const b = buildings[i];
-        if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
-        if (viewerTeam >= 0 ? !this._isAlly(viewerTeam, b.team) : !this._isEnemy(subjectTeam, b.team)) continue;
-        if (Math.hypot(b.x - x, b.z - z) <= detRadius) return true;
-      }
-    }
-
-    return false;
+    return isPositionRevealedBySensors(this.sim, x, z, subjectTeam, viewerTeam, {
+      baseRadius: STEALTH_DETECTOR_RADIUS,
+      isAlly: (a, b) => this._isAlly(a, b),
+      isEnemy: (a, b) => this._isEnemy(a, b),
+    });
   }
 
   isUnitConcealed(unit: UnitState | null | undefined, viewerTeam?: number | null): boolean {
@@ -841,23 +635,12 @@ export class HazardSystem {
       const empDur = t.empDuration || TRANSFORMER_EMP_DURATION;
       const arcDmg = t.empDamage || TRANSFORMER_ARC_DAMAGE;
 
-      const units = sim.units || [];
-      for (let i = 0; i < units.length; i++) {
-        const u = units[i];
-        if (!u || u.hp <= 0 || u.garrisonedIn) continue;
-        const dist = Math.hypot(u.x - t.x, u.z - t.z);
-        if (dist <= empR) {
-          u.empTimer = Math.max(u.empTimer || 0, empDur);
-          const falloff = clamp(1.0 - (dist / Math.max(0.1, empR)) * 0.5, 0.45, 1.0);
-          const d = Math.round(arcDmg * falloff);
-          if (typeof sim.damageUnit === 'function') {
-            sim.damageUnit(u, d, attacker, { isTransformerEmp: true });
-          } else {
-            u.hp = Math.max(0, u.hp - d);
-          }
-          stunnedCount++;
-        }
-      }
+      this._forEachActiveUnitInRadius(t.x, t.z, empR, (u, dist) => {
+        u.empTimer = Math.max(u.empTimer || 0, empDur);
+        const falloff = clamp(1.0 - (dist / Math.max(0.1, empR)) * 0.5, 0.45, 1.0);
+        applyUnitDamageFallback(sim, u, Math.round(arcDmg * falloff), attacker, { isTransformerEmp: true });
+        stunnedCount++;
+      });
 
       const drones = sim.repairDrones || [];
       for (let i = 0; i < drones.length; i++) {
@@ -872,8 +655,7 @@ export class HazardSystem {
       const buildings = sim.buildings || [];
       for (let i = 0; i < buildings.length; i++) {
         const b = buildings[i];
-        if (!b || b.hp <= 0) continue;
-        if (Math.hypot(b.x - t.x, b.z - t.z) <= empR) {
+        if (b && b.hp > 0 && Math.hypot(b.x - t.x, b.z - t.z) <= empR) {
           b.empTimer = Math.max(b.empTimer || 0, empDur * 0.7);
         }
       }
@@ -895,6 +677,20 @@ export class HazardSystem {
     return { destroyed: true, transformer: t, hp: 0, stunnedCount };
   }
 
+  private _scanTappingGeoTap(vent: GeoVent, buildings: BuildingState[]): BuildingState | null {
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.type !== 'geotap' || b.hp <= 0 || b.poweredOff) continue;
+      if ((b.buildProgress ?? 1.0) < 1.0) continue;
+      const centerDist = Math.hypot(b.x - vent.x, b.z - vent.z);
+      const edgeDist = getBuildingEdgeDist(vent.x, vent.z, b);
+      if (centerDist <= GEOTAP_SUPPRESS_RADIUS || edgeDist <= GEOTAP_SUPPRESS_RADIUS) {
+        return b;
+      }
+    }
+    return null;
+  }
+
   _ensureGeoTapCache(): void {
     const sim = this.sim;
     const tick = sim?.tick ?? -1;
@@ -914,19 +710,7 @@ export class HazardSystem {
     this._geoTapPowerByTeam.fill(0);
     const buildings = sim?.buildings || [];
     for (let i = 0; i < this.geoVents.length; i++) {
-      const vent = this.geoVents[i];
-      let found: BuildingState | null = null;
-      for (let bi = 0; bi < buildings.length; bi++) {
-        const b = buildings[bi];
-        if (!b || b.type !== 'geotap' || b.hp <= 0 || b.poweredOff) continue;
-        if ((b.buildProgress ?? 1.0) < 1.0) continue;
-        const centerDist = Math.hypot(b.x - vent.x, b.z - vent.z);
-        const edgeDist = getBuildingEdgeDist(vent.x, vent.z, b);
-        if (centerDist <= GEOTAP_SUPPRESS_RADIUS || edgeDist <= GEOTAP_SUPPRESS_RADIUS) {
-          found = b;
-          break;
-        }
-      }
+      const found = this._scanTappingGeoTap(this.geoVents[i], buildings);
       this._geoTapByVent[i] = found;
       if (found && found.team >= 0 && found.team < this._geoTapPowerByTeam.length) {
         this._geoTapPowerByTeam[found.team] += GEOTAP_POWER_BONUS;
@@ -939,18 +723,7 @@ export class HazardSystem {
     for (let i = 0; i < this.geoVents.length; i++) {
       if (this.geoVents[i] === vent) return this._geoTapByVent[i] || null;
     }
-    const buildings = this.sim?.buildings || [];
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b || b.type !== 'geotap' || b.hp <= 0 || b.poweredOff) continue;
-      if ((b.buildProgress ?? 1.0) < 1.0) continue;
-      const centerDist = Math.hypot(b.x - vent.x, b.z - vent.z);
-      const edgeDist = getBuildingEdgeDist(vent.x, vent.z, b);
-      if (centerDist <= GEOTAP_SUPPRESS_RADIUS || edgeDist <= GEOTAP_SUPPRESS_RADIUS) {
-        return b;
-      }
-    }
-    return null;
+    return this._scanTappingGeoTap(vent, this.sim?.buildings || []);
   }
 
   getGeoTapPowerBonus(team: number): number {
@@ -976,22 +749,11 @@ export class HazardSystem {
 
     if (!sim) return;
     const r = vent.radius || GEOVENT_BLAST_RADIUS;
-    const units = sim.units || [];
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u || u.hp <= 0 || u.garrisonedIn) continue;
-      if (u.flying && (u.hoverHeight || 3.8) > 3.2) continue;
-      const dist = Math.hypot(u.x - vent.x, u.z - vent.z);
-      if (dist <= r) {
-        const falloff = clamp(1.0 - (dist / Math.max(0.1, r)) * 0.55, 0.45, 1.0);
-        const dmg = Math.round(GEOVENT_BLAST_DAMAGE * falloff);
-        if (typeof sim.damageUnit === 'function') {
-          sim.damageUnit(u, dmg, null, { isGeoEruption: true });
-        } else {
-          u.hp = Math.max(0, u.hp - dmg);
-        }
-      }
-    }
+    this._forEachActiveUnitInRadius(vent.x, vent.z, r, (u, dist) => {
+      if (u.flying && (u.hoverHeight || 3.8) > 3.2) return;
+      const falloff = clamp(1.0 - (dist / Math.max(0.1, r)) * 0.55, 0.45, 1.0);
+      applyUnitDamageFallback(sim, u, Math.round(GEOVENT_BLAST_DAMAGE * falloff), null, { isGeoEruption: true });
+    });
 
     sim.pushEffect?.({
       type: 'explosion',

@@ -147,39 +147,26 @@ export const terrainPassMethods = {
       }
     }
     const runChamfer = (arr: Float32Array): void => {
+      const relaxChamfer = (i: number, dx: number, dz: number): void => {
+        let v = arr[i];
+        if (v === 0) return;
+        const a = arr[i + dx] + 1;
+        const b = arr[i + dz] + 1;
+        const c = arr[i + dz + dx] + SQ2;
+        const d = arr[i + dz - dx] + SQ2;
+        if (a < v) v = a;
+        if (b < v) v = b;
+        if (c < v) v = c;
+        if (d < v) v = d;
+        arr[i] = v;
+      };
       for (let z = 1; z < W - 1; z++) {
         const row = z * W;
-        for (let x = 1; x < W - 1; x++) {
-          const i = row + x;
-          let v = arr[i];
-          if (v === 0) continue;
-          const a = arr[i - 1] + 1;
-          const b = arr[i - W] + 1;
-          const c = arr[i - W - 1] + SQ2;
-          const d = arr[i - W + 1] + SQ2;
-          if (a < v) v = a;
-          if (b < v) v = b;
-          if (c < v) v = c;
-          if (d < v) v = d;
-          arr[i] = v;
-        }
+        for (let x = 1; x < W - 1; x++) relaxChamfer(row + x, -1, -W);
       }
       for (let z = W - 2; z >= 1; z--) {
         const row = z * W;
-        for (let x = W - 2; x >= 1; x--) {
-          const i = row + x;
-          let v = arr[i];
-          if (v === 0) continue;
-          const a = arr[i + 1] + 1;
-          const b = arr[i + W] + 1;
-          const c = arr[i + W + 1] + SQ2;
-          const d = arr[i + W - 1] + SQ2;
-          if (a < v) v = a;
-          if (b < v) v = b;
-          if (c < v) v = c;
-          if (d < v) v = d;
-          arr[i] = v;
-        }
+        for (let x = W - 2; x >= 1; x--) relaxChamfer(row + x, 1, W);
       }
     };
     runChamfer(distIn);
@@ -205,47 +192,52 @@ export const terrainPassMethods = {
       return 10.5 * stepLen;
     };
 
-    for (let z = 0; z < W; z++) {
-      for (let x = 0; x < W; x++) {
-        const i = z * W + x;
-        if (!mask[i]) continue;
-        // Axis 0: N/S road (lateral E/W)
-        const dE = marchDist(x, z, 1, 0, 1.0);
-        const dW = marchDist(x, z, -1, 0, 1.0);
-        const sp0 = dE + dW;
-        // Axis 1: E/W road (lateral N/S)
-        const dS = marchDist(x, z, 0, 1, 1.0);
-        const dN = marchDist(x, z, 0, -1, 1.0);
-        const sp1 = dN + dS;
-        // Axis 2: NW-SE road (lateral NE-SW)
-        const dNE = marchDist(x, z, 1, -1, SQ2);
-        const dSW = marchDist(x, z, -1, 1, SQ2);
-        const sp2 = dNE + dSW;
-        // Axis 3: NE-SW road (lateral NW-SE)
-        const dSE = marchDist(x, z, 1, 1, SQ2);
-        const dNW = marchDist(x, z, -1, -1, SQ2);
-        const sp3 = dSE + dNW;
-
-        const spans = [sp0, sp1, sp2, sp3];
-        const offs = [(dW - dE) * 0.5, (dN - dS) * 0.5, (dSW - dNE) * 0.5, (dNW - dSE) * 0.5];
-
-        let best = 0;
-        let second = Infinity;
-        for (let k = 1; k < 4; k++) {
-          if (spans[k] < spans[best]) best = k;
-        }
-        for (let k = 0; k < 4; k++) {
-          if (k !== best && spans[k] < second) second = spans[k];
-        }
-        const minSpan = spans[best];
-        axisArr[i] = best;
-        spanArr[i] = minSpan;
-        offsetArr[i] = offs[best];
-        if (minSpan >= 2.2 && minSpan <= 7.2 && second >= minSpan * 1.45) {
-          pureCorridor[i] = 1;
+    const forEachMaskedCell = (visit: (x: number, z: number, i: number) => void): void => {
+      for (let z = 0; z < W; z++) {
+        for (let x = 0; x < W; x++) {
+          const i = z * W + x;
+          if (mask[i]) visit(x, z, i);
         }
       }
-    }
+    };
+
+    forEachMaskedCell((x, z, i) => {
+      // Axis 0: N/S road (lateral E/W)
+      const dE = marchDist(x, z, 1, 0, 1.0);
+      const dW = marchDist(x, z, -1, 0, 1.0);
+      const sp0 = dE + dW;
+      // Axis 1: E/W road (lateral N/S)
+      const dS = marchDist(x, z, 0, 1, 1.0);
+      const dN = marchDist(x, z, 0, -1, 1.0);
+      const sp1 = dN + dS;
+      // Axis 2: NW-SE road (lateral NE-SW)
+      const dNE = marchDist(x, z, 1, -1, SQ2);
+      const dSW = marchDist(x, z, -1, 1, SQ2);
+      const sp2 = dNE + dSW;
+      // Axis 3: NE-SW road (lateral NW-SE)
+      const dSE = marchDist(x, z, 1, 1, SQ2);
+      const dNW = marchDist(x, z, -1, -1, SQ2);
+      const sp3 = dSE + dNW;
+
+      const spans = [sp0, sp1, sp2, sp3];
+      const offs = [(dW - dE) * 0.5, (dN - dS) * 0.5, (dSW - dNE) * 0.5, (dNW - dSE) * 0.5];
+
+      let best = 0;
+      let second = Infinity;
+      for (let k = 1; k < 4; k++) {
+        if (spans[k] < spans[best]) best = k;
+      }
+      for (let k = 0; k < 4; k++) {
+        if (k !== best && spans[k] < second) second = spans[k];
+      }
+      const minSpan = spans[best];
+      axisArr[i] = best;
+      spanArr[i] = minSpan;
+      offsetArr[i] = offs[best];
+      if (minSpan >= 2.2 && minSpan <= 7.2 && second >= minSpan * 1.45) {
+        pureCorridor[i] = 1;
+      }
+    });
 
     // Corridor valid ONLY when nearby asphalt subcells share the same axis (zero intersection smear)
     const corridorMask = new Float32Array(N);
@@ -274,29 +266,25 @@ export const terrainPassMethods = {
 
     // Light 1-step smooth on corridor intensity so centerlines taper before junctions
     const corridorBlur = new Float32Array(N);
-    for (let z = 0; z < W; z++) {
-      for (let x = 0; x < W; x++) {
-        const i = z * W + x;
-        if (!mask[i]) continue;
-        const myAxis = axisArr[i];
-        let sum = 0;
-        let cnt = 0;
-        for (let dz = -1; dz <= 1; dz++) {
-          const nz = z + dz;
-          if (nz < 0 || nz >= W) continue;
-          for (let dx = -1; dx <= 1; dx++) {
-            const nx = x + dx;
-            if (nx < 0 || nx >= W) continue;
-            const ni = nz * W + nx;
-            if (mask[ni] && axisArr[ni] === myAxis) {
-              sum += corridorMask[ni];
-              cnt++;
-            }
+    forEachMaskedCell((x, z, i) => {
+      const myAxis = axisArr[i];
+      let sum = 0;
+      let cnt = 0;
+      for (let dz = -1; dz <= 1; dz++) {
+        const nz = z + dz;
+        if (nz < 0 || nz >= W) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= W) continue;
+          const ni = nz * W + nx;
+          if (mask[ni] && axisArr[ni] === myAxis) {
+            sum += corridorMask[ni];
+            cnt++;
           }
         }
-        corridorBlur[i] = cnt > 0 ? sum / cnt : 0;
       }
-    }
+      corridorBlur[i] = cnt > 0 ? sum / cnt : 0;
+    });
 
     const out = this._roadPixels;
     for (let i = 0; i < N; i++) {

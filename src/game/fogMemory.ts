@@ -222,6 +222,35 @@ function entityKey(
   return `${prefix}:${rx},${rz}`;
 }
 
+function readRememberedAt<T, E extends { id?: string | number; x?: number; z?: number }>(
+  sim: unknown,
+  prefix: string,
+  entity: E,
+  readLive: (obj: E) => T,
+  fallback: () => T,
+  team = 0,
+  ignoreFog = false,
+  fogOverride?: unknown,
+  wx?: number,
+  wz?: number
+): T {
+  const key = entityKey(prefix, entity, wx, wz);
+  const bucket = getBucket(sim, team, true);
+  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
+  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? entity.x ?? 0, wz ?? entity.z ?? 0);
+  const live = readLive(entity);
+  if (vis >= FOG_VISIBLE) {
+    bucket?.set(key, live);
+    return live;
+  }
+  const saved = bucket?.get(key) as T | undefined;
+  return saved ?? fallback();
+}
+
+function defaultOwnerState(): RememberedOwnerState {
+  return { owner: -1, captureTeam: -1, captureProgress: 0 };
+}
+
 function readLandmarkLive(lm: {
   owner?: number;
   team?: number;
@@ -254,18 +283,18 @@ export function getRememberedTechLandmark(
   wx?: number,
   wz?: number
 ): RememberedOwnerState {
-  const key = entityKey('landmark', lm, wx, wz);
-  const bucket = getBucket(sim, team, true);
-  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? lm.x ?? 0, wz ?? lm.z ?? 0);
-  const live = readLandmarkLive(lm);
-  if (vis >= FOG_VISIBLE) {
-    bucket?.set(key, live);
-    return live;
-  }
-  const saved = bucket?.get(key) as RememberedOwnerState | undefined;
-  if (saved) return saved;
-  return { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return readRememberedAt(
+    sim,
+    'landmark',
+    lm,
+    readLandmarkLive,
+    defaultOwnerState,
+    team,
+    ignoreFog,
+    fogOverride,
+    wx,
+    wz
+  );
 }
 
 function readGarrisonLive(g: {
@@ -311,25 +340,25 @@ export function getRememberedGarrison(
   wx?: number,
   wz?: number
 ): RememberedGarrisonState {
-  const key = entityKey('garrison', g, wx, wz);
-  const bucket = getBucket(sim, team, true);
-  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? g.x ?? 0, wz ?? g.z ?? 0);
-  const live = readGarrisonLive(g);
-  if (vis >= FOG_VISIBLE) {
-    bucket?.set(key, live);
-    return live;
-  }
-  const saved = bucket?.get(key) as RememberedGarrisonState | undefined;
-  if (saved) return saved;
-  return {
-    owner: -1,
-    occupantsCount: 0,
-    destroyed: false,
-    hp: g.maxHp ?? g.hp ?? 1200,
-    captureTeam: -1,
-    captureProgress: 0,
-  };
+  return readRememberedAt(
+    sim,
+    'garrison',
+    g,
+    readGarrisonLive,
+    () => ({
+      owner: -1,
+      occupantsCount: 0,
+      destroyed: false,
+      hp: g.maxHp ?? g.hp ?? 1200,
+      captureTeam: -1,
+      captureProgress: 0,
+    }),
+    team,
+    ignoreFog,
+    fogOverride,
+    wx,
+    wz
+  );
 }
 
 function readWaystationLive(ws: {
@@ -360,18 +389,18 @@ export function getRememberedWaystation(
   wx?: number,
   wz?: number
 ): RememberedOwnerState {
-  const key = entityKey('waystation', ws, wx, wz);
-  const bucket = getBucket(sim, team, true);
-  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? ws.x ?? 0, wz ?? ws.z ?? 0);
-  const live = readWaystationLive(ws);
-  if (vis >= FOG_VISIBLE) {
-    bucket?.set(key, live);
-    return live;
-  }
-  const saved = bucket?.get(key) as RememberedOwnerState | undefined;
-  if (saved) return saved;
-  return { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return readRememberedAt(
+    sim,
+    'waystation',
+    ws,
+    readWaystationLive,
+    defaultOwnerState,
+    team,
+    ignoreFog,
+    fogOverride,
+    wx,
+    wz
+  );
 }
 
 export function getRememberedSacredSite(
@@ -391,22 +420,22 @@ export function getRememberedSacredSite(
   wx?: number,
   wz?: number
 ): RememberedOwnerState {
-  const key = entityKey('sacred', s, wx, wz);
-  const bucket = getBucket(sim, team, true);
-  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? s.x ?? 0, wz ?? s.z ?? 0);
-  const live: RememberedOwnerState = {
-    owner: s.owner ?? s.team ?? -1,
-    captureTeam: s.captureTeam ?? -1,
-    captureProgress: s.captureProgress ?? 0,
-  };
-  if (vis >= FOG_VISIBLE) {
-    bucket?.set(key, live);
-    return live;
-  }
-  const saved = bucket?.get(key) as RememberedOwnerState | undefined;
-  if (saved) return saved;
-  return { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return readRememberedAt(
+    sim,
+    'sacred',
+    s,
+    (obj) => ({
+      owner: obj.owner ?? obj.team ?? -1,
+      captureTeam: obj.captureTeam ?? -1,
+      captureProgress: obj.captureProgress ?? 0,
+    }),
+    defaultOwnerState,
+    team,
+    ignoreFog,
+    fogOverride,
+    wx,
+    wz
+  );
 }
 
 export function getRememberedSalvageNode(
@@ -423,22 +452,7 @@ export function getRememberedSalvageNode(
   ignoreFog = false,
   fogOverride?: unknown
 ): RememberedOwnerState {
-  const key = entityKey('relay', sn);
-  const bucket = getBucket(sim, team, true);
-  const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, sn.x ?? 0, sn.z ?? 0);
-  const live: RememberedOwnerState = {
-    owner: sn.owner ?? -1,
-    captureTeam: sn.captureTeam ?? -1,
-    captureProgress: sn.captureProgress ?? 0,
-  };
-  if (vis >= FOG_VISIBLE) {
-    bucket?.set(key, live);
-    return live;
-  }
-  const saved = bucket?.get(key) as RememberedOwnerState | undefined;
-  if (saved) return saved;
-  return { owner: -1, captureTeam: -1, captureProgress: 0 };
+  return readRememberedAt(sim, 'relay', sn, readWaystationLive, defaultOwnerState, team, ignoreFog, fogOverride);
 }
 
 function bridgeVisibility(

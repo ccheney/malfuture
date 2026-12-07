@@ -98,6 +98,51 @@ export const NATURAL_SETS: Readonly<Record<NaturalSetId, NaturalSetSpec>> = {
   ),
 };
 
+type ThemeLookPreset = Pick<MapTheme, 'districtStyles' | 'naturalSet' | 'sky' | 'signTone' | 'ambience' | 'music'>;
+
+const MEGACITY_RAIN_LOOK: ThemeLookPreset = {
+  districtStyles: [0, 4, 6],
+  naturalSet: 'urban_scrub',
+  sky: { time: 0.24, lockNight: false, weatherBias: 'rain', haze: '#697fa3' },
+  signTone: 'corporate',
+  ambience: 'urban_hum',
+  music: 'neon_pulse',
+};
+
+const MEGACITY_BLACKOUT_LOOK: ThemeLookPreset = {
+  districtStyles: [0, 4, 6],
+  naturalSet: 'urban_scrub',
+  sky: { time: 0.08, lockNight: true, weatherBias: 'neon_rain', haze: '#4d6086' },
+  signTone: 'blackout',
+  ambience: 'undercity_rain',
+  music: 'undercity_neon',
+};
+
+const VOLTAIC_CALDERA_LOOK: ThemeLookPreset = {
+  districtStyles: [3, 4, 9],
+  naturalSet: 'volcanic',
+  sky: { time: 0.26, lockNight: false, weatherBias: 'windstorm', haze: '#6f6582' },
+  signTone: 'industrial',
+  ambience: 'voltaic_arc',
+  music: 'reactor_surge',
+};
+
+const URBAN_FORTRESS_KITS: readonly string[] = [
+  'monorail_transfer_overpass',
+  'highway_toll_checkpoint',
+  'logistics_helipad_depot',
+  'acid_sluice_control',
+  'billboard_forest',
+  'transit_kiosk_plaza',
+  'neon_shanty_cluster',
+  'comm_array_outpost',
+  'container_freight_yard',
+  'border_wall_checkpoint',
+  'shanty_settlement', // cover field host (#112)
+  'megastructure_remnant', // cover field host (#112)
+  'sign_boneyard_lot', // cover field host (#112)
+];
+
 export const ARCHETYPE_THEMES: Record<string, MapTheme> = {
   wasteland: {
     id: 'wasteland',
@@ -163,12 +208,7 @@ export const ARCHETYPE_THEMES: Record<string, MapTheme> = {
       'megastructure_remnant',
       'border_wall_checkpoint',
     ],
-    districtStyles: [0, 4, 6],
-    naturalSet: 'urban_scrub',
-    sky: { time: 0.24, lockNight: false, weatherBias: 'rain', haze: '#697fa3' },
-    signTone: 'corporate',
-    ambience: 'urban_hum',
-    music: 'neon_pulse',
+    ...MEGACITY_RAIN_LOOK,
   },
   acid_marsh: {
     id: 'acid_marsh',
@@ -233,12 +273,7 @@ export const ARCHETYPE_THEMES: Record<string, MapTheme> = {
       'substation_switchyard',
       'tank_farm_depot',
     ],
-    districtStyles: [3, 4, 9],
-    naturalSet: 'volcanic',
-    sky: { time: 0.26, lockNight: false, weatherBias: 'windstorm', haze: '#6f6582' },
-    signTone: 'industrial',
-    ambience: 'voltaic_arc',
-    music: 'reactor_surge',
+    ...VOLTAIC_CALDERA_LOOK,
   },
 };
 
@@ -1112,12 +1147,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'megastructure_remnant', // cover field host (#112)
       'sign_boneyard_lot', // cover field host (#112)
     ],
-    districtStyles: [0, 4, 6],
-    naturalSet: 'urban_scrub',
-    sky: { time: 0.08, lockNight: true, weatherBias: 'neon_rain', haze: '#4d6086' },
-    signTone: 'blackout',
-    ambience: 'undercity_rain',
-    music: 'undercity_neon',
+    ...MEGACITY_BLACKOUT_LOOK,
   },
   monolith_citadel: {
     id: 'monolith_citadel',
@@ -1146,12 +1176,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       'quarry_crusher_pit', // cover field host (#112)
       'sign_boneyard_lot', // cover field host (#112)
     ],
-    districtStyles: [3, 4, 9],
-    naturalSet: 'volcanic',
-    sky: { time: 0.26, lockNight: false, weatherBias: 'windstorm', haze: '#6f6582' },
-    signTone: 'industrial',
-    ambience: 'voltaic_arc',
-    music: 'reactor_surge',
+    ...VOLTAIC_CALDERA_LOOK,
   },
   iron_bastion: {
     id: 'iron_bastion',
@@ -1164,27 +1189,8 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       waterfront: 1.1,
     },
     hero: 'monorail_transfer_overpass',
-    kits: [
-      'monorail_transfer_overpass',
-      'highway_toll_checkpoint',
-      'logistics_helipad_depot',
-      'acid_sluice_control',
-      'billboard_forest',
-      'transit_kiosk_plaza',
-      'neon_shanty_cluster',
-      'comm_array_outpost',
-      'container_freight_yard',
-      'border_wall_checkpoint',
-      'shanty_settlement', // cover field host (#112)
-      'megastructure_remnant', // cover field host (#112)
-      'sign_boneyard_lot', // cover field host (#112)
-    ],
-    districtStyles: [0, 4, 6],
-    naturalSet: 'urban_scrub',
-    sky: { time: 0.24, lockNight: false, weatherBias: 'rain', haze: '#697fa3' },
-    signTone: 'corporate',
-    ambience: 'urban_hum',
-    music: 'neon_pulse',
+    kits: [...URBAN_FORTRESS_KITS],
+    ...MEGACITY_RAIN_LOOK,
   },
   gauntlet_blackout: {
     id: 'gauntlet_blackout',
@@ -1197,27 +1203,8 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
       waterfront: 1.05,
     },
     hero: 'monorail_transfer_overpass',
-    kits: [
-      'monorail_transfer_overpass',
-      'highway_toll_checkpoint',
-      'logistics_helipad_depot',
-      'acid_sluice_control',
-      'billboard_forest',
-      'transit_kiosk_plaza',
-      'neon_shanty_cluster',
-      'comm_array_outpost',
-      'container_freight_yard',
-      'border_wall_checkpoint',
-      'shanty_settlement', // cover field host (#112)
-      'megastructure_remnant', // cover field host (#112)
-      'sign_boneyard_lot', // cover field host (#112)
-    ],
-    districtStyles: [0, 4, 6],
-    naturalSet: 'urban_scrub',
-    sky: { time: 0.08, lockNight: true, weatherBias: 'neon_rain', haze: '#4d6086' },
-    signTone: 'blackout',
-    ambience: 'undercity_rain',
-    music: 'undercity_neon',
+    kits: [...URBAN_FORTRESS_KITS],
+    ...MEGACITY_BLACKOUT_LOOK,
   },
   gauntlet_cryo_pass: {
     id: 'gauntlet_cryo_pass',

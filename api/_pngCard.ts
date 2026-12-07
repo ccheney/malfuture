@@ -1,4 +1,5 @@
 import { deflateSync } from 'node:zlib';
+import { escapeHtml, formatReplayDuration } from './_http.js';
 import { type ReplayMeta, lookupOwn } from './_replayStore.js';
 
 const CARD_W = 1200;
@@ -95,11 +96,6 @@ function teamColorHex(faction: string, colorIndex: number): string {
   return (
     lookupOwn(FACTION_HEX, faction) || TEAM_FALLBACK_HEX[Math.abs(colorIndex) % TEAM_FALLBACK_HEX.length] || '#2cf6ff'
   );
-}
-
-function formatDuration(sec: number): string {
-  const s = Math.max(0, Math.floor(sec || 0));
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
 const CRC_TABLE = (() => {
@@ -314,21 +310,12 @@ export function renderReplayCardPng(meta: ReplayMeta): Buffer {
   fillRect(buf, 48, 524, CARD_W - 96, 62, [11, 18, 30], 0.95);
   drawBorderRect(buf, 48, 524, CARD_W - 96, 62, 1, cyan, 0.35);
   drawText(buf, `MAP: ${meta.mapName}`, 68, 545, 3, muted, 24);
-  drawText(buf, `TIME: ${formatDuration(meta.durationSec)}`, 540, 545, 3, white, 14);
+  drawText(buf, `TIME: ${formatReplayDuration(meta.durationSec)}`, 540, 545, 3, white, 14);
 
   fillRect(buf, CARD_W - 438, 534, 372, 42, cyan, 0.92);
   drawText(buf, 'WATCH IN OBSERVER MODE', CARD_W - 418, 545, 2, [6, 12, 20], 28);
 
   return encodeRgbPng(CARD_W, CARD_H, buf);
-}
-
-function escapeXml(str: string): string {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 export function renderReplayCardSvg(meta: ReplayMeta): string {
@@ -349,8 +336,8 @@ export function renderReplayCardSvg(meta: ReplayMeta): string {
       return `<g transform="translate(${x},${y})">
         <rect width="${cardW}" height="${cardH}" rx="6" fill="#0e1624" stroke="${color}" stroke-width="2" stroke-opacity="0.6"/>
         <rect width="10" height="${cardH}" rx="2" fill="${color}"/>
-        <text x="24" y="42" fill="#f0f7ff" font-family="system-ui,sans-serif" font-size="22" font-weight="800">${escapeXml(tm.name)}</text>
-        <text x="24" y="76" fill="${tm.isWinner ? '#ffd166' : '#94aeca'}" font-family="monospace" font-size="14" font-weight="700">${escapeXml(sub)}</text>
+        <text x="24" y="42" fill="#f0f7ff" font-family="system-ui,sans-serif" font-size="22" font-weight="800">${escapeHtml(tm.name)}</text>
+        <text x="24" y="76" fill="${tm.isWinner ? '#ffd166' : '#94aeca'}" font-family="monospace" font-size="14" font-weight="700">${escapeHtml(sub)}</text>
       </g>`;
     })
     .join('');
@@ -369,10 +356,10 @@ export function renderReplayCardSvg(meta: ReplayMeta): string {
   <text x="66" y="72" fill="#2cf6ff" font-family="monospace" font-size="22" font-weight="800">MALFUTURE // NEON MONOLITH</text>
   <rect x="850" y="44" width="302" height="38" rx="5" fill="#102e3e" stroke="#2cf6ff" stroke-width="2"/>
   <text x="892" y="70" fill="#f0f7ff" font-family="monospace" font-size="18" font-weight="800">OBSERVER REPLAY</text>
-  <text x="48" y="148" fill="#ffffff" font-family="system-ui,sans-serif" font-size="36" font-weight="900">${escapeXml(meta.title)}</text>
+  <text x="48" y="148" fill="#ffffff" font-family="system-ui,sans-serif" font-size="36" font-weight="900">${escapeHtml(meta.title)}</text>
   ${cardsSvg}
   <rect x="48" y="524" width="1104" height="62" rx="6" fill="#0b121e" stroke="#2cf6ff" stroke-opacity="0.35"/>
-  <text x="68" y="562" fill="#94aeca" font-family="monospace" font-size="20" font-weight="700">MAP: ${escapeXml(meta.mapName.toUpperCase())} · TIME: ${escapeXml(formatDuration(meta.durationSec))}</text>
+  <text x="68" y="562" fill="#94aeca" font-family="monospace" font-size="20" font-weight="700">MAP: ${escapeHtml(meta.mapName.toUpperCase())} · TIME: ${escapeHtml(formatReplayDuration(meta.durationSec))}</text>
   <rect x="762" y="534" width="372" height="42" rx="5" fill="#2cf6ff"/>
   <text x="786" y="561" fill="#060c14" font-family="monospace" font-size="18" font-weight="900">WATCH IN OBSERVER MODE</text>
 </svg>`;

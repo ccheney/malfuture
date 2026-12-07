@@ -12,6 +12,7 @@
  */
 
 import type { Link, Place, SceneSite, WorldGraph } from '../types.js';
+import { pushMapList } from './constants.js';
 import { ROAD_LINK_CLASSES, getPlaceById } from './worldGraph.js';
 import { getSceneKitById } from './sceneKits/index.js';
 
@@ -194,16 +195,16 @@ export function projectPointAlongPolyline(
   let bestTx = 0;
   let bestTz = 0;
   for (let i = 0; i < path.length - 1; i++) {
-    const [ax, az] = path[i];
-    const [bx, bz] = path[i + 1];
-    const dx = bx - ax;
-    const dz = bz - az;
+    const pA = path[i];
+    const pB = path[i + 1];
+    const dx = pB[0] - pA[0];
+    const dz = pB[1] - pA[1];
     const segLen = Math.hypot(dx, dz);
     if (segLen < 1e-6) continue;
-    const rawT = ((tx - ax) * dx + (tz - az) * dz) / (segLen * segLen);
+    const rawT = ((tx - pA[0]) * dx + (tz - pA[1]) * dz) / (segLen * segLen);
     const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
-    const px = ax + dx * t;
-    const pz = az + dz * t;
+    const px = pA[0] + dx * t;
+    const pz = pA[1] + dz * t;
     const perp = Math.hypot(tx - px, tz - pz);
     if (perp < bestPerp) {
       bestPerp = perp;
@@ -236,19 +237,9 @@ function buildIntactRoadAdjacency(graph: WorldGraph): RoadAdjMap {
     const l = graph.links[i];
     if (!isIntactRoad(l)) continue;
     const w = computePolylineLengthTiles(l.path);
-    let aList = adj.get(l.from);
-    if (!aList) {
-      aList = [];
-      adj.set(l.from, aList);
-    }
-    aList.push({ to: l.to, weight: w });
+    pushMapList(adj, l.from, { to: l.to, weight: w });
     if (l.to !== l.from) {
-      let bList = adj.get(l.to);
-      if (!bList) {
-        bList = [];
-        adj.set(l.to, bList);
-      }
-      bList.push({ to: l.from, weight: w });
+      pushMapList(adj, l.to, { to: l.from, weight: w });
     }
   }
   return adj;

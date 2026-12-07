@@ -3,7 +3,9 @@
  * Pure simulation module with zero DOM/WebGL dependencies and a dedicated `SeededRNG` stream.
  */
 
-import { MAP_SIZE, WORLD_SIZE, SeededRNG, clamp } from '../engine/math.js';
+import { MAP_SIZE, WORLD_SIZE, SeededRNG, clamp, compassDirectionFromDelta } from '../engine/math.js';
+import { forEachLiveEntity, round2 } from './modeHelpers.js';
+import { pickScoredTileCandidate } from './worldSystemHelpers.js';
 import {
   FACTIONS,
   SIEGE_PROTOCOL_CONFIG,
@@ -18,6 +20,7 @@ import type { SiegePhasePoolSpec } from './expansionConfig.js';
 import { BIOME } from './map/constants.js';
 import type {
   FactionId,
+  FindPathWorldFn,
   SiegeConfig,
   SiegeDifficulty,
   SiegeEventType,
@@ -163,13 +166,7 @@ export interface WaveSimLike {
       opts?: number | { teamAlliance?: number; teamId?: number; movementClass?: string },
       movementClass?: string
     ) => { tx: number; tz: number } | null;
-    findPathWorld?: (
-      sx: number,
-      sz: number,
-      tx: number,
-      tz: number,
-      opts?: { teamAlliance?: number; teamId?: number; movementClass?: string; allowPartial?: boolean }
-    ) => Array<{ x: number; z: number }>;
+    findPathWorld?: FindPathWorldFn;
   } | null;
   spawnUnit?: (team: number, type: string, wx: number, wz: number, yaw?: number) => WaveUnitLike | null;
   _recalcUnitStats?: (unit: WaveUnitLike) => void;
@@ -227,14 +224,7 @@ const DISASTER_EVENT_POOL: readonly SiegeEventType[] = ['ion_storm', 'acid_surge
 const LULL_SUPPLY_KINDS = ['alloy_pallet', 'combat_chip', 'nano_kit'] as const;
 
 function sectorLabelFromTile(tx: number, tz: number): string {
-  const cx = MAP_SIZE * 0.5;
-  const cz = MAP_SIZE * 0.5;
-  const dx = tx - cx;
-  const dz = tz - cz;
-  const angle = Math.atan2(dz, dx);
-  const dirs = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
-  const idx = ((Math.round((angle / (Math.PI * 2)) * 8) % 8) + 8) % 8;
-  return dirs[idx];
+  return compassDirectionFromDelta(tx - MAP_SIZE * 0.5, tz - MAP_SIZE * 0.5);
 }
 
 function tileToWorldFallback(map: WaveSimLike['map'], tx: number, tz: number): { x: number; z: number } {
@@ -958,16 +948,13 @@ export class WaveSurvivalSystem {
   private _getDefenderYardsAndSpawns(): Array<{ tx: number; tz: number }> {
     const pts: Array<{ tx: number; tz: number }> = [];
     const teams = this.sim.teams || [];
-    const buildings = this.sim.buildings || [];
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b || b.hp <= 0 || b.type !== 'yard') continue;
-      if (teams[b.team]?.isWaveDirector) continue;
+    forEachLiveEntity(this.sim.buildings, (b) => {
+      if (b.type !== 'yard' || teams[b.team]?.isWaveDirector) return;
       pts.push({
         tx: Math.floor(b.x / TILE_WORLD),
         tz: Math.floor(b.z / TILE_WORLD),
       });
-    }
+    });
     const spawns = this.sim.map?.spawns || [];
     const defCount = this._getDefenderCount();
     for (let i = 0; i < Math.min(defCount, spawns.length); i++) {
@@ -1062,17 +1049,7 @@ export class WaveSurvivalSystem {
       }
     }
 
-    let picked: { tx: number; tz: number };
-    if (candidates.length > 0) {
-      candidates.sort((a, b) => b.score - a.score);
-      const poolSize = Math.min(8, candidates.length);
-      picked = candidates[this.rng.int(0, poolSize - 1)];
-    } else if (fallbacks.length > 0) {
-      fallbacks.sort((a, b) => b.minYardDist - a.minYardDist || b.score - a.score);
-      picked = fallbacks[0];
-    } else {
-      picked = { tx: Math.floor(half), tz: Math.floor(half) };
-    }
+    const picked = pickScoredTileCandidate(candidates, fallbacks, 8, (min, max) => this.rng.int(min, max), half);
 
     const world = tileToWorldFallback(map, picked.tx, picked.tz);
     return {
@@ -1137,6 +1114,21 @@ export class WaveSurvivalSystem {
     }
   }
 
+  private _resolveEventSpot(
+    opts: { wx?: number; wz?: number },
+    fallback: () => { x: number; z: number }
+  ): { x: number; z: number } {
+    if (
+      typeof opts.wx === 'number' &&
+      Number.isFinite(opts.wx) &&
+      typeof opts.wz === 'number' &&
+      Number.isFinite(opts.wz)
+    ) {
+      return { x: opts.wx, z: opts.wz };
+    }
+    return fallback();
+  }
+
   triggerWaveEvent(
     eventType: SiegeEventType,
     opts: { wx?: number; wz?: number; kind?: string; force?: boolean } = {}
@@ -1150,63 +1142,23 @@ export class WaveSurvivalSystem {
     let firedZ = WORLD_SIZE * 0.5;
     let success = false;
 
-    if (eventType === 'orbital_crash') {
-      if (!this.sim.disasters?.triggerDisaster) return false;
-      const spot =
-        typeof opts.wx === 'number' &&
-        Number.isFinite(opts.wx) &&
-        typeof opts.wz === 'number' &&
-        Number.isFinite(opts.wz)
-          ? { x: opts.wx, z: opts.wz }
-          : this._pickRingSpot('mid_outer', 22);
-      const res = this.sim.disasters.triggerDisaster('orbital_crash', {
-        wx: spot.x,
-        wz: spot.z,
-        minYardTiles: 22,
-        ring: 'mid_outer',
-        skipCinematic: true,
-      });
-      if (res) {
-        firedX = spot.x;
-        firedZ = spot.z;
-        success = true;
-      }
-    } else if (eventType === 'ion_storm') {
+    if (eventType === 'orbital_crash' || eventType === 'ion_storm' || eventType === 'acid_surge') {
       if (!this.sim.disasters?.triggerDisaster) return false;
       const portal = this.activePortals[0];
-      const spot =
-        typeof opts.wx === 'number' &&
-        Number.isFinite(opts.wx) &&
-        typeof opts.wz === 'number' &&
-        Number.isFinite(opts.wz)
-          ? { x: opts.wx, z: opts.wz }
-          : portal && typeof portal.x === 'number' && typeof portal.z === 'number'
+      const spot = this._resolveEventSpot(opts, () => {
+        if (eventType === 'orbital_crash') return this._pickRingSpot('mid_outer', 22);
+        if (eventType === 'ion_storm') {
+          return portal && typeof portal.x === 'number' && typeof portal.z === 'number'
             ? { x: portal.x, z: portal.z }
             : this._pickRingSpot('mid', 18);
-      const res = this.sim.disasters.triggerDisaster('ion_storm', {
-        wx: spot.x,
-        wz: spot.z,
-        skipCinematic: true,
+        }
+        return this._pickRingSpot('mid_outer', 18);
       });
-      if (res) {
-        firedX = spot.x;
-        firedZ = spot.z;
-        success = true;
-      }
-    } else if (eventType === 'acid_surge') {
-      if (!this.sim.disasters?.triggerDisaster) return false;
-      const spot =
-        typeof opts.wx === 'number' &&
-        Number.isFinite(opts.wx) &&
-        typeof opts.wz === 'number' &&
-        Number.isFinite(opts.wz)
-          ? { x: opts.wx, z: opts.wz }
-          : this._pickRingSpot('mid_outer', 18);
-      const res = this.sim.disasters.triggerDisaster('acid_surge', {
-        wx: spot.x,
-        wz: spot.z,
-        skipCinematic: true,
-      });
+      const disasterOpts =
+        eventType === 'orbital_crash'
+          ? { wx: spot.x, wz: spot.z, minYardTiles: 22, ring: 'mid_outer', skipCinematic: true }
+          : { wx: spot.x, wz: spot.z, skipCinematic: true };
+      const res = this.sim.disasters.triggerDisaster(eventType, disasterOpts);
       if (res) {
         firedX = spot.x;
         firedZ = spot.z;
@@ -1215,13 +1167,7 @@ export class WaveSurvivalSystem {
     } else if (eventType === 'orbital_supply_drop') {
       if (!this.sim.caches?.spawnOrbitalDropPod) return false;
       const kind = opts.kind || LULL_SUPPLY_KINDS[this.rng.int(0, LULL_SUPPLY_KINDS.length - 1)];
-      const spot =
-        typeof opts.wx === 'number' &&
-        Number.isFinite(opts.wx) &&
-        typeof opts.wz === 'number' &&
-        Number.isFinite(opts.wz)
-          ? { x: opts.wx, z: opts.wz }
-          : this._pickRingSpot('mid_outer', 18);
+      const spot = this._resolveEventSpot(opts, () => this._pickRingSpot('mid_outer', 18));
       const ttlSec = Math.max(60, Math.round(this.phaseDuration || 75));
       const pod = this.sim.caches.spawnOrbitalDropPod(spot.x, spot.z, {
         kind,
@@ -1254,13 +1200,7 @@ export class WaveSurvivalSystem {
         }
       } else if (typeof this.sim.caches.spawnVault === 'function') {
         const avoid = vaults.filter((v) => v && !v.cracked).map((v) => ({ x: v.x, z: v.z, r: 28 }));
-        const spot =
-          typeof opts.wx === 'number' &&
-          Number.isFinite(opts.wx) &&
-          typeof opts.wz === 'number' &&
-          Number.isFinite(opts.wz)
-            ? { x: opts.wx, z: opts.wz }
-            : this._pickRingSpot('outer', 22, avoid);
+        const spot = this._resolveEventSpot(opts, () => this._pickRingSpot('outer', 22, avoid));
         const created = this.sim.caches.spawnVault(spot.x, spot.z, rewardType);
         if (created) {
           firedX = created.x ?? spot.x;
@@ -1423,26 +1363,20 @@ export class WaveSurvivalSystem {
   private _getDefenderBuildings(): WaveBuildingLike[] {
     const out: WaveBuildingLike[] = [];
     const teams = this.sim.teams || [];
-    const buildings = this.sim.buildings || [];
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b || b.hp <= 0) continue;
+    forEachLiveEntity(this.sim.buildings, (b) => {
       const ts = teams[b.team];
       if (ts && !ts.isWaveDirector && !ts.defeated) out.push(b);
-    }
+    });
     return out;
   }
 
   private _getDefenderFallbackUnits(): WaveUnitLike[] {
     const out: WaveUnitLike[] = [];
     const teams = this.sim.teams || [];
-    const units = this.sim.units || [];
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u || u.hp <= 0) continue;
+    forEachLiveEntity(this.sim.units, (u) => {
       const ts = teams[u.team];
       if (ts && !ts.isWaveDirector && !ts.defeated) out.push(u);
-    }
+    });
     return out;
   }
 
@@ -1966,15 +1900,14 @@ export class WaveSurvivalSystem {
     return true;
   }
 
-  serialize(): Record<string, unknown> {
+  private _buildCommonWavePayload(roundTimers: boolean): Record<string, unknown> {
     return {
-      rngState: this.rng.state >>> 0,
       wave: this.wave,
       wavesCleared: this.wavesCleared,
       finalWaveCleared: this.finalWaveCleared,
       phase: this.phase,
-      phaseTimeLeft: this.phaseTimeLeft,
-      phaseDuration: this.phaseDuration,
+      phaseTimeLeft: roundTimers ? round2(this.phaseTimeLeft) : this.phaseTimeLeft,
+      phaseDuration: roundTimers ? round2(this.phaseDuration) : this.phaseDuration,
       threatClass: this.threatClass,
       waveFaction: this.waveFaction,
       isBossWave: this.isBossWave,
@@ -1987,6 +1920,39 @@ export class WaveSurvivalSystem {
       eventHistory: this.eventHistory.map((e) => ({ ...e })),
       activePortals: this.activePortals.map((p) => ({ ...p })),
       plannedComposition: this.plannedComposition.map((c) => ({ ...c })),
+      totalWaveHostiles: this.totalWaveHostiles,
+      waveUnits: Array.from(this.waveUnits.entries()),
+      ledger: JSON.parse(JSON.stringify(this.ledger)) as WaveScoreLedgerFull,
+    };
+  }
+
+  private _restoreLedger(rawLedger: unknown): void {
+    if (!rawLedger || typeof rawLedger !== 'object') return;
+    const l = rawLedger as Partial<WaveScoreLedgerFull>;
+    const perTeam: Record<number, WavePlayerScoreEntry> = {};
+    if (l.perTeam && typeof l.perTeam === 'object') {
+      for (const [k, v] of Object.entries(l.perTeam)) {
+        if (v && typeof v === 'object') perTeam[Number(k)] = { ...(v as WavePlayerScoreEntry) };
+      }
+    }
+    this.ledger = {
+      totalScore: l.totalScore ?? 0,
+      wavesCleared: l.wavesCleared ?? this.wavesCleared,
+      kills: l.kills ?? 0,
+      unitsDestroyed: l.unitsDestroyed ?? l.kills ?? 0,
+      bossesDestroyed: l.bossesDestroyed ?? 0,
+      earlyClearBonus: l.earlyClearBonus ?? 0,
+      wreckageReclaimed: l.wreckageReclaimed ?? 0,
+      survivalTimeSec: l.survivalTimeSec ?? 0,
+      peakIncomePerMin: l.peakIncomePerMin ?? 0,
+      perTeam,
+    };
+  }
+
+  serialize(): Record<string, unknown> {
+    return {
+      rngState: this.rng.state >>> 0,
+      ...this._buildCommonWavePayload(false),
       subWaves: this.subWaves.map((sw) => ({
         delaySec: sw.delaySec,
         dispatched: sw.dispatched,
@@ -1994,8 +1960,6 @@ export class WaveSurvivalSystem {
       })),
       rolledSpawnSpan: this._rolledSpawnSpan,
       spawningElapsed: this.spawningElapsed,
-      totalWaveHostiles: this.totalWaveHostiles,
-      waveUnits: Array.from(this.waveUnits.entries()),
       waveSpawnedDone: Array.from(this.waveSpawnedDone),
       wavesClearedSet: Array.from(this.wavesClearedSet),
       unitProgress: Array.from(this.unitProgress.entries()),
@@ -2004,7 +1968,6 @@ export class WaveSurvivalSystem {
       lastSampledIncomeTotal: this.lastSampledIncomeTotal,
       nextFlankSign: this.nextFlankSign,
       teamKillScores: { ...this.teamKillScores },
-      ledger: JSON.parse(JSON.stringify(this.ledger)) as WaveScoreLedgerFull,
     };
   }
 
@@ -2080,57 +2043,16 @@ export class WaveSurvivalSystem {
       }
     }
 
-    if (d.ledger && typeof d.ledger === 'object') {
-      const l = d.ledger as Partial<WaveScoreLedgerFull>;
-      const perTeam: Record<number, WavePlayerScoreEntry> = {};
-      if (l.perTeam && typeof l.perTeam === 'object') {
-        for (const [k, v] of Object.entries(l.perTeam)) {
-          if (v && typeof v === 'object') perTeam[Number(k)] = { ...(v as WavePlayerScoreEntry) };
-        }
-      }
-      this.ledger = {
-        totalScore: l.totalScore ?? 0,
-        wavesCleared: l.wavesCleared ?? this.wavesCleared,
-        kills: l.kills ?? 0,
-        unitsDestroyed: l.unitsDestroyed ?? l.kills ?? 0,
-        bossesDestroyed: l.bossesDestroyed ?? 0,
-        earlyClearBonus: l.earlyClearBonus ?? 0,
-        wreckageReclaimed: l.wreckageReclaimed ?? 0,
-        survivalTimeSec: l.survivalTimeSec ?? 0,
-        peakIncomePerMin: l.peakIncomePerMin ?? 0,
-        perTeam,
-      };
-    }
+    this._restoreLedger(d.ledger);
 
     this._netVer++;
     return true;
   }
 
   packNet(): Record<string, unknown> {
-    const r2 = (n: number): number => Math.round((n || 0) * 100) / 100;
     return {
-      wave: this.wave,
-      wavesCleared: this.wavesCleared,
-      finalWaveCleared: this.finalWaveCleared,
-      phase: this.phase,
-      phaseTimeLeft: r2(this.phaseTimeLeft),
-      phaseDuration: r2(this.phaseDuration),
-      threatClass: this.threatClass,
-      waveFaction: this.waveFaction,
-      isBossWave: this.isBossWave,
-      activeEvent: this.activeEvent,
-      nextEventWave: this.nextEventWave,
-      lastEventWave: this.lastEventWave,
-      lastEventType: this.lastEventType,
-      lastEventCategory: this.lastEventCategory,
-      pendingLullEvent: this.pendingLullEvent,
-      eventHistory: this.eventHistory.map((e) => ({ ...e })),
-      activePortals: this.activePortals.map((p) => ({ ...p })),
-      plannedComposition: this.plannedComposition.map((c) => ({ ...c })),
-      totalWaveHostiles: this.totalWaveHostiles,
+      ...this._buildCommonWavePayload(true),
       remainingHostiles: this.waveUnits.size,
-      waveUnits: Array.from(this.waveUnits.entries()),
-      ledger: JSON.parse(JSON.stringify(this.ledger)) as WaveScoreLedgerFull,
     };
   }
 
@@ -2184,27 +2106,7 @@ export class WaveSurvivalSystem {
     if (Array.isArray(d.waveUnits)) {
       this.waveUnits = new Map(d.waveUnits as Array<[number, number]>);
     }
-    if (d.ledger && typeof d.ledger === 'object') {
-      const l = d.ledger as Partial<WaveScoreLedgerFull>;
-      const perTeam: Record<number, WavePlayerScoreEntry> = {};
-      if (l.perTeam && typeof l.perTeam === 'object') {
-        for (const [k, v] of Object.entries(l.perTeam)) {
-          if (v && typeof v === 'object') perTeam[Number(k)] = { ...(v as WavePlayerScoreEntry) };
-        }
-      }
-      this.ledger = {
-        totalScore: l.totalScore ?? 0,
-        wavesCleared: l.wavesCleared ?? this.wavesCleared,
-        kills: l.kills ?? 0,
-        unitsDestroyed: l.unitsDestroyed ?? l.kills ?? 0,
-        bossesDestroyed: l.bossesDestroyed ?? 0,
-        earlyClearBonus: l.earlyClearBonus ?? 0,
-        wreckageReclaimed: l.wreckageReclaimed ?? 0,
-        survivalTimeSec: l.survivalTimeSec ?? 0,
-        peakIncomePerMin: l.peakIncomePerMin ?? 0,
-        perTeam,
-      };
-    }
+    this._restoreLedger(d.ledger);
     this._netVer++;
     return true;
   }

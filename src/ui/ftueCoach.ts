@@ -11,6 +11,7 @@ import { BUILDINGS, UNITS, getDefName, getYardTierName } from '../game/config.js
 import { getRememberedSalvageNode } from '../game/fogMemory.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
 import type { FactionId } from '../game/types.js';
+import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
 
 export const FTUE_STORAGE_KEY = 'malfuture.ftue.v1';
 
@@ -192,20 +193,10 @@ const RELAY_CAPTURE_RADIUS_WORLD = 7.5;
 const DEFAULT_COVER_RADIUS_WORLD = 6.5;
 const COMPLETION_AUTO_HIDE_SEC = 5.0;
 
-const memoryFallbackStore = new Map<string, string>();
-
-const memoryFallbackStorage: FtueStorageLike = {
-  getItem: (key: string) => (memoryFallbackStore.has(key) ? (memoryFallbackStore.get(key) ?? null) : null),
-  setItem: (key: string, value: string) => {
-    memoryFallbackStore.set(key, String(value));
-  },
-  removeItem: (key: string) => {
-    memoryFallbackStore.delete(key);
-  },
-};
+const ftueMemory = createMemoryStorage();
 
 export function clearFtueMemoryFallback(): void {
-  memoryFallbackStore.clear();
+  ftueMemory.clear();
 }
 
 export function createDefaultFtueState(): FtuePersistenceState {
@@ -218,23 +209,7 @@ export function createDefaultFtueState(): FtuePersistenceState {
 }
 
 function resolveStorage(explicitStorage?: FtueStorageLike | null): FtueStorageLike {
-  if (explicitStorage) return explicitStorage;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage;
-    }
-  } catch {
-    // Accessing window.localStorage can throw SecurityError in restricted frames
-  }
-  try {
-    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    if (desc && 'value' in desc && desc.value) {
-      return desc.value as FtueStorageLike;
-    }
-  } catch {
-    // Fall through to in-memory store
-  }
-  return memoryFallbackStorage;
+  return resolveLocalStorage(explicitStorage, ftueMemory.storage);
 }
 
 export function loadFtueState(storage?: FtueStorageLike | null): FtuePersistenceState {
@@ -278,7 +253,7 @@ export function saveFtueState(
     store.setItem(FTUE_STORAGE_KEY, serialized);
   } catch {
     try {
-      memoryFallbackStorage.setItem(FTUE_STORAGE_KEY, serialized);
+      ftueMemory.storage.setItem(FTUE_STORAGE_KEY, serialized);
     } catch {
       // No-op
     }

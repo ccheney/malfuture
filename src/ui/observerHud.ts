@@ -8,6 +8,7 @@ import { BUILDINGS, FACTIONS, RESEARCH, UNITS } from '../game/config.js';
 import type { ReplayData, ReplayTimelineEvent } from '../game/replayManager.js';
 import { isArmyUnit } from '../game/tacticalGauntletSystem.js';
 import type { FactionId, SimulationLike } from '../game/types.js';
+import { formatClockMmSs } from './domUtils.js';
 
 export type ObserverModeKind = 'replay' | 'live';
 export type CasterTabId = 'economy' | 'production' | 'army' | 'graphs';
@@ -142,8 +143,7 @@ export function formatStat(n: number): string {
 }
 
 export function formatMatchTime(sec: number): string {
-  const s = Math.max(0, Math.floor(sec || 0));
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  return formatClockMmSs(sec);
 }
 
 export function resolveObserverTeamColor(sim: AnyRecord | null | undefined, teamId: number): string {
@@ -196,18 +196,15 @@ export function computeObserverSnapshot(
   let sampleRates = false;
   let dtMin = 0;
   if (rateState) {
-    if (rateState.prevTime < 0) {
+    const isInit = rateState.prevTime < 0;
+    const isRewind = !isInit && simTime < rateState.prevTime - 0.5;
+    if (isInit || isRewind) {
       rateState.prevTime = simTime;
-      for (let t = 0; t < teams.length; t++) {
-        const st = statsArr[t] || {};
-        rateState.prevEarned.set(t, Number(st.earned ?? 0));
-        rateState.prevAlloyEarned.set(t, Number(st.alloyEarned ?? 0));
+      if (isRewind) {
+        // Rewound via seek: reset rate baseline cleanly
+        rateState.vtxRate.clear();
+        rateState.alloyRate.clear();
       }
-    } else if (simTime < rateState.prevTime - 0.5) {
-      // Rewound via seek: reset rate baseline cleanly
-      rateState.prevTime = simTime;
-      rateState.vtxRate.clear();
-      rateState.alloyRate.clear();
       for (let t = 0; t < teams.length; t++) {
         const st = statsArr[t] || {};
         rateState.prevEarned.set(t, Number(st.earned ?? 0));
@@ -850,19 +847,30 @@ export class ObserverHud {
     if (this._divergenceEl) this._divergenceEl.hidden = true;
   }
 
-  showBriefingCard(replay: ReplayData, opts: { onWatch: () => void; onLobby: () => void }): void {
-    if (!this.briefingEl) return;
+  private _initBriefingCard(
+    kickerText: string,
+    titleText: string
+  ): { card: HTMLDivElement; kicker: HTMLDivElement; title: HTMLHeadingElement } | null {
+    if (!this.briefingEl) return null;
     this.briefingEl.replaceChildren();
     const card = document.createElement('div');
     card.className = 'replay-briefing-card';
-
     const kicker = document.createElement('div');
     kicker.className = 'replay-briefing-kicker';
-    kicker.textContent = 'OBSERVER BROADCAST // .MALFREPLAY V2';
-
+    kicker.textContent = kickerText;
     const title = document.createElement('h1');
     title.className = 'replay-briefing-title';
-    title.textContent = replay.header?.title || 'MALFUTURE REPLAY';
+    title.textContent = titleText;
+    return { card, kicker, title };
+  }
+
+  showBriefingCard(replay: ReplayData, opts: { onWatch: () => void; onLobby: () => void }): void {
+    const header = this._initBriefingCard(
+      'OBSERVER BROADCAST // .MALFREPLAY V2',
+      replay.header?.title || 'MALFUTURE REPLAY'
+    );
+    if (!header || !this.briefingEl) return;
+    const { card, kicker, title } = header;
 
     const durSec = Math.round(replay.summary?.durationSec ?? (replay.totalTicks || 0) / (replay.tickRate || 20));
     const meta = document.createElement('div');
@@ -925,18 +933,9 @@ export class ObserverHud {
   }
 
   showBriefingError(message: string, onLobby: () => void): void {
-    if (!this.briefingEl) return;
-    this.briefingEl.replaceChildren();
-    const card = document.createElement('div');
-    card.className = 'replay-briefing-card';
-
-    const kicker = document.createElement('div');
-    kicker.className = 'replay-briefing-kicker';
-    kicker.textContent = 'REPLAY LOAD ERROR';
-
-    const title = document.createElement('h1');
-    title.className = 'replay-briefing-title';
-    title.textContent = 'Unable to Load Replay';
+    const header = this._initBriefingCard('REPLAY LOAD ERROR', 'Unable to Load Replay');
+    if (!header || !this.briefingEl) return;
+    const { card, kicker, title } = header;
 
     const body = document.createElement('div');
     body.className = 'replay-briefing-meta';

@@ -557,6 +557,10 @@ async function handleListSlots(includeEmpty = false) {
     }
   }
 
+  return { ok: true, slots: sortSlotRecords(foundMap, includeEmpty) };
+}
+
+export function sortSlotRecords(foundMap: Map<string, SaveSlotMeta>, includeEmpty: boolean): SaveSlotMeta[] {
   const ordered: SaveSlotMeta[] = [];
   const seen = new Set<string>();
   for (const id of SAVE_SLOT_IDS) {
@@ -579,7 +583,7 @@ async function handleListSlots(includeEmpty = false) {
   for (const [id, meta] of foundMap.entries()) {
     if (!seen.has(id)) ordered.push(meta);
   }
-  return { ok: true, slots: ordered };
+  return ordered;
 }
 
 async function handleDeleteSlot(slotIdRaw: unknown) {

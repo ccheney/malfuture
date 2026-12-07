@@ -20,14 +20,14 @@
 import {
   BIOME,
   isInsideSpawnBuildZone,
+  markStandardAnchorKeepouts,
   minDistToSpawns,
   type GameMapLike,
-  type TilePoint,
   type UtilityPlan,
   type UtilityPlanSite,
 } from './constants.js';
 import { buildDistrictTileIndex } from './networkPlanning.js';
-import { buildLinkLaneClearanceMask } from './propPlacement.js';
+import { buildLinkLaneClearanceMask, isNearBridgeOrSalvage } from './propPlacement.js';
 import {
   PIPE_APPROACH_OFFSET,
   PIPE_APPROACH_REACH,
@@ -91,26 +91,8 @@ function buildReservedMask(map: GameMapLike, usedTiles: ReadonlySet<number>, sce
   for (let i = 0; i < salvage.length; i++) markSquare(salvage[i].tx, salvage[i].tz, 3);
   const scrap = map.scrapFields || [];
   for (let i = 0; i < scrap.length; i++) markSquare(scrap[i].tx, scrap[i].tz, 2);
-  const anchors = (list: ReadonlyArray<TilePoint> | undefined, r: number): void => {
-    if (!Array.isArray(list)) return;
-    for (let i = 0; i < list.length; i++) {
-      const a = list[i];
-      if (a && Number.isFinite(a.tx) && Number.isFinite(a.tz)) markSquare(a.tx, a.tz, r);
-    }
-  };
   // The same anchor radii the prop stage reserves (or clears props from) in `populateRichProps`.
-  anchors(map.relicSpawns, 1);
-  anchors(map.cacheSpawns, 1);
-  anchors(map.vaultSpawns, 2);
-  anchors(map.techLandmarks, 2);
-  anchors(map.waystations, 2);
-  anchors(map.garrisons, 2);
-  anchors(map.sacredSites, 2);
-  anchors(map.collapsibleChokes, 1);
-  anchors(map.stealthParks, 2);
-  anchors(map.geoVents, 1);
-  anchors(map.cryoLeaks, 1);
-  anchors(map.streetTransformers, 1);
+  markStandardAnchorKeepouts(map, markSquare);
   // Scene taps keep off the land beside each highway entry to a district: it holds the gateway sign
   // mount (prop stage). The network's own links keep master's sites, so they are not held to it.
   if (sceneRules)
@@ -161,21 +143,6 @@ function buildLandKeepout(map: GameMapLike): Uint8Array {
   return mask;
 }
 
-function isNearBridgeEndOrSalvage(map: GameMapLike, tx: number, tz: number, pad: number): boolean {
-  const salvages = map.salvageNodes || [];
-  for (let i = 0; i < salvages.length; i++) {
-    if (Math.hypot(tx - salvages[i].tx, tz - salvages[i].tz) <= pad + 1.2) return true;
-  }
-  const bridges = map.bridges || [];
-  for (let i = 0; i < bridges.length; i++) {
-    const br = bridges[i];
-    if (br.ax !== undefined && br.az !== undefined && Math.hypot(tx - br.ax, tz - br.az) <= pad) return true;
-    if (br.bx !== undefined && br.bz !== undefined && Math.hypot(tx - br.bx, tz - br.bz) <= pad) return true;
-    if (Math.hypot(tx - br.kioskTx, tz - br.kioskTz) <= 2.2) return true;
-  }
-  return false;
-}
-
 /** Terrain masks shared by every planning round, built once per map; per-tile tests are memoised. */
 interface PlanMasks {
   reserved: Uint8Array;
@@ -217,7 +184,7 @@ function buildPlanMasks(map: GameMapLike, usedTiles: ReadonlySet<number>, sceneR
     },
     nearBridge: (tx, tz) => {
       const idx = tz * n + tx;
-      if (bridge[idx] < 0) bridge[idx] = isNearBridgeEndOrSalvage(map, tx, tz, 2.5) ? 1 : 0;
+      if (bridge[idx] < 0) bridge[idx] = isNearBridgeOrSalvage(map, tx, tz, 2.5) ? 1 : 0;
       return bridge[idx] === 1;
     },
   };

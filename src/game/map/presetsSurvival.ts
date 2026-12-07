@@ -7,27 +7,26 @@
  * Pure deterministic map recipes (144x144 gen grid upsampled to 192x192).
  */
 
-import { MAP_SIZE, TILE_SIZE, clamp, lerp } from '../../engine/math.js';
+import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import type { GameModeId, MapMeta, SiegePortalDef } from '../types.js';
 import {
   BIOME,
   SURVIVAL_MAP_SEEDS,
   fbm2D,
-  paintDisk,
   type ExplicitCoordEntry,
   type LegacyMapContext,
   type SpawnPoint,
 } from './constants.js';
 export { SURVIVAL_MAP_SEEDS };
-import { paintAsphaltPolyline, paintRingRoad } from './roadsAndUrban.js';
 import {
-  paintCliffMesa,
-  paintFordCrossing,
-  paintRollingHills,
-  paintSeepStream,
-  paintSwitchbackRamp,
-  paintTerracedPlateau,
-} from './terrainSculpting.js';
+  fillDirtAndRollingHills,
+  forEachNoiseTile,
+  paintDiskZone,
+  paintRampWithCenterRoad,
+  pushQuadSeepNodes,
+} from './presetHelpers.js';
+import { paintAsphaltPolyline, paintRingRoad } from './roadsAndUrban.js';
+import { paintCliffMesa, paintFordCrossing, paintSeepStream, paintTerracedPlateau } from './terrainSculpting.js';
 
 /** Canonical 3-ring survival radii (in 192x192 match tiles and 144x144 gen tiles). */
 export const SURVIVAL_RINGS = {
@@ -196,70 +195,70 @@ export function computeSurvivalCoreSpawns(reqPlayers: number | null, cx: number,
   ];
 }
 
-/**
- * Paint a smooth driveable ramp apron (`BIOME.RAMP` shoulders + continuous `BIOME.ASPHALT` centerline)
- * climbing from `hOuter` to `hCore` so `orphanAsphaltFragments` stays 0 and vehicles drive smoothly.
- */
-function paintRampWithCenterRoad(
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-  rampHalfW: number,
-  roadHalfW: number,
-  hStart: number,
-  hEnd: number,
-  biomes: Uint8Array,
-  heights: Float32Array,
-  walkGrid: Uint8Array,
-  buildGrid: Uint8Array,
-  gridSize: number,
-  recordTo?: Array<Array<[number, number]>>
-): void {
-  paintSwitchbackRamp(
-    [
-      [ax, az],
-      [bx, bz],
-    ],
-    rampHalfW,
-    hStart,
-    hEnd,
+function initCenteredSurvivalCore(
+  ctx: LegacyMapContext,
+  theme: LegacyMapContext['theme'],
+  reqPlayers: number | null
+): SpawnPoint[] {
+  const { GC } = ctx;
+  ctx.theme = theme;
+  ctx.survival = true;
+  ctx.baseHeight = SURVIVAL_RINGS.corePlateauHeight;
+  ctx.preserveRoadElevation = true;
+  const pCount = clampPlayerCount(reqPlayers);
+  const spawns = computeSurvivalCoreSpawns(pCount, GC, GC);
+  ctx.spawns = spawns;
+  ctx.starterClusters =
+    pCount === 1
+      ? [
+          { tx: 58, tz: 60 },
+          { tx: 86, tz: 84 },
+        ]
+      : pCount === 2
+        ? [
+            { tx: 59, tz: 58 },
+            { tx: 85, tz: 86 },
+          ]
+        : pCount === 3
+          ? [
+              { tx: 57, tz: 62 },
+              { tx: 87, tz: 62 },
+              { tx: 86, tz: 86 },
+            ]
+          : [
+              { tx: 54, tz: 63 },
+              { tx: 90, tz: 63 },
+              { tx: 54, tz: 81 },
+              { tx: 90, tz: 81 },
+            ];
+  return spawns;
+}
+
+function paintCenteredSurvivalCoreAndRoads(ctx: LegacyMapContext, spawns: readonly SpawnPoint[], hOuter: number): void {
+  const { GC, GS, biomes, heights, walkGrid, buildGrid, presetRoads } = ctx;
+  paintSurvivalCorePlateau(ctx, GC, GC, 25, 25, SURVIVAL_RINGS.corePlateauHeight, [
+    { ax: GC, az: 43, bx: GC, bz: 52, hOuter },
+    { ax: GC, az: 101, bx: GC, bz: 92, hOuter },
+    { ax: 43, az: GC, bx: 52, bz: GC, hOuter },
+    { ax: 101, az: GC, bx: 92, bz: GC, hOuter },
+  ]);
+  paintRingRoad(
+    GC,
+    GC,
+    17,
+    1.0,
+    24,
     biomes,
     heights,
     walkGrid,
     buildGrid,
-    gridSize
-  );
-  paintAsphaltPolyline(
-    [
-      [ax, az],
-      [bx, bz],
-    ],
-    roadHalfW,
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    (t) => lerp(hStart, hEnd, t),
-    gridSize,
+    SURVIVAL_RINGS.corePlateauHeight,
+    GS,
     false,
-    recordTo
+    presetRoads
   );
-  // Keep ramp shoulder tiles marked as RAMP even when asphalt centerline didn't cover them,
-  // and ensure all tiles along the approach are walkable.
-  const minX = clamp(Math.floor(Math.min(ax, bx) - rampHalfW - 1), 2, gridSize - 3);
-  const maxX = clamp(Math.ceil(Math.max(ax, bx) + rampHalfW + 1), 2, gridSize - 3);
-  const minZ = clamp(Math.floor(Math.min(az, bz) - rampHalfW - 1), 2, gridSize - 3);
-  const maxZ = clamp(Math.ceil(Math.max(az, bz) + rampHalfW + 1), 2, gridSize - 3);
-  for (let tz = minZ; tz <= maxZ; tz++) {
-    for (let tx = minX; tx <= maxX; tx++) {
-      const idx = tz * gridSize + tx;
-      if (biomes[idx] === BIOME.RAMP) {
-        walkGrid[idx] = 1;
-        buildGrid[idx] = 0;
-      }
-    }
-  }
+  connectCoreSpawnsToCenterRoads(spawns, GC, GC, SURVIVAL_RINGS.corePlateauHeight, ctx);
+  paintDiskZone(ctx, GC, GC, 2.2, BIOME.ASPHALT, SURVIVAL_RINGS.corePlateauHeight);
 }
 
 /**
@@ -429,7 +428,6 @@ export function applySurvivalRecipe(ctx: LegacyMapContext): boolean {
     reqPlayers,
     GS,
     GC,
-    GN,
     heights,
     biomes,
     moisture,
@@ -445,64 +443,29 @@ export function applySurvivalRecipe(ctx: LegacyMapContext): boolean {
   // 1. BASTION CALDERA (voltaic_caldera) — 360° Concentric Plateau + Acid Moat
   // =========================================================================
   if (id === 'bastion_caldera') {
-    ctx.theme = 'voltaic_caldera';
-    ctx.survival = true;
-    ctx.baseHeight = SURVIVAL_RINGS.corePlateauHeight;
-    ctx.preserveRoadElevation = true;
-    const pCount = clampPlayerCount(reqPlayers);
-    const spawns = computeSurvivalCoreSpawns(pCount, GC, GC);
-    ctx.spawns = spawns;
-
-    // Bounded Core starter Viridian clusters inside Core plateau, outside spawn pads & roads
-    ctx.starterClusters =
-      pCount === 1
-        ? [
-            { tx: 58, tz: 60 },
-            { tx: 86, tz: 84 },
-          ]
-        : pCount === 2
-          ? [
-              { tx: 59, tz: 58 },
-              { tx: 85, tz: 86 },
-            ]
-          : pCount === 3
-            ? [
-                { tx: 57, tz: 62 },
-                { tx: 87, tz: 62 },
-                { tx: 86, tz: 86 },
-              ]
-            : [
-                { tx: 54, tz: 63 },
-                { tx: 90, tz: 63 },
-                { tx: 54, tz: 81 },
-                { tx: 90, tz: 81 },
-              ];
+    const spawns = initCenteredSurvivalCore(ctx, 'voltaic_caldera', reqPlayers);
 
     // Base outer volcanic basin topography
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.05, tz * 0.05, seed);
-        const dCenter = Math.hypot(tx - GC, tz - GC);
-        if (dCenter >= 29 && dCenter <= 36.5) {
-          // Mid-ring acid moat (broken at N/S bridges & E/W fords)
-          biomes[idx] = BIOME.SEEP;
-          heights[idx] = -0.82;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (dCenter > 36.5 && dCenter <= 40.5) {
-          biomes[idx] = BIOME.MARSH;
-          heights[idx] = -0.18;
-          moisture[idx] = clamp(1.0 - (dCenter - 36.5) / 4.2, 0.56, 0.94);
-          buildGrid[idx] = 0;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = 0.25 + (n - 0.5) * 0.28 + Math.max(0, (dCenter - 52) / 22) * 0.45;
-          moisture[idx] = 0.18;
-        }
+    forEachNoiseTile(ctx, 0.05, (tx, tz, idx, n) => {
+      const dCenter = Math.hypot(tx - GC, tz - GC);
+      if (dCenter >= 29 && dCenter <= 36.5) {
+        // Mid-ring acid moat (broken at N/S bridges & E/W fords)
+        biomes[idx] = BIOME.SEEP;
+        heights[idx] = -0.82;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (dCenter > 36.5 && dCenter <= 40.5) {
+        biomes[idx] = BIOME.MARSH;
+        heights[idx] = -0.18;
+        moisture[idx] = clamp(1.0 - (dCenter - 36.5) / 4.2, 0.56, 0.94);
+        buildGrid[idx] = 0;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = 0.25 + (n - 0.5) * 0.28 + Math.max(0, (dCenter - 52) / 22) * 0.45;
+        moisture[idx] = 0.18;
       }
-    }
+    });
 
     // Shallow BIOME.FORD flank crossings across West & East moat sectors
     paintFordCrossing(34, GC, 45, GC, 3.2, biomes, heights, moisture, walkGrid, buildGrid, -0.2, GS);
@@ -528,34 +491,8 @@ export function applySurvivalRecipe(ctx: LegacyMapContext): boolean {
       paintCliffMesa(cx, cz, cr, 1.9, biomes, heights, walkGrid, buildGrid, seed + cx + cz, spawns, GS, true);
     }
 
-    // Core elevated plateau (r=25 in 144 -> 33.3 in 192) + 4 ramped chokes (N, S, E, W)
-    paintSurvivalCorePlateau(ctx, GC, GC, 25, 25, SURVIVAL_RINGS.corePlateauHeight, [
-      { ax: GC, az: 43, bx: GC, bz: 52, hOuter: 0.28 },
-      { ax: GC, az: 101, bx: GC, bz: 92, hOuter: 0.28 },
-      { ax: 43, az: GC, bx: 52, bz: GC, hOuter: 0.28 },
-      { ax: 101, az: GC, bx: 92, bz: GC, hOuter: 0.28 },
-    ]);
-
-    // Core inner circular boulevard + spawn connections
-    paintRingRoad(
-      GC,
-      GC,
-      17,
-      1.0,
-      24,
-      biomes,
-      heights,
-      walkGrid,
-      buildGrid,
-      SURVIVAL_RINGS.corePlateauHeight,
-      GS,
-      false,
-      presetRoads
-    );
-    connectCoreSpawnsToCenterRoads(spawns, GC, GC, SURVIVAL_RINGS.corePlateauHeight, ctx);
-    paintDisk(biomes, GC, GC, 2.2, BIOME.ASPHALT, GS);
-    paintDisk(heights, GC, GC, 2.2, SURVIVAL_RINGS.corePlateauHeight, GS);
-    paintDisk(walkGrid, GC, GC, 2.2, 1, GS);
+    // Core elevated plateau (r=25 in 144 -> 33.3 in 192) + 4 ramped chokes (N, S, E, W) + inner boulevard
+    paintCenteredSurvivalCoreAndRoads(ctx, spawns, 0.28);
 
     // Mid-Ring outer collector ring road (r=47) + N/S bridges over the acid moat
     paintRingRoad(GC, GC, 47, 1.1, 32, biomes, heights, walkGrid, buildGrid, 0.28, GS, false, presetRoads);
@@ -635,18 +572,8 @@ export function applySurvivalRecipe(ctx: LegacyMapContext): boolean {
     ];
 
     // Resource Gradient: T2 Voltaic in 4 Mid-Ring honeycomb sectors + T3 Starfire craters in Outer Rim
-    seepNodes.push(
-      // Mid-Ring T2 Voltaic (variant: 2)
-      { tx: 46, tz: 54, variant: 2 },
-      { tx: 98, tz: 54, variant: 2 },
-      { tx: 46, tz: 90, variant: 2 },
-      { tx: 98, tz: 90, variant: 2 },
-      // Outer Rim T3 Starfire craters (variant: 3)
-      { tx: 22, tz: 24, variant: 3 },
-      { tx: 122, tz: 24, variant: 3 },
-      { tx: 22, tz: 120, variant: 3 },
-      { tx: 122, tz: 120, variant: 3 }
-    );
+    pushQuadSeepNodes(seepNodes, 46, 98, 54, 90, 2);
+    pushQuadSeepNodes(seepNodes, 22, 122, 24, 120, 3);
 
     // 2 Core starter Scrap Yards (bounded) + 4 Mid-Ring Salvage Relays (honeycomb sectors)
     salvageNodes.push(
@@ -748,46 +675,42 @@ export function applySurvivalRecipe(ctx: LegacyMapContext): boolean {
     ];
 
     // Base topography: northern staging highlands, wide central acid bay, southern peninsula & flanking marshes
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.052, tz * 0.052, seed);
-        const bayWarp = (fbm2D(tx * 0.04, tz * 0.04, seed + 59) - 0.5) * 4.5;
-        const inBayZ = tz >= 56 + bayWarp && tz <= 77 + bayWarp;
-        const inBayX = tx >= 18 && tx <= 126;
+    forEachNoiseTile(ctx, 0.052, (tx, tz, idx, n) => {
+      const bayWarp = (fbm2D(tx * 0.04, tz * 0.04, seed + 59) - 0.5) * 4.5;
+      const inBayZ = tz >= 56 + bayWarp && tz <= 77 + bayWarp;
+      const inBayX = tx >= 18 && tx <= 126;
 
-        if (inBayX && inBayZ) {
-          biomes[idx] = BIOME.SEEP;
-          heights[idx] = -0.84;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (inBayX && tz >= 51 + bayWarp && tz <= 82 + bayWarp) {
-          biomes[idx] = BIOME.MARSH;
-          heights[idx] = -0.18;
-          moisture[idx] = 0.85;
-          buildGrid[idx] = 0;
-        } else if (tz >= 84 && tz <= 92 && tx >= 58 && tx <= 86) {
-          // Low dry depression immediately north of the central Core escarpment so the central highway forms a Viaduct
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = 0.1;
-          moisture[idx] = 0.28;
-        } else if (tz >= 78 && tz < 84 && tx >= 62 && tx <= 82) {
-          // Elevated central viaduct abutment headland south of the acid bay
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = 0.85;
-          moisture[idx] = 0.25;
-        } else if (tz <= 54) {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = 0.55 + (n - 0.5) * 0.26;
-          moisture[idx] = 0.26;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = 0.28 + (n - 0.5) * 0.24;
-          moisture[idx] = 0.34;
-        }
+      if (inBayX && inBayZ) {
+        biomes[idx] = BIOME.SEEP;
+        heights[idx] = -0.84;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (inBayX && tz >= 51 + bayWarp && tz <= 82 + bayWarp) {
+        biomes[idx] = BIOME.MARSH;
+        heights[idx] = -0.18;
+        moisture[idx] = 0.85;
+        buildGrid[idx] = 0;
+      } else if (tz >= 84 && tz <= 92 && tx >= 58 && tx <= 86) {
+        // Low dry depression immediately north of the central Core escarpment so the central highway forms a Viaduct
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = 0.1;
+        moisture[idx] = 0.28;
+      } else if (tz >= 78 && tz < 84 && tx >= 62 && tx <= 82) {
+        // Elevated central viaduct abutment headland south of the acid bay
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = 0.85;
+        moisture[idx] = 0.25;
+      } else if (tz <= 54) {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = 0.55 + (n - 0.5) * 0.26;
+        moisture[idx] = 0.26;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = 0.28 + (n - 0.5) * 0.24;
+        moisture[idx] = 0.34;
       }
-    }
+    });
 
     // Back the southern peninsula with dramatic coastal cliff walls along the southern edge
     for (const [cx, cz, cr] of [
@@ -1066,43 +989,9 @@ export function applySurvivalRecipe(ctx: LegacyMapContext): boolean {
   // 3. DEADLOCK PRECINCT (megacity neon-night) — Civic Plaza + 4 Quadrants + Maglev Loop
   // =========================================================================
   if (id === 'deadlock_precinct') {
-    ctx.theme = 'megacity';
-    ctx.survival = true;
-    ctx.baseHeight = SURVIVAL_RINGS.corePlateauHeight;
-    ctx.preserveRoadElevation = true;
-    const pCount = clampPlayerCount(reqPlayers);
-    const spawns = computeSurvivalCoreSpawns(pCount, GC, GC);
-    ctx.spawns = spawns;
+    const spawns = initCenteredSurvivalCore(ctx, 'megacity', reqPlayers);
 
-    ctx.starterClusters =
-      pCount === 1
-        ? [
-            { tx: 58, tz: 60 },
-            { tx: 86, tz: 84 },
-          ]
-        : pCount === 2
-          ? [
-              { tx: 59, tz: 58 },
-              { tx: 85, tz: 86 },
-            ]
-          : pCount === 3
-            ? [
-                { tx: 57, tz: 62 },
-                { tx: 87, tz: 62 },
-                { tx: 86, tz: 86 },
-              ]
-            : [
-                { tx: 54, tz: 63 },
-                { tx: 90, tz: 63 },
-                { tx: 54, tz: 81 },
-                { tx: 90, tz: 81 },
-              ];
-
-    for (let i = 0; i < GN; i++) {
-      biomes[i] = BIOME.DIRT;
-      moisture[i] = 0.18;
-    }
-    paintRollingHills(heights, biomes, seed, { baseHeight: 0.22, amplitude: 0.18, frequency: 0.036 }, GS);
+    fillDirtAndRollingHills(ctx, 0.18, { baseHeight: 0.22, amplitude: 0.18, frequency: 0.036 });
 
     // Quadrant acid drainage canals in outer corners with shallow BIOME.FORD maintenance crossings
     for (const [ax, az, bx, bz] of [
@@ -1142,33 +1031,8 @@ export function applySurvivalRecipe(ctx: LegacyMapContext): boolean {
       );
     }
 
-    // Elevated central Civic Plaza Core (height = 1.95) + 4 wide ramped avenue chokes
-    paintSurvivalCorePlateau(ctx, GC, GC, 25, 25, SURVIVAL_RINGS.corePlateauHeight, [
-      { ax: GC, az: 43, bx: GC, bz: 52, hOuter: 0.24 },
-      { ax: GC, az: 101, bx: GC, bz: 92, hOuter: 0.24 },
-      { ax: 43, az: GC, bx: 52, bz: GC, hOuter: 0.24 },
-      { ax: 101, az: GC, bx: 92, bz: GC, hOuter: 0.24 },
-    ]);
-
-    paintRingRoad(
-      GC,
-      GC,
-      17,
-      1.0,
-      24,
-      biomes,
-      heights,
-      walkGrid,
-      buildGrid,
-      SURVIVAL_RINGS.corePlateauHeight,
-      GS,
-      false,
-      presetRoads
-    );
-    connectCoreSpawnsToCenterRoads(spawns, GC, GC, SURVIVAL_RINGS.corePlateauHeight, ctx);
-    paintDisk(biomes, GC, GC, 2.2, BIOME.ASPHALT, GS);
-    paintDisk(heights, GC, GC, 2.2, SURVIVAL_RINGS.corePlateauHeight, GS);
-    paintDisk(walkGrid, GC, GC, 2.2, 1, GS);
+    // Elevated central Civic Plaza Core (height = 1.95) + 4 wide ramped avenue chokes + inner boulevard
+    paintCenteredSurvivalCoreAndRoads(ctx, spawns, 0.24);
 
     // Mid-Ring cyberpunk precinct avenue loop (r=38) + Outer Rim transit loop (r=56)
     paintRingRoad(GC, GC, 38, 1.1, 28, biomes, heights, walkGrid, buildGrid, 0.24, GS, false, presetRoads);
@@ -1200,16 +1064,8 @@ export function applySurvivalRecipe(ctx: LegacyMapContext): boolean {
     ];
 
     // Resource Gradient: T2 Voltaic in quadrant hubs + T3 Starfire in outer rim corners
-    seepNodes.push(
-      { tx: 46, tz: 54, variant: 2 },
-      { tx: 98, tz: 54, variant: 2 },
-      { tx: 46, tz: 90, variant: 2 },
-      { tx: 98, tz: 90, variant: 2 },
-      { tx: 18, tz: 42, variant: 3 },
-      { tx: 126, tz: 42, variant: 3 },
-      { tx: 18, tz: 102, variant: 3 },
-      { tx: 126, tz: 102, variant: 3 }
-    );
+    pushQuadSeepNodes(seepNodes, 46, 98, 54, 90, 2);
+    pushQuadSeepNodes(seepNodes, 18, 126, 42, 102, 3);
 
     // 2 Core starter Scrap Yards + 4 Mid-Ring Salvage Relays
     salvageNodes.push(

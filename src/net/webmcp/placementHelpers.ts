@@ -55,6 +55,19 @@ export function footprintsConflict(
   return ax < bx + bw && ax + aw > bx && az < bMaxZ && aMaxZ > bz;
 }
 
+export interface PlacementSearchOptions {
+  near?: { x?: number; z?: number; tx?: number; tz?: number } | null;
+  reserved?: readonly PendingPlacementFootprint[];
+  maxRadius?: number;
+}
+
+export function resolveBuildingExitApron(sim: WebMcpSimLike, type: string): boolean {
+  const def = BUILDINGS[type];
+  return typeof (sim as { hasExitApron?: (t: string) => boolean }).hasExitApron === 'function'
+    ? Boolean((sim as { hasExitApron: (t: string) => boolean }).hasExitApron(type))
+    : Boolean(def?.trains || type === 'refinery' || type === 'smelter');
+}
+
 /**
  * Finds up to `maxResults` valid building tiles near `near` (world `{ x, z }` or tile `{ tx, tz }`)
  * or near the team's Construction Yard when `near` is omitted, bounded by `maxRadius` tiles.
@@ -63,21 +76,13 @@ export function findValidBuildingPlacements(
   sim: WebMcpSimLike | null | undefined,
   team: number,
   type: string,
-  opts: {
-    near?: { x?: number; z?: number; tx?: number; tz?: number } | null;
-    reserved?: readonly PendingPlacementFootprint[];
-    maxRadius?: number;
-    maxResults?: number;
-  } = {}
+  opts: PlacementSearchOptions & { maxResults?: number } = {}
 ): PlacementCandidate[] {
   if (!sim || typeof sim.canPlaceBuilding !== 'function') return [];
   const def = BUILDINGS[type];
   const w = def?.w ?? 2;
   const h = def?.h ?? 2;
-  const hasExitApron =
-    typeof (sim as { hasExitApron?: (t: string) => boolean }).hasExitApron === 'function'
-      ? Boolean((sim as { hasExitApron: (t: string) => boolean }).hasExitApron(type))
-      : Boolean(def?.trains || type === 'refinery' || type === 'smelter');
+  const hasExitApron = resolveBuildingExitApron(sim, type);
 
   let baseTx: number | null = null;
   let baseTz: number | null = null;
@@ -177,11 +182,7 @@ export function findValidBuildingPlacement(
   sim: WebMcpSimLike | null | undefined,
   team: number,
   type: string,
-  opts: {
-    near?: { x?: number; z?: number; tx?: number; tz?: number } | null;
-    reserved?: readonly PendingPlacementFootprint[];
-    maxRadius?: number;
-  } = {}
+  opts: PlacementSearchOptions = {}
 ): { tx: number; tz: number } | null {
   const hits = findValidBuildingPlacements(sim, team, type, { ...opts, maxResults: 1 });
   return hits.length > 0 ? { tx: hits[0].tx, tz: hits[0].tz } : null;

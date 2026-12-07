@@ -11,7 +11,7 @@
  * cell index, and a fixed expansion cap. No randomness, no clock.
  */
 
-import { BIOME } from './constants.js';
+import { BIOME, simplifyCollinearPath } from './constants.js';
 import { addLink, attachRoadEnd, getPlaceById, type Crossing, type Link, type WorldGraph } from './worldGraph.js';
 
 const STRAIGHT_COST = 10;
@@ -170,15 +170,7 @@ export function routeTrackToRoad(
     crossings.push({ kind: 'ford', a: [a[0], a[1]], b: [b[0], b[1]] });
     i = j;
   }
-  const path: Array<[number, number]> = [raw[0]];
-  for (let i = 1; i < raw.length - 1; i++) {
-    const dx0 = raw[i][0] - raw[i - 1][0];
-    const dz0 = raw[i][1] - raw[i - 1][1];
-    const dx1 = raw[i + 1][0] - raw[i][0];
-    const dz1 = raw[i + 1][1] - raw[i][1];
-    if (dx0 !== dx1 || dz0 !== dz1) path.push(raw[i]);
-  }
-  if (raw.length > 1) path.push(raw[raw.length - 1]);
+  const path = simplifyCollinearPath(raw);
   return { path, crossings };
 }
 

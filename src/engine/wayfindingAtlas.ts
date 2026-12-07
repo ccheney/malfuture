@@ -16,7 +16,19 @@
  */
 
 import { TILE_SIZE, clamp } from './math.js';
-import { createTexture2D } from './gl.js';
+import {
+  allocateAtlasTextureStorage,
+  applyAtlasTextureAnisotropy,
+  createAtlasCanvas,
+  createMipmappedAtlasTexture,
+  deleteAtlasTexture,
+  detachAtlasDomBackend,
+  fitsMaxTexForHtmlInCanvas,
+  generateTextureMipmapsSafe,
+  getEffectiveAtlasDpr,
+  type DrawableCanvasLike,
+  type DrawableWebGL2Context,
+} from './atlasUtils.js';
 import { isHtmlInCanvasSupported } from './htmlSignageAtlas.js';
 import {
   buildWayfindingSignList,
@@ -95,6 +107,18 @@ export interface WayfindingPlan {
   signBySlot: Map<number, WayfindingSignSpec>;
 }
 
+export interface WayfindingSpanRef {
+  id?: string;
+  kind?: string;
+  tx: number;
+  tz: number;
+  ax?: number;
+  az?: number;
+  bx?: number;
+  bz?: number;
+  length?: number;
+}
+
 export interface WayfindingMapInput {
   id?: string;
   seed?: number;
@@ -115,28 +139,8 @@ export interface WayfindingMapInput {
     yaw?: number;
     label?: string;
   }>;
-  bridges?: ReadonlyArray<{
-    id?: string;
-    kind?: string;
-    tx: number;
-    tz: number;
-    ax?: number;
-    az?: number;
-    bx?: number;
-    bz?: number;
-    length?: number;
-  }>;
-  viaducts?: ReadonlyArray<{
-    id?: string;
-    kind?: string;
-    tx: number;
-    tz: number;
-    ax?: number;
-    az?: number;
-    bx?: number;
-    bz?: number;
-    length?: number;
-  }>;
+  bridges?: ReadonlyArray<WayfindingSpanRef>;
+  viaducts?: ReadonlyArray<WayfindingSpanRef>;
   tunnels?: ReadonlyArray<{
     id?: string;
     cx: number;
@@ -150,22 +154,6 @@ export interface WayfindingMapInput {
   sceneSites?: ReadonlyArray<SceneSite>;
   props?: ReadonlyArray<WayfindingPropRef>;
   tileSize?: number;
-}
-
-interface DrawableCanvasLike extends HTMLCanvasElement {
-  requestPaint?: () => void;
-}
-
-interface DrawableWebGL2Context extends WebGL2RenderingContext {
-  texElementSubImage2D?: (
-    target: number,
-    level: number,
-    xoffset: number,
-    yoffset: number,
-    formatOrElement: number | HTMLElement,
-    type?: number,
-    element?: HTMLElement
-  ) => void;
 }
 
 export const WAYFINDING_SLOTS: readonly WayfindingSlotDef[] = (() => {
@@ -624,19 +612,6 @@ function injectWayfindingStylesOnce(): void {
   document.head?.appendChild(style);
 }
 
-function createOffscreenOrDomCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas | null {
-  if (typeof document !== 'undefined') {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    return c;
-  }
-  if (typeof OffscreenCanvas !== 'undefined') {
-    return new OffscreenCanvas(w, h);
-  }
-  return null;
-}
-
 /**
  * Manages the second 2048x2048 (1024x1024 at PerfGovernor >= 2) mipmapped worldGraph wayfinding atlas.
  * Bakes once per match and never repaints per frame.
@@ -691,72 +666,17 @@ export class WayfindingAtlas {
     this._fallbackCanvas = null;
     this._fallbackCtx = null;
 
-    const glAny = gl as unknown as {
-      LINEAR_MIPMAP_LINEAR?: number;
-      LINEAR?: number;
-    };
-    const minFilter = glAny.LINEAR_MIPMAP_LINEAR ?? glAny.LINEAR ?? 0x2703;
-    this.texture = createTexture2D(gl, this.width, this.height, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
-      minFilter,
-      magFilter: gl.LINEAR,
-      wrapS: gl.CLAMP_TO_EDGE,
-      wrapT: gl.CLAMP_TO_EDGE,
-    });
-    this._applyAnisotropy();
-    this._generateMipmapsSafe();
+    this.texture = createMipmappedAtlasTexture(gl, this.width, this.height);
+    applyAtlasTextureAnisotropy(this.gl, this.texture);
+    generateTextureMipmapsSafe(this.gl, this.texture);
   }
 
-  private _applyAnisotropy(): void {
-    const gl = this.gl as WebGL2RenderingContext & {
-      getExtension?: (name: string) => {
-        TEXTURE_MAX_ANISOTROPY_EXT: number;
-        MAX_TEXTURE_MAX_ANISOTROPY_EXT: number;
-      } | null;
-      getParameter?: (pname: number) => number;
-    };
-    if (!gl || !this.texture || gl.isContextLost?.()) return;
-    gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    const anisoExt =
-      gl.getExtension?.('EXT_texture_filter_anisotropic') || gl.getExtension?.('WEBKIT_EXT_texture_filter_anisotropic');
-    if (anisoExt && typeof gl.getParameter === 'function') {
-      const maxAniso = gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
-      if (Number.isFinite(maxAniso) && maxAniso >= 2) {
-        gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxAniso));
-      }
-    }
-    gl.bindTexture(gl.TEXTURE_2D, null);
-  }
-
-  private _generateMipmapsSafe(): void {
-    const gl = this.gl;
-    if (!gl || !this.texture || gl.isContextLost?.()) return;
-    if (typeof gl.generateMipmap !== 'function') return;
-    gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-  }
-
-  private _getRawDpr(): number {
-    return typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
-      ? Math.max(1, window.devicePixelRatio)
-      : 1;
-  }
-
-  private _getEffectiveDpr(): number {
-    const raw = this._getRawDpr();
-    const maxTex =
-      this.gl?._caps?.maxTextureSize && this.gl._caps.maxTextureSize > 0 ? this.gl._caps.maxTextureSize : 8192;
-    return Math.min(raw, Math.max(1, maxTex / Math.max(1, this.width)));
-  }
-
-  private _fitsMaxTexForHtmlInCanvas(): boolean {
-    const maxTex =
-      this.gl?._caps?.maxTextureSize && this.gl._caps.maxTextureSize > 0 ? this.gl._caps.maxTextureSize : 8192;
-    return Math.round(this.width * this._getRawDpr()) <= maxTex;
+  _fitsMaxTexForHtmlInCanvas(): boolean {
+    return fitsMaxTexForHtmlInCanvas(this.gl, this.width);
   }
 
   private _ensureTextureSize(useDpr: boolean): void {
-    const scale = useDpr ? this._getEffectiveDpr() : 1;
+    const scale = useDpr ? getEffectiveAtlasDpr(this.gl, this.width) : 1;
     const targetW = Math.max(1, Math.round(this.width * scale));
     const targetH = Math.max(1, Math.round(this.height * scale));
     this.lastMemoryBytes = Math.round(targetW * targetH * 4 * (4 / 3));
@@ -765,11 +685,7 @@ export class WayfindingAtlas {
     this._texHeight = targetH;
     const gl = this.gl;
     if (!gl || !this.texture || gl.isContextLost?.()) return;
-    gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, targetW, targetH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    this._applyAnisotropy();
-    this._generateMipmapsSafe();
-    gl.bindTexture(gl.TEXTURE_2D, null);
+    allocateAtlasTextureStorage(gl, this.texture, targetW, targetH);
   }
 
   private _resizeTextureIfNeeded(halfRes: boolean): void {
@@ -924,7 +840,7 @@ export class WayfindingAtlas {
     const scale = w / WAYFINDING_ATLAS_WIDTH;
 
     if (!this._fallbackCanvas || this._fallbackCanvas.width !== w || this._fallbackCanvas.height !== h) {
-      this._fallbackCanvas = createOffscreenOrDomCanvas(w, h);
+      this._fallbackCanvas = createAtlasCanvas(w, h);
       this._fallbackCtx = this._fallbackCanvas ? this._fallbackCanvas.getContext('2d') : null;
     }
     const ctx = this._fallbackCtx;
@@ -987,13 +903,8 @@ export class WayfindingAtlas {
   }
 
   private _teardownHtmlBackend(): void {
-    if (this.canvas && this._boundOnPaint) {
-      this.canvas.removeEventListener('paint', this._boundOnPaint);
-    }
+    detachAtlasDomBackend(this.canvas, this._boundOnPaint, this._atlasEl);
     this._boundOnPaint = null;
-    if (this._atlasEl && this._atlasEl.parentNode) {
-      this._atlasEl.parentNode.removeChild(this._atlasEl);
-    }
     this._atlasEl = null;
     this._plateEls = new Set<unknown>();
     this._pendingHtmlUpload = false;
@@ -1002,9 +913,7 @@ export class WayfindingAtlas {
 
   dispose(freeGpu = true): void {
     this._teardownHtmlBackend();
-    if (freeGpu && this.texture && !this.gl.isContextLost?.()) {
-      this.gl.deleteTexture(this.texture);
-    }
+    deleteAtlasTexture(this.gl, this.texture, freeGpu);
     this.texture = null;
     this._fallbackCanvas = null;
     this._fallbackCtx = null;

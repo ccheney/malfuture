@@ -59,26 +59,22 @@ function normalizeMovementClass(movementClass: string | undefined): MovementClas
 function resolvePathOptions(
   teamAllianceOrOptions: PathOptionInput = -1,
   movementClassArg: string = 'ground'
-): { teamAlliance: number; teamId: number; movementClass: MovementClass } {
+): { teamAlliance: number; teamId: number; movementClass: MovementClass; moveCode: number } {
+  let teamAlliance = -1;
+  let teamId = -1;
+  let movementClass: MovementClass;
   if (teamAllianceOrOptions && typeof teamAllianceOrOptions === 'object') {
-    return {
-      teamAlliance: teamAllianceOrOptions.teamAlliance ?? -1,
-      teamId: teamAllianceOrOptions.teamId ?? -1,
-      movementClass: normalizeMovementClass(teamAllianceOrOptions.movementClass ?? movementClassArg),
-    };
+    teamAlliance = teamAllianceOrOptions.teamAlliance ?? -1;
+    teamId = teamAllianceOrOptions.teamId ?? -1;
+    movementClass = normalizeMovementClass(teamAllianceOrOptions.movementClass ?? movementClassArg);
+  } else if (typeof teamAllianceOrOptions === 'string') {
+    movementClass = normalizeMovementClass(teamAllianceOrOptions);
+  } else {
+    teamAlliance = typeof teamAllianceOrOptions === 'number' ? teamAllianceOrOptions : -1;
+    movementClass = normalizeMovementClass(movementClassArg);
   }
-  if (typeof teamAllianceOrOptions === 'string') {
-    return {
-      teamAlliance: -1,
-      teamId: -1,
-      movementClass: normalizeMovementClass(teamAllianceOrOptions),
-    };
-  }
-  return {
-    teamAlliance: typeof teamAllianceOrOptions === 'number' ? teamAllianceOrOptions : -1,
-    teamId: -1,
-    movementClass: normalizeMovementClass(movementClassArg),
-  };
+  const moveCode = movementClass === 'air' ? 2 : movementClass === 'hover' ? 1 : 0;
+  return { teamAlliance, teamId, movementClass, moveCode };
 }
 
 const SQRT2 = Math.SQRT2;
@@ -362,8 +358,7 @@ export class Pathfinder {
     teamAllianceOrOptions: PathOptionInput = -1,
     movementClassArg: string = 'ground'
   ): boolean {
-    const { teamAlliance, teamId, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
-    const moveCode = movementClass === 'air' ? 2 : movementClass === 'hover' ? 1 : 0;
+    const { teamAlliance, teamId, moveCode } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
     return this._isTileWalkableFast(tx, tz, teamAlliance, moveCode, teamId);
   }
 
@@ -381,11 +376,8 @@ export class Pathfinder {
     teamAllianceOrOptions: PathOptionInput = -1,
     movementClassArg: string = 'ground'
   ): boolean {
-    if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
-    if (wx < 0 || wx >= WORLD_SIZE || wz < 0 || wz >= WORLD_SIZE) return false;
-    const tx = Math.floor(wx / TILE_SIZE);
-    const tz = Math.floor(wz / TILE_SIZE);
-    return this.isTileWalkable(tx, tz, teamAllianceOrOptions, movementClassArg);
+    const { teamAlliance, teamId, moveCode } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    return this.isWorldWalkableFast(wx, wz, teamAlliance, moveCode, teamId);
   }
 
   findNearestWalkable(
@@ -409,6 +401,9 @@ export class Pathfinder {
     const cBiome = biomes ? biomes[cIdx] : BIOME.DIRT;
     const originBlockedTerrain =
       moveCode === 0 && (cBiome === BIOME.CLIFF || cBiome === BIOME.WATER || cBiome === BIOME.SEEP);
+
+    const scoreCandidate = (nx: number, nz: number): number =>
+      Math.hypot(nx - cx, nz - cz) + Math.hypot(nx - preferTowardsX, nz - preferTowardsZ) * 0.05;
 
     if (moveCode === 0 && heights && biomes && !originBlockedTerrain) {
       const visited = new Uint8Array(MAP_SIZE * MAP_SIZE);
@@ -457,9 +452,7 @@ export class Pathfinder {
             visited[nIdx] = 1;
             nextFrontier.push(nIdx);
             if (this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) {
-              const dGoal = Math.hypot(nx - cx, nz - cz);
-              const dStart = Math.hypot(nx - preferTowardsX, nz - preferTowardsZ);
-              const score = dGoal + dStart * 0.05;
+              const score = scoreCandidate(nx, nz);
               if (score < bestScore) {
                 bestScore = score;
                 best = { tx: nx, tz: nz };
@@ -483,9 +476,7 @@ export class Pathfinder {
           const nx = cx + dx;
           const nz = cz + dz;
           if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
-          const dGoal = Math.hypot(nx - cx, nz - cz);
-          const dStart = Math.hypot(nx - preferTowardsX, nz - preferTowardsZ);
-          const score = dGoal + dStart * 0.05;
+          const score = scoreCandidate(nx, nz);
           if (score < bestScore) {
             bestScore = score;
             best = { tx: nx, tz: nz };
@@ -714,48 +705,24 @@ export class Pathfinder {
       const curG = this._gScore[curIdx];
       let cardinalOk = 0;
 
-      for (let i = 0; i < 4; i++) {
-        const dx = NB_DX[i];
-        const dz = NB_DZ[i];
-        const nx = cx + dx;
-        const nz = cz + dz;
-        if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
-
-        if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
-        if (!this._canStepBetweenFast(cx, cz, nx, nz, moveCode)) continue;
-        cardinalOk |= 1 << i;
-
-        const nIdx = nz * MAP_SIZE + nx;
-        if (this._closedStamp[nIdx] === stamp) continue;
-
-        const cost = NB_COST[i];
-        const stepCost = moveCode === 0 && this.map.biomes && this.map.biomes[nIdx] === BIOME.FORD ? cost * 1.25 : cost;
-        const tentativeG = curG + stepCost;
-        if (this._openStamp[nIdx] !== stamp || tentativeG < this._gScore[nIdx]) {
-          this._cameFrom[nIdx] = curIdx;
-          this._gScore[nIdx] = tentativeG;
-          this._openStamp[nIdx] = stamp;
-          const h = octileHeuristic(nx, nz, gx, gz);
-          if (h < closestH) {
-            closestH = h;
-            closestIdx = nIdx;
-          }
-          heap.push(nIdx, tentativeG + h);
+      for (let i = 0; i < 8; i++) {
+        if (i >= 4) {
+          const req = NB_DIAG_REQ[i];
+          if ((cardinalOk & req) !== req) continue;
         }
-      }
+        const nx = cx + NB_DX[i];
+        const nz = cz + NB_DZ[i];
+        if (i < 4 && (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE)) continue;
 
-      for (let i = 4; i < 8; i++) {
-        const req = NB_DIAG_REQ[i];
-        if ((cardinalOk & req) !== req) continue;
-        const dx = NB_DX[i];
-        const dz = NB_DZ[i];
-        const nx = cx + dx;
-        const nz = cz + dz;
         const nIdx = nz * MAP_SIZE + nx;
-        if (this._closedStamp[nIdx] === stamp) continue;
+        if (i >= 4 && this._closedStamp[nIdx] === stamp) continue;
 
         if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
         if (!this._canStepBetweenFast(cx, cz, nx, nz, moveCode)) continue;
+        if (i < 4) {
+          cardinalOk |= 1 << i;
+          if (this._closedStamp[nIdx] === stamp) continue;
+        }
 
         const cost = NB_COST[i];
         const stepCost = moveCode === 0 && this.map.biomes && this.map.biomes[nIdx] === BIOME.FORD ? cost * 1.25 : cost;
@@ -835,12 +802,34 @@ export class Pathfinder {
   }
 }
 
+export function accumulateSeparationPush(
+  acc: { sx: number; sz: number },
+  unitId: number,
+  dx: number,
+  dz: number,
+  distSq: number,
+  minDist: number,
+  strength: number
+): void {
+  if (distSq >= minDist * minDist) return;
+  if (distSq > 1e-6) {
+    const dist = Math.sqrt(distSq);
+    const push = ((minDist - dist) / minDist) * strength;
+    acc.sx += (dx / dist) * push;
+    acc.sz += (dz / dist) * push;
+  } else {
+    // Deterministic fallback nudge if exactly overlapped
+    const angle = ((unitId * 1.618) % 1) * Math.PI * 2;
+    acc.sx += Math.cos(angle) * strength * 0.5;
+    acc.sz += Math.sin(angle) * strength * 0.5;
+  }
+}
+
 /**
  * Computes smooth local separation steering vector { sx, sz } for `unit` against nearby units.
  */
 export function computeSeparation(unit: UnitState, units: UnitState[], strength = 2.6): { sx: number; sz: number } {
-  let sx = 0;
-  let sz = 0;
+  const acc = { sx: 0, sz: 0 };
   const rA = unit.radius || 0.5;
   for (let i = 0; i < units.length; i++) {
     const other = units[i];
@@ -849,19 +838,7 @@ export function computeSeparation(unit: UnitState, units: UnitState[], strength 
     const dz = unit.z - other.z;
     const distSq = dx * dx + dz * dz;
     const minDist = rA + (other.radius || 0.5) + 0.35;
-    if (distSq < minDist * minDist) {
-      const dist = Math.sqrt(distSq);
-      if (dist > 0.001) {
-        const push = ((minDist - dist) / minDist) * strength;
-        sx += (dx / dist) * push;
-        sz += (dz / dist) * push;
-      } else {
-        // Deterministic fallback nudge if exactly overlapped
-        const angle = ((unit.id * 1.618) % 1) * Math.PI * 2;
-        sx += Math.cos(angle) * strength * 0.5;
-        sz += Math.sin(angle) * strength * 0.5;
-      }
-    }
+    accumulateSeparationPush(acc, unit.id, dx, dz, distSq, minDist, strength);
   }
-  return { sx, sz };
+  return acc;
 }

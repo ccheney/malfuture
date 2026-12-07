@@ -9,6 +9,7 @@
  * - Exposed Singularity Relics (`r.exposed || r.carrierId != null`) are global intel as designed.
  */
 
+import { forEachWorldRadiusTile } from '../worldSystemHelpers.js';
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS, REPAIR_CONFIG } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
@@ -26,6 +27,7 @@ import type {
   UnitState,
 } from '../types.js';
 import { AEGIS_SHIELD_MAX_HP } from '../strategySystem.js';
+import { forEachMapTile, isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
 
 export const PERCEPTION_UPDATE_INTERVAL = 0.5;
 export const UNIT_MEMORY_DECAY_SEC = 16.0;
@@ -273,43 +275,40 @@ export interface AIChokeRecord {
   debrisMaxHp?: number;
 }
 
+export interface AINomadicConfigLike {
+  depletionRate?: string;
+  suddenDeathMcv?: boolean;
+  maxYardCount?: number;
+  buildingCap?: number;
+  packDurationSec?: number;
+  salvageRefundMult?: number;
+}
+
+export interface AINomadicOasisLike {
+  id?: number | string;
+  x: number;
+  z: number;
+  exposed?: boolean;
+  pinged?: boolean;
+}
+
 export interface AISimulationLike {
   seed?: number;
   time?: number;
   gameOver?: boolean;
   gameMode?: string;
-  nomadicConfig?: {
-    depletionRate?: string;
-    suddenDeathMcv?: boolean;
-    maxYardCount?: number;
-    buildingCap?: number;
-    packDurationSec?: number;
-    salvageRefundMult?: number;
-  } | null;
+  nomadicConfig?: AINomadicConfigLike | null;
   nomadic?: {
     active?: boolean;
     reserveScale?: number;
-    config?: {
-      depletionRate?: string;
-      suddenDeathMcv?: boolean;
-      maxYardCount?: number;
-      buildingCap?: number;
-      packDurationSec?: number;
-      salvageRefundMult?: number;
-    };
-    activeOases?: Array<{ id?: number | string; x: number; z: number; exposed?: boolean; pinged?: boolean }>;
-    oases?: Array<{ id?: number | string; x: number; z: number; exposed?: boolean; pinged?: boolean }>;
+    config?: AINomadicConfigLike;
+    activeOases?: AINomadicOasisLike[];
+    oases?: AINomadicOasisLike[];
     getState?: () => {
       active?: boolean;
       reserveScale?: number;
-      config?: {
-        suddenDeathMcv?: boolean;
-        maxYardCount?: number;
-        buildingCap?: number;
-        packDurationSec?: number;
-        salvageRefundMult?: number;
-      };
-      activeOases?: Array<{ id?: number | string; x: number; z: number; exposed?: boolean; pinged?: boolean }>;
+      config?: AINomadicConfigLike;
+      activeOases?: AINomadicOasisLike[];
     };
   } | null;
   alertPings?: Array<{
@@ -1204,31 +1203,31 @@ export class AIPerception {
   _initialCrystalMapRef: AISimulationLike['map'] | null;
   _wreckageMap: Map<number, KnownWreckage>;
   _crashedHulkMap: Map<number, KnownCrashedHulk>;
-  knownRelics: KnownRelic[];
-  exposedRelics: KnownRelic[];
-  visibleRelics: KnownRelic[];
-  knownCaches: KnownCache[];
-  knownVaults: KnownVault[];
-  knownGeoVents: KnownGeoVent[];
-  knownStealthParks: KnownStealthPark[];
-  knownCryoLeaks: KnownCryoLeak[];
-  knownTransformers: KnownTransformer[];
-  knownRelays: KnownRelay[];
-  knownLandmarks: KnownLandmark[];
-  knownGarrisons: KnownGarrison[];
-  knownBridges: KnownBridge[];
-  knownChokes: KnownChoke[];
-  knownCoverFields: KnownCoverField[];
-  knownSacredSites: KnownSacredSite[];
-  knownWaystations: KnownWaystation[];
-  knownCargoDrops: KnownCargoDrop[];
-  knownScrapFields: KnownScrapField[];
-  knownOasisPings: KnownOasisPing[];
-  nomadicIntel: NomadicPerceptionIntel | null;
-  doomsdayIntel: DoomsdayPerceptionIntel | null;
-  knownWreckage: KnownWreckage[];
-  knownCrashedHulks: KnownCrashedHulk[];
-  _cachedSnapshot: AIPerceptionSnapshot | null;
+  knownRelics: KnownRelic[] = [];
+  exposedRelics: KnownRelic[] = [];
+  visibleRelics: KnownRelic[] = [];
+  knownCaches: KnownCache[] = [];
+  knownVaults: KnownVault[] = [];
+  knownGeoVents: KnownGeoVent[] = [];
+  knownStealthParks: KnownStealthPark[] = [];
+  knownCryoLeaks: KnownCryoLeak[] = [];
+  knownTransformers: KnownTransformer[] = [];
+  knownRelays: KnownRelay[] = [];
+  knownLandmarks: KnownLandmark[] = [];
+  knownGarrisons: KnownGarrison[] = [];
+  knownBridges: KnownBridge[] = [];
+  knownChokes: KnownChoke[] = [];
+  knownCoverFields: KnownCoverField[] = [];
+  knownSacredSites: KnownSacredSite[] = [];
+  knownWaystations: KnownWaystation[] = [];
+  knownCargoDrops: KnownCargoDrop[] = [];
+  knownScrapFields: KnownScrapField[] = [];
+  knownOasisPings: KnownOasisPing[] = [];
+  nomadicIntel: NomadicPerceptionIntel | null = null;
+  doomsdayIntel: DoomsdayPerceptionIntel | null = null;
+  knownWreckage: KnownWreckage[] = [];
+  knownCrashedHulks: KnownCrashedHulk[] = [];
+  _cachedSnapshot: AIPerceptionSnapshot | null = null;
   _myBuildings: AIBuildingState[];
   _myUnits: AIUnitState[];
   underAttack: boolean;
@@ -1297,32 +1296,6 @@ export class AIPerception {
     this._wreckageMap = new Map();
     this._crashedHulkMap = new Map();
 
-    this.knownRelics = [];
-    this.exposedRelics = [];
-    this.visibleRelics = [];
-    this.knownCaches = [];
-    this.knownVaults = [];
-    this.knownGeoVents = [];
-    this.knownStealthParks = [];
-    this.knownCryoLeaks = [];
-    this.knownTransformers = [];
-    this.knownRelays = [];
-    this.knownLandmarks = [];
-    this.knownGarrisons = [];
-    this.knownBridges = [];
-    this.knownChokes = [];
-    this.knownCoverFields = [];
-    this.knownSacredSites = [];
-    this.knownWaystations = [];
-    this.knownCargoDrops = [];
-    this.knownScrapFields = [];
-    this.knownOasisPings = [];
-    this.nomadicIntel = null;
-    this.doomsdayIntel = null;
-    this.knownWreckage = [];
-    this.knownCrashedHulks = [];
-    this._cachedSnapshot = null;
-
     this._myBuildings = [];
     this._myUnits = [];
 
@@ -1338,31 +1311,11 @@ export class AIPerception {
   }
 
   isEnemy(otherTeam: number | null | undefined): boolean {
-    if (otherTeam === undefined || otherTeam === null || otherTeam < 0) return false;
-    if (otherTeam === this.team) return false;
-    if (typeof this.sim?.isEnemyTeam === 'function') {
-      return this.sim.isEnemyTeam(this.team, otherTeam);
-    }
-    const myTeam = this.sim?.teams?.[this.team];
-    const other = this.sim?.teams?.[otherTeam];
-    if (myTeam && other && myTeam.allianceTeam !== undefined && other.allianceTeam !== undefined) {
-      return myTeam.allianceTeam !== other.allianceTeam;
-    }
-    return otherTeam !== this.team;
+    return isEnemyTeamFor(this.sim, this.team, otherTeam);
   }
 
   isAlly(otherTeam: number | null | undefined): boolean {
-    if (otherTeam === undefined || otherTeam === null || otherTeam < 0) return false;
-    if (otherTeam === this.team) return true;
-    if (typeof this.sim?.isAllyTeam === 'function') {
-      return this.sim.isAllyTeam(this.team, otherTeam);
-    }
-    const myTeam = this.sim?.teams?.[this.team];
-    const other = this.sim?.teams?.[otherTeam];
-    if (myTeam && other && myTeam.allianceTeam !== undefined && other.allianceTeam !== undefined) {
-      return myTeam.allianceTeam === other.allianceTeam;
-    }
-    return otherTeam === this.team;
+    return isAllyTeamFor(this.sim, this.team, otherTeam);
   }
 
   update(dt = 0): AIPerceptionSnapshot | null {
@@ -1823,74 +1776,54 @@ export class AIPerception {
     const unvisited: InferredSpawn[] = [];
     const siegeCtx = getMonolithSiegeContext(this.sim, this.team);
 
+    const tryAddUnvisitedSpawn = (
+      sp: AIHazardRecord | null | undefined,
+      spawnIndex: number,
+      scoreLikelihood: (pos: { x: number; z: number }, unitHintBoost: number) => number
+    ): void => {
+      const pos = resolveFeaturePos(this.sim, sp);
+      if (!pos) return;
+      if (Math.hypot(pos.x - home.x, pos.z - home.z) < 24) return;
+      if (myBuildings.some((b) => Math.hypot(b.x - pos.x, b.z - pos.z) < 20)) return;
+      if (isWorldExp(fog, pos.x, pos.z)) return;
+
+      let unitHintBoost = 0;
+      for (const u of this.knownEnemyUnits.values()) {
+        const du = Math.hypot(u.x - pos.x, u.z - pos.z);
+        if (du < 70) {
+          unitHintBoost = Math.max(unitHintBoost, (70 - du) / 140);
+        }
+      }
+
+      unvisited.push({
+        x: pos.x,
+        z: pos.z,
+        tx: sp?.tx ?? Math.floor(pos.x / TILE_SIZE),
+        tz: sp?.tz ?? Math.floor(pos.z / TILE_SIZE),
+        spawnIndex,
+        likelihood: clamp(scoreLikelihood(pos, unitHintBoost), 0.1, 0.99),
+        explored: false,
+        confirmed: false,
+        kind: 'spawn',
+      });
+    };
+
     if (siegeCtx) {
       const rolePool = siegeCtx.role === 'attacker' ? map?.roleSpawns?.defender : map?.roleSpawns?.attacker;
-      const staticSpawns = Array.isArray(rolePool) && rolePool.length > 0 ? rolePool : spawns;
+      const hasRolePool = Array.isArray(rolePool) && rolePool.length > 0;
+      const staticSpawns = hasRolePool ? rolePool : spawns;
+      const rolePriority = hasRolePool ? 0.92 : 0.72;
       for (let i = 0; i < staticSpawns.length; i++) {
-        const sp = staticSpawns[i];
-        const pos = resolveFeaturePos(this.sim, sp);
-        if (!pos) continue;
-        if (Math.hypot(pos.x - home.x, pos.z - home.z) < 24) continue;
-        if (myBuildings.some((b) => Math.hypot(b.x - pos.x, b.z - pos.z) < 20)) continue;
-        if (isWorldExp(fog, pos.x, pos.z)) continue;
-
-        let unitHintBoost = 0;
-        for (const u of this.knownEnemyUnits.values()) {
-          const du = Math.hypot(u.x - pos.x, u.z - pos.z);
-          if (du < 70) {
-            unitHintBoost = Math.max(unitHintBoost, (70 - du) / 140);
-          }
-        }
-        const rolePriority = Array.isArray(rolePool) && rolePool.length > 0 ? 0.92 : 0.72;
-        const likelihood = clamp(rolePriority + unitHintBoost * 0.07, 0.1, 0.99);
-        unvisited.push({
-          x: pos.x,
-          z: pos.z,
-          tx: sp.tx ?? Math.floor(pos.x / TILE_SIZE),
-          tz: sp.tz ?? Math.floor(pos.z / TILE_SIZE),
-          spawnIndex: i,
-          likelihood,
-          explored: false,
-          confirmed: false,
-          kind: 'spawn',
-        });
+        tryAddUnvisitedSpawn(staticSpawns[i], i, (_pos, unitHintBoost) => rolePriority + unitHintBoost * 0.07);
       }
     } else {
       for (let i = 0; i < spawns.length; i++) {
         if (i === this.team || this.isAlly(i)) continue;
-        const sp = spawns[i];
-        const pos = resolveFeaturePos(this.sim, sp);
-        if (!pos) continue;
-
-        if (Math.hypot(pos.x - home.x, pos.z - home.z) < 24) continue;
-        if (myBuildings.some((b) => Math.hypot(b.x - pos.x, b.z - pos.z) < 20)) continue;
-
-        const explored = isWorldExp(fog, pos.x, pos.z);
-        if (explored) continue;
-
         // Score likelihood using static geometry (mirror symmetry + distance + known unit direction hints)
-        const mirrorDist = Math.hypot(pos.x - mirrorX, pos.z - mirrorZ);
-        const mirrorScore = 1.0 / (1.0 + mirrorDist / Math.max(40, worldSize * 0.35));
-
-        let unitHintBoost = 0;
-        for (const u of this.knownEnemyUnits.values()) {
-          const du = Math.hypot(u.x - pos.x, u.z - pos.z);
-          if (du < 70) {
-            unitHintBoost = Math.max(unitHintBoost, (70 - du) / 140);
-          }
-        }
-
-        const likelihood = clamp(0.45 + mirrorScore * 0.45 + unitHintBoost, 0.1, 0.99);
-        unvisited.push({
-          x: pos.x,
-          z: pos.z,
-          tx: sp.tx ?? Math.floor(pos.x / TILE_SIZE),
-          tz: sp.tz ?? Math.floor(pos.z / TILE_SIZE),
-          spawnIndex: i,
-          likelihood,
-          explored: false,
-          confirmed: false,
-          kind: 'spawn',
+        tryAddUnvisitedSpawn(spawns[i], i, (pos, unitHintBoost) => {
+          const mirrorDist = Math.hypot(pos.x - mirrorX, pos.z - mirrorZ);
+          const mirrorScore = 1.0 / (1.0 + mirrorDist / Math.max(40, worldSize * 0.35));
+          return 0.45 + mirrorScore * 0.45 + unitHintBoost;
         });
       }
     }
@@ -2647,45 +2580,40 @@ export class AIPerception {
       fog && (typeof fog.isExplored === 'function' || typeof fog.isWorldExplored === 'function')
     );
 
-    for (let tz = 0; tz < mapSize; tz++) {
-      const row = tz * mapSize;
-      const wz = (tz + 0.5) * TILE_SIZE;
-      for (let tx = 0; tx < mapSize; tx++) {
-        const idx = row + tx;
-        const wx = (tx + 0.5) * TILE_SIZE;
-        let isVis = false;
-        let isExp = false;
-        if (fog) {
-          if (hasIsVis) {
-            isVis = Boolean(typeof fog.isVisible === 'function' ? fog.isVisible(tx, tz) : fog.isWorldVisible?.(wx, wz));
-          }
-          isExp =
-            isVis ||
-            (hasIsExp
-              ? Boolean(typeof fog.isExplored === 'function' ? fog.isExplored(tx, tz) : fog.isWorldExplored?.(wx, wz))
-              : false);
-        } else {
-          for (let bi = 0; bi < myBuildings.length; bi++) {
-            const b = myBuildings[bi];
-            const dx = wx - b.x;
-            const dz = wz - b.z;
-            if (dx * dx + dz * dz <= 64 * 64) {
-              isVis = true;
-              isExp = true;
-              break;
-            }
-          }
+    const csAmount = cs.amount;
+    forEachMapTile(mapSize, (tx, tz, idx, wx, wz) => {
+      let isVis = false;
+      let isExp = false;
+      if (fog) {
+        if (hasIsVis) {
+          isVis = Boolean(typeof fog.isVisible === 'function' ? fog.isVisible(tx, tz) : fog.isWorldVisible?.(wx, wz));
         }
-        if (!isExp) continue;
-        if (isVis || this._exploredCrystalAmount[idx] < 0) {
-          const amt = cs.amount[idx] || 0;
-          this._exploredCrystalAmount[idx] = amt;
-          const initAmt = this._initialCrystalAmountByIdx ? this._initialCrystalAmountByIdx[idx] : 0;
-          const peak = Math.max(this._exploredCrystalPeak[idx], amt, initAmt);
-          this._exploredCrystalPeak[idx] = peak;
+        isExp =
+          isVis ||
+          (hasIsExp
+            ? Boolean(typeof fog.isExplored === 'function' ? fog.isExplored(tx, tz) : fog.isWorldExplored?.(wx, wz))
+            : false);
+      } else {
+        for (let bi = 0; bi < myBuildings.length; bi++) {
+          const b = myBuildings[bi];
+          const dx = wx - b.x;
+          const dz = wz - b.z;
+          if (dx * dx + dz * dz <= 64 * 64) {
+            isVis = true;
+            isExp = true;
+            break;
+          }
         }
       }
-    }
+      if (!isExp) return;
+      if (isVis || this._exploredCrystalAmount[idx] < 0) {
+        const amt = csAmount[idx] || 0;
+        this._exploredCrystalAmount[idx] = amt;
+        const initAmt = this._initialCrystalAmountByIdx ? this._initialCrystalAmountByIdx[idx] : 0;
+        const peak = Math.max(this._exploredCrystalPeak[idx], amt, initAmt);
+        this._exploredCrystalPeak[idx] = peak;
+      }
+    });
   }
 
   _updateNomadicOasisPings(fog: AIFogLike | null, now: number): void {
@@ -2839,29 +2767,14 @@ export class AIPerception {
       const hz = primaryYard.z;
       const vitrixRadius = 64;
       const scrapRadius = 46;
-      const rTiles = Math.ceil(vitrixRadius / TILE_SIZE);
-      const centerTx = Math.floor(hx / TILE_SIZE);
-      const centerTz = Math.floor(hz / TILE_SIZE);
-      const minTx = Math.max(0, centerTx - rTiles);
-      const maxTx = Math.min(mapSize - 1, centerTx + rTiles);
-      const minTz = Math.max(0, centerTz - rTiles);
-      const maxTz = Math.min(mapSize - 1, centerTz + rTiles);
-
       let vitrixRemaining = 0;
       let vitrixBaseline = 0;
-      for (let tz = minTz; tz <= maxTz; tz++) {
-        const wz = (tz + 0.5) * TILE_SIZE;
-        const row = tz * mapSize;
-        for (let tx = minTx; tx <= maxTx; tx++) {
-          const wx = (tx + 0.5) * TILE_SIZE;
-          if ((wx - hx) * (wx - hx) + (wz - hz) * (wz - hz) > vitrixRadius * vitrixRadius) continue;
-          const idx = row + tx;
-          const rem = this._exploredCrystalAmount[idx];
-          if (rem < 0) continue; // Unexplored tile
-          vitrixRemaining += rem;
-          vitrixBaseline += Math.max(rem, this._exploredCrystalPeak[idx] || 0);
-        }
-      }
+      forEachWorldRadiusTile(hx, hz, vitrixRadius, mapSize, (idx) => {
+        const rem = this._exploredCrystalAmount[idx];
+        if (rem < 0) return; // Unexplored tile
+        vitrixRemaining += rem;
+        vitrixBaseline += Math.max(rem, this._exploredCrystalPeak[idx] || 0);
+      });
 
       let scrapRemaining = 0;
       let scrapBaseline = 0;

@@ -1,0 +1,23 @@
+{
+  "minLines": 5,
+  "minTokens": 50,
+  "exitCode": 1,
+  "reporters": ["ai"],
+  "noTips": true,
+  "ignore": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "**/assets/**",
+    "**/docs/**",
+    "**/styles/**",
+    "**/tests/fixtures/**",
+    "bun.lock",
+    "**/*.md",
+    "**/*.html",
+    "**/*.json",
+    "**/*.vert",
+    "**/*.frag",
+    "**/*.glsl"
+  ],
+  "path": ["api", "src", "tests", "tools", "vite.config.ts"]
+}

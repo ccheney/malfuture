@@ -6,6 +6,7 @@
  * contested objectives (#64). Everything here is pure: callers pass spawn walk distances in.
  */
 
+import { forEachDiskTile } from './constants.js';
 import { computeSpawnWalkableDistanceFields, FIELD_DIST_UNREACHABLE } from './fields.js';
 
 /** Largest allowed spread of nearest-field walk distances between spawns. */
@@ -141,17 +142,10 @@ export function sampleSpawnWalkDistance(field: Uint16Array, size: number, tx: nu
   if (centre !== FIELD_DIST_UNREACHABLE) return centre;
   for (const radius of [2, 4]) {
     let best = FIELD_DIST_UNREACHABLE;
-    for (let dz = -radius; dz <= radius; dz++) {
-      const nz = cz + dz;
-      if (nz < 0 || nz >= size) continue;
-      for (let dx = -radius; dx <= radius; dx++) {
-        if (dx * dx + dz * dz > radius * radius) continue;
-        const nx = cx + dx;
-        if (nx < 0 || nx >= size) continue;
-        const v = field[nz * size + nx];
-        if (v < best) best = v;
-      }
-    }
+    forEachDiskTile(cx, cz, radius, size, (_nx, _nz, idx) => {
+      const v = field[idx];
+      if (v < best) best = v;
+    });
     if (best !== FIELD_DIST_UNREACHABLE) return best;
   }
   return Infinity;

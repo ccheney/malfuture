@@ -165,3 +165,56 @@ export interface SceneKit {
    */
   startViewOnly?: boolean;
 }
+
+export const LAND_OFF_LANE_VETO: readonly FieldId[] = ['spawnZone', 'resourceKeepout', 'onWater', 'lane'];
+
+export function landSite(
+  want: Array<[FieldId, number]>,
+  spacing: number,
+  footprint: [number, number] = [5, 5],
+  veto: readonly FieldId[] = LAND_OFF_LANE_VETO
+): SceneSiteSpec {
+  return { want, veto: [...veto], spacing, footprint };
+}
+
+export function landNucleus(propType: string, extra?: Partial<PartSpec>): PartSpec {
+  return { propType, dx: 0, dz: 0, surface: 'land', blocksPath: true, ...extra };
+}
+
+export function landSat(propType: string, dx: number, dz: number, extra?: Partial<PartSpec>): PartSpec {
+  return { propType, dx, dz, surface: 'land', optional: true, ...extra };
+}
+
+export function makeSubstationKit(
+  cfg: Pick<SceneKit, 'id' | 'name' | 'satellites' | 'lights' | 'emitters' | 'signs' | 'maxCount'> & {
+    soundId?: string;
+  }
+): SceneKit {
+  return {
+    id: cfg.id,
+    name: cfg.name,
+    zones: ['energy_belt', 'industrial_fringe', 'border', 'open_flats'],
+    tier: 'major',
+    site: landSite(
+      [
+        ['nearRoad', 2],
+        ['flat', 2],
+        ['offDistrict', 1],
+      ],
+      26
+    ),
+    access: 'arterial',
+    nucleus: landNucleus('substationYard'),
+    satellites: cfg.satellites,
+    ground: { padRadius: 1, padBiome: 'concrete', markings: 'hazard', stain: 'none' },
+    feeds: ['power'],
+    lights: cfg.lights,
+    emitters: cfg.emitters,
+    signs: cfg.signs,
+    sound: 'amb_substation_hum',
+    ...(cfg.soundId ? { soundId: cfg.soundId } : {}),
+    states: ['intact', 'abandoned'],
+    blocking: 'offLane',
+    maxCount: cfg.maxCount,
+  };
+}

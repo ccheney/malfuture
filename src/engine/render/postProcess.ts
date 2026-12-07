@@ -93,33 +93,25 @@ export const postProcessMethods = {
     gl.useProgram(prog);
     gl.bindVertexArray(this.quad.vao);
 
+    const runBlurPass = (fbo: WebGLFramebuffer | null, tex: WebGLTexture | null, dx: number, dy: number): void => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform2f(u.uDirection, dx, dy);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    };
+
     // Pass 1: Horizontal RT2 -> bloomA (sample full-res gb.rt2 using gb's texel size)
     gl.uniform2f(u.uTexelSize, 1 / gb.width, 1 / gb.height);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboA);
     gl.viewport(0, 0, b.width, b.height);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, gb.rt2);
     setStaticSampler(gl, prog, 'uTex', u.uTex, 0);
-    gl.uniform2f(u.uDirection, 1, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    runBlurPass(b.fboA, gb.rt2, 1, 0);
 
-    // Pass 2: Vertical bloomA -> bloomB (sample half-res bloom textures using bloom's texel size)
+    // Pass 2-4: Half-res vertical/horizontal softening (keep unit direction so Rakos bilinear tap weights stay aligned)
     gl.uniform2f(u.uTexelSize, 1 / b.width, 1 / b.height);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboB);
-    gl.bindTexture(gl.TEXTURE_2D, b.texA);
-    gl.uniform2f(u.uDirection, 0, 1);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-
-    // Pass 3 & 4: Soften wide glow radius (keep unit direction so Rakos bilinear tap weights stay aligned)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboA);
-    gl.bindTexture(gl.TEXTURE_2D, b.texB);
-    gl.uniform2f(u.uDirection, 1, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fboB);
-    gl.bindTexture(gl.TEXTURE_2D, b.texA);
-    gl.uniform2f(u.uDirection, 0, 1);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    runBlurPass(b.fboB, b.texA, 0, 1);
+    runBlurPass(b.fboA, b.texB, 1, 0);
+    runBlurPass(b.fboB, b.texA, 0, 1);
 
     this._stats.drawCalls += 4;
     this._stats.triangles += 8;

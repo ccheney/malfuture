@@ -275,24 +275,26 @@ export function buildHomeTools(ctx: HomeToolContext): WebMcpToolDefinitionLike[]
     }
   );
 
+  const skirmishSetupInputSchema = {
+    type: 'object',
+    properties: {
+      gameMode: { type: 'string', enum: [...HOME_GAME_MODES] },
+      mapId: { type: 'string', description: 'Preset map ID or "procedural"' },
+      faction: { type: 'string', enum: ['random', ...FACTION_ORDER] },
+      aiFaction: { type: 'string', enum: ['random', ...FACTION_ORDER] },
+      difficulty: { type: 'string', enum: Object.keys(AI_DIFFICULTIES) },
+      players: { type: 'integer', minimum: 1, maximum: 6 },
+      startingCredits: { type: 'integer', minimum: 500, maximum: 20000 },
+      seed: { type: 'integer', minimum: 0 },
+    },
+    additionalProperties: false,
+  };
+
   const configureSkirmish = ctx.wrapTool(
     {
       name: 'configure_skirmish',
       description: 'Update the home lobby skirmish settings (mode, map, player/AI faction, difficulty, seed, credits).',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          gameMode: { type: 'string', enum: [...HOME_GAME_MODES] },
-          mapId: { type: 'string', description: 'Preset map ID or "procedural"' },
-          faction: { type: 'string', enum: ['random', ...FACTION_ORDER] },
-          aiFaction: { type: 'string', enum: ['random', ...FACTION_ORDER] },
-          difficulty: { type: 'string', enum: Object.keys(AI_DIFFICULTIES) },
-          players: { type: 'integer', minimum: 1, maximum: 6 },
-          startingCredits: { type: 'integer', minimum: 500, maximum: 20000 },
-          seed: { type: 'integer', minimum: 0 },
-        },
-        additionalProperties: false,
-      },
+      inputSchema: skirmishSetupInputSchema,
       annotations: { readOnlyHint: false },
     },
     (input: Record<string, unknown>) => {
@@ -320,20 +322,7 @@ export function buildHomeTools(ctx: HomeToolContext): WebMcpToolDefinitionLike[]
       name: 'start_skirmish',
       description:
         'Start a solo match using the current (or provided) setup. Automatically transitions WebMCP from home tools to the live tactical command tools.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          gameMode: { type: 'string', enum: [...HOME_GAME_MODES] },
-          mapId: { type: 'string', description: 'Preset map ID or "procedural"' },
-          faction: { type: 'string', enum: ['random', ...FACTION_ORDER] },
-          aiFaction: { type: 'string', enum: ['random', ...FACTION_ORDER] },
-          difficulty: { type: 'string', enum: Object.keys(AI_DIFFICULTIES) },
-          players: { type: 'integer', minimum: 1, maximum: 6 },
-          startingCredits: { type: 'integer', minimum: 500, maximum: 20000 },
-          seed: { type: 'integer', minimum: 0 },
-        },
-        additionalProperties: false,
-      },
+      inputSchema: skirmishSetupInputSchema,
       annotations: { readOnlyHint: false },
     },
     async (input: Record<string, unknown>) => {

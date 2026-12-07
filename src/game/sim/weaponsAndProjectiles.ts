@@ -2,11 +2,41 @@
  * Weapon firing, projectile flight/interception, and projectile detonation.
  */
 
-import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
+import { TILE_SIZE, clamp } from '../../engine/math.js';
 import { VETERANCY } from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
 import type { WeaponDef } from '../types.js';
 import type { SimBuildingState, SimProjectile, SimTarget, SimUnitState, Simulation } from '../simulation.js';
+import {
+  ensureUnitSpatialGrid,
+  forEachRadiusTile,
+  forEachSpatialBuildingInRadius,
+  forEachSpatialUnitInRadius,
+} from './simHelpers.js';
+
+function detonateVoltaicCrystalsInSplash(
+  sim: Simulation,
+  wx: number,
+  wz: number,
+  splashRadius: number,
+  powerMult: number,
+  attacker: SimUnitState | SimBuildingState | SimTarget | null,
+  alertCivilians: boolean
+): void {
+  const tile = sim.map.worldToTile(wx, wz);
+  const rTiles = Math.ceil(splashRadius / TILE_SIZE);
+  forEachRadiusTile(sim.map, tile.tx, tile.tz, rTiles, (cx, cz, idx) => {
+    if (sim.crystalSim.variant[idx] === CRYSTAL_VOLTAIC && sim.crystalSim.amount[idx] > 0) {
+      const detCount = detonateCrystal(cx, cz, powerMult, sim as unknown as CrystalSimLike);
+      if (detCount > 0) {
+        const cw = sim.map.tileToWorld(cx, cz);
+        sim.createCrater(cw.x, cw.z, 3.6, 0.52);
+        sim._damageNearbyProps(cw.x, cw.z, 5.2, 65, attacker);
+        if (alertCivilians) sim._alertCivilians(cw.x, cw.z, 18);
+      }
+    }
+  });
+}
 
 export const weaponsAndProjectilesMethods = {
   _interceptProjectilesInRadius(
@@ -164,34 +194,16 @@ export const weaponsAndProjectilesMethods = {
       const gy = this.map.getHeightAtWorld(attacker.x, attacker.z);
       const killed = this._interceptProjectilesInRadius(attacker.x, attacker.z, pulseR, attacker.team);
 
-      if (this._unitGridBuiltTick !== this.tick && this.units.length > 0) {
-        this._rebuildUnitSpatialGrid();
-      }
-      const invCell = 1.0 / this._unitGridCellSize;
-      const dim = this._unitGridDim;
-      const maxC = dim - 1;
-      const searchR = pulseR + 2.5;
-      const minCx = clamp(Math.floor((attacker.x - searchR) * invCell), 0, maxC);
-      const maxCx = clamp(Math.floor((attacker.x + searchR) * invCell), 0, maxC);
-      const minCz = clamp(Math.floor((attacker.z - searchR) * invCell), 0, maxC);
-      const maxCz = clamp(Math.floor((attacker.z + searchR) * invCell), 0, maxC);
-      const allCells = this._unitGridCells;
+      ensureUnitSpatialGrid(this);
       const matched = this._aoeUnitsBuf;
       matched.length = 0;
-      for (let cz = minCz; cz <= maxCz; cz++) {
-        const rowOff = cz * dim;
-        for (let cx = minCx; cx <= maxCx; cx++) {
-          const cell = allCells[rowOff + cx];
-          for (let i = 0; i < cell.length; i++) {
-            const u = cell[i];
-            if (!u || u.hp <= 0 || !this.isEnemyTeam(attacker.team, u.team)) continue;
-            const lim = pulseR + (u.radius || 0.5);
-            const dx = u.x - attacker.x;
-            const dz = u.z - attacker.z;
-            if (dx * dx + dz * dz <= lim * lim) matched.push(u);
-          }
-        }
-      }
+      forEachSpatialUnitInRadius(this, attacker.x, attacker.z, pulseR + 2.5, this._unitGridCells, (u) => {
+        if (!u || u.hp <= 0 || !this.isEnemyTeam(attacker.team, u.team)) return;
+        const lim = pulseR + (u.radius || 0.5);
+        const dx = u.x - attacker.x;
+        const dz = u.z - attacker.z;
+        if (dx * dx + dz * dz <= lim * lim) matched.push(u);
+      });
       if (matched.length > 1) matched.sort((a, b) => (b._simIdx ?? 0) - (a._simIdx ?? 0));
       for (let i = 0; i < matched.length; i++) {
         const u = matched[i];
@@ -290,24 +302,7 @@ export const weaponsAndProjectilesMethods = {
       this._damageNearbyProps(target.x, target.z, Math.max(1.8, weapon.splash || 1.4), dmg * 0.75, attacker);
       if (weapon.splash > 0) {
         this._applySplash(target.x, target.z, weapon.splash, dmg * 0.55, attacker, target.id, weapon);
-        const tile = this.map.worldToTile(target.x, target.z);
-        const rTiles = Math.ceil(weapon.splash / TILE_SIZE);
-        for (let dz = -rTiles; dz <= rTiles; dz++) {
-          for (let dx = -rTiles; dx <= rTiles; dx++) {
-            const cx = tile.tx + dx;
-            const cz = tile.tz + dz;
-            if (!this.map.inBounds(cx, cz)) continue;
-            const idx = cz * MAP_SIZE + cx;
-            if (this.crystalSim.variant[idx] === CRYSTAL_VOLTAIC && this.crystalSim.amount[idx] > 0) {
-              const detCount = detonateCrystal(cx, cz, 1.15, this as unknown as CrystalSimLike);
-              if (detCount > 0) {
-                const cw = this.map.tileToWorld(cx, cz);
-                this.createCrater(cw.x, cw.z, 3.6, 0.52);
-                this._damageNearbyProps(cw.x, cw.z, 5.2, 65, attacker);
-              }
-            }
-          }
-        }
+        detonateVoltaicCrystalsInSplash(this, target.x, target.z, weapon.splash, 1.15, attacker, false);
       }
       this.pushAudioEvent('rail', { x: mx, z: mz, tx: target.x, tz: target.z, team: attacker.team });
       return;
@@ -569,60 +564,25 @@ export const weaponsAndProjectilesMethods = {
       const empR = Math.max(2.6, p.splash || 3.2);
       const empDur = p.empDuration || 3.0;
       this._interceptProjectilesInRadius(p.tx, p.tz, empR + 1.5, p.team);
-      if (this._unitGridBuiltTick !== this.tick && this.units.length > 0) {
-        this._rebuildUnitSpatialGrid();
-      }
-      const invCell = 1.0 / this._unitGridCellSize;
-      const dim = this._unitGridDim;
-      const maxC = dim - 1;
-      const searchR = empR + 2.5;
-      const uMinCx = clamp(Math.floor((p.tx - searchR) * invCell), 0, maxC);
-      const uMaxCx = clamp(Math.floor((p.tx + searchR) * invCell), 0, maxC);
-      const uMinCz = clamp(Math.floor((p.tz - searchR) * invCell), 0, maxC);
-      const uMaxCz = clamp(Math.floor((p.tz + searchR) * invCell), 0, maxC);
-      const allCells = this._unitGridCells;
-      for (let cz = uMinCz; cz <= uMaxCz; cz++) {
-        const rowOff = cz * dim;
-        for (let cx = uMinCx; cx <= uMaxCx; cx++) {
-          const cell = allCells[rowOff + cx];
-          for (let i = 0; i < cell.length; i++) {
-            const u = cell[i];
-            if (!u || u.hp <= 0 || !this.isEnemyTeam(p.team, u.team)) continue;
-            const lim = empR + (u.radius || 0.5);
-            const dx = u.x - p.tx;
-            const dz = u.z - p.tz;
-            if (dx * dx + dz * dz <= lim * lim) {
-              u.empTimer = Math.max(u.empTimer || 0, empDur);
-            }
-          }
+      ensureUnitSpatialGrid(this);
+      forEachSpatialUnitInRadius(this, p.tx, p.tz, empR + 2.5, this._unitGridCells, (u) => {
+        if (!u || u.hp <= 0 || !this.isEnemyTeam(p.team, u.team)) return;
+        const lim = empR + (u.radius || 0.5);
+        const dx = u.x - p.tx;
+        const dz = u.z - p.tz;
+        if (dx * dx + dz * dz <= lim * lim) {
+          u.empTimer = Math.max(u.empTimer || 0, empDur);
         }
-      }
-      this._ensureBuildingSpatialGrid();
-      const bSearchR = empR + 4.0;
-      const bMinCx = clamp(Math.floor((p.tx - bSearchR) * invCell), 0, maxC);
-      const bMaxCx = clamp(Math.floor((p.tx + bSearchR) * invCell), 0, maxC);
-      const bMinCz = clamp(Math.floor((p.tz - bSearchR) * invCell), 0, maxC);
-      const bMaxCz = clamp(Math.floor((p.tz + bSearchR) * invCell), 0, maxC);
-      const bCells = this._bldGridCells;
-      const visitSeq = ++this._bldVisitSeq;
-      for (let cz = bMinCz; cz <= bMaxCz; cz++) {
-        const rowOff = cz * dim;
-        for (let cx = bMinCx; cx <= bMaxCx; cx++) {
-          const cell = bCells[rowOff + cx];
-          for (let i = 0; i < cell.length; i++) {
-            const b = cell[i];
-            if (b._visitSeq === visitSeq) continue;
-            b._visitSeq = visitSeq;
-            if (b.hp <= 0 || !this.isEnemyTeam(p.team, b.team)) continue;
-            const lim = empR + Math.max(b.w, b.h) * 0.6;
-            const dx = b.x - p.tx;
-            const dz = b.z - p.tz;
-            if (dx * dx + dz * dz <= lim * lim) {
-              b.empTimer = Math.max(b.empTimer || 0, empDur * 0.7);
-            }
-          }
+      });
+      forEachSpatialBuildingInRadius(this, p.tx, p.tz, empR + 4.0, (b) => {
+        if (b.hp <= 0 || !this.isEnemyTeam(p.team, b.team)) return;
+        const lim = empR + Math.max(b.w, b.h) * 0.6;
+        const dx = b.x - p.tx;
+        const dz = b.z - p.tz;
+        if (dx * dx + dz * dz <= lim * lim) {
+          b.empTimer = Math.max(b.empTimer || 0, empDur * 0.7);
         }
-      }
+      });
       this.pushEffect({
         type: 'emp_dome',
         blastProfile: 'emp_plasma',
@@ -657,30 +617,7 @@ export const weaponsAndProjectilesMethods = {
 
       // Heavy explosive shells & mortars detonate Voltaic crystals
       if (p.type === 'shell' || p.type === 'mortar') {
-        const tile = this.map.worldToTile(p.tx, p.tz);
-        const rTiles = Math.ceil(p.splash / TILE_SIZE);
-        for (let dz = -rTiles; dz <= rTiles; dz++) {
-          for (let dx = -rTiles; dx <= rTiles; dx++) {
-            const cx = tile.tx + dx;
-            const cz = tile.tz + dz;
-            if (!this.map.inBounds(cx, cz)) continue;
-            const idx = cz * MAP_SIZE + cx;
-            if (this.crystalSim.variant[idx] === CRYSTAL_VOLTAIC && this.crystalSim.amount[idx] > 0) {
-              const detCount = detonateCrystal(
-                cx,
-                cz,
-                p.type === 'mortar' ? 1.25 : 1.0,
-                this as unknown as CrystalSimLike
-              );
-              if (detCount > 0) {
-                const cw = this.map.tileToWorld(cx, cz);
-                this.createCrater(cw.x, cw.z, 3.6, 0.52);
-                this._damageNearbyProps(cw.x, cw.z, 5.2, 65, attacker);
-                this._alertCivilians(cw.x, cw.z, 18);
-              }
-            }
-          }
-        }
+        detonateVoltaicCrystalsInSplash(this, p.tx, p.tz, p.splash, p.type === 'mortar' ? 1.25 : 1.0, attacker, true);
       }
     }
 
@@ -694,23 +631,17 @@ export const weaponsAndProjectilesMethods = {
       const tile = this.map.worldToTile(p.tx, p.tz);
       const rTiles = Math.max(0, Math.floor((p.splash || 0) / TILE_SIZE));
       let changed = false;
-      for (let dz = -rTiles; dz <= rTiles; dz++) {
-        for (let dx = -rTiles; dx <= rTiles; dx++) {
-          const cx = tile.tx + dx;
-          const cz = tile.tz + dz;
-          if (!this.map.inBounds(cx, cz)) continue;
-          const idx = cz * MAP_SIZE + cx;
-          const amt = this.crystalSim.amount[idx];
-          if (amt > 0) {
-            this.crystalSim.amount[idx] = Math.max(0, amt - 4);
-            if (this.crystalSim.amount[idx] === 0) {
-              this.crystalSim.variant[idx] = 0;
-              this.crystalSim.growthScale[idx] = 0;
-            }
-            changed = true;
+      forEachRadiusTile(this.map, tile.tx, tile.tz, rTiles, (_cx, _cz, idx) => {
+        const amt = this.crystalSim.amount[idx];
+        if (amt > 0) {
+          this.crystalSim.amount[idx] = Math.max(0, amt - 4);
+          if (this.crystalSim.amount[idx] === 0) {
+            this.crystalSim.variant[idx] = 0;
+            this.crystalSim.growthScale[idx] = 0;
           }
+          changed = true;
         }
-      }
+      });
       if (changed) this.crystalSim.rebuildRenderData();
     }
 

@@ -19,6 +19,7 @@ import {
   type SignageState,
 } from '../htmlSignageAtlas.js';
 import { sampleTileFogState } from './groundLayers.js';
+import { writeFxVertex } from './subRendererCommon.js';
 import { HAZARD_BOARD_RADIUS, collectMapHazards, type WayfindingSignMapInput } from '../../game/map/wayfindingSigns.js';
 import {
   WayfindingAtlas,
@@ -103,23 +104,26 @@ export interface BuildingSignageLike {
   seed?: number;
 }
 
-export interface SignageCollectOptions {
-  staticProps?: PropInstanceLike[];
-  waystations?: PropInstanceLike[];
-  buildings?: ReadonlyArray<BuildingSignageLike>;
+interface SignageWorldContextOptions {
   sim?: RenderSimulationLike | null;
-  wayfindingPlan?: WayfindingPlan | null;
-  reactiveState?: ReactiveSignState | null;
+  buildings?: ReadonlyArray<BuildingSignageLike>;
   camBounds?: CullBounds | null;
-  camTargetX?: number;
-  camTargetZ?: number;
-  maxDist?: number;
   time?: number;
   ignoreFog?: boolean;
   isBuildingExplored?:
     | ((sim: RenderSimulationLike | null | undefined, tx: number, tz: number, w: number, h: number) => boolean)
     | null;
   sampleTerrainHeight?: ((wx: number, wz: number) => number) | null;
+}
+
+export interface SignageCollectOptions extends SignageWorldContextOptions {
+  staticProps?: PropInstanceLike[];
+  waystations?: PropInstanceLike[];
+  wayfindingPlan?: WayfindingPlan | null;
+  reactiveState?: ReactiveSignState | null;
+  camTargetX?: number;
+  camTargetZ?: number;
+  maxDist?: number;
   outQuads?: SignageQuad[] | null;
   quadPool?: SignageQuad[] | null;
 }
@@ -226,22 +230,13 @@ export function createReactiveSignState(): ReactiveSignState {
   };
 }
 
-export interface SignageDrawOptions {
+export interface SignageDrawOptions extends SignageWorldContextOptions {
   program?: ProgramLike | null;
   atlas?: SignageAtlasLike | null;
   wayfindingAtlas?: WayfindingAtlas | null;
   perfLevel?: number;
-  sim?: RenderSimulationLike | null;
   camera?: CameraLike | null;
-  time?: number;
   staticProps?: PropInstanceLike[];
-  buildings?: ReadonlyArray<BuildingSignageLike>;
-  camBounds?: CullBounds | null;
-  ignoreFog?: boolean;
-  isBuildingExplored?:
-    | ((sim: RenderSimulationLike | null | undefined, tx: number, tz: number, w: number, h: number) => boolean)
-    | null;
-  sampleTerrainHeight?: ((wx: number, wz: number) => number) | null;
   bindCommonLightingUniforms?: ((program: ProgramLike, camera: CameraLike, time: number) => void) | null;
   hdrEnabled?: boolean;
   stats?: RenderStats | null;
@@ -1604,69 +1599,15 @@ export class SignagePass {
       const yT = q.cy + q.hh;
       const yB = q.cy - q.hh;
 
-      // TL (u0, v0)
-      verts[vFloat++] = xL;
-      verts[vFloat++] = yT;
-      verts[vFloat++] = zL;
-      verts[vFloat++] = nx;
-      verts[vFloat++] = 0;
-      verts[vFloat++] = nz;
-      verts[vFloat++] = u0;
-      verts[vFloat++] = v0;
-      verts[vFloat++] = tr;
-      verts[vFloat++] = tg;
-      verts[vFloat++] = tb;
-      verts[vFloat++] = packedFlagsX;
-      verts[vFloat++] = emissive;
-      verts[vFloat++] = seed;
-
-      // TR (u1, v0)
-      verts[vFloat++] = xR;
-      verts[vFloat++] = yT;
-      verts[vFloat++] = zR;
-      verts[vFloat++] = nx;
-      verts[vFloat++] = 0;
-      verts[vFloat++] = nz;
-      verts[vFloat++] = u1;
-      verts[vFloat++] = v0;
-      verts[vFloat++] = tr;
-      verts[vFloat++] = tg;
-      verts[vFloat++] = tb;
-      verts[vFloat++] = packedFlagsX;
-      verts[vFloat++] = emissive;
-      verts[vFloat++] = seed;
-
-      // BR (u1, v1)
-      verts[vFloat++] = xR;
-      verts[vFloat++] = yB;
-      verts[vFloat++] = zR;
-      verts[vFloat++] = nx;
-      verts[vFloat++] = 0;
-      verts[vFloat++] = nz;
-      verts[vFloat++] = u1;
-      verts[vFloat++] = v1;
-      verts[vFloat++] = tr;
-      verts[vFloat++] = tg;
-      verts[vFloat++] = tb;
-      verts[vFloat++] = packedFlagsX;
-      verts[vFloat++] = emissive;
-      verts[vFloat++] = seed;
-
-      // BL (u0, v1)
-      verts[vFloat++] = xL;
-      verts[vFloat++] = yB;
-      verts[vFloat++] = zL;
-      verts[vFloat++] = nx;
-      verts[vFloat++] = 0;
-      verts[vFloat++] = nz;
-      verts[vFloat++] = u0;
-      verts[vFloat++] = v1;
-      verts[vFloat++] = tr;
-      verts[vFloat++] = tg;
-      verts[vFloat++] = tb;
-      verts[vFloat++] = packedFlagsX;
-      verts[vFloat++] = emissive;
-      verts[vFloat++] = seed;
+      // TL (u0, v0), TR (u1, v0), BR (u1, v1), BL (u0, v1)
+      writeFxVertex(verts, vFloat, xL, yT, zL, u0, v0, tr, tg, tb, packedFlagsX, emissive, seed, nx, 0, nz);
+      vFloat += VERTEX_STRIDE_FLOATS;
+      writeFxVertex(verts, vFloat, xR, yT, zR, u1, v0, tr, tg, tb, packedFlagsX, emissive, seed, nx, 0, nz);
+      vFloat += VERTEX_STRIDE_FLOATS;
+      writeFxVertex(verts, vFloat, xR, yB, zR, u1, v1, tr, tg, tb, packedFlagsX, emissive, seed, nx, 0, nz);
+      vFloat += VERTEX_STRIDE_FLOATS;
+      writeFxVertex(verts, vFloat, xL, yB, zL, u0, v1, tr, tg, tb, packedFlagsX, emissive, seed, nx, 0, nz);
+      vFloat += VERTEX_STRIDE_FLOATS;
 
       // Double-triangle CCW winding facing outward (+normal)
       indices[iIdx++] = vBase;

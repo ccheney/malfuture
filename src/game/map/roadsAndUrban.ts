@@ -7,7 +7,9 @@ import {
   BIOME,
   LEGACY_GEN_SIZE,
   distToSegment,
+  getBridgeEndpoints,
   isInsideSpawnBuildZone,
+  labelAsphaltComponents,
   type TilePoint,
   type SpawnPoint,
   type SalvageNode,
@@ -16,8 +18,8 @@ import {
   type ExpansionHints,
   type GameMapLike,
 } from './constants.js';
-import { spanStructureKind, stampCutAndFillRoadPolyline } from './crossings.js';
-import { ROAD_LINK_CLASSES } from './worldGraph.js';
+import { isWaterBracketedTile, spanStructureKind, stampCutAndFillRoadPolyline } from './crossings.js';
+import { ROAD_LINK_CLASSES, type Crossing, type CrossingKind } from './worldGraph.js';
 
 export type HeightOrSampler = number | ((tProj: number, idx: number) => number) | null;
 
@@ -79,16 +81,7 @@ export function paintAsphaltPolyline(
             ) {
               continue;
             }
-            const isWet = (wx: number, wz: number): boolean => {
-              if (wx < 0 || wx >= gridSize || wz < 0 || wz >= gridSize) return false;
-              const wb = biomes[wz * gridSize + wx];
-              return wb === BIOME.WATER || wb === BIOME.SEEP;
-            };
-            const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
-            const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
-            const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
-            const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
-            if ((wetN && wetS) || (wetE && wetW)) continue;
+            if (isWaterBracketedTile(biomes, gridSize, tx, tz)) continue;
           }
           biomes[idx] = BIOME.ASPHALT;
           if (targetHeight !== null) {
@@ -228,6 +221,15 @@ export function paintSpawnSpokesAndRing(
   }
 }
 
+function countCardinalAsphalt(biomes: Uint8Array, gridSize: number, idx: number): number {
+  let card = 0;
+  if (biomes[idx - 1] === BIOME.ASPHALT) card++;
+  if (biomes[idx + 1] === BIOME.ASPHALT) card++;
+  if (biomes[idx - gridSize] === BIOME.ASPHALT) card++;
+  if (biomes[idx + gridSize] === BIOME.ASPHALT) card++;
+  return card;
+}
+
 export function cleanAsphaltArtifacts(
   biomes: Uint8Array,
   walkGrid: Uint8Array | null,
@@ -235,11 +237,6 @@ export function cleanAsphaltArtifacts(
   protectedMask: Uint8Array | null = null
 ): void {
   const N = gridSize * gridSize;
-  const isWet = (tx: number, tz: number): boolean => {
-    if (tx < 0 || tx >= gridSize || tz < 0 || tz >= gridSize) return false;
-    const b = biomes[tz * gridSize + tx];
-    return b === BIOME.WATER || b === BIOME.SEEP;
-  };
   const fillIdx: number[] = [];
   for (let tz = 2; tz < gridSize - 2; tz++) {
     for (let tx = 2; tx < gridSize - 2; tx++) {
@@ -248,17 +245,8 @@ export function cleanAsphaltArtifacts(
       const b = biomes[idx];
       if (b === BIOME.ASPHALT) continue;
       if (b !== BIOME.DIRT && b !== BIOME.CONCRETE && b !== BIOME.MARSH) continue;
-      let card = 0;
-      if (biomes[idx - 1] === BIOME.ASPHALT) card++;
-      if (biomes[idx + 1] === BIOME.ASPHALT) card++;
-      if (biomes[idx - gridSize] === BIOME.ASPHALT) card++;
-      if (biomes[idx + gridSize] === BIOME.ASPHALT) card++;
-      if (card < 3) continue;
-      const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
-      const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
-      const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
-      const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
-      if ((wetN && wetS) || (wetE && wetW)) continue;
+      if (countCardinalAsphalt(biomes, gridSize, idx) < 3) continue;
+      if (isWaterBracketedTile(biomes, gridSize, tx, tz)) continue;
       fillIdx.push(idx);
     }
   }
@@ -269,12 +257,7 @@ export function cleanAsphaltArtifacts(
     for (let tx = 2; tx < gridSize - 2; tx++) {
       const idx = tz * gridSize + tx;
       if (biomes[idx] !== BIOME.ASPHALT || (protectedMask && protectedMask[idx])) continue;
-      let card = 0;
-      if (biomes[idx - 1] === BIOME.ASPHALT) card++;
-      if (biomes[idx + 1] === BIOME.ASPHALT) card++;
-      if (biomes[idx - gridSize] === BIOME.ASPHALT) card++;
-      if (biomes[idx + gridSize] === BIOME.ASPHALT) card++;
-      if (card > 1) continue;
+      if (countCardinalAsphalt(biomes, gridSize, idx) > 1) continue;
       let oct = 0;
       for (let dz = -1; dz <= 1; dz++) {
         for (let dx = -1; dx <= 1; dx++) {
@@ -672,20 +655,16 @@ export function buildMapBridges(
   };
 
   // Primary source: crossings recorded in worldGraph links
-  if (map.worldGraph && Array.isArray(map.worldGraph.links)) {
-    for (let li = 0; li < map.worldGraph.links.length; li++) {
-      const link = map.worldGraph.links[li];
-      if (!ROAD_LINK_CLASSES.has(link.cls)) continue;
-      for (let ci = 0; ci < link.crossings.length; ci++) {
-        const cr = link.crossings[ci];
-        if (cr.kind !== 'bridge' && cr.kind !== 'causeway') continue;
-        const [ax, az] = cr.a;
-        const [bx, bz] = cr.b;
-        const hw = matchHintWidth(ax, az, bx, bz);
-        addSpec(ax, az, bx, bz, hw, cr.kind);
-      }
+  forEachRoadCrossing(
+    map,
+    (kind) => kind === 'bridge' || kind === 'causeway',
+    (cr) => {
+      const [ax, az] = cr.a;
+      const [bx, bz] = cr.b;
+      const hw = matchHintWidth(ax, az, bx, bz);
+      addSpec(ax, az, bx, bz, hw, cr.kind as 'bridge' | 'causeway');
     }
-  }
+  );
 
   // Fallback for hints added after routing (e.g. connectivity repair or direct caller)
   for (let i = 0; i < hintPool.length; i++) {
@@ -722,29 +701,41 @@ export function buildMapBridges(
   return reconcileBridgeSidesWithPlaces(map, bridges);
 }
 
+function forEachRoadCrossing(
+  map: GameMapLike,
+  matchKind: (kind: CrossingKind) => boolean,
+  visit: (cr: Crossing) => void
+): void {
+  if (!map.worldGraph || !Array.isArray(map.worldGraph.links)) return;
+  for (let li = 0; li < map.worldGraph.links.length; li++) {
+    const link = map.worldGraph.links[li];
+    if (!ROAD_LINK_CLASSES.has(link.cls)) continue;
+    for (let ci = 0; ci < link.crossings.length; ci++) {
+      const cr = link.crossings[ci];
+      if (matchKind(cr.kind)) visit(cr);
+    }
+  }
+}
+
 /**
  * Build viaduct span descriptors over dry low ground from worldGraph `viaduct` crossings.
  */
 export function buildMapViaducts(map: GameMapLike, usedCrystalSet: Set<number> | null): MapBridge[] {
   const scale = MAP_SIZE / LEGACY_GEN_SIZE;
   const specs: Array<[number, number, number, number]> = [];
-  if (map.worldGraph && Array.isArray(map.worldGraph.links)) {
-    for (let li = 0; li < map.worldGraph.links.length; li++) {
-      const link = map.worldGraph.links[li];
-      if (!ROAD_LINK_CLASSES.has(link.cls)) continue;
-      for (let ci = 0; ci < link.crossings.length; ci++) {
-        const cr = link.crossings[ci];
-        if (cr.kind !== 'viaduct') continue;
-        const [ax, az] = cr.a;
-        const [bx, bz] = cr.b;
-        const dup = specs.some(
-          ([ex0, ez0, ex1, ez1]) =>
-            distToSegment(ax, az, ex0, ez0, ex1, ez1) <= 2.5 && distToSegment(bx, bz, ex0, ez0, ex1, ez1) <= 2.5
-        );
-        if (!dup) specs.push([ax, az, bx, bz]);
-      }
+  forEachRoadCrossing(
+    map,
+    (kind) => kind === 'viaduct',
+    (cr) => {
+      const [ax, az] = cr.a;
+      const [bx, bz] = cr.b;
+      const dup = specs.some(
+        ([ex0, ez0, ex1, ez1]) =>
+          distToSegment(ax, az, ex0, ez0, ex1, ez1) <= 2.5 && distToSegment(bx, bz, ex0, ez0, ex1, ez1) <= 2.5
+      );
+      if (!dup) specs.push([ax, az, bx, bz]);
     }
-  }
+  );
   const viaducts: MapBridge[] = [];
   for (let i = 0; i < specs.length; i++) {
     const [ax, az, bx, bz] = specs[i];
@@ -862,16 +853,6 @@ function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[]):
   const edgePortals = map.edgePortals || [];
   const wgPlaces = map.worldGraph?.places || [];
   const N = MAP_SIZE * MAP_SIZE;
-  const OCTO: ReadonlyArray<readonly [number, number]> = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-    [1, 1],
-    [1, -1],
-    [-1, 1],
-    [-1, -1],
-  ];
 
   const analyze = (list: readonly MapBridge[]) => {
     const bridgeMask = new Uint8Array(N);
@@ -883,32 +864,7 @@ function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[]):
         }
       }
     }
-    const compId = new Int32Array(N).fill(-1);
-    const compSizes: number[] = [];
-    const q = new Int32Array(N);
-    for (let i = 0; i < N; i++) {
-      if (biomes[i] !== BIOME.ASPHALT || compId[i] >= 0 || bridgeMask[i]) continue;
-      const cid = compSizes.length;
-      let head = 0;
-      let tail = 0;
-      compId[i] = cid;
-      q[tail++] = i;
-      while (head < tail) {
-        const cur = q[head++];
-        const cx = cur % MAP_SIZE;
-        const cz = (cur - cx) / MAP_SIZE;
-        for (let d = 0; d < OCTO.length; d++) {
-          const nx = cx + OCTO[d][0];
-          const nz = cz + OCTO[d][1];
-          if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
-          const nIdx = nz * MAP_SIZE + nx;
-          if (compId[nIdx] >= 0 || biomes[nIdx] !== BIOME.ASPHALT || bridgeMask[nIdx]) continue;
-          compId[nIdx] = cid;
-          q[tail++] = nIdx;
-        }
-      }
-      compSizes.push(tail);
-    }
+    const { compId, compSizes } = labelAsphaltComponents(biomes, MAP_SIZE, bridgeMask);
 
     const nearComps = (cx: number, cz: number, r: number): number[] => {
       const seen = new Set<number>();
@@ -950,11 +906,7 @@ function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[]):
       () => []
     );
     for (let i = 0; i < list.length; i++) {
-      const br = list[i];
-      const ax = br.ax ?? br.tx;
-      const az = br.az ?? br.tz;
-      const bx = br.bx ?? br.tx;
-      const bz = br.bz ?? br.tz;
+      const { ax, az, bx, bz } = getBridgeEndpoints(list[i]);
       const aComps = nearComps(ax, az, 4);
       const bComps = nearComps(bx, bz, 4);
       brEnds[i] = { aComps, bComps };
@@ -996,11 +948,7 @@ function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[]):
   // Pass 1: link any dangling bridge side along dry land to the nearest road/place reaching a place
   const pass1 = analyze(bridges);
   for (let i = 0; i < bridges.length; i++) {
-    const br = bridges[i];
-    const ax = br.ax ?? br.tx;
-    const az = br.az ?? br.tz;
-    const bx = br.bx ?? br.tx;
-    const bz = br.bz ?? br.tz;
+    const { ax, az, bx, bz } = getBridgeEndpoints(bridges[i]);
     const badEnds: Array<[number, number]> = [];
     if (!pass1.sideOk(pass1.brEnds[i].aComps, i)) badEnds.push([ax, az]);
     if (!pass1.sideOk(pass1.brEnds[i].bComps, i)) badEnds.push([bx, bz]);

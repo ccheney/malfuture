@@ -209,30 +209,35 @@ export function siteMarkingFocus(
   return out;
 }
 
+import type { FxQuadColorRawFn, FxQuadRawFn } from './subRendererCommon.js';
+
 /** Receives one marking quad: corners (uv 0,0 / 1,0 / 1,1 / 0,1), colour, flags and params. */
-export type SiteMarkingSink = (
-  x0: number,
-  y0: number,
-  z0: number,
-  x1: number,
-  y1: number,
-  z1: number,
-  x2: number,
-  y2: number,
-  z2: number,
-  x3: number,
-  y3: number,
-  z3: number,
-  r: number,
-  g: number,
-  b: number,
-  emissive: number,
-  alpha: number,
-  mode: number,
-  skipDepth: number,
-  paramY: number,
-  paramZ: number
-) => void;
+export type SiteMarkingSink = FxQuadRawFn;
+
+export function makeColorTupleSiteSink(pushColorRaw: FxQuadColorRawFn): SiteMarkingSink {
+  return (x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, emissive, alpha, mode, skipDepth, paramY, paramZ) =>
+    pushColorRaw(
+      x0,
+      y0,
+      z0,
+      x1,
+      y1,
+      z1,
+      x2,
+      y2,
+      z2,
+      x3,
+      y3,
+      z3,
+      [r, g, b],
+      emissive,
+      alpha,
+      mode,
+      skipDepth,
+      paramY,
+      paramZ
+    );
+}
 
 function emitQuad(
   sink: SiteMarkingSink,

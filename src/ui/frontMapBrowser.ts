@@ -23,6 +23,7 @@ import {
 import type { MapMeta } from '../game/types.js';
 import { FRONT_MENU_ACCENTS } from './frontMenu.js';
 import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
+import { syncPressedButtonGroup } from './domUtils.js';
 import { getModeBrief, type LobbyGameMode } from './lobbyModeBriefs.js';
 import {
   formatGauntletMedalBadge,
@@ -31,6 +32,8 @@ import {
   getSiegePersonalBest,
   loadGauntletMedals,
   loadSiegePersonalBests,
+  type GauntletMedalsStore,
+  type SiegePersonalBestStore,
 } from './matchHistory.js';
 
 export const BIOME_ORDER: readonly string[] = Object.freeze(['megacity', 'wasteland', 'acid_marsh', 'voltaic_caldera']);
@@ -299,6 +302,68 @@ export function stepModeMapPool(presetMaps: readonly MapMeta[], currentMapId: st
   }
   const nextIdx = (idx + dir + presetMaps.length) % presetMaps.length;
   return presetMaps[nextIdx];
+}
+
+export function appendMapModeRecordBadge(
+  container: HTMLElement,
+  opts: {
+    mapId: string;
+    isSiege: boolean;
+    isGauntlet: boolean;
+    siegeStore: SiegePersonalBestStore | null;
+    siegeCfg?: { difficulty: string; variant: string } | null;
+    gauntletStore: GauntletMedalsStore | null;
+    extraClass?: string;
+  }
+): void {
+  const extra = opts.extraClass ? ` ${opts.extraClass}` : '';
+  if (opts.isSiege && opts.siegeStore && opts.siegeCfg) {
+    const bestEntry = getSiegePersonalBest(opts.siegeStore, {
+      mapId: opts.mapId,
+      difficulty: opts.siegeCfg.difficulty,
+      variant: opts.siegeCfg.variant,
+    });
+    const bestBadge = formatSiegeBestBadge(bestEntry);
+    if (bestBadge.hasRecord) {
+      const recEl = document.createElement('span');
+      recEl.className = `lobby-map-record-badge${extra}`;
+      recEl.textContent = bestBadge.text;
+      recEl.title = bestBadge.title;
+      container.appendChild(recEl);
+    }
+  } else if (opts.isGauntlet && opts.gauntletStore) {
+    const bestEntry = getGauntletBestMedal(opts.gauntletStore, { operationId: opts.mapId });
+    const medalBadge = formatGauntletMedalBadge(bestEntry);
+    if (medalBadge.hasMedal && medalBadge.medal) {
+      const recEl = document.createElement('span');
+      recEl.className = `lobby-map-record-badge gauntlet-medal-badge${extra} medal-${medalBadge.medal}`;
+      recEl.textContent = medalBadge.text;
+      recEl.title = medalBadge.title;
+      container.appendChild(recEl);
+    }
+  }
+}
+
+function appendMapCardLabels(
+  btn: HTMLButtonElement,
+  media: HTMLSpanElement,
+  nameText: string,
+  biomeText: string
+): void {
+  const tick = document.createElement('span');
+  tick.className = 'maps-card-tick';
+  tick.textContent = '✓';
+  media.appendChild(tick);
+
+  const title = document.createElement('b');
+  title.className = 'maps-card-name';
+  title.textContent = nameText;
+
+  const sub = document.createElement('small');
+  sub.className = 'maps-card-biome';
+  sub.textContent = biomeText;
+
+  btn.append(media, title, sub);
 }
 
 export class FrontMapBrowserController {
@@ -667,20 +732,7 @@ export class FrontMapBrowserController {
       pBadge.textContent = pool.mode === 'siege_protocol' ? '2-4P' : '2-6P';
       media.appendChild(pBadge);
 
-      const tick = document.createElement('span');
-      tick.className = 'maps-card-tick';
-      tick.textContent = '✓';
-      media.appendChild(tick);
-
-      const title = document.createElement('b');
-      title.className = 'maps-card-name';
-      title.textContent = 'CUSTOM SEED';
-
-      const sub = document.createElement('small');
-      sub.className = 'maps-card-biome';
-      sub.textContent = 'SEEDED GENERATOR';
-
-      customBtn.append(media, title, sub);
+      appendMapCardLabels(customBtn, media, 'CUSTOM SEED', 'SEEDED GENERATOR');
       customBtn.addEventListener('click', () => {
         this.selectDraftMap('procedural');
         this._cb.onUiClick?.();
@@ -725,46 +777,17 @@ export class FrontMapBrowserController {
       pBadge.textContent = formatMapPlayerBadge(m);
       media.appendChild(pBadge);
 
-      if (isSiege && siegeStore && siegeCfg) {
-        const bestEntry = getSiegePersonalBest(siegeStore, {
-          mapId: m.id,
-          difficulty: siegeCfg.difficulty,
-          variant: siegeCfg.variant,
-        });
-        const bestBadge = formatSiegeBestBadge(bestEntry);
-        if (bestBadge.hasRecord) {
-          const recEl = document.createElement('span');
-          recEl.className = 'lobby-map-record-badge maps-card-record';
-          recEl.textContent = bestBadge.text;
-          recEl.title = bestBadge.title;
-          media.appendChild(recEl);
-        }
-      } else if (isGauntlet && gauntletStore) {
-        const bestEntry = getGauntletBestMedal(gauntletStore, { operationId: m.id });
-        const medalBadge = formatGauntletMedalBadge(bestEntry);
-        if (medalBadge.hasMedal && medalBadge.medal) {
-          const recEl = document.createElement('span');
-          recEl.className = `lobby-map-record-badge gauntlet-medal-badge maps-card-record medal-${medalBadge.medal}`;
-          recEl.textContent = medalBadge.text;
-          recEl.title = medalBadge.title;
-          media.appendChild(recEl);
-        }
-      }
+      appendMapModeRecordBadge(media, {
+        mapId: m.id,
+        isSiege,
+        isGauntlet,
+        siegeStore,
+        siegeCfg,
+        gauntletStore,
+        extraClass: 'maps-card-record',
+      });
 
-      const tick = document.createElement('span');
-      tick.className = 'maps-card-tick';
-      tick.textContent = '✓';
-      media.appendChild(tick);
-
-      const title = document.createElement('b');
-      title.className = 'maps-card-name';
-      title.textContent = m.name;
-
-      const sub = document.createElement('small');
-      sub.className = 'maps-card-biome';
-      sub.textContent = THEME_LABELS[m.theme] || titleCase(m.theme);
-
-      btn.append(media, title, sub);
+      appendMapCardLabels(btn, media, m.name, THEME_LABELS[m.theme] || titleCase(m.theme));
       btn.addEventListener('click', () => {
         this.selectDraftMap(m.id);
         this._cb.onUiClick?.();
@@ -875,53 +898,21 @@ export class FrontMapBrowserController {
     if (this.procThemeDescEl && themeObj) {
       this.procThemeDescEl.textContent = themeObj.desc || '';
     }
-    if (this.procThemeGroupEl) {
-      for (const btn of this.procThemeGroupEl.querySelectorAll<HTMLElement>('[data-proc-theme]')) {
-        const active = btn.dataset.procTheme === proc.theme;
-        btn.classList.toggle('on', active);
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', String(active));
-        btn.tabIndex = active ? 0 : -1;
-      }
-    }
+    syncPressedButtonGroup(this.procThemeGroupEl, '[data-proc-theme]', 'procTheme', proc.theme);
 
     if (this.procResourcesValEl) {
       this.procResourcesValEl.textContent = (RESOURCE_LABELS[proc.resources] || proc.resources).toUpperCase();
     }
-    if (this.procResourcesGroupEl) {
-      for (const btn of this.procResourcesGroupEl.querySelectorAll<HTMLElement>('[data-proc-resources]')) {
-        const active = btn.dataset.procResources === proc.resources;
-        btn.classList.toggle('on', active);
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', String(active));
-        btn.tabIndex = active ? 0 : -1;
-      }
-    }
+    syncPressedButtonGroup(this.procResourcesGroupEl, '[data-proc-resources]', 'procResources', proc.resources);
 
     if (this.procUrbanValEl) {
       this.procUrbanValEl.textContent = (URBAN_LABELS[proc.urbanDensity] || proc.urbanDensity).toUpperCase();
     }
-    if (this.procUrbanGroupEl) {
-      for (const btn of this.procUrbanGroupEl.querySelectorAll<HTMLElement>('[data-proc-urban]')) {
-        const active = btn.dataset.procUrban === proc.urbanDensity;
-        btn.classList.toggle('on', active);
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', String(active));
-        btn.tabIndex = active ? 0 : -1;
-      }
-    }
+    syncPressedButtonGroup(this.procUrbanGroupEl, '[data-proc-urban]', 'procUrban', proc.urbanDensity);
 
     if (this.procWaterValEl) {
       this.procWaterValEl.textContent = (WATER_LABELS[proc.waterLevel] || proc.waterLevel).toUpperCase();
     }
-    if (this.procWaterGroupEl) {
-      for (const btn of this.procWaterGroupEl.querySelectorAll<HTMLElement>('[data-proc-water]')) {
-        const active = btn.dataset.procWater === proc.waterLevel;
-        btn.classList.toggle('on', active);
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', String(active));
-        btn.tabIndex = active ? 0 : -1;
-      }
-    }
+    syncPressedButtonGroup(this.procWaterGroupEl, '[data-proc-water]', 'procWater', proc.waterLevel);
   }
 }

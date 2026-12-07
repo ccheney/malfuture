@@ -23,7 +23,7 @@ import {
   type RenderMapLike,
   type RenderSimulationLike,
 } from './programsAndBuffers.js';
-import { resolveSceneSiteFrame, resolveStaticPropPointLight } from './lighting.js';
+import { resolveSceneSiteAnchor, resolveStaticPropPointLight } from './lighting.js';
 
 export const GROUND_LAYER_SIZE = 384;
 export const DECAL_ATLAS_SIZE = 256;
@@ -900,13 +900,76 @@ export function rewindGroundLayersIfTickWentBack(
  *  - Scene-kit lights, hazards, ambient emitters, props, lamps, signs, tunnels,
  *    and portals are queued as fog-gated lights revealed when their tile is explored.
  */
-export function bakeGroundLightMap(state: GroundLayersState, map: RenderMapLike | null | undefined): void {
+function initBakeGridMetrics(
+  state: GroundLayersState,
+  map: RenderMapLike | null | undefined
+): { texSize: number; mapTiles: number; worldSize: number } {
   const texSize = state.size;
   const mapTiles = map?.width || map?.size || MAP_SIZE;
   const worldSize = Math.max(1, mapTiles * TILE_SIZE);
-
   state.mapTiles = mapTiles;
   state.worldSize = worldSize;
+  return { texSize, mapTiles, worldSize };
+}
+
+function resolveFiniteWorldXZ(item: { x?: unknown; z?: unknown; tx?: unknown; tz?: unknown }): [number, number] | null {
+  const wx =
+    typeof item.x === 'number' ? item.x : typeof item.tx === 'number' ? (item.tx + 0.5) * TILE_SIZE : undefined;
+  const wz =
+    typeof item.z === 'number' ? item.z : typeof item.tz === 'number' ? (item.tz + 0.5) * TILE_SIZE : undefined;
+  if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) return null;
+  return [wx, wz];
+}
+
+function forEachLinkPathSegments(
+  extMap: ExtendedRenderMap,
+  filterLink: (link: NonNullable<NonNullable<ExtendedRenderMap['worldGraph']>['links']>[number]) => boolean,
+  onPoint: (
+    link: NonNullable<NonNullable<ExtendedRenderMap['worldGraph']>['links']>[number],
+    ax: number,
+    az: number,
+    next: readonly [number, number] | null
+  ) => void
+): void {
+  const links = extMap.worldGraph?.links;
+  if (!Array.isArray(links)) return;
+  for (let i = 0; i < links.length; i++) {
+    const link = links[i];
+    if (!link || !Array.isArray(link.path) || link.path.length === 0 || !filterLink(link)) continue;
+    for (let p = 0; p < link.path.length; p++) {
+      const pt = link.path[p];
+      if (!pt) continue;
+      const ax = (pt[0] + 0.5) * TILE_SIZE;
+      const az = (pt[1] + 0.5) * TILE_SIZE;
+      const next = p < link.path.length - 1 ? (link.path[p + 1] ?? null) : null;
+      onPoint(link, ax, az, next);
+    }
+  }
+}
+
+function forEachSceneSiteKit(
+  extMap: ExtendedRenderMap,
+  skipAbandoned: boolean,
+  visit: (site: NonNullable<ExtendedRenderMap['sceneSites']>[number], kit: ReturnType<typeof getSceneKitById>) => void
+): void {
+  const sceneSites = extMap.sceneSites;
+  if (!Array.isArray(sceneSites)) return;
+  for (let i = 0; i < sceneSites.length; i++) {
+    const site = sceneSites[i];
+    if (!site || !site.kitId || (skipAbandoned && site.state === 'abandoned')) continue;
+    visit(site, getSceneKitById(site.kitId));
+  }
+}
+
+function copyRgba4(dst: Uint8Array, dstOffset: number, src: Uint8Array, srcOffset: number): void {
+  dst[dstOffset] = src[srcOffset];
+  dst[dstOffset + 1] = src[srcOffset + 1];
+  dst[dstOffset + 2] = src[srcOffset + 2];
+  dst[dstOffset + 3] = src[srcOffset + 3];
+}
+
+export function bakeGroundLightMap(state: GroundLayersState, map: RenderMapLike | null | undefined): void {
+  const { texSize, mapTiles, worldSize } = initBakeGridMetrics(state, map);
   state.lightAccum.fill(0);
   state.lights.length = 0;
   state.lastFogVersion = -1;
@@ -928,59 +991,49 @@ export function bakeGroundLightMap(state: GroundLayersState, map: RenderMapLike 
 
   // 1. Always-visible layer: links (roads, rail, maglev, power, pipeline) & districts
   const links = extMap.worldGraph?.links;
-  if (Array.isArray(links)) {
-    for (let i = 0; i < links.length; i++) {
-      const link = links[i];
-      if (!link || !Array.isArray(link.path) || link.path.length === 0) continue;
+  forEachLinkPathSegments(
+    extMap,
+    () => true,
+    (link, ax, az, next) => {
       const style = resolveLinkLightStyle(link.cls, link.state === 'severed');
-      for (let p = 0; p < link.path.length; p++) {
-        const pt = link.path[p];
-        if (!pt) continue;
-        const ax = (pt[0] + 0.5) * TILE_SIZE;
-        const az = (pt[1] + 0.5) * TILE_SIZE;
-        if (p === link.path.length - 1) {
-          applyLightSplat(
-            state.lightAccum,
-            texSize,
-            worldSize,
-            ax,
-            az,
-            style.radius,
-            style.r,
-            style.g,
-            style.b,
-            style.intensity,
-            1
-          );
-          continue;
-        }
-        const next = link.path[p + 1];
-        if (!next) continue;
-        const bx = (next[0] + 0.5) * TILE_SIZE;
-        const bz = (next[1] + 0.5) * TILE_SIZE;
-        const dist = Math.hypot(bx - ax, bz - az);
-        const steps = Math.max(1, Math.ceil(dist / style.stepWorld));
-        for (let s = 0; s < steps; s++) {
-          const t = s / steps;
-          const wx = ax + (bx - ax) * t;
-          const wz = az + (bz - az) * t;
-          applyLightSplat(
-            state.lightAccum,
-            texSize,
-            worldSize,
-            wx,
-            wz,
-            style.radius,
-            style.r,
-            style.g,
-            style.b,
-            style.intensity,
-            1
-          );
-        }
+      if (!next) {
+        applyLightSplat(
+          state.lightAccum,
+          texSize,
+          worldSize,
+          ax,
+          az,
+          style.radius,
+          style.r,
+          style.g,
+          style.b,
+          style.intensity,
+          1
+        );
+        return;
+      }
+      const bx = (next[0] + 0.5) * TILE_SIZE;
+      const bz = (next[1] + 0.5) * TILE_SIZE;
+      const dist = Math.hypot(bx - ax, bz - az);
+      const steps = Math.max(1, Math.ceil(dist / style.stepWorld));
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        applyLightSplat(
+          state.lightAccum,
+          texSize,
+          worldSize,
+          ax + (bx - ax) * t,
+          az + (bz - az) * t,
+          style.radius,
+          style.r,
+          style.g,
+          style.b,
+          style.intensity,
+          1
+        );
       }
     }
-  }
+  );
 
   // Fallback road glow along asphalt biomes when no explicit worldGraph links exist
   if ((!links || links.length === 0) && map.biomes && map.biomes.length >= mapTiles * mapTiles) {
@@ -1020,71 +1073,61 @@ export function bakeGroundLightMap(state: GroundLayersState, map: RenderMapLike 
   }
 
   // 2. Fog-gated scene-kit lights
-  const sceneSites = extMap.sceneSites;
-  if (Array.isArray(sceneSites)) {
-    for (let i = 0; i < sceneSites.length; i++) {
-      const site = sceneSites[i];
-      if (!site || !site.kitId || site.state === 'abandoned') continue;
-      const kit = getSceneKitById(site.kitId);
-      if (!kit) continue;
-      const stateScale = site.state === 'ruined' ? 0.35 : 1.0;
-      const siteX = site.x ?? ((site.tx ?? 0) + 0.5) * TILE_SIZE;
-      const siteZ = site.z ?? ((site.tz ?? 0) + 0.5) * TILE_SIZE;
-      // Same local frame the composer placed the kit in (rule kits snap and mirror).
-      const { fx, fz, rx, rz } = resolveSceneSiteFrame(site);
+  forEachSceneSiteKit(extMap, true, (site, kit) => {
+    if (!kit) return;
+    // Same local frame the composer placed the kit in (rule kits snap and mirror).
+    const { siteX, siteZ, stateScale, fx, fz, rx, rz } = resolveSceneSiteAnchor(site);
 
-      for (let li = 0; li < kit.lights.length; li++) {
-        const l = kit.lights[li];
-        const wx = siteX + (rx * l.dx + fx * l.dz) * TILE_SIZE;
-        const wz = siteZ + (rz * l.dx + fz * l.dz) * TILE_SIZE;
-        const [tx, tz] = toTile(wx, wz);
-        const [r, g, b] = parseColorRgb(l.color, [1.0, 0.78, 0.38]);
-        state.lights.push({
-          wx,
-          wz,
-          tx,
-          tz,
-          radius: clamp((l.radius ?? 10) * 0.82, 4, 24),
-          r,
-          g,
-          b,
-          intensity: clamp((l.intensity ?? 0.85) * 0.65 * stateScale, 0.05, 1.5),
-          revealed: false,
-          destroyed: false,
-          sourceType: 'scene',
-        });
-      }
-
-      if (kit.ground?.lightSpill) {
-        const [r, g, b] = parseColorRgb(kit.ground.lightSpill, [0.45, 0.85, 1.0]);
-        const [tx, tz] = toTile(siteX, siteZ);
-        state.lights.push({
-          wx: siteX,
-          wz: siteZ,
-          tx,
-          tz,
-          radius: clamp(Math.max(5, (kit.ground.padRadius || 2) * TILE_SIZE * 2.2), 5, 18),
-          r,
-          g,
-          b,
-          intensity: 0.38 * stateScale,
-          revealed: false,
-          destroyed: false,
-          sourceType: 'scene',
-        });
-      }
+    for (let li = 0; li < kit.lights.length; li++) {
+      const l = kit.lights[li];
+      const wx = siteX + (rx * l.dx + fx * l.dz) * TILE_SIZE;
+      const wz = siteZ + (rz * l.dx + fz * l.dz) * TILE_SIZE;
+      const [tx, tz] = toTile(wx, wz);
+      const [r, g, b] = parseColorRgb(l.color, [1.0, 0.78, 0.38]);
+      state.lights.push({
+        wx,
+        wz,
+        tx,
+        tz,
+        radius: clamp((l.radius ?? 10) * 0.82, 4, 24),
+        r,
+        g,
+        b,
+        intensity: clamp((l.intensity ?? 0.85) * 0.65 * stateScale, 0.05, 1.5),
+        revealed: false,
+        destroyed: false,
+        sourceType: 'scene',
+      });
     }
-  }
+
+    if (kit.ground?.lightSpill) {
+      const [r, g, b] = parseColorRgb(kit.ground.lightSpill, [0.45, 0.85, 1.0]);
+      const [tx, tz] = toTile(siteX, siteZ);
+      state.lights.push({
+        wx: siteX,
+        wz: siteZ,
+        tx,
+        tz,
+        radius: clamp(Math.max(5, (kit.ground.padRadius || 2) * TILE_SIZE * 2.2), 5, 18),
+        r,
+        g,
+        b,
+        intensity: 0.38 * stateScale,
+        revealed: false,
+        destroyed: false,
+        sourceType: 'scene',
+      });
+    }
+  });
 
   // 3. Fog-gated ambient emitters
   const ambientEmitters = map.ambientEmitters;
   if (Array.isArray(ambientEmitters)) {
     for (let i = 0; i < ambientEmitters.length; i++) {
       const ae = ambientEmitters[i] as Record<string, unknown> | null | undefined;
-      if (!ae) continue;
-      const wx = typeof ae.x === 'number' ? ae.x : typeof ae.tx === 'number' ? (ae.tx + 0.5) * TILE_SIZE : undefined;
-      const wz = typeof ae.z === 'number' ? ae.z : typeof ae.tz === 'number' ? (ae.tz + 0.5) * TILE_SIZE : undefined;
-      if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+      const pos = ae ? resolveFiniteWorldXZ(ae) : null;
+      if (!ae || !pos) continue;
+      const [wx, wz] = pos;
       const [tx, tz] = toTile(wx, wz);
       const [r, g, b] = resolveEmitterColor(ae);
       const rawRad = typeof ae.radius === 'number' ? ae.radius : typeof ae.rad === 'number' ? ae.rad : 9.0;
@@ -1168,9 +1211,9 @@ export function bakeGroundLightMap(state: GroundLayersState, map: RenderMapLike 
     // Generated-dead props never light. A prop destroyed in play is still baked: the fog sync puts
     // it out only while its tile is visible, so a load does not reveal damage done in fog.
     if (!p || isDeadPropColorStyle(p.colorStyle)) continue;
-    const wx = p.x ?? (p.tx !== undefined ? (p.tx + 0.5) * TILE_SIZE : undefined);
-    const wz = p.z ?? (p.tz !== undefined ? (p.tz + 0.5) * TILE_SIZE : undefined);
-    if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+    const pos = resolveFiniteWorldXZ(p);
+    if (!pos) continue;
+    const [wx, wz] = pos;
 
     const asBuilt: PropInstanceLike = p.state === 'destroyed' ? { ...p, state: undefined } : p;
     const ptSpec = resolveStaticPropPointLight(asBuilt);
@@ -1680,12 +1723,7 @@ export function classifyRoadBend(
 }
 
 export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike | null | undefined): void {
-  const texSize = state.size;
-  const mapTiles = map?.width || map?.size || MAP_SIZE;
-  const worldSize = Math.max(1, mapTiles * TILE_SIZE);
-
-  state.mapTiles = mapTiles;
-  state.worldSize = worldSize;
+  const { texSize, mapTiles, worldSize } = initBakeGridMetrics(state, map);
   state.decalPixels.fill(0);
   state.coverDecals = [];
   state.needsFullDecalUpload = true;
@@ -1694,76 +1732,67 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
 
   const extMap = map as ExtendedRenderMap;
   const pixels = state.decalPixels;
+  const links = extMap.worldGraph?.links;
 
   // 1. Track link ballast/rail tinting (underneath pads & hazard markings)
-  const links = extMap.worldGraph?.links;
-  if (Array.isArray(links)) {
-    for (let i = 0; i < links.length; i++) {
-      const link = links[i];
-      if (!link || link.cls !== 'track' || !Array.isArray(link.path) || link.path.length === 0) continue;
-      for (let p = 0; p < link.path.length; p++) {
-        const pt = link.path[p];
-        if (!pt) continue;
-        const ax = (pt[0] + 0.5) * TILE_SIZE;
-        const az = (pt[1] + 0.5) * TILE_SIZE;
-        const next = link.path[p + 1];
-        if (!next) {
-          stampGroundDecal(
-            pixels,
-            texSize,
-            worldSize,
-            ax,
-            az,
-            0,
-            DECAL_ID.TRACK_BALLAST,
-            DECAL_HUE_ID.TRACK,
-            0,
-            DECAL_STAIN_OVERLAY.NONE,
-            false,
-            true
-          );
-          continue;
-        }
-        const bx = (next[0] + 0.5) * TILE_SIZE;
-        const bz = (next[1] + 0.5) * TILE_SIZE;
-        const yaw = Math.atan2(bx - ax, bz - az);
-        const dist = Math.hypot(bx - ax, bz - az);
-        const steps = Math.max(1, Math.ceil(dist / 3.0));
-        for (let s = 0; s < steps; s++) {
-          const t = s / steps;
-          stampGroundDecal(
-            pixels,
-            texSize,
-            worldSize,
-            ax + (bx - ax) * t,
-            az + (bz - az) * t,
-            0,
-            DECAL_ID.TRACK_BALLAST,
-            DECAL_HUE_ID.TRACK,
-            yaw,
-            DECAL_STAIN_OVERLAY.NONE,
-            false,
-            true
-          );
-        }
+  forEachLinkPathSegments(
+    extMap,
+    (link) => link.cls === 'track',
+    (_link, ax, az, next) => {
+      if (!next) {
+        stampGroundDecal(
+          pixels,
+          texSize,
+          worldSize,
+          ax,
+          az,
+          0,
+          DECAL_ID.TRACK_BALLAST,
+          DECAL_HUE_ID.TRACK,
+          0,
+          DECAL_STAIN_OVERLAY.NONE,
+          false,
+          true
+        );
+        return;
+      }
+      const bx = (next[0] + 0.5) * TILE_SIZE;
+      const bz = (next[1] + 0.5) * TILE_SIZE;
+      const yaw = Math.atan2(bx - ax, bz - az);
+      const dist = Math.hypot(bx - ax, bz - az);
+      const steps = Math.max(1, Math.ceil(dist / 3.0));
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        stampGroundDecal(
+          pixels,
+          texSize,
+          worldSize,
+          ax + (bx - ax) * t,
+          az + (bz - az) * t,
+          0,
+          DECAL_ID.TRACK_BALLAST,
+          DECAL_HUE_ID.TRACK,
+          yaw,
+          DECAL_STAIN_OVERLAY.NONE,
+          false,
+          true
+        );
       }
     }
-  }
+  );
 
   // 2. Acid outfall staining fading outward from seepNodes / seeps
   const seeps = map.seepNodes || map.seeps || [];
   for (let i = 0; i < seeps.length; i++) {
     const s = seeps[i];
-    if (!s) continue;
-    const wx = typeof s.x === 'number' ? s.x : typeof s.tx === 'number' ? (s.tx + 0.5) * TILE_SIZE : undefined;
-    const wz = typeof s.z === 'number' ? s.z : typeof s.tz === 'number' ? (s.tz + 0.5) * TILE_SIZE : undefined;
-    if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+    const pos = s ? resolveFiniteWorldXZ(s) : null;
+    if (!pos) continue;
     stampGroundDecal(
       pixels,
       texSize,
       worldSize,
-      wx,
-      wz,
+      pos[0],
+      pos[1],
       3,
       DECAL_ID.ACID_STAIN,
       DECAL_HUE_ID.ACID,
@@ -1775,89 +1804,83 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
   }
 
   // 3. Scene sites: concrete/asphalt pad wet-reflect hooks, markings & stains
-  const sceneSites = extMap.sceneSites;
-  if (Array.isArray(sceneSites)) {
-    for (let i = 0; i < sceneSites.length; i++) {
-      const site = sceneSites[i];
-      if (!site || !site.kitId) continue;
-      const kit = getSceneKitById(site.kitId);
-      const wx = site.x ?? ((site.tx ?? 0) + 0.5) * TILE_SIZE;
-      const wz = site.z ?? ((site.tz ?? 0) + 0.5) * TILE_SIZE;
-      const yaw = site.yaw ?? 0;
+  forEachSceneSiteKit(extMap, false, (site, kit) => {
+    const wx = site.x ?? ((site.tx ?? 0) + 0.5) * TILE_SIZE;
+    const wz = site.z ?? ((site.tz ?? 0) + 0.5) * TILE_SIZE;
+    const yaw = site.yaw ?? 0;
 
-      const padRadius = kit?.ground?.padRadius ?? 0;
-      // The composer decides which pads are wet (`wetApron`, off when a kit sets wetReflect: false).
-      // This decal bit is the only wet-apron mechanism; the terrain shader turns it into the reflect mask.
-      const hasWetApron = site.wetApron === true;
+    const padRadius = kit?.ground?.padRadius ?? 0;
+    // The composer decides which pads are wet (`wetApron`, off when a kit sets wetReflect: false).
+    // This decal bit is the only wet-apron mechanism; the terrain shader turns it into the reflect mask.
+    const hasWetApron = site.wetApron === true;
 
-      if (hasWetApron) {
-        const apronHalf = Math.max(1.5, (padRadius > 0 ? padRadius + 0.5 : 2.0) * TILE_SIZE);
-        stampWetPadBox(pixels, texSize, worldSize, wx, wz, apronHalf);
-      }
-
-      let stainOverlay: number = DECAL_STAIN_OVERLAY.NONE;
-      const stainKind = kit?.ground?.stain;
-      if (stainKind === 'oil') stainOverlay = DECAL_STAIN_OVERLAY.OIL;
-      else if (stainKind === 'scorch') stainOverlay = DECAL_STAIN_OVERLAY.SCORCH;
-      else if (stainKind === 'acid') stainOverlay = DECAL_STAIN_OVERLAY.ACID;
-      else if (site.state === 'ruined' || site.kitId === 'crashed_ship' || site.kitId === 'convoy_wreckage') {
-        stainOverlay = DECAL_STAIN_OVERLAY.SCORCH;
-      }
-
-      let decalId: number = DECAL_ID.NONE;
-      let hueId: number = DECAL_HUE_ID.DEFAULT;
-      let radiusCode = padRadius >= 2 ? 2 : 1;
-
-      const markings = kit?.ground?.markings ?? 'none';
-      if (markings === 'lanes') {
-        decalId = DECAL_ID.PARKING_BAY;
-        hueId = DECAL_HUE_ID.DEFAULT;
-      } else if (markings === 'helipad') {
-        decalId = DECAL_ID.HELIPAD_H;
-        hueId = DECAL_HUE_ID.AMBER;
-      } else if (markings === 'depot') {
-        decalId = DECAL_ID.DEPOT_BAYS;
-        hueId = DECAL_HUE_ID.AMBER;
-      } else if (markings === 'quarantine') {
-        decalId = DECAL_ID.QUARANTINE_STRIPES;
-        hueId = site.hazardKind ? hazardKindToHueId(site.hazardKind) : DECAL_HUE_ID.HEAT;
-      } else if (markings === 'hazard') {
-        decalId = DECAL_ID.HAZARD_CHEVRON_RING;
-        hueId = site.hazardKind ? hazardKindToHueId(site.hazardKind) : DECAL_HUE_ID.AMBER;
-      } else if (site.hazardKind && site.hazardKind !== 'stealth' && site.hazardKind !== 'choke') {
-        decalId = DECAL_ID.HAZARD_CHEVRON_RING;
-        hueId = hazardKindToHueId(site.hazardKind);
-      }
-
-      if (decalId === DECAL_ID.NONE && stainOverlay !== DECAL_STAIN_OVERLAY.NONE) {
-        decalId =
-          stainOverlay === DECAL_STAIN_OVERLAY.OIL
-            ? DECAL_ID.OIL_STAIN
-            : stainOverlay === DECAL_STAIN_OVERLAY.SCORCH
-              ? DECAL_ID.SCORCH_MARK
-              : DECAL_ID.ACID_STAIN;
-        hueId = stainOverlay === DECAL_STAIN_OVERLAY.ACID ? DECAL_HUE_ID.ACID : DECAL_HUE_ID.DEFAULT;
-        radiusCode = 2;
-      }
-
-      if (decalId !== DECAL_ID.NONE || stainOverlay !== DECAL_STAIN_OVERLAY.NONE) {
-        stampGroundDecal(
-          pixels,
-          texSize,
-          worldSize,
-          wx,
-          wz,
-          radiusCode,
-          decalId,
-          hueId,
-          yaw,
-          stainOverlay,
-          hasWetApron,
-          false
-        );
-      }
+    if (hasWetApron) {
+      const apronHalf = Math.max(1.5, (padRadius > 0 ? padRadius + 0.5 : 2.0) * TILE_SIZE);
+      stampWetPadBox(pixels, texSize, worldSize, wx, wz, apronHalf);
     }
-  }
+
+    let stainOverlay: number = DECAL_STAIN_OVERLAY.NONE;
+    const stainKind = kit?.ground?.stain;
+    if (stainKind === 'oil') stainOverlay = DECAL_STAIN_OVERLAY.OIL;
+    else if (stainKind === 'scorch') stainOverlay = DECAL_STAIN_OVERLAY.SCORCH;
+    else if (stainKind === 'acid') stainOverlay = DECAL_STAIN_OVERLAY.ACID;
+    else if (site.state === 'ruined' || site.kitId === 'crashed_ship' || site.kitId === 'convoy_wreckage') {
+      stainOverlay = DECAL_STAIN_OVERLAY.SCORCH;
+    }
+
+    let decalId: number = DECAL_ID.NONE;
+    let hueId: number = DECAL_HUE_ID.DEFAULT;
+    let radiusCode = padRadius >= 2 ? 2 : 1;
+
+    const markings = kit?.ground?.markings ?? 'none';
+    if (markings === 'lanes') {
+      decalId = DECAL_ID.PARKING_BAY;
+      hueId = DECAL_HUE_ID.DEFAULT;
+    } else if (markings === 'helipad') {
+      decalId = DECAL_ID.HELIPAD_H;
+      hueId = DECAL_HUE_ID.AMBER;
+    } else if (markings === 'depot') {
+      decalId = DECAL_ID.DEPOT_BAYS;
+      hueId = DECAL_HUE_ID.AMBER;
+    } else if (markings === 'quarantine') {
+      decalId = DECAL_ID.QUARANTINE_STRIPES;
+      hueId = site.hazardKind ? hazardKindToHueId(site.hazardKind) : DECAL_HUE_ID.HEAT;
+    } else if (markings === 'hazard') {
+      decalId = DECAL_ID.HAZARD_CHEVRON_RING;
+      hueId = site.hazardKind ? hazardKindToHueId(site.hazardKind) : DECAL_HUE_ID.AMBER;
+    } else if (site.hazardKind && site.hazardKind !== 'stealth' && site.hazardKind !== 'choke') {
+      decalId = DECAL_ID.HAZARD_CHEVRON_RING;
+      hueId = hazardKindToHueId(site.hazardKind);
+    }
+
+    if (decalId === DECAL_ID.NONE && stainOverlay !== DECAL_STAIN_OVERLAY.NONE) {
+      decalId =
+        stainOverlay === DECAL_STAIN_OVERLAY.OIL
+          ? DECAL_ID.OIL_STAIN
+          : stainOverlay === DECAL_STAIN_OVERLAY.SCORCH
+            ? DECAL_ID.SCORCH_MARK
+            : DECAL_ID.ACID_STAIN;
+      hueId = stainOverlay === DECAL_STAIN_OVERLAY.ACID ? DECAL_HUE_ID.ACID : DECAL_HUE_ID.DEFAULT;
+      radiusCode = 2;
+    }
+
+    if (decalId !== DECAL_ID.NONE || stainOverlay !== DECAL_STAIN_OVERLAY.NONE) {
+      stampGroundDecal(
+        pixels,
+        texSize,
+        worldSize,
+        wx,
+        wz,
+        radiusCode,
+        decalId,
+        hueId,
+        yaw,
+        stainOverlay,
+        hasWetApron,
+        false
+      );
+    }
+  });
 
   // 4. Explicit map hazard anchors (always ensure warning chevron rings in exact hazard family hues)
   const stampHazardRing = (
@@ -1871,16 +1894,14 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
     const radCode = chooseDecalRadiusCode(radiusWorld);
     for (let i = 0; i < items.length; i++) {
       const h = items[i];
-      if (!h) continue;
-      const wx = typeof h.x === 'number' ? h.x : typeof h.tx === 'number' ? (h.tx + 0.5) * TILE_SIZE : undefined;
-      const wz = typeof h.z === 'number' ? h.z : typeof h.tz === 'number' ? (h.tz + 0.5) * TILE_SIZE : undefined;
-      if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+      const pos = h ? resolveFiniteWorldXZ(h) : null;
+      if (!pos) continue;
       stampGroundDecal(
         pixels,
         texSize,
         worldSize,
-        wx,
-        wz,
+        pos[0],
+        pos[1],
         radCode,
         DECAL_ID.HAZARD_CHEVRON_RING,
         hueId,
@@ -2176,10 +2197,7 @@ export function syncGroundDecalFogAndRules(
         for (let px = entry.x0; px <= entry.x1; px++) {
           const o = (rowOff + px) * 4;
           const bo = (bRow + (px - entry.x0)) * 4;
-          backup[bo] = pixels[o];
-          backup[bo + 1] = pixels[o + 1];
-          backup[bo + 2] = pixels[o + 2];
-          backup[bo + 3] = pixels[o + 3];
+          copyRgba4(backup, bo, pixels, o);
 
           const texWorldX = (px + 0.5) * invScale;
           const dx = texWorldX - entry.wx;
@@ -2222,12 +2240,7 @@ export function syncGroundDecalFogAndRules(
           const rowOff = pz * texSize;
           const bRow = (pz - entry.z0) * rw;
           for (let px = entry.x0; px <= entry.x1; px++) {
-            const o = (rowOff + px) * 4;
-            const bo = (bRow + (px - entry.x0)) * 4;
-            pixels[o] = backup[bo];
-            pixels[o + 1] = backup[bo + 1];
-            pixels[o + 2] = backup[bo + 2];
-            pixels[o + 3] = backup[bo + 3];
+            copyRgba4(pixels, (rowOff + px) * 4, backup, (bRow + (px - entry.x0)) * 4);
           }
         }
       }
@@ -2392,11 +2405,7 @@ export function bakeGroundHeightField(
   map: RenderMapLike | null | undefined,
   modelLibrary?: ModelLibraryLike | null
 ): void {
-  const texSize = state.size;
-  const mapTiles = map?.width || map?.size || MAP_SIZE;
-  const worldSize = Math.max(1, mapTiles * TILE_SIZE);
-  state.mapTiles = mapTiles;
-  state.worldSize = worldSize;
+  const { texSize, mapTiles, worldSize } = initBakeGridMetrics(state, map);
   state.lastBuildingSig = -1;
   state.rememberedBuildings.clear();
   state.needsHeightUpload = true;
@@ -2424,9 +2433,9 @@ export function bakeGroundHeightField(
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
     if (!p || p.state === 'destroyed' || LOW_GROUND_CLUTTER_PROPS.has(p.type)) continue;
-    const wx = p.x ?? (p.tx !== undefined ? (p.tx + 0.5) * TILE_SIZE : undefined);
-    const wz = p.z ?? (p.tz !== undefined ? (p.tz + 0.5) * TILE_SIZE : undefined);
-    if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+    const pos = resolveFiniteWorldXZ(p);
+    if (!pos) continue;
+    const [wx, wz] = pos;
 
     const pScale = p.scale ?? 1.0;
     const bounds = modelLibrary?.props?.[p.type]?.bounds;

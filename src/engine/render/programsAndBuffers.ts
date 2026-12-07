@@ -5,6 +5,8 @@
 
 import type { BuildingState, FactionDef, SimulationLike, TeamState, UnitState } from '../../game/types.js';
 import type { GroundLayersState } from './groundLayers.js';
+import type { SharedPartBatch } from './partBatchPool.js';
+import type { FxQuadFn, FxQuadRawFn, FxVertexArgs } from './subRendererCommon.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
 import { DISTRICT_STYLE_NEONS, PALETTE } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
@@ -20,6 +22,33 @@ import {
   createFramebuffer,
   type CpuMeshInput,
 } from '../gl.js';
+
+export function computeVertexBounds(
+  verts: ArrayLike<number>,
+  stride = 14,
+  ox = 0,
+  oy = 0,
+  oz = 0
+): { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number } | null {
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity;
+  let maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
+  for (let i = 0; i < verts.length; i += stride) {
+    const x = verts[i] + ox;
+    const y = verts[i + 1] + oy;
+    const z = verts[i + 2] + oz;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  return Number.isFinite(minX) ? { minX, minY, minZ, maxX, maxY, maxZ } : null;
+}
 import {
   SHADOW_DEPTH_VS,
   SHADOW_DEPTH_FS,
@@ -315,23 +344,157 @@ export interface InstancedBatchPart {
   vao: WebGLVertexArrayObject;
 }
 
-export interface EntityPartBatch {
-  part: ModelPartLike;
-  gbufVao: WebGLVertexArrayObject | null;
-  gbufVbo: WebGLBuffer | null;
-  gbufData: Float32Array | null;
-  gbufCap: number;
-  gbufCount: number;
-  shadowVao: WebGLVertexArrayObject | null;
-  shadowVbo: WebGLBuffer | null;
-  shadowData: Float32Array | null;
-  shadowCap: number;
-  shadowCount: number;
-  outlineVao: WebGLVertexArrayObject | null;
-  outlineVbo: WebGLBuffer | null;
-  outlineData: Float32Array | null;
-  outlineCap: number;
-  outlineCount: number;
+export type EntityPartBatch = SharedPartBatch<ModelPartLike>;
+
+export interface OrbitalRocketStageLike {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  throttle: number;
+  flameKind: string;
+  caught: boolean;
+  crashed: boolean;
+  visible: boolean;
+}
+
+export interface OrbitalLaunchingRocketLike {
+  id?: number;
+  team?: number;
+  buildingId?: number;
+  x: number;
+  y: number;
+  z: number;
+  padX?: number;
+  padY?: number;
+  padZ?: number;
+  dirX?: number;
+  dirZ?: number;
+  vy?: number;
+  age?: number;
+  duration?: number;
+  phase?: string;
+  satsDeployed?: boolean;
+  padDestroyed?: boolean;
+  booster?: OrbitalRocketStageLike;
+  ship?: OrbitalRocketStageLike;
+}
+
+export interface OrbitalBurnupSatLike {
+  id?: number;
+  team?: number;
+  x: number;
+  y: number;
+  z: number;
+  vx?: number;
+  vy?: number;
+  vz?: number;
+  age?: number;
+  duration?: number;
+}
+
+export interface OrbitalSatLike {
+  team?: number;
+  active?: boolean;
+  x: number;
+  z: number;
+  radiusTiles?: number;
+  startX?: number;
+  startZ?: number;
+  endX?: number;
+  endZ?: number;
+  progress?: number;
+  passesRemaining?: number;
+  maxPasses?: number;
+  satCount?: number;
+  launchingRockets?: OrbitalLaunchingRocketLike[];
+  burnupSats?: OrbitalBurnupSatLike[];
+}
+
+export type EmitPooledParticleFn = (
+  kind: string,
+  x: number,
+  y: number,
+  z: number,
+  vx: number,
+  vy: number,
+  vz: number,
+  size: number,
+  endSize: number,
+  maxLife: number,
+  gravity: number,
+  drag: number,
+  bounce: number,
+  rot: number,
+  vrot: number,
+  r: number,
+  g: number,
+  b: number,
+  emissive: number,
+  alpha: number,
+  fxMode: number
+) => void;
+
+export type TaperedBeamFn = (
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  widthA: number,
+  widthB: number,
+  camera: CameraLike,
+  col: RgbTuple,
+  emissive: number,
+  alpha: number,
+  mode: number,
+  skipDepth?: number,
+  phaseSeed?: number
+) => void;
+
+export interface RendererSharedCrystalFields {
+  rtgi: PingPongTargets | null;
+  crystalInstData: Float32Array;
+  crystalInstCount: number;
+  _viridianMesh: ModelPartLike | UploadedMeshLike | null;
+  _voltaicMesh: ModelPartLike | UploadedMeshLike | null;
+  viridianInstCount: number;
+  voltaicInstCount: number;
+  _crystalInstVbo: WebGLBuffer | null;
+  _voltaicInstData: Float32Array;
+  _voltaicInstVbo: WebGLBuffer | null;
+  _crystalVaos: Map<ModelPartLike | UploadedMeshLike, WebGLVertexArrayObject>;
+}
+
+export interface RendererSharedMatrixFields {
+  _modelMat: Float32Array;
+  _localPartMat: Float32Array;
+  _worldPartMat: Float32Array;
+  _tmpMatA: Float32Array;
+  _tmpMatB: Float32Array;
+  _tmpMatC: Float32Array;
+  _normalMat: Float32Array;
+  _lightView: Float32Array;
+  _lightProj: Float32Array;
+  _lightViewProj: Float32Array;
+  _lightEye: Float32Array;
+  _lightTarget: Float32Array;
+  _lightUp: Float32Array;
+}
+
+export interface RendererSharedIconFields {
+  _ruinSmokeAccum: number;
+  _iconCache: Record<string, Record<string, string>>;
+  _iconFbo: WebGLFramebuffer | null;
+  _iconColorTex: WebGLTexture | null;
+  _iconDepthRb: WebGLRenderbuffer | null;
+  _iconProgram: ProgramLike | null;
+  _iconCanvas: HTMLCanvasElement | null;
+  _iconPixels: Uint8Array | null;
+  _stats: RenderStats;
 }
 
 export interface PropBatch {
@@ -882,150 +1045,8 @@ export interface RenderSimulationLike {
     life?: number;
     team?: number;
   }>;
-  orbitalSat?: {
-    team?: number;
-    active?: boolean;
-    x: number;
-    z: number;
-    radiusTiles?: number;
-    startX?: number;
-    startZ?: number;
-    endX?: number;
-    endZ?: number;
-    progress?: number;
-    passesRemaining?: number;
-    maxPasses?: number;
-    satCount?: number;
-    launchingRockets?: Array<{
-      id?: number;
-      team?: number;
-      buildingId?: number;
-      x: number;
-      y: number;
-      z: number;
-      padX?: number;
-      padY?: number;
-      padZ?: number;
-      dirX?: number;
-      dirZ?: number;
-      vy?: number;
-      age?: number;
-      duration?: number;
-      phase?: string;
-      satsDeployed?: boolean;
-      padDestroyed?: boolean;
-      booster?: {
-        x: number;
-        y: number;
-        z: number;
-        yaw: number;
-        pitch: number;
-        roll: number;
-        throttle: number;
-        flameKind: string;
-        caught: boolean;
-        crashed: boolean;
-        visible: boolean;
-      };
-      ship?: {
-        x: number;
-        y: number;
-        z: number;
-        yaw: number;
-        pitch: number;
-        roll: number;
-        throttle: number;
-        flameKind: string;
-        caught: boolean;
-        crashed: boolean;
-        visible: boolean;
-      };
-    }>;
-    burnupSats?: Array<{
-      id?: number;
-      team?: number;
-      x: number;
-      y: number;
-      z: number;
-      vx?: number;
-      vy?: number;
-      vz?: number;
-      age?: number;
-      duration?: number;
-    }>;
-  } | null;
-  orbitalSats?: Array<{
-    team?: number;
-    active?: boolean;
-    x: number;
-    z: number;
-    radiusTiles?: number;
-    startX?: number;
-    startZ?: number;
-    endX?: number;
-    endZ?: number;
-    progress?: number;
-    passesRemaining?: number;
-    maxPasses?: number;
-    satCount?: number;
-    launchingRockets?: Array<{
-      id?: number;
-      team?: number;
-      buildingId?: number;
-      x: number;
-      y: number;
-      z: number;
-      padX?: number;
-      padY?: number;
-      padZ?: number;
-      dirX?: number;
-      dirZ?: number;
-      vy?: number;
-      age?: number;
-      duration?: number;
-      phase?: string;
-      satsDeployed?: boolean;
-      padDestroyed?: boolean;
-      booster?: {
-        x: number;
-        y: number;
-        z: number;
-        yaw: number;
-        pitch: number;
-        roll: number;
-        throttle: number;
-        flameKind: string;
-        caught: boolean;
-        crashed: boolean;
-        visible: boolean;
-      };
-      ship?: {
-        x: number;
-        y: number;
-        z: number;
-        yaw: number;
-        pitch: number;
-        roll: number;
-        throttle: number;
-        flameKind: string;
-        caught: boolean;
-        crashed: boolean;
-        visible: boolean;
-      };
-    }>;
-    burnupSats?: Array<{
-      id?: number;
-      team?: number;
-      x: number;
-      y: number;
-      z: number;
-      vx?: number;
-      vy?: number;
-      vz?: number;
-      age?: number;
-      duration?: number;
-    }>;
-  }>;
+  orbitalSat?: OrbitalSatLike | null;
+  orbitalSats?: OrbitalSatLike[];
   dayNight?: { enabled?: boolean; timeOfDay?: number } | null;
   weather?: {
     enabled?: boolean;
@@ -1134,7 +1155,8 @@ export interface Wave2RendererLike {
   ) => void;
 }
 
-export interface RendererContext {
+export interface RendererContext
+  extends RendererSharedCrystalFields, RendererSharedMatrixFields, RendererSharedIconFields {
   canvas?: HTMLCanvasElement;
   gl: GLContextLike;
   width: number;
@@ -1205,17 +1227,6 @@ export interface RendererContext {
   shadowFbo: WebGLFramebuffer | null;
   gbuffer: GBufferTargets | null;
   bloom: PingPongTargets | null;
-  rtgi: PingPongTargets | null;
-  crystalInstData: Float32Array;
-  crystalInstCount: number;
-  _viridianMesh: ModelPartLike | UploadedMeshLike | null;
-  _voltaicMesh: ModelPartLike | UploadedMeshLike | null;
-  viridianInstCount: number;
-  voltaicInstCount: number;
-  _crystalInstVbo: WebGLBuffer | null;
-  _voltaicInstData: Float32Array;
-  _voltaicInstVbo: WebGLBuffer | null;
-  _crystalVaos: Map<ModelPartLike | UploadedMeshLike, WebGLVertexArrayObject>;
   sunDir: Float32Array;
   sunColor: Float32Array;
   skyAmbient: Float32Array;
@@ -1224,19 +1235,6 @@ export interface RendererContext {
   fogExploredTint: Float32Array;
   hazeColor: Float32Array;
   _envUniforms: EnvUniforms;
-  _modelMat: Float32Array;
-  _localPartMat: Float32Array;
-  _worldPartMat: Float32Array;
-  _tmpMatA: Float32Array;
-  _tmpMatB: Float32Array;
-  _tmpMatC: Float32Array;
-  _normalMat: Float32Array;
-  _lightView: Float32Array;
-  _lightProj: Float32Array;
-  _lightViewProj: Float32Array;
-  _lightEye: Float32Array;
-  _lightTarget: Float32Array;
-  _lightUp: Float32Array;
   _shadowDirty?: boolean;
   _lastShadowTargetX?: number;
   _lastShadowTargetZ?: number;
@@ -1266,15 +1264,6 @@ export interface RendererContext {
   _particleCursor: number;
   _particleRng: number;
   _seenFxIds: Set<string | number>;
-  _ruinSmokeAccum: number;
-  _iconCache: Record<string, Record<string, string>>;
-  _iconFbo: WebGLFramebuffer | null;
-  _iconColorTex: WebGLTexture | null;
-  _iconDepthRb: WebGLRenderbuffer | null;
-  _iconProgram: ProgramLike | null;
-  _iconCanvas: HTMLCanvasElement | null;
-  _iconPixels: Uint8Array | null;
-  _stats: RenderStats;
   expansionRenderer?: ExpansionRendererLike | null;
   wave2Renderer?: Wave2RendererLike | null;
 
@@ -1379,86 +1368,15 @@ export interface RendererContext {
   _randP: () => number;
   _randRange: (min: number, max: number) => number;
   _pushParticle: (p: PooledParticle) => void;
-  _emitPooledParticle: (
-    kind: string,
-    x: number,
-    y: number,
-    z: number,
-    vx: number,
-    vy: number,
-    vz: number,
-    size: number,
-    endSize: number,
-    maxLife: number,
-    gravity: number,
-    drag: number,
-    bounce: number,
-    rot: number,
-    vrot: number,
-    r: number,
-    g: number,
-    b: number,
-    emissive: number,
-    alpha: number,
-    fxMode: number
-  ) => void;
+  _emitPooledParticle: EmitPooledParticleFn;
   _spawnBlastParticles: (fx: BlastEffectLike, profile: string) => void;
   _renderPooledParticles: (sim: RenderSimulationLike | null | undefined, camera: CameraLike) => void;
   _drawWeatherParticles: (sim: RenderSimulationLike | null | undefined, camera: CameraLike, time: number) => void;
   _getFactionFxPalette: (faction?: string) => { primary: RgbTuple; core: RgbTuple; trail: RgbTuple };
   _ensureFxCapacity: (extraVerts: number, extraIndices: number) => void;
-  _pushFxVert: (
-    x: number,
-    y: number,
-    z: number,
-    u: number,
-    v: number,
-    r: number,
-    g: number,
-    b: number,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth?: number,
-    paramY?: number,
-    paramZ?: number
-  ) => number;
-  _pushFxQuad: (
-    p0: readonly [number, number, number] | number[],
-    p1: readonly [number, number, number] | number[],
-    p2: readonly [number, number, number] | number[],
-    p3: readonly [number, number, number] | number[],
-    col: RgbTuple,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth?: number,
-    paramY?: number,
-    paramZ?: number
-  ) => void;
-  _pushFxQuadRaw: (
-    x0: number,
-    y0: number,
-    z0: number,
-    x1: number,
-    y1: number,
-    z1: number,
-    x2: number,
-    y2: number,
-    z2: number,
-    x3: number,
-    y3: number,
-    z3: number,
-    r: number,
-    g: number,
-    b: number,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth?: number,
-    paramY?: number,
-    paramZ?: number
-  ) => void;
+  _pushFxVert: (...args: FxVertexArgs) => number;
+  _pushFxQuad: FxQuadFn;
+  _pushFxQuadRaw: FxQuadRawFn;
   _pushRadarDisc: (
     cx: number,
     cy: number,
@@ -1491,23 +1409,7 @@ export interface RendererContext {
     alpha: number,
     skipDepth?: number
   ) => void;
-  _pushTaperedBeam: (
-    ax: number,
-    ay: number,
-    az: number,
-    bx: number,
-    by: number,
-    bz: number,
-    widthA: number,
-    widthB: number,
-    camera: CameraLike,
-    col: RgbTuple,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth?: number,
-    phaseSeed?: number
-  ) => void;
+  _pushTaperedBeam: TaperedBeamFn;
   _pushOrbitalContactPings: (
     sim: RenderSimulationLike | null | undefined,
     cx: number,
@@ -1882,6 +1784,36 @@ export function resolvePropCityGlow(prop: PropInstanceLike | null | undefined): 
   return { r, g, b, weight };
 }
 
+function createHalfResHdrPingPongTargets(ctx: RendererContext, clampToEdge: boolean): PingPongTargets {
+  const gl = ctx.gl;
+  const w = Math.max(1, ctx.gbuffer?.width ?? ctx.width ?? 1);
+  const h = Math.max(1, ctx.gbuffer?.height ?? ctx.height ?? 1);
+  const useHdrFloat = Boolean(
+    ctx.gbuffer?.floatHdr ??
+    (ctx.graphics?.quality !== 'low' && ctx.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear)
+  );
+  const bw = Math.max(1, Math.floor(w / 2));
+  const bh = Math.max(1, Math.floor(h / 2));
+  const useR11f = Boolean(useHdrFloat && typeof gl.R11F_G11F_B10F === 'number' && typeof gl.RGB === 'number');
+  const intFmt = useR11f ? gl.R11F_G11F_B10F : useHdrFloat ? gl.RGBA16F : gl.RGBA8;
+  const fmt = useR11f ? gl.RGB : gl.RGBA;
+  const type = useR11f
+    ? typeof gl.UNSIGNED_INT_10F_11F_11F_REV === 'number'
+      ? gl.UNSIGNED_INT_10F_11F_11F_REV
+      : gl.HALF_FLOAT
+    : useHdrFloat
+      ? gl.HALF_FLOAT
+      : gl.UNSIGNED_BYTE;
+  const texOpts = clampToEdge
+    ? { minFilter: gl.LINEAR, magFilter: gl.LINEAR, wrapS: gl.CLAMP_TO_EDGE, wrapT: gl.CLAMP_TO_EDGE }
+    : { minFilter: gl.LINEAR, magFilter: gl.LINEAR };
+  const texA = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, texOpts);
+  const texB = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, texOpts);
+  const fboA = createFramebuffer(gl, { colorAttachments: [texA] });
+  const fboB = createFramebuffer(gl, { colorAttachments: [texB] });
+  return { fboA, fboB, texA, texB, width: bw, height: bh };
+}
+
 export const programsAndBuffersMethods = {
   /**
    * Register/upload modelLibrary meshes (accepts either pre-uploaded VAOs or raw vertex/index arrays).
@@ -1922,16 +1854,14 @@ export const programsAndBuffersMethods = {
         }
         const verts = p.vertices || p.mesh?.vertices;
         if (!verts || verts.length < VERTEX_STRIDE_FLOATS) continue;
-        for (let i = 0; i < verts.length; i += VERTEX_STRIDE_FLOATS) {
-          const x = verts[i] + ox;
-          const y = verts[i + 1] + oy;
-          const z = verts[i + 2] + oz;
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-          if (z < minZ) minZ = z;
-          if (z > maxZ) maxZ = z;
+        const vb = computeVertexBounds(verts, VERTEX_STRIDE_FLOATS, ox, oy, oz);
+        if (vb) {
+          if (vb.minX < minX) minX = vb.minX;
+          if (vb.maxX > maxX) maxX = vb.maxX;
+          if (vb.minY < minY) minY = vb.minY;
+          if (vb.maxY > maxY) maxY = vb.maxY;
+          if (vb.minZ < minZ) minZ = vb.minZ;
+          if (vb.maxZ > maxZ) maxZ = vb.maxZ;
         }
       }
       if (!Number.isFinite(minX)) return null;
@@ -2173,75 +2103,13 @@ export const programsAndBuffersMethods = {
 
   _ensureBloomTargets(this: RendererContext): PingPongTargets | null {
     if (this.bloom) return this.bloom;
-    const gl = this.gl;
-    const w = Math.max(1, this.gbuffer?.width ?? this.width ?? 1);
-    const h = Math.max(1, this.gbuffer?.height ?? this.height ?? 1);
-    const useHdrFloat = Boolean(
-      this.gbuffer?.floatHdr ??
-      (this.graphics?.quality !== 'low' && this.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear)
-    );
-    const bw = Math.max(1, Math.floor(w / 2));
-    const bh = Math.max(1, Math.floor(h / 2));
-    const useR11f = Boolean(useHdrFloat && typeof gl.R11F_G11F_B10F === 'number' && typeof gl.RGB === 'number');
-    const intFmt = useR11f ? gl.R11F_G11F_B10F : useHdrFloat ? gl.RGBA16F : gl.RGBA8;
-    const fmt = useR11f ? gl.RGB : gl.RGBA;
-    const type = useR11f
-      ? typeof gl.UNSIGNED_INT_10F_11F_11F_REV === 'number'
-        ? gl.UNSIGNED_INT_10F_11F_11F_REV
-        : gl.HALF_FLOAT
-      : useHdrFloat
-        ? gl.HALF_FLOAT
-        : gl.UNSIGNED_BYTE;
-    const texA = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, {
-      minFilter: gl.LINEAR,
-      magFilter: gl.LINEAR,
-    });
-    const texB = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, {
-      minFilter: gl.LINEAR,
-      magFilter: gl.LINEAR,
-    });
-    const fboA = createFramebuffer(gl, { colorAttachments: [texA] });
-    const fboB = createFramebuffer(gl, { colorAttachments: [texB] });
-    this.bloom = { fboA, fboB, texA, texB, width: bw, height: bh };
+    this.bloom = createHalfResHdrPingPongTargets(this, false);
     return this.bloom;
   },
 
   _ensureRtgiTargets(this: RendererContext): PingPongTargets | null {
     if (this.rtgi) return this.rtgi;
-    const gl = this.gl;
-    const w = Math.max(1, this.gbuffer?.width ?? this.width ?? 1);
-    const h = Math.max(1, this.gbuffer?.height ?? this.height ?? 1);
-    const useHdrFloat = Boolean(
-      this.gbuffer?.floatHdr ??
-      (this.graphics?.quality !== 'low' && this.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear)
-    );
-    const bw = Math.max(1, Math.floor(w / 2));
-    const bh = Math.max(1, Math.floor(h / 2));
-    const useR11f = Boolean(useHdrFloat && typeof gl.R11F_G11F_B10F === 'number' && typeof gl.RGB === 'number');
-    const intFmt = useR11f ? gl.R11F_G11F_B10F : useHdrFloat ? gl.RGBA16F : gl.RGBA8;
-    const fmt = useR11f ? gl.RGB : gl.RGBA;
-    const type = useR11f
-      ? typeof gl.UNSIGNED_INT_10F_11F_11F_REV === 'number'
-        ? gl.UNSIGNED_INT_10F_11F_11F_REV
-        : gl.HALF_FLOAT
-      : useHdrFloat
-        ? gl.HALF_FLOAT
-        : gl.UNSIGNED_BYTE;
-    const rtTexA = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, {
-      minFilter: gl.LINEAR,
-      magFilter: gl.LINEAR,
-      wrapS: gl.CLAMP_TO_EDGE,
-      wrapT: gl.CLAMP_TO_EDGE,
-    });
-    const rtTexB = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, {
-      minFilter: gl.LINEAR,
-      magFilter: gl.LINEAR,
-      wrapS: gl.CLAMP_TO_EDGE,
-      wrapT: gl.CLAMP_TO_EDGE,
-    });
-    const rtFboA = createFramebuffer(gl, { colorAttachments: [rtTexA] });
-    const rtFboB = createFramebuffer(gl, { colorAttachments: [rtTexB] });
-    this.rtgi = { fboA: rtFboA, fboB: rtFboB, texA: rtTexA, texB: rtTexB, width: bw, height: bh };
+    this.rtgi = createHalfResHdrPingPongTargets(this, true);
     return this.rtgi;
   },
 

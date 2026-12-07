@@ -18,6 +18,8 @@ import {
   type VisibilityUnitLike,
 } from '../../game/visibilityHelpers.js';
 import { SearchlightController, type SearchlightPropLike, type SearchlightUnitLike } from './searchlights.js';
+import { forEachRenderablePartMat } from './entityPass.js';
+import { drawInstancedPartList, drawSinglePartMesh } from './partBatchPool.js';
 import {
   SHADOW_RES,
   MAX_POINT_LIGHTS,
@@ -50,6 +52,41 @@ interface PointLightCandidate {
   b: number;
   int: number;
   d2: number;
+}
+
+function pushPooledLightSlot<
+  T extends { x: number; y: number; z: number; r: number; g: number; b: number; rad: number; d2: number },
+>(
+  list: T[],
+  pool: T[],
+  init: () => T,
+  x: number,
+  y: number,
+  z: number,
+  r: number,
+  g: number,
+  b: number,
+  rad: number,
+  d2: number,
+  updateExtra: (slot: T) => void
+): void {
+  const idx = list.length;
+  let slot = pool[idx];
+  if (!slot) {
+    slot = init();
+    pool[idx] = slot;
+  } else {
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
+    slot.r = r;
+    slot.g = g;
+    slot.b = b;
+    slot.rad = rad;
+    slot.d2 = d2;
+    updateExtra(slot);
+  }
+  list[idx] = slot;
 }
 
 export interface CityLightSpec {
@@ -156,6 +193,22 @@ interface HeroLightSiteLike extends SceneSiteFrameLike {
  * scene sites and the kit definitions. Abandoned sites have none. These lights are not stored in
  * `map.ambientEmitters`, which holds emitters only.
  */
+export function resolveSceneSiteAnchor(site: {
+  x?: number;
+  z?: number;
+  tx?: number;
+  tz?: number;
+  state?: string;
+  yaw?: number;
+  rule?: unknown;
+}): SceneSiteFrame & { siteX: number; siteZ: number; stateScale: number } {
+  const siteX = site.x ?? ((site.tx ?? 0) + 0.5) * TILE_SIZE;
+  const siteZ = site.z ?? ((site.tz ?? 0) + 0.5) * TILE_SIZE;
+  const { fx, fz, rx, rz } = resolveSceneSiteFrame(site);
+  const stateScale = site.state === 'ruined' ? 0.35 : 1.0;
+  return { siteX, siteZ, stateScale, fx, fz, rx, rz };
+}
+
 export function collectSceneKitHeroLights(
   sites: ReadonlyArray<HeroLightSiteLike | null | undefined> | null | undefined,
   getKit: (kitId: string) => SceneKitLightSource | null | undefined
@@ -167,10 +220,7 @@ export function collectSceneKitHeroLights(
     if (!site || !site.kitId || site.state === 'abandoned') continue;
     const kit = getKit(site.kitId);
     if (!kit || !Array.isArray(kit.lights)) continue;
-    const siteX = site.x ?? ((site.tx ?? 0) + 0.5) * TILE_SIZE;
-    const siteZ = site.z ?? ((site.tz ?? 0) + 0.5) * TILE_SIZE;
-    const { fx, fz, rx, rz } = resolveSceneSiteFrame(site);
-    const stateScale = site.state === 'ruined' ? 0.35 : 1.0;
+    const { siteX, siteZ, stateScale, fx, fz, rx, rz } = resolveSceneSiteAnchor(site);
     const propId = Array.isArray(site.propIds) && site.propIds.length > 0 ? site.propIds[0] : undefined;
     let added = 0;
     for (let li = 0; li < kit.lights.length && added < 2; li++) {
@@ -627,23 +677,22 @@ export const lightingMethods = {
       int: number,
       d2: number
     ): void => {
-      const idx = bldgLights.length;
-      let slot = bldgPool[idx];
-      if (!slot) {
-        slot = { x, y, z, r, g, b, rad, int, d2 };
-        bldgPool[idx] = slot;
-      } else {
-        slot.x = x;
-        slot.y = y;
-        slot.z = z;
-        slot.r = r;
-        slot.g = g;
-        slot.b = b;
-        slot.rad = rad;
-        slot.int = int;
-        slot.d2 = d2;
-      }
-      bldgLights[idx] = slot;
+      pushPooledLightSlot(
+        bldgLights,
+        bldgPool,
+        () => ({ x, y, z, r, g, b, rad, int, d2 }),
+        x,
+        y,
+        z,
+        r,
+        g,
+        b,
+        rad,
+        d2,
+        (slot) => {
+          slot.int = int;
+        }
+      );
     };
     const simTime = typeof sim?.time === 'number' ? sim.time : (sim?.tick ?? 0) * 0.05;
     const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
@@ -821,24 +870,23 @@ export const lightingMethods = {
       d2: number,
       priority: number
     ): void => {
-      const idx = cityPropLights.length;
-      let slot = cityPool[idx];
-      if (!slot) {
-        slot = { x, y, z, r, g, b, rad, intensity, d2, priority };
-        cityPool[idx] = slot;
-      } else {
-        slot.x = x;
-        slot.y = y;
-        slot.z = z;
-        slot.r = r;
-        slot.g = g;
-        slot.b = b;
-        slot.rad = rad;
-        slot.intensity = intensity;
-        slot.d2 = d2;
-        slot.priority = priority;
-      }
-      cityPropLights[idx] = slot;
+      pushPooledLightSlot(
+        cityPropLights,
+        cityPool,
+        () => ({ x, y, z, r, g, b, rad, intensity, d2, priority }),
+        x,
+        y,
+        z,
+        r,
+        g,
+        b,
+        rad,
+        d2,
+        (slot) => {
+          slot.intensity = intensity;
+          slot.priority = priority;
+        }
+      );
     };
 
     const activeMap = sim?.map || this.map;
@@ -887,47 +935,31 @@ export const lightingMethods = {
 
     const tunnels = activeMap?.tunnels;
     if (Array.isArray(tunnels)) {
+      const pushTunnelPortal = (tx: number | undefined, tz: number | undefined): void => {
+        if (typeof tx !== 'number' || typeof tz !== 'number') return;
+        const ex = (tx + 0.5) * TILE_SIZE;
+        const ez = (tz + 0.5) * TILE_SIZE;
+        const d2 = (ex - cx) * (ex - cx) + (ez - cz) * (ez - cz);
+        if (d2 <= 48 * 48 && this._isWorldVisible(sim, ex, ez)) {
+          pushCityLight(
+            ex,
+            this.sampleTerrainHeight(ex, ez) + 2.4,
+            ez,
+            1.0,
+            0.6,
+            0.2,
+            10.5,
+            0.76,
+            d2,
+            SCENERY_LIGHT_PRIORITY.SCENERY
+          );
+        }
+      };
       for (let i = 0; i < tunnels.length; i++) {
         const tun = tunnels[i];
         if (!tun) continue;
-        if (typeof tun.ax === 'number' && typeof tun.az === 'number') {
-          const ex = (tun.ax + 0.5) * TILE_SIZE;
-          const ez = (tun.az + 0.5) * TILE_SIZE;
-          const d2 = (ex - cx) * (ex - cx) + (ez - cz) * (ez - cz);
-          if (d2 <= 48 * 48 && this._isWorldVisible(sim, ex, ez)) {
-            pushCityLight(
-              ex,
-              this.sampleTerrainHeight(ex, ez) + 2.4,
-              ez,
-              1.0,
-              0.6,
-              0.2,
-              10.5,
-              0.76,
-              d2,
-              SCENERY_LIGHT_PRIORITY.SCENERY
-            );
-          }
-        }
-        if (typeof tun.bx === 'number' && typeof tun.bz === 'number') {
-          const ex = (tun.bx + 0.5) * TILE_SIZE;
-          const ez = (tun.bz + 0.5) * TILE_SIZE;
-          const d2 = (ex - cx) * (ex - cx) + (ez - cz) * (ez - cz);
-          if (d2 <= 48 * 48 && this._isWorldVisible(sim, ex, ez)) {
-            pushCityLight(
-              ex,
-              this.sampleTerrainHeight(ex, ez) + 2.4,
-              ez,
-              1.0,
-              0.6,
-              0.2,
-              10.5,
-              0.76,
-              d2,
-              SCENERY_LIGHT_PRIORITY.SCENERY
-            );
-          }
-        }
+        pushTunnelPortal(tun.ax, tun.az);
+        pushTunnelPortal(tun.bx, tun.bz);
       }
     }
 
@@ -1448,19 +1480,10 @@ export const lightingMethods = {
       for (let i = 0; i < drawList.length; i++) {
         const item = drawList[i];
         if (!item.inShadow) continue;
-        this._ensurePartMats?.(item, time, sim);
-        const parts = item.model.parts;
-        const partMats = item._partMats;
-        for (let p = 0; p < parts.length; p++) {
-          const part = parts[p];
-          const worldMat = partMats ? partMats[p] : null;
-          if (!worldMat) continue;
+        forEachRenderablePartMat(this, item, time, sim, (part, worldMat) => {
           gl.uniformMatrix4fv(prog._uniforms.uModel, false, worldMat);
-          gl.bindVertexArray(part.vao);
-          gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
-          this._stats.drawCalls++;
-          this._stats.triangles += part.indexCount / 3;
-        }
+          drawSinglePartMesh(gl, part, this._stats);
+        });
       }
     }
 
@@ -1491,13 +1514,7 @@ export const lightingMethods = {
         if (iProg._uniforms.uPropHeightScale) {
           gl.uniform1f(iProg._uniforms.uPropHeightScale, batch.heightScale ?? 1.0);
         }
-        for (let p = 0; p < batch.parts.length; p++) {
-          const part = batch.parts[p];
-          gl.bindVertexArray(part.vao);
-          gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, drawCount);
-          this._stats.drawCalls++;
-          this._stats.triangles += (part.mesh.indexCount / 3) * drawCount;
-        }
+        drawInstancedPartList(gl, batch.parts, drawCount, this._stats);
       }
 
       if (allowExtraShadows) {
@@ -1505,13 +1522,7 @@ export const lightingMethods = {
         for (const key of ['hoverCar', 'groundCar'] as const) {
           const batch = this._ambientBatches[key];
           if (!batch || !batch.castShadow || batch.count <= 0) continue;
-          for (let p = 0; p < batch.parts.length; p++) {
-            const part = batch.parts[p];
-            gl.bindVertexArray(part.vao);
-            gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, batch.count);
-            this._stats.drawCalls++;
-            this._stats.triangles += (part.mesh.indexCount / 3) * batch.count;
-          }
+          drawInstancedPartList(gl, batch.parts, batch.count, this._stats);
         }
       }
     }

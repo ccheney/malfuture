@@ -3,13 +3,113 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp } from '../../engine/math.js';
-import { BUILDINGS, TECH_LANDMARKS, UNITS, splitGauntletLoadout } from '../config.js';
+import { BUILDINGS, UNITS, splitGauntletLoadout } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
+import { getLandmarkRadarRadiusTiles } from '../worldSystemHelpers.js';
 import type { SimBuildingState, SimFog, Simulation } from '../simulation.js';
 import { syncFogMemory } from '../fogMemory.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer, isIonStormActive } from '../visibilityHelpers.js';
-import { PROP_HASH_CELL, propBucketKey } from './propsAndCraters.js';
+import { PROP_HASH_CELL } from './propsAndCraters.js';
 import { getStarshieldPositions } from './buildingsAndPowers.js';
+import { forEachIntactPropInCellRange } from './simHelpers.js';
+
+function collectSiegeRoleTeams(sim: Simulation): { defenderTeams: number[]; attackerTeams: number[] } {
+  const defenderTeams: number[] = [];
+  const attackerTeams: number[] = [];
+  for (let t = 0; t < sim.teams.length; t++) {
+    const ts = sim.teams[t];
+    if (!ts || ts.isWaveDirector) continue;
+    if (ts.siegeRole === 'defender') defenderTeams.push(t);
+    else attackerTeams.push(t);
+  }
+  return { defenderTeams, attackerTeams };
+}
+
+function revealSharedTeamVision(sim: Simulation, fog: SimFog, teamId: number, fallbackSingleSat: boolean): void {
+  if (sim.orbitalSats && sim.orbitalSats.length > 0) {
+    for (let t = 0; t < sim.orbitalSats.length; t++) {
+      const sat = sim.orbitalSats[t];
+      if (!sat || !sat.active || !sim.isAllyTeam(teamId, t)) continue;
+      const satR = sim.teams[t]?.research?.has('upg_sat_optics') ? 26 : Math.round((sat.radiusTiles || 22) * 0.85);
+      const nodes = getStarshieldPositions(sat);
+      for (let k = 0; k < nodes.length; k++) {
+        fog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
+      }
+    }
+  } else if (fallbackSingleSat && sim.orbitalSat?.active) {
+    const satR = sim.teams[teamId]?.research?.has('upg_sat_optics')
+      ? 26
+      : Math.round((sim.orbitalSat.radiusTiles || 22) * 0.85);
+    const nodes = getStarshieldPositions(sim.orbitalSat);
+    for (let k = 0; k < nodes.length; k++) {
+      fog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
+    }
+  }
+
+  const stormActive = isIonStormActive(sim);
+  if (sim.reconZones.length > 0) {
+    for (let i = 0; i < sim.reconZones.length; i++) {
+      const rz = sim.reconZones[i];
+      if (rz.life <= 0 || !sim.isAllyTeam(teamId, rz.team)) continue;
+      fog.revealCircle(
+        rz.tx + 0.5,
+        rz.tz + 0.5,
+        stormActive ? Math.max(1, Math.round(rz.radiusTiles * 0.5)) : rz.radiusTiles
+      );
+    }
+  }
+  if (sim.worldMechanics?.techLandmarks) {
+    for (let i = 0; i < sim.worldMechanics.techLandmarks.length; i++) {
+      const lm = sim.worldMechanics.techLandmarks[i];
+      if (!lm || lm.owner < 0 || !sim.isAllyTeam(teamId, lm.owner)) continue;
+      if (sim.mutators?.sceneRules === false && isNewSceneRuleItem('techLandmark', lm)) continue;
+      const baseRadius = getLandmarkRadarRadiusTiles(lm);
+      if (baseRadius > 0) {
+        fog.revealCircle(lm.x / TILE_SIZE, lm.z / TILE_SIZE, stormActive ? Math.round(baseRadius * 0.5) : baseRadius);
+      }
+    }
+  }
+  if (sim.worldMechanics?.garrisons) {
+    for (let i = 0; i < sim.worldMechanics.garrisons.length; i++) {
+      const g = sim.worldMechanics.garrisons[i];
+      if (g && !g.destroyed && g.owner >= 0 && sim.isAllyTeam(teamId, g.owner)) {
+        fog.revealCircle(g.x / TILE_SIZE, g.z / TILE_SIZE, 7);
+      }
+    }
+  }
+  if (sim.relics?.relics) {
+    for (let i = 0; i < sim.relics.relics.length; i++) {
+      const r = sim.relics.relics[i];
+      if (r && (r.exposed || r.carrierId != null)) {
+        fog.revealCircle(r.x / TILE_SIZE, r.z / TILE_SIZE, 3);
+      }
+    }
+  }
+
+  const cin = sim.disasters?.cinematic;
+  if (cin && cin.active && cin.timeLeft > 0) {
+    fog.revealCircle(cin.focusX / TILE_SIZE, cin.focusZ / TILE_SIZE, cin.revealRadius || 18);
+  }
+}
+
+function triggerWindCrash(
+  sim: Simulation,
+  u: { x: number; y: number; z: number; team: number; maxHp: number },
+  damageTarget: () => void
+): void {
+  sim.popups.push({
+    text: 'WIND CRASH!',
+    x: u.x,
+    y: u.y + 1.4,
+    z: u.z,
+    team: u.team,
+    color: '#ff5d6c',
+    life: 1.5,
+    maxLife: 1.5,
+  });
+  damageTarget();
+  sim.damageUnit(u as never, u.maxHp + 500, null);
+}
 
 function resolveTeamSpawns(sim: Simulation): Array<{ tx: number; tz: number } | undefined> {
   const spawns = sim.map.spawns || [];
@@ -34,14 +134,7 @@ function resolveTeamSpawns(sim: Simulation): Array<{ tx: number; tz: number } | 
         }
         return undefined;
       };
-      const defenderTeams: number[] = [];
-      const attackerTeams: number[] = [];
-      for (let t = 0; t < sim.teams.length; t++) {
-        const ts = sim.teams[t];
-        if (!ts || ts.isWaveDirector) continue;
-        if (ts.siegeRole === 'defender') defenderTeams.push(t);
-        else attackerTeams.push(t);
-      }
+      const { defenderTeams, attackerTeams } = collectSiegeRoleTeams(sim);
       for (const t of defenderTeams) {
         out[t] = claimSpawn(defList?.[defIdx++]) ?? nextUnusedSpawn();
       }
@@ -51,14 +144,7 @@ function resolveTeamSpawns(sim: Simulation): Array<{ tx: number; tz: number } | 
       return out;
     }
     // Skirmish-map fallback: Defenders claim Spawn 0.. first; Attackers take outer spawns
-    const defenderTeams: number[] = [];
-    const attackerTeams: number[] = [];
-    for (let t = 0; t < sim.teams.length; t++) {
-      const ts = sim.teams[t];
-      if (!ts || ts.isWaveDirector) continue;
-      if (ts.siegeRole === 'defender') defenderTeams.push(t);
-      else attackerTeams.push(t);
-    }
+    const { defenderTeams, attackerTeams } = collectSiegeRoleTeams(sim);
     let idx = 0;
     for (let i = 0; i < defenderTeams.length; i++) out[defenderTeams[i]] = spawns[idx++];
     for (let i = 0; i < attackerTeams.length; i++) out[attackerTeams[i]] = spawns[idx++];
@@ -400,70 +486,7 @@ export const environmentAndFogMethods = {
       const sight = u.sight || UNITS[u.type]?.sight || 8;
       tFog.revealCircle(u.x / TILE_SIZE, u.z / TILE_SIZE, sight);
     }
-    if (this.orbitalSats && this.orbitalSats.length > 0) {
-      for (let t = 0; t < this.orbitalSats.length; t++) {
-        const sat = this.orbitalSats[t];
-        if (!sat || !sat.active || !this.isAllyTeam(teamId, t)) continue;
-        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 26 : Math.round((sat.radiusTiles || 22) * 0.85);
-        const nodes = getStarshieldPositions(sat);
-        for (let k = 0; k < nodes.length; k++) {
-          tFog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
-        }
-      }
-    }
-    const stormActive = isIonStormActive(this);
-    if (this.reconZones.length > 0) {
-      for (let i = 0; i < this.reconZones.length; i++) {
-        const rz = this.reconZones[i];
-        if (rz.life <= 0 || !this.isAllyTeam(teamId, rz.team)) continue;
-        tFog.revealCircle(
-          rz.tx + 0.5,
-          rz.tz + 0.5,
-          stormActive ? Math.max(1, Math.round(rz.radiusTiles * 0.5)) : rz.radiusTiles
-        );
-      }
-    }
-    if (this.worldMechanics?.techLandmarks) {
-      for (let i = 0; i < this.worldMechanics.techLandmarks.length; i++) {
-        const lm = this.worldMechanics.techLandmarks[i];
-        if (!lm || lm.owner < 0 || !this.isAllyTeam(teamId, lm.owner)) continue;
-        if (this.mutators?.sceneRules === false && isNewSceneRuleItem('techLandmark', lm)) continue;
-        const lmCfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
-        const cfgRadar =
-          lmCfg && 'radarRadiusTiles' in lmCfg && typeof lmCfg.radarRadiusTiles === 'number'
-            ? lmCfg.radarRadiusTiles
-            : 0;
-        const baseRadius = lm.visionRadius || cfgRadar;
-        if (baseRadius > 0) {
-          tFog.revealCircle(
-            lm.x / TILE_SIZE,
-            lm.z / TILE_SIZE,
-            stormActive ? Math.round(baseRadius * 0.5) : baseRadius
-          );
-        }
-      }
-    }
-    if (this.worldMechanics?.garrisons) {
-      for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {
-        const g = this.worldMechanics.garrisons[i];
-        if (g && !g.destroyed && g.owner >= 0 && this.isAllyTeam(teamId, g.owner)) {
-          tFog.revealCircle(g.x / TILE_SIZE, g.z / TILE_SIZE, 7);
-        }
-      }
-    }
-    if (this.relics?.relics) {
-      for (let i = 0; i < this.relics.relics.length; i++) {
-        const r = this.relics.relics[i];
-        if (r && (r.exposed || r.carrierId != null)) {
-          tFog.revealCircle(r.x / TILE_SIZE, r.z / TILE_SIZE, 3);
-        }
-      }
-    }
-
-    const cin = this.disasters?.cinematic;
-    if (cin && cin.active && cin.timeLeft > 0) {
-      tFog.revealCircle(cin.focusX / TILE_SIZE, cin.focusZ / TILE_SIZE, cin.revealRadius || 18);
-    }
+    revealSharedTeamVision(this, tFog, teamId, false);
     tFog.syncTexData();
     tFog.version++;
     syncFogMemory(this, teamId, tFog);
@@ -497,79 +520,7 @@ export const environmentAndFogMethods = {
       this.fog.revealCircle(u.x / TILE_SIZE, u.z / TILE_SIZE, sight);
     }
 
-    if (this.orbitalSats && this.orbitalSats.length > 0) {
-      for (let t = 0; t < this.orbitalSats.length; t++) {
-        const sat = this.orbitalSats[t];
-        if (!sat || !sat.active || !this.isAllyTeam(lt, t)) continue;
-        const satR = this.teams[t]?.research?.has('upg_sat_optics') ? 26 : Math.round((sat.radiusTiles || 22) * 0.85);
-        const nodes = getStarshieldPositions(sat);
-        for (let k = 0; k < nodes.length; k++) {
-          this.fog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
-        }
-      }
-    } else if (this.orbitalSat?.active) {
-      const satR = this.teams[lt]?.research?.has('upg_sat_optics')
-        ? 26
-        : Math.round((this.orbitalSat.radiusTiles || 22) * 0.85);
-      const nodes = getStarshieldPositions(this.orbitalSat);
-      for (let k = 0; k < nodes.length; k++) {
-        this.fog.revealCircle(nodes[k].x / TILE_SIZE, nodes[k].z / TILE_SIZE, satR);
-      }
-    }
-
-    const stormActive = isIonStormActive(this);
-    if (this.reconZones.length > 0) {
-      for (let i = 0; i < this.reconZones.length; i++) {
-        const rz = this.reconZones[i];
-        if (rz.life <= 0 || !this.isAllyTeam(lt, rz.team)) continue;
-        this.fog.revealCircle(
-          rz.tx + 0.5,
-          rz.tz + 0.5,
-          stormActive ? Math.max(1, Math.round(rz.radiusTiles * 0.5)) : rz.radiusTiles
-        );
-      }
-    }
-    if (this.worldMechanics?.techLandmarks) {
-      for (let i = 0; i < this.worldMechanics.techLandmarks.length; i++) {
-        const lm = this.worldMechanics.techLandmarks[i];
-        if (!lm || lm.owner < 0 || !this.isAllyTeam(lt, lm.owner)) continue;
-        if (this.mutators?.sceneRules === false && isNewSceneRuleItem('techLandmark', lm)) continue;
-        const lmCfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
-        const cfgRadar =
-          lmCfg && 'radarRadiusTiles' in lmCfg && typeof lmCfg.radarRadiusTiles === 'number'
-            ? lmCfg.radarRadiusTiles
-            : 0;
-        const baseRadius = lm.visionRadius || cfgRadar;
-        if (baseRadius > 0) {
-          this.fog.revealCircle(
-            lm.x / TILE_SIZE,
-            lm.z / TILE_SIZE,
-            stormActive ? Math.round(baseRadius * 0.5) : baseRadius
-          );
-        }
-      }
-    }
-    if (this.worldMechanics?.garrisons) {
-      for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {
-        const g = this.worldMechanics.garrisons[i];
-        if (g && !g.destroyed && g.owner >= 0 && this.isAllyTeam(lt, g.owner)) {
-          this.fog.revealCircle(g.x / TILE_SIZE, g.z / TILE_SIZE, 7);
-        }
-      }
-    }
-    if (this.relics?.relics) {
-      for (let i = 0; i < this.relics.relics.length; i++) {
-        const r = this.relics.relics[i];
-        if (r && (r.exposed || r.carrierId != null)) {
-          this.fog.revealCircle(r.x / TILE_SIZE, r.z / TILE_SIZE, 3);
-        }
-      }
-    }
-
-    const cin = this.disasters?.cinematic;
-    if (cin && cin.active && cin.timeLeft > 0) {
-      this.fog.revealCircle(cin.focusX / TILE_SIZE, cin.focusZ / TILE_SIZE, cin.revealRadius || 18);
-    }
+    revealSharedTeamVision(this, this.fog, lt, true);
 
     this.fog.syncTexData();
     this.fog.version++;
@@ -926,50 +877,21 @@ export const environmentAndFogMethods = {
         this._releaseAoeBuildingsBuf(matchedBuildings);
       }
       if (crashedBuilding) {
-        this.popups.push({
-          text: 'WIND CRASH!',
-          x: u.x,
-          y: u.y + 1.4,
-          z: u.z,
-          team: u.team,
-          color: '#ff5d6c',
-          life: 1.5,
-          maxLife: 1.5,
-        });
-        this.damageBuilding(crashedBuilding, 45, null);
-        this.damageUnit(u as never, u.maxHp + 500, null);
+        triggerWindCrash(this, u, () => this.damageBuilding(crashedBuilding!, 45, null));
         return;
       }
 
       if (this._propHash) {
         const pcx = Math.floor(u.x / PROP_HASH_CELL);
         const pcz = Math.floor(u.z / PROP_HASH_CELL);
-        for (let cz = pcz - 1; cz <= pcz + 1; cz++) {
-          for (let cx = pcx - 1; cx <= pcx + 1; cx++) {
-            const bucket = this._propHash.get(propBucketKey(cx, cz));
-            if (!bucket) continue;
-            for (let i = 0; i < bucket.length; i++) {
-              const p = bucket[i];
-              if (!p || p.state !== 'intact' || (p.maxHp || 0) < 250) continue;
-              const hitR = (p.radius || 1.2) + (u.radius || 0.7) * 0.45;
-              if (Math.hypot(u.x - p.x, u.z - p.z) < hitR) {
-                this.popups.push({
-                  text: 'WIND CRASH!',
-                  x: u.x,
-                  y: u.y + 1.4,
-                  z: u.z,
-                  team: u.team,
-                  color: '#ff5d6c',
-                  life: 1.5,
-                  maxLife: 1.5,
-                });
-                this.damageProp(p, 55, null);
-                this.damageUnit(u as never, u.maxHp + 500, null);
-                return;
-              }
-            }
+        forEachIntactPropInCellRange(this._propHash, pcx - 1, pcx + 1, pcz - 1, pcz + 1, (p) => {
+          if ((p.maxHp || 0) < 250) return;
+          const hitR = (p.radius || 1.2) + (u.radius || 0.7) * 0.45;
+          if (Math.hypot(u.x - p.x, u.z - p.z) < hitR) {
+            triggerWindCrash(this, u, () => this.damageProp(p, 55, null));
+            return true;
           }
-        }
+        });
       }
     }
   },

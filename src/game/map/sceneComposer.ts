@@ -44,17 +44,22 @@ import {
 } from './coverFields.js';
 import {
   BIOME,
+  CARDINAL_RING_3_4_OFFSETS,
   COLORED_URBAN_TYPES,
   DEAD_COLOR_STYLE,
   SKYLINE_SIGN_PROP_TYPES,
+  buildSortedRingOffsets,
   createStageRng,
   deriveStablePropId,
   hash2D,
   isTileInStartViewport,
+  markStandardAnchorKeepouts,
+  minDistToSpawns,
+  simplifyCollinearTurns,
+  stampSegmentMask,
   type AmbientEmitterAnchor,
   type GameMapLike,
   type MapProp,
-  minDistToSpawns,
 } from './constants.js';
 import {
   computeMapFields,
@@ -389,40 +394,13 @@ function stampSquare(mask: Uint8Array, size: number, cx: number, cz: number, r: 
 /** Stamp every tile within `r` of the polyline. */
 function stampPath(mask: Uint8Array, size: number, path: ReadonlyArray<readonly [number, number]>, r: number): void {
   for (let s = 0; s + 1 < path.length; s++) {
-    const [ax, az] = path[s];
-    const [bx, bz] = path[s + 1];
-    const dx = bx - ax;
-    const dz = bz - az;
-    const lenSq = dx * dx + dz * dz;
-    const x0 = clampInt(Math.floor(Math.min(ax, bx) - r), 0, size - 1);
-    const x1 = clampInt(Math.ceil(Math.max(ax, bx) + r), 0, size - 1);
-    const z0 = clampInt(Math.floor(Math.min(az, bz) - r), 0, size - 1);
-    const z1 = clampInt(Math.ceil(Math.max(az, bz) + r), 0, size - 1);
-    for (let tz = z0; tz <= z1; tz++) {
-      for (let tx = x0; tx <= x1; tx++) {
-        let t = lenSq > 1e-6 ? ((tx - ax) * dx + (tz - az) * dz) / lenSq : 0;
-        t = t < 0 ? 0 : t > 1 ? 1 : t;
-        const px = ax + dx * t - tx;
-        const pz = az + dz * t - tz;
-        if (px * px + pz * pz <= r * r) mask[tz * size + tx] = 1;
-      }
-    }
+    stampSegmentMask(mask, size, path[s][0], path[s][1], path[s + 1][0], path[s + 1][1], r);
   }
 }
 
 /** Keep only the turns of a tile path. */
 function simplifyPolyline(pts: ReadonlyArray<readonly [number, number]>): Array<[number, number]> {
-  if (pts.length <= 2) return pts.map(([x, z]) => [x, z]);
-  const out: Array<[number, number]> = [[pts[0][0], pts[0][1]]];
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [px, pz] = out[out.length - 1];
-    const [cx, cz] = pts[i];
-    const [nx, nz] = pts[i + 1];
-    if ((cx - px) * (nz - cz) - (cz - pz) * (nx - cx) !== 0) out.push([cx, cz]);
-  }
-  const last = pts[pts.length - 1];
-  out.push([last[0], last[1]]);
-  return out;
+  return simplifyCollinearTurns(pts);
 }
 
 /** Masks and scratch state shared by every site of one map. */
@@ -533,23 +511,7 @@ function buildPlanContext(map: GameMapLike, fields: MapFields): PlanContext {
   for (const f of map.scrapFields || []) stampDisk(resourceKeepout, size, f.tx, f.tz, 3);
 
   const anchorClear = new Uint8Array(N);
-  const anchors = (list: ReadonlyArray<{ tx: number; tz: number }> | undefined, r: number): void => {
-    if (!Array.isArray(list)) return;
-    for (const a of list)
-      if (a && Number.isFinite(a.tx) && Number.isFinite(a.tz)) stampSquare(anchorClear, size, a.tx, a.tz, r);
-  };
-  anchors(map.relicSpawns, 1);
-  anchors(map.cacheSpawns, 1);
-  anchors(map.vaultSpawns, 2);
-  anchors(map.techLandmarks, 2);
-  anchors(map.waystations, 2);
-  anchors(map.garrisons, 2);
-  anchors(map.sacredSites, 2);
-  anchors(map.collapsibleChokes, 1);
-  anchors(map.stealthParks, 2);
-  anchors(map.geoVents, 1);
-  anchors(map.cryoLeaks, 1);
-  anchors(map.streetTransformers, 1);
+  markStandardAnchorKeepouts(map, (tx, tz, r) => stampSquare(anchorClear, size, tx, tz, r));
   for (const br of map.bridges || []) {
     if (Number.isFinite(br.kioskTx) && Number.isFinite(br.kioskTz))
       stampSquare(anchorClear, size, br.kioskTx, br.kioskTz, 1);
@@ -2325,17 +2287,20 @@ function kitGround(ctx: PlanContext, kit: SceneKit, ranked: readonly Candidate[]
 }
 
 /** Landmark offsets for objective kits: outside the 5 u capture ring (3 to 5 tiles), nearest first. */
-const LANDMARK_RING: ReadonlyArray<readonly [number, number]> = (() => {
-  const out: Array<[number, number, number]> = [];
-  for (let dz = -5; dz <= 5; dz++) {
-    for (let dx = -5; dx <= 5; dx++) {
-      const d2 = dx * dx + dz * dz;
-      if (d2 >= 9 && d2 <= 25) out.push([dx, dz, d2]);
-    }
-  }
-  out.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
-  return out.map(([dx, dz]) => [dx, dz] as const);
-})();
+const LANDMARK_RING: ReadonlyArray<readonly [number, number]> = buildSortedRingOffsets(9, 5, 25);
+
+function buildPointEmitters(kit: SceneKit, tx: number, tz: number): PlannedEmitter[] {
+  return kit.emitters.map((em) => ({
+    tx,
+    tz,
+    dx: 0,
+    dz: 0,
+    kind: em.kind,
+    intensity: em.intensity ?? 0.8,
+    ...(em.color ? { color: em.color } : {}),
+    ...(em.sound ? { sound: em.sound } : {}),
+  }));
+}
 
 /** Objective kits: one site per objective anchor, at the anchor. */
 function composeRuleKit(ctx: PlanContext, kit: SceneKit, sites: PlannedSite[]): void {
@@ -2396,20 +2361,7 @@ function composeRuleKit(ctx: PlanContext, kit: SceneKit, sites: PlannedSite[]): 
       push(it.id ?? `cryo_leak_${i}`, it.pumpTx ?? it.tx, it.pumpTz ?? it.tz, false, it.tx, it.tz)
     );
   }
-  const ring: ReadonlyArray<readonly [number, number]> = [
-    [3, 0],
-    [-3, 0],
-    [0, 3],
-    [0, -3],
-    [3, 2],
-    [-3, 2],
-    [3, -2],
-    [-3, -2],
-    [4, 0],
-    [-4, 0],
-    [0, 4],
-    [0, -4],
-  ];
+  const ring = CARDINAL_RING_3_4_OFFSETS;
   const limit = kit.maxCount ?? 16;
   for (let ai = 0; ai < anchors.length && ai < limit; ai++) {
     const a = anchors[ai];
@@ -2494,16 +2446,7 @@ function composeRuleKit(ctx: PlanContext, kit: SceneKit, sites: PlannedSite[]): 
         break;
       }
     }
-    const emitters: PlannedEmitter[] = kit.emitters.map((em) => ({
-      tx: a.tx,
-      tz: a.tz,
-      dx: 0,
-      dz: 0,
-      kind: em.kind,
-      intensity: em.intensity ?? 0.8,
-      ...(em.color ? { color: em.color } : {}),
-      ...(em.sound ? { sound: em.sound } : {}),
-    }));
+    const emitters = buildPointEmitters(kit, a.tx, a.tz);
     commitDraft(
       ctx,
       {
@@ -2547,17 +2490,7 @@ const HAZARD_KIT_BY_FAMILY: Readonly<Record<NonNullable<SceneSite['hazardKind']>
 export const HAZARD_SITE_REACH = 8;
 
 /** Ring offsets 2 to `HAZARD_SITE_REACH` tiles out, nearest first, in a fixed order. */
-const HAZARD_RING: ReadonlyArray<readonly [number, number]> = (() => {
-  const out: Array<[number, number, number]> = [];
-  for (let dz = -HAZARD_SITE_REACH; dz <= HAZARD_SITE_REACH; dz++) {
-    for (let dx = -HAZARD_SITE_REACH; dx <= HAZARD_SITE_REACH; dx++) {
-      const d2 = dx * dx + dz * dz;
-      if (d2 >= 4 && d2 <= HAZARD_SITE_REACH * HAZARD_SITE_REACH) out.push([dx, dz, d2]);
-    }
-  }
-  out.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0]);
-  return out.map(([dx, dz]) => [dx, dz] as const);
-})();
+const HAZARD_RING: ReadonlyArray<readonly [number, number]> = buildSortedRingOffsets(4, HAZARD_SITE_REACH);
 
 /** Passable warning sign a hazard site stands alone where its cause prop fits nowhere within reach (#80). */
 const HAZARD_WARNING_SIGN = 'chevronPostRow';
@@ -2662,16 +2595,7 @@ function composeHazardKits(ctx: PlanContext, sites: PlannedSite[]): void {
           const plan = planTapGeometry(ctx, kit, nx, nz, new Set(parts.map((p) => p.tz * size + p.tx)));
           if (plan && !fromBase(plan)) taps = plan;
         }
-        const emitters: PlannedEmitter[] = kit.emitters.map((em) => ({
-          tx: nx,
-          tz: nz,
-          dx: 0,
-          dz: 0,
-          kind: em.kind,
-          intensity: em.intensity ?? 0.8,
-          ...(em.color ? { color: em.color } : {}),
-          ...(em.sound ? { sound: em.sound } : {}),
-        }));
+        const emitters = buildPointEmitters(kit, nx, nz);
         const anchorId = h?.id ?? `${prefix}_${i}`;
         const draft = anchorDraft(ctx, kit, nx, nz, yaw, parts, emitters, kit.name || kit.id, null);
         draft.onRoad = false;
@@ -3335,11 +3259,9 @@ export function planSceneSites(
     ctx.spacingScale = 0.5;
     // At half spacing the shared tail goes first while the map is under 12 kinds, so the sites the
     // minimum still needs add kinds before they add copies.
-    ctx.relaxed = true;
-    for (let ti = 0; ti < tail.length && underMinimum() && usedKits.size < kitMax; ti++) {
-      const kit = tail[ti];
-      if (usedKits.has(kit.id)) continue;
-      const order = rankCandidates(ctx, kit, base, ((ti + 1) * 2246822519) >>> 0);
+    const tryAddUnusedKit = (kit: SceneKit, salt: number): void => {
+      if (usedKits.has(kit.id)) return;
+      const order = rankCandidates(ctx, kit, base, salt);
       const n = composeGeneralKit(ctx, kit, order, 1, sites, sectorCounts);
       noteUsed(kit, n);
       if (n > 0) {
@@ -3347,6 +3269,10 @@ export function planSceneSites(
         active.push(kit);
         selected.push(kit.id);
       }
+    };
+    ctx.relaxed = true;
+    for (let ti = 0; ti < tail.length && underMinimum() && usedKits.size < kitMax; ti++) {
+      tryAddUnusedKit(tail[ti], ((ti + 1) * 2246822519) >>> 0);
     }
     ctx.relaxed = false;
     const fill = (): void => {
@@ -3372,15 +3298,7 @@ export function planSceneSites(
       for (let k = 0; k < retry.length && usedKits.size < kitMax && scenicCount() < SCENIC_SITES_PER_MAP_MIN; k++) {
         const kit = retry[k];
         if (k >= queue.length && usedKits.size >= SCENE_TAIL_KITS_FLOOR) break;
-        if (usedKits.has(kit.id)) continue;
-        const order = rankCandidates(ctx, kit, base, ((k + 1) * 2654435761) >>> 0);
-        const n = composeGeneralKit(ctx, kit, order, 1, sites, sectorCounts);
-        noteUsed(kit, n);
-        if (n > 0) {
-          ranked.set(kit.id, order);
-          active.push(kit);
-          selected.push(kit.id);
-        }
+        tryAddUnusedKit(kit, ((k + 1) * 2654435761) >>> 0);
       }
       fill();
       ctx.relaxed = false;

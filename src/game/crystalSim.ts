@@ -12,6 +12,7 @@ import { TILE_SIZE, MAP_SIZE, clamp, lerp } from '../engine/math.js';
 import { CRYSTAL_CONFIG, FACTIONS } from './config.js';
 import { BIOME, getSpawnZoneBounds } from './mapGen.js';
 import type { BuildingState, NetCrystalSnapshot, SimulationLike, TeamState, UnitState } from './types.js';
+import { applyRadialBlastDamage, isTileInSpawnBounds } from './worldSystemHelpers.js';
 
 export const CRYSTAL_NONE = 0;
 export const CRYSTAL_VIRIDIAN = 1;
@@ -105,6 +106,42 @@ function getMoistureFactor(m: number): number {
   if (m <= 0.15) return 1.0;
   if (m >= 0.5) return CRYSTAL_CONFIG.moistureBoost;
   return lerp(1.0, CRYSTAL_CONFIG.moistureBoost, (m - 0.15) / 0.35);
+}
+
+function forEachSeepNeighborhoodTile(
+  map: CrystalMapLike,
+  node: { tx: number; tz: number },
+  gridRadius: number,
+  maxDist: number,
+  cb: (idx: number, dist: number, tx: number, tz: number) => void
+): void {
+  for (let dz = -gridRadius; dz <= gridRadius; dz++) {
+    for (let dx = -gridRadius; dx <= gridRadius; dx++) {
+      const tx = node.tx + dx;
+      const tz = node.tz + dz;
+      if (!map.inBounds(tx, tz)) continue;
+      const dist = Math.hypot(dx, dz);
+      if (dist > maxDist) continue;
+      cb(tz * MAP_SIZE + tx, dist, tx, tz);
+    }
+  }
+}
+
+function applyCrystalBlastDamage(
+  sim: CrystalSimLike,
+  wx: number,
+  wz: number,
+  radius: number,
+  baseDamage: number,
+  unitFalloffSlope: number
+): void {
+  applyRadialBlastDamage(sim, wx, wz, radius, baseDamage, {
+    unitFalloffSlope,
+    buildingRadiusPad: () => 1.5,
+    buildingFalloffSlope: 0.5,
+    buildingDamageMult: 0.75,
+    unitMeta: { isCrystalBlast: true },
+  });
 }
 
 export class CrystalSim {
@@ -216,21 +253,12 @@ export class CrystalSim {
         node.maxReserve = node.reserve;
       }
       this.seepReserves[ni] = node.reserve;
-      for (let dz = -3; dz <= 3; dz++) {
-        for (let dx = -3; dx <= 3; dx++) {
-          const tx = node.tx + dx;
-          const tz = node.tz + dz;
-          if (!map.inBounds(tx, tz)) continue;
-          const d = Math.hypot(dx, dz);
-          if (d <= 3.2) {
-            const idx = tz * MAP_SIZE + tx;
-            const biome = map.biomes[idx];
-            if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) continue;
-            this.roots[idx] = Math.max(this.roots[idx], clamp(0.8 - d * 0.18, 0.2, 0.95));
-            if (!this.rootVariant[idx]) this.rootVariant[idx] = node.variant;
-          }
-        }
-      }
+      forEachSeepNeighborhoodTile(map, node, 3, 3.2, (idx, dist) => {
+        const biome = map.biomes[idx];
+        if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) return;
+        this.roots[idx] = Math.max(this.roots[idx], clamp(0.8 - dist * 0.18, 0.2, 0.95));
+        if (!this.rootVariant[idx]) this.rootVariant[idx] = node.variant;
+      });
     }
 
     // Bound organic crystal spread strictly to finite Vitrix fields around seep nodes & initial tiles
@@ -343,28 +371,26 @@ export class CrystalSim {
     }
   }
 
-  getTileCrystalWorldPos(tx: number, tz: number): { x: number; y: number; z: number } {
-    const idx = tz * MAP_SIZE + tx;
+  private _ensureTileCrystalWorldPos(idx: number, tx: number, tz: number): void {
     let wx = this._crystalWorldX[idx];
-    let wy = this._crystalWorldY[idx];
-    let wz: number;
     if (Number.isNaN(wx)) {
       const jitterX = (tileHash(tx, tz, 53) - 0.5) * 0.5;
       const jitterZ = (tileHash(tx, tz, 71) - 0.5) * 0.5;
       wx = (tx + 0.5) * TILE_SIZE + jitterX;
-      wz = (tz + 0.5) * TILE_SIZE + jitterZ;
-      wy = this.map.getHeightAtWorld(wx, wz);
+      const wz = (tz + 0.5) * TILE_SIZE + jitterZ;
+      const wy = this.map.getHeightAtWorld(wx, wz);
       this._crystalWorldX[idx] = wx;
       this._crystalWorldY[idx] = wy;
       this._crystalWorldZ[idx] = wz;
-    } else {
-      wz = this._crystalWorldZ[idx];
-      if (Number.isNaN(wy)) {
-        wy = this.map.getHeightAtWorld(wx, wz);
-        this._crystalWorldY[idx] = wy;
-      }
+    } else if (Number.isNaN(this._crystalWorldY[idx])) {
+      this._crystalWorldY[idx] = this.map.getHeightAtWorld(wx, this._crystalWorldZ[idx]);
     }
-    return { x: wx, y: wy, z: wz };
+  }
+
+  getTileCrystalWorldPos(tx: number, tz: number): { x: number; y: number; z: number } {
+    const idx = tz * MAP_SIZE + tx;
+    this._ensureTileCrystalWorldPos(idx, tx, tz);
+    return { x: this._crystalWorldX[idx], y: this._crystalWorldY[idx], z: this._crystalWorldZ[idx] };
   }
 
   getTileValue(tx: number, tz: number): number {
@@ -372,6 +398,68 @@ export class CrystalSim {
     const idx = tz * MAP_SIZE + tx;
     if (this.amount[idx] <= 0) return 0;
     return getCrystalUnitValue(this.variant[idx]);
+  }
+
+  private _seedStarfireField(params: {
+    centerTx: number;
+    centerTz: number;
+    innerR: number;
+    outerR: number;
+    maskMinR: number;
+    maskMaxR: number;
+    sim: CrystalSimLike | null;
+    markDirty: boolean;
+    evaluateTile: (tx: number, tz: number, dist: number) => { root: number; amount: number } | null;
+  }): number {
+    if (!this.map) return 0;
+    const { centerTx, centerTz, innerR, outerR, maskMinR, maskMaxR, sim, markDirty, evaluateTile } = params;
+    const spawnBounds = (this.map.spawns || []).map((s) => getSpawnZoneBounds(s));
+    const salvageNodes = this.map.salvageNodes || [];
+    const buildingGrid = sim?.pathfinder?.buildingGrid || this._lastBuildingGrid || null;
+    const obstructGrid = sim?.crystalObstructGrid || sim?.pathfinder?.propGrid || this._lastObstructGrid || null;
+
+    const isBlockedZone = (tx: number, tz: number): boolean => {
+      if (isTileInSpawnBounds(spawnBounds, tx, tz)) return true;
+      for (let i = 0; i < salvageNodes.length; i++) {
+        const sn = salvageNodes[i];
+        if (Math.abs(tx - sn.tx) <= 2 && Math.abs(tz - sn.tz) <= 2) return true;
+      }
+      return false;
+    };
+
+    const rCeil = Math.ceil(Math.max(outerR, maskMaxR));
+    let seeded = 0;
+    for (let dz = -rCeil; dz <= rCeil; dz++) {
+      const tz = centerTz + dz;
+      if (tz < 1 || tz >= MAP_SIZE - 1) continue;
+      for (let dx = -rCeil; dx <= rCeil; dx++) {
+        const tx = centerTx + dx;
+        if (tx < 1 || tx >= MAP_SIZE - 1) continue;
+        const dist = Math.hypot(dx, dz);
+        if (dist < maskMinR || dist > maskMaxR) continue;
+        const idx = tz * MAP_SIZE + tx;
+        if (this.fieldMask) this.fieldMask[idx] = 1;
+        if (dist < innerR || dist > outerR) continue;
+        if (isBlockedZone(tx, tz)) continue;
+        if (!this.canTileGrowCrystal(tx, tz, buildingGrid, obstructGrid, true)) continue;
+
+        const spec = evaluateTile(tx, tz, dist);
+        if (!spec) continue;
+        this.roots[idx] = Math.max(this.roots[idx], spec.root);
+        this.rootVariant[idx] = CRYSTAL_STARFIRE;
+        this.variant[idx] = CRYSTAL_STARFIRE;
+        this.amount[idx] = clamp(Math.max(this.amount[idx], spec.amount), 1, CRYSTAL_CONFIG.maxAmount);
+        this.amountFrac[idx] = 0;
+        this.growthScale[idx] = 0.38;
+        seeded++;
+      }
+    }
+
+    if (seeded > 0) {
+      if (markDirty) this._dirty = true;
+      this.rebuildRenderData();
+    }
+    return seeded;
   }
 
   /**
@@ -389,67 +477,30 @@ export class CrystalSim {
       sim?: CrystalSimLike | null;
     } = {}
   ): number {
-    if (!this.map) return 0;
-    const centerTx = Math.round(cxTx);
-    const centerTz = Math.round(czTx);
     const outerR = Math.max(2.5, opts.radiusTiles ?? 4.6);
     const innerR = Math.max(0, opts.clearInnerTiles ?? 1.4);
     const minAmt = clamp(Math.round(opts.minAmount ?? 78), 1, CRYSTAL_CONFIG.maxAmount);
     const maxAmt = clamp(Math.round(opts.maxAmount ?? 100), minAmt, CRYSTAL_CONFIG.maxAmount);
 
-    const sim = opts.sim ?? null;
-    const spawnBounds = (this.map.spawns || []).map((s) => getSpawnZoneBounds(s));
-    const salvageNodes = this.map.salvageNodes || [];
-    const buildingGrid = sim?.pathfinder?.buildingGrid || this._lastBuildingGrid || null;
-    const obstructGrid = sim?.crystalObstructGrid || sim?.pathfinder?.propGrid || this._lastObstructGrid || null;
-
-    const isBlockedZone = (tx: number, tz: number): boolean => {
-      for (let i = 0; i < spawnBounds.length; i++) {
-        const b = spawnBounds[i];
-        if (tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ) return true;
-      }
-      for (let i = 0; i < salvageNodes.length; i++) {
-        const sn = salvageNodes[i];
-        if (Math.abs(tx - sn.tx) <= 2 && Math.abs(tz - sn.tz) <= 2) return true;
-      }
-      return false;
-    };
-
-    const rCeil = Math.ceil(outerR);
-    let seeded = 0;
-    for (let dz = -rCeil; dz <= rCeil; dz++) {
-      const tz = centerTz + dz;
-      if (tz < 1 || tz >= MAP_SIZE - 1) continue;
-      for (let dx = -rCeil; dx <= rCeil; dx++) {
-        const tx = centerTx + dx;
-        if (tx < 1 || tx >= MAP_SIZE - 1) continue;
-        const dist = Math.hypot(dx, dz);
-        if (dist < innerR || dist > outerR) continue;
-        const idx = tz * MAP_SIZE + tx;
-        if (this.fieldMask) this.fieldMask[idx] = 1;
-        if (isBlockedZone(tx, tz)) continue;
-        if (!this.canTileGrowCrystal(tx, tz, buildingGrid, obstructGrid, true)) continue;
-
+    return this._seedStarfireField({
+      centerTx: Math.round(cxTx),
+      centerTz: Math.round(czTx),
+      innerR,
+      outerR,
+      maskMinR: innerR,
+      maskMaxR: outerR,
+      sim: opts.sim ?? null,
+      markDirty: true,
+      evaluateTile: (tx, tz, dist) => {
         const h = tileHash(tx, tz, 173);
         const denseZone = dist <= outerR * 0.72;
-        if (denseZone ? h > 0.9 : h > 0.62) continue;
-
-        const amt = Math.round(lerp(minAmt, maxAmt, tileHash(tx, tz, 211)));
-        this.roots[idx] = Math.max(this.roots[idx], denseZone ? 0.96 : 0.78);
-        this.rootVariant[idx] = CRYSTAL_STARFIRE;
-        this.variant[idx] = CRYSTAL_STARFIRE;
-        this.amount[idx] = clamp(Math.max(this.amount[idx], amt), 1, CRYSTAL_CONFIG.maxAmount);
-        this.amountFrac[idx] = 0;
-        this.growthScale[idx] = 0.38;
-        seeded++;
-      }
-    }
-
-    if (seeded > 0) {
-      this._dirty = true;
-      this.rebuildRenderData();
-    }
-    return seeded;
+        if (denseZone ? h > 0.9 : h > 0.62) return null;
+        return {
+          root: denseZone ? 0.96 : 0.78,
+          amount: Math.round(lerp(minAmt, maxAmt, tileHash(tx, tz, 211))),
+        };
+      },
+    });
   }
 
   /**
@@ -457,69 +508,32 @@ export class CrystalSim {
    * without blocking any player spawn zone or salvage relay pad.
    */
   seedStarfireRing(cxTx: number, czTx: number, radiusTiles = 6, sim: CrystalSimLike | null = null): number {
-    if (!this.map) return 0;
-    const centerTx = Math.round(cxTx);
-    const centerTz = Math.round(czTx);
     const r = Math.max(2, Number(radiusTiles) || 6);
     const innerR = Math.max(1.5, r * 0.55);
     const rimOuterR = r + 1.4;
     const outerR = r + 2.6;
 
-    const spawnBounds = (this.map.spawns || []).map((s) => getSpawnZoneBounds(s));
-    const salvageNodes = this.map.salvageNodes || [];
-    const buildingGrid = sim?.pathfinder?.buildingGrid || this._lastBuildingGrid || null;
-    const obstructGrid = sim?.crystalObstructGrid || sim?.pathfinder?.propGrid || this._lastObstructGrid || null;
-
-    const isBlockedZone = (tx: number, tz: number): boolean => {
-      for (let i = 0; i < spawnBounds.length; i++) {
-        const b = spawnBounds[i];
-        if (tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ) return true;
-      }
-      for (let i = 0; i < salvageNodes.length; i++) {
-        const sn = salvageNodes[i];
-        if (Math.abs(tx - sn.tx) <= 2 && Math.abs(tz - sn.tz) <= 2) return true;
-      }
-      return false;
-    };
-
-    const rCeil = Math.ceil(outerR + 2);
-    let seeded = 0;
-    for (let dz = -rCeil; dz <= rCeil; dz++) {
-      const tz = centerTz + dz;
-      if (tz < 1 || tz >= MAP_SIZE - 1) continue;
-      for (let dx = -rCeil; dx <= rCeil; dx++) {
-        const tx = centerTx + dx;
-        if (tx < 1 || tx >= MAP_SIZE - 1) continue;
-        const dist = Math.hypot(dx, dz);
-        if (dist > outerR + 2.0) continue;
-
-        const idx = tz * MAP_SIZE + tx;
-        if (this.fieldMask) this.fieldMask[idx] = 1;
-        if (dist < innerR || dist > outerR) continue;
-        if (isBlockedZone(tx, tz)) continue;
-        if (!this.canTileGrowCrystal(tx, tz, buildingGrid, obstructGrid, true)) continue;
-
+    return this._seedStarfireField({
+      centerTx: Math.round(cxTx),
+      centerTz: Math.round(czTx),
+      innerR,
+      outerR,
+      maskMinR: 0,
+      maskMaxR: outerR + 2.0,
+      sim,
+      markDirty: false,
+      evaluateTile: (tx, tz, dist) => {
         const h = tileHash(tx, tz, 97);
         const inDenseRim = dist <= rimOuterR;
-        if (inDenseRim ? h > 0.88 : h > 0.45) continue;
-
-        const targetAmt = inDenseRim
-          ? Math.round(68 + tileHash(tx, tz, 131) * 28)
-          : Math.round(36 + tileHash(tx, tz, 131) * 28);
-        this.roots[idx] = Math.max(this.roots[idx], inDenseRim ? 0.95 : 0.72);
-        this.rootVariant[idx] = CRYSTAL_STARFIRE;
-        this.variant[idx] = CRYSTAL_STARFIRE;
-        this.amount[idx] = clamp(Math.max(this.amount[idx], targetAmt), 1, CRYSTAL_CONFIG.maxAmount);
-        this.amountFrac[idx] = 0;
-        this.growthScale[idx] = 0.38;
-        seeded++;
-      }
-    }
-
-    if (seeded > 0) {
-      this.rebuildRenderData();
-    }
-    return seeded;
+        if (inDenseRim ? h > 0.88 : h > 0.45) return null;
+        return {
+          root: inDenseRim ? 0.95 : 0.72,
+          amount: inDenseRim
+            ? Math.round(68 + tileHash(tx, tz, 131) * 28)
+            : Math.round(36 + tileHash(tx, tz, 131) * 28),
+        };
+      },
+    });
   }
 
   getTotalCrystalAmount(): number {
@@ -585,25 +599,10 @@ export class CrystalSim {
             growthScale[idx] = 0;
             continue;
           }
-          let wx = cwx[idx];
-          let wy = cwy[idx];
-          let wz: number;
-          if (Number.isNaN(wx)) {
-            const jitterX = (tileHash(tx, tz, 53) - 0.5) * 0.5;
-            const jitterZ = (tileHash(tx, tz, 71) - 0.5) * 0.5;
-            wx = (tx + 0.5) * TILE_SIZE + jitterX;
-            wz = (tz + 0.5) * TILE_SIZE + jitterZ;
-            wy = this.map.getHeightAtWorld(wx, wz);
-            cwx[idx] = wx;
-            cwy[idx] = wy;
-            cwz[idx] = wz;
-          } else {
-            wz = cwz[idx];
-            if (Number.isNaN(wy)) {
-              wy = this.map.getHeightAtWorld(wx, wz);
-              cwy[idx] = wy;
-            }
-          }
+          this._ensureTileCrystalWorldPos(idx, tx, tz);
+          const wx = cwx[idx];
+          const wy = cwy[idx];
+          const wz = cwz[idx];
 
           // 4 visual growth stages mapped cleanly from amount 1..100
           const stageScale =
@@ -670,24 +669,49 @@ export class CrystalSim {
     };
   }
 
-  applyNet(data: NetCrystalSnapshot | null | undefined): boolean {
-    if (!data || !Array.isArray(data.tiles)) return false;
-    if (this._lastAppliedNetRef === data) return true;
-
+  private _clearCrystalArrays(): void {
     this.amount.fill(0);
     this.variant.fill(0);
     this.growthScale.fill(0);
     this.amountFrac.fill(0);
     this.roots.fill(0);
     this.rootVariant.fill(0);
+  }
 
+  private _forEachValidTileRow(
+    tiles: unknown[] | undefined,
+    cb: (idx: number, amt: number, row: number[]) => void
+  ): void {
+    if (!Array.isArray(tiles)) return;
     const N = this.amount.length;
-    for (let i = 0; i < data.tiles.length; i++) {
-      const row = data.tiles[i];
+    for (let i = 0; i < tiles.length; i++) {
+      const row: unknown = tiles[i];
       if (!Array.isArray(row)) continue;
       const idx = row[0];
       if (typeof idx !== 'number' || idx < 0 || idx >= N) continue;
-      const amt = clamp(Math.round(row[1] || 0), 0, CRYSTAL_CONFIG.maxAmount);
+      const amt = clamp(Math.round(Number(row[1]) || 0), 0, CRYSTAL_CONFIG.maxAmount);
+      cb(idx, amt, row as number[]);
+    }
+  }
+
+  private _applySeepReserves(reserves: number[] | undefined, resetArray: boolean): void {
+    if (!Array.isArray(reserves)) return;
+    if (resetArray || !this.seepReserves) this.seepReserves = [];
+    for (let i = 0; i < reserves.length; i++) {
+      const r = Math.max(0, Number(reserves[i]) || 0);
+      this.seepReserves[i] = r;
+      if (Array.isArray(this.map?.seepNodes) && this.map.seepNodes[i]) {
+        this.map.seepNodes[i].reserve = r;
+      }
+    }
+  }
+
+  applyNet(data: NetCrystalSnapshot | null | undefined): boolean {
+    if (!data || !Array.isArray(data.tiles)) return false;
+    if (this._lastAppliedNetRef === data) return true;
+
+    this._clearCrystalArrays();
+    this._forEachValidTileRow(data.tiles, (idx, amt, row) => {
       const v = amt > 0 ? row[2] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
       const rootByte = clamp(Math.round(row[3] || 0), 0, 255);
       const rv = row[4] || v;
@@ -697,19 +721,9 @@ export class CrystalSim {
       this.roots[idx] = rootByte / 255;
       this.rootVariant[idx] = rv;
       this.growthScale[idx] = amt > 0 ? growthByte / 255 : 0;
-    }
+    });
 
-    if (Array.isArray(data.seepReserves)) {
-      const len = data.seepReserves.length;
-      if (!this.seepReserves) this.seepReserves = [];
-      for (let i = 0; i < len; i++) {
-        const r = Math.max(0, Number(data.seepReserves[i]) || 0);
-        this.seepReserves[i] = r;
-        if (Array.isArray(this.map?.seepNodes) && this.map.seepNodes[i]) {
-          this.map.seepNodes[i].reserve = r;
-        }
-      }
-    }
+    this._applySeepReserves(data.seepReserves, false);
 
     this._lastAppliedNetRef = data;
     this.rebuildRenderData();
@@ -787,29 +801,17 @@ export class CrystalSim {
       | undefined
   ): boolean {
     if (!data || typeof data !== 'object') return false;
-    this.amount.fill(0);
-    this.variant.fill(0);
-    this.growthScale.fill(0);
-    this.amountFrac.fill(0);
-    this.roots.fill(0);
-    this.rootVariant.fill(0);
+    this._clearCrystalArrays();
 
     const N = this.amount.length;
-    if (Array.isArray(data.tiles)) {
-      for (let i = 0; i < data.tiles.length; i++) {
-        const row: unknown = data.tiles[i];
-        if (!Array.isArray(row)) continue;
-        const idx = row[0];
-        if (typeof idx !== 'number' || idx < 0 || idx >= N) continue;
-        const amt = clamp(Math.round(row[1] || 0), 0, CRYSTAL_CONFIG.maxAmount);
-        this.amount[idx] = amt;
-        this.variant[idx] = amt > 0 ? row[2] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
-        this.roots[idx] = clamp(Number(row[3]) || 0, 0, 1);
-        this.rootVariant[idx] = row[4] || this.variant[idx];
-        this.amountFrac[idx] = Math.max(0, Number(row[5]) || 0);
-        this.growthScale[idx] = amt > 0 ? clamp(Number(row[6]) || 1.0, 0, 1) : 0;
-      }
-    }
+    this._forEachValidTileRow(data.tiles, (idx, amt, row) => {
+      this.amount[idx] = amt;
+      this.variant[idx] = amt > 0 ? row[2] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
+      this.roots[idx] = clamp(Number(row[3]) || 0, 0, 1);
+      this.rootVariant[idx] = row[4] || this.variant[idx];
+      this.amountFrac[idx] = Math.max(0, Number(row[5]) || 0);
+      this.growthScale[idx] = amt > 0 ? clamp(Number(row[6]) || 1.0, 0, 1) : 0;
+    });
 
     if (data.fieldMaskAll) {
       this.fieldMask.fill(1);
@@ -823,16 +825,7 @@ export class CrystalSim {
       }
     }
 
-    if (Array.isArray(data.seepReserves)) {
-      this.seepReserves = [];
-      for (let i = 0; i < data.seepReserves.length; i++) {
-        const r = Math.max(0, Number(data.seepReserves[i]) || 0);
-        this.seepReserves[i] = r;
-        if (Array.isArray(this.map?.seepNodes) && this.map.seepNodes[i]) {
-          this.map.seepNodes[i].reserve = r;
-        }
-      }
-    }
+    this._applySeepReserves(data.seepReserves, true);
 
     this.seepTimer = typeof data.seepTimer === 'number' && Number.isFinite(data.seepTimer) ? data.seepTimer : 0;
     this.totalHarvested =
@@ -926,41 +919,8 @@ export function detonateCrystal(tx: number, tz: number, power = 1.0, sim?: Cryst
     const radius = CRYSTAL_CONFIG.voltaicBlastRadius;
     const blastDamage = CRYSTAL_CONFIG.voltaicBlastDamage * power * clamp(0.65 + amt / 200, 0.7, 1.2);
 
-    // AoE damage to units
-    if (sim.units) {
-      for (let i = sim.units.length - 1; i >= 0; i--) {
-        const u = sim.units[i];
-        if (!u || u.hp <= 0) continue;
-        const dist = Math.hypot(u.x - wx, u.z - wz);
-        if (dist <= radius + (u.radius || 0.5)) {
-          const falloff = 1.0 - 0.45 * clamp(dist / radius, 0, 1);
-          const dmg = blastDamage * falloff;
-          if (typeof sim.damageUnit === 'function') {
-            sim.damageUnit(u, dmg, null, { isCrystalBlast: true });
-          } else {
-            u.hp = Math.max(0, u.hp - dmg);
-          }
-        }
-      }
-    }
-
-    // AoE damage to buildings
-    if (sim.buildings) {
-      for (let i = sim.buildings.length - 1; i >= 0; i--) {
-        const b = sim.buildings[i];
-        if (!b || b.hp <= 0) continue;
-        const dist = Math.hypot(b.x - wx, b.z - wz);
-        if (dist <= radius + 1.5) {
-          const falloff = 1.0 - 0.5 * clamp(dist / (radius + 1.5), 0, 1);
-          const dmg = blastDamage * falloff * 0.75;
-          if (typeof sim.damageBuilding === 'function') {
-            sim.damageBuilding(b, dmg, null);
-          } else {
-            b.hp = Math.max(0, b.hp - dmg);
-          }
-        }
-      }
-    }
+    // AoE damage to units and buildings
+    applyCrystalBlastDamage(sim, wx, wz, radius, blastDamage, 0.45);
 
     // Visual & lighting FX
     if (detonatedCount === 1 && typeof sim.pushAudioEvent === 'function') {
@@ -1154,39 +1114,7 @@ export function detonateCrystalsInRadius(wx: number, wz: number, radius: number,
 
       if (splashEmitted < 10 && (tx * 3 + tz) % 3 === 0) {
         splashEmitted++;
-        const splashRadius = 4.5;
-        if (Array.isArray(sim.units)) {
-          for (let ui = sim.units.length - 1; ui >= 0; ui--) {
-            const u = sim.units[ui];
-            if (!u || u.hp <= 0) continue;
-            const d = Math.hypot(u.x - w.x, u.z - w.z);
-            if (d <= splashRadius + (u.radius || 0.5)) {
-              const falloff = 1.0 - 0.5 * clamp(d / splashRadius, 0, 1);
-              const dmg = 95 * falloff;
-              if (typeof sim.damageUnit === 'function') {
-                sim.damageUnit(u, dmg, null, { isCrystalBlast: true });
-              } else {
-                u.hp = Math.max(0, u.hp - dmg);
-              }
-            }
-          }
-        }
-        if (Array.isArray(sim.buildings)) {
-          for (let bi = sim.buildings.length - 1; bi >= 0; bi--) {
-            const b = sim.buildings[bi];
-            if (!b || b.hp <= 0) continue;
-            const d = Math.hypot(b.x - w.x, b.z - w.z);
-            if (d <= splashRadius + 1.5) {
-              const falloff = 1.0 - 0.5 * clamp(d / (splashRadius + 1.5), 0, 1);
-              const dmg = 95 * falloff * 0.75;
-              if (typeof sim.damageBuilding === 'function') {
-                sim.damageBuilding(b, dmg, null);
-              } else {
-                b.hp = Math.max(0, b.hp - dmg);
-              }
-            }
-          }
-        }
+        applyCrystalBlastDamage(sim, w.x, w.z, 4.5, 95, 0.5);
       }
     }
   }
@@ -1391,42 +1319,34 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
         else sim.effects.push(fx);
       }
 
-      for (let dz = -3; dz <= 3; dz++) {
-        for (let dx = -3; dx <= 3; dx++) {
-          const tx = node.tx + dx;
-          const tz = node.tz + dz;
-          if (!map.inBounds(tx, tz)) continue;
-          const dist = Math.hypot(dx, dz);
-          if (dist > 3.2) continue;
+      forEachSeepNeighborhoodTile(map, node, 3, 3.2, (idx, dist, tx, tz) => {
+        const biome = map.biomes[idx];
+        if (
+          biome !== BIOME.CONCRETE &&
+          biome !== BIOME.ASPHALT &&
+          !(buildingGrid && buildingGrid[idx]) &&
+          !(obstructGrid && obstructGrid[idx])
+        ) {
+          cs.roots[idx] = Math.min(1.0, cs.roots[idx] + 0.42);
+          cs.rootVariant[idx] = node.variant;
+        }
 
-          const idx = tz * MAP_SIZE + tx;
-          const biome = map.biomes[idx];
-          if (
-            biome !== BIOME.CONCRETE &&
-            biome !== BIOME.ASPHALT &&
-            !(buildingGrid && buildingGrid[idx]) &&
-            !(obstructGrid && obstructGrid[idx])
-          ) {
-            cs.roots[idx] = Math.min(1.0, cs.roots[idx] + 0.42);
-            cs.rootVariant[idx] = node.variant;
-          }
-
-          if (node.reserve > 0 && dist <= 2.6 && cs.canTileGrowCrystal(tx, tz, buildingGrid, obstructGrid)) {
-            const room = cs.amount[idx] === 0 ? 18 : Math.min(18, CRYSTAL_CONFIG.maxAmount - cs.amount[idx]);
-            const addAmt = Math.min(room, node.reserve);
-            if (addAmt > 0) {
-              if (cs.amount[idx] === 0) {
-                cs.amount[idx] = addAmt;
-                cs.variant[idx] = node.variant;
-                cs.growthScale[idx] = 0.38;
-              } else {
-                cs.amount[idx] = Math.min(CRYSTAL_CONFIG.maxAmount, cs.amount[idx] + addAmt);
-              }
-              node.reserve -= addAmt;
+        const reserve = node.reserve ?? 0;
+        if (reserve > 0 && dist <= 2.6 && cs.canTileGrowCrystal(tx, tz, buildingGrid, obstructGrid)) {
+          const room = cs.amount[idx] === 0 ? 18 : Math.min(18, CRYSTAL_CONFIG.maxAmount - cs.amount[idx]);
+          const addAmt = Math.min(room, reserve);
+          if (addAmt > 0) {
+            if (cs.amount[idx] === 0) {
+              cs.amount[idx] = addAmt;
+              cs.variant[idx] = node.variant;
+              cs.growthScale[idx] = 0.38;
+            } else {
+              cs.amount[idx] = Math.min(CRYSTAL_CONFIG.maxAmount, cs.amount[idx] + addAmt);
             }
+            node.reserve = reserve - addAmt;
           }
         }
-      }
+      });
       cs.seepReserves[ni] = node.reserve;
     }
   }

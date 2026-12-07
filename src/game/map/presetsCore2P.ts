@@ -4,6 +4,7 @@
 
 import { clamp, lerp, smoothstep } from '../../engine/math.js';
 import { BIOME, fbm2D, paintDisk, type LegacyMapContext } from './constants.js';
+import { forEachNoiseTile, paintCliffRects, paintDiskZone } from './presetHelpers.js';
 import { paintAsphaltPolyline } from './roadsAndUrban.js';
 import { paintCliffMesa, paintFordCrossing, paintSeepStream, paintWaterBay } from './terrainSculpting.js';
 
@@ -26,15 +27,11 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
 
   if (id === 'rustbasin') {
     ctx.theme = 'wasteland';
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.052, tz * 0.052, seed);
-        const ridge = fbm2D(tx * 0.095, tz * 0.095, seed + 17) - 0.5;
-        heights[idx] = (n - 0.5) * 0.65 + ridge * 0.25;
-        biomes[idx] = BIOME.DIRT;
-      }
-    }
+    forEachNoiseTile(ctx, 0.052, (tx, tz, idx, n) => {
+      const ridge = fbm2D(tx * 0.095, tz * 0.095, seed + 17) - 0.5;
+      heights[idx] = (n - 0.5) * 0.65 + ridge * 0.25;
+      biomes[idx] = BIOME.DIRT;
+    });
 
     // Winding diagonal toxic canyon river across valley
     for (let tz = 0; tz < GS; tz++) {
@@ -348,24 +345,20 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
 
   if (id === 'bridgehead') {
     ctx.theme = 'acid_marsh';
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        const dDiag = Math.abs(tx - tz);
-        if (dDiag < 16.5) {
-          biomes[idx] = dDiag < 10.5 ? BIOME.SEEP : BIOME.MARSH;
-          heights[idx] = dDiag < 10.5 ? -0.95 : -0.25;
-          moisture[idx] = dDiag < 10.5 ? 1.0 : 0.78;
-          walkGrid[idx] = dDiag < 10.5 ? 0 : 1;
-          buildGrid[idx] = 0;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = (n - 0.5) * 0.35;
-          moisture[idx] = clamp(0.62 - (dDiag - 16.5) * 0.03, 0.12, 0.62);
-        }
+    forEachNoiseTile(ctx, 0.055, (tx, tz, idx, n) => {
+      const dDiag = Math.abs(tx - tz);
+      if (dDiag < 16.5) {
+        biomes[idx] = dDiag < 10.5 ? BIOME.SEEP : BIOME.MARSH;
+        heights[idx] = dDiag < 10.5 ? -0.95 : -0.25;
+        moisture[idx] = dDiag < 10.5 ? 1.0 : 0.78;
+        walkGrid[idx] = dDiag < 10.5 ? 0 : 1;
+        buildGrid[idx] = 0;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = (n - 0.5) * 0.35;
+        moisture[idx] = clamp(0.62 - (dDiag - 16.5) * 0.03, 0.12, 0.62);
       }
-    }
+    });
 
     // Side acid basins near base edges
     paintSeepStream(
@@ -400,29 +393,19 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
     );
 
     // Central fortified Voltaic island inside chasm
-    paintDisk(biomes, GC, GC, 13.0, BIOME.DIRT, GS);
-    paintDisk(heights, GC, GC, 13.0, 0.25, GS);
-    paintDisk(walkGrid, GC, GC, 13.0, 1, GS);
-    paintDisk(buildGrid, GC, GC, 13.0, 0, GS);
+    paintDiskZone(ctx, GC, GC, 13.0, BIOME.DIRT, 0.25, 0);
 
     // Outer megacity canyon cliff rims behind SW/NE flanks + sculpted valley flank ridges
-    const cliffBanks = [
-      [3, 110, 6, 139],
-      [6, 137, 34, 140],
-      [137, 4, 140, 34],
-      [109, 3, 138, 6],
-    ];
-    for (const [x0, z0, x1, z1] of cliffBanks) {
-      for (let tz = z0; tz <= z1; tz++) {
-        for (let tx = x0; tx <= x1; tx++) {
-          const idx = tz * GS + tx;
-          biomes[idx] = BIOME.CLIFF;
-          heights[idx] = 1.9;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        }
-      }
-    }
+    paintCliffRects(
+      ctx,
+      [
+        [3, 110, 6, 139],
+        [6, 137, 34, 140],
+        [137, 4, 140, 34],
+        [109, 3, 138, 6],
+      ],
+      1.9
+    );
     paintCliffMesa(44, 13, 4.4, 2.3, biomes, heights, walkGrid, buildGrid, seed + 211, ctx.spawns, GS);
     paintCliffMesa(99, 130, 4.4, 2.3, biomes, heights, walkGrid, buildGrid, seed + 223, ctx.spawns, GS);
 
@@ -531,29 +514,25 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
   if (id === 'caldera') {
     ctx.theme = 'voltaic_caldera';
     // 'caldera' — Expansive Concentric Crater with Rocky Containment Rings
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const dCenter = Math.hypot(tx - GC, tz - GC);
-        const n = fbm2D(tx * 0.055, tz * 0.055, seed);
-        if (dCenter < 5.5) {
-          biomes[idx] = BIOME.SEEP;
-          heights[idx] = -0.68;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        } else if (dCenter < 18.0) {
-          biomes[idx] = BIOME.MARSH;
-          heights[idx] = -0.18;
-          moisture[idx] = clamp(1.0 - (dCenter - 5.5) / 13.5, 0.5, 0.95);
-          buildGrid[idx] = 0;
-        } else {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = (n - 0.5) * 0.45 + smoothstep(26, 52, dCenter) * 0.65;
-          moisture[idx] = clamp(0.48 * (1.0 - (dCenter - 18.0) / 22.0), 0.12, 0.48);
-        }
+    forEachNoiseTile(ctx, 0.055, (tx, tz, idx, n) => {
+      const dCenter = Math.hypot(tx - GC, tz - GC);
+      if (dCenter < 5.5) {
+        biomes[idx] = BIOME.SEEP;
+        heights[idx] = -0.68;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
+      } else if (dCenter < 18.0) {
+        biomes[idx] = BIOME.MARSH;
+        heights[idx] = -0.18;
+        moisture[idx] = clamp(1.0 - (dCenter - 5.5) / 13.5, 0.5, 0.95);
+        buildGrid[idx] = 0;
+      } else {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = (n - 0.5) * 0.45 + smoothstep(26, 52, dCenter) * 0.65;
+        moisture[idx] = clamp(0.48 * (1.0 - (dCenter - 18.0) / 22.0), 0.12, 0.48);
       }
-    }
+    });
 
     paintSeepStream(
       [
@@ -714,23 +693,16 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
     paintFordCrossing(20, 42, 28, 42, 1.9, biomes, heights, moisture, walkGrid, buildGrid, -0.22, GS);
     paintFordCrossing(115, 101, 123, 101, 1.9, biomes, heights, moisture, walkGrid, buildGrid, -0.22, GS);
 
-    const bankRects = [
-      [3, 108, 6, 139],
-      [6, 137, 34, 140],
-      [137, 4, 140, 35],
-      [109, 3, 138, 6],
-    ];
-    for (const [x0, z0, x1, z1] of bankRects) {
-      for (let tz = z0; tz <= z1; tz++) {
-        for (let tx = x0; tx <= x1; tx++) {
-          const idx = tz * GS + tx;
-          biomes[idx] = BIOME.CLIFF;
-          heights[idx] = 2.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        }
-      }
-    }
+    paintCliffRects(
+      ctx,
+      [
+        [3, 108, 6, 139],
+        [6, 137, 34, 140],
+        [137, 4, 140, 35],
+        [109, 3, 138, 6],
+      ],
+      2.0
+    );
 
     for (const [cx, cz, cr] of [
       [9, 9, 5.8],

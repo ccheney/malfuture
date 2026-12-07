@@ -13,12 +13,13 @@
  *    and forked 3D cel-lightning bolts during Ion Storms).
  */
 
-import { TILE_SIZE, MAP_SIZE, clamp, lerp, Mat4 } from './math.js';
-import { PALETTE, getPalette, getTeamColor } from '../assets/palette.js';
+import { TILE_SIZE, MAP_SIZE, clamp, lerp } from './math.js';
+import { PALETTE, getPalette } from '../assets/palette.js';
 import { buildExpansionModels } from '../assets/expansionModels.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { buildFilletedMaglevPath, computeMaglevBridgeClearanceY, sampleClosedPath } from '../game/worldMechanics.js';
 import { isNewSceneRuleItem } from '../game/expansionConfig.js';
+import { forEachActiveTechLandmark } from '../game/worldSystemHelpers.js';
 import {
   getRememberedBridge,
   getRememberedCache,
@@ -30,49 +31,20 @@ import {
   getRememberedVault,
   getRememberedWaystation,
 } from '../game/fogMemory.js';
-import {
-  VERTEX_STRIDE_FLOATS,
-  acquireProgram,
-  releaseProgram,
-  setStaticSampler,
-  uploadMesh,
-  destroyMesh,
-  createDynamicBuffer,
-  type DynamicBufferState,
-  type GpuMesh,
-} from './gl.js';
-import {
-  type SharedPartBatch,
-  canUseHardwareInstancing,
-  disposeSharedPartBatches,
-  ensurePartGbufStorage,
-  ensurePartShadowStorage,
-  flushGbufPartBatches,
-  flushShadowPartBatches,
-  getOrCreateSharedPartBatch,
-  packPartGbufInstance,
-  packPartShadowInstance,
-} from './render/partBatchPool.js';
+import { uploadMesh, destroyMesh, createDynamicBuffer, type GpuMesh } from './gl.js';
+import * as SubRender from './render/subRendererCommon.js';
+import { SubRendererBase, type SubRendererProgramSpec } from './render/subRendererCommon.js';
 import { CATENARY_LINK_CAP } from '../game/map/propPlacement.js';
 import {
   emitSiteMarking,
+  makeColorTupleSiteSink,
   siteMarkingFocus,
   siteMarkingKindForTechLandmark,
   type MapObjectFocusLike,
   type SiteMarkingKind,
   type SiteMarkingState,
 } from './render/siteMarkings.js';
-import {
-  SHADOW_DEPTH_VS,
-  SHADOW_DEPTH_FS,
-  SHADOW_MATRIX_INSTANCED_VS,
-  MESH_CEL_VS,
-  MESH_CEL_FS,
-  MESH_CEL_INSTANCED_VS,
-  MESH_CEL_INSTANCED_FS,
-  FX_OVERLAY_VS,
-  FX_OVERLAY_FS,
-} from './shaders.js';
+import { FX_OVERLAY_VS, FX_OVERLAY_FS } from './shaders.js';
 
 export type RgbColor = readonly [number, number, number] | number[] | Float32Array;
 
@@ -93,7 +65,7 @@ export interface ExpansionTeamColors {
   accent: RgbColor;
 }
 
-export interface ExpansionRendererHost {
+export interface ExpansionRendererHost extends SubRender.FxQuadForwardTarget {
   programs?: Record<string, WebGLProgram | undefined>;
   ignoreFog?: boolean;
   width?: number;
@@ -135,49 +107,9 @@ export interface ExpansionRendererHost {
     maxZ: number;
   };
   _bindCommonLightingUniforms?: (program: any, camera: any, time: number) => void;
-  _pushFxQuad?: (
-    p0: any,
-    p1: any,
-    p2: any,
-    p3: any,
-    col: any,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth?: number,
-    paramY?: number,
-    paramZ?: number
-  ) => void;
-  _pushFxQuadRaw?: (
-    x0: number,
-    y0: number,
-    z0: number,
-    x1: number,
-    y1: number,
-    z1: number,
-    x2: number,
-    y2: number,
-    z2: number,
-    x3: number,
-    y3: number,
-    z3: number,
-    r: number,
-    g: number,
-    b: number,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth?: number,
-    paramY?: number,
-    paramZ?: number
-  ) => void;
 }
 
-export interface ExpansionProgramSpec {
-  key: string;
-  vs: string;
-  fs: string;
-}
+export type ExpansionProgramSpec = SubRendererProgramSpec;
 
 export interface ExpansionEnvironmentOverrides {
   disasterReentry: number;
@@ -305,50 +237,162 @@ function encodeExpansionObjectId(index: number): number {
   return slot / 255.0;
 }
 
+const EXPANSION_PART_ORDER: Record<string, number> = {
+  body: 0,
+  turret: 1,
+  barrel: 2,
+  legL: 3,
+  legR: 4,
+  ring: 5,
+  ringInner: 6,
+  dish: 7,
+  crane: 8,
+  radar: 9,
+  turbine: 10,
+  crystal: 11,
+  holo: 12,
+};
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getSimRelics(sim: any): any[] {
+  return (
+    sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : [])
+  );
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function findAliveRelicCarrier(sim: any, carrierId: unknown): any {
+  return (sim?.units || []).find((u: any) => u && u.id === carrierId && u.hp > 0) ?? null;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getSimCaches(sim: any): any[] {
+  return sim?.caches?.caches || sim?.caches?.items || sim?.supplyCaches || [];
+}
+
+function forEachActiveCache(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  sim: any,
+  localTeam: number,
+  ignoreFog: boolean,
+  inBounds: (wx: number, wz: number, pad?: number) => boolean,
+  pad: number | undefined,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  extraFilter: ((c: any, wx: number, wz: number) => boolean) | null,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  visitor: (c: any, wx: number, wz: number, idx: number) => void
+): void {
+  const caches = getSimCaches(sim);
+  for (let i = 0; i < caches.length; i++) {
+    const c = caches[i];
+    if (!c) continue;
+    const wx = c.x ?? c.wx ?? 0;
+    const wz = c.z ?? c.wz ?? 0;
+    if (!inBounds(wx, wz, pad)) continue;
+    if (extraFilter && !extraFilter(c, wx, wz)) continue;
+    const memCache = getRememberedCache(sim, { ...c, x: wx, z: wz }, localTeam, ignoreFog);
+    if (memCache.collected || c.consumed) continue;
+    visitor(c, wx, wz, i);
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getSimVaults(sim: any): any[] {
+  return sim?.caches?.vaults || sim?.vaults || [];
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getSimSacredSites(sim: any): any[] {
+  return sim?.worldMechanics?.sacredSites || sim?.sacredSites || sim?.map?.sacredSites || [];
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getSimGarrisons(sim: any): any[] {
+  return sim?.worldMechanics?.garrisons || sim?.garrisons || sim?.map?.garrisons || [];
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getSimBridges(sim: any): any[] {
+  return sim?.mutators?.bridges === false
+    ? []
+    : sim?.worldMechanics?.bridges || sim?.bridges || [...(sim?.map?.bridges || []), ...(sim?.map?.viaducts || [])];
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function resolveBridgeGeometry(br: any): {
+  lenTiles: number;
+  axis: string;
+  wx: number;
+  wz: number;
+  lenWorld: number;
+  yaw: number;
+  dx: number;
+  dz: number;
+  px: number;
+  pz: number;
+  deckY: number;
+} {
+  const lenTiles = br.length || 6;
+  const axis = br.axis || 'z';
+  const wx = br.x ?? br.wx ?? ((br.tx ?? 0) + (axis === 'x' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
+  const wz = br.z ?? br.wz ?? ((br.tz ?? 0) + (axis === 'z' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
+  const lenWorld = lenTiles * TILE_SIZE;
+  const yaw = Number.isFinite(br.yaw) ? br.yaw : axis === 'x' ? Math.PI * 0.5 : 0;
+  return {
+    lenTiles,
+    axis,
+    wx,
+    wz,
+    lenWorld,
+    yaw,
+    dx: Math.sin(yaw),
+    dz: Math.cos(yaw),
+    px: Math.cos(yaw),
+    pz: -Math.sin(yaw),
+    deckY: br.y ?? 0.22,
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function resolveBridgeKioskXZ(br: any): [number | null, number | null] {
+  return [
+    br.kioskX ?? (br.kioskTx !== undefined ? (br.kioskTx + 0.5) * TILE_SIZE : null),
+    br.kioskZ ?? (br.kioskTz !== undefined ? (br.kioskTz + 0.5) * TILE_SIZE : null),
+  ];
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function isCacheFalling(c: any): boolean {
+  return Boolean(c.falling || (c.fallProgress !== undefined && c.fallProgress < 1.0));
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function resolveRelicPosition(sim: any, r: any, alpha: number): { wx: number; wz: number; carrier: any } {
+  let wx = r.x ?? r.wx ?? 0;
+  let wz = r.z ?? r.wz ?? 0;
+  let carrier = null;
+  if (r.carrierId != null) {
+    carrier = findAliveRelicCarrier(sim, r.carrierId);
+    if (carrier) {
+      wx = lerp(carrier.prevX ?? carrier.x, carrier.x, alpha);
+      wz = lerp(carrier.prevZ ?? carrier.z, carrier.z, alpha);
+    }
+  }
+  return { wx, wz, carrier };
+}
+
 function hash01(n: number): number {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
   return s - Math.floor(s);
 }
 
-export class ExpansionRenderer {
+export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, ExpansionDrawItem, ExpansionParticle> {
   gl: WebGL2RenderingContext;
   renderer: ExpansionRendererHost | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   modelLib: any;
   models: Record<string, NormalizedExpansionModel>;
-  private _ownedMeshes: GpuMesh[];
-  private _ownedPrograms: WebGLProgram[];
-  programs: Record<string, WebGLProgram>;
-  initialized: boolean;
-  private _modelMat: Float32Array;
-  private _localPartMat: Float32Array;
-  private _worldPartMat: Float32Array;
-  private _tmpMatA: Float32Array;
-  private _tmpMatB: Float32Array;
-  private _tmpMatC: Float32Array;
-  private _normalMat: Float32Array;
-  fxBatch: DynamicBufferState | null;
-  private _fxVerts: Float32Array;
-  private _fxIndices: Uint32Array;
-  private _fxVertCount: number;
-  private _fxIndexCount: number;
   private _useRendererFx: boolean;
-  private _particles: ExpansionParticle[];
-  private _particleFree: ExpansionParticle[];
-  private _particleCursor: number;
-  private _lastTime: number | null;
-  private _emitAccum: number;
-  private _rngState: number;
-  private _drawItemsPool: ExpansionDrawItem[];
-  private _drawItemsActive: ExpansionDrawItem[];
-  private _collectedSeq: number;
-  private _collectedSim: unknown;
-  private _partBatches: Map<NormalizedExpansionPart, SharedPartBatch<NormalizedExpansionPart>>;
-  private _activeShadowBatches: SharedPartBatch<NormalizedExpansionPart>[];
-  private _activeGbufBatches: SharedPartBatch<NormalizedExpansionPart>[];
-  private _fallbackShadowParts: { part: NormalizedExpansionPart; worldMat: Float32Array }[];
-  private _fallbackGbufParts: { item: ExpansionDrawItem; part: NormalizedExpansionPart; worldMat: Float32Array }[];
-  private _worldPartMatsScratch: Float32Array[];
   private _markedObjects: Set<object>;
   private _coveredBridgeIds: Set<string | number>;
   private _coveredChokeIds: Set<string | number>;
@@ -363,47 +407,12 @@ export class ExpansionRenderer {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   constructor(gl: WebGL2RenderingContext, renderer: ExpansionRendererHost | null = null, modelLib: any = null) {
+    super(0x7a2b51d9);
     this.gl = gl;
     this.renderer = renderer;
     this.modelLib = modelLib;
-
     this.models = {};
-    this._ownedMeshes = [];
-    this._ownedPrograms = [];
-    this.programs = {};
-    this.initialized = false;
-
-    this._modelMat = Mat4.create();
-    this._localPartMat = Mat4.create();
-    this._worldPartMat = Mat4.create();
-    this._tmpMatA = Mat4.create();
-    this._tmpMatB = Mat4.create();
-    this._tmpMatC = Mat4.create();
-    this._normalMat = new Float32Array(9);
-
-    this.fxBatch = null;
-    this._fxVerts = new Float32Array(16384 * VERTEX_STRIDE_FLOATS);
-    this._fxIndices = new Uint32Array(49152);
-    this._fxVertCount = 0;
-    this._fxIndexCount = 0;
     this._useRendererFx = false;
-
-    this._particles = [];
-    this._particleFree = [];
-    this._particleCursor = 0;
-    this._lastTime = null;
-    this._emitAccum = 0;
-    this._rngState = 0x7a2b51d9;
-    this._drawItemsPool = [];
-    this._drawItemsActive = [];
-    this._collectedSeq = -1;
-    this._collectedSim = null;
-    this._partBatches = new Map();
-    this._activeShadowBatches = [];
-    this._activeGbufBatches = [];
-    this._fallbackShadowParts = [];
-    this._fallbackGbufParts = [];
-    this._worldPartMatsScratch = [];
     this._markedObjects = new Set();
     this._coveredBridgeIds = new Set();
     this._coveredChokeIds = new Set();
@@ -613,13 +622,7 @@ export class ExpansionRenderer {
   }
 
   getProgramSpecs(): ExpansionProgramSpec[] {
-    return [
-      { key: 'shadowDepth', vs: SHADOW_DEPTH_VS, fs: SHADOW_DEPTH_FS },
-      { key: 'shadowMatrixInstanced', vs: SHADOW_MATRIX_INSTANCED_VS, fs: SHADOW_DEPTH_FS },
-      { key: 'meshCel', vs: MESH_CEL_VS, fs: MESH_CEL_FS },
-      { key: 'meshCelInstanced', vs: MESH_CEL_INSTANCED_VS, fs: MESH_CEL_INSTANCED_FS },
-      { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
-    ];
+    return [...SubRender.CORE_SUBRENDERER_PROGRAM_SPECS, { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS }];
   }
 
   init(precompiledPrograms: Record<string, WebGLProgram | undefined> | null = null): this {
@@ -630,24 +633,14 @@ export class ExpansionRenderer {
     this.setModelLibrary(this.modelLib);
 
     // Borrow programs from ComicRenderer/precompiledPrograms when available, else acquire via ShaderRegistry
-    const rProgs = this.renderer?.programs || {};
-    const ensureProgram = (key: string, vs: string, fs: string): void => {
-      if (precompiledPrograms?.[key]) {
-        this.programs[key] = precompiledPrograms[key];
-      } else if (rProgs[key]) {
-        this.programs[key] = rProgs[key];
-      } else if (gl) {
-        const prog = acquireProgram(gl, vs, fs);
-        this.programs[key] = prog;
-        this._ownedPrograms.push(prog);
-      }
-    };
-
-    ensureProgram('shadowDepth', SHADOW_DEPTH_VS, SHADOW_DEPTH_FS);
-    ensureProgram('shadowMatrixInstanced', SHADOW_MATRIX_INSTANCED_VS, SHADOW_DEPTH_FS);
-    ensureProgram('meshCel', MESH_CEL_VS, MESH_CEL_FS);
-    ensureProgram('meshCelInstanced', MESH_CEL_INSTANCED_VS, MESH_CEL_INSTANCED_FS);
-    ensureProgram('fxOverlay', FX_OVERLAY_VS, FX_OVERLAY_FS);
+    SubRender.acquireSubRendererPrograms(
+      gl,
+      this.getProgramSpecs(),
+      precompiledPrograms,
+      this.renderer?.programs,
+      this.programs,
+      this._ownedPrograms
+    );
 
     if (gl) {
       this.fxBatch = createDynamicBuffer(gl, 16384, 49152);
@@ -720,61 +713,12 @@ export class ExpansionRenderer {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private _normalizeModel(item: any): NormalizedExpansionModel | null {
-    if (!item) return null;
-    const gl = this.gl;
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const uploadPart = (role: string, part: any): NormalizedExpansionPart | null => {
-      if (!part) return null;
-      const rawMesh = part.mesh || part;
-      let gpu = rawMesh;
-      if (gl && !rawMesh.vao && rawMesh.vertices && rawMesh.indices) {
-        gpu = uploadMesh(gl, rawMesh);
-        this._ownedMeshes.push(gpu);
-      }
-      return {
-        ...gpu,
-        vertices: rawMesh.vertices || gpu.vertices || null,
-        role: part.role || role,
-        pivot: part.pivot || [0, 0, 0],
-        parent: part.parent || null,
-      };
-    };
-
-    if (Array.isArray(item.parts)) {
-      const parts = item.parts
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .map((p: any, idx: number) => uploadPart(p.role || `part${idx}`, p))
-        .filter((p: NormalizedExpansionPart | null): p is NormalizedExpansionPart => Boolean(p));
-      return { ...item, parts };
-    }
-    if (item.parts && typeof item.parts === 'object') {
-      const order: Record<string, number> = {
-        body: 0,
-        turret: 1,
-        barrel: 2,
-        legL: 3,
-        legR: 4,
-        ring: 5,
-        ringInner: 6,
-        dish: 7,
-        crane: 8,
-        radar: 9,
-        turbine: 10,
-        crystal: 11,
-        holo: 12,
-      };
-      const entries = Object.entries(item.parts).sort((a, b) => (order[a[0]] ?? 99) - (order[b[0]] ?? 99));
-      const parts = entries
-        .map(([role, part]) => uploadPart(role, part))
-        .filter((p): p is NormalizedExpansionPart => Boolean(p));
-      return { ...item, parts };
-    }
-    if (item.vertices && item.indices) {
-      const uploaded = uploadPart('body', item);
-      return { ...item, parts: uploaded ? [uploaded] : [] };
-    }
-    return null;
+    return SubRender.normalizeSubRendererModel<NormalizedExpansionPart>(
+      this.gl,
+      item,
+      this._ownedMeshes,
+      EXPANSION_PART_ORDER
+    );
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -796,27 +740,12 @@ export class ExpansionRenderer {
   }
 
   private _rand(): number {
-    let x = this._rngState | 0;
-    x ^= x << 13;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    this._rngState = x;
-    return ((x >>> 0) & 0x7fffffff) / 0x80000000;
+    return SubRender.stepXorshift32(this);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private _sampleHeight(sim: any, wx: number, wz: number): number {
-    if (this.renderer && typeof this.renderer.sampleTerrainHeight === 'function') {
-      return this.renderer.sampleTerrainHeight(wx, wz);
-    }
-    if (sim?.map?.getHeightAtWorld) return sim.map.getHeightAtWorld(wx, wz);
-    if (sim?.map?.getHeightAt) return sim.map.getHeightAt(wx, wz);
-    const heights = sim?.map?.heights;
-    if (!heights) return 0;
-    const size = sim.map.size || MAP_SIZE;
-    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, size - 1);
-    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, size - 1);
-    return heights[tz * size + tx] || 0;
+    return SubRender.sampleSubRendererHeight(this.renderer, sim, wx, wz);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -829,75 +758,19 @@ export class ExpansionRenderer {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private _isExplored(sim: any, wx: number, wz: number): boolean {
-    if (this.renderer?.ignoreFog) return true;
-    if (!sim?.fog) return true;
-    const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
-    const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
-    if (typeof sim.fog.isExplored === 'function') return sim.fog.isExplored(tx, tz);
-    if (typeof sim.fog.isWorldVisible === 'function') return sim.fog.isWorldVisible(wx, wz);
-    return true;
+    return SubRender.isSubRendererExplored(this.renderer, sim, wx, wz);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private _getTeamColors(sim: any, teamId: number | null | undefined): ExpansionTeamColors {
-    if (teamId === undefined || teamId === null || teamId < 0) {
-      if (teamId === -2) {
-        return {
-          primary: [0.88, 0.22, 0.24],
-          secondary: PALETTE.fx.gold,
-          accent: PALETTE.metal.deepSteel,
-        };
-      }
-      return {
-        primary: PALETTE.metal.gunmetal,
-        secondary: PALETTE.fx.gold,
-        accent: PALETTE.vitrix.voltaicMid,
-      };
-    }
-    if (this.renderer && typeof this.renderer._getEntityTeamColors === 'function') {
-      return this.renderer._getEntityTeamColors(sim, { team: teamId });
-    }
-    const tc = getTeamColor(teamId);
-    return {
-      primary: tc.primary,
-      secondary: tc.secondary,
-      accent: tc.accent,
-    };
+    return SubRender.resolveSubRendererTeamColors(this.renderer, sim, teamId, null, true);
   }
 
   private _computeNormalMat3(m: Float32Array): Float32Array {
     if (this.renderer && typeof this.renderer._computeNormalMat3 === 'function') {
       return this.renderer._computeNormalMat3(m);
     }
-    const a00 = m[0],
-      a01 = m[1],
-      a02 = m[2];
-    const a10 = m[4],
-      a11 = m[5],
-      a12 = m[6];
-    const a20 = m[8],
-      a21 = m[9],
-      a22 = m[10];
-    const b01 = a22 * a11 - a12 * a21;
-    const b11 = -a22 * a10 + a12 * a20;
-    const b21 = a21 * a10 - a11 * a20;
-    let det = a00 * b01 + a01 * b11 + a02 * b21;
-    if (!det) {
-      this._normalMat.set([1, 0, 0, 0, 1, 0, 0, 0, 1]);
-      return this._normalMat;
-    }
-    det = 1.0 / det;
-    const out = this._normalMat;
-    out[0] = b01 * det;
-    out[1] = (-a22 * a01 + a02 * a21) * det;
-    out[2] = (a12 * a01 - a02 * a11) * det;
-    out[3] = b11 * det;
-    out[4] = (a22 * a00 - a02 * a20) * det;
-    out[5] = (-a12 * a00 + a02 * a10) * det;
-    out[6] = b21 * det;
-    out[7] = (-a21 * a00 + a01 * a20) * det;
-    out[8] = (a11 * a00 - a01 * a10) * det;
-    return out;
+    return SubRender.computeNormalMat3Into(m, this._normalMat);
   }
 
   private _computeCullBounds(camera: ExpansionCameraLike | null): {
@@ -930,20 +803,17 @@ export class ExpansionRenderer {
     if (this.renderer && typeof this.renderer._bindCommonLightingUniforms === 'function') {
       this.renderer._bindCommonLightingUniforms(program, camera, time);
     } else {
-      if (u.uViewProj && camera?.viewProj) gl.uniformMatrix4fv(u.uViewProj, false, camera.viewProj);
-      if (u.uView && camera?.view) gl.uniformMatrix4fv(u.uView, false, camera.view);
-      if (u.uCameraPos && camera?.eye) gl.uniform3fv(u.uCameraPos, camera.eye);
-      if (u.uSunDir) gl.uniform3f(u.uSunDir, 0.58, 0.72, 0.38);
-      if (u.uSunColor) gl.uniform3fv(u.uSunColor, PALETTE.sunLight);
-      if (u.uSkyAmbient) gl.uniform3fv(u.uSkyAmbient, PALETTE.skyAmbient);
-      if (u.uShadowTint) gl.uniform3fv(u.uShadowTint, PALETTE.shadowTint);
-      if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
-      if (u.uFogExploredTint) gl.uniform3fv(u.uFogExploredTint, PALETTE.fogExploredTint);
-      if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, PALETTE.haze);
-      if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, MAP_SIZE * TILE_SIZE);
-      if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, 1.0);
-      if (u.uTime) gl.uniform1f(u.uTime, time);
-      if (u.uShadowEnabled) gl.uniform1f(u.uShadowEnabled, 0.0);
+      SubRender.bindFallbackLightingUniforms(
+        gl,
+        u,
+        camera?.viewProj,
+        camera?.view,
+        camera?.eye,
+        this.renderer?.inkColor || PALETTE.ink,
+        MAP_SIZE * TILE_SIZE,
+        1.0,
+        time
+      );
     }
     const env = this.getEnvironmentOverrides(sim);
     if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, env.disasterReentry);
@@ -964,12 +834,9 @@ export class ExpansionRenderer {
     const camBounds =
       this.renderer?._ambientCullBounds || (camera ? this._computeCullBounds(camera) : ctx?.bounds) || EXP_INF_BOUNDS;
     const shadowBounds = ctx?.bounds || this.renderer?._shadowCullBounds || camBounds;
-    const minX = Math.min(camBounds.minX, shadowBounds.minX);
-    const maxX = Math.max(camBounds.maxX, shadowBounds.maxX);
-    const minZ = Math.min(camBounds.minZ, shadowBounds.minZ);
-    const maxZ = Math.max(camBounds.maxZ, shadowBounds.maxZ);
+    const unionBounds = SubRender.computeUnionBounds(camBounds, shadowBounds);
     const inBounds = (wx: number, wz: number, pad = 6.0): boolean =>
-      wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
+      SubRender.isPointInBounds(unionBounds, wx, wz, pad);
 
     const items = (this._drawItemsActive ??= []);
     const pool = (this._drawItemsPool ??= []);
@@ -979,99 +846,61 @@ export class ExpansionRenderer {
 
     const pushMesh = (modelKey: string, wx: number, wy: number, wz: number, opts: PushMeshOpts = {}): void => {
       const model = this.models[modelKey];
-      if (!model || !model.parts || model.parts.length === 0) return;
-      const pad = 12.0;
-      const inCamera =
-        wx + pad >= camBounds.minX &&
-        wx - pad <= camBounds.maxX &&
-        wz + pad >= camBounds.minZ &&
-        wz - pad <= camBounds.maxZ;
-      const castShadow = opts.castShadow !== false;
-      const inShadow =
-        castShadow &&
-        wx + pad >= shadowBounds.minX &&
-        wx - pad <= shadowBounds.maxX &&
-        wz + pad >= shadowBounds.minZ &&
-        wz - pad <= shadowBounds.maxZ;
-      if (!inCamera && !inShadow) return;
-
       const sc = opts.scale ?? 1.0;
       const sx = Array.isArray(sc) ? sc[0] : (opts.sx ?? (sc as number));
       const sy = Array.isArray(sc) ? sc[1] : (opts.sy ?? (sc as number));
       const sz = Array.isArray(sc) ? sc[2] : (opts.sz ?? (sc as number));
-      let item = pool[poolIdx];
-      if (!item) {
-        item = {
-          model,
-          modelKey,
-          wx,
-          wy,
-          wz,
-          rx: 0,
-          yaw: 0,
-          rz: 0,
-          sx: 1,
-          sy: 1,
-          sz: 1,
-          team: -1,
-          factionColors: this._getTeamColors(sim, -1),
-          emissiveBoost: 1.0,
-          hitFlash: 0.0,
-          buildProgress: 1.0,
+      const team = opts.team ?? -1;
+      const item = SubRender.acquireCulledDrawItem({
+        model,
+        modelKey,
+        wx,
+        wy,
+        wz,
+        pad: 12.0,
+        castShadow: opts.castShadow !== false,
+        camBounds,
+        shadowBounds,
+        pool,
+        poolIndex: poolIdx,
+        rx: opts.rx ?? 0,
+        yaw: opts.yaw ?? 0,
+        rz: opts.rz ?? 0,
+        sx,
+        sy,
+        sz,
+        team,
+        factionColors: opts.factionColors || this._getTeamColors(sim, team),
+        emissiveBoost: opts.emissiveBoost ?? 1.0,
+        hitFlash: opts.hitFlash ?? 0.0,
+        buildProgress: opts.buildProgress ?? 1.0,
+        entity: opts.entity || null,
+        objectId: encodeExpansionObjectId(objIdx),
+        createSlot: () => ({
+          ...this._createBaseDrawItemFields(model, modelKey, wx, wy, wz, this._getTeamColors(sim, -1)),
           tint: EXP_DEFAULT_TINT,
-          castShadow: true,
-          inCamera: true,
-          inShadow: true,
-          entity: null,
-          objectId: 0,
-        };
-        pool[poolIdx] = item;
-      }
+        }),
+      });
+      if (!item) return;
       poolIdx++;
-      item.model = model;
-      item.modelKey = modelKey;
-      item.wx = wx;
-      item.wy = wy;
-      item.wz = wz;
-      item.rx = opts.rx ?? 0;
-      item.yaw = opts.yaw ?? 0;
-      item.rz = opts.rz ?? 0;
-      item.sx = sx;
-      item.sy = sy;
-      item.sz = sz;
-      item.team = opts.team ?? -1;
-      item.factionColors = opts.factionColors || this._getTeamColors(sim, item.team);
-      item.emissiveBoost = opts.emissiveBoost ?? 1.0;
-      item.hitFlash = opts.hitFlash ?? 0.0;
-      item.buildProgress = opts.buildProgress ?? 1.0;
+      objIdx++;
       item.tint = opts.tint || EXP_DEFAULT_TINT;
-      item.castShadow = castShadow;
-      item.inCamera = inCamera;
-      item.inShadow = inShadow;
-      item.entity = opts.entity || null;
-      item.objectId = encodeExpansionObjectId(objIdx++);
       items.push(item);
     };
 
     // 1. Singularity Cores & Sockets
-    const relics =
-      sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : []);
+    const relics = getSimRelics(sim);
     for (let i = 0; i < relics.length; i++) {
       const r = relics[i];
       if (!r) continue;
-      let wx = r.x ?? r.wx ?? 0;
-      let wz = r.z ?? r.wz ?? 0;
+      const resolved = resolveRelicPosition(sim, r, alpha);
+      let wx = resolved.wx;
+      let wz = resolved.wz;
       let wy = this._sampleHeight(sim, wx, wz);
 
       if (r.carrierId != null) {
-        const carrier = (sim?.units || []).find((u: any) => u && u.id === r.carrierId && u.hp > 0);
-        if (carrier) {
-          wx = lerp(carrier.prevX ?? carrier.x, carrier.x, alpha);
-          wz = lerp(carrier.prevZ ?? carrier.z, carrier.z, alpha);
-          wy = (carrier.y ?? this._sampleHeight(sim, wx, wz)) + 1.85;
-        } else {
-          wy += 1.85;
-        }
+        const carrier = resolved.carrier;
+        wy = carrier ? (carrier.y ?? this._sampleHeight(sim, wx, wz)) + 1.85 : wy + 1.85;
         if (inBounds(wx, wz, 8.0)) {
           pushMesh('singularity_core', wx, wy + Math.sin(time * 3.4 + i) * 0.14, wz, {
             scale: 0.56,
@@ -1119,47 +948,41 @@ export class ExpansionRenderer {
     // 2. Supply Caches & Orbital Drop Pods
     const localTeam = sim?.localTeam ?? 0;
     const ignoreFog = Boolean(this.renderer?.ignoreFog);
-    const caches = sim?.caches?.caches || sim?.caches?.items || sim?.supplyCaches || [];
-    for (let i = 0; i < caches.length; i++) {
-      const c = caches[i];
-      if (!c) continue;
-      const wx = c.x ?? c.wx ?? 0;
-      const wz = c.z ?? c.wz ?? 0;
-      if (!inBounds(wx, wz, 6.0)) continue;
-      if (!this._isExplored(sim, wx, wz) && !c.falling) continue;
-      const memCache = getRememberedCache(sim, { ...c, x: wx, z: wz }, localTeam, ignoreFog);
-      if (memCache.collected || c.consumed) continue;
-
-      const groundY = this._sampleHeight(sim, wx, wz);
-      const isFalling = Boolean(c.falling || (c.fallProgress !== undefined && c.fallProgress < 1.0));
-      if (isFalling) {
-        const prog = clamp(c.fallProgress ?? 0.5, 0, 1);
-        const dropY = groundY + (1.0 - prog) * 34.0;
-        pushMesh('supply_drop_pod', wx, dropY, wz, {
-          scale: 1.0,
-          yaw: c.yaw ?? i * 1.1,
-          emissiveBoost: 1.65,
-        });
-      } else {
-        const modelMap: Record<string, string> = {
-          alloy_pallet: 'alloy_pallet',
-          vitrix_canister: 'vitrix_canister',
-          nano_kit: 'nano_kit',
-          combat_chip: 'combat_chip',
-        };
-        const mKey = modelMap[c.type] || 'supply_drop_pod';
-        pushMesh(mKey, wx, groundY, wz, {
-          scale: 1.0,
-          yaw: c.yaw ?? i * 0.9,
-          emissiveBoost: c.decoyArmed ? 1.2 + 0.8 * Math.sin(time * 18) : 1.15,
-        });
+    forEachActiveCache(
+      sim,
+      localTeam,
+      ignoreFog,
+      inBounds,
+      6.0,
+      (c, wx, wz) => this._isExplored(sim, wx, wz) || Boolean(c.falling),
+      (c, wx, wz, i) => {
+        const groundY = this._sampleHeight(sim, wx, wz);
+        if (isCacheFalling(c)) {
+          const dropY = groundY + (1.0 - clamp(c.fallProgress ?? 0.5, 0, 1)) * 34.0;
+          pushMesh('supply_drop_pod', wx, dropY, wz, {
+            scale: 1.0,
+            yaw: c.yaw ?? i * 1.1,
+            emissiveBoost: 1.65,
+          });
+        } else {
+          const modelMap: Record<string, string> = {
+            alloy_pallet: 'alloy_pallet',
+            vitrix_canister: 'vitrix_canister',
+            nano_kit: 'nano_kit',
+            combat_chip: 'combat_chip',
+          };
+          const mKey = modelMap[c.type] || 'supply_drop_pod';
+          pushMesh(mKey, wx, groundY, wz, {
+            scale: 1.0,
+            yaw: c.yaw ?? i * 0.9,
+            emissiveBoost: c.decoyArmed ? 1.2 + 0.8 * Math.sin(time * 18) : 1.15,
+          });
+        }
       }
-    }
+    );
 
     // 3. Guarded Corporate Vaults & Neutral Rogue Guards
-    const vaults = sim?.caches?.vaults || sim?.vaults || [];
-    for (let i = 0; i < vaults.length; i++) {
-      const v = vaults[i];
+    for (const v of getSimVaults(sim)) {
       if (!v) continue;
       const wx = v.x ?? v.wx ?? 0;
       const wz = v.z ?? v.wz ?? 0;
@@ -1199,12 +1022,10 @@ export class ExpansionRenderer {
       sim?.techLandmarks ||
       sim?.map?.techLandmarks ||
       [];
-    for (let i = 0; i < landmarks.length; i++) {
-      const lm = landmarks[i];
-      if (!lm || (hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm))) continue;
+    forEachActiveTechLandmark<Record<string, any>>(landmarks, hideNewSceneRules, isNewSceneRuleItem, (lm) => {
       const wx = lm.x ?? lm.wx ?? ((lm.tx ?? 0) + 0.5) * TILE_SIZE;
       const wz = lm.z ?? lm.wz ?? ((lm.tz ?? 0) + 0.5) * TILE_SIZE;
-      if (!inBounds(wx, wz, 9.0) || !this._isExplored(sim, wx, wz)) continue;
+      if (!inBounds(wx, wz, 9.0) || !this._isExplored(sim, wx, wz)) return;
       const wy = lm.y ?? this._sampleHeight(sim, wx, wz);
       const owner = getRememberedTechLandmark(sim, { ...lm, x: wx, z: wz }, localTeam, ignoreFog).owner;
       const mKey = this.models[lm.type]
@@ -1218,16 +1039,11 @@ export class ExpansionRenderer {
         emissiveBoost: owner >= 0 ? 1.35 : 0.75,
         entity: lm,
       });
-    }
+    });
 
     // 5. Sacred Resonators
-    const sacredSites = sim?.worldMechanics?.sacredSites || sim?.sacredSites || sim?.map?.sacredSites || [];
-    for (let i = 0; i < sacredSites.length; i++) {
-      const sr = sacredSites[i];
-      if (!sr) continue;
-      const wx = sr.x ?? sr.wx ?? ((sr.tx ?? 0) + 0.5) * TILE_SIZE;
-      const wz = sr.z ?? sr.wz ?? ((sr.tz ?? 0) + 0.5) * TILE_SIZE;
-      if (!inBounds(wx, wz, 9.0) || !this._isExplored(sim, wx, wz)) continue;
+    const isExploredAt = (wx: number, wz: number): boolean => this._isExplored(sim, wx, wz);
+    SubRender.forEachMappedHazard(getSimSacredSites(sim), inBounds, 9.0, isExploredAt, (sr, wx, wz, i) => {
       const wy = sr.y ?? this._sampleHeight(sim, wx, wz);
       const owner = getRememberedSacredSite(sim, { ...sr, x: wx, z: wz }, localTeam, ignoreFog).owner;
       pushMesh('sacred_resonator', wx, wy, wz, {
@@ -1236,18 +1052,13 @@ export class ExpansionRenderer {
         emissiveBoost: owner >= 0 ? 1.55 : 0.95,
         entity: sr,
       });
-    }
+    });
 
     // 6. Garrison Strongpoints
-    const garrisons = sim?.worldMechanics?.garrisons || sim?.garrisons || sim?.map?.garrisons || [];
-    for (let i = 0; i < garrisons.length; i++) {
-      const gs = garrisons[i];
-      if (!gs || (hideNewSceneRules && isNewSceneRuleItem('garrison', gs))) continue;
-      const wx = gs.x ?? gs.wx ?? ((gs.tx ?? 0) + 0.5) * TILE_SIZE;
-      const wz = gs.z ?? gs.wz ?? ((gs.tz ?? 0) + 0.5) * TILE_SIZE;
-      if (!inBounds(wx, wz, 8.0) || !this._isExplored(sim, wx, wz)) continue;
+    SubRender.forEachMappedHazard(getSimGarrisons(sim), inBounds, 8.0, isExploredAt, (gs, wx, wz) => {
+      if (hideNewSceneRules && isNewSceneRuleItem('garrison', gs)) return;
       const memG = getRememberedGarrison(sim, { ...gs, x: wx, z: wz }, localTeam, ignoreFog);
-      if (memG.destroyed) continue;
+      if (memG.destroyed) return;
       const wy = gs.y ?? this._sampleHeight(sim, wx, wz);
       const occ = memG.occupantsCount;
       const owner = occ > 0 ? memG.owner : -1;
@@ -1258,7 +1069,7 @@ export class ExpansionRenderer {
         hitFlash: gs.hitFlash || 0,
         entity: gs,
       });
-    }
+    });
 
     // 7. Collapsible Urban Chokes / Gantries
     const chokes =
@@ -1415,27 +1226,13 @@ export class ExpansionRenderer {
     }
 
     // 9. Destructible & Holo Bridges + Kiosks
-    const bridges =
-      sim?.mutators?.bridges === false
-        ? []
-        : sim?.worldMechanics?.bridges || sim?.bridges || [...(sim?.map?.bridges || []), ...(sim?.map?.viaducts || [])];
-    for (let i = 0; i < bridges.length; i++) {
-      const br = bridges[i];
+    for (const br of getSimBridges(sim)) {
       if (!br) continue;
-      const lenTiles = br.length || 6;
-      const axis = br.axis || 'z';
-      const wx = br.x ?? br.wx ?? ((br.tx ?? 0) + (axis === 'x' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
-      const wz = br.z ?? br.wz ?? ((br.tz ?? 0) + (axis === 'z' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
-      const lenWorld = lenTiles * TILE_SIZE;
+      const { lenTiles, wx, wz, lenWorld, yaw, dx, dz, deckY } = resolveBridgeGeometry(br);
       const memBr = getRememberedBridge(sim, { ...br, x: wx, z: wz }, localTeam, ignoreFog);
       const holoTeam = memBr.holoTeam >= 0 ? memBr.holoTeam : (br.owner ?? -1);
 
       if (inBounds(wx, wz, lenWorld * 0.65 + 6.0) && this._isExplored(sim, wx, wz)) {
-        const yaw = Number.isFinite(br.yaw) ? br.yaw : axis === 'x' ? Math.PI * 0.5 : 0;
-        const dx = Math.sin(yaw);
-        const dz = Math.cos(yaw);
-        const deckY = br.y ?? 0.22;
-
         if (memBr.state === 'destroyed') {
           // Abutment stubs at both banks
           for (const side of [-1, 1]) {
@@ -1481,8 +1278,7 @@ export class ExpansionRenderer {
       }
 
       // Bridge Hack Kiosk
-      const kx = br.kioskX ?? (br.kioskTx !== undefined ? (br.kioskTx + 0.5) * TILE_SIZE : null);
-      const kz = br.kioskZ ?? (br.kioskTz !== undefined ? (br.kioskTz + 0.5) * TILE_SIZE : null);
+      const [kx, kz] = resolveBridgeKioskXZ(br);
       if (kx !== null && kz !== null && inBounds(kx, kz, 6.0) && this._isExplored(sim, kx, kz)) {
         const ky = this._sampleHeight(sim, kx, kz);
         pushMesh('bridge_kiosk', kx, ky, kz, {
@@ -1569,427 +1365,79 @@ export class ExpansionRenderer {
     return items;
   }
 
-  private _computePartMatrix(
-    out: Float32Array,
-    parentMat: Float32Array,
-    part: NormalizedExpansionPart,
+  protected override _fillPartAnim(
+    role: string,
+    _part: NormalizedExpansionPart,
     item: ExpansionDrawItem,
-    time: number
+    time: number,
+    anim: SubRender.PartAnimScratch
   ): void {
-    const role = part.role || 'body';
-    const pivot = part.pivot || [0, 0, 0];
-    let rx = 0,
-      ry = 0,
-      rz = 0;
-    let tx = 0,
-      ty = 0,
-      tz = 0;
     const entity = item.entity;
-
     if (item.modelKey === 'singularity_core') {
       if (role === 'ring') {
-        rx = time * 1.7;
-        ry = time * 2.3;
+        anim.rx = time * 1.7;
+        anim.ry = time * 2.3;
       } else if (role === 'ringInner') {
-        ry = -time * 2.9;
-        rz = time * 1.4;
+        anim.ry = -time * 2.9;
+        anim.rz = time * 1.4;
       }
     } else if (role === 'dish' || role === 'radar') {
-      ry = time * (item.team >= 0 ? 1.35 : 0.45);
+      anim.ry = time * (item.team >= 0 ? 1.35 : 0.45);
     } else if (role === 'turbine') {
-      ry = time * (item.team >= 0 ? 4.2 : 1.1);
+      anim.ry = time * (item.team >= 0 ? 4.2 : 1.1);
     } else if (role === 'crane') {
-      tx = Math.sin(time * 1.3) * 0.75;
+      anim.tx = Math.sin(time * 1.3) * 0.75;
     } else if (role === 'crystal') {
-      ry = time * 1.8;
-      ty = Math.sin(time * 2.6) * 0.16;
+      anim.ry = time * 1.8;
+      anim.ty = Math.sin(time * 2.6) * 0.16;
     } else if (role === 'turret') {
-      ry = (entity?.turretYaw ?? entity?.yaw ?? 0) - (entity?.yaw ?? 0);
+      anim.ry = (entity?.turretYaw ?? entity?.yaw ?? 0) - (entity?.yaw ?? 0);
     } else if (role === 'barrel') {
-      tz = entity?.recoil ? -Math.abs(entity.recoil) * 0.5 : 0;
+      anim.tz = entity?.recoil ? -Math.abs(entity.recoil) * 0.5 : 0;
     } else if (role === 'legL') {
-      rx = entity?.moving ? Math.sin(entity.walkPhase || time * 6) * 0.4 : 0;
+      anim.rx = entity?.moving ? Math.sin(entity.walkPhase || time * 6) * 0.4 : 0;
     } else if (role === 'legR') {
-      rx = entity?.moving ? -Math.sin(entity.walkPhase || time * 6) * 0.4 : 0;
+      anim.rx = entity?.moving ? -Math.sin(entity.walkPhase || time * 6) * 0.4 : 0;
     }
-
-    const [px, py, pz] = pivot;
-    if (part.parent && item.model?.parts) {
-      const parentPart = item.model.parts.find((p) => p.role === part.parent);
-      if (parentPart) {
-        const pPivot = parentPart.pivot || [0, 0, 0];
-        const pYaw = (entity?.turretYaw ?? entity?.yaw ?? 0) - (entity?.yaw ?? 0);
-        Mat4.fromTRS(this._tmpMatA, pPivot[0], pPivot[1], pPivot[2], 0, pYaw, 0, 1, 1, 1);
-        Mat4.fromTRS(this._tmpMatB, px + tx, py + ty, pz + tz, rx, ry, rz, 1, 1, 1);
-        Mat4.multiply(this._tmpMatC, this._tmpMatA, this._tmpMatB);
-        Mat4.multiply(out, parentMat, this._tmpMatC);
-        return;
-      }
-    }
-
-    if (px === 0 && py === 0 && pz === 0 && rx === 0 && ry === 0 && rz === 0 && tx === 0 && ty === 0 && tz === 0) {
-      out.set(parentMat);
-      return;
-    }
-    Mat4.fromTRS(this._localPartMat, px + tx, py + ty, pz + tz, rx, ry, rz, 1, 1, 1);
-    Mat4.multiply(out, parentMat, this._localPartMat);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   renderShadow(sim: any, ctx: ExpansionRenderContext = {}): void {
     if (!this.initialized) this.init();
-    const gl = this.gl;
-    const smProg = this.programs.shadowMatrixInstanced;
-    const fallbackProg = this.programs.shadowDepth;
-    const canInstance = Boolean(smProg && canUseHardwareInstancing(gl));
-    if (!gl || (!canInstance && !fallbackProg)) return;
-
-    const items = this._collectDrawItems(sim, ctx);
-    if (items.length === 0) return;
-    const time = ctx.time ?? sim?.time ?? 0;
-
-    this._activeShadowBatches.length = 0;
-    this._fallbackShadowParts.length = 0;
-    let fbIdx = 0;
-
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (!item.castShadow || !item.inShadow) continue;
-      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, item.rx, item.yaw, item.rz, item.sx, item.sy, item.sz);
-      const parts = item.model.parts;
-      for (let p = 0; p < parts.length; p++) {
-        const part = parts[p];
-        if (!part?.indexCount) continue;
-        this._computePartMatrix(this._worldPartMat, this._modelMat, part, item, time);
-        const batch = canInstance ? getOrCreateSharedPartBatch(this._partBatches, part) : null;
-        if (!batch) {
-          if (part.vao) {
-            let wm = this._worldPartMatsScratch[fbIdx];
-            if (!wm) {
-              wm = new Float32Array(16);
-              this._worldPartMatsScratch[fbIdx] = wm;
-            }
-            wm.set(this._worldPartMat);
-            fbIdx++;
-            this._fallbackShadowParts.push({ part, worldMat: wm });
-          }
-          continue;
-        }
-        const idx = batch.shadowCount;
-        const data = ensurePartShadowStorage(gl, batch, idx + 1);
-        packPartShadowInstance(data, idx, this._worldPartMat);
-        if (idx === 0) this._activeShadowBatches.push(batch);
-        batch.shadowCount = idx + 1;
-      }
-    }
-
-    const lightViewProj = this.renderer?._lightViewProj ?? ctx.lightViewProj;
-    if (this._activeShadowBatches.length > 0 && smProg) {
-      gl.useProgram(smProg);
-      const su = smProg._uniforms ?? {};
-      if (su.uLightViewProj && lightViewProj) {
-        gl.uniformMatrix4fv(su.uLightViewProj, false, lightViewProj);
-      }
-      flushShadowPartBatches(gl, this._activeShadowBatches, this.renderer?._stats);
-    }
-
-    if (this._fallbackShadowParts.length > 0 && fallbackProg) {
-      const u = fallbackProg._uniforms ?? {};
-      gl.useProgram(fallbackProg);
-      if (u.uLightViewProj && lightViewProj) {
-        gl.uniformMatrix4fv(u.uLightViewProj, false, lightViewProj);
-      }
-      for (let f = 0; f < this._fallbackShadowParts.length; f++) {
-        const entry = this._fallbackShadowParts[f];
-        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, entry.worldMat);
-        gl.bindVertexArray(entry.part.vao);
-        gl.drawElements(gl.TRIANGLES, entry.part.indexCount, entry.part.indexType || gl.UNSIGNED_INT, 0);
-        if (this.renderer?._stats) {
-          this.renderer._stats.drawCalls++;
-          this.renderer._stats.triangles += entry.part.indexCount / 3;
-        }
-      }
-      this._fallbackShadowParts.length = 0;
-      gl.bindVertexArray(null);
-    }
+    if (!this.gl) return;
+    this._runBaseShadowPass(
+      this.gl,
+      this._collectDrawItems(sim, ctx),
+      ctx.time ?? sim?.time ?? 0,
+      this.renderer?._lightViewProj ?? ctx.lightViewProj,
+      this.renderer?._stats
+    );
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   renderGBuffer(sim: any, ctx: ExpansionRenderContext = {}): void {
     if (!this.initialized) this.init();
-    const gl = this.gl;
-    const iProg = this.programs.meshCelInstanced;
-    const fallbackProg = this.programs.meshCel;
-    const canInstance = Boolean(iProg && canUseHardwareInstancing(gl));
-    if (!gl || (!canInstance && !fallbackProg)) return;
-
-    const items = this._collectDrawItems(sim, ctx);
-    if (items.length === 0) return;
+    if (!this.gl) return;
     const time = ctx.time ?? sim?.time ?? 0;
     const camera = ctx.camera || null;
     const entitySnow = this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0;
-
-    this._activeGbufBatches.length = 0;
-    this._fallbackGbufParts.length = 0;
-    let fbIdx = 0;
-
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (!item.inCamera) continue;
-      Mat4.fromTRS(this._modelMat, item.wx, item.wy, item.wz, item.rx, item.yaw, item.rz, item.sx, item.sy, item.sz);
-      const fc = item.factionColors;
-      const tint = item.tint;
-      const parts = item.model.parts;
-      for (let p = 0; p < parts.length; p++) {
-        const part = parts[p];
-        if (!part?.indexCount) continue;
-        this._computePartMatrix(this._worldPartMat, this._modelMat, part, item, time);
-        const batch = canInstance ? getOrCreateSharedPartBatch(this._partBatches, part) : null;
-        if (!batch) {
-          if (part.vao) {
-            let wm = this._worldPartMatsScratch[fbIdx];
-            if (!wm) {
-              wm = new Float32Array(16);
-              this._worldPartMatsScratch[fbIdx] = wm;
-            }
-            wm.set(this._worldPartMat);
-            fbIdx++;
-            this._fallbackGbufParts.push({ item, part, worldMat: wm });
-          }
-          continue;
-        }
-        const idx = batch.gbufCount;
-        const data = ensurePartGbufStorage(gl, batch, idx + 1);
-        packPartGbufInstance(
-          data,
-          idx,
-          this._worldPartMat,
-          fc.primary,
-          item.objectId,
-          fc.secondary,
-          item.hitFlash,
-          fc.accent,
-          item.emissiveBoost,
-          tint[0] ?? 1.0,
-          tint[1] ?? 1.0,
-          tint[2] ?? 1.0,
-          item.buildProgress,
-          0.0,
-          0.0,
-          0.0,
-          0.0,
-          entitySnow,
-          0.0
-        );
-        if (idx === 0) this._activeGbufBatches.push(batch);
-        batch.gbufCount = idx + 1;
-      }
-    }
-
-    if (this._activeGbufBatches.length > 0 && iProg) {
-      gl.useProgram(iProg);
-      this._bindLightingUniforms(iProg, camera, time, sim);
-      flushGbufPartBatches(gl, this._activeGbufBatches, this.renderer?._stats);
-    }
-
-    if (this._fallbackGbufParts.length > 0 && fallbackProg) {
-      const u = fallbackProg._uniforms ?? {};
-      gl.useProgram(fallbackProg);
-      this._bindLightingUniforms(fallbackProg, camera, time, sim);
-      if (u.uEntitySnow) gl.uniform1f(u.uEntitySnow, entitySnow);
-      if (u.uVetRank) gl.uniform1f(u.uVetRank, 0.0);
-      if (u.uVetTrimColor) gl.uniform3f(u.uVetTrimColor, 0.0, 0.0, 0.0);
-      if (u.uStealthFade) gl.uniform1f(u.uStealthFade, 0.0);
-
-      for (let f = 0; f < this._fallbackGbufParts.length; f++) {
-        const entry = this._fallbackGbufParts[f];
-        const item = entry.item;
-        if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
-        if (u.uFactionPrimary) gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
-        if (u.uFactionSecondary) gl.uniform3fv(u.uFactionSecondary, item.factionColors.secondary);
-        if (u.uFactionAccent) gl.uniform3fv(u.uFactionAccent, item.factionColors.accent);
-        if (u.uHitFlash) gl.uniform1f(u.uHitFlash, item.hitFlash);
-        if (u.uEmissiveBoost) gl.uniform1f(u.uEmissiveBoost, item.emissiveBoost);
-        if (u.uBuildProgress) gl.uniform1f(u.uBuildProgress, item.buildProgress);
-        if (u.uTint) gl.uniform3fv(u.uTint, item.tint);
-        if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, entry.worldMat);
-        if (u.uNormalMat) gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(entry.worldMat));
-        gl.bindVertexArray(entry.part.vao);
-        gl.drawElements(gl.TRIANGLES, entry.part.indexCount, entry.part.indexType || gl.UNSIGNED_INT, 0);
-        if (this.renderer?._stats) {
-          this.renderer._stats.drawCalls++;
-          this.renderer._stats.triangles += entry.part.indexCount / 3;
-        }
-      }
-      this._fallbackGbufParts.length = 0;
-      gl.bindVertexArray(null);
-    }
+    this._runBaseGBufferPass(
+      this.gl,
+      this._collectDrawItems(sim, ctx),
+      time,
+      entitySnow,
+      true,
+      false,
+      (prog) => this._bindLightingUniforms(prog, camera, time, sim),
+      (m) => this._computeNormalMat3(m),
+      this.renderer?._stats
+    );
   }
 
   // ---- Dynamic FX Batch & Particle Pool ----
 
-  private _ensureFxCapacity(extraVerts: number, extraIndices: number): void {
-    if (this._fxVertCount + extraVerts > this._fxVerts.length / VERTEX_STRIDE_FLOATS) {
-      const next = new Float32Array(this._fxVerts.length * 2);
-      next.set(this._fxVerts);
-      this._fxVerts = next;
-    }
-    if (this._fxIndexCount + extraIndices > this._fxIndices.length) {
-      const next = new Uint32Array(this._fxIndices.length * 2);
-      next.set(this._fxIndices);
-      this._fxIndices = next;
-    }
-  }
-
-  private _pushFxVert(
-    x: number,
-    y: number,
-    z: number,
-    u: number,
-    v: number,
-    r: number,
-    g: number,
-    b: number,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth = 0,
-    paramY = 1,
-    paramZ = 0
-  ): number {
-    const o = this._fxVertCount * VERTEX_STRIDE_FLOATS;
-    const arr = this._fxVerts;
-    arr[o] = x;
-    arr[o + 1] = y;
-    arr[o + 2] = z;
-    arr[o + 3] = skipDepth;
-    arr[o + 4] = paramY;
-    arr[o + 5] = paramZ;
-    arr[o + 6] = u;
-    arr[o + 7] = v;
-    arr[o + 8] = r;
-    arr[o + 9] = g;
-    arr[o + 10] = b;
-    arr[o + 11] = emissive;
-    arr[o + 12] = alpha;
-    arr[o + 13] = mode;
-    return this._fxVertCount++;
-  }
-
-  private _pushFxQuadRaw(
-    x0: number,
-    y0: number,
-    z0: number,
-    x1: number,
-    y1: number,
-    z1: number,
-    x2: number,
-    y2: number,
-    z2: number,
-    x3: number,
-    y3: number,
-    z3: number,
-    col: RgbColor,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth = 0,
-    paramY = 1,
-    paramZ = 0
-  ): void {
-    if (this._useRendererFx && this.renderer?._pushFxQuadRaw) {
-      this.renderer._pushFxQuadRaw(
-        x0,
-        y0,
-        z0,
-        x1,
-        y1,
-        z1,
-        x2,
-        y2,
-        z2,
-        x3,
-        y3,
-        z3,
-        col[0],
-        col[1],
-        col[2],
-        emissive,
-        alpha,
-        mode,
-        skipDepth,
-        paramY,
-        paramZ
-      );
-      return;
-    }
-    if (this._useRendererFx && this.renderer?._pushFxQuad) {
-      this.renderer._pushFxQuad(
-        [x0, y0, z0],
-        [x1, y1, z1],
-        [x2, y2, z2],
-        [x3, y3, z3],
-        col,
-        emissive,
-        alpha,
-        mode,
-        skipDepth,
-        paramY,
-        paramZ
-      );
-      return;
-    }
-    this._ensureFxCapacity(4, 6);
-    const cr = col[0];
-    const cg = col[1];
-    const cb = col[2];
-    const v0 = this._pushFxVert(x0, y0, z0, 0, 0, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v1 = this._pushFxVert(x1, y1, z1, 1, 0, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v2 = this._pushFxVert(x2, y2, z2, 1, 1, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const v3 = this._pushFxVert(x3, y3, z3, 0, 1, cr, cg, cb, emissive, alpha, mode, skipDepth, paramY, paramZ);
-    const idx = this._fxIndices;
-    idx[this._fxIndexCount++] = v0;
-    idx[this._fxIndexCount++] = v1;
-    idx[this._fxIndexCount++] = v2;
-    idx[this._fxIndexCount++] = v0;
-    idx[this._fxIndexCount++] = v2;
-    idx[this._fxIndexCount++] = v3;
-  }
-
-  private _pushFxQuad(
-    p0: readonly [number, number, number],
-    p1: readonly [number, number, number],
-    p2: readonly [number, number, number],
-    p3: readonly [number, number, number],
-    col: RgbColor,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth = 0,
-    paramY = 1,
-    paramZ = 0
-  ): void {
-    this._pushFxQuadRaw(
-      p0[0],
-      p0[1],
-      p0[2],
-      p1[0],
-      p1[1],
-      p1[2],
-      p2[0],
-      p2[1],
-      p2[2],
-      p3[0],
-      p3[1],
-      p3[2],
-      col,
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
+  protected override _getFxForwardTarget(): SubRender.FxQuadForwardTarget | null {
+    return this._useRendererFx ? this.renderer : null;
   }
 
   private _pushGroundLine(
@@ -2006,24 +1454,15 @@ export class ExpansionRenderer {
     skipDepth = 0,
     mode = 0.0
   ): void {
-    const dx = bx - ax;
-    const dz = bz - az;
-    const len = Math.hypot(dx, dz) || 1;
-    const px = (-dz / len) * halfW;
-    const pz = (dx / len) * halfW;
-    this._pushFxQuadRaw(
-      ax - px,
+    SubRender.emitFxGroundLine(
+      this._pushFxQuadRaw.bind(this),
+      ax,
       ay,
-      az - pz,
-      ax + px,
-      ay,
-      az + pz,
-      bx + px,
+      az,
+      bx,
       by,
-      bz + pz,
-      bx - px,
-      by,
-      bz - pz,
+      bz,
+      halfW,
       col,
       emissive,
       alpha,
@@ -2046,130 +1485,20 @@ export class ExpansionRenderer {
     alpha: number,
     skipDepth = 0
   ): void {
-    const v = camera?.view;
-    let sx = 0,
-      sy = 0,
-      sz = 0;
-    if (v) {
-      const fx = -v[2],
-        fy = -v[6],
-        fz = -v[10];
-      const dx = bx - ax,
-        dy = by - ay,
-        dz = bz - az;
-      sx = dy * fz - dz * fy;
-      sy = dz * fx - dx * fz;
-      sz = dx * fy - dy * fx;
-      const len = Math.hypot(sx, sy, sz) || 1;
-      sx = (sx / len) * halfW;
-      sy = (sy / len) * halfW;
-      sz = (sz / len) * halfW;
-    } else {
-      sx = halfW;
-    }
-    this._pushFxQuadRaw(
-      ax - sx,
-      ay - sy,
-      az - sz,
-      ax + sx,
-      ay + sy,
-      az + sz,
-      bx + sx,
-      by + sy,
-      bz + sz,
-      bx - sx,
-      by - sy,
-      bz - sz,
+    SubRender.emitFxBeamRibbon(
+      this._pushFxQuadRaw.bind(this),
+      ax,
+      ay,
+      az,
+      bx,
+      by,
+      bz,
+      halfW,
+      camera,
       col,
       emissive,
       alpha,
       0.0,
-      skipDepth
-    );
-  }
-
-  private _pushBillboard(
-    cx: number,
-    cy: number,
-    cz: number,
-    hw: number,
-    hh: number,
-    camera: ExpansionCameraLike | null,
-    col: RgbColor,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth = 0
-  ): void {
-    const v = camera?.view;
-    const rx = v ? v[0] : 1,
-      ry = v ? v[4] : 0,
-      rz = v ? v[8] : 0;
-    const ux = v ? v[1] : 0,
-      uy = v ? v[5] : 1,
-      uz = v ? v[9] : 0;
-    const rhwX = rx * hw,
-      rhwY = ry * hw,
-      rhwZ = rz * hw;
-    const uhhX = ux * hh,
-      uhhY = uy * hh,
-      uhhZ = uz * hh;
-    this._pushFxQuadRaw(
-      cx - rhwX - uhhX,
-      cy - rhwY - uhhY,
-      cz - rhwZ - uhhZ,
-      cx + rhwX - uhhX,
-      cy + rhwY - uhhY,
-      cz + rhwZ - uhhZ,
-      cx + rhwX + uhhX,
-      cy + rhwY + uhhY,
-      cz + rhwZ + uhhZ,
-      cx - rhwX + uhhX,
-      cy - rhwY + uhhY,
-      cz - rhwZ + uhhZ,
-      col,
-      emissive,
-      alpha,
-      mode,
-      skipDepth
-    );
-  }
-
-  private _pushVerticalColumn(
-    cx: number,
-    baseY: number,
-    cz: number,
-    height: number,
-    halfW: number,
-    camera: ExpansionCameraLike | null,
-    col: RgbColor,
-    emissive: number,
-    alpha: number,
-    skipDepth = 0
-  ): void {
-    const v = camera?.view;
-    const rx = v ? v[0] : 1;
-    const rz = v ? v[8] : 0;
-    const hLen = Math.hypot(rx, rz) || 1;
-    const hx = (rx / hLen) * halfW;
-    const hz = (rz / hLen) * halfW;
-    this._pushFxQuadRaw(
-      cx - hx,
-      baseY,
-      cz - hz,
-      cx + hx,
-      baseY,
-      cz + hz,
-      cx + hx,
-      baseY + height,
-      cz + hz,
-      cx - hx,
-      baseY + height,
-      cz - hz,
-      col,
-      emissive,
-      alpha,
-      6.0,
       skipDepth
     );
   }
@@ -2184,25 +1513,7 @@ export class ExpansionRenderer {
     alpha: number,
     skipDepth = 0
   ): void {
-    this._pushFxQuadRaw(
-      cx - radius,
-      cy,
-      cz - radius,
-      cx + radius,
-      cy,
-      cz - radius,
-      cx + radius,
-      cy,
-      cz + radius,
-      cx - radius,
-      cy,
-      cz + radius,
-      col,
-      emissive,
-      alpha,
-      3.0,
-      skipDepth
-    );
+    this._pushGroundQuad(cx, cy, cz, radius, col, emissive, alpha, 3.0, skipDepth);
   }
 
   private _pushGroundGlyph(
@@ -2218,27 +1529,7 @@ export class ExpansionRenderer {
     paramY = 1,
     paramZ = 0
   ): void {
-    this._pushFxQuadRaw(
-      cx - radius,
-      cy,
-      cz - radius,
-      cx + radius,
-      cy,
-      cz - radius,
-      cx + radius,
-      cy,
-      cz + radius,
-      cx - radius,
-      cy,
-      cz + radius,
-      col,
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
+    this._pushGroundQuad(cx, cy, cz, radius, col, emissive, alpha, mode, skipDepth, paramY, paramZ);
   }
 
   /** Per-type painted ground marking for a claimable or interactable object (see `render/siteMarkings.ts`). */
@@ -2253,28 +1544,7 @@ export class ExpansionRenderer {
     state: SiteMarkingState
   ): void {
     emitSiteMarking(
-      (x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, emissive, alpha, mode, skipDepth, paramY, paramZ) =>
-        this._pushFxQuadRaw(
-          x0,
-          y0,
-          z0,
-          x1,
-          y1,
-          z1,
-          x2,
-          y2,
-          z2,
-          x3,
-          y3,
-          z3,
-          [r, g, b],
-          emissive,
-          alpha,
-          mode,
-          skipDepth,
-          paramY,
-          paramZ
-        ),
+      makeColorTupleSiteSink((...args) => this._pushFxQuadRaw(...args)),
       cx,
       cy,
       cz,
@@ -2302,44 +1572,26 @@ export class ExpansionRenderer {
     mode: number,
     cap: number
   ): void {
-    let slot: ExpansionParticle;
-    if (this._particles.length < cap) {
-      slot = this._particleFree.pop() ?? {
-        x,
-        y,
-        z,
-        vx,
-        vy,
-        vz,
-        size,
-        endSize,
-        life,
-        maxLife,
-        col,
-        emissive,
-        alpha,
-        mode,
-      };
-      this._particles.push(slot);
-    } else {
-      const idx = this._particleCursor % cap;
-      this._particleCursor = (idx + 1) % cap;
-      slot = this._particles[idx];
-    }
-    slot.x = x;
-    slot.y = y;
-    slot.z = z;
-    slot.vx = vx;
-    slot.vy = vy;
-    slot.vz = vz;
-    slot.size = size;
-    slot.endSize = endSize;
-    slot.life = life;
-    slot.maxLife = maxLife;
-    slot.col = col;
-    slot.emissive = emissive;
-    slot.alpha = alpha;
-    slot.mode = mode;
+    SubRender.emitPooledSubParticle(
+      this._particles,
+      this._particleFree,
+      this,
+      cap,
+      x,
+      y,
+      z,
+      vx,
+      vy,
+      vz,
+      size,
+      endSize,
+      life,
+      maxLife,
+      col,
+      emissive,
+      alpha,
+      mode
+    );
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2483,25 +1735,7 @@ export class ExpansionRenderer {
       }
     }
 
-    if (dt <= 0) return;
-    for (let i = this._particles.length - 1; i >= 0; i--) {
-      const p = this._particles[i];
-      p.life -= dt;
-      if (p.life <= 0) {
-        const last = this._particles.pop();
-        if (i < this._particles.length && last) {
-          this._particles[i] = last;
-        }
-        this._particleFree.push(p);
-        continue;
-      }
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-    }
-    if (this._particleCursor >= this._particles.length) {
-      this._particleCursor = 0;
-    }
+    SubRender.stepPooledSubParticles(this._particles, this._particleFree, this, dt);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2513,25 +1747,16 @@ export class ExpansionRenderer {
     this._lastTime = time;
     this._stepParticles(sim, ctx?.paused ? 0 : dt);
 
-    const bounds = camera ? this._computeCullBounds(camera) : { minX: -1e9, maxX: 1e9, minZ: -1e9, maxZ: 1e9 };
-    const { minX, maxX, minZ, maxZ } = bounds;
-    const inBounds = (wx: number, wz: number, pad = 12.0): boolean =>
-      wx + pad >= minX && wx - pad <= maxX && wz + pad >= minZ && wz - pad <= maxZ;
+    const bounds = camera ? this._computeCullBounds(camera) : EXP_INF_BOUNDS;
+    const inBounds = (wx: number, wz: number, pad = 12.0): boolean => SubRender.isPointInBounds(bounds, wx, wz, pad);
 
     // 1. Singularity Cores: Rotating diamond energy sigil + orbiting motes + tall holo-beacon
-    const relics =
-      sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : []);
+    const relics = getSimRelics(sim);
     for (let i = 0; i < relics.length; i++) {
       const r = relics[i];
       if (!r) continue;
-      let wx = r.x ?? r.wx ?? 0;
-      let wz = r.z ?? r.wz ?? 0;
+      let { wx, wz } = resolveRelicPosition(sim, r, alpha);
       if (r.carrierId != null) {
-        const carrier = (sim?.units || []).find((u: any) => u && u.id === r.carrierId && u.hp > 0);
-        if (carrier) {
-          wx = lerp(carrier.prevX ?? carrier.x, carrier.x, alpha);
-          wz = lerp(carrier.prevZ ?? carrier.z, carrier.z, alpha);
-        }
         const wy = this._sampleHeight(sim, wx, wz) + 0.16;
         const pulse = 0.72 + 0.28 * Math.sin(time * 6.5 + i);
         const haloCol = [1.0, 0.84, 0.28];
@@ -2609,18 +1834,10 @@ export class ExpansionRenderer {
     // 2. Supply Caches & Corporate Vaults
     const localTeam = sim?.localTeam ?? 0;
     const ignoreFog = Boolean(this.renderer?.ignoreFog);
-    const caches = sim?.caches?.caches || sim?.caches?.items || sim?.supplyCaches || [];
-    for (let i = 0; i < caches.length; i++) {
-      const c = caches[i];
-      if (!c) continue;
-      const wx = c.x ?? c.wx ?? 0;
-      const wz = c.z ?? c.wz ?? 0;
-      if (!inBounds(wx, wz)) continue;
-      const memCache = getRememberedCache(sim, { ...c, x: wx, z: wz }, localTeam, ignoreFog);
-      if (memCache.collected || c.consumed) continue;
+    const caches = getSimCaches(sim);
+    forEachActiveCache(sim, localTeam, ignoreFog, inBounds, undefined, null, (c, wx, wz, i) => {
       const groundY = this._sampleHeight(sim, wx, wz) + 0.14;
-      const isFalling = Boolean(c.falling || (c.fallProgress !== undefined && c.fallProgress < 1.0));
-      if (isFalling) {
+      if (isCacheFalling(c)) {
         const prog = clamp(c.fallProgress ?? 0.5, 0, 1);
         const dropY = groundY + (1.0 - prog) * 34.0;
         this._pushGroundGlyph(
@@ -2663,9 +1880,9 @@ export class ExpansionRenderer {
           0
         );
       }
-    }
+    });
 
-    const vaults = sim?.caches?.vaults || sim?.vaults || [];
+    const vaults = getSimVaults(sim);
     for (let i = 0; i < vaults.length; i++) {
       const v = vaults[i];
       if (!v) continue;
@@ -2709,13 +1926,8 @@ export class ExpansionRenderer {
       [];
     // Tech landmarks draw their per-type ground marking in section 5c (no extra glyph or posts here).
 
-    const sacredSites = sim?.worldMechanics?.sacredSites || sim?.sacredSites || sim?.map?.sacredSites || [];
-    for (let i = 0; i < sacredSites.length; i++) {
-      const sr = sacredSites[i];
-      if (!sr) continue;
-      const wx = sr.x ?? sr.wx ?? ((sr.tx ?? 0) + 0.5) * TILE_SIZE;
-      const wz = sr.z ?? sr.wz ?? ((sr.tz ?? 0) + 0.5) * TILE_SIZE;
-      if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;
+    const isExploredAt = (wx: number, wz: number): boolean => this._isExplored(sim, wx, wz);
+    SubRender.forEachMappedHazard(getSimSacredSites(sim), inBounds, 12.0, isExploredAt, (sr, wx, wz, i) => {
       const wy = (sr.y ?? this._sampleHeight(sim, wx, wz)) + 0.25;
       const owner = getRememberedSacredSite(sim, { ...sr, x: wx, z: wz }, localTeam, ignoreFog).owner;
       const owned = owner >= 0;
@@ -2752,19 +1964,14 @@ export class ExpansionRenderer {
           0
         );
       }
-    }
+    });
 
-    const garrisons = sim?.worldMechanics?.garrisons || sim?.garrisons || sim?.map?.garrisons || [];
-    for (let i = 0; i < garrisons.length; i++) {
-      const gs = garrisons[i];
-      if (!gs || (hideNewSceneRules && isNewSceneRuleItem('garrison', gs))) continue;
-      const wx = gs.x ?? gs.wx ?? ((gs.tx ?? 0) + 0.5) * TILE_SIZE;
-      const wz = gs.z ?? gs.wz ?? ((gs.tz ?? 0) + 0.5) * TILE_SIZE;
-      if (!inBounds(wx, wz) || !this._isExplored(sim, wx, wz)) continue;
+    SubRender.forEachMappedHazard(getSimGarrisons(sim), inBounds, 12.0, isExploredAt, (gs, wx, wz, i) => {
+      if (hideNewSceneRules && isNewSceneRuleItem('garrison', gs)) return;
       const memG = getRememberedGarrison(sim, { ...gs, x: wx, z: wz }, localTeam, ignoreFog);
-      if (memG.destroyed) continue;
+      if (memG.destroyed) return;
       const occ = memG.occupantsCount;
-      if (occ <= 0) continue;
+      if (occ <= 0) return;
       const wy = gs.y ?? this._sampleHeight(sim, wx, wz);
       const owner = memG.owner >= 0 ? memG.owner : 0;
       const tCol = this._getTeamColors(sim, owner).primary;
@@ -2797,7 +2004,7 @@ export class ExpansionRenderer {
         const sz = wz + Math.cos(a) * 1.76;
         this._pushBillboard(sx, wy + 1.12, sz, 0.48, 0.16, camera, slitCol, slitGlow, 0.88, 1.0, 0);
       }
-    }
+    });
 
     // 4. Maglev Magnetic Pulse Streaks, Train Underglow & Station Docking Rings
     // (The solid 3D viaduct & guide rails render inside GBuffer/Shadow pass with full FoW parity!)
@@ -2952,32 +2159,15 @@ export class ExpansionRenderer {
     }
 
     // 5. Bridges (Holo Deck Glow, Suspension Stay Cables & Destroyed Kiosk Indicators)
-    const bridges =
-      sim?.mutators?.bridges === false
-        ? []
-        : sim?.worldMechanics?.bridges || sim?.bridges || [...(sim?.map?.bridges || []), ...(sim?.map?.viaducts || [])];
+    const bridges = getSimBridges(sim);
     for (let i = 0; i < bridges.length; i++) {
       const br = bridges[i];
       if (!br) continue;
-      const lenTiles = br.length || 6;
-      const axis = br.axis || 'z';
-      const bwx = br.x ?? br.wx ?? ((br.tx ?? 0) + (axis === 'x' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
-      const bwz = br.z ?? br.wz ?? ((br.tz ?? 0) + (axis === 'z' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
-      const lenWorld = lenTiles * TILE_SIZE;
+      const { lenTiles, wx: bwx, wz: bwz, lenWorld, dx, dz, px, pz, deckY } = resolveBridgeGeometry(br);
       const memBr = getRememberedBridge(sim, { ...br, x: bwx, z: bwz }, localTeam, ignoreFog);
+      const bridgeInView = inBounds(bwx, bwz, lenWorld * 0.65 + 8.0) && this._isExplored(sim, bwx, bwz);
 
-      if (
-        lenTiles >= 10 &&
-        memBr.state !== 'destroyed' &&
-        inBounds(bwx, bwz, lenWorld * 0.65 + 8.0) &&
-        this._isExplored(sim, bwx, bwz)
-      ) {
-        const yaw = Number.isFinite(br.yaw) ? br.yaw : axis === 'x' ? Math.PI * 0.5 : 0;
-        const dx = Math.sin(yaw);
-        const dz = Math.cos(yaw);
-        const px = Math.cos(yaw);
-        const pz = -Math.sin(yaw);
-        const deckY = br.y ?? 0.22;
+      if (lenTiles >= 10 && memBr.state !== 'destroyed' && bridgeInView) {
         const saddleY = deckY + 5.55;
         const anchorY = deckY + 1.15;
         const isHolo = memBr.state === 'holo';
@@ -3016,17 +2206,7 @@ export class ExpansionRenderer {
             }
           }
         }
-      } else if (
-        memBr.state === 'destroyed' &&
-        inBounds(bwx, bwz, lenWorld * 0.65 + 8.0) &&
-        this._isExplored(sim, bwx, bwz)
-      ) {
-        const yaw = Number.isFinite(br.yaw) ? br.yaw : axis === 'x' ? Math.PI * 0.5 : 0;
-        const dx = Math.sin(yaw);
-        const dz = Math.cos(yaw);
-        const px = Math.cos(yaw);
-        const pz = -Math.sin(yaw);
-        const deckY = br.y ?? 0.22;
+      } else if (memBr.state === 'destroyed' && bridgeInView) {
         for (const endSide of [-1, 1]) {
           const baseOff = endSide * (lenWorld * 0.5 - 1.2);
           for (const side of [-1, 1]) {
@@ -3054,8 +2234,7 @@ export class ExpansionRenderer {
         }
       }
 
-      const kx = br.kioskX ?? (br.kioskTx !== undefined ? (br.kioskTx + 0.5) * TILE_SIZE : null);
-      const kz = br.kioskZ ?? (br.kioskTz !== undefined ? (br.kioskTz + 0.5) * TILE_SIZE : null);
+      const [kx, kz] = resolveBridgeKioskXZ(br);
       if (kx !== null && kz !== null && inBounds(kx, kz) && this._isExplored(sim, kx, kz)) {
         const ky = this._sampleHeight(sim, kx, kz) + 2.15;
         const fxPal = getPalette().fx;
@@ -3091,9 +2270,9 @@ export class ExpansionRenderer {
       // Catenary has its own vertex budget, sized from the map-side cap, so every span the map
       // holds is drawn; the shared fx buffers grow on demand (`_ensureFxCapacity`, `fxBatch.update`).
       const segs = catenaryLinks.length > 220 ? 4 : 6;
-      const catenaryVertEnd = this._fxVertCount + CATENARY_VERT_BUDGET;
+      const catenaryVertEnd = this._fxBuf.vertCount + CATENARY_VERT_BUDGET;
       for (let i = 0; i < catenaryLinks.length; i++) {
-        if (this._fxVertCount + segs * 4 > catenaryVertEnd) break;
+        if (this._fxBuf.vertCount + segs * 4 > catenaryVertEnd) break;
         const lk = catenaryLinks[i];
         if (
           !lk ||
@@ -3149,9 +2328,9 @@ export class ExpansionRenderer {
         | undefined
     )?.trackMarkers;
     if (Array.isArray(trackMarkers)) {
-      const markerVertEnd = this._fxVertCount + TRACK_MARKER_VERT_BUDGET;
+      const markerVertEnd = this._fxBuf.vertCount + TRACK_MARKER_VERT_BUDGET;
       for (let i = 0; i < trackMarkers.length; i++) {
-        if (this._fxVertCount + 8 > markerVertEnd) break;
+        if (this._fxBuf.vertCount + 8 > markerVertEnd) break;
         const mk = trackMarkers[i];
         if (!mk || !inBounds(mk.x, mk.z, 2.0)) continue;
         if (!this._isExplored(sim, mk.x, mk.z)) continue;
@@ -3459,8 +2638,7 @@ export class ExpansionRenderer {
       );
     }
 
-    for (let i = 0; i < sacredSites.length; i++) {
-      const sr = sacredSites[i];
+    for (const sr of getSimSacredSites(sim)) {
       if (!sr) continue;
       const rx = objX(sr);
       const rz = objZ(sr);
@@ -4020,14 +3198,12 @@ export class ExpansionRenderer {
     }
 
     // 7. Expansion Pooled Particles (freighter wake, hulk smoke & embers)
-    for (let i = 0; i < this._particles.length; i++) {
-      const p = this._particles[i];
-      if (!inBounds(p.x, p.z)) continue;
-      const prog = clamp(1.0 - p.life / Math.max(0.01, p.maxLife), 0, 1);
-      const fade = clamp((1.0 - prog) * Math.min(1.0, prog * 4.0 + 0.4), 0, 1);
-      const sz = lerp(p.size, p.endSize, prog);
-      this._pushBillboard(p.x, p.y, p.z, sz, sz, camera, p.col, p.emissive, p.alpha * fade, p.mode, 0);
-    }
+    SubRender.emitPooledSubParticleBillboards(
+      this._particles || [],
+      inBounds,
+      (cx, cy, cz, hw, hh, col, em, alpha, mode) =>
+        this._pushBillboard(cx, cy, cz, hw, hh, camera, col, em, alpha, mode)
+    );
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -4047,23 +3223,20 @@ export class ExpansionRenderer {
 
     // Option B: draw standalone via own dynamic FX buffer & fxOverlay program
     this._useRendererFx = false;
-    this._fxVertCount = 0;
-    this._fxIndexCount = 0;
+    this._fxBuf.vertCount = 0;
+    this._fxBuf.indexCount = 0;
     this._buildFxGeometry(sim, ctx);
 
-    if (this._fxIndexCount === 0 || !gl || !this.fxBatch || !this.programs.fxOverlay) return;
+    if (this._fxBuf.indexCount === 0 || !gl || !this.fxBatch || !this.programs.fxOverlay) return;
 
-    this.fxBatch.update(this._fxVerts, this._fxVertCount, this._fxIndices, this._fxIndexCount);
+    this.fxBatch.update(this._fxBuf.verts, this._fxBuf.vertCount, this._fxBuf.indices, this._fxBuf.indexCount);
 
     const prog = this.programs.fxOverlay;
     const u = prog._uniforms ?? {};
     const width = this.renderer?.width || ctx.width || 1280;
     const height = this.renderer?.height || ctx.height || 720;
 
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.CULL_FACE);
-    gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    SubRender.beginFxOverlayBlend(gl);
 
     gl.useProgram(prog);
     const uboOk = Boolean(
@@ -4074,27 +3247,18 @@ export class ExpansionRenderer {
       if (u.uView && camera?.view) gl.uniformMatrix4fv(u.uView, false, camera.view);
       if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
       if (u.uTime) gl.uniform1f(u.uTime, time);
-      const hdrActive = Boolean(this.renderer?.hdrActive);
-      const hdrP3 = Boolean(hdrActive && this.renderer?.hdrColorSpace === 'display-p3-linear');
-      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrActive ? 1.0 : 0.0);
-      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, hdrP3 ? 1.0 : 0.0);
+      SubRender.bindHdrModeUniforms(gl, u, this.renderer);
     }
     if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
 
-    if (this.renderer?.gbuffer?.rt1 && u.uDepthTex) {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.renderer.gbuffer.rt1);
-      setStaticSampler(gl, prog, 'uDepthTex', u.uDepthTex, 0);
-    }
-
-    gl.bindVertexArray(this.fxBatch.vao);
-    gl.drawElements(gl.TRIANGLES, this._fxIndexCount, gl.UNSIGNED_INT, 0);
-
-    if (this.renderer?._stats) {
-      this.renderer._stats.drawCalls++;
-      this.renderer._stats.triangles += this._fxIndexCount / 3;
-      this.renderer._stats.fxVertices += this._fxVertCount;
-    }
+    SubRender.bindDepthSamplerUnit0(gl, prog, u, this.renderer?.gbuffer?.rt1);
+    SubRender.drawFxBatchBuffer(
+      gl,
+      this.fxBatch.vao,
+      this._fxBuf.indexCount,
+      this._fxBuf.vertCount,
+      this.renderer?._stats
+    );
 
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
@@ -4104,56 +3268,19 @@ export class ExpansionRenderer {
   render(sim: any, ctx: ExpansionRenderContext = {}): void {
     if (!this.initialized) this.init();
     const pass = ctx?.pass;
-    if (pass === 'shadow') {
-      this.renderShadow(sim, ctx);
-      return;
-    }
-    if (pass === 'gbuffer') {
-      this.renderGBuffer(sim, ctx);
-      return;
-    }
-    if (pass === 'fx') {
-      this.renderFx(sim, ctx);
-      return;
-    }
-    if (!ctx?.skipMeshes) {
-      this.renderGBuffer(sim, ctx);
-    }
+    if (pass === 'shadow') return this.renderShadow(sim, ctx);
+    if (pass === 'gbuffer') return this.renderGBuffer(sim, ctx);
+    if (pass === 'fx') return this.renderFx(sim, ctx);
+    if (!ctx?.skipMeshes) this.renderGBuffer(sim, ctx);
     this.renderFx(sim, ctx);
   }
 
   dispose(freeGpu = true): void {
-    const gl = this.gl;
-    const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
-    disposeSharedPartBatches(gl, this._partBatches, canFree);
-    this._activeShadowBatches.length = 0;
-    this._activeGbufBatches.length = 0;
-    this._fallbackShadowParts.length = 0;
-    this._fallbackGbufParts.length = 0;
-    this._drawItemsActive.length = 0;
-    this._collectedSeq = -1;
-    this._collectedSim = null;
-
+    const canFree = this._disposeBase(this.gl, freeGpu);
     if (this._maglevTrackCache) {
-      if (canFree) destroyMesh(gl!, this._maglevTrackCache.gpuMesh);
+      if (canFree && this.gl) destroyMesh(this.gl, this._maglevTrackCache.gpuMesh);
       this._maglevTrackCache = null;
     }
-    if (canFree) {
-      for (let i = 0; i < this._ownedMeshes.length; i++) {
-        destroyMesh(gl!, this._ownedMeshes[i]);
-      }
-      for (let i = 0; i < this._ownedPrograms.length; i++) {
-        releaseProgram(gl!, this._ownedPrograms[i]);
-      }
-      if (this.fxBatch) {
-        this.fxBatch.dispose();
-      }
-    }
-    this._ownedMeshes = [];
-    this._ownedPrograms = [];
-    this.programs = {};
     this.models = {};
-    this.fxBatch = null;
-    this.initialized = false;
   }
 }

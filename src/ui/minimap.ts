@@ -3,16 +3,10 @@
  * Renders terrain biomes, Vitrix crystal blooms, Fog of War shroud, team units/buildings,
  * alert ping rings, and live white camera frustum trapezoid.
  */
-import type {
-  GauntletCheckpoint,
-  GauntletObjective,
-  GauntletSectorSummary,
-  GauntletState,
-  SimulationLike,
-  WaveSurvivalSnapshot,
-} from '../game/types.js';
+import type { GauntletCheckpoint, GauntletObjective, SimulationLike, WaveSurvivalSnapshot } from '../game/types.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
 import { POWERS, UNITS } from '../game/config.js';
+import { extractEntityWorldPos, resolveTacticalGauntletContext } from '../net/modeTelemetry.js';
 import { getVisibleDoomsdayStrikes, type HudSimLike } from './hud.js';
 import {
   PALETTE,
@@ -232,20 +226,123 @@ export interface MinimapSimLike extends Omit<
   [key: string]: any;
 }
 
-function isTileExploredInFog(fog: Uint8Array | number[] | null | undefined, tx: number, tz: number): boolean {
+function checkFogThreshold(
+  fog: Uint8Array | number[] | null | undefined,
+  tx: number,
+  tz: number,
+  threshold: number
+): boolean {
   if (!fog) return true;
   const gridSize = fog.length === MAP_SIZE * MAP_SIZE ? MAP_SIZE : Math.max(1, Math.round(Math.sqrt(fog.length || 0)));
   const cx = clamp(Math.floor(tx), 0, gridSize - 1);
   const cz = clamp(Math.floor(tz), 0, gridSize - 1);
-  return (fog[cz * gridSize + cx] ?? 0) >= 1;
+  return (fog[cz * gridSize + cx] ?? 0) >= threshold;
+}
+
+function isTileExploredInFog(fog: Uint8Array | number[] | null | undefined, tx: number, tz: number): boolean {
+  return checkFogThreshold(fog, tx, tz, 1);
 }
 
 function isTileVisibleInFog(fog: Uint8Array | number[] | null | undefined, tx: number, tz: number): boolean {
-  if (!fog) return true;
-  const gridSize = fog.length === MAP_SIZE * MAP_SIZE ? MAP_SIZE : Math.max(1, Math.round(Math.sqrt(fog.length || 0)));
-  const cx = clamp(Math.floor(tx), 0, gridSize - 1);
-  const cz = clamp(Math.floor(tz), 0, gridSize - 1);
-  return (fog[cz * gridSize + cx] ?? 0) >= 2;
+  return checkFogThreshold(fog, tx, tz, 2);
+}
+
+function traceDiamondPath(ctx: CanvasRenderingContext2D, px: number, py: number, radius: number): void {
+  ctx.beginPath();
+  ctx.moveTo(px, py - radius);
+  ctx.lineTo(px + radius, py);
+  ctx.lineTo(px, py + radius);
+  ctx.lineTo(px - radius, py);
+  ctx.closePath();
+}
+
+function traceFourPointStarPath(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  rOut: number,
+  rIn: number
+): void {
+  ctx.beginPath();
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 4 - Math.PI / 2;
+    const rad = k % 2 === 0 ? rOut : rIn;
+    const sx = px + Math.cos(a) * rad;
+    const sy = py + Math.sin(a) * rad;
+    if (k === 0) ctx.moveTo(sx, sy);
+    else ctx.lineTo(sx, sy);
+  }
+  ctx.closePath();
+}
+
+function drawTunnelChevron(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  innerStroke: string,
+  innerLineWidth: number
+): void {
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(8, 12, 18, 0.9)';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(-2.6, 1.5);
+  ctx.lineTo(0, -1.8);
+  ctx.lineTo(2.6, 1.5);
+  ctx.stroke();
+
+  ctx.strokeStyle = innerStroke;
+  ctx.lineWidth = innerLineWidth;
+  ctx.beginPath();
+  ctx.moveTo(-2.6, 1.5);
+  ctx.lineTo(0, -1.8);
+  ctx.lineTo(2.6, 1.5);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSquareMapBlip(ctx: CanvasRenderingContext2D, px: number, py: number, fillHex: string): void {
+  ctx.fillStyle = '#080c12';
+  ctx.fillRect(px - 2.4, py - 2.4, 4.8, 4.8);
+  ctx.fillStyle = fillHex;
+  ctx.fillRect(px - 1.8, py - 1.8, 3.6, 3.6);
+}
+
+function drawDashedReticleWithTicks(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  pr: number,
+  ringCol: string,
+  ringWidth: number,
+  tickOut: number,
+  innerFrac: number,
+  tickWidth: number
+): void {
+  ctx.strokeStyle = ringCol;
+  ctx.lineWidth = ringWidth;
+  ctx.setLineDash([3, 2]);
+  ctx.beginPath();
+  ctx.arc(px, py, pr, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const tick = pr + tickOut;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = tickWidth;
+  ctx.beginPath();
+  ctx.moveTo(px - tick, py);
+  ctx.lineTo(px - pr * innerFrac, py);
+  ctx.moveTo(px + pr * innerFrac, py);
+  ctx.lineTo(px + tick, py);
+  ctx.moveTo(px, py - tick);
+  ctx.lineTo(px, py - pr * innerFrac);
+  ctx.moveTo(px, py + pr * innerFrac);
+  ctx.lineTo(px, py + tick);
+  ctx.stroke();
 }
 
 export interface MinimapRenderOptions {
@@ -331,10 +428,7 @@ export interface VisibleCitadelPerimeterState {
   markers: VisibleCitadelPerimeterMarker[];
 }
 
-function resolveSimFogGridForTeam(sim: MinimapSimLike, playerTeam: number): Uint8Array | number[] | null {
-  if (playerTeam >= 0 && Array.isArray(sim.teamFogs) && sim.teamFogs[playerTeam]?.grid instanceof Uint8Array) {
-    return sim.teamFogs[playerTeam].grid;
-  }
+function resolveFallbackFogGrid(sim: MinimapSimLike, playerTeam: number): Uint8Array | number[] | null {
   const fogObj = sim.fog as AnyRecord | Uint8Array | number[] | null | undefined;
   const fowObj = sim.fogOfWar as AnyRecord | Uint8Array | number[] | null | undefined;
   if (fogObj && !(fogObj instanceof Uint8Array) && !Array.isArray(fogObj) && fogObj.grid instanceof Uint8Array) {
@@ -349,6 +443,13 @@ function resolveSimFogGridForTeam(sim: MinimapSimLike, playerTeam: number): Uint
   if (teamObj?.fog?.grid instanceof Uint8Array) return teamObj.fog.grid;
   if (teamObj?.fog instanceof Uint8Array || Array.isArray(teamObj?.fog)) return teamObj.fog;
   return null;
+}
+
+function resolveSimFogGridForTeam(sim: MinimapSimLike, playerTeam: number): Uint8Array | number[] | null {
+  if (playerTeam >= 0 && Array.isArray(sim.teamFogs) && sim.teamFogs[playerTeam]?.grid instanceof Uint8Array) {
+    return sim.teamFogs[playerTeam].grid;
+  }
+  return resolveFallbackFogGrid(sim, playerTeam);
 }
 
 function isTeamAllyMinimap(sim: MinimapSimLike, teamA: number, teamB: number): boolean {
@@ -606,21 +707,11 @@ export function getVisibleGauntletMarkers(
     skydrops: [],
     sectorAlarms: [],
   };
-  const tg = sim?.tacticalGauntlet as
-    | {
-        active?: boolean;
-        pendingSkydrops?: Array<{ id: number; team: number; x: number; z: number; remainingSec: number }>;
-        getState?: () => GauntletState;
-        getAllSectors?: () => GauntletSectorSummary[];
-      }
-    | null
-    | undefined;
-  if (!sim || (sim.gameMode !== 'tactical_gauntlet' && !tg?.active)) {
+  const resolved = resolveTacticalGauntletContext(sim);
+  if (!sim || !resolved) {
     return empty;
   }
-
-  const tgState: Partial<GauntletState> =
-    typeof tg?.getState === 'function' ? tg.getState() : (tg as Partial<GauntletState>) || {};
+  const { tg, tgState } = resolved;
   const isObserver = playerTeam < 0;
   const fullIntel = Boolean(ignoreFog || isObserver);
   const fog = fullIntel ? null : resolveSimFogGridForTeam(sim, playerTeam);
@@ -975,20 +1066,7 @@ export class MinimapController {
   }
 
   _getFogArray(sim: MinimapSimLike, playerTeam: number): Uint8Array | number[] | null {
-    const fogObj = sim.fog as AnyRecord | Uint8Array | number[] | null | undefined;
-    const fowObj = sim.fogOfWar as AnyRecord | Uint8Array | number[] | null | undefined;
-    if (fogObj && !(fogObj instanceof Uint8Array) && !Array.isArray(fogObj) && fogObj.grid instanceof Uint8Array) {
-      return fogObj.grid;
-    }
-    if (fowObj && !(fowObj instanceof Uint8Array) && !Array.isArray(fowObj) && fowObj.grid instanceof Uint8Array) {
-      return fowObj.grid;
-    }
-    if (fogObj instanceof Uint8Array || Array.isArray(fogObj)) return fogObj;
-    if (fowObj instanceof Uint8Array || Array.isArray(fowObj)) return fowObj;
-    const teamObj = (sim.teams?.[playerTeam] || sim.players?.[playerTeam]) as AnyRecord | undefined;
-    if (teamObj?.fog?.grid instanceof Uint8Array) return teamObj.fog.grid;
-    if (teamObj?.fog instanceof Uint8Array || Array.isArray(teamObj?.fog)) return teamObj.fog;
-    return null;
+    return resolveFallbackFogGrid(sim, playerTeam);
   }
 
   render(
@@ -1346,14 +1424,8 @@ export class MinimapController {
       const px = (wx / WORLD_SIZE) * W;
       const py = (wz / WORLD_SIZE) * H;
       if (u.type === 'gunship') {
-        const d = 3.4;
         ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(px, py - d);
-        ctx.lineTo(px + d, py);
-        ctx.lineTo(px, py + d);
-        ctx.lineTo(px - d, py);
-        ctx.closePath();
+        traceDiamondPath(ctx, px, py, 3.4);
         ctx.strokeStyle = '#080c12';
         ctx.lineWidth = 1.8;
         ctx.stroke();
@@ -1366,14 +1438,8 @@ export class MinimapController {
       }
 
       if (u.type === 'harvester' || u.type === 'salvager') {
-        const d = 2.3;
         ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(px, py - d);
-        ctx.lineTo(px + d, py);
-        ctx.lineTo(px, py + d);
-        ctx.lineTo(px - d, py);
-        ctx.closePath();
+        traceDiamondPath(ctx, px, py, 2.3);
         ctx.strokeStyle = '#080c12';
         ctx.lineWidth = 1.6;
         ctx.stroke();
@@ -1440,12 +1506,8 @@ export class MinimapController {
     }
 
     // Orbiting LEO Starshield Constellation Ground-Track, Phased-Array SAR Swath & Re-entry Streaks
-    const isWorldVis = (wx: number, wz: number): boolean => {
-      if (!fog) return true;
-      const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
-      const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
-      return fog[tz * MAP_SIZE + tx] >= 2;
-    };
+    const isWorldVis = (wx: number, wz: number): boolean =>
+      isTileVisibleInFog(fog, Math.floor(wx / TILE_SIZE), Math.floor(wz / TILE_SIZE));
     const sats = sim.orbitalSats || (sim.orbitalSat ? [sim.orbitalSat] : []);
     for (let sIdx = 0; sIdx < sats.length; sIdx++) {
       const sat = sats[sIdx];
@@ -1487,16 +1549,7 @@ export class MinimapController {
         this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * swathFade);
 
         // 5-node Starshield staggered train blips + optical link line (full brightness until 75% deorbit)
-        const nodes = getStarshieldPositions({
-          x: sat.x,
-          z: sat.z,
-          progress: prog,
-          startX: sat.startX,
-          startZ: sat.startZ,
-          endX: sat.endX,
-          endZ: sat.endZ,
-          satCount: sat.satCount,
-        });
+        const nodes = getStarshieldPositions({ ...sat, progress: prog });
         if (nodes.length > 0) {
           ctx.strokeStyle = `rgba(140, 252, 255, ${(0.55 * nodeFade).toFixed(2)})`;
           ctx.lineWidth = 1.0;
@@ -1662,12 +1715,7 @@ export class MinimapController {
       ctx.globalAlpha = flash * fade;
       ctx.strokeStyle = '#080c12';
       ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(px, py - d);
-      ctx.lineTo(px + d, py);
-      ctx.lineTo(px, py + d);
-      ctx.lineTo(px - d, py);
-      ctx.closePath();
+      traceDiamondPath(ctx, px, py, d);
       ctx.stroke();
 
       ctx.fillStyle = primaryCol;
@@ -1750,22 +1798,23 @@ export class MinimapController {
   }
 
   _isTileVisible(fog: Uint8Array | number[] | null, tx: number, tz: number): boolean {
-    if (!fog) return true;
-    const gridSize =
-      fog.length === MAP_SIZE * MAP_SIZE ? MAP_SIZE : Math.max(1, Math.round(Math.sqrt(fog.length || 0)));
-    const cx = clamp(Math.floor(tx), 0, gridSize - 1);
-    const cz = clamp(Math.floor(tz), 0, gridSize - 1);
-    return (fog[cz * gridSize + cx] ?? 0) >= 2;
+    return isTileVisibleInFog(fog, tx, tz);
+  }
+
+  _resolveExploredPoint(
+    obj: AnyRecord | number[] | null | undefined,
+    fog: Uint8Array | number[] | null,
+    W: number,
+    H: number
+  ): { wx: number; wz: number; px: number; py: number } | null {
+    const pos = this._entityWorldPos(obj);
+    if (!pos) return null;
+    if (!this._isTileExplored(fog, Math.floor(pos.wx / TILE_SIZE), Math.floor(pos.wz / TILE_SIZE))) return null;
+    return { wx: pos.wx, wz: pos.wz, px: (pos.wx / WORLD_SIZE) * W, py: (pos.wz / WORLD_SIZE) * H };
   }
 
   _entityWorldPos(obj: AnyRecord | number[] | null | undefined): { wx: number; wz: number } | null {
-    if (!obj) return null;
-    if (Array.isArray(obj) && obj.length >= 2) return { wx: obj[0], wz: obj[1] };
-    const rec = obj as AnyRecord;
-    if (rec.wx != null && rec.wz != null) return { wx: rec.wx, wz: rec.wz };
-    if (rec.x != null && rec.z != null) return { wx: rec.x, wz: rec.z };
-    if (rec.tx != null && rec.tz != null) return { wx: (rec.tx + 0.5) * TILE_SIZE, wz: (rec.tz + 0.5) * TILE_SIZE };
-    return null;
+    return extractEntityWorldPos(obj);
   }
 
   _drawExpansionInfrastructure(
@@ -1951,44 +2000,17 @@ export class MinimapController {
         return cp ? Math.hypot(cp.wx - pos.wx, cp.wz - pos.wz) <= 6.0 : false;
       });
       if (coveredByChoke) continue;
-      const tx = Math.floor(pos.wx / TILE_SIZE);
-      const tz = Math.floor(pos.wz / TILE_SIZE);
-      if (!this._isTileExplored(fog, tx, tz)) continue;
-      const px = (pos.wx / WORLD_SIZE) * W;
-      const py = (pos.wz / WORLD_SIZE) * H;
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(8, 12, 18, 0.9)';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(-2.6, 1.5);
-      ctx.lineTo(0, -1.8);
-      ctx.lineTo(2.6, 1.5);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#f5b93b';
-      ctx.lineWidth = 1.35;
-      ctx.beginPath();
-      ctx.moveTo(-2.6, 1.5);
-      ctx.lineTo(0, -1.8);
-      ctx.lineTo(2.6, 1.5);
-      ctx.stroke();
-      ctx.restore();
+      if (!this._isTileExplored(fog, Math.floor(pos.wx / TILE_SIZE), Math.floor(pos.wz / TILE_SIZE))) continue;
+      drawTunnelChevron(ctx, (pos.wx / WORLD_SIZE) * W, (pos.wz / WORLD_SIZE) * H, '#f5b93b', 1.35);
     }
 
     // Sector Edge Blast Portals (violet diamonds)
     const edgePortals = Array.isArray(sim.map?.edgePortals) ? sim.map.edgePortals : [];
     for (const ep of edgePortals) {
       if (!ep) continue;
-      const pos = this._entityWorldPos(ep);
-      if (!pos) continue;
-      const tx = Math.floor(pos.wx / TILE_SIZE);
-      const tz = Math.floor(pos.wz / TILE_SIZE);
-      if (!this._isTileExplored(fog, tx, tz)) continue;
-      const px = (pos.wx / WORLD_SIZE) * W;
-      const py = (pos.wz / WORLD_SIZE) * H;
+      const pt = this._resolveExploredPoint(ep, fog, W, H);
+      if (!pt) continue;
+      const { px, py } = pt;
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(px, py - 3.3);
@@ -2069,37 +2091,26 @@ export class MinimapController {
     const garrisons = worldSys?.garrisons || sim.map?.garrisons || [];
     for (const g of garrisons) {
       if (hideNewSceneRules && isNewSceneRuleItem('garrison', g)) continue;
-      const pos = this._entityWorldPos(g);
-      if (!pos) continue;
-      const tx = Math.floor(pos.wx / TILE_SIZE);
-      const tz = Math.floor(pos.wz / TILE_SIZE);
-      if (!this._isTileExplored(fog, tx, tz)) continue;
-      const memG = getRememberedGarrison(sim, g, playerTeam, !fog, fog, pos.wx, pos.wz);
+      const pt = this._resolveExploredPoint(g, fog, W, H);
+      if (!pt) continue;
+      const memG = getRememberedGarrison(sim, g, playerTeam, !fog, fog, pt.wx, pt.wz);
       if (memG.destroyed) continue;
       const owner = memG.owner;
-      const px = (pos.wx / WORLD_SIZE) * W;
-      const py = (pos.wz / WORLD_SIZE) * H;
-      ctx.fillStyle = '#080c12';
-      ctx.fillRect(px - 2.4, py - 2.4, 4.8, 4.8);
-      ctx.fillStyle = memG.occupantsCount > 0 && owner >= 0 ? this._teamColorHex(sim, owner) : '#5c6e82';
-      ctx.fillRect(px - 1.8, py - 1.8, 3.6, 3.6);
+      drawSquareMapBlip(
+        ctx,
+        pt.px,
+        pt.py,
+        memG.occupantsCount > 0 && owner >= 0 ? this._teamColorHex(sim, owner) : '#5c6e82'
+      );
     }
 
     // Tier 3: Waystations
     const waystations = worldSys?.waystations || worldSys?.maglev?.waystations || sim.map?.waystations || [];
     for (const ws of waystations) {
-      const pos = this._entityWorldPos(ws);
-      if (!pos) continue;
-      const tx = Math.floor(pos.wx / TILE_SIZE);
-      const tz = Math.floor(pos.wz / TILE_SIZE);
-      if (!this._isTileExplored(fog, tx, tz)) continue;
-      const owner = getRememberedWaystation(sim, ws, playerTeam, !fog, fog, pos.wx, pos.wz).owner;
-      const px = (pos.wx / WORLD_SIZE) * W;
-      const py = (pos.wz / WORLD_SIZE) * H;
-      ctx.fillStyle = '#080c12';
-      ctx.fillRect(px - 2.4, py - 2.4, 4.8, 4.8);
-      ctx.fillStyle = owner >= 0 ? this._teamColorHex(sim, owner) : '#5c6e82';
-      ctx.fillRect(px - 1.8, py - 1.8, 3.6, 3.6);
+      const pt = this._resolveExploredPoint(ws, fog, W, H);
+      if (!pt) continue;
+      const owner = getRememberedWaystation(sim, ws, playerTeam, !fog, fog, pt.wx, pt.wz).owner;
+      drawSquareMapBlip(ctx, pt.px, pt.py, owner >= 0 ? this._teamColorHex(sim, owner) : '#5c6e82');
     }
 
     // Tier 3: Supply Caches & Drop Pods (compact dot, no bulky boxes)
@@ -2166,14 +2177,10 @@ export class MinimapController {
     const landmarks = worldSys?.techLandmarks || sim.map?.techLandmarks || [];
     for (const l of landmarks) {
       if (hideNewSceneRules && isNewSceneRuleItem('techLandmark', l)) continue;
-      const pos = this._entityWorldPos(l);
-      if (!pos) continue;
-      const tx = Math.floor(pos.wx / TILE_SIZE);
-      const tz = Math.floor(pos.wz / TILE_SIZE);
-      if (!this._isTileExplored(fog, tx, tz)) continue;
-      const owner = getRememberedTechLandmark(sim, l, playerTeam, !fog, fog, pos.wx, pos.wz).owner;
-      const px = (pos.wx / WORLD_SIZE) * W;
-      const py = (pos.wz / WORLD_SIZE) * H;
+      const pt = this._resolveExploredPoint(l, fog, W, H);
+      if (!pt) continue;
+      const owner = getRememberedTechLandmark(sim, l, playerTeam, !fog, fog, pt.wx, pt.wz).owner;
+      const { px, py } = pt;
       const col = owner >= 0 ? this._teamColorHex(sim, owner) : '#2cf6ff';
       const r = 3.6;
       ctx.save();
@@ -2194,28 +2201,12 @@ export class MinimapController {
     const sacredSites = worldSys?.sacredSites || sim.map?.sacredSites || [];
     for (let i = 0; i < sacredSites.length; i++) {
       const s = sacredSites[i];
-      const pos = this._entityWorldPos(s);
-      if (!pos) continue;
-      const tx = Math.floor(pos.wx / TILE_SIZE);
-      const tz = Math.floor(pos.wz / TILE_SIZE);
-      if (!this._isTileExplored(fog, tx, tz)) continue;
-      const owner = getRememberedSacredSite(sim, s, playerTeam, !fog, fog, pos.wx, pos.wz).owner;
-      const px = (pos.wx / WORLD_SIZE) * W;
-      const py = (pos.wz / WORLD_SIZE) * H;
+      const pt = this._resolveExploredPoint(s, fog, W, H);
+      if (!pt) continue;
+      const owner = getRememberedSacredSite(sim, s, playerTeam, !fog, fog, pt.wx, pt.wz).owner;
       const col = owner >= 0 ? this._teamColorHex(sim, owner) : '#e2f7ff';
-      const rOut = 4.2;
-      const rIn = 1.45;
       ctx.save();
-      ctx.beginPath();
-      for (let k = 0; k < 8; k++) {
-        const a = (k * Math.PI) / 4 - Math.PI / 2;
-        const rad = k % 2 === 0 ? rOut : rIn;
-        const sx = px + Math.cos(a) * rad;
-        const sy = py + Math.sin(a) * rad;
-        if (k === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
-      }
-      ctx.closePath();
+      traceFourPointStarPath(ctx, pt.px, pt.py, 4.2, 1.45);
       ctx.strokeStyle = '#080c12';
       ctx.lineWidth = 1.6;
       ctx.stroke();
@@ -2253,15 +2244,10 @@ export class MinimapController {
     // Stealth Parks (Bio-Conservatory concealment glades)
     const stealthParks = sim.hazards?.stealthParks || sim.map?.stealthParks || [];
     for (const sp of stealthParks) {
-      const pos = this._entityWorldPos(sp);
-      if (!pos) continue;
-      const tx = Math.floor(pos.wx / TILE_SIZE);
-      const tz = Math.floor(pos.wz / TILE_SIZE);
-      if (!this._isTileExplored(fog, tx, tz)) continue;
-      const px = (pos.wx / WORLD_SIZE) * W;
-      const py = (pos.wz / WORLD_SIZE) * H;
+      const pt = this._resolveExploredPoint(sp, fog, W, H);
+      if (!pt) continue;
       ctx.beginPath();
-      ctx.arc(px, py, 2.8, 0, Math.PI * 2);
+      ctx.arc(pt.px, pt.py, 2.8, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(20, 65, 48, 0.72)';
       ctx.fill();
       ctx.strokeStyle = '#3ee88b';
@@ -2274,35 +2260,13 @@ export class MinimapController {
     for (const ch of chokes) {
       if (!ch) continue;
       if (hideNewSceneRules && isNewSceneRuleItem('choke', ch)) continue;
-      const pos = this._entityWorldPos(ch);
-      if (!pos) continue;
-      const tx = Math.floor(pos.wx / TILE_SIZE);
-      const tz = Math.floor(pos.wz / TILE_SIZE);
-      if (!this._isTileExplored(fog, tx, tz)) continue;
-      const memCh = getRememberedChoke(sim, ch, playerTeam, !fog, fog, pos.wx, pos.wz);
+      const pt = this._resolveExploredPoint(ch, fog, W, H);
+      if (!pt) continue;
+      const memCh = getRememberedChoke(sim, ch, playerTeam, !fog, fog, pt.wx, pt.wz);
       if (memCh.state === 'cleared') continue;
-      const px = (pos.wx / WORLD_SIZE) * W;
-      const py = (pos.wz / WORLD_SIZE) * H;
+      const { px, py } = pt;
       if (ch.kind === 'tunnel') {
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.lineJoin = 'round';
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = 'rgba(8, 12, 18, 0.9)';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(-2.6, 1.5);
-        ctx.lineTo(0, -1.8);
-        ctx.lineTo(2.6, 1.5);
-        ctx.stroke();
-        ctx.strokeStyle = memCh.state === 'collapsed' ? '#ff4757' : '#f5b93b';
-        ctx.lineWidth = 1.45;
-        ctx.beginPath();
-        ctx.moveTo(-2.6, 1.5);
-        ctx.lineTo(0, -1.8);
-        ctx.lineTo(2.6, 1.5);
-        ctx.stroke();
-        ctx.restore();
+        drawTunnelChevron(ctx, px, py, memCh.state === 'collapsed' ? '#ff4757' : '#f5b93b', 1.45);
       } else {
         ctx.fillStyle = '#080c12';
         ctx.fillRect(px - 2.6, py - 2.0, 5.2, 4.0);
@@ -2327,14 +2291,8 @@ export class MinimapController {
       const px = (pxWorld / WORLD_SIZE) * W;
       const py = (pzWorld / WORLD_SIZE) * H;
       const col = memCl.sealed ? '#8bff54' : '#aaf4ff';
-      const r = 3.1;
       ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(px, py - r);
-      ctx.lineTo(px + r, py);
-      ctx.lineTo(px, py + r);
-      ctx.lineTo(px - r, py);
-      ctx.closePath();
+      traceDiamondPath(ctx, px, py, 3.1);
       ctx.fillStyle = '#080c12';
       ctx.fill();
       ctx.strokeStyle = col;
@@ -2350,14 +2308,10 @@ export class MinimapController {
     const geoVents = sim.hazards?.geoVents || sim.map?.geoVents || [];
     for (const gv of geoVents) {
       if (!gv) continue;
-      const pos = this._entityWorldPos(gv);
-      if (!pos) continue;
-      const tx = Math.floor(pos.wx / TILE_SIZE);
-      const tz = Math.floor(pos.wz / TILE_SIZE);
-      if (!this._isTileExplored(fog, tx, tz)) continue;
-      const px = (pos.wx / WORLD_SIZE) * W;
-      const py = (pos.wz / WORLD_SIZE) * H;
-      const { suppressed } = getRememberedGeoVent(sim, gv, playerTeam, !fog, fog, pos.wx, pos.wz);
+      const pt = this._resolveExploredPoint(gv, fog, W, H);
+      if (!pt) continue;
+      const { px, py } = pt;
+      const { suppressed } = getRememberedGeoVent(sim, gv, playerTeam, !fog, fog, pt.wx, pt.wz);
       const col = suppressed ? '#70c890' : '#ff9914';
       const r = 3.0;
       ctx.save();
@@ -2480,18 +2434,8 @@ export class MinimapController {
 
       // Crisp 4-point glowing gold Singularity Relic star (no static outer rings)
       const rOut = isCarried ? 4.8 : 4.4 + pulse * 0.4;
-      const rIn = rOut * 0.38;
       ctx.globalAlpha = 1;
-      ctx.beginPath();
-      for (let k = 0; k < 8; k++) {
-        const a = (k * Math.PI) / 4 - Math.PI / 2;
-        const rad = k % 2 === 0 ? rOut : rIn;
-        const sx = px + Math.cos(a) * rad;
-        const sy = py + Math.sin(a) * rad;
-        if (k === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
-      }
-      ctx.closePath();
+      traceFourPointStarPath(ctx, px, py, rOut, rOut * 0.38);
       ctx.strokeStyle = '#080c12';
       ctx.lineWidth = 1.8;
       ctx.stroke();
@@ -2577,14 +2521,8 @@ export class MinimapController {
       }
 
       // Persistent Breach Portal diamond glyph
-      const r = active ? 4.4 : 3.6;
       ctx.globalAlpha = 1;
-      ctx.beginPath();
-      ctx.moveTo(px, py - r);
-      ctx.lineTo(px + r, py);
-      ctx.lineTo(px, py + r);
-      ctx.lineTo(px - r, py);
-      ctx.closePath();
+      traceDiamondPath(ctx, px, py, active ? 4.4 : 3.6);
       ctx.fillStyle = '#080c12';
       ctx.fill();
       ctx.strokeStyle = col;
@@ -2663,28 +2601,7 @@ export class MinimapController {
     ctx.arc(px, py, pr, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = pulse > 0.5 ? '#ff4757' : '#f5b93b';
-    ctx.lineWidth = 1.8;
-    ctx.setLineDash([3, 2]);
-    ctx.beginPath();
-    ctx.arc(px, py, pr, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Crosshair ticks
-    const tick = pr + 4;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(px - tick, py);
-    ctx.lineTo(px - pr * 0.35, py);
-    ctx.moveTo(px + pr * 0.35, py);
-    ctx.lineTo(px + tick, py);
-    ctx.moveTo(px, py - tick);
-    ctx.lineTo(px, py - pr * 0.35);
-    ctx.moveTo(px, py + pr * 0.35);
-    ctx.lineTo(px, py + tick);
-    ctx.stroke();
+    drawDashedReticleWithTicks(ctx, px, py, pr, pulse > 0.5 ? '#ff4757' : '#f5b93b', 1.8, 4, 0.35, 1.2);
     ctx.restore();
   }
 
@@ -2736,30 +2653,9 @@ export class MinimapController {
       ctx.arc(px, py, convR, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Dashed red/amber blast ring
+      // Dashed red/amber blast ring + crosshair ticks + impact center dot
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 1.75;
-      ctx.setLineDash([3, 2]);
-      ctx.beginPath();
-      ctx.arc(px, py, pr, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Crosshair ticks + impact center dot
-      const tick = pr + 3.5;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.15;
-      ctx.beginPath();
-      ctx.moveTo(px - tick, py);
-      ctx.lineTo(px - pr * 0.3, py);
-      ctx.moveTo(px + pr * 0.3, py);
-      ctx.lineTo(px + tick, py);
-      ctx.moveTo(px, py - tick);
-      ctx.lineTo(px, py - pr * 0.3);
-      ctx.moveTo(px, py + pr * 0.3);
-      ctx.lineTo(px, py + tick);
-      ctx.stroke();
+      drawDashedReticleWithTicks(ctx, px, py, pr, col, 1.75, 3.5, 0.3, 1.15);
 
       ctx.fillStyle = col;
       ctx.beginPath();
@@ -2804,17 +2700,11 @@ export class MinimapController {
       ctx.arc(px, py, ringR, 0, Math.PI * 2);
       ctx.stroke();
 
-      const d = 3.4;
       ctx.globalAlpha = 0.95;
       ctx.fillStyle = '#ff74d8';
       ctx.strokeStyle = '#fff1b8';
       ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(px, py - d);
-      ctx.lineTo(px + d, py);
-      ctx.lineTo(px, py + d);
-      ctx.lineTo(px - d, py);
-      ctx.closePath();
+      traceDiamondPath(ctx, px, py, 3.4);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -2837,17 +2727,11 @@ export class MinimapController {
       ctx.arc(px, py, ringR, 0, Math.PI * 2);
       ctx.stroke();
 
-      const d = 3.8;
       ctx.globalAlpha = 1;
       ctx.fillStyle = mcvCol;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(px, py - d);
-      ctx.lineTo(px + d, py);
-      ctx.lineTo(px, py + d);
-      ctx.lineTo(px - d, py);
-      ctx.closePath();
+      traceDiamondPath(ctx, px, py, 3.8);
       ctx.fill();
       ctx.stroke();
       ctx.restore();

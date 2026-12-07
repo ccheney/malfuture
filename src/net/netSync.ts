@@ -10,6 +10,7 @@
  *   - Disconnect resilience (Guest mid-match disconnect -> Normal AI takeover; Host disconnect -> clean notice)
  */
 
+import { decodeBase64 } from '../game/storageManager.js';
 import {
   P2PRoom,
   MAX_GUEST_PEERS,
@@ -23,6 +24,8 @@ import {
   decodeManualToken,
   hasSnapSdpAttribute,
   inspectSnapNegotiation,
+  safeEmitError,
+  safeEmitStatus,
   type SendFrameOptions,
 } from './p2p.js';
 import {
@@ -139,14 +142,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
-function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
-}
+const base64ToBytes = decodeBase64;
 
 export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'move',
@@ -294,9 +290,8 @@ export interface LobbySlotInput {
   colorIndex?: number;
 }
 
-export interface LobbyInitInput {
+export interface SharedMatchConfigFields {
   mapId?: string;
-  map?: string;
   procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
   startingCredits?: number;
@@ -307,23 +302,16 @@ export interface LobbyInitInput {
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   nomadicConfig?: Partial<NomadicConfig> | null;
   gauntletConfig?: Partial<GauntletConfig> | null;
+}
+
+export interface LobbyInitInput extends SharedMatchConfigFields {
+  map?: string;
   playerCount?: number;
   isSpectatorHost?: boolean;
   slots?: LobbySlotInput[];
 }
 
-export interface LobbyConfigPatch {
-  mapId?: string;
-  procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
-  startingCredits?: number;
-  mutators?: Partial<LobbyMutators> & Record<string, unknown>;
-  gameMode?: GameModeId;
-  siegeConfig?: Partial<SiegeConfig> | null;
-  monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
-  monolithSlotRoles?: SiegeRole[] | null;
-  superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
-  nomadicConfig?: Partial<NomadicConfig> | null;
-  gauntletConfig?: Partial<GauntletConfig> | null;
+export interface LobbyConfigPatch extends SharedMatchConfigFields {
   swapMonolithSides?: boolean;
   playerCount?: number;
   isSpectatorHost?: boolean;
@@ -427,20 +415,9 @@ export interface SlotPeerMapEntry {
   aiDifficulty: AiDifficulty;
 }
 
-export interface MatchConfigInput {
-  mapId?: string;
+export interface MatchConfigInput extends SharedMatchConfigFields {
   map?: string;
   seed?: number;
-  startingCredits?: number;
-  gameMode?: GameModeId;
-  siegeConfig?: Partial<SiegeConfig> | null;
-  monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
-  monolithSlotRoles?: SiegeRole[] | null;
-  superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
-  nomadicConfig?: Partial<NomadicConfig> | null;
-  gauntletConfig?: Partial<GauntletConfig> | null;
-  procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
-  mutators?: Partial<LobbyMutators> & Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -4057,18 +4034,10 @@ export class NetSession {
   }
 
   _emitStatus(): void {
-    try {
-      this.onStatusChange(this.getStatus());
-    } catch {
-      // Ignore listener errors
-    }
+    safeEmitStatus(this.onStatusChange, this.getStatus());
   }
 
   _emitError(err: unknown): void {
-    try {
-      this.onError(err instanceof Error ? err : new Error(String(err)));
-    } catch {
-      // Ignore listener errors
-    }
+    safeEmitError(this.onError, err);
   }
 }

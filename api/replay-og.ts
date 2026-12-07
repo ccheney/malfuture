@@ -1,12 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { getQueryParam } from './_http.js';
 import { renderReplayCardPng, renderReplayCardSvg } from './_pngCard.js';
 import {
   REPLAY_ID_RE,
   type ReplayMeta,
   type ReplayStore,
   coerceReplayMeta,
-  createUpstashStore,
-  resolveUpstashEnv,
+  createReplayStoreResolver,
 } from './_replayStore.js';
 
 export interface ReplayOgRequest extends IncomingMessage {
@@ -19,28 +19,8 @@ export interface ReplayOgHandlerOptions {
   store?: ReplayStore | null;
 }
 
-function getParam(req: ReplayOgRequest, key: string): string {
-  const qVal = req.query?.[key];
-  const direct = Array.isArray(qVal) ? qVal[0] : qVal;
-  if (typeof direct === 'string') return direct;
-  if (!req.url) return '';
-  try {
-    return new URL(req.url, 'http://localhost').searchParams.get(key) || '';
-  } catch {
-    return '';
-  }
-}
-
 export function createReplayOgHandler(opts: ReplayOgHandlerOptions = {}) {
-  let defaultStore: ReplayStore | null = opts.store || null;
-
-  function resolveStore(): ReplayStore | null {
-    if (defaultStore) return defaultStore;
-    const env = resolveUpstashEnv();
-    if (!env) return null;
-    defaultStore = createUpstashStore(env.url, env.token);
-    return defaultStore;
-  }
+  const resolveStore = createReplayStoreResolver(opts.store);
 
   const sendError = (res: ReplayOgResponse, statusCode: number, text: string) => {
     res.statusCode = statusCode;
@@ -51,7 +31,7 @@ export function createReplayOgHandler(opts: ReplayOgHandlerOptions = {}) {
   };
 
   return async function replayOgHandler(req: ReplayOgRequest, res: ReplayOgResponse): Promise<void> {
-    const id = getParam(req, 'id').trim();
+    const id = getQueryParam(req, 'id').trim();
     if (!REPLAY_ID_RE.test(id)) {
       sendError(res, 400, 'Invalid replay id');
       return;
@@ -75,7 +55,7 @@ export function createReplayOgHandler(opts: ReplayOgHandlerOptions = {}) {
       return;
     }
 
-    const format = getParam(req, 'format').toLowerCase();
+    const format = getQueryParam(req, 'format').toLowerCase();
     let body: string | Buffer | Uint8Array;
     let contentType: string;
     try {

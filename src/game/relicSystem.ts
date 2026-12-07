@@ -7,6 +7,17 @@
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { UNITS, FACTIONS } from './config.js';
 import type { BuildingState, RelicTeamBonuses, SimulationLike, TeamState, UnitState } from './types.js';
+import {
+  declareAllianceVictory,
+  emitKineticImpactEffect,
+  emitWorldAudio,
+  emitWorldPopup,
+  findSafeWalkableSpot as findSafeDropSpot,
+  getGroundY,
+  resolveWorldPos as resolveSpawnCoords,
+  type WorldAudioAlertHooks,
+  type WorldPathfinderLike,
+} from './worldSystemHelpers.js';
 
 export const RELIC_REVEAL_TIME = 240;
 export const MAX_VAULT_CORES = 5;
@@ -80,7 +91,7 @@ export interface RelicTeamBonusesFull extends RelicTeamBonuses {
   tiers: Array<{ tier: number; name: string; active: boolean; summary: string }>;
 }
 
-export interface RelicSimLike extends Omit<SimulationLike, 'map'> {
+export interface RelicSimLike extends Omit<SimulationLike, 'map'>, WorldAudioAlertHooks {
   _simInitialized?: boolean;
   victoryReason?: string | null;
   mutators?: { relics?: boolean; relicVictory?: boolean; [key: string]: unknown };
@@ -89,36 +100,13 @@ export interface RelicSimLike extends Omit<SimulationLike, 'map'> {
     relicSpawns?: RelicSpawnInput[];
     tileToWorld?: (tx: number, tz: number) => { x: number; z: number };
   };
-  pathfinder?: {
-    isWorldWalkable?: (wx: number, wz: number, alliance?: number) => boolean;
-    findNearestWalkable?: (
-      tx: number,
-      tz: number,
-      maxRadius?: number,
-      px?: number,
-      pz?: number,
-      alliance?: number
-    ) => { tx: number; tz: number } | null;
-  } | null;
+  pathfinder?: WorldPathfinderLike | null;
   popups?: Array<Record<string, unknown>>;
   teams?: TeamState[];
   units?: UnitState[];
   buildings?: BuildingState[];
   isEnemyTeam?: (teamA: number, teamB: number) => boolean;
   _getAlliance?: (team: number) => number;
-  pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
-  _emitAudioEvent?: (ev: Record<string, unknown>) => void;
-  pushEffect?: (effect: Record<string, unknown>) => void;
-  pushAlert?: (kind: string, message: string, x: number, z: number, team: number) => void;
-  pushAlertPing?: (
-    kind: string,
-    x: number,
-    z: number,
-    label: string,
-    sound?: string | null,
-    duration?: number,
-    opts?: { voiced?: boolean; bypassDedup?: boolean; voiceForTeam?: number }
-  ) => unknown;
   damageUnit?: (unit: UnitState, dmg: number, source: unknown, opts?: Record<string, unknown>) => void;
   spawnUnit?: (team: number, type: string, x: number, z: number, yaw?: number) => unknown;
   canPlaceBuilding?: (team: number, type: string, tx: number, tz: number, opts?: Record<string, unknown>) => boolean;
@@ -189,78 +177,6 @@ export function getVaultTierSpecs(faction = 'ironbloom') {
       summary: '+25% Defense Damage & Fire Rate, -40% Catalyst Cooldown',
     },
   ];
-}
-
-function resolveSpawnCoords(
-  sim: RelicSimLike | null | undefined,
-  pt: RelicSpawnInput | null | undefined
-): { x: number; z: number } | null {
-  if (!pt) return null;
-  let x: number;
-  let z: number;
-  if (typeof pt.wx === 'number' && Number.isFinite(pt.wx) && typeof pt.wz === 'number' && Number.isFinite(pt.wz)) {
-    x = pt.wx;
-    z = pt.wz;
-  } else if (
-    typeof pt.x === 'number' &&
-    Number.isFinite(pt.x) &&
-    typeof pt.z === 'number' &&
-    Number.isFinite(pt.z) &&
-    pt.tx === undefined
-  ) {
-    x = pt.x;
-    z = pt.z;
-  } else if (
-    typeof pt.tx === 'number' &&
-    Number.isFinite(pt.tx) &&
-    typeof pt.tz === 'number' &&
-    Number.isFinite(pt.tz)
-  ) {
-    if (typeof sim?.map?.tileToWorld === 'function') {
-      const w = sim.map.tileToWorld(pt.tx, pt.tz);
-      x = w.x;
-      z = w.z;
-    } else {
-      x = (pt.tx + 0.5) * TILE_SIZE;
-      z = (pt.tz + 0.5) * TILE_SIZE;
-    }
-  } else {
-    return null;
-  }
-  return {
-    x: clamp(x, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
-    z: clamp(z, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
-  };
-}
-
-function getGroundY(sim: RelicSimLike | null | undefined, x: number, z: number): number {
-  if (typeof sim?.map?.getHeightAtWorld === 'function') {
-    const y = sim.map.getHeightAtWorld(x, z);
-    return Number.isFinite(y) ? y : 0;
-  }
-  return 0;
-}
-
-function findSafeDropSpot(
-  sim: RelicSimLike | null | undefined,
-  wx: number,
-  wz: number,
-  maxRadius = 6
-): { x: number; z: number } {
-  const cx = clamp(wx, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
-  const cz = clamp(wz, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
-  if (!sim?.pathfinder || sim.pathfinder.isWorldWalkable?.(cx, cz, -1)) {
-    return { x: cx, z: cz };
-  }
-  if (sim?.map?.worldToTile && sim?.pathfinder?.findNearestWalkable && sim?.map?.tileToWorld) {
-    const t = sim.map.worldToTile(cx, cz);
-    const safe = sim.pathfinder.findNearestWalkable(t.tx, t.tz, maxRadius, t.tx, t.tz, -1);
-    if (safe) {
-      const w = sim.map.tileToWorld(safe.tx, safe.tz);
-      return { x: w.x, z: w.z };
-    }
-  }
-  return { x: cx, z: cz };
 }
 
 function isEligibleCarrier(unit: UnitState | null | undefined): unit is UnitState {
@@ -487,26 +403,11 @@ export class RelicSystem {
   }
 
   _emitPopup(text: string, x: number, z: number, team = 0, color = '#ffd94a'): void {
-    if (!this.sim?.popups) return;
-    this.sim.popups.push({
-      text,
-      x,
-      y: getGroundY(this.sim, x, z) + 3.0,
-      z,
-      team,
-      color,
-      life: 2.0,
-      maxLife: 2.0,
-    });
+    emitWorldPopup(this.sim, text, x, z, team, color, { yOffset: 3.0, life: 2.0 });
   }
 
   _emitAudio(kind: string, data: Record<string, unknown> = {}): void {
-    if (typeof this.sim?.pushAudioEvent === 'function') {
-      this.sim.pushAudioEvent(kind, data);
-    }
-    if (typeof this.sim?._emitAudioEvent === 'function') {
-      this.sim._emitAudioEvent({ kind, ...data });
-    }
+    emitWorldAudio(this.sim, kind, data, true);
   }
 
   spawnRelicAt(
@@ -807,6 +708,15 @@ export class RelicSystem {
     return relic;
   }
 
+  private _placeRelicOnGround(r: RelicEntry, pos: { x: number; z: number }, cooldown: number): void {
+    r.carrierId = null;
+    r.carrierTeam = -1;
+    r.x = pos.x;
+    r.y = getGroundY(this.sim, pos.x, pos.z);
+    r.z = pos.z;
+    r.cooldown = cooldown;
+  }
+
   releaseFromBuilding(
     building: { id: number; x?: number; z?: number; team?: number } | null | undefined,
     reason = 'destroyed'
@@ -826,12 +736,7 @@ export class RelicSystem {
 
       r.socketBuildingId = null;
       r.socketTeam = -1;
-      r.carrierId = null;
-      r.carrierTeam = -1;
-      r.x = pos.x;
-      r.y = getGroundY(this.sim, pos.x, pos.z);
-      r.z = pos.z;
-      r.cooldown = 1.0;
+      this._placeRelicOnGround(r, pos, 1.0);
       r.exposed = true;
       released.push(r);
     }
@@ -885,12 +790,7 @@ export class RelicSystem {
       } else {
         const ang = i * 1.8 + 0.3;
         const pos = findSafeDropSpot(this.sim, building.x + Math.cos(ang) * 3.2, building.z + Math.sin(ang) * 3.2, 6);
-        r.carrierId = null;
-        r.carrierTeam = -1;
-        r.x = pos.x;
-        r.y = getGroundY(this.sim, pos.x, pos.z);
-        r.z = pos.z;
-        r.cooldown = 0.75;
+        this._placeRelicOnGround(r, pos, 0.75);
       }
       stolenOrEjected.push(r);
     }
@@ -1024,18 +924,7 @@ export class RelicSystem {
       }
     }
 
-    this.sim?.pushEffect?.({
-      type: 'explosion',
-      blastProfile: 'kinetic',
-      x: pos.x,
-      y: getGroundY(this.sim, pos.x, pos.z) + 0.5,
-      z: pos.z,
-      radius: 4.5,
-      big: true,
-      shake: 0.4,
-      life: 0.65,
-      maxLife: 0.65,
-    });
+    emitKineticImpactEffect(this.sim, pos.x, pos.z, 4.5, 0.4, 0.65);
     this._emitPopup('ORBITAL DROP-BUNKER!', pos.x, pos.z, team, '#e8b339');
     this._emitAudio('orbital_impact', { x: pos.x, z: pos.z, team });
     return spawned.length > 0;
@@ -1106,6 +995,14 @@ export class RelicSystem {
     }
   }
 
+  private _resetAscendance(prevActive: boolean, prevCores: number, totalCores: number): void {
+    this.ascendance.active = false;
+    this.ascendance.team = -1;
+    this.ascendance.alliance = -1;
+    this.ascendance.timeLeft = this.ascendance.duration;
+    if (prevActive || prevCores !== totalCores) this._netVer++;
+  }
+
   _updateAscendance(dt: number): void {
     const prevActive = this.ascendance.active;
     const prevTeam = this.ascendance.team;
@@ -1127,11 +1024,7 @@ export class RelicSystem {
     this.ascendance.totalCores = totalCores;
 
     if (totalCores < 3) {
-      this.ascendance.active = false;
-      this.ascendance.team = -1;
-      this.ascendance.alliance = -1;
-      this.ascendance.timeLeft = this.ascendance.duration;
-      if (prevActive || prevCores !== totalCores) this._netVer++;
+      this._resetAscendance(prevActive, prevCores, totalCores);
       return;
     }
 
@@ -1155,11 +1048,7 @@ export class RelicSystem {
     }
 
     if (!allHeld || soleAlliance === null) {
-      this.ascendance.active = false;
-      this.ascendance.team = -1;
-      this.ascendance.alliance = -1;
-      this.ascendance.timeLeft = this.ascendance.duration;
-      if (prevActive || prevCores !== totalCores) this._netVer++;
+      this._resetAscendance(prevActive, prevCores, totalCores);
       return;
     }
 
@@ -1183,18 +1072,7 @@ export class RelicSystem {
       this._netVer++;
     }
     if (this.ascendance.timeLeft <= 0) {
-      const lt = sim.localTeam ?? 0;
-      sim.gameOver = true;
-      sim.victoryReason = 'relic_ascendance';
-      sim.winningTeam = firstTeam;
-      sim.winningAlliance = soleAlliance;
-      if (sim.isAllyTeam?.(lt, firstTeam)) {
-        sim.winner = lt;
-      } else if ((sim.teams?.length || 2) === 2) {
-        sim.winner = firstTeam;
-      } else {
-        sim.winner = soleAlliance;
-      }
+      declareAllianceVictory(sim, 'relic_ascendance', firstTeam, soleAlliance);
     }
   }
 

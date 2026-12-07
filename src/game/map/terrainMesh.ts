@@ -348,32 +348,38 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
   const tileNy = new Float32Array(N);
   const tileNz = new Float32Array(N);
 
-  for (let tz = 0; tz < MAP_SIZE; tz++) {
-    for (let tx = 0; tx < MAP_SIZE; tx++) {
-      const idx = tz * MAP_SIZE + tx;
-      const x0 = tx * TILE_SIZE;
-      const x1 = (tx + 1) * TILE_SIZE;
+  const forEachTileQuad = (
+    visit: (tx: number, tz: number, idx: number, x0: number, x1: number, z0: number, z1: number) => void
+  ): void => {
+    for (let tz = 0; tz < MAP_SIZE; tz++) {
       const z0 = tz * TILE_SIZE;
       const z1 = (tz + 1) * TILE_SIZE;
-      const y0 = map.cornerHeights[tz * stride + tx];
-      const y1 = map.cornerHeights[tz * stride + tx + 1];
-      const y2 = map.cornerHeights[(tz + 1) * stride + tx + 1];
-      const y3 = map.cornerHeights[(tz + 1) * stride + tx];
-      const d1x = x0 - x1,
-        d1y = y3 - y1,
-        d1z = z1 - z0;
-      const d2x = x1 - x0,
-        d2y = y2 - y0,
-        d2z = z1 - z0;
-      const nx = d1y * d2z - d1z * d2y;
-      const ny = d1z * d2x - d1x * d2z;
-      const nz = d1x * d2y - d1y * d2x;
-      const nLen = Math.hypot(nx, ny, nz) || 1;
-      tileNx[idx] = nx / nLen;
-      tileNy[idx] = ny / nLen;
-      tileNz[idx] = nz / nLen;
+      const row = tz * MAP_SIZE;
+      for (let tx = 0; tx < MAP_SIZE; tx++) {
+        visit(tx, tz, row + tx, tx * TILE_SIZE, (tx + 1) * TILE_SIZE, z0, z1);
+      }
     }
-  }
+  };
+
+  forEachTileQuad((tx, tz, idx, x0, x1, z0, z1) => {
+    const y0 = map.cornerHeights[tz * stride + tx];
+    const y1 = map.cornerHeights[tz * stride + tx + 1];
+    const y2 = map.cornerHeights[(tz + 1) * stride + tx + 1];
+    const y3 = map.cornerHeights[(tz + 1) * stride + tx];
+    const d1x = x0 - x1,
+      d1y = y3 - y1,
+      d1z = z1 - z0;
+    const d2x = x1 - x0,
+      d2y = y2 - y0,
+      d2z = z1 - z0;
+    const nx = d1y * d2z - d1z * d2y;
+    const ny = d1z * d2x - d1x * d2z;
+    const nz = d1x * d2y - d1y * d2x;
+    const nLen = Math.hypot(nx, ny, nz) || 1;
+    tileNx[idx] = nx / nLen;
+    tileNy[idx] = ny / nLen;
+    tileNz[idx] = nz / nLen;
+  });
 
   const rawNx = new Float32Array(cornerN);
   const rawNy = new Float32Array(cornerN);
@@ -457,100 +463,91 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
     }
   }
 
-  for (let tz = 0; tz < MAP_SIZE; tz++) {
-    for (let tx = 0; tx < MAP_SIZE; tx++) {
-      const idx = tz * MAP_SIZE + tx;
+  forEachTileQuad((tx, tz, idx, x0, x1, z0, z1) => {
+    const cIdx0 = tz * stride + tx;
+    const cIdx1 = tz * stride + tx + 1;
+    const cIdx2 = (tz + 1) * stride + tx + 1;
+    const cIdx3 = (tz + 1) * stride + tx;
 
-      const x0 = tx * TILE_SIZE;
-      const x1 = (tx + 1) * TILE_SIZE;
-      const z0 = tz * TILE_SIZE;
-      const z1 = (tz + 1) * TILE_SIZE;
+    const y0 = map.cornerHeights[cIdx0];
+    const y1 = map.cornerHeights[cIdx1];
+    const y2 = map.cornerHeights[cIdx2];
+    const y3 = map.cornerHeights[cIdx3];
 
-      const cIdx0 = tz * stride + tx;
-      const cIdx1 = tz * stride + tx + 1;
-      const cIdx2 = (tz + 1) * stride + tx + 1;
-      const cIdx3 = (tz + 1) * stride + tx;
+    const emissive = tileEmissive[idx];
+    const u0 = x0 / WORLD_SIZE;
+    const u1 = x1 / WORLD_SIZE;
+    const v0 = z0 / WORLD_SIZE;
+    const v1 = z1 / WORLD_SIZE;
 
-      const y0 = map.cornerHeights[cIdx0];
-      const y1 = map.cornerHeights[cIdx1];
-      const y2 = map.cornerHeights[cIdx2];
-      const y3 = map.cornerHeights[cIdx3];
+    vertices[vOffset++] = x0;
+    vertices[vOffset++] = y0;
+    vertices[vOffset++] = z0;
+    vertices[vOffset++] = cornerNx[cIdx0];
+    vertices[vOffset++] = cornerNy[cIdx0];
+    vertices[vOffset++] = cornerNz[cIdx0];
+    vertices[vOffset++] = u0;
+    vertices[vOffset++] = v0;
+    vertices[vOffset++] = cornerR[cIdx0];
+    vertices[vOffset++] = cornerG[cIdx0];
+    vertices[vOffset++] = cornerB[cIdx0];
+    vertices[vOffset++] = emissive;
+    vertices[vOffset++] = cornerSpec[cIdx0];
+    vertices[vOffset++] = 0.0;
 
-      const emissive = tileEmissive[idx];
-      const u0 = x0 / WORLD_SIZE;
-      const u1 = x1 / WORLD_SIZE;
-      const v0 = z0 / WORLD_SIZE;
-      const v1 = z1 / WORLD_SIZE;
+    vertices[vOffset++] = x1;
+    vertices[vOffset++] = y1;
+    vertices[vOffset++] = z0;
+    vertices[vOffset++] = cornerNx[cIdx1];
+    vertices[vOffset++] = cornerNy[cIdx1];
+    vertices[vOffset++] = cornerNz[cIdx1];
+    vertices[vOffset++] = u1;
+    vertices[vOffset++] = v0;
+    vertices[vOffset++] = cornerR[cIdx1];
+    vertices[vOffset++] = cornerG[cIdx1];
+    vertices[vOffset++] = cornerB[cIdx1];
+    vertices[vOffset++] = emissive;
+    vertices[vOffset++] = cornerSpec[cIdx1];
+    vertices[vOffset++] = 0.0;
 
-      vertices[vOffset++] = x0;
-      vertices[vOffset++] = y0;
-      vertices[vOffset++] = z0;
-      vertices[vOffset++] = cornerNx[cIdx0];
-      vertices[vOffset++] = cornerNy[cIdx0];
-      vertices[vOffset++] = cornerNz[cIdx0];
-      vertices[vOffset++] = u0;
-      vertices[vOffset++] = v0;
-      vertices[vOffset++] = cornerR[cIdx0];
-      vertices[vOffset++] = cornerG[cIdx0];
-      vertices[vOffset++] = cornerB[cIdx0];
-      vertices[vOffset++] = emissive;
-      vertices[vOffset++] = cornerSpec[cIdx0];
-      vertices[vOffset++] = 0.0;
+    vertices[vOffset++] = x1;
+    vertices[vOffset++] = y2;
+    vertices[vOffset++] = z1;
+    vertices[vOffset++] = cornerNx[cIdx2];
+    vertices[vOffset++] = cornerNy[cIdx2];
+    vertices[vOffset++] = cornerNz[cIdx2];
+    vertices[vOffset++] = u1;
+    vertices[vOffset++] = v1;
+    vertices[vOffset++] = cornerR[cIdx2];
+    vertices[vOffset++] = cornerG[cIdx2];
+    vertices[vOffset++] = cornerB[cIdx2];
+    vertices[vOffset++] = emissive;
+    vertices[vOffset++] = cornerSpec[cIdx2];
+    vertices[vOffset++] = 0.0;
 
-      vertices[vOffset++] = x1;
-      vertices[vOffset++] = y1;
-      vertices[vOffset++] = z0;
-      vertices[vOffset++] = cornerNx[cIdx1];
-      vertices[vOffset++] = cornerNy[cIdx1];
-      vertices[vOffset++] = cornerNz[cIdx1];
-      vertices[vOffset++] = u1;
-      vertices[vOffset++] = v0;
-      vertices[vOffset++] = cornerR[cIdx1];
-      vertices[vOffset++] = cornerG[cIdx1];
-      vertices[vOffset++] = cornerB[cIdx1];
-      vertices[vOffset++] = emissive;
-      vertices[vOffset++] = cornerSpec[cIdx1];
-      vertices[vOffset++] = 0.0;
+    vertices[vOffset++] = x0;
+    vertices[vOffset++] = y3;
+    vertices[vOffset++] = z1;
+    vertices[vOffset++] = cornerNx[cIdx3];
+    vertices[vOffset++] = cornerNy[cIdx3];
+    vertices[vOffset++] = cornerNz[cIdx3];
+    vertices[vOffset++] = u0;
+    vertices[vOffset++] = v1;
+    vertices[vOffset++] = cornerR[cIdx3];
+    vertices[vOffset++] = cornerG[cIdx3];
+    vertices[vOffset++] = cornerB[cIdx3];
+    vertices[vOffset++] = emissive;
+    vertices[vOffset++] = cornerSpec[cIdx3];
+    vertices[vOffset++] = 0.0;
 
-      vertices[vOffset++] = x1;
-      vertices[vOffset++] = y2;
-      vertices[vOffset++] = z1;
-      vertices[vOffset++] = cornerNx[cIdx2];
-      vertices[vOffset++] = cornerNy[cIdx2];
-      vertices[vOffset++] = cornerNz[cIdx2];
-      vertices[vOffset++] = u1;
-      vertices[vOffset++] = v1;
-      vertices[vOffset++] = cornerR[cIdx2];
-      vertices[vOffset++] = cornerG[cIdx2];
-      vertices[vOffset++] = cornerB[cIdx2];
-      vertices[vOffset++] = emissive;
-      vertices[vOffset++] = cornerSpec[cIdx2];
-      vertices[vOffset++] = 0.0;
-
-      vertices[vOffset++] = x0;
-      vertices[vOffset++] = y3;
-      vertices[vOffset++] = z1;
-      vertices[vOffset++] = cornerNx[cIdx3];
-      vertices[vOffset++] = cornerNy[cIdx3];
-      vertices[vOffset++] = cornerNz[cIdx3];
-      vertices[vOffset++] = u0;
-      vertices[vOffset++] = v1;
-      vertices[vOffset++] = cornerR[cIdx3];
-      vertices[vOffset++] = cornerG[cIdx3];
-      vertices[vOffset++] = cornerB[cIdx3];
-      vertices[vOffset++] = emissive;
-      vertices[vOffset++] = cornerSpec[cIdx3];
-      vertices[vOffset++] = 0.0;
-
-      indices[iOffset++] = vertBase;
-      indices[iOffset++] = vertBase + 3;
-      indices[iOffset++] = vertBase + 1;
-      indices[iOffset++] = vertBase + 1;
-      indices[iOffset++] = vertBase + 3;
-      indices[iOffset++] = vertBase + 2;
-      vertBase += 4;
-    }
-  }
+    indices[iOffset++] = vertBase;
+    indices[iOffset++] = vertBase + 3;
+    indices[iOffset++] = vertBase + 1;
+    indices[iOffset++] = vertBase + 1;
+    indices[iOffset++] = vertBase + 3;
+    indices[iOffset++] = vertBase + 2;
+    vertBase += 4;
+  });
 
   // Retain un-charred corner RGB on map so regional crater deformation is idempotent
   map._baseCornerR = cornerR;
@@ -558,6 +555,39 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
   map._baseCornerB = cornerB;
 
   return { vertices, indices };
+}
+
+export interface TileBoundsRect {
+  minTx: number;
+  maxTx: number;
+  minTz: number;
+  maxTz: number;
+}
+
+export function computeCraterBounds(wx: number, wz: number, outerR: number, minBound = 0): TileBoundsRect {
+  return {
+    minTx: clamp(Math.floor((wx - outerR) / TILE_SIZE), minBound, MAP_SIZE - 1),
+    maxTx: clamp(Math.ceil((wx + outerR) / TILE_SIZE), minBound, MAP_SIZE - 1),
+    minTz: clamp(Math.floor((wz - outerR) / TILE_SIZE), minBound, MAP_SIZE - 1),
+    maxTz: clamp(Math.ceil((wz + outerR) / TILE_SIZE), minBound, MAP_SIZE - 1),
+  };
+}
+
+export function forEachCraterCorner(
+  wx: number,
+  wz: number,
+  outerR: number,
+  visit: (gx: number, gz: number, dist: number) => void
+): void {
+  const { minTx: minGx, maxTx: maxGx, minTz: minGz, maxTz: maxGz } = computeCraterBounds(wx, wz, outerR, 1);
+  for (let gz = minGz; gz <= maxGz; gz++) {
+    const cz = gz * TILE_SIZE;
+    for (let gx = minGx; gx <= maxGx; gx++) {
+      const cx = gx * TILE_SIZE;
+      const dist = Math.hypot(cx - wx, cz - wz);
+      if (dist < outerR) visit(gx, gz, dist);
+    }
+  }
 }
 
 export function sculptCraterOnMap(
@@ -579,44 +609,29 @@ export function sculptCraterOnMap(
   const lipSpan = Math.max(0.001, outerR - innerR);
   const clampedDepth = clamp(depth, 0.22, 1.55);
 
-  const minGx = clamp(Math.floor((wx - outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
-  const maxGx = clamp(Math.ceil((wx + outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
-  const minGz = clamp(Math.floor((wz - outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
-  const maxGz = clamp(Math.ceil((wz + outerR) / TILE_SIZE), 1, MAP_SIZE - 1);
+  forEachCraterCorner(wx, wz, outerR, (gx, gz, dist) => {
+    const matScale = sampleCornerMatScale(map.biomes, gx, gz);
+    const cIdx = gz * stride + gx;
+    const baseH = baseCornerHeights[cIdx];
 
-  for (let gz = minGz; gz <= maxGz; gz++) {
-    const cz = gz * TILE_SIZE;
-    for (let gx = minGx; gx <= maxGx; gx++) {
-      const cx = gx * TILE_SIZE;
-      const dist = Math.hypot(cx - wx, cz - wz);
-      if (dist >= outerR) continue;
-
-      const matScale = sampleCornerMatScale(map.biomes, gx, gz);
-      const cIdx = gz * stride + gx;
-      const baseH = baseCornerHeights[cIdx];
-
-      if (dist <= innerR) {
-        const t = dist / Math.max(0.001, innerR);
-        const bowl = Math.pow(Math.cos(t * Math.PI * 0.5), 1.45);
-        const drop = clampedDepth * matScale * bowl;
-        const targetH = Math.max(baseH - 1.55, cornerHeights[cIdx] - drop);
-        cornerHeights[cIdx] = Math.max(-2.4, Math.min(cornerHeights[cIdx], targetH));
-      } else {
-        const lt = (dist - innerR) / lipSpan;
-        const rimPeak = clamp(clampedDepth * 0.3, 0.26, 0.44) * matScale;
-        const lift = Math.sin(lt * Math.PI) * rimPeak;
-        // Raise upturned rim lip unless vertex is already deep inside an overlapping pit
-        if (cornerHeights[cIdx] >= baseH - 0.18) {
-          cornerHeights[cIdx] = Math.min(baseH + 0.44, Math.max(cornerHeights[cIdx], baseH + lift));
-        }
+    if (dist <= innerR) {
+      const t = dist / Math.max(0.001, innerR);
+      const bowl = Math.pow(Math.cos(t * Math.PI * 0.5), 1.45);
+      const drop = clampedDepth * matScale * bowl;
+      const targetH = Math.max(baseH - 1.55, cornerHeights[cIdx] - drop);
+      cornerHeights[cIdx] = Math.max(-2.4, Math.min(cornerHeights[cIdx], targetH));
+    } else {
+      const lt = (dist - innerR) / lipSpan;
+      const rimPeak = clamp(clampedDepth * 0.3, 0.26, 0.44) * matScale;
+      const lift = Math.sin(lt * Math.PI) * rimPeak;
+      // Raise upturned rim lip unless vertex is already deep inside an overlapping pit
+      if (cornerHeights[cIdx] >= baseH - 0.18) {
+        cornerHeights[cIdx] = Math.min(baseH + 0.44, Math.max(cornerHeights[cIdx], baseH + lift));
       }
     }
-  }
+  });
 
-  const minTx = clamp(Math.floor((wx - outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
-  const maxTx = clamp(Math.ceil((wx + outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
-  const minTz = clamp(Math.floor((wz - outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
-  const maxTz = clamp(Math.ceil((wz + outerR) / TILE_SIZE), 0, MAP_SIZE - 1);
+  const { minTx, maxTx, minTz, maxTz } = computeCraterBounds(wx, wz, outerR, 0);
 
   for (let tz = minTz; tz <= maxTz; tz++) {
     const tWz = (tz + 0.5) * TILE_SIZE;

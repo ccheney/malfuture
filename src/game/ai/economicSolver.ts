@@ -792,37 +792,75 @@ export class AIEconomicSolver {
     return best;
   }
 
-  _countPowerAdjacencyNeighbors(tx: number, tz: number, w: number, h: number, myBuildings: AIBuildingState[]): number {
+  _countAdjacentBuildings(
+    tx: number,
+    tz: number,
+    w: number,
+    h: number,
+    myBuildings: AIBuildingState[],
+    matches: (other: AIBuildingState) => boolean,
+    defaultSize: number,
+    cap: number
+  ): number {
     let count = 0;
     for (let i = 0; i < myBuildings.length; i++) {
       const other = myBuildings[i];
-      if (!other || other.hp <= 0 || !POWER_ADJACENCY_TARGETS.has(other.type)) continue;
-      const gap = getBuildingGapTiles(tx, tz, w, h, other.tx, other.tz, other.w || 2, other.h || 2);
+      if (!other || other.hp <= 0 || !matches(other)) continue;
+      const gap = getBuildingGapTiles(tx, tz, w, h, other.tx, other.tz, other.w || defaultSize, other.h || defaultSize);
       if (gap <= 2.05) count++;
     }
-    return Math.min(3, count);
+    return Math.min(cap, count);
+  }
+
+  _countPowerAdjacencyNeighbors(tx: number, tz: number, w: number, h: number, myBuildings: AIBuildingState[]): number {
+    return this._countAdjacentBuildings(
+      tx,
+      tz,
+      w,
+      h,
+      myBuildings,
+      (other) => POWER_ADJACENCY_TARGETS.has(other.type),
+      2,
+      3
+    );
   }
 
   _countAdjacentPowerPlants(tx: number, tz: number, w: number, h: number, myBuildings: AIBuildingState[]): number {
-    let count = 0;
-    for (let i = 0; i < myBuildings.length; i++) {
-      const other = myBuildings[i];
-      if (!other || other.hp <= 0 || other.type !== 'power') continue;
-      const gap = getBuildingGapTiles(tx, tz, w, h, other.tx, other.tz, other.w || 2, other.h || 2);
-      if (gap <= 2.05) count++;
-    }
-    return Math.min(3, count);
+    return this._countAdjacentBuildings(tx, tz, w, h, myBuildings, (other) => other.type === 'power', 2, 3);
   }
 
   _countAdjacentWalls(tx: number, tz: number, w: number, h: number, myBuildings: AIBuildingState[]): number {
-    let count = 0;
+    return this._countAdjacentBuildings(tx, tz, w, h, myBuildings, (other) => WALL_TYPES.has(other.type), 1, 2);
+  }
+
+  _findWallUpgradeSpot(
+    targetType: 'wallgate' | 'wallturret',
+    myBuildings: AIBuildingState[],
+    wallSet: Set<number>,
+    scoreCandidate: (
+      b: AIBuildingState,
+      neighbors: { hasN: boolean; hasS: boolean; hasW: boolean; hasE: boolean }
+    ) => number | null
+  ): { tx: number; tz: number } | null {
+    let bestSpot: { tx: number; tz: number } | null = null;
+    let bestScore = Infinity;
     for (let i = 0; i < myBuildings.length; i++) {
-      const other = myBuildings[i];
-      if (!other || other.hp <= 0 || !WALL_TYPES.has(other.type)) continue;
-      const gap = getBuildingGapTiles(tx, tz, w, h, other.tx, other.tz, other.w || 1, other.h || 1);
-      if (gap <= 2.05) count++;
+      const b = myBuildings[i];
+      if (!b || b.type !== 'wall') continue;
+      if (!this.sim.canPlaceBuilding?.(this.team, targetType, b.tx, b.tz)) continue;
+      const neighbors = {
+        hasN: b.tz > 0 && wallSet.has((b.tz - 1) * MAP_SIZE + b.tx),
+        hasS: b.tz + 1 < MAP_SIZE && wallSet.has((b.tz + 1) * MAP_SIZE + b.tx),
+        hasW: b.tx > 0 && wallSet.has(b.tz * MAP_SIZE + b.tx - 1),
+        hasE: b.tx + 1 < MAP_SIZE && wallSet.has(b.tz * MAP_SIZE + b.tx + 1),
+      };
+      const score = scoreCandidate(b, neighbors);
+      if (score !== null && score < bestScore) {
+        bestScore = score;
+        bestSpot = { tx: b.tx, tz: b.tz };
+      }
     }
-    return Math.min(2, count);
+    return bestSpot;
   }
 
   _scoreAegisDomeSpot(
@@ -910,66 +948,32 @@ export class AIEconomicSolver {
     // 2. Convert existing plain 1-tile perimeter walls into gates or bastion wall-turrets in-place
     if (type === 'wallgate') {
       const biomes = this.sim.map?.biomes;
-      let bestGate: { tx: number; tz: number } | null = null;
-      let bestScore = Infinity;
-      for (let i = 0; i < myBuildings.length; i++) {
-        const b = myBuildings[i];
-        if (!b || b.type !== 'wall') continue;
-        if (!this.sim.canPlaceBuilding?.(this.team, 'wallgate', b.tx, b.tz)) continue;
-        let nearGate = false;
+      return this._findWallUpgradeSpot('wallgate', myBuildings, wallSet, (b, { hasN, hasS, hasW, hasE }) => {
         for (let j = 0; j < myBuildings.length; j++) {
           const g = myBuildings[j];
           if (g && g.type === 'wallgate' && Math.abs(g.tx - b.tx) + Math.abs(g.tz - b.tz) <= 2) {
-            nearGate = true;
-            break;
+            return null;
           }
         }
-        if (nearGate) continue;
-        const hasN = b.tz > 0 && wallSet.has((b.tz - 1) * MAP_SIZE + b.tx);
-        const hasS = b.tz + 1 < MAP_SIZE && wallSet.has((b.tz + 1) * MAP_SIZE + b.tx);
-        const hasW = b.tx > 0 && wallSet.has(b.tz * MAP_SIZE + b.tx - 1);
-        const hasE = b.tx + 1 < MAP_SIZE && wallSet.has(b.tz * MAP_SIZE + b.tx + 1);
         const isStraight = (hasW && hasE) || (hasN && hasS);
         const onRoad = biomes && biomes[b.tz * MAP_SIZE + b.tx] === BIOME.ASPHALT;
         const forwardDot = (b.tx - homeCx) * dirX + (b.tz - homeCz) * dirZ;
-        const score = (isStraight ? -20 : 0) + (onRoad ? -12 : 0) - forwardDot * 0.65;
-        if (score < bestScore) {
-          bestScore = score;
-          bestGate = { tx: b.tx, tz: b.tz };
-        }
-      }
-      return bestGate;
+        return (isStraight ? -20 : 0) + (onRoad ? -12 : 0) - forwardDot * 0.65;
+      });
     }
 
     if (type === 'wallturret') {
-      let bestWT: { tx: number; tz: number } | null = null;
-      let bestScore = Infinity;
-      for (let i = 0; i < myBuildings.length; i++) {
-        const b = myBuildings[i];
-        if (!b || b.type !== 'wall') continue;
-        if (!this.sim.canPlaceBuilding?.(this.team, 'wallturret', b.tx, b.tz)) continue;
-        let tooClose = false;
+      return this._findWallUpgradeSpot('wallturret', myBuildings, wallSet, (b, { hasN, hasS, hasW, hasE }) => {
         for (let j = 0; j < myBuildings.length; j++) {
           const o = myBuildings[j];
           if (o && (o.type === 'wallturret' || o.type === 'wallgate') && Math.hypot(b.tx - o.tx, b.tz - o.tz) < 2.5) {
-            tooClose = true;
-            break;
+            return null;
           }
         }
-        if (tooClose) continue;
-        const hasN = b.tz > 0 && wallSet.has((b.tz - 1) * MAP_SIZE + b.tx);
-        const hasS = b.tz + 1 < MAP_SIZE && wallSet.has((b.tz + 1) * MAP_SIZE + b.tx);
-        const hasW = b.tx > 0 && wallSet.has(b.tz * MAP_SIZE + b.tx - 1);
-        const hasE = b.tx + 1 < MAP_SIZE && wallSet.has(b.tz * MAP_SIZE + b.tx + 1);
         const isCorner = (hasW || hasE) && (hasN || hasS);
         const forwardDot = (b.tx - homeCx) * dirX + (b.tz - homeCz) * dirZ;
-        const score = -forwardDot * 0.85 - (isCorner ? 4.0 : 0);
-        if (score < bestScore) {
-          bestScore = score;
-          bestWT = { tx: b.tx, tz: b.tz };
-        }
-      }
-      return bestWT;
+        return -forwardDot * 0.85 - (isCorner ? 4.0 : 0);
+      });
     }
 
     // 3. Influence-bounded grid scan with adjacency & threat scoring

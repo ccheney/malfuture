@@ -530,6 +530,22 @@ function sanitizeCallsign(raw: unknown): string {
   return clean || 'Commander';
 }
 
+export function safeEmitStatus<T>(cb: (status: T) => void, status: T): void {
+  try {
+    cb(status);
+  } catch {
+    // Ignore listener exceptions
+  }
+}
+
+export function safeEmitError(cb: (err: Error) => void, err: unknown): void {
+  try {
+    cb(err instanceof Error ? err : new Error(String(err)));
+  } catch {
+    // Ignore listener exceptions
+  }
+}
+
 export class P2PRoom {
   trackers: string[];
   iceServers: RTCIceServer[];
@@ -679,13 +695,7 @@ export class P2PRoom {
     this.maxPeers = Math.max(1, Math.min(6, Number.isFinite(parsed) && parsed > 0 ? parsed : MAX_GUEST_PEERS));
   }
 
-  /**
-   * Host a new P2P room with a generated (or provided) MALF-XXXX room code.
-   */
-  async hostRoom(
-    callsign = 'Commander',
-    opts: { roomCode?: string; peerId?: string; enableTrackers?: boolean } = {}
-  ): Promise<{ roomCode: string; peerId: string; infoHashHex: string } | null> {
+  _prepareRoomStart(): number {
     this.close();
     this._manualClose = false;
     this.inMatch = false;
@@ -695,7 +705,40 @@ export class P2PRoom {
     this._reconnectAttempts = 0;
     this._lastDisconnectReason = null;
     this._matchLoadGraceUntil = 0;
-    const epoch = ++this._sessionEpoch;
+    return ++this._sessionEpoch;
+  }
+
+  async _activateRoomSession(
+    epoch: number,
+    enableTrackers?: boolean
+  ): Promise<{ roomCode: string; peerId: string; infoHashHex: string } | null> {
+    const hash = await deriveInfoHash(this.roomCode);
+    if (epoch !== this._sessionEpoch) return null;
+    this._infoHashBinary = hash.binary;
+    this._infoHashHex = hash.hex;
+
+    this._startHeartbeat();
+    this._startBroadcastChannel(epoch);
+    if (this.enableTrackers && enableTrackers !== false) {
+      this._startTrackers(epoch);
+    }
+
+    this._emitStatus();
+    return {
+      roomCode: this.roomCode,
+      peerId: this.localPeerId,
+      infoHashHex: this._infoHashHex,
+    };
+  }
+
+  /**
+   * Host a new P2P room with a generated (or provided) MALF-XXXX room code.
+   */
+  async hostRoom(
+    callsign = 'Commander',
+    opts: { roomCode?: string; peerId?: string; enableTrackers?: boolean } = {}
+  ): Promise<{ roomCode: string; peerId: string; infoHashHex: string } | null> {
+    const epoch = this._prepareRoomStart();
 
     const requestedCode = opts.roomCode ? normalizeRoomCode(opts.roomCode) : generateRoomCode();
     if (!isValidRoomCode(requestedCode)) {
@@ -711,23 +754,7 @@ export class P2PRoom {
     this.localPeerId = opts.peerId || generatePeerId();
     this.hostPeerId = this.localPeerId;
 
-    const hash = await deriveInfoHash(this.roomCode);
-    if (epoch !== this._sessionEpoch) return null;
-    this._infoHashBinary = hash.binary;
-    this._infoHashHex = hash.hex;
-
-    this._startHeartbeat();
-    this._startBroadcastChannel(epoch);
-    if (this.enableTrackers && opts.enableTrackers !== false) {
-      this._startTrackers(epoch);
-    }
-
-    this._emitStatus();
-    return {
-      roomCode: this.roomCode,
-      peerId: this.localPeerId,
-      infoHashHex: this._infoHashHex,
-    };
+    return this._activateRoomSession(epoch, opts.enableTrackers);
   }
 
   /**
@@ -738,17 +765,8 @@ export class P2PRoom {
     callsign = 'Commander',
     opts: { peerId?: string; enableTrackers?: boolean } = {}
   ): Promise<{ roomCode: string; peerId: string; infoHashHex: string } | null> {
-    this.close();
-    this._manualClose = false;
-    this.inMatch = false;
-    this._reconnecting = false;
-    this._reconnectAttempted = false;
-    this._reconnectState = 'idle';
-    this._reconnectAttempts = 0;
-    this._lastDisconnectReason = null;
-    this._matchLoadGraceUntil = 0;
+    const epoch = this._prepareRoomStart();
     this._joinEnableTrackers = opts.enableTrackers !== false;
-    const epoch = ++this._sessionEpoch;
 
     const norm = normalizeRoomCode(roomCode);
     if (!isValidRoomCode(norm)) {
@@ -764,23 +782,7 @@ export class P2PRoom {
     this.localPeerId = opts.peerId || generatePeerId();
     this.hostPeerId = null;
 
-    const hash = await deriveInfoHash(this.roomCode);
-    if (epoch !== this._sessionEpoch) return null;
-    this._infoHashBinary = hash.binary;
-    this._infoHashHex = hash.hex;
-
-    this._startHeartbeat();
-    this._startBroadcastChannel(epoch);
-    if (this.enableTrackers && opts.enableTrackers !== false) {
-      this._startTrackers(epoch);
-    }
-
-    this._emitStatus();
-    return {
-      roomCode: this.roomCode,
-      peerId: this.localPeerId,
-      infoHashHex: this._infoHashHex,
-    };
+    return this._activateRoomSession(epoch, opts.enableTrackers);
   }
 
   /**
@@ -1363,18 +1365,7 @@ export class P2PRoom {
             handshakeStartedAt: offerCreatedAt,
           });
           this._attachDataChannel(peer, dc);
-
-          pc.onicecandidate = (ev) => {
-            if (epoch !== this._sessionEpoch || !ev?.candidate) return;
-            const cand = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : ev.candidate;
-            this._postBC({
-              sig: 'bc_ice',
-              roomCode: this.roomCode,
-              from: this.localPeerId,
-              to: guestId,
-              candidate: cand,
-            });
-          };
+          this._bindBroadcastIce(pc, epoch, guestId);
 
           const offer = await pc.createOffer();
           if (epoch !== this._sessionEpoch || !this._peers.has(guestId)) return;
@@ -1404,9 +1395,6 @@ export class P2PRoom {
           await peer.pc.setRemoteDescription(msg.sdp);
           this._updatePeerSnapTelemetry(peer);
           await this._flushPendingIce(peer);
-        } else if (msg.sig === 'bc_ice' && msg.candidate && msg.from) {
-          const peer = this._peers.get(msg.from);
-          if (peer) await this._addOrQueueIce(peer, msg.candidate);
         }
       } else if (this.role === 'guest') {
         if (msg.sig === 'bc_host_ready') {
@@ -1443,17 +1431,7 @@ export class P2PRoom {
             if (ev?.channel) this._attachDataChannel(peer, ev.channel);
           };
 
-          pc.onicecandidate = (ev) => {
-            if (epoch !== this._sessionEpoch || !ev?.candidate) return;
-            const cand = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : ev.candidate;
-            this._postBC({
-              sig: 'bc_ice',
-              roomCode: this.roomCode,
-              from: this.localPeerId,
-              to: hostId,
-              candidate: cand,
-            });
-          };
+          this._bindBroadcastIce(pc, epoch, hostId);
 
           await pc.setRemoteDescription(msg.sdp);
           if (epoch !== this._sessionEpoch || !this._peers.has(hostId)) return;
@@ -1476,14 +1454,29 @@ export class P2PRoom {
             callsign: this.callsign,
             sdp: { type: (pc.localDescription?.type || 'answer') as RTCSdpType, sdp: localSdp },
           });
-        } else if (msg.sig === 'bc_ice' && msg.candidate && msg.from) {
-          const peer = this._peers.get(msg.from);
-          if (peer) await this._addOrQueueIce(peer, msg.candidate);
         }
+      }
+      if (msg.sig === 'bc_ice' && msg.candidate && msg.from) {
+        const peer = this._peers.get(msg.from);
+        if (peer) await this._addOrQueueIce(peer, msg.candidate);
       }
     } catch (err) {
       this._emitError(err);
     }
+  }
+
+  _bindBroadcastIce(pc: PeerConnectionLike, epoch: number, targetPeerId: string): void {
+    pc.onicecandidate = (ev) => {
+      if (epoch !== this._sessionEpoch || !ev?.candidate) return;
+      const cand = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : ev.candidate;
+      this._postBC({
+        sig: 'bc_ice',
+        roomCode: this.roomCode,
+        from: this.localPeerId,
+        to: targetPeerId,
+        candidate: cand,
+      });
+    };
   }
 
   async _addOrQueueIce(peer: PeerRecord, candidate: unknown): Promise<void> {
@@ -2556,18 +2549,10 @@ export class P2PRoom {
   }
 
   _emitStatus(): void {
-    try {
-      this.onStatusChange(this.getStatus());
-    } catch {
-      // Ignore listener exceptions
-    }
+    safeEmitStatus(this.onStatusChange, this.getStatus());
   }
 
   _emitError(err: unknown): void {
-    try {
-      this.onError(err instanceof Error ? err : new Error(String(err)));
-    } catch {
-      // Ignore listener exceptions
-    }
+    safeEmitError(this.onError, err);
   }
 }

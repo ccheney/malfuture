@@ -518,15 +518,28 @@ export function crossingBelongsToBridge(cr: Pick<Crossing, 'a' | 'b'>, br: Bridg
  * it names none. Several links may name one bridge; no crossing names another span's bridge. A bridge no crossing names (a span built
  * from a hint after routing) gets a crossing on the road link passing nearest its midpoint.
  */
-export function attachBridgeIdsToCrossings(graph: WorldGraph, bridges: ReadonlyArray<BridgeSummary>): void {
-  if (!Array.isArray(bridges) || bridges.length === 0) return;
-
-  const named = new Uint8Array(bridges.length);
+function forEachCrossingOfKind(
+  graph: WorldGraph,
+  matchKind: (kind: CrossingKind) => boolean,
+  visit: (cr: Crossing) => void
+): void {
   for (let li = 0; li < graph.links.length; li++) {
     const link = graph.links[li];
     for (let ci = 0; ci < link.crossings.length; ci++) {
       const cr = link.crossings[ci];
-      if (cr.kind !== 'bridge' && cr.kind !== 'causeway' && cr.kind !== 'viaduct') continue;
+      if (matchKind(cr.kind)) visit(cr);
+    }
+  }
+}
+
+export function attachBridgeIdsToCrossings(graph: WorldGraph, bridges: ReadonlyArray<BridgeSummary>): void {
+  if (!Array.isArray(bridges) || bridges.length === 0) return;
+
+  const named = new Uint8Array(bridges.length);
+  forEachCrossingOfKind(
+    graph,
+    (kind) => kind === 'bridge' || kind === 'causeway' || kind === 'viaduct',
+    (cr) => {
       let best = -1;
       let bestGap = BRIDGE_END_MATCH;
       for (let bi = 0; bi < bridges.length; bi++) {
@@ -553,7 +566,7 @@ export function attachBridgeIdsToCrossings(graph: WorldGraph, bridges: ReadonlyA
         delete cr.bridgeId;
       }
     }
-  }
+  );
 
   for (let bi = 0; bi < bridges.length; bi++) {
     if (named[bi]) continue;
@@ -596,11 +609,10 @@ export function attachTunnelIdsToCrossings(
   tunnels: ReadonlyArray<{ id: string; ax: number; az: number; bx: number; bz: number; cx: number; cz: number }>
 ): void {
   if (!Array.isArray(tunnels) || tunnels.length === 0) return;
-  for (let li = 0; li < graph.links.length; li++) {
-    const link = graph.links[li];
-    for (let ci = 0; ci < link.crossings.length; ci++) {
-      const cr = link.crossings[ci];
-      if (cr.kind !== 'tunnel') continue;
+  forEachCrossingOfKind(
+    graph,
+    (kind) => kind === 'tunnel',
+    (cr) => {
       let best = -1;
       let bestGap = BRIDGE_END_MATCH;
       for (let ti = 0; ti < tunnels.length; ti++) {
@@ -614,7 +626,7 @@ export function attachTunnelIdsToCrossings(
       if (best >= 0) cr.bridgeId = tunnels[best].id;
       else delete cr.bridgeId;
     }
-  }
+  );
 }
 
 /** Pure 2D Euclidean distance from point `(px, pz)` to line segment `(ax, az)-(bx, bz)`. */
@@ -822,6 +834,133 @@ function tangentNearPoint(path: ReadonlyArray<readonly [number, number]>, px: nu
   return [dx / len, dz / len];
 }
 
+function computePathBounds(
+  path: ReadonlyArray<readonly [number, number]>,
+  pad = 0
+): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let k = 0; k < path.length; k++) {
+    const [x, z] = path[k];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
+}
+
+function dedupeByMinSpacing<T extends { tx: number; tz: number }, R extends { tx: number; tz: number }>(
+  sorted: readonly T[],
+  minSpacing: number,
+  project: (item: T) => R
+): R[] {
+  const out: R[] = [];
+  const minSpacingSq = minSpacing * minSpacing;
+  for (let i = 0; i < sorted.length; i++) {
+    const c = sorted[i];
+    if (out.some((o) => (o.tx - c.tx) ** 2 + (o.tz - c.tz) ** 2 < minSpacingSq)) continue;
+    out.push(project(c));
+  }
+  return out;
+}
+
+function forEachSegmentSample(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  steps: number,
+  startK: number,
+  visit: (px: number, pz: number) => void
+): void {
+  for (let k = startK; k <= steps; k++) {
+    const t = k / steps;
+    visit(ax + (bx - ax) * t, az + (bz - az) * t);
+  }
+}
+
+function scanUtilityLinkCrossings<K extends string>(
+  links: readonly Link[],
+  biomes: Uint8Array,
+  gridSize: number,
+  stepScale: number,
+  minSpacing: number,
+  measureSegment: (dx: number, dz: number) => { len: number; yaw: number },
+  classifyExtra: (px: number, pz: number) => 'road' | 'water' | K | null
+): Array<{ tx: number; tz: number; yaw: number; linkId: number; kind: 'road' | 'water' | K }> {
+  type Kind = 'road' | 'water' | K;
+  const raw: Array<{ tx: number; tz: number; yaw: number; linkId: number; kind: Kind }> = [];
+  for (let li = 0; li < links.length; li++) {
+    const link = links[li];
+    const pts = link.path;
+    let inRun: Kind | null = null;
+    let runSumX = 0;
+    let runSumZ = 0;
+    let runCount = 0;
+    let runYaw = 0;
+
+    const flush = (): void => {
+      if (inRun !== null && runCount > 0) {
+        raw.push({
+          tx: Math.round(runSumX / runCount),
+          tz: Math.round(runSumZ / runCount),
+          yaw: runYaw,
+          linkId: link.id,
+          kind: inRun,
+        });
+      }
+      inRun = null;
+      runSumX = 0;
+      runSumZ = 0;
+      runCount = 0;
+    };
+
+    for (let s = 0; s < pts.length - 1; s++) {
+      const [ax, az] = pts[s];
+      const [bx, bz] = pts[s + 1];
+      const { len: segLen, yaw: segYaw } = measureSegment(bx - ax, bz - az);
+      if (segLen < 0.25) continue;
+      const steps = Math.max(2, Math.ceil(segLen * stepScale));
+      forEachSegmentSample(ax, az, bx, bz, steps, 0, (px, pz) => {
+        const tx = Math.max(0, Math.min(gridSize - 1, Math.round(px)));
+        const tz = Math.max(0, Math.min(gridSize - 1, Math.round(pz)));
+        const b = biomes[tz * gridSize + tx];
+
+        let crossKind: Kind | null = null;
+        if (b === WG_BIOME_WATER || b === WG_BIOME_SEEP) {
+          crossKind = 'water';
+        } else if (b === WG_BIOME_ASPHALT) {
+          crossKind = 'road';
+        } else {
+          crossKind = classifyExtra(px, pz);
+        }
+
+        if (crossKind !== inRun) {
+          flush();
+          if (crossKind !== null) {
+            inRun = crossKind;
+            runSumX = tx;
+            runSumZ = tz;
+            runCount = 1;
+            runYaw = segYaw;
+          }
+        } else if (crossKind !== null) {
+          runSumX += tx;
+          runSumZ += tz;
+          runCount++;
+        }
+      });
+    }
+    flush();
+  }
+
+  raw.sort((a, b) => a.tz * 1024 + a.tx - (b.tz * 1024 + b.tx) || a.linkId - b.linkId);
+  return dedupeByMinSpacing(raw, minSpacing, (c) => c);
+}
+
 /**
  * Find deterministic highway-highway junctions in `graph`:
  * - `'junction'` places where >=2 distinct intact `'highway'` links meet with distinct directions
@@ -880,20 +1019,7 @@ export function findHighwayJunctions(
   }
 
   // Precompute link bounding boxes for fast pairwise pruning
-  const linkBoxes = hwLinks.map((l) => {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-    for (let k = 0; k < l.path.length; k++) {
-      const [x, z] = l.path[k];
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (z < minZ) minZ = z;
-      if (z > maxZ) maxZ = z;
-    }
-    return { minX, maxX, minZ, maxZ };
-  });
+  const linkBoxes = hwLinks.map((l) => computePathBounds(l.path));
 
   // 2. Geometric interior crossings between distinct highway links
   for (let i = 0; i < hwLinks.length; i++) {
@@ -943,23 +1069,7 @@ export function findHighwayJunctions(
   }
 
   raw.sort((a, b) => a.sortKey - b.sortKey || a.linkIds[0] - b.linkIds[0] || a.linkIds[1] - b.linkIds[1]);
-  const out: HighwayJunction[] = [];
-  const minSpacingSq = minSpacing * minSpacing;
-  for (let i = 0; i < raw.length; i++) {
-    const c = raw[i];
-    let tooClose = false;
-    for (let oi = 0; oi < out.length; oi++) {
-      const dx = out[oi].tx - c.tx;
-      const dz = out[oi].tz - c.tz;
-      if (dx * dx + dz * dz < minSpacingSq) {
-        tooClose = true;
-        break;
-      }
-    }
-    if (tooClose) continue;
-    out.push({ tx: c.tx, tz: c.tz, yaw: c.yaw, linkIds: c.linkIds });
-  }
-  return out;
+  return dedupeByMinSpacing(raw, minSpacing, (c) => ({ tx: c.tx, tz: c.tz, yaw: c.yaw, linkIds: c.linkIds }));
 }
 
 /**
@@ -1033,115 +1143,24 @@ export function findPipelineCrossings(
   const pipeLinks = graph.links.filter((l) => l.cls === 'pipeline' && l.path.length >= 2);
   if (pipeLinks.length === 0) return [];
   const roadLinks = graph.links.filter((l) => (l.cls === 'highway' || l.cls === 'arterial') && l.path.length >= 2);
-  const roadBoxes = roadLinks.map((rl) => {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-    for (let k = 0; k < rl.path.length; k++) {
-      const [x, z] = rl.path[k];
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (z < minZ) minZ = z;
-      if (z > maxZ) maxZ = z;
-    }
-    return { minX: minX - 1.5, maxX: maxX + 1.5, minZ: minZ - 1.5, maxZ: maxZ + 1.5 };
-  });
+  const roadBoxes = roadLinks.map((rl) => computePathBounds(rl.path, 1.5));
 
-  const raw: PipelineCrossing[] = [];
-  for (let li = 0; li < pipeLinks.length; li++) {
-    const link = pipeLinks[li];
-    const pts = link.path;
-    let inRun: 'road' | 'water' | null = null;
-    let runSumX = 0;
-    let runSumZ = 0;
-    let runCount = 0;
-    let runYaw = 0;
-
-    const flush = (): void => {
-      if (inRun !== null && runCount > 0) {
-        raw.push({
-          tx: Math.round(runSumX / runCount),
-          tz: Math.round(runSumZ / runCount),
-          yaw: runYaw,
-          linkId: link.id,
-          kind: inRun,
-        });
+  return scanUtilityLinkCrossings<'road'>(
+    pipeLinks,
+    biomes,
+    gridSize,
+    1.5,
+    minSpacing,
+    (dx, dz) => ({ len: Math.hypot(dx, dz), yaw: Math.atan2(dx, dz) }),
+    (px, pz) => {
+      for (let ri = 0; ri < roadLinks.length; ri++) {
+        const box = roadBoxes[ri];
+        if (px < box.minX || px > box.maxX || pz < box.minZ || pz > box.maxZ) continue;
+        if (distanceToPath(px, pz, roadLinks[ri].path) <= 1.25) return 'road';
       }
-      inRun = null;
-      runSumX = 0;
-      runSumZ = 0;
-      runCount = 0;
-    };
-
-    for (let s = 0; s < pts.length - 1; s++) {
-      const [ax, az] = pts[s];
-      const [bx, bz] = pts[s + 1];
-      const segLen = Math.hypot(bx - ax, bz - az);
-      if (segLen < 0.25) continue;
-      const segYaw = Math.atan2(bx - ax, bz - az);
-      const steps = Math.max(2, Math.ceil(segLen * 1.5));
-      for (let k = 0; k <= steps; k++) {
-        const t = k / steps;
-        const px = ax + (bx - ax) * t;
-        const pz = az + (bz - az) * t;
-        const tx = Math.max(0, Math.min(gridSize - 1, Math.round(px)));
-        const tz = Math.max(0, Math.min(gridSize - 1, Math.round(pz)));
-        const b = biomes[tz * gridSize + tx];
-
-        let crossKind: 'road' | 'water' | null = null;
-        if (b === WG_BIOME_WATER || b === WG_BIOME_SEEP) {
-          crossKind = 'water';
-        } else if (b === WG_BIOME_ASPHALT) {
-          crossKind = 'road';
-        } else {
-          for (let ri = 0; ri < roadLinks.length; ri++) {
-            const box = roadBoxes[ri];
-            if (px < box.minX || px > box.maxX || pz < box.minZ || pz > box.maxZ) continue;
-            if (distanceToPath(px, pz, roadLinks[ri].path) <= 1.25) {
-              crossKind = 'road';
-              break;
-            }
-          }
-        }
-
-        if (crossKind !== inRun) {
-          flush();
-          if (crossKind !== null) {
-            inRun = crossKind;
-            runSumX = tx;
-            runSumZ = tz;
-            runCount = 1;
-            runYaw = segYaw;
-          }
-        } else if (crossKind !== null) {
-          runSumX += tx;
-          runSumZ += tz;
-          runCount++;
-        }
-      }
+      return null;
     }
-    flush();
-  }
-
-  raw.sort((a, b) => a.tz * 1024 + a.tx - (b.tz * 1024 + b.tx) || a.linkId - b.linkId);
-  const out: PipelineCrossing[] = [];
-  const minSpacingSq = minSpacing * minSpacing;
-  for (let i = 0; i < raw.length; i++) {
-    const c = raw[i];
-    let tooClose = false;
-    for (let oi = 0; oi < out.length; oi++) {
-      const dx = out[oi].tx - c.tx;
-      const dz = out[oi].tz - c.tz;
-      if (dx * dx + dz * dz < minSpacingSq) {
-        tooClose = true;
-        break;
-      }
-    }
-    if (tooClose) continue;
-    out.push(c);
-  }
-  return out;
+  );
 }
 
 /**
@@ -1306,10 +1325,7 @@ export function findDistrictHighwayEntries(
         if (segLen < 0.25) continue;
         const segYaw = vectorToYaw(bx - ax, bz - az);
         const steps = Math.max(1, Math.ceil(segLen));
-        for (let k = 1; k <= steps; k++) {
-          const t = k / steps;
-          const px = ax + (bx - ax) * t;
-          const pz = az + (bz - az) * t;
+        forEachSegmentSample(ax, az, bx, bz, steps, 1, (px, pz) => {
           const inside = sqrtApprox((px - d.cx) ** 2 + (pz - d.cz) ** 2) <= entryR;
           if (inside !== prevInside) {
             const mx = Math.round((prevX + px) * 0.5);
@@ -1320,7 +1336,7 @@ export function findDistrictHighwayEntries(
           prevX = px;
           prevZ = pz;
           prevInside = inside;
-        }
+        });
       }
 
       if (!foundCrossing && touchesPlace) {
@@ -1333,10 +1349,7 @@ export function findDistrictHighwayEntries(
           const [bx, bz] = pts[s + 1];
           const segYaw = vectorToYaw(bx - ax, bz - az);
           const steps = Math.max(1, Math.ceil(sqrtApprox((bx - ax) ** 2 + (bz - az) ** 2)));
-          for (let k = 0; k <= steps; k++) {
-            const t = k / steps;
-            const px = ax + (bx - ax) * t;
-            const pz = az + (bz - az) * t;
+          forEachSegmentSample(ax, az, bx, bz, steps, 0, (px, pz) => {
             const err = Math.abs(sqrtApprox((px - d.cx) ** 2 + (pz - d.cz) ** 2) - entryR);
             if (err < bestErr) {
               bestErr = err;
@@ -1344,21 +1357,14 @@ export function findDistrictHighwayEntries(
               bestTz = Math.round(pz);
               bestYaw = segYaw;
             }
-          }
+          });
         }
         rawEntries.push({ districtIndex: di, linkId: link.id, tx: bestTx, tz: bestTz, yaw: bestYaw });
       }
     }
 
     rawEntries.sort((a, b) => a.tz * 1024 + a.tx - (b.tz * 1024 + b.tx) || a.linkId - b.linkId);
-    const dedupDistSq = 3.5 * 3.5;
-    const distOut: DistrictHighwayEntry[] = [];
-    for (let i = 0; i < rawEntries.length; i++) {
-      const e = rawEntries[i];
-      if (distOut.some((o) => (o.tx - e.tx) ** 2 + (o.tz - e.tz) ** 2 < dedupDistSq)) continue;
-      distOut.push(e);
-    }
-    out.push(...distOut);
+    out.push(...dedupeByMinSpacing(rawEntries, 3.5, (e) => e));
   }
   return out;
 }
@@ -1434,14 +1440,7 @@ export function findArterialJunctions(
   }
 
   raw.sort((a, b) => a.sortKey - b.sortKey || a.linkId - b.linkId);
-  const out: ArterialJunction[] = [];
-  const minSpacingSq = minSpacing * minSpacing;
-  for (let i = 0; i < raw.length; i++) {
-    const c = raw[i];
-    if (out.some((o) => (o.tx - c.tx) ** 2 + (o.tz - c.tz) ** 2 < minSpacingSq)) continue;
-    out.push({ tx: c.tx, tz: c.tz, yaw: c.yaw, linkId: c.linkId });
-  }
-  return out;
+  return dedupeByMinSpacing(raw, minSpacing, (c) => ({ tx: c.tx, tz: c.tz, yaw: c.yaw, linkId: c.linkId }));
 }
 
 export interface PowerCrossing {
@@ -1468,95 +1467,21 @@ export function findPowerCrossings(
   const roadLinks = graph.links.filter((l) => (l.cls === 'highway' || l.cls === 'arterial') && l.path.length >= 2);
   const maglevLinks = graph.links.filter((l) => l.cls === 'maglev' && l.path.length >= 2);
 
-  const raw: PowerCrossing[] = [];
-  for (let li = 0; li < powerLinks.length; li++) {
-    const link = powerLinks[li];
-    const pts = link.path;
-    let inRun: PowerCrossing['kind'] | null = null;
-    let runSumX = 0;
-    let runSumZ = 0;
-    let runCount = 0;
-    let runYaw = 0;
-
-    const flush = (): void => {
-      if (inRun !== null && runCount > 0) {
-        raw.push({
-          tx: Math.round(runSumX / runCount),
-          tz: Math.round(runSumZ / runCount),
-          yaw: runYaw,
-          linkId: link.id,
-          kind: inRun,
-        });
+  return scanUtilityLinkCrossings<'maglev'>(
+    powerLinks,
+    biomes,
+    gridSize,
+    1.2,
+    minSpacing,
+    (dx, dz) => ({ len: sqrtApprox(dx * dx + dz * dz), yaw: vectorToYaw(dx, dz) }),
+    (px, pz) => {
+      for (let ri = 0; ri < roadLinks.length; ri++) {
+        if (distanceToPath(px, pz, roadLinks[ri].path) <= 1.25) return 'road';
       }
-      inRun = null;
-      runSumX = 0;
-      runSumZ = 0;
-      runCount = 0;
-    };
-
-    for (let s = 0; s < pts.length - 1; s++) {
-      const [ax, az] = pts[s];
-      const [bx, bz] = pts[s + 1];
-      const segLen = sqrtApprox((bx - ax) ** 2 + (bz - az) ** 2);
-      if (segLen < 0.25) continue;
-      const segYaw = vectorToYaw(bx - ax, bz - az);
-      const steps = Math.max(2, Math.ceil(segLen * 1.2));
-      for (let k = 0; k <= steps; k++) {
-        const t = k / steps;
-        const px = ax + (bx - ax) * t;
-        const pz = az + (bz - az) * t;
-        const tx = Math.max(0, Math.min(gridSize - 1, Math.round(px)));
-        const tz = Math.max(0, Math.min(gridSize - 1, Math.round(pz)));
-        const b = biomes[tz * gridSize + tx];
-
-        let crossKind: PowerCrossing['kind'] | null = null;
-        if (b === WG_BIOME_WATER || b === WG_BIOME_SEEP) {
-          crossKind = 'water';
-        } else if (b === WG_BIOME_ASPHALT) {
-          crossKind = 'road';
-        } else {
-          for (let ri = 0; ri < roadLinks.length; ri++) {
-            if (distanceToPath(px, pz, roadLinks[ri].path) <= 1.25) {
-              crossKind = 'road';
-              break;
-            }
-          }
-          if (!crossKind) {
-            for (let mi = 0; mi < maglevLinks.length; mi++) {
-              if (distanceToPath(px, pz, maglevLinks[mi].path) <= 1.25) {
-                crossKind = 'maglev';
-                break;
-              }
-            }
-          }
-        }
-
-        if (crossKind !== inRun) {
-          flush();
-          if (crossKind !== null) {
-            inRun = crossKind;
-            runSumX = tx;
-            runSumZ = tz;
-            runCount = 1;
-            runYaw = segYaw;
-          }
-        } else if (crossKind !== null) {
-          runSumX += tx;
-          runSumZ += tz;
-          runCount++;
-        }
+      for (let mi = 0; mi < maglevLinks.length; mi++) {
+        if (distanceToPath(px, pz, maglevLinks[mi].path) <= 1.25) return 'maglev';
       }
+      return null;
     }
-    flush();
-  }
-
-  raw.sort((a, b) => a.tz * 1024 + a.tx - (b.tz * 1024 + b.tx) || a.linkId - b.linkId);
-  const out: PowerCrossing[] = [];
-  const minSpacingSq = minSpacing * minSpacing;
-  for (let i = 0; i < raw.length; i++) {
-    const c = raw[i];
-    if (out.some((o) => (o.tx - c.tx) ** 2 + (o.tz - c.tz) ** 2 < minSpacingSq)) continue;
-    out.push(c);
-  }
-  return out;
+  );
 }

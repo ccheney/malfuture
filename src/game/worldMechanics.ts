@@ -15,6 +15,22 @@ import { GARRISON_TYPES, TECH_LANDMARKS, isNewSceneRuleItem } from './expansionC
 import { clearFogMemory } from './fogMemory.js';
 import { tunnelCrossSectionTiles } from './map/crossings.js';
 import type { CrossingKind, Link, SimulationLike, TeamState, UnitState } from './types.js';
+import {
+  declareAllianceVictory,
+  emitKineticImpactEffect,
+  emitWorldAudio,
+  emitWorldPopup,
+  findFirstUnitInRadius,
+  findNearestUnitInRange,
+  findSafeWalkableSpot,
+  forEachLivingUnit,
+  forEachUnitInRadius,
+  getGroundY,
+  resolveWorldPos,
+  worldToTileSafe,
+  type WorldAudioAlertHooks,
+  type WorldPathfinderLike,
+} from './worldSystemHelpers.js';
 
 export const SKYDROP_COOLDOWN = 90.0;
 export const SACRED_VICTORY_DURATION = 360.0;
@@ -241,7 +257,7 @@ export interface CollapsibleChoke {
   tiles: TileSpanEntry[];
 }
 
-export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog' | 'caches'> {
+export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog' | 'caches'>, WorldAudioAlertHooks {
   victoryReason?: string | null;
   mutators?: { bridges?: boolean; sacredVictory?: boolean; sceneRules?: boolean; [key: string]: unknown };
   map?: NonNullable<SimulationLike['map']> & {
@@ -258,18 +274,7 @@ export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog
     collapsibleChokes?: WorldPosInput[];
     tileToWorld?: (tx: number, tz: number) => { x: number; z: number };
   };
-  pathfinder?: {
-    isWorldWalkable?: (wx: number, wz: number, alliance?: number) => boolean;
-    findNearestWalkable?: (
-      tx: number,
-      tz: number,
-      maxRadius?: number,
-      px?: number,
-      pz?: number,
-      alliance?: number
-    ) => { tx: number; tz: number } | null;
-    invalidateReachabilityCache?: () => void;
-  } | null;
+  pathfinder?: WorldPathfinderLike | null;
   fog?:
     | (NonNullable<SimulationLike['fog']> & {
         revealCircle?: (cx: number, cz: number, r: number) => void;
@@ -285,18 +290,6 @@ export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog
   isEnemyTeam?: (teamA: number, teamB: number) => boolean;
   _getAlliance?: (team: number) => number;
   recalculateEconomy?: () => void;
-  pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
-  _emitAudioEvent?: (ev: Record<string, unknown>) => void;
-  pushEffect?: (effect: Record<string, unknown>) => void;
-  pushAlert?: (kind: string, message: string, x: number, z: number, team: number) => void;
-  pushAlertPing?: (
-    kind: string,
-    x: number,
-    z: number,
-    label: string,
-    cue?: string | null,
-    duration?: number
-  ) => unknown;
   spawnUnit?: (team: number, type: string, x: number, z: number, yaw?: number) => UnitState | null;
   _recalcUnitStats?: (unit: UnitState) => void;
   stats?: Array<{ unitsBuilt?: number; [key: string]: unknown }>;
@@ -320,50 +313,17 @@ function resolvePos(
     }
     return { x: clamp(a, TILE_SIZE, WORLD_SIZE - TILE_SIZE), z: clamp(b, TILE_SIZE, WORLD_SIZE - TILE_SIZE) };
   }
-  const obj = pt as WorldPosInput;
-  let x: number;
-  let z: number;
-  if (typeof obj.wx === 'number' && Number.isFinite(obj.wx) && typeof obj.wz === 'number' && Number.isFinite(obj.wz)) {
-    x = obj.wx;
-    z = obj.wz;
-  } else if (
-    typeof obj.x === 'number' &&
-    Number.isFinite(obj.x) &&
-    typeof obj.z === 'number' &&
-    Number.isFinite(obj.z) &&
-    obj.tx === undefined
-  ) {
-    x = obj.x;
-    z = obj.z;
-  } else if (
-    typeof obj.tx === 'number' &&
-    Number.isFinite(obj.tx) &&
-    typeof obj.tz === 'number' &&
-    Number.isFinite(obj.tz)
-  ) {
-    if (typeof sim?.map?.tileToWorld === 'function') {
-      const w = sim.map.tileToWorld(obj.tx, obj.tz);
-      x = w.x;
-      z = w.z;
-    } else {
-      x = (obj.tx + 0.5) * TILE_SIZE;
-      z = (obj.tz + 0.5) * TILE_SIZE;
-    }
-  } else {
-    return null;
-  }
-  return {
-    x: clamp(x, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
-    z: clamp(z, TILE_SIZE, WORLD_SIZE - TILE_SIZE),
-  };
+  return resolveWorldPos(sim, pt as WorldPosInput);
 }
 
-function getGroundY(sim: WorldMechanicsSimLike | null | undefined, x: number, z: number): number {
-  if (typeof sim?.map?.getHeightAtWorld === 'function') {
-    const y = sim.map.getHeightAtWorld(x, z);
-    return Number.isFinite(y) ? y : 0;
-  }
-  return 0;
+function resolvePosWithTile(
+  sim: WorldMechanicsSimLike | null | undefined,
+  pt: WorldPosInput | null | undefined
+): { x: number; z: number; tx: number; tz: number } | null {
+  const pos = resolvePos(sim, pt);
+  if (!pos) return null;
+  const tile = worldToTileSafe(sim, pos.x, pos.z);
+  return { x: pos.x, z: pos.z, tx: tile.tx, tz: tile.tz };
 }
 
 export function buildFilletedMaglevPath(
@@ -664,28 +624,6 @@ function normalizeTileList(
   return out;
 }
 
-function findSafeWalkableSpot(
-  sim: WorldMechanicsSimLike | null | undefined,
-  wx: number,
-  wz: number,
-  maxRadius = 6
-): { x: number; z: number } {
-  const cx = clamp(wx, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
-  const cz = clamp(wz, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
-  if (!sim?.pathfinder || sim.pathfinder.isWorldWalkable?.(cx, cz, -1)) {
-    return { x: cx, z: cz };
-  }
-  if (sim?.map?.worldToTile && sim?.pathfinder?.findNearestWalkable && sim?.map?.tileToWorld) {
-    const t = sim.map.worldToTile(cx, cz);
-    const safe = sim.pathfinder.findNearestWalkable(t.tx, t.tz, maxRadius, t.tx, t.tz, -1);
-    if (safe) {
-      const w = sim.map.tileToWorld(safe.tx, safe.tz);
-      return { x: w.x, z: w.z };
-    }
-  }
-  return { x: cx, z: cz };
-}
-
 /**
  * Whether a unit holds or contests a capture point (tech landmark, maglev waystation, sacred resonator).
  * Only armed ground units count: harvesters, salvage crawlers, MCVs and Sappers carry no weapon in their
@@ -788,26 +726,11 @@ export class WorldMechanics {
   }
 
   _emitPopup(text: string, x: number, z: number, team = 0, color = '#3ef7ff'): void {
-    if (!this.sim?.popups) return;
-    this.sim.popups.push({
-      text,
-      x,
-      y: getGroundY(this.sim, x, z) + 3.0,
-      z,
-      team,
-      color,
-      life: 1.9,
-      maxLife: 1.9,
-    });
+    emitWorldPopup(this.sim, text, x, z, team, color, { yOffset: 3.0, life: 1.9 });
   }
 
   _emitAudio(kind: string, data: Record<string, unknown> = {}): void {
-    if (typeof this.sim?.pushAudioEvent === 'function') {
-      this.sim.pushAudioEvent(kind, data);
-    }
-    if (typeof this.sim?._emitAudioEvent === 'function') {
-      this.sim._emitAudioEvent({ kind, ...data });
-    }
+    emitWorldAudio(this.sim, kind, data, true);
   }
 
   _initTechLandmarks(): void {
@@ -819,12 +742,9 @@ export class WorldMechanics {
       const usedIds = new Set<number | string>();
       for (let i = 0; i < raw.length; i++) {
         const item = raw[i];
-        const pos = resolvePos(sim, item);
+        const pos = resolvePosWithTile(sim, item);
         if (!pos) continue;
-        const tile = sim?.map?.worldToTile?.(pos.x, pos.z) || {
-          tx: Math.floor(pos.x / TILE_SIZE),
-          tz: Math.floor(pos.z / TILE_SIZE),
-        };
+        const tile = pos;
         const lmType = item.type || defaults[i % defaults.length];
         let lmId: number | string =
           item.id !== undefined && item.id !== null && item.id !== '' ? item.id : `${lmType}_${i}`;
@@ -916,16 +836,12 @@ export class WorldMechanics {
 
     if (Array.isArray(rawStations)) {
       for (let i = 0; i < rawStations.length; i++) {
-        const pos = resolvePos(sim, rawStations[i]);
+        const pos = resolvePosWithTile(sim, rawStations[i]);
         if (!pos) continue;
-        const tile = sim?.map?.worldToTile?.(pos.x, pos.z) || {
-          tx: Math.floor(pos.x / TILE_SIZE),
-          tz: Math.floor(pos.z / TILE_SIZE),
-        };
         this.maglev.waystations.push({
           id: rawStations[i]?.id || i + 1,
-          tx: rawStations[i]?.tx ?? tile.tx,
-          tz: rawStations[i]?.tz ?? tile.tz,
+          tx: rawStations[i]?.tx ?? pos.tx,
+          tz: rawStations[i]?.tz ?? pos.tz,
           x: pos.x,
           y: getGroundY(sim, pos.x, pos.z),
           z: pos.z,
@@ -938,10 +854,7 @@ export class WorldMechanics {
     } else if (this.maglev.waypoints.length >= 2) {
       for (let i = 0; i < Math.min(4, this.maglev.waypoints.length); i++) {
         const wp = this.maglev.waypoints[i];
-        const tile = sim?.map?.worldToTile?.(wp.x, wp.z) || {
-          tx: Math.floor(wp.x / TILE_SIZE),
-          tz: Math.floor(wp.z / TILE_SIZE),
-        };
+        const tile = worldToTileSafe(sim, wp.x, wp.z);
         this.maglev.waystations.push({
           id: i + 1,
           tx: tile.tx,
@@ -1021,10 +934,7 @@ export class WorldMechanics {
       if (!b) continue;
       const kind: CrossingKind = b.kind || combined[i].defaultKind;
       const center = resolvePos(sim, b) || { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 };
-      const tile = sim?.map?.worldToTile?.(center.x, center.z) || {
-        tx: Math.floor(center.x / TILE_SIZE),
-        tz: Math.floor(center.z / TILE_SIZE),
-      };
+      const tile = worldToTileSafe(sim, center.x, center.z);
       const tx = b.tx ?? tile.tx;
       const tz = b.tz ?? tile.tz;
       const axis: 'x' | 'z' | 'diag' = b.axis === 'z' ? 'z' : b.axis === 'diag' ? 'diag' : 'x';
@@ -1073,12 +983,8 @@ export class WorldMechanics {
 
     for (let i = 0; i < raw.length; i++) {
       const g = raw[i];
-      const pos = resolvePos(sim, g);
+      const pos = resolvePosWithTile(sim, g);
       if (!pos) continue;
-      const tile = sim?.map?.worldToTile?.(pos.x, pos.z) || {
-        tx: Math.floor(pos.x / TILE_SIZE),
-        tz: Math.floor(pos.z / TILE_SIZE),
-      };
       const gType = g?.type || 'garrison_strongpoint';
       const spec = GARRISON_TYPES[gType as keyof typeof GARRISON_TYPES];
       const maxOcc = g?.maxOccupants ?? spec?.maxOccupants ?? MAX_GARRISON_OCCUPANTS;
@@ -1086,8 +992,8 @@ export class WorldMechanics {
       this.garrisons.push({
         id: g?.id ?? i + 1,
         type: gType,
-        tx: g?.tx ?? tile.tx,
-        tz: g?.tz ?? tile.tz,
+        tx: g?.tx ?? pos.tx,
+        tz: g?.tz ?? pos.tz,
         x: pos.x,
         y: getGroundY(sim, pos.x, pos.z),
         z: pos.z,
@@ -1111,16 +1017,12 @@ export class WorldMechanics {
     if (Array.isArray(raw)) {
       for (let i = 0; i < raw.length; i++) {
         const s = raw[i];
-        const pos = resolvePos(sim, s);
+        const pos = resolvePosWithTile(sim, s);
         if (!pos) continue;
-        const tile = sim?.map?.worldToTile?.(pos.x, pos.z) || {
-          tx: Math.floor(pos.x / TILE_SIZE),
-          tz: Math.floor(pos.z / TILE_SIZE),
-        };
         this.sacredSites.push({
           id: s?.id ?? i + 1,
-          tx: s?.tx ?? tile.tx,
-          tz: s?.tz ?? tile.tz,
+          tx: s?.tx ?? pos.tx,
+          tz: s?.tz ?? pos.tz,
           x: pos.x,
           y: getGroundY(sim, pos.x, pos.z),
           z: pos.z,
@@ -1171,14 +1073,10 @@ export class WorldMechanics {
         isTunnel && c.tx === undefined && c.tz === undefined && c.x === undefined && c.z === undefined
           ? { ...c, tx: c.cx, tz: c.cz }
           : c;
-      const pos = resolvePos(sim, posInput);
+      const pos = resolvePosWithTile(sim, posInput);
       if (!pos) continue;
-      const tile = sim?.map?.worldToTile?.(pos.x, pos.z) || {
-        tx: Math.floor(pos.x / TILE_SIZE),
-        tz: Math.floor(pos.z / TILE_SIZE),
-      };
-      const tx = c.tx ?? c.cx ?? tile.tx;
-      const tz = c.tz ?? c.cz ?? tile.tz;
+      const tx = c.tx ?? c.cx ?? pos.tx;
+      const tz = c.tz ?? c.cz ?? pos.tz;
       const axis: 'x' | 'z' =
         isTunnel && c.ax !== undefined && c.bx !== undefined && c.az !== undefined && c.bz !== undefined
           ? Math.abs(c.bx - c.ax) < Math.abs(c.bz - c.az)
@@ -1335,18 +1233,7 @@ export class WorldMechanics {
       }
     }
 
-    this.sim?.pushEffect?.({
-      type: 'explosion',
-      blastProfile: 'kinetic',
-      x: pos.x,
-      y: getGroundY(this.sim, pos.x, pos.z) + 0.5,
-      z: pos.z,
-      radius: 4.0,
-      big: true,
-      shake: 0.32,
-      life: 0.55,
-      maxLife: 0.55,
-    });
+    emitKineticImpactEffect(this.sim, pos.x, pos.z, 4.0, 0.32, 0.55);
     this._emitPopup('SKYDROP SQUAD!', pos.x, pos.z, team, '#3ef7ff');
     this._emitAudio('orbital_impact', { x: pos.x, z: pos.z, team });
     return spawned.length > 0;
@@ -1460,6 +1347,13 @@ export class WorldMechanics {
     this.sim?.pathfinder?.invalidateReachabilityCache?.();
   }
 
+  private _forEachGroundUnit(visitor: (u: UnitState) => void): void {
+    forEachLivingUnit(this.sim, (u) => {
+      if (u.flying || u.maglev || u.movementClass === 'hover') return;
+      visitor(u);
+    });
+  }
+
   destroyBridge(bridgeId: number | string): boolean {
     const b = this.bridges.find((item) => item.id === bridgeId);
     if (!b || b.state === 'destroyed') return false;
@@ -1472,19 +1366,12 @@ export class WorldMechanics {
 
     // Sink any non-flying units currently crossing the bridge span
     const tileSet = new Set(b.tiles.map((t) => t.idx));
-    const units = this.sim?.units || [];
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u || u.hp <= 0 || u.flying || u.maglev || u.movementClass === 'hover') continue;
-      const ut = this.sim?.map?.worldToTile?.(u.x, u.z) || {
-        tx: Math.floor(u.x / TILE_SIZE),
-        tz: Math.floor(u.z / TILE_SIZE),
-      };
-      const idx = ut.tz * MAP_SIZE + ut.tx;
-      if (tileSet.has(idx)) {
+    this._forEachGroundUnit((u) => {
+      const ut = worldToTileSafe(this.sim, u.x, u.z);
+      if (tileSet.has(ut.tz * MAP_SIZE + ut.tx)) {
         this.sim?.damageUnit?.(u, u.hp + 9999, null, { isAcidSink: true });
       }
-    }
+    });
 
     this.sim?.pushEffect?.({
       type: 'explosion',
@@ -1802,15 +1689,12 @@ export class WorldMechanics {
     this._syncWorldGraphCrossingStates();
 
     // Crush/damage ground units caught directly under arch
-    const units = this.sim?.units || [];
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u || u.hp <= 0 || u.flying || u.maglev || u.movementClass === 'hover') continue;
+    this._forEachGroundUnit((u) => {
       const d = Math.hypot(u.x - c.x, u.z - c.z);
       if (d <= 3.2) {
         this.sim?.damageUnit?.(u, 65 * (1 - 0.4 * (d / 3.2)), attacker, { isChokeCollapse: true });
       }
-    }
+    });
 
     this.sim?.pushEffect?.({
       type: 'explosion',
@@ -1904,54 +1788,16 @@ export class WorldMechanics {
       if (!sceneRulesOn && isNewSceneRuleItem('techLandmark', lm)) continue;
 
       // Sapper instant proximity capture, or an armed ground unit capture hold (TECH_LANDMARKS captureTime)
-      let capturedBySapper = false;
-      if (sim?._unitGridBuiltTick === sim?.tick && sim?._unitGridCells) {
-        const invCell = 1.0 / (sim._unitGridCellSize || 10);
-        const dim = sim._unitGridDim || 29;
-        const maxC = dim - 1;
-        const minCx = clamp(Math.floor((lm.x - 4.2) * invCell), 0, maxC);
-        const maxCx = clamp(Math.floor((lm.x + 4.2) * invCell), 0, maxC);
-        const minCz = clamp(Math.floor((lm.z - 4.2) * invCell), 0, maxC);
-        const maxCz = clamp(Math.floor((lm.z + 4.2) * invCell), 0, maxC);
-        let bestSapper: UnitState | null = null;
-        let bestIdx = Infinity;
-        for (let cz = minCz; cz <= maxCz; cz++) {
-          const rowOff = cz * dim;
-          for (let cx = minCx; cx <= maxCx; cx++) {
-            const cell = sim._unitGridCells[rowOff + cx];
-            for (let ui = 0; ui < cell.length; ui++) {
-              const u = cell[ui];
-              if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
-              if (u.team === lm.owner) continue;
-              const dx = u.x - lm.x;
-              const dz = u.z - lm.z;
-              if (dx * dx + dz * dz <= 4.2 * 4.2) {
-                const idx = u._simIdx ?? ui;
-                if (idx < bestIdx) {
-                  bestIdx = idx;
-                  bestSapper = u;
-                }
-              }
-            }
-          }
-        }
-        if (bestSapper) {
-          this.captureLandmark(bestSapper, lm.id);
-          capturedBySapper = true;
-        }
+      const bestSapper = findFirstUnitInRadius(
+        sim,
+        lm.x,
+        lm.z,
+        4.2,
+        (u) => u.hp > 0 && Boolean(u.isEngineer || u.type === 'engineer') && u.team !== lm.owner
+      );
+      if (bestSapper) {
+        this.captureLandmark(bestSapper, lm.id);
       } else {
-        for (let ui = 0; ui < units.length; ui++) {
-          const u = units[ui];
-          if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
-          if (u.team === lm.owner) continue;
-          if (Math.hypot(u.x - lm.x, u.z - lm.z) <= 4.2) {
-            this.captureLandmark(u, lm.id);
-            capturedBySapper = true;
-            break;
-          }
-        }
-      }
-      if (!capturedBySapper) {
         const lmCfg = TECH_LANDMARKS[lm.type as keyof typeof TECH_LANDMARKS];
         const captureHoldSec = lmCfg?.captureTime ?? 6.0;
         const res = this._updateCapturePoint(lm, 4.8, captureHoldSec, dt);
@@ -1994,58 +1840,23 @@ export class WorldMechanics {
     dt: number
   ): { captured: boolean; prevOwner?: number; newOwner?: number } {
     const sim = this.sim;
-    const units = sim?.units || [];
     let soleTeam = -1;
     let soleIdx = Infinity;
     let contested = false;
-    const r2 = radius * radius;
-    if (sim?._unitGridBuiltTick === sim?.tick && sim?._unitGridCells) {
-      const invCell = 1.0 / (sim._unitGridCellSize || 10);
-      const dim = sim._unitGridDim || 29;
-      const maxC = dim - 1;
-      const minCx = clamp(Math.floor((point.x - radius) * invCell), 0, maxC);
-      const maxCx = clamp(Math.floor((point.x + radius) * invCell), 0, maxC);
-      const minCz = clamp(Math.floor((point.z - radius) * invCell), 0, maxC);
-      const maxCz = clamp(Math.floor((point.z + radius) * invCell), 0, maxC);
-      for (let cz = minCz; cz <= maxCz && !contested; cz++) {
-        const rowOff = cz * dim;
-        for (let cx = minCx; cx <= maxCx && !contested; cx++) {
-          const cell = sim._unitGridCells[rowOff + cx];
-          for (let i = 0; i < cell.length; i++) {
-            const u = cell[i];
-            if (!holdsCapturePoint(u)) continue;
-            const dx = u.x - point.x;
-            const dz = u.z - point.z;
-            if (dx * dx + dz * dz <= r2) {
-              const idx = u._simIdx ?? i;
-              if (soleTeam === -1) {
-                soleTeam = u.team;
-                soleIdx = idx;
-              } else if (soleTeam !== u.team && !sim?.isAllyTeam?.(soleTeam, u.team)) {
-                contested = true;
-                break;
-              } else if (idx < soleIdx) {
-                soleTeam = u.team;
-                soleIdx = idx;
-              }
-            }
-          }
-        }
+    forEachUnitInRadius(sim, point.x, point.z, radius, (u, idx) => {
+      if (!holdsCapturePoint(u)) return false;
+      if (soleTeam === -1) {
+        soleTeam = u.team;
+        soleIdx = idx;
+      } else if (soleTeam !== u.team && !sim?.isAllyTeam?.(soleTeam, u.team)) {
+        contested = true;
+        return true;
+      } else if (idx < soleIdx) {
+        soleTeam = u.team;
+        soleIdx = idx;
       }
-    } else {
-      for (let i = 0; i < units.length; i++) {
-        const u = units[i];
-        if (!holdsCapturePoint(u)) continue;
-        if (Math.hypot(u.x - point.x, u.z - point.z) <= radius) {
-          if (soleTeam === -1) {
-            soleTeam = u.team;
-          } else if (soleTeam !== u.team && !sim?.isAllyTeam?.(soleTeam, u.team)) {
-            contested = true;
-            break;
-          }
-        }
-      }
-    }
+      return false;
+    });
 
     if (!contested && soleTeam >= 0 && point.owner !== soleTeam) {
       if (point.captureTeam !== soleTeam) {
@@ -2204,11 +2015,6 @@ export class WorldMechanics {
 
   _updateBridges(dt: number): void {
     const sim = this.sim;
-    const units = sim?.units || [];
-    const useGrid = sim?._unitGridBuiltTick === sim?.tick && Boolean(sim?._unitGridCells);
-    const invCell = useGrid ? 1.0 / (sim?._unitGridCellSize || 10) : 0;
-    const dim = useGrid ? sim?._unitGridDim || 29 : 0;
-    const maxC = dim - 1;
     for (let i = 0; i < this.bridges.length; i++) {
       const b = this.bridges[i];
       if (b.state === 'holo') {
@@ -2223,55 +2029,21 @@ export class WorldMechanics {
       }
       if (b.state !== 'destroyed') continue;
       // Auto-hack if friendly Sapper stands at Kiosk
-      if (useGrid && sim?._unitGridCells) {
-        const minCx = clamp(Math.floor((b.kioskX - 2.8) * invCell), 0, maxC);
-        const maxCx = clamp(Math.floor((b.kioskX + 2.8) * invCell), 0, maxC);
-        const minCz = clamp(Math.floor((b.kioskZ - 2.8) * invCell), 0, maxC);
-        const maxCz = clamp(Math.floor((b.kioskZ + 2.8) * invCell), 0, maxC);
-        let bestSapper: UnitState | null = null;
-        let bestIdx = Infinity;
-        for (let cz = minCz; cz <= maxCz; cz++) {
-          const rowOff = cz * dim;
-          for (let cx = minCx; cx <= maxCx; cx++) {
-            const cell = sim._unitGridCells[rowOff + cx];
-            for (let ui = 0; ui < cell.length; ui++) {
-              const u = cell[ui];
-              if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
-              const dx = u.x - b.kioskX;
-              const dz = u.z - b.kioskZ;
-              if (dx * dx + dz * dz <= 2.8 * 2.8) {
-                const idx = u._simIdx ?? ui;
-                if (idx < bestIdx) {
-                  bestIdx = idx;
-                  bestSapper = u;
-                }
-              }
-            }
-          }
-        }
-        if (bestSapper) {
-          this.hackBridge(bestSapper, b.id);
-        }
-      } else {
-        for (let ui = 0; ui < units.length; ui++) {
-          const u = units[ui];
-          if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
-          if (Math.hypot(u.x - b.kioskX, u.z - b.kioskZ) <= 2.8) {
-            this.hackBridge(u, b.id);
-            break;
-          }
-        }
+      const bestSapper = findFirstUnitInRadius(
+        sim,
+        b.kioskX,
+        b.kioskZ,
+        2.8,
+        (u) => u.hp > 0 && Boolean(u.isEngineer || u.type === 'engineer')
+      );
+      if (bestSapper) {
+        this.hackBridge(bestSapper, b.id);
       }
     }
   }
 
   _updateGarrisons(dt: number): void {
     const sim = this.sim;
-    const units = sim?.units || [];
-    const useGrid = sim?._unitGridBuiltTick === sim?.tick && Boolean(sim?._unitGridCells);
-    const invCell = useGrid ? 1.0 / (sim?._unitGridCellSize || 10) : 0;
-    const dim = useGrid ? sim?._unitGridDim || 29 : 0;
-    const maxC = dim - 1;
     const sceneRulesOn = sim?.mutators?.sceneRules !== false;
     for (let i = 0; i < this.garrisons.length; i++) {
       const g = this.garrisons[i];
@@ -2291,46 +2063,13 @@ export class WorldMechanics {
       const cooldownBase = this.garrisonFireCooldown(g);
       const canHitAir = rocketCount > 0;
 
-      let target: UnitState | null = null;
-      let bestDist = range;
-      let bestIdx = Infinity;
-      if (useGrid && sim?._unitGridCells) {
-        const minCx = clamp(Math.floor((g.x - range) * invCell), 0, maxC);
-        const maxCx = clamp(Math.floor((g.x + range) * invCell), 0, maxC);
-        const minCz = clamp(Math.floor((g.z - range) * invCell), 0, maxC);
-        const maxCz = clamp(Math.floor((g.z + range) * invCell), 0, maxC);
-        for (let cz = minCz; cz <= maxCz; cz++) {
-          const rowOff = cz * dim;
-          for (let cx = minCx; cx <= maxCx; cx++) {
-            const cell = sim._unitGridCells[rowOff + cx];
-            for (let ui = 0; ui < cell.length; ui++) {
-              const u = cell[ui];
-              if (!u || u.hp <= 0) continue;
-              if (!sim?.isEnemyTeam?.(g.owner, u.team)) continue;
-              if (u.flying && !canHitAir) continue;
-              const d = Math.hypot(u.x - g.x, u.z - g.z);
-              const idx = u._simIdx ?? ui;
-              if (d < bestDist || (d === bestDist && idx < bestIdx)) {
-                bestDist = d;
-                bestIdx = idx;
-                target = u;
-              }
-            }
-          }
-        }
-      } else {
-        for (let ui = 0; ui < units.length; ui++) {
-          const u = units[ui];
-          if (!u || u.hp <= 0) continue;
-          if (!sim?.isEnemyTeam?.(g.owner, u.team)) continue;
-          if (u.flying && !canHitAir) continue;
-          const d = Math.hypot(u.x - g.x, u.z - g.z);
-          if (d <= bestDist) {
-            bestDist = d;
-            target = u;
-          }
-        }
-      }
+      const target = findNearestUnitInRange(
+        sim,
+        g.x,
+        g.z,
+        range,
+        (u) => u.hp > 0 && Boolean(sim?.isEnemyTeam?.(g.owner, u.team)) && (!u.flying || canHitAir)
+      );
 
       if (target) {
         const nextYaw = lerpAngle(g.turretYaw, Math.atan2(target.x - g.x, target.z - g.z), clamp(dt * 8.0, 0, 1));
@@ -2432,18 +2171,7 @@ export class WorldMechanics {
     }
     this._netVer++;
     if (this.sacredVictory.timeLeft <= 0) {
-      const lt = sim.localTeam ?? 0;
-      sim.gameOver = true;
-      sim.victoryReason = 'sacred_resonator';
-      sim.winningTeam = firstTeam;
-      sim.winningAlliance = soleAlliance;
-      if (sim.isAllyTeam?.(lt, firstTeam)) {
-        sim.winner = lt;
-      } else if ((sim.teams?.length || 2) === 2) {
-        sim.winner = firstTeam;
-      } else {
-        sim.winner = soleAlliance;
-      }
+      declareAllianceVictory(sim, 'sacred_resonator', firstTeam, soleAlliance);
     }
   }
 

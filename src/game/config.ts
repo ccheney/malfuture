@@ -3,7 +3,8 @@
  * 3-Tier RTS Tech Tree, Factions, Maps, Research, Commander Powers & Mutators.
  */
 
-import {
+import { EXPANSION_MAPS } from './expansionConfig.js';
+export {
   EXPANSION_MAPS,
   MUTATOR_DEFAULTS,
   MUTATOR_OPTIONS,
@@ -72,60 +73,14 @@ import {
 } from './factionLore.js';
 import type {
   BuildingDef,
-  CitadelBreachPhase,
-  CitadelIntegrityTelemetry,
-  CitadelTier,
-  DoomsdayAnnouncement,
-  DoomsdayAnnouncementKind,
-  DoomsdayLauncherStatus,
-  DoomsdayLauncherTelemetry,
-  DoomsdayPendingStrike,
-  DoomsdayTeamTelemetry,
-  DoomsdayTelemetryState,
-  DoomsdayTelemetryStrike,
-  DoomsdayWonderTelemetry,
   FactionDef,
   FactionId,
   GameModeId,
-  GauntletCheckpoint,
-  GauntletConfig,
-  GauntletLoadoutId,
-  GauntletLoadoutSpec,
-  GauntletLoadoutUnitEntry,
-  GauntletMedal,
-  GauntletMedalBreakdown,
-  GauntletMedalThresholds,
-  GauntletObjective,
-  GauntletObjectiveKind,
-  GauntletObjectivePriority,
-  GauntletState,
   MapMeta,
-  MonolithDefenderResources,
-  MonolithSiegeConfig,
-  MonolithSiegeDurationSec,
-  MonolithSiegeState,
-  NomadicConfig,
-  NomadicDepletionRate,
-  NomadicMaxYardCount,
-  NomadicState,
-  NomadicTeamStats,
   PowerDef,
   ResearchDef,
-  SiegeConfig,
-  SiegeDefeatRule,
-  SiegeDifficulty,
-  SiegePortalDef,
-  SiegeRole,
-  SiegeVariant,
-  SuperweaponCatalystCap,
-  SuperweaponEconomyPace,
-  SuperweaponRaceConfig,
   UnitDef,
   VeterancyRankSpec,
-  WavePhase,
-  WaveScoreLedger,
-  WaveSurvivalSnapshot,
-  WaveThreatClass,
   YardTierSpec,
 } from './types.js';
 
@@ -186,44 +141,9 @@ export type {
   WaveSurvivalSnapshot,
   WaveThreatClass,
   YardTierSpec,
-};
+} from './types.js';
 
 export {
-  EXPANSION_MAPS,
-  MUTATOR_DEFAULTS,
-  MUTATOR_OPTIONS,
-  TECH_LANDMARKS,
-  CACHE_TYPES,
-  RELIC_TIERS,
-  DISASTER_MODES,
-  GARRISON_TYPES,
-  COLLAPSIBLE_TYPES,
-  STARFIRE_CONFIG,
-  SIEGE_PROTOCOL_CONFIG,
-  SIEGE_VALID_UNITS,
-  normalizeSiegeConfig,
-  getSiegeTargetWaves,
-  getSiegeCoopMultiplier,
-  MONOLITH_SIEGE_CONFIG,
-  MONOLITH_SIEGE_VALID_DURATIONS,
-  normalizeMonolithSiegeConfig,
-  NOMADIC_PROTOCOL_CONFIG,
-  normalizeNomadicConfig,
-  getNomadicReserveScale,
-  SUPERWEAPON_RACE_CONFIG,
-  normalizeSuperweaponRaceConfig,
-  getSuperweaponEconomyMult,
-  getSuperweaponTechTimeMult,
-  getSuperweaponCatalystCapLimit,
-  GAUNTLET_LOADOUTS,
-  TACTICAL_GAUNTLET_CONFIG,
-  normalizeGauntletLoadoutId,
-  getGauntletLoadoutSpec,
-  splitGauntletLoadout,
-  normalizeGauntletObjective,
-  normalizeGauntletCheckpoint,
-  normalizeGauntletConfig,
-  normalizeGameModeId,
   WAVE2_FACTION_PALETTES,
   WAVE2_MAPS,
   WAVE2_HAZARD_CONFIG,
@@ -376,6 +296,22 @@ export const FACTIONS: Record<string, FactionDef> = {
 
 export const FACTION_ORDER: FactionId[] = ['ironbloom', 'glassbone', 'chitin', ...(WAVE2_FACTION_ORDER as FactionId[])];
 
+const ELITE_AI_SHARED_CAPS = {
+  usesPowers: true,
+  maxRefineries: 3,
+  maxExtractors: 2,
+  targetHarvesters: 4,
+  maxWalls: 28,
+  maxWallTurrets: 4,
+  maxTurrets: 6,
+  allowFactoryAfterSec: 0,
+  allowTech: true,
+  usesCounters: true,
+  usesRetreatMicro: true,
+  capturesRelays: true,
+  maxRelays: 4,
+};
+
 export const AI_DIFFICULTIES = {
   easy: {
     id: 'easy',
@@ -495,19 +431,7 @@ export const AI_DIFFICULTIES = {
     waveCooldownSec: 42,
     allowEarlyHarass: false,
     harvRaidChance: 0.35,
-    usesPowers: true,
-    maxRefineries: 3,
-    maxExtractors: 2,
-    targetHarvesters: 4,
-    maxWalls: 28,
-    maxWallTurrets: 4,
-    maxTurrets: 6,
-    allowFactoryAfterSec: 0,
-    allowTech: true,
-    usesCounters: true,
-    usesRetreatMicro: true,
-    capturesRelays: true,
-    maxRelays: 4,
+    ...ELITE_AI_SHARED_CAPS,
   },
   unfair: {
     id: 'unfair',
@@ -529,19 +453,7 @@ export const AI_DIFFICULTIES = {
     waveCooldownSec: 36,
     allowEarlyHarass: false,
     harvRaidChance: 0.4,
-    usesPowers: true,
-    maxRefineries: 3,
-    maxExtractors: 2,
-    targetHarvesters: 4,
-    maxWalls: 28,
-    maxWallTurrets: 4,
-    maxTurrets: 6,
-    allowFactoryAfterSec: 0,
-    allowTech: true,
-    usesCounters: true,
-    usesRetreatMicro: true,
-    capturesRelays: true,
-    maxRelays: 4,
+    ...ELITE_AI_SHARED_CAPS,
   },
 };
 
@@ -2128,16 +2040,21 @@ export interface DefWithFactionText {
   desc?: string;
 }
 
+function resolveFactionDefField(
+  def: DefWithFactionText | null | undefined,
+  factionId: FactionId | string | null,
+  field: 'name' | 'short' | 'desc'
+): string | undefined {
+  if (!def || !factionId) return undefined;
+  return lookupFactionDefEntry(def.id, factionId)?.[field];
+}
+
 export function getDefName(
   def: DefWithFactionText | null | undefined,
   factionId: FactionId | string | null = null
 ): string {
   if (!def) return '';
-  if (factionId) {
-    const lore = lookupFactionDefEntry(def.id, factionId);
-    if (lore?.name) return lore.name;
-  }
-  return def.name || def.id || '';
+  return resolveFactionDefField(def, factionId, 'name') || def.name || def.id || '';
 }
 
 export function getDefShort(
@@ -2145,11 +2062,7 @@ export function getDefShort(
   factionId: FactionId | string | null = null
 ): string {
   if (!def) return '';
-  if (factionId) {
-    const lore = lookupFactionDefEntry(def.id, factionId);
-    if (lore?.short) return lore.short;
-  }
-  return def.short || getDefName(def, factionId);
+  return resolveFactionDefField(def, factionId, 'short') || def.short || getDefName(def, factionId);
 }
 
 export function getDefDesc(
@@ -2157,9 +2070,5 @@ export function getDefDesc(
   factionId: FactionId | string | null = null
 ): string {
   if (!def) return '';
-  if (factionId) {
-    const lore = lookupFactionDefEntry(def.id, factionId);
-    if (lore?.desc) return lore.desc;
-  }
-  return def.desc || '';
+  return resolveFactionDefField(def, factionId, 'desc') || def.desc || '';
 }

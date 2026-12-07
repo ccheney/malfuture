@@ -1,8 +1,8 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
- * Compatibility runner forwarding legacy `node tools/verify-sim.mjs` calls
- * to the parallel Vitest domain suites in `tests/*.test.js`.
+ * Compatibility runner forwarding legacy `bun tools/verify-sim.mjs` calls
+ * to the parallel Vite+ test suites in `tests/*.test.ts`.
  */
 import { execFileSync } from 'node:child_process';
 
-execFileSync('npx', ['vitest', 'run'], { stdio: 'inherit' });
+execFileSync('bun', ['run', 'test'], { stdio: 'inherit' });

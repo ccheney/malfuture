@@ -1438,7 +1438,57 @@ export interface NetCrystalSnapshot {
   seepReserves: number[];
 }
 
-export interface NetSnapshot {
+export type FindPathWorldFn = (
+  sx: number,
+  sz: number,
+  tx: number,
+  tz: number,
+  opts?: { teamAlliance?: number; teamId?: number; movementClass?: string; allowPartial?: boolean }
+) => Array<{ x: number; z: number }>;
+
+export interface PartialModeConfigFields {
+  gameMode?: GameModeId;
+  siegeConfig?: Partial<SiegeConfig> | null;
+  monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
+  superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
+  nomadicConfig?: Partial<NomadicConfig> | null;
+  gauntletConfig?: Partial<GauntletConfig> | null;
+}
+
+export interface MatchModeAndSystemFields {
+  gameMode?: GameModeId;
+  siegeConfig?: SiegeConfig | null;
+  monolithSiegeConfig?: MonolithSiegeConfig | null;
+  monolithSiege?: Record<string, unknown> | null;
+  nomadicConfig?: NomadicConfig | null;
+  nomadic?: Record<string, unknown> | null;
+  superweaponConfig?: SuperweaponRaceConfig | null;
+  doomsday?: Record<string, unknown> | null;
+  gauntletConfig?: GauntletConfig | null;
+  tacticalGauntlet?: Record<string, unknown> | null;
+  victoryReason?: string | null;
+  relics?: Record<string, unknown> | null;
+  caches?: Record<string, unknown> | null;
+  worldMechanics?: Record<string, unknown> | null;
+  disasters?: Record<string, unknown> | null;
+  sleepers?: Record<string, unknown> | null;
+  hazards?: Record<string, unknown> | null;
+  strategy?: Record<string, unknown> | null;
+  waveSurvival?: Record<string, unknown> | null;
+}
+
+export interface SimRelicEntry {
+  id: number;
+  x: number;
+  y?: number;
+  z: number;
+  exposed?: boolean;
+  socketBuildingId?: number | null;
+  carrierId?: number | null;
+  [key: string]: unknown;
+}
+
+export interface NetSnapshot extends MatchModeAndSystemFields {
   mapgenVersion?: number;
   netSeq?: number;
   serverTime?: number;
@@ -1467,25 +1517,6 @@ export interface NetSnapshot {
   dayNight?: { enabled: boolean; timeOfDay: number; cycleDurationSec?: number; forceNight?: boolean } | null;
   weather?: Record<string, unknown> | null;
   mutators?: (Partial<MatchMutators> & Record<string, unknown>) | null;
-  gameMode?: GameModeId;
-  siegeConfig?: SiegeConfig | null;
-  monolithSiegeConfig?: MonolithSiegeConfig | null;
-  monolithSiege?: Record<string, unknown> | null;
-  nomadicConfig?: NomadicConfig | null;
-  nomadic?: Record<string, unknown> | null;
-  superweaponConfig?: SuperweaponRaceConfig | null;
-  doomsday?: Record<string, unknown> | null;
-  gauntletConfig?: GauntletConfig | null;
-  tacticalGauntlet?: Record<string, unknown> | null;
-  victoryReason?: string | null;
-  relics?: Record<string, unknown> | null;
-  caches?: Record<string, unknown> | null;
-  worldMechanics?: Record<string, unknown> | null;
-  disasters?: Record<string, unknown> | null;
-  sleepers?: Record<string, unknown> | null;
-  hazards?: Record<string, unknown> | null;
-  strategy?: Record<string, unknown> | null;
-  waveSurvival?: Record<string, unknown> | null;
   events?: Array<Record<string, unknown>>;
 }
 
@@ -1605,16 +1636,7 @@ export interface SimulationLike {
   serializeState?: () => Record<string, unknown>;
   restoreState?: (snap: Record<string, unknown>) => boolean;
   relics?: {
-    relics?: Array<{
-      id: number;
-      x: number;
-      y?: number;
-      z: number;
-      exposed?: boolean;
-      socketBuildingId?: number | null;
-      carrierId?: number | null;
-      [key: string]: unknown;
-    }>;
+    relics?: SimRelicEntry[];
     cores?: Array<{ socketBuildingId?: number | null; [key: string]: unknown }>;
     getTeamBonuses?: (team: number) => RelicTeamBonuses | null;
     [key: string]: unknown;

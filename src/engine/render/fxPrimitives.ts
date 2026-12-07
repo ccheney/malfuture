@@ -20,6 +20,20 @@ import {
   type VisibilityUnitLike,
 } from '../../game/visibilityHelpers.js';
 import { emitSiteMarking, siteMarkingFocus } from './siteMarkings.js';
+import {
+  beginFxOverlayBlend,
+  emitFxBillboard,
+  emitFxQuadPoints,
+  isLiveEntity,
+  numVal,
+  optNum,
+  strVal,
+  writeFxQuadToArrays,
+  writeFxVertex,
+  type FxQuadFn,
+  type FxQuadRawFn,
+  type FxVertexArgs,
+} from './subRendererCommon.js';
 import type {
   CameraLike,
   CullBounds,
@@ -28,19 +42,8 @@ import type {
   RenderUiStateLike,
   RendererContext,
   RgbTuple,
+  TaperedBeamFn,
 } from './programsAndBuffers.js';
-
-function numVal(v: unknown, fallback = 0): number {
-  return typeof v === 'number' ? v : fallback;
-}
-
-function optNum(v: unknown): number | undefined {
-  return typeof v === 'number' ? v : undefined;
-}
-
-function strVal(v: unknown, fallback = ''): string {
-  return typeof v === 'string' ? v : fallback;
-}
 
 const STARSHIELD_GLINT_COL: RgbTuple = [0.85, 0.99, 1.0];
 const STARSHIELD_WING_COL: RgbTuple = [0.16, 0.72, 1.0];
@@ -53,7 +56,7 @@ const LANDING_GOLD_COL: RgbTuple = [1.0, 0.84, 0.38];
 const REENTRY_PLASMA_COL: RgbTuple = [1.0, 0.56, 0.14];
 const REENTRY_CRIMSON_COL: RgbTuple = [1.0, 0.22, 0.08];
 
-function pushAlignedGroundQuad(
+export function pushAlignedGroundQuad(
   ctx: RendererContext,
   cx: number,
   y: number,
@@ -91,6 +94,30 @@ function pushAlignedGroundQuad(
     paramY,
     paramZ
   );
+}
+
+function forEachVisibleEnemyContact(
+  ctx: RendererContext,
+  sim: RenderSimulationLike | null | undefined,
+  emitBlip: (ex: number, ez: number, isBuilding: boolean) => void
+): void {
+  const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+  const visSim = sim as unknown as VisibilitySimLike | null | undefined;
+  const units = sim?.units || [];
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i] as RenderEntityData | undefined;
+    if (!u || !isLiveEntity(u) || ctx._isFriendlyTeam(sim, numVal(u.team, 0))) continue;
+    if (isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, ctx.ignoreFog)) continue;
+    emitBlip(u.x ?? 0, u.z ?? 0, false);
+  }
+  const buildings = sim?.buildings || [];
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i] as RenderEntityData | undefined;
+    if (!b || !isLiveEntity(b) || ctx._isFriendlyTeam(sim, numVal(b.team, 0))) continue;
+    if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, ctx.ignoreFog))
+      continue;
+    emitBlip(b.x ?? 0, b.z ?? 0, true);
+  }
 }
 
 const FACTION_FX_GLASSBONE = {
@@ -132,183 +159,20 @@ export const fxPrimitivesMethods = {
     }
   },
 
-  _pushFxVert(
-    this: RendererContext,
-    x: number,
-    y: number,
-    z: number,
-    u: number,
-    v: number,
-    r: number,
-    g: number,
-    b: number,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth = 0,
-    paramY = 1,
-    paramZ = 0
-  ): number {
-    const o = this._fxVertCount * VERTEX_STRIDE_FLOATS;
-    const arr = this._fxVerts;
-    arr[o] = x;
-    arr[o + 1] = y;
-    arr[o + 2] = z;
-    arr[o + 3] = skipDepth;
-    arr[o + 4] = paramY;
-    arr[o + 5] = paramZ;
-    arr[o + 6] = u;
-    arr[o + 7] = v;
-    arr[o + 8] = r;
-    arr[o + 9] = g;
-    arr[o + 10] = b;
-    arr[o + 11] = emissive;
-    arr[o + 12] = alpha;
-    arr[o + 13] = mode;
+  _pushFxVert(this: RendererContext, ...args: FxVertexArgs): number {
+    writeFxVertex(this._fxVerts, this._fxVertCount * VERTEX_STRIDE_FLOATS, ...args);
     return this._fxVertCount++;
   },
 
-  _pushFxQuadRaw(
-    this: RendererContext,
-    x0: number,
-    y0: number,
-    z0: number,
-    x1: number,
-    y1: number,
-    z1: number,
-    x2: number,
-    y2: number,
-    z2: number,
-    x3: number,
-    y3: number,
-    z3: number,
-    r: number,
-    g: number,
-    b: number,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth = 0,
-    paramY = 1,
-    paramZ = 0
-  ): void {
+  _pushFxQuadRaw(this: RendererContext, ...args: Parameters<FxQuadRawFn>): void {
     this._ensureFxCapacity(4, 6);
-    const vBase = this._fxVertCount;
-    let o = vBase * VERTEX_STRIDE_FLOATS;
-    const arr = this._fxVerts;
-
-    arr[o] = x0;
-    arr[o + 1] = y0;
-    arr[o + 2] = z0;
-    arr[o + 3] = skipDepth;
-    arr[o + 4] = paramY;
-    arr[o + 5] = paramZ;
-    arr[o + 6] = 0;
-    arr[o + 7] = 0;
-    arr[o + 8] = r;
-    arr[o + 9] = g;
-    arr[o + 10] = b;
-    arr[o + 11] = emissive;
-    arr[o + 12] = alpha;
-    arr[o + 13] = mode;
-
-    o += VERTEX_STRIDE_FLOATS;
-    arr[o] = x1;
-    arr[o + 1] = y1;
-    arr[o + 2] = z1;
-    arr[o + 3] = skipDepth;
-    arr[o + 4] = paramY;
-    arr[o + 5] = paramZ;
-    arr[o + 6] = 1;
-    arr[o + 7] = 0;
-    arr[o + 8] = r;
-    arr[o + 9] = g;
-    arr[o + 10] = b;
-    arr[o + 11] = emissive;
-    arr[o + 12] = alpha;
-    arr[o + 13] = mode;
-
-    o += VERTEX_STRIDE_FLOATS;
-    arr[o] = x2;
-    arr[o + 1] = y2;
-    arr[o + 2] = z2;
-    arr[o + 3] = skipDepth;
-    arr[o + 4] = paramY;
-    arr[o + 5] = paramZ;
-    arr[o + 6] = 1;
-    arr[o + 7] = 1;
-    arr[o + 8] = r;
-    arr[o + 9] = g;
-    arr[o + 10] = b;
-    arr[o + 11] = emissive;
-    arr[o + 12] = alpha;
-    arr[o + 13] = mode;
-
-    o += VERTEX_STRIDE_FLOATS;
-    arr[o] = x3;
-    arr[o + 1] = y3;
-    arr[o + 2] = z3;
-    arr[o + 3] = skipDepth;
-    arr[o + 4] = paramY;
-    arr[o + 5] = paramZ;
-    arr[o + 6] = 0;
-    arr[o + 7] = 1;
-    arr[o + 8] = r;
-    arr[o + 9] = g;
-    arr[o + 10] = b;
-    arr[o + 11] = emissive;
-    arr[o + 12] = alpha;
-    arr[o + 13] = mode;
-
-    this._fxVertCount = vBase + 4;
-    const idx = this._fxIndices;
-    let ii = this._fxIndexCount;
-    idx[ii++] = vBase;
-    idx[ii++] = vBase + 1;
-    idx[ii++] = vBase + 2;
-    idx[ii++] = vBase;
-    idx[ii++] = vBase + 2;
-    idx[ii++] = vBase + 3;
-    this._fxIndexCount = ii;
+    writeFxQuadToArrays(this._fxVerts, this._fxIndices, this._fxVertCount, this._fxIndexCount, ...args);
+    this._fxVertCount += 4;
+    this._fxIndexCount += 6;
   },
 
-  _pushFxQuad(
-    this: RendererContext,
-    p0: readonly [number, number, number] | number[],
-    p1: readonly [number, number, number] | number[],
-    p2: readonly [number, number, number] | number[],
-    p3: readonly [number, number, number] | number[],
-    col: RgbTuple,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth = 0,
-    paramY = 1,
-    paramZ = 0
-  ): void {
-    this._pushFxQuadRaw(
-      p0[0],
-      p0[1],
-      p0[2],
-      p1[0],
-      p1[1],
-      p1[2],
-      p2[0],
-      p2[1],
-      p2[2],
-      p3[0],
-      p3[1],
-      p3[2],
-      col[0],
-      col[1],
-      col[2],
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
+  _pushFxQuad(this: RendererContext, ...args: Parameters<FxQuadFn>): void {
+    emitFxQuadPoints((...rawArgs) => this._pushFxQuadRaw(...rawArgs), ...args);
   },
 
   _pushRadarDisc(
@@ -389,23 +253,7 @@ export const fxPrimitivesMethods = {
       pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, alertRed, 1.8, glow * 0.85, 3.0, 1);
     };
 
-    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
-    const visSim = sim as unknown as VisibilitySimLike | null | undefined;
-    const units = sim?.units || [];
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i] as RenderEntityData | undefined;
-      if (!u || u.dead || (u.hp ?? 0) <= 0 || this._isFriendlyTeam(sim, numVal(u.team, 0))) continue;
-      if (isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, this.ignoreFog)) continue;
-      emitBlip(u.x ?? 0, u.z ?? 0, false);
-    }
-    const buildings = sim?.buildings || [];
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i] as RenderEntityData | undefined;
-      if (!b || b.dead || (b.hp ?? 0) <= 0 || this._isFriendlyTeam(sim, numVal(b.team, 0))) continue;
-      if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, this.ignoreFog))
-        continue;
-      emitBlip(b.x ?? 0, b.z ?? 0, true);
-    }
+    forEachVisibleEnemyContact(this, sim, emitBlip);
   },
 
   _pushGroundLine(
@@ -450,24 +298,9 @@ export const fxPrimitivesMethods = {
     );
   },
 
-  _pushTaperedBeam(
-    this: RendererContext,
-    ax: number,
-    ay: number,
-    az: number,
-    bx: number,
-    by: number,
-    bz: number,
-    widthA: number,
-    widthB: number,
-    camera: CameraLike,
-    col: RgbTuple,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth = 0,
-    phaseSeed = 0
-  ): void {
+  _pushTaperedBeam(this: RendererContext, ...args: Parameters<TaperedBeamFn>): void {
+    const [ax, ay, az, bx, by, bz, widthA, widthB, camera, col, emissive, alpha, mode, skipDepth = 0, phaseSeed = 0] =
+      args;
     const dx = bx - ax;
     const dy = by - ay;
     const dz = bz - az;
@@ -567,23 +400,7 @@ export const fxPrimitivesMethods = {
       pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, alertRed, 1.8, glow * 0.78, 3.0, 1);
     };
 
-    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
-    const visSim = sim as unknown as VisibilitySimLike | null | undefined;
-    const units = sim?.units || [];
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i] as RenderEntityData | undefined;
-      if (!u || u.dead || (u.hp ?? 0) <= 0 || this._isFriendlyTeam(sim, numVal(u.team, 0))) continue;
-      if (isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, this.ignoreFog)) continue;
-      emitBlip(u.x ?? 0, u.z ?? 0, false);
-    }
-    const buildings = sim?.buildings || [];
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i] as RenderEntityData | undefined;
-      if (!b || b.dead || (b.hp ?? 0) <= 0 || this._isFriendlyTeam(sim, numVal(b.team, 0))) continue;
-      if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, this.ignoreFog))
-        continue;
-      emitBlip(b.x ?? 0, b.z ?? 0, true);
-    }
+    forEachVisibleEnemyContact(this, sim, emitBlip);
   },
 
   _pushOrbitalSatSwath(
@@ -728,16 +545,7 @@ export const fxPrimitivesMethods = {
     const glintCol = STARSHIELD_GLINT_COL;
     const wingCol = STARSHIELD_WING_COL;
     const laserCol = STARSHIELD_LASER_COL;
-    const nodes = getStarshieldPositions({
-      x: sat.x,
-      z: sat.z,
-      progress: prog,
-      startX: sat.startX,
-      startZ: sat.startZ,
-      endX: sat.endX,
-      endZ: sat.endZ,
-      satCount: sat.satCount,
-    });
+    const nodes = getStarshieldPositions({ ...sat, progress: prog });
     let prevX = 0;
     let prevY = 0;
     let prevZ = 0;
@@ -1398,30 +1206,16 @@ export const fxPrimitivesMethods = {
     mode: number,
     skipDepth = 0
   ): void {
-    // Extract camera right & up vectors from view matrix rows
-    const v = camera.view;
-    const rx = v[0],
-      ry = v[4],
-      rz = v[8];
-    const ux = v[1],
-      uy = v[5],
-      uz = v[9];
-    this._pushFxQuadRaw(
-      cx - rx * halfW - ux * halfH,
-      cy - ry * halfW - uy * halfH,
-      cz - rz * halfW - uz * halfH,
-      cx + rx * halfW - ux * halfH,
-      cy + ry * halfW - uy * halfH,
-      cz + rz * halfW - uz * halfH,
-      cx + rx * halfW + ux * halfH,
-      cy + ry * halfW + uy * halfH,
-      cz + rz * halfW + uz * halfH,
-      cx - rx * halfW + ux * halfH,
-      cy - ry * halfW + uy * halfH,
-      cz - rz * halfW + uz * halfH,
-      col[0],
-      col[1],
-      col[2],
+    emitFxBillboard(
+      (x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, c, em, al, mo, sd, py, pz) =>
+        this._pushFxQuadRaw(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, c[0], c[1], c[2], em, al, mo, sd, py, pz),
+      cx,
+      cy,
+      cz,
+      halfW,
+      halfH,
+      camera,
+      col,
       emissive,
       alpha,
       mode,
@@ -1483,7 +1277,7 @@ export const fxPrimitivesMethods = {
 
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i] as RenderEntityData | undefined;
-      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0)) continue;
+      if (!b || !isLiveEntity(b)) continue;
       const buildProg = optNum(b.buildProgress) ?? (b.built === false ? 0.5 : 1.0);
       if (buildProg >= 1.0) continue;
 
@@ -1663,30 +1457,7 @@ export const fxPrimitivesMethods = {
       const mem = getRememberedSalvageNode(sim, sn, relayTeam, this.ignoreFog);
       const focus = siteMarkingFocus(uiState, 'salvage_relay', sn.id);
       emitSiteMarking(
-        (x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, emissive, alpha, mode, skipDepth, paramY, paramZ) =>
-          this._pushFxQuadRaw(
-            x0,
-            y0,
-            z0,
-            x1,
-            y1,
-            z1,
-            x2,
-            y2,
-            z2,
-            x3,
-            y3,
-            z3,
-            r,
-            g,
-            b,
-            emissive,
-            alpha,
-            mode,
-            skipDepth,
-            paramY,
-            paramZ
-          ),
+        (...args) => this._pushFxQuadRaw(...args),
         sn.x,
         y,
         sn.z,
@@ -1815,10 +1586,7 @@ export const fxPrimitivesMethods = {
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.width, this.height);
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.CULL_FACE);
-    gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    beginFxOverlayBlend(gl);
 
     gl.useProgram(prog);
     const uboOk = Boolean(prog._hasCommonLightingUbo && this._syncCommonLightingUbo?.(camera, time));

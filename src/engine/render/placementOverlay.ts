@@ -13,6 +13,8 @@ import {
   type VisibilitySimLike,
   type VisibilityUnitLike,
 } from '../../game/visibilityHelpers.js';
+import { pushAlignedGroundQuad } from './fxPrimitives.js';
+import { isLiveEntity, numVal, optNum, strVal } from './subRendererCommon.js';
 import {
   getUnitVisualScale,
   type CullBounds,
@@ -23,18 +25,6 @@ import {
   type RendererContext,
   type RgbTuple,
 } from './programsAndBuffers.js';
-
-function numVal(v: unknown, fallback = 0): number {
-  return typeof v === 'number' ? v : fallback;
-}
-
-function optNum(v: unknown): number | undefined {
-  return typeof v === 'number' ? v : undefined;
-}
-
-function strVal(v: unknown, fallback = ''): string {
-  return typeof v === 'string' ? v : fallback;
-}
 
 const BRACKET_CORNERS: ReadonlyArray<readonly [number, number]> = [
   [-1, -1],
@@ -257,7 +247,7 @@ export const placementOverlayMethods = {
     // 1. Selection brackets (ref_hud_vfx.png corner bracket style) & Rally lines
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i] as RenderEntityData | undefined;
-      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0)) continue;
+      if (!b || !isLiveEntity(b)) continue;
       const isSelected = Boolean(b.selected || (selectedSet && b.id !== undefined && selectedSet.has(b.id)));
       // No per-building ground quad: the model plinth, the sun shadow and the height-field contact AO in
       // terrainCel.frag already ground every building, and the old radial quad showed about 3% at the footprint edge.
@@ -378,77 +368,21 @@ export const placementOverlayMethods = {
 
       // Crisp dark-ink oval drop shadow & hover ring beneath flying gunships, maglev, or heavy ground units
       if (isFlying) {
-        const sw = rad * 1.05;
-        const sd = rad * 0.82;
         const sy = groundY + 0.05;
-        const ink = PALETTE.ink;
-        this._pushFxQuadRaw(
-          ux - sw,
-          sy,
-          uz - sd,
-          ux + sw,
-          sy,
-          uz - sd,
-          ux + sw,
-          sy,
-          uz + sd,
-          ux - sw,
-          sy,
-          uz + sd,
-          ink[0],
-          ink[1],
-          ink[2],
-          0.0,
-          0.46,
-          5.0,
-          0
-        );
+        pushAlignedGroundQuad(this, ux, sy, uz, rad * 1.05, rad * 0.82, PALETTE.ink, 0.0, 0.46, 5.0, 0);
         const hr = rad * 1.12;
-        const vm = PALETTE.vitrix.voltaicMid;
-        this._pushFxQuadRaw(
-          ux - hr,
-          sy + 0.02,
-          uz - hr,
-          ux + hr,
-          sy + 0.02,
-          uz - hr,
-          ux + hr,
-          sy + 0.02,
-          uz + hr,
-          ux - hr,
-          sy + 0.02,
-          uz + hr,
-          vm[0],
-          vm[1],
-          vm[2],
-          0.9,
-          0.32,
-          3.0,
-          0
-        );
+        pushAlignedGroundQuad(this, ux, sy + 0.02, uz, hr, hr, PALETTE.vitrix.voltaicMid, 0.9, 0.32, 3.0, 0);
       } else {
         if (rawRad >= 0.72) {
-          const sw = rad * 1.04;
-          const sd = rad * 0.86;
-          const sy = groundY + 0.03;
-          const ink = PALETTE.ink;
           const isMaglev = Boolean(u.maglev || unitDef?.maglev);
-          this._pushFxQuadRaw(
-            ux - sw,
-            sy,
-            uz - sd,
-            ux + sw,
-            sy,
-            uz - sd,
-            ux + sw,
-            sy,
-            uz + sd,
-            ux - sw,
-            sy,
-            uz + sd,
-            ink[0],
-            ink[1],
-            ink[2],
+          pushAlignedGroundQuad(
+            this,
+            ux,
+            groundY + 0.03,
+            uz,
+            rad * 1.04,
+            rad * 0.86,
+            PALETTE.ink,
             0.0,
             isMaglev ? 0.34 : 0.28,
             5.0,

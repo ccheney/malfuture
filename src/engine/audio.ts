@@ -21,6 +21,7 @@ import {
   playExpansionSynthFallback,
 } from './expansionAudio.js';
 import { WAVE2_SFX_MANIFEST, WAVE2_FACTION_AUDIO_PROFILES, playWave2SynthFallback } from './wave2Audio.js';
+import { createProceduralNoiseBuffer, getWindowAudioContextCtor } from './synthAudio.js';
 
 export interface SfxManifestEntry {
   urls: readonly string[];
@@ -1150,12 +1151,7 @@ export class AudioEngine {
   }
 
   unlock(): boolean {
-    if (typeof window === 'undefined') return false;
-    const win = window as unknown as {
-      AudioContext?: typeof AudioContext;
-      webkitAudioContext?: typeof AudioContext;
-    };
-    const AudioCtx = win.AudioContext || win.webkitAudioContext;
+    const AudioCtx = getWindowAudioContextCtor();
     if (!AudioCtx) return false;
 
     if (!this.ctx) {
@@ -2191,31 +2187,7 @@ export class AudioEngine {
   }
 
   private _createNoiseBuffer(seconds: number, mode: 'white' | 'pink' | 'brown' = 'white'): AudioBuffer {
-    const ctx = this.ctx!;
-    const sampleRate = ctx.sampleRate;
-    const length = Math.max(1, Math.floor(sampleRate * seconds));
-    const buffer = ctx.createBuffer(1, length, sampleRate);
-    const data = buffer.getChannelData(0);
-    let b0 = 0;
-    let b1 = 0;
-    let b2 = 0;
-    let brown = 0;
-    for (let i = 0; i < length; i++) {
-      const w = Math.random() * 2 - 1;
-      if (mode === 'white') {
-        data[i] = w;
-      } else if (mode === 'pink') {
-        b0 = 0.997 * b0 + w * 0.099;
-        b1 = 0.985 * b1 + w * 0.145;
-        b2 = 0.945 * b2 + w * 0.195;
-        data[i] = clamp((b0 + b1 + b2 + w * 0.16) * 0.5, -1, 1);
-      } else {
-        // Deep Brownian rumble & earthy mineral gravel texture
-        brown = clamp(brown * 0.965 + w * 0.085, -1, 1);
-        data[i] = clamp(brown * 2.2 + w * 0.05, -1, 1);
-      }
-    }
-    return buffer;
+    return createProceduralNoiseBuffer(this.ctx!, seconds, mode);
   }
 
   setListener(x: number, z: number, height = 42, yaw = 0): void {
@@ -2437,6 +2409,80 @@ export class AudioEngine {
     }
   }
 
+  private _applySynthEnvelope(gain: GainNode, t0: number, duration: number, gainPeak: number, attack: number): void {
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(Math.max(0.001, gainPeak), t0 + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+  }
+
+  private _connectOptionalSynthFilter(
+    ctx: AudioContext,
+    source: AudioNode,
+    gain: GainNode,
+    t0: number,
+    duration: number,
+    opts: RouteGainOpts,
+    defaultQ: number,
+    cleanup: AudioNode[]
+  ): void {
+    if (opts.filterFreq) {
+      const filt = ctx.createBiquadFilter();
+      filt.type = opts.filterType || 'lowpass';
+      filt.frequency.setValueAtTime(Math.max(60, opts.filterFreq), t0);
+      if (opts.filterEnd) {
+        filt.frequency.exponentialRampToValueAtTime(Math.max(60, opts.filterEnd), t0 + duration);
+      }
+      filt.Q.value = opts.q || defaultQ;
+      source.connect(filt);
+      filt.connect(gain);
+      cleanup.push(filt);
+    } else {
+      source.connect(gain);
+    }
+  }
+
+  private _finalizeSynthVoice(
+    gain: GainNode,
+    gainPeak: number,
+    opts: RouteGainOpts,
+    primary: AudioScheduledSourceNode,
+    stopTargets: ReadonlyArray<AudioScheduledSourceNode>,
+    cleanup: AudioNode[]
+  ): void {
+    this._routeGain(gain, opts, cleanup);
+    if ('onended' in primary) {
+      primary.onended = () => {
+        for (let i = 0; i < cleanup.length; i++) {
+          try {
+            cleanup[i].disconnect();
+          } catch {}
+        }
+      };
+    }
+    if (this._currentSynthStopFns) {
+      this._currentSynthStopFns.push(() => {
+        const tNow = this.ctx?.currentTime ?? 0;
+        const fadeSec = 0.015;
+        try {
+          gain.gain.cancelScheduledValues?.(tNow);
+          gain.gain.setValueAtTime?.(Math.max(0.0001, gain.gain.value ?? gainPeak), tNow);
+          gain.gain.linearRampToValueAtTime?.(0.0001, tNow + fadeSec);
+        } catch {}
+        try {
+          for (let i = 0; i < stopTargets.length; i++) {
+            stopTargets[i].stop?.(tNow + fadeSec + 0.005);
+          }
+        } catch {
+          for (let i = 0; i < stopTargets.length; i++) {
+            try {
+              stopTargets[i].stop?.();
+            } catch {}
+          }
+        }
+      });
+    }
+  }
+
   private _playTone(
     type: OscillatorType,
     freqStart: number,
@@ -2461,56 +2507,13 @@ export class AudioEngine {
     }
 
     const attack = opts.attack ?? Math.min(0.008, duration * 0.25);
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.linearRampToValueAtTime(Math.max(0.001, gainPeak), t0 + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    this._applySynthEnvelope(gain, t0, duration, gainPeak, attack);
 
     const cleanup: AudioNode[] = [osc];
-    if (opts.filterFreq) {
-      const filt = ctx.createBiquadFilter();
-      filt.type = opts.filterType || 'lowpass';
-      filt.frequency.setValueAtTime(Math.max(60, opts.filterFreq), t0);
-      if (opts.filterEnd) {
-        filt.frequency.exponentialRampToValueAtTime(Math.max(60, opts.filterEnd), t0 + duration);
-      }
-      filt.Q.value = opts.q || 1.0;
-      osc.connect(filt);
-      filt.connect(gain);
-      cleanup.push(filt);
-    } else {
-      osc.connect(gain);
-    }
-
-    this._routeGain(gain, opts, cleanup);
-    if ('onended' in osc) {
-      osc.onended = () => {
-        for (let i = 0; i < cleanup.length; i++) {
-          try {
-            cleanup[i].disconnect();
-          } catch {}
-        }
-      };
-    }
+    this._connectOptionalSynthFilter(ctx, osc, gain, t0, duration, opts, 1.0, cleanup);
+    this._finalizeSynthVoice(gain, gainPeak, opts, osc, [osc], cleanup);
     osc.start(t0);
     osc.stop(t0 + duration + 0.02);
-    if (this._currentSynthStopFns) {
-      this._currentSynthStopFns.push(() => {
-        const tNow = this.ctx?.currentTime ?? 0;
-        const fadeSec = 0.015;
-        try {
-          gain.gain.cancelScheduledValues?.(tNow);
-          gain.gain.setValueAtTime?.(Math.max(0.0001, gain.gain.value ?? gainPeak), tNow);
-          gain.gain.linearRampToValueAtTime?.(0.0001, tNow + fadeSec);
-        } catch {}
-        try {
-          osc.stop?.(tNow + fadeSec + 0.005);
-        } catch {
-          try {
-            osc.stop?.();
-          } catch {}
-        }
-      });
-    }
   }
 
   private _playFM(
@@ -2543,63 +2546,18 @@ export class AudioEngine {
     modGain.gain.exponentialRampToValueAtTime(0.5, t0 + duration * 0.85);
 
     const attack = opts.attack ?? Math.min(0.006, duration * 0.2);
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.linearRampToValueAtTime(Math.max(0.001, gainPeak), t0 + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    this._applySynthEnvelope(gain, t0, duration, gainPeak, attack);
 
     mod.connect(modGain);
     modGain.connect(carrier.frequency);
 
     const cleanup: AudioNode[] = [carrier, mod, modGain];
-    if (opts.filterFreq) {
-      const filt = ctx.createBiquadFilter();
-      filt.type = opts.filterType || 'lowpass';
-      filt.frequency.setValueAtTime(Math.max(60, opts.filterFreq), t0);
-      if (opts.filterEnd) {
-        filt.frequency.exponentialRampToValueAtTime(Math.max(60, opts.filterEnd), t0 + duration);
-      }
-      filt.Q.value = opts.q || 0.9;
-      carrier.connect(filt);
-      filt.connect(gain);
-      cleanup.push(filt);
-    } else {
-      carrier.connect(gain);
-    }
-
-    this._routeGain(gain, opts, cleanup);
-    if ('onended' in carrier) {
-      carrier.onended = () => {
-        for (let i = 0; i < cleanup.length; i++) {
-          try {
-            cleanup[i].disconnect();
-          } catch {}
-        }
-      };
-    }
+    this._connectOptionalSynthFilter(ctx, carrier, gain, t0, duration, opts, 0.9, cleanup);
+    this._finalizeSynthVoice(gain, gainPeak, opts, carrier, [mod, carrier], cleanup);
     mod.start(t0);
     carrier.start(t0);
     mod.stop(t0 + duration + 0.02);
     carrier.stop(t0 + duration + 0.02);
-    if (this._currentSynthStopFns) {
-      this._currentSynthStopFns.push(() => {
-        const tNow = this.ctx?.currentTime ?? 0;
-        const fadeSec = 0.015;
-        try {
-          gain.gain.cancelScheduledValues?.(tNow);
-          gain.gain.setValueAtTime?.(Math.max(0.0001, gain.gain.value ?? gainPeak), tNow);
-          gain.gain.linearRampToValueAtTime?.(0.0001, tNow + fadeSec);
-        } catch {}
-        try {
-          mod.stop?.(tNow + fadeSec + 0.005);
-          carrier.stop?.(tNow + fadeSec + 0.005);
-        } catch {
-          try {
-            mod.stop?.();
-            carrier.stop?.();
-          } catch {}
-        }
-      });
-    }
   }
 
   private _playFilteredNoise(
@@ -2632,42 +2590,13 @@ export class AudioEngine {
 
     const gain = ctx.createGain();
     const attack = opts.attack ?? Math.min(0.009, duration * 0.25);
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.linearRampToValueAtTime(Math.max(0.001, gainPeak), t0 + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    this._applySynthEnvelope(gain, t0, duration, gainPeak, attack);
 
     const cleanup: AudioNode[] = [src, filter];
     src.connect(filter);
     filter.connect(gain);
-    this._routeGain(gain, opts, cleanup);
-    if ('onended' in src) {
-      src.onended = () => {
-        for (let i = 0; i < cleanup.length; i++) {
-          try {
-            cleanup[i].disconnect();
-          } catch {}
-        }
-      };
-    }
+    this._finalizeSynthVoice(gain, gainPeak, opts, src, [src], cleanup);
     src.start(t0, Math.random() * 0.7, duration + 0.03);
-    if (this._currentSynthStopFns) {
-      this._currentSynthStopFns.push(() => {
-        const tNow = this.ctx?.currentTime ?? 0;
-        const fadeSec = 0.015;
-        try {
-          gain.gain.cancelScheduledValues?.(tNow);
-          gain.gain.setValueAtTime?.(Math.max(0.0001, gain.gain.value ?? gainPeak), tNow);
-          gain.gain.linearRampToValueAtTime?.(0.0001, tNow + fadeSec);
-        } catch {}
-        try {
-          src.stop?.(tNow + fadeSec + 0.005);
-        } catch {
-          try {
-            src.stop?.();
-          } catch {}
-        }
-      });
-    }
   }
 
   /* ==========================================================================
@@ -2971,33 +2900,7 @@ export class AudioEngine {
       hp.connect(shelf);
 
       // Dual-carrier harmonic ring-mod (130 Hz + 260 Hz sine)
-      const dryGain = ctx.createGain();
-      dryGain.gain.value = 1 - cfg.wet;
-
-      const ringMod = ctx.createGain();
-      ringMod.gain.value = 0;
-
-      for (const c of cfg.carriers ?? []) {
-        const osc = ctx.createOscillator();
-        const amp = ctx.createGain();
-        osc.type = c.type;
-        osc.frequency.setValueAtTime(c.freq, t0);
-        amp.gain.value = c.amp;
-        osc.connect(amp);
-        amp.connect(ringMod.gain);
-        oscs.push(osc);
-        cleanupNodes.push(amp);
-      }
-
-      const wetGain = ctx.createGain();
-      wetGain.gain.value = cfg.wet * 1.45;
-
-      const modSum = ctx.createGain();
-      shelf.connect(dryGain);
-      shelf.connect(ringMod);
-      ringMod.connect(wetGain);
-      dryGain.connect(modSum);
-      wetGain.connect(modSum);
+      const modSum = this._buildMultiCarrierRingMod(ctx, shelf, cfg, t0, oscs, cleanupNodes);
 
       // Glassy metallic short-delay comb (4.1 ms, feedback 0.36)
       const combDelay = ctx.createDelay(0.05);
@@ -3030,38 +2933,12 @@ export class AudioEngine {
       }
       if (out) outGain.connect(out);
 
-      cleanupNodes.push(hp, shelf, dryGain, ringMod, wetGain, modSum, combDelay, combFb, combWet, outGain);
+      cleanupNodes.push(hp, shelf, combDelay, combFb, combWet, outGain);
     } else {
       // LEVEL 3: Chitin Deep Biomechanical Hive Vocoder (Heavy Alien Chorus)
       // Pitch 0.84x + heavy dual-carrier ring-mod (38 Hz + 94 Hz, ~68% wet)
       // + dual resonant bio-formants (460 Hz & 1.45 kHz) + stereo detuned chorus echoes (16 ms & 24 ms)
-      const dryGain = ctx.createGain();
-      dryGain.gain.value = 1 - cfg.wet;
-
-      const ringMod = ctx.createGain();
-      ringMod.gain.value = 0;
-
-      for (const c of cfg.carriers ?? []) {
-        const osc = ctx.createOscillator();
-        const amp = ctx.createGain();
-        osc.type = c.type;
-        osc.frequency.setValueAtTime(c.freq, t0);
-        amp.gain.value = c.amp;
-        osc.connect(amp);
-        amp.connect(ringMod.gain);
-        oscs.push(osc);
-        cleanupNodes.push(amp);
-      }
-
-      const wetGain = ctx.createGain();
-      wetGain.gain.value = cfg.wet * 1.45;
-
-      const modSum = ctx.createGain();
-      src.connect(dryGain);
-      src.connect(ringMod);
-      ringMod.connect(wetGain);
-      dryGain.connect(modSum);
-      wetGain.connect(modSum);
+      const modSum = this._buildMultiCarrierRingMod(ctx, src, cfg, t0, oscs, cleanupNodes);
 
       // Dual resonant bio-formants (460 Hz & 1.45 kHz)
       const formants = cfg.formants ?? [];
@@ -3124,7 +3001,7 @@ export class AudioEngine {
       }
 
       if (out) outGain.connect(out);
-      cleanupNodes.push(dryGain, ringMod, wetGain, modSum, f1, f2, outGain);
+      cleanupNodes.push(f1, f2, outGain);
     }
 
     for (const osc of oscs) {
@@ -3769,6 +3646,45 @@ export class AudioEngine {
    * Economy, Construction, Units & Commander Progression Audio
    * ========================================================================*/
 
+  private _buildMultiCarrierRingMod(
+    ctx: AudioContext,
+    input: AudioNode,
+    cfg: VocoderProfile,
+    t0: number,
+    oscs: OscillatorNode[],
+    cleanupNodes: AudioNode[]
+  ): GainNode {
+    const dryGain = ctx.createGain();
+    dryGain.gain.value = 1 - cfg.wet;
+
+    const ringMod = ctx.createGain();
+    ringMod.gain.value = 0;
+
+    for (const c of cfg.carriers ?? []) {
+      const osc = ctx.createOscillator();
+      const amp = ctx.createGain();
+      osc.type = c.type;
+      osc.frequency.setValueAtTime(c.freq, t0);
+      amp.gain.value = c.amp;
+      osc.connect(amp);
+      amp.connect(ringMod.gain);
+      oscs.push(osc);
+      cleanupNodes.push(amp);
+    }
+
+    const wetGain = ctx.createGain();
+    wetGain.gain.value = cfg.wet * 1.45;
+
+    const modSum = ctx.createGain();
+    input.connect(dryGain);
+    input.connect(ringMod);
+    ringMod.connect(wetGain);
+    dryGain.connect(modSum);
+    wetGain.connect(modSum);
+    cleanupNodes.push(dryGain, ringMod, wetGain, modSum);
+    return modSum;
+  }
+
   private _parseFactionSpatialArgs(
     a?: number | string,
     b?: number,
@@ -3778,6 +3694,19 @@ export class AudioEngine {
       return { x: a, z: b, faction: normalizeFaction(c, this.localFaction) };
     }
     return { faction: normalizeFaction(a, this.localFaction), x: b, z: typeof c === 'number' ? c : undefined };
+  }
+
+  private _prepareBuildCue(
+    cueKey: string,
+    durationSec: number,
+    faction: string,
+    sp: SpatialParams,
+    res: 'played' | 'blocked' | 'missing'
+  ): boolean {
+    if (res === 'blocked') return false;
+    if (res === 'missing' && !this._reserveSynthVoice(cueKey, durationSec, true, sp.gain)) return false;
+    this._playFactionAccent('build', faction, sp);
+    return res === 'missing';
   }
 
   playBuildStart(a?: number | string, b?: number, c?: string | number): void {
@@ -3791,10 +3720,7 @@ export class AudioEngine {
       faction,
       ignoreGlobalCap: true,
     });
-    if (res === 'blocked') return;
-    if (res === 'missing' && !this._reserveSynthVoice('build_start', 0.12, true, sp.gain)) return;
-    this._playFactionAccent('build', faction, sp);
-    if (res !== 'missing') return;
+    if (!this._prepareBuildCue('build_start', 0.12, faction, sp, res)) return;
     const pm = this._factionPitch(faction);
     const g = sp.gain;
     this._playTone('sine', 115 * pm, 46 * pm, 0.09, 0.18 * g, 0, {
@@ -3830,10 +3756,7 @@ export class AudioEngine {
       faction,
       ignoreGlobalCap: true,
     });
-    if (res === 'blocked') return;
-    if (res === 'missing' && !this._reserveSynthVoice('build_complete', 0.48, true, sp.gain)) return;
-    this._playFactionAccent('build', faction, sp);
-    if (res !== 'missing') return;
+    if (!this._prepareBuildCue('build_complete', 0.48, faction, sp, res)) return;
     const pm = this._factionPitch(faction);
     const g = sp.gain;
     this._playTone('sine', 96 * pm, 36 * pm, 0.18, 0.22 * g, 0, {

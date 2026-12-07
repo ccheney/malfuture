@@ -42,6 +42,9 @@ import {
   createRendererPrograms,
   programsAndBuffersMethods,
   type RendererProgramMap,
+  type RendererSharedCrystalFields,
+  type RendererSharedIconFields,
+  type RendererSharedMatrixFields,
   type CursorLightState,
   type ModelLibraryLike,
   type RenderMapLike,
@@ -75,7 +78,7 @@ import { placementOverlayMethods } from './render/placementOverlay.js';
 import { blastParticleMethods } from './render/blastParticles.js';
 import { particlePoolMethods } from './render/particlePool.js';
 import { fxPrimitivesMethods } from './render/fxPrimitives.js';
-import { fxDronesAndTrafficMethods } from './render/fxDronesAndTraffic.js';
+import { fxDronesAndTrafficMethods, getEffectiveTrafficScale } from './render/fxDronesAndTraffic.js';
 import { fxPassMethods } from './render/fxPass.js';
 import { postProcessMethods } from './render/postProcess.js';
 import { iconBakerMethods } from './render/iconBaker.js';
@@ -167,7 +170,8 @@ type ComicRendererMixins = typeof programsAndBuffersMethods &
 const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
 const MAX_POINT_LIGHTS = 24;
 
-export interface ComicRenderer extends ComicRendererMixins {}
+export interface ComicRenderer
+  extends ComicRendererMixins, RendererSharedCrystalFields, RendererSharedMatrixFields, RendererSharedIconFields {}
 
 interface MutableGpuHandleHolder {
   vao?: WebGLVertexArrayObject | null;
@@ -247,21 +251,8 @@ export class ComicRenderer {
   inkColor: Float32Array;
   fogExploredTint: Float32Array;
   hazeColor: Float32Array;
-  _modelMat: Float32Array;
   _partMat: Float32Array;
   _invPivotMat: Float32Array;
-  _localPartMat: Float32Array;
-  _worldPartMat: Float32Array;
-  _tmpMatA: Float32Array;
-  _tmpMatB: Float32Array;
-  _tmpMatC: Float32Array;
-  _normalMat: Float32Array;
-  _lightView: Float32Array;
-  _lightProj: Float32Array;
-  _lightViewProj: Float32Array;
-  _lightEye: Float32Array;
-  _lightTarget: Float32Array;
-  _lightUp: Float32Array;
   _pointLightPosRad: Float32Array;
   _pointLightColor: Float32Array;
   _pointLightCount: number;
@@ -284,21 +275,21 @@ export class ComicRenderer {
   procTex: ProceduralTexturesLike;
   mapSize: number;
   mapWorldSize: number;
-  rootTex: WebGLTexture | null;
-  fogTex: WebGLTexture | null;
-  biomeTex: WebGLTexture | null;
-  roadTex: WebGLTexture | null;
-  influenceTex: WebGLTexture | null;
+  rootTex!: WebGLTexture | null;
+  fogTex!: WebGLTexture | null;
+  biomeTex!: WebGLTexture | null;
+  roadTex!: WebGLTexture | null;
+  influenceTex!: WebGLTexture | null;
   cityGlowSize: number;
   cityGlowTex: WebGLTexture | null;
   _cityGlowPixels: Uint8Array;
   snowTrackSize: number;
   snowTrackTex: WebGLTexture | null;
   _lastSnowTrackVersion: number;
-  bakedLightTex: WebGLTexture | null;
-  decalMapTex: WebGLTexture | null;
-  decalAtlasTex: WebGLTexture | null;
-  heightFieldTex: WebGLTexture | null;
+  bakedLightTex!: WebGLTexture | null;
+  decalMapTex!: WebGLTexture | null;
+  decalAtlasTex!: WebGLTexture | null;
+  heightFieldTex!: WebGLTexture | null;
   groundLayers: GroundLayersState | null;
   _envUniforms: EnvUniforms;
   expansionRenderer: ExpansionRenderer | null;
@@ -319,17 +310,6 @@ export class ComicRenderer {
   shadowFbo: WebGLFramebuffer | null = null;
   gbuffer: GBufferTargets | null;
   bloom: PingPongTargets | null;
-  rtgi: PingPongTargets | null = null;
-  crystalInstData: Float32Array;
-  crystalInstCount: number;
-  _viridianMesh: ModelPartLike | UploadedMeshLike | null;
-  _voltaicMesh: ModelPartLike | UploadedMeshLike | null;
-  viridianInstCount: number;
-  voltaicInstCount: number;
-  _crystalInstVbo: WebGLBuffer | null;
-  _voltaicInstData: Float32Array;
-  _voltaicInstVbo: WebGLBuffer | null;
-  _crystalVaos: Map<ModelPartLike | UploadedMeshLike, WebGLVertexArrayObject>;
   map: RenderMapLike | null;
   terrainMesh: UploadedMeshLike | null;
   _terrainVerts: Float32Array | null;
@@ -339,14 +319,14 @@ export class ComicRenderer {
   _ambientBatches: AmbientBatches;
   _debrisBatches: DebrisBatches;
   modelLibrary: ModelLibraryLike | null;
-  _lastFogVersion: number;
-  _lastRootVersion: number;
-  _lastCrystalVersion: number;
-  _lastPropsVersion: number;
-  _lastTerrainVersion: number;
-  _lastCraterTexVersion: number;
+  _lastFogVersion!: number;
+  _lastRootVersion!: number;
+  _lastCrystalVersion!: number;
+  _lastPropsVersion!: number;
+  _lastTerrainVersion!: number;
+  _lastCraterTexVersion!: number;
   _lastInfluenceSim: unknown;
-  _lastCraterHeatRefresh: number;
+  _lastCraterHeatRefresh!: number;
   _lastFogRef: unknown;
   _lastRootRef: unknown;
   _lastCrystalRef: unknown;
@@ -367,16 +347,7 @@ export class ComicRenderer {
   _particleRng: number;
   _seenFxIds: Set<string | number>;
   _lastRenderTime: number | null;
-  _ruinSmokeAccum: number;
   _constructSparkAccum: number;
-  _iconCache: Record<string, Record<string, string>>;
-  _iconFbo: WebGLFramebuffer | null;
-  _iconColorTex: WebGLTexture | null;
-  _iconDepthRb: WebGLRenderbuffer | null;
-  _iconProgram: ProgramLike | null;
-  _iconCanvas: HTMLCanvasElement | null;
-  _iconPixels: Uint8Array | null;
-  _stats: RenderStats;
   _onContextLost: (e: Event) => void;
   _onContextRestored: () => void;
 
@@ -521,14 +492,8 @@ export class ComicRenderer {
     this.procTex = createProceduralTextures(gl);
     this.mapSize = MAP_SIZE;
     this.mapWorldSize = WORLD_SIZE;
-    this.rootTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
-    this.fogTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
-    this.biomeTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
-    this.roadTex = createMapDataTexture(gl, MAP_SIZE * 2, MAP_SIZE * 2, gl.LINEAR_MIPMAP_LINEAR, {
-      magFilter: gl.LINEAR,
-      anisotropy: 8,
-    });
-    this.influenceTex = createMapDataTexture(gl, MAP_SIZE, MAP_SIZE, gl.LINEAR);
+    this.rtgi = null;
+    createMapDataTexturesFor(this, MAP_SIZE);
     this.cityGlowSize = 128;
     this.cityGlowTex = createMapDataTexture(gl, this.cityGlowSize, this.cityGlowSize, gl.LINEAR);
     this._cityGlowPixels = new Uint8Array(this.cityGlowSize * this.cityGlowSize * 4);
@@ -537,47 +502,10 @@ export class ComicRenderer {
     }
     this._uploadMapTex(this.cityGlowTex, this._cityGlowPixels, this.cityGlowSize, this.cityGlowSize);
     this.snowTrackSize = 256;
-    this.snowTrackTex = createTexture2D(
-      gl,
-      this.snowTrackSize,
-      this.snowTrackSize,
-      gl.R8,
-      gl.RED,
-      gl.UNSIGNED_BYTE,
-      new Uint8Array(this.snowTrackSize * this.snowTrackSize),
-      {
-        minFilter: gl.LINEAR,
-        magFilter: gl.LINEAR,
-        wrapS: gl.CLAMP_TO_EDGE,
-        wrapT: gl.CLAMP_TO_EDGE,
-      }
-    );
+    this.snowTrackTex = createSnowTrackTextureFor(this);
     this._lastSnowTrackVersion = -1;
     this.groundLayers = createGroundLayersState(GROUND_LAYER_SIZE, DECAL_ATLAS_SIZE);
-    this.bakedLightTex = createMapDataTexture(gl, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE, gl.LINEAR);
-    this._uploadMapTex(this.bakedLightTex, this.groundLayers.lightPixels, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE);
-    this.decalMapTex = createMapDataTexture(gl, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE, gl.NEAREST);
-    this._uploadMapTex(this.decalMapTex, this.groundLayers.decalPixels, GROUND_LAYER_SIZE, GROUND_LAYER_SIZE);
-    this.decalAtlasTex = createMapDataTexture(gl, DECAL_ATLAS_SIZE, DECAL_ATLAS_SIZE, gl.LINEAR_MIPMAP_LINEAR, {
-      magFilter: gl.LINEAR,
-      maxLevel: DECAL_ATLAS_MAX_MIP_LEVEL,
-      anisotropy: 8,
-    });
-    this._uploadMapTex(this.decalAtlasTex, this.groundLayers.decalAtlasPixels, DECAL_ATLAS_SIZE, DECAL_ATLAS_SIZE);
-    refreshMapTextureMipmaps(gl, this.decalAtlasTex, 8);
-    this.heightFieldTex =
-      gl.RG8 !== undefined
-        ? createTexture2D(
-            gl,
-            GROUND_LAYER_SIZE,
-            GROUND_LAYER_SIZE,
-            gl.RG8,
-            gl.RG,
-            gl.UNSIGNED_BYTE,
-            this.groundLayers.heightFieldPixels,
-            { minFilter: gl.LINEAR, magFilter: gl.LINEAR, wrapS: gl.CLAMP_TO_EDGE, wrapT: gl.CLAMP_TO_EDGE }
-          )
-        : null;
+    initGroundLayerTexturesFor(this);
     this._envUniforms = {
       snow: 0,
       wetness: 0,
@@ -627,15 +555,8 @@ export class ComicRenderer {
     this._voltaicMesh = null;
     this.viridianInstCount = 0;
     this.voltaicInstCount = 0;
-    this._crystalInstVbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this._crystalInstVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, this.crystalInstData.byteLength, gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
     this._voltaicInstData = new Float32Array(MAX_CRYSTAL_INSTANCES * 8);
-    this._voltaicInstVbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this._voltaicInstVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, this._voltaicInstData.byteLength, gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    initCrystalInstVbosFor(this);
     this._crystalVaos = new Map();
 
     // Map & model library
@@ -648,19 +569,7 @@ export class ComicRenderer {
     this._ambientBatches = { hoverCar: null, groundCar: null, civilian: null };
     this._debrisBatches = { rubbleMound: null, unitWreck: null };
     this.modelLibrary = null;
-    this._lastFogVersion = -1;
-    this._lastRootVersion = -1;
-    this._lastCrystalVersion = -1;
-    this._lastPropsVersion = -1;
-    this._lastTerrainVersion = -1;
-    this._lastCraterTexVersion = -1;
-    this._lastSnowTrackVersion = -1;
-    this._lastInfluenceSim = null;
-    this._lastCraterHeatRefresh = -10;
-    this._shadowDirty = true;
-    this._lastFogRef = null;
-    this._lastRootRef = null;
-    this._lastCrystalRef = null;
+    resetSyncStateFor(this, true);
     this._ambientCullBounds = { minX: 0, maxX: this.mapWorldSize, minZ: 0, maxZ: this.mapWorldSize };
     this._shadowCullBounds = { minX: 0, maxX: this.mapWorldSize, minZ: 0, maxZ: this.mapWorldSize };
     this._boundIsBuildingExplored = this._isBuildingExplored.bind(this);
@@ -1072,94 +981,20 @@ export class ComicRenderer {
     // Recreate procedural, map, and FX GPU objects
     this.procTex = createProceduralTextures(gl);
     const size = this.mapSize || MAP_SIZE;
-    this.rootTex = createMapDataTexture(gl, size, size, gl.LINEAR);
-    this.fogTex = createMapDataTexture(gl, size, size, gl.LINEAR);
-    this.biomeTex = createMapDataTexture(gl, size, size, gl.LINEAR);
-    this.roadTex = createMapDataTexture(gl, size * 2, size * 2, gl.LINEAR_MIPMAP_LINEAR, {
-      magFilter: gl.LINEAR,
-      anisotropy: 8,
-    });
-    this.influenceTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+    createMapDataTexturesFor(this, size);
     this.cityGlowTex = createMapDataTexture(gl, this.cityGlowSize, this.cityGlowSize, gl.LINEAR);
     this._uploadMapTex(this.cityGlowTex, this._cityGlowPixels, this.cityGlowSize, this.cityGlowSize);
     if (!this.groundLayers) {
       this.groundLayers = createGroundLayersState(GROUND_LAYER_SIZE, DECAL_ATLAS_SIZE);
     }
-    this.bakedLightTex = createMapDataTexture(gl, this.groundLayers.size, this.groundLayers.size, gl.LINEAR);
-    this._uploadMapTex(
-      this.bakedLightTex,
-      this.groundLayers.lightPixels,
-      this.groundLayers.size,
-      this.groundLayers.size
-    );
-    this.decalMapTex = createMapDataTexture(gl, this.groundLayers.size, this.groundLayers.size, gl.NEAREST);
-    this._uploadMapTex(this.decalMapTex, this.groundLayers.decalPixels, this.groundLayers.size, this.groundLayers.size);
-    this.decalAtlasTex = createMapDataTexture(
-      gl,
-      this.groundLayers.atlasSize,
-      this.groundLayers.atlasSize,
-      gl.LINEAR_MIPMAP_LINEAR,
-      { magFilter: gl.LINEAR, maxLevel: DECAL_ATLAS_MAX_MIP_LEVEL, anisotropy: 8 }
-    );
-    this._uploadMapTex(
-      this.decalAtlasTex,
-      this.groundLayers.decalAtlasPixels,
-      this.groundLayers.atlasSize,
-      this.groundLayers.atlasSize
-    );
-    refreshMapTextureMipmaps(gl, this.decalAtlasTex, 8);
-    this.heightFieldTex =
-      gl.RG8 !== undefined
-        ? createTexture2D(
-            gl,
-            this.groundLayers.size,
-            this.groundLayers.size,
-            gl.RG8,
-            gl.RG,
-            gl.UNSIGNED_BYTE,
-            this.groundLayers.heightFieldPixels,
-            { minFilter: gl.LINEAR, magFilter: gl.LINEAR, wrapS: gl.CLAMP_TO_EDGE, wrapT: gl.CLAMP_TO_EDGE }
-          )
-        : null;
+    initGroundLayerTexturesFor(this);
     this._uploadMapTex(this.fogTex, this._fogPixels, size, size);
-    this.snowTrackTex = createTexture2D(
-      gl,
-      this.snowTrackSize,
-      this.snowTrackSize,
-      gl.R8,
-      gl.RED,
-      gl.UNSIGNED_BYTE,
-      new Uint8Array(this.snowTrackSize * this.snowTrackSize),
-      {
-        minFilter: gl.LINEAR,
-        magFilter: gl.LINEAR,
-        wrapS: gl.CLAMP_TO_EDGE,
-        wrapT: gl.CLAMP_TO_EDGE,
-      }
-    );
-    this._lastFogVersion = -1;
-    this._lastRootVersion = -1;
-    this._lastCrystalVersion = -1;
-    this._lastPropsVersion = -1;
-    this._lastTerrainVersion = -1;
-    this._lastCraterTexVersion = -1;
-    this._lastSnowTrackVersion = -1;
-    this._lastInfluenceSim = null;
-    this._shadowDirty = true;
-    this._lastFogRef = null;
-    this._lastRootRef = null;
-    this._lastCrystalRef = null;
+    this.snowTrackTex = createSnowTrackTextureFor(this);
+    resetSyncStateFor(this, false);
 
     this.quad = createFullscreenQuad(gl);
     this.fxBatch = createDynamicBuffer(gl, 65536, 196608);
-    this._crystalInstVbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this._crystalInstVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, this.crystalInstData.byteLength, gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    this._voltaicInstVbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this._voltaicInstVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, this._voltaicInstData.byteLength, gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    initCrystalInstVbosFor(this);
 
     this._initShadowMap();
     this._initRenderTargets(this.width, this.height);
@@ -1240,14 +1075,7 @@ export class ComicRenderer {
       gl.deleteTexture(this.biomeTex);
       if (this.roadTex) gl.deleteTexture(this.roadTex);
       gl.deleteTexture(this.influenceTex);
-      this.rootTex = createMapDataTexture(gl, size, size, gl.LINEAR);
-      this.fogTex = createMapDataTexture(gl, size, size, gl.LINEAR);
-      this.biomeTex = createMapDataTexture(gl, size, size, gl.LINEAR);
-      this.roadTex = createMapDataTexture(gl, size * 2, size * 2, gl.LINEAR_MIPMAP_LINEAR, {
-        magFilter: gl.LINEAR,
-        anisotropy: 8,
-      });
-      this.influenceTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+      createMapDataTexturesFor(this, size);
       this._rootPixels = new Uint8Array(size * size * 4);
       this._fogPixels = new Uint8Array(size * size * 4);
       this._biomePixels = new Uint8Array(size * size * 4);
@@ -1303,19 +1131,7 @@ export class ComicRenderer {
       }
     }
 
-    this._lastFogVersion = -1;
-    this._lastRootVersion = -1;
-    this._lastCrystalVersion = -1;
-    this._lastPropsVersion = -1;
-    this._lastTerrainVersion = -1;
-    this._lastCraterTexVersion = -1;
-    this._lastSnowTrackVersion = -1;
-    this._lastInfluenceSim = null;
-    this._lastCraterHeatRefresh = -10;
-    this._shadowDirty = true;
-    this._lastFogRef = null;
-    this._lastRootRef = null;
-    this._lastCrystalRef = null;
+    resetSyncStateFor(this, true);
     this._terrainVerts = null;
     this._particles.length = 0;
     this._particleCursor = 0;
@@ -1720,6 +1536,87 @@ export class ComicRenderer {
   }
 }
 
+function createMapDataTexturesFor(r: ComicRenderer, size: number): void {
+  const gl = r.gl;
+  r.rootTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+  r.fogTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+  r.biomeTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+  r.roadTex = createMapDataTexture(gl, size * 2, size * 2, gl.LINEAR_MIPMAP_LINEAR, {
+    magFilter: gl.LINEAR,
+    anisotropy: 8,
+  });
+  r.influenceTex = createMapDataTexture(gl, size, size, gl.LINEAR);
+}
+
+function createSnowTrackTextureFor(r: ComicRenderer): WebGLTexture | null {
+  const gl = r.gl;
+  return createTexture2D(
+    gl,
+    r.snowTrackSize,
+    r.snowTrackSize,
+    gl.R8,
+    gl.RED,
+    gl.UNSIGNED_BYTE,
+    new Uint8Array(r.snowTrackSize * r.snowTrackSize),
+    { minFilter: gl.LINEAR, magFilter: gl.LINEAR, wrapS: gl.CLAMP_TO_EDGE, wrapT: gl.CLAMP_TO_EDGE }
+  );
+}
+
+function initGroundLayerTexturesFor(r: ComicRenderer): void {
+  const gl = r.gl;
+  const layers = r.groundLayers;
+  if (!layers) return;
+  r.bakedLightTex = createMapDataTexture(gl, layers.size, layers.size, gl.LINEAR);
+  r._uploadMapTex(r.bakedLightTex, layers.lightPixels, layers.size, layers.size);
+  r.decalMapTex = createMapDataTexture(gl, layers.size, layers.size, gl.NEAREST);
+  r._uploadMapTex(r.decalMapTex, layers.decalPixels, layers.size, layers.size);
+  r.decalAtlasTex = createMapDataTexture(gl, layers.atlasSize, layers.atlasSize, gl.LINEAR_MIPMAP_LINEAR, {
+    magFilter: gl.LINEAR,
+    maxLevel: DECAL_ATLAS_MAX_MIP_LEVEL,
+    anisotropy: 8,
+  });
+  r._uploadMapTex(r.decalAtlasTex, layers.decalAtlasPixels, layers.atlasSize, layers.atlasSize);
+  refreshMapTextureMipmaps(gl, r.decalAtlasTex, 8);
+  r.heightFieldTex =
+    gl.RG8 !== undefined
+      ? createTexture2D(gl, layers.size, layers.size, gl.RG8, gl.RG, gl.UNSIGNED_BYTE, layers.heightFieldPixels, {
+          minFilter: gl.LINEAR,
+          magFilter: gl.LINEAR,
+          wrapS: gl.CLAMP_TO_EDGE,
+          wrapT: gl.CLAMP_TO_EDGE,
+        })
+      : null;
+}
+
+function initCrystalInstVbosFor(r: ComicRenderer): void {
+  const gl = r.gl;
+  const allocVbo = (byteLength: number): WebGLBuffer | null => {
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, byteLength, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return vbo;
+  };
+  r._crystalInstVbo = allocVbo(r.crystalInstData.byteLength);
+  r._voltaicInstVbo = allocVbo(r._voltaicInstData.byteLength);
+}
+
+function resetSyncStateFor(r: ComicRenderer, resetCraterHeat: boolean): void {
+  r._lastFogVersion = -1;
+  r._lastRootVersion = -1;
+  r._lastCrystalVersion = -1;
+  r._lastPropsVersion = -1;
+  r._lastTerrainVersion = -1;
+  r._lastCraterTexVersion = -1;
+  r._lastSnowTrackVersion = -1;
+  r._lastInfluenceSim = null;
+  if (resetCraterHeat) r._lastCraterHeatRefresh = -10;
+  r._shadowDirty = true;
+  r._lastFogRef = null;
+  r._lastRootRef = null;
+  r._lastCrystalRef = null;
+}
+
 Object.assign(
   ComicRenderer.prototype,
   programsAndBuffersMethods,
@@ -1771,23 +1668,13 @@ function getTrafficScaledSim(
   return _ambientScaledSim;
 }
 
-function getEffectiveAmbientTrafficScale(relief: PerfReliefOptions | undefined): number {
-  if (relief?.ambientTrafficScale != null && Number.isFinite(relief.ambientTrafficScale)) {
-    return clamp(relief.ambientTrafficScale, 0, 1);
-  }
-  if (relief?.trimAmbientFx) {
-    return (relief.level ?? 0) >= 2 ? 0.2 : 0.5;
-  }
-  return 1.0;
-}
-
 const origUpdateAmbientBatches = ComicRenderer.prototype._updateAmbientBatches;
 ComicRenderer.prototype._updateAmbientBatches = function (
   this: ComicRenderer,
   sim: RenderSimulationLike | null | undefined,
   camera: CameraLike
 ): void {
-  const scale = getEffectiveAmbientTrafficScale(this.perfRelief);
+  const scale = getEffectiveTrafficScale(this.perfRelief);
   return origUpdateAmbientBatches.call(this, getTrafficScaledSim(sim, scale), camera);
 };
 

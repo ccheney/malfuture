@@ -6,71 +6,40 @@
  * `globalThis.crypto.subtle` with zero npm dependencies.
  */
 
-export type PqcKemAlgorithm = 'ML-KEM-512' | 'ML-KEM-768' | 'ML-KEM-1024';
-export type PqcHybridKemAlgorithm = 'X25519-ML-KEM-768' | 'X25519-ML-KEM-1024';
-export type PqcEnvelopeAlgorithm = PqcKemAlgorithm | PqcHybridKemAlgorithm;
-export type PqcDsaAlgorithm = 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87';
-export type PqcAeadAlgorithm = 'AES-256-GCM';
+import {
+  MAX_SIGNED_RESPONSE_SKEW_MS,
+  buildCanonicalBundleSigningPayload,
+  buildSignedResponseMessageText,
+  isSignedResponseMetadataValid,
+} from './pqcShared.js';
+import type {
+  PqcAeadAlgorithm,
+  PqcDsaAlgorithm,
+  PqcEnvelopeAlgorithm,
+  PqcHostAuth,
+  PqcHybridKemAlgorithm,
+  PqcKemAlgorithm,
+  PqcPublicKeyBundle,
+  PqcRequestEnvelope,
+  PqcResponseEnvelope,
+  PqcResponseSignature,
+  PqcUnsupportedCapabilities,
+} from './pqcShared.js';
 
-export interface PqcPublicKeyBundle {
-  v: 1;
-  supported: true;
-  ephemeral: boolean;
-  keyId: string;
-  kem: { alg: PqcKemAlgorithm; publicKey: string };
-  hybridKem: { alg: PqcHybridKemAlgorithm; mlKemPublicKey: string; x25519PublicKey: string } | null;
-  dsa: { alg: PqcDsaAlgorithm; publicKey: string };
-  supportedAlgorithms: {
-    kem: PqcKemAlgorithm[];
-    hybridKem: PqcHybridKemAlgorithm[];
-    dsa: PqcDsaAlgorithm[];
-    aead: PqcAeadAlgorithm[];
-  };
-  signature: string;
-}
-
-export interface PqcUnsupportedCapabilities {
-  supported: false;
-  reason?: string;
-}
-
-export interface PqcRequestEnvelope {
-  v: 1;
-  alg: PqcEnvelopeAlgorithm;
-  keyId: string;
-  kemCiphertext: string;
-  x25519PublicKey?: string;
-  salt: string;
-  iv: string;
-  ciphertext: string;
-  tag: string;
-}
-
-export interface PqcResponseEnvelope {
-  v: 1;
-  alg: PqcEnvelopeAlgorithm;
-  keyId: string;
-  iv: string;
-  ciphertext: string;
-  tag: string;
-  sigAlg: PqcDsaAlgorithm;
-  signature: string;
-}
-
-export interface PqcResponseSignature {
-  v: 1;
-  keyId: string;
-  alg: PqcDsaAlgorithm;
-  timestamp: number;
-  signature: string;
-}
-
-export interface PqcHostAuth {
-  alg: PqcDsaAlgorithm;
-  timestamp: number;
-  nonce: string;
-  signature: string;
-}
+export { MAX_SIGNED_RESPONSE_SKEW_MS };
+export type {
+  PqcAeadAlgorithm,
+  PqcDsaAlgorithm,
+  PqcEnvelopeAlgorithm,
+  PqcHostAuth,
+  PqcHybridKemAlgorithm,
+  PqcKemAlgorithm,
+  PqcPublicKeyBundle,
+  PqcRequestEnvelope,
+  PqcResponseEnvelope,
+  PqcResponseSignature,
+  PqcUnsupportedCapabilities,
+};
 
 export interface PqcRuntimeCapabilities {
   supported: boolean;
@@ -242,35 +211,17 @@ export function detectWebCryptoPqcSupport(): Promise<PqcRuntimeCapabilities> {
   return cachedCapabilitiesPromise;
 }
 
-function buildCanonicalBundleSigningPayload(bundleWithoutSig: Omit<PqcPublicKeyBundle, 'signature'>): string {
-  const ordered = {
-    v: bundleWithoutSig.v,
-    supported: bundleWithoutSig.supported,
-    ephemeral: bundleWithoutSig.ephemeral,
-    keyId: bundleWithoutSig.keyId,
-    kem: {
-      alg: bundleWithoutSig.kem.alg,
-      publicKey: bundleWithoutSig.kem.publicKey,
-    },
-    hybridKem: bundleWithoutSig.hybridKem
-      ? {
-          alg: bundleWithoutSig.hybridKem.alg,
-          mlKemPublicKey: bundleWithoutSig.hybridKem.mlKemPublicKey,
-          x25519PublicKey: bundleWithoutSig.hybridKem.x25519PublicKey,
-        }
-      : null,
-    dsa: {
-      alg: bundleWithoutSig.dsa.alg,
-      publicKey: bundleWithoutSig.dsa.publicKey,
-    },
-    supportedAlgorithms: {
-      kem: [...bundleWithoutSig.supportedAlgorithms.kem],
-      hybridKem: [...bundleWithoutSig.supportedAlgorithms.hybridKem],
-      dsa: [...bundleWithoutSig.supportedAlgorithms.dsa],
-      aead: [...bundleWithoutSig.supportedAlgorithms.aead],
-    },
-  };
-  return `malfuture-pqc-v1:bundle:${JSON.stringify(ordered)}`;
+async function verifyDsaSignature(
+  dsa: { alg: PqcDsaAlgorithm; publicKey: string },
+  messageText: string,
+  signatureB64: string
+): Promise<boolean> {
+  const subtle = getSubtle();
+  const dsaDer = base64UrlToBytes(dsa.publicKey);
+  const pubKey = await subtle.importKey('spki', dsaDer, { name: dsa.alg }, false, ['verify']);
+  const msgBytes = encodeUtf8(messageText);
+  const sigBytes = base64UrlToBytes(signatureB64);
+  return await subtle.verify({ name: dsa.alg }, pubKey, sigBytes, msgBytes);
 }
 
 export async function verifyServerKeyBundle(bundle: PqcPublicKeyBundle): Promise<boolean> {
@@ -278,19 +229,12 @@ export async function verifyServerKeyBundle(bundle: PqcPublicKeyBundle): Promise
     if (!bundle || bundle.v !== 1 || !bundle.supported || !bundle.dsa?.publicKey || !bundle.signature) {
       return false;
     }
-    const subtle = getSubtle();
-    const dsaDer = base64UrlToBytes(bundle.dsa.publicKey);
-    const pubKey = await subtle.importKey('spki', dsaDer, { name: bundle.dsa.alg }, false, ['verify']);
     const { signature, ...rest } = bundle;
-    const msgBytes = encodeUtf8(buildCanonicalBundleSigningPayload(rest));
-    const sigBytes = base64UrlToBytes(signature);
-    return await subtle.verify({ name: bundle.dsa.alg }, pubKey, sigBytes, msgBytes);
+    return await verifyDsaSignature(bundle.dsa, buildCanonicalBundleSigningPayload(rest), signature);
   } catch {
     return false;
   }
 }
-
-export const MAX_SIGNED_RESPONSE_SKEW_MS = 120_000;
 
 export async function verifySignedResponsePayload(
   bundle: PqcPublicKeyBundle,
@@ -299,24 +243,14 @@ export async function verifySignedResponsePayload(
   nowMs = Date.now()
 ): Promise<boolean> {
   try {
-    if (
-      !sig ||
-      sig.v !== 1 ||
-      sig.keyId !== bundle.keyId ||
-      sig.alg !== bundle.dsa.alg ||
-      !Number.isFinite(sig.timestamp) ||
-      Math.abs(nowMs - sig.timestamp) > MAX_SIGNED_RESPONSE_SKEW_MS
-    ) {
+    if (!isSignedResponseMetadataValid(bundle, sig, nowMs)) {
       return false;
     }
-    const subtle = getSubtle();
-    const dsaDer = base64UrlToBytes(bundle.dsa.publicKey);
-    const pubKey = await subtle.importKey('spki', dsaDer, { name: bundle.dsa.alg }, false, ['verify']);
-    const msgBytes = encodeUtf8(
-      `malfuture-pqc-v1:signed-resp:${sig.keyId}:${sig.timestamp}:${JSON.stringify(payload)}`
+    return await verifyDsaSignature(
+      bundle.dsa,
+      buildSignedResponseMessageText(sig.keyId, sig.timestamp, payload),
+      sig.signature
     );
-    const sigBytes = base64UrlToBytes(sig.signature);
-    return await subtle.verify({ name: bundle.dsa.alg }, pubKey, sigBytes, msgBytes);
   } catch {
     return false;
   }

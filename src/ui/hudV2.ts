@@ -16,8 +16,10 @@ import type {
   WaveCompositionPreviewItem,
   WaveSurvivalSnapshot,
 } from '../game/types.js';
-import type { InspectorAction, InspectorBadge, InspectorExtras } from './expansionHud.js';
+import { buildInspectorExtras, type InspectorExtras } from './expansionHud.js';
 import { AlertStackModel, splitJumpSuffix, type AlertToastOptions } from './alertStack.js';
+import { extractEntityWorldPos, hasSiegeWaveIntelCore, isFriendlyTeamRelation } from '../net/modeTelemetry.js';
+import { CachedDomController } from './domUtils.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
@@ -231,15 +233,7 @@ const DEFENSE_RANGES: Record<string, number> = {
 };
 
 function _entityPos(obj: AnyRecord | number[] | null | undefined): { wx: number; wz: number } | null {
-  if (!obj) return null;
-  if (Array.isArray(obj) && obj.length >= 2) return { wx: obj[0], wz: obj[1] };
-  const rec = obj as AnyRecord;
-  if (rec.wx != null && rec.wz != null) return { wx: rec.wx, wz: rec.wz };
-  if (rec.x != null && rec.z != null) return { wx: rec.x, wz: rec.z };
-  if (rec.tx != null && rec.tz != null) {
-    return { wx: (rec.tx + 0.5) * TILE_SIZE, wz: (rec.tz + 0.5) * TILE_SIZE };
-  }
-  return null;
+  return extractEntityWorldPos(obj);
 }
 
 function _getFogArray(sim: AnyRecord | null | undefined, playerTeam: number): Uint8Array | number[] | null {
@@ -273,13 +267,7 @@ function _isFriendlyTeam(
   playerTeam: number,
   teamId: number | null | undefined
 ): boolean {
-  if (teamId === playerTeam) return true;
-  if (teamId == null || teamId < 0) return false;
-  if (typeof sim?.isEnemyTeam === 'function') return !sim.isEnemyTeam(playerTeam, teamId);
-  const pAll = sim?.teams?.[playerTeam]?.allianceTeam;
-  const oAll = sim?.teams?.[teamId]?.allianceTeam;
-  if (pAll !== undefined && oAll !== undefined) return pAll === oAll;
-  return false;
+  return isFriendlyTeamRelation(sim, playerTeam, teamId);
 }
 
 function _teamColorHex(sim: AnyRecord | null | undefined, team: number): string {
@@ -332,43 +320,7 @@ export function isReducedMotionPreferred(): boolean {
  * Radar, owns an Overwatch Spire tech landmark, has an active Starshield pass, or `ignoreFog` is set.
  */
 export function hasSiegeWaveIntel(sim: AnyRecord | null | undefined, playerTeam = 0, ignoreFog = false): boolean {
-  if (!sim) return false;
-  if (ignoreFog || playerTeam < 0) return true;
-  const teams = Array.isArray(sim.teams) ? sim.teams : [];
-  const isFriendlyDefender = (teamId: number): boolean => {
-    if (teamId < 0) return false;
-    const ts = teams[teamId];
-    if (ts && (ts.isWaveDirector || ts.defeated)) return false;
-    return _isFriendlyTeam(sim, playerTeam, teamId);
-  };
-
-  const buildings = Array.isArray(sim.buildings) ? sim.buildings : [];
-  for (let i = 0; i < buildings.length; i++) {
-    const b = buildings[i];
-    if (!b || b.dead || b.hp <= 0 || b.type !== 'radar') continue;
-    if ((b.buildProgress ?? 1.0) < 1.0 || b.poweredOff || b.packing || (b.empTimer || 0) > 1.5) continue;
-    const ts = teams[b.team];
-    if (ts?.lowPower) continue;
-    if (isFriendlyDefender(b.team)) return true;
-  }
-
-  const worldSys = sim.worldMechanics || sim.world || null;
-  const landmarks = Array.isArray(worldSys?.techLandmarks) ? worldSys.techLandmarks : [];
-  for (let i = 0; i < landmarks.length; i++) {
-    const lm = landmarks[i];
-    if (!lm || lm.type !== 'overwatch_spire' || (lm.owner ?? -1) < 0) continue;
-    if (isFriendlyDefender(lm.owner)) return true;
-  }
-
-  const sats = Array.isArray(sim.orbitalSats) ? sim.orbitalSats : [];
-  for (let t = 0; t < sats.length; t++) {
-    if (sats[t]?.active && isFriendlyDefender(t)) return true;
-  }
-  if (sim.orbitalSat?.active) {
-    const satTeam = sim.orbitalSat.team ?? playerTeam;
-    if (isFriendlyDefender(satTeam)) return true;
-  }
-  return false;
+  return hasSiegeWaveIntelCore(sim, playerTeam, ignoreFog);
 }
 
 /** Collects Breach Portals with resolved world coordinates for Siege Protocol. */
@@ -598,36 +550,29 @@ export function renderMinimapLensOverlay(
     }
 
     // Salvage Relays & Waystations (without array spread allocation)
-    const salvageNodes = sim.salvageNodes || [];
-    for (let ni = 0; ni < salvageNodes.length; ni++) {
-      const node = salvageNodes[ni];
-      const pos = _entityPos(node);
-      if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
-      const px = pos.wx * scaleX;
-      const py = pos.wz * scaleY;
-      const memSn = getRememberedSalvageNode(sim, node, playerTeam, effectiveIgnore, fog);
-      const owner = memSn.owner;
-      ctx.strokeStyle = owner === playerTeam ? '#9eff38' : '#f5b93b';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(px, py, 5.5 + 1.2 * Math.sin(timeSec * 3.5), 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    const waystations = sim.world?.waystations || sim.map?.waystations || [];
-    for (let wi = 0; wi < waystations.length; wi++) {
-      const node = waystations[wi];
-      const pos = _entityPos(node);
-      if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
-      const px = pos.wx * scaleX;
-      const py = pos.wz * scaleY;
-      const memWs = getRememberedWaystation(sim, node, playerTeam, effectiveIgnore, fog);
-      const owner = memWs.owner;
-      ctx.strokeStyle = owner === playerTeam ? '#9eff38' : '#f5b93b';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(px, py, 5.5 + 1.2 * Math.sin(timeSec * 3.5), 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    const drawPulseRingNodes = (nodes: AnyRecord[], getOwner: (node: AnyRecord) => number) => {
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        const pos = _entityPos(node);
+        if (!pos || !_isTileExplored(fog, pos.wx, pos.wz)) continue;
+        const px = pos.wx * scaleX;
+        const py = pos.wz * scaleY;
+        const owner = getOwner(node);
+        ctx.strokeStyle = owner === playerTeam ? '#9eff38' : '#f5b93b';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(px, py, 5.5 + 1.2 * Math.sin(timeSec * 3.5), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    };
+    drawPulseRingNodes(
+      sim.salvageNodes || [],
+      (node) => getRememberedSalvageNode(sim, node, playerTeam, effectiveIgnore, fog).owner
+    );
+    drawPulseRingNodes(
+      sim.world?.waystations || sim.map?.waystations || [],
+      (node) => getRememberedWaystation(sim, node, playerTeam, effectiveIgnore, fog).owner
+    );
 
     // Supply Caches & Guarded Vaults
     const cacheSys = sim.caches || sim.cacheVaults || sim.cacheVaultSystem || null;
@@ -1102,12 +1047,11 @@ export function renderMinimapLensOverlay(
   ctx.restore();
 }
 
-export class HudV2 {
+export class HudV2 extends CachedDomController {
   root: HTMLElement | null;
   cb: HudV2Callbacks;
   activeLens: Hud2Lens;
   private _diplomacyOpen: boolean;
-  private _domCache: Record<string, unknown>;
   private _vtxEvents: Array<{ t: number; amount: number }>;
   private _lastCredits: number | null;
   private _lastSimRef: AnyRecord | null;
@@ -1174,12 +1118,12 @@ export class HudV2 {
   toastStackEl: HTMLElement | null;
 
   constructor({ root = null, callbacks = {} }: { root?: HTMLElement | null; callbacks?: HudV2Callbacks } = {}) {
+    super();
     this.root = root || (typeof document !== 'undefined' ? document.getElementById('app') : null);
     this.cb = callbacks || {};
 
     this.activeLens = 'standard';
     this._diplomacyOpen = false;
-    this._domCache = Object.create(null);
 
     // VTX/min rolling income estimator (handles harvester burst deposits smoothly)
     this._vtxEvents = [];
@@ -1273,45 +1217,6 @@ export class HudV2 {
     ignoreFog = false
   ): void {
     return renderMinimapLensOverlay(ctx, sim, lens, W, H, timeSec, ignoreFog);
-  }
-
-  _setText(key: string, el: HTMLElement | null, val: string): void {
-    if (!el || this._domCache[key] === val) return;
-    this._domCache[key] = val;
-    el.textContent = val;
-  }
-
-  _setHidden(key: string, el: HTMLElement | null, val: boolean): void {
-    const b = Boolean(val);
-    if (!el || this._domCache[key] === b) return;
-    this._domCache[key] = b;
-    el.hidden = b;
-  }
-
-  _setClass(key: string, el: HTMLElement | null, val: string): void {
-    if (!el || this._domCache[key] === val) return;
-    this._domCache[key] = val;
-    el.className = val;
-  }
-
-  _setTitle(key: string, el: HTMLElement | null, val: string): void {
-    if (!el || this._domCache[key] === val) return;
-    this._domCache[key] = val;
-    el.title = val;
-  }
-
-  _setDisabled(key: string, el: HTMLButtonElement | null, val: boolean): void {
-    const b = Boolean(val);
-    if (!el || this._domCache[key] === b) return;
-    this._domCache[key] = b;
-    el.disabled = b;
-  }
-
-  _setAttr(key: string, el: HTMLElement | null, attr: string, val: string | boolean): void {
-    const s = String(val);
-    if (!el || this._domCache[key] === s) return;
-    this._domCache[key] = s;
-    el.setAttribute(attr, s);
   }
 
   _setStyleWidth(key: string, el: HTMLElement | null, val: string): void {
@@ -2674,216 +2579,205 @@ export class HudV2 {
     sim: (SimulationLike & AnyRecord) | null | undefined,
     uiState: AnyRecord = {}
   ): InspectorExtras {
-    const badges: InspectorBadge[] = [];
-    const actions: InspectorAction[] = [];
-    let hint: string | null = null;
+    return buildInspectorExtras(
+      sim,
+      uiState,
+      ({ sim, badges, actions, playerTeam, selectedUnits, selectedBuildings }) => {
+        let hint: string | null = null;
 
-    if (!sim) return { badges, actions, hint };
+        const strat = sim.strategy || sim.strategySystem || null;
+        const sleeperSys = sim.sleepers || sim.sleeperSystem || null;
 
-    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
-    const ids: number[] = Array.isArray(uiState.selectedIds) ? uiState.selectedIds : [];
-    const idSet = new Set(ids);
+        const playerFaction = sim.teams?.[playerTeam]?.faction || this._activeFaction || 'ironbloom';
+        const sleeperName = getDefName(BUILDINGS.sleeper, playerFaction);
+        const sleeperShort = getDefShort(BUILDINGS.sleeper, playerFaction).toUpperCase();
+        const wonderName = getDefName(BUILDINGS.wonder, playerFaction);
+        const wonderShort = getDefShort(BUILDINGS.wonder, playerFaction).toUpperCase();
 
-    const selectedUnits: AnyRecord[] = [];
-    const selectedBuildings: AnyRecord[] = [];
-    for (const u of sim.units || []) {
-      if (u && !u.dead && u.hp > 0 && idSet.has(u.id)) selectedUnits.push(u);
-    }
-    for (const b of sim.buildings || []) {
-      if (b && !b.dead && b.hp > 0 && idSet.has(b.id)) selectedBuildings.push(b);
-    }
-
-    const strat = sim.strategy || sim.strategySystem || null;
-    const sleeperSys = sim.sleepers || sim.sleeperSystem || null;
-
-    const playerFaction = sim.teams?.[playerTeam]?.faction || this._activeFaction || 'ironbloom';
-    const sleeperName = getDefName(BUILDINGS.sleeper, playerFaction);
-    const sleeperShort = getDefShort(BUILDINGS.sleeper, playerFaction).toUpperCase();
-    const wonderName = getDefName(BUILDINGS.wonder, playerFaction);
-    const wonderShort = getDefShort(BUILDINGS.wonder, playerFaction).toUpperCase();
-
-    // 1. SLEEPER: SPRING (owned sleeper building or ambush pod)
-    const selectedSleepers = selectedBuildings.filter(
-      (b) => b.team === playerTeam && (b.type === 'sleeper' || b.isSleeper)
-    );
-    if (selectedSleepers.length > 0) {
-      const sleeperIds = selectedSleepers.map((b) => b.id);
-      const primary = selectedSleepers[0];
-      const sState = sleeperSys?.getSleeperState?.(primary.id) || primary;
-      const stateName = String(
-        sState.state || (sState.sprung ? 'sprung' : sState.stealthed ? 'armed' : 'charging')
-      ).toUpperCase();
-      const battery = sState.battery != null ? ` ${Math.round(sState.battery)}%` : '';
-      badges.push({
-        id: 'sleeper-status',
-        label: `${sleeperShort}: ${stateName}${battery}`,
-        className: 'badge badge-sleeper',
-        tone: 'orchid',
-        title: `${sleeperName} stealth & battery state`,
-      });
-      if (stateName !== 'SPRUNG') {
-        actions.push({
-          id: 'sleeper-spring',
-          label: `${sleeperShort}: SPRING`,
-          keyHint: formatKeyCodeLabel(this._keybinds.springSleeper),
-          className: 'comic-btn cmd-btn hudv2-action hudv2-sleeper-spring',
-          tone: 'orchid',
-          title: `Manually detonate ${sleeperName} to release micro-drones & EMP pulse`,
-          disabled: false,
-          payload: { sleeperId: primary.id, sleeperIds },
-          onClick: () => this.cb.onSpringSleeper?.(primary.id, sleeperIds),
-        });
-        hint = `Armed stealth ambush: springs when an enemy comes close or on command.`;
-      }
-    }
-
-    // 2. COMPOUND LOCKDOWN (owned finished buildings)
-    const ownFinishedBuildings = selectedBuildings.filter(
-      (b) => b.team === playerTeam && b.type !== 'wall' && (b.buildProgress === undefined || b.buildProgress >= 1)
-    );
-    if (ownFinishedBuildings.length > 0) {
-      const primary = ownFinishedBuildings[0];
-      const buildingIds = ownFinishedBuildings.map((b) => b.id);
-      const lockTimer = Math.max(0, Number(primary.lockdownTimer ?? strat?.getLockdownTimer?.(primary.id) ?? 0));
-      const lockCd = Math.max(0, Number(primary.lockdownCooldown ?? strat?.getLockdownCooldown?.(primary.id) ?? 0));
-      const isLocked = Boolean(primary.lockedDown || lockTimer > 0.05);
-      if (isLocked) {
-        badges.push({
-          id: 'compound-lockdown-active',
-          label: `LOCKDOWN ${Math.ceil(lockTimer)}s`,
-          className: 'badge badge-lockdown',
-          tone: 'amber',
-          title: '+60% Armor Damage Reduction active (production paused)',
-        });
-      }
-      actions.push({
-        id: 'compound-lockdown',
-        label: isLocked ? 'LOCKDOWN ACTIVE' : 'COMPOUND LOCKDOWN',
-        keyHint: formatKeyCodeLabel(this._keybinds.compoundLockdown),
-        className: 'comic-btn cmd-btn hudv2-action hudv2-lockdown',
-        tone: 'amber',
-        title: 'Fortify structure (+60% armor DR for 12s, pauses training)',
-        disabled: isLocked || lockCd > 0.05,
-        payload: { buildingId: primary.id, buildingIds },
-        onClick: () => this.cb.onTriggerLockdown?.(primary.id, buildingIds),
-      });
-    }
-
-    // 3. ADVANCE WONDER (owned finished wonder)
-    const selectedWonder = ownFinishedBuildings.find((b) => b.type === 'wonder') || null;
-    if (selectedWonder) {
-      const stage = clamp(Number(selectedWonder.wonderStage ?? selectedWonder.stage ?? 1), 1, 3);
-      badges.push({
-        id: 'wonder-stage',
-        label: `${wonderShort} STAGE ${stage}/3`,
-        className: 'badge badge-wonder',
-        tone: 'cyan',
-        title:
-          stage >= 3
-            ? `${wonderName} Final Stage Online — Wonder Ascendance Active`
-            : `Advance ${wonderName} toward Stage 3 Ascendance Victory`,
-      });
-      if (stage < 3) {
-        const wonderId = selectedWonder.id;
-        // Each stage is bought here: show the price, and say what is missing when it can't be paid.
-        const cost = getWonderStageCost(sim as Parameters<typeof getWonderStageCost>[0], playerTeam);
-        const vtx = Math.round(cost.vtx);
-        const alloy = Math.round(cost.alloy);
-        const team = sim.teams?.[playerTeam];
-        const haveVtx = Math.floor(Number(team?.credits ?? 0));
-        const haveAlloy = Math.floor(Number(team?.alloy ?? 0));
-        const canAfford = haveVtx >= vtx && haveAlloy >= alloy;
-        const price = `$${vtx.toLocaleString('en-US')} + ${alloy.toLocaleString('en-US')} Alloy`;
-        const missing: string[] = [];
-        if (haveVtx < vtx) missing.push(`$${(vtx - haveVtx).toLocaleString('en-US')}`);
-        if (haveAlloy < alloy) missing.push(`${(alloy - haveAlloy).toLocaleString('en-US')} Alloy`);
-        actions.push({
-          id: 'advance-wonder',
-          label: `ADVANCE ${wonderShort}`,
-          keyHint: formatKeyCodeLabel(this._keybinds.advanceWonder),
-          className: 'comic-btn cmd-btn hudv2-action hudv2-wonder',
-          tone: 'cyan',
-          title: canAfford
-            ? `Spend ${price} to raise ${wonderName} from Stage ${stage} to Stage ${stage + 1}`
-            : `Stage ${stage + 1} costs ${price}: ${missing.join(' and ')} short`,
-          disabled: Boolean(selectedWonder.advancing) || !canAfford,
-          payload: { buildingId: wonderId, stage, vtxCost: vtx, alloyCost: alloy },
-          onClick: () => this.cb.onAdvanceWonder?.(wonderId),
-        });
-        hint = canAfford
-          ? `Stage ${stage} of 3. Stage ${stage + 1} costs ${price}. Stage 3 starts the victory countdown.`
-          : `Stage ${stage} of 3. Stage ${stage + 1} costs ${price} (${missing.join(' and ')} short). Stage 3 starts the victory countdown.`;
-      }
-    }
-
-    // 4. SABOTAGE (owned Sapper near enemy factory/tech/refinery/wonder)
-    const ownSapper = selectedUnits.find((u) => u.team === playerTeam && (u.type === 'engineer' || u.isEngineer));
-    if (ownSapper) {
-      const sx = Number(ownSapper.wx ?? ownSapper.x ?? 0);
-      const sz = Number(ownSapper.wz ?? ownSapper.z ?? 0);
-      let targetFactory: AnyRecord | null = null;
-      let bestDist = 18;
-      for (const b of sim.buildings || []) {
-        if (!b || b.dead || b.hp <= 0) continue;
-        if (_isFriendlyTeam(sim, playerTeam, b.team)) continue;
-        if (!SABOTAGE_TARGETS.has(b.type)) continue;
-        if (uiState.selectedSabotageTargetId && b.id === uiState.selectedSabotageTargetId) {
-          targetFactory = b;
-          break;
+        // 1. SLEEPER: SPRING (owned sleeper building or ambush pod)
+        const selectedSleepers = selectedBuildings.filter(
+          (b) => b.team === playerTeam && (b.type === 'sleeper' || b.isSleeper)
+        );
+        if (selectedSleepers.length > 0) {
+          const sleeperIds = selectedSleepers.map((b) => b.id);
+          const primary = selectedSleepers[0];
+          const sState = sleeperSys?.getSleeperState?.(primary.id) || primary;
+          const stateName = String(
+            sState.state || (sState.sprung ? 'sprung' : sState.stealthed ? 'armed' : 'charging')
+          ).toUpperCase();
+          const battery = sState.battery != null ? ` ${Math.round(sState.battery)}%` : '';
+          badges.push({
+            id: 'sleeper-status',
+            label: `${sleeperShort}: ${stateName}${battery}`,
+            className: 'badge badge-sleeper',
+            tone: 'orchid',
+            title: `${sleeperName} stealth & battery state`,
+          });
+          if (stateName !== 'SPRUNG') {
+            actions.push({
+              id: 'sleeper-spring',
+              label: `${sleeperShort}: SPRING`,
+              keyHint: formatKeyCodeLabel(this._keybinds.springSleeper),
+              className: 'comic-btn cmd-btn hudv2-action hudv2-sleeper-spring',
+              tone: 'orchid',
+              title: `Manually detonate ${sleeperName} to release micro-drones & EMP pulse`,
+              disabled: false,
+              payload: { sleeperId: primary.id, sleeperIds },
+              onClick: () => this.cb.onSpringSleeper?.(primary.id, sleeperIds),
+            });
+            hint = `Armed stealth ambush: springs when an enemy comes close or on command.`;
+          }
         }
-        const bx = Number(b.wx ?? b.x ?? 0);
-        const bz = Number(b.wz ?? b.z ?? 0);
-        const d = Math.hypot(bx - sx, bz - sz);
-        if (d <= bestDist) {
-          bestDist = d;
-          targetFactory = b;
+
+        // 2. COMPOUND LOCKDOWN (owned finished buildings)
+        const ownFinishedBuildings = selectedBuildings.filter(
+          (b) => b.team === playerTeam && b.type !== 'wall' && (b.buildProgress === undefined || b.buildProgress >= 1)
+        );
+        if (ownFinishedBuildings.length > 0) {
+          const primary = ownFinishedBuildings[0];
+          const buildingIds = ownFinishedBuildings.map((b) => b.id);
+          const lockTimer = Math.max(0, Number(primary.lockdownTimer ?? strat?.getLockdownTimer?.(primary.id) ?? 0));
+          const lockCd = Math.max(0, Number(primary.lockdownCooldown ?? strat?.getLockdownCooldown?.(primary.id) ?? 0));
+          const isLocked = Boolean(primary.lockedDown || lockTimer > 0.05);
+          if (isLocked) {
+            badges.push({
+              id: 'compound-lockdown-active',
+              label: `LOCKDOWN ${Math.ceil(lockTimer)}s`,
+              className: 'badge badge-lockdown',
+              tone: 'amber',
+              title: '+60% Armor Damage Reduction active (production paused)',
+            });
+          }
+          actions.push({
+            id: 'compound-lockdown',
+            label: isLocked ? 'LOCKDOWN ACTIVE' : 'COMPOUND LOCKDOWN',
+            keyHint: formatKeyCodeLabel(this._keybinds.compoundLockdown),
+            className: 'comic-btn cmd-btn hudv2-action hudv2-lockdown',
+            tone: 'amber',
+            title: 'Fortify structure (+60% armor DR for 12s, pauses training)',
+            disabled: isLocked || lockCd > 0.05,
+            payload: { buildingId: primary.id, buildingIds },
+            onClick: () => this.cb.onTriggerLockdown?.(primary.id, buildingIds),
+          });
         }
-      }
-      if (targetFactory) {
-        const sapperId = ownSapper.id;
-        const buildingId = targetFactory.id;
-        actions.push({
-          id: 'sabotage-factory',
-          label: 'SABOTAGE',
-          keyHint: formatKeyCodeLabel(this._keybinds.sabotageFactory),
-          className: 'comic-btn cmd-btn hudv2-action hudv2-sabotage',
-          tone: 'danger',
-          title: 'Sabotage enemy production facility (stalls queues 15s & siphons credits)',
-          disabled: false,
-          payload: { sapperId, buildingId },
-          onClick: () => this.cb.onSabotageFactory?.(sapperId, buildingId),
-        });
-      }
-    }
 
-    // 5. Helpful adjacency / shield badges on single building
-    if (selectedBuildings.length === 1) {
-      const b = selectedBuildings[0];
-      const adj = strat?.getAdjacencyBonus?.(b);
-      const speedBoost = Number(adj?.prodSpeedMult ?? b.adjProdMult ?? 1);
-      if (speedBoost > 1.01) {
-        badges.push({
-          id: 'adjacency-bonus',
-          label: `ADJ +${Math.round((speedBoost - 1) * 100)}%`,
-          className: 'badge badge-adjacency',
-          tone: 'viridian',
-          title: 'Adjacency District Bonus from neighboring Power / Support structures',
-        });
-      }
-      const maxShield = Number(b.maxShieldHp ?? 0);
-      if (maxShield > 0) {
-        const curShield = Math.max(0, Math.round(b.shieldHp ?? maxShield));
-        badges.push({
-          id: 'aegis-shield',
-          label: `SHIELD ${curShield}/${Math.round(maxShield)}`,
-          className: 'badge badge-garrison',
-          tone: 'cyan',
-          title: `${getDefName(BUILDINGS.aegis_dome, sim.teams?.[b.team ?? playerTeam]?.faction || playerFaction)} Shield Pool`,
-        });
-      }
-    }
+        // 3. ADVANCE WONDER (owned finished wonder)
+        const selectedWonder = ownFinishedBuildings.find((b) => b.type === 'wonder') || null;
+        if (selectedWonder) {
+          const stage = clamp(Number(selectedWonder.wonderStage ?? selectedWonder.stage ?? 1), 1, 3);
+          badges.push({
+            id: 'wonder-stage',
+            label: `${wonderShort} STAGE ${stage}/3`,
+            className: 'badge badge-wonder',
+            tone: 'cyan',
+            title:
+              stage >= 3
+                ? `${wonderName} Final Stage Online — Wonder Ascendance Active`
+                : `Advance ${wonderName} toward Stage 3 Ascendance Victory`,
+          });
+          if (stage < 3) {
+            const wonderId = selectedWonder.id;
+            // Each stage is bought here: show the price, and say what is missing when it can't be paid.
+            const cost = getWonderStageCost(sim as Parameters<typeof getWonderStageCost>[0], playerTeam);
+            const vtx = Math.round(cost.vtx);
+            const alloy = Math.round(cost.alloy);
+            const team = sim.teams?.[playerTeam];
+            const haveVtx = Math.floor(Number(team?.credits ?? 0));
+            const haveAlloy = Math.floor(Number(team?.alloy ?? 0));
+            const canAfford = haveVtx >= vtx && haveAlloy >= alloy;
+            const price = `$${vtx.toLocaleString('en-US')} + ${alloy.toLocaleString('en-US')} Alloy`;
+            const missing: string[] = [];
+            if (haveVtx < vtx) missing.push(`$${(vtx - haveVtx).toLocaleString('en-US')}`);
+            if (haveAlloy < alloy) missing.push(`${(alloy - haveAlloy).toLocaleString('en-US')} Alloy`);
+            actions.push({
+              id: 'advance-wonder',
+              label: `ADVANCE ${wonderShort}`,
+              keyHint: formatKeyCodeLabel(this._keybinds.advanceWonder),
+              className: 'comic-btn cmd-btn hudv2-action hudv2-wonder',
+              tone: 'cyan',
+              title: canAfford
+                ? `Spend ${price} to raise ${wonderName} from Stage ${stage} to Stage ${stage + 1}`
+                : `Stage ${stage + 1} costs ${price}: ${missing.join(' and ')} short`,
+              disabled: Boolean(selectedWonder.advancing) || !canAfford,
+              payload: { buildingId: wonderId, stage, vtxCost: vtx, alloyCost: alloy },
+              onClick: () => this.cb.onAdvanceWonder?.(wonderId),
+            });
+            hint = canAfford
+              ? `Stage ${stage} of 3. Stage ${stage + 1} costs ${price}. Stage 3 starts the victory countdown.`
+              : `Stage ${stage} of 3. Stage ${stage + 1} costs ${price} (${missing.join(' and ')} short). Stage 3 starts the victory countdown.`;
+          }
+        }
 
-    return { badges, actions, hint };
+        // 4. SABOTAGE (owned Sapper near enemy factory/tech/refinery/wonder)
+        const ownSapper = selectedUnits.find((u) => u.team === playerTeam && (u.type === 'engineer' || u.isEngineer));
+        if (ownSapper) {
+          const sx = Number(ownSapper.wx ?? ownSapper.x ?? 0);
+          const sz = Number(ownSapper.wz ?? ownSapper.z ?? 0);
+          let targetFactory: AnyRecord | null = null;
+          let bestDist = 18;
+          for (const b of sim.buildings || []) {
+            if (!b || b.dead || b.hp <= 0) continue;
+            if (_isFriendlyTeam(sim, playerTeam, b.team)) continue;
+            if (!SABOTAGE_TARGETS.has(b.type)) continue;
+            if (uiState.selectedSabotageTargetId && b.id === uiState.selectedSabotageTargetId) {
+              targetFactory = b;
+              break;
+            }
+            const bx = Number(b.wx ?? b.x ?? 0);
+            const bz = Number(b.wz ?? b.z ?? 0);
+            const d = Math.hypot(bx - sx, bz - sz);
+            if (d <= bestDist) {
+              bestDist = d;
+              targetFactory = b;
+            }
+          }
+          if (targetFactory) {
+            const sapperId = ownSapper.id;
+            const buildingId = targetFactory.id;
+            actions.push({
+              id: 'sabotage-factory',
+              label: 'SABOTAGE',
+              keyHint: formatKeyCodeLabel(this._keybinds.sabotageFactory),
+              className: 'comic-btn cmd-btn hudv2-action hudv2-sabotage',
+              tone: 'danger',
+              title: 'Sabotage enemy production facility (stalls queues 15s & siphons credits)',
+              disabled: false,
+              payload: { sapperId, buildingId },
+              onClick: () => this.cb.onSabotageFactory?.(sapperId, buildingId),
+            });
+          }
+        }
+
+        // 5. Helpful adjacency / shield badges on single building
+        if (selectedBuildings.length === 1) {
+          const b = selectedBuildings[0];
+          const adj = strat?.getAdjacencyBonus?.(b);
+          const speedBoost = Number(adj?.prodSpeedMult ?? b.adjProdMult ?? 1);
+          if (speedBoost > 1.01) {
+            badges.push({
+              id: 'adjacency-bonus',
+              label: `ADJ +${Math.round((speedBoost - 1) * 100)}%`,
+              className: 'badge badge-adjacency',
+              tone: 'viridian',
+              title: 'Adjacency District Bonus from neighboring Power / Support structures',
+            });
+          }
+          const maxShield = Number(b.maxShieldHp ?? 0);
+          if (maxShield > 0) {
+            const curShield = Math.max(0, Math.round(b.shieldHp ?? maxShield));
+            badges.push({
+              id: 'aegis-shield',
+              label: `SHIELD ${curShield}/${Math.round(maxShield)}`,
+              className: 'badge badge-garrison',
+              tone: 'cyan',
+              title: `${getDefName(BUILDINGS.aegis_dome, sim.teams?.[b.team ?? playerTeam]?.faction || playerFaction)} Shield Pool`,
+            });
+          }
+        }
+
+        return hint;
+      }
+    );
   }
 
   /** Resets transient HUD 2.0 toasts, drawers, and cached per-match state on match start/load. */

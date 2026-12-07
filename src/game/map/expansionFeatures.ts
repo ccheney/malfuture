@@ -7,8 +7,10 @@ import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, SeededRNG } from '../../engine/
 import { buildFilletedMaglevPath, distanceToBridgeObb, getBridgeObbList, type BridgeObb } from '../worldMechanics.js';
 import {
   BIOME,
+  CARDINAL_RING_3_4_OFFSETS,
   LEGACY_GEN_SIZE,
   WAVE2_HAZARD_CONFIG,
+  isFlat3x3Tile,
   minDistToSpawns,
   isInsideSpawnBuildZone,
   type ExpansionHints,
@@ -237,23 +239,8 @@ export function attachExpansionFeatures(
   const spawnWalkCosts = computeSpawnWalkCostFields(spawns, MAP_SIZE, biomes, heights, walkGrid);
   const spawnPathDists = spawnWalkCosts.map(costFieldToTiles);
 
-  const isFlat3x3 = (tx: number, tz: number, maxDiff = 0.55): boolean => {
-    let minH = Infinity;
-    let maxH = -Infinity;
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const nx = tx + dx;
-        const nz = tz + dz;
-        if (nx < 1 || nx >= MAP_SIZE - 1 || nz < 1 || nz >= MAP_SIZE - 1) return false;
-        const nIdx = nz * MAP_SIZE + nx;
-        if (walkGrid[nIdx] !== 1) return false;
-        const h = heights[nIdx];
-        if (h < minH) minH = h;
-        if (h > maxH) maxH = h;
-      }
-    }
-    return maxH - minH <= maxDiff;
-  };
+  const isFlat3x3 = (tx: number, tz: number, maxDiff = 0.55): boolean =>
+    isFlat3x3Tile(tx, tz, heights, walkGrid, MAP_SIZE, maxDiff);
 
   const isClear5x5 = (tx: number, tz: number): boolean => {
     const centerH = heights[tz * MAP_SIZE + tx];
@@ -1122,20 +1109,7 @@ export function attachExpansionFeatures(
     if (pt) {
       let pumpPt: WorldTilePoint = pt;
       const baseH = heights[pt.tz * MAP_SIZE + pt.tx];
-      const pumpOffsets: ReadonlyArray<readonly [number, number]> = [
-        [3, 0],
-        [-3, 0],
-        [0, 3],
-        [0, -3],
-        [3, 2],
-        [-3, 2],
-        [3, -2],
-        [-3, -2],
-        [4, 0],
-        [-4, 0],
-        [0, 4],
-        [0, -4],
-      ];
+      const pumpOffsets = CARDINAL_RING_3_4_OFFSETS;
       const pumpPasses: PlaceAnchorOptions[] = [
         { minSpawnDist: CONTESTED_STANDOFF, minPeerDist: 3.5, avoidAsphalt: true, avoidMarsh: true },
         { minSpawnDist: CONTESTED_STANDOFF, minPeerDist: 2.5, minSalvageDist: 3.2 },

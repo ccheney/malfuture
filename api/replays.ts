@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { getQueryParam, handleOptionsPreflight, readStreamBuffer } from './_http.js';
 import {
   DEFAULT_REPLAY_TTL_SEC,
   MAX_COMPRESSED_BYTES,
@@ -10,10 +11,10 @@ import {
   ReplayHttpError,
   type ReplayStore,
   createMemoryStore,
+  createReplayStoreResolver,
   createUpstashStore,
   extractReplayMeta,
   gunzipWithLimit,
-  resolveUpstashEnv,
   sanitizeMetaText,
   validateReplayV2Payload,
 } from './_replayStore.js';
@@ -44,18 +45,6 @@ function sendJson(res: ReplaysResponse, statusCode: number, payload: Record<stri
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.end(JSON.stringify(payload));
-}
-
-function getQueryParam(req: ReplaysRequest, key: string): string {
-  const qVal = req.query?.[key];
-  const direct = Array.isArray(qVal) ? qVal[0] : qVal;
-  if (typeof direct === 'string') return direct;
-  if (!req.url) return '';
-  try {
-    return new URL(req.url, 'http://localhost').searchParams.get(key) || '';
-  } catch {
-    return '';
-  }
 }
 
 /**
@@ -132,66 +121,47 @@ async function readPostPayload(req: ReplaysRequest): Promise<{
   } catch {
     throw new ReplayHttpError('Malformed JSON body', 400, 'INVALID_JSON');
   }
+  const buildUploadResult = (gzipBuf: Buffer, overrides?: { title?: unknown; permanent?: unknown; slug?: unknown }) => {
+    if (gzipBuf.length > MAX_COMPRESSED_BYTES) {
+      throw new ReplayHttpError('Replay exceeds 512 KB compressed limit', 413, 'PAYLOAD_TOO_LARGE');
+    }
+    return {
+      gzipBuf,
+      title: typeof overrides?.title === 'string' ? overrides.title : titleHeader || undefined,
+      permanent: overrides?.permanent === true || permHeader === '1' || permHeader === 'true',
+      slug: typeof overrides?.slug === 'string' ? overrides.slug : slugHeader || undefined,
+    };
+  };
+
+  const parseJsonUpload = (rawText: string, missingBlobErr: ReplayHttpError) => {
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      throw new ReplayHttpError('Malformed JSON body', 400, 'INVALID_JSON');
+    }
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.blob !== 'string' || !parsed.blob) {
+      throw missingBlobErr;
+    }
+    return buildUploadResult(Buffer.from(parsed.blob, 'base64'), parsed);
+  };
+
   if (body !== undefined && body !== null) {
     if (Buffer.isBuffer(body)) {
-      if (body.length > MAX_COMPRESSED_BYTES) {
-        throw new ReplayHttpError('Replay exceeds 512 KB compressed limit', 413, 'PAYLOAD_TOO_LARGE');
-      }
-      return {
-        gzipBuf: body,
-        title: titleHeader || undefined,
-        permanent: permHeader === '1' || permHeader === 'true',
-        slug: slugHeader || undefined,
-      };
+      return buildUploadResult(body);
     }
     if (body instanceof Uint8Array) {
-      const buf = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
-      if (buf.length > MAX_COMPRESSED_BYTES) {
-        throw new ReplayHttpError('Replay exceeds 512 KB compressed limit', 413, 'PAYLOAD_TOO_LARGE');
-      }
-      return {
-        gzipBuf: buf,
-        title: titleHeader || undefined,
-        permanent: permHeader === '1' || permHeader === 'true',
-        slug: slugHeader || undefined,
-      };
+      return buildUploadResult(Buffer.from(body.buffer, body.byteOffset, body.byteLength));
     }
     if (typeof body === 'object' && !Array.isArray(body)) {
       const obj = body as Record<string, unknown>;
       if (typeof obj.blob !== 'string' || !obj.blob) {
         throw new ReplayHttpError('Missing base64 blob field', 400, 'MISSING_BLOB');
       }
-      const gzipBuf = Buffer.from(obj.blob, 'base64');
-      if (gzipBuf.length > MAX_COMPRESSED_BYTES) {
-        throw new ReplayHttpError('Replay exceeds 512 KB compressed limit', 413, 'PAYLOAD_TOO_LARGE');
-      }
-      return {
-        gzipBuf,
-        title: typeof obj.title === 'string' ? obj.title : titleHeader || undefined,
-        permanent: obj.permanent === true || permHeader === '1' || permHeader === 'true',
-        slug: typeof obj.slug === 'string' ? obj.slug : slugHeader || undefined,
-      };
+      return buildUploadResult(Buffer.from(obj.blob, 'base64'), obj);
     }
     if (typeof body === 'string') {
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = JSON.parse(body) as Record<string, unknown>;
-      } catch {
-        throw new ReplayHttpError('Malformed JSON body', 400, 'INVALID_JSON');
-      }
-      if (!parsed || typeof parsed !== 'object' || typeof parsed.blob !== 'string') {
-        throw new ReplayHttpError('Invalid JSON upload payload', 400, 'INVALID_BODY');
-      }
-      const gzipBuf = Buffer.from(parsed.blob, 'base64');
-      if (gzipBuf.length > MAX_COMPRESSED_BYTES) {
-        throw new ReplayHttpError('Replay exceeds 512 KB compressed limit', 413, 'PAYLOAD_TOO_LARGE');
-      }
-      return {
-        gzipBuf,
-        title: typeof parsed.title === 'string' ? parsed.title : titleHeader || undefined,
-        permanent: parsed.permanent === true || permHeader === '1' || permHeader === 'true',
-        slug: typeof parsed.slug === 'string' ? parsed.slug : slugHeader || undefined,
-      };
+      return parseJsonUpload(body, new ReplayHttpError('Invalid JSON upload payload', 400, 'INVALID_BODY'));
     }
   }
 
@@ -199,51 +169,23 @@ async function readPostPayload(req: ReplaysRequest): Promise<{
   const ct = getHeaderString(req, 'content-type').toLowerCase();
   const isJson = ct.includes('application/json');
   const maxRawStream = isJson ? Math.ceil(MAX_COMPRESSED_BYTES * 1.45) + 4096 : MAX_COMPRESSED_BYTES;
-  const chunks: Buffer[] = [];
-  let total = 0;
-
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
-    total += buf.length;
-    if (total > maxRawStream) {
-      throw new ReplayHttpError('Replay exceeds 512 KB compressed limit', 413, 'PAYLOAD_TOO_LARGE');
-    }
-    chunks.push(buf);
-  }
-
-  const rawBuf = Buffer.concat(chunks, total);
+  const rawBuf = await readStreamBuffer(
+    req,
+    maxRawStream,
+    () => new ReplayHttpError('Replay exceeds 512 KB compressed limit', 413, 'PAYLOAD_TOO_LARGE')
+  );
   if (rawBuf.length === 0) {
     throw new ReplayHttpError('Empty request body', 400, 'EMPTY_BODY');
   }
 
   if (isJson || rawBuf[0] === 0x7b) {
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(rawBuf.toString('utf8')) as Record<string, unknown>;
-    } catch {
-      throw new ReplayHttpError('Malformed JSON body', 400, 'INVALID_JSON');
-    }
-    if (!parsed || typeof parsed.blob !== 'string' || !parsed.blob) {
-      throw new ReplayHttpError('Missing base64 blob field', 400, 'MISSING_BLOB');
-    }
-    const gzipBuf = Buffer.from(parsed.blob, 'base64');
-    if (gzipBuf.length > MAX_COMPRESSED_BYTES) {
-      throw new ReplayHttpError('Replay exceeds 512 KB compressed limit', 413, 'PAYLOAD_TOO_LARGE');
-    }
-    return {
-      gzipBuf,
-      title: typeof parsed.title === 'string' ? parsed.title : titleHeader || undefined,
-      permanent: parsed.permanent === true || permHeader === '1' || permHeader === 'true',
-      slug: typeof parsed.slug === 'string' ? parsed.slug : slugHeader || undefined,
-    };
+    return parseJsonUpload(
+      rawBuf.toString('utf8'),
+      new ReplayHttpError('Missing base64 blob field', 400, 'MISSING_BLOB')
+    );
   }
 
-  return {
-    gzipBuf: rawBuf,
-    title: titleHeader || undefined,
-    permanent: permHeader === '1' || permHeader === 'true',
-    slug: slugHeader || undefined,
-  };
+  return buildUploadResult(rawBuf);
 }
 
 function generateReplayId(): string {
@@ -255,27 +197,14 @@ function generateReplayId(): string {
 }
 
 export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysHandler {
-  let defaultStore: ReplayStore | null = opts.store || null;
   const now = opts.now || Date.now;
   const rateLimitMax = opts.rateLimitMax ?? RATE_LIMIT_MAX;
   const baseUrl = String(opts.baseUrl || 'https://malfuture.com').replace(/\/+$/, '');
-
-  function resolveStore(): ReplayStore | null {
-    if (defaultStore) return defaultStore;
-    const env = resolveUpstashEnv();
-    if (!env) return null;
-    defaultStore = createUpstashStore(env.url, env.token);
-    return defaultStore;
-  }
+  const resolveStore = createReplayStoreResolver(opts.store);
 
   const handler: ReplaysHandler = async function replaysHandler(req, res): Promise<void> {
+    if (handleOptionsPreflight(req, res)) return;
     const method = String(req.method || 'GET').toUpperCase();
-    if (method === 'OPTIONS') {
-      res.statusCode = 204;
-      res.setHeader('Cache-Control', 'no-store');
-      res.end();
-      return;
-    }
 
     const store = resolveStore();
     if (!store) {

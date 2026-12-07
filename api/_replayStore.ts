@@ -1,4 +1,6 @@
 import { createGunzip } from 'node:zlib';
+import { createUpstashClient } from './_http.js';
+import { validateReplayTeamEntries } from '../src/game/replayManager.js';
 
 export const DEFAULT_REPLAY_TTL_SEC = 7_776_000; // 90 days
 export const MAX_COMPRESSED_BYTES = 512 * 1024; // 512 KB
@@ -217,57 +219,19 @@ export function createMemoryStore(nowFn: () => number = Date.now): ReplayStore {
   };
 }
 
+export function createReplayStoreResolver(initialStore?: ReplayStore | null): () => ReplayStore | null {
+  let defaultStore: ReplayStore | null = initialStore || null;
+  return function resolveStore(): ReplayStore | null {
+    if (defaultStore) return defaultStore;
+    const env = resolveUpstashEnv();
+    if (!env) return null;
+    defaultStore = createUpstashStore(env.url, env.token);
+    return defaultStore;
+  };
+}
+
 export function createUpstashStore(url: string, token: string): ReplayStore {
-  const baseUrl = String(url || '').replace(/\/+$/, '');
-
-  async function redisCmd(args: unknown[]): Promise<unknown> {
-    const resp = await fetch(baseUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(args),
-    });
-    if (!resp.ok) {
-      throw new Error(`Upstash HTTP ${resp.status}`);
-    }
-    const data = (await resp.json()) as { error?: string; result?: unknown } | null;
-    if (data && data.error) {
-      throw new Error(`Upstash error: ${data.error}`);
-    }
-    return data ? data.result : null;
-  }
-
-  async function redisPipeline(commands: unknown[][]): Promise<unknown[]> {
-    const resp = await fetch(`${baseUrl}/pipeline`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(commands),
-    });
-    if (!resp.ok) {
-      throw new Error(`Upstash pipeline HTTP ${resp.status}`);
-    }
-    // Upstash answers a pipeline with one `{ result }` or `{ error }` item per command,
-    // in order, and with HTTP 200 even when a command failed. Any error fails the call.
-    const results = (await resp.json()) as unknown;
-    if (!Array.isArray(results) || results.length !== commands.length) {
-      throw new Error('Upstash pipeline returned an unexpected response');
-    }
-    return results.map((r, i) => {
-      if (!r || typeof r !== 'object') {
-        throw new Error(`Upstash pipeline item ${i} is malformed`);
-      }
-      const item = r as { result?: unknown; error?: unknown };
-      if (item.error !== undefined && item.error !== null) {
-        throw new Error(`Upstash pipeline error: ${String(item.error)}`);
-      }
-      return item.result;
-    });
-  }
+  const { redisCmd, redisPipeline } = createUpstashClient(url, token);
 
   return {
     async putReplay(id: string, meta: ReplayMeta, blobBase64: string, ttlSec: number | null): Promise<void> {
@@ -389,25 +353,9 @@ export function validateReplayV2Payload(raw: unknown): Record<string, unknown> {
       throw new ReplayHttpError(`Replay header.${key} must be a string`, 400, 'INVALID_HEADER');
     }
   }
-  if (!Array.isArray(hdr.teams) || hdr.teams.length < MIN_REPLAY_TEAMS || hdr.teams.length > MAX_REPLAY_TEAMS) {
-    throw new ReplayHttpError(
-      `Replay header.teams must list ${MIN_REPLAY_TEAMS} to ${MAX_REPLAY_TEAMS} teams`,
-      400,
-      'INVALID_TEAMS'
-    );
-  }
-  for (let i = 0; i < hdr.teams.length; i++) {
-    const t = hdr.teams[i] as unknown;
-    if (!t || typeof t !== 'object' || Array.isArray(t)) {
-      throw new ReplayHttpError(`Replay team ${i} must be an object`, 400, 'INVALID_TEAMS');
-    }
-    const team = t as Record<string, unknown>;
-    for (const key of ['name', 'faction'] as const) {
-      if (team[key] !== undefined && team[key] !== null && typeof team[key] !== 'string') {
-        throw new ReplayHttpError(`Replay team ${i} ${key} must be a string`, 400, 'INVALID_TEAMS');
-      }
-    }
-  }
+  validateReplayTeamEntries(hdr.teams, MIN_REPLAY_TEAMS, MAX_REPLAY_TEAMS, (msg) => {
+    throw new ReplayHttpError(`Replay ${msg}`, 400, 'INVALID_TEAMS');
+  });
   if (!Array.isArray(obj.commands)) {
     throw new ReplayHttpError('Missing replay commands array', 400, 'INVALID_COMMANDS');
   }

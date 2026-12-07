@@ -13,7 +13,7 @@
  * Pure deterministic map recipes (144x144 gen grid upsampled to 192x192 + post-stage gauntletScript).
  */
 
-import { MAP_SIZE, TILE_SIZE, clamp, lerp } from '../../engine/math.js';
+import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import type {
   GameModeId,
   GauntletCacheSpawnDef,
@@ -29,23 +29,16 @@ import {
   BIOME,
   GAUNTLET_MAP_SEEDS,
   LEGACY_GEN_SIZE,
-  fbm2D,
   type GameMapLike,
   type LegacyMapContext,
   type MapProp,
   type SpawnPoint,
 } from './constants.js';
 export { GAUNTLET_MAP_SEEDS };
-import { isBlockingAuditPropType } from './mapAudit.js';
-import { blockingFootprintTiles } from './propPlacement.js';
+import { buildBlockingAuditPropsMask } from './mapAudit.js';
+import { forEachNoiseTile, paintPortalSpur, paintRampWithCenterRoad } from './presetHelpers.js';
 import { paintAsphaltPolyline } from './roadsAndUrban.js';
-import {
-  paintCliffMesa,
-  paintFordCrossing,
-  paintRollingHills,
-  paintSwitchbackRamp,
-  paintTerracedPlateau,
-} from './terrainSculpting.js';
+import { paintCliffMesa, paintFordCrossing, paintRollingHills, paintTerracedPlateau } from './terrainSculpting.js';
 
 export const GAUNTLET_MAPS: MapMeta[] = [
   {
@@ -211,84 +204,6 @@ function paintFlatRect(
       buildGrid[idx] = buildable ? 1 : 0;
     }
   }
-}
-
-function paintRampWithCenterRoad(
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-  rampHalfW: number,
-  roadHalfW: number,
-  hStart: number,
-  hEnd: number,
-  biomes: Uint8Array,
-  heights: Float32Array,
-  walkGrid: Uint8Array,
-  buildGrid: Uint8Array,
-  gridSize: number,
-  recordTo?: Array<Array<[number, number]>>
-): void {
-  paintSwitchbackRamp(
-    [
-      [ax, az],
-      [bx, bz],
-    ],
-    rampHalfW,
-    hStart,
-    hEnd,
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    gridSize
-  );
-  paintAsphaltPolyline(
-    [
-      [ax, az],
-      [bx, bz],
-    ],
-    roadHalfW,
-    biomes,
-    heights,
-    walkGrid,
-    buildGrid,
-    (t) => lerp(hStart, hEnd, t),
-    gridSize,
-    false,
-    recordTo
-  );
-  const minX = clamp(Math.floor(Math.min(ax, bx) - rampHalfW - 1), 2, gridSize - 3);
-  const maxX = clamp(Math.ceil(Math.max(ax, bx) + rampHalfW + 1), 2, gridSize - 3);
-  const minZ = clamp(Math.floor(Math.min(az, bz) - rampHalfW - 1), 2, gridSize - 3);
-  const maxZ = clamp(Math.ceil(Math.max(az, bz) + rampHalfW + 1), 2, gridSize - 3);
-  for (let tz = minZ; tz <= maxZ; tz++) {
-    for (let tx = minX; tx <= maxX; tx++) {
-      const idx = tz * gridSize + tx;
-      if (biomes[idx] === BIOME.RAMP) {
-        walkGrid[idx] = 1;
-        buildGrid[idx] = 0;
-      }
-    }
-  }
-}
-
-function paintPortalSpur(ax: number, az: number, bx: number, bz: number, h: number, ctx: LegacyMapContext): void {
-  paintAsphaltPolyline(
-    [
-      [ax, az],
-      [bx, bz],
-    ],
-    1.1,
-    ctx.biomes,
-    ctx.heights,
-    ctx.walkGrid,
-    ctx.buildGrid,
-    h,
-    ctx.GS,
-    false,
-    ctx.presetRoads
-  );
 }
 
 export function applyGauntletRecipe(ctx: LegacyMapContext): boolean {
@@ -952,24 +867,20 @@ export function applyGauntletRecipe(ctx: LegacyMapContext): boolean {
     ];
 
     // Base flooded coastal acid marsh sea
-    for (let tz = 0; tz < GS; tz++) {
-      for (let tx = 0; tx < GS; tx++) {
-        const idx = tz * GS + tx;
-        const n = fbm2D(tx * 0.05, tz * 0.05, seed);
-        const isRim = tx <= 3 || tz <= 3 || tx >= GS - 4 || tz >= GS - 4;
-        if (isRim) {
-          biomes[idx] = BIOME.DIRT;
-          heights[idx] = 0.24;
-          moisture[idx] = 0.4;
-        } else {
-          biomes[idx] = n > 0.62 ? BIOME.SEEP : BIOME.WATER;
-          heights[idx] = -0.82;
-          moisture[idx] = 1.0;
-          walkGrid[idx] = 0;
-          buildGrid[idx] = 0;
-        }
+    forEachNoiseTile(ctx, 0.05, (tx, tz, idx, n) => {
+      const isRim = tx <= 3 || tz <= 3 || tx >= GS - 4 || tz >= GS - 4;
+      if (isRim) {
+        biomes[idx] = BIOME.DIRT;
+        heights[idx] = 0.24;
+        moisture[idx] = 0.4;
+      } else {
+        biomes[idx] = n > 0.62 ? BIOME.SEEP : BIOME.WATER;
+        heights[idx] = -0.82;
+        moisture[idx] = 1.0;
+        walkGrid[idx] = 0;
+        buildGrid[idx] = 0;
       }
-    }
+    });
 
     // 5 Archipelago Islands: SW Beachhead, NW Relay Island, Central Vault Atoll, SE Relay Island, NE Catalyst Bastion
     const paintIsland = (x0: number, z0: number, x1: number, z1: number, h: number) => {
@@ -1261,18 +1172,9 @@ interface ScriptPlacementCtx {
 function buildScriptPlacementCtx(map: GameMapLike): ScriptPlacementCtx {
   const size = map.size || MAP_SIZE;
   const occupied = new Uint8Array(size * size);
-  const propBlocked = new Uint8Array(size * size);
   const props: MapProp[] = map.props || [];
   const tileSize = map.tileSize || TILE_SIZE;
-  for (let i = 0; i < props.length; i++) {
-    const p = props[i];
-    if (!p || !isBlockingAuditPropType(p.type)) continue;
-    const ptx = p.tx ?? Math.floor(p.x / tileSize);
-    const ptz = p.tz ?? Math.floor(p.z / tileSize);
-    for (const k of blockingFootprintTiles(p.type, ptx, ptz, size)) {
-      propBlocked[k] = 1;
-    }
-  }
+  const propBlocked = buildBlockingAuditPropsMask(props, size, tileSize);
   const bridgeTiles = new Set<number>();
   for (const br of map.bridges || []) {
     for (const t of br.tiles || []) {
@@ -1323,6 +1225,37 @@ function canPlaceScriptBuilding(
   return true;
 }
 
+function searchSpiralStrict<T>(
+  cx0: number,
+  cz0: number,
+  maxR: number,
+  tryPlace: (tx: number, tz: number, strict: boolean) => T | null
+): T | null {
+  for (const strict of [true, false]) {
+    for (let r = 0; r <= maxR; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+          const hit = tryPlace(cx0 + dx, cz0 + dz, strict);
+          if (hit !== null) return hit;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function makeGauntletSector(
+  id: string,
+  label: string,
+  center: { tx: number; tz: number },
+  radius: number,
+  leashRadius: number,
+  alarmDurationSec: number
+): GauntletSectorDef {
+  return { id, label, tx: center.tx, tz: center.tz, radius, leashRadius, alarmDurationSec };
+}
+
 function placeScriptBuilding(
   ctx: ScriptPlacementCtx,
   targetTx: number,
@@ -1335,34 +1268,24 @@ function placeScriptBuilding(
   const cx0 = clamp(Math.round(targetTx), 3, size - w - 3);
   const cz0 = clamp(Math.round(targetTz), 3, size - h - 3);
 
-  for (const strict of [true, false]) {
-    for (let r = 0; r <= maxR; r++) {
-      for (let dz = -r; dz <= r; dz++) {
-        for (let dx = -r; dx <= r; dx++) {
-          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
-          const tx = cx0 + dx;
-          const tz = cz0 + dz;
-          if (!canPlaceScriptBuilding(ctx, tx, tz, w, h, strict)) continue;
-          for (let iz = 0; iz < h; iz++) {
-            for (let ix = 0; ix < w; ix++) {
-              ctx.occupied[(tz + iz) * size + (tx + ix)] = 1;
-            }
-          }
-          const worldX = (tx + w * 0.5) * TILE_SIZE;
-          const worldZ = (tz + h * 0.5) * TILE_SIZE;
-          return {
-            tx,
-            tz,
-            cx: tx + Math.floor(w * 0.5),
-            cz: tz + Math.floor(h * 0.5),
-            x: worldX,
-            z: worldZ,
-          };
-        }
+  return searchSpiralStrict(cx0, cz0, maxR, (tx, tz, strict) => {
+    if (!canPlaceScriptBuilding(ctx, tx, tz, w, h, strict)) return null;
+    for (let iz = 0; iz < h; iz++) {
+      for (let ix = 0; ix < w; ix++) {
+        ctx.occupied[(tz + iz) * size + (tx + ix)] = 1;
       }
     }
-  }
-  return null;
+    const worldX = (tx + w * 0.5) * TILE_SIZE;
+    const worldZ = (tz + h * 0.5) * TILE_SIZE;
+    return {
+      tx,
+      tz,
+      cx: tx + Math.floor(w * 0.5),
+      cz: tz + Math.floor(h * 0.5),
+      x: worldX,
+      z: worldZ,
+    };
+  });
 }
 
 function findCleanWalkTile(
@@ -1374,24 +1297,16 @@ function findCleanWalkTile(
   const size = ctx.map.size || MAP_SIZE;
   const cx0 = clamp(Math.round(targetTx), 4, size - 5);
   const cz0 = clamp(Math.round(targetTz), 4, size - 5);
-  for (const strict of [true, false]) {
-    for (let r = 0; r <= maxR; r++) {
-      for (let dz = -r; dz <= r; dz++) {
-        for (let dx = -r; dx <= r; dx++) {
-          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
-          const tx = cx0 + dx;
-          const tz = cz0 + dz;
-          if (tx < 3 || tz < 3 || tx >= size - 3 || tz >= size - 3) continue;
-          const idx = tz * size + tx;
-          if (ctx.map.walkGrid[idx] !== 1) continue;
-          if (ctx.occupied[idx]) continue;
-          if (strict && ctx.propBlocked[idx]) continue;
-          const w = ctx.map.tileToWorld(tx, tz);
-          return { tx, tz, x: w.x, z: w.z };
-        }
-      }
-    }
-  }
+  const found = searchSpiralStrict(cx0, cz0, maxR, (tx, tz, strict) => {
+    if (tx < 3 || tz < 3 || tx >= size - 3 || tz >= size - 3) return null;
+    const idx = tz * size + tx;
+    if (ctx.map.walkGrid[idx] !== 1) return null;
+    if (ctx.occupied[idx]) return null;
+    if (strict && ctx.propBlocked[idx]) return null;
+    const w = ctx.map.tileToWorld(tx, tz);
+    return { tx, tz, x: w.x, z: w.z };
+  });
+  if (found) return found;
   const fallback = ctx.map.tileToWorld(cx0, cz0);
   return { tx: cx0, tz: cz0, x: fallback.x, z: fallback.z };
 }
@@ -1417,42 +1332,10 @@ function buildBlackoutScript(map: GameMapLike): GauntletScript {
   const s4Center = findCleanWalkTile(ctx, sc192(122), sc192(22));
 
   const sectors: GauntletSectorDef[] = [
-    {
-      id: 'sec_biopark_outpost',
-      label: 'Bio-Park Perimeter',
-      tx: s1Center.tx,
-      tz: s1Center.tz,
-      radius: 34,
-      leashRadius: 42,
-      alarmDurationSec: 4.0,
-    },
-    {
-      id: 'sec_substation_grid',
-      label: 'Substation Grid',
-      tx: s2Center.tx,
-      tz: s2Center.tz,
-      radius: 34,
-      leashRadius: 42,
-      alarmDurationSec: 4.5,
-    },
-    {
-      id: 'sec_canal_crossing',
-      label: 'Canal Lock & Inner Grid',
-      tx: s3Center.tx,
-      tz: s3Center.tz,
-      radius: 36,
-      leashRadius: 44,
-      alarmDurationSec: 4.5,
-    },
-    {
-      id: 'sec_megaplex_citadel',
-      label: 'Megaplex Command Citadel',
-      tx: s4Center.tx,
-      tz: s4Center.tz,
-      radius: 38,
-      leashRadius: 46,
-      alarmDurationSec: 5.0,
-    },
+    makeGauntletSector('sec_biopark_outpost', 'Bio-Park Perimeter', s1Center, 34, 42, 4.0),
+    makeGauntletSector('sec_substation_grid', 'Substation Grid', s2Center, 34, 42, 4.5),
+    makeGauntletSector('sec_canal_crossing', 'Canal Lock & Inner Grid', s3Center, 36, 44, 4.5),
+    makeGauntletSector('sec_megaplex_citadel', 'Megaplex Command Citadel', s4Center, 38, 46, 5.0),
   ];
 
   const enemyPlacements: GauntletEnemyPlacementDef[] = [];
@@ -2281,42 +2164,10 @@ function buildCausewayScript(map: GameMapLike): GauntletScript {
   const s4Center = findCleanWalkTile(ctx, sc192(120), sc192(30));
 
   const sectors: GauntletSectorDef[] = [
-    {
-      id: 'sec_nw_relay_island',
-      label: 'NW Relay Atoll',
-      tx: s1Center.tx,
-      tz: s1Center.tz,
-      radius: 32,
-      leashRadius: 40,
-      alarmDurationSec: 4.0,
-    },
-    {
-      id: 'sec_central_vault_atoll',
-      label: 'Mid-Sea Vault Atoll',
-      tx: s2Center.tx,
-      tz: s2Center.tz,
-      radius: 36,
-      leashRadius: 44,
-      alarmDurationSec: 4.5,
-    },
-    {
-      id: 'sec_se_relay_island',
-      label: 'SE Relay Shoal',
-      tx: s3Center.tx,
-      tz: s3Center.tz,
-      radius: 32,
-      leashRadius: 40,
-      alarmDurationSec: 4.5,
-    },
-    {
-      id: 'sec_catalyst_bastion',
-      label: 'Catalyst Cannon Bastion',
-      tx: s4Center.tx,
-      tz: s4Center.tz,
-      radius: 38,
-      leashRadius: 46,
-      alarmDurationSec: 5.0,
-    },
+    makeGauntletSector('sec_nw_relay_island', 'NW Relay Atoll', s1Center, 32, 40, 4.0),
+    makeGauntletSector('sec_central_vault_atoll', 'Mid-Sea Vault Atoll', s2Center, 36, 44, 4.5),
+    makeGauntletSector('sec_se_relay_island', 'SE Relay Shoal', s3Center, 32, 40, 4.5),
+    makeGauntletSector('sec_catalyst_bastion', 'Catalyst Cannon Bastion', s4Center, 38, 46, 5.0),
   ];
 
   const enemyPlacements: GauntletEnemyPlacementDef[] = [];

@@ -27,6 +27,47 @@ const PRODUCTION_LANES: ReadonlyArray<readonly [string, string]> = [
   ['vehicle', 'helipad'],
 ];
 
+function isOnlineTrainer(b: SimBuildingState | undefined, team: number, trainerType: string): b is SimBuildingState {
+  return Boolean(
+    b &&
+    b.team === team &&
+    b.hp > 0 &&
+    (b.buildProgress ?? 1.0) >= 1.0 &&
+    !b.poweredOff &&
+    !b.packing &&
+    b.type === trainerType
+  );
+}
+
+function checkBuildingPrereqsAndFunds(
+  sim: Simulation,
+  team: number,
+  def: { prereq?: string[]; cost: number; alloyCost?: number }
+): CommandFailure | null {
+  if (!sim.hasPrereqs(team, def.prereq)) {
+    return { code: 'MISSING_PREREQ', missing: sim._missingPrereqs(team, def.prereq) };
+  }
+  return sim._fundsFailure(
+    team,
+    sim.getEffectiveCost(team, def.cost, 'building'),
+    sim.getEffectiveCost(team, def.alloyCost || 0, 'building')
+  );
+}
+
+function refundRemovedQueueItem(
+  ts: Simulation['teams'][number],
+  q: Array<{ cost?: number; alloyCost?: number }> | undefined,
+  index: number
+): boolean {
+  if (!q || index < 0 || index >= q.length) return false;
+  const [removed] = q.splice(index, 1);
+  if (removed) {
+    ts.credits += removed.cost ?? 0;
+    ts.alloy += removed.alloyCost || 0;
+  }
+  return true;
+}
+
 export const productionMethods = {
   _collectOnlineTrainers(
     this: Simulation,
@@ -38,16 +79,7 @@ export const productionMethods = {
     out.length = 0;
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
-      if (
-        b &&
-        b.team === team &&
-        b.hp > 0 &&
-        (b.buildProgress ?? 1.0) >= 1.0 &&
-        !b.poweredOff &&
-        !b.packing &&
-        b.type === trainerType &&
-        (!skipSabotaged || !this.strategy?.isBuildingSabotaged?.(b))
-      ) {
+      if (isOnlineTrainer(b, team, trainerType) && (!skipSabotaged || !this.strategy?.isBuildingSabotaged?.(b))) {
         out.push(b);
       }
     }
@@ -57,18 +89,7 @@ export const productionMethods = {
   _countOnlineTrainers(this: Simulation, team: number, trainerType: string): number {
     let count = 0;
     for (let i = 0; i < this.buildings.length; i++) {
-      const b = this.buildings[i];
-      if (
-        b &&
-        b.team === team &&
-        b.hp > 0 &&
-        (b.buildProgress ?? 1.0) >= 1.0 &&
-        !b.poweredOff &&
-        !b.packing &&
-        b.type === trainerType
-      ) {
-        count++;
-      }
+      if (isOnlineTrainer(this.buildings[i], team, trainerType)) count++;
     }
     return count;
   },
@@ -152,14 +173,7 @@ export const productionMethods = {
         this.doomsday?.getCatalystCapFailure?.(team, type, { includeReadyAndQueue: true });
       if (capFail) return capFail;
       if (ts.readyBuilding || ts.queues.building.length > 0) return { code: 'BUILD_PENDING' };
-      if (!this.hasPrereqs(team, def.prereq)) {
-        return { code: 'MISSING_PREREQ', missing: this._missingPrereqs(team, def.prereq) };
-      }
-      return this._fundsFailure(
-        team,
-        this.getEffectiveCost(team, def.cost, 'building'),
-        this.getEffectiveCost(team, def.alloyCost || 0, 'building')
-      );
+      return checkBuildingPrereqsAndFunds(this, team, def);
     }
 
     const def = UNITS[type];
@@ -210,14 +224,7 @@ export const productionMethods = {
       this.nomadic?.getBuildingCapFailure?.(team, type) ||
       this.doomsday?.getCatalystCapFailure?.(team, type, { includeReadyAndQueue: false });
     if (capFail) return capFail;
-    if (!this.hasPrereqs(team, def.prereq)) {
-      return { code: 'MISSING_PREREQ', missing: this._missingPrereqs(team, def.prereq) };
-    }
-    return this._fundsFailure(
-      team,
-      this.getEffectiveCost(team, def.cost, 'building'),
-      this.getEffectiveCost(team, def.alloyCost || 0, 'building')
-    );
+    return checkBuildingPrereqsAndFunds(this, team, def);
   },
 
   queueProduction(this: Simulation, team: number, category: string, type: string): boolean {
@@ -311,14 +318,7 @@ export const productionMethods = {
       ts._readyPaidAlloy = 0;
       return true;
     }
-    const q = ts.queues[category];
-    if (!q || index < 0 || index >= q.length) return false;
-    const [removed] = q.splice(index, 1);
-    if (removed) {
-      ts.credits += removed.cost ?? 0;
-      ts.alloy += removed.alloyCost || 0;
-    }
-    return true;
+    return refundRemovedQueueItem(ts, ts.queues[category], index);
   },
 
   canQueueResearch(this: Simulation, team: number, researchId: string): boolean {
@@ -383,14 +383,7 @@ export const productionMethods = {
   cancelResearch(this: Simulation, team: number, index = 0): boolean {
     const ts = this.teams[team];
     if (!ts) return false;
-    const q = ts.queues.research;
-    if (!q || index < 0 || index >= q.length) return false;
-    const [removed] = q.splice(index, 1);
-    if (removed) {
-      ts.credits += removed.cost ?? 0;
-      ts.alloy += removed.alloyCost || 0;
-    }
-    return true;
+    return refundRemovedQueueItem(ts, ts.queues.research, index);
   },
 
   _recalcUnitStats(this: Simulation, u: SimUnitState): void {

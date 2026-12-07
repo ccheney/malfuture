@@ -16,6 +16,7 @@ import {
 } from '../game/config.js';
 import type { FactionId, SiegeRole } from '../game/types.js';
 import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
+import { setButtonPressedState } from './domUtils.js';
 import type { LobbyGameMode } from './lobbyModeBriefs.js';
 
 export const COMMANDER_FACTION_ORDER = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn', 'random'] as const;
@@ -492,11 +493,7 @@ export class FrontCommandersController {
           btn.type = 'button';
           btn.className = 'bt lobby-preset-btn';
           setDataAttr(btn, 'mapPlayers', String(c));
-          const active = c === opts.playerCount;
-          btn.classList.toggle('active', active);
-          btn.classList.toggle('on', active);
-          btn.setAttribute('aria-pressed', String(active));
-          btn.tabIndex = active ? 0 : -1;
+          setButtonPressedState(btn, c === opts.playerCount);
           btn.textContent = `${c}P`;
           this.mapPlayerCountsEl.appendChild(btn);
         }

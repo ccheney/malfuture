@@ -938,6 +938,19 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
 };
 
 export const TRACK_MAP = SOUNDTRACK_CATALOG.tracks;
+
+export function listAmbientSoundtrackTracks(sortByTitle = false): MusicCatalogEntry[] {
+  const tracks = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && t.mood === 'ambient');
+  const ordered = sortByTitle ? tracks.slice().sort((a, b) => a.title.localeCompare(b.title)) : tracks;
+  return ordered.map((t) => ({
+    id: t.id,
+    title: t.title,
+    mood: t.mood,
+    beatless: Boolean(t.beatless),
+    bpm: t.bpm,
+    tag: t.tag,
+  }));
+}
 const AMBIENT_TRACK_COUNT = Object.values(TRACK_MAP).filter(
   (t) => t && t.available !== false && t.mood === 'ambient'
 ).length;
@@ -1804,18 +1817,7 @@ export class MusicEngine {
 
   getCatalog(): MusicCatalogEntry[] {
     // Expose only calm/ambient tracks to the player jukebox; battle music plays strictly in battle
-    return Object.values(TRACK_MAP)
-      .filter((t) => t && t.available !== false && t.mood === 'ambient')
-      .slice()
-      .sort((a, b) => a.title.localeCompare(b.title))
-      .map((t) => ({
-        id: t.id,
-        title: t.title,
-        mood: t.mood,
-        beatless: Boolean(t.beatless),
-        bpm: t.bpm,
-        tag: t.tag,
-      }));
+    return listAmbientSoundtrackTracks(true);
   }
 
   private _resetAllTracksBag(): string[] {

@@ -2,10 +2,10 @@
 
 ## Architecture & Explicit Non-Goals
 
-- **Zero runtime npm dependencies**: `package.json` must contain `devDependencies` only (`@moreplease/glslang`, `@types/node`, `oxfmt`, `oxlint`, `typescript`, `vite`, `vitest`). The shipped browser bundle has zero runtime libraries.
+- **Zero runtime npm dependencies**: `package.json` must contain `devDependencies` only (`@moreplease/glslang`, `@types/node`, `jscpd`, `typescript`, `vite` aliased to `@voidzero-dev/vite-plus-core`, `vite-plus`). Tooling runtime versions are pinned via asdf-vm in `.tool-versions` (`bun 1.4.5`). The shipped browser bundle has zero runtime libraries.
 - **Preserve core engine & UI**: Keep the custom WebGL2 forward MRT cel-ink + bloom + 24-point-light renderer (`src/engine/`) and direct DOM HUD (`src/ui/`). Do NOT rewrite into React, Three.js, Babylon, or Phaser.
 - **Facade + submodule architecture**: `simulation.ts`, `mapGen.ts`, `renderer.ts`, and `styles/hud.css` are stable public facades backed by focused domain submodules (`src/game/sim/`, `src/game/map/`, `src/engine/render/`, `styles/hud/`). Place new logic in the relevant submodule rather than bloating facades.
-- **100% strict TypeScript**: `src/` and `api/` are 100% `.ts` (0 `.js` files); `tsconfig.json` runs `strict: true`, `isolatedModules: true`, `allowJs: false`, `noEmit: true` over `src/**/*` and `api/**/*` (keeping relative ES imports ending in `.js`). Keep shared contracts in `src/game/types.ts` and keep `npm run verify:all` green.
+- **100% strict TypeScript**: `src/`, `api/`, `tests/`, and `vite.config.ts` are 100% `.ts` (0 `.js` files); `tsconfig.json` runs `strict: true`, `isolatedModules: true`, `allowJs: false`, `noEmit: true` over `src/**/*`, `api/**/*`, `tests/**/*`, and `vite.config.ts` (keeping relative ES imports ending in `.js`). Vite+ (`vp`) unifies dev, build, fmt, lint, typecheck (`tsrs`), and test in `vite.config.ts`, and `.jscpd.json` gates copy-paste duplication with the `ai` reporter. Keep shared contracts in `src/game/types.ts` and keep `bun run verify:all` green.
 
 ## Module Map & Ownership Boundaries
 
@@ -42,7 +42,7 @@
 2. **Snapshot & save parity**: Any new unit/building/system state must round-trip through `serializeState`/`restoreState` (`src/game/sim/serialization.ts`, re-exported by `simulation.ts`) and `packNetSnapshot`/`applyNetSnapshot` (`src/net/netSync.ts` + `src/game/sim/netSnapshotApply.ts`).
 3. **Zero-cheat Fog of War**: Fair AI difficulties (`easy`, `medium`, `hard`, `brutal`) run at `1.0x` economic/build rates with no stipends and strictly scout-gated vision via `AIPerception` (`insane` resource multiplier is opt-in only).
 4. **Reserve building exits & finite economy**: Production/cargo buildings reserve a 1-tile south exit apron (`hasExitApron`), `SALVAGE_SMELTER_RATE === 0` (Alloy comes from Salvage Crawlers/Relays), and Construction Yard `YARD_TIERS` gate population caps (`32 -> 56 -> 84 -> 120`).
-5. **External GLSL & Vite static assets**: Shader files in `src/engine/shaders/*.{vert,frag}` are imported via `?raw` in `src/engine/shaders.ts` and resolved offline by `tools/verify-shaders.mjs` using `@moreplease/glslang` (keep `// @include ./commonLighting.glsl` syntax intact). Root `assets/` is copied to `dist/assets/` by `vite.config.js` so `./assets/music/*.mp3` and `./assets/sfx/**/*.mp3` URLs stay intact. Helper modules in `api/` must be `_`-prefixed (`api/_pqc.ts`, `api/_replayStore.ts`, `api/_pngCard.ts`) so Vercel only exposes the endpoints `/api/matchmake`, `/api/replays`, `/api/replay-page` (served at `/r/:id` through the `vercel.json` rewrite) and `/api/replay-og`. Audio and other runtime asset URLs resolve against the boot root through `src/engine/assetUrl.ts`, so pages served from `/r/:id` still load `./assets/...`.
+5. **External GLSL & Vite+ static assets**: Shader files in `src/engine/shaders/*.{vert,frag}` are imported via `?raw` in `src/engine/shaders.ts` and resolved offline by `tools/verify-shaders.mjs` using `@moreplease/glslang` (keep `// @include ./commonLighting.glsl` syntax intact). Root `assets/` is copied to `dist/assets/` by `vite.config.ts` so `./assets/music/*.mp3` and `./assets/sfx/**/*.mp3` URLs stay intact. Helper modules in `api/` must be `_`-prefixed (`api/_http.ts`, `api/_pqc.ts`, `api/_replayStore.ts`, `api/_pngCard.ts`) so Vercel only exposes the endpoints `/api/matchmake`, `/api/replays`, `/api/replay-page` (served at `/r/:id` through the `vercel.json` rewrite) and `/api/replay-og`. Audio and other runtime asset URLs resolve against the boot root through `src/engine/assetUrl.ts`, so pages served from `/r/:id` still load `./assets/...`.
 
 ## TypeScript Contracts
 
@@ -51,18 +51,20 @@
 
 ## Verification Commands
 
-- **Full verification gate**: `npm run verify:all` (`typecheck && lint && format:check && verify:shaders && test && build`)
-- **TypeScript check**: `npm run typecheck` (`tsc --noEmit`)
-- **GLSL WebGL2 validation**: `npm run verify:shaders` (`node tools/verify-shaders.mjs`)
-- **Lint & format**: `npm run lint` (`oxlint`), `npm run format:check`, `npm run format`
-- **All unit/sim/shader suites (parallel)**: `npm run test` (or `npx vitest run tests/<suite>.test.js` for a single suite)
-- **Match intro frame-time record (headless Chrome, not in verify:all)**: `node tools/measure-intro-frames.mjs` (`--maps a,b`, `--json out.json`)
-- **AI mirror-match balance (slow, not in verify:all)**: `npm run balance` (`node tools/mirror-balance.mjs`; `-- --quick` for 7 presets)
-- **Production build & preview**: `npm run build` (`vite build` -> `dist/`), `npm run dev` / `npm run preview`
+- **Full verification gate**: `bun run verify:all` (`check && verify:shaders && cpd && test && build`)
+- **Unified format + lint + typecheck**: `bun run check` (`vp check`)
+- **TypeScript check**: `bun run typecheck` (`vp check --no-fmt --no-lint`)
+- **GLSL WebGL2 validation**: `bun run verify:shaders` (`bun tools/verify-shaders.mjs`)
+- **Copy-paste duplication (AI reporter)**: `bun run cpd` (`jscpd --summary`, configured in `.jscpd.json`)
+- **Lint & format**: `bun run lint` (`vp lint`), `bun run format:check` (`vp fmt --check`), `bun run format` (`vp fmt`)
+- **All unit/sim/shader suites (parallel)**: `bun run test` (`vp test --reporter=agent`, or `bun run test -- tests/<suite>.test.ts` for a single suite)
+- **Match intro frame-time record (headless Chrome, not in verify:all)**: `bun tools/measure-intro-frames.mjs` (`--maps a,b`, `--json out.json`)
+- **AI mirror-match balance (slow, not in verify:all)**: `bun run balance` (`bun tools/mirror-balance.mjs`; `-- --quick` for 7 presets)
+- **Production build & preview**: `bun run build` (`vp build` -> `dist/`), `bun run dev` / `bun run preview`
 
 ## Cross-Cutting Checklists
 
 - **New unit or building**: Register typed stats in `src/game/config.ts` (or `wave2Factions.ts`), update `src/game/types.ts` if new fields/enums are introduced, add 3D geometry in `src/assets/`, add inspector metadata/modifiers in `src/game/entityStats.ts`, add a lore entry (name, short, desc) for the new id to all five factions in `src/game/factionLore.ts`, handle command/snapshot sync in `src/net/netSync.ts` + `src/game/sim/netCommands.ts` / `netSnapshotApply.ts`, and add tests in `tests/`.
-- **New map object or visual effect**: Add GLSL/pass support in `src/engine/shaders/` + `src/engine/render/`, discovery/inspector badge metadata in `src/game/mapObjects.ts`, minimap glyph in `src/ui/minimap.ts`, and tests in `tests/assetsAndUi.test.js` / `tests/shaders.test.js`.
+- **New map object or visual effect**: Add GLSL/pass support in `src/engine/shaders/` + `src/engine/render/`, discovery/inspector badge metadata in `src/game/mapObjects.ts`, minimap glyph in `src/ui/minimap.ts`, and tests in `tests/assetsAndUi.test.ts` / `tests/shaders.test.ts`.
 - **Cover fields (#112)**: `map.coverFields` is rebuilt from the seed (no save bytes) by `emitCoverFields` after every prop stands, from sites of kits with a `coverField` spec; each theme lists at least one such host kit (`mapThemes.ts`). The audit rows `coverFieldsCount` and `coverFieldsWalkSpread` hold every preset to at least one field within the `0.15` band.
 - **Stylesheet edits**: Edit domain sheets under `styles/hud/*.css` (`tokens.css` -> `responsive.css`); keep `styles/hud.css` as the ordered `@import` manifest.

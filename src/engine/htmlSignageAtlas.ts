@@ -15,7 +15,18 @@
  */
 
 import { clamp } from './math.js';
-import { createTexture2D } from './gl.js';
+import {
+  allocateAtlasTextureStorage,
+  createAtlasCanvas,
+  createMipmappedAtlasTexture,
+  deleteAtlasTexture,
+  detachAtlasDomBackend,
+  fitsMaxTexForHtmlInCanvas,
+  generateTextureMipmapsSafe,
+  getEffectiveAtlasDpr,
+  type DrawableCanvasLike,
+  type DrawableWebGL2Context,
+} from './atlasUtils.js';
 
 export const SIGNAGE_ATLAS_WIDTH = 2048;
 export const SIGNAGE_ATLAS_HEIGHT = 2048;
@@ -189,22 +200,6 @@ interface SignageTileRefs {
   svgPrimary?: SVGElement | null;
   svgSecondary?: SVGElement | null;
   svgBars?: SVGElement[];
-}
-
-interface DrawableCanvasLike extends HTMLCanvasElement {
-  requestPaint?: () => void;
-}
-
-interface DrawableWebGL2Context extends WebGL2RenderingContext {
-  texElementSubImage2D?: (
-    target: number,
-    level: number,
-    xoffset: number,
-    yoffset: number,
-    formatOrElement: number | HTMLElement,
-    type?: number,
-    element?: HTMLElement
-  ) => void;
 }
 
 export const SIGNAGE_SLOTS: readonly SignageSlotDef[] = [
@@ -844,28 +839,19 @@ function injectAtlasStylesOnce(): void {
   document.head?.appendChild(style);
 }
 
-function createScratchCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas | null {
-  if (typeof document !== 'undefined') {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    return c;
-  }
-  if (typeof OffscreenCanvas !== 'undefined') {
-    return new OffscreenCanvas(w, h);
-  }
-  return null;
-}
-
-function buildSparklinePoints(values: number[], w: number, h: number): { line: string; area: string } {
-  const pts = values.length >= 2 ? values : [0.42, 0.48, 0.44, 0.55, 0.51, 0.62];
+function computeSeriesBounds(pts: readonly number[]): { min: number; max: number; span: number } {
   let min = Infinity;
   let max = -Infinity;
   for (const v of pts) {
     if (v < min) min = v;
     if (v > max) max = v;
   }
-  const span = Math.max(0.01, max - min);
+  return { min, max, span: Math.max(0.01, max - min) };
+}
+
+function buildSparklinePoints(values: number[], w: number, h: number): { line: string; area: string } {
+  const pts = values.length >= 2 ? values : [0.42, 0.48, 0.44, 0.55, 0.51, 0.62];
+  const { min, span } = computeSeriesBounds(pts);
   const coords: Array<[number, number]> = [];
   for (let i = 0; i < pts.length; i++) {
     const x = (i / Math.max(1, pts.length - 1)) * (w - 8) + 4;
@@ -931,18 +917,8 @@ export class HtmlSignageAtlas {
     this.useHtmlInCanvas = false;
     this.updateIntervalMs = SIGNAGE_UPDATE_INTERVAL_MS;
 
-    const glAny = gl as unknown as {
-      LINEAR_MIPMAP_LINEAR?: number;
-      LINEAR?: number;
-    };
-    const minFilter = glAny.LINEAR_MIPMAP_LINEAR ?? glAny.LINEAR ?? 0x2703;
-    this.texture = createTexture2D(gl, this.width, this.height, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
-      minFilter,
-      magFilter: gl.LINEAR,
-      wrapS: gl.CLAMP_TO_EDGE,
-      wrapT: gl.CLAMP_TO_EDGE,
-    });
-    this._generateMipmapsSafe();
+    this.texture = createMipmappedAtlasTexture(gl, this.width, this.height);
+    generateTextureMipmapsSafe(this.gl, this.texture);
     this._texWidth = this.width;
     this._texHeight = this.height;
     this._perfLevel = 0;
@@ -980,65 +956,20 @@ export class HtmlSignageAtlas {
     this._initBackend();
   }
 
-  private _generateMipmapsSafe(): void {
-    const gl = this.gl;
-    if (!gl || !this.texture || gl.isContextLost?.()) return;
-    if (typeof gl.generateMipmap !== 'function') return;
-    gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-  }
-
-  private _getRawDpr(): number {
-    return typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
-      ? Math.max(1, window.devicePixelRatio)
-      : 1;
-  }
-
-  private _getEffectiveDpr(): number {
-    const raw = this._getRawDpr();
-    const maxTex =
-      this.gl?._caps?.maxTextureSize && this.gl._caps.maxTextureSize > 0 ? this.gl._caps.maxTextureSize : 8192;
-    return Math.min(raw, Math.max(1, maxTex / Math.max(1, this.width)));
-  }
-
-  private _fitsMaxTexForHtmlInCanvas(): boolean {
-    const maxTex =
-      this.gl?._caps?.maxTextureSize && this.gl._caps.maxTextureSize > 0 ? this.gl._caps.maxTextureSize : 8192;
-    return Math.round(this.width * this._getRawDpr()) <= maxTex;
+  _fitsMaxTexForHtmlInCanvas(): boolean {
+    return fitsMaxTexForHtmlInCanvas(this.gl, this.width);
   }
 
   private _ensureTextureSize(useDpr: boolean): boolean {
     const gl = this.gl;
     if (!gl || !this.texture || gl.isContextLost?.()) return false;
-    const scale = useDpr ? this._getEffectiveDpr() : 1;
+    const scale = useDpr ? getEffectiveAtlasDpr(this.gl, this.width) : 1;
     const targetW = Math.max(1, Math.round(this.width * scale));
     const targetH = Math.max(1, Math.round(this.height * scale));
     if (this._texWidth === targetW && this._texHeight === targetH) return false;
     this._texWidth = targetW;
     this._texHeight = targetH;
-    gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, targetW, targetH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    const glExt = gl as WebGL2RenderingContext & {
-      getExtension?: (name: string) => {
-        TEXTURE_MAX_ANISOTROPY_EXT: number;
-        MAX_TEXTURE_MAX_ANISOTROPY_EXT: number;
-      } | null;
-      getParameter?: (pname: number) => number;
-    };
-    const anisoExt =
-      glExt.getExtension?.('EXT_texture_filter_anisotropic') ||
-      glExt.getExtension?.('WEBKIT_EXT_texture_filter_anisotropic');
-    if (anisoExt && typeof glExt.getParameter === 'function') {
-      const maxAniso = glExt.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
-      if (Number.isFinite(maxAniso) && maxAniso >= 2) {
-        gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxAniso));
-      }
-    }
-    if (typeof gl.generateMipmap === 'function') {
-      gl.generateMipmap(gl.TEXTURE_2D);
-    }
-    gl.bindTexture(gl.TEXTURE_2D, null);
+    allocateAtlasTextureStorage(gl, this.texture, targetW, targetH);
     this.slotSignatures.fill('');
     this._pendingDirtySlots.clear();
     return true;
@@ -1127,7 +1058,7 @@ export class HtmlSignageAtlas {
 
   private _initBackend(): void {
     const canvas = this.canvas;
-    if (canvas && isHtmlInCanvasSupported(this.gl, canvas) && this._fitsMaxTexForHtmlInCanvas()) {
+    if (canvas && isHtmlInCanvasSupported(this.gl, canvas) && fitsMaxTexForHtmlInCanvas(this.gl, this.width)) {
       try {
         if (canvas.getAttribute('content') !== 'drawable') {
           canvas.setAttribute('content', 'drawable');
@@ -1291,20 +1222,15 @@ export class HtmlSignageAtlas {
   private _initFallbackCanvas(): void {
     this.useHtmlInCanvas = false;
     this._ensureTextureSize(false);
-    this._fallbackCanvas = createScratchCanvas(this.width, this.height);
+    this._fallbackCanvas = createAtlasCanvas(this.width, this.height);
     this._fallbackCtx = this._fallbackCanvas ? this._fallbackCanvas.getContext('2d') : null;
-    this._scratchCanvas = createScratchCanvas(this.width, 256);
+    this._scratchCanvas = createAtlasCanvas(this.width, 256);
     this._scratchCtx = this._scratchCanvas ? this._scratchCanvas.getContext('2d') : null;
   }
 
   private _teardownDomBackend(): void {
-    if (this.canvas && this._boundOnPaint) {
-      this.canvas.removeEventListener('paint', this._boundOnPaint);
-    }
+    detachAtlasDomBackend(this.canvas, this._boundOnPaint, this._atlasEl);
     this._boundOnPaint = null;
-    if (this._atlasEl && this._atlasEl.parentNode) {
-      this._atlasEl.parentNode.removeChild(this._atlasEl);
-    }
     this._atlasEl = null;
     this._tileEls = [];
     this._elToSlotIdx.clear();
@@ -2170,13 +2096,7 @@ export class HtmlSignageAtlas {
       const gw = 132;
       const gh = 48;
       const pts = d.svgValues && d.svgValues.length >= 2 ? d.svgValues : [1, 1.05, 1.02, 1.1];
-      let min = Infinity;
-      let max = -Infinity;
-      for (const v of pts) {
-        if (v < min) min = v;
-        if (v > max) max = v;
-      }
-      const span = Math.max(0.01, max - min);
+      const { min, span } = computeSeriesBounds(pts);
       ctx.strokeStyle = d.border;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
@@ -2329,9 +2249,7 @@ export class HtmlSignageAtlas {
 
   dispose(freeGpu = true): void {
     this._teardownDomBackend();
-    if (freeGpu && this.texture && !this.gl.isContextLost?.()) {
-      this.gl.deleteTexture(this.texture);
-    }
+    deleteAtlasTexture(this.gl, this.texture, freeGpu);
     this.texture = null;
     this._fallbackCanvas = null;
     this._fallbackCtx = null;

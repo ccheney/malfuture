@@ -1,11 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { escapeHtml, formatReplayDuration, getQueryParam } from './_http.js';
 import {
   REPLAY_ID_RE,
   type ReplayMeta,
   type ReplayStore,
   coerceReplayMeta,
-  createUpstashStore,
-  resolveUpstashEnv,
+  createReplayStoreResolver,
 } from './_replayStore.js';
 
 export interface ReplayPageRequest extends IncomingMessage {
@@ -17,32 +17,6 @@ export type ReplayPageResponse = ServerResponse;
 export interface ReplayPageHandlerOptions {
   store?: ReplayStore | null;
   baseUrl?: string;
-}
-
-function getParam(req: ReplayPageRequest, key: string): string {
-  const qVal = req.query?.[key];
-  const direct = Array.isArray(qVal) ? qVal[0] : qVal;
-  if (typeof direct === 'string') return direct;
-  if (!req.url) return '';
-  try {
-    return new URL(req.url, 'http://localhost').searchParams.get(key) || '';
-  } catch {
-    return '';
-  }
-}
-
-function escapeHtml(raw: unknown): string {
-  return String(raw ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function formatDuration(sec: number): string {
-  const s = Math.max(0, Math.floor(sec || 0));
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function renderNotFoundHtml(
@@ -85,7 +59,7 @@ function renderReplayHtml(meta: ReplayMeta, baseUrl: string): string {
   const watchPath = `/?replay=${encodeURIComponent(meta.id)}`;
   const ogImageUrl = `${baseUrl}/api/replay-og?id=${encodeURIComponent(meta.id)}`;
   const playersDesc = meta.teams.map((t) => `${t.name} (${t.faction})`).join(' vs ');
-  const description = `${playersDesc} on ${meta.mapName} (${formatDuration(meta.durationSec)}). Watch the full match in AoE4-style Observer Mode.`;
+  const description = `${playersDesc} on ${meta.mapName} (${formatReplayDuration(meta.durationSec)}). Watch the full match in AoE4-style Observer Mode.`;
   const title = `${meta.title} — MALFUTURE Observer Replay`;
 
   // JSON.stringify output is safe inside <script> once `<` is escaped (no `</script>` break-out).
@@ -125,16 +99,8 @@ function renderReplayHtml(meta: ReplayMeta, baseUrl: string): string {
 }
 
 export function createReplayPageHandler(opts: ReplayPageHandlerOptions = {}) {
-  let defaultStore: ReplayStore | null = opts.store || null;
   const baseUrl = String(opts.baseUrl || 'https://malfuture.com').replace(/\/+$/, '');
-
-  function resolveStore(): ReplayStore | null {
-    if (defaultStore) return defaultStore;
-    const env = resolveUpstashEnv();
-    if (!env) return null;
-    defaultStore = createUpstashStore(env.url, env.token);
-    return defaultStore;
-  }
+  const resolveStore = createReplayStoreResolver(opts.store);
 
   const sendHtml = (res: ReplayPageResponse, statusCode: number, html: string) => {
     res.statusCode = statusCode;
@@ -145,7 +111,7 @@ export function createReplayPageHandler(opts: ReplayPageHandlerOptions = {}) {
   };
 
   return async function replayPageHandler(req: ReplayPageRequest, res: ReplayPageResponse): Promise<void> {
-    const id = getParam(req, 'id').trim();
+    const id = getQueryParam(req, 'id').trim();
     if (!REPLAY_ID_RE.test(id)) {
       sendHtml(res, 404, renderNotFoundHtml(baseUrl));
       return;

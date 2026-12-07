@@ -47,6 +47,79 @@ import { bridgeDisplayName } from './map/wayfindingSigns.js';
 
 export type { MapObjectDescription, MapObjectKind, MapObjectStub };
 
+interface MapGeoBridge {
+  id?: number | string;
+  x?: number;
+  y?: number;
+  z?: number;
+  tx?: number;
+  tz?: number;
+  name?: string;
+}
+
+interface MapGeoTunnel {
+  id?: number | string;
+  x?: number;
+  y?: number;
+  z?: number;
+  x1?: number;
+  z1?: number;
+  tx?: number;
+  tz?: number;
+  name?: string;
+  kind?: string;
+}
+
+interface MapGeoEdgePortal {
+  id?: number | string;
+  x?: number;
+  y?: number;
+  z?: number;
+  tx?: number;
+  tz?: number;
+  edge?: string;
+  name?: string;
+  label?: string;
+}
+
+interface MapGeoVignette {
+  id?: number | string;
+  x?: number;
+  y?: number;
+  z?: number;
+  cx?: number;
+  cz?: number;
+  tx?: number;
+  tz?: number;
+  kind?: string;
+  name?: string;
+  label?: string;
+  description?: string;
+  aiLore?: string;
+}
+
+interface MapGeoData {
+  bridges?: MapGeoBridge[];
+  tunnels?: MapGeoTunnel[];
+  edgePortals?: MapGeoEdgePortal[];
+  vignettes?: MapGeoVignette[];
+  sceneSites?: Array<SceneSite & { aiLore?: string }>;
+  coverFields?: CoverField[];
+  worldGraph?: {
+    places?: Array<{ id: number; kind: string; tx: number; tz: number; name: string }>;
+  };
+  aiSiteLore?: Record<string, string>;
+}
+
+function resolveCryoLeakEntry(sim: SimulationLike, id: string | number, localTeam: number) {
+  const leaks = sim.hazards?.cryoLeaks || [];
+  const idx = Number(id) - 1;
+  const cl = leaks.find((item) => item && item.id === id) || leaks[idx] || null;
+  if (!cl) return null;
+  const memCl = getRememberedCryoLeak(sim, cl, localTeam, false);
+  return { cl, memCl, sealed: memCl.sealed };
+}
+
 export interface SceneKitLoreEntry {
   subtitle: string;
   lore: string;
@@ -750,52 +823,7 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
       priority: 5,
     });
   }
-  const mapGeo = (sim.map || {}) as {
-    bridges?: Array<{
-      id?: number | string;
-      x?: number;
-      y?: number;
-      z?: number;
-      tx?: number;
-      tz?: number;
-      name?: string;
-    }>;
-    tunnels?: Array<{
-      id?: number | string;
-      x?: number;
-      y?: number;
-      z?: number;
-      x1?: number;
-      z1?: number;
-      tx?: number;
-      tz?: number;
-      name?: string;
-    }>;
-    edgePortals?: Array<{
-      id?: number | string;
-      x?: number;
-      y?: number;
-      z?: number;
-      tx?: number;
-      tz?: number;
-      edge?: string;
-      name?: string;
-    }>;
-    vignettes?: Array<{
-      id?: number | string;
-      x?: number;
-      y?: number;
-      z?: number;
-      cx?: number;
-      cz?: number;
-      tx?: number;
-      tz?: number;
-      kind?: string;
-      name?: string;
-      label?: string;
-    }>;
-    sceneSites?: SceneSite[];
-  };
+  const mapGeo = (sim.map || {}) as MapGeoData;
   const mapBridges = Array.isArray(mapGeo.bridges) ? mapGeo.bridges : [];
   for (let i = 0; i < mapBridges.length; i++) {
     const br = mapBridges[i];
@@ -1431,17 +1459,7 @@ export function describeMapObject(
   if (kind === 'bridge') {
     const br = (sim.worldMechanics?.bridges || []).find((item) => item && item.id === id);
     if (!br) {
-      const mapGeo = (sim.map || {}) as {
-        bridges?: Array<{
-          id?: number | string;
-          x?: number;
-          y?: number;
-          z?: number;
-          tx?: number;
-          tz?: number;
-          name?: string;
-        }>;
-      };
+      const mapGeo = (sim.map || {}) as MapGeoData;
       const mapBridges = Array.isArray(mapGeo.bridges) ? mapGeo.bridges : [];
       const fallbackIdx = typeof id === 'number' && id >= 1000 ? id - 1000 : -1;
       const mbr =
@@ -1617,12 +1635,9 @@ export function describeMapObject(
   }
 
   if (kind === 'cryo_leak') {
-    const leaks = sim.hazards?.cryoLeaks || [];
-    const idx = Number(id) - 1;
-    const cl = leaks.find((item) => item && item.id === id) || leaks[idx] || null;
-    if (!cl) return null;
-    const memCl = getRememberedCryoLeak(sim, cl, localTeam, false);
-    const sealed = memCl.sealed;
+    const entry = resolveCryoLeakEntry(sim, id, localTeam);
+    if (!entry) return null;
+    const { cl, sealed } = entry;
     const clVis = isWorldVisible(sim, localTeam, cl.x, cl.z);
     const steam = !sealed && clVis && (cl.steamTimer || 0) > 0;
     return {
@@ -1668,12 +1683,9 @@ export function describeMapObject(
 
   if ((kind as string) === 'cryo_pump_station') {
     if (sim.mutators?.sceneRules === false) return null;
-    const leaks = sim.hazards?.cryoLeaks || [];
-    const idx = Number(id) - 1;
-    const cl = leaks.find((item) => item && item.id === id) || leaks[idx] || null;
-    if (!cl) return null;
-    const memCl = getRememberedCryoLeak(sim, cl, localTeam, false);
-    const sealed = memCl.sealed;
+    const entry = resolveCryoLeakEntry(sim, id, localTeam);
+    if (!entry) return null;
+    const { cl, memCl, sealed } = entry;
     const px = cl.pumpX ?? cl.x;
     const pz = cl.pumpZ ?? cl.z;
     return {
@@ -1797,52 +1809,7 @@ export function describeMapObject(
   }
 
   const kindStr = kind as string;
-  const mapGeo = (sim.map || {}) as {
-    tunnels?: Array<{
-      id?: number | string;
-      x?: number;
-      y?: number;
-      z?: number;
-      x1?: number;
-      z1?: number;
-      tx?: number;
-      tz?: number;
-      name?: string;
-      kind?: string;
-    }>;
-    edgePortals?: Array<{
-      id?: number | string;
-      x?: number;
-      y?: number;
-      z?: number;
-      tx?: number;
-      tz?: number;
-      edge?: string;
-      name?: string;
-      label?: string;
-    }>;
-    vignettes?: Array<{
-      id?: number | string;
-      x?: number;
-      y?: number;
-      z?: number;
-      cx?: number;
-      cz?: number;
-      tx?: number;
-      tz?: number;
-      kind?: string;
-      name?: string;
-      label?: string;
-      description?: string;
-      aiLore?: string;
-    }>;
-    sceneSites?: Array<SceneSite & { aiLore?: string }>;
-    coverFields?: CoverField[];
-    worldGraph?: {
-      places?: Array<{ id: number; kind: string; tx: number; tz: number; name: string }>;
-    };
-    aiSiteLore?: Record<string, string>;
-  };
+  const mapGeo = (sim.map || {}) as MapGeoData;
 
   if (kindStr === 'tunnel') {
     const tunnels = Array.isArray(mapGeo.tunnels) ? mapGeo.tunnels : [];

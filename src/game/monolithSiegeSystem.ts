@@ -14,6 +14,14 @@
 
 import { MAP_SIZE, SeededRNG, TILE_SIZE, clamp } from '../engine/math.js';
 import {
+  flushCrystalSimDirty,
+  forEachNonNull,
+  isPlainRecord,
+  resolveModeActiveFlag,
+  restoreModeRngState,
+  round2,
+} from './modeHelpers.js';
+import {
   BUILDINGS,
   CRYSTAL_CONFIG,
   GARRISON_TYPES,
@@ -32,6 +40,29 @@ import type {
 interface IntegrityBaselineEntry {
   id: number;
   maxHp: number;
+}
+
+function parseIntegrityBaseline(raw: unknown): IntegrityBaselineEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry) =>
+    Array.isArray(entry)
+      ? { id: Number(entry[0]), maxHp: Math.max(1, Number(entry[1]) || 1) }
+      : {
+          id: Number((entry as IntegrityBaselineEntry).id),
+          maxHp: Math.max(1, Number((entry as IntegrityBaselineEntry).maxHp) || 1),
+        }
+  );
+}
+
+function parseCitadelCenter(raw: unknown): { tx: number; tz: number; x: number; z: number } | null {
+  const cc = raw as { tx?: number; tz?: number; x?: number; z?: number } | null | undefined;
+  if (!cc || typeof cc.tx !== 'number' || typeof cc.tz !== 'number') return null;
+  return {
+    tx: cc.tx,
+    tz: cc.tz,
+    x: typeof cc.x === 'number' ? cc.x : (cc.tx + 0.5) * TILE_SIZE,
+    z: typeof cc.z === 'number' ? cc.z : (cc.tz + 0.5) * TILE_SIZE,
+  };
 }
 
 interface CitadelBlueprintStructureHint {
@@ -184,6 +215,30 @@ export class MonolithSiegeSystem {
     });
   }
 
+  private _scanAndPlaceCitadelRing(
+    team: number,
+    type: string,
+    def: { w: number; h: number },
+    anchorTx: number,
+    anchorTz: number,
+    minRadius: number,
+    maxRadius: number,
+    allowFallback: boolean
+  ): SimBuildingState | null {
+    for (let r = minRadius; r <= maxRadius; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+          const candTx = clamp(anchorTx + dx, 2, MAP_SIZE - def.w - 2);
+          const candTz = clamp(anchorTz + dz, 2, MAP_SIZE - def.h - 2);
+          const placed = this._tryPlaceCitadelStructure(team, type, candTx, candTz, allowFallback);
+          if (placed) return placed;
+        }
+      }
+    }
+    return null;
+  }
+
   private _placeCitadelInnerBuilding(
     team: number,
     type: string,
@@ -202,30 +257,10 @@ export class MonolithSiegeSystem {
       if (placed) return placed;
     }
 
-    for (let r = minRadius; r <= maxRadius; r++) {
-      for (let dz = -r; dz <= r; dz++) {
-        for (let dx = -r; dx <= r; dx++) {
-          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
-          const candTx = clamp(anchorTx + dx, 2, MAP_SIZE - def.w - 2);
-          const candTz = clamp(anchorTz + dz, 2, MAP_SIZE - def.h - 2);
-          const placed = this._tryPlaceCitadelStructure(team, type, candTx, candTz, false);
-          if (placed) return placed;
-        }
-      }
-    }
-
-    for (let r = minRadius; r <= maxRadius + 4; r++) {
-      for (let dz = -r; dz <= r; dz++) {
-        for (let dx = -r; dx <= r; dx++) {
-          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
-          const candTx = clamp(anchorTx + dx, 2, MAP_SIZE - def.w - 2);
-          const candTz = clamp(anchorTz + dz, 2, MAP_SIZE - def.h - 2);
-          const placed = this._tryPlaceCitadelStructure(team, type, candTx, candTz, true);
-          if (placed) return placed;
-        }
-      }
-    }
-    return null;
+    return (
+      this._scanAndPlaceCitadelRing(team, type, def, anchorTx, anchorTz, minRadius, maxRadius, false) ||
+      this._scanAndPlaceCitadelRing(team, type, def, anchorTx, anchorTz, minRadius, maxRadius + 4, true)
+    );
   }
 
   private _applyDualEconomy(): void {
@@ -303,16 +338,10 @@ export class MonolithSiegeSystem {
           }
         }
       }
-      if (crystalsChanged) {
-        cs._dirty = true;
-        cs.rebuildRenderData();
-      }
+      flushCrystalSimDirty(cs, crystalsChanged);
     }
 
-    const scrapFields = this.sim.scrapFields || [];
-    for (let i = 0; i < scrapFields.length; i++) {
-      const sf = scrapFields[i];
-      if (!sf) continue;
+    forEachNonNull(this.sim.scrapFields, (sf) => {
       const stx = sf.tx ?? Math.floor((sf.x || 0) / TILE_SIZE);
       const stz = sf.tz ?? Math.floor((sf.z || 0) / TILE_SIZE);
       if (isNearAny(stx, stz, defSpawns, dual.internalDepositRadiusTiles)) {
@@ -329,7 +358,7 @@ export class MonolithSiegeSystem {
         sf.maxAmount = Math.round(baseMax * resCfg.outerScrapBoostMult);
         sf.amount = Math.round((sf.amount || baseMax) * resCfg.outerScrapBoostMult);
       }
-    }
+    });
   }
 
   private _chooseGateSides(
@@ -987,33 +1016,37 @@ export class MonolithSiegeSystem {
     };
   }
 
-  serialize(): Record<string, unknown> {
+  private _buildSharedPayload(roundTimers: boolean): Record<string, unknown> {
     return {
       active: this.active,
-      rngState: this.rng.state,
       config: { ...this.config },
       siegeDurationSec: this.siegeDurationSec,
-      clockRemainingSec: this.clockRemainingSec,
-      elapsedSec: this.elapsedSec,
+      clockRemainingSec: roundTimers ? round2(this.clockRemainingSec) : this.clockRemainingSec,
+      elapsedSec: roundTimers ? round2(this.elapsedSec) : this.elapsedSec,
       reliefArrived: this.reliefArrived,
       defenderTeams: [...this.defenderTeams],
       attackerTeams: [...this.attackerTeams],
       citadelCenter: this.citadelCenter ? { ...this.citadelCenter } : null,
-      outerBaileyBaseline: this.outerBaileyBaseline.map((e) => ({ ...e })),
-      innerKeepBaseline: this.innerKeepBaseline.map((e) => ({ ...e })),
       garrisonIds: [...this.garrisonIds],
       firstOuterBreachAtSec: this.firstOuterBreachAtSec,
       firstInnerBreachAtSec: this.firstInnerBreachAtSec,
+    };
+  }
+
+  serialize(): Record<string, unknown> {
+    return {
+      ...this._buildSharedPayload(false),
+      rngState: this.rng.state,
+      outerBaileyBaseline: this.outerBaileyBaseline.map((e) => ({ ...e })),
+      innerKeepBaseline: this.innerKeepBaseline.map((e) => ({ ...e })),
       bootstrapped: this.bootstrapped,
     };
   }
 
   restore(data: Record<string, unknown> | null | undefined): boolean {
-    if (!data || typeof data !== 'object') return false;
-    this.active = data.active !== undefined ? Boolean(data.active) : this.sim.gameMode === 'monolith_siege';
-    if (typeof data.rngState === 'number' && Number.isFinite(data.rngState)) {
-      this.rng.state = data.rngState >>> 0;
-    }
+    if (!isPlainRecord(data)) return false;
+    this.active = resolveModeActiveFlag(data, this.sim.gameMode, 'monolith_siege');
+    restoreModeRngState(this.rng, data.rngState);
     this.config = normalizeMonolithSiegeConfig(
       (data.config as Partial<MonolithSiegeConfig>) || this.sim.monolithSiegeConfig
     );
@@ -1030,28 +1063,9 @@ export class MonolithSiegeSystem {
     if (this.defenderTeams.length === 0 && this.attackerTeams.length === 0) {
       this._syncTeamRoleLists();
     }
-    const cc = data.citadelCenter as { tx?: number; tz?: number; x?: number; z?: number } | null | undefined;
-    this.citadelCenter =
-      cc && typeof cc.tx === 'number' && typeof cc.tz === 'number'
-        ? {
-            tx: cc.tx,
-            tz: cc.tz,
-            x: typeof cc.x === 'number' ? cc.x : (cc.tx + 0.5) * TILE_SIZE,
-            z: typeof cc.z === 'number' ? cc.z : (cc.tz + 0.5) * TILE_SIZE,
-          }
-        : null;
-    this.outerBaileyBaseline = Array.isArray(data.outerBaileyBaseline)
-      ? (data.outerBaileyBaseline as IntegrityBaselineEntry[]).map((e) => ({
-          id: Number(e.id),
-          maxHp: Math.max(1, Number(e.maxHp) || 1),
-        }))
-      : [];
-    this.innerKeepBaseline = Array.isArray(data.innerKeepBaseline)
-      ? (data.innerKeepBaseline as IntegrityBaselineEntry[]).map((e) => ({
-          id: Number(e.id),
-          maxHp: Math.max(1, Number(e.maxHp) || 1),
-        }))
-      : [];
+    this.citadelCenter = parseCitadelCenter(data.citadelCenter);
+    this.outerBaileyBaseline = parseIntegrityBaseline(data.outerBaileyBaseline);
+    this.innerKeepBaseline = parseIntegrityBaseline(data.innerKeepBaseline);
     this.garrisonIds = Array.isArray(data.garrisonIds) ? [...(data.garrisonIds as Array<number | string>)] : [];
     this.firstOuterBreachAtSec =
       typeof data.firstOuterBreachAtSec === 'number' && Number.isFinite(data.firstOuterBreachAtSec)
@@ -1070,28 +1084,16 @@ export class MonolithSiegeSystem {
 
   packNet(): Record<string, unknown> | null {
     if (!this.active) return null;
-    const r2 = (n: number) => Math.round((n || 0) * 100) / 100;
     return {
-      active: this.active,
-      config: { ...this.config },
-      siegeDurationSec: this.siegeDurationSec,
-      clockRemainingSec: r2(this.clockRemainingSec),
-      elapsedSec: r2(this.elapsedSec),
-      reliefArrived: this.reliefArrived,
-      defenderTeams: [...this.defenderTeams],
-      attackerTeams: [...this.attackerTeams],
-      citadelCenter: this.citadelCenter ? { ...this.citadelCenter } : null,
+      ...this._buildSharedPayload(true),
       outerBaileyBaseline: this.outerBaileyBaseline.map((e) => [e.id, e.maxHp]),
       innerKeepBaseline: this.innerKeepBaseline.map((e) => [e.id, e.maxHp]),
-      garrisonIds: [...this.garrisonIds],
-      firstOuterBreachAtSec: this.firstOuterBreachAtSec,
-      firstInnerBreachAtSec: this.firstInnerBreachAtSec,
     };
   }
 
   applyNet(data: Record<string, unknown> | null | undefined): boolean {
-    if (!data || typeof data !== 'object') return false;
-    this.active = data.active !== undefined ? Boolean(data.active) : this.sim.gameMode === 'monolith_siege';
+    if (!isPlainRecord(data)) return false;
+    this.active = resolveModeActiveFlag(data, this.sim.gameMode, 'monolith_siege');
     if (data.config && typeof data.config === 'object') {
       this.config = normalizeMonolithSiegeConfig(data.config as Partial<MonolithSiegeConfig>);
       this.siegeDurationSec = this.config.siegeDurationSec;
@@ -1106,36 +1108,13 @@ export class MonolithSiegeSystem {
     if (Array.isArray(data.defenderTeams)) this.defenderTeams = data.defenderTeams.map(Number);
     if (Array.isArray(data.attackerTeams)) this.attackerTeams = data.attackerTeams.map(Number);
     if (data.citadelCenter !== undefined) {
-      const cc = data.citadelCenter as { tx?: number; tz?: number; x?: number; z?: number } | null;
-      this.citadelCenter =
-        cc && typeof cc.tx === 'number' && typeof cc.tz === 'number'
-          ? {
-              tx: cc.tx,
-              tz: cc.tz,
-              x: typeof cc.x === 'number' ? cc.x : (cc.tx + 0.5) * TILE_SIZE,
-              z: typeof cc.z === 'number' ? cc.z : (cc.tz + 0.5) * TILE_SIZE,
-            }
-          : null;
+      this.citadelCenter = parseCitadelCenter(data.citadelCenter);
     }
     if (Array.isArray(data.outerBaileyBaseline)) {
-      this.outerBaileyBaseline = (data.outerBaileyBaseline as unknown[]).map((entry) =>
-        Array.isArray(entry)
-          ? { id: Number(entry[0]), maxHp: Math.max(1, Number(entry[1]) || 1) }
-          : {
-              id: Number((entry as IntegrityBaselineEntry).id),
-              maxHp: Math.max(1, Number((entry as IntegrityBaselineEntry).maxHp) || 1),
-            }
-      );
+      this.outerBaileyBaseline = parseIntegrityBaseline(data.outerBaileyBaseline);
     }
     if (Array.isArray(data.innerKeepBaseline)) {
-      this.innerKeepBaseline = (data.innerKeepBaseline as unknown[]).map((entry) =>
-        Array.isArray(entry)
-          ? { id: Number(entry[0]), maxHp: Math.max(1, Number(entry[1]) || 1) }
-          : {
-              id: Number((entry as IntegrityBaselineEntry).id),
-              maxHp: Math.max(1, Number((entry as IntegrityBaselineEntry).maxHp) || 1),
-            }
-      );
+      this.innerKeepBaseline = parseIntegrityBaseline(data.innerKeepBaseline);
     }
     if (Array.isArray(data.garrisonIds)) {
       this.garrisonIds = [...(data.garrisonIds as Array<number | string>)];

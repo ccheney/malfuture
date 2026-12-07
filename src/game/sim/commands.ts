@@ -2,12 +2,39 @@
  * Unit command issuance (move, patrol, attack, harvest, salvage, stop), rally points, and MCV pack/deploy.
  */
 
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
+import { TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS } from '../config.js';
-import { BIOME } from '../mapGen.js';
 import type { SimBuildingState, SimScrapField, SimUnitState, SimWaypoint, Simulation } from '../simulation.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
+import {
+  assignHarvesterCrystalPath,
+  forEachFootprintTile,
+  getYardDeployBaseTile,
+  isBuildingTileFootprintBlocked,
+  resetUnitCombatOrders,
+} from './simHelpers.js';
+
+function forEachLivingUnit(sim: Simulation, unitIds: number | number[], visitor: (u: SimUnitState) => void): void {
+  const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
+  for (let i = 0; i < ids.length; i++) {
+    const cand = sim.unitById.get(ids[i]);
+    if (cand && cand.hp > 0) visitor(cand);
+  }
+}
+
+function enqueueAttackWaypoint(u: SimUnitState, target: { x: number; z: number; id: number | string }): void {
+  u.waypoints = u.waypoints || [];
+  const wp: ExtendedWaypoint = {
+    x: target.x,
+    z: target.z,
+    attackMove: false,
+    kind: 'attack',
+    targetId: target.id,
+  };
+  u.waypoints.push(wp);
+  u.patrolPoints = [];
+}
 
 export const VALID_STANCES = new Set(['aggressive', 'guard', 'hold']);
 
@@ -136,12 +163,8 @@ export const commandsMethods = {
 
   setUnitStance(this: Simulation, unitIds: number | number[], stance: string): boolean {
     if (!VALID_STANCES.has(stance)) return false;
-    const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     let changed = false;
-    for (let i = 0; i < ids.length; i++) {
-      const cand = this.unitById.get(ids[i]);
-      const u = cand && cand.hp > 0 ? cand : undefined;
-      if (!u) continue;
+    forEachLivingUnit(this, unitIds, (u) => {
       u.stance = stance;
       if (stance === 'guard') {
         u.guardAnchor = { x: u.x, z: u.z };
@@ -159,7 +182,7 @@ export const commandsMethods = {
         }
       }
       changed = true;
-    }
+    });
     return changed;
   },
 
@@ -282,46 +305,30 @@ export const commandsMethods = {
     targetBuildingId: number | string,
     options: { queue?: boolean } = {}
   ): boolean {
-    const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const queue = Boolean(options?.queue);
     const candTgt = typeof targetBuildingId === 'number' ? this.buildingById.get(targetBuildingId) : undefined;
     const target = candTgt && candTgt.hp > 0 ? candTgt : undefined;
     if (!target) return false;
 
     let assigned = false;
-    for (let i = 0; i < ids.length; i++) {
-      const cand = this.unitById.get(ids[i]);
-      const u = cand && cand.hp > 0 && (cand.isEngineer || cand.type === 'engineer') ? cand : undefined;
-      if (!u) continue;
+    forEachLivingUnit(this, unitIds, (u) => {
+      if (!u.isEngineer && u.type !== 'engineer') return;
       if (this.isEnemyTeam(u.team, target.team) && isEnemySleeperHiddenToViewer(target, this, u.team, false)) {
-        continue;
+        return;
       }
       if (queue && isUnitBusyForQueue(u)) {
-        u.waypoints = u.waypoints || [];
-        const wp: ExtendedWaypoint = {
-          x: target.x,
-          z: target.z,
-          attackMove: false,
-          kind: 'attack',
-          targetId: target.id,
-        };
-        u.waypoints.push(wp);
-        u.patrolPoints = [];
+        enqueueAttackWaypoint(u, target);
         assigned = true;
-        continue;
+        return;
       }
+      resetUnitCombatOrders(u);
       u.engineerTargetId = target.id;
-      u.attackTargetId = null;
-      u.attackPropId = null;
-      u.attackMove = false;
-      u.waypoints = [];
-      u.patrolPoints = [];
       u.moveGoal = { x: target.x, z: target.z };
       u.path = this._computePathForUnit(u, target.x, target.z);
       u.state = 'ENGINEER_ACTION';
       u.stuckTimer = 0;
       assigned = true;
-    }
+    });
     return assigned;
   },
 
@@ -331,21 +338,17 @@ export const commandsMethods = {
     targetId: number | string,
     options: { queue?: boolean } = {}
   ): void {
-    const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const queue = Boolean(options?.queue);
     const target = this.findEntityById(targetId);
     if (!target || target.hp <= 0) return;
 
-    for (let i = 0; i < ids.length; i++) {
-      const cand = this.unitById.get(ids[i]);
-      const u = cand && cand.hp > 0 ? cand : undefined;
-      if (!u) continue;
+    forEachLivingUnit(this, unitIds, (u) => {
       if (u.isEngineer && target.kind === 'building') {
         this.issueEngineerAction([u.id], target.id, { queue });
-        continue;
+        return;
       }
-      if (!u.weapon) continue;
-      if (target.flying && !u.weapon.canHitAir) continue;
+      if (!u.weapon) return;
+      if (target.flying && !u.weapon.canHitAir) return;
       if (typeof target.team === 'number' && this.isEnemyTeam(u.team, target.team)) {
         const concealed =
           target.kind === 'unit'
@@ -353,32 +356,19 @@ export const commandsMethods = {
             : target.kind === 'building'
               ? isEnemySleeperHiddenToViewer(target, this, u.team, false)
               : false;
-        if (concealed) continue;
+        if (concealed) return;
       }
 
       if (queue && isUnitBusyForQueue(u)) {
-        u.waypoints = u.waypoints || [];
-        const wp: ExtendedWaypoint = {
-          x: target.x,
-          z: target.z,
-          attackMove: false,
-          kind: 'attack',
-          targetId: target.id,
-        };
-        u.waypoints.push(wp);
-        u.patrolPoints = [];
-        continue;
+        enqueueAttackWaypoint(u, target);
+        return;
       }
 
-      u.waypoints = [];
-      u.patrolPoints = [];
-      u.engineerTargetId = null;
-      u.attackPropId = null;
+      resetUnitCombatOrders(u);
       u.attackTargetId = target.id;
-      u.attackMove = false;
       u.state = 'ATTACKING';
       u.path = this._computePathForUnit(u, target.x, target.z);
-    }
+    });
   },
 
   issueHarvest(
@@ -413,12 +403,7 @@ export const commandsMethods = {
       u.waypoints = [];
       u.patrolPoints = [];
       if (this._isHarvestableCrystalTile(tx, tz)) {
-        u.targetCrystal = { tx, tz };
-        const w = this.map.tileToWorld(tx, tz);
-        u.path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
-          teamAlliance: this._getAlliance(u.team),
-          teamId: u.team,
-        });
+        assignHarvesterCrystalPath(this, u, tx, tz, false);
         u.state = HARV_STATE.MOVE_TO_CRYSTAL;
       } else {
         u.state = HARV_STATE.SEEK_CRYSTAL;
@@ -477,7 +462,6 @@ export const commandsMethods = {
     tz: number | null = null,
     options: { queue?: boolean } = {}
   ): boolean {
-    const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const queue = Boolean(options?.queue);
     let targetField: SimScrapField | null = null;
     if (tz == null && scrapFieldIdOrTx != null) {
@@ -504,10 +488,8 @@ export const commandsMethods = {
       }
     }
     let ordered = false;
-    for (let i = 0; i < ids.length; i++) {
-      const cand = this.unitById.get(ids[i]);
-      const u = cand && cand.hp > 0 && (cand.type === 'salvager' || cand.isSalvager) ? cand : undefined;
-      if (!u) continue;
+    forEachLivingUnit(this, unitIds, (u) => {
+      if (u.type !== 'salvager' && !u.isSalvager) return;
       const isBusy = isUnitBusyForQueue(u);
       if (queue && isBusy && targetField) {
         u.waypoints = u.waypoints || [];
@@ -521,7 +503,7 @@ export const commandsMethods = {
         u.waypoints.push(wp);
         u.patrolPoints = [];
         ordered = true;
-        continue;
+        return;
       }
       u.waypoints = [];
       u.patrolPoints = [];
@@ -535,7 +517,7 @@ export const commandsMethods = {
         u.state = SALVAGER_STATE.SEEK_SCRAP;
       }
       ordered = true;
-    }
+    });
     return ordered;
   },
 
@@ -545,7 +527,6 @@ export const commandsMethods = {
     buildingId: number | null = null,
     options: { queue?: boolean } = {}
   ): boolean {
-    const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
     const queue = Boolean(options?.queue);
     const candExplicitDrop = buildingId != null ? this.buildingById.get(buildingId) : undefined;
     const explicitDrop =
@@ -555,10 +536,8 @@ export const commandsMethods = {
         ? candExplicitDrop
         : null;
     let ordered = false;
-    for (let i = 0; i < ids.length; i++) {
-      const candU = this.unitById.get(ids[i]);
-      const u = candU && candU.hp > 0 && (candU.type === 'salvager' || candU.isSalvager) ? candU : undefined;
-      if (!u) continue;
+    forEachLivingUnit(this, unitIds, (u) => {
+      if (u.type !== 'salvager' && !u.isSalvager) return;
       if (queue && isUnitBusyForQueue(u)) {
         const drop = explicitDrop && explicitDrop.team === u.team ? explicitDrop : this._findNearestAlloyDropoff(u);
         u.waypoints = u.waypoints || [];
@@ -572,7 +551,7 @@ export const commandsMethods = {
         u.waypoints.push(wp);
         u.patrolPoints = [];
         ordered = true;
-        continue;
+        return;
       }
       u.waypoints = [];
       u.patrolPoints = [];
@@ -580,23 +559,14 @@ export const commandsMethods = {
       u.state = SALVAGER_STATE.RETURN_SMELTER;
       u.path = [];
       ordered = true;
-    }
+    });
     return ordered;
   },
 
   issueStop(this: Simulation, unitIds: number | number[]): void {
-    const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
-    for (let i = 0; i < ids.length; i++) {
-      const cand = this.unitById.get(ids[i]);
-      const u = cand && cand.hp > 0 ? cand : undefined;
-      if (!u) continue;
+    forEachLivingUnit(this, unitIds, (u) => {
       u.path = [];
-      u.waypoints = [];
-      u.patrolPoints = [];
-      u.engineerTargetId = null;
-      u.attackTargetId = null;
-      u.attackPropId = null;
-      u.attackMove = false;
+      resetUnitCombatOrders(u);
       u.moveGoal = null;
       u.guardAnchor = u.stance === 'guard' ? { x: u.x, z: u.z } : null;
       u.state =
@@ -605,7 +575,7 @@ export const commandsMethods = {
           : u.type === 'salvager' || u.isSalvager
             ? SALVAGER_STATE.SEEK_SCRAP
             : 'IDLE';
-    }
+    });
   },
 
   setRallyPoint(this: Simulation, buildingId: number, wx: number, wz: number): boolean {
@@ -684,23 +654,11 @@ export const commandsMethods = {
     }
     const apronGrid = this._ensureExitApronGrid();
     const salvageNodes = this.map.salvageNodes || [];
-    for (let dz = 0; dz < def.h; dz++) {
-      for (let dx = 0; dx < def.w; dx++) {
-        const cx = tx + dx;
-        const cz = tz + dz;
-        const idx = cz * MAP_SIZE + cx;
-        const biome = this.map.biomes[idx];
-        const hasGate = this.pathfinder.gateTeamGrid ? this.pathfinder.gateTeamGrid[idx] >= 0 : false;
-        if (this.pathfinder.buildingGrid[idx] !== 0 || hasGate) return false;
-        if (apronGrid[idx] !== 0) return false;
-        if (biome === BIOME.SEEP || biome === BIOME.WATER) return false;
-        if (biome === BIOME.CLIFF && this.map.walkGrid[idx] === 0 && this.pathfinder.propGrid[idx] === 0) return false;
-        for (let s = 0; s < salvageNodes.length; s++) {
-          const sn = salvageNodes[s];
-          if (Math.abs(cx - sn.tx) <= 1 && Math.abs(cz - sn.tz) <= 1) return false;
-        }
-      }
-    }
+    const blocked = forEachFootprintTile(this.map, tx, tz, def.w, def.h, (cx, cz, idx) => {
+      const check = isBuildingTileFootprintBlocked(this, cx, cz, idx, apronGrid, salvageNodes, {});
+      return check.blockedByEntity || check.blockedByExit || check.blockedByTerrain;
+    });
+    if (blocked) return false;
     const minX = tx * TILE_SIZE;
     const maxX = (tx + def.w) * TILE_SIZE;
     const minZ = tz * TILE_SIZE;
@@ -743,11 +701,7 @@ export const commandsMethods = {
       }
       return null;
     }
-    const yardDef = BUILDINGS.yard || { w: 4, h: 4 };
-    const yw = yardDef.w || 4;
-    const yh = yardDef.h || 4;
-    const baseTx = Math.round(u.x / TILE_SIZE - yw * 0.5);
-    const baseTz = Math.round(u.z / TILE_SIZE - yh * 0.5);
+    const { yw, yh, baseTx, baseTz } = getYardDeployBaseTile(u.x, u.z);
     const candidates: Array<[number, number, number]> = [];
     for (let dz = -4; dz <= 4; dz++) {
       for (let dx = -4; dx <= 4; dx++) {

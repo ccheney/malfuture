@@ -6,6 +6,8 @@
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { PALETTE, getPalette, hexToRgb } from '../../assets/palette.js';
+import { pushAlignedGroundQuad } from './fxPrimitives.js';
+import { emitFxQuadPoints, writeFxQuadToArrays } from './subRendererCommon.js';
 import {
   isCityBuildingProp,
   isDeadPropColorStyle,
@@ -752,72 +754,78 @@ function getPreBloomCallbacks(
   return cache;
 }
 
-function writePreBloomVertex(
-  verts: Float32Array,
-  offset: number,
-  px: number,
-  py: number,
-  pz: number,
-  u: number,
-  v: number,
-  r: number,
-  g: number,
-  b: number,
-  flagX: number,
-  flagY: number,
-  flagZ: number
+function pushJaggedVoltaicBeam(
+  ctx: RendererContext,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  segs: number,
+  jitterScale: number,
+  yJitterScale: number,
+  outerWidth: number,
+  fade: number,
+  time: number,
+  seed: number
 ): void {
-  verts[offset] = px;
-  verts[offset + 1] = py;
-  verts[offset + 2] = pz;
-  verts[offset + 3] = 0;
-  verts[offset + 4] = 1;
-  verts[offset + 5] = 0;
-  verts[offset + 6] = u;
-  verts[offset + 7] = v;
-  verts[offset + 8] = r;
-  verts[offset + 9] = g;
-  verts[offset + 10] = b;
-  verts[offset + 11] = flagX;
-  verts[offset + 12] = flagY;
-  verts[offset + 13] = flagZ;
+  let prevX = ax,
+    prevY = ay,
+    prevZ = az;
+  for (let s = 1; s <= segs; s++) {
+    const frac = s / segs;
+    const jitter = s === segs ? 0 : jitterScale * Math.sin(time * 55 + s * 4.7 + seed);
+    const nx = lerp(ax, bx, frac) + jitter;
+    const ny = lerp(ay, by, frac) + Math.cos(time * 48 + s * 3.1) * (s === segs ? 0 : yJitterScale);
+    const nz = lerp(az, bz, frac) - jitter * 0.7;
+    ctx._pushGroundLine(
+      prevX,
+      prevY,
+      prevZ,
+      nx,
+      ny,
+      nz,
+      outerWidth * fade,
+      PALETTE.vitrix.voltaicMid,
+      1.8,
+      0.78 * fade,
+      0
+    );
+    ctx._pushGroundLine(prevX, prevY, prevZ, nx, ny, nz, 0.08 * fade, PALETTE.vitrix.voltaicCore, 2.2, 0.98 * fade, 0);
+    prevX = nx;
+    prevY = ny;
+    prevZ = nz;
+  }
 }
 
-function writePreBloomQuad(
-  verts: Float32Array,
-  indices: Uint32Array,
+function writePreBloomQuadCorners(
+  state: PreBloomBatchState,
   vBase: number,
-  vFloat: number,
   iIdx: number,
-  x0: number,
-  y0: number,
-  z0: number,
-  x1: number,
-  y1: number,
-  z1: number,
-  x2: number,
-  y2: number,
-  z2: number,
-  x3: number,
-  y3: number,
-  z3: number,
-  r: number,
-  g: number,
-  b: number,
+  p0: readonly [number, number, number],
+  p1: readonly [number, number, number],
+  p2: readonly [number, number, number],
+  p3: readonly [number, number, number],
+  col: readonly [number, number, number],
   flagX: number,
   flagY: number,
   flagZ: number
 ): void {
-  writePreBloomVertex(verts, vFloat, x0, y0, z0, 0, 0, r, g, b, flagX, flagY, flagZ);
-  writePreBloomVertex(verts, vFloat + 14, x1, y1, z1, 1, 0, r, g, b, flagX, flagY, flagZ);
-  writePreBloomVertex(verts, vFloat + 28, x2, y2, z2, 1, 1, r, g, b, flagX, flagY, flagZ);
-  writePreBloomVertex(verts, vFloat + 42, x3, y3, z3, 0, 1, r, g, b, flagX, flagY, flagZ);
-  indices[iIdx] = vBase;
-  indices[iIdx + 1] = vBase + 1;
-  indices[iIdx + 2] = vBase + 2;
-  indices[iIdx + 3] = vBase;
-  indices[iIdx + 4] = vBase + 2;
-  indices[iIdx + 5] = vBase + 3;
+  emitFxQuadPoints(
+    (...args) => writeFxQuadToArrays(state.verts, state.indices, vBase, iIdx, ...args),
+    p0,
+    p1,
+    p2,
+    p3,
+    col,
+    flagX,
+    flagY,
+    flagZ,
+    0,
+    1,
+    0
+  );
 }
 
 /** The renderer's sprite and smoke batch, built on first use for the current context. */
@@ -1148,46 +1156,7 @@ export const fxPassMethods = {
         }
         continue;
       }
-      const segs = 7;
-      let prevX = ax,
-        prevY = ay,
-        prevZ = az;
-      for (let s = 1; s <= segs; s++) {
-        const frac = s / segs;
-        const jitter = s === segs ? 0 : 0.42 * Math.sin(time * 55 + s * 4.7 + i);
-        const nx = lerp(ax, bx, frac) + jitter;
-        const ny = lerp(ay, by, frac) + Math.cos(time * 48 + s * 3.1) * (s === segs ? 0 : 0.26);
-        const nz = lerp(az, bz, frac) - jitter * 0.7;
-        this._pushGroundLine(
-          prevX,
-          prevY,
-          prevZ,
-          nx,
-          ny,
-          nz,
-          0.22 * fade,
-          PALETTE.vitrix.voltaicMid,
-          1.8,
-          0.78 * fade,
-          0
-        );
-        this._pushGroundLine(
-          prevX,
-          prevY,
-          prevZ,
-          nx,
-          ny,
-          nz,
-          0.08 * fade,
-          PALETTE.vitrix.voltaicCore,
-          2.2,
-          0.98 * fade,
-          0
-        );
-        prevX = nx;
-        prevY = ny;
-        prevZ = nz;
-      }
+      pushJaggedVoltaicBeam(this, ax, ay, az, bx, by, bz, 7, 0.42, 0.26, 0.22, fade, time, i);
     }
   },
 
@@ -1221,46 +1190,7 @@ export const fxPassMethods = {
         const ay = fx.y1 ?? fx.y0 ?? this.sampleTerrainHeight(ax, az) + 2.2;
         const by = fx.y2 ?? this.sampleTerrainHeight(bx, bz) + 0.8;
 
-        const segs = 7;
-        let prevX = ax,
-          prevY = ay,
-          prevZ = az;
-        for (let s = 1; s <= segs; s++) {
-          const frac = s / segs;
-          const jitter = s === segs ? 0 : 0.45 * Math.sin(time * 55 + s * 4.7 + i);
-          const nx = lerp(ax, bx, frac) + jitter;
-          const ny = lerp(ay, by, frac) + Math.cos(time * 48 + s * 3.1) * (s === segs ? 0 : 0.28);
-          const nz = lerp(az, bz, frac) - jitter * 0.7;
-          this._pushGroundLine(
-            prevX,
-            prevY,
-            prevZ,
-            nx,
-            ny,
-            nz,
-            0.24 * fade,
-            PALETTE.vitrix.voltaicMid,
-            1.8,
-            0.78 * fade,
-            0
-          );
-          this._pushGroundLine(
-            prevX,
-            prevY,
-            prevZ,
-            nx,
-            ny,
-            nz,
-            0.08 * fade,
-            PALETTE.vitrix.voltaicCore,
-            2.2,
-            0.98 * fade,
-            0
-          );
-          prevX = nx;
-          prevY = ny;
-          prevZ = nz;
-        }
+        pushJaggedVoltaicBeam(this, ax, ay, az, bx, by, bz, 7, 0.45, 0.28, 0.24, fade, time, i);
       } else if (fxKind === 'harvest' || fxKind === 'harvest_spark') {
         if (
           !this._isWorldVisible(sim, fxX, fxZ) &&
@@ -1453,76 +1383,15 @@ export const fxPassMethods = {
             3.0,
             1
           );
-          this._pushFxQuadRaw(
-            fxX - r,
-            y,
-            fxZ - r,
-            fxX + r,
-            y,
-            fxZ - r,
-            fxX + r,
-            y,
-            fxZ + r,
-            fxX - r,
-            y,
-            fxZ + r,
-            vc[0],
-            vc[1],
-            vc[2],
-            2.0,
-            fade * 0.95,
-            3.0,
-            1
-          );
-          this._pushFxQuadRaw(
-            fxX - rInner,
-            y + 0.16,
-            fxZ - rInner,
-            fxX + rInner,
-            y + 0.16,
-            fxZ - rInner,
-            fxX + rInner,
-            y + 0.16,
-            fxZ + rInner,
-            fxX - rInner,
-            y + 0.16,
-            fxZ + rInner,
-            vm[0],
-            vm[1],
-            vm[2],
-            1.7,
-            fade * 0.72,
-            3.0,
-            1
-          );
+          pushAlignedGroundQuad(this, fxX, y, fxZ, r, r, vc, 2.0, fade * 0.95, 3.0, 1);
+          pushAlignedGroundQuad(this, fxX, y + 0.16, fxZ, rInner, rInner, vm, 1.7, fade * 0.72, 3.0, 1);
           this._pushBillboardQuad(fxX, y + 0.65, fxZ, 1.4 * fade, 1.4 * fade, camera, vc, 2.0, fade, 1.0);
         } else if (fxKind === 'emp_ring') {
           const maxR = fx.radius || 8.0;
           const easeOut = 1 - Math.pow(1 - t, 2.4);
           const r = maxR * (0.2 + 0.85 * easeOut);
           const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.16;
-          const vc = PALETTE.vitrix.voltaicCore;
-          this._pushFxQuadRaw(
-            fxX - r,
-            y,
-            fxZ - r,
-            fxX + r,
-            y,
-            fxZ - r,
-            fxX + r,
-            y,
-            fxZ + r,
-            fxX - r,
-            y,
-            fxZ + r,
-            vc[0],
-            vc[1],
-            vc[2],
-            1.9,
-            fade * 0.9,
-            3.0,
-            1
-          );
+          pushAlignedGroundQuad(this, fxX, y, fxZ, r, r, PALETTE.vitrix.voltaicCore, 1.9, fade * 0.9, 3.0, 1);
         } else if (fxKind === 'emp_zap') {
           const r = (fx.radius || 1.0) * (0.6 + 0.6 * t);
           this._pushBillboardQuad(fxX, fx.y ?? 1.5, fxZ, r, r, camera, PALETTE.vitrix.voltaicCore, 2.2, fade, 1.0);
@@ -1585,27 +1454,7 @@ export const fxPassMethods = {
           const liftY = y + t * 2.4;
           const vm = PALETTE.vitrix.voltaicMid;
           const vc = PALETTE.vitrix.voltaicCore;
-          this._pushFxQuadRaw(
-            fxX - r,
-            y,
-            fxZ - r,
-            fxX + r,
-            y,
-            fxZ - r,
-            fxX + r,
-            y,
-            fxZ + r,
-            fxX - r,
-            y,
-            fxZ + r,
-            vm[0],
-            vm[1],
-            vm[2],
-            1.7,
-            fade,
-            3.0,
-            1
-          );
+          pushAlignedGroundQuad(this, fxX, y, fxZ, r, r, vm, 1.7, fade, 3.0, 1);
           const lr = r * 0.8;
           this._pushFxQuadRaw(
             fxX - lr,
@@ -1876,7 +1725,6 @@ export const fxPassMethods = {
     const verts = state.verts;
     const indices = state.indices;
     let vBase = 0;
-    let vFloat = 0;
     let iIdx = 0;
 
     const view = camera.view;
@@ -1896,33 +1744,20 @@ export const fxPassMethods = {
       const hw = sc.width * 0.5;
       const dx = hRx * hw;
       const dz = hRz * hw;
-      writePreBloomQuad(
-        verts,
-        indices,
+      writePreBloomQuadCorners(
+        state,
         vBase,
-        vFloat,
         iIdx,
-        sc.x - dx,
-        sc.y,
-        sc.z - dz,
-        sc.x + dx,
-        sc.y,
-        sc.z + dz,
-        sc.x + dx,
-        sc.y + sc.height,
-        sc.z + dz,
-        sc.x - dx,
-        sc.y + sc.height,
-        sc.z - dz,
-        sc.color[0],
-        sc.color[1],
-        sc.color[2],
+        [sc.x - dx, sc.y, sc.z - dz],
+        [sc.x + dx, sc.y, sc.z + dz],
+        [sc.x + dx, sc.y + sc.height, sc.z + dz],
+        [sc.x - dx, sc.y + sc.height, sc.z - dz],
+        sc.color,
         -2.0,
         sc.emberIntensity,
         sc.seed
       );
       vBase += 4;
-      vFloat += 56;
       iIdx += 6;
     }
     const smokeIndexCount = iIdx;
@@ -1937,33 +1772,20 @@ export const fxPassMethods = {
       const ux = camUx * hw;
       const uy = camUy * hw;
       const uz = camUz * hw;
-      writePreBloomQuad(
-        verts,
-        indices,
+      writePreBloomQuadCorners(
+        state,
         vBase,
-        vFloat,
         iIdx,
-        sp.x - rx - ux,
-        sp.y - ry - uy,
-        sp.z - rz - uz,
-        sp.x + rx - ux,
-        sp.y + ry - uy,
-        sp.z + rz - uz,
-        sp.x + rx + ux,
-        sp.y + ry + uy,
-        sp.z + rz + uz,
-        sp.x - rx + ux,
-        sp.y - ry + uy,
-        sp.z - rz + uz,
-        sp.color[0],
-        sp.color[1],
-        sp.color[2],
+        [sp.x - rx - ux, sp.y - ry - uy, sp.z - rz - uz],
+        [sp.x + rx - ux, sp.y + ry - uy, sp.z + rz - uz],
+        [sp.x + rx + ux, sp.y + ry + uy, sp.z + rz + uz],
+        [sp.x - rx + ux, sp.y - ry + uy, sp.z - rz + uz],
+        sp.color,
         SPRITE_SUBTYPE_FLAG[sp.kind],
         sp.emissive,
         sp.seed
       );
       vBase += 4;
-      vFloat += 56;
       iIdx += 6;
     }
     const spriteIndexCount = iIdx - smokeIndexCount;

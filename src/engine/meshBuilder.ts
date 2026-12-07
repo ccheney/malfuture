@@ -288,15 +288,28 @@ export class MeshBuilder {
     this.addTriangle(p0, p2, q3, uv0, uv2, u3, opts, null);
   }
 
+  private _makeBoxTransforms(
+    cx: number,
+    cy: number,
+    cz: number,
+    opts: MeshBuildOpts
+  ): {
+    xf: (x: number, y: number, z: number) => [number, number, number];
+    xformDir: (dx: number, dy: number, dz: number) => [number, number, number];
+  } {
+    const xf = makeTransformFn(cx, cy, cz, opts);
+    const r = opts.rot || [0, 0, 0];
+    const xformDir = (dx: number, dy: number, dz: number): [number, number, number] =>
+      rotateYXZ(dx, dy, dz, r[0] || 0, r[1] || 0, r[2] || 0);
+    return { xf, xformDir };
+  }
+
   addBox(cx: number, cy: number, cz: number, w: number, h: number, d: number, opts: MeshBuildOpts = {}): this {
     const hx = w * 0.5,
       hy = h * 0.5,
       hz = d * 0.5;
     if (hx <= 1e-6 || hy <= 1e-6 || hz <= 1e-6) return this;
-    const xf = makeTransformFn(cx, cy, cz, opts);
-    const r = opts.rot || [0, 0, 0];
-    const xformDir = (dx: number, dy: number, dz: number): [number, number, number] =>
-      rotateYXZ(dx, dy, dz, r[0] || 0, r[1] || 0, r[2] || 0);
+    const { xf, xformDir } = this._makeBoxTransforms(cx, cy, cz, opts);
 
     const p000 = xf(-hx, -hy, -hz);
     const p100 = xf(hx, -hy, -hz);
@@ -335,10 +348,7 @@ export class MeshBuilder {
     const ix = hx - b,
       iy = hy - b,
       iz = hz - b;
-    const xf = makeTransformFn(cx, cy, cz, opts);
-    const r = opts.rot || [0, 0, 0];
-    const xformDir = (dx: number, dy: number, dz: number): [number, number, number] =>
-      rotateYXZ(dx, dy, dz, r[0] || 0, r[1] || 0, r[2] || 0);
+    const { xf, xformDir } = this._makeBoxTransforms(cx, cy, cz, opts);
 
     const vx = (sx: number, sy: number, sz: number): [number, number, number] => xf(sx * hx, sy * iy, sz * iz);
     const vy = (sx: number, sy: number, sz: number): [number, number, number] => xf(sx * ix, sy * hy, sz * iz);

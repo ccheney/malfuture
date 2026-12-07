@@ -12,6 +12,23 @@
  */
 
 import { MAP_SIZE, TILE_SIZE, SeededRNG, clamp } from '../engine/math.js';
+import {
+  countLiveTeamBuildings,
+  createModeRng,
+  createNetSyncTracker,
+  flushCrystalSimDirty,
+  forEachLiveEntity,
+  forEachNonNull,
+  forEachPlayableTeam,
+  isPlainRecord,
+  packActiveModeState,
+  resetNetSyncTracker,
+  resolveModeActiveFlag,
+  restoreModeRngState,
+  round2,
+  updateNetSyncTracker,
+  type NetSyncTracker,
+} from './modeHelpers.js';
 import { BUILDINGS, NOMADIC_PROTOCOL_CONFIG, UNITS, getNomadicReserveScale, normalizeNomadicConfig } from './config.js';
 import { CrystalSim, CRYSTAL_STARFIRE, type CrystalSimLike } from './crystalSim.js';
 import type { CacheVaultSystem } from './cacheVaultSystem.js';
@@ -56,14 +73,13 @@ export class NomadicSystem {
   lastCataclysmAtSec: number | null;
   lastCataclysmType: string | null;
   creepingCataclysmEnabled: boolean;
-  private _yardCampAnchors: Record<number, { tx: number; tz: number; x: number; z: number; campSec: number }>;
-  _netVer: number;
-  private _lastNetTimeStep: number;
-  private _lastNetSignature: string;
+  private _yardCampAnchors: Record<number, { tx: number; tz: number; x: number; z: number; campSec: number }> = {};
+  _netVer = 1;
+  private _netSync: NetSyncTracker = createNetSyncTracker();
 
   constructor(sim: Simulation, options: { skipInit?: boolean } = {}) {
     this.sim = sim;
-    this.rng = new SeededRNG(((sim.seed || 1337) ^ 0x4e0d41c7) >>> 0);
+    this.rng = createModeRng(sim.seed, 0x4e0d41c7);
     this.active = sim.gameMode === 'nomadic_mcv';
     this.config = normalizeNomadicConfig(sim.nomadicConfig);
     this.reserveScale = getNomadicReserveScale(this.config.depletionRate);
@@ -84,10 +100,6 @@ export class NomadicSystem {
     this.lastCataclysmAtSec = null;
     this.lastCataclysmType = null;
     this.creepingCataclysmEnabled = this._resolveCreepingCataclysmEnabled();
-    this._yardCampAnchors = {};
-    this._netVer = 1;
-    this._lastNetTimeStep = -1;
-    this._lastNetSignature = '';
 
     if (this.active && !options.skipInit) {
       this.bootstrapNomadicMatch();
@@ -138,27 +150,11 @@ export class NomadicSystem {
   }
 
   getTeamYardCount(team: number): number {
-    let count = 0;
-    const buildings = this.sim.buildings || [];
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (b && b.team === team && b.hp > 0 && b.type === 'yard') {
-        count++;
-      }
-    }
-    return count;
+    return countLiveTeamBuildings(this.sim.buildings, team, (b) => b.type === 'yard');
   }
 
   getTeamBuildingCount(team: number): number {
-    let count = 0;
-    const buildings = this.sim.buildings || [];
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b || b.team !== team || b.hp <= 0) continue;
-      if (BUILDINGS[b.type]?.isWall) continue;
-      count++;
-    }
-    return count;
+    return countLiveTeamBuildings(this.sim.buildings, team, (b) => !BUILDINGS[b.type]?.isWall);
   }
 
   canDeployMcv(team: number): boolean {
@@ -218,10 +214,7 @@ export class NomadicSystem {
     this.bootstrapped = true;
 
     const caravan = NOMADIC_PROTOCOL_CONFIG.caravanStart;
-    const teams = this.sim.teams || [];
-    for (let t = 0; t < teams.length; t++) {
-      const ts = teams[t];
-      if (!ts || ts.isWaveDirector) continue;
+    forEachPlayableTeam(this.sim.teams, (ts) => {
       ts.credits = Math.max(ts.credits, caravan.startingCredits);
       ts.baseStorage = Math.max(ts.baseStorage, caravan.baseStorage, ts.credits);
       ts.storageCap = Math.max(ts.storageCap || 0, ts.baseStorage);
@@ -229,7 +222,7 @@ export class NomadicSystem {
       ts.baseAlloyStorage = Math.max(ts.baseAlloyStorage || 0, caravan.baseAlloyStorage, ts.alloy);
       ts.alloyStorageCap = Math.max(ts.alloyStorageCap || 0, ts.baseAlloyStorage);
       ts.alloyIncome = 0;
-    }
+    });
 
     const scale = this.reserveScale;
     const cs = this.sim.crystalSim;
@@ -264,23 +257,17 @@ export class NomadicSystem {
           cs.seepReserves[ni] = 0;
         }
       }
-      if (changed) {
-        cs._dirty = true;
-        cs.rebuildRenderData();
-      }
+      flushCrystalSimDirty(cs, changed);
     }
 
-    const scrapFields = this.sim.scrapFields || [];
-    for (let i = 0; i < scrapFields.length; i++) {
-      const sf = scrapFields[i];
-      if (!sf) continue;
+    forEachNonNull(this.sim.scrapFields, (sf) => {
       const baseMax = sf.maxAmount || sf.amount || (sf.isStarter ? 1400 : 3200);
       const baseAmt = sf.amount ?? baseMax;
       const scaledMax = Math.max(100, Math.round(baseMax * scale));
       const scaledAmt = Math.min(scaledMax, Math.max(100, Math.round(baseAmt * scale)));
       sf.maxAmount = scaledMax;
       sf.amount = scaledAmt;
-    }
+    });
 
     this.markNetDirty();
   }
@@ -299,23 +286,20 @@ export class NomadicSystem {
         suddenDeathEliminated: Boolean(this.teamSuddenDeathEliminated[t]),
       };
     }
-    const buildings = this.sim.buildings || [];
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b || b.hp <= 0 || !out[b.team]) continue;
+    forEachLiveEntity(this.sim.buildings, (b) => {
       const st = out[b.team];
+      if (!st) return;
       st.buildings++;
       if (!BUILDINGS[b.type]?.isWall) st.nonWallBuildings++;
       if (b.type === 'yard') st.yards++;
-    }
-    const units = this.sim.units || [];
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u || u.hp <= 0 || !out[u.team]) continue;
+    });
+    forEachLiveEntity(this.sim.units, (u) => {
+      const st = out[u.team];
+      if (!st) return;
       if (u.type === 'mcv' || UNITS[u.type]?.isMcv) {
-        out[u.team].mcvs++;
+        st.mcvs++;
       }
-    }
+    });
     return out;
   }
 
@@ -765,16 +749,13 @@ export class NomadicSystem {
       const s = stats[Number(keys[i])];
       sig += `|${keys[i]}:${s.yards},${s.mcvs},${s.nonWallBuildings},${s.relocations},${s.suddenDeathEliminated ? 1 : 0}`;
     }
-    if (timeStep !== this._lastNetTimeStep || sig !== this._lastNetSignature) {
-      this._lastNetTimeStep = timeStep;
-      this._lastNetSignature = sig;
+    if (updateNetSyncTracker(this._netSync, timeStep, sig)) {
       this._netVer++;
     }
   }
 
-  private _buildDirectorState(): NomadicDirectorState {
+  private _getDirectorTelemetryFields() {
     return {
-      nextOasisBloomIn: Math.round(Math.max(0, this.nextOasisBloomTimer) * 100) / 100,
       oasisBloomsTriggered: this.oasisBloomsTriggered,
       dropPodsTriggered: this.dropPodsTriggered,
       cataclysmsTriggered: this.cataclysmsTriggered,
@@ -783,6 +764,13 @@ export class NomadicSystem {
       lastCataclysmAtSec: this.lastCataclysmAtSec,
       lastCataclysmType: this.lastCataclysmType,
       creepingCataclysmEnabled: this.isCreepingCataclysmEnabled(),
+    };
+  }
+
+  private _buildDirectorState(): NomadicDirectorState {
+    return {
+      nextOasisBloomIn: round2(Math.max(0, this.nextOasisBloomTimer)),
+      ...this._getDirectorTelemetryFields(),
     };
   }
 
@@ -832,11 +820,9 @@ export class NomadicSystem {
   }
 
   restore(data: Record<string, unknown> | null | undefined): boolean {
-    if (!data || typeof data !== 'object') return false;
-    this.active = data.active !== undefined ? Boolean(data.active) : this.sim.gameMode === 'nomadic_mcv';
-    if (typeof data.rngState === 'number' && Number.isFinite(data.rngState)) {
-      this.rng.state = data.rngState >>> 0;
-    }
+    if (!isPlainRecord(data)) return false;
+    this.active = resolveModeActiveFlag(data, this.sim.gameMode, 'nomadic_mcv');
+    restoreModeRngState(this.rng, data.rngState);
     this.config = normalizeNomadicConfig((data.config as Partial<NomadicConfig>) || this.sim.nomadicConfig);
     this.reserveScale =
       typeof data.reserveScale === 'number' && Number.isFinite(data.reserveScale)
@@ -910,44 +896,32 @@ export class NomadicSystem {
         };
       }
     }
-    this._lastNetTimeStep = Math.round(this.elapsedSec * 10);
-    this._lastNetSignature = '';
-    this._netVer++;
+    resetNetSyncTracker(this._netSync, this.elapsedSec);
+    this.markNetDirty();
     return true;
   }
 
   packNet(): Record<string, unknown> | null {
-    if (!this.active) return null;
-    const r2 = (n: number): number => Math.round((n || 0) * 100) / 100;
-    return {
-      active: this.active,
-      config: { ...this.config },
+    return packActiveModeState(this.active, this.config, {
       reserveScale: this.reserveScale,
-      elapsedSec: r2(this.elapsedSec),
+      elapsedSec: round2(this.elapsedSec),
       totalRelocations: this.totalRelocations,
       teamRelocations: [...this.teamRelocations],
       teamSuddenDeathEliminated: [...this.teamSuddenDeathEliminated],
       activeOases: this.activeOases.map((o) => ({
         ...o,
-        x: r2(o.x),
-        z: r2(o.z),
-        spawnedAtSec: r2(o.spawnedAtSec),
+        x: round2(o.x),
+        z: round2(o.z),
+        spawnedAtSec: round2(o.spawnedAtSec),
       })),
-      nextOasisBloomTimer: r2(this.nextOasisBloomTimer),
-      oasisBloomsTriggered: this.oasisBloomsTriggered,
-      dropPodsTriggered: this.dropPodsTriggered,
-      cataclysmsTriggered: this.cataclysmsTriggered,
-      lastBloomAtSec: this.lastBloomAtSec,
-      lastDropPodAtSec: this.lastDropPodAtSec,
-      lastCataclysmAtSec: this.lastCataclysmAtSec,
-      lastCataclysmType: this.lastCataclysmType,
-      creepingCataclysmEnabled: this.isCreepingCataclysmEnabled(),
-    };
+      nextOasisBloomTimer: round2(this.nextOasisBloomTimer),
+      ...this._getDirectorTelemetryFields(),
+    });
   }
 
   applyNet(data: Record<string, unknown> | null | undefined): boolean {
-    if (!data || typeof data !== 'object') return false;
-    this.active = data.active !== undefined ? Boolean(data.active) : this.sim.gameMode === 'nomadic_mcv';
+    if (!isPlainRecord(data)) return false;
+    this.active = resolveModeActiveFlag(data, this.sim.gameMode, 'nomadic_mcv');
     if (data.config && typeof data.config === 'object') {
       this.config = normalizeNomadicConfig(data.config as Partial<NomadicConfig>);
       this.reserveScale = getNomadicReserveScale(this.config.depletionRate);
@@ -1048,8 +1022,7 @@ export class NomadicSystem {
       this.creepingCataclysmEnabled = Boolean(data.creepingCataclysmEnabled);
     }
     this.bootstrapped = true;
-    this._lastNetTimeStep = Math.round(this.elapsedSec * 10);
-    this._lastNetSignature = '';
+    resetNetSyncTracker(this._netSync, this.elapsedSec);
     this._netVer++;
     return true;
   }

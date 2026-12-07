@@ -7,18 +7,26 @@ import { WAVE6_PASSABLE_PROP_TYPES, WAVE7_PASSABLE_PROP_TYPES } from '../../asse
 import { coverFieldWalkSpread, nearestCoverFieldWalkPerSpawn } from './coverFields.js';
 import {
   KERB_PASSABLE_ACCENTS,
+  OCTO_DIRS,
   SKYLINE_SIGN_PROP_TYPES,
+  countCoarseOctoNeighbors,
+  floodWalkableReach,
+  forEachBridgeSpanSample,
+  getBridgeEndpoints,
   isTileInStartViewport,
+  labelAsphaltComponents as labelSharedAsphaltComponents,
+  markMaskDisk,
   type MapDataFields,
   type MapGenerationMetrics,
 } from './constants.js';
 import { buildTerrainStepMask, octileCostField, RAW_COST_INF } from './fields.js';
 import { buildWalkableOutskirtsMask } from './landUse.js';
+import { buildCoarseOccupancyGrid, hasCoarseSettlementLoop } from './networkPlanning.js';
 import { NON_BLOCKING_AMBIENT_PROPS, blockingFootprintTiles, buildLinkLaneClearanceMask } from './propPlacement.js';
 import { HAZARD_SITE_REACH, SCENE_BASE_KEEPOUT_RADIUS } from './sceneComposer.js';
 import { getSceneKitById } from './sceneKits/index.js';
 import { smallestPairGap } from './contestedAnchors.js';
-import { tunnelCrossSectionTiles } from './crossings.js';
+import { isWaterBracketedTile, tunnelCrossSectionTiles } from './crossings.js';
 import {
   BASE_ROAD_REACH,
   CROSSING_END_REACH,
@@ -105,23 +113,7 @@ export {
   PYLON_PATH_REACH,
 } from './worldGraph.js';
 
-const CARDINAL_4: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
-
-const OCTO_8: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [1, 1],
-  [1, -1],
-  [-1, 1],
-  [-1, -1],
-];
+const OCTO_8 = OCTO_DIRS;
 
 export type RuleAnchorKind =
   | 'techLandmark'
@@ -557,38 +549,7 @@ function spawnsWalkConnected(
   size: number,
   spawns: ReadonlyArray<{ tx: number; tz: number }>
 ): boolean {
-  const N = size * size;
-  const visited = new Uint8Array(N);
-  const queue = new Int32Array(N);
-  const isPassable = (idx: number): boolean => {
-    if (walk[idx] !== 1) return false;
-    const b = biomes[idx];
-    return b !== AUDIT_BIOME.CLIFF && b !== AUDIT_BIOME.WATER && b !== AUDIT_BIOME.SEEP;
-  };
-  const canStep = (aIdx: number, bIdx: number): boolean =>
-    biomes[aIdx] === AUDIT_BIOME.RAMP ||
-    biomes[bIdx] === AUDIT_BIOME.RAMP ||
-    Math.abs(heights[aIdx] - heights[bIdx]) <= 1.45;
-  const s0 = spawns[0];
-  const startIdx = clampInt(s0.tz, 0, size - 1) * size + clampInt(s0.tx, 0, size - 1);
-  let head = 0;
-  let tail = 0;
-  visited[startIdx] = 1;
-  queue[tail++] = startIdx;
-  while (head < tail) {
-    const cur = queue[head++];
-    const cx = cur % size;
-    const cz = (cur - cx) / size;
-    for (let d = 0; d < 4; d++) {
-      const nx = cx + CARDINAL_4[d][0];
-      const nz = cz + CARDINAL_4[d][1];
-      if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
-      const nIdx = nz * size + nx;
-      if (visited[nIdx] || !isPassable(nIdx) || !canStep(cur, nIdx)) continue;
-      visited[nIdx] = 1;
-      queue[tail++] = nIdx;
-    }
-  }
+  const visited = floodWalkableReach(walk, biomes, heights, size, spawns[0].tx, spawns[0].tz);
   return spawns.every((s) => visited[clampInt(s.tz, 0, size - 1) * size + clampInt(s.tx, 0, size - 1)] === 1);
 }
 
@@ -597,7 +558,6 @@ function computeWalkableConnectivity(mapData: MapDataFields): {
   connectedDistricts: number;
 } {
   const size = mapData.size;
-  const N = size * size;
   const { spawns, biomes, walkGrid, heights } = mapData;
   const districts = mapData.urbanDistricts || [];
 
@@ -605,39 +565,7 @@ function computeWalkableConnectivity(mapData: MapDataFields): {
     return { connectedSpawns: 0, connectedDistricts: 0 };
   }
 
-  const visited = new Uint8Array(N);
-  const queue = new Int32Array(N);
-  const isPassable = (idx: number): boolean => {
-    if (walkGrid[idx] !== 1) return false;
-    const b = biomes[idx];
-    return b !== AUDIT_BIOME.CLIFF && b !== AUDIT_BIOME.WATER && b !== AUDIT_BIOME.SEEP;
-  };
-  const canStep = (aIdx: number, bIdx: number): boolean => {
-    if (biomes[aIdx] === AUDIT_BIOME.RAMP || biomes[bIdx] === AUDIT_BIOME.RAMP) return true;
-    return Math.abs(heights[aIdx] - heights[bIdx]) <= 1.45;
-  };
-
-  let head = 0;
-  let tail = 0;
-  const s0 = spawns[0];
-  const startIdx = clampInt(s0.tz, 0, size - 1) * size + clampInt(s0.tx, 0, size - 1);
-  visited[startIdx] = 1;
-  queue[tail++] = startIdx;
-
-  while (head < tail) {
-    const cur = queue[head++];
-    const cx = cur % size;
-    const cz = (cur - cx) / size;
-    for (let d = 0; d < 4; d++) {
-      const nx = cx + CARDINAL_4[d][0];
-      const nz = cz + CARDINAL_4[d][1];
-      if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
-      const nIdx = nz * size + nx;
-      if (visited[nIdx] || !isPassable(nIdx) || !canStep(cur, nIdx)) continue;
-      visited[nIdx] = 1;
-      queue[tail++] = nIdx;
-    }
-  }
+  const visited = floodWalkableReach(walkGrid, biomes, heights, size, spawns[0].tx, spawns[0].tz);
 
   let connectedSpawns = 0;
   for (let i = 0; i < spawns.length; i++) {
@@ -676,40 +604,7 @@ function labelAsphaltComponents(
   compId: Int32Array;
   compSizes: number[];
 } {
-  const N = size * size;
-  const compId = new Int32Array(N);
-  compId.fill(-1);
-  const compSizes: number[] = [];
-  const queue = new Int32Array(N);
-
-  for (let i = 0; i < N; i++) {
-    if (biomes[i] !== AUDIT_BIOME.ASPHALT || compId[i] >= 0) continue;
-    if (excludedMask && excludedMask[i]) continue;
-
-    const cid = compSizes.length;
-    let head = 0;
-    let tail = 0;
-    compId[i] = cid;
-    queue[tail++] = i;
-
-    while (head < tail) {
-      const cur = queue[head++];
-      const cx = cur % size;
-      const cz = (cur - cx) / size;
-      for (let d = 0; d < OCTO_8.length; d++) {
-        const nx = cx + OCTO_8[d][0];
-        const nz = cz + OCTO_8[d][1];
-        if (nx < 0 || nx >= size || nz < 0 || nz >= size) continue;
-        const nIdx = nz * size + nx;
-        if (compId[nIdx] >= 0 || biomes[nIdx] !== AUDIT_BIOME.ASPHALT) continue;
-        if (excludedMask && excludedMask[nIdx]) continue;
-        compId[nIdx] = cid;
-        queue[tail++] = nIdx;
-      }
-    }
-    compSizes.push(tail);
-  }
-
+  const { compId, compSizes } = labelSharedAsphaltComponents(biomes, size, excludedMask);
   return { compId, compSizes };
 }
 
@@ -846,63 +741,7 @@ export function computeRoadJoins(mapData: MapDataFields): { basesJoined: boolean
 }
 
 function detectSettlementLoop(biomes: Uint8Array, size: number): boolean {
-  const cellSize = 8;
-  const gw = Math.ceil(size / cellSize);
-  const gN = gw * gw;
-  const coarse = new Uint8Array(gN);
-
-  for (let tz = 0; tz < size; tz++) {
-    const gz = Math.floor(tz / cellSize);
-    const row = tz * size;
-    for (let tx = 0; tx < size; tx++) {
-      if (biomes[row + tx] === AUDIT_BIOME.ASPHALT) {
-        coarse[gz * gw + Math.floor(tx / cellSize)] = 1;
-      }
-    }
-  }
-
-  const edges: Array<[number, number]> = [];
-  for (let gz = 0; gz < gw; gz++) {
-    for (let gx = 0; gx < gw; gx++) {
-      const u = gz * gw + gx;
-      if (!coarse[u]) continue;
-      if (gx + 1 < gw && coarse[u + 1]) edges.push([u, u + 1]);
-      if (gz + 1 < gw && coarse[u + gw]) edges.push([u, u + gw]);
-    }
-  }
-
-  const dist = new Int16Array(gN);
-  const queue = new Int32Array(gN);
-  for (let e = 0; e < edges.length; e++) {
-    const [u, v] = edges[e];
-    dist.fill(-1);
-    dist[u] = 0;
-    let head = 0;
-    let tail = 0;
-    queue[tail++] = u;
-
-    while (head < tail) {
-      const cur = queue[head++];
-      if (cur === v) break;
-      const dCur = dist[cur];
-      const cx = cur % gw;
-      const cz = (cur - cx) / gw;
-      for (let d = 0; d < 4; d++) {
-        const nx = cx + CARDINAL_4[d][0];
-        const nz = cz + CARDINAL_4[d][1];
-        if (nx < 0 || nx >= gw || nz < 0 || nz >= gw) continue;
-        const nIdx = nz * gw + nx;
-        if (!coarse[nIdx]) continue;
-        if ((cur === u && nIdx === v) || (cur === v && nIdx === u)) continue;
-        if (dist[nIdx] >= 0) continue;
-        dist[nIdx] = dCur + 1;
-        queue[tail++] = nIdx;
-      }
-    }
-    if (dist[v] >= 5) return true;
-  }
-
-  return false;
+  return hasCoarseSettlementLoop(size, (idx) => biomes[idx] === AUDIT_BIOME.ASPHALT);
 }
 
 function countAsphaltOnWaterNoStructure(mapData: MapDataFields): number {
@@ -912,53 +751,22 @@ function countAsphaltOnWaterNoStructure(mapData: MapDataFields): number {
   const bridges = mapData.bridges || [];
   const bridgeCovered = new Uint8Array(N);
 
-  const markDisk = (cx: number, cz: number, r: number): void => {
-    const r2 = r * r;
-    const x0 = Math.max(0, Math.floor(cx - r));
-    const x1 = Math.min(size - 1, Math.ceil(cx + r));
-    const z0 = Math.max(0, Math.floor(cz - r));
-    const z1 = Math.min(size - 1, Math.ceil(cz + r));
-    for (let z = z0; z <= z1; z++) {
-      for (let x = x0; x <= x1; x++) {
-        if ((x - cx) * (x - cx) + (z - cz) * (z - cz) <= r2) {
-          bridgeCovered[z * size + x] = 1;
-        }
-      }
-    }
-  };
-
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
     if (Array.isArray(br.tiles)) {
       for (let j = 0; j < br.tiles.length; j++) {
-        markDisk(br.tiles[j].tx, br.tiles[j].tz, 2.5);
+        markMaskDisk(bridgeCovered, br.tiles[j].tx, br.tiles[j].tz, 2.5, size);
       }
     }
-    if (br.ax !== undefined && br.az !== undefined && br.bx !== undefined && br.bz !== undefined) {
-      const steps = Math.max(4, Math.ceil(Math.hypot(br.bx - br.ax, br.bz - br.az)));
-      for (let s = 0; s <= steps; s++) {
-        const t = s / steps;
-        markDisk(br.ax + (br.bx - br.ax) * t, br.az + (br.bz - br.az) * t, 2.5);
-      }
-    }
+    forEachBridgeSpanSample(br, 1, (px, pz) => markMaskDisk(bridgeCovered, px, pz, 2.5, size));
   }
-
-  const isWet = (tx: number, tz: number): boolean => {
-    if (tx < 0 || tx >= size || tz < 0 || tz >= size) return false;
-    const b = biomes[tz * size + tx];
-    return b === AUDIT_BIOME.WATER || b === AUDIT_BIOME.SEEP;
-  };
 
   const flagged = new Uint8Array(N);
   for (let tz = 2; tz < size - 2; tz++) {
     for (let tx = 2; tx < size - 2; tx++) {
       const idx = tz * size + tx;
       if (biomes[idx] !== AUDIT_BIOME.ASPHALT || bridgeCovered[idx]) continue;
-      const wetN = isWet(tx, tz - 1) || isWet(tx, tz - 2);
-      const wetS = isWet(tx, tz + 1) || isWet(tx, tz + 2);
-      const wetE = isWet(tx + 1, tz) || isWet(tx + 2, tz);
-      const wetW = isWet(tx - 1, tz) || isWet(tx - 2, tz);
-      if ((wetN && wetS) || (wetE && wetW)) {
+      if (isWaterBracketedTile(biomes, size, tx, tz)) {
         flagged[idx] = 1;
       }
     }
@@ -1002,18 +810,7 @@ function countRoadEndsNotAtPlace(mapData: MapDataFields): number {
   const edgePortals = mapData.edgePortals || [];
 
   const cellSize = 6;
-  const cw = Math.ceil(size / cellSize);
-  const coarse = new Uint8Array(cw * cw);
-
-  for (let tz = 0; tz < size; tz++) {
-    const gz = Math.floor(tz / cellSize);
-    const row = tz * size;
-    for (let tx = 0; tx < size; tx++) {
-      if (biomes[row + tx] === AUDIT_BIOME.ASPHALT) {
-        coarse[gz * cw + Math.floor(tx / cellSize)] = 1;
-      }
-    }
-  }
+  const { cw, coarse } = buildCoarseOccupancyGrid(size, cellSize, (idx) => biomes[idx] === AUDIT_BIOME.ASPHALT);
 
   const isNearPlace = (tx: number, tz: number): boolean => {
     for (let i = 0; i < spawns.length; i++) {
@@ -1065,15 +862,7 @@ function countRoadEndsNotAtPlace(mapData: MapDataFields): number {
   for (let gz = 0; gz < cw; gz++) {
     for (let gx = 0; gx < cw; gx++) {
       if (!coarse[gz * cw + gx]) continue;
-      let nb = 0;
-      for (let d = 0; d < OCTO_8.length; d++) {
-        const nx = gx + OCTO_8[d][0];
-        const nz = gz + OCTO_8[d][1];
-        if (nx >= 0 && nx < cw && nz >= 0 && nz < cw && coarse[nz * cw + nx]) {
-          nb++;
-        }
-      }
-      if (nb <= 1) {
+      if (countCoarseOctoNeighbors(coarse, cw, gx, gz) <= 1) {
         const centerTx = gx * cellSize + cellSize * 0.5;
         const centerTz = gz * cellSize + cellSize * 0.5;
         if (!isNearPlace(centerTx, centerTz)) {
@@ -1386,25 +1175,7 @@ function buildAnchorFairnessReport(
       }
     }
 
-    let mirroredSpreadRatio = 0;
-    if (entries.length > 0 && spawnCount >= 2) {
-      const allFinite = nearestByPlayer.every((d) => Number.isFinite(d));
-      if (!allFinite) {
-        mirroredSpreadRatio = 1;
-      } else {
-        let minP = Infinity;
-        let maxP = 0;
-        let sumP = 0;
-        for (let si = 0; si < spawnCount; si++) {
-          const d = nearestByPlayer[si];
-          if (d < minP) minP = d;
-          if (d > maxP) maxP = d;
-          sumP += d;
-        }
-        const meanP = sumP / spawnCount;
-        mirroredSpreadRatio = Math.round(((maxP - minP) / Math.max(1, meanP)) * 10000) / 10000;
-      }
-    }
+    const mirroredSpreadRatio = computeNearestSpreadRatio(nearestByPlayer, entries.length, spawnCount);
 
     const avgContestedDiffRatio = entries.length > 0 ? Math.round((sumContested / entries.length) * 10000) / 10000 : 0;
     if (mirroredSpreadRatio > maxMirroredSpreadRatio) maxMirroredSpreadRatio = mirroredSpreadRatio;
@@ -1432,18 +1203,7 @@ function buildAnchorFairnessReport(
         if (d < nearestByPlayer[si]) nearestByPlayer[si] = d;
       }
     }
-    if (!nearestByPlayer.every((d) => Number.isFinite(d))) return 1;
-    let minP = Infinity;
-    let maxP = 0;
-    let sumP = 0;
-    for (let si = 0; si < spawnCount; si++) {
-      const d = nearestByPlayer[si];
-      if (d < minP) minP = d;
-      if (d > maxP) maxP = d;
-      sumP += d;
-    }
-    const meanP = sumP / spawnCount;
-    return Math.round(((maxP - minP) / Math.max(1, meanP)) * 10000) / 10000;
+    return computeNearestSpreadRatio(nearestByPlayer, entries.length, spawnCount);
   };
 
   const substations = techLandmarks.filter((a) => a.subType === 'substation');
@@ -1764,11 +1524,7 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
     const brEnds: Array<{ aComps: number[]; bComps: number[] }> = new Array(bridges.length);
     const compAdj: Array<Array<{ toComp: number; bridgeIdx: number }>> = Array.from({ length: numComps }, () => []);
     for (let i = 0; i < bridges.length; i++) {
-      const br = bridges[i];
-      const ax = br.ax ?? br.tx;
-      const az = br.az ?? br.tz;
-      const bx = br.bx ?? br.tx;
-      const bz = br.bz ?? br.tz;
+      const { ax, az, bx, bz } = getBridgeEndpoints(bridges[i]);
       const aComps = componentNearPoint(nonBridgeRoad.compId, size, ax, az, CROSSING_END_REACH);
       const bComps = componentNearPoint(nonBridgeRoad.compId, size, bx, bz, CROSSING_END_REACH);
       brEnds[i] = { aComps, bComps };
@@ -2680,32 +2436,90 @@ export interface SurvivalMapAuditReport {
   resourceGradientValid: boolean;
 }
 
-/**
- * Validates Siege Protocol 3-ring survival layout, Core buildable footprint,
- * Breach Portal -> Core spawn lane walkability, road/portal integration, and resource gradient.
- */
-export function auditSurvivalMap(mapData: MapDataFields): SurvivalMapAuditReport {
-  const base = auditMap(mapData);
-  const size = mapData.size;
-  const biomes = mapData.biomes;
-  const heights = mapData.heights;
-  const walkGrid = mapData.walkGrid;
-  const buildGrid = mapData.buildGrid;
-  const spawns = mapData.spawns || [];
-  const props = mapData.props || [];
-  const breachPortals = mapData.breachPortals || [];
-
-  const tileSize = mapData.tileSize || 2;
-  const allBlockedProps = new Uint8Array(size * size);
+export function buildBlockingAuditPropsMask(
+  props: ReadonlyArray<{ type: string; tx?: number; tz?: number; x: number; z: number } | null | undefined>,
+  size: number,
+  tileSize: number
+): Uint8Array {
+  const mask = new Uint8Array(size * size);
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
     if (!p || !isBlockingAuditPropType(p.type)) continue;
     const ptx = p.tx ?? Math.floor(p.x / tileSize);
     const ptz = p.tz ?? Math.floor(p.z / tileSize);
-    for (const key of blockingFootprintTiles(p.type, ptx, ptz, size)) allBlockedProps[key] = 1;
+    for (const key of blockingFootprintTiles(p.type, ptx, ptz, size)) mask[key] = 1;
   }
+  return mask;
+}
+
+function prepareModeAuditContext(mapData: MapDataFields) {
+  const base = auditMap(mapData);
+  const size = mapData.size;
+  const tileSize = mapData.tileSize || 2;
+  const { biomes, heights, walkGrid, buildGrid } = mapData;
+  const spawns = mapData.spawns || [];
+  const props = mapData.props || [];
+  const allBlockedProps = buildBlockingAuditPropsMask(props, size, tileSize);
   const terrainSteps = buildTerrainStepMask(size, biomes, heights, walkGrid);
   const allPropSteps = withBlockedTiles(terrainSteps, size, allBlockedProps);
+  return {
+    base,
+    size,
+    tileSize,
+    biomes,
+    heights,
+    walkGrid,
+    buildGrid,
+    spawns,
+    props,
+    allBlockedProps,
+    terrainSteps,
+    allPropSteps,
+  };
+}
+
+function isSpawnApronBlocked(
+  sp: { tx: number; tz: number },
+  walkGrid: Uint8Array,
+  allBlockedProps: Uint8Array,
+  size: number
+): boolean {
+  for (let dz = -2; dz <= 3; dz++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      const tx = sp.tx + dx;
+      const tz = sp.tz + dz;
+      if (tx < 0 || tz < 0 || tx >= size || tz >= size) continue;
+      const idx = tz * size + tx;
+      if (walkGrid[idx] !== 1 || allBlockedProps[idx]) return true;
+    }
+  }
+  return false;
+}
+
+function computeNearestSpreadRatio(nearestByPlayer: readonly number[], entryCount: number, spawnCount: number): number {
+  if (entryCount === 0 || spawnCount < 2) return 0;
+  if (!nearestByPlayer.every((d) => Number.isFinite(d))) return 1;
+  let minP = Infinity;
+  let maxP = 0;
+  let sumP = 0;
+  for (let si = 0; si < spawnCount; si++) {
+    const d = nearestByPlayer[si];
+    if (d < minP) minP = d;
+    if (d > maxP) maxP = d;
+    sumP += d;
+  }
+  const meanP = sumP / spawnCount;
+  return Math.round(((maxP - minP) / Math.max(1, meanP)) * 10000) / 10000;
+}
+
+/**
+ * Validates Siege Protocol 3-ring survival layout, Core buildable footprint,
+ * Breach Portal -> Core spawn lane walkability, road/portal integration, and resource gradient.
+ */
+export function auditSurvivalMap(mapData: MapDataFields): SurvivalMapAuditReport {
+  const { base, size, heights, walkGrid, buildGrid, spawns, props, allBlockedProps, allPropSteps } =
+    prepareModeAuditContext(mapData);
+  const breachPortals = mapData.breachPortals || [];
   const spawnFields = spawns.map((s) => computeSpawnWalkCosts(mapData, s.tx, s.tz, allPropSteps, allBlockedProps));
 
   let unreachableBreachPortalsCount = 0;
@@ -2755,20 +2569,7 @@ export function auditSurvivalMap(mapData: MapDataFields): SurvivalMapAuditReport
   for (const sp of spawns) {
     const h = heights[sp.tz * size + sp.tx] ?? 0;
     if (h < coreSpawnMinHeight) coreSpawnMinHeight = Math.round(h * 1000) / 1000;
-    let apronBlocked = false;
-    for (let dz = -2; dz <= 3 && !apronBlocked; dz++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const tx = sp.tx + dx;
-        const tz = sp.tz + dz;
-        if (tx < 0 || tz < 0 || tx >= size || tz >= size) continue;
-        const idx = tz * size + tx;
-        if (walkGrid[idx] !== 1 || allBlockedProps[idx]) {
-          apronBlocked = true;
-          break;
-        }
-      }
-    }
-    if (apronBlocked) blockedBaseApronCount++;
+    if (isSpawnApronBlocked(sp, walkGrid, allBlockedProps, size)) blockedBaseApronCount++;
   }
 
   const crystals = mapData.initialCrystals || [];
@@ -2853,14 +2654,8 @@ export interface SiegeMapAuditReport {
  * elevated Citadel build footprint, defender/attacker spawn aprons, and multi-lane attacker reachability.
  */
 export function auditSiegeMap(mapData: MapDataFields): SiegeMapAuditReport {
-  const base = auditMap(mapData);
-  const size = mapData.size;
-  const biomes = mapData.biomes;
-  const heights = mapData.heights;
-  const walkGrid = mapData.walkGrid;
-  const buildGrid = mapData.buildGrid;
-  const spawns = mapData.spawns || [];
-  const props = mapData.props || [];
+  const { base, size, biomes, heights, walkGrid, buildGrid, spawns, allBlockedProps, allPropSteps } =
+    prepareModeAuditContext(mapData);
   const roleSpawns = mapData.roleSpawns;
   const defenderSpawns =
     Array.isArray(roleSpawns?.defender) && roleSpawns.defender.length > 0
@@ -2882,35 +2677,10 @@ export function auditSiegeMap(mapData: MapDataFields): SiegeMapAuditReport {
   const primaryDef = defenderSpawns[0] ?? null;
   const citadelCenter = primaryDef ? { tx: primaryDef.tx, tz: primaryDef.tz } : null;
 
-  const tileSize = mapData.tileSize || 2;
-  const allBlockedProps = new Uint8Array(size * size);
-  for (let i = 0; i < props.length; i++) {
-    const p = props[i];
-    if (!p || !isBlockingAuditPropType(p.type)) continue;
-    const ptx = p.tx ?? Math.floor(p.x / tileSize);
-    const ptz = p.tz ?? Math.floor(p.z / tileSize);
-    for (const key of blockingFootprintTiles(p.type, ptx, ptz, size)) allBlockedProps[key] = 1;
-  }
-  const terrainSteps = buildTerrainStepMask(size, biomes, heights, walkGrid);
-  const allPropSteps = withBlockedTiles(terrainSteps, size, allBlockedProps);
-
   const countBlockedAprons = (list: ReadonlyArray<{ tx: number; tz: number }>): number => {
     let blocked = 0;
     for (const sp of list) {
-      let apronBlocked = false;
-      for (let dz = -2; dz <= 3 && !apronBlocked; dz++) {
-        for (let dx = -2; dx <= 2; dx++) {
-          const tx = sp.tx + dx;
-          const tz = sp.tz + dz;
-          if (tx < 0 || tz < 0 || tx >= size || tz >= size) continue;
-          const idx = tz * size + tx;
-          if (walkGrid[idx] !== 1 || allBlockedProps[idx]) {
-            apronBlocked = true;
-            break;
-          }
-        }
-      }
-      if (apronBlocked) blocked++;
+      if (isSpawnApronBlocked(sp, walkGrid, allBlockedProps, size)) blocked++;
     }
     return blocked;
   };
@@ -3080,26 +2850,9 @@ export interface GauntletMapAuditReport {
  * to live defenses without altering skirmish baselines.
  */
 export function auditGauntletMap(mapData: MapDataFields): GauntletMapAuditReport {
-  const base = auditMap(mapData);
-  const size = mapData.size;
-  const tileSize = mapData.tileSize || 2;
-  const biomes = mapData.biomes;
-  const heights = mapData.heights;
-  const walkGrid = mapData.walkGrid;
-  const spawns = mapData.spawns || [];
-  const props = mapData.props || [];
+  const { base, size, tileSize, biomes, walkGrid, spawns, allBlockedProps, terrainSteps, allPropSteps } =
+    prepareModeAuditContext(mapData);
   const script = mapData.gauntletScript || null;
-
-  const allBlockedProps = new Uint8Array(size * size);
-  for (let i = 0; i < props.length; i++) {
-    const p = props[i];
-    if (!p || !isBlockingAuditPropType(p.type)) continue;
-    const ptx = p.tx ?? Math.floor(p.x / tileSize);
-    const ptz = p.tz ?? Math.floor(p.z / tileSize);
-    for (const key of blockingFootprintTiles(p.type, ptx, ptz, size)) allBlockedProps[key] = 1;
-  }
-  const terrainSteps = buildTerrainStepMask(size, biomes, heights, walkGrid);
-  const allPropSteps = withBlockedTiles(terrainSteps, size, allBlockedProps);
   const playerField =
     spawns.length > 0
       ? computeSpawnWalkCosts(mapData, spawns[0].tx, spawns[0].tz, allPropSteps, allBlockedProps)

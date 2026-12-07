@@ -101,6 +101,20 @@ function makePeriodicWorleyEdge(cells: number, seed: number): (u: number, v: num
  *   B: Comic halftone dot screen
  *   A: Subtle paper fiber grain
  */
+function createRepeatingProceduralTexture(
+  gl: WebGL2RenderingContext,
+  size: number,
+  data: Uint8Array
+): WebGLTexture | null {
+  return createTexture2D(gl, size, size, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, data, {
+    minFilter: gl.LINEAR_MIPMAP_LINEAR,
+    magFilter: gl.LINEAR,
+    wrapS: gl.REPEAT,
+    wrapT: gl.REPEAT,
+    anisotropy: 8,
+  });
+}
+
 export function createHatchTexture(gl: WebGL2RenderingContext, size = 256): WebGLTexture | null {
   const data = new Uint8Array(size * size * 4);
   const wobbleSampler = makePeriodicGrid(16, 4109);
@@ -142,14 +156,7 @@ export function createHatchTexture(gl: WebGL2RenderingContext, size = 256): WebG
     }
   }
 
-  const tex = createTexture2D(gl, size, size, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, data, {
-    minFilter: gl.LINEAR_MIPMAP_LINEAR,
-    magFilter: gl.LINEAR,
-    wrapS: gl.REPEAT,
-    wrapT: gl.REPEAT,
-    anisotropy: 8,
-  });
-  return tex;
+  return createRepeatingProceduralTexture(gl, size, data);
 }
 
 /**
@@ -265,14 +272,7 @@ export function createPanelInkTexture(gl: WebGL2RenderingContext, size = 512): W
     }
   }
 
-  const tex = createTexture2D(gl, size, size, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, data, {
-    minFilter: gl.LINEAR_MIPMAP_LINEAR,
-    magFilter: gl.LINEAR,
-    wrapS: gl.REPEAT,
-    wrapT: gl.REPEAT,
-    anisotropy: 8,
-  });
-  return tex;
+  return createRepeatingProceduralTexture(gl, size, data);
 }
 
 /**
@@ -316,14 +316,7 @@ export function createNoiseTexture(gl: WebGL2RenderingContext, size = 128): WebG
     }
   }
 
-  const tex = createTexture2D(gl, size, size, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, data, {
-    minFilter: gl.LINEAR_MIPMAP_LINEAR,
-    magFilter: gl.LINEAR,
-    wrapS: gl.REPEAT,
-    wrapT: gl.REPEAT,
-    anisotropy: 8,
-  });
-  return tex;
+  return createRepeatingProceduralTexture(gl, size, data);
 }
 
 /**

@@ -11,6 +11,9 @@ import type { HudCallbacks, SimulationLike } from '../game/types.js';
 import { clamp } from '../engine/math.js';
 import { BUILDINGS, getDefName } from '../game/config.js';
 import { isNewSceneRuleItem } from '../game/expansionConfig.js';
+import { forEachActiveTechLandmark } from '../game/worldSystemHelpers.js';
+import { collectSelectedAliveEntities, isFriendlyTeamRelation } from '../net/modeTelemetry.js';
+import { CachedDomController, formatCeilClockMmSs } from './domUtils.js';
 import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 import {
   closePopover,
@@ -102,25 +105,27 @@ export function collectOwnedAnchors(
   const hideNewSceneRules = sim.mutators?.sceneRules === false;
   const worldSys = sim.world || sim.worldMechanics || null;
 
-  const landmarks = worldSys?.techLandmarks || [];
-  for (let i = 0; i < landmarks.length; i++) {
-    const lm = landmarks[i];
-    if (!lm || (hideNewSceneRules && isNewSceneRuleItem('techLandmark', lm))) continue;
-    const owner = lm.owner ?? -1;
-    if (owner !== playerTeam) continue;
-    const meta = OWNED_LANDMARK_TAGS[lm.type] || {
-      label: String(lm.type || 'LANDMARK').toUpperCase(),
-      ruleTag: 'TECH',
-    };
-    anchors.push({
-      kind: 'tech_landmark',
-      id: lm.id ?? i + 1,
-      label: meta.label,
-      ruleTag: meta.ruleTag,
-      x: lm.x ?? 0,
-      z: lm.z ?? 0,
-    });
-  }
+  forEachActiveTechLandmark<{ id?: number | string; type: string; owner?: number; x?: number; z?: number }>(
+    worldSys?.techLandmarks,
+    hideNewSceneRules,
+    isNewSceneRuleItem,
+    (lm, i) => {
+      const owner = lm.owner ?? -1;
+      if (owner !== playerTeam) return;
+      const meta = OWNED_LANDMARK_TAGS[lm.type] || {
+        label: String(lm.type || 'LANDMARK').toUpperCase(),
+        ruleTag: 'TECH',
+      };
+      anchors.push({
+        kind: 'tech_landmark',
+        id: lm.id ?? i + 1,
+        label: meta.label,
+        ruleTag: meta.ruleTag,
+        x: lm.x ?? 0,
+        z: lm.z ?? 0,
+      });
+    }
+  );
 
   const garrisons = worldSys?.garrisons || [];
   for (let i = 0; i < garrisons.length; i++) {
@@ -284,10 +289,7 @@ function normalizeMutators(raw: Record<string, unknown> = {}): ExpansionMutators
 }
 
 function formatTimerClock(seconds: unknown): string {
-  const s = Math.max(0, Math.ceil(Number(seconds) || 0));
-  const mm = String(Math.floor(s / 60)).padStart(2, '0');
-  const ss = String(s % 60).padStart(2, '0');
-  return `${mm}:${ss}`;
+  return formatCeilClockMmSs(seconds);
 }
 
 function isFriendlyTeam(
@@ -295,13 +297,7 @@ function isFriendlyTeam(
   playerTeam: number,
   teamId: number | null | undefined
 ): boolean {
-  if (teamId === playerTeam) return true;
-  if (teamId == null || teamId < 0) return false;
-  if (typeof sim?.isEnemyTeam === 'function') return !sim.isEnemyTeam(playerTeam, teamId);
-  const pAll = sim?.teams?.[playerTeam]?.allianceTeam;
-  const oAll = sim?.teams?.[teamId]?.allianceTeam;
-  if (pAll !== undefined && oAll !== undefined) return pAll === oAll;
-  return false;
+  return isFriendlyTeamRelation(sim, playerTeam, teamId);
 }
 
 function formatHolderLabel(
@@ -324,7 +320,32 @@ function formatHolderLabel(
   return 'CONTESTED';
 }
 
-export class ExpansionHud {
+export interface InspectorExtrasContext {
+  sim: SimulationLike & AnyRecord;
+  badges: InspectorBadge[];
+  actions: InspectorAction[];
+  playerTeam: number;
+  idSet: Set<number>;
+  selectedUnits: AnyRecord[];
+  selectedBuildings: AnyRecord[];
+}
+
+export function buildInspectorExtras(
+  sim: (SimulationLike & AnyRecord) | null | undefined,
+  uiState: AnyRecord | undefined,
+  populate: (ctx: InspectorExtrasContext) => string | null | void
+): InspectorExtras {
+  const badges: InspectorBadge[] = [];
+  const actions: InspectorAction[] = [];
+  if (!sim) return { badges, actions, hint: null };
+  const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+  const ids: number[] = Array.isArray(uiState?.selectedIds) ? uiState.selectedIds : [];
+  const { idSet, selectedUnits, selectedBuildings } = collectSelectedAliveEntities(sim, ids);
+  const hint = populate({ sim, badges, actions, playerTeam, idSet, selectedUnits, selectedBuildings }) ?? null;
+  return { badges, actions, hint };
+}
+
+export class ExpansionHud extends CachedDomController {
   root: HTMLElement | null;
   cb: ExpansionHudCallbacks;
   dockEl: HTMLElement | null;
@@ -361,13 +382,13 @@ export class ExpansionHud {
   anchorsCountEl: HTMLElement | null;
   anchorsListEl: HTMLElement | null;
   private _lastCataclysmTarget: { x: number; z: number } | null;
-  private _domCache: Record<string, unknown>;
   private _boundMutatorHandlers: WeakMap<
     HTMLElement,
     { onChangeEvt: (e: Event) => void; onClickEvt: (e: MouseEvent) => void }
   >;
 
   constructor({ root = null, callbacks = {} }: { root?: HTMLElement | null; callbacks?: ExpansionHudCallbacks } = {}) {
+    super();
     this.root = root || (typeof document !== 'undefined' ? document.getElementById('app') : null);
     this.cb = callbacks || {};
 
@@ -408,33 +429,7 @@ export class ExpansionHud {
     this.anchorsListEl = null;
 
     this._lastCataclysmTarget = null;
-    this._domCache = Object.create(null);
     this._boundMutatorHandlers = new WeakMap();
-  }
-
-  _setText(key: string, el: HTMLElement | null, val: string): void {
-    if (!el || this._domCache[key] === val) return;
-    this._domCache[key] = val;
-    el.textContent = val;
-  }
-
-  _setHidden(key: string, el: HTMLElement | null, val: boolean): void {
-    const b = Boolean(val);
-    if (!el || this._domCache[key] === b) return;
-    this._domCache[key] = b;
-    el.hidden = b;
-  }
-
-  _setClass(key: string, el: HTMLElement | null, val: string): void {
-    if (!el || this._domCache[key] === val) return;
-    this._domCache[key] = val;
-    el.className = val;
-  }
-
-  _setWidth(key: string, el: HTMLElement | null, val: string): void {
-    if (!el || this._domCache[key] === val) return;
-    this._domCache[key] = val;
-    el.style.width = val;
   }
 
   /**
@@ -1684,241 +1679,230 @@ export class ExpansionHud {
    * so `hud.js` can display them inside `.inspector-card` without tight coupling.
    */
   getInspectorExtras(sim: (SimulationLike & AnyRecord) | null | undefined, uiState: AnyRecord = {}): InspectorExtras {
-    const badges: InspectorBadge[] = [];
-    const actions: InspectorAction[] = [];
-    let hint: string | null = null;
+    return buildInspectorExtras(
+      sim,
+      uiState,
+      ({ sim, badges, actions, playerTeam, idSet, selectedUnits, selectedBuildings }) => {
+        let hint: string | null = null;
 
-    if (!sim) return { badges, actions, hint };
+        const relicSys = sim.relics || sim.relicSystem || null;
+        const worldSys = sim.world || sim.worldMechanics || null;
 
-    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
-    const ids: number[] = Array.isArray(uiState.selectedIds) ? uiState.selectedIds : [];
-    const idSet = new Set(ids);
-
-    const selectedUnits: AnyRecord[] = [];
-    const selectedBuildings: AnyRecord[] = [];
-    for (const u of sim.units || []) {
-      if (u && !u.dead && u.hp > 0 && idSet.has(u.id)) selectedUnits.push(u);
-    }
-    for (const b of sim.buildings || []) {
-      if (b && !b.dead && b.hp > 0 && idSet.has(b.id)) selectedBuildings.push(b);
-    }
-
-    const relicSys = sim.relics || sim.relicSystem || null;
-    const worldSys = sim.world || sim.worldMechanics || null;
-
-    // 1. Relic Carrier badge + DROP CORE button
-    const carriers = selectedUnits.filter((u) => {
-      if (u.hasRelicId != null && u.hasRelicId !== false) return true;
-      return Boolean(relicSys?.getUnitRelic?.(u.id));
-    });
-    if (carriers.length > 0) {
-      const playerFaction = sim.teams?.[playerTeam]?.faction || 'ironbloom';
-      const yardName = getDefName(BUILDINGS.yard, playerFaction);
-      const techName = getDefName(BUILDINGS.tech, playerFaction);
-      badges.push({
-        id: 'relic-carrier',
-        label: carriers.length > 1 ? `◆ ${carriers.length}× RELIC CARRIER` : '◆ SINGULARITY CORE',
-        className: 'badge badge-relic',
-        tone: 'amber',
-        title: `Carrying Singularity Core (-35% speed, globally exposed; return to ${yardName} or ${techName})`,
-      });
-      const ownCarriers = carriers.filter((u) => u.team === playerTeam);
-      if (ownCarriers.length > 0) {
-        const carrierIds = ownCarriers.map((u) => u.id);
-        actions.push({
-          id: 'drop-core',
-          label: 'DROP CORE',
-          keyHint: null,
-          className: 'comic-btn cmd-btn exp-action exp-drop-core',
-          tone: 'amber',
-          title: 'Drop Singularity Core onto ground with defensive shockwave pulse',
-          disabled: false,
-          payload: { unitIds: carrierIds },
-          onClick: () => this.cb.onDropCore?.(carrierIds),
+        // 1. Relic Carrier badge + DROP CORE button
+        const carriers = selectedUnits.filter((u) => {
+          if (u.hasRelicId != null && u.hasRelicId !== false) return true;
+          return Boolean(relicSys?.getUnitRelic?.(u.id));
         });
-        hint = `Carries a Singularity Core, which sockets at a ${yardName} or ${techName}.`;
-      }
-    }
-
-    // 2. High-Ground tactical elevation badge
-    const onHighGround = selectedUnits.some((u) => {
-      if (u.highGround || u.hasHighGround) return true;
-      if (typeof worldSys?.isHighGroundUnit === 'function') return Boolean(worldSys.isHighGroundUnit(u));
-      return false;
-    });
-    if (onHighGround) {
-      badges.push({
-        id: 'high-ground',
-        label: '▲ HIGH GROUND',
-        className: 'badge badge-highground',
-        tone: 'viridian',
-        title: 'Elevated terrain advantage (+15% range, +12% damage, +3 sight)',
-      });
-    }
-
-    // 3. Garrison Strongpoint badge + EJECT GARRISON button
-    const garrisons: AnyRecord[] = worldSys?.garrisons || [];
-    const selectedGarrison: AnyRecord | null =
-      garrisons.find((g) => g && (g.id === uiState.selectedGarrisonId || idSet.has(g.id))) ||
-      selectedBuildings.find((b) => Array.isArray(b.garrison) || Array.isArray(b.occupants) || b.isGarrison) ||
-      null;
-
-    if (selectedGarrison) {
-      const occ = selectedGarrison.occupants || selectedGarrison.garrison || [];
-      const cap = selectedGarrison.capacity || selectedGarrison.maxOccupants || 4;
-      const occTeam = selectedGarrison.team ?? selectedGarrison.owner ?? -1;
-      badges.push({
-        id: 'garrison-status',
-        label: `GARRISON ${occ.length}/${cap}`,
-        className: 'badge badge-garrison',
-        tone: 'cyan',
-        title: 'Urban Strongpoint Garrison capacity',
-      });
-      if (occ.length > 0 && (occTeam === playerTeam || occTeam < 0)) {
-        const gId = selectedGarrison.id;
-        actions.push({
-          id: 'eject-garrison',
-          label: 'EJECT GARRISON',
-          keyHint: null,
-          className: 'comic-btn cmd-btn exp-action exp-eject',
-          tone: 'cyan',
-          title: 'Eject all garrisoned droids from this strongpoint',
-          disabled: false,
-          payload: { garrisonId: gId },
-          onClick: () => this.cb.onEjectGarrison?.(gId),
-        });
-      }
-    } else if (selectedUnits.length > 0 && selectedUnits.every((u) => u.team === playerTeam)) {
-      // Also offer EJECT GARRISON if any owned strongpoint near selected units or explicitly tracked is occupied
-      const nearOwnGarrison = garrisons.find((g) => {
-        if (!g || (g.team ?? g.owner) !== playerTeam) return false;
-        const occ = g.occupants || g.garrison || [];
-        if (occ.length === 0) return false;
-        const gx = g.wx ?? g.x ?? 0;
-        const gz = g.wz ?? g.z ?? 0;
-        return selectedUnits.some((u) => Math.hypot((u.wx ?? u.x ?? 0) - gx, (u.wz ?? u.z ?? 0) - gz) <= 10);
-      });
-      if (nearOwnGarrison) {
-        const occ = nearOwnGarrison.occupants || nearOwnGarrison.garrison || [];
-        actions.push({
-          id: 'eject-garrison',
-          label: `EJECT GARRISON (${occ.length})`,
-          keyHint: null,
-          className: 'comic-btn cmd-btn exp-action exp-eject',
-          tone: 'cyan',
-          title: 'Eject garrisoned droids from nearby occupied strongpoint',
-          disabled: false,
-          payload: { garrisonId: nearOwnGarrison.id },
-          onClick: () => this.cb.onEjectGarrison?.(nearOwnGarrison.id),
-        });
-      }
-    }
-
-    // 4. Sapper Contextual Actions: HACK BRIDGE & INFILTRATE LAB
-    const ownSapper = selectedUnits.find((u) => u.team === playerTeam && (u.type === 'engineer' || u.isEngineer));
-    if (ownSapper) {
-      const sx = ownSapper.wx ?? ownSapper.x ?? 0;
-      const sz = ownSapper.wz ?? ownSapper.z ?? 0;
-
-      // Nearest destroyed bridge kiosk within range (or selectedBridgeId)
-      const bridges: AnyRecord[] = worldSys?.bridges || [];
-      let targetBridge: AnyRecord | null =
-        bridges.find((br) => br && br.id === uiState.selectedBridgeId && br.state === 'destroyed') || null;
-      if (!targetBridge && bridges.length > 0) {
-        let bestD = 16;
-        for (const br of bridges) {
-          if (!br || br.state !== 'destroyed') continue;
-          const kx = br.kioskWx ?? (br.kioskTx != null ? (br.kioskTx + 0.5) * 2 : (br.wx ?? 0));
-          const kz = br.kioskWz ?? (br.kioskTz != null ? (br.kioskTz + 0.5) * 2 : (br.wz ?? 0));
-          const d = Math.hypot(kx - sx, kz - sz);
-          if (d <= bestD) {
-            bestD = d;
-            targetBridge = br;
+        if (carriers.length > 0) {
+          const playerFaction = sim.teams?.[playerTeam]?.faction || 'ironbloom';
+          const yardName = getDefName(BUILDINGS.yard, playerFaction);
+          const techName = getDefName(BUILDINGS.tech, playerFaction);
+          badges.push({
+            id: 'relic-carrier',
+            label: carriers.length > 1 ? `◆ ${carriers.length}× RELIC CARRIER` : '◆ SINGULARITY CORE',
+            className: 'badge badge-relic',
+            tone: 'amber',
+            title: `Carrying Singularity Core (-35% speed, globally exposed; return to ${yardName} or ${techName})`,
+          });
+          const ownCarriers = carriers.filter((u) => u.team === playerTeam);
+          if (ownCarriers.length > 0) {
+            const carrierIds = ownCarriers.map((u) => u.id);
+            actions.push({
+              id: 'drop-core',
+              label: 'DROP CORE',
+              keyHint: null,
+              className: 'comic-btn cmd-btn exp-action exp-drop-core',
+              tone: 'amber',
+              title: 'Drop Singularity Core onto ground with defensive shockwave pulse',
+              disabled: false,
+              payload: { unitIds: carrierIds },
+              onClick: () => this.cb.onDropCore?.(carrierIds),
+            });
+            hint = `Carries a Singularity Core, which sockets at a ${yardName} or ${techName}.`;
           }
         }
-      }
-      if (targetBridge) {
-        const sapperId = ownSapper.id;
-        const bridgeId = targetBridge.id;
-        actions.push({
-          id: 'hack-bridge',
-          label: 'HACK BRIDGE',
-          keyHint: null,
-          className: 'comic-btn cmd-btn exp-action exp-hack-bridge',
-          tone: 'cyan',
-          title: 'Deploy hard-light holo bridge span via control kiosk',
-          disabled: false,
-          payload: { sapperId, bridgeId },
-          onClick: () => this.cb.onHackBridge?.(sapperId, bridgeId),
+
+        // 2. High-Ground tactical elevation badge
+        const onHighGround = selectedUnits.some((u) => {
+          if (u.highGround || u.hasHighGround) return true;
+          if (typeof worldSys?.isHighGroundUnit === 'function') return Boolean(worldSys.isHighGroundUnit(u));
+          return false;
         });
-      }
-
-      // Nearest enemy socketed Resonance Lab / Yard within infiltration range
-      let targetLab: AnyRecord | null = null;
-      const allRelics: AnyRecord[] = relicSys?.relics || relicSys?.cores || [];
-      const socketedBldgIds = new Set(
-        allRelics
-          .filter(
-            (r) =>
-              r &&
-              r.socketBuildingId != null &&
-              r.socketTeam !== playerTeam &&
-              !isFriendlyTeam(sim, playerTeam, r.socketTeam)
-          )
-          .map((r) => r.socketBuildingId)
-      );
-
-      let bestLabD = 18;
-      for (const b of (sim.buildings || []) as AnyRecord[]) {
-        if (!b || b.dead || b.hp <= 0) continue;
-        if (isFriendlyTeam(sim, playerTeam, b.team)) continue;
-        if (b.type !== 'tech' && b.type !== 'yard') continue;
-        const hasSocket =
-          socketedBldgIds.has(b.id) || Number(b.socketedCores ?? 0) > 0 || Number(b.relicCount ?? 0) > 0;
-        if (!hasSocket) continue;
-        const bx = b.wx ?? b.x ?? 0;
-        const bz = b.wz ?? b.z ?? 0;
-        const d = Math.hypot(bx - sx, bz - sz);
-        if (d <= bestLabD) {
-          bestLabD = d;
-          targetLab = b;
+        if (onHighGround) {
+          badges.push({
+            id: 'high-ground',
+            label: '▲ HIGH GROUND',
+            className: 'badge badge-highground',
+            tone: 'viridian',
+            title: 'Elevated terrain advantage (+15% range, +12% damage, +3 sight)',
+          });
         }
-      }
 
-      if (targetLab) {
-        const sapperId = ownSapper.id;
-        const buildingId = targetLab.id;
-        actions.push({
-          id: 'infiltrate-lab',
-          label: 'INFILTRATE LAB',
-          keyHint: null,
-          className: 'comic-btn cmd-btn exp-action exp-infiltrate',
-          tone: 'orchid',
-          title: 'Infiltrate enemy Core Vault structure to steal/eject socketed Singularity Cores',
-          disabled: false,
-          payload: { sapperId, buildingId },
-          onClick: () => this.cb.onInfiltrateLab?.(sapperId, buildingId),
-        });
-      }
-    }
+        // 3. Garrison Strongpoint badge + EJECT GARRISON button
+        const garrisons: AnyRecord[] = worldSys?.garrisons || [];
+        const selectedGarrison: AnyRecord | null =
+          garrisons.find((g) => g && (g.id === uiState.selectedGarrisonId || idSet.has(g.id))) ||
+          selectedBuildings.find((b) => Array.isArray(b.garrison) || Array.isArray(b.occupants) || b.isGarrison) ||
+          null;
 
-    // 5. Socketed Core Badge on selected Yard / Resonance Lab
-    if (selectedBuildings.length === 1) {
-      const b = selectedBuildings[0];
-      const allRelics: AnyRecord[] = relicSys?.relics || relicSys?.cores || [];
-      const socketedCount =
-        allRelics.filter((r) => r && r.socketBuildingId === b.id).length || Number(b.socketedCores ?? 0) || 0;
-      if (socketedCount > 0) {
-        badges.push({
-          id: 'socketed-cores',
-          label: `◆ ${socketedCount} CORE${socketedCount > 1 ? 'S' : ''}`,
-          className: 'badge badge-relic',
-          tone: 'amber',
-          title: 'Socketed Singularity Cores inside this structure',
-        });
-      }
-    }
+        if (selectedGarrison) {
+          const occ = selectedGarrison.occupants || selectedGarrison.garrison || [];
+          const cap = selectedGarrison.capacity || selectedGarrison.maxOccupants || 4;
+          const occTeam = selectedGarrison.team ?? selectedGarrison.owner ?? -1;
+          badges.push({
+            id: 'garrison-status',
+            label: `GARRISON ${occ.length}/${cap}`,
+            className: 'badge badge-garrison',
+            tone: 'cyan',
+            title: 'Urban Strongpoint Garrison capacity',
+          });
+          if (occ.length > 0 && (occTeam === playerTeam || occTeam < 0)) {
+            const gId = selectedGarrison.id;
+            actions.push({
+              id: 'eject-garrison',
+              label: 'EJECT GARRISON',
+              keyHint: null,
+              className: 'comic-btn cmd-btn exp-action exp-eject',
+              tone: 'cyan',
+              title: 'Eject all garrisoned droids from this strongpoint',
+              disabled: false,
+              payload: { garrisonId: gId },
+              onClick: () => this.cb.onEjectGarrison?.(gId),
+            });
+          }
+        } else if (selectedUnits.length > 0 && selectedUnits.every((u) => u.team === playerTeam)) {
+          // Also offer EJECT GARRISON if any owned strongpoint near selected units or explicitly tracked is occupied
+          const nearOwnGarrison = garrisons.find((g) => {
+            if (!g || (g.team ?? g.owner) !== playerTeam) return false;
+            const occ = g.occupants || g.garrison || [];
+            if (occ.length === 0) return false;
+            const gx = g.wx ?? g.x ?? 0;
+            const gz = g.wz ?? g.z ?? 0;
+            return selectedUnits.some((u) => Math.hypot((u.wx ?? u.x ?? 0) - gx, (u.wz ?? u.z ?? 0) - gz) <= 10);
+          });
+          if (nearOwnGarrison) {
+            const occ = nearOwnGarrison.occupants || nearOwnGarrison.garrison || [];
+            actions.push({
+              id: 'eject-garrison',
+              label: `EJECT GARRISON (${occ.length})`,
+              keyHint: null,
+              className: 'comic-btn cmd-btn exp-action exp-eject',
+              tone: 'cyan',
+              title: 'Eject garrisoned droids from nearby occupied strongpoint',
+              disabled: false,
+              payload: { garrisonId: nearOwnGarrison.id },
+              onClick: () => this.cb.onEjectGarrison?.(nearOwnGarrison.id),
+            });
+          }
+        }
 
-    return { badges, actions, hint };
+        // 4. Sapper Contextual Actions: HACK BRIDGE & INFILTRATE LAB
+        const ownSapper = selectedUnits.find((u) => u.team === playerTeam && (u.type === 'engineer' || u.isEngineer));
+        if (ownSapper) {
+          const sx = ownSapper.wx ?? ownSapper.x ?? 0;
+          const sz = ownSapper.wz ?? ownSapper.z ?? 0;
+
+          // Nearest destroyed bridge kiosk within range (or selectedBridgeId)
+          const bridges: AnyRecord[] = worldSys?.bridges || [];
+          let targetBridge: AnyRecord | null =
+            bridges.find((br) => br && br.id === uiState.selectedBridgeId && br.state === 'destroyed') || null;
+          if (!targetBridge && bridges.length > 0) {
+            let bestD = 16;
+            for (const br of bridges) {
+              if (!br || br.state !== 'destroyed') continue;
+              const kx = br.kioskWx ?? (br.kioskTx != null ? (br.kioskTx + 0.5) * 2 : (br.wx ?? 0));
+              const kz = br.kioskWz ?? (br.kioskTz != null ? (br.kioskTz + 0.5) * 2 : (br.wz ?? 0));
+              const d = Math.hypot(kx - sx, kz - sz);
+              if (d <= bestD) {
+                bestD = d;
+                targetBridge = br;
+              }
+            }
+          }
+          if (targetBridge) {
+            const sapperId = ownSapper.id;
+            const bridgeId = targetBridge.id;
+            actions.push({
+              id: 'hack-bridge',
+              label: 'HACK BRIDGE',
+              keyHint: null,
+              className: 'comic-btn cmd-btn exp-action exp-hack-bridge',
+              tone: 'cyan',
+              title: 'Deploy hard-light holo bridge span via control kiosk',
+              disabled: false,
+              payload: { sapperId, bridgeId },
+              onClick: () => this.cb.onHackBridge?.(sapperId, bridgeId),
+            });
+          }
+
+          // Nearest enemy socketed Resonance Lab / Yard within infiltration range
+          let targetLab: AnyRecord | null = null;
+          const allRelics: AnyRecord[] = relicSys?.relics || relicSys?.cores || [];
+          const socketedBldgIds = new Set(
+            allRelics
+              .filter(
+                (r) =>
+                  r &&
+                  r.socketBuildingId != null &&
+                  r.socketTeam !== playerTeam &&
+                  !isFriendlyTeam(sim, playerTeam, r.socketTeam)
+              )
+              .map((r) => r.socketBuildingId)
+          );
+
+          let bestLabD = 18;
+          for (const b of (sim.buildings || []) as AnyRecord[]) {
+            if (!b || b.dead || b.hp <= 0) continue;
+            if (isFriendlyTeam(sim, playerTeam, b.team)) continue;
+            if (b.type !== 'tech' && b.type !== 'yard') continue;
+            const hasSocket =
+              socketedBldgIds.has(b.id) || Number(b.socketedCores ?? 0) > 0 || Number(b.relicCount ?? 0) > 0;
+            if (!hasSocket) continue;
+            const bx = b.wx ?? b.x ?? 0;
+            const bz = b.wz ?? b.z ?? 0;
+            const d = Math.hypot(bx - sx, bz - sz);
+            if (d <= bestLabD) {
+              bestLabD = d;
+              targetLab = b;
+            }
+          }
+
+          if (targetLab) {
+            const sapperId = ownSapper.id;
+            const buildingId = targetLab.id;
+            actions.push({
+              id: 'infiltrate-lab',
+              label: 'INFILTRATE LAB',
+              keyHint: null,
+              className: 'comic-btn cmd-btn exp-action exp-infiltrate',
+              tone: 'orchid',
+              title: 'Infiltrate enemy Core Vault structure to steal/eject socketed Singularity Cores',
+              disabled: false,
+              payload: { sapperId, buildingId },
+              onClick: () => this.cb.onInfiltrateLab?.(sapperId, buildingId),
+            });
+          }
+        }
+
+        // 5. Socketed Core Badge on selected Yard / Resonance Lab
+        if (selectedBuildings.length === 1) {
+          const b = selectedBuildings[0];
+          const allRelics: AnyRecord[] = relicSys?.relics || relicSys?.cores || [];
+          const socketedCount =
+            allRelics.filter((r) => r && r.socketBuildingId === b.id).length || Number(b.socketedCores ?? 0) || 0;
+          if (socketedCount > 0) {
+            badges.push({
+              id: 'socketed-cores',
+              label: `◆ ${socketedCount} CORE${socketedCount > 1 ? 'S' : ''}`,
+              className: 'badge badge-relic',
+              tone: 'amber',
+              title: 'Socketed Singularity Cores inside this structure',
+            });
+          }
+        }
+
+        return hint;
+      }
+    );
   }
 }

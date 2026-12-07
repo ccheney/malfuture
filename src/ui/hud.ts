@@ -44,7 +44,7 @@ import {
   type KeybindMap,
 } from '../game/input.js';
 import { MAP_SIZE, TILE_SIZE, clamp, projectToScreen, type ScreenProjection } from '../engine/math.js';
-import { SOUNDTRACK_CATALOG } from '../engine/music.js';
+import { listAmbientSoundtrackTracks } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
 import { getEntityInspectorData, getMultiSelectionSummary, STARSHIP_PHASE_LABELS } from '../game/entityStats.js';
 import { ExpansionHud } from './expansionHud.js';
@@ -56,6 +56,15 @@ import {
   hasSiegeWaveIntel,
 } from './hudV2.js';
 import { shouldShowAlertTicker, type AlertToastOptions } from './alertStack.js';
+import {
+  collectSelectedAliveEntities,
+  computeNomadicReserveMetrics,
+  isTeamResearchDone,
+  resolveGauntletPointCoords,
+  resolveTacticalGauntletContext,
+  tallyGauntletObjectives,
+} from '../net/modeTelemetry.js';
+import { formatCeilClockMmSs } from './domUtils.js';
 import {
   attachFallbackTooltip,
   closePopover,
@@ -79,7 +88,6 @@ import type {
   GauntletMedal,
   GauntletObjective,
   GauntletSectorSummary,
-  GauntletState,
   HudCallbacks,
   MonolithSiegeState,
   NomadicConfig,
@@ -127,10 +135,7 @@ const SIEGE_EVENT_BADGES: Readonly<Record<string, { label: string; tone: 'warn' 
 });
 
 function formatWaveTimerMmSs(sec: number): string {
-  const s = Math.max(0, Math.ceil(Number.isFinite(sec) ? sec : 0));
-  const mm = String(Math.floor(s / 60)).padStart(2, '0');
-  const ss = String(s % 60).padStart(2, '0');
-  return `${mm}:${ss}`;
+  return formatCeilClockMmSs(sec);
 }
 
 /**
@@ -254,7 +259,7 @@ export function getWaveTrackerViewState(
   };
 }
 
-export interface SiegeCueHooks {
+export interface BaseModeCueHooks {
   onToast?: (title: string, detail: string, tone: string, durationMs: number, opts: AlertToastOptions) => void;
   onHoloComms?: (opts: {
     cue: string;
@@ -267,9 +272,12 @@ export interface SiegeCueHooks {
   }) => void;
   onRadarPing?: (kind: string, faction: string) => void;
   onAlert?: (faction: string) => void;
-  onPromote?: (faction: string) => void;
   onExpansionSfx?: (kind: string, opts: { wx?: number; wz?: number; faction: string }) => void;
   onCombatMusic?: (heat: number, urgent: boolean) => void;
+}
+
+export interface SiegeCueHooks extends BaseModeCueHooks {
+  onPromote?: (faction: string) => void;
 }
 
 /**
@@ -556,7 +564,7 @@ function isDoomsdayAlly(sim: HudSimLike | null | undefined, viewerTeam: number, 
   return a !== undefined && b !== undefined && a === b;
 }
 
-function resolveDoomsdayTeamColor(sim: HudSimLike | null | undefined, teamId: number): string {
+function resolveHudTeamColorHex(sim: HudSimLike | null | undefined, teamId: number): string {
   const teams = Array.isArray(sim?.teams) ? sim.teams : [];
   const teamObj = teams[teamId] || null;
   const defaultFaction = teamId === 1 ? 'glassbone' : teamId === 2 ? 'chitin' : 'ironbloom';
@@ -568,6 +576,10 @@ function resolveDoomsdayTeamColor(sim: HudSimLike | null | undefined, teamId: nu
     return PALETTE.factions[faction]?.primaryHex || (teamId === 0 ? '#e25236' : '#2b9bf0');
   }
   return getTeamColor(teamObj?.colorIndex ?? teamId).primaryHex;
+}
+
+function resolveDoomsdayTeamColor(sim: HudSimLike | null | undefined, teamId: number): string {
+  return resolveHudTeamColorHex(sim, teamId);
 }
 
 export function isDoomsdayBuildingRevealed(
@@ -993,95 +1005,10 @@ export function getNomadicCaravanViewState(
     const hx = anchor.x as number;
     const hz = anchor.z as number;
     const vitrixRadius = 38;
-    const vitrixRadiusSq = vitrixRadius * vitrixRadius;
     const scrapRadius = 46;
-    const scrapRadiusSq = scrapRadius * scrapRadius;
-
-    const mapObj = simAny?.map as
-      | {
-          size?: number;
-          initialCrystals?: Array<{ tx: number; tz: number; amount: number }>;
-          seepNodes?: Array<{ tx: number; tz: number; reserve?: number; maxReserve?: number }>;
-        }
-      | undefined;
-    const mapSize = mapObj?.size || MAP_SIZE;
-    const csAmt = simAny?.crystalSim?.amount as ArrayLike<number> | undefined;
-
-    let vitrixRemaining = 0;
-    if (csAmt && csAmt.length > 0) {
-      const rTiles = Math.ceil(vitrixRadius / TILE_SIZE);
-      const centerTx = Math.floor(hx / TILE_SIZE);
-      const centerTz = Math.floor(hz / TILE_SIZE);
-      const minTx = Math.max(0, centerTx - rTiles);
-      const maxTx = Math.min(mapSize - 1, centerTx + rTiles);
-      const minTz = Math.max(0, centerTz - rTiles);
-      const maxTz = Math.min(mapSize - 1, centerTz + rTiles);
-      for (let tz = minTz; tz <= maxTz; tz++) {
-        const wz = (tz + 0.5) * TILE_SIZE;
-        const row = tz * mapSize;
-        for (let tx = minTx; tx <= maxTx; tx++) {
-          const wx = (tx + 0.5) * TILE_SIZE;
-          if ((wx - hx) * (wx - hx) + (wz - hz) * (wz - hz) > vitrixRadiusSq) continue;
-          vitrixRemaining += Math.max(0, csAmt[row + tx] || 0);
-        }
-      }
-    }
-
-    let vitrixBaseline = 0;
-    const initialCrystals = mapObj?.initialCrystals || [];
-    for (let i = 0; i < initialCrystals.length; i++) {
-      const ic = initialCrystals[i];
-      if (!ic || !(ic.amount > 0)) continue;
-      const wx = (ic.tx + 0.5) * TILE_SIZE;
-      const wz = (ic.tz + 0.5) * TILE_SIZE;
-      if ((wx - hx) * (wx - hx) + (wz - hz) * (wz - hz) > vitrixRadiusSq) continue;
-      vitrixBaseline += Math.max(1, Math.round(ic.amount * reserveScale));
-    }
-
-    // Account for Oasis Blooms that spawned near the current anchor after match start
     const activeOases = nomadic?.activeOases || [];
-    for (let i = 0; i < activeOases.length; i++) {
-      const o = activeOases[i];
-      if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.z)) continue;
-      if ((o.x - hx) * (o.x - hx) + (o.z - hz) * (o.z - hz) <= vitrixRadiusSq) {
-        vitrixBaseline += Math.max(0, (o.crystalTiles || 0) * 89);
-      }
-    }
-
-    let seepRemaining = 0;
-    let seepBaseline = 0;
-    const seepNodes = mapObj?.seepNodes || [];
-    for (let i = 0; i < seepNodes.length; i++) {
-      const node = seepNodes[i];
-      if (!node) continue;
-      const wx = (node.tx + 0.5) * TILE_SIZE;
-      const wz = (node.tz + 0.5) * TILE_SIZE;
-      if ((wx - hx) * (wx - hx) + (wz - hz) * (wz - hz) > vitrixRadiusSq) continue;
-      const rem = Math.max(0, node.reserve ?? 0);
-      const base = Math.max(rem, node.maxReserve ?? 0);
-      seepRemaining += rem;
-      seepBaseline += base;
-    }
-
-    let scrapRemaining = 0;
-    let scrapBaseline = 0;
-    const scrapFields = (simAny?.scrapFields || []) as Array<{
-      x?: number;
-      z?: number;
-      amount?: number;
-      maxAmount?: number;
-    }>;
-    for (let i = 0; i < scrapFields.length; i++) {
-      const sf = scrapFields[i];
-      if (!sf || !Number.isFinite(sf.x) || !Number.isFinite(sf.z)) continue;
-      const sx = sf.x as number;
-      const sz = sf.z as number;
-      if ((sx - hx) * (sx - hx) + (sz - hz) * (sz - hz) > scrapRadiusSq) continue;
-      const rem = Math.max(0, sf.amount || 0);
-      const base = Math.max(rem, sf.maxAmount || 0);
-      scrapRemaining += rem;
-      scrapBaseline += base;
-    }
+    const { vitrixRemaining, vitrixBaseline, seepRemaining, seepBaseline, scrapRemaining, scrapBaseline } =
+      computeNomadicReserveMetrics(simAny || {}, hx, hz, vitrixRadius, scrapRadius, reserveScale, activeOases);
 
     reserveRemaining = vitrixRemaining + seepRemaining + scrapRemaining * 0.5;
     reserveBaseline = Math.max(
@@ -1372,20 +1299,11 @@ export function getGauntletHudViewState(
     squad: [],
   };
   const simAny = sim as Record<string, any> | null | undefined;
-  const tg = simAny?.tacticalGauntlet as
-    | {
-        active?: boolean;
-        getState?: () => GauntletState;
-        getAllSectors?: () => GauntletSectorSummary[];
-      }
-    | null
-    | undefined;
-  if (!sim || (sim.gameMode !== 'tactical_gauntlet' && !tg?.active)) {
+  const resolvedTg = resolveTacticalGauntletContext(simAny);
+  if (!sim || !resolvedTg) {
     return empty;
   }
-
-  const tgState: Partial<GauntletState> =
-    typeof tg?.getState === 'function' ? tg.getState() : (tg as Partial<GauntletState>) || {};
+  const { tg, tgState } = resolvedTg;
   const cfg = normalizeGauntletConfig(tgState.config ?? simAny?.gauntletConfig);
   const opMeta = MAPS[cfg.operationId];
   const operationName = String(opMeta?.shortName || opMeta?.name || cfg.operationId).toUpperCase();
@@ -1414,9 +1332,7 @@ export function getGauntletHudViewState(
 
   const rawObjectives: GauntletObjective[] = Array.isArray(tgState.objectives) ? tgState.objectives : [];
   const objectives: GauntletObjectiveViewItem[] = rawObjectives.map((o) => {
-    const ox = Number.isFinite(o.x) ? Number(o.x) : Number.isFinite(o.tx) ? (Number(o.tx) + 0.5) * TILE_SIZE : NaN;
-    const oz = Number.isFinite(o.z) ? Number(o.z) : Number.isFinite(o.tz) ? (Number(o.tz) + 0.5) * TILE_SIZE : NaN;
-    const hasCoords = Number.isFinite(ox) && Number.isFinite(oz);
+    const { x: ox, z: oz, hasCoords } = resolveGauntletPointCoords(o);
     const req = Math.max(1, Number(o.target ?? o.targetCount) || 1);
     const cur = Math.max(0, Math.min(req, Number(o.current ?? o.progress) || 0));
     const progressText = o.completed ? 'DONE' : req > 1 ? `${cur}/${req}` : 'ACTIVE';
@@ -1435,9 +1351,7 @@ export function getGauntletHudViewState(
 
   const rawCheckpoints: GauntletCheckpoint[] = Array.isArray(tgState.checkpoints) ? tgState.checkpoints : [];
   const checkpoints: GauntletCheckpointViewItem[] = rawCheckpoints.map((c) => {
-    const cx = Number.isFinite(c.x) ? Number(c.x) : Number.isFinite(c.tx) ? (Number(c.tx) + 0.5) * TILE_SIZE : NaN;
-    const cz = Number.isFinite(c.z) ? Number(c.z) : Number.isFinite(c.tz) ? (Number(c.tz) + 0.5) * TILE_SIZE : NaN;
-    const hasCoords = Number.isFinite(cx) && Number.isFinite(cz);
+    const { x: cx, z: cz, hasCoords } = resolveGauntletPointCoords(c);
     return {
       id: c.id,
       label: c.label || c.id.toUpperCase(),
@@ -1456,10 +1370,7 @@ export function getGauntletHudViewState(
     }
   }
 
-  const primaryList = objectives.filter((o) => o.priority === 'primary');
-  const secondaryList = objectives.filter((o) => o.priority === 'secondary');
-  const primaryCompleted = primaryList.filter((o) => o.completed).length;
-  const secondaryCompleted = secondaryList.filter((o) => o.completed).length;
+  const { primaryList, secondaryList, primaryCompleted, secondaryCompleted } = tallyGauntletObjectives(objectives);
 
   const selectedSet = new Set(selectedIds);
   const playerTeamSet = new Set<number>();
@@ -1561,22 +1472,8 @@ export function getGauntletHudViewState(
   };
 }
 
-export interface DoomsdayCueHooks {
-  onToast?: (title: string, detail: string, tone: string, durationMs: number, opts: AlertToastOptions) => void;
-  onHoloComms?: (opts: {
-    cue: string;
-    faction: string;
-    title: string;
-    subtitle: string;
-    severity: 'normal' | 'alert' | 'critical';
-    durationMs: number;
-    captions: boolean;
-  }) => void;
+export interface DoomsdayCueHooks extends BaseModeCueHooks {
   onAnnouncement?: (cue: string, faction: string) => void;
-  onRadarPing?: (kind: string, faction: string) => void;
-  onAlert?: (faction: string) => void;
-  onExpansionSfx?: (kind: string, opts: { wx?: number; wz?: number; faction: string }) => void;
-  onCombatMusic?: (heat: number, urgent: boolean) => void;
 }
 
 /**
@@ -2865,16 +2762,7 @@ export class HUDController {
     this._musicCatalog =
       Array.isArray(callbacks?.musicCatalog) && callbacks.musicCatalog.length > 0
         ? callbacks.musicCatalog.filter((t) => t && t.mood === 'ambient')
-        : Object.values(SOUNDTRACK_CATALOG.tracks)
-            .filter((t) => t && t.available !== false && t.mood === 'ambient')
-            .map((t) => ({
-              id: t.id,
-              title: t.title,
-              mood: t.mood,
-              beatless: Boolean(t.beatless),
-              bpm: t.bpm,
-              tag: t.tag,
-            }));
+        : listAmbientSoundtrackTracks(false);
     this._jukeboxOpen = false;
     this._jukeboxFilter = 'all';
     this._lastActiveTrackId = null;
@@ -3790,7 +3678,7 @@ export class HUDController {
     this.monolithPillEl?.addEventListener('click', () => {
       this.handleMonolithPillJump();
     });
-    this.gauntletObjListEl?.addEventListener('click', (e: MouseEvent) => {
+    const onJumpCoordClick = (e: MouseEvent) => {
       const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-jump-x]');
       if (!btn) return;
       const x = Number(btn.dataset.jumpX);
@@ -3799,17 +3687,9 @@ export class HUDController {
         this.cb.onUiClick?.();
         this.cb.onJumpToTarget?.({ x, z });
       }
-    });
-    this.gauntletCheckpointsEl?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-jump-x]');
-      if (!btn) return;
-      const x = Number(btn.dataset.jumpX);
-      const z = Number(btn.dataset.jumpZ);
-      if (Number.isFinite(x) && Number.isFinite(z)) {
-        this.cb.onUiClick?.();
-        this.cb.onJumpToTarget?.({ x, z });
-      }
-    });
+    };
+    this.gauntletObjListEl?.addEventListener('click', onJumpCoordClick);
+    this.gauntletCheckpointsEl?.addEventListener('click', onJumpCoordClick);
     this.gauntletSquadListEl?.addEventListener('click', (e: MouseEvent) => {
       const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-unit-id]');
       if (!btn) return;
@@ -4161,14 +4041,7 @@ export class HUDController {
         ownedTypes.add(b.type);
       }
     }
-    const isResDone = (id: string): boolean => {
-      if (typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
-      const r = team.research || team.upgrades || team.completedResearch;
-      if (!r) return false;
-      if (r instanceof Set) return r.has(id);
-      if (Array.isArray(r)) return r.includes(id);
-      return Boolean(r[id]);
-    };
+    const isResDone = (id: string): boolean => isTeamResearchDone(sim, playerTeam, team, id);
 
     const missingId = prereqs.find((p) => !ownedTypes.has(p) && !isResDone(p)) || null;
     if (!missingId) {
@@ -4800,14 +4673,7 @@ export class HUDController {
       const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
       const team = sim?.teams?.[playerTeam] || {};
       const factionId = team.faction || this._activeFaction || 'ironbloom';
-      const ownedTypes = new Set<string>();
-      const onlineTypes = new Set<string>();
-      for (const b of sim?.buildings || []) {
-        if (b && !b.dead && b.hp > 0 && b.team === playerTeam && (b.buildProgress ?? 1) >= 1) {
-          ownedTypes.add(b.type);
-          if (!b.poweredOff && (b.empTimer || 0) <= 1.5) onlineTypes.add(b.type);
-        }
-      }
+      const { ownedTypes, onlineTypes } = this._collectCompletedBuildingSets(sim, playerTeam);
       const prereqs: string[] = def.prereq || [];
       const prereqsMet = prereqs.every((p) => ownedTypes.has(p));
       const onlineMet = prereqs.every((p) => onlineTypes.has(p));
@@ -5041,16 +4907,24 @@ export class HUDController {
     this._buildInfoAlloyChip = canToggleInPlace ? card.querySelector<HTMLElement>('.info-cost-chip.alloy') : null;
   }
 
-  _updateCommanderPowers(sim: HudSimLike, team: Record<string, any>, uiState: Record<string, any>): void {
-    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+  _collectCompletedBuildingSets(
+    sim: HudSimLike | null | undefined,
+    playerTeam: number
+  ): { ownedTypes: Set<string>; onlineTypes: Set<string> } {
     const ownedTypes = new Set<string>();
     const onlineTypes = new Set<string>();
-    for (const b of sim.buildings || []) {
+    for (const b of sim?.buildings || []) {
       if (b && !b.dead && b.hp > 0 && b.team === playerTeam && (b.buildProgress ?? 1) >= 1) {
         ownedTypes.add(b.type);
         if (!b.poweredOff && (b.empTimer || 0) <= 1.5) onlineTypes.add(b.type);
       }
     }
+    return { ownedTypes, onlineTypes };
+  }
+
+  _updateCommanderPowers(sim: HudSimLike, team: Record<string, any>, uiState: Record<string, any>): void {
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const { ownedTypes, onlineTypes } = this._collectCompletedBuildingSets(sim, playerTeam);
 
     const getCooldown = (powerId: string): number => {
       if (typeof sim.getPowerCooldown === 'function') return Math.max(0, sim.getPowerCooldown(playerTeam, powerId));
@@ -6391,14 +6265,7 @@ export class HUDController {
       }
     }
 
-    const isResearchDone = (id: string): boolean => {
-      if (typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
-      const r = team.research || team.upgrades || team.completedResearch;
-      if (!r) return false;
-      if (r instanceof Set) return r.has(id);
-      if (Array.isArray(r)) return r.includes(id);
-      return Boolean(r[id]);
-    };
+    const isResearchDone = (id: string): boolean => isTeamResearchDone(sim, playerTeam, team, id);
 
     const readQueueInfo = (
       q: any,
@@ -6811,44 +6678,30 @@ export class HUDController {
     }
   }
 
+  _hideOrFallbackInspector(sim: HudSimLike, uiState: Record<string, any>, clearMapObjKey: boolean): void {
+    if (uiState.selectedMapObject) {
+      this._renderMapObjectInspector(sim, uiState);
+      return;
+    }
+    this._setHidden('inspCardHidden', this.inspectorCard, true);
+    this._lastInspectorKey = '';
+    this._lastSquadKey = '';
+    this._lastStatsKey = '';
+    if (clearMapObjKey) this._lastMapObjKey = '';
+  }
+
   _updateInspector(sim: HudSimLike, uiState: Record<string, any>): void {
     const ids: number[] = uiState.selectedIds || [];
     if (!ids.length) {
-      if (uiState.selectedMapObject) {
-        this._renderMapObjectInspector(sim, uiState);
-        return;
-      }
-      this._setHidden('inspCardHidden', this.inspectorCard, true);
-      this._lastInspectorKey = '';
-      this._lastSquadKey = '';
-      this._lastStatsKey = '';
-      this._lastMapObjKey = '';
+      this._hideOrFallbackInspector(sim, uiState, true);
       return;
     }
 
-    const selectedUnits: Array<Record<string, any>> = [];
-    const selectedBuildings: Array<Record<string, any>> = [];
-    const idSet = this._inspectorSelectedSet;
-    idSet.clear();
-    for (let i = 0; i < ids.length; i++) idSet.add(ids[i]);
-
-    for (const u of sim.units || []) {
-      if (u && !u.dead && u.hp > 0 && idSet.has(u.id)) selectedUnits.push(u);
-    }
-    for (const b of sim.buildings || []) {
-      if (b && !b.dead && b.hp > 0 && idSet.has(b.id)) selectedBuildings.push(b);
-    }
+    const { selectedUnits, selectedBuildings } = collectSelectedAliveEntities(sim, ids, this._inspectorSelectedSet);
 
     const entities = selectedUnits.length > 0 ? selectedUnits : selectedBuildings;
     if (!entities.length) {
-      if (uiState.selectedMapObject) {
-        this._renderMapObjectInspector(sim, uiState);
-        return;
-      }
-      this._setHidden('inspCardHidden', this.inspectorCard, true);
-      this._lastInspectorKey = '';
-      this._lastSquadKey = '';
-      this._lastStatsKey = '';
+      this._hideOrFallbackInspector(sim, uiState, false);
       return;
     }
 
@@ -7576,21 +7429,10 @@ export class HUDController {
               bt.addEventListener('click', () => this.cb.onUpgradeYard?.(activeYardCtrl.yardId));
               this._expActionsEl.appendChild(bt);
             } else if (activeYardCtrl.mode === 'upgrading') {
-              const wrap = document.createElement('div');
-              wrap.className = 'yard-upgrade-wrap';
-
-              const statusBox = document.createElement('div');
-              statusBox.className = 'yard-upgrade-status';
-              const lbl = document.createElement('span');
-              lbl.className = 'yard-upgrade-label';
-              lbl.textContent = `UPGRADING T${activeYardCtrl.upgradingTier} · ${activeYardCtrl.pct}%`;
-              const track = document.createElement('div');
-              track.className = 'yard-upgrade-track';
-              const fill = document.createElement('div');
-              fill.className = 'yard-upgrade-fill';
-              fill.style.width = `${activeYardCtrl.pct}%`;
-              track.appendChild(fill);
-              statusBox.append(lbl, track);
+              const { wrap, statusBox, lbl, fill } = this._createUpgradeProgressBox(
+                `UPGRADING T${activeYardCtrl.upgradingTier} · ${activeYardCtrl.pct}%`,
+                activeYardCtrl.pct
+              );
 
               const cancelBtn = document.createElement('button');
               cancelBtn.type = 'button';
@@ -7644,25 +7486,14 @@ export class HUDController {
               const st = activeLaunchpadCtrl.stage;
               const phaseLabel =
                 st === 'launching' ? STARSHIP_PHASE_LABELS[activeLaunchpadCtrl.missionPhase] || 'STARSHIP FLIGHT' : '';
-              const wrap = document.createElement('div');
-              wrap.className = 'yard-upgrade-wrap';
-              const statusBox = document.createElement('div');
-              statusBox.className = 'yard-upgrade-status';
-              const lbl = document.createElement('span');
-              lbl.className = 'yard-upgrade-label';
-              lbl.textContent =
+              const { wrap, statusBox, lbl, fill } = this._createUpgradeProgressBox(
                 st === 'building_rocket'
                   ? `BUILDING STARSHIP STACK · ${activeLaunchpadCtrl.pct}%`
                   : st === 'building_sat'
                     ? `LOADING ${LAUNCHPAD_CONFIG.satCount} STARSHIELD SATS · ${activeLaunchpadCtrl.pct}%`
-                    : `${phaseLabel} · ${activeLaunchpadCtrl.pct}%`;
-              const track = document.createElement('div');
-              track.className = 'yard-upgrade-track';
-              const fill = document.createElement('div');
-              fill.className = 'yard-upgrade-fill';
-              fill.style.width = `${activeLaunchpadCtrl.pct}%`;
-              track.appendChild(fill);
-              statusBox.append(lbl, track);
+                    : `${phaseLabel} · ${activeLaunchpadCtrl.pct}%`,
+                activeLaunchpadCtrl.pct
+              );
               wrap.appendChild(statusBox);
               this._expActionsEl.appendChild(wrap);
               this._launchpadProgLabelEl = lbl;
@@ -7927,18 +7758,29 @@ export class HUDController {
     return true;
   }
 
+  _createUpgradeProgressBox(
+    labelText: string,
+    pct: number
+  ): { wrap: HTMLDivElement; statusBox: HTMLDivElement; lbl: HTMLSpanElement; fill: HTMLDivElement } {
+    const wrap = document.createElement('div');
+    wrap.className = 'yard-upgrade-wrap';
+    const statusBox = document.createElement('div');
+    statusBox.className = 'yard-upgrade-status';
+    const lbl = document.createElement('span');
+    lbl.className = 'yard-upgrade-label';
+    lbl.textContent = labelText;
+    const track = document.createElement('div');
+    track.className = 'yard-upgrade-track';
+    const fill = document.createElement('div');
+    fill.className = 'yard-upgrade-fill';
+    fill.style.width = `${pct}%`;
+    track.appendChild(fill);
+    statusBox.append(lbl, track);
+    return { wrap, statusBox, lbl, fill };
+  }
+
   _getTeamColorHex(sim: HudSimLike | null | undefined, teamId: number): string {
-    const teams = Array.isArray(sim?.teams) ? sim.teams : [];
-    const teamObj = teams[teamId] || null;
-    const defaultFaction = teamId === 1 ? 'glassbone' : teamId === 2 ? 'chitin' : 'ironbloom';
-    const faction = (teamObj?.faction || defaultFaction) as FactionId;
-    const isTwoPlayerDistinct =
-      teams.length <= 2 &&
-      (teams.length < 2 || (teams[0]?.faction || 'ironbloom') !== (teams[1]?.faction || 'glassbone'));
-    if (getActiveColorblindMode() === 'normal' && isTwoPlayerDistinct && teamId <= 1) {
-      return PALETTE.factions[faction]?.primaryHex || (teamId === 0 ? '#e25236' : '#2b9bf0');
-    }
-    return getTeamColor(teamObj?.colorIndex ?? teamId).primaryHex;
+    return resolveHudTeamColorHex(sim, teamId);
   }
 
   _formatEntityState(entity: Record<string, any>, isBuilding: boolean, omitTier = false): string {
@@ -8200,6 +8042,116 @@ export class HUDController {
     }
   }
 
+  _populateOverlaySelectedSet(uiState: Record<string, any>): Set<number> {
+    const selectedSet = this._overlaySelectedSet;
+    selectedSet.clear();
+    const selIds = uiState.selectedIds || [];
+    for (let i = 0; i < selIds.length; i++) selectedSet.add(selIds[i]);
+    return selectedSet;
+  }
+
+  _resolveHpBarFillColor(
+    sim: HudSimLike,
+    teamId: number,
+    playerTeam: number,
+    isEnemy: boolean,
+    ratio: number,
+    sem: ReturnType<typeof getSemanticPalette>
+  ): string {
+    if (teamId === playerTeam) {
+      return ratio > 0.55 ? sem.hpHighHex : ratio > 0.25 ? sem.hpMidHex : sem.hpLowHex;
+    }
+    if (!isEnemy) return sem.allyHex;
+    return (sim.teams?.length || 2) > 2 || getActiveColorblindMode() !== 'normal'
+      ? this._getTeamColorHex(sim, teamId)
+      : '#e25236';
+  }
+
+  _drawOverlayDroneReserveBar(
+    ctx: CanvasRenderingContext2D,
+    bx: number,
+    dy: number,
+    bw: number,
+    scrX: number,
+    dRatio: number,
+    barFill: string,
+    textFill: string,
+    label: string,
+    showLabel: boolean
+  ): void {
+    ctx.fillStyle = '#111318';
+    ctx.fillRect(bx - 1, dy - 1, bw + 2, 5);
+    ctx.fillStyle = barFill;
+    ctx.fillRect(bx, dy, Math.round(bw * dRatio), 3);
+    if (showLabel) {
+      ctx.save();
+      ctx.font = 'bold 9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = '#111318';
+      ctx.strokeText(label, scrX, dy + 5);
+      ctx.fillStyle = textFill;
+      ctx.fillText(label, scrX, dy + 5);
+      ctx.restore();
+    }
+  }
+
+  _traceOverlayDiamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r, y);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r, y);
+    ctx.closePath();
+  }
+
+  _getPlayfieldOverlayBounds(w: number, h: number): { minX: number; maxX: number; minY: number; maxY: number } {
+    const minX = Math.min(w * 0.35, 326);
+    const maxX = Math.max(minX + 40, w - 370);
+    const minY = 74;
+    const maxY = Math.max(minY + 40, h - 118);
+    return { minX, maxX, minY, maxY };
+  }
+
+  _computeOffscreenEdgeAnchor(
+    scr: { x: number; y: number } | null | undefined,
+    wx: number,
+    wy: number,
+    wz: number,
+    viewProj: Float32Array | number[],
+    bounds: { minX: number; maxX: number; minY: number; maxY: number }
+  ): { ax: number; ay: number; angle: number } {
+    const { minX, maxX, minY, maxY } = bounds;
+    const fcx = (minX + maxX) * 0.5;
+    const fcy = (minY + maxY) * 0.5;
+    let dx = 0;
+    let dy = -1;
+    if (scr) {
+      dx = scr.x - fcx;
+      dy = scr.y - fcy;
+    } else {
+      const clipX = viewProj[0] * wx + viewProj[4] * wy + viewProj[8] * wz + viewProj[12];
+      const clipY = viewProj[1] * wx + viewProj[5] * wy + viewProj[9] * wz + viewProj[13];
+      const clipW = viewProj[3] * wx + viewProj[7] * wy + viewProj[11] * wz + viewProj[15];
+      const sign = clipW < 0 ? -1 : 1;
+      dx = clipX * sign;
+      dy = -clipY * sign;
+    }
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const halfW = (maxX - minX) * 0.5;
+    const halfH = (maxY - minY) * 0.5;
+    const scaleX = Math.abs(ux) > 1e-4 ? halfW / Math.abs(ux) : Infinity;
+    const scaleY = Math.abs(uy) > 1e-4 ? halfH / Math.abs(uy) : Infinity;
+    const tEdge = Math.min(scaleX, scaleY);
+    return {
+      ax: clamp(fcx + ux * tEdge, minX, maxX),
+      ay: clamp(fcy + uy * tEdge, minY, maxY),
+      angle: Math.atan2(uy, ux),
+    };
+  }
+
   _drawWaypointAndPatrolPaths(
     ctx: CanvasRenderingContext2D,
     sim: HudSimLike,
@@ -8208,10 +8160,7 @@ export class HUDController {
     w: number,
     h: number
   ): void {
-    const selectedSet = this._overlaySelectedSet;
-    selectedSet.clear();
-    const selIds = uiState.selectedIds || [];
-    for (let i = 0; i < selIds.length; i++) selectedSet.add(selIds[i]);
+    const selectedSet = this._populateOverlaySelectedSet(uiState);
     if (selectedSet.size === 0) return;
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
 
@@ -8270,10 +8219,7 @@ export class HUDController {
     w: number,
     h: number
   ): void {
-    const selectedSet = this._overlaySelectedSet;
-    selectedSet.clear();
-    const selIds = uiState.selectedIds || [];
-    for (let i = 0; i < selIds.length; i++) selectedSet.add(selIds[i]);
+    const selectedSet = this._populateOverlaySelectedSet(uiState);
     const groupLookup = uiState.unitToGroup || new Map();
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const isVisibleWorld = (wx: number, wz: number): boolean =>
@@ -8350,16 +8296,7 @@ export class HUDController {
         const ratio = clamp(u.hp / maxHp, 0, 1);
         ctx.fillStyle = '#111318';
         ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
-        if (u.team === playerTeam) {
-          ctx.fillStyle = ratio > 0.55 ? sem.hpHighHex : ratio > 0.25 ? sem.hpMidHex : sem.hpLowHex;
-        } else if (!isEnemy) {
-          ctx.fillStyle = sem.allyHex;
-        } else {
-          ctx.fillStyle =
-            (sim.teams?.length || 2) > 2 || getActiveColorblindMode() !== 'normal'
-              ? this._getTeamColorHex(sim, u.team)
-              : '#e25236';
-        }
+        ctx.fillStyle = this._resolveHpBarFillColor(sim, u.team, playerTeam, isEnemy, ratio, sem);
         const fillW = Math.round(bw * ratio);
         ctx.fillRect(bx, by, fillW, 4);
 
@@ -8388,24 +8325,18 @@ export class HUDController {
 
         if (showDroneBar && swMax > 0) {
           const dRatio = clamp(swRes / swMax, 0, 1);
-          const dy = by + 6;
-          ctx.fillStyle = '#111318';
-          ctx.fillRect(bx - 1, dy - 1, bw + 2, 5);
-          ctx.fillStyle = dRatio < 0.2 ? '#ff6b3d' : '#3ef7ff';
-          ctx.fillRect(bx, dy, Math.round(bw * dRatio), 3);
-          if (isSelected || dRatio < 0.99) {
-            ctx.save();
-            ctx.font = 'bold 9px ui-monospace, monospace';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'top';
-            ctx.lineWidth = 2.6;
-            ctx.strokeStyle = '#111318';
-            const dLabel = `DRONES ${swRes}/${swMax}`;
-            ctx.strokeText(dLabel, scr.x, dy + 5);
-            ctx.fillStyle = dRatio < 0.2 ? '#ff8b5c' : '#9cf8ff';
-            ctx.fillText(dLabel, scr.x, dy + 5);
-            ctx.restore();
-          }
+          this._drawOverlayDroneReserveBar(
+            ctx,
+            bx,
+            by + 6,
+            bw,
+            scr.x,
+            dRatio,
+            dRatio < 0.2 ? '#ff6b3d' : '#3ef7ff',
+            dRatio < 0.2 ? '#ff8b5c' : '#9cf8ff',
+            `DRONES ${swRes}/${swMax}`,
+            isSelected || dRatio < 0.99
+          );
         }
 
         if (hasRad) {
@@ -8531,16 +8462,7 @@ export class HUDController {
           const ratio = clamp(b.hp / maxHp, 0, 1);
           ctx.fillStyle = '#111318';
           ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
-          if (b.team === playerTeam) {
-            ctx.fillStyle = ratio > 0.55 ? sem.hpHighHex : ratio > 0.25 ? sem.hpMidHex : sem.hpLowHex;
-          } else if (!isEnemy) {
-            ctx.fillStyle = sem.allyHex;
-          } else {
-            ctx.fillStyle =
-              (sim.teams?.length || 2) > 2 || getActiveColorblindMode() !== 'normal'
-                ? this._getTeamColorHex(sim, b.team)
-                : '#e25236';
-          }
+          ctx.fillStyle = this._resolveHpBarFillColor(sim, b.team, playerTeam, isEnemy, ratio, sem);
           const fillW = Math.round(bw * ratio);
           ctx.fillRect(bx, by, fillW, 5);
           if (ratio <= 0.25 && fillW > 3) {
@@ -8564,25 +8486,19 @@ export class HUDController {
 
           if (showHiveDrones && hiveMax > 0) {
             const dRatio = clamp(hiveRes / hiveMax, 0, 1);
-            const dy = by + 7;
             const isRepDepot = b.type === 'repairbay';
-            ctx.fillStyle = '#111318';
-            ctx.fillRect(bx - 1, dy - 1, bw + 2, 5);
-            ctx.fillStyle = dRatio < 0.2 ? '#ff6b3d' : isRepDepot ? '#8bff54' : '#3ef7ff';
-            ctx.fillRect(bx, dy, Math.round(bw * dRatio), 3);
-            if (isSelected || dRatio < 0.99) {
-              ctx.save();
-              ctx.font = 'bold 9px ui-monospace, monospace';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'top';
-              ctx.lineWidth = 2.6;
-              ctx.strokeStyle = '#111318';
-              const dLabel = isRepDepot ? `REPAIR ${hiveRes}/${hiveMax}` : `DRONES ${hiveRes}/${hiveMax}`;
-              ctx.strokeText(dLabel, scr.x, dy + 5);
-              ctx.fillStyle = dRatio < 0.2 ? '#ff8b5c' : isRepDepot ? '#a8ff7a' : '#9cf8ff';
-              ctx.fillText(dLabel, scr.x, dy + 5);
-              ctx.restore();
-            }
+            this._drawOverlayDroneReserveBar(
+              ctx,
+              bx,
+              by + 7,
+              bw,
+              scr.x,
+              dRatio,
+              dRatio < 0.2 ? '#ff6b3d' : isRepDepot ? '#8bff54' : '#3ef7ff',
+              dRatio < 0.2 ? '#ff8b5c' : isRepDepot ? '#a8ff7a' : '#9cf8ff',
+              isRepDepot ? `REPAIR ${hiveRes}/${hiveMax}` : `DRONES ${hiveRes}/${hiveMax}`,
+              isSelected || dRatio < 0.99
+            );
           }
         }
       }
@@ -8691,11 +8607,7 @@ export class HUDController {
       ctx.lineWidth = 4;
       ctx.beginPath();
       if (diamond) {
-        ctx.moveTo(scr.x, scr.y - r);
-        ctx.lineTo(scr.x + r, scr.y);
-        ctx.lineTo(scr.x, scr.y + r);
-        ctx.lineTo(scr.x - r, scr.y);
-        ctx.closePath();
+        this._traceOverlayDiamond(ctx, scr.x, scr.y, r);
       } else {
         ctx.arc(scr.x, scr.y, r, 0, Math.PI * 2);
       }
@@ -8845,10 +8757,8 @@ export class HUDController {
     const reducedMotion = Boolean(uiState?.reducedMotion);
     const color = target.kind === 'salvage_relay' ? '#f5b93b' : '#2cf6ff';
 
-    const minX = Math.min(w * 0.35, 326);
-    const maxX = Math.max(minX + 40, w - 370);
-    const minY = 74;
-    const maxY = Math.max(minY + 40, h - 118);
+    const bounds = this._getPlayfieldOverlayBounds(w, h);
+    const { minX, maxX, minY, maxY } = bounds;
 
     if (scr && scr.visible && scr.x >= minX && scr.x <= maxX && scr.y >= minY && scr.y <= maxY) {
       const r = reducedMotion ? 16 : 15 + Math.sin(timeSec * 4.2) * 3;
@@ -8856,11 +8766,7 @@ export class HUDController {
       ctx.strokeStyle = 'rgba(7, 11, 17, 0.85)';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.moveTo(scr.x, scr.y - r);
-      ctx.lineTo(scr.x + r, scr.y);
-      ctx.lineTo(scr.x, scr.y + r);
-      ctx.lineTo(scr.x - r, scr.y);
-      ctx.closePath();
+      this._traceOverlayDiamond(ctx, scr.x, scr.y, r);
       ctx.stroke();
 
       ctx.strokeStyle = color;
@@ -8872,32 +8778,7 @@ export class HUDController {
     }
 
     // Off-screen directional chevron clamped inside unobstructed playfield frame
-    const cx = (minX + maxX) * 0.5;
-    const cy = (minY + maxY) * 0.5;
-    let dx = 0;
-    let dy = -1;
-    if (scr) {
-      dx = scr.x - cx;
-      dy = scr.y - cy;
-    } else {
-      const clipX = viewProj[0] * target.x + viewProj[4] * wy + viewProj[8] * target.z + viewProj[12];
-      const clipY = viewProj[1] * target.x + viewProj[5] * wy + viewProj[9] * target.z + viewProj[13];
-      const clipW = viewProj[3] * target.x + viewProj[7] * wy + viewProj[11] * target.z + viewProj[15];
-      const sign = clipW < 0 ? -1 : 1;
-      dx = clipX * sign;
-      dy = -clipY * sign;
-    }
-    const len = Math.hypot(dx, dy) || 1;
-    const ux = dx / len;
-    const uy = dy / len;
-    const halfW = (maxX - minX) * 0.5;
-    const halfH = (maxY - minY) * 0.5;
-    const scaleX = Math.abs(ux) > 1e-4 ? halfW / Math.abs(ux) : Infinity;
-    const scaleY = Math.abs(uy) > 1e-4 ? halfH / Math.abs(uy) : Infinity;
-    const tEdge = Math.min(scaleX, scaleY);
-    const ax = clamp(cx + ux * tEdge, minX, maxX);
-    const ay = clamp(cy + uy * tEdge, minY, maxY);
-    const angle = Math.atan2(uy, ux);
+    const { ax, ay, angle } = this._computeOffscreenEdgeAnchor(scr, target.x, wy, target.z, viewProj, bounds);
 
     ctx.save();
     ctx.translate(ax, ay);
@@ -8940,10 +8821,8 @@ export class HUDController {
     const amberHex = stdColors ? '#f5b93b' : sem.warningHex;
     const reducedMotion = Boolean(uiState?.reducedMotion);
     const blastRadius = POWERS.catalyst_strike?.radius ?? 7.5;
-    const minX = Math.min(w * 0.35, 326);
-    const maxX = Math.max(minX + 40, w - 370);
-    const minY = 74;
-    const maxY = Math.max(minY + 40, h - 118);
+    const bounds = this._getPlayfieldOverlayBounds(w, h);
+    const { minX, maxX, minY, maxY } = bounds;
 
     for (let sIdx = 0; sIdx < strikes.length; sIdx++) {
       const s = strikes[sIdx];
@@ -9059,32 +8938,7 @@ export class HUDController {
         centerScr.y >= minY &&
         centerScr.y <= maxY;
       if (!inFrame) {
-        const fcx = (minX + maxX) * 0.5;
-        const fcy = (minY + maxY) * 0.5;
-        let dx = 0;
-        let dy = -1;
-        if (centerScr) {
-          dx = centerScr.x - fcx;
-          dy = centerScr.y - fcy;
-        } else {
-          const clipX = viewProj[0] * sx + viewProj[4] * wy + viewProj[8] * sz + viewProj[12];
-          const clipY = viewProj[1] * sx + viewProj[5] * wy + viewProj[9] * sz + viewProj[13];
-          const clipW = viewProj[3] * sx + viewProj[7] * wy + viewProj[11] * sz + viewProj[15];
-          const sign = clipW < 0 ? -1 : 1;
-          dx = clipX * sign;
-          dy = -clipY * sign;
-        }
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len;
-        const uy = dy / len;
-        const halfW = (maxX - minX) * 0.5;
-        const halfH = (maxY - minY) * 0.5;
-        const scaleX = Math.abs(ux) > 1e-4 ? halfW / Math.abs(ux) : Infinity;
-        const scaleY = Math.abs(uy) > 1e-4 ? halfH / Math.abs(uy) : Infinity;
-        const tEdge = Math.min(scaleX, scaleY);
-        const ax = clamp(fcx + ux * tEdge, minX, maxX);
-        const ay = clamp(fcy + uy * tEdge, minY, maxY);
-        const angle = Math.atan2(uy, ux);
+        const { ax, ay, angle } = this._computeOffscreenEdgeAnchor(centerScr, sx, wy, sz, viewProj, bounds);
 
         ctx.save();
         ctx.translate(ax, ay);

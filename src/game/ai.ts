@@ -26,6 +26,7 @@ import {
   type KnownEnemyUnit,
   type ObservedThreats,
 } from './ai/perception.js';
+import { getYardDeployBaseTile } from './sim/simHelpers.js';
 import { AIInfluenceMap } from './ai/influenceMap.js';
 import { AIUtilityBrain, type AIBrainState, type AIPersonalityId } from './ai/utilityBrain.js';
 import { AIEconomicSolver } from './ai/economicSolver.js';
@@ -253,6 +254,18 @@ export class AICommander implements AIControllerState {
     }
   }
 
+  _selectMcvRelocationTarget(
+    mcv: { x: number; z: number },
+    now: number
+  ): { x: number; z: number; chosenAt: number } | null {
+    const basin =
+      this.influenceMap.findBestRelocationBasin?.(mcv.x, mcv.z, { minDist: 22 }) ||
+      this.influenceMap.findBestExpansionSpot?.(mcv.x, mcv.z);
+    if (!basin) return null;
+    this._relocationTarget = { x: basin.x, z: basin.z, chosenAt: now };
+    return this._relocationTarget;
+  }
+
   _updateNomadicMigration(snap: Partial<AIPerceptionSnapshot>, brainState: AIBrainState): void {
     const nom = snap.nomadicIntel;
     if (!nom?.active) {
@@ -279,11 +292,7 @@ export class AICommander implements AIControllerState {
     if (this.migrationPhase === 'settled') {
       if (yards.length === 0 && mcvs.length > 0 && this._hasDeployedOnce) {
         const mcv = mcvs[0];
-        const basin =
-          this.influenceMap.findBestRelocationBasin?.(mcv.x, mcv.z, { minDist: 22 }) ||
-          this.influenceMap.findBestExpansionSpot?.(mcv.x, mcv.z);
-        if (basin) {
-          this._relocationTarget = { x: basin.x, z: basin.z, chosenAt: now };
+        if (this._selectMcvRelocationTarget(mcv, now)) {
           this._relocatingMcvId = mcv.id;
           this._transitStartedAt = now;
           this._lastTransitPos = { x: mcv.x, z: mcv.z, time: now };
@@ -379,11 +388,9 @@ export class AICommander implements AIControllerState {
       }
 
       if (!this._relocationTarget) {
-        const basin =
-          this.influenceMap.findBestRelocationBasin?.(mcv.x, mcv.z, { minDist: 22 }) ||
-          this.influenceMap.findBestExpansionSpot?.(mcv.x, mcv.z);
-        if (basin) {
-          this._relocationTarget = { x: basin.x, z: basin.z, chosenAt: now };
+        const nextTarget = this._selectMcvRelocationTarget(mcv, now);
+        if (nextTarget) {
+          this._relocationTarget = nextTarget;
         } else {
           this.migrationPhase = 'deploying';
           return;
@@ -462,11 +469,7 @@ export class AICommander implements AIControllerState {
   ): { x: number; z: number } | null {
     const sim = this.sim;
     if (typeof sim.canDeployMcvAt !== 'function') return null;
-    const yardDef = BUILDINGS.yard || { w: 4, h: 4 };
-    const yw = yardDef.w || 4;
-    const yh = yardDef.h || 4;
-    const baseTx = Math.round(u.x / TILE_SIZE - yw * 0.5);
-    const baseTz = Math.round(u.z / TILE_SIZE - yh * 0.5);
+    const { yw, yh, baseTx, baseTz } = getYardDeployBaseTile(u.x, u.z);
     const minRadius = attemptOffset > 1 ? 5 : 4;
     const maxRadius = attemptOffset > 5 ? 26 : 18;
 

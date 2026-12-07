@@ -4,8 +4,10 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, lerpAngle } from '../../engine/math.js';
 import { BIOME, getSpawnZoneBounds } from '../mapGen.js';
+import { forEachDiskTile } from '../map/constants.js';
 import { getPlaceById, type Link, type WorldGraph } from '../map/worldGraph.js';
 import { MAX_EFFECTS } from './propsAndCraters.js';
+import { isTileInSpawnBounds } from '../worldSystemHelpers.js';
 import type { Simulation } from '../simulation.js';
 
 export const ROAD_WEIGHT_SPUR = 1;
@@ -94,19 +96,10 @@ export function classifyRoadLinkWeights(map: Simulation['map'] | undefined | nul
     const d = districts[i];
     if (!d) continue;
     const r = Math.max(1, (d.radius || 12) + 1);
-    const r2 = r * r;
-    const x0 = Math.max(0, Math.floor(d.cx - r));
-    const x1 = Math.min(MAP_SIZE - 1, Math.ceil(d.cx + r));
-    const z0 = Math.max(0, Math.floor(d.cz - r));
-    const z1 = Math.min(MAP_SIZE - 1, Math.ceil(d.cz + r));
-    for (let tz = z0; tz <= z1; tz++) {
-      for (let tx = x0; tx <= x1; tx++) {
-        if ((tx - d.cx) ** 2 + (tz - d.cz) ** 2 <= r2) {
-          const idx = tz * MAP_SIZE + tx;
-          if (ROAD_WEIGHT_DISTRICT > weights[idx]) weights[idx] = ROAD_WEIGHT_DISTRICT;
-        }
-      }
-    }
+    forEachDiskTile(d.cx, d.cz, r, MAP_SIZE, (tx, tz) => {
+      const idx = tz * MAP_SIZE + tx;
+      if (ROAD_WEIGHT_DISTRICT > weights[idx]) weights[idx] = ROAD_WEIGHT_DISTRICT;
+    });
   }
   // 4. Highest weight last: highways
   if (fullGraph) {
@@ -248,29 +241,20 @@ export const cityAmbientMethods = {
         const p1 = link.path[link.path.length - 1];
         const d0Mid = Math.hypot(pMid[0] - p0[0], pMid[1] - p0[1]);
         const dMid1 = Math.hypot(p1[0] - pMid[0], p1[1] - pMid[1]);
+        const pushCorridor = (a: readonly [number, number], b: readonly [number, number]): void => {
+          commuterCorridors.push({
+            ax: clamp((a[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            az: clamp((a[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            bx: clamp((b[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            bz: clamp((b[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
+            w,
+          });
+        };
         if (link.path.length >= 8 && d0Mid >= 8 && dMid1 >= 8) {
-          commuterCorridors.push({
-            ax: clamp((p0[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            az: clamp((p0[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            bx: clamp((pMid[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            bz: clamp((pMid[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            w,
-          });
-          commuterCorridors.push({
-            ax: clamp((pMid[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            az: clamp((pMid[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            bx: clamp((p1[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            bz: clamp((p1[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            w,
-          });
+          pushCorridor(p0, pMid);
+          pushCorridor(pMid, p1);
         } else if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) >= 8) {
-          commuterCorridors.push({
-            ax: clamp((p0[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            az: clamp((p0[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            bx: clamp((p1[0] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            bz: clamp((p1[1] + 0.5) * TILE_SIZE, 12, WORLD_SIZE - 12),
-            w,
-          });
+          pushCorridor(p0, p1);
         }
       }
     }
@@ -454,13 +438,7 @@ export const cityAmbientMethods = {
     // Collect valid asphalt road tiles with at least one adjacent asphalt tile (outside spawn build zones)
     const spawns = this.map.spawns || [];
     const spawnBounds = spawns.map((s) => getSpawnZoneBounds(s));
-    const inSpawnZone = (tx: number, tz: number): boolean => {
-      for (let i = 0; i < spawnBounds.length; i++) {
-        const b = spawnBounds[i];
-        if (tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ) return true;
-      }
-      return false;
-    };
+    const inSpawnZone = (tx: number, tz: number): boolean => isTileInSpawnBounds(spawnBounds, tx, tz);
 
     const isRoadTile = (tx: number, tz: number): boolean => {
       if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;

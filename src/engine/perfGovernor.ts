@@ -253,19 +253,19 @@ export class PerfGovernor {
   private _PerformanceObserverCtor: PerformanceObserverConstructorLike | null;
   private _enabled: boolean;
   private _destroyed: boolean;
-  private _level: ReliefLevel;
-  private _pressureState: PressureState;
-  private _hasPressureSample: boolean;
-  private _emaFrameMs: number;
-  private _hasFrameSample: boolean;
-  private _lastFrameSampleMs: number;
-  private _lastSource: ReliefSource;
-  private _activeReliefSource: ReliefSource;
-  private _l1SinceMs: number | null;
-  private _l2SinceMs: number | null;
-  private _l3SinceMs: number | null;
-  private _l4SinceMs: number | null;
-  private _calmSinceMs: number | null;
+  private _level!: ReliefLevel;
+  private _pressureState!: PressureState;
+  private _hasPressureSample!: boolean;
+  private _emaFrameMs!: number;
+  private _hasFrameSample!: boolean;
+  private _lastFrameSampleMs!: number;
+  private _lastSource!: ReliefSource;
+  private _activeReliefSource!: ReliefSource;
+  private _l1SinceMs!: number | null;
+  private _l2SinceMs!: number | null;
+  private _l3SinceMs!: number | null;
+  private _l4SinceMs!: number | null;
+  private _calmSinceMs!: number | null;
   private _timerId: ReturnType<typeof setTimeout> | null;
   private _timerTargetMs: number | null;
   private _pressureObserver: PressureObserverInstanceLike | null;
@@ -304,20 +304,7 @@ export class PerfGovernor {
     this._enabled = options.enabled !== undefined ? Boolean(options.enabled) : DEFAULT_OPTIONS.enabled;
     this._destroyed = false;
 
-    this._level = 0;
-    this._pressureState = 'nominal';
-    this._hasPressureSample = false;
-    this._emaFrameMs = 0;
-    this._hasFrameSample = false;
-    this._lastFrameSampleMs = -Infinity;
-    this._lastSource = 'none';
-    this._activeReliefSource = 'none';
-
-    this._l1SinceMs = null;
-    this._l2SinceMs = null;
-    this._l3SinceMs = null;
-    this._l4SinceMs = null;
-    this._calmSinceMs = null;
+    this._resetState();
 
     this._timerId = null;
     this._timerTargetMs = null;

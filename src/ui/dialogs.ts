@@ -67,9 +67,7 @@ import {
   SIEGE_BEST_STORAGE_KEY,
   clearGauntletMedalsMemoryFallback,
   clearSiegeBestMemoryFallback,
-  formatGauntletMedalBadge,
   formatMatchHistoryBadge,
-  formatSiegeBestBadge,
   getGauntletBestMedal,
   getSiegePersonalBest,
   loadGauntletMedals,
@@ -105,6 +103,13 @@ export {
   type SiegePersonalBestStore,
 };
 import { normalizeRoomCode } from '../net/p2p.js';
+import { isTeamResearchDone } from '../net/modeTelemetry.js';
+import {
+  copyTextToClipboard,
+  handleRovingTabKeydown,
+  setButtonPressedState,
+  syncSelectedTabButton,
+} from './domUtils.js';
 import {
   deriveMonolithSiegeSplit,
   normalizeMonolithSlotRoles,
@@ -141,6 +146,7 @@ import {
 import {
   FrontMapBrowserController,
   THEME_LABELS,
+  appendMapModeRecordBadge,
   buildBattlefieldSpecs,
   type ProceduralDraftState,
 } from './frontMapBrowser.js';
@@ -166,8 +172,10 @@ import type {
   GauntletLoadoutId,
   GauntletMedal,
   GauntletMedalBreakdown,
+  MapMeta,
   MonolithSiegeConfig,
   MonolithSiegeDurationSec,
+  MonolithSiegeSplit,
   NomadicConfig,
   NomadicDepletionRate,
   PowerDef,
@@ -188,6 +196,20 @@ import type {
 } from '../game/types.js';
 
 export const normalizeSuperweaponConfig = normalizeSuperweaponRaceConfig;
+
+export interface SavesDialogData {
+  backendInfo?: { backend?: string; gzipSupported?: boolean } | null;
+  slots?: SaveSlotSummary[];
+  replays?: StoredReplaySummary[];
+  hasActiveMatch?: boolean;
+  canExportReplay?: boolean;
+  playbackState?: {
+    speed?: number;
+    totalTicks?: number;
+    elapsedSec?: number;
+    totalSec?: number;
+  } | null;
+}
 
 export interface TwoStepSurrenderState {
   armed: boolean;
@@ -3229,20 +3251,10 @@ export class DialogsController {
         this.onUiClick();
       });
       lobbyLeftTabs.addEventListener('keydown', (e: KeyboardEvent) => {
-        const tabs = getLeftTabs();
-        const idx = tabs.indexOf(document.activeElement as HTMLElement);
-        if (idx === -1) return;
-        let next = -1;
-        if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
-        else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
-        else if (e.key === 'Home') next = 0;
-        else if (e.key === 'End') next = tabs.length - 1;
-        if (next >= 0) {
-          e.preventDefault();
-          tabs[next].focus();
-          this._selectLeftTab(tabs[next].dataset.leftTab || 'setup');
+        handleRovingTabKeydown(e, getLeftTabs(), (tab) => {
+          this._selectLeftTab(tab.dataset.leftTab || 'setup');
           this.onUiClick();
-        }
+        });
       });
     }
 
@@ -3257,22 +3269,27 @@ export class DialogsController {
         this.onUiClick();
       });
       lobbyMapTabs.addEventListener('keydown', (e: KeyboardEvent) => {
-        const tabs = getTabs();
-        const idx = tabs.indexOf(document.activeElement as HTMLElement);
-        if (idx === -1) return;
-        let next = -1;
-        if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
-        else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
-        else if (e.key === 'Home') next = 0;
-        else if (e.key === 'End') next = tabs.length - 1;
-        if (next >= 0) {
-          e.preventDefault();
-          tabs[next].focus();
-          this._selectMapCategory(tabs[next].dataset.category || '2');
+        handleRovingTabKeydown(e, getTabs(), (tab) => {
+          this._selectMapCategory(tab.dataset.category || '2');
           this.onUiClick();
-        }
+        });
       });
     }
+
+    const commitProceduralChange = ({
+      syncBrowser = true,
+      playClick = true,
+      afterSync,
+    }: { syncBrowser?: boolean; playClick?: boolean; afterSync?: () => void } = {}): void => {
+      if (syncBrowser) this.frontMapBrowser?.syncProceduralControls(this.lobbyState.procedural);
+      afterSync?.();
+      this._renderSummaryPill();
+      if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
+        this._schedulePreviewRender(40);
+      }
+      this._notifyMpHostConfig();
+      if (playClick) this.onUiClick();
+    };
 
     // Procedural player count segmented buttons (debounced preview redraw)
     if (this.procPlayersGroup) {
@@ -3288,14 +3305,13 @@ export class DialogsController {
           this.lobbyState.siegePlayers = Math.max(minP, Math.min(4, p));
         }
         this._resetTeamsToFFA(p);
-        this._renderProceduralControls();
-        this._renderRoster();
-        this._renderSummaryPill();
-        if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
-          this._schedulePreviewRender(40);
-        }
-        this._notifyMpHostConfig();
-        this.onUiClick();
+        commitProceduralChange({
+          syncBrowser: false,
+          afterSync: () => {
+            this._renderProceduralControls();
+            this._renderRoster();
+          },
+        });
       });
     }
 
@@ -3307,13 +3323,7 @@ export class DialogsController {
       if (!el) return;
       el.addEventListener('change', () => {
         this.lobbyState.procedural[key] = el.value;
-        this.frontMapBrowser?.syncProceduralControls(this.lobbyState.procedural);
-        this._renderSummaryPill();
-        if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
-          this._schedulePreviewRender(40);
-        }
-        this._notifyMpHostConfig();
-        this.onUiClick();
+        commitProceduralChange();
       });
     };
     onProcSelect(this.procTheme, 'theme');
@@ -3326,12 +3336,7 @@ export class DialogsController {
       procSeed.addEventListener('input', () => {
         this.lobbyState.procedural.seedText = procSeed.value;
         this.lobbyState.procedural.seed = parseSeedValue(procSeed.value);
-        this.frontMapBrowser?.syncProceduralControls(this.lobbyState.procedural);
-        this._renderSummaryPill();
-        if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
-          this._schedulePreviewRender(40);
-        }
-        this._notifyMpHostConfig();
+        commitProceduralChange({ playClick: false });
       });
     }
 
@@ -3341,13 +3346,7 @@ export class DialogsController {
         this.lobbyState.procedural.seed = nextSeed;
         this.lobbyState.procedural.seedText = String(nextSeed);
         if (this.procSeed) this.procSeed.value = String(nextSeed);
-        this.frontMapBrowser?.syncProceduralControls(this.lobbyState.procedural);
-        this._renderSummaryPill();
-        if (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural') {
-          this._schedulePreviewRender(40);
-        }
-        this._notifyMpHostConfig();
-        this.onUiClick();
+        commitProceduralChange();
       });
     }
 
@@ -3367,16 +3366,20 @@ export class DialogsController {
       });
     }
 
+    const handleGauntletPlayersBtn = (btn: HTMLElement): void => {
+      if ((btn as HTMLButtonElement).disabled) return;
+      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+      const nextCount = this._lobbyMode === 'multiplayer' ? 2 : 1;
+      this._setGauntletPlayerCount(nextCount);
+      this.onUiClick();
+    };
+
     // Team quick presets & Siege defender / Gauntlet commander count selector
     if (this.lobbyTeamPresets) {
       this.lobbyTeamPresets.addEventListener('click', (e: MouseEvent) => {
         const gauntletBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-players]');
         if (gauntletBtn) {
-          if ((gauntletBtn as HTMLButtonElement).disabled) return;
-          if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-          const nextCount = this._lobbyMode === 'multiplayer' ? 2 : 1;
-          this._setGauntletPlayerCount(nextCount);
-          this.onUiClick();
+          handleGauntletPlayersBtn(gauntletBtn);
           return;
         }
         const siegeBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-players]');
@@ -3642,11 +3645,8 @@ export class DialogsController {
     });
     this.gauntletCoopGroup?.addEventListener('click', (e: MouseEvent) => {
       const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-players]');
-      if (!btn?.dataset.gauntletPlayers || (btn as HTMLButtonElement).disabled) return;
-      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-      const nextCount = this._lobbyMode === 'multiplayer' ? 2 : 1;
-      this._setGauntletPlayerCount(nextCount);
-      this.onUiClick();
+      if (!btn?.dataset.gauntletPlayers) return;
+      handleGauntletPlayersBtn(btn);
     });
 
     // Siege Protocol Settings Panel (Variant, Difficulty, Defeat Rule)
@@ -3884,14 +3884,7 @@ export class DialogsController {
     if (isMonolith) {
       normalizeMonolithSlotRoles(this.lobbyState.slots, playerCount);
     }
-    const gauntletCfg = isGauntlet
-      ? normalizeGauntletConfig({
-          ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
-          ...(GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
-            ? { operationId: this.lobbyState.mapId as GauntletOperationId }
-            : {}),
-        })
-      : undefined;
+    const gauntletCfg = isGauntlet ? resolveLobbyGauntletConfig(this.lobbyState) : undefined;
     return {
       gameMode: isSiege
         ? 'siege_protocol'
@@ -3940,15 +3933,7 @@ export class DialogsController {
                   : isGauntlet
                     ? 'gauntlet_blackout'
                     : 'rustbasin'),
-      procedural: {
-        enabled: isProc,
-        players: playerCount,
-        theme: this.lobbyState.procedural.theme || 'megacity',
-        resources: this.lobbyState.procedural.resources || 'standard',
-        urbanDensity: this.lobbyState.procedural.urbanDensity || 'standard',
-        waterLevel: this.lobbyState.procedural.waterLevel || 'rivers',
-        seed,
-      },
+      procedural: buildLobbyProceduralPayload(this.lobbyState.procedural, isProc, playerCount, seed),
       startingCredits: this.lobbyState.startingCredits || 1500,
       mutators: { ...EXPANSION_MUTATOR_DEFAULTS, ...(this.lobbyState.mutators || {}) },
       playerCount,
@@ -4523,18 +4508,7 @@ export class DialogsController {
         this.lobbyState.procedural.enabled = false;
       }
     }
-    if (lobby.procedural && typeof lobby.procedural === 'object') {
-      const p = lobby.procedural;
-      if (p.players && [2, 3, 4, 6].includes(Number(p.players))) this.lobbyState.procedural.players = Number(p.players);
-      if (p.theme) this.lobbyState.procedural.theme = p.theme;
-      if (p.resources) this.lobbyState.procedural.resources = p.resources;
-      if (p.urbanDensity) this.lobbyState.procedural.urbanDensity = p.urbanDensity;
-      if (p.waterLevel) this.lobbyState.procedural.waterLevel = p.waterLevel;
-      if (p.seed != null) {
-        this.lobbyState.procedural.seed = parseSeedValue(p.seed);
-        this.lobbyState.procedural.seedText = String(p.seed);
-      }
-    }
+    applyLobbyProceduralPatch(this.lobbyState.procedural, lobby.procedural);
     if (lobby.startingCredits && Number.isFinite(Number(lobby.startingCredits))) {
       this.lobbyState.startingCredits = Number(lobby.startingCredits);
     }
@@ -4574,13 +4548,7 @@ export class DialogsController {
     this._renderModeBrief();
     if (this.lobbyGamemodeToggle) {
       for (const btn of this.lobbyGamemodeToggle.querySelectorAll<HTMLElement>('[data-game-mode]')) {
-        const selected = btn.dataset.gameMode === curMode;
-        btn.classList.toggle('on', selected);
-        btn.setAttribute('aria-selected', String(selected));
-        btn.tabIndex = selected ? 0 : -1;
-        if ('disabled' in btn) {
-          (btn as HTMLButtonElement).disabled = isGuest;
-        }
+        syncSelectedTabButton(btn, btn.dataset.gameMode === curMode, isGuest);
       }
     }
     this.frontSetup?.syncModeChrome(curMode, getModeBrief(curMode, this._getModeBriefContext()), {
@@ -4740,11 +4708,7 @@ export class DialogsController {
         this.lobbyState.mapId = savedModeMap.mapId;
         this.lobbyState.procedural.enabled = savedModeMap.proceduralEnabled;
       } else if (!this.lobbyState.includeSkirmishMaps) {
-        this.lobbyState.category = 'survival';
-        this.lobbyState.procedural.enabled = false;
-        if (!SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]) {
-          this.lobbyState.mapId = getMapsForMode('siege_protocol')[0]?.id || 'bastion_caldera';
-        }
+        this._ensureSurvivalMapSelected();
       } else if (this.lobbyState.category === '6') {
         this.lobbyState.category = '4';
         this.lobbyState.mapId = MAP_CATALOG.find((m) => m.players === 4)?.id || 'bastion_caldera';
@@ -4816,25 +4780,30 @@ export class DialogsController {
       }
       const prevCat = this.lobbyState.skirmishCategory;
       const prevMap = this.lobbyState.skirmishMapId;
-      if (nextMode === 'monolith_siege') {
+      const tryRestoreSavedModeMap = (mode: LobbyGameMode): boolean => {
         if (
-          savedModeMap &&
-          (savedModeMap.mapId === 'procedural' ||
-            getMapsForMode('monolith_siege').some((m) => m.id === savedModeMap.mapId))
+          !savedModeMap ||
+          (savedModeMap.mapId !== 'procedural' && !getMapsForMode(mode).some((m) => m.id === savedModeMap.mapId))
         ) {
-          this.lobbyState.category = savedModeMap.category;
-          this.lobbyState.mapId = savedModeMap.mapId;
-          this.lobbyState.procedural.enabled = savedModeMap.proceduralEnabled;
-        } else {
-          if (
-            this.lobbyState.category === 'survival' ||
-            this.lobbyState.category === 'gauntlet' ||
-            SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ||
-            NOMAD_MAP_BY_ID[this.lobbyState.mapId] ||
-            GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
-          ) {
-            this.lobbyState.category = '4';
-          }
+          return false;
+        }
+        this.lobbyState.category = savedModeMap.category;
+        this.lobbyState.mapId = savedModeMap.mapId;
+        this.lobbyState.procedural.enabled = savedModeMap.proceduralEnabled;
+        return true;
+      };
+      const resetDisallowedCategoryToFour = (disallowedMapLookups: ReadonlyArray<Record<string, unknown>>): void => {
+        if (
+          this.lobbyState.category === 'survival' ||
+          this.lobbyState.category === 'gauntlet' ||
+          disallowedMapLookups.some((tbl) => Boolean(tbl[this.lobbyState.mapId]))
+        ) {
+          this.lobbyState.category = '4';
+        }
+      };
+      if (nextMode === 'monolith_siege') {
+        if (!tryRestoreSavedModeMap('monolith_siege')) {
+          resetDisallowedCategoryToFour([SURVIVAL_MAP_BY_ID, NOMAD_MAP_BY_ID, GAUNTLET_MAP_BY_ID]);
           if (this.lobbyState.category !== 'procedural') {
             const catNum = Number(this.lobbyState.category);
             const validCat = [2, 3, 4, 6].includes(catNum) ? catNum : 4;
@@ -4856,24 +4825,8 @@ export class DialogsController {
         this.lobbyState.category = 'gauntlet';
         this.lobbyState.procedural.enabled = false;
       } else if (nextMode === 'nomadic_mcv') {
-        if (
-          savedModeMap &&
-          (savedModeMap.mapId === 'procedural' ||
-            getMapsForMode('nomadic_mcv').some((m) => m.id === savedModeMap.mapId))
-        ) {
-          this.lobbyState.category = savedModeMap.category;
-          this.lobbyState.mapId = savedModeMap.mapId;
-          this.lobbyState.procedural.enabled = savedModeMap.proceduralEnabled;
-        } else {
-          if (
-            this.lobbyState.category === 'survival' ||
-            this.lobbyState.category === 'gauntlet' ||
-            SURVIVAL_MAP_BY_ID[this.lobbyState.mapId] ||
-            SIEGE_MAP_BY_ID[this.lobbyState.mapId] ||
-            GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
-          ) {
-            this.lobbyState.category = '4';
-          }
+        if (!tryRestoreSavedModeMap('nomadic_mcv')) {
+          resetDisallowedCategoryToFour([SURVIVAL_MAP_BY_ID, SIEGE_MAP_BY_ID, GAUNTLET_MAP_BY_ID]);
           if (this.lobbyState.category !== 'procedural') {
             const catNum = Number(this.lobbyState.category);
             if (catNum === 3) {
@@ -4887,13 +4840,8 @@ export class DialogsController {
             this.lobbyState.procedural.enabled = false;
           }
         }
-      } else if (
-        savedModeMap &&
-        (savedModeMap.mapId === 'procedural' || getMapsForMode(nextMode).some((m) => m.id === savedModeMap.mapId))
-      ) {
-        this.lobbyState.category = savedModeMap.category;
-        this.lobbyState.mapId = savedModeMap.mapId;
-        this.lobbyState.procedural.enabled = savedModeMap.proceduralEnabled;
+      } else if (tryRestoreSavedModeMap(nextMode)) {
+        // Restored previously chosen map for this mode
       } else if (
         (curMode === 'siege_protocol' || curMode === 'tactical_gauntlet') &&
         prevCat &&
@@ -5012,14 +4960,31 @@ export class DialogsController {
     this._notifyMpHostConfig();
   }
 
+  _ensureSurvivalMapSelected(): void {
+    this.lobbyState.category = 'survival';
+    this.lobbyState.procedural.enabled = false;
+    if (!SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]) {
+      this.lobbyState.mapId = getMapsForMode('siege_protocol')[0]?.id || 'bastion_caldera';
+    }
+  }
+
+  _filterMapsForPlayerCount(curMode: LobbyGameMode, targetPlayers: number): MapMeta[] {
+    return getMapsForMode(curMode).filter(
+      (m) =>
+        m.players === targetPlayers ||
+        (curMode === 'nomadic_mcv' &&
+          Boolean(NOMAD_MAP_BY_ID[m.id]) &&
+          Boolean(m.supportedPlayers?.includes(targetPlayers))) ||
+        (curMode === 'monolith_siege' &&
+          Boolean(SIEGE_MAP_BY_ID[m.id]) &&
+          Boolean(m.supportedPlayers?.includes(targetPlayers)))
+    );
+  }
+
   _setIncludeSkirmishMaps(include: boolean): void {
     this.lobbyState.includeSkirmishMaps = Boolean(include);
     if (!this.lobbyState.includeSkirmishMaps && this._isSiegeMode()) {
-      this.lobbyState.category = 'survival';
-      this.lobbyState.procedural.enabled = false;
-      if (!SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]) {
-        this.lobbyState.mapId = getMapsForMode('siege_protocol')[0]?.id || 'bastion_caldera';
-      }
+      this._ensureSurvivalMapSelected();
     }
     this._renderLobbyAll();
     this._notifyMpHostConfig();
@@ -5058,16 +5023,7 @@ export class DialogsController {
       const targetPlayers = Number(cat) || 2;
       this.lobbyState.procedural.enabled = false;
       const curMode = typeof this._getLobbyGameMode === 'function' ? this._getLobbyGameMode() : 'skirmish';
-      const mapsForCount = getMapsForMode(curMode).filter(
-        (m) =>
-          m.players === targetPlayers ||
-          (curMode === 'nomadic_mcv' &&
-            Boolean(NOMAD_MAP_BY_ID[m.id]) &&
-            Boolean(m.supportedPlayers?.includes(targetPlayers))) ||
-          (curMode === 'monolith_siege' &&
-            Boolean(SIEGE_MAP_BY_ID[m.id]) &&
-            Boolean(m.supportedPlayers?.includes(targetPlayers)))
-      );
+      const mapsForCount = this._filterMapsForPlayerCount(curMode, targetPlayers);
       const currentValid = mapsForCount.some((m) => m.id === this.lobbyState.mapId);
       if (!currentValid && mapsForCount.length > 0) {
         this.lobbyState.mapId = mapsForCount[0].id;
@@ -5561,6 +5517,19 @@ export class DialogsController {
     }
   }
 
+  _resolveMultiCountMapMeta(
+    mapId: string,
+    playersOverride?: number
+  ): {
+    isMulti: boolean;
+    players: number | undefined;
+    siegeSplit: MonolithSiegeSplit | undefined;
+    graphKey: string;
+    previewKey: string;
+  } {
+    return resolveMultiCountMapMeta(this, mapId, playersOverride);
+  }
+
   _getCachedPreviewMap(
     mapId: string,
     procOpts?: {
@@ -5574,30 +5543,15 @@ export class DialogsController {
     playersOverride?: number
   ): GeneratedMapPreview {
     const isProc = mapId === 'procedural' && Boolean(procOpts);
-    const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
-    const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
-    const isSiegeMap = Boolean(SIEGE_MAP_BY_ID[mapId]);
-    const isGauntletMap = Boolean(GAUNTLET_MAP_BY_ID[mapId]);
-    const multiCountPlayers = isSurvival
-      ? (playersOverride ?? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
-      : isNomad
-        ? (playersOverride ?? Math.max(2, Math.min(6, Number(this._getActivePlayerCount?.()) || 4)))
-        : isSiegeMap
-          ? (playersOverride ?? Math.max(2, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
-          : isGauntletMap
-            ? (playersOverride ?? Math.max(1, Math.min(2, Number(this._getActivePlayerCount?.()) || 1)))
-            : undefined;
-    const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
-    const siegeSplit =
-      isSiegeMap && isMonolith && multiCountPlayers
-        ? deriveMonolithSiegeSplit(this.lobbyState.slots, multiCountPlayers)
-        : undefined;
+    const {
+      players: multiCountPlayers,
+      siegeSplit,
+      previewKey,
+    } = resolveMultiCountMapMeta(this, mapId, playersOverride);
     const cacheKey =
       isProc && procOpts
         ? `proc:${procOpts.players}:${procOpts.theme}:${procOpts.resources}:${procOpts.urbanDensity}:${procOpts.waterLevel}:${procOpts.seed}`
-        : multiCountPlayers
-          ? `map:${mapId}:${multiCountPlayers}${siegeSplit ? `:${siegeSplit}` : ''}`
-          : `map:${mapId}`;
+        : previewKey;
     const hit = this._previewMapCache.get(cacheKey);
     if (hit) {
       this._previewMapCache.delete(cacheKey);
@@ -5635,28 +5589,9 @@ export class DialogsController {
 
   /** Card graph for a preset: from the cache, from a preview map already generated, or null if not built yet. */
   _peekCardGraph(mapId: string, theme: string, playersOverride?: number): LobbyCardGraph | null {
-    const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
-    const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
-    const isSiegeMap = Boolean(SIEGE_MAP_BY_ID[mapId]);
-    const isGauntletMap = Boolean(GAUNTLET_MAP_BY_ID[mapId]);
-    const players = isSurvival
-      ? (playersOverride ?? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
-      : isNomad
-        ? (playersOverride ?? Math.max(2, Math.min(6, Number(this._getActivePlayerCount?.()) || 4)))
-        : isSiegeMap
-          ? (playersOverride ?? Math.max(2, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
-          : isGauntletMap
-            ? (playersOverride ?? Math.max(1, Math.min(2, Number(this._getActivePlayerCount?.()) || 1)))
-            : undefined;
-    const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
-    const siegeSplit =
-      isSiegeMap && isMonolith && players ? deriveMonolithSiegeSplit(this.lobbyState.slots, players) : undefined;
-    const isMulti = isSurvival || isNomad || isSiegeMap || isGauntletMap;
-    const graphKey = isMulti && players ? `${mapId}:${players}${siegeSplit ? `:${siegeSplit}` : ''}` : mapId;
+    const { graphKey, previewKey } = resolveMultiCountMapMeta(this, mapId, playersOverride);
     const hit = this._cardGraphCache.get(graphKey);
     if (hit) return hit;
-    const previewKey =
-      isMulti && players ? `map:${mapId}:${players}${siegeSplit ? `:${siegeSplit}` : ''}` : `map:${mapId}`;
     const previewMap = this._previewMapCache.get(previewKey);
     if (!previewMap) return null;
     const graph: LobbyCardGraph = {
@@ -5671,24 +5606,7 @@ export class DialogsController {
   _buildCardGraph(mapId: string, theme: string, playersOverride?: number): LobbyCardGraph {
     const peeked = this._peekCardGraph(mapId, theme, playersOverride);
     if (peeked) return peeked;
-    const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
-    const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
-    const isSiegeMap = Boolean(SIEGE_MAP_BY_ID[mapId]);
-    const isGauntletMap = Boolean(GAUNTLET_MAP_BY_ID[mapId]);
-    const players = isSurvival
-      ? (playersOverride ?? Math.max(1, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
-      : isNomad
-        ? (playersOverride ?? Math.max(2, Math.min(6, Number(this._getActivePlayerCount?.()) || 4)))
-        : isSiegeMap
-          ? (playersOverride ?? Math.max(2, Math.min(4, Number(this._getActivePlayerCount?.()) || 4)))
-          : isGauntletMap
-            ? (playersOverride ?? Math.max(1, Math.min(2, Number(this._getActivePlayerCount?.()) || 1)))
-            : undefined;
-    const isMonolith = typeof this._isMonolithSiegeMode === 'function' ? this._isMonolithSiegeMode() : false;
-    const siegeSplit =
-      isSiegeMap && isMonolith && players ? deriveMonolithSiegeSplit(this.lobbyState.slots, players) : undefined;
-    const isMulti = isSurvival || isNomad || isSiegeMap || isGauntletMap;
-    const graphKey = isMulti && players ? `${mapId}:${players}${siegeSplit ? `:${siegeSplit}` : ''}` : mapId;
+    const { isMulti, players, siegeSplit, graphKey } = resolveMultiCountMapMeta(this, mapId, playersOverride);
     const previewMap = generateMap(
       mapId,
       undefined,
@@ -5761,16 +5679,7 @@ export class DialogsController {
       ? getMapsForMode('tactical_gauntlet')
       : isSurvivalCat
         ? getMapsForMode('siege_protocol')
-        : getMapsForMode(curMode).filter(
-            (m) =>
-              m.players === targetPlayers ||
-              (curMode === 'nomadic_mcv' &&
-                Boolean(NOMAD_MAP_BY_ID[m.id]) &&
-                Boolean(m.supportedPlayers?.includes(targetPlayers))) ||
-              (curMode === 'monolith_siege' &&
-                Boolean(SIEGE_MAP_BY_ID[m.id]) &&
-                Boolean(m.supportedPlayers?.includes(targetPlayers)))
-          );
+        : this._filterMapsForPlayerCount(curMode, targetPlayers);
     this.lobbyMapCards.replaceChildren();
     this._cancelCardQueue();
 
@@ -5831,31 +5740,14 @@ export class DialogsController {
 
       const badges = document.createElement('div');
       badges.className = 'lobby-map-card-badges';
-      if (isSiege && siegeStore) {
-        const bestEntry = getSiegePersonalBest(siegeStore, {
-          mapId: m.id,
-          difficulty: siegeCfg.difficulty,
-          variant: siegeCfg.variant,
-        });
-        const bestBadge = formatSiegeBestBadge(bestEntry);
-        if (bestBadge.hasRecord) {
-          const recEl = document.createElement('span');
-          recEl.className = 'lobby-map-record-badge';
-          recEl.textContent = bestBadge.text;
-          recEl.title = bestBadge.title;
-          badges.appendChild(recEl);
-        }
-      } else if (isGauntlet && gauntletStore) {
-        const bestEntry = getGauntletBestMedal(gauntletStore, { operationId: m.id });
-        const medalBadge = formatGauntletMedalBadge(bestEntry);
-        if (medalBadge.hasMedal && medalBadge.medal) {
-          const recEl = document.createElement('span');
-          recEl.className = `lobby-map-record-badge gauntlet-medal-badge medal-${medalBadge.medal}`;
-          recEl.textContent = medalBadge.text;
-          recEl.title = medalBadge.title;
-          badges.appendChild(recEl);
-        }
-      }
+      appendMapModeRecordBadge(badges, {
+        mapId: m.id,
+        isSiege,
+        isGauntlet,
+        siegeStore,
+        siegeCfg,
+        gauntletStore,
+      });
       const chip = document.createElement('span');
       chip.className = `lobby-map-theme-chip theme-${m.theme}`;
       chip.textContent = THEME_LABELS[m.theme] || m.theme;
@@ -5953,11 +5845,7 @@ export class DialogsController {
         btn.type = 'button';
         btn.className = 'bt lobby-preset-btn';
         btn.dataset.siegePlayers = String(c);
-        const active = count === c;
-        btn.classList.toggle('active', active);
-        btn.classList.toggle('on', active);
-        btn.setAttribute('aria-pressed', String(active));
-        btn.tabIndex = active ? 0 : -1;
+        setButtonPressedState(btn, count === c);
         btn.textContent = c === 1 ? '1P Solo' : `${c}P Co-op`;
         this.lobbyTeamPresets.appendChild(btn);
       }
@@ -5987,11 +5875,7 @@ export class DialogsController {
         btn.type = 'button';
         btn.className = 'bt lobby-preset-btn';
         btn.dataset.monolithPreset = p.id;
-        const isMatch = splitLabel === p.id;
-        btn.classList.toggle('active', isMatch);
-        btn.classList.toggle('on', isMatch);
-        btn.setAttribute('aria-pressed', String(isMatch));
-        btn.tabIndex = isMatch ? 0 : -1;
+        setButtonPressedState(btn, splitLabel === p.id);
         btn.textContent = p.label;
         this.lobbyTeamPresets.appendChild(btn);
       }
@@ -6028,11 +5912,7 @@ export class DialogsController {
       btn.type = 'button';
       btn.className = 'bt lobby-preset-btn';
       btn.dataset.preset = p.id;
-      const isMatch = (p.id === 'ffa' && modeLabel.includes('FFA')) || modeLabel === p.label;
-      btn.classList.toggle('active', isMatch);
-      btn.classList.toggle('on', isMatch);
-      btn.setAttribute('aria-pressed', String(isMatch));
-      btn.tabIndex = isMatch ? 0 : -1;
+      setButtonPressedState(btn, (p.id === 'ffa' && modeLabel.includes('FFA')) || modeLabel === p.label);
       btn.textContent = p.label;
       this.lobbyTeamPresets.appendChild(btn);
     }
@@ -6103,18 +5983,7 @@ export class DialogsController {
     for (let i = 0; i < count; i++) {
       const slot = activeSlots[i];
       const tc = getTeamColor(slot.colorIndex);
-      const row = doc.createElement('div');
-      row.className = `lobby-slot-row fc-rr${slot.isHuman ? ' is-human' : ''}`;
-      row.style?.setProperty('--pc', tc.primaryHex);
-      if (row.dataset) row.dataset.slotIndex = String(i);
-
-      const bar = doc.createElement('i');
-      bar.className = 'fc-sp';
-      bar.setAttribute('aria-hidden', 'true');
-
-      const num = doc.createElement('span');
-      num.className = 'fc-no nm';
-      num.textContent = String(i + 1);
+      const { row, bar, num } = createRosterRowShell(doc, i, tc.primaryHex, Boolean(slot.isHuman));
 
       const ally =
         isSiege || isGauntlet
@@ -6144,29 +6013,20 @@ export class DialogsController {
       });
       who.append(nameEl, roleEl);
 
-      const factionBrief = getFactionBriefData(slot.faction);
-      const factionCell = buildStepper(doc, {
-        control: 'faction',
-        valueText: formatShortFaction(slot.faction),
-        prevLabel: `Previous faction for slot ${i + 1}`,
-        nextLabel: `Next faction for slot ${i + 1}`,
-        title: factionBrief.tooltip,
-        extraClass: 'lobby-slot-faction',
-        onStep: (dir) => {
-          const nextFaction = stepFaction(slot.faction, dir);
-          slot.faction = nextFaction;
-          if (slot.isHuman) {
-            this._renderFactionBrief();
-            this._renderModeSettingDescs(this._getLobbyGameMode());
-            if (nextFaction !== 'random') {
-              this.onFactionPreview(nextFaction);
-            }
+      const factionCell = createFactionStepper(doc, i, slot.faction, (dir) => {
+        const nextFaction = stepFaction(slot.faction, dir);
+        slot.faction = nextFaction;
+        if (slot.isHuman) {
+          this._renderFactionBrief();
+          this._renderModeSettingDescs(this._getLobbyGameMode());
+          if (nextFaction !== 'random') {
+            this.onFactionPreview(nextFaction);
           }
-          this._renderRoster();
-          this._renderMapPreview();
-          this._renderSummaryPill();
-          this.onUiClick();
-        },
+        }
+        this._renderRoster();
+        this._renderMapPreview();
+        this._renderSummaryPill();
+        this.onUiClick();
       });
 
       let teamCell: HTMLElement;
@@ -6180,37 +6040,23 @@ export class DialogsController {
         });
       } else if (isMonolith) {
         const curRole = getMonolithRoleAtSlot(slot.siegeRole);
-        teamCell = buildStepper(doc, {
-          control: 'team',
-          valueText: curRole === 'defender' ? 'DEFENDER' : 'ATTACKER',
-          prevLabel: `Previous side for slot ${i + 1}`,
-          nextLabel: `Next side for slot ${i + 1}`,
-          extraClass: `lobby-slot-team lobby-slot-role is-${curRole}`,
-          onStep: () => {
-            const nextRole: SiegeRole = curRole === 'defender' ? 'attacker' : 'defender';
-            setMonolithSlotRole(this.lobbyState.slots, i, nextRole, count);
-            this._renderMonolithPanel();
-            this._renderRoster();
-            this._renderMapPreview();
-            this._renderSummaryPill();
-            this.onUiClick();
-          },
+        teamCell = createMonolithRoleStepper(doc, i, curRole, () => {
+          const nextRole: SiegeRole = curRole === 'defender' ? 'attacker' : 'defender';
+          setMonolithSlotRole(this.lobbyState.slots, i, nextRole, count);
+          this._renderMonolithPanel();
+          this._renderRoster();
+          this._renderMapPreview();
+          this._renderSummaryPill();
+          this.onUiClick();
         });
       } else {
         const curTeam = Math.max(1, Math.min(count, Number(slot.allianceTeam) || i + 1));
-        teamCell = buildStepper(doc, {
-          control: 'team',
-          valueText: `TEAM ${curTeam}`,
-          prevLabel: `Previous team for slot ${i + 1}`,
-          nextLabel: `Next team for slot ${i + 1}`,
-          extraClass: 'lobby-slot-team',
-          onStep: (dir) => {
-            slot.allianceTeam = stepCycle(teamList, curTeam, dir);
-            this._renderRoster();
-            this._renderMapPreview();
-            this._renderSummaryPill();
-            this.onUiClick();
-          },
+        teamCell = createAllianceTeamStepper(doc, i, curTeam, (dir) => {
+          slot.allianceTeam = stepCycle(teamList, curTeam, dir);
+          this._renderRoster();
+          this._renderMapPreview();
+          this._renderSummaryPill();
+          this.onUiClick();
         });
       }
 
@@ -6342,18 +6188,7 @@ export class DialogsController {
       const isHostSlot = i === 0 && !this.mpState.isSpectatorHost;
       const isHumanPeer = slotType === 'human';
       const isAI = slotType === 'ai';
-      const row = doc.createElement('div');
-      row.className = `lobby-slot-row fc-rr${isMe ? ' is-human' : ''}`;
-      row.style?.setProperty('--pc', tc.primaryHex);
-      if (row.dataset) row.dataset.slotIndex = String(i);
-
-      const bar = doc.createElement('i');
-      bar.className = 'fc-sp';
-      bar.setAttribute('aria-hidden', 'true');
-
-      const num = doc.createElement('span');
-      num.className = 'fc-no nm';
-      num.textContent = String(i + 1);
+      const { row, bar, num } = createRosterRowShell(doc, i, tc.primaryHex, isMe);
 
       const isAlly =
         isSiege || isGauntlet
@@ -6417,24 +6252,15 @@ export class DialogsController {
       let factionCell: HTMLElement;
       const canEditFaction = isMe || (isHost && isAI);
       if (canEditFaction) {
-        const factionBrief = getFactionBriefData(slot.faction);
-        factionCell = buildStepper(doc, {
-          control: 'faction',
-          valueText: formatShortFaction(slot.faction),
-          prevLabel: `Previous faction for slot ${i + 1}`,
-          nextLabel: `Next faction for slot ${i + 1}`,
-          title: factionBrief.tooltip,
-          extraClass: 'lobby-slot-faction',
-          onStep: (dir) => {
-            const nextFaction = stepFaction(slot.faction, dir);
-            if (isMe && !isHost) {
-              this.onMultiplayerMySlotChange({ faction: nextFaction });
-            } else if (isHost) {
-              this.onMultiplayerHostSlotChange(i, { faction: nextFaction });
-            }
-            if (isMe && nextFaction !== 'random') this.onFactionPreview(nextFaction);
-            this.onUiClick();
-          },
+        factionCell = createFactionStepper(doc, i, slot.faction, (dir) => {
+          const nextFaction = stepFaction(slot.faction, dir);
+          if (isMe && !isHost) {
+            this.onMultiplayerMySlotChange({ faction: nextFaction });
+          } else if (isHost) {
+            this.onMultiplayerHostSlotChange(i, { faction: nextFaction });
+          }
+          if (isMe && nextFaction !== 'random') this.onFactionPreview(nextFaction);
+          this.onUiClick();
         });
       } else {
         factionCell = doc.createElement('span');
@@ -6458,21 +6284,14 @@ export class DialogsController {
         });
       } else if (isMonolith && canEditTeam && slotType !== 'closed') {
         const curRole = getMonolithRoleAtSlot(slot.siegeRole);
-        teamCell = buildStepper(doc, {
-          control: 'team',
-          valueText: curRole === 'defender' ? 'DEFENDER' : 'ATTACKER',
-          prevLabel: `Previous side for slot ${i + 1}`,
-          nextLabel: `Next side for slot ${i + 1}`,
-          extraClass: `lobby-slot-team lobby-slot-role is-${curRole}`,
-          onStep: () => {
-            const nextRole: SiegeRole = curRole === 'defender' ? 'attacker' : 'defender';
-            if (isMe && !isHost) {
-              this.onMultiplayerMySlotChange({ siegeRole: nextRole });
-            } else if (isHost) {
-              this.onMultiplayerHostSlotChange(i, { siegeRole: nextRole });
-            }
-            this.onUiClick();
-          },
+        teamCell = createMonolithRoleStepper(doc, i, curRole, () => {
+          const nextRole: SiegeRole = curRole === 'defender' ? 'attacker' : 'defender';
+          if (isMe && !isHost) {
+            this.onMultiplayerMySlotChange({ siegeRole: nextRole });
+          } else if (isHost) {
+            this.onMultiplayerHostSlotChange(i, { siegeRole: nextRole });
+          }
+          this.onUiClick();
         });
       } else if (isMonolith) {
         teamCell = buildFixedTeamLabel(
@@ -6481,21 +6300,14 @@ export class DialogsController {
         );
       } else if (canEditTeam && slotType !== 'closed') {
         const curTeam = Math.max(1, Math.min(teamList.length, Number(slot.allianceTeam) || i + 1));
-        teamCell = buildStepper(doc, {
-          control: 'team',
-          valueText: `TEAM ${curTeam}`,
-          prevLabel: `Previous team for slot ${i + 1}`,
-          nextLabel: `Next team for slot ${i + 1}`,
-          extraClass: 'lobby-slot-team',
-          onStep: (dir) => {
-            const teamNum = stepCycle(teamList, curTeam, dir);
-            if (isMe && !isHost) {
-              this.onMultiplayerMySlotChange({ allianceTeam: teamNum });
-            } else if (isHost) {
-              this.onMultiplayerHostSlotChange(i, { allianceTeam: teamNum });
-            }
-            this.onUiClick();
-          },
+        teamCell = createAllianceTeamStepper(doc, i, curTeam, (dir) => {
+          const teamNum = stepCycle(teamList, curTeam, dir);
+          if (isMe && !isHost) {
+            this.onMultiplayerMySlotChange({ allianceTeam: teamNum });
+          } else if (isHost) {
+            this.onMultiplayerHostSlotChange(i, { allianceTeam: teamNum });
+          }
+          this.onUiClick();
         });
       } else {
         teamCell = buildFixedTeamLabel(doc, slotType === 'closed' ? '—' : `TEAM ${slot.allianceTeam || i + 1}`);
@@ -7479,14 +7291,7 @@ export class DialogsController {
     const monolithCfg = isMonolith ? normalizeMonolithSiegeConfig(this.lobbyState.monolithSiegeConfig) : undefined;
     const superweaponCfg = isDoomsday ? normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig) : undefined;
     const nomadicCfg = isNomadic ? normalizeNomadicConfig(this.lobbyState.nomadicConfig) : undefined;
-    const gauntletCfg = isGauntlet
-      ? normalizeGauntletConfig({
-          ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
-          ...(GAUNTLET_MAP_BY_ID[this.lobbyState.mapId]
-            ? { operationId: this.lobbyState.mapId as GauntletOperationId }
-            : {}),
-        })
-      : undefined;
+    const gauntletCfg = isGauntlet ? resolveLobbyGauntletConfig(this.lobbyState) : undefined;
     const mapId =
       isProc && !isGauntlet
         ? 'procedural'
@@ -7585,15 +7390,7 @@ export class DialogsController {
                   ? { gameMode: 'skirmish' as GameModeId }
                   : {}),
       mapId,
-      procedural: {
-        enabled: isProc && !isGauntlet,
-        players: playerCount,
-        theme: this.lobbyState.procedural.theme || 'megacity',
-        resources: this.lobbyState.procedural.resources || 'standard',
-        urbanDensity: this.lobbyState.procedural.urbanDensity || 'standard',
-        waterLevel: this.lobbyState.procedural.waterLevel || 'rivers',
-        seed,
-      },
+      procedural: buildLobbyProceduralPayload(this.lobbyState.procedural, isProc && !isGauntlet, playerCount, seed),
       playerFaction,
       aiFaction,
       startingCredits: this.lobbyState.startingCredits || 1500,
@@ -7689,20 +7486,7 @@ export class DialogsController {
       }
     }
 
-    if (opts.procedural && typeof opts.procedural === 'object') {
-      const p = opts.procedural;
-      if (p.players && [2, 3, 4, 6].includes(Number(p.players))) {
-        this.lobbyState.procedural.players = Number(p.players);
-      }
-      if (p.theme) this.lobbyState.procedural.theme = p.theme;
-      if (p.resources) this.lobbyState.procedural.resources = p.resources;
-      if (p.urbanDensity) this.lobbyState.procedural.urbanDensity = p.urbanDensity;
-      if (p.waterLevel) this.lobbyState.procedural.waterLevel = p.waterLevel;
-      if (p.seed != null) {
-        this.lobbyState.procedural.seed = parseSeedValue(p.seed);
-        this.lobbyState.procedural.seedText = String(p.seed);
-      }
-    }
+    applyLobbyProceduralPatch(this.lobbyState.procedural, opts.procedural);
 
     if (opts.startingCredits && Number.isFinite(Number(opts.startingCredits))) {
       this.lobbyState.startingCredits = Number(opts.startingCredits);
@@ -8437,14 +8221,7 @@ export class DialogsController {
       researchProgMap.set(id, Math.max(0, Math.min(100, (Number(q.progress ?? 0) / bt) * 100)));
     }
 
-    const isResearchDone = (id: string): boolean => {
-      if (sim && typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
-      const r = team.research || team.upgrades || team.completedResearch;
-      if (!r) return false;
-      if (r instanceof Set) return r.has(id);
-      if (Array.isArray(r)) return r.includes(id);
-      return Boolean(r[id]);
-    };
+    const isResearchDone = (id: string): boolean => isTeamResearchDone(sim, playerTeam, team, id);
 
     const activeFaction =
       sim?.teams?.[playerTeam]?.faction ||
@@ -9296,22 +9073,7 @@ export class DialogsController {
     this.endgameDebrief.hidden = false;
   }
 
-  openSavesDialog(
-    data: {
-      backendInfo?: { backend?: string; gzipSupported?: boolean } | null;
-      slots?: SaveSlotSummary[];
-      replays?: StoredReplaySummary[];
-      hasActiveMatch?: boolean;
-      canExportReplay?: boolean;
-      playbackState?: {
-        speed?: number;
-        totalTicks?: number;
-        elapsedSec?: number;
-        totalSec?: number;
-      } | null;
-    } = {},
-    { currentlyPaused = false } = {}
-  ): void {
+  openSavesDialog(data: SavesDialogData = {}, { currentlyPaused = false } = {}): void {
     if (!this.savesDialog) return;
     if (!this.skirmishDialog?.open) {
       this._wasPausedBeforeModal = currentlyPaused;
@@ -9331,19 +9093,7 @@ export class DialogsController {
     hasActiveMatch = false,
     canExportReplay,
     playbackState = null,
-  }: {
-    backendInfo?: { backend?: string; gzipSupported?: boolean } | null;
-    slots?: SaveSlotSummary[];
-    replays?: StoredReplaySummary[];
-    hasActiveMatch?: boolean;
-    canExportReplay?: boolean;
-    playbackState?: {
-      speed?: number;
-      totalTicks?: number;
-      elapsedSec?: number;
-      totalSec?: number;
-    } | null;
-  } = {}): void {
+  }: SavesDialogData = {}): void {
     if (this.savesBackendKicker && backendInfo) {
       // Players see where saves live, not which browser storage API holds them.
       this.savesBackendKicker.textContent = 'LOCAL ARCHIVE';
@@ -9570,34 +9320,37 @@ export class DialogsController {
   }
 
   async _copyTextToClipboard(text: string, statusEl: HTMLElement | null, successMsg: string): Promise<boolean> {
-    let copied = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        copied = true;
-      }
-    } catch {
-      // Fallback below handles restricted contexts
-    }
-    if (!copied && typeof document !== 'undefined') {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(ta);
-      } catch {
-        copied = false;
-      }
-    }
+    const copied = await copyTextToClipboard(text);
     if (statusEl) {
       statusEl.textContent = copied ? successMsg : 'Ready — copy URL from field below.';
     }
     return copied;
+  }
+
+  _createRosterRowShell(
+    doc: Document,
+    slotIndex: number,
+    primaryHex: string,
+    isHumanOrMe: boolean
+  ): { row: HTMLDivElement; bar: HTMLElement; num: HTMLSpanElement } {
+    return createRosterRowShell(doc, slotIndex, primaryHex, isHumanOrMe);
+  }
+
+  _createFactionStepper(doc: Document, slotIndex: number, faction: string, onStep: (dir: -1 | 1) => void): HTMLElement {
+    return createFactionStepper(doc, slotIndex, faction, onStep);
+  }
+
+  _createMonolithRoleStepper(doc: Document, slotIndex: number, curRole: SiegeRole, onStep: () => void): HTMLElement {
+    return createMonolithRoleStepper(doc, slotIndex, curRole, onStep);
+  }
+
+  _createAllianceTeamStepper(
+    doc: Document,
+    slotIndex: number,
+    curTeam: number,
+    onStep: (dir: -1 | 1) => void
+  ): HTMLElement {
+    return createAllianceTeamStepper(doc, slotIndex, curTeam, onStep);
   }
 
   setPublishReplayState(
@@ -9706,6 +9459,174 @@ export class DialogsController {
       this.onModalClose();
     }
   }
+}
+
+function resolveLobbyGauntletConfig(lobbyState: {
+  gauntletConfig?: Partial<GauntletConfig>;
+  mapId: string;
+}): GauntletConfig {
+  return normalizeGauntletConfig({
+    ...(lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
+    ...(GAUNTLET_MAP_BY_ID[lobbyState.mapId] ? { operationId: lobbyState.mapId as GauntletOperationId } : {}),
+  });
+}
+
+function buildLobbyProceduralPayload(
+  procedural: {
+    theme?: string;
+    resources?: string;
+    urbanDensity?: string;
+    waterLevel?: string;
+  },
+  enabled: boolean,
+  playerCount: number,
+  seed: number
+) {
+  return {
+    enabled,
+    players: playerCount,
+    theme: procedural.theme || 'megacity',
+    resources: procedural.resources || 'standard',
+    urbanDensity: procedural.urbanDensity || 'standard',
+    waterLevel: procedural.waterLevel || 'rivers',
+    seed,
+  };
+}
+
+function applyLobbyProceduralPatch(
+  procedural: {
+    players: number;
+    theme: string;
+    resources: string;
+    urbanDensity: string;
+    waterLevel: string;
+    seed: number;
+    seedText: string;
+  },
+  p: Record<string, any> | null | undefined
+): void {
+  if (!p || typeof p !== 'object') return;
+  if (p.players && [2, 3, 4, 6].includes(Number(p.players))) {
+    procedural.players = Number(p.players);
+  }
+  if (p.theme) procedural.theme = p.theme;
+  if (p.resources) procedural.resources = p.resources;
+  if (p.urbanDensity) procedural.urbanDensity = p.urbanDensity;
+  if (p.waterLevel) procedural.waterLevel = p.waterLevel;
+  if (p.seed != null) {
+    procedural.seed = parseSeedValue(p.seed);
+    procedural.seedText = String(p.seed);
+  }
+}
+
+function resolveMultiCountMapMeta(
+  self: {
+    _getActivePlayerCount?: () => number;
+    _isMonolithSiegeMode?: () => boolean;
+    lobbyState?: { slots?: Parameters<typeof deriveMonolithSiegeSplit>[0] };
+  },
+  mapId: string,
+  playersOverride?: number
+): {
+  isMulti: boolean;
+  players: number | undefined;
+  siegeSplit: MonolithSiegeSplit | undefined;
+  graphKey: string;
+  previewKey: string;
+} {
+  const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
+  const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
+  const isSiegeMap = Boolean(SIEGE_MAP_BY_ID[mapId]);
+  const isGauntletMap = Boolean(GAUNTLET_MAP_BY_ID[mapId]);
+  const players = isSurvival
+    ? (playersOverride ?? Math.max(1, Math.min(4, Number(self._getActivePlayerCount?.()) || 4)))
+    : isNomad
+      ? (playersOverride ?? Math.max(2, Math.min(6, Number(self._getActivePlayerCount?.()) || 4)))
+      : isSiegeMap
+        ? (playersOverride ?? Math.max(2, Math.min(4, Number(self._getActivePlayerCount?.()) || 4)))
+        : isGauntletMap
+          ? (playersOverride ?? Math.max(1, Math.min(2, Number(self._getActivePlayerCount?.()) || 1)))
+          : undefined;
+  const isMonolith = typeof self._isMonolithSiegeMode === 'function' ? self._isMonolithSiegeMode() : false;
+  const siegeSplit =
+    isSiegeMap && isMonolith && players && self.lobbyState?.slots
+      ? deriveMonolithSiegeSplit(self.lobbyState.slots, players)
+      : undefined;
+  const isMulti = isSurvival || isNomad || isSiegeMap || isGauntletMap;
+  const graphKey = isMulti && players ? `${mapId}:${players}${siegeSplit ? `:${siegeSplit}` : ''}` : mapId;
+  const previewKey = `map:${graphKey}`;
+  return { isMulti, players, siegeSplit, graphKey, previewKey };
+}
+
+function createRosterRowShell(
+  doc: Document,
+  slotIndex: number,
+  primaryHex: string,
+  isHumanOrMe: boolean
+): { row: HTMLDivElement; bar: HTMLElement; num: HTMLSpanElement } {
+  const row = doc.createElement('div');
+  row.className = `lobby-slot-row fc-rr${isHumanOrMe ? ' is-human' : ''}`;
+  row.style?.setProperty('--pc', primaryHex);
+  if (row.dataset) row.dataset.slotIndex = String(slotIndex);
+
+  const bar = doc.createElement('i');
+  bar.className = 'fc-sp';
+  bar.setAttribute('aria-hidden', 'true');
+
+  const num = doc.createElement('span');
+  num.className = 'fc-no nm';
+  num.textContent = String(slotIndex + 1);
+  return { row, bar, num };
+}
+
+function createFactionStepper(
+  doc: Document,
+  slotIndex: number,
+  faction: string,
+  onStep: (dir: -1 | 1) => void
+): HTMLElement {
+  const factionBrief = getFactionBriefData(faction);
+  return buildStepper(doc, {
+    control: 'faction',
+    valueText: formatShortFaction(faction),
+    prevLabel: `Previous faction for slot ${slotIndex + 1}`,
+    nextLabel: `Next faction for slot ${slotIndex + 1}`,
+    title: factionBrief.tooltip,
+    extraClass: 'lobby-slot-faction',
+    onStep,
+  });
+}
+
+function createMonolithRoleStepper(
+  doc: Document,
+  slotIndex: number,
+  curRole: SiegeRole,
+  onStep: () => void
+): HTMLElement {
+  return buildStepper(doc, {
+    control: 'team',
+    valueText: curRole === 'defender' ? 'DEFENDER' : 'ATTACKER',
+    prevLabel: `Previous side for slot ${slotIndex + 1}`,
+    nextLabel: `Next side for slot ${slotIndex + 1}`,
+    extraClass: `lobby-slot-team lobby-slot-role is-${curRole}`,
+    onStep,
+  });
+}
+
+function createAllianceTeamStepper(
+  doc: Document,
+  slotIndex: number,
+  curTeam: number,
+  onStep: (dir: -1 | 1) => void
+): HTMLElement {
+  return buildStepper(doc, {
+    control: 'team',
+    valueText: `TEAM ${curTeam}`,
+    prevLabel: `Previous team for slot ${slotIndex + 1}`,
+    nextLabel: `Next team for slot ${slotIndex + 1}`,
+    extraClass: 'lobby-slot-team',
+    onStep,
+  });
 }
 
 function formatClock(sec: number): string {

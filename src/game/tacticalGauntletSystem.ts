@@ -19,6 +19,17 @@
 
 import { SeededRNG, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import {
+  createModeRng,
+  createNetSyncTracker,
+  isPlainRecord,
+  resetNetSyncTracker,
+  resolveModeActiveFlag,
+  restoreModeRngState,
+  round2,
+  updateNetSyncTracker,
+  type NetSyncTracker,
+} from './modeHelpers.js';
+import {
   BUILDINGS,
   TACTICAL_GAUNTLET_CONFIG,
   UNITS,
@@ -119,7 +130,68 @@ export interface GauntletSectorSleeperLink {
   sprungNotified: boolean;
 }
 
-const r2 = (n: number): number => Math.round((n || 0) * 100) / 100;
+const r2 = round2;
+
+interface RegisterSectorUnitOptions {
+  role?: GauntletUnitRole;
+  stance?: string;
+  leashRadius?: number;
+  anchorX?: number;
+  anchorZ?: number;
+  patrolPoints?: Array<{ x?: number; z?: number; tx?: number; tz?: number }>;
+}
+
+interface SpawnSectorUnitOptions extends RegisterSectorUnitOptions {
+  team?: number;
+  yaw?: number;
+  exactPos?: boolean;
+}
+
+function collectTargetBuildingTypes(obj: GauntletObjective): Set<string> {
+  const bldTypeSet = new Set<string>();
+  if (obj.targetBuildingType) bldTypeSet.add(obj.targetBuildingType);
+  if (Array.isArray(obj.targetBuildingTypes)) {
+    for (const bt of obj.targetBuildingTypes) bldTypeSet.add(bt);
+  }
+  return bldTypeSet;
+}
+
+function parseTeamIdArray(raw: unknown[]): number[] {
+  return raw.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0);
+}
+
+function parsePendingSkydrops(raw: unknown[]): PendingSkydropEntry[] {
+  return raw
+    .filter((p): p is PendingSkydropEntry => Boolean(p && typeof p === 'object'))
+    .map((p) => ({
+      id: Number(p.id) || 1,
+      team: Number(p.team) || 0,
+      x: Number(p.x) || 0,
+      z: Number(p.z) || 0,
+      remainingSec: Math.max(0, Number(p.remainingSec) || 0),
+      squad: Array.isArray(p.squad) ? p.squad.map(String) : [],
+    }));
+}
+
+function serializeSectorBase(s: GauntletSectorRuntime) {
+  return {
+    id: s.id,
+    label: s.label,
+    anchorX: r2(s.anchorX),
+    anchorZ: r2(s.anchorZ),
+    radius: r2(s.radius),
+    leashRadius: r2(s.leashRadius),
+    alarmDurationSec: r2(s.alarmDurationSec),
+    alarmState: s.alarmState,
+    alarmTimer: r2(s.alarmTimer),
+    alarmTargetX: s.alarmTargetX !== null ? r2(s.alarmTargetX) : null,
+    alarmTargetZ: s.alarmTargetZ !== null ? r2(s.alarmTargetZ) : null,
+    reservesScrambled: s.reservesScrambled,
+    blackedOut: s.blackedOut,
+    powerBuildingIds: [...s.powerBuildingIds],
+    defenseBuildingIds: [...s.defenseBuildingIds],
+  };
+}
 
 const POWER_DEPENDENT_DEFENSE_TYPES = new Set(['obelisk', 'aegis_dome', 'emptower', 'sam', 'hive', 'radar']);
 
@@ -310,14 +382,13 @@ export class TacticalGauntletSystem {
   claimedSkydropPads: string[];
   outcome: 'ongoing' | 'victory' | 'defeat';
   finalMedalBreakdown: GauntletMedalBreakdown | null;
-  bootstrapped: boolean;
-  _netVer: number;
-  private _lastNetTimeStep: number;
-  private _lastNetSignature: string;
+  bootstrapped = false;
+  _netVer = 1;
+  private _netSync: NetSyncTracker = createNetSyncTracker();
 
   constructor(sim: Simulation, options: { skipInit?: boolean } = {}) {
     this.sim = sim;
-    this.rng = new SeededRNG(((sim.seed || 1337) ^ 0x7a6c1943) >>> 0);
+    this.rng = createModeRng(sim.seed, 0x7a6c1943);
     this.active = sim.gameMode === 'tactical_gauntlet';
     this.config = normalizeGauntletConfig(sim.gauntletConfig);
     this.elapsedSec = 0;
@@ -338,8 +409,6 @@ export class TacticalGauntletSystem {
     this.finalMedalBreakdown = null;
     this.bootstrapped = false;
     this._netVer = 1;
-    this._lastNetTimeStep = -1;
-    this._lastNetSignature = '';
 
     this._syncTeamLists();
     if (this.active && !options.skipInit) {
@@ -759,17 +828,7 @@ export class TacticalGauntletSystem {
     type: string,
     x: number,
     z: number,
-    opts: {
-      team?: number;
-      yaw?: number;
-      role?: GauntletUnitRole;
-      stance?: string;
-      leashRadius?: number;
-      anchorX?: number;
-      anchorZ?: number;
-      patrolPoints?: Array<{ x?: number; z?: number; tx?: number; tz?: number }>;
-      exactPos?: boolean;
-    } = {}
+    opts: SpawnSectorUnitOptions = {}
   ): SimUnitState | null {
     const def = UNITS[type];
     if (!def) return null;
@@ -783,18 +842,7 @@ export class TacticalGauntletSystem {
     return u;
   }
 
-  registerSectorUnit(
-    unitId: number,
-    sectorId: string,
-    opts: {
-      role?: GauntletUnitRole;
-      stance?: string;
-      leashRadius?: number;
-      anchorX?: number;
-      anchorZ?: number;
-      patrolPoints?: Array<{ x?: number; z?: number; tx?: number; tz?: number }>;
-    } = {}
-  ): GauntletUnitOrder | null {
+  registerSectorUnit(unitId: number, sectorId: string, opts: RegisterSectorUnitOptions = {}): GauntletUnitOrder | null {
     const u = this.sim.unitById?.get(unitId) ?? this.sim.units?.find((item) => item.id === unitId);
     if (!u || u.hp <= 0) return null;
     const sector = this._ensureSector(sectorId, { x: u.x, z: u.z });
@@ -1204,14 +1252,7 @@ export class TacticalGauntletSystem {
       }
 
       // Find visible player units within sector leash
-      const playersInSector: SimUnitState[] = [];
-      for (let i = 0; i < units.length; i++) {
-        const pu = units[i];
-        if (!pu || pu.hp <= 0 || !this.isPlayerTeam(pu.team)) continue;
-        if (Math.hypot(pu.x - sector.anchorX, pu.z - sector.anchorZ) <= sector.leashRadius) {
-          playersInSector.push(pu);
-        }
-      }
+      const playersInSector = this._findPlayerUnitsInSector(units, sector);
 
       let activeSpotter: SimUnitState | null = null;
       let spottedTarget: SimUnitState | null = null;
@@ -1403,13 +1444,7 @@ export class TacticalGauntletSystem {
         : { x: order.anchorX, z: order.anchorZ };
 
       if (exceededLeash) {
-        order.returning = true;
-        order.scrambled = false;
-        u.attackTargetId = null;
-        u.attackMove = false;
-        u.moveGoal = { x: returnGoal.x, z: returnGoal.z };
-        u.state = 'MOVING';
-        u.path = this.sim._computePathForUnit(u, returnGoal.x, returnGoal.z);
+        this._orderUnitReturnToGoal(u, order, returnGoal);
         continue;
       }
 
@@ -1420,12 +1455,7 @@ export class TacticalGauntletSystem {
           if (hasPatrol) {
             u.patrolPoints = order.patrolPoints.map((p) => ({ x: p.x, z: p.z }));
             u.patrolIndex = order.patrolIndex % order.patrolPoints.length;
-            const goal = u.patrolPoints[u.patrolIndex];
-            u.stance = 'aggressive';
-            u.attackMove = true;
-            u.moveGoal = { x: goal.x, z: goal.z };
-            u.state = 'ATTACK_MOVE';
-            u.path = this.sim._computePathForUnit(u, goal.x, goal.z);
+            this._orderPatrolAttackMove(u, u.patrolPoints[u.patrolIndex]);
           } else {
             u.state = 'IDLE';
             u.path = [];
@@ -1446,23 +1476,9 @@ export class TacticalGauntletSystem {
       }
 
       if (order.scrambled && sector.alarmState === 'alarmed') {
-        let playerInSector = false;
-        for (let i = 0; i < units.length; i++) {
-          const pu = units[i];
-          if (!pu || pu.hp <= 0 || !this.isPlayerTeam(pu.team)) continue;
-          if (Math.hypot(pu.x - sector.anchorX, pu.z - sector.anchorZ) <= sector.leashRadius) {
-            playerInSector = true;
-            break;
-          }
-        }
+        const playerInSector = this._findPlayerUnitsInSector(units, sector, true).length > 0;
         if (!playerInSector) {
-          order.scrambled = false;
-          order.returning = true;
-          u.attackTargetId = null;
-          u.attackMove = false;
-          u.moveGoal = { x: returnGoal.x, z: returnGoal.z };
-          u.state = 'MOVING';
-          u.path = this.sim._computePathForUnit(u, returnGoal.x, returnGoal.z);
+          this._orderUnitReturnToGoal(u, order, returnGoal);
         } else if (u.state === 'IDLE' && sector.alarmTargetX != null && sector.alarmTargetZ != null) {
           const clamped = clampPointInsideRadius(
             sector.alarmTargetX,
@@ -1486,12 +1502,7 @@ export class TacticalGauntletSystem {
         }
         order.patrolIndex = (u.patrolIndex || 0) % order.patrolPoints.length;
         if (u.state === 'IDLE') {
-          const goal = order.patrolPoints[order.patrolIndex];
-          u.stance = 'aggressive';
-          u.attackMove = true;
-          u.moveGoal = { x: goal.x, z: goal.z };
-          u.state = 'ATTACK_MOVE';
-          u.path = this.sim._computePathForUnit(u, goal.x, goal.z);
+          this._orderPatrolAttackMove(u, order.patrolPoints[order.patrolIndex]);
         } else if (u.state === 'ATTACK_MOVE' && (u.stuckTimer || 0) > 2.5) {
           u.patrolIndex = (order.patrolIndex + 1) % order.patrolPoints.length;
           order.patrolIndex = u.patrolIndex;
@@ -1502,6 +1513,41 @@ export class TacticalGauntletSystem {
         }
       }
     }
+  }
+
+  private _findPlayerUnitsInSector(
+    units: SimUnitState[],
+    sector: GauntletSectorRuntime,
+    stopAtFirst = false
+  ): SimUnitState[] {
+    const found: SimUnitState[] = [];
+    for (let i = 0; i < units.length; i++) {
+      const pu = units[i];
+      if (!pu || pu.hp <= 0 || !this.isPlayerTeam(pu.team)) continue;
+      if (Math.hypot(pu.x - sector.anchorX, pu.z - sector.anchorZ) <= sector.leashRadius) {
+        found.push(pu);
+        if (stopAtFirst) break;
+      }
+    }
+    return found;
+  }
+
+  private _orderUnitReturnToGoal(u: SimUnitState, order: GauntletUnitOrder, returnGoal: GauntletPoint): void {
+    order.returning = true;
+    order.scrambled = false;
+    u.attackTargetId = null;
+    u.attackMove = false;
+    u.moveGoal = { x: returnGoal.x, z: returnGoal.z };
+    u.state = 'MOVING';
+    u.path = this.sim._computePathForUnit(u, returnGoal.x, returnGoal.z);
+  }
+
+  private _orderPatrolAttackMove(u: SimUnitState, goal: GauntletPoint): void {
+    u.stance = 'aggressive';
+    u.attackMove = true;
+    u.moveGoal = { x: goal.x, z: goal.z };
+    u.state = 'ATTACK_MOVE';
+    u.path = this.sim._computePathForUnit(u, goal.x, goal.z);
   }
 
   private _applyNanoKitRecovery(wx: number, wz: number, radius: number, team: number): number {
@@ -1765,11 +1811,7 @@ export class TacticalGauntletSystem {
     if (obj.kind === 'destroy') {
       const hasExplicitBlds = Array.isArray(obj.targetBuildingIds) && obj.targetBuildingIds.length > 0;
       const hasExplicitUnits = Array.isArray(obj.targetUnitIds) && obj.targetUnitIds.length > 0;
-      const bldTypeSet = new Set<string>();
-      if (obj.targetBuildingType) bldTypeSet.add(obj.targetBuildingType);
-      if (Array.isArray(obj.targetBuildingTypes)) {
-        for (const bt of obj.targetBuildingTypes) bldTypeSet.add(bt);
-      }
+      const bldTypeSet = collectTargetBuildingTypes(obj);
       const unitTypeSet =
         Array.isArray(obj.targetUnitTypes) && obj.targetUnitTypes.length > 0 ? new Set(obj.targetUnitTypes) : null;
 
@@ -1787,13 +1829,7 @@ export class TacticalGauntletSystem {
         const matchAllByArea =
           bldTypeSet.size === 0 && !unitTypeSet && typeof obj.x === 'number' && typeof obj.z === 'number';
         if (bldTypeSet.size > 0 || matchAllByArea) {
-          for (let i = 0; i < buildings.length; i++) {
-            const b = buildings[i];
-            if (!b || b.hp <= 0 || this.isPlayerTeam(b.team)) continue;
-            if (bldTypeSet.size > 0 && !bldTypeSet.has(b.type)) continue;
-            if (!this._matchesCoord(b.x, b.z, obj)) continue;
-            if (!memo.buildings.includes(b.id)) memo.buildings.push(b.id);
-          }
+          this._collectMatchingBuildingIds(buildings, obj, memo, bldTypeSet, true);
         }
         if (unitTypeSet || matchAllByArea) {
           for (let i = 0; i < units.length; i++) {
@@ -1843,11 +1879,7 @@ export class TacticalGauntletSystem {
       const hasExplicitLm = Array.isArray(obj.targetLandmarkIds) && obj.targetLandmarkIds.length > 0;
       const hasExplicitSalvage = Array.isArray(obj.targetSalvageIds) && obj.targetSalvageIds.length > 0;
       const hasExplicitBlds = Array.isArray(obj.targetBuildingIds) && obj.targetBuildingIds.length > 0;
-      const bldTypeSet = new Set<string>();
-      if (obj.targetBuildingType) bldTypeSet.add(obj.targetBuildingType);
-      if (Array.isArray(obj.targetBuildingTypes)) {
-        for (const bt of obj.targetBuildingTypes) bldTypeSet.add(bt);
-      }
+      const bldTypeSet = collectTargetBuildingTypes(obj);
 
       if (hasExplicitLm) {
         for (const id of obj.targetLandmarkIds!) {
@@ -1873,13 +1905,7 @@ export class TacticalGauntletSystem {
           if (!memo.buildings.includes(id)) memo.buildings.push(id);
         }
       } else if (bldTypeSet.size > 0) {
-        for (let i = 0; i < buildings.length; i++) {
-          const b = buildings[i];
-          if (!b || b.hp <= 0) continue;
-          if (!bldTypeSet.has(b.type)) continue;
-          if (!this._matchesCoord(b.x, b.z, obj)) continue;
-          if (!memo.buildings.includes(b.id)) memo.buildings.push(b.id);
-        }
+        this._collectMatchingBuildingIds(buildings, obj, memo, bldTypeSet, false);
       }
 
       if (
@@ -1950,11 +1976,7 @@ export class TacticalGauntletSystem {
       const transformers = this.sim.hazards?.streetTransformers || [];
       const hasExplicitTf = Array.isArray(obj.targetTransformerIds) && obj.targetTransformerIds.length > 0;
       const hasExplicitBlds = Array.isArray(obj.targetBuildingIds) && obj.targetBuildingIds.length > 0;
-      const bldTypeSet = new Set<string>();
-      if (obj.targetBuildingType) bldTypeSet.add(obj.targetBuildingType);
-      if (Array.isArray(obj.targetBuildingTypes)) {
-        for (const bt of obj.targetBuildingTypes) bldTypeSet.add(bt);
-      }
+      const bldTypeSet = collectTargetBuildingTypes(obj);
 
       if (hasExplicitTf) {
         for (const id of obj.targetTransformerIds!) {
@@ -1968,22 +1990,10 @@ export class TacticalGauntletSystem {
       }
       if (!hasExplicitTf && !hasExplicitBlds) {
         if (bldTypeSet.size > 0) {
-          for (let i = 0; i < buildings.length; i++) {
-            const b = buildings[i];
-            if (!b || b.hp <= 0 || this.isPlayerTeam(b.team)) continue;
-            if (!bldTypeSet.has(b.type)) continue;
-            if (!this._matchesCoord(b.x, b.z, obj)) continue;
-            if (!memo.buildings.includes(b.id)) memo.buildings.push(b.id);
-          }
+          this._collectMatchingBuildingIds(buildings, obj, memo, bldTypeSet, true);
         } else {
           // Match hostile power/geotap structures and/or streetTransformers in scope
-          for (let i = 0; i < buildings.length; i++) {
-            const b = buildings[i];
-            if (!b || b.hp <= 0 || this.isPlayerTeam(b.team)) continue;
-            if (b.type !== 'power' && b.type !== 'geotap') continue;
-            if (!this._matchesCoord(b.x, b.z, obj)) continue;
-            if (!memo.buildings.includes(b.id)) memo.buildings.push(b.id);
-          }
+          this._collectMatchingBuildingIds(buildings, obj, memo, new Set(['power', 'geotap']), true);
           const hasCoordFilter = typeof obj.x === 'number' && typeof obj.z === 'number';
           if (hasCoordFilter || memo.buildings.length === 0) {
             for (let i = 0; i < transformers.length; i++) {
@@ -2137,6 +2147,23 @@ export class TacticalGauntletSystem {
     };
   }
 
+  private _collectMatchingBuildingIds(
+    buildings: SimBuildingState[],
+    obj: GauntletObjective,
+    memo: ObjectiveTargetMemo,
+    bldTypeSet: Set<string>,
+    hostileOnly: boolean
+  ): void {
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0) continue;
+      if (hostileOnly && this.isPlayerTeam(b.team)) continue;
+      if (bldTypeSet.size > 0 && !bldTypeSet.has(b.type)) continue;
+      if (!this._matchesCoord(b.x, b.z, obj)) continue;
+      if (!memo.buildings.includes(b.id)) memo.buildings.push(b.id);
+    }
+  }
+
   getSectorState(sectorId: string): GauntletSectorSummary | null {
     const s = this.sectors.get(sectorId);
     if (!s) return null;
@@ -2147,22 +2174,8 @@ export class TacticalGauntletSystem {
       if (u && u.hp > 0) activeUnitCount++;
     }
     return {
-      id: s.id,
-      label: s.label,
-      anchorX: r2(s.anchorX),
-      anchorZ: r2(s.anchorZ),
-      radius: r2(s.radius),
-      leashRadius: r2(s.leashRadius),
-      alarmDurationSec: r2(s.alarmDurationSec),
-      alarmState: s.alarmState,
-      alarmTimer: r2(s.alarmTimer),
-      alarmTargetX: s.alarmTargetX !== null ? r2(s.alarmTargetX) : null,
-      alarmTargetZ: s.alarmTargetZ !== null ? r2(s.alarmTargetZ) : null,
-      reservesScrambled: s.reservesScrambled,
-      blackedOut: s.blackedOut,
+      ...serializeSectorBase(s),
       lowPower: s.blackedOut,
-      powerBuildingIds: [...s.powerBuildingIds],
-      defenseBuildingIds: [...s.defenseBuildingIds],
       activeUnitCount,
     };
   }
@@ -2226,9 +2239,7 @@ export class TacticalGauntletSystem {
 
     const timeStep = Math.round(this.elapsedSec * 10);
     const sig = this._buildNetSignature();
-    if (timeStep !== this._lastNetTimeStep || sig !== this._lastNetSignature) {
-      this._lastNetTimeStep = timeStep;
-      this._lastNetSignature = sig;
+    if (updateNetSyncTracker(this._netSync, timeStep, sig)) {
       this._netVer++;
     }
   }
@@ -2412,19 +2423,17 @@ export class TacticalGauntletSystem {
   restore(data: Record<string, unknown> | null | undefined): boolean {
     if (!data || typeof data !== 'object') return false;
     this.active = data.active !== undefined ? Boolean(data.active) : this.sim.gameMode === 'tactical_gauntlet';
-    if (typeof data.rngState === 'number' && Number.isFinite(data.rngState)) {
-      this.rng.state = data.rngState >>> 0;
-    }
+    restoreModeRngState(this.rng, data.rngState);
     this.config = normalizeGauntletConfig((data.config as Partial<GauntletConfig>) || this.sim.gauntletConfig);
     this.elapsedSec =
       typeof data.elapsedSec === 'number' && Number.isFinite(data.elapsedSec) ? Math.max(0, data.elapsedSec) : 0;
     if (Array.isArray(data.playerTeams)) {
-      this.playerTeams = data.playerTeams.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0);
+      this.playerTeams = parseTeamIdArray(data.playerTeams);
     } else {
       this._syncTeamLists();
     }
     if (Array.isArray(data.hostileTeams)) {
-      this.hostileTeams = data.hostileTeams.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0);
+      this.hostileTeams = parseTeamIdArray(data.hostileTeams);
     }
     this.initialSquadCount =
       typeof data.initialSquadCount === 'number' && Number.isFinite(data.initialSquadCount)
@@ -2434,18 +2443,7 @@ export class TacticalGauntletSystem {
       typeof data.nextSkydropId === 'number' && Number.isFinite(data.nextSkydropId)
         ? Math.max(1, Math.round(data.nextSkydropId))
         : 1;
-    this.pendingSkydrops = Array.isArray(data.pendingSkydrops)
-      ? data.pendingSkydrops
-          .filter((p): p is PendingSkydropEntry => Boolean(p && typeof p === 'object'))
-          .map((p) => ({
-            id: Number(p.id) || 1,
-            team: Number(p.team) || 0,
-            x: Number(p.x) || 0,
-            z: Number(p.z) || 0,
-            remainingSec: Math.max(0, Number(p.remainingSec) || 0),
-            squad: Array.isArray(p.squad) ? p.squad.map(String) : [],
-          }))
-      : [];
+    this.pendingSkydrops = Array.isArray(data.pendingSkydrops) ? parsePendingSkydrops(data.pendingSkydrops) : [];
     this.objectives = Array.isArray(data.objectives)
       ? data.objectives
           .map((o, i) => normalizeGauntletObjective(o as Partial<GauntletObjective>, i))
@@ -2467,10 +2465,13 @@ export class TacticalGauntletSystem {
         : null;
     this.bootstrapped = data.bootstrapped !== undefined ? Boolean(data.bootstrapped) : true;
     this._restoreEncounterCollections(data, false);
-    this._lastNetTimeStep = Math.round(this.elapsedSec * 10);
-    this._lastNetSignature = '';
-    this._netVer++;
+    this._resetNetSyncAfterRestore();
     return true;
+  }
+
+  private _resetNetSyncAfterRestore(): void {
+    resetNetSyncTracker(this._netSync, this.elapsedSec);
+    this.markNetDirty();
   }
 
   packNet(): Record<string, unknown> | null {
@@ -2492,23 +2493,7 @@ export class TacticalGauntletSystem {
       })),
       objectives: this.objectives.map((o) => ({ ...o })),
       checkpoints: this.checkpoints.map((c) => ({ ...c })),
-      sectors: Array.from(this.sectors.values()).map((s) => ({
-        id: s.id,
-        label: s.label,
-        anchorX: r2(s.anchorX),
-        anchorZ: r2(s.anchorZ),
-        radius: r2(s.radius),
-        leashRadius: r2(s.leashRadius),
-        alarmDurationSec: r2(s.alarmDurationSec),
-        alarmState: s.alarmState,
-        alarmTimer: r2(s.alarmTimer),
-        alarmTargetX: s.alarmTargetX !== null ? r2(s.alarmTargetX) : null,
-        alarmTargetZ: s.alarmTargetZ !== null ? r2(s.alarmTargetZ) : null,
-        reservesScrambled: s.reservesScrambled,
-        blackedOut: s.blackedOut,
-        powerBuildingIds: [...s.powerBuildingIds],
-        defenseBuildingIds: [...s.defenseBuildingIds],
-      })),
+      sectors: Array.from(this.sectors.values()).map((s) => serializeSectorBase(s)),
       powerLinks: this.powerLinks.map((l) => ({
         id: l.id,
         sectorId: l.sectorId,
@@ -2536,8 +2521,8 @@ export class TacticalGauntletSystem {
   }
 
   applyNet(data: Record<string, unknown> | null | undefined): boolean {
-    if (!data || typeof data !== 'object') return false;
-    this.active = data.active !== undefined ? Boolean(data.active) : this.sim.gameMode === 'tactical_gauntlet';
+    if (!isPlainRecord(data)) return false;
+    this.active = resolveModeActiveFlag(data, this.sim.gameMode, 'tactical_gauntlet');
     if (data.config && typeof data.config === 'object') {
       this.config = normalizeGauntletConfig(data.config as Partial<GauntletConfig>);
     }
@@ -2545,25 +2530,16 @@ export class TacticalGauntletSystem {
       this.elapsedSec = Math.max(0, data.elapsedSec);
     }
     if (Array.isArray(data.playerTeams)) {
-      this.playerTeams = data.playerTeams.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0);
+      this.playerTeams = parseTeamIdArray(data.playerTeams);
     }
     if (Array.isArray(data.hostileTeams)) {
-      this.hostileTeams = data.hostileTeams.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0);
+      this.hostileTeams = parseTeamIdArray(data.hostileTeams);
     }
     if (typeof data.initialSquadCount === 'number' && Number.isFinite(data.initialSquadCount)) {
       this.initialSquadCount = Math.max(1, Math.round(data.initialSquadCount));
     }
     if (Array.isArray(data.pendingSkydrops)) {
-      this.pendingSkydrops = data.pendingSkydrops
-        .filter((p): p is PendingSkydropEntry => Boolean(p && typeof p === 'object'))
-        .map((p) => ({
-          id: Number(p.id) || 1,
-          team: Number(p.team) || 0,
-          x: Number(p.x) || 0,
-          z: Number(p.z) || 0,
-          remainingSec: Math.max(0, Number(p.remainingSec) || 0),
-          squad: Array.isArray(p.squad) ? p.squad.map(String) : [],
-        }));
+      this.pendingSkydrops = parsePendingSkydrops(data.pendingSkydrops);
     }
     if (Array.isArray(data.objectives)) {
       this.objectives = data.objectives
@@ -2586,9 +2562,7 @@ export class TacticalGauntletSystem {
     }
     this.bootstrapped = true;
     this._restoreEncounterCollections(data, true);
-    this._lastNetTimeStep = Math.round(this.elapsedSec * 10);
-    this._lastNetSignature = '';
-    this._netVer++;
+    this._resetNetSyncAfterRestore();
     return true;
   }
 }

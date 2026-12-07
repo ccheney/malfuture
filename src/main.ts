@@ -7,11 +7,12 @@ import { createGL, uploadMesh, type CpuMeshInput } from './engine/gl.js';
 import { ComicRenderer, type RenderCameraLike } from './engine/renderer.js';
 import { setImpactFrameReducedMotion } from './engine/render/postProcess.js';
 import { setRenderFxSeeking } from './engine/render/particlePool.js';
-import type {
-  ModelLibraryLike,
-  RenderSimulationLike,
-  RenderUiStateLike,
-  UploadedMeshLike,
+import {
+  computeVertexBounds,
+  type ModelLibraryLike,
+  type RenderSimulationLike,
+  type RenderUiStateLike,
+  type UploadedMeshLike,
 } from './engine/render/programsAndBuffers.js';
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
@@ -28,6 +29,7 @@ import {
   sampleCameraPath,
   type CameraPath,
   type CameraPose,
+  type IntroMapLike,
 } from './engine/cameraPath.js';
 import {
   INTRO_STINGER_SKIP_FADE_SEC,
@@ -53,6 +55,7 @@ import {
   resolveOpeningGlideStart,
   stepCameraGlide,
   type CameraGlideState,
+  type OpeningGlideMapLike,
 } from './engine/cameraGlide.js';
 import { createModelLibrary } from './assets/models.js';
 import { normalizeColorblindMode, setActiveColorblindMode } from './assets/palette.js';
@@ -124,6 +127,7 @@ import {
   ReplayEventTracker,
   runEnvironmentOverride,
 } from './game/replaySession.js';
+import { copyTextToClipboard } from './ui/domUtils.js';
 import {
   DoomsdayCueTracker,
   HUDController,
@@ -134,7 +138,7 @@ import {
   type HudSimLike,
   type PerfGovernorState,
 } from './ui/hud.js';
-import { alertToastOptions } from './ui/alertStack.js';
+import { alertToastOptions, type AlertToastOptions } from './ui/alertStack.js';
 import { MinimapController, minimapViewOptions, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
 import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
@@ -223,16 +227,12 @@ import {
 import type {
   BuildingDef,
   FactionId,
-  GameModeId,
   GauntletConfig,
-  MonolithSiegeConfig,
-  NomadicConfig,
+  PartialModeConfigFields,
   PowerDef,
   ResearchDef,
-  SiegeConfig,
   SiegeRole,
   SimulationLike,
-  SuperweaponRaceConfig,
   UnitDef,
 } from './game/types.js';
 import {
@@ -310,7 +310,7 @@ interface MatchIntroOverlayAdapter {
   reset: () => void;
 }
 
-interface MatchOpts {
+interface MatchOpts extends PartialModeConfigFields {
   mapId?: string;
   map?: string;
   playerFaction?: string;
@@ -320,12 +320,6 @@ interface MatchOpts {
   startingCredits?: number;
   procedural?: ProceduralOpts | null;
   mutators?: Record<string, unknown> | null;
-  gameMode?: GameModeId;
-  siegeConfig?: Partial<SiegeConfig> | null;
-  monolithSiegeConfig?: Partial<MonolithSiegeConfig> | null;
-  superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
-  nomadicConfig?: Partial<NomadicConfig> | null;
-  gauntletConfig?: Partial<GauntletConfig> | null;
   gauntletPlayers?: number;
   slots?: MatchSlotOpt[] | null;
   seed?: number;
@@ -514,25 +508,9 @@ async function main(): Promise<void> {
     const uploaded: UploadedMeshLike = uploadMesh(glCtx, cpuMesh);
     const verts = cpuMesh?.vertices;
     if (verts && verts.length >= 14) {
-      let minX = Infinity,
-        minY = Infinity,
-        minZ = Infinity;
-      let maxX = -Infinity,
-        maxY = -Infinity,
-        maxZ = -Infinity;
-      for (let i = 0; i < verts.length; i += 14) {
-        const x = verts[i],
-          y = verts[i + 1],
-          z = verts[i + 2];
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-        if (z < minZ) minZ = z;
-        if (z > maxZ) maxZ = z;
-      }
-      if (Number.isFinite(minX)) {
-        uploaded.bounds = { minX, minY, minZ, maxX, maxY, maxZ };
+      const bounds = computeVertexBounds(verts, 14);
+      if (bounds) {
+        uploaded.bounds = bounds;
       }
     }
     return uploaded;
@@ -1926,11 +1904,18 @@ async function main(): Promise<void> {
       });
   };
 
-  const jumpToHomeYard = () => {
-    if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
+  const resolveLocalYardAndCancelGlide = () => {
+    if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return null;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
     const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
+    return { localTeam, yard };
+  };
+
+  const jumpToHomeYard = () => {
+    const resolved = resolveLocalYardAndCancelGlide();
+    if (!resolved || !sim) return;
+    const { localTeam, yard } = resolved;
     const mcv = !yard
       ? sim.units.find(
           (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (u.type === 'mcv' || UNITS[u.type]?.isMcv)
@@ -2522,6 +2507,26 @@ async function main(): Promise<void> {
     dialogsRef?.syncMultiplayerState?.(buildUiNetState());
   };
 
+  const initMatchMapPresentation = (resolvedPlayerFaction: string) => {
+    if (!sim) return;
+    renderer?.initMap(sim.map);
+    minimap.invalidateTerrain();
+    hud.setFactionTheme(resolvedPlayerFaction);
+    audio.setLocalFaction?.(resolvedPlayerFaction);
+    audio.resetMixAfterDefeat?.();
+    ambience.reset();
+    holoComms.preloadPortrait(resolvedPlayerFaction);
+    try {
+      const bakedIcons = renderer?.bakeFactionIcons?.(resolvedPlayerFaction);
+      if (bakedIcons) {
+        hud.setFactionIcons?.(bakedIcons);
+        dialogs.setFactionIcons?.(bakedIcons);
+      }
+    } catch (err) {
+      console.warn('Icon bake failed:', err);
+    }
+  };
+
   const resetPerMatchRuntimeState = () => {
     uiState.selectedIds = [];
     uiState.mode = 'normal';
@@ -2777,22 +2782,7 @@ async function main(): Promise<void> {
 
     const resolvedLocalTeam = sim.localTeam ?? sim.playerTeam ?? localTeam;
     const resolvedPlayerFaction = sim.teams?.[resolvedLocalTeam]?.faction || playerFaction;
-    renderer?.initMap(sim.map);
-    minimap.invalidateTerrain();
-    hud.setFactionTheme(resolvedPlayerFaction);
-    audio.setLocalFaction?.(resolvedPlayerFaction);
-    audio.resetMixAfterDefeat?.();
-    ambience.reset();
-    holoComms.preloadPortrait(resolvedPlayerFaction);
-    try {
-      const bakedIcons = renderer?.bakeFactionIcons?.(resolvedPlayerFaction);
-      if (bakedIcons) {
-        hud.setFactionIcons?.(bakedIcons);
-        dialogs.setFactionIcons?.(bakedIcons);
-      }
-    } catch (err) {
-      console.warn('Icon bake failed:', err);
-    }
+    initMatchMapPresentation(resolvedPlayerFaction);
     updateHudNetStatus();
 
     resetPerMatchRuntimeState();
@@ -2884,40 +2874,17 @@ async function main(): Promise<void> {
           : WORLD_SIZE * 0.8;
     camera.resetYaw(true);
 
-    const mapGeo = (sim.map || {}) as unknown as {
-      name?: string;
-      mapTheme?: { brief?: string; signTone?: string; sky?: { haze?: string }; music?: string };
-      spawns?: Array<{ tx: number; tz: number }>;
-      worldGraph?: import('./game/types.js').WorldGraph;
-      sceneSites?: Array<{
-        id?: string;
+    const mapGeo = (sim.map || {}) as unknown as IntroMapLike &
+      OpeningGlideMapLike & {
         name?: string;
-        x?: number;
-        z?: number;
-        tx?: number;
-        tz?: number;
-        tier?: string;
-        rule?: unknown;
-        hazardKind?: string;
-      }>;
-      urbanDistricts?: Array<{
-        x?: number;
-        z?: number;
-        wx?: number;
-        wz?: number;
-        tx?: number;
-        tz?: number;
-        w?: number;
-        h?: number;
-      }>;
-      bridges?: Array<{ x?: number; z?: number; wx?: number; wz?: number; tx?: number; tz?: number }>;
-      tunnels?: Array<unknown>;
-      edgePortals?: Array<unknown>;
-      stealthParks?: Array<unknown>;
-      cryoLeaks?: Array<unknown>;
-      streetTransformers?: Array<unknown>;
-      collapsibleChokes?: Array<unknown>;
-    };
+        mapTheme?: { brief?: string; signTone?: string; sky?: { haze?: string }; music?: string };
+        tunnels?: Array<unknown>;
+        edgePortals?: Array<unknown>;
+        stealthParks?: Array<unknown>;
+        cryoLeaks?: Array<unknown>;
+        streetTransformers?: Array<unknown>;
+        collapsibleChokes?: Array<unknown>;
+      };
 
     const rawResetCamera =
       opts.resetCameraAtStart !== undefined ? Boolean(opts.resetCameraAtStart) : Boolean(settings.resetCameraAtStart);
@@ -3312,22 +3279,7 @@ async function main(): Promise<void> {
     dialogs.setSkirmishOptions(currentMatchOpts);
 
     const resolvedPlayerFaction = sim.teams?.[0]?.faction || cfg.playerFaction || 'ironbloom';
-    renderer?.initMap(sim.map);
-    minimap.invalidateTerrain();
-    hud.setFactionTheme(resolvedPlayerFaction);
-    audio.setLocalFaction?.(resolvedPlayerFaction);
-    audio.resetMixAfterDefeat?.();
-    ambience.reset();
-    holoComms.preloadPortrait(resolvedPlayerFaction);
-    try {
-      const bakedIcons = renderer?.bakeFactionIcons?.(resolvedPlayerFaction);
-      if (bakedIcons) {
-        hud.setFactionIcons?.(bakedIcons);
-        dialogs.setFactionIcons?.(bakedIcons);
-      }
-    } catch (err) {
-      console.warn('Icon bake failed:', err);
-    }
+    initMatchMapPresentation(resolvedPlayerFaction);
 
     resetPerMatchRuntimeState();
     hud?.setReadOnly?.(false);
@@ -3460,12 +3412,12 @@ async function main(): Promise<void> {
     }
   };
 
-  const refreshSavesDialog = async () => {
+  const loadSavesDialogState = async () => {
     const [slots, replays] = await Promise.all([
       storage.listSlots({ includeEmpty: true }).catch(() => []),
       storage.listReplays().catch(() => []),
     ]);
-    dialogsRef?.renderSavesAndReplays?.({
+    return {
       backendInfo: storage.getBackendInfo(),
       slots: slots as SaveSlotSummary[],
       replays,
@@ -3474,7 +3426,17 @@ async function main(): Promise<void> {
         !replayManager.playback && (replayManager.isRecording() || replayManager.getCommandCount() > 0)
       ),
       playbackState: replayManager.playback ? replayManager.playback.getState() : { speed: currentReplaySpeed },
-    });
+    };
+  };
+
+  const refreshSavesDialog = async () => {
+    dialogsRef?.renderSavesAndReplays?.(await loadSavesDialogState());
+  };
+
+  const openSavesDialogWithState = async (currentlyPaused: boolean) => {
+    const state = await loadSavesDialogState();
+    dialogsRef?.renderSavesAndReplays?.(state);
+    dialogs.openSavesDialog(state, { currentlyPaused });
   };
 
   startReplayPlayback = (replayData: ReplayData, opts: { pausedForBriefing?: boolean } = {}) => {
@@ -4119,10 +4081,9 @@ async function main(): Promise<void> {
   };
 
   const triggerNomadicPackOrJump = () => {
-    if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
-    cancelCameraGlide();
-    const localTeam = getLocalTeam();
-    const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
+    const resolved = resolveLocalYardAndCancelGlide();
+    if (!resolved || !sim) return;
+    const { localTeam, yard } = resolved;
     if (yard) {
       uiState.selectedIds = [yard.id];
       camera.jumpTo(yard.x, yard.z);
@@ -4372,20 +4333,7 @@ async function main(): Promise<void> {
       if (action === 'settings') {
         dialogs.openSettings(settings, { currentlyPaused: priorPaused });
       } else if (action === 'saves') {
-        await refreshSavesDialog();
-        dialogs.openSavesDialog(
-          {
-            backendInfo: storage.getBackendInfo(),
-            slots: (await storage.listSlots({ includeEmpty: true }).catch(() => [])) as SaveSlotSummary[],
-            replays: await storage.listReplays().catch(() => []),
-            hasActiveMatch: Boolean(sim && !sim.gameOver && dialogsRef?.hasActiveMatch && !replayManager.playback),
-            canExportReplay: Boolean(
-              !replayManager.playback && (replayManager.isRecording() || replayManager.getCommandCount() > 0)
-            ),
-            playbackState: replayManager.playback ? replayManager.playback.getState() : { speed: currentReplaySpeed },
-          },
-          { currentlyPaused: priorPaused }
-        );
+        await openSavesDialogWithState(priorPaused);
       } else if (action === 'tech') {
         dialogs.openTechTree(sim as unknown as Parameters<typeof dialogs.openTechTree>[0], {
           currentlyPaused: priorPaused,
@@ -4400,20 +4348,7 @@ async function main(): Promise<void> {
       }
     },
     onOpenSaves: async () => {
-      await refreshSavesDialog();
-      dialogs.openSavesDialog(
-        {
-          backendInfo: storage.getBackendInfo(),
-          slots: (await storage.listSlots({ includeEmpty: true }).catch(() => [])) as SaveSlotSummary[],
-          replays: await storage.listReplays().catch(() => []),
-          hasActiveMatch: Boolean(sim && !sim.gameOver && dialogsRef?.hasActiveMatch && !replayManager.playback),
-          canExportReplay: Boolean(
-            !replayManager.playback && (replayManager.isRecording() || replayManager.getCommandCount() > 0)
-          ),
-          playbackState: replayManager.playback ? replayManager.playback.getState() : { speed: currentReplaySpeed },
-        },
-        { currentlyPaused: uiState.paused }
-      );
+      await openSavesDialogWithState(uiState.paused);
     },
     onSaveSlot: async (slotId: string, customName?: string) => {
       const payload = buildSavePayload();
@@ -5603,24 +5538,33 @@ async function main(): Promise<void> {
           const scrapField = (sim.scrapFields || []).find(
             (sf) => sf && (sf.amount ?? 0) > 0 && Math.hypot(sf.x - wx, sf.z - wz) <= (sf.radius || 2.8) + 1.5
           );
-          if (scrapField) {
-            const salvagePayload = {
-              unitIds: salvagerIds,
-              scrapFieldId: scrapField.id,
-              x: scrapField.x,
-              z: scrapField.z,
-            };
+          const activeSim = sim;
+          const dispatchSalvageOrder = (salvagePayload: Record<string, unknown>, fallbackDirect: () => void) => {
             if (!dispatchCommand('salvage', salvagePayload)) {
-              if (typeof sim.executeNetCommand === 'function') {
-                sim.executeNetCommand(localTeam, 'salvage', salvagePayload);
+              if (typeof activeSim.executeNetCommand === 'function') {
+                activeSim.executeNetCommand(localTeam, 'salvage', salvagePayload);
               } else {
-                sim.issueSalvage?.(salvagerIds, scrapField.id);
+                fallbackDirect();
               }
             }
             if (otherIds.length > 0 && !dispatchCommand('move', { ...payload, unitIds: otherIds })) {
-              sim.issueMove?.(otherIds, wx, wz, { attackMove: false, queue: false });
+              activeSim.issueMove?.(otherIds, wx, wz, { attackMove: false, queue: false });
             }
             return true;
+          };
+
+          if (scrapField) {
+            return dispatchSalvageOrder(
+              {
+                unitIds: salvagerIds,
+                scrapFieldId: scrapField.id,
+                x: scrapField.x,
+                z: scrapField.z,
+              },
+              () => {
+                activeSim.issueSalvage?.(salvagerIds, scrapField.id);
+              }
+            );
           }
 
           const dropBuilding = (sim.buildings || []).find(
@@ -5633,18 +5577,12 @@ async function main(): Promise<void> {
               Math.hypot(b.x - wx, b.z - wz) <= Math.max(b.w || 3, b.h || 3) * TILE_SIZE * 0.65
           );
           if (dropBuilding) {
-            const dropPayload = { unitIds: salvagerIds, returnCargo: true, buildingId: dropBuilding.id };
-            if (!dispatchCommand('salvage', dropPayload)) {
-              if (typeof sim.executeNetCommand === 'function') {
-                sim.executeNetCommand(localTeam, 'salvage', dropPayload);
-              } else {
-                sim.issueReturnScrap?.(salvagerIds, dropBuilding.id);
+            return dispatchSalvageOrder(
+              { unitIds: salvagerIds, returnCargo: true, buildingId: dropBuilding.id },
+              () => {
+                activeSim.issueReturnScrap?.(salvagerIds, dropBuilding.id);
               }
-            }
-            if (otherIds.length > 0 && !dispatchCommand('move', { ...payload, unitIds: otherIds })) {
-              sim.issueMove?.(otherIds, wx, wz, { attackMove: false, queue: false });
-            }
-            return true;
+            );
           }
         }
       }
@@ -5694,21 +5632,7 @@ async function main(): Promise<void> {
         uiState.placement.active = false;
         uiState.mode = 'attackMove';
         break;
-      case 'stop': {
-        if (!sim) {
-          ok = false;
-          break;
-        }
-        const ids = sim.units
-          .filter((u) => u && u.hp > 0 && u.team === localTeam && uiState.selectedIds.includes(u.id))
-          .map((u) => u.id);
-        if (ids.length > 0) {
-          if (!dispatchCommand('stop', { unitIds: ids })) sim.issueStop?.(ids);
-        } else {
-          ok = false;
-        }
-        break;
-      }
+      case 'stop':
       case 'retreat': {
         if (!sim) {
           ok = false;
@@ -5717,16 +5641,20 @@ async function main(): Promise<void> {
         const ids = sim.units
           .filter((u) => u && u.hp > 0 && u.team === localTeam && uiState.selectedIds.includes(u.id))
           .map((u) => u.id);
-        const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
-        const sp = sim.map?.spawns?.[localTeam] || sim.map?.spawns?.[0];
-        const rx = yard ? yard.x : sp ? (sp.tx + 0.5) * TILE_SIZE : WORLD_SIZE * 0.2;
-        const rz = yard ? yard.z : sp ? (sp.tz + 0.5) * TILE_SIZE : WORLD_SIZE * 0.8;
-        if (ids.length > 0) {
+        if (ids.length === 0) {
+          ok = false;
+          break;
+        }
+        if (cmd.action === 'stop') {
+          if (!dispatchCommand('stop', { unitIds: ids })) sim.issueStop?.(ids);
+        } else {
+          const yard = sim.buildings.find((b) => b && !b.dead && b.hp > 0 && b.team === localTeam && b.type === 'yard');
+          const sp = sim.map?.spawns?.[localTeam] || sim.map?.spawns?.[0];
+          const rx = yard ? yard.x : sp ? (sp.tx + 0.5) * TILE_SIZE : WORLD_SIZE * 0.2;
+          const rz = yard ? yard.z : sp ? (sp.tz + 0.5) * TILE_SIZE : WORLD_SIZE * 0.8;
           if (!dispatchCommand('move', { unitIds: ids, x: rx, z: rz, attackMove: false, queue: false })) {
             sim.issueMove?.(ids, rx, rz, { attackMove: false, queue: false });
           }
-        } else {
-          ok = false;
         }
         break;
       }
@@ -6098,6 +6026,41 @@ async function main(): Promise<void> {
     },
   };
 
+  const waitForUnifiedPhase = (
+    targets: readonly string[],
+    timeoutMs: number | undefined,
+    defaultTimeoutMs: number
+  ): Promise<{ ok: boolean; phase: WebMcpUnifiedPhase; timedOut?: boolean }> => {
+    const current = webMcp ? webMcp.getUnifiedPhase() : 'home';
+    if (targets.includes(current)) {
+      return Promise.resolve({ ok: true, phase: current });
+    }
+    return new Promise((resolve) => {
+      let done = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const check = () => {
+        if (done) return;
+        const p = webMcp ? webMcp.getUnifiedPhase() : 'home';
+        if (targets.includes(p)) {
+          done = true;
+          phaseWaiters.delete(check);
+          if (timer !== null) clearTimeout(timer);
+          resolve({ ok: true, phase: p });
+        }
+      };
+      timer = setTimeout(
+        () => {
+          if (done) return;
+          done = true;
+          phaseWaiters.delete(check);
+          resolve({ ok: false, phase: webMcp ? webMcp.getUnifiedPhase() : 'home', timedOut: true });
+        },
+        Math.max(50, Number(timeoutMs) || defaultTimeoutMs)
+      );
+      phaseWaiters.add(check);
+    });
+  };
+
   webMcp = new WebMcpBridge({
     enabled: settings.webmcpEnabled,
     getSim: () => sim as unknown as WebMcpSimLike | null,
@@ -6197,36 +6160,7 @@ async function main(): Promise<void> {
     sendChat: (text, scope) => netSession.sendChat(text, scope),
     getLobbyStatus: () => buildLobbyStatus(netSession),
     setReady: (ready) => netSession.updateMySlot({ ready }),
-    waitForPhase: (targets, timeoutMs) => {
-      const current = webMcp ? webMcp.getUnifiedPhase() : 'home';
-      if (targets.includes(current)) {
-        return Promise.resolve({ ok: true, phase: current });
-      }
-      return new Promise((resolve) => {
-        let done = false;
-        let timer: ReturnType<typeof setTimeout> | null = null;
-        const check = () => {
-          if (done) return;
-          const p = webMcp ? webMcp.getUnifiedPhase() : 'home';
-          if (targets.includes(p)) {
-            done = true;
-            phaseWaiters.delete(check);
-            if (timer !== null) clearTimeout(timer);
-            resolve({ ok: true, phase: p });
-          }
-        };
-        timer = setTimeout(
-          () => {
-            if (done) return;
-            done = true;
-            phaseWaiters.delete(check);
-            resolve({ ok: false, phase: webMcp ? webMcp.getUnifiedPhase() : 'home', timedOut: true });
-          },
-          Math.max(50, Number(timeoutMs) || 15_000)
-        );
-        phaseWaiters.add(check);
-      });
-    },
+    waitForPhase: (targets, timeoutMs) => waitForUnifiedPhase(targets, timeoutMs, 15_000),
     homeActions,
   });
   updateNotice = new UpdateNoticeController({ isNonGameplayScreen, getActiveModalHost });
@@ -6730,7 +6664,10 @@ async function main(): Promise<void> {
           case 'market_trade':
           case 'edict_activate':
           case 'wonder_stage':
-          case 'tow_hook': {
+          case 'tow_hook':
+          case 'directive_activated':
+          case 'doctrine_chosen':
+          case 'building_lockdown': {
             const stratOk = shouldPlaySimStrategyAudio(ev.kind, {
               evTeam: evTeamIdx,
               localTeam,
@@ -6741,7 +6678,14 @@ async function main(): Promise<void> {
               isAllyTeam: (a, b) => Boolean(sim?.isAllyTeam?.(a, b)),
             });
             if (!stratOk) break;
-            const sfxName = ev.kind === 'sleeper_sprung' ? 'sleeper_spring' : ev.kind;
+            const sfxName =
+              ev.kind === 'sleeper_sprung'
+                ? 'sleeper_spring'
+                : ev.kind === 'directive_activated' || ev.kind === 'doctrine_chosen'
+                  ? 'edict_activate'
+                  : ev.kind === 'building_lockdown'
+                    ? 'aegis_shield'
+                    : ev.kind;
             audio.playExpansionSfx?.(sfxName, { wx, wz, faction: fac });
             break;
           }
@@ -6764,35 +6708,6 @@ async function main(): Promise<void> {
           case 'salvage_scrapped':
             audio.playExpansionSfx?.('market_trade', { wx, wz, faction: fac });
             break;
-          case 'directive_activated':
-          case 'doctrine_chosen': {
-            const stratOk = shouldPlaySimStrategyAudio(ev.kind, {
-              evTeam: evTeamIdx,
-              localTeam,
-              ignoreFog: cueIgnoreFog,
-              wx,
-              wz,
-              isPosVisible: cueVisible,
-              isAllyTeam: (a, b) => Boolean(sim?.isAllyTeam?.(a, b)),
-            });
-            if (!stratOk) break;
-            audio.playExpansionSfx?.('edict_activate', { wx, wz, faction: fac });
-            break;
-          }
-          case 'building_lockdown': {
-            const stratOk = shouldPlaySimStrategyAudio(ev.kind, {
-              evTeam: evTeamIdx,
-              localTeam,
-              ignoreFog: cueIgnoreFog,
-              wx,
-              wz,
-              isPosVisible: cueVisible,
-              isAllyTeam: (a, b) => Boolean(sim?.isAllyTeam?.(a, b)),
-            });
-            if (!stratOk) break;
-            audio.playExpansionSfx?.('aegis_shield', { wx, wz, faction: fac });
-            break;
-          }
           case 'transformer_emp':
             audio.playEmpShockwave?.(true, wx, wz, fac);
             music.notifyCombat(2.2, true);
@@ -6984,30 +6899,34 @@ async function main(): Promise<void> {
       music.notifyCombat(0.35, false);
     }
 
+    const sharedCueCallbacks = {
+      onToast: (title: string, detail: string, tone: string, durationMs: number, opts?: AlertToastOptions) => {
+        hud.hudV2?.pushToast?.(title, detail, tone, durationMs, opts);
+      },
+      onHoloComms: (opts: Parameters<HoloCommsController['showTransmission']>[0]) => {
+        holoComms.showTransmission(opts);
+      },
+      onRadarPing: (kind: string, fac?: string) => {
+        audio.playRadarPing?.(kind, fac);
+      },
+      onAlert: (fac?: string) => {
+        audio.playAlert?.(fac);
+      },
+      onExpansionSfx: (kind: string, opts?: { wx?: number; wz?: number; faction?: string; gain?: number }) => {
+        audio.playExpansionSfx?.(kind, opts);
+      },
+      onCombatMusic: (heat: number, urgent?: boolean) => {
+        music.notifyCombat(heat, urgent);
+      },
+    };
+
     siegeCueTracker.update(
       cueView as unknown as HudSimLike,
       { localFaction, captionsEnabled: settings.captionsEnabled },
       {
-        onToast: (title, detail, tone, durationMs, opts) => {
-          hud.hudV2?.pushToast?.(title, detail, tone, durationMs, opts);
-        },
-        onHoloComms: (opts) => {
-          holoComms.showTransmission(opts);
-        },
-        onRadarPing: (kind, fac) => {
-          audio.playRadarPing?.(kind, fac);
-        },
-        onAlert: (fac) => {
-          audio.playAlert?.(fac);
-        },
+        ...sharedCueCallbacks,
         onPromote: (fac) => {
           audio.playPromote?.(fac);
-        },
-        onExpansionSfx: (kind, opts) => {
-          audio.playExpansionSfx?.(kind, opts);
-        },
-        onCombatMusic: (heat, urgent) => {
-          music.notifyCombat(heat, urgent);
         },
       }
     );
@@ -7021,26 +6940,9 @@ async function main(): Promise<void> {
         keybinds: settings.keybinds,
       },
       {
-        onToast: (title, detail, tone, durationMs, opts) => {
-          hud.hudV2?.pushToast?.(title, detail, tone, durationMs, opts);
-        },
-        onHoloComms: (opts) => {
-          holoComms.showTransmission(opts);
-        },
+        ...sharedCueCallbacks,
         onAnnouncement: (cue, fac) => {
           audio.playAnnouncement?.(cue, fac);
-        },
-        onRadarPing: (kind, fac) => {
-          audio.playRadarPing?.(kind, fac);
-        },
-        onAlert: (fac) => {
-          audio.playAlert?.(fac);
-        },
-        onExpansionSfx: (kind, opts) => {
-          audio.playExpansionSfx?.(kind, opts);
-        },
-        onCombatMusic: (heat, urgent) => {
-          music.notifyCombat(heat, urgent);
         },
       }
     );
@@ -7206,34 +7108,7 @@ async function main(): Promise<void> {
       getSessionStatus: () => (webMcp ? webMcp.getSessionSnapshot() : { ok: false, error: 'Agent bridge not ready' }),
       waitForPhase: (targetPhase: string | string[], timeoutMs = 30_000) => {
         const targets = Array.isArray(targetPhase) ? targetPhase : [targetPhase];
-        const current = webMcp ? webMcp.getUnifiedPhase() : 'home';
-        if (targets.includes(current)) {
-          return Promise.resolve({ ok: true, phase: current });
-        }
-        return new Promise((resolve) => {
-          let done = false;
-          let timer: ReturnType<typeof setTimeout> | null = null;
-          const check = () => {
-            if (done) return;
-            const p = webMcp ? webMcp.getUnifiedPhase() : 'home';
-            if (targets.includes(p)) {
-              done = true;
-              phaseWaiters.delete(check);
-              if (timer !== null) clearTimeout(timer);
-              resolve({ ok: true, phase: p });
-            }
-          };
-          timer = setTimeout(
-            () => {
-              if (done) return;
-              done = true;
-              phaseWaiters.delete(check);
-              resolve({ ok: false, phase: webMcp ? webMcp.getUnifiedPhase() : 'home', timedOut: true });
-            },
-            Math.max(50, Number(timeoutMs) || 30_000)
-          );
-          phaseWaiters.add(check);
-        });
+        return waitForUnifiedPhase(targets, timeoutMs, 30_000);
       },
       subscribe: (listener: (event: Record<string, unknown>) => void) =>
         webMcp ? webMcp.subscribeEvents((ev) => listener(ev as unknown as Record<string, unknown>)) : () => {},
@@ -8356,31 +8231,7 @@ function initApp() {
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   if (copyBtn) {
     copyBtn.addEventListener('click', async () => {
-      const targetUrl = window.location.href;
-      let copied = false;
-      try {
-        if (navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(targetUrl);
-          copied = true;
-        }
-      } catch {
-        // Fallback below handles insecure contexts or restricted clipboard permissions
-      }
-      if (!copied) {
-        try {
-          const ta = document.createElement('textarea');
-          ta.value = targetUrl;
-          ta.setAttribute('readonly', '');
-          ta.style.position = 'fixed';
-          ta.style.opacity = '0';
-          document.body.appendChild(ta);
-          ta.select();
-          copied = document.execCommand('copy');
-          document.body.removeChild(ta);
-        } catch {
-          copied = false;
-        }
-      }
+      const copied = await copyTextToClipboard(window.location.href);
       copyBtn.textContent = copied ? 'COPIED — OPEN ON DESKTOP' : 'COPY FROM URL BAR ABOVE';
       if (copyResetTimer) clearTimeout(copyResetTimer);
       copyResetTimer = setTimeout(() => {

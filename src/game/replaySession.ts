@@ -116,6 +116,33 @@ export function handBackSlotToHuman(sim: CommandSimLike, recorder: CommandRecord
 
 type RelicList = Parameters<typeof collectRelicEvents>[0];
 
+interface ReplayGauntletStateSlice {
+  active?: boolean;
+  objectives?: Array<{
+    id?: string;
+    label?: string;
+    priority?: string;
+    completed?: boolean;
+    x?: number;
+    z?: number;
+  }>;
+  checkpoints?: Array<{
+    id?: string;
+    label?: string;
+    reached?: boolean;
+    reachedByTeam?: number | null;
+    x?: number;
+    z?: number;
+  }>;
+}
+
+function optionalWorldCoords(pt: { x?: number; z?: number }): { x?: number; z?: number } {
+  return {
+    ...(typeof pt.x === 'number' && Number.isFinite(pt.x) ? { x: pt.x } : {}),
+    ...(typeof pt.z === 'number' && Number.isFinite(pt.z) ? { z: pt.z } : {}),
+  };
+}
+
 export interface TimelineSimLike {
   tick: number;
   gameMode?: string;
@@ -216,44 +243,11 @@ export interface TimelineSimLike {
       integrity?: { phase?: string };
     };
   } | null;
-  tacticalGauntlet?: {
-    active?: boolean;
-    objectives?: Array<{
-      id?: string;
-      label?: string;
-      priority?: string;
-      completed?: boolean;
-      x?: number;
-      z?: number;
-    }>;
-    checkpoints?: Array<{
-      id?: string;
-      label?: string;
-      reached?: boolean;
-      reachedByTeam?: number | null;
-      x?: number;
-      z?: number;
-    }>;
-    getState?: () => {
-      active?: boolean;
-      objectives?: Array<{
-        id?: string;
-        label?: string;
-        priority?: string;
-        completed?: boolean;
-        x?: number;
-        z?: number;
-      }>;
-      checkpoints?: Array<{
-        id?: string;
-        label?: string;
-        reached?: boolean;
-        reachedByTeam?: number | null;
-        x?: number;
-        z?: number;
-      }>;
-    };
-  } | null;
+  tacticalGauntlet?:
+    | (ReplayGauntletStateSlice & {
+        getState?: () => ReplayGauntletStateSlice;
+      })
+    | null;
   alertPings?: ArrayLike<
     | {
         kind?: string;
@@ -512,8 +506,7 @@ export class ReplayEventTracker {
           tick: sim.tick,
           type: 'oasis_bloom',
           label: 'STARFIRE OASIS BLOOM',
-          ...(typeof o.x === 'number' && Number.isFinite(o.x) ? { x: o.x } : {}),
-          ...(typeof o.z === 'number' && Number.isFinite(o.z) ? { z: o.z } : {}),
+          ...optionalWorldCoords(o),
         });
       }
     }
@@ -588,8 +581,7 @@ export class ReplayEventTracker {
           tick: sim.tick,
           type: 'objective_complete',
           label: `${prefix}: ${String(o.label || oid).toUpperCase()}`,
-          ...(typeof o.x === 'number' && Number.isFinite(o.x) ? { x: o.x } : {}),
-          ...(typeof o.z === 'number' && Number.isFinite(o.z) ? { z: o.z } : {}),
+          ...optionalWorldCoords(o),
         });
       }
       const cps = Array.isArray(tgState?.checkpoints)
@@ -607,8 +599,7 @@ export class ReplayEventTracker {
           type: 'checkpoint_claimed',
           ...(Number.isInteger(cp.reachedByTeam) ? { team: cp.reachedByTeam as number } : {}),
           label: `CHECKPOINT: ${String(cp.label || cid).toUpperCase()}`,
-          ...(typeof cp.x === 'number' && Number.isFinite(cp.x) ? { x: cp.x } : {}),
-          ...(typeof cp.z === 'number' && Number.isFinite(cp.z) ? { z: cp.z } : {}),
+          ...optionalWorldCoords(cp),
         });
       }
     }
