@@ -14,6 +14,7 @@ import type {
   WeaponLike,
 } from '../simulation.js';
 import { coverFieldMultiplierAfterWall, getCoverDamageMultiplier } from './combat.js';
+import { combatCueTeam } from './combatCues.js';
 import {
   applyRadiusFalloff,
   ensureUnitSpatialGrid,
@@ -484,6 +485,8 @@ export const combatDamageMethods = {
         blastKind: blastProfile,
         size: big ? 'large' : isVehicle ? 'medium' : 'small',
         faction: this._getTeamFactionId(unit.team),
+        team: combatCueTeam(attacker),
+        victimTeam: unit.team,
         wx: unit.x,
         wz: unit.z,
       });
@@ -587,6 +590,8 @@ export const combatDamageMethods = {
       blastKind: blastProfile,
       size: 'large',
       faction: this._getTeamFactionId(building.team),
+      team: combatCueTeam(attacker),
+      victimTeam: building.team,
       wx: building.x,
       wz: building.z,
     });
