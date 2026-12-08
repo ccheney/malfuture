@@ -443,6 +443,48 @@ export function formatUnitCombatProfile(unitId: string): string {
 }
 
 /**
+ * Factual compact combat/power profile for defensive & special structures from `BUILDINGS[buildingId]`.
+ */
+export function formatBuildingCombatProfile(buildingId: string): string {
+  const def = BUILDINGS[buildingId] as
+    | (typeof BUILDINGS)[string]
+    | (Record<string, unknown> & {
+        hp?: number;
+        power?: number;
+        shieldHp?: number;
+        weapon?: {
+          damage?: number;
+          salvoCount?: number;
+          range?: number;
+          splash?: number;
+          empDuration?: number;
+          antiAir?: boolean;
+          bonusVsAir?: number;
+          bonusVsVehicle?: number;
+        };
+      })
+    | undefined;
+  if (!def) return '';
+  const w = (def as { weapon?: Record<string, unknown> }).weapon;
+  const shieldHp = Number((def as { shieldHp?: number }).shieldHp || 0);
+  if (!w && shieldHp <= 0 && buildingId !== 'superweapon' && buildingId !== 'repairbay') return '';
+  const parts: string[] = [`${def.hp} HP`];
+  if (shieldHp > 0) parts.push(`${shieldHp} shield`);
+  if (w) {
+    const salvo = Number(w.salvoCount || 1);
+    const dmgVal = Number(w.damage || 0);
+    if (dmgVal > 0) parts.push(salvo > 1 ? `${dmgVal}x${salvo} dmg` : `${dmgVal} dmg`);
+    if (Number(w.range || 0) > 0) parts.push(`rng ${w.range}`);
+    if (Number(w.splash || 0) >= 0.8) parts.push(`splash ${w.splash}`);
+    if (Number(w.bonusVsAir || 0) > 1) parts.push(`+${Math.round((Number(w.bonusVsAir) - 1) * 100)}% vs air`);
+    if (Number(w.bonusVsVehicle || 0) > 1) parts.push(`+${Math.round((Number(w.bonusVsVehicle) - 1) * 100)}% vs armor`);
+    if (w.empDuration) parts.push('EMP stun');
+  }
+  if (typeof def.power === 'number' && def.power < 0) parts.push(`${def.power} pwr`);
+  return parts.join(', ');
+}
+
+/**
  * Formats the model's self-chosen strategic plan along with live factual progress
  * toward any `save_for:<target>` building, Yard tier, or combat unit milestone.
  */

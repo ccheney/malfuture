@@ -3924,6 +3924,7 @@ test('WebMCP Phase 2: focus-fire, core intercept, retreat/repair, strike dodge, 
       name: `Team${id + 1}`,
       faction,
       allianceTeam: id + 1,
+      isHuman: true,
       defeated: false,
     })),
     isAllyTeam: (a: number, b: number) => a === b,
@@ -4407,4 +4408,86 @@ test('all units, buildings, research, powers, yard tiers, landmarks, doctrines, 
     surface.questions.engineer_order?.criteria.capture_landmark?.includes('Restores +2.5 HP/s'),
     'capture_landmark carries Tech Landmark effect description'
   );
+});
+
+test('decisionSurface gates advance_wonder on cost, exposes defense combat profiles, and issue_unit_order supports string targetId + stale-target fallback', async () => {
+  const unaffordableWonder = buildDecisionOptions({
+    sim: null,
+    unitGroups: {},
+    snapshot: {
+      localTeam: 0,
+      match: { tick: 600, timeSec: 120, faction: 'ironbloom' },
+      economy: { credits: 500, alloy: 200, powerProduced: 200, powerConsumed: 80, popUsed: 8, popCap: 32 },
+      mapSummary: { sizeWorld: 512, ownBase: { x: 180, z: 180 } },
+      ownBuildings: [
+        { id: 1, type: 'yard', x: 180, z: 180, hp: 3000, maxHp: 3000, constructing: false },
+        { id: 5, type: 'wonder', x: 196, z: 180, hp: 4000, maxHp: 4000, constructing: false, wonderStage: 1 },
+      ],
+      ownUnits: [],
+      visibleEnemies: { units: [], buildings: [] },
+      underAttack: { active: false },
+      objectives: {},
+    },
+    techOptions: {
+      buildings: [
+        { id: 'turret', cost: 400, alloyCost: 0, prereqsMet: true, canQueue: true },
+        { id: 'obelisk', cost: 1300, alloyCost: 260, prereqsMet: true, canQueue: true },
+      ],
+      units: [],
+      research: [],
+    },
+  });
+  assert.equal(
+    unaffordableWonder.questions.strategy?.criteria.advance_wonder,
+    undefined,
+    'advance_wonder must not be offered when player cannot afford Stage 2'
+  );
+  assert.ok(
+    unaffordableWonder.questions.spend?.criteria.save?.includes('wonder_stage_2'),
+    'save choice surfaces Wonder stage cost while saving'
+  );
+  assert.ok(
+    unaffordableWonder.questions.spend?.criteria.build_obelisk?.includes('dmg') &&
+      unaffordableWonder.questions.spend?.criteria.build_turret?.includes('pwr'),
+    'defensive buildings display HP/DMG/power stats'
+  );
+
+  // Verify issue_unit_order accepts prefixed string targetId (neutral vault) and falls back on vanished target with coords
+  const sim = new Simulation({ mapId: 'quadrant_megaplex', seed: 4242, enableAI: false });
+  const ownDroid = sim.spawnUnit(0, 'droid', 160, 160);
+  assert.ok(ownDroid);
+  const bridge = new WebMcpBridge({ getSim: () => sim as unknown as WebMcpSimLike, getLocalTeam: () => 0 });
+
+  // Stale/vanished targetId WITHOUT coords still fails FoW-safely
+  const noCoordsRes = (await bridge.invokeTool('issue_unit_order', {
+    unitIds: [ownDroid.id],
+    order: 'attackTarget',
+    targetId: 999999,
+  })) as { ok: boolean };
+  assert.equal(noCoordsRes.ok, false, 'vanished target without fallback coords returns ok:false');
+
+  // Stale/vanished targetId WITH fallback coords gracefully falls back to attackMove
+  const fallbackRes = (await bridge.invokeTool('issue_unit_order', {
+    unitIds: [ownDroid.id],
+    order: 'attackTarget',
+    targetId: 999999,
+    x: 180,
+    z: 180,
+  })) as { ok: boolean };
+  assert.equal(fallbackRes.ok, true, 'vanished target with fallback coords falls back to attackMove');
+
+  // Prefixed string targetId ("neutral:<id>") on a visible Data Vault succeeds
+  const vault = (sim.caches as { neutralEntities?: Array<{ id: number; x: number; z: number; hp: number }> } | null)
+    ?.neutralEntities?.[0];
+  if (vault && vault.hp > 0) {
+    const scoutNearVault = sim.spawnUnit(0, 'droid', vault.x + 2, vault.z + 2);
+    assert.ok(scoutNearVault);
+    sim.step(1 / 20);
+    const vaultRes = (await bridge.invokeTool('issue_unit_order', {
+      unitIds: [scoutNearVault.id],
+      order: 'attackTarget',
+      targetId: `neutral:${vault.id}`,
+    })) as { ok: boolean };
+    assert.equal(vaultRes.ok, true, 'visible neutral vault accepts prefixed string targetId');
+  }
 });
