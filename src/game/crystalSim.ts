@@ -757,7 +757,7 @@ export class CrystalSim {
         this.variant[idx],
         Math.round(root * 10000) / 10000,
         this.rootVariant[idx],
-        Math.round(frac * 10000) / 10000,
+        frac,
         Math.round(gs * 10000) / 10000,
       ]);
     }

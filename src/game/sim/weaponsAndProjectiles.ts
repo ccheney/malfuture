@@ -6,6 +6,7 @@ import { TILE_SIZE, clamp } from '../../engine/math.js';
 import { VETERANCY } from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
 import type { WeaponDef } from '../types.js';
+import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import type { SimBuildingState, SimProjectile, SimTarget, SimUnitState, Simulation } from '../simulation.js';
 import { combatCueTeam } from './combatCues.js';
 import {
@@ -149,6 +150,10 @@ export const weaponsAndProjectilesMethods = {
       (this.sleepers as { markNetDirty?: () => void } | undefined)?.markNetDirty?.();
     }
     const hazAccMult = this.hazards?.getAccuracyMult?.(attacker) ?? 1.0;
+    const overdriveDmgMult =
+      ts?.isWaveDirector && this.waveSurvival
+        ? WaveSurvivalSystem.computeOverdriveStatMult(this.waveSurvival.wave)
+        : 1.0;
     const dmg =
       weapon.damage *
       faction.damageMult *
@@ -161,7 +166,8 @@ export const weaponsAndProjectilesMethods = {
       blueprintMult *
       wonderDmgMult *
       ambushMult *
-      hazAccMult;
+      hazAccMult *
+      overdriveDmgMult;
 
     const isFlyingAttacker = attacker.kind === 'unit' && attacker.flying;
     const muzzleDist = attacker.kind === 'building' ? 0.9 : (attacker.radius || 0.5) + 0.5;

@@ -2264,7 +2264,7 @@ export class DisasterSystem {
     this.nextDisasterTimer =
       typeof data.nextDisasterTimer === 'number' && Number.isFinite(data.nextDisasterTimer)
         ? data.nextDisasterTimer
-        : this.mode === 'off'
+        : data.nextDisasterTimer === null || this.mode === 'off'
           ? Infinity
           : this._rollNextDelay(true);
     this.activeDisaster = data.activeDisaster

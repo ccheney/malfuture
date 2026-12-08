@@ -55,6 +55,7 @@ export interface ObserverTeamSnapshot {
   queues: ObserverQueueItemView[];
   hqX: number | null;
   hqZ: number | null;
+  diploTag: string;
 }
 
 export interface ObserverRateState {
@@ -102,6 +103,7 @@ const OBSERVER_SPEEDS = [0.5, 1, 2, 4, 8] as const;
 interface ObserverCardView {
   card: HTMLElement;
   koBadge: HTMLElement;
+  facBadge: HTMLElement;
   eyeBtn: HTMLButtonElement;
   vtxVal: HTMLElement;
   vtxRate: HTMLElement;
@@ -269,13 +271,42 @@ export function computeObserverSnapshot(
     const popCap = usage ? Number(usage.cap ?? 0) : typeof sim.getPopCap === 'function' ? sim.getPopCap(idx) : 0;
     const popUsed = usage ? Number(usage.used ?? 0) : 0;
 
+    const strat = sim.strategy as {
+      getDiplomacy?: (a: number, b: number) => string;
+      bounties?: Record<string, { total?: number } | number>;
+    } | null;
+    const myId = t?.id ?? idx;
+    const myAll = t?.allianceTeam ?? idx + 1;
+    const trucePeers: string[] = [];
+    const allyPeers: string[] = [];
+    if (strat && typeof strat.getDiplomacy === 'function') {
+      for (let oi = 0; oi < teams.length; oi++) {
+        const ot = teams[oi];
+        if (!ot || ot.defeated) continue;
+        const oid = ot.id ?? oi;
+        if (oid === myId) continue;
+        const stance = strat.getDiplomacy(myId, oid);
+        if (stance === 'ceasefire' || stance === 'truce') {
+          trucePeers.push(`P${oid + 1}`);
+        } else if (stance === 'ally' && (ot.allianceTeam ?? oi + 1) !== myAll) {
+          allyPeers.push(`P${oid + 1}`);
+        }
+      }
+    }
+    const rawBounty = strat?.bounties?.[myId];
+    const bountyAmt = Math.round(typeof rawBounty === 'number' ? rawBounty : Number(rawBounty?.total ?? 0));
+    const diploParts: string[] = [];
+    if (allyPeers.length > 0) diploParts.push(`ALLY ${allyPeers.join(',')}`);
+    if (trucePeers.length > 0) diploParts.push(`TRUCE ${trucePeers.join(',')}`);
+    if (bountyAmt > 0) diploParts.push(`$${formatStat(bountyAmt)}`);
+
     return {
-      id: t?.id ?? idx,
+      id: myId,
       name: String(t?.name || (t?.isHuman ? `Commander ${idx + 1}` : `AI Commander ${idx + 1}`)).slice(0, 28),
       faction,
       factionShort,
       colorHex: resolveObserverTeamColor(sim, idx),
-      allianceTeam: t?.allianceTeam ?? idx + 1,
+      allianceTeam: myAll,
       defeated: Boolean(t?.defeated),
       credits: Math.round(Number(t?.credits ?? 0)),
       alloy: Math.round(Number(t?.alloy ?? 0)),
@@ -302,6 +333,7 @@ export function computeObserverSnapshot(
       queues,
       hqX: null,
       hqZ: null,
+      diploTag: diploParts.join(' · '),
     };
   });
 
@@ -1220,7 +1252,9 @@ export class ObserverHud {
     meta.className = 'obs-team-meta';
     const facBadge = document.createElement('span');
     facBadge.className = 'obs-badge';
-    facBadge.textContent = `T${s.allianceTeam} · ${s.factionShort}`;
+    facBadge.textContent = s.diploTag
+      ? `T${s.allianceTeam} · ${s.factionShort} · ${s.diploTag}`
+      : `T${s.allianceTeam} · ${s.factionShort}`;
     meta.appendChild(facBadge);
 
     const metrics = document.createElement('div');
@@ -1254,6 +1288,7 @@ export class ObserverHud {
     return {
       card,
       koBadge,
+      facBadge,
       eyeBtn,
       vtxVal: vtx.val,
       vtxRate: vtx.rate!,
@@ -1271,6 +1306,10 @@ export class ObserverHud {
     view.card.classList.toggle('is-defeated', s.defeated);
     view.card.classList.toggle('is-pov', isPov);
     view.koBadge.hidden = !s.defeated;
+    setText(
+      view.facBadge,
+      s.diploTag ? `T${s.allianceTeam} · ${s.factionShort} · ${s.diploTag}` : `T${s.allianceTeam} · ${s.factionShort}`
+    );
     setText(view.eyeBtn, isPov ? 'FoW' : 'EYE');
     view.eyeBtn.setAttribute('aria-pressed', String(isPov));
     const eyeTitle = isPov ? 'Return to ALL MAP view' : `Switch Fog of War POV to ${s.name}`;

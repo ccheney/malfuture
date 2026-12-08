@@ -3934,6 +3934,18 @@ export class WebMcpBridge {
             ? { shortfall: { credits: evalInfo.shortCredits, alloy: evalInfo.shortAlloy } }
             : {}),
         });
+        const buildCompactEvalFields = (
+          evalInfo: ReturnType<typeof evaluateBuildCosts>,
+          canQueue: boolean,
+          unavailableReason: string | null
+        ) => ({
+          cost: evalInfo.cost,
+          alloyCost: evalInfo.alloyCost,
+          prereqsMet: evalInfo.prereqsMet,
+          affordable: evalInfo.affordable,
+          canQueue,
+          ...(unavailableReason ? { unavailableReason } : {}),
+        });
         const matchesOptionFilters = (entry: { affordable: boolean; canQueue: boolean }) =>
           (!affordableOnly || entry.affordable) && (!availableOnly || entry.canQueue);
 
@@ -3948,22 +3960,20 @@ export class WebMcpBridge {
                   evalInfo.shortCredits,
                   evalInfo.shortAlloy
                 );
+                const desc = typeof def.desc === 'string' ? def.desc : '';
                 return compact
                   ? {
                       id: def.id,
+                      name: def.name,
                       uiCategory: (def as { uiCategory?: string }).uiCategory || null,
-                      desc: typeof def.desc === 'string' ? def.desc.slice(0, 140) : '',
-                      cost: evalInfo.cost,
-                      alloyCost: evalInfo.alloyCost,
+                      desc,
                       buildTime: def.buildTime,
-                      prereqsMet: evalInfo.prereqsMet,
-                      affordable: evalInfo.affordable,
-                      canQueue,
-                      ...(unavailableReason ? { unavailableReason } : {}),
+                      ...buildCompactEvalFields(evalInfo, canQueue, unavailableReason),
                     }
                   : {
                       id: def.id,
                       name: def.name,
+                      desc,
                       w: def.w,
                       h: def.h,
                       cost: evalInfo.cost,
@@ -3996,22 +4006,20 @@ export class WebMcpBridge {
                   { popBlocked }
                 );
                 const role = resolveUnitRole(def.id, def);
+                const desc = typeof def.desc === 'string' ? def.desc : '';
                 return compact
                   ? {
                       id: def.id,
+                      name: def.name,
                       role,
                       category: def.category,
-                      desc: typeof def.desc === 'string' ? def.desc.slice(0, 140) : '',
-                      cost: evalInfo.cost,
-                      alloyCost: evalInfo.alloyCost,
-                      prereqsMet: evalInfo.prereqsMet,
-                      affordable: evalInfo.affordable,
-                      canQueue,
-                      ...(unavailableReason ? { unavailableReason } : {}),
+                      desc,
+                      ...buildCompactEvalFields(evalInfo, canQueue, unavailableReason),
                     }
                   : {
                       id: def.id,
                       name: def.name,
+                      desc,
                       role,
                       category: def.category,
                       cost: evalInfo.cost,
@@ -4040,7 +4048,7 @@ export class WebMcpBridge {
                   ? {
                       id: def.id,
                       name: def.name,
-                      desc: typeof def.desc === 'string' ? def.desc.slice(0, 140) : '',
+                      desc: typeof def.desc === 'string' ? def.desc : '',
                       cost: def.cost,
                       alloyCost: def.alloyCost || 0,
                       prereqsMet,
@@ -4051,6 +4059,7 @@ export class WebMcpBridge {
                   : {
                       id: def.id,
                       name: def.name,
+                      desc: typeof def.desc === 'string' ? def.desc : '',
                       cost: def.cost,
                       alloyCost: def.alloyCost || 0,
                       prereq: def.prereq || [],
@@ -4081,10 +4090,18 @@ export class WebMcpBridge {
                 const cooldownRemaining = round1(ts.powerCooldowns?.[p.id] || 0);
                 const ready = prereqsMet && cooldownRemaining <= 0 && (p.id !== 'catalyst_strike' || !ts.lowPower);
                 return compact
-                  ? { id: p.id, prereqsMet, cooldownRemaining, ready }
+                  ? {
+                      id: p.id,
+                      name: p.name,
+                      desc: typeof p.desc === 'string' ? p.desc : '',
+                      prereqsMet,
+                      cooldownRemaining,
+                      ready,
+                    }
                   : {
                       id: p.id,
                       name: p.name,
+                      desc: typeof p.desc === 'string' ? p.desc : '',
                       prereq: p.prereq || [],
                       prereqsMet,
                       missingPrereqs,
@@ -4106,10 +4123,11 @@ export class WebMcpBridge {
         const activeDirectiveId = (dirBonuses?.activeId as string | null | undefined) ?? dirBonuses?.id ?? null;
         const availableDoctrines = Object.values(DOCTRINES)
           .filter((d) => d.faction === ts.faction)
-          .map((d) => ({ id: d.id, branch: d.branch, name: d.name }));
+          .map((d) => ({ id: d.id, branch: d.branch, name: d.name, desc: d.desc }));
         const availableDirectives = Object.values(DIRECTIVES).map((d) => ({
           id: d.id,
           name: d.name,
+          desc: d.desc,
           requiredResearch: d.requiredResearch,
           unlocked: Boolean(ts.research?.has?.(d.requiredResearch)),
         }));
@@ -4125,9 +4143,13 @@ export class WebMcpBridge {
               buildingId: ownYard.id,
               currentTier: curTier,
               nextTier: nextTierSpec ? curTier + 1 : null,
+              nextTierName: nextTierSpec ? nextTierSpec.name : null,
+              desc: nextTierSpec ? nextTierSpec.desc : YARD_TIERS[curTier]?.desc || '',
               cost: nextTierSpec ? getCost(nextTierSpec.cost, 'building') : 0,
               alloyCost: nextTierSpec ? getCost(nextTierSpec.alloyCost, 'building') : 0,
               popCapAfter: nextTierSpec ? nextTierSpec.popCap : (YARD_TIERS[curTier]?.popCap ?? 120),
+              hpBonusAfter: nextTierSpec ? nextTierSpec.hpBonus : (YARD_TIERS[curTier]?.hpBonus ?? 0),
+              powerBonusAfter: nextTierSpec ? nextTierSpec.powerBonus : (YARD_TIERS[curTier]?.powerBonus ?? 0),
               upgrading: yardUpgrading,
               canUpgrade: Boolean(
                 nextTierSpec &&

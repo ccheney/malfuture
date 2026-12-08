@@ -14,7 +14,8 @@
  *   `getTechAndBuildOptions`, and the bridge's own unit-group map.
  */
 
-import { BUILDINGS, RESEARCH, UNITS } from '../../game/config.js';
+import { BUILDINGS, POWERS, RESEARCH, TECH_LANDMARKS, UNITS, YARD_TIERS } from '../../game/config.js';
+import { DIRECTIVES, DOCTRINES } from '../../game/strategySystem.js';
 import type { WebMcpSimLike, WebMcpToolDefinitionLike } from '../webmcp.js';
 import { findValidBuildingPlacements, inspectGeoVentReach } from './placementHelpers.js';
 import {
@@ -30,6 +31,7 @@ import {
   computeBaseCrystalReserve,
   computeExplorationSummary,
   formatActivePlan,
+  formatUnitCombatProfile,
   pickBestPowerClusterTarget,
   resolveSectorForPos,
   type CalldownsStatus,
@@ -147,6 +149,18 @@ export function buildDecisionOptions(params: {
     z: Number(yard?.z ?? worldSize * 0.5),
   };
 
+  const underAttackBuildings = Array.isArray(underAttack.buildings) ? underAttack.buildings : [];
+  const underAttackUnits = Array.isArray(underAttack.units) ? underAttack.units : [];
+  const combatHitUnits = underAttackUnits.filter(
+    (u) =>
+      (Array.isArray(u.nearbyEnemyIds) && u.nearbyEnemyIds.length > 0) ||
+      Boolean(u.attackType) ||
+      (enemyUnits.length > 0 && dist2d(u, baseAnchor) <= 55)
+  );
+  const combatUnderAttack =
+    Boolean(underAttack.active) && (underAttackBuildings.length > 0 || combatHitUnits.length > 0);
+  const hazardOnlyDamage = Boolean(underAttack.active) && !combatUnderAttack && underAttackUnits.length > 0;
+
   const credits = Number(econ.credits ?? 0);
   const alloy = Number(econ.alloy ?? 0);
   const popUsed = Number(econ.popUsed ?? 0) + Number(econ.popQueued ?? 0);
@@ -188,19 +202,26 @@ export function buildDecisionOptions(params: {
   const salvageNodes = (Array.isArray(objectives.salvageNodes) ? objectives.salvageNodes : []) as Array<
     Record<string, unknown>
   >;
+  const isHostileOwner = (owner: unknown): boolean => {
+    const o = Number(owner ?? -1);
+    if (!Number.isFinite(o) || o < 0) return true;
+    if (o === localTeam) return false;
+    if (sim && typeof sim.isEnemyTeam === 'function') return Boolean(sim.isEnemyTeam(localTeam, o));
+    return true;
+  };
   const openRelays = salvageNodes
-    .filter((n) => n.owner !== localTeam)
+    .filter((n) => isHostileOwner(n.owner))
     .sort((a, b) => dist2d(a, baseAnchor) - dist2d(b, baseAnchor));
   const scrapFields = (Array.isArray(objectives.scrapFields) ? objectives.scrapFields : []) as Array<
     Record<string, unknown>
   >;
   const caches = (Array.isArray(objectives.caches) ? objectives.caches : []) as Array<Record<string, unknown>>;
   const vaults = (Array.isArray(objectives.vaults) ? objectives.vaults : []) as Array<Record<string, unknown>>;
-  const openLandmarks = (Array.isArray(objectives.techLandmarks) ? objectives.techLandmarks : []).filter(
-    (l) => (l as Record<string, unknown>).owner !== localTeam
+  const openLandmarks = (Array.isArray(objectives.techLandmarks) ? objectives.techLandmarks : []).filter((l) =>
+    isHostileOwner((l as Record<string, unknown>).owner)
   ) as Array<Record<string, unknown>>;
-  const openResonators = (Array.isArray(objectives.sacredResonators) ? objectives.sacredResonators : []).filter(
-    (r) => (r as Record<string, unknown>).owner !== localTeam
+  const openResonators = (Array.isArray(objectives.sacredResonators) ? objectives.sacredResonators : []).filter((r) =>
+    isHostileOwner((r as Record<string, unknown>).owner)
   ) as Array<Record<string, unknown>>;
   const relics = (Array.isArray(objectives.relics) ? objectives.relics : []) as Array<Record<string, unknown>>;
   const groundCores = relics.filter((r) => r.state === 'ground');
@@ -233,6 +254,8 @@ export function buildDecisionOptions(params: {
     buildingId?: number;
     currentTier?: number;
     nextTier?: number | null;
+    nextTierName?: string | null;
+    desc?: string;
     cost?: number;
     alloyCost?: number;
     popCapAfter?: number;
@@ -288,11 +311,35 @@ export function buildDecisionOptions(params: {
     .slice(-8)
     .map((d) => `${d.timeSec}s: ${d.summary || d.tool}${d.ok ? '' : ' [failed]'}`);
 
+  const allBuildings = (techOptions.buildings || []) as Array<Record<string, unknown>>;
+  const allUnits = (techOptions.units || []) as Array<Record<string, unknown>>;
+  const alloyGatedUnits = allUnits
+    .filter((u) => u.prereqsMet && !u.canQueue && Number(u.alloyCost ?? 0) > alloy && credits >= Number(u.cost ?? 0))
+    .map((u) => String(u.id));
+  const unlockedUnits = allUnits
+    .filter((u) => u.prereqsMet && !WORKER_OR_AUTO_TYPES.has(String(u.id || '')))
+    .map((u) => {
+      const id = String(u.id);
+      const def = UNITS[id];
+      return {
+        id,
+        name: String(u.name || def?.name || id),
+        cost: Number(u.cost ?? 0),
+        alloyCost: Number(u.alloyCost ?? 0),
+        canQueue: Boolean(u.canQueue),
+        owned: unitCounts[id] || 0,
+        stats: formatUnitCombatProfile(id),
+        desc: String(u.desc || def?.desc || def?.name || id),
+      };
+    });
+
   // Factual, neutral game-state context (no prescriptive strategy coaching)
   const state: Record<string, unknown> = {
     rules: {
       victoryConditions:
         'Destroy all enemy bases, hold all Singularity Cores socketed at Yard/Tech Lab (300s countdown), hold all Sacred Resonators (360s countdown), or advance a Wonder to Stage 3 (240s countdown). Active timer-based victory countdowns are broadcast globally in state.victoryCountdowns with target coordinates — when any reaches 0s, that alliance wins immediately unless the objective is destroyed or neutralized.',
+      unitCounters:
+        'Enforcer droids (145 HP) are T1 light infantry countered hard by splash anti-droid vehicles: Thermite Crawler (470 HP, splash 2.0, +45% vs droids, +40% vs bldgs), Aegis Disruptor (580 HP, splash 3.2, +60% vs droids, +100% vs air, EMP stun), and Scrapper Tank (600 HP, splash 1.2). Rocket Troopers (+40% vs armor, +50% vs air), Hover-Skimmers (+25% vs armor), and Maglev Rail-Tanks (+35% vs armor) counter vehicles. Siege Striders (splash 3.0, +40% vs bldgs) and Apex Leviathans (2150 HP, splash 2.6, +15% ally aura) break fortified bases.',
       economy:
         'Harvesters mine Vitrix crystals for Refineries; Yard trickles 0.5 Alloy/s; Alloy Salvage Relays grant passive Alloy/s when captured; Salvagers gather Alloy from scrap fields; Smelters convert overflow Vitrix (>=90% storage) to Alloy; Black Market trades Vitrix and Alloy.',
       powerAndPop:
@@ -315,6 +362,7 @@ export function buildDecisionOptions(params: {
       credits,
       alloy,
       alloyIncome: econ.alloyIncome ?? 0,
+      ...(alloyGatedUnits.length > 0 ? { alloyGatedUnits } : {}),
       storageCap: econ.storageCap ?? 0,
       alloyStorageCap: econ.alloyStorageCap ?? 0,
       powerProduced: econ.powerProduced ?? 0,
@@ -391,9 +439,16 @@ export function buildDecisionOptions(params: {
     },
     ...(Object.keys(tacticalMap).length > 0 ? { tacticalMap } : {}),
     threats: {
-      underAttack: Boolean(underAttack.active),
+      underAttack: combatUnderAttack,
+      ...(hazardOnlyDamage
+        ? {
+            environmentalHazardDamage: true,
+            hazardNote:
+              'Units taking Vitrix crystal corrosion or environmental hazard damage with no enemies spotted; move infantry off crystal fields.',
+          }
+        : {}),
       ...(incomingStrikes.length > 0 ? { incomingStrikes } : {}),
-      hitBuildings: (underAttack.buildings || []).slice(0, 4).map((b) => ({
+      hitBuildings: underAttackBuildings.slice(0, 4).map((b) => ({
         id: b.id,
         type: b.type,
         hp: b.hp,
@@ -413,10 +468,20 @@ export function buildDecisionOptions(params: {
       enemyGhostCount: enemyGhosts.length,
       recentLosses: Array.isArray(snapshot.recentLosses) ? snapshot.recentLosses.length : 0,
     },
-    unlockedButUnaffordable: ((techOptions.buildings || []) as Array<Record<string, unknown>>)
+    unlockedButUnaffordable: allBuildings
       .filter((b) => b.prereqsMet && !b.canQueue)
-      .slice(0, 8)
-      .map((b) => ({ id: b.id, cost: b.cost, alloyCost: b.alloyCost })),
+      .map((b) => {
+        const id = String(b.id || '');
+        const def = BUILDINGS[id];
+        return {
+          id,
+          name: String(b.name || def?.name || id),
+          cost: b.cost,
+          alloyCost: b.alloyCost,
+          desc: String(b.desc || def?.desc || def?.name || id),
+        };
+      }),
+    ...(unlockedUnits.length > 0 ? { unlockedUnits } : {}),
   };
 
   const questions: Record<string, DecisionQuestionChoice> = {};
@@ -428,8 +493,6 @@ export function buildDecisionOptions(params: {
   //    never race on the same credits and cheap fortifications cannot silently
   //    drain funds away from army production or higher-tier structures.
   // -------------------------------------------------------------------------
-  const allBuildings = (techOptions.buildings || []) as Array<Record<string, unknown>>;
-  const allUnits = (techOptions.units || []) as Array<Record<string, unknown>>;
   const nearPopCap = popUsed >= Math.floor(popCap * 0.65);
   const unaffordableTargets: string[] = [];
   if (nearPopCap && yardUpgrade?.nextTier && !yardUpgrade.canUpgrade && !yardUpgrade.upgrading) {
@@ -443,20 +506,35 @@ export function buildDecisionOptions(params: {
       if (!b.prereqsMet || b.canQueue || (buildingCounts[id] || 0) > 0) continue;
       const al = Number(b.alloyCost) > 0 ? `, ${b.alloyCost} al` : '';
       unaffordableTargets.push(`${id} (${b.cost} cr${al})`);
-      if (unaffordableTargets.length >= 6) break;
+      if (unaffordableTargets.length >= 5) break;
     }
   }
   for (const u of allUnits) {
     if (!u.prereqsMet || u.canQueue) continue;
+    const id = String(u.id);
     const al = Number(u.alloyCost) > 0 ? `, ${u.alloyCost} al` : '';
-    unaffordableTargets.push(`${String(u.id)} (${u.cost} cr${al})`);
-    if (unaffordableTargets.length >= 8) break;
+    const stats = formatUnitCombatProfile(id);
+    unaffordableTargets.push(`${id} (${u.cost} cr${al}${stats ? `; ${stats}` : ''})`);
+    if (unaffordableTargets.length >= 9) break;
   }
 
+  const currentFocus = String(activePlan?.focus || 'none');
+  const planTarget = currentFocus.startsWith('save_for:') ? currentFocus.slice('save_for:'.length) : '';
+  const planTargetIsUnit = Boolean(planTarget && UNITS[planTarget] && !BUILDINGS[planTarget]);
+  const planHeldSec = Number(formattedPlan.heldSec || 0);
+  const planSaveCompleted =
+    currentFocus.startsWith('save_for:') &&
+    (Boolean(formattedPlan.affordableNow) ||
+      (!planTargetIsUnit && ((buildingCounts[planTarget] || 0) > 0 || !canEventuallyPlaceBuildings)));
+
+  const activeSaveNote =
+    currentFocus.startsWith('save_for:') && !planSaveCompleted && formattedPlan.affordableNow === false
+      ? `Active plan "${formattedPlan.focus}" progress: credits ${formattedPlan.creditsProgress}${formattedPlan.alloyProgress ? `, alloy ${formattedPlan.alloyProgress}` : ''}. `
+      : '';
   const saveSummary =
     unaffordableTargets.length > 0
-      ? `Hold current resources (${credits} cr, ${alloy} al) to save toward unlocked options: ${unaffordableTargets.join(', ')}.`
-      : `Hold current resources (${credits} cr, ${alloy} al) without building or training this tick.`;
+      ? `${activeSaveNote}Hold current resources (${credits} cr, ${alloy} al) to save toward unlocked options: ${unaffordableTargets.join(', ')}.`
+      : `${activeSaveNote}Hold current resources (${credits} cr, ${alloy} al) without building or training this tick.`;
 
   const spendCriteria: Record<string, string> = {
     save: saveSummary,
@@ -464,21 +542,27 @@ export function buildDecisionOptions(params: {
   const spendActions: Record<string, DecisionActionSpec> = {};
 
   if (yardUpgrade?.canUpgrade && yardUpgrade.nextTier) {
-    spendCriteria.upgrade_yard = `Upgrade Construction Yard to Tier ${yardUpgrade.nextTier} (${yardUpgrade.cost} cr, ${yardUpgrade.alloyCost} al): raises pop cap from ${popCap} to ${yardUpgrade.popCapAfter}.`;
+    const ytDef = YARD_TIERS[yardUpgrade.nextTier];
+    const ytName = yardUpgrade.nextTierName || ytDef?.name || `Tier ${yardUpgrade.nextTier}`;
+    const ytDesc = yardUpgrade.desc || ytDef?.desc || `raises pop cap from ${popCap} to ${yardUpgrade.popCapAfter}.`;
+    spendCriteria.upgrade_yard = `Upgrade Construction Yard to Tier ${yardUpgrade.nextTier} (${ytName}; ${yardUpgrade.cost} cr, ${yardUpgrade.alloyCost} al): ${ytDesc}`;
     spendActions.upgrade_yard = { tool: 'upgrade_yard', args: { buildingId: yardUpgrade.buildingId } };
   }
 
   const totalUnitQueued = (queueLengths.droid ?? 0) + (queueLengths.vehicle ?? 0);
-  if (totalUnitQueued < 6 && popUsed < popCap) {
+  if (totalUnitQueued < 6) {
     for (let i = 0; i < allUnits.length; i++) {
       const u = allUnits[i];
       if (!u.canQueue) continue;
       const id = String(u.id);
+      // MCV is pop-cap exempt in the sim when your Construction Yard has been lost (`isMcvPopCapExempt`).
+      if (popUsed >= popCap && id !== 'mcv') continue;
       const def = UNITS[id];
       const costStr = Number(u.alloyCost) > 0 ? `${u.cost} cr, ${u.alloyCost} al` : `${u.cost} cr`;
-      const desc = String(u.desc || def?.desc || def?.name || id).slice(0, 110);
+      const statsStr = formatUnitCombatProfile(id);
+      const desc = String(u.desc || def?.desc || def?.name || id);
       spendCriteria[`train_${id}`] =
-        `Train ${def?.name || id} (${costStr}, role: ${u.role || def?.category || 'unit'}, owned: ${unitCounts[id] || 0}): ${desc}`;
+        `Train ${def?.name || id} (${costStr}, owned: ${unitCounts[id] || 0}${statsStr ? `, ${statsStr}` : ''}): ${desc}`;
       spendActions[`train_${id}`] = { tool: 'train_unit', args: { type: id, count: 1 } };
     }
   }
@@ -497,9 +581,15 @@ export function buildDecisionOptions(params: {
     const owned = buildingCounts[id] || 0;
     const underC = constructingByType[id] || 0;
     const countStr = underC > 0 ? `owned: ${owned}, building: ${underC}` : `owned: ${owned}`;
-    let desc = String(b.desc || def?.desc || def?.name || id).slice(0, 115);
+    let desc = String(b.desc || def?.desc || def?.name || id);
     if (id === 'wall') {
-      desc = 'Passive 1x1 perimeter barrier (no weapon); extends outer base wall ring.';
+      desc = `Passive 1x1 perimeter barrier (no weapon). ${def?.desc || 'Extends outer base wall ring.'}`;
+    } else if (id === 'power') {
+      const pProd = Number(econ.powerProduced ?? 0);
+      const pCons = Number(econ.powerConsumed ?? 0);
+      const pSurp = pProd - pCons;
+      const pendStr = pendingPower > 0 ? `, +${pendingPower} constructing` : '';
+      desc = `Generates +100 Grid Power (current: ${pProd}/${pCons}, surplus ${pSurp >= 0 ? '+' : ''}${pSurp}${pendStr}; surplus above demand grants no bonus).`;
     } else if (id === 'relay_pylon') {
       const reachNote =
         geoVentReach && geoVentReach.outOfReachGeoVents > 0
@@ -525,7 +615,7 @@ export function buildDecisionOptions(params: {
     };
     if (expansionAnchor && (id === 'turret' || id === 'factory' || id === 'refinery')) {
       spendCriteria[`build_expansion_${id}`] =
-        `Build ${def?.name || id} at secondary expansion Yard (${round1(expansionAnchor.x)}, ${round1(expansionAnchor.z)}) (${costStr}).`;
+        `Build ${def?.name || id} at secondary expansion Yard (${round1(expansionAnchor.x)}, ${round1(expansionAnchor.z)}) (${costStr}): ${desc}`;
       spendActions[`build_expansion_${id}`] = {
         tool: 'place_building',
         args: { type: id, autoPlaceNearBase: true, zone: 'auto', near: expansionAnchor },
@@ -548,13 +638,6 @@ export function buildDecisionOptions(params: {
   //     Re-evaluated when unset, when a save_for target becomes affordable,
   //     or after >= 12s to prevent 700ms posture oscillation.
   // -------------------------------------------------------------------------
-  const currentFocus = String(activePlan?.focus || 'none');
-  const planHeldSec = Number(formattedPlan.heldSec || 0);
-  const planSaveCompleted =
-    currentFocus.startsWith('save_for:') &&
-    (Boolean(formattedPlan.affordableNow) ||
-      (buildingCounts[currentFocus.slice('save_for:'.length)] || 0) > 0 ||
-      !canEventuallyPlaceBuildings);
   const shouldAskPlan = currentFocus === 'none' || planSaveCompleted || planHeldSec >= 12;
 
   if (shouldAskPlan) {
@@ -580,6 +663,18 @@ export function buildDecisionOptions(params: {
       'wonder',
       'superweapon',
     ]);
+    const PLAN_SAVE_UNIT_CANDIDATES = new Set([
+      'flamer',
+      'tank',
+      'skimmer',
+      'empwalker',
+      'swarmer',
+      'gunship',
+      'siege',
+      'railgun',
+      'leviathan',
+      'mcv',
+    ]);
     if (nearPopCap && yardUpgrade?.nextTier && !yardUpgrade.canUpgrade && !yardUpgrade.upgrading) {
       const fKey = `save_for:yard_T${yardUpgrade.nextTier}`;
       if (currentFocus !== fKey) {
@@ -596,11 +691,27 @@ export function buildDecisionOptions(params: {
         const fKey = `save_for:${id}`;
         if (currentFocus === fKey) continue;
         const al = Number(b.alloyCost) > 0 ? `, ${b.alloyCost} al` : '';
-        planCriteria[`plan_${id}`] = `Set plan to "${fKey}" (${b.cost} cr${al}).`;
+        const bDesc = String(b.desc || BUILDINGS[id]?.desc || '');
+        planCriteria[`plan_${id}`] = `Set plan to "${fKey}" (${b.cost} cr${al})${bDesc ? `: ${bDesc}` : '.'}`;
         planActions[`plan_${id}`] = { tool: 'set_strategic_plan', args: { focus: fKey } };
         savePlansAdded++;
-        if (savePlansAdded >= 5) break;
+        if (savePlansAdded >= 4) break;
       }
+    }
+    let unitPlansAdded = 0;
+    for (const u of allUnits) {
+      const id = String(u.id || '');
+      if (!u.prereqsMet || u.canQueue || !PLAN_SAVE_UNIT_CANDIDATES.has(id)) continue;
+      const fKey = `save_for:${id}`;
+      if (currentFocus === fKey) continue;
+      const al = Number(u.alloyCost) > 0 ? `, ${u.alloyCost} al` : '';
+      const stats = formatUnitCombatProfile(id);
+      const uDesc = String(u.desc || UNITS[id]?.desc || '');
+      planCriteria[`plan_unit_${id}`] =
+        `Set plan to "${fKey}" (${u.cost} cr${al}${stats ? `; ${stats}` : ''})${uDesc ? `: ${uDesc}` : '.'}`;
+      planActions[`plan_unit_${id}`] = { tool: 'set_strategic_plan', args: { focus: fKey } };
+      unitPlansAdded++;
+      if (unitPlansAdded >= 4) break;
     }
     for (const [pId, pDesc] of [
       ['posture:economy', 'Focus on harvesting, relays, scrap extractors, and economic scaling.'],
@@ -760,12 +871,18 @@ export function buildDecisionOptions(params: {
       }
     }
 
-    if (underAttack.active) {
-      const hit = underAttack.buildings?.[0] || underAttack.units?.[0] || baseAnchor;
-      crit.defend_base = `Attack-move ${label} (${unitCount}) to base coordinates (${round1(Number(hit.x))}, ${round1(Number(hit.z))}) where entities are taking damage.`;
+    if (combatUnderAttack) {
+      const hit = underAttackBuildings[0] || combatHitUnits[0] || baseAnchor;
+      crit.defend_base = `Attack-move ${label} (${unitCount}) to (${round1(Number(hit.x))}, ${round1(Number(hit.z))}) where entities are taking combat damage.`;
       act.defend_base = {
         tool: 'issue_unit_order',
         args: { unitIds: selector, order: 'attackMove', x: hit.x, z: hit.z },
+      };
+    } else if (hazardOnlyDamage) {
+      crit.evacuate_hazard = `Move ${label} (${unitCount}) off corrosive Vitrix crystals / hazard ground back to safe base staging at (${round1(baseAnchor.x)}, ${round1(baseAnchor.z)}).`;
+      act.evacuate_hazard = {
+        tool: 'issue_unit_order',
+        args: { unitIds: selector, order: 'move', x: baseAnchor.x, z: baseAnchor.z },
       };
     }
 
@@ -1028,7 +1145,9 @@ export function buildDecisionOptions(params: {
     const eAct: Record<string, DecisionActionSpec> = {};
     if (openLandmarks.length > 0) {
       const lm = openLandmarks[0];
-      eCrit.capture_landmark = `Send Engineer #${eng.id} to capture Tech Landmark ${lm.type || lm.id} at (${round1(Number(lm.x))}, ${round1(Number(lm.z))}).`;
+      const lmDef = (TECH_LANDMARKS as Record<string, { name?: string; desc?: string }>)[String(lm.type || '')];
+      const lmLabel = lmDef ? `${lmDef.name} (${lmDef.desc})` : String(lm.type || lm.id);
+      eCrit.capture_landmark = `Send Engineer #${eng.id} to capture Tech Landmark ${lmLabel} at (${round1(Number(lm.x))}, ${round1(Number(lm.z))}).`;
       eAct.capture_landmark = {
         tool: 'issue_unit_order',
         args: { unitIds: [eng.id], order: 'capture', landmarkId: lm.id },
@@ -1144,18 +1263,21 @@ export function buildDecisionOptions(params: {
   const wonder = ownBuildings.find((b) => b.type === 'wonder' && !b.constructing);
   if (wonder && Number(wonder.wonderStage ?? 1) < 3) {
     const nextStage = Number(wonder.wonderStage ?? 1) + 1;
-    stratCriteria.advance_wonder = `Advance Wonder #${wonder.id} to Stage ${nextStage}/3 (Stage 3 starts Wonder Victory countdown).`;
+    stratCriteria.advance_wonder = `Advance Wonder #${wonder.id} to Stage ${nextStage}/3: ${BUILDINGS.wonder?.desc || 'Completing Stage 3 radiates faction-wide buffs and starts Wonder Victory.'}`;
     stratActions.advance_wonder = { tool: 'advance_wonder', args: { buildingId: wonder.id } };
   }
 
   const hasCompletedTech = ownBuildings.some((b) => b.type === 'tech' && !b.constructing);
   const doctrines = (techOptions.doctrines || {}) as {
     activeId?: string | null;
-    options?: Array<{ id: string; branch: string; name: string }>;
+    options?: Array<{ id: string; branch: string; name: string; desc?: string }>;
   };
   if (hasCompletedTech && !doctrines.activeId && Array.isArray(doctrines.options)) {
     for (const d of doctrines.options) {
-      stratCriteria[`doc_${d.id}`] = `Select permanent faction doctrine "${d.name}" (${d.branch} branch).`;
+      const docDef = (DOCTRINES as Record<string, { desc?: string }>)[d.id];
+      const docDesc = d.desc || docDef?.desc || '';
+      stratCriteria[`doc_${d.id}`] =
+        `Select permanent faction doctrine "${d.name}" (${d.branch} branch)${docDesc ? `: ${docDesc}` : '.'}`;
       stratActions[`doc_${d.id}`] = { tool: 'choose_doctrine', args: { doctrineId: d.id } };
     }
   }
@@ -1163,11 +1285,13 @@ export function buildDecisionOptions(params: {
   const directives = (techOptions.directives || {}) as {
     activeId?: string | null;
     cooldownTimer?: number;
-    options?: Array<{ id: string; name: string; unlocked: boolean }>;
+    options?: Array<{ id: string; name: string; desc?: string; unlocked: boolean }>;
   };
   if (!directives.activeId && (directives.cooldownTimer ?? 0) <= 0 && Array.isArray(directives.options)) {
     for (const d of directives.options.filter((x) => x.unlocked)) {
-      stratCriteria[`dir_${d.id}`] = `Activate directive "${d.name}".`;
+      const dirDef = (DIRECTIVES as Record<string, { desc?: string }>)[d.id];
+      const dirDesc = d.desc || dirDef?.desc || '';
+      stratCriteria[`dir_${d.id}`] = `Activate directive "${d.name}"${dirDesc ? `: ${dirDesc}` : '.'}`;
       stratActions[`dir_${d.id}`] = { tool: 'set_directive', args: { directiveId: d.id } };
     }
   }
@@ -1177,7 +1301,7 @@ export function buildDecisionOptions(params: {
     for (const r of availRes) {
       const id = String(r.id);
       const def = RESEARCH[id];
-      const desc = String(r.desc || def?.desc || '').slice(0, 100);
+      const desc = String(r.desc || def?.desc || '');
       stratCriteria[`res_${id}`] =
         `Research ${r.name || def?.name || id} (${r.cost} cr${Number(r.alloyCost) ? `, ${r.alloyCost} al` : ''}): ${desc}`;
       stratActions[`res_${id}`] = { tool: 'research_tech', args: { id } };
@@ -1329,7 +1453,7 @@ export function buildDecisionOptions(params: {
     const bunkerPt = underAttack.active
       ? underAttack.buildings?.[0] || baseAnchor
       : openRelays[0] || bestClusterTarget || baseAnchor;
-    utilCriteria.calldown_drop_bunker = `Deploy orbital Drop-Bunker calldown at (${round1(Number(bunkerPt.x))}, ${round1(Number(bunkerPt.z))}) for instant forward firepower.`;
+    utilCriteria.calldown_drop_bunker = `Deploy orbital Drop-Bunker calldown at (${round1(Number(bunkerPt.x))}, ${round1(Number(bunkerPt.z))}): drops a fortified auto-turret bunker onto the battlefield (free, 75s cooldown).`;
     utilActions.calldown_drop_bunker = {
       tool: 'use_tactical_ability',
       args: { ability: 'drop_bunker', x: Number(bunkerPt.x), z: Number(bunkerPt.z) },
@@ -1337,7 +1461,7 @@ export function buildDecisionOptions(params: {
   }
   if (calldowns?.skyDrop?.ready) {
     const podPt = bestClusterTarget || openRelays[0] || baseAnchor;
-    utilCriteria.calldown_drop_pod = `Deploy Sky-Drop reinforcement pod at (${round1(Number(podPt.x))}, ${round1(Number(podPt.z))}).`;
+    utilCriteria.calldown_drop_pod = `Deploy Sky-Drop reinforcement pod at (${round1(Number(podPt.x))}, ${round1(Number(podPt.z))}): lands a free orbital infantry squad directly on target (90s cooldown).`;
     utilActions.calldown_drop_pod = {
       tool: 'use_tactical_ability',
       args: { ability: 'drop_pod', x: Number(podPt.x), z: Number(podPt.z) },
@@ -1352,19 +1476,22 @@ export function buildDecisionOptions(params: {
     : null;
   for (const p of readyPowers) {
     const pId = String(p.id);
+    const pDef = POWERS[pId];
+    const pName = String(p.name || pDef?.name || pId);
+    const pDesc = String(p.desc || pDef?.desc || '');
     if (pId === 'recon_sweep') {
       const target = unexploredSectorPt || bestClusterTarget || { x: worldSize * 0.5, z: worldSize * 0.5 };
       const targetNote = unexploredSectorPt
         ? `unexplored ${exploration!.unexploredSectors[0].toUpperCase()} sector`
         : 'contested area';
-      utilCriteria.power_recon_sweep = `Trigger Recon Sweep on ${targetNote} (${round1(Number(target.x))}, ${round1(Number(target.z))}) to reveal Fog of War.`;
+      utilCriteria.power_recon_sweep = `Trigger ${pName} on ${targetNote} (${round1(Number(target.x))}, ${round1(Number(target.z))}): ${pDesc || 'Reveals Fog of War.'}`;
       utilActions.power_recon_sweep = {
         tool: 'trigger_superweapon',
         args: { powerId: 'recon_sweep', x: target.x, z: target.z },
       };
     } else if (bestClusterTarget && (pId === 'emp_shockwave' || pId === 'catalyst_strike')) {
       utilCriteria[`power_${pId}`] =
-        `Trigger ${pId} at (${bestClusterTarget.x}, ${bestClusterTarget.z}) on ${bestClusterTarget.reason}.`;
+        `Trigger ${pName} at (${bestClusterTarget.x}, ${bestClusterTarget.z}) on ${bestClusterTarget.reason}${pDesc ? `: ${pDesc}` : '.'}`;
       utilActions[`power_${pId}`] = {
         tool: 'trigger_superweapon',
         args: { powerId: pId, x: bestClusterTarget.x, z: bestClusterTarget.z },
@@ -1379,7 +1506,11 @@ export function buildDecisionOptions(params: {
   if (marketPrice > 0) {
     if (credits >= marketPrice && (alloyStorageCap === 0 || alloy < alloyStorageCap)) {
       const spend = Math.round(marketPrice);
-      utilCriteria.market_buy_alloy = `Black Market: spend ${spend} Vitrix credits to buy ~100 Alloy.`;
+      const gateNote =
+        alloyGatedUnits.length > 0
+          ? ` (Alloy currently gates unlocked units: ${alloyGatedUnits.slice(0, 4).join(', ')})`
+          : '';
+      utilCriteria.market_buy_alloy = `Black Market: spend ${spend} Vitrix credits to buy ~100 Alloy${gateNote}.`;
       utilActions.market_buy_alloy = { tool: 'trade_alloy', args: { action: 'buy', spendCredits: spend } };
     }
     if (alloy >= 200 && (storageCap === 0 || credits < storageCap)) {

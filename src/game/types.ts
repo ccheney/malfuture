@@ -1003,6 +1003,7 @@ export interface YardTierSpec {
   time: number;
   hpBonus: number;
   powerBonus: number;
+  desc: string;
 }
 
 export interface VeterancyRankSpec {

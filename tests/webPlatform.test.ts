@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { TILE_SIZE } from '../src/engine/math.js';
+import { BUILDINGS, POWERS, RELIC_TIERS, RESEARCH, TECH_LANDMARKS, UNITS, YARD_TIERS } from '../src/game/config.js';
+import { DIRECTIVES, DOCTRINES } from '../src/game/strategySystem.js';
 import { Simulation } from '../src/game/simulation.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import {
@@ -4082,4 +4084,327 @@ test('WebMCP Phase 2: focus-fire, core intercept, retreat/repair, strike dodge, 
   assert.ok(surface.questions.utility?.criteria.diplomacy_ceasefire_1, 'multi-rival diplomacy includes rival 1');
   assert.ok(surface.questions.utility?.criteria.diplomacy_ceasefire_2, 'multi-rival diplomacy includes rival 2');
   assert.ok(surface.questions.utility?.criteria.diplomacy_ceasefire_3, 'multi-rival diplomacy includes rival 3');
+});
+
+test('WebMCP counter stats, save_for:<unit> plans, Alloy gating, and 4-cardinal wallgate cap', async () => {
+  const { buildDecisionOptions } = await import('../src/net/webmcp/decisionSurface.js');
+  const { findValidBuildingPlacements } = await import('../src/net/webmcp/placementHelpers.js');
+  const { TILE_SIZE } = await import('../src/engine/math.js');
+
+  const yardCx = 50;
+  const yardCz = 50;
+  const wallgateSim = {
+    map: { size: 128, width: 128, height: 128, geoVents: [] },
+    fog: { isExplored: () => true, isVisible: () => true },
+    buildings: [
+      {
+        id: 1,
+        type: 'yard',
+        team: 0,
+        tx: yardCx - 1,
+        tz: yardCz - 1,
+        w: 3,
+        h: 3,
+        x: yardCx * TILE_SIZE,
+        z: yardCz * TILE_SIZE,
+        hp: 2000,
+      },
+      // Existing walls on ring 11 + 1 existing wallgate on the north cardinal entrance
+      {
+        id: 2,
+        type: 'wall',
+        team: 0,
+        tx: yardCx + 5,
+        tz: yardCz - 11,
+        w: 1,
+        h: 1,
+        x: (yardCx + 5) * TILE_SIZE,
+        z: (yardCz - 11) * TILE_SIZE,
+        hp: 1200,
+      },
+      {
+        id: 3,
+        type: 'wallgate',
+        team: 0,
+        tx: yardCx,
+        tz: yardCz - 11,
+        w: 1,
+        h: 1,
+        x: yardCx * TILE_SIZE,
+        z: (yardCz - 11) * TILE_SIZE,
+        hp: 1050,
+      },
+    ],
+    canPlaceBuilding: (_t: number, _type: string, tx: number, tz: number) => tx > 5 && tz > 5 && tx < 120 && tz < 120,
+  } as unknown as WebMcpSimLike;
+
+  const gateHits = findValidBuildingPlacements(wallgateSim, 0, 'wallgate', { maxResults: 12 });
+  assert.ok(gateHits.length > 0, 'wallgate finds remaining cardinal entrances');
+  for (const g of gateHits) {
+    const isCardinal =
+      (Math.abs(g.tx - yardCx) <= 1 && Math.abs(g.tz - yardCz) === 11) ||
+      (Math.abs(g.tz - yardCz) <= 1 && Math.abs(g.tx - yardCx) === 11);
+    assert.equal(isCardinal, true, 'wallgate auto-placement stays strictly on cardinal entrances');
+    assert.ok(Math.hypot(g.tx - yardCx, g.tz - (yardCz - 11)) >= 5, 'does not stack second gate on north entrance');
+  }
+
+  const surface = buildDecisionOptions({
+    sim: null,
+    unitGroups: {},
+    activePlan: { focus: 'save_for:tank', setAtSec: 100, setAtTick: 500 },
+    snapshot: {
+      localTeam: 0,
+      match: { tick: 700, timeSec: 140, faction: 'ironbloom' },
+      economy: {
+        credits: 950,
+        alloy: 90,
+        powerProduced: 200,
+        powerConsumed: 100,
+        popUsed: 6,
+        popCap: 32,
+        marketPrice: 380,
+        storageCap: 3000,
+        alloyStorageCap: 800,
+        queueLengths: {},
+      },
+      mapSummary: { sizeWorld: 512, ownBase: { x: 200, z: 200 } },
+      ownBuildings: [
+        { id: 1, type: 'yard', x: 200, z: 200, hp: 2000, maxHp: 2000, constructing: false },
+        { id: 2, type: 'factory', x: 216, z: 200, hp: 1500, maxHp: 1500, constructing: false },
+      ],
+      ownUnits: [],
+      visibleEnemies: { units: [], buildings: [] },
+      objectives: {},
+    },
+    techOptions: {
+      buildings: [{ id: 'repairbay', cost: 2500, alloyCost: 500, prereqsMet: true, canQueue: false }],
+      units: [
+        { id: 'droid', cost: 180, alloyCost: 0, prereqsMet: true, canQueue: true },
+        { id: 'flamer', cost: 660, alloyCost: 140, prereqsMet: true, canQueue: false },
+        { id: 'tank', cost: 820, alloyCost: 180, prereqsMet: true, canQueue: false },
+        { id: 'empwalker', cost: 920, alloyCost: 240, prereqsMet: true, canQueue: false },
+      ],
+      research: [],
+    },
+  });
+
+  assert.equal((surface.state.activePlan as Record<string, unknown>).creditsProgress, '950/820');
+  assert.equal((surface.state.activePlan as Record<string, unknown>).alloyProgress, '90/180');
+  assert.equal((surface.state.activePlan as Record<string, unknown>).affordableNow, false);
+  assert.ok(
+    surface.questions.spend?.criteria.save.includes('Active plan "save_for:tank"'),
+    'spend.save echoes active unit plan'
+  );
+  assert.ok(
+    surface.questions.spend?.criteria.save.includes('+45% vs droids'),
+    'spend.save shows counter stats on unaffordable flamer'
+  );
+  assert.ok(surface.questions.spend?.criteria.train_droid.includes('145 HP'), 'train_droid shows factual combat stats');
+  assert.ok(surface.questions.plan?.criteria.plan_unit_flamer, 'questions.plan allows save_for:flamer');
+  assert.ok(surface.questions.plan?.criteria.plan_unit_empwalker, 'questions.plan allows save_for:empwalker');
+  assert.ok(
+    surface.questions.plan?.criteria.plan_repairbay?.includes('repair drones'),
+    'plan_repairbay includes building description so models know what repairbay does before affording it'
+  );
+  const unaff = surface.state.unlockedButUnaffordable as Array<{ id: string; desc?: string }>;
+  assert.ok(
+    unaff.find((b) => b.id === 'repairbay')?.desc?.includes('repair drones'),
+    'unlockedButUnaffordable includes building description'
+  );
+  assert.deepEqual((surface.state.economy as { alloyGatedUnits?: string[] }).alloyGatedUnits, [
+    'flamer',
+    'tank',
+    'empwalker',
+  ]);
+  assert.ok(
+    surface.questions.utility?.criteria.market_buy_alloy.includes('flamer, tank'),
+    'Black Market notes Alloy-gated unlocked units'
+  );
+  assert.ok(
+    Array.isArray(surface.state.unlockedUnits) && surface.state.unlockedUnits.length === 4,
+    'state.unlockedUnits lists all unlocked combat units with stats'
+  );
+
+  // Hazard-only Vitrix corrosion must NOT trigger combat underAttack/defend_base; MCV stays trainable at popCap=0
+  const hazardAndMcv = buildDecisionOptions({
+    sim: null,
+    unitGroups: {},
+    snapshot: {
+      localTeam: 0,
+      match: { tick: 900, timeSec: 180, faction: 'glassbone' },
+      economy: {
+        credits: 2700,
+        alloy: 700,
+        powerProduced: 100,
+        powerConsumed: 60,
+        popUsed: 2,
+        popCap: 0,
+        queueLengths: {},
+      },
+      mapSummary: { sizeWorld: 512, ownBase: { x: 200, z: 200 } },
+      ownBuildings: [{ id: 2, type: 'factory', x: 200, z: 200, hp: 1500, maxHp: 1500, constructing: false }],
+      ownUnits: [{ id: 80, type: 'droid', x: 225, z: 200, hp: 120, maxHp: 145 }],
+      visibleEnemies: { units: [], buildings: [] },
+      underAttack: {
+        active: true,
+        buildings: [],
+        units: [{ id: 80, type: 'droid', x: 225, z: 200, hp: 120, nearbyEnemyIds: [] }],
+      },
+      objectives: {},
+    },
+    techOptions: {
+      buildings: [],
+      units: [{ id: 'mcv', cost: 2600, alloyCost: 550, prereqsMet: true, canQueue: true }],
+      research: [],
+    },
+  });
+
+  assert.equal(
+    (hazardAndMcv.state.threats as Record<string, unknown>).underAttack,
+    false,
+    'corrosion is not combat underAttack'
+  );
+  assert.equal((hazardAndMcv.state.threats as Record<string, unknown>).environmentalHazardDamage, true);
+  assert.equal(
+    hazardAndMcv.questions.unassigned_units_order?.criteria.defend_base,
+    undefined,
+    'must not march army into own crystal corrosion'
+  );
+  assert.ok(hazardAndMcv.questions.unassigned_units_order?.criteria.evacuate_hazard, 'offers evacuate_hazard instead');
+  assert.ok(hazardAndMcv.questions.spend?.criteria.train_mcv, 'MCV remains trainable at popCap=0 to rebuild lost Yard');
+});
+
+test('all units, buildings, research, powers, yard tiers, landmarks, doctrines, and directives carry descriptions', () => {
+  const checkRegistry = (label: string, entries: Array<[string, { desc?: string }]>) => {
+    assert.ok(entries.length > 0, `${label} must be non-empty`);
+    for (const [id, entry] of entries) {
+      assert.ok(
+        typeof entry?.desc === 'string' && entry.desc.trim().length >= 12,
+        `${label}.${id} must have a descriptive desc string`
+      );
+    }
+  };
+  checkRegistry('UNITS', Object.entries(UNITS));
+  checkRegistry('BUILDINGS', Object.entries(BUILDINGS));
+  checkRegistry('RESEARCH', Object.entries(RESEARCH));
+  checkRegistry('POWERS', Object.entries(POWERS));
+  checkRegistry('YARD_TIERS', Object.entries(YARD_TIERS));
+  checkRegistry('TECH_LANDMARKS', Object.entries(TECH_LANDMARKS));
+  checkRegistry(
+    'RELIC_TIERS',
+    RELIC_TIERS.map((r) => [r.id, r])
+  );
+  checkRegistry('DOCTRINES', Object.entries(DOCTRINES));
+  checkRegistry('DIRECTIVES', Object.entries(DIRECTIVES));
+
+  const surface = buildDecisionOptions({
+    sim: null,
+    unitGroups: {},
+    snapshot: {
+      localTeam: 0,
+      match: { tick: 600, timeSec: 120, faction: 'ironbloom' },
+      economy: {
+        credits: 4000,
+        alloy: 2000,
+        powerProduced: 200,
+        powerConsumed: 80,
+        popUsed: 8,
+        popCap: 32,
+        queueLengths: {},
+      },
+      mapSummary: { sizeWorld: 512, ownBase: { x: 180, z: 180 } },
+      ownBuildings: [
+        { id: 1, type: 'yard', x: 180, z: 180, hp: 3000, maxHp: 3000, constructing: false },
+        { id: 2, type: 'tech', x: 196, z: 180, hp: 1400, maxHp: 1400, constructing: false },
+      ],
+      ownUnits: [{ id: 10, type: 'engineer', x: 185, z: 185, hp: 100, maxHp: 100 }],
+      visibleEnemies: { units: [{ id: 90, type: 'tank', team: 1, x: 300, z: 300 }], buildings: [] },
+      underAttack: { active: false },
+      objectives: {
+        techLandmarks: [{ id: 'lm1', type: 'nano_gantry', owner: -1, x: 250, z: 250 }],
+      },
+    },
+    techOptions: {
+      yardUpgrade: {
+        buildingId: 1,
+        currentTier: 1,
+        nextTier: 2,
+        nextTierName: YARD_TIERS[2].name,
+        desc: YARD_TIERS[2].desc,
+        cost: 800,
+        alloyCost: 250,
+        popCapAfter: 56,
+        upgrading: false,
+        canUpgrade: true,
+      },
+      buildings: [
+        { id: 'repairbay', cost: 700, alloyCost: 140, prereqsMet: true, canQueue: true },
+        { id: 'aegis_dome', cost: 1300, alloyCost: 280, prereqsMet: false, missingPrereqs: ['radar'], canQueue: false },
+      ],
+      units: [
+        { id: 'tank', cost: 750, alloyCost: 180, prereqsMet: true, canQueue: true },
+        { id: 'railgun', cost: 1600, alloyCost: 500, prereqsMet: false, missingPrereqs: ['tech'], canQueue: false },
+      ],
+      research: [{ id: 'upg_armor_hp', cost: 650, alloyCost: 100, prereqsMet: true, completed: false, canQueue: true }],
+      powers: [{ id: 'catalyst_strike', ready: true }],
+      doctrines: {
+        activeId: null,
+        options: [
+          {
+            id: 'ironbloom_bastion',
+            branch: 'defense',
+            name: DOCTRINES.ironbloom_bastion.name,
+            desc: DOCTRINES.ironbloom_bastion.desc,
+          },
+        ],
+      },
+      directives: {
+        activeId: null,
+        cooldownTimer: 0,
+        options: [
+          {
+            id: 'martial_overdrive',
+            name: DIRECTIVES.martial_overdrive.name,
+            desc: DIRECTIVES.martial_overdrive.desc,
+            unlocked: true,
+          },
+        ],
+      },
+    },
+  });
+
+  const techProg = surface.state.techProgression as {
+    lockedStructures?: Array<{ id: string; desc: string }>;
+    lockedUnits?: Array<{ id: string; desc: string }>;
+    upcomingResearch?: Array<{ id: string; desc: string }>;
+  };
+  assert.ok(
+    techProg.lockedStructures?.some((b) => b.id === 'aegis_dome' && b.desc.includes('hexagonal energy shield'))
+  );
+  assert.ok(techProg.lockedUnits?.some((u) => u.id === 'railgun' && u.desc.includes('maglev railgun')));
+  assert.ok(techProg.upcomingResearch?.some((r) => r.id === 'upg_armor_hp' && r.desc.includes('+20% maximum HP')));
+  assert.ok(
+    surface.questions.spend?.criteria.build_repairbay?.includes('repair vehicles, walls, and structures'),
+    'build_repairbay carries full untruncated description'
+  );
+  assert.ok(
+    surface.questions.spend?.criteria.upgrade_yard?.includes('+15% Yard HP'),
+    'upgrade_yard carries Yard tier description'
+  );
+  assert.ok(
+    surface.questions.strategy?.criteria.doc_ironbloom_bastion?.includes('+18% armor'),
+    'doctrine choice carries effect description'
+  );
+  assert.ok(
+    surface.questions.strategy?.criteria.dir_martial_overdrive?.includes('+20% unit speed'),
+    'directive choice carries effect description'
+  );
+  assert.ok(
+    surface.questions.utility?.criteria.power_catalyst_strike?.includes('420 AoE damage'),
+    'commander power choice carries effect description'
+  );
+  assert.ok(
+    surface.questions.engineer_order?.criteria.capture_landmark?.includes('Restores +2.5 HP/s'),
+    'capture_landmark carries Tech Landmark effect description'
+  );
 });
