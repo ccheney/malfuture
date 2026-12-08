@@ -168,12 +168,14 @@ export function countActiveMutators(
     (mode === 'siege_protocol' && siegeVariant === 'endless') ||
     mode === 'monolith_siege' ||
     mode === 'tactical_gauntlet';
+  const hideWonders = mode === 'monolith_siege' || mode === 'tactical_gauntlet';
 
   let count = 0;
   if (m.relics) count++;
   if (!hideRelicVictory && m.relics && m.relicVictory) count++;
   if (m.bridges) count++;
   if (!hideDiploAndSacred && m.sacredVictory) count++;
+  if (!hideWonders && m.wonders) count++;
   if (m.sceneRules) count++;
   if (!hideDiploAndSacred && m.diplomacy) count++;
   if (m.caches && m.caches !== 'off') count++;

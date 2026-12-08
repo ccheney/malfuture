@@ -324,6 +324,7 @@ export const placementMethods = {
   ): PlacementFailureReason | null {
     const def = BUILDINGS[type];
     if (!def) return 'BLOCKED_TERRAIN';
+    if (type === 'wonder' && !options.free && this.mutators?.wonders === false) return 'BLOCKED_TERRAIN';
     if (this.tacticalGauntlet?.active && !options.free) return 'ZERO_BASE_MODE';
     if (!Number.isInteger(tx) || !Number.isInteger(tz)) return 'BLOCKED_TERRAIN';
     if (!this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) {
@@ -494,6 +495,7 @@ export const placementMethods = {
     const ts = this.teams[team];
     const free = !!options.free;
     if (!free && !def.buildable) return null;
+    if (!free && type === 'wonder' && this.mutators?.wonders === false) return null;
     if (this.tacticalGauntlet?.active && !free) return null;
     if (!Number.isInteger(tx) || !Number.isInteger(tz)) return null;
     const fromReady = !free && ts.readyBuilding === type;

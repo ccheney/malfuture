@@ -230,6 +230,7 @@ export interface LobbyMutators {
   disasters: 'off' | 'rare' | 'standard' | 'chaos';
   bridges: boolean;
   sacredVictory: boolean;
+  wonders: boolean;
   sceneRules: boolean;
   diplomacy: boolean;
 }
@@ -667,6 +668,7 @@ function makeDefaultMutators(patch: Record<string, unknown> = {}): LobbyMutators
     disasters,
     bridges: src.bridges !== undefined ? Boolean(src.bridges) : true,
     sacredVictory: src.sacredVictory !== undefined ? Boolean(src.sacredVictory) : true,
+    wonders: src.wonders !== undefined ? Boolean(src.wonders) : true,
     sceneRules: src.sceneRules !== undefined ? Boolean(src.sceneRules) : true,
     diplomacy: src.diplomacy !== undefined ? Boolean(src.diplomacy) : true,
   };
@@ -2239,6 +2241,9 @@ export class NetSession {
       resolvedMutators.sacredVictory = false;
       if (gameMode === 'monolith_siege' || gameMode === 'tactical_gauntlet' || siegeConfig?.variant === 'endless') {
         resolvedMutators.relicVictory = false;
+      }
+      if (gameMode === 'monolith_siege' || gameMode === 'tactical_gauntlet') {
+        resolvedMutators.wonders = false;
       }
     }
 

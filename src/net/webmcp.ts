@@ -3949,9 +3949,13 @@ export class WebMcpBridge {
         const matchesOptionFilters = (entry: { affordable: boolean; canQueue: boolean }) =>
           (!affordableOnly || entry.affordable) && (!availableOnly || entry.canQueue);
 
+        const wondersEnabled = (sim.mutators as { wonders?: boolean } | undefined)?.wonders !== false;
         const buildings = wantBuildings
           ? BUILDING_ORDER.map((id) => BUILDINGS[id])
-              .filter((def) => def && def.buildable && (!filterId || def.id === filterId))
+              .filter(
+                (def) =>
+                  def && def.buildable && (def.id !== 'wonder' || wondersEnabled) && (!filterId || def.id === filterId)
+              )
               .map((def) => {
                 const evalInfo = evaluateBuildCosts(def, 'building');
                 const canQueue = evalInfo.prereqsMet && evalInfo.affordable;
@@ -4156,6 +4160,9 @@ export class WebMcpBridge {
         const curTier = Math.max(1, Math.min(4, Math.round(ownYard?.yardTier || 1)));
         const nextTierSpec = curTier < 4 ? YARD_TIERS[curTier + 1] : null;
         const yardUpgrading = Boolean(ownYard && (ownYard.upgradingTier || 0) > 0);
+        // `sim.upgradeYard` charges raw `YARD_TIERS` credit/alloy costs (not discounted by faction costMult).
+        const nextYardCost = nextTierSpec ? nextTierSpec.cost || 0 : 0;
+        const nextYardAlloyCost = nextTierSpec ? nextTierSpec.alloyCost || 0 : 0;
         const yardUpgrade = ownYard
           ? {
               buildingId: ownYard.id,
@@ -4163,8 +4170,8 @@ export class WebMcpBridge {
               nextTier: nextTierSpec ? curTier + 1 : null,
               nextTierName: nextTierSpec ? nextTierSpec.name : null,
               desc: nextTierSpec ? nextTierSpec.desc : YARD_TIERS[curTier]?.desc || '',
-              cost: nextTierSpec ? getCost(nextTierSpec.cost, 'building') : 0,
-              alloyCost: nextTierSpec ? getCost(nextTierSpec.alloyCost, 'building') : 0,
+              cost: nextYardCost,
+              alloyCost: nextYardAlloyCost,
               popCapAfter: nextTierSpec ? nextTierSpec.popCap : (YARD_TIERS[curTier]?.popCap ?? 120),
               hpBonusAfter: nextTierSpec ? nextTierSpec.hpBonus : (YARD_TIERS[curTier]?.hpBonus ?? 0),
               powerBonusAfter: nextTierSpec ? nextTierSpec.powerBonus : (YARD_TIERS[curTier]?.powerBonus ?? 0),
@@ -4172,8 +4179,8 @@ export class WebMcpBridge {
               canUpgrade: Boolean(
                 nextTierSpec &&
                 !yardUpgrading &&
-                (ts.credits ?? 0) >= getCost(nextTierSpec.cost, 'building') &&
-                (ts.alloy ?? 0) >= getCost(nextTierSpec.alloyCost, 'building')
+                (ts.credits ?? 0) >= nextYardCost &&
+                (ts.alloy ?? 0) >= nextYardAlloyCost
               ),
             }
           : null;

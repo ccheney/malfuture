@@ -59,7 +59,7 @@ export interface LobbyBriefContext {
   gauntletConfig?: Partial<GauntletConfig> | null;
   /** Players in the Gauntlet lobby: 1 for Solo, 2 for Co-op. */
   gauntletPlayers?: number | null;
-  mutators?: { relics?: boolean; relicVictory?: boolean; sacredVictory?: boolean } | null;
+  mutators?: { relics?: boolean; relicVictory?: boolean; sacredVictory?: boolean; wonders?: boolean } | null;
   /**
    * What the local commander's faction calls its superweapon (`getDefName`), so the line
    * names the building the build menu shows. Left out for Random, which reads "superweapon".
@@ -221,10 +221,14 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
           ]
         : [
             { text: `Clear wave ${target}`, detail: `Destroy every enemy of wave ${target} to win.` },
-            {
-              text: 'Stage 3 Wonder',
-              detail: 'In Holdout, a Wonder that reaches Stage 3 wins at once, with no countdown.',
-            },
+            ...(ctx.mutators?.wonders !== false
+              ? [
+                  {
+                    text: 'Stage 3 Wonder',
+                    detail: 'In Holdout, a Wonder that reaches Stage 3 wins at once, with no countdown.',
+                  },
+                ]
+              : []),
             ...mutatorWinRoutes(ctx, { relic: true, sacred: false }),
           ];
     const lose: BriefRoute[] =
@@ -329,7 +333,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
       kind: 'Superweapon Arms Race',
       tagline: 'Fast economy and tech. Race for a Wonder under Catalyst fire.',
       win: [
-        wonderRoute(cfg.wonderCountdownSec),
+        ...(ctx.mutators?.wonders !== false ? [wonderRoute(cfg.wonderCountdownSec)] : []),
         LAST_STANDING,
         ...mutatorWinRoutes(ctx, { relic: true, sacred: true }),
       ],
@@ -345,7 +349,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
       tagline: 'Resources never regrow, so pack up and chase fresh fields.',
       win: [
         LAST_STANDING,
-        wonderRoute(WONDER_ASCENDANCE_DURATION),
+        ...(ctx.mutators?.wonders !== false ? [wonderRoute(WONDER_ASCENDANCE_DURATION)] : []),
         ...mutatorWinRoutes(ctx, { relic: true, sacred: true }),
       ],
       lose: [
@@ -365,7 +369,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
     tagline: 'Build a base, mine Vitrix and Alloy, and break every rival commander.',
     win: [
       LAST_STANDING,
-      wonderRoute(WONDER_ASCENDANCE_DURATION),
+      ...(ctx.mutators?.wonders !== false ? [wonderRoute(WONDER_ASCENDANCE_DURATION)] : []),
       ...mutatorWinRoutes(ctx, { relic: true, sacred: true }),
     ],
     lose: [STANDARD_DEFEAT],

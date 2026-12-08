@@ -186,15 +186,16 @@ describe('Issue #282: Match setup frame, mode tabs, header and Rules column', ()
   });
 
   test('countActiveMutators and getSetupModeMeta reflect mode visibility rules accurately', () => {
-    assert.equal(countActiveMutators('skirmish', 'endless', EXPANSION_MUTATOR_DEFAULTS), 8);
-    assert.equal(countActiveMutators('siege_protocol', 'endless', EXPANSION_MUTATOR_DEFAULTS), 5);
-    assert.equal(countActiveMutators('siege_protocol', 'holdout_15', EXPANSION_MUTATOR_DEFAULTS), 6);
+    assert.equal(countActiveMutators('skirmish', 'endless', EXPANSION_MUTATOR_DEFAULTS), 9);
+    assert.equal(countActiveMutators('siege_protocol', 'endless', EXPANSION_MUTATOR_DEFAULTS), 6);
+    assert.equal(countActiveMutators('siege_protocol', 'holdout_15', EXPANSION_MUTATOR_DEFAULTS), 7);
     assert.equal(countActiveMutators('monolith_siege', 'endless', EXPANSION_MUTATOR_DEFAULTS), 5);
     assert.equal(countActiveMutators('tactical_gauntlet', 'endless', EXPANSION_MUTATOR_DEFAULTS), 5);
     assert.equal(
       countActiveMutators('skirmish', 'endless', {
         ...EXPANSION_MUTATOR_DEFAULTS,
         relics: false,
+        wonders: false,
         caches: 'off',
         disasters: 'off',
       }),
@@ -218,7 +219,7 @@ describe('Issue #282: Match setup frame, mode tabs, header and Rules column', ()
       assert.equal(dom.get('lobby-mode-kind').textContent, 'Base Conquest');
       assert.equal(dom.get('lobby-mode-brief-win').children.length, 4);
       assert.equal(dom.get('lobby-mode-brief-lose').children.length, 1);
-      assert.equal(dom.get('lobby-mutators-count').textContent, '8');
+      assert.equal(dom.get('lobby-mutators-count').textContent, '9');
 
       // Pick a 6P map and $3,000 credits in Skirmish
       dialogs.lobbyState.category = '6';
@@ -231,10 +232,10 @@ describe('Issue #282: Match setup frame, mode tabs, header and Rules column', ()
       assert.equal(dialogs.lobbyState.gameMode, 'siege_protocol');
       assert.equal(dom.get('btn-guided-skirmish').hidden, true);
       assert.equal(dom.get('tab-lobby-setup').textContent, 'SIEGE RULES');
-      assert.equal(dom.get('lobby-mutators-count').textContent, '5');
+      assert.equal(dom.get('lobby-mutators-count').textContent, '6');
       dom.get('siege-variant-group').querySelector('[data-siege-variant="holdout_15"]')?.click();
       assert.equal(dom.get('siege-variant-val').textContent, 'HOLDOUT · 15 WAVES');
-      assert.equal(dom.get('lobby-mutators-count').textContent, '6');
+      assert.equal(dom.get('lobby-mutators-count').textContent, '7');
       dialogs.lobbyState.mapId = 'spire_causeway';
 
       // 2. Switch to Monolith Siege: customize map & settings

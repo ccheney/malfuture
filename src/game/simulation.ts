@@ -1555,6 +1555,9 @@ export class Simulation {
       ) {
         this.mutators.relicVictory = false;
       }
+      if (this.gameMode === 'monolith_siege' || this.gameMode === 'tactical_gauntlet') {
+        this.mutators.wonders = false;
+      }
     }
     this.victoryReason = null;
     this.seed = resolveMapSeed(mapId, seed);

@@ -357,11 +357,26 @@ export function buildDecisionOptions(params: {
       };
     });
 
+  const simMutators = (sim?.mutators || (snapshot.mutators as Record<string, unknown> | undefined) || {}) as Record<
+    string,
+    unknown
+  >;
+  const wondersAllowed = simMutators.wonders !== false;
+  const relicsAllowed = simMutators.relics !== false && simMutators.relicVictory !== false;
+  const sacredAllowed = simMutators.sacredVictory !== false;
+  const activeWinModes: string[] = ['Destroy all enemy bases'];
+  if (relicsAllowed) activeWinModes.push('hold all Singularity Cores socketed at Yard/Tech Lab (300s countdown)');
+  if (sacredAllowed) activeWinModes.push('hold all Sacred Resonators (360s countdown)');
+  if (wondersAllowed) activeWinModes.push('advance a Wonder to Stage 3 (240s countdown)');
+  const victoryConditionsText =
+    activeWinModes.length === 1
+      ? 'Pure elimination match: destroy all enemy bases to win (Wonders, Relic Victory, and Sacred Resonator Victory are disabled).'
+      : `${activeWinModes.join(', ')}. Active timer-based victory countdowns are broadcast globally in state.victoryCountdowns with target coordinates — when any reaches 0s, that alliance wins immediately unless the objective is destroyed or neutralized.`;
+
   // Factual, neutral game-state context (no prescriptive strategy coaching)
   const state: Record<string, unknown> = {
     rules: {
-      victoryConditions:
-        'Destroy all enemy bases, hold all Singularity Cores socketed at Yard/Tech Lab (300s countdown), hold all Sacred Resonators (360s countdown), or advance a Wonder to Stage 3 (240s countdown). Active timer-based victory countdowns are broadcast globally in state.victoryCountdowns with target coordinates — when any reaches 0s, that alliance wins immediately unless the objective is destroyed or neutralized.',
+      victoryConditions: victoryConditionsText,
       unitCounters:
         'Enforcer droids (145 HP) are T1 light infantry countered hard by splash anti-droid vehicles: Thermite Crawler (470 HP, splash 2.0, +45% vs droids, +40% vs bldgs), Aegis Disruptor (580 HP, splash 3.2, +60% vs droids, +100% vs air, EMP stun), and Scrapper Tank (600 HP, splash 1.2). Rocket Troopers (+40% vs armor, +50% vs air), Hover-Skimmers (+25% vs armor), and Maglev Rail-Tanks (+35% vs armor) counter vehicles. Siege Striders (splash 3.0, +40% vs bldgs) and Apex Leviathans (2150 HP, splash 2.6, +15% ally aura) break fortified bases.',
       economy:
@@ -1314,7 +1329,7 @@ export function buildDecisionOptions(params: {
     }
   }
 
-  const wonder = ownWonderForCost;
+  const wonder = wondersAllowed ? ownWonderForCost : undefined;
   if (
     wonder &&
     Number(wonder.wonderStage ?? 1) < 3 &&
