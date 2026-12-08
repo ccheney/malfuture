@@ -5461,18 +5461,59 @@ export class WebMcpBridge {
             break;
           }
           case 'attackTarget': {
-            if (!Number.isInteger(input.targetId)) {
-              return { ok: false, error: 'Order "attackTarget" requires integer targetId' };
+            const rawTid = input.targetId;
+            const isStringTarget =
+              typeof rawTid === 'string' && /^(neutral:|bridge:|choke:|garrison:|maglev:train$)/.test(rawTid);
+            if (!Number.isInteger(rawTid) && !isStringTarget) {
+              return {
+                ok: false,
+                error:
+                  'Order "attackTarget" requires integer targetId or prefixed id ("neutral:<id>", "bridge:<id>", "choke:<id>", "garrison:<id>", "maglev:train")',
+              };
             }
-            const target =
-              (sim.units || []).find((u) => u && u.id === input.targetId && u.hp > 0) ||
-              (sim.buildings || []).find((b) => b && b.id === input.targetId && b.hp > 0);
+            const fallbackCoords = resolveWorldCoords();
+            let targetVisible = false;
+            if (isStringTarget) {
+              const strTarget =
+                typeof (sim as { findEntityById?: (id: string) => Record<string, unknown> | null }).findEntityById ===
+                'function'
+                  ? (sim as { findEntityById: (id: string) => Record<string, unknown> | null }).findEntityById(
+                      rawTid as string
+                    )
+                  : null;
+              targetVisible = Boolean(
+                strTarget &&
+                Number(strTarget.hp ?? 1) > 0 &&
+                (typeof strTarget.x !== 'number' ||
+                  typeof strTarget.z !== 'number' ||
+                  isEntityVisibleTo(
+                    sim,
+                    { x: Number(strTarget.x), z: Number(strTarget.z), team: -1 } as unknown as Parameters<
+                      typeof isEntityVisibleTo
+                    >[1],
+                    localTeam
+                  ))
+              );
+            } else {
+              const target =
+                (sim.units || []).find((u) => u && u.id === rawTid && u.hp > 0) ||
+                (sim.buildings || []).find((b) => b && b.id === rawTid && b.hp > 0);
+              targetVisible = Boolean(
+                target && (!isEnemy(sim, localTeam, target.team) || isEntityVisibleTo(sim, target, localTeam))
+              );
+            }
             // Unknown and fogged ids get the same answer, so ids reveal nothing through the fog.
-            if (!target || (isEnemy(sim, localTeam, target.team) && !isEntityVisibleTo(sim, target, localTeam))) {
-              return { ok: false, error: notVisibleError('Target entity', input.targetId) };
+            if (!targetVisible) {
+              if (fallbackCoords) {
+                moveTarget = fallbackCoords;
+                cmd = 'move';
+                payload = { unitIds: ownIds, x: fallbackCoords.x, z: fallbackCoords.z, attackMove: true };
+                break;
+              }
+              return { ok: false, error: notVisibleError('Target entity', rawTid) };
             }
             cmd = 'attackTarget';
-            payload = { unitIds: ownIds, targetId: input.targetId };
+            payload = { unitIds: ownIds, targetId: rawTid };
             break;
           }
           case 'harvest': {

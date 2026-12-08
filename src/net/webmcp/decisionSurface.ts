@@ -15,7 +15,7 @@
  */
 
 import { BUILDINGS, POWERS, RESEARCH, TECH_LANDMARKS, UNITS, YARD_TIERS } from '../../game/config.js';
-import { DIRECTIVES, DOCTRINES } from '../../game/strategySystem.js';
+import { DIRECTIVES, DOCTRINES, canUseDiplomacy, getWonderStageCost } from '../../game/strategySystem.js';
 import type { WebMcpSimLike, WebMcpToolDefinitionLike } from '../webmcp.js';
 import { findValidBuildingPlacements, inspectGeoVentReach } from './placementHelpers.js';
 import {
@@ -31,6 +31,7 @@ import {
   computeBaseCrystalReserve,
   computeExplorationSummary,
   formatActivePlan,
+  formatBuildingCombatProfile,
   formatUnitCombatProfile,
   pickBestPowerClusterTarget,
   resolveSectorForPos,
@@ -517,6 +518,27 @@ export function buildDecisionOptions(params: {
     unaffordableTargets.push(`${id} (${u.cost} cr${al}${stats ? `; ${stats}` : ''})`);
     if (unaffordableTargets.length >= 9) break;
   }
+  const allResearch = (Array.isArray(techOptions.research) ? techOptions.research : []) as Array<
+    Record<string, unknown>
+  >;
+  for (const r of allResearch) {
+    if (!r.prereqsMet || r.completed || r.canQueue) continue;
+    const id = String(r.id);
+    const al = Number(r.alloyCost) > 0 ? `, ${r.alloyCost} al` : '';
+    unaffordableTargets.push(`${id} (${r.cost} cr${al})`);
+    if (unaffordableTargets.length >= 11) break;
+  }
+  const ownWonderForCost = ownBuildings.find((b) => b.type === 'wonder' && !b.constructing);
+  const wonderStageCost = getWonderStageCost(sim, localTeam);
+  if (
+    ownWonderForCost &&
+    Number(ownWonderForCost.wonderStage ?? 1) < 3 &&
+    (credits < wonderStageCost.vtx || alloy < wonderStageCost.alloy)
+  ) {
+    unaffordableTargets.push(
+      `wonder_stage_${Number(ownWonderForCost.wonderStage ?? 1) + 1} (${wonderStageCost.vtx} cr, ${wonderStageCost.alloy} al)`
+    );
+  }
 
   const currentFocus = String(activePlan?.focus || 'none');
   const planTarget = currentFocus.startsWith('save_for:') ? currentFocus.slice('save_for:'.length) : '';
@@ -603,7 +625,9 @@ export function buildDecisionOptions(params: {
       expansionCrystalReserve &&
       (!homeCrystalReserve ||
         expansionCrystalReserve.nearbyCrystalRemaining > homeCrystalReserve.nearbyCrystalRemaining);
-    spendCriteria[`build_${id}`] = `Build ${def?.name || id} (${costStr}, ${countStr}): ${desc}`;
+    const bStats = formatBuildingCombatProfile(id);
+    const bStatsStr = bStats ? `, ${bStats}` : '';
+    spendCriteria[`build_${id}`] = `Build ${def?.name || id} (${costStr}, ${countStr}${bStatsStr}): ${desc}`;
     spendActions[`build_${id}`] = {
       tool: 'place_building',
       args: {
@@ -899,7 +923,7 @@ export function buildDecisionOptions(params: {
         crit.target_enemy_harvester = `Attack visible enemy ${enemyEco.type} #${enemyEco.id} at (${round1(Number(enemyEco.x))}, ${round1(Number(enemyEco.z))}).`;
         act.target_enemy_harvester = {
           tool: 'issue_unit_order',
-          args: { unitIds: selector, order: 'attackTarget', targetId: enemyEco.id },
+          args: { unitIds: selector, order: 'attackTarget', targetId: enemyEco.id, x: enemyEco.x, z: enemyEco.z },
         };
       }
     }
@@ -911,7 +935,13 @@ export function buildDecisionOptions(params: {
         enemyUnits.some((u) => Number(u.id) === Number(enemyCarriedCore.carrierId))
           ? {
               tool: 'issue_unit_order',
-              args: { unitIds: selector, order: 'attackTarget', targetId: enemyCarriedCore.carrierId },
+              args: {
+                unitIds: selector,
+                order: 'attackTarget',
+                targetId: enemyCarriedCore.carrierId,
+                x: enemyCarriedCore.x,
+                z: enemyCarriedCore.z,
+              },
             }
           : {
               tool: 'issue_unit_order',
@@ -945,7 +975,7 @@ export function buildDecisionOptions(params: {
             `Focus-fire visible enemy ${hvType} #${hv.id} at (${round1(Number(hv.x))}, ${round1(Number(hv.z))}).`;
           act[`focus_enemy_${hvType}`] = {
             tool: 'issue_unit_order',
-            args: { unitIds: selector, order: 'attackTarget', targetId: hv.id },
+            args: { unitIds: selector, order: 'attackTarget', targetId: hv.id, x: hv.x, z: hv.z },
           };
           break;
         }
@@ -991,7 +1021,7 @@ export function buildDecisionOptions(params: {
       crit.attack_vault = `Attack visible Data Vault #${v.id} at (${round1(Number(v.x))}, ${round1(Number(v.z))}).`;
       act.attack_vault = {
         tool: 'issue_unit_order',
-        args: { unitIds: selector, order: 'attackTarget', targetId: `neutral:${String(v.id)}` },
+        args: { unitIds: selector, order: 'attackTarget', targetId: `neutral:${String(v.id)}`, x: v.x, z: v.z },
       };
     }
 
@@ -1027,7 +1057,7 @@ export function buildDecisionOptions(params: {
       crit.attack_bridge = `Attack intact bridge #${br.id} at (${round1(Number(br.x))}, ${round1(Number(br.z))}) to destroy the crossing.`;
       act.attack_bridge = {
         tool: 'issue_unit_order',
-        args: { unitIds: selector, order: 'attackTarget', targetId: String(br.targetId) },
+        args: { unitIds: selector, order: 'attackTarget', targetId: String(br.targetId), x: br.x, z: br.z },
       };
     }
 
@@ -1036,7 +1066,7 @@ export function buildDecisionOptions(params: {
       crit.attack_choke = `Attack intact chokepoint #${ch.id} at (${round1(Number(ch.x))}, ${round1(Number(ch.z))}) to collapse it.`;
       act.attack_choke = {
         tool: 'issue_unit_order',
-        args: { unitIds: selector, order: 'attackTarget', targetId: String(ch.targetId) },
+        args: { unitIds: selector, order: 'attackTarget', targetId: String(ch.targetId), x: ch.x, z: ch.z },
       };
     }
 
@@ -1260,10 +1290,15 @@ export function buildDecisionOptions(params: {
     }
   }
 
-  const wonder = ownBuildings.find((b) => b.type === 'wonder' && !b.constructing);
-  if (wonder && Number(wonder.wonderStage ?? 1) < 3) {
+  const wonder = ownWonderForCost;
+  if (
+    wonder &&
+    Number(wonder.wonderStage ?? 1) < 3 &&
+    credits >= wonderStageCost.vtx &&
+    alloy >= wonderStageCost.alloy
+  ) {
     const nextStage = Number(wonder.wonderStage ?? 1) + 1;
-    stratCriteria.advance_wonder = `Advance Wonder #${wonder.id} to Stage ${nextStage}/3: ${BUILDINGS.wonder?.desc || 'Completing Stage 3 radiates faction-wide buffs and starts Wonder Victory.'}`;
+    stratCriteria.advance_wonder = `Advance Wonder #${wonder.id} to Stage ${nextStage}/3 (${wonderStageCost.vtx} cr, ${wonderStageCost.alloy} al): ${BUILDINGS.wonder?.desc || 'Completing Stage 3 radiates faction-wide buffs and starts Wonder Victory.'}`;
     stratActions.advance_wonder = { tool: 'advance_wonder', args: { buildingId: wonder.id } };
   }
 
@@ -1519,7 +1554,17 @@ export function buildDecisionOptions(params: {
     }
   }
 
-  // Multiplayer Bounties & Full 6P Diplomacy (strictly neutral, only when rivals exist)
+  // Multiplayer Bounties & Full 6P Diplomacy (strictly gated on sim legality + 30s cooldown)
+  const canDiploWith = (targetTeam: number): boolean => {
+    if (!sim) return true;
+    return canUseDiplomacy(sim as unknown as Parameters<typeof canUseDiplomacy>[0], localTeam, targetTeam);
+  };
+  const isDiploOnCooldown = (targetTeam: number): boolean => {
+    const diploMap = (sim?.strategy as { diplomacy?: Record<string, { cooldown?: number }> } | null)?.diplomacy;
+    if (!diploMap) return false;
+    const key = localTeam < targetTeam ? `${localTeam}:${targetTeam}` : `${targetTeam}:${localTeam}`;
+    return Number(diploMap[key]?.cooldown ?? 0) > 0;
+  };
   const leaderRival =
     standings?.rivals
       ?.slice()
@@ -1528,7 +1573,12 @@ export function buildDecisionOptions(params: {
     leaderRival?.team ??
     (typeof enemyBuildings[0]?.team === 'number' ? Number(enemyBuildings[0].team) : null) ??
     (typeof enemyUnits[0]?.team === 'number' ? Number(enemyUnits[0].team) : null);
-  if (typeof bountyTargetTeam === 'number' && bountyTargetTeam !== localTeam && credits >= 300) {
+  if (
+    typeof bountyTargetTeam === 'number' &&
+    bountyTargetTeam !== localTeam &&
+    credits >= 300 &&
+    canDiploWith(bountyTargetTeam)
+  ) {
     const existingBounty = bounties.find((b) => b.targetTeam === bountyTargetTeam)?.amount ?? 0;
     const bName = leaderRival && leaderRival.team === bountyTargetTeam ? leaderRival.name : `Team ${bountyTargetTeam}`;
     utilCriteria.post_bounty = `Post a 300 cr bounty on ${bName} (Team ${bountyTargetTeam}${existingBounty > 0 ? `, current pool ${existingBounty} cr` : ''}).`;
@@ -1536,7 +1586,7 @@ export function buildDecisionOptions(params: {
   }
   if (standings && standings.playersAlive >= 3 && standings.rivals.length > 0) {
     const dipCandidates = standings.rivals
-      .slice()
+      .filter((r) => canDiploWith(r.team) && !isDiploOnCooldown(r.team))
       .sort(
         (a, b) =>
           (b.diplomacy === 'war' ? 1 : 0) - (a.diplomacy === 'war' ? 1 : 0) ||
