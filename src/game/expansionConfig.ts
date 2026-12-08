@@ -41,6 +41,7 @@ export const MUTATOR_DEFAULTS = {
   disasters: 'standard',
   bridges: true,
   sacredVictory: true,
+  wonders: true,
   sceneRules: true,
   diplomacy: true,
 };
@@ -123,6 +124,19 @@ export const MUTATOR_OPTIONS = [
     type: 'boolean',
     default: MUTATOR_DEFAULTS.sacredVictory,
     desc: 'Holding all 3 central Sacred Resonators starts a 360s King-of-the-Hill victory countdown.',
+    choices: [
+      { id: 'on', value: true, label: 'Enabled' },
+      { id: 'off', value: false, label: 'Off' },
+    ],
+  },
+  {
+    id: 'wonders',
+    key: 'wonders',
+    label: 'Wonders',
+    shortLabel: 'Wonders',
+    type: 'boolean',
+    default: MUTATOR_DEFAULTS.wonders,
+    desc: 'Allow building 3-stage Wonders and triggering the 240s Wonder Ascendance victory countdown.',
     choices: [
       { id: 'on', value: true, label: 'Enabled' },
       { id: 'off', value: false, label: 'Off' },

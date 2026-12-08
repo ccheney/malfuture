@@ -71,6 +71,7 @@ export function buildGameRulesBrief(sim?: WebMcpSimLike | null, localTeam = 0, o
   const relicsEnabled = mutators.relics !== false;
   const relicVictoryEnabled = mutators.relicVictory !== false;
   const sacredVictoryEnabled = mutators.sacredVictory !== false;
+  const wondersEnabled = mutators.wonders !== false;
   const yardPopCaps = Object.entries(YARD_TIERS).map(([tierKey, t]) => ({
     tier: Number(tierKey),
     popCap: t.popCap,
@@ -164,8 +165,10 @@ export function buildGameRulesBrief(sim?: WebMcpSimLike | null, localTeam = 0, o
           'Place launchpad -> call launchpad_action({ action: "build_rocket" }) once to build the reusable Starship stack -> call launchpad_action({ action: "build_sat" }) to load 5 Starshield satellites -> call launchpad_action({ action: "launch" }) to launch and sweep FoW across 2 orbital passes (inspect building.rocketStage and snapshot.orbital).',
       },
       wondersAndSuperweapons: {
-        wonder:
-          'Build a Wonder (wonder) in the late game and call advance_wonder through Stage 1 -> 2 -> 3 to trigger a globally broadcast Wonder Victory countdown (240s standard, 150s Doomsday). Rivals receive the Wonder coordinates and must destroy it before 0s.',
+        wondersEnabled,
+        wonder: wondersEnabled
+          ? 'Build a Wonder (wonder) in the late game and call advance_wonder through Stage 1 -> 2 -> 3 to trigger a globally broadcast Wonder Victory countdown (240s standard, 150s Doomsday). Rivals receive the Wonder coordinates and must destroy it before 0s.'
+          : 'Wonders are disabled in this match (cannot be constructed).',
         superweapon:
           'Build a Superweapon Silo (superweapon) and fire catalyst_strike, emp_shockwave, or recon_sweep with trigger_superweapon.',
         mcvAndExpansion:

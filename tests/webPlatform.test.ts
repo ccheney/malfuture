@@ -4601,3 +4601,52 @@ test('decisionSurface gates Drop-Bunker to Ironbloom, checks multi-pop popCost, 
     'powered-on Radar reports recon_sweep as ready'
   );
 });
+
+test('mutators.wonders=false disables building Wonders completely, and yardUpgrade uses raw YARD_TIERS costs for discounted factions', async () => {
+  const sim = new Simulation({
+    mapId: 'quadrant_megaplex',
+    seed: 6262,
+    enableAI: false,
+    factions: ['chitin', 'ironbloom'],
+    mutators: { wonders: false, relics: false, relicVictory: false, sacredVictory: false, diplomacy: false },
+  });
+  const ts = sim.teams[0];
+  ts.credits = 2900; // Below raw YARD_TIERS[4] (3200 cr) but above Chitin's 0.88x discounted cost
+  ts.alloy = 2000;
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard')!;
+  yard.yardTier = 3;
+
+  const bridge = new WebMcpBridge({ getSim: () => sim as unknown as WebMcpSimLike, getLocalTeam: () => 0 });
+  const techOpts = (await bridge.invokeTool('get_tech_and_build_options', {})) as {
+    buildings: Array<{ id: string }>;
+    yardUpgrade: { cost: number; alloyCost: number; canUpgrade: boolean };
+  };
+  assert.equal(
+    techOpts.buildings.some((b) => b.id === 'wonder'),
+    false,
+    'wonder must be omitted from build options when mutators.wonders is false'
+  );
+  assert.equal(techOpts.yardUpgrade.cost, YARD_TIERS[4].cost, 'yardUpgrade reports raw YARD_TIERS credit cost');
+  assert.equal(
+    techOpts.yardUpgrade.canUpgrade,
+    false,
+    'Chitin with 2900 cr cannot upgrade to Tier 4 (3200 cr raw) and must not get canUpgrade=true'
+  );
+
+  // Direct placement of Wonder is rejected by sim when mutators.wonders === false
+  ts.credits = 20000;
+  ts.alloy = 10000;
+  assert.equal(
+    sim.placeBuilding(0, 'wonder', yard.tx + 4, yard.tz + 4),
+    null,
+    'placeBuilding refuses wonder when mutators.wonders is false'
+  );
+
+  const dec = (await bridge.invokeTool('get_decision_options', {})) as {
+    state: { rules: { victoryConditions: string } };
+  };
+  assert.ok(
+    dec.state.rules.victoryConditions.includes('Pure elimination'),
+    'victoryConditions reflects pure elimination when wonders/relics/sacred are disabled'
+  );
+});

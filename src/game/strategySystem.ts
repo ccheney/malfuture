@@ -2070,6 +2070,7 @@ export class StrategySystem {
     team: number,
     buildingId: number | StrategyBuildingLike
   ): false | { ok: true; buildingId: number; stage: number; ascendanceActive: boolean } {
+    if (this.sim?.mutators?.wonders === false) return false;
     const b = this._resolveBuilding(buildingId);
     if (!b || b.type !== 'wonder' || b.hp <= 0 || b.team !== team) return false;
     if ((b.buildProgress ?? 1.0) < 1.0) return false;
@@ -2162,6 +2163,7 @@ export class StrategySystem {
     wonderShort = 'WONDER'
   ): void {
     if (
+      this.sim?.mutators?.wonders === false ||
       (this.sim?.gameMode === 'siege_protocol' && this.sim?.siegeConfig?.variant === 'endless') ||
       this.sim?.gameMode === 'monolith_siege'
     ) {

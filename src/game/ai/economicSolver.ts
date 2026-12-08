@@ -1476,7 +1476,7 @@ export class AIEconomicSolver {
       } else if (hasTechComplete && aegisCount < 1) {
         desired = 'aegis_dome';
         reason = 'doomsday_primary_aegis';
-      } else if (hasTechComplete && wantWonderFirst && !hasWonder) {
+      } else if (hasTechComplete && wantWonderFirst && !hasWonder && this.sim.mutators?.wonders !== false) {
         desired = 'wonder';
         reason = 'doomsday_wonder';
       } else if (hasTechComplete && superweaponCount < 1 && canBuildMoreSuperweapon) {
@@ -1491,6 +1491,7 @@ export class AIEconomicSolver {
       } else if (
         hasTechComplete &&
         !hasWonder &&
+        this.sim.mutators?.wonders !== false &&
         (superweaponCount >= 1 || brainState?.topGoal === 'advanceWonder' || time > 180)
       ) {
         desired = 'wonder';
@@ -1676,6 +1677,7 @@ export class AIEconomicSolver {
       this.allowTech &&
       hasTech &&
       !hasWonder &&
+      this.sim.mutators?.wonders !== false &&
       !easy &&
       (brainState?.topGoal === 'advanceWonder' || (personality === 'turtle' && time > 400))
     ) {

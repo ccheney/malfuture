@@ -37,6 +37,7 @@ export interface ExpansionMutators {
   disasters: DisasterMutatorMode;
   bridges: boolean;
   sacredVictory: boolean;
+  wonders: boolean;
   sceneRules: boolean;
   diplomacy: boolean;
 }
@@ -248,6 +249,7 @@ export const EXPANSION_MUTATOR_DEFAULTS: Readonly<ExpansionMutators> = Object.fr
   disasters: 'standard',
   bridges: true,
   sacredVictory: true,
+  wonders: true,
   sceneRules: true,
   diplomacy: true,
 });
@@ -283,6 +285,7 @@ function normalizeMutators(raw: Record<string, unknown> = {}): ExpansionMutators
     bridges: src.bridges !== undefined ? Boolean(src.bridges) : EXPANSION_MUTATOR_DEFAULTS.bridges,
     sacredVictory:
       src.sacredVictory !== undefined ? Boolean(src.sacredVictory) : EXPANSION_MUTATOR_DEFAULTS.sacredVictory,
+    wonders: src.wonders !== undefined ? Boolean(src.wonders) : EXPANSION_MUTATOR_DEFAULTS.wonders,
     sceneRules: src.sceneRules !== undefined ? Boolean(src.sceneRules) : EXPANSION_MUTATOR_DEFAULTS.sceneRules,
     diplomacy: src.diplomacy !== undefined ? Boolean(src.diplomacy) : EXPANSION_MUTATOR_DEFAULTS.diplomacy,
   };
@@ -1112,6 +1115,16 @@ export class ExpansionHud extends CachedDomController {
                 <span class="mutator-sub">3-spire King-of-the-Hill control victory</span>
               </div>
               <input type="checkbox" id="mut-sacred" class="mutator-switch" data-mutator="sacredVictory"${m.sacredVictory ? ' checked' : ''}>
+            </div>
+          </div>
+
+          <div class="mutator-item">
+            <div class="mutator-toggle-row">
+              <div class="mutator-label-wrap">
+                <label class="mutator-label" for="mut-wonders">Wonders</label>
+                <span class="mutator-sub">3-stage Wonders &amp; 240s Ascendance victory</span>
+              </div>
+              <input type="checkbox" id="mut-wonders" class="mutator-switch" data-mutator="wonders"${m.wonders ? ' checked' : ''}>
             </div>
           </div>
 

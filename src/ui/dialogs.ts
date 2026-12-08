@@ -5481,9 +5481,11 @@ export class DialogsController {
     };
     const hideDiploAndSacred = isSiege || isMonolith || isGauntlet;
     const hideRelic = (isSiege && cfg.variant === 'endless') || isMonolith || isGauntlet;
+    const hideWonders = isMonolith || isGauntlet;
     toggleItem('[data-mutator="diplomacy"]', hideDiploAndSacred);
     toggleItem('[data-mutator="sacredVictory"]', hideDiploAndSacred);
     toggleItem('[data-mutator="relicVictory"]', hideRelic);
+    toggleItem('[data-mutator="wonders"]', hideWonders);
     this.frontSetup?.syncMutatorBadge(this._getLobbyGameMode(), cfg.variant, this.lobbyState.mutators);
   }
 
@@ -7385,12 +7387,14 @@ export class DialogsController {
     const baseMutators = { ...EXPANSION_MUTATOR_DEFAULTS, ...(this.lobbyState.mutators || {}) };
     const disableDiploSacred = isSiege || isMonolith || isGauntlet;
     const disableRelic = (isSiege && siegeCfg?.variant === 'endless') || isMonolith || isGauntlet;
+    const disableWonders = isMonolith || isGauntlet;
     const mutators =
-      disableDiploSacred || disableRelic
+      disableDiploSacred || disableRelic || disableWonders
         ? {
             ...baseMutators,
             ...(disableDiploSacred ? { diplomacy: false, sacredVictory: false } : {}),
             ...(disableRelic ? { relicVictory: false } : {}),
+            ...(disableWonders ? { wonders: false } : {}),
           }
         : baseMutators;
 
@@ -7522,6 +7526,9 @@ export class DialogsController {
           this.lobbyState.mutators?.sacredVictory ?? EXPANSION_MUTATOR_DEFAULTS.sacredVictory;
         if ((isSiege && this.lobbyState.siegeConfig?.variant === 'endless') || isMonolith || isGauntlet) {
           nextMutators.relicVictory = this.lobbyState.mutators?.relicVictory ?? EXPANSION_MUTATOR_DEFAULTS.relicVictory;
+        }
+        if (isMonolith || isGauntlet) {
+          nextMutators.wonders = this.lobbyState.mutators?.wonders ?? EXPANSION_MUTATOR_DEFAULTS.wonders;
         }
       }
       this.lobbyState.mutators = nextMutators;

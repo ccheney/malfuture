@@ -1529,6 +1529,7 @@ export interface MatchMutators {
   disasters: 'off' | 'rare' | 'standard' | 'chaos' | string | boolean;
   bridges: boolean;
   sacredVictory: boolean;
+  wonders?: boolean;
   sceneRules: boolean;
   /** Stance changes and bounties between human players (3+ teams, 2+ humans). Never involves AI teams. */
   diplomacy: boolean;

@@ -4238,7 +4238,9 @@ export class HUDController {
 
     const items: Array<{ kind: 'building' | 'unit' | 'research'; def: HudEntityDef }> = [];
     if (tab === 'structures') {
+      const wondersDisabled = this._lastSim?.mutators?.wonders === false;
       for (const id of BUILDING_ORDER) {
+        if (id === 'wonder' && wondersDisabled) continue;
         const def = BUILDINGS[id] as unknown as HudEntityDef | undefined;
         if (def && def.buildable !== false) items.push({ kind: 'building', def });
       }
@@ -6344,6 +6346,15 @@ export class HUDController {
     const popCap = popUsage ? (popUsage.cap ?? 120) : 120;
     // With no yard the cap is 0, but the one MCV that rebuilds it stays trainable (sim rule).
     const mcvPopExempt = Boolean(sim.isMcvPopCapExempt?.(playerTeam, 'mcv'));
+
+    if (
+      this.activeTab === 'structures' &&
+      this.productionGrid &&
+      this._cards.has('building:wonder') !== (sim.mutators?.wonders !== false)
+    ) {
+      this._builtTab = null;
+      this._rebuildTabGrid(this.activeTab);
+    }
 
     if (this._compactLockedCats && this.productionGrid) {
       let lockSig = `${this.activeTab}:`;
