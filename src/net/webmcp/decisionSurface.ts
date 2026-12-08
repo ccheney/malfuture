@@ -141,6 +141,29 @@ export function buildDecisionOptions(params: {
   const orbital = snapshot.orbital || null;
   const composition = snapshot.composition || null;
 
+  const localDefeated = Boolean(
+    (sim?.teams?.[localTeam] as { defeated?: boolean } | undefined)?.defeated ||
+    (snapshot.match as { defeated?: boolean } | undefined)?.defeated
+  );
+  if (localDefeated) {
+    return {
+      ok: true,
+      localTeam,
+      tick: Number(match.tick || 0),
+      timeSec: Math.round(Number(match.timeSec) || 0),
+      questionCount: 0,
+      state: {
+        timeSec: Math.round(Number(match.timeSec) || 0),
+        faction: match.faction || techOptions.faction || 'unknown',
+        defeated: true,
+        economy: { credits: Number(econ.credits ?? 0), alloy: Number(econ.alloy ?? 0), popUsed: 0, popCap: 0 },
+        ownBase: { buildings: {}, units: {} },
+      },
+      questions: {},
+      actions: {},
+    };
+  }
+
   const worldSize = Number(mapSummary.sizeWorld) || 512;
   const completedYards = ownBuildings.filter((b) => b.type === 'yard' && !b.constructing);
   const hasYard = ownBuildings.some((b) => b.type === 'yard');
@@ -577,9 +600,10 @@ export function buildDecisionOptions(params: {
       const u = allUnits[i];
       if (!u.canQueue) continue;
       const id = String(u.id);
-      // MCV is pop-cap exempt in the sim when your Construction Yard has been lost (`isMcvPopCapExempt`).
-      if (popUsed >= popCap && id !== 'mcv') continue;
       const def = UNITS[id];
+      const unitPop = Number(u.popCost ?? def?.popCost ?? 1);
+      // MCV is pop-cap exempt in the sim when your Construction Yard has been lost (`isMcvPopCapExempt`).
+      if (id !== 'mcv' && popUsed + unitPop > popCap) continue;
       const costStr = Number(u.alloyCost) > 0 ? `${u.cost} cr, ${u.alloyCost} al` : `${u.cost} cr`;
       const statsStr = formatUnitCombatProfile(id);
       const desc = String(u.desc || def?.desc || def?.name || id);
@@ -1458,8 +1482,8 @@ export function buildDecisionOptions(params: {
     const cb = constructingBuildings[0];
     utilCriteria.cancel_construction = `Cancel in-progress ${cb.type} #${cb.id} construction to refund remaining credits/alloy.`;
     utilActions.cancel_construction = {
-      tool: 'cancel_production',
-      args: { kind: 'construction', buildingId: cb.id },
+      tool: 'sell_building',
+      args: { buildingId: cb.id },
     };
   }
 

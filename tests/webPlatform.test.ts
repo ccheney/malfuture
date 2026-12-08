@@ -4491,3 +4491,113 @@ test('decisionSurface gates advance_wonder on cost, exposes defense combat profi
     assert.equal(vaultRes.ok, true, 'visible neutral vault accepts prefixed string targetId');
   }
 });
+
+test('decisionSurface gates Drop-Bunker to Ironbloom, checks multi-pop popCost, uses sell_building for cancel_construction, gates powered-off powers, and halts defeated teams', async () => {
+  // 1. Non-Ironbloom faction with 2 cores must NOT receive calldown_drop_bunker
+  const aureliaSim = {
+    time: 300,
+    gameOver: false,
+    teams: [{ id: 0, faction: 'aurelia', defeated: false }],
+    relics: { getTeamBonuses: () => ({ coreCount: 2, apex: true, dropBunkerCooldown: 0 }) },
+  } as unknown as WebMcpSimLike;
+  const aureliaSurface = buildDecisionOptions({
+    sim: aureliaSim,
+    unitGroups: {},
+    snapshot: {
+      localTeam: 0,
+      match: { tick: 1000, timeSec: 300, faction: 'aurelia' },
+      economy: { credits: 2000, alloy: 1000, powerProduced: 200, powerConsumed: 100, popUsed: 55, popCap: 56 },
+      mapSummary: { sizeWorld: 512, ownBase: { x: 200, z: 200 } },
+      ownBuildings: [
+        { id: 1, type: 'yard', x: 200, z: 200, hp: 3000, maxHp: 3000, constructing: false },
+        { id: 9, type: 'radar', x: 210, z: 200, hp: 300, maxHp: 800, constructing: true },
+      ],
+      ownUnits: [],
+      visibleEnemies: { units: [], buildings: [] },
+      underAttack: { active: false },
+      objectives: {},
+    },
+    techOptions: {
+      buildings: [],
+      units: [
+        { id: 'droid', cost: 120, alloyCost: 0, prereqsMet: true, canQueue: true },
+        { id: 'flamer', cost: 600, alloyCost: 140, prereqsMet: true, canQueue: true },
+        { id: 'siege', cost: 1350, alloyCost: 380, prereqsMet: true, canQueue: true },
+      ],
+      research: [],
+    },
+  });
+  assert.equal(
+    aureliaSurface.questions.utility?.criteria.calldown_drop_bunker,
+    undefined,
+    'non-Ironbloom faction with 2 cores must not be offered Drop-Bunker'
+  );
+  assert.ok(aureliaSurface.questions.spend?.criteria.train_droid, '1-pop droid still fits at 55/56 pop');
+  assert.equal(
+    aureliaSurface.questions.spend?.criteria.train_flamer,
+    undefined,
+    '2-pop flamer must be excluded at 55/56 pop'
+  );
+  assert.equal(
+    aureliaSurface.questions.spend?.criteria.train_siege,
+    undefined,
+    '4-pop siege must be excluded at 55/56 pop'
+  );
+  assert.equal(
+    aureliaSurface.actions.utility?.cancel_construction?.tool,
+    'sell_building',
+    'cancel_construction invokes sell_building on in-progress structure'
+  );
+
+  // 2. Defeated team returns empty questions and state.defeated = true
+  const defeatedSim = {
+    time: 400,
+    gameOver: false,
+    teams: [{ id: 0, faction: 'glassbone', defeated: true }],
+  } as unknown as WebMcpSimLike;
+  const defeatedSurface = buildDecisionOptions({
+    sim: defeatedSim,
+    unitGroups: {},
+    snapshot: {
+      localTeam: 0,
+      match: { tick: 2000, timeSec: 400, faction: 'glassbone' },
+      economy: { credits: 900, alloy: 500, popUsed: 0, popCap: 0 },
+      ownBuildings: [{ id: 99, type: 'wall', x: 100, z: 100, hp: 500, maxHp: 500, constructing: false }],
+      ownUnits: [],
+    },
+    techOptions: { buildings: [], units: [], research: [] },
+  });
+  assert.equal((defeatedSurface.state as { defeated?: boolean }).defeated, true);
+  assert.equal(defeatedSurface.questionCount, 0, 'defeated team receives zero decision questions');
+
+  // 3. Powered-off Radar suppresses recon_sweep.ready in get_tech_and_build_options
+  const sim = new Simulation({ mapId: 'quadrant_megaplex', seed: 5151, enableAI: false });
+  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard')!;
+  const radar = {
+    ...yard,
+    id: 7777,
+    type: 'radar',
+    buildProgress: 1,
+    constructing: false,
+    poweredOff: true,
+  };
+  sim.buildings.push(radar);
+  const bridge = new WebMcpBridge({ getSim: () => sim as unknown as WebMcpSimLike, getLocalTeam: () => 0 });
+  const techOff = (await bridge.invokeTool('get_tech_and_build_options', { kind: 'powers' })) as {
+    powers: Array<{ id: string; ready: boolean }>;
+  };
+  assert.equal(
+    techOff.powers.find((p) => p.id === 'recon_sweep')?.ready,
+    false,
+    'powered-off Radar must not report recon_sweep as ready'
+  );
+  radar.poweredOff = false;
+  const techOn = (await bridge.invokeTool('get_tech_and_build_options', { kind: 'powers' })) as {
+    powers: Array<{ id: string; ready: boolean }>;
+  };
+  assert.equal(
+    techOn.powers.find((p) => p.id === 'recon_sweep')?.ready,
+    true,
+    'powered-on Radar reports recon_sweep as ready'
+  );
+});

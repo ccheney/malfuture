@@ -4088,7 +4088,25 @@ export class WebMcpBridge {
                 const prereqsMet = hasPrereqs(p.prereq);
                 const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, p.prereq);
                 const cooldownRemaining = round1(ts.powerCooldowns?.[p.id] || 0);
-                const ready = prereqsMet && cooldownRemaining <= 0 && (p.id !== 'catalyst_strike' || !ts.lowPower);
+                const reqTypes = Array.isArray(p.prereq) ? p.prereq : [];
+                const poweredPrereqOnline =
+                  reqTypes.length === 0 ||
+                  reqTypes.every((reqType) =>
+                    (sim.buildings || []).some(
+                      (b) =>
+                        b &&
+                        b.team === localTeam &&
+                        b.hp > 0 &&
+                        (b.buildProgress ?? 1) >= 1 &&
+                        b.type === reqType &&
+                        !b.poweredOff
+                    )
+                  );
+                const ready =
+                  prereqsMet &&
+                  poweredPrereqOnline &&
+                  cooldownRemaining <= 0 &&
+                  (p.id !== 'catalyst_strike' || !ts.lowPower);
                 return compact
                   ? {
                       id: p.id,

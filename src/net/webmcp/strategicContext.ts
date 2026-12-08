@@ -832,8 +832,10 @@ export function buildCalldownsStatus(sim: WebMcpSimLike | null | undefined, loca
   } | null;
   const bonuses = typeof relicSys?.getTeamBonuses === 'function' ? relicSys.getTeamBonuses(localTeam) : null;
   const coreCount = Number(bonuses?.coreCount ?? 0);
+  const isIronbloom = String(ts.faction || '').toLowerCase() === 'ironbloom';
   const bunkerUnlocked = Boolean(
-    bonuses?.dropBunkerUnlocked || bonuses?.apex || coreCount >= 2 || relicSys?.canUseDropBunker?.(localTeam)
+    isIronbloom &&
+    (bonuses?.dropBunkerUnlocked || bonuses?.apex || coreCount >= 2 || relicSys?.canUseDropBunker?.(localTeam))
   );
   const bunkerCd = Math.max(
     0,
