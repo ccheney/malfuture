@@ -700,8 +700,9 @@ export function findValidBuildingPlacements(
     return [];
   }
 
-  // 2. Wallgate & Wallturret: strongly prefer upgrading spaced existing perimeter walls in-place
-  if ((type === 'wallgate' || type === 'wallturret') && ownWalls.length > 0 && !hasExplicitNear) {
+  // 2. Wallturret: strongly prefer upgrading spaced existing perimeter walls in-place
+  //    (Wallgate auto-placement is locked strictly to the 4 cardinal ring-11 road entrances below.)
+  if (type === 'wallturret' && ownWalls.length > 0 && !hasExplicitNear) {
     const upgradeHits: PlacementCandidate[] = [];
     for (let i = 0; i < ownWalls.length; i++) {
       const wl = ownWalls[i];
@@ -724,11 +725,9 @@ export function findValidBuildingPlacements(
       const hasS = wl.tz + 1 < mapSize && wallSet.has((wl.tz + 1) * mapSize + wl.tx);
       const hasW = wl.tx > 0 && wallSet.has(wl.tz * mapSize + wl.tx - 1);
       const hasE = wl.tx + 1 < mapSize && wallSet.has(wl.tz * mapSize + wl.tx + 1);
-      const isStraight = (hasW && hasE && !hasN && !hasS) || (hasN && hasS && !hasW && !hasE);
       const isCorner = (hasW || hasE) && (hasN || hasS);
       const forwardDot = (wl.tx - homeTx) * dirX + (wl.tz - homeTz) * dirZ;
-      const score =
-        type === 'wallgate' ? (isStraight ? -16 : 0) - forwardDot * 0.6 : -forwardDot * 0.9 - (isCorner ? 6 : 0);
+      const score = -forwardDot * 0.9 - (isCorner ? 6 : 0);
       upgradeHits.push({
         tx: wl.tx,
         tz: wl.tz,
@@ -801,8 +800,20 @@ export function findValidBuildingPlacements(
           const isCardinalGateSlot =
             (Math.abs(tx - homeTx) <= 1 && Math.abs(tz - homeTz) === 11) ||
             (Math.abs(tz - homeTz) <= 1 && Math.abs(tx - homeTx) === 11);
-          // Leave 2-3 tile cardinal road openings for harvesters/armies; wallgate seals them with friendly pass-through
+          // Leave 2-3 tile cardinal road openings for harvesters/armies; wallgate seals ONLY those 4 cardinal entrances
           if (isWall && !isWallUpgrade && isCardinalGateSlot) continue;
+          if (type === 'wallgate') {
+            if (!isCardinalGateSlot) continue;
+            let hasNearbyGate = false;
+            for (let gi = 0; gi < ownBuildings.length; gi++) {
+              const gb = ownBuildings[gi];
+              if (gb.type === 'wallgate' && Math.hypot((gb.tx ?? 0) - tx, (gb.tz ?? 0) - tz) < 5) {
+                hasNearbyGate = true;
+                break;
+              }
+            }
+            if (hasNearbyGate) continue;
+          }
           const hasN = tz > 0 && wallSet.has((tz - 1) * mapSize + tx);
           const hasS = tz + 1 < mapSize && wallSet.has((tz + 1) * mapSize + tx);
           const hasW = tx > 0 && wallSet.has(tz * mapSize + tx - 1);

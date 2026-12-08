@@ -13,7 +13,7 @@
  */
 
 import { MAP_SIZE, TILE_SIZE } from '../../engine/math.js';
-import { BUILDINGS, FACTIONS, RESEARCH } from '../../game/config.js';
+import { BUILDINGS, FACTIONS, RESEARCH, UNITS } from '../../game/config.js';
 import type { WebMcpSimLike } from '../webmcp.js';
 import { resolveFogForTeam } from './placementHelpers.js';
 
@@ -256,38 +256,30 @@ export function buildFactionProfile(factionId: unknown): Record<string, unknown>
   return traits;
 }
 
-const KEY_TECH_BUILDINGS = new Set([
-  'power',
-  'refinery',
-  'droidbay',
-  'extractor',
-  'factory',
-  'radar',
-  'launchpad',
-  'helipad',
-  'tech',
-  'repairbay',
-  'aegis_dome',
-  'superweapon',
-  'wonder',
-]);
-
 /**
- * Factual tech-tree preview: shows locked key structures & upcoming research items
- * along with the exact prerequisites needed to unlock them.
+ * Factual tech-tree preview: shows locked structures, locked units, and upcoming research items
+ * along with exact prerequisites and full descriptions.
  */
 export function buildTechProgression(techOptions: Record<string, unknown>): Record<string, unknown> | null {
   const allBuildings = (Array.isArray(techOptions.buildings) ? techOptions.buildings : []) as Array<
     Record<string, unknown>
   >;
+  const allUnits = (Array.isArray(techOptions.units) ? techOptions.units : []) as Array<Record<string, unknown>>;
   const allResearch = (Array.isArray(techOptions.research) ? techOptions.research : []) as Array<
     Record<string, unknown>
   >;
 
-  const lockedStructures: Array<{ id: string; needs: string[]; cost: number; alloyCost: number }> = [];
+  const lockedStructures: Array<{
+    id: string;
+    name: string;
+    needs: string[];
+    cost: number;
+    alloyCost: number;
+    desc: string;
+  }> = [];
   for (const b of allBuildings) {
     const id = String(b.id || '');
-    if (b.prereqsMet || !KEY_TECH_BUILDINGS.has(id)) continue;
+    if (b.prereqsMet) continue;
     const def = BUILDINGS[id];
     const prereqs = Array.isArray(b.missingPrereqs)
       ? (b.missingPrereqs as string[])
@@ -296,15 +288,51 @@ export function buildTechProgression(techOptions: Record<string, unknown>): Reco
         : [];
     lockedStructures.push({
       id,
+      name: String(b.name || def?.name || id),
       needs: prereqs,
       cost: Number(b.cost ?? def?.cost ?? 0),
       alloyCost: Number(b.alloyCost ?? def?.alloyCost ?? 0),
+      desc: String(b.desc || def?.desc || def?.name || id),
     });
-    if (lockedStructures.length >= 6) break;
   }
 
-  const upcomingResearch: Array<{ id: string; name: string; cost: number; alloyCost: number; prereqsMet: boolean }> =
-    [];
+  const lockedUnits: Array<{
+    id: string;
+    name: string;
+    needs: string[];
+    cost: number;
+    alloyCost: number;
+    stats: string;
+    desc: string;
+  }> = [];
+  for (const u of allUnits) {
+    const id = String(u.id || '');
+    if (u.prereqsMet) continue;
+    const def = UNITS[id];
+    const prereqs = Array.isArray(u.missingPrereqs)
+      ? (u.missingPrereqs as string[])
+      : Array.isArray(def?.prereq)
+        ? def.prereq
+        : [];
+    lockedUnits.push({
+      id,
+      name: String(u.name || def?.name || id),
+      needs: prereqs,
+      cost: Number(u.cost ?? def?.cost ?? 0),
+      alloyCost: Number(u.alloyCost ?? def?.alloyCost ?? 0),
+      stats: formatUnitCombatProfile(id),
+      desc: String(u.desc || def?.desc || def?.name || id),
+    });
+  }
+
+  const upcomingResearch: Array<{
+    id: string;
+    name: string;
+    cost: number;
+    alloyCost: number;
+    prereqsMet: boolean;
+    desc: string;
+  }> = [];
   for (const r of allResearch) {
     if (r.completed) continue;
     const id = String(r.id || '');
@@ -315,13 +343,14 @@ export function buildTechProgression(techOptions: Record<string, unknown>): Reco
       cost: Number(r.cost ?? def?.cost ?? 0),
       alloyCost: Number(r.alloyCost ?? def?.alloyCost ?? 0),
       prereqsMet: Boolean(r.prereqsMet),
+      desc: String(r.desc || def?.desc || def?.name || id),
     });
-    if (upcomingResearch.length >= 6) break;
   }
 
-  if (lockedStructures.length === 0 && upcomingResearch.length === 0) return null;
+  if (lockedStructures.length === 0 && lockedUnits.length === 0 && upcomingResearch.length === 0) return null;
   return {
     ...(lockedStructures.length > 0 ? { lockedStructures } : {}),
+    ...(lockedUnits.length > 0 ? { lockedUnits } : {}),
     ...(upcomingResearch.length > 0 ? { upcomingResearch } : {}),
   };
 }
@@ -389,8 +418,33 @@ export function buildRichUnitGroupStatus(
 }
 
 /**
+ * Factual compact combat stat & counter summary directly from `UNITS[unitId]`.
+ */
+export function formatUnitCombatProfile(unitId: string): string {
+  const def = UNITS[unitId];
+  if (!def) return '';
+  const parts: string[] = [`${def.hp} HP`];
+  const w = def.weapon;
+  if (w) {
+    const dmg = w.salvoCount && w.salvoCount > 1 ? `${w.damage}x${w.salvoCount} dmg` : `${w.damage} dmg`;
+    parts.push(dmg);
+    if (w.range >= 14) parts.push(`rng ${w.range}`);
+    if (w.splash && w.splash >= 0.8) parts.push(`splash ${w.splash}`);
+    if (w.bonusVsDroid && w.bonusVsDroid > 1) parts.push(`+${Math.round((w.bonusVsDroid - 1) * 100)}% vs droids`);
+    if (w.bonusVsVehicle && w.bonusVsVehicle > 1) parts.push(`+${Math.round((w.bonusVsVehicle - 1) * 100)}% vs armor`);
+    if (w.bonusVsBuilding && w.bonusVsBuilding > 1)
+      parts.push(`+${Math.round((w.bonusVsBuilding - 1) * 100)}% vs bldgs`);
+    if (w.bonusVsAir && w.bonusVsAir > 1) parts.push(`+${Math.round((w.bonusVsAir - 1) * 100)}% vs air`);
+    if (w.empDuration) parts.push('EMP stun');
+  }
+  if (def.flying) parts.push('flying');
+  if (def.commandAuraRadius) parts.push('+15% ally aura');
+  return parts.join(', ');
+}
+
+/**
  * Formats the model's self-chosen strategic plan along with live factual progress
- * toward any `save_for:<target>` milestone.
+ * toward any `save_for:<target>` building, Yard tier, or combat unit milestone.
  */
 export function formatActivePlan(
   plan: StrategicPlanState | null | undefined,
@@ -422,10 +476,15 @@ export function formatActivePlan(
       const bList = (Array.isArray(params.techOptions.buildings) ? params.techOptions.buildings : []) as Array<
         Record<string, unknown>
       >;
-      const match = bList.find((b) => String(b.id) === targetId);
-      const def = BUILDINGS[targetId];
-      cost = Number(match?.cost ?? def?.cost ?? 0);
-      alloyCost = Number(match?.alloyCost ?? def?.alloyCost ?? 0);
+      const uList = (Array.isArray(params.techOptions.units) ? params.techOptions.units : []) as Array<
+        Record<string, unknown>
+      >;
+      const bMatch = bList.find((b) => String(b.id) === targetId);
+      const uMatch = uList.find((u) => String(u.id) === targetId);
+      const bDef = BUILDINGS[targetId];
+      const uDef = UNITS[targetId];
+      cost = Number(bMatch?.cost ?? uMatch?.cost ?? bDef?.cost ?? uDef?.cost ?? 0);
+      alloyCost = Number(bMatch?.alloyCost ?? uMatch?.alloyCost ?? bDef?.alloyCost ?? uDef?.alloyCost ?? 0);
     }
     if (cost > 0) {
       out.creditsProgress = `${params.credits}/${cost}`;

@@ -12,6 +12,7 @@ import {
   getDefShort,
   getUnitSelfRepairDroneCount,
 } from '../config.js';
+import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import type { CommandFailure } from '../types.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
@@ -395,9 +396,11 @@ export const productionMethods = {
     const docHpMult = docBonus?.hpMult ?? 1.0;
     const vet = VETERANCY[u.vetRank || 0] || VETERANCY[0];
     const armorMult = u.type !== 'harvester' && u.type !== 'salvager' && ts.research.has('upg_armor_hp') ? 1.2 : 1.0;
+    const overdriveHpMult =
+      ts.isWaveDirector && this.waveSurvival ? WaveSurvivalSystem.computeOverdriveStatMult(this.waveSurvival.wave) : 1;
 
     const oldMax = u.maxHp || def.hp;
-    const newMax = Math.round(def.hp * faction.hpMult * docHpMult * armorMult * vet.hpMult);
+    const newMax = Math.round(def.hp * faction.hpMult * docHpMult * armorMult * vet.hpMult * overdriveHpMult);
     if (newMax > oldMax) {
       u.hp = Math.min(newMax, u.hp + (newMax - oldMax));
     } else if (u.hp > newMax) {
@@ -718,7 +721,9 @@ export const productionMethods = {
     const sy = this.map.getHeightAtWorld(sx, sz) + hoverHeight;
     const docHpMult = this.strategy?.getDoctrineBonuses?.(team)?.hpMult ?? 1.0;
     const armorMult = type !== 'harvester' && type !== 'salvager' && ts?.research?.has('upg_armor_hp') ? 1.2 : 1.0;
-    const maxHp = Math.round(def.hp * faction.hpMult * docHpMult * armorMult);
+    const overdriveHpMult =
+      ts?.isWaveDirector && this.waveSurvival ? WaveSurvivalSystem.computeOverdriveStatMult(this.waveSurvival.wave) : 1;
+    const maxHp = Math.round(def.hp * faction.hpMult * docHpMult * armorMult * overdriveHpMult);
     const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
     const radResist = faction.vitrixImmune
       ? 1.0

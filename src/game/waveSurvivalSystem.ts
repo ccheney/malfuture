@@ -371,6 +371,11 @@ export class WaveSurvivalSystem {
     return wave >= bossFirstWave && (wave - bossFirstWave) % bossIntervalWaves === 0;
   }
 
+  static computeOverdriveStatMult(wave: unknown): number {
+    const w = Math.floor(Number(wave) || 0);
+    return w > 15 ? 1 + (w - 15) * 0.1 : 1.0;
+  }
+
   private _createEmptyLedger(): WaveScoreLedgerFull {
     const perTeam: Record<number, WavePlayerScoreEntry> = {};
     const teams = this.sim.teams || [];
@@ -799,7 +804,7 @@ export class WaveSurvivalSystem {
     };
 
     if (isBoss) {
-      const bossCount = waveNum >= 16 ? Math.min(3, 1 + Math.floor((waveNum - 15) / 5)) : 1;
+      const bossCount = waveNum >= 16 ? Math.min(6, 1 + Math.floor((waveNum - 15) / 3)) : 1;
       const bossCost = getUnitBudgetCost('leviathan', this.waveFaction);
       for (let b = 0; b < bossCount; b++) {
         if (b === 0 || remaining >= bossCost) {

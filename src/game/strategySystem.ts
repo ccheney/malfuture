@@ -90,6 +90,7 @@ export type TowTargetKind = 'unit' | 'wreck' | 'hulk';
 export interface DirectiveDef {
   readonly id: string;
   readonly name: string;
+  readonly desc: string;
   readonly requiredResearch: string;
   readonly duration: number;
   readonly cooldown: number;
@@ -108,6 +109,7 @@ export interface DoctrineDef {
   readonly faction: string;
   readonly branch: string;
   readonly name: string;
+  readonly desc: string;
   readonly armorMult: number;
   readonly hpMult: number;
   readonly damageMult: number;
@@ -400,6 +402,7 @@ export const DIRECTIVES = Object.freeze({
   martial_overdrive: Object.freeze({
     id: 'martial_overdrive',
     name: 'Martial Overdrive',
+    desc: '+20% unit speed, fire rate & production speed for 45s at -10% power grid efficiency (90s cooldown).',
     requiredResearch: 'upg_edict_overdrive',
     duration: DIRECTIVE_DURATION,
     cooldown: DIRECTIVE_COOLDOWN,
@@ -415,6 +418,7 @@ export const DIRECTIVES = Object.freeze({
   silent_grid: Object.freeze({
     id: 'silent_grid',
     name: 'Silent Grid',
+    desc: '-40% enemy detection radius & -25% research VTX cost for 45s (90s cooldown).',
     requiredResearch: 'upg_edict_silent_grid',
     duration: DIRECTIVE_DURATION,
     cooldown: DIRECTIVE_COOLDOWN,
@@ -430,6 +434,7 @@ export const DIRECTIVES = Object.freeze({
   scorched_earth: Object.freeze({
     id: 'scorched_earth',
     name: 'Scorched Earth',
+    desc: '+25% siege & structural damage and volatile exploding unit wrecks for 45s (90s cooldown).',
     requiredResearch: 'upg_edict_scorched',
     duration: DIRECTIVE_DURATION,
     cooldown: DIRECTIVE_COOLDOWN,
@@ -450,6 +455,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'ironbloom',
     branch: 'defense',
     name: 'Bastion Foundry',
+    desc: '+18% armor, +15% HP, and +5% weapon damage across all forces.',
     armorMult: 1.18,
     hpMult: 1.15,
     damageMult: 1.05,
@@ -467,6 +473,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'ironbloom',
     branch: 'offense',
     name: 'Armored Spearhead',
+    desc: '+18% weapon damage, +10% unit speed, and +5% armor.',
     armorMult: 1.05,
     hpMult: 1.0,
     damageMult: 1.18,
@@ -484,6 +491,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'glassbone',
     branch: 'defense',
     name: 'Prism Capacitor Grid',
+    desc: '+20% grid power output, +15% shields, +15% weapon range, +5% armor, HP & damage.',
     armorMult: 1.05,
     hpMult: 1.05,
     damageMult: 1.05,
@@ -501,6 +509,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'glassbone',
     branch: 'offense',
     name: 'Phantom Raiders',
+    desc: '+15% weapon damage, +15% unit speed, +5% build speed, and +5% weapon range.',
     armorMult: 1.0,
     hpMult: 1.0,
     damageMult: 1.15,
@@ -518,6 +527,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'chitin',
     branch: 'defense',
     name: 'Bio-Vitrix Symbiosis',
+    desc: '+35% Vitrix regeneration, +15% HP, +12% armor, and +5% build speed.',
     armorMult: 1.12,
     hpMult: 1.15,
     damageMult: 1.0,
@@ -535,6 +545,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'chitin',
     branch: 'offense',
     name: 'Hyper-Brood Swarm',
+    desc: '+18% unit speed, +15% build speed, +12% damage, and -8% unit & building cost.',
     armorMult: 1.0,
     hpMult: 1.0,
     damageMult: 1.12,
@@ -552,6 +563,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'aurelia',
     branch: 'defense',
     name: 'Orbital Aegis Protocol',
+    desc: '+25% energy shields, +15% power output, +10% armor, +5% HP & range.',
     armorMult: 1.1,
     hpMult: 1.05,
     damageMult: 1.0,
@@ -569,6 +581,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'aurelia',
     branch: 'offense',
     name: 'Precision Vector Strike',
+    desc: '+20% weapon damage, +12% weapon range, and +8% unit speed.',
     armorMult: 1.0,
     hpMult: 1.0,
     damageMult: 1.2,
@@ -586,6 +599,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'rustborn',
     branch: 'defense',
     name: 'Scrap Fortress',
+    desc: '+25% salvage yield, +16% armor, +15% regen, and +12% HP.',
     armorMult: 1.16,
     hpMult: 1.12,
     damageMult: 1.0,
@@ -603,6 +617,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'rustborn',
     branch: 'offense',
     name: 'Diesel War Convoy',
+    desc: '+18% damage, -10% unit cost, +10% salvage yield, +8% speed, +5% HP, armor & build speed.',
     armorMult: 1.05,
     hpMult: 1.05,
     damageMult: 1.18,
