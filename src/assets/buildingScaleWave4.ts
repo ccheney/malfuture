@@ -1037,6 +1037,10 @@ export function enhanceBuildingsForWave4Scale(
 
     for (const [id, model] of Object.entries(bMap)) {
       if (!model || !model.parts || !model.parts.body || !model.parts.body.mesh) continue;
+      if (model.nativeScale) {
+        if (!model.bounds) model.bounds = computeModelBounds(model.parts);
+        continue;
+      }
       const oldDims = OLD_BUILDING_FOOTPRINTS[id];
       const def = (BUILDINGS as Record<string, { w?: number; h?: number } | undefined>)[id];
       if (!oldDims || !def) {
