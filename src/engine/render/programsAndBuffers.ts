@@ -642,6 +642,7 @@ export interface RenderEntityData {
   recoil?: number;
   hitFlash?: number;
   unloading?: boolean;
+  processingActive?: boolean;
   active?: boolean;
   charge?: number;
   built?: boolean;

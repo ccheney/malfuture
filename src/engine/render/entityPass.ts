@@ -537,14 +537,14 @@ export const entityPassMethods = {
         const pulse =
           entity.type === 'scrapPile'
             ? 1.0 + 0.14 * Math.sin(time * 3.4 + numVal(entity.id, 0))
-            : !poweredOff && Boolean(entity.unloading)
+            : !poweredOff && Boolean(entity.unloading || entity.processingActive)
               ? 1.0 + 0.15 * Math.sin(time * 8.0)
               : 1.0;
         sx = pulse;
         sy = pulse;
         sz = pulse;
       } else if (role === 'crusher') {
-        ry = poweredOff ? 0 : entity.unloading ? time * 5.2 : time * 0.8;
+        ry = poweredOff ? 0 : entity.unloading || entity.processingActive ? time * 5.2 : time * 0.8;
       } else if (role === 'cargo' && entity.type === 'silo') {
         const cap = Math.max(1, numVal(teamState?.storageCap, 1500));
         const fill = clamp(numVal(teamState?.credits, 500) / cap, 0.15, 1.0);
