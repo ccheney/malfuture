@@ -73,20 +73,24 @@ import { CAMERA_DEFAULTS } from '../engine/camera.js';
 import { buildPlaceTourPath, type CameraPath, type CameraPose } from '../engine/cameraPath.js';
 import {
   BUILDINGS,
-  BUILDING_ORDER,
   FACTIONS,
   UNITS,
-  UNIT_ORDER,
   RESEARCH,
-  RESEARCH_ORDER,
   POWERS,
   MAPS,
   YARD_TIERS,
+  getFactionBuildingOrder,
+  getFactionResearchOrder,
+  getFactionUnitOrder,
   getGauntletLoadoutSpec,
   getNomadicReserveScale,
+  isAllowedForFaction,
   normalizeGauntletConfig,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
+  resolveBuildingDef,
+  resolveResearchDef,
+  resolveUnitDef,
 } from '../game/config.js';
 import { evaluateGauntletMedal, isGauntletCombatOrSpecialistUnit } from '../game/tacticalGauntletSystem.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../game/crystalSim.js';
@@ -1837,11 +1841,18 @@ function summarizeWorldGraphPlace(p: Place): {
 }
 
 function resolveBuildableStructure(
-  type: string
+  type: string,
+  factionId?: string | null
 ): { ok: true; def: (typeof BUILDINGS)[string] } | { ok: false; error: { ok: false; error: string } } {
-  const def = BUILDINGS[type];
+  const def = resolveBuildingDef(type, factionId) ?? BUILDINGS[type];
   if (!def || !def.buildable) {
     return { ok: false, error: { ok: false, error: `Unknown or unbuildable structure type "${type}"` } };
+  }
+  if (factionId && !isAllowedForFaction(def, factionId)) {
+    return {
+      ok: false,
+      error: { ok: false, error: `Structure "${type}" is not available to faction "${factionId}"` },
+    };
   }
   return { ok: true, def };
 }
@@ -3448,6 +3459,10 @@ export class WebMcpBridge {
       if (!sim) throw new Error('No active match simulation');
       return { sim, localTeam: this._getLocalTeam() };
     };
+    const resolveActiveBuildable = (type: string) => {
+      const activeSim = this._getSim();
+      return resolveBuildableStructure(type, activeSim?.teams?.[this._getLocalTeam()]?.faction);
+    };
 
     const wrapEmptyReadOnlyTool = (name: string, description: string, handler: () => unknown) =>
       this._wrapTool(
@@ -3626,7 +3641,7 @@ export class WebMcpBridge {
         const constructingBuildings = (sim.buildings || [])
           .filter((b) => b && b.team === localTeam && b.hp > 0 && (b.buildProgress ?? 1.0) < 1.0)
           .map((b) => {
-            const def = BUILDINGS[b.type];
+            const def = resolveBuildingDef(b.type, ts.faction) ?? BUILDINGS[b.type];
             const progress = clamp(Number(b.buildProgress ?? 0), 0, 1);
             const buildTimeSec = def?.buildTime ?? 0;
             const remainingSec = buildTimeSec > 0 ? round1(buildTimeSec * (1 - progress)) : 0;
@@ -3949,12 +3964,18 @@ export class WebMcpBridge {
         const matchesOptionFilters = (entry: { affordable: boolean; canQueue: boolean }) =>
           (!affordableOnly || entry.affordable) && (!availableOnly || entry.canQueue);
 
+        const teamFaction = ts.faction;
         const wondersEnabled = (sim.mutators as { wonders?: boolean } | undefined)?.wonders !== false;
         const buildings = wantBuildings
-          ? BUILDING_ORDER.map((id) => BUILDINGS[id])
+          ? getFactionBuildingOrder(teamFaction)
+              .map((id) => resolveBuildingDef(id, teamFaction))
               .filter(
-                (def) =>
-                  def && def.buildable && (def.id !== 'wonder' || wondersEnabled) && (!filterId || def.id === filterId)
+                (def): def is NonNullable<typeof def> =>
+                  Boolean(def) &&
+                  Boolean(def!.buildable) &&
+                  isAllowedForFaction(def, teamFaction) &&
+                  (def!.id !== 'wonder' || wondersEnabled) &&
+                  (!filterId || def!.id === filterId)
               )
               .map((def) => {
                 const evalInfo = evaluateBuildCosts(def, 'building');
@@ -3990,9 +4011,19 @@ export class WebMcpBridge {
               .filter(matchesOptionFilters)
           : [];
 
+        const resolveFactionDefs = <T extends NonNullable<Parameters<typeof isAllowedForFaction>[0]> & { id: string }>(
+          order: readonly string[],
+          resolver: (id: string, fac?: string) => T | undefined
+        ): T[] =>
+          order
+            .map((id) => resolver(id, teamFaction))
+            .filter(
+              (def): def is T =>
+                Boolean(def) && isAllowedForFaction(def, teamFaction) && (!filterId || def!.id === filterId)
+            );
+
         const units = wantUnits
-          ? UNIT_ORDER.map((id) => UNITS[id])
-              .filter((def) => Boolean(def) && (!filterId || def.id === filterId))
+          ? resolveFactionDefs(getFactionUnitOrder(teamFaction), resolveUnitDef)
               .map((def) => {
                 const evalInfo = evaluateBuildCosts(def, 'unit');
                 const popCost = def.popCost ?? 1;
@@ -4037,8 +4068,7 @@ export class WebMcpBridge {
           : [];
 
         const research = wantResearch
-          ? RESEARCH_ORDER.map((id) => RESEARCH[id])
-              .filter((def) => Boolean(def) && (!filterId || def.id === filterId))
+          ? resolveFactionDefs(getFactionResearchOrder(teamFaction), resolveResearchDef)
               .map((def) => {
                 const prereqsMet = hasPrereqs(def.prereq);
                 const missingPrereqs = prereqsMet ? [] : computeMissingPrereqs(sim, localTeam, def.prereq);
@@ -5056,9 +5086,15 @@ export class WebMcpBridge {
         annotations: { readOnlyHint: false },
       },
       async (input: { type: string; count?: number; requestId?: string }) => {
-        const def = UNITS[input.type];
+        const activeSim = this._getSim();
+        const activeTeam = this._getLocalTeam();
+        const teamFaction = activeSim?.teams?.[activeTeam]?.faction;
+        const def = resolveUnitDef(input.type, teamFaction) ?? UNITS[input.type];
         if (!def) {
           return { ok: false, error: `Unknown unit type "${input.type}"` };
+        }
+        if (teamFaction && !isAllowedForFaction(def, teamFaction)) {
+          return { ok: false, error: `Unit "${input.type}" is not available to faction "${teamFaction}"` };
         }
         // One command per unit. Pre-checks and sends run back to back; the answers are awaited together,
         // so a host that never answers costs one ack timeout, not one per unit.
@@ -5195,7 +5231,7 @@ export class WebMcpBridge {
         zone?: PlacementZone;
         requestId?: string;
       }) => {
-        const checked = resolveBuildableStructure(input.type);
+        const checked = resolveActiveBuildable(input.type);
         if (!checked.ok) return checked.error;
         const def = checked.def;
         const { sim, localTeam } = requireActiveSim();
@@ -5209,7 +5245,7 @@ export class WebMcpBridge {
           )
           .filter((b): b is BuildingState => Boolean(b))
           .map((b) => {
-            const pDef = BUILDINGS[b.type];
+            const pDef = resolveBuildingDef(b.type, sim.teams?.[localTeam]?.faction) ?? BUILDINGS[b.type];
             const prog = clamp(Number(b.buildProgress ?? 0), 0, 1);
             return {
               type: b.type,
@@ -5804,9 +5840,15 @@ export class WebMcpBridge {
         annotations: { readOnlyHint: false },
       },
       async (input: { id: string }) => {
-        const def = RESEARCH[input.id];
+        const activeSim = this._getSim();
+        const activeTeam = this._getLocalTeam();
+        const teamFaction = activeSim?.teams?.[activeTeam]?.faction;
+        const def = resolveResearchDef(input.id, teamFaction) ?? RESEARCH[input.id];
         if (!def) {
           return { ok: false, error: `Unknown research id "${input.id}"` };
+        }
+        if (teamFaction && !isAllowedForFaction(def, teamFaction)) {
+          return { ok: false, error: `Research "${input.id}" is not available to faction "${teamFaction}"` };
         }
         const res = await this._runCommand('research', { researchId: def.id, id: def.id }, `Research ${def.name}`);
         if (!res.ok) return res;
@@ -6186,7 +6228,7 @@ export class WebMcpBridge {
         maxResults?: number;
         zone?: PlacementZone;
       }) => {
-        const checked = resolveBuildableStructure(input.type);
+        const checked = resolveActiveBuildable(input.type);
         if (!checked.ok) return checked.error;
         const def = checked.def;
         const { sim, localTeam } = requireActiveSim();

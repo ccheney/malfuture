@@ -15,6 +15,17 @@
 
 import { FogOfWar } from './fogOfWar.js';
 import { syncFogMemory } from './fogMemory.js';
+import {
+  isEnemyUnitConcealedToViewer,
+  isPhotonicLinkVisibleToViewer,
+  isScrapCrateVisibleToViewer,
+  type VisibilityPhotonicLinkLike,
+  type VisibilityScrapCrateLike,
+  type VisibilitySimLike,
+  type VisibilityUnitLike,
+} from './visibilityHelpers.js';
+
+export { isPhotonicLinkVisibleToViewer, isScrapCrateVisibleToViewer };
 
 export interface ObserverGateState {
   /** A replay is loaded, whether it is playing, paused, seeking or ended. */
@@ -174,14 +185,102 @@ export function createPovSimView<T extends object>(sim: T, team: number): PovSim
   let syncedExploredVersion = Number.NaN;
   let syncedSource: PovFogLike | null = null;
 
+  const visSim = sim as unknown as VisibilitySimLike;
+  const isUnitVisibleInPov = (u: unknown): boolean =>
+    !isEnemyUnitConcealedToViewer(u as VisibilityUnitLike | null | undefined, visSim, team, false);
+
+  let wrappedUnitMapSource: Map<unknown, unknown> | null = null;
+  let wrappedUnitMapProxy: Map<unknown, unknown> | null = null;
+  const getFilteredUnitById = (rawMap: Map<unknown, unknown>): Map<unknown, unknown> => {
+    if (rawMap === wrappedUnitMapSource && wrappedUnitMapProxy) return wrappedUnitMapProxy;
+    wrappedUnitMapSource = rawMap;
+    wrappedUnitMapProxy = new Proxy(rawMap, {
+      get(mTarget, mProp) {
+        if (mProp === 'get') {
+          return (key: unknown) => {
+            const val = mTarget.get(key);
+            return val && isUnitVisibleInPov(val) ? val : undefined;
+          };
+        }
+        if (mProp === 'has') {
+          return (key: unknown) => {
+            const val = mTarget.get(key);
+            return Boolean(val && isUnitVisibleInPov(val));
+          };
+        }
+        if (mProp === 'values') {
+          return function* () {
+            for (const v of mTarget.values()) {
+              if (isUnitVisibleInPov(v)) yield v;
+            }
+          };
+        }
+        if (mProp === 'entries' || mProp === Symbol.iterator) {
+          return function* () {
+            for (const [k, v] of mTarget.entries()) {
+              if (isUnitVisibleInPov(v)) yield [k, v];
+            }
+          };
+        }
+        if (mProp === 'forEach') {
+          return (cb: (val: unknown, key: unknown, map: Map<unknown, unknown>) => void, thisArg?: unknown) => {
+            mTarget.forEach((v, k) => {
+              if (isUnitVisibleInPov(v)) cb.call(thisArg, v, k, wrappedUnitMapProxy!);
+            });
+          };
+        }
+        if (mProp === 'size') {
+          let count = 0;
+          for (const v of mTarget.values()) {
+            if (isUnitVisibleInPov(v)) count++;
+          }
+          return count;
+        }
+        const val = Reflect.get(mTarget, mProp, mTarget);
+        return typeof val === 'function' ? val.bind(mTarget) : val;
+      },
+    });
+    return wrappedUnitMapProxy;
+  };
+
   const view = new Proxy(sim, {
     get(target, prop, receiver) {
       if (prop === 'localTeam' || prop === 'playerTeam') return team;
       if (prop === 'fog') return renderFog;
+      if (prop === 'units') {
+        const raw = Reflect.get(target, prop, receiver);
+        if (!Array.isArray(raw)) return raw;
+        return raw.filter((u) => isUnitVisibleInPov(u));
+      }
+      if (prop === 'unitById') {
+        const raw = Reflect.get(target, prop, receiver);
+        return raw instanceof Map ? getFilteredUnitById(raw) : raw;
+      }
+      if (prop === 'photonicLinks') {
+        const raw = Reflect.get(target, prop, receiver);
+        if (!Array.isArray(raw)) return raw;
+        return raw.filter((link) =>
+          isPhotonicLinkVisibleToViewer(link as VisibilityPhotonicLinkLike, visSim, team, renderFog, false)
+        );
+      }
+      if (prop === 'scrapCrates') {
+        const raw = Reflect.get(target, prop, receiver);
+        if (!Array.isArray(raw)) return raw;
+        return raw.filter((crate) => isScrapCrateVisibleToViewer(crate as VisibilityScrapCrateLike, renderFog, false));
+      }
       return Reflect.get(target, prop, receiver);
     },
     set(target, prop, value) {
-      if (prop === 'localTeam' || prop === 'playerTeam' || prop === 'fog') return true;
+      if (
+        prop === 'localTeam' ||
+        prop === 'playerTeam' ||
+        prop === 'fog' ||
+        prop === 'units' ||
+        prop === 'photonicLinks' ||
+        prop === 'scrapCrates'
+      ) {
+        return true;
+      }
       return Reflect.set(target, prop, value);
     },
   });

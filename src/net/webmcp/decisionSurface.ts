@@ -14,7 +14,18 @@
  *   `getTechAndBuildOptions`, and the bridge's own unit-group map.
  */
 
-import { BUILDINGS, POWERS, RESEARCH, TECH_LANDMARKS, UNITS, YARD_TIERS } from '../../game/config.js';
+import {
+  BUILDINGS,
+  POWERS,
+  RESEARCH,
+  TECH_LANDMARKS,
+  UNITS,
+  YARD_TIERS,
+  isAllowedForFaction,
+  resolveBuildingDef,
+  resolveResearchDef,
+  resolveUnitDef,
+} from '../../game/config.js';
 import { DIRECTIVES, DOCTRINES, canUseDiplomacy, getWonderStageCost } from '../../game/strategySystem.js';
 import type { WebMcpSimLike, WebMcpToolDefinitionLike } from '../webmcp.js';
 import { findValidBuildingPlacements, inspectGeoVentReach } from './placementHelpers.js';
@@ -205,8 +216,12 @@ export function buildDecisionOptions(params: {
   if (ownBuildings.some((b) => !b.constructing && b.type === 'helipad') && (queueLengths.vehicle ?? 0) === 0) {
     idleProduction.push('helipad');
   }
+  const teamFactionRaw = String(match.faction || techOptions.faction || sim?.teams?.[localTeam]?.faction || '');
+  const factionKey = teamFactionRaw && teamFactionRaw !== 'unknown' ? teamFactionRaw : null;
   const pendingPower = constructingBuildings.reduce((sum, b) => {
-    const pwr = Number(BUILDINGS[String(b.type || '')]?.power || 0);
+    const pwr = Number(
+      (resolveBuildingDef(String(b.type || ''), factionKey) ?? BUILDINGS[String(b.type || '')])?.power || 0
+    );
     return sum + (pwr > 0 ? pwr : 0);
   }, 0);
   const unitCounts = countByKey(ownUnits, (u) => String(u.type || ''));
@@ -335,8 +350,16 @@ export function buildDecisionOptions(params: {
     .slice(-8)
     .map((d) => `${d.timeSec}s: ${d.summary || d.tool}${d.ok ? '' : ' [failed]'}`);
 
-  const allBuildings = (techOptions.buildings || []) as Array<Record<string, unknown>>;
-  const allUnits = (techOptions.units || []) as Array<Record<string, unknown>>;
+  const allBuildings = ((techOptions.buildings || []) as Array<Record<string, unknown>>).filter((b) => {
+    const id = String(b.id || '');
+    const def = resolveBuildingDef(id, factionKey) ?? BUILDINGS[id];
+    return !def || isAllowedForFaction(def, factionKey);
+  });
+  const allUnits = ((techOptions.units || []) as Array<Record<string, unknown>>).filter((u) => {
+    const id = String(u.id || '');
+    const def = resolveUnitDef(id, factionKey) ?? UNITS[id];
+    return !def || isAllowedForFaction(def, factionKey);
+  });
   const alloyGatedUnits = allUnits
     .filter((u) => u.prereqsMet && !u.canQueue && Number(u.alloyCost ?? 0) > alloy && credits >= Number(u.cost ?? 0))
     .map((u) => String(u.id));
@@ -344,7 +367,7 @@ export function buildDecisionOptions(params: {
     .filter((u) => u.prereqsMet && !WORKER_OR_AUTO_TYPES.has(String(u.id || '')))
     .map((u) => {
       const id = String(u.id);
-      const def = UNITS[id];
+      const def = resolveUnitDef(id, factionKey) ?? UNITS[id];
       return {
         id,
         name: String(u.name || def?.name || id),
@@ -511,7 +534,7 @@ export function buildDecisionOptions(params: {
       .filter((b) => b.prereqsMet && !b.canQueue)
       .map((b) => {
         const id = String(b.id || '');
-        const def = BUILDINGS[id];
+        const def = resolveBuildingDef(id, factionKey) ?? BUILDINGS[id];
         return {
           id,
           name: String(b.name || def?.name || id),
@@ -556,9 +579,13 @@ export function buildDecisionOptions(params: {
     unaffordableTargets.push(`${id} (${u.cost} cr${al}${stats ? `; ${stats}` : ''})`);
     if (unaffordableTargets.length >= 9) break;
   }
-  const allResearch = (Array.isArray(techOptions.research) ? techOptions.research : []) as Array<
-    Record<string, unknown>
-  >;
+  const allResearch = (
+    (Array.isArray(techOptions.research) ? techOptions.research : []) as Array<Record<string, unknown>>
+  ).filter((r) => {
+    const id = String(r.id || '');
+    const def = resolveResearchDef(id, factionKey) ?? RESEARCH[id];
+    return !def || isAllowedForFaction(def, factionKey);
+  });
   for (const r of allResearch) {
     if (!r.prereqsMet || r.completed || r.canQueue) continue;
     const id = String(r.id);
@@ -615,7 +642,7 @@ export function buildDecisionOptions(params: {
       const u = allUnits[i];
       if (!u.canQueue) continue;
       const id = String(u.id);
-      const def = UNITS[id];
+      const def = resolveUnitDef(id, factionKey) ?? UNITS[id];
       const unitPop = Number(u.popCost ?? def?.popCost ?? 1);
       // MCV is pop-cap exempt in the sim when your Construction Yard has been lost (`isMcvPopCapExempt`).
       if (id !== 'mcv' && popUsed + unitPop > popCap) continue;
@@ -637,7 +664,7 @@ export function buildDecisionOptions(params: {
       const validSpots = findValidBuildingPlacements(sim, localTeam, id, { maxResults: 1 });
       if (validSpots.length === 0) continue;
     }
-    const def = BUILDINGS[id];
+    const def = resolveBuildingDef(id, factionKey) ?? BUILDINGS[id];
     const costStr = Number(b.alloyCost) > 0 ? `${b.cost} cr, ${b.alloyCost} al` : `${b.cost} cr`;
     const owned = buildingCounts[id] || 0;
     const underC = constructingByType[id] || 0;
@@ -754,7 +781,7 @@ export function buildDecisionOptions(params: {
         const fKey = `save_for:${id}`;
         if (currentFocus === fKey) continue;
         const al = Number(b.alloyCost) > 0 ? `, ${b.alloyCost} al` : '';
-        const bDesc = String(b.desc || BUILDINGS[id]?.desc || '');
+        const bDesc = String(b.desc || (resolveBuildingDef(id, factionKey) ?? BUILDINGS[id])?.desc || '');
         planCriteria[`plan_${id}`] = `Set plan to "${fKey}" (${b.cost} cr${al})${bDesc ? `: ${bDesc}` : '.'}`;
         planActions[`plan_${id}`] = { tool: 'set_strategic_plan', args: { focus: fKey } };
         savePlansAdded++;
@@ -769,7 +796,7 @@ export function buildDecisionOptions(params: {
       if (currentFocus === fKey) continue;
       const al = Number(u.alloyCost) > 0 ? `, ${u.alloyCost} al` : '';
       const stats = formatUnitCombatProfile(id);
-      const uDesc = String(u.desc || UNITS[id]?.desc || '');
+      const uDesc = String(u.desc || (resolveUnitDef(id, factionKey) ?? UNITS[id])?.desc || '');
       planCriteria[`plan_unit_${id}`] =
         `Set plan to "${fKey}" (${u.cost} cr${al}${stats ? `; ${stats}` : ''})${uDesc ? `: ${uDesc}` : '.'}`;
       planActions[`plan_unit_${id}`] = { tool: 'set_strategic_plan', args: { focus: fKey } };
@@ -1370,11 +1397,11 @@ export function buildDecisionOptions(params: {
     }
   }
 
-  if ((queueLengths.research ?? 0) === 0 && Array.isArray(techOptions.research)) {
-    const availRes = (techOptions.research as Array<Record<string, unknown>>).filter((r) => r.canQueue && !r.completed);
+  if ((queueLengths.research ?? 0) === 0 && allResearch.length > 0) {
+    const availRes = allResearch.filter((r) => r.canQueue && !r.completed);
     for (const r of availRes) {
       const id = String(r.id);
-      const def = RESEARCH[id];
+      const def = resolveResearchDef(id, factionKey) ?? RESEARCH[id];
       const desc = String(r.desc || def?.desc || '');
       stratCriteria[`res_${id}`] =
         `Research ${r.name || def?.name || id} (${r.cost} cr${Number(r.alloyCost) ? `, ${r.alloyCost} al` : ''}): ${desc}`;

@@ -14,7 +14,42 @@ import {
 } from '../types.js';
 import type { SimBuildingState, SimNetEvent, SimUnitState, Simulation } from '../simulation.js';
 import { serializeWaypoints } from './commands.js';
+import {
+  deployRustbornTrailer,
+  fireRustbornHarpoon,
+  packRustbornFacility,
+  startChitinMorph,
+  toggleSiegeAnchor,
+  type CraterMineEntry,
+  type FactionBuildingLike,
+  type FactionMechanicsSimLike,
+  type FactionUnitLike,
+  type PhotonicLinkEntry,
+  type ScrapCrateEntry,
+  type SlagPoolEntry,
+} from './factionMechanics.js';
 import { packModeConfigFields, snapshotUnitPrevPose, stepSingleDronePrevAndFlash } from './simHelpers.js';
+
+interface FactionNetSimHost {
+  slagPools?: SlagPoolEntry[];
+  photonicLinks?: PhotonicLinkEntry[];
+  scrapCrates?: ScrapCrateEntry[];
+  craterMines?: CraterMineEntry[];
+  toggleSiegeAnchor?: (team: number, unitIds: number | readonly number[]) => boolean;
+  startChitinMorph?: (team: number, unitIds: number | readonly number[], morphType: string) => boolean;
+  packRustbornFacility?: (team: number, buildingId: number) => boolean;
+  deployRustbornTrailer?: (team: number, unitId: number) => FactionBuildingLike | null;
+  fireRustbornHarpoon?: (rig: FactionUnitLike, targetUnit: FactionUnitLike) => boolean;
+}
+
+export interface NetFactionSnapshotFields {
+  slagPools?: unknown[][];
+  photonicLinks?: unknown[][];
+  scrapCrates?: unknown[][];
+  craterMines?: unknown[][];
+}
+
+const VALID_MORPH_TARGETS: ReadonlySet<string> = new Set(['purge', 'siege', 'railgun']);
 
 function hasOwnLivingUnit(sim: Simulation, team: number, rawIds: unknown): boolean {
   const arr = Array.isArray(rawIds) ? rawIds : rawIds != null ? [rawIds] : [];
@@ -22,6 +57,21 @@ function hasOwnLivingUnit(sim: Simulation, team: number, rawIds: unknown): boole
     const u = typeof id === 'number' ? sim.unitById.get(id) : undefined;
     return Boolean(u && u.hp > 0 && u.team === team);
   });
+}
+
+function selectOwnTowRig(
+  sim: Simulation,
+  ids: number[],
+  prefer: (u: SimUnitState) => boolean
+): SimUnitState | undefined {
+  let fallback: SimUnitState | undefined;
+  for (let i = 0; i < ids.length; i++) {
+    const u = sim.unitById.get(ids[i]);
+    if (!u || !(u.type === 'towrig' || UNITS[u.type]?.isTowRig)) continue;
+    if (prefer(u)) return u;
+    fallback ??= u;
+  }
+  return fallback;
 }
 
 function extractFiniteCoords(p: Record<string, unknown>): { wx: number; wz: number } | null {
@@ -162,7 +212,7 @@ export interface NetCrystalDelta {
   seepReserves?: number[];
 }
 
-export interface NetDeltaSnapshot extends Omit<NetSnapshot, 'crystals'> {
+export interface NetDeltaSnapshot extends Omit<NetSnapshot, 'crystals'>, NetFactionSnapshotFields {
   delta?: boolean;
   baseNetSeq?: number;
   removedUnits?: number[];
@@ -429,7 +479,8 @@ function diffTeams(teams: NetTeamSnapshot[], baseTeams: NetTeamSnapshot[] | unde
 function reconstructEntityRows(
   baseRows: unknown[][] | undefined,
   deltaRows: unknown[][] | undefined,
-  removedIds: number[] | undefined
+  removedIds: number[] | undefined,
+  trimTail?: (row: unknown[]) => void
 ): unknown[][] {
   const byId = new Map<number, unknown[]>();
   if (Array.isArray(baseRows)) {
@@ -458,6 +509,7 @@ function reconstructEntityRows(
         for (let p = 0; p + 1 < patch.length; p += 2) {
           nextRow[patch[p] as number] = patch[p + 1];
         }
+        trimTail?.(nextRow);
         byId.set(id, nextRow);
       } else {
         byId.set(id, entry);
@@ -465,6 +517,19 @@ function reconstructEntityRows(
     }
   }
   return Array.from(byId.values());
+}
+
+function trimUnitOptionalTail(row: unknown[]): void {
+  if (row.length === 34 && row[33] == null) {
+    row.pop();
+  }
+}
+
+function trimBuildingOptionalTail(row: unknown[]): void {
+  const baseLen = row[1] === 'launchpad' ? 32 : 28;
+  if (row.length === baseLen + 1 && row[baseLen] == null) {
+    row.pop();
+  }
 }
 
 /**
@@ -521,7 +586,8 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     }
   }
 
-  return {
+  const baseExt = baseSnap as NetSnapshot & NetFactionSnapshotFields;
+  const fullRebuilt: NetSnapshot & NetFactionSnapshotFields = {
     mapgenVersion: deltaSnap.mapgenVersion ?? baseSnap.mapgenVersion,
     netSeq: deltaSnap.netSeq,
     serverTime: deltaSnap.serverTime,
@@ -534,8 +600,13 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     winningAlliance: deltaSnap.winningAlliance !== undefined ? deltaSnap.winningAlliance : baseSnap.winningAlliance,
     gameOver: deltaSnap.gameOver !== undefined ? deltaSnap.gameOver : baseSnap.gameOver,
     teams,
-    units: reconstructEntityRows(baseSnap.units, deltaSnap.units, deltaSnap.removedUnits),
-    buildings: reconstructEntityRows(baseSnap.buildings, deltaSnap.buildings, deltaSnap.removedBuildings),
+    units: reconstructEntityRows(baseSnap.units, deltaSnap.units, deltaSnap.removedUnits, trimUnitOptionalTail),
+    buildings: reconstructEntityRows(
+      baseSnap.buildings,
+      deltaSnap.buildings,
+      deltaSnap.removedBuildings,
+      trimBuildingOptionalTail
+    ),
     activeSwarms: reconstructEntityRows(baseSnap.activeSwarms, deltaSnap.activeSwarms, deltaSnap.removedSwarms),
     repairDrones: reconstructEntityRows(baseSnap.repairDrones, deltaSnap.repairDrones, deltaSnap.removedRepairDrones),
     unitRepairDrones: reconstructEntityRows(
@@ -573,8 +644,29 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     hazards: deltaSnap.hazards !== undefined ? deltaSnap.hazards : baseSnap.hazards,
     strategy: deltaSnap.strategy !== undefined ? deltaSnap.strategy : baseSnap.strategy,
     waveSurvival: deltaSnap.waveSurvival !== undefined ? deltaSnap.waveSurvival : baseSnap.waveSurvival,
+    ...(deltaSnap.slagPools !== undefined
+      ? { slagPools: deltaSnap.slagPools }
+      : baseExt.slagPools !== undefined
+        ? { slagPools: baseExt.slagPools }
+        : {}),
+    ...(deltaSnap.photonicLinks !== undefined
+      ? { photonicLinks: deltaSnap.photonicLinks }
+      : baseExt.photonicLinks !== undefined
+        ? { photonicLinks: baseExt.photonicLinks }
+        : {}),
+    ...(deltaSnap.scrapCrates !== undefined
+      ? { scrapCrates: deltaSnap.scrapCrates }
+      : baseExt.scrapCrates !== undefined
+        ? { scrapCrates: baseExt.scrapCrates }
+        : {}),
+    ...(deltaSnap.craterMines !== undefined
+      ? { craterMines: deltaSnap.craterMines }
+      : baseExt.craterMines !== undefined
+        ? { craterMines: baseExt.craterMines }
+        : {}),
     events: deltaSnap.events || [],
   };
+  return fullRebuilt;
 }
 
 export const netCommandsMethods = {
@@ -706,6 +798,35 @@ export const netCommandsMethods = {
           return Boolean(b && b.hp > 0 && b.team === team);
         });
         if (!hasOwn) return { code: 'BUILDING_NOT_FOUND' };
+        return null;
+      }
+      case 'toggleAnchor': {
+        if (!hasOwnLivingUnit(this, team, p.unitIds ?? p.ids ?? p.unitId ?? p.id)) return { code: 'NOT_YOUR_UNIT' };
+        return null;
+      }
+      case 'morphUnit': {
+        const morphType = p.morphType ?? p.targetType ?? p.type;
+        if (typeof morphType !== 'string' || !VALID_MORPH_TARGETS.has(morphType)) return { code: 'UNKNOWN_TYPE' };
+        if (!hasOwnLivingUnit(this, team, p.unitIds ?? p.ids ?? p.unitId ?? p.id)) return { code: 'NOT_YOUR_UNIT' };
+        return null;
+      }
+      case 'packFacility': {
+        const bId = p.buildingId ?? p.id;
+        const b = typeof bId === 'number' ? this.buildingById.get(bId) : undefined;
+        if (!b || b.hp <= 0 || b.team !== team || (b.type !== 'factory' && b.type !== 'droidbay')) {
+          return { code: 'BUILDING_NOT_FOUND' };
+        }
+        return null;
+      }
+      case 'deployTrailer': {
+        if (!hasOwnLivingUnit(this, team, p.unitIds ?? p.ids ?? p.unitId ?? p.id)) return { code: 'NOT_YOUR_UNIT' };
+        return null;
+      }
+      case 'harpoonTarget': {
+        if (typeof p.targetId !== 'number' || !Number.isFinite(p.targetId)) return { code: 'NO_TARGET' };
+        if (!hasOwnLivingUnit(this, team, p.unitIds ?? p.ids ?? p.rigId ?? p.unitId)) {
+          return { code: 'NOT_YOUR_UNIT' };
+        }
         return null;
       }
       default:
@@ -1148,18 +1269,11 @@ export const netCommandsMethods = {
         if (typeof targetId !== 'number' || !Number.isFinite(targetId)) return false;
         const kind =
           p.targetKind === 'unit' || p.targetKind === 'wreck' || p.targetKind === 'hulk' ? p.targetKind : undefined;
-        const ids = ownUnitIds(p.unitIds ?? p.ids ?? (p.rigId != null ? [p.rigId] : []));
-        // The first selected rig with a free tether takes the job; a busy one only answers if no other can.
-        let rig: SimUnitState | undefined;
-        for (let i = 0; i < ids.length; i++) {
-          const u = this.unitById.get(ids[i]);
-          if (!u || !(u.type === 'towrig' || UNITS[u.type]?.isTowRig)) continue;
-          if (u.towingTargetId == null) {
-            rig = u;
-            break;
-          }
-          rig ??= u;
-        }
+        const rig = selectOwnTowRig(
+          this,
+          ownUnitIds(p.unitIds ?? p.ids ?? (p.rigId != null ? [p.rigId] : [])),
+          (u) => u.towingTargetId == null
+        );
         if (!rig || !this.strategy) return false;
         if (this.strategy.towTarget(rig, kind ? { id: targetId, kind } : targetId)) return true;
         // Out of tow range: human teams' rigs drive over to a target the team can see and latch on arrival.
@@ -1187,6 +1301,80 @@ export const netCommandsMethods = {
         const ts = this.teams?.[team];
         if (!ts || ts.isWaveDirector || ts.defeated) return false;
         return Boolean(this.continueSiegeEndless?.());
+      }
+
+      case 'toggleAnchor': {
+        const ids = ownUnitIds(p.unitIds ?? p.ids ?? (p.unitId != null || p.id != null ? [p.unitId ?? p.id] : []));
+        if (ids.length === 0) return false;
+        const host = this as unknown as FactionNetSimHost;
+        if (typeof host.toggleSiegeAnchor === 'function') {
+          return Boolean(host.toggleSiegeAnchor(team, ids));
+        }
+        return toggleSiegeAnchor(this as unknown as FactionMechanicsSimLike, team, ids);
+      }
+
+      case 'morphUnit': {
+        const ids = ownUnitIds(p.unitIds ?? p.ids ?? (p.unitId != null || p.id != null ? [p.unitId ?? p.id] : []));
+        const morphType = p.morphType ?? p.targetType ?? p.type;
+        if (ids.length === 0 || typeof morphType !== 'string' || !VALID_MORPH_TARGETS.has(morphType)) return false;
+        const host = this as unknown as FactionNetSimHost;
+        if (typeof host.startChitinMorph === 'function') {
+          return Boolean(host.startChitinMorph(team, ids, morphType));
+        }
+        return startChitinMorph(this as unknown as FactionMechanicsSimLike, team, ids, morphType);
+      }
+
+      case 'packFacility': {
+        const b = ownBuilding(p.buildingId ?? p.id);
+        if (!b || (b.type !== 'factory' && b.type !== 'droidbay')) return false;
+        const host = this as unknown as FactionNetSimHost;
+        if (typeof host.packRustbornFacility === 'function') {
+          return Boolean(host.packRustbornFacility(team, b.id));
+        }
+        return packRustbornFacility(this as unknown as FactionMechanicsSimLike, team, b.id);
+      }
+
+      case 'deployTrailer': {
+        const ids = ownUnitIds(p.unitIds ?? p.ids ?? (p.unitId != null || p.id != null ? [p.unitId ?? p.id] : []));
+        if (ids.length === 0) return false;
+        const host = this as unknown as FactionNetSimHost;
+        let any = false;
+        for (let i = 0; i < ids.length; i++) {
+          const deployed =
+            typeof host.deployRustbornTrailer === 'function'
+              ? host.deployRustbornTrailer(team, ids[i])
+              : deployRustbornTrailer(this as unknown as FactionMechanicsSimLike, team, ids[i]);
+          if (deployed) any = true;
+        }
+        return any;
+      }
+
+      case 'harpoonTarget': {
+        const targetId = p.targetId;
+        if (typeof targetId !== 'number' || !Number.isFinite(targetId)) return false;
+        const targetUnit = this.unitById.get(targetId);
+        if (!targetUnit || targetUnit.hp <= 0 || !this.isEnemyTeam(team, targetUnit.team)) return false;
+        const rig = selectOwnTowRig(
+          this,
+          ownUnitIds(p.unitIds ?? p.ids ?? (p.rigId != null ? [p.rigId] : p.unitId != null ? [p.unitId] : [])),
+          (u) => (u.harpoonCooldown ?? 0) <= 0
+        );
+        if (!rig) return false;
+        const strat = this.strategy as { harpoonTarget?: (rigUnit: SimUnitState, target: number) => boolean } | null;
+        if (typeof strat?.harpoonTarget === 'function') {
+          return Boolean(strat.harpoonTarget(rig, targetId));
+        }
+        const host = this as unknown as FactionNetSimHost;
+        if (typeof host.fireRustbornHarpoon === 'function') {
+          return Boolean(
+            host.fireRustbornHarpoon(rig as unknown as FactionUnitLike, targetUnit as unknown as FactionUnitLike)
+          );
+        }
+        return fireRustbornHarpoon(
+          this as unknown as FactionMechanicsSimLike,
+          rig as unknown as FactionUnitLike,
+          targetUnit as unknown as FactionUnitLike
+        );
       }
 
       default:
@@ -1289,6 +1477,44 @@ export const netCommandsMethods = {
         u._lastArrivedTick ?? -1,
         u.harvestAnchor ? [u.harvestAnchor.tx, u.harvestAnchor.tz] : null,
       ];
+      const ufm: Record<string, unknown> = {};
+      if ((u.maxShieldHp ?? 0) > 0) {
+        ufm.sh = r1(u.shieldHp ?? 0);
+        ufm.msh = r1(u.maxShieldHp);
+      }
+      if ((u.shieldRegenDelay ?? 0) > 0) ufm.srd = r1(u.shieldRegenDelay);
+      if ((u.scrapTier ?? 0) > 0) ufm.st = u.scrapTier;
+      if ((u.corrosionStacks ?? 0) > 0) ufm.cs = u.corrosionStacks;
+      if ((u.corrosionTimer ?? 0) > 0) ufm.ct = r1(u.corrosionTimer);
+      if (u.anchored) ufm.an = 1;
+      if ((u.anchorProgress ?? 0) > 0) ufm.ap = r2(u.anchorProgress);
+      if (u.cloaked) ufm.cl = 1;
+      if (u.stealthed) ufm.sl = 1;
+      if ((u.cloakTimer ?? 0) > 0) ufm.clk = r1(u.cloakTimer);
+      if ((u.firingRevealTimer ?? 0) > 0) ufm.fr = r1(u.firingRevealTimer);
+      if ((u.exposedTimer ?? 0) > 0) ufm.ex = r1(u.exposedTimer);
+      if ((u.leapCooldown ?? 0) > 0) ufm.lc = r1(u.leapCooldown);
+      if ((u.harpoonCooldown ?? 0) > 0) ufm.hc = r1(u.harpoonCooldown);
+      if ((u.harpoonedTimer ?? 0) > 0) ufm.ht = r1(u.harpoonedTimer);
+      if (typeof u.harpoonedById === 'number' && Number.isFinite(u.harpoonedById)) ufm.hb = u.harpoonedById;
+      if ((u.bountyTimer ?? 0) > 0) ufm.bt = r1(u.bountyTimer);
+      if ((u.thermalMarkTimer ?? 0) > 0) ufm.tm = r1(u.thermalMarkTimer);
+      if ((u.preyMarkTimer ?? 0) > 0) ufm.pm = r1(u.preyMarkTimer);
+      if ((u.burnTimer ?? 0) > 0) ufm.br = r1(u.burnTimer);
+      if ((u.burnDps ?? 0) > 0) ufm.bd = r1(u.burnDps);
+      if (typeof u.morphTargetType === 'string' && u.morphTargetType) ufm.mt = u.morphTargetType;
+      if ((u.morphProgress ?? 0) > 0) ufm.mp = r2(u.morphProgress);
+      if (typeof u.packedBuildingType === 'string' && u.packedBuildingType) ufm.pb = u.packedBuildingType;
+      if ((u.mirageDecoyCooldown ?? 0) > 0) ufm.mdc = r1(u.mirageDecoyCooldown);
+      if (u.isDecoy) ufm.dc = 1;
+      if ((u.decoyTimer ?? 0) > 0) ufm.dt = r1(u.decoyTimer);
+      if (typeof u.decoyOwnerId === 'number' && Number.isFinite(u.decoyOwnerId)) ufm.do = u.decoyOwnerId;
+      if (u.isBroodling) ufm.brdl = 1;
+      if ((u.broodlingTimer ?? 0) > 0) ufm.brdt = r1(u.broodlingTimer);
+      if (u.canCrossWater) ufm.cw = 1;
+      if (Object.keys(ufm).length > 0) {
+        row.push(ufm);
+      }
       units.push(row);
     }
 
@@ -1321,7 +1547,7 @@ export const netCommandsMethods = {
           }
         }
       }
-      buildings.push([
+      const bRow: unknown[] = [
         b.id,
         b.type,
         b.team,
@@ -1354,7 +1580,17 @@ export const netCommandsMethods = {
         ...(b.type === 'launchpad'
           ? [b.flightCount || 0, r2(b.catchCarriageY ?? 2.2), r2(b.catchArmClose ?? 0.25), b.missionPhase || '']
           : []),
-      ]);
+      ];
+      const bfm: Record<string, unknown> = {};
+      if ((b.furnaceStacks ?? 0) > 0) bfm.fs = b.furnaceStacks;
+      if ((b.harmonicTier ?? 0) > 0) bfm.ht = b.harmonicTier;
+      if ((b.siphonPower ?? 0) > 0) bfm.sp = Math.round(b.siphonPower ?? 0);
+      if ((b.freezeTimer ?? 0) > 0) bfm.ft = r1(b.freezeTimer);
+      if ((b.armorFractureTimer ?? 0) > 0) bfm.af = r1(b.armorFractureTimer);
+      if (Object.keys(bfm).length > 0) {
+        bRow.push(bfm);
+      }
+      buildings.push(bRow);
     }
 
     const activeSwarms: unknown[][] = [];
@@ -1525,6 +1761,58 @@ export const netCommandsMethods = {
 
     const crystals = this.crystalSim?.packNet?.() || null;
 
+    const fSim = this as unknown as FactionNetSimHost;
+    const slagPools: unknown[][] = Array.isArray(fSim.slagPools)
+      ? fSim.slagPools.map((sp) => [
+          sp.id,
+          sp.team,
+          r2(sp.x),
+          r2(sp.z),
+          r2(sp.radius),
+          r1(sp.life),
+          r1(sp.maxLife),
+          r1(sp.dps),
+          r2(sp.slowMult),
+        ])
+      : [];
+    const photonicLinks: unknown[][] = Array.isArray(fSim.photonicLinks)
+      ? fSim.photonicLinks.map((pl) => [
+          pl.team,
+          pl.fromId,
+          pl.toId,
+          r2(pl.x0),
+          r2(pl.y0),
+          r2(pl.z0),
+          r2(pl.x1),
+          r2(pl.y1),
+          r2(pl.z1),
+          pl.tier,
+        ])
+      : [];
+    const scrapCrates: unknown[][] = Array.isArray(fSim.scrapCrates)
+      ? fSim.scrapCrates.map((sc) => [
+          sc.id,
+          r2(sc.x),
+          r2(sc.y),
+          r2(sc.z),
+          Math.round(sc.amount),
+          r1(sc.life),
+          r1(sc.maxLife),
+        ])
+      : [];
+    const craterMines: unknown[][] = Array.isArray(fSim.craterMines)
+      ? fSim.craterMines.map((cm) => [
+          cm.id,
+          cm.team,
+          r2(cm.x),
+          r2(cm.z),
+          r2(cm.radius),
+          Math.round(cm.damage),
+          r1(cm.life),
+          r1(cm.maxLife),
+        ])
+      : [];
+
     const mapgenVersion = this.map?.mapgenVersion ?? MAPGEN_VERSION;
     const validBaseline =
       baseline &&
@@ -1533,7 +1821,7 @@ export const netCommandsMethods = {
       baseline.mapgenVersion === mapgenVersion;
 
     if (!validBaseline) {
-      const fullSnap: NetSnapshot = {
+      const fullSnap: NetSnapshot & NetFactionSnapshotFields = {
         mapgenVersion,
         eventSeq: this._netEventSeq,
         tick: this.tick,
@@ -1577,6 +1865,10 @@ export const netCommandsMethods = {
         hazards: packVersionedSubsystem(this.hazards as NetVersionedSubsystem),
         strategy: packVersionedSubsystem(this.strategy as NetVersionedSubsystem),
         waveSurvival: this.waveSurvival ? packVersionedSubsystem(this.waveSurvival as NetVersionedSubsystem) : null,
+        slagPools,
+        photonicLinks,
+        scrapCrates,
+        craterMines,
         events,
       };
       return fullSnap;
@@ -1730,6 +2022,12 @@ export const netCommandsMethods = {
       baseline.tacticalGauntlet
     );
     if (gauntletDelta !== undefined) deltaSnap.tacticalGauntlet = gauntletDelta;
+
+    const baseExt = baseline as NetSnapshot & NetFactionSnapshotFields;
+    if (!deepEqualJson(slagPools, baseExt.slagPools ?? [])) deltaSnap.slagPools = slagPools;
+    if (!deepEqualJson(photonicLinks, baseExt.photonicLinks ?? [])) deltaSnap.photonicLinks = photonicLinks;
+    if (!deepEqualJson(scrapCrates, baseExt.scrapCrates ?? [])) deltaSnap.scrapCrates = scrapCrates;
+    if (!deepEqualJson(craterMines, baseExt.craterMines ?? [])) deltaSnap.craterMines = craterMines;
 
     return deltaSnap as unknown as NetSnapshot;
   },

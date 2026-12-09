@@ -56,7 +56,35 @@ function isFriendlyViewer(
   return eTeam === viewerTeam;
 }
 
-/** Returns true if an enemy unit is concealed from `viewerTeam` (via stealth park, steam cloud, or stealth state). */
+export interface VisibilityFogLike {
+  isWorldVisible?: (wx: number, wz: number) => boolean;
+  isWorldExplored?: (wx: number, wz: number) => boolean;
+}
+
+export interface VisibilityPhotonicLinkLike {
+  team?: number;
+  x0?: number;
+  z0?: number;
+  x1?: number;
+  z1?: number;
+  ax?: number;
+  az?: number;
+  bx?: number;
+  bz?: number;
+  fromX?: number;
+  fromZ?: number;
+  toX?: number;
+  toZ?: number;
+}
+
+export interface VisibilityScrapCrateLike {
+  x?: number;
+  z?: number;
+  wx?: number;
+  wz?: number;
+}
+
+/** Returns true if an enemy unit is concealed from `viewerTeam` (via stealth park, steam cloud, or optical cloak). */
 export function isEnemyUnitConcealedToViewer(
   unit: VisibilityUnitLike | null | undefined,
   sim: VisibilitySimLike | null | undefined,
@@ -65,12 +93,77 @@ export function isEnemyUnitConcealedToViewer(
 ): boolean {
   if (ignoreFog || !unit || viewerTeam < 0) return false;
   if (isFriendlyViewer(sim, viewerTeam, unit.team)) return false;
+  if ((unit.firingRevealTimer ?? 0) > 0 || (unit.exposedTimer ?? 0) > 0) return false;
+  if (unit.cloaked || unit.stealthed || unit.concealed) return true;
   if (typeof sim?.hazards?.isUnitConcealed === 'function' && sim.hazards.isUnitConcealed(unit, viewerTeam)) {
     return true;
   }
-  if ((unit.firingRevealTimer ?? 0) > 0 || (unit.exposedTimer ?? 0) > 0) return false;
-  if (unit.cloaked || unit.stealthed || unit.concealed) return true;
   return typeof sim?.hazards?.isUnitConcealed !== 'function' && Boolean(unit.inStealthPark || unit.inSteamCloud);
+}
+
+/**
+ * Returns true if a Glassbone Photonic Lattice link is visible to `viewerTeam`:
+ * own/allied links always show; enemy links require BOTH endpoints in live fog vision so
+ * a conduit never leaks a fogged enemy pylon's position.
+ */
+export function isPhotonicLinkVisibleToViewer(
+  link: VisibilityPhotonicLinkLike | null | undefined,
+  sim: VisibilitySimLike | null | undefined,
+  viewerTeam: number,
+  fog: VisibilityFogLike | null | undefined,
+  ignoreFog = false
+): boolean {
+  if (!link) return false;
+  if (ignoreFog || viewerTeam < 0) return true;
+  if (isFriendlyViewer(sim, viewerTeam, link.team)) return true;
+  const x0 = link.x0 ?? link.ax ?? link.fromX;
+  const z0 = link.z0 ?? link.az ?? link.fromZ;
+  const x1 = link.x1 ?? link.bx ?? link.toX;
+  const z1 = link.z1 ?? link.bz ?? link.toZ;
+  if (
+    typeof x0 !== 'number' ||
+    !Number.isFinite(x0) ||
+    typeof z0 !== 'number' ||
+    !Number.isFinite(z0) ||
+    typeof x1 !== 'number' ||
+    !Number.isFinite(x1) ||
+    typeof z1 !== 'number' ||
+    !Number.isFinite(z1)
+  ) {
+    return false;
+  }
+  if (typeof fog?.isWorldVisible === 'function') {
+    return Boolean(fog.isWorldVisible(x0, z0) && fog.isWorldVisible(x1, z1));
+  }
+  if (typeof fog?.isWorldExplored === 'function') {
+    return Boolean(fog.isWorldExplored(x0, z0) && fog.isWorldExplored(x1, z1));
+  }
+  return false;
+}
+
+/**
+ * Returns true if a Rustborn Scrap Crate is visible to `viewerTeam`:
+ * strictly hidden in unexplored/unseen fog so enemy vehicle deaths never leak through FoW.
+ */
+export function isScrapCrateVisibleToViewer(
+  crate: VisibilityScrapCrateLike | null | undefined,
+  fog: VisibilityFogLike | null | undefined,
+  ignoreFog = false
+): boolean {
+  if (!crate) return false;
+  if (ignoreFog) return true;
+  const x = crate.x ?? crate.wx;
+  const z = crate.z ?? crate.wz;
+  if (typeof x !== 'number' || !Number.isFinite(x) || typeof z !== 'number' || !Number.isFinite(z)) {
+    return false;
+  }
+  if (typeof fog?.isWorldVisible === 'function') {
+    return Boolean(fog.isWorldVisible(x, z));
+  }
+  if (typeof fog?.isWorldExplored === 'function') {
+    return Boolean(fog.isWorldExplored(x, z));
+  }
+  return false;
 }
 
 /** Returns true if an armed enemy Sleeper pod is hidden from `viewerTeam`. */
@@ -128,6 +221,7 @@ const SPATIAL_STRATEGY_AUDIO = new Set([
   'building_lockdown',
   'wonder_stage',
   'tow_hook',
+  'tow_harpoon',
   'factory_sabotaged',
 ]);
 

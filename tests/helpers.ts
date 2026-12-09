@@ -32,7 +32,8 @@ export function placeNearSpawn(
   preferDz = -2
 ) {
   const sp = sim.map.spawns[team] || sim.map.spawns[0];
-  if (sim.canPlaceBuilding(team, type, sp.tx + preferDx, sp.tz + preferDz)) {
+  const checkOpts = { free: Boolean(opts?.free), ignoreInfluence: Boolean(opts?.ignoreInfluence) };
+  if (sim.canPlaceBuilding(team, type, sp.tx + preferDx, sp.tz + preferDz, checkOpts)) {
     return sim.placeBuilding(team, type, sp.tx + preferDx, sp.tz + preferDz, opts);
   }
   for (let r = 2; r <= 18; r++) {
@@ -41,7 +42,7 @@ export function placeNearSpawn(
         if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
         const tx = sp.tx + dx;
         const tz = sp.tz + dz;
-        if (sim.canPlaceBuilding(team, type, tx, tz)) {
+        if (sim.canPlaceBuilding(team, type, tx, tz, checkOpts)) {
           return sim.placeBuilding(team, type, tx, tz, opts);
         }
       }

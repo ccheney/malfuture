@@ -13,7 +13,14 @@ import {
   getDefName,
   getDefShort,
   getYardTierName,
+  resolveBuildingDef,
 } from '../config.js';
+import {
+  applyFactionCatalystEffect,
+  applyFactionEmpEffect,
+  applyFactionReconEffect,
+  type FactionMechanicsSimLike,
+} from './factionMechanics.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
 import type {
   SimBuildingState,
@@ -722,6 +729,14 @@ export const buildingsAndPowersMethods = {
       });
       this.pushAudioEvent('recon_sweep', { x: gx, z: gz, team });
       this.sleepers?.exposeInRadius?.(gx, gz, radiusTiles * TILE_SIZE, duration, team);
+      applyFactionReconEffect(
+        this as unknown as FactionMechanicsSimLike,
+        team,
+        gx,
+        gz,
+        radiusTiles * TILE_SIZE,
+        duration
+      );
       const lt = this.localTeam ?? 0;
       if (lt < 0 || this.isAllyTeam(lt, team)) this._updateFog();
       return true;
@@ -737,7 +752,26 @@ export const buildingsAndPowersMethods = {
           !b.poweredOff &&
           !b.lowPower
       );
-      if (!hasEmpTower) return false;
+      let aureliaGlobalVisible = false;
+      if (!hasEmpTower && ts.faction === 'aurelia') {
+        const hasOnlineRadar = this.buildings.some(
+          (b) =>
+            b.team === team &&
+            b.hp > 0 &&
+            (b.buildProgress ?? 1.0) >= 1.0 &&
+            b.type === 'radar' &&
+            !b.poweredOff &&
+            !b.lowPower
+        );
+        if (hasOnlineRadar) {
+          const fog = this.getTeamFog?.(team);
+          const tile = this.map.worldToTile(gx, gz);
+          aureliaGlobalVisible = Boolean(
+            fog?.isWorldVisible ? fog.isWorldVisible(gx, gz) : fog?.isVisible ? fog.isVisible(tile.tx, tile.tz) : false
+          );
+        }
+      }
+      if (!hasEmpTower && !aureliaGlobalVisible) return false;
 
       const cd = this.getPowerFullCooldown(team, 'emp_shockwave');
       ts.powerCooldowns.emp_shockwave = cd;
@@ -752,7 +786,7 @@ export const buildingsAndPowersMethods = {
             b.team === team &&
             b.hp > 0 &&
             (b.buildProgress ?? 1.0) >= 1.0 &&
-            b.type === 'emptower' &&
+            (b.type === 'emptower' || (aureliaGlobalVisible && b.type === 'radar')) &&
             !b.poweredOff &&
             !b.lowPower
         ) ?? null;
@@ -768,13 +802,19 @@ export const buildingsAndPowersMethods = {
         (u, falloff) => {
           u.empTimer = Math.max(u.empTimer || 0, empDur);
           const mult = u.flying ? 2.2 : u.category === 'droid' ? 1.5 : 1.0;
-          this.damageUnit(u, baseDmg * mult * falloff, launcher);
+          this.damageUnit(u, baseDmg * mult * falloff, launcher, { projectile: 'emp_pulse' });
         },
         (b, falloff) => {
           b.empTimer = Math.max(b.empTimer || 0, empDur * 0.8);
-          this.damageBuilding(b, baseDmg * 0.55 * falloff, launcher);
+          this.damageBuilding(b, baseDmg * 0.55 * falloff, launcher, { projectile: 'emp_pulse' });
         }
       );
+
+      applyFactionEmpEffect(this as unknown as FactionMechanicsSimLike, team, gx, gz, radius, empDur);
+      if (ts.faction === 'aurelia') {
+        const lt = this.localTeam ?? 0;
+        if (lt < 0 || this.isAllyTeam(lt, team)) this._updateFog();
+      }
 
       this.pushEffect({
         type: 'emp_dome',
@@ -891,21 +931,6 @@ export const buildingsAndPowersMethods = {
     this._damageGroundTrafficInRadius(gx, gz, radius + 2.0, baseDmg);
     this._alertCivilians(gx, gz, 26);
 
-    // 420 AoE damage (r = 7.5) to enemy units & buildings
-    applyPowerAreaHit(
-      this,
-      team,
-      gx,
-      gz,
-      radius,
-      (u, falloff) => {
-        this.damageUnit(u, baseDmg * falloff, attacker);
-      },
-      (b, falloff) => {
-        this.damageBuilding(b, baseDmg * falloff, attacker, { projectile: 'catalyst' });
-      }
-    );
-
     // Detonate existing Voltaic crystals inside strike radius
     const center = this.map.worldToTile(gx, gz);
     const rTiles = Math.ceil(radius / TILE_SIZE);
@@ -927,26 +952,9 @@ export const buildingsAndPowersMethods = {
       }
     }
 
-    // Seed fresh volatile Voltaic crystals around impact
-    let seeded = 0;
+    // Apply asymmetric faction Catalyst Strike damage, wall fracture, beam sweep, terraforming, lances, or cluster barrage
     this._ensureCrystalObstructGrid();
-    const obstructGrid = this.crystalObstructGrid || (this.pathfinder ? this.pathfinder.propGrid : null);
-    for (let dz = -2; dz <= 2 && seeded < 6; dz++) {
-      for (let dx = -2; dx <= 2 && seeded < 6; dx++) {
-        const cx = center.tx + dx;
-        const cz = center.tz + dz;
-        if (!this.crystalSim.canTileGrowCrystal(cx, cz, this.pathfinder.buildingGrid, obstructGrid, true)) continue;
-        const idx = cz * MAP_SIZE + cx;
-        this.crystalSim.roots[idx] = Math.max(this.crystalSim.roots[idx], 0.85);
-        if (this.crystalSim.amount[idx] === 0) {
-          this.crystalSim.amount[idx] = 28;
-          this.crystalSim.variant[idx] = CRYSTAL_VOLTAIC;
-          this.crystalSim.rootVariant[idx] = CRYSTAL_VOLTAIC;
-          this.crystalSim.growthScale[idx] = 0.4;
-          seeded++;
-        }
-      }
-    }
+    applyFactionCatalystEffect(this as unknown as FactionMechanicsSimLike, team, gx, gz, def);
     this.crystalSim.rebuildRenderData();
     return true;
   },
@@ -1548,6 +1556,9 @@ export const buildingsAndPowersMethods = {
       b.animPhase += dt;
       b.recoil *= Math.exp(-dt * 12);
       b.unloading = false;
+      if ((b.blindFlashTimer ?? 0) > 0) {
+        b.blindFlashTimer = Math.max(0, b.blindFlashTimer! - dt);
+      }
 
       // Packing Construction Yard -> MCV
       if (b.packing && b.type === 'yard') {
@@ -1721,8 +1732,9 @@ export const buildingsAndPowersMethods = {
             this._applyYardTierStats(b, nextTier, { healDelta: true });
           } else if (siloSpec) {
             const prevMax = b.maxHp;
-            const def = BUILDINGS[b.type];
-            const facHpMult = this.getFaction(b.team).hpMult ?? 1.0;
+            const def = resolveBuildingDef(b.type, this.teams[b.team]?.faction) || BUILDINGS[b.type];
+            const fac = this.getFaction(b.team);
+            const facHpMult = fac.buildingHpMult ?? fac.hpMult ?? 1.0;
             const nextMax = Math.round((def?.hp || prevMax) * facHpMult * (1 + siloSpec.hpBonus));
             b.maxHp = Math.max(prevMax, nextMax);
             if (b.maxHp > prevMax) b.hp = Math.min(b.maxHp, b.hp + (b.maxHp - prevMax));

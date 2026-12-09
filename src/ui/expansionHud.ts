@@ -761,14 +761,14 @@ export class ExpansionHud extends CachedDomController {
     }
     const apexSummary =
       localFaction === 'glassbone'
-        ? 'Prism & Rail beams chain to a 2nd target'
+        ? '+1 Extra Prism Split on Prism & Rail beams'
         : localFaction === 'chitin'
-          ? '2× Vitrix regen & spawn sporelings on death'
+          ? '2× Vitrix Regen & Global Death Sporelings'
           : localFaction === 'aurelia'
-            ? '+15% Armor & +1 beam chain target'
+            ? '+15% Armor & +25% Shield Recharge'
             : localFaction === 'rustborn'
-              ? '+30% Salvage yield & +1.2 Siege splash'
-              : '+20% Armor, +1.5 Siege splash & Orbital Drop-Bunker';
+              ? '+30% Salvage, +1.2 Siege Splash & Bonus Scrap Crates'
+              : '+20% Armor, +1.5 Siege Splash & 45s Drop-Bunker';
     return [
       {
         tier: 1,
@@ -1399,11 +1399,16 @@ export class ExpansionHud extends CachedDomController {
         ? friendlySocketed
         : (summary?.teamSocketed ?? summary?.teamCoreCount ?? friendlySocketed);
 
-    // Faction Calldowns: Ironbloom Core-2 Drop-Bunker & Neutral Tech Sky-Drop Pad
+    // Faction Calldowns: Ironbloom Drop-Bunker (Core-2 or Doctrine A Bastion Foundry) & Neutral Tech Sky-Drop Pad
     const localFaction = team.faction || team.factionId || 'ironbloom';
     const bunkerUnlocked = Boolean(
       localFaction === 'ironbloom' &&
-      (bonuses?.dropBunkerUnlocked || bonuses?.apex || effectiveOwned >= 2 || relicSys?.canUseDropBunker?.(playerTeam))
+      (bonuses?.dropBunkerUnlocked ||
+        bonuses?.dropBunkerReady ||
+        (bonuses?.dropBunkerCooldown ?? 0) > 0 ||
+        bonuses?.apex ||
+        effectiveOwned >= 2 ||
+        relicSys?.canUseDropBunker?.(playerTeam))
     );
     const bunkerCd = Math.max(
       0,
@@ -1469,14 +1474,14 @@ export class ExpansionHud extends CachedDomController {
     const apexTooltip = tier2Spec?.summary
       ? `Core 2 — Apex Protocol: ${tier2Spec.summary}`
       : localFaction === 'glassbone'
-        ? 'Core 2 — Apex Protocol: Prism & Rail beams chain to 2nd enemy'
+        ? 'Core 2 — Apex Protocol: +1 Extra Prism Split on Prism & Rail beams'
         : localFaction === 'chitin'
-          ? 'Core 2 — Apex Protocol: 2× Vitrix regen & death sporelings'
+          ? 'Core 2 — Apex Protocol: 2× Vitrix Regen & Global Death Sporelings'
           : localFaction === 'aurelia'
-            ? 'Core 2 — Apex Protocol: +15% Armor & +1 beam chain'
+            ? 'Core 2 — Apex Protocol: +15% Armor & +25% Shield Recharge'
             : localFaction === 'rustborn'
-              ? 'Core 2 — Apex Protocol: +30% Salvage & +1.2 Siege splash'
-              : 'Core 2 — Apex Protocol: +20% Armor, Siege Splash & Drop-Bunker';
+              ? 'Core 2 — Apex Protocol: +30% Salvage, +1.2 Siege Splash & Bonus Scrap Crates'
+              : 'Core 2 — Apex Protocol: +20% Armor, +1.5 Siege Splash & 45s Drop-Bunker';
 
     for (const badge of this.tierBadges) {
       const tier = Number(badge.dataset.tier || 1);

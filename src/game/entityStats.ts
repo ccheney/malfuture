@@ -23,6 +23,8 @@ import {
   getRoleTagLabel,
   getVetRankName,
   getYardTierName,
+  resolveBuildingDef,
+  resolveUnitDef,
 } from './config.js';
 import { clamp } from '../engine/math.js';
 import { coverFieldMultiplierAfterWall, getCoverDamageMultiplier } from './sim/combat.js';
@@ -129,11 +131,22 @@ export function getEntityInspectorData(
     return { role: '', description: '', maxHp: 0, baseHp: 0, hpDelta: 0, stats: [], buffs: [] };
   }
 
+  const team = entity.team ?? 0;
+  const ts = sim.teams?.[team];
+  const research = ts?.research instanceof Set ? ts.research : new Set(Array.isArray(ts?.research) ? ts.research : []);
+  const factionId = ts?.faction || 'ironbloom';
+  const faction: FactionDef =
+    typeof sim.getFaction === 'function' ? sim.getFaction(team) : FACTIONS[factionId] || FACTIONS.ironbloom;
+
   const isBuilding = entity.kind === 'building' || Boolean(BUILDINGS[entity.type] && !UNITS[entity.type]);
   const buildingEntity = isBuilding ? (entity as BuildingState) : null;
   const unitEntity = !isBuilding ? (entity as UnitState) : null;
-  const buildingDef: BuildingDef | undefined = isBuilding ? BUILDINGS[entity.type] : undefined;
-  const unitDef: UnitDef | undefined = !isBuilding ? UNITS[entity.type] : undefined;
+  const buildingDef: BuildingDef | undefined = isBuilding
+    ? resolveBuildingDef(entity.type, factionId) || BUILDINGS[entity.type]
+    : undefined;
+  const unitDef: UnitDef | undefined = !isBuilding
+    ? resolveUnitDef(entity.type, factionId) || UNITS[entity.type]
+    : undefined;
   const def = buildingDef || unitDef;
   if (!def) {
     return {
@@ -146,13 +159,6 @@ export function getEntityInspectorData(
       buffs: [],
     };
   }
-
-  const team = entity.team ?? 0;
-  const ts = sim.teams?.[team];
-  const research = ts?.research instanceof Set ? ts.research : new Set(Array.isArray(ts?.research) ? ts.research : []);
-  const factionId = ts?.faction || 'ironbloom';
-  const faction: FactionDef =
-    typeof sim.getFaction === 'function' ? sim.getFaction(team) : FACTIONS[factionId] || FACTIONS.ironbloom;
 
   const relicBonuses = sim.relics?.getTeamBonuses?.(team) || null;
   const stratDir = sim.strategy?.getDirectiveBonuses?.(team) || null;
@@ -217,6 +223,21 @@ export function getEntityInspectorData(
       delta: `${sign}${hpDelta}`,
       state: hpDelta > 0 ? 'buff' : 'debuff',
       title: `Base ${baseHp} HP (${sign}${hpDelta} from active modifiers)`,
+    });
+  }
+
+  // Personal Aegis Shield (units and non-dome Aurelia structures)
+  const personalMaxShield =
+    entity.type !== 'aegis_dome' ? Math.round(Number((entity as { maxShieldHp?: number }).maxShieldHp ?? 0)) : 0;
+  if (personalMaxShield > 0) {
+    const personalCurShield = Math.max(0, Math.round(Number((entity as { shieldHp?: number }).shieldHp ?? 0)));
+    stats.push({
+      id: 'shield',
+      label: 'SHIELD',
+      value: `${personalCurShield}/${personalMaxShield}`,
+      delta: '',
+      state: personalCurShield > 0 ? 'buff' : 'debuff',
+      title: `Personal Aegis Shield (${personalCurShield} / ${personalMaxShield})`,
     });
   }
 
@@ -377,6 +398,7 @@ export function getEntityInspectorData(
     const leviDmgMult = leviAura?.damageMult ?? 1.0;
     const bpDmgMult = blueprintBuff?.damageMult ?? 1.0;
     const wonderDmgMult = unitEntity ? (wonderBonus?.damageMult ?? 1.0) : 1.0;
+    const scrapDmgMult = unitEntity && (unitEntity.scrapTier ?? 0) >= 2 ? 1.25 : 1.0;
     const hazAccMult = unitEntity
       ? (sim.hazards?.getAccuracyMult?.(unitEntity) ?? (unitEntity.inSteamCloud ? 0.55 : 1.0))
       : 1.0;
@@ -389,6 +411,7 @@ export function getEntityInspectorData(
       leviDmgMult *
       bpDmgMult *
       wonderDmgMult *
+      scrapDmgMult *
       hazAccMult;
 
     const effShotDmg = Math.round(curW.damage * dmgMult);
@@ -410,8 +433,9 @@ export function getEntityInspectorData(
     const obeliskRateMult = isBuilding && entity.type === 'obelisk' && research.has('upg_power_grid') ? 1.2 : 1.0;
     const aiRateMult = research.has('upg_ai_telemetry') ? 1.2 : 1.0;
     const relicDefRateMult = isBuilding ? (relicBonuses?.defenseFireRateMult ?? 1.0) : 1.0;
+    const scrapRateMult = unitEntity && (unitEntity.scrapTier ?? 0) >= 1 ? 1.15 : 1.0;
     const stratRateMult = (stratDir?.rofMult ?? 1.0) * (stratAdj?.bastionFireRateMult ?? 1.0);
-    const totalRateMult = obeliskRateMult * aiRateMult * relicDefRateMult * stratRateMult;
+    const totalRateMult = obeliskRateMult * aiRateMult * relicDefRateMult * scrapRateMult * stratRateMult;
     const effCd = Math.max(0.05, (curW.cooldown || 1) / totalRateMult);
     const hasSwarmUpgrade = research.has('upg_swarm_ai');
     const baseSortie =
@@ -443,12 +467,14 @@ export function getEntityInspectorData(
 
     const docRangeMult = stratDoc?.rangeMult ?? 1.0;
     const behindWall = unitEntity ? Boolean(sim.isUnitBehindFriendlyWall?.(unitEntity)) : false;
+    const anchoredRangeMult = unitEntity?.anchored ? 1.35 : 1.0;
     const disasterRangeMult = curW.projectile === 'swarm' ? (sim.disasters?.getSortieRangeMult?.(entity) ?? 1.0) : 1.0;
     const effRange = round1(
       curW.range *
         (research.has('upg_sat_optics') ? 1.2 : 1.0) *
         docRangeMult *
         (behindWall ? 1.15 : 1.0) *
+        anchoredRangeMult *
         disasterRangeMult
     );
     const baseRange = round1(baseW.range);
@@ -488,6 +514,21 @@ export function getEntityInspectorData(
     if (curW.interceptsSwarms) {
       buffs.push({ label: 'Intercepts Swarms', kind: 'trait' });
     }
+    if ((curW.prismSplitCount ?? 0) > 0) {
+      buffs.push({ label: `Prism Split ×${curW.prismSplitCount}`, kind: 'trait' });
+    }
+    if (curW.piercingLine) {
+      buffs.push({ label: 'Line-Piercing', kind: 'trait' });
+    }
+    if ((curW.corrosiveStacks ?? 0) > 0) {
+      buffs.push({ label: `Corrosive ×${curW.corrosiveStacks}`, kind: 'trait' });
+    }
+    if (curW.fireOnMove) {
+      buffs.push({ label: 'Fire on Move', kind: 'trait' });
+    }
+    if ((curW.burnDps ?? 0) > 0) {
+      buffs.push({ label: `Incendiary ${curW.burnDps}/s`, kind: 'trait' });
+    }
   }
 
   // Movement Speed (units)
@@ -499,8 +540,12 @@ export function getEntityInspectorData(
     const terMult = sim.hazards?.getTerrainSpeedMult?.(unitEntity) ?? 1.0;
     const docSpdMult = stratDoc?.speedMult ?? 1.0;
     const dirSpdMult = stratDir?.speedMult ?? 1.0;
+    const harpoonMult = (unitEntity.harpoonedTimer ?? 0) > 0 ? 0.4 : 1.0;
+    const anchorMult = unitEntity.anchored || (unitEntity.morphProgress ?? 0) > 0 ? 0 : 1.0;
     const curBase = unitEntity.speed ?? baseSpeed * (faction.speedMult ?? 1.0);
-    const effSpeed = round1(curBase * empMult * craterMult * disMult * terMult * docSpdMult * dirSpdMult);
+    const effSpeed = round1(
+      curBase * empMult * craterMult * disMult * terMult * docSpdMult * dirSpdMult * harpoonMult * anchorMult
+    );
     const spdDelta = effSpeed - baseSpeed;
     stats.push({
       id: 'speed',
@@ -1006,8 +1051,39 @@ export function getEntityInspectorData(
     if (unitDef.flying) buffs.push({ label: 'Airborne', kind: 'trait', title: 'Flies over cliffs, rivers & walls' });
     else if (unitDef.maglev)
       buffs.push({ label: 'Maglev Hover', kind: 'trait', title: 'Glides smoothly across deep water & fords' });
+    else if (unitDef.movementClass === 'hover' || unitDef.canCrossWater || unitEntity.canCrossWater)
+      buffs.push({ label: 'Hover', kind: 'trait', title: 'Glides smoothly across water and acid channels' });
     if (unitDef.isEngineer) buffs.push({ label: 'Capture & Repair', kind: 'trait' });
-    if (unitEntity.cloaked || unitEntity.stealthed) buffs.push({ label: 'Stealth Concealed', kind: 'buff' });
+    const isCloakedActive =
+      Boolean(unitEntity.cloaked || unitEntity.stealthed) &&
+      !((unitEntity.firingRevealTimer ?? 0) > 0) &&
+      !((unitEntity.exposedTimer ?? 0) > 0);
+    if (isCloakedActive) buffs.push({ label: 'CLOAKED', kind: 'buff' });
+    if (unitEntity.anchored) {
+      buffs.push({ label: 'ANCHORED', kind: 'buff', title: '+35% range, +1.4 splash, molten slag shells' });
+    }
+    if ((unitEntity.scrapTier ?? 0) >= 1) {
+      const tier = Math.min(2, Math.floor(unitEntity.scrapTier ?? 1));
+      buffs.push({
+        label: `SCRAP T${tier}`,
+        kind: 'buff',
+        title: tier >= 2 ? '+30% HP, +25% DMG, Nitro-Core blast' : '+15% HP, +15% ROF',
+      });
+    }
+    if ((unitEntity.harpoonedTimer ?? 0) > 0) {
+      buffs.push({ label: 'HARPOONED', kind: 'debuff', title: 'Tethered by Tow-Rig (-60% speed)' });
+    }
+    if ((unitEntity.morphProgress ?? 0) > 0) {
+      const pct = Math.round(clamp(unitEntity.morphProgress ?? 0, 0, 1) * 100);
+      buffs.push({ label: `MORPH ${pct}%`, kind: 'buff' });
+    }
+    if (unitEntity.packedBuildingType) {
+      const bDef = BUILDINGS[unitEntity.packedBuildingType];
+      buffs.push({
+        label: `PACKED ${bDef ? getDefShort(bDef, factionId).toUpperCase() : unitEntity.packedBuildingType.toUpperCase()}`,
+        kind: 'trait',
+      });
+    }
     if (unitEntity.pathBlocked) {
       buffs.push({
         label: unitEntity.pathBlockedReason || 'PATH BLOCKED — CLEAR OBSTRUCTION',
@@ -1016,6 +1092,65 @@ export function getEntityInspectorData(
           'Worker cannot find a clear path to its Refinery, Smelter, or resource node. Clear obstacles or place a Wall Gate.',
       });
     }
+  }
+
+  // Faction-asymmetry live building & status badges
+  if (buildingEntity) {
+    const fStacks = Math.max(
+      0,
+      Math.min(2, Math.round(Number(buildingEntity.furnaceStacks ?? stratAdj?.furnaceStacks ?? 0)))
+    );
+    if (fStacks >= 1) {
+      buffs.push({
+        label: `FURNACE x${fStacks}`,
+        kind: 'buff',
+        title:
+          fStacks >= 2
+            ? 'Redline Overpressure (+35% prod / +25% turret ROF)'
+            : 'Stoked Overpressure (+20% prod / +15% turret ROF)',
+      });
+    }
+    const hTier = Math.max(0, Math.round(Number(buildingEntity.harmonicTier ?? 0)));
+    if (hTier >= 1) {
+      buffs.push({
+        label: `HARMONIC +${hTier}`,
+        kind: 'buff',
+        title: `Photonic Lattice Harmonic Tier ${hTier}`,
+      });
+    }
+    const siphonPow = Math.round(Number(buildingEntity.siphonPower ?? 0));
+    if (siphonPow > 0) {
+      buffs.push({
+        label: `SIPHON +${siphonPow}⚡`,
+        kind: 'buff',
+        title: 'Bootleg Grid Siphon bonus power',
+      });
+    }
+    if ((buildingEntity.freezeTimer ?? 0) > 0) {
+      buffs.push({ label: 'FROZEN -25%', kind: 'debuff', title: 'Regulatory Freeze (-25% queue speed)' });
+    }
+    if ((buildingEntity.armorFractureTimer ?? 0) > 0) {
+      buffs.push({ label: 'FRACTURED', kind: 'debuff', title: 'Slag-fractured armor (+40% damage taken)' });
+    }
+  }
+
+  // Shared tactical marks & Corrosive Bile debuff (units & buildings)
+  const bileStacks = Math.max(0, Math.round(Number((entity as { corrosionStacks?: number }).corrosionStacks ?? 0)));
+  if (bileStacks > 0) {
+    buffs.push({
+      label: `BILE -${bileStacks * 12}%`,
+      kind: 'debuff',
+      title: `Corrosive Bile (${bileStacks} stack${bileStacks > 1 ? 's' : ''}: +${bileStacks * 12}% damage taken, ${bileStacks * 6} DPS)`,
+    });
+  }
+  if (Number((entity as { bountyTimer?: number }).bountyTimer ?? 0) > 0) {
+    buffs.push({ label: 'BOUNTY', kind: 'debuff', title: 'Scrap Bounty Mark (+50 VTX / +20 Alloy on kill)' });
+  }
+  if (Number((entity as { thermalMarkTimer?: number }).thermalMarkTimer ?? 0) > 0) {
+    buffs.push({ label: 'THERMAL', kind: 'debuff', title: 'Thermal Vulnerability (+15% damage taken)' });
+  }
+  if (Number((entity as { preyMarkTimer?: number }).preyMarkTimer ?? 0) > 0) {
+    buffs.push({ label: 'PREY', kind: 'debuff', title: 'Prey Scent (+20% Chitin chase speed)' });
   }
 
   const relicEffects = resolveRelicActiveEffects(relicBonuses, factionId);

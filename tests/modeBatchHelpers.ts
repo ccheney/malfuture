@@ -419,7 +419,7 @@ export function findFreePlacementSpot(
   const anchorTx = yard ? yard.tx : Math.floor(MAP_SIZE / 2);
   const anchorTz = yard ? yard.tz : Math.floor(MAP_SIZE / 2);
   return searchRingTiles(anchorTx, anchorTz, minRadius, maxRadius, 2, MAP_SIZE - 5, (tx, tz) =>
-    sim.canPlaceBuilding(team, type, tx, tz)
+    sim.canPlaceBuilding(team, type, tx, tz, { free: true, ignoreInfluence: true })
   );
 }
 

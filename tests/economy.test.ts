@@ -369,13 +369,17 @@ test('Research queue, cancellation refund, and all 6 live upgrade bonuses', () =
   const dummy = must(sim.spawnUnit(1, 'siege', obelisk.x + 5, obelisk.z));
   const dummyStartHp = dummy.hp;
   sim._fireWeapon(tank, must(tank.weapon), dummy);
-  assert.equal(sim.projectiles[sim.projectiles.length - 1].damage, must(UNITS.tank.weapon).damage * 1.25);
+  assert.ok(
+    dummyStartHp - dummy.hp >= must(tank.weapon).damage * 1.25 - 0.5,
+    'Glassbone Obsidian Wraith applies +25% upg_voltaic_ammo prism damage'
+  );
+  const afterTankHp = dummy.hp;
   sim._fireWeapon(obelisk, must(obelisk.weapon), dummy);
   assert.ok(
     Math.abs(obelisk.cooldown - must(BUILDINGS.obelisk.weapon).cooldown / 1.2) < 1e-4,
     'Obelisk fires 20% faster'
   );
-  assert.ok(dummy.hp < dummyStartHp);
+  assert.ok(dummy.hp < afterTankHp);
 });
 
 // 19. Building Power Toggle
@@ -440,9 +444,10 @@ test('Orbital Satellite Pass sweeps Fog of War & Alloy Smelter + Salvage Relay i
     sim.units.some((u) => u.team === 0 && u.type === 'salvager'),
     'Completing an Alloy Smelter must spawn a free Salvage Crawler'
   );
+  const expectedSmelt = sim.teams[0].faction === 'ironbloom' && (smelter.furnaceStacks ?? 0) >= 1 ? 0.6 : 0;
   assert.ok(
-    Math.abs(sim.teams[0].alloyIncome - baseRate) < 0.05,
-    `Alloy Smelter passive rate is 0 (base ${baseRate}, got ${sim.teams[0].alloyIncome})`
+    Math.abs(sim.teams[0].alloyIncome - (baseRate + expectedSmelt)) < 0.05,
+    `Alloy Smelter passive rate matches faction rule (base ${baseRate}, expected +${expectedSmelt}, got ${sim.teams[0].alloyIncome})`
   );
 
   // Capture a Salvage Relay with a friendly unit and verify Relay Alloy + VTX income
@@ -1289,7 +1294,11 @@ test('All crystals are unobstructed, visibly scaled >=0.35, sync height after cr
         assert.equal(liveObstruct[idx], 0, 'HARVESTING target must never be obstructed by a prop');
         const cPos = csLive.getTileCrystalWorldPos(tx, tz);
         const d = Math.hypot(cPos.x - u.x, cPos.z - u.z);
-        assert.ok(d <= 2.35, `Harvester distance ${d.toFixed(2)} must stay <= 2.35u while harvesting`);
+        const maxHarvestDist = simLive.teams[u.team]?.faction === 'glassbone' ? 3.65 : 2.35;
+        assert.ok(
+          d <= maxHarvestDist,
+          `Harvester distance ${d.toFixed(2)} must stay <= ${maxHarvestDist}u while harvesting`
+        );
       }
     }
   }

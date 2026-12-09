@@ -9,9 +9,14 @@
  *  - `exposeInRadius(wx, wz, radius, duration)` reveals stealthed enemy sleepers.
  */
 
-import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
-import { BUILDINGS, getDefName, getDefShort } from './config.js';
+import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { BUILDINGS, getDefName, getDefShort, resolveBuildingDef } from './config.js';
 import type { BuildingState, SimulationLike, TeamState, UnitState } from './types.js';
+import {
+  applyCorrosiveBile,
+  spawnChitinDeathSporelings,
+  type FactionMechanicsSimLike,
+} from './sim/factionMechanics.js';
 import {
   WorldSystemBase,
   applyUnitDamageFallback,
@@ -86,6 +91,10 @@ export interface SleeperSimLike extends Omit<SimulationLike, 'map'> {
   map?: NonNullable<SimulationLike['map']> & {
     tileToWorld?: (tx: number, tz: number) => { x: number; z: number };
   };
+  crystalSim?: {
+    roots?: Float32Array;
+    amount?: Uint16Array | Uint8Array;
+  } | null;
   popups?: Array<Record<string, unknown>>;
   reconZones?: ReconZoneLike[];
   teams?: TeamState[];
@@ -205,6 +214,9 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
     }
 
     const pos = resolveCoords(this.sim, building);
+    const sTeam = building.team ?? 0;
+    const sFac = this.sim?.teams?.[sTeam]?.faction;
+    const sleeperDef = resolveBuildingDef('sleeper', sFac);
     const graceRaw = 'graceTimer' in building ? building.graceTimer : undefined;
     const batteryRaw = 'battery' in building ? building.battery : undefined;
     const triggerRadiusRaw = 'triggerRadius' in building ? building.triggerRadius : undefined;
@@ -213,8 +225,8 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
     const burstDamageRaw = 'burstDamage' in building ? building.burstDamage : undefined;
     const exposedTimerRaw = 'exposedTimer' in building ? building.exposedTimer : undefined;
 
-    const graceTimer =
-      typeof graceRaw === 'number' && Number.isFinite(graceRaw) ? Math.max(0, graceRaw) : SLEEPER_GRACE_TIME;
+    const defaultGrace = sFac === 'chitin' ? 12.0 : SLEEPER_GRACE_TIME;
+    const graceTimer = typeof graceRaw === 'number' && Number.isFinite(graceRaw) ? Math.max(0, graceRaw) : defaultGrace;
     const battery = typeof batteryRaw === 'number' && Number.isFinite(batteryRaw) ? clamp(batteryRaw, 0, 100) : 100;
     const armedImmediately = graceTimer <= 0 && battery > 0;
     const state: SleeperStateName = battery <= 0 ? 'depleted' : armedImmediately ? 'armed' : 'grace';
@@ -231,7 +243,7 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
       id: this.nextSleeperId++,
       buildingId: isBuildingEntity ? (building.id ?? null) : null,
       externalId: !isBuildingEntity ? (building.id ?? null) : null,
-      team: building.team ?? 0,
+      team: sTeam,
       x: pos.x,
       y:
         typeof building.y === 'number' && Number.isFinite(building.y) ? building.y : getGroundY(this.sim, pos.x, pos.z),
@@ -243,7 +255,7 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
       triggerRadius:
         typeof triggerRadiusRaw === 'number' && Number.isFinite(triggerRadiusRaw)
           ? triggerRadiusRaw
-          : SLEEPER_TRIGGER_RADIUS,
+          : (sleeperDef?.ambushRadius ?? SLEEPER_TRIGGER_RADIUS),
       blastRadius:
         typeof blastRadiusRaw === 'number' && Number.isFinite(blastRadiusRaw) ? blastRadiusRaw : SLEEPER_BLAST_RADIUS,
       empDuration:
@@ -356,6 +368,7 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
     let hitViewerSide = false;
 
     if (sim) {
+      const sFac = sim.teams?.[s.team]?.faction || 'ironbloom';
       const units = sim.units || [];
       for (let i = 0; i < units.length; i++) {
         const u = units[i];
@@ -367,6 +380,14 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
           const dmg = Math.round(s.burstDamage * falloff);
           u.empTimer = Math.max(u.empTimer || 0, s.empDuration * falloff);
           applyUnitDamageFallback(sim, u, dmg, { kind: 'sleeper', id: s.id, team: s.team }, { isSleeperBurst: true });
+          if (u.hp > 0) {
+            if (sFac === 'chitin') {
+              applyCorrosiveBile(u, 2);
+            } else if (sFac === 'glassbone') {
+              const uBlind = u as UnitState & { blindFlashTimer?: number };
+              uBlind.blindFlashTimer = Math.max(uBlind.blindFlashTimer ?? 0, 5.5);
+            }
+          }
           if (isViewerSide(u.team)) hitViewerSide = true;
           hitCount++;
           totalDamage += dmg;
@@ -387,8 +408,33 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
           } else {
             b.hp = Math.max(0, b.hp - bDmg);
           }
+          if (b.hp > 0) {
+            if (sFac === 'chitin') {
+              applyCorrosiveBile(b as BuildingState & { corrosionStacks?: number; corrosionTimer?: number }, 2);
+            } else if (sFac === 'glassbone') {
+              const bBlind = b as BuildingState & { blindFlashTimer?: number };
+              bBlind.blindFlashTimer = Math.max(bBlind.blindFlashTimer ?? 0, 5.5);
+            }
+          }
           if (isViewerSide(b.team)) hitViewerSide = true;
         }
+      }
+
+      // Chitin sleeper erupts with volatile broodling burst; Glassbone sleeper emits Refractive Blind Flash cue.
+      if (sFac === 'chitin') {
+        spawnChitinDeathSporelings(sim as unknown as FactionMechanicsSimLike, {
+          id: s.buildingId ?? s.id,
+          kind: 'building',
+          type: 'sleeper',
+          team: s.team,
+          x: s.x,
+          y: s.y,
+          z: s.z,
+          hp: 1,
+          maxHp: 1,
+        });
+      } else if (sFac === 'glassbone') {
+        this._emitAudio('prism_refract', { x: s.x, z: s.z, team: s.team, sleeperId: s.id });
       }
 
       if (s.buildingId !== null) {
@@ -428,7 +474,6 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
         life: 0.55,
         maxLife: 0.55,
       });
-      const sFac = sim.teams?.[s.team]?.faction || 'ironbloom';
       const sShort = getDefShort(BUILDINGS.sleeper, sFac).toUpperCase();
       const sName = getDefName(BUILDINGS.sleeper, sFac).toUpperCase();
       this._emitPopup(`${sShort} SPRUNG!`, s.x, s.z, s.team, '#38e8ff');
@@ -517,7 +562,17 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
           }
         }
       } else if (s.state === 'armed') {
-        s.battery = Math.max(0, s.battery - dt * SLEEPER_BATTERY_DECAY_RATE);
+        // Chitin Burrow-Cysts draw nutrients from Vitrix roots/crystals with 0 battery decay.
+        let chitinOnRoots = false;
+        if (sim?.teams?.[s.team]?.faction === 'chitin' && sim.crystalSim) {
+          const tx = clamp(Math.floor(s.x / TILE_SIZE), 0, MAP_SIZE - 1);
+          const tz = clamp(Math.floor(s.z / TILE_SIZE), 0, MAP_SIZE - 1);
+          const cIdx = tz * MAP_SIZE + tx;
+          chitinOnRoots = (sim.crystalSim.roots?.[cIdx] ?? 0) >= 0.15 || (sim.crystalSim.amount?.[cIdx] ?? 0) > 0;
+        }
+        if (!chitinOnRoots) {
+          s.battery = Math.max(0, s.battery - dt * SLEEPER_BATTERY_DECAY_RATE);
+        }
         if (s.battery <= 0) {
           s.state = 'depleted';
           s.stealthed = false;

@@ -7,6 +7,7 @@ import {
   BASE_ALLOY_STORAGE,
   BUILDINGS,
   REPAIR_CONFIG,
+  resolveBuildingDef,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSuperweaponRaceConfig,
@@ -37,7 +38,20 @@ import type {
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
 import { restoreWaypoints } from './commands.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
-import { getSimNetInterpState, type NetBuildingInterpFields, type NetDeltaSnapshot } from './netCommands.js';
+import {
+  getSimNetInterpState,
+  type NetBuildingInterpFields,
+  type NetDeltaSnapshot,
+  type NetFactionSnapshotFields,
+} from './netCommands.js';
+import type { CraterMineEntry, PhotonicLinkEntry, ScrapCrateEntry, SlagPoolEntry } from './factionMechanics.js';
+
+interface FactionNetApplyHost {
+  slagPools?: SlagPoolEntry[];
+  photonicLinks?: PhotonicLinkEntry[];
+  scrapCrates?: ScrapCrateEntry[];
+  craterMines?: CraterMineEntry[];
+}
 
 /**
  * A guest's own queue entry shown before the host confirms it (#172). Presentation only: it lives in
@@ -488,6 +502,76 @@ export const netSnapshotApplyMethods = {
           if (harvestAnchor !== undefined) {
             u.harvestAnchor = harvestAnchor;
           }
+          const ufm =
+            row.length > 33 && row[33] && typeof row[33] === 'object' && !Array.isArray(row[33])
+              ? (row[33] as Record<string, unknown>)
+              : null;
+          if (ufm) {
+            u.maxShieldHp = typeof ufm.msh === 'number' ? ufm.msh : 0;
+            u.shieldHp = typeof ufm.sh === 'number' ? ufm.sh : 0;
+            u.shieldRegenDelay = typeof ufm.srd === 'number' ? ufm.srd : 0;
+            u.scrapTier = typeof ufm.st === 'number' ? ufm.st : 0;
+            u.corrosionStacks = typeof ufm.cs === 'number' ? ufm.cs : 0;
+            u.corrosionTimer = typeof ufm.ct === 'number' ? ufm.ct : 0;
+            u.anchored = Boolean(ufm.an);
+            u.anchorProgress = typeof ufm.ap === 'number' ? ufm.ap : 0;
+            u.cloaked = Boolean(ufm.cl);
+            u.stealthed = Boolean(ufm.sl);
+            u.cloakTimer = typeof ufm.clk === 'number' ? ufm.clk : 0;
+            u.firingRevealTimer = typeof ufm.fr === 'number' ? ufm.fr : 0;
+            u.exposedTimer = typeof ufm.ex === 'number' ? ufm.ex : 0;
+            u.leapCooldown = typeof ufm.lc === 'number' ? ufm.lc : 0;
+            u.harpoonCooldown = typeof ufm.hc === 'number' ? ufm.hc : 0;
+            u.harpoonedTimer = typeof ufm.ht === 'number' ? ufm.ht : 0;
+            u.harpoonedById = typeof ufm.hb === 'number' ? ufm.hb : null;
+            u.bountyTimer = typeof ufm.bt === 'number' ? ufm.bt : 0;
+            u.thermalMarkTimer = typeof ufm.tm === 'number' ? ufm.tm : 0;
+            u.preyMarkTimer = typeof ufm.pm === 'number' ? ufm.pm : 0;
+            u.burnTimer = typeof ufm.br === 'number' ? ufm.br : 0;
+            u.burnDps = typeof ufm.bd === 'number' ? ufm.bd : 0;
+            u.morphTargetType = typeof ufm.mt === 'string' ? ufm.mt : null;
+            u.morphProgress = typeof ufm.mp === 'number' ? ufm.mp : 0;
+            u.packedBuildingType = ufm.pb === 'factory' || ufm.pb === 'droidbay' ? ufm.pb : null;
+            u.mirageDecoyCooldown = typeof ufm.mdc === 'number' ? ufm.mdc : 0;
+            u.isDecoy = Boolean(ufm.dc);
+            u.decoyTimer = typeof ufm.dt === 'number' ? ufm.dt : 0;
+            u.decoyOwnerId = typeof ufm.do === 'number' ? ufm.do : null;
+            u.isBroodling = Boolean(ufm.brdl);
+            u.broodlingTimer = typeof ufm.brdt === 'number' ? ufm.brdt : 0;
+            if (ufm.cw !== undefined) u.canCrossWater = Boolean(ufm.cw);
+          } else {
+            u.maxShieldHp = 0;
+            u.shieldHp = 0;
+            u.shieldRegenDelay = 0;
+            u.scrapTier = 0;
+            u.corrosionStacks = 0;
+            u.corrosionTimer = 0;
+            u.anchored = false;
+            u.anchorProgress = 0;
+            u.cloaked = false;
+            u.stealthed = false;
+            u.cloakTimer = 0;
+            u.firingRevealTimer = 0;
+            u.exposedTimer = 0;
+            u.leapCooldown = 0;
+            u.harpoonCooldown = 0;
+            u.harpoonedTimer = 0;
+            u.harpoonedById = null;
+            u.bountyTimer = 0;
+            u.thermalMarkTimer = 0;
+            u.preyMarkTimer = 0;
+            u.burnTimer = 0;
+            u.burnDps = 0;
+            u.morphTargetType = null;
+            u.morphProgress = 0;
+            u.packedBuildingType = null;
+            u.mirageDecoyCooldown = 0;
+            u.isDecoy = false;
+            u.decoyTimer = 0;
+            u.decoyOwnerId = null;
+            u.isBroodling = false;
+            u.broodlingTimer = 0;
+          }
           u._netX = x;
           u._netY = y;
           u._netZ = z;
@@ -546,8 +630,16 @@ export const netSnapshotApplyMethods = {
         const rocketProgress = (row[27] as number | undefined) || 0;
         const flightCount = (row[28] as number | undefined) || 0;
         const catchCarriageY = row[29] as number | undefined;
-        const catchArmClose = row[30] as number | undefined;
-        const missionPhase = (row[31] as string | undefined) || '';
+        const catchArmClose = type === 'launchpad' ? (row[30] as number | undefined) : undefined;
+        const missionPhase = type === 'launchpad' ? (row[31] as string | undefined) || '' : '';
+        const bfmRaw = type === 'launchpad' ? (row.length > 32 ? row[32] : null) : row.length > 28 ? row[28] : null;
+        const bfm =
+          bfmRaw && typeof bfmRaw === 'object' && !Array.isArray(bfmRaw) ? (bfmRaw as Record<string, unknown>) : null;
+        const furnaceStacks = typeof bfm?.fs === 'number' ? bfm.fs : 0;
+        const harmonicTier = typeof bfm?.ht === 'number' ? bfm.ht : 0;
+        const siphonPower = typeof bfm?.sp === 'number' ? bfm.sp : 0;
+        const freezeTimer = typeof bfm?.ft === 'number' ? bfm.ft : 0;
+        const armorFractureTimer = typeof bfm?.af === 'number' ? bfm.af : 0;
 
         seenBldIds.add(id);
         const existing = existingBld.get(id) as (SimBuildingState & NetBuildingInterpFields) | undefined;
@@ -612,6 +704,11 @@ export const netSnapshotApplyMethods = {
           }
           if (droneReserve !== undefined) existing.droneReserve = droneReserve;
           if (droneMax !== undefined) existing.droneMax = droneMax;
+          existing.furnaceStacks = furnaceStacks;
+          existing.harmonicTier = harmonicTier;
+          existing.siphonPower = siphonPower;
+          existing.freezeTimer = freezeTimer;
+          existing.armorFractureTimer = armorFractureTimer;
           if (wasConstructing && buildProgress >= 1.0 && team === this.localTeam) {
             localInfluenceChanged = true;
             if (this._simInitialized) {
@@ -632,12 +729,12 @@ export const netSnapshotApplyMethods = {
             }
           }
         } else {
-          const def = BUILDINGS[type];
+          const ts = this.teams[team];
+          const def = resolveBuildingDef(type, ts?.faction) ?? BUILDINGS[type];
           if (!def) continue;
           const wx = (tx + def.w * 0.5) * TILE_SIZE;
           const wz = (tz + def.h * 0.5) * TILE_SIZE;
           const wy = this.map.getHeightAtWorld(wx, wz);
-          const ts = this.teams[team];
           const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
           const created: SimBuildingState & NetBuildingInterpFields = {
             id,
@@ -705,6 +802,11 @@ export const netSnapshotApplyMethods = {
               Number.isFinite(rallyZ)
                 ? { x: rallyX, z: rallyZ }
                 : null,
+            furnaceStacks,
+            harmonicTier,
+            siphonPower,
+            freezeTimer,
+            armorFractureTimer,
           };
           this.buildings.push(created);
           existingBld.set(id, created);
@@ -1154,6 +1256,68 @@ export const netSnapshotApplyMethods = {
 
     if (Array.isArray(snap.reconZones)) {
       this.reconZones = snap.reconZones.map((rz) => ({ ...(rz as unknown as SimReconZone) }));
+    }
+    {
+      const extSnap = snap as NetSnapshot & NetFactionSnapshotFields;
+      const fSim = this as unknown as FactionNetApplyHost;
+      const mapTimedZone = <T extends object>(
+        raw: unknown[][] | undefined,
+        existing: T[] | undefined,
+        defaultRadius: number,
+        extra: (r: unknown[]) => Partial<T>
+      ): T[] | undefined => {
+        if (Array.isArray(raw)) {
+          return raw.map((r) => ({
+            id: Number(r[0] ?? 0),
+            team: Number(r[1] ?? -1),
+            x: Number(r[2] ?? 0),
+            z: Number(r[3] ?? 0),
+            radius: Number(r[4] ?? defaultRadius),
+            ...extra(r),
+          })) as unknown as T[];
+        }
+        return Array.isArray(existing) ? [] : existing;
+      };
+      fSim.slagPools = mapTimedZone(extSnap.slagPools, fSim.slagPools, 3.5, (r) => ({
+        life: Number(r[5] ?? 0),
+        maxLife: Number(r[6] ?? 6),
+        dps: Number(r[7] ?? 14),
+        slowMult: Number(r[8] ?? 0.75),
+      }));
+      if (Array.isArray(extSnap.photonicLinks)) {
+        fSim.photonicLinks = extSnap.photonicLinks.map((r) => ({
+          team: Number(r[0] ?? -1),
+          fromId: Number(r[1] ?? 0),
+          toId: Number(r[2] ?? 0),
+          x0: Number(r[3] ?? 0),
+          y0: Number(r[4] ?? 0),
+          z0: Number(r[5] ?? 0),
+          x1: Number(r[6] ?? 0),
+          y1: Number(r[7] ?? 0),
+          z1: Number(r[8] ?? 0),
+          tier: Number(r[9] ?? 1),
+        }));
+      } else if (Array.isArray(fSim.photonicLinks)) {
+        fSim.photonicLinks = [];
+      }
+      if (Array.isArray(extSnap.scrapCrates)) {
+        fSim.scrapCrates = extSnap.scrapCrates.map((r) => ({
+          id: Number(r[0] ?? 0),
+          x: Number(r[1] ?? 0),
+          y: Number(r[2] ?? 0),
+          z: Number(r[3] ?? 0),
+          amount: Number(r[4] ?? 1),
+          life: Number(r[5] ?? 0),
+          maxLife: Number(r[6] ?? 60),
+        }));
+      } else if (Array.isArray(fSim.scrapCrates)) {
+        fSim.scrapCrates = [];
+      }
+      fSim.craterMines = mapTimedZone(extSnap.craterMines, fSim.craterMines, 2.5, (r) => ({
+        damage: Number(r[5] ?? 75),
+        life: Number(r[6] ?? 0),
+        maxLife: Number(r[7] ?? 45),
+      }));
     }
     if (snap.victoryReason !== undefined) this.victoryReason = snap.victoryReason;
     if (snap.relics) this.relics?.applyNet?.(snap.relics);

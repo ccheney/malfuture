@@ -15,11 +15,11 @@
  */
 
 import { WORLD_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
-import { UNITS, POWERS } from '../config.js';
+import { UNITS, POWERS, resolveUnitDef } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
 import { pointToSegmentDist } from '../map/worldGraph.js';
-import { AEGIS_SHIELD_MAX_HP, AEGIS_SHIELD_RADIUS } from '../strategySystem.js';
+import { AEGIS_SHIELD_MAX_HP, AEGIS_SHIELD_RADIUS, TOWRIG_HARPOON_RANGE } from '../strategySystem.js';
 import { getBuildingEdgeDist } from '../worldSystemHelpers.js';
 import type { WeaponDef } from '../types.js';
 import { isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
@@ -96,6 +96,8 @@ export interface VisibleEnemyLike {
   hp?: number;
   maxHp?: number;
   weapon?: WeaponDef | null;
+  isDecoy?: boolean;
+  harpoonedTimer?: number;
 }
 
 export interface ChokeAssignment {
@@ -376,6 +378,14 @@ const CITADEL_CAPTURE_TARGETS = new Set([
 const SABOTAGE_TARGETS = new Set(['factory', 'droidbay', 'helipad', 'superweapon', 'tech', 'launchpad']);
 
 const KITER_TYPES = new Set(['railgun', 'skimmer', 'rocket', 'siege']);
+const GLASSBONE_VOLLEY_TYPES = new Set(['tank', 'skimmer']);
+const AURELIA_SHIELD_HOVER_TYPES = new Set(['tank', 'skimmer', 'railgun']);
+const RUSTBORN_HARPOON_PRIORITIES: Readonly<Record<string, number>> = {
+  leviathan: 4,
+  railgun: 3,
+  skimmer: 2,
+  tank: 1,
+};
 const HEAVY_CRYO_VEHICLES = new Set(['tank', 'siege', 'harvester', 'mcv', 'towrig', 'leviathan']);
 
 const FOCUS_PRIORITY: Record<string, number> = {
@@ -469,7 +479,16 @@ function isNonCombatUtilityUnit(u: AIUnitState): boolean {
 
 function isCombatUnit(u: AIUnitState | null | undefined): boolean {
   return Boolean(
-    u && u.hp > 0 && !u.garrisonedIn && !isNonCombatUtilityUnit(u) && !u.isEngineer && u.type !== 'engineer' && u.weapon
+    u &&
+    u.hp > 0 &&
+    !u.garrisonedIn &&
+    !u.isDecoy &&
+    !u.morphing &&
+    !((u.morphProgress ?? 0) > 0) &&
+    !isNonCombatUtilityUnit(u) &&
+    !u.isEngineer &&
+    u.type !== 'engineer' &&
+    u.weapon
   );
 }
 
@@ -501,6 +520,7 @@ export class AISquadCommander {
   flankCooldown: number;
   sapperCooldown: number;
   doomsdayRaidCooldown: number;
+  morphCooldown: number;
   stagingTicks: number;
   lastWaveIds: Set<number>;
   scoutingUnitIds: Set<number>;
@@ -523,6 +543,7 @@ export class AISquadCommander {
   mcvEscortIds: Set<number>;
   mcvInterceptIds: Set<number>;
   kitingCooldowns: Map<number, number>;
+  scrapRouteCooldowns: Map<number, number>;
   relayAvoidUntil: Map<number, number>;
   _exploreLandmarks: ExploreLandmark[] | null;
   _visitedSectors: Map<string, number>;
@@ -561,6 +582,7 @@ export class AISquadCommander {
     this.flankCooldown = 0;
     this.sapperCooldown = 0;
     this.doomsdayRaidCooldown = 0;
+    this.morphCooldown = 0;
     this.stagingTicks = 0;
     this.lastWaveIds = new Set();
 
@@ -584,6 +606,7 @@ export class AISquadCommander {
     this.mcvEscortIds = new Set();
     this.mcvInterceptIds = new Set();
     this.kitingCooldowns = new Map();
+    this.scrapRouteCooldowns = new Map();
     this.relayAvoidUntil = new Map();
 
     this._exploreLandmarks = null;
@@ -1129,6 +1152,12 @@ export class AISquadCommander {
         this.kitingCooldowns.delete(uid);
       }
     }
+
+    for (const [uid, cd] of this.scrapRouteCooldowns.entries()) {
+      if (!liveUnits.has(uid) || cd <= now) {
+        this.scrapRouteCooldowns.delete(uid);
+      }
+    }
   }
 
   /**
@@ -1152,6 +1181,7 @@ export class AISquadCommander {
     this.flankCooldown = Math.max(0, this.flankCooldown - dt);
     this.sapperCooldown = Math.max(0, this.sapperCooldown - dt);
     this.doomsdayRaidCooldown = Math.max(0, this.doomsdayRaidCooldown - dt);
+    this.morphCooldown = Math.max(0, this.morphCooldown - dt);
 
     const myBuildings = this._myBuildingsBuf;
     myBuildings.length = 0;
@@ -1198,10 +1228,21 @@ export class AISquadCommander {
     this._handleNomadicMcvIntercept(myUnits, visible.units, perceptionSnap, brainState);
 
     // 5. Sleeper spring, Compound Lockdown & Commander Powers
-    this._handleTacticalAbilitiesAndPowers(teamState, myBuildings, visible.units, fog, perceptionSnap, home);
+    this._handleTacticalAbilitiesAndPowers(
+      teamState,
+      myBuildings,
+      visible.units,
+      fog,
+      perceptionSnap,
+      home,
+      visible.buildings
+    );
 
-    // 6. Tow-Rigs: tow nearby wrecks / stunned vehicles / hulks back to Refinery
-    this._handleTowRigs(myBuildings, myUnits, fog, influenceMap, perceptionSnap);
+    // 5b. Faction-specific tactical micro (Siege Anchor, Chitin Morph, Aurelia shield pullback, Rustborn scrap crates)
+    this._handleFactionTactics(teamState, myBuildings, myUnits, visible, fog, perceptionSnap, influenceMap, home);
+
+    // 6. Tow-Rigs: tow nearby wrecks / stunned vehicles / hulks back to Refinery (+ Rustborn live harpoon)
+    this._handleTowRigs(myBuildings, myUnits, fog, influenceMap, perceptionSnap, teamState, visible.units);
 
     // 7. Sappers: repair critical buildings, hack bridges, seal cryo leaks, capture landmarks, sabotage factories
     this._handleSappers(teamState, myBuildings, myUnits, perceptionSnap, influenceMap, home);
@@ -1666,9 +1707,11 @@ export class AISquadCommander {
     if (!this.usesRetreatMicro && !enableDefenderRetreat) return;
     const depots = this._depotsBuf;
     depots.length = 0;
+    const isAurelia = (this.sim?.teams?.[this.team]?.faction || this.sim?.teams?.[this.team]?.factionId) === 'aurelia';
     for (let i = 0; i < myBuildings.length; i++) {
       const b = myBuildings[i];
-      if (b.type === 'repairbay' && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff) depots.push(b);
+      if ((b.buildProgress ?? 1.0) < 1.0 || b.poweredOff) continue;
+      if (b.type === 'repairbay' || (isAurelia && b.type === 'aegis_dome')) depots.push(b);
     }
     const towRigs = this._towRigsBuf;
     towRigs.length = 0;
@@ -1719,6 +1762,11 @@ export class AISquadCommander {
       } else if (hpFrac < 0.32) {
         const spot = pickRepairSpot(u);
         if (!spot) continue;
+        if (u.type === 'siege' && (u.anchored || u.anchorTarget === true)) {
+          if (!this.sim.executeNetCommand?.(this.team, 'toggleAnchor', { unitIds: [u.id] })) {
+            this.sim.toggleSiegeAnchor?.(this.team, [u.id]);
+          }
+        }
         this.retreatingUnitIds.add(u.id);
         this.activeDefendingIds.delete(u.id);
         this._releaseUnitFromNonCriticalRoles(u.id);
@@ -1969,7 +2017,8 @@ export class AISquadCommander {
     visibleUnits: VisibleEnemyLike[],
     fog: AIFogLike | null,
     perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
-    home: { x: number; z: number }
+    home: { x: number; z: number },
+    visibleBuildings: VisibleEnemyLike[] = this._visibleBuildingsBuf
   ): void {
     const siegeCtx = perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team);
     const siegeRole = siegeCtx?.role ?? null;
@@ -2045,18 +2094,41 @@ export class AISquadCommander {
       }
     }
 
-    // 4. EMP Shockwave on visible high-value cluster
-    if (hasCompleted('emptower') && (teamState.powerCooldowns.emp_shockwave || 0) <= 0 && visibleUnits.length > 0) {
+    // 4. EMP Shockwave / Aurelia Executive Ion Lockout on visible high-value enemy clumps (global in FoW)
+    const factionId = teamState.faction || teamState.factionId || 'ironbloom';
+    const empReady = hasCompleted('emptower') && (teamState.powerCooldowns.emp_shockwave || 0) <= 0;
+    if (empReady && (visibleUnits.length > 0 || (factionId === 'aurelia' && visibleBuildings.length > 0))) {
+      const empTargets: VisibleEnemyLike[] =
+        factionId === 'aurelia'
+          ? [
+              ...visibleUnits.filter((u) => !u.isDecoy),
+              ...visibleBuildings.filter(
+                (b) =>
+                  b.type === 'aegis_dome' ||
+                  b.type === 'factory' ||
+                  b.type === 'tech' ||
+                  b.type === 'superweapon' ||
+                  b.type === 'wonder' ||
+                  b.type === 'obelisk'
+              ),
+            ]
+          : visibleUnits.filter((u) => !u.isDecoy);
       let bestCenter: VisibleEnemyLike | null = null;
       let bestClusterScore = 0;
-      for (let i = 0; i < visibleUnits.length; i++) {
-        const cand = visibleUnits[i];
+      for (let i = 0; i < empTargets.length; i++) {
+        const cand = empTargets[i];
         let score = 0;
-        for (let j = 0; j < visibleUnits.length; j++) {
-          const other = visibleUnits[j];
+        for (let j = 0; j < empTargets.length; j++) {
+          const other = empTargets[j];
           if (dist2D(cand.x, cand.z, other.x, other.z) <= 10.0) {
             score +=
-              other.flying || other.type === 'railgun' || other.type === 'leviathan' || other.type === 'swarmer'
+              other.flying ||
+              other.type === 'railgun' ||
+              other.type === 'leviathan' ||
+              other.type === 'swarmer' ||
+              other.type === 'aegis_dome' ||
+              other.type === 'superweapon' ||
+              other.type === 'tech'
                 ? 2.0
                 : 1.0;
           }
@@ -2172,11 +2244,13 @@ export class AISquadCommander {
       this.sim.executeNetCommand?.(this.team, 'triggerDropPod', { x: dropPos.x, z: dropPos.z });
     }
     const relicBonuses = this.sim.relics?.getTeamBonuses?.(this.team);
-    if (
-      relicBonuses?.apexProtocol &&
-      relicBonuses?.faction === 'ironbloom' &&
-      (this.sim.relics?.dropBunkerCooldowns?.[this.team] || 0) <= 0
-    ) {
+    const canDropBunker =
+      typeof this.sim.relics?.canUseDropBunker === 'function'
+        ? this.sim.relics.canUseDropBunker(this.team)
+        : Boolean(
+            (relicBonuses?.apexProtocol || relicBonuses?.dropBunkerUnlocked) && relicBonuses?.faction === 'ironbloom'
+          );
+    if (canDropBunker && (this.sim.relics?.dropBunkerCooldowns?.[this.team] || 0) <= 0) {
       const dropPos =
         perceptionSnap?.underAttack && perceptionSnap.baseThreatPos
           ? perceptionSnap.baseThreatPos
@@ -2184,7 +2258,194 @@ export class AISquadCommander {
               x: clamp(home.x + (WORLD_SIZE * 0.5 - home.x) * 0.25, 8, WORLD_SIZE - 8),
               z: clamp(home.z + (WORLD_SIZE * 0.5 - home.z) * 0.25, 8, WORLD_SIZE - 8),
             };
-      this.sim.executeNetCommand?.(this.team, 'triggerDropBunker', { x: dropPos.x, z: dropPos.z });
+      if (!this.sim.executeNetCommand?.(this.team, 'triggerDropBunker', { x: dropPos.x, z: dropPos.z })) {
+        this.sim.relics?.triggerDropBunker?.(this.team, dropPos.x, dropPos.z);
+      }
+    }
+  }
+
+  _handleFactionTactics(
+    teamState: AITeamState,
+    myBuildings: AIBuildingState[],
+    myUnits: AIUnitState[],
+    visible: { units: VisibleEnemyLike[]; buildings: VisibleEnemyLike[] },
+    fog: AIFogLike | null,
+    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
+    influenceMap: AIInfluenceMap | null | undefined,
+    home: { x: number; z: number }
+  ): void {
+    const factionId = teamState.faction || teamState.factionId || 'ironbloom';
+    const now = this.sim.time || 0;
+
+    // 1. Ironbloom: Toggle Siege Anchor when staging at range 20..28 from enemy targets; unanchor when advancing/retreating
+    if (factionId === 'ironbloom') {
+      const sieges = myUnits.filter((u) => u.type === 'siege' && u.hp > 0 && u.hasRelicId == null);
+      if (sieges.length > 0) {
+        const targets: Array<{ x: number; z: number }> = [
+          ...visible.units.filter((e) => !e.flying && !e.isDecoy),
+          ...visible.buildings,
+          ...toArray(perceptionSnap?.knownEnemyBuildings),
+        ];
+        for (let i = 0; i < sieges.length; i++) {
+          const u = sieges[i];
+          const isAnchored = Boolean(u.anchored || u.anchorTarget === true);
+          let nearestDist = Infinity;
+          for (let ti = 0; ti < targets.length; ti++) {
+            const d = dist2D(u.x, u.z, targets[ti].x, targets[ti].z);
+            if (d < nearestDist) nearestDist = d;
+          }
+          const isRetreating = this.retreatingUnitIds.has(u.id);
+          const inAnchorBand = nearestDist >= 20.0 && nearestDist <= 28.0;
+          const shouldAnchor = !isAnchored && !isRetreating && inAnchorBand;
+          const shouldUnanchor = isAnchored && (isRetreating || nearestDist > 28.0 || nearestDist < 10.0);
+          if (shouldAnchor || shouldUnanchor) {
+            if (!this.sim.executeNetCommand?.(this.team, 'toggleAnchor', { unitIds: [u.id] })) {
+              this.sim.toggleSiegeAnchor?.(this.team, [u.id]);
+            }
+          }
+        }
+      }
+      return;
+    }
+
+    // 2. Chitin: Trigger cocoon morph on surplus veteran Chitin tanks -> railgun/siege when tech is online & funds allow
+    if (factionId === 'chitin') {
+      const hasTechComplete = myBuildings.some((b) => b.type === 'tech' && (b.buildProgress ?? 1.0) >= 1.0);
+      if (!hasTechComplete || this.morphCooldown > 0 || perceptionSnap?.underAttack) return;
+      const tanks = myUnits.filter(
+        (u) =>
+          u.type === 'tank' &&
+          !u.isDecoy &&
+          !u.morphing &&
+          !((u.morphProgress ?? 0) > 0) &&
+          !this.retreatingUnitIds.has(u.id) &&
+          u.hasRelicId == null &&
+          u.hp >= u.maxHp * 0.5
+      );
+      if (tanks.length < 2) return;
+      const vetTanks = tanks.filter((u) => (u.vetRank || 0) >= 1);
+      const candidate = vetTanks[0] || (tanks.length >= 4 ? tanks[0] : null);
+      if (!candidate) return;
+
+      const obsWalls = perceptionSnap?.observedThreats?.walls || 0;
+      const siegeCount = myUnits.filter((u) => u.type === 'siege').length;
+      const railCount = myUnits.filter((u) => u.type === 'railgun').length;
+      const morphType = obsWalls >= 2 || siegeCount < railCount ? 'siege' : 'railgun';
+
+      const fromDef = resolveUnitDef('tank', 'chitin') || UNITS.tank;
+      const toDef = resolveUnitDef(morphType, 'chitin') || UNITS[morphType];
+      if (!fromDef || !toDef) return;
+      const effCost = (val: number) =>
+        typeof this.sim.getEffectiveCost === 'function' ? this.sim.getEffectiveCost(this.team, val, 'unit') : val;
+      const deltaCredits = Math.max(0, effCost(toDef.cost || 0) - effCost(fromDef.cost || 0));
+      const deltaAlloy = Math.max(0, effCost(toDef.alloyCost || 0) - effCost(fromDef.alloyCost || 0));
+      if ((teamState.credits || 0) < deltaCredits + 150 || (teamState.alloy || 0) < deltaAlloy + 60) return;
+
+      const morphed =
+        this.sim.executeNetCommand?.(this.team, 'morphUnit', { unitIds: [candidate.id], morphType }) ||
+        Boolean(this.sim.startChitinMorph?.(this.team, [candidate.id], morphType));
+      if (morphed) {
+        this.morphCooldown = 12.0;
+      }
+      return;
+    }
+
+    // 3. Aurelia: Pull wounded hover units back slightly when shieldHp <= 0 and hull < 80% so shields recharge free
+    if (factionId === 'aurelia') {
+      const onlineDomes = myBuildings.filter(
+        (b) => b.type === 'aegis_dome' && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff
+      );
+      for (let i = 0; i < myUnits.length; i++) {
+        const u = myUnits[i];
+        if (!AURELIA_SHIELD_HOVER_TYPES.has(u.type) || u.hp <= 0 || u.hasRelicId != null) continue;
+        if (this.retreatingUnitIds.has(u.id)) continue;
+        if ((u.maxShieldHp || 0) <= 0 || (u.shieldHp ?? 0) > 0) continue;
+        if (u.hp / Math.max(1, u.maxHp) >= 0.8) continue;
+        if ((this.kitingCooldowns.get(u.id) || 0) > now) continue;
+
+        let nearestEnemy: VisibleEnemyLike | null = null;
+        let nearestEnemyDist = 18.0;
+        for (let j = 0; j < visible.units.length; j++) {
+          const e = visible.units[j];
+          if (e.isDecoy) continue;
+          const d = dist2D(u.x, u.z, e.x, e.z);
+          if (d < nearestEnemyDist) {
+            nearestEnemyDist = d;
+            nearestEnemy = e;
+          }
+        }
+        if (!nearestEnemy) continue;
+
+        let retreatAnchor: { x: number; z: number } = home;
+        let bestDomeDist = 36.0;
+        for (let di = 0; di < onlineDomes.length; di++) {
+          const d = dist2D(u.x, u.z, onlineDomes[di].x, onlineDomes[di].z);
+          if (d < bestDomeDist) {
+            bestDomeDist = d;
+            retreatAnchor = onlineDomes[di];
+          }
+        }
+
+        const dx = u.x - nearestEnemy.x;
+        const dz = u.z - nearestEnemy.z;
+        const dLen = Math.hypot(dx, dz) || 1;
+        const hx = retreatAnchor.x - u.x;
+        const hz = retreatAnchor.z - u.z;
+        const hLen = Math.hypot(hx, hz) || 1;
+        const bx = (dx / dLen) * 0.65 + (hx / hLen) * 0.35;
+        const bz = (dz / dLen) * 0.65 + (hz / hLen) * 0.35;
+        const bLen = Math.hypot(bx, bz) || 1;
+        let rx = clamp(u.x + (bx / bLen) * 9.0, 4, WORLD_SIZE - 4);
+        let rz = clamp(u.z + (bz / bLen) * 9.0, 4, WORLD_SIZE - 4);
+
+        if (
+          this.sim.pathfinder?.isWorldWalkable &&
+          !this.sim.pathfinder.isWorldWalkable(rx, rz, { movementClass: 'hover' })
+        ) {
+          const safe = influenceMap?.findSafestTile?.(u.x, u.z, 4, 9);
+          if (safe) {
+            rx = safe.x;
+            rz = safe.z;
+          }
+        }
+        this.kitingCooldowns.set(u.id, now + 4.5);
+        this.sim.issueMove?.([u.id], rx, rz, { attackMove: false });
+      }
+      return;
+    }
+
+    // 4. Rustborn: Route nearby idle/skirmishing combat units toward visible scrapCrates (< 12 world units)
+    if (factionId === 'rustborn') {
+      const crates = this.sim.scrapCrates;
+      if (!Array.isArray(crates) || crates.length === 0) return;
+
+      const assignedIds = new Set<number>();
+      for (let ci = 0; ci < crates.length; ci++) {
+        const crate = crates[ci];
+        if (!crate) continue;
+        if (fog && typeof fog.isWorldVisible === 'function' && !fog.isWorldVisible(crate.x, crate.z)) continue;
+
+        let bestUnit: AIUnitState | null = null;
+        let bestDist = 12.0;
+        for (let ui = 0; ui < myUnits.length; ui++) {
+          const u = myUnits[ui];
+          if (assignedIds.has(u.id) || u.flying || !isCombatUnit(u) || u.hasRelicId != null) continue;
+          if (this.retreatingUnitIds.has(u.id)) continue;
+          if (u.state !== 'IDLE' && u.state !== 'ATTACK_MOVE') continue;
+          if ((this.scrapRouteCooldowns.get(u.id) || 0) > now) continue;
+          if ((u.scrapTier ?? 0) >= 2 && u.hp >= u.maxHp * 0.85) continue;
+          const d = dist2D(u.x, u.z, crate.x, crate.z);
+          if (d < bestDist) {
+            bestDist = d;
+            bestUnit = u;
+          }
+        }
+        if (bestUnit) {
+          assignedIds.add(bestUnit.id);
+          this.scrapRouteCooldowns.set(bestUnit.id, now + 3.0);
+          this.sim.issueMove?.([bestUnit.id], crate.x, crate.z, { attackMove: false });
+        }
+      }
     }
   }
 
@@ -2193,7 +2454,9 @@ export class AISquadCommander {
     myUnits: AIUnitState[],
     fog: AIFogLike | null,
     influenceMap: AIInfluenceMap | null | undefined,
-    perceptionSnap?: Partial<AIPerceptionSnapshot> | null
+    perceptionSnap?: Partial<AIPerceptionSnapshot> | null,
+    teamState?: AITeamState | null,
+    visibleUnits: VisibleEnemyLike[] = this._visibleUnitsBuf
   ): void {
     const rigs = myUnits.filter(
       (u) =>
@@ -2203,6 +2466,15 @@ export class AISquadCommander {
         u.hasRelicId == null
     );
     if (rigs.length === 0) return;
+
+    const ts = teamState || this.sim?.teams?.[this.team];
+    const isRustborn = (ts?.faction || ts?.factionId) === 'rustborn';
+    const highValueVehicles = isRustborn
+      ? visibleUnits.filter(
+          (e) =>
+            !e.flying && !e.isDecoy && (e.harpoonedTimer || 0) <= 0 && (RUSTBORN_HARPOON_PRIORITIES[e.type] ?? 0) > 0
+        )
+      : [];
 
     const dropoff =
       myBuildings.find((b) => (b.buildProgress ?? 1.0) >= 1.0 && b.type === 'refinery') ||
@@ -2238,6 +2510,42 @@ export class AISquadCommander {
           this.sim.issueMove?.([rig.id], dropoff.x, dropoff.z, { attackMove: false });
         }
         continue;
+      }
+
+      // Rustborn Tow-Rig: actively harpoon high-value enemy vehicles (tank, railgun, skimmer, leviathan)
+      if (isRustborn && (rig.harpoonCooldown || 0) <= 0 && (rig.empTimer || 0) <= 0 && highValueVehicles.length > 0) {
+        let bestTarget: VisibleEnemyLike | null = null;
+        let bestScore = -Infinity;
+        for (let hi = 0; hi < highValueVehicles.length; hi++) {
+          const hv = highValueVehicles[hi];
+          const d = dist2D(rig.x, rig.z, hv.x, hv.z);
+          if (d > 15.5) continue;
+          const prio = RUSTBORN_HARPOON_PRIORITIES[hv.type] ?? 1;
+          const score = prio * 10 - d;
+          if (score > bestScore) {
+            bestScore = score;
+            bestTarget = hv;
+          }
+        }
+        if (bestTarget) {
+          const d = dist2D(rig.x, rig.z, bestTarget.x, bestTarget.z);
+          if (d <= TOWRIG_HARPOON_RANGE) {
+            const fired =
+              this.sim.executeNetCommand?.(this.team, 'harpoonTarget', {
+                unitIds: [rig.id],
+                targetId: bestTarget.id,
+              }) || Boolean(this.sim.strategy?.harpoonTarget?.(rig, bestTarget.id));
+            if (fired) continue;
+          } else if (rig.state === 'IDLE') {
+            const friendlySupport = myUnits.filter(
+              (u) => isCombatUnit(u) && dist2D(u.x, u.z, bestTarget!.x, bestTarget!.z) <= 14.0
+            ).length;
+            if (friendlySupport >= 2) {
+              this.sim.issueMove?.([rig.id], bestTarget.x, bestTarget.z, { attackMove: false });
+              continue;
+            }
+          }
+        }
       }
 
       let best: { id: number; x: number; z: number; prio: number } | null = null;
@@ -2840,7 +3148,12 @@ export class AISquadCommander {
         (u) => u.type === 'scout' && u.state === 'IDLE' && u.hasRelicId == null && !this._isUnitReserved(u.id)
       );
       if (scoutUnit) return scoutUnit;
-      if (urgentBasinRecon || (hasOasisPing && combatCount >= 2) || (this.difficulty !== 'easy' && combatCount >= 5)) {
+      const hasLiveScout = myUnits.some((u) => u.type === 'scout' && u.hp > 0);
+      if (
+        urgentBasinRecon ||
+        (hasOasisPing && combatCount >= 2) ||
+        (this.difficulty !== 'easy' && (combatCount >= 5 || (!hasLiveScout && combatCount >= 3)))
+      ) {
         return (
           myUnits.find(
             (u) =>
@@ -2857,7 +3170,9 @@ export class AISquadCommander {
     const candidate = findCandidate();
     if (!candidate) return;
 
-    const pt = this._pickReconTarget(fog, perceptionSnap, home, false);
+    const preferFlankRecon =
+      this.capturesRelays && (perceptionSnap?.knownRelays?.length ?? 0) === 0 && candidate.type !== 'scout';
+    const pt = this._pickReconTarget(fog, perceptionSnap, home, preferFlankRecon);
     if (!pt) return;
     if (
       (teamState?.siegeRole || getMonolithSiegeContext(this.sim, this.team)?.role) === 'defender' &&
@@ -4216,7 +4531,7 @@ export class AISquadCommander {
       isDoomsday &&
       (entity.type === 'power' || entity.type === 'geotap') &&
       (perceptionSnap?.doomsdayIntel?.knownEnemyShieldDomes?.length || 0) > 0;
-    const base =
+    const rawBase =
       isNomadic && entity.type === 'mcv'
         ? perceptionSnap?.nomadicIntel?.suddenDeathMcv !== false
           ? 125
@@ -4224,6 +4539,7 @@ export class AISquadCommander {
         : powerSnipeBoost
           ? 94
           : (FOCUS_PRIORITY[entity.type] ?? 40);
+    const base = entity.isDecoy ? rawBase * 0.2 : rawBase;
     const hpFrac = (entity.hp || 1) / Math.max(1, entity.maxHp || 1);
     const finishBonus = (1 - hpFrac) * 28;
     const distPen = dist2D(entity.x, entity.z, refX, refZ) * 0.6;
@@ -4316,28 +4632,38 @@ export class AISquadCommander {
     const kitingIds = new Set<number>();
     const now = this.sim.time || 0;
 
-    // Kiting micro for long-range railgun / skimmer / rocket / siege vs slow melee/flamers
-    if (this.usesRetreatMicro) {
+    // Kiting micro for long-range railgun / skimmer / rocket / siege (+ Glassbone hit-and-run volley spacing on tank & skimmer)
+    const teamFaction = this.sim?.teams?.[this.team]?.faction || this.sim?.teams?.[this.team]?.factionId || 'ironbloom';
+    const isGlassbone = teamFaction === 'glassbone';
+    if (this.usesRetreatMicro || isGlassbone) {
       for (let i = 0; i < engaged.length; i++) {
         const u = engaged[i];
-        if (!KITER_TYPES.has(u.type)) continue;
+        if (u.anchored || u.anchorTarget === true) continue;
+        const isGlassboneVolley = isGlassbone && GLASSBONE_VOLLEY_TYPES.has(u.type);
+        if (!isGlassboneVolley && (!this.usesRetreatMicro || !KITER_TYPES.has(u.type))) continue;
         if ((this.kitingCooldowns.get(u.id) || 0) > now) continue;
 
-        const uRange = u.weapon?.range || 11;
+        const uRange = u.weapon?.range || (u.type === 'skimmer' ? 12.5 : 11.5);
         let closeThreat: VisibleEnemyLike | null = null;
         let closeDist = Infinity;
         for (let j = 0; j < visible.units.length; j++) {
           const e = visible.units[j];
+          if (e.isDecoy) continue;
           const eRange = e.weapon?.range || 8;
-          if (eRange >= uRange - 2.0) continue;
+          if (!isGlassboneVolley && eRange >= uRange - 2.0) continue;
           const d = dist2D(u.x, u.z, e.x, e.z);
-          if (d < Math.min(7.5, eRange + 1.8) && d < closeDist) {
+          const triggerDist = isGlassboneVolley ? uRange * 0.85 : Math.min(7.5, eRange + 1.8);
+          if (d < triggerDist && d < closeDist) {
             closeDist = d;
             closeThreat = e;
           }
         }
         if (!closeThreat) continue;
-        if ((u.cooldown || 0) <= 0.2 && closeDist > 5.2) continue;
+        if (isGlassboneVolley) {
+          if ((u.cooldown || 0) <= 0.35) continue;
+        } else if ((u.cooldown || 0) <= 0.2 && closeDist > 5.2) {
+          continue;
+        }
 
         const dx = u.x - closeThreat.x;
         const dz = u.z - closeThreat.z;

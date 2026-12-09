@@ -11,7 +11,7 @@
  *    The AI never changes a diplomatic stance or posts a bounty: diplomacy is between humans only.
  */
 
-import { FACTIONS } from '../config.js';
+import { FACTIONS, resolveUnitDef } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { DOCTRINES, DIRECTIVES } from '../strategySystem.js';
 import type { AIInfluenceMap } from './influenceMap.js';
@@ -370,8 +370,12 @@ export class AIUtilityBrain {
     let power = 0;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
-      if (!u || u.hp <= 0 || u.type === 'harvester' || u.type === 'mcv') continue;
-      const hpRatio = u.maxHp ? clamp(u.hp / u.maxHp, 0.2, 1.0) : 1.0;
+      if (!u || u.hp <= 0 || u.isDecoy || u.type === 'harvester' || u.type === 'mcv') continue;
+      const def = resolveUnitDef(u.type, this.factionId);
+      const effMaxHp = Math.max(1, u.maxHp || def?.hp || 100);
+      const hpRatio = clamp(u.hp / effMaxHp, 0.2, 1.0);
+      const shieldBonus = u.shieldHp && u.shieldHp > 0 ? 1 + 0.25 * clamp(u.shieldHp / effMaxHp, 0, 0.5) : 1.0;
+      const scrapBonus = u.scrapTier && u.scrapTier > 0 ? 1 + Math.min(2, u.scrapTier) * 0.12 : 1.0;
       const tierWeight =
         u.type === 'leviathan'
           ? 5.5
@@ -380,9 +384,11 @@ export class AIUtilityBrain {
             : u.type === 'tank' || u.type === 'skimmer' || u.type === 'swarmer' || u.type === 'empwalker'
               ? 1.6
               : u.type === 'scout'
-                ? 0.75
+                ? (def?.hp || 265) >= 300
+                  ? 0.9
+                  : 0.75
                 : 1.0;
-      power += tierWeight * hpRatio;
+      power += tierWeight * hpRatio * shieldBonus * scrapBonus;
     }
     return power;
   }
@@ -393,7 +399,8 @@ export class AIUtilityBrain {
     if (enemyUnits && typeof enemyUnits.values === 'function') {
       for (const u of enemyUnits.values()) {
         if (!u) continue;
-        threat += u.threatValue ?? 1.25;
+        const val = u.threatValue ?? 1.25;
+        threat += u.isDecoy ? Math.min(val, 0.35) : val;
       }
     }
     const enemyBlds = snap?.knownEnemyBuildings;
@@ -477,7 +484,7 @@ export class AIUtilityBrain {
     const combatUnits: AIUnitState[] = [];
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
-      if (!u || u.hp <= 0) continue;
+      if (!u || u.hp <= 0 || u.isDecoy) continue;
       if (u.type === 'harvester') harvCount++;
       else if (u.type !== 'mcv') combatUnits.push(u);
     }

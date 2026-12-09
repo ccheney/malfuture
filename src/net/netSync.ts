@@ -189,9 +189,79 @@ export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'advanceWonder',
   'towTarget',
   'sabotageFactory',
+  'toggleAnchor',
+  'morphUnit',
+  'packFacility',
+  'deployTrailer',
+  'harpoonTarget',
 ] as const);
 
 export const SUPPORTED_COMMANDS: Set<string> = new Set(SUPPORTED_COMMAND_LIST);
+
+const VALID_CHITIN_MORPH_TYPES: ReadonlySet<string> = new Set(['purge', 'siege', 'railgun']);
+
+function extractSanitizedIntIds(raw: unknown, maxLen = 64): number[] {
+  const arr = Array.isArray(raw) ? raw : raw != null ? [raw] : [];
+  const out: number[] = [];
+  const seen = new Set<number>();
+  for (let i = 0; i < arr.length && out.length < maxLen; i++) {
+    const v = arr[i];
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && !seen.has(v)) {
+      seen.add(v);
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+/**
+ * Validates and strips guest command payloads for faction-asymmetry commands before they
+ * reach the authoritative host handler.
+ */
+function sanitizeGuestCommandPayload(
+  cmd: NetCommandName,
+  raw: Record<string, unknown>
+): { ok: true; payload: Record<string, unknown> } | { ok: false; reason: string } {
+  switch (cmd) {
+    case 'toggleAnchor': {
+      const unitIds = extractSanitizedIntIds(raw.unitIds ?? raw.ids ?? raw.unitId ?? raw.id, 64);
+      if (unitIds.length === 0) return { ok: false, reason: 'NOT_YOUR_UNIT' };
+      return { ok: true, payload: { unitIds } };
+    }
+    case 'morphUnit': {
+      const morphType = raw.morphType ?? raw.targetType ?? raw.type;
+      if (typeof morphType !== 'string' || !VALID_CHITIN_MORPH_TYPES.has(morphType)) {
+        return { ok: false, reason: 'UNKNOWN_TYPE' };
+      }
+      const unitIds = extractSanitizedIntIds(raw.unitIds ?? raw.ids ?? raw.unitId ?? raw.id, 64);
+      if (unitIds.length === 0) return { ok: false, reason: 'NOT_YOUR_UNIT' };
+      return { ok: true, payload: { unitIds, morphType } };
+    }
+    case 'packFacility': {
+      const buildingId = raw.buildingId ?? raw.id;
+      if (typeof buildingId !== 'number' || !Number.isInteger(buildingId) || buildingId < 0) {
+        return { ok: false, reason: 'BUILDING_NOT_FOUND' };
+      }
+      return { ok: true, payload: { buildingId } };
+    }
+    case 'deployTrailer': {
+      const unitIds = extractSanitizedIntIds(raw.unitIds ?? raw.ids ?? raw.unitId ?? raw.id, 16);
+      if (unitIds.length === 0) return { ok: false, reason: 'NOT_YOUR_UNIT' };
+      return { ok: true, payload: { unitId: unitIds[0], unitIds } };
+    }
+    case 'harpoonTarget': {
+      const targetId = raw.targetId;
+      if (typeof targetId !== 'number' || !Number.isInteger(targetId) || targetId < 0) {
+        return { ok: false, reason: 'NO_TARGET' };
+      }
+      const unitIds = extractSanitizedIntIds(raw.unitIds ?? raw.ids ?? raw.rigId ?? raw.unitId, 32);
+      if (unitIds.length === 0) return { ok: false, reason: 'NOT_YOUR_UNIT' };
+      return { ok: true, payload: { targetId, rigId: unitIds[0], unitIds } };
+    }
+    default:
+      return { ok: true, payload: raw };
+  }
+}
 
 export const VALID_FACTIONS: Set<string> = new Set<FactionSelectionId>([
   'ironbloom',
@@ -3533,7 +3603,13 @@ export class NetSession {
     }
 
     this.stats.commandsReceived++;
-    const payload = msg.payload && typeof msg.payload === 'object' ? (msg.payload as Record<string, unknown>) : {};
+    const rawPayload = msg.payload && typeof msg.payload === 'object' ? (msg.payload as Record<string, unknown>) : {};
+    const sanitized = sanitizeGuestCommandPayload(cmd as NetCommandName, rawPayload);
+    if (!sanitized.ok) {
+      sendReject(sanitized.reason);
+      return;
+    }
+    const payload = sanitized.payload;
     if (this._isIntroHoldActive()) {
       this._holdIntroCommand(slotIndex, cmd, payload, peerId);
       const heldAck: NetCommandAck = { seq, status: 'held', ...(requestId ? { requestId } : {}) };

@@ -18,6 +18,7 @@ import { buildWave6CityProps } from './cityPropsWave6.js';
 import { buildWave7CityProps } from './cityPropsWave7.js';
 import { buildSolarpunkProps } from './solarpunk/index.js';
 import { enhanceBuildingsForWave4Scale } from './buildingScaleWave4.js';
+import { buildFactionPropModels } from './factionPropModels.js';
 
 export type Vec3Tuple = [number, number, number];
 
@@ -2070,6 +2071,12 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     unitsByFaction[fac].salvager = buildSalvagerForFaction(fac);
   }
   const scrapPile = buildScrapPile();
+  const factionProps = buildFactionPropModels({
+    MeshBuilder,
+    M,
+    makePart,
+    makeModel,
+  });
 
   return {
     buildings: {
@@ -2084,7 +2091,7 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     ambient: buildAmbientModels(),
     debris: buildDebrisModels(),
     expansion: buildExpansionModels(),
-    features: { scrapPile },
+    features: { scrapPile, ...factionProps },
     wave2: wave2.features,
   };
 }

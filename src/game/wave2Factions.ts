@@ -73,7 +73,7 @@ export const WAVE2_FACTIONS: Record<'aurelia' | 'rustborn', FactionDef> = {
     tagline: 'Scrapyard convoy, harpoon tow-rigs & diesel siege. -12% unit cost, +25% salvage & wreck recovery.',
     costMult: 1.0,
     unitCostMult: 0.88,
-    buildSpeedMult: 1.0,
+    buildSpeedMult: 1.05,
     hpMult: 1.0,
     buildingHpMult: 1.0,
     buildingShieldMult: 1.0,
@@ -221,8 +221,8 @@ export const WAVE2_BUILDINGS: Record<'geotap' | 'sleeper' | 'relay_pylon' | 'aeg
     allowedFactions: ['aurelia', 'glassbone'],
     factionOverrides: {
       glassbone: {
-        shieldHp: 1150,
-        shieldRegen: 18,
+        shieldHp: 1400,
+        shieldRegen: 20,
       },
       aurelia: {
         shieldHp: 1800,

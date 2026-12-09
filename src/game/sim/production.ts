@@ -2,7 +2,7 @@
  * Unit/building production queues, research upgrades, veterancy promotion, unit spawning, and visual queue sync.
  */
 
-import { WORLD_SIZE, clamp } from '../../engine/math.js';
+import { TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import {
   BUILDINGS,
   UNITS,
@@ -11,7 +11,16 @@ import {
   getDefName,
   getDefShort,
   getUnitSelfRepairDroneCount,
+  isAllowedForFaction,
+  resolveBuildingDef,
+  resolveResearchDef,
+  resolveUnitDef,
 } from '../config.js';
+import {
+  FACTION_MECHANICS_CONSTANTS,
+  initPersonalAegisShield,
+  type FactionMechanicsSimLike,
+} from './factionMechanics.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import type { CommandFailure } from '../types.js';
@@ -37,6 +46,14 @@ function isOnlineTrainer(b: SimBuildingState | undefined, team: number, trainerT
     !b.poweredOff &&
     !b.packing &&
     b.type === trainerType
+  );
+}
+
+function isChitinTwinMantis(sim: Simulation, team: number, type: string): boolean {
+  return (
+    type === 'droid' &&
+    sim.teams[team]?.faction === 'chitin' &&
+    Boolean(sim.strategy?.getDoctrineBonuses?.(team)?.twinMantis)
   );
 }
 
@@ -167,8 +184,8 @@ export const productionMethods = {
     if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
 
     if (category === 'building') {
-      const def = BUILDINGS[type];
-      if (!def || !def.buildable) return { code: 'UNKNOWN_TYPE' };
+      const def = resolveBuildingDef(type, ts.faction);
+      if (!def || !def.buildable || !isAllowedForFaction(def, ts.faction)) return { code: 'UNKNOWN_TYPE' };
       const capFail =
         this.nomadic?.getBuildingCapFailure?.(team, type) ||
         this.doomsday?.getCatalystCapFailure?.(team, type, { includeReadyAndQueue: true });
@@ -177,8 +194,8 @@ export const productionMethods = {
       return checkBuildingPrereqsAndFunds(this, team, def);
     }
 
-    const def = UNITS[type];
-    if (!def || def.category !== category) return { code: 'UNKNOWN_TYPE' };
+    const def = resolveUnitDef(type, ts.faction);
+    if (!def || def.category !== category || !isAllowedForFaction(def, ts.faction)) return { code: 'UNKNOWN_TYPE' };
     const trainerType = def.trainer || (category === 'droid' ? 'droidbay' : 'factory');
     const trainerCount = Math.max(1, this._countOnlineTrainers(team, trainerType));
     const maxQueue = Math.min(30, 5 * trainerCount);
@@ -186,7 +203,7 @@ export const productionMethods = {
     const catQueue = ts.queues[category] || [];
     if (category === 'vehicle') {
       for (let i = 0; i < catQueue.length; i++) {
-        const qTrainer = UNITS[catQueue[i].type]?.trainer || 'factory';
+        const qTrainer = resolveUnitDef(catQueue[i].type, ts.faction)?.trainer || 'factory';
         if (qTrainer === trainerType) laneCount++;
       }
     } else {
@@ -203,10 +220,11 @@ export const productionMethods = {
     if (!mcvExempt && pop.used + pop.queued + popCost > pop.cap) {
       return { code: 'POP_CAP', have: pop.cap - pop.used - pop.queued, need: popCost };
     }
+    const twinMult = isChitinTwinMantis(this, team, type) ? 1.45 : 1.0;
     return this._fundsFailure(
       team,
-      this.getEffectiveCost(team, def.cost, 'unit'),
-      this.getEffectiveCost(team, def.alloyCost || 0, 'unit')
+      this.getEffectiveCost(team, Math.round(def.cost * twinMult), 'unit'),
+      this.getEffectiveCost(team, Math.round((def.alloyCost || 0) * twinMult), 'unit')
     );
   },
 
@@ -216,10 +234,10 @@ export const productionMethods = {
    */
   getBuildCostFailureReason(this: Simulation, team: number, type: string): CommandFailure | null {
     const ts = this.teams[team];
-    const def = BUILDINGS[type];
     if (!ts) return { code: 'REJECTED' };
+    const def = resolveBuildingDef(type, ts.faction);
     if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
-    if (!def || !def.buildable) return { code: 'UNKNOWN_TYPE' };
+    if (!def || !def.buildable || !isAllowedForFaction(def, ts.faction)) return { code: 'UNKNOWN_TYPE' };
     if (ts.readyBuilding === type) return null;
     const capFail =
       this.nomadic?.getBuildingCapFailure?.(team, type) ||
@@ -232,10 +250,17 @@ export const productionMethods = {
     if (!this.canQueueProduction(team, category, type)) {
       if (this.tacticalGauntlet?.active) return false;
       const tsCheck = this.teams[team];
-      const defCheck = category === 'building' ? BUILDINGS[type] : UNITS[type];
-      if (tsCheck && defCheck && team === (this.localTeam ?? 0) && this.hasPrereqs(team, defCheck.prereq)) {
+      const defCheck =
+        category === 'building' ? resolveBuildingDef(type, tsCheck?.faction) : resolveUnitDef(type, tsCheck?.faction);
+      if (
+        tsCheck &&
+        defCheck &&
+        isAllowedForFaction(defCheck, tsCheck.faction) &&
+        team === (this.localTeam ?? 0) &&
+        this.hasPrereqs(team, defCheck.prereq)
+      ) {
         if (category !== 'building') {
-          const uDefCheck = UNITS[type];
+          const uDefCheck = resolveUnitDef(type, tsCheck.faction);
           const popCost = uDefCheck?.popCost ?? 1;
           const pop = this.getPopUsage(team);
           if (!this.isMcvPopCapExempt(team, type) && pop.used + pop.queued + popCost > pop.cap) {
@@ -265,9 +290,10 @@ export const productionMethods = {
           }
         }
         const costKind = category === 'building' ? 'building' : 'unit';
+        const twinMult = category !== 'building' && isChitinTwinMantis(this, team, type) ? 1.45 : 1.0;
         if (
-          tsCheck.credits < this.getEffectiveCost(team, defCheck.cost, costKind) ||
-          (tsCheck.alloy ?? 0) < this.getEffectiveCost(team, defCheck.alloyCost || 0, costKind)
+          tsCheck.credits < this.getEffectiveCost(team, Math.round(defCheck.cost * twinMult), costKind) ||
+          (tsCheck.alloy ?? 0) < this.getEffectiveCost(team, Math.round((defCheck.alloyCost || 0) * twinMult), costKind)
         ) {
           this._emitInsufficientFunds(team);
         }
@@ -276,9 +302,11 @@ export const productionMethods = {
     }
     const ts = this.teams[team];
     const costKind = category === 'building' ? 'building' : 'unit';
-    const def = category === 'building' ? BUILDINGS[type] : UNITS[type];
-    const creditCost = this.getEffectiveCost(team, def.cost, costKind);
-    const alloyCost = this.getEffectiveCost(team, def.alloyCost || 0, costKind);
+    const def = category === 'building' ? resolveBuildingDef(type, ts.faction) : resolveUnitDef(type, ts.faction);
+    if (!def) return false;
+    const twinMult = category !== 'building' && isChitinTwinMantis(this, team, type) ? 1.45 : 1.0;
+    const creditCost = this.getEffectiveCost(team, Math.round(def.cost * twinMult), costKind);
+    const alloyCost = this.getEffectiveCost(team, Math.round((def.alloyCost || 0) * twinMult), costKind);
     ts.credits -= creditCost;
     ts.alloy -= alloyCost;
 
@@ -307,7 +335,7 @@ export const productionMethods = {
     const ts = this.teams[team];
     if (!ts) return false;
     if (category === 'building' && ts.readyBuilding && ts.queues.building.length === 0) {
-      const def = BUILDINGS[ts.readyBuilding];
+      const def = resolveBuildingDef(ts.readyBuilding, ts.faction);
       if (def && !ts.readyBuildingFree) {
         ts.credits += ts._readyPaidCredits ?? this.getEffectiveCost(team, def.cost, 'building');
         ts.alloy += ts._readyPaidAlloy ?? this.getEffectiveCost(team, def.alloyCost || 0, 'building');
@@ -329,9 +357,9 @@ export const productionMethods = {
   /** Why `queueResearch(team, researchId)` would refuse, or null (read-only, same order as before). */
   getResearchFailureReason(this: Simulation, team: number, researchId: string): CommandFailure | null {
     const ts = this.teams[team];
-    const def = RESEARCH[researchId];
     if (!ts) return { code: 'REJECTED' };
-    if (!def) return { code: 'UNKNOWN_TYPE' };
+    const def = resolveResearchDef(researchId, ts.faction);
+    if (!def || !isAllowedForFaction(def, ts.faction)) return { code: 'UNKNOWN_TYPE' };
     if (ts.research.has(researchId)) return { code: 'ALREADY_RESEARCHED' };
     if (ts.queues.research.some((r) => r.id === researchId || r.type === researchId)) {
       return { code: 'ALREADY_QUEUED' };
@@ -348,11 +376,12 @@ export const productionMethods = {
     const resMult = this.strategy?.getDirectiveBonuses?.(team)?.researchCostMult ?? 1.0;
     if (!this.canQueueResearch(team, researchId)) {
       const tsCheck = this.teams[team];
-      const defCheck = RESEARCH[researchId];
+      const defCheck = resolveResearchDef(researchId, tsCheck?.faction);
       const creditCost = defCheck ? Math.round(defCheck.cost * resMult) : 0;
       if (
         tsCheck &&
         defCheck &&
+        isAllowedForFaction(defCheck, tsCheck.faction) &&
         team === (this.localTeam ?? 0) &&
         !tsCheck.research.has(researchId) &&
         this.hasPrereqs(team, defCheck.prereq) &&
@@ -363,7 +392,8 @@ export const productionMethods = {
       return false;
     }
     const ts = this.teams[team];
-    const def = RESEARCH[researchId];
+    const def = resolveResearchDef(researchId, ts.faction);
+    if (!def) return false;
     const creditCost = Math.round(def.cost * resMult);
     const alloyCost = def.alloyCost || 0;
     ts.credits -= creditCost;
@@ -388,8 +418,8 @@ export const productionMethods = {
   },
 
   _recalcUnitStats(this: Simulation, u: SimUnitState): void {
-    const def = UNITS[u.type];
     const ts = this.teams[u.team];
+    const def = resolveUnitDef(u.type, ts?.faction);
     if (!def || !ts) return;
     const faction = this.getFaction(u.team);
     const docBonus = this.strategy?.getDoctrineBonuses?.(u.team);
@@ -398,9 +428,19 @@ export const productionMethods = {
     const armorMult = u.type !== 'harvester' && u.type !== 'salvager' && ts.research.has('upg_armor_hp') ? 1.2 : 1.0;
     const overdriveHpMult =
       ts.isWaveDirector && this.waveSurvival ? WaveSurvivalSystem.computeOverdriveStatMult(this.waveSurvival.wave) : 1;
+    const scrapTier = u.scrapTier ?? 0;
+    const scrapHpMult =
+      scrapTier >= 2
+        ? FACTION_MECHANICS_CONSTANTS.rustborn.scrapTier2HpMult
+        : scrapTier >= 1
+          ? FACTION_MECHANICS_CONSTANTS.rustborn.scrapTier1HpMult
+          : 1.0;
 
     const oldMax = u.maxHp || def.hp;
-    const newMax = Math.round(def.hp * faction.hpMult * docHpMult * armorMult * vet.hpMult * overdriveHpMult);
+    const baseFactionHp = Math.round(def.hp * faction.hpMult);
+    const baseMax = Math.round(baseFactionHp * docHpMult * armorMult * vet.hpMult * overdriveHpMult);
+    u._baseMaxHp = baseMax;
+    const newMax = Math.round(baseMax * scrapHpMult);
     if (newMax > oldMax) {
       u.hp = Math.min(newMax, u.hp + (newMax - oldMax));
     } else if (u.hp > newMax) {
@@ -441,7 +481,7 @@ export const productionMethods = {
       for (let i = 0; i < this.buildings.length; i++) {
         const b = this.buildings[i];
         if (b && b.team === team && b.hp > 0) {
-          const def = BUILDINGS[b.type];
+          const def = resolveBuildingDef(b.type, ts.faction);
           if (def) b.sight = def.sight + bonus;
         }
       }
@@ -555,24 +595,30 @@ export const productionMethods = {
         logBoost *
         this._getUnfairAiMult(t, 'buildRateMult');
       const rate = dt * ts.powerFactor * buildSpeedMult;
+      const teamFreezeMult =
+        (ts.regulatoryFreezeTimer ?? 0) > 0
+          ? (ts.regulatoryFreezeMult ?? FACTION_MECHANICS_CONSTANTS.aurelia.regulatoryFreezeQueueMult)
+          : 1.0;
+      const queueRate = rate * teamFreezeMult;
 
       // Building queue
       if (!ts.readyBuilding && ts.queues.building.length > 0) {
         const item = ts.queues.building[0];
-        item.progress += rate;
+        item.progress += queueRate;
         if (item.progress >= item.buildTime) {
+          const bDef = resolveBuildingDef(item.type, ts.faction);
           ts.readyBuilding = item.type;
           ts.readyBuildingFree = false;
           ts._readyFromAI = false;
-          ts._readyPaidCredits = item.cost ?? this.getEffectiveCost(t, BUILDINGS[item.type]?.cost || 0, 'building');
-          ts._readyPaidAlloy =
-            item.alloyCost ?? this.getEffectiveCost(t, BUILDINGS[item.type]?.alloyCost || 0, 'building');
+          ts._readyPaidCredits = item.cost ?? this.getEffectiveCost(t, bDef?.cost || 0, 'building');
+          ts._readyPaidAlloy = item.alloyCost ?? this.getEffectiveCost(t, bDef?.alloyCost || 0, 'building');
           ts.queues.building.shift();
           this.pushAudioEvent('build_complete', { type: item.type, team: t });
           const lt = this.localTeam ?? 0;
           if (lt >= 0 && t === lt) {
             const yard = this.buildings.find((b) => b.team === t && b.type === 'yard');
-            const bName = getDefName(BUILDINGS[item.type], this._getTeamFactionId(t)) || BUILDINGS[item.type].name;
+            const bName =
+              getDefName(bDef || BUILDINGS[item.type], this._getTeamFactionId(t)) || BUILDINGS[item.type].name;
             this.pushAlert('ready', `${bName} ready to place`, yard?.x || 24, yard?.z || 134, t);
           }
         }
@@ -583,7 +629,7 @@ export const productionMethods = {
         const hasAnyBuilding = this.buildings.some((b) => b.team === t && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0);
         if (hasAnyBuilding) {
           const item = ts.queues.research[0];
-          item.progress += rate;
+          item.progress += queueRate;
           if (item.progress >= item.buildTime) {
             ts.queues.research.shift();
             const resId = item.id ?? item.type;
@@ -592,7 +638,7 @@ export const productionMethods = {
             this.pushAudioEvent('research_complete', { id: resId, team: t });
             if (t === (this.localTeam ?? 0)) {
               const yard = this.buildings.find((b) => b.team === t && b.hp > 0);
-              const rDef = RESEARCH[resId];
+              const rDef = resolveResearchDef(resId, ts.faction) || RESEARCH[resId];
               const rName = (rDef && getDefName(rDef, this._getTeamFactionId(t))) || rDef?.name || resId;
               this.pushAlert('research', `${rName} complete!`, yard?.x || 24, yard?.z || 134, t);
               this._emitAudioEvent({
@@ -617,7 +663,7 @@ export const productionMethods = {
 
         let activeIdx = -1;
         for (let qi = 0; qi < q.length; qi++) {
-          const uDef = UNITS[q[qi].type];
+          const uDef = resolveUnitDef(q[qi].type, ts.faction);
           const needTrainer = uDef?.trainer || (cat === 'droid' ? 'droidbay' : 'factory');
           if (needTrainer === trainerType) {
             activeIdx = qi;
@@ -630,7 +676,8 @@ export const productionMethods = {
         let mcvIdx = -1;
         for (let qi = activeIdx; qi < q.length; qi++) {
           if (!isMcvType(q[qi].type)) continue;
-          const needTrainer = UNITS[q[qi].type]?.trainer || (cat === 'droid' ? 'droidbay' : 'factory');
+          const needTrainer =
+            resolveUnitDef(q[qi].type, ts.faction)?.trainer || (cat === 'droid' ? 'droidbay' : 'factory');
           if (needTrainer === trainerType) {
             mcvIdx = qi;
             break;
@@ -644,13 +691,20 @@ export const productionMethods = {
 
         let trainerSpeed = 0;
         for (let ti = 0; ti < trainers.length; ti++) {
-          const adj = this.strategy?.getAdjacencyBonus?.(trainers[ti]);
-          trainerSpeed += adj?.prodSpeedMult ?? 1.0;
+          const tr = trainers[ti];
+          const adj = this.strategy?.getAdjacencyBonus?.(tr);
+          let trMult = adj?.prodSpeedMult ?? 1.0;
+          if (ts.faction === 'ironbloom' && trMult === 1.0 && (tr.furnaceStacks ?? 0) > 0) {
+            trMult *= tr.furnaceStacks! >= 2 ? 1.35 : 1.2;
+          }
+          const trFreezeMult =
+            (tr.freezeTimer ?? 0) > 0 ? FACTION_MECHANICS_CONSTANTS.aurelia.regulatoryFreezeQueueMult : teamFreezeMult;
+          trainerSpeed += trMult * trFreezeMult;
         }
         const item = q[activeIdx];
         item.progress += rate * trainerSpeed;
         if (item.progress >= item.buildTime) {
-          const uDef = UNITS[item.type];
+          const uDef = resolveUnitDef(item.type, ts.faction);
           const popCost = uDef?.popCost ?? 1;
           const pop = this.getPopUsage(t);
           if (!mcvRecovery && pop.used + popCost > pop.cap) {
@@ -667,6 +721,13 @@ export const productionMethods = {
             ? this.map.tileToWorld(exitTile.tx, exitTile.tz)
             : { x: activeTrainer.x, z: activeTrainer.z + (uDef?.flying ? 0 : activeTrainer.h) };
           const unit = this.spawnUnit(t, item.type, exitWorld.x, exitWorld.z, activeTrainer.turretYaw);
+          const spawnTwin = Boolean(unit && isChitinTwinMantis(this, t, item.type));
+          let twinUnit: SimUnitState | null = null;
+          if (spawnTwin && unit) {
+            unit.popCost = 0.5;
+            twinUnit = this.spawnUnit(t, item.type, exitWorld.x + 1.1, exitWorld.z + 0.5, activeTrainer.turretYaw);
+            if (twinUnit) twinUnit.popCost = 0.5;
+          }
           if (
             unit &&
             unit.type !== 'harvester' &&
@@ -674,8 +735,10 @@ export const productionMethods = {
             !unit.isSalvager &&
             activeTrainer.rallyPoint
           ) {
-            this.issueMove([unit.id], activeTrainer.rallyPoint.x, activeTrainer.rallyPoint.z, { attackMove: true });
+            const rallyIds = twinUnit ? [unit.id, twinUnit.id] : [unit.id];
+            this.issueMove(rallyIds, activeTrainer.rallyPoint.x, activeTrainer.rallyPoint.z, { attackMove: true });
             this.strategy?.noteRallyOrder?.(unit.id);
+            if (twinUnit) this.strategy?.noteRallyOrder?.(twinUnit.id);
           }
           if (t === (this.localTeam ?? 0)) {
             this._emitAudioEvent({
@@ -693,13 +756,14 @@ export const productionMethods = {
   },
 
   spawnUnit(this: Simulation, team: number, type: string, wx: number, wz: number, yaw = 0): SimUnitState | null {
-    const def = UNITS[type];
+    const ts = this.teams[team];
+    const def = resolveUnitDef(type, ts?.faction);
     if (!def) return null;
     const faction = this.getFaction(team);
-    const ts = this.teams[team];
     const flying = !!def.flying;
     const hoverHeight = def.hoverHeight || 0;
-    const movementClass = def.movementClass || (flying ? 'air' : def.maglev ? 'hover' : 'ground');
+    const canCrossWater = Boolean(def.canCrossWater);
+    const movementClass = def.movementClass || (flying ? 'air' : def.maglev || canCrossWater ? 'hover' : 'ground');
 
     let sx = clamp(wx, 1.0, WORLD_SIZE - 1.0);
     let sz = clamp(wz, 1.0, WORLD_SIZE - 1.0);
@@ -746,6 +810,8 @@ export const productionMethods = {
       flying,
       hoverHeight,
       movementClass,
+      canCrossWater,
+      popCost: def.popCost ?? 1,
       maglev: !!def.maglev,
       hoverOffset: def.hoverOffset || 0,
       isEngineer: !!def.isEngineer,
@@ -832,6 +898,53 @@ export const productionMethods = {
       targetSmelterId: null,
       badScrapCooldown: new Map(),
     };
+
+    // Aurelia Directorate personal Aegis shield initialization
+    initPersonalAegisShield(this as unknown as FactionMechanicsSimLike, unit);
+
+    // Rustborn Nomads spawnScrapTier1 doctrine: vehicles spawning within 8 tiles of friendly Tow-Rig or Smelter start at Scrap Tier 1.
+    if (
+      ts?.faction === 'rustborn' &&
+      def.category === 'vehicle' &&
+      !flying &&
+      this.strategy?.getDoctrineBonuses?.(team)?.spawnScrapTier1
+    ) {
+      const scrapRadius = 8 * TILE_SIZE;
+      const scrapRadius2 = scrapRadius * scrapRadius;
+      let nearSupport = false;
+      for (let i = 0; i < this.units.length; i++) {
+        const other = this.units[i];
+        if (!other || other.hp <= 0 || other.team !== team || other.type !== 'towrig') continue;
+        const dx = other.x - sx;
+        const dz = other.z - sz;
+        if (dx * dx + dz * dz <= scrapRadius2) {
+          nearSupport = true;
+          break;
+        }
+      }
+      if (!nearSupport) {
+        for (let i = 0; i < this.buildings.length; i++) {
+          const b = this.buildings[i];
+          if (!b || b.hp <= 0 || b.team !== team || b.type !== 'extractor' || (b.buildProgress ?? 1.0) < 1.0) continue;
+          const dx = b.x - sx;
+          const dz = b.z - sz;
+          if (dx * dx + dz * dz <= scrapRadius2) {
+            nearSupport = true;
+            break;
+          }
+        }
+      }
+      if (nearSupport) {
+        unit._baseMaxHp = unit.maxHp;
+        unit.scrapTier = 1;
+        unit.maxHp = Math.round(unit._baseMaxHp * FACTION_MECHANICS_CONSTANTS.rustborn.scrapTier1HpMult);
+        unit.hp = unit.maxHp;
+        unit._prevHp = unit.maxHp;
+        unit.scrapRofMult = FACTION_MECHANICS_CONSTANTS.rustborn.scrapTier1RofMult;
+        unit.scrapDmgMult = 1.0;
+        unit._prevScrapTier = 1;
+      }
+    }
 
     this.units.push(unit);
     this.unitById.set(unit.id, unit);

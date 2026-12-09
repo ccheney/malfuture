@@ -144,8 +144,8 @@ export const FACTION_MECHANICS_CONSTANTS = Object.freeze({
   rustborn: Object.freeze({
     maxScrapCrates: 48,
     scrapCrateLifeSec: 60.0,
-    scrapPickupRadius: 2.2,
-    scrapHealFrac: 0.2,
+    scrapPickupRadius: 3.2,
+    scrapHealFrac: 0.25,
     scrapTier1HpMult: 1.15,
     scrapTier1RofMult: 1.15,
     scrapTier2HpMult: 1.3,

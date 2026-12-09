@@ -1030,7 +1030,8 @@ export class StrategySystem {
     const teamFaction = this.sim?.teams?.[building.team]?.faction;
     const isIronbloom = teamFaction === 'ironbloom';
     const canTakeFurnace =
-      isIronbloom && (POWER_ADJACENCY_TARGETS.has(building.type) || TURRET_TYPES.has(building.type));
+      isIronbloom &&
+      (POWER_ADJACENCY_TARGETS.has(building.type) || TURRET_TYPES.has(building.type) || building.type === 'extractor');
 
     let powerNeighbors = 0;
     let hubNeighbors = 0;
@@ -1144,7 +1145,7 @@ export class StrategySystem {
         if (b.furnaceStacks) b.furnaceStacks = 0;
         continue;
       }
-      if (!POWER_ADJACENCY_TARGETS.has(b.type) && !TURRET_TYPES.has(b.type)) {
+      if (!POWER_ADJACENCY_TARGETS.has(b.type) && !TURRET_TYPES.has(b.type) && b.type !== 'extractor') {
         if (b.furnaceStacks) b.furnaceStacks = 0;
         continue;
       }
