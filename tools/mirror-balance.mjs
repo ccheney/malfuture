@@ -62,7 +62,7 @@ export const MIN_DECIDED_SHARE = 0.7;
 export const SIDE0_WIN_RATE_RANGE = [0.45, 0.55];
 export const MAX_MEDIAN_LENGTH_DELTA = 0.15;
 
-const ROTATED_FACTIONS = ['ironbloom', 'glassbone', 'chitin'];
+export const ROTATED_FACTIONS = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'];
 const ROTATED_PERSONALITIES = ['boom', 'harass', 'siege', 'relic_hunter'];
 const DEFAULT_FULL_TICKS = 36000; // 30 minutes @ 20 Hz
 const DEFAULT_QUICK_TICKS = 24000; // 20 minutes @ 20 Hz
@@ -92,7 +92,7 @@ function buildSymmetricSlots(spawns, faction, difficulty) {
   }));
 }
 
-function median(values) {
+export function median(values) {
   if (!values || values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
@@ -337,9 +337,8 @@ async function loadDeps() {
   };
 }
 
-async function runWithWorkerPool(jobs, requestedWorkers) {
+export async function runJobsInWorkerPool(workerPath, workerInitData, jobs, requestedWorkers, label = 'worker') {
   const numWorkers = Math.max(1, Math.min(requestedWorkers, jobs.length));
-  const selfPath = fileURLToPath(import.meta.url);
   const results = new Array(jobs.length);
   let nextIdx = 0;
   let completed = 0;
@@ -353,18 +352,41 @@ async function runWithWorkerPool(jobs, requestedWorkers) {
       for (const wk of workers) wk.terminate().catch(() => {});
       reject(err);
     };
+    const shutdownWorker = (wk) =>
+      new Promise((done) => {
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          wk.terminate()
+            .catch(() => {})
+            .finally(done);
+        };
+        const timer = setTimeout(finish, 500);
+        timer.unref?.();
+        wk.once('exit', () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          done();
+        });
+        wk.on('message', (m) => {
+          if (m?.stopped) finish();
+        });
+        wk.postMessage({ stop: true });
+      });
     const dispatch = (wk) => {
       if (nextIdx < jobs.length) {
         const idx = nextIdx++;
         wk.postMessage({ idx, job: jobs[idx] });
-      } else {
-        wk.postMessage({ stop: true });
       }
     };
     for (let w = 0; w < numWorkers; w++) {
-      const wk = new Worker(selfPath, { workerData: { isMirrorWorker: true }, execArgv: [] });
+      const wk = new Worker(workerPath, { workerData: workerInitData, execArgv: [] });
       workers.push(wk);
       wk.on('message', (msg) => {
+        if (msg?.stopped) return;
         if (msg?.error) {
           fail(new Error(msg.error));
           return;
@@ -373,15 +395,14 @@ async function runWithWorkerPool(jobs, requestedWorkers) {
         completed++;
         if (completed === jobs.length && !settled) {
           settled = true;
-          for (const other of workers) other.postMessage({ stop: true });
-          resolve();
+          Promise.all(workers.map(shutdownWorker)).then(resolve, reject);
           return;
         }
         dispatch(wk);
       });
       wk.on('error', fail);
       wk.on('exit', (code) => {
-        if (!settled && code !== 0) fail(new Error(`mirror worker exited with code ${code}`));
+        if (!settled && code !== 0) fail(new Error(`${label} exited with code ${code}`));
       });
       dispatch(wk);
     }
@@ -399,7 +420,13 @@ export async function runMirrorBalance(options = {}) {
 
   let outputs;
   if (workers > 1) {
-    outputs = await runWithWorkerPool(all, workers);
+    outputs = await runJobsInWorkerPool(
+      fileURLToPath(import.meta.url),
+      { isMirrorWorker: true },
+      all,
+      workers,
+      'mirror worker'
+    );
   } else {
     const { vite, deps } = await loadDeps();
     try {
@@ -450,6 +477,7 @@ if (!isMainThread && workerData?.isMirrorWorker) {
   parentPort.on('message', async (msg) => {
     if (msg?.stop) {
       await vite.close();
+      parentPort.postMessage({ stopped: true });
       parentPort.close();
       return;
     }

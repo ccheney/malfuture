@@ -9,8 +9,9 @@
  */
 
 import { hexToRgb } from '../assets/palette.js';
+import type { BuildingDef, FactionDef, FactionId, UnitDef } from './types.js';
 
-export const WAVE2_FACTION_ORDER = ['aurelia', 'rustborn'];
+export const WAVE2_FACTION_ORDER: FactionId[] = ['aurelia', 'rustborn'];
 
 export const WAVE2_FACTION_PALETTES = {
   aurelia: {
@@ -37,15 +38,15 @@ export const WAVE2_FACTION_PALETTES = {
   },
 };
 
-export const WAVE2_FACTIONS = {
+export const WAVE2_FACTIONS: Record<'aurelia' | 'rustborn', FactionDef> = {
   aurelia: {
     id: 'aurelia',
     name: 'Aurelia Directorate',
     shortName: 'AURELIA',
     tagline:
-      'Corporate orbital high-tech & hover-skimmer precision. +10% unit speed, +15% building shields & power output.',
+      'Elite orbital hover-fleet & energy shields. +10% unit speed, +15% building shields & power, +12% unit cost.',
     costMult: 1.0,
-    unitCostMult: 1.0,
+    unitCostMult: 1.12,
     buildSpeedMult: 1.0,
     hpMult: 1.0,
     buildingHpMult: 1.15,
@@ -69,9 +70,9 @@ export const WAVE2_FACTIONS = {
     id: 'rustborn',
     name: 'Rustborn Nomads',
     shortName: 'RUSTBORN',
-    tagline: 'Scrapyard convoy, salvage tow-rigs & heavy diesel siege. -10% unit cost, +25% salvage & wreck recovery.',
+    tagline: 'Scrapyard convoy, harpoon tow-rigs & diesel siege. -12% unit cost, +25% salvage & wreck recovery.',
     costMult: 1.0,
-    unitCostMult: 0.9,
+    unitCostMult: 0.88,
     buildSpeedMult: 1.0,
     hpMult: 1.0,
     buildingHpMult: 1.0,
@@ -95,7 +96,7 @@ export const WAVE2_FACTIONS = {
 
 export const WAVE2_BUILDING_ORDER = ['geotap', 'sleeper', 'relay_pylon', 'aegis_dome', 'wonder'];
 
-export const WAVE2_BUILDINGS = {
+export const WAVE2_BUILDINGS: Record<'geotap' | 'sleeper' | 'relay_pylon' | 'aegis_dome' | 'wonder', BuildingDef> = {
   geotap: {
     id: 'geotap',
     name: 'Geothermal Tap',
@@ -144,6 +145,12 @@ export const WAVE2_BUILDINGS = {
     stealth: true,
     isSleeper: true,
     ambushRadius: 9.5,
+    allowedFactions: ['chitin', 'glassbone'],
+    factionOverrides: {
+      chitin: {
+        ambushRadius: 10.5,
+      },
+    },
     weapon: {
       damage: 64,
       range: 13.5,
@@ -178,6 +185,12 @@ export const WAVE2_BUILDINGS = {
     buildable: true,
     isRelayPylon: true,
     powerLinkRadius: 16,
+    factionOverrides: {
+      glassbone: {
+        cost: 320,
+        alloyCost: 40,
+      },
+    },
     desc: 'Compact grid extender (+35 Power, 16-tile build radius). Chains forward outposts and boosts adjacent defense fire rate.',
   },
   aegis_dome: {
@@ -205,6 +218,17 @@ export const WAVE2_BUILDINGS = {
     shieldRadius: 14.0,
     shieldHp: 1400,
     shieldRegen: 22,
+    allowedFactions: ['aurelia', 'glassbone'],
+    factionOverrides: {
+      glassbone: {
+        shieldHp: 1150,
+        shieldRegen: 18,
+      },
+      aurelia: {
+        shieldHp: 1800,
+        shieldRegen: 30,
+      },
+    },
     desc: 'Projects a 7-tile hexagonal energy shield dome (1400 barrier HP, regenerates 22/s) absorbing enemy bombardment and Catalyst Strikes.',
   },
   wonder: {
@@ -238,7 +262,7 @@ export const WAVE2_BUILDINGS = {
 
 export const WAVE2_UNIT_ORDER = ['towrig', 'skimmer', 'leviathan'];
 
-export const WAVE2_UNITS = {
+export const WAVE2_UNITS: Record<'towrig' | 'skimmer' | 'leviathan', UnitDef> = {
   towrig: {
     id: 'towrig',
     name: 'Salvage Tow-Rig',
@@ -248,6 +272,7 @@ export const WAVE2_UNITS = {
     uiCategory: 'economy',
     trainer: 'factory',
     prereq: ['factory'],
+    allowedFactions: ['rustborn', 'ironbloom'],
     cost: 760,
     alloyCost: 180,
     popCost: 2,
@@ -283,9 +308,26 @@ export const WAVE2_UNITS = {
     uiCategory: 'combat',
     trainer: 'factory',
     movementClass: 'hover',
+    canCrossWater: true,
     maglev: true,
     hoverOffset: 0.42,
     prereq: ['factory', 'radar'],
+    allowedFactions: ['aurelia', 'glassbone'],
+    factionOverrides: {
+      glassbone: {
+        weapon: {
+          projectile: 'prism',
+          prismSplitCount: 1,
+        },
+      },
+      aurelia: {
+        movementClass: 'hover',
+        canCrossWater: true,
+        weapon: {
+          fireOnMove: true,
+        },
+      },
+    },
     cost: 880,
     alloyCost: 210,
     popCost: 3,

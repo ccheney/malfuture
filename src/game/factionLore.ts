@@ -125,7 +125,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       power: {
         name: 'Blast-Stack Turbine',
         short: 'BLAST STCK',
-        desc: 'Generates +100 Grid Power. Low power halves build & defense speed.',
+        desc: 'Generates +100 Grid Power and projects Furnace Overpressure within 3 tiles (+20%/+35% production speed & +15%/+25% turret fire rate, up to 2 stacks).',
       },
       refinery: {
         name: 'Smelter Refinery',
@@ -200,7 +200,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       obelisk: {
         name: 'Furnace Lance-Tower',
         short: 'LANCE TWR',
-        desc: 'Industrial thermal focal tower firing concentrated Vitrix lances at approaching armor.',
+        desc: 'Industrial thermal focal tower firing concentrated Vitrix lances that ignite targets with sustained slag burn.',
       },
       repairbay: {
         name: 'Union Crane-Depot',
@@ -292,12 +292,12 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       scout: {
         name: 'Cybertruck',
         short: 'CYBERTRUCK',
-        desc: 'Armored stainless-steel wedge recon rig with bed-mounted twin autocannon. Fast flanker and Salvage Relay capturer.',
+        desc: 'Heavy armored stainless-steel wedge recon rig (320 HP) with bed-mounted twin autocannon. Fast flanker and Salvage Relay capturer.',
       },
       flamer: {
         name: 'Blast-Furnace Tank',
         short: 'BLAST TANK',
-        desc: 'Tracked incendiary tank that melts entrenched squads and fortified structures.',
+        desc: 'Tracked incendiary tank that burns through Vitrix patches, deals +50% damage vs garrisons, and leaves targets ablaze.',
       },
       tank: {
         name: 'Anvil HK-Tank',
@@ -327,7 +327,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       railgun: {
         name: 'Crucible Land-Ship',
         short: 'LAND-SHIP',
-        desc: 'Heavy rail-armored land-ship firing hypersonic tungsten slugs that pierce battle tanks and trigger Voltaic blasts.',
+        desc: 'Heavy rail-armored land-ship firing line-piercing hypersonic tungsten slugs that punch through columns and trigger Voltaic blasts.',
       },
       towrig: {
         name: 'Union Crane-Hauler',
@@ -594,7 +594,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       obelisk: {
         name: 'Split-Prism Spire',
         short: 'PRISM SPR',
-        desc: 'Focused multi-facet beam spire incinerating armored targets across open sightlines.',
+        desc: 'Focused multi-facet beam spire splitting shots onto 2 secondary targets across open sightlines.',
       },
       repairbay: {
         name: 'Magnetic Nano-Cradle',
@@ -634,12 +634,12 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       relay_pylon: {
         name: 'Refraction Relay-Node',
         short: 'RELAY NODE',
-        desc: 'Obsidian grid conduit extending build radius (+14 tiles) and linking perimeter turrets.',
+        desc: 'Low-cost obsidian grid conduit extending build radius (+16 tiles) and linking perimeter turrets.',
       },
       aegis_dome: {
         name: 'Prism Lattice-Dome',
         short: 'LATTICE',
-        desc: 'Projects a 12-tile refractive barrier dome (1400 barrier HP, regenerates 22/s) against bombardment.',
+        desc: 'Projects a 14-tile refractive barrier dome (1150 barrier HP, regenerates 18/s) against bombardment.',
       },
       wonder: {
         name: 'Refraction Obelisk',
@@ -651,7 +651,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       droid: {
         name: 'Shard Skimmer',
         short: 'SHARD',
-        desc: 'Stealth faceted hover-blade frame sweeping lightly armored targets with silent speed.',
+        desc: 'Stealth faceted hover-blade frame gliding over water and acid channels to sweep light targets.',
       },
       rocket: {
         name: 'Vector Tripod',
@@ -696,7 +696,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       tank: {
         name: 'Obsidian Wraith',
         short: 'WRAITH',
-        desc: 'Faceted low-observable stealth battle tank triggering Voltaic chain detonations.',
+        desc: 'Agile low-observable prism battle tank firing splitting beams that refract onto 2 nearby targets.',
       },
       siege: {
         name: 'Parabola Rail-Arc',
@@ -721,7 +721,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       railgun: {
         name: 'Spectre Rail-Prong',
         short: 'SPECTRE',
-        desc: 'Twin-prong maglev destroyer firing hypersonic bolts through heavy composite hulls.',
+        desc: 'Twin-prong maglev destroyer firing refracting hypersonic bolts that split across 2 additional targets.',
       },
       towrig: {
         name: 'Tractor Siphon-Rig',
@@ -731,7 +731,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       skimmer: {
         name: 'Refraction Dart',
         short: 'REFRACT DT',
-        desc: 'High-velocity delta hover-dart skimming acid water to snipe exposed armor.',
+        desc: 'High-velocity delta hover-dart skimming acid water with splitting prism beams.',
       },
       leviathan: {
         name: 'Monolith Apex-Arc',
@@ -978,7 +978,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       hive: {
         name: 'Brood-Mound Hive',
         short: 'BROOD MND',
-        desc: 'Living VLS locust-pod spire (80-locust reserve) dispatching returning winged swarmers.',
+        desc: 'Living VLS locust-pod spire (110-locust reserve) rapidly regenerating returning winged swarmers.',
       },
       emptower: {
         name: 'Bio-Conduit Spire',
@@ -988,7 +988,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       obelisk: {
         name: 'Four-Fang Crystal Spire',
         short: 'FANG SPIRE',
-        desc: 'Resonant crystalline spire channeling concentrated Vitrix lances into encroaching armor.',
+        desc: 'Resonant crystalline spire channeling corrosive Vitrix lances that strip enemy armor.',
       },
       repairbay: {
         name: 'Symbiont Mend-Cradle',
@@ -1023,7 +1023,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       sleeper: {
         name: 'Burrowed Ambush-Cyst',
         short: 'AMBUSH CST',
-        desc: 'Cloaked subterranean cyst erupting in acid-spores and swarmers on hostile proximity.',
+        desc: 'Cloaked subterranean cyst with extended 10.5-tile ambush reach erupting in acid-spores on hostile proximity.',
       },
       relay_pylon: {
         name: 'Mycelial Node-Spire',
@@ -1060,7 +1060,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       purge: {
         name: 'Bile Ravager',
         short: 'RAVAGER',
-        desc: 'Caustic acid-sprayer bio-form completely immune to Vitrix fields.',
+        desc: 'Caustic acid-sprayer bio-form immune to Vitrix fields; coats targets in armor-melting corrosion.',
       },
       harvester: {
         name: 'Myriapod Grazer',
@@ -1085,7 +1085,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       flamer: {
         name: 'Acid-Belcher',
         short: 'BELCHER',
-        desc: 'Armored bio-siege beetle spewing corrosive bile over infantry and entrenched structures.',
+        desc: 'Long-reach bio-siege beetle spewing heavy corrosive bile (+3 corrosion stacks) over squads and fortifications.',
       },
       tank: {
         name: 'Karkinos Crusher',
@@ -1095,17 +1095,17 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       siege: {
         name: 'Spore-Mortar Arachnid',
         short: 'ARACHNID',
-        desc: 'Six-legged siege beast lobbing long-range plasma-spore bombs into enemy citadels.',
+        desc: 'Six-legged siege beast lobbing long-range corrosive spore-mortars into enemy citadels.',
       },
       gunship: {
         name: 'Venom-Wasp',
         short: 'VENOM-WASP',
-        desc: 'Bio-organic winged flyer soaring over cliffs and acid channels to hunt grazers.',
+        desc: 'Bio-organic winged flyer soaring over cliffs and acid channels with corrosive venom barbs.',
       },
       swarmer: {
         name: 'Brood-Mother Carrier',
         short: 'BROOD-MTHR',
-        desc: 'Living 120-locust brood vessel launching returning flying sorties that replenish over time.',
+        desc: 'Living 160-locust brood vessel launching returning corrosive sorties that rapidly replenish.',
       },
       empwalker: {
         name: 'Synapse Arc-Strider',
@@ -1154,7 +1154,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       upg_rad_shield: {
         name: 'Hardened Cuticle',
         short: 'CUTICLE',
-        desc: 'Grants +75% Vitrix corrosion resistance to Mantis Stalkers & Stinger Scorpids.',
+        desc: 'Hardens bio-cuticle for +15% damage resistance while standing on Vitrix roots and crystal fields.',
       },
       upg_harv_boost: {
         name: 'Ravenous Mandibles',
@@ -1382,7 +1382,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       obelisk: {
         name: 'Solaris Beam Tower',
         short: 'SOLARIS',
-        desc: 'High-energy Solaris focal tower firing devastating concentrated beams.',
+        desc: 'Precision Solaris focal tower (14.5 range) firing concentrated energy beams at encroaching armor.',
       },
       repairbay: {
         name: 'Nanite Dockyard',
@@ -1427,7 +1427,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       aegis_dome: {
         name: 'Celestial Aegis Projector',
         short: 'AEGIS',
-        desc: 'Projects a 12-tile hexagonal energy barrier (1400 base HP + 15% Aurelia capacity) absorbing bombardment and orbital fire.',
+        desc: "Projects a 14-tile hexagonal energy barrier (1800 base HP + 15% Aurelia capacity, 30/s regen) and recharges allied units' personal shields (+12/s).",
       },
       wonder: {
         name: 'Sovereign Spire',
@@ -1459,7 +1459,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       harvester: {
         name: 'Auric Assay-Rig',
         short: 'AURIC RIG',
-        desc: 'Swift Auric Vitrix collector with reinforced corporate hull. Detonates if lost loaded.',
+        desc: 'Hover-capable Auric Vitrix collector gliding over water and acid channels. Detonates if lost loaded.',
       },
       salvager: {
         name: 'Asset Liquidator',
@@ -1474,7 +1474,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       scout: {
         name: 'Outrider Coupe',
         short: 'OUTRIDER',
-        desc: 'High-velocity luxury reconnaissance interceptor capturing Salvage Relays rapidly.',
+        desc: 'Hover-capable luxury reconnaissance interceptor skimming water to capture Salvage Relays rapidly.',
       },
       flamer: {
         name: 'Solaris Sweeper',
@@ -1484,7 +1484,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       tank: {
         name: 'Centurion Hover-Tank',
         short: 'CENTURION',
-        desc: 'Streamlined hover-tank blending high speed and heavy rail-shell punch.',
+        desc: 'Streamlined hover-tank gliding over water and firing on the move with heavy rail-shell punch.',
       },
       siege: {
         name: 'Archon Siege-Walker',
@@ -1509,7 +1509,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       railgun: {
         name: 'Hyperion Mag-Rail',
         short: 'HYPERION',
-        desc: 'Hover-capable Hyperion Mag-Rail tank delivering hypersonic tungsten bolts.',
+        desc: 'Water-skimming Hyperion Mag-Rail hover-tank delivering hypersonic tungsten bolts.',
       },
       towrig: {
         name: 'Claims Recovery-Rig',
@@ -1519,7 +1519,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       skimmer: {
         name: 'Valkyrie Skimmer',
         short: 'VALKYRIE',
-        desc: 'Signature Aurelia hover-skimmer gliding over acid water with precision twin rail lances.',
+        desc: 'Signature Aurelia hover-skimmer gliding over water and firing twin rail lances on the move.',
       },
       leviathan: {
         name: 'Sovereign Dreadnought',
@@ -1756,7 +1756,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       turret: {
         name: 'Rotary Junk-Bunker',
         short: 'JUNK-GUN',
-        desc: 'Scrapyard twin-rotary flak bunker targeting ground and air raiders.',
+        desc: 'Scrapyard twin-rotary flak bunker firing shrapnel splash rounds at ground and air raiders.',
       },
       sam: {
         name: 'Salvo Rocket Rack',
@@ -1776,7 +1776,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       obelisk: {
         name: 'Meltdown Lance Rig',
         short: 'MELTDOWN',
-        desc: 'Salvaged superheated beam rig blasting heavy armor with slag-plasma lances.',
+        desc: 'Short-range salvaged slag-plasma rig blasting clustered armor with wide 2.6-radius thermal splash.',
       },
       repairbay: {
         name: 'Grease-Pit Crane Yard',
@@ -1833,12 +1833,12 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       droid: {
         name: 'Scrapjack Gunner',
         short: 'SCRAPJACK',
-        desc: 'Wasteland rifleman clad in welded scrap plates with a high-rate slug carbine (-10% Rustborn cost).',
+        desc: 'Wasteland rifleman clad in welded scrap plates with a high-rate slug carbine (-12% Rustborn unit cost).',
       },
       rocket: {
         name: 'Pipe-Bomb Trooper',
         short: 'PIPE-BOMB',
-        desc: 'Improvised salvo-tube trooper cracking heavy tanks and VTOLs.',
+        desc: 'Improvised EMP-salvo trooper dealing 1.6x damage vs energy shields with brief EMP disruption.',
       },
       engineer: {
         name: 'Wrench-Rat',
@@ -1868,12 +1868,12 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       scout: {
         name: 'Dune-Ripper Technical',
         short: 'DUNE-RIPPR',
-        desc: 'Stripped-down gun-truck technical seizing Salvage Relays and chasing raiders.',
+        desc: 'Cheap stripped-down gun-truck technical seizing Salvage Relays and harassing exposed lines.',
       },
       flamer: {
         name: 'Afterburner Halftrack',
         short: 'AFTERBRNR',
-        desc: 'Diesel-torched halftrack roasting infantry and fortified nests.',
+        desc: 'High-speed diesel-torched halftrack rushing infantry and fortified nests.',
       },
       tank: {
         name: 'Brawler Diesel-Tank',
@@ -1908,7 +1908,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       towrig: {
         name: 'Heavy Salvage Tow-Rig',
         short: 'TOW-RIG',
-        desc: 'Iconic Nomad tow-rig (+25% faction wreck recovery) reeling wrecks for Alloy and welding allies.',
+        desc: 'Iconic Nomad tow-rig (+25% wreck recovery) that harpoons live enemy vehicles (dragging & slowing -60%), reels wrecks for Alloy, and welds allies.',
       },
       skimmer: {
         name: 'Dust-Skiff Hover',

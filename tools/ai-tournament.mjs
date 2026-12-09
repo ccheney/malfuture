@@ -2,18 +2,22 @@
  * Headless Multi-Seed AI 2.0 Benchmark & Difficulty/Balance Verification Harness.
  *
  * Usage:
- *   node tools/ai-tournament.mjs           # Full multi-seed tournament
- *   node tools/ai-tournament.mjs --quick   # Fast 30s-45s CI / smoke verification
- *   node tools/ai-tournament.mjs --matches 3 --ticks 7200
+ *   bun tools/ai-tournament.mjs                        # Full multi-seed tournament
+ *   bun tools/ai-tournament.mjs --quick                # Fast 30s-45s CI / smoke verification
+ *   bun tools/ai-tournament.mjs --matches 3 --ticks 7200
+ *   bun tools/ai-tournament.mjs --matrix               # 5x5 cross-faction matrix (20 non-mirror pairings)
+ *   bun tools/ai-tournament.mjs --matrix --maps rustbasin,caldera --ticks 14400 --workers 4
  *
  * Programmatic API:
- *   import { runTournament } from './ai-tournament.mjs';
+ *   import { runTournament, runFactionMatrix } from './ai-tournament.mjs';
  *   const result = await runTournament({ quick: true });
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { MAP_SIZE } from '../src/engine/math.js';
 import {
   SIM_DT,
@@ -23,6 +27,20 @@ import {
   FACTION_ORDER,
 } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
+import { median, runJobsInWorkerPool } from './mirror-balance.mjs';
+
+export const MATRIX_DEFAULT_MAPS = ['rustbasin', 'shattered_causeway', 'caldera', 'blackout_megaplex'];
+export const MATRIX_DEFAULT_TICKS = 24000; // 20 minutes @ 20 Hz
+export const MATRIX_QUICK_TICKS = 14400; // 12 minutes @ 20 Hz
+export const MATRIX_PASS_WIN_RATE_RANGE = [0.45, 0.55];
+export const MATRIX_WARN_WIN_RATE_RANGE = [0.35, 0.65];
+
+const MATRIX_WIN_RATE_EPS = 1e-9;
+const MATRIX_VICTORY_ALLIANCE_SOURCES = {
+  relic_ascendance: (sim) => sim.relics?.ascendance?.alliance,
+  wonder_ascendance: (sim) => sim.strategy?.wonderVictory?.alliance,
+  sacred_resonator: (sim) => sim.worldMechanics?.sacredVictory?.alliance,
+};
 
 const FAIR_DIFFICULTIES = ['easy', 'normal', 'hard', 'brutal'];
 const WALL_TYPES = new Set(['wall', 'wallgate', 'wallturret']);
@@ -880,22 +898,620 @@ export async function runTournament({
   return result;
 }
 
-function parseCliArgs(argv) {
-  const opts = { quick: false, matches: null, ticks: null, silent: false };
+function resolveMatrixLists(options = {}) {
+  const factions =
+    Array.isArray(options.factions) && options.factions.length > 0
+      ? [...options.factions]
+      : [...FACTION_ORDER];
+  const maps =
+    Array.isArray(options.maps) && options.maps.length > 0
+      ? [...options.maps]
+      : [...MATRIX_DEFAULT_MAPS];
+  return { factions, maps };
+}
+
+function classifyFactionWinRate(winRate, decided) {
+  if (decided <= 0 || winRate === null || !Number.isFinite(winRate)) return 'FAIL';
+  if (
+    winRate >= MATRIX_PASS_WIN_RATE_RANGE[0] - MATRIX_WIN_RATE_EPS &&
+    winRate <= MATRIX_PASS_WIN_RATE_RANGE[1] + MATRIX_WIN_RATE_EPS
+  ) {
+    return 'PASS';
+  }
+  if (
+    winRate >= MATRIX_WARN_WIN_RATE_RANGE[0] - MATRIX_WIN_RATE_EPS &&
+    winRate <= MATRIX_WARN_WIN_RATE_RANGE[1] + MATRIX_WIN_RATE_EPS
+  ) {
+    return 'WARN';
+  }
+  return 'FAIL';
+}
+
+function resolveSimWinnerTeam(sim) {
+  if (!sim.gameOver) return -1;
+  const source = MATRIX_VICTORY_ALLIANCE_SOURCES[sim.victoryReason];
+  if (source) {
+    const alliance = source(sim);
+    if (alliance === 1) return 0;
+    if (alliance === 2) return 1;
+  }
+  return sim.winner === 0 || sim.winner === 1 ? sim.winner : -1;
+}
+
+/**
+ * Build a balanced side-swapped 1v1 non-mirror faction matrix schedule.
+ * For every unordered pair {A, B} (A !== B) on every (map, seed), schedules both
+ * (A as side 0 vs B as side 1) and (B as side 0 vs A as side 1) on the same seed.
+ */
+export function buildFactionMatrixSchedule(options = {}) {
+  const quick = Boolean(options.quick);
+  const { factions, maps } = resolveMatrixLists(options);
+  const seedsPerMap = Math.max(1, Number(options.seedsPerMap ?? 1));
+  const maxTicks = Math.max(
+    100,
+    Number(options.ticks ?? (quick ? MATRIX_QUICK_TICKS : MATRIX_DEFAULT_TICKS))
+  );
+  const difficulty = options.difficulty || 'brutal';
+  const baseSeed = Number(options.baseSeed ?? 2200);
+  const startingCredits = Number.isFinite(options.startingCredits)
+    ? Number(options.startingCredits)
+    : undefined;
+  const sceneRules = typeof options.sceneRules === 'boolean' ? options.sceneRules : true;
+
+  const unorderedPairs = [];
+  for (let i = 0; i < factions.length; i++) {
+    for (let j = i + 1; j < factions.length; j++) {
+      if (factions[i] === factions[j]) continue;
+      unorderedPairs.push([factions[i], factions[j]]);
+    }
+  }
+
+  const jobs = [];
+  let pairSeq = 0;
+  for (let mi = 0; mi < maps.length; mi++) {
+    const mapId = maps[mi];
+    for (let si = 0; si < seedsPerMap; si++) {
+      for (let pi = 0; pi < unorderedPairs.length; pi++) {
+        const [fa, fb] = unorderedPairs[pi];
+        const seed = baseSeed + pairSeq * 97;
+        pairSeq++;
+        const baseSpec = {
+          mapId,
+          seed,
+          difficulty,
+          maxTicks,
+          sceneRules,
+          ...(startingCredits !== undefined ? { startingCredits } : {}),
+          unorderedPairKey: `${fa}__${fb}`,
+        };
+        jobs.push({
+          ...baseSpec,
+          id: `${mapId}_s${si}_${fa}_vs_${fb}`,
+          t0: { faction: fa, difficulty },
+          t1: { faction: fb, difficulty },
+          faction0: fa,
+          faction1: fb,
+          pairKey: `${fa}_vs_${fb}`,
+          swapped: false,
+        });
+        jobs.push({
+          ...baseSpec,
+          id: `${mapId}_s${si}_${fb}_vs_${fa}`,
+          t0: { faction: fb, difficulty },
+          t1: { faction: fa, difficulty },
+          faction0: fb,
+          faction1: fa,
+          pairKey: `${fb}_vs_${fa}`,
+          swapped: true,
+        });
+      }
+    }
+  }
+  return jobs;
+}
+
+/**
+ * Run a single headless 1v1 cross-faction matrix match.
+ */
+export function runSingleMatrixMatch(spec, ticksOverride = null) {
+  const wallT0 = Date.now();
+  const maxTicks =
+    Number.isInteger(ticksOverride) && ticksOverride > 0
+      ? ticksOverride
+      : Number.isInteger(spec.maxTicks) && spec.maxTicks > 0
+        ? spec.maxTicks
+        : MATRIX_DEFAULT_TICKS;
+  const f0 = spec.t0?.faction ?? spec.faction0;
+  const f1 = spec.t1?.faction ?? spec.faction1;
+  const d0 = spec.t0?.difficulty ?? spec.difficulty ?? 'brutal';
+  const d1 = spec.t1?.difficulty ?? spec.difficulty ?? 'brutal';
+
+  const sim = new Simulation({
+    mapId: spec.mapId,
+    seed: spec.seed,
+    enableAI: true,
+    ...(Number.isFinite(spec.startingCredits) ? { startingCredits: spec.startingCredits } : {}),
+    ...(typeof spec.sceneRules === 'boolean' ? { mutators: { sceneRules: spec.sceneRules } } : {}),
+    slots: [
+      { isHuman: false, faction: f0, difficulty: d0, allianceTeam: 1 },
+      { isHuman: false, faction: f1, difficulty: d1, allianceTeam: 2 },
+    ],
+  });
+
+  for (let tick = 0; tick < maxTicks && !sim.gameOver; tick++) {
+    sim.step(SIM_DT);
+  }
+
+  let nonFiniteCount = 0;
+  for (let i = 0; i < sim.units.length; i++) {
+    const u = sim.units[i];
+    if (!Number.isFinite(u.x) || !Number.isFinite(u.z) || !Number.isFinite(u.hp)) nonFiniteCount++;
+  }
+  for (let i = 0; i < sim.buildings.length; i++) {
+    const b = sim.buildings[i];
+    if (!Number.isFinite(b.x) || !Number.isFinite(b.z) || !Number.isFinite(b.hp)) nonFiniteCount++;
+  }
+
+  const winner = resolveSimWinnerTeam(sim);
+  const winnerFaction = winner === 0 ? f0 : winner === 1 ? f1 : null;
+
+  return {
+    id: spec.id,
+    mapId: spec.mapId,
+    seed: spec.seed,
+    t0: { faction: f0, difficulty: d0 },
+    t1: { faction: f1, difficulty: d1 },
+    faction0: f0,
+    faction1: f1,
+    winner,
+    winnerFaction,
+    victoryReason: sim.gameOver ? sim.victoryReason || 'elimination' : 'tick_cap',
+    ticksRun: sim.tick,
+    simTimeSec: Number(sim.time.toFixed(1)),
+    nonFiniteCount,
+    elapsedMs: Date.now() - wallT0,
+  };
+}
+
+function resolveMatrixMatchFactions(r) {
+  const f0 = r?.faction0 ?? r?.t0?.faction ?? r?.teams?.[0]?.faction ?? null;
+  const f1 = r?.faction1 ?? r?.t1?.faction ?? r?.teams?.[1]?.faction ?? null;
+  return [f0, f1];
+}
+
+function resolveMatrixWinnerSide(r, f0, f1) {
+  if (r?.winner === 0 || r?.outcome === 'side0') return 0;
+  if (r?.winner === 1 || r?.outcome === 'side1') return 1;
+  if (r?.winnerFaction && f0 !== f1) {
+    if (r.winnerFaction === f0) return 0;
+    if (r.winnerFaction === f1) return 1;
+  }
+  return -1;
+}
+
+/**
+ * Aggregate non-mirror 1v1 results into a 5x5 win-rate matrix and per-faction balance verdicts.
+ */
+export function summarizeFactionMatrix(results = [], options = {}) {
+  const factions =
+    Array.isArray(options.factions) && options.factions.length > 0
+      ? [...options.factions]
+      : [...FACTION_ORDER];
+
+  const matrix = {};
+  const byFaction = {};
+  for (const fa of factions) {
+    matrix[fa] = {};
+    byFaction[fa] = {
+      faction: fa,
+      matches: 0,
+      decided: 0,
+      wins: 0,
+      losses: 0,
+      undecided: 0,
+      winRate: null,
+      status: 'FAIL',
+    };
+    for (const fb of factions) {
+      matrix[fa][fb] =
+        fa === fb
+          ? null
+          : {
+              factionA: fa,
+              factionB: fb,
+              total: 0,
+              decided: 0,
+              wins: 0,
+              losses: 0,
+              undecided: 0,
+              winRate: null,
+              asSide0: { total: 0, decided: 0, wins: 0 },
+              asSide1: { total: 0, decided: 0, wins: 0 },
+            };
+    }
+  }
+
+  const byMapAccum = new Map();
+  let nonMirrorMatches = 0;
+  let mirrorSkipped = 0;
+  let decidedTotal = 0;
+  let undecidedTotal = 0;
+  let side0Wins = 0;
+  let side1Wins = 0;
+  let nonFiniteTotal = 0;
+  const decidedDurations = [];
+  const allDurations = [];
+
+  for (const r of results) {
+    if (!r) continue;
+    if (Number.isFinite(r.nonFiniteCount)) nonFiniteTotal += r.nonFiniteCount;
+    const [f0, f1] = resolveMatrixMatchFactions(r);
+    if (!f0 || !f1) continue;
+    if (f0 === f1) {
+      mirrorSkipped++;
+      continue;
+    }
+    const cell01 = matrix[f0]?.[f1];
+    const cell10 = matrix[f1]?.[f0];
+    if (!cell01 || !cell10) continue;
+
+    const winnerSide = resolveMatrixWinnerSide(r, f0, f1);
+    const dur = Number.isFinite(r.simTimeSec)
+      ? r.simTimeSec
+      : Number.isFinite(r.timeSec)
+        ? r.timeSec
+        : null;
+
+    nonMirrorMatches++;
+    if (dur !== null) allDurations.push(dur);
+
+    cell01.total++;
+    cell01.asSide0.total++;
+    cell10.total++;
+    cell10.asSide1.total++;
+    byFaction[f0].matches++;
+    byFaction[f1].matches++;
+
+    if (r.mapId) {
+      if (!byMapAccum.has(r.mapId)) {
+        byMapAccum.set(r.mapId, {
+          total: 0,
+          decided: 0,
+          undecided: 0,
+          side0Wins: 0,
+          side1Wins: 0,
+          durations: [],
+          allDurations: [],
+        });
+      }
+      const bm = byMapAccum.get(r.mapId);
+      bm.total++;
+      if (dur !== null) bm.allDurations.push(dur);
+      if (winnerSide === 0 || winnerSide === 1) {
+        bm.decided++;
+        if (winnerSide === 0) bm.side0Wins++;
+        else bm.side1Wins++;
+        if (dur !== null) bm.durations.push(dur);
+      } else {
+        bm.undecided++;
+      }
+    }
+
+    if (winnerSide === 0) {
+      decidedTotal++;
+      side0Wins++;
+      if (dur !== null) decidedDurations.push(dur);
+      cell01.decided++;
+      cell01.wins++;
+      cell01.asSide0.decided++;
+      cell01.asSide0.wins++;
+      cell10.decided++;
+      cell10.losses++;
+      cell10.asSide1.decided++;
+      byFaction[f0].decided++;
+      byFaction[f0].wins++;
+      byFaction[f1].decided++;
+      byFaction[f1].losses++;
+    } else if (winnerSide === 1) {
+      decidedTotal++;
+      side1Wins++;
+      if (dur !== null) decidedDurations.push(dur);
+      cell01.decided++;
+      cell01.losses++;
+      cell01.asSide0.decided++;
+      cell10.decided++;
+      cell10.wins++;
+      cell10.asSide1.decided++;
+      cell10.asSide1.wins++;
+      byFaction[f0].decided++;
+      byFaction[f0].losses++;
+      byFaction[f1].decided++;
+      byFaction[f1].wins++;
+    } else {
+      undecidedTotal++;
+      cell01.undecided++;
+      cell10.undecided++;
+      byFaction[f0].undecided++;
+      byFaction[f1].undecided++;
+    }
+  }
+
+  for (const fa of factions) {
+    for (const fb of factions) {
+      const cell = matrix[fa][fb];
+      if (cell) {
+        cell.winRate = cell.decided > 0 ? cell.wins / cell.decided : null;
+      }
+    }
+  }
+
+  const warnings = [];
+  const failures = [];
+  if (nonMirrorMatches === 0) {
+    failures.push('no non-mirror matches recorded');
+  }
+  if (nonFiniteTotal > 0) {
+    failures.push(`${nonFiniteTotal} non-finite entity value(s)`);
+  }
+
+  for (const f of factions) {
+    const entry = byFaction[f];
+    entry.winRate = entry.decided > 0 ? entry.wins / entry.decided : null;
+    entry.status = classifyFactionWinRate(entry.winRate, entry.decided);
+    if (entry.status === 'WARN') {
+      warnings.push(
+        `${f}: aggregate win rate ${(entry.winRate * 100).toFixed(1)}% (${entry.wins}/${entry.decided}) outside 45%-55%`
+      );
+    } else if (entry.status === 'FAIL') {
+      if (entry.decided === 0) {
+        failures.push(`${f}: 0 decided matches`);
+      } else {
+        failures.push(
+          `${f}: aggregate win rate ${(entry.winRate * 100).toFixed(1)}% (${entry.wins}/${entry.decided}) outside 35%-65%`
+        );
+      }
+    }
+  }
+
+  const byMap = {};
+  for (const [mapId, bm] of byMapAccum.entries()) {
+    const mapDurs = bm.durations.length > 0 ? bm.durations : bm.allDurations;
+    byMap[mapId] = {
+      total: bm.total,
+      decided: bm.decided,
+      undecided: bm.undecided,
+      side0Wins: bm.side0Wins,
+      side1Wins: bm.side1Wins,
+      medianDurationSec: Math.round(median(mapDurs) * 10) / 10,
+    };
+  }
+
+  const medianDecidedDurationSec = Math.round(median(decidedDurations) * 10) / 10;
+  const medianDurationSec =
+    decidedDurations.length > 0
+      ? medianDecidedDurationSec
+      : Math.round(median(allDurations) * 10) / 10;
+  const status = failures.length > 0 ? 'FAIL' : warnings.length > 0 ? 'WARN' : 'PASS';
+
+  return {
+    factions,
+    matchesTotal: nonMirrorMatches,
+    mirrorSkipped,
+    decidedTotal,
+    undecidedTotal,
+    decidedShare: nonMirrorMatches > 0 ? decidedTotal / nonMirrorMatches : 0,
+    side0Wins,
+    side1Wins,
+    side0WinRate: decidedTotal > 0 ? side0Wins / decidedTotal : null,
+    nonFiniteTotal,
+    medianDurationSec,
+    medianDecidedDurationSec,
+    matrix,
+    byFaction,
+    byMap,
+    warnings,
+    failures,
+    status,
+    passed: failures.length === 0,
+  };
+}
+
+/**
+ * Format a crisp 5x5 win-rate matrix report string.
+ */
+export function formatFactionMatrixReport(summary, meta = {}) {
+  const lines = [];
+  const factions = summary.factions;
+  const pct = (rate) => (rate === null || !Number.isFinite(rate) ? 'n/a' : `${(rate * 100).toFixed(1)}%`);
+  const colWidth = 15;
+  const rowLabelWidth = 12;
+  const aggWidth = 16;
+  const statusWidth = 8;
+  const tableWidth = rowLabelWidth + factions.length * colWidth + aggWidth + statusWidth;
+  const rule = '-'.repeat(tableWidth);
+
+  const headerParts = [
+    `Matches: ${summary.matchesTotal} (decided ${summary.decidedTotal}/${summary.matchesTotal} = ${pct(summary.decidedShare)}, undecided ${summary.undecidedTotal})`,
+  ];
+  if (Array.isArray(meta.maps) && meta.maps.length > 0) {
+    headerParts.push(`Maps: ${meta.maps.join(', ')}`);
+  }
+  if (Number.isFinite(meta.ticksPerMatch)) {
+    headerParts.push(`Ticks/Match: ${meta.ticksPerMatch}`);
+  }
+  if (meta.difficulty) {
+    headerParts.push(`Difficulty: ${meta.difficulty}`);
+  }
+  if (Number.isFinite(meta.elapsedMs)) {
+    headerParts.push(`Wall: ${(meta.elapsedMs / 1000).toFixed(1)}s`);
+  }
+
+  lines.push('\n=== MALFUTURE 5x5 CROSS-FACTION BALANCE MATRIX ===');
+  lines.push(headerParts.join(' | '));
+  lines.push(
+    `Side 0 win rate: ${summary.side0Wins}/${summary.decidedTotal} (${pct(summary.side0WinRate)}) | ` +
+      `Median duration: ${summary.medianDurationSec}s | Non-finite entities: ${summary.nonFiniteTotal}`
+  );
+
+  lines.push('\n[5x5 Win-Rate Matrix (Row vs Col: win% (wins/decided))]');
+  lines.push(rule);
+  lines.push(
+    pad('Row \\ Col', rowLabelWidth) +
+      factions.map((f) => pad(f, colWidth)).join('') +
+      pad('Agg Non-Mirror', aggWidth) +
+      pad('Status', statusWidth)
+  );
+  lines.push(rule);
+
+  for (const fa of factions) {
+    const cells = factions.map((fb) => {
+      const cell = summary.matrix[fa]?.[fb];
+      if (!cell) return pad('--', colWidth);
+      const cellStr =
+        cell.decided > 0 ? `${(cell.winRate * 100).toFixed(1)}% (${cell.wins}/${cell.decided})` : `n/a (0/${cell.total})`;
+      return pad(cellStr, colWidth);
+    });
+    const agg = summary.byFaction[fa];
+    const aggStr =
+      agg && agg.decided > 0
+        ? `${(agg.winRate * 100).toFixed(1)}% (${agg.wins}/${agg.decided})`
+        : `n/a (0/${agg?.matches ?? 0})`;
+    lines.push(
+      pad(fa, rowLabelWidth) +
+        cells.join('') +
+        pad(aggStr, aggWidth) +
+        pad(`[${agg?.status ?? 'FAIL'}]`, statusWidth)
+    );
+  }
+  lines.push(rule);
+
+  const mapEntries = Object.entries(summary.byMap || {});
+  if (mapEntries.length > 0) {
+    lines.push('\n[By Map]');
+    for (const [mapId, bm] of mapEntries) {
+      const s0Pct = bm.decided > 0 ? `${((bm.side0Wins / bm.decided) * 100).toFixed(1)}%` : 'n/a';
+      lines.push(
+        `  ${pad(mapId, 20)} decided ${bm.decided}/${bm.total} | side0 ${bm.side0Wins}/${bm.decided} (${s0Pct}) | median ${bm.medianDurationSec}s`
+      );
+    }
+  }
+
+  if (summary.warnings.length > 0) {
+    lines.push('\n[Warnings (outside 45%-55%, within 35%-65%)]');
+    for (const w of summary.warnings) lines.push(`  [WARN] ${w}`);
+  }
+  if (summary.failures.length > 0) {
+    lines.push('\n[Failures]');
+    for (const fl of summary.failures) lines.push(`  [FAIL] ${fl}`);
+  }
+
+  lines.push(
+    `\nMATRIX RESULT: ${summary.status} (${summary.failures.length} failure(s), ${summary.warnings.length} warning(s)) | ` +
+      `Non-finite: ${summary.nonFiniteTotal} | Median duration: ${summary.medianDurationSec}s`
+  );
+  return lines.join('\n');
+}
+
+/**
+ * Run the headless 5x5 cross-faction matrix across representative maps with optional worker pool.
+ */
+export async function runFactionMatrix(options = {}) {
+  const startMs = Date.now();
+  const jobs = buildFactionMatrixSchedule(options);
+  const defaultWorkers = Math.max(1, os.availableParallelism() - 2);
+  const workers = Math.max(1, Number(options.workers ?? defaultWorkers));
+
+  let results;
+  if (workers > 1 && jobs.length > 1) {
+    results = await runJobsInWorkerPool(
+      fileURLToPath(import.meta.url),
+      { isMatrixWorker: true },
+      jobs,
+      workers,
+      'matrix worker'
+    );
+  } else {
+    results = jobs.map((job) => runSingleMatrixMatch(job));
+  }
+
+  const { factions, maps } = resolveMatrixLists(options);
+  const ticksPerMatch = jobs[0]?.maxTicks ?? MATRIX_DEFAULT_TICKS;
+  const difficulty = options.difficulty || 'brutal';
+  const elapsedMs = Date.now() - startMs;
+  const summary = summarizeFactionMatrix(results, { factions });
+
+  if (!options.silent) {
+    console.log(
+      formatFactionMatrixReport(summary, { elapsedMs, maps, ticksPerMatch, difficulty })
+    );
+  }
+
+  return {
+    passed: summary.passed,
+    status: summary.status,
+    elapsedMs,
+    maps,
+    ticksPerMatch,
+    difficulty,
+    jobs,
+    results,
+    summary,
+  };
+}
+
+export function parseCliArgs(argv) {
+  const opts = {
+    matrix: false,
+    quick: false,
+    matches: null,
+    ticks: null,
+    maps: null,
+    factions: null,
+    workers: null,
+    seedsPerMap: null,
+    difficulty: null,
+    startingCredits: null,
+    silent: false,
+  };
+  const readStr = (i, inline) => (inline !== undefined ? inline : argv[i + 1]);
+  const splitCsv = (val) =>
+    String(val)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--quick' || arg === '-q') {
+    const eqIdx = arg.indexOf('=');
+    const flag = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
+    const inline = eqIdx >= 0 ? arg.slice(eqIdx + 1) : undefined;
+    const consumeVal = () => {
+      if (inline !== undefined) return inline;
+      return argv[++i];
+    };
+
+    if (flag === '--matrix') {
+      opts.matrix = true;
+    } else if (flag === '--quick' || flag === '-q') {
       opts.quick = true;
-    } else if (arg === '--silent') {
+    } else if (flag === '--silent') {
       opts.silent = true;
-    } else if (arg === '--matches' && argv[i + 1]) {
-      opts.matches = Number.parseInt(argv[++i], 10);
-    } else if (arg.startsWith('--matches=')) {
-      opts.matches = Number.parseInt(arg.split('=')[1], 10);
-    } else if (arg === '--ticks' && argv[i + 1]) {
-      opts.ticks = Number.parseInt(argv[++i], 10);
-    } else if (arg.startsWith('--ticks=')) {
-      opts.ticks = Number.parseInt(arg.split('=')[1], 10);
+    } else if (flag === '--matches' && readStr(i, inline) !== undefined) {
+      opts.matches = Number.parseInt(consumeVal(), 10);
+    } else if (flag === '--ticks' && readStr(i, inline) !== undefined) {
+      opts.ticks = Number.parseInt(consumeVal(), 10);
+    } else if (flag === '--workers' && readStr(i, inline) !== undefined) {
+      opts.workers = Number.parseInt(consumeVal(), 10);
+    } else if (flag === '--seeds' && readStr(i, inline) !== undefined) {
+      opts.seedsPerMap = Number.parseInt(consumeVal(), 10);
+    } else if (flag === '--credits' && readStr(i, inline) !== undefined) {
+      opts.startingCredits = Number.parseInt(consumeVal(), 10);
+    } else if (flag === '--difficulty' && readStr(i, inline) !== undefined) {
+      opts.difficulty = consumeVal();
+    } else if (flag === '--maps' && readStr(i, inline) !== undefined) {
+      opts.maps = splitCsv(consumeVal());
+    } else if (flag === '--factions' && readStr(i, inline) !== undefined) {
+      opts.factions = splitCsv(consumeVal());
     }
   }
   return opts;
@@ -910,14 +1526,42 @@ function isDirectEntrypoint() {
   }
 }
 
-if (isDirectEntrypoint()) {
+if (!isMainThread && workerData?.isMatrixWorker) {
+  parentPort.on('message', (msg) => {
+    if (msg?.stop) {
+      parentPort.postMessage({ stopped: true });
+      parentPort.close();
+      return;
+    }
+    if (msg?.job) {
+      try {
+        parentPort.postMessage({ idx: msg.idx, result: runSingleMatrixMatch(msg.job) });
+      } catch (err) {
+        parentPort.postMessage({ error: err instanceof Error ? err.stack || err.message : String(err) });
+      }
+    }
+  });
+} else if (isDirectEntrypoint()) {
   const opts = parseCliArgs(process.argv.slice(2));
-  runTournament(opts)
+  const runner = opts.matrix
+    ? runFactionMatrix({
+        quick: opts.quick,
+        silent: opts.silent,
+        ...(opts.ticks !== null ? { ticks: opts.ticks } : {}),
+        ...(opts.maps !== null ? { maps: opts.maps } : {}),
+        ...(opts.factions !== null ? { factions: opts.factions } : {}),
+        ...(opts.workers !== null ? { workers: opts.workers } : {}),
+        ...(opts.seedsPerMap !== null ? { seedsPerMap: opts.seedsPerMap } : {}),
+        ...(opts.difficulty !== null ? { difficulty: opts.difficulty } : {}),
+        ...(opts.startingCredits !== null ? { startingCredits: opts.startingCredits } : {}),
+      })
+    : runTournament(opts);
+  runner
     .then((res) => {
-      process.exitCode = res.passed ? 0 : 1;
+      process.exit(res.passed ? 0 : 1);
     })
     .catch((err) => {
       console.error('AI Tournament failed with unexpected error:', err);
-      process.exitCode = 1;
+      process.exit(1);
     });
 }

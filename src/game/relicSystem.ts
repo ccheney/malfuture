@@ -23,6 +23,7 @@ export const RELIC_REVEAL_TIME = 240;
 export const MAX_VAULT_CORES = 5;
 export const ASCENDANCE_DURATION = 300;
 export const DROP_BUNKER_COOLDOWN = 75;
+export const DROP_BUNKER_APEX_COOLDOWN = 45;
 export const RELIC_CARRIER_SPEED_MULT = 0.65; // -35% speed
 export const RELIC_DROP_SHOCKWAVE_RADIUS = 6.0;
 /** Per-core voice throttle for transit cues (pickup 18 s, drop 20 s), sharing lastAlertTime. */
@@ -78,8 +79,13 @@ export interface RelicTeamBonusesFull extends RelicTeamBonuses {
   apexProtocol: boolean;
   armorMult: number;
   siegeSplashBonus: number;
+  shieldRechargeMult: number;
+  salvageYieldMult: number;
+  bonusScrapCrates: boolean;
+  dropBunkerUnlocked: boolean;
   dropBunkerReady: boolean;
   dropBunkerCooldown: number;
+  dropBunkerCooldownSec: number;
   beamChainCount: number;
   vitrixRegenMult: number;
   spawnSporelingsOnDeath: boolean;
@@ -130,28 +136,28 @@ type RelicNetRow = [
 const APEX_PROTOCOL_SPECS: Record<string, { name: string; summary: string; effects: string[] }> = {
   ironbloom: {
     name: 'Ironbloom Apex: Siege Juggernaut',
-    summary: '+20% Armor, +1.5 Siege Splash & Orbital Drop-Bunker Power',
-    effects: ['+20% Unit Armor', '+1.5 Siege Splash', 'Orbital Drop-Bunker'],
+    summary: '+20% Armor, +1.5 Siege Splash & 45s Drop-Bunker',
+    effects: ['+20% Unit Armor', '+1.5 Siege Splash', '45s Orbital Drop-Bunker'],
   },
   glassbone: {
     name: 'Glassbone Apex: Prism Refraction',
-    summary: '+1 Chain Bounce on Prism & Beam Weapons',
-    effects: ['+1 Beam Chain Bounce'],
+    summary: '+1 Extra Prism Split on Prism & Beam Weapons',
+    effects: ['+1 Extra Prism Split'],
   },
   chitin: {
     name: 'Chitin Apex: Spore Symbiosis',
-    summary: '2x Vitrix Regeneration & Volatile Sporelings on Unit Death',
-    effects: ['2x Vitrix Regen', 'Volatile Death Sporelings'],
+    summary: '2x Vitrix Regen & Global Death Sporelings',
+    effects: ['2x Vitrix Regen', 'Global Death Sporelings'],
   },
   aurelia: {
     name: 'Aurelia Apex: Orbital Lattice',
-    summary: '+15% Unit Armor & +1 Chain Bounce on Beam Weapons',
-    effects: ['+15% Unit Armor', '+1 Beam Chain Bounce'],
+    summary: '+15% Armor & +25% Shield Recharge',
+    effects: ['+15% Unit Armor', '+25% Shield Recharge'],
   },
   rustborn: {
     name: 'Rustborn Apex: Scrap Overclock',
-    summary: '+30% Total VTX/Alloy Yield & +1.2 Siege Splash',
-    effects: ['+1.2 Siege Splash'],
+    summary: '+30% Salvage Yield, +1.2 Siege Splash & Bonus Scrap Crates',
+    effects: ['+30% Salvage Yield', '+1.2 Siege Splash', 'Bonus Scrap Crates'],
   },
 };
 
@@ -212,7 +218,13 @@ export class RelicSystem {
   _revealAnnounced: boolean;
   _teamBonusCache: Map<
     number,
-    { coreCount: number; faction: string; dropBunkerCooldown: number; value: RelicTeamBonusesFull }
+    {
+      coreCount: number;
+      faction: string;
+      dropBunkerCooldown: number;
+      dropBunkerBaseline: boolean;
+      value: RelicTeamBonusesFull;
+    }
   >;
   _netVer: number;
 
@@ -823,12 +835,14 @@ export class RelicSystem {
     const coreCount = this.getTeamCoreCount(team);
     const faction = String(this.sim?.teams?.[team]?.faction || 'ironbloom');
     const dropBunkerCooldown = Math.max(0, this.dropBunkerCooldowns[team] || 0);
+    const dropBunkerBaseline = Boolean(this.sim?.strategy?.getDoctrineBonuses?.(team)?.dropBunkerBaseline);
     const cached = this._teamBonusCache.get(team);
     if (
       cached &&
       cached.coreCount === coreCount &&
       cached.faction === faction &&
-      cached.dropBunkerCooldown === dropBunkerCooldown
+      cached.dropBunkerCooldown === dropBunkerCooldown &&
+      cached.dropBunkerBaseline === dropBunkerBaseline
     ) {
       return cached.value;
     }
@@ -838,7 +852,12 @@ export class RelicSystem {
     const yieldMult = coreCount >= 2 && faction === 'rustborn' ? 1.3 : coreCount >= 1 ? 1.2 : 1.0;
     const armorMult = coreCount >= 2 ? (faction === 'ironbloom' ? 1.2 : faction === 'aurelia' ? 1.15 : 1.0) : 1.0;
     const siegeSplashBonus = coreCount >= 2 ? (faction === 'ironbloom' ? 1.5 : faction === 'rustborn' ? 1.2 : 0) : 0;
-    const beamChainCount = coreCount >= 2 && (faction === 'glassbone' || faction === 'aurelia') ? 1 : 0;
+    const beamChainCount = coreCount >= 2 && faction === 'glassbone' ? 1 : 0;
+    const shieldRechargeMult = coreCount >= 2 && faction === 'aurelia' ? 1.25 : 1.0;
+    const salvageYieldMult = coreCount >= 2 && faction === 'rustborn' ? 1.3 : 1.0;
+    const bonusScrapCrates = coreCount >= 2 && faction === 'rustborn';
+    const dropBunkerUnlocked = faction === 'ironbloom' && (coreCount >= 2 || dropBunkerBaseline);
+    const dropBunkerCooldownSec = coreCount >= 2 ? DROP_BUNKER_APEX_COOLDOWN : DROP_BUNKER_COOLDOWN;
 
     const tierSpecs = getVaultTierSpecs(faction);
     const tiers = tierSpecs.map((spec) => ({
@@ -877,8 +896,13 @@ export class RelicSystem {
       apexProtocol: coreCount >= 2,
       armorMult,
       siegeSplashBonus,
-      dropBunkerReady: coreCount >= 2 && faction === 'ironbloom' && dropBunkerCooldown <= 0,
+      shieldRechargeMult,
+      salvageYieldMult,
+      bonusScrapCrates,
+      dropBunkerUnlocked,
+      dropBunkerReady: dropBunkerUnlocked && dropBunkerCooldown <= 0,
       dropBunkerCooldown,
+      dropBunkerCooldownSec,
       beamChainCount,
       vitrixRegenMult: coreCount >= 2 && faction === 'chitin' ? 2.0 : 1.0,
       spawnSporelingsOnDeath: coreCount >= 2 && faction === 'chitin',
@@ -890,17 +914,23 @@ export class RelicSystem {
       activeEffects,
       tiers,
     };
-    this._teamBonusCache.set(team, { coreCount, faction, dropBunkerCooldown, value });
+    this._teamBonusCache.set(team, { coreCount, faction, dropBunkerCooldown, dropBunkerBaseline, value });
     return value;
+  }
+
+  canUseDropBunker(team: number): boolean {
+    const bonuses = this.getTeamBonuses(team);
+    return bonuses.faction === 'ironbloom' && (bonuses.apexProtocol || Boolean(bonuses.dropBunkerUnlocked));
   }
 
   triggerDropBunker(team: number, wx: number, wz: number): boolean {
     const bonuses = this.getTeamBonuses(team);
-    if (!bonuses.apexProtocol || bonuses.faction !== 'ironbloom') return false;
+    const hasBaselineDoctrine = Boolean(this.sim?.strategy?.getDoctrineBonuses?.(team)?.dropBunkerBaseline);
+    if (bonuses.faction !== 'ironbloom' || (!bonuses.apexProtocol && !hasBaselineDoctrine)) return false;
     if ((this.dropBunkerCooldowns[team] || 0) > 0) return false;
 
     const pos = findSafeDropSpot(this.sim, wx, wz, 8);
-    this.dropBunkerCooldowns[team] = DROP_BUNKER_COOLDOWN;
+    this.dropBunkerCooldowns[team] = bonuses.apexProtocol ? DROP_BUNKER_APEX_COOLDOWN : DROP_BUNKER_COOLDOWN;
     this._netVer++;
 
     const spawned: unknown[] = [];
@@ -958,10 +988,11 @@ export class RelicSystem {
     if (unit.hasRelicId) {
       this.dropFromCarrier(unit, 'killed');
     }
-    // Chitin Tier 2 Apex Protocol: combat units spawn volatile mini-sporelings on death
+    // Chitin Tier 2 Apex Protocol or Hyper-Brood Swarm doctrine: combat units spawn volatile mini-sporelings on death
     if (unit.type !== 'harvester' && unit.type !== 'salvager' && unit.type !== 'mcv') {
       const bonuses = this.getTeamBonuses(unit.team);
-      if (bonuses.spawnSporelingsOnDeath) {
+      const docSporelings = Boolean(this.sim?.strategy?.getDoctrineBonuses?.(unit.team)?.deathSporelingsAll);
+      if (bonuses.spawnSporelingsOnDeath || docSporelings) {
         this._detonateMiniSporeling(unit);
       }
     }
