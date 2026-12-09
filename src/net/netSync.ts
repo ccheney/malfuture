@@ -167,6 +167,8 @@ export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'cancelYardUpgrade',
   'upgradeSilo',
   'cancelSiloUpgrade',
+  'upgradeFacility',
+  'cancelFacilityUpgrade',
   'launchpadAction',
   'salvage',
   'surrender',
@@ -237,7 +239,9 @@ function sanitizeGuestCommandPayload(
       if (unitIds.length === 0) return { ok: false, reason: 'NOT_YOUR_UNIT' };
       return { ok: true, payload: { unitIds, morphType } };
     }
-    case 'packFacility': {
+    case 'packFacility':
+    case 'upgradeFacility':
+    case 'cancelFacilityUpgrade': {
       const buildingId = raw.buildingId ?? raw.id;
       if (typeof buildingId !== 'number' || !Number.isInteger(buildingId) || buildingId < 0) {
         return { ok: false, reason: 'BUILDING_NOT_FOUND' };

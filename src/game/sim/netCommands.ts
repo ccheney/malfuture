@@ -3,10 +3,11 @@
  */
 
 import { clamp, lerp, lerpAngle } from '../../engine/math.js';
-import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, UNITS, normalizeGauntletConfig } from '../config.js';
+import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, FACILITY_TIERS, UNITS, normalizeGauntletConfig } from '../config.js';
 import {
   MAPGEN_VERSION,
   type CommandFailure,
+  type FacilityType,
   type NetCommandName,
   type NetCrystalSnapshot,
   type NetSnapshot,
@@ -106,6 +107,11 @@ function resolvePayloadTile(sim: Simulation, p: Record<string, unknown>): { tx: 
     return null;
   }
   return { tx, tz };
+}
+
+function findOwnFacilityBuilding(sim: Simulation, team: number, rawId: unknown): SimBuildingState | null {
+  const b = typeof rawId === 'number' ? sim.buildingById.get(rawId) : undefined;
+  return b && b.hp > 0 && b.team === team && (b.type === 'refinery' || b.type === 'extractor') ? b : null;
 }
 
 function findTeamYardBuilding(
@@ -419,6 +425,16 @@ function diffTeams(teams: NetTeamSnapshot[], baseTeams: NetTeamSnapshot[] | unde
       'vtxRelayIncome',
       'storageCap',
       'alloyStorageCap',
+      'rawVtx',
+      'rawVtxCap',
+      'vtxProcessCap',
+      'vtxProcessRate',
+      'vtxPurityMult',
+      'rawScrap',
+      'rawScrapCap',
+      'scrapProcessCap',
+      'scrapProcessRate',
+      'scrapPurityMult',
       'powerProduced',
       'powerConsumed',
       'lowPower',
@@ -764,6 +780,28 @@ export const netCommandsMethods = {
         if (silo.upgradingTier) return { code: 'ALREADY_QUEUED' };
         return null;
       }
+      case 'upgradeFacility': {
+        if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
+        const fac = findOwnFacilityBuilding(this, team, p.buildingId ?? p.id);
+        if (!fac || (fac.buildProgress ?? 1.0) < 1.0 || fac.packing) {
+          return { code: 'BUILDING_NOT_FOUND' };
+        }
+        const curTier = clamp(fac.yardTier || 1, 1, 3);
+        if (curTier >= 3) return { code: 'ALREADY_MAX_TIER' };
+        if (fac.upgradingTier) return { code: 'ALREADY_QUEUED' };
+        const spec = FACILITY_TIERS[fac.type as FacilityType][curTier + 1];
+        if (!spec) return { code: 'ALREADY_MAX_TIER' };
+        if (!this.hasPrereqs(team, spec.prereq)) {
+          return { code: 'MISSING_PREREQ', missing: this._missingPrereqs(team, spec.prereq) };
+        }
+        return this._fundsFailure(team, spec.cost, spec.alloyCost);
+      }
+      case 'cancelFacilityUpgrade': {
+        const fac = findOwnFacilityBuilding(this, team, p.buildingId ?? p.id);
+        if (!fac) return { code: 'BUILDING_NOT_FOUND' };
+        if (!(fac.upgradingTier > 0)) return { code: 'REJECTED' };
+        return null;
+      }
       case 'move': {
         if (!hasOwnLivingUnit(this, team, p.unitIds ?? p.ids)) return { code: 'NOT_YOUR_UNIT' };
         if (!extractFiniteCoords(p)) return { code: 'INVALID_COORDS' };
@@ -1052,6 +1090,18 @@ export const netCommandsMethods = {
         const b = ownBuilding(p.buildingId ?? p.id);
         if (!b || (b.type !== 'silo' && b.type !== 'alloysilo')) return false;
         return this.cancelSiloUpgrade(team, b.id);
+      }
+
+      case 'upgradeFacility': {
+        const b = ownBuilding(p.buildingId ?? p.id);
+        if (!b || (b.type !== 'refinery' && b.type !== 'extractor')) return false;
+        return this.upgradeFacility(team, b.id);
+      }
+
+      case 'cancelFacilityUpgrade': {
+        const b = ownBuilding(p.buildingId ?? p.id);
+        if (!b || (b.type !== 'refinery' && b.type !== 'extractor')) return false;
+        return this.cancelFacilityUpgrade(team, b.id);
       }
 
       case 'launchpadAction': {
@@ -1405,6 +1455,16 @@ export const netCommandsMethods = {
       vtxRelayIncome: r1(t.vtxRelayIncome),
       storageCap: t.storageCap,
       alloyStorageCap: t.alloyStorageCap || BASE_ALLOY_STORAGE,
+      rawVtx: r1(t.rawVtx),
+      rawVtxCap: Math.round(t.rawVtxCap || 0),
+      vtxProcessCap: r1(t.vtxProcessCap),
+      vtxProcessRate: r1(t.vtxProcessRate),
+      vtxPurityMult: r2(t.vtxPurityMult ?? 1.0),
+      rawScrap: r1(t.rawScrap),
+      rawScrapCap: Math.round(t.rawScrapCap || 0),
+      scrapProcessCap: r1(t.scrapProcessCap),
+      scrapProcessRate: r1(t.scrapProcessRate),
+      scrapPurityMult: r2(t.scrapPurityMult ?? 1.0),
       powerProduced: t.powerProduced,
       powerConsumed: t.powerConsumed,
       lowPower: Boolean(t.lowPower),

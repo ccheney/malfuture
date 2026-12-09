@@ -470,6 +470,7 @@ export function buildTacticalSnapshot(
   const allStats = (sim as { stats?: unknown }).stats;
   const stats = ((Array.isArray(allStats) ? allStats[localTeam] : null) || {}) as Record<string, unknown>;
   const n = (v: unknown) => Math.round(Number(v) || 0);
+  const r1 = (v: unknown) => Math.round((Number(v) || 0) * 10) / 10;
   // A guest's pending (unconfirmed) entries are not in the host's queue.
   const queueLen = (q: unknown) => (Array.isArray(q) ? q.filter((e) => !isOptimisticQueueEntry(e)).length : 0);
 
@@ -621,7 +622,15 @@ export function buildTacticalSnapshot(
     economy: {
       credits: Math.floor(ts?.credits ?? 0),
       alloy: Math.floor(ts?.alloy ?? 0),
-      alloyIncome: Math.round((ts?.alloyIncome ?? 0) * 10) / 10,
+      alloyIncome: r1(ts?.alloyIncome),
+      rawVtx: r1(ts?.rawVtx),
+      rawVtxCap: n(ts?.rawVtxCap),
+      vtxProcessCap: r1(ts?.vtxProcessCap),
+      vtxProcessRate: r1(ts?.vtxProcessRate),
+      rawScrap: r1(ts?.rawScrap),
+      rawScrapCap: n(ts?.rawScrapCap),
+      scrapProcessCap: r1(ts?.scrapProcessCap),
+      scrapProcessRate: r1(ts?.scrapProcessRate),
       storageCap: ts?.storageCap ?? 0,
       alloyStorageCap: ts?.alloyStorageCap ?? 0,
       powerProduced: ts?.powerProduced ?? 0,
