@@ -73,6 +73,7 @@ import {
 } from './factionLore.js';
 import type {
   BuildingDef,
+  FacilityTierSpec,
   FactionDef,
   FactionId,
   GameModeId,
@@ -99,6 +100,7 @@ export type {
   DoomsdayTelemetryState,
   DoomsdayTelemetryStrike,
   DoomsdayWonderTelemetry,
+  FacilityTierSpec,
   FactionDef,
   FactionId,
   GameModeId,
@@ -185,9 +187,111 @@ export const BASE_ALLOY_STORAGE = 1000;
 export const BUILD_RADIUS_TILES = 22;
 export const SALVAGE_INFLUENCE_RADIUS = 10;
 export const BASE_ALLOY_TRICKLE = 0.5;
-export const SALVAGE_RELAY_RATE = 15;
-export const SALVAGE_RELAY_VTX_RATE = 8;
+export const SALVAGE_RELAY_RATE = 2;
+export const SALVAGE_RELAY_RAW_SCRAP_RATE = 6;
+export const SALVAGE_RELAY_VTX_RATE = 4;
+export const SALVAGE_RELAY_RAW_VTX_RATE = 8;
 export const SALVAGE_SMELTER_RATE = 0;
+export const BASE_RAW_SCRAP_BUFFER = 100;
+export const FACILITY_DR_WEIGHTS = [1.0, 0.85, 0.65, 0.45, 0.25] as const;
+export const FACILITY_DR_FLOOR = 0.15;
+export const FACILITY_LOGISTICS_DR_BONUS = 0.1;
+
+export const FACILITY_TIERS: Record<'refinery' | 'extractor', Record<number, FacilityTierSpec>> = {
+  refinery: {
+    1: {
+      tier: 1,
+      name: 'Standard Refinery',
+      cost: 0,
+      alloyCost: 0,
+      time: 0,
+      powerDelta: 0,
+      hpBonus: 0,
+      processRate: 20,
+      rawCap: 800,
+      unloadTime: 3.0,
+      prereq: [],
+    },
+    2: {
+      tier: 2,
+      name: 'Thermal Cracker',
+      cost: 1100,
+      alloyCost: 260,
+      time: 14,
+      powerDelta: -15,
+      hpBonus: 0.2,
+      processRate: 34,
+      rawCap: 1600,
+      unloadTime: 2.1,
+      prereq: ['factory'],
+    },
+    3: {
+      tier: 3,
+      name: 'Catalytic Refinery',
+      cost: 1800,
+      alloyCost: 520,
+      time: 20,
+      powerDelta: -20,
+      hpBonus: 0.45,
+      processRate: 52,
+      rawCap: 2800,
+      unloadTime: 1.4,
+      prereq: ['tech'],
+    },
+  },
+  extractor: {
+    1: {
+      tier: 1,
+      name: 'Scrap Smelter',
+      cost: 0,
+      alloyCost: 0,
+      time: 0,
+      powerDelta: 0,
+      hpBonus: 0,
+      processRate: 5.0,
+      rawCap: 250,
+      unloadTime: 2.6,
+      prereq: [],
+    },
+    2: {
+      tier: 2,
+      name: 'Arc Kiln',
+      cost: 750,
+      alloyCost: 150,
+      time: 12,
+      powerDelta: -15,
+      hpBonus: 0.2,
+      processRate: 9.0,
+      rawCap: 500,
+      unloadTime: 1.8,
+      prereq: ['factory'],
+    },
+    3: {
+      tier: 3,
+      name: 'Foundry Kiln',
+      cost: 1300,
+      alloyCost: 320,
+      time: 18,
+      powerDelta: -20,
+      hpBonus: 0.45,
+      processRate: 14.5,
+      rawCap: 900,
+      unloadTime: 1.2,
+      prereq: ['tech'],
+    },
+  },
+};
+
+/** Cumulative extra power draw (negative) for a facility upgraded to `tier` (1..3). */
+export function getFacilityPowerDelta(type: 'refinery' | 'extractor', tier: number): number {
+  const table = FACILITY_TIERS[type];
+  const clamped = Math.max(1, Math.min(3, Math.round(tier || 1)));
+  let total = 0;
+  for (let t = 2; t <= clamped; t++) {
+    total += table[t]?.powerDelta ?? 0;
+  }
+  return total;
+}
 /** Share of a unit's Alloy cost left in its wreck as a salvage pile when it dies. */
 export const WRECK_SALVAGE_FRACTION = 0.6;
 /** Alloy in the salvage pile a destroyed city building leaves, and paid per building cleared by placement. */
@@ -585,7 +689,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     prereq: ['yard'],
     buildable: true,
     spawnsHarvester: true,
-    desc: 'Processes Vitrix into credits (+1500 cap). Includes 1 free Bulk Harvester.',
+    desc: 'Refines raw Vitrix into Credits (20/s base, upgradable to T3, +1500 VTX cap). Includes 1 free Bulk Harvester.',
   },
   silo: {
     id: 'silo',
@@ -611,13 +715,13 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   },
   extractor: {
     id: 'extractor',
-    name: 'Alloy Smelter',
+    name: 'Scrap Smelter',
     short: 'SMELTER',
     tier: 1,
     uiCategory: 'economy',
     w: 3,
     h: 2,
-    cost: 1050,
+    cost: 1200,
     alloyCost: 0,
     buildTime: 13,
     hp: 1000,
@@ -630,7 +734,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     buildable: true,
     alloyRate: 0,
     spawnsSalvager: true,
-    desc: 'Alloy processing plant & Salvage Crawler drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Salvage Crawler to harvest scrap fields and wreckage.',
+    desc: 'Smelts raw Scrap into Alloy (5/s base, upgradable to T3, +300 Alloy cap). Spare capacity smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Salvage Crawler.',
   },
   alloysilo: {
     id: 'alloysilo',
@@ -1338,10 +1442,10 @@ export const UNITS: Record<string, UnitDef> = {
     category: 'vehicle',
     uiCategory: 'economy',
     prereq: ['factory'],
-    cost: 1350,
+    cost: 1050,
     alloyCost: 0,
     popCost: 2,
-    buildTime: 15.0,
+    buildTime: 11.0,
     hp: 880,
     speed: 4.0,
     turnRate: 4.0,
@@ -1350,7 +1454,7 @@ export const UNITS: Record<string, UnitDef> = {
     radResist: 1.0,
     cargoCapacity: 26,
     harvestRate: 2.8,
-    unloadTime: 3.4,
+    unloadTime: 3.0,
     selfRepair: 0.5,
     weapon: null,
     factionOverrides: {
@@ -1362,17 +1466,17 @@ export const UNITS: Record<string, UnitDef> = {
         canCrossWater: true,
       },
     },
-    desc: 'Autonomous Vitrix collector. Immune to corrosion; explodes if destroyed loaded.',
+    desc: 'Autonomous Raw Vitrix collector. Immune to corrosion; explodes if destroyed loaded.',
   },
   salvager: {
     id: 'salvager',
     name: 'Salvage Crawler',
     short: 'SALVAGER',
     category: 'vehicle',
-    cost: 650,
+    cost: 520,
     alloyCost: 0,
     popCost: 2,
-    buildTime: 10,
+    buildTime: 8.0,
     hp: 720,
     speed: 4.4,
     turnRate: 4.2,
@@ -1382,7 +1486,7 @@ export const UNITS: Record<string, UnitDef> = {
     cargoCap: 32,
     cargoCapacity: 32,
     gatherRate: 4.0,
-    unloadTime: 2.8,
+    unloadTime: 2.6,
     selfRepair: 0.5,
     isSalvager: true,
     trainedAt: 'factory',
@@ -1391,7 +1495,7 @@ export const UNITS: Record<string, UnitDef> = {
     uiCategory: 'economy',
     tier: 1,
     weapon: null,
-    desc: 'Autonomous salvage hauler. Gathers finite Alloy scrap from world scrap yards and battlefield wreckage and delivers it to Alloy Smelters.',
+    desc: 'Autonomous Raw Scrap collector. Gathers finite scrap from world scrap yards and battlefield wreckage and delivers it to Scrap Smelters.',
   },
   mcv: {
     id: 'mcv',
@@ -1811,7 +1915,40 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 230,
     buildTime: 16,
     prereq: ['refinery', 'radar'],
-    desc: '+35% Bulk Harvester scoop speed and +15 crystal cargo capacity.',
+    desc: '+35% gather speed and +15 cargo capacity on both Bulk Harvesters and Salvage Crawlers.',
+  },
+  upg_crystal_cracking: {
+    id: 'upg_crystal_cracking',
+    name: 'Catalytic Cracking',
+    short: 'CRACKING',
+    uiCategory: 'economy',
+    cost: 1050,
+    alloyCost: 280,
+    buildTime: 15,
+    prereq: ['refinery', 'factory'],
+    desc: '+25% Refinery VTX/s processing cap and +15% Crystal Purity (more Credits per raw Vitrix).',
+  },
+  upg_scrap_smelting: {
+    id: 'upg_scrap_smelting',
+    name: 'Induction Smelting',
+    short: 'SMELTING',
+    uiCategory: 'economy',
+    cost: 950,
+    alloyCost: 240,
+    buildTime: 15,
+    prereq: ['extractor', 'factory'],
+    desc: '+25% Scrap Smelter Alloy/s processing cap and +15% Scrap Reclamation (more Alloy per raw Scrap).',
+  },
+  upg_logistics_net: {
+    id: 'upg_logistics_net',
+    name: 'Automated Logistics Mesh',
+    short: 'LOGI MESH',
+    uiCategory: 'economy',
+    cost: 1400,
+    alloyCost: 420,
+    buildTime: 18,
+    prereq: ['tech'],
+    desc: '-35% Harvester & Salvager unload time, +50% raw hopper cap, and +10% efficiency on 2nd–4th facilities.',
   },
   upg_armor_hp: {
     id: 'upg_armor_hp',
@@ -1950,6 +2087,9 @@ export const RESEARCH: Record<string, ResearchDef> = {
 
 export const RESEARCH_ORDER = [
   'upg_harv_boost',
+  'upg_crystal_cracking',
+  'upg_scrap_smelting',
+  'upg_logistics_net',
   'upg_power_grid',
   'upg_rad_shield',
   'upg_armor_hp',

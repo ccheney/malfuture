@@ -462,6 +462,12 @@ export const productionMethods = {
       const harvBoost = ts.research.has('upg_harv_boost');
       u.harvestRate = (def.harvestRate ?? 0) * (harvBoost ? 1.35 : 1.0);
       u.cargoCapacity = (def.cargoCapacity ?? 0) + (harvBoost ? 15 : 0);
+    } else if (u.type === 'salvager' || u.isSalvager) {
+      const harvBoost = ts.research.has('upg_harv_boost');
+      u.gatherRate = (def.gatherRate ?? 0) * (harvBoost ? 1.35 : 1.0);
+      const boostedCap = (def.cargoCap ?? def.cargoCapacity ?? 32) + (harvBoost ? 15 : 0);
+      u.cargoCap = boostedCap;
+      u.cargoCapacity = boostedCap;
     }
   },
 
@@ -489,7 +495,12 @@ export const productionMethods = {
       if (lt < 0 || this.isAllyTeam(lt, team)) this._updateFog();
     }
 
-    if (researchId === 'upg_power_grid') {
+    if (
+      researchId === 'upg_power_grid' ||
+      researchId === 'upg_crystal_cracking' ||
+      researchId === 'upg_scrap_smelting' ||
+      researchId === 'upg_logistics_net'
+    ) {
       this.recalculateEconomy();
     }
 
@@ -794,8 +805,8 @@ export const productionMethods = {
       : def.category === 'droid' && ts?.research?.has('upg_rad_shield')
         ? Math.min(1.0, def.radResist + 0.75)
         : def.radResist;
-    const harvBoost = type === 'harvester' && ts?.research?.has('upg_harv_boost');
     const isSalvager = type === 'salvager' || !!def.isSalvager;
+    const harvBoost = (type === 'harvester' || isSalvager) && Boolean(ts?.research?.has('upg_harv_boost'));
 
     const hasDrones = type === 'swarmer' || (def.droneMax ?? 0) > 0;
     const droneMax = hasDrones ? (def.droneMax ?? 120) : 0;
@@ -870,11 +881,19 @@ export const productionMethods = {
 
       // Harvester & Salvager fields
       isSalvager,
-      cargoCapacity: def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : def.cargoCap || 0,
-      cargoCap: def.cargoCap ?? (def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : 0),
+      cargoCapacity: def.cargoCapacity
+        ? def.cargoCapacity + (harvBoost ? 15 : 0)
+        : def.cargoCap
+          ? def.cargoCap + (harvBoost ? 15 : 0)
+          : 0,
+      cargoCap: def.cargoCap
+        ? def.cargoCap + (harvBoost ? 15 : 0)
+        : def.cargoCapacity
+          ? def.cargoCapacity + (harvBoost ? 15 : 0)
+          : 0,
       harvestRate: def.harvestRate ? def.harvestRate * (harvBoost ? 1.35 : 1.0) : 0,
-      gatherRate: def.gatherRate || 0,
-      unloadTime: def.unloadTime || (isSalvager ? 2.8 : 1.6),
+      gatherRate: def.gatherRate ? def.gatherRate * (harvBoost ? 1.35 : 1.0) : 0,
+      unloadTime: def.unloadTime || (isSalvager ? 2.6 : 3.0),
       selfRepair: def.selfRepair || 0,
       selfRepairCooldown: 0,
       selfRepairActive: false,

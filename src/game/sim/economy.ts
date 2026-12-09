@@ -9,8 +9,15 @@ import {
   BASE_STORAGE,
   BASE_ALLOY_STORAGE,
   BASE_ALLOY_TRICKLE,
+  BASE_RAW_SCRAP_BUFFER,
+  FACILITY_DR_FLOOR,
+  FACILITY_DR_WEIGHTS,
+  FACILITY_LOGISTICS_DR_BONUS,
+  FACILITY_TIERS,
   SALVAGE_RELAY_RATE,
+  SALVAGE_RELAY_RAW_SCRAP_RATE,
   SALVAGE_RELAY_VTX_RATE,
+  SALVAGE_RELAY_RAW_VTX_RATE,
   SMELTER_VTX_RESERVE_FRAC,
   SMELTER_ALLOY_PER_SEC,
   SMELTER_VTX_PER_ALLOY,
@@ -24,12 +31,19 @@ import {
   SILO_TIER2_UPGRADE,
   YARD_TIERS,
   getDefName,
+  getFacilityPowerDelta,
   isAllowedForFaction,
   resolveBuildingDef,
   resolveUnitDef,
 } from '../config.js';
-import { computeFurnaceStacks, rebuildPhotonicLattice, type FactionMechanicsSimLike } from './factionMechanics.js';
-import type { FactionDef, SiegeRole } from '../types.js';
+import {
+  FACTION_MECHANICS_CONSTANTS,
+  computeFurnaceStacks,
+  rebuildPhotonicLattice,
+  type FactionMechanicsSimLike,
+} from './factionMechanics.js';
+import type { FacilitySlotInfo, FacilityType, FactionDef, SiegeRole, TeamFacilityCaps } from '../types.js';
+export type { FacilitySlotInfo, FacilityType, TeamFacilityCaps };
 import type {
   AlertPingOptions,
   SimAlertPing,
@@ -96,6 +110,18 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
     storageCap: baseStorage,
     baseAlloyStorage: BASE_ALLOY_STORAGE,
     alloyStorageCap: BASE_ALLOY_STORAGE,
+    rawVtx: 0,
+    rawVtxCap: 0,
+    vtxProcessCap: 0,
+    vtxProcessRate: 0,
+    vtxPurityMult: 1.0,
+    rawScrap: 0,
+    rawScrapCap: 0,
+    scrapProcessCap: 0,
+    scrapProcessRate: 0,
+    scrapPurityMult: 1.0,
+    _rawVtxAlertCooldown: -999,
+    _rawScrapAlertCooldown: -999,
     _alloyAlertCooldown: 0,
     surrendered: false,
     _trainerRoundRobin: {},
@@ -139,6 +165,22 @@ function beginBuildingTierUpgrade(
   b._upgradePaidCredits = creditCost;
   b._upgradePaidAlloy = alloyCost;
   return true;
+}
+
+function findUpgradableBuilding(
+  sim: Simulation,
+  team: number,
+  buildingId: number,
+  typeA: string,
+  typeB: string,
+  requireCompleted: boolean
+): SimBuildingState | null {
+  const ts = sim.teams[team];
+  if (!ts || (requireCompleted && (sim.tacticalGauntlet?.active || ts.defeated))) return null;
+  const b = sim.buildingById.get(buildingId);
+  if (!b || b.team !== team || b.hp <= 0 || (b.type !== typeA && b.type !== typeB)) return null;
+  if (requireCompleted && ((b.buildProgress ?? 1.0) < 1.0 || b.packing)) return null;
+  return b;
 }
 
 function abortBuildingTierUpgrade(
@@ -215,6 +257,199 @@ function findTeamEconomyAnchor(
   }
   const fallback = yard || anyOwn;
   return fallback ? { x: fallback.x, z: fallback.z } : null;
+}
+
+export function computeTeamFacilityCaps(sim: Simulation, team: number, type: FacilityType): TeamFacilityCaps {
+  const ts = sim.teams?.[team];
+  if (!ts) {
+    return { type, processCap: 0, rawCap: 0, purityMult: 1.0, slots: [] };
+  }
+
+  const online: SimBuildingState[] = [];
+  let hasYard = false;
+  let maxHarmonicTier = 0;
+  const buildings = sim.buildings || [];
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b || b.team !== team || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0 || b.packing) continue;
+    if (b.type === 'yard') {
+      hasYard = true;
+      if ((b.harmonicTier ?? 0) > maxHarmonicTier) maxHarmonicTier = b.harmonicTier ?? 0;
+    } else if (b.type === type) {
+      if (type === 'refinery' && (b.harmonicTier ?? 0) > maxHarmonicTier) {
+        maxHarmonicTier = b.harmonicTier ?? 0;
+      }
+      if (!b.poweredOff) {
+        online.push(b);
+      }
+    }
+  }
+
+  online.sort((a, b) => (b.yardTier || 1) - (a.yardTier || 1) || a.id - b.id);
+
+  const hasCracking = Boolean(ts.research?.has('upg_crystal_cracking'));
+  const hasSmelting = Boolean(ts.research?.has('upg_scrap_smelting'));
+  const hasLogistics = Boolean(ts.research?.has('upg_logistics_net'));
+  const researchRateMult = type === 'refinery' ? (hasCracking ? 1.25 : 1.0) : hasSmelting ? 1.25 : 1.0;
+  const researchPurityAdd = type === 'refinery' ? (hasCracking ? 0.15 : 0) : hasSmelting ? 0.15 : 0;
+
+  const excessPower = (ts.powerProduced || 0) - (ts.powerConsumed || 0);
+  const heliosTier =
+    ts.faction === 'aurelia'
+      ? excessPower >= FACTION_MECHANICS_CONSTANTS.aurelia.heliosTier2Power
+        ? 2
+        : excessPower >= FACTION_MECHANICS_CONSTANTS.aurelia.heliosTier1Power
+          ? 1
+          : 0
+      : 0;
+  const heliosRateMult = heliosTier >= 2 ? 1.2 : heliosTier === 1 ? 1.1 : 1.0;
+  const rustbornRateMult = type === 'extractor' && ts.faction === 'rustborn' ? 1.15 : 1.0;
+  const glassbonePurityAdd =
+    type === 'refinery' && ts.faction === 'glassbone' ? 0.2 + Math.min(2, maxHarmonicTier) * 0.05 : 0;
+  const purityMult = 1.0 + researchPurityAdd + glassbonePurityAdd;
+
+  const logBoost = sim.strategy?.getLogisticsBoost?.(team) ?? 1.0;
+  const econSpeedMult =
+    (sim.relics?.getTeamBonuses?.(team)?.yieldMult ?? 1.0) *
+    logBoost *
+    (sim.doomsday?.getEconomyYieldMult?.() ?? 1.0) *
+    (typeof sim._getUnfairAiMult === 'function' ? sim._getUnfairAiMult(team, 'incomeMult') : 1.0);
+  const powerFactor = ts.powerFactor ?? (ts.lowPower ? (ts.faction === 'rustborn' ? 0.8 : 0.5) : 1.0);
+
+  const hopperMult = hasLogistics ? 1.5 : 1.0;
+  const unloadMult = hasLogistics ? 0.65 : 1.0;
+  let processCap = 0;
+  let rawCap = type === 'extractor' && hasYard ? BASE_RAW_SCRAP_BUFFER : 0;
+  const slots: FacilitySlotInfo[] = [];
+
+  for (let rank = 0; rank < online.length; rank++) {
+    const b = online[rank];
+    const tier = clamp(b.yardTier || 1, 1, 3);
+    const spec = FACILITY_TIERS[type][tier] || FACILITY_TIERS[type][1];
+    const baseWeight = rank < FACILITY_DR_WEIGHTS.length ? FACILITY_DR_WEIGHTS[rank] : FACILITY_DR_FLOOR;
+    const slotWeight = baseWeight + (hasLogistics && rank >= 1 && rank <= 3 ? FACILITY_LOGISTICS_DR_BONUS : 0);
+
+    let furnaceMult = 1.0;
+    if (type === 'extractor' && ts.faction === 'ironbloom') {
+      const stacks =
+        b.furnaceStacks !== undefined
+          ? b.furnaceStacks
+          : computeFurnaceStacks(sim as unknown as FactionMechanicsSimLike, b);
+      if (stacks >= 1) furnaceMult = 1.2;
+    }
+    const adjMult = sim.strategy?.getAdjacencyBonus?.(b)?.prodSpeedMult ?? 1.0;
+    const effectiveRate =
+      spec.processRate *
+      slotWeight *
+      researchRateMult *
+      heliosRateMult *
+      rustbornRateMult *
+      furnaceMult *
+      adjMult *
+      econSpeedMult *
+      powerFactor;
+    const slotRawCap = Math.round(spec.rawCap * hopperMult);
+    const slotUnloadTime = Math.round(spec.unloadTime * unloadMult * 100) / 100;
+
+    processCap += effectiveRate;
+    rawCap += slotRawCap;
+    slots.push({
+      buildingId: b.id,
+      type,
+      tier,
+      rank,
+      slotWeight,
+      baseRate: spec.processRate,
+      effectiveRate,
+      rawCap: slotRawCap,
+      unloadTime: slotUnloadTime,
+      online: true,
+    });
+  }
+
+  return { type, processCap, rawCap, purityMult, slots };
+}
+
+export function getFacilitySlotInfo(
+  sim: Simulation,
+  building: SimBuildingState | null | undefined
+): FacilitySlotInfo | null {
+  if (!building || (building.type !== 'refinery' && building.type !== 'extractor')) return null;
+  const type = building.type;
+  const caps = computeTeamFacilityCaps(sim, building.team, type);
+  const found = caps.slots.find((s) => s.buildingId === building.id);
+  if (found) return found;
+
+  const ts = sim.teams?.[building.team];
+  const hasLogistics = Boolean(ts?.research?.has('upg_logistics_net'));
+  const tier = clamp(building.yardTier || 1, 1, 3);
+  const spec = FACILITY_TIERS[type][tier] || FACILITY_TIERS[type][1];
+  return {
+    buildingId: building.id,
+    type,
+    tier,
+    rank: -1,
+    slotWeight: 0,
+    baseRate: spec.processRate,
+    effectiveRate: 0,
+    rawCap: Math.round(spec.rawCap * (hasLogistics ? 1.5 : 1.0)),
+    unloadTime: Math.round(spec.unloadTime * (hasLogistics ? 0.65 : 1.0) * 100) / 100,
+    online: false,
+  };
+}
+
+function syncTeamFacilityCaps(sim: Simulation, team: number): void {
+  const ts = sim.teams[team];
+  if (!ts) return;
+  const vtxCaps = computeTeamFacilityCaps(sim, team, 'refinery');
+  const scrapCaps = computeTeamFacilityCaps(sim, team, 'extractor');
+  ts.rawVtxCap = vtxCaps.rawCap;
+  ts.vtxProcessCap = vtxCaps.processCap;
+  ts.vtxPurityMult = vtxCaps.purityMult;
+  ts.rawVtx = Math.min(Math.max(0, ts.rawVtx ?? 0), ts.rawVtxCap);
+
+  ts.rawScrapCap = scrapCaps.rawCap;
+  ts.scrapProcessCap = scrapCaps.processCap;
+  ts.scrapPurityMult = scrapCaps.purityMult;
+  ts.rawScrap = Math.min(Math.max(0, ts.rawScrap ?? 0), ts.rawScrapCap);
+}
+
+function depositRawResource(
+  sim: Simulation,
+  team: number,
+  kind: 'vtx' | 'scrap',
+  amount: number,
+  { silent = false, worldX, worldZ }: { silent?: boolean; worldX?: number; worldZ?: number } = {}
+): number {
+  const ts = sim.teams[team];
+  if (!ts || !Number.isFinite(amount) || amount <= 0) return 0;
+  const isVtx = kind === 'vtx';
+  const cap = isVtx ? (ts.rawVtxCap ?? 0) : (ts.rawScrapCap ?? 0);
+  const current = isVtx ? (ts.rawVtx ?? 0) : (ts.rawScrap ?? 0);
+  const room = Math.max(0, cap - current);
+  const added = Math.min(room, amount);
+  if (added > 0) {
+    if (isVtx) ts.rawVtx = current + added;
+    else ts.rawScrap = current + added;
+  }
+  const cooldown = isVtx ? (ts._rawVtxAlertCooldown ?? -999) : (ts._rawScrapAlertCooldown ?? -999);
+  if (added < amount - 1e-6 && !silent && team === (sim.localTeam ?? 0) && sim.time - cooldown >= 20) {
+    if (isVtx) ts._rawVtxAlertCooldown = sim.time;
+    else ts._rawScrapAlertCooldown = sim.time;
+    const bType = isVtx ? 'refinery' : 'extractor';
+    const facName = getDefName(BUILDINGS[bType], sim._getTeamFactionId(team)) || (isVtx ? 'Refinery' : 'Scrap Smelter');
+    const hasWorldPos =
+      typeof worldX === 'number' && Number.isFinite(worldX) && typeof worldZ === 'number' && Number.isFinite(worldZ);
+    const alertPos = hasWorldPos ? { x: worldX, z: worldZ } : findTeamEconomyAnchor(sim, team, bType);
+    sim.pushAlert(
+      isVtx ? 'raw_vtx_full' : 'raw_scrap_full',
+      `${facName} hopper full! Upgrade or add ${facName}s.`,
+      alertPos?.x ?? 0,
+      alertPos?.z ?? 0,
+      team
+    );
+  }
+  return added;
 }
 
 export const economyMethods = {
@@ -341,7 +576,12 @@ export const economyMethods = {
           alloyStorage += def.alloyStorage;
         }
 
-        const tierPowerBonus = b.type === 'yard' ? YARD_TIERS[b.yardTier || 1]?.powerBonus || 0 : 0;
+        const tierPowerBonus =
+          b.type === 'yard'
+            ? YARD_TIERS[b.yardTier || 1]?.powerBonus || 0
+            : b.type === 'refinery' || b.type === 'extractor'
+              ? getFacilityPowerDelta(b.type, b.yardTier || 1)
+              : 0;
         const effectivePow = (def.power || 0) + tierPowerBonus;
         if (effectivePow > 0) {
           const gridMult = hasGridUpgrade && (b.type === 'yard' || b.type === 'power') ? 1.3 : 1.0;
@@ -376,6 +616,7 @@ export const economyMethods = {
       if (ts.faction === 'glassbone' || (this.photonicLinks && this.photonicLinks.some((l) => l.team === t))) {
         rebuildPhotonicLattice(this as unknown as FactionMechanicsSimLike, t);
       }
+      syncTeamFacilityCaps(this, t);
     }
 
     // Low Power announcement when localTeam flips false -> true (or persists every 32s)
@@ -500,32 +741,57 @@ export const economyMethods = {
   },
 
   upgradeSilo(this: Simulation, team: number, buildingId: number): boolean {
-    if (this.tacticalGauntlet?.active) return false;
-    const ts = this.teams[team];
-    if (!ts || ts.defeated) return false;
-    const b = this.buildingById.get(buildingId);
-    if (
-      !b ||
-      b.team !== team ||
-      b.hp <= 0 ||
-      (b.type !== 'silo' && b.type !== 'alloysilo') ||
-      (b.buildProgress ?? 1.0) < 1.0
-    ) {
-      return false;
-    }
-    if ((b.yardTier || 1) >= 2 || (b.upgradingTier || 0) > 0) return false;
-    const spec = SILO_TIER2_UPGRADE[b.type];
+    const b = findUpgradableBuilding(this, team, buildingId, 'silo', 'alloysilo', true);
+    if (!b || (b.yardTier || 1) >= 2 || (b.upgradingTier || 0) > 0) return false;
+    const spec = SILO_TIER2_UPGRADE[b.type as 'silo' | 'alloysilo'];
     return beginBuildingTierUpgrade(this, team, b, 2, spec.cost, spec.alloyCost);
   },
 
   cancelSiloUpgrade(this: Simulation, team: number, buildingId: number): boolean {
-    const ts = this.teams[team];
-    if (!ts) return false;
-    const b = this.buildingById.get(buildingId);
-    if (!b || b.team !== team || b.hp <= 0 || (b.type !== 'silo' && b.type !== 'alloysilo')) return false;
-    if (!(b.upgradingTier > 0)) return false;
-    const spec = SILO_TIER2_UPGRADE[b.type];
+    const b = findUpgradableBuilding(this, team, buildingId, 'silo', 'alloysilo', false);
+    if (!b || !(b.upgradingTier > 0)) return false;
+    const spec = SILO_TIER2_UPGRADE[b.type as 'silo' | 'alloysilo'];
     return abortBuildingTierUpgrade(this, team, b, spec.cost, spec.alloyCost);
+  },
+
+  upgradeFacility(this: Simulation, team: number, buildingId: number): boolean {
+    const b = findUpgradableBuilding(this, team, buildingId, 'refinery', 'extractor', true);
+    if (!b) return false;
+    const curTier = clamp(b.yardTier || 1, 1, 3);
+    if (curTier >= 3 || (b.upgradingTier || 0) > 0) return false;
+    const nextTier = curTier + 1;
+    const spec = FACILITY_TIERS[b.type as FacilityType][nextTier];
+    if (!spec || !this.hasPrereqs(team, spec.prereq)) return false;
+    return beginBuildingTierUpgrade(this, team, b, nextTier, spec.cost, spec.alloyCost);
+  },
+
+  cancelFacilityUpgrade(this: Simulation, team: number, buildingId: number): boolean {
+    const b = findUpgradableBuilding(this, team, buildingId, 'refinery', 'extractor', false);
+    if (!b || !(b.upgradingTier > 0)) return false;
+    const spec = FACILITY_TIERS[b.type as FacilityType][b.upgradingTier];
+    return abortBuildingTierUpgrade(this, team, b, spec?.cost || 0, spec?.alloyCost || 0);
+  },
+
+  getFacilitySlotInfo(this: Simulation, building: SimBuildingState | null | undefined): FacilitySlotInfo | null {
+    return getFacilitySlotInfo(this, building);
+  },
+
+  depositRawVtx(
+    this: Simulation,
+    team: number,
+    amount: number,
+    opts?: { silent?: boolean; worldX?: number; worldZ?: number }
+  ): number {
+    return depositRawResource(this, team, 'vtx', amount, opts);
+  },
+
+  depositRawScrap(
+    this: Simulation,
+    team: number,
+    amount: number,
+    opts?: { silent?: boolean; worldX?: number; worldZ?: number }
+  ): number {
+    return depositRawResource(this, team, 'scrap', amount, opts);
   },
 
   _getUnfairAiMult(this: Simulation, team: number, field: 'incomeMult' | 'buildRateMult'): number {
@@ -711,7 +977,7 @@ export const economyMethods = {
             });
             this.pushAlert(
               'capture',
-              `SALVAGE RELAY ONLINE (+${SALVAGE_RELAY_RATE} ALLOY/s, +${SALVAGE_RELAY_VTX_RATE} VTX/s)`,
+              `SALVAGE RELAY ONLINE (+${SALVAGE_RELAY_RATE} ALY & +${SALVAGE_RELAY_RAW_SCRAP_RATE} SCRAP/s, +${SALVAGE_RELAY_VTX_RATE} VTX & +${SALVAGE_RELAY_RAW_VTX_RATE} RAW/s)`,
               node.x,
               node.z,
               lt
@@ -803,15 +1069,60 @@ export const economyMethods = {
         logBoost *
         (this.doomsday?.getEconomyYieldMult?.() ?? 1.0) *
         this._getUnfairAiMult(t, 'incomeMult');
+      syncTeamFacilityCaps(this, t);
+
       ts.alloyIncome = rate * yieldMult * docSalMult;
       const gained = ts.alloyIncome * dt;
       this.depositAlloy(t, gained);
 
+      // Salvage Relays also stream raw Scrap & raw Vitrix into the team's facility buffers.
+      if (relayCount > 0) {
+        const rawScrapGain = relayCount * SALVAGE_RELAY_RAW_SCRAP_RATE * yieldMult * docSalMult * dt;
+        const rawVtxGain = relayCount * SALVAGE_RELAY_RAW_VTX_RATE * yieldMult * dt;
+        if (rawScrapGain > 0) this.depositRawScrap(t, rawScrapGain, { silent: true });
+        if (rawVtxGain > 0) this.depositRawVtx(t, rawVtxGain, { silent: true });
+      }
+
+      // Process Raw Vitrix -> Credits at up to team vtxProcessCap * dt (pausing cleanly when credits storage is full).
+      ts.vtxProcessRate = 0;
+      let vtxProcessed = 0;
+      const vtxCap = ts.storageCap || BASE_STORAGE;
+      const vtxRoom = Math.max(0, vtxCap - ts.credits);
+      const vtxPurity = Math.max(0.01, ts.vtxPurityMult || 1.0);
+      if ((ts.rawVtx ?? 0) > 0 && (ts.vtxProcessCap ?? 0) > 0 && vtxRoom > 1e-6) {
+        const drain = Math.min(ts.rawVtx, ts.vtxProcessCap * dt, vtxRoom / vtxPurity);
+        if (drain > 0) {
+          const refined = drain * vtxPurity;
+          ts.rawVtx = Math.max(0, ts.rawVtx - drain);
+          ts.credits = Math.min(vtxCap, ts.credits + refined);
+          if (this.stats[t]) this.stats[t].earned = (this.stats[t].earned || 0) + refined;
+          vtxProcessed = refined;
+          ts.vtxProcessRate = dt > 0 ? refined / dt : 0;
+        }
+      }
+
+      // Process Raw Scrap -> Alloy at up to team scrapProcessCap * dt (pausing cleanly when Alloy storage is full).
+      ts.scrapProcessRate = 0;
+      let scrapProcessed = 0;
+      const alloyCap = ts.alloyStorageCap || BASE_ALLOY_STORAGE;
+      const alloyRoomForScrap = Math.max(0, alloyCap - (ts.alloy ?? 0));
+      const scrapPurity = Math.max(0.01, ts.scrapPurityMult || 1.0);
+      if ((ts.rawScrap ?? 0) > 0 && (ts.scrapProcessCap ?? 0) > 0 && alloyRoomForScrap > 1e-6) {
+        const drain = Math.min(ts.rawScrap, ts.scrapProcessCap * dt, alloyRoomForScrap / scrapPurity);
+        if (drain > 0) {
+          const smelted = drain * scrapPurity;
+          ts.rawScrap = Math.max(0, ts.rawScrap - drain);
+          const added = this.depositAlloy(t, smelted, { silent: true });
+          scrapProcessed = added;
+          ts.scrapProcessRate = dt > 0 ? added / dt : 0;
+          ts.alloyIncome += ts.scrapProcessRate;
+        }
+      }
+
+      let overflowSmelted = 0;
       // Ironbloom Furnace Overpressure: smelters with furnaceStacks >= 1 continuously smelt 3 VTX -> 1 Alloy (0.6 Alloy/s)
       // while Alloy is below 75% cap (or VTX is above 50% cap), preventing VTX starvation once Alloy is stocked.
       if (overpressureSmelters > 0) {
-        const alloyCap = ts.alloyStorageCap || BASE_ALLOY_STORAGE;
-        const vtxCap = ts.storageCap || BASE_STORAGE;
         const alloyRoom = alloyCap - (ts.alloy ?? 0);
         const allowOverpressure = (ts.alloy ?? 0) < alloyCap * 0.75 || ts.credits >= vtxCap * 0.5;
         if (allowOverpressure && ts.credits > 0 && alloyRoom > 0) {
@@ -821,28 +1132,46 @@ export const economyMethods = {
             ts.credits -= smelted * 3;
             this.depositAlloy(t, smelted, { silent: true });
             ts.alloyIncome += smelted / dt;
+            overflowSmelted += smelted;
           }
         }
       }
 
-      // Standard smelters turn overflow VTX into Alloy, so a team sitting on full VTX storage can still rebuild.
-      if (normalSmelters > 0) {
-        const vtxCap = ts.storageCap || BASE_STORAGE;
+      // Standard smelters turn overflow VTX into Alloy as a spare-capacity valve (only when raw Scrap buffer is empty).
+      if (normalSmelters > 0 && (ts.rawScrap ?? 0) <= 0.01) {
         const spareVtx = ts.credits - vtxCap * SMELTER_VTX_RESERVE_FRAC;
-        const alloyRoom = (ts.alloyStorageCap || BASE_ALLOY_STORAGE) - (ts.alloy ?? 0);
+        const alloyRoom = alloyCap - (ts.alloy ?? 0);
         if (spareVtx > 0 && alloyRoom > 0) {
           const maxAlloy = normalSmelters * SMELTER_ALLOY_PER_SEC * (ts.lowPower ? 0.5 : 1.0) * dt;
           const smelted = Math.min(maxAlloy, spareVtx / SMELTER_VTX_PER_ALLOY, alloyRoom);
-          ts.credits -= smelted * SMELTER_VTX_PER_ALLOY;
-          this.depositAlloy(t, smelted, { silent: true });
-          ts.alloyIncome += smelted / dt;
+          if (smelted > 0) {
+            ts.credits -= smelted * SMELTER_VTX_PER_ALLOY;
+            this.depositAlloy(t, smelted, { silent: true });
+            ts.alloyIncome += smelted / dt;
+            overflowSmelted += smelted;
+          }
+        }
+      }
+
+      // Mark processingActive on online Refineries & Scrap Smelters for world FX and inspectors.
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (!b || b.team !== t || b.hp <= 0) continue;
+        if (b.type === 'refinery') {
+          b.processingActive = !b.poweredOff && !b.packing && (b.buildProgress ?? 1.0) >= 1.0 && vtxProcessed > 1e-6;
+        } else if (b.type === 'extractor') {
+          b.processingActive =
+            !b.poweredOff &&
+            !b.packing &&
+            (b.buildProgress ?? 1.0) >= 1.0 &&
+            (scrapProcessed > 1e-6 || overflowSmelted > 1e-6);
         }
       }
 
       const vtxRate = (relayCount * SALVAGE_RELAY_VTX_RATE + vtxBuildingRate) * yieldMult;
       ts.vtxRelayIncome = vtxRate;
       if (vtxRate > 0) {
-        const capRoom = Math.max(0, (ts.storageCap || BASE_STORAGE) - ts.credits);
+        const capRoom = Math.max(0, vtxCap - ts.credits);
         const vtxGain = Math.min(capRoom, vtxRate * dt);
         if (vtxGain > 0) {
           ts.credits += vtxGain;

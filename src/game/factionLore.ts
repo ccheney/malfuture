@@ -130,7 +130,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       refinery: {
         name: 'Smelter Refinery',
         short: 'REFINERY',
-        desc: 'Processes Vitrix into credits (+1500 cap). Includes 1 free Furnace Hauler.',
+        desc: 'Refines raw Vitrix into Credits (20/s base, upgradable to T3, +1500 VTX cap). Includes 1 free Furnace Hauler.',
       },
       silo: {
         name: 'Pressurized Vat-Silo',
@@ -140,7 +140,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       extractor: {
         name: 'Blast-Furnace Smelter',
         short: 'SMELTER',
-        desc: 'Alloy processing plant & Magnet-Crawler drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Magnet-Crawler to harvest scrap fields and wreckage.',
+        desc: 'Smelts raw Scrap into Alloy (5/s base, upgradable to T3, +300 Alloy cap). Spare capacity smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Magnet-Crawler.',
       },
       alloysilo: {
         name: 'Ingot Gantry-Bunker',
@@ -282,7 +282,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       salvager: {
         name: 'Magnet-Crawler',
         short: 'MAG-CRWLR',
-        desc: 'Autonomous salvage crawler gathering Alloy from scrap yards and wreckage for Blast-Furnace Smelters.',
+        desc: 'Autonomous salvage crawler gathering raw Scrap from scrap yards and wreckage for Blast-Furnace Smelters.',
       },
       mcv: {
         name: 'Gantry Flag-Rig',
@@ -371,7 +371,22 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       upg_harv_boost: {
         name: 'Overclocked Ripper Jaws',
         short: 'RIPPER JAW',
-        desc: '+35% Furnace Hauler scoop speed and +15 Vitrix cargo capacity.',
+        desc: '+35% gather speed and +15 cargo capacity on both Furnace Haulers and Magnet-Crawlers.',
+      },
+      upg_crystal_cracking: {
+        name: 'Blast-Kiln Cracking',
+        short: 'KILN CRACK',
+        desc: '+25% Smelter Refinery VTX/s processing cap and +15% Crystal Purity (more Credits per raw Vitrix).',
+      },
+      upg_scrap_smelting: {
+        name: 'Induction Blast-Smelting',
+        short: 'IND SMELT',
+        desc: '+25% Blast-Furnace Smelter Alloy/s processing cap and +15% Scrap Reclamation (more Alloy per raw Scrap).',
+      },
+      upg_logistics_net: {
+        name: 'Union Conveyor Mesh',
+        short: 'CONVEYOR',
+        desc: '-35% Furnace Hauler & Magnet-Crawler unload time, +50% raw hopper cap, and +10% efficiency on 2nd–4th facilities.',
       },
       upg_armor_hp: {
         name: 'Rolled Blast-Plate',
@@ -524,7 +539,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       refinery: {
         name: 'Prism Siphon-Terminal',
         short: 'TERMINAL',
-        desc: 'Refines Vitrix into credits (+1500 cap). Includes 1 free Prism Siphon-Barge.',
+        desc: 'Refines raw Vitrix into Credits (20/s base, upgradable to T3, +1500 VTX cap). Includes 1 free Prism Siphon-Barge.',
       },
       silo: {
         name: 'Faceted Prism-Vault',
@@ -534,7 +549,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       extractor: {
         name: 'Molecular Reclaimer',
         short: 'RECLAIMER',
-        desc: 'Alloy processing node & Lattice Reclaimer drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Lattice Reclaimer.',
+        desc: 'Smelts raw Scrap into Alloy (5/s base, upgradable to T3, +300 Alloy cap). Spare capacity smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Lattice Reclaimer.',
       },
       alloysilo: {
         name: 'Cryo-Alloy Pods',
@@ -676,7 +691,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       salvager: {
         name: 'Lattice Reclaimer',
         short: 'RECLAIMER',
-        desc: 'Autonomous magnetic reclaimer hauling Alloy scrap back to Molecular Reclaimers.',
+        desc: 'Autonomous magnetic reclaimer hauling raw Scrap from scrap yards and wreckage back to Molecular Reclaimers.',
       },
       mcv: {
         name: 'Arcology Carrier',
@@ -765,7 +780,22 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       upg_harv_boost: {
         name: 'High-Flux Siphon Coils',
         short: 'FLUX COILS',
-        desc: '+35% Prism Siphon-Barge harvest rate and +15 Vitrix cargo capacity.',
+        desc: '+35% gather speed and +15 cargo capacity on both Prism Siphon-Barges and Lattice Reclaimers.',
+      },
+      upg_crystal_cracking: {
+        name: 'Harmonic Crystal Cleaving',
+        short: 'CLEAVING',
+        desc: '+25% Prism Siphon-Terminal VTX/s processing cap and +15% Crystal Purity (more Credits per raw Vitrix).',
+      },
+      upg_scrap_smelting: {
+        name: 'Phase-Arc Reclamation',
+        short: 'PHASE ARC',
+        desc: '+25% Molecular Reclaimer Alloy/s processing cap and +15% Scrap Reclamation (more Alloy per raw Scrap).',
+      },
+      upg_logistics_net: {
+        name: 'Photonic Transit Lattice',
+        short: 'TRANSIT NT',
+        desc: '-35% Prism Siphon-Barge & Lattice Reclaimer unload time, +50% raw hopper cap, and +10% efficiency on 2nd–4th facilities.',
       },
       upg_armor_hp: {
         name: 'Carbon-Ceramic Weave',
@@ -918,7 +948,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       refinery: {
         name: 'Vitrix Assimilator',
         short: 'ASSIMILATR',
-        desc: 'Digests raw Vitrix into credits (+1500 cap). Includes 1 free Myriapod Grazer.',
+        desc: 'Digests raw Vitrix into Credits (20/s base, upgradable to T3, +1500 VTX cap). Includes 1 free Myriapod Grazer.',
       },
       silo: {
         name: 'Nutrient Cyst-Cluster',
@@ -928,7 +958,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       extractor: {
         name: 'Slag-Siphon Maw',
         short: 'SIPHON MAW',
-        desc: 'Alloy digestion chamber & Carrion Scarab drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Carrion Scarab.',
+        desc: 'Digests raw Scrap into Alloy (5/s base, upgradable to T3, +300 Alloy cap). Spare capacity smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Carrion Scarab.',
       },
       alloysilo: {
         name: 'Calcification Cistern',
@@ -1070,7 +1100,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       salvager: {
         name: 'Carrion Scarab',
         short: 'SCARAB',
-        desc: 'Scavenger beetle collecting Alloy minerals from scrap yards and wreckage for Slag-Siphon Maws.',
+        desc: 'Scavenger beetle collecting raw Scrap from scrap yards and wreckage for Slag-Siphon Maws.',
       },
       mcv: {
         name: 'Brood Matriarch',
@@ -1159,7 +1189,22 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       upg_harv_boost: {
         name: 'Ravenous Mandibles',
         short: 'MANDIBLES',
-        desc: '+35% Myriapod Grazer harvest speed and +15 Vitrix cyst capacity.',
+        desc: '+35% gather speed and +15 cargo capacity on both Myriapod Grazers and Carrion Scarabs.',
+      },
+      upg_crystal_cracking: {
+        name: 'Enzymatic Crystal Lysing',
+        short: 'BIO-LYSING',
+        desc: '+25% Vitrix Assimilator VTX/s processing cap and +15% Crystal Purity (more Credits per raw Vitrix).',
+      },
+      upg_scrap_smelting: {
+        name: 'Acidic Slag Digestion',
+        short: 'SLAG ACID',
+        desc: '+25% Slag-Siphon Maw Alloy/s processing cap and +15% Scrap Reclamation (more Alloy per raw Scrap).',
+      },
+      upg_logistics_net: {
+        name: 'Mycelial Vascular Web',
+        short: 'VASCULAR',
+        desc: '-35% Myriapod Grazer & Carrion Scarab unload time, +50% raw hopper cap, and +10% efficiency on 2nd–4th facilities.',
       },
       upg_armor_hp: {
         name: 'Calcified Chitin-Weave',
@@ -1312,7 +1357,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       refinery: {
         name: 'Orbital Assay Refinery',
         short: 'ASSAY',
-        desc: 'Precision Vitrix assay terminal (+1500 cap) with 1 complimentary Auric Assay-Rig.',
+        desc: 'Refines raw Vitrix into Credits (20/s base, upgradable to T3, +1500 VTX cap) with 1 complimentary Auric Assay-Rig.',
       },
       silo: {
         name: 'Cryo-Crystal Vault',
@@ -1322,7 +1367,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       extractor: {
         name: 'Matter Reclaimer',
         short: 'M-RECLAIM',
-        desc: 'Electro-magnetic scrap reclaimer & Asset Liquidator drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Asset Liquidator.',
+        desc: 'Smelts raw Scrap into Alloy (5/s base, upgradable to T3, +300 Alloy cap). Spare capacity smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Asset Liquidator.',
       },
       alloysilo: {
         name: 'Bullion Depository',
@@ -1464,7 +1509,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       salvager: {
         name: 'Asset Liquidator',
         short: 'LIQUIDATOR',
-        desc: 'Autonomous Directorate scrap liquidator gathering Alloy from scrap yards and wreckage for Matter Reclaimers.',
+        desc: 'Autonomous Directorate scrap liquidator gathering raw Scrap from scrap yards and wreckage for Matter Reclaimers.',
       },
       mcv: {
         name: 'Executive Charter-Rig',
@@ -1553,7 +1598,22 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       upg_harv_boost: {
         name: 'High-Yield Assay Drives',
         short: 'ASSAY DRV',
-        desc: '+35% Auric Assay-Rig scoop speed and +15 Vitrix cargo capacity.',
+        desc: '+35% gather speed and +15 cargo capacity on both Auric Assay-Rigs and Asset Liquidators.',
+      },
+      upg_crystal_cracking: {
+        name: 'Centrifugal Assay Cracking',
+        short: 'CENTRIFUGE',
+        desc: '+25% Orbital Assay Refinery VTX/s processing cap and +15% Crystal Purity (more Credits per raw Vitrix).',
+      },
+      upg_scrap_smelting: {
+        name: 'Arc-Plasma Bullionizing',
+        short: 'BULLIONIZE',
+        desc: '+25% Matter Reclaimer Alloy/s processing cap and +15% Scrap Reclamation (more Alloy per raw Scrap).',
+      },
+      upg_logistics_net: {
+        name: 'Executive Supply Mesh',
+        short: 'SUPPLY NET',
+        desc: '-35% Auric Assay-Rig & Asset Liquidator unload time, +50% raw hopper cap, and +10% efficiency on 2nd–4th facilities.',
       },
       upg_armor_hp: {
         name: 'Gilded Composite Hulls',
@@ -1706,7 +1766,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       refinery: {
         name: 'Slag & Ore Crusher',
         short: 'CRUSHER',
-        desc: 'Refines Vitrix crystals into credits (+1500 cap). Includes 1 free Guzzler Dozer.',
+        desc: 'Refines raw Vitrix into Credits (20/s base, upgradable to T3, +1500 VTX cap). Includes 1 free Guzzler Dozer.',
       },
       silo: {
         name: 'Bolted Hopper Tank',
@@ -1716,7 +1776,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       extractor: {
         name: 'Scrapyard Smelt-Kiln',
         short: 'SMELT-KILN',
-        desc: 'Alloy smelt-kiln & Junk-Picker Rig drop-off (+300 Alloy cap). Smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Junk-Picker Rig.',
+        desc: 'Smelts raw Scrap into Alloy (5/s base, upgradable to T3, +300 Alloy cap). Spare capacity smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Junk-Picker Rig.',
       },
       alloysilo: {
         name: 'Scrap Ingot Cage',
@@ -1858,7 +1918,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       salvager: {
         name: 'Junk-Picker Rig',
         short: 'JUNK-PICKR',
-        desc: 'Autonomous salvage hauler pulling +25% bonus Alloy from scrap yards and wreckage into Scrapyard Smelt-Kilns.',
+        desc: 'Autonomous salvage hauler pulling +25% bonus raw Scrap from scrap yards and wreckage into Scrapyard Smelt-Kilns.',
       },
       mcv: {
         name: 'Nomad Land-Train',
@@ -1947,7 +2007,22 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       upg_harv_boost: {
         name: 'Supercharged Dozer Blades',
         short: 'TURBO BLD',
-        desc: '+35% Guzzler Dozer harvest speed and +15 Vitrix hopper capacity.',
+        desc: '+35% gather speed and +15 cargo capacity on both Guzzler Dozers and Junk-Picker Rigs.',
+      },
+      upg_crystal_cracking: {
+        name: 'Overpressured Ore Crushers',
+        short: 'ORE CRUSH',
+        desc: '+25% Slag & Ore Crusher VTX/s processing cap and +15% Crystal Purity (more Credits per raw Vitrix).',
+      },
+      upg_scrap_smelting: {
+        name: 'Afterburner Kiln-Torches',
+        short: 'KILN TORCH',
+        desc: '+25% Scrapyard Smelt-Kiln Alloy/s processing cap and +15% Scrap Reclamation (more Alloy per raw Scrap).',
+      },
+      upg_logistics_net: {
+        name: 'Convoy Hopper Chain',
+        short: 'HOPPER CHN',
+        desc: '-35% Guzzler Dozer & Junk-Picker Rig unload time, +50% raw hopper cap, and +10% efficiency on 2nd–4th facilities.',
       },
       upg_armor_hp: {
         name: 'Double-Welded Scrap Plate',

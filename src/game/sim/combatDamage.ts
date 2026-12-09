@@ -80,6 +80,39 @@ function resolveProjectileKind(
   return attacker?.weapon?.projectile;
 }
 
+function depositKillRecoveryScrap(
+  sim: Simulation,
+  team: number,
+  amount: number,
+  x: number,
+  y: number,
+  z: number,
+  life: number
+): void {
+  if (amount <= 0) return;
+  const added =
+    typeof sim.depositRawScrap === 'function'
+      ? sim.depositRawScrap(team, amount, { silent: true, worldX: x, worldZ: z })
+      : sim.depositAlloy(team, amount, { silent: true });
+  const overflow = Math.round(amount - added);
+  if (overflow >= 5 && typeof sim._dropWreckageScrap === 'function') {
+    sim._dropWreckageScrap(x, z, overflow);
+  }
+  const addedRounded = Math.round(added);
+  if (addedRounded > 0) {
+    sim.popups.push({
+      text: `+${addedRounded} SCRAP`,
+      x,
+      y,
+      z,
+      team,
+      color: '#f5c438',
+      life,
+      maxLife: life,
+    });
+  }
+}
+
 function resolveAttackerType(
   weaponInfo: WeaponLike | DamageMeta | null | undefined,
   attacker: AttackerLike | null | undefined
@@ -612,22 +645,10 @@ export const combatDamageMethods = {
         this.teams[attacker.team]
       ) {
         const wreckMult = this.getFaction(attacker.team).wreckRecoveryMult ?? 1.0;
-        const wreckAlloy = Math.round(
+        const wreckScrap = Math.round(
           (unit.type === 'siege' || unit.type === 'railgun' || unit.type === 'mcv' ? 35 : 18) * wreckMult
         );
-        const addedWreck = Math.round(this.depositAlloy(attacker.team, wreckAlloy, { silent: true }));
-        if (addedWreck > 0) {
-          this.popups.push({
-            text: `+${addedWreck} ALLOY`,
-            x: unit.x,
-            y: unit.y + 2.0,
-            z: unit.z,
-            team: attacker.team,
-            color: '#f5c438',
-            life: 1.1,
-            maxLife: 1.1,
-          });
-        }
+        depositKillRecoveryScrap(this, attacker.team, wreckScrap, unit.x, unit.y + 2.0, unit.z, 1.1);
       }
       this.pushAudioEvent('explosion', {
         x: unit.x,
@@ -815,20 +836,8 @@ export const combatDamageMethods = {
       this.teams[attacker.team]
     ) {
       const wreckMult = this.getFaction(attacker.team).wreckRecoveryMult ?? 1.0;
-      const salvageAlloy = Math.round(((def?.tier ?? 1) >= 3 ? 45 : 25) * wreckMult);
-      const addedSalvage = Math.round(this.depositAlloy(attacker.team, salvageAlloy, { silent: true }));
-      if (addedSalvage > 0) {
-        this.popups.push({
-          text: `+${addedSalvage} ALLOY`,
-          x: building.x,
-          y: building.y + 3.0,
-          z: building.z,
-          team: attacker.team,
-          color: '#f5c438',
-          life: 1.3,
-          maxLife: 1.3,
-        });
-      }
+      const salvageScrap = Math.round(((def?.tier ?? 1) >= 3 ? 45 : 25) * wreckMult);
+      depositKillRecoveryScrap(this, attacker.team, salvageScrap, building.x, building.y + 3.0, building.z, 1.3);
     }
     if (def?.volatileOnDeath) {
       this._scatterCrystalBurst(building.x, building.z, CRYSTAL_VOLTAIC, 5, 45);

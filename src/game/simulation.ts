@@ -83,7 +83,22 @@ export {
 import { MAX_EFFECTS, propsAndCratersMethods } from './sim/propsAndCraters.js';
 import { cityAmbientMethods } from './sim/cityAmbient.js';
 import { environmentAndFogMethods } from './sim/environmentAndFog.js';
-import { createTeamState, economyMethods } from './sim/economy.js';
+import {
+  computeTeamFacilityCaps,
+  createTeamState,
+  economyMethods,
+  getFacilitySlotInfo,
+  type FacilitySlotInfo,
+  type FacilityType,
+  type TeamFacilityCaps,
+} from './sim/economy.js';
+export {
+  computeTeamFacilityCaps,
+  getFacilitySlotInfo,
+  type FacilitySlotInfo,
+  type FacilityType,
+  type TeamFacilityCaps,
+};
 import { placementMethods } from './sim/placement.js';
 import { productionMethods } from './sim/production.js';
 import { buildingsAndPowersMethods } from './sim/buildingsAndPowers.js';
