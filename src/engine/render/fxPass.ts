@@ -662,13 +662,17 @@ export function collectHeroSmokeColumns(
     pushSmokeSource(out, pool, minX, maxX, minZ, maxZ, minDistSq, src, sampleTerrainHeight, isWorldExplored);
   }
 
-  // 3. Player refinery buildings (live vision, aligned directly to each faction's smokestack mouth)
+  // 3. Player refinery & active scrap smelter buildings (live vision, aligned to smokestack mouth)
   const buildings = sim?.buildings;
   if (Array.isArray(buildings)) {
     for (let i = 0; i < buildings.length && out.length < MAX_SMOKE_COLUMNS; i++) {
       const b = buildings[i];
-      if (!b || b.type !== 'refinery' || (b.hp ?? 0) <= 0 || b.poweredOff) continue;
+      if (!b || (b.hp ?? 0) <= 0 || b.poweredOff) continue;
       if (b.buildProgress !== undefined && b.buildProgress < 0.99) continue;
+      const isRefinery = b.type === 'refinery';
+      const isActive = Boolean(b.processingActive || b.unloading);
+      const isActiveSmelter = b.type === 'extractor' && isActive;
+      if (!isRefinery && !isActiveSmelter) continue;
       const bx = b.x ?? 0;
       const bz = b.z ?? 0;
       const by = b.y ?? (sampleTerrainHeight ? sampleTerrainHeight(bx, bz) : 0);
@@ -677,15 +681,19 @@ export function collectHeroSmokeColumns(
         (typeof b.faction === 'string' && b.faction) ||
         (typeof sim?.teams?.[bTeam]?.faction === 'string' ? sim.teams[bTeam].faction : '') ||
         'ironbloom';
-      const refModel =
-        modelLibrary?.buildingsByFaction?.[fac]?.refinery ??
-        modelLibrary?.buildingsByFaction?.ironbloom?.refinery ??
-        modelLibrary?.buildings?.refinery;
-      const anchor = refModel?.smokeAnchors?.[0];
+      const modelKey = isRefinery ? 'refinery' : 'extractor';
+      const facModel =
+        modelLibrary?.buildingsByFaction?.[fac]?.[modelKey] ??
+        modelLibrary?.buildingsByFaction?.ironbloom?.[modelKey] ??
+        modelLibrary?.buildings?.[modelKey];
+      const anchor = facModel?.smokeAnchors?.[0];
       // Match entityPass.ts building transform (bSx = 1.2, bSy = 1.32, bSz = 1.2, Y-up yaw)
-      const localX = (anchor ? anchor[0] : -2.35) * 1.2;
-      const localY = (anchor ? anchor[1] : 3.3) * 1.32;
-      const localZ = (anchor ? anchor[2] : -1.05) * 1.2;
+      const defX = isRefinery ? -2.35 : -1.15;
+      const defY = isRefinery ? 3.3 : 2.35;
+      const defZ = isRefinery ? -1.05 : -0.55;
+      const localX = (anchor ? anchor[0] : defX) * 1.2;
+      const localY = (anchor ? anchor[1] : defY) * 1.32;
+      const localZ = (anchor ? anchor[2] : defZ) * 1.2;
       const yaw = typeof b.yaw === 'number' ? b.yaw : 0;
       const cosY = yaw !== 0 ? Math.cos(yaw) : 1;
       const sinY = yaw !== 0 ? Math.sin(yaw) : 0;
@@ -703,12 +711,12 @@ export function collectHeroSmokeColumns(
         sx,
         sy,
         sz,
-        1.55,
-        14.5,
+        isRefinery ? (isActive ? 1.75 : 1.55) : 1.15,
+        isRefinery ? (isActive ? 16.5 : 14.5) : 11.0,
         'refinery',
         HERO_SMOKE_REFINERY_COL,
-        0.95,
-        (b.id ?? i) * 1.41,
+        isRefinery ? (isActive ? 1.15 : 0.95) : 1.1,
+        (b.id ?? i) * 1.41 + (isRefinery ? 0 : 0.7),
         isWorldVisible
       );
     }

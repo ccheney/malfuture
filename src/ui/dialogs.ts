@@ -1344,6 +1344,8 @@ export const TECH_TREE_LAYOUT: ReadonlyArray<{ id: string; col: number; row: num
   { id: 'turret', col: 3, row: 0.4, kind: 'building' },
   { id: 'upg_rad_shield', col: 3, row: 1.5, kind: 'research' },
   { id: 'radar', col: 3, row: 2.7, kind: 'building' },
+  { id: 'upg_crystal_cracking', col: 3, row: 3.9, kind: 'research' },
+  { id: 'upg_scrap_smelting', col: 3, row: 5.1, kind: 'research' },
   { id: 'repairbay', col: 3, row: 6.4, kind: 'building' },
   { id: 'wallturret', col: 3, row: 7.6, kind: 'building' },
   { id: 'upg_wall_t2', col: 3, row: 8.7, kind: 'research' },
@@ -1372,6 +1374,7 @@ export const TECH_TREE_LAYOUT: ReadonlyArray<{ id: string; col: number; row: num
   { id: 'upg_wall_t3', col: 5, row: 9.2, kind: 'research' },
   { id: 'aegis_dome', col: 5, row: 9.2, kind: 'building' },
   { id: 'upg_edict_scorched', col: 5, row: 10.3, kind: 'research' },
+  { id: 'upg_logistics_net', col: 5, row: 11.4, kind: 'research' },
 
   { id: 'catalyst_strike', col: 6, row: 8.2, kind: 'power' },
 ];
@@ -8315,7 +8318,7 @@ export class DialogsController {
     const rowStep = 72;
     const padX = 16;
     const headerH = 48;
-    const maxRow = 11.0;
+    const maxRow = Math.max(11.0, ...layoutRows.map((r) => r.row));
 
     const totalW = padX * 2 + eras.length * colW + (eras.length - 1) * colGap;
     const totalH = headerH + (maxRow + 1) * rowStep + 18;

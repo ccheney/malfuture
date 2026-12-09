@@ -7,6 +7,7 @@
 
 import {
   BUILDINGS,
+  FACILITY_TIERS,
   FACTIONS,
   RESEARCH,
   SALVAGE_SMELTER_RATE,
@@ -20,6 +21,7 @@ import {
   getDefDesc,
   getDefName,
   getDefShort,
+  getFacilityPowerDelta,
   getRoleTagLabel,
   getVetRankName,
   getYardTierName,
@@ -319,11 +321,38 @@ export function getEntityInspectorData(
       title: getDefDesc(RESEARCH.upg_rad_shield, factionId),
     });
   }
-  if (!isBuilding && entity.type === 'harvester' && research.has('upg_harv_boost')) {
+  if (!isBuilding && (entity.type === 'harvester' || entity.type === 'salvager') && research.has('upg_harv_boost')) {
     buffs.push({
       label: `${getDefName(RESEARCH.upg_harv_boost, factionId)} +35% · +15 Cap`,
       kind: 'buff',
       title: getDefDesc(RESEARCH.upg_harv_boost, factionId),
+    });
+  }
+  if (isBuilding && entity.type === 'refinery' && research.has('upg_crystal_cracking')) {
+    buffs.push({
+      label: `${getDefName(RESEARCH.upg_crystal_cracking, factionId)} +25% Cap · +15% Purity`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_crystal_cracking, factionId),
+    });
+  }
+  if (isBuilding && entity.type === 'extractor' && research.has('upg_scrap_smelting')) {
+    buffs.push({
+      label: `${getDefName(RESEARCH.upg_scrap_smelting, factionId)} +25% Cap · +15% Yield`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_scrap_smelting, factionId),
+    });
+  }
+  if (
+    (entity.type === 'refinery' ||
+      entity.type === 'extractor' ||
+      entity.type === 'harvester' ||
+      entity.type === 'salvager') &&
+    research.has('upg_logistics_net')
+  ) {
+    buffs.push({
+      label: `${getDefName(RESEARCH.upg_logistics_net, factionId)} -35% Unload · +50% Hopper`,
+      kind: 'buff',
+      title: getDefDesc(RESEARCH.upg_logistics_net, factionId),
     });
   }
   if (
@@ -657,13 +686,21 @@ export function getEntityInspectorData(
           title: `Base +${buildingDef.power}⚡ output`,
         });
       } else {
+        const facPowerDelta =
+          entity.type === 'refinery' || entity.type === 'extractor'
+            ? getFacilityPowerDelta(entity.type, buildingEntity.yardTier || 1)
+            : 0;
+        const effDraw = buildingDef.power + facPowerDelta;
         stats.push({
           id: 'power',
           label: 'POWER',
-          value: `${buildingDef.power}⚡`,
-          delta: '',
+          value: `${effDraw}⚡`,
+          delta: facPowerDelta < 0 ? `${facPowerDelta}` : '',
           state: buildingEntity.lowPower || ts?.lowPower ? 'debuff' : 'normal',
-          title: 'Grid power draw',
+          title:
+            facPowerDelta < 0
+              ? `Base ${buildingDef.power}⚡ (${facPowerDelta}⚡ from tier upgrade)`
+              : 'Grid power draw',
         });
       }
     }
@@ -716,38 +753,91 @@ export function getEntityInspectorData(
       });
     }
 
-    if (entity.type === 'extractor') {
-      if (SALVAGE_SMELTER_RATE > 0) {
-        const yieldMult = (relicBonuses?.yieldMult ?? 1.0) * (stratDoc?.salvageMult ?? 1.0);
-        const effAlloy = round1(SALVAGE_SMELTER_RATE * yieldMult * (ts?.lowPower ? 0.5 : 1.0));
-        const baseAlloy = SALVAGE_SMELTER_RATE;
-        const aDelta = effAlloy - baseAlloy;
+    if (entity.type === 'refinery' || entity.type === 'extractor') {
+      const isRef = entity.type === 'refinery';
+      const tier = clamp(Math.round(buildingEntity.yardTier || 1), 1, 3);
+      const tierSpec = FACILITY_TIERS[entity.type][tier] || FACILITY_TIERS[entity.type][1];
+      const slot = sim.getFacilitySlotInfo?.(buildingEntity) ?? null;
+      const baseRate = tierSpec.processRate;
+      const effRate = round1(slot ? slot.effectiveRate : baseRate * (ts?.lowPower ? 0.5 : 1.0));
+      const rateDelta = effRate - baseRate;
+      const slotWeight = slot ? slot.slotWeight : 1.0;
+      const slotPct = Math.round(slotWeight * 100);
+      const rank = slot ? slot.rank : 1;
+      const hopperCap = Math.round(
+        slot ? slot.rawCap : tierSpec.rawCap * (research.has('upg_logistics_net') ? 1.5 : 1.0)
+      );
+      const hopperDelta = hopperCap - tierSpec.rawCap;
+      const purityMult = isRef ? (ts?.vtxPurityMult ?? 1.0) : (ts?.scrapPurityMult ?? 1.0);
+
+      stats.push({
+        id: 'factier',
+        label: 'TIER',
+        value: `T${tier}/3`,
+        delta: '',
+        state: tier > 1 ? 'buff' : 'normal',
+        title: `${tierSpec.name} (Tier ${tier} of 3)`,
+      });
+      stats.push({
+        id: 'process',
+        label: 'PROCESS',
+        value: `+${isRef ? (Number.isInteger(effRate) ? effRate : effRate.toFixed(1)) : effRate.toFixed(1)}/s`,
+        delta: formatSignedDelta(rateDelta, 1),
+        state: rateDelta > 0.05 ? 'buff' : rateDelta < -0.05 ? 'debuff' : 'normal',
+        title: `Effective ${isRef ? 'Vitrix refining' : 'Scrap smelting'} cap (base +${baseRate}/s at T${tier})`,
+      });
+      stats.push({
+        id: 'sloteff',
+        label: 'SLOT EFF',
+        value: `${slotPct}%`,
+        delta: rank > 1 ? `#${rank}` : '',
+        state: slotWeight < 0.99 ? 'debuff' : 'normal',
+        title: `Facility rank #${rank} (highest-tier facilities claim top efficiency slots first)`,
+      });
+      stats.push({
+        id: 'hopper',
+        label: 'HOPPER',
+        value: `+${hopperCap} ${isRef ? 'RAW' : 'SCRAP'}`,
+        delta: hopperDelta > 0 ? `+${hopperDelta}` : '',
+        state: hopperDelta > 0 ? 'buff' : 'normal',
+        title: `Raw ${isRef ? 'Vitrix' : 'Scrap'} logistics buffer capacity provided by this facility`,
+      });
+      if (purityMult > 1.005) {
+        const purityPct = Math.round(purityMult * 100);
         stats.push({
-          id: 'alloy',
-          label: 'ALLOY',
-          value: `+${effAlloy}/s`,
-          delta: formatSignedDelta(aDelta, 1),
-          state: aDelta > 0.05 ? 'buff' : aDelta < -0.05 ? 'debuff' : 'normal',
-          title: `Base +${baseAlloy}/s continuous Alloy income`,
-        });
-      } else {
-        stats.push({
-          id: 'alloydropoff',
-          label: 'SALVAGE',
-          value: 'DROP-OFF',
-          delta: '',
-          state: 'normal',
-          title: `Active Alloy scrap drop-off for ${getDefName(UNITS.salvager, factionId)}s`,
+          id: 'purity',
+          label: 'PURITY',
+          value: `${purityPct}%`,
+          delta: `+${purityPct - 100}%`,
+          state: 'buff',
+          title: isRef
+            ? 'Refined Credits yielded per unit of Raw Vitrix'
+            : 'Smelted Alloy yielded per unit of Raw Scrap',
         });
       }
-      stats.push({
-        id: 'smelt',
-        label: 'SMELT',
-        value: `+${SMELTER_ALLOY_PER_SEC}/s`,
-        delta: '',
-        state: 'normal',
-        title: `Smelts overflow VTX into Alloy (${SMELTER_VTX_PER_ALLOY} VTX : 1 Alloy) while VTX storage is ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full or more`,
-      });
+      if (!isRef) {
+        if (SALVAGE_SMELTER_RATE > 0) {
+          const yieldMult = (relicBonuses?.yieldMult ?? 1.0) * (stratDoc?.salvageMult ?? 1.0);
+          const effAlloy = round1(SALVAGE_SMELTER_RATE * yieldMult * (ts?.lowPower ? 0.5 : 1.0));
+          const aDelta = effAlloy - SALVAGE_SMELTER_RATE;
+          stats.push({
+            id: 'alloy',
+            label: 'ALLOY',
+            value: `+${effAlloy}/s`,
+            delta: formatSignedDelta(aDelta, 1),
+            state: aDelta > 0.05 ? 'buff' : aDelta < -0.05 ? 'debuff' : 'normal',
+            title: `Base +${SALVAGE_SMELTER_RATE}/s continuous Alloy income`,
+          });
+        }
+        stats.push({
+          id: 'smelt',
+          label: 'SMELT',
+          value: `+${SMELTER_ALLOY_PER_SEC}/s`,
+          delta: '',
+          state: 'normal',
+          title: `Spare-capacity valve: smelts overflow VTX into Alloy (${SMELTER_VTX_PER_ALLOY} VTX : 1 Alloy) when Raw Scrap is empty and VTX storage is ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full or more`,
+        });
+      }
     }
 
     if (buildingDef.creditsPerSec) {
@@ -935,7 +1025,7 @@ export function getEntityInspectorData(
       value: `${effRate.toFixed(1)}/s`,
       delta: formatSignedDelta(rateDelta, 1),
       state: rateDelta > 0.05 ? 'buff' : 'normal',
-      title: `Alloy scrap extraction rate (base ${baseRate.toFixed(1)}/s)`,
+      title: `Raw Scrap extraction rate (base ${baseRate.toFixed(1)}/s)`,
     });
     const baseCap = unitDef.cargoCap ?? unitDef.cargoCapacity ?? 32;
     const effCap = Math.round(unitEntity.cargoCap ?? unitEntity.cargoCapacity ?? baseCap);
@@ -946,7 +1036,7 @@ export function getEntityInspectorData(
       value: `${effCap}`,
       delta: formatSignedDelta(capDelta, 0),
       state: capDelta > 0 ? 'buff' : 'normal',
-      title: `Max Alloy scrap load per trip (base ${baseCap})`,
+      title: `Max Raw Scrap load per trip (base ${baseCap})`,
     });
   }
 

@@ -195,6 +195,37 @@
   background: #8fd6ff;
 }
 
+.res-raw {
+  display: block;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  color: rgba(232, 244, 252, 0.72);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.res-vtx .res-raw {
+  color: rgba(245, 185, 59, 0.84);
+}
+
+.res-alloy .res-raw {
+  color: rgba(143, 214, 255, 0.84);
+}
+
+.res-raw.is-empty {
+  opacity: 0.34;
+}
+
+.res-raw.is-warn {
+  opacity: 1;
+  color: var(--amber);
+  text-shadow: 0 0 8px rgba(245, 185, 59, 0.55);
+  animation: pulse 1s ease-in-out infinite;
+}
+
 .res-pop .res-val {
   color: var(--chalk);
 }
