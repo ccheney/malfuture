@@ -489,3 +489,29 @@ test('AI 2.0 600-tick smoke across all 5 factions: zero invalid faction builds a
     );
   }
 });
+
+test('Tech Tree DAG includes Aegis Dome for Aurelia/Glassbone with zero node collisions and faction-gated unlocks', async () => {
+  const { TECH_TREE_LAYOUT, getTechTreeUnlocks } = await import('../src/ui/dialogs.js');
+  for (const faction of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'] as const) {
+    const rows = TECH_TREE_LAYOUT.filter((r) => {
+      if (r.kind === 'building') return isAllowedForFaction(BUILDINGS[r.id], faction);
+      if (r.kind === 'research') return isAllowedForFaction(RESEARCH[r.id], faction);
+      return true;
+    });
+    const coords = new Set<string>();
+    for (const r of rows) {
+      const key = `${r.col}:${r.row}`;
+      assert.ok(!coords.has(key), `${faction} Tech Tree collision at ${key} (${r.id})`);
+      coords.add(key);
+    }
+    const ids = new Set(rows.map((r) => r.id));
+    assert.equal(ids.has('aegis_dome'), faction === 'aurelia' || faction === 'glassbone');
+    assert.equal(ids.has('upg_wall_t3'), faction === 'ironbloom');
+    const unlocks = getTechTreeUnlocks(ids, faction);
+    const facUnlocks = new Set((unlocks.get('factory') || []).map((u) => u.id));
+    const radUnlocks = new Set((unlocks.get('radar') || []).map((u) => u.id));
+    assert.equal(facUnlocks.has('towrig'), faction === 'ironbloom' || faction === 'rustborn');
+    assert.equal(radUnlocks.has('skimmer'), faction === 'aurelia' || faction === 'glassbone');
+    assert.equal(radUnlocks.has('sleeper'), faction === 'chitin' || faction === 'glassbone');
+  }
+});
