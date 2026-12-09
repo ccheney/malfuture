@@ -52,9 +52,11 @@ export const REPLAY_VERSION = 2;
  * every unit's wreck holds 60% of its Alloy cost; a destroyed city building leaves a 75-Alloy
  * salvage pile, and clearing one by placement pays 75 (up to 225). 2.7.0: harvesters spread
  * across multiple refineries and crystal tiles, preserve partial harvest progress, and unload
- * faster at power-adjacent refineries.
+ * faster at power-adjacent refineries. 2.8.0: two-stage raw Vitrix/Scrap processing pipeline
+ * with diminishing-returns facility slots, T1-T3 Refinery & Scrap Smelter upgrades, and economy
+ * processing research.
  */
-export const REPLAY_SIM_VERSION = '2.7.0';
+export const REPLAY_SIM_VERSION = '2.8.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
@@ -848,7 +850,14 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     feedInt(t.alloy ?? 0);
     feedInt(t.defeated ? 1 : 0);
     feedInt(typeof t.popCap === 'number' ? t.popCap : 0);
-    const tExt = t as typeof t & { powerProduced?: number; powerConsumed?: number };
+    const tExt = t as typeof t & {
+      powerProduced?: number;
+      powerConsumed?: number;
+      rawVtx?: number;
+      rawScrap?: number;
+    };
+    feedInt(Math.round((tExt.rawVtx ?? 0) * 10));
+    feedInt(Math.round((tExt.rawScrap ?? 0) * 10));
     feedInt(
       typeof tExt.powerProduced === 'number' ? tExt.powerProduced : typeof t.powerIn === 'number' ? t.powerIn : 0
     );
@@ -894,6 +903,7 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     feedInt(Math.round(((b as { buildProgress?: number }).buildProgress ?? 1) * 100));
     feedInt(Math.round(((b as { shieldHp?: number }).shieldHp ?? 0) * 10));
     feedInt((b as { poweredOff?: boolean }).poweredOff ? 1 : 0);
+    feedInt((b as { yardTier?: number }).yardTier ?? 1);
   }
 
   const nodes = Array.isArray(simAny.salvageNodes)

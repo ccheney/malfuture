@@ -174,6 +174,23 @@ function mergeIncomingQueue(
   return incoming;
 }
 
+function deriveGuestProcessingActive(
+  type: string,
+  poweredOff: boolean,
+  packing: boolean,
+  buildProgress: number,
+  ts: Simulation['teams'][number] | undefined
+): boolean {
+  if (poweredOff || packing || buildProgress < 1.0 || !ts) return false;
+  if (type === 'refinery') {
+    return (ts.rawVtx ?? 0) > 0.01 && ts.credits < ts.storageCap;
+  }
+  if (type === 'extractor') {
+    return (ts.rawScrap ?? 0) > 0.01 && (ts.alloy ?? 0) < (ts.alloyStorageCap || BASE_ALLOY_STORAGE);
+  }
+  return false;
+}
+
 export const netSnapshotApplyMethods = {
   /**
    * Guest: apply a full host snapshot. `nowMs` is the caller's wall clock (main / net layer), used only
@@ -287,6 +304,16 @@ export const netSnapshotApplyMethods = {
         if (st.storageCap !== undefined) ts.storageCap = st.storageCap;
         if (st.alloyStorageCap !== undefined) ts.alloyStorageCap = st.alloyStorageCap;
         else if (!ts.alloyStorageCap) ts.alloyStorageCap = BASE_ALLOY_STORAGE;
+        if (st.rawVtx !== undefined) ts.rawVtx = st.rawVtx;
+        if (st.rawVtxCap !== undefined) ts.rawVtxCap = st.rawVtxCap;
+        if (st.vtxProcessCap !== undefined) ts.vtxProcessCap = st.vtxProcessCap;
+        if (st.vtxProcessRate !== undefined) ts.vtxProcessRate = st.vtxProcessRate;
+        if (st.vtxPurityMult !== undefined) ts.vtxPurityMult = st.vtxPurityMult;
+        if (st.rawScrap !== undefined) ts.rawScrap = st.rawScrap;
+        if (st.rawScrapCap !== undefined) ts.rawScrapCap = st.rawScrapCap;
+        if (st.scrapProcessCap !== undefined) ts.scrapProcessCap = st.scrapProcessCap;
+        if (st.scrapProcessRate !== undefined) ts.scrapProcessRate = st.scrapProcessRate;
+        if (st.scrapPurityMult !== undefined) ts.scrapPurityMult = st.scrapPurityMult;
         if (st.powerProduced !== undefined) ts.powerProduced = st.powerProduced;
         if (st.powerConsumed !== undefined) ts.powerConsumed = st.powerConsumed;
         if (st.lowPower !== undefined) {
@@ -709,6 +736,15 @@ export const netSnapshotApplyMethods = {
           existing.siphonPower = siphonPower;
           existing.freezeTimer = freezeTimer;
           existing.armorFractureTimer = armorFractureTimer;
+          if (type === 'refinery' || type === 'extractor') {
+            existing.processingActive = deriveGuestProcessingActive(
+              type,
+              poweredOff,
+              packing,
+              buildProgress,
+              this.teams[team]
+            );
+          }
           if (wasConstructing && buildProgress >= 1.0 && team === this.localTeam) {
             localInfluenceChanged = true;
             if (this._simInitialized) {
@@ -807,6 +843,9 @@ export const netSnapshotApplyMethods = {
             siphonPower,
             freezeTimer,
             armorFractureTimer,
+            ...(type === 'refinery' || type === 'extractor'
+              ? { processingActive: deriveGuestProcessingActive(type, poweredOff, packing, buildProgress, ts) }
+              : {}),
           };
           this.buildings.push(created);
           existingBld.set(id, created);

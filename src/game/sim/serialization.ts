@@ -18,7 +18,13 @@ import {
 } from '../config.js';
 import type { CraterMineEntry, PhotonicLinkEntry, ScrapCrateEntry, SlagPoolEntry } from './factionMechanics.js';
 import { FogOfWar } from '../fogOfWar.js';
-import { MAPGEN_VERSION, type MatchModeAndSystemFields, type SiegeRole, type UnitState } from '../types.js';
+import {
+  MAPGEN_VERSION,
+  type MatchModeAndSystemFields,
+  type SiegeRole,
+  type TeamState,
+  type UnitState,
+} from '../types.js';
 import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
 import { NomadicSystem } from '../nomadicSystem.js';
 import { SuperweaponModeSystem } from '../superweaponMode.js';
@@ -49,7 +55,23 @@ import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 
-interface SavedTeamState {
+type SavedTeamProcessingFields = Partial<
+  Pick<
+    TeamState,
+    | 'rawVtx'
+    | 'rawVtxCap'
+    | 'vtxProcessCap'
+    | 'vtxProcessRate'
+    | 'vtxPurityMult'
+    | 'rawScrap'
+    | 'rawScrapCap'
+    | 'scrapProcessCap'
+    | 'scrapProcessRate'
+    | 'scrapPurityMult'
+  >
+>;
+
+interface SavedTeamState extends SavedTeamProcessingFields {
   id?: number;
   name?: string;
   faction?: string;
@@ -908,6 +930,16 @@ export const serializationMethods = {
       aiDifficulty: t.difficulty,
       credits: t.credits,
       alloy: t.alloy,
+      rawVtx: t.rawVtx ?? 0,
+      rawVtxCap: t.rawVtxCap ?? 0,
+      vtxProcessCap: t.vtxProcessCap ?? 0,
+      vtxProcessRate: t.vtxProcessRate ?? 0,
+      vtxPurityMult: t.vtxPurityMult ?? 1.0,
+      rawScrap: t.rawScrap ?? 0,
+      rawScrapCap: t.rawScrapCap ?? 0,
+      scrapProcessCap: t.scrapProcessCap ?? 0,
+      scrapProcessRate: t.scrapProcessRate ?? 0,
+      scrapPurityMult: t.scrapPurityMult ?? 1.0,
       baseStorage: t.baseStorage || BASE_STORAGE,
       baseAlloyStorage: t.baseAlloyStorage || BASE_ALLOY_STORAGE,
       defeated: Boolean(t.defeated),
@@ -1257,6 +1289,30 @@ export const serializationMethods = {
         ts.isAI = !ts.isHuman && !ts.isWaveDirector;
         ts.credits = st.credits !== undefined && Number.isFinite(st.credits) ? st.credits : ts.credits;
         ts.alloy = st.alloy !== undefined && Number.isFinite(st.alloy) ? st.alloy : ts.alloy;
+        if (st.rawVtx !== undefined && Number.isFinite(st.rawVtx)) ts.rawVtx = Math.max(0, st.rawVtx);
+        if (st.rawVtxCap !== undefined && Number.isFinite(st.rawVtxCap)) ts.rawVtxCap = Math.max(0, st.rawVtxCap);
+        if (st.vtxProcessCap !== undefined && Number.isFinite(st.vtxProcessCap)) {
+          ts.vtxProcessCap = Math.max(0, st.vtxProcessCap);
+        }
+        if (st.vtxProcessRate !== undefined && Number.isFinite(st.vtxProcessRate)) {
+          ts.vtxProcessRate = Math.max(0, st.vtxProcessRate);
+        }
+        if (st.vtxPurityMult !== undefined && Number.isFinite(st.vtxPurityMult)) {
+          ts.vtxPurityMult = Math.max(0.01, st.vtxPurityMult);
+        }
+        if (st.rawScrap !== undefined && Number.isFinite(st.rawScrap)) ts.rawScrap = Math.max(0, st.rawScrap);
+        if (st.rawScrapCap !== undefined && Number.isFinite(st.rawScrapCap)) {
+          ts.rawScrapCap = Math.max(0, st.rawScrapCap);
+        }
+        if (st.scrapProcessCap !== undefined && Number.isFinite(st.scrapProcessCap)) {
+          ts.scrapProcessCap = Math.max(0, st.scrapProcessCap);
+        }
+        if (st.scrapProcessRate !== undefined && Number.isFinite(st.scrapProcessRate)) {
+          ts.scrapProcessRate = Math.max(0, st.scrapProcessRate);
+        }
+        if (st.scrapPurityMult !== undefined && Number.isFinite(st.scrapPurityMult)) {
+          ts.scrapPurityMult = Math.max(0.01, st.scrapPurityMult);
+        }
         ts.baseAlloyStorage =
           st.baseAlloyStorage !== undefined && Number.isFinite(st.baseAlloyStorage)
             ? st.baseAlloyStorage
