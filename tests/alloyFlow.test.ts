@@ -5,7 +5,9 @@ import {
   SIM_DT,
   UNITS,
   SALVAGE_RELAY_RATE,
+  SALVAGE_RELAY_RAW_SCRAP_RATE,
   SALVAGE_RELAY_VTX_RATE,
+  SALVAGE_RELAY_RAW_VTX_RATE,
   URBAN_BUILDING_SALVAGE_ALLOY,
   URBAN_CLEAR_SALVAGE_CAP,
   WRECK_SALVAGE_FRACTION,
@@ -65,9 +67,11 @@ test('base scrap deposits hold 14,000 Alloy on every spawn', () => {
   for (const f of starters) assert.equal(f.maxAmount, STARTER_SCRAP_ALLOY, `deposit ${f.id}`);
 });
 
-test('salvage relays pay 15 Alloy and 8 VTX a second', () => {
-  assert.equal(SALVAGE_RELAY_RATE, 15);
-  assert.equal(SALVAGE_RELAY_VTX_RATE, 8);
+test('salvage relays pay 2 Alloy + 6 Raw Scrap and 4 VTX + 8 Raw VTX a second', () => {
+  assert.equal(SALVAGE_RELAY_RATE, 2);
+  assert.equal(SALVAGE_RELAY_RAW_SCRAP_RATE, 6);
+  assert.equal(SALVAGE_RELAY_VTX_RATE, 4);
+  assert.equal(SALVAGE_RELAY_RAW_VTX_RATE, 8);
 });
 
 test('every unit with an Alloy cost leaves 60% of it in its wreck', () => {
@@ -97,15 +101,27 @@ test('a destroyed city building leaves a salvage pile on the host and none on a 
   }
 });
 
-// Clearing city buildings by placing a structure on them pays URBAN_BUILDING_SALVAGE_ALLOY for each, up to
-// URBAN_CLEAR_SALVAGE_CAP for one placement. 'yard' has the largest footprint, so some spots clear several.
-test('clearing city buildings by placement pays 75 Alloy each, up to 225', () => {
+// Clearing city buildings by placing a structure on them deposits URBAN_BUILDING_SALVAGE_ALLOY Raw Scrap for each,
+// up to URBAN_CLEAR_SALVAGE_CAP for one placement, which a Scrap Smelter then refines into Alloy.
+test('clearing city buildings by placement deposits 75 Raw Scrap each (up to 225) and smelts into Alloy', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
+  // Ensure a Scrap Smelter is online so rawScrapCap >= 350 can hold the full 225 cap and smelt it into Alloy.
+  const openAt = openGroundNearSpawn(sim);
+  const openTile = sim.map.worldToTile(openAt.x, openAt.z);
+  const smelter = sim.placeBuilding(0, 'extractor', openTile.tx, openTile.tz, {
+    free: true,
+    instant: true,
+    ignoreInfluence: true,
+  });
+  assert.ok(smelter, 'Scrap Smelter placed for urban clear buffer & smelting');
+  assert.ok(sim.teams[0].rawScrapCap >= URBAN_CLEAR_SALVAGE_CAP, 'rawScrapCap holds full urban clear cap');
+
   const seen = new Set<number>();
   let single = false;
   let capped = false;
+  let smeltedVerified = false;
   for (const prop of sim.destructibleProps) {
-    if (single && capped) break;
+    if (single && capped && smeltedVerified) break;
     if (prop.state !== 'intact' || !isUrbanBuildingProp(prop) || !(prop.blockedTiles?.length ?? 0)) continue;
     const t0 = prop.blockedTiles[0];
     if (seen.has(t0)) continue;
@@ -113,6 +129,7 @@ test('clearing city buildings by placement pays 75 Alloy each, up to 225', () =>
     const tx = t0 % MAP_SIZE;
     const tz = Math.floor(t0 / MAP_SIZE);
     const intactUrban = sim.destructibleProps.filter((p) => p.state === 'intact' && isUrbanBuildingProp(p));
+    sim.teams[0].rawScrap = 0;
     sim.teams[0].alloy = 0;
     const placed = sim.placeBuilding(0, capped ? 'power' : 'yard', tx, tz, {
       free: true,
@@ -123,10 +140,21 @@ test('clearing city buildings by placement pays 75 Alloy each, up to 225', () =>
     const cleared = intactUrban.filter((p) => p.state === 'destroyed').length;
     if (cleared === 0) continue;
     const want = Math.min(URBAN_CLEAR_SALVAGE_CAP, cleared * URBAN_BUILDING_SALVAGE_ALLOY);
-    assert.equal(sim.teams[0].alloy, want, `clearing ${cleared} city buildings pays ${want}`);
+    assert.equal(sim.teams[0].rawScrap, want, `clearing ${cleared} city buildings deposits ${want} Raw Scrap`);
+    assert.equal(sim.teams[0].alloy, 0, 'cleared urban scrap enters rawScrap rather than instant Alloy');
+    if (!smeltedVerified) {
+      for (let i = 0; i < 40; i++) sim._updateSalvageAndAlloy(SIM_DT);
+      assert.ok(sim.teams[0].rawScrap < want, 'Scrap Smelter drains cleared Raw Scrap');
+      assert.ok(
+        sim.teams[0].alloy >= 8,
+        `Scrap Smelter converts cleared Raw Scrap into Alloy (got ${sim.teams[0].alloy})`
+      );
+      smeltedVerified = true;
+    }
     if (cleared === 1) single = true;
     if (cleared * URBAN_BUILDING_SALVAGE_ALLOY > URBAN_CLEAR_SALVAGE_CAP) capped = true;
   }
   assert.ok(single, 'a placement clears exactly one city building somewhere on the map');
   assert.ok(capped, 'a placement clears enough city buildings to reach the cap');
+  assert.ok(smeltedVerified, 'cleared Raw Scrap smelts into Alloy when a Scrap Smelter is online');
 });

@@ -880,7 +880,7 @@ test('RTS fortress building: zero-friction prop/crater/road placement, in-place 
   const pWorld = sim.map.tileToWorld(pTx, pTz);
   sim.createCrater(pWorld.x, pWorld.z, 2.8, 1.35);
   assert.ok(must(sim.map.craterDepth)[pTileIdx] > 0.3, 'Crater depth must be marked prior to placement');
-  const alloyBefore = sim.teams[0].alloy;
+  const rawScrapBefore = sim.teams[0].rawScrap;
   assert.equal(
     sim.canPlaceBuilding(0, 'wall', pTx, pTz),
     true,
@@ -890,7 +890,10 @@ test('RTS fortress building: zero-friction prop/crater/road placement, in-place 
   assert.ok(bulldozedWall, 'Wall must place cleanly right through intact city building & crater');
   assert.equal(targetProp.state, 'destroyed', 'Obstructing city prop must be auto-bulldozed');
   assert.equal(must(sim.map.craterDepth)[pTileIdx], 0, 'Crater hole under placed wall must flatten cleanly');
-  assert.ok(sim.teams[0].alloy >= alloyBefore + 15, 'Bulldozing urban structure grants +15 Alloy salvage bonus');
+  assert.ok(
+    sim.teams[0].rawScrap >= rawScrapBefore + 15,
+    'Bulldozing urban structure deposits Raw Scrap salvage bonus'
+  );
 
   // 2. Marsh tiles (non-SEEP) inside wall influence must also allow wall/building placement without artificial friction
   const rustSim = new Simulation({
