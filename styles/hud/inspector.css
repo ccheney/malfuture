@@ -516,7 +516,7 @@
   color: #b8f5ff;
   background: rgba(44, 246, 255, 0.07);
   border: 1px solid rgba(44, 246, 255, 0.22);
-  border-radius: 4px;
+  border-radius: 0;
   padding: 4px 8px;
   letter-spacing: 0.03em;
 }
@@ -585,7 +585,7 @@
   font-size: 10px;
   font-weight: 700;
   padding: 2px 7px;
-  border-radius: 3px;
+  border-radius: 0;
   background: rgba(8, 13, 20, 0.85);
   border: 1px solid rgba(124, 178, 218, 0.22);
   color: var(--chalk);
@@ -610,44 +610,55 @@
 }
 
 .inspector-card .cmd-btn {
-  font-family: var(--font-ui);
+  font-family: var(--font-display);
   font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 6px 10px;
-  border-radius: 4px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  min-height: 28px;
+  padding: 5px 10px;
+  border-radius: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background: linear-gradient(180deg, #22334a 0%, #152132 100%);
-  border: 1px solid rgba(140, 194, 232, 0.42);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
-    0 2px 6px rgba(0, 0, 0, 0.38);
-  color: #eef5fc;
+  background: rgba(20, 32, 48, 0.78);
+  border: 1px solid rgba(132, 190, 228, 0.36);
+  box-shadow: none;
+  color: var(--chalk);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.08s ease;
 }
 
 .inspector-card .cmd-btn:hover:not(:disabled) {
-  background: linear-gradient(180deg, #2b405c 0%, #1b2a3f 100%);
+  background: rgba(44, 246, 255, 0.14);
   border-color: var(--voltaic);
   color: #ffffff;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 0 10px rgba(44, 246, 255, 0.24);
+  box-shadow: 0 0 14px rgba(44, 246, 255, 0.26);
 }
 
 .inspector-card .cmd-btn:active:not(:disabled) {
+  background: #0d1420;
   transform: translateY(1px);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55);
+  box-shadow: none;
+}
+
+.inspector-card .cmd-btn:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
 }
 
 .inspector-card .cmd-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: not-allowed;
-  background: rgba(15, 23, 35, 0.72);
-  border-color: rgba(124, 178, 218, 0.18);
+  background: rgba(14, 22, 34, 0.65);
+  border-color: rgba(124, 178, 218, 0.2);
+  border-style: dashed;
   box-shadow: none;
 }
 
@@ -657,24 +668,24 @@
 
 .cmd-key {
   background: rgba(5, 8, 13, 0.9);
-  border: 1px solid rgba(124, 178, 218, 0.35);
-  border-radius: 2px;
-  color: var(--amber);
+  border: 1px solid rgba(44, 246, 255, 0.45);
+  border-radius: 0;
+  color: var(--voltaic);
   padding: 0 4px;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 700;
   line-height: 1.4;
 }
 
 .stance-group {
   display: inline-flex;
-  border: 1px solid rgba(140, 194, 232, 0.38);
-  border-radius: 4px;
+  border: 1px solid rgba(132, 190, 228, 0.36);
+  border-radius: 0;
   overflow: hidden;
   background: var(--void);
   gap: 1px;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.32);
+  box-shadow: none;
 }
 
 .stance-group[hidden] {
@@ -682,12 +693,16 @@
 }
 
 .stance-btn {
-  font-family: var(--font-ui);
+  font-family: var(--font-display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   border: none;
+  border-radius: 0;
   box-shadow: none;
-  padding: 6px 8px;
+  min-height: 26px;
+  padding: 4px 8px;
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .power-led {
@@ -700,9 +715,16 @@
 }
 
 #cmd-power-toggle.power-off {
-  background: linear-gradient(180deg, rgba(168, 44, 58, 0.42) 0%, rgba(105, 24, 34, 0.5) 100%);
-  border-color: rgba(255, 71, 87, 0.72);
-  color: #ffd5d8;
+  background: rgba(255, 90, 69, 0.16);
+  border-color: rgba(255, 90, 69, 0.72);
+  color: #ffc5bd;
+}
+
+#cmd-power-toggle.power-off:hover:not(:disabled) {
+  background: rgba(255, 90, 69, 0.24);
+  border-color: var(--vermilion);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(255, 90, 69, 0.28);
 }
 
 #cmd-power-toggle.power-off .power-led {
@@ -711,15 +733,30 @@
 }
 
 .inspector-card .cmd-btn.mcv-action {
-  background: linear-gradient(180deg, rgba(24, 96, 118, 0.78) 0%, rgba(14, 58, 76, 0.86) 100%);
+  background: rgba(44, 246, 255, 0.14);
   border-color: rgba(44, 246, 255, 0.62);
   color: #dffbff;
 }
 
+.inspector-card .cmd-btn.mcv-action:hover:not(:disabled) {
+  background: rgba(44, 246, 255, 0.24);
+  border-color: var(--voltaic);
+  color: #ffffff;
+}
+
+.inspector-card .cmd-btn.dg,
 .inspector-card .cmd-btn.cmd-danger {
-  background: linear-gradient(180deg, rgba(180, 56, 40, 0.68) 0%, rgba(118, 32, 24, 0.78) 100%);
-  border-color: rgba(232, 76, 61, 0.75);
-  color: #ffe0db;
+  background: rgba(255, 90, 69, 0.14);
+  border-color: rgba(255, 90, 69, 0.65);
+  color: #ffc0b6;
+}
+
+.inspector-card .cmd-btn.dg:hover:not(:disabled),
+.inspector-card .cmd-btn.cmd-danger:hover:not(:disabled) {
+  background: rgba(255, 90, 69, 0.24);
+  border-color: var(--vermilion);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(255, 90, 69, 0.3);
 }
 
 /* Bottom-Center 562x84 Tactical Dock: Squads + Commander Powers (#135) */
@@ -897,7 +934,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(:root:not([data-reduced-motion='false'])) .insp-hp-fill,
+  :where(:root:not([data-reduced-motion='false'])) .hp-fill,
   :where(:root:not([data-reduced-motion='false'])) .power-btn,
   :where(:root:not([data-reduced-motion='false'])) .dock-btn {
     animation: none !important;
@@ -905,7 +942,7 @@
   }
 }
 
-:root[data-reduced-motion='true'] .insp-hp-fill,
+:root[data-reduced-motion='true'] .hp-fill,
 :root[data-reduced-motion='true'] .power-btn,
 :root[data-reduced-motion='true'] .dock-btn {
   animation: none !important;

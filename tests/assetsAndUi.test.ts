@@ -1947,7 +1947,7 @@ test('HUD hover cards pass pointer events through, sunbeams gate on weather/nigh
   assert.ok(html.includes('id="virtual-cursor-overlay"') && html.includes('z-index:10000'));
   assert.match(expCss, /\.cataclysm-cinematic-overlay\s*\{[\s\S]*pointer-events:\s*none;/);
   assert.match(tokensCss, /body\.rts-fullscreen-cursor\s*,/);
-  assert.match(holoCss, /#holo-comms-panel[\s\S]*right:\s*354px;[\s\S]*bottom:\s*108px;/);
+  assert.match(holoCss, /#holo-comms-panel[\s\S]*top:\s*68px;[\s\S]*right:\s*312px;/);
 
   const sim = new Simulation({
     mapId: 'blackout_megaplex',

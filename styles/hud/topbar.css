@@ -222,9 +222,11 @@
   animation: pulse 1s ease-in-out infinite;
 }
 
-.res-module.is-warn .res-val,
-.res-module.is-warn .bar-i {
+.res-module.is-warn .res-val {
   color: var(--amber);
+}
+.res-module.is-warn .bar-i {
+  background-color: var(--amber);
 }
 
 .res-module.is-deficit .res-lbl,
@@ -252,6 +254,7 @@
   position: fixed;
   left: 12px;
   top: 68px;
+  max-width: min(560px, calc(100vw - 644px));
   z-index: 20;
   display: flex;
   align-items: center;
@@ -274,8 +277,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
-  height: 20px;
+  padding: 0 8px;
+  height: 22px;
   border: 1px solid rgba(44, 246, 255, 0.35);
   background: rgba(11, 20, 32, 0.85);
   color: var(--voltaic);
@@ -290,6 +293,11 @@
 .holo-comms-chip-btn:hover {
   border-color: var(--voltaic);
   background: rgba(20, 44, 62, 0.95);
+}
+
+.holo-comms-chip-btn:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
 }
 
 .top-left-hud {
@@ -525,6 +533,20 @@
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
+  transition: filter 120ms ease;
+}
+
+.strip-alert:hover {
+  filter: brightness(1.12);
+}
+
+.strip-alert:active {
+  filter: brightness(0.95);
+}
+
+.strip-alert:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--voltaic);
 }
 
 .strip-alert[hidden] {
@@ -690,6 +712,8 @@
   left: 12px;
   top: 100px;
   width: 296px;
+  max-height: calc(100vh - 116px - var(--inspector-card-h, 0px));
+  overflow-y: auto;
   z-index: 17;
   display: flex;
   flex-direction: column;
@@ -698,7 +722,7 @@
   zoom: var(--hud-scale, 1);
 }
 
-.hud-intel-column > * {
+.hud-intel-column > :not(.expansion-hud-dock) {
   pointer-events: auto;
 }
 
@@ -1035,6 +1059,11 @@
   background: rgba(44, 246, 255, 0.09);
 }
 
+.music-jukebox-row:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: -2px;
+}
+
 .music-jukebox-row.is-active {
   border-color: rgba(44, 246, 255, 0.45);
   background: rgba(44, 246, 255, 0.16);
@@ -1174,7 +1203,7 @@
     0 12px 28px rgba(0, 0, 0, 0.78),
     0 0 14px rgba(44, 246, 255, 0.14);
   display: none;
-  pointer-events: auto;
+  pointer-events: none;
   overflow: visible;
   isolation: isolate;
 }
@@ -1194,6 +1223,7 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
+  pointer-events: auto;
 }
 
 .hud-tooltip-popover[data-tone='warn'] {
@@ -1324,8 +1354,9 @@
    ========================================================= */
 .hud-mp-chat-line {
   padding: 4px 8px;
-  border-radius: 4px;
-  background: rgba(12, 16, 23, 0.78);
+  border-radius: 0;
+  border-left: 2px solid rgba(44, 246, 255, 0.45);
+  background: rgba(10, 15, 23, 0.86);
   color: #e2e8f0;
   font: 600 11.5px / 1.35 var(--font-ui);
   word-break: break-word;
@@ -1339,7 +1370,7 @@
   margin-left: 6px;
   padding: 1px 5px;
   border: 1px solid rgba(44, 246, 255, 0.55);
-  border-radius: 3px;
+  border-radius: 0;
   background: rgba(14, 34, 48, 0.9);
   color: var(--voltaic);
   font-family: var(--font-mono);
@@ -1397,10 +1428,17 @@
   padding: 0 12px;
   --c: 8px;
   --ln: var(--orchid);
+  clip-path: none;
+  background: linear-gradient(180deg, rgba(15, 23, 35, 0.94), rgba(6, 10, 16, 0.96));
+  border: 1px solid var(--orchid);
   display: flex;
   align-items: center;
   gap: 8px;
   color: var(--chalk);
+}
+
+.replay-playback-bar::before {
+  display: none;
 }
 
 .replay-playback-bar[hidden] {
@@ -1511,9 +1549,11 @@
 }
 
 .replay-pov-option:hover,
-.replay-pov-option.is-active {
+.replay-pov-option.is-active,
+.replay-pov-option:focus-visible {
   background: rgba(212, 123, 255, 0.16);
-  border-color: rgba(212, 123, 255, 0.45);
+  border-color: rgba(212, 123, 255, 0.55);
+  outline: none;
 }
 
 .replay-pov-option[aria-selected='true'] {
@@ -1881,9 +1921,11 @@ body.observer-mode .doomsday-stack {
   cursor: pointer;
 }
 
-.doomsday-row[data-revealed='true']:hover {
+.doomsday-row[data-revealed='true']:hover,
+.doomsday-row[data-revealed='true']:focus-visible {
   border-color: rgba(44, 246, 255, 0.55);
   background: rgba(16, 30, 44, 0.92);
+  outline: none;
 }
 
 .doomsday-row.is-defeated {
@@ -1941,8 +1983,10 @@ body.observer-mode .doomsday-stack {
   cursor: pointer;
 }
 
-.doomsday-chip[data-revealed='true']:hover {
+.doomsday-chip[data-revealed='true']:hover,
+.doomsday-chip[data-revealed='true']:focus-visible {
   border-color: #ffffff;
+  outline: none;
 }
 
 .doomsday-chip[data-status='ready'] {
@@ -2010,6 +2054,11 @@ body.observer-mode .doomsday-stack {
   padding: 7px 11px 8px;
   color: var(--chalk);
   cursor: pointer;
+}
+
+.nomadic-caravan-pill:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--voltaic);
 }
 
 .nomadic-caravan-pill[hidden] {
@@ -2287,7 +2336,7 @@ body.observer-mode .doomsday-stack {
 .monolith-meter-lbl {
   font-size: 9.5px;
   letter-spacing: 0.06em;
-  color: var(--ink-muted);
+  color: var(--muted-txt);
 }
 
 .monolith-meter-bar {
@@ -2335,19 +2384,19 @@ body.observer-mode .doomsday-stack {
   max-width: 340px;
   padding: 6px 8px;
   pointer-events: auto;
-  border-color: rgba(44, 246, 255, 0.45);
+  --ln: rgba(44, 246, 255, 0.55);
 }
 
 .gauntlet-objectives-pill[data-medal='gold'] {
-  border-color: rgba(245, 185, 59, 0.72);
+  --ln: rgba(245, 185, 59, 0.78);
 }
 
 .gauntlet-objectives-pill[data-medal='silver'] {
-  border-color: rgba(176, 212, 232, 0.65);
+  --ln: rgba(176, 212, 232, 0.72);
 }
 
 .gauntlet-objectives-pill[data-medal='bronze'] {
-  border-color: rgba(224, 134, 80, 0.65);
+  --ln: rgba(224, 134, 80, 0.72);
 }
 
 .gauntlet-obj-head {
@@ -2442,7 +2491,7 @@ body.observer-mode .doomsday-stack {
   font-size: 8.5px;
   font-weight: 800;
   padding: 1px 4px;
-  border-radius: 2px;
+  border-radius: 0;
   background: rgba(44, 246, 255, 0.14);
   color: var(--voltaic);
 }
@@ -2462,7 +2511,7 @@ body.observer-mode .doomsday-stack {
 .gauntlet-obj-prog {
   font-size: 9px;
   font-weight: 800;
-  color: var(--ink-muted);
+  color: var(--muted-txt);
 }
 
 .gauntlet-obj-row.is-done .gauntlet-obj-prog {
@@ -2482,7 +2531,7 @@ body.observer-mode .doomsday-stack {
   padding: 2px 6px;
   border: 1px solid rgba(132, 190, 228, 0.26);
   background: rgba(10, 16, 24, 0.74);
-  color: var(--ink-muted);
+  color: var(--muted-txt);
   font-size: 9px;
   font-weight: 700;
   cursor: pointer;

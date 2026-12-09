@@ -86,8 +86,9 @@
   position: fixed;
   right: 300px;
   top: 418px;
+  bottom: 50px;
   width: 42px;
-  height: 418px;
+  max-height: 520px;
   padding: 1px;
   display: flex;
   flex-direction: column;
@@ -148,6 +149,14 @@
   outline: none;
   color: var(--voltaic);
   box-shadow: inset 0 0 0 2px var(--voltaic);
+}
+
+.build-tab.active:focus-visible,
+.build-tab[aria-pressed='true']:focus-visible {
+  color: var(--on-cyan);
+  box-shadow:
+    inset 0 0 0 2px var(--on-cyan),
+    inset 0 0 0 4px #ffffff;
 }
 
 .build-tab .tab-progress {
@@ -226,6 +235,11 @@
   background: rgba(18, 42, 60, 0.9);
 }
 
+.prod-compact-btn:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 1px;
+}
+
 .prod-cat-header {
   grid-column: 1 / -1;
   display: flex;
@@ -252,6 +266,11 @@
 .prod-cat-header:hover {
   background: rgba(24, 39, 60, 0.96);
   color: var(--chalk);
+}
+
+.prod-cat-header:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: -2px;
 }
 
 .prod-cat-chevron {
@@ -281,7 +300,7 @@
   color: #7c97b3;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 2px;
+  border-radius: 0;
   padding: 0 4px;
 }
 
@@ -933,9 +952,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   :where(:root:not([data-reduced-motion='false'])) .prod-card,
-  :where(:root:not([data-reduced-motion='false'])) .prod-tab,
-  :where(:root:not([data-reduced-motion='false'])) .prod-tab .tab-progress,
-  :where(:root:not([data-reduced-motion='false'])) .prod-pct-fill,
+  :where(:root:not([data-reduced-motion='false'])) .build-tab,
+  :where(:root:not([data-reduced-motion='false'])) .build-tab .tab-progress,
+  :where(:root:not([data-reduced-motion='false'])) .prod-pct-bar > i,
   :where(:root:not([data-reduced-motion='false'])) .prod-cat-header,
   :where(:root:not([data-reduced-motion='false'])) .prod-cat-chevron {
     animation: none !important;
@@ -944,9 +963,9 @@
 }
 
 :root[data-reduced-motion='true'] .prod-card,
-:root[data-reduced-motion='true'] .prod-tab,
-:root[data-reduced-motion='true'] .prod-tab .tab-progress,
-:root[data-reduced-motion='true'] .prod-pct-fill,
+:root[data-reduced-motion='true'] .build-tab,
+:root[data-reduced-motion='true'] .build-tab .tab-progress,
+:root[data-reduced-motion='true'] .prod-pct-bar > i,
 :root[data-reduced-motion='true'] .prod-cat-header,
 :root[data-reduced-motion='true'] .prod-cat-chevron {
   animation: none !important;
@@ -1050,7 +1069,7 @@
   font-size: 8.5px;
   font-weight: 800;
   padding: 1px 4px;
-  border-radius: 2px;
+  border-radius: 0;
   background: rgba(44, 246, 255, 0.14);
   color: var(--voltaic);
 }

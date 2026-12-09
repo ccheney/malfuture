@@ -775,6 +775,7 @@ export class InputController {
   _midLastY: number;
   _lastClickTime: number;
   _lastClickEntityId: number | null;
+  _queuedModeOrderIssued: boolean = false;
   _lastGroupTapTime: number;
   _lastGroupTapNum: number;
   groups: Map<number, Set<number>>;
@@ -1365,6 +1366,7 @@ export class InputController {
     }
     this._leftDown = false;
     this._midDragging = false;
+    this._queuedModeOrderIssued = false;
     this._abortWallPainting();
     this._lastUnlockedClientX = Number.NaN;
     this._lastUnlockedClientY = Number.NaN;
@@ -1588,7 +1590,9 @@ export class InputController {
           return;
         }
 
-        if (e.button === 0) {
+        if (e.button === 0 && e.ctrlKey && !e.altKey && !e.metaKey) {
+          this._handleRightClick({ shiftKey: e.shiftKey, ctrlKey: false });
+        } else if (e.button === 0) {
           this._handleLeftDown(e);
         } else if (e.button === 2) {
           this._handleRightClick(e);
@@ -1682,7 +1686,7 @@ export class InputController {
             this.pointerClientX - (this.uiState.marquee.x0 ?? this.pointerClientX),
             this.pointerClientY - (this.uiState.marquee.y0 ?? this.pointerClientY)
           );
-          if (dist > 6) {
+          if (dist > 10) {
             this.uiState.marquee.active = true;
             this.uiState.marquee.x1 = this.pointerClientX;
             this.uiState.marquee.y1 = this.pointerClientY;
@@ -1907,6 +1911,17 @@ export class InputController {
           } else {
             this.keysDown.delete(e.code);
           }
+          if (
+            (e.code === 'ShiftLeft' || e.code === 'ShiftRight') &&
+            this._queuedModeOrderIssued &&
+            (this.uiState.mode === 'attackMove' || this.uiState.mode === 'patrol')
+          ) {
+            this._queuedModeOrderIssued = false;
+            this._clearPropHover();
+            this.uiState.mode = 'normal';
+            this.onModeChange();
+            this._syncVirtualCursorState();
+          }
         },
         captureOpts
       );
@@ -1928,6 +1943,15 @@ export class InputController {
         'contextmenu',
         (e) => {
           if (!e.defaultPrevented) {
+            const target = e.target as Element | null;
+            const inGameApp =
+              !this._isBlocked() &&
+              !isTextInputElement(target) &&
+              Boolean(target && typeof target.closest === 'function' && target.closest('#app'));
+            if (inGameApp) {
+              e.preventDefault();
+              return;
+            }
             this.resetInputState();
           }
         },
@@ -2581,8 +2605,14 @@ export class InputController {
       const unitIds = this._getSelectedFriendlyUnitIds(sim);
       if (unitIds.length > 0) {
         action(sim, world, unitIds, queue);
+        if (queue && (this.uiState.mode === 'attackMove' || this.uiState.mode === 'patrol')) {
+          this._queuedModeOrderIssued = true;
+          this._syncVirtualCursorState();
+          return;
+        }
       }
     }
+    this._queuedModeOrderIssued = false;
     if (clearPropHover) this._clearPropHover();
     this.uiState.mode = 'normal';
     this.onModeChange();
@@ -2869,11 +2899,12 @@ export class InputController {
     const playerTeam = this._getLocalTeam(sim);
 
     const picked: InputUnitLike[] = [];
+    const pad = 6;
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam) continue;
       const scr = this._projectUnitToScreen(u, w, h);
       if (!scr || !scr.visible) continue;
-      if (scr.x >= minX && scr.x <= maxX && scr.y >= minY && scr.y <= maxY) {
+      if (scr.x >= minX - pad && scr.x <= maxX + pad && scr.y >= minY - pad && scr.y <= maxY + pad) {
         picked.push(u);
       }
     }
@@ -2892,6 +2923,9 @@ export class InputController {
         this.uiState.selectedIds = ids;
       }
       this._playAudioOrClick('playSelect', this._getLocalFaction(sim));
+    } else if (maxX - minX <= 24 && maxY - minY <= 24) {
+      // Treat tiny accidental click-jitter drags as a normal click so units/buildings stay easy to pick
+      this._finishLeftClick({ shiftKey });
     } else if (!shiftKey) {
       this.uiState.selectedIds = [];
     }
@@ -2936,6 +2970,7 @@ export class InputController {
       return;
     }
     if (this.uiState.mode !== 'normal') {
+      this._queuedModeOrderIssued = false;
       this._clearPropHover();
       this.uiState.mode = 'normal';
       this.onModeChange();
@@ -3317,10 +3352,12 @@ export class InputController {
       }
     }
 
-    // 3b. Force-fire demolish intact destructible city building (direct Right-Click or Ctrl+Right-Click with combat units)
-    const combatIds = this._getSelectedCombatUnitIds(sim);
-    if (this._tryIssueAttackPropAtWorld(sim, combatIds, world.wx, world.wz)) {
-      return;
+    // 3b. Force-fire demolish intact destructible city building (skip when Shift-queuing ground waypoints unless Ctrl is held)
+    if (!queue || e.ctrlKey) {
+      const combatIds = this._getSelectedCombatUnitIds(sim);
+      if (this._tryIssueAttackPropAtWorld(sim, combatIds, world.wx, world.wz)) {
+        return;
+      }
     }
 
     // 4. Default ground move (Shift+Right-Click queues waypoints)
@@ -3412,6 +3449,9 @@ export class InputController {
 
     const localTeam = this._getLocalTeam(sim);
     const visSim = sim as unknown as VisibilitySimLike;
+    const world = this.screenToWorld(sx, sy);
+    const camH = this.camera.height || this.camera.distance || CAMERA_DEFAULTS.defaultHeight;
+    const zoomScale = clamp(CAMERA_DEFAULTS.defaultHeight / Math.max(12, camH), 0.72, 2.0);
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0) continue;
       if (filterFn && !filterFn(u)) continue;
@@ -3424,12 +3464,28 @@ export class InputController {
         if (!this._isWorldVisible(sim, ux, uz)) continue;
         if (isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, false)) continue;
       }
-      const yOff = (UNITS as Record<string, UnitDef>)[u.type]?.flying ? 2.4 : 0.65;
-      const scr = projectToScreen(ux, (u.y ?? u.wy ?? 0) + yOff, uz, this.camera.viewProj, w, h);
-      if (!scr || !scr.visible) continue;
-      const hitR = u.type === 'harvester' || u.type === 'siege' || u.type === 'tank' || u.type === 'gunship' ? 24 : 18;
-      const dist = Math.hypot(scr.x - sx, scr.y - sy);
-      if (dist <= hitR && dist < bestScore) {
+      const def = (UNITS as Record<string, UnitDef | undefined>)[u.type];
+      const isFlying = Boolean(def?.flying);
+      const uRad =
+        def?.radius ??
+        (u.type === 'harvester' || u.type === 'siege' || u.type === 'tank' || u.type === 'gunship' ? 0.92 : 0.45);
+      const hitR = clamp(Math.round((16 + uRad * 14) * zoomScale), 22, 46);
+      const uy = u.y ?? u.wy ?? 0;
+      const scrLo = projectToScreen(ux, uy + (isFlying ? 2.1 : 0.55), uz, this.camera.viewProj, w, h);
+      const scrHi = projectToScreen(ux, uy + (isFlying ? 2.7 : 1.35), uz, this.camera.viewProj, w, h);
+      let dist = Infinity;
+      if (scrLo && scrLo.visible) dist = Math.min(dist, Math.hypot(scrLo.x - sx, scrLo.y - sy));
+      if (scrHi && scrHi.visible) dist = Math.min(dist, Math.hypot(scrHi.x - sx, scrHi.y - sy));
+      let matched = dist <= hitR;
+      if (!matched && !isFlying && world) {
+        const wd = Math.hypot(world.wx - ux, world.wz - uz);
+        const worldHitR = Math.max(uRad * 1.45, 1.05);
+        if (wd <= worldHitR) {
+          matched = true;
+          dist = Math.min(dist, wd * 10);
+        }
+      }
+      if (matched && dist < bestScore) {
         bestScore = dist;
         best = u;
       }
@@ -3484,20 +3540,49 @@ export class InputController {
       const bh = (b.h ?? 2) * TILE_SIZE * 0.52;
       const bx = b.x ?? b.wx ?? 0;
       const bz = b.z ?? b.wz ?? 0;
+      const baseY = b.y ?? 0;
 
-      if (world && Math.abs(world.wx - bx) <= bw && Math.abs(world.wz - bz) <= bh) {
-        return b;
-      }
-
+      const footprintHit = Boolean(world && Math.abs(world.wx - bx) <= bw && Math.abs(world.wz - bz) <= bh);
       if (this.camera.viewProj) {
-        const scr = projectToScreen(bx, (b.y ?? 0) + 1.2, bz, this.camera.viewProj, w, h);
-        if (scr && scr.visible) {
-          const d = Math.hypot(scr.x - sx, scr.y - sy);
-          const hitR = Math.max(24, (b.w ?? 2) * 14);
-          if (d <= hitR && d < bestDist) {
-            bestDist = d;
+        const approxH = Math.max(2.2, Math.min(5.2, Math.max(b.w ?? 2, b.h ?? 2) * 1.15));
+        let minSX = Infinity;
+        let maxSX = -Infinity;
+        let minSY = Infinity;
+        let maxSY = -Infinity;
+        let anyVis = false;
+        for (let yi = 0; yi < 2; yi++) {
+          const cy = yi === 0 ? baseY : baseY + approxH;
+          for (let xi = -1; xi <= 1; xi += 2) {
+            for (let zi = -1; zi <= 1; zi += 2) {
+              const c = projectToScreen(bx + xi * bw, cy, bz + zi * bh, this.camera.viewProj, w, h);
+              if (c && c.visible) {
+                anyVis = true;
+                if (c.x < minSX) minSX = c.x;
+                if (c.x > maxSX) maxSX = c.x;
+                if (c.y < minSY) minSY = c.y;
+                if (c.y > maxSY) maxSY = c.y;
+              }
+            }
+          }
+        }
+        const centerScr = projectToScreen(bx, baseY + approxH * 0.45, bz, this.camera.viewProj, w, h);
+        const centerDist = centerScr && centerScr.visible ? Math.hypot(centerScr.x - sx, centerScr.y - sy) : Infinity;
+        const boxPad = 6;
+        const boxHit =
+          anyVis && sx >= minSX - boxPad && sx <= maxSX + boxPad && sy >= minSY - boxPad && sy <= maxSY + boxPad;
+        const hitR = Math.max(26, (b.w ?? 2) * 15);
+        if (footprintHit || boxHit || centerDist <= hitR) {
+          const score = (footprintHit ? 0 : 12) + (Number.isFinite(centerDist) ? centerDist : 0);
+          if (score < bestDist) {
+            bestDist = score;
             best = b;
           }
+        }
+      } else if (footprintHit) {
+        const wd = Math.hypot(world!.wx - bx, world!.wz - bz);
+        if (wd < bestDist) {
+          bestDist = wd;
+          best = b;
         }
       }
     }
@@ -3663,6 +3748,7 @@ export class InputController {
         this.uiState.placement.type = null;
         this.onModeChange();
       } else if (this.uiState.mode !== 'normal') {
+        this._queuedModeOrderIssued = false;
         this._clearPropHover();
         this.uiState.mode = 'normal';
         this.onModeChange();

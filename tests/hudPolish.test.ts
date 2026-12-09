@@ -411,3 +411,36 @@ test('status chip clearance fits again when --hud-scale changes', () => {
   assert.match(body, /requestAnimationFrame\(fit\)/);
   assert.match(body, /attributeFilter: \['style'\]/);
 });
+
+test('building inspector buttons, observer panels, and holo-comms match sharp angular OS aesthetic and top-right alignment', () => {
+  const inspCss = read('styles', 'hud', 'inspector.css');
+  const cmdBtn = ruleBody(inspCss, '.inspector-card .cmd-btn');
+  assert.match(cmdBtn, /border-radius:\s*0;/, 'inspector action buttons use sharp corners');
+  assert.match(cmdBtn, /font-family:\s*var\(--font-display\)/, 'inspector action buttons match tactical display font');
+  assert.match(
+    inspCss,
+    /\.inspector-card \.cmd-btn\.dg,\s*\.inspector-card \.cmd-btn\.cmd-danger/,
+    'sell button keeps danger styling'
+  );
+
+  const obsCss = read('styles', 'hud', 'observer.css');
+  assert.match(ruleBody(obsCss, '.obs-bottom-bar'), /border-radius:\s*0;/);
+  assert.match(ruleBody(obsCss, '.obs-caster-dock'), /border-radius:\s*0;/);
+  assert.match(ruleBody(obsCss, '.obs-btn'), /border-radius:\s*0;/);
+  assert.match(obsCss, /\.obs-btn:focus-visible/, 'observer buttons provide focus-visible rings');
+  assert.match(ruleBody(obsCss, 'body.observer-mode #inspector-card'), /position:\s*fixed;/);
+
+  const holoCss = read('styles', 'hud', 'holoComms.css');
+  const holoBody = holoCss.slice(holoCss.indexOf('#holo-comms-panel,\n.holo-comms-panel {'));
+  assert.match(
+    holoBody,
+    /top:\s*68px;\s*right:\s*312px;\s*bottom:\s*auto;/,
+    'holo-comms aligns top-right beside minimap'
+  );
+  assert.match(holoCss, /#app:has\(>\s*\.hudv2-diplomacy-drawer:not\(\[hidden\]\)\)\s*#holo-comms-panel/);
+  assert.match(holoCss, /#app:has\(>\s*\.doomsday-stack:not\(\[hidden\]\)\)\s*#holo-comms-panel/);
+
+  const topbarCss = read('styles', 'hud', 'topbar.css');
+  assert.doesNotMatch(topbarCss, /var\(--ink-muted\)/, 'no undefined --ink-muted references remain');
+  assert.match(ruleBody(topbarCss, '.replay-playback-bar'), /clip-path:\s*none;/, 'replay POV dropdown is not clipped');
+});

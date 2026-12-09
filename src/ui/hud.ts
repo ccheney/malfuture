@@ -3207,7 +3207,7 @@ export class HUDController {
         'padding:5px 6px',
         'background:rgba(13,17,24,0.92)',
         'border:1px solid rgba(44,246,255,0.65)',
-        'border-radius:5px',
+        'border-radius:0',
         'box-shadow:0 6px 20px rgba(0,0,0,0.55)',
         'pointer-events:auto',
       ].join(';');
@@ -3219,7 +3219,7 @@ export class HUDController {
       scopeBtn.style.cssText = [
         'padding:3px 6px',
         'border:1px solid rgba(44,246,255,0.5)',
-        'border-radius:3px',
+        'border-radius:0',
         'background:rgba(24,42,56,0.9)',
         'color:#7ef9ff',
         'font:700 10px/1 ui-monospace,monospace',
@@ -3576,21 +3576,31 @@ export class HUDController {
     }
     const chips = document.getElementById('hud-status-chips');
     const column = document.getElementById('top-left-hud');
+    const intel = document.getElementById('hud-intel-column');
     if (!chips || !column) return;
     const fit = (): void => {
       column.style.removeProperty('top');
+      intel?.style.removeProperty('top');
       const c = chips.getBoundingClientRect();
+      if (c.width <= 0 || c.height <= 0) return;
       const t = column.getBoundingClientRect();
-      if (c.width <= 0 || c.height <= 0 || t.height <= 0) return;
-      const overlaps = c.right + 8 > t.left && c.left < t.right && c.top < t.bottom && c.bottom > t.top;
-      if (!overlaps) return;
-      // `top` is scaled by the column's own zoom (--hud-scale), so convert back from viewport px.
-      const zoom = Number.parseFloat(getComputedStyle(column).zoom) || 1;
-      column.style.top = `${Math.ceil((c.bottom + 8) / zoom)}px`;
+      if (t.height > 0 && c.right + 8 > t.left && c.left < t.right && c.top < t.bottom && c.bottom > t.top) {
+        // `top` is scaled by the column's own zoom (--hud-scale), so convert back from viewport px.
+        const zoom = Number.parseFloat(getComputedStyle(column).zoom) || 1;
+        column.style.top = `${Math.ceil((c.bottom + 8) / zoom)}px`;
+      }
+      if (intel) {
+        const ir = intel.getBoundingClientRect();
+        if (ir.height > 0 && c.bottom + 6 > ir.top && c.left < ir.right && c.right > ir.left) {
+          const izoom = Number.parseFloat(getComputedStyle(intel).zoom) || 1;
+          intel.style.top = `${Math.ceil((c.bottom + 8) / izoom)}px`;
+        }
+      }
     };
     const ro = new ResizeObserver(fit);
     ro.observe(chips);
     ro.observe(column);
+    if (intel) ro.observe(intel);
     window.addEventListener('resize', fit);
     // A new --hud-scale (Settings, mid-match) zooms the column without resizing what the
     // ResizeObserver watches, so fit again once the new scale has laid out.

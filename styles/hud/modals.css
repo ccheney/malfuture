@@ -310,7 +310,7 @@ dialog::backdrop {
   max-height: min(820px, calc(100vh - 24px));
   background: #0b111b;
   border: 1px solid rgba(138, 186, 224, 0.22);
-  border-radius: 6px;
+  border-radius: 0;
 }
 
 .lobby-chrome {
@@ -394,7 +394,7 @@ dialog::backdrop {
   display: inline-flex;
   background: #080d15;
   border: 1px solid rgba(138, 186, 224, 0.22);
-  border-radius: 4px;
+  border-radius: 0;
   padding: 3px;
   gap: 3px;
 }
@@ -407,7 +407,7 @@ dialog::backdrop {
   letter-spacing: 0.02em;
   padding: 6px 14px;
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: 0;
   background: transparent;
   color: #96a8be;
   cursor: pointer;
@@ -420,6 +420,11 @@ dialog::backdrop {
 
 .lobby-mode-btn:hover {
   color: #ffffff;
+}
+
+.lobby-mode-btn:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
 }
 
 .lobby-mode-btn[aria-selected='true'] {
@@ -437,7 +442,7 @@ dialog::backdrop {
   color: #b7cae0;
   background: rgba(16, 25, 38, 0.9);
   border: 1px solid rgba(138, 186, 224, 0.2);
-  border-radius: 4px;
+  border-radius: 0;
   padding: 8px 12px;
   white-space: nowrap;
   /* The one footer item that gives way: it ends in an ellipsis before any button leaves the row. */
@@ -512,13 +517,13 @@ dialog::backdrop {
   font-size: 12px;
   border-color: rgba(255, 71, 87, 0.52);
   color: #ffb8bf;
-  border-radius: 4px;
+  border-radius: 0;
 }
 
 .autosave-resume-btn {
   padding: 5px 14px;
   font-size: 12.5px;
-  border-radius: 4px;
+  border-radius: 0;
 }
 
 /* =========================================================
