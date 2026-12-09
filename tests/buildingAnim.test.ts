@@ -19,6 +19,7 @@ import { Mat4 } from '../src/engine/math.js';
 import { MeshBuilder } from '../src/engine/meshBuilder.js';
 import { buildCpuModels, type MaterialDef } from '../src/assets/models.js';
 import { enhanceBuildingsForWave4Scale } from '../src/assets/buildingScaleWave4.js';
+import { BUILDINGS, FACTION_ORDER } from '../src/game/config.js';
 import {
   NATIVE_PAD_H,
   NATIVE_TILE_SIZE,
@@ -38,6 +39,7 @@ import {
   addUpgradeScaffold,
   addWallConnectors,
   addWindowBank,
+  computeCpuMeshBounds,
   makeNativeModel,
   type ApronStyle,
 } from '../src/assets/buildings/primitives.js';
@@ -519,4 +521,79 @@ test('primitives library, nativeScale preservation through Wave4 + buildCpuModel
   // buildCpuModels() executes cleanly with buildNativeFactionBuildings hook
   const cpu = buildCpuModels();
   assert.ok(cpu.buildingsByFaction.ironbloom.yard?.parts.body.mesh.triangleCount > 0);
+});
+
+test('all 135 faction base buildings are nativeScale, within footprint bounds, and wire multi-tier & active-work parts', () => {
+  const cpu = buildCpuModels();
+  const buildingKeys = Object.keys(BUILDINGS);
+  assert.equal(buildingKeys.length, 27);
+  assert.equal(FACTION_ORDER.length, 5);
+
+  const requiredRoles: Record<string, string[]> = {
+    yard: ['tier2', 'tier3', 'tier4', 'upgradeRig', 'crane', 'radar'],
+    refinery: ['tier2', 'tier3', 'upgradeRig', 'hopperCargo', 'crusher', 'beacon'],
+    extractor: ['tier2', 'tier3', 'upgradeRig', 'hopperCargo', 'kilnDrum', 'heatVent'],
+    silo: ['tier2', 'upgradeRig', 'cargo', 'pressureValve'],
+    alloysilo: ['tier2', 'upgradeRig', 'ingotCargo', 'stackerCrane'],
+    factory: ['gantryBridge', 'weldArmL', 'weldArmR', 'workUnit', 'bayDoorL', 'bayDoorR'],
+    droidbay: ['podLift', 'fabArmL', 'fabArmR', 'workDroid', 'musterGate'],
+    helipad: ['liftDeck', 'workAir', 'umbilicalL', 'umbilicalR'],
+    repairbay: ['droneSlot0', 'droneSlot5', 'fabPrinter', 'crane'],
+    launchpad: ['catchCarriage', 'chopstickL', 'chopstickR', 'weldRing', 'payloadCrane'],
+    wonder: ['tier2', 'tier3', 'crownRing', 'apexCore'],
+    sleeper: ['camouflageLid', 'popTurret'],
+    superweapon: ['turret', 'elevationCradle', 'recoilSled', 'capBank0', 'capBank3'],
+  };
+
+  let totalModels = 0;
+  for (const fac of FACTION_ORDER) {
+    const fMap = cpu.buildingsByFaction[fac];
+    assert.ok(fMap, `Missing buildingsByFaction.${fac}`);
+    for (const key of buildingKeys) {
+      totalModels++;
+      const def = fMap[key];
+      assert.ok(def, `Missing model ${fac}.${key}`);
+      assert.equal(def.nativeScale, true, `${fac}.${key} must set nativeScale: true`);
+      const cfg = BUILDINGS[key];
+      const limX = cfg.w + 0.06;
+      const limZ = cfg.h + 0.06;
+
+      for (const [partName, part] of Object.entries(def.parts)) {
+        if (part.parent) {
+          assert.ok(def.parts[part.parent], `${fac}.${key}.${partName} has missing parent ${part.parent}`);
+        }
+        assert.ok(part.mesh.triangleCount > 0, `${fac}.${key}.${partName} must have triangles`);
+        for (let i = 0; i < part.mesh.vertices.length; i++) {
+          assert.ok(Number.isFinite(part.mesh.vertices[i]), `${fac}.${key}.${partName} has non-finite vertex`);
+        }
+        const isStatic =
+          partName === 'body' ||
+          partName === 'onlyTier1' ||
+          partName === 'onlyTier2' ||
+          partName === 'tier2' ||
+          partName === 'tier3' ||
+          partName === 'tier4' ||
+          partName === 'upgradeRig';
+        if (isStatic) {
+          const b = computeCpuMeshBounds(part.mesh);
+          const px = part.pivot?.[0] ?? 0;
+          const pz = part.pivot?.[2] ?? 0;
+          const maxX = Math.max(Math.abs(b.minX + px), Math.abs(b.maxX + px));
+          const maxZ = Math.max(Math.abs(b.minZ + pz), Math.abs(b.maxZ + pz));
+          assert.ok(
+            maxX <= limX && maxZ <= limZ,
+            `${fac}.${key}.${partName} exceeds footprint (${maxX.toFixed(2)}, ${maxZ.toFixed(2)})`
+          );
+        }
+      }
+
+      const expected = requiredRoles[key];
+      if (expected) {
+        for (const role of expected) {
+          assert.ok(def.parts[role], `${fac}.${key} missing expected animated/tier part "${role}"`);
+        }
+      }
+    }
+  }
+  assert.equal(totalModels, 135);
 });

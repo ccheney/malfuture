@@ -531,8 +531,8 @@ function buildWallTurret(ctx: BuildingBuilderContext, P: RustbornPalette): Model
   // Twin recoiling flak barrels (`barrel`, child of `turret`)
   const barrel = new MeshBuilder();
   for (const sx of [-0.14, 0.14]) {
-    barrel.addCylinder(sx, 0, 0.52, 0.065, 0.08, 0.96, 8, { ...P.oiledSteel, axis: 'z' });
-    barrel.addCylinder(sx, 0, 1.02, 0.09, 0.075, 0.14, 8, { ...P.dieselEmber, axis: 'z' });
+    barrel.addCylinder(sx, 0, 0.34, 0.065, 0.08, 0.64, 8, { ...P.oiledSteel, axis: 'z' });
+    barrel.addCylinder(sx, 0, 0.66, 0.09, 0.075, 0.12, 8, { ...P.dieselEmber, axis: 'z' });
   }
 
   const conns = addWallConnectors(y0, 1.18, P.burntIron, P.scrapIron, P.rustPlate, P.hazardAmber, 'scrap');
@@ -544,7 +544,7 @@ function buildWallTurret(ctx: BuildingBuilderContext, P: RustbornPalette): Model
       tier2: makePart(tier2),
       tier3: makePart(tier3),
       turret: makePart(turret, [0, y0 + 1.48, 0]),
-      barrel: makePart(barrel, [0, 0.36, 0.48], 'turret'),
+      barrel: makePart(barrel, [0, 0.36, 0.38], 'turret'),
       ...conns,
     },
     { w: 1, h: 1, faction: RUSTBORN_FACTION }
