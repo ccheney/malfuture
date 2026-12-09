@@ -26,6 +26,7 @@ import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import { getRememberedScrapField } from '../../game/fogMemory.js';
 import { LAUNCHPAD_STACK, parkedStackPose } from '../../game/launchpadStack.js';
+import { computeBuildingPartTransform, shouldSkipBuildingPart, type BuildingPartTransform } from './buildingAnim.js';
 import {
   isEnemySleeperHiddenToViewer,
   isEnemyUnitConcealedToViewer,
@@ -130,6 +131,44 @@ const SEC_MOTION_SCRATCH: UnitSecondaryMotion = {
 };
 
 const BODY_MOTION_SCRATCH = { rx: 0, rz: 0, ty: 0 };
+
+const PART_TF_SCRATCH: BuildingPartTransform = {
+  rx: 0,
+  ry: 0,
+  rz: 0,
+  tx: 0,
+  ty: 0,
+  tz: 0,
+  sx: 1,
+  sy: 1,
+  sz: 1,
+};
+
+const PARENT_TF_SCRATCH: BuildingPartTransform = {
+  rx: 0,
+  ry: 0,
+  rz: 0,
+  tx: 0,
+  ty: 0,
+  tz: 0,
+  sx: 1,
+  sy: 1,
+  sz: 1,
+};
+
+const GRANDPARENT_TF_SCRATCH: BuildingPartTransform = {
+  rx: 0,
+  ry: 0,
+  rz: 0,
+  tx: 0,
+  ty: 0,
+  tz: 0,
+  sx: 1,
+  sy: 1,
+  sz: 1,
+};
+
+const _gpTmpMat = Mat4.create();
 
 function computeUnitBodyMotion(
   entity: RenderEntityData,
@@ -462,7 +501,9 @@ export const entityPassMethods = {
     this: RendererContext,
     part: ModelPartLike | null | undefined,
     entity: RenderEntityData | null | undefined,
-    isBuilding: boolean
+    isBuilding: boolean,
+    sim: RenderSimulationLike | null | undefined = null,
+    liveTelemetryAllowed = true
   ): boolean {
     if (!part || !part.vao || !part.indexCount) return true;
     const role = part.role || 'body';
@@ -470,15 +511,7 @@ export const entityPassMethods = {
       if (role === 'cargo' && numVal(entity?.cargo, 0) <= 0) return true;
       return false;
     }
-    const mask = numVal(entity?.wallMask, 0);
-    const tier = numVal(entity?.wallTier, 1);
-    if (role === 'connN' && !(mask & 1)) return true;
-    if (role === 'connE' && !(mask & 2)) return true;
-    if (role === 'connS' && !(mask & 4)) return true;
-    if (role === 'connW' && !(mask & 8)) return true;
-    if (role === 'tier2' && tier < 2) return true;
-    if (role === 'tier3' && tier < 3) return true;
-    return false;
+    return shouldSkipBuildingPart(part, entity, sim, liveTelemetryAllowed);
   },
 
   _computeNormalMat3(this: RendererContext, m: Float32Array): Float32Array {
@@ -496,7 +529,8 @@ export const entityPassMethods = {
     sim: RenderSimulationLike | null | undefined,
     allParts: ModelPartLike[] | null = null,
     cachedSm: UnitSecondaryMotion | null = null,
-    cachedStateLower: string | null = null
+    cachedStateLower: string | null = null,
+    liveTelemetryAllowed = true
   ): void {
     const role = part.role || 'body';
     const pivot = part.pivot || [0, 0, 0];
@@ -511,67 +545,16 @@ export const entityPassMethods = {
       sz = 1;
 
     if (isBuilding) {
-      const teamIdx = numVal(entity.team, 0);
-      const teamState = sim?.teams?.[teamIdx];
-      const buildProg = optNum(entity.buildProgress);
-      const constructing = buildProg !== undefined && buildProg < 1.0;
-      const poweredOff = Boolean(entity.poweredOff) || constructing;
-      const eFaction = strVal(entity.faction);
-      const lowPower = Boolean(entity.lowPower || teamState?.lowPower || (eFaction && sim?.lowPower?.[eFaction]));
-      const powerMult = poweredOff ? 0.0 : lowPower ? 0.35 : 1.0;
-
-      if (role === 'radar' || role === 'dish') {
-        ry = poweredOff ? 0 : time * 0.8 * powerMult;
-      } else if (role === 'crane') {
-        const queues = teamState?.queues as { building?: unknown[]; vehicle?: unknown[] } | undefined;
-        const active =
-          !poweredOff &&
-          (Boolean(entity.active) || (queues?.building?.length ?? 0) > 0 || (queues?.vehicle?.length ?? 0) > 0);
-        ry = active ? Math.sin(time * 1.4) * 0.35 : 0;
-      } else if (role === 'turbine') {
-        ry = time * 3.8 * powerMult;
-      } else if (role === 'ring' || role === 'holo') {
-        ry = poweredOff ? 0 : -time * 1.6 * powerMult;
-        ty = poweredOff ? 0 : Math.sin(time * 2.0) * 0.15;
-      } else if (role === 'beacon') {
-        const pulse =
-          entity.type === 'scrapPile'
-            ? 1.0 + 0.14 * Math.sin(time * 3.4 + numVal(entity.id, 0))
-            : !poweredOff && Boolean(entity.unloading || entity.processingActive)
-              ? 1.0 + 0.15 * Math.sin(time * 8.0)
-              : 1.0;
-        sx = pulse;
-        sy = pulse;
-        sz = pulse;
-      } else if (role === 'crusher') {
-        ry = poweredOff ? 0 : entity.unloading || entity.processingActive ? time * 5.2 : time * 0.8;
-      } else if (role === 'cargo' && entity.type === 'silo') {
-        const cap = Math.max(1, numVal(teamState?.storageCap, 1500));
-        const fill = clamp(numVal(teamState?.credits, 500) / cap, 0.15, 1.0);
-        sy = fill;
-      } else if (role === 'turret' || role === 'head') {
-        ry = constructing ? 0 : numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
-      } else if (role === 'barrel') {
-        if (!part.parent) ry = constructing ? 0 : numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
-        const recoil = numVal(entity.recoil, 0);
-        tz = recoil ? -Math.abs(recoil) * 0.7 : 0;
-      } else if (role === 'spire' || role === 'crystal') {
-        const charge = poweredOff ? 0 : numVal(entity.charge, 0);
-        ry = poweredOff ? 0 : time * (0.9 + charge * 4.5);
-        ty = poweredOff ? 0 : charge * 0.25;
-      } else if (role === 'gateDoor') {
-        const open = clamp(numVal(entity.gateOpen, 0), 0, 1);
-        sy = Math.max(0.06, 1.0 - open * 0.94);
-        ty = -open * 0.56;
-      } else if (role === 'catchCarriage') {
-        ty = constructing ? 0 : clamp(numVal(entity.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY);
-      } else if (role === 'chopstickL') {
-        const close = constructing ? 0 : clamp(numVal(entity.catchArmClose, 0.25), 0, 1);
-        ry = -0.42 * (1 - close);
-      } else if (role === 'chopstickR') {
-        const close = constructing ? 0 : clamp(numVal(entity.catchArmClose, 0.25), 0, 1);
-        ry = 0.42 * (1 - close);
-      }
+      computeBuildingPartTransform(part, entity, sim, time, liveTelemetryAllowed, PART_TF_SCRATCH);
+      rx = PART_TF_SCRATCH.rx;
+      ry = PART_TF_SCRATCH.ry;
+      rz = PART_TF_SCRATCH.rz;
+      tx = PART_TF_SCRATCH.tx;
+      ty = PART_TF_SCRATCH.ty;
+      tz = PART_TF_SCRATCH.tz;
+      sx = PART_TF_SCRATCH.sx;
+      sy = PART_TF_SCRATCH.sy;
+      sz = PART_TF_SCRATCH.sz;
     } else {
       const walkPhase = numVal(entity.walkPhase, 0);
       const motionState =
@@ -658,20 +641,55 @@ export const entityPassMethods = {
             : null;
       if (parentPart) {
         const pPivot = parentPart.pivot || [0, 0, 0];
-        const buildProg = optNum(entity.buildProgress);
-        const constructing = isBuilding && buildProg !== undefined && buildProg < 1.0;
-        const pRole = parentPart.role || 'body';
-        let pRx = 0;
-        let pRy = 0;
-        let pRz = 0;
-        let pTy = 0;
+        const tmpA = this._tmpMatA;
+        const tmpB = this._tmpMatB;
+        const tmpC = this._tmpMatC;
         if (isBuilding) {
-          if (pRole === 'catchCarriage') {
-            pTy = constructing ? 0 : clamp(numVal(entity.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY);
-          } else if (pRole === 'turret' || pRole === 'head') {
-            pRy = constructing ? 0 : numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
+          computeBuildingPartTransform(parentPart, entity, sim, time, liveTelemetryAllowed, PARENT_TF_SCRATCH);
+          Mat4.fromTRS(
+            tmpA,
+            pPivot[0] + PARENT_TF_SCRATCH.tx,
+            pPivot[1] + PARENT_TF_SCRATCH.ty,
+            pPivot[2] + PARENT_TF_SCRATCH.tz,
+            PARENT_TF_SCRATCH.rx,
+            PARENT_TF_SCRATCH.ry,
+            PARENT_TF_SCRATCH.rz,
+            PARENT_TF_SCRATCH.sx,
+            PARENT_TF_SCRATCH.sy,
+            PARENT_TF_SCRATCH.sz
+          );
+          if (parentPart.parent && (parentPart._parentPart !== undefined || allParts)) {
+            const gpPart =
+              parentPart._parentPart !== undefined
+                ? parentPart._parentPart
+                : allParts
+                  ? (allParts.find((p) => p.role === parentPart.parent) ?? null)
+                  : null;
+            if (gpPart) {
+              const gpPivot = gpPart.pivot || [0, 0, 0];
+              computeBuildingPartTransform(gpPart, entity, sim, time, liveTelemetryAllowed, GRANDPARENT_TF_SCRATCH);
+              Mat4.fromTRS(
+                _gpTmpMat,
+                gpPivot[0] + GRANDPARENT_TF_SCRATCH.tx,
+                gpPivot[1] + GRANDPARENT_TF_SCRATCH.ty,
+                gpPivot[2] + GRANDPARENT_TF_SCRATCH.tz,
+                GRANDPARENT_TF_SCRATCH.rx,
+                GRANDPARENT_TF_SCRATCH.ry,
+                GRANDPARENT_TF_SCRATCH.rz,
+                GRANDPARENT_TF_SCRATCH.sx,
+                GRANDPARENT_TF_SCRATCH.sy,
+                GRANDPARENT_TF_SCRATCH.sz
+              );
+              Mat4.multiply(tmpC, _gpTmpMat, tmpA);
+              tmpA.set(tmpC);
+            }
           }
         } else {
+          const pRole = parentPart.role || 'body';
+          let pRx = 0;
+          let pRy = 0;
+          let pRz = 0;
+          let pTy = 0;
           const pWalkPhase = numVal(entity.walkPhase, 0);
           const pMotionState =
             entity.id != null
@@ -695,11 +713,8 @@ export const entityPassMethods = {
             pRz = pBm.rz;
             pTy = pBm.ty;
           }
+          Mat4.fromTRS(tmpA, pPivot[0], pPivot[1] + pTy, pPivot[2], pRx, pRy, pRz, 1, 1, 1);
         }
-        const tmpA = this._tmpMatA;
-        const tmpB = this._tmpMatB;
-        const tmpC = this._tmpMatC;
-        Mat4.fromTRS(tmpA, pPivot[0], pPivot[1] + pTy, pPivot[2], pRx, pRy, pRz, 1, 1, 1);
         Mat4.fromTRS(tmpB, px + tx, py + ty, pz + tz, rx, ry, rz, sx, sy, sz);
         Mat4.multiply(tmpC, tmpA, tmpB);
         Mat4.multiply(out, parentMat, tmpC);
@@ -760,9 +775,10 @@ export const entityPassMethods = {
 
     Mat4.fromTRS(this._modelMat, item.wx, bodyTy, item.wz, bodyRx, item.yaw, bodyRz, item.sx, item.sy, item.sz);
 
+    const liveTelemetry = item.liveTelemetryAllowed ?? true;
     for (let p = 0; p < parts.length; p++) {
       const part = parts[p];
-      if (this._shouldSkipPart(part, item.entity, item.isBuilding)) {
+      if (this._shouldSkipPart(part, item.entity, item.isBuilding, sim, liveTelemetry)) {
         pMats[p] = null;
         continue;
       }
@@ -782,7 +798,8 @@ export const entityPassMethods = {
         sim,
         parts,
         sm,
-        stateLower
+        stateLower,
+        liveTelemetry
       );
       pMats[p] = out;
     }
@@ -826,7 +843,8 @@ export const entityPassMethods = {
       buildProgress: number,
       hitFlash: number,
       pitch = 0,
-      roll = 0
+      roll = 0,
+      liveTelemetryAllowed = true
     ): void => {
       let slot = itemPool[itemCount];
       if (!slot) {
@@ -850,6 +868,7 @@ export const entityPassMethods = {
           emissiveBoost,
           buildProgress,
           hitFlash,
+          liveTelemetryAllowed,
           _partMats: [],
           _matsReady: false,
         };
@@ -874,6 +893,7 @@ export const entityPassMethods = {
         slot.emissiveBoost = emissiveBoost;
         slot.buildProgress = buildProgress;
         slot.hitFlash = hitFlash;
+        slot.liveTelemetryAllowed = liveTelemetryAllowed;
         slot._matsReady = false;
       }
       drawList[itemCount++] = slot;
@@ -927,11 +947,34 @@ export const entityPassMethods = {
       const baseScaleY = buildProg < 1.0 ? 0.14 + 0.86 * buildProg : 1.0;
       const isWallB = Boolean('isWall' in def && def.isWall);
       const yardTier = bType === 'yard' && buildProg >= 0.99 ? clamp(numVal(b.yardTier, 1), 1, 4) : 1;
-      const tierXZ = yardTier > 1 ? 1.0 + (yardTier - 1) * 0.04 : 1.0;
-      const tierY = yardTier > 1 ? 1.0 + (yardTier - 1) * 0.085 : 1.0;
-      const bSx = (isWallB ? 1.0 : 1.2) * tierXZ;
-      const bSy = baseScaleY * (isWallB ? 1.25 : 1.32) * tierY;
-      const bSz = (isWallB ? 1.0 : 1.2) * tierXZ;
+      const isNative = Boolean(model.nativeScale);
+      let bSx: number;
+      let bSy: number;
+      let bSz: number;
+      if (isNative) {
+        bSx = 1.0;
+        bSy = baseScaleY;
+        bSz = 1.0;
+      } else {
+        let hasTier2Part = false;
+        if (bType === 'yard' && yardTier > 1) {
+          for (let p = 0; p < model.parts.length; p++) {
+            if (model.parts[p]?.role === 'tier2') {
+              hasTier2Part = true;
+              break;
+            }
+          }
+        }
+        const tierXZ = yardTier > 1 && !hasTier2Part ? 1.0 + (yardTier - 1) * 0.04 : 1.0;
+        const tierY = yardTier > 1 && !hasTier2Part ? 1.0 + (yardTier - 1) * 0.085 : 1.0;
+        bSx = (isWallB ? 1.0 : 1.2) * tierXZ;
+        bSy = baseScaleY * (isWallB ? 1.25 : 1.32) * tierY;
+        bSz = (isWallB ? 1.0 : 1.2) * tierXZ;
+      }
+
+      // Live telemetry is allowed only for observers (ignoreFog), friendly teams, or tiles in active vision.
+      const liveTelemetryAllowed =
+        this.ignoreFog || this._isFriendlyTeam(sim, bTeam) || this._isWorldVisible(sim, wx, wz);
 
       // A remembered enemy building in fog must not show that team's live power state.
       const teamLowPower =
@@ -964,7 +1007,10 @@ export const entityPassMethods = {
           reducedMotion,
         }),
         buildProg,
-        numVal(b.hitFlash, 0)
+        numVal(b.hitFlash, 0),
+        0,
+        0,
+        liveTelemetryAllowed
       );
 
       // Parked / under-assembly two-stage Super Heavy + Starship stack atop completed Launchpad

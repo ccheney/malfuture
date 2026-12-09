@@ -2044,12 +2044,29 @@ export class Wave2Renderer extends SubRendererBase<
       });
     }
 
-    // 2. Wonder 3-stage monument crown rings above active Wonder buildings
+    // 2. Wonder 3-stage monument crown rings above active Wonder buildings (skipped when nativeScale monument is present)
     const buildings = sim?.buildings || [];
+    const hostLib = this.renderer?.modelLibrary as
+      | {
+          buildingsByFaction?: Record<string, Record<string, { nativeScale?: boolean } | null>>;
+          buildings?: Record<string, { nativeScale?: boolean } | null>;
+        }
+      | null
+      | undefined;
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (!b || b.hp <= 0 || b.type !== 'wonder') continue;
       if ((b.buildProgress ?? 1) < 0.99) continue;
+      const bTeam = b.team ?? 0;
+      const bFac =
+        (typeof b.faction === 'string' && b.faction) ||
+        (typeof sim?.teams?.[bTeam]?.faction === 'string' ? sim.teams[bTeam].faction : '') ||
+        'ironbloom';
+      const wonderModel =
+        hostLib?.buildingsByFaction?.[bFac]?.wonder ??
+        hostLib?.buildingsByFaction?.ironbloom?.wonder ??
+        hostLib?.buildings?.wonder;
+      if (wonderModel?.nativeScale) continue;
       const wx = b.x ?? ((b.tx ?? 0) + (b.w ?? 3) * 0.5) * TILE_SIZE;
       const wz = b.z ?? ((b.tz ?? 0) + (b.h ?? 3) * 0.5) * TILE_SIZE;
       if (!inBounds(wx, wz, 10.0) || !this._isExplored(sim, wx, wz)) continue;
