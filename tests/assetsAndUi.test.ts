@@ -4332,7 +4332,7 @@ test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starshield pres
   assert.equal(PLAYABLE_FACTIONS.length, 5);
   assert.equal(bIds.length, 27);
   assert.equal(uIds.length, 18);
-  assert.equal(rIds.length, 14);
+  assert.equal(rIds.length, 17);
   assert.equal(pIds.length, 3);
   assert.equal(dIds.length, 3);
 
@@ -4604,7 +4604,7 @@ test('Issue #125: the scrap-field how-to text names the viewer faction kit', () 
   );
   assert.equal(
     desc.benefit,
-    'Each Lattice Reclaimer hauls up to 32 Alloy per trip back to your nearest Molecular Reclaimer (or Stealth Arcology fallback).'
+    'Each Lattice Reclaimer hauls up to 32 Scrap per trip back to your nearest Molecular Reclaimer for Alloy smelting (or Stealth Arcology fallback).'
   );
 });
 

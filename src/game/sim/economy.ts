@@ -1120,11 +1120,11 @@ export const economyMethods = {
       }
 
       let overflowSmelted = 0;
-      // Ironbloom Furnace Overpressure: smelters with furnaceStacks >= 1 continuously smelt 3 VTX -> 1 Alloy (0.6 Alloy/s)
-      // while Alloy is below 75% cap (or VTX is above 50% cap), preventing VTX starvation once Alloy is stocked.
-      if (overpressureSmelters > 0) {
+      // Ironbloom Furnace Overpressure: smelters with furnaceStacks >= 1 smelt 3 VTX -> 1 Alloy (0.6 Alloy/s)
+      // when raw Scrap is empty and either Alloy is below 45% cap or VTX is above 50% cap, preventing VTX starvation once Alloy is stocked.
+      if (overpressureSmelters > 0 && (ts.rawScrap ?? 0) <= 0.01) {
         const alloyRoom = alloyCap - (ts.alloy ?? 0);
-        const allowOverpressure = (ts.alloy ?? 0) < alloyCap * 0.75 || ts.credits >= vtxCap * 0.5;
+        const allowOverpressure = (ts.alloy ?? 0) < alloyCap * 0.45 || ts.credits >= vtxCap * 0.5;
         if (allowOverpressure && ts.credits > 0 && alloyRoom > 0) {
           const maxAlloy = overpressureSmelters * 0.6 * (ts.lowPower ? 0.5 : 1.0) * dt;
           const smelted = Math.min(maxAlloy, ts.credits / 3, alloyRoom);
