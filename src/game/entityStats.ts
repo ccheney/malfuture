@@ -10,6 +10,7 @@ import {
   FACTIONS,
   RESEARCH,
   SALVAGE_SMELTER_RATE,
+  SILO_TIER2_UPGRADE,
   SMELTER_ALLOY_PER_SEC,
   SMELTER_VTX_PER_ALLOY,
   SMELTER_VTX_RESERVE_FRAC,
@@ -171,7 +172,9 @@ export function getEntityInspectorData(
     const tierTxt =
       entity.type === 'yard'
         ? `T${clamp(Math.round(buildingEntity.yardTier || 1), 1, 4)}`
-        : `T${buildingDef.tier || 1}`;
+        : entity.type === 'silo' || entity.type === 'alloysilo'
+          ? `T${clamp(Math.round(buildingEntity.yardTier || 1), 1, 2)}`
+          : `T${buildingDef.tier || 1}`;
     if (entity.type === 'yard') {
       const yTier = clamp(Math.round(buildingEntity.yardTier || 1), 1, 4) as 1 | 2 | 3 | 4;
       const tierName = getYardTierName(yTier, factionId);
@@ -740,15 +743,29 @@ export function getEntityInspectorData(
       });
     }
     if (buildingDef.storage) {
-      stats.push({ id: 'storage', label: 'VTX CAP', value: `+$${buildingDef.storage}`, delta: '', state: 'normal' });
+      const siloT2 = entity.type === 'silo' && (buildingEntity.yardTier || 1) >= 2;
+      const cap = siloT2 ? SILO_TIER2_UPGRADE.silo.storage : buildingDef.storage;
+      const capDelta = cap - buildingDef.storage;
+      stats.push({
+        id: 'storage',
+        label: 'VTX CAP',
+        value: `+$${cap}`,
+        delta: capDelta > 0 ? `+$${capDelta}` : '',
+        state: capDelta > 0 ? 'buff' : 'normal',
+        title: siloT2 ? `Tier 2 storage (+$${cap} VTX cap, base +$${buildingDef.storage})` : undefined,
+      });
     }
     if (buildingDef.alloyStorage) {
+      const siloT2 = entity.type === 'alloysilo' && (buildingEntity.yardTier || 1) >= 2;
+      const cap = siloT2 ? SILO_TIER2_UPGRADE.alloysilo.alloyStorage : buildingDef.alloyStorage;
+      const capDelta = cap - buildingDef.alloyStorage;
       stats.push({
         id: 'alloycap',
         label: 'ALLOY CAP',
-        value: `+${buildingDef.alloyStorage}`,
-        delta: '',
-        state: 'normal',
+        value: `+${cap}`,
+        delta: capDelta > 0 ? `+${capDelta}` : '',
+        state: capDelta > 0 ? 'buff' : 'normal',
+        title: siloT2 ? `Tier 2 storage (+${cap} Alloy cap, base +${buildingDef.alloyStorage})` : undefined,
       });
     }
     if (entity.type === 'repairbay') {

@@ -661,6 +661,17 @@ export const netCommandsMethods = {
         if (yard.upgradingTier) return { code: 'ALREADY_QUEUED' };
         return null;
       }
+      case 'upgradeSilo': {
+        if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
+        const bId = p.buildingId ?? p.id;
+        const silo = typeof bId === 'number' ? this.buildingById.get(bId) : undefined;
+        if (!silo || silo.hp <= 0 || silo.team !== team || (silo.type !== 'silo' && silo.type !== 'alloysilo')) {
+          return { code: 'BUILDING_NOT_FOUND' };
+        }
+        if ((silo.yardTier || 1) >= 2) return { code: 'ALREADY_MAX_TIER' };
+        if (silo.upgradingTier) return { code: 'ALREADY_QUEUED' };
+        return null;
+      }
       case 'move': {
         if (!hasOwnLivingUnit(this, team, p.unitIds ?? p.ids)) return { code: 'NOT_YOUR_UNIT' };
         if (!extractFiniteCoords(p)) return { code: 'INVALID_COORDS' };
@@ -908,6 +919,18 @@ export const netCommandsMethods = {
         const b = findTeamYardBuilding(this, team, ownBuilding, p.buildingId ?? p.id);
         if (!b) return false;
         return this.cancelYardUpgrade(team, b.id);
+      }
+
+      case 'upgradeSilo': {
+        const b = ownBuilding(p.buildingId ?? p.id);
+        if (!b || (b.type !== 'silo' && b.type !== 'alloysilo')) return false;
+        return this.upgradeSilo(team, b.id);
+      }
+
+      case 'cancelSiloUpgrade': {
+        const b = ownBuilding(p.buildingId ?? p.id);
+        if (!b || (b.type !== 'silo' && b.type !== 'alloysilo')) return false;
+        return this.cancelSiloUpgrade(team, b.id);
       }
 
       case 'launchpadAction': {
@@ -1264,6 +1287,7 @@ export const netCommandsMethods = {
         typeof u._engagedTargetId === 'number' ? u._engagedTargetId : null,
         u.pathBlocked ? (u.pathBlockedReason === 'no_path' ? 2 : 1) : (u.stuckTimer || 0) >= 1.5 ? 1 : 0,
         u._lastArrivedTick ?? -1,
+        u.harvestAnchor ? [u.harvestAnchor.tx, u.harvestAnchor.tz] : null,
       ];
       units.push(row);
     }

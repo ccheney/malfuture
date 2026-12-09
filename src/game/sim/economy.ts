@@ -21,6 +21,7 @@ import {
   UNITS,
   RESEARCH,
   POWERS,
+  SILO_TIER2_UPGRADE,
   YARD_TIERS,
   getDefName,
 } from '../config.js';
@@ -112,6 +113,45 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
       research: [],
     },
   };
+}
+
+function beginBuildingTierUpgrade(
+  sim: Simulation,
+  team: number,
+  b: SimBuildingState,
+  nextTier: number,
+  creditCost: number,
+  alloyCost: number
+): boolean {
+  const ts = sim.teams[team];
+  if (ts.credits < creditCost || (ts.alloy ?? 0) < alloyCost) {
+    sim._emitInsufficientFunds(team);
+    return false;
+  }
+  ts.credits -= creditCost;
+  ts.alloy = (ts.alloy ?? 0) - alloyCost;
+  b.upgradingTier = nextTier;
+  b.upgradeProgress = 0;
+  b._upgradePaidCredits = creditCost;
+  b._upgradePaidAlloy = alloyCost;
+  return true;
+}
+
+function abortBuildingTierUpgrade(
+  sim: Simulation,
+  team: number,
+  b: SimBuildingState,
+  fallbackCredits: number,
+  fallbackAlloy: number
+): boolean {
+  const ts = sim.teams[team];
+  ts.credits += b._upgradePaidCredits ?? fallbackCredits;
+  ts.alloy = (ts.alloy ?? 0) + (b._upgradePaidAlloy ?? fallbackAlloy);
+  b.upgradingTier = 0;
+  b.upgradeProgress = 0;
+  b._upgradePaidCredits = 0;
+  b._upgradePaidAlloy = 0;
+  return true;
 }
 
 function removeBuildingAndRefresh(sim: Simulation, idx: number, b: SimBuildingState, team: number): void {
@@ -281,8 +321,16 @@ export const economyMethods = {
         const def = BUILDINGS[b.type];
         if (!def) continue;
         if (b.poweredOff) continue;
-        if (def.storage) storage += def.storage;
-        if (def.alloyStorage) alloyStorage += def.alloyStorage;
+        if (b.type === 'silo') {
+          storage += (b.yardTier || 1) >= 2 ? SILO_TIER2_UPGRADE.silo.storage : def.storage || 0;
+        } else if (def.storage) {
+          storage += def.storage;
+        }
+        if (b.type === 'alloysilo') {
+          alloyStorage += (b.yardTier || 1) >= 2 ? SILO_TIER2_UPGRADE.alloysilo.alloyStorage : def.alloyStorage || 0;
+        } else if (def.alloyStorage) {
+          alloyStorage += def.alloyStorage;
+        }
 
         const tierPowerBonus = b.type === 'yard' ? YARD_TIERS[b.yardTier || 1]?.powerBonus || 0 : 0;
         const effectivePow = (def.power || 0) + tierPowerBonus;
@@ -416,20 +464,7 @@ export const economyMethods = {
     const nextTier = curTier + 1;
     const tierDef = YARD_TIERS[nextTier];
     if (!tierDef) return false;
-    const creditCost = tierDef.cost || 0;
-    const alloyCost = tierDef.alloyCost || 0;
-    if (ts.credits < creditCost || (ts.alloy ?? 0) < alloyCost) {
-      this._emitInsufficientFunds(team);
-      return false;
-    }
-
-    ts.credits -= creditCost;
-    ts.alloy = (ts.alloy ?? 0) - alloyCost;
-    b.upgradingTier = nextTier;
-    b.upgradeProgress = 0;
-    b._upgradePaidCredits = creditCost;
-    b._upgradePaidAlloy = alloyCost;
-    return true;
+    return beginBuildingTierUpgrade(this, team, b, nextTier, tierDef.cost || 0, tierDef.alloyCost || 0);
   },
 
   cancelYardUpgrade(this: Simulation, team: number, buildingId: number | null = null): boolean {
@@ -438,15 +473,36 @@ export const economyMethods = {
     const b = findTeamYard(this, team, buildingId, (item) => (item.upgradingTier || 0) > 0);
     if (!b || !(b.upgradingTier > 0)) return false;
     const tierDef = YARD_TIERS[b.upgradingTier];
-    const refundCredits = b._upgradePaidCredits ?? (tierDef?.cost || 0);
-    const refundAlloy = b._upgradePaidAlloy ?? (tierDef?.alloyCost || 0);
-    ts.credits += refundCredits;
-    ts.alloy = (ts.alloy ?? 0) + refundAlloy;
-    b.upgradingTier = 0;
-    b.upgradeProgress = 0;
-    b._upgradePaidCredits = 0;
-    b._upgradePaidAlloy = 0;
-    return true;
+    return abortBuildingTierUpgrade(this, team, b, tierDef?.cost || 0, tierDef?.alloyCost || 0);
+  },
+
+  upgradeSilo(this: Simulation, team: number, buildingId: number): boolean {
+    if (this.tacticalGauntlet?.active) return false;
+    const ts = this.teams[team];
+    if (!ts || ts.defeated) return false;
+    const b = this.buildingById.get(buildingId);
+    if (
+      !b ||
+      b.team !== team ||
+      b.hp <= 0 ||
+      (b.type !== 'silo' && b.type !== 'alloysilo') ||
+      (b.buildProgress ?? 1.0) < 1.0
+    ) {
+      return false;
+    }
+    if ((b.yardTier || 1) >= 2 || (b.upgradingTier || 0) > 0) return false;
+    const spec = SILO_TIER2_UPGRADE[b.type];
+    return beginBuildingTierUpgrade(this, team, b, 2, spec.cost, spec.alloyCost);
+  },
+
+  cancelSiloUpgrade(this: Simulation, team: number, buildingId: number): boolean {
+    const ts = this.teams[team];
+    if (!ts) return false;
+    const b = this.buildingById.get(buildingId);
+    if (!b || b.team !== team || b.hp <= 0 || (b.type !== 'silo' && b.type !== 'alloysilo')) return false;
+    if (!(b.upgradingTier > 0)) return false;
+    const spec = SILO_TIER2_UPGRADE[b.type];
+    return abortBuildingTierUpgrade(this, team, b, spec.cost, spec.alloyCost);
   },
 
   _getUnfairAiMult(this: Simulation, team: number, field: 'incomeMult' | 'buildRateMult'): number {

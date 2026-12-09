@@ -272,17 +272,37 @@ export function isGauntletCombatOrSpecialistUnit(
 
 /**
  * The units the ARMY dock button counts and F2 selects: armed units, never harvesters, salvage
- * crawlers or MCVs. Tactical Gauntlet also counts its unarmed specialists.
+ * crawlers, tow rigs (crane-haulers) or MCVs. Tactical Gauntlet also counts its unarmed specialists.
  */
 export function isArmyUnit(
-  unit: { type?: string; hp?: number; isSalvager?: boolean } | null | undefined,
+  unit: { type?: string; hp?: number; isSalvager?: boolean; isTowRig?: boolean } | null | undefined,
   gameMode?: string | null
 ): boolean {
   if (!unit || (unit.hp ?? 0) <= 0) return false;
   if (gameMode === 'tactical_gauntlet') return isGauntletCombatOrSpecialistUnit(unit);
   const t = unit.type || '';
-  if (t === 'harvester' || t === 'salvager' || unit.isSalvager) return false;
+  if (
+    t === 'harvester' ||
+    t === 'salvager' ||
+    unit.isSalvager ||
+    t === 'towrig' ||
+    unit.isTowRig ||
+    UNITS[t]?.isTowRig
+  ) {
+    return false;
+  }
   return Boolean(UNITS[t]?.weapon);
+}
+
+/**
+ * The units the HARVESTER dock button counts and `I` cycles: Vitrix harvesters and Tow Rigs (Crane-Haulers).
+ */
+export function isHarvesterDockUnit(
+  unit: { type?: string; hp?: number; dead?: boolean; isTowRig?: boolean } | null | undefined
+): boolean {
+  if (!unit || unit.dead || (unit.hp ?? 0) <= 0) return false;
+  const t = unit.type || '';
+  return t === 'harvester' || t === 'towrig' || Boolean(unit.isTowRig) || Boolean(UNITS[t]?.isTowRig);
 }
 
 export function evaluateGauntletMedal(params: {

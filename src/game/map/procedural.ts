@@ -1159,7 +1159,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
   if (!graphOnly) {
     const starterRad = clamp(2.8 * Math.sqrt(resSpec.crystalMult), 2.5, 3.2);
     const starterTiles = resources === 'scarce' ? 10 : resources === 'abundant' ? 14 : resources === 'rich' ? 13 : 12;
-    const starterAmt = Math.round(clamp(82 * Math.pow(resSpec.crystalMult, 0.2), 74, 88));
+    const starterAmt = Math.round(clamp(580 * Math.pow(resSpec.crystalMult, 0.2), 525, 620));
     for (const c of starterClusters) {
       seedCluster(initialCrystals, used, map, c.tx, c.tz, starterRad, 1, starterAmt, rng, {
         targetTiles: starterTiles,

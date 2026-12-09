@@ -12,6 +12,7 @@
 import { forEachWorldRadiusTile } from '../worldSystemHelpers.js';
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS, REPAIR_CONFIG } from '../config.js';
+import { normalizeNomadicCrystalAmount } from '../crystalSim.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import type {
   BuildingDef,
@@ -1198,8 +1199,8 @@ export class AIPerception {
   _scrapBaselines: Map<number | string, { x: number; z: number; maxAmount: number }>;
   _oasisPingMap: Map<string | number, KnownOasisPing>;
   _exploredCrystalAmount: Int16Array;
-  _exploredCrystalPeak: Uint8Array;
-  _initialCrystalAmountByIdx: Uint8Array | null;
+  _exploredCrystalPeak: Uint16Array;
+  _initialCrystalAmountByIdx: Uint16Array | null;
   _initialCrystalMapRef: AISimulationLike['map'] | null;
   _wreckageMap: Map<number, KnownWreckage>;
   _crashedHulkMap: Map<number, KnownCrashedHulk>;
@@ -1290,7 +1291,7 @@ export class AIPerception {
     this._oasisPingMap = new Map();
     const mapN = (sim?.map?.size || MAP_SIZE) * (sim?.map?.size || MAP_SIZE);
     this._exploredCrystalAmount = new Int16Array(mapN).fill(-1);
-    this._exploredCrystalPeak = new Uint8Array(mapN);
+    this._exploredCrystalPeak = new Uint16Array(mapN);
     this._initialCrystalAmountByIdx = null;
     this._initialCrystalMapRef = null;
     this._wreckageMap = new Map();
@@ -2549,7 +2550,7 @@ export class AIPerception {
     const N = mapSize * mapSize;
     if (this._exploredCrystalAmount.length !== N) {
       this._exploredCrystalAmount = new Int16Array(N).fill(-1);
-      this._exploredCrystalPeak = new Uint8Array(N);
+      this._exploredCrystalPeak = new Uint16Array(N);
       this._initialCrystalAmountByIdx = null;
     }
 
@@ -2561,12 +2562,13 @@ export class AIPerception {
           sim.nomadic?.reserveScale ??
           sim.nomadic?.getState?.()?.reserveScale ??
           (sim.nomadicConfig?.depletionRate === 'extreme' ? 0.35 : 0.45);
-        const initArr = new Uint8Array(N);
+        const initArr = new Uint16Array(N);
         for (let i = 0; i < initList.length; i++) {
           const c = initList[i];
           if (!c || c.tx < 0 || c.tx >= mapSize || c.tz < 0 || c.tz >= mapSize) continue;
           const idx = c.tz * mapSize + c.tx;
-          const scaled = Math.max(1, Math.min(255, Math.round((c.amount || 0) * scale)));
+          const baseAmt = normalizeNomadicCrystalAmount(c.amount || 0, c.variant ?? 1);
+          const scaled = Math.max(1, Math.min(65535, Math.round(baseAmt * scale)));
           if (scaled > initArr[idx]) initArr[idx] = scaled;
         }
         this._initialCrystalAmountByIdx = initArr;

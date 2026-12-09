@@ -843,15 +843,39 @@
 }
 
 .relic-active-chip {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  padding: 1px 5px;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 4px;
+  margin: 0;
   background: rgba(245, 185, 59, 0.14);
-  border: 1px solid rgba(245, 185, 59, 0.42);
+  border: 1px solid rgba(245, 185, 59, 0.48);
   color: #ffe8a8;
-  white-space: nowrap;
+  cursor: help;
+}
+
+.relic-active-chip:hover,
+.relic-active-chip:focus-visible {
+  filter: brightness(1.16);
+  outline: 1px solid var(--amber, #f5b93b);
+  outline-offset: 1px;
+}
+
+.relic-active-chip svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+  flex: none;
+}
+
+@supports (position-area: block-start) {
+  .relic-active-chip.interest-source,
+  .relic-active-chip:is(:interest-source, .interest-source) {
+    anchor-name: --hud-active-anchor;
+  }
 }
 
 .relic-vault-popover {

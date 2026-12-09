@@ -374,6 +374,7 @@ export function assignHarvesterCrystalPath(
   setMoveGoal: boolean
 ): void {
   u.targetCrystal = { tx, tz };
+  u.harvestAnchor = { tx, tz };
   const w = sim.map.tileToWorld(tx, tz);
   if (setMoveGoal) {
     u.moveGoal = { x: w.x, z: w.z };

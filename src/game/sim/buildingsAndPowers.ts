@@ -7,6 +7,7 @@ import {
   REPAIR_CONFIG,
   BUILDINGS,
   POWERS,
+  SILO_TIER2_UPGRADE,
   YARD_TIERS,
   LAUNCHPAD_CONFIG,
   getDefName,
@@ -1695,11 +1696,14 @@ export const buildingsAndPowersMethods = {
         b.constructing = false;
       }
 
-      // 4-Tier Construction Yard Upgrade progress
-      if (b.type === 'yard' && (b.upgradingTier || 0) >= 2 && (b.upgradingTier || 0) <= 4) {
+      // 4-Tier Construction Yard & Tier-2 Silo / Alloy Vault Upgrade progress
+      const isYardUpgrade = b.type === 'yard' && (b.upgradingTier || 0) >= 2 && (b.upgradingTier || 0) <= 4;
+      const isSiloUpgrade = (b.type === 'silo' || b.type === 'alloysilo') && b.upgradingTier === 2;
+      if (isYardUpgrade || isSiloUpgrade) {
         const nextTier = b.upgradingTier;
-        const tierDef = YARD_TIERS[nextTier];
-        const dur = Math.max(1.0, tierDef?.time || 20);
+        const yardTierDef = isYardUpgrade ? YARD_TIERS[nextTier] : null;
+        const siloSpec = isSiloUpgrade ? SILO_TIER2_UPGRADE[b.type as 'silo' | 'alloysilo'] : null;
+        const dur = Math.max(1.0, yardTierDef?.time || siloSpec?.time || 10);
         const powerMult = ts?.lowPower ? 0.55 : 1.0;
         const buildSpeedMult =
           (this.getFaction(b.team).buildSpeedMult ?? 1.0) *
@@ -1713,7 +1717,16 @@ export const buildingsAndPowersMethods = {
           b.upgradeProgress = 0;
           b._upgradePaidCredits = 0;
           b._upgradePaidAlloy = 0;
-          this._applyYardTierStats(b, nextTier, { healDelta: true });
+          if (isYardUpgrade) {
+            this._applyYardTierStats(b, nextTier, { healDelta: true });
+          } else if (siloSpec) {
+            const prevMax = b.maxHp;
+            const def = BUILDINGS[b.type];
+            const facHpMult = this.getFaction(b.team).hpMult ?? 1.0;
+            const nextMax = Math.round((def?.hp || prevMax) * facHpMult * (1 + siloSpec.hpBonus));
+            b.maxHp = Math.max(prevMax, nextMax);
+            if (b.maxHp > prevMax) b.hp = Math.min(b.maxHp, b.hp + (b.maxHp - prevMax));
+          }
           this.recalculateEconomy();
           this.pushEffect({
             type: 'build_slam',
@@ -1733,9 +1746,18 @@ export const buildingsAndPowersMethods = {
             wz: b.z,
           });
           if (b.team === (this.localTeam ?? 0)) {
-            const tierTitle = getYardTierName(nextTier, bFaction);
+            const popupText = isYardUpgrade
+              ? `${getYardTierName(nextTier, bFaction).toUpperCase()} ONLINE (${yardTierDef?.popCap || 32} POP)!`
+              : b.type === 'silo'
+                ? `${getDefName(BUILDINGS.silo, bFaction).toUpperCase()} T2 ONLINE (+10,000 VTX)!`
+                : `${getDefName(BUILDINGS.alloysilo, bFaction).toUpperCase()} T2 ONLINE (+10,000 ALY)!`;
+            const alertText = isYardUpgrade
+              ? `${getYardTierName(nextTier, bFaction)} complete — Pop Cap ${yardTierDef?.popCap}`
+              : b.type === 'silo'
+                ? `${getDefName(BUILDINGS.silo, bFaction)} Tier 2 complete — +10,000 VTX cap`
+                : `${getDefName(BUILDINGS.alloysilo, bFaction)} Tier 2 complete — +10,000 Alloy cap`;
             this.popups.push({
-              text: `${tierTitle.toUpperCase()} ONLINE (${tierDef?.popCap || 32} POP)!`,
+              text: popupText,
               x: b.x,
               y: b.y + 3.6,
               z: b.z,
@@ -1744,7 +1766,7 @@ export const buildingsAndPowersMethods = {
               life: 2.0,
               maxLife: 2.0,
             });
-            this.pushAlert('ready', `${tierTitle} complete — Pop Cap ${tierDef?.popCap}`, b.x, b.z, b.team);
+            this.pushAlert('ready', alertText, b.x, b.z, b.team);
             this._emitAudioEvent({
               kind: 'announce',
               cue: 'construction_complete',

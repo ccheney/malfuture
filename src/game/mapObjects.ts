@@ -11,12 +11,21 @@ import { TILE_SIZE, MAP_SIZE, clamp, projectToScreen, type Mat4Like } from '../e
 import { getTeamColor } from '../assets/palette.js';
 import {
   BUILDINGS,
+  CRYSTAL_CONFIG,
   SALVAGE_RELAY_RATE,
   SALVAGE_RELAY_VTX_RATE,
   SALVAGE_INFLUENCE_RADIUS,
+  STARFIRE_CONFIG,
   UNITS,
   getDefName,
 } from './config.js';
+import {
+  CRYSTAL_NONE,
+  CRYSTAL_STARFIRE,
+  CRYSTAL_VOLTAIC,
+  getCrystalMaxAmount,
+  getCrystalUnitValue,
+} from './crystalSim.js';
 import { STARTER_SCRAP_ALLOY } from './mapGen.js';
 import { isNewSceneRuleItem } from './expansionConfig.js';
 import {
@@ -716,21 +725,43 @@ function isExploredOrVisible(
   return false;
 }
 
-function isWorldVisible(sim: SimulationLike | null | undefined, localTeam: number, wx: number, wz: number): boolean {
-  if (localTeam < 0 || !sim || !sim.fog) return true;
+type TeamFogView = NonNullable<SimulationLike['fog']> & {
+  grid?: ArrayLike<number>;
+  isVisible?: (tx: number, tz: number) => boolean;
+  isWorldVisible?: (wx: number, wz: number) => boolean;
+};
+
+function resolveTeamFog(sim: SimulationLike | null | undefined, localTeam: number): TeamFogView | null {
+  if (localTeam < 0 || !sim || !sim.fog) return null;
   const fog = typeof sim.getTeamFog === 'function' ? sim.getTeamFog(localTeam) : sim.fog;
-  if (!fog) return true;
-  const fogLike = fog as {
-    grid?: ArrayLike<number>;
-    isVisible?: (tx: number, tz: number) => boolean;
-    isWorldVisible?: (wx: number, wz: number) => boolean;
-  };
+  return (fog as TeamFogView | null) ?? null;
+}
+
+function isWorldVisible(sim: SimulationLike | null | undefined, localTeam: number, wx: number, wz: number): boolean {
+  const fogLike = resolveTeamFog(sim, localTeam);
+  if (!fogLike) return true;
   if (typeof fogLike.isWorldVisible === 'function') return fogLike.isWorldVisible(wx, wz);
   const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
   const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
   if (typeof fogLike.isVisible === 'function') return fogLike.isVisible(tx, tz);
   if (fogLike.grid) return (fogLike.grid[tz * MAP_SIZE + tx] ?? 0) >= 2;
   return true;
+}
+
+function isTileExploredStrict(
+  sim: SimulationLike | null | undefined,
+  localTeam: number,
+  tx: number,
+  tz: number
+): boolean {
+  const fogLike = resolveTeamFog(sim, localTeam);
+  if (!fogLike) return true;
+  if (typeof fogLike.isExplored === 'function') return fogLike.isExplored(tx, tz);
+  if (fogLike.grid) return (fogLike.grid[tz * MAP_SIZE + tx] ?? 0) >= 1;
+  if (typeof fogLike.isWorldExplored === 'function') {
+    return fogLike.isWorldExplored((tx + 0.5) * TILE_SIZE, (tz + 0.5) * TILE_SIZE);
+  }
+  return false;
 }
 
 function getTeamLabel(
@@ -1261,6 +1292,100 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
   return items;
 }
 
+interface CrystalSimView {
+  amount?: ArrayLike<number>;
+  variant?: ArrayLike<number>;
+  getTileCrystalWorldPos?: (tx: number, tz: number) => { x: number; y: number; z: number };
+}
+
+function getCrystalSimView(sim: SimulationLike | null | undefined): CrystalSimView | null {
+  const cs = (sim as { crystalSim?: CrystalSimView | null } | null | undefined)?.crystalSim;
+  return cs && cs.amount && cs.variant ? cs : null;
+}
+
+function getCrystalTileWorldPos(sim: SimulationLike, tx: number, tz: number): { x: number; y: number; z: number } {
+  const cs = getCrystalSimView(sim);
+  if (cs && typeof cs.getTileCrystalWorldPos === 'function') {
+    return cs.getTileCrystalWorldPos(tx, tz);
+  }
+  const wx = (tx + 0.5) * TILE_SIZE;
+  const wz = (tz + 0.5) * TILE_SIZE;
+  return { x: wx, y: groundY(sim, wx, wz), z: wz };
+}
+
+function pickCrystalNearScreen(
+  sim: SimulationLike | null | undefined,
+  localTeam: number,
+  sx: number,
+  sy: number,
+  viewProj: Mat4Like | null | undefined,
+  w: number,
+  h: number,
+  worldPos: WorldPickPos | null
+): { stub: MapObjectStub; score: number } | null {
+  const cs = getCrystalSimView(sim);
+  if (!sim || !cs || !cs.amount || !cs.variant) return null;
+  if (!worldPos || !Number.isFinite(worldPos.wx) || !Number.isFinite(worldPos.wz)) return null;
+
+  const baseTx = clamp(Math.floor(worldPos.wx / TILE_SIZE), 0, MAP_SIZE - 1);
+  const baseTz = clamp(Math.floor(worldPos.wz / TILE_SIZE), 0, MAP_SIZE - 1);
+  const priority = 2;
+  const worldRadius = 1.65;
+  const hitRadiusPx = 22;
+
+  let best: MapObjectStub | null = null;
+  let bestScore = Infinity;
+
+  for (let dz = -1; dz <= 1; dz++) {
+    const tz = baseTz + dz;
+    if (tz < 0 || tz >= MAP_SIZE) continue;
+    for (let dx = -1; dx <= 1; dx++) {
+      const tx = baseTx + dx;
+      if (tx < 0 || tx >= MAP_SIZE) continue;
+      const idx = tz * MAP_SIZE + tx;
+      if ((cs.amount[idx] ?? 0) <= 0 || (cs.variant[idx] ?? CRYSTAL_NONE) === CRYSTAL_NONE) continue;
+      if (!isTileExploredStrict(sim, localTeam, tx, tz)) continue;
+
+      const pos = getCrystalTileWorldPos(sim, tx, tz);
+      let hit = false;
+      let score = Infinity;
+
+      const wd = Math.hypot(worldPos.wx - pos.x, worldPos.wz - pos.z);
+      if (wd <= worldRadius) {
+        hit = true;
+        score = wd * 4 - priority * 10;
+      }
+
+      if (viewProj && w > 0 && h > 0) {
+        const scr = projectToScreen(pos.x, pos.y + 0.65, pos.z, viewProj, w, h);
+        if (scr && scr.visible) {
+          const sd = Math.hypot(scr.x - sx, scr.y - sy);
+          if (sd <= hitRadiusPx) {
+            hit = true;
+            score = Math.min(score, sd - priority * 10);
+          }
+        }
+      }
+
+      if (hit && score < bestScore) {
+        bestScore = score;
+        best = {
+          kind: 'vitrix_crystal',
+          id: idx,
+          x: pos.x,
+          y: pos.y,
+          z: pos.z,
+          hitRadiusPx,
+          worldRadius,
+          priority,
+        };
+      }
+    }
+  }
+
+  return best ? { stub: best, score: bestScore } : null;
+}
+
 /**
  * Picks the best inspectable map object under screen coordinates (sx, sy) or worldPos.
  */
@@ -1275,7 +1400,6 @@ export function pickMapObjectAtScreen(
   worldPos: WorldPickPos | null = null
 ): MapObjectStub | null {
   const candidates = getInspectableMapObjects(sim, localTeam);
-  if (candidates.length === 0) return null;
 
   let best: MapObjectStub | null = null;
   let bestScore = Infinity;
@@ -1308,6 +1432,11 @@ export function pickMapObjectAtScreen(
       bestScore = score;
       best = c;
     }
+  }
+
+  const crystalPick = pickCrystalNearScreen(sim, localTeam, sx, sy, viewProj, w, h, worldPos);
+  if (crystalPick && crystalPick.score < bestScore) {
+    best = crystalPick.stub;
   }
 
   return best;
@@ -1913,6 +2042,69 @@ export function describeMapObject(
       y: groundY(sim, mem.x, mem.z, h.y ?? h.wy),
       z: mem.z,
       worldRadius: 5.5,
+    };
+  }
+
+  if (kind === 'vitrix_crystal') {
+    const cs = getCrystalSimView(sim);
+    const idx = typeof id === 'number' && Number.isInteger(id) ? id : -1;
+    if (!cs || !cs.amount || !cs.variant || idx < 0 || idx >= MAP_SIZE * MAP_SIZE) return null;
+    const tx = idx % MAP_SIZE;
+    const tz = (idx - tx) / MAP_SIZE;
+    if (!isObserver && localTeam >= 0 && !isTileExploredStrict(sim, localTeam, tx, tz)) return null;
+    const amt = Math.round(cs.amount[idx] ?? 0);
+    const variant = cs.variant[idx] ?? CRYSTAL_NONE;
+    if (amt <= 0 || variant === CRYSTAL_NONE) return null;
+
+    const pos = getCrystalTileWorldPos(sim, tx, tz);
+    const visible = isObserver || localTeam < 0 || isWorldVisible(sim, localTeam, pos.x, pos.z);
+    const maxAmt = getCrystalMaxAmount(variant);
+    const unitValue = getCrystalUnitValue(variant);
+    const totalVtx = Math.round(amt * unitValue);
+
+    const isStarfire = variant === CRYSTAL_STARFIRE;
+    const isVoltaic = variant === CRYSTAL_VOLTAIC;
+    const title = isStarfire ? 'STARFIRE VITRIX' : isVoltaic ? 'VOLTAIC VITRIX' : 'VIRIDIAN VITRIX';
+    const accentColor = isStarfire ? '#ffe066' : isVoltaic ? '#3ef7ff' : '#58ff7a';
+    const emblemKey = isStarfire ? 'vitrix_starfire' : isVoltaic ? 'vitrix_voltaic' : 'vitrix_viridian';
+    const radDps = isStarfire
+      ? STARFIRE_CONFIG.radDps
+      : isVoltaic
+        ? CRYSTAL_CONFIG.voltaicRadDps
+        : CRYSTAL_CONFIG.viridianRadDps;
+    const ringBadge = isStarfire
+      ? 'STARFIRE DEPOSIT · ULTRA-YIELD'
+      : isVoltaic
+        ? 'VOLTAIC DEPOSIT · VOLATILE'
+        : 'VIRIDIAN DEPOSIT · HARVESTER TARGET';
+    const variantTag = isStarfire ? 'ULTRA-YIELD' : isVoltaic ? 'CHAIN DETONATES' : 'STANDARD ORE';
+
+    const hoverLabel = visible
+      ? `${title} · ${amt}/${maxAmt} (${totalVtx.toLocaleString()} VTX)`
+      : `${title} · ${unitValue} VTX/UNIT · SHROUDED`;
+
+    return {
+      kind,
+      id: idx,
+      title,
+      hoverLabel,
+      subtitle: visible
+        ? `${amt} / ${maxAmt} UNITS · ${totalVtx.toLocaleString()} VTX LEFT`
+        : 'EXPLORED DEPOSIT · OUT OF SIGHT',
+      ringBadge,
+      accentColor,
+      emblemKey,
+      barLabel: 'VITRIX',
+      barRatio: visible ? clamp(amt / maxAmt, 0, 1) : null,
+      barText: visible ? `${amt} / ${maxAmt} (${totalVtx.toLocaleString()} VTX)` : 'OUT OF SIGHT',
+      barClass: 'cargo-fill',
+      badges: [`${unitValue} VTX/UNIT`, `${radDps} RAD DPS`, variantTag],
+      howToUse: `Right-click with a ${kitName(UNITS.harvester)} to assign it to this Vitrix field until depleted.`,
+      benefit: `Yields ${unitValue} Vitrix per unit (up to ${(maxAmt * unitValue).toLocaleString()} VTX per full tile) at your ${kitName(BUILDINGS.refinery)}.`,
+      x: pos.x,
+      y: pos.y,
+      z: pos.z,
+      worldRadius: 1.65,
     };
   }
 

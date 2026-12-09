@@ -408,25 +408,32 @@
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  /* One line for every chip the inspector shows today; a longer label wraps inside its chip
-     rather than running past the card edge. */
+  justify-content: center;
+  gap: 0;
+  min-width: 24px;
   min-height: 20px;
   max-width: 100%;
-  padding: 2px 7px;
+  padding: 4px;
   margin: 0;
   font-family: var(--font-mono);
   font-size: 10px;
-  line-height: 1.3;
+  line-height: 1;
   letter-spacing: 0.02em;
-  text-align: left;
+  text-align: center;
   background: rgba(6, 10, 16, 0.82);
   border: 1px solid rgba(132, 190, 228, 0.3);
   color: var(--chalk);
   white-space: normal;
   overflow-wrap: anywhere;
-  cursor: default;
+  cursor: help;
   user-select: none;
+}
+
+.insp-buff-chip svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+  flex: none;
 }
 
 .insp-buff-chip::before {

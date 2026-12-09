@@ -135,7 +135,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       silo: {
         name: 'Pressurized Vat-Silo',
         short: 'VAT SILO',
-        desc: 'Adds +1500 VTX credit capacity. Volatile bio-mineral blast on destruction.',
+        desc: 'Adds +5000 VTX credit capacity (upgradable to +10000 at Tier 2). Volatile bio-mineral blast on destruction.',
       },
       extractor: {
         name: 'Blast-Furnace Smelter',
@@ -145,7 +145,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       alloysilo: {
         name: 'Ingot Gantry-Bunker',
         short: 'INGOT BAY',
-        desc: 'Reinforced salvage ingot vault. Adds +1500 Alloy storage capacity.',
+        desc: 'Reinforced salvage ingot vault. Adds +5000 Alloy storage capacity (upgradable to +10000 at Tier 2).',
       },
       droidbay: {
         name: 'UGV Assembly Bunker',
@@ -529,7 +529,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       silo: {
         name: 'Faceted Prism-Vault',
         short: 'PRISM VLT',
-        desc: 'Adds +1500 VTX capacity. Unstable optical blast upon breach.',
+        desc: 'Adds +5000 VTX capacity (upgradable to +10000 at Tier 2). Unstable optical blast upon breach.',
       },
       extractor: {
         name: 'Molecular Reclaimer',
@@ -539,7 +539,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       alloysilo: {
         name: 'Cryo-Alloy Pods',
         short: 'ALLOY PODS',
-        desc: 'Chilled obsidian alloy storage pods (+1500 Alloy capacity).',
+        desc: 'Chilled obsidian alloy storage pods (+5000 Alloy capacity, upgradable to +10000 at Tier 2).',
       },
       droidbay: {
         name: 'Delta-Frame Pavilion',
@@ -923,7 +923,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       silo: {
         name: 'Nutrient Cyst-Cluster',
         short: 'CYST POD',
-        desc: 'Stores +1500 VTX reserves. Ruptures in a toxic Vitrix burst if slain.',
+        desc: 'Stores +5000 VTX reserves (upgradable to +10000 at Tier 2). Ruptures in a toxic Vitrix burst if slain.',
       },
       extractor: {
         name: 'Slag-Siphon Maw',
@@ -933,7 +933,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       alloysilo: {
         name: 'Calcification Cistern',
         short: 'CISTERN',
-        desc: 'Dense chitinous mineral vat adding +1500 Alloy storage capacity.',
+        desc: 'Dense chitinous mineral vat adding +5000 Alloy storage capacity (upgradable to +10000 at Tier 2).',
       },
       droidbay: {
         name: 'Larval Incubator',
@@ -1317,7 +1317,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       silo: {
         name: 'Cryo-Crystal Vault',
         short: 'CRYO VAULT',
-        desc: 'Climate-locked Vitrix reserve cylinder (+1500 VTX cap). Volatile if breached.',
+        desc: 'Climate-locked Vitrix reserve cylinder (+5000 VTX cap, upgradable to +10000 at Tier 2). Volatile if breached.',
       },
       extractor: {
         name: 'Matter Reclaimer',
@@ -1327,7 +1327,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       alloysilo: {
         name: 'Bullion Depository',
         short: 'BULLION',
-        desc: 'Gilded corporate bullion vault adding +1500 Alloy capacity.',
+        desc: 'Gilded corporate bullion vault adding +5000 Alloy capacity (upgradable to +10000 at Tier 2).',
       },
       droidbay: {
         name: 'Security Chassis Bay',
@@ -1711,7 +1711,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       silo: {
         name: 'Bolted Hopper Tank',
         short: 'HOPPER',
-        desc: 'Adds +1500 VTX capacity. Unstable fuel-crystal blast if blown apart.',
+        desc: 'Adds +5000 VTX capacity (upgradable to +10000 at Tier 2). Unstable fuel-crystal blast if blown apart.',
       },
       extractor: {
         name: 'Scrapyard Smelt-Kiln',
@@ -1721,7 +1721,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       alloysilo: {
         name: 'Scrap Ingot Cage',
         short: 'INGOT CAGE',
-        desc: 'Heavy welded salvage cage adding +1500 Alloy capacity.',
+        desc: 'Heavy welded salvage cage adding +5000 Alloy capacity (upgradable to +10000 at Tier 2).',
       },
       droidbay: {
         name: 'Junk-Forge Barracks',

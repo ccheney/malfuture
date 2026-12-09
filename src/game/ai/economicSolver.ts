@@ -1397,6 +1397,7 @@ export class AIEconomicSolver {
       desired = 'silo';
       reason = 'prevent_vtx_cap';
     } else if (
+      hasFactory &&
       rates.alloyStoragePct >= 0.8 &&
       alloySiloCount < maxSilos &&
       this.sim?.hasPrereqs?.(this.team, BUILDINGS.alloysilo.prereq)

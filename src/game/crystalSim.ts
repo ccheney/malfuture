@@ -81,6 +81,18 @@ export function getCrystalUnitValue(variant: number): number {
   return 0;
 }
 
+export function getCrystalMaxAmount(variant: number): number {
+  if (variant === CRYSTAL_VIRIDIAN) return CRYSTAL_CONFIG.viridianMaxAmount;
+  return CRYSTAL_CONFIG.maxAmount;
+}
+
+export function normalizeNomadicCrystalAmount(amount: number, variant: number): number {
+  if (variant === CRYSTAL_VIRIDIAN) {
+    return (amount * CRYSTAL_CONFIG.maxAmount) / CRYSTAL_CONFIG.viridianMaxAmount;
+  }
+  return amount;
+}
+
 export const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
 export const CRYSTAL_INSTANCE_STRIDE = 8; // wx, wy, wz, scale, yaw, phase, variant, objectId
 
@@ -148,7 +160,7 @@ export class CrystalSim {
   map: CrystalMapLike;
   rng: unknown;
   roots: Float32Array;
-  amount: Uint8Array;
+  amount: Uint16Array;
   variant: Uint8Array;
   amountFrac: Float32Array;
   growthScale: Float32Array;
@@ -189,7 +201,7 @@ export class CrystalSim {
     const N = MAP_SIZE * MAP_SIZE;
 
     this.roots = new Float32Array(N);
-    this.amount = new Uint8Array(N);
+    this.amount = new Uint16Array(N);
     this.variant = new Uint8Array(N);
     this.amountFrac = new Float32Array(N);
     this.growthScale = new Float32Array(N);
@@ -235,9 +247,10 @@ export class CrystalSim {
     for (const c of map.initialCrystals) {
       if (!map.inBounds(c.tx, c.tz)) continue;
       const idx = c.tz * MAP_SIZE + c.tx;
-      this.amount[idx] = clamp(Math.round(c.amount), 1, CRYSTAL_CONFIG.maxAmount);
-      this.variant[idx] = c.variant || CRYSTAL_VIRIDIAN;
-      this.rootVariant[idx] = this.variant[idx];
+      const v = c.variant || CRYSTAL_VIRIDIAN;
+      this.amount[idx] = clamp(Math.round(c.amount), 1, getCrystalMaxAmount(v));
+      this.variant[idx] = v;
+      this.rootVariant[idx] = v;
       this.roots[idx] = 0.85;
       this.growthScale[idx] = 1.0;
     }
@@ -604,15 +617,16 @@ export class CrystalSim {
           const wy = cwy[idx];
           const wz = cwz[idx];
 
-          // 4 visual growth stages mapped cleanly from amount 1..100
+          // 4 visual growth stages mapped cleanly from 0..maxAmount for this variant
+          const pct = clamp(amt / getCrystalMaxAmount(v), 0, 1);
           const stageScale =
-            amt < 25
-              ? 0.62 + (amt / 25) * 0.18
-              : amt < 50
-                ? 0.8 + ((amt - 25) / 25) * 0.16
-                : amt < 75
-                  ? 0.96 + ((amt - 50) / 25) * 0.16
-                  : 1.12 + ((amt - 75) / 25) * 0.18;
+            pct < 0.25
+              ? 0.62 + (pct / 0.25) * 0.18
+              : pct < 0.5
+                ? 0.8 + ((pct - 0.25) / 0.25) * 0.16
+                : pct < 0.75
+                  ? 0.96 + ((pct - 0.5) / 0.25) * 0.16
+                  : 1.12 + ((pct - 0.75) / 0.25) * 0.18;
 
           const ease = growthScale[idx] > 0 ? growthScale[idx] : 1.0;
           const scale = stageScale * ease;
@@ -689,7 +703,8 @@ export class CrystalSim {
       if (!Array.isArray(row)) continue;
       const idx = row[0];
       if (typeof idx !== 'number' || idx < 0 || idx >= N) continue;
-      const amt = clamp(Math.round(Number(row[1]) || 0), 0, CRYSTAL_CONFIG.maxAmount);
+      const rowVariant = Number(row[2]) || CRYSTAL_VIRIDIAN;
+      const amt = clamp(Math.round(Number(row[1]) || 0), 0, getCrystalMaxAmount(rowVariant));
       cb(idx, amt, row as number[]);
     }
   }
@@ -1203,6 +1218,8 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
         }
 
         const v = variant[idx];
+        // Viridian (green) crystals are strictly finite: zero maturation, root spread, or sprouting.
+        if (v === CRYSTAL_VIRIDIAN) continue;
         const ionVoltaicMult =
           v === CRYSTAL_VOLTAIC
             ? Math.max(
@@ -1276,8 +1293,9 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
               }
             }
             if (sproutAmt > 0) {
+              const sproutVar = rootVariant[nIdx] && rootVariant[nIdx] !== CRYSTAL_VIRIDIAN ? rootVariant[nIdx] : v;
               amount[nIdx] = sproutAmt;
-              variant[nIdx] = rootVariant[nIdx] || v;
+              variant[nIdx] = sproutVar;
               growthScale[nIdx] = 0.38;
               rowCounts[nz]++;
               sproutedThisTick.add(nIdx);
@@ -1297,8 +1315,8 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
       const node = map.seepNodes[ni];
       if (node.reserve === undefined) node.reserve = node.starter ? 0 : 850;
       if (node.maxReserve === undefined) node.maxReserve = node.reserve;
-      if (node.reserve <= 0) {
-        cs.seepReserves[ni] = 0;
+      if (node.reserve <= 0 || node.variant === CRYSTAL_VIRIDIAN) {
+        if (node.reserve <= 0) cs.seepReserves[ni] = 0;
         continue;
       }
 

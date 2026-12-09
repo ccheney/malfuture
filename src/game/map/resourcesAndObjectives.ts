@@ -3,6 +3,7 @@
  */
 
 import { MAP_SIZE, clamp, smoothstep, type SeededRNG } from '../../engine/math.js';
+import { CRYSTAL_CONFIG } from '../config.js';
 import {
   BIOME,
   isFlat3x3Tile,
@@ -554,8 +555,15 @@ export function seedCluster(
       const c = chosen[i];
       usedSet.add(c.idx);
       const tileVar = i < starfireCore ? 3 : variant;
+      const tileMax = tileVar === 1 ? CRYSTAL_CONFIG.viridianMaxAmount : CRYSTAL_CONFIG.maxAmount;
       const falloff = 1 - Math.min(1, c.d / (searchRadius + 0.5));
-      const amt = Math.round(clamp(baseAmount * (0.82 + 0.24 * falloff + rng.range(-0.08, 0.12)), 48, 96));
+      const amt = Math.round(
+        clamp(
+          baseAmount * (0.82 + 0.24 * falloff + rng.range(-0.08, 0.12)),
+          Math.round(tileMax * 0.48),
+          Math.round(tileMax * 0.96)
+        )
+      );
       crystals.push({ tx: c.tx, tz: c.tz, amount: amt, variant: tileVar });
     }
     return chosen.length;
@@ -567,8 +575,13 @@ export function seedCluster(
     if (rng.next() < prob * 0.85) {
       usedSet.add(idx);
       const tileVar = count < starfireCore && d <= 1.25 ? 3 : variant;
+      const tileMax = tileVar === 1 ? CRYSTAL_CONFIG.viridianMaxAmount : CRYSTAL_CONFIG.maxAmount;
       const amt = Math.round(
-        clamp(baseAmount * (0.45 + 0.55 * (1 - d / (radius + 0.5)) + rng.range(-0.15, 0.2)), 18, 95)
+        clamp(
+          baseAmount * (0.45 + 0.55 * (1 - d / (radius + 0.5)) + rng.range(-0.15, 0.2)),
+          Math.round(tileMax * 0.18),
+          Math.round(tileMax * 0.95)
+        )
       );
       crystals.push({ tx, tz, amount: amt, variant: tileVar });
       count++;

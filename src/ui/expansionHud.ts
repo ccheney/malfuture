@@ -16,6 +16,7 @@ import { collectSelectedAliveEntities, isFriendlyTeamRelation } from '../net/mod
 import { CachedDomController, formatCeilClockMmSs } from './domUtils.js';
 import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 import {
+  attachFallbackTooltip,
   closePopover,
   installSafariHintGuard,
   isPopoverOpen,
@@ -26,6 +27,7 @@ import {
   togglePopover,
   wirePopoverAria,
 } from './popoverHelpers.js';
+import { getBonusIconSvg } from './bonusIcons.js';
 
 export type CacheMutatorMode = 'off' | 'standard' | 'chaos';
 export type DisasterMutatorMode = 'off' | 'rare' | 'standard' | 'chaos';
@@ -373,9 +375,11 @@ export class ExpansionHud extends CachedDomController {
   vaultEl: HTMLElement | null;
   vaultToggleBtn: HTMLButtonElement | null;
   vaultCountEl: HTMLElement | null;
+  vaultSlotsContainer: HTMLElement | null;
   vaultSlots: HTMLElement[];
   tierBadges: HTMLElement[];
   vaultActiveSummaryEl: HTMLElement | null;
+  _vaultSummaryTooltipCleanups: Array<() => void>;
   vaultPopoverEl: HTMLElement | null;
   private _vaultPopoverOpen: boolean;
   private _lastVaultPopoverData: VaultPopoverData | null;
@@ -421,9 +425,11 @@ export class ExpansionHud extends CachedDomController {
     this.vaultEl = null;
     this.vaultToggleBtn = null;
     this.vaultCountEl = null;
+    this.vaultSlotsContainer = null;
     this.vaultSlots = [];
     this.tierBadges = [];
     this.vaultActiveSummaryEl = null;
+    this._vaultSummaryTooltipCleanups = [];
     this.vaultPopoverEl = null;
     this._vaultPopoverOpen = false;
     this._lastVaultPopoverData = null;
@@ -575,6 +581,7 @@ export class ExpansionHud extends CachedDomController {
 
       this.vaultToggleBtn = this.vaultEl.querySelector('#relic-vault-toggle-btn');
       this.vaultCountEl = this.vaultEl.querySelector('#relic-vault-count');
+      this.vaultSlotsContainer = this.vaultEl.querySelector('.relic-slots');
       this.vaultSlots = Array.from(this.vaultEl.querySelectorAll('.relic-slot'));
       this.tierBadges = Array.from(this.vaultEl.querySelectorAll('.relic-tier-badge'));
       this.vaultActiveSummaryEl = this.vaultEl.querySelector('#relic-vault-active-summary');
@@ -1314,14 +1321,19 @@ export class ExpansionHud extends CachedDomController {
     const bonuses =
       typeof relicSys?.getTeamBonuses === 'function' ? relicSys.getTeamBonuses(playerTeam) : summary?.bonuses || null;
 
+    const rawTotal =
+      Array.isArray(relicsList) && relicsList.length > 0
+        ? relicsList.length
+        : Number(summary?.totalCores ?? summary?.total ?? 0);
+    const slotCount = Math.max(5, rawTotal);
+
     let friendlySocketed = 0;
     let friendlyCarried = 0;
-    const slotClasses = ['is-inactive', 'is-inactive', 'is-inactive', 'is-inactive', 'is-inactive'];
-    const slotTitles = ['Inactive Slot', 'Inactive Slot', 'Inactive Slot', 'Inactive Slot', 'Inactive Slot'];
+    const slotClasses: string[] = Array.from({ length: slotCount }, () => 'is-inactive');
+    const slotTitles: string[] = Array.from({ length: slotCount }, () => 'Inactive Slot');
 
     if (Array.isArray(relicsList) && relicsList.length > 0) {
-      const count = Math.min(5, relicsList.length);
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < relicsList.length; i++) {
         const r = relicsList[i];
         if (!r) continue;
         if (r.socketTeam != null && r.socketTeam >= 0) {
@@ -1356,9 +1368,17 @@ export class ExpansionHud extends CachedDomController {
         }
       }
     } else if (summary) {
-      const total = clamp(Number(summary.totalCores ?? summary.total ?? 0), 0, 5);
-      friendlySocketed = clamp(Number(summary.socketed ?? summary.teamSocketed ?? 0), 0, 5);
-      friendlyCarried = clamp(Number(summary.carried ?? summary.teamCarried ?? 0), 0, 5 - friendlySocketed);
+      const total = Math.max(0, Number(summary.totalCores ?? summary.total ?? 0));
+      friendlySocketed = clamp(
+        Number(summary.socketed ?? summary.teamSocketed ?? summary.teamCoreCount ?? 0),
+        0,
+        total
+      );
+      friendlyCarried = clamp(
+        Number(summary.carried ?? summary.teamCarried ?? 0),
+        0,
+        Math.max(0, total - friendlySocketed)
+      );
       for (let i = 0; i < total; i++) {
         if (i < friendlySocketed) {
           slotClasses[i] = 'is-friendly-socket';
@@ -1373,8 +1393,11 @@ export class ExpansionHud extends CachedDomController {
       }
     }
 
-    const totalCores = Math.min(5, relicsList.length || summary?.totalCores || 0);
-    const effectiveOwned = summary?.teamSocketed ?? friendlySocketed;
+    const totalCores = Math.max(0, rawTotal);
+    const effectiveOwned =
+      Array.isArray(relicsList) && relicsList.length > 0
+        ? friendlySocketed
+        : (summary?.teamSocketed ?? summary?.teamCoreCount ?? friendlySocketed);
 
     // Faction Calldowns: Ironbloom Core-2 Drop-Bunker & Neutral Tech Sky-Drop Pad
     const localFaction = team.faction || team.factionId || 'ironbloom';
@@ -1415,12 +1438,29 @@ export class ExpansionHud extends CachedDomController {
 
     this._setText('vaultCount', this.vaultCountEl, `${effectiveOwned}/${Math.max(totalCores, 0)}`);
 
+    if (this.vaultSlotsContainer && this.vaultSlots.length !== slotCount) {
+      while (this.vaultSlots.length < slotCount) {
+        const idx = this.vaultSlots.length;
+        const el = document.createElement('span');
+        el.className = 'relic-slot';
+        el.dataset.slot = String(idx);
+        el.title = 'Empty Core Slot';
+        this.vaultSlotsContainer.appendChild(el);
+        this.vaultSlots.push(el);
+      }
+      while (this.vaultSlots.length > slotCount) {
+        const removed = this.vaultSlots.pop();
+        removed?.remove();
+      }
+    }
+
     for (let i = 0; i < this.vaultSlots.length; i++) {
       const slotEl = this.vaultSlots[i];
-      this._setClass(`vSlotCls_${i}`, slotEl, `relic-slot ${slotClasses[i]}`);
-      if (this._domCache[`vSlotTip_${i}`] !== slotTitles[i]) {
-        this._domCache[`vSlotTip_${i}`] = slotTitles[i];
-        slotEl.title = slotTitles[i];
+      this._setClass(`vSlotCls_${i}`, slotEl, `relic-slot ${slotClasses[i] || 'is-inactive'}`);
+      const tip = slotTitles[i] || 'Inactive Slot';
+      if (this._domCache[`vSlotTip_${i}`] !== tip) {
+        this._domCache[`vSlotTip_${i}`] = tip;
+        slotEl.title = tip;
       }
     }
 
@@ -1452,7 +1492,7 @@ export class ExpansionHud extends CachedDomController {
       }
     }
 
-    // Live active bonus chips line inside #relic-vault-strip when coreCount >= 1
+    // Live active bonus icon chips inside #relic-vault-strip when coreCount >= 1 (full text on hover)
     const activeEffects = this._resolveVaultActiveEffects(bonuses, localFaction, effectiveOwned);
     if (this.vaultActiveSummaryEl) {
       const showSummary = effectiveOwned >= 1 && activeEffects.length > 0;
@@ -1461,11 +1501,41 @@ export class ExpansionHud extends CachedDomController {
         const effKey = activeEffects.join('|');
         if (this._domCache.vaultSummaryKey !== effKey) {
           this._domCache.vaultSummaryKey = effKey;
+          for (const cleanup of this._vaultSummaryTooltipCleanups) cleanup();
+          this._vaultSummaryTooltipCleanups = [];
           this.vaultActiveSummaryEl.replaceChildren();
+          const tooltipPopover =
+            typeof document !== 'undefined' ? document.getElementById('hud-tooltip-popover') : null;
           for (let i = 0; i < activeEffects.length; i++) {
-            const chip = document.createElement('span');
+            const label = activeEffects[i];
+            const chip = document.createElement('button');
+            chip.type = 'button';
             chip.className = 'relic-active-chip';
-            chip.textContent = activeEffects[i];
+            chip.dataset.label = label;
+            chip.dataset.tooltip = label;
+            chip.setAttribute('aria-label', label);
+            chip.innerHTML = getBonusIconSvg(label, undefined, 'buff');
+            if (tooltipPopover) {
+              const cleanup = attachFallbackTooltip(
+                chip,
+                tooltipPopover,
+                (_trigger, popover) => {
+                  popover.dataset.tone = 'warn';
+                  popover.replaceChildren();
+                  const hdr = document.createElement('div');
+                  hdr.className = 'hud-tip-title';
+                  hdr.textContent = label;
+                  const body = document.createElement('div');
+                  body.className = 'hud-tip-body';
+                  body.textContent = 'Core Vault active bonus';
+                  popover.append(hdr, body);
+                },
+                { placement: 'top', gap: 8 }
+              );
+              this._vaultSummaryTooltipCleanups.push(cleanup);
+            } else {
+              chip.title = label;
+            }
             this.vaultActiveSummaryEl.appendChild(chip);
           }
         }

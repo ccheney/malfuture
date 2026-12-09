@@ -30,7 +30,7 @@ import {
   type NetSyncTracker,
 } from './modeHelpers.js';
 import { BUILDINGS, NOMADIC_PROTOCOL_CONFIG, UNITS, getNomadicReserveScale, normalizeNomadicConfig } from './config.js';
-import { CrystalSim, CRYSTAL_STARFIRE, type CrystalSimLike } from './crystalSim.js';
+import { CrystalSim, CRYSTAL_STARFIRE, normalizeNomadicCrystalAmount, type CrystalSimLike } from './crystalSim.js';
 import type { CacheVaultSystem } from './cacheVaultSystem.js';
 import type { DisasterSystem } from './disasterSystem.js';
 import { BIOME, CONTESTED_SCRAP_ALLOY, STARTER_SCRAP_ALLOY, getSpawnZoneBounds } from './mapGen.js';
@@ -231,7 +231,8 @@ export class NomadicSystem {
       for (let idx = 0; idx < cs.amount.length; idx++) {
         const amt = cs.amount[idx];
         if (amt > 0) {
-          const scaled = Math.max(1, Math.round(amt * scale));
+          const baseAmt = normalizeNomadicCrystalAmount(amt, cs.variant[idx]);
+          const scaled = Math.max(1, Math.round(baseAmt * scale));
           if (scaled !== amt) {
             cs.amount[idx] = scaled;
             changed = true;

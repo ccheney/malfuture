@@ -21,13 +21,8 @@ import {
   restoreModeRngState,
   round2,
 } from './modeHelpers.js';
-import {
-  BUILDINGS,
-  CRYSTAL_CONFIG,
-  GARRISON_TYPES,
-  MONOLITH_SIEGE_CONFIG,
-  normalizeMonolithSiegeConfig,
-} from './config.js';
+import { BUILDINGS, GARRISON_TYPES, MONOLITH_SIEGE_CONFIG, normalizeMonolithSiegeConfig } from './config.js';
+import { getCrystalMaxAmount } from './crystalSim.js';
 import { STARTER_SCRAP_ALLOY } from './mapGen.js';
 import type { SimBuildingState, Simulation } from './simulation.js';
 import type {
@@ -332,7 +327,11 @@ export class MonolithSiegeSystem {
             crystalsChanged = true;
           }
         } else if (isNearAny(tx, tz, atkSpawns, dual.attackerDepositRadiusTiles)) {
-          const boosted = clamp(Math.round(amt * resCfg.outerCrystalBoostMult), amt, CRYSTAL_CONFIG.maxAmount);
+          const boosted = clamp(
+            Math.round(amt * resCfg.outerCrystalBoostMult),
+            amt,
+            getCrystalMaxAmount(cs.variant[idx])
+          );
           if (boosted !== amt) {
             cs.amount[idx] = boosted;
             crystalsChanged = true;
