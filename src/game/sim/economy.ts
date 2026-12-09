@@ -24,7 +24,11 @@ import {
   SILO_TIER2_UPGRADE,
   YARD_TIERS,
   getDefName,
+  isAllowedForFaction,
+  resolveBuildingDef,
+  resolveUnitDef,
 } from '../config.js';
+import { computeFurnaceStacks, rebuildPhotonicLattice, type FactionMechanicsSimLike } from './factionMechanics.js';
 import type { FactionDef, SiegeRole } from '../types.js';
 import type {
   AlertPingOptions,
@@ -255,8 +259,9 @@ export const economyMethods = {
 
   canAffordBuilding(this: Simulation, team: number, type: string): boolean {
     const ts = this.teams[team];
-    const def = BUILDINGS[type];
-    if (!ts || !def || !def.buildable) return false;
+    if (!ts) return false;
+    const def = resolveBuildingDef(type, ts.faction);
+    if (!def || !def.buildable || !isAllowedForFaction(def, ts.faction)) return false;
     if (!this.hasPrereqs(team, def.prereq)) return false;
     if (ts.credits < this.getEffectiveCost(team, def.cost, 'building')) return false;
     if ((ts.alloy ?? 0) < this.getEffectiveCost(team, def.alloyCost || 0, 'building')) return false;
@@ -274,8 +279,8 @@ export const economyMethods = {
     if (idx < 0) return false;
     const b = this.buildings[idx];
     if (b.type === 'yard') return false;
-    const def = BUILDINGS[b.type];
     const ts = this.teams[team];
+    const def = resolveBuildingDef(b.type, ts?.faction);
     const refundCredits =
       b._paidCredits != null
         ? Math.round(b._paidCredits * 0.75)
@@ -314,12 +319,16 @@ export const economyMethods = {
       let consumed = 0;
       let storage = ts.baseStorage || BASE_STORAGE;
       let alloyStorage = ts.baseAlloyStorage || BASE_ALLOY_STORAGE;
+      let siphonPowerSum = 0;
 
       for (let i = 0; i < this.buildings.length; i++) {
         const b = this.buildings[i];
         if (b.team !== t || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
-        const def = BUILDINGS[b.type];
+        const def = resolveBuildingDef(b.type, ts.faction);
         if (!def) continue;
+        if (ts.faction === 'ironbloom') {
+          b.furnaceStacks = computeFurnaceStacks(this as unknown as FactionMechanicsSimLike, b);
+        }
         if (b.poweredOff) continue;
         if (b.type === 'silo') {
           storage += (b.yardTier || 1) >= 2 ? SILO_TIER2_UPGRADE.silo.storage : def.storage || 0;
@@ -341,8 +350,15 @@ export const economyMethods = {
         } else if (effectivePow < 0) {
           consumed += -effectivePow;
         }
+
+        // Rustborn Bootleg Power Siphon on relay_pylon contributes scavenged MW directly to grid output.
+        if (ts.faction === 'rustborn' && b.type === 'relay_pylon' && (b.siphonPower || 0) > 0) {
+          siphonPowerSum += b.siphonPower || 0;
+          produced += b.siphonPower || 0;
+        }
       }
 
+      ts._lastSiphonPower = siphonPowerSum;
       produced += this.worldMechanics?.getTeamPowerBonus?.(t) || 0;
       produced += this.strategy?.getTeamPowerBonus?.(t) || 0;
       ts.powerProduced = produced;
@@ -352,10 +368,14 @@ export const economyMethods = {
         ts.powerFactor = 1.0;
       } else {
         ts.lowPower = consumed > produced;
-        ts.powerFactor = ts.lowPower ? 0.5 : 1.0;
+        // Rustborn jerry-rigged generators cap Low-Power penalty at 0.8x instead of 0.5x.
+        ts.powerFactor = ts.lowPower ? (ts.faction === 'rustborn' ? 0.8 : 0.5) : 1.0;
       }
       ts.storageCap = storage;
       ts.alloyStorageCap = alloyStorage;
+      if (ts.faction === 'glassbone' || (this.photonicLinks && this.photonicLinks.some((l) => l.team === t))) {
+        rebuildPhotonicLattice(this as unknown as FactionMechanicsSimLike, t);
+      }
     }
 
     // Low Power announcement when localTeam flips false -> true (or persists every 32s)
@@ -391,16 +411,18 @@ export const economyMethods = {
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u || u.team !== team || u.hp <= 0) continue;
-      used += UNITS[u.type]?.popCost ?? 1;
+      if (u.isDecoy) continue;
+      used += u.popCost ?? resolveUnitDef(u.type, ts?.faction)?.popCost ?? UNITS[u.type]?.popCost ?? 1;
     }
     const garrisons = this.worldMechanics?.garrisons || [];
     for (let i = 0; i < garrisons.length; i++) {
       const g = garrisons[i];
       if (!g || g.owner !== team || !g.occupants) continue;
       for (let j = 0; j < g.occupants.length; j++) {
-        const occ = g.occupants[j] as { team?: number; type?: string } | null | undefined;
+        const occ = g.occupants[j] as { team?: number; type?: string; popCost?: number } | null | undefined;
         if (!occ || occ.team !== team) continue;
-        used += UNITS[occ.type || '']?.popCost ?? 1;
+        used +=
+          occ.popCost ?? resolveUnitDef(occ.type || '', ts?.faction)?.popCost ?? UNITS[occ.type || '']?.popCost ?? 1;
       }
     }
     let queued = 0;
@@ -410,7 +432,7 @@ export const economyMethods = {
         for (let i = 0; i < q.length; i++) {
           // A guest's pending (unconfirmed) entry is presentation only, not population.
           if ((q[i] as { _optCreatedAt?: number })._optCreatedAt !== undefined) continue;
-          queued += UNITS[q[i].type]?.popCost ?? 1;
+          queued += resolveUnitDef(q[i].type, ts.faction)?.popCost ?? UNITS[q[i].type]?.popCost ?? 1;
         }
       }
     }
@@ -434,8 +456,9 @@ export const economyMethods = {
     b.yardTier = clampedTier;
     const tierDef = YARD_TIERS[clampedTier] || YARD_TIERS[1];
     const faction = this.getFaction(b.team);
+    const yardDef = resolveBuildingDef('yard', this.teams[b.team]?.faction);
     const buildingHpMult = faction?.buildingHpMult ?? faction?.hpMult ?? 1.0;
-    const baseMaxHp = b._baseMaxHp || Math.round((BUILDINGS.yard?.hp || 1800) * buildingHpMult);
+    const baseMaxHp = b._baseMaxHp || Math.round((yardDef?.hp || BUILDINGS.yard?.hp || 1800) * buildingHpMult);
     b._baseMaxHp = baseMaxHp;
     const prevMax = b.maxHp || baseMaxHp;
     const newMax = Math.round(baseMaxHp * (1 + (tierDef.hpBonus || 0)));
@@ -718,6 +741,7 @@ export const economyMethods = {
     }
 
     // 2. Accumulate per-second Alloy & VTX income from Yard orbital tether, Alloy Smelters & Salvage Relays
+    let needPowerRecalc = false;
     for (let t = 0; t < this.teams.length; t++) {
       const ts = this.teams[t];
       if (!ts || ts.defeated) continue;
@@ -725,19 +749,43 @@ export const economyMethods = {
       let vtxBuildingRate = 0;
       let relayCount = 0;
       let hasYard = false;
-      let smelters = 0;
+      let normalSmelters = 0;
+      let overpressureSmelters = 0;
+      let siphonPowerSum = 0;
       for (let i = 0; i < this.buildings.length; i++) {
         const b = this.buildings[i];
         if (!b || b.hp <= 0 || b.team !== t || b.poweredOff || (b.buildProgress ?? 1.0) < 1.0) continue;
-        if (b.type === 'yard') hasYard = true;
-        else if (b.type === 'extractor') smelters++;
-        const bDef = BUILDINGS[b.type];
+        if (b.type === 'yard') {
+          hasYard = true;
+        } else if (b.type === 'extractor') {
+          if (ts.faction === 'ironbloom') {
+            const stacks =
+              b.furnaceStacks !== undefined
+                ? b.furnaceStacks
+                : computeFurnaceStacks(this as unknown as FactionMechanicsSimLike, b);
+            b.furnaceStacks = stacks;
+            if (stacks >= 1) {
+              overpressureSmelters++;
+            } else {
+              normalSmelters++;
+            }
+          } else {
+            normalSmelters++;
+          }
+        }
+        if (ts.faction === 'rustborn' && b.type === 'relay_pylon' && (b.siphonPower || 0) > 0) {
+          siphonPowerSum += b.siphonPower || 0;
+        }
+        const bDef = resolveBuildingDef(b.type, ts.faction);
         if (bDef?.alloyRate) {
           rate += bDef.alloyRate * (ts.lowPower ? 0.5 : 1.0);
         }
         if (bDef?.creditsPerSec) {
           vtxBuildingRate += bDef.creditsPerSec * (ts.lowPower ? 0.5 : 1.0);
         }
+      }
+      if (ts.faction === 'rustborn' && siphonPowerSum !== (ts._lastSiphonPower ?? 0)) {
+        needPowerRecalc = true;
       }
       if (hasYard && !this.nomadic?.suppressAlloyTrickle?.() && !this.tacticalGauntlet?.active) {
         rate += BASE_ALLOY_TRICKLE;
@@ -759,13 +807,31 @@ export const economyMethods = {
       const gained = ts.alloyIncome * dt;
       this.depositAlloy(t, gained);
 
-      // Smelters turn overflow VTX into Alloy, so a team sitting on full VTX storage can still rebuild.
-      if (smelters > 0) {
+      // Ironbloom Furnace Overpressure: smelters with furnaceStacks >= 1 continuously smelt 3 VTX -> 1 Alloy (0.6 Alloy/s)
+      // while Alloy is below 75% cap (or VTX is above 50% cap), preventing VTX starvation once Alloy is stocked.
+      if (overpressureSmelters > 0) {
+        const alloyCap = ts.alloyStorageCap || BASE_ALLOY_STORAGE;
+        const vtxCap = ts.storageCap || BASE_STORAGE;
+        const alloyRoom = alloyCap - (ts.alloy ?? 0);
+        const allowOverpressure = (ts.alloy ?? 0) < alloyCap * 0.75 || ts.credits >= vtxCap * 0.5;
+        if (allowOverpressure && ts.credits > 0 && alloyRoom > 0) {
+          const maxAlloy = overpressureSmelters * 0.6 * (ts.lowPower ? 0.5 : 1.0) * dt;
+          const smelted = Math.min(maxAlloy, ts.credits / 3, alloyRoom);
+          if (smelted > 0) {
+            ts.credits -= smelted * 3;
+            this.depositAlloy(t, smelted, { silent: true });
+            ts.alloyIncome += smelted / dt;
+          }
+        }
+      }
+
+      // Standard smelters turn overflow VTX into Alloy, so a team sitting on full VTX storage can still rebuild.
+      if (normalSmelters > 0) {
         const vtxCap = ts.storageCap || BASE_STORAGE;
         const spareVtx = ts.credits - vtxCap * SMELTER_VTX_RESERVE_FRAC;
         const alloyRoom = (ts.alloyStorageCap || BASE_ALLOY_STORAGE) - (ts.alloy ?? 0);
         if (spareVtx > 0 && alloyRoom > 0) {
-          const maxAlloy = smelters * SMELTER_ALLOY_PER_SEC * (ts.lowPower ? 0.5 : 1.0) * dt;
+          const maxAlloy = normalSmelters * SMELTER_ALLOY_PER_SEC * (ts.lowPower ? 0.5 : 1.0) * dt;
           const smelted = Math.min(maxAlloy, spareVtx / SMELTER_VTX_PER_ALLOY, alloyRoom);
           ts.credits -= smelted * SMELTER_VTX_PER_ALLOY;
           this.depositAlloy(t, smelted, { silent: true });
@@ -783,6 +849,9 @@ export const economyMethods = {
           if (this.stats[t]) this.stats[t].earned = (this.stats[t].earned || 0) + vtxGain;
         }
       }
+    }
+    if (needPowerRecalc) {
+      this.recalculateEconomy();
     }
   },
 
@@ -1021,7 +1090,7 @@ export const economyMethods = {
     if (b.constructing || (b.buildProgress ?? 1.0) < 1.0) {
       return this.cancelConstruction(team, buildingId);
     }
-    const def = BUILDINGS[b.type];
+    const def = resolveBuildingDef(b.type, this.teams[team]?.faction);
     const refundMult = this.nomadic?.active ? this.nomadic.getSalvageRefundMult() : 0.5;
     const refund = Math.round(this.getEffectiveCost(team, def?.cost || 400, 'building') * refundMult);
     const alloyCost = this.getEffectiveCost(team, def?.alloyCost || 0, 'building');

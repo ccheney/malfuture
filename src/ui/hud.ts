@@ -6,13 +6,10 @@
 import {
   FACTIONS,
   BUILDINGS,
-  BUILDING_ORDER,
   MAPS,
   SIEGE_PROTOCOL_CONFIG,
   UNITS,
-  UNIT_ORDER,
   RESEARCH,
-  RESEARCH_ORDER,
   POWERS,
   UI_CATEGORIES,
   BASE_ALLOY_STORAGE,
@@ -29,6 +26,9 @@ import {
   getDefName,
   getDefShort,
   getDefDesc,
+  getFactionBuildingOrder,
+  getFactionResearchOrder,
+  getFactionUnitOrder,
   getYardTierName,
   getVetRankName,
   getUiTabLabel,
@@ -37,6 +37,9 @@ import {
   getGauntletLoadoutSpec,
   normalizeNomadicConfig,
   normalizeGauntletConfig,
+  resolveBuildingDef,
+  resolveResearchDef,
+  resolveUnitDef,
 } from '../game/config.js';
 import {
   evaluateGauntletMedal,
@@ -2366,6 +2369,7 @@ export class HUDController {
   activeTab: string;
   readOnlyMode: boolean = false;
   _builtTab: string | null;
+  _builtFaction: string | null = null;
   _cards: Map<string, ProductionCardEntry>;
 
   appEl: HTMLElement | null;
@@ -4250,8 +4254,12 @@ export class HUDController {
   }
 
   _rebuildTabGrid(tab: string): void {
-    if (!this.productionGrid || this._builtTab === tab) return;
+    const simTeamIdx = this._lastSim ? (this._lastSim.localTeam ?? this._lastSim.playerTeam ?? 0) : 0;
+    const activeFactionId =
+      (simTeamIdx >= 0 ? this._lastSim?.teams?.[simTeamIdx]?.faction : null) || this._activeFaction || 'ironbloom';
+    if (!this.productionGrid || (this._builtTab === tab && this._builtFaction === activeFactionId)) return;
     this._builtTab = tab;
+    this._builtFaction = activeFactionId;
     for (const cleanup of this._cardTooltipCleanups) {
       cleanup();
     }
@@ -4263,20 +4271,20 @@ export class HUDController {
     const items: Array<{ kind: 'building' | 'unit' | 'research'; def: HudEntityDef }> = [];
     if (tab === 'structures') {
       const wondersDisabled = this._lastSim?.mutators?.wonders === false;
-      for (const id of BUILDING_ORDER) {
+      for (const id of getFactionBuildingOrder(activeFactionId)) {
         if (id === 'wonder' && wondersDisabled) continue;
-        const def = BUILDINGS[id] as unknown as HudEntityDef | undefined;
+        const def = (resolveBuildingDef(id, activeFactionId) || BUILDINGS[id]) as unknown as HudEntityDef | undefined;
         if (def && def.buildable !== false) items.push({ kind: 'building', def });
       }
     } else if (tab === 'research') {
-      for (const id of RESEARCH_ORDER) {
-        const def = RESEARCH[id] as unknown as HudEntityDef | undefined;
+      for (const id of getFactionResearchOrder(activeFactionId)) {
+        const def = (resolveResearchDef(id, activeFactionId) || RESEARCH[id]) as unknown as HudEntityDef | undefined;
         if (def) items.push({ kind: 'research', def });
       }
     } else {
       const wantCat = tab === 'droids' ? 'droid' : 'vehicle';
-      for (const id of UNIT_ORDER) {
-        const def = UNITS[id] as unknown as HudEntityDef | undefined;
+      for (const id of getFactionUnitOrder(activeFactionId)) {
+        const def = (resolveUnitDef(id, activeFactionId) || UNITS[id]) as unknown as HudEntityDef | undefined;
         if (def && def.category === wantCat) items.push({ kind: 'unit', def });
       }
     }
@@ -4302,11 +4310,6 @@ export class HUDController {
     if (uncategorized.length > 0) {
       sections.push({ cat: { id: 'other', label: 'OTHER', accent: 'cyan' }, list: uncategorized });
     }
-
-    const activeFactionId =
-      this._lastSim?.teams?.[this._lastSim?.localTeam ?? this._lastSim?.playerTeam ?? 0]?.faction ||
-      this._activeFaction ||
-      'ironbloom';
 
     // Compact / available-first toggle toolbar (#177)
     const toolbar = document.createElement('div');
@@ -4627,6 +4630,17 @@ export class HUDController {
 
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const team = sim.teams?.[playerTeam] || sim.players?.[playerTeam] || {};
+    const observedTeamIdx =
+      playerTeam >= 0 ? playerTeam : typeof uiState.observerPovTeam === 'number' ? uiState.observerPovTeam : 0;
+    const liveFaction = sim.teams?.[observedTeamIdx]?.faction || team.faction || this._activeFaction || 'ironbloom';
+    if (liveFaction && liveFaction !== this._builtFaction) {
+      this._activeFaction = liveFaction;
+      this._builtTab = null;
+      this._builtFaction = null;
+      if (this.productionGrid) {
+        this._rebuildTabGrid(this.activeTab);
+      }
+    }
     const isGauntlet =
       sim.gameMode === 'tactical_gauntlet' || Boolean((sim as Record<string, any>).tacticalGauntlet?.active);
     this._updateGauntletModeChrome(isGauntlet);
@@ -7160,7 +7174,8 @@ export class HUDController {
     const hasUnits = isOwn && selectedUnits.length > 0;
     const hasCombatUnits = isOwn && selectedUnits.some((u) => Boolean(UNITS[u.type]?.weapon));
     const hasHarv = isOwn && selectedUnits.some((u) => u.type === 'harvester');
-    const hasMcv = isOwn && selectedUnits.some((u) => u.type === 'mcv' || UNITS[u.type]?.isMcv);
+    const hasMcv =
+      isOwn && selectedUnits.some((u) => (u.type === 'mcv' || UNITS[u.type]?.isMcv) && !u.packedBuildingType);
     const unfinishedOwnBuildings =
       isOwn && isBuilding
         ? selectedBuildings.filter((b) => b.buildProgress !== undefined && b.buildProgress < 1.0)
@@ -7297,9 +7312,17 @@ export class HUDController {
         actions: [],
         hint: null,
       };
+      const factionActions = this._buildFactionInspectorActions(
+        sim,
+        uiState,
+        playerTeam,
+        teamFaction,
+        isOwn ? selectedUnits : [],
+        finishedOwnBuildings
+      );
       const extras = {
         badges: [...(expExtras.badges || []), ...(stratExtras.badges || [])],
-        actions: [...(expExtras.actions || []), ...(stratExtras.actions || [])],
+        actions: [...(expExtras.actions || []), ...(stratExtras.actions || []), ...factionActions],
         hint: stratExtras.hint || expExtras.hint || null,
       };
       // Per-entity notes are descriptions: they extend #inspector-desc; #inspector-hint is the map brief (#134).
@@ -7517,6 +7540,12 @@ export class HUDController {
               bt.textContent = a.label;
             }
             bt.disabled = Boolean(a.disabled);
+            bt.style.borderRadius = '0';
+            if ((a as { accentCyan?: boolean }).accentCyan && !bt.disabled) {
+              bt.style.background = '#2be8ff';
+              bt.style.color = '#06121a';
+              bt.style.borderColor = '#2be8ff';
+            }
             if (a.title) bt.title = a.title;
             bt.addEventListener('click', () => a.onClick?.());
             this._expActionsEl.appendChild(bt);
@@ -7745,6 +7774,261 @@ export class HUDController {
         this.inspectorActionsEl.hidden = !(hasStaticAction || hasDynamicAction);
       }
     }
+  }
+
+  _dispatchFactionAction(
+    sim: HudSimLike,
+    playerTeam: number,
+    cmd: 'toggleAnchor' | 'morphUnit' | 'packFacility' | 'deployTrailer' | 'harpoonTarget',
+    payload: Record<string, unknown>
+  ): void {
+    const cbRec = this.cb as Record<string, ((...args: any[]) => any) | undefined>;
+    const dispatched =
+      typeof cbRec.onDispatchCommand === 'function'
+        ? Boolean(cbRec.onDispatchCommand(cmd, payload))
+        : typeof cbRec.dispatchCommand === 'function'
+          ? Boolean(cbRec.dispatchCommand(cmd, payload))
+          : false;
+    if (!dispatched) {
+      if (typeof sim.executeNetCommand === 'function') {
+        sim.executeNetCommand(playerTeam, cmd, payload);
+      } else {
+        const s = sim as Record<string, any>;
+        if (cmd === 'toggleAnchor') s.toggleSiegeAnchor?.(playerTeam, payload.unitIds);
+        else if (cmd === 'morphUnit') s.startChitinMorph?.(playerTeam, payload.unitIds, payload.morphType);
+        else if (cmd === 'packFacility') s.packRustbornFacility?.(playerTeam, payload.buildingId);
+        else if (cmd === 'deployTrailer') s.deployRustbornTrailer?.(playerTeam, payload.unitId);
+        else if (cmd === 'harpoonTarget') {
+          const ids = Array.isArray(payload.unitIds) ? payload.unitIds : [];
+          for (const id of ids) {
+            const rig = (sim.units || []).find((u: any) => u && u.id === id);
+            if (rig) s.strategy?.harpoonTarget?.(rig, payload.targetId);
+          }
+        }
+      }
+    }
+    this.cb.onUiClick?.();
+  }
+
+  _buildFactionInspectorActions(
+    sim: HudSimLike,
+    uiState: Record<string, any>,
+    playerTeam: number,
+    factionId: string,
+    ownUnits: any[],
+    finishedOwnBuildings: any[]
+  ): Array<{
+    id: string;
+    label: string;
+    keyHint: string | null;
+    className: string;
+    tone: string;
+    title: string;
+    disabled: boolean;
+    accentCyan?: boolean;
+    onClick: () => void;
+  }> {
+    const actions: Array<{
+      id: string;
+      label: string;
+      keyHint: string | null;
+      className: string;
+      tone: string;
+      title: string;
+      disabled: boolean;
+      accentCyan?: boolean;
+      onClick: () => void;
+    }> = [];
+    if (this.readOnlyMode || playerTeam < 0) return actions;
+
+    // 1. Ironbloom [G] ANCHOR / UNANCHOR for selected siege units
+    if (factionId === 'ironbloom' && ownUnits.length > 0) {
+      const siegeUnits = ownUnits.filter((u) => u && u.type === 'siege' && u.hp > 0);
+      if (siegeUnits.length > 0) {
+        const anyAnchored = siegeUnits.some((u) => Boolean(u.anchored));
+        const unitIds = siegeUnits.map((u) => u.id);
+        actions.push({
+          id: 'faction-toggle-anchor',
+          label: anyAnchored ? 'UNANCHOR' : 'ANCHOR',
+          keyHint: 'G',
+          className: 'comic-btn cmd-btn faction-action-btn',
+          tone: 'cyan',
+          title: anyAnchored ? 'Unanchor siege battery' : 'Anchor siege battery (+35% range, slag shells)',
+          disabled: false,
+          accentCyan: anyAnchored,
+          onClick: () => this._dispatchFactionAction(sim, playerTeam, 'toggleAnchor', { unitIds }),
+        });
+      }
+    }
+
+    // 2. Chitin [M] MORPH buttons for selected droid (-> purge) and tank (-> siege / railgun)
+    if (factionId === 'chitin' && ownUnits.length > 0) {
+      const teamObj = sim.teams?.[playerTeam] || {};
+      const credits = Number(teamObj.credits ?? 0);
+      const alloy = Number(teamObj.alloy ?? 0);
+      const effCost = (base: number): number =>
+        typeof (sim as Record<string, any>).getEffectiveCost === 'function'
+          ? (sim as Record<string, any>).getEffectiveCost(playerTeam, base, 'unit')
+          : base;
+      const canAffordMorph = (fromType: string, toType: string): { ok: boolean; dVtx: number; dAly: number } => {
+        const fromDef = resolveUnitDef(fromType, 'chitin') || UNITS[fromType];
+        const toDef = resolveUnitDef(toType, 'chitin') || UNITS[toType];
+        const dVtx = Math.max(0, effCost(toDef?.cost ?? 0) - effCost(fromDef?.cost ?? 0));
+        const dAly = Math.max(0, effCost(toDef?.alloyCost ?? 0) - effCost(fromDef?.alloyCost ?? 0));
+        return { ok: credits >= dVtx && alloy >= dAly, dVtx, dAly };
+      };
+
+      const morphDroids = ownUnits.filter((u) => u && u.type === 'droid' && u.hp > 0 && !(u.morphProgress > 0));
+      if (morphDroids.length > 0) {
+        const { ok, dVtx, dAly } = canAffordMorph('droid', 'purge');
+        const unitIds = morphDroids.map((u) => u.id);
+        const purgeShort = getDefShort(UNITS.purge, 'chitin').toUpperCase();
+        actions.push({
+          id: 'faction-morph-purge',
+          label: `MORPH ${purgeShort}`,
+          keyHint: 'M',
+          className: 'comic-btn cmd-btn faction-action-btn',
+          tone: 'cyan',
+          title: `Morph into ${getDefName(UNITS.purge, 'chitin')} ($${dVtx}${dAly > 0 ? ` · ${dAly} ALY` : ''})`,
+          disabled: !ok,
+          accentCyan: ok,
+          onClick: () => this._dispatchFactionAction(sim, playerTeam, 'morphUnit', { unitIds, morphType: 'purge' }),
+        });
+      }
+
+      const morphTanks = ownUnits.filter((u) => u && u.type === 'tank' && u.hp > 0 && !(u.morphProgress > 0));
+      if (morphTanks.length > 0) {
+        const hasTech = Boolean(
+          (sim.buildings || []).some(
+            (b: any) =>
+              b &&
+              b.team === playerTeam &&
+              b.type === 'tech' &&
+              b.hp > 0 &&
+              (b.buildProgress === undefined || b.buildProgress >= 1)
+          )
+        );
+        const unitIds = morphTanks.map((u) => u.id);
+        const siegeCost = canAffordMorph('tank', 'siege');
+        const siegeShort = getDefShort(UNITS.siege, 'chitin').toUpperCase();
+        actions.push({
+          id: 'faction-morph-siege',
+          label: `MORPH ${siegeShort}`,
+          keyHint: hasTech ? null : 'M',
+          className: 'comic-btn cmd-btn faction-action-btn',
+          tone: 'cyan',
+          title: `Morph into ${getDefName(UNITS.siege, 'chitin')} ($${siegeCost.dVtx}${siegeCost.dAly > 0 ? ` · ${siegeCost.dAly} ALY` : ''})`,
+          disabled: !siegeCost.ok,
+          accentCyan: siegeCost.ok && !hasTech,
+          onClick: () => this._dispatchFactionAction(sim, playerTeam, 'morphUnit', { unitIds, morphType: 'siege' }),
+        });
+        if (hasTech) {
+          const railCost = canAffordMorph('tank', 'railgun');
+          const railShort = getDefShort(UNITS.railgun, 'chitin').toUpperCase();
+          actions.push({
+            id: 'faction-morph-railgun',
+            label: `MORPH ${railShort}`,
+            keyHint: 'M',
+            className: 'comic-btn cmd-btn faction-action-btn',
+            tone: 'cyan',
+            title: `Morph into ${getDefName(UNITS.railgun, 'chitin')} ($${railCost.dVtx}${railCost.dAly > 0 ? ` · ${railCost.dAly} ALY` : ''})`,
+            disabled: !railCost.ok,
+            accentCyan: railCost.ok,
+            onClick: () => this._dispatchFactionAction(sim, playerTeam, 'morphUnit', { unitIds, morphType: 'railgun' }),
+          });
+        }
+      }
+    }
+
+    // 3. Rustborn [U] PACK RIG (factory/droidbay), [U] DEPLOY (packed trailer), and HARPOON (towrig)
+    if (factionId === 'rustborn') {
+      const packable = finishedOwnBuildings.find(
+        (b) => b && (b.type === 'factory' || b.type === 'droidbay') && !b.packing
+      );
+      if (packable) {
+        const bId = packable.id;
+        actions.push({
+          id: 'faction-pack-facility',
+          label: 'PACK RIG',
+          keyHint: 'U',
+          className: 'comic-btn cmd-btn faction-action-btn',
+          tone: 'cyan',
+          title: `Pack ${getDefName(BUILDINGS[packable.type], 'rustborn')} into mobile convoy trailer`,
+          disabled: false,
+          accentCyan: true,
+          onClick: () => this._dispatchFactionAction(sim, playerTeam, 'packFacility', { buildingId: bId }),
+        });
+      }
+
+      const packedTrailer = ownUnits.find(
+        (u) => u && u.hp > 0 && (u.packedBuildingType === 'factory' || u.packedBuildingType === 'droidbay')
+      );
+      if (packedTrailer) {
+        const uId = packedTrailer.id;
+        const bDef = BUILDINGS[packedTrailer.packedBuildingType];
+        actions.push({
+          id: 'faction-deploy-trailer',
+          label: 'DEPLOY',
+          keyHint: 'U',
+          className: 'comic-btn cmd-btn faction-action-btn',
+          tone: 'cyan',
+          title: `Deploy ${bDef ? getDefName(bDef, 'rustborn') : packedTrailer.packedBuildingType}`,
+          disabled: false,
+          accentCyan: true,
+          onClick: () => this._dispatchFactionAction(sim, playerTeam, 'deployTrailer', { unitId: uId, unitIds: [uId] }),
+        });
+      }
+
+      const towRigs = ownUnits.filter((u) => u && u.type === 'towrig' && u.hp > 0);
+      if (towRigs.length > 0) {
+        let minCd = Infinity;
+        let readyRig: any = null;
+        for (const r of towRigs) {
+          const cd = Math.max(0, Number(r.harpoonCooldown ?? 0));
+          if (cd < minCd) minCd = cd;
+          if (cd <= 0.05 && !readyRig) readyRig = r;
+        }
+        const ready = Boolean(readyRig);
+        const unitIds = towRigs.map((r) => r.id);
+        const isHarpoonMode = uiState.mode === 'harpoon';
+        actions.push({
+          id: 'faction-harpoon-target',
+          label: isHarpoonMode ? 'HARPOON TARGET' : ready ? 'HARPOON' : `HARPOON ${Math.ceil(minCd)}s`,
+          keyHint: null,
+          className: 'comic-btn cmd-btn faction-action-btn',
+          tone: 'cyan',
+          title: 'Magnetic Harpoon enemy vehicle (-60% speed, 7.5u range)',
+          disabled: !ready,
+          accentCyan: ready && isHarpoonMode,
+          onClick: () => {
+            if (!readyRig) return;
+            const isEnemy = (t: number): boolean =>
+              typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(playerTeam, t) : t !== playerTeam;
+            let bestTarget: any = null;
+            let bestDist = 7.5;
+            for (const cand of sim.units || []) {
+              if (!cand || cand.hp <= 0 || cand.flying || !isEnemy(cand.team)) continue;
+              const uDef = UNITS[cand.type];
+              if (cand.category !== 'vehicle' && uDef?.category !== 'vehicle') continue;
+              const d = Math.hypot((cand.x ?? 0) - (readyRig.x ?? 0), (cand.z ?? 0) - (readyRig.z ?? 0));
+              if (d <= bestDist) {
+                bestDist = d;
+                bestTarget = cand;
+              }
+            }
+            if (bestTarget) {
+              uiState.mode = 'normal';
+              this._dispatchFactionAction(sim, playerTeam, 'harpoonTarget', { unitIds, targetId: bestTarget.id });
+            } else {
+              uiState.mode = isHarpoonMode ? 'normal' : 'harpoon';
+              this.cb.onUiClick?.();
+            }
+          },
+        });
+      }
+    }
+
+    return actions;
   }
 
   _renderMapObjectInspector(sim: HudSimLike, uiState: Record<string, any>): void {

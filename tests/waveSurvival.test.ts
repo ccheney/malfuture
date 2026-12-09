@@ -410,7 +410,7 @@ test('score ledger credits kills, Leviathan boss kills, wreckage reclamation, pe
   assert.equal(snap.ledger.perTeam[0].kills, 2);
   assert.equal(snap.ledger.perTeam[0].bossesKilled, 1);
   assert.equal(snap.ledger.perTeam[0].wreckageReclaimed, 45);
-  assert.ok(snap.ledger.perTeam[0].damageDealt >= 2000);
+  assert.ok(snap.ledger.perTeam[0].damageDealt >= Math.round((droid.maxHp + boss.maxHp) * 0.99));
   assert.ok(snap.score > 0 && snap.score === snap.ledger.totalScore);
 });
 

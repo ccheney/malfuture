@@ -41,6 +41,8 @@ import {
   getRendererProgramSpecs,
   createRendererPrograms,
   programsAndBuffersMethods,
+  encodeObjectId,
+  getFactionColors,
   type RendererProgramMap,
   type RendererSharedCrystalFields,
   type RendererSharedIconFields,
@@ -50,6 +52,7 @@ import {
   type RenderMapLike,
   type RenderSimulationLike,
   type RenderUiStateLike,
+  type RenderableItem,
   type RenderStats,
   type GraphicsOptions,
   type PerfReliefOptions,
@@ -80,6 +83,14 @@ import { particlePoolMethods } from './render/particlePool.js';
 import { fxPrimitivesMethods } from './render/fxPrimitives.js';
 import { fxDronesAndTrafficMethods, getEffectiveTrafficScale } from './render/fxDronesAndTraffic.js';
 import { fxPassMethods } from './render/fxPass.js';
+import {
+  getFactionUnitAlpha,
+  renderFactionMechanicsFx,
+  type FactionFxSimLike,
+  type FactionFxUnitLike,
+  type FactionFxViewContext,
+  type ScrapCrateLike,
+} from './render/factionFxPass.js';
 import { postProcessMethods } from './render/postProcess.js';
 import { iconBakerMethods } from './render/iconBaker.js';
 import { SignagePass } from './render/signagePass.js';
@@ -348,6 +359,7 @@ export class ComicRenderer {
   _seenFxIds: Set<string | number>;
   _lastRenderTime: number | null;
   _constructSparkAccum: number;
+  _factionFxViewCtx: FactionFxViewContext;
   _onContextLost: (e: Event) => void;
   _onContextRestored: () => void;
 
@@ -600,6 +612,14 @@ export class ComicRenderer {
     this._lastRenderTime = null;
     this._ruinSmokeAccum = 0;
     this._constructSparkAccum = 0;
+    this._factionFxViewCtx = {
+      camera: null as unknown as CameraLike,
+      time: 0,
+      alpha: 1,
+      viewerTeam: 0,
+      ignoreFog: false,
+      fxBounds: null,
+    };
 
     // 3D studio icon baker cache & resources
     this._iconCache = {};
@@ -1320,6 +1340,116 @@ export class ComicRenderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
+  _applyFactionRenderables(
+    drawList: RenderableItem[],
+    sim: RenderSimulationLike | null | undefined,
+    time: number,
+    camBounds: CullBounds,
+    shadowBounds: CullBounds
+  ): void {
+    if (!sim) return;
+    const fxSim = sim as unknown as FactionFxSimLike;
+    const viewerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const ignoreFog = Boolean(this.ignoreFog) || viewerTeam < 0;
+    const cocoonModel = this.modelLibrary?.features?.chitin_morph_cocoon;
+    const cocoonParts = cocoonModel && Array.isArray(cocoonModel.parts) ? cocoonModel.parts : null;
+    const crateModel = this.modelLibrary?.features?.rustborn_scrap_crate;
+    const crateParts = crateModel && Array.isArray(crateModel.parts) ? crateModel.parts : null;
+
+    let writeIdx = 0;
+    const origLen = drawList.length;
+    const morphOverlays: RenderableItem[] = [];
+    let extraObjId = origLen + 200;
+
+    for (let i = 0; i < origLen; i++) {
+      const item = drawList[i];
+      if (!item.isBuilding && item.entity) {
+        const uAlpha = getFactionUnitAlpha(item.entity as FactionFxUnitLike, viewerTeam, fxSim, ignoreFog);
+        if (uAlpha <= 0.001) continue;
+        if (uAlpha < 0.999 && item.emissiveBoost < 1.18) {
+          item.emissiveBoost = 1.18;
+        }
+        const morphProg = Number((item.entity as FactionFxUnitLike).morphProgress ?? 0);
+        if (cocoonParts && morphProg > 0) {
+          const pulse = 1.0 + 0.06 * Math.sin(time * 5.2 + Number(item.entity.id ?? i));
+          const cScale = Math.max(0.82, item.sx * 0.95) * pulse;
+          morphOverlays.push({
+            entity: { id: 91000 + Number(item.entity.id ?? i), type: 'chitin_morph_cocoon', yaw: item.yaw },
+            model: { parts: cocoonParts },
+            isBuilding: true,
+            inCamera: item.inCamera,
+            inShadow: item.inShadow,
+            wx: item.wx,
+            wy: item.wy,
+            wz: item.wz,
+            yaw: item.yaw,
+            sx: cScale,
+            sy: cScale * (0.94 + 0.14 * clamp(morphProg, 0, 1)),
+            sz: cScale,
+            objectId: encodeObjectId(extraObjId++),
+            factionColors: item.factionColors,
+            emissiveBoost: 1.15 + 0.3 * clamp(morphProg, 0, 1),
+            buildProgress: 1.0,
+            hitFlash: item.hitFlash,
+          });
+        }
+      }
+      drawList[writeIdx++] = item;
+    }
+    drawList.length = writeIdx;
+    for (let i = 0; i < morphOverlays.length; i++) {
+      drawList.push(morphOverlays[i]);
+    }
+
+    const scrapCrates = fxSim.scrapCrates;
+    if (crateParts && Array.isArray(scrapCrates) && scrapCrates.length > 0) {
+      const rustColors = getFactionColors('rustborn');
+      const pad = 2.6;
+      for (let i = 0; i < scrapCrates.length; i++) {
+        const crate = scrapCrates[i] as ScrapCrateLike | null | undefined;
+        if (!crate || crate.collected || crate.consumed) continue;
+        if (crate.life !== undefined && crate.life <= 0) continue;
+        const wx = crate.x ?? crate.wx;
+        const wz = crate.z ?? crate.wz;
+        if (wx === undefined || wz === undefined || !Number.isFinite(wx) || !Number.isFinite(wz)) continue;
+        const inCamera =
+          wx + pad >= camBounds.minX &&
+          wx - pad <= camBounds.maxX &&
+          wz + pad >= camBounds.minZ &&
+          wz - pad <= camBounds.maxZ;
+        const inShadow =
+          wx + pad >= shadowBounds.minX &&
+          wx - pad <= shadowBounds.maxX &&
+          wz + pad >= shadowBounds.minZ &&
+          wz - pad <= shadowBounds.maxZ;
+        if (!inCamera && !inShadow) continue;
+        if (!ignoreFog && !this._isWorldVisible(sim, wx, wz)) continue;
+        const wy = crate.y ?? this.sampleTerrainHeight(wx, wz);
+        const idNum = typeof crate.id === 'number' ? crate.id : i;
+        const yaw = ((idNum * 1.6180339) % 1) * Math.PI * 2;
+        drawList.push({
+          entity: { id: 92000 + idNum, type: 'rustborn_scrap_crate', yaw },
+          model: { parts: crateParts },
+          isBuilding: true,
+          inCamera,
+          inShadow,
+          wx,
+          wy,
+          wz,
+          yaw,
+          sx: 0.92,
+          sy: 0.92,
+          sz: 0.92,
+          objectId: encodeObjectId(extraObjId++),
+          factionColors: rustColors,
+          emissiveBoost: 1.05 + 0.2 * Math.sin(time * 4.5 + idNum),
+          buildProgress: 1.0,
+          hitFlash: 0,
+        });
+      }
+    }
+  }
+
   /**
    * Render a full battlefield frame from sim state, camera, and UI overlay state.
    */
@@ -1383,6 +1513,7 @@ export class ComicRenderer {
     this._stats.pointLights = this._pointLightCount;
 
     const drawList = this._buildRenderables(sim, time, alpha, camBounds, shadowBounds);
+    this._applyFactionRenderables(drawList, sim, time, camBounds, shadowBounds);
     this.wave2Renderer?.update?.(sim, time, uiState?.paused ? 0 : dt);
     this._frameRenderSeq = ((this._frameRenderSeq || 0) + 1) | 0;
     if (this._frameRenderSeq === 0) this._frameRenderSeq = 1;
@@ -1438,6 +1569,23 @@ export class ComicRenderer {
       useRendererFx: true,
       stats: this._stats,
     });
+    const fxCtx =
+      this._factionFxViewCtx ||
+      (this._factionFxViewCtx = {
+        camera,
+        time,
+        alpha,
+        viewerTeam: 0,
+        ignoreFog: false,
+        fxBounds: null,
+      });
+    fxCtx.camera = camera;
+    fxCtx.time = time;
+    fxCtx.alpha = alpha;
+    fxCtx.viewerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+    fxCtx.ignoreFog = Boolean(this.ignoreFog) || (fxCtx.viewerTeam ?? 0) < 0;
+    fxCtx.fxBounds = camBounds;
+    renderFactionMechanicsFx(this, sim as unknown as FactionFxSimLike, fxCtx);
     this._drawFxPass(camera, time);
     this.wave2Renderer?.drawComposite?.(
       { viewProj: camera.viewProj, view: camera.view, camera, width: this.width, height: this.height, time },

@@ -325,6 +325,11 @@ export class TowRigAutomation {
     return Boolean(t && t.isHuman && !t.defeated && !t.isWaveDirector);
   }
 
+  /** True while this rig is actively retreating from ambush fire and must not auto-chase enemies. */
+  isRetreating(rigId: number): boolean {
+    return this.entries.get(rigId)?.mode === 'retreat';
+  }
+
   /** A player order reached these units: any tow rig among them follows it and stops auto-salvage for now. */
   noteManualOrder(unitIds: number | readonly number[]): void {
     if (this.issuing) return;

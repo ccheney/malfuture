@@ -8,6 +8,7 @@ import type { CoverField, WeaponDef } from '../types.js';
 import type { SimBuildingState, SimTarget, SimUnitState, Simulation } from '../simulation.js';
 import type { ExtendedWaypoint } from './commands.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
+import { getPreyChaseSpeedMult, getSiegeAnchorModifiers } from './factionMechanics.js';
 import { isUnitInCombatForSelfRepair } from './repairDrones.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
 import { accumulateSeparationPush } from '../pathfinding.js';
@@ -155,6 +156,18 @@ export function getCoverDamageMultiplier(
   if (!field) return 1.0;
   const mult = field.damageMult;
   return Number.isFinite(mult) && mult > 0 && mult <= 1.0 ? mult : COVER_DEFAULT_DAMAGE_MULT;
+}
+
+function stepAttackMovePath(sim: Simulation, u: SimUnitState, dt: number): void {
+  if (u.path.length === 0 && u.moveGoal) {
+    const dGoal = Math.hypot(u.moveGoal.x - u.x, u.moveGoal.z - u.z);
+    if (dGoal > 1.2) {
+      u.path = sim._computePathForUnit(u, u.moveGoal.x, u.moveGoal.z);
+    }
+  }
+  if (sim._followPath(u, dt)) {
+    sim._advanceWaypointOrPatrol(u);
+  }
 }
 
 function attackerFallbackPos(sim: Simulation, team: number): { x: number; z: number } {
@@ -337,6 +350,42 @@ export const combatMethods = {
 
       u.cooldown = Math.max(0, u.cooldown - dt * ((u.empTimer || 0) > 0 ? 0.35 : 1.0));
       u.recoil *= Math.exp(-dt * 12);
+      if ((u.blindFlashTimer ?? 0) > 0) {
+        u.blindFlashTimer = Math.max(0, u.blindFlashTimer! - dt);
+      }
+      if (u.isBroodling && u.broodlingTimer != null) {
+        u.broodlingTimer -= dt;
+        if (u.broodlingTimer <= 0) {
+          u.hp = 0;
+          continue;
+        }
+      }
+
+      // Faction state-transition audio cues (Ironbloom Siege Anchor, Chitin Cocoon Morph, Rustborn Scrap-Tier upgrade)
+      if (this._simInitialized) {
+        const curAnchorTarget = Boolean(u.anchorTarget);
+        const curAnchored = Boolean(u.anchored);
+        if (
+          u._prevAnchorTarget !== undefined &&
+          (curAnchorTarget !== u._prevAnchorTarget || (curAnchored && !u._prevAnchored))
+        ) {
+          this.pushAudioEvent('siege_anchor', { x: u.x, z: u.z, team: u.team, anchored: curAnchored });
+        }
+        u._prevAnchorTarget = curAnchorTarget;
+        u._prevAnchored = curAnchored;
+
+        const curMorphing = Boolean(u.morphing);
+        if (u._prevMorphing !== undefined && curMorphing && !u._prevMorphing) {
+          this.pushAudioEvent('cocoon_morph', { x: u.x, z: u.z, team: u.team });
+        }
+        u._prevMorphing = curMorphing;
+
+        const curScrapTier = u.scrapTier ?? 0;
+        if (u._prevScrapTier !== undefined && curScrapTier > u._prevScrapTier) {
+          this.pushAudioEvent('scrap_bolt', { x: u.x, z: u.z, team: u.team, scrapTier: curScrapTier });
+        }
+        u._prevScrapTier = curScrapTier;
+      }
 
       // Regenerate ONLY destroyed drones in Swarmer magazine
       if (u.droneMax > 0 && u.droneRegenRate > 0) {
@@ -436,7 +485,11 @@ export const combatMethods = {
         u.state === HARV_STATE.UNLOADING ||
         u.state === HARV_STATE.HARVESTING ||
         u.state === SALVAGER_STATE.GATHER_SCRAP ||
-        u.state === SALVAGER_STATE.UNLOAD_SCRAP
+        u.state === SALVAGER_STATE.UNLOAD_SCRAP ||
+        u.anchored ||
+        u.anchorTarget ||
+        u.morphing ||
+        (u.morphProgress ?? 0) > 0
       )
         continue;
       this._computeSeparationFast(u, false, 2.4);
@@ -445,7 +498,7 @@ export const combatMethods = {
       if (sx !== 0 || sz !== 0) {
         const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
         const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
-        const moveCode = u.maglev || u.movementClass === 'hover' ? 1 : 0;
+        const moveCode = u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
         if (this.pathfinder.isWorldWalkableFast(nextX, nextZ, this._getAlliance(u.team), moveCode, u.team)) {
           u.x = nextX;
           u.z = nextZ;
@@ -733,8 +786,20 @@ export const combatMethods = {
   },
 
   _updateCombatUnit(this: Simulation, u: SimUnitState, dt: number): void {
+    // Chitin Cocoon Morph immobilizes unit while transforming into its apex form.
+    if (u.morphing || (u.morphProgress ?? 0) > 0) {
+      u.vx = 0;
+      u.vz = 0;
+      u.path = [];
+      u.roll *= Math.exp(-dt * 8);
+      return;
+    }
+
     const weapon = u.weapon;
     const stance = u.stance || 'aggressive';
+    const anchorMods = getSiegeAnchorModifiers(u);
+    const isAnchored = anchorMods.speedMult <= 0;
+    const canFireOnMove = Boolean(weapon?.fireOnMove);
 
     // 0. Explicit force-fire order against a destructible city building/prop
     if (u.state === 'ATTACK_PROP' && weapon) {
@@ -751,6 +816,13 @@ export const combatMethods = {
       const targetYaw = Math.atan2(prop.x - u.x, prop.z - u.z);
 
       if (dist > effRange) {
+        if (isAnchored) {
+          u.path = [];
+          u.vx = 0;
+          u.vz = 0;
+          u.turretYaw = lerpAngle(u.turretYaw, targetYaw, clamp(u.turnRate * 2.0 * dt, 0, 1));
+          return;
+        }
         if (u.path.length === 0 || this.tick % 10 === 0) {
           u.path = this._computePathForUnit(u, prop.x, prop.z);
         }
@@ -799,7 +871,8 @@ export const combatMethods = {
 
     // 2. Auto-acquire enemy when IDLE or ATTACK_MOVE based on stance
     const effWeaponRange = weapon ? this._getEffectiveRange(u.team, weapon, u) : 0;
-    if (!target && weapon && (u.state === 'IDLE' || u.state === 'ATTACK_MOVE')) {
+    const isRetreatingRig = u.type === 'towrig' && Boolean(this.strategy?.towAuto?.isRetreating?.(u.id));
+    if (!target && weapon && !isRetreatingRig && (u.state === 'IDLE' || u.state === 'ATTACK_MOVE')) {
       let scanRange: number;
       if (stance === 'hold') {
         scanRange = effWeaponRange;
@@ -831,13 +904,13 @@ export const combatMethods = {
       return;
     }
 
-    // 4. Stance target leash enforcement
+    // 4. Stance target leash enforcement (anchored units also hold position)
     if (target && weapon) {
       const { dist, targetRadius, effectiveRange } = getTargetEngagementRange(u, target, effWeaponRange);
 
-      if (stance === 'hold' && dist > effectiveRange) {
-        // 'hold' never chases out of weapon range
-        u.attackTargetId = null;
+      if ((stance === 'hold' || isAnchored) && dist > effectiveRange) {
+        // 'hold' and anchored artillery never chase out of weapon range
+        if (stance === 'hold') u.attackTargetId = null;
         target = null;
       } else if (stance === 'guard' && u.guardAnchor && dist > effectiveRange && u.state !== 'ATTACKING') {
         const anchorDist = Math.hypot(target.x - u.guardAnchor.x, target.z - u.guardAnchor.z);
@@ -853,6 +926,13 @@ export const combatMethods = {
       const { dist, effectiveRange } = getTargetEngagementRange(u, target, effWeaponRange);
 
       if (dist > effectiveRange) {
+        if (isAnchored) {
+          u.path = [];
+          u.vx = 0;
+          u.vz = 0;
+          this._aimAndFire(u, target, dt, false);
+          return;
+        }
         if (stance === 'guard' && !u.guardAnchor) {
           u.guardAnchor = { x: u.x, z: u.z };
         }
@@ -862,7 +942,11 @@ export const combatMethods = {
         this._followPath(u, dt);
         this._aimAndFire(u, target, dt, false);
       } else {
-        if (u.state === 'ATTACKING') u.path = [];
+        if (u.state === 'ATTACK_MOVE' && canFireOnMove && !isAnchored) {
+          stepAttackMovePath(this, u, dt);
+        } else if (u.state === 'ATTACKING') {
+          u.path = [];
+        }
         this._aimAndFire(u, target, dt, true);
       }
       return;
@@ -871,16 +955,7 @@ export const combatMethods = {
     u._engagedTargetId = null;
     // 6. Resume ATTACK_MOVE / patrol / waypoints if target cleared
     if (u.state === 'ATTACK_MOVE') {
-      if (u.path.length === 0 && u.moveGoal) {
-        const dGoal = Math.hypot(u.moveGoal.x - u.x, u.moveGoal.z - u.z);
-        if (dGoal > 1.2) {
-          u.path = this._computePathForUnit(u, u.moveGoal.x, u.moveGoal.z);
-        }
-      }
-      const arrived = this._followPath(u, dt);
-      if (arrived) {
-        this._advanceWaypointOrPatrol(u);
-      }
+      stepAttackMovePath(this, u, dt);
       if (weapon) {
         u.turretYaw = lerpAngle(u.turretYaw, u.yaw, clamp(u.turnRate * dt, 0, 1));
       }
@@ -934,6 +1009,12 @@ export const combatMethods = {
   },
 
   _followPath(this: Simulation, u: SimUnitState, dt: number): boolean {
+    if (getSiegeAnchorModifiers(u).speedMult <= 0 || u.morphing || (u.morphProgress ?? 0) > 0) {
+      u.vx = 0;
+      u.vz = 0;
+      u.roll *= Math.exp(-dt * 8);
+      return false;
+    }
     if (!u.path || u.path.length === 0) {
       u.vx = 0;
       u.vz = 0;
@@ -982,11 +1063,31 @@ export const combatMethods = {
     }
     const disasterSpeedMult = this.disasters?.getUnitSpeedMult?.(u) ?? 1.0;
     const terrainSpeedMult = this.hazards?.getTerrainSpeedMult?.(u) ?? 1.0;
-    const docSpeedMult = this.strategy?.getDoctrineBonuses?.(u.team)?.speedMult ?? 1.0;
+    const docBonus = this.strategy?.getDoctrineBonuses?.(u.team);
+    const docSpeedMult = docBonus?.speedMult ?? 1.0;
     const dirSpeedMult = this.strategy?.getDirectiveBonuses?.(u.team)?.speedMult ?? 1.0;
+    const harpoonSpeedMult =
+      this.strategy?.getHarpoonSpeedMult?.(u) ?? ((u.harpoonedTimer ?? 0) > 0 ? (u.harpoonSlowMult ?? 0.4) : 1.0);
+    const preySpeedMult = getPreyChaseSpeedMult(u);
+    const slagSlowMult = (u.slagSlowTimer ?? 0) > 0 ? (u.slagSlowMult ?? 0.75) : 1.0;
+    const magneticSlowMult = (u.magneticSlowTimer ?? 0) > 0 ? (u.magneticSlowMult ?? 0.5) : 1.0;
+    const scrapTier = u.scrapTier ?? 0;
+    const scrapSpeedMult = scrapTier >= 2 ? (docBonus?.nitroCharge ? 1.25 : 1.1) : scrapTier >= 1 ? 1.05 : 1.0;
     const stepDist = Math.min(
       dist,
-      u.speed * empSpeedMult * craterSpeedMult * disasterSpeedMult * terrainSpeedMult * docSpeedMult * dirSpeedMult * dt
+      u.speed *
+        empSpeedMult *
+        craterSpeedMult *
+        disasterSpeedMult *
+        terrainSpeedMult *
+        docSpeedMult *
+        dirSpeedMult *
+        harpoonSpeedMult *
+        preySpeedMult *
+        slagSlowMult *
+        magneticSlowMult *
+        scrapSpeedMult *
+        dt
     );
     const dirX = dx / dist;
     const dirZ = dz / dist;
@@ -994,7 +1095,7 @@ export const combatMethods = {
     const nz = clamp(u.z + dirZ * stepDist, 1.0, WORLD_SIZE - 1.0);
 
     const alliance = this._getAlliance(u.team);
-    const moveCode = u.flying ? 2 : u.maglev || u.movementClass === 'hover' ? 1 : 0;
+    const moveCode = u.flying ? 2 : u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
     const hoverLift = moveCode === 1 ? u.hoverOffset || 0.35 : 0;
     const applyFullStep = (yOffset: number): void => {
       u.vx = (nx - u.x) / dt;
@@ -1205,8 +1306,17 @@ export const combatMethods = {
     const ts = this.teams[team];
     const docRangeMult = this.strategy?.getDoctrineBonuses?.(team)?.rangeMult ?? 1.0;
     let r = weapon.range * (ts?.research?.has('upg_sat_optics') ? 1.2 : 1.0) * docRangeMult;
-    if (attacker && attacker.kind === 'unit' && this.isUnitBehindFriendlyWall(attacker)) {
-      r *= 1.15;
+    if (attacker && attacker.kind === 'unit') {
+      r *= getSiegeAnchorModifiers(attacker).rangeMult;
+      if (this.isUnitBehindFriendlyWall(attacker)) {
+        r *= 1.15;
+      }
+    }
+    if (attacker && (attacker.orbitalMirrorTimer ?? 0) > 0) {
+      r *= attacker.orbitalMirrorRangeMult ?? 1.15;
+    }
+    if (attacker && (attacker.blindFlashTimer ?? 0) > 0) {
+      r *= 0.55;
     }
     if (weapon?.projectile === 'swarm' && this.disasters) {
       r *= this.disasters.getSortieRangeMult(attacker || attackerFallbackPos(this, team));

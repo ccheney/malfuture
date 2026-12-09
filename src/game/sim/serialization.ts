@@ -8,6 +8,7 @@ import {
   BASE_STORAGE,
   BASE_ALLOY_STORAGE,
   BUILDINGS,
+  resolveBuildingDef,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSuperweaponRaceConfig,
@@ -15,8 +16,9 @@ import {
   normalizeGameModeId,
   normalizeSiegeConfig,
 } from '../config.js';
+import type { CraterMineEntry, PhotonicLinkEntry, ScrapCrateEntry, SlagPoolEntry } from './factionMechanics.js';
 import { FogOfWar } from '../fogOfWar.js';
-import { MAPGEN_VERSION, type MatchModeAndSystemFields, type SiegeRole } from '../types.js';
+import { MAPGEN_VERSION, type MatchModeAndSystemFields, type SiegeRole, type UnitState } from '../types.js';
 import { MonolithSiegeSystem } from '../monolithSiegeSystem.js';
 import { NomadicSystem } from '../nomadicSystem.js';
 import { SuperweaponModeSystem } from '../superweaponMode.js';
@@ -139,9 +141,50 @@ interface SavedBuildingState {
   sleeperState?: string;
   stealthed?: boolean;
   ambushShotsRemaining?: number;
+  furnaceStacks?: number;
+  harmonicTier?: number;
+  siphonPower?: number;
+  freezeTimer?: number;
+  armorFractureTimer?: number;
 }
 
-interface SavedUnitState {
+type SavedFactionUnitFields = Partial<
+  Pick<
+    UnitState,
+    | 'shieldHp'
+    | 'maxShieldHp'
+    | 'shieldRegenDelay'
+    | 'scrapTier'
+    | 'corrosionStacks'
+    | 'corrosionTimer'
+    | 'anchored'
+    | 'anchorProgress'
+    | 'cloaked'
+    | 'stealthed'
+    | 'cloakTimer'
+    | 'leapCooldown'
+    | 'harpoonCooldown'
+    | 'harpoonedTimer'
+    | 'harpoonedById'
+    | 'bountyTimer'
+    | 'thermalMarkTimer'
+    | 'preyMarkTimer'
+    | 'burnTimer'
+    | 'burnDps'
+    | 'morphTargetType'
+    | 'morphProgress'
+    | 'packedBuildingType'
+    | 'mirageDecoyCooldown'
+    | 'isDecoy'
+    | 'decoyTimer'
+    | 'decoyOwnerId'
+    | 'isBroodling'
+    | 'broodlingTimer'
+    | 'canCrossWater'
+  >
+> & { anchorTarget?: boolean };
+
+interface SavedUnitState extends SavedFactionUnitFields {
   id: number;
   type: string;
   team: number;
@@ -308,6 +351,19 @@ interface SavedSnapshot extends MatchModeAndSystemFields {
   mutators?: Record<string, unknown> | null;
   /** Per-team last-seen state of rule objects under fog (#61); absent in older saves. */
   fogMemory?: FogMemorySnapshot;
+  slagPools?: SlagPoolEntry[];
+  photonicLinks?: PhotonicLinkEntry[];
+  scrapCrates?: ScrapCrateEntry[];
+  craterMines?: CraterMineEntry[];
+  nextFactionMechId?: number;
+}
+
+interface FactionMechCollectionsHost {
+  slagPools?: SlagPoolEntry[];
+  photonicLinks?: PhotonicLinkEntry[];
+  scrapCrates?: ScrapCrateEntry[];
+  craterMines?: CraterMineEntry[];
+  _nextFactionMechId?: number;
 }
 
 /**
@@ -930,6 +986,11 @@ export const serializationMethods = {
         sleeperState: b.sleeperState,
         stealthed: b.stealthed,
         ambushShotsRemaining: b.ambushShotsRemaining,
+        ...(b.furnaceStacks !== undefined ? { furnaceStacks: b.furnaceStacks } : {}),
+        ...(b.harmonicTier !== undefined ? { harmonicTier: b.harmonicTier } : {}),
+        ...(b.siphonPower !== undefined ? { siphonPower: b.siphonPower } : {}),
+        ...(b.freezeTimer !== undefined ? { freezeTimer: b.freezeTimer } : {}),
+        ...(b.armorFractureTimer !== undefined ? { armorFractureTimer: b.armorFractureTimer } : {}),
       });
     }
 
@@ -1000,6 +1061,39 @@ export const serializationMethods = {
         firingRevealTimer: u.firingRevealTimer || 0,
         cryoChillTimer: (u.cryoChillTimer as number) || 0,
         exposedTimer: (u.exposedTimer as number) || 0,
+        ...(u.shieldHp !== undefined ? { shieldHp: u.shieldHp } : {}),
+        ...(u.maxShieldHp !== undefined ? { maxShieldHp: u.maxShieldHp } : {}),
+        ...(u.shieldRegenDelay !== undefined ? { shieldRegenDelay: u.shieldRegenDelay } : {}),
+        ...(u.scrapTier !== undefined ? { scrapTier: u.scrapTier } : {}),
+        ...(u.corrosionStacks !== undefined ? { corrosionStacks: u.corrosionStacks } : {}),
+        ...(u.corrosionTimer !== undefined ? { corrosionTimer: u.corrosionTimer } : {}),
+        ...(u.anchored !== undefined ? { anchored: Boolean(u.anchored) } : {}),
+        ...((u as { anchorTarget?: boolean }).anchorTarget !== undefined
+          ? { anchorTarget: Boolean((u as { anchorTarget?: boolean }).anchorTarget) }
+          : {}),
+        ...(u.anchorProgress !== undefined ? { anchorProgress: u.anchorProgress } : {}),
+        ...(u.cloaked !== undefined ? { cloaked: Boolean(u.cloaked) } : {}),
+        ...(u.stealthed !== undefined ? { stealthed: Boolean(u.stealthed) } : {}),
+        ...(u.cloakTimer !== undefined ? { cloakTimer: u.cloakTimer } : {}),
+        ...(u.leapCooldown !== undefined ? { leapCooldown: u.leapCooldown } : {}),
+        ...(u.harpoonCooldown !== undefined ? { harpoonCooldown: u.harpoonCooldown } : {}),
+        ...(u.harpoonedTimer !== undefined ? { harpoonedTimer: u.harpoonedTimer } : {}),
+        ...(u.harpoonedById !== undefined ? { harpoonedById: u.harpoonedById } : {}),
+        ...(u.bountyTimer !== undefined ? { bountyTimer: u.bountyTimer } : {}),
+        ...(u.thermalMarkTimer !== undefined ? { thermalMarkTimer: u.thermalMarkTimer } : {}),
+        ...(u.preyMarkTimer !== undefined ? { preyMarkTimer: u.preyMarkTimer } : {}),
+        ...(u.burnTimer !== undefined ? { burnTimer: u.burnTimer } : {}),
+        ...(u.burnDps !== undefined ? { burnDps: u.burnDps } : {}),
+        ...(u.morphTargetType !== undefined ? { morphTargetType: u.morphTargetType } : {}),
+        ...(u.morphProgress !== undefined ? { morphProgress: u.morphProgress } : {}),
+        ...(u.packedBuildingType !== undefined ? { packedBuildingType: u.packedBuildingType } : {}),
+        ...(u.mirageDecoyCooldown !== undefined ? { mirageDecoyCooldown: u.mirageDecoyCooldown } : {}),
+        ...(u.isDecoy !== undefined ? { isDecoy: Boolean(u.isDecoy) } : {}),
+        ...(u.decoyTimer !== undefined ? { decoyTimer: u.decoyTimer } : {}),
+        ...(u.decoyOwnerId !== undefined ? { decoyOwnerId: u.decoyOwnerId } : {}),
+        ...(u.isBroodling !== undefined ? { isBroodling: Boolean(u.isBroodling) } : {}),
+        ...(u.broodlingTimer !== undefined ? { broodlingTimer: u.broodlingTimer } : {}),
+        ...(u.canCrossWater !== undefined ? { canCrossWater: Boolean(u.canCrossWater) } : {}),
       });
     }
 
@@ -1095,6 +1189,18 @@ export const serializationMethods = {
       hazards: this.hazards?.serialize?.() || null,
       strategy: this.strategy?.serialize?.() || null,
       waveSurvival: this.waveSurvival?.serialize?.() || null,
+      ...(() => {
+        const fSim = this as unknown as FactionMechCollectionsHost;
+        return {
+          slagPools: Array.isArray(fSim.slagPools) ? fSim.slagPools.map((p) => ({ ...p })) : [],
+          photonicLinks: Array.isArray(fSim.photonicLinks) ? fSim.photonicLinks.map((l) => ({ ...l })) : [],
+          scrapCrates: Array.isArray(fSim.scrapCrates) ? fSim.scrapCrates.map((c) => ({ ...c })) : [],
+          craterMines: Array.isArray(fSim.craterMines) ? fSim.craterMines.map((m) => ({ ...m })) : [],
+          ...(typeof fSim._nextFactionMechId === 'number' && Number.isFinite(fSim._nextFactionMechId)
+            ? { nextFactionMechId: fSim._nextFactionMechId }
+            : {}),
+        };
+      })(),
     };
   },
 
@@ -1303,7 +1409,8 @@ export const serializationMethods = {
     if (Array.isArray(snap.buildings)) {
       for (let i = 0; i < snap.buildings.length; i++) {
         const sb = snap.buildings[i];
-        const def = BUILDINGS[sb.type];
+        const ts = this.teams[sb.team];
+        const def = resolveBuildingDef(sb.type, ts?.faction) ?? BUILDINGS[sb.type];
         if (!def) continue;
         if (typeof this.map.flattenCraterArea === 'function') {
           this.map.flattenCraterArea(sb.tx, sb.tz, def.w, def.h);
@@ -1311,7 +1418,7 @@ export const serializationMethods = {
         const wx = (sb.tx + def.w * 0.5) * TILE_SIZE;
         const wz = (sb.tz + def.h * 0.5) * TILE_SIZE;
         const wy = this.map.getHeightAtWorld(wx, wz);
-        const ts = this.teams[sb.team];
+        const bFaction = this.getFaction(sb.team);
         const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
         const prog = sb.buildProgress !== undefined && Number.isFinite(sb.buildProgress) ? sb.buildProgress : 1.0;
         const hasDrones = sb.type === 'hive' || (def.droneMax ?? 0) > 0;
@@ -1366,7 +1473,9 @@ export const serializationMethods = {
           _upgradePaidAlloy: sb.upgradePaidAlloy || 0,
           _baseMaxHp:
             sb.baseMaxHp ||
-            (sb.type === 'yard' ? Math.round((def.hp || 1800) * (this.getFaction(sb.team)?.hpMult ?? 1.0)) : undefined),
+            (sb.type === 'yard'
+              ? Math.round((def.hp || 1800) * (bFaction?.buildingHpMult ?? bFaction?.hpMult ?? 1.0))
+              : undefined),
           allianceTeam: this._getAlliance(sb.team),
           _paidCredits: sb.paidCredits ?? null,
           _paidAlloy: sb.paidAlloy ?? null,
@@ -1399,6 +1508,21 @@ export const serializationMethods = {
           sleeperState: sb.sleeperState,
           stealthed: sb.stealthed,
           ambushShotsRemaining: sb.ambushShotsRemaining,
+          ...(typeof sb.furnaceStacks === 'number' && Number.isFinite(sb.furnaceStacks)
+            ? { furnaceStacks: sb.furnaceStacks }
+            : {}),
+          ...(typeof sb.harmonicTier === 'number' && Number.isFinite(sb.harmonicTier)
+            ? { harmonicTier: sb.harmonicTier }
+            : {}),
+          ...(typeof sb.siphonPower === 'number' && Number.isFinite(sb.siphonPower)
+            ? { siphonPower: sb.siphonPower }
+            : {}),
+          ...(typeof sb.freezeTimer === 'number' && Number.isFinite(sb.freezeTimer)
+            ? { freezeTimer: sb.freezeTimer }
+            : {}),
+          ...(typeof sb.armorFractureTimer === 'number' && Number.isFinite(sb.armorFractureTimer)
+            ? { armorFractureTimer: sb.armorFractureTimer }
+            : {}),
         };
         this.buildings.push(building);
         if (sb.id >= maxId) maxId = sb.id + 1;
@@ -1518,6 +1642,78 @@ export const serializationMethods = {
         if (typeof su.patrolIndex === 'number' && Number.isFinite(su.patrolIndex)) {
           u.patrolIndex = su.patrolIndex;
         }
+        if (typeof su.shieldHp === 'number' && Number.isFinite(su.shieldHp)) u.shieldHp = su.shieldHp;
+        if (typeof su.maxShieldHp === 'number' && Number.isFinite(su.maxShieldHp)) u.maxShieldHp = su.maxShieldHp;
+        if (typeof su.shieldRegenDelay === 'number' && Number.isFinite(su.shieldRegenDelay)) {
+          u.shieldRegenDelay = su.shieldRegenDelay;
+        }
+        if (typeof su.scrapTier === 'number' && Number.isFinite(su.scrapTier)) u.scrapTier = su.scrapTier;
+        if (typeof su.corrosionStacks === 'number' && Number.isFinite(su.corrosionStacks)) {
+          u.corrosionStacks = su.corrosionStacks;
+        }
+        if (typeof su.corrosionTimer === 'number' && Number.isFinite(su.corrosionTimer)) {
+          u.corrosionTimer = su.corrosionTimer;
+        }
+        if (su.anchored !== undefined) u.anchored = Boolean(su.anchored);
+        if (su.anchorTarget !== undefined) {
+          (u as { anchorTarget?: boolean }).anchorTarget = Boolean(su.anchorTarget);
+        } else if (su.anchored) {
+          (u as { anchorTarget?: boolean }).anchorTarget = true;
+        }
+        if (typeof su.anchorProgress === 'number' && Number.isFinite(su.anchorProgress)) {
+          u.anchorProgress = su.anchorProgress;
+        }
+        if (su.cloaked !== undefined) u.cloaked = Boolean(su.cloaked);
+        if (su.stealthed !== undefined) u.stealthed = Boolean(su.stealthed);
+        if (typeof su.cloakTimer === 'number' && Number.isFinite(su.cloakTimer)) u.cloakTimer = su.cloakTimer;
+        if (typeof su.leapCooldown === 'number' && Number.isFinite(su.leapCooldown)) u.leapCooldown = su.leapCooldown;
+        if (typeof su.harpoonCooldown === 'number' && Number.isFinite(su.harpoonCooldown)) {
+          u.harpoonCooldown = su.harpoonCooldown;
+        }
+        if (typeof su.harpoonedTimer === 'number' && Number.isFinite(su.harpoonedTimer)) {
+          u.harpoonedTimer = su.harpoonedTimer;
+        }
+        if (su.harpoonedById !== undefined) {
+          u.harpoonedById =
+            typeof su.harpoonedById === 'number' && Number.isFinite(su.harpoonedById) ? su.harpoonedById : null;
+        }
+        if (typeof su.bountyTimer === 'number' && Number.isFinite(su.bountyTimer)) u.bountyTimer = su.bountyTimer;
+        if (typeof su.thermalMarkTimer === 'number' && Number.isFinite(su.thermalMarkTimer)) {
+          u.thermalMarkTimer = su.thermalMarkTimer;
+        }
+        if (typeof su.preyMarkTimer === 'number' && Number.isFinite(su.preyMarkTimer)) {
+          u.preyMarkTimer = su.preyMarkTimer;
+        }
+        if (typeof su.burnTimer === 'number' && Number.isFinite(su.burnTimer)) u.burnTimer = su.burnTimer;
+        if (typeof su.burnDps === 'number' && Number.isFinite(su.burnDps)) u.burnDps = su.burnDps;
+        if (su.morphTargetType !== undefined) {
+          u.morphTargetType = typeof su.morphTargetType === 'string' ? su.morphTargetType : null;
+          (u as { morphTarget?: string | null }).morphTarget = u.morphTargetType;
+        }
+        if (typeof su.morphProgress === 'number' && Number.isFinite(su.morphProgress)) {
+          u.morphProgress = su.morphProgress;
+          if (su.morphProgress > 0 && u.morphTargetType) {
+            (u as { morphing?: boolean }).morphing = true;
+          }
+        }
+        if (su.packedBuildingType !== undefined) {
+          u.packedBuildingType =
+            su.packedBuildingType === 'factory' || su.packedBuildingType === 'droidbay' ? su.packedBuildingType : null;
+        }
+        if (typeof su.mirageDecoyCooldown === 'number' && Number.isFinite(su.mirageDecoyCooldown)) {
+          u.mirageDecoyCooldown = su.mirageDecoyCooldown;
+        }
+        if (su.isDecoy !== undefined) u.isDecoy = Boolean(su.isDecoy);
+        if (typeof su.decoyTimer === 'number' && Number.isFinite(su.decoyTimer)) u.decoyTimer = su.decoyTimer;
+        if (su.decoyOwnerId !== undefined) {
+          u.decoyOwnerId =
+            typeof su.decoyOwnerId === 'number' && Number.isFinite(su.decoyOwnerId) ? su.decoyOwnerId : null;
+        }
+        if (su.isBroodling !== undefined) u.isBroodling = Boolean(su.isBroodling);
+        if (typeof su.broodlingTimer === 'number' && Number.isFinite(su.broodlingTimer)) {
+          u.broodlingTimer = su.broodlingTimer;
+        }
+        if (su.canCrossWater !== undefined) u.canCrossWater = Boolean(su.canCrossWater);
         if (su.id >= maxId) maxId = su.id + 1;
       }
     }
@@ -1558,11 +1754,28 @@ export const serializationMethods = {
     }
     this._influenceVersion = (this._influenceVersion || 0) + 1;
 
-    // 8. Restore persistent rubble & wreckage
+    // 8. Restore persistent rubble, wreckage & faction mechanic collections
     this.rubblePiles = Array.isArray(snap.rubblePiles) ? snap.rubblePiles.map((r) => ({ ...r })) : [];
     this.wreckage = Array.isArray(snap.wreckage) ? snap.wreckage.map((w) => ({ ...w })) : [];
     this.rubbleVersion++;
     this.wreckageVersion++;
+    {
+      const fSim = this as unknown as FactionMechCollectionsHost;
+      fSim.slagPools = Array.isArray(snap.slagPools) ? snap.slagPools.filter(Boolean).map((p) => ({ ...p })) : [];
+      fSim.photonicLinks = Array.isArray(snap.photonicLinks)
+        ? snap.photonicLinks.filter(Boolean).map((l) => ({ ...l }))
+        : [];
+      fSim.scrapCrates = Array.isArray(snap.scrapCrates) ? snap.scrapCrates.filter(Boolean).map((c) => ({ ...c })) : [];
+      fSim.craterMines = Array.isArray(snap.craterMines) ? snap.craterMines.filter(Boolean).map((m) => ({ ...m })) : [];
+      let maxMechId =
+        typeof snap.nextFactionMechId === 'number' && Number.isFinite(snap.nextFactionMechId)
+          ? snap.nextFactionMechId
+          : (fSim._nextFactionMechId ?? 0);
+      for (const p of fSim.slagPools) if (typeof p.id === 'number' && p.id > maxMechId) maxMechId = p.id;
+      for (const c of fSim.scrapCrates) if (typeof c.id === 'number' && c.id > maxMechId) maxMechId = c.id;
+      for (const m of fSim.craterMines) if (typeof m.id === 'number' && m.id > maxMechId) maxMechId = m.id;
+      fSim._nextFactionMechId = maxMechId;
+    }
 
     // 9. Restore crystals
     if (snap.crystalState && this.crystalSim?.restore) {

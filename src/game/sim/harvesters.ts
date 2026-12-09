@@ -111,6 +111,14 @@ function assignDropoffRouteOrFallback(
   return false;
 }
 
+function getHarvesterMoveClass(u: SimUnitState): string {
+  return u.movementClass || (u.maglev || u.canCrossWater ? 'hover' : 'ground');
+}
+
+function getHarvesterRange(sim: Simulation, u: SimUnitState): number {
+  return sim.teams[u.team]?.faction === 'glassbone' ? 3.5 : 1.85;
+}
+
 function routeHarvesterToWorld(
   sim: Simulation,
   u: SimUnitState,
@@ -120,6 +128,7 @@ function routeHarvesterToWorld(
   return sim.pathfinder.findPathWorld(u.x, u.z, wx, wz, {
     teamAlliance: sim._getAlliance(u.team),
     teamId: u.team,
+    movementClass: getHarvesterMoveClass(u),
   });
 }
 
@@ -180,7 +189,7 @@ export const harvesterMethods = {
   ): { path: Array<{ x: number; z: number }>; dest: { x: number; z: number } } | null {
     if (!u || !building) return null;
     const teamAlliance = this._getAlliance(u.team);
-    const moveClass = u.movementClass || 'ground';
+    const moveClass = getHarvesterMoveClass(u);
     const tryDest = (
       wx: number,
       wz: number
@@ -261,18 +270,35 @@ export const harvesterMethods = {
         const w = this.crystalSim.getTileCrystalWorldPos(target.tx, target.tz);
         const start = this.map.worldToTile(u.x, u.z);
         const dist = Math.hypot(w.x - u.x, w.z - u.z);
-        if (dist <= 1.85 || (start.tx === target.tx && start.tz === target.tz)) {
+        const harvRange = getHarvesterRange(this, u);
+        if (dist <= harvRange || (start.tx === target.tx && start.tz === target.tz)) {
           this._clearWorkerPathBlocked(u);
           u.path = [];
           u.state = HARV_STATE.HARVESTING;
           u.stuckTimer = 0;
           return;
         }
-        const path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
+        const moveClass = getHarvesterMoveClass(u);
+        let path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
           teamAlliance: this._getAlliance(u.team),
           teamId: u.team,
+          movementClass: moveClass,
           allowPartial: false,
         });
+        if (path.length === 0 && harvRange > 2.0) {
+          const partial = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
+            teamAlliance: this._getAlliance(u.team),
+            teamId: u.team,
+            movementClass: moveClass,
+            allowPartial: true,
+          });
+          if (partial.length > 0) {
+            const end = partial[partial.length - 1];
+            if (Math.hypot(end.x - w.x, end.z - w.z) <= harvRange) {
+              path = partial;
+            }
+          }
+        }
         if (path.length > 0) {
           this._clearWorkerPathBlocked(u);
           u.path = path;
@@ -310,7 +336,10 @@ export const harvesterMethods = {
       }
       const w = this.crystalSim.getTileCrystalWorldPos(tx, tz);
       const dist = Math.hypot(w.x - u.x, w.z - u.z);
-      if (dist <= 1.65) {
+      const harvRange = getHarvesterRange(this, u);
+      const arriveDist = harvRange > 2.0 ? harvRange : 1.65;
+      const fallbackDist = harvRange > 2.0 ? harvRange + 0.2 : 2.15;
+      if (dist <= arriveDist) {
         u.path = [];
         u.state = HARV_STATE.HARVESTING;
         u.stuckTimer = 0;
@@ -318,7 +347,7 @@ export const harvesterMethods = {
       }
       const arrived = this._followPath(u, dt);
       if (arrived || u.stuckTimer > 3.5) {
-        if (Math.hypot(w.x - u.x, w.z - u.z) <= 2.15) {
+        if (Math.hypot(w.x - u.x, w.z - u.z) <= fallbackDist) {
           u.state = HARV_STATE.HARVESTING;
         } else {
           u.badCrystalCooldown.set(tz * MAP_SIZE + tx, this.time + 5.0);
@@ -339,6 +368,9 @@ export const harvesterMethods = {
         return;
       }
 
+      const harvRange = getHarvesterRange(this, u);
+      const adjMaxDist = harvRange > 2.0 ? harvRange : 2.15;
+      const keepRange = harvRange > 2.0 ? harvRange + 0.25 : 2.25;
       let tc = u.targetCrystal;
       if (!tc || !this._isHarvestableCrystalTile(tc.tx, tc.tz)) {
         if (u.waypoints && u.waypoints.length > 0 && this._advanceWaypointOrPatrol(u)) {
@@ -348,7 +380,7 @@ export const harvesterMethods = {
         if (adj) {
           u.targetCrystal = adj;
           const w = this.crystalSim.getTileCrystalWorldPos(adj.tx, adj.tz);
-          if (Math.hypot(w.x - u.x, w.z - u.z) > 2.15) {
+          if (Math.hypot(w.x - u.x, w.z - u.z) > adjMaxDist) {
             u.path = routeHarvesterToWorld(this, u, w.x, w.z);
             u.state = HARV_STATE.MOVE_TO_CRYSTAL;
             return;
@@ -367,7 +399,7 @@ export const harvesterMethods = {
       }
 
       const w = this.crystalSim.getTileCrystalWorldPos(tc.tx, tc.tz);
-      if (Math.hypot(w.x - u.x, w.z - u.z) > 2.25) {
+      if (Math.hypot(w.x - u.x, w.z - u.z) > keepRange) {
         u.path = routeHarvesterToWorld(this, u, w.x, w.z);
         u.state = u.path.length > 0 ? HARV_STATE.MOVE_TO_CRYSTAL : HARV_STATE.SEEK_CRYSTAL;
         return;
@@ -450,7 +482,8 @@ export const harvesterMethods = {
       const dxEdge = Math.max(0, Math.abs(u.x - ref.x) - ref.w * TILE_SIZE * 0.5);
       const dzEdge = Math.max(0, Math.abs(u.z - ref.z) - ref.h * TILE_SIZE * 0.5);
       const harvAlliance = this._getAlliance(u.team);
-      const dockWalkable = this.pathfinder.isWorldWalkableFast(dockX, dockZ, harvAlliance, 0);
+      const moveCode = u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
+      const dockWalkable = this.pathfinder.isWorldWalkableFast(dockX, dockZ, harvAlliance, moveCode, u.team);
       const southAdjacent = u.z >= ref.z - 0.4 && Math.hypot(dxEdge, dzEdge) <= 2.25;
       if (dist <= 1.25 || (southAdjacent && (!dockWalkable || (u.stuckTimer || 0) > 1.2))) {
         this._clearWorkerPathBlocked(u);
@@ -531,8 +564,19 @@ export const harvesterMethods = {
       u.unloadTimer += dt * refAdjMult;
 
       if (u.unloadTimer >= u.unloadTime) {
+        // Glassbone stand-off prism mining beam extracts +20% purer refined Vitrix yield (+5% per Photonic Lattice tier on refinery/yard).
+        const isGlassbone = this.teams[u.team]?.faction === 'glassbone';
+        let glassboneHarmonicTier = 0;
+        if (isGlassbone) {
+          glassboneHarmonicTier = Math.max(
+            ref.harmonicTier ?? 0,
+            this.buildings.find((b) => b.team === u.team && b.type === 'yard' && b.hp > 0)?.harmonicTier ?? 0
+          );
+        }
+        const glassboneYieldMult = isGlassbone ? 1.2 + Math.min(2, glassboneHarmonicTier) * 0.05 : 1.0;
         const payout = Math.round(
           (u.cargoValue || 0) *
+            glassboneYieldMult *
             (this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0) *
             (this.doomsday?.getEconomyYieldMult?.() ?? 1.0) *
             this._getUnfairAiMult(u.team, 'incomeMult')

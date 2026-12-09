@@ -1094,9 +1094,9 @@ export const BUILDINGS: Record<string, BuildingDef> = {
       },
       rustborn: {
         weapon: {
-          range: 10.5,
-          splash: 2.6,
-          damage: 92,
+          range: 13.5,
+          splash: 2.8,
+          damage: 115,
         },
       },
     },
@@ -1354,6 +1354,9 @@ export const UNITS: Record<string, UnitDef> = {
     selfRepair: 0.5,
     weapon: null,
     factionOverrides: {
+      glassbone: {
+        unloadTime: 2.6,
+      },
       aurelia: {
         movementClass: 'hover',
         canCrossWater: true,

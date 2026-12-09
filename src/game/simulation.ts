@@ -97,6 +97,17 @@ import { serializationMethods } from './sim/serialization.js';
 export { SAVE_VERSION, validateSavedSnapshot, validateSavedMatchPayload } from './sim/serialization.js';
 import { netCommandsMethods } from './sim/netCommands.js';
 import { netSnapshotApplyMethods } from './sim/netSnapshotApply.js';
+import {
+  factionMechanicsMethods,
+  stepFactionMechanics,
+  type CraterMineEntry,
+  type FactionBuildingLike,
+  type FactionMechanicsSimLike,
+  type FactionUnitLike,
+  type PhotonicLinkEntry,
+  type ScrapCrateEntry,
+  type SlagPoolEntry,
+} from './sim/factionMechanics.js';
 import { createAiControllersForSim, snapshotUnitPrevPose, stepDronePrevAndDecay } from './sim/simHelpers.js';
 
 export interface SimQueueItem extends ProductionQueueItem {
@@ -112,6 +123,10 @@ export interface SimTeamState extends TeamState {
   _readyPaidAlloy?: number;
   _alloyAlertCooldown?: number;
   _trainerRoundRobin?: Record<string, number>;
+  _lastSiphonPower?: number;
+  heliosTier?: number;
+  regulatoryFreezeTimer?: number;
+  regulatoryFreezeMult?: number;
   queues: {
     building: SimQueueItem[];
     droid: SimQueueItem[];
@@ -127,7 +142,55 @@ export interface SimWaypoint {
   attackMove?: boolean;
 }
 
-export interface SimUnitState extends UnitState {
+type SimUnitFactionStatus = Pick<
+  FactionUnitLike,
+  | '_baseMaxHp'
+  | 'burnTimer'
+  | 'burnDps'
+  | 'slagSlowTimer'
+  | 'slagSlowMult'
+  | 'decoyDamageMult'
+  | 'morphArmorMult'
+  | 'scrapRofMult'
+  | 'scrapDmgMult'
+  | 'volatileNitroCore'
+  | 'harpoonedTimer'
+  | 'harpoonSlowMult'
+  | 'thermalMarkTimer'
+  | 'thermalMarkMult'
+  | 'orbitalMirrorTimer'
+  | 'orbitalMirrorDmgMult'
+  | 'orbitalMirrorRangeMult'
+  | 'preyMarkTimer'
+  | 'preyHuntTimer'
+  | 'preySpeedMult'
+  | 'bountyTimer'
+  | 'bountyMarkTeam'
+  | 'magneticSlowTimer'
+  | 'magneticSlowMult'
+  | 'sightJamTimer'
+  | 'sightJamMult'
+>;
+
+type SimBuildingFactionStatus = Pick<
+  FactionBuildingLike,
+  | 'corrosionStacks'
+  | 'corrosionTimer'
+  | 'thermalMarkTimer'
+  | 'thermalMarkMult'
+  | 'orbitalMirrorTimer'
+  | 'orbitalMirrorDmgMult'
+  | 'orbitalMirrorRangeMult'
+  | 'bountyTimer'
+  | 'bountyMarkTeam'
+  | 'sightJamTimer'
+  | 'sightJamMult'
+  | 'freezeTimer'
+  | 'armorFractureTimer'
+  | 'armorFractureReduction'
+>;
+
+export interface SimUnitState extends UnitState, SimUnitFactionStatus {
   prevX: number;
   prevZ: number;
   vx: number;
@@ -205,6 +268,14 @@ export interface SimUnitState extends UnitState {
   _wallX?: number;
   _wallZ?: number;
   _wallBehind?: boolean;
+  _prevAnchored?: boolean;
+  _prevAnchorTarget?: boolean;
+  _prevMorphing?: boolean;
+  _prevScrapTier?: number;
+  packedBuildingType?: 'factory' | 'droidbay' | null;
+  blindFlashTimer?: number;
+  isBroodling?: boolean;
+  broodlingTimer?: number;
 }
 
 export interface InfluenceSource {
@@ -216,7 +287,7 @@ export interface InfluenceSource {
   radiusWorld: number;
 }
 
-export interface SimBuildingState extends BuildingState {
+export interface SimBuildingState extends BuildingState, SimBuildingFactionStatus {
   cooldown: number;
   recoil: number;
   charge: number;
@@ -248,6 +319,7 @@ export interface SimBuildingState extends BuildingState {
   _infVer?: number;
   _simIdx?: number;
   _visitSeq?: number;
+  blindFlashTimer?: number;
 }
 
 export interface SimRepairDrone {
@@ -370,6 +442,7 @@ export interface SimActiveSwarm {
   bonusVsVehicle?: number;
   bonusVsDroid?: number;
   bonusVsBuilding?: number;
+  corrosiveStacks?: number;
   _netX?: number;
   _netY?: number;
   _netZ?: number;
@@ -408,6 +481,13 @@ export interface SimProjectile {
   bonusVsVehicle: number;
   bonusVsDroid: number;
   bonusVsBuilding: number;
+  bonusVsGarrison?: number;
+  empShieldMult?: number;
+  corrosiveStacks?: number;
+  burnDps?: number;
+  burnDuration?: number;
+  burnsVitrix?: boolean;
+  spawnsSlag?: boolean;
   weavePhase?: number;
   weaveAmp?: number;
   liftHeight?: number;
@@ -1044,6 +1124,8 @@ export interface SimFog {
   reset: () => void;
   isWorldExplored: (wx: number, wz: number) => boolean;
   isExplored: (tx: number, tz: number) => boolean;
+  isVisible?: (tx: number, tz: number) => boolean;
+  isWorldVisible?: (wx: number, wz: number) => boolean;
   [key: string]: unknown;
 }
 
@@ -1207,6 +1289,8 @@ export interface SimStrategySystem extends SimSerializableSubsystem {
   getUnlockedDirectives?: (team: number) => string[];
   isDirectiveUnlocked?: (team: number, edictId: string) => boolean;
   getDoctrineBonuses?: (team: number) => StrategyDoctrineBonuses | null;
+  getHarpoonSpeedMult?: (unit: SimUnitState) => number;
+  towAuto?: { isRetreating?: (rigId: number) => boolean; [key: string]: unknown };
   getLogisticsBoost?: (team: number) => number;
   getAdjacencyBonus?: (building: SimBuildingState) => StrategyAdjacencyBonuses | null;
   getLeviathanAura?: (unit: SimUnitState) => LeviathanAuraBonuses | null;
@@ -1386,6 +1470,11 @@ export class Simulation {
   _influenceVersion: number;
   beams: SimBeam[];
   effects: SimEffect[];
+  slagPools: SlagPoolEntry[];
+  photonicLinks: PhotonicLinkEntry[];
+  scrapCrates: ScrapCrateEntry[];
+  craterMines: CraterMineEntry[];
+  _nextFactionMechId?: number;
   popups: SimPopup[];
   alerts: SimAlert[];
   lights: SimLight[];
@@ -1899,6 +1988,11 @@ export class Simulation {
     this._influenceVersion = 1;
     this.beams = [];
     this.effects = [];
+    this.slagPools = [];
+    this.photonicLinks = [];
+    this.scrapCrates = [];
+    this.craterMines = [];
+    this._nextFactionMechId = 1;
     this.popups = [];
     this.alerts = [];
     this.lights = [];
@@ -2554,6 +2648,7 @@ export class Simulation {
       this.sleepers?.update(stepDt);
       this.hazards?.update(stepDt);
       this.strategy?.update(stepDt);
+      stepFactionMechanics(this as unknown as FactionMechanicsSimLike, stepDt);
       this.monolithSiege?.update(stepDt);
       this.waveSurvival?.update?.(stepDt);
       this.nomadic?.update(stepDt);
@@ -3101,6 +3196,10 @@ type CommandsMethods = typeof commandsMethods;
 type SerializationMethods = typeof serializationMethods;
 type NetCommandsMethods = typeof netCommandsMethods;
 type NetSnapshotApplyMethods = typeof netSnapshotApplyMethods;
+type BoundMethods<T> = {
+  [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => R : T[K];
+};
+type FactionMechanicsMethods = BoundMethods<typeof factionMechanicsMethods>;
 
 export interface Simulation
   extends
@@ -3119,7 +3218,8 @@ export interface Simulation
     CommandsMethods,
     SerializationMethods,
     NetCommandsMethods,
-    NetSnapshotApplyMethods {}
+    NetSnapshotApplyMethods,
+    FactionMechanicsMethods {}
 
 Object.assign(
   Simulation.prototype,
@@ -3138,5 +3238,6 @@ Object.assign(
   commandsMethods,
   serializationMethods,
   netCommandsMethods,
-  netSnapshotApplyMethods
+  netSnapshotApplyMethods,
+  factionMechanicsMethods
 );

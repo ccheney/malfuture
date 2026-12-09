@@ -697,7 +697,7 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
   });
   const tank = must(simA.spawnUnit(0, 'tank', (yardA?.x ?? sw.tx * 2) + 3, (yardA?.z ?? sw.tz * 2) + 3));
   simA.teams[0].alloy = 200;
-  simA.damageUnit(tank, 120, null);
+  simA.damageUnit(tank, (tank.shieldHp ?? 0) + 120, null);
   tank._prevHp = tank.hp;
   tank.selfRepairCooldown = 0;
   simA.teams[0].research.add('upg_edict_silent_grid');

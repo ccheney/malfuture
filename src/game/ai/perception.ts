@@ -11,7 +11,7 @@
 
 import { forEachWorldRadiusTile } from '../worldSystemHelpers.js';
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
-import { BUILDINGS, UNITS, REPAIR_CONFIG } from '../config.js';
+import { BUILDINGS, UNITS, REPAIR_CONFIG, resolveBuildingDef, resolveUnitDef } from '../config.js';
 import { normalizeNomadicCrystalAmount } from '../crystalSim.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import type {
@@ -109,6 +109,8 @@ export interface AIUnitState extends Partial<UnitState> {
   hover?: boolean;
   selfRepairCooldown?: number;
   hitFlash?: number;
+  anchorTarget?: boolean;
+  morphing?: boolean;
 }
 
 export interface AIBuildingState extends Partial<BuildingState> {
@@ -368,6 +370,7 @@ export interface AISimulationLike {
   buildings?: AIBuildingState[];
   salvageNodes?: AISalvageNode[];
   scrapFields?: AIScrapField[];
+  scrapCrates?: Array<{ id: number; x: number; y?: number; z: number; amount?: number; life?: number }>;
   wreckage?: Array<{ id: number; x: number; z: number }>;
   orbitalSats?: Array<{
     passesRemaining?: number;
@@ -430,9 +433,13 @@ export interface AISimulationLike {
     } | null;
     getTeamBonuses?: (team: number) => {
       apexProtocol?: boolean;
+      dropBunkerUnlocked?: boolean;
+      dropBunkerReady?: boolean;
       faction?: string;
       [key: string]: unknown;
     } | null;
+    canUseDropBunker?: (team: number) => boolean;
+    triggerDropBunker?: (team: number, wx: number, wz: number) => boolean;
     getHudSummary?: () => { teamCounts?: Record<number, number> } | null;
   } | null;
   caches?: {
@@ -531,6 +538,7 @@ export interface AISimulationLike {
     getDiplomacy?: (teamA: number, teamB: number) => string;
     isBuildingLockedDown?: (building: never) => boolean;
     isDirectiveUnlocked?: (team: number, edictId: string) => boolean;
+    harpoonTarget?: (rig: unknown, targetId: number) => unknown;
   } | null;
   getEffectiveCost?: (team: number, baseCost: number, kind?: 'unit' | 'building' | 'other') => number;
   getInfluenceSources?: (
@@ -563,6 +571,8 @@ export interface AISimulationLike {
   issueEngineerAction?: (unitIds: number[], buildingId: number) => void;
   castPower?: (team: number, powerId: string, wx: number, wz: number) => boolean;
   executeNetCommand?: (team: number, cmd: string, payload?: Record<string, unknown>) => boolean;
+  toggleSiegeAnchor?: (team: number, unitIds: number | readonly number[]) => boolean;
+  startChitinMorph?: (team: number, unitIds: number | readonly number[], morphType: string) => boolean;
 }
 
 export interface KnownEnemyBuilding {
@@ -602,6 +612,7 @@ export interface KnownEnemyUnit {
   maxHp: number;
   isHarvester: boolean;
   isMcv?: boolean;
+  isDecoy?: boolean;
   inCover?: boolean;
   coverDamageMult?: number;
 }
@@ -1129,7 +1140,10 @@ function computeUnitThreatValue(u: AIUnitState, def: UnitDef | undefined): numbe
   const base = UNIT_THREAT_WEIGHTS[u.type] ?? Math.max(0.6, ((def?.cost || 300) + (def?.alloyCost || 0) * 1.5) / 260);
   const maxHp = Math.max(1, u.maxHp || def?.hp || 100);
   const hpFrac = clamp((u.hp ?? maxHp) / maxHp, 0, 1);
-  return base * (0.55 + 0.45 * hpFrac);
+  const shieldBonus = u.shieldHp && u.shieldHp > 0 ? 1 + 0.25 * clamp(u.shieldHp / maxHp, 0, 0.5) : 1.0;
+  const scrapBonus = u.scrapTier && u.scrapTier > 0 ? 1 + Math.min(2, u.scrapTier) * 0.12 : 1.0;
+  const decoyMult = u.isDecoy ? 0.2 : 1.0;
+  return base * (0.55 + 0.45 * hpFrac) * shieldBonus * scrapBonus * decoyMult;
 }
 
 function isBuildingInLiveVision(
@@ -1485,7 +1499,8 @@ export class AIPerception {
         }
       }
 
-      const def: BuildingDef | undefined = BUILDINGS[b.type];
+      const enemyFaction = this.sim.teams?.[b.team]?.faction || this.sim.teams?.[b.team]?.factionId;
+      const def: BuildingDef | undefined = resolveBuildingDef(b.type, enemyFaction) || BUILDINGS[b.type];
       visibleIds.add(b.id);
       const existing = this.knownEnemyBuildings.get(b.id);
       const w = b.w || def?.w || 1;
@@ -1593,7 +1608,8 @@ export class AIPerception {
       }
       if (u.stealthed && !u.relicExposed) continue;
 
-      const def: UnitDef | undefined = UNITS[u.type];
+      const enemyFaction = this.sim.teams?.[u.team]?.faction || this.sim.teams?.[u.team]?.factionId;
+      const def: UnitDef | undefined = resolveUnitDef(u.type, enemyFaction) || UNITS[u.type];
       const movementClass = getMovementClass(u, def);
       const flying = Boolean(u.flying || u.isAir || def?.flying);
       const isInfantry = (u.category === 'droid' || def?.category === 'droid') && !flying;
@@ -1616,6 +1632,7 @@ export class AIPerception {
       const maxHp = u.maxHp || def?.hp || u.hp;
       const isHarvester = u.type === 'harvester';
       const isMcv = u.type === 'mcv' || Boolean(u.isMcv || def?.isMcv);
+      const isDecoy = Boolean(u.isDecoy);
       const existing = this.knownEnemyUnits.get(u.id);
       if (existing) {
         existing.type = u.type;
@@ -1630,6 +1647,7 @@ export class AIPerception {
         existing.maxHp = maxHp;
         existing.isHarvester = isHarvester;
         existing.isMcv = isMcv;
+        existing.isDecoy = isDecoy;
         existing.inCover = inCover;
         existing.coverDamageMult = coverDamageMult;
       } else {
@@ -1647,6 +1665,7 @@ export class AIPerception {
           maxHp,
           isHarvester,
           isMcv,
+          isDecoy,
           inCover,
           coverDamageMult,
         });
@@ -1739,6 +1758,7 @@ export class AIPerception {
     }
 
     for (const rec of this.knownEnemyUnits.values()) {
+      if (rec.isDecoy) continue;
       if (rec.flying || rec.type === 'gunship') counts.air += 1;
       if (rec.type === 'swarmer') counts.swarm += 1;
       if (HEAVY_UNIT_TYPES.has(rec.type)) {

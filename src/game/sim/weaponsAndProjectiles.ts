@@ -3,18 +3,89 @@
  */
 
 import { TILE_SIZE, clamp } from '../../engine/math.js';
-import { VETERANCY } from '../config.js';
+import { BUILDINGS, UNITS, VETERANCY, resolveBuildingDef, resolveUnitDef } from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
 import type { WeaponDef } from '../types.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import type { SimBuildingState, SimProjectile, SimTarget, SimUnitState, Simulation } from '../simulation.js';
+import { getStarshieldPositions } from './buildingsAndPowers.js';
 import { combatCueTeam } from './combatCues.js';
+import {
+  FACTION_MECHANICS_CONSTANTS,
+  applyLinePiercingSabot,
+  consumeCloakBurstMult,
+  getSiegeAnchorModifiers,
+  resolveGlassbonePrismRefraction,
+  spawnSiegeAnchorSlagPool,
+  type FactionMechanicsSimLike,
+} from './factionMechanics.js';
 import {
   ensureUnitSpatialGrid,
   forEachRadiusTile,
   forEachSpatialBuildingInRadius,
   forEachSpatialUnitInRadius,
 } from './simHelpers.js';
+
+function isIlluminatedByAlliedStarshield(sim: Simulation, team: number, x: number, z: number): boolean {
+  const sats = sim.orbitalSats;
+  if (!Array.isArray(sats) || sats.length === 0) return false;
+  for (let t = 0; t < sats.length; t++) {
+    const sat = sats[t];
+    if (!sat || !sat.active || !sim.isAllyTeam(team, t)) continue;
+    const satRTiles = sim.teams[t]?.research?.has('upg_sat_optics') ? 26 : Math.round((sat.radiusTiles || 22) * 0.85);
+    const satRWorld = satRTiles * TILE_SIZE;
+    const r2 = satRWorld * satRWorld;
+    const nodes = getStarshieldPositions(sat);
+    for (let k = 0; k < nodes.length; k++) {
+      const dx = x - nodes[k].x;
+      const dz = z - nodes[k].z;
+      if (dx * dx + dz * dz <= r2) return true;
+    }
+  }
+  return false;
+}
+
+function getTargetTier(sim: Simulation, target: SimTarget): number {
+  if (target.kind === 'unit') {
+    const fac = sim.teams[target.team]?.faction;
+    return resolveUnitDef(target.type, fac)?.tier ?? UNITS[target.type]?.tier ?? 1;
+  }
+  if (target.kind === 'building') {
+    const fac = sim.teams[target.team]?.faction;
+    return resolveBuildingDef(target.type, fac)?.tier ?? BUILDINGS[target.type]?.tier ?? 1;
+  }
+  return 1;
+}
+
+function resolveGlassboneBeamHit(
+  sim: Simulation,
+  attacker: SimUnitState | SimBuildingState,
+  weapon: WeaponDef,
+  target: SimTarget,
+  baseDmg: number,
+  factionId: string | undefined
+): { shotDmg: number; usedGlassbonePrism: boolean } {
+  if (factionId !== 'glassbone' || (target.kind !== 'unit' && target.kind !== 'building')) {
+    return { shotDmg: baseDmg, usedGlassbonePrism: false };
+  }
+  const refr = resolveGlassbonePrismRefraction(
+    sim as unknown as FactionMechanicsSimLike,
+    attacker,
+    weapon,
+    target,
+    baseDmg
+  );
+  if (refr.feederCount > 0 || refr.splitTargetIds.length > 0) {
+    sim.pushAudioEvent('prism_refract', {
+      x: target.x,
+      z: target.z,
+      team: attacker.team,
+      feeders: refr.feederCount,
+      splits: refr.splitTargetIds.length,
+    });
+  }
+  return { shotDmg: refr.amplifiedDmg, usedGlassbonePrism: true };
+}
 
 function detonateVoltaicCrystalsInSplash(
   sim: Simulation,
@@ -127,10 +198,32 @@ export const weaponsAndProjectilesMethods = {
       attacker.kind === 'building' && attacker.type === 'obelisk' && ts?.research?.has('upg_power_grid') ? 1.2 : 1.0;
     const aiRateMult = ts?.research?.has('upg_ai_telemetry') ? 1.2 : 1.0;
     const relicDefRateMult = attacker.kind === 'building' ? (relicBonuses?.defenseFireRateMult ?? 1.0) : 1.0;
-    const stratRateMult = (stratDir?.rofMult ?? 1.0) * (stratAdj?.bastionFireRateMult ?? 1.0);
+    const scrapRateMult =
+      attacker.kind === 'unit' && (attacker.scrapTier ?? 0) >= 1 ? (attacker.scrapRofMult ?? 1.15) : 1.0;
+    let bastionRateMult = stratAdj?.bastionFireRateMult ?? 1.0;
+    if (
+      attacker.kind === 'building' &&
+      ts?.faction === 'ironbloom' &&
+      bastionRateMult === 1.0 &&
+      (attacker.furnaceStacks ?? 0) > 0
+    ) {
+      bastionRateMult = attacker.furnaceStacks! >= 2 ? 1.25 : 1.15;
+    }
+    const stratRateMult = (stratDir?.rofMult ?? 1.0) * bastionRateMult * scrapRateMult;
     attacker.cooldown = weapon.cooldown / (obeliskRateMult * aiRateMult * relicDefRateMult * stratRateMult);
     attacker.recoil = -0.35;
     if (attacker.kind === 'unit') attacker.firingRevealTimer = 2.0;
+
+    // Ironbloom Redline Turrets (furnaceStacks >= 2) gain incendiary burn on shots.
+    const redlineBurn =
+      attacker.kind === 'building' && ts?.faction === 'ironbloom' && (attacker.furnaceStacks ?? 0) >= 2;
+    const effWeapon: WeaponDef = redlineBurn
+      ? {
+          ...weapon,
+          burnDps: Math.max(weapon.burnDps ?? 0, 8),
+          burnDuration: Math.max(weapon.burnDuration ?? 0, 3.0),
+        }
+      : weapon;
 
     const faction = this.getFaction(attacker.team);
     const ammoMult = ts?.research?.has('upg_voltaic_ammo') ? 1.25 : 1.0;
@@ -143,7 +236,7 @@ export const weaponsAndProjectilesMethods = {
       attacker.kind === 'unit' ? (this.strategy?.getWonderBonuses?.(attacker.team)?.damageMult ?? 1.0) : 1.0;
     const ambushMult =
       attacker.kind === 'building' && attacker.type === 'sleeper' && (attacker.ambushShotsRemaining || 0) > 0
-        ? (weapon.ambushBonusMult ?? 1.5)
+        ? (effWeapon.ambushBonusMult ?? 1.5)
         : 1.0;
     if (attacker.kind === 'building' && ambushMult > 1.0) {
       attacker.ambushShotsRemaining = Math.max(0, (attacker.ambushShotsRemaining || 0) - 1);
@@ -154,8 +247,20 @@ export const weaponsAndProjectilesMethods = {
       ts?.isWaveDirector && this.waveSurvival
         ? WaveSurvivalSystem.computeOverdriveStatMult(this.waveSurvival.wave)
         : 1.0;
+    const cloakBurstMult = attacker.kind === 'unit' ? consumeCloakBurstMult(attacker, stratDoc) : 1.0;
+    const decoyDmgMult = attacker.kind === 'unit' && attacker.isDecoy ? (attacker.decoyDamageMult ?? 0.2) : 1.0;
+    const orbitalMirrorDmgMult = (attacker.orbitalMirrorTimer ?? 0) > 0 ? (attacker.orbitalMirrorDmgMult ?? 1.2) : 1.0;
+    const blindFlashDmgMult = (attacker.blindFlashTimer ?? 0) > 0 ? 0.55 : 1.0;
+    const scrapDmgMult =
+      attacker.kind === 'unit' && (attacker.scrapTier ?? 0) >= 2 ? (attacker.scrapDmgMult ?? 1.25) : 1.0;
+    const eliteAntiHeavyMult =
+      ts?.faction === 'aurelia' && stratDoc?.eliteAntiHeavy && getTargetTier(this, target) >= 3 ? 1.2 : 1.0;
+    const starshieldLockMult =
+      ts?.faction === 'aurelia' && isIlluminatedByAlliedStarshield(this, attacker.team, target.x, target.z)
+        ? 1.15
+        : 1.0;
     const dmg =
-      weapon.damage *
+      effWeapon.damage *
       faction.damageMult *
       ammoMult *
       vetDmgMult *
@@ -167,7 +272,14 @@ export const weaponsAndProjectilesMethods = {
       wonderDmgMult *
       ambushMult *
       hazAccMult *
-      overdriveDmgMult;
+      overdriveDmgMult *
+      cloakBurstMult *
+      decoyDmgMult *
+      orbitalMirrorDmgMult *
+      blindFlashDmgMult *
+      scrapDmgMult *
+      eliteAntiHeavyMult *
+      starshieldLockMult;
 
     const isFlyingAttacker = attacker.kind === 'unit' && attacker.flying;
     const muzzleDist = attacker.kind === 'building' ? 0.9 : (attacker.radius || 0.5) + 0.5;
@@ -288,8 +400,23 @@ export const weaponsAndProjectilesMethods = {
         life: 0.16,
         maxLife: 0.16,
       });
-      this._applyWeaponDamage(target, dmg, weapon, attacker);
-      const railChain = this.relics?.getChainTarget?.(attacker, target);
+      const { shotDmg: railDmg, usedGlassbonePrism } = resolveGlassboneBeamHit(
+        this,
+        attacker,
+        effWeapon,
+        target,
+        dmg,
+        ts?.faction
+      );
+      this._applyWeaponDamage(target, railDmg, effWeapon, attacker);
+      if (
+        effWeapon.piercingLine &&
+        attacker.kind === 'unit' &&
+        (target.kind === 'unit' || target.kind === 'building')
+      ) {
+        applyLinePiercingSabot(this as unknown as FactionMechanicsSimLike, attacker, effWeapon, target, railDmg);
+      }
+      const railChain = !usedGlassbonePrism ? this.relics?.getChainTarget?.(attacker, target) : null;
       if (railChain) {
         const cBeam = {
           kind: 'rail',
@@ -305,13 +432,13 @@ export const weaponsAndProjectilesMethods = {
         };
         this.beams.push(cBeam);
         this._recordNetEvent({ k: 'beam', ...cBeam });
-        this._applyWeaponDamage(railChain, dmg * 0.65, weapon, attacker);
+        this._applyWeaponDamage(railChain, railDmg * 0.65, effWeapon, attacker);
       }
       this.createCrater(target.x, target.z, 2.0, 0.45);
-      this._damageNearbyProps(target.x, target.z, Math.max(1.8, weapon.splash || 1.4), dmg * 0.75, attacker);
-      if (weapon.splash > 0) {
-        this._applySplash(target.x, target.z, weapon.splash, dmg * 0.55, attacker, target.id, weapon);
-        detonateVoltaicCrystalsInSplash(this, target.x, target.z, weapon.splash, 1.15, attacker, false);
+      this._damageNearbyProps(target.x, target.z, Math.max(1.8, effWeapon.splash || 1.4), railDmg * 0.75, attacker);
+      if (effWeapon.splash > 0) {
+        this._applySplash(target.x, target.z, effWeapon.splash, railDmg * 0.55, attacker, target.id, effWeapon);
+        detonateVoltaicCrystalsInSplash(this, target.x, target.z, effWeapon.splash, 1.15, attacker, false);
       }
       this.pushAudioEvent('rail', { x: mx, z: mz, tx: target.x, tz: target.z, team: attacker.team });
       return;
@@ -345,8 +472,16 @@ export const weaponsAndProjectilesMethods = {
         life: 0.15,
         maxLife: 0.15,
       });
-      this._applyWeaponDamage(target, dmg, weapon, attacker);
-      const prismChain = this.relics?.getChainTarget?.(attacker, target);
+      const { shotDmg: prismDmg, usedGlassbonePrism } = resolveGlassboneBeamHit(
+        this,
+        attacker,
+        effWeapon,
+        target,
+        dmg,
+        ts?.faction
+      );
+      this._applyWeaponDamage(target, prismDmg, effWeapon, attacker);
+      const prismChain = !usedGlassbonePrism ? this.relics?.getChainTarget?.(attacker, target) : null;
       if (prismChain) {
         const pChain = {
           kind: 'prism',
@@ -362,11 +497,11 @@ export const weaponsAndProjectilesMethods = {
         };
         this.beams.push(pChain);
         this._recordNetEvent({ k: 'beam', ...pChain });
-        this._applyWeaponDamage(prismChain, dmg * 0.65, weapon, attacker);
+        this._applyWeaponDamage(prismChain, prismDmg * 0.65, effWeapon, attacker);
       }
-      this._damageNearbyProps(target.x, target.z, Math.max(1.6, weapon.splash || 1.0), dmg * 0.7, attacker);
-      if (weapon.splash > 0) {
-        this._applySplash(target.x, target.z, weapon.splash, dmg * 0.5, attacker, target.id, weapon);
+      this._damageNearbyProps(target.x, target.z, Math.max(1.6, effWeapon.splash || 1.0), prismDmg * 0.7, attacker);
+      if (effWeapon.splash > 0) {
+        this._applySplash(target.x, target.z, effWeapon.splash, prismDmg * 0.5, attacker, target.id, effWeapon);
       }
       this.pushAudioEvent('prism', { x: mx, z: mz, tx: target.x, tz: target.z, team: attacker.team });
       return;
@@ -432,8 +567,9 @@ export const weaponsAndProjectilesMethods = {
         canHitAir: !!weapon.canHitAir,
         bonusVsAir: weapon.bonusVsAir || 1.0,
         bonusVsVehicle: weapon.bonusVsVehicle || 1.0,
-        bonusVsDroid: weapon.bonusVsDroid || 1.0,
-        bonusVsBuilding: weapon.bonusVsBuilding || 1.0,
+        bonusVsDroid: effWeapon.bonusVsDroid || 1.0,
+        bonusVsBuilding: effWeapon.bonusVsBuilding || 1.0,
+        corrosiveStacks: effWeapon.corrosiveStacks || 0,
       });
 
       this.pushAudioEvent('swarm', { x: mx, z: mz, team: attacker.team });
@@ -455,14 +591,21 @@ export const weaponsAndProjectilesMethods = {
     const dist = Math.hypot(dx, dz) || 1;
     const travelTime = dist / (weapon.speed || 25);
 
+    const anchorSplashBonus = attacker.kind === 'unit' ? getSiegeAnchorModifiers(attacker).splashBonus : 0;
+    const spawnsSlag =
+      attacker.kind === 'unit' &&
+      ts?.faction === 'ironbloom' &&
+      ((attacker.type === 'siege' && Boolean(attacker.anchored)) ||
+        (attacker.type === 'tank' && Boolean(stratDoc?.tankSlagPools)));
+
     this.projectiles.push({
-      type: weapon.projectile,
-      projectile: weapon.projectile,
+      type: effWeapon.projectile,
+      projectile: effWeapon.projectile,
       attackerType: attacker.type,
       team: attacker.team,
       attackerId: attacker.id,
       fromPurge: attacker.kind === 'unit' && attacker.type === 'purge',
-      interceptable: weapon.projectile === 'missile',
+      interceptable: effWeapon.projectile === 'missile',
       targetId: target.id,
       targetPropId: target.kind === 'prop' ? (target.propId ?? null) : null,
       x: mx,
@@ -477,22 +620,30 @@ export const weaponsAndProjectilesMethods = {
       tx: target.x,
       ty: target.y + (target.flying ? 0.1 : 0.6),
       tz: target.z,
-      speed: weapon.speed || 25,
+      speed: effWeapon.speed || 25,
       progress: 0,
       duration: Math.max(0.05, travelTime),
       damage: dmg,
       splash:
-        (weapon.splash || 0) +
-        (weapon.splash > 0 &&
-        (weapon.projectile === 'mortar' || weapon.projectile === 'shell' || attacker.type === 'siege')
+        (effWeapon.splash || 0) +
+        anchorSplashBonus +
+        (effWeapon.splash > 0 &&
+        (effWeapon.projectile === 'mortar' || effWeapon.projectile === 'shell' || attacker.type === 'siege')
           ? (relicBonuses?.siegeSplashBonus ?? 0)
           : 0),
-      empDuration: weapon.empDuration || 0,
-      canHitAir: !!weapon.canHitAir,
-      bonusVsAir: weapon.bonusVsAir || 1.0,
-      bonusVsVehicle: weapon.bonusVsVehicle || 1.0,
-      bonusVsDroid: weapon.bonusVsDroid || 1.0,
-      bonusVsBuilding: weapon.bonusVsBuilding || 1.0,
+      empDuration: effWeapon.empDuration || 0,
+      canHitAir: !!effWeapon.canHitAir,
+      bonusVsAir: effWeapon.bonusVsAir || 1.0,
+      bonusVsVehicle: effWeapon.bonusVsVehicle || 1.0,
+      bonusVsDroid: effWeapon.bonusVsDroid || 1.0,
+      bonusVsBuilding: effWeapon.bonusVsBuilding || 1.0,
+      bonusVsGarrison: effWeapon.bonusVsGarrison,
+      empShieldMult: effWeapon.empShieldMult,
+      corrosiveStacks: effWeapon.corrosiveStacks,
+      burnDps: effWeapon.burnDps,
+      burnDuration: effWeapon.burnDuration,
+      burnsVitrix: effWeapon.burnsVitrix,
+      spawnsSlag,
     });
   },
 
@@ -634,6 +785,57 @@ export const weaponsAndProjectilesMethods = {
 
     if (p.type === 'flame' || p.type === 'mortar') {
       this.hazards?.triggerFlashBoil?.(p.tx, p.tz, Math.max(2.0, p.splash || 2.0));
+    }
+
+    // Ironbloom Siege Anchor & tankSlagPools doctrine: spawn burning molten slag pool on impact.
+    if (p.spawnsSlag) {
+      const spawned =
+        attacker && attacker.kind === 'unit' && attacker.type === 'siege' && attacker.anchored
+          ? spawnSiegeAnchorSlagPool(this as unknown as FactionMechanicsSimLike, attacker, p.tx, p.tz)
+          : null;
+      if (!spawned) {
+        const C = FACTION_MECHANICS_CONSTANTS.ironbloom;
+        if (!this.slagPools) this.slagPools = [];
+        if (this.slagPools.length >= C.maxSlagPools) this.slagPools.shift();
+        this._nextFactionMechId = (this._nextFactionMechId ?? 1) + 1;
+        this.slagPools.push({
+          id: this._nextFactionMechId,
+          team: p.team,
+          x: p.tx,
+          z: p.tz,
+          radius: C.siegeAnchorSlagRadius,
+          life: C.siegeAnchorSlagDuration,
+          maxLife: C.siegeAnchorSlagDuration,
+          dps: C.slagDps,
+          slowMult: C.slagSlowMult,
+        });
+      }
+    }
+
+    // Incendiary / defoliant weapons with burnsVitrix scorch Vitrix roots & crystals cleanly without detonating Voltaic.
+    if (p.burnsVitrix && this.crystalSim) {
+      const tile = this.map.worldToTile(p.tx, p.tz);
+      const rTiles = Math.max(1, Math.ceil((p.splash || 2.0) / TILE_SIZE));
+      let burned = false;
+      forEachRadiusTile(this.map, tile.tx, tile.tz, rTiles, (_cx, _cz, idx) => {
+        if (this.crystalSim.roots[idx] > 0) {
+          this.crystalSim.roots[idx] = Math.max(0, this.crystalSim.roots[idx] - 0.45);
+          if (this.crystalSim.roots[idx] <= 0.01) {
+            this.crystalSim.roots[idx] = 0;
+            this.crystalSim.rootVariant[idx] = 0;
+          }
+          burned = true;
+        }
+        if (this.crystalSim.amount[idx] > 0) {
+          this.crystalSim.amount[idx] = Math.max(0, this.crystalSim.amount[idx] - 8);
+          if (this.crystalSim.amount[idx] === 0) {
+            this.crystalSim.variant[idx] = 0;
+            this.crystalSim.growthScale[idx] = 0;
+          }
+          burned = true;
+        }
+      });
+      if (burned) this.crystalSim.rebuildRenderData();
     }
 
     // Purge Droid chem splash slightly reduces crystal density without detonating Voltaic

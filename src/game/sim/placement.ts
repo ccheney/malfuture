@@ -4,7 +4,15 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import * as CONFIG from '../config.js';
-import { BUILD_RADIUS_TILES, BUILDINGS, URBAN_BUILDING_SALVAGE_ALLOY, URBAN_CLEAR_SALVAGE_CAP } from '../config.js';
+import {
+  BUILD_RADIUS_TILES,
+  BUILDINGS,
+  URBAN_BUILDING_SALVAGE_ALLOY,
+  URBAN_CLEAR_SALVAGE_CAP,
+  isAllowedForFaction,
+  resolveBuildingDef,
+} from '../config.js';
+import { initPersonalAegisShield, type FactionMechanicsSimLike } from './factionMechanics.js';
 import { BIOME } from '../mapGen.js';
 import { CRYSTAL_NONE } from '../crystalSim.js';
 import type { PlacementFailureReason } from '../types.js';
@@ -51,8 +59,8 @@ export const placementMethods = {
     }
   },
 
-  _getBuildingInfluenceRadius(this: Simulation, type: string): number {
-    const def = BUILDINGS[type];
+  _getBuildingInfluenceRadius(this: Simulation, type: string, factionId?: string): number {
+    const def = resolveBuildingDef(type, factionId);
     return def?.influenceRadius || CONFIG.BUILD_RADIUS_TILES || BUILD_RADIUS_TILES;
   },
 
@@ -81,7 +89,7 @@ export const placementMethods = {
         if (hasStrategyPylons) continue;
         if (b.poweredOff || (b.empTimer || 0) > 1.5) continue;
       }
-      const rTiles = this._getBuildingInfluenceRadius(b.type);
+      const rTiles = this._getBuildingInfluenceRadius(b.type, this.teams[team]?.faction);
       sources.push({
         x: b.x,
         z: b.z,
@@ -187,7 +195,7 @@ export const placementMethods = {
 
   _applyWallTierStats(this: Simulation, b: SimBuildingState, tier: number): void {
     if (!b) return;
-    const def = BUILDINGS[b.type];
+    const def = resolveBuildingDef(b.type, this.teams[b.team]?.faction);
     if (!def || !def.isWall) return;
     const faction = this.getFaction(b.team);
     const bldgHpMult = faction.buildingHpMult ?? faction.hpMult ?? 1.0;
@@ -322,8 +330,10 @@ export const placementMethods = {
     tz: number,
     options: { ignoreInfluence?: boolean; free?: boolean } = {}
   ): PlacementFailureReason | null {
-    const def = BUILDINGS[type];
+    const factionId = this.teams[team]?.faction;
+    const def = resolveBuildingDef(type, factionId);
     if (!def) return 'BLOCKED_TERRAIN';
+    if (!options.free && !isAllowedForFaction(def, factionId)) return 'BLOCKED_TERRAIN';
     if (type === 'wonder' && !options.free && this.mutators?.wonders === false) return 'BLOCKED_TERRAIN';
     if (this.tacticalGauntlet?.active && !options.free) return 'ZERO_BASE_MODE';
     if (!Number.isInteger(tx) || !Number.isInteger(tz)) return 'BLOCKED_TERRAIN';
@@ -331,7 +341,33 @@ export const placementMethods = {
       return 'BLOCKED_TERRAIN';
     }
 
-    if (!options.ignoreInfluence) {
+    let ignoreInfluence = Boolean(options.ignoreInfluence);
+    // Aurelia Directorate orbital drop-beacons: relay_pylon may deploy anywhere in currently visible FoW once Radar is online.
+    if (!ignoreInfluence && type === 'relay_pylon' && factionId === 'aurelia') {
+      const hasOnlineRadar = this.buildings.some(
+        (b) =>
+          b &&
+          b.team === team &&
+          b.hp > 0 &&
+          b.type === 'radar' &&
+          (b.buildProgress ?? 1.0) >= 1.0 &&
+          !b.poweredOff &&
+          (b.empTimer || 0) <= 0
+      );
+      if (hasOnlineRadar) {
+        const fog = this.getTeamFog?.(team);
+        const cx = (tx + def.w * 0.5) * TILE_SIZE;
+        const cz = (tz + def.h * 0.5) * TILE_SIZE;
+        const visible = fog?.isWorldVisible
+          ? fog.isWorldVisible(cx, cz)
+          : fog?.isVisible
+            ? fog.isVisible(tx, tz)
+            : false;
+        if (visible) ignoreInfluence = true;
+      }
+    }
+
+    if (!ignoreInfluence) {
       const inRange = def.isWall
         ? this.isInWallInfluence(team, tx, tz, def.w, def.h)
         : this.isInBuildInfluence(team, tx, tz, def.w, def.h);
@@ -490,11 +526,11 @@ export const placementMethods = {
     tz: number,
     options: PlaceBuildingOptions = {}
   ): SimBuildingState | null {
-    const def = BUILDINGS[type];
-    if (!def) return null;
     const ts = this.teams[team];
+    const def = resolveBuildingDef(type, ts?.faction);
+    if (!def) return null;
     const free = !!options.free;
-    if (!free && !def.buildable) return null;
+    if (!free && (!def.buildable || !isAllowedForFaction(def, ts?.faction))) return null;
     if (!free && type === 'wonder' && this.mutators?.wonders === false) return null;
     if (this.tacticalGauntlet?.active && !free) return null;
     if (!Number.isInteger(tx) || !Number.isInteger(tz)) return null;
@@ -816,6 +852,10 @@ export const placementMethods = {
     if (type === 'yard' && building.yardTier > 1) {
       this._applyYardTierStats(building, building.yardTier, { healDelta: true });
     }
+    // Aurelia Directorate personal Aegis shield (skip aegis_dome whose shieldHp tracks the dome barrier).
+    if (type !== 'aegis_dome') {
+      initPersonalAegisShield(this as unknown as FactionMechanicsSimLike, building);
+    }
 
     this.buildings.push(building);
     this.buildingById.set(building.id, building);
@@ -827,7 +867,7 @@ export const placementMethods = {
       if (u.hp <= 0 || u.flying) continue;
       if (u.x >= padMinX && u.x <= padMaxX && u.z >= padMinZ && u.z <= padMaxZ) {
         const alliance = this._getAlliance(u.team);
-        const moveCode = u.maglev || u.movementClass === 'hover' ? 1 : 0;
+        const moveCode = u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
         const isValidExitPos = (cx: number, cz: number): boolean => {
           const x = clamp(cx, 1, WORLD_SIZE - 1);
           const z = clamp(cz, 1, WORLD_SIZE - 1);

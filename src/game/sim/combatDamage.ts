@@ -2,7 +2,7 @@
  * Weapon damage resolution, splash damage, unit/building destruction, crystal bursts, and wreckage scrap drops.
  */
 
-import { MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
+import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import {
   REPAIR_CONFIG,
   BUILDINGS,
@@ -10,8 +10,26 @@ import {
   UNITS,
   WRECK_SALVAGE_FRACTION,
   getDefName,
+  resolveBuildingDef,
+  resolveUnitDef,
 } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
+import {
+  absorbPersonalShield,
+  applyCorrosiveBile,
+  awardRustbornRaidBounty,
+  claimRustbornBountyMark,
+  digestChitinBiomass,
+  getCorrosionDamageTakenMult,
+  getDirectionalArmorMultiplier,
+  getThermalVulnerabilityMult,
+  spawnChitinDeathSporelings,
+  spawnScrapCrate,
+  triggerMoltenSlagBreach,
+  triggerRustbornNitroCoreBlast,
+  tryTriggerMirageDecoy,
+  type FactionMechanicsSimLike,
+} from './factionMechanics.js';
 import type {
   SimBuildingState,
   SimScrapField,
@@ -36,6 +54,8 @@ export interface DamageMeta {
   isCrystalBlast?: boolean;
   projectile?: string;
   attackerType?: string;
+  empShieldMult?: number;
+  bypassArmor?: boolean;
 }
 
 export interface AttackerLike {
@@ -85,7 +105,9 @@ export const combatDamageMethods = {
       return;
     }
     if (target.kind === 'garrison') {
-      this.worldMechanics?.damageGarrison(target._rawId ?? target.id, baseDmg, attacker, weaponInfo);
+      const garMult =
+        weaponInfo && 'bonusVsGarrison' in weaponInfo && weaponInfo.bonusVsGarrison ? weaponInfo.bonusVsGarrison : 1.0;
+      this.worldMechanics?.damageGarrison(target._rawId ?? target.id, baseDmg * garMult, attacker, weaponInfo);
       return;
     }
     if (target.kind === 'bridge') {
@@ -139,10 +161,32 @@ export const combatDamageMethods = {
     const dmg = baseDmg * mult;
     const proj = resolveProjectileKind(weaponInfo, attacker);
     const attackerType = resolveAttackerType(weaponInfo, attacker);
+    const empShieldMult =
+      weaponInfo && 'empShieldMult' in weaponInfo && weaponInfo.empShieldMult ? weaponInfo.empShieldMult : undefined;
+    const corrosiveStacks =
+      weaponInfo && 'corrosiveStacks' in weaponInfo && weaponInfo.corrosiveStacks ? weaponInfo.corrosiveStacks : 0;
+    const burnDps = weaponInfo && 'burnDps' in weaponInfo && weaponInfo.burnDps ? weaponInfo.burnDps : 0;
+    const burnDuration =
+      weaponInfo && 'burnDuration' in weaponInfo && weaponInfo.burnDuration ? weaponInfo.burnDuration : 4.0;
+    const hitMeta: DamageMeta = {
+      projectile: proj,
+      attackerType,
+      ...(empShieldMult ? { empShieldMult } : {}),
+    };
     if (target.kind === 'unit') {
-      this.damageUnit(target, dmg, attacker, { projectile: proj, attackerType });
+      this.damageUnit(target, dmg, attacker, hitMeta);
+      if (target.hp > 0) {
+        if (corrosiveStacks > 0) applyCorrosiveBile(target, corrosiveStacks);
+        if (burnDps > 0) {
+          target.burnDps = Math.max(target.burnDps ?? 0, burnDps);
+          target.burnTimer = Math.max(target.burnTimer ?? 0, burnDuration);
+        }
+      }
     } else if (target.kind === 'building') {
-      this.damageBuilding(target, dmg, attacker, { projectile: proj, attackerType });
+      this.damageBuilding(target, dmg, attacker, hitMeta);
+      if (target.hp > 0 && corrosiveStacks > 0) {
+        applyCorrosiveBile(target, corrosiveStacks);
+      }
     }
   },
 
@@ -220,9 +264,13 @@ export const combatDamageMethods = {
         if (attackerTeam >= 0 && g.owner >= 0 && !this.isEnemyTeam(attackerTeam, g.owner)) continue;
         const d = Math.hypot(g.x - wx, g.z - wz);
         if (d <= radius + (g.radius || 2.2)) {
+          const garMult =
+            weaponInfo && 'bonusVsGarrison' in weaponInfo && weaponInfo.bonusVsGarrison
+              ? weaponInfo.bonusVsGarrison
+              : 1.0;
           this.worldMechanics.damageGarrison(
             g.id,
-            splashDmg * (1.0 - 0.4 * clamp(d / (radius + 2.2), 0, 1)),
+            splashDmg * garMult * (1.0 - 0.4 * clamp(d / (radius + 2.2), 0, 1)),
             attacker,
             weaponInfo
           );
@@ -267,21 +315,59 @@ export const combatDamageMethods = {
     meta: DamageMeta = {}
   ): void {
     if (!unit || unit.hp <= 0 || amount <= 0) return;
+    // Chitin Voltaic-Symbiont doctrine: friendly Chitin units ignore Voltaic chain-blast damage.
+    if (meta.isCrystalBlast && this.strategy?.getDoctrineBonuses?.(unit.team)?.voltaicImmune) {
+      return;
+    }
+
     let finalAmount = amount;
+    const unitFaction = this.teams[unit.team]?.faction;
     const behindWall = !meta.isRadiation && this.isUnitBehindFriendlyWall(unit);
     if (behindWall) {
-      finalAmount *= 0.7; // -30% damage behind friendly fortress walls/gates
+      // Ironbloom Tier-3 Citadel walls grant -40% cover (0.6x); standard walls grant -30% (0.7x).
+      const wallMult = unitFaction === 'ironbloom' && this.getWallTier(unit.team) >= 3 ? 0.6 : 0.7;
+      finalAmount *= wallMult;
     }
     if (!meta.isRadiation) {
       // Cover field (#112): every hit but radiation; does not stack with wall cover, the stronger applies
       const fieldMult = getCoverDamageMultiplier(this, unit);
-      if (fieldMult < 1) finalAmount *= coverFieldMultiplierAfterWall(fieldMult, behindWall);
+      if (fieldMult < 1) {
+        if (behindWall && unitFaction === 'ironbloom' && this.getWallTier(unit.team) >= 3) {
+          finalAmount *= Math.min(1, fieldMult / 0.6);
+        } else {
+          finalAmount *= coverFieldMultiplierAfterWall(fieldMult, behindWall);
+        }
+      }
+      // Ironbloom directional front (0.75x) / rear (1.15x) armor on heavy hulls
+      if (!meta.bypassArmor && attacker && typeof attacker.x === 'number' && typeof attacker.z === 'number') {
+        finalAmount *= getDirectionalArmorMultiplier(unit, { x: attacker.x, z: attacker.z }, unitFaction);
+      }
+      // Chitin Cocoon Morph shell damage reduction
+      if (!meta.bypassArmor && (unit.morphArmorMult ?? 1.0) > 1.0) {
+        finalAmount /= unit.morphArmorMult!;
+      }
+      // Chitin upg_rad_shield (Mycelial Carapace): +15% damage resistance while standing on Vitrix roots/crystals
+      if (
+        unitFaction === 'chitin' &&
+        !unit.flying &&
+        this.crystalSim &&
+        this.teams[unit.team]?.research?.has('upg_rad_shield')
+      ) {
+        const tx = clamp(Math.floor(unit.x / TILE_SIZE), 0, MAP_SIZE - 1);
+        const tz = clamp(Math.floor(unit.z / TILE_SIZE), 0, MAP_SIZE - 1);
+        const cIdx = tz * MAP_SIZE + tx;
+        if (this.crystalSim.roots[cIdx] > 0.15 || this.crystalSim.amount[cIdx] > 0) {
+          finalAmount *= 0.85;
+        }
+      }
+      // Corrosive Bile (+12%/stack) and Ironbloom Thermal Recon (+15%) vulnerability multipliers
+      finalAmount *= getCorrosionDamageTakenMult(unit) * getThermalVulnerabilityMult(unit);
     }
     const armorMult =
       (this.relics?.getTeamBonuses?.(unit.team)?.armorMult ?? 1.0) *
       (this.strategy?.getDoctrineBonuses?.(unit.team)?.armorMult ?? 1.0) *
       (this.strategy?.getLeviathanAura?.(unit)?.armorMult ?? 1.0);
-    if (armorMult > 1.0 && !meta.isRadiation) {
+    if (armorMult > 1.0 && !meta.isRadiation && !meta.bypassArmor) {
       finalAmount /= armorMult;
     }
     if (!meta.isRadiation && this.strategy?.absorbDomeDamage) {
@@ -298,8 +384,34 @@ export const combatDamageMethods = {
       }
       if (finalAmount <= 0) return;
     }
+    let shieldAbsorbed = 0;
+    if (!meta.isRadiation && (unit.shieldHp ?? 0) > 0) {
+      const prevShield = unit.shieldHp ?? 0;
+      finalAmount = absorbPersonalShield(unit, finalAmount, meta);
+      shieldAbsorbed = Math.max(0, prevShield - (unit.shieldHp ?? 0));
+      if (shieldAbsorbed > 0) {
+        this.pushAudioEvent('aegis_pulse', { x: unit.x, z: unit.z, team: unit.team });
+      }
+      if (finalAmount <= 0) {
+        if (
+          shieldAbsorbed > 0 &&
+          this.waveSurvival &&
+          attacker &&
+          attacker.team !== undefined &&
+          this.teams[unit.team]?.isWaveDirector &&
+          !this.teams[attacker.team]?.isWaveDirector
+        ) {
+          this.waveSurvival.onDamageDealt?.(attacker.team, shieldAbsorbed);
+        }
+        recordLastHitInfo(unit, this.tick, attacker, meta);
+        return;
+      }
+    }
     const prevHp = unit.hp;
     unit.hp -= finalAmount;
+    if (unit.hp > 0 && !meta.isRadiation) {
+      tryTriggerMirageDecoy(this as unknown as FactionMechanicsSimLike, unit);
+    }
     if (
       this.waveSurvival &&
       attacker &&
@@ -307,7 +419,7 @@ export const combatDamageMethods = {
       this.teams[unit.team]?.isWaveDirector &&
       !this.teams[attacker.team]?.isWaveDirector
     ) {
-      this.waveSurvival.onDamageDealt?.(attacker.team, Math.min(prevHp, finalAmount));
+      this.waveSurvival.onDamageDealt?.(attacker.team, Math.min(prevHp, finalAmount) + shieldAbsorbed);
     }
     unit.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
     unit.selfRepairActive = false;
@@ -382,9 +494,13 @@ export const combatDamageMethods = {
       const tier = building.wallTier || 1;
       const tierMult = tier >= 3 ? 0.68 : tier === 2 ? 0.8 : 1.0;
       finalAmount *= armorMult * tierMult;
+      if ((building.armorFractureTimer ?? 0) > 0) {
+        finalAmount *= 1.4;
+      }
     } else if ((meta?.projectile || attacker?.weapon?.projectile) === 'tracer') {
       finalAmount *= STRUCTURE_SMALL_ARMS_MULT;
     }
+    finalAmount *= getCorrosionDamageTakenMult(building) * getThermalVulnerabilityMult(building);
     if (this.strategy?.isBuildingLockedDown?.(building)) {
       finalAmount *= 0.4;
     }
@@ -395,6 +511,17 @@ export const combatDamageMethods = {
     if (this.strategy?.absorbDomeDamage) {
       finalAmount = this.strategy.absorbDomeDamage(building, finalAmount).remainingDmg;
       if (finalAmount <= 0) return;
+    }
+    if (building.type !== 'aegis_dome' && (building.shieldHp ?? 0) > 0) {
+      const prevShield = building.shieldHp ?? 0;
+      finalAmount = absorbPersonalShield(building, finalAmount, meta);
+      if ((building.shieldHp ?? 0) < prevShield) {
+        this.pushAudioEvent('aegis_pulse', { x: building.x, z: building.z, team: building.team });
+      }
+      if (finalAmount <= 0) {
+        recordLastHitInfo(building, this.tick, attacker, meta);
+        return;
+      }
     }
     building.hp -= finalAmount;
     building.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
@@ -422,6 +549,20 @@ export const combatDamageMethods = {
     unit._deadHandled = true;
     this._clearUnitRepairDronesForOwner(unit.id, true);
     unit.hp = 0;
+    // Glassbone Mirage Decoys vanish cleanly without kill stats, wreckage, or bounties.
+    if (unit.isDecoy) {
+      this.pushEffect({
+        type: 'emp_ring',
+        x: unit.x,
+        y: unit.y + 0.6,
+        z: unit.z,
+        radius: 1.8,
+        color: '#6ff6ff',
+        life: 0.35,
+        maxLife: 0.35,
+      });
+      return;
+    }
     this.stats[unit.team].unitsLost++;
     this._recordEntityLoss(
       'unit',
@@ -558,12 +699,36 @@ export const combatDamageMethods = {
       this._scatterCrystalBurst(unit.x, unit.z, unit.cargoVariant || CRYSTAL_VIRIDIAN, 4, 38);
     }
     // Every unit leaves WRECK_SALVAGE_FRACTION of its Alloy cost behind as a salvage pile.
-    const uAlloyCost = UNITS[unit.type]?.alloyCost || 0;
+    const uDef = resolveUnitDef(unit.type, this.teams[unit.team]?.faction);
+    const uAlloyCost = uDef?.alloyCost || UNITS[unit.type]?.alloyCost || 0;
     if (uAlloyCost > 0) {
       this._dropWreckageScrap(unit.x, unit.z, Math.round(uAlloyCost * WRECK_SALVAGE_FRACTION));
     }
+    const mechSim = this as unknown as FactionMechanicsSimLike;
+    if (isVehicle) {
+      spawnScrapCrate(mechSim, unit.x, unit.z, 1);
+      const attackerTeam = attacker?.team;
+      if (attackerTeam !== undefined) {
+        const rawBonusCrates = this.relics?.getTeamBonuses?.(attackerTeam)?.bonusScrapCrates;
+        const bonusCrates = typeof rawBonusCrates === 'number' ? rawBonusCrates : rawBonusCrates ? 1 : 0;
+        const extraFromDoc = this.strategy?.getDoctrineBonuses?.(attackerTeam)?.permanentVolatileWrecks ? 1 : 0;
+        const extraCount = bonusCrates + extraFromDoc;
+        for (let ci = 0; ci < extraCount; ci++) {
+          const ang = this.rng.range(0, Math.PI * 2);
+          spawnScrapCrate(mechSim, unit.x + Math.cos(ang) * 1.1, unit.z + Math.sin(ang) * 1.1, 1);
+        }
+      }
+    }
+    triggerRustbornNitroCoreBlast(mechSim, unit, attacker);
+    awardRustbornRaidBounty(mechSim, unit, attacker);
+    claimRustbornBountyMark(mechSim, unit);
+    spawnChitinDeathSporelings(mechSim, unit);
+    digestChitinBiomass(mechSim, unit, attacker);
     this.relics?.onUnitDeath?.(unit);
-    if (this.strategy?.getDirectiveBonuses?.(unit.team)?.volatileWrecks) {
+    if (
+      this.strategy?.getDirectiveBonuses?.(unit.team)?.volatileWrecks ||
+      this.strategy?.getDoctrineBonuses?.(unit.team)?.permanentVolatileWrecks
+    ) {
       this._applyCollateralAoE(unit.x, unit.z, 3.2, 65, unit, unit.id, 0, true);
     }
   },
@@ -642,7 +807,7 @@ export const combatDamageMethods = {
       this._rebuildInfluenceField();
     }
 
-    const def = BUILDINGS[building.type];
+    const def = resolveBuildingDef(building.type, this.teams[building.team]?.faction) || BUILDINGS[building.type];
     if (
       attacker &&
       attacker.team !== undefined &&
@@ -674,6 +839,13 @@ export const combatDamageMethods = {
     this.relics?.releaseFromBuilding?.(building, 'destroyed');
     if (this.tacticalGauntlet?.active) {
       this.tacticalGauntlet.onPowerGridChanged?.();
+    }
+    const mechSim = this as unknown as FactionMechanicsSimLike;
+    triggerMoltenSlagBreach(mechSim, building, attacker);
+    awardRustbornRaidBounty(mechSim, building, attacker);
+    claimRustbornBountyMark(mechSim, building);
+    if (building.type === 'sleeper') {
+      spawnChitinDeathSporelings(mechSim, building);
     }
     if (
       attacker &&

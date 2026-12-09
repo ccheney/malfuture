@@ -57,11 +57,11 @@ test('#217 Aurelia buildingHpMult & buildingShieldMult and Rustborn unitCostMult
   const auDome = placeNearSpawn(sim, 1, 'aegis_dome', { free: true, instant: true }, -4, 0);
   assert.ok(auDome);
   sim.strategy.update(0.1);
-  assert.equal(auDome.maxShieldHp, Math.round(1400 * 1.15));
-  assert.equal(auDome.shieldMaxHp, Math.round(1400 * 1.15));
+  assert.equal(auDome.maxShieldHp, Math.round(1800 * 1.15));
+  assert.equal(auDome.shieldMaxHp, Math.round(1800 * 1.15));
 
-  // Team 2 = Rustborn (unitCostMult: 0.9, costMult: 1.0, wreckRecoveryMult: 1.25)
-  assert.equal(sim.getEffectiveCost(2, 1000, 'unit'), 900);
+  // Team 2 = Rustborn (unitCostMult: 0.88, costMult: 1.0, wreckRecoveryMult: 1.25)
+  assert.equal(sim.getEffectiveCost(2, 1000, 'unit'), 880);
   assert.equal(sim.getEffectiveCost(2, 1000, 'building'), 1000);
   assert.equal(sim.getEffectiveCost(2, 1000), 1000);
 
@@ -106,7 +106,7 @@ test('#217 Doctrines (hpMult, regenMult, costMult/unitCostOnly), silent_grid det
 
   // Team 2 Rustborn: diesel convoy discounts units only (0.9x), not buildings
   assert.ok(s.chooseDoctrine(2, 'rustborn_diesel_convoy'));
-  assert.equal(sim.getEffectiveCost(2, 1000, 'unit'), Math.round(1000 * 0.9 * 0.9));
+  assert.equal(sim.getEffectiveCost(2, 1000, 'unit'), Math.round(1000 * 0.88 * 0.9));
   assert.equal(sim.getEffectiveCost(2, 1000, 'building'), 1000);
 
   // Team 1 Chitin: symbiosis regenMult (1.35x) + Tier-2 Relic (2.0x) on ground Vitrix unit, skip flying
@@ -411,10 +411,10 @@ test('#217 Sleeper hold-fire + ambushBonusMult, Relay Pylon single 16T source + 
   slps.springSleeper(0, slpBld.id);
   assert.equal(slpBld.sleeperState, 'sprung');
   assert.equal(slpBld.ambushShotsRemaining, 3);
-  const enemyHpBeforeShot = enemy.hp;
+  const enemyHpBeforeShot = enemy.hp + (enemy.shieldHp ?? 0);
   sim._fireWeapon(slpBld, must(slpBld.weapon), enemy);
   for (let i = 0; i < 15; i++) sim.step(SIM_DT);
-  assert.ok(enemyHpBeforeShot - enemy.hp >= Math.round(64 * 1.5) - 1);
+  assert.ok(enemyHpBeforeShot - (enemy.hp + (enemy.shieldHp ?? 0)) >= Math.round(64 * 1.5) - 1);
   assert.equal(slpBld.ambushShotsRemaining, 2);
 });
 

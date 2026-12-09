@@ -296,10 +296,10 @@ function assertWave7PropBatch(
   return triCounts;
 }
 
-// 30 (Test #32). 100-Track OST Catalog (51 ambient incl. 25+ beatless + 24 battle + 25 cataclysm), 11 Discovery Stingers & Audio Asset Integrity
-test('100-track OST catalog (51 ambient incl. 25+ beatless + 24 battle + 25 cataclysm), all 5 factions & 27 maps + theme packs mapped, and all 100 MP3s + 11 discovery stingers exist on disk', async () => {
+// 30 (Test #32). 101-Track OST Catalog (51 ambient incl. 25+ beatless + 25 battle + 25 cataclysm), 11 Discovery Stingers & Audio Asset Integrity
+test('101-track OST catalog (51 ambient incl. 25+ beatless + 25 battle + 25 cataclysm), all 5 factions & 27 maps + theme packs mapped, and all 101 MP3s + 11 discovery stingers exist on disk', async () => {
   const tracks = Object.values(SOUNDTRACK_CATALOG.tracks);
-  assert.equal(tracks.length, 100, `Expected 100 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
+  assert.equal(tracks.length, 101, `Expected 101 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
 
   let ambient = 0;
   let battle = 0;
@@ -322,7 +322,7 @@ test('100-track OST catalog (51 ambient incl. 25+ beatless + 24 battle + 25 cata
   }
 
   assert.equal(ambient, 51, `Expected 51 ambient tracks, got ${ambient}`);
-  assert.equal(battle, 24, `Expected 24 battle tracks, got ${battle}`);
+  assert.equal(battle, 25, `Expected 25 battle tracks, got ${battle}`);
   assert.equal(cataclysm, 25, `Expected 25 cataclysm tracks, got ${cataclysm}`);
   assert.ok(beatless >= 25, `Expected >= 25 pure beatless ambient tracks, got ${beatless}`);
 

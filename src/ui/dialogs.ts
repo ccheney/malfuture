@@ -38,6 +38,9 @@ import {
   getDefShort,
   getDefDesc,
   getTechTreeEraHeaders,
+  isAllowedForFaction,
+  resolveBuildingDef,
+  resolveResearchDef,
 } from '../game/config.js';
 import { getTeamColor, normalizeColorblindMode, type ColorblindMode } from '../assets/palette.js';
 import {
@@ -1385,15 +1388,18 @@ export interface TechTreeUnlock {
  * under its last prerequisite, so each chip appears once and every chip's
  * definition names that node as a prerequisite.
  */
-export function getTechTreeUnlocks(nodeIds: ReadonlySet<string>): Map<string, TechTreeUnlock[]> {
+export function getTechTreeUnlocks(
+  nodeIds: ReadonlySet<string>,
+  factionId?: string | null
+): Map<string, TechTreeUnlock[]> {
   const out = new Map<string, TechTreeUnlock[]>();
   const defs: Array<[string, 'unit' | 'building', readonly string[]]> = [
-    ...Object.entries(UNITS).map(([id, def]): [string, 'unit', readonly string[]] => [id, 'unit', def.prereq || []]),
-    ...Object.entries(BUILDINGS).map(([id, def]): [string, 'building', readonly string[]] => [
-      id,
-      'building',
-      def.prereq || [],
-    ]),
+    ...Object.entries(UNITS)
+      .filter(([, def]) => !factionId || isAllowedForFaction(def, factionId))
+      .map(([id, def]): [string, 'unit', readonly string[]] => [id, 'unit', def.prereq || []]),
+    ...Object.entries(BUILDINGS)
+      .filter(([, def]) => !factionId || isAllowedForFaction(def, factionId))
+      .map(([id, def]): [string, 'building', readonly string[]] => [id, 'building', def.prereq || []]),
   ];
   for (const [id, kind, prereq] of defs) {
     if (nodeIds.has(id) || prereq.length === 0) continue;
@@ -8272,9 +8278,24 @@ export class DialogsController {
       techTitleEl.textContent = `${fShort} TECH TREE`;
     }
     const eras = getTechTreeEraHeaders(activeFaction);
-    const layoutRows = TECH_TREE_LAYOUT;
+    const getDef = (kind: string, id: string): TechEntityDef | undefined =>
+      kind === 'building'
+        ? ((resolveBuildingDef(id, activeFaction) || (BUILDINGS as Record<string, TechEntityDef>)[id]) as
+            | TechEntityDef
+            | undefined)
+        : kind === 'research'
+          ? ((resolveResearchDef(id, activeFaction) || (RESEARCH as Record<string, TechEntityDef>)[id]) as
+              | TechEntityDef
+              | undefined)
+          : (POWERS as Record<string, TechEntityDef>)[id];
 
-    const unlockMap = getTechTreeUnlocks(new Set(layoutRows.map((r) => r.id)));
+    const layoutRows = TECH_TREE_LAYOUT.filter((r) => {
+      if (r.kind === 'building') return isAllowedForFaction(BUILDINGS[r.id], activeFaction);
+      if (r.kind === 'research') return isAllowedForFaction(RESEARCH[r.id], activeFaction);
+      return true;
+    });
+
+    const unlockMap = getTechTreeUnlocks(new Set(layoutRows.map((r) => r.id)), activeFaction);
     const layoutWithUnlocks = layoutRows.map((r) => {
       const ids = unlockMap.get(r.id);
       if (!ids || ids.length === 0) return r;
@@ -8326,12 +8347,6 @@ export class DialogsController {
     // Build lookup for nodes & SVG edges
     const nodeMap = new Map<string, TechGraphNode>();
     const childrenMap = new Map<string, string[]>();
-    const getDef = (kind: string, id: string): TechEntityDef | undefined =>
-      kind === 'building'
-        ? (BUILDINGS as Record<string, TechEntityDef>)[id]
-        : kind === 'research'
-          ? (RESEARCH as Record<string, TechEntityDef>)[id]
-          : (POWERS as Record<string, TechEntityDef>)[id];
 
     for (const spec of layoutWithUnlocks) {
       const def = getDef(spec.kind, spec.id);

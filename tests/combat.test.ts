@@ -468,7 +468,7 @@ test('Commander Powers: Recon Sweep fog reveal/cooldown & Catalyst Strike beam/d
     'Catalyst Strike must emit catalyst_beam FX'
   );
   assert.ok(
-    targetTank.hp <= startTankHp - 420,
+    targetTank.hp <= Math.max(0, startTankHp - 420),
     `Catalyst Strike must deal 420 AoE damage (remaining ${targetTank.hp})`
   );
   assert.notEqual(
@@ -564,7 +564,7 @@ test('Futuristic Arsenal: Swarm Hive/Carrier, EMP Pylon/Disruptor/Shockwave inte
 test('Chitin Covenant faction: Vitrix immunity, +6 HP/s crystal regen with bio_spark, and cost/build/harvest multipliers', () => {
   assert.ok(FACTIONS.chitin, 'FACTIONS.chitin must exist');
   assert.equal(FACTIONS.chitin.vitrixImmune, true);
-  assert.equal(FACTIONS.chitin.vitrixRegen, 6.0);
+  assert.equal(FACTIONS.chitin.vitrixRegen, 8.0);
 
   const sim = new Simulation({
     mapId: 'caldera',

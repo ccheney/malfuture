@@ -147,13 +147,28 @@ function applyCrystalBlastDamage(
   baseDamage: number,
   unitFalloffSlope: number
 ): void {
-  applyRadialBlastDamage(sim, wx, wz, radius, baseDamage, {
-    unitFalloffSlope,
-    buildingRadiusPad: () => 1.5,
-    buildingFalloffSlope: 0.5,
-    buildingDamageMult: 0.75,
-    unitMeta: { isCrystalBlast: true },
-  });
+  const units = Array.isArray(sim.units)
+    ? sim.units.filter((u) => u && u.hp > 0 && !sim.strategy?.getDoctrineBonuses?.(u.team)?.voltaicImmune)
+    : undefined;
+  applyRadialBlastDamage(
+    {
+      units,
+      buildings: sim.buildings,
+      damageUnit: sim.damageUnit ? (u, dmg, source, meta) => sim.damageUnit!(u, dmg, source, meta) : undefined,
+      damageBuilding: sim.damageBuilding ? (b, dmg, source) => sim.damageBuilding!(b, dmg, source) : undefined,
+    },
+    wx,
+    wz,
+    radius,
+    baseDamage,
+    {
+      unitFalloffSlope,
+      buildingRadiusPad: () => 1.5,
+      buildingFalloffSlope: 0.5,
+      buildingDamageMult: 0.75,
+      unitMeta: { isCrystalBlast: true },
+    }
+  );
 }
 
 export class CrystalSim {

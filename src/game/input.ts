@@ -2771,6 +2771,10 @@ export class InputController {
       this._issuePatrolAtPointer(e);
       return;
     }
+    if (this.uiState.mode === 'harpoon') {
+      this._issueHarpoonAtPointer();
+      return;
+    }
     if (this.uiState.mode === 'emp_shockwave') {
       this._castPowerAtPointer('emp_shockwave');
       return;
@@ -3004,8 +3008,10 @@ export class InputController {
     const isEnemy = (t: number): boolean =>
       typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(playerTeam, t) : t !== playerTeam;
 
-    // 0b. Salvage Tow-Rig towing stunned enemy vehicles / wrecks / crashed hulks
+    // 0b. Salvage Tow-Rig towing stunned enemy vehicles / wrecks / crashed hulks,
+    //     or Rustborn active Magnetic Harpoon on live enemy ground/hover vehicles
     if (towIds.length > 0 && sim.strategy) {
+      const localFac = this._getLocalFaction(sim);
       const stunnedEnemy = this._pickUnitAtScreen(
         sim,
         this.pointerClientX,
@@ -3021,8 +3027,11 @@ export class InputController {
         this.audio?.playExpansionSfx?.('tow_hook', {
           wx: stunnedEnemy.x,
           wz: stunnedEnemy.z,
-          faction: this._getLocalFaction(sim),
+          faction: localFac,
         });
+        return;
+      }
+      if (localFac === 'rustborn' && this._tryHarpoonEnemyVehicleAtPointer(sim, playerTeam, towIds)) {
         return;
       }
       const clickWorld = this.screenToWorld(this.pointerClientX, this.pointerClientY);
@@ -3782,6 +3791,9 @@ export class InputController {
         this.camera.resetYaw?.();
         break;
       case 'attackMove':
+        if (this._tryToggleIronbloomAnchor(sim)) {
+          break;
+        }
         if (this.hasCombatSelection(sim)) {
           this.uiState.mode = this.uiState.mode === 'attackMove' ? 'normal' : 'attackMove';
           if (this.uiState.mode === 'attackMove') this._updateAttackMoveHover();
@@ -3840,7 +3852,9 @@ export class InputController {
         this.onOpenTechTree();
         break;
       case 'packDeploy':
-        this.onPackOrDeploy?.();
+        if (!this._tryRustbornPackOrDeploy(sim)) {
+          this.onPackOrDeploy?.();
+        }
         break;
       case 'settings':
         this.releaseLocks();
@@ -3860,7 +3874,9 @@ export class InputController {
         this.onTogglePause();
         break;
       case 'muteSfx':
-        this.onToggleMute();
+        if (!this._tryChitinMorphHotkey(sim)) {
+          this.onToggleMute();
+        }
         break;
       case 'muteMusic':
         this.onToggleMusic();
@@ -3880,6 +3896,153 @@ export class InputController {
       default:
         break;
     }
+  }
+
+  private _getSelectedOwnUnitsForFaction(
+    sim: InputSimLike,
+    factionId: string
+  ): { playerTeam: number; units: UnitState[] } | null {
+    if (this.readOnly || this._getLocalFaction(sim) !== factionId) return null;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const idSet = new Set(this.uiState.selectedIds || []);
+    if (idSet.size === 0) return null;
+    const units = (sim.units || []).filter((u) => u && u.hp > 0 && u.team === playerTeam && idSet.has(u.id));
+    return units.length > 0 ? { playerTeam, units } : null;
+  }
+
+  private _tryHarpoonEnemyVehicleAtPointer(sim: InputSimLike, playerTeam: number, towIds: number[]): boolean {
+    if (towIds.length === 0) return false;
+    const isEnemy = (t: number): boolean =>
+      typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(playerTeam, t) : t !== playerTeam;
+    const target = this._pickUnitAtScreen(
+      sim,
+      this.pointerClientX,
+      this.pointerClientY,
+      (u) =>
+        isEnemy(u.team) &&
+        !u.flying &&
+        (u.category === 'vehicle' || (UNITS as Record<string, UnitDef>)[u.type]?.category === 'vehicle')
+    );
+    if (!target) return false;
+    const payload = { unitIds: towIds, targetId: target.id };
+    if (!this._dispatch('harpoonTarget', payload)) {
+      sim.executeNetCommand?.(playerTeam, 'harpoonTarget', payload);
+    }
+    this._pushMarker(target.x ?? 0, target.z ?? 0, 'attack');
+    this.audio?.playExpansionSfx?.('tow_hook', {
+      wx: target.x,
+      wz: target.z,
+      faction: this._getLocalFaction(sim),
+    });
+    return true;
+  }
+
+  private _tryToggleIronbloomAnchor(sim: InputSimLike): boolean {
+    const sel = this._getSelectedOwnUnitsForFaction(sim, 'ironbloom');
+    if (!sel || !sel.units.every((u) => u.type === 'siege')) return false;
+    const payload = { unitIds: sel.units.map((u) => u.id) };
+    if (!this._dispatch('toggleAnchor', payload)) {
+      sim.executeNetCommand?.(sel.playerTeam, 'toggleAnchor', payload);
+    }
+    this.audio?.playClick?.();
+    return true;
+  }
+
+  private _tryChitinMorphHotkey(sim: InputSimLike): boolean {
+    const sel = this._getSelectedOwnUnitsForFaction(sim, 'chitin');
+    if (!sel) return false;
+    const { playerTeam, units: ownUnits } = sel;
+    const morphDroids = ownUnits.filter(
+      (u) => u.type === 'droid' && !((u as { morphProgress?: number }).morphProgress! > 0)
+    );
+    const morphTanks = ownUnits.filter(
+      (u) => u.type === 'tank' && !((u as { morphProgress?: number }).morphProgress! > 0)
+    );
+    let morphType: 'purge' | 'siege' | 'railgun' | null = null;
+    let morphIds: number[] = [];
+    if (morphDroids.length > 0 && morphDroids.length === ownUnits.length) {
+      morphType = 'purge';
+      morphIds = morphDroids.map((u) => u.id);
+    } else if (morphTanks.length > 0 && morphTanks.length === ownUnits.length) {
+      const hasTech = Boolean(
+        (sim.buildings || []).some(
+          (b) =>
+            b &&
+            b.team === playerTeam &&
+            b.type === 'tech' &&
+            b.hp > 0 &&
+            (b.buildProgress === undefined || b.buildProgress >= 1)
+        )
+      );
+      morphType = hasTech ? 'railgun' : 'siege';
+      morphIds = morphTanks.map((u) => u.id);
+    }
+    if (!morphType || morphIds.length === 0) return false;
+    const payload = { unitIds: morphIds, morphType };
+    if (!this._dispatch('morphUnit', payload)) {
+      sim.executeNetCommand?.(playerTeam, 'morphUnit', payload);
+    }
+    this.audio?.playClick?.();
+    return true;
+  }
+
+  private _tryRustbornPackOrDeploy(sim: InputSimLike): boolean {
+    if (this.readOnly || this._getLocalFaction(sim) !== 'rustborn') return false;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const idSet = new Set(this.uiState.selectedIds || []);
+    if (idSet.size === 0) return false;
+
+    const packableBld = (sim.buildings || []).find(
+      (b) =>
+        b &&
+        b.hp > 0 &&
+        b.team === playerTeam &&
+        idSet.has(b.id) &&
+        (b.type === 'factory' || b.type === 'droidbay') &&
+        (b.buildProgress === undefined || b.buildProgress >= 1) &&
+        !(b as { packing?: boolean }).packing
+    );
+    if (packableBld) {
+      const payload = { buildingId: packableBld.id };
+      if (!this._dispatch('packFacility', payload)) {
+        sim.executeNetCommand?.(playerTeam, 'packFacility', payload);
+      }
+      this.audio?.playClick?.();
+      return true;
+    }
+
+    const packedTrailer = (sim.units || []).find((u) => {
+      if (!u || u.hp <= 0 || u.team !== playerTeam || !idSet.has(u.id)) return false;
+      const pType = (u as { packedBuildingType?: string | null }).packedBuildingType;
+      return pType === 'factory' || pType === 'droidbay';
+    });
+    if (packedTrailer) {
+      const payload = { unitId: packedTrailer.id, unitIds: [packedTrailer.id] };
+      if (!this._dispatch('deployTrailer', payload)) {
+        sim.executeNetCommand?.(playerTeam, 'deployTrailer', payload);
+      }
+      this.audio?.playClick?.();
+      return true;
+    }
+
+    return false;
+  }
+
+  private _issueHarpoonAtPointer(): void {
+    const sim = this.getSim();
+    if (!sim || this.readOnly) {
+      this.uiState.mode = 'normal';
+      this.onModeChange();
+      return;
+    }
+    const sel = this._getSelectedOwnUnitsForFaction(sim, 'rustborn');
+    if (sel) {
+      const towIds = sel.units.filter((u) => u.type === 'towrig').map((u) => u.id);
+      this._tryHarpoonEnemyVehicleAtPointer(sim, sel.playerTeam, towIds);
+    }
+    this.uiState.mode = 'normal';
+    this.onModeChange();
+    this._syncVirtualCursorState();
   }
 
   private _rebuildKeybindLookup(): void {

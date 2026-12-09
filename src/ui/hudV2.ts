@@ -23,7 +23,7 @@ import { CachedDomController } from './domUtils.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
-import { DIRECTIVES, getWonderStageCost, isDiplomacyAvailable } from '../game/strategySystem.js';
+import { DIRECTIVES, DOCTRINES, getWonderStageCost, isDiplomacyAvailable } from '../game/strategySystem.js';
 import { BUILDINGS, SIEGE_PROTOCOL_CONFIG, UNITS, getDefName, getDefShort, getDirectiveText } from '../game/config.js';
 import {
   getRememberedCache,
@@ -184,24 +184,64 @@ const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
 
 const DOCTRINE_BRANCHES: Readonly<Record<string, readonly DoctrineChoiceMeta[]>> = Object.freeze({
   ironbloom: [
-    { id: 'ironbloom_bastion', short: 'BASTION', tip: '+18% Armor, +15% HP & +5% Firepower' },
-    { id: 'ironbloom_armored_spearhead', short: 'SPEARHEAD', tip: '+18% Damage & +10% Unit Speed' },
+    {
+      id: 'ironbloom_bastion',
+      short: 'BASTION',
+      tip: DOCTRINES.ironbloom_bastion.desc,
+    },
+    {
+      id: 'ironbloom_armored_spearhead',
+      short: 'SPEARHEAD',
+      tip: DOCTRINES.ironbloom_armored_spearhead.desc,
+    },
   ],
   glassbone: [
-    { id: 'glassbone_prism_grid', short: 'PRISM GRID', tip: '+20% Power, +15% Range & +15% Shield Pool' },
-    { id: 'glassbone_phantom_raiders', short: 'PHANTOM', tip: '+15% Damage & +15% Unit Speed' },
+    {
+      id: 'glassbone_prism_grid',
+      short: 'PRISM GRID',
+      tip: DOCTRINES.glassbone_prism_grid.desc,
+    },
+    {
+      id: 'glassbone_phantom_raiders',
+      short: 'PHANTOM',
+      tip: DOCTRINES.glassbone_phantom_raiders.desc,
+    },
   ],
   chitin: [
-    { id: 'chitin_symbiosis', short: 'SYMBIOSIS', tip: '+35% Regen & +15% Unit HP' },
-    { id: 'chitin_brood_swarm', short: 'BROOD SWARM', tip: '+18% Speed, +15% Build Speed & -8% Cost' },
+    {
+      id: 'chitin_symbiosis',
+      short: 'SYMBIOSIS',
+      tip: DOCTRINES.chitin_symbiosis.desc,
+    },
+    {
+      id: 'chitin_brood_swarm',
+      short: 'BROOD SWARM',
+      tip: DOCTRINES.chitin_brood_swarm.desc,
+    },
   ],
   aurelia: [
-    { id: 'aurelia_orbital_aegis', short: 'ORBITAL AEGIS', tip: '+25% Shield Pool & +15% Power Output' },
-    { id: 'aurelia_precision_strike', short: 'PRECISION', tip: '+20% Damage & +12% Weapon Range' },
+    {
+      id: 'aurelia_orbital_aegis',
+      short: 'ORBITAL AEGIS',
+      tip: DOCTRINES.aurelia_orbital_aegis.desc,
+    },
+    {
+      id: 'aurelia_precision_strike',
+      short: 'PRECISION',
+      tip: DOCTRINES.aurelia_precision_strike.desc,
+    },
   ],
   rustborn: [
-    { id: 'rustborn_scrap_fortress', short: 'SCRAP FORTRESS', tip: '+25% Salvage Yield & +16% Armor' },
-    { id: 'rustborn_diesel_convoy', short: 'DIESEL CONVOY', tip: '+18% Damage & -10% Unit Cost' },
+    {
+      id: 'rustborn_scrap_fortress',
+      short: 'SCRAP FORTRESS',
+      tip: DOCTRINES.rustborn_scrap_fortress.desc,
+    },
+    {
+      id: 'rustborn_diesel_convoy',
+      short: 'DIESEL CONVOY',
+      tip: DOCTRINES.rustborn_diesel_convoy.desc,
+    },
   ],
 });
 
@@ -2348,8 +2388,15 @@ export class HudV2 extends CachedDomController {
         Object.values(DOCTRINE_BRANCHES)
           .flat()
           .find((d) => d.id === chosenDoctrine);
-      const label = chosenObj?.short || chosenObj?.name || String(chosenDoctrine).toUpperCase().replace(/_/g, ' ');
-      const tip = chosenObj?.tip || chosenObj?.desc || 'Active Branching Doctrine';
+      const canonicalDoc = (DOCTRINES as Record<string, { name?: string; desc?: string } | undefined>)[
+        String(chosenDoctrine)
+      ];
+      const label =
+        chosenObj?.short ||
+        chosenObj?.name ||
+        canonicalDoc?.name ||
+        String(chosenDoctrine).toUpperCase().replace(/_/g, ' ');
+      const tip = canonicalDoc?.desc || chosenObj?.desc || chosenObj?.tip || 'Active Branching Doctrine';
       this._lastChosenDoctrineMeta = { id: String(chosenDoctrine), label, tip };
       showDoctrineBadge = true;
       this._setHidden('docStripHide', this.doctrineStripEl, true);
@@ -2368,12 +2415,14 @@ export class HudV2 extends CachedDomController {
         choicesEl.replaceChildren();
         const techName = getDefName(BUILDINGS.tech, faction);
         available.forEach((doc: DoctrineChoiceMeta, idx: number) => {
+          const canonicalDoc = (DOCTRINES as Record<string, { name?: string; desc?: string } | undefined>)[doc.id];
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = `comic-btn hudv2-doctrine-btn ${idx % 2 === 0 ? 'branch-a' : 'branch-b'}`;
           btn.dataset.doctrine = doc.id;
-          btn.textContent = doc.short || doc.name || doc.id.toUpperCase();
-          const docTip = doc.tip || doc.desc || `Permanent ${techName} specialization.`;
+          btn.textContent = doc.short || doc.name || canonicalDoc?.name || doc.id.toUpperCase();
+          const docTip = canonicalDoc?.desc || doc.desc || doc.tip || `Permanent ${techName} specialization.`;
+          btn.title = docTip;
           btn.addEventListener('click', () => {
             this.cb.onUiClick?.();
             this.cb.onChooseDoctrine?.(doc.id);
