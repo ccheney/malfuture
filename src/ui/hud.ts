@@ -8512,6 +8512,18 @@ export class HUDController {
       : '#e25236';
   }
 
+  _drawOverlayShieldBar(ctx: CanvasRenderingContext2D, bx: number, by: number, bw: number, ratio: number): void {
+    const sBy = by - 4;
+    ctx.fillStyle = '#111318';
+    ctx.fillRect(bx - 1, sBy - 1, bw + 2, 4);
+    ctx.fillStyle = '#182836';
+    ctx.fillRect(bx, sBy, bw, 2);
+    if (ratio > 0) {
+      ctx.fillStyle = '#44e8ff';
+      ctx.fillRect(bx, sBy, Math.max(1, Math.round(bw * ratio)), 2);
+    }
+  }
+
   _drawOverlayDroneReserveBar(
     ctx: CanvasRenderingContext2D,
     bx: number,
@@ -8686,6 +8698,9 @@ export class HUDController {
       const vetRank = this._getUnitVetRank(u, false);
       const maxHp = u.maxHp || UNITS[u.type]?.hp || 100;
       const damaged = u.hp < maxHp * 0.99;
+      const maxShield = Number(u.maxShieldHp ?? 0);
+      const curShield = maxShield > 0 ? clamp(Number(u.shieldHp ?? 0), 0, maxShield) : 0;
+      const shieldDamaged = maxShield > 0 && curShield < maxShield * 0.99;
       const hasRad = Boolean(u.takingRad || u.takingRadDamage || u.irradiated || u.corroding || (u.corrosion ?? 0) > 0);
       const isEmp = (u.empTimer ?? 0) > 0.05;
       const isSwarmer = u.type === 'swarmer' && (u.droneMax || UNITS.swarmer?.droneMax);
@@ -8693,7 +8708,17 @@ export class HUDController {
       const swRes = isSwarmer ? Math.floor(u.droneReserve ?? swMax) : 0;
       const showDroneBar = isSwarmer && (isSelected || swRes < swMax);
       const showAiLock = hasAiMesh && isEnemy;
-      if (!isSelected && !groupNum && !damaged && !hasRad && !isEmp && !showAiLock && !showDroneBar && vetRank <= 0)
+      if (
+        !isSelected &&
+        !groupNum &&
+        !damaged &&
+        !shieldDamaged &&
+        !hasRad &&
+        !isEmp &&
+        !showAiLock &&
+        !showDroneBar &&
+        vetRank <= 0
+      )
         continue;
 
       const wy = (u.wy ?? u.y ?? 0) + (UNITS[u.type]?.flying ? 3.2 : 1.8);
@@ -8733,11 +8758,14 @@ export class HUDController {
         ctx.restore();
       }
 
-      if (isSelected || damaged || hasRad || showDroneBar) {
+      if (isSelected || damaged || shieldDamaged || hasRad || showDroneBar) {
         const sem = getSemanticPalette();
         const bw = u.type === 'harvester' || u.type === 'siege' || isSwarmer ? 36 : 26;
         const bx = Math.round(scr.x - bw / 2);
         const by = Math.round(scr.y - 12);
+        if (maxShield > 0 && (isSelected || shieldDamaged || damaged)) {
+          this._drawOverlayShieldBar(ctx, bx, by, bw, clamp(curShield / maxShield, 0, 1));
+        }
         const ratio = clamp(u.hp / maxHp, 0, 1);
         ctx.fillStyle = '#111318';
         ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
@@ -8862,12 +8890,15 @@ export class HUDController {
       const maxHp = b.maxHp || BUILDINGS[b.type]?.hp || 500;
       const damaged = b.hp < maxHp * 0.99;
       const isConstructing = b.buildProgress !== undefined && b.buildProgress < 1.0;
+      const bMaxShield = !isConstructing && b.type !== 'aegis_dome' ? Number(b.maxShieldHp ?? 0) : 0;
+      const bCurShield = bMaxShield > 0 ? clamp(Number(b.shieldHp ?? 0), 0, bMaxShield) : 0;
+      const bShieldDamaged = bMaxShield > 0 && bCurShield < bMaxShield * 0.99;
       const isHive =
         !isConstructing && (b.type === 'hive' || b.type === 'repairbay') && (b.droneMax || BUILDINGS[b.type]?.droneMax);
       const hiveMax = isHive ? (b.droneMax ?? BUILDINGS[b.type]?.droneMax ?? (b.type === 'repairbay' ? 6 : 80)) : 0;
       const hiveRes = isHive ? Math.floor(b.droneReserve ?? hiveMax) : 0;
       const showHiveDrones = isHive && (isSelected || hiveRes < hiveMax);
-      if (!isSelected && !damaged && !isConstructing && !showHiveDrones) continue;
+      if (!isSelected && !damaged && !bShieldDamaged && !isConstructing && !showHiveDrones) continue;
 
       const wx = b.wx ?? b.x ?? 0;
       const wy = (b.wy ?? b.y ?? 0) + 3.0;
@@ -8904,6 +8935,9 @@ export class HUDController {
           ctx.restore();
         } else {
           const sem = getSemanticPalette();
+          if (bMaxShield > 0 && (isSelected || bShieldDamaged || damaged)) {
+            this._drawOverlayShieldBar(ctx, bx, by, bw, clamp(bCurShield / bMaxShield, 0, 1));
+          }
           const ratio = clamp(b.hp / maxHp, 0, 1);
           ctx.fillStyle = '#111318';
           ctx.fillRect(bx - 1, by - 1, bw + 2, 7);

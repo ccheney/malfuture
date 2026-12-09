@@ -2851,24 +2851,9 @@ export class Wave2Renderer extends SubRendererBase<
         this._pushGroundQuad(ux, uy + 0.08, uz, wakeR, [0.76, 0.98, 0.96], 1.25, (1.0 - wakePhase) * 0.68, 3.0, 0);
       }
 
-      // Concealed Bio-Park holographic silhouette fade ring for friendly units
-      if (stealthFade > 0.1) {
-        const shimmer = 0.65 + 0.35 * Math.sin(time * 5.0 + i);
-        this._pushGroundQuad(ux, uy + 0.12, uz, rad * 1.28, [0.24, 0.94, 0.7], 1.6, 0.56 * shimmer, 3.0, 0);
-        this._pushBillboard(
-          ux,
-          uy + 0.85,
-          uz,
-          rad * 0.85,
-          rad * 0.85,
-          camera,
-          [0.22, 0.9, 0.68],
-          1.2,
-          0.32 * shimmer,
-          11.0,
-          0
-        );
-      }
+      // Concealed units render their holographic stealth rim & scanline tint directly via uStealthFade
+      // in meshCel / meshCelInstanced (and Glassbone ground shimmer in factionFxPass) — no detached billboard net
+      // or stacked duplicate ring here.
 
       // Veterancy gold/chrome chevron trim markers (vetRank >= 1)
       const vet = getUnitVeterancyStyle(u);
@@ -3408,42 +3393,128 @@ export class Wave2Renderer extends SubRendererBase<
     if (!gl || !prog || !this._domeMesh?.vao) return;
 
     const bounds = this._computeCullBounds(camera);
+    const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+    const ignoreFog = Boolean(this.renderer?.ignoreFog || localTeam < 0);
     const buildings = sim?.buildings || [];
     const domes = (this._domeActive ??= []);
     const domePool = (this._domePool ??= []);
     domes.length = 0;
     let poolIdx = 0;
 
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b || b.hp <= 0 || b.type !== 'aegis_dome') continue;
-      if ((b.buildProgress ?? 1) < 0.99 || b.poweredOff) continue;
-      const shieldHp = b.shieldHp ?? b.aegisShield ?? 1400;
-      const maxShieldHp = Math.max(1, b.maxShieldHp ?? b.shieldMaxHp ?? 1400);
-      if (shieldHp <= 0) continue;
-
-      const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
-      const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
-      const rad = b.shieldRadius ?? b.radius ?? 14.0;
-      if (bx + rad < bounds.minX || bx - rad > bounds.maxX || bz + rad < bounds.minZ || bz - rad > bounds.maxZ) {
-        continue;
-      }
-      if (!this._isExplored(sim, bx, bz)) continue;
+    const pushDome = (
+      wx: number,
+      wy: number,
+      wz: number,
+      radius: number,
+      ratio: number,
+      hitPulse: number,
+      color: Wave2RgbColor
+    ): void => {
       let entry = domePool[poolIdx];
-      const col = this._getTeamColors(sim, b.team).secondary;
       if (!entry) {
-        entry = { wx: 0, wy: 0, wz: 0, radius: 0, ratio: 0, hitPulse: 0, color: col };
+        entry = { wx: 0, wy: 0, wz: 0, radius: 0, ratio: 0, hitPulse: 0, color };
         domePool[poolIdx] = entry;
       }
       poolIdx++;
-      entry.wx = bx;
-      entry.wy = (b.y ?? this._sampleHeight(sim, bx, bz)) - 0.25;
-      entry.wz = bz;
-      entry.radius = rad;
-      entry.ratio = clamp(shieldHp / maxShieldHp, 0, 1);
-      entry.hitPulse = clamp(b.shieldHitFlash ?? b.hitFlash ?? 0, 0, 1);
-      entry.color = col;
+      entry.wx = wx;
+      entry.wy = wy;
+      entry.wz = wz;
+      entry.radius = radius;
+      entry.ratio = ratio;
+      entry.hitPulse = hitPulse;
+      entry.color = color;
       domes.push(entry);
+    };
+
+    const PERSONAL_SHIELD_CYAN: Wave2RgbColor = [0.28, 0.92, 1.0];
+    const PERSONAL_SHIELD_IMPACT: Wave2RgbColor = [0.68, 0.94, 0.96];
+
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0) continue;
+      if ((b.buildProgress ?? 1) < 0.99 || b.poweredOff) continue;
+
+      if (b.type === 'aegis_dome') {
+        const shieldHp = b.shieldHp ?? b.aegisShield ?? 1400;
+        const maxShieldHp = Math.max(1, b.maxShieldHp ?? b.shieldMaxHp ?? 1400);
+        if (shieldHp <= 0) continue;
+
+        const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
+        const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
+        const rad = b.shieldRadius ?? b.radius ?? 14.0;
+        if (bx + rad < bounds.minX || bx - rad > bounds.maxX || bz + rad < bounds.minZ || bz - rad > bounds.maxZ) {
+          continue;
+        }
+        if (!this._isExplored(sim, bx, bz)) continue;
+        pushDome(
+          bx,
+          (b.y ?? this._sampleHeight(sim, bx, bz)) - 0.25,
+          bz,
+          rad,
+          clamp(shieldHp / maxShieldHp, 0, 1),
+          clamp(b.shieldHitFlash ?? b.hitFlash ?? 0, 0, 1),
+          this._getTeamColors(sim, b.team).secondary
+        );
+        continue;
+      }
+
+      // Aurelia personal building Aegis shield: render a true 3D geodesic hex dome ONLY on impact or active recharge
+      const bShield = Number(b.shieldHp ?? 0);
+      if (bShield <= 0) continue;
+      const bMaxShield = Math.max(bShield, Number(b.maxShieldHp ?? bShield), 1);
+      const bRatio = clamp(bShield / bMaxShield, 0, 1);
+      const bHit = clamp(Math.max(Number(b.shieldHitFlash ?? 0), Number(b.hitFlash ?? 0)), 0, 1);
+      if (bHit <= 0.04 && bRatio >= 0.98) continue;
+
+      const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
+      const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
+      const rad = Math.max(b.w ?? 2, b.h ?? 2) * TILE_SIZE * 0.62;
+      if (bx + rad < bounds.minX || bx - rad > bounds.maxX || bz + rad < bounds.minZ || bz - rad > bounds.maxZ) {
+        continue;
+      }
+      const isFriendlyB = this._isFriendlyTeam(sim, b.team);
+      if (!isFriendlyB && !ignoreFog && !this._isVisible(sim, bx, bz)) continue;
+      pushDome(
+        bx,
+        (b.y ?? this._sampleHeight(sim, bx, bz)) - 0.15,
+        bz,
+        rad,
+        bRatio,
+        bHit,
+        bHit > 0.25 ? PERSONAL_SHIELD_IMPACT : PERSONAL_SHIELD_CYAN
+      );
+    }
+
+    // Aurelia personal unit Aegis shield: true 3D geodesic hex dome ONLY on impact or active recharge
+    const units = sim?.units || [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.hp <= 0) continue;
+      const uShield = Number(u.shieldHp ?? 0);
+      if (uShield <= 0) continue;
+      const uMaxShield = Math.max(uShield, Number(u.maxShieldHp ?? uShield), 1);
+      const uRatio = clamp(uShield / uMaxShield, 0, 1);
+      const uHit = clamp(Math.max(Number(u.shieldHitFlash ?? 0), Number(u.hitFlash ?? 0)), 0, 1);
+      if (uHit <= 0.04 && uRatio >= 0.98) continue;
+
+      const ux = u.x ?? 0;
+      const uz = u.z ?? 0;
+      const rad = (u.radius ?? 0.65) * 1.45 + 0.35;
+      if (ux + rad < bounds.minX || ux - rad > bounds.maxX || uz + rad < bounds.minZ || uz - rad > bounds.maxZ) {
+        continue;
+      }
+      const isFriendlyU = this._isFriendlyTeam(sim, u.team);
+      if (
+        !isFriendlyU &&
+        !ignoreFog &&
+        (!this._isVisible(sim, ux, uz) || isEnemyUnitConcealedToViewer(u, sim, localTeam, false))
+      ) {
+        continue;
+      }
+      const baseY = u.flying
+        ? this._sampleHeight(sim, ux, uz) + (u.hoverHeight ?? 1.4) - 0.55
+        : (u.y ?? this._sampleHeight(sim, ux, uz)) - 0.1;
+      pushDome(ux, baseY, uz, rad, uRatio, uHit, uHit > 0.25 ? PERSONAL_SHIELD_IMPACT : PERSONAL_SHIELD_CYAN);
     }
 
     if (domes.length === 0) return;

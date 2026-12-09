@@ -390,8 +390,8 @@ export const placementOverlayMethods = {
           );
         }
         if (u.maglev || unitDef?.maglev) {
-          const sy = groundY + 0.05;
-          const hr = rad * 0.95;
+          const sy = groundY + 0.04;
+          const hr = rad * 0.72;
           const vm = PALETTE.vitrix.voltaicMid;
           this._pushFxQuadRaw(
             ux - hr,
@@ -409,9 +409,9 @@ export const placementOverlayMethods = {
             vm[0],
             vm[1],
             vm[2],
-            0.85,
-            0.35 + 0.12 * Math.sin(time * 8 + i),
-            3.0,
+            0.65,
+            0.2 + 0.05 * Math.sin(time * 6 + i),
+            1.0,
             0
           );
         }

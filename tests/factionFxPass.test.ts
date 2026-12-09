@@ -686,7 +686,23 @@ test('all 5 factions emit distinct expected FX primitives (Ironbloom, Chitin, Au
     'Anchored siege unit should emit Mode 8 ground lock bracket'
   );
 
-  // 2. Aurelia: shield opacity scales with shieldHp/maxShieldHp & impact flash boosts emissive/flare
+  // 2. Aurelia: clean idle full-shield silhouettes (0 hoops/hexes); recharging & hit shields emit soft grounded shimmer + flare
+  const idleFullShieldMock = makeMockRenderer(true);
+  renderFactionMechanicsFx(
+    idleFullShieldMock.renderer,
+    {
+      time: 4.0,
+      teams: [{ faction: 'aurelia' }],
+      units: [{ id: 3, type: 'tank', team: 0, x: 30, z: 30, hp: 400, shieldHp: 200, maxShieldHp: 200, hitFlash: 0 }],
+    },
+    { camera, time: 4.0, viewerTeam: 0, ignoreFog: true }
+  );
+  assert.equal(
+    idleFullShieldMock.totalDraws(),
+    0,
+    'Idle full-shield Aurelia unit must not draw permanent golden hoops or ground hex clutter'
+  );
+
   const lowShieldMock = makeMockRenderer(true);
   renderFactionMechanicsFx(
     lowShieldMock.renderer,
@@ -697,13 +713,13 @@ test('all 5 factions emit distinct expected FX primitives (Ironbloom, Chitin, Au
     },
     { camera, time: 4.0, viewerTeam: 0, ignoreFog: true }
   );
-  const fullShieldMock = makeMockRenderer(true);
+  const rechargeShieldMock = makeMockRenderer(true);
   renderFactionMechanicsFx(
-    fullShieldMock.renderer,
+    rechargeShieldMock.renderer,
     {
       time: 4.0,
       teams: [{ faction: 'aurelia' }],
-      units: [{ id: 3, type: 'tank', team: 0, x: 30, z: 30, hp: 400, shieldHp: 200, maxShieldHp: 200, hitFlash: 0 }],
+      units: [{ id: 3, type: 'tank', team: 0, x: 30, z: 30, hp: 400, shieldHp: 160, maxShieldHp: 200, hitFlash: 0 }],
     },
     { camera, time: 4.0, viewerTeam: 0, ignoreFog: true }
   );
@@ -717,15 +733,15 @@ test('all 5 factions emit distinct expected FX primitives (Ironbloom, Chitin, Au
     },
     { camera, time: 4.0, viewerTeam: 0, ignoreFog: true }
   );
-  const lowHex = lowShieldMock.quads.find((q) => q.mode === 11.0);
-  const fullHex = fullShieldMock.quads.find((q) => q.mode === 11.0);
-  const flashHex = flashShieldMock.quads.find((q) => q.mode === 11.0);
-  assert.ok(lowHex && fullHex && flashHex, 'Shielded Aurelia unit should emit Mode 11 hexagonal shield envelope');
-  assert.ok(fullHex.alpha > lowHex.alpha, 'Shield envelope opacity must scale up with shieldHp / maxShieldHp');
-  assert.ok(flashHex.emissive > fullHex.emissive, 'Shield impact flash must boost shield emissive brightness');
+  const lowGlow = lowShieldMock.quads.find((q) => q.mode === 1.0);
+  const rechargeGlow = rechargeShieldMock.quads.find((q) => q.mode === 1.0);
+  const flashGlow = flashShieldMock.quads.find((q) => q.mode === 1.0);
+  assert.ok(lowGlow && rechargeGlow && flashGlow, 'Recharging/impacted Aurelia unit should emit soft Mode 1 shimmer');
+  assert.ok(rechargeGlow.alpha > lowGlow.alpha, 'Shield shimmer opacity must scale up with shieldHp / maxShieldHp');
+  assert.ok(flashGlow.emissive > rechargeGlow.emissive, 'Shield impact flash must boost shimmer emissive brightness');
   assert.ok(
-    flashShieldMock.billboards.length > fullShieldMock.billboards.length,
-    'Shield impact flash should emit an additional bright flare billboard'
+    flashShieldMock.billboards.some((b) => b.mode === 1.0) && !flashShieldMock.billboards.some((b) => b.mode === 3.0),
+    'Shield impact flash should emit a soft Mode 1 glow without any Mode 3 vertical billboard ring'
   );
 
   // 3. Chitin: Leviathan mycelial rings, Corrosive Bile ring + bubbles, morph cocoon aura

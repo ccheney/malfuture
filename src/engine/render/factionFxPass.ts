@@ -236,7 +236,6 @@ const COL_COCOON_GLOW: RgbTuple = [0.76, 0.24, 1.0];
 const COL_COCOON_RIM: RgbTuple = [0.9, 0.42, 1.0];
 
 const COL_AEGIS_CYAN: RgbTuple = [0.28, 0.92, 1.0];
-const COL_AEGIS_GOLD: RgbTuple = [1.0, 0.86, 0.42];
 const COL_AEGIS_GOLD_BRIGHT: RgbTuple = [1.0, 0.94, 0.68];
 const COL_AEGIS_FLASH: RgbTuple = [1.0, 0.98, 0.86];
 
@@ -556,47 +555,37 @@ function emitPersonalAegisShield(
   centerOffsetY: number,
   shieldHp: number,
   maxShieldHp: number,
-  impactFlash: number,
-  seed: number
+  impactFlash: number
 ): void {
   const denom = Math.max(maxShieldHp, shieldHp, 1);
   const ratio = clamp(shieldHp / denom, 0.05, 1.0);
   const flash = clamp(impactFlash, 0, 1);
-  const alpha = clamp(0.2 + 0.44 * ratio + flash * 0.34, 0.14, 0.96);
-  const emissive = 1.35 + ratio * 0.55 + flash * 1.4;
-  const hexCol = blendColorIntoScratch(COL_AEGIS_CYAN, COL_AEGIS_FLASH, flash * 0.72);
+  const recharging = ratio < 0.98;
 
-  // Translucent cyan-gold hexagonal ground/hull perimeter (Mode 11 armored hex)
-  emitGroundDisc(renderer, cx, groundY + 0.1, cz, envRadius, hexCol, emissive, alpha, 11.0, 1.0, seed);
+  // Keep idle full-shield units & buildings visually clean (no yellow vertical hoops or loud ground hexes).
+  // Real 3D geodesic hex domes render in wave2Renderer._drawAegisHexDomes during impact & recharge.
+  if (flash <= 0.04 && !recharging) return;
 
-  // Elevated cyan-gold shield rim envelope facing camera (Mode 3 sharp rim)
-  const rimCol = flash > 0.5 ? COL_AEGIS_FLASH : flash > 0.05 ? COL_AEGIS_GOLD_BRIGHT : COL_AEGIS_GOLD;
-  renderer._pushBillboardQuad(
-    cx,
-    groundY + centerOffsetY,
-    cz,
-    envRadius * 0.94,
-    envRadius * 0.94,
-    camera,
-    rimCol,
-    emissive * 1.08,
-    alpha * 0.82,
-    3.0,
-    0
-  );
+  const alpha = clamp(0.1 + 0.16 * ratio + flash * 0.24, 0.08, 0.48);
+  const emissive = 1.0 + ratio * 0.35 + flash * 1.15;
+  const shimmerCol = blendColorIntoScratch(COL_AEGIS_CYAN, COL_AEGIS_FLASH, flash * 0.72);
 
-  // Bright impact flare burst on recent shield hit
+  // Subtle grounded translucent cyan-gold under-shimmer during recharge or impact (Mode 1 soft glow)
+  emitGroundDisc(renderer, cx, groundY + 0.06, cz, envRadius * 0.96, shimmerCol, emissive, alpha, 1.0);
+
+  // Brief soft impact flash glow on shield hit (never a permanent billboarded ring)
   if (flash > 0.05) {
+    const impactCol = flash > 0.5 ? COL_AEGIS_FLASH : COL_AEGIS_GOLD_BRIGHT;
     renderer._pushBillboardQuad(
       cx,
       groundY + centerOffsetY,
       cz,
-      envRadius * 1.08,
-      envRadius * 1.08,
+      envRadius * 0.84,
+      envRadius * 0.84,
       camera,
-      COL_AEGIS_FLASH,
-      emissive + 0.95,
-      flash * 0.74,
+      impactCol,
+      emissive + 0.75,
+      flash * 0.42,
       1.0,
       0
     );
@@ -734,11 +723,11 @@ function emitBuildingMechanicsFx(
     const slowPulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * 2.8 + seed);
     const fastPulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * 6.2 + seed);
 
-    // 1. Ironbloom: Blast-Stack ambient thermal ring + Furnace Overpressure (1/2 stacks)
+    // 1. Ironbloom: Blast-Stack ambient thermal underglow + Furnace Overpressure (1/2 stacks)
     const furnaceStacks = Math.floor(numVal(b.furnaceStacks, 0));
     if (bType === 'power' && faction === 'ironbloom' && isOnline) {
-      const r = halfR + 0.55 + 0.08 * slowPulse;
-      emitGroundDisc(renderer, bx, groundY + 0.09, bz, r, COL_IRON_THERMAL, 1.35, 0.28 + 0.1 * slowPulse, 3.0);
+      const r = halfR + 0.45 + 0.06 * slowPulse;
+      emitGroundDisc(renderer, bx, groundY + 0.06, bz, r, COL_IRON_THERMAL, 1.05, 0.16 + 0.06 * slowPulse, 1.0);
     }
     if (furnaceStacks >= 1) {
       const innerR = halfR + 0.48;
@@ -779,7 +768,7 @@ function emitBuildingMechanicsFx(
       const canSeeVeil = ignoreFog || viewerTeam < 0 || isFriendlyTeamToViewer(sim, renderer, viewerTeam, bTeam);
       if (canSeeVeil) {
         const veilR = FACTION_FX_CONSTANTS.OPTICAL_VEIL_RADIUS_WORLD;
-        emitGroundDisc(renderer, bx, groundY + 0.08, bz, veilR, COL_OPTICAL_VEIL, 1.15, 0.22 + 0.06 * slowPulse, 3.0);
+        emitGroundDisc(renderer, bx, groundY + 0.08, bz, veilR, COL_OPTICAL_VEIL, 1.0, 0.14 + 0.04 * slowPulse, 3.0);
         if (numVal(b.harmonicTier, 0) >= 1) {
           const baseR = halfR + 0.55;
           emitGroundDisc(
@@ -801,25 +790,25 @@ function emitBuildingMechanicsFx(
 
     // 3. Chitin: pulsing orchid/acid-green mycelial aura rings around relay_pylon and sleeper
     if (faction === 'chitin' && (bType === 'relay_pylon' || bType === 'sleeper') && isBuilt) {
-      const outerR = halfR + 1.15 + 0.24 * slowPulse;
-      const innerR = halfR + 0.58 + 0.12 * (1.0 - slowPulse);
-      emitGroundDisc(renderer, bx, groundY + 0.09, bz, outerR, COL_CHITIN_ACID, 1.45, 0.34 + 0.14 * slowPulse, 3.0);
+      const outerR = halfR + 0.95 + 0.18 * slowPulse;
+      const innerR = halfR + 0.48 + 0.1 * (1.0 - slowPulse);
+      emitGroundDisc(renderer, bx, groundY + 0.08, bz, outerR, COL_CHITIN_ACID, 1.15, 0.22 + 0.08 * slowPulse, 3.0);
       emitGroundDisc(
         renderer,
         bx,
-        groundY + 0.11,
+        groundY + 0.1,
         bz,
         innerR,
         COL_CHITIN_ORCHID,
-        1.65,
-        0.42 + 0.14 * (1.0 - slowPulse),
+        1.25,
+        0.26 + 0.08 * (1.0 - slowPulse),
         3.0
       );
     }
 
-    // 4. Aurelia (or any shielded structure): personal Aegis shield envelope
+    // 4. Aurelia (or any shielded completed non-dome structure): personal Aegis shield impact/recharge cue
     const bShield = numVal(b.shieldHp, 0);
-    if (bShield > 0) {
+    if (isBuilt && bType !== 'aegis_dome' && bShield > 0) {
       const impactFlash = Math.max(numVal(b.hitFlash, 0), numVal(b.shieldHitFlash, 0));
       emitPersonalAegisShield(
         renderer,
@@ -827,12 +816,11 @@ function emitBuildingMechanicsFx(
         bx,
         groundY,
         bz,
-        halfR + 0.55,
+        halfR + 0.45,
         Math.max(1.2, halfR * 0.65),
         bShield,
         numVal(b.maxShieldHp, bShield),
-        impactFlash,
-        seed
+        impactFlash
       );
     }
 
@@ -1253,19 +1241,20 @@ function emitUnitMechanicsFx(
       }
     }
 
-    // 2. Glassbone: subtle refractive cloak shimmer ring on friendly/observer cloaked units
+    // 2. Glassbone: whisper-subtle grounded refractive under-shimmer on friendly/observer cloaked units
+    // (unit mesh itself carries the crisp holographic stealth rim & scanlines via uStealthFade)
     const unitAlpha = getFactionUnitAlpha(u, viewerTeam, sim, ignoreFog);
     if (unitAlpha > 0 && unitAlpha <= FACTION_FX_CONSTANTS.CLOAK_FRIENDLY_ALPHA + 0.01) {
       emitGroundDisc(
         renderer,
         ux,
-        groundY + 0.08,
+        groundY + 0.04,
         uz,
-        rad * (1.06 + 0.05 * pulse),
+        rad * (0.86 + 0.04 * pulse),
         COL_CLOAK_SHIMMER,
-        1.45,
-        0.34 + 0.12 * pulse,
-        3.0
+        0.85,
+        0.14 + 0.05 * pulse,
+        1.0
       );
     }
 
@@ -1358,7 +1347,7 @@ function emitUnitMechanicsFx(
       emitGroundDisc(renderer, ux, groundY + 0.11, uz, rad * 1.34, COL_COCOON_RIM, 1.85, 0.74, 9.0, mp, seed);
     }
 
-    // 4. Aurelia (or any shielded unit): personal Aegis shield envelope
+    // 4. Aurelia (or any shielded unit): personal Aegis shield impact/recharge cue
     const uShield = numVal(u.shieldHp, 0);
     if (uShield > 0) {
       const impactFlash = Math.max(numVal(u.hitFlash, 0), numVal(u.shieldHitFlash, 0));
@@ -1368,12 +1357,11 @@ function emitUnitMechanicsFx(
         ux,
         isFlying ? uy - 0.55 : groundY,
         uz,
-        rad * 1.24,
+        rad * 1.15,
         isFlying ? 0.55 : 0.72,
         uShield,
         numVal(u.maxShieldHp, uShield),
-        impactFlash,
-        seed
+        impactFlash
       );
     }
 
