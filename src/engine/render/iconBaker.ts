@@ -6,6 +6,7 @@ import { TILE_SIZE, Mat4 } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import { acquireProgram } from '../gl.js';
+import { shouldSkipBuildingPart } from './buildingAnim.js';
 import {
   getFactionColors,
   type MeshBounds,
@@ -322,12 +323,27 @@ export const iconBakerMethods = {
           buildProgress: 1.0,
           wallMask: id === 'wall' || id === 'wallturret' || id === 'wallgate' ? 2 | 8 : 0,
           wallTier: 1,
+          yardTier: 1,
+          wonderStage: 1,
         };
         const parts = model.parts;
         for (let p = 0; p < parts.length; p++) {
           const part = parts[p];
-          if (this._shouldSkipPart(part, dummyEntity, isBuilding)) continue;
-          this._computePartMatrix(partWorld, baseIdentity, part, dummyEntity, isBuilding, 0.35, null, parts);
+          if (isBuilding && shouldSkipBuildingPart(part, dummyEntity, null, false)) continue;
+          if (this._shouldSkipPart(part, dummyEntity, isBuilding, null, false)) continue;
+          this._computePartMatrix(
+            partWorld,
+            baseIdentity,
+            part,
+            dummyEntity,
+            isBuilding,
+            0.35,
+            null,
+            parts,
+            null,
+            null,
+            false
+          );
           gl.uniformMatrix4fv(u.uModel, false, partWorld);
           gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(partWorld));
           gl.bindVertexArray(part.vao);

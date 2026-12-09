@@ -18,6 +18,7 @@ import { buildWave6CityProps } from './cityPropsWave6.js';
 import { buildWave7CityProps } from './cityPropsWave7.js';
 import { buildSolarpunkProps } from './solarpunk/index.js';
 import { enhanceBuildingsForWave4Scale } from './buildingScaleWave4.js';
+import { buildNativeFactionBuildings } from './buildings/index.js';
 import { buildFactionPropModels } from './factionPropModels.js';
 
 export type Vec3Tuple = [number, number, number];
@@ -107,6 +108,7 @@ export interface ModelDef<TMesh = CpuMesh> {
   w?: number;
   h?: number;
   smokeAnchors?: Vec3Tuple[];
+  nativeScale?: boolean;
   [key: string]: unknown;
 }
 
@@ -2048,6 +2050,18 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
   const wave2 = buildWave2Models();
 
   for (const [fac, bMap] of Object.entries(wave2.buildingsByFaction || {})) {
+    buildingsByFaction[fac] = {
+      ...(buildingsByFaction[fac] || {}),
+      ...bMap,
+    };
+  }
+  const nativeBuildingsByFaction = buildNativeFactionBuildings({
+    MeshBuilder,
+    M,
+    makePart,
+  });
+  for (const [fac, bMap] of Object.entries(nativeBuildingsByFaction || {})) {
+    if (!bMap || Object.keys(bMap).length === 0) continue;
     buildingsByFaction[fac] = {
       ...(buildingsByFaction[fac] || {}),
       ...bMap,
