@@ -2155,12 +2155,21 @@ export class HudV2 extends CachedDomController {
       this._vtxEvents.shift();
     }
 
+    const liveProcessPerMin = (Number(team.vtxProcessRate ?? 0) + Number(team.vtxRelayIncome ?? 0)) * 60;
     let windowSum = 0;
     for (const ev of this._vtxEvents) windowSum += ev.amount;
     const elapsed = now - this._vtxWindowStart;
     if (this._vtxEvents.length > 0 && now > 2 && (this._vtxEvents.length >= 2 || elapsed >= 15)) {
       const span = clamp(elapsed, 5, windowSec);
-      return (windowSum / span) * 60;
+      const windowRate = (windowSum / span) * 60;
+      if (liveProcessPerMin > 0.5) {
+        return liveProcessPerMin * 0.65 + windowRate * 0.35;
+      }
+      return windowRate;
+    }
+
+    if (liveProcessPerMin > 0.5) {
+      return liveProcessPerMin;
     }
 
     // Immediate baseline from relays + active friendly harvesters before first harvest cycle completes
