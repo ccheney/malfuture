@@ -77,12 +77,12 @@ test('#217 Aurelia buildingHpMult & buildingShieldMult and Rustborn unitCostMult
     'Rustborn Launchpad pays full 1.0x VTX'
   );
 
-  // Vehicle kill grants 1.25x wreckRecoveryMult Alloy
-  sim.teams[2].alloy = 0;
+  // Vehicle kill grants 1.25x wreckRecoveryMult Raw Scrap
+  sim.teams[2].rawScrap = 0;
   const ruTank = must(sim.spawnUnit(2, 'tank', 50, 50));
   const victimTank = must(sim.spawnUnit(0, 'tank', 52, 50));
   sim.damageUnit(victimTank, 99999, ruTank);
-  assert.equal(sim.teams[2].alloy, Math.round(18 * 1.25));
+  assert.equal(sim.teams[2].rawScrap, Math.round(18 * 1.25));
 });
 
 test('#217 Doctrines (hpMult, regenMult, costMult/unitCostOnly), silent_grid detectRadiusMult, Chitin flying/regen & Ironbloom Drop-Bunker', () => {
@@ -307,7 +307,9 @@ test('#217 Unified crashedHulks schema, Tow-Rig tow/salvage/repair & Acid Surge 
   rig.x = ruYard.x;
   rig.z = ruYard.z;
   const piece0Before = hulk.pieces[0].x;
-  sim.teams[2].alloy = 0;
+  placeNearSpawn(sim, 2, 'extractor', { free: true, instant: true }, -5, -2);
+  sim.recalculateEconomy();
+  sim.teams[2].rawScrap = 0;
   s.update(0.1);
   assert.notEqual(hulk.pieces[0].x, piece0Before, 'Tow-Rig drag updates hulk pieces');
   assert.equal(hulk.scrapped, true);
@@ -318,8 +320,8 @@ test('#217 Unified crashedHulks schema, Tow-Rig tow/salvage/repair & Acid Surge 
     null,
     'Scrapped hulk hidden from map object inspection'
   );
-  // 65 * 1.25 (Rustborn) * 1.35 (salvageBonus 0.35) = 110 Alloy
-  assert.equal(sim.teams[2].alloy, Math.round(65 * 1.25 * 1.35));
+  // 85 * 1.25 (Rustborn) * 1.35 (salvageBonus 0.35) = 143 Raw Scrap
+  assert.equal(sim.teams[2].rawScrap, Math.round(85 * 1.25 * 1.35));
 
   // Idle Tow-Rig repairs nearby allied vehicle
   const hurtTank = must(sim.spawnUnit(2, 'tank', rig.x + 2, rig.z));

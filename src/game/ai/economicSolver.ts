@@ -1819,6 +1819,9 @@ export class AIEconomicSolver {
       if (!hasRadar) {
         desired = 'radar';
         reason = 'doomsday_radar_uplink';
+      } else if (!hasLaunchpad && hasRadarComplete && this.sim?.hasPrereqs?.(this.team, BUILDINGS.launchpad.prereq)) {
+        desired = 'launchpad';
+        reason = 'doomsday_starshield_launchpad';
       } else if (refCount < Math.min(2, desiredRefineries) && rates.vtxPerMin < rates.targetVtxPerMin) {
         desired = 'refinery';
         reason = 'rate_vtx_expand';
@@ -1829,9 +1832,6 @@ export class AIEconomicSolver {
       ) {
         desired = 'extractor';
         reason = 'rate_alloy_initial';
-      } else if (!hasLaunchpad && hasRadarComplete && this.sim?.hasPrereqs?.(this.team, BUILDINGS.launchpad.prereq)) {
-        desired = 'launchpad';
-        reason = 'doomsday_starshield_launchpad';
       } else if (!hasTech && hasFactory && hasRadarComplete) {
         desired = 'tech';
         reason = 'doomsday_tier3_tech';
@@ -2431,7 +2431,7 @@ export class AIEconomicSolver {
     if (category === 'vehicle') {
       if (!hasFactory && !hasHelipad) return null;
 
-      if (hasFactory && totalHarvs < desiredHarvs && (totalHarvs === 0 || combatCount >= 2)) {
+      if (hasFactory && totalHarvs < desiredHarvs && (totalHarvs < 2 || combatCount >= 2)) {
         if (canAffordType('harvester')) return 'harvester';
       }
 
@@ -2928,6 +2928,12 @@ export class AIEconomicSolver {
     const noPowerModel = (ts.powerProduced || 0) === 0 && (ts.powerConsumed || 0) === 0;
     const refCount = this._countBuildings(myBuildings, 'refinery');
     const extCount = this._countBuildings(myBuildings, 'extractor');
+    const hasFactory = this._hasBuilding(myBuildings, 'factory', true);
+    const hasRadar = this._hasBuilding(myBuildings, 'radar');
+    const hasHighTech = this._hasBuilding(myBuildings, 'launchpad') || this._hasBuilding(myBuildings, 'tech');
+    const harvInQueue = (ts.queues?.vehicle || []).filter((q) => q && q.type === 'harvester').length;
+    const needHarv2First = hasFactory && this.targetHarvesters >= 2 && harvCount + harvInQueue < 2;
+    const doomsdayNeedsHighTech = Boolean(sim.doomsday?.active) && (!hasRadar || !hasHighTech);
     const rawVtxCap = ts.rawVtxCap || 0;
     const rawScrapCap = ts.rawScrapCap || 0;
     const rawVtxPct = rawVtxCap > 0 ? (ts.rawVtx || 0) / rawVtxCap : 0;
@@ -2947,15 +2953,19 @@ export class AIEconomicSolver {
 
       const isRef = b.type === 'refinery';
       const backlogTriggered = isRef ? rawVtxPct > 0.45 : rawScrapPct > 0.45;
-      const workerTriggered = isRef
-        ? nextTier === 2
-          ? harvCount >= 3 || (harvCount >= 2 && refCount === 1 && time >= 120)
-          : harvCount >= 4 || (harvCount >= 3 && time >= 240)
-        : nextTier === 2
-          ? salvCount >= 2 || (salvCount >= 1 && extCount === 1 && time >= 150)
-          : salvCount >= 3 || (salvCount >= 2 && time >= 260);
+      const workerTriggered =
+        !needHarv2First &&
+        !doomsdayNeedsHighTech &&
+        (isRef
+          ? nextTier === 2
+            ? harvCount >= 3 || (harvCount >= 2 && refCount === 1 && time >= 120)
+            : harvCount >= 4 || (harvCount >= 3 && time >= 240)
+          : nextTier === 2
+            ? salvCount >= 2 || (salvCount >= 1 && extCount === 1 && time >= 150 && (ts.alloy || 0) < 700)
+            : salvCount >= 3 || (salvCount >= 2 && time >= 260));
       if (!backlogTriggered && !workerTriggered) continue;
-      if ((ts.credits || 0) < spec.cost || (ts.alloy || 0) < spec.alloyCost) continue;
+      const reserveCredits = needHarv2First ? this._getEffectiveCost(UNITS.harvester).credits : 0;
+      if ((ts.credits || 0) < spec.cost + reserveCredits || (ts.alloy || 0) < spec.alloyCost) continue;
 
       const pct = isRef ? rawVtxPct : rawScrapPct;
       // Prefer highest-tier facility first (DR slot 0 gets 100% weight) and more heavily backlogged resource.

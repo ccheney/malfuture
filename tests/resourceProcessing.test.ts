@@ -691,3 +691,60 @@ test('AI economic solver upgrades Refineries and Scrap Smelters when raw buffers
     `AI chooses new economy research when raw buffers are high (got ${nextTech})`
   );
 });
+
+// ---------------------------------------------------------------------------
+// 10. Save/Restore & Net Snapshot + Guest Command Parity
+// ---------------------------------------------------------------------------
+
+test('Raw buffers, facility tiers, and upgradeFacility/cancelFacilityUpgrade commands round-trip through save and net sync', () => {
+  const sim = makeSim('ironbloom');
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true });
+  placeNearSpawn(sim, 0, 'factory', { free: true, instant: true });
+  const ref = must(sim.buildings.find((b) => b.team === 0 && b.type === 'refinery'));
+  const smelter = must(placeNearSpawn(sim, 0, 'extractor', { free: true, instant: true }));
+  sim.recalculateEconomy();
+
+  const ts = sim.teams[0];
+  ts.credits = 5000;
+  ts.alloy = 1500;
+  ts.rawVtx = 320;
+  ts.rawScrap = 115;
+
+  // Dispatch upgradeFacility via net command path & advance partway
+  assert.equal(sim.executeNetCommand(0, 'upgradeFacility', { buildingId: ref.id }), true);
+  assert.equal(ref.upgradingTier, 2);
+  sim.step(SIM_DT);
+  assert.ok(ref.upgradeProgress > 0 && ref.upgradeProgress < 1);
+  assert.equal(ref.processingActive, true);
+  assert.equal(smelter.processingActive, true);
+
+  // Save & restore parity
+  const saved = sim.serializeState();
+  const restored = makeSim('ironbloom');
+  restored.restoreState(saved);
+  approx(restored.teams[0].rawVtx, ts.rawVtx, 0.5, 'rawVtx round-trips through serializeState/restoreState');
+  approx(restored.teams[0].rawScrap, ts.rawScrap, 0.5, 'rawScrap round-trips through serializeState/restoreState');
+  assert.equal(restored.buildingById.get(ref.id)?.upgradingTier, 2, 'upgradingTier round-trips through save');
+  approx(
+    restored.buildingById.get(ref.id)?.upgradeProgress ?? 0,
+    ref.upgradeProgress,
+    0.01,
+    'upgradeProgress round-trips through save'
+  );
+
+  // Net snapshot parity (28-col standard building row + derived processingActive on guest)
+  const snap = sim.packNetSnapshot();
+  const guest = makeSim('ironbloom');
+  guest.applyNetSnapshot(snap);
+  approx(guest.teams[0].rawVtx, ts.rawVtx, 0.5, 'rawVtx round-trips through packNetSnapshot/applyNetSnapshot');
+  approx(guest.teams[0].rawScrap, ts.rawScrap, 0.5, 'rawScrap round-trips through packNetSnapshot/applyNetSnapshot');
+  approx(guest.teams[0].vtxProcessCap, ts.vtxProcessCap, 0.2, 'vtxProcessCap syncs to guest');
+  approx(guest.teams[0].scrapProcessCap, ts.scrapProcessCap, 0.2, 'scrapProcessCap syncs to guest');
+  assert.equal(guest.buildingById.get(ref.id)?.upgradingTier, 2, 'upgradingTier syncs to guest');
+  assert.equal(guest.buildingById.get(ref.id)?.processingActive, true, 'guest derives refinery processingActive');
+  assert.equal(guest.buildingById.get(smelter.id)?.processingActive, true, 'guest derives smelter processingActive');
+
+  // Cancel upgrade via net command refunds full cost
+  assert.equal(sim.executeNetCommand(0, 'cancelFacilityUpgrade', { buildingId: ref.id }), true);
+  assert.equal(ref.upgradingTier, 0);
+});

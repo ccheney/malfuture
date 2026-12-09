@@ -1056,11 +1056,11 @@ test('Tow-Rig tow + alloy salvage, Leviathan command aura, Compound Lockdown 60%
   stunnedFoe.empTimer = 6.0;
 
   assert.ok(sim.executeNetCommand(0, 'towTarget', { unitIds: [rig.id], targetId: stunnedFoe.id }));
-  const alloyBefore = sim.teams[0].alloy;
+  const scrapBefore = sim.teams[0].rawScrap;
   rig.x = ref.x;
   rig.z = ref.z + 2;
   s.update(0.1);
-  assert.ok(sim.teams[0].alloy > alloyBefore, 'Delivering towed target to Refinery awards salvage Alloy');
+  assert.ok(sim.teams[0].rawScrap > scrapBefore, 'Delivering towed target to Refinery awards Raw Scrap for smelting');
 
   const lev = must(sim.spawnUnit(0, 'leviathan', ref.x + 12, ref.z));
   const wing = must(sim.spawnUnit(0, 'tank', lev.x + 3, lev.z));

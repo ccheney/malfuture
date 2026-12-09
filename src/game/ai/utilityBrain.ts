@@ -924,7 +924,7 @@ export class AIUtilityBrain {
           actions.marketTrade = { action: 'buy_alloy', amount: spendVtx };
           this._marketCooldown = 8.0;
         }
-      } else if (alloy > alloySellFloor && credits < 300 && credits < creditCap - 150) {
+      } else if (alloy > alloySellFloor && credits < (ddActive ? 1100 : 300) && credits < creditCap - 150) {
         const sellAlloy = Math.min(350, Math.max(150, Math.round((alloy - 450) * 0.5)));
         if (sim.executeNetCommand(this.teamId, 'tradeMarket', { action: 'sell_alloy', amount: sellAlloy })) {
           actions.marketTrade = { action: 'sell_alloy', amount: sellAlloy };
