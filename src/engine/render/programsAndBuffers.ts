@@ -177,6 +177,7 @@ export interface ModelEntryLike {
   vertices?: Float32Array | number[] | null;
   indices?: Uint32Array | number[] | null;
   mesh?: UploadedMeshLike | null;
+  smokeAnchors?: Array<[number, number, number]>;
 }
 
 export interface ModelLibraryLike {

@@ -774,6 +774,9 @@ function buildAureliaCoreBuilding(id: string): ModelDef<CpuMesh> {
     }
     body.addBox(1.28, y0 + 1.42, -0.52, 2.08, 0.24, 0.94, FM.aureliaWhite);
     body.addPrism(1.42, y0 + 2.02, -0.52, 6, 0.28, 0.38, 0.96, M.greenGlow);
+    // Sleek rear-left condenser exhaust flue with gold rim collar
+    body.addCylinder(-1.76, y0 + 1.92, -0.78, 0.13, 0.18, 1.06, 8, FM.aureliaNavy);
+    body.addCylinder(-1.76, y0 + 2.38, -0.78, 0.16, 0.16, 0.1, 8, FM.aureliaGold);
 
     const beacon = new MeshBuilder();
     beacon.addPrism(0, 0.2, 0, 6, 0.06, 0.2, 0.42, FM.aureliaGlow);
@@ -783,7 +786,7 @@ function buildAureliaCoreBuilding(id: string): ModelDef<CpuMesh> {
         body: makePart(body, [0, 0, 0], null, FM.aureliaWhite),
         beacon: makePart(beacon, [-1.52, y0 + 1.56, -0.52], null, FM.aureliaGlow),
       },
-      { w: 3, h: 2, faction: 'aurelia' }
+      { w: 3, h: 2, faction: 'aurelia', smokeAnchors: [[-1.76, y0 + 2.44, -0.78]] }
     );
   }
 
@@ -1297,7 +1300,7 @@ function buildRustbornCoreBuilding(id: string): ModelDef<CpuMesh> {
         body: makePart(body, [0, 0, 0], null, FM.rustPlate),
         beacon: makePart(beacon, [-1.75, y0 + 1.54, 0.65], null, FM.dieselGlow),
       },
-      { w: 3, h: 2, faction: 'rustborn' }
+      { w: 3, h: 2, faction: 'rustborn', smokeAnchors: [[-1.82, y0 + 2.39, -0.78]] }
     );
   }
 

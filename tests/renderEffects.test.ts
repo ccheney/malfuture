@@ -243,6 +243,39 @@ test('#87: pre-bloom emissive sprite shedding and hero smoke columns visible two
     'Hero smoke columns must rise as tall landmarks'
   );
 
+  // Refinery smoke must align to the faction model's smokestack anchor and skip unfinished refineries
+  const anchorModelLib = {
+    buildingsByFaction: {
+      rustborn: { refinery: { smokeAnchors: [[-2.4, 3.1, -1.0] as [number, number, number]] } },
+    },
+  };
+  const alignedSim = {
+    map: { sceneSites: [] },
+    teams: [{ faction: 'rustborn' }],
+    buildings: [
+      { id: 10, type: 'refinery', team: 0, x: 50, y: 2, z: 60, hp: 400, buildProgress: 1.0 },
+      { id: 11, type: 'refinery', team: 0, x: 80, y: 2, z: 60, hp: 400, buildProgress: 0.4 },
+    ],
+  };
+  const alignedCols = collectHeroSmokeColumns(
+    alignedSim as unknown as Parameters<typeof collectHeroSmokeColumns>[0],
+    [],
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    anchorModelLib
+  );
+  assert.equal(alignedCols.length, 1, 'Only completed refineries should emit smokestack plumes');
+  assert.ok(
+    Math.abs(alignedCols[0].x - (50 - 2.4 * 1.2)) < 0.01 &&
+      Math.abs(alignedCols[0].z - (60 - 1.0 * 1.2)) < 0.01 &&
+      Math.abs(alignedCols[0].y - (2 + 3.1 * 1.32 - 0.14)) < 0.01,
+    'Refinery smoke must align directly to the transformed smokestack anchor'
+  );
+
   // The signage shader compiles with the pre-bloom sprite and smoke paths (blending is covered in phase4Review)
   const vsRes = await compileShader({ name: 'signage.vert', source: SIGNAGE_VS, stage: 'vertex' });
   const fsRes = await compileShader({

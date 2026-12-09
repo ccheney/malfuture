@@ -626,7 +626,11 @@ export function collectHeroSmokeColumns(
   sampleTerrainHeight?: ((wx: number, wz: number) => number) | null,
   isWorldVisible?: ((wx: number, wz: number) => boolean) | null,
   outArg?: HeroSmokeColumnInstance[] | null,
-  poolArg?: HeroSmokeColumnInstance[] | null
+  poolArg?: HeroSmokeColumnInstance[] | null,
+  modelLibrary?: {
+    buildings?: Record<string, { smokeAnchors?: Array<[number, number, number]> } | null>;
+    buildingsByFaction?: Record<string, Record<string, { smokeAnchors?: Array<[number, number, number]> } | null>>;
+  } | null
 ): HeroSmokeColumnInstance[] {
   const out: HeroSmokeColumnInstance[] = outArg ?? [];
   out.length = 0;
@@ -658,15 +662,36 @@ export function collectHeroSmokeColumns(
     pushSmokeSource(out, pool, minX, maxX, minZ, maxZ, minDistSq, src, sampleTerrainHeight, isWorldExplored);
   }
 
-  // 3. Player refinery buildings (live vision)
+  // 3. Player refinery buildings (live vision, aligned directly to each faction's smokestack mouth)
   const buildings = sim?.buildings;
   if (Array.isArray(buildings)) {
     for (let i = 0; i < buildings.length && out.length < MAX_SMOKE_COLUMNS; i++) {
       const b = buildings[i];
       if (!b || b.type !== 'refinery' || (b.hp ?? 0) <= 0 || b.poweredOff) continue;
+      if (b.buildProgress !== undefined && b.buildProgress < 0.99) continue;
       const bx = b.x ?? 0;
       const bz = b.z ?? 0;
       const by = b.y ?? (sampleTerrainHeight ? sampleTerrainHeight(bx, bz) : 0);
+      const bTeam = b.team ?? 0;
+      const fac =
+        (typeof b.faction === 'string' && b.faction) ||
+        (typeof sim?.teams?.[bTeam]?.faction === 'string' ? sim.teams[bTeam].faction : '') ||
+        'ironbloom';
+      const refModel =
+        modelLibrary?.buildingsByFaction?.[fac]?.refinery ??
+        modelLibrary?.buildingsByFaction?.ironbloom?.refinery ??
+        modelLibrary?.buildings?.refinery;
+      const anchor = refModel?.smokeAnchors?.[0];
+      // Match entityPass.ts building transform (bSx = 1.2, bSy = 1.32, bSz = 1.2, Y-up yaw)
+      const localX = (anchor ? anchor[0] : -2.35) * 1.2;
+      const localY = (anchor ? anchor[1] : 3.3) * 1.32;
+      const localZ = (anchor ? anchor[2] : -1.05) * 1.2;
+      const yaw = typeof b.yaw === 'number' ? b.yaw : 0;
+      const cosY = yaw !== 0 ? Math.cos(yaw) : 1;
+      const sinY = yaw !== 0 ? Math.sin(yaw) : 0;
+      const sx = bx + localX * cosY + localZ * sinY;
+      const sy = by + localY - 0.14;
+      const sz = bz - localX * sinY + localZ * cosY;
       pushSmokeColumn(
         out,
         pool,
@@ -675,11 +700,11 @@ export function collectHeroSmokeColumns(
         minZ,
         maxZ,
         minDistSq,
-        bx,
-        by + 3.8,
-        bz,
-        2.1,
-        15.0,
+        sx,
+        sy,
+        sz,
+        1.55,
+        14.5,
         'refinery',
         HERO_SMOKE_REFINERY_COL,
         0.95,
@@ -1714,7 +1739,8 @@ export const fxPassMethods = {
       cb.sampleH,
       cb.isWorldVis,
       cb.smokeOut,
-      cb.smokePool
+      cb.smokePool,
+      this.modelLibrary
     );
     const sprites = collectEmissiveSpriteCandidates(this.staticProps, cb.spriteOpts);
 
