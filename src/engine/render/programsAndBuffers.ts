@@ -178,6 +178,7 @@ export interface ModelEntryLike {
   indices?: Uint32Array | number[] | null;
   mesh?: UploadedMeshLike | null;
   smokeAnchors?: Array<[number, number, number]>;
+  nativeScale?: boolean;
 }
 
 export interface ModelLibraryLike {
@@ -653,6 +654,22 @@ export interface RenderEntityData {
   wallTier?: number;
   gateOpen?: number;
   yardTier?: number;
+  upgradingTier?: number;
+  upgradeProgress?: number;
+  wonderStage?: number;
+  stage?: number;
+  droneReserve?: number;
+  droneDeployed?: number;
+  droneMax?: number;
+  trainProgress?: number;
+  sleeperState?: string;
+  furnaceStacks?: number;
+  harmonicTier?: number;
+  shieldHp?: number;
+  maxShieldHp?: number;
+  shieldMaxHp?: number;
+  cooldownRemaining?: number;
+  fullCooldown?: number;
   cargo?: number;
   cargoCapacity?: number;
   cargoCap?: number;
@@ -708,6 +725,7 @@ export interface RenderableItem {
   emissiveBoost: number;
   buildProgress: number;
   hitFlash: number;
+  liveTelemetryAllowed?: boolean;
   _partMats?: Array<Float32Array | null>;
   _matsReady?: boolean;
 }
@@ -1065,6 +1083,13 @@ export interface RenderSimulationLike {
     neonRain?: boolean;
   } | null;
   lowPower?: Record<string, boolean>;
+  doomsday?: {
+    active?: boolean;
+    globalTelemetry?: boolean;
+    config?: { globalTelemetry?: boolean; catalystCooldownSec?: number };
+    getCatalystBaseCooldownSec?: () => number;
+    launchers?: Map<number, { cooldownRemaining?: number; fullCooldown?: number }>;
+  } | null;
   relics?: SimulationLike['relics'];
   hazards?: SimulationLike['hazards'];
   worldMechanics?: {
@@ -1354,7 +1379,13 @@ export interface RendererContext
   _getBuildingModel: (type: string, faction?: string) => ModelEntryLike | null;
   _getUnitModel: (type: string, faction?: string) => ModelEntryLike | null;
   _extractPrimaryMesh: (entry: ModelEntryLike | ModelEntryLike[] | null | undefined) => ModelPartLike | null;
-  _shouldSkipPart: (part: ModelPartLike, entity: RenderEntityData | null | undefined, isBuilding: boolean) => boolean;
+  _shouldSkipPart: (
+    part: ModelPartLike,
+    entity: RenderEntityData | null | undefined,
+    isBuilding: boolean,
+    sim?: RenderSimulationLike | null,
+    liveTelemetryAllowed?: boolean
+  ) => boolean;
   _computeNormalMat3: (m: Float32Array) => Float32Array;
   _computePartMatrix: (
     out: Float32Array,
@@ -1366,7 +1397,8 @@ export interface RendererContext
     sim: RenderSimulationLike | null | undefined,
     allParts?: ModelPartLike[] | null,
     cachedSm?: import('../wave2Renderer.js').UnitSecondaryMotion | null,
-    cachedStateLower?: string | null
+    cachedStateLower?: string | null,
+    liveTelemetryAllowed?: boolean
   ) => void;
   _randP: () => number;
   _randRange: (min: number, max: number) => number;
@@ -1902,7 +1934,13 @@ export const programsAndBuffersMethods = {
         });
         resolveParentRefs(parts);
         const bounds = item.bounds || computeBoundsFromParts(parts);
-        return { ...item, parts, bounds };
+        return {
+          ...item,
+          parts,
+          bounds,
+          nativeScale: item.nativeScale,
+          smokeAnchors: item.smokeAnchors,
+        };
       }
       if (item.parts && typeof item.parts === 'object') {
         const order: Record<string, number> = {
@@ -1938,7 +1976,13 @@ export const programsAndBuffersMethods = {
         });
         resolveParentRefs(parts);
         const bounds = item.bounds || computeBoundsFromParts(parts);
-        return { ...item, parts, bounds };
+        return {
+          ...item,
+          parts,
+          bounds,
+          nativeScale: item.nativeScale,
+          smokeAnchors: item.smokeAnchors,
+        };
       }
       if (!item.vao && item.vertices && item.indices) {
         return { ...item, ...uploadMesh(this.gl, { vertices: item.vertices, indices: item.indices }) };

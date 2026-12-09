@@ -628,8 +628,11 @@ export function collectHeroSmokeColumns(
   outArg?: HeroSmokeColumnInstance[] | null,
   poolArg?: HeroSmokeColumnInstance[] | null,
   modelLibrary?: {
-    buildings?: Record<string, { smokeAnchors?: Array<[number, number, number]> } | null>;
-    buildingsByFaction?: Record<string, Record<string, { smokeAnchors?: Array<[number, number, number]> } | null>>;
+    buildings?: Record<string, { smokeAnchors?: Array<[number, number, number]>; nativeScale?: boolean } | null>;
+    buildingsByFaction?: Record<
+      string,
+      Record<string, { smokeAnchors?: Array<[number, number, number]>; nativeScale?: boolean } | null>
+    >;
   } | null
 ): HeroSmokeColumnInstance[] {
   const out: HeroSmokeColumnInstance[] = outArg ?? [];
@@ -672,53 +675,69 @@ export function collectHeroSmokeColumns(
       const isRefinery = b.type === 'refinery';
       const isActive = Boolean(b.processingActive || b.unloading);
       const isActiveSmelter = b.type === 'extractor' && isActive;
-      if (!isRefinery && !isActiveSmelter) continue;
-      const bx = b.x ?? 0;
-      const bz = b.z ?? 0;
-      const by = b.y ?? (sampleTerrainHeight ? sampleTerrainHeight(bx, bz) : 0);
+      const isFactory = b.type === 'factory';
+      if (!isRefinery && !isActiveSmelter && !isFactory) continue;
       const bTeam = b.team ?? 0;
       const fac =
         (typeof b.faction === 'string' && b.faction) ||
         (typeof sim?.teams?.[bTeam]?.faction === 'string' ? sim.teams[bTeam].faction : '') ||
         'ironbloom';
-      const modelKey = isRefinery ? 'refinery' : 'extractor';
+      const modelKey = isRefinery ? 'refinery' : isFactory ? 'factory' : 'extractor';
       const facModel =
         modelLibrary?.buildingsByFaction?.[fac]?.[modelKey] ??
         modelLibrary?.buildingsByFaction?.ironbloom?.[modelKey] ??
         modelLibrary?.buildings?.[modelKey];
-      const anchor = facModel?.smokeAnchors?.[0];
-      // Match entityPass.ts building transform (bSx = 1.2, bSy = 1.32, bSz = 1.2, Y-up yaw)
+      if (isFactory) {
+        const isTraining = Boolean(
+          b.processingActive || (typeof b.trainProgress === 'number' && b.trainProgress > 0.01)
+        );
+        if (!isTraining || !facModel?.nativeScale || !facModel.smokeAnchors || facModel.smokeAnchors.length === 0) {
+          continue;
+        }
+      }
+      const bx = b.x ?? 0;
+      const bz = b.z ?? 0;
+      const by = b.y ?? (sampleTerrainHeight ? sampleTerrainHeight(bx, bz) : 0);
+      const anchors = facModel?.smokeAnchors && facModel.smokeAnchors.length > 0 ? facModel.smokeAnchors : null;
+      // Match entityPass.ts building transform (1:1 for nativeScale models, 1.2/1.32/1.2 for legacy)
+      const isNative = Boolean(facModel?.nativeScale);
+      const scaleXZ = isNative ? 1.0 : 1.2;
+      const scaleY = isNative ? 1.0 : 1.32;
       const defX = isRefinery ? -2.35 : -1.15;
       const defY = isRefinery ? 3.3 : 2.35;
       const defZ = isRefinery ? -1.05 : -0.55;
-      const localX = (anchor ? anchor[0] : defX) * 1.2;
-      const localY = (anchor ? anchor[1] : defY) * 1.32;
-      const localZ = (anchor ? anchor[2] : defZ) * 1.2;
       const yaw = typeof b.yaw === 'number' ? b.yaw : 0;
       const cosY = yaw !== 0 ? Math.cos(yaw) : 1;
       const sinY = yaw !== 0 ? Math.sin(yaw) : 0;
-      const sx = bx + localX * cosY + localZ * sinY;
-      const sy = by + localY - 0.14;
-      const sz = bz - localX * sinY + localZ * cosY;
-      pushSmokeColumn(
-        out,
-        pool,
-        minX,
-        maxX,
-        minZ,
-        maxZ,
-        minDistSq,
-        sx,
-        sy,
-        sz,
-        isRefinery ? (isActive ? 1.75 : 1.55) : 1.15,
-        isRefinery ? (isActive ? 16.5 : 14.5) : 11.0,
-        'refinery',
-        HERO_SMOKE_REFINERY_COL,
-        isRefinery ? (isActive ? 1.15 : 0.95) : 1.1,
-        (b.id ?? i) * 1.41 + (isRefinery ? 0 : 0.7),
-        isWorldVisible
-      );
+      const anchorCount = anchors ? anchors.length : 1;
+      for (let aIdx = 0; aIdx < anchorCount && out.length < MAX_SMOKE_COLUMNS; aIdx++) {
+        const anchor = anchors ? anchors[aIdx] : null;
+        const localX = (anchor ? anchor[0] : defX) * scaleXZ;
+        const localY = (anchor ? anchor[1] : defY) * scaleY;
+        const localZ = (anchor ? anchor[2] : defZ) * scaleXZ;
+        const sx = bx + localX * cosY + localZ * sinY;
+        const sy = by + localY - 0.14;
+        const sz = bz - localX * sinY + localZ * cosY;
+        pushSmokeColumn(
+          out,
+          pool,
+          minX,
+          maxX,
+          minZ,
+          maxZ,
+          aIdx === 0 ? minDistSq : 0.25,
+          sx,
+          sy,
+          sz,
+          isRefinery ? (isActive ? 1.75 : 1.55) : isFactory ? 1.1 : 1.15,
+          isRefinery ? (isActive ? 16.5 : 14.5) : isFactory ? 10.5 : 11.0,
+          'refinery',
+          HERO_SMOKE_REFINERY_COL,
+          isRefinery ? (isActive ? 1.15 : 0.95) : 1.1,
+          (b.id ?? i) * 1.41 + (isRefinery ? 0 : 0.7) + aIdx * 0.37,
+          isWorldVisible
+        );
+      }
     }
   }
 
