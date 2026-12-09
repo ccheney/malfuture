@@ -459,6 +459,13 @@
   white-space: nowrap;
 }
 
+.tech-unlock-chip.is-more {
+  flex-shrink: 0;
+  background: rgba(245, 196, 56, 0.12);
+  border-color: rgba(245, 196, 56, 0.45);
+  color: #f5c438;
+}
+
 /* Bottom Tech Graph Inspector Bar */
 .tech-inspector {
   display: flex;

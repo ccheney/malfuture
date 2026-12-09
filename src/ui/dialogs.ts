@@ -1370,6 +1370,7 @@ export const TECH_TREE_LAYOUT: ReadonlyArray<{ id: string; col: number; row: num
   { id: 'upg_power_grid', col: 5, row: 7.1, kind: 'research' },
   { id: 'superweapon', col: 5, row: 8.1, kind: 'building' },
   { id: 'upg_wall_t3', col: 5, row: 9.2, kind: 'research' },
+  { id: 'aegis_dome', col: 5, row: 9.2, kind: 'building' },
   { id: 'upg_edict_scorched', col: 5, row: 10.3, kind: 'research' },
 
   { id: 'catalyst_strike', col: 6, row: 8.2, kind: 'power' },
@@ -8639,11 +8640,19 @@ export class DialogsController {
       if (n.unlocks && n.unlocks.length > 0) {
         const unlockRow = document.createElement('div');
         unlockRow.className = 'tech-node-unlocks';
-        for (const uTag of n.unlocks.slice(0, 3)) {
+        const maxInline = n.unlocks.length > 3 ? 2 : 3;
+        for (const uTag of n.unlocks.slice(0, maxInline)) {
           const chip = document.createElement('span');
           chip.className = 'tech-unlock-chip';
           chip.textContent = uTag;
           unlockRow.appendChild(chip);
+        }
+        if (n.unlocks.length > maxInline) {
+          const more = document.createElement('span');
+          more.className = 'tech-unlock-chip is-more';
+          more.textContent = `+${n.unlocks.length - maxInline}`;
+          more.title = n.unlocks.join(', ');
+          unlockRow.appendChild(more);
         }
         info.appendChild(unlockRow);
       } else {
