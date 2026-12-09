@@ -359,6 +359,8 @@ const SFX_PRIORITY: Record<string, number> = {
   relay_capture: 4,
   edict_activate: 4,
   wonder_stage: 4,
+  facility_upgrade_complete: 4,
+  launchpad_payload_lock: 4,
   crate_alarm: 4,
   cache_pickup: 4,
   ion_thunder: 4,
@@ -385,6 +387,7 @@ const SFX_PRIORITY: Record<string, number> = {
   market_trade: 3,
   maglev_horn: 3,
   sacred_pulse: 3,
+  factory_bay_rollout: 3,
   // Tier 2: Light rapid weapons, drones & maintenance
   shot_tracer: 2,
   shot_flame: 2,
@@ -392,6 +395,8 @@ const SFX_PRIORITY: Record<string, number> = {
   drone_return: 2,
   unload: 2,
   repair_weld: 2,
+  refinery_cracker_pulse: 2,
+  smelter_arc_pour: 2,
   // Tier 1: Background harvesting & ambient fire
   harvest: 1,
   wreckage_fire: 1,
@@ -753,10 +758,33 @@ const NON_CRITICAL_RAPID_CUES = new Set([
   'explosion_small',
   'wreckage_fire',
   'sacred_pulse',
+  'refinery_cracker_pulse',
+  'smelter_arc_pour',
 ]);
 
 /** Expansion cues heard only near their source: past their range they are silent, not a quiet far-off call. */
-const LOCAL_ONLY_EXPANSION_CUES = new Set(['maglev_horn']);
+const LOCAL_ONLY_EXPANSION_CUES = new Set([
+  'maglev_horn',
+  'factory_bay_rollout',
+  'refinery_cracker_pulse',
+  'smelter_arc_pour',
+]);
+
+/** Per-cue minimum cooldowns (seconds) for rate-limited active-work & milestone expansion cues. */
+const EXPANSION_CUE_COOLDOWNS: Readonly<Record<string, number>> = {
+  refinery_cracker_pulse: 3.5,
+  smelter_arc_pour: 3.5,
+  factory_bay_rollout: 0.65,
+  facility_upgrade_complete: 0.25,
+  launchpad_payload_lock: 0.35,
+};
+
+/** Tighter spatial falloff radius for local industrial/production work cues so they stay grounded near camera. */
+const LOCAL_WORK_MAX_DIST: Readonly<Record<string, number>> = {
+  refinery_cracker_pulse: 64,
+  smelter_arc_pour: 64,
+  factory_bay_rollout: 78,
+};
 
 const PRESERVED_CRITICAL_CUES = new Set([
   'click',
@@ -778,6 +806,8 @@ const PRESERVED_CRITICAL_CUES = new Set([
   'relay_capture',
   'edict_activate',
   'wonder_stage',
+  'facility_upgrade_complete',
+  'launchpad_payload_lock',
   'orbital_reentry',
   'orbital_impact',
   'orbital_aftershock',
@@ -4601,7 +4631,6 @@ export class AudioEngine {
     { wx = null, wz = null, faction = this.localFaction, gain = 1.0 }: ExpansionSfxOptions = {}
   ): boolean {
     if (!cue || typeof cue !== 'string') return false;
-    if (!this._ready(`exp_${cue}`, 0.12)) return false;
     if (this.muted || this.volume <= 0.005 || this.masterVolume <= 0.005) return false;
     const isNonCritical = NON_CRITICAL_RAPID_CUES.has(cue);
     const isCataclysmCue = cue === 'orbital_reentry' || cue === 'orbital_impact' || cue === 'orbital_aftershock';
@@ -4611,7 +4640,7 @@ export class AudioEngine {
     let finalGain = gain;
     if (typeof wx === 'number' && typeof wz === 'number' && Number.isFinite(wx) && Number.isFinite(wz)) {
       const sp = this._spatialParams(wx, wz, {
-        maxDist: isCataclysmCue ? 260 : 120,
+        maxDist: isCataclysmCue ? 260 : (LOCAL_WORK_MAX_DIST[cue] ?? 120),
         minGain: isCataclysmCue ? 0.72 : isNonCritical || LOCAL_ONLY_EXPANSION_CUES.has(cue) ? 0 : 0.12,
         panScale: isCataclysmCue ? 0.45 : 0.72,
         nonCritical: isNonCritical,
@@ -4621,6 +4650,8 @@ export class AudioEngine {
       airFreq = sp.airFreq;
       finalGain *= sp.gain;
     }
+    const minCooldown = EXPANSION_CUE_COOLDOWNS[cue] ?? 0.12;
+    if (!this._ready(`exp_${cue}`, minCooldown)) return false;
     const sampleCue = cue === 'orbital_aftershock' ? 'orbital_impact' : cue;
     const res = this._playSample(sampleCue, {
       gain: finalGain,

@@ -223,6 +223,11 @@ const SPATIAL_STRATEGY_AUDIO = new Set([
   'tow_hook',
   'tow_harpoon',
   'factory_sabotaged',
+  'facility_upgrade_complete',
+  'launchpad_payload_lock',
+  'factory_bay_rollout',
+  'refinery_cracker_pulse',
+  'smelter_arc_pour',
 ]);
 
 /** Fog-gates strategy expansion audio cues emitted through `drainAudioEvents`. */

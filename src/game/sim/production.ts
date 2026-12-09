@@ -37,6 +37,24 @@ const PRODUCTION_LANES: ReadonlyArray<readonly [string, string]> = [
   ['vehicle', 'helipad'],
 ];
 
+/** Transient per-simulation rate-limit timestamps for factory/droidbay rollout cues (never persisted). */
+const _rolloutCueTimers = new WeakMap<Simulation, Map<number, number>>();
+
+function canEmitFactoryRollout(sim: Simulation, team: number, cooldownSec = 0.75): boolean {
+  let map = _rolloutCueTimers.get(sim);
+  if (!map) {
+    map = new Map<number, number>();
+    _rolloutCueTimers.set(sim, map);
+  }
+  const now = sim.time;
+  const last = map.get(team);
+  if (last !== undefined && last <= now && now - last < cooldownSec) {
+    return false;
+  }
+  map.set(team, now);
+  return true;
+}
+
 function isOnlineTrainer(b: SimBuildingState | undefined, team: number, trainerType: string): b is SimBuildingState {
   return Boolean(
     b &&
@@ -750,6 +768,26 @@ export const productionMethods = {
             this.issueMove(rallyIds, activeTrainer.rallyPoint.x, activeTrainer.rallyPoint.z, { attackMove: true });
             this.strategy?.noteRallyOrder?.(unit.id);
             if (twinUnit) this.strategy?.noteRallyOrder?.(twinUnit.id);
+          }
+          if (
+            (activeTrainer.type === 'factory' || activeTrainer.type === 'droidbay') &&
+            canEmitFactoryRollout(this, t)
+          ) {
+            const facId = this._getTeamFactionId(t);
+            this.pushAudioEvent('factory_bay_rollout', {
+              team: t,
+              type: item.type,
+              trainerType: activeTrainer.type,
+              x: activeTrainer.x,
+              z: activeTrainer.z,
+            });
+            this._emitAudioEvent({
+              kind: 'factory_bay_rollout',
+              team: t,
+              faction: facId,
+              wx: activeTrainer.x,
+              wz: activeTrainer.z,
+            });
           }
           if (t === (this.localTeam ?? 0)) {
             this._emitAudioEvent({
