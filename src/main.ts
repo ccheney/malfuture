@@ -2467,7 +2467,11 @@ async function main(): Promise<void> {
       // Hold playback while the seek runs so the frame loop cannot step past the target.
       pb.pause();
       void pb
-        .seekToTickAsync(targetTick, sim as unknown as ReplaySimLike, { chunkSize: 120, signal: token })
+        .seekToTickAsync(targetTick, sim as unknown as ReplaySimLike, {
+          chunkSize: 120,
+          maxChunkMs: 28,
+          signal: token,
+        })
         .then(() => {
           if (token.cancelled) return;
           activeSeekToken = null;
@@ -2489,6 +2493,20 @@ async function main(): Promise<void> {
           }
           syncReplayBarUi();
         });
+    },
+    onCancelSeek: () => {
+      const pb = replayManager.playback;
+      if (!activeSeekToken || !pb || !sim) return;
+      activeSeekToken.cancelled = true;
+      activeSeekToken = null;
+      setRenderFxSeeking(renderer, false, sim as unknown as RenderSimulationLike);
+      discardPendingSimEvents();
+      audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
+      consumeSelectionSwaps();
+      minimap?.invalidateTerrain();
+      pb.pause();
+      setPaused(true);
+      syncReplayBarUi();
     },
     onSelectPov: (pov: string) => {
       applyReplayPov(pov);
@@ -5915,13 +5933,17 @@ async function main(): Promise<void> {
       e.stopImmediatePropagation();
     } else if ((e.code === 'BracketLeft' || (e.code === 'ArrowLeft' && e.shiftKey)) && replayManager.playback) {
       const pb = replayManager.playback;
-      const targetTick = Math.max(0, pb.currentTick - 200);
+      const step = e.code === 'BracketLeft' && e.shiftKey ? 1200 : 200;
+      const baseTick = pb.seeking && pb.seekTargetTick >= 0 ? pb.seekTargetTick : pb.currentTick;
+      const targetTick = Math.max(0, baseTick - step);
       observerHud.cb.onSeekTick?.(targetTick);
       e.preventDefault();
       e.stopImmediatePropagation();
     } else if ((e.code === 'BracketRight' || (e.code === 'ArrowRight' && e.shiftKey)) && replayManager.playback) {
       const pb = replayManager.playback;
-      const targetTick = Math.min(pb.totalTicks, pb.currentTick + 200);
+      const step = e.code === 'BracketRight' && e.shiftKey ? 1200 : 200;
+      const baseTick = pb.seeking && pb.seekTargetTick >= 0 ? pb.seekTargetTick : pb.currentTick;
+      const targetTick = Math.min(pb.totalTicks, baseTick + step);
       observerHud.cb.onSeekTick?.(targetTick);
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -8083,22 +8105,25 @@ async function main(): Promise<void> {
           sectorShopNames.length > 0 ? sectorShopNames[Math.floor(timeSec / 30) % sectorShopNames.length] : '';
         renderer.updateSignageState?.(signageState);
       }
-      // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
-      if (!dialogs?.lobbyStage?.covering) {
-        renderer?.render(
-          renderSim as unknown as RenderSimulationLike,
-          camera as unknown as RenderCameraLike,
-          renderUiStateObj as unknown as RenderUiStateLike,
-          timeSec,
-          alpha
+      // Active replay fast-forward prioritizes sim ticks: skip heavy 3D and minimap passes until seeking finishes.
+      if (!activeSeekToken) {
+        // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
+        if (!dialogs?.lobbyStage?.covering) {
+          renderer?.render(
+            renderSim as unknown as RenderSimulationLike,
+            camera as unknown as RenderCameraLike,
+            renderUiStateObj as unknown as RenderUiStateLike,
+            timeSec,
+            alpha
+          );
+        }
+        minimap.render(
+          renderSim as unknown as MinimapSimLike,
+          camera as unknown as MinimapCameraLike,
+          sim.time ?? timeSec,
+          minimapViewOptions(isObserving(), povTeam, Boolean(renderer?.ignoreFog))
         );
       }
-      minimap.render(
-        renderSim as unknown as MinimapSimLike,
-        camera as unknown as MinimapCameraLike,
-        sim.time ?? timeSec,
-        minimapViewOptions(isObserving(), povTeam, Boolean(renderer?.ignoreFog))
-      );
       uiState.observerPovTeam = isObserving() ? povTeam : null;
       (uiState as Record<string, unknown>).ignoreFog = Boolean(renderer?.ignoreFog);
       ftueCoach.update(sim as unknown as FtueSimLike, {
@@ -8114,7 +8139,7 @@ async function main(): Promise<void> {
       hud.update(renderSim as unknown as HudSimLike, uiState, metrics, music.getState());
       if (observerHud?.active) {
         const pbState = replayManager.playback ? replayManager.playback.getState() : null;
-        const obsSig = `${simTick}|${observerHud.activeTab}|${observerHud.povMode}|${observerHud.graphMetric}|${observerHud.casterVisible ? 1 : 0}|${pbState ? `${pbState.paused ? 1 : 0}:${pbState.speed}:${pbState.ended ? 1 : 0}:${pbState.currentTick}:${pbState.totalTicks}` : ''}|${sim.winner ?? ''}`;
+        const obsSig = `${simTick}|${observerHud.activeTab}|${observerHud.povMode}|${observerHud.graphMetric}|${observerHud.casterVisible ? 1 : 0}|${pbState ? `${pbState.paused ? 1 : 0}:${pbState.seeking ? 1 : 0}:${pbState.seekTargetTick}:${pbState.speed}:${pbState.ended ? 1 : 0}:${pbState.currentTick}:${pbState.totalTicks}` : ''}|${sim.winner ?? ''}`;
         if (obsSig !== lastObserverHudSig) {
           lastObserverHudSig = obsSig;
           observerHud.update(

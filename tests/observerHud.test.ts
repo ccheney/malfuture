@@ -648,3 +648,71 @@ test('observer map-object inspection uses commander callsigns instead of YOUR CO
   );
   assert.equal(drawer.hidden, true, 'observer mode hides player diplomacy drawer');
 });
+
+test('replay skip controls (-1M, +1M, LAST 3M), slider change commit, and seeking progress banner work', () => {
+  withObserverSession(
+    ({ root, briefing, sim }) => {
+      const seeks: number[] = [];
+      let cancelled = 0;
+      const hud = new ObserverHud(root as unknown as HTMLElement, briefing as unknown as HTMLElement, {
+        onSeekTick: (t) => seeks.push(t),
+        onCancelSeek: () => {
+          cancelled++;
+        },
+      });
+      hud.enter('replay', 'observer');
+      hud.update(
+        sim as unknown as ObsSimArg,
+        { ...playback, currentTick: 2400, elapsedSec: 120, totalTicks: 24000, totalSec: 1200 },
+        []
+      );
+
+      const skipBtns = findAll(root, (n) => n.classList.contains('obs-skip-btn'));
+      assert.deepEqual(
+        skipBtns.map((b) => b.textContent),
+        ['-1M', '+1M', 'LAST 3M']
+      );
+      skipBtns[0].dispatch('click', { detail: 1 });
+      skipBtns[1].dispatch('click', { detail: 1 });
+      skipBtns[2].dispatch('click', { detail: 1 });
+      assert.deepEqual(seeks, [1200, 3600, 20400]);
+
+      // Dragging slider previews tooltip without firing seek until change
+      const slider = findAll(root, (n) => n.classList.contains('obs-timeline-slider'))[0];
+      slider.value = '18000';
+      slider.dispatch('input');
+      assert.equal(seeks.length, 3, 'slider input previews without restarting seek');
+      slider.dispatch('change');
+      assert.deepEqual(seeks, [1200, 3600, 20400, 18000]);
+
+      // Seeking state displays progress pill, holds slider at seekTargetTick, and wires STOP cancel
+      hud.update(
+        sim as unknown as ObsSimArg,
+        {
+          ...playback,
+          currentTick: 6000,
+          elapsedSec: 300,
+          totalTicks: 24000,
+          totalSec: 1200,
+          seeking: true,
+          seekTargetTick: 20400,
+        },
+        []
+      );
+      const seekStatus = findAll(root, (n) => n.classList.contains('obs-seek-status'))[0];
+      const seekLabel = findAll(root, (n) => n.classList.contains('obs-seek-label'))[0];
+      const stopBtn = findAll(root, (n) => n.classList.contains('obs-seek-cancel'))[0];
+      assert.equal(seekStatus.hidden, false);
+      assert.ok(seekLabel.textContent?.includes('SEEKING 05:00 → 17:00'));
+      assert.equal(slider.value, '20400');
+      stopBtn.dispatch('click', { detail: 1 });
+      assert.equal(cancelled, 1);
+
+      // Live spectator mode hides skip controls
+      hud.enter('live', 'observer');
+      const skipGroup = findAll(root, (n) => n.classList.contains('obs-skip-group'))[0];
+      assert.equal(skipGroup.hidden, true);
+    },
+    { step: false }
+  );
+});
