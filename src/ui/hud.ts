@@ -15,6 +15,7 @@ import {
   BASE_ALLOY_STORAGE,
   VETERANCY,
   YARD_TIERS,
+  FACILITY_TIERS,
   SILO_TIER2_UPGRADE,
   LAUNCHPAD_CONFIG,
   SALVAGE_SMELTER_RATE,
@@ -22,7 +23,9 @@ import {
   SMELTER_VTX_PER_ALLOY,
   SMELTER_VTX_RESERVE_FRAC,
   SALVAGE_RELAY_RATE,
+  SALVAGE_RELAY_RAW_SCRAP_RATE,
   SALVAGE_RELAY_VTX_RATE,
+  SALVAGE_RELAY_RAW_VTX_RATE,
   getDefName,
   getDefShort,
   getDefDesc,
@@ -2244,6 +2247,9 @@ export const EMBLEM_SVGS: Record<string, string> = {
 
   upg_rad_shield: `<svg viewBox="0 0 64 64"><polygon points="32,8 52,16 50,37 32,56 14,37 12,16" fill="#5b6878" stroke="#111318" stroke-width="3" stroke-linejoin="round"/><polygon points="32,14 46,20 44,35 32,48 20,35 18,20" fill="#dfd7c3" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><circle cx="32" cy="30" r="6" fill="#a8ff4a" stroke="#111318" stroke-width="2"/><path d="M32 18v6M22 36l5-3M42 36l-5-3" stroke="#111318" stroke-width="2.5" stroke-linecap="round"/></svg>`,
   upg_harv_boost: `<svg viewBox="0 0 64 64"><polygon points="10,42 24,26 42,26 54,42 42,50 22,50" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="16,42 26,30 38,30 48,42" fill="#e8b339" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><polygon points="26,26 32,12 38,26" fill="#a8ff4a" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 18h12M8 24h10M44 18h12" stroke="#2cf6ff" stroke-width="2.6" stroke-linecap="round"/></svg>`,
+  upg_crystal_cracking: `<svg viewBox="0 0 64 64"><polygon points="14,50 18,22 46,22 50,50" fill="#2d3a46" stroke="#111318" stroke-width="2.6" stroke-linejoin="round"/><polygon points="32,8 44,24 38,44 26,44 20,24" fill="#a8ff4a" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><polygon points="32,14 38,24 34,38 30,38 26,24" fill="#2cf6ff" stroke="#111318" stroke-width="1.6"/><path d="M10 30 L20 26 M54 30 L44 26 M24 50 L40 50" stroke="#f5c438" stroke-width="2.8" stroke-linecap="round"/></svg>`,
+  upg_scrap_smelting: `<svg viewBox="0 0 64 64"><path d="M12 24 H52 L46 50 H18 Z" fill="#465362" stroke="#111318" stroke-width="2.8" stroke-linejoin="round"/><path d="M18 28 H46 L42 44 H22 Z" fill="#e25236" stroke="#111318" stroke-width="2"/><path d="M24 32 C28 24 36 24 40 32 C38 39 26 39 24 32 Z" fill="#f5c438" stroke="#111318" stroke-width="1.8"/><path d="M22 10 L26 20 M32 8 L32 19 M42 10 L38 20" stroke="#f5b93b" stroke-width="2.8" stroke-linecap="round"/></svg>`,
+  upg_logistics_net: `<svg viewBox="0 0 64 64"><polygon points="32,10 52,21 52,43 32,54 12,43 12,21" fill="#182a34" stroke="#111318" stroke-width="2.8" stroke-linejoin="round"/><path d="M32 18 L46 26 L46 38 L32 46 L18 38 L18 26 Z" fill="none" stroke="#2cf6ff" stroke-width="2.4"/><path d="M32 18 V46 M18 26 L46 38 M46 26 L18 38" stroke="#f5c438" stroke-width="2" stroke-linecap="round"/><circle cx="32" cy="18" r="3.5" fill="#a8ff4a" stroke="#111318" stroke-width="1.6"/><circle cx="46" cy="38" r="3.5" fill="#2cf6ff" stroke="#111318" stroke-width="1.6"/><circle cx="18" cy="38" r="3.5" fill="#2cf6ff" stroke="#111318" stroke-width="1.6"/><circle cx="32" cy="32" r="4.5" fill="#f5c438" stroke="#111318" stroke-width="1.8"/></svg>`,
   upg_armor_hp: `<svg viewBox="0 0 64 64"><polygon points="12,18 32,10 52,18 52,44 32,54 12,44" fill="#465362" stroke="#111318" stroke-width="3" stroke-linejoin="round"/><polygon points="18,23 32,17 46,23 46,41 32,47 18,41" fill="#6f7c8c" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 31 L32 25 L40 31 M24 38 L32 32 L40 38" fill="none" stroke="#f5c438" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   upg_voltaic_ammo: `<svg viewBox="0 0 64 64"><polygon points="18,48 36,16 48,14 46,26 28,52" fill="#5b6878" stroke="#111318" stroke-width="2.6" stroke-linejoin="round"/><polygon points="36,16 48,14 46,26" fill="#2cf6ff" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 26 L26 22 L22 34 L34 30" fill="none" stroke="#2cf6ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 38 L52 34 L46 46 L56 44" fill="none" stroke="#c6ffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   upg_sensors: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="19" fill="#222933" stroke="#111318" stroke-width="3"/><circle cx="32" cy="32" r="12" fill="none" stroke="#2cf6ff" stroke-width="2.4"/><circle cx="32" cy="32" r="5" fill="#a8ff4a" stroke="#111318" stroke-width="2"/><path d="M32 8v10M32 46v10M8 32h10M46 32h10" stroke="#dfd7c3" stroke-width="2.8" stroke-linecap="round"/></svg>`,
@@ -2529,10 +2535,12 @@ export class HUDController {
 
   creditsEl: HTMLElement | null;
   vtxRateEl: HTMLElement | null;
+  vtxRawBadgeEl: HTMLElement | null;
   resVtxModEl: HTMLElement | null;
   resAlloyModEl: HTMLElement | null;
   alloyEl: HTMLElement | null;
   alloyRateEl: HTMLElement | null;
+  alloyRawBadgeEl: HTMLElement | null;
   popRowEl: HTMLElement | null;
   popValEl: HTMLElement | null;
   popStorageFillEl: HTMLElement | null;
@@ -2822,10 +2830,12 @@ export class HUDController {
 
     this.creditsEl = document.getElementById('credits-value');
     this.vtxRateEl = document.getElementById('ribbon-vtx-rate');
+    this.vtxRawBadgeEl = document.getElementById('vtx-raw-badge');
     this.resVtxModEl = document.getElementById('res-vtx-mod');
     this.resAlloyModEl = document.getElementById('btn-alloy-market');
     this.alloyEl = document.getElementById('alloy-value');
     this.alloyRateEl = document.getElementById('alloy-rate');
+    this.alloyRawBadgeEl = document.getElementById('alloy-raw-badge');
     this.popRowEl = document.getElementById('res-pop-row');
     this.popValEl = document.getElementById('res-pop-val');
     this.popStorageFillEl = document.getElementById('pop-storage-fill');
@@ -4832,7 +4842,7 @@ export class HUDController {
     if (def.speed) stats.push(['SPEED', `${def.speed}`]);
     if (def.cargoCapacity) stats.push(['CARGO', `${def.cargoCapacity} VTX`]);
     if (def.gatherRate) stats.push(['SALVAGE', `${def.gatherRate.toFixed(1)}/s`]);
-    if (def.cargoCap) stats.push(['CARGO CAP', `${def.cargoCap} ALY`]);
+    if (def.cargoCap) stats.push(['CARGO CAP', `${def.cargoCap} SCRAP`]);
     if (def.sight) stats.push(['SIGHT', `${def.sight} TILES`]);
     if (def.weapon) {
       const w = def.weapon;
@@ -4851,14 +4861,19 @@ export class HUDController {
       if (def.spawnsHarvester) {
         bonuses.push(`Includes 1 free ${getDefName(UNITS.harvester, factionId)} on completion.`);
       }
+      if (def.id === 'refinery') {
+        bonuses.push(
+          `Refines Raw Vitrix into Credits (${FACILITY_TIERS.refinery[1].processRate}/s base, upgradable T1–T3).`
+        );
+      }
       if (def.id === 'extractor') {
         bonuses.push(
           SALVAGE_SMELTER_RATE > 0
             ? `+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`
-            : `Spawns 1 free ${getDefName(UNITS.salvager, factionId)} & serves as Alloy Scrap drop-off.`
+            : `Includes 1 free ${getDefName(UNITS.salvager, factionId)} & smelts Raw Scrap into Alloy (${FACILITY_TIERS.extractor[1].processRate.toFixed(1)}/s base, upgradable T1–T3).`
         );
         bonuses.push(
-          `Smelts overflow VTX into Alloy (${SMELTER_VTX_PER_ALLOY} VTX : 1 Alloy, up to ${SMELTER_ALLOY_PER_SEC}/s) while VTX storage is ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full or more.`
+          `Spare-capacity valve: smelts overflow VTX into Alloy (${SMELTER_VTX_PER_ALLOY} VTX : 1 Alloy, up to ${SMELTER_ALLOY_PER_SEC}/s) when Raw Scrap is empty and VTX storage is ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full or more.`
         );
       }
       if (def.id === 'repairbay')
@@ -6115,11 +6130,40 @@ export class HUDController {
     }
   }
 
+  _updateRawBadge(
+    key: string,
+    el: HTMLElement | null,
+    label: string,
+    raw: number,
+    cap: number,
+    rate: number,
+    decimals: number
+  ): void {
+    if (!el) return;
+    const roundedRaw = Math.max(0, Math.round(raw));
+    const isEmpty = roundedRaw <= 0;
+    const isWarn = !isEmpty && cap > 0 && raw / cap >= 0.85;
+    const rateText = decimals > 0 ? rate.toFixed(decimals) : String(Math.round(rate));
+    this._setText(key, el, isEmpty ? `${label} 0` : `${label} ${roundedRaw} · ${rateText}/s`);
+    const clsKey = `${key}Cls`;
+    const cls = `nm res-raw${isEmpty ? ' is-empty' : ''}${isWarn ? ' is-warn' : ''}`;
+    if (this._domCache[clsKey] !== cls) {
+      this._domCache[clsKey] = cls;
+      el.className = cls;
+    }
+  }
+
   _updateEconomyAndPower(sim: HudSimLike, team: Record<string, any>): void {
     const credits = Math.floor(team.credits ?? 0);
     const storage = Math.max(1, Math.floor(team.storageCap ?? team.storage ?? 1500));
     const alloy = Math.floor(team.alloy ?? 0);
     const alloyCap = Math.max(1, Math.floor(team.alloyStorageCap ?? BASE_ALLOY_STORAGE));
+    const rawVtx = Number(team.rawVtx ?? 0);
+    const rawVtxCap = Number(team.rawVtxCap ?? 0);
+    const vtxProcessRate = Number(team.vtxProcessRate ?? 0);
+    const rawScrap = Number(team.rawScrap ?? 0);
+    const rawScrapCap = Number(team.rawScrapCap ?? 0);
+    const scrapProcessRate = Number(team.scrapProcessRate ?? 0);
     const alloyRate = team.alloyIncome ?? 0;
     const alloyDrain = team.alloyDrain ?? 0;
     const alloyNet = alloyRate - alloyDrain;
@@ -6131,7 +6175,10 @@ export class HUDController {
     }
     if (this.resVtxModEl) {
       this.resVtxModEl.classList.toggle('is-full', isVtxFull);
-      const vtxTip = `Storage ${credits} / ${storage}`;
+      const vtxTip =
+        rawVtxCap > 0
+          ? `Storage ${credits} / ${storage} · Raw ${Math.round(rawVtx)} / ${Math.round(rawVtxCap)}`
+          : `Storage ${credits} / ${storage}`;
       if (this._domCache.vtxTip !== vtxTip) {
         this._domCache.vtxTip = vtxTip;
         this.resVtxModEl.dataset.tipDetail = vtxTip;
@@ -6144,6 +6191,7 @@ export class HUDController {
         isVtxFull ? 'FULL' : formatRatePerMin(this.hudV2?.lastVtxPerMin ?? 0)
       );
     }
+    this._updateRawBadge('vtxRaw', this.vtxRawBadgeEl, 'RAW', rawVtx, rawVtxCap, vtxProcessRate, 0);
     if (this.alloyEl) {
       this._setText('alloy', this.alloyEl, String(alloy).toLocaleString());
     }
@@ -6161,8 +6209,9 @@ export class HUDController {
       this.alloyRateEl.title =
         alloyDrain > 0.05
           ? `Income +${alloyRate.toFixed(1)}/s | Repair Drain -${alloyDrain.toFixed(1)}/s`
-          : `Alloy Income +${alloyRate.toFixed(1)}/s (+${SALVAGE_RELAY_RATE} Alloy & +${SALVAGE_RELAY_VTX_RATE} VTX per Salvage Relay)`;
+          : `Alloy Income +${alloyRate.toFixed(1)}/s (+${SALVAGE_RELAY_RATE} Alloy/s + ${SALVAGE_RELAY_RAW_SCRAP_RATE} Scrap/s & +${SALVAGE_RELAY_VTX_RATE} VTX/s + ${SALVAGE_RELAY_RAW_VTX_RATE} Raw VTX/s per Salvage Relay)`;
     }
+    this._updateRawBadge('alloyRaw', this.alloyRawBadgeEl, 'SCRAP', rawScrap, rawScrapCap, scrapProcessRate, 1);
     if (this.storageFillEl) {
       const pct = clamp((credits / storage) * 100, 0, 100);
       this._setStyleWidth('storageW', this.storageFillEl, `${pct.toFixed(1)}%`);
@@ -7493,8 +7542,90 @@ export class HUDController {
         }
       }
 
+      // Refinery / Scrap Smelter Tier 2–3 Upgrade Controls
+      const selectedFacility =
+        finishedOwnBuildings.length === 1 &&
+        (finishedOwnBuildings[0].type === 'refinery' || finishedOwnBuildings[0].type === 'extractor')
+          ? finishedOwnBuildings[0]
+          : null;
+      let facilityCtrl:
+        | { mode: 'upgrading'; buildingId: number; upgradingTier: number; pct: number }
+        | {
+            mode: 'idle';
+            buildingId: number;
+            isRefinery: boolean;
+            nextTier: number;
+            tierName: string;
+            processRate: number;
+            rawCap: number;
+            powerDelta: number;
+            hpBonus: number;
+            effCost: number;
+            effAlloy: number;
+            hasPrereq: boolean;
+            missingReqs: string[];
+            canAfford: boolean;
+          }
+        | { mode: 'max'; buildingId: number; isRefinery: boolean; processRate: number }
+        | null = null;
+      let facilityKey = '';
+      if (selectedFacility) {
+        const facType = selectedFacility.type as 'refinery' | 'extractor';
+        const isRefinery = facType === 'refinery';
+        const tierTable = FACILITY_TIERS[facType];
+        const facTier = clamp(Math.round(selectedFacility.yardTier || 1), 1, 3);
+        const upgradingTier = Math.round(selectedFacility.upgradingTier || 0);
+        if (upgradingTier > 0) {
+          const pct = Math.round(clamp(selectedFacility.upgradeProgress || 0, 0, 1) * 100);
+          facilityCtrl = { mode: 'upgrading', buildingId: selectedFacility.id, upgradingTier, pct };
+          facilityKey = `fac:${selectedFacility.id}:upg:${upgradingTier}`;
+        } else if (facTier < 3) {
+          const nextTier = facTier + 1;
+          const nextSpec = tierTable[nextTier];
+          const hasPrereq =
+            nextSpec.prereq.length === 0 ||
+            (typeof sim.hasPrereqs === 'function' ? sim.hasPrereqs(playerTeam, nextSpec.prereq) : true);
+          const missingReqs = hasPrereq
+            ? []
+            : nextSpec.prereq
+                .filter((p) => typeof sim.hasPrereqs === 'function' && !sim.hasPrereqs(playerTeam, [p]))
+                .map((p) =>
+                  getDefName((BUILDINGS as Record<string, HudEntityDef>)[p] || { id: p, name: p }, teamFaction)
+                );
+          const teamObj = sim.teams?.[playerTeam] || {};
+          const canAfford =
+            hasPrereq && (teamObj.credits ?? 0) >= nextSpec.cost && (teamObj.alloy ?? 0) >= nextSpec.alloyCost;
+          facilityCtrl = {
+            mode: 'idle',
+            buildingId: selectedFacility.id,
+            isRefinery,
+            nextTier,
+            tierName: nextSpec.name,
+            processRate: nextSpec.processRate,
+            rawCap: nextSpec.rawCap,
+            powerDelta: nextSpec.powerDelta,
+            hpBonus: nextSpec.hpBonus,
+            effCost: nextSpec.cost,
+            effAlloy: nextSpec.alloyCost,
+            hasPrereq,
+            missingReqs,
+            canAfford,
+          };
+          facilityKey = `fac:${selectedFacility.id}:idle:${facTier}:${hasPrereq ? 1 : 0}:${canAfford ? 1 : 0}`;
+        } else {
+          facilityCtrl = {
+            mode: 'max',
+            buildingId: selectedFacility.id,
+            isRefinery,
+            processRate: tierTable[3].processRate,
+          };
+          facilityKey = `fac:${selectedFacility.id}:max:3`;
+        }
+      }
+
       const activeYardCtrl = yardCtrl;
       const activeSiloCtrl = siloCtrl;
+      const activeFacilityCtrl = facilityCtrl;
       const activeLaunchpadCtrl = launchpadCtrl;
       const key =
         extras.badges.map((b) => b.id + ':' + b.label).join('|') +
@@ -7504,6 +7635,8 @@ export class HUDController {
         yardKey +
         '#' +
         siloKey +
+        '#' +
+        facilityKey +
         '#' +
         launchpadKey;
       if (key !== this._lastExpKey) {
@@ -7552,87 +7685,93 @@ export class HUDController {
           }
           if (activeYardCtrl) {
             if (activeYardCtrl.mode === 'idle') {
-              const bt = document.createElement('button');
-              bt.type = 'button';
-              bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
-              const titleSp = document.createElement('span');
-              titleSp.className = 'yard-upg-title';
-              titleSp.textContent = `UPGRADE: ${activeYardCtrl.tierDef.name.toUpperCase()}`;
-              const costSp = document.createElement('span');
-              costSp.className = 'yard-upg-cost';
-              costSp.textContent = `$${activeYardCtrl.effCost} · ${activeYardCtrl.effAlloy} ALY → ${activeYardCtrl.tierDef.popCap} POP`;
-              bt.append(titleSp, costSp);
-              bt.disabled = !activeYardCtrl.canAfford;
-              bt.title = activeYardCtrl.packing
-                ? `Cannot upgrade while packing into ${getDefName(UNITS.mcv, teamFaction)}`
-                : activeYardCtrl.canAfford
-                  ? `Upgrade to ${activeYardCtrl.tierDef.name} (${activeYardCtrl.tierDef.popCap} POP Cap)`
-                  : `Requires $${activeYardCtrl.effCost} VTX and ${activeYardCtrl.effAlloy} Alloy`;
-              bt.addEventListener('click', () => this.cb.onUpgradeYard?.(activeYardCtrl.yardId));
-              this._expActionsEl.appendChild(bt);
+              this._appendTierUpgradeControl(this._expActionsEl, {
+                mode: 'idle',
+                titleText: `UPGRADE: ${activeYardCtrl.tierDef.name.toUpperCase()}`,
+                costText: `$${activeYardCtrl.effCost} · ${activeYardCtrl.effAlloy} ALY → ${activeYardCtrl.tierDef.popCap} POP`,
+                disabled: !activeYardCtrl.canAfford,
+                tooltip: activeYardCtrl.packing
+                  ? `Cannot upgrade while packing into ${getDefName(UNITS.mcv, teamFaction)}`
+                  : activeYardCtrl.canAfford
+                    ? `Upgrade to ${activeYardCtrl.tierDef.name} (${activeYardCtrl.tierDef.popCap} POP Cap)`
+                    : `Requires $${activeYardCtrl.effCost} VTX and ${activeYardCtrl.effAlloy} Alloy`,
+                onClick: () => this.cb.onUpgradeYard?.(activeYardCtrl.yardId),
+              });
             } else if (activeYardCtrl.mode === 'upgrading') {
-              const { wrap, statusBox, lbl, fill } = this._createUpgradeProgressBox(
-                `UPGRADING T${activeYardCtrl.upgradingTier} · ${activeYardCtrl.pct}%`,
-                activeYardCtrl.pct
-              );
-
-              const cancelBtn = document.createElement('button');
-              cancelBtn.type = 'button';
-              cancelBtn.className = 'comic-btn cmd-btn danger yard-cancel-btn';
-              cancelBtn.textContent = 'CANCEL UPGRADE';
-              cancelBtn.title = `Cancel ${getDefName(BUILDINGS.yard, teamFaction)} upgrade and refund resources`;
-              cancelBtn.addEventListener('click', () => this.cb.onCancelYardUpgrade?.(activeYardCtrl.yardId));
-
-              wrap.append(statusBox, cancelBtn);
-              this._expActionsEl.appendChild(wrap);
-              this._yardProgLabelEl = lbl;
-              this._yardProgFillEl = fill;
+              this._appendTierUpgradeControl(this._expActionsEl, {
+                mode: 'upgrading',
+                labelText: `UPGRADING T${activeYardCtrl.upgradingTier} · ${activeYardCtrl.pct}%`,
+                pct: activeYardCtrl.pct,
+                cancelTooltip: `Cancel ${getDefName(BUILDINGS.yard, teamFaction)} upgrade and refund resources`,
+                onCancel: () => this.cb.onCancelYardUpgrade?.(activeYardCtrl.yardId),
+              });
             } else if (activeYardCtrl.mode === 'max') {
-              const maxBadge = document.createElement('span');
-              maxBadge.className = 'badge yard-max-badge';
-              maxBadge.textContent = `MAX TIER · ${getYardTierName(4, teamFaction).toUpperCase()} (120 POP)`;
-              this._expActionsEl.appendChild(maxBadge);
+              this._appendTierUpgradeControl(this._expActionsEl, {
+                mode: 'max',
+                badgeText: `MAX TIER · ${getYardTierName(4, teamFaction).toUpperCase()} (120 POP)`,
+              });
             }
           }
           if (activeSiloCtrl) {
             const capLabel = activeSiloCtrl.isAlloy ? '+10K ALY' : '+10K VTX';
             if (activeSiloCtrl.mode === 'idle') {
-              const bt = document.createElement('button');
-              bt.type = 'button';
-              bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
-              const titleSp = document.createElement('span');
-              titleSp.className = 'yard-upg-title';
-              titleSp.textContent = 'UPGRADE: TIER 2 STORAGE';
-              const costSp = document.createElement('span');
-              costSp.className = 'yard-upg-cost';
-              costSp.textContent = `$${activeSiloCtrl.effCost} · ${activeSiloCtrl.effAlloy} ALY → ${capLabel}`;
-              bt.append(titleSp, costSp);
-              bt.disabled = !activeSiloCtrl.canAfford;
-              bt.title = activeSiloCtrl.canAfford
-                ? `Upgrade to Tier 2 (${activeSiloCtrl.isAlloy ? '+10,000 Alloy' : '+10,000 VTX'} capacity, +30% HP)`
-                : `Requires $${activeSiloCtrl.effCost} VTX and ${activeSiloCtrl.effAlloy} Alloy`;
-              bt.addEventListener('click', () => this.cb.onUpgradeSilo?.(activeSiloCtrl.buildingId));
-              this._expActionsEl.appendChild(bt);
+              this._appendTierUpgradeControl(this._expActionsEl, {
+                mode: 'idle',
+                titleText: 'UPGRADE: TIER 2 STORAGE',
+                costText: `$${activeSiloCtrl.effCost} · ${activeSiloCtrl.effAlloy} ALY → ${capLabel}`,
+                disabled: !activeSiloCtrl.canAfford,
+                tooltip: activeSiloCtrl.canAfford
+                  ? `Upgrade to Tier 2 (${activeSiloCtrl.isAlloy ? '+10,000 Alloy' : '+10,000 VTX'} capacity, +30% HP)`
+                  : `Requires $${activeSiloCtrl.effCost} VTX and ${activeSiloCtrl.effAlloy} Alloy`,
+                onClick: () => this.cb.onUpgradeSilo?.(activeSiloCtrl.buildingId),
+              });
             } else if (activeSiloCtrl.mode === 'upgrading') {
-              const { wrap, statusBox, lbl, fill } = this._createUpgradeProgressBox(
-                `UPGRADING T2 · ${activeSiloCtrl.pct}%`,
-                activeSiloCtrl.pct
-              );
-              const cancelBtn = document.createElement('button');
-              cancelBtn.type = 'button';
-              cancelBtn.className = 'comic-btn cmd-btn danger yard-cancel-btn';
-              cancelBtn.textContent = 'CANCEL UPGRADE';
-              cancelBtn.title = 'Cancel Tier 2 storage upgrade and refund resources';
-              cancelBtn.addEventListener('click', () => this.cb.onCancelSiloUpgrade?.(activeSiloCtrl.buildingId));
-              wrap.append(statusBox, cancelBtn);
-              this._expActionsEl.appendChild(wrap);
-              this._yardProgLabelEl = lbl;
-              this._yardProgFillEl = fill;
+              this._appendTierUpgradeControl(this._expActionsEl, {
+                mode: 'upgrading',
+                labelText: `UPGRADING T2 · ${activeSiloCtrl.pct}%`,
+                pct: activeSiloCtrl.pct,
+                cancelTooltip: 'Cancel Tier 2 storage upgrade and refund resources',
+                onCancel: () => this.cb.onCancelSiloUpgrade?.(activeSiloCtrl.buildingId),
+              });
             } else if (activeSiloCtrl.mode === 'max') {
-              const maxBadge = document.createElement('span');
-              maxBadge.className = 'badge yard-max-badge';
-              maxBadge.textContent = `MAX TIER · T2 (${capLabel})`;
-              this._expActionsEl.appendChild(maxBadge);
+              this._appendTierUpgradeControl(this._expActionsEl, {
+                mode: 'max',
+                badgeText: `MAX TIER · T2 (${capLabel})`,
+              });
+            }
+          }
+          if (activeFacilityCtrl) {
+            if (activeFacilityCtrl.mode === 'idle') {
+              const unitLbl = activeFacilityCtrl.isRefinery ? 'VTX/s' : 'ALY/s';
+              const reqNames = activeFacilityCtrl.missingReqs.join(', ');
+              this._appendTierUpgradeControl(this._expActionsEl, {
+                mode: 'idle',
+                titleText: `UPGRADE T${activeFacilityCtrl.nextTier}: ${activeFacilityCtrl.tierName.toUpperCase()}`,
+                costText: activeFacilityCtrl.hasPrereq
+                  ? `$${activeFacilityCtrl.effCost} · ${activeFacilityCtrl.effAlloy} ALY → ${activeFacilityCtrl.processRate} ${unitLbl}`
+                  : `REQUIRES ${reqNames.toUpperCase()}`,
+                disabled: !activeFacilityCtrl.canAfford,
+                tooltip: !activeFacilityCtrl.hasPrereq
+                  ? `Requires ${reqNames} to unlock Tier ${activeFacilityCtrl.nextTier} (${activeFacilityCtrl.tierName})`
+                  : activeFacilityCtrl.canAfford
+                    ? `Upgrade to T${activeFacilityCtrl.nextTier} ${activeFacilityCtrl.tierName} (${activeFacilityCtrl.processRate} ${unitLbl}, ${activeFacilityCtrl.rawCap} hopper, ${activeFacilityCtrl.powerDelta} Power, +${Math.round(activeFacilityCtrl.hpBonus * 100)}% HP)`
+                    : `Requires $${activeFacilityCtrl.effCost} VTX and ${activeFacilityCtrl.effAlloy} Alloy`,
+                onClick: () => this.cb.onUpgradeFacility?.(activeFacilityCtrl.buildingId),
+              });
+            } else if (activeFacilityCtrl.mode === 'upgrading') {
+              this._appendTierUpgradeControl(this._expActionsEl, {
+                mode: 'upgrading',
+                labelText: `UPGRADING T${activeFacilityCtrl.upgradingTier} · ${activeFacilityCtrl.pct}%`,
+                pct: activeFacilityCtrl.pct,
+                cancelTooltip: `Cancel Tier ${activeFacilityCtrl.upgradingTier} facility upgrade and refund resources`,
+                onCancel: () => this.cb.onCancelFacilityUpgrade?.(activeFacilityCtrl.buildingId),
+              });
+            } else if (activeFacilityCtrl.mode === 'max') {
+              const unitLbl = activeFacilityCtrl.isRefinery ? 'VTX/s' : 'ALY/s';
+              this._appendTierUpgradeControl(this._expActionsEl, {
+                mode: 'max',
+                badgeText: `MAX TIER · T3 (${activeFacilityCtrl.processRate} ${unitLbl})`,
+              });
             }
           }
           if (activeLaunchpadCtrl) {
@@ -7729,6 +7868,9 @@ export class HUDController {
       } else if (activeSiloCtrl?.mode === 'upgrading' && this._yardProgFillEl && this._yardProgLabelEl) {
         this._yardProgLabelEl.textContent = `UPGRADING T2 · ${activeSiloCtrl.pct}%`;
         this._yardProgFillEl.style.width = `${activeSiloCtrl.pct}%`;
+      } else if (activeFacilityCtrl?.mode === 'upgrading' && this._yardProgFillEl && this._yardProgLabelEl) {
+        this._yardProgLabelEl.textContent = `UPGRADING T${activeFacilityCtrl.upgradingTier} · ${activeFacilityCtrl.pct}%`;
+        this._yardProgFillEl.style.width = `${activeFacilityCtrl.pct}%`;
       } else if (
         activeLaunchpadCtrl &&
         (activeLaunchpadCtrl.stage === 'building_rocket' ||
@@ -8200,6 +8342,64 @@ export class HUDController {
     return true;
   }
 
+  _appendTierUpgradeControl(
+    host: HTMLElement,
+    spec:
+      | {
+          mode: 'idle';
+          titleText: string;
+          costText: string;
+          disabled: boolean;
+          tooltip: string;
+          onClick: () => void;
+        }
+      | {
+          mode: 'upgrading';
+          labelText: string;
+          pct: number;
+          cancelTooltip: string;
+          onCancel: () => void;
+        }
+      | {
+          mode: 'max';
+          badgeText: string;
+        }
+  ): void {
+    if (spec.mode === 'idle') {
+      const bt = document.createElement('button');
+      bt.type = 'button';
+      bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
+      const titleSp = document.createElement('span');
+      titleSp.className = 'yard-upg-title';
+      titleSp.textContent = spec.titleText;
+      const costSp = document.createElement('span');
+      costSp.className = 'yard-upg-cost';
+      costSp.textContent = spec.costText;
+      bt.append(titleSp, costSp);
+      bt.disabled = spec.disabled;
+      bt.title = spec.tooltip;
+      bt.addEventListener('click', spec.onClick);
+      host.appendChild(bt);
+    } else if (spec.mode === 'upgrading') {
+      const { wrap, statusBox, lbl, fill } = this._createUpgradeProgressBox(spec.labelText, spec.pct);
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'comic-btn cmd-btn danger yard-cancel-btn';
+      cancelBtn.textContent = 'CANCEL UPGRADE';
+      cancelBtn.title = spec.cancelTooltip;
+      cancelBtn.addEventListener('click', spec.onCancel);
+      wrap.append(statusBox, cancelBtn);
+      host.appendChild(wrap);
+      this._yardProgLabelEl = lbl;
+      this._yardProgFillEl = fill;
+    } else {
+      const maxBadge = document.createElement('span');
+      maxBadge.className = 'badge yard-max-badge';
+      maxBadge.textContent = spec.badgeText;
+      host.appendChild(maxBadge);
+    }
+  }
+
   _createUpgradeProgressBox(
     labelText: string,
     pct: number
@@ -8229,19 +8429,22 @@ export class HUDController {
     if (isBuilding) {
       const def = (BUILDINGS as Record<string, HudEntityDef>)[entity.type];
       const isStorageSilo = entity.type === 'silo' || entity.type === 'alloysilo';
+      const isFacility = entity.type === 'refinery' || entity.type === 'extractor';
       const tierPrefix = omitTier
         ? ''
         : entity.type === 'yard'
           ? `T${clamp(Math.round(entity.yardTier || 1), 1, 4)} · `
-          : isStorageSilo
-            ? `T${clamp(Math.round(entity.yardTier || 1), 1, 2)} · `
-            : def?.isWall
-              ? `TIER ${entity.wallTier || 1} · `
-              : '';
+          : isFacility
+            ? `T${clamp(Math.round(entity.yardTier || 1), 1, 3)} · `
+            : isStorageSilo
+              ? `T${clamp(Math.round(entity.yardTier || 1), 1, 2)} · `
+              : def?.isWall
+                ? `TIER ${entity.wallTier || 1} · `
+                : '';
       if (entity.buildProgress !== undefined && entity.buildProgress < 1.0) {
         return `${tierPrefix}CONSTRUCTING ${Math.round(clamp(entity.buildProgress, 0, 1) * 100)}%`;
       }
-      if ((entity.type === 'yard' || isStorageSilo) && (entity.upgradingTier || 0) > 0) {
+      if ((entity.type === 'yard' || isStorageSilo || isFacility) && (entity.upgradingTier || 0) > 0) {
         return `${tierPrefix}UPGRADING T${entity.upgradingTier} ${Math.round(clamp(entity.upgradeProgress || 0, 0, 1) * 100)}%`;
       }
       if (entity.powerDisabled || entity.poweredOff) return `${tierPrefix}POWERED DOWN`;

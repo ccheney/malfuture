@@ -5548,6 +5548,21 @@ async function main(): Promise<void> {
       if (ok !== false) audio.playClick();
       return ok;
     },
+    onUpgradeFacility: (buildingId: number) => {
+      if (!sim || buildingId == null) return false;
+      const ok =
+        dispatchCommand('upgradeFacility', { buildingId }) || sim.upgradeFacility?.(getLocalTeam(), buildingId);
+      if (ok !== false) audio.playClick();
+      return ok;
+    },
+    onCancelFacilityUpgrade: (buildingId: number) => {
+      if (!sim || buildingId == null) return false;
+      const ok =
+        dispatchCommand('cancelFacilityUpgrade', { buildingId }) ||
+        sim.cancelFacilityUpgrade?.(getLocalTeam(), buildingId);
+      if (ok !== false) audio.playClick();
+      return ok;
+    },
     onLaunchpadAction: (buildingId: number, action: 'build_rocket' | 'build_sat' | 'launch') => {
       if (!sim || buildingId == null) return false;
       const localTeam = getLocalTeam();
