@@ -285,6 +285,8 @@ export interface PlaybackState {
   playing: boolean;
   paused: boolean;
   ended: boolean;
+  seeking: boolean;
+  seekTargetTick: number;
   speed: number;
   currentTick: number;
   totalTicks: number;
@@ -297,6 +299,8 @@ export interface PlaybackState {
 
 export interface SeekAsyncOptions {
   chunkSize?: number;
+  /** Optional per-chunk CPU time budget (ms) to accelerate long fast-forwards without freezing UI. */
+  maxChunkMs?: number;
   onProgress?: (currentTick: number, targetTick: number) => void;
   signal?: { cancelled: boolean };
 }
@@ -1431,6 +1435,8 @@ export class PlaybackController {
   divergedAtTick: number;
   /** True while a seek runs; `update` steps nothing until it ends. */
   seeking: boolean;
+  /** Destination tick of the active seek, or -1 when idle. */
+  seekTargetTick: number;
   currentTick: number;
   accumulator: number;
   playing: boolean;
@@ -1478,6 +1484,7 @@ export class PlaybackController {
     this.diverged = false;
     this.divergedAtTick = -1;
     this.seeking = false;
+    this.seekTargetTick = -1;
     this.currentTick = 0;
     this.accumulator = 0;
     this.playing = Boolean(options.autoPlay);
@@ -1646,7 +1653,11 @@ export class PlaybackController {
     }));
   }
 
-  _executeTick(sim: ReplaySimLike | null, checkCheckpoints: boolean): PlaybackStepResult {
+  _executeTick(
+    sim: ReplaySimLike | null,
+    checkCheckpoints: boolean,
+    keyframeInterval = KEYFRAME_INTERVAL_TICKS
+  ): PlaybackStepResult {
     const tick = this.currentTick;
     if (tick === 0 && !this._keyframes.has(0)) {
       this.captureKeyframe(0, sim);
@@ -1672,7 +1683,7 @@ export class PlaybackController {
     const nextTick = tick + 1;
     this.currentTick = nextTick;
 
-    if (nextTick > 0 && nextTick % KEYFRAME_INTERVAL_TICKS === 0 && !this._keyframes.has(nextTick)) {
+    if (keyframeInterval > 0 && nextTick > 0 && nextTick % keyframeInterval === 0 && !this._keyframes.has(nextTick)) {
       this.captureKeyframe(nextTick, sim);
     }
 
@@ -1728,7 +1739,16 @@ export class PlaybackController {
 
     this.accumulator = 0;
     this.ended = false;
+    this.seekTargetTick = clampedTarget;
     return clampedTarget;
+  }
+
+  _finishSeek(): number {
+    this.ended = this.totalTicks > 0 && this.currentTick >= this.totalTicks;
+    if (this.ended) {
+      this.playing = false;
+    }
+    return this.currentTick;
   }
 
   /**
@@ -1744,12 +1764,9 @@ export class PlaybackController {
       }
     } finally {
       this.seeking = false;
+      this.seekTargetTick = -1;
     }
-    this.ended = this.totalTicks > 0 && this.currentTick >= this.totalTicks;
-    if (this.ended) {
-      this.playing = false;
-    }
-    return this.currentTick;
+    return this._finishSeek();
   }
 
   /**
@@ -1761,30 +1778,49 @@ export class PlaybackController {
     opts: SeekAsyncOptions = {}
   ): Promise<number> {
     const chunkSize = Math.max(10, Math.floor(opts.chunkSize ?? 120));
+    const maxChunkMs = Number(opts.maxChunkMs) > 0 ? Number(opts.maxChunkMs) : 0;
+    const maxTicksPerChunk = Math.max(chunkSize, 1200);
     this.seeking = true;
     try {
       const clampedTarget = this._prepareSeek(targetTick, sim);
       const activeSim = sim || this.sim;
+      const span = Math.max(0, clampedTarget - this.currentTick);
+      // Long fast-forwards thin intermediate keyframe captures to avoid cloning dozens of
+      // snapshots that _thinKeyframes() would immediately discard.
+      const kfInterval =
+        span > KEYFRAME_INTERVAL_TICKS * this.maxKeyframes
+          ? Math.max(
+              KEYFRAME_INTERVAL_TICKS,
+              Math.ceil(span / Math.max(2, this.maxKeyframes - 2) / KEYFRAME_INTERVAL_TICKS) * KEYFRAME_INTERVAL_TICKS
+            )
+          : KEYFRAME_INTERVAL_TICKS;
 
       while (this.currentTick < clampedTarget) {
         if (opts.signal?.cancelled) return this.currentTick;
-        const limit = Math.min(clampedTarget, this.currentTick + chunkSize);
-        while (this.currentTick < limit) {
-          this._executeTick(activeSim, true);
+        const chunkStart = maxChunkMs > 0 && typeof performance !== 'undefined' ? performance.now() : 0;
+        const minLimit = Math.min(clampedTarget, this.currentTick + chunkSize);
+        const hardLimit = Math.min(clampedTarget, this.currentTick + maxTicksPerChunk);
+        while (this.currentTick < minLimit) {
+          this._executeTick(activeSim, true, kfInterval);
+        }
+        if (maxChunkMs > 0 && typeof performance !== 'undefined') {
+          while (this.currentTick < hardLimit && performance.now() - chunkStart < maxChunkMs) {
+            this._executeTick(activeSim, true, kfInterval);
+          }
         }
         opts.onProgress?.(this.currentTick, clampedTarget);
         if (this.currentTick < clampedTarget) {
           await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
       }
+      if (!opts.signal?.cancelled && clampedTarget > 0 && !this._keyframes.has(clampedTarget)) {
+        this.captureKeyframe(clampedTarget, activeSim);
+      }
     } finally {
       this.seeking = false;
+      this.seekTargetTick = -1;
     }
-    this.ended = this.totalTicks > 0 && this.currentTick >= this.totalTicks;
-    if (this.ended) {
-      this.playing = false;
-    }
-    return this.currentTick;
+    return this._finishSeek();
   }
 
   update(frameDt: number, sim: ReplaySimLike | null = this.sim): PlaybackStepResult[] {
@@ -1808,6 +1844,8 @@ export class PlaybackController {
       playing: this.playing,
       paused: this.paused,
       ended: this.ended,
+      seeking: this.seeking,
+      seekTargetTick: this.seekTargetTick,
       speed: this.speed,
       currentTick: this.currentTick,
       totalTicks: total,

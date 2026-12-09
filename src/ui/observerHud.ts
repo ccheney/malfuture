@@ -89,6 +89,7 @@ export interface ObserverHudCallbacks {
   onTogglePause?: () => void;
   onSetSpeed?: (speed: number) => void;
   onSeekTick?: (tick: number) => void;
+  onCancelSeek?: () => void;
   onSelectPov?: (pov: string) => void;
   onFocusTeam?: (teamId: number, wx: number, wz: number) => void;
   onToggleDirector?: (enabled: boolean) => void;
@@ -539,6 +540,13 @@ export class ObserverHud {
   private _clockEl: HTMLElement | null = null;
   private _livePillEl: HTMLElement | null = null;
   private _playBtn: HTMLButtonElement | null = null;
+  private _skipGroupEl: HTMLElement | null = null;
+  private _seekStatusEl: HTMLElement | null = null;
+  private _seekStatusLabelEl: HTMLElement | null = null;
+  private _seekCancelBtn: HTMLButtonElement | null = null;
+  private _lastCurrentTick = 0;
+  private _lastTotalTicks = 0;
+  private _lastSeekTargetTick = -1;
   private _speedBtns: HTMLButtonElement[] = [];
   private _povSelect: HTMLSelectElement | null = null;
   private _directorBtn: HTMLButtonElement | null = null;
@@ -668,11 +676,13 @@ export class ObserverHud {
       tooltip.style.left = `${pct}%`;
       tooltip.textContent = formatMatchTime(targetTick / 20);
       tooltip.hidden = false;
-      this.cb.onSeekTick?.(targetTick);
     });
-    slider.addEventListener('change', () => {
+    slider.addEventListener('change', (ev: Event) => {
       this._scrubbing = false;
       tooltip.hidden = true;
+      const targetTick = Math.max(0, Math.floor(Number(slider.value) || 0));
+      releasePointerFocus(slider, ev as MouseEvent);
+      this.cb.onSeekTick?.(targetTick);
     });
     slider.addEventListener('mousemove', (ev) => {
       const rect = slider.getBoundingClientRect();
@@ -688,8 +698,27 @@ export class ObserverHud {
       if (!this._scrubbing) tooltip.hidden = true;
     });
 
+    const seekStatus = document.createElement('div');
+    seekStatus.className = 'obs-seek-status';
+    seekStatus.hidden = true;
+    const seekLabel = document.createElement('span');
+    seekLabel.className = 'obs-seek-label';
+    const seekCancel = document.createElement('button');
+    seekCancel.type = 'button';
+    seekCancel.className = 'obs-btn obs-seek-cancel';
+    seekCancel.textContent = 'STOP';
+    seekCancel.title = 'Stop fast-forwarding at the current timestamp';
+    seekCancel.addEventListener('click', (ev: MouseEvent) => {
+      releasePointerFocus(seekCancel, ev);
+      this.cb.onCancelSeek?.();
+    });
+    seekStatus.append(seekLabel, seekCancel);
+    this._seekStatusEl = seekStatus;
+    this._seekStatusLabelEl = seekLabel;
+    this._seekCancelBtn = seekCancel;
+
     trackWrap.append(markers, slider, tooltip);
-    timelineRow.appendChild(trackWrap);
+    timelineRow.append(trackWrap, seekStatus);
     this._timelineRowEl = timelineRow;
     this._sliderEl = slider;
     this._markersEl = markers;
@@ -741,7 +770,34 @@ export class ObserverHud {
       this._speedBtns.push(sb);
     }
 
-    left.append(livePill, clock, playBtn, speedGroup);
+    const skipGroup = document.createElement('div');
+    skipGroup.className = 'obs-skip-group';
+    skipGroup.setAttribute('role', 'group');
+    skipGroup.setAttribute('aria-label', 'Replay Jump Controls');
+    const makeSkipBtn = (label: string, title: string, getTarget: () => number): HTMLButtonElement => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'obs-btn obs-skip-btn';
+      b.textContent = label;
+      b.title = title;
+      b.addEventListener('click', (ev: MouseEvent) => {
+        releasePointerFocus(b, ev);
+        const total = Math.max(0, this._lastTotalTicks);
+        const target = Math.max(0, Math.min(total, getTarget()));
+        this.cb.onSeekTick?.(target);
+      });
+      return b;
+    };
+    const activeBaseTick = (): number =>
+      this._lastSeekTargetTick >= 0 ? this._lastSeekTargetTick : this._lastCurrentTick;
+    skipGroup.append(
+      makeSkipBtn('-1M', 'Skip back 1 minute (Shift+[)', () => activeBaseTick() - 1200),
+      makeSkipBtn('+1M', 'Skip forward 1 minute (Shift+])', () => activeBaseTick() + 1200),
+      makeSkipBtn('LAST 3M', 'Jump to the last 3 minutes of the match', () => Math.max(0, this._lastTotalTicks - 3600))
+    );
+    this._skipGroupEl = skipGroup;
+
+    left.append(livePill, clock, playBtn, skipGroup, speedGroup);
 
     const right = document.createElement('div');
     right.className = 'obs-controls-right';
@@ -827,6 +883,8 @@ export class ObserverHud {
     const isLive = mode === 'live';
     if (this._timelineRowEl) this._timelineRowEl.hidden = isLive;
     if (this._playBtn) this._playBtn.hidden = isLive;
+    if (this._skipGroupEl) this._skipGroupEl.hidden = isLive;
+    if (this._seekStatusEl) this._seekStatusEl.hidden = true;
     if (this._livePillEl) this._livePillEl.hidden = !isLive;
     for (const sb of this._speedBtns) {
       sb.hidden = isLive;
@@ -1109,6 +1167,8 @@ export class ObserverHud {
       playing: boolean;
       paused: boolean;
       ended: boolean;
+      seeking?: boolean;
+      seekTargetTick?: number;
       speed: number;
       currentTick: number;
       totalTicks: number;
@@ -1618,6 +1678,8 @@ export class ObserverHud {
       playing: boolean;
       paused: boolean;
       ended: boolean;
+      seeking?: boolean;
+      seekTargetTick?: number;
       speed: number;
       currentTick: number;
       totalTicks: number;
@@ -1636,8 +1698,23 @@ export class ObserverHud {
     }
 
     if (!pb) return;
+    this._lastCurrentTick = Math.max(0, pb.currentTick || 0);
+    this._lastTotalTicks = Math.max(0, pb.totalTicks || 0);
+    const isSeeking = Boolean(pb.seeking && typeof pb.seekTargetTick === 'number' && pb.seekTargetTick >= 0);
+    this._lastSeekTargetTick = isSeeking ? pb.seekTargetTick! : -1;
     if (this._clockEl) {
       this._clockEl.textContent = `${formatMatchTime(pb.elapsedSec)} / ${formatMatchTime(pb.totalSec)}`;
+    }
+    if (this._seekStatusEl && this._seekStatusLabelEl) {
+      this._seekStatusEl.hidden = !isSeeking;
+      if (isSeeking) {
+        const target = pb.seekTargetTick!;
+        const pct = target > 0 ? Math.min(100, Math.round((this._lastCurrentTick / target) * 100)) : 100;
+        setText(
+          this._seekStatusLabelEl,
+          `SEEKING ${formatMatchTime(pb.elapsedSec)} → ${formatMatchTime(target / 20)} · ${pct}%`
+        );
+      }
     }
     if (this._playBtn) {
       this._playBtn.textContent = pb.ended ? 'RESTART' : pb.playing && !pb.paused ? 'PAUSE' : 'PLAY';
@@ -1653,7 +1730,8 @@ export class ObserverHud {
         this._sliderEl.max = String(maxTick);
       }
       if (!this._scrubbing) {
-        this._sliderEl.value = String(Math.min(maxTick, Math.max(0, pb.currentTick || 0)));
+        const displayTick = isSeeking ? pb.seekTargetTick! : pb.currentTick || 0;
+        this._sliderEl.value = String(Math.min(maxTick, Math.max(0, displayTick)));
       }
     }
 

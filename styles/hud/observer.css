@@ -759,9 +759,32 @@ body.observer-mode #inspector-card {
   box-shadow: 0 0 8px #ff4757;
 }
 
-.obs-speed-group {
+.obs-speed-group,
+.obs-skip-group {
   display: inline-flex;
   gap: 3px;
+}
+
+.obs-seek-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(44, 246, 255, 0.14);
+  border: 1px solid rgba(44, 246, 255, 0.45);
+  color: var(--voltaic);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.obs-seek-cancel {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 9px;
 }
 
 .obs-btn {
