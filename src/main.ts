@@ -6757,6 +6757,11 @@ async function main(): Promise<void> {
           case 'edict_activate':
           case 'wonder_stage':
           case 'tow_hook':
+          case 'facility_upgrade_complete':
+          case 'launchpad_payload_lock':
+          case 'factory_bay_rollout':
+          case 'refinery_cracker_pulse':
+          case 'smelter_arc_pour':
           case 'directive_activated':
           case 'doctrine_chosen':
           case 'building_lockdown': {

@@ -153,6 +153,36 @@ export const WAVE2_SFX_MANIFEST: Record<string, Wave2SfxManifestEntry> = {
     jitter: 0.04,
     maxConcurrent: 2,
   },
+  facility_upgrade_complete: {
+    urls: ['./assets/sfx/facility_upgrade_complete.mp3'],
+    gain: 0.76,
+    jitter: 0.02,
+    maxConcurrent: 1,
+  },
+  factory_bay_rollout: {
+    urls: ['./assets/sfx/factory_bay_rollout.mp3'],
+    gain: 0.64,
+    jitter: 0.04,
+    maxConcurrent: 2,
+  },
+  refinery_cracker_pulse: {
+    urls: ['./assets/sfx/refinery_cracker_pulse.mp3'],
+    gain: 0.56,
+    jitter: 0.05,
+    maxConcurrent: 1,
+  },
+  smelter_arc_pour: {
+    urls: ['./assets/sfx/smelter_arc_pour.mp3'],
+    gain: 0.58,
+    jitter: 0.05,
+    maxConcurrent: 1,
+  },
+  launchpad_payload_lock: {
+    urls: ['./assets/sfx/launchpad_payload_lock.mp3'],
+    gain: 0.72,
+    jitter: 0.02,
+    maxConcurrent: 1,
+  },
 };
 
 export const WAVE2_FACTION_AUDIO_PROFILES: Record<string, Wave2FactionAudioProfile> = {
@@ -244,7 +274,7 @@ export const WAVE2_MUSIC_TRACKS: Record<string, Wave2MusicTrack> = {
 };
 
 /**
- * Rich procedural Web Audio synth fallback for all 8 Wave 2 SFX cues.
+ * Rich procedural Web Audio synth fallback for all Wave 2 & building-work SFX cues.
  */
 export function playWave2SynthFallback(
   ctx: BaseAudioContext,
@@ -580,6 +610,258 @@ function _playWave2Cue(ctx: BaseAudioContext, dest: AudioNode, key: string, g: n
     case 'scrap_bolt': {
       _fm(ctx, dest, { c0: 540, c1: 290, modFreq: 180, modDepth: 260, dur: 0.2, peak: 0.16 * g, drive: true });
       _noise(ctx, dest, { mode: 'warm', filterType: 'highpass', f0: 1800, f1: 900, q: 1.2, dur: 0.14, peak: 0.12 * g });
+      return true;
+    }
+
+    case 'facility_upgrade_complete': {
+      // Heavy hydraulic lock-in slam + pneumatic vent + resonant industrial power-up chord
+      _tone(ctx, dest, { type: 'sine', f0: 128, f1: 42, dur: 0.3, peak: 0.28 * g, drive: true });
+      _noise(ctx, dest, {
+        mode: 'brown',
+        filterType: 'bandpass',
+        f0: 840,
+        f1: 310,
+        q: 1.2,
+        dur: 0.34,
+        peak: 0.18 * g,
+        drive: true,
+      });
+      _fm(ctx, dest, {
+        c0: 420,
+        c1: 240,
+        modFreq: 165,
+        modDepth: 240,
+        dur: 0.16,
+        peak: 0.14 * g,
+        delay: 0.04,
+        filterF0: 2600,
+        drive: true,
+      });
+      _tone(ctx, dest, {
+        type: 'sawtooth',
+        f0: 220,
+        f1: 220,
+        dur: 0.42,
+        peak: 0.11 * g,
+        delay: 0.1,
+        attack: 0.03,
+        filterType: 'lowpass',
+        filterF0: 1400,
+        filterF1: 2400,
+      });
+      _tone(ctx, dest, {
+        type: 'triangle',
+        f0: 329.63,
+        f1: 329.63,
+        dur: 0.46,
+        peak: 0.12 * g,
+        delay: 0.16,
+        attack: 0.03,
+        filterType: 'lowpass',
+        filterF0: 2600,
+      });
+      _tone(ctx, dest, {
+        type: 'sine',
+        f0: 440,
+        f1: 440,
+        dur: 0.54,
+        peak: 0.13 * g,
+        delay: 0.23,
+        attack: 0.025,
+      });
+      return true;
+    }
+
+    case 'factory_bay_rollout': {
+      // Armored blast doors sliding open + hydraulic hiss + mechanical latch clank + rollout thrum
+      _noise(ctx, dest, {
+        mode: 'brown',
+        filterType: 'bandpass',
+        f0: 380,
+        f1: 720,
+        q: 1.5,
+        dur: 0.44,
+        peak: 0.2 * g,
+        attack: 0.03,
+        drive: true,
+      });
+      _noise(ctx, dest, {
+        mode: 'white',
+        filterType: 'highpass',
+        f0: 2400,
+        f1: 1150,
+        q: 1.1,
+        dur: 0.32,
+        peak: 0.12 * g,
+        delay: 0.04,
+      });
+      _fm(ctx, dest, {
+        c0: 560,
+        c1: 310,
+        modFreq: 195,
+        modDepth: 280,
+        dur: 0.14,
+        peak: 0.16 * g,
+        delay: 0.18,
+        filterF0: 2900,
+        drive: true,
+      });
+      _tone(ctx, dest, {
+        type: 'sawtooth',
+        f0: 78,
+        f1: 112,
+        dur: 0.36,
+        peak: 0.14 * g,
+        delay: 0.22,
+        attack: 0.04,
+        filterType: 'lowpass',
+        filterF0: 520,
+      });
+      return true;
+    }
+
+    case 'refinery_cracker_pulse': {
+      // Crystalline thermal cracking hum + vitrix shimmer + pressurized steam vent burst
+      _tone(ctx, dest, {
+        type: 'triangle',
+        f0: 185,
+        f1: 246.94,
+        dur: 0.52,
+        peak: 0.13 * g,
+        attack: 0.06,
+        filterType: 'lowpass',
+        filterF0: 1650,
+      });
+      _fm(ctx, dest, {
+        c0: 740,
+        c1: 1108.73,
+        modFreq: 277.18,
+        modDepth: 140,
+        dur: 0.44,
+        peak: 0.09 * g,
+        delay: 0.06,
+        filterF0: 4200,
+      });
+      _noise(ctx, dest, {
+        mode: 'white',
+        filterType: 'bandpass',
+        f0: 3100,
+        f1: 1300,
+        q: 1.6,
+        dur: 0.42,
+        peak: 0.14 * g,
+        delay: 0.16,
+        attack: 0.02,
+      });
+      _noise(ctx, dest, {
+        mode: 'warm',
+        filterType: 'lowpass',
+        f0: 920,
+        f1: 340,
+        q: 1.0,
+        dur: 0.38,
+        peak: 0.11 * g,
+        delay: 0.18,
+      });
+      return true;
+    }
+
+    case 'smelter_arc_pour': {
+      // High-voltage electric arc crackle transitioning into sizzling molten alloy pour
+      const arcs = [0.0, 0.065, 0.135];
+      for (let i = 0; i < arcs.length; i++) {
+        _fm(ctx, dest, {
+          c0: 1350 + i * 280,
+          c1: 680 + i * 190,
+          modFreq: 310 + i * 65,
+          modDepth: 420,
+          dur: 0.075,
+          peak: 0.12 * g,
+          delay: arcs[i],
+          filterF0: 4600,
+          drive: true,
+        });
+      }
+      _tone(ctx, dest, {
+        type: 'sawtooth',
+        f0: 120,
+        f1: 96,
+        dur: 0.34,
+        peak: 0.11 * g,
+        delay: 0.04,
+        filterType: 'bandpass',
+        filterF0: 620,
+        q: 1.8,
+        drive: true,
+      });
+      _noise(ctx, dest, {
+        mode: 'warm',
+        filterType: 'bandpass',
+        f0: 2600,
+        f1: 920,
+        q: 1.1,
+        dur: 0.56,
+        peak: 0.17 * g,
+        delay: 0.14,
+        attack: 0.04,
+      });
+      _noise(ctx, dest, {
+        mode: 'brown',
+        filterType: 'lowpass',
+        f0: 760,
+        f1: 240,
+        q: 0.9,
+        dur: 0.52,
+        peak: 0.15 * g,
+        delay: 0.18,
+        drive: true,
+      });
+      return true;
+    }
+
+    case 'launchpad_payload_lock': {
+      // Crisp aerospace cleanroom crane servo + metallic magnetic latch lock + confirmation chime
+      _tone(ctx, dest, {
+        type: 'triangle',
+        f0: 460,
+        f1: 790,
+        dur: 0.24,
+        peak: 0.12 * g,
+        attack: 0.03,
+        filterType: 'bandpass',
+        filterF0: 1950,
+        q: 2.0,
+      });
+      _tone(ctx, dest, {
+        type: 'sine',
+        f0: 790,
+        f1: 620,
+        dur: 0.14,
+        peak: 0.09 * g,
+        delay: 0.22,
+      });
+      _fm(ctx, dest, {
+        c0: 920,
+        c1: 480,
+        modFreq: 260,
+        modDepth: 310,
+        dur: 0.13,
+        peak: 0.16 * g,
+        delay: 0.31,
+        filterF0: 3800,
+        drive: true,
+      });
+      _tone(ctx, dest, {
+        type: 'sine',
+        f0: 118,
+        f1: 58,
+        dur: 0.14,
+        peak: 0.18 * g,
+        delay: 0.31,
+        drive: true,
+      });
+      _tone(ctx, dest, { type: 'sine', f0: 880, f1: 880, dur: 0.18, peak: 0.11 * g, delay: 0.39 });
+      _tone(ctx, dest, { type: 'sine', f0: 1318.51, f1: 1318.51, dur: 0.28, peak: 0.12 * g, delay: 0.48 });
       return true;
     }
 

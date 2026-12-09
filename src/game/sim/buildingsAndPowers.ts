@@ -51,6 +51,40 @@ const PAD_YAW = LAUNCHPAD_STACK.padYaw;
 const ARM_CLOSE_ARMED = 0.15;
 const ARM_CLOSE_READY = 0.35;
 
+/** Transient per-simulation rate-limit timestamps for spatial active-work building cues (never persisted). */
+const _activeWorkCueTimers = new WeakMap<Simulation, Map<string, number>>();
+
+function canEmitActiveWorkCue(
+  sim: Simulation,
+  buildingKey: string,
+  teamKey: string,
+  buildingCooldownSec: number,
+  teamCooldownSec: number,
+  initialDelaySec: number
+): boolean {
+  let map = _activeWorkCueTimers.get(sim);
+  if (!map) {
+    map = new Map<string, number>();
+    _activeWorkCueTimers.set(sim, map);
+  }
+  const now = sim.time;
+  const lastTeam = map.get(teamKey);
+  if (lastTeam !== undefined && lastTeam <= now && now - lastTeam < teamCooldownSec) {
+    return false;
+  }
+  const lastBld = map.get(buildingKey);
+  if (lastBld === undefined || lastBld > now) {
+    map.set(buildingKey, now - buildingCooldownSec + initialDelaySec);
+    return false;
+  }
+  if (now - lastBld < buildingCooldownSec) {
+    return false;
+  }
+  map.set(buildingKey, now);
+  map.set(teamKey, now);
+  return true;
+}
+
 function smoothstep01(a: number, b: number, x: number): number {
   const t = clamp((x - a) / Math.max(1e-5, b - a), 0, 1);
   return t * t * (3 - 2 * t);
@@ -1757,12 +1791,21 @@ export const buildingsAndPowersMethods = {
             maxLife: 0.55,
           });
           const bFaction = this._getTeamFactionId(b.team);
-          this.pushAudioEvent('build_complete', { type: b.type, team: b.team, x: b.x, z: b.z, yardTier: nextTier });
+          this.pushAudioEvent('facility_upgrade_complete', {
+            type: b.type,
+            team: b.team,
+            x: b.x,
+            z: b.z,
+            yardTier: nextTier,
+          });
           this._emitAudioEvent({
-            kind: 'build_complete',
+            kind: 'facility_upgrade_complete',
+            team: b.team,
             faction: bFaction,
             wx: b.x,
             wz: b.z,
+            buildingType: b.type,
+            yardTier: nextTier,
           });
           if (b.team === (this.localTeam ?? 0)) {
             const popupText = isYardUpgrade
@@ -1843,6 +1886,15 @@ export const buildingsAndPowersMethods = {
               b.rocketProgress = 0;
               b.catchCarriageY = CARRIAGE.parked;
               b.catchArmClose = ARM_CLOSE_ARMED;
+              const bFaction = this._getTeamFactionId(b.team);
+              this.pushAudioEvent('launchpad_payload_lock', { team: b.team, x: b.x, z: b.z, buildingId: b.id });
+              this._emitAudioEvent({
+                kind: 'launchpad_payload_lock',
+                team: b.team,
+                faction: bFaction,
+                wx: b.x,
+                wz: b.z,
+              });
               if (b.team === (this.localTeam ?? 0)) {
                 this.popups.push({
                   text: 'STARSHIELD PAYLOAD ARMED — READY TO LAUNCH',
@@ -1872,6 +1924,56 @@ export const buildingsAndPowersMethods = {
         } else {
           b.catchCarriageY = st === 'empty' ? CARRIAGE.empty : CARRIAGE.parked;
           b.catchArmClose = st === 'ready_to_launch' ? ARM_CLOSE_ARMED : st === 'rocket_ready' ? ARM_CLOSE_READY : 0.25;
+        }
+      }
+
+      // Rate-limited spatial work cues for active upgraded Vitrix Refineries & Scrap Smelters / Arc Kilns
+      if (!b.poweredOff && !b.packing && b.processingActive) {
+        const tier = b.yardTier || 1;
+        if (b.type === 'refinery' && tier >= 2) {
+          const intervalSec = tier >= 3 ? 7.5 : 9.0;
+          const initialDelaySec = 1.5 + ((b.id * 1.73) % 2.5);
+          if (
+            canEmitActiveWorkCue(
+              this,
+              `refinery_cracker_pulse:b:${b.id}`,
+              `refinery_cracker_pulse:t:${b.team}`,
+              intervalSec,
+              4.5,
+              initialDelaySec
+            )
+          ) {
+            this._emitAudioEvent({
+              kind: 'refinery_cracker_pulse',
+              team: b.team,
+              faction: this._getTeamFactionId(b.team),
+              wx: b.x,
+              wz: b.z,
+              yardTier: tier,
+            });
+          }
+        } else if (b.type === 'extractor') {
+          const intervalSec = tier >= 3 ? 8.0 : tier >= 2 ? 9.0 : 10.5;
+          const initialDelaySec = 2.0 + ((b.id * 2.17) % 2.5);
+          if (
+            canEmitActiveWorkCue(
+              this,
+              `smelter_arc_pour:b:${b.id}`,
+              `smelter_arc_pour:t:${b.team}`,
+              intervalSec,
+              4.5,
+              initialDelaySec
+            )
+          ) {
+            this._emitAudioEvent({
+              kind: 'smelter_arc_pour',
+              team: b.team,
+              faction: this._getTeamFactionId(b.team),
+              wx: b.x,
+              wz: b.z,
+              yardTier: tier,
+            });
+          }
         }
       }
 
