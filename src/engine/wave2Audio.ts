@@ -123,6 +123,36 @@ export const WAVE2_SFX_MANIFEST: Record<string, Wave2SfxManifestEntry> = {
     jitter: 0.04,
     maxConcurrent: 2,
   },
+  siege_anchor: {
+    urls: ['./assets/sfx/siege_anchor.mp3'],
+    gain: 0.72,
+    jitter: 0.03,
+    maxConcurrent: 2,
+  },
+  prism_refract: {
+    urls: ['./assets/sfx/prism_refract.mp3'],
+    gain: 0.66,
+    jitter: 0.04,
+    maxConcurrent: 3,
+  },
+  cocoon_morph: {
+    urls: ['./assets/sfx/cocoon_morph.mp3'],
+    gain: 0.68,
+    jitter: 0.04,
+    maxConcurrent: 2,
+  },
+  aegis_pulse: {
+    urls: ['./assets/sfx/aegis_pulse.mp3'],
+    gain: 0.66,
+    jitter: 0.03,
+    maxConcurrent: 2,
+  },
+  scrap_bolt: {
+    urls: ['./assets/sfx/scrap_bolt.mp3'],
+    gain: 0.7,
+    jitter: 0.04,
+    maxConcurrent: 2,
+  },
 };
 
 export const WAVE2_FACTION_AUDIO_PROFILES: Record<string, Wave2FactionAudioProfile> = {
@@ -200,6 +230,15 @@ export const WAVE2_MUSIC_TRACKS: Record<string, Wave2MusicTrack> = {
     bpm: 138,
     mood: 'battle',
     tag: 'Rustborn Nomads',
+    available: true,
+  },
+  'asymmetric-protocol': {
+    id: 'asymmetric-protocol',
+    title: 'Asymmetric Protocol',
+    url: './assets/music/asymmetric-protocol.mp3',
+    bpm: 132,
+    mood: 'battle',
+    tag: 'Five-Faction Clash',
     available: true,
   },
 };
@@ -511,6 +550,36 @@ function _playWave2Cue(ctx: BaseAudioContext, dest: AudioNode, key: string, g: n
         filterF1: 1850,
         q: 1.6,
       });
+      return true;
+    }
+
+    case 'siege_anchor': {
+      _tone(ctx, dest, { type: 'sine', f0: 115, f1: 42, dur: 0.26, peak: 0.24 * g, drive: true });
+      _noise(ctx, dest, { mode: 'brown', filterType: 'bandpass', f0: 950, f1: 380, q: 1.5, dur: 0.28, peak: 0.16 * g });
+      return true;
+    }
+
+    case 'prism_refract': {
+      _tone(ctx, dest, { type: 'triangle', f0: 880, f1: 1760, dur: 0.22, peak: 0.14 * g });
+      _fm(ctx, dest, { c0: 1320, c1: 660, modFreq: 330, modDepth: 190, dur: 0.28, peak: 0.12 * g, filterF0: 4200 });
+      return true;
+    }
+
+    case 'cocoon_morph': {
+      _fm(ctx, dest, { c0: 190, c1: 420, modFreq: 48, modDepth: 160, dur: 0.34, peak: 0.16 * g, filterF0: 1800 });
+      _noise(ctx, dest, { mode: 'warm', filterType: 'bandpass', f0: 700, f1: 1500, q: 2.0, dur: 0.26, peak: 0.1 * g });
+      return true;
+    }
+
+    case 'aegis_pulse': {
+      _tone(ctx, dest, { type: 'sine', f0: 440, f1: 659.25, dur: 0.32, peak: 0.14 * g, attack: 0.02 });
+      _tone(ctx, dest, { type: 'triangle', f0: 880, f1: 1174.66, dur: 0.36, peak: 0.1 * g, delay: 0.04 });
+      return true;
+    }
+
+    case 'scrap_bolt': {
+      _fm(ctx, dest, { c0: 540, c1: 290, modFreq: 180, modDepth: 260, dur: 0.2, peak: 0.16 * g, drive: true });
+      _noise(ctx, dest, { mode: 'warm', filterType: 'highpass', f0: 1800, f1: 900, q: 1.2, dur: 0.14, peak: 0.12 * g });
       return true;
     }
 

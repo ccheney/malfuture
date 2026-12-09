@@ -853,10 +853,27 @@ export interface WeaponDef {
   bonusVsDroid?: number;
   bonusVsBuilding?: number;
   bonusVsAir?: number;
+  bonusVsGarrison?: number;
   empDuration?: number;
+  empShieldMult?: number;
   interceptsSwarms?: boolean;
   ambushBonusMult?: number;
+  piercingLine?: boolean;
+  prismSplitCount?: number;
+  corrosiveStacks?: number;
+  burnDps?: number;
+  burnDuration?: number;
+  burnsVitrix?: boolean;
+  fireOnMove?: boolean;
 }
+
+export type BuildingDefOverride = Partial<Omit<BuildingDef, 'weapon' | 'factionOverrides'>> & {
+  weapon?: Partial<WeaponDef> | null;
+};
+
+export type UnitDefOverride = Partial<Omit<UnitDef, 'weapon' | 'factionOverrides'>> & {
+  weapon?: Partial<WeaponDef> | null;
+};
 
 export interface BuildingDef {
   id: string;
@@ -879,6 +896,8 @@ export interface BuildingDef {
   prereq: string[];
   buildable: boolean;
   desc: string;
+  allowedFactions?: readonly FactionId[];
+  factionOverrides?: Partial<Record<FactionId, BuildingDefOverride>>;
   nonEssentialForVictory?: boolean;
   spawnsHarvester?: boolean;
   spawnsSalvager?: boolean;
@@ -938,6 +957,8 @@ export interface UnitDef {
   radResist: number;
   weapon: WeaponDef | null;
   desc: string;
+  allowedFactions?: readonly FactionId[];
+  factionOverrides?: Partial<Record<FactionId, UnitDefOverride>>;
   isEngineer?: boolean;
   cargoCapacity?: number;
   cargoCap?: number;
@@ -954,6 +975,7 @@ export interface UnitDef {
   maglev?: boolean;
   hoverOffset?: number;
   movementClass?: string;
+  canCrossWater?: boolean;
   droneMax?: number;
   droneSortieSize?: number;
   droneLossMin?: number;
@@ -977,6 +999,8 @@ export interface ResearchDef {
   buildTime: number;
   prereq: string[];
   desc: string;
+  allowedFactions?: readonly FactionId[];
+  factionOverrides?: Partial<Record<FactionId, Partial<Omit<ResearchDef, 'factionOverrides'>>>>;
 }
 
 export interface PowerDef {
@@ -1182,6 +1206,34 @@ export interface UnitState {
   guardAnchor?: { x: number; z: number } | null;
   harvestAnchor?: { tx: number; tz: number } | null;
   attackPropId?: number | null;
+  canCrossWater?: boolean;
+  shieldHp?: number;
+  maxShieldHp?: number;
+  shieldRegenDelay?: number;
+  scrapTier?: number;
+  corrosionStacks?: number;
+  corrosionTimer?: number;
+  anchored?: boolean;
+  anchorProgress?: number;
+  cloakTimer?: number;
+  leapCooldown?: number;
+  harpoonCooldown?: number;
+  harpoonedTimer?: number;
+  harpoonedById?: number | null;
+  bountyTimer?: number;
+  thermalMarkTimer?: number;
+  preyMarkTimer?: number;
+  burnTimer?: number;
+  burnDps?: number;
+  morphTargetType?: string | null;
+  morphProgress?: number;
+  packedBuildingType?: string | null;
+  mirageDecoyCooldown?: number;
+  isDecoy?: boolean;
+  decoyTimer?: number;
+  decoyOwnerId?: number | null;
+  isBroodling?: boolean;
+  broodlingTimer?: number;
   [key: string]: unknown;
 }
 
@@ -1248,6 +1300,11 @@ export interface BuildingState {
   rallyPoint: { x: number; z: number } | null;
   queueLength?: number;
   trainProgress?: number;
+  furnaceStacks?: number;
+  harmonicTier?: number;
+  siphonPower?: number;
+  freezeTimer?: number;
+  armorFractureTimer?: number;
   [key: string]: unknown;
 }
 
@@ -1263,6 +1320,13 @@ export interface RelicTeamBonuses {
   armorMult?: number;
   vitrixRegenMult?: number;
   siegeSplashBonus?: number;
+  shieldRechargeMult?: number;
+  salvageYieldMult?: number;
+  bonusScrapCrates?: boolean;
+  dropBunkerUnlocked?: boolean;
+  dropBunkerReady?: boolean;
+  dropBunkerCooldown?: number;
+  dropBunkerCooldownSec?: number;
   defenseDamageMult?: number;
   defenseFireRateMult?: number;
   activeEffects?: string[];
@@ -1305,6 +1369,26 @@ export interface StrategyDoctrineBonuses {
   regenMult?: number;
   costMult?: number;
   unitCostOnly?: boolean;
+  dropBunkerBaseline?: boolean;
+  wallWeldAura?: boolean;
+  rammingPlow?: boolean;
+  tankSlagPools?: boolean;
+  mobilePrismConduit?: boolean;
+  domeReflectPct?: number;
+  fastCloak?: boolean;
+  mirageDecoy?: boolean;
+  voltaicImmune?: boolean;
+  twinMantis?: boolean;
+  deathSporelingsAll?: boolean;
+  shieldCap50Pct?: boolean;
+  combatShieldRegen?: boolean;
+  orbitalDropPods?: boolean;
+  eliteAntiHeavy?: boolean;
+  fastPackConvoy?: boolean;
+  spawnScrapTier1?: boolean;
+  nitroCharge?: boolean;
+  permanentVolatileWrecks?: boolean;
+  doubleRaidBounty?: boolean;
   [key: string]: unknown;
 }
 
@@ -1315,6 +1399,7 @@ export interface StrategyAdjacencyBonuses {
   bastionFireRateMult?: number;
   bastionArmorMult?: number;
   wallBastionBonus?: boolean;
+  furnaceStacks?: number;
   [key: string]: unknown;
 }
 
@@ -1376,6 +1461,11 @@ export type NetCommandName =
   | 'towTarget'
   | 'sabotageFactory'
   | 'continueSiegeEndless'
+  | 'toggleAnchor'
+  | 'morphUnit'
+  | 'packFacility'
+  | 'deployTrailer'
+  | 'harpoonTarget'
   /** Host-only: a disconnected player's team is handed to the AI. Never accepted from guests. */
   | 'aiTakeover'
   /** Host-only: a reconnected player reclaims their team from the AI. Never accepted from guests. */

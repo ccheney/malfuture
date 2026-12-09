@@ -16,7 +16,7 @@
  */
 
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
-import { BUILDINGS, FACTIONS, UNITS, getDefName, getDefShort, getDirectiveText } from './config.js';
+import { BUILDINGS, FACTIONS, UNITS, getDefName, getDefShort, getDirectiveText, resolveBuildingDef } from './config.js';
 import type {
   BlueprintBuff,
   BuildingState,
@@ -45,6 +45,7 @@ export interface StrategyAdjacencyResult {
   bastionFireRateMult: number;
   bastionArmorMult: number;
   wallBastionBonus: boolean;
+  furnaceStacks: number;
   neighborCount: number;
   tags: string[];
   [key: string]: unknown;
@@ -81,6 +82,26 @@ export interface StrategyDoctrineResult {
   regenMult: number;
   costMult: number;
   unitCostOnly?: boolean;
+  dropBunkerBaseline: boolean;
+  wallWeldAura: boolean;
+  rammingPlow: boolean;
+  tankSlagPools: boolean;
+  mobilePrismConduit: boolean;
+  domeReflectPct: number;
+  fastCloak: boolean;
+  mirageDecoy: boolean;
+  voltaicImmune: boolean;
+  twinMantis: boolean;
+  deathSporelingsAll: boolean;
+  shieldCap50Pct: boolean;
+  combatShieldRegen: boolean;
+  orbitalDropPods: boolean;
+  eliteAntiHeavy: boolean;
+  fastPackConvoy: boolean;
+  spawnScrapTier1: boolean;
+  nitroCharge: boolean;
+  permanentVolatileWrecks: boolean;
+  doubleRaidBounty: boolean;
   [key: string]: unknown;
 }
 
@@ -122,6 +143,26 @@ export interface DoctrineDef {
   readonly regenMult: number;
   readonly costMult: number;
   readonly unitCostOnly?: boolean;
+  readonly dropBunkerBaseline?: boolean;
+  readonly wallWeldAura?: boolean;
+  readonly rammingPlow?: boolean;
+  readonly tankSlagPools?: boolean;
+  readonly mobilePrismConduit?: boolean;
+  readonly domeReflectPct?: number;
+  readonly fastCloak?: boolean;
+  readonly mirageDecoy?: boolean;
+  readonly voltaicImmune?: boolean;
+  readonly twinMantis?: boolean;
+  readonly deathSporelingsAll?: boolean;
+  readonly shieldCap50Pct?: boolean;
+  readonly combatShieldRegen?: boolean;
+  readonly orbitalDropPods?: boolean;
+  readonly eliteAntiHeavy?: boolean;
+  readonly fastPackConvoy?: boolean;
+  readonly spawnScrapTier1?: boolean;
+  readonly nitroCharge?: boolean;
+  readonly permanentVolatileWrecks?: boolean;
+  readonly doubleRaidBounty?: boolean;
 }
 
 export interface LogisticsDrone {
@@ -240,6 +281,7 @@ export interface StrategyBuildingLike extends Omit<BuildingState, 'tx' | 'tz' | 
   sabotaged?: boolean;
   sabotageTimer?: number;
   wonderStage?: number;
+  furnaceStacks?: number;
   [key: string]: unknown;
 }
 
@@ -258,6 +300,11 @@ export interface StrategyUnitLike extends Omit<
   empTimer?: number;
   towingTargetId?: number | null;
   towingTargetKind?: string | null;
+  shieldHp?: number;
+  maxShieldHp?: number;
+  harpoonCooldown?: number;
+  harpoonedTimer?: number;
+  harpoonedById?: number | null;
   _deadHandled?: boolean;
   isLeviathan?: boolean;
   [key: string]: unknown;
@@ -365,6 +412,7 @@ export interface StrategyNetData {
 }
 
 export const ADJACENCY_MAX_GAP_TILES = 2.1;
+export const FURNACE_OVERPRESSURE_MAX_GAP_TILES = 3.0;
 export const ADJACENCY_STEP_BONUS = 0.15;
 export const ADJACENCY_MAX_BONUS = 0.45;
 export const ADJACENCY_POWER_BONUS_PER_NEIGHBOR = 15;
@@ -376,6 +424,12 @@ export const AEGIS_SHIELD_MAX_HP = 1400;
 export const AEGIS_SHIELD_RADIUS = 14.0;
 export const AEGIS_RECHARGE_RATE = 22.0;
 export const AEGIS_RECHARGE_DELAY = 4.0;
+export const AEGIS_UNIT_SHIELD_RECHARGE_RATE = 12.0;
+
+export const TOWRIG_HARPOON_RANGE = 7.5;
+export const TOWRIG_HARPOON_DURATION = 4.5;
+export const TOWRIG_HARPOON_COOLDOWN = 14.0;
+export const TOWRIG_HARPOON_SLOW_MULT = 0.4;
 
 export const DIRECTIVE_DURATION = 45.0;
 export const DIRECTIVE_COOLDOWN = 90.0;
@@ -455,7 +509,7 @@ export const DOCTRINES = Object.freeze({
     faction: 'ironbloom',
     branch: 'defense',
     name: 'Bastion Foundry',
-    desc: '+18% armor, +15% HP, and +5% weapon damage across all forces.',
+    desc: '+18% armor, +15% HP, +5% damage; unlocks baseline Drop-Bunker & Blast Wall auto-weld aura.',
     armorMult: 1.18,
     hpMult: 1.15,
     damageMult: 1.05,
@@ -467,13 +521,15 @@ export const DOCTRINES = Object.freeze({
     rangeMult: 1.0,
     regenMult: 1.0,
     costMult: 1.0,
+    dropBunkerBaseline: true,
+    wallWeldAura: true,
   }),
   ironbloom_armored_spearhead: Object.freeze({
     id: 'ironbloom_armored_spearhead',
     faction: 'ironbloom',
     branch: 'offense',
     name: 'Armored Spearhead',
-    desc: '+18% weapon damage, +10% unit speed, and +5% armor.',
+    desc: '+18% damage, +10% speed, +5% armor; equips vehicles with Ramming Plows & Anvil slag pools.',
     armorMult: 1.05,
     hpMult: 1.0,
     damageMult: 1.18,
@@ -485,13 +541,15 @@ export const DOCTRINES = Object.freeze({
     rangeMult: 1.0,
     regenMult: 1.0,
     costMult: 1.0,
+    rammingPlow: true,
+    tankSlagPools: true,
   }),
   glassbone_prism_grid: Object.freeze({
     id: 'glassbone_prism_grid',
     faction: 'glassbone',
     branch: 'defense',
     name: 'Prism Capacitor Grid',
-    desc: '+20% grid power output, +15% shields, +15% weapon range, +5% armor, HP & damage.',
+    desc: '+20% power, +15% shields & range, +5% armor/HP/DMG; mobile prism conduits & 25% dome damage reflection.',
     armorMult: 1.05,
     hpMult: 1.05,
     damageMult: 1.05,
@@ -503,13 +561,15 @@ export const DOCTRINES = Object.freeze({
     rangeMult: 1.15,
     regenMult: 1.0,
     costMult: 1.0,
+    mobilePrismConduit: true,
+    domeReflectPct: 0.25,
   }),
   glassbone_phantom_raiders: Object.freeze({
     id: 'glassbone_phantom_raiders',
     faction: 'glassbone',
     branch: 'offense',
     name: 'Phantom Raiders',
-    desc: '+15% weapon damage, +15% unit speed, +5% build speed, and +5% weapon range.',
+    desc: '+15% damage & speed, +5% build speed & range; rapid re-cloak & holographic Mirage Decoys.',
     armorMult: 1.0,
     hpMult: 1.0,
     damageMult: 1.15,
@@ -521,13 +581,15 @@ export const DOCTRINES = Object.freeze({
     rangeMult: 1.05,
     regenMult: 1.0,
     costMult: 1.0,
+    fastCloak: true,
+    mirageDecoy: true,
   }),
   chitin_symbiosis: Object.freeze({
     id: 'chitin_symbiosis',
     faction: 'chitin',
     branch: 'defense',
     name: 'Bio-Vitrix Symbiosis',
-    desc: '+35% Vitrix regeneration, +15% HP, +12% armor, and +5% build speed.',
+    desc: '+35% Vitrix regen, +15% HP, +12% armor, +5% build speed; brood immunity to Voltaic detonations.',
     armorMult: 1.12,
     hpMult: 1.15,
     damageMult: 1.0,
@@ -539,13 +601,14 @@ export const DOCTRINES = Object.freeze({
     rangeMult: 1.0,
     regenMult: 1.35,
     costMult: 1.0,
+    voltaicImmune: true,
   }),
   chitin_brood_swarm: Object.freeze({
     id: 'chitin_brood_swarm',
     faction: 'chitin',
     branch: 'offense',
     name: 'Hyper-Brood Swarm',
-    desc: '+18% unit speed, +15% build speed, +12% damage, and -8% unit & building cost.',
+    desc: '+18% speed, +15% build speed, +12% damage, -8% cost; twin Mantis spawns & universal death sporelings.',
     armorMult: 1.0,
     hpMult: 1.0,
     damageMult: 1.12,
@@ -557,13 +620,15 @@ export const DOCTRINES = Object.freeze({
     rangeMult: 1.0,
     regenMult: 1.0,
     costMult: 0.92,
+    twinMantis: true,
+    deathSporelingsAll: true,
   }),
   aurelia_orbital_aegis: Object.freeze({
     id: 'aurelia_orbital_aegis',
     faction: 'aurelia',
     branch: 'defense',
     name: 'Orbital Aegis Protocol',
-    desc: '+25% energy shields, +15% power output, +10% armor, +5% HP & range.',
+    desc: '+25% dome shields, +15% power, +10% armor, +5% HP & range; +50% unit shield cap & in-combat shield regen.',
     armorMult: 1.1,
     hpMult: 1.05,
     damageMult: 1.0,
@@ -575,13 +640,15 @@ export const DOCTRINES = Object.freeze({
     rangeMult: 1.05,
     regenMult: 1.0,
     costMult: 1.0,
+    shieldCap50Pct: true,
+    combatShieldRegen: true,
   }),
   aurelia_precision_strike: Object.freeze({
     id: 'aurelia_precision_strike',
     faction: 'aurelia',
     branch: 'offense',
     name: 'Precision Vector Strike',
-    desc: '+20% weapon damage, +12% weapon range, and +8% unit speed.',
+    desc: '+20% damage, +12% range, +8% speed; orbital reinforcement drop-pods & elite anti-heavy targeting.',
     armorMult: 1.0,
     hpMult: 1.0,
     damageMult: 1.2,
@@ -593,13 +660,15 @@ export const DOCTRINES = Object.freeze({
     rangeMult: 1.12,
     regenMult: 1.0,
     costMult: 1.0,
+    orbitalDropPods: true,
+    eliteAntiHeavy: true,
   }),
   rustborn_scrap_fortress: Object.freeze({
     id: 'rustborn_scrap_fortress',
     faction: 'rustborn',
     branch: 'defense',
     name: 'Scrap Fortress',
-    desc: '+25% salvage yield, +16% armor, +15% regen, and +12% HP.',
+    desc: '+25% salvage, +16% armor, +15% regen, +12% HP; rapid convoy packing & units spawn at Scrap Tier 1.',
     armorMult: 1.16,
     hpMult: 1.12,
     damageMult: 1.0,
@@ -611,13 +680,15 @@ export const DOCTRINES = Object.freeze({
     rangeMult: 1.0,
     regenMult: 1.15,
     costMult: 1.0,
+    fastPackConvoy: true,
+    spawnScrapTier1: true,
   }),
   rustborn_diesel_convoy: Object.freeze({
     id: 'rustborn_diesel_convoy',
     faction: 'rustborn',
     branch: 'offense',
     name: 'Diesel War Convoy',
-    desc: '+18% damage, -10% unit cost, +10% salvage yield, +8% speed, +5% HP, armor & build speed.',
+    desc: '+18% damage, -10% unit cost, +10% salvage, +8% speed; Nitro Charge, permanent volatile wrecks & 2x raid bounty.',
     armorMult: 1.05,
     hpMult: 1.05,
     damageMult: 1.18,
@@ -630,6 +701,9 @@ export const DOCTRINES = Object.freeze({
     regenMult: 1.0,
     costMult: 0.9,
     unitCostOnly: true,
+    nitroCharge: true,
+    permanentVolatileWrecks: true,
+    doubleRaidBounty: true,
   }),
 });
 
@@ -789,6 +863,8 @@ export class StrategySystem {
   _levSyncLen: number;
   _domeSyncTick: number;
   _domeSyncLen: number;
+  _rechargedUnitIds: Set<number>;
+  _furnaceSyncInfVer: number;
   _netVer: number;
 
   constructor(sim: StrategySimLike) {
@@ -851,6 +927,8 @@ export class StrategySystem {
     this._levSyncLen = -1;
     this._domeSyncTick = -999;
     this._domeSyncLen = -1;
+    this._rechargedUnitIds = new Set();
+    this._furnaceSyncInfVer = -1;
 
     this._initDiplomacy();
   }
@@ -930,6 +1008,7 @@ export class StrategySystem {
         bastionFireRateMult: 1.0,
         bastionArmorMult: 1.0,
         wallBastionBonus: false,
+        furnaceStacks: 0,
         neighborCount: 0,
         tags: [],
       };
@@ -948,10 +1027,16 @@ export class StrategySystem {
     }
 
     const buildings = this.sim?.buildings || [];
+    const teamFaction = this.sim?.teams?.[building.team]?.faction;
+    const isIronbloom = teamFaction === 'ironbloom';
+    const canTakeFurnace =
+      isIronbloom && (POWER_ADJACENCY_TARGETS.has(building.type) || TURRET_TYPES.has(building.type));
+
     let powerNeighbors = 0;
     let hubNeighbors = 0;
     let wallNeighbors = 0;
     let relayNeighbors = 0;
+    let furnacePowerNeighbors = 0;
 
     for (let i = 0; i < buildings.length; i++) {
       const other = buildings[i];
@@ -959,7 +1044,18 @@ export class StrategySystem {
       if (other.hp <= 0 || (other.buildProgress ?? 1.0) < 1.0) continue;
       if (other.team !== building.team) continue;
 
-      if (getBuildingGapTiles(building, other) > ADJACENCY_MAX_GAP_TILES) continue;
+      const gap = getBuildingGapTiles(building, other);
+      if (
+        canTakeFurnace &&
+        other.type === 'power' &&
+        !other.poweredOff &&
+        (other.empTimer || 0) <= 1.5 &&
+        gap <= FURNACE_OVERPRESSURE_MAX_GAP_TILES
+      ) {
+        furnacePowerNeighbors++;
+      }
+
+      if (gap > ADJACENCY_MAX_GAP_TILES) continue;
 
       if (building.type === 'power' && POWER_ADJACENCY_TARGETS.has(other.type)) {
         hubNeighbors++;
@@ -985,6 +1081,7 @@ export class StrategySystem {
     let bastionFireRateMult = 1.0;
     let bastionArmorMult = 1.0;
     let wallBastionBonus = false;
+    const furnaceStacks = Math.min(2, furnacePowerNeighbors);
 
     if (building.type === 'power' && hubNeighbors > 0) {
       const capped = Math.min(3, hubNeighbors);
@@ -1007,6 +1104,16 @@ export class StrategySystem {
       bastionFireRateMult *= 1.15;
       tags.push('relay_boost');
     }
+    if (furnaceStacks > 0) {
+      if (POWER_ADJACENCY_TARGETS.has(building.type)) {
+        const furnaceProdMult = furnaceStacks >= 2 ? 1.35 : 1.2;
+        prodSpeedMult = Math.max(prodSpeedMult, furnaceProdMult);
+      }
+      if (TURRET_TYPES.has(building.type)) {
+        bastionFireRateMult *= furnaceStacks >= 2 ? 1.25 : 1.15;
+      }
+      tags.push('furnace_overpressure');
+    }
 
     const result: StrategyAdjacencyResult = {
       powerBonus,
@@ -1014,6 +1121,7 @@ export class StrategySystem {
       bastionFireRateMult,
       bastionArmorMult,
       wallBastionBonus,
+      furnaceStacks,
       neighborCount: hubNeighbors + powerNeighbors + wallNeighbors + relayNeighbors,
       tags,
     };
@@ -1021,6 +1129,27 @@ export class StrategySystem {
       this._adjCache.set(building.id, result);
     }
     return result;
+  }
+
+  _syncFurnaceStacks(): void {
+    const infVer = (this.sim?._influenceVersion as number | undefined) ?? -1;
+    if (infVer >= 0 && this._furnaceSyncInfVer === infVer) return;
+    this._furnaceSyncInfVer = infVer;
+    const buildings = this.sim?.buildings || [];
+    const teams = this.sim?.teams;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+      if (teams?.[b.team]?.faction !== 'ironbloom') {
+        if (b.furnaceStacks) b.furnaceStacks = 0;
+        continue;
+      }
+      if (!POWER_ADJACENCY_TARGETS.has(b.type) && !TURRET_TYPES.has(b.type)) {
+        if (b.furnaceStacks) b.furnaceStacks = 0;
+        continue;
+      }
+      b.furnaceStacks = this.getAdjacencyBonus(b).furnaceStacks;
+    }
   }
 
   getTeamPowerBonus(team: number): number {
@@ -1168,9 +1297,12 @@ export class StrategySystem {
 
   _syncShieldDomes(dt: number): void {
     const buildings = this.sim?.buildings || [];
+    const units = this.sim?.units || [];
     this._domeSyncTick = (this.sim?.tick as number | undefined) ?? -1;
     this._domeSyncLen = buildings.length;
     const aliveDomeIds = new Set<number>();
+    this._rechargedUnitIds.clear();
+    const shieldRadSq = AEGIS_SHIELD_RADIUS * AEGIS_SHIELD_RADIUS;
 
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
@@ -1179,8 +1311,16 @@ export class StrategySystem {
       const doc = this.getDoctrineBonuses(b.team);
       const facId = this.sim?.teams?.[b.team]?.faction;
       const facObj = facId ? (FACTIONS as Record<string, { buildingShieldMult?: number }>)[facId] : undefined;
+      const domeDef = resolveBuildingDef('aegis_dome', facId);
+      const baseShieldHp = domeDef?.shieldHp ?? AEGIS_SHIELD_MAX_HP;
+      const baseShieldRegen = domeDef?.shieldRegen ?? AEGIS_RECHARGE_RATE;
+      const relicBonus = this.sim?.relics?.getTeamBonuses?.(b.team);
+      const relicShieldMult =
+        typeof relicBonus?.shieldRechargeMult === 'number' && Number.isFinite(relicBonus.shieldRechargeMult)
+          ? relicBonus.shieldRechargeMult
+          : 1.0;
       const shieldMult = (facObj?.buildingShieldMult ?? 1.0) * doc.shieldMult;
-      const maxPool = Math.round(AEGIS_SHIELD_MAX_HP * shieldMult);
+      const maxPool = Math.round(baseShieldHp * shieldMult);
       let dome = this.shieldDomes.get(b.id);
       if (!dome) {
         dome = {
@@ -1208,8 +1348,32 @@ export class StrategySystem {
         remDt -= used;
       }
       if (dome.rechargeDelay <= 0 && remDt > 0 && online && dome.shieldHp < dome.maxShieldHp) {
-        dome.shieldHp = Math.min(dome.maxShieldHp, dome.shieldHp + AEGIS_RECHARGE_RATE * shieldMult * remDt);
+        dome.shieldHp = Math.min(
+          dome.maxShieldHp,
+          dome.shieldHp + baseShieldRegen * shieldMult * relicShieldMult * remDt
+        );
         this._netVer++;
+      }
+
+      // Aurelia Celestial Aegis Projector also recharges nearby friendly units' personal shieldHp (+12/s)
+      if (dt > 0 && online && facId === 'aurelia') {
+        const unitRegen = AEGIS_UNIT_SHIELD_RECHARGE_RATE * relicShieldMult * dt;
+        for (let ui = 0; ui < units.length; ui++) {
+          const u = units[ui];
+          if (!u || u.hp <= 0 || u.garrisonedIn) continue;
+          const uMaxShield = typeof u.maxShieldHp === 'number' ? u.maxShieldHp : 0;
+          if (uMaxShield <= 0) continue;
+          const uCurShield = typeof u.shieldHp === 'number' ? u.shieldHp : 0;
+          if (uCurShield >= uMaxShield) continue;
+          if (this._rechargedUnitIds.has(u.id)) continue;
+          if (!this._isAlly(b.team, u.team)) continue;
+          const dx = u.x - b.x;
+          const dz = u.z - b.z;
+          if (dx * dx + dz * dz <= shieldRadSq) {
+            u.shieldHp = Math.min(uMaxShield, uCurShield + unitRegen);
+            this._rechargedUnitIds.add(u.id);
+          }
+        }
       }
 
       b.shieldHp = dome.shieldHp;
@@ -1568,6 +1732,26 @@ export class StrategySystem {
           regenMult: 1.0,
           costMult: 1.0,
           unitCostOnly: false,
+          dropBunkerBaseline: false,
+          wallWeldAura: false,
+          rammingPlow: false,
+          tankSlagPools: false,
+          mobilePrismConduit: false,
+          domeReflectPct: 0,
+          fastCloak: false,
+          mirageDecoy: false,
+          voltaicImmune: false,
+          twinMantis: false,
+          deathSporelingsAll: false,
+          shieldCap50Pct: false,
+          combatShieldRegen: false,
+          orbitalDropPods: false,
+          eliteAntiHeavy: false,
+          fastPackConvoy: false,
+          spawnScrapTier1: false,
+          nitroCharge: false,
+          permanentVolatileWrecks: false,
+          doubleRaidBounty: false,
         }
       : {
           doctrineId: doc.id,
@@ -1585,6 +1769,26 @@ export class StrategySystem {
           regenMult: doc.regenMult,
           costMult: doc.costMult,
           unitCostOnly: Boolean(doc.unitCostOnly),
+          dropBunkerBaseline: Boolean(doc.dropBunkerBaseline),
+          wallWeldAura: Boolean(doc.wallWeldAura),
+          rammingPlow: Boolean(doc.rammingPlow),
+          tankSlagPools: Boolean(doc.tankSlagPools),
+          mobilePrismConduit: Boolean(doc.mobilePrismConduit),
+          domeReflectPct: doc.domeReflectPct ?? 0,
+          fastCloak: Boolean(doc.fastCloak),
+          mirageDecoy: Boolean(doc.mirageDecoy),
+          voltaicImmune: Boolean(doc.voltaicImmune),
+          twinMantis: Boolean(doc.twinMantis),
+          deathSporelingsAll: Boolean(doc.deathSporelingsAll),
+          shieldCap50Pct: Boolean(doc.shieldCap50Pct),
+          combatShieldRegen: Boolean(doc.combatShieldRegen),
+          orbitalDropPods: Boolean(doc.orbitalDropPods),
+          eliteAntiHeavy: Boolean(doc.eliteAntiHeavy),
+          fastPackConvoy: Boolean(doc.fastPackConvoy),
+          spawnScrapTier1: Boolean(doc.spawnScrapTier1),
+          nitroCharge: Boolean(doc.nitroCharge),
+          permanentVolatileWrecks: Boolean(doc.permanentVolatileWrecks),
+          doubleRaidBounty: Boolean(doc.doubleRaidBounty),
         };
     this._doctrineCache.set(team, res);
     return res;
@@ -1627,6 +1831,21 @@ export class StrategySystem {
     ) {
       foundKind = 'unit';
       foundObj = targetUnit;
+    } else if (
+      targetUnit &&
+      targetUnit.hp > 0 &&
+      rigUnit.type === 'towrig' &&
+      sim?.teams?.[rigUnit.team]?.faction === 'rustborn' &&
+      this._isEnemy(rigUnit.team, targetUnit.team) &&
+      !targetUnit.flying &&
+      !targetUnit.garrisonedIn &&
+      targetUnit.category === 'vehicle'
+    ) {
+      const harpoonRes = this.harpoonTarget(rigUnit, targetUnit.id);
+      if (harpoonRes) {
+        return { ok: true, rigId: rigUnit.id, targetKind: 'unit', targetId: targetUnit.id };
+      }
+      return false;
     }
 
     if (!foundObj && kindHint !== 'unit' && kindHint !== 'hulk' && Array.isArray(sim?.wreckage)) {
@@ -1670,6 +1889,55 @@ export class StrategySystem {
     this.towAuto.noteLatched(rigUnit.id);
     this._emitPopup('TOW LATCHED', rigUnit.x, rigUnit.z, rigUnit.team, '#ffc14d');
     return { ok: true, rigId: rigUnit.id, targetKind: foundKind, targetId: foundObj.id };
+  }
+
+  /** Rustborn Tow-Rig live-vehicle harpoon: latches enemy ground/hover vehicle within 7.5 range (4.5s drag & -60% slow, 14s CD). */
+  harpoonTarget(
+    rigUnit: StrategyUnitLike | null | undefined,
+    targetId: number | { id: number } | null | undefined
+  ): false | { ok: true; rigId: number; targetId: number; duration: number; cooldown: number } {
+    if (!rigUnit || rigUnit.hp <= 0 || rigUnit.type !== 'towrig') return false;
+    if ((rigUnit.empTimer || 0) > 0) return false;
+    if (rigUnit.towingTargetId !== undefined && rigUnit.towingTargetId !== null) return false;
+    if (this.sim?.teams?.[rigUnit.team]?.faction !== 'rustborn') return false;
+    if ((rigUnit.harpoonCooldown || 0) > 0) return false;
+
+    const rawId: unknown = typeof targetId === 'object' && targetId ? targetId.id : targetId;
+    if (typeof rawId !== 'number' || !Number.isFinite(rawId)) return false;
+
+    const units = this.sim?.units || [];
+    const uMap = this.sim?.unitById as Map<number, StrategyUnitLike> | undefined;
+    const target = uMap ? uMap.get(rawId) : units.find((u) => u && u.id === rawId);
+    if (!target || target.hp <= 0 || target.flying || target.garrisonedIn) return false;
+    if (target.category !== 'vehicle') return false;
+    if (!this._isEnemy(rigUnit.team, target.team)) return false;
+
+    const dist = Math.hypot(target.x - rigUnit.x, target.z - rigUnit.z);
+    if (dist > TOWRIG_HARPOON_RANGE) return false;
+
+    target.harpoonedTimer = TOWRIG_HARPOON_DURATION;
+    target.harpoonedById = rigUnit.id;
+    rigUnit.harpoonCooldown = TOWRIG_HARPOON_COOLDOWN;
+    this._netVer++;
+    this._emitPopup('HARPOONED! (-60% SPD)', target.x, target.z, rigUnit.team, '#ff8533');
+    this._emitAudio('tow_harpoon', {
+      team: rigUnit.team,
+      rigId: rigUnit.id,
+      targetId: target.id,
+      x: target.x,
+      z: target.z,
+    });
+    return {
+      ok: true,
+      rigId: rigUnit.id,
+      targetId: target.id,
+      duration: TOWRIG_HARPOON_DURATION,
+      cooldown: TOWRIG_HARPOON_COOLDOWN,
+    };
+  }
+
+  getHarpoonSpeedMult(unit: { harpoonedTimer?: number } | null | undefined): number {
+    return unit && (unit.harpoonedTimer || 0) > 0 ? TOWRIG_HARPOON_SLOW_MULT : 1.0;
   }
 
   /** A player order reached these units; tow rigs among them leave auto-salvage until they sit idle. */
@@ -1845,11 +2113,73 @@ export class StrategySystem {
       }
     }
 
-    // Idle Tow-Rigs field-repair nearby allied non-flying vehicles
+    // Tick live-harpoon cooldowns & drag/slow timers + Rustborn auto-harpoon acquisition
+    const maxBreakDist = TOWRIG_HARPOON_RANGE * 1.5;
+    const harpoonRangeSq = TOWRIG_HARPOON_RANGE * TOWRIG_HARPOON_RANGE;
+    const pathfinder = (sim as { pathfinder?: { isWorldWalkable?: (x: number, z: number, ally?: number) => boolean } })
+      ?.pathfinder;
+    for (let ui = 0; ui < units.length; ui++) {
+      const u = units[ui];
+      if (!u || u.hp <= 0) continue;
+      if ((u.harpoonCooldown || 0) > 0) {
+        u.harpoonCooldown = Math.max(0, (u.harpoonCooldown || 0) - dt);
+      }
+      if ((u.harpoonedTimer || 0) > 0) {
+        u.harpoonedTimer = Math.max(0, (u.harpoonedTimer || 0) - dt);
+        const rigId = u.harpoonedById;
+        const rig =
+          typeof rigId === 'number'
+            ? uMap
+              ? uMap.get(rigId)
+              : units.find((cand) => cand && cand.id === rigId)
+            : undefined;
+        if (!rig || rig.hp <= 0 || u.harpoonedTimer <= 0 || u.garrisonedIn || u.flying) {
+          u.harpoonedTimer = 0;
+          u.harpoonedById = null;
+        } else {
+          const dx = rig.x - u.x;
+          const dz = rig.z - u.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > maxBreakDist) {
+            u.harpoonedTimer = 0;
+            u.harpoonedById = null;
+          } else if (dist > 2.5) {
+            const pull = Math.min(dist - 2.5, 1.8 * dt);
+            const nx = clamp(u.x + (dx / dist) * pull, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
+            const nz = clamp(u.z + (dz / dist) * pull, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
+            if (!pathfinder?.isWorldWalkable || pathfinder.isWorldWalkable(nx, nz, sim?._getAlliance?.(u.team) ?? -1)) {
+              u.x = nx;
+              u.z = nz;
+              u.y = getGroundY(sim, nx, nz);
+            }
+          }
+        }
+      }
+    }
+
+    // Idle Tow-Rigs field-repair nearby allied non-flying vehicles (and Rustborn Tow-Rigs harpoon live enemy vehicles)
     for (let ui = 0; ui < units.length; ui++) {
       const rig = units[ui];
       if (!rig || rig.type !== 'towrig' || rig.hp <= 0 || (rig.empTimer || 0) > 0) continue;
       if (rig.towingTargetId !== undefined && rig.towingTargetId !== null) continue;
+      if (sim?.teams?.[rig.team]?.faction === 'rustborn' && (rig.harpoonCooldown || 0) <= 0) {
+        let bestFoe: StrategyUnitLike | null = null;
+        let bestFoeDistSq = harpoonRangeSq;
+        for (let ej = 0; ej < units.length; ej++) {
+          const foe = units[ej];
+          if (!foe || foe.hp <= 0 || foe.flying || foe.garrisonedIn || foe.category !== 'vehicle') continue;
+          if ((foe.harpoonedTimer || 0) > 0) continue;
+          if (!this._isEnemy(rig.team, foe.team)) continue;
+          const dSq = (foe.x - rig.x) ** 2 + (foe.z - rig.z) ** 2;
+          if (dSq <= bestFoeDistSq) {
+            bestFoeDistSq = dSq;
+            bestFoe = foe;
+          }
+        }
+        if (bestFoe) {
+          this.harpoonTarget(rig, bestFoe.id);
+        }
+      }
       const rigDef = UNITS[rig.type] as (typeof UNITS)[string] & { repairRate?: number; towRange?: number };
       const repairRate = rigDef?.repairRate ?? 0;
       const repairRange = rigDef?.towRange ?? 6.5;
@@ -2515,6 +2845,7 @@ export class StrategySystem {
     }
     if (dirty) this._netVer++;
 
+    this._syncFurnaceStacks();
     this._updateLogisticsDrones(dt);
     this._syncShieldDomes(dt);
     this.towAuto.update(dt);
@@ -2633,6 +2964,7 @@ export class StrategySystem {
     this._directiveCache.clear();
     this._blueprintCache.clear();
     this._adjCache.clear();
+    this._furnaceSyncInfVer = -1;
     this._levSyncTick = -999;
     this._domeSyncTick = -999;
     this.sim?._rebuildDiplomacyMatrices?.();
@@ -2900,6 +3232,7 @@ export class StrategySystem {
     if (Array.isArray(d.towAutoHot)) this.towAuto.restoreHotZones(d.towAutoHot);
     if (Array.isArray(d.ugvPatrol)) this.ugvPatrol.applyNet(d.ugvPatrol);
     this._syncEntityMirrorFields();
+    this._furnaceSyncInfVer = -1;
     this._netVer++;
     return true;
   }

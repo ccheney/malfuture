@@ -81,6 +81,7 @@ import type {
   ResearchDef,
   UnitDef,
   VeterancyRankSpec,
+  WeaponDef,
   YardTierSpec,
 } from './types.js';
 
@@ -324,10 +325,10 @@ export const FACTIONS: Record<string, FactionDef> = {
     id: 'glassbone',
     name: 'Glassbone Collective',
     shortName: 'GLASSBONE',
-    tagline: 'Hyper-mobile prism runners. +15% unit speed & +20% harvest speed.',
+    tagline: 'Fragile hyper-mobile prism runners. +15% speed, +20% harvest, -14% HP, splitting beams.',
     costMult: 1.0,
     buildSpeedMult: 1.0,
-    hpMult: 1.0,
+    hpMult: 0.86,
     speedMult: 1.15,
     damageMult: 1.0,
     harvestMult: 1.2,
@@ -341,7 +342,7 @@ export const FACTIONS: Record<string, FactionDef> = {
     id: 'chitin',
     name: 'Chitin Covenant',
     shortName: 'CHITIN',
-    tagline: 'Bio-synthetic Vitrix symbionts. Swarm fast, harvest rich, and heal on crystal fields.',
+    tagline: 'Bio-synthetic Vitrix symbionts. Swarm fast, harvest rich, and heal rapidly on crystal fields.',
     costMult: 0.85,
     buildSpeedMult: 1.28,
     hpMult: 0.88,
@@ -350,7 +351,7 @@ export const FACTIONS: Record<string, FactionDef> = {
     harvestMult: 1.25,
     harvestRateMult: 1.25,
     vitrixImmune: true,
-    vitrixRegen: 6.0,
+    vitrixRegen: 8.0,
     color: '#c842ff',
     secondaryColor: '#9eff38',
   },
@@ -782,6 +783,13 @@ export const BUILDINGS: Record<string, BuildingDef> = {
       splash: 0,
       canHitAir: true,
     },
+    factionOverrides: {
+      rustborn: {
+        weapon: {
+          splash: 1.8,
+        },
+      },
+    },
     desc: 'Twin autocannon perimeter defense. Targets ground and air.',
   },
 
@@ -874,6 +882,12 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     droneLossMin: 0.22,
     droneLossMax: 0.35,
     droneRegenRate: 3.5,
+    factionOverrides: {
+      chitin: {
+        droneMax: 110,
+        droneRegenRate: 4.8,
+      },
+    },
     weapon: {
       damage: 11,
       salvoCount: 8,
@@ -1056,6 +1070,36 @@ export const BUILDINGS: Record<string, BuildingDef> = {
       splash: 1.0,
       canHitAir: true,
     },
+    factionOverrides: {
+      ironbloom: {
+        weapon: {
+          burnDps: 14,
+          burnDuration: 3.5,
+        },
+      },
+      glassbone: {
+        weapon: {
+          prismSplitCount: 2,
+        },
+      },
+      chitin: {
+        weapon: {
+          corrosiveStacks: 2,
+        },
+      },
+      aurelia: {
+        weapon: {
+          range: 14.5,
+        },
+      },
+      rustborn: {
+        weapon: {
+          range: 10.5,
+          splash: 2.6,
+          damage: 92,
+        },
+      },
+    },
     desc: 'High-energy Vitrix beam tower. Offline during low power.',
   },
   superweapon: {
@@ -1177,6 +1221,12 @@ export const UNITS: Record<string, UnitDef> = {
       bonusVsDroid: 1.35,
       canHitAir: false,
     },
+    factionOverrides: {
+      glassbone: {
+        movementClass: 'hover',
+        canCrossWater: true,
+      },
+    },
     desc: 'Agile pulse-carbine droid. Exposed servos corrode inside dense Vitrix fields.',
   },
   rocket: {
@@ -1207,6 +1257,14 @@ export const UNITS: Record<string, UnitDef> = {
       canHitAir: true,
       bonusVsVehicle: 1.4,
       bonusVsAir: 1.5,
+    },
+    factionOverrides: {
+      rustborn: {
+        weapon: {
+          empShieldMult: 1.6,
+          empDuration: 0.9,
+        },
+      },
     },
     desc: 'Dual shoulder-pod anti-armor & anti-air missile droid.',
   },
@@ -1261,6 +1319,13 @@ export const UNITS: Record<string, UnitDef> = {
       bonusVsDroid: 1.2,
       canHitAir: false,
     },
+    factionOverrides: {
+      chitin: {
+        weapon: {
+          corrosiveStacks: 2,
+        },
+      },
+    },
     desc: 'Rad-hardened chem-sprayer droid. 100% Vitrix immune; suppresses bio-mineral growth.',
   },
 
@@ -1288,6 +1353,12 @@ export const UNITS: Record<string, UnitDef> = {
     unloadTime: 3.4,
     selfRepair: 0.5,
     weapon: null,
+    factionOverrides: {
+      aurelia: {
+        movementClass: 'hover',
+        canCrossWater: true,
+      },
+    },
     desc: 'Autonomous Vitrix collector. Immune to corrosion; explodes if destroyed loaded.',
   },
   salvager: {
@@ -1369,6 +1440,18 @@ export const UNITS: Record<string, UnitDef> = {
       splash: 0,
       canHitAir: true,
     },
+    factionOverrides: {
+      ironbloom: {
+        hp: 320,
+      },
+      aurelia: {
+        movementClass: 'hover',
+        canCrossWater: true,
+      },
+      rustborn: {
+        cost: 380,
+      },
+    },
     desc: 'Fast flanker, Salvage Relay capturer, and anti-scout light interceptor.',
   },
   flamer: {
@@ -1400,6 +1483,25 @@ export const UNITS: Record<string, UnitDef> = {
       bonusVsBuilding: 1.4,
       canHitAir: false,
     },
+    factionOverrides: {
+      ironbloom: {
+        weapon: {
+          burnsVitrix: true,
+          bonusVsGarrison: 1.5,
+          burnDps: 10,
+          burnDuration: 3.5,
+        },
+      },
+      chitin: {
+        weapon: {
+          range: 8.5,
+          corrosiveStacks: 3,
+        },
+      },
+      rustborn: {
+        speed: 6.4,
+      },
+    },
     desc: 'Armored incendiary crawler. Melts droid squads and entrenched buildings.',
   },
   tank: {
@@ -1428,6 +1530,28 @@ export const UNITS: Record<string, UnitDef> = {
       speed: 28,
       splash: 1.2,
       canHitAir: false,
+    },
+    factionOverrides: {
+      glassbone: {
+        hp: 420,
+        speed: 5.8,
+        weapon: {
+          projectile: 'prism',
+          prismSplitCount: 2,
+          damage: 46,
+          range: 11.5,
+          cooldown: 1.75,
+          speed: 40,
+          splash: 0.8,
+        },
+      },
+      aurelia: {
+        movementClass: 'hover',
+        canCrossWater: true,
+        weapon: {
+          fireOnMove: true,
+        },
+      },
     },
     desc: 'Heavy armored battle tank. High-explosive shells can trigger Voltaic detonations.',
   },
@@ -1458,6 +1582,13 @@ export const UNITS: Record<string, UnitDef> = {
       splash: 3.0,
       bonusVsBuilding: 1.4,
       canHitAir: false,
+    },
+    factionOverrides: {
+      chitin: {
+        weapon: {
+          corrosiveStacks: 2,
+        },
+      },
     },
     desc: 'Bipedal long-range artillery walker. Crushes bases and detonates Voltaic fields.',
   },
@@ -1490,6 +1621,13 @@ export const UNITS: Record<string, UnitDef> = {
       speed: 38,
       splash: 0.5,
       canHitAir: true,
+    },
+    factionOverrides: {
+      chitin: {
+        weapon: {
+          corrosiveStacks: 1,
+        },
+      },
     },
     desc: 'VTOL hover-drone. Flies directly over cliffs & acid rivers to raid harvesters.',
   },
@@ -1527,6 +1665,15 @@ export const UNITS: Record<string, UnitDef> = {
       canHitAir: true,
       bonusVsVehicle: 1.2,
       bonusVsDroid: 1.25,
+    },
+    factionOverrides: {
+      chitin: {
+        droneMax: 160,
+        droneRegenRate: 5.4,
+        weapon: {
+          corrosiveStacks: 1,
+        },
+      },
     },
     desc: 'Mobile swarm carrier (120-drone reserve). Launches returning micro-drone sorties that redock after striking and regenerates lost drones.',
   },
@@ -1594,6 +1741,22 @@ export const UNITS: Record<string, UnitDef> = {
       bonusVsVehicle: 1.35,
       bonusVsBuilding: 1.25,
     },
+    factionOverrides: {
+      ironbloom: {
+        weapon: {
+          piercingLine: true,
+        },
+      },
+      glassbone: {
+        weapon: {
+          prismSplitCount: 2,
+        },
+      },
+      aurelia: {
+        movementClass: 'hover',
+        canCrossWater: true,
+      },
+    },
     desc: 'Low-hovering maglev railgun tank. Fires hypersonic tungsten-plasma bolts that shred heavy armor & trigger Voltaic blasts.',
   },
   ...WAVE2_UNITS,
@@ -1628,6 +1791,12 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 150,
     buildTime: 14,
     prereq: ['droidbay'],
+    factionOverrides: {
+      chitin: {
+        cost: 650,
+        desc: 'Hardens bio-cuticle for +15% damage resistance on Vitrix roots and crystal fields.',
+      },
+    },
     desc: 'Grants +75% Vitrix corrosion resistance to Enforcer & Arc-Rocket Droids.',
   },
   upg_harv_boost: {
@@ -1738,6 +1907,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 580,
     buildTime: 20,
     prereq: ['tech', 'upg_wall_t2'],
+    allowedFactions: ['ironbloom'],
     desc: 'Upgrades all Walls & Wall Turrets to Tier 3 Citadel armor: +145% total HP, -28% incoming damage, +10 HP/s self-repair & +25% Wall Turret firepower.',
   },
   upg_edict_overdrive: {
@@ -2198,4 +2368,141 @@ export function getDefDesc(
 ): string {
   if (!def) return '';
   return resolveFactionDefField(def, factionId, 'desc') || def.desc || '';
+}
+
+const _resolvedBuildingCache = new Map<string, Map<string, BuildingDef>>();
+const _resolvedUnitCache = new Map<string, Map<string, UnitDef>>();
+const _resolvedResearchCache = new Map<string, Map<string, ResearchDef>>();
+const _factionBuildingOrderCache = new Map<string, string[]>();
+const _factionUnitOrderCache = new Map<string, string[]>();
+const _factionResearchOrderCache = new Map<string, string[]>();
+
+function normalizeOptionalFactionKey(factionId: FactionId | string | null | undefined): FactionId | null {
+  if (!factionId) return null;
+  const key = String(factionId).toLowerCase();
+  if (key === 'ironbloom' || key === 'glassbone' || key === 'chitin' || key === 'aurelia' || key === 'rustborn') {
+    return key;
+  }
+  return null;
+}
+
+function mergeWeaponOverride(
+  baseWeapon: WeaponDef | null | undefined,
+  overrideWeapon: Partial<WeaponDef> | null | undefined
+): WeaponDef | null | undefined {
+  if (overrideWeapon === undefined) return baseWeapon;
+  if (overrideWeapon === null) return null;
+  if (baseWeapon) {
+    return Object.freeze({ ...baseWeapon, ...overrideWeapon });
+  }
+  return Object.freeze({ ...overrideWeapon } as WeaponDef);
+}
+
+/**
+ * Returns true if a building, unit, or research definition is available to `factionId`.
+ * Definitions without `allowedFactions` are shared by all factions.
+ */
+export function isAllowedForFaction(
+  def: { allowedFactions?: readonly FactionId[] } | null | undefined,
+  factionId: FactionId | string | null | undefined
+): boolean {
+  if (!def) return false;
+  const allowed = def.allowedFactions;
+  if (!allowed || allowed.length === 0) return true;
+  if (!factionId) return true;
+  const key = normalizeOptionalFactionKey(factionId);
+  if (!key) return false;
+  return allowed.includes(key);
+}
+
+function resolveCachedFactionDef<TBase extends { factionOverrides?: Partial<Record<FactionId, object>> }>(
+  table: Record<string, TBase>,
+  cache: Map<string, Map<string, TBase>>,
+  id: string,
+  factionId: FactionId | string | null | undefined,
+  merge: (base: TBase, over: NonNullable<NonNullable<TBase['factionOverrides']>[FactionId]>) => TBase
+): TBase | undefined {
+  const base = table[id];
+  if (!base) return undefined;
+  const facKey = normalizeOptionalFactionKey(factionId);
+  if (!facKey) return base;
+  let facMap = cache.get(facKey);
+  if (!facMap) {
+    facMap = new Map();
+    cache.set(facKey, facMap);
+  }
+  const cached = facMap.get(id);
+  if (cached) return cached;
+  const over = base.factionOverrides?.[facKey] as
+    | NonNullable<NonNullable<TBase['factionOverrides']>[FactionId]>
+    | undefined;
+  const resolved = over ? Object.freeze(merge(base, over)) : base;
+  facMap.set(id, resolved);
+  return resolved;
+}
+
+function getCachedFactionOrder(
+  baseOrder: string[],
+  table: Record<string, { allowedFactions?: readonly FactionId[] }>,
+  cache: Map<string, string[]>,
+  factionId?: FactionId | string | null
+): string[] {
+  const facKey = normalizeOptionalFactionKey(factionId);
+  if (!facKey) return baseOrder;
+  let cached = cache.get(facKey);
+  if (!cached) {
+    cached = baseOrder.filter((id) => isAllowedForFaction(table[id], facKey));
+    cache.set(facKey, cached);
+  }
+  return cached;
+}
+
+/**
+ * Resolves a faction-specific BuildingDef (merging `factionOverrides` and weapon overrides)
+ * using an immutable per-faction cache for zero per-tick allocations.
+ */
+export function resolveBuildingDef(type: string, factionId?: FactionId | string | null): BuildingDef | undefined {
+  return resolveCachedFactionDef(BUILDINGS, _resolvedBuildingCache, type, factionId, (base, over) => ({
+    ...base,
+    ...over,
+    weapon: mergeWeaponOverride(base.weapon, over.weapon),
+  }));
+}
+
+/**
+ * Resolves a faction-specific UnitDef (merging `factionOverrides` and weapon overrides)
+ * using an immutable per-faction cache for zero per-tick allocations.
+ */
+export function resolveUnitDef(type: string, factionId?: FactionId | string | null): UnitDef | undefined {
+  return resolveCachedFactionDef(UNITS, _resolvedUnitCache, type, factionId, (base, over) => ({
+    ...base,
+    ...over,
+    weapon: mergeWeaponOverride(base.weapon, over.weapon) ?? null,
+  }));
+}
+
+/**
+ * Resolves a faction-specific ResearchDef (merging `factionOverrides`)
+ * using an immutable per-faction cache for zero per-tick allocations.
+ */
+export function resolveResearchDef(id: string, factionId?: FactionId | string | null): ResearchDef | undefined {
+  return resolveCachedFactionDef(RESEARCH, _resolvedResearchCache, id, factionId, (base, over) => ({
+    ...base,
+    ...over,
+  }));
+}
+
+/** Returns the ordered list of buildable building IDs available to `factionId`. */
+export function getFactionBuildingOrder(factionId?: FactionId | string | null): string[] {
+  return getCachedFactionOrder(BUILDING_ORDER, BUILDINGS, _factionBuildingOrderCache, factionId);
+}
+
+/** Returns the ordered list of unit IDs available to `factionId`. */
+export function getFactionUnitOrder(factionId?: FactionId | string | null): string[] {
+  return getCachedFactionOrder(UNIT_ORDER, UNITS, _factionUnitOrderCache, factionId);
+}
+
+/** Returns the ordered list of research IDs available to `factionId`. */
+export function getFactionResearchOrder(factionId?: FactionId | string | null): string[] {
+  return getCachedFactionOrder(RESEARCH_ORDER, RESEARCH, _factionResearchOrderCache, factionId);
 }
