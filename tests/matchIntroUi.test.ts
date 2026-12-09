@@ -42,10 +42,17 @@ test('Phase 6 (#106): all 27 map intro stingers exist on disk (>50 KB), match ea
   const presetMapIds = Object.keys(SOUNDTRACK_CATALOG.maps) as Array<keyof typeof SOUNDTRACK_CATALOG.maps>;
   assert.equal(presetMapIds.length, 27, 'Expected 27 preset maps in SOUNDTRACK_CATALOG.maps');
 
+  const seenStingerUrls = new Set<string>();
   for (const mapId of presetMapIds) {
     const spec = MAP_INTRO_STINGERS[mapId];
     assert.ok(spec, `Missing MAP_INTRO_STINGERS entry for preset map "${mapId}"`);
     assert.equal(spec.mapId, mapId);
+    assert.equal(
+      seenStingerUrls.has(spec.url),
+      false,
+      `${mapId}: intro stinger must use its own unique MP3 (${spec.url})`
+    );
+    seenStingerUrls.add(spec.url);
     const ambId = SOUNDTRACK_CATALOG.maps[mapId].ambient;
     assert.equal(spec.ambientTrack, ambId, `${mapId}: intro stinger ambientTrack mismatch`);
     const ambBpm = SOUNDTRACK_CATALOG.tracks[ambId as keyof typeof SOUNDTRACK_CATALOG.tracks]?.bpm;
