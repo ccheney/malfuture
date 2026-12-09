@@ -1169,9 +1169,9 @@ test('accessibility keybinds: defaults, persistence, reserved keys, and collisio
 
   // Dynamic manual hotkeys reflect remaps while 1-arg default remains intact
   const defaultList = getManualHotkeys('chitin');
-  assert.equal(defaultList.length, 17);
+  assert.equal(defaultList.length, 18);
   const remappedList = getManualHotkeys('ironbloom', swapped);
-  assert.equal(remappedList.length, 17);
+  assert.equal(remappedList.length, 18);
   const ordersRow = remappedList.find((e) => e.desc.startsWith('Attack-Move / Stop'));
   assert.ok(ordersRow);
   assert.equal(ordersRow.keys[0], 'Z');
@@ -2788,7 +2788,7 @@ test('power buttons keep their visible state as the name; remapped keys reach ti
       stop: 'KeyJ',
       springSleeper: 'KeyZ',
       attackMove: 'KeyF',
-      toggleDebug: 'KeyG',
+      selectAllArmy: 'KeyG',
     });
   });
   const emp = els['#btn-power-emp'];
@@ -2819,7 +2819,7 @@ test('power buttons keep their visible state as the name; remapped keys reach ti
     dialogs.setKeybinds({
       ...DEFAULT_KEYBINDS,
       pauseAlt: 'KeyF',
-      toggleDebug: 'Space',
+      selectAllArmy: 'Space',
       techTree: 'KeyY',
       advanceWonder: 'KeyT',
     })

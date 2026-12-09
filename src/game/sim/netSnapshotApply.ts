@@ -417,6 +417,15 @@ export const netSnapshotApplyMethods = {
         const engagedTargetId = row.length > 29 ? (row[29] as number | null) : undefined;
         const pathBlockedCode = row.length > 30 && typeof row[30] === 'number' ? row[30] : undefined;
         const lastArrivedTick = row.length > 31 && typeof row[31] === 'number' ? row[31] : undefined;
+        const rawHarvestAnchor = row.length > 32 ? row[32] : undefined;
+        const harvestAnchor =
+          Array.isArray(rawHarvestAnchor) &&
+          typeof rawHarvestAnchor[0] === 'number' &&
+          typeof rawHarvestAnchor[1] === 'number'
+            ? { tx: rawHarvestAnchor[0], tz: rawHarvestAnchor[1] }
+            : rawHarvestAnchor === null
+              ? null
+              : undefined;
 
         seenUnitIds.add(id);
         let u = existingById.get(id);
@@ -475,6 +484,9 @@ export const netSnapshotApplyMethods = {
           }
           if (lastArrivedTick !== undefined && lastArrivedTick >= 0) {
             u._lastArrivedTick = lastArrivedTick;
+          }
+          if (harvestAnchor !== undefined) {
+            u.harvestAnchor = harvestAnchor;
           }
           u._netX = x;
           u._netY = y;

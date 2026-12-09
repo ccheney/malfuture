@@ -18,6 +18,7 @@ import {
   SMELTER_ALLOY_PER_SEC,
   SMELTER_VTX_PER_ALLOY,
   SMELTER_VTX_RESERVE_FRAC,
+  SILO_TIER2_UPGRADE,
   YARD_TIERS,
   MAP_CATALOG,
   SALVAGE_INFLUENCE_RADIUS,
@@ -37,7 +38,7 @@ import {
   type CrystalSimLike,
 } from '../src/game/crystalSim.js';
 import { DOCTRINES } from '../src/game/strategySystem.js';
-import { getInspectableMapObjects, describeMapObject } from '../src/game/mapObjects.js';
+import { getInspectableMapObjects, pickMapObjectAtScreen, describeMapObject } from '../src/game/mapObjects.js';
 import { getEntityInspectorData } from '../src/game/entityStats.js';
 import { Simulation, HARV_STATE, SALVAGER_STATE } from '../src/game/simulation.js';
 import { assertAllFinite, placeNearSpawn } from './helpers.js';
@@ -59,8 +60,8 @@ function createRustbasinBaseSim(credits = 8000, alloy?: number) {
   return { sim, sw: sim.map.spawns[0] };
 }
 
-// 2. Crystal Spread & 2.2x Moisture Boost
-test('Crystal root spread, sprouting, and 2.2x moisture acceleration', () => {
+// 2. Crystal Spread, 2.2x Moisture Boost (Voltaic) & Zero Viridian Regrowth
+test('Crystal root spread, sprouting, 2.2x moisture acceleration (Voltaic), and zero Viridian regrowth', () => {
   const map = generateMap('caldera');
   map.moisture.fill(0.0);
   map.biomes.fill(BIOME.DIRT);
@@ -68,15 +69,18 @@ test('Crystal root spread, sprouting, and 2.2x moisture acceleration', () => {
   map.initialCrystals.length = 0;
   map.seepNodes.length = 0;
 
-  map.initialCrystals.push({ tx: 20, tz: 20, amount: 80, variant: CRYSTAL_VIRIDIAN });
-  map.initialCrystals.push({ tx: 55, tz: 55, amount: 80, variant: CRYSTAL_VIRIDIAN });
+  map.initialCrystals.push({ tx: 20, tz: 20, amount: 80, variant: CRYSTAL_VOLTAIC });
+  map.initialCrystals.push({ tx: 55, tz: 55, amount: 80, variant: CRYSTAL_VOLTAIC });
+  map.initialCrystals.push({ tx: 35, tz: 35, amount: 50, variant: CRYSTAL_VIRIDIAN });
 
   for (let dz = -2; dz <= 2; dz++) {
     for (let dx = -2; dx <= 2; dx++) {
       if (dx === 0 && dz === 0) continue;
       map.moisture[(55 + dz) * MAP_SIZE + (55 + dx)] = 0.85;
+      map.moisture[(35 + dz) * MAP_SIZE + (35 + dx)] = 0.85;
     }
   }
+  map.moisture[35 * MAP_SIZE + 35] = 0.85;
 
   const cs = createCrystalSim(map as unknown as CrystalMapLike);
   const simMock = {
@@ -97,23 +101,28 @@ test('Crystal root spread, sprouting, and 2.2x moisture acceleration', () => {
   const ratio = moistRoot / (dryRoot || 1e-6);
   assert.ok(ratio > 2.05 && ratio < 2.35, `Expected ~2.2x moisture ratio, got ${ratio.toFixed(2)}`);
 
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 90; i++) {
     updateCrystalSim(simMock, SIM_DT);
   }
-  assert.ok(cs.amount[55 * MAP_SIZE + 56] > 0, 'Moist neighbor should have sprouted');
-  assert.equal(cs.amount[20 * MAP_SIZE + 21], 0, 'Dry neighbor should not have sprouted yet at 3.0s');
+  assert.ok(cs.amount[55 * MAP_SIZE + 56] > 0, 'Moist Voltaic neighbor should have sprouted');
+  assert.equal(cs.amount[20 * MAP_SIZE + 21], 0, 'Dry Voltaic neighbor should not have sprouted yet at 5.5s');
 
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 140; i++) {
     updateCrystalSim(simMock, SIM_DT);
   }
-  assert.ok(cs.amount[20 * MAP_SIZE + 21] > 0, 'Dry neighbor should sprout after roots > 0.45');
+  assert.ok(cs.amount[20 * MAP_SIZE + 21] > 0, 'Dry Voltaic neighbor should sprout after roots > 0.45');
+
+  // Viridian (green) must have strictly 0 regrowth: no maturation, no root spread, no sprouting even on wet ground
+  assert.equal(cs.amount[35 * MAP_SIZE + 35], 50, 'Viridian tile must never passively regrow/maturate');
+  assert.equal(cs.amount[35 * MAP_SIZE + 36], 0, 'Viridian tile must never sprout neighboring tiles');
+  assert.equal(cs.roots[35 * MAP_SIZE + 36], 0, 'Viridian tile must never spread roots to neighbors');
 
   assert.ok(cs.version > 1, 'CrystalSim.version must increment on rebuildRenderData');
   assert.equal(cs.rootTexData.length, MAP_SIZE * MAP_SIZE * 4);
   assert.equal(cs.instanceData.length, cs.instanceCount * CRYSTAL_INSTANCE_STRIDE);
   assertAllFinite(cs.instanceData, 'crystal.instanceData');
 
-  const virOff = (55 * MAP_SIZE + 56) * 4;
+  const virOff = (35 * MAP_SIZE + 35) * 4;
   assert.ok(cs.rootTexData[virOff] > 0, 'Viridian root must pack into R channel');
   assert.equal(cs.rootTexData[virOff + 1], 0, 'Viridian tile must have G === 0');
   assert.equal(cs.rootTexData[virOff + 2], Math.round(0.85 * 255), 'Moisture must pack into B channel');
@@ -730,7 +739,7 @@ test('Vitrix crystal buildability: builds cleanly over Viridian & Voltaic tiles,
   );
 
   // Place a Seep regrowth seed inside the building footprint & confirm 19s passes with zero regrowth under building
-  sim.map.seepNodes.push({ tx, tz, variant: CRYSTAL_VIRIDIAN });
+  sim.map.seepNodes.push({ tx, tz, variant: CRYSTAL_VOLTAIC });
   for (let i = 0; i < 380; i++) sim.step(SIM_DT);
   assert.equal(sim.crystalSim.amount[idx0], 0, 'Vitrix seep regrowth must never regrow underneath an intact building');
 });
@@ -1520,8 +1529,8 @@ test('Finite AoE4 Crystal Veins & Seep Node depletion: reserve exhausts with zer
     `Compact starter crystal cluster expected (10-14 tiles, got ${starterTiles})`
   );
   assert.ok(
-    starterVtx >= 4500 && starterVtx <= 11500,
-    `Finite starter crystal vein expected (~6k-8.5k VTX, got ${starterVtx})`
+    starterVtx >= 40000 && starterVtx <= 55000,
+    `Finite starter crystal vein expected (~40k-50k VTX, got ${starterVtx})`
   );
   assert.ok(midVoltaic > 0 && midStarfire > 0, 'Mid-map contested fields must include Voltaic and Starfire crystals');
 
@@ -2134,4 +2143,296 @@ test('Enemy sleeper detonation in unexplored fog between non-viewer teams does n
     0,
     'Hidden enemy-vs-enemy sleeper detonation must not push an ambush alert ping to localTeam 0'
   );
+});
+
+test('Harvesters remember their manually assigned crystal field across dropoffs, saves, and net snapshots, and fall back once depleted', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 42, enableAI: false, weatherEnabled: false });
+  const cs = crystals(sim);
+  const ref0 = must(sim.buildings.find((b) => b.team === 0 && b.type === 'refinery'));
+  const harv = must(sim.units.find((u) => u.team === 0 && u.type === 'harvester'));
+
+  // Find a distant walkable non-concrete tile >= 24 tiles from the refinery to seed a Starfire field
+  const refTx = ref0.tx;
+  const refTz = ref0.tz;
+  let starA: { tx: number; tz: number } | null = null;
+  let starB: { tx: number; tz: number } | null = null;
+  for (let tz = 10; tz < MAP_SIZE - 10 && !starA; tz++) {
+    for (let tx = 10; tx < MAP_SIZE - 10 && !starA; tx++) {
+      const d = Math.hypot(tx - refTx, tz - refTz);
+      if (d < 26 || d > 44) continue;
+      if (!cs.canTileGrowCrystal(tx, tz, sim.pathfinder.buildingGrid, sim.crystalObstructGrid, true)) continue;
+      if (!cs.canTileGrowCrystal(tx + 1, tz, sim.pathfinder.buildingGrid, sim.crystalObstructGrid, true)) continue;
+      const w = sim.map.tileToWorld(tx, tz);
+      const path = sim.pathfinder.findPathWorld(ref0.x, ref0.z, w.x, w.z, {
+        teamAlliance: sim._getAlliance(0),
+        teamId: 0,
+        allowPartial: false,
+      });
+      if (path.length > 0) {
+        starA = { tx, tz };
+        starB = { tx: tx + 1, tz };
+      }
+    }
+  }
+  assert.ok(starA && starB, 'Expected reachable distant tiles for Starfire field');
+
+  const idxA = starA.tz * MAP_SIZE + starA.tx;
+  const idxB = starB.tz * MAP_SIZE + starB.tx;
+  cs.fieldMask[idxA] = 1;
+  cs.fieldMask[idxB] = 1;
+  cs.amount[idxA] = 80;
+  cs.variant[idxA] = CRYSTAL_STARFIRE;
+  cs.growthScale[idxA] = 1;
+  cs.amount[idxB] = 75;
+  cs.variant[idxB] = CRYSTAL_STARFIRE;
+  cs.growthScale[idxB] = 1;
+  cs.rebuildRenderData();
+
+  // Without a manual assignment, harvester standing right at refinery prefers its nearby starter Viridian field
+  harv.x = ref0.x;
+  harv.z = ref0.z + ref0.h * TILE_SIZE * 0.5 + 1.0;
+  harv.harvestAnchor = null;
+  const autoPick = must(sim._findBestCrystalForHarvester(harv));
+  assert.ok(
+    Math.hypot(autoPick.tx - starA.tx, autoPick.tz - starA.tz) > 10,
+    'Unassigned harvester at refinery should naturally pick closer base crystal field'
+  );
+
+  // Assign harvester to the distant Starfire field
+  sim.issueHarvest([harv.id], starA.tx, starA.tz);
+  assert.deepEqual(harv.harvestAnchor, starA, 'issueHarvest must record harvestAnchor');
+
+  // Force early return to refinery: harvestAnchor must persist
+  sim.issueReturnCargo([harv.id], ref0.id);
+  assert.deepEqual(harv.harvestAnchor, starA, 'issueReturnCargo must preserve harvestAnchor');
+
+  // Complete unloading right at refinery and verify next seek goes back to assigned Starfire field
+  harv.x = ref0.x;
+  harv.z = ref0.z + ref0.h * TILE_SIZE * 0.5 + 1.0;
+  harv.cargo = harv.cargoCapacity;
+  harv.cargoValue = harv.cargoCapacity * STARFIRE_VALUE;
+  harv.state = HARV_STATE.UNLOADING;
+  harv.unloadTimer = harv.unloadTime;
+  sim._updateHarvester(harv, SIM_DT);
+  assert.equal(harv.state, HARV_STATE.SEEK_CRYSTAL);
+  const assignedPick = must(sim._findBestCrystalForHarvester(harv));
+  assert.deepEqual(assignedPick, starA, 'After unloading at refinery, harvester must return to assigned crystal field');
+
+  // Save/restore parity
+  const saved = sim.serializeState();
+  const simRestored = new Simulation({ mapId: 'rustbasin', seed: 42, enableAI: false, weatherEnabled: false });
+  assert.equal(simRestored.restoreState(saved), true);
+  const restoredHarv = must(simRestored.units.find((u) => u.id === harv.id));
+  assert.deepEqual(restoredHarv.harvestAnchor, starA, 'serializeState/restoreState must round-trip harvestAnchor');
+
+  // Multiplayer snapshot parity
+  const guest = new Simulation({ mapId: 'rustbasin', seed: 42, enableAI: false, weatherEnabled: false });
+  assert.equal(guest.applyNetSnapshot(JSON.parse(JSON.stringify(sim.packNetSnapshot(0)))), true);
+  const guestHarv = must(guest.units.find((u) => u.id === harv.id));
+  assert.deepEqual(guestHarv.harvestAnchor, starA, 'packNetSnapshot/applyNetSnapshot must round-trip harvestAnchor');
+
+  // When the exact clicked tile depletes, harvester shifts to neighboring tile in the same assigned field
+  cs.amount[idxA] = 0;
+  cs.variant[idxA] = 0;
+  cs.rebuildRenderData();
+  const neighborPick = must(sim._findBestCrystalForHarvester(harv));
+  assert.deepEqual(neighborPick, starB, 'Depleted anchor tile must shift to neighboring tile in assigned field');
+
+  // Once the entire assigned field depletes, harvestAnchor clears and harvester falls back to remaining fields
+  cs.amount[idxB] = 0;
+  cs.variant[idxB] = 0;
+  cs.rebuildRenderData();
+  const fallbackPick = must(sim._findBestCrystalForHarvester(harv));
+  assert.equal(harv.harvestAnchor, null, 'Fully depleted assigned field must release harvestAnchor');
+  assert.ok(
+    Math.hypot(fallbackPick.tx - starA.tx, fallbackPick.tz - starA.tz) > 10,
+    'After assigned field depletes, harvester should fall back to nearby remaining crystals'
+  );
+
+  // issueStop and issueMove clear harvestAnchor
+  cs.amount[idxA] = 50;
+  cs.variant[idxA] = CRYSTAL_STARFIRE;
+  cs.rebuildRenderData();
+  sim.issueHarvest([harv.id], starA.tx, starA.tz);
+  assert.deepEqual(harv.harvestAnchor, starA);
+  sim.issueStop([harv.id]);
+  assert.equal(harv.harvestAnchor, null, 'issueStop must clear harvestAnchor');
+
+  sim.issueHarvest([harv.id], starA.tx, starA.tz);
+  assert.deepEqual(harv.harvestAnchor, starA);
+  sim.issueMove([harv.id], ref0.x, ref0.z);
+  assert.equal(harv.harvestAnchor, null, 'Manual issueMove must clear harvestAnchor');
+});
+
+test('Vitrix crystals support hover/click picking and inspection with remaining amount, VTX value, and strict FoW gating', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 42, enableAI: false, weatherEnabled: false });
+  const cs = crystals(sim);
+  const fog0 = fogOf(sim);
+  const simLike = asSimLike(sim);
+
+  // Pick an active starter Viridian crystal tile
+  let virIdx = -1;
+  for (let i = 0; i < cs.amount.length; i++) {
+    if (cs.amount[i] > 0 && cs.variant[i] === CRYSTAL_VIRIDIAN) {
+      virIdx = i;
+      break;
+    }
+  }
+  assert.ok(virIdx >= 0, 'Expected at least one starter Viridian crystal');
+  const virTx = virIdx % MAP_SIZE;
+  const virTz = (virIdx - virTx) / MAP_SIZE;
+  const virPos = cs.getTileCrystalWorldPos(virTx, virTz);
+
+  // Visible Viridian crystal: pickable and shows exact remaining units & VTX
+  fog0.grid[virIdx] = 2;
+  const picked = pickMapObjectAtScreen(simLike, 0, 0, 0, null, 0, 0, { wx: virPos.x, wz: virPos.z });
+  assert.ok(picked, 'Hovering over visible Viridian crystal must pick it');
+  assert.equal(picked.kind, 'vitrix_crystal');
+  assert.equal(picked.id, virIdx);
+
+  const virAmt = cs.amount[virIdx];
+  assert.ok(virAmt > 255, `Expected high-capacity starter Viridian tile > 255 units (got ${virAmt})`);
+  const virDesc = must(describeMapObject(simLike, picked, 0));
+  assert.equal(virDesc.title, 'VIRIDIAN VITRIX');
+  assert.ok(
+    virDesc.hoverLabel?.includes(`${virAmt}/${CRYSTAL_CONFIG.viridianMaxAmount}`),
+    `Expected hoverLabel to show remaining units (got "${virDesc.hoverLabel}")`
+  );
+  assert.ok(
+    virDesc.hoverLabel?.includes(`${(virAmt * CRYSTAL_CONFIG.viridianValue).toLocaleString()} VTX`),
+    `Expected hoverLabel to show VTX value (got "${virDesc.hoverLabel}")`
+  );
+  assert.equal(virDesc.barRatio, virAmt / CRYSTAL_CONFIG.viridianMaxAmount);
+
+  // Harvesting reduces reported remaining units & VTX live
+  cs.harvestTile(virTx, virTz, 20);
+  const afterHarvestDesc = must(describeMapObject(simLike, picked, 0));
+  assert.ok(afterHarvestDesc.hoverLabel?.includes(`${virAmt - 20}/${CRYSTAL_CONFIG.viridianMaxAmount}`));
+
+  // High-capacity (>255) Viridian tiles round-trip cleanly through save/restore and net snapshots
+  const savedVir = sim.serializeState();
+  const restoredVir = new Simulation({ mapId: 'rustbasin', seed: 42, enableAI: false, weatherEnabled: false });
+  assert.equal(restoredVir.restoreState(savedVir), true);
+  assert.equal(restoredVir.crystalSim.amount[virIdx], virAmt - 20);
+  const guestVir = new Simulation({ mapId: 'rustbasin', seed: 42, enableAI: false, weatherEnabled: false });
+  assert.equal(guestVir.applyNetSnapshot(JSON.parse(JSON.stringify(sim.packNetSnapshot(0)))), true);
+  assert.equal(guestVir.crystalSim.amount[virIdx], virAmt - 20);
+
+  // Seed Voltaic & Starfire tiles to verify tier values & FoW gating
+  const testTx = Math.min(MAP_SIZE - 5, virTx + 4);
+  const testTz = Math.min(MAP_SIZE - 5, virTz + 4);
+  const testIdx = testTz * MAP_SIZE + testTx;
+  cs.amount[testIdx] = 60;
+  cs.variant[testIdx] = CRYSTAL_STARFIRE;
+  cs.rebuildRenderData();
+  const starPos = cs.getTileCrystalWorldPos(testTx, testTz);
+
+  // Unexplored (0): must NEVER pick or describe for player team 0
+  fog0.grid[testIdx] = 0;
+  assert.equal(
+    pickMapObjectAtScreen(simLike, 0, 0, 0, null, 0, 0, { wx: starPos.x, wz: starPos.z })?.id === testIdx,
+    false,
+    'Unexplored crystal must not be pickable'
+  );
+  assert.equal(
+    describeMapObject(simLike, { kind: 'vitrix_crystal', id: testIdx }, 0),
+    null,
+    'Unexplored crystal must not be describable'
+  );
+
+  // Explored under Fog (1): pickable as known deposit, but must NOT leak live remaining amount
+  fog0.grid[testIdx] = 1;
+  const fogDesc = must(describeMapObject(simLike, { kind: 'vitrix_crystal', id: testIdx }, 0));
+  assert.equal(fogDesc.title, 'STARFIRE VITRIX');
+  assert.equal(fogDesc.barRatio, null, 'Explored fog crystal must not leak live barRatio');
+  assert.equal(fogDesc.barText, 'OUT OF SIGHT');
+  assert.equal(fogDesc.hoverLabel?.includes('60/100'), false, 'Explored fog crystal must not leak live amount');
+
+  // Observer (-1) or live visible (2): sees exact Starfire & Voltaic amounts and values
+  const obsStarDesc = must(describeMapObject(simLike, { kind: 'vitrix_crystal', id: testIdx }, -1));
+  assert.ok(obsStarDesc.hoverLabel?.includes('60/100'));
+  assert.ok(obsStarDesc.hoverLabel?.includes(`${(60 * STARFIRE_VALUE).toLocaleString()} VTX`));
+
+  cs.variant[testIdx] = CRYSTAL_VOLTAIC;
+  cs.amount[testIdx] = 50;
+  fog0.grid[testIdx] = 2;
+  const volDesc = must(describeMapObject(simLike, { kind: 'vitrix_crystal', id: testIdx }, 0));
+  assert.equal(volDesc.title, 'VOLTAIC VITRIX');
+  assert.ok(volDesc.hoverLabel?.includes('50/100'));
+  assert.ok(volDesc.hoverLabel?.includes(`${(50 * CRYSTAL_CONFIG.voltaicValue).toLocaleString()} VTX`));
+
+  // Fully depleted crystal returns null
+  cs.amount[testIdx] = 0;
+  cs.variant[testIdx] = 0;
+  assert.equal(describeMapObject(simLike, { kind: 'vitrix_crystal', id: testIdx }, 0), null);
+});
+
+test('Vat Silo & Ingot Bunker add +5k base storage and upgrade to Tier 2 (+10k) with cancel, net, and save parity', () => {
+  const { sim } = createRustbasinBaseSim(20000, 5000);
+  const baseVtxCap = sim.teams[0].storageCap;
+  const baseAlloyCap = sim.teams[0].alloyStorageCap;
+
+  placeNearSpawn(sim, 0, 'power', { free: true, instant: true }, -4, -3);
+  const silo = must(placeNearSpawn(sim, 0, 'silo', { free: true, instant: true }, -4, 3));
+  const bunker = must(placeNearSpawn(sim, 0, 'alloysilo', { free: true, instant: true }, 4, 3));
+  assert.equal(BUILDINGS.silo.storage, 5000);
+  assert.equal(BUILDINGS.alloysilo.alloyStorage, 5000);
+  assert.equal(sim.teams[0].storageCap, baseVtxCap + 5000, 'Tier 1 Vat Silo must grant +5,000 VTX cap');
+  assert.equal(sim.teams[0].alloyStorageCap, baseAlloyCap + 5000, 'Tier 1 Ingot Bunker must grant +5,000 Alloy cap');
+
+  // Start & cancel upgrade refunds exact resources
+  const crBefore = sim.teams[0].credits;
+  const alBefore = sim.teams[0].alloy;
+  assert.equal(sim.executeNetCommand(0, 'upgradeSilo', { buildingId: silo.id }), true);
+  assert.equal(silo.upgradingTier, 2);
+  assert.equal(sim.teams[0].credits, crBefore - SILO_TIER2_UPGRADE.silo.cost);
+  assert.equal(sim.teams[0].alloy, alBefore - SILO_TIER2_UPGRADE.silo.alloyCost);
+  assert.equal(sim.executeNetCommand(0, 'cancelSiloUpgrade', { buildingId: silo.id }), true);
+  assert.equal(silo.upgradingTier, 0);
+  assert.equal(sim.teams[0].credits, crBefore);
+  assert.equal(sim.teams[0].alloy, alBefore);
+
+  // Upgrade both silos to Tier 2 and verify mid-upgrade save/net parity + final +10k cap & HP boost
+  const siloBaseMaxHp = silo.maxHp;
+  const bunkerBaseMaxHp = bunker.maxHp;
+  assert.equal(sim.upgradeSilo(0, silo.id), true);
+  assert.equal(sim.executeNetCommand(0, 'upgradeSilo', { buildingId: bunker.id }), true);
+  for (let i = 0; i < 40; i++) sim.step(SIM_DT);
+  assert.ok(silo.upgradeProgress > 0 && silo.upgradeProgress < 1);
+
+  const savedMid = sim.serializeState();
+  const restoredMid = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
+  assert.equal(restoredMid.restoreState(savedMid), true);
+  const restoredSiloMid = must(restoredMid.buildings.find((b) => b.id === silo.id));
+  assert.equal(restoredSiloMid.upgradingTier, 2);
+  assert.ok(restoredSiloMid.upgradeProgress > 0);
+
+  for (let i = 0; i < 300; i++) sim.step(SIM_DT);
+  assert.equal(silo.yardTier, 2);
+  assert.equal(bunker.yardTier, 2);
+  assert.equal(silo.upgradingTier, 0);
+  assert.equal(bunker.upgradingTier, 0);
+  assert.ok(silo.maxHp > siloBaseMaxHp, 'Tier 2 Vat Silo must gain HP bonus');
+  assert.ok(bunker.maxHp > bunkerBaseMaxHp, 'Tier 2 Ingot Bunker must gain HP bonus');
+  assert.equal(sim.teams[0].storageCap, baseVtxCap + 10000, 'Tier 2 Vat Silo must grant +10,000 VTX cap');
+  assert.equal(sim.teams[0].alloyStorageCap, baseAlloyCap + 10000, 'Tier 2 Ingot Bunker must grant +10,000 Alloy cap');
+  assert.equal(sim.upgradeSilo(0, silo.id), false, 'Cannot upgrade past Tier 2');
+
+  // Entity inspector stats report Tier 2 +10000 cap
+  const siloStats = must(getEntityInspectorData(asSimLike(sim), silo));
+  assert.ok(siloStats.stats.some((st) => st.id === 'storage' && st.value === '+$10000' && st.state === 'buff'));
+  const bunkerStats = must(getEntityInspectorData(asSimLike(sim), bunker));
+  assert.ok(bunkerStats.stats.some((st) => st.id === 'alloycap' && st.value === '+10000' && st.state === 'buff'));
+
+  // Save/restore & net snapshot preserve Tier 2 state and +10k cap
+  const savedT2 = sim.serializeState();
+  const restoredT2 = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
+  assert.equal(restoredT2.restoreState(savedT2), true);
+  assert.equal(restoredT2.teams[0].storageCap, baseVtxCap + 10000);
+  assert.equal(restoredT2.teams[0].alloyStorageCap, baseAlloyCap + 10000);
+
+  const guestT2 = new Simulation({ mapId: 'rustbasin', enableAI: false, weatherEnabled: false });
+  assert.equal(guestT2.applyNetSnapshot(JSON.parse(JSON.stringify(sim.packNetSnapshot(0)))), true);
+  assert.equal(must(guestT2.buildings.find((b) => b.id === silo.id)).yardTier, 2);
+  assert.equal(must(guestT2.buildings.find((b) => b.id === bunker.id)).yardTier, 2);
 });

@@ -700,7 +700,7 @@ test('Issue #216 (7): Multi-instance determinism, zero Math.random(), symmetric 
     walkGrid: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(1),
     biomes: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(BIOME.DIRT),
     moisture: new Float32Array(MAP_SIZE * MAP_SIZE),
-    initialCrystals: [{ tx: 40, tz: 40, amount: 80, variant: CRYSTAL_VIRIDIAN }],
+    initialCrystals: [{ tx: 40, tz: 40, amount: 80, variant: CRYSTAL_VOLTAIC }],
     seepNodes: [],
     getHeightAtWorld: () => 0,
     tileToWorld: (tx: number, tz: number) => ({ x: (tx + 0.5) * TILE_SIZE, z: (tz + 0.5) * TILE_SIZE }),

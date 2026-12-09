@@ -1708,6 +1708,7 @@ export class DisasterSystem {
         if (!nearSeep) continue;
 
         if (amt > 0 && cs.variant[idx] !== CRYSTAL_NONE) {
+          if (cs.variant[idx] === CRYSTAL_VIRIDIAN) continue;
           const nextAmt = Math.min(maxAmt, amt + 8);
           if (nextAmt !== amt) {
             cs.amount[idx] = nextAmt;
@@ -1740,8 +1741,8 @@ export class DisasterSystem {
             }
           }
         } else if (cs.roots[idx] > 0.2 && cs.canTileGrowCrystal(tx, tz, buildingGrid, obstructGrid, true)) {
-          if (this._rand() < 0.15) {
-            const v = cs.rootVariant[idx] || CRYSTAL_VIRIDIAN;
+          const v = cs.rootVariant[idx];
+          if (v && v !== CRYSTAL_VIRIDIAN && this._rand() < 0.15) {
             cs.amount[idx] = 16;
             cs.variant[idx] = v;
             cs.rootVariant[idx] = v;

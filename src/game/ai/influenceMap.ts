@@ -13,6 +13,7 @@
 
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS } from '../config.js';
+import { getCrystalMaxAmount } from '../crystalSim.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
 import { forEachMapTile } from './aiHelpers.js';
@@ -754,7 +755,7 @@ export class AIInfluenceMap {
 
         const gx = clamp(Math.floor(wx * invCellSz), 0, GRID_SIZE - 1);
         const gz = clamp(Math.floor(wz * invCellSz), 0, GRID_SIZE - 1);
-        const val = (a / 100) * getCrystalValue(v);
+        const val = (a / getCrystalMaxAmount(v)) * getCrystalValue(v);
         this._crystalGrid[gz * GRID_SIZE + gx] += val * 0.45;
       };
 

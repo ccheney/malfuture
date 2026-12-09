@@ -203,6 +203,25 @@ export const SMELTER_ALLOY_PER_SEC = 1.0;
 /** VTX consumed per Alloy smelted. */
 export const SMELTER_VTX_PER_ALLOY = 4;
 
+export const SILO_TIER2_UPGRADE = {
+  silo: {
+    tier: 2,
+    storage: 10000,
+    cost: 450,
+    alloyCost: 120,
+    time: 10,
+    hpBonus: 0.3,
+  },
+  alloysilo: {
+    tier: 2,
+    alloyStorage: 10000,
+    cost: 500,
+    alloyCost: 120,
+    time: 10,
+    hpBonus: 0.3,
+  },
+} as const;
+
 export const YARD_TIERS: Record<number, YardTierSpec> = {
   1: {
     tier: 1,
@@ -583,11 +602,11 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     power: -10,
     sight: 6,
     influenceRadius: 10,
-    storage: 1500,
+    storage: 5000,
     prereq: ['refinery'],
     buildable: true,
     volatileOnDeath: true,
-    desc: 'Adds +1500 VTX credit capacity. Volatile bio-mineral blast on destruction.',
+    desc: 'Adds +5000 VTX credit capacity (upgradable to +10000 at Tier 2). Volatile bio-mineral blast on destruction.',
   },
   extractor: {
     id: 'extractor',
@@ -629,10 +648,10 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     sight: 6,
     influenceRadius: 10,
     storage: 0,
-    alloyStorage: 1500,
+    alloyStorage: 5000,
     prereq: ['refinery'],
     buildable: true,
-    desc: 'Reinforced salvage ingot vault. Adds +1500 Alloy storage capacity.',
+    desc: 'Reinforced salvage ingot vault. Adds +5000 Alloy storage capacity (upgradable to +10000 at Tier 2).',
   },
   droidbay: {
     id: 'droidbay',
@@ -1843,6 +1862,7 @@ export const VETERANCY: VeterancyRankSpec[] = [
 
 export const CRYSTAL_CONFIG = {
   maxAmount: 100,
+  viridianMaxAmount: 700,
   viridianValue: 7,
   voltaicValue: 13,
   spreadInterval: 2.8,

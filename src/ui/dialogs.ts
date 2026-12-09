@@ -853,9 +853,14 @@ export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
     desc: 'Recall (2× center) / Assign / Add / Steal control group',
   },
   {
+    category: 'GROUPS',
+    keys: ['F', 'F2'],
+    desc: 'Select all combat units (Army)',
+  },
+  {
     category: 'CAMERA',
-    keys: ['F1–F4', 'Ctrl+F1–F4'],
-    desc: 'Jump camera bookmark (F1 Manual, F2 Army) / Save bookmark',
+    keys: ['?', 'F1–F4', 'Ctrl+F1–F4'],
+    desc: 'Open Field Manual (? / F1) or jump/save camera bookmarks',
   },
   { category: 'GROUPS', keys: ['.', ','], desc: 'Cycle idle workers / Cycle idle combat units' },
   {
@@ -877,7 +882,7 @@ export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
   { category: 'SYSTEM', keys: ['Enter'], desc: 'Open chat / Send message' },
   {
     category: 'SYSTEM',
-    keys: ['Space', 'P', 'B', 'M', 'N', 'O', 'F'],
+    keys: ['Space', 'P', 'B', 'M', 'N', 'O', ';'],
     desc: 'Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug',
   },
 ];
@@ -917,6 +922,9 @@ export function getManualHotkeys(factionId: string, keybinds?: Partial<KeybindMa
         keys: [kb('springSleeper'), kb('compoundLockdown'), kb('advanceWonder'), kb('sabotageFactory')],
       };
     }
+    if (keys === 'F F2' && kbMap) {
+      return { ...entry, keys: [kb('selectAllArmy'), 'F2'] };
+    }
     if (keys === 'Enter' && kbMap) {
       return { ...entry, keys: [kb('chat')] };
     }
@@ -933,7 +941,7 @@ export function getManualHotkeys(factionId: string, keybinds?: Partial<KeybindMa
         keys: [`${kb('voicePtt')} (Voice ON)`, 'MIC'],
       };
     }
-    if (keys === 'Space P B M N O F' && kbMap) {
+    if (keys === 'Space P B M N O ;' && kbMap) {
       return {
         ...entry,
         keys: [

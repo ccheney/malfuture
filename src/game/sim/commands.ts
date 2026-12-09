@@ -230,6 +230,9 @@ export const commandsMethods = {
         u.patrolPoints = [];
         u.engineerTargetId = null;
         u.attackPropId = null;
+        if (u.type === 'harvester') {
+          u.harvestAnchor = null;
+        }
         u.path = this._computePathForUnit(u, tx, tz);
         u.moveGoal = { x: tx, z: tz };
         u.attackMove = attackMove;
@@ -573,6 +576,9 @@ export const commandsMethods = {
       resetUnitCombatOrders(u);
       u.moveGoal = null;
       u.guardAnchor = u.stance === 'guard' ? { x: u.x, z: u.z } : null;
+      if (u.type === 'harvester') {
+        u.harvestAnchor = null;
+      }
       u.state =
         u.type === 'harvester'
           ? HARV_STATE.SEEK_CRYSTAL

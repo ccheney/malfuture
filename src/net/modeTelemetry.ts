@@ -4,6 +4,7 @@
  */
 
 import { MAP_SIZE, TILE_SIZE } from '../engine/math.js';
+import { normalizeNomadicCrystalAmount } from '../game/crystalSim.js';
 import { forEachWorldRadiusTile } from '../game/worldSystemHelpers.js';
 import type { GauntletSectorSummary, GauntletState } from '../game/types.js';
 
@@ -116,14 +117,20 @@ export function computeNomadicReserveMetrics(
   }
 
   let vitrixBaseline = 0;
-  const initialCrystals = (mapObj?.initialCrystals || []) as Array<{ tx: number; tz: number; amount: number }>;
+  const initialCrystals = (mapObj?.initialCrystals || []) as Array<{
+    tx: number;
+    tz: number;
+    amount: number;
+    variant?: number;
+  }>;
   for (let i = 0; i < initialCrystals.length; i++) {
     const ic = initialCrystals[i];
     if (!ic || !(ic.amount > 0)) continue;
     const wx = (ic.tx + 0.5) * TILE_SIZE;
     const wz = (ic.tz + 0.5) * TILE_SIZE;
     if ((wx - anchorX) * (wx - anchorX) + (wz - anchorZ) * (wz - anchorZ) > vitrixRadiusSq) continue;
-    vitrixBaseline += Math.max(1, Math.round(ic.amount * reserveScale));
+    const baseAmt = normalizeNomadicCrystalAmount(ic.amount, ic.variant ?? 1);
+    vitrixBaseline += Math.max(1, Math.round(baseAmt * reserveScale));
   }
 
   for (let i = 0; i < activeOases.length; i++) {

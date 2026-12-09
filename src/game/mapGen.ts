@@ -613,7 +613,7 @@ export function generateMap(
   let propStats = { placementAttempts: 0, propsPlaced: 0 };
   if (!graphOnly) {
     for (const c of starterClusters) {
-      seedCluster(initialCrystals, used, map, c.tx, c.tz, 2.8, 1, 82, rng, { targetTiles: 12 });
+      seedCluster(initialCrystals, used, map, c.tx, c.tz, 2.8, 1, 580, rng, { targetTiles: 12 });
     }
 
     for (const node of seepNodes) {

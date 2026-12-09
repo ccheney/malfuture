@@ -5,7 +5,7 @@
  */
 import type { GauntletCheckpoint, GauntletObjective, SimulationLike, WaveSurvivalSnapshot } from '../game/types.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
-import { POWERS, UNITS } from '../game/config.js';
+import { CRYSTAL_CONFIG, POWERS, UNITS } from '../game/config.js';
 import { extractEntityWorldPos, resolveTacticalGauntletContext } from '../net/modeTelemetry.js';
 import { getVisibleDoomsdayStrikes, type HudSimLike } from './hud.js';
 import {
@@ -1191,7 +1191,10 @@ export class MinimapController {
             } else if (isVoltaic) {
               cData32[i] = amt > 60 ? PACKED_CRYSTAL_VOLTAIC_HIGH : PACKED_CRYSTAL_VOLTAIC_LOW;
             } else {
-              cData32[i] = amt > 60 ? PACKED_CRYSTAL_VIRIDIAN_HIGH : PACKED_CRYSTAL_VIRIDIAN_LOW;
+              cData32[i] =
+                amt > CRYSTAL_CONFIG.viridianMaxAmount * 0.6
+                  ? PACKED_CRYSTAL_VIRIDIAN_HIGH
+                  : PACKED_CRYSTAL_VIRIDIAN_LOW;
             }
           }
         } else {
@@ -1226,7 +1229,7 @@ export class MinimapController {
                 cData[p + 1] = 216;
                 cData[p + 2] = 232;
               }
-            } else if (amt > 60) {
+            } else if (amt > CRYSTAL_CONFIG.viridianMaxAmount * 0.6) {
               cData[p] = 144;
               cData[p + 1] = 232;
               cData[p + 2] = 88;

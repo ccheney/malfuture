@@ -376,8 +376,18 @@ test('Scales crystal/seep/scrap reserves to 35-45%, suppresses regrowth and tric
     Array.from(sim.crystalSim.seepReserves || []).reduce((a, b) => a + (b || 0), 0);
   const sumScrap = (sim: Simulation): number => (sim.scrapFields || []).reduce((a, sf) => a + (sf.amount || 0), 0);
 
+  const totalNormalizedCrystal = (sim: Simulation): number => {
+    let sum = 0;
+    const cs = sim.crystalSim;
+    for (let i = 0; i < cs.amount.length; i++) {
+      const a = cs.amount[i];
+      if (a <= 0) continue;
+      sum += cs.variant[i] === 1 ? (a * 100) / 700 : a;
+    }
+    return sum;
+  };
   const totalCrystal = (sim: Simulation): number => sim.crystalSim.getTotalCrystalAmount?.() ?? 0;
-  const refCrystal = totalCrystal(simSkirm);
+  const refCrystal = totalNormalizedCrystal(simSkirm);
   const fastCrystal = totalCrystal(simFast);
   const extCrystal = totalCrystal(simExtreme);
 

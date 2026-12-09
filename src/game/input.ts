@@ -325,6 +325,7 @@ export type KeybindActionId =
   | 'harvester'
   | 'idleWorker'
   | 'idleCombat'
+  | 'selectAllArmy'
   | 'powerEmp'
   | 'powerRecon'
   | 'powerCatalyst'
@@ -370,6 +371,7 @@ export const KEYBIND_ACTION_META: readonly KeybindActionMeta[] = Object.freeze([
   { id: 'yawReset', label: 'Reset Camera Yaw', category: 'CAMERA', defaultCode: 'KeyR' },
   { id: 'idleWorker', label: 'Cycle Idle Worker', category: 'GROUPS', defaultCode: 'Period' },
   { id: 'idleCombat', label: 'Cycle Idle Combat', category: 'GROUPS', defaultCode: 'Comma' },
+  { id: 'selectAllArmy', label: 'Select All Army', category: 'GROUPS', defaultCode: 'KeyF' },
   { id: 'homeYard', label: 'Jump to Home Yard', category: 'SYSTEM', defaultCode: 'KeyH' },
   { id: 'harvester', label: 'Cycle Harvesters', category: 'SYSTEM', defaultCode: 'KeyI' },
   { id: 'techTree', label: 'Tech Tree', category: 'SYSTEM', defaultCode: 'KeyT' },
@@ -379,7 +381,7 @@ export const KEYBIND_ACTION_META: readonly KeybindActionMeta[] = Object.freeze([
   { id: 'muteSfx', label: 'Mute SFX', category: 'SYSTEM', defaultCode: 'KeyM' },
   { id: 'muteMusic', label: 'Mute Music', category: 'SYSTEM', defaultCode: 'KeyN' },
   { id: 'settings', label: 'System Settings', category: 'SYSTEM', defaultCode: 'KeyO' },
-  { id: 'toggleDebug', label: 'Telemetry Overlay', category: 'SYSTEM', defaultCode: 'KeyF' },
+  { id: 'toggleDebug', label: 'Telemetry Overlay', category: 'SYSTEM', defaultCode: 'Semicolon' },
   { id: 'chat', label: 'Toggle Chat', category: 'SYSTEM', defaultCode: 'Enter' },
   { id: 'voicePtt', label: 'Voice Push-to-Talk', category: 'SYSTEM', defaultCode: 'Backquote' },
 ] as const);
@@ -689,6 +691,9 @@ function isWorkerUnit(u: InputUnitLike | null | undefined): boolean {
     u.type === 'harvester' ||
     u.type === 'salvager' ||
     Boolean(u.isSalvager) ||
+    u.type === 'towrig' ||
+    Boolean(u.isTowRig) ||
+    Boolean(def?.isTowRig) ||
     u.type === 'engineer' ||
     Boolean(u.isEngineer) ||
     Boolean(def?.isEngineer) ||
@@ -3671,6 +3676,14 @@ export class InputController {
       return;
     }
 
+    // '?' (Shift+/) opens Field Manual on laptops without standard F1
+    if (e.code === 'Slash' && e.shiftKey && !hasModifier) {
+      e.preventDefault?.();
+      this.releaseLocks();
+      this.onOpenHelp();
+      return;
+    }
+
     const action = this._codeToAction.get(e.code);
     switch (action) {
       case 'yawLeft':
@@ -3723,6 +3736,9 @@ export class InputController {
         if (this.nativeRtsControls && !e.shiftKey) {
           this.cycleIdleCombatUnit(sim);
         }
+        break;
+      case 'selectAllArmy':
+        this.onSelectAllArmy();
         break;
       case 'powerEmp':
         this.onActivatePower('emp_shockwave');

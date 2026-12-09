@@ -89,7 +89,7 @@ import {
   getHoloCueMeta,
   getSelectableMapPlayerCounts,
 } from './game/config.js';
-import { isArmyUnit, isGauntletCombatOrSpecialistUnit } from './game/tacticalGauntletSystem.js';
+import { isArmyUnit, isGauntletCombatOrSpecialistUnit, isHarvesterDockUnit } from './game/tacticalGauntletSystem.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
 import { getSceneKitLore } from './game/mapObjects.js';
@@ -2089,7 +2089,7 @@ async function main(): Promise<void> {
     if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
     cancelCameraGlide();
     const localTeam = getLocalTeam();
-    const harvs = sim.units.filter((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && u.type === 'harvester');
+    const harvs = sim.units.filter((u) => u && u.team === localTeam && isHarvesterDockUnit(u));
     if (harvs.length === 0) return;
     const harv = harvs[harvCycleIdx % harvs.length];
     harvCycleIdx = (harvCycleIdx + 1) % harvs.length;
@@ -5514,6 +5514,19 @@ async function main(): Promise<void> {
         return true;
       }
       const ok = sim.cancelYardUpgrade?.(localTeam, buildingId);
+      if (ok !== false) audio.playClick();
+      return ok;
+    },
+    onUpgradeSilo: (buildingId: number) => {
+      if (!sim || buildingId == null) return false;
+      const ok = dispatchCommand('upgradeSilo', { buildingId }) || sim.upgradeSilo?.(getLocalTeam(), buildingId);
+      if (ok !== false) audio.playClick();
+      return ok;
+    },
+    onCancelSiloUpgrade: (buildingId: number) => {
+      if (!sim || buildingId == null) return false;
+      const ok =
+        dispatchCommand('cancelSiloUpgrade', { buildingId }) || sim.cancelSiloUpgrade?.(getLocalTeam(), buildingId);
       if (ok !== false) audio.playClick();
       return ok;
     },

@@ -177,6 +177,7 @@ export interface SimUnitState extends UnitState {
   sparkTimer: number;
   unloadTimer: number;
   targetCrystal: { tx: number; tz: number } | null;
+  harvestAnchor: { tx: number; tz: number } | null;
   targetRefineryId: number | null;
   badCrystalCooldown: Map<number, number>;
   targetScrapId: number | null;

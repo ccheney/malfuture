@@ -825,6 +825,7 @@ export const productionMethods = {
       sparkTimer: 0,
       unloadTimer: 0,
       targetCrystal: null,
+      harvestAnchor: null,
       targetRefineryId: null,
       badCrystalCooldown: new Map(),
       targetScrapId: null,

@@ -18,6 +18,7 @@ import {
   BASE_ALLOY_STORAGE,
   VETERANCY,
   YARD_TIERS,
+  SILO_TIER2_UPGRADE,
   LAUNCHPAD_CONFIG,
   SALVAGE_SMELTER_RATE,
   SMELTER_ALLOY_PER_SEC,
@@ -37,7 +38,12 @@ import {
   normalizeNomadicConfig,
   normalizeGauntletConfig,
 } from '../game/config.js';
-import { evaluateGauntletMedal, isArmyUnit, isGauntletCombatOrSpecialistUnit } from '../game/tacticalGauntletSystem.js';
+import {
+  evaluateGauntletMedal,
+  isArmyUnit,
+  isGauntletCombatOrSpecialistUnit,
+  isHarvesterDockUnit,
+} from '../game/tacticalGauntletSystem.js';
 import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
 import {
   DEFAULT_KEYBINDS,
@@ -69,6 +75,7 @@ import {
   tallyGauntletObjectives,
 } from '../net/modeTelemetry.js';
 import { formatCeilClockMmSs, formatPopupText } from './domUtils.js';
+import { getBonusIconSvg } from './bonusIcons.js';
 import {
   attachFallbackTooltip,
   closePopover,
@@ -2182,6 +2189,10 @@ const MAP_OBJECT_EMBLEMS: Record<string, string> = {
   cryo_leak: `<svg viewBox="0 0 64 64"><ellipse cx="32" cy="40" rx="20" ry="11" fill="rgba(84,217,255,0.28)" stroke="#54d9ff" stroke-width="2.5"/><path d="M32 16 L32 42 M21 23 L43 35 M43 23 L21 35" stroke="#a6eeff" stroke-width="2.6" stroke-linecap="round"/></svg>`,
   transformer: `<svg viewBox="0 0 64 64"><circle cx="32" cy="40" r="18" fill="none" stroke="#3ef7ff" stroke-width="2.5" stroke-dasharray="4 3"/><rect x="20" y="20" width="24" height="26" fill="#465362" stroke="#111318" stroke-width="2.5"/><polygon points="35,21 25,35 32,35 29,46 40,31 33,31" fill="#3ef7ff" stroke="#111318" stroke-width="1.6"/></svg>`,
   crashed_hulk: `<svg viewBox="0 0 64 64"><circle cx="32" cy="40" r="19" fill="none" stroke="#ffb74a" stroke-width="2.6"/><polygon points="10,40 24,20 52,28 42,46" fill="#5b6878" stroke="#111318" stroke-width="2.5"/><polygon points="28,36 33,26 38,34 33,42" fill="#ffb74a" stroke="#111318" stroke-width="1.8"/></svg>`,
+  vitrix_viridian: `<svg viewBox="0 0 64 64"><polygon points="22,48 16,28 24,18 30,48" fill="#22a855" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><polygon points="26,50 32,10 40,50" fill="#58ff7a" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="36,48 44,22 50,30 44,48" fill="#2be060" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><polygon points="14,50 50,50 44,56 20,56" fill="#465362" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/></svg>`,
+  vitrix_voltaic: `<svg viewBox="0 0 64 64"><polygon points="22,48 16,28 24,18 30,48" fill="#1898c8" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><polygon points="26,50 32,10 40,50" fill="#3ef7ff" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="36,48 44,22 50,30 44,48" fill="#70fbff" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><polygon points="14,50 50,50 44,56 20,56" fill="#465362" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/></svg>`,
+  vitrix_starfire: `<svg viewBox="0 0 64 64"><polygon points="22,48 16,28 24,18 30,48" fill="#f030ad" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><polygon points="26,50 32,10 40,50" fill="#ffe066" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="36,48 44,22 50,30 44,48" fill="#ff74c6" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"/><polygon points="14,50 50,50 44,56 20,56" fill="#465362" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/></svg>`,
+  vitrix_crystal: `<svg viewBox="0 0 64 64"><polygon points="26,50 32,10 40,50" fill="#58ff7a" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="14,50 50,50 44,56 20,56" fill="#465362" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/></svg>`,
 };
 
 const TAB_SVGS: Record<string, string> = {
@@ -3850,8 +3861,8 @@ export class HUDController {
           def: {
             id: 'dock_army',
             name: 'Select Combat Army',
-            key: 'F2',
-            tierText: 'HOTKEY [F2]',
+            key: 'F',
+            tierText: 'HOTKEY [F]',
             desc: 'Selects all combat-capable droids, vehicles, and aircraft under your command.',
           } as unknown as HudEntityDef,
         },
@@ -3954,6 +3965,8 @@ export class HUDController {
       setBadge('#nomadic-action-key', kb.packDeploy);
       setBadge('#btn-home .k', kb.homeYard);
       setBadge('#btn-harv .k', kb.harvester);
+      setBadge('#btn-army .k', kb.selectAllArmy);
+      setBadge('#btn-gauntlet-select-all .k', kb.selectAllArmy);
       setBadge('#btn-power-emp .power-key', kb.powerEmp);
       setBadge('#btn-power-recon .power-key', kb.powerRecon);
       setBadge('#btn-power-catalyst .power-key', kb.powerCatalyst);
@@ -3969,6 +3982,7 @@ export class HUDController {
       setTitle('#cmd-pack-yard', `Pack into Mobile MCV (${formatKeyCodeLabel(kb.packDeploy)})`);
       setTitle('#cmd-deploy-mcv', `Deploy MCV (${formatKeyCodeLabel(kb.packDeploy)})`);
       setTitle('#btn-tech', `Open Command Progression Tech Tree (${formatKeyCodeLabel(kb.techTree)})`);
+      setTitle('#btn-gauntlet-select-all', `Select All Squad Units (${formatKeyCodeLabel(kb.selectAllArmy)})`);
       document.getElementById('nomadic-action-btn')?.setAttribute('data-tip-keys', formatKeyCodeLabel(kb.packDeploy));
       document.getElementById('alert-ticker')?.setAttribute('aria-keyshortcuts', keyCodeToAriaShortcut(kb.jumpAlert));
       document.getElementById('btn-voice-ptt')?.setAttribute('data-tip-keys', formatKeyCodeLabel(kb.voicePtt));
@@ -3995,7 +4009,7 @@ export class HUDController {
       case 'dock_harv':
         return formatKeyCodeLabel(kb.harvester);
       case 'dock_army':
-        return 'F2';
+        return formatKeyCodeLabel(kb.selectAllArmy);
       case 'emp_shockwave':
         return formatKeyCodeLabel(kb.powerEmp);
       case 'recon_sweep':
@@ -5110,8 +5124,8 @@ export class HUDController {
     const gameMode = (sim as { gameMode?: string }).gameMode;
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam) continue;
-      if (u.type === 'harvester') harvCount++;
-      // Same rule as the F2 select: salvage crawlers, engineers and MCVs are not army.
+      if (isHarvesterDockUnit(u)) harvCount++;
+      // Same rule as the F2 select: salvage crawlers, tow rigs, engineers and MCVs are not army.
       else if (isArmyUnit(u, gameMode)) armyCount++;
     }
     this._setText('harvCount', this.harvCountEl, String(harvCount));
@@ -7107,21 +7121,21 @@ export class HUDController {
             chip.type = 'button';
             chip.className = `insp-buff-chip is-${b.kind || 'trait'}`;
             if (b.tone) chip.dataset.tone = b.tone;
-            chip.textContent = b.label;
-            if (b.title) {
-              chip.dataset.tooltip = b.title;
-              if (this.hudTooltipPopover) {
-                const cleanup = attachFallbackTooltip(
-                  chip,
-                  this.hudTooltipPopover,
-                  (_trigger, popover) => {
-                    const tone = b.kind === 'debuff' ? 'crit' : b.kind === 'buff' ? 'buff' : 'info';
-                    this._renderSimpleTooltip(popover, b.label, b.title || '', tone);
-                  },
-                  { placement: 'top', gap: 8 }
-                );
-                this._buffTooltipCleanups.push(cleanup);
-              }
+            chip.dataset.label = b.label;
+            chip.setAttribute('aria-label', b.title ? `${b.label} — ${b.title}` : b.label);
+            chip.innerHTML = getBonusIconSvg(b.label, b.tone, b.kind);
+            chip.dataset.tooltip = b.title || b.label;
+            if (this.hudTooltipPopover) {
+              const cleanup = attachFallbackTooltip(
+                chip,
+                this.hudTooltipPopover,
+                (_trigger, popover) => {
+                  const tone = b.kind === 'debuff' ? 'crit' : b.kind === 'buff' ? 'buff' : 'info';
+                  this._renderSimpleTooltip(popover, b.label, b.title || '', tone);
+                },
+                { placement: 'top', gap: 8 }
+              );
+              this._buffTooltipCleanups.push(cleanup);
             }
             this.inspectorBuffs.appendChild(chip);
           }
@@ -7397,7 +7411,57 @@ export class HUDController {
         launchpadKey = `lpad:${selectedLaunchpad.id}:${stage}:${missionPhase}:${flightCount}:${canAfford ? 1 : 0}`;
       }
 
+      // Storage Silo / Ingot Bunker Tier 2 Upgrade Controls
+      const selectedSilo =
+        finishedOwnBuildings.length === 1 &&
+        (finishedOwnBuildings[0].type === 'silo' || finishedOwnBuildings[0].type === 'alloysilo')
+          ? finishedOwnBuildings[0]
+          : null;
+      let siloCtrl:
+        | { mode: 'upgrading'; buildingId: number; pct: number; isAlloy: boolean }
+        | {
+            mode: 'idle';
+            buildingId: number;
+            isAlloy: boolean;
+            cap: number;
+            effCost: number;
+            effAlloy: number;
+            canAfford: boolean;
+          }
+        | { mode: 'max'; buildingId: number; isAlloy: boolean; cap: number }
+        | null = null;
+      let siloKey = '';
+      if (selectedSilo) {
+        const isAlloy = selectedSilo.type === 'alloysilo';
+        const spec = isAlloy ? SILO_TIER2_UPGRADE.alloysilo : SILO_TIER2_UPGRADE.silo;
+        const cap = isAlloy ? SILO_TIER2_UPGRADE.alloysilo.alloyStorage : SILO_TIER2_UPGRADE.silo.storage;
+        const siloTier = clamp(Math.round(selectedSilo.yardTier || 1), 1, 2);
+        const upgradingTier = Math.round(selectedSilo.upgradingTier || 0);
+        if (upgradingTier > 0) {
+          const pct = Math.round(clamp(selectedSilo.upgradeProgress || 0, 0, 1) * 100);
+          siloCtrl = { mode: 'upgrading', buildingId: selectedSilo.id, pct, isAlloy };
+          siloKey = `silo:${selectedSilo.id}:upg:2`;
+        } else if (siloTier < 2) {
+          const teamObj = sim.teams?.[playerTeam] || {};
+          const canAfford = (teamObj.credits ?? 0) >= spec.cost && (teamObj.alloy ?? 0) >= spec.alloyCost;
+          siloCtrl = {
+            mode: 'idle',
+            buildingId: selectedSilo.id,
+            isAlloy,
+            cap,
+            effCost: spec.cost,
+            effAlloy: spec.alloyCost,
+            canAfford,
+          };
+          siloKey = `silo:${selectedSilo.id}:idle:1:${canAfford ? 1 : 0}`;
+        } else {
+          siloCtrl = { mode: 'max', buildingId: selectedSilo.id, isAlloy, cap };
+          siloKey = `silo:${selectedSilo.id}:max:2`;
+        }
+      }
+
       const activeYardCtrl = yardCtrl;
+      const activeSiloCtrl = siloCtrl;
       const activeLaunchpadCtrl = launchpadCtrl;
       const key =
         extras.badges.map((b) => b.id + ':' + b.label).join('|') +
@@ -7405,6 +7469,8 @@ export class HUDController {
         extras.actions.map((a) => a.id + ':' + a.label + ':' + String(Boolean(a.disabled))).join('|') +
         '#' +
         yardKey +
+        '#' +
+        siloKey +
         '#' +
         launchpadKey;
       if (key !== this._lastExpKey) {
@@ -7486,6 +7552,47 @@ export class HUDController {
               const maxBadge = document.createElement('span');
               maxBadge.className = 'badge yard-max-badge';
               maxBadge.textContent = `MAX TIER · ${getYardTierName(4, teamFaction).toUpperCase()} (120 POP)`;
+              this._expActionsEl.appendChild(maxBadge);
+            }
+          }
+          if (activeSiloCtrl) {
+            const capLabel = activeSiloCtrl.isAlloy ? '+10K ALY' : '+10K VTX';
+            if (activeSiloCtrl.mode === 'idle') {
+              const bt = document.createElement('button');
+              bt.type = 'button';
+              bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
+              const titleSp = document.createElement('span');
+              titleSp.className = 'yard-upg-title';
+              titleSp.textContent = 'UPGRADE: TIER 2 STORAGE';
+              const costSp = document.createElement('span');
+              costSp.className = 'yard-upg-cost';
+              costSp.textContent = `$${activeSiloCtrl.effCost} · ${activeSiloCtrl.effAlloy} ALY → ${capLabel}`;
+              bt.append(titleSp, costSp);
+              bt.disabled = !activeSiloCtrl.canAfford;
+              bt.title = activeSiloCtrl.canAfford
+                ? `Upgrade to Tier 2 (${activeSiloCtrl.isAlloy ? '+10,000 Alloy' : '+10,000 VTX'} capacity, +30% HP)`
+                : `Requires $${activeSiloCtrl.effCost} VTX and ${activeSiloCtrl.effAlloy} Alloy`;
+              bt.addEventListener('click', () => this.cb.onUpgradeSilo?.(activeSiloCtrl.buildingId));
+              this._expActionsEl.appendChild(bt);
+            } else if (activeSiloCtrl.mode === 'upgrading') {
+              const { wrap, statusBox, lbl, fill } = this._createUpgradeProgressBox(
+                `UPGRADING T2 · ${activeSiloCtrl.pct}%`,
+                activeSiloCtrl.pct
+              );
+              const cancelBtn = document.createElement('button');
+              cancelBtn.type = 'button';
+              cancelBtn.className = 'comic-btn cmd-btn danger yard-cancel-btn';
+              cancelBtn.textContent = 'CANCEL UPGRADE';
+              cancelBtn.title = 'Cancel Tier 2 storage upgrade and refund resources';
+              cancelBtn.addEventListener('click', () => this.cb.onCancelSiloUpgrade?.(activeSiloCtrl.buildingId));
+              wrap.append(statusBox, cancelBtn);
+              this._expActionsEl.appendChild(wrap);
+              this._yardProgLabelEl = lbl;
+              this._yardProgFillEl = fill;
+            } else if (activeSiloCtrl.mode === 'max') {
+              const maxBadge = document.createElement('span');
+              maxBadge.className = 'badge yard-max-badge';
+              maxBadge.textContent = `MAX TIER · T2 (${capLabel})`;
               this._expActionsEl.appendChild(maxBadge);
             }
           }
@@ -7580,6 +7687,9 @@ export class HUDController {
       } else if (activeYardCtrl?.mode === 'upgrading' && this._yardProgFillEl && this._yardProgLabelEl) {
         this._yardProgLabelEl.textContent = `UPGRADING T${activeYardCtrl.upgradingTier} · ${activeYardCtrl.pct}%`;
         this._yardProgFillEl.style.width = `${activeYardCtrl.pct}%`;
+      } else if (activeSiloCtrl?.mode === 'upgrading' && this._yardProgFillEl && this._yardProgLabelEl) {
+        this._yardProgLabelEl.textContent = `UPGRADING T2 · ${activeSiloCtrl.pct}%`;
+        this._yardProgFillEl.style.width = `${activeSiloCtrl.pct}%`;
       } else if (
         activeLaunchpadCtrl &&
         (activeLaunchpadCtrl.stage === 'building_rocket' ||
@@ -7824,17 +7934,20 @@ export class HUDController {
   _formatEntityState(entity: Record<string, any>, isBuilding: boolean, omitTier = false): string {
     if (isBuilding) {
       const def = (BUILDINGS as Record<string, HudEntityDef>)[entity.type];
+      const isStorageSilo = entity.type === 'silo' || entity.type === 'alloysilo';
       const tierPrefix = omitTier
         ? ''
         : entity.type === 'yard'
           ? `T${clamp(Math.round(entity.yardTier || 1), 1, 4)} · `
-          : def?.isWall
-            ? `TIER ${entity.wallTier || 1} · `
-            : '';
+          : isStorageSilo
+            ? `T${clamp(Math.round(entity.yardTier || 1), 1, 2)} · `
+            : def?.isWall
+              ? `TIER ${entity.wallTier || 1} · `
+              : '';
       if (entity.buildProgress !== undefined && entity.buildProgress < 1.0) {
         return `${tierPrefix}CONSTRUCTING ${Math.round(clamp(entity.buildProgress, 0, 1) * 100)}%`;
       }
-      if (entity.type === 'yard' && (entity.upgradingTier || 0) > 0) {
+      if ((entity.type === 'yard' || isStorageSilo) && (entity.upgradingTier || 0) > 0) {
         return `${tierPrefix}UPGRADING T${entity.upgradingTier} ${Math.round(clamp(entity.upgradeProgress || 0, 0, 1) * 100)}%`;
       }
       if (entity.powerDisabled || entity.poweredOff) return `${tierPrefix}POWERED DOWN`;
@@ -9073,21 +9186,33 @@ export class HUDController {
           const drPct = cf ? Math.round((1 - (cf.damageMult ?? 0.78)) * 100) : 0;
           const label = cf
             ? `${info.title} · INFANTRY -${drPct}% DMG (${Math.round((cf.radius || 6.5) * 10) / 10}u)`
-            : info.title;
+            : info.hoverLabel || info.title;
+          const showCrystalBar = hov.kind === 'vitrix_crystal' && typeof info.barRatio === 'number';
+          const boxH = showCrystalBar ? 25 : 20;
           ctx.save();
           ctx.font = '700 10.5px "JetBrains Mono", ui-monospace, monospace';
           const tw = ctx.measureText(label).width;
           const bw = tw + 16;
           const bx = clamp(Math.round(scr.x - bw * 0.5), 8, w - bw - 8);
-          const by = clamp(Math.round(scr.y - 34), 48, h - 40);
-          ctx.fillStyle = 'rgba(8, 13, 21, 0.90)';
-          ctx.fillRect(bx, by, bw, 20);
+          const by = clamp(Math.round(scr.y - (showCrystalBar ? 38 : 34)), 48, h - 40);
+          ctx.fillStyle = 'rgba(8, 13, 21, 0.92)';
+          ctx.fillRect(bx, by, bw, boxH);
           ctx.strokeStyle = info.accentColor || '#2cf6ff';
           ctx.lineWidth = 1.4;
-          ctx.strokeRect(bx, by, bw, 20);
+          ctx.strokeRect(bx, by, bw, boxH);
           ctx.fillStyle = info.accentColor || '#ffffff';
           ctx.textBaseline = 'middle';
-          ctx.fillText(label, bx + 8, by + 10);
+          ctx.fillText(label, bx + 8, by + (showCrystalBar ? 10 : 10));
+          if (showCrystalBar) {
+            const barX = bx + 6;
+            const barY = by + boxH - 6;
+            const barW = Math.max(4, bw - 12);
+            const ratio = clamp(info.barRatio as number, 0, 1);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+            ctx.fillRect(barX, barY, barW, 3);
+            ctx.fillStyle = info.accentColor || '#58ff7a';
+            ctx.fillRect(barX, barY, Math.max(1, Math.round(barW * ratio)), 3);
+          }
           ctx.restore();
         }
       }

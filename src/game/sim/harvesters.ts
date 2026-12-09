@@ -4,7 +4,7 @@
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../../engine/math.js';
 import { UNITS } from '../config.js';
-import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../crystalSim.js';
+import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE, getCrystalMaxAmount } from '../crystalSim.js';
 import type { SimBuildingState, SimScrapField, SimUnitState, Simulation } from '../simulation.js';
 import type { ExtendedWaypoint } from './commands.js';
 
@@ -15,6 +15,8 @@ export const HARV_STATE = {
   RETURN_REFINERY: 'RETURN_REFINERY',
   UNLOADING: 'UNLOADING',
 } as const;
+
+const HARVEST_ANCHOR_RADIUS_TILES = 8;
 
 export const SALVAGER_STATE = {
   SEEK_SCRAP: 'SEEK_SCRAP',
@@ -380,6 +382,13 @@ export const harvesterMethods = {
         if (want > 0) {
           const res = this.crystalSim.harvestTile(tc.tx, tc.tz, want);
           if (res.harvested > 0) {
+            if (
+              u.harvestAnchor &&
+              !this._isHarvestableCrystalTile(u.harvestAnchor.tx, u.harvestAnchor.tz) &&
+              Math.hypot(tc.tx - u.harvestAnchor.tx, tc.tz - u.harvestAnchor.tz) <= HARVEST_ANCHOR_RADIUS_TILES
+            ) {
+              u.harvestAnchor = { tx: tc.tx, tz: tc.tz };
+            }
             u.harvestAccum = Math.max(0, u.harvestAccum - res.harvested);
             u.cargo += res.harvested;
             u.cargoValue += res.value;
@@ -559,22 +568,43 @@ export const harvesterMethods = {
 
     let best: { tx: number; tz: number } | null = null;
     let bestScore = Infinity;
+    const anchor = u.harvestAnchor ?? null;
+    let anchorBest: { tx: number; tz: number } | null = null;
+    let anchorBestScore = Infinity;
+    let anyTileInAnchorRadius = false;
 
     const cs = this.crystalSim;
     const considerTile = (tx: number, tz: number, idx: number): void => {
       const amt = cs.amount[idx];
       if (amt <= 0) return;
       if (!this._isHarvestableCrystalTile(tx, tz)) return;
+
+      const variant = cs.variant[idx];
+      const amtFrac = amt / getCrystalMaxAmount(variant);
+      const variantBonus = variant === CRYSTAL_STARFIRE ? 12.0 : variant === CRYSTAL_VOLTAIC ? 6.0 : 0;
+      const contentionPenalty = claimedTiles ? (claimedTiles.get(idx) || 0) * 2.5 : 0;
+
+      if (anchor) {
+        const dAnchor = Math.hypot(tx - anchor.tx, tz - anchor.tz);
+        if (dAnchor <= HARVEST_ANCHOR_RADIUS_TILES) {
+          anyTileInAnchorRadius = true;
+          if (!u.badCrystalCooldown.has(idx)) {
+            const anchorScore = dAnchor * 2.5 - variantBonus * 0.5 - amtFrac * 2.0 + contentionPenalty;
+            if (anchorScore < anchorBestScore) {
+              anchorBestScore = anchorScore;
+              anchorBest = { tx, tz };
+            }
+          }
+        }
+      }
+
       if (u.badCrystalCooldown.has(idx)) return;
 
       const wx = (tx + 0.5) * TILE_SIZE;
       const wz = (tz + 0.5) * TILE_SIZE;
       const dUnit = Math.hypot(wx - u.x, wz - u.z);
       const dRef = Math.hypot(wx - rx, wz - rz);
-      const variant = cs.variant[idx];
-      const variantBonus = variant === CRYSTAL_STARFIRE ? 12.0 : variant === CRYSTAL_VOLTAIC ? 6.0 : 0;
-      const contentionPenalty = claimedTiles ? (claimedTiles.get(idx) || 0) * 2.5 : 0;
-      const score = dUnit * 0.7 + dRef * 0.55 - variantBonus - amt * 0.05 + contentionPenalty;
+      const score = dUnit * 0.7 + dRef * 0.55 - variantBonus - amtFrac * 5.0 + contentionPenalty;
       if (score < bestScore) {
         bestScore = score;
         best = { tx, tz };
@@ -589,29 +619,41 @@ export const harvesterMethods = {
         const tx = idx % MAP_SIZE;
         considerTile(tx, (idx - tx) / MAP_SIZE, idx);
       }
-      return best;
+    } else {
+      for (let tz = 0; tz < MAP_SIZE; tz++) {
+        for (let tx = 0; tx < MAP_SIZE; tx++) {
+          considerTile(tx, tz, tz * MAP_SIZE + tx);
+        }
+      }
     }
 
-    for (let tz = 0; tz < MAP_SIZE; tz++) {
-      for (let tx = 0; tx < MAP_SIZE; tx++) {
-        considerTile(tx, tz, tz * MAP_SIZE + tx);
-      }
+    if (anchor) {
+      if (anchorBest) return anchorBest;
+      if (anyTileInAnchorRadius) return null;
+      // Assigned crystal field is fully depleted — release anchor so harvester moves to remaining fields.
+      u.harvestAnchor = null;
     }
     return best;
   },
 
   _findAdjacentCrystal(this: Simulation, u: SimUnitState): { tx: number; tz: number } | null {
     const { tx: cx, tz: cz } = this.map.worldToTile(u.x, u.z);
+    const cs = this.crystalSim;
     let best: { tx: number; tz: number } | null = null;
-    let bestDist = Infinity;
+    let bestScore = Infinity;
     for (let dz = -3; dz <= 3; dz++) {
       for (let dx = -3; dx <= 3; dx++) {
         const tx = cx + dx;
         const tz = cz + dz;
         if (!this._isHarvestableCrystalTile(tx, tz)) continue;
+        const idx = tz * MAP_SIZE + tx;
+        if (u.badCrystalCooldown.has(idx)) continue;
         const d = Math.hypot(dx, dz);
-        if (d < bestDist) {
-          bestDist = d;
+        const variant = cs.variant[idx];
+        const variantBias = variant === CRYSTAL_STARFIRE ? 1.2 : variant === CRYSTAL_VOLTAIC ? 0.6 : 0;
+        const score = d - variantBias;
+        if (score < bestScore) {
+          bestScore = score;
           best = { tx, tz };
         }
       }

@@ -8,7 +8,6 @@ import {
   BASE_STORAGE,
   BASE_ALLOY_STORAGE,
   BUILDINGS,
-  CRYSTAL_CONFIG,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSuperweaponRaceConfig,
@@ -23,7 +22,7 @@ import { NomadicSystem } from '../nomadicSystem.js';
 import { SuperweaponModeSystem } from '../superweaponMode.js';
 import { TacticalGauntletSystem } from '../tacticalGauntletSystem.js';
 import { versionMismatchError } from '../versionRefusal.js';
-import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
+import { CRYSTAL_VIRIDIAN, getCrystalMaxAmount } from '../crystalSim.js';
 import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import { decodeBase64 } from '../storageManager.js';
@@ -172,6 +171,7 @@ interface SavedUnitState {
   targetScrapId?: number | null;
   targetSmelterId?: number | null;
   targetCrystal?: { tx: number; tz: number } | null;
+  harvestAnchor?: { tx: number; tz: number } | null;
   targetRefineryId?: number | null;
   attackTargetId?: number | string | null;
   engineerTargetId?: number | null;
@@ -967,6 +967,7 @@ export const serializationMethods = {
         targetScrapId: u.targetScrapId ?? null,
         targetSmelterId: u.targetSmelterId ?? null,
         targetCrystal: u.targetCrystal ? { tx: u.targetCrystal.tx, tz: u.targetCrystal.tz } : null,
+        harvestAnchor: u.harvestAnchor ? { tx: u.harvestAnchor.tx, tz: u.harvestAnchor.tz } : null,
         targetRefineryId: u.targetRefineryId ?? null,
         attackTargetId: u.attackTargetId ?? null,
         engineerTargetId: u.engineerTargetId ?? null,
@@ -1453,6 +1454,11 @@ export const serializationMethods = {
         if (su.targetCrystal && Number.isFinite(su.targetCrystal.tx) && Number.isFinite(su.targetCrystal.tz)) {
           u.targetCrystal = { tx: su.targetCrystal.tx, tz: su.targetCrystal.tz };
         }
+        if (su.harvestAnchor && Number.isFinite(su.harvestAnchor.tx) && Number.isFinite(su.harvestAnchor.tz)) {
+          u.harvestAnchor = { tx: su.harvestAnchor.tx, tz: su.harvestAnchor.tz };
+        } else {
+          u.harvestAnchor = null;
+        }
         if (su.targetRefineryId !== undefined) u.targetRefineryId = su.targetRefineryId;
         if (su.attackTargetId !== undefined) u.attackTargetId = su.attackTargetId;
         if (su.engineerTargetId !== undefined) u.engineerTargetId = su.engineerTargetId;
@@ -1574,7 +1580,7 @@ export const serializationMethods = {
         const amt = snap.crystals[i + 1];
         const variant = step === 3 ? snap.crystals[i + 2] || CRYSTAL_VIRIDIAN : CRYSTAL_VIRIDIAN;
         if (idx >= 0 && idx < this.crystalSim.amount.length && amt > 0) {
-          this.crystalSim.amount[idx] = clamp(Math.round(amt), 1, CRYSTAL_CONFIG.maxAmount);
+          this.crystalSim.amount[idx] = clamp(Math.round(amt), 1, getCrystalMaxAmount(variant));
           this.crystalSim.variant[idx] = variant;
           this.crystalSim.rootVariant[idx] = variant;
           this.crystalSim.roots[idx] = Math.max(this.crystalSim.roots[idx], 0.85);

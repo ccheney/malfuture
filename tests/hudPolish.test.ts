@@ -8,7 +8,8 @@ import { computeRoomReadySummary } from '../src/ui/frontRoom.js';
 import { HudV2 } from '../src/ui/hudV2.js';
 import { DEFAULT_KEYBINDS } from '../src/game/input.js';
 import { getWonderStageCost } from '../src/game/strategySystem.js';
-import { isArmyUnit } from '../src/game/tacticalGauntletSystem.js';
+import { isArmyUnit, isHarvesterDockUnit } from '../src/game/tacticalGauntletSystem.js';
+import { classifyBonusIcon, getBonusIconSvg } from '../src/ui/bonusIcons.js';
 import { computeObserverSnapshot } from '../src/ui/observerHud.js';
 import { computeLobbyReadyState } from '../src/net/lobbyReady.js';
 import { buildLobbyTools } from '../src/net/webmcp/chatLobbyTools.js';
@@ -205,15 +206,45 @@ test('observer host can launch an AI-only room', () => {
 test('ARMY counts armed units only, the same set F2 selects', () => {
   assert.equal(isArmyUnit({ type: 'salvager', hp: 300, isSalvager: true }), false, 'salvage crawler');
   assert.equal(isArmyUnit({ type: 'harvester', hp: 300 }), false);
+  assert.equal(isArmyUnit({ type: 'towrig', hp: 500 }), false, 'crane hauler is non-combat support');
   assert.equal(isArmyUnit({ type: 'mcv', hp: 900 }), false);
   assert.equal(isArmyUnit({ type: 'engineer', hp: 120 }), false);
   assert.equal(isArmyUnit({ type: 'scout', hp: 200 }), true);
   assert.equal(isArmyUnit({ type: 'tank', hp: 0 }), false, 'dead units never count');
   assert.equal(isArmyUnit({ type: 'engineer', hp: 120 }, 'tactical_gauntlet'), true, 'Gauntlet specialists');
+  assert.equal(isArmyUnit({ type: 'towrig', hp: 500 }, 'tactical_gauntlet'), true, 'Gauntlet towrig specialist');
   assert.equal(isArmyUnit({ type: 'salvager', hp: 300 }, 'tactical_gauntlet'), false);
 
+  assert.equal(isHarvesterDockUnit({ type: 'harvester', hp: 300 }), true);
+  assert.equal(isHarvesterDockUnit({ type: 'towrig', hp: 500 }), true, 'crane hauler belongs in harvester button');
+  assert.equal(isHarvesterDockUnit({ type: 'towrig', hp: 0 }), false);
+  assert.equal(isHarvesterDockUnit({ type: 'tank', hp: 500 }), false);
+
+  assert.match(read('src', 'ui', 'hud.ts'), /if \(isHarvesterDockUnit\(u\)\) harvCount\+\+/);
+  assert.match(read('src', 'main.ts'), /isHarvesterDockUnit\(u\)/, 'Harvester button/I hotkey cycles towrigs too');
   assert.match(read('src', 'ui', 'hud.ts'), /else if \(isArmyUnit\(u, gameMode\)\) armyCount\+\+/);
   assert.match(read('src', 'main.ts'), /isArmyUnit\(u, gameMode\)/, 'F2 select uses the same rule');
+});
+
+test('Inspector and Core Vault bonus chips render compact SVG icons with full text on hover', () => {
+  assert.equal(classifyBonusIcon('Rolled Blast-Plate +20% HP', undefined, 'buff'), 'shield');
+  assert.equal(classifyBonusIcon('Depleted-Slag Shells +25% DMG', undefined, 'buff'), 'damage');
+  assert.equal(classifyBonusIcon('Foundry Ballistic Core +20% ROF', undefined, 'buff'), 'speed');
+  assert.equal(classifyBonusIcon('Union Watch-Optics +3 Sight', undefined, 'buff'), 'optics');
+  assert.equal(classifyBonusIcon('Ironclad Aura (+15% DMG & Armor)', undefined, 'buff'), 'aura');
+  assert.equal(classifyBonusIcon('+20% VTX & Alloy Yield', undefined, 'buff'), 'yield');
+  assert.equal(classifyBonusIcon('Orbital Drop-Bunker', undefined, 'buff'), 'drop');
+  assert.match(getBonusIconSvg('Rolled Blast-Plate +20% HP'), /^<svg viewBox="0 0 16 16"/);
+
+  assert.match(read('src', 'ui', 'hud.ts'), /chip\.innerHTML = getBonusIconSvg\(b\.label, b\.tone, b\.kind\)/);
+  assert.match(read('src', 'ui', 'expansionHud.ts'), /chip\.innerHTML = getBonusIconSvg\(label, undefined, 'buff'\)/);
+  assert.equal(DEFAULT_KEYBINDS.selectAllArmy, 'KeyF', 'Select All Army defaults to Mac-friendly F key');
+  assert.equal(DEFAULT_KEYBINDS.toggleDebug, 'Semicolon');
+  assert.doesNotMatch(
+    read('src', 'ui', 'expansionHud.ts'),
+    /const count = Math\.min\(5, relicsList\.length\)/,
+    'Core Vault strip must count all relics including 6th+ cores from Dreadnought crashes or Vaults'
+  );
 });
 
 test('Advance Monolith shows the stage price and stays off until it can be paid', () => {

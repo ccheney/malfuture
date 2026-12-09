@@ -1180,6 +1180,7 @@ export interface UnitState {
   cryoChillTimer?: number;
   exposedTimer?: number;
   guardAnchor?: { x: number; z: number } | null;
+  harvestAnchor?: { tx: number; tz: number } | null;
   attackPropId?: number | null;
   [key: string]: unknown;
 }
@@ -1350,6 +1351,8 @@ export type NetCommandName =
   | 'deployMcv'
   | 'upgradeYard'
   | 'cancelYardUpgrade'
+  | 'upgradeSilo'
+  | 'cancelSiloUpgrade'
   | 'launchpadAction'
   | 'salvage'
   | 'surrender'
@@ -1764,7 +1767,8 @@ export type MapObjectKind =
   | 'stealth_park'
   | 'cryo_leak'
   | 'cryo_pump_station'
-  | 'scrap_field';
+  | 'scrap_field'
+  | 'vitrix_crystal';
 
 export interface MapObjectStub {
   kind: MapObjectKind;
@@ -1781,6 +1785,7 @@ export interface MapObjectDescription {
   kind: MapObjectKind;
   id: number | string;
   title: string;
+  hoverLabel?: string;
   subtitle: string;
   ringBadge: string;
   accentColor: string;
@@ -1870,5 +1875,7 @@ export interface HudCallbacks {
   onSabotageFactory?: (sapperId: number, buildingId: number) => void;
   onUpgradeYard?: (buildingId: number) => boolean | void;
   onCancelYardUpgrade?: (buildingId: number) => boolean | void;
+  onUpgradeSilo?: (buildingId: number) => boolean | void;
+  onCancelSiloUpgrade?: (buildingId: number) => boolean | void;
   onLaunchpadAction?: (buildingId: number, action: 'build_rocket' | 'build_sat' | 'launch') => boolean | void;
 }
