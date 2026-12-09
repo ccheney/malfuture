@@ -470,8 +470,8 @@ export function buildGlassboneTechAndWalls(
 
     const barrel = new MeshBuilder();
     for (const bx of [-0.14, 0.14]) {
-      barrel.addBeveledBox(bx, 0, 0.48, 0.09, 0.11, 0.94, 0.02, pal.chromeWhite);
-      barrel.addBox(bx, 0.04, 0.52, 0.045, 0.045, 0.86, pal.holoCyan);
+      barrel.addBeveledBox(bx, 0, 0.42, 0.09, 0.11, 0.82, 0.02, pal.chromeWhite);
+      barrel.addBox(bx, 0.04, 0.44, 0.045, 0.045, 0.76, pal.holoCyan);
     }
 
     const conns = addWallConnectors(y0, 1.16, pal.obsidian, pal.stealthSlate, pal.chromeWhite, pal.holoCyan, 'stealth');

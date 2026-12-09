@@ -415,9 +415,9 @@ function buildWallTurret(ctx: BuildingBuilderContext, P: AureliaPalette): ModelD
 
   const barrel = new MeshBuilder();
   for (const sx of [-0.14, 0.14]) {
-    barrel.addBeveledBox(sx, 0, 0.45, 0.12, 0.14, 0.96, 0.02, P.navy);
-    barrel.addBox(sx, 0.05, 0.48, 0.05, 0.05, 0.88, P.solarisGlow);
-    barrel.addCylinder(sx, 0, 0.92, 0.08, 0.08, 0.1, 6, { ...P.factionGold, axis: 'z' });
+    barrel.addBeveledBox(sx, 0, 0.38, 0.12, 0.14, 0.8, 0.02, P.navy);
+    barrel.addBox(sx, 0.05, 0.4, 0.05, 0.05, 0.74, P.solarisGlow);
+    barrel.addCylinder(sx, 0, 0.78, 0.08, 0.08, 0.1, 6, { ...P.factionGold, axis: 'z' });
   }
 
   const onlyTier1 = new MeshBuilder();

@@ -480,8 +480,8 @@ export function buildIronbloomTechAndWallBuildings(
     // Twin recoiling heavy autocannon barrels (parent = turret)
     const barrel = new MeshBuilder();
     for (const bx of [-0.18, 0.18]) {
-      barrel.addCylinder(bx, 0, 0.52, 0.065, 0.08, 0.96, 8, { ...p.deepSteel, axis: 'z' });
-      barrel.addCylinder(bx, 0, 1.0, 0.09, 0.09, 0.14, 8, { ...p.ochre, axis: 'z' });
+      barrel.addCylinder(bx, 0, 0.34, 0.065, 0.08, 0.64, 8, { ...p.deepSteel, axis: 'z' });
+      barrel.addCylinder(bx, 0, 0.66, 0.09, 0.09, 0.1, 8, { ...p.ochre, axis: 'z' });
     }
 
     const conns = addWallConnectors(y0, 0.92, p.darkIron, p.gunmetal, p.vermilion, p.ochre, 'industrial');
@@ -494,7 +494,7 @@ export function buildIronbloomTechAndWallBuildings(
         tier2: makePart(tier2),
         tier3: makePart(tier3),
         turret: makePart(turret, [0, y0 + 1.58, 0]),
-        barrel: makePart(barrel, [0, 0.28, 0.42], 'turret'),
+        barrel: makePart(barrel, [0, 0.28, 0.36], 'turret'),
       },
       { w: 1, h: 1, faction: 'ironbloom' }
     );
