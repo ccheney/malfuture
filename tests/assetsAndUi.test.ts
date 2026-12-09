@@ -296,10 +296,10 @@ function assertWave7PropBatch(
   return triCounts;
 }
 
-// 30 (Test #32). 75-Track OST Catalog (67 base + 8 Phase 4 Suno Theme Packs), 8 Discovery Stingers & Audio Asset Integrity
-test('80-track OST catalog (51 ambient incl. 25+ beatless + 24 battle + 5 cataclysm), all 5 factions & 22 maps + theme packs mapped, and all 80 MP3s + 11 discovery stingers exist on disk', async () => {
+// 30 (Test #32). 100-Track OST Catalog (51 ambient incl. 25+ beatless + 24 battle + 25 cataclysm), 11 Discovery Stingers & Audio Asset Integrity
+test('100-track OST catalog (51 ambient incl. 25+ beatless + 24 battle + 25 cataclysm), all 5 factions & 27 maps + theme packs mapped, and all 100 MP3s + 11 discovery stingers exist on disk', async () => {
   const tracks = Object.values(SOUNDTRACK_CATALOG.tracks);
-  assert.equal(tracks.length, 80, `Expected 80 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
+  assert.equal(tracks.length, 100, `Expected 100 tracks in SOUNDTRACK_CATALOG, got ${tracks.length}`);
 
   let ambient = 0;
   let battle = 0;
@@ -323,7 +323,7 @@ test('80-track OST catalog (51 ambient incl. 25+ beatless + 24 battle + 5 catacl
 
   assert.equal(ambient, 51, `Expected 51 ambient tracks, got ${ambient}`);
   assert.equal(battle, 24, `Expected 24 battle tracks, got ${battle}`);
-  assert.equal(cataclysm, 5, `Expected 5 cataclysm tracks, got ${cataclysm}`);
+  assert.equal(cataclysm, 25, `Expected 25 cataclysm tracks, got ${cataclysm}`);
   assert.ok(beatless >= 25, `Expected >= 25 pure beatless ambient tracks, got ${beatless}`);
 
   // Phase 4 (#92): Theme-pack coverage + 8 two-second discovery stingers
@@ -937,7 +937,7 @@ test('All 27 Expansion 3D models in buildCpuModels().expansion contain finite no
 });
 
 // 67. Wave 1 ElevenLabs SFX (11 MP3s), 24 Expansion Voices & 3 Cataclysm Music MP3s Exist on Disk
-test('Wave 1 ElevenLabs audio manifests (11 SFX, 24 faction voices, 3 Cataclysm music MP3s) exist locally on disk', () => {
+test('Expansion audio manifests (11 SFX, 8 voice cues, 23 Cataclysm music MP3s) exist locally on disk', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const sfxKeys = Object.keys(EXPANSION_SFX_MANIFEST);
   assert.equal(sfxKeys.length, 11);
@@ -948,7 +948,7 @@ test('Wave 1 ElevenLabs audio manifests (11 SFX, 24 faction voices, 3 Cataclysm 
     assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 20_000, `Missing/empty Wave 1 SFX: ${abs}`);
   }
   assert.equal(EXPANSION_VOICE_CUES.length, 8);
-  assert.equal(Object.keys(EXPANSION_MUSIC_TRACKS).length, 3);
+  assert.equal(Object.keys(EXPANSION_MUSIC_TRACKS).length, 23);
   for (const t of Object.values(EXPANSION_MUSIC_TRACKS)) {
     const abs = path.join(rootDir, t.url.replace(/^\.\//, ''));
     assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 1_000_000, `Missing/small Cataclysm track: ${abs}`);
@@ -1030,10 +1030,31 @@ test('MusicEngine restricts jukebox & idle shuffle to calm ambient tracks and re
       );
     }
 
-    // Entering cataclysm mode must include battle + cataclysm combat tracks (>=15)
+    // Entering cataclysm mode must shuffle across the full standard cataclysm pool (23 tracks) without repeats
     eng.setContext({ mode: 'cataclysm' });
     const catPool = musicPriv(eng)._resolvePool('cataclysm');
-    assert.ok(catPool.length >= 15, `Cataclysm pool must span cataclysm + battle tracks (>=15, got ${catPool.length})`);
+    assert.equal(
+      catPool.length,
+      23,
+      `Standard cataclysm pool must span all 23 cataclysm tracks, got ${catPool.length}`
+    );
+    assert.ok(
+      catPool.every((id) => SOUNDTRACK_CATALOG.tracks[id]?.mood === 'cataclysm'),
+      'Standard cataclysm pool must contain only cataclysm tracks'
+    );
+    const catSeen = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      eng.setContext({ mode: 'ambient' });
+      eng.setContext({ mode: 'cataclysm' });
+      const cid = eng.getState().trackId;
+      assert.equal(SOUNDTRACK_CATALOG.tracks[cid]?.mood, 'cataclysm');
+      catSeen.add(cid);
+    }
+    assert.equal(
+      catSeen.size,
+      6,
+      `Consecutive cataclysm triggers must shuffle fresh tracks without repeats (got ${catSeen.size}/6)`
+    );
 
     // Outside combat, nextTrack() rotates through calm ambient tracks without ever playing battle/cataclysm tracks
     eng.setContext({ mode: 'ambient', mapId: 'megacity', mapSeed: 101 });

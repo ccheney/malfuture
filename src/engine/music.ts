@@ -1279,7 +1279,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     id: 'intro-pentad_concourse',
     mapId: 'pentad_concourse',
     title: 'Pentad Concourse Intro Stinger',
-    url: './assets/music/stingers/intro-six_sector_ring.mp3',
+    url: './assets/music/stingers/intro-pentad_concourse.mp3',
     bpm: 74,
     key: 'C',
     ambientTrack: 'dust-orbit',
@@ -1288,7 +1288,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     id: 'intro-pentagon_caldera',
     mapId: 'pentagon_caldera',
     title: 'Pentagon Caldera Intro Stinger',
-    url: './assets/music/stingers/intro-spire_citadel_hex.mp3',
+    url: './assets/music/stingers/intro-pentagon_caldera.mp3',
     bpm: 78,
     key: 'Cm',
     ambientTrack: 'ghost-frequency',
@@ -1297,7 +1297,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     id: 'intro-fivefold_estuary',
     mapId: 'fivefold_estuary',
     title: 'Fivefold Estuary Intro Stinger',
-    url: './assets/music/stingers/intro-grand_causeway.mp3',
+    url: './assets/music/stingers/intro-fivefold_estuary.mp3',
     bpm: 86,
     key: 'Eb',
     ambientTrack: 'slag-rain',
@@ -1306,7 +1306,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     id: 'intro-pentad_ringline',
     mapId: 'pentad_ringline',
     title: 'Pentad Ringline Intro Stinger',
-    url: './assets/music/stingers/intro-maglev_ringline.mp3',
+    url: './assets/music/stingers/intro-pentad_ringline.mp3',
     bpm: 76,
     key: 'C',
     ambientTrack: 'neon-underpass',
@@ -1315,7 +1315,7 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
     id: 'intro-canyon_pentad',
     mapId: 'canyon_pentad',
     title: 'Canyon Pentad Intro Stinger',
-    url: './assets/music/stingers/intro-nomad_badlands.mp3',
+    url: './assets/music/stingers/intro-canyon_pentad.mp3',
     bpm: 96,
     key: 'F',
     ambientTrack: 'rustbasin-drift',
@@ -1830,13 +1830,13 @@ export class MusicEngine {
   }
 
   private _trimRecentByMood(list: readonly string[]): string[] {
-    const counts = { ambient: 0, battle: 0 };
+    const counts = { ambient: 0, battle: 0, cataclysm: 0 };
     const keptRev: string[] = [];
     for (let i = list.length - 1; i >= 0; i--) {
       const id = list[i];
       const track = TRACK_MAP[id];
       if (!track) continue;
-      const mood = track.mood === 'battle' || track.mood === 'cataclysm' ? 'battle' : 'ambient';
+      const mood = track.mood === 'cataclysm' ? 'cataclysm' : track.mood === 'battle' ? 'battle' : 'ambient';
       if (counts[mood] < MAX_RECENT_PER_MOOD) {
         counts[mood]++;
         keptRev.push(id);
@@ -1953,8 +1953,11 @@ export class MusicEngine {
     if (mode === 'cataclysm') {
       const avail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && !t.themeScope);
       const cat = avail.filter((t) => t.mood === 'cataclysm').map((t) => t.id);
+      if (cat.length > 0) {
+        return this._shuffleFreshFirst(cat);
+      }
       const battle = avail.filter((t) => t.mood === 'battle').map((t) => t.id);
-      return [...this._shuffleFreshFirst(cat), ...this._shuffleFreshFirst(battle)];
+      return this._shuffleFreshFirst(battle);
     }
 
     const allAvail = Object.values(TRACK_MAP).filter((t) => t && t.available !== false && !t.themeScope);
@@ -2252,9 +2255,11 @@ export class MusicEngine {
   private _stepAllTracks(dir = 1): void {
     // During active combat in Auto-Mood mode, skip within combat tracks; otherwise strictly shuffle calm ambient tracks
     if (!this.manualMode && (this.mode === 'battle' || this.mode === 'cataclysm')) {
+      const pureCataclysm = this.mode === 'cataclysm' && !this._getExclusiveSlot(this.mode);
       this._shuffleBag = (this._shuffleBag || []).filter((id) => {
         const t = TRACK_MAP[id];
-        return Boolean(t && t.available !== false && (t.mood === 'battle' || t.mood === 'cataclysm'));
+        if (!t || t.available === false) return false;
+        return pureCataclysm ? t.mood === 'cataclysm' : t.mood === 'battle' || t.mood === 'cataclysm';
       });
       if (this._shuffleBag.length === 0) this._resetShuffleBag(this.mode);
       if (this._shuffleBag.length === 0) return;
