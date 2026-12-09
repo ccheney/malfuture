@@ -6,6 +6,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } fr
 import {
   REPAIR_CONFIG,
   BUILDINGS,
+  FACILITY_TIERS,
   POWERS,
   SILO_TIER2_UPGRADE,
   YARD_TIERS,
@@ -1707,14 +1708,17 @@ export const buildingsAndPowersMethods = {
         b.constructing = false;
       }
 
-      // 4-Tier Construction Yard & Tier-2 Silo / Alloy Vault Upgrade progress
+      // 4-Tier Construction Yard, Tier-2 Silo / Alloy Vault, & 3-Tier Refinery / Scrap Facility Upgrade progress
       const isYardUpgrade = b.type === 'yard' && (b.upgradingTier || 0) >= 2 && (b.upgradingTier || 0) <= 4;
       const isSiloUpgrade = (b.type === 'silo' || b.type === 'alloysilo') && b.upgradingTier === 2;
-      if (isYardUpgrade || isSiloUpgrade) {
+      const isFacilityUpgrade =
+        (b.type === 'refinery' || b.type === 'extractor') && (b.upgradingTier === 2 || b.upgradingTier === 3);
+      if (isYardUpgrade || isSiloUpgrade || isFacilityUpgrade) {
         const nextTier = b.upgradingTier;
         const yardTierDef = isYardUpgrade ? YARD_TIERS[nextTier] : null;
         const siloSpec = isSiloUpgrade ? SILO_TIER2_UPGRADE[b.type as 'silo' | 'alloysilo'] : null;
-        const dur = Math.max(1.0, yardTierDef?.time || siloSpec?.time || 10);
+        const facilitySpec = isFacilityUpgrade ? FACILITY_TIERS[b.type as 'refinery' | 'extractor'][nextTier] : null;
+        const dur = Math.max(1.0, yardTierDef?.time || siloSpec?.time || facilitySpec?.time || 10);
         const powerMult = ts?.lowPower ? 0.55 : 1.0;
         const buildSpeedMult =
           (this.getFaction(b.team).buildSpeedMult ?? 1.0) *
@@ -1730,12 +1734,15 @@ export const buildingsAndPowersMethods = {
           b._upgradePaidAlloy = 0;
           if (isYardUpgrade) {
             this._applyYardTierStats(b, nextTier, { healDelta: true });
-          } else if (siloSpec) {
+          } else if (siloSpec || facilitySpec) {
+            const hpBonus = siloSpec?.hpBonus ?? facilitySpec?.hpBonus ?? 0;
             const prevMax = b.maxHp;
             const def = resolveBuildingDef(b.type, this.teams[b.team]?.faction) || BUILDINGS[b.type];
             const fac = this.getFaction(b.team);
             const facHpMult = fac.buildingHpMult ?? fac.hpMult ?? 1.0;
-            const nextMax = Math.round((def?.hp || prevMax) * facHpMult * (1 + siloSpec.hpBonus));
+            const baseMax = b._baseMaxHp || Math.round((def?.hp || prevMax) * facHpMult);
+            b._baseMaxHp = baseMax;
+            const nextMax = Math.round(baseMax * (1 + hpBonus));
             b.maxHp = Math.max(prevMax, nextMax);
             if (b.maxHp > prevMax) b.hp = Math.min(b.maxHp, b.hp + (b.maxHp - prevMax));
           }
@@ -1760,14 +1767,18 @@ export const buildingsAndPowersMethods = {
           if (b.team === (this.localTeam ?? 0)) {
             const popupText = isYardUpgrade
               ? `${getYardTierName(nextTier, bFaction).toUpperCase()} ONLINE (${yardTierDef?.popCap || 32} POP)!`
-              : b.type === 'silo'
-                ? `${getDefName(BUILDINGS.silo, bFaction).toUpperCase()} T2 ONLINE (+10,000 VTX)!`
-                : `${getDefName(BUILDINGS.alloysilo, bFaction).toUpperCase()} T2 ONLINE (+10,000 ALY)!`;
+              : isFacilityUpgrade && facilitySpec
+                ? `${facilitySpec.name.toUpperCase()} T${nextTier} ONLINE (${facilitySpec.processRate} ${b.type === 'refinery' ? 'VTX' : 'ALY'}/s)!`
+                : b.type === 'silo'
+                  ? `${getDefName(BUILDINGS.silo, bFaction).toUpperCase()} T2 ONLINE (+10,000 VTX)!`
+                  : `${getDefName(BUILDINGS.alloysilo, bFaction).toUpperCase()} T2 ONLINE (+10,000 ALY)!`;
             const alertText = isYardUpgrade
               ? `${getYardTierName(nextTier, bFaction)} complete — Pop Cap ${yardTierDef?.popCap}`
-              : b.type === 'silo'
-                ? `${getDefName(BUILDINGS.silo, bFaction)} Tier 2 complete — +10,000 VTX cap`
-                : `${getDefName(BUILDINGS.alloysilo, bFaction)} Tier 2 complete — +10,000 Alloy cap`;
+              : isFacilityUpgrade && facilitySpec
+                ? `${getDefName(BUILDINGS[b.type], bFaction)} Tier ${nextTier} complete — ${facilitySpec.processRate} ${b.type === 'refinery' ? 'VTX' : 'Alloy'}/s cap`
+                : b.type === 'silo'
+                  ? `${getDefName(BUILDINGS.silo, bFaction)} Tier 2 complete — +10,000 VTX cap`
+                  : `${getDefName(BUILDINGS.alloysilo, bFaction)} Tier 2 complete — +10,000 Alloy cap`;
             this.popups.push({
               text: popupText,
               x: b.x,

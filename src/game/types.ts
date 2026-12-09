@@ -1030,6 +1030,43 @@ export interface YardTierSpec {
   desc: string;
 }
 
+export interface FacilityTierSpec {
+  tier: number;
+  name: string;
+  cost: number;
+  alloyCost: number;
+  time: number;
+  powerDelta: number;
+  hpBonus: number;
+  processRate: number;
+  rawCap: number;
+  unloadTime: number;
+  prereq: string[];
+}
+
+export type FacilityType = 'refinery' | 'extractor';
+
+export interface FacilitySlotInfo {
+  buildingId: number;
+  type: FacilityType;
+  tier: number;
+  rank: number;
+  slotWeight: number;
+  baseRate: number;
+  effectiveRate: number;
+  rawCap: number;
+  unloadTime: number;
+  online: boolean;
+}
+
+export interface TeamFacilityCaps {
+  type: FacilityType;
+  processCap: number;
+  rawCap: number;
+  purityMult: number;
+  slots: FacilitySlotInfo[];
+}
+
 export interface VeterancyRankSpec {
   rank: number;
   name: string;
@@ -1119,6 +1156,18 @@ export interface TeamState {
   storageCap: number;
   baseAlloyStorage: number;
   alloyStorageCap: number;
+  rawVtx: number;
+  rawVtxCap: number;
+  vtxProcessCap: number;
+  vtxProcessRate: number;
+  vtxPurityMult: number;
+  rawScrap: number;
+  rawScrapCap: number;
+  scrapProcessCap: number;
+  scrapProcessRate: number;
+  scrapPurityMult: number;
+  _rawVtxAlertCooldown?: number;
+  _rawScrapAlertCooldown?: number;
   powerProduced: number;
   powerConsumed: number;
   lowPower: boolean;
@@ -1274,6 +1323,7 @@ export interface BuildingState {
   droneReserve: number;
   repairing: boolean;
   selfRepairActive: boolean;
+  processingActive?: boolean;
   packing?: boolean;
   packProgress?: number;
   shieldHp?: number;
@@ -1438,6 +1488,8 @@ export type NetCommandName =
   | 'cancelYardUpgrade'
   | 'upgradeSilo'
   | 'cancelSiloUpgrade'
+  | 'upgradeFacility'
+  | 'cancelFacilityUpgrade'
   | 'launchpadAction'
   | 'salvage'
   | 'surrender'
@@ -1508,6 +1560,16 @@ export interface NetTeamSnapshot {
   vtxRelayIncome: number;
   storageCap: number;
   alloyStorageCap: number;
+  rawVtx?: number;
+  rawVtxCap?: number;
+  vtxProcessCap?: number;
+  vtxProcessRate?: number;
+  vtxPurityMult?: number;
+  rawScrap?: number;
+  rawScrapCap?: number;
+  scrapProcessCap?: number;
+  scrapProcessRate?: number;
+  scrapPurityMult?: number;
   powerProduced: number;
   powerConsumed: number;
   lowPower: boolean;
@@ -1721,6 +1783,19 @@ export interface SimulationLike {
   isAllyTeam?: (teamA: number, teamB: number) => boolean;
   getFaction?: (team: number) => FactionDef;
   getWallTier?: (team: number) => number;
+  getFacilitySlotInfo?: (building: BuildingState | null | undefined) => FacilitySlotInfo | null;
+  upgradeFacility?: (team: number, buildingId: number) => boolean;
+  cancelFacilityUpgrade?: (team: number, buildingId: number) => boolean;
+  depositRawVtx?: (
+    team: number,
+    amount: number,
+    opts?: { silent?: boolean; worldX?: number; worldZ?: number }
+  ) => number;
+  depositRawScrap?: (
+    team: number,
+    amount: number,
+    opts?: { silent?: boolean; worldX?: number; worldZ?: number }
+  ) => number;
   isUnitBehindFriendlyWall?: (unit: UnitState) => boolean;
   isUnitInCover?: (unit: UnitState) => boolean;
   getCoverDamageMultiplier?: (unit: UnitState) => number;
@@ -1967,5 +2042,7 @@ export interface HudCallbacks {
   onCancelYardUpgrade?: (buildingId: number) => boolean | void;
   onUpgradeSilo?: (buildingId: number) => boolean | void;
   onCancelSiloUpgrade?: (buildingId: number) => boolean | void;
+  onUpgradeFacility?: (buildingId: number) => boolean | void;
+  onCancelFacilityUpgrade?: (buildingId: number) => boolean | void;
   onLaunchpadAction?: (buildingId: number, action: 'build_rocket' | 'build_sat' | 'launch') => boolean | void;
 }

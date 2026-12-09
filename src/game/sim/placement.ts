@@ -679,14 +679,24 @@ export const placementMethods = {
       this.propsVersion++;
       this.propsDirty = true;
       if (urbanSalvageCount > 0 && ts) {
-        const bonusAlloy = Math.min(URBAN_CLEAR_SALVAGE_CAP, urbanSalvageCount * URBAN_BUILDING_SALVAGE_ALLOY);
-        const addedAlloy = Math.round(this.depositAlloy(team, bonusAlloy, { silent: true }) * 10) / 10;
-        if (addedAlloy > 0) {
+        const bonusScrap = Math.min(URBAN_CLEAR_SALVAGE_CAP, urbanSalvageCount * URBAN_BUILDING_SALVAGE_ALLOY);
+        const cx = (tx + def.w * 0.5) * TILE_SIZE;
+        const cz = (tz + def.h * 0.5) * TILE_SIZE;
+        const addedRaw =
+          typeof this.depositRawScrap === 'function'
+            ? this.depositRawScrap(team, bonusScrap, { silent: true, worldX: cx, worldZ: cz })
+            : this.depositAlloy(team, bonusScrap, { silent: true });
+        const overflow = Math.round(bonusScrap - addedRaw);
+        if (overflow >= 5 && typeof this._dropWreckageScrap === 'function') {
+          this._dropWreckageScrap(cx, cz, overflow);
+        }
+        const addedScrap = Math.round(addedRaw * 10) / 10;
+        if (addedScrap > 0) {
           this.popups.push({
-            text: `+${Math.round(addedAlloy)} ALLOY`,
-            x: (tx + def.w * 0.5) * TILE_SIZE,
+            text: `+${Math.round(addedScrap)} SCRAP`,
+            x: cx,
             y: 2.6,
-            z: (tz + def.h * 0.5) * TILE_SIZE,
+            z: cz,
             team,
             color: '#7ef0ff',
             life: 1.3,
@@ -818,7 +828,7 @@ export const placementMethods = {
       catchCarriageY: type === 'launchpad' ? 2.2 : undefined,
       catchArmClose: type === 'launchpad' ? 0.25 : undefined,
       missionPhase: type === 'launchpad' ? '' : undefined,
-      _baseMaxHp: type === 'yard' ? maxHp : undefined,
+      _baseMaxHp: type === 'yard' || type === 'refinery' || type === 'extractor' ? maxHp : undefined,
       _paidCredits: paidCredits,
       _paidAlloy: paidAlloy,
       droneMax,

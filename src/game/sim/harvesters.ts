@@ -3,7 +3,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../../engine/math.js';
-import { UNITS } from '../config.js';
+import { FACILITY_TIERS, UNITS } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE, getCrystalMaxAmount } from '../crystalSim.js';
 import type { SimBuildingState, SimScrapField, SimUnitState, Simulation } from '../simulation.js';
 import type { ExtendedWaypoint } from './commands.js';
@@ -117,6 +117,90 @@ function getHarvesterMoveClass(u: SimUnitState): string {
 
 function getHarvesterRange(sim: Simulation, u: SimUnitState): number {
   return sim.teams[u.team]?.faction === 'glassbone' ? 3.5 : 1.85;
+}
+
+function getEffectiveWorkerUnloadTime(sim: Simulation, u: SimUnitState, drop: SimBuildingState): number {
+  const defUnload = UNITS[u.type]?.unloadTime || (u.type === 'salvager' ? 2.6 : 3.0);
+  let baseTime = u.unloadTime || defUnload;
+  if (drop.type === 'refinery' || drop.type === 'extractor') {
+    const tier = clamp(drop.yardTier || 1, 1, 3);
+    const tierUnload = FACILITY_TIERS[drop.type][tier]?.unloadTime;
+    if (tierUnload !== undefined) {
+      const unitRatio = u.unloadTime && defUnload > 0 ? Math.min(1.0, u.unloadTime / defUnload) : 1.0;
+      baseTime = tierUnload * unitRatio;
+    }
+  }
+  if (sim.teams[u.team]?.research?.has('upg_logistics_net')) {
+    baseTime *= 0.65;
+  }
+  return Math.max(0.25, baseTime);
+}
+
+function isDockOccupiedBySibling(sim: Simulation, u: SimUnitState, dockX: number, dockZ: number): boolean {
+  for (let i = 0; i < sim.units.length; i++) {
+    const other = sim.units[i];
+    if (!other || other.id === u.id || other.team !== u.team || other.hp <= 0 || other.type !== 'harvester') continue;
+    if (Math.hypot(other.x - dockX, other.z - dockZ) <= 2.4) return true;
+  }
+  return false;
+}
+
+/**
+ * Deposits a worker's raw payload into the team's raw buffer.
+ * Returns `true` when the entire payload was delivered (caller should clear cargo and leave dock),
+ * or `false` when paused/partially delivered (caller should remain in unloading state without wasting cargo).
+ */
+function deliverWorkerRawPayload(
+  sim: Simulation,
+  u: SimUnitState,
+  drop: SimBuildingState,
+  kind: 'vtx' | 'scrap',
+  rawPayload: number,
+  effUnloadTime: number
+): boolean {
+  if (rawPayload <= 0) return true;
+  const isVtx = kind === 'vtx';
+  const ts = sim.teams[u.team];
+  const room = isVtx
+    ? Math.max(0, (ts?.rawVtxCap ?? 0) - (ts?.rawVtx ?? 0))
+    : Math.max(0, (ts?.rawScrapCap ?? 0) - (ts?.rawScrap ?? 0));
+  const deposit = (amt: number) =>
+    isVtx
+      ? sim.depositRawVtx(u.team, amt, { worldX: drop.x, worldZ: drop.z })
+      : sim.depositRawScrap(u.team, amt, { worldX: drop.x, worldZ: drop.z });
+  if (room <= 0.01) {
+    deposit(rawPayload);
+    u.unloadTimer = effUnloadTime;
+    return false;
+  }
+  const added = deposit(rawPayload);
+  const addedRounded = Math.round(added);
+  if (addedRounded > 0) {
+    sim.popups.push({
+      text: isVtx ? `+${addedRounded} RAW VTX` : `+${addedRounded} SCRAP`,
+      x: drop.x,
+      y: (drop.y ?? sim.map.getHeightAtWorld(drop.x, drop.z)) + 3.2,
+      z: drop.z,
+      team: u.team,
+      color: isVtx ? '#a8ff4a' : '#f5a623',
+      life: isVtx ? 1.4 : 1.5,
+      maxLife: isVtx ? 1.4 : 1.5,
+    });
+    sim.pushAudioEvent('unload', { x: drop.x, z: drop.z, amount: addedRounded, team: u.team });
+  }
+  if (added < rawPayload - 0.5) {
+    const remainRatio = clamp((rawPayload - added) / rawPayload, 0, 1);
+    u.cargo = Math.max(1, Math.round(u.cargo * remainRatio));
+    if (isVtx) {
+      u.cargoValue = Math.max(0, (u.cargoValue || 0) * remainRatio);
+      u.cargoViridian = Math.round((u.cargoViridian || 0) * remainRatio);
+      u.cargoVoltaic = Math.round((u.cargoVoltaic || 0) * remainRatio);
+      u.cargoStarfire = Math.round((u.cargoStarfire || 0) * remainRatio);
+    }
+    u.unloadTimer = 0;
+    return false;
+  }
+  return true;
 }
 
 function routeHarvesterToWorld(
@@ -481,11 +565,14 @@ export const harvesterMethods = {
       const dist = Math.hypot(dockX - u.x, dockZ - u.z);
       const dxEdge = Math.max(0, Math.abs(u.x - ref.x) - ref.w * TILE_SIZE * 0.5);
       const dzEdge = Math.max(0, Math.abs(u.z - ref.z) - ref.h * TILE_SIZE * 0.5);
+      const edgeDist = Math.hypot(dxEdge, dzEdge);
+      const refTier = clamp(ref.yardTier || 1, 1, 3);
       const harvAlliance = this._getAlliance(u.team);
       const moveCode = u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
       const dockWalkable = this.pathfinder.isWorldWalkableFast(dockX, dockZ, harvAlliance, moveCode, u.team);
-      const southAdjacent = u.z >= ref.z - 0.4 && Math.hypot(dxEdge, dzEdge) <= 2.25;
-      if (dist <= 1.25 || (southAdjacent && (!dockWalkable || (u.stuckTimer || 0) > 1.2))) {
+      const southAdjacent = u.z >= ref.z - 0.4 && edgeDist <= 2.25;
+      const perimeterDockReady = refTier >= 2 && edgeDist <= 2.3;
+      if (dist <= 1.25 || perimeterDockReady || (southAdjacent && (!dockWalkable || (u.stuckTimer || 0) > 1.2))) {
         this._clearWorkerPathBlocked(u);
         u.path = [];
         u.state = HARV_STATE.UNLOADING;
@@ -497,11 +584,13 @@ export const harvesterMethods = {
         if (isWorkerInBlockedCooldown(this, u, dt, 'HARVESTER BLOCKED — CANNOT REACH REFINERY')) {
           return;
         }
+        const preferredDock =
+          refTier >= 2 && isDockOccupiedBySibling(this, u, dockX, dockZ) ? undefined : { x: dockX, z: dockZ };
         const ok = assignDropoffRouteOrFallback(
           this,
           u,
           ref,
-          { x: dockX, z: dockZ },
+          preferredDock,
           (b) => b.type === 'refinery',
           (b) => {
             ref = b;
@@ -516,9 +605,12 @@ export const harvesterMethods = {
       const postDist = Math.hypot(dockX - u.x, dockZ - u.z);
       const postDx = Math.max(0, Math.abs(u.x - ref.x) - ref.w * TILE_SIZE * 0.5);
       const postDz = Math.max(0, Math.abs(u.z - ref.z) - ref.h * TILE_SIZE * 0.5);
-      const postSouthAdj = u.z >= ref.z - 0.4 && Math.hypot(postDx, postDz) <= 2.35;
+      const postEdgeDist = Math.hypot(postDx, postDz);
+      const postSouthAdj = u.z >= ref.z - 0.4 && postEdgeDist <= 2.35;
+      const postPerimeterReady = refTier >= 2 && postEdgeDist <= 2.5;
       if (
         postDist <= 1.25 ||
+        postPerimeterReady ||
         (arrived && postDist <= 2.2) ||
         (postSouthAdj && (!dockWalkable || (u.stuckTimer || 0) > 1.2))
       ) {
@@ -527,7 +619,9 @@ export const harvesterMethods = {
         u.state = HARV_STATE.UNLOADING;
         u.unloadTimer = 0;
       } else if (arrived || u.stuckTimer > 3.5) {
-        const route = this._findReachableDropoffPath(u, ref, { x: dockX, z: dockZ });
+        const preferredDock =
+          refTier >= 2 && isDockOccupiedBySibling(this, u, dockX, dockZ) ? null : { x: dockX, z: dockZ };
+        const route = this._findReachableDropoffPath(u, ref, preferredDock);
         if (route) {
           this._clearWorkerPathBlocked(u);
           u.path = route.path;
@@ -560,27 +654,20 @@ export const harvesterMethods = {
       ref.unloading = true;
       u.yaw = lerpAngle(u.yaw, Math.PI, clamp(u.turnRate * dt, 0, 1));
       u.turretYaw = u.yaw;
+      const effUnloadTime = getEffectiveWorkerUnloadTime(this, u, ref);
       const refAdjMult = this.strategy?.getAdjacencyBonus?.(ref)?.prodSpeedMult ?? 1.0;
       u.unloadTimer += dt * refAdjMult;
 
-      if (u.unloadTimer >= u.unloadTime) {
-        // Glassbone stand-off prism mining beam extracts +20% purer refined Vitrix yield (+5% per Photonic Lattice tier on refinery/yard).
-        const isGlassbone = this.teams[u.team]?.faction === 'glassbone';
-        let glassboneHarmonicTier = 0;
-        if (isGlassbone) {
-          glassboneHarmonicTier = Math.max(
-            ref.harmonicTier ?? 0,
-            this.buildings.find((b) => b.team === u.team && b.type === 'yard' && b.hp > 0)?.harmonicTier ?? 0
-          );
-        }
-        const glassboneYieldMult = isGlassbone ? 1.2 + Math.min(2, glassboneHarmonicTier) * 0.05 : 1.0;
-        const payout = Math.round(
+      if (u.unloadTimer >= effUnloadTime) {
+        const rawPayload = Math.round(
           (u.cargoValue || 0) *
-            glassboneYieldMult *
             (this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0) *
             (this.doomsday?.getEconomyYieldMult?.() ?? 1.0) *
             this._getUnfairAiMult(u.team, 'incomeMult')
         );
+        if (!deliverWorkerRawPayload(this, u, ref, 'vtx', rawPayload, effUnloadTime)) {
+          return;
+        }
         u.cargo = 0;
         u.cargoValue = 0;
         u.cargoViridian = 0;
@@ -588,9 +675,6 @@ export const harvesterMethods = {
         u.cargoStarfire = 0;
         u.cargoVariant = 0;
         u.unloadTimer = 0;
-        if (payout > 0) {
-          this.depositCredits(u.team, payout, ref.x, ref.z);
-        }
         if (!this._advanceWaypointOrPatrol(u)) {
           u.state = HARV_STATE.SEEK_CRYSTAL;
         }
@@ -1014,38 +1098,28 @@ export const harvesterMethods = {
       const faceYaw = Math.atan2(drop.x - u.x, drop.z - u.z);
       u.yaw = lerpAngle(u.yaw, faceYaw, clamp(u.turnRate * dt, 0, 1));
       u.turretYaw = u.yaw;
-      u.unloadTimer += dt;
+      const effUnloadTime = getEffectiveWorkerUnloadTime(this, u, drop);
+      const dropAdjMult = this.strategy?.getAdjacencyBonus?.(drop)?.prodSpeedMult ?? 1.0;
+      u.unloadTimer += dt * dropAdjMult;
 
-      if (u.unloadTimer >= (u.unloadTime || 2.8)) {
+      if (u.unloadTimer >= effUnloadTime) {
         const faction = this.getFaction(u.team);
         const docSalMult = this.strategy?.getDoctrineBonuses?.(u.team)?.salvageMult ?? 1.0;
         const yieldMult =
           (this.relics?.getTeamBonuses?.(u.team)?.yieldMult ?? 1.0) * (this.doomsday?.getEconomyYieldMult?.() ?? 1.0);
-        const payout = Math.round(
+        const rawPayload = Math.round(
           (u.cargo || 0) *
             yieldMult *
             docSalMult *
             (faction.salvageMult ?? 1.0) *
             this._getUnfairAiMult(u.team, 'incomeMult')
         );
+        if (!deliverWorkerRawPayload(this, u, drop, 'scrap', rawPayload, effUnloadTime)) {
+          return;
+        }
         u.cargo = 0;
         u.unloadTimer = 0;
         u.targetSmelterId = null;
-        if (payout > 0) {
-          const added = Math.round(this.depositAlloy(u.team, payout, { worldX: drop.x, worldZ: drop.z }));
-          if (added > 0) {
-            this.popups.push({
-              text: `+${added} ALLOY`,
-              x: drop.x,
-              y: (drop.y ?? this.map.getHeightAtWorld(drop.x, drop.z)) + 3.2,
-              z: drop.z,
-              team: u.team,
-              color: '#f5a623',
-              life: 1.5,
-              maxLife: 1.5,
-            });
-          }
-        }
         if (!this._advanceWaypointOrPatrol(u)) {
           u.state = SALVAGER_STATE.SEEK_SCRAP;
         }

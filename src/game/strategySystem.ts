@@ -364,6 +364,11 @@ export interface StrategySimLike extends Omit<SimulationLike, 'teams' | 'buildin
   recalculateEconomy?: () => void;
   depositCredits?: (team: number, amount: number, x?: number, z?: number) => void;
   depositAlloy?: (team: number, amount: number, opts?: { silent?: boolean }) => void;
+  depositRawScrap?: (
+    team: number,
+    amount: number,
+    opts?: { silent?: boolean; worldX?: number; worldZ?: number }
+  ) => number;
   [key: string]: unknown;
 }
 
@@ -2064,19 +2069,33 @@ export class StrategySystem {
         const factionSalvage = facObj?.wreckRecoveryMult ?? facObj?.salvageMult ?? (facId === 'rustborn' ? 1.25 : 1.0);
         const rigDef = UNITS[rig.type] as (typeof UNITS)[string] & { salvageBonus?: number };
         const rigBonus = 1 + (rigDef?.salvageBonus ?? 0);
-        const baseAlloy = tow.targetKind === 'unit' ? 75 : tow.targetKind === 'hulk' ? 65 : 45;
+        const baseScrap = tow.targetKind === 'unit' ? 100 : tow.targetKind === 'hulk' ? 85 : 60;
         const doomsdayMult = sim?.doomsday?.getEconomyYieldMult?.() ?? 1.0;
-        const awardAlloy = Math.round(baseAlloy * doc.salvageMult * factionSalvage * rigBonus * doomsdayMult);
+        const awardScrap = Math.round(baseScrap * doc.salvageMult * factionSalvage * rigBonus * doomsdayMult);
 
-        if (typeof sim?.depositAlloy === 'function') {
-          sim.depositAlloy(rig.team, awardAlloy, { silent: true });
+        if (typeof sim?.depositRawScrap === 'function') {
+          const addedScrap = sim.depositRawScrap(rig.team, awardScrap, {
+            silent: true,
+            worldX: deliveredTo.x,
+            worldZ: deliveredTo.z,
+          });
+          const overflow = Math.round(awardScrap - addedScrap);
+          if (overflow >= 5 && typeof sim._dropWreckageScrap === 'function') {
+            (sim._dropWreckageScrap as (wx: number, wz: number, amt: number) => void)(
+              deliveredTo.x,
+              deliveredTo.z,
+              overflow
+            );
+          }
+        } else if (typeof sim?.depositAlloy === 'function') {
+          sim.depositAlloy(rig.team, awardScrap, { silent: true });
         } else if (sim?.teams?.[rig.team]) {
           const ts = sim.teams[rig.team];
-          ts.alloy = Math.min(ts.alloyStorageCap || 1000, (ts.alloy || 0) + awardAlloy);
+          ts.alloy = Math.min(ts.alloyStorageCap || 1000, (ts.alloy || 0) + awardScrap);
         }
         (
           sim as { waveSurvival?: { onWreckageReclaimed?: (team: number, amount: number) => void } } | null | undefined
-        )?.waveSurvival?.onWreckageReclaimed?.(rig.team, awardAlloy);
+        )?.waveSurvival?.onWreckageReclaimed?.(rig.team, awardScrap);
 
         if (tow.targetKind === 'unit') {
           targetObj.hp = 0;
@@ -2104,13 +2123,13 @@ export class StrategySystem {
         rig.towingTargetKind = null;
         this.activeTows.splice(i, 1);
         this._emitPopup(
-          `+${awardAlloy} ALLOY & BLUEPRINT BUFF (+10% DMG)`,
+          `+${awardScrap} SCRAP & BLUEPRINT BUFF (+10% DMG)`,
           deliveredTo.x,
           deliveredTo.z,
           rig.team,
           '#ffd94a'
         );
-        this._emitAudio('salvage_scrapped', { team: rig.team, alloy: awardAlloy, x: deliveredTo.x, z: deliveredTo.z });
+        this._emitAudio('salvage_scrapped', { team: rig.team, alloy: awardScrap, x: deliveredTo.x, z: deliveredTo.z });
       }
     }
 
