@@ -1269,6 +1269,13 @@ export function enhanceBuildingsForWave4Scale(
       model.parts = orderedParts;
       model.mesh = finalBodyMesh;
       model.bounds = computeModelBounds(orderedParts);
+      if (Array.isArray(model.smokeAnchors) && model.smokeAnchors.length > 0) {
+        model.smokeAnchors = model.smokeAnchors.map(([ax, ay, az]): [number, number, number] => [
+          ax * uScale + dx,
+          ay * scaleY + dy,
+          az * uScale + dz,
+        ]);
+      }
     }
   }
 

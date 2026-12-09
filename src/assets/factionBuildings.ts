@@ -330,7 +330,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
           body: makePart(body),
           beacon: makePart(beacon, [-1.85, y0 + 1.58, 0.55]),
         },
-        { w: 3, h: 2 }
+        { w: 3, h: 2, smokeAnchors: [[-1.95, y0 + 2.4, -0.82]] }
       );
     })();
 
@@ -1201,6 +1201,9 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
         body.addPrism(sx, y0 + 2.05, -0.58, 6, 0.22, 0.32, 1.05, FM.obsidian);
         body.addPrism(sx, y0 + 2.25, -0.58, 6, 0.14, 0.14, 0.85, M.greenGlow);
       }
+      // Sleek rear-left cryo-vapor condenser exhaust stack
+      body.addPrism(-1.78, y0 + 1.94, -0.76, 6, 0.13, 0.19, 1.02, FM.obsidian);
+      body.addPrism(-1.78, y0 + 2.4, -0.76, 6, 0.16, 0.16, 0.1, FM.holoCyan);
 
       const beacon = new MeshBuilder();
       beacon.addPrism(0, 0.22, 0, 4, 0.04, 0.22, 0.44, FM.holoCyan);
@@ -1210,7 +1213,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
           body: makePart(body),
           beacon: makePart(beacon, [-1.55, y0 + 1.68, -0.55]),
         },
-        { w: 3, h: 2 }
+        { w: 3, h: 2, smokeAnchors: [[-1.78, y0 + 2.45, -0.76]] }
       );
     })();
 
@@ -1980,6 +1983,10 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
         emissive: 1.42,
       });
 
+      // Rear-left organic bio-vent exhaust chimney
+      body.addPrism(-1.72, y0 + 1.88, -0.78, 6, 0.15, 0.24, 1.08, FM.carapace);
+      body.addPrism(-1.72, y0 + 2.4, -0.78, 6, 0.19, 0.16, 0.12, FM.chitinPlate);
+
       const beacon = new MeshBuilder();
       beacon.addPrism(0, 0.24, 0, 6, 0.16, 0.28, 0.44, FM.acidGlow);
       return makeModel(
@@ -1988,7 +1995,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
           body: makePart(body),
           beacon: makePart(beacon, [-0.88, y0 + 1.86, 0]),
         },
-        { w: 3, h: 2 }
+        { w: 3, h: 2, smokeAnchors: [[-1.72, y0 + 2.46, -0.78]] }
       );
     })();
 

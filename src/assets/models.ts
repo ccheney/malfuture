@@ -106,6 +106,7 @@ export interface ModelDef<TMesh = CpuMesh> {
   faction?: string;
   w?: number;
   h?: number;
+  smokeAnchors?: Vec3Tuple[];
   [key: string]: unknown;
 }
 

@@ -131,9 +131,10 @@ void main() {
 
     // Hero smoke-column ribbon (refinery flare stacks & crash sites, visible from two screens away)
     float h = clamp(vUv.y, 0.0, 1.0);
-    float drift = sin(h * 5.2 - uTime * 1.35 + seed) * (0.06 + 0.16 * h);
-    float puff = 0.055 * sin(h * 11.5 - uTime * 2.4 + seed * 2.1);
-    float halfW = mix(0.14, 0.44, pow(max(h, 1e-5), 0.65)) + puff;
+    float riseMask = smoothstep(0.0, 0.18, h);
+    float drift = sin(h * 5.2 - uTime * 1.35 + seed) * (0.22 * riseMask * (0.25 + 0.75 * h));
+    float puff = 0.055 * riseMask * sin(h * 11.5 - uTime * 2.4 + seed * 2.1);
+    float halfW = mix(0.11, 0.44, pow(max(h, 1e-5), 0.65)) + puff;
     float dCol = abs((vUv.x - 0.5) - drift) / max(0.08, halfW);
     if (dCol > 1.0) discard;
 
