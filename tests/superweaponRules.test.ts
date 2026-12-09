@@ -136,9 +136,17 @@ test('Economy pacing applies 1.75x (fast) and 2.25x (overdrive) starting resourc
     [fast, 1.75],
     [overdrive, 2.25],
   ];
+  let baseVtxCap = 0;
+  let baseScrapCap = 0;
   for (const [sim, mult] of paceCases) {
+    placeBuildingNearTeam(sim, 0, 'power', { free: true, instant: true });
+    const smelter = placeBuildingNearTeam(sim, 0, 'extractor', { free: true, instant: true });
+    assert.ok(smelter);
+    sim.recalculateEconomy();
     sim.teams[0].credits = 0;
     sim.teams[0].alloy = 0;
+    sim.teams[0].rawVtx = 0;
+    sim.teams[0].rawScrap = 0;
     sim.teams[0].storageCap = 20000;
     sim.teams[0].alloyStorageCap = 20000;
 
@@ -151,10 +159,10 @@ test('Economy pacing applies 1.75x (fast) and 2.25x (overdrive) starting resourc
     harv.state = 'UNLOADING';
     harv.unloadTimer = harv.unloadTime;
     sim._updateHarvester(harv, SIM_DT);
-    assert.equal(sim.teams[0].credits, Math.round(200 * mult));
+    const expectedRawVtx = Math.round(200 * mult);
+    assert.equal(sim.teams[0].rawVtx, expectedRawVtx);
+    assert.equal(sim.teams[0].credits, 0);
 
-    const smelter = placeBuildingNearTeam(sim, 0, 'extractor', { free: true, instant: true });
-    assert.ok(smelter);
     const salvager = sim.units.find((u) => u.team === 0 && u.isSalvager);
     assert.ok(salvager, 'extractor spawns a salvager');
     salvager.targetSmelterId = smelter.id;
@@ -162,7 +170,41 @@ test('Economy pacing applies 1.75x (fast) and 2.25x (overdrive) starting resourc
     salvager.state = 'UNLOAD_SCRAP';
     salvager.unloadTimer = salvager.unloadTime;
     sim._updateSalvager(salvager, SIM_DT);
-    assert.equal(sim.teams[0].alloy, Math.round(20 * mult));
+    const expectedRawScrap = Math.round(20 * mult);
+    assert.equal(sim.teams[0].rawScrap, expectedRawScrap);
+    assert.equal(sim.teams[0].alloy, 0);
+
+    // Facility conversion scales by Doomsday multiplier and converts raw buffers smoothly into credits & alloy.
+    if (mult === 1.0) {
+      baseVtxCap = sim.teams[0].vtxProcessCap;
+      baseScrapCap = sim.teams[0].scrapProcessCap;
+      assert.ok(baseVtxCap >= 20, `base vtxProcessCap >= 20 (got ${baseVtxCap})`);
+      assert.ok(baseScrapCap >= 5, `base scrapProcessCap >= 5 (got ${baseScrapCap})`);
+    } else {
+      assert.ok(
+        Math.abs(sim.teams[0].vtxProcessCap - baseVtxCap * mult) < 0.05,
+        `vtxProcessCap scales by ${mult}x (got ${sim.teams[0].vtxProcessCap} vs ${baseVtxCap * mult})`
+      );
+      assert.ok(
+        Math.abs(sim.teams[0].scrapProcessCap - baseScrapCap * mult) < 0.05,
+        `scrapProcessCap scales by ${mult}x (got ${sim.teams[0].scrapProcessCap} vs ${baseScrapCap * mult})`
+      );
+    }
+    const earnedBefore = sim.stats[0].earned;
+    for (let i = 0; i < 240; i++) {
+      sim._updateSalvageAndAlloy(SIM_DT);
+    }
+    assert.equal(sim.teams[0].rawVtx, 0);
+    assert.equal(sim.teams[0].rawScrap, 0);
+    const earnedDelta = sim.stats[0].earned - earnedBefore;
+    assert.ok(
+      Math.abs(earnedDelta - expectedRawVtx) < 0.5,
+      `refined credits earned match ${expectedRawVtx} (got ${earnedDelta})`
+    );
+    assert.ok(
+      sim.teams[0].alloy >= expectedRawScrap,
+      `smelted alloy reaches at least ${expectedRawScrap} (got ${sim.teams[0].alloy})`
+    );
   }
 });
 
