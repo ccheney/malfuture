@@ -764,10 +764,15 @@ function buildAureliaCoreBuilding(id: string): ModelDef<CpuMesh> {
     body.addBeveledBox(-0.92, y0 + 0.68, -0.05, 2.75, 1.32, 2.55, 0.12, FM.aureliaWhite);
     body.addBox(-0.92, y0 + 1.4, -0.05, 2.35, 0.18, 2.15, FM.aureliaGold);
     body.addBox(-0.92, y0 + 0.78, 1.24, 1.85, 0.24, 0.12, FM.aureliaGlow);
-    // Right harvester docking bay + cantilevered assay bridge
+    // Right harvester docking bay + anchored cantilevered assay deck
     body.addBox(1.42, y0 + 0.06, 0.56, 1.62, 0.1, 2.25, FM.aureliaNavy);
     body.addBox(1.42, y0 + 0.12, 0.56, 0.28, 0.04, 1.95, FM.aureliaGlow);
-    body.addBox(1.42, y0 + 1.42, -0.52, 1.85, 0.24, 0.94, FM.aureliaWhite);
+    // Support pylons anchoring the assay bridge to the pad & joining the main hall
+    for (const pz of [-0.82, -0.22]) {
+      body.addBox(1.94, y0 + 0.66, pz, 0.24, 1.32, 0.22, FM.aureliaNavy);
+      body.addBox(1.94, y0 + 0.1, pz, 0.32, 0.16, 0.3, FM.aureliaGold);
+    }
+    body.addBox(1.28, y0 + 1.42, -0.52, 2.08, 0.24, 0.94, FM.aureliaWhite);
     body.addPrism(1.42, y0 + 2.02, -0.52, 6, 0.28, 0.38, 0.96, M.greenGlow);
 
     const beacon = new MeshBuilder();
@@ -1256,10 +1261,34 @@ function buildRustbornCoreBuilding(id: string): ModelDef<CpuMesh> {
     body.addBox(-0.88, y0 + 1.34, -0.05, 2.35, 0.24, 2.25, FM.rustPlate);
     body.addBox(-0.88, y0 + 0.54, 1.3, 1.45, 0.56, 0.14, FM.dieselGlow);
     body.addCylinder(-1.82, y0 + 1.82, -0.78, 0.12, 0.18, 1.15, 7, FM.rustDark);
-    // Crusher hopper & ramp on right
+    // Crusher hopper tower, grounded support legs, feed chute & ramp on right
     body.addBox(1.42, y0 + 0.08, 0.62, 1.62, 0.14, 2.15, FM.rustDark);
-    body.addPrism(1.48, y0 + 1.68, -0.68, 6, 0.66, 0.4, 0.85, FM.rustPlate);
-    body.addCrystalCluster(1.48, y0 + 2.08, -0.68, 4, 0.45, 0.88, { seed: 515, emissive: 1.4 });
+    body.addCylinder(1.48, y0 + 0.64, -0.68, 0.3, 0.42, 1.28, 6, FM.scrapIron);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        body.addPipe(
+          [
+            [1.48 + sx * 0.44, y0 + 0.02, -0.68 + sz * 0.44],
+            [1.48 + sx * 0.28, y0 + 1.32, -0.68 + sz * 0.28],
+          ],
+          0.08,
+          6,
+          FM.rustDark
+        );
+      }
+    }
+    body.addPrism(1.48, y0 + 1.28, -0.68, 6, 0.48, 0.44, 0.16, FM.rustDark);
+    body.addPrism(1.48, y0 + 1.66, -0.68, 6, 0.66, 0.42, 0.72, FM.rustPlate);
+    body.addCrystalCluster(1.48, y0 + 2.0, -0.68, 4, 0.45, 0.88, { seed: 515, emissive: 1.4 });
+    body.addPipe(
+      [
+        [1.12, y0 + 1.44, -0.62],
+        [0.36, y0 + 0.96, -0.28],
+      ],
+      0.16,
+      6,
+      FM.rustDark
+    );
     const beacon = new MeshBuilder();
     beacon.addCylinder(0, 0.18, 0, 0.12, 0.16, 0.32, 6, FM.dieselGlow);
     return makeModel(
