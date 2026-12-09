@@ -556,6 +556,7 @@ export interface AISimulationLike {
   canQueueResearch?: (team: number, id: string) => boolean;
   queueResearch?: (team: number, id: string) => boolean;
   upgradeYard?: (team: number, buildingId: number) => boolean;
+  upgradeFacility?: (team: number, buildingId: number) => boolean;
   startPackYard?: (team: number, buildingId: number) => boolean;
   sellBuilding?: (team: number, buildingId: number) => boolean;
   canDeployMcvAt?: (team: number, tx: number, tz: number, ignoreUnitId?: number | null) => boolean;

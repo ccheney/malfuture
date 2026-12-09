@@ -154,13 +154,22 @@ test('free tow rigs each claim a different visible wreck, the spare rig guards, 
   const spare = rigs.find((r) => entryOf(sim, r)?.targetId == null);
   assert.equal(entryOf(sim, must(spare))?.mode, 'guard', 'the rig left over guards');
 
-  const alloyBefore = sim.teams[0].alloy;
+  const rawScrapBefore = sim.teams[0].rawScrap;
   run(sim, 60, () => sim.wreckage.every((w) => w.id !== wA.id && w.id !== wB.id));
   assert.ok(
     sim.wreckage.every((w) => w.id !== wA.id && w.id !== wB.id),
     'both wrecks are towed home'
   );
-  assert.ok(sim.teams[0].alloy > alloyBefore, 'delivered wrecks pay Alloy');
+  assert.ok(sim.teams[0].rawScrap > rawScrapBefore, 'delivered wrecks deposit Raw Scrap');
+
+  // Adding a Scrap Smelter converts the delivered Raw Scrap into refined Alloy.
+  const smelter = placeNearSpawn(sim, 0, 'extractor');
+  assert.ok(smelter, 'Scrap Smelter placed to smelt towed wrecks');
+  const rawBeforeSmelt = sim.teams[0].rawScrap;
+  const alloyBeforeSmelt = sim.teams[0].alloy;
+  run(sim, 4);
+  assert.ok(sim.teams[0].rawScrap < rawBeforeSmelt, 'Scrap Smelter drains towed Raw Scrap');
+  assert.ok(sim.teams[0].alloy > alloyBeforeSmelt + 10, 'towed Raw Scrap converts into refined Alloy');
 });
 
 test('a rig sent after a wreck turns back when the team loses sight of it', () => {

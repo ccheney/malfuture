@@ -19,6 +19,7 @@ import {
   UNITS,
   RESEARCH,
   FACTIONS,
+  FACILITY_TIERS,
   YARD_TIERS,
   BUILD_RADIUS_TILES,
   SALVAGE_INFLUENCE_RADIUS,
@@ -58,6 +59,10 @@ export interface EconomyRates {
   salvCount: number;
   vtxStoragePct: number;
   alloyStoragePct: number;
+  rawVtxPct: number;
+  rawScrapPct: number;
+  vtxProcessCapPerMin: number;
+  scrapProcessCapPerMin: number;
 }
 
 export interface SavingTarget {
@@ -134,9 +139,12 @@ const MACRO_SAVING_TYPES = new Set([
 
 const DEFAULT_RESEARCH_PRIORITY = [
   'upg_harv_boost',
+  'upg_crystal_cracking',
+  'upg_scrap_smelting',
   'upg_armor_hp',
   'upg_wall_t2',
   'upg_rad_shield',
+  'upg_logistics_net',
   'upg_sat_optics',
   'upg_edict_overdrive',
   'upg_edict_silent_grid',
@@ -151,9 +159,12 @@ const DEFAULT_RESEARCH_PRIORITY = [
 
 const IRONBLOOM_RESEARCH_PRIORITY = [
   'upg_harv_boost',
+  'upg_scrap_smelting',
+  'upg_crystal_cracking',
   'upg_armor_hp',
   'upg_wall_t2',
   'upg_wall_t3',
+  'upg_logistics_net',
   'upg_voltaic_ammo',
   'upg_rad_shield',
   'upg_sat_optics',
@@ -168,9 +179,12 @@ const IRONBLOOM_RESEARCH_PRIORITY = [
 
 const CHITIN_RESEARCH_PRIORITY = [
   'upg_harv_boost',
+  'upg_crystal_cracking',
   'upg_rad_shield',
+  'upg_scrap_smelting',
   'upg_swarm_ai',
   'upg_armor_hp',
+  'upg_logistics_net',
   'upg_edict_overdrive',
   'upg_wall_t2',
   'upg_voltaic_ammo',
@@ -184,9 +198,12 @@ const CHITIN_RESEARCH_PRIORITY = [
 
 const ATTACKER_RESEARCH_PRIORITY = [
   'upg_harv_boost',
+  'upg_crystal_cracking',
+  'upg_scrap_smelting',
   'upg_sensors',
   'upg_sat_optics',
   'upg_armor_hp',
+  'upg_logistics_net',
   'upg_edict_scorched',
   'upg_voltaic_ammo',
   'upg_edict_overdrive',
@@ -204,6 +221,9 @@ const DEFENDER_RESEARCH_PRIORITY = [
   'upg_power_grid',
   'upg_edict_overdrive',
   'upg_harv_boost',
+  'upg_scrap_smelting',
+  'upg_crystal_cracking',
+  'upg_logistics_net',
   'upg_voltaic_ammo',
   'upg_ai_telemetry',
   'upg_rad_shield',
@@ -216,7 +236,10 @@ const DEFENDER_RESEARCH_PRIORITY = [
 
 const DOOMSDAY_RESEARCH_PRIORITY = [
   'upg_harv_boost',
+  'upg_crystal_cracking',
+  'upg_scrap_smelting',
   'upg_power_grid',
+  'upg_logistics_net',
   'upg_sat_optics',
   'upg_sensors',
   'upg_armor_hp',
@@ -393,6 +416,25 @@ export class AIEconomicSolver {
     return false;
   }
 
+  _getPowerAndWorkerCounts(
+    ts: AITeamState,
+    myBuildings: AIBuildingState[],
+    myUnits: AIUnitState[]
+  ): { harvCount: number; salvCount: number; pendingPower: number; powerMargin: number } {
+    let harvCount = 0;
+    let salvCount = 0;
+    for (let i = 0; i < myUnits.length; i++) {
+      const t = myUnits[i].type;
+      if (t === 'harvester') harvCount++;
+      else if (t === 'salvager' || UNITS[t]?.isSalvager) salvCount++;
+    }
+    const pendingPower = myBuildings
+      .filter((b) => (b.type === 'power' || b.type === 'geotap') && (b.buildProgress ?? 1.0) < 1.0)
+      .reduce((acc, b) => acc + (BUILDINGS[b.type]?.power || 100), 0);
+    const powerMargin = (ts.powerProduced || 0) + pendingPower - (ts.powerConsumed || 0);
+    return { harvCount, salvCount, pendingPower, powerMargin };
+  }
+
   computeEconomyRates(
     teamState: AITeamState | null | undefined,
     myBuildings: AIBuildingState[],
@@ -403,24 +445,19 @@ export class AIEconomicSolver {
     const factionId = ts.faction || ts.factionId || 'ironbloom';
     const faction = FACTIONS[factionId] || FACTIONS.ironbloom;
 
-    let harvCount = 0;
-    let salvCount = 0;
-    for (let i = 0; i < myUnits.length; i++) {
-      const t = myUnits[i].type;
-      if (t === 'harvester') harvCount++;
-      else if (t === 'salvager' || UNITS[t]?.isSalvager) salvCount++;
-    }
+    const { harvCount, salvCount, pendingPower, powerMargin } = this._getPowerAndWorkerCounts(ts, myBuildings, myUnits);
 
-    const pendingPower = myBuildings
-      .filter((b) => (b.type === 'power' || b.type === 'geotap') && (b.buildProgress ?? 1.0) < 1.0)
-      .reduce((acc, b) => acc + (BUILDINGS[b.type]?.power || 100), 0);
-    const powerMargin = (ts.powerProduced || 0) + pendingPower - (ts.powerConsumed || 0);
-
-    const alloyPerMin = Math.round((ts.alloyIncome || 0) * 60 * 10) / 10;
+    const alloyPerSec = Math.max(ts.alloyIncome || 0, ts.scrapProcessRate || 0);
+    const alloyPerMin = Math.round(alloyPerSec * 60 * 10) / 10;
     const estHarvVtxMin = harvCount * 360 * (faction.harvestMult ?? 1.0);
     const relayVtxMin = (ts.vtxRelayIncome || 0) * 60;
+    const vtxProcessCapPerMin = Math.round((ts.vtxProcessCap || 0) * 60);
+    const scrapProcessCapPerMin = Math.round((ts.scrapProcessCap || 0) * 60 * 10) / 10;
+    const liveProcessVtxMin = (ts.vtxProcessRate || 0) * 60;
+    const cappedHarvVtxMin = vtxProcessCapPerMin > 0 ? Math.min(estHarvVtxMin, vtxProcessCapPerMin) : estHarvVtxMin;
+    const structuralVtxMin = Math.max(cappedHarvVtxMin, liveProcessVtxMin) + relayVtxMin;
 
-    // Observed earned rate smoothed with structural estimate
+    // Observed earned rate smoothed with live facility processing & structural estimate
     const totalEarned = this.sim?.stats?.[this.team]?.earned || 0;
     const dtEarned = time - this._lastEarnedSample.time;
     if (dtEarned >= 6.0) {
@@ -429,13 +466,17 @@ export class AIEconomicSolver {
     }
     const vtxPerMin =
       this._lastEarnedSample.time > 0
-        ? Math.round(this._lastEarnedSample.vtxPerMin * 0.65 + (estHarvVtxMin + relayVtxMin) * 0.35)
-        : Math.round(estHarvVtxMin + relayVtxMin);
+        ? Math.round(this._lastEarnedSample.vtxPerMin * 0.6 + structuralVtxMin * 0.4)
+        : Math.round(structuralVtxMin);
 
     const targetVtxPerMin = time < 180 ? 600 : time < 360 ? 950 : 1250;
     const targetAlloyPerMin = time < 180 ? 150 : time < 360 ? 240 : 320;
     const vtxStoragePct = (ts.credits || 0) / Math.max(1, ts.storageCap || 2000);
     const alloyStoragePct = (ts.alloy || 0) / Math.max(1, ts.alloyStorageCap || 1000);
+    const rawVtxCap = ts.rawVtxCap || 0;
+    const rawScrapCap = ts.rawScrapCap || 0;
+    const rawVtxPct = rawVtxCap > 0 ? Math.min(1, (ts.rawVtx || 0) / rawVtxCap) : 0;
+    const rawScrapPct = rawScrapCap > 0 ? Math.min(1, (ts.rawScrap || 0) / rawScrapCap) : 0;
 
     return {
       vtxPerMin,
@@ -449,6 +490,10 @@ export class AIEconomicSolver {
       salvCount,
       vtxStoragePct,
       alloyStoragePct,
+      rawVtxPct,
+      rawScrapPct,
+      vtxProcessCapPerMin,
+      scrapProcessCapPerMin,
     };
   }
 
@@ -1629,12 +1674,27 @@ export class AIEconomicSolver {
       wallCount >= 2 && Boolean(this.findBuildSpot('wallgate', myBuildings, perceptionSnap, influenceMap));
     const canWallTurret = () =>
       wallCount >= 2 && Boolean(this.findBuildSpot('wallturret', myBuildings, perceptionSnap, influenceMap));
+    const hasUpgradableFacility = (type: 'refinery' | 'extractor'): boolean => {
+      const maxTier = this.allowTech && !easy ? 3 : 2;
+      for (let i = 0; i < myBuildings.length; i++) {
+        const b = myBuildings[i];
+        if (!b || b.type !== type || (b.buildProgress ?? 1.0) < 1.0 || b.packing || b.poweredOff) continue;
+        const curTier = b.yardTier || 1;
+        if (curTier >= maxTier || (b.upgradingTier ?? 0) > 0) continue;
+        const spec = FACILITY_TIERS[type][curTier + 1];
+        if (spec && this.sim?.hasPrereqs?.(this.team, spec.prereq)) return true;
+      }
+      return false;
+    };
+    const preferUpgradeRefinery = refCount >= 2 && hasUpgradableFacility('refinery');
+    const preferUpgradeExtractor = extractorCount >= 2 && hasUpgradableFacility('extractor');
     const activeScrap = this._getActiveScrapFields(perceptionSnap);
     const uncoveredScrap = this._getUncoveredScrapFields(myBuildings, perceptionSnap);
     const maxTotalExtractors = nomadicActive ? (nomadicCap <= 10 ? 1 : 2) : 1 + (easy ? 0 : 2); // 1 early + max 2 expansion Smelters near contested scrapFields
     const canBuildExpansionSmelter = () =>
       extractorCount >= 1 &&
       extractorCount < maxTotalExtractors &&
+      !preferUpgradeExtractor &&
       hasFactory &&
       (isAtk ? time >= 60 : time >= 120) &&
       uncoveredScrap.length > 0 &&
@@ -1816,7 +1876,7 @@ export class AIEconomicSolver {
       } else if (canBuildExpansionSmelter()) {
         desired = 'extractor';
         reason = 'rate_alloy_expand';
-      } else if (refCount < desiredRefineries) {
+      } else if (refCount < desiredRefineries && !preferUpgradeRefinery) {
         desired = 'refinery';
         reason = 'economy_scale';
       } else if (hasTechComplete && obeliskCount < effMaxObelisks) {
@@ -1842,6 +1902,7 @@ export class AIEconomicSolver {
       reason = 'early_base_defense';
     } else if (
       refCount < Math.min(isAtk ? 3 : 2, desiredRefineries) &&
+      !preferUpgradeRefinery &&
       (rates.vtxPerMin < rates.targetVtxPerMin || brainState?.shouldExpand || isAtk)
     ) {
       desired = 'refinery';
@@ -1901,7 +1962,7 @@ export class AIEconomicSolver {
     } else if (turretCount < Math.min(2, effMaxTurrets)) {
       desired = 'turret';
       reason = 'base_defense';
-    } else if (refCount < desiredRefineries) {
+    } else if (refCount < desiredRefineries && !preferUpgradeRefinery) {
       desired = 'refinery';
       reason = 'economy_scale';
     } else if (hasRadar && ((obs.air || 0) > 0 || (isDef && !easy && time > 160)) && samCount < effMaxSam) {
@@ -2073,8 +2134,27 @@ export class AIEconomicSolver {
               : factionId === 'ironbloom' && wallCount >= 4
                 ? IRONBLOOM_RESEARCH_PRIORITY
                 : DEFAULT_RESEARCH_PRIORITY;
-    const rawPriority = !this.allowTech ? ['upg_rad_shield', 'upg_harv_boost', 'upg_wall_t2'] : baseList;
+    const rawPriority = !this.allowTech
+      ? ['upg_rad_shield', 'upg_harv_boost', 'upg_crystal_cracking', 'upg_scrap_smelting', 'upg_wall_t2']
+      : baseList;
     const priority = rawPriority.filter((id) => this._isResearchAllowed(id, factionId));
+    // Bump catalytic cracking or induction smelting when raw hoppers are filling up.
+    const rawVtxHigh = (ts.rawVtxCap || 0) > 0 && (ts.rawVtx || 0) > (ts.rawVtxCap || 0) * 0.45;
+    const rawScrapHigh = (ts.rawScrapCap || 0) > 0 && (ts.rawScrap || 0) > (ts.rawScrapCap || 0) * 0.45;
+    if (rawScrapHigh) {
+      const idx = priority.indexOf('upg_scrap_smelting');
+      if (idx > 0) {
+        priority.splice(idx, 1);
+        priority.unshift('upg_scrap_smelting');
+      }
+    }
+    if (rawVtxHigh) {
+      const idx = priority.indexOf('upg_crystal_cracking');
+      if (idx > 0) {
+        priority.splice(idx, 1);
+        priority.unshift('upg_crystal_cracking');
+      }
+    }
 
     for (let i = 0; i < priority.length; i++) {
       const id = priority[i];
@@ -2164,9 +2244,18 @@ export class AIEconomicSolver {
     const salvCount = counts.salvager || 0;
     const salvInQueue = (ts.queues?.vehicle || []).filter((q) => q && q.type === 'salvager').length;
     const totalSalvagers = salvCount + salvInQueue;
-    const completedExtractors = myBuildings.filter(
+    const completedRefineriesList = myBuildings.filter(
+      (b) => b && b.type === 'refinery' && (b.buildProgress ?? 1.0) >= 1.0
+    );
+    const completedExtractorsList = myBuildings.filter(
       (b) => b && b.type === 'extractor' && (b.buildProgress ?? 1.0) >= 1.0
-    ).length;
+    );
+    const completedRefs = completedRefineriesList.length;
+    const completedExtractors = completedExtractorsList.length;
+    const refTierSum = completedRefineriesList.reduce((sum, b) => sum + Math.max(1, b.yardTier || 1), 0);
+    const extTierSum = completedExtractorsList.reduce((sum, b) => sum + Math.max(1, b.yardTier || 1), 0);
+    const refUpgradeBonus = Math.max(0, refTierSum - completedRefs);
+    const extUpgradeBonus = Math.max(0, extTierSum - completedExtractors);
     const activeScrapCount = this._getActiveScrapFields(perceptionSnap).length;
 
     const hasFactory = this._hasBuilding(myBuildings, 'factory', true);
@@ -2190,21 +2279,53 @@ export class AIEconomicSolver {
         dd?.enemies?.some((e) => e.cannonCount > 0 || e.wonderStage > 0))
     );
 
-    const baseDesiredHarvs = chitin ? Math.min(4, this.targetHarvesters + 1) : this.targetHarvesters;
-    const desiredHarvs = isAtk
+    const isElite = this.difficulty === 'brutal' || this.difficulty === 'unfair';
+    const isHard = this.difficulty === 'hard';
+    const scaledHarvTarget = easy
+      ? Math.min(2, this.targetHarvesters)
+      : isElite
+        ? Math.min(
+            6,
+            Math.max(this.targetHarvesters, 4 + Math.min(2, Math.floor((completedRefs + refUpgradeBonus) / 2)))
+          )
+        : isHard
+          ? Math.min(
+              5,
+              Math.max(this.targetHarvesters, 3 + Math.min(2, Math.floor((completedRefs + refUpgradeBonus) / 2)))
+            )
+          : Math.min(3, this.targetHarvesters + (refUpgradeBonus >= 1 ? 1 : 0));
+    const baseDesiredHarvs = chitin
+      ? Math.min(easy ? 2 : isElite ? 6 : isHard ? 5 : 4, scaledHarvTarget + 1)
+      : scaledHarvTarget;
+    const rawVtxSaturated = (ts.rawVtxCap || 0) > 0 && (ts.rawVtx || 0) > (ts.rawVtxCap || 0) * 0.8;
+    const uncappedDesiredHarvs = isAtk
       ? Math.max(baseDesiredHarvs, easy ? 2 : this.difficulty === 'normal' ? 3 : 4)
       : isDef
-        ? Math.min(2, baseDesiredHarvs)
+        ? Math.min(easy ? 2 : 3, baseDesiredHarvs)
         : baseDesiredHarvs;
-    const desiredSalvagers =
+    const desiredHarvs = rawVtxSaturated
+      ? Math.min(uncappedDesiredHarvs, Math.max(2, completedRefs))
+      : uncappedDesiredHarvs;
+    const rawScrapSaturated = (ts.rawScrapCap || 0) > 0 && (ts.rawScrap || 0) > (ts.rawScrapCap || 0) * 0.8;
+    const baseDesiredSalvagers =
       completedExtractors > 0 && activeScrapCount > 0
-        ? Math.min(
-            completedExtractors * 2,
-            easy
-              ? completedExtractors
-              : Math.max(completedExtractors, Math.min(activeScrapCount, completedExtractors * 2))
-          )
+        ? easy
+          ? Math.min(2, completedExtractors)
+          : isElite
+            ? Math.min(5, Math.max(2, completedExtractors + 1 + Math.min(3, extUpgradeBonus) + (rustborn ? 1 : 0)))
+            : isHard
+              ? Math.min(4, Math.max(2, completedExtractors + 1 + Math.min(2, extUpgradeBonus) + (rustborn ? 1 : 0)))
+              : Math.min(
+                  3,
+                  Math.max(
+                    completedExtractors,
+                    Math.min(activeScrapCount, completedExtractors + 1 + Math.min(1, extUpgradeBonus))
+                  )
+                )
         : 0;
+    const desiredSalvagers = rawScrapSaturated
+      ? Math.min(baseDesiredSalvagers, Math.max(1, completedExtractors))
+      : baseDesiredSalvagers;
     const needHarvUrgent = hasFactory && totalHarvs === 0;
     const needSalvUrgent = hasFactory && completedExtractors > 0 && activeScrapCount > 0 && totalSalvagers === 0;
     if (combatCount >= this.maxCombatUnits && !needHarvUrgent && !needSalvUrgent) return null;
@@ -2246,7 +2367,10 @@ export class AIEconomicSolver {
         savingRefinery ||
         savingDoomsdayTech ||
         savingRadar ||
-        (savingFactory && (combatCount >= 2 || this._preFactoryDroidsQueued >= 4)) ||
+        (savingFactory &&
+          (combatCount >= 2 ||
+            this._preFactoryDroidsQueued >= 4 ||
+            (!baseTakingHeavyDamage && combatCount >= 1 && (ts.credits || 0) >= (activeSaving.credits || 0) * 0.65))) ||
         nearBuildingGoal ||
         (!brainState?.shouldDefend && combatCount >= minSaveDefenders));
 
@@ -2297,7 +2421,7 @@ export class AIEconomicSolver {
       if (!mcvPopExempt && popUsage && popUsedTotal + popCost > popCap) return false;
       if (!mcvPopExempt && !isEconWorker && isPopCapped) return false;
       if (!this.sim?.canQueueProduction?.(this.team, category, uType)) return false;
-      if (uType === 'harvester') return true;
+      if (uType === 'harvester' && totalHarvs < 2) return true;
       if (isEconWorker && totalSalvagers < completedExtractors) return true;
       const eff = this._getEffectiveCost(uDef);
       const effAvailAlloy = ignoreDefenderBuffer ? Math.max(0, (ts.alloy || 0) - alloyReserve) : availAlloy;
@@ -2618,6 +2742,11 @@ export class AIEconomicSolver {
       }
     }
 
+    // 0b. Upgrade Refineries & Scrap Smelters (T1 -> T2 -> T3) when raw hoppers back up or mid/late workers scale
+    if (!this._savingForYard && typeof sim.upgradeFacility === 'function') {
+      this._tryUpgradeFacilities(ts, myBuildings, myUnits);
+    }
+
     // 1. Place any ready building cleanly (reusing planned spot when valid; refund via cancelProduction if unplaceable)
     if (ts.readyBuilding) {
       let spot: { tx: number; tz: number } | null = null;
@@ -2787,6 +2916,61 @@ export class AIEconomicSolver {
       savingForBuilding: this._savingForBuilding,
       savingForResearch: this._savingForResearch,
     };
+  }
+
+  _tryUpgradeFacilities(ts: AITeamState, myBuildings: AIBuildingState[], myUnits: AIUnitState[]): boolean {
+    const sim = this.sim;
+    if (!sim || typeof sim.upgradeFacility !== 'function' || ts.lowPower) return false;
+    const time = sim.time || 0;
+    const easy = this.difficulty === 'easy';
+    const maxTier = this.allowTech && !easy ? 3 : 2;
+    const { harvCount, salvCount, powerMargin } = this._getPowerAndWorkerCounts(ts, myBuildings, myUnits);
+    const noPowerModel = (ts.powerProduced || 0) === 0 && (ts.powerConsumed || 0) === 0;
+    const refCount = this._countBuildings(myBuildings, 'refinery');
+    const extCount = this._countBuildings(myBuildings, 'extractor');
+    const rawVtxCap = ts.rawVtxCap || 0;
+    const rawScrapCap = ts.rawScrapCap || 0;
+    const rawVtxPct = rawVtxCap > 0 ? (ts.rawVtx || 0) / rawVtxCap : 0;
+    const rawScrapPct = rawScrapCap > 0 ? (ts.rawScrap || 0) / rawScrapCap : 0;
+
+    const candidates: Array<{ b: AIBuildingState; priority: number; cost: number; alloyCost: number }> = [];
+    for (let i = 0; i < myBuildings.length; i++) {
+      const b = myBuildings[i];
+      if (!b || (b.type !== 'refinery' && b.type !== 'extractor')) continue;
+      if ((b.buildProgress ?? 1.0) < 1.0 || b.packing || b.poweredOff) continue;
+      const curTier = b.yardTier || 1;
+      if (curTier >= maxTier || (b.upgradingTier ?? 0) > 0) continue;
+      const nextTier = curTier + 1;
+      const spec = FACILITY_TIERS[b.type][nextTier];
+      if (!spec || !sim.hasPrereqs?.(this.team, spec.prereq)) continue;
+      if (!noPowerModel && powerMargin < Math.abs(spec.powerDelta)) continue;
+
+      const isRef = b.type === 'refinery';
+      const backlogTriggered = isRef ? rawVtxPct > 0.45 : rawScrapPct > 0.45;
+      const workerTriggered = isRef
+        ? nextTier === 2
+          ? harvCount >= 3 || (harvCount >= 2 && refCount === 1 && time >= 120)
+          : harvCount >= 4 || (harvCount >= 3 && time >= 240)
+        : nextTier === 2
+          ? salvCount >= 2 || (salvCount >= 1 && extCount === 1 && time >= 150)
+          : salvCount >= 3 || (salvCount >= 2 && time >= 260);
+      if (!backlogTriggered && !workerTriggered) continue;
+      if ((ts.credits || 0) < spec.cost || (ts.alloy || 0) < spec.alloyCost) continue;
+
+      const pct = isRef ? rawVtxPct : rawScrapPct;
+      // Prefer highest-tier facility first (DR slot 0 gets 100% weight) and more heavily backlogged resource.
+      const priority = (backlogTriggered ? 100 + pct * 50 : 20) + curTier * 15;
+      candidates.push({ b, priority, cost: spec.cost, alloyCost: spec.alloyCost });
+    }
+
+    if (candidates.length === 0) return false;
+    candidates.sort((a, b) => b.priority - a.priority || a.b.id - b.b.id);
+    for (let i = 0; i < candidates.length; i++) {
+      if (sim.upgradeFacility(this.team, candidates[i].b.id)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   _manageLaunchpads(
