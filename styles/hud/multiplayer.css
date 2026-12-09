@@ -342,6 +342,11 @@
   border-color: color-mix(in srgb, var(--a) 60%, transparent);
 }
 
+.mp-fc:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
+}
+
 .mp-fc.on,
 .mp-fc[aria-pressed='true'] {
   color: var(--chalk);
@@ -384,8 +389,10 @@
   border-bottom: 1px solid rgba(132, 190, 228, 0.1);
 }
 
-.mp-ltr:hover {
+.mp-ltr:hover,
+.mp-ltr:focus-visible {
   background: rgba(44, 246, 255, 0.05);
+  outline: none;
 }
 
 .mp-lobby-thumb {
@@ -1129,7 +1136,7 @@
   font-weight: 700;
   padding: 0 8px;
   border: 1px solid rgba(138, 186, 224, 0.22);
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(8, 13, 21, 0.86);
   color: #9cb0c7;
   white-space: nowrap;

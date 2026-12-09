@@ -522,12 +522,12 @@
   color: var(--voltaic);
 }
 
-/* Never scroll at 1440x900 in any mode */
 .fs-col-rules #lobby-setup-pane.fs-rules-pane,
 .fs-col-rules #lobby-mutators-pane.fs-muts-pane {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 0;
   gap: 0;
 }

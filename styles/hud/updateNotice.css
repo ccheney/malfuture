@@ -27,7 +27,7 @@
   gap: 6px 10px;
   padding: 5px 5px 5px 12px;
   border: 1px solid rgba(44, 246, 255, 0.52);
-  border-radius: 6px;
+  border-radius: 0;
   background: linear-gradient(180deg, rgba(10, 20, 32, 0.96) 0%, rgba(6, 12, 20, 0.98) 100%);
   color: var(--chalk, #eef3fa);
   box-shadow:
@@ -126,9 +126,9 @@
 .update-notice-refresh {
   padding: 5px 11px;
   border: 1px solid var(--voltaic, #2cf6ff);
-  border-radius: 4px;
+  border-radius: 0;
   background: var(--voltaic, #2cf6ff);
-  color: #04131a;
+  color: var(--on-cyan, #06121a);
   font-family: var(--font-display, system-ui, sans-serif);
   font-size: 0.74rem;
   font-weight: 700;
@@ -151,7 +151,7 @@
   height: 26px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 0;
   background: transparent;
   color: #b4c8dc;
   font-size: 1rem;

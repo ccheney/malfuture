@@ -407,13 +407,13 @@ test('Guided Skirmish & New Seed Rematch helpers + HUD/CSS/HTML wiring invariant
   assert.match(ftueCss, /\[data-reduced-motion=['"]true['"]\]/);
   assert.ok(!/\.prod-(card|thumb|art|pop|power|lock|queue)/.test(ftueCss));
 
-  // The coach sits above the Holo-Comms box (bottom 108px, at most 92px tall) whether or not it is active
+  // Holo-Comms sits top-right beside the minimap (top 68px, right 312px), clear of the lower-right FTUE coach
   const holoCss = readRepoFile('styles', 'hud', 'holoComms.css');
-  assert.match(holoCss, /#holo-comms-panel,\n\.holo-comms-panel \{[^}]*right: 354px;\s*bottom: 108px;/);
+  assert.match(holoCss, /#holo-comms-panel,\n\.holo-comms-panel \{[^}]*top: 68px;\s*right: 312px;\s*bottom: auto;/);
   const coachRule = ftueCss.slice(ftueCss.indexOf('#ftue-coach-panel,\n.ftue-coach-panel {'));
-  assert.match(coachRule, /^[^}]*right: 354px;\s*bottom: 208px;/);
+  assert.match(coachRule, /^[^}]*right: 354px;\s*bottom: 108px;/);
   assert.doesNotMatch(ftueCss, /holo-comms-panel\.is-active/);
-  assert.match(ftueCss, /#holo-comms-panel\.is-log-open\) #ftue-coach-panel \{\s*bottom: 376px;/);
+  assert.match(ftueCss, /body\.has-command-bar #ftue-coach-panel[\s\S]*?bottom: 312px;/);
 });
 
 interface FakeFogGrid {

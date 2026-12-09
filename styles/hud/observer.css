@@ -65,13 +65,16 @@ body.observer-mode #alert-stack {
   z-index: 25;
 }
 
-/* Faction comms stay clear of the caster dock column. */
+/* Faction comms stay clear of the caster dock column, top-right alert stack, and bottom replay bar. */
 body.observer-mode #holo-comms-panel {
+  top: auto;
+  bottom: 96px;
   right: 368px;
 }
 
 body.observer-mode #inspector-card {
-  bottom: 88px;
+  position: fixed;
+  bottom: 96px;
   left: 264px;
   transform: none;
   max-width: 340px;
@@ -113,9 +116,9 @@ body.observer-mode #inspector-card {
   align-items: center;
   gap: 8px;
   padding: 4px 8px;
-  background: rgba(9, 14, 22, 0.9);
-  border: 1px solid rgba(124, 178, 218, 0.3);
-  border-radius: 6px;
+  background: rgba(9, 14, 22, 0.92);
+  border: 1px solid rgba(124, 178, 218, 0.34);
+  border-radius: 0;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
   pointer-events: auto;
 }
@@ -133,7 +136,7 @@ body.observer-mode #inspector-card {
   background: rgba(20, 31, 48, 0.9);
   border: 1px solid rgba(44, 246, 255, 0.35);
   color: #d6ecff;
-  border-radius: 4px;
+  border-radius: 0;
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 800;
@@ -150,6 +153,11 @@ body.observer-mode #inspector-card {
 .obs-scoreboard-toggle:hover {
   border-color: var(--voltaic);
   color: #ffffff;
+}
+
+.obs-scoreboard-toggle:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
 }
 
 .obs-scoreboard-toggle[aria-pressed='true'] {
@@ -215,10 +223,10 @@ body.observer-mode #inspector-card {
   gap: 3px;
   min-width: 0;
   padding: 6px 9px;
-  background: rgba(9, 14, 22, 0.9);
-  border: 1px solid rgba(124, 178, 218, 0.28);
+  background: rgba(9, 14, 22, 0.92);
+  border: 1px solid rgba(124, 178, 218, 0.3);
   border-top: 3px solid var(--team-col, #2cf6ff);
-  border-radius: 6px;
+  border-radius: 0;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   cursor: pointer;
   transition:
@@ -229,8 +237,13 @@ body.observer-mode #inspector-card {
 
 .obs-team-card:hover {
   border-color: var(--team-col, #2cf6ff);
-  background: rgba(14, 22, 34, 0.95);
+  background: rgba(14, 22, 34, 0.96);
   transform: translateY(-1px);
+}
+
+.obs-team-card:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
 }
 
 .obs-team-card.is-pov {
@@ -298,7 +311,7 @@ body.observer-mode #inspector-card {
   font-size: 9px;
   font-weight: 700;
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.08);
   color: #bfd4ea;
   text-transform: uppercase;
@@ -313,19 +326,28 @@ body.observer-mode #inspector-card {
   background: rgba(20, 31, 48, 0.85);
   border: 1px solid rgba(124, 178, 218, 0.35);
   color: #b4cbe0;
-  border-radius: 4px;
+  border-radius: 0;
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 700;
-  padding: 1px 5px;
+  padding: 2px 6px;
   cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
 }
 
 .obs-pov-eye:hover,
 .obs-pov-eye[aria-pressed='true'] {
-  color: #061018;
+  color: #06121a;
   background: var(--team-col, #2cf6ff);
   border-color: var(--team-col, #2cf6ff);
+}
+
+.obs-pov-eye:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
 }
 
 .obs-team-metrics {
@@ -396,10 +418,10 @@ body.observer-mode #inspector-card {
   max-height: calc(100vh - 212px);
   display: flex;
   flex-direction: column;
-  background: rgba(9, 14, 22, 0.92);
-  border: 1px solid rgba(44, 246, 255, 0.3);
-  border-radius: 6px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+  background: rgba(9, 14, 22, 0.94);
+  border: 1px solid rgba(44, 246, 255, 0.38);
+  border-radius: 0;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.56);
   pointer-events: auto;
   overflow: hidden;
 }
@@ -414,26 +436,35 @@ body.observer-mode #inspector-card {
   gap: 3px;
   padding: 5px 6px;
   background: rgba(15, 24, 37, 0.96);
-  border-bottom: 1px solid rgba(124, 178, 218, 0.2);
+  border-bottom: 1px solid rgba(124, 178, 218, 0.22);
 }
 
 .obs-caster-tab {
   flex: 1 1 auto;
   background: rgba(20, 30, 46, 0.85);
-  border: 1px solid rgba(124, 178, 218, 0.22);
+  border: 1px solid rgba(124, 178, 218, 0.24);
   color: #9bb4cd;
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 700;
   padding: 4px 5px;
-  border-radius: 4px;
+  border-radius: 0;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    color 0.12s ease,
+    border-color 0.12s ease,
+    background-color 0.12s ease;
 }
 
 .obs-caster-tab:hover {
   color: #eef6ff;
   border-color: rgba(44, 246, 255, 0.45);
+}
+
+.obs-caster-tab:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 1px;
 }
 
 .obs-caster-tab[aria-selected='true'] {
@@ -449,12 +480,22 @@ body.observer-mode #inspector-card {
   padding: 0;
   background: rgba(20, 30, 46, 0.9);
   border: 1px solid rgba(124, 178, 218, 0.25);
-  border-radius: 4px;
+  border-radius: 0;
   color: #a4bdd6;
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.obs-caster-toggle:hover {
+  border-color: var(--voltaic);
+  color: #ffffff;
+}
+
+.obs-caster-toggle:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 1px;
 }
 
 .obs-caster-body {
@@ -507,7 +548,7 @@ body.observer-mode #inspector-card {
   flex-direction: column;
   gap: 4px;
   padding: 6px 7px;
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(16, 25, 38, 0.78);
   border-left: 3px solid var(--team-col, #2cf6ff);
 }
@@ -531,7 +572,7 @@ body.observer-mode #inspector-card {
   font-family: var(--font-mono);
   font-size: 9.5px;
   padding: 2px 5px;
-  border-radius: 3px;
+  border-radius: 0;
   background: rgba(44, 246, 255, 0.12);
   border: 1px solid rgba(44, 246, 255, 0.28);
   color: #daf6ff;
@@ -570,8 +611,18 @@ body.observer-mode #inspector-card {
   background: rgba(20, 30, 46, 0.8);
   border: 1px solid rgba(124, 178, 218, 0.25);
   color: #9cb4cd;
-  border-radius: 3px;
+  border-radius: 0;
   cursor: pointer;
+}
+
+.obs-graph-btn:hover {
+  border-color: rgba(44, 246, 255, 0.55);
+  color: #ffffff;
+}
+
+.obs-graph-btn:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 1px;
 }
 
 .obs-graph-btn.is-active {
@@ -586,7 +637,7 @@ body.observer-mode #inspector-card {
   display: block;
   background: rgba(6, 10, 16, 0.92);
   border: 1px solid rgba(124, 178, 218, 0.22);
-  border-radius: 4px;
+  border-radius: 0;
 }
 
 /* ----------------------------------------------------------------------------
@@ -602,9 +653,9 @@ body.observer-mode #inspector-card {
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px;
-  background: rgba(9, 14, 22, 0.93);
-  border: 1px solid rgba(44, 246, 255, 0.42);
-  border-radius: 7px;
+  background: rgba(9, 14, 22, 0.94);
+  border: 1px solid rgba(44, 246, 255, 0.44);
+  border-radius: 0;
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.6);
   pointer-events: auto;
 }
@@ -643,15 +694,29 @@ body.observer-mode #inspector-card {
 
 .obs-event-marker {
   position: absolute;
-  top: 1px;
-  width: 6px;
-  height: 6px;
+  top: 0;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   transform: translateX(-50%);
   background: #ffd166;
   box-shadow: 0 0 6px currentColor;
   pointer-events: auto;
   cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.obs-event-marker::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.obs-event-marker:hover,
+.obs-event-marker:focus-visible {
+  transform: translateX(-50%) scale(1.35);
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
 }
 
 .obs-event-marker.is-elimination {
@@ -703,7 +768,7 @@ body.observer-mode #inspector-card {
   bottom: 24px;
   transform: translateX(-50%);
   padding: 2px 6px;
-  border-radius: 3px;
+  border-radius: 0;
   background: rgba(7, 11, 18, 0.96);
   border: 1px solid rgba(44, 246, 255, 0.55);
   font-family: var(--font-mono);
@@ -746,7 +811,7 @@ body.observer-mode #inspector-card {
   font-weight: 800;
   color: #ff6b78;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(255, 71, 87, 0.16);
   border: 1px solid rgba(255, 71, 87, 0.45);
 }
@@ -770,7 +835,7 @@ body.observer-mode #inspector-card {
   align-items: center;
   gap: 6px;
   padding: 2px 7px;
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(44, 246, 255, 0.14);
   border: 1px solid rgba(44, 246, 255, 0.45);
   color: var(--voltaic);
@@ -782,15 +847,15 @@ body.observer-mode #inspector-card {
 }
 
 .obs-seek-cancel {
-  height: 18px;
-  padding: 0 6px;
+  height: 22px;
+  padding: 0 7px;
   font-size: 9px;
 }
 
 .obs-btn {
   height: 24px;
   padding: 0 8px;
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(20, 31, 46, 0.92);
   border: 1px solid rgba(124, 178, 218, 0.34);
   color: #d6e4f2;
@@ -798,11 +863,25 @@ body.observer-mode #inspector-card {
   font-size: 10px;
   font-weight: 700;
   cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 
 .obs-btn:hover {
   border-color: var(--voltaic);
+  background: rgba(44, 246, 255, 0.14);
   color: #ffffff;
+}
+
+.obs-btn:active {
+  transform: translateY(1px);
+}
+
+.obs-btn:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
 }
 
 .obs-btn.is-active,
@@ -826,13 +905,23 @@ body.observer-mode #inspector-card {
 .obs-pov-select {
   height: 24px;
   padding: 0 8px;
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(16, 26, 40, 0.95);
   border: 1px solid rgba(124, 178, 218, 0.38);
   color: #e4f1fc;
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
+  cursor: pointer;
+}
+
+.obs-pov-select:hover {
+  border-color: var(--voltaic);
+}
+
+.obs-pov-select:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: 2px;
 }
 
 .obs-divergence-banner {
@@ -841,7 +930,7 @@ body.observer-mode #inspector-card {
   justify-content: space-between;
   gap: 8px;
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(245, 185, 59, 0.16);
   border: 1px solid rgba(245, 185, 59, 0.52);
   color: #ffd77a;
@@ -874,7 +963,7 @@ body.observer-mode #inspector-card {
   padding: 20px 22px;
   background: linear-gradient(180deg, rgba(16, 24, 38, 0.96), rgba(9, 14, 22, 0.97));
   border: 1px solid rgba(44, 246, 255, 0.55);
-  border-radius: 8px;
+  border-radius: 0;
   box-shadow: 0 20px 56px rgba(0, 0, 0, 0.72);
   display: flex;
   flex-direction: column;
@@ -915,7 +1004,7 @@ body.observer-mode #inspector-card {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 10px;
-  border-radius: 5px;
+  border-radius: 0;
   background: rgba(14, 22, 35, 0.85);
   border-left: 3px solid var(--team-col, #2cf6ff);
   font-size: 12px;
@@ -986,7 +1075,7 @@ body.observer-mode #inspector-card {
   margin-top: 6px;
   padding: 7px 8px;
   border: 1px solid rgba(44, 246, 255, 0.28);
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(10, 18, 30, 0.75);
 }
 

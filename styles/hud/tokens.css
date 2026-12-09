@@ -72,6 +72,8 @@
   --steel-panel: #111926;
   --steel-mid: #192434;
   --steel-light: #253449;
+  --scrollbar-thumb: #3c5472;
+  --scrollbar-track: #05080d;
 
   --line-plate: rgba(126, 186, 226, 0.5);
   --line-dim: rgba(124, 178, 218, 0.24);
@@ -414,6 +416,7 @@ body[data-perf-level]:not([data-perf-level='0'])
 .comic-btn:active:not(:disabled),
 .bt:active:not(:disabled) {
   background: #0d1420;
+  transform: translateY(1px);
 }
 
 .comic-btn:focus-visible,
@@ -933,4 +936,205 @@ body.rts-fullscreen-cursor * {
   [role='button']
 ) {
   filter: brightness(1.14);
+}
+
+/* Unified tactical scrollbars & scroll containment across all HUD, Observer, Lobby & Modal scrollers */
+:is(
+  .production-grid,
+  .holo-comms-log-list,
+  .music-jukebox-list,
+  .replay-pov-listbox,
+  .hudv2-diplo-list,
+  .gauntlet-squad-list,
+  .hud-intel-column,
+  .tech-tree-viewport,
+  .obs-scoreboard-bar,
+  .obs-caster-body,
+  .dialog-chrome,
+  .saves-body,
+  .replay-archive-list,
+  .cmd-menu-nav,
+  .lobby-roster-list,
+  .help-body,
+  .endgame-body,
+  .settings-grid,
+  .lobby-mutators-pane,
+  .lobby-map-cards,
+  .proc-controls-grid,
+  .maps-gr,
+  .maps-detail-map,
+  .maps-gf,
+  .mp-man,
+  .mp-open-lobbies-list,
+  .fm-subview-body,
+  .fm-brief,
+  .fs-col-body,
+  .fs-rules-pane,
+  .fs-muts-pane,
+  .fs-mapc,
+  .fc-col-body,
+  #lobby-setup-pane
+) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  overscroll-behavior: contain;
+}
+
+@supports not (scrollbar-color: auto) {
+  :is(
+    .production-grid,
+    .holo-comms-log-list,
+    .music-jukebox-list,
+    .replay-pov-listbox,
+    .hudv2-diplo-list,
+    .gauntlet-squad-list,
+    .hud-intel-column,
+    .tech-tree-viewport,
+    .obs-scoreboard-bar,
+    .obs-caster-body,
+    .dialog-chrome,
+    .saves-body,
+    .replay-archive-list,
+    .cmd-menu-nav,
+    .lobby-roster-list,
+    .help-body,
+    .endgame-body,
+    .settings-grid,
+    .lobby-mutators-pane,
+    .lobby-map-cards,
+    .proc-controls-grid,
+    .maps-gr,
+    .maps-detail-map,
+    .maps-gf,
+    .mp-man,
+    .mp-open-lobbies-list,
+    .fm-subview-body,
+    .fm-brief,
+    .fs-col-body,
+    .fs-rules-pane,
+    .fs-muts-pane,
+    .fs-mapc,
+    .fc-col-body,
+    #lobby-setup-pane
+  ) {
+    scrollbar-width: auto;
+  }
+
+  :is(
+    .production-grid,
+    .holo-comms-log-list,
+    .music-jukebox-list,
+    .replay-pov-listbox,
+    .hudv2-diplo-list,
+    .gauntlet-squad-list,
+    .hud-intel-column,
+    .tech-tree-viewport,
+    .obs-scoreboard-bar,
+    .obs-caster-body,
+    .dialog-chrome,
+    .saves-body,
+    .replay-archive-list,
+    .cmd-menu-nav,
+    .lobby-roster-list,
+    .help-body,
+    .endgame-body,
+    .settings-grid,
+    .lobby-mutators-pane,
+    .lobby-map-cards,
+    .proc-controls-grid,
+    .maps-gr,
+    .maps-detail-map,
+    .maps-gf,
+    .mp-man,
+    .mp-open-lobbies-list,
+    .fm-subview-body,
+    .fm-brief,
+    .fs-col-body,
+    .fs-rules-pane,
+    .fs-muts-pane,
+    .fs-mapc,
+    .fc-col-body,
+    #lobby-setup-pane
+  )::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  :is(
+    .production-grid,
+    .holo-comms-log-list,
+    .music-jukebox-list,
+    .replay-pov-listbox,
+    .hudv2-diplo-list,
+    .gauntlet-squad-list,
+    .hud-intel-column,
+    .tech-tree-viewport,
+    .obs-scoreboard-bar,
+    .obs-caster-body,
+    .dialog-chrome,
+    .saves-body,
+    .replay-archive-list,
+    .cmd-menu-nav,
+    .lobby-roster-list,
+    .help-body,
+    .endgame-body,
+    .settings-grid,
+    .lobby-mutators-pane,
+    .lobby-map-cards,
+    .proc-controls-grid,
+    .maps-gr,
+    .maps-detail-map,
+    .maps-gf,
+    .mp-man,
+    .mp-open-lobbies-list,
+    .fm-subview-body,
+    .fm-brief,
+    .fs-col-body,
+    .fs-rules-pane,
+    .fs-muts-pane,
+    .fs-mapc,
+    .fc-col-body,
+    #lobby-setup-pane
+  )::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+  }
+
+  :is(
+    .production-grid,
+    .holo-comms-log-list,
+    .music-jukebox-list,
+    .replay-pov-listbox,
+    .hudv2-diplo-list,
+    .gauntlet-squad-list,
+    .hud-intel-column,
+    .tech-tree-viewport,
+    .obs-scoreboard-bar,
+    .obs-caster-body,
+    .dialog-chrome,
+    .saves-body,
+    .replay-archive-list,
+    .cmd-menu-nav,
+    .lobby-roster-list,
+    .help-body,
+    .endgame-body,
+    .settings-grid,
+    .lobby-mutators-pane,
+    .lobby-map-cards,
+    .proc-controls-grid,
+    .maps-gr,
+    .maps-detail-map,
+    .maps-gf,
+    .mp-man,
+    .mp-open-lobbies-list,
+    .fm-subview-body,
+    .fm-brief,
+    .fs-col-body,
+    .fs-rules-pane,
+    .fs-muts-pane,
+    .fs-mapc,
+    .fc-col-body,
+    #lobby-setup-pane
+  )::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
 }
