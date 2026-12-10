@@ -57,8 +57,8 @@ test('#217 Aurelia buildingHpMult & buildingShieldMult and Rustborn unitCostMult
   const auDome = placeNearSpawn(sim, 1, 'aegis_dome', { free: true, instant: true }, -4, 0);
   assert.ok(auDome);
   sim.strategy.update(0.1);
-  assert.equal(auDome.maxShieldHp, Math.round(1800 * 1.15));
-  assert.equal(auDome.shieldMaxHp, Math.round(1800 * 1.15));
+  assert.equal(auDome.maxShieldHp, Math.round(3200 * 1.15));
+  assert.equal(auDome.shieldMaxHp, Math.round(3200 * 1.15));
 
   // Team 2 = Rustborn (unitCostMult: 0.88, costMult: 1.0, wreckRecoveryMult: 1.25)
   assert.equal(sim.getEffectiveCost(2, 1000, 'unit'), 880);
@@ -522,7 +522,7 @@ test('#217 Diplomacy wallgate collision, FORD smoothing, cliff findNearestWalkab
   assert.equal(CACHE_TYPES.voltaic_decoy.blastDamage, 115);
   assert.equal(COLLAPSIBLE_TYPES.collapsible_gantry.hp, 240);
   assert.equal(STARFIRE_CONFIG.radDps, 9.5);
-  assert.equal(AEGIS_SHIELD_MAX_HP, 1400);
+  assert.equal(AEGIS_SHIELD_MAX_HP, 2600);
   assert.equal(AEGIS_SHIELD_RADIUS, 14.0);
   assert.equal(DISASTER_MODES.standard.cycleInterval, 900);
 

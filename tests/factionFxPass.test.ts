@@ -647,8 +647,10 @@ test('strict FoW gating: unexplored scrap crates, molten slag pools, hidden slee
   // Observer unfiltered view sees everything including the stealthed sleeper
   const observerMock = makeMockRenderer(true);
   renderFactionMechanicsFx(observerMock.renderer, sim, { camera, time: 10.0, viewerTeam: -1, ignoreFog: true });
-  const obsSleeperRings = observerMock.quads.filter((q) => Math.abs(q.cx - 88) < 0.01 && Math.abs(q.cz - 88) < 0.01);
-  assert.ok(obsSleeperRings.length >= 2, 'Observer unfiltered view should see Chitin sleeper mycelial rings');
+  const obsSleeperRings = observerMock.quads.filter(
+    (q) => Math.abs(q.cx - 88) < 0.01 && Math.abs(q.cz - 88) < 0.01 && q.mode === 36.0
+  );
+  assert.ok(obsSleeperRings.length >= 1, 'Observer unfiltered view should see Chitin sleeper ethereal mycelial mist');
 });
 
 test('all 5 factions emit distinct expected FX primitives (Ironbloom, Chitin, Aurelia, Rustborn)', () => {
@@ -807,8 +809,8 @@ test('all 5 factions emit distinct expected FX primitives (Ironbloom, Chitin, Au
     { camera, time: 4.0, viewerTeam: 0, ignoreFog: true }
   );
   assert.ok(
-    chitinMock.quads.filter((q) => q.cx === 40 && q.mode === 3.0).length >= 2,
-    'Chitin Leviathan should emit orchid + acid-green mycelial aura rings'
+    chitinMock.quads.filter((q) => q.cx === 40 && q.mode === 36.0).length >= 2,
+    'Chitin Leviathan should emit orchid + acid-green ethereal mycelial mist'
   );
   assert.ok(
     chitinMock.billboards.filter((b) => b.mode === 2.0).length === 3,
@@ -863,7 +865,7 @@ test('all 5 factions emit distinct expected FX primitives (Ironbloom, Chitin, Au
     'thermalMarkTimer should emit red-orange lock bracket billboard'
   );
   assert.ok(
-    tier2Mock.quads.some((q) => q.mode === 3.0),
-    'preyMarkTimer should emit orchid hunt ring'
+    tier2Mock.quads.some((q) => q.mode === 36.0) && tier2Mock.billboards.some((b) => b.mode === 37.0),
+    'preyMarkTimer should emit ethereal pheromone ground mist (mode 36) and floating spore crest (mode 37)'
   );
 });

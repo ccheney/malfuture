@@ -1724,6 +1724,7 @@ export interface HudControllerCallbacks extends HudCallbacks {
   onOpenTechTree?: (focusNodeId?: string) => void;
   onSelectUnit?: (unitId: number, focus?: boolean) => void;
   onReconnect?: () => void;
+  onDispatchCommand?: (cmd: string, payload: Record<string, unknown>) => boolean;
 }
 
 export interface PerfGovernorState {
@@ -2217,6 +2218,7 @@ export const EMBLEM_SVGS: Record<string, string> = {
   factory: `<svg viewBox="0 0 64 64"><polygon points="6,41 30,27 58,41 34,55" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="6,41 34,55 34,58 6,44" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="34,55 58,41 58,44 34,58" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,38 10,23 22,16 32,22 32,16 44,10 54,18 54,39 34,51" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="34,51 54,39 54,18 34,29" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,23 22,16 32,22 20,29" fill="#6f7c8c" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><polygon points="22,29 32,22 44,10 54,18 34,29" fill="#6f7c8c" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 23 L22 17 M34 28 L52 18" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><polygon points="14,32 30,41 30,50 14,41" fill="#181d25" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><line x1="15" y1="30" x2="29" y2="38" stroke="#e8b339" stroke-width="2.5"/><path d="M38 35 L48 29 M38 40 L48 34" stroke="#e25236" stroke-width="2.2" stroke-linecap="round"/></svg>`,
   tech: `<svg viewBox="0 0 64 64"><polygon points="10,44 32,32 54,44 32,57" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,44 32,57 32,60 10,47" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,57 54,44 54,47 32,60" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,45 27,22 32,19 32,50" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,50 32,19 37,22 44,45" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="29,21 32,5 35,21" fill="#dfd7c3" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><ellipse cx="32" cy="18" rx="18" ry="5.5" fill="none" stroke="#111318" stroke-width="4.5"/><ellipse cx="32" cy="18" rx="18" ry="5.5" fill="none" stroke="#2cf6ff" stroke-width="2.2"/><circle cx="32" cy="18" r="3.5" fill="#c6ffff" stroke="#111318" stroke-width="1.8"/><path d="M18 46 L23 36 M46 46 L41 36" stroke="#e25236" stroke-width="2.5" stroke-linecap="round"/></svg>`,
   turret: `<svg viewBox="0 0 64 64"><polygon points="12,44 32,33 52,44 32,56" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,44 32,56 32,59 12,47" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,56 52,44 52,47 32,59" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="17,42 22,30 42,30 47,42 32,50" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,25 32,18 44,25 42,34 32,38 22,34" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M22 25 L32 19 L42 25" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><path d="M23 31 L32 35 L41 31" fill="none" stroke="#e8b339" stroke-width="2.4"/><line x1="39" y1="22" x2="57" y2="14" stroke="#111318" stroke-width="6" stroke-linecap="round"/><line x1="39" y1="22" x2="57" y2="14" stroke="#dfd7c3" stroke-width="3" stroke-linecap="round"/><line x1="42" y1="28" x2="59" y2="20" stroke="#111318" stroke-width="6" stroke-linecap="round"/><line x1="42" y1="28" x2="59" y2="20" stroke="#dfd7c3" stroke-width="3" stroke-linecap="round"/><circle cx="31" cy="27" r="2.2" fill="#e25236" stroke="#111318" stroke-width="1.4"/></svg>`,
+  artillery: `<svg viewBox="0 0 64 64"><polygon points="8,44 32,31 56,44 32,57" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,44 32,57 32,60 8,47" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,57 56,44 56,47 32,60" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="15,43 20,31 44,31 49,43 32,51" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M21 39 L32 45 L43 39" fill="none" stroke="#e8b339" stroke-width="2.6" stroke-linecap="round"/><polygon points="18,32 28,22 41,25 39,36 25,38" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="19,29 27,24 27,35 19,35" fill="#e25236" stroke="#111318" stroke-width="2" stroke-linejoin="round"/><line x1="34" y1="27" x2="57" y2="8" stroke="#111318" stroke-width="8.2" stroke-linecap="round"/><line x1="34" y1="27" x2="57" y2="8" stroke="#dfd7c3" stroke-width="4" stroke-linecap="round"/><line x1="39" y1="29" x2="52" y2="18" stroke="#111318" stroke-width="4.2" stroke-linecap="round"/><line x1="39" y1="29" x2="52" y2="18" stroke="#e8b339" stroke-width="1.8" stroke-linecap="round"/><rect x="52" y="5" width="7" height="6" rx="1" transform="rotate(-39 55 8)" fill="#5b6878" stroke="#111318" stroke-width="2"/><circle cx="31" cy="29" r="2.6" fill="#2cf6ff" stroke="#111318" stroke-width="1.5"/></svg>`,
   obelisk: `<svg viewBox="0 0 64 64"><polygon points="12,46 32,35 52,46 32,58" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,46 32,58 32,60 12,48" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,58 52,46 52,48 32,60" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,46 27,18 32,15 32,52" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,52 32,15 37,18 44,46" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><line x1="32" y1="16" x2="32" y2="51" stroke="#dfd7c3" stroke-width="1.5"/><polygon points="27,18 32,5 37,18 32,22" fill="#2cf6ff" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><polygon points="29,16 32,8 35,16" fill="#c6ffff"/><path d="M32 6 L48 14 L41 21 L52 26" fill="none" stroke="#2cf6ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   radar: `<svg viewBox="0 0 64 64"><polygon points="10,44 32,32 54,44 32,57" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="10,44 32,57 32,60 10,47" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,57 54,44 54,47 32,60" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="21,44 26,28 38,28 43,44 32,50" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M16 20 A16 14 0 0 0 46 24 L32 30 Z" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="31" cy="21" rx="15" ry="7" transform="rotate(-14 31 21)" fill="#dfd7c3" stroke="#111318" stroke-width="2.5"/><ellipse cx="31" cy="21" rx="9" ry="4" transform="rotate(-14 31 21)" fill="#465362" stroke="#111318" stroke-width="1.6"/><line x1="31" y1="21" x2="38" y2="9" stroke="#111318" stroke-width="3" stroke-linecap="round"/><circle cx="39" cy="8" r="3" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><path d="M44 10 A12 12 0 0 1 52 19 M48 6 A17 17 0 0 1 57 18" fill="none" stroke="#2cf6ff" stroke-width="2" stroke-linecap="round"/></svg>`,
   launchpad: `<svg viewBox="0 0 64 64"><polygon points="8,44 32,31 56,44 32,57" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,44 32,57 32,60 8,47" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="32,57 56,44 56,47 32,60" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="20,44 32,37 44,44 32,51" fill="#222933" stroke="#111318" stroke-width="2"/><path d="M15 44 L17 14 L23 14 L25 41" fill="none" stroke="#e25236" stroke-width="3.2" stroke-linejoin="round"/><path d="M17 20 L27 20 M16 30 L26 30" stroke="#dfd7c3" stroke-width="2"/><polygon points="28,42 29,14 32,7 35,14 36,42" fill="#dfd7c3" stroke="#111318" stroke-width="2.3" stroke-linejoin="round"/><polygon points="29,14 32,7 35,14" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="25,42 28,34 28,42" fill="#e25236" stroke="#111318" stroke-width="1.6"/><polygon points="39,42 36,34 36,42" fill="#e25236" stroke="#111318" stroke-width="1.6"/><rect x="44" y="25" width="7" height="17" rx="1.5" fill="#5b6878" stroke="#111318" stroke-width="2.2"/><circle cx="32" cy="45" r="3" fill="#ff9f2d"/></svg>`,
@@ -2647,6 +2649,7 @@ export class HUDController {
   _expBadgesHost: HTMLElement | null = null;
   _expBadgesEl: HTMLElement | null = null;
   _expActionsEl: HTMLElement | null = null;
+  _expActionHandlers: Map<string, () => void> = new Map();
   _lastExpKey: string = '';
   _lastHudSimTick: number = -1;
   _lastCatLockSig: string = '';
@@ -4144,7 +4147,9 @@ export class HUDController {
   }
 
   /** Updates the tooltip of each built inspector action button in place, so a hovered button keeps its node. */
-  _syncExpActionTitles(actions: readonly { id: string; title?: string }[]): void {
+  _syncExpActionTitles(
+    actions: readonly { id: string; title?: string; accentCyan?: boolean; disabled?: boolean }[]
+  ): void {
     const host = this._expActionsEl;
     if (!host) return;
     for (const a of actions) {
@@ -4152,6 +4157,12 @@ export class HUDController {
       if (!btn) continue;
       const title = a.title || '';
       if (btn.title !== title) btn.title = title;
+      if (btn.style && a.accentCyan !== undefined) {
+        const cyanOn = Boolean(a.accentCyan && !a.disabled);
+        btn.style.background = cyanOn ? '#2be8ff' : '';
+        btn.style.color = cyanOn ? '#06121a' : '';
+        btn.style.borderColor = cyanOn ? '#2be8ff' : '';
+      }
     }
   }
 
@@ -4808,7 +4819,7 @@ export class HUDController {
     const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
     const popBlocked = Boolean(
       popUsage &&
-      (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? 120) &&
+      (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? YARD_TIERS?.[4]?.popCap ?? 280) &&
       !sim?.isMcvPopCapExempt?.(playerTeam, def.id)
     );
     const doneItem = kind === 'research' && isResearchDone(def.id);
@@ -4848,7 +4859,7 @@ export class HUDController {
       const w = def.weapon;
       const dps = w.cooldown ? Math.round((w.damage / w.cooldown) * 10) / 10 : w.damage;
       stats.push(['DAMAGE', `${w.damage} (${dps}/s)`]);
-      stats.push(['RANGE', `${w.range} TILES`]);
+      stats.push(['RANGE', w.minRange ? `${w.minRange}–${w.range} TILES` : `${w.range} TILES`]);
       if (w.splash) stats.push(['SPLASH', `${w.splash} T`]);
       if (w.empDuration) stats.push(['EMP STUN', `${w.empDuration}s`]);
     }
@@ -4882,6 +4893,10 @@ export class HUDController {
         );
       if (def.id === 'hive')
         bonuses.push('Maintains 80-drone reserve; launches returning 18-drone sorties (range 16.5).');
+      if (def.id === 'artillery')
+        bonuses.push(
+          `Ground-only counter-battery artillery (${def.weapon?.minRange ?? 6}T min blind spot · +${Math.round(((def.weapon?.bonusVsSiege ?? 1.5) - 1) * 100)}% vs Siege).`
+        );
       if (def.id === 'emptower')
         bonuses.push(
           `Intercepts enemy drone swarms & unlocks [${formatKeyCodeLabel(this._keybinds.powerEmp)}] ${getDefName(POWERS.emp_shockwave, factionId)}.`
@@ -4898,6 +4913,7 @@ export class HUDController {
       const w = def.weapon;
       if ((w?.bonusVsAir ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsAir - 1) * 100)}% vs Air & Swarms`);
       if ((w?.bonusVsVehicle ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsVehicle - 1) * 100)}% vs Armor`);
+      if ((w?.bonusVsSiege ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsSiege - 1) * 100)}% vs Siege`);
       if ((w?.bonusVsBuilding ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsBuilding - 1) * 100)}% vs Structures`);
       if ((w?.bonusVsDroid ?? 0) > 1)
         bonuses.push(`+${Math.round((w.bonusVsDroid - 1) * 100)}% vs ${getUiTabLabel('droids', factionId)}`);
@@ -6236,8 +6252,8 @@ export class HUDController {
     if (popUsage && (this.popValEl || this.popRowEl)) {
       const used = Math.max(0, Math.round(popUsage.used || 0));
       const queued = Math.max(0, Math.round(popUsage.queued || 0));
-      const cap = Math.max(1, Math.round(popUsage.cap || 32));
-      const maxCap = Math.max(cap, Math.round(popUsage.maxCap || 120));
+      const cap = Math.max(1, Math.round(popUsage.cap || YARD_TIERS?.[1]?.popCap || 75));
+      const maxCap = Math.max(cap, Math.round(popUsage.maxCap || 340));
       const ratio = used / cap;
       const isFull = used >= cap;
       const isWarn = !isFull && ratio >= 0.85;
@@ -6430,7 +6446,7 @@ export class HUDController {
     const localFactionId = (team.faction || team.factionId || 'ironbloom') as FactionId;
     const popUsage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     const popUsedQueued = popUsage ? (popUsage.used || 0) + (popUsage.queued || 0) : 0;
-    const popCap = popUsage ? (popUsage.cap ?? 120) : 120;
+    const popCap = popUsage ? (popUsage.cap ?? YARD_TIERS?.[4]?.popCap ?? 280) : (YARD_TIERS?.[4]?.popCap ?? 280);
     // With no yard the cap is 0, but the one MCV that rebuilds it stays trainable (sim rule).
     const mcvPopExempt = Boolean(sim.isMcvPopCapExempt?.(playerTeam, 'mcv'));
 
@@ -6810,6 +6826,8 @@ export class HUDController {
     this._lastInspectorKey = '';
     this._lastSquadKey = '';
     this._lastStatsKey = '';
+    this._lastExpKey = '';
+    this._expActionHandlers.clear();
     if (clearMapObjKey) this._lastMapObjKey = '';
   }
 
@@ -7222,6 +7240,8 @@ export class HUDController {
 
     const hasUnits = isOwn && selectedUnits.length > 0;
     const hasCombatUnits = isOwn && selectedUnits.some((u) => Boolean(UNITS[u.type]?.weapon));
+    const hasMobileCombatUnits =
+      isOwn && selectedUnits.some((u) => Boolean(UNITS[u.type]?.weapon) && !u.anchored && u.anchorTarget !== true);
     const hasHarv = isOwn && selectedUnits.some((u) => u.type === 'harvester');
     const hasMcv =
       isOwn && selectedUnits.some((u) => (u.type === 'mcv' || UNITS[u.type]?.isMcv) && !u.packedBuildingType);
@@ -7240,9 +7260,9 @@ export class HUDController {
 
     const firstCombatStance = selectedUnits.find((u) => Boolean(UNITS[u.type]?.weapon))?.stance;
 
-    this._setHidden('cmdAttackHidden', this.cmdAttackMove, !hasCombatUnits);
+    this._setHidden('cmdAttackHidden', this.cmdAttackMove, !hasMobileCombatUnits);
     if (this.cmdPatrol) {
-      this._setHidden('cmdPatrolHidden', this.cmdPatrol, !hasCombatUnits);
+      this._setHidden('cmdPatrolHidden', this.cmdPatrol, !hasMobileCombatUnits);
       const patrolPressed = uiState.mode === 'patrol';
       if (this._domCache.cmdPatrolPressed !== patrolPressed) {
         this._domCache.cmdPatrolPressed = patrolPressed;
@@ -7409,7 +7429,7 @@ export class HUDController {
           const baseTierDef = YARD_TIERS?.[nextTier] || {
             tier: nextTier,
             name: getYardTierName(nextTier, teamFaction),
-            popCap: nextTier === 2 ? 56 : nextTier === 3 ? 84 : 120,
+            popCap: nextTier === 2 ? 130 : nextTier === 3 ? 200 : 280,
             cost: nextTier === 2 ? 800 : nextTier === 3 ? 1800 : 3200,
             alloyCost: nextTier === 2 ? 250 : nextTier === 3 ? 650 : 1200,
           };
@@ -7627,6 +7647,12 @@ export class HUDController {
       const activeSiloCtrl = siloCtrl;
       const activeFacilityCtrl = facilityCtrl;
       const activeLaunchpadCtrl = launchpadCtrl;
+      this._expActionHandlers.clear();
+      for (const a of extras.actions) {
+        if (typeof a.onClick === 'function') {
+          this._expActionHandlers.set(a.id, a.onClick);
+        }
+      }
       const key =
         extras.badges.map((b) => b.id + ':' + b.label).join('|') +
         '#' +
@@ -7680,7 +7706,7 @@ export class HUDController {
               bt.style.borderColor = '#2be8ff';
             }
             if (a.title) bt.title = a.title;
-            bt.addEventListener('click', () => a.onClick?.());
+            bt.addEventListener('click', () => this._expActionHandlers.get(a.id)?.());
             this._expActionsEl.appendChild(bt);
           }
           if (activeYardCtrl) {
@@ -7706,9 +7732,10 @@ export class HUDController {
                 onCancel: () => this.cb.onCancelYardUpgrade?.(activeYardCtrl.yardId),
               });
             } else if (activeYardCtrl.mode === 'max') {
+              const maxTierPop = YARD_TIERS?.[4]?.popCap ?? 280;
               this._appendTierUpgradeControl(this._expActionsEl, {
                 mode: 'max',
-                badgeText: `MAX TIER · ${getYardTierName(4, teamFaction).toUpperCase()} (120 POP)`,
+                badgeText: `MAX TIER · ${getYardTierName(4, teamFaction).toUpperCase()} (${maxTierPop} POP)`,
               });
             }
           }
@@ -7987,12 +8014,13 @@ export class HUDController {
     if (factionId === 'ironbloom' && ownUnits.length > 0) {
       const siegeUnits = ownUnits.filter((u) => u && u.type === 'siege' && u.hp > 0);
       if (siegeUnits.length > 0) {
-        const anyAnchored = siegeUnits.some((u) => Boolean(u.anchored));
+        const anyAnchored = siegeUnits.some((u) => Boolean(u.anchored || u.anchorTarget === true));
         const unitIds = siegeUnits.map((u) => u.id);
+        const anchorKey = formatKeyCodeLabel(this._keybinds?.attackMove || DEFAULT_KEYBINDS.attackMove);
         actions.push({
           id: 'faction-toggle-anchor',
           label: anyAnchored ? 'UNANCHOR' : 'ANCHOR',
-          keyHint: 'G',
+          keyHint: anchorKey,
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
           title: anyAnchored ? 'Unanchor siege battery' : 'Anchor siege battery (+35% range, slag shells)',
@@ -8452,6 +8480,8 @@ export class HUDController {
       if (entity.lowPower) return `${tierPrefix}OFFLINE — LOW POWER`;
       return `${tierPrefix}OPERATIONAL`;
     }
+    if (entity.anchored) return 'ANCHORED';
+    if (entity.anchorTarget === true) return 'ANCHORING';
     const state = String(entity.state || 'idle')
       .replace(/_/g, ' ')
       .toUpperCase();
@@ -9033,17 +9063,32 @@ export class HUDController {
       }
 
       if (vetRank > 0) {
+        const starCount = vetRank >= 2 ? 2 : 1;
+        const outerR = 3.5;
+        const innerR = 1.6;
+        const spacing = 8;
+        const sy = scr.y - 16.5;
+        const startX = scr.x - ((starCount - 1) * spacing) / 2;
         ctx.save();
-        ctx.font = 'bold 11px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const stars = vetRank >= 2 ? '★★' : '★';
-        const sy = Math.round(scr.y - 20);
-        ctx.lineWidth = 3;
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 1.4;
         ctx.strokeStyle = '#111318';
-        ctx.strokeText(stars, scr.x, sy);
-        ctx.fillStyle = '#f5c438';
-        ctx.fillText(stars, scr.x, sy);
+        ctx.fillStyle = vetRank >= 2 ? '#ffe680' : '#f5c438';
+        for (let s = 0; s < starCount; s++) {
+          const cx = startX + s * spacing;
+          ctx.beginPath();
+          for (let p = 0; p < 10; p++) {
+            const r = p % 2 === 0 ? outerR : innerR;
+            const ang = -Math.PI / 2 + (p * Math.PI) / 5;
+            const px = cx + Math.cos(ang) * r;
+            const py = sy + Math.sin(ang) * r;
+            if (p === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.fill();
+        }
         ctx.restore();
       }
 

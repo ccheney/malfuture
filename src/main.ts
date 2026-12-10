@@ -5574,6 +5574,7 @@ async function main(): Promise<void> {
       if (ok !== false) audio.playClick();
       return ok;
     },
+    onDispatchCommand: (cmd: string, payload: Record<string, unknown> = {}) => runPlayerCommand(cmd, payload),
   });
   hudRef = hud;
 

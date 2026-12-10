@@ -677,6 +677,10 @@ export class RelicSystem {
     return count;
   }
 
+  getMaxTeamCores(): number {
+    return Math.max(MAX_VAULT_CORES, this.relics.length);
+  }
+
   trySocket(unit: UnitState, building: BuildingState): RelicEntry | null {
     if (!unit || !unit.hasRelicId || !building || building.hp <= 0) return null;
     if ((building.buildProgress ?? 1.0) < 1.0) return null;
@@ -686,8 +690,8 @@ export class RelicSystem {
     const relic = this.relics.find((r) => r.id === unit.hasRelicId && r.carrierId === unit.id);
     if (!relic) return null;
 
-    if (this.getTeamCoreCount(unit.team) >= MAX_VAULT_CORES) return null;
-    if (getBuildingEdgeDist(unit, building) > 3.6) return null;
+    if (this.getTeamCoreCount(unit.team) >= this.getMaxTeamCores()) return null;
+    if (getBuildingEdgeDist(unit, building) > 4.5) return null;
 
     this._clearCarrierModifiers(unit);
     relic.carrierId = null;
@@ -703,7 +707,8 @@ export class RelicSystem {
     this._netVer++;
 
     const total = this.getTeamCoreCount(unit.team);
-    this._emitPopup(`CORE SOCKETED (${total}/${MAX_VAULT_CORES})`, building.x, building.z, unit.team, '#3ef7ff');
+    const displayCap = Math.max(this.relics.length, total);
+    this._emitPopup(`CORE SOCKETED (${total}/${displayCap})`, building.x, building.z, unit.team, '#3ef7ff');
     this._emitAudio('relic_secured', { x: building.x, z: building.z, team: unit.team, totalCores: total });
     this.sim?.pushAlert?.('relic', `Singularity Core socketed (${total} active)!`, building.x, building.z, unit.team);
     {
@@ -1175,13 +1180,13 @@ export class RelicSystem {
         }
 
         // Check return to own Yard or Resonance Lab
-        if (this.getTeamCoreCount(carrier.team) < MAX_VAULT_CORES) {
+        if (this.getTeamCoreCount(carrier.team) < this.getMaxTeamCores()) {
           for (let bi = 0; bi < buildings.length; bi++) {
             const b = buildings[bi];
             if (!b || b.hp <= 0 || b.team !== carrier.team) continue;
             if ((b.buildProgress ?? 1.0) < 1.0) continue;
             if (b.type !== 'yard' && b.type !== 'tech') continue;
-            if (getBuildingEdgeDist(carrier, b) <= 3.6) {
+            if (getBuildingEdgeDist(carrier, b) <= 4.5) {
               this.trySocket(carrier, b);
               break;
             }
@@ -1441,15 +1446,22 @@ export class RelicSystem {
       this.relics = next;
       const units = this.sim?.units;
       if (Array.isArray(units)) {
-        const carrierByUnitId = new Map<number, number>();
+        const relicByCarrierId = new Map<number, RelicEntry>();
         for (let i = 0; i < next.length; i++) {
           const relic = next[i];
-          if (relic.carrierId !== null) carrierByUnitId.set(relic.carrierId, relic.id);
+          if (relic.carrierId !== null) relicByCarrierId.set(relic.carrierId, relic);
         }
         for (let i = 0; i < units.length; i++) {
           const u = units[i];
           if (!u) continue;
-          u.hasRelicId = carrierByUnitId.get(u.id) ?? null;
+          const carried = relicByCarrierId.get(u.id);
+          if (carried) {
+            if (u.hasRelicId !== carried.id || u.relicSpeedMult !== RELIC_CARRIER_SPEED_MULT) {
+              this._applyCarrierModifiers(u, carried);
+            }
+          } else if (u.hasRelicId != null) {
+            this._clearCarrierModifiers(u);
+          }
         }
       }
     }

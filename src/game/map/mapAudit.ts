@@ -2821,6 +2821,7 @@ const GAUNTLET_BUILDING_FOOTPRINTS: Record<string, readonly [number, number]> = 
   launchpad: [4, 4],
   hive: [2, 2],
   emptower: [2, 2],
+  artillery: [2, 2],
   repairbay: [4, 3],
   sam: [2, 2],
   tech: [4, 3],
@@ -2834,7 +2835,16 @@ const GAUNTLET_BUILDING_FOOTPRINTS: Record<string, readonly [number, number]> = 
   wonder: [5, 5],
 };
 
-const GAUNTLET_POWER_DEFENSES = new Set(['obelisk', 'aegis_dome', 'emptower', 'sam', 'hive', 'radar', 'superweapon']);
+const GAUNTLET_POWER_DEFENSES = new Set([
+  'obelisk',
+  'aegis_dome',
+  'emptower',
+  'artillery',
+  'sam',
+  'hive',
+  'radar',
+  'superweapon',
+]);
 
 export interface GauntletMapAuditReport {
   base: MapAuditReport;

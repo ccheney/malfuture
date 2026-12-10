@@ -37,7 +37,7 @@ import {
   type CrystalMapLike,
   type CrystalSimLike,
 } from '../src/game/crystalSim.js';
-import { DOCTRINES } from '../src/game/strategySystem.js';
+import { AEGIS_SHIELD_MAX_HP, DOCTRINES } from '../src/game/strategySystem.js';
 import { getInspectableMapObjects, pickMapObjectAtScreen, describeMapObject } from '../src/game/mapObjects.js';
 import { getEntityInspectorData } from '../src/game/entityStats.js';
 import { Simulation, HARV_STATE, SALVAGER_STATE } from '../src/game/simulation.js';
@@ -1074,19 +1074,19 @@ test('Self-repair micro-drones, base-wide destroyable Repair Depot drones, and A
   // After 4.0s delay + 6.0s healing, trickle self-repair heals tank, wall, and structure while draining Alloy
   for (let i = 0; i < 120; i++) sim.step(SIM_DT);
   assert.ok(
-    tank.hp > hpAfterHitTank + 3.0 && tank.hp < hpAfterHitTank + 8.0,
+    tank.hp > hpAfterHitTank + 5.0 && tank.hp < hpAfterHitTank + 12.0,
     `Tank must self-repair slowly (before=${hpAfterHitTank}, after=${tank.hp})`
   );
   assert.ok(
-    wall.hp > hpAfterHitWall + 4.5,
+    wall.hp > hpAfterHitWall + 6.0,
     `Wall must self-repair slowly (before=${hpAfterHitWall}, after=${wall.hp})`
   );
   assert.ok(
-    pwr.hp > hpAfterHitPwr + 4.0,
+    pwr.hp > hpAfterHitPwr + 5.0,
     `Structure must self-repair slowly (before=${hpAfterHitPwr}, after=${pwr.hp})`
   );
   assert.equal(tank.selfRepairActive, true);
-  assert.ok(sim.teams[0].alloy < alloyAfterHit - 0.12, 'Active self-repair must drain Alloy');
+  assert.ok(sim.teams[0].alloy < alloyAfterHit - 0.08, 'Active self-repair must drain Alloy');
 
   // Place Repair Depot + connected influence power relay to reach a far damaged tank (~24 world units away)
   yard.poweredOff = false;
@@ -1138,7 +1138,7 @@ test('Self-repair micro-drones, base-wide destroyable Repair Depot drones, and A
 test('Unit self-repair micro-drones scale with unit size, deploy in multiples, take damage in battle, and disable repair if all destroyed', () => {
   assert.equal(getUnitSelfRepairDroneCount(UNITS.droid), 0, 'Droids have 0 vehicle micro-drones');
   assert.equal(getUnitSelfRepairDroneCount(UNITS.scout), 2, 'Light scout gets 2 micro-drones');
-  assert.equal(getUnitSelfRepairDroneCount(UNITS.tank), 3, 'Medium tank gets 3 micro-drones');
+  assert.equal(getUnitSelfRepairDroneCount(UNITS.tank), 4, 'Heavy tank gets 4 micro-drones');
   assert.equal(getUnitSelfRepairDroneCount(UNITS.harvester), 4, 'Heavy harvester gets 4 micro-drones');
   assert.equal(getUnitSelfRepairDroneCount(UNITS.siege), 4, 'Siege walker gets 4 micro-drones');
   assert.equal(getUnitSelfRepairDroneCount(UNITS.mcv), 5, 'MCV gets 5 micro-drones');
@@ -1156,7 +1156,7 @@ test('Unit self-repair micro-drones scale with unit size, deploy in multiples, t
   sim.damageUnit(scout, 90, null);
   sim.damageUnit(tank, 160, null);
   assert.equal(scout.selfRepairDrones, 2);
-  assert.equal(tank.selfRepairDrones, 3);
+  assert.equal(tank.selfRepairDrones, 4);
 
   // Wait out 4s combat delay + 1.5s deploy window
   for (let i = 0; i < 110; i++) sim.step(SIM_DT);
@@ -1164,7 +1164,7 @@ test('Unit self-repair micro-drones scale with unit size, deploy in multiples, t
   const scoutDrones = sim.unitRepairDrones.filter((d) => d.ownerUnitId === scout.id && d.hp > 0);
   const tankDrones = sim.unitRepairDrones.filter((d) => d.ownerUnitId === tank.id && d.hp > 0);
   assert.equal(scoutDrones.length, 2, 'Scout deploys 2 micro-drones');
-  assert.equal(tankDrones.length, 3, 'Tank deploys 3 micro-drones');
+  assert.equal(tankDrones.length, 4, 'Tank deploys 4 micro-drones');
   assert.equal(scout.selfRepairActive, true);
   assert.equal(tank.selfRepairActive, true);
 
@@ -1183,13 +1183,13 @@ test('Unit self-repair micro-drones scale with unit size, deploy in multiples, t
     { damage: 30, range: 1, cooldown: 1, projectile: 'tracer', speed: 1, splash: 0, canHitAir: true, bonusVsAir: 1.0 },
     { team: 1, kind: 'unit' }
   );
-  assert.equal(tank.selfRepairDrones, 2, 'Destroying 1 micro-drone permanently reduces unit complement');
+  assert.equal(tank.selfRepairDrones, 3, 'Destroying 1 micro-drone permanently reduces unit complement');
 
-  // Step out of combat: only 2 drones deploy & repair at 2/3 speed
+  // Step out of combat: only 3 drones deploy & repair at 3/4 speed
   for (let i = 0; i < 120; i++) sim.step(SIM_DT);
-  const twoDroneList = sim.unitRepairDrones.filter((d) => d.ownerUnitId === tank.id && d.hp > 0);
-  assert.equal(twoDroneList.length, 2, 'Damaged unit deploys only its 2 surviving drones');
-  assert.ok(tank.hp > hpBeforeShot - 30, 'Surviving 2 drones still slowly repair tank');
+  const survivingDroneList = sim.unitRepairDrones.filter((d) => d.ownerUnitId === tank.id && d.hp > 0);
+  assert.equal(survivingDroneList.length, 3, 'Damaged unit deploys only its 3 surviving drones');
+  assert.ok(tank.hp > hpBeforeShot - 30, 'Surviving 3 drones still slowly repair tank');
 
   // Destroy ALL remaining micro-drones on scout -> self-repair permanently stops even out of combat
   const allScoutDrones = sim.unitRepairDrones.filter((d) => d.ownerUnitId === scout.id);
@@ -1434,7 +1434,10 @@ test('StrategySystem Adjacency bonuses, relay_pylon influence, aegis_dome shield
   const hpBefore = fac.hp;
   sim.damageBuilding(fac, 100);
   assert.equal(fac.hp, hpBefore, 'Aegis Dome must absorb damage protecting nearby structures');
-  assert.ok(must(s.shieldDomes.get(dome.id)).shieldHp < 1400, 'Aegis Dome shield pool depletes on absorption');
+  assert.ok(
+    must(s.shieldDomes.get(dome.id)).shieldHp < AEGIS_SHIELD_MAX_HP,
+    'Aegis Dome shield pool depletes on absorption'
+  );
 
   for (let i = 0; i < 60; i++) s.update(0.1);
   assert.ok(s.getLogisticsBoost(0) >= 1.0, 'Logistics boost query works cleanly');
@@ -1693,24 +1696,27 @@ test('Active Salvage Economy: SALVAGE_SMELTER_RATE === 0, Smelter spawns Salvage
 });
 
 // 99. Construction Yard 4-Tier Upgrades, Pop Cap Enforcement, NetSync/Save-Restore & AI HQ Progression
-test('Yard 4-Tier Upgrades (32->56->84->120), Pop Cap enforcement, upgradeYard/cancelYardUpgrade NetSync/Save & AI progression', () => {
-  assert.equal(YARD_TIERS[1].popCap, 32);
-  assert.equal(YARD_TIERS[2].popCap, 56);
-  assert.equal(YARD_TIERS[3].popCap, 84);
-  assert.equal(YARD_TIERS[4].popCap, 120);
+test('Yard 4-Tier Upgrades (75->130->200->280), Pop Cap enforcement, upgradeYard/cancelYardUpgrade NetSync/Save & AI progression', () => {
+  assert.equal(YARD_TIERS[1].popCap, 75);
+  assert.equal(YARD_TIERS[2].popCap, 130);
+  assert.equal(YARD_TIERS[3].popCap, 200);
+  assert.equal(YARD_TIERS[4].popCap, 280);
 
-  const { sim } = createRustbasinBaseSim(20000, 6000);
+  const { sim } = createRustbasinBaseSim(40000, 12000);
   const yard = must(sim.buildings.find((b) => b.team === 0 && b.type === 'yard'));
-  assert.equal(sim.getPopCap(0), 32, 'Tier 1 Yard starts at 32 POP cap');
+  assert.equal(sim.getPopCap(0), 75, 'Tier 1 Yard starts at 75 POP cap');
 
-  // Place power + factory so we can test training pop cap enforcement
+  // Place power + factories so we can test training pop cap enforcement
   assert.ok(placeNearAnchor(sim, 0, 'power', yard));
   assert.ok(placeNearAnchor(sim, 0, 'power', yard));
   const fac = placeNearAnchor(sim, 0, 'factory', yard);
   const fac2 = placeNearAnchor(sim, 0, 'factory', yard);
   assert.ok(fac && fac2);
 
-  // Fill queue up to 32 POP cap (starting pop = 8; 8 * tank(3) = 24 -> 32/32)
+  // Spawn 16 tanks (48 POP) then fill remaining queue up to 75 POP cap
+  for (let i = 0; i < 16; i++) {
+    sim.spawnUnit(0, 'tank', yard.x + 8 + (i % 4), yard.z + 8 + Math.floor(i / 4));
+  }
   let queuedTanks = 0;
   while (sim.canQueueProduction(0, 'vehicle', 'tank')) {
     assert.ok(sim.queueProduction(0, 'vehicle', 'tank') !== false);
@@ -1718,8 +1724,8 @@ test('Yard 4-Tier Upgrades (32->56->84->120), Pop Cap enforcement, upgradeYard/c
   }
   const usageAtCap = sim.getPopUsage(0);
   assert.ok(
-    usageAtCap.used + usageAtCap.queued <= 32 && usageAtCap.used + usageAtCap.queued >= 30,
-    `Queue must respect 32 POP cap (${usageAtCap.used}+${usageAtCap.queued}/${usageAtCap.cap})`
+    usageAtCap.used + usageAtCap.queued <= 75 && usageAtCap.used + usageAtCap.queued >= 73,
+    `Queue must respect 75 POP cap (${usageAtCap.used}+${usageAtCap.queued}/${usageAtCap.cap})`
   );
   assert.equal(
     sim.canQueueProduction(0, 'vehicle', 'tank'),
@@ -1802,8 +1808,8 @@ test('Yard 4-Tier Upgrades (32->56->84->120), Pop Cap enforcement, upgradeYard/c
   aiSim.teams[1].credits = 6000;
   aiSim.teams[1].alloy = 2500;
   const aiYard = must(aiSim.buildings.find((b) => b.team === 1 && b.type === 'yard'));
-  for (let i = 0; i < 10; i++) {
-    aiSim.spawnUnit(1, 'tank', aiYard.x + 8 + (i % 4), aiYard.z + 8 + Math.floor(i / 4));
+  for (let i = 0; i < 20; i++) {
+    aiSim.spawnUnit(1, 'tank', aiYard.x + 8 + (i % 5), aiYard.z + 8 + Math.floor(i / 5));
   }
   for (let i = 0; i < 240 && aiYard.upgradingTier === 0 && aiYard.yardTier === 1; i++) {
     aiSim.step(SIM_DT);

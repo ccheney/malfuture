@@ -705,7 +705,7 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
   // Bounties are between human players in a 3+ team match; restore round-trips the pool as-is.
   strat(simA).bounties[1] = { total: 300, contributors: { 0: 300 } };
   simA.step(SIM_DT);
-  assert.equal(simA.unitRepairDrones.length, 3, 'Damaged tank spawns 3 unit repair micro-drones');
+  assert.equal(simA.unitRepairDrones.length, 4, 'Damaged tank spawns 4 unit repair micro-drones');
 
   const saved = simA.serializeState();
   const simB = new Simulation({
@@ -718,9 +718,9 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
   assert.equal(simB.teams[0].research.has('upg_edict_silent_grid'), true);
   assert.equal(strat(simB).getDirectiveBonuses(0).activeId, 'silent_grid');
   assert.equal(strat(simB).bounties[1].total, 300);
-  assert.equal(simB.unitRepairDrones.length, 3, 'Unit repair micro-drones round-trip via save/restore');
+  assert.equal(simB.unitRepairDrones.length, 4, 'Unit repair micro-drones round-trip via save/restore');
   const tankB = must(simB.units.find((u) => u.id === tank.id));
-  assert.equal(tankB.selfRepairDrones, 3);
+  assert.equal(tankB.selfRepairDrones, 4);
 
   const client = new Simulation({
     mapId: 'neon_undercity',
@@ -732,9 +732,9 @@ test('Wave 2 serialize/restore, netSync snapshot round-trip & HudV2 lenses/inspe
   assert.equal(client.applyNetSnapshot(simA.packNetSnapshot(0)), true);
   assert.equal(client.teams[0].research.has('upg_edict_silent_grid'), true);
   assert.equal(strat(client).getDirectiveBonuses(0).activeId, 'silent_grid');
-  assert.equal(client.unitRepairDrones.length, 3, 'Unit repair micro-drones sync via netSnapshot');
+  assert.equal(client.unitRepairDrones.length, 4, 'Unit repair micro-drones sync via netSnapshot');
   const tankC = must(client.units.find((u) => u.id === tank.id));
-  assert.equal(tankC.selfRepairDrones, 3);
+  assert.equal(tankC.selfRepairDrones, 4);
 
   const hud2 = new HudV2({});
   hud2.setLens('threat');

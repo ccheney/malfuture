@@ -843,6 +843,7 @@ export interface FactionDef {
 export interface WeaponDef {
   damage: number;
   range: number;
+  minRange?: number;
   cooldown: number;
   projectile: string;
   speed: number;
@@ -853,6 +854,7 @@ export interface WeaponDef {
   bonusVsDroid?: number;
   bonusVsBuilding?: number;
   bonusVsAir?: number;
+  bonusVsSiege?: number;
   bonusVsGarrison?: number;
   empDuration?: number;
   empShieldMult?: number;
@@ -1072,6 +1074,7 @@ export interface VeterancyRankSpec {
   name: string;
   label?: string;
   kills: number;
+  xpMult: number;
   hpMult: number;
   dmgMult: number;
   regen: number;
@@ -1218,6 +1221,7 @@ export interface UnitState {
   empTimer: number;
   kills: number;
   vetRank: number;
+  vetXp?: number;
   state: string;
   stance: string;
   cargo: number;

@@ -6,6 +6,9 @@ import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import {
   REPAIR_CONFIG,
   BUILDINGS,
+  STRUCTURE_BREACHER_MULT,
+  STRUCTURE_DIRECT_ARMOR_MULT,
+  STRUCTURE_ROCKET_MULT,
   STRUCTURE_SMALL_ARMS_MULT,
   UNITS,
   WRECK_SALVAGE_FRACTION,
@@ -124,6 +127,20 @@ function resolveAttackerType(
   return undefined;
 }
 
+function awardUnitVetXp(
+  sim: Simulation,
+  attacker: AttackerLike | null | undefined,
+  victimTeam: number,
+  realDamage: number
+): void {
+  if (realDamage <= 0 || !attacker || attacker.kind !== 'unit' || attacker.team === undefined) return;
+  if (!sim.isEnemyTeam(attacker.team, victimTeam)) return;
+  const attackerUnit = attacker as SimUnitState;
+  if (attackerUnit.hp <= 0 || attackerUnit.isDecoy) return;
+  attackerUnit.vetXp = (attackerUnit.vetXp || 0) + realDamage;
+  sim._checkVeterancy(attackerUnit);
+}
+
 export const combatDamageMethods = {
   _applyWeaponDamage(
     this: Simulation,
@@ -184,6 +201,10 @@ export const combatDamageMethods = {
         mult *= weaponInfo.bonusVsVehicle;
       } else if (target.category === 'droid' && weaponInfo?.bonusVsDroid) {
         mult *= weaponInfo.bonusVsDroid;
+      }
+      const bonusVsSiege = (weaponInfo as { bonusVsSiege?: number } | null | undefined)?.bonusVsSiege;
+      if (bonusVsSiege && (target.type === 'siege' || target.type === 'railgun' || target.type === 'swarmer')) {
+        mult *= bonusVsSiege;
       }
     } else if (target.kind === 'building' && weaponInfo?.bonusVsBuilding) {
       mult *= weaponInfo.bonusVsBuilding;
@@ -426,6 +447,9 @@ export const combatDamageMethods = {
         this.pushAudioEvent('aegis_pulse', { x: unit.x, z: unit.z, team: unit.team });
       }
       if (finalAmount <= 0) {
+        if (shieldAbsorbed > 0 && !unit.isDecoy) {
+          awardUnitVetXp(this, attacker, unit.team, shieldAbsorbed);
+        }
         if (
           shieldAbsorbed > 0 &&
           this.waveSurvival &&
@@ -442,6 +466,10 @@ export const combatDamageMethods = {
     }
     const prevHp = unit.hp;
     unit.hp -= finalAmount;
+    const realUnitDamage = Math.min(prevHp, finalAmount) + shieldAbsorbed;
+    if (realUnitDamage > 0 && !unit.isDecoy && !meta.isRadiation) {
+      awardUnitVetXp(this, attacker, unit.team, realUnitDamage);
+    }
     if (unit.hp > 0 && !meta.isRadiation) {
       tryTriggerMirageDecoy(this as unknown as FactionMechanicsSimLike, unit);
     }
@@ -452,7 +480,7 @@ export const combatDamageMethods = {
       this.teams[unit.team]?.isWaveDirector &&
       !this.teams[attacker.team]?.isWaveDirector
     ) {
-      this.waveSurvival.onDamageDealt?.(attacker.team, Math.min(prevHp, finalAmount) + shieldAbsorbed);
+      this.waveSurvival.onDamageDealt?.(attacker.team, realUnitDamage);
     }
     unit.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
     unit.selfRepairActive = false;
@@ -511,27 +539,55 @@ export const combatDamageMethods = {
   ): void {
     if (!building || building.hp <= 0 || amount <= 0) return;
     let finalAmount = amount;
+    const proj = meta?.projectile || attacker?.weapon?.projectile || '';
+    const attackerType = attacker?.type || meta?.attackerType || '';
     if (BUILDINGS[building.type]?.isWall) {
-      const proj = meta?.projectile || attacker?.weapon?.projectile || '';
-      const attackerType = attacker?.type || meta?.attackerType || '';
       const isSiegeHit =
         proj === 'mortar' ||
         proj === 'artillery' ||
         proj === 'catalyst' ||
         attackerType === 'siege' ||
-        attackerType === 'railgun' ||
-        attackerType === 'leviathan' ||
-        (proj === 'rail' && attackerType !== 'skimmer' && attackerType !== 'sleeper');
-      const isLightHit = proj === 'tracer' || proj === 'chem' || proj === 'swarm' || proj === 'laser';
-      const armorMult = isSiegeHit ? 1.15 : isLightHit ? 0.45 : 0.7;
+        attackerType === 'leviathan';
+      const isLightHit =
+        proj === 'tracer' ||
+        proj === 'chem' ||
+        proj === 'swarm' ||
+        proj === 'laser' ||
+        proj === 'emp' ||
+        proj === 'emp_pulse' ||
+        attackerType === 'skimmer';
+      const armorMult = isSiegeHit ? 1.25 : isLightHit ? 0.25 : 0.55;
       const tier = building.wallTier || 1;
       const tierMult = tier >= 3 ? 0.68 : tier === 2 ? 0.8 : 1.0;
       finalAmount *= armorMult * tierMult;
       if ((building.armorFractureTimer ?? 0) > 0) {
         finalAmount *= 1.4;
       }
-    } else if ((meta?.projectile || attacker?.weapon?.projectile) === 'tracer') {
-      finalAmount *= STRUCTURE_SMALL_ARMS_MULT;
+    } else if (!meta?.bypassArmor) {
+      const isTrueSiege =
+        proj === 'mortar' ||
+        proj === 'artillery' ||
+        proj === 'catalyst' ||
+        attackerType === 'siege' ||
+        attackerType === 'leviathan';
+      if (!isTrueSiege) {
+        if (proj === 'flame' || proj === 'chem') {
+          finalAmount *= STRUCTURE_BREACHER_MULT;
+        } else if (
+          proj === 'tracer' ||
+          proj === 'swarm' ||
+          proj === 'emp' ||
+          proj === 'emp_pulse' ||
+          proj === 'laser' ||
+          attackerType === 'skimmer'
+        ) {
+          finalAmount *= STRUCTURE_SMALL_ARMS_MULT;
+        } else if (proj === 'missile' && attackerType === 'rocket') {
+          finalAmount *= STRUCTURE_ROCKET_MULT;
+        } else if (proj === 'shell' || proj === 'rail' || proj === 'prism' || proj === 'missile') {
+          finalAmount *= STRUCTURE_DIRECT_ARMOR_MULT;
+        }
+      }
     }
     finalAmount *= getCorrosionDamageTakenMult(building) * getThermalVulnerabilityMult(building);
     if (this.strategy?.isBuildingLockedDown?.(building)) {
@@ -545,18 +601,28 @@ export const combatDamageMethods = {
       finalAmount = this.strategy.absorbDomeDamage(building, finalAmount).remainingDmg;
       if (finalAmount <= 0) return;
     }
+    let shieldAbsorbed = 0;
     if (building.type !== 'aegis_dome' && (building.shieldHp ?? 0) > 0) {
       const prevShield = building.shieldHp ?? 0;
       finalAmount = absorbPersonalShield(building, finalAmount, meta);
-      if ((building.shieldHp ?? 0) < prevShield) {
+      shieldAbsorbed = Math.max(0, prevShield - (building.shieldHp ?? 0));
+      if (shieldAbsorbed > 0) {
         this.pushAudioEvent('aegis_pulse', { x: building.x, z: building.z, team: building.team });
       }
       if (finalAmount <= 0) {
+        if (shieldAbsorbed > 0) {
+          awardUnitVetXp(this, attacker, building.team, shieldAbsorbed);
+        }
         recordLastHitInfo(building, this.tick, attacker, meta);
         return;
       }
     }
+    const prevHp = building.hp;
     building.hp -= finalAmount;
+    const realBuildingDamage = Math.min(prevHp, finalAmount) + shieldAbsorbed;
+    if (realBuildingDamage > 0) {
+      awardUnitVetXp(this, attacker, building.team, realBuildingDamage);
+    }
     building.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
     building.selfRepairActive = false;
     building.hitFlash = 1.0;

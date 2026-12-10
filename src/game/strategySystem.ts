@@ -425,9 +425,9 @@ export const WALL_BASTION_STEP = 0.15;
 export const WALL_BASTION_MAX = 0.3;
 
 export const RELAY_PYLON_INFLUENCE_TILES = 16;
-export const AEGIS_SHIELD_MAX_HP = 1400;
+export const AEGIS_SHIELD_MAX_HP = 2600;
 export const AEGIS_SHIELD_RADIUS = 14.0;
-export const AEGIS_RECHARGE_RATE = 22.0;
+export const AEGIS_RECHARGE_RATE = 38.0;
 export const AEGIS_RECHARGE_DELAY = 4.0;
 export const AEGIS_UNIT_SHIELD_RECHARGE_RATE = 12.0;
 
@@ -714,7 +714,7 @@ export const DOCTRINES = Object.freeze({
 
 const POWER_ADJACENCY_TARGETS = new Set(['tech', 'refinery', 'factory', 'droidbay', 'helipad']);
 const WALL_TYPES = new Set(['wall', 'wallgate', 'wallturret']);
-const TURRET_TYPES = new Set(['turret', 'sam', 'hive', 'obelisk', 'emptower', 'wallturret']);
+const TURRET_TYPES = new Set(['turret', 'sam', 'hive', 'obelisk', 'emptower', 'wallturret', 'artillery']);
 const LOGISTICS_NODE_TYPES = new Set(['yard', 'refinery', 'factory', 'droidbay', 'helipad', 'extractor']);
 const SABOTAGE_TARGETS = new Set(['factory', 'droidbay', 'helipad', 'superweapon', 'tech']);
 

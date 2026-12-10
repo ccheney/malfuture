@@ -212,7 +212,7 @@ export const placementMethods = {
 
     if (b.type === 'wallturret' && def.weapon && b.weapon) {
       const tierDmgMult = tier >= 3 ? 1.25 : tier === 2 ? 1.15 : 1.0;
-      const rangeBonus = tier >= 3 ? 2.0 : tier === 2 ? 1.0 : 0;
+      const rangeBonus = tier >= 3 ? 3.0 : tier === 2 ? 1.5 : 0;
       b.weapon.damage = Math.round(def.weapon.damage * tierDmgMult);
       b.weapon.range = def.weapon.range + rangeBonus;
     }

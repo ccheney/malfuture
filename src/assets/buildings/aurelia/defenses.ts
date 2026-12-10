@@ -288,6 +288,79 @@ function buildObelisk(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<
   );
 }
 
+function buildArtillery(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<CpuMesh> {
+  const { MeshBuilder, makePart, makeNativeModel } = ctx;
+  const body = new MeshBuilder();
+  const y0 = addAureliaPad(body, 2, 2, P);
+
+  // Sleek white/gold hexagonal orbital plinth with navy recoil cradle well
+  body.addPrism(0, y0 + 0.38, 0, 6, 1.32, 1.62, 0.76, P.pearlBright);
+  body.addPrism(0, y0 + 0.82, 0, 6, 1.36, 1.32, 0.16, P.factionGold);
+  body.addCylinder(0, y0 + 0.94, 0, 1.02, 1.08, 0.16, 12, P.navy);
+  addHoloRingAssembly(body, 1.18, 6, 0.08, 0.08, P.solarisGlow, y0 + 0.96);
+  // Front & rear executive approach steps
+  addAureliaSteps(body, 0, y0, 1.54, 0.88, 0.44, 0.42, 2, 'z', 1, P);
+  addAureliaSteps(body, 0, y0, -1.54, 0.88, 0.44, 0.42, 2, 'z', -1, P);
+  // Twin sculpted white/gold stabilizer pylons flanking the plinth
+  for (const sx of [-1.42, 1.42]) {
+    body.addBeveledBox(sx, y0 + 0.68, 0, 0.38, 1.32, 0.62, 0.05, P.pearl);
+    body.addBeveledBox(sx, y0 + 1.38, 0, 0.42, 0.18, 0.68, 0.03, P.factionGold);
+    body.addBox(sx * 1.12, y0 + 0.74, 0, 0.08, 0.96, 0.24, P.solarisGlow);
+    body.addPrism(sx, y0 + 1.64, 0, 4, 0.06, 0.18, 0.34, P.hardlightGold);
+  }
+
+  // Rotating pearl-white & gold electromagnetic mass-driver turret carriage (`turret`)
+  const turret = new MeshBuilder();
+  turret.addCylinder(0, 0.18, 0, 0.94, 1.0, 0.36, 10, P.navy);
+  turret.addCylinder(0, 0.38, 0, 0.98, 0.98, 0.1, 10, P.factionGold);
+  // Twin sculpted pearl-white & gold trunnion uprights
+  for (const sx of [-0.58, 0.58]) {
+    turret.addBeveledBox(sx, 0.82, -0.06, 0.26, 0.98, 1.06, 0.05, P.pearlBright);
+    turret.addBox(sx * 1.14, 0.84, -0.06, 0.1, 0.56, 0.78, P.factionPanel);
+    turret.addCylinder(sx * 1.18, 1.04, 0.08, 0.22, 0.22, 0.16, 8, { ...P.factionGold, axis: 'x' });
+    turret.addCylinder(sx * 1.24, 1.04, 0.08, 0.1, 0.1, 0.08, 8, { ...P.solarisGlow, axis: 'x' });
+  }
+  // Rear executive electromagnetic capacitor bustle
+  turret.addBeveledBox(0, 0.68, -0.78, 1.08, 0.64, 0.64, 0.07, P.pearlBright);
+  turret.addBox(0, 1.02, -0.76, 0.86, 0.12, 0.48, P.factionGold);
+  turret.addBox(0, 0.7, -1.12, 0.62, 0.24, 0.08, P.solarisGlow);
+
+  // Long elevated electromagnetic mass-driver cannon (`barrel`, parent = turret)
+  const barrelRaw = new MeshBuilder();
+  // Armored electromagnetic breech housing
+  barrelRaw.addBeveledBox(0, 0.04, -0.28, 0.66, 0.58, 1.02, 0.07, P.navy);
+  barrelRaw.addBeveledBox(0, 0.12, -0.44, 0.56, 0.46, 0.66, 0.05, P.pearlBright);
+  barrelRaw.addBox(0, 0.36, -0.32, 0.42, 0.1, 0.72, P.factionGold);
+  // Long twin parallel pearl-white ceramic rail spars with glowing cyan acceleration channel
+  for (const sx of [-0.24, 0.24]) {
+    barrelRaw.addBeveledBox(sx, 0.04, 1.32, 0.18, 0.34, 2.58, 0.04, P.pearlBright);
+    barrelRaw.addBox(sx * 1.36, 0.04, 1.24, 0.06, 0.16, 2.32, P.navy);
+  }
+  barrelRaw.addBox(0, 0.04, 1.36, 0.18, 0.14, 2.56, P.solarisGlow);
+  barrelRaw.addBox(0, 0.22, 1.26, 0.12, 0.08, 2.28, P.solarisSoft);
+  // 3 sculpted golden harmonic accelerator collars along the barrel + flared precision muzzle
+  for (const bz of [0.68, 1.48, 2.28]) {
+    barrelRaw.addCylinder(0, 0.04, bz, 0.36 - bz * 0.025, 0.36 - bz * 0.025, 0.16, 10, {
+      ...P.factionGold,
+      axis: 'z',
+    });
+  }
+  barrelRaw.addCylinder(0, 0.04, 2.66, 0.18, 0.2, 0.1, 8, { ...P.solarisGlow, axis: 'z' });
+
+  const barrel = new MeshBuilder();
+  barrel.merge(barrelRaw, 0, 0, 0, -0.43, 0, 0);
+
+  return makeNativeModel(
+    'artillery',
+    {
+      body: makePart(body),
+      turret: makePart(turret, [0, y0 + 0.96, 0]),
+      barrel: makePart(barrel, [0, 1.04, 0.12], 'turret'),
+    },
+    { w: 2, h: 2, faction: 'aurelia' }
+  );
+}
+
 function buildAegisDome(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<CpuMesh> {
   const { MeshBuilder, makePart, makeNativeModel } = ctx;
   const body = new MeshBuilder();
@@ -481,6 +554,7 @@ export function buildAureliaDefenseBuildings(
     hive: buildHive(ctx, P),
     emptower: buildEmpTower(ctx, P),
     obelisk: buildObelisk(ctx, P),
+    artillery: buildArtillery(ctx, P),
     aegis_dome: buildAegisDome(ctx, P),
     sleeper: buildSleeper(ctx, P),
     superweapon: buildSuperweapon(ctx, P),

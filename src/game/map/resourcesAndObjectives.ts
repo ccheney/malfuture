@@ -2,7 +2,7 @@
  * Finite AoE4 crystal veins, sector scattering, Salvage Relay spreading, and scrap field population.
  */
 
-import { MAP_SIZE, clamp, smoothstep, type SeededRNG } from '../../engine/math.js';
+import { MAP_SIZE, clamp, smoothstep, SeededRNG } from '../../engine/math.js';
 import { CRYSTAL_CONFIG } from '../config.js';
 import {
   BIOME,
@@ -20,7 +20,7 @@ import {
   STARTER_SCRAP_ALLOY,
   CONTESTED_SCRAP_ALLOY,
 } from './constants.js';
-import { computeSpawnWalkCostFields } from './fields.js';
+import { buildTerrainStepMask, computeSpawnWalkCostFields } from './fields.js';
 import { addTrackLink } from './trackRouter.js';
 import { addPlace, districtRadiusByPlaceId, findPlaceNear } from './worldGraph.js';
 import {
@@ -72,6 +72,83 @@ export interface SpreadSalvageOptions {
 export interface SeedClusterOptions {
   targetTiles?: number;
   starfireCore?: number;
+}
+
+export interface GradientCrystalPocketsOptions {
+  map: GameMapLike;
+  spawns: readonly SpawnPoint[];
+  starterClusters: readonly TilePoint[];
+  seepNodes: readonly SeepNode[];
+  salvageNodes: readonly SalvageNode[];
+  scrapFields: readonly ScrapFieldSpec[];
+  usedSet: Set<number>;
+}
+
+function isStandardSkirmishGradientMap(map: GameMapLike): boolean {
+  if (!map || !Array.isArray(map.spawns) || map.spawns.length < 2) return false;
+  if (map.survival || map.siege || map.gauntlet || map.id === 'nomad_badlands') return false;
+  return true;
+}
+
+function isBlockedResourceBiome(biome: number): boolean {
+  return (
+    biome === BIOME.CONCRETE ||
+    biome === BIOME.ASPHALT ||
+    biome === BIOME.WATER ||
+    biome === BIOME.SEEP ||
+    biome === BIOME.CLIFF ||
+    biome === BIOME.FORD ||
+    biome === BIOME.RAMP
+  );
+}
+
+function getClampedTileBounds(
+  px: number,
+  pz: number,
+  radius: number,
+  pad = 6
+): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  return {
+    minX: Math.max(pad, Math.floor(px - radius)),
+    maxX: Math.min(MAP_SIZE - pad - 1, Math.ceil(px + radius)),
+    minZ: Math.max(pad, Math.floor(pz - radius)),
+    maxZ: Math.min(MAP_SIZE - pad - 1, Math.ceil(pz + radius)),
+  };
+}
+
+function commitSortedCrystalCandidates(
+  candidates: Array<{ tx: number; tz: number; idx: number; d: number; sortKey: number }>,
+  crystals: CrystalTile[],
+  usedSet: Set<number>,
+  targetTiles: number,
+  starfireCore: number,
+  variant: number,
+  baseAmount: number,
+  radius: number,
+  rng: SeededRNG,
+  falloffWeight: number,
+  minFrac: number,
+  jitterMax: number
+): number {
+  if (candidates.length === 0) return 0;
+  candidates.sort((a, b) => a.sortKey - b.sortKey);
+  const chosen = candidates.slice(0, targetTiles);
+  for (let i = 0; i < chosen.length; i++) {
+    const c = chosen[i];
+    usedSet.add(c.idx);
+    const tileVar = i < starfireCore ? 3 : variant;
+    const tileMax = tileVar === 1 ? CRYSTAL_CONFIG.viridianMaxAmount : CRYSTAL_CONFIG.maxAmount;
+    const falloff = 1 - Math.min(1, c.d / (radius + 0.5));
+    const amt = Math.round(
+      clamp(
+        baseAmount * (0.82 + falloffWeight * falloff + rng.range(-0.08, jitterMax)),
+        Math.round(tileMax * minFrac),
+        Math.round(tileMax * 0.96)
+      )
+    );
+    crystals.push({ tx: c.tx, tz: c.tz, amount: amt, variant: tileVar });
+  }
+  return chosen.length;
 }
 
 type SectorRegion =
@@ -549,24 +626,20 @@ export function seedCluster(
     forEachValidCrystalTile(searchRadius, (tx, tz, idx, d) => {
       candidates.push({ tx, tz, idx, d, sortKey: d + rng.range(-0.35, 0.35) });
     });
-    candidates.sort((a, b) => a.sortKey - b.sortKey);
-    const chosen = candidates.slice(0, targetTiles);
-    for (let i = 0; i < chosen.length; i++) {
-      const c = chosen[i];
-      usedSet.add(c.idx);
-      const tileVar = i < starfireCore ? 3 : variant;
-      const tileMax = tileVar === 1 ? CRYSTAL_CONFIG.viridianMaxAmount : CRYSTAL_CONFIG.maxAmount;
-      const falloff = 1 - Math.min(1, c.d / (searchRadius + 0.5));
-      const amt = Math.round(
-        clamp(
-          baseAmount * (0.82 + 0.24 * falloff + rng.range(-0.08, 0.12)),
-          Math.round(tileMax * 0.48),
-          Math.round(tileMax * 0.96)
-        )
-      );
-      crystals.push({ tx: c.tx, tz: c.tz, amount: amt, variant: tileVar });
-    }
-    return chosen.length;
+    return commitSortedCrystalCandidates(
+      candidates,
+      crystals,
+      usedSet,
+      targetTiles,
+      starfireCore,
+      variant,
+      baseAmount,
+      searchRadius,
+      rng,
+      0.24,
+      0.48,
+      0.12
+    );
   }
 
   let count = 0;
@@ -608,20 +681,7 @@ export function populateScrapFields(
   const isTileClearForScrap = (tx: number, tz: number, minClearRadius = 2): boolean => {
     if (tx < 6 || tx >= MAP_SIZE - 6 || tz < 6 || tz >= MAP_SIZE - 6) return false;
     const idx = tz * MAP_SIZE + tx;
-    if (walkGrid[idx] !== 1) return false;
-    const b = biomes[idx];
-    if (
-      b === BIOME.CONCRETE ||
-      b === BIOME.ASPHALT ||
-      b === BIOME.WATER ||
-      b === BIOME.SEEP ||
-      b === BIOME.CLIFF ||
-      b === BIOME.FORD ||
-      b === BIOME.RAMP
-    ) {
-      return false;
-    }
-    if (usedSet.has(idx)) return false;
+    if (walkGrid[idx] !== 1 || isBlockedResourceBiome(biomes[idx]) || usedSet.has(idx)) return false;
     for (let i = 0; i < spawns.length; i++) {
       const sb = getSpawnZoneBounds(spawns[i]);
       if (tx >= sb.minX - 1 && tx <= sb.maxX + 1 && tz >= sb.minZ - 1 && tz <= sb.maxZ + 1) {
@@ -694,7 +754,9 @@ export function populateScrapFields(
     });
   };
 
-  // 1. Starter scrap deposit per spawn (STARTER_SCRAP_ALLOY, close to base pad)
+  // 1. Starter scrap deposit per spawn (uses STARTER_SCRAP_ALLOY / CONTESTED_SCRAP_ALLOY constants)
+  const starterScrapAmount = STARTER_SCRAP_ALLOY;
+  const contestedScrapAmount = CONTESTED_SCRAP_ALLOY;
   const cxMid = MAP_SIZE * 0.5;
   const czMid = MAP_SIZE * 0.5;
   for (let i = 0; i < spawns.length; i++) {
@@ -727,7 +789,7 @@ export function populateScrapFields(
       }
     }
     if (chosen) {
-      reserveScrapSpot(chosen.tx, chosen.tz, STARTER_SCRAP_ALLOY, true);
+      reserveScrapSpot(chosen.tx, chosen.tz, starterScrapAmount, true);
     }
   }
 
@@ -756,7 +818,7 @@ export function populateScrapFields(
     gridSize: MAP_SIZE,
   });
   for (let i = 0; i < scattered.length; i++) {
-    reserveScrapSpot(scattered[i].tx, scattered[i].tz, CONTESTED_SCRAP_ALLOY, false);
+    reserveScrapSpot(scattered[i].tx, scattered[i].tz, contestedScrapAmount, false);
   }
   // Ensure at least 4 contested scrap yards even on constrained island maps
   let contestedNow = scrapFields.filter((s) => !s.isStarter).length;
@@ -765,7 +827,7 @@ export function populateScrapFields(
     const tz = rng.int(16, MAP_SIZE - 17);
     if (minDistToSpawns(tx, tz, spawns) < 22) continue;
     if (!isTileClearForScrap(tx, tz, 1)) continue;
-    reserveScrapSpot(tx, tz, CONTESTED_SCRAP_ALLOY, false);
+    reserveScrapSpot(tx, tz, contestedScrapAmount, false);
     contestedNow++;
   }
 
@@ -786,5 +848,721 @@ export function populateScrapFields(
     }
   }
 
+  // Populate 3-zone radial gradient crystal pockets AFTER scrap yards & tracks so RNG and tracks are 100% unchanged.
+  populateGradientCrystalPockets({
+    map,
+    spawns,
+    starterClusters,
+    seepNodes,
+    salvageNodes,
+    scrapFields,
+    usedSet,
+  });
+
   return scrapFields;
+}
+
+function buildReachableFromSpawnsMask(
+  spawns: readonly SpawnPoint[],
+  biomes: Uint8Array,
+  heights: Float32Array,
+  walkGrid: Uint8Array,
+  size: number
+): Uint8Array {
+  const N = size * size;
+  const reachable = new Uint8Array(N);
+  if (spawns.length === 0) return reachable;
+  const stepMask = buildTerrainStepMask(size, biomes, heights, walkGrid);
+  const deltas = [1, -1, size, -size, size + 1, size - 1, -size + 1, -size - 1];
+  const queue = new Int32Array(N);
+  let head = 0;
+  let tail = 0;
+
+  // Find a walkable start tile near spawn 0 (all spawns are mutually connected via ensureMapConnectivity).
+  const s0 = spawns[0];
+  let startIdx = -1;
+  for (let r = 0; r <= 8 && startIdx < 0; r++) {
+    for (let dz = -r; dz <= r && startIdx < 0; dz++) {
+      for (let dx = -r; dx <= r && startIdx < 0; dx++) {
+        const tx = s0.tx + dx;
+        const tz = s0.tz + dz;
+        if (tx < 0 || tz < 0 || tx >= size || tz >= size) continue;
+        const idx = tz * size + tx;
+        const b = biomes[idx];
+        if (walkGrid[idx] === 1 && b !== BIOME.CLIFF && b !== BIOME.WATER && b !== BIOME.SEEP) {
+          startIdx = idx;
+        }
+      }
+    }
+  }
+  if (startIdx < 0) return reachable;
+
+  reachable[startIdx] = 1;
+  queue[tail++] = startIdx;
+  while (head < tail) {
+    const cur = queue[head++];
+    const bits = stepMask[cur];
+    for (let d = 0; d < 8; d++) {
+      if ((bits & (1 << d)) === 0) continue;
+      const next = cur + deltas[d];
+      if (reachable[next] === 0) {
+        reachable[next] = 1;
+        queue[tail++] = next;
+      }
+    }
+  }
+  return reachable;
+}
+
+/**
+ * Populates a deterministic, radially fair 3-zone crystal pocket gradient on standard skirmish maps:
+ * 1. Base / Outer Ring: small Voltaic (+ 1 rare Starfire) accent pocket near each spawn's natural flank.
+ * 2. Mid-Map Ring: symmetric medium Voltaic + Starfire pockets across mid-map flank sectors.
+ * 3. Map Center: guarantees a grand Voltaic + Starfire core field if center lacks high-value crystals.
+ */
+export function populateGradientCrystalPockets({
+  map,
+  spawns,
+  starterClusters,
+  seepNodes,
+  salvageNodes,
+  scrapFields,
+  usedSet,
+}: GradientCrystalPocketsOptions): number {
+  if (!isStandardSkirmishGradientMap(map)) return 0;
+  const crystals = map.initialCrystals;
+  if (!Array.isArray(crystals)) return 0;
+
+  const { biomes, heights, walkGrid } = map;
+  const cx = MAP_SIZE * 0.5;
+  const cz = MAP_SIZE * 0.5;
+  const avgSpawnR = spawns.reduce((acc, s) => acc + Math.hypot(s.tx - cx, s.tz - cz), 0) / Math.max(1, spawns.length);
+  const midOuterLimit = Math.max(64, avgSpawnR * 0.74);
+  const pocketRng = new SeededRNG((((map.seed ?? 1337) as number) ^ 0x5c7a3b19) >>> 0);
+
+  const resTier = map.proceduralConfig?.resources ?? 'standard';
+  const baseVoltaic = resTier === 'scarce' ? 2 : resTier === 'abundant' || resTier === 'rich' ? 3 : 2;
+  const baseStarfire = resTier === 'scarce' ? 0 : 1;
+  const baseTiles = baseVoltaic + baseStarfire;
+  const midTiles = resTier === 'scarce' ? 4 : resTier === 'abundant' ? 8 : resTier === 'rich' ? 7 : 6;
+  const midStarfire = resTier === 'scarce' ? 1 : resTier === 'abundant' ? 3 : 2;
+  const centerFallbackTiles = resTier === 'scarce' ? 10 : resTier === 'abundant' ? 18 : resTier === 'rich' ? 16 : 14;
+  const centerFallbackStarfire = resTier === 'scarce' ? 4 : resTier === 'abundant' ? 7 : resTier === 'rich' ? 6 : 5;
+
+  const reachable = buildReachableFromSpawnsMask(spawns, biomes, heights, walkGrid, MAP_SIZE);
+
+  // Build fast avoid lists from structural features already placed before this stage.
+  const structureKeepouts: Array<{ tx: number; tz: number; r: number }> = [];
+  for (const s of salvageNodes) structureKeepouts.push({ tx: s.tx, tz: s.tz, r: 6.5 });
+  for (const sf of scrapFields) structureKeepouts.push({ tx: sf.tx, tz: sf.tz, r: 5.5 });
+  for (const br of map.bridges || []) {
+    structureKeepouts.push({ tx: br.tx, tz: br.tz, r: 5.5 });
+    if (br.ax !== undefined && br.az !== undefined) structureKeepouts.push({ tx: br.ax, tz: br.az, r: 4.5 });
+    if (br.bx !== undefined && br.bz !== undefined) structureKeepouts.push({ tx: br.bx, tz: br.bz, r: 4.5 });
+  }
+  for (const v of map.viaducts || []) structureKeepouts.push({ tx: v.tx, tz: v.tz, r: 5.5 });
+  for (const t of map.tunnels || []) {
+    structureKeepouts.push({ tx: t.cx, tz: t.cz, r: 5.5 });
+    structureKeepouts.push({ tx: t.ax, tz: t.az, r: 4.5 });
+    structureKeepouts.push({ tx: t.bx, tz: t.bz, r: 4.5 });
+  }
+  for (const ep of map.edgePortals || []) structureKeepouts.push({ tx: ep.tx, tz: ep.tz, r: 6.0 });
+  for (const d of map.urbanDistricts || []) {
+    structureKeepouts.push({ tx: d.cx, tz: d.cz, r: Math.max(4.5, d.radius * 0.65) });
+  }
+
+  const isInsidePaddedSpawnZone = (tx: number, tz: number): boolean => {
+    for (let i = 0; i < spawns.length; i++) {
+      const s = spawns[i];
+      if (Math.abs(tx - s.tx) <= 11 && Math.abs(tz - s.tz) <= 11) return true;
+    }
+    return false;
+  };
+
+  const isValidPocketTile = (tx: number, tz: number, checkStructures = true): boolean => {
+    if (tx < 6 || tx >= MAP_SIZE - 6 || tz < 6 || tz >= MAP_SIZE - 6) return false;
+    const idx = tz * MAP_SIZE + tx;
+    if (walkGrid[idx] !== 1 || reachable[idx] !== 1 || usedSet.has(idx)) return false;
+    if (isBlockedResourceBiome(biomes[idx])) return false;
+    if (isInsidePaddedSpawnZone(tx, tz)) return false;
+    if (checkStructures) {
+      for (let i = 0; i < structureKeepouts.length; i++) {
+        const k = structureKeepouts[i];
+        if (Math.hypot(tx - k.tx, tz - k.tz) < k.r) return false;
+      }
+    }
+    return true;
+  };
+
+  // Build pre-existing keepout masks (matching urbanProps.ts / utilityPlanning.ts / sceneComposer.ts)
+  // so expanding existing center seepNode clusters stays strictly inside their existing keepout footprint.
+  const N = MAP_SIZE * MAP_SIZE;
+  const existingOcc = new Uint8Array(N);
+  const existingClr = new Uint8Array(N);
+  const existingRko = new Uint8Array(N);
+  const existingLand = new Uint8Array(N);
+  const stampKeepoutDisk = (arr: Uint8Array, ox: number, oz: number, r2: number, r: number): void => {
+    for (let dz = -r; dz <= r; dz++) {
+      const z = oz + dz;
+      if (z < 0 || z >= MAP_SIZE) continue;
+      for (let dx = -r; dx <= r; dx++) {
+        if (dx * dx + dz * dz > r2) continue;
+        const x = ox + dx;
+        if (x >= 0 && x < MAP_SIZE) arr[z * MAP_SIZE + x] = 1;
+      }
+    }
+  };
+  for (let i = 0; i < seepNodes.length; i++) {
+    const s = seepNodes[i];
+    stampKeepoutDisk(existingOcc, s.tx, s.tz, 9, 3);
+    stampKeepoutDisk(existingClr, s.tx, s.tz, 16, 4);
+    stampKeepoutDisk(existingRko, s.tx, s.tz, 25, 5);
+    stampKeepoutDisk(existingLand, s.tx, s.tz, 25, 5);
+  }
+  for (let i = 0; i < crystals.length; i++) {
+    const c = crystals[i];
+    stampKeepoutDisk(existingOcc, c.tx, c.tz, 2, 2);
+    stampKeepoutDisk(existingClr, c.tx, c.tz, 5, 2);
+    stampKeepoutDisk(existingRko, c.tx, c.tz, 9, 3);
+    stampKeepoutDisk(existingLand, c.tx, c.tz, 16, 4);
+  }
+  const fitsInsideExistingKeepout = (tx: number, tz: number): boolean => {
+    for (let dz = -4; dz <= 4; dz++) {
+      const z = tz + dz;
+      if (z < 0 || z >= MAP_SIZE) return false;
+      for (let dx = -4; dx <= 4; dx++) {
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 16) continue;
+        const x = tx + dx;
+        if (x < 0 || x >= MAP_SIZE) return false;
+        const idx = z * MAP_SIZE + x;
+        if (d2 <= 2 && existingOcc[idx] === 0) return false;
+        if (d2 <= 5 && existingClr[idx] === 0) return false;
+        if (d2 <= 9 && existingRko[idx] === 0) return false;
+        if (existingLand[idx] === 0) return false;
+      }
+    }
+    return true;
+  };
+
+  // --- STEP 0: Re-grade existing seepNode clusters radially (Center > Mid > Outer) without shifting anchors ---
+  // Preserving each cluster's northernmost (min tileIdx) anchor and keeping added tiles within <= 6.0 tiles
+  // of that anchor ensures `extractCrystalClusterAnchors` & `fields.lanes` stay 100% invariant.
+  if (seepNodes.length > 0 && crystals.length > 0) {
+    const indicesBySeep: number[][] = seepNodes.map(() => []);
+    for (let ci = 0; ci < crystals.length; ci++) {
+      const c = crystals[ci];
+      if ((c.variant ?? 1) < 2) continue;
+      let bestSi = -1;
+      let bestD = 5.6;
+      for (let si = 0; si < seepNodes.length; si++) {
+        const d = Math.hypot(c.tx - seepNodes[si].tx, c.tz - seepNodes[si].tz);
+        if (d < bestD) {
+          bestD = d;
+          bestSi = si;
+        }
+      }
+      if (bestSi >= 0) indicesBySeep[bestSi].push(ci);
+    }
+
+    const toAppend: CrystalTile[] = [];
+    const tileMax = CRYSTAL_CONFIG.maxAmount;
+    const viridianMax = CRYSTAL_CONFIG.viridianMaxAmount;
+
+    const gradeSeepMembers = (
+      memberIndices: readonly number[],
+      highValCount: number,
+      starGoal: number,
+      coreVariant: number,
+      starMinFrac: number,
+      viridianBase: number,
+      viridianMinFrac: number,
+      viridianMaxFrac: number
+    ): void => {
+      for (let k = 0; k < memberIndices.length; k++) {
+        const ct = crystals[memberIndices[k]];
+        if (k < starGoal) {
+          ct.variant = 3;
+          ct.amount = Math.max(ct.amount, Math.round(tileMax * starMinFrac));
+        } else if (k < highValCount) {
+          ct.variant = coreVariant;
+        } else {
+          ct.variant = 1;
+          ct.amount = Math.round(
+            clamp(viridianBase + pocketRng.range(-40, 60), viridianMax * viridianMinFrac, viridianMax * viridianMaxFrac)
+          );
+        }
+      }
+    };
+
+    for (let si = 0; si < seepNodes.length; si++) {
+      const node = seepNodes[si];
+      const memberIndices = indicesBySeep[si];
+      if (memberIndices.length === 0) continue;
+      // Identify the northernmost (min tileIdx) tile so the cluster's lane anchor never shifts.
+      let anchorCi = memberIndices[0];
+      let anchorTileIdx = crystals[anchorCi].tz * MAP_SIZE + crystals[anchorCi].tx;
+      for (let k = 1; k < memberIndices.length; k++) {
+        const ci = memberIndices[k];
+        const tIdx = crystals[ci].tz * MAP_SIZE + crystals[ci].tx;
+        if (tIdx < anchorTileIdx) {
+          anchorTileIdx = tIdx;
+          anchorCi = ci;
+        }
+      }
+      const anchorTx = crystals[anchorCi].tx;
+      const anchorTz = crystals[anchorCi].tz;
+
+      memberIndices.sort((a, b) => {
+        const da = Math.hypot(crystals[a].tx - node.tx, crystals[a].tz - node.tz);
+        const db = Math.hypot(crystals[b].tx - node.tx, crystals[b].tz - node.tz);
+        return da - db;
+      });
+      const dCenter = Math.hypot(node.tx - cx, node.tz - cz);
+      const isPureStarfireNode = (node.variant ?? 0) >= 3;
+
+      if (dCenter < 34) {
+        // Center: biggest, richest grand prize (promote 5 innermost tiles to Starfire + add up to 4 tight tiles
+        // packed inside radius <= 2.65 so the seepNode's existing utility/scene keepout is preserved).
+        const starGoal = isPureStarfireNode ? memberIndices.length : Math.min(memberIndices.length, 5);
+        for (let k = 0; k < starGoal; k++) {
+          const ct = crystals[memberIndices[k]];
+          ct.variant = 3;
+          ct.amount = Math.max(ct.amount, Math.round(tileMax * 0.88));
+        }
+        const expandCount = resTier === 'scarce' ? 2 : resTier === 'abundant' ? 5 : 4;
+        const expandRadius = 2.65;
+        const minX = Math.max(6, Math.floor(node.tx - expandRadius));
+        const maxX = Math.min(MAP_SIZE - 7, Math.ceil(node.tx + expandRadius));
+        const minZ = Math.max(6, Math.floor(node.tz - expandRadius));
+        const maxZ = Math.min(MAP_SIZE - 7, Math.ceil(node.tz + expandRadius));
+        const extraCands: Array<{ tx: number; tz: number; idx: number; d: number }> = [];
+        for (let tz = minZ; tz <= maxZ; tz++) {
+          for (let tx = minX; tx <= maxX; tx++) {
+            const idx = tz * MAP_SIZE + tx;
+            if (idx <= anchorTileIdx) continue;
+            const dAnchor = Math.hypot(tx - anchorTx, tz - anchorTz);
+            if (dAnchor > 5.85) continue;
+            const d = Math.hypot(tx - node.tx, tz - node.tz);
+            if (d <= expandRadius && isValidPocketTile(tx, tz, false) && fitsInsideExistingKeepout(tx, tz)) {
+              extraCands.push({ tx, tz, idx, d });
+            }
+          }
+        }
+        extraCands.sort((a, b) => a.d - b.d);
+        const picked = extraCands.slice(0, expandCount);
+        for (const p of picked) {
+          usedSet.add(p.idx);
+          toAppend.push({
+            tx: p.tx,
+            tz: p.tz,
+            amount: Math.round(clamp(84 + pocketRng.range(-6, 10), tileMax * 0.58, tileMax * 0.96)),
+            variant: isPureStarfireNode ? 3 : 2,
+          });
+        }
+      } else if (dCenter <= midOuterLimit) {
+        // Mid-Map: medium-rich contested clusters (promote 3 innermost tiles to Starfire, Voltaic core, Viridian rim)
+        const highValCount = resTier === 'scarce' ? 10 : resTier === 'abundant' ? 16 : 13;
+        const starGoal = isPureStarfireNode
+          ? memberIndices.length
+          : Math.min(highValCount, resTier === 'scarce' ? 2 : 3);
+        gradeSeepMembers(memberIndices, highValCount, starGoal, isPureStarfireNode ? 3 : 2, 0.82, 540, 0.45, 0.85);
+      } else {
+        // Outer Ring: compact Voltaic + 1 Starfire core rimmed with Viridian (preserves tile keepout & anchors)
+        const highValCount = resTier === 'scarce' ? 5 : resTier === 'abundant' ? 8 : 7;
+        const starGoal = isPureStarfireNode ? Math.min(highValCount, 3) : Math.min(highValCount, 1);
+        gradeSeepMembers(memberIndices, highValCount, starGoal, 2, 0.78, 560, 0.48, 0.88);
+      }
+    }
+
+    for (const c of toAppend) crystals.push(c);
+  }
+
+  const countValidPocketTiles = (px: number, pz: number, radius: number): number => {
+    const { minX, maxX, minZ, maxZ } = getClampedTileBounds(px, pz, radius, 6);
+    let count = 0;
+    for (let tz = minZ; tz <= maxZ; tz++) {
+      for (let tx = minX; tx <= maxX; tx++) {
+        if (Math.hypot(tx - px, tz - pz) <= radius && isValidPocketTile(tx, tz)) {
+          count++;
+        }
+      }
+    }
+    return count;
+  };
+
+  // Distance to nearest asphalt tile within a local window (used to nestle mid-map pockets near existing lanes).
+  const isNearRoadCorridor = (px: number, pz: number, maxDist = 9): boolean => {
+    const minX = Math.max(2, Math.floor(px - maxDist));
+    const maxX = Math.min(MAP_SIZE - 3, Math.ceil(px + maxDist));
+    const minZ = Math.max(2, Math.floor(pz - maxDist));
+    const maxZ = Math.min(MAP_SIZE - 3, Math.ceil(pz + maxDist));
+    const r2 = maxDist * maxDist;
+    for (let tz = minZ; tz <= maxZ; tz++) {
+      const dz = tz - pz;
+      const row = tz * MAP_SIZE;
+      for (let tx = minX; tx <= maxX; tx++) {
+        const dx = tx - px;
+        if (dx * dx + dz * dz <= r2 && biomes[row + tx] === BIOME.ASPHALT) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const placedCenters: TilePoint[] = [];
+  let totalAdded = 0;
+
+  const isCenterClear = (px: number, pz: number, minSeepDist: number, minPeerDist: number): boolean => {
+    if (px < 8 || px >= MAP_SIZE - 8 || pz < 8 || pz >= MAP_SIZE - 8) return false;
+    for (let i = 0; i < seepNodes.length; i++) {
+      if (Math.hypot(px - seepNodes[i].tx, pz - seepNodes[i].tz) < minSeepDist) return false;
+    }
+    for (let i = 0; i < placedCenters.length; i++) {
+      if (Math.hypot(px - placedCenters[i].tx, pz - placedCenters[i].tz) < minPeerDist) return false;
+    }
+    for (let i = 0; i < salvageNodes.length; i++) {
+      if (Math.hypot(px - salvageNodes[i].tx, pz - salvageNodes[i].tz) < 7.5) return false;
+    }
+    for (let i = 0; i < scrapFields.length; i++) {
+      if (Math.hypot(px - scrapFields[i].tx, pz - scrapFields[i].tz) < 6.5) return false;
+    }
+    return true;
+  };
+
+  const stampPocket = (
+    px: number,
+    pz: number,
+    radius: number,
+    targetTiles: number,
+    starfireCore: number,
+    baseAmount: number
+  ): number => {
+    const { minX, maxX, minZ, maxZ } = getClampedTileBounds(px, pz, radius, 6);
+    const candidates: Array<{ tx: number; tz: number; idx: number; d: number; sortKey: number }> = [];
+    for (let tz = minZ; tz <= maxZ; tz++) {
+      for (let tx = minX; tx <= maxX; tx++) {
+        const d = Math.hypot(tx - px, tz - pz);
+        if (d > radius || !isValidPocketTile(tx, tz)) continue;
+        candidates.push({ tx, tz, idx: tz * MAP_SIZE + tx, d, sortKey: d + pocketRng.range(-0.25, 0.25) });
+      }
+    }
+    const placed = commitSortedCrystalCandidates(
+      candidates,
+      crystals,
+      usedSet,
+      targetTiles,
+      starfireCore,
+      2,
+      baseAmount,
+      radius,
+      pocketRng,
+      0.22,
+      0.52,
+      0.1
+    );
+    if (placed === 0) return 0;
+    placedCenters.push({ tx: Math.round(px), tz: Math.round(pz) });
+    totalAdded += placed;
+    return placed;
+  };
+
+  // --- ZONE 1: Base / Outer Ring Accent Pockets (symmetric per spawn, embedded on outer edge of starter field) ---
+  // Keeps total starting Viridian reserve intact (redistributing Viridian yield across remaining starter tiles)
+  // while embedding a small, shimmering accent pocket (2-3 Voltaic + 1 rare Starfire) on the forward-facing outer
+  // edge of each spawn's starting field with zero keepout/prop-path regression.
+  for (let i = 0; i < spawns.length; i++) {
+    const sp = spawns[i];
+    let existingNear = 0;
+    for (let ci = 0; ci < crystals.length; ci++) {
+      const c = crystals[ci];
+      if ((c.variant ?? 1) >= 2 && Math.hypot(c.tx - sp.tx, c.tz - sp.tz) <= 24) {
+        existingNear++;
+      }
+    }
+    if (existingNear >= 3) continue;
+
+    const starter = starterClusters[i];
+    if (!starter) continue;
+
+    const starterIndices: number[] = [];
+    for (let ci = 0; ci < crystals.length; ci++) {
+      const c = crystals[ci];
+      if ((c.variant ?? 1) !== 1) continue;
+      if (Math.hypot(c.tx - starter.tx, c.tz - starter.tz) <= 5.5) {
+        starterIndices.push(ci);
+      }
+    }
+    if (starterIndices.length < baseTiles + 4) continue;
+
+    const dx = cx - sp.tx;
+    const dz = cz - sp.tz;
+    const len = Math.hypot(dx, dz) || 1;
+    const ux = dx / len;
+    const uz = dz / len;
+
+    // Sort starter tiles so the forward-outer edge facing toward the map center comes first.
+    starterIndices.sort((a, b) => {
+      const ca = crystals[a];
+      const cb = crystals[b];
+      const scoreA =
+        (ca.tx - starter.tx) * ux +
+        (ca.tz - starter.tz) * uz +
+        Math.hypot(ca.tx - starter.tx, ca.tz - starter.tz) * 0.45;
+      const scoreB =
+        (cb.tx - starter.tx) * ux +
+        (cb.tz - starter.tz) * uz +
+        Math.hypot(cb.tx - starter.tx, cb.tz - starter.tz) * 0.45;
+      return scoreB - scoreA;
+    });
+
+    // Pick a tight cluster of `baseTiles` on that forward-outer edge so the accent pocket reads cleanly together.
+    const edgeSeed = crystals[starterIndices[0]];
+    const accentPool = [...starterIndices].sort(
+      (a, b) =>
+        Math.hypot(crystals[a].tx - edgeSeed.tx, crystals[a].tz - edgeSeed.tz) -
+        Math.hypot(crystals[b].tx - edgeSeed.tx, crystals[b].tz - edgeSeed.tz)
+    );
+    const accentIndices = new Set(accentPool.slice(0, baseTiles));
+    const accentList = accentPool.slice(0, baseTiles);
+
+    let displacedViridian = 0;
+    const tileMax = CRYSTAL_CONFIG.maxAmount;
+    for (let k = 0; k < accentList.length; k++) {
+      const ct = crystals[accentList[k]];
+      displacedViridian += ct.amount;
+      ct.variant = k < baseStarfire ? 3 : 2;
+      ct.amount = Math.round(clamp(78 + pocketRng.range(-6, 10), tileMax * 0.55, tileMax * 0.96));
+    }
+
+    // Preserve total starting Viridian reserve across the remaining Viridian starter tiles.
+    const remainingViridian = starterIndices.filter((idx) => !accentIndices.has(idx));
+    if (remainingViridian.length > 0 && displacedViridian > 0) {
+      const bonusPerTile = Math.round(displacedViridian / remainingViridian.length);
+      const maxViridian = Math.round(CRYSTAL_CONFIG.viridianMaxAmount * 0.96);
+      for (const idx of remainingViridian) {
+        crystals[idx].amount = Math.min(maxViridian, crystals[idx].amount + bonusPerTile);
+      }
+    }
+    placedCenters.push({ tx: edgeSeed.tx, tz: edgeSeed.tz });
+  }
+
+  // --- ZONE 2: Mid-Map Ring Pockets (flanking contested mid-map Salvage Relays / Scrap Yards, or bisectors) ---
+  // Contested Salvage Relays are already proven walk-fair (<= 15% diff) across all spawns, already connected
+  // by `fields.lanes`, and already carry `resourceKeepout` — so flanking them with medium Voltaic + Starfire
+  // pockets rewards mid-map control without displacing scenic sites, cover fields, or Wave 7 rule landmarks!
+  let existingMidHighVal = 0;
+  for (let ci = 0; ci < crystals.length; ci++) {
+    const c = crystals[ci];
+    if ((c.variant ?? 1) < 2) continue;
+    const d = Math.hypot(c.tx - cx, c.tz - cz);
+    if (d >= 30 && d <= midOuterLimit) existingMidHighVal++;
+  }
+
+  const spawnAngles = spawns.map((s) => Math.atan2(s.tz - cz, s.tx - cx)).sort((a, b) => a - b);
+  const bisectorAngles: number[] = [];
+  for (let i = 0; i < spawnAngles.length; i++) {
+    const a0 = spawnAngles[i];
+    const a1 = i + 1 < spawnAngles.length ? spawnAngles[i + 1] : spawnAngles[0] + Math.PI * 2;
+    bisectorAngles.push(a0 + (a1 - a0) * 0.5);
+  }
+
+  const midTargetThreshold = spawns.length * 8;
+  if (existingMidHighVal < midTargetThreshold) {
+    // Anchor-flanking pocket stamper: places `midTiles` tightly clustered outside an anchor's 5x5 clear zone
+    // (dist 3.0..5.2 from anchor, respecting biomes, walkGrid, reachability, bridges/tunnels, and spawn zones).
+    const stampAnchorFlankPocket = (ax: number, az: number): number => {
+      const candidates: Array<{ tx: number; tz: number; idx: number; d: number; score: number }> = [];
+      const minX = Math.max(6, Math.floor(ax - 5));
+      const maxX = Math.min(MAP_SIZE - 7, Math.ceil(ax + 5));
+      const minZ = Math.max(6, Math.floor(az - 5));
+      const maxZ = Math.min(MAP_SIZE - 7, Math.ceil(az + 5));
+      const dirX = cx - ax;
+      const dirZ = cz - az;
+      const dirLen = Math.hypot(dirX, dirZ) || 1;
+      const ux = dirX / dirLen;
+      const uz = dirZ / dirLen;
+      for (let tz = minZ; tz <= maxZ; tz++) {
+        for (let tx = minX; tx <= maxX; tx++) {
+          const d = Math.hypot(tx - ax, tz - az);
+          if (d < 2.9 || d > 4.6) continue;
+          const idx = tz * MAP_SIZE + tx;
+          if (walkGrid[idx] !== 1 || reachable[idx] !== 1 || usedSet.has(idx)) continue;
+          if (isBlockedResourceBiome(biomes[idx])) continue;
+          if (isInsidePaddedSpawnZone(tx, tz)) continue;
+          if (minDistToSpawns(tx, tz, spawns) < 22) continue;
+          // Keep clear of bridges, viaducts, tunnels, edge portals, and other scrap/salvage anchors
+          let blocked = false;
+          for (let i = 0; i < structureKeepouts.length; i++) {
+            const k = structureKeepouts[i];
+            if (Math.hypot(k.tx - ax, k.tz - az) < 1.5) continue;
+            if (Math.hypot(tx - k.tx, tz - k.tz) < k.r) {
+              blocked = true;
+              break;
+            }
+          }
+          if (blocked) continue;
+          const align = (tx - ax) * ux + (tz - az) * uz;
+          candidates.push({ tx, tz, idx, d, score: -d * 1.4 + align * 0.2 });
+        }
+      }
+      if (candidates.length < midTiles) return 0;
+      candidates.sort((a, b) => b.score - a.score);
+      const seedTile = candidates[0];
+      candidates.sort(
+        (a, b) =>
+          Math.hypot(a.tx - seedTile.tx, a.tz - seedTile.tz) - Math.hypot(b.tx - seedTile.tx, b.tz - seedTile.tz)
+      );
+      const chosen = candidates.slice(0, midTiles);
+      const tileMax = CRYSTAL_CONFIG.maxAmount;
+      for (let k = 0; k < chosen.length; k++) {
+        const c = chosen[k];
+        usedSet.add(c.idx);
+        const tileVar = k < midStarfire ? 3 : 2;
+        const amt = Math.round(clamp(82 + pocketRng.range(-6, 10), tileMax * 0.55, tileMax * 0.96));
+        crystals.push({ tx: c.tx, tz: c.tz, amount: amt, variant: tileVar });
+      }
+      placedCenters.push({ tx: seedTile.tx, tz: seedTile.tz });
+      totalAdded += chosen.length;
+      return chosen.length;
+    };
+
+    // Helper: keep mid-map crystal pockets clear of crowded urban district edges so nearby
+    // road-served rule landmarks (cryo pump stations, substations) and cover fields stay unobstructed.
+    const isClearOfDistrictEdge = (tx: number, tz: number, margin = 4.5): boolean => {
+      const districts = map.urbanDistricts || [];
+      for (let i = 0; i < districts.length; i++) {
+        const d = districts[i];
+        if (Math.hypot(tx - d.cx, tz - d.cz) < d.radius + margin) return false;
+      }
+      return true;
+    };
+
+    // Priority 1: Flank contested mid-map Scrap Yards (already routed resource hubs with zero landmark/power conflicts).
+    const maxMidPockets = Math.max(2, Math.min(6, spawns.length));
+    let midPocketsPlaced = 0;
+    const midAnchors: TilePoint[] = [];
+    for (let i = 0; i < scrapFields.length; i++) {
+      const sf = scrapFields[i];
+      if (sf.isStarter) continue;
+      const dC = Math.hypot(sf.tx - cx, sf.tz - cz);
+      if (dC < 24 || dC > 70) continue;
+      if (minDistToSpawns(sf.tx, sf.tz, spawns) < 22) continue;
+      if (!isFlat3x3Tile(sf.tx, sf.tz, heights, walkGrid, MAP_SIZE, 0.22)) continue;
+      if (seepNodes.some((n) => Math.hypot(n.tx - sf.tx, n.tz - sf.tz) < 9.5)) continue;
+      midAnchors.push({ tx: sf.tx, tz: sf.tz });
+    }
+    // Priority 2: Supplement with contested mid-map Salvage Relays only until at least 2 mid anchors exist.
+    for (let i = 0; i < salvageNodes.length && midAnchors.length < 2; i++) {
+      const s = salvageNodes[i];
+      const dC = Math.hypot(s.tx - cx, s.tz - cz);
+      if (dC < 28 || dC > 62) continue;
+      if (minDistToSpawns(s.tx, s.tz, spawns) < 22) continue;
+      if (!isClearOfDistrictEdge(s.tx, s.tz, 4.5)) continue;
+      if (seepNodes.some((n) => Math.hypot(n.tx - s.tx, n.tz - s.tz) < 9.5)) continue;
+      if (midAnchors.some((a) => Math.hypot(a.tx - s.tx, a.tz - s.tz) < 12.0)) continue;
+      midAnchors.push({ tx: s.tx, tz: s.tz });
+    }
+
+    for (let i = 0; i < midAnchors.length && midPocketsPlaced < maxMidPockets; i++) {
+      if (stampAnchorFlankPocket(midAnchors[i].tx, midAnchors[i].tz) > 0) {
+        midPocketsPlaced++;
+      }
+    }
+
+    // Priority 3: Fallback symmetric bisector pockets only if map has < 2 anchor-flank mid pockets.
+    if (midPocketsPlaced < 2) {
+      const midRadii = [42, 38, 46, 35, 50];
+      const midDeltaDegs = [0, 8, -8, 16, -16, 24, -24];
+      for (let gi = 0; gi < bisectorAngles.length && midPocketsPlaced < maxMidPockets; gi++) {
+        let found: TilePoint | null = null;
+        for (let ri = 0; ri < midRadii.length && !found; ri++) {
+          const r = midRadii[ri];
+          for (let di = 0; di < midDeltaDegs.length && !found; di++) {
+            const ang = bisectorAngles[gi] + (midDeltaDegs[di] * Math.PI) / 180;
+            const tx = Math.round(cx + Math.cos(ang) * r);
+            const tz = Math.round(cz + Math.sin(ang) * r);
+            const dC = Math.hypot(tx - cx, tz - cz);
+            if (dC < 33 || dC > 50) continue;
+            if (minDistToSpawns(tx, tz, spawns) < 23) continue;
+            if (!isClearOfDistrictEdge(tx, tz, 4.5)) continue;
+            if (!isFlat3x3Tile(tx, tz, heights, walkGrid, MAP_SIZE, 0.48)) continue;
+            if (!isCenterClear(tx, tz, 11.0, 14.0)) continue;
+            if (isNearRoadCorridor(tx, tz, 5.5)) continue;
+            if (countValidPocketTiles(tx, tz, 1.85) >= midTiles) found = { tx, tz };
+          }
+        }
+        if (found) {
+          stampPocket(found.tx, found.tz, 1.85, midTiles, midStarfire, 82);
+          midPocketsPlaced++;
+        }
+      }
+    }
+  }
+
+  // --- ZONE 3: Map Center Grand Crystal Field Guarantee ---
+  let centerHighVal = 0;
+  for (let ci = 0; ci < crystals.length; ci++) {
+    const c = crystals[ci];
+    if ((c.variant ?? 1) >= 2 && Math.hypot(c.tx - cx, c.tz - cz) <= 32) {
+      centerHighVal++;
+    }
+  }
+  if (centerHighVal < 12) {
+    const minNeeded = Math.max(8, centerFallbackTiles - 4);
+    let singleCenter: TilePoint | null = null;
+    const centerRings = [0, 5, 9, 13];
+    for (let ri = 0; ri < centerRings.length && !singleCenter; ri++) {
+      const r = centerRings[ri];
+      const steps = r === 0 ? 1 : 8;
+      for (let si = 0; si < steps && !singleCenter; si++) {
+        const ang = (si / steps) * Math.PI * 2;
+        const tx = Math.round(cx + Math.cos(ang) * r);
+        const tz = Math.round(cz + Math.sin(ang) * r);
+        if (minDistToSpawns(tx, tz, spawns) < 22) continue;
+        if (!isCenterClear(tx, tz, 8.0, 10.0)) continue;
+        if (countValidPocketTiles(tx, tz, 3.8) >= minNeeded) {
+          singleCenter = { tx, tz };
+        }
+      }
+    }
+    if (singleCenter) {
+      stampPocket(singleCenter.tx, singleCenter.tz, 3.9, centerFallbackTiles, centerFallbackStarfire, 88);
+    } else {
+      const pairTiles = Math.max(6, Math.round(centerFallbackTiles * 0.65));
+      const pairStar = Math.max(2, Math.round(centerFallbackStarfire * 0.6));
+      const baseAng = bisectorAngles[0] ?? 0;
+      const pairDeltaDegs = [0, 9, -9, 18, -18, 27, -27];
+      let pairPts: [TilePoint, TilePoint] | null = null;
+      for (let r = 14; r <= 27 && !pairPts; r += 3) {
+        for (let di = 0; di < pairDeltaDegs.length && !pairPts; di++) {
+          const ang = baseAng + (pairDeltaDegs[di] * Math.PI) / 180;
+          const ax = Math.round(cx + Math.cos(ang) * r);
+          const az = Math.round(cz + Math.sin(ang) * r);
+          const bx = Math.round(cx - Math.cos(ang) * r);
+          const bz = Math.round(cz - Math.sin(ang) * r);
+          if (
+            minDistToSpawns(ax, az, spawns) >= 22 &&
+            minDistToSpawns(bx, bz, spawns) >= 22 &&
+            isCenterClear(ax, az, 8.0, 10.0) &&
+            isCenterClear(bx, bz, 8.0, 10.0) &&
+            countValidPocketTiles(ax, az, 3.2) >= pairTiles &&
+            countValidPocketTiles(bx, bz, 3.2) >= pairTiles
+          ) {
+            pairPts = [
+              { tx: ax, tz: az },
+              { tx: bx, tz: bz },
+            ];
+          }
+        }
+      }
+      if (pairPts) {
+        stampPocket(pairPts[0].tx, pairPts[0].tz, 3.3, pairTiles, pairStar, 86);
+        stampPocket(pairPts[1].tx, pairPts[1].tz, 3.3, pairTiles, pairStar, 86);
+      }
+    }
+  }
+
+  return totalAdded;
 }

@@ -13,7 +13,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, SeededRNG } from '../engi
 import { BIOME, getSpawnZoneBounds } from './mapGen.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, detonateCrystalsInRadius } from './crystalSim.js';
 import type { CrystalSim, CrystalSimLike } from './crystalSim.js';
-import { CRYSTAL_CONFIG } from './config.js';
+import { CHITIN_ACID_SURGE_HP_MULT, CRYSTAL_CONFIG } from './config.js';
 import type { BuildingState, SimulationLike, UnitState } from './types.js';
 import { applyRadialBlastDamage, pickScoredTileCandidate, type WorldAudioAlertHooks } from './worldSystemHelpers.js';
 
@@ -66,6 +66,7 @@ const TALL_TARGET_TYPES = new Set([
   'superweapon',
   'obelisk',
   'emptower',
+  'artillery',
   'sam',
   'tech',
   'radar',
@@ -250,6 +251,7 @@ export interface DisasterSimLike extends Omit<SimulationLike, 'map' | 'caches' |
   ionStormActive?: boolean;
   acidSurgeActive?: boolean;
   acidLevelOffset?: number;
+  isNetClient?: boolean;
   mutators?: { disasters?: DisasterMode | boolean; [key: string]: unknown };
   map?: NonNullable<SimulationLike['map']> & {
     id?: string;
@@ -289,6 +291,7 @@ export interface DisasterSimLike extends Omit<SimulationLike, 'map' | 'caches' |
   popups?: Array<Record<string, unknown>>;
   lights?: Array<Record<string, unknown>>;
   _getTeamFactionId?: (team: number) => string;
+  _recalcUnitStats?: (unit: UnitState) => void;
   destroyPropsInRadius?: (wx: number, wz: number, radius: number) => number;
   damageProp?: (prop: unknown, dmg: number, source: unknown) => void;
   _damageNearbyProps?: (wx: number, wz: number, radius: number, dmg: number, source: unknown) => void;
@@ -1576,6 +1579,7 @@ export class DisasterSystem {
       this.sim.acidSurgeActive = true;
       this.sim.acidLevelOffset = 0.2;
     }
+    this._recalcChitinAcidSurgeUnits();
     const cs = this._getCrystalSim();
     if (cs) {
       cs.hyperBloomMult = 2.4;
@@ -1633,7 +1637,12 @@ export class DisasterSystem {
 
     for (let i = sim.units.length - 1; i >= 0; i--) {
       const u = sim.units[i];
-      if (!u || u.hp <= 0 || u.flying || u.maglev || u.movementClass === 'hover' || u.garrisonedIn) continue;
+      if (!u || u.hp <= 0) continue;
+      if (this._isChitinUnit(u)) {
+        u.takingAcidSurge = false;
+        continue;
+      }
+      if (u.flying || u.maglev || u.movementClass === 'hover' || u.garrisonedIn) continue;
 
       const tile = sim.map?.worldToTile
         ? sim.map.worldToTile(u.x, u.z)
@@ -1781,7 +1790,50 @@ export class DisasterSystem {
     return bloomed;
   }
 
-  _clearAcidSurgeModifiers(): void {
+  private _isChitinUnit(u: UnitState | null | undefined): boolean {
+    if (!u || !this.sim) return false;
+    const team = u.team;
+    const ts = Array.isArray(this.sim.teams) ? this.sim.teams[team] : undefined;
+    if (ts && typeof ts.faction === 'string') return ts.faction === 'chitin';
+    if (typeof this.sim._getTeamFactionId === 'function') {
+      return this.sim._getTeamFactionId(team) === 'chitin';
+    }
+    return false;
+  }
+
+  private _recalcChitinAcidSurgeUnits(): void {
+    const sim = this.sim;
+    if (!sim || !Array.isArray(sim.units) || sim.isNetClient) return;
+    const hasRecalc = typeof sim._recalcUnitStats === 'function';
+    for (let i = 0; i < sim.units.length; i++) {
+      const u = sim.units[i];
+      if (!u || u.hp <= 0 || !this._isChitinUnit(u)) continue;
+      if (hasRecalc) {
+        sim._recalcUnitStats!(u);
+      } else {
+        const uExt = u as UnitState & { _acidSurgePreMaxHp?: number };
+        if (this.acidSurgeActive) {
+          if (uExt._acidSurgePreMaxHp === undefined) {
+            const oldMax = u.maxHp || u.hp || 100;
+            uExt._acidSurgePreMaxHp = oldMax;
+            const newMax = Math.round(oldMax * CHITIN_ACID_SURGE_HP_MULT);
+            u.maxHp = newMax;
+            if (newMax > oldMax) {
+              u.hp = Math.min(newMax, u.hp + (newMax - oldMax));
+            }
+          }
+        } else if (uExt._acidSurgePreMaxHp !== undefined) {
+          const restoredMax = uExt._acidSurgePreMaxHp;
+          delete uExt._acidSurgePreMaxHp;
+          u.maxHp = restoredMax;
+          if (u.hp > restoredMax) u.hp = restoredMax;
+        }
+      }
+    }
+  }
+
+  _clearAcidSurgeModifiers(opts: { skipUnitRecalc?: boolean } = {}): void {
+    const wasActive = this.acidSurgeActive || Boolean(this.sim?.acidSurgeActive);
     this.acidSurgeActive = false;
     this.acidLevelOffset = 0;
     if (this.sim) {
@@ -1796,6 +1848,9 @@ export class DisasterSystem {
     const cs = this._getCrystalSim();
     if (cs) {
       cs.hyperBloomMult = 1.0;
+    }
+    if (wasActive && !opts.skipUnitRecalc) {
+      this._recalcChitinAcidSurgeUnits();
     }
   }
 
@@ -2255,7 +2310,7 @@ export class DisasterSystem {
     if (!data || typeof data !== 'object') return false;
 
     this._clearIonStormModifiers();
-    this._clearAcidSurgeModifiers();
+    this._clearAcidSurgeModifiers({ skipUnitRecalc: true });
 
     this.mode = data.mode || this._resolveMode();
     this.ionStormBias = data.ionStormBias !== undefined ? data.ionStormBias : this._resolveIonStormBias();

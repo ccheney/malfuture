@@ -207,9 +207,6 @@ export function recordKillCredit(sim: Simulation, attacker: KillAttackerRef | nu
   if (attacker && attacker.team !== undefined && sim.isEnemyTeam(attacker.team, victimTeam)) {
     sim.stats[attacker.team].kills++;
     attacker.kills = (attacker.kills || 0) + 1;
-    if (attacker.kind === 'unit') {
-      sim._checkVeterancy(attacker as unknown as SimUnitState);
-    }
   }
 }
 

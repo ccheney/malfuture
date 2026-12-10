@@ -556,6 +556,7 @@ export interface AISimulationLike {
   canQueueResearch?: (team: number, id: string) => boolean;
   queueResearch?: (team: number, id: string) => boolean;
   upgradeYard?: (team: number, buildingId: number) => boolean;
+  upgradeSilo?: (team: number, buildingId: number) => boolean;
   upgradeFacility?: (team: number, buildingId: number) => boolean;
   startPackYard?: (team: number, buildingId: number) => boolean;
   sellBuilding?: (team: number, buildingId: number) => boolean;
@@ -636,6 +637,7 @@ export interface ObservedThreats {
   infantry: number;
   hover: number;
   sleepers: number;
+  siege?: number;
 }
 
 export interface InferredSpawn {
@@ -1063,6 +1065,7 @@ const DEFENSE_BUILDING_TYPES = new Set([
   'turret',
   'sam',
   'obelisk',
+  'artillery',
   'emptower',
   'hive',
   'wallturret',
@@ -1725,6 +1728,7 @@ export class AIPerception {
       infantry: 0,
       hover: 0,
       sleepers: 0,
+      siege: 0,
     };
 
     const countedSleeperBuildingIds = new Set<number>();
@@ -1734,6 +1738,11 @@ export class AIPerception {
       if (WALL_BUILDING_TYPES.has(rec.type)) counts.walls += 1;
       if (rec.type === 'droidbay') counts.infantry += 1;
       if (rec.type === 'factory') counts.heavy += 1;
+      if (rec.type === 'artillery') {
+        counts.siege = (counts.siege || 0) + 2;
+        counts.heavy += 1;
+        counts.walls += 1;
+      }
       if (rec.type === 'sleeper') {
         counts.sleepers += 1;
         countedSleeperBuildingIds.add(rec.id);
@@ -1765,6 +1774,8 @@ export class AIPerception {
       if (HEAVY_UNIT_TYPES.has(rec.type)) {
         counts.heavy += rec.type === 'leviathan' ? 3 : 1;
       }
+      if (rec.type === 'siege') counts.siege = (counts.siege || 0) + 2;
+      else if (rec.type === 'railgun') counts.siege = (counts.siege || 0) + 1;
       if (INFANTRY_UNIT_TYPES.has(rec.type)) counts.infantry += 1;
       if (rec.movementClass === 'hover' || rec.type === 'skimmer') counts.hover += 1;
     }

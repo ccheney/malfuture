@@ -915,11 +915,12 @@ describe('6. 15 Asymmetric Commander Powers (Recon, EMP, Catalyst x 5 factions)'
     const rail = addUnit(au, { id: 31, type: 'railgun', team: 1, x: 58, z: 62, hp: 740, maxHp: 740 });
     const tank = addUnit(au, { id: 32, type: 'tank', team: 1, x: 60, z: 58, hp: 600, maxHp: 600 });
     const droid = addUnit(au, { id: 33, type: 'droid', team: 1, x: 61, z: 61, hp: 145, maxHp: 145 });
-    const auRes = applyFactionCatalystEffect(au, 0, 60, 60, { radius: 7.5, damage: 420 });
+    const lanceDmg = FACTION_MECHANICS_CONSTANTS.aurelia.catalystLanceDamage;
+    const auRes = applyFactionCatalystEffect(au, 0, 60, 60, { radius: 7.5, damage: 800 });
     assert.equal(auRes.lancesFired, 3);
-    assert.equal(levi.hp, 2000 - 220);
-    assert.equal(rail.hp, 740 - 220);
-    assert.equal(tank.hp, 600 - 220);
+    assert.equal(levi.hp, 2000 - lanceDmg);
+    assert.equal(rail.hp, 740 - lanceDmg);
+    assert.equal(tank.hp, 600 - lanceDmg);
     assert.equal(droid.hp, 145, 'Lowest-value droid ignored in favor of top 3 high-value targets');
 
     // Rustborn: 14-shell staggered cluster barrage + crater mines

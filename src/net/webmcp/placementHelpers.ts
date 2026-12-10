@@ -50,6 +50,7 @@ const DEFENSE_TYPES = new Set([
   'turret',
   'sam',
   'aa_turret',
+  'artillery',
   'hive',
   'emptower',
   'obelisk',

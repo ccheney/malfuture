@@ -203,7 +203,7 @@ test('Caravan Start spawns undeployed MCV, boosted credits/Alloy, harvester, sal
   // Advance until Yard finishes deploying
   for (let i = 0; i < 45; i++) sim.step(SIM_DT);
   assert.equal(yard0.buildProgress, 1.0);
-  assert.equal(sim.getPopCap(0), 32);
+  assert.equal(sim.getPopCap(0), 75);
 });
 
 // =========================================================================
@@ -278,14 +278,14 @@ test('Fast packYard (~4s) preserves yardTier across pack/deploy and sellBuilding
   assert.ok(sim.nomadic);
   assert.equal(sim.nomadic.getState().teamStats[0].relocations, 1);
 
-  // Redeploy packed MCV -> new Yard preserves yardTier === 3 and T3 popCap (84)
+  // Redeploy packed MCV -> new Yard preserves yardTier === 3 and T3 popCap (200)
   const redeployed = sim.deployMcv(0, packedMcv.id);
   assert.ok(redeployed);
   assert.equal(redeployed.yardTier, 3);
   for (let i = 0; i < 45; i++) sim.step(SIM_DT);
   assert.equal(redeployed.buildProgress, 1.0);
   assert.equal(redeployed.yardTier, 3);
-  assert.equal(sim.getPopCap(0), 84);
+  assert.equal(sim.getPopCap(0), 200);
 });
 
 // =========================================================================

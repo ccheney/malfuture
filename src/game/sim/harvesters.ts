@@ -722,7 +722,7 @@ export const harvesterMethods = {
       const variant = cs.variant[idx];
       const amtFrac = amt / getCrystalMaxAmount(variant);
       const variantBonus = variant === CRYSTAL_STARFIRE ? 12.0 : variant === CRYSTAL_VOLTAIC ? 6.0 : 0;
-      const contentionPenalty = claimedTiles ? (claimedTiles.get(idx) || 0) * 2.5 : 0;
+      const contentionPenalty = claimedTiles ? (claimedTiles.get(idx) || 0) * 8.5 : 0;
 
       if (anchor) {
         const dAnchor = Math.hypot(tx - anchor.tx, tz - anchor.tz);

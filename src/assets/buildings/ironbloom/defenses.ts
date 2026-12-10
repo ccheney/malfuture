@@ -314,6 +314,93 @@ export function buildIronbloomDefenseBuildings(
   })();
 
   /* --------------------------------------------------------------------------
+   * 24b. artillery (2x2): Earthshaker Battery (Counter-Battery Siege Howitzer)
+   * Heavy riveted octagonal gunpit, armored breech shield, long elevated siege
+   * howitzer barrel with hydraulic recoil piston & hazard stripes.
+   * ------------------------------------------------------------------------*/
+  const artillery = (() => {
+    const body = new MeshBuilder();
+    const y0 = addIronApron(body, 2, 2, p);
+
+    // Heavy riveted octagonal recessed gunpit parapet + reinforced blast collar
+    body.addPrism(0, y0 + 0.36, 0, 8, 1.42, 1.64, 0.72, p.gunmetal);
+    body.addPrism(0, y0 + 0.76, 0, 8, 1.32, 1.44, 0.14, p.darkIron);
+    body.addCylinder(0, y0 + 0.78, 0, 1.06, 1.12, 0.16, 10, p.recess);
+    body.addCylinder(0, y0 + 0.86, 0, 1.02, 1.08, 0.14, 10, p.deepSteel);
+    // 4 heavy bolted hydraulic recoil outrigger spades gripping the pad corners
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      body.addBeveledBox(ca * 1.42, y0 + 0.28, sa * 1.42, 0.42, 0.52, 0.62, 0.04, {
+        ...p.darkIron,
+        rot: [0, -a + Math.PI * 0.5, 0],
+      });
+      body.addBox(ca * 1.48, y0 + 0.44, sa * 1.48, 0.24, 0.16, 0.36, {
+        ...p.vermilion,
+        rot: [0, -a + Math.PI * 0.5, 0],
+      });
+    }
+    // Front & rear hazard warning skirts + side ready-rack of heavy brass howitzer shells
+    addHazardStripes(body, 0, y0 + 0.16, 1.56, 1.36, 0.16, 0.08, 6, 'x', p.ochre, p.recess);
+    addHazardStripes(body, 0, y0 + 0.16, -1.56, 1.36, 0.16, 0.08, 6, 'x', p.ochre, p.recess);
+    body.addBeveledBox(-1.46, y0 + 0.24, 0, 0.36, 0.34, 0.96, 0.03, p.darkIron);
+    for (const sz of [-0.28, 0, 0.28]) {
+      body.addCylinder(-1.46, y0 + 0.54, sz, 0.08, 0.09, 0.32, 6, p.ochre);
+      body.addCone(-1.46, y0 + 0.78, sz, 0.08, 0.16, 6, p.vermilion);
+    }
+
+    // Rotating armored howitzer gun carriage & sloped breech shield (`turret`)
+    const turretMesh = new MeshBuilder();
+    turretMesh.addCylinder(0, 0.16, 0, 0.96, 1.04, 0.32, 10, p.deepSteel);
+    // Heavy twin trunnion cheek walls & sloped frontal armored gun shield
+    for (const sx of [-0.62, 0.62]) {
+      turretMesh.addBeveledBox(sx, 0.76, -0.08, 0.28, 1.12, 1.18, 0.05, p.gunmetal);
+      turretMesh.addBox(sx * 1.18, 0.76, -0.08, 0.12, 0.78, 0.78, p.vermilion);
+      turretMesh.addCylinder(sx * 1.14, 1.02, 0.14, 0.2, 0.2, 0.22, 8, { ...p.ochre, axis: 'x' });
+    }
+    // Sloped frontal breech blast shield with hazard stripe brow
+    turretMesh.addBeveledBox(0, 0.88, 0.62, 1.52, 0.88, 0.24, 0.05, { ...p.darkIron, rot: [-0.24, 0, 0] });
+    addHazardStripes(turretMesh, 0, 0.54, 0.76, 1.18, 0.14, 0.06, 6, 'x', p.ochre, p.recess);
+    // Rear armored counterweight ammo bustle + glowing amber ballistic rangefinder
+    turretMesh.addBeveledBox(0, 0.66, -0.82, 1.18, 0.78, 0.68, 0.05, p.darkIron);
+    turretMesh.addBox(0, 1.08, -0.78, 0.96, 0.12, 0.52, p.ochre);
+    turretMesh.addBeveledBox(0.56, 1.38, -0.32, 0.34, 0.28, 0.42, 0.03, p.deepSteel);
+    turretMesh.addBox(0.56, 1.38, -0.09, 0.22, 0.14, 0.08, p.amberLamp);
+
+    // Long elevated heavy siege howitzer barrel with hydraulic recoil piston (`barrel`, parent = turret)
+    const barrelRaw = new MeshBuilder();
+    // Heavy breech block & glowing chamber heat-slit
+    barrelRaw.addBeveledBox(0, 0.02, -0.34, 0.64, 0.62, 0.92, 0.05, p.gunmetal);
+    barrelRaw.addBox(0, 0.06, -0.82, 0.42, 0.32, 0.08, p.furnaceGlow);
+    // Underslung heavy ochre hydraulic recoil piston & recuperator cylinder
+    barrelRaw.addCylinder(0, -0.26, 0.62, 0.14, 0.15, 1.38, 8, { ...p.ochre, axis: 'z' });
+    barrelRaw.addCylinder(0, -0.26, 1.36, 0.08, 0.08, 0.52, 8, { ...p.chalk, axis: 'z' });
+    // Main heavy rifled siege howitzer tube + armored thermal jacket + vermilion collar
+    barrelRaw.addCylinder(0, 0.06, 0.54, 0.28, 0.32, 1.05, 10, { ...p.darkIron, axis: 'z' });
+    barrelRaw.addCylinder(0, 0.06, 1.56, 0.2, 0.24, 1.62, 10, { ...p.deepSteel, axis: 'z' });
+    barrelRaw.addCylinder(0, 0.06, 1.06, 0.3, 0.3, 0.22, 10, { ...p.vermilion, axis: 'z' });
+    barrelRaw.addCylinder(0, 0.06, 1.88, 0.24, 0.24, 0.16, 10, { ...p.ochre, axis: 'z' });
+    // Heavy slotted double-baffle muzzle brake & incandescent bore throat
+    barrelRaw.addBeveledBox(0, 0.06, 2.48, 0.48, 0.42, 0.44, 0.04, p.darkIron);
+    barrelRaw.addBox(0, 0.06, 2.48, 0.52, 0.16, 0.16, p.ochre);
+    barrelRaw.addCylinder(0, 0.06, 2.72, 0.16, 0.16, 0.08, 8, { ...p.furnaceGlow, axis: 'z' });
+
+    const barrel = new MeshBuilder();
+    barrel.merge(barrelRaw, 0, 0, 0, -0.44, 0, 0);
+
+    return makeNativeModel(
+      'artillery',
+      {
+        body: makePart(body),
+        turret: makePart(turretMesh, [0, y0 + 0.9, 0]),
+        barrel: makePart(barrel, [0, 1.02, 0.16], 'turret'),
+      },
+      { w: 2, h: 2, faction: 'ironbloom' }
+    );
+  })();
+
+  /* --------------------------------------------------------------------------
    * 25. aegis_dome (3x3): Blast-Field Projector
    * Reference: `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (bottom-6)
    * ------------------------------------------------------------------------*/
@@ -495,5 +582,5 @@ export function buildIronbloomDefenseBuildings(
     return makeNativeModel('superweapon', parts, { w: 5, h: 4, faction: 'ironbloom' });
   })();
 
-  return { turret, sam, hive, emptower, obelisk, aegis_dome, sleeper, superweapon };
+  return { turret, sam, hive, emptower, obelisk, artillery, aegis_dome, sleeper, superweapon };
 }

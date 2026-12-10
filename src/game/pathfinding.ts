@@ -783,7 +783,9 @@ export class Pathfinder {
       waypoints.push(this.map.tileToWorld(tilePath[i].tx, tilePath[i].tz));
     }
 
-    // If the final goal tile was directly walkable, snap final waypoint to exact requested world coords
+    // If the final goal tile was directly walkable, snap final waypoint to exact requested world coords;
+    // if start was already on the nearest walkable perimeter tile to a blocked goal (e.g. a building),
+    // return that safe perimeter tile center rather than an empty path.
     const resolvedOpts = resolvePathOptions(options);
     if (tilePath.length > 0) {
       const last = tilePath[tilePath.length - 1];
@@ -796,6 +798,8 @@ export class Pathfinder {
             z: clamp(wz1, 1, WORLD_SIZE - 1),
           };
         }
+      } else if (waypoints.length === 0) {
+        waypoints.push(this.map.tileToWorld(last.tx, last.tz));
       }
     }
     return waypoints;

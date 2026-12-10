@@ -415,10 +415,20 @@
     margin-left: auto;
   }
 
-  /* If Doomsday stack is also present on narrow screens, place Holo-Comms neatly below it. */
+  /* If Doomsday stack or Ascendance Victory banner is also present on narrow screens, place Holo-Comms neatly below it. */
   #app:has(> .doomsday-stack:not([hidden])) #holo-comms-panel {
     right: 312px;
     top: 236px;
+  }
+
+  #app:has(> #ascendance-banner:not([hidden])) #holo-comms-panel {
+    right: 312px;
+    top: 204px;
+  }
+
+  #app:has(> #ascendance-banner:not([hidden])):has(> .doomsday-stack:not([hidden])) #holo-comms-panel {
+    right: 312px;
+    top: 344px;
   }
 
   /* The first-match coach sits above Holo-Comms in the same column, so it narrows the same way and

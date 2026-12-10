@@ -53,7 +53,7 @@ export const FACTION_MECHANICS_CONSTANTS = Object.freeze({
     thermalMarkDamageMult: 1.15,
     magneticSlowDuration: 6.0,
     magneticSlowMult: 0.5,
-    catalystDamage: 520,
+    catalystDamage: 960,
     catalystArmorFractureReduction: 0.4,
     catalystArmorFractureDuration: 12.0,
     catalystVoltaicVents: 4,
@@ -138,7 +138,7 @@ export const FACTION_MECHANICS_CONSTANTS = Object.freeze({
     heliosTier2AlloyPerSec: 0.8,
     regulatoryFreezeQueueMult: 0.75,
     catalystLanceCount: 3,
-    catalystLanceDamage: 220,
+    catalystLanceDamage: 400,
     catalystLanceShieldMult: 1.5,
   }),
   rustborn: Object.freeze({
@@ -168,7 +168,7 @@ export const FACTION_MECHANICS_CONSTANTS = Object.freeze({
     bountyMarkAlloy: 20,
     empMagneticPullTiles: 2.5,
     catalystShellCount: 14,
-    catalystShellDamage: 55,
+    catalystShellDamage: 100,
     catalystShellRadius: 3.2,
     catalystMineCount: 6,
     catalystMineDamage: 75,
@@ -1063,15 +1063,21 @@ export function toggleSiegeAnchor(
   if (ids.length === 0) return false;
 
   const idSet = new Set<number>(ids);
-  let toggledAny = false;
   const units = sim.units || [];
+  const targets: FactionUnitLike[] = [];
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (!u || u.hp <= 0 || u.team !== team || u.type !== 'siege') continue;
     if (!idSet.has(u.id)) continue;
+    targets.push(u);
+  }
+  if (targets.length === 0) return false;
 
-    const currentlyAnchoredOrAnchoring = Boolean(u.anchored || u.anchorTarget === true);
-    if (currentlyAnchoredOrAnchoring) {
+  const anyAnchoredOrAnchoring = targets.some((u) => Boolean(u.anchored || u.anchorTarget === true));
+  const shouldAnchor = !anyAnchoredOrAnchoring;
+  for (let i = 0; i < targets.length; i++) {
+    const u = targets[i];
+    if (!shouldAnchor) {
       u.anchorTarget = false;
       u.anchored = false;
       u.anchorProgress = clamp(u.anchorProgress ?? 1.0, 0, 1);
@@ -1084,9 +1090,8 @@ export function toggleSiegeAnchor(
       u.vx = 0;
       u.vz = 0;
     }
-    toggledAny = true;
   }
-  return toggledAny;
+  return true;
 }
 
 /** Steps 1.5s anchor transitions for Ironbloom Siege units. */
@@ -3111,7 +3116,7 @@ export function applyFactionCatalystEffect(
     const C = FACTION_MECHANICS_CONSTANTS.glassbone;
     const halfLen = C.catalystVectorTiles * TILE_SIZE * 0.5;
     const halfWidth = C.catalystVectorHalfWidth;
-    const baseDmg = def?.damage ?? 420;
+    const baseDmg = def?.damage ?? 800;
 
     const home = buildings.find((b) => b && b.team === team && b.hp > 0);
     let dirX = 1;
@@ -3153,7 +3158,7 @@ export function applyFactionCatalystEffect(
     forEachAliveBuilding(sim, { team, relation: 'enemy' }, (b) => {
       const { dist, t } = pointToSegmentDistAndT(b.x, b.z, ax, az, bx, bz);
       if (t >= 0 && t <= 1 && dist <= halfWidth + getBuildingApproxRadius(b, 0.6)) {
-        dealBuildingDamage(sim, b, baseDmg, attacker, { projectile: 'prism' });
+        dealBuildingDamage(sim, b, baseDmg, attacker, { projectile: 'catalyst' });
         hits++;
       }
     });

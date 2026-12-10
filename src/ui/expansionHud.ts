@@ -293,6 +293,16 @@ function normalizeMutators(raw: Record<string, unknown> = {}): ExpansionMutators
   };
 }
 
+export type AscendanceUrgency = 'steady' | 'elevated' | 'urgent' | 'critical';
+
+export function resolveAscendanceUrgency(timeLeftSec: number): AscendanceUrgency {
+  const rem = Number(timeLeftSec);
+  if (!Number.isFinite(rem) || rem > 120) return 'steady';
+  if (rem <= 30) return 'critical';
+  if (rem <= 60) return 'urgent';
+  return 'elevated';
+}
+
 function formatTimerClock(seconds: unknown): string {
   return formatCeilClockMmSs(seconds);
 }
@@ -396,14 +406,17 @@ export class ExpansionHud extends CachedDomController {
   cataclysmBarFill: HTMLElement | null;
   ascendanceEl: HTMLElement | null;
   relicAscRow: HTMLElement | null;
+  relicAscKicker: HTMLElement | null;
   relicAscHolder: HTMLElement | null;
   relicAscClock: HTMLElement | null;
   relicAscFill: HTMLElement | null;
   sacredAscRow: HTMLElement | null;
+  sacredAscKicker: HTMLElement | null;
   sacredAscHolder: HTMLElement | null;
   sacredAscClock: HTMLElement | null;
   sacredAscFill: HTMLElement | null;
   wonderAscRow: HTMLElement | null;
+  wonderAscKicker: HTMLElement | null;
   wonderAscHolder: HTMLElement | null;
   wonderAscClock: HTMLElement | null;
   wonderAscFill: HTMLElement | null;
@@ -448,14 +461,17 @@ export class ExpansionHud extends CachedDomController {
 
     this.ascendanceEl = null;
     this.relicAscRow = null;
+    this.relicAscKicker = null;
     this.relicAscHolder = null;
     this.relicAscClock = null;
     this.relicAscFill = null;
     this.sacredAscRow = null;
+    this.sacredAscKicker = null;
     this.sacredAscHolder = null;
     this.sacredAscClock = null;
     this.sacredAscFill = null;
     this.wonderAscRow = null;
+    this.wonderAscKicker = null;
     this.wonderAscHolder = null;
     this.wonderAscClock = null;
     this.wonderAscFill = null;
@@ -519,9 +535,11 @@ export class ExpansionHud extends CachedDomController {
         hudHost.appendChild(this.dockEl);
       }
 
+      const ascendanceHost =
+        opts.ascendanceContainer || opts.app || document.getElementById('app') || this.root || this.dockEl;
       this._ensureVaultStrip(opts.vaultContainer || this.dockEl);
       this._ensureCataclysmBanner(opts.cataclysmContainer || this.dockEl);
-      this._ensureAscendanceBanner(opts.ascendanceContainer || this.dockEl);
+      this._ensureAscendanceBanner(ascendanceHost);
       this._ensureOwnedAnchorsStrip(opts.anchorsContainer || this.dockEl);
     }
 
@@ -956,54 +974,85 @@ export class ExpansionHud extends CachedDomController {
       } else {
         const el = document.createElement('section');
         el.id = 'ascendance-banner';
+        el.setAttribute('role', 'region');
         el.setAttribute('aria-label', 'Strategic Victory Countdowns');
         el.hidden = true;
-        el.innerHTML = `
-          <div id="ascendance-relic-row" class="ascendance-row kind-relic" hidden>
-            <div class="ascendance-head">
-              <span class="ascendance-title">◆ RELIC ASCENDANCE</span>
-              <span id="ascendance-relic-holder" class="ascendance-holder">P1 · ALLY</span>
-              <span id="ascendance-relic-clock" class="ascendance-clock">05:00</span>
-            </div>
-            <div class="ascendance-track">
-              <div id="ascendance-relic-fill" class="ascendance-fill"></div>
-            </div>
-          </div>
-          <div id="ascendance-sacred-row" class="ascendance-row kind-sacred" hidden>
-            <div class="ascendance-head">
-              <span class="ascendance-title">◈ SACRED RESONATORS</span>
-              <span id="ascendance-sacred-holder" class="ascendance-holder">3/3 · ALLY</span>
-              <span id="ascendance-sacred-clock" class="ascendance-clock">06:00</span>
-            </div>
-            <div class="ascendance-track">
-              <div id="ascendance-sacred-fill" class="ascendance-fill"></div>
-            </div>
-          </div>
-          <div id="ascendance-wonder-row" class="ascendance-row kind-wonder" hidden>
-            <div class="ascendance-head">
-              <span class="ascendance-title">★ WONDER ASCENDANCE</span>
-              <span id="ascendance-wonder-holder" class="ascendance-holder">P1 · ALLY</span>
-              <span id="ascendance-wonder-clock" class="ascendance-clock">04:00</span>
-            </div>
-            <div class="ascendance-track">
-              <div id="ascendance-wonder-fill" class="ascendance-fill"></div>
-            </div>
-          </div>
-        `;
+        const specs = [
+          { key: 'relic', title: '◆ SINGULARITY ASCENDANCE', holder: 'P1 · ALLY', clock: '05:00' },
+          { key: 'sacred', title: '◈ SACRED RESONATORS', holder: '3/3 · ALLY', clock: '06:00' },
+          { key: 'wonder', title: '★ WONDER ASCENDANCE', holder: 'P1 · ALLY', clock: '04:00' },
+        ] as const;
+        for (const spec of specs) {
+          const row = document.createElement('div');
+          row.id = `ascendance-${spec.key}-row`;
+          row.className = `ascendance-row kind-${spec.key}`;
+          row.hidden = true;
+
+          const top = document.createElement('div');
+          top.className = 'ascendance-head';
+
+          const meta = document.createElement('div');
+          meta.className = 'ascendance-meta';
+
+          const kickerRow = document.createElement('div');
+          kickerRow.className = 'ascendance-kicker-row';
+          const beacon = document.createElement('span');
+          beacon.className = 'ascendance-beacon';
+          beacon.setAttribute('aria-hidden', 'true');
+          const kicker = document.createElement('span');
+          kicker.id = `ascendance-${spec.key}-kicker`;
+          kicker.className = 'ascendance-kicker';
+          kicker.textContent = 'VICTORY COUNTDOWN';
+          kickerRow.append(beacon, kicker);
+
+          const titleEl = document.createElement('span');
+          titleEl.className = 'ascendance-title';
+          titleEl.textContent = spec.title;
+
+          const holderEl = document.createElement('span');
+          holderEl.id = `ascendance-${spec.key}-holder`;
+          holderEl.className = 'ascendance-holder';
+          holderEl.textContent = spec.holder;
+
+          meta.append(kickerRow, titleEl, holderEl);
+
+          const clockBox = document.createElement('div');
+          clockBox.className = 'ascendance-clock-box';
+          const clockEl = document.createElement('span');
+          clockEl.id = `ascendance-${spec.key}-clock`;
+          clockEl.className = 'ascendance-clock';
+          clockEl.textContent = spec.clock;
+          clockBox.appendChild(clockEl);
+
+          top.append(meta, clockBox);
+
+          const track = document.createElement('div');
+          track.className = 'ascendance-track';
+          const fill = document.createElement('div');
+          fill.id = `ascendance-${spec.key}-fill`;
+          fill.className = 'ascendance-fill';
+          track.appendChild(fill);
+
+          row.append(top, track);
+          el.appendChild(row);
+        }
         this.ascendanceEl = el;
       }
 
       this.relicAscRow = this.ascendanceEl.querySelector('#ascendance-relic-row');
+      this.relicAscKicker = this.ascendanceEl.querySelector('#ascendance-relic-kicker');
       this.relicAscHolder = this.ascendanceEl.querySelector('#ascendance-relic-holder');
       this.relicAscClock = this.ascendanceEl.querySelector('#ascendance-relic-clock');
       this.relicAscFill = this.ascendanceEl.querySelector('#ascendance-relic-fill');
 
       this.sacredAscRow = this.ascendanceEl.querySelector('#ascendance-sacred-row');
+      this.sacredAscKicker = this.ascendanceEl.querySelector('#ascendance-sacred-kicker');
       this.sacredAscHolder = this.ascendanceEl.querySelector('#ascendance-sacred-holder');
       this.sacredAscClock = this.ascendanceEl.querySelector('#ascendance-sacred-clock');
       this.sacredAscFill = this.ascendanceEl.querySelector('#ascendance-sacred-fill');
 
       this.wonderAscRow = this.ascendanceEl.querySelector('#ascendance-wonder-row');
+      this.wonderAscKicker = this.ascendanceEl.querySelector('#ascendance-wonder-kicker');
       this.wonderAscHolder = this.ascendanceEl.querySelector('#ascendance-wonder-holder');
       this.wonderAscClock = this.ascendanceEl.querySelector('#ascendance-wonder-clock');
       this.wonderAscFill = this.ascendanceEl.querySelector('#ascendance-wonder-fill');
@@ -1729,7 +1778,7 @@ export class ExpansionHud extends CachedDomController {
     this._setHidden('ascHidden', this.ascendanceEl, !anyAsc);
     if (!anyAsc) return;
 
-    const toneFor = (holderTeam: number, holderAll: number | null): string => {
+    const toneFor = (holderTeam: number, holderAll: number | null): 'is-neutral' | 'is-friendly' | 'is-enemy' => {
       if (isObserver) return 'is-neutral';
       const friendly =
         holderTeam >= 0
@@ -1737,55 +1786,105 @@ export class ExpansionHud extends CachedDomController {
           : holderAll != null && sim.teams?.[playerTeam]?.allianceTeam === holderAll;
       return friendly ? 'is-friendly' : 'is-enemy';
     };
-
-    this._setHidden('ascRelicHidden', this.relicAscRow, !showRelicAsc);
-    if (showRelicAsc) {
-      const holderTeam = relicAsc?.team ?? relicSys?.ascendanceTeam ?? -1;
-      const holderAll = relicAsc?.allianceTeam ?? relicSys?.ascendanceAlliance ?? null;
-      const duration = Math.max(1, Number(relicAsc?.duration ?? 300));
-      const pct = clamp(((duration - relicTimeLeft) / duration) * 100, 0, 100);
-      this._setClass('ascRelicCls', this.relicAscRow, `ascendance-row kind-relic ${toneFor(holderTeam, holderAll)}`);
-      this._setText(
-        'ascRelicHolder',
-        this.relicAscHolder,
-        formatHolderLabel(sim, playerTeam, holderTeam, holderAll, isObserver)
+    const kickerFor = (tone: 'is-neutral' | 'is-friendly' | 'is-enemy', urgent: boolean): string => {
+      if (tone === 'is-friendly') return urgent ? 'IMMINENT VICTORY' : 'ALLIED VICTORY';
+      if (tone === 'is-enemy') return urgent ? 'IMMINENT DEFEAT' : 'HOSTILE VICTORY';
+      return urgent ? 'FINAL COUNTDOWN' : 'VICTORY COUNTDOWN';
+    };
+    const urgencyRank: Record<AscendanceUrgency, number> = { steady: 0, elevated: 1, urgent: 2, critical: 3 };
+    let maxUrgency: AscendanceUrgency = 'steady';
+    let anyEnemyThreat = false;
+    let anyFinalTen = false;
+    const syncRow = (
+      prefix: string,
+      kind: 'relic' | 'sacred' | 'wonder',
+      show: boolean,
+      rowEl: HTMLElement | null,
+      kickerEl: HTMLElement | null,
+      holderEl: HTMLElement | null,
+      clockEl: HTMLElement | null,
+      fillEl: HTMLElement | null,
+      timeLeft: number,
+      duration: number,
+      holderTeam: number,
+      holderAll: number | null,
+      holderPrefix = ''
+    ): void => {
+      this._setHidden(`${prefix}Hidden`, rowEl, !show);
+      if (!show) return;
+      const tone = toneFor(holderTeam, holderAll);
+      const urgency = resolveAscendanceUrgency(timeLeft);
+      const finalTen = timeLeft > 0 && timeLeft <= 10;
+      if (urgencyRank[urgency] > urgencyRank[maxUrgency]) maxUrgency = urgency;
+      if (tone === 'is-enemy') anyEnemyThreat = true;
+      if (finalTen) anyFinalTen = true;
+      const pct = clamp(((duration - timeLeft) / duration) * 100, 0, 100);
+      this._setClass(
+        `${prefix}Cls`,
+        rowEl,
+        `ascendance-row kind-${kind} ${tone} urgency-${urgency}${finalTen ? ' is-final-ten' : ''}`
       );
-      this._setText('ascRelicClock', this.relicAscClock, formatTimerClock(relicTimeLeft));
-      this._setWidth('ascRelicFill', this.relicAscFill, `${pct.toFixed(1)}%`);
-    }
+      if (rowEl?.dataset) {
+        rowEl.dataset.urgency = urgency;
+        rowEl.dataset.finalTen = finalTen ? 'true' : 'false';
+      }
+      this._setText(`${prefix}Kicker`, kickerEl, kickerFor(tone, urgency === 'critical' || urgency === 'urgent'));
+      const holderBase = formatHolderLabel(sim, playerTeam, holderTeam, holderAll, isObserver);
+      this._setText(`${prefix}Holder`, holderEl, holderPrefix ? `${holderPrefix}${holderBase}` : holderBase);
+      this._setText(`${prefix}Clock`, clockEl, formatTimerClock(timeLeft));
+      this._setWidth(`${prefix}Fill`, fillEl, `${pct.toFixed(1)}%`);
+    };
 
-    this._setHidden('ascSacredHidden', this.sacredAscRow, !showSacredAsc);
-    if (showSacredAsc) {
-      const holderTeam = sacredHud?.team ?? worldSys?.sacredControlTeam ?? -1;
-      const holderAll = sacredHud?.allianceTeam ?? worldSys?.sacredControlAlliance ?? null;
-      const duration = Math.max(1, Number(sacredHud?.duration ?? 360));
-      const held = sacredHud?.heldCount ?? 3;
-      const total = sacredHud?.totalSites ?? 3;
-      const pct = clamp(((duration - sacredTimeLeft) / duration) * 100, 0, 100);
-      this._setClass('ascSacredCls', this.sacredAscRow, `ascendance-row kind-sacred ${toneFor(holderTeam, holderAll)}`);
-      this._setText(
-        'ascSacredHolder',
-        this.sacredAscHolder,
-        `${held}/${total} · ${formatHolderLabel(sim, playerTeam, holderTeam, holderAll, isObserver)}`
-      );
-      this._setText('ascSacredClock', this.sacredAscClock, formatTimerClock(sacredTimeLeft));
-      this._setWidth('ascSacredFill', this.sacredAscFill, `${pct.toFixed(1)}%`);
-    }
+    syncRow(
+      'ascRelic',
+      'relic',
+      showRelicAsc,
+      this.relicAscRow,
+      this.relicAscKicker,
+      this.relicAscHolder,
+      this.relicAscClock,
+      this.relicAscFill,
+      relicTimeLeft,
+      Math.max(1, Number(relicAsc?.duration ?? 300)),
+      relicAsc?.team ?? relicSys?.ascendanceTeam ?? -1,
+      relicAsc?.allianceTeam ?? relicSys?.ascendanceAlliance ?? null
+    );
+    const heldSites = sacredHud?.heldCount ?? 3;
+    const totalSites = sacredHud?.totalSites ?? 3;
+    syncRow(
+      'ascSacred',
+      'sacred',
+      showSacredAsc,
+      this.sacredAscRow,
+      this.sacredAscKicker,
+      this.sacredAscHolder,
+      this.sacredAscClock,
+      this.sacredAscFill,
+      sacredTimeLeft,
+      Math.max(1, Number(sacredHud?.duration ?? 360)),
+      sacredHud?.team ?? worldSys?.sacredControlTeam ?? -1,
+      sacredHud?.allianceTeam ?? worldSys?.sacredControlAlliance ?? null,
+      `${heldSites}/${totalSites} · `
+    );
+    syncRow(
+      'ascWonder',
+      'wonder',
+      showWonderAsc,
+      this.wonderAscRow,
+      this.wonderAscKicker,
+      this.wonderAscHolder,
+      this.wonderAscClock,
+      this.wonderAscFill,
+      wonderTimeLeft,
+      Math.max(1, Number(wonderVictory?.duration ?? 240)),
+      Number(wonderVictory?.team ?? -1),
+      wonderVictory?.alliance != null ? Number(wonderVictory.alliance) : null
+    );
 
-    this._setHidden('ascWonderHidden', this.wonderAscRow, !showWonderAsc);
-    if (showWonderAsc) {
-      const holderTeam = Number(wonderVictory?.team ?? -1);
-      const holderAll = wonderVictory?.alliance != null ? Number(wonderVictory.alliance) : null;
-      const duration = Math.max(1, Number(wonderVictory?.duration ?? 240));
-      const pct = clamp(((duration - wonderTimeLeft) / duration) * 100, 0, 100);
-      this._setClass('ascWonderCls', this.wonderAscRow, `ascendance-row kind-wonder ${toneFor(holderTeam, holderAll)}`);
-      this._setText(
-        'ascWonderHolder',
-        this.wonderAscHolder,
-        formatHolderLabel(sim, playerTeam, holderTeam, holderAll, isObserver)
-      );
-      this._setText('ascWonderClock', this.wonderAscClock, formatTimerClock(wonderTimeLeft));
-      this._setWidth('ascWonderFill', this.wonderAscFill, `${pct.toFixed(1)}%`);
+    if (this.ascendanceEl.dataset) {
+      this.ascendanceEl.dataset.urgency = maxUrgency;
+      this.ascendanceEl.dataset.tone = anyEnemyThreat ? 'enemy' : isObserver ? 'neutral' : 'friendly';
+      this.ascendanceEl.dataset.finalTen = anyFinalTen ? 'true' : 'false';
     }
   }
 

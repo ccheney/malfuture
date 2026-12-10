@@ -638,22 +638,88 @@
 }
 
 /* =========================================================
-   #ascendance-banner — Relic & Sacred Resonator Victory Timers
+   #ascendance-banner — Top-Right Strategic Victory Timers
+   (Wonder Ascendance, Singularity Core Ascendance, Sacred Resonators)
    ========================================================= */
 #ascendance-banner {
+  --asc-accent: var(--voltaic, #2cf6ff);
+  --asc-glow: rgba(44, 246, 255, 0.34);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 10px;
   min-width: 0;
   width: 100%;
   max-width: 100%;
-  padding: 5px 10px 6px;
-  background: linear-gradient(180deg, rgba(16, 24, 36, 0.92) 0%, rgba(8, 13, 21, 0.94) 100%);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--line-mid, rgba(124, 178, 218, 0.36));
-  border-left: 3px solid var(--voltaic, #2cf6ff);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.58);
-  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  padding: 12px 15px 13px;
+  background: linear-gradient(165deg, rgba(16, 26, 40, 0.95) 0%, rgba(7, 11, 19, 0.97) 100%);
+  backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(124, 192, 232, 0.55);
+  border-left: 4px solid var(--asc-accent);
+  box-shadow:
+    inset 0 1px 0 rgba(206, 240, 255, 0.16),
+    0 14px 34px rgba(0, 0, 0, 0.78),
+    0 0 22px var(--asc-glow);
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  pointer-events: auto;
+  contain: layout style;
+  zoom: var(--hud-scale, 1);
+}
+
+#app > #ascendance-banner {
+  position: fixed;
+  top: 68px;
+  right: 312px;
+  z-index: 30;
+  width: 368px;
+  max-width: min(368px, calc(100vw - 640px));
+}
+
+#app:has(> .hudv2-diplomacy-drawer:not([hidden])) > #ascendance-banner {
+  top: 104px;
+}
+
+body.is-match-intro #ascendance-banner {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+body.is-intro-handover #ascendance-banner {
+  transition: opacity 0.72s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+body.observer-mode #app > #ascendance-banner {
+  top: 68px;
+  right: 16px;
+  max-width: min(368px, calc(100vw - 32px));
+}
+
+#ascendance-banner[data-tone='friendly'] {
+  --asc-accent: var(--viridian, #6df28a);
+  --asc-glow: rgba(109, 242, 138, 0.32);
+  border-color: rgba(109, 242, 138, 0.58);
+}
+
+#ascendance-banner[data-tone='enemy'] {
+  --asc-accent: var(--vermilion, #ff5a45);
+  --asc-glow: rgba(255, 76, 61, 0.42);
+  border-color: rgba(255, 96, 80, 0.74);
+  background: linear-gradient(165deg, rgba(42, 14, 18, 0.96) 0%, rgba(12, 10, 16, 0.98) 100%);
+}
+
+#ascendance-banner[data-urgency='elevated'] {
+  animation: ascendanceBannerBreathe 2.2s ease-in-out infinite;
+}
+
+#ascendance-banner[data-urgency='urgent'] {
+  animation: ascendanceBannerPulse 1.15s ease-in-out infinite;
+}
+
+#ascendance-banner[data-urgency='critical'] {
+  animation: ascendanceBannerCritical 0.62s ease-in-out infinite;
+}
+
+#ascendance-banner[data-final-ten='true'] {
+  animation: ascendanceBannerCritical 0.38s ease-in-out infinite;
 }
 
 #ascendance-banner[hidden] {
@@ -663,7 +729,12 @@
 .ascendance-row {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 8px;
+}
+
+.ascendance-row + .ascendance-row:not([hidden]) {
+  padding-top: 9px;
+  border-top: 1px solid rgba(132, 190, 228, 0.24);
 }
 
 .ascendance-row[hidden] {
@@ -674,20 +745,81 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
+}
+
+.ascendance-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ascendance-kicker-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ascendance-beacon {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--voltaic, #2cf6ff);
+  box-shadow: 0 0 9px var(--voltaic, #2cf6ff);
+  animation: ascendanceBeaconPulse 1.6s ease-in-out infinite;
+}
+
+.ascendance-row.is-friendly .ascendance-beacon {
+  background: var(--viridian, #6df28a);
+  box-shadow: 0 0 10px var(--viridian, #6df28a);
+}
+
+.ascendance-row.is-enemy .ascendance-beacon {
+  background: #ff5a45;
+  box-shadow: 0 0 11px rgba(255, 90, 69, 0.95);
+}
+
+.ascendance-row.urgency-urgent .ascendance-beacon {
+  animation-duration: 0.85s;
+}
+
+.ascendance-row.urgency-critical .ascendance-beacon {
+  animation-duration: 0.44s;
+}
+
+.ascendance-kicker {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #a9efff;
+}
+
+.ascendance-row.is-friendly .ascendance-kicker {
+  color: var(--viridian, #6df28a);
+}
+
+.ascendance-row.is-enemy .ascendance-kicker {
+  color: #ff8c7e;
 }
 
 .ascendance-title {
   font-family: var(--font-display, system-ui, sans-serif);
-  font-size: 9.5px;
+  font-size: 14.5px;
   font-weight: 800;
+  line-height: 1.15;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #ffffff;
+  text-shadow: 0 0 12px rgba(255, 255, 255, 0.16);
 }
 
 .ascendance-row.kind-relic .ascendance-title {
-  color: var(--amber, #f5b93b);
+  color: #ffd166;
 }
 
 .ascendance-row.kind-sacred .ascendance-title {
@@ -700,42 +832,119 @@
 
 .ascendance-holder {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--chalk, #dce4ee);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ascendance-row.is-enemy .ascendance-holder {
-  color: #ff9aa3;
+  color: #ffb0b7;
 }
 
 .ascendance-row.is-friendly .ascendance-holder {
-  color: var(--viridian, #6df28a);
+  color: #9bf7b0;
+}
+
+.ascendance-clock-box {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  background: rgba(4, 7, 13, 0.92);
+  border: 1.5px solid rgba(132, 196, 236, 0.42);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.82);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+}
+
+.ascendance-row.is-friendly .ascendance-clock-box {
+  border-color: rgba(109, 242, 138, 0.62);
+  box-shadow:
+    inset 0 0 12px rgba(109, 242, 138, 0.14),
+    0 0 14px rgba(109, 242, 138, 0.2);
+}
+
+.ascendance-row.is-enemy .ascendance-clock-box {
+  border-color: rgba(255, 90, 69, 0.78);
+  background: rgba(26, 7, 11, 0.94);
+  box-shadow:
+    inset 0 0 14px rgba(255, 76, 61, 0.22),
+    0 0 16px rgba(255, 76, 61, 0.28);
 }
 
 .ascendance-clock {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-variant-numeric: tabular-nums;
-  font-size: 10px;
+  font-size: 25px;
   font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.04em;
   color: #ffffff;
-  background: rgba(5, 8, 13, 0.80);
-  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
-  padding: 0 5px;
+}
+
+.ascendance-row.is-friendly .ascendance-clock {
+  color: #d8ffe2;
+  text-shadow: 0 0 12px rgba(109, 242, 138, 0.48);
+}
+
+.ascendance-row.is-enemy .ascendance-clock {
+  color: #ffe2de;
+  text-shadow: 0 0 14px rgba(255, 86, 68, 0.68);
+}
+
+.ascendance-row.urgency-urgent .ascendance-clock-box {
+  animation: ascendanceClockBeat 1.05s ease-in-out infinite;
+}
+
+.ascendance-row.urgency-critical .ascendance-clock-box {
+  animation: ascendanceClockCritical 0.58s ease-in-out infinite;
+}
+
+.ascendance-row.is-final-ten .ascendance-clock-box {
+  animation: ascendanceClockCritical 0.36s ease-in-out infinite;
 }
 
 .ascendance-track {
+  position: relative;
   width: 100%;
-  height: 5px;
-  background: var(--steel-deep, #080d14);
-  border: 1px solid var(--line-dim, rgba(124, 178, 218, 0.20));
+  height: 9px;
+  background: rgba(4, 8, 14, 0.94);
+  border: 1px solid rgba(140, 198, 238, 0.32);
   overflow: hidden;
 }
 
 .ascendance-fill {
+  position: relative;
   height: 100%;
   width: 0%;
   transition: width 150ms linear;
+  box-shadow: 0 0 10px rgba(255, 232, 128, 0.45);
+}
+
+.ascendance-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.38) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translateX(-100%);
+  animation: ascendanceBarSweep 2.4s linear infinite;
+}
+
+.ascendance-row.urgency-urgent .ascendance-fill::after {
+  animation-duration: 1.3s;
+}
+
+.ascendance-row.urgency-critical .ascendance-fill::after {
+  animation-duration: 0.75s;
 }
 
 .kind-relic .ascendance-fill {
@@ -751,7 +960,103 @@
 }
 
 .ascendance-row.is-enemy .ascendance-fill {
-  background: linear-gradient(90deg, #e84c3d 0%, #f5b93b 100%);
+  background: linear-gradient(90deg, #e84c3d 0%, #ff9f43 70%, #fff0a6 100%);
+  box-shadow: 0 0 12px rgba(255, 86, 68, 0.6);
+}
+
+@keyframes ascendanceBeaconPulse {
+  0%,
+  100% {
+    transform: scale(0.88);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 1;
+  }
+}
+
+@keyframes ascendanceBannerBreathe {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px 0 rgba(206, 240, 255, 0.16),
+      0 14px 34px rgba(0, 0, 0, 0.78),
+      0 0 18px var(--asc-glow);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.26),
+      0 14px 36px rgba(0, 0, 0, 0.82),
+      0 0 30px var(--asc-glow);
+  }
+}
+
+@keyframes ascendanceBannerPulse {
+  0%,
+  100% {
+    transform: translateZ(0) scale(1);
+    box-shadow:
+      inset 0 1px 0 rgba(206, 240, 255, 0.18),
+      0 14px 34px rgba(0, 0, 0, 0.78),
+      0 0 20px var(--asc-glow);
+  }
+  50% {
+    transform: translateZ(0) scale(1.012);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.34),
+      0 16px 38px rgba(0, 0, 0, 0.84),
+      0 0 36px var(--asc-glow);
+  }
+}
+
+@keyframes ascendanceBannerCritical {
+  0%,
+  100% {
+    transform: translateZ(0) scale(1);
+    filter: brightness(1);
+    box-shadow:
+      inset 0 0 14px rgba(255, 90, 69, 0.14),
+      0 14px 34px rgba(0, 0, 0, 0.8),
+      0 0 22px var(--asc-glow);
+  }
+  50% {
+    transform: translateZ(0) scale(1.022);
+    filter: brightness(1.14);
+    box-shadow:
+      inset 0 0 24px rgba(255, 120, 80, 0.3),
+      0 18px 42px rgba(0, 0, 0, 0.88),
+      0 0 44px var(--asc-glow);
+  }
+}
+
+@keyframes ascendanceClockBeat {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+@keyframes ascendanceClockCritical {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.085);
+  }
+}
+
+@keyframes ascendanceBarSweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(200%);
+  }
 }
 
 /* =========================================================
@@ -1226,11 +1531,15 @@
 @media (prefers-reduced-motion: reduce) {
   :where(:root:not([data-reduced-motion='false'])) #cataclysm-banner,
   :where(:root:not([data-reduced-motion='false'])) #ascendance-banner,
+  :where(:root:not([data-reduced-motion='false'])) .ascendance-row,
+  :where(:root:not([data-reduced-motion='false'])) .ascendance-beacon,
+  :where(:root:not([data-reduced-motion='false'])) .ascendance-clock-box,
   :where(:root:not([data-reduced-motion='false'])) .owned-anchor-chip,
   :where(:root:not([data-reduced-motion='false'])) .relic-slot,
   :where(:root:not([data-reduced-motion='false'])) .calldown-pill,
   :where(:root:not([data-reduced-motion='false'])) .cataclysm-bar-fill,
   :where(:root:not([data-reduced-motion='false'])) .ascendance-fill,
+  :where(:root:not([data-reduced-motion='false'])) .ascendance-fill::after,
   :where(:root:not([data-reduced-motion='false'])) .relic-vault-head-btn,
   :where(:root:not([data-reduced-motion='false'])) .relic-vault-popover {
     animation: none !important;
@@ -1240,11 +1549,15 @@
 
 :root[data-reduced-motion='true'] #cataclysm-banner,
 :root[data-reduced-motion='true'] #ascendance-banner,
+:root[data-reduced-motion='true'] .ascendance-row,
+:root[data-reduced-motion='true'] .ascendance-beacon,
+:root[data-reduced-motion='true'] .ascendance-clock-box,
 :root[data-reduced-motion='true'] .owned-anchor-chip,
 :root[data-reduced-motion='true'] .relic-slot,
 :root[data-reduced-motion='true'] .calldown-pill,
 :root[data-reduced-motion='true'] .cataclysm-bar-fill,
 :root[data-reduced-motion='true'] .ascendance-fill,
+:root[data-reduced-motion='true'] .ascendance-fill::after,
 :root[data-reduced-motion='true'] .relic-vault-head-btn,
 :root[data-reduced-motion='true'] .relic-vault-popover {
   animation: none !important;

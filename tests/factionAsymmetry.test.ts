@@ -72,12 +72,12 @@ test('Faction overrides: Aurelia hover fleet, Glassbone prism, Ironbloom Cybertr
   }
   assert.equal(must(resolveUnitDef('tank', 'aurelia')).weapon?.fireOnMove, true);
   assert.equal(must(resolveUnitDef('skimmer', 'aurelia')).weapon?.fireOnMove, true);
-  assert.equal(must(resolveBuildingDef('aegis_dome', 'aurelia')).shieldHp, 1800);
-  assert.equal(must(resolveBuildingDef('aegis_dome', 'aurelia')).shieldRegen, 30);
+  assert.equal(must(resolveBuildingDef('aegis_dome', 'aurelia')).shieldHp, 3200);
+  assert.equal(must(resolveBuildingDef('aegis_dome', 'aurelia')).shieldRegen, 48);
 
   // Glassbone: prism tank (Obsidian Wraith), hover droid, prism splits, cheaper relay
   const gbTank = must(resolveUnitDef('tank', 'glassbone'));
-  assert.equal(gbTank.hp, 420);
+  assert.equal(gbTank.hp, 1050);
   assert.equal(gbTank.speed, 5.8);
   assert.equal(gbTank.weapon?.projectile, 'prism');
   assert.equal(gbTank.weapon?.prismSplitCount, 2);
@@ -87,9 +87,9 @@ test('Faction overrides: Aurelia hover fleet, Glassbone prism, Ironbloom Cybertr
   assert.equal(must(resolveBuildingDef('obelisk', 'glassbone')).weapon?.prismSplitCount, 2);
   assert.equal(must(resolveBuildingDef('relay_pylon', 'glassbone')).cost, 320);
 
-  // Ironbloom: 320 HP Cybertruck, Vitrix-burning flamer, piercing railgun, burning obelisk
+  // Ironbloom: 660 HP Cybertruck, Vitrix-burning flamer, piercing railgun, burning obelisk
   const ibScout = must(resolveUnitDef('scout', 'ironbloom'));
-  assert.equal(ibScout.hp, 320);
+  assert.equal(ibScout.hp, 660);
   assert.equal(must(resolveUnitDef('flamer', 'ironbloom')).weapon?.burnsVitrix, true);
   assert.equal(must(resolveUnitDef('flamer', 'ironbloom')).weapon?.bonusVsGarrison, 1.5);
   assert.equal(must(resolveUnitDef('railgun', 'ironbloom')).weapon?.piercingLine, true);
@@ -108,9 +108,9 @@ test('Faction overrides: Aurelia hover fleet, Glassbone prism, Ironbloom Cybertr
   // Rustborn: splash turret & obelisk, fast flamer, cheap scout, EMP-strip rocket
   assert.equal(must(resolveBuildingDef('turret', 'rustborn')).weapon?.splash, 1.8);
   const rbObelisk = must(resolveBuildingDef('obelisk', 'rustborn'));
-  assert.equal(rbObelisk.weapon?.range, 13.5);
+  assert.equal(rbObelisk.weapon?.range, 17.5);
   assert.equal(rbObelisk.weapon?.splash, 2.8);
-  assert.equal(rbObelisk.weapon?.damage, 115);
+  assert.equal(rbObelisk.weapon?.damage, 175);
   assert.equal(must(resolveUnitDef('flamer', 'rustborn')).speed, 6.4);
   assert.equal(must(resolveUnitDef('scout', 'rustborn')).cost, 380);
   assert.equal(must(resolveUnitDef('rocket', 'rustborn')).weapon?.empShieldMult, 1.6);

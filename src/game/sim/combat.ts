@@ -323,7 +323,7 @@ export const combatMethods = {
     return out;
   },
 
-  _computeSeparationFast(this: Simulation, unit: SimUnitState, isFlying: boolean, strength = 2.4): void {
+  _computeSeparationFast(this: Simulation, unit: SimUnitState, isFlying: boolean, strength = 2.4, extraPad = 0): void {
     const acc = { sx: 0, sz: 0 };
     const rA = unit.radius || 0.5;
     const grid = isFlying ? this._unitGridAirCells : this._unitGridGroundCells;
@@ -331,7 +331,7 @@ export const combatMethods = {
       if (other === unit || other.hp <= 0) return;
       const dx = unit.x - other.x;
       const dz = unit.z - other.z;
-      const minDist = rA + (other.radius || 0.5) + 0.35;
+      const minDist = rA + (other.radius || 0.5) + 0.35 + extraPad;
       accumulateSeparationPush(acc, unit.id, dx, dz, dx * dx + dz * dz, minDist, strength);
     });
     this._sepX = acc.sx;
@@ -487,14 +487,30 @@ export const combatMethods = {
         u.state === SALVAGER_STATE.GATHER_SCRAP ||
         u.state === SALVAGER_STATE.UNLOAD_SCRAP ||
         u.anchored ||
-        u.anchorTarget ||
         u.morphing ||
         (u.morphProgress ?? 0) > 0
       )
         continue;
-      this._computeSeparationFast(u, false, 2.4);
-      const sx = this._sepX;
-      const sz = this._sepZ;
+      const isAnchoring = Boolean((u as { anchorTarget?: boolean }).anchorTarget && !u.anchored);
+      this._computeSeparationFast(u, false, isAnchoring ? 6.2 : 2.4, isAnchoring ? 0.95 : 0);
+      let sx = this._sepX;
+      let sz = this._sepZ;
+      if (
+        !isAnchoring &&
+        (sx !== 0 || sz !== 0) &&
+        (u.hasRelicId != null || (u.stuckTimer || 0) >= 0.8) &&
+        (u.state === 'MOVING' || u.state === 'ATTACK_MOVE') &&
+        u.path &&
+        u.path.length > 0
+      ) {
+        const sepMag = Math.hypot(sx, sz);
+        const maxMoveSep = Math.min(2.4, Math.max(0.45, (u.speed || 3.0) * 0.42));
+        if (sepMag > maxMoveSep) {
+          const scale = maxMoveSep / sepMag;
+          sx *= scale;
+          sz *= scale;
+        }
+      }
       if (sx !== 0 || sz !== 0) {
         const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
         const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
@@ -812,6 +828,7 @@ export const combatMethods = {
       }
       const dist = Math.hypot(prop.x - u.x, prop.z - u.z);
       const propRad = prop.radius || 1.2;
+      const minRange = weapon.minRange ?? 0;
       const effRange = this._getEffectiveRange(u.team, weapon, u) + propRad;
       const targetYaw = Math.atan2(prop.x - u.x, prop.z - u.z);
 
@@ -828,6 +845,11 @@ export const combatMethods = {
         }
         this._followPath(u, dt);
         u.turretYaw = lerpAngle(u.turretYaw, targetYaw, clamp(u.turnRate * 2.0 * dt, 0, 1));
+      } else if (minRange > 0 && dist < minRange) {
+        u.path = [];
+        u.vx = 0;
+        u.vz = 0;
+        u.turretYaw = lerpAngle(u.turretYaw, targetYaw, clamp(u.turnRate * 2.2 * dt, 0, 1));
       } else {
         u.path = [];
         u.vx = 0;
@@ -905,13 +927,20 @@ export const combatMethods = {
     }
 
     // 4. Stance target leash enforcement (anchored units also hold position)
+    const minWeaponRange = weapon?.minRange ?? 0;
     if (target && weapon) {
       const { dist, targetRadius, effectiveRange } = getTargetEngagementRange(u, target, effWeaponRange);
 
-      if ((stance === 'hold' || isAnchored) && dist > effectiveRange) {
-        // 'hold' and anchored artillery never chase out of weapon range
+      if (
+        (stance === 'hold' || isAnchored) &&
+        (dist > effectiveRange || (minWeaponRange > 0 && dist < minWeaponRange))
+      ) {
+        // 'hold' and anchored artillery never chase out of weapon range and switch off blind-spot targets
         if (stance === 'hold') u.attackTargetId = null;
-        target = null;
+        target =
+          minWeaponRange > 0 && dist < minWeaponRange
+            ? this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon)
+            : null;
       } else if (stance === 'guard' && u.guardAnchor && dist > effectiveRange && u.state !== 'ATTACKING') {
         const anchorDist = Math.hypot(target.x - u.guardAnchor.x, target.z - u.guardAnchor.z);
         if (anchorDist > effWeaponRange * 1.4 + targetRadius) {
@@ -923,7 +952,66 @@ export const combatMethods = {
     // 5. Engage or chase acquired target
     if (target && weapon) {
       u._engagedTargetId = typeof target.id === 'number' ? target.id : null;
-      const { dist, effectiveRange } = getTargetEngagementRange(u, target, effWeaponRange);
+      let { dist, effectiveRange } = getTargetEngagementRange(u, target, effWeaponRange);
+
+      if (minWeaponRange > 0 && dist < minWeaponRange) {
+        // Enemy is inside minimum range blind spot: prefer another valid target outside minRange, or back up if able.
+        const alt = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon);
+        if (alt && (u.attackTargetId == null || stance === 'hold' || isAnchored)) {
+          target = alt;
+          u._engagedTargetId = typeof target.id === 'number' ? target.id : null;
+          ({ dist, effectiveRange } = getTargetEngagementRange(u, target, effWeaponRange));
+        } else if (isAnchored || stance === 'hold') {
+          u.path = [];
+          u.vx = 0;
+          u.vz = 0;
+          this._aimAndFire(u, target, dt, false);
+          return;
+        } else {
+          // Back away to clear minimum range blind spot
+          const awayDx = u.x - target.x;
+          const awayDz = u.z - target.z;
+          const awayLen = Math.hypot(awayDx, awayDz);
+          const ax = awayLen > 0.01 ? awayDx / awayLen : -Math.sin(u.yaw);
+          const az = awayLen > 0.01 ? awayDz / awayLen : -Math.cos(u.yaw);
+          const desiredDist = minWeaponRange + 2.5;
+          const alliance = this._getAlliance(u.team);
+          const moveCode = u.flying ? 2 : u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
+          if (u.path.length === 0 || this.tick % 10 === 0) {
+            const angles = [0, 0.7, -0.7, 1.35, -1.35];
+            let retreatPath: Array<{ x: number; z: number }> = [];
+            for (let ai = 0; ai < angles.length; ai++) {
+              const ca = Math.cos(angles[ai]);
+              const sa = Math.sin(angles[ai]);
+              const dirX = ax * ca - az * sa;
+              const dirZ = ax * sa + az * ca;
+              const rx = clamp(target.x + dirX * desiredDist, 2.0, WORLD_SIZE - 2.0);
+              const rz = clamp(target.z + dirZ * desiredDist, 2.0, WORLD_SIZE - 2.0);
+              if (u.flying || this.pathfinder.isWorldWalkableFast(rx, rz, alliance, moveCode, u.team)) {
+                retreatPath = this._computePathForUnit(u, rx, rz);
+                if (retreatPath.length > 0) break;
+              }
+            }
+            u.path = retreatPath;
+          }
+          if (u.path.length > 0) {
+            this._followPath(u, dt);
+            this._aimAndFire(u, target, dt, false);
+            return;
+          }
+          // Blocked from backing up: fire at an alternative valid target if one exists
+          if (alt) {
+            target = alt;
+            u._engagedTargetId = typeof target.id === 'number' ? target.id : null;
+            ({ dist, effectiveRange } = getTargetEngagementRange(u, target, effWeaponRange));
+          } else {
+            u.vx = 0;
+            u.vz = 0;
+            this._aimAndFire(u, target, dt, false);
+            return;
+          }
+        }
+      }
 
       if (dist > effectiveRange) {
         if (isAnchored) {
@@ -1000,10 +1088,16 @@ export const combatMethods = {
 
     if (!canFire || (u.empTimer || 0) > 1.5) return;
     const dist = Math.hypot(target.x - u.x, target.z - u.z);
+    const minRange = u.weapon.minRange ?? 0;
     const targetRadius =
       target.kind === 'building' ? Math.max(target.w ?? 1, target.h ?? 1) * 0.8 : target.radius || 0.5;
     const effRange = this._getEffectiveRange(u.team, u.weapon, u);
-    if (dist <= effRange + targetRadius && u.cooldown <= 0 && Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.4) {
+    if (
+      dist >= minRange &&
+      dist <= effRange + targetRadius &&
+      u.cooldown <= 0 &&
+      Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.4
+    ) {
       this._fireWeapon(u, u.weapon, target);
     }
   },
@@ -1027,7 +1121,8 @@ export const combatMethods = {
     const dz = wp.z - u.z;
     const dist = Math.hypot(dx, dz);
 
-    if (dist < (u.flying ? 0.65 : 0.45)) {
+    const arriveDist = u.flying ? 0.65 : u.hasRelicId != null && u.path.length > 1 ? 0.72 : 0.45;
+    if (dist < arriveDist || (!u.flying && u.path.length > 1 && dist < 1.65 && (u.stuckTimer || 0) >= 0.75)) {
       u.path.shift();
       u.stuckTimer = 0;
       u.lastDistToWaypoint = Infinity;
@@ -1115,8 +1210,48 @@ export const combatMethods = {
     } else if (this.pathfinder.isWorldWalkableFast(u.x, nz, alliance, moveCode, u.team)) {
       u.z = nz;
       u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
+    } else if (!this.pathfinder.isWorldWalkableFast(u.x, u.z, alliance, moveCode, u.team)) {
+      // Unit is currently trapped on an unwalkable tile (e.g. inside a structure footprint): guide straight out to nearest walkable ground
+      const curTile = this.map.worldToTile(u.x, u.z);
+      const goalTile = this.map.worldToTile(wp.x, wp.z);
+      const movementClass = u.movementClass || (u.maglev ? 'hover' : 'ground');
+      const escapeTile = this.pathfinder.findNearestWalkable(curTile.tx, curTile.tz, 6, goalTile.tx, goalTile.tz, {
+        teamAlliance: alliance,
+        teamId: u.team,
+        movementClass,
+      });
+      if (escapeTile) {
+        const ew = this.map.tileToWorld(escapeTile.tx, escapeTile.tz);
+        const edx = ew.x - u.x;
+        const edz = ew.z - u.z;
+        const ed = Math.hypot(edx, edz);
+        const escStep = Math.max(stepDist, 2.5 * dt);
+        if (ed <= escStep || (u.stuckTimer || 0) >= 0.5) {
+          u.x = ew.x;
+          u.z = ew.z;
+        } else {
+          u.x = clamp(u.x + (edx / ed) * escStep, 1.0, WORLD_SIZE - 1.0);
+          u.z = clamp(u.z + (edz / ed) * escStep, 1.0, WORLD_SIZE - 1.0);
+        }
+        u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
+        u.stuckTimer = 0;
+      } else {
+        u.stuckTimer += dt * 2;
+      }
     } else {
       u.stuckTimer += dt * 2;
+    }
+
+    if (!u.flying && (u.stuckTimer || 0) >= 1.1 && (u.state === 'MOVING' || u.state === 'ATTACK_MOVE') && u.moveGoal) {
+      const goalDist = Math.hypot(u.moveGoal.x - u.x, u.moveGoal.z - u.z);
+      u.stuckTimer = 0;
+      u.lastDistToWaypoint = Infinity;
+      if (goalDist < 1.85) {
+        u.path = [];
+        u._lastArrivedTick = this.tick;
+        return true;
+      }
+      u.path = this._computePathForUnit(u, u.moveGoal.x, u.moveGoal.z);
     }
 
     u.walkPhase += stepDist * 2.2;
@@ -1132,6 +1267,8 @@ export const combatMethods = {
     weapon: WeaponDef | null = null
   ): SimTarget | null {
     const canHitAir = Boolean(weapon?.canHitAir);
+    const minRange = weapon?.minRange ?? 0;
+    const minRange2 = minRange * minRange;
     let best: SimTarget | null = null;
     let bestScore = Infinity;
 
@@ -1145,7 +1282,7 @@ export const combatMethods = {
       const dz = u.z - z;
       const lim = maxRange + (u.radius || 0.5);
       const d2 = dx * dx + dz * dz;
-      if (d2 <= lim * lim) {
+      if (d2 >= minRange2 && d2 <= lim * lim) {
         if (this.hazards?.isUnitConcealed?.(u, team)) return;
         const d = Math.sqrt(d2);
         const airBonus = u.flying && weapon?.bonusVsAir ? -2.0 : 0;
@@ -1169,7 +1306,7 @@ export const combatMethods = {
       const dx = b.x - x;
       const dz = b.z - z;
       const d2 = dx * dx + dz * dz;
-      if (d2 <= lim * lim) {
+      if (d2 >= minRange2 && d2 <= lim * lim) {
         if (b.type === 'sleeper' && this.sleepers && !this.sleepers.isVisibleToTeam(b, team)) return;
         const d = Math.sqrt(d2);
         const score = d + (b.weapon ? -1.5 : 3.0);
@@ -1187,7 +1324,7 @@ export const combatMethods = {
         const d = this.repairDrones[i];
         if (!d || d.hp <= 0 || !this.isEnemyTeam(team, d.team)) continue;
         const dist = Math.hypot(d.x - x, d.z - z);
-        if (dist <= maxRange + (d.radius || 0.45)) {
+        if (dist >= minRange && dist <= maxRange + (d.radius || 0.45)) {
           const score = dist + 3.0;
           if (score < bestScore) {
             bestScore = score;
@@ -1202,7 +1339,7 @@ export const combatMethods = {
         const d = this.unitRepairDrones[i];
         if (!d || d.hp <= 0 || !this.isEnemyTeam(team, d.team)) continue;
         const dist = Math.hypot(d.x - x, d.z - z);
-        if (dist <= maxRange + (d.radius || 0.22)) {
+        if (dist >= minRange && dist <= maxRange + (d.radius || 0.22)) {
           const score = dist + 2.6;
           if (score < bestScore) {
             bestScore = score;
@@ -1217,7 +1354,7 @@ export const combatMethods = {
         const g = this.worldMechanics.garrisons[i];
         if (!g || g.destroyed || !g.occupants?.length || g.owner < 0 || !this.isEnemyTeam(team, g.owner)) continue;
         const dist = Math.hypot(g.x - x, g.z - z);
-        if (dist <= maxRange + (g.radius || 2.2) && dist < bestScore) {
+        if (dist >= minRange && dist <= maxRange + (g.radius || 2.2) && dist < bestScore) {
           bestScore = dist;
           best = this._getPooledStringTarget(
             'garrison:' + g.id,
@@ -1232,7 +1369,7 @@ export const combatMethods = {
 
     if (!best && this.caches) {
       const nt = this.caches.getNearestNeutralTarget(x, z, maxRange);
-      if (nt && (!nt.flying || canHitAir)) {
+      if (nt && (!nt.flying || canHitAir) && Math.hypot(nt.x - x, nt.z - z) >= minRange) {
         best = this._getPooledStringTarget(
           'neutral:' + nt.id,
           'neutral',

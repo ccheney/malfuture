@@ -541,6 +541,7 @@ export const netSnapshotApplyMethods = {
             u.corrosionStacks = typeof ufm.cs === 'number' ? ufm.cs : 0;
             u.corrosionTimer = typeof ufm.ct === 'number' ? ufm.ct : 0;
             u.anchored = Boolean(ufm.an);
+            u.anchorTarget = ufm.at !== undefined ? Boolean(ufm.at) : Boolean(ufm.an);
             u.anchorProgress = typeof ufm.ap === 'number' ? ufm.ap : 0;
             u.cloaked = Boolean(ufm.cl);
             u.stealthed = Boolean(ufm.sl);
@@ -566,6 +567,7 @@ export const netSnapshotApplyMethods = {
             u.isBroodling = Boolean(ufm.brdl);
             u.broodlingTimer = typeof ufm.brdt === 'number' ? ufm.brdt : 0;
             if (ufm.cw !== undefined) u.canCrossWater = Boolean(ufm.cw);
+            u.vetXp = typeof ufm.vxp === 'number' ? ufm.vxp : 0;
           } else {
             u.maxShieldHp = 0;
             u.shieldHp = 0;
@@ -574,6 +576,7 @@ export const netSnapshotApplyMethods = {
             u.corrosionStacks = 0;
             u.corrosionTimer = 0;
             u.anchored = false;
+            u.anchorTarget = false;
             u.anchorProgress = 0;
             u.cloaked = false;
             u.stealthed = false;
@@ -598,6 +601,7 @@ export const netSnapshotApplyMethods = {
             u.decoyOwnerId = null;
             u.isBroodling = false;
             u.broodlingTimer = 0;
+            u.vetXp = 0;
           }
           u._netX = x;
           u._netY = y;

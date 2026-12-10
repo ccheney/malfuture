@@ -1874,6 +1874,14 @@
   top: 104px;
 }
 
+#app:has(> #ascendance-banner:not([hidden])) .doomsday-stack {
+  top: 192px;
+}
+
+#app:has(> .hudv2-diplomacy-drawer:not([hidden])):has(> #ascendance-banner:not([hidden])) .doomsday-stack {
+  top: 228px;
+}
+
 body.is-match-intro .doomsday-stack {
   opacity: 0 !important;
   pointer-events: none !important;

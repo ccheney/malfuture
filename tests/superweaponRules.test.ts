@@ -19,7 +19,7 @@ import { generateMap } from '../src/game/mapGen.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
 import { Simulation } from '../src/game/simulation.js';
 import type { SuperweaponRaceConfig } from '../src/game/types.js';
-import { WONDER_ASCENDANCE_DURATION } from '../src/game/strategySystem.js';
+import { AEGIS_SHIELD_MAX_HP, WONDER_ASCENDANCE_DURATION } from '../src/game/strategySystem.js';
 import { deepClone, stepSeconds } from './testModeHelpers.js';
 import {
   asSimMap,
@@ -316,7 +316,7 @@ test('catalystCap enforces 1 | 2 | unlimited and independent per-launcher charge
   sim.strategy.update(0.1);
   const domeState = getStrategy(sim).shieldDomes.get(enemyDome.id);
   assert.ok(domeState);
-  assert.equal(domeState.shieldHp, 1400);
+  assert.equal(domeState.shieldHp, AEGIS_SHIELD_MAX_HP);
 
   // Fire cannonA at enemyDome -> cannonA enters 45s cooldown, cannonB remains READY (0s)
   assert.equal(sim.castPower(0, 'catalyst_strike', enemyDome.x, enemyDome.z), true);
@@ -356,7 +356,7 @@ test('catalystCap enforces 1 | 2 | unlimited and independent per-launcher charge
 // 4. 2.5s Pre-Impact Windup, Counterplay & Saturation Overload of Aegis Dome
 // =========================================================================
 
-test('2.5s pre-impact windup delays damage for counterplay and multi-strike saturation overloads 1400 HP Aegis Dome', () => {
+test('2.5s pre-impact windup delays damage for counterplay and multi-strike saturation overloads Aegis Dome', () => {
   const sim = makeDoomsdaySim({ superweaponConfig: { catalystCap: 'unlimited' } });
   for (let i = 0; i < 6; i++) placeBuildingNearTeam(sim, 0, 'power', { free: true, instant: true });
   placeBuildingNearTeam(sim, 0, 'tech', { free: true, instant: true });
@@ -364,29 +364,29 @@ test('2.5s pre-impact windup delays damage for counterplay and multi-strike satu
     assert.ok(placeBuildingNearTeam(sim, 0, 'superweapon', { free: true, instant: true }));
   }
 
-  // Place enemy Aegis Dome (1400 barrier HP) + lone nearby Factory outside dome center
+  // Place enemy Aegis Dome + lone nearby Factory outside dome center
   for (let i = 0; i < 4; i++) placeBuildingNearTeam(sim, 1, 'power', { free: true, instant: true });
   placeBuildingNearTeam(sim, 1, 'tech', { free: true, instant: true });
   const dome = placeBuildingNearTeam(sim, 1, 'aegis_dome', { free: true, instant: true });
   assert.ok(dome);
   const domeHpBefore = dome.hp;
   sim.step(SIM_DT);
-  assert.equal(getStrategy(sim).shieldDomes.get(dome.id)?.shieldHp, 1400);
+  assert.equal(getStrategy(sim).shieldDomes.get(dome.id)?.shieldHp, AEGIS_SHIELD_MAX_HP);
 
   // Launch 1 strike right on the dome -> at t=2.0s (during 2.5s windup), zero damage has landed yet
   assert.equal(sim.castPower(0, 'catalyst_strike', dome.x, dome.z), true);
   stepSeconds(sim, 2.0);
   assert.equal(dome.hp, domeHpBefore, 'No damage lands before 2.5s windup completes');
-  assert.equal(getStrategy(sim).shieldDomes.get(dome.id)?.shieldHp, 1400);
+  assert.equal(getStrategy(sim).shieldDomes.get(dome.id)?.shieldHp, AEGIS_SHIELD_MAX_HP);
 
   // Defender triggers Compound Lockdown on the dome during the windup window!
   assert.ok(sim.executeNetCommand(1, 'triggerLockdown', { buildingId: dome.id }));
   assert.equal(getStrategy(sim).isBuildingLockedDown(dome), true);
 
-  // Finish the remaining 0.55s -> strike #1 impacts, absorbed by 1400 HP dome
+  // Finish the remaining 0.55s -> strike #1 impacts, absorbed by Aegis Dome
   stepSeconds(sim, 0.55);
-  const shieldAfterOne = getStrategy(sim).shieldDomes.get(dome.id)?.shieldHp ?? 1400;
-  assert.ok(shieldAfterOne < 1400, 'First strike drains Aegis Dome barrier');
+  const shieldAfterOne = getStrategy(sim).shieldDomes.get(dome.id)?.shieldHp ?? AEGIS_SHIELD_MAX_HP;
+  assert.ok(shieldAfterOne < AEGIS_SHIELD_MAX_HP, 'First strike drains Aegis Dome barrier');
   assert.equal(dome.hp, domeHpBefore, 'Aegis Dome barrier prevents hull damage until overloaded');
 
   // Fire 3 saturation strikes together to overload the remaining barrier and punch through
@@ -469,10 +469,10 @@ test('requiresPower brownout pauses Catalyst Cannon charging, blocks launches, a
   launcher.cooldownRemaining = 0;
   assert.equal(sim.castPower(0, 'catalyst_strike', 120, 120), false);
 
-  // Brownout also disables Aegis Dome shield absorption in Doomsday Protocol (even with full 1400 barrier HP)
+  // Brownout also disables Aegis Dome shield absorption in Doomsday Protocol (even with full barrier HP)
   const yardHpBefore = yard0.hp;
   const domeShieldBefore = getStrategy(sim).shieldDomes.get(dome.id)?.shieldHp;
-  assert.equal(domeShieldBefore, 1400);
+  assert.equal(domeShieldBefore, AEGIS_SHIELD_MAX_HP);
   sim.damageBuilding(yard0, 200);
   assert.equal(
     getStrategy(sim).shieldDomes.get(dome.id)?.shieldHp,

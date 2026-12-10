@@ -733,6 +733,7 @@ export const lightingMethods = {
       else if (b.type === 'refinery') pushBldgLight(bx, by + 3.2, bz, 0.36, 1.0, 0.56, 12.0, 0.72 * powerMult, d2);
       else if (b.type === 'obelisk' || b.type === 'emptower' || b.type === 'aegis_dome')
         pushBldgLight(bx, by + 4.2, bz, 0.55, 0.72, 1.0, 13.0, 0.9 * powerMult, d2);
+      else if (b.type === 'artillery') pushBldgLight(bx, by + 3.6, bz, 1.0, 0.68, 0.28, 12.0, 0.78 * powerMult, d2);
       else if (b.type === 'wonder' || b.type === 'superweapon')
         pushBldgLight(bx, by + 6.0, bz, 1.0, 0.54, 0.22, 18.0, 1.15 * powerMult, d2);
     }

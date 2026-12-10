@@ -4197,10 +4197,10 @@ test('WebMCP counter stats, save_for:<unit> plans, Alloy gating, and 4-cardinal 
     'spend.save echoes active unit plan'
   );
   assert.ok(
-    surface.questions.spend?.criteria.save.includes('+45% vs droids'),
+    surface.questions.spend?.criteria.save.includes('+60% vs droids'),
     'spend.save shows counter stats on unaffordable flamer'
   );
-  assert.ok(surface.questions.spend?.criteria.train_droid.includes('145 HP'), 'train_droid shows factual combat stats');
+  assert.ok(surface.questions.spend?.criteria.train_droid.includes('310 HP'), 'train_droid shows factual combat stats');
   assert.ok(surface.questions.plan?.criteria.plan_unit_flamer, 'questions.plan allows save_for:flamer');
   assert.ok(surface.questions.plan?.criteria.plan_unit_empwalker, 'questions.plan allows save_for:empwalker');
   assert.ok(
@@ -4401,7 +4401,7 @@ test('all units, buildings, research, powers, yard tiers, landmarks, doctrines, 
     'directive choice carries effect description'
   );
   assert.ok(
-    surface.questions.utility?.criteria.power_catalyst_strike?.includes('420 AoE damage'),
+    surface.questions.utility?.criteria.power_catalyst_strike?.includes('800 AoE damage'),
     'commander power choice carries effect description'
   );
   assert.ok(

@@ -336,6 +336,95 @@ function buildObelisk(ctx: BuildingBuilderContext, P: RustbornPalette): ModelDef
 }
 
 /**
+ * `artillery` (2x2): Scrap-Howitzer Pit — welded scrap-plate sandbagged gun emplacement,
+ * salvaged heavy diesel howitzer carriage with bolted ammo rack & long elevated rifled barrel.
+ */
+function buildArtillery(ctx: BuildingBuilderContext, P: RustbornPalette): ModelDef<CpuMesh> {
+  const { MeshBuilder, makePart, makeNativeModel } = ctx;
+  const body = new MeshBuilder();
+  const y0 = addRustbornApron(body, 2, 2, P);
+
+  // Welded scrap-plate & sandbagged octagonal gunpit parapet + recessed oiled-steel ring
+  body.addPrism(0, y0 + 0.34, 0, 8, 1.44, 1.62, 0.68, P.scrapIron);
+  body.addCylinder(0, y0 + 0.66, 0, 1.18, 1.24, 0.16, 10, P.sootIron);
+  body.addCylinder(0, y0 + 0.76, 0, 1.02, 1.08, 0.16, 10, P.oiledSteel);
+  // Segmented welded scrap-plate blast walls & stacked sandbag berms around the gunpit
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    body.addBeveledBox(ca * 1.48, y0 + 0.42, sa * 1.48, 0.92, 0.68, 0.26, 0.05, {
+      ...(i % 2 === 0 ? P.rustPlate : P.corrugatedTin),
+      rot: [0, -a + Math.PI * 0.5, 0],
+    });
+    // Stacked sandbag / ballast bolsters along outer berm base
+    body.addBeveledBox(ca * 1.66, y0 + 0.16, sa * 1.66, 0.66, 0.28, 0.24, 0.06, {
+      ...P.burntIron,
+      rot: [0, -a + Math.PI * 0.5, 0],
+    });
+  }
+  addRustbornHazard(body, 0, y0 + 0.22, 1.68, 1.24, 0.16, 0.08, 6, 'x', P);
+  // Tucked corner fuel drums & spare artillery shell crate inside footprint
+  addFuelDrumCluster(body, -1.24, y0, -1.22, P, 2);
+  body.addBeveledBox(1.28, y0 + 0.22, -1.24, 0.56, 0.42, 0.46, 0.04, P.hazardAmber);
+
+  // Salvaged heavy diesel howitzer carriage with bolted ammo rack & riveted shield (`turret`)
+  const turret = new MeshBuilder();
+  turret.addCylinder(0, 0.16, 0, 0.94, 1.0, 0.32, 10, P.burntIron);
+  // Heavy riveted side trunnion cheeks & slanted corrugated gun shield
+  for (const sx of [-0.58, 0.58]) {
+    turret.addBeveledBox(sx, 0.72, -0.06, 0.26, 1.04, 1.18, 0.04, P.rustPlate);
+    turret.addCylinder(sx * 1.16, 0.98, 0.12, 0.2, 0.2, 0.24, 8, { ...P.oiledSteel, axis: 'x' });
+  }
+  turret.addBeveledBox(0, 0.84, 0.58, 1.46, 0.86, 0.2, 0.04, { ...P.rustOrange, rot: [-0.22, 0, 0] });
+  addRustbornHazard(turret, 0, 0.52, 0.72, 1.14, 0.14, 0.06, 6, 'x', P);
+  // Bolted side ammo rack loaded with 4 salvaged brass-cased artillery shells
+  turret.addBeveledBox(0.86, 0.62, -0.14, 0.34, 0.62, 0.88, 0.03, P.burntIron);
+  for (const sz of [-0.3, -0.1, 0.1, 0.3]) {
+    turret.addCylinder(0.86, 0.76, sz - 0.14, 0.07, 0.07, 0.34, 6, P.weldedBrass);
+    turret.addCone(0.86, 1.0, sz - 0.14, 0.07, 0.16, 6, P.warningRed);
+  }
+  // Rear diesel autoloader engine box, exhaust stub & gunner spotlight
+  turret.addBeveledBox(0, 0.62, -0.82, 1.14, 0.74, 0.66, 0.05, P.scrapIron);
+  addFlangedStack(turret, -0.44, 0.96, -0.88, 0.08, 0.11, 0.58, P.burntIron, P.rustPlate, P.dieselEmber);
+  addSpotlight(turret, -0.58, 1.24, 0.42, 0.24, P);
+
+  // Long salvaged rifled heavy howitzer barrel (`barrel`, parent = turret)
+  const barrelRaw = new MeshBuilder();
+  barrelRaw.addBeveledBox(0, 0.02, -0.32, 0.66, 0.6, 0.94, 0.05, P.oiledSteel);
+  barrelRaw.addBox(0, 0.06, -0.82, 0.4, 0.3, 0.08, P.dieselEmber);
+  // Underslung heavy salvaged diesel recoil recuperator cylinder
+  barrelRaw.addCylinder(0, -0.26, 0.58, 0.15, 0.16, 1.32, 8, { ...P.rustPlate, axis: 'z' });
+  barrelRaw.addCylinder(0, -0.26, 1.32, 0.08, 0.08, 0.48, 8, { ...P.corrugatedTin, axis: 'z' });
+  // Long heavy rifled barrel tube with welded reinforcement rings & amber collar
+  barrelRaw.addCylinder(0, 0.06, 0.56, 0.28, 0.33, 1.08, 10, { ...P.burntIron, axis: 'z' });
+  barrelRaw.addCylinder(0, 0.06, 1.56, 0.2, 0.25, 1.66, 10, { ...P.oiledSteel, axis: 'z' });
+  for (const bz of [1.06, 1.72]) {
+    barrelRaw.addCylinder(0, 0.06, bz, 0.29 - (bz - 1.0) * 0.04, 0.29 - (bz - 1.0) * 0.04, 0.18, 10, {
+      ...(bz < 1.4 ? P.rustOrange : P.hazardAmber),
+      axis: 'z',
+    });
+  }
+  // Welded chunky muzzle brake with blazing molten-ember throat
+  barrelRaw.addBeveledBox(0, 0.06, 2.48, 0.48, 0.42, 0.44, 0.04, P.burntIron);
+  barrelRaw.addBox(0, 0.06, 2.48, 0.52, 0.16, 0.14, P.hazardAmber);
+  barrelRaw.addCylinder(0, 0.06, 2.72, 0.16, 0.16, 0.08, 8, { ...P.moltenAlloy, axis: 'z' });
+
+  const barrel = new MeshBuilder();
+  barrel.merge(barrelRaw, 0, 0, 0, -0.44, 0, 0);
+
+  return makeNativeModel(
+    'artillery',
+    {
+      body: makePart(body),
+      turret: makePart(turret, [0, y0 + 0.84, 0]),
+      barrel: makePart(barrel, [0, 0.98, 0.14], 'turret'),
+    },
+    { w: 2, h: 2, faction: RUSTBORN_FACTION }
+  );
+}
+
+/**
  * `aegis_dome` (3x3): Scrap-Field Projector — welded geodesic iron-ribbed hemispherical cage,
  * perimeter spotlights, central spinning generator `shieldCore`, and 4 rising `projectorPylon0..3`.
  * Reference: `docs/art-references/buildings/rustborn/08_walls_and_defenses.png` (bottom, 6th).
@@ -571,6 +660,7 @@ export function buildRustbornDefenses(
     hive: buildHive(ctx, P),
     emptower: buildEmpTower(ctx, P),
     obelisk: buildObelisk(ctx, P),
+    artillery: buildArtillery(ctx, P),
     aegis_dome: buildAegisDome(ctx, P),
     sleeper: buildSleeper(ctx, P),
     superweapon: buildSuperweapon(ctx, P),

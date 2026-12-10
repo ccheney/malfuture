@@ -477,8 +477,8 @@ test('101-track OST catalog (51 ambient incl. 25+ beatless + 25 battle + 25 cata
 //          SAVE/RESTORE, RADAR ALERTS + 30 VOICES, AND P2P MULTIPLAYER SYNC
 // ============================================================================
 
-// 31 (Test #33). 135 Faction Buildings (27x5) + 90 Faction Units (18x5) + Debris Meshes
-test('135 faction buildings (27x5), 90 non-humanoid faction units (18x5), and debris meshes: 0 NaNs & valid geometry per faction', () => {
+// 31 (Test #33). 140 Faction Buildings (28x5) + 90 Faction Units (18x5) + Debris Meshes
+test('140 faction buildings (28x5), 90 non-humanoid faction units (18x5), and debris meshes: 0 NaNs & valid geometry per faction', () => {
   const lib = buildCpuModels();
   assert.ok(
     lib.buildingsByFaction && lib.unitsByFaction,
@@ -492,7 +492,7 @@ test('135 faction buildings (27x5), 90 non-humanoid faction units (18x5), and de
   const factions = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'];
   const buildingTypes = Object.keys(BUILDINGS);
   const unitTypes = Object.keys(UNITS);
-  assert.equal(buildingTypes.length, 27);
+  assert.equal(buildingTypes.length, 28);
   assert.equal(unitTypes.length, 18);
 
   const countModelVerts = (model: ModelDef<CpuMesh>): number => {
@@ -518,7 +518,7 @@ test('135 faction buildings (27x5), 90 non-humanoid faction units (18x5), and de
     }
     assert.ok(vertSigs.size >= 2, `Building ${bType} must have distinct faction geometry across factions`);
   }
-  assert.equal(bldCount, 135, 'All 135 faction buildings validated');
+  assert.equal(bldCount, 140, 'All 140 faction buildings validated');
   assert.ok(lib.ambient?.orbital_booster?.parts?.body, 'Ambient orbital_booster mesh must exist');
   assert.ok(lib.ambient?.orbital_starship?.parts?.body, 'Ambient orbital_starship mesh must exist');
   assert.ok(countModelVerts(lib.ambient.orbital_booster) > 0, 'orbital_booster must have positive vertex count');
@@ -4330,7 +4330,7 @@ test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starshield pres
   const dIds = Object.keys(DIRECTIVES);
 
   assert.equal(PLAYABLE_FACTIONS.length, 5);
-  assert.equal(bIds.length, 27);
+  assert.equal(bIds.length, 28);
   assert.equal(uIds.length, 18);
   assert.equal(rIds.length, 17);
   assert.equal(pIds.length, 3);
