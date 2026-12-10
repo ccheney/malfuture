@@ -399,6 +399,9 @@
   padding: 30px 30px 28px;
   display: flex;
   flex-direction: column;
+  /* Entrance is driven by #skirmish-dialog[data-front-view='menu'].is-entering .fm-brief;
+     suppress .pl's default `boot` keyframe so removing .is-entering doesn't replay a fade-in flash. */
+  animation: none;
 }
 
 .fm-acc {
