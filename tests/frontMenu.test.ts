@@ -121,6 +121,13 @@ describe('Issue #288: View host, entry points and main menu', () => {
     const rmStart = frontCss.indexOf(rmHead);
     assert.ok(rmStart >= 0, 'frontMenu.css defines prefers-reduced-motion block');
     assert.match(frontCss.slice(rmStart), /:where\(:root:not\(\[data-reduced-motion='false'\]\)\)/);
+
+    // .fm-brief must suppress .pl's default `boot` animation at rest so removing .is-entering does not flash
+    assert.match(
+      frontCss,
+      /\.fm-brief\s*\{[^}]*animation:\s*none;/,
+      '.fm-brief sets animation: none at rest to avoid replaying .pl boot after lobby entrance ends'
+    );
   });
 
   test('FrontViewHost displays one view at a time and moves shared chrome without duplicating IDs', () => {
