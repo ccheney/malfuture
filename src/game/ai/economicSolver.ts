@@ -2138,9 +2138,12 @@ export class AIEconomicSolver {
       ? ['upg_rad_shield', 'upg_harv_boost', 'upg_crystal_cracking', 'upg_scrap_smelting', 'upg_wall_t2']
       : baseList;
     const priority = rawPriority.filter((id) => this._isResearchAllowed(id, factionId));
-    // Bump catalytic cracking or induction smelting when raw hoppers are filling up.
+    // Bump catalytic cracking or induction smelting when raw hoppers are filling up or smelting backlog >= 30s.
     const rawVtxHigh = (ts.rawVtxCap || 0) > 0 && (ts.rawVtx || 0) > (ts.rawVtxCap || 0) * 0.45;
-    const rawScrapHigh = (ts.rawScrapCap || 0) > 0 && (ts.rawScrap || 0) > (ts.rawScrapCap || 0) * 0.45;
+    const scrapCapRate = ts.scrapProcessCap || 0;
+    const rawScrapBacklogSec = scrapCapRate > 0 ? (ts.rawScrap || 0) / scrapCapRate : 0;
+    const rawScrapHigh =
+      ((ts.rawScrapCap || 0) > 0 && (ts.rawScrap || 0) > (ts.rawScrapCap || 0) * 0.45) || rawScrapBacklogSec >= 30;
     if (rawScrapHigh) {
       const idx = priority.indexOf('upg_scrap_smelting');
       if (idx > 0) {
@@ -2938,6 +2941,8 @@ export class AIEconomicSolver {
     const rawScrapCap = ts.rawScrapCap || 0;
     const rawVtxPct = rawVtxCap > 0 ? (ts.rawVtx || 0) / rawVtxCap : 0;
     const rawScrapPct = rawScrapCap > 0 ? (ts.rawScrap || 0) / rawScrapCap : 0;
+    const scrapCapRate = ts.scrapProcessCap || 0;
+    const rawScrapBacklogSec = scrapCapRate > 0 ? (ts.rawScrap || 0) / scrapCapRate : 0;
 
     const candidates: Array<{ b: AIBuildingState; priority: number; cost: number; alloyCost: number }> = [];
     for (let i = 0; i < myBuildings.length; i++) {
@@ -2952,7 +2957,7 @@ export class AIEconomicSolver {
       if (!noPowerModel && powerMargin < Math.abs(spec.powerDelta)) continue;
 
       const isRef = b.type === 'refinery';
-      const backlogTriggered = isRef ? rawVtxPct > 0.45 : rawScrapPct > 0.45;
+      const backlogTriggered = isRef ? rawVtxPct > 0.45 : rawScrapPct > 0.45 || rawScrapBacklogSec >= 30;
       const workerTriggered =
         !needHarv2First &&
         !doomsdayNeedsHighTech &&

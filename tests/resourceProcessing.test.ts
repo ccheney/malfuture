@@ -546,8 +546,76 @@ test('all 4 economy research techs apply exact worker, processing cap, purity, h
   approx(vtxCaps.slots[3].slotWeight, 0.45 + FACILITY_LOGISTICS_DR_BONUS, 1e-6, 'Slot 4 rises to 55%');
   approx(vtxCaps.slots[0].unloadTime, Math.round(3.0 * 0.65 * 100) / 100, 0.01, '-35% Refinery unload time');
   approx(scrapCaps.slots[0].unloadTime, Math.round(2.6 * 0.65 * 100) / 100, 0.01, '-35% Smelter unload time');
-  assert.equal(ts.rawVtxCap, 4 * Math.round(800 * 1.5), '+50% Refinery raw hopper cap');
-  assert.equal(ts.rawScrapCap, BASE_RAW_SCRAP_BUFFER + 2 * Math.round(250 * 1.5), '+50% Smelter raw hopper cap');
+  assert.equal(ts.rawVtxCap, 4 * Math.round(FACILITY_TIERS.refinery[1].rawCap * 1.5), '+50% Refinery raw hopper cap');
+  assert.equal(
+    ts.rawScrapCap,
+    BASE_RAW_SCRAP_BUFFER + 2 * Math.round(FACILITY_TIERS.extractor[1].rawCap * 1.5),
+    '+50% Smelter raw hopper cap'
+  );
+});
+
+test('Smelter tiers provide deep raw hoppers and partial-unload drip-feed never stalls Salvagers', () => {
+  const { sim, smelter: s1 } = setupPoweredSmelterSim('ironbloom');
+  const s2 = placeSpacedBuilding(sim, 0, 'extractor', 4);
+  s1.yardTier = 2;
+  s2.yardTier = 2;
+  sim.recalculateEconomy();
+
+  const ts = sim.teams[0];
+  assert.equal(FACILITY_TIERS.extractor[1].rawCap, 1000, 'T1 Scrap Smelter holds 1000 raw scrap');
+  assert.equal(FACILITY_TIERS.extractor[2].rawCap, 2500, 'T2 Arc Kiln holds 2500 raw scrap');
+  assert.equal(FACILITY_TIERS.extractor[3].rawCap, 5000, 'T3 Foundry Kiln holds 5000 raw scrap');
+  assert.equal(
+    ts.rawScrapCap,
+    BASE_RAW_SCRAP_BUFFER + 2 * FACILITY_TIERS.extractor[2].rawCap,
+    'Two T2 Arc Kilns + Yard hold 5100 raw scrap'
+  );
+
+  // Near-full actively smelting hopper: must NOT drip-feed "+1 SCRAP" crumbs or round cargo back to 32.
+  ts.alloy = 0;
+  ts.alloyStorageCap = 10000;
+  ts.rawScrap = ts.rawScrapCap - 0.5;
+  ts.scrapProcessRate = 10; // Actively draining
+
+  const { salvager } = getTeamWorkers(sim, 0);
+  salvager.targetSmelterId = s1.id;
+  salvager.cargo = 32;
+  salvager.state = 'UNLOAD_SCRAP';
+  salvager.unloadTimer = salvager.unloadTime;
+  const popupsBefore = sim.popups.length;
+  sim._updateSalvager(salvager, SIM_DT);
+  assert.equal(salvager.cargo, 32, 'Waits cleanly when only sub-batch room exists while actively smelting');
+  assert.equal(sim.popups.length, popupsBefore, 'Does not spam +1 SCRAP popups while waiting for batch room');
+  assert.ok(salvager.unloadTimer >= 1.0, 'Keeps unloadTimer primed instead of resetting to 0');
+
+  // Once enough room opens for a partial batch (10 scrap), cargo strictly drops and never stalls to 0.
+  ts.rawScrap = ts.rawScrapCap - 10;
+  sim._updateSalvager(salvager, SIM_DT);
+  assert.ok(
+    salvager.cargo < 32 && salvager.cargo > 0,
+    `Partial unload strictly decrements cargo (got ${salvager.cargo})`
+  );
+  assert.ok(salvager.unloadTimer > 0, 'Partial unload keeps partial timer progress for fast follow-up');
+
+  // Once ample room opens, remaining cargo drains cleanly to 0 and salvager departs to SEEK_SCRAP.
+  ts.rawScrap = ts.rawScrapCap - 100;
+  salvager.unloadTimer = salvager.unloadTime;
+  sim._updateSalvager(salvager, SIM_DT);
+  assert.equal(salvager.cargo, 0, 'Salvager finishes unloading remaining cargo cleanly');
+  assert.equal(salvager.state, 'SEEK_SCRAP', 'Salvager departs smelter once cargo empties');
+
+  // Sibling load balancing: two salvagers near s1 spread across s1 and s2 instead of piling onto one smelter.
+  const salv2 = must(sim.spawnUnit(0, 'salvager', s1.x + 2, s1.z + 2));
+  const salv3 = must(sim.spawnUnit(0, 'salvager', s1.x + 2.5, s1.z + 2));
+  salv2.targetSmelterId = s1.id;
+  salv2.state = 'UNLOAD_SCRAP';
+  salv3.targetSmelterId = s1.id;
+  salv3.state = 'UNLOAD_SCRAP';
+  // Place s2 reasonably close to salvager so load penalty steers the 3rd salvager to s2.
+  salvager.x = (s1.x + s2.x) * 0.5;
+  salvager.z = (s1.z + s2.z) * 0.5;
+  const chosen = sim._findNearestAlloyDropoff(salvager);
+  assert.equal(chosen?.id, s2.id, 'Salvager picks less-crowded nearby smelter when siblings occupy the first');
 });
 
 // ---------------------------------------------------------------------------

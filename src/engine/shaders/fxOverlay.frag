@@ -516,41 +516,130 @@ void main() {
     col = mix(col, vec3(1.0, 0.98, 0.90), clamp(coreGlow * 1.4 + rune1 * 0.3, 0.0, 0.8));
     alpha *= shape;
   } else if (mode >= 13.5 && mode < 14.5) {
-    // Mode 14: Architectural / Industrial Corner Ticks (Scrap Fields & Tiered Yards)
+    // Mode 14: Architectural / Industrial Corner Ticks (Scrap Fields, Tiered Yards & Ironbloom Thermal Frames)
     vec2 p = vUv * 2.0 - 1.0;
     vec2 q = abs(p);
     float style = vRadarParam.x;
     float detail = vRadarParam.y;
-    float inset = style >= 0.5 ? 0.88 : 0.82;
-    float armLen = style >= 0.5 ? 0.24 : 0.26;
-    float thick = style >= 0.5 ? 0.034 : 0.040;
+    if (style >= 1.5) {
+      // Ironbloom Industrial Foundry Thermal Frames (footprint-hugging, crisp forged steel + molten ember vents)
+      float boxD = max(q.x, q.y);
+      float ang = atan(p.y, p.x) * 0.15915494 + 0.5;
+      float edgeFade = 1.0 - smoothstep(0.955, 1.0, boxD);
+      if (style < 1.85) {
+        // Blast-Stack ambient under-slab ember bleed + recessed perimeter grate ticks
+        float rimBand = exp(-abs(boxD - 0.88) * 14.0) * 0.52;
+        float seam = (1.0 - smoothstep(0.008, 0.022, abs(boxD - 0.91))) * 0.65;
+        float cornerStud = (1.0 - smoothstep(0.022, 0.052, length(q - vec2(0.91)))) * 0.85;
+        float pulse = 0.78 + 0.22 * sin(uTime * 2.6 + detail * 6.2831853);
+        float shape = clamp((rimBand + seam + cornerStud) * edgeFade * pulse, 0.0, 1.0);
+        col = mix(col, vec3(1.0, 0.86, 0.44), clamp(cornerStud * 0.65 + seam * 0.35, 0.0, 0.85));
+        alpha *= shape;
+      } else if (style >= 3.1) {
+        // Redline Overpressure outer vent wave: crisp outer corner pressure brackets + mid-edge exhaust ticks
+        float ins = 0.92;
+        float arm = 0.26;
+        float th = 0.022;
+        float bH = (1.0 - smoothstep(th - 0.008, th + 0.008, abs(q.y - ins)))
+          * smoothstep(ins - arm - 0.012, ins - arm + 0.012, q.x)
+          * (1.0 - smoothstep(ins + 0.012, ins + 0.026, q.x));
+        float bV = (1.0 - smoothstep(th - 0.008, th + 0.008, abs(q.x - ins)))
+          * smoothstep(ins - arm - 0.012, ins - arm + 0.012, q.y)
+          * (1.0 - smoothstep(ins + 0.012, ins + 0.026, q.y));
+        float chev = max(bH, bV);
+        float midTickH = (1.0 - smoothstep(0.008, 0.020, abs(q.y - ins)))
+          * (1.0 - smoothstep(0.10, 0.14, q.x)) * 0.72;
+        float midTickV = (1.0 - smoothstep(0.008, 0.020, abs(q.x - ins)))
+          * (1.0 - smoothstep(0.10, 0.14, q.y)) * 0.72;
+        float glow = exp(-abs(boxD - ins) * 26.0) * 0.22;
+        float shape = clamp((chev * 0.95 + max(midTickH, midTickV) + glow) * edgeFade, 0.0, 1.0);
+        col = mix(col, vec3(1.0, 0.90, 0.52), clamp(chev * 0.55, 0.0, 0.75));
+        alpha *= shape;
+      } else {
+        // Stoked (style ~ 2.0) or Redline Overpressure (style ~ 3.0) forged perimeter thermal rail
+        bool redline = style >= 2.5;
+        float ins = redline ? 0.91 : 0.90;
+        float frameD = abs(boxD - ins);
+        float rail = 1.0 - smoothstep(0.007, 0.019, frameD);
+        float underBleed = exp(-frameD * (redline ? 20.0 : 26.0)) * (redline ? 0.36 : 0.24);
 
-    float hSeg = (1.0 - smoothstep(thick - 0.012, thick + 0.012, abs(q.y - inset)))
-      * smoothstep(inset - armLen - 0.015, inset - armLen + 0.015, q.x)
-      * (1.0 - smoothstep(inset + thick * 0.6, inset + thick * 1.2, q.x));
-    float vSeg = (1.0 - smoothstep(thick - 0.012, thick + 0.012, abs(q.x - inset)))
-      * smoothstep(inset - armLen - 0.015, inset - armLen + 0.015, q.y)
-      * (1.0 - smoothstep(inset + thick * 0.6, inset + thick * 1.2, q.y));
-    float outerBrackets = max(hSeg, vSeg);
+        // Forged 90-degree corner clamps hugging the concrete pad corners
+        float arm = redline ? 0.25 : 0.21;
+        float cThick = redline ? 0.028 : 0.024;
+        float cH = (1.0 - smoothstep(cThick - 0.008, cThick + 0.008, abs(q.y - ins)))
+          * smoothstep(ins - arm - 0.012, ins - arm + 0.012, q.x)
+          * (1.0 - smoothstep(ins + 0.016, ins + 0.030, q.x));
+        float cV = (1.0 - smoothstep(cThick - 0.008, cThick + 0.008, abs(q.x - ins)))
+          * smoothstep(ins - arm - 0.012, ins - arm + 0.012, q.y)
+          * (1.0 - smoothstep(ins + 0.016, ins + 0.030, q.y));
+        float clamps = max(cH, cV);
+        float cornerStud = 1.0 - smoothstep(0.024, 0.052, length(q - vec2(ins)));
 
-    float innerBrackets = 0.0;
-    if (style >= 0.5 && detail >= 0.65) {
-      float ins2 = 0.74;
-      float arm2 = 0.16;
-      float h2 = (1.0 - smoothstep(0.014, 0.032, abs(q.y - ins2)))
-        * smoothstep(ins2 - arm2, ins2 - arm2 + 0.02, q.x)
-        * (1.0 - smoothstep(ins2 + 0.02, ins2 + 0.04, q.x));
-      float v2 = (1.0 - smoothstep(0.014, 0.032, abs(q.x - ins2)))
-        * smoothstep(ins2 - arm2, ins2 - arm2 + 0.02, q.y)
-        * (1.0 - smoothstep(ins2 + 0.02, ins2 + 0.04, q.y));
-      innerBrackets = max(h2, v2) * 0.72;
-    } else if (style < 0.5) {
-      float coreDot = (1.0 - smoothstep(0.05, 0.14, abs(p.x) + abs(p.y))) * 0.55;
-      innerBrackets = coreDot;
+        // Slotted industrial furnace grates along mid-edges
+        float slotMaskH = (1.0 - smoothstep(0.008, 0.022, abs(q.y - (ins - 0.045))))
+          * (1.0 - smoothstep(0.28, 0.32, q.x))
+          * smoothstep(0.32, 0.52, abs(fract(p.x * 5.0) - 0.5) * 2.0);
+        float slotMaskV = (1.0 - smoothstep(0.008, 0.022, abs(q.x - (ins - 0.045))))
+          * (1.0 - smoothstep(0.28, 0.32, q.y))
+          * smoothstep(0.32, 0.52, abs(fract(p.y * 5.0) - 0.5) * 2.0);
+        float vents = max(slotMaskH, slotMaskV) * (redline ? 0.85 : 0.62);
+
+        // Redline secondary inner thermal duct rail
+        float innerRail = 0.0;
+        if (redline) {
+          float innerD = abs(boxD - 0.825);
+          innerRail = (1.0 - smoothstep(0.006, 0.016, innerD)) * 0.68
+            + exp(-innerD * 30.0) * 0.16;
+        }
+
+        // Travelling molten thermal surge gliding around the rectangular perimeter
+        float surgePhase = (ang - fract(uTime * (redline ? 0.42 : 0.24) + detail)) * 6.2831853;
+        float surgeWave = redline
+          ? pow(max(0.0, 0.5 + 0.5 * cos(surgePhase * 2.0)), 6.0)
+          : pow(max(0.0, 0.5 + 0.5 * cos(surgePhase)), 8.0);
+        float surgeOnRail = surgeWave * (rail * 0.9 + clamps * 0.6 + exp(-frameD * 18.0) * 0.45);
+
+        float shape = clamp(
+          (rail * 0.72 + underBleed + clamps * 0.92 + cornerStud * 0.96 + vents + innerRail + surgeOnRail * 0.75) * edgeFade,
+          0.0,
+          1.0
+        );
+        vec3 hotCore = redline ? vec3(1.0, 0.96, 0.74) : vec3(1.0, 0.90, 0.52);
+        col = mix(col, hotCore, clamp(cornerStud * 0.75 + surgeOnRail * 0.85 + clamps * 0.22, 0.0, 0.92));
+        alpha *= shape;
+      }
+    } else {
+      float inset = style >= 0.5 ? 0.88 : 0.82;
+      float armLen = style >= 0.5 ? 0.24 : 0.26;
+      float thick = style >= 0.5 ? 0.034 : 0.040;
+
+      float hSeg = (1.0 - smoothstep(thick - 0.012, thick + 0.012, abs(q.y - inset)))
+        * smoothstep(inset - armLen - 0.015, inset - armLen + 0.015, q.x)
+        * (1.0 - smoothstep(inset + thick * 0.6, inset + thick * 1.2, q.x));
+      float vSeg = (1.0 - smoothstep(thick - 0.012, thick + 0.012, abs(q.x - inset)))
+        * smoothstep(inset - armLen - 0.015, inset - armLen + 0.015, q.y)
+        * (1.0 - smoothstep(inset + thick * 0.6, inset + thick * 1.2, q.y));
+      float outerBrackets = max(hSeg, vSeg);
+
+      float innerBrackets = 0.0;
+      if (style >= 0.5 && detail >= 0.65) {
+        float ins2 = 0.74;
+        float arm2 = 0.16;
+        float h2 = (1.0 - smoothstep(0.014, 0.032, abs(q.y - ins2)))
+          * smoothstep(ins2 - arm2, ins2 - arm2 + 0.02, q.x)
+          * (1.0 - smoothstep(ins2 + 0.02, ins2 + 0.04, q.x));
+        float v2 = (1.0 - smoothstep(0.014, 0.032, abs(q.x - ins2)))
+          * smoothstep(ins2 - arm2, ins2 - arm2 + 0.02, q.y)
+          * (1.0 - smoothstep(ins2 + 0.02, ins2 + 0.04, q.y));
+        innerBrackets = max(h2, v2) * 0.72;
+      } else if (style < 0.5) {
+        float coreDot = (1.0 - smoothstep(0.05, 0.14, abs(p.x) + abs(p.y))) * 0.55;
+        innerBrackets = coreDot;
+      }
+
+      float shape = clamp(outerBrackets + innerBrackets, 0.0, 1.0);
+      alpha *= shape;
     }
-
-    float shape = clamp(outerBrackets + innerBrackets, 0.0, 1.0);
-    alpha *= shape;
   } else if (mode >= 14.5 && mode < 15.5) {
     // Mode 15: LEO Starshield Phased-Array SAR Ground Swath
     vec2 p = vUv * 2.0 - 1.0;

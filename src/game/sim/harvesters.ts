@@ -164,12 +164,20 @@ function deliverWorkerRawPayload(
   const room = isVtx
     ? Math.max(0, (ts?.rawVtxCap ?? 0) - (ts?.rawVtx ?? 0))
     : Math.max(0, (ts?.rawScrapCap ?? 0) - (ts?.rawScrap ?? 0));
+  const activeProcessRate = isVtx ? (ts?.vtxProcessRate ?? 0) : (ts?.scrapProcessRate ?? 0);
   const deposit = (amt: number) =>
     isVtx
       ? sim.depositRawVtx(u.team, amt, { worldX: drop.x, worldZ: drop.z })
       : sim.depositRawScrap(u.team, amt, { worldX: drop.x, worldZ: drop.z });
+  // Avoid drip-feeding sub-batch crumbs ("+1 SCRAP") while facilities are actively draining;
+  // wait until a meaningful batch fits so workers never stall on cargo rounding or spam popups.
+  const minBatch = Math.min(rawPayload, Math.max(4, rawPayload * 0.25));
   if (room <= 0.01) {
     deposit(rawPayload);
+    u.unloadTimer = effUnloadTime;
+    return false;
+  }
+  if (room < minBatch - 1e-6 && activeProcessRate > 0.05) {
     u.unloadTimer = effUnloadTime;
     return false;
   }
@@ -190,14 +198,18 @@ function deliverWorkerRawPayload(
   }
   if (added < rawPayload - 0.5) {
     const remainRatio = clamp((rawPayload - added) / rawPayload, 0, 1);
-    u.cargo = Math.max(1, Math.round(u.cargo * remainRatio));
+    const nextCargo = Math.max(0, Math.min(u.cargo - 1, Math.floor(u.cargo * remainRatio + 1e-6)));
+    u.cargo = nextCargo;
     if (isVtx) {
-      u.cargoValue = Math.max(0, (u.cargoValue || 0) * remainRatio);
-      u.cargoViridian = Math.round((u.cargoViridian || 0) * remainRatio);
-      u.cargoVoltaic = Math.round((u.cargoVoltaic || 0) * remainRatio);
-      u.cargoStarfire = Math.round((u.cargoStarfire || 0) * remainRatio);
+      u.cargoValue = nextCargo > 0 ? Math.max(0, (u.cargoValue || 0) * remainRatio) : 0;
+      u.cargoViridian = nextCargo > 0 ? Math.floor((u.cargoViridian || 0) * remainRatio + 1e-6) : 0;
+      u.cargoVoltaic = nextCargo > 0 ? Math.floor((u.cargoVoltaic || 0) * remainRatio + 1e-6) : 0;
+      u.cargoStarfire = nextCargo > 0 ? Math.floor((u.cargoStarfire || 0) * remainRatio + 1e-6) : 0;
     }
-    u.unloadTimer = 0;
+    if (u.cargo <= 0) {
+      return true;
+    }
+    u.unloadTimer = effUnloadTime * 0.5;
     return false;
   }
   return true;
@@ -1150,17 +1162,35 @@ export const harvesterMethods = {
   },
 
   _findNearestAlloyDropoff(this: Simulation, u: SimUnitState): SimBuildingState | null {
+    // Count sibling salvagers already returning/unloading at each smelter so fleets spread across nearby smelters.
+    let claimCounts: Map<number, number> | null = null;
+    for (let i = 0; i < this.units.length; i++) {
+      const other = this.units[i];
+      if (!other || other.id === u.id || other.team !== u.team || other.hp <= 0 || !other.isSalvager) continue;
+      if (
+        other.targetSmelterId != null &&
+        (other.state === SALVAGER_STATE.RETURN_SMELTER || other.state === SALVAGER_STATE.UNLOAD_SCRAP)
+      ) {
+        if (!claimCounts) claimCounts = new Map();
+        claimCounts.set(other.targetSmelterId, (claimCounts.get(other.targetSmelterId) || 0) + 1);
+      }
+    }
+
     let bestSmelter: SimBuildingState | null = null;
-    let bestSmelterDist = Infinity;
+    let bestSmelterScore = Infinity;
     let bestYard: SimBuildingState | null = null;
     let bestYardDist = Infinity;
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
       if (!b || b.team !== u.team || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0 || b.packing) continue;
       const d = Math.hypot(b.x - u.x, b.z - u.z);
-      if (b.type === 'extractor' && d < bestSmelterDist) {
-        bestSmelterDist = d;
-        bestSmelter = b;
+      if (b.type === 'extractor') {
+        const claims = claimCounts?.get(b.id) ?? 0;
+        const score = d + claims * 6.5;
+        if (score < bestSmelterScore) {
+          bestSmelterScore = score;
+          bestSmelter = b;
+        }
       } else if (b.type === 'yard' && d < bestYardDist) {
         bestYardDist = d;
         bestYard = b;
