@@ -451,7 +451,13 @@ export function buildingEmissiveLevel(opts: {
   if (opts.buildProgress < 1.0) return 0.7 + 0.45 * Math.sin(opts.time * 7.0 + opts.index);
   if (opts.poweredOff) return 0.08;
   const base =
-    opts.type === 'obelisk' ? 1.0 + opts.charge * 1.5 : opts.type === 'yard' ? 1.0 + (opts.yardTier - 1) * 0.22 : 1.0;
+    opts.type === 'obelisk'
+      ? 1.0 + opts.charge * 1.5
+      : opts.type === 'artillery'
+        ? 1.0 + opts.charge * 0.65
+        : opts.type === 'yard'
+          ? 1.0 + (opts.yardTier - 1) * 0.22
+          : 1.0;
   return opts.lowPowerKnown ? base * brownoutEmissiveScale(opts.time, opts.index, opts.reducedMotion) : base;
 }
 

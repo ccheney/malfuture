@@ -5,12 +5,14 @@
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import {
   BUILDINGS,
+  CHITIN_ACID_SURGE_HP_MULT,
   UNITS,
   RESEARCH,
   VETERANCY,
   getDefName,
   getDefShort,
   getUnitSelfRepairDroneCount,
+  getUnitVetXpThreshold,
   isAllowedForFaction,
   resolveBuildingDef,
   resolveResearchDef,
@@ -29,6 +31,13 @@ import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 /** True for the Mobile Construction Vehicle (it deploys into a Construction Yard). */
 export function isMcvType(type: string | null | undefined): boolean {
   return type === 'mcv' || Boolean(type && UNITS[type]?.isMcv);
+}
+
+/** True when a Chitin unit receives the Acid Seep Surge +5% max HP bonus. */
+function isChitinAcidSurgeActive(sim: Simulation, factionId: string | null | undefined): boolean {
+  if (factionId !== 'chitin') return false;
+  const s = sim as Simulation & { acidSurgeActive?: boolean; disasters?: { acidSurgeActive?: boolean } | null };
+  return Boolean(s.acidSurgeActive || s.disasters?.acidSurgeActive);
 }
 
 const PRODUCTION_LANES: ReadonlyArray<readonly [string, string]> = [
@@ -454,9 +463,11 @@ export const productionMethods = {
           ? FACTION_MECHANICS_CONSTANTS.rustborn.scrapTier1HpMult
           : 1.0;
 
+    const acidSurgeHpMult = isChitinAcidSurgeActive(this, ts.faction) ? CHITIN_ACID_SURGE_HP_MULT : 1.0;
+
     const oldMax = u.maxHp || def.hp;
-    const baseFactionHp = Math.round(def.hp * faction.hpMult);
-    const baseMax = Math.round(baseFactionHp * docHpMult * armorMult * vet.hpMult * overdriveHpMult);
+    const basePreVet = Math.round(def.hp * faction.hpMult * docHpMult * armorMult * overdriveHpMult * acidSurgeHpMult);
+    const baseMax = Math.round(basePreVet * vet.hpMult);
     u._baseMaxHp = baseMax;
     const newMax = Math.round(baseMax * scrapHpMult);
     if (newMax > oldMax) {
@@ -575,12 +586,15 @@ export const productionMethods = {
   },
 
   _checkVeterancy(this: Simulation, unit: SimUnitState): void {
-    if (!unit || unit.kind !== 'unit' || unit.hp <= 0) return;
-    const kills = unit.kills || 0;
-    let targetRank = 0;
-    for (let i = VETERANCY.length - 1; i >= 0; i--) {
-      if (kills >= VETERANCY[i].kills) {
-        targetRank = VETERANCY[i].rank;
+    if (!unit || unit.kind !== 'unit' || unit.hp <= 0 || unit.isDecoy) return;
+    const fac = this.teams[unit.team]?.faction;
+    const unitBaseHp = resolveUnitDef(unit.type, fac)?.hp ?? UNITS[unit.type]?.hp ?? 300;
+    const vetXp = unit.vetXp || 0;
+    let targetRank = unit.vetRank || 0;
+    for (let i = VETERANCY.length - 1; i >= 1; i--) {
+      const threshold = getUnitVetXpThreshold(unitBaseHp, i);
+      if (threshold > 0 && vetXp >= threshold) {
+        if (VETERANCY[i].rank > targetRank) targetRank = VETERANCY[i].rank;
         break;
       }
     }
@@ -836,7 +850,8 @@ export const productionMethods = {
     const armorMult = type !== 'harvester' && type !== 'salvager' && ts?.research?.has('upg_armor_hp') ? 1.2 : 1.0;
     const overdriveHpMult =
       ts?.isWaveDirector && this.waveSurvival ? WaveSurvivalSystem.computeOverdriveStatMult(this.waveSurvival.wave) : 1;
-    const maxHp = Math.round(def.hp * faction.hpMult * docHpMult * armorMult * overdriveHpMult);
+    const acidSurgeHpMult = isChitinAcidSurgeActive(this, ts?.faction) ? CHITIN_ACID_SURGE_HP_MULT : 1.0;
+    const maxHp = Math.round(def.hp * faction.hpMult * docHpMult * armorMult * overdriveHpMult * acidSurgeHpMult);
     const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
     const radResist = faction.vitrixImmune
       ? 1.0
@@ -881,6 +896,7 @@ export const productionMethods = {
       empTimer: 0,
       kills: 0,
       vetRank: 0,
+      vetXp: 0,
       hp: maxHp,
       maxHp,
       speed: def.speed * faction.speedMult,

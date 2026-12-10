@@ -75,6 +75,7 @@ export const OLD_BUILDING_FOOTPRINTS: Record<string, [number, number]> = {
   tech: [2, 2],
   helipad: [2, 2],
   obelisk: [1, 1],
+  artillery: [2, 2],
   superweapon: [3, 3],
   geotap: [2, 2],
   sleeper: [1, 1],
@@ -989,7 +990,7 @@ function addWingGeometry(
     return;
   }
 
-  if (id === 'turret' || id === 'sam' || id === 'obelisk' || id === 'hive' || id === 'emptower') {
+  if (id === 'turret' || id === 'sam' || id === 'obelisk' || id === 'artillery' || id === 'hive' || id === 'emptower') {
     // 2x2 Armored bastion glacis curbs + corner bollards + ammo/capacitor crates
     const curbDistX = maxX - 0.14;
     const curbDistZ = maxZ - 0.14;

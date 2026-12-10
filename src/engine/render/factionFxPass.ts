@@ -679,13 +679,13 @@ function emitOverheadTacticalMarks(
       cx,
       yCursor,
       cz,
-      0.24 + 0.03 * pulse,
-      0.24 + 0.03 * pulse,
+      0.26 + 0.03 * pulse,
+      0.26 + 0.03 * pulse,
       camera,
       COL_MARK_BOUNTY,
       1.95,
-      0.88,
-      3.0,
+      0.86,
+      9.0,
       1
     );
     yCursor += 0.42;
@@ -699,11 +699,30 @@ function emitOverheadTacticalMarks(
     yCursor += 0.42;
   }
 
-  // Chitin Prey Scent — orchid hunt ring
+  // Chitin Prey Scent — ethereal swirling pheromone mist, floating spore crest & rising spectral wisps
   if (numVal(entity.preyMarkTimer, 0) > 0) {
-    const sz = 0.3 + 0.05 * pulse;
-    renderer._pushBillboardQuad(cx, yCursor, cz, sz, sz, camera, COL_MARK_PREY, 2.05, 0.9, 3.0, 1);
-    emitGroundDisc(renderer, cx, groundY + 0.11, cz, rad * (1.14 + 0.08 * pulse), COL_MARK_PREY, 1.65, 0.56, 3.0);
+    const preySeed = (cx * 0.37 + cz * 0.53) % 6.283185;
+    const mistR = rad * (1.58 + 0.14 * pulse);
+    emitGroundDisc(renderer, cx, groundY + 0.11, cz, mistR, COL_MARK_PREY, 1.55, 0.72, 36.0, 0.0, preySeed);
+
+    const crestSz = 0.4 + 0.05 * pulse;
+    const crestY = yCursor + (reducedMotion ? 0 : Math.sin(time * 3.1 + preySeed) * 0.07);
+    renderer._pushBillboardQuad(cx, crestY, cz, crestSz, crestSz, camera, COL_MARK_PREY, 1.85, 0.88, 37.0, 1);
+
+    if (!reducedMotion) {
+      for (let w = 0; w < 3; w++) {
+        const cyc = (time * 0.62 + preySeed * 0.19 + w * 0.333) % 1.0;
+        const swirlAng = preySeed + w * 2.0944 + time * 1.45 + cyc * 1.9;
+        const orbitR = rad * (0.45 + 0.42 * (1.0 - cyc * 0.55));
+        const wx = cx + Math.cos(swirlAng) * orbitR;
+        const wz = cz + Math.sin(swirlAng) * orbitR;
+        const wy = groundY + 0.25 + cyc * (topY - groundY + 0.55);
+        const fade = Math.sin(cyc * Math.PI);
+        const wSz = (0.12 + 0.09 * fade) * (w === 1 ? 0.85 : 1.0);
+        const wCol = w === 2 ? COL_CHITIN_ACID : COL_MARK_PREY;
+        renderer._pushBillboardQuad(wx, wy, wz, wSz, wSz, camera, wCol, 1.8, 0.56 * fade, 1.0, 0);
+      }
+    }
   }
 }
 
@@ -865,21 +884,21 @@ function emitBuildingMechanicsFx(
       }
     }
 
-    // 3. Chitin: pulsing orchid/acid-green mycelial aura rings around relay_pylon and sleeper
+    // 3. Chitin: ethereal swirling mycelial pheromone mist around relay_pylon and sleeper
     if (faction === 'chitin' && (bType === 'relay_pylon' || bType === 'sleeper') && isBuilt) {
-      const outerR = halfR + 0.95 + 0.18 * slowPulse;
-      const innerR = halfR + 0.48 + 0.1 * (1.0 - slowPulse);
-      emitGroundDisc(renderer, bx, groundY + 0.08, bz, outerR, COL_CHITIN_ACID, 1.15, 0.22 + 0.08 * slowPulse, 3.0);
+      const outerR = halfR + 1.25 + 0.18 * slowPulse;
       emitGroundDisc(
         renderer,
         bx,
-        groundY + 0.1,
+        groundY + 0.08,
         bz,
-        innerR,
-        COL_CHITIN_ORCHID,
+        outerR,
+        COL_CHITIN_ACID,
         1.25,
-        0.26 + 0.08 * (1.0 - slowPulse),
-        3.0
+        0.44 + 0.1 * slowPulse,
+        36.0,
+        2.0,
+        seed
       );
     }
 
@@ -1434,37 +1453,41 @@ function emitUnitMechanicsFx(
       );
     }
 
-    // 3a. Chitin: pulsing orchid/acid-green mycelial aura rings around Leviathan
+    // 3a. Chitin: ethereal swirling orchid/acid-green mycelial mist around Leviathan
     if (faction === 'chitin' && (uType === 'leviathan' || u.isLeviathan)) {
       emitGroundDisc(
         renderer,
         ux,
         groundY + 0.09,
         uz,
-        rad * (2.15 + 0.18 * pulse),
+        rad * (2.45 + 0.18 * pulse),
         COL_CHITIN_ACID,
-        1.5,
-        0.36 + 0.14 * pulse,
-        3.0
+        1.45,
+        0.54 + 0.14 * pulse,
+        36.0,
+        2.0,
+        seed
       );
       emitGroundDisc(
         renderer,
         ux,
         groundY + 0.11,
         uz,
-        rad * (1.52 + 0.1 * (1.0 - pulse)),
+        rad * (1.72 + 0.12 * (1.0 - pulse)),
         COL_CHITIN_ORCHID,
-        1.7,
-        0.44 + 0.14 * (1.0 - pulse),
-        3.0
+        1.65,
+        0.52 + 0.14 * (1.0 - pulse),
+        36.0,
+        0.0,
+        seed + 2.1
       );
     }
 
-    // 3b. Chitin: bubbling green Corrosive Bile ring under units with corrosionStacks > 0
+    // 3b. Chitin: ethereal bubbling green Corrosive Bile mist under units with corrosionStacks > 0
     const corrosionStacks = Math.floor(numVal(u.corrosionStacks, 0));
     if (corrosionStacks > 0) {
       const stacks = clamp(corrosionStacks, 1, 3);
-      const bileR = rad * (1.06 + 0.09 * stacks);
+      const bileR = rad * (1.32 + 0.12 * stacks);
       emitGroundDisc(
         renderer,
         ux,
@@ -1472,11 +1495,13 @@ function emitUnitMechanicsFx(
         uz,
         bileR,
         COL_BILE_RING,
-        1.6 + 0.18 * stacks,
-        0.48 + 0.14 * stacks,
-        3.0
+        1.55 + 0.18 * stacks,
+        0.58 + 0.12 * stacks,
+        36.0,
+        2.0,
+        seed
       );
-      emitGroundDisc(renderer, ux, groundY + 0.07, uz, bileR * 0.88, COL_BILE_POOL, 1.25, 0.22 + 0.06 * stacks, 1.0);
+      emitGroundDisc(renderer, ux, groundY + 0.07, uz, bileR * 0.84, COL_BILE_POOL, 1.25, 0.22 + 0.06 * stacks, 1.0);
       if (!reducedMotion) {
         for (let bIdx = 0; bIdx < stacks; bIdx++) {
           const cyc = (time * 1.45 + seed * 0.31 + bIdx * 0.333) % 1.0;

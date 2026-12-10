@@ -231,6 +231,7 @@ interface SavedUnitState extends SavedFactionUnitFields {
   cargoVariant?: number;
   kills?: number;
   veterancy?: number;
+  vetXp?: number;
   stance?: string;
   state?: string;
   targetScrapId?: number | null;
@@ -1055,6 +1056,7 @@ export const serializationMethods = {
         cargoVariant: u.cargoVariant || 0,
         kills: u.kills || 0,
         veterancy: u.vetRank || 0,
+        vetXp: u.vetXp || 0,
         stance: u.stance || 'aggressive',
         state: u.state,
         targetScrapId: u.targetScrapId ?? null,
@@ -1605,6 +1607,7 @@ export const serializationMethods = {
         u.turretYaw = su.turretYaw ?? u.yaw;
         u.kills = su.kills || 0;
         u.vetRank = su.veterancy || 0;
+        u.vetXp = typeof su.vetXp === 'number' && Number.isFinite(su.vetXp) ? Math.max(0, su.vetXp) : 0;
         this._recalcUnitStats(u);
         u.maxHp = su.maxHp || u.maxHp;
         u.hp = clamp(su.hp, 1, u.maxHp);

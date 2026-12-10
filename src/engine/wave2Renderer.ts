@@ -2879,9 +2879,9 @@ export class Wave2Renderer extends SubRendererBase<
         const chevY = uy + (u.flying ? 2.2 : 1.35);
         const chevCount = vet.vetRank >= 2 ? 2 : 1;
         for (let c = 0; c < chevCount; c++) {
-          const cy = chevY + c * 0.22;
-          const w = 0.22;
-          const h = 0.14;
+          const cy = chevY + c * 0.16;
+          const w = 0.16;
+          const h = 0.1;
           this._pushBeamRibbon(
             ux - w,
             cy - h * 0.5,
@@ -2889,7 +2889,7 @@ export class Wave2Renderer extends SubRendererBase<
             ux,
             cy + h * 0.5,
             uz,
-            0.045,
+            0.032,
             camera,
             chevCol,
             1.85,
@@ -2904,7 +2904,7 @@ export class Wave2Renderer extends SubRendererBase<
             ux + w,
             cy - h * 0.5,
             uz,
-            0.045,
+            0.032,
             camera,
             chevCol,
             1.85,

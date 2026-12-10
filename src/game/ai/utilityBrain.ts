@@ -27,6 +27,8 @@ import {
 
 export type AIPersonalityId = 'turtle' | 'harass' | 'boom' | 'relic_hunter' | 'siege';
 
+export type AIOpenerId = 'balanced' | 'fast_expand' | 'raider_tempo' | 'air_striker' | 'fortress' | 'tech_boom';
+
 export interface AIGoalScores {
   defendHome: number;
   expandEconomy: number;
@@ -52,6 +54,7 @@ export interface AIBrainState {
   topGoal: keyof AIGoalScores | string;
   scores: AIGoalScores;
   personality: AIPersonalityId;
+  opener?: AIOpenerId;
   shouldAttackWave: boolean;
   shouldDefend: boolean;
   shouldExpand: boolean;
@@ -254,6 +257,141 @@ export function selectPersonality(
   return siegeRole === 'attacker' ? 'siege' : siegeRole === 'defender' ? 'turtle' : PERSONALITY_KEYS[0];
 }
 
+const OPENER_KEYS: readonly AIOpenerId[] = Object.freeze([
+  'balanced',
+  'fast_expand',
+  'raider_tempo',
+  'air_striker',
+  'fortress',
+  'tech_boom',
+]);
+
+const FACTION_OPENER_WEIGHTS: Readonly<Record<string, Record<AIOpenerId, number>>> = Object.freeze({
+  ironbloom: {
+    fortress: 0.34,
+    balanced: 0.24,
+    fast_expand: 0.18,
+    tech_boom: 0.12,
+    raider_tempo: 0.06,
+    air_striker: 0.06,
+  },
+  glassbone: {
+    air_striker: 0.28,
+    tech_boom: 0.26,
+    raider_tempo: 0.2,
+    fortress: 0.12,
+    balanced: 0.08,
+    fast_expand: 0.06,
+  },
+  chitin: { fast_expand: 0.34, raider_tempo: 0.28, balanced: 0.18, air_striker: 0.08, tech_boom: 0.06, fortress: 0.06 },
+  aurelia: { air_striker: 0.32, tech_boom: 0.28, fortress: 0.18, fast_expand: 0.1, balanced: 0.08, raider_tempo: 0.04 },
+  rustborn: {
+    raider_tempo: 0.36,
+    fast_expand: 0.26,
+    balanced: 0.18,
+    air_striker: 0.08,
+    fortress: 0.06,
+    tech_boom: 0.06,
+  },
+});
+
+const OPENER_MODIFIERS: Readonly<
+  Record<
+    AIOpenerId,
+    {
+      waveDelta: number;
+      defend: number;
+      expand: number;
+      tech: number;
+      attack: number;
+      harass: number;
+      preferDefensiveDoctrine?: boolean;
+    }
+  >
+> = Object.freeze({
+  balanced: { waveDelta: 0, defend: 1.0, expand: 1.0, tech: 1.0, attack: 1.0, harass: 1.0 },
+  fast_expand: { waveDelta: 0, defend: 0.96, expand: 1.18, tech: 1.06, attack: 0.96, harass: 1.04 },
+  raider_tempo: {
+    waveDelta: -1,
+    defend: 0.92,
+    expand: 0.98,
+    tech: 0.92,
+    attack: 1.14,
+    harass: 1.24,
+    preferDefensiveDoctrine: false,
+  },
+  air_striker: {
+    waveDelta: 0,
+    defend: 0.95,
+    expand: 1.0,
+    tech: 1.12,
+    attack: 1.1,
+    harass: 1.2,
+    preferDefensiveDoctrine: false,
+  },
+  fortress: {
+    waveDelta: 1,
+    defend: 1.18,
+    expand: 1.04,
+    tech: 1.1,
+    attack: 0.92,
+    harass: 0.82,
+    preferDefensiveDoctrine: true,
+  },
+  tech_boom: {
+    waveDelta: 1,
+    defend: 1.02,
+    expand: 1.12,
+    tech: 1.22,
+    attack: 0.94,
+    harass: 0.9,
+    preferDefensiveDoctrine: true,
+  },
+});
+
+export function selectOpener(
+  teamId = 1,
+  factionId = 'ironbloom',
+  difficulty: string | AIDifficultyConfig = 'normal',
+  seed = 1337,
+  personalityId: AIPersonalityId = 'boom',
+  siegeRole: string | null = null
+): AIOpenerId {
+  const baseWeights = FACTION_OPENER_WEIGHTS[factionId] || FACTION_OPENER_WEIGHTS.ironbloom;
+  const diffId = typeof difficulty === 'string' ? difficulty : difficulty?.id || 'normal';
+  const weights: Record<string, number> = {};
+  let total = 0;
+
+  for (let i = 0; i < OPENER_KEYS.length; i++) {
+    const k = OPENER_KEYS[i];
+    if (siegeRole === 'attacker' && k === 'fortress') {
+      weights[k] = 0;
+      continue;
+    }
+    if (siegeRole === 'defender' && (k === 'raider_tempo' || k === 'fast_expand')) {
+      weights[k] = 0;
+      continue;
+    }
+    let w = baseWeights[k] ?? 0.12;
+    if (personalityId === 'turtle' && (k === 'fortress' || k === 'tech_boom')) w *= 1.35;
+    if (personalityId === 'harass' && (k === 'raider_tempo' || k === 'air_striker')) w *= 1.35;
+    if (personalityId === 'boom' && (k === 'fast_expand' || k === 'tech_boom')) w *= 1.3;
+    if (personalityId === 'siege' && (k === 'fortress' || k === 'balanced' || k === 'tech_boom')) w *= 1.2;
+    if (diffId === 'easy' && (k === 'raider_tempo' || k === 'air_striker')) w *= 0.4;
+    weights[k] = w;
+    total += w;
+  }
+
+  let roll = hashSeed(teamId + 17, `${factionId}:opener:${personalityId}`, diffId, seed ^ 0x51a7b3) * total;
+  for (let i = 0; i < OPENER_KEYS.length; i++) {
+    const k = OPENER_KEYS[i];
+    if ((weights[k] || 0) <= 0) continue;
+    roll -= weights[k];
+    if (roll <= 0) return k;
+  }
+  return siegeRole === 'defender' ? 'fortress' : 'balanced';
+}
+
 export class AIUtilityBrain {
   team: number;
   teamId: number;
@@ -263,6 +401,7 @@ export class AIUtilityBrain {
   seed: number;
   personalityId: AIPersonalityId;
   personality: AIPersonalitySpec;
+  openerId: AIOpenerId;
   evalInterval: number;
   _evalTimer: number;
   _hasEvaluated: boolean;
@@ -286,6 +425,7 @@ export class AIUtilityBrain {
 
     this.personalityId = selectPersonality(this.teamId, this.factionId, this.difficulty, seed, siegeRole);
     this.personality = AI_PERSONALITIES[this.personalityId] || AI_PERSONALITIES.boom;
+    this.openerId = selectOpener(this.teamId, this.factionId, this.difficulty, seed, this.personalityId, siegeRole);
 
     this.evalInterval = 1.5;
     this._evalTimer = this.evalInterval; // Evaluate immediately on first call
@@ -307,6 +447,7 @@ export class AIUtilityBrain {
         buildSuperweapon: 0.0,
       },
       personality: this.personalityId,
+      opener: this.openerId,
       shouldAttackWave: false,
       shouldDefend: false,
       shouldExpand: true,
@@ -411,12 +552,13 @@ export class AIUtilityBrain {
           b.isDefense ||
           b.type === 'turret' ||
           b.type === 'obelisk' ||
+          b.type === 'artillery' ||
           b.type === 'sam' ||
           b.type === 'hive' ||
           b.type === 'emptower' ||
           b.type === 'wallturret'
         ) {
-          threat += 1.6;
+          threat += b.type === 'artillery' || b.type === 'obelisk' ? 2.2 : 1.6;
         }
       }
     }
@@ -660,11 +802,19 @@ export class AIUtilityBrain {
           : 0.45;
     const captureObjectives = clamp((0.12 + objPressure) * objReadiness * w.captureObjectives, 0, 1.45);
 
+    const openerMod = OPENER_MODIFIERS[this.openerId] || OPENER_MODIFIERS.balanced;
     // 5. Launch Attack (STRICT anti-trickle: requires full wave readiness & grace elapsed, unless enemy victory countdown or Siege Clock emergency triggers allInPush)
     const baseMinWave = Math.max(6, this.diffConfig.minWaveSize ?? 8);
-    let targetWaveSize = Math.max(baseMinWave, Math.round(baseMinWave + (this.personality.waveSizeDelta || 0)));
+    // Keep early/mid probing brisk when minWaveSize is scaled up for grand late-game armies (12..22),
+    // then ramp cleanly to full grand-battle wave size once the match matures or the army swells.
+    const waveRampFrac = readyCombatCount >= baseMinWave * 1.15 ? 1.0 : time < 210 ? 0.65 : time < 360 ? 0.82 : 1.0;
+    const rampedBaseWave = baseMinWave > 10 ? Math.max(8, Math.round(baseMinWave * waveRampFrac)) : baseMinWave;
+    let targetWaveSize = Math.max(
+      6,
+      Math.round(rampedBaseWave + (this.personality.waveSizeDelta || 0) + (openerMod.waveDelta || 0))
+    );
     if (siegeRole === 'attacker' && siegeCtx && siegeCtx.clockRemainingSec <= 240) {
-      targetWaveSize = Math.max(6, baseMinWave - 2);
+      targetWaveSize = Math.max(6, Math.min(targetWaveSize, rampedBaseWave) - 2);
     }
     const baseAttackGrace =
       this.diffConfig.attackGraceSec ??
@@ -698,7 +848,7 @@ export class AIUtilityBrain {
     const launchAttack =
       siegeRole === 'defender'
         ? 0.02
-        : clamp(launchRaw * (allInPush ? Math.max(1.0, w.launchAttack) : w.launchAttack), 0, 1.5);
+        : clamp(launchRaw * (allInPush ? Math.max(1.0, w.launchAttack) : w.launchAttack * openerMod.attack), 0, 1.5);
 
     // 6. Harass Harvesters (ONLY when difficulty allows AND a scouted enemy harvester exists; disabled for Monolith Defender)
     const harvRaidChance = siegeRole === 'defender' ? 0 : (this.diffConfig.harvRaidChance ?? 0);
@@ -715,7 +865,7 @@ export class AIUtilityBrain {
     if (harvRaidChance > 0 && harvRaidTarget && readyCombatCount >= 4 && time >= Math.min(attackGraceSec, 75)) {
       harassRaw = 0.35 + harvRaidChance * 0.85 + (underAttack ? -0.25 : 0.1);
     }
-    const harassHarvesters = clamp(harassRaw * w.harassHarvesters, 0, 1.3);
+    const harassHarvesters = clamp(harassRaw * w.harassHarvesters * openerMod.harass, 0, 1.3);
 
     // 7. Late-game finishers: Advance Wonder & Build Superweapon
     let wonderRaw = 0;
@@ -726,8 +876,8 @@ export class AIUtilityBrain {
         wonderRaw = canStage ? (doomsdayActive ? 1.05 : 0.92) : doomsdayActive ? 0.52 : 0.42;
       } else if (!wonder && doomsdayActive && time >= 140 && (hasSuperweapon || (credits >= 3200 && alloy >= 1000))) {
         wonderRaw = 0.68;
-      } else if (!wonder && time >= 420 && credits >= 3800 && alloy >= 1200) {
-        wonderRaw = 0.62;
+      } else if (!wonder && time >= 380 && credits >= 3400 && alloy >= 1050) {
+        wonderRaw = 0.65;
       }
     }
     const advanceWonder = clamp(wonderRaw * w.advanceWonder, 0, 1.35);
@@ -751,9 +901,9 @@ export class AIUtilityBrain {
     const buildSuperweapon = clamp(superRaw * w.buildSuperweapon, 0, 1.25);
 
     const scores = {
-      defendHome,
-      expandEconomy,
-      techUp,
+      defendHome: clamp(defendHome * openerMod.defend, 0, 1.5),
+      expandEconomy: clamp(expandEconomy * openerMod.expand, 0, 1.45),
+      techUp: clamp(techUp * openerMod.tech, 0, 1.35),
       captureObjectives,
       launchAttack,
       harassHarvesters,
@@ -784,6 +934,7 @@ export class AIUtilityBrain {
       topGoal,
       scores,
       personality: this.personalityId,
+      opener: this.openerId,
       shouldAttackWave,
       shouldDefend,
       shouldExpand,
@@ -806,12 +957,14 @@ export class AIUtilityBrain {
   ): string {
     const pair = CANONICAL_DOCTRINES[this.factionId] || CANONICAL_DOCTRINES.ironbloom;
     const siegeRole = (snap?.siegeContext ?? getMonolithSiegeContext(sim, this.teamId))?.role ?? null;
+    const openerMod = OPENER_MODIFIERS[this.openerId] || OPENER_MODIFIERS.balanced;
     const preferDefense =
       siegeRole === 'defender'
         ? true
         : siegeRole === 'attacker'
           ? Boolean(snap?.underAttack) && (this.lastGoal?.readyCombatCount ?? 0) < 4
           : this.personality.preferDefensiveDoctrine ||
+            openerMod.preferDefensiveDoctrine === true ||
             Boolean(snap?.underAttack) ||
             this.lastGoal?.topGoal === 'defendHome' ||
             this.lastGoal?.topGoal === 'advanceWonder';
@@ -852,28 +1005,40 @@ export class AIUtilityBrain {
     if (directiveReady) {
       let chosenEdict: string | null = null;
       const obsWalls = snap?.observedThreats?.walls || 0;
+      const obsSiege = snap?.observedThreats?.siege || 0;
       const directiveMap = DIRECTIVES as Record<string, unknown>;
       const isUnlocked = (id: string): boolean => Boolean(sim.strategy?.isDirectiveUnlocked?.(this.teamId, id));
+      const rustbornOrSiegePush =
+        (this.factionId === 'rustborn' || this.personalityId === 'siege') &&
+        (goal.shouldAttackWave || (goal.readyCombatCount || 0) >= (goal.targetWaveSize || 10));
       if (
         ((siegeRole === 'attacker' &&
-          (goal.shouldAttackWave || (obsWalls >= 1 && (goal.readyCombatCount || 0) >= 6))) ||
-          (goal.shouldAttackWave && obsWalls >= 2)) &&
+          (goal.shouldAttackWave || ((obsWalls >= 1 || obsSiege >= 1) && (goal.readyCombatCount || 0) >= 6))) ||
+          (goal.shouldAttackWave && (obsWalls >= 1 || obsSiege >= 1)) ||
+          rustbornOrSiegePush) &&
         directiveMap.scorched_earth &&
         isUnlocked('scorched_earth')
       ) {
         chosenEdict = 'scorched_earth';
       } else if (
         (goal.shouldAttackWave ||
-          (goal.shouldDefend && (goal.readyCombatCount || 0) >= 5) ||
+          goal.allInPush ||
+          (goal.shouldDefend && (goal.readyCombatCount || 0) >= 4) ||
           (siegeRole === 'defender' && siegeCtx && siegeCtx.breachPhase !== 'intact')) &&
         directiveMap.martial_overdrive &&
         isUnlocked('martial_overdrive')
       ) {
         chosenEdict = 'martial_overdrive';
       } else if (
-        (goal.topGoal === 'techUp' || goal.shouldTech) &&
+        (goal.topGoal === 'techUp' ||
+          goal.shouldTech ||
+          this.openerId === 'tech_boom' ||
+          this.openerId === 'air_striker' ||
+          this.factionId === 'glassbone' ||
+          this.factionId === 'aurelia') &&
         !goal.shouldDefend &&
-        (sim.time || 0) >= 90 &&
+        !snap?.underAttack &&
+        (sim.time || 0) >= 75 &&
         directiveMap.silent_grid &&
         isUnlocked('silent_grid')
       ) {

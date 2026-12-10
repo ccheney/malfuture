@@ -911,7 +911,13 @@ export function computeBuildingPartTransform(
   if (role === 'barrel') {
     if (!part.parent) out.ry = aimYaw;
     const recoil = numVal(entity.recoil, 0);
-    out.tz = recoil ? -Math.abs(recoil) * 0.7 : 0;
+    if (bType === 'artillery') {
+      const r = Math.abs(recoil);
+      out.tz = r ? -r * 0.82 : 0;
+      out.ty = r ? -r * 0.38 : 0;
+    } else {
+      out.tz = recoil ? -Math.abs(recoil) * 0.7 : 0;
+    }
     return;
   }
   if (role === 'barrelL' || role === 'barrelR') {

@@ -160,7 +160,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       helipad: {
         name: 'Armored VTOL Deck',
         short: 'VTOL DECK',
-        desc: 'Recharging gantry pad spawning heavy twin-rotor Rivet-Hind VTOLs.',
+        desc: 'Tier-2 recharging gantry pad spawning heavy twin-rotor Rivet-Hind VTOLs.',
       },
       wall: {
         name: 'Blast Wall',
@@ -175,7 +175,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       wallturret: {
         name: 'Bastion Gun-Wall',
         short: 'GUN WALL',
-        desc: 'Wall-integrated twin heavy autocannon cupola. Links flush with Blast Walls, converts walls in-place, and scales with Wall Tier upgrades.',
+        desc: 'Long-range perimeter twin heavy autocannon cupola. Links flush with Blast Walls, converts walls in-place, and scales with Wall Tier upgrades.',
       },
       turret: {
         name: 'Twin-Flak Pillbox',
@@ -201,6 +201,11 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         name: 'Furnace Lance-Tower',
         short: 'LANCE TWR',
         desc: 'Industrial thermal focal tower firing concentrated Vitrix lances that ignite targets with sustained slag burn.',
+      },
+      artillery: {
+        name: 'Earthshaker Battery',
+        short: 'EARTHSHKR',
+        desc: 'Long-range counter-battery siege howitzer (23.5 range, 6.0 min blind spot, ground-only). Punishes unescorted siege walkers and heavy armor columns from behind your wall line.',
       },
       repairbay: {
         name: 'Union Crane-Depot',
@@ -307,7 +312,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       siege: {
         name: 'Rail-Howitzer',
         short: 'HOWITZER',
-        desc: 'Bipedal long-range foundry walker. Shells hardened lines from afar and detonates Voltaic veins.',
+        desc: 'Fragile long-range foundry siege walker with a close-range blind spot. Shells hardened fortifications from afar and detonates Voltaic veins; keep frontline escorts nearby.',
       },
       gunship: {
         name: 'Rivet-Hind VTOL',
@@ -327,7 +332,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       railgun: {
         name: 'Crucible Land-Ship',
         short: 'LAND-SHIP',
-        desc: 'Heavy rail-armored land-ship firing line-piercing hypersonic tungsten slugs that punch through columns and trigger Voltaic blasts.',
+        desc: 'Long-range anti-armor sniper land-ship firing line-piercing hypersonic tungsten slugs that shred armored columns (weak vs structures).',
       },
       towrig: {
         name: 'Union Crane-Hauler',
@@ -359,7 +364,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       catalyst_strike: {
         name: 'Orbital Slag-Hammer',
         short: 'SLAG HAMMR',
-        desc: 'Drops an orbital kinetic slag-beam (420 AoE DMG) and seeds volatile Voltaic vents on impact.',
+        desc: 'Drops an orbital kinetic slag-beam (800 AoE DMG) and seeds volatile Voltaic vents on impact.',
       },
     }),
     research: Object.freeze({
@@ -569,7 +574,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       helipad: {
         name: 'Diamond Stealth-Pad',
         short: 'STEALTH PD',
-        desc: 'Low-observable flight deck deploying supersonic Mirage Wing-VTOLs.',
+        desc: 'Tier-2 low-observable flight deck deploying supersonic Mirage Wing-VTOLs.',
       },
       wall: {
         name: 'Prism Barrier',
@@ -584,7 +589,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       wallturret: {
         name: 'Pulse Wall-Node',
         short: 'PULSE WALL',
-        desc: 'Wall-integrated twin pulse-laser pod. Links flush with Prism Barriers and scales with Barrier upgrades.',
+        desc: 'Long-range perimeter twin pulse-laser pod integrated into Prism Barriers. Links flush and scales with Barrier upgrades.',
       },
       turret: {
         name: 'Delta Rail-Sentry',
@@ -610,6 +615,11 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         name: 'Split-Prism Spire',
         short: 'PRISM SPR',
         desc: 'Focused multi-facet beam spire splitting shots onto 2 secondary targets across open sightlines.',
+      },
+      artillery: {
+        name: 'Refractor Mortar-Spire',
+        short: 'MORTAR SPR',
+        desc: 'Long-range resonant plasma-mortar spire (23.5 range, 6.0 min blind spot, ground-only). Lobs high-arc counter-battery plasma onto hostile siege and heavy armor formations.',
       },
       repairbay: {
         name: 'Magnetic Nano-Cradle',
@@ -716,7 +726,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       siege: {
         name: 'Parabola Rail-Arc',
         short: 'PARABOLA',
-        desc: 'Long-range parabolic rail-artillery shattering defenses across high ground.',
+        desc: 'Fragile long-range parabolic rail-artillery with a close-range blind spot. Shatters fortifications across high ground when screened by escorts.',
       },
       gunship: {
         name: 'Mirage Wing-VTOL',
@@ -736,7 +746,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       railgun: {
         name: 'Spectre Rail-Prong',
         short: 'SPECTRE',
-        desc: 'Twin-prong maglev destroyer firing refracting hypersonic bolts that split across 2 additional targets.',
+        desc: 'Long-range anti-armor maglev sniper firing refracting hypersonic bolts that split across armored formations (not a siege crusher).',
       },
       towrig: {
         name: 'Tractor Siphon-Rig',
@@ -768,7 +778,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       catalyst_strike: {
         name: 'Solar Refraction Beam',
         short: 'REFRACT BM',
-        desc: 'Focuses a space-mirror Vitrix beam (420 AoE DMG) leaving active Voltaic vents.',
+        desc: 'Focuses a space-mirror Vitrix beam (800 AoE DMG) leaving active Voltaic vents.',
       },
     }),
     research: Object.freeze({
@@ -978,7 +988,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       helipad: {
         name: 'Chitin Perch-Roost',
         short: 'ROOST',
-        desc: 'Ribbed nesting roost cultivating winged Venom-Wasp flyers.',
+        desc: 'Tier-2 ribbed nesting roost cultivating winged Venom-Wasp flyers.',
       },
       wall: {
         name: 'Carapace Rampart',
@@ -993,7 +1003,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       wallturret: {
         name: 'Spine Wall-Nest',
         short: 'SPINE WALL',
-        desc: 'Regenerating bio-plasma dart nest integrated directly into Carapace Ramparts.',
+        desc: 'Long-range regenerating perimeter bio-plasma dart nest integrated directly into Carapace Ramparts.',
       },
       turret: {
         name: 'Beetle Plasma-Nest',
@@ -1019,6 +1029,11 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         name: 'Four-Fang Crystal Spire',
         short: 'FANG SPIRE',
         desc: 'Resonant crystalline spire channeling corrosive Vitrix lances that strip enemy armor.',
+      },
+      artillery: {
+        name: 'Bile-Lobber Cyst',
+        short: 'BILE CYST',
+        desc: 'Long-range organic counter-battery mortar cyst (23.5 range, 6.0 min blind spot, ground-only). Arcs pressurized caustic bile onto distant siege walkers and armored pushes.',
       },
       repairbay: {
         name: 'Symbiont Mend-Cradle',
@@ -1125,7 +1140,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       siege: {
         name: 'Spore-Mortar Arachnid',
         short: 'ARACHNID',
-        desc: 'Six-legged siege beast lobbing long-range corrosive spore-mortars into enemy citadels.',
+        desc: 'Fragile long-range siege arachnid with a close-range blind spot. Lobs corrosive spore-mortars into enemy citadels from behind brood escorts.',
       },
       gunship: {
         name: 'Venom-Wasp',
@@ -1145,7 +1160,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       railgun: {
         name: 'Maw-Titan',
         short: 'MAW-TITAN',
-        desc: 'Hovering crystalline bio-destroyer projecting hypersonic Vitrix spikes through heavy armor.',
+        desc: 'Long-range anti-armor crystalline bio-sniper projecting hypersonic Vitrix spikes through heavy hulls (specialist tank hunter, not a base crusher).',
       },
       towrig: {
         name: 'Graft-Beetle',
@@ -1177,7 +1192,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       catalyst_strike: {
         name: 'Vitrix Spore-Cataclysm',
         short: 'CATACLYSM',
-        desc: 'Drops an orbital Vitrix bloom (420 AoE DMG) and seeds fresh Voltaic crystal vents.',
+        desc: 'Drops an orbital Vitrix bloom (800 AoE DMG) and seeds fresh Voltaic crystal vents.',
       },
     }),
     research: Object.freeze({
@@ -1387,7 +1402,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       helipad: {
         name: 'Stratolifter Deck',
         short: 'STRATODECK',
-        desc: 'Elevated flight deck fabricating sleek Seraph Gunships.',
+        desc: 'Tier-2 elevated flight deck fabricating sleek Seraph Gunships.',
       },
       wall: {
         name: 'Aegis Perimeter Barrier',
@@ -1402,7 +1417,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       wallturret: {
         name: 'Rail-Bastion Node',
         short: 'R-NODE',
-        desc: 'Integrated rail-repeater bastion mounted directly atop barrier segments.',
+        desc: 'Long-range perimeter rail-repeater bastion mounted directly atop Aegis barrier segments.',
       },
       turret: {
         name: 'Sentry Rail-Pod',
@@ -1428,6 +1443,11 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         name: 'Solaris Beam Tower',
         short: 'SOLARIS',
         desc: 'Precision Solaris focal tower (14.5 range) firing concentrated energy beams at encroaching armor.',
+      },
+      artillery: {
+        name: 'Mass-Driver Bastion',
+        short: 'MASS-DRVR',
+        desc: 'Long-range electromagnetic counter-battery cannon (23.5 range, 6.0 min blind spot, ground-only). Shells approaching siege walkers and heavy armor well beyond front-line walls.',
       },
       repairbay: {
         name: 'Nanite Dockyard',
@@ -1534,7 +1554,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       siege: {
         name: 'Archon Siege-Walker',
         short: 'ARCHON',
-        desc: 'Long-range Archon walker delivering high-arc bombardment.',
+        desc: 'Fragile long-range Archon artillery walker with a close-range blind spot. Delivers high-arc structural bombardment behind armored escorts.',
       },
       gunship: {
         name: 'Seraph Gunship',
@@ -1554,7 +1574,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       railgun: {
         name: 'Hyperion Mag-Rail',
         short: 'HYPERION',
-        desc: 'Water-skimming Hyperion Mag-Rail hover-tank delivering hypersonic tungsten bolts.',
+        desc: 'Long-range anti-armor hover-sniper delivering hypersonic tungsten bolts through heavy vehicles (specialized tank destroyer, not a base crusher).',
       },
       towrig: {
         name: 'Claims Recovery-Rig',
@@ -1586,7 +1606,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       catalyst_strike: {
         name: 'Orbital Lance Liquidation',
         short: 'LANCE STRK',
-        desc: 'Fires an orbital Vitrix lance strike (420 AoE DMG) and seeds volatile Voltaic vents.',
+        desc: 'Fires an orbital Vitrix lance strike (800 AoE DMG) and seeds volatile Voltaic vents.',
       },
     }),
     research: Object.freeze({
@@ -1796,7 +1816,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       helipad: {
         name: 'Rotor-Scrap Pad',
         short: 'ROTORPAD',
-        desc: 'Refueling scrap pad launching fast Junk-Wasp Gyro gunships.',
+        desc: 'Tier-2 refueling scrap pad launching fast Junk-Wasp Gyro gunships.',
       },
       wall: {
         name: 'Scrap-Plate Bulwark',
@@ -1811,7 +1831,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       wallturret: {
         name: 'Flak-Box Turret Wall',
         short: 'FLAK-WALL',
-        desc: 'Welded flak-box turret mounted atop Scrap-Plate Bulwarks.',
+        desc: 'Long-range perimeter welded flak-box turret mounted atop Scrap-Plate Bulwarks.',
       },
       turret: {
         name: 'Rotary Junk-Bunker',
@@ -1837,6 +1857,11 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         name: 'Meltdown Lance Rig',
         short: 'MELTDOWN',
         desc: 'Short-range salvaged slag-plasma rig blasting clustered armor with wide 2.6-radius thermal splash.',
+      },
+      artillery: {
+        name: 'Scrap-Howitzer Pit',
+        short: 'HOWITZR PT',
+        desc: 'Long-range salvaged diesel counter-battery pit (23.5 range, 6.0 min blind spot, ground-only). Pounds unescorted siege rigs and tank pushes from behind scrap bulwarks.',
       },
       repairbay: {
         name: 'Grease-Pit Crane Yard',
@@ -1943,7 +1968,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       siege: {
         name: 'Thunderhead Howitzer',
         short: 'THUNDERHD',
-        desc: 'Long-range mobile howitzer pounding hardened bases from afar.',
+        desc: 'Fragile long-range mobile howitzer with a close-range blind spot. Pounds hardened bases from afar when guarded by brawler escorts.',
       },
       gunship: {
         name: 'Junk-Wasp Gyro',
@@ -1963,7 +1988,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       railgun: {
         name: 'Rail-Buster Halftrack',
         short: 'RAIL-BUSTR',
-        desc: 'Jury-rigged maglev halftrack punching hypersonic bolts through heavy armor.',
+        desc: 'Long-range anti-armor maglev sniper punching hypersonic bolts through heavy war-rigs (tank hunter, not a structure breaker).',
       },
       towrig: {
         name: 'Heavy Salvage Tow-Rig',
@@ -1995,7 +2020,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       catalyst_strike: {
         name: 'Hellfire Sky-Hammer',
         short: 'SKY-HAMMER',
-        desc: 'Drops an orbital Vitrix sky-hammer (420 AoE DMG) and cracks open Voltaic vents.',
+        desc: 'Drops an orbital Vitrix sky-hammer (800 AoE DMG) and cracks open Voltaic vents.',
       },
     }),
     research: Object.freeze({

@@ -147,17 +147,24 @@ describe('Doomsday Protocol E2E, Cold-War Soak & WebMCP Readouts (#209)', () => 
 
     // 2a. Multi-dome overlap absorbs 2400 damage cleanly with 0 hull damage to yard0
     const yardHpStart = yard0.hp;
+    const totalOverlapShield = AEGIS_SHIELD_MAX_HP * 2;
     for (let hit = 0; hit < 6; hit++) {
       sim.damageBuilding(yard0, 400);
     }
     assert.equal(yard0.hp, yardHpStart, '2 overlapping Aegis Domes shield all 2400 damage');
     const combinedShieldLeft = domeAState.shieldHp + domeBState.shieldHp;
-    assert.equal(combinedShieldLeft, 400, '2800 - 2400 = 400 combined barrier HP remains across overlapping domes');
+    assert.equal(
+      combinedShieldLeft,
+      totalOverlapShield - 2400,
+      `${totalOverlapShield} - 2400 = ${totalOverlapShield - 2400} combined barrier HP remains across overlapping domes`
+    );
 
-    // Next two hits (200 + 300 = 500) drain the remaining 200 HP from each dome and penetrate 100 damage onto yard0
-    sim.damageBuilding(yard0, 200);
-    assert.equal(yard0.hp, yardHpStart, '7th hit drains first remaining dome pool with 0 hull damage');
-    sim.damageBuilding(yard0, 300);
+    // Next two hits drain the remaining combined shield pool and penetrate 100 damage onto yard0
+    const remA = domeAState.shieldHp;
+    const remB = domeBState.shieldHp;
+    sim.damageBuilding(yard0, remA);
+    assert.equal(yard0.hp, yardHpStart, 'Draining first remaining dome pool deals 0 hull damage');
+    sim.damageBuilding(yard0, remB + 100);
     assert.equal(domeAState.shieldHp, 0);
     assert.equal(domeBState.shieldHp, 0);
     assert.equal(yard0.hp, yardHpStart - 100, 'Only post-overload damage penetrates onto structure');

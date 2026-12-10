@@ -285,6 +285,87 @@ export function buildGlassboneDefenses(
     );
   })();
 
+  // 5b. artillery (2x2) — Refractor Mortar-Spire
+  // Faceted obsidian/crystal gimbal pedestal, floating resonant prism rings, elevated crystalline plasma-mortar barrel.
+  const artillery = (() => {
+    const body = new MeshBuilder();
+    const y0 = addGlassboneBase(body, 2, 2, pal);
+
+    // Faceted obsidian & ceramic gimbal pedestal with cyan condenser ring
+    body.addPrism(0, y0 + 0.42, 0, 6, 1.24, 1.62, 0.84, pal.obsidian);
+    body.addPrism(0, y0 + 0.92, 0, 6, 0.96, 1.18, 0.18, pal.chromeWhite);
+    body.addCylinder(0, y0 + 1.06, 0, 0.82, 0.9, 0.12, 10, pal.holoCyan);
+    addHoloRingAssembly(body, 1.08, 6, 0.08, 0.08, pal.opticalGold, y0 + 0.98);
+    // 4 swept stealth anchor fins anchoring the pedestal to the pad corners
+    addFacetedButtressRing(
+      body,
+      4,
+      1.36,
+      y0 + 0.08,
+      1.18,
+      0.28,
+      0.52,
+      0.34,
+      pal.stealthSlate,
+      pal.faction1,
+      pal.holoCyan
+    );
+
+    // Floating resonant holo-cyan & optical-gold prism ring hovering around the gimbal waist
+    const ring = new MeshBuilder();
+    addHoloRingAssembly(ring, 1.28, 8, 0.08, 0.1, pal.holoCyan, 0);
+    addHoloRingAssembly(ring, 1.12, 6, 0.06, 0.07, pal.opticalGold, 0.16);
+
+    // Rotating stealth F-117 faceted gimbal yoke (`turret`)
+    const yoke = new MeshBuilder();
+    yoke.addPrism(0, 0.22, 0, 6, 0.72, 0.86, 0.44, pal.obsidian);
+    // Swept angular obsidian & ceramic trunnion cheek fins
+    for (const sx of [-0.58, 0.58]) {
+      yoke.addBeveledBox(sx, 0.68, -0.06, 0.22, 0.96, 1.04, 0.04, pal.obsidian);
+      yoke.addBox(sx * 1.14, 0.68, -0.08, 0.1, 0.76, 0.72, pal.chromeWhite);
+      yoke.addBox(sx * 0.82, 0.78, 0.24, 0.08, 0.44, 0.18, pal.holoCyan);
+    }
+    // Rear photonic counterweight prism crest + optical ballistic sensor
+    yoke.addBeveledBox(0, 0.54, -0.68, 0.86, 0.52, 0.56, 0.05, pal.stealthSlate);
+    yoke.addBox(0, 0.84, -0.64, 0.52, 0.12, 0.42, pal.faction1);
+    addLevCrystal(yoke, 0, 1.22, -0.46, 0.16, 0.48, 6, pal.holoCyan, pal.holoIce);
+
+    // Elevated crystalline plasma-mortar barrel (`barrel`, parent = turret)
+    const barrelRaw = new MeshBuilder();
+    // Faceted photonic breech chamber
+    barrelRaw.addBeveledBox(0, 0.04, -0.26, 0.58, 0.54, 0.96, 0.06, pal.obsidian);
+    barrelRaw.addBox(0, 0.08, -0.76, 0.34, 0.28, 0.1, pal.holoIce);
+    // Split twin ceramic accelerator rails cradling a blazing central plasma-mortar core
+    for (const sx of [-0.22, 0.22]) {
+      barrelRaw.addBeveledBox(sx, 0.04, 1.18, 0.16, 0.28, 2.38, 0.03, pal.chromeWhite);
+      barrelRaw.addBox(sx * 1.38, 0.04, 1.08, 0.06, 0.18, 2.12, pal.obsidian);
+    }
+    barrelRaw.addCylinder(0, 0.04, 1.14, 0.14, 0.18, 2.34, 8, { ...pal.holoCyan, axis: 'z' });
+    barrelRaw.addCylinder(0, 0.04, 1.22, 0.08, 0.1, 2.48, 6, { ...pal.holoIce, axis: 'z' });
+    // 3 concentric hexagonal optical-gold resonant focusing collars along the mortar barrel
+    for (const bz of [0.58, 1.32, 2.04]) {
+      barrelRaw.addPrism(0, 0.04, bz, 6, 0.36 - bz * 0.04, 0.36 - bz * 0.04, 0.14, { ...pal.opticalGold, axis: 'z' });
+    }
+    // Flared crystalline split-prism mortar muzzle
+    barrelRaw.addBeveledBox(0, 0.26, 2.34, 0.28, 0.12, 0.42, 0.02, pal.obsidian);
+    barrelRaw.addBeveledBox(0, -0.18, 2.34, 0.28, 0.12, 0.42, 0.02, pal.obsidian);
+    barrelRaw.addCylinder(0, 0.04, 2.52, 0.15, 0.15, 0.1, 6, { ...pal.holoIce, axis: 'z' });
+
+    const barrel = new MeshBuilder();
+    barrel.merge(barrelRaw, 0, 0, 0, -0.46, 0, 0);
+
+    return makeNativeModel(
+      'artillery',
+      {
+        body: makePart(body),
+        ring: makePart(ring, [0, y0 + 1.24, 0]),
+        turret: makePart(yoke, [0, y0 + 1.06, 0]),
+        barrel: makePart(barrel, [0, 0.88, 0.12], 'turret'),
+      },
+      { w: 2, h: 2, faction: 'glassbone' }
+    );
+  })();
+
   // 6. aegis_dome (3x3) — Prism Lattice-Dome
   // Ref: docs/art-references/buildings/glassbone/08_walls_and_defenses.png (bottom row, 6th)
   const aegis_dome = (() => {
@@ -472,6 +553,7 @@ export function buildGlassboneDefenses(
     hive,
     emptower,
     obelisk,
+    artillery,
     aegis_dome,
     sleeper,
     superweapon,

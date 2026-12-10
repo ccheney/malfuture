@@ -3188,6 +3188,55 @@ export class InputController {
       }
     }
 
+    // 2a. Friendly Core Vault structure (Yard or Tech Lab) when Singularity Core carriers are selected -> Dock outside edge
+    const relicCarriers = selectedUnits.filter((u) => u.hasRelicId != null);
+    if (relicCarriers.length > 0) {
+      const friendlyVault = this._pickBuildingAtScreen(
+        sim,
+        this.pointerClientX,
+        this.pointerClientY,
+        (b) =>
+          b.team === playerTeam &&
+          (b.type === 'yard' || b.type === 'tech') &&
+          (b.buildProgress === undefined || b.buildProgress >= 1)
+      );
+      if (friendlyVault) {
+        const vx = friendlyVault.x ?? 0;
+        const vz = friendlyVault.z ?? 0;
+        const bDef = (BUILDINGS as Record<string, BuildingDef>)[friendlyVault.type];
+        const halfW = (friendlyVault.w ?? bDef?.w ?? 4) * TILE_SIZE * 0.5;
+        const halfH = (friendlyVault.h ?? bDef?.h ?? 4) * TILE_SIZE * 0.5;
+        let cx = 0;
+        let cz = 0;
+        for (const c of relicCarriers) {
+          cx += c.x ?? vx;
+          cz += c.z ?? vz + halfH + 2;
+        }
+        cx /= relicCarriers.length;
+        cz /= relicCarriers.length;
+        const dx = cx - vx;
+        const dz = cz - vz;
+        let dockX = vx;
+        let dockZ = vz + halfH + 1.8;
+        if (Math.abs(dx) / Math.max(1, halfW) > Math.abs(dz) / Math.max(1, halfH)) {
+          dockX = vx + (dx >= 0 ? halfW + 1.8 : -(halfW + 1.8));
+          dockZ = clamp(cz, vz - halfH, vz + halfH);
+        } else {
+          dockX = clamp(cx, vx - halfW, vx + halfW);
+          dockZ = vz + (dz >= 0 ? halfH + 1.8 : -(halfH + 1.8));
+        }
+        dockX = clamp(dockX, 2.0, WORLD_SIZE - 2.0);
+        dockZ = clamp(dockZ, 2.0, WORLD_SIZE - 2.0);
+        const moveIds = selectedUnits.map((u) => u.id);
+        if (!this._dispatch('move', { unitIds: moveIds, wx: dockX, wz: dockZ, attackMove: false, queue })) {
+          sim.issueMove?.(moveIds, dockX, dockZ, { attackMove: false, queue });
+        }
+        this._pushMarker(dockX, dockZ, 'rally');
+        this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
+        return;
+      }
+    }
+
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
     if (!world) return;
 
@@ -3204,7 +3253,7 @@ export class InputController {
       );
       if (groundRelic) {
         const eligibleIds = selectedUnits
-          .filter((u) => u.type !== 'harvester' && u.type !== 'mcv' && !u.flying)
+          .filter((u) => u.type !== 'harvester' && u.type !== 'mcv' && !u.flying && u.hasRelicId == null)
           .map((u) => u.id);
         if (eligibleIds.length > 0) {
           if (!this._dispatch('pickupRelic', { unitIds: eligibleIds, relicId: groundRelic.id })) {
@@ -3370,6 +3419,13 @@ export class InputController {
     }
 
     // 4. Default ground move (Shift+Right-Click queues waypoints)
+    const hasMovableUnit = selectedUnits.some(
+      (u) => !(u.anchored || (u as { anchorTarget?: boolean }).anchorTarget === true)
+    );
+    if (!hasMovableUnit) {
+      this.audio?.playClick?.();
+      return;
+    }
     const unitIds = selectedUnits.map((u) => u.id);
     const attackMove = Boolean(e.ctrlKey);
     if (!this._dispatch('move', { unitIds, wx: world.wx, wz: world.wz, attackMove, queue })) {
@@ -3939,8 +3995,10 @@ export class InputController {
 
   private _tryToggleIronbloomAnchor(sim: InputSimLike): boolean {
     const sel = this._getSelectedOwnUnitsForFaction(sim, 'ironbloom');
-    if (!sel || !sel.units.every((u) => u.type === 'siege')) return false;
-    const payload = { unitIds: sel.units.map((u) => u.id) };
+    if (!sel) return false;
+    const siegeUnits = sel.units.filter((u) => u.type === 'siege');
+    if (siegeUnits.length === 0) return false;
+    const payload = { unitIds: siegeUnits.map((u) => u.id) };
     if (!this._dispatch('toggleAnchor', payload)) {
       sim.executeNetCommand?.(sel.playerTeam, 'toggleAnchor', payload);
     }

@@ -186,7 +186,7 @@ function compactOwnBuilding(b: VisibleBuildingSummary): Record<string, unknown> 
   return out;
 }
 
-const TURRET_TYPES = new Set(['turret', 'sam', 'aa_turret', 'hive', 'emptower', 'obelisk', 'wallturret']);
+const TURRET_TYPES = new Set(['turret', 'sam', 'aa_turret', 'artillery', 'hive', 'emptower', 'obelisk', 'wallturret']);
 
 function summarizeForceComposition(
   unitList: ReadonlyArray<{ type: string }>,

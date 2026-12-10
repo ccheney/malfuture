@@ -131,8 +131,8 @@ test('core deterministic 20 Hz, finite economy, pop-cap tiers, fair AI, and exit
 
   assert.deepEqual(
     [YARD_TIERS[1].popCap, YARD_TIERS[2].popCap, YARD_TIERS[3].popCap, YARD_TIERS[4].popCap],
-    [32, 56, 84, 120],
-    'YARD_TIERS population caps must remain 32 -> 56 -> 84 -> 120'
+    [75, 130, 200, 280],
+    'YARD_TIERS population caps must remain 75 -> 130 -> 200 -> 280'
   );
 
   for (const diffId of ['easy', 'normal', 'hard', 'brutal'] as const) {

@@ -5,7 +5,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, SeededRNG, clamp, lerpAngle } from '../engine/math.js';
-import { RESEARCH, RESEARCH_ORDER, VETERANCY } from './config.js';
+import { RESEARCH, RESEARCH_ORDER, UNITS, VETERANCY, getUnitVetXpThreshold, resolveUnitDef } from './config.js';
 import { detonateCrystal } from './crystalSim.js';
 import type { CrystalSimLike } from './crystalSim.js';
 import type { SimulationLike, TeamState, UnitState } from './types.js';
@@ -147,6 +147,7 @@ export interface CacheVaultSimLike extends Omit<SimulationLike, 'map' | 'relics'
   depositCredits?: (team: number, amount: number, x?: number, z?: number) => number;
   depositAlloy?: (team: number, amount: number, opts?: Record<string, unknown>) => number;
   _recalcUnitStats?: (unit: UnitState) => void;
+  _checkVeterancy?: (unit: UnitState) => void;
   spawnUnit?: (team: number, type: string, x: number, z: number, yaw?: number) => unknown;
   createCrater?: (x: number, z: number, radius: number, depth: number) => void;
   damageUnit?: (unit: UnitState, dmg: number, source: unknown, opts?: Record<string, unknown>) => void;
@@ -755,23 +756,41 @@ export class CacheVaultSystem {
       case 'combat_chip': {
         for (let i = 0; i < units.length; i++) {
           const u = units[i];
-          if (!u || u.hp <= 0 || !sim.isAllyTeam?.(team, u.team)) continue;
+          if (!u || u.hp <= 0 || u.isDecoy || !sim.isAllyTeam?.(team, u.team)) continue;
           if (Math.hypot(u.x - cache.x, u.z - cache.z) <= 8.0 || u.id === collector.id) {
             const curRank = u.vetRank || 0;
             const nextRank = Math.min(VETERANCY.length - 1, curRank + 1);
+            const fac = sim.teams?.[u.team]?.faction;
+            const unitBaseHp = resolveUnitDef(u.type, fac)?.hp ?? UNITS[u.type]?.hp ?? 300;
+            const nextThreshold = getUnitVetXpThreshold(unitBaseHp, nextRank);
+            const xpGain = nextRank > curRank ? Math.ceil(nextThreshold * 0.5) : 0;
             u.xp = ((u.xp as number) || 0) + 100;
-            u.kills = Math.max((u.kills || 0) + 2, VETERANCY[nextRank]?.kills || 0);
-            if (nextRank > curRank) {
-              u.vetRank = nextRank;
-              if (typeof sim._recalcUnitStats === 'function') {
-                sim._recalcUnitStats(u);
+            if (xpGain > 0) {
+              u.vetXp = (u.vetXp || 0) + xpGain;
+              if (typeof sim._checkVeterancy === 'function') {
+                sim._checkVeterancy(u);
               } else {
-                const rankCfg = VETERANCY[nextRank];
-                if (rankCfg) {
-                  const ratio = u.hp / Math.max(1, u.maxHp);
-                  const baseHp = u.maxHp / (VETERANCY[curRank]?.hpMult || 1);
-                  u.maxHp = Math.round(baseHp * rankCfg.hpMult);
-                  u.hp = Math.round(u.maxHp * ratio);
+                let targetRank = curRank;
+                for (let r = VETERANCY.length - 1; r >= 1; r--) {
+                  const thresh = getUnitVetXpThreshold(unitBaseHp, r);
+                  if (thresh > 0 && (u.vetXp || 0) >= thresh) {
+                    if (VETERANCY[r].rank > targetRank) targetRank = VETERANCY[r].rank;
+                    break;
+                  }
+                }
+                if (targetRank > curRank) {
+                  u.vetRank = targetRank;
+                  if (typeof sim._recalcUnitStats === 'function') {
+                    sim._recalcUnitStats(u);
+                  } else {
+                    const rankCfg = VETERANCY[targetRank];
+                    if (rankCfg) {
+                      const ratio = u.hp / Math.max(1, u.maxHp);
+                      const baseHp = u.maxHp / (VETERANCY[curRank]?.hpMult || 1);
+                      u.maxHp = Math.round(baseHp * rankCfg.hpMult);
+                      u.hp = Math.round(u.maxHp * ratio);
+                    }
+                  }
                 }
               }
             }

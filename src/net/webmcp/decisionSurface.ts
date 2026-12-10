@@ -199,7 +199,7 @@ export function buildDecisionOptions(params: {
   const credits = Number(econ.credits ?? 0);
   const alloy = Number(econ.alloy ?? 0);
   const popUsed = Number(econ.popUsed ?? 0) + Number(econ.popQueued ?? 0);
-  const popCap = Number(econ.popCap ?? 32);
+  const popCap = Number(econ.popCap ?? YARD_TIERS[1]?.popCap ?? 75);
   const queueLengths = (econ.queueLengths || {}) as Record<string, number>;
 
   const buildingCounts = countByKey(ownBuildings, (b) => String(b.type || ''));
@@ -405,7 +405,7 @@ export function buildDecisionOptions(params: {
       economy:
         'Harvesters mine Vitrix crystals for Refineries; Yard trickles 0.5 Alloy/s; Alloy Salvage Relays grant passive Alloy/s when captured; Salvagers gather Alloy from scrap fields; Smelters convert overflow Vitrix (>=90% storage) to Alloy; Black Market trades Vitrix and Alloy.',
       powerAndPop:
-        'Power below consumption slows production and disables defenses/superweapons. Construction Yard tiers 1-4 raise population cap (32/56/84/120); losing your last Yard drops pop cap to 0 and prevents building placement. MCVs (trained at War Foundry or packed from a Yard) can drive to expansion sites and deploy into additional Construction Yards for secondary bases or rebuilding.',
+        'Power below consumption slows production and disables defenses/superweapons. Construction Yard tiers 1-4 raise population cap (75/130/200/280, plus +30 per additional Yard up to 340); losing your last Yard drops pop cap to 0 and prevents building placement. MCVs (trained at War Foundry or packed from a Yard) can drive to expansion sites and deploy into additional Construction Yards for secondary bases or rebuilding.',
       passiveAutomations:
         'Un-ordered armed droid-class UGVs inside your base auto-patrol your perimeter. Tow Rigs auto-salvage visible wrecks and guard Harvesters/Salvagers between jobs.',
       mapMechanics:

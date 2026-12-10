@@ -193,7 +193,15 @@ function serializeSectorBase(s: GauntletSectorRuntime) {
   };
 }
 
-const POWER_DEPENDENT_DEFENSE_TYPES = new Set(['obelisk', 'aegis_dome', 'emptower', 'sam', 'hive', 'radar']);
+const POWER_DEPENDENT_DEFENSE_TYPES = new Set([
+  'obelisk',
+  'aegis_dome',
+  'emptower',
+  'sam',
+  'hive',
+  'radar',
+  'artillery',
+]);
 
 function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const vx = bx - ax;

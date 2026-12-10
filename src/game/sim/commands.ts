@@ -15,6 +15,10 @@ import {
   resetUnitCombatOrders,
 } from './simHelpers.js';
 
+function isUnitAnchoredOrAnchoring(u: SimUnitState): boolean {
+  return Boolean(u.anchored || (u as { anchorTarget?: boolean }).anchorTarget === true);
+}
+
 function forEachLivingUnit(sim: Simulation, unitIds: number | number[], visitor: (u: SimUnitState) => void): void {
   const ids = Array.isArray(unitIds) ? unitIds : [unitIds];
   for (let i = 0; i < ids.length; i++) {
@@ -143,9 +147,11 @@ export const commandsMethods = {
       u.pathBlockedReason = undefined;
       return [{ x: tx, z: tz }];
     }
+    const alliance = this._getAlliance(u.team);
     const movementClass = u.movementClass || (u.maglev ? 'hover' : 'ground');
+    const moveCode = movementClass === 'hover' || u.canCrossWater ? 1 : 0;
     const path = this.pathfinder.findPathWorld(u.x, u.z, tx, tz, {
-      teamAlliance: this._getAlliance(u.team),
+      teamAlliance: alliance,
       teamId: u.team,
       movementClass,
     });
@@ -157,6 +163,24 @@ export const commandsMethods = {
     if (Math.hypot(tx - u.x, tz - u.z) > 1.5) {
       u.pathBlocked = true;
       u.pathBlockedReason = 'no_path';
+    }
+    if (!this.pathfinder.isWorldWalkableFast(tx, tz, alliance, moveCode, u.team)) {
+      const partial = this.pathfinder.findPathWorld(u.x, u.z, tx, tz, {
+        teamAlliance: alliance,
+        teamId: u.team,
+        movementClass,
+        allowPartial: true,
+      });
+      if (partial.length > 0) return partial;
+      const startTile = this.map.worldToTile(u.x, u.z);
+      const goalTile = this.map.worldToTile(tx, tz);
+      const nearest = this.pathfinder.findNearestWalkable(goalTile.tx, goalTile.tz, 14, startTile.tx, startTile.tz, {
+        teamAlliance: alliance,
+        teamId: u.team,
+        movementClass,
+      });
+      if (nearest) return [this.map.tileToWorld(nearest.tx, nearest.tz)];
+      return [];
     }
     return [{ x: tx, z: tz }];
   },
@@ -202,10 +226,9 @@ export const commandsMethods = {
     const gz = clamp(wz, 1.0, WORLD_SIZE - 1.0);
 
     const unitsToOrder: SimUnitState[] = [];
-    for (let i = 0; i < ids.length; i++) {
-      const cand = this.unitById.get(ids[i]);
-      if (cand && cand.hp > 0) unitsToOrder.push(cand);
-    }
+    forEachLivingUnit(this, ids, (u) => {
+      if (!isUnitAnchoredOrAnchoring(u)) unitsToOrder.push(u);
+    });
     if (unitsToOrder.length === 0) return;
 
     const cols = Math.ceil(Math.sqrt(unitsToOrder.length));
@@ -234,7 +257,8 @@ export const commandsMethods = {
           u.harvestAnchor = null;
         }
         u.path = this._computePathForUnit(u, tx, tz);
-        u.moveGoal = { x: tx, z: tz };
+        const lastPt = !u.flying && u.path.length > 0 ? u.path[u.path.length - 1] : null;
+        u.moveGoal = lastPt ? { x: lastPt.x, z: lastPt.z } : { x: tx, z: tz };
         u.attackMove = attackMove;
         u.attackTargetId = null;
         u._engagedTargetId = null;
@@ -260,10 +284,10 @@ export const commandsMethods = {
     this.strategy?.noteManualTowOrder?.(ids);
     const hasTwoPoints = bx !== undefined && bz !== undefined;
     const queue = Boolean(options?.queue);
-    for (let i = 0; i < ids.length; i++) {
-      const cand = this.unitById.get(ids[i]);
-      const u = cand && cand.hp > 0 ? cand : undefined;
-      if (!u || u.type === 'harvester' || u.isSalvager || u.type === 'salvager') continue;
+    forEachLivingUnit(this, ids, (u) => {
+      if (u.type === 'harvester' || u.isSalvager || u.type === 'salvager' || isUnitAnchoredOrAnchoring(u)) {
+        return;
+      }
       const p0x = clamp(hasTwoPoints ? ax : u.x, 1.5, WORLD_SIZE - 1.5);
       const p0z = clamp(hasTwoPoints ? az : u.z, 1.5, WORLD_SIZE - 1.5);
       const p1x = clamp(hasTwoPoints ? bx : ax, 1.5, WORLD_SIZE - 1.5);
@@ -271,7 +295,7 @@ export const commandsMethods = {
 
       if (queue && u.patrolPoints && u.patrolPoints.length >= 2) {
         u.patrolPoints.push({ x: p1x, z: p1z });
-        continue;
+        return;
       }
 
       const isMoving = isUnitBusyForQueue(u);
@@ -283,7 +307,7 @@ export const commandsMethods = {
           { x: p1x, z: p1z },
         ];
         u.patrolIndex = 0;
-        continue;
+        return;
       }
 
       u.waypoints = [];
@@ -301,7 +325,7 @@ export const commandsMethods = {
       u.attackMove = true;
       u.state = 'ATTACK_MOVE';
       u.stuckTimer = 0;
-    }
+    });
   },
 
   issueEngineerAction(

@@ -809,6 +809,36 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       );
     })();
 
+    // 16b. artillery (2x2) — Earthshaker Counter-Battery Howitzer
+    const artillery = (() => {
+      const body = new MeshBuilder();
+      const y0 = addIronPad(body, 2, 2);
+      body.addPrism(0, y0 + 0.36, 0, 8, 1.32, 1.56, 0.72, M.gunmetal);
+      addHazardBar(body, 0, y0 + 0.18, 1.48, 1.28, 0.16, 0.08, 6, 'x');
+      body.addCylinder(0, y0 + 0.78, 0, 0.92, 0.98, 0.16, 10, M.steel);
+
+      const t = new MeshBuilder();
+      t.addCylinder(0, 0.16, 0, 0.84, 0.92, 0.32, 10, FM.ironDark);
+      t.addBeveledBox(0, 0.62, -0.14, 1.18, 0.76, 1.12, 0.06, M.gunmetal);
+      t.addBox(0, 0.82, 0.48, 1.24, 0.64, 0.2, M.faction1);
+
+      const bRaw = new MeshBuilder();
+      bRaw.addCylinder(0, 0, 1.1, 0.2, 0.28, 2.35, 10, { ...M.steel, axis: 'z' });
+      bRaw.addCylinder(0, 0, 2.32, 0.28, 0.24, 0.32, 8, { ...M.faction2, axis: 'z' });
+      const barrel = new MeshBuilder();
+      barrel.merge(bRaw, 0, 0, 0, -0.44, 0, 0);
+
+      return makeModel(
+        'artillery',
+        {
+          body: makePart(body),
+          turret: makePart(t, [0, y0 + 0.84, 0]),
+          barrel: makePart(barrel, [0, 0.76, 0.2], 'turret'),
+        },
+        { w: 2, h: 2 }
+      );
+    })();
+
     // 17. superweapon (3x3) — Brutalist orbital-cannon silo
     const superweapon = (() => {
       const body = new MeshBuilder();
@@ -1096,6 +1126,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       emptower,
       sam,
       obelisk,
+      artillery,
       superweapon,
       wall,
       wallturret,
@@ -1611,6 +1642,34 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       );
     })();
 
+    // 16b. artillery (2x2) — Refractor Mortar-Spire
+    const artillery = (() => {
+      const body = new MeshBuilder();
+      const y0 = addStealthPad(body, 2, 2);
+      body.addPrism(0, y0 + 0.4, 0, 6, 1.18, 1.52, 0.8, FM.obsidian);
+      body.addPrism(0, y0 + 0.86, 0, 6, 0.88, 1.06, 0.16, FM.chromeWhite);
+
+      const t = new MeshBuilder();
+      t.addPrism(0, 0.24, 0, 6, 0.68, 0.82, 0.48, FM.obsidian);
+      t.addBeveledBox(0, 0.64, -0.16, 0.96, 0.64, 0.96, 0.05, FM.stealthSlate);
+
+      const bRaw = new MeshBuilder();
+      bRaw.addCylinder(0, 0, 1.15, 0.18, 0.24, 2.25, 8, { ...FM.chromeWhite, axis: 'z' });
+      bRaw.addCylinder(0, 0, 1.25, 0.1, 0.12, 2.38, 6, { ...FM.holoCyan, axis: 'z' });
+      const barrel = new MeshBuilder();
+      barrel.merge(bRaw, 0, 0, 0, -0.46, 0, 0);
+
+      return makeModel(
+        'artillery',
+        {
+          body: makePart(body),
+          turret: makePart(t, [0, y0 + 0.92, 0]),
+          barrel: makePart(barrel, [0, 0.72, 0.14], 'turret'),
+        },
+        { w: 2, h: 2 }
+      );
+    })();
+
     // 17. superweapon (3x3) — Sweeping 4-wing F-117 orbital-prism accelerator array
     const superweapon = (() => {
       const body = new MeshBuilder();
@@ -1851,6 +1910,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       emptower,
       sam,
       obelisk,
+      artillery,
       superweapon,
       wall,
       wallturret,
@@ -2452,6 +2512,34 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       );
     })();
 
+    // 16b. artillery (2x2) — Bile-Lobber Cyst
+    const artillery = (() => {
+      const body = new MeshBuilder();
+      const y0 = addChitinPad(body, 2, 2);
+      body.addPrism(0, y0 + 0.42, 0, 7, 1.18, 1.54, 0.84, FM.carapace);
+      body.addPrism(0, y0 + 0.9, 0, 7, 0.92, 1.12, 0.2, FM.chitinPlate);
+
+      const t = new MeshBuilder();
+      t.addPrism(0, 0.34, -0.06, 7, 0.78, 0.96, 0.62, FM.carapace);
+      t.addPrism(0, 0.72, -0.48, 6, 0.48, 0.56, 0.48, FM.acidGlow);
+
+      const bRaw = new MeshBuilder();
+      bRaw.addPrism(0, 0, 1.05, 7, 0.26, 0.38, 2.15, { ...FM.chitinPlate, axis: 'z' });
+      bRaw.addCylinder(0, 0, 2.16, 0.22, 0.22, 0.12, 7, { ...FM.acidGlow, axis: 'z' });
+      const barrel = new MeshBuilder();
+      barrel.merge(bRaw, 0, 0, 0, -0.48, 0, 0);
+
+      return makeModel(
+        'artillery',
+        {
+          body: makePart(body),
+          turret: makePart(t, [0, y0 + 0.96, 0]),
+          barrel: makePart(barrel, [0, 0.78, 0.16], 'turret'),
+        },
+        { w: 2, h: 2 }
+      );
+    })();
+
     // 17. superweapon (3x3) — Colossal Apex Vitrix Catalyst Hive Cathedral
     const superweapon = (() => {
       const body = new MeshBuilder();
@@ -2713,6 +2801,7 @@ export function buildFactionBuildings(helpers: FactionBuildingHelpers): Record<s
       emptower,
       sam,
       obelisk,
+      artillery,
       superweapon,
       wall,
       wallturret,

@@ -331,6 +331,93 @@ export function buildChitinDefenseBuildings(
   })();
 
   // ---------------------------------------------------------------------------
+  // 5b. artillery (2x2): Bile-Lobber Cyst
+  // Chitinous ribbed bulb mound, bio-luminescent pulsing pressure sacs, elevated
+  // organic mortar siphon turret.
+  // ---------------------------------------------------------------------------
+  const artillery = (() => {
+    const body = new MeshBuilder();
+    const y0 = addChitinPad(body, 2, 2, pal, false);
+
+    // Chitinous ribbed bulb mound anchored by 4 muscular carapace root-legs
+    body.addPrism(0, y0 + 0.42, 0, 7, 1.24, 1.62, 0.84, pal.carapace);
+    body.addPrism(0, y0 + 0.9, 0, 7, 1.02, 1.26, 0.24, pal.chitinPlate);
+    body.addPrism(0, y0 + 1.04, 0, 7, 0.92, 1.02, 0.14, pal.bioBoneDark);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+      addCarapaceButtressLeg(body, Math.cos(a) * 0.94, y0, Math.sin(a) * 0.94, a, 0.84, 0.98, 0.26, pal, pal.faction1);
+    }
+    // 4 cardinal bio-luminescent pulsing pressure sacs nestled around the ribbed bulb mound
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      addOrchidBioSac(
+        body,
+        Math.cos(a) * 1.22,
+        y0 + 0.54,
+        Math.sin(a) * 1.22,
+        0.38,
+        0.44,
+        0.38,
+        pal,
+        i % 2 === 0 ? pal.acidGlow : pal.orchidGlow,
+        pal.bioBone
+      );
+    }
+
+    // Rotating organic mortar-siphon turret carapace (`turret`)
+    const turretPart = new MeshBuilder();
+    turretPart.addPrism(0, 0.34, -0.08, 7, 0.84, 1.04, 0.64, { ...pal.carapace, aspectZ: 1.24 });
+    turretPart.addPrism(0, 0.72, -0.14, 6, 0.64, 0.84, 0.36, { ...pal.chitinPlate, aspectZ: 1.28 });
+    // Twin curved calcified bio-bone mandibles cradling the elevated mortar siphon
+    for (const sx of [-1, 1]) {
+      turretPart.addBox(sx * 0.68, 0.62, 0.12, 0.22, 0.64, 0.94, { ...pal.carapace, rot: [0, -sx * 0.16, 0] });
+      turretPart.addCone(sx * 0.64, 0.88, 0.68, 0.12, 0.56, 5, { ...pal.bioBoneLight, rot: [1.15, -sx * 0.25, 0] });
+    }
+    // Huge swollen dorsal bio-luminescent venom pressure bladder feeding the mortar
+    addOrchidBioSac(turretPart, 0, 0.92, -0.68, 0.58, 0.54, 0.62, pal, pal.acidPulse, pal.bioBoneLight);
+    turretPart.addPrism(0, 0.52, -0.96, 6, 0.32, 0.44, 0.36, pal.faction1);
+
+    // Elevated ribbed organic bile-mortar siphon (`barrel`, parent = turret)
+    const barrelRaw = new MeshBuilder();
+    // Muscular segmented siphon throat & glowing acid peristaltic channel
+    barrelRaw.addPrism(0, 0.04, -0.22, 7, 0.42, 0.48, 0.84, { ...pal.carapace, axis: 'z' });
+    barrelRaw.addPrism(0, 0.06, 0.96, 7, 0.28, 0.42, 1.96, { ...pal.chitinPlate, axis: 'z' });
+    // Segmented calcified bone rib collars along the siphon length
+    for (const bz of [0.36, 0.94, 1.52]) {
+      const r = 0.44 - bz * 0.06;
+      barrelRaw.addPrism(0, 0.06, bz, 7, r, r, 0.16, { ...pal.bioBone, axis: 'z' });
+    }
+    // Glowing acid-chartreuse peristaltic bile vein along dorsal & side ridges
+    barrelRaw.addBox(0, 0.36, 0.96, 0.18, 0.14, 1.78, pal.acidGlow);
+    for (const sx of [-1, 1]) {
+      barrelRaw.addBox(sx * 0.32, 0.08, 0.82, 0.1, 0.12, 1.48, pal.orchidGlow);
+    }
+    // Flared bone-toothed organic mortar nozzle glowing with pressurized acid core
+    barrelRaw.addPrism(0, 0.06, 2.08, 7, 0.42, 0.28, 0.34, { ...pal.carapace, axis: 'z' });
+    barrelRaw.addCylinder(0, 0.06, 2.26, 0.26, 0.26, 0.1, 7, { ...pal.acidCore, axis: 'z' });
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+      barrelRaw.addCone(Math.cos(a) * 0.34, 0.06 + Math.sin(a) * 0.34, 2.34, 0.08, 0.32, 4, {
+        ...pal.bioBoneLight,
+        axis: 'z',
+      });
+    }
+
+    const barrel = new MeshBuilder();
+    barrel.merge(barrelRaw, 0, 0, 0, -0.48, 0, 0);
+
+    return makeNativeModel(
+      'artillery',
+      {
+        body: makePart(body),
+        turret: makePart(turretPart, [0, y0 + 0.98, 0]),
+        barrel: makePart(barrel, [0, 0.88, 0.16], 'turret'),
+      },
+      { w: 2, h: 2, faction: 'chitin' }
+    );
+  })();
+
+  // ---------------------------------------------------------------------------
   // 6. aegis_dome (3x3): Spore-Canopy Membrane
   // Ref: docs/art-references/buildings/chitin/08_walls_and_defenses.png (bottom-6th)
   // ---------------------------------------------------------------------------
@@ -547,5 +634,5 @@ export function buildChitinDefenseBuildings(
     );
   })();
 
-  return { turret, sam, hive, emptower, obelisk, aegis_dome: aegisDome, sleeper, superweapon };
+  return { turret, sam, hive, emptower, obelisk, artillery, aegis_dome: aegisDome, sleeper, superweapon };
 }

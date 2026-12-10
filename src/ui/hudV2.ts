@@ -245,7 +245,7 @@ const DOCTRINE_BRANCHES: Readonly<Record<string, readonly DoctrineChoiceMeta[]>>
   ],
 });
 
-const TOWER_TYPES = new Set(['turret', 'sam', 'obelisk', 'emptower', 'superweapon', 'rogue_turret']);
+const TOWER_TYPES = new Set(['turret', 'sam', 'artillery', 'obelisk', 'emptower', 'superweapon', 'rogue_turret']);
 const POWER_NODE_TYPES = new Set(['power', 'geotap', 'relay_pylon', 'yard', 'aegis_dome']);
 const ADJ_CONSUMER_TYPES = new Set([
   'factory',
@@ -255,6 +255,7 @@ const ADJ_CONSUMER_TYPES = new Set([
   'helipad',
   'turret',
   'sam',
+  'artillery',
   'obelisk',
   'emptower',
   'superweapon',
@@ -266,6 +267,7 @@ const SABOTAGE_TARGETS = new Set(['factory', 'droidbay', 'helipad', 'tech', 'ref
 const DEFENSE_RANGES: Record<string, number> = {
   turret: 18,
   sam: 22,
+  artillery: 23.5,
   obelisk: 24,
   emptower: 20,
   superweapon: 32,

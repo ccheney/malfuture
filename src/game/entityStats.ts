@@ -7,6 +7,7 @@
 
 import {
   BUILDINGS,
+  CHITIN_ACID_SURGE_HP_MULT,
   FACILITY_TIERS,
   FACTIONS,
   RESEARCH,
@@ -192,6 +193,8 @@ export function getEntityInspectorData(
       role = `Fortification · T${wTier}`;
     } else if (buildingDef.trains) {
       role = `${tierTxt} Production`;
+    } else if (entity.type === 'artillery') {
+      role = `${tierTxt} Artillery Defense`;
     } else if (buildingDef.weapon) {
       role = `${tierTxt} Defense`;
     } else if (buildingDef.power > 0) {
@@ -212,19 +215,27 @@ export function getEntityInspectorData(
     role = `T${unitDef.tier || 1} ${moveTxt}`;
   }
 
+  const acidSurgeActive = Boolean(
+    (sim as { acidSurgeActive?: boolean }).acidSurgeActive ||
+    (sim.disasters as { acidSurgeActive?: boolean } | null | undefined)?.acidSurgeActive
+  );
+  const chitinAcidSurgeBonus = !isBuilding && factionId === 'chitin' && acidSurgeActive;
+  const chitinAcidSurgePct = Math.round((CHITIN_ACID_SURGE_HP_MULT - 1) * 100);
+
   // Max HP comparison vs base def
   const baseHp = Math.round(def.hp || entity.maxHp || 100);
   const maxHp = Math.round(entity.maxHp || baseHp);
   const hpDelta = maxHp - baseHp;
   if (hpDelta !== 0) {
     const sign = hpDelta > 0 ? '+' : '';
+    const surgeNote = chitinAcidSurgeBonus ? `, incl. Acid Surge +${chitinAcidSurgePct}% HP` : '';
     stats.push({
       id: 'maxhp',
       label: 'MAX HP',
       value: `${maxHp}`,
       delta: `${sign}${hpDelta}`,
       state: hpDelta > 0 ? 'buff' : 'debuff',
-      title: `Base ${baseHp} HP (${sign}${hpDelta} from active modifiers)`,
+      title: `Base ${baseHp} HP (${sign}${hpDelta} from active modifiers${surgeNote})`,
     });
   }
 
@@ -508,19 +519,42 @@ export function getEntityInspectorData(
     );
     const baseRange = round1(baseW.range);
     const rngDelta = effRange - baseRange;
+    const minRange = round1(
+      Number((curW as { minRange?: number }).minRange ?? (baseW as { minRange?: number }).minRange ?? 0)
+    );
     stats.push({
       id: 'range',
       label: 'RANGE',
-      value: `${effRange}u`,
+      value: minRange > 0 ? `${minRange}–${effRange}u` : `${effRange}u`,
       delta: formatSignedDelta(rngDelta, 1),
       state: rngDelta > 0.15 ? 'buff' : rngDelta < -0.15 ? 'debuff' : 'normal',
-      title: `Weapon range in world units (base ${baseRange}u)`,
+      title:
+        minRange > 0
+          ? `Weapon range ${minRange}u–${effRange}u (min blind spot ${minRange}u; base max ${baseRange}u)`
+          : `Weapon range in world units (base ${baseRange}u)`,
     });
 
     // Concise weapon trait tags
+    if (minRange > 0) {
+      buffs.push({
+        label: `Min Range ${minRange}u`,
+        kind: 'trait',
+        title: `Cannot engage targets closer than ${minRange}u`,
+      });
+    }
     if (curW.canHitAir) buffs.push({ label: 'Anti-Air', kind: 'trait', title: 'Can engage airborne Gunships' });
     if ((curW.bonusVsVehicle || 1) > 1) {
       buffs.push({ label: `+${Math.round(((curW.bonusVsVehicle ?? 1) - 1) * 100)}% vs Armor`, kind: 'trait' });
+    }
+    const bonusVsSiege = Number(
+      (curW as { bonusVsSiege?: number }).bonusVsSiege ?? (baseW as { bonusVsSiege?: number }).bonusVsSiege ?? 1
+    );
+    if (bonusVsSiege > 1) {
+      buffs.push({
+        label: `×${Number(bonusVsSiege.toFixed(2))} vs Siege`,
+        kind: 'trait',
+        title: `+${Math.round((bonusVsSiege - 1) * 100)}% vs Siege Striders, Rail-Tanks & Swarmers`,
+      });
     }
     if ((curW.bonusVsBuilding || 1) > 1) {
       buffs.push({ label: `+${Math.round(((curW.bonusVsBuilding ?? 1) - 1) * 100)}% vs Bldgs`, kind: 'trait' });
@@ -734,7 +768,7 @@ export function getEntityInspectorData(
       const tierDef = YARD_TIERS?.[yardTier] || YARD_TIERS?.[1];
       const tierTitle = getYardTierName(yardTier, factionId);
       const yardName = getDefName(BUILDINGS.yard, factionId);
-      const popCap = tierDef?.popCap ?? (yardTier >= 4 ? 120 : yardTier === 3 ? 84 : yardTier === 2 ? 56 : 32);
+      const popCap = tierDef?.popCap ?? (yardTier >= 4 ? 280 : yardTier === 3 ? 200 : yardTier === 2 ? 130 : 75);
       stats.push({
         id: 'yardtier',
         label: 'YARD TIER',
@@ -747,9 +781,9 @@ export function getEntityInspectorData(
         id: 'popcap',
         label: 'POP CAP',
         value: `+${popCap} POP`,
-        delta: '',
+        delta: '+30/Yard',
         state: yardTier > 1 ? 'buff' : 'normal',
-        title: `Population capacity provided by this ${yardName}`,
+        title: `${yardName} capacity (+30 POP / extra Yard, max 340)`,
       });
     }
 
@@ -1071,6 +1105,34 @@ export function getEntityInspectorData(
         tone: 'veterancy',
       });
     }
+    const vetRank = Math.max(0, Math.min(2, Math.round(unitEntity.vetRank || 0)));
+    const vetXp = Math.max(0, Math.round(Number((unitEntity as { vetXp?: number }).vetXp ?? 0)));
+    if (baseW || vetRank > 0 || vetXp > 0) {
+      if (vetRank >= 2) {
+        stats.push({
+          id: 'vetxp',
+          label: 'VETERANCY',
+          value: 'MAX RANK',
+          delta: '',
+          state: 'buff',
+          title: `${getVetRankName(2, factionId)} (${vetXp.toLocaleString('en-US')} DMG dealt)`,
+        });
+      } else {
+        const nextRank = vetRank + 1;
+        const nextSpec = VETERANCY[nextRank] as ({ xpMult?: number } & (typeof VETERANCY)[number]) | undefined;
+        const xpMult =
+          typeof nextSpec?.xpMult === 'number' && nextSpec.xpMult > 0 ? nextSpec.xpMult : nextRank === 1 ? 4.0 : 10.0;
+        const threshold = Math.round(Math.max(100, baseHp) * xpMult);
+        stats.push({
+          id: 'vetxp',
+          label: 'VETERANCY',
+          value: `${vetXp.toLocaleString('en-US')} / ${threshold.toLocaleString('en-US')} DMG`,
+          delta: '',
+          state: vetRank > 0 ? 'buff' : 'normal',
+          title: `Damage dealt toward ${getVetRankName(nextRank, factionId)} (${xpMult}× base HP)`,
+        });
+      }
+    }
   } else if (buildingEntity && buildingDef?.isWall) {
     const wallRegenMult = (relicBonuses?.vitrixRegenMult ?? 1.0) * (stratDoc?.regenMult ?? 1.0);
     const baseWallRegen = (factionId === 'chitin' ? 6.0 : 0) + ((buildingEntity.wallTier || 1) >= 3 ? 14.0 : 0);
@@ -1172,6 +1234,13 @@ export function getEntityInspectorData(
       buffs.push({
         label: `PACKED ${bDef ? getDefShort(bDef, factionId).toUpperCase() : unitEntity.packedBuildingType.toUpperCase()}`,
         kind: 'trait',
+      });
+    }
+    if (chitinAcidSurgeBonus) {
+      buffs.push({
+        label: `Acid Surge +${chitinAcidSurgePct}% HP`,
+        kind: 'buff',
+        title: `Immune to Acid Seep Surge; +${chitinAcidSurgePct}% max HP while surge is active`,
       });
     }
     if (unitEntity.pathBlocked) {

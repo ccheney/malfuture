@@ -523,10 +523,10 @@ test('primitives library, nativeScale preservation through Wave4 + buildCpuModel
   assert.ok(cpu.buildingsByFaction.ironbloom.yard?.parts.body.mesh.triangleCount > 0);
 });
 
-test('all 135 faction base buildings are nativeScale, within footprint bounds, and wire multi-tier & active-work parts', () => {
+test('all 140 faction base buildings are nativeScale, within footprint bounds, and wire multi-tier & active-work parts', () => {
   const cpu = buildCpuModels();
   const buildingKeys = Object.keys(BUILDINGS);
-  assert.equal(buildingKeys.length, 27);
+  assert.equal(buildingKeys.length, 28);
   assert.equal(FACTION_ORDER.length, 5);
 
   const requiredRoles: Record<string, string[]> = {
@@ -627,7 +627,7 @@ test('all 135 faction base buildings are nativeScale, within footprint bounds, a
       }
     }
   }
-  assert.equal(totalModels, 135);
+  assert.equal(totalModels, 140);
 
   // Verify collectHeroSmokeColumns respects tier gates and emits zero plumes for smokeless factions
   const countSmoke = (faction: string, buildings: RenderEntityData[]) =>

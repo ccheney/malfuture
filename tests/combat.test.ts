@@ -1,7 +1,7 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../src/engine/math.js';
-import { SIM_DT, BUILDINGS, FACTIONS } from '../src/game/config.js';
+import { SIM_DT, BUILDINGS, FACTIONS, getUnitVetXpThreshold, resolveUnitDef } from '../src/game/config.js';
 import { generateMap, BIOME } from '../src/game/mapGen.js';
 import {
   detonateCrystal,
@@ -181,22 +181,28 @@ test('Combat targeting, projectiles, Prism Obelisk beams, and victory detection'
 });
 
 // 15. Veterancy Promotion (2 kills -> Rank 1, 5 kills -> Rank 2 + 3 HP/s regen)
-test('Veterancy promotion at 2 and 5 kills, PROMOTED ★! popup, promote audioEvent, and Elite regen', () => {
+test('Veterancy promotion via damage-dealt vetXp (4x / 10x base HP), PROMOTED ★! popup, promote audioEvent, and Elite regen', () => {
   const sim = new Simulation({ mapId: 'caldera', playerFaction: 'glassbone', enableAI: false });
   const tank = must(sim.spawnUnit(0, 'tank', 20, 140));
+  const baseDefHp = resolveUnitDef('tank', 'glassbone')?.hp ?? tank.maxHp;
   const baseMaxHp = tank.maxHp;
+  const r1Xp = getUnitVetXpThreshold(baseDefHp, 1);
+  const r2Xp = getUnitVetXpThreshold(baseDefHp, 2);
 
-  for (let k = 1; k <= 5; k++) {
-    const victim = must(sim.spawnUnit(1, 'droid', 22 + k, 140));
+  // Deal real enemy unit damage up to Rank 1 (4.0x base HP)
+  while ((tank.vetXp ?? 0) < r1Xp) {
+    const victim = must(sim.spawnUnit(1, 'tank', 22, 140));
     sim.damageUnit(victim, 9999, tank);
-    if (k === 2) {
-      assert.equal(tank.vetRank, 1, 'Rank 1 at 2 kills');
-      assert.equal(tank.maxHp, Math.round(baseMaxHp * 1.15), '+15% HP at Rank 1');
-    }
   }
+  assert.equal(tank.vetRank, 1, `Rank 1 at ${r1Xp} damage vetXp`);
+  assert.equal(tank.maxHp, Math.round(baseMaxHp * 1.15), '+15% HP at Rank 1');
 
-  assert.equal(tank.kills, 5);
-  assert.equal(tank.vetRank, 2, 'Rank 2 at 5 kills');
+  // Continue dealing damage to Rank 2 (10.0x base HP)
+  while ((tank.vetXp ?? 0) < r2Xp) {
+    const victim = must(sim.spawnUnit(1, 'tank', 22, 140));
+    sim.damageUnit(victim, 9999, tank);
+  }
+  assert.equal(tank.vetRank, 2, `Rank 2 at ${r2Xp} damage vetXp`);
   assert.equal(tank.maxHp, Math.round(baseMaxHp * 1.3), '+30% HP at Rank 2');
   assert.ok(
     sim.popups.some((p) => p.text === 'PROMOTED ★!' && p.color === '#f5c438'),
@@ -1111,7 +1117,7 @@ test('3-Stage Wonder completion starts Ascendance countdown; 3P+ Diplomacy betwe
   const cBefore = sim3.teams[0].credits;
   const enemyYard = must(sim3.buildings.find((b) => b.team === 2 && b.type === 'yard'));
   const killer = must(sim3.spawnUnit(0, 'tank', enemyYard.x + 2, enemyYard.z));
-  sim3.damageBuilding(enemyYard, enemyYard.maxHp + 500, killer);
+  sim3.damageBuilding(enemyYard, enemyYard.maxHp * 3, killer);
   assert.ok(sim3.teams[0].credits > cBefore, 'Destroying bountied enemy Yard pays out Bounty');
 });
 

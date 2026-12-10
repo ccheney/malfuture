@@ -315,7 +315,7 @@ test('patrolling UGVs attack an enemy that walks into the base, stay on patrol, 
   must(entryOf(sim, sentry)).until = sim.time + 120;
   const start = pointOutside(sim, 4);
   const enemy = must(sim.spawnUnit(1, 'droid', start.x, start.z, 0));
-  enemy.hp = enemy.maxHp = 600;
+  enemy.hp = enemy.maxHp = 1400;
   sim.issueMove([enemy.id], sentry.x, sentry.z);
   const firing = new Set<string>();
   let lastHp = enemy.hp;
@@ -324,7 +324,7 @@ test('patrolling UGVs attack an enemy that walks into the base, stay on patrol, 
     sim.step(SIM_DT);
     if (enemy.hp < lastHp) {
       for (const u of pack.filter((p) => p.hp > 0)) {
-        if (Math.hypot(u.x - enemy.x, u.z - enemy.z) <= 10) firing.add(entryOf(sim, u)?.mode ?? 'none');
+        if (Math.hypot(u.x - enemy.x, u.z - enemy.z) <= 11.5) firing.add(entryOf(sim, u)?.mode ?? 'none');
       }
       if (!twin) {
         twin = makeSim();

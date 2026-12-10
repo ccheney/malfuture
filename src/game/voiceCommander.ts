@@ -81,6 +81,20 @@ const BUILDING_ALIASES: readonly AliasRow[] = [
   ['gate', 'wallgate', 'Wall Gate'],
 ];
 
+// Artillery emplacement aliases kept out of GENERIC_ALIAS_PHRASES so faction lore shorts
+// (such as Glassbone's `HOWITZER` for siege or faction artillery shorts) are never shadowed.
+const ARTILLERY_BUILDING_ALIASES: readonly AliasRow[] = [
+  ['artillery bastion', 'artillery', 'Artillery Bastion'],
+  ['counter battery', 'artillery', 'Artillery Bastion'],
+];
+
+// Single-word artillery aliases require an explicit build verb so bare/train "artillery"
+// and "howitzer" continue routing to the Siege unit & faction lore aliases.
+const BUILD_ONLY_BUILDING_ALIASES: readonly AliasRow[] = [
+  ['howitzer', 'artillery', 'Artillery Bastion'],
+  ['artillery', 'artillery', 'Artillery Bastion'],
+];
+
 const UNIT_ALIASES: readonly AliasRow[] = [
   ['salvage crawler', 'salvager', 'Salvage Crawler'],
   ['flame tank', 'flamer', 'Flame Tank'],
@@ -167,6 +181,7 @@ export const SPEECH_BIASING_PHRASES = Object.freeze([
   { phrase: 'build refinery', boost: 5.0 },
   { phrase: 'build factory', boost: 5.0 },
   { phrase: 'build turret', boost: 5.0 },
+  { phrase: 'build artillery', boost: 4.5 },
   { phrase: 'build tech', boost: 5.0 },
   { phrase: 'build radar', boost: 4.5 },
   { phrase: 'build smelter', boost: 4.5 },
@@ -602,11 +617,15 @@ export function parseVoiceCommand(transcript: string): VoiceCommandResult | null
     (trainVerb ? findLoreMatch(norm, LORE_UNIT_ALIASES, TRAIN_VERB_RE) : null) || findAliasMatch(norm, UNIT_ALIASES);
 
   if (buildVerb || !trainVerb || (sharedProdVerb && !uMatch)) {
+    const artilleryMatch = findAliasMatch(norm, ARTILLERY_BUILDING_ALIASES);
     const bMatch =
       (buildVerb || sharedProdVerb
         ? findLoreMatch(norm, LORE_BUILDING_ALIASES, /\b(build|construct|place|erect|make|deploy|queue)\b/)
-        : null) || findAliasMatch(norm, BUILDING_ALIASES);
-    if (bMatch && (buildVerb || !uMatch)) {
+        : null) ||
+      artilleryMatch ||
+      findAliasMatch(norm, BUILDING_ALIASES) ||
+      (buildVerb ? findAliasMatch(norm, BUILD_ONLY_BUILDING_ALIASES) : null);
+    if (bMatch && (buildVerb || !uMatch || Boolean(artilleryMatch))) {
       return {
         action: 'build',
         category: 'build',

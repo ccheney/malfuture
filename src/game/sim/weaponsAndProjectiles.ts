@@ -598,7 +598,7 @@ export const weaponsAndProjectilesMethods = {
       ((attacker.type === 'siege' && Boolean(attacker.anchored)) ||
         (attacker.type === 'tank' && Boolean(stratDoc?.tankSlagPools)));
 
-    this.projectiles.push({
+    const projEntry: SimProjectile & { bonusVsSiege?: number } = {
       type: effWeapon.projectile,
       projectile: effWeapon.projectile,
       attackerType: attacker.type,
@@ -628,7 +628,10 @@ export const weaponsAndProjectilesMethods = {
         (effWeapon.splash || 0) +
         anchorSplashBonus +
         (effWeapon.splash > 0 &&
-        (effWeapon.projectile === 'mortar' || effWeapon.projectile === 'shell' || attacker.type === 'siege')
+        (effWeapon.projectile === 'mortar' ||
+          effWeapon.projectile === 'artillery' ||
+          effWeapon.projectile === 'shell' ||
+          attacker.type === 'siege')
           ? (relicBonuses?.siegeSplashBonus ?? 0)
           : 0),
       empDuration: effWeapon.empDuration || 0,
@@ -637,6 +640,7 @@ export const weaponsAndProjectilesMethods = {
       bonusVsVehicle: effWeapon.bonusVsVehicle || 1.0,
       bonusVsDroid: effWeapon.bonusVsDroid || 1.0,
       bonusVsBuilding: effWeapon.bonusVsBuilding || 1.0,
+      bonusVsSiege: effWeapon.bonusVsSiege,
       bonusVsGarrison: effWeapon.bonusVsGarrison,
       empShieldMult: effWeapon.empShieldMult,
       corrosiveStacks: effWeapon.corrosiveStacks,
@@ -644,14 +648,15 @@ export const weaponsAndProjectilesMethods = {
       burnDuration: effWeapon.burnDuration,
       burnsVitrix: effWeapon.burnsVitrix,
       spawnsSlag,
-    });
+    };
+    this.projectiles.push(projEntry);
   },
 
   _updateProjectiles(this: Simulation, dt: number): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       if (!p) continue;
-      if (p.type !== 'mortar' && p.targetId) {
+      if (p.type !== 'mortar' && p.type !== 'artillery' && p.targetId) {
         const tgt = this.findEntityById(p.targetId);
         if (tgt && tgt.hp > 0) {
           p.tx = tgt.x;
@@ -677,13 +682,15 @@ export const weaponsAndProjectilesMethods = {
         p.x = p.startX + (p.tx - p.startX) * t;
         p.z = p.startZ + (p.tz - p.startZ) * t;
         const arc =
-          p.type === 'mortar'
-            ? Math.sin(t * Math.PI) * 5.5
-            : p.type === 'shell'
-              ? Math.sin(t * Math.PI) * 0.7
-              : p.type === 'missile'
-                ? Math.sin(t * Math.PI) * 0.55
-                : 0;
+          p.type === 'artillery'
+            ? Math.sin(t * Math.PI) * 7.2
+            : p.type === 'mortar'
+              ? Math.sin(t * Math.PI) * 5.5
+              : p.type === 'shell'
+                ? Math.sin(t * Math.PI) * 0.7
+                : p.type === 'missile'
+                  ? Math.sin(t * Math.PI) * 0.55
+                  : 0;
         p.y = p.startY + (p.ty - p.startY) * t + arc;
       }
 
@@ -760,8 +767,9 @@ export const weaponsAndProjectilesMethods = {
     }
 
     // Heavy direct ordnance damages nearby destructible city props & craters ground
-    if (p.type === 'mortar') {
-      this.createCrater(p.tx, p.tz, 2.6, 0.65);
+    const isHeavyArtillery = p.type === 'mortar' || p.type === 'artillery';
+    if (isHeavyArtillery) {
+      this.createCrater(p.tx, p.tz, p.type === 'artillery' ? 2.8 : 2.6, 0.65);
       this._damageNearbyProps(p.tx, p.tz, Math.max(1.8, p.splash || 3.0), p.damage * 0.55, attacker);
       this._alertCivilians(p.tx, p.tz, 18);
     } else if (p.type === 'shell') {
@@ -777,13 +785,13 @@ export const weaponsAndProjectilesMethods = {
     if (p.splash > 0) {
       this._applySplash(p.tx, p.tz, p.splash, p.damage * 0.75, attacker, target?.id, p);
 
-      // Heavy explosive shells & mortars detonate Voltaic crystals
-      if (p.type === 'shell' || p.type === 'mortar') {
-        detonateVoltaicCrystalsInSplash(this, p.tx, p.tz, p.splash, p.type === 'mortar' ? 1.25 : 1.0, attacker, true);
+      // Heavy explosive shells, mortars & artillery detonate Voltaic crystals
+      if (p.type === 'shell' || isHeavyArtillery) {
+        detonateVoltaicCrystalsInSplash(this, p.tx, p.tz, p.splash, isHeavyArtillery ? 1.25 : 1.0, attacker, true);
       }
     }
 
-    if (p.type === 'flame' || p.type === 'mortar') {
+    if (p.type === 'flame' || isHeavyArtillery) {
       this.hazards?.triggerFlashBoil?.(p.tx, p.tz, Math.max(2.0, p.splash || 2.0));
     }
 
@@ -858,10 +866,10 @@ export const weaponsAndProjectilesMethods = {
       if (changed) this.crystalSim.rebuildRenderData();
     }
 
-    const isExplosion = p.type === 'mortar' || p.type === 'shell' || p.type === 'missile' || p.type === 'swarm';
+    const isExplosion = isHeavyArtillery || p.type === 'shell' || p.type === 'missile' || p.type === 'swarm';
     const fxRadius = Math.max(0.8, p.splash || 0.8);
     const fxProfile =
-      p.type === 'mortar' || p.type === 'shell'
+      isHeavyArtillery || p.type === 'shell'
         ? 'heavy_armor'
         : p.type === 'flame'
           ? 'fuel_thermobaric'
@@ -870,7 +878,7 @@ export const weaponsAndProjectilesMethods = {
             : p.type === 'missile' || p.type === 'swarm'
               ? 'heavy_armor'
               : undefined;
-    const fxShake = p.type === 'mortar' ? 0.42 : p.type === 'shell' ? 0.16 : 0;
+    const fxShake = isHeavyArtillery ? 0.42 : p.type === 'shell' ? 0.16 : 0;
     this.pushEffect({
       type: isExplosion
         ? 'explosion'
@@ -887,7 +895,7 @@ export const weaponsAndProjectilesMethods = {
       y: p.ty ?? this.map.getHeightAtWorld(p.tx, p.tz) + 0.4,
       z: p.tz,
       radius: fxRadius,
-      big: p.type === 'mortar',
+      big: isHeavyArtillery,
       shake: fxShake,
       life: isExplosion ? 0.5 : 0.25,
       maxLife: isExplosion ? 0.5 : 0.25,
@@ -897,14 +905,14 @@ export const weaponsAndProjectilesMethods = {
         x: p.tx,
         z: p.tz,
         radius: fxRadius,
-        big: p.type === 'mortar',
+        big: isHeavyArtillery,
         team: p.team,
         victimTeam: combatCueTeam(target),
       });
       this._emitAudioEvent({
         kind: 'explosion',
         blastKind: fxProfile || 'heavy_armor',
-        size: p.type === 'mortar' ? 'large' : 'small',
+        size: isHeavyArtillery ? 'large' : 'small',
         faction: this._getTeamFactionId(p.team),
         team: p.team,
         victimTeam: combatCueTeam(target),

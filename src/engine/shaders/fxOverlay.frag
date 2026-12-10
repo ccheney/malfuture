@@ -726,6 +726,75 @@ void main() {
     float curtain = horizEnv * vertEnv * (0.28 + 0.52 * fil1 + 0.38 * fil2);
     col = mix(vColor, vec3(0.84, 0.98, 1.0), clamp(fil1 * 0.45 + (1.0 - vUv.y) * 0.35, 0.0, 1.0)) * (1.0 + emissive * 0.35);
     alpha *= curtain;
+  } else if (mode >= 35.5 && mode < 36.5) {
+    // Mode 36: Ethereal Bio-Pheromone Mist & Swirling Mycelial Tendrils (replaces flat ground rings)
+    vec2 p = vUv * 2.0 - 1.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+    float ang = atan(p.y, p.x);
+    float style = vRadarParam.x;
+    float seed = vRadarParam.y;
+    float t = uTime;
+
+    // Organic radial warp so the silhouette breathes like drifting vapor rather than a geometric circle
+    float warp = 0.085 * sin(ang * 3.0 + t * 1.15 + seed) + 0.055 * cos(ang * 5.0 - t * 1.65 + seed * 1.7);
+    float rw = r + warp;
+
+    // 3 primary spiraling ethereal tendrils + 5 counter-drifting gossamer filaments
+    float sp1 = 0.5 + 0.5 * sin(ang * 3.0 - t * 1.55 + rw * 6.8 + seed);
+    float sp2 = 0.5 + 0.5 * sin(ang * 5.0 + t * 1.05 - rw * 8.2 - seed * 1.3);
+    float sp1Sq = sp1 * sp1;
+    float tendril1 = sp1Sq * sp1Sq * sp1;
+    float sp2Sq = sp2 * sp2;
+    float tendril2 = sp2Sq * sp2Sq;
+
+    // Feathered ringless band + wispy interior mist
+    float bandEnv = smoothstep(0.18, 0.50, rw) * (1.0 - smoothstep(0.64, 0.98, rw));
+    float outerWisp = smoothstep(0.42, 0.72, rw) * (1.0 - smoothstep(0.76, 1.0, rw));
+    float vapor = exp(-rw * rw * 2.9) * (0.14 + 0.14 * sp1) * (1.0 - smoothstep(0.72, 0.98, rw));
+
+    // Drifting bioluminescent spore motes riding the spiral arms
+    float moteWave = 0.5 + 0.5 * sin(ang * 6.0 - t * 2.3 + seed * 2.1);
+    float moteBand = exp(-pow((rw - (0.58 + 0.10 * sin(t * 1.8 + ang * 2.0 + seed))) * 7.5, 2.0));
+    float motes = pow(moteWave, 10.0) * moteBand * 0.95;
+
+    float filaments = (tendril1 * 0.62 + tendril2 * 0.32) * bandEnv + tendril1 * 0.28 * outerWisp;
+    float shape = clamp(vapor + filaments + motes, 0.0, 0.96);
+
+    // Iridescent spectral tint: shifts from deep orchid/acid base toward pale opalescent violet or bio-mint
+    vec3 highlightCol = style >= 1.5 ? vec3(0.78, 1.0, 0.76) : vec3(0.95, 0.84, 1.0);
+    vec3 accentCol = style >= 1.5 ? vec3(0.86, 0.52, 1.0) : vec3(0.62, 1.0, 0.78);
+    vec3 blended = mix(vColor, accentCol, clamp(tendril2 * 0.45, 0.0, 0.55));
+    col = mix(blended, highlightCol, clamp(motes * 0.85 + tendril1 * 0.34, 0.0, 0.88))
+      * (1.0 + emissive * 0.48 + motes * 0.38);
+    alpha *= shape;
+  } else if (mode >= 36.5 && mode < 37.5) {
+    // Mode 37: Ethereal Floating Spore-Wisp Sigil (overhead bio-pheromone crest, no solid circle)
+    vec2 p = vUv * 2.0 - 1.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+    float ang = atan(p.y, p.x);
+    float t = uTime;
+
+    // 3 orbiting tapered pheromone crescents spiraling gently around a soft spectral ember
+    float rot = ang - t * 1.35 + r * 2.4;
+    float lobe = 0.5 + 0.5 * cos(rot * 3.0);
+    float lobeSharp = pow(lobe, 4.0);
+    float crescentR = 0.54 + 0.14 * sin(rot * 3.0 + 1.1);
+    float arc = exp(-pow((r - crescentR) * 8.5, 2.0)) * lobeSharp;
+
+    // Soft inner bioluminescent wisp core + delicate vertical shimmer tail
+    float core = exp(-r * r * 14.0) * (0.72 + 0.28 * sin(t * 5.0));
+    float halo = exp(-r * r * 3.8) * (0.18 + 0.16 * lobe);
+    float edgeFade = 1.0 - smoothstep(0.76, 1.0, r);
+
+    float shape = clamp((arc * 0.92 + core * 0.95 + halo) * edgeFade, 0.0, 0.98);
+    vec3 spectralPearl = vec3(0.96, 0.88, 1.0);
+    vec3 bioMint = vec3(0.66, 1.0, 0.80);
+    vec3 tint = mix(vColor, bioMint, clamp(arc * 0.32, 0.0, 0.35));
+    col = mix(tint, spectralPearl, clamp(core * 0.85 + arc * 0.35, 0.0, 0.92))
+      * (1.0 + emissive * 0.5 + core * 0.35);
+    alpha *= shape;
   } else if (mode >= 17.5) {
     // Modes 18+: per-type site marking painted on the ground (see render/siteMarkings.ts).
     // paramZ = layer * 2 + emphasis (layer 0 paint, 1 owner inlay, 2 capture bar); paramY = variant or progress.

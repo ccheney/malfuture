@@ -919,7 +919,7 @@ export const buildingsAndPowersMethods = {
   ): boolean {
     const def = POWERS.catalyst_strike;
     const radius = def?.radius ?? 7.5;
-    const baseDmg = def?.damage ?? 420;
+    const baseDmg = def?.damage ?? 800;
     const gy = this.map.getHeightAtWorld(gx, gz);
     const attacker = launcher ?? { team, kind: 'building', type: 'superweapon', kills: 0 };
 
@@ -1809,7 +1809,7 @@ export const buildingsAndPowersMethods = {
           });
           if (b.team === (this.localTeam ?? 0)) {
             const popupText = isYardUpgrade
-              ? `${getYardTierName(nextTier, bFaction).toUpperCase()} ONLINE (${yardTierDef?.popCap || 32} POP)!`
+              ? `${getYardTierName(nextTier, bFaction).toUpperCase()} ONLINE (${yardTierDef?.popCap || 75} POP)!`
               : isFacilityUpgrade && facilitySpec
                 ? `${facilitySpec.name.toUpperCase()} T${nextTier} ONLINE (${facilitySpec.processRate} ${b.type === 'refinery' ? 'VTX' : 'ALY'}/s)!`
                 : b.type === 'silo'
@@ -2176,10 +2176,16 @@ export const buildingsAndPowersMethods = {
         }
 
         if (target) {
+          const bMinRange = b.weapon.minRange ?? 0;
+          const targetDist = Math.hypot(target.x - b.x, target.z - b.z);
           const targetYaw = Math.atan2(target.x - b.x, target.z - b.z);
           b.turretYaw = lerpAngle(b.turretYaw, targetYaw, clamp(6.0 * dt, 0, 1));
           const isOmni = b.weapon.projectile === 'emp_pulse' || b.weapon.projectile === 'swarm';
-          if (b.cooldown <= 0 && (isOmni || Math.abs(angleDiff(b.turretYaw, targetYaw)) < 0.45)) {
+          if (
+            targetDist >= bMinRange &&
+            b.cooldown <= 0 &&
+            (isOmni || Math.abs(angleDiff(b.turretYaw, targetYaw)) < 0.45)
+          ) {
             this._fireWeapon(b, b.weapon, target);
           }
         } else if (incomingSwarm) {

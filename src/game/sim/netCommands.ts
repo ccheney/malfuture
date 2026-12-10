@@ -1547,6 +1547,7 @@ export const netCommandsMethods = {
       if ((u.corrosionStacks ?? 0) > 0) ufm.cs = u.corrosionStacks;
       if ((u.corrosionTimer ?? 0) > 0) ufm.ct = r1(u.corrosionTimer);
       if (u.anchored) ufm.an = 1;
+      if (u.anchorTarget) ufm.at = 1;
       if ((u.anchorProgress ?? 0) > 0) ufm.ap = r2(u.anchorProgress);
       if (u.cloaked) ufm.cl = 1;
       if (u.stealthed) ufm.sl = 1;
@@ -1572,6 +1573,7 @@ export const netCommandsMethods = {
       if (u.isBroodling) ufm.brdl = 1;
       if ((u.broodlingTimer ?? 0) > 0) ufm.brdt = r1(u.broodlingTimer);
       if (u.canCrossWater) ufm.cw = 1;
+      if ((u.vetXp ?? 0) > 0) ufm.vxp = Math.round(u.vetXp ?? 0);
       if (Object.keys(ufm).length > 0) {
         row.push(ufm);
       }

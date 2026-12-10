@@ -130,6 +130,7 @@ function scoreDoomsdayBuildingValue(b: KnownEnemyBuilding, enemyHasShieldsOrSilo
   if (b.type === 'aegis_dome') return 32;
   if (b.type === 'yard') return 30;
   if (b.type === 'factory' || b.type === 'helipad' || b.type === 'repairbay') return 26;
+  if (b.type === 'artillery') return 22;
   if (b.type === 'obelisk' || b.type === 'emptower' || b.type === 'sam' || b.type === 'hive') return 18;
   return 12;
 }
@@ -153,7 +154,7 @@ export function evaluateDoomsdayCatalystStrike(
   if (readyCannons <= 0 || knownBuildings.length === 0) return null;
 
   const strikeRadius = POWERS.catalyst_strike?.radius ?? 7.5;
-  const baseDmg = POWERS.catalyst_strike?.damage ?? 420;
+  const baseDmg = POWERS.catalyst_strike?.damage ?? 800;
   const domeRadius = AEGIS_SHIELD_RADIUS;
   const domeRadiusSq = domeRadius * domeRadius;
 
@@ -270,7 +271,12 @@ export function evaluateDoomsdayCatalystStrike(
         knownBuildings.some((b) => (b.type === 'power' || b.type === 'geotap') && enemyHasShieldsOrSilo.has(b.team));
       const kind: DoomsdayStrikePlan['kind'] = hasStrategicPowerTarget ? 'exposed_power' : 'exposed_target';
       const salvoCount =
-        kind === 'exposed_power' && readyCannons >= 2 && maxExposedPowerHp > 410 && maxExposedPowerHp <= 820 ? 2 : 1;
+        kind === 'exposed_power' &&
+        readyCannons >= 2 &&
+        maxExposedPowerHp > baseDmg * 0.95 &&
+        maxExposedPowerHp <= baseDmg * 2.15
+          ? 2
+          : 1;
       const score = unshieldedValue + (kind === 'exposed_power' ? 20 : 0) - distPenalty;
       if (!bestPlan || score > bestPlan.score) {
         bestPlan = {
@@ -353,6 +359,7 @@ const CRITICAL_LOCKDOWN_TYPES = new Set([
 const DEFENDER_BREACH_LOCKDOWN_TYPES = new Set([
   'aegis_dome',
   'obelisk',
+  'artillery',
   'emptower',
   'turret',
   'sam',
@@ -367,6 +374,7 @@ const CITADEL_CAPTURE_TARGETS = new Set([
   'tech',
   'factory',
   'obelisk',
+  'artillery',
   'aegis_dome',
   'emptower',
   'launchpad',
@@ -378,6 +386,8 @@ const CITADEL_CAPTURE_TARGETS = new Set([
 const SABOTAGE_TARGETS = new Set(['factory', 'droidbay', 'helipad', 'superweapon', 'tech', 'launchpad']);
 
 const KITER_TYPES = new Set(['railgun', 'skimmer', 'rocket', 'siege']);
+const FLANK_HUNTER_TYPES = new Set(['gunship', 'skimmer', 'scout']);
+const COUNTER_BATTERY_TARGETS = new Set(['siege', 'railgun', 'artillery']);
 const GLASSBONE_VOLLEY_TYPES = new Set(['tank', 'skimmer']);
 const AURELIA_SHIELD_HOVER_TYPES = new Set(['tank', 'skimmer', 'railgun']);
 const RUSTBORN_HARPOON_PRIORITIES: Readonly<Record<string, number>> = {
@@ -392,6 +402,7 @@ const FOCUS_PRIORITY: Record<string, number> = {
   siege: 100,
   railgun: 98,
   leviathan: 95,
+  artillery: 94,
   aegis_dome: 93,
   obelisk: 92,
   superweapon: 90,
@@ -1268,7 +1279,7 @@ export class AISquadCommander {
     if (lowPowerForSub) {
       this._handleLandmarkCapture(objectiveCtx);
     }
-    this._handleGarrisons(myUnits, perceptionSnap, influenceMap, home);
+    this._handleGarrisons(myUnits, perceptionSnap, influenceMap, home, brainState);
 
     // 10b. Salvage Relay 2-unit capture & contesting pairs
     this._handleRelayCapture(teamState, myUnits, visible.units, influenceMap, home, perceptionSnap);
@@ -1299,7 +1310,7 @@ export class AISquadCommander {
 
     // 14. Hover Skimmer & Gunship water/flank-corridor raids (+ Doomsday power-sniping & EMP dome-breaker raids)
     this._handleDoomsdayRaids(teamState, myUnits, perceptionSnap, influenceMap, home);
-    this._handleFlankingRaids(teamState, myUnits, perceptionSnap, influenceMap, home);
+    this._handleFlankingRaids(teamState, myUnits, perceptionSnap, influenceMap, home, brainState);
 
     // 15. Strict Zero-Trickle offensive attack waves
     this._handleAttackWaves(teamState, myUnits, fog, perceptionSnap, influenceMap, brainState, home);
@@ -2109,7 +2120,8 @@ export class AISquadCommander {
                   b.type === 'tech' ||
                   b.type === 'superweapon' ||
                   b.type === 'wonder' ||
-                  b.type === 'obelisk'
+                  b.type === 'obelisk' ||
+                  b.type === 'artillery'
               ),
             ]
           : visibleUnits.filter((u) => !u.isDecoy);
@@ -2184,7 +2196,7 @@ export class AISquadCommander {
               const b = knownBlds[j];
               if (dist2D(center.x, center.z, b.x, b.z) > strikeR) continue;
               clusterScore +=
-                b.type === 'aegis_dome' || b.type === 'obelisk' || b.type === 'repairbay'
+                b.type === 'aegis_dome' || b.type === 'obelisk' || b.type === 'artillery' || b.type === 'repairbay'
                   ? 28
                   : b.type === 'yard' || b.type === 'tech' || b.type === 'factory' || b.type === 'superweapon'
                     ? 30
@@ -2295,9 +2307,9 @@ export class AISquadCommander {
             if (d < nearestDist) nearestDist = d;
           }
           const isRetreating = this.retreatingUnitIds.has(u.id);
-          const inAnchorBand = nearestDist >= 20.0 && nearestDist <= 28.0;
+          const inAnchorBand = nearestDist >= 13.0 && nearestDist <= 25.5;
           const shouldAnchor = !isAnchored && !isRetreating && inAnchorBand;
-          const shouldUnanchor = isAnchored && (isRetreating || nearestDist > 28.0 || nearestDist < 10.0);
+          const shouldUnanchor = isAnchored && (isRetreating || nearestDist > 26.5 || nearestDist < 8.5);
           if (shouldAnchor || shouldUnanchor) {
             if (!this.sim.executeNetCommand?.(this.team, 'toggleAnchor', { unitIds: [u.id] })) {
               this.sim.toggleSiegeAnchor?.(this.team, [u.id]);
@@ -2324,7 +2336,7 @@ export class AISquadCommander {
       );
       if (tanks.length < 2) return;
       const vetTanks = tanks.filter((u) => (u.vetRank || 0) >= 1);
-      const candidate = vetTanks[0] || (tanks.length >= 4 ? tanks[0] : null);
+      const candidate = vetTanks[0] || (tanks.length >= 3 ? tanks[0] : null);
       if (!candidate) return;
 
       const obsWalls = perceptionSnap?.observedThreats?.walls || 0;
@@ -2363,17 +2375,7 @@ export class AISquadCommander {
         if (u.hp / Math.max(1, u.maxHp) >= 0.8) continue;
         if ((this.kitingCooldowns.get(u.id) || 0) > now) continue;
 
-        let nearestEnemy: VisibleEnemyLike | null = null;
-        let nearestEnemyDist = 18.0;
-        for (let j = 0; j < visible.units.length; j++) {
-          const e = visible.units[j];
-          if (e.isDecoy) continue;
-          const d = dist2D(u.x, u.z, e.x, e.z);
-          if (d < nearestEnemyDist) {
-            nearestEnemyDist = d;
-            nearestEnemy = e;
-          }
-        }
+        const nearestEnemy = this._findClosestVisibleUnit(u, visible.units, 18.0)?.enemy ?? null;
         if (!nearestEnemy) continue;
 
         let retreatAnchor: { x: number; z: number } = home;
@@ -2692,9 +2694,13 @@ export class AISquadCommander {
         (b) =>
           b.hp < b.maxHp * (isDefender ? 0.9 : 0.85) &&
           (b.buildProgress ?? 1.0) >= 1.0 &&
-          (CRITICAL_LOCKDOWN_TYPES.has(b.type) || (isDefender && DEFENDER_BREACH_LOCKDOWN_TYPES.has(b.type)))
+          (CRITICAL_LOCKDOWN_TYPES.has(b.type) || DEFENDER_BREACH_LOCKDOWN_TYPES.has(b.type))
       )
-      .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
+      .sort((a, b) => {
+        const coreA = CRITICAL_LOCKDOWN_TYPES.has(a.type) ? 0 : 0.2;
+        const coreB = CRITICAL_LOCKDOWN_TYPES.has(b.type) ? 0 : 0.2;
+        return a.hp / a.maxHp + coreA - (b.hp / b.maxHp + coreB);
+      });
 
     const brokenBridges: KnownBridge[] = bridgesOn
       ? (perceptionSnap?.knownBridges || []).filter((br) => br && br.state === 'destroyed')
@@ -2816,7 +2822,7 @@ export class AISquadCommander {
                 ? 36
                 : t === 'tech' || t === 'factory'
                   ? 30
-                  : t === 'aegis_dome' || t === 'obelisk'
+                  : t === 'aegis_dome' || t === 'obelisk' || t === 'artillery'
                     ? 28
                     : 16,
           16,
@@ -2876,6 +2882,36 @@ export class AISquadCommander {
             });
           } else {
             this.sim.issueMove?.([sapper.id], targetB.x, targetB.z, { attackMove: false });
+          }
+          continue;
+        }
+      }
+
+      // 8. Standard Skirmish: capture exposed or friendly-supported high-value non-sabotage enemy buildings
+      if (!isAttacker && !doomsdayActive && knownEnemyBlds.length > 0) {
+        const skirmishCaptureTargets = knownEnemyBlds.filter(
+          (b) => CITADEL_CAPTURE_TARGETS.has(b.type) && !SABOTAGE_TARGETS.has(b.type)
+        );
+        if (skirmishCaptureTargets.length > 0) {
+          const capTarget = this._pickEngineerCaptureTarget(
+            sapper,
+            skirmishCaptureTargets,
+            myUnits,
+            influenceMap,
+            (t) =>
+              t === 'yard' || t === 'wonder'
+                ? 44
+                : t === 'artillery' || t === 'obelisk' || t === 'aegis_dome'
+                  ? 34
+                  : t === 'refinery' || t === 'repairbay'
+                    ? 26
+                    : 18,
+            15,
+            3.0
+          );
+          if (capTarget) {
+            this.sim.issueEngineerAction?.([sapper.id], capTarget.id);
+            continue;
           }
         }
       }
@@ -3428,7 +3464,8 @@ export class AISquadCommander {
     myUnits: AIUnitState[],
     perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
     influenceMap: AIInfluenceMap | null | undefined,
-    home: { x: number; z: number }
+    home: { x: number; z: number },
+    brainState?: AIBrainState | null
   ): void {
     const knownGarrisons = perceptionSnap?.knownGarrisons || [];
     if (knownGarrisons.length === 0) return;
@@ -3441,7 +3478,40 @@ export class AISquadCommander {
       (sum, g) => sum + (g && !g.destroyed && g.owner === this.team ? g.occupantCount : 0),
       0
     );
-    const maxTotalGarrisoned = isDefender ? 12 : totalCombat >= 10 ? 5 : 3;
+    const openerBonus = brainState?.opener === 'fortress' ? 2 : 0;
+    const maxTotalGarrisoned = isDefender ? 12 : (totalCombat >= 24 ? 7 : totalCombat >= 10 ? 5 : 3) + openerBonus;
+
+    // Flush nearby enemy-occupied garrisons with Purge Troopers / Flamers (bonusVsGarrison specialists)
+    if (!isDefender) {
+      const enemyGarrisons = knownGarrisons.filter(
+        (g) => g && !g.destroyed && g.owner >= 0 && this._isEnemy(g.owner) && g.occupantCount > 0
+      );
+      if (enemyGarrisons.length > 0) {
+        const breachers = myUnits.filter(
+          (u) =>
+            (u.type === 'purge' || u.type === 'flamer') &&
+            (u.state === 'IDLE' || u.state === 'ATTACK_MOVE') &&
+            u.hasRelicId == null &&
+            !this.retreatingUnitIds.has(u.id) &&
+            !this._isUnitReserved(u.id)
+        );
+        for (let bi = 0; bi < breachers.length; bi++) {
+          const u = breachers[bi];
+          let nearestG = enemyGarrisons[0];
+          let bestD = Infinity;
+          for (let gi = 0; gi < enemyGarrisons.length; gi++) {
+            const d = dist2D(u.x, u.z, enemyGarrisons[gi].x, enemyGarrisons[gi].z);
+            if (d < bestD) {
+              bestD = d;
+              nearestG = enemyGarrisons[gi];
+            }
+          }
+          if (bestD <= 24.0 && u.attackTargetId !== `garrison:${nearestG.id}`) {
+            this.sim.issueAttack?.([u.id], `garrison:${nearestG.id}`);
+          }
+        }
+      }
+    }
 
     const openGarrisons = knownGarrisons.filter((g) => {
       if (!g || g.destroyed) return false;
@@ -3460,7 +3530,7 @@ export class AISquadCommander {
 
     const idleInfantry = myUnits.filter(
       (u) =>
-        (u.type === 'droid' || u.type === 'rocket') &&
+        (u.type === 'droid' || u.type === 'rocket' || u.type === 'purge') &&
         u.state === 'IDLE' &&
         u.hasRelicId == null &&
         !u.garrisonedIn &&
@@ -4160,31 +4230,75 @@ export class AISquadCommander {
     myUnits: AIUnitState[],
     perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
     influenceMap: AIInfluenceMap | null | undefined,
-    home: { x: number; z: number }
+    home: { x: number; z: number },
+    brainState?: AIBrainState | null
   ): void {
     const siegeRole = (perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team))?.role ?? null;
     if (siegeRole === 'defender') return;
-    if (
-      this.flankCooldown > 0 ||
-      (this.harvRaidChance <= 0 && siegeRole !== 'attacker') ||
-      perceptionSnap?.underAttack
-    ) {
+    if (this.flankCooldown > 0 || perceptionSnap?.underAttack) {
       return;
     }
     if ((this.sim.time || 0) < this._getAttackGraceSec(teamState)) return;
 
+    const factionId = teamState?.faction || teamState?.factionId || 'ironbloom';
+    const opener = brainState?.opener || 'balanced';
+    const highRaidTempo =
+      opener === 'raider_tempo' || opener === 'air_striker' || factionId === 'rustborn' || factionId === 'glassbone';
+
+    const knownUnits = toArray(perceptionSnap?.knownEnemyUnits);
+    const knownBlds = toArray(perceptionSnap?.knownEnemyBuildings);
+    const knownCounterBattery: Array<{ id?: number; x: number; z: number; prio: number }> = [];
+    for (let i = 0; i < knownBlds.length; i++) {
+      const b = knownBlds[i];
+      if (b && b.type === 'artillery') knownCounterBattery.push({ id: b.id, x: b.x, z: b.z, prio: 3 });
+    }
+    for (let i = 0; i < knownUnits.length; i++) {
+      const u = knownUnits[i];
+      if (u && (u.type === 'siege' || u.type === 'railgun')) {
+        knownCounterBattery.push({ id: u.id, x: u.x, z: u.z, prio: u.type === 'siege' ? 2 : 1 });
+      }
+    }
+    knownCounterBattery.sort(
+      (a, b) =>
+        b.prio * 18 - dist2D(home.x, home.z, b.x, b.z) * 0.25 - (a.prio * 18 - dist2D(home.x, home.z, a.x, a.z) * 0.25)
+    );
+
+    const hasCounterBatteryTarget = knownCounterBattery.length > 0;
+    if (!hasCounterBatteryTarget && !highRaidTempo && this.harvRaidChance <= 0 && siegeRole !== 'attacker') return;
+
     const flankers = myUnits.filter(
       (u) =>
-        (u.type === 'skimmer' || u.type === 'gunship') &&
+        (FLANK_HUNTER_TYPES.has(u.type) || (factionId === 'rustborn' && u.type === 'flamer')) &&
         u.state === 'IDLE' &&
         u.hasRelicId == null &&
         !this._isUnitReserved(u.id)
     );
-    if (flankers.length < (siegeRole === 'attacker' ? 3 : 4)) return;
+    const minFlankers = siegeRole === 'attacker' ? 3 : 4;
+    if (flankers.length < minFlankers) {
+      // Surgical direct strike (no attackMove trickle): 2-3 idle gunships/skimmers diving live-visible siege/artillery
+      const strikeTeam = flankers.filter((u) => u.type === 'gunship' || u.type === 'skimmer');
+      if (hasCounterBatteryTarget && strikeTeam.length >= 2) {
+        const liveTarget = knownCounterBattery.find(
+          (t) =>
+            t.id != null &&
+            (this._visibleUnitsBuf.some((vu) => vu.id === t.id) ||
+              this._visibleBuildingsBuf.some((vb) => vb.id === t.id))
+        );
+        if (liveTarget?.id != null) {
+          this.flankCooldown = highRaidTempo ? 20 : 24;
+          this.sim.issueAttack?.(
+            strikeTeam.map((u) => u.id),
+            liveTarget.id
+          );
+        }
+      }
+      return;
+    }
 
-    const knownHarvesters = toArray(perceptionSnap?.knownEnemyUnits).filter((u) => u.type === 'harvester');
-    const knownBackline = toArray(perceptionSnap?.knownEnemyBuildings).filter(
+    const knownHarvesters = knownUnits.filter((u) => u.type === 'harvester');
+    const knownBackline = knownBlds.filter(
       (b) =>
+        b.type === 'artillery' ||
         b.type === 'repairbay' ||
         b.type === 'refinery' ||
         b.type === 'extractor' ||
@@ -4192,13 +4306,14 @@ export class AISquadCommander {
         b.type === 'tech' ||
         b.type === 'power'
     );
-    const target: { x: number; z: number } | undefined =
-      siegeRole === 'attacker' ? knownBackline[0] || knownHarvesters[0] : knownHarvesters[0] || knownBackline[0];
+    const target: { id?: number; x: number; z: number } | undefined =
+      knownCounterBattery[0] ||
+      (siegeRole === 'attacker' ? knownBackline[0] || knownHarvesters[0] : knownHarvesters[0] || knownBackline[0]);
     if (!target) return;
 
     const waypoint = this._findWaterOrFlankWaypoint(home, target, influenceMap, perceptionSnap);
-    this.flankCooldown = 35;
-    this._dispatchFlankRaid(flankers, target, waypoint, 0);
+    this.flankCooldown = highRaidTempo ? 24 : hasCounterBatteryTarget ? 28 : 35;
+    this._dispatchFlankRaid(flankers, target, waypoint, 0, knownCounterBattery[0]?.id);
   }
 
   _handleAttackWaves(
@@ -4244,13 +4359,16 @@ export class AISquadCommander {
         ? Math.max(25, Math.round(baseCooldown * (1 - 0.35 * siegeCtx.urgency)))
         : baseCooldown;
 
+    const now = this.sim.time || 0;
     const minDiffWave = this._getMinDiffWaveSize();
+    const waveRampFrac = now < 210 ? 0.65 : now < 360 ? 0.82 : 1.0;
+    const rampedDiffWave = minDiffWave > 10 ? Math.max(8, Math.round(minDiffWave * waveRampFrac)) : minDiffWave;
     const brainWave =
       brainState?.targetWaveSize !== undefined && Number.isFinite(brainState.targetWaveSize)
         ? brainState.targetWaveSize
-        : minDiffWave;
-    const lateBonus = (this.sim.time || 0) > 600 && minDiffWave >= 10 ? 2 : 0;
-    const targetWaveSize = Math.max(minDiffWave, brainWave) + lateBonus;
+        : rampedDiffWave;
+    const lateBonus = now > 600 && minDiffWave >= 10 ? 2 : 0;
+    const targetWaveSize = Math.max(rampedDiffWave, brainWave) + lateBonus;
     const effectiveWaveSize = allInPush ? Math.min(4, targetWaveSize) : Math.max(6, targetWaveSize);
     const effectiveReserve = allInPush
       ? siegeRole === 'attacker'
@@ -4285,8 +4403,26 @@ export class AISquadCommander {
 
     if (readyUnits.length <= effectiveReserve) return;
 
-    // Keep closest units as garrison reserve; launch forward-most units
-    readyUnits.sort((a, b) => dist2D(b.x, b.z, home.x, home.z) - dist2D(a.x, a.z, home.x, home.z));
+    // Keep closest generalist units as garrison reserve; always bring Siege Striders & EMPs in assault waves against fortified bases
+    const knownEnemyBuildings = toArray(perceptionSnap?.knownEnemyBuildings);
+    const enemyFortified = knownEnemyBuildings.some(
+      (b) =>
+        b &&
+        (b.isDefense ||
+          b.type === 'wall' ||
+          b.type === 'wallturret' ||
+          b.type === 'artillery' ||
+          b.type === 'obelisk' ||
+          b.type === 'turret')
+    );
+    const assaultOrderScore = (u: AIUnitState): number => {
+      const distBonus = dist2D(u.x, u.z, home.x, home.z);
+      if (u.type === 'siege') return distBonus + (enemyFortified ? 80 : 45);
+      if (u.type === 'empwalker' && enemyFortified) return distBonus + 40;
+      if (u.type === 'leviathan') return distBonus + 50;
+      return distBonus;
+    };
+    readyUnits.sort((a, b) => assaultOrderScore(b) - assaultOrderScore(a));
     const squad = readyUnits.slice(0, readyUnits.length - effectiveReserve);
 
     // Strict Zero-Trickle Rule: never launch < targetWaveSize (and never < 6 unless allInPush emergency)
@@ -4320,7 +4456,8 @@ export class AISquadCommander {
       if (d > maxSpread) maxSpread = d;
     }
 
-    if (!allInPush && maxSpread > 11.5 && this.stagingTicks < 8) {
+    const spreadLimit = Math.min(22.0, 11.5 + Math.max(0, squad.length - 14) * 0.22);
+    if (!allInPush && maxSpread > spreadLimit && this.stagingTicks < 8) {
       this.stagingTicks++;
       this.sim.issueMove?.(
         squad.map((u) => u.id),
@@ -4407,7 +4544,7 @@ export class AISquadCommander {
                 ? 44
                 : b.type === 'aegis_dome'
                   ? 40
-                  : b.type === 'obelisk'
+                  : b.type === 'obelisk' || b.type === 'artillery'
                     ? 36
                     : b.type === 'yard'
                       ? 34
@@ -4416,7 +4553,7 @@ export class AISquadCommander {
                         : b.type === 'turret' || b.type === 'emptower' || b.type === 'sam'
                           ? 22
                           : 12
-              : b.type === 'aegis_dome' || b.type === 'obelisk'
+              : b.type === 'aegis_dome' || b.type === 'obelisk' || b.type === 'artillery'
                 ? 36
                 : b.type === 'repairbay'
                   ? 34
@@ -4438,7 +4575,12 @@ export class AISquadCommander {
           knownBuildings.sort((a, b) => scoreBreachBuilding(b) - scoreBreachBuilding(a));
           target = knownBuildings[0];
         } else {
-          knownBuildings.sort((a, b) => dist2D(a.x, a.z, cx, cz) - dist2D(b.x, b.z, cx, cz));
+          knownBuildings.sort(
+            (a, b) =>
+              dist2D(a.x, a.z, cx, cz) -
+              (a.type === 'artillery' ? 14 : 0) -
+              (dist2D(b.x, b.z, cx, cz) - (b.type === 'artillery' ? 14 : 0))
+          );
           target = knownBuildings[0];
         }
       } else if (knownUnits.length > 0) {
@@ -4458,15 +4600,19 @@ export class AISquadCommander {
       this.lastWaveIds.add(squad[i].id);
     }
 
-    // Split hover/air wing onto flank corridor if both wings are large enough (zero-trickle)
-    const flankWing = squad.filter((u) => u.type === 'skimmer' || u.type === 'gunship');
-    const mainWing = squad.filter((u) => u.type !== 'skimmer' && u.type !== 'gunship');
+    // Split fast flanker/air wing onto flank corridor if both wings are large enough (zero-trickle)
+    const flankWing = squad.filter((u) => FLANK_HUNTER_TYPES.has(u.type));
+    const mainWing = squad.filter((u) => !FLANK_HUNTER_TYPES.has(u.type));
     if (
       flankWing.length >= (siegeRole === 'attacker' ? 3 : 4) &&
       mainWing.length >= (siegeRole === 'attacker' ? 5 : 6)
     ) {
+      const counterBatteryTarget =
+        knownBuildings.find((b) => b.type === 'artillery') ||
+        knownUnits.find((u) => u.type === 'siege' || u.type === 'railgun');
       const backlineTarget =
-        siegeRole === 'attacker'
+        counterBatteryTarget ||
+        (siegeRole === 'attacker'
           ? knownBuildings.find(
               (b) =>
                 b.type === 'repairbay' ||
@@ -4475,7 +4621,7 @@ export class AISquadCommander {
                 b.type === 'extractor' ||
                 b.type === 'yard'
             ) || target
-          : target;
+          : target);
       const flankPt = this._findWaterOrFlankWaypoint(home, backlineTarget, influenceMap, perceptionSnap);
       const flankIds = flankWing.map((u) => u.id);
       if (flankPt) {
@@ -4566,6 +4712,78 @@ export class AISquadCommander {
     return base + finishBonus - distPen - coverPenalty;
   }
 
+  private _findClosestVisibleUnit(
+    u: AIUnitState,
+    visibleUnits: readonly VisibleEnemyLike[],
+    maxDist: number,
+    filterFn?: (e: VisibleEnemyLike, dist: number) => boolean
+  ): { enemy: VisibleEnemyLike; dist: number } | null {
+    let best: VisibleEnemyLike | null = null;
+    let bestDist = maxDist;
+    for (let j = 0; j < visibleUnits.length; j++) {
+      const e = visibleUnits[j];
+      if (e.isDecoy) continue;
+      const d = dist2D(u.x, u.z, e.x, e.z);
+      if (d < bestDist && (!filterFn || filterFn(e, d))) {
+        bestDist = d;
+        best = e;
+      }
+    }
+    return best ? { enemy: best, dist: bestDist } : null;
+  }
+
+  private _computeKiteRetreatPoint(
+    u: AIUnitState,
+    threat: VisibleEnemyLike,
+    stepDist: number,
+    safeMinR: number,
+    safeMaxR: number,
+    fallbackDist: number,
+    cryoSidestepDist: number,
+    avoidCryo: boolean,
+    home: { x: number; z: number },
+    influenceMap: AIInfluenceMap | null | undefined,
+    perceptionSnap?: Partial<AIPerceptionSnapshot> | null
+  ): { x: number; z: number } {
+    const dx = u.x - threat.x;
+    const dz = u.z - threat.z;
+    const len = Math.hypot(dx, dz) || 1;
+    let kx = clamp(u.x + (dx / len) * stepDist, 4, WORLD_SIZE - 4);
+    let kz = clamp(u.z + (dz / len) * stepDist, 4, WORLD_SIZE - 4);
+    const moveClass = u.movementClass || (u.flying ? 'air' : u.maglev ? 'hover' : 'ground');
+    if (
+      this.sim.pathfinder?.isWorldWalkable &&
+      !this.sim.pathfinder.isWorldWalkable(kx, kz, { movementClass: moveClass })
+    ) {
+      const safe = influenceMap?.findSafestTile?.(u.x, u.z, safeMinR, safeMaxR);
+      if (safe) {
+        kx = safe.x;
+        kz = safe.z;
+      } else {
+        const hdx = home.x - u.x;
+        const hdz = home.z - u.z;
+        const hlen = Math.hypot(hdx, hdz) || 1;
+        kx = clamp(u.x + (hdx / hlen) * fallbackDist, 4, WORLD_SIZE - 4);
+        kz = clamp(u.z + (hdz / hlen) * fallbackDist, 4, WORLD_SIZE - 4);
+      }
+    }
+    if (avoidCryo && Array.isArray(perceptionSnap?.knownCryoLeaks)) {
+      const inCryo = perceptionSnap.knownCryoLeaks.some(
+        (c) =>
+          !c.sealed &&
+          c.x !== undefined &&
+          c.z !== undefined &&
+          (c.steamTimer || 0) <= 0 &&
+          dist2D(kx, kz, c.x, c.z) <= (c.radius || 4)
+      );
+      if (inCryo) {
+        kx = clamp(u.x + (-dz / len) * cryoSidestepDist, 4, WORLD_SIZE - 4);
+        kz = clamp(u.z + (dx / len) * cryoSidestepDist, 4, WORLD_SIZE - 4);
+      }
+    }
+    return { x: kx, z: kz };
+  }
+
   _handleFocusFireAndKiting(
     myUnits: AIUnitState[],
     visible: { units: VisibleEnemyLike[]; buildings: VisibleEnemyLike[] },
@@ -4584,15 +4802,60 @@ export class AISquadCommander {
         u.hasRelicId == null &&
         (u.state === 'ATTACK_MOVE' || u.state === 'ATTACKING' || u.state === 'IDLE')
     );
+    if (combatPool.length === 0) return;
+
+    const kitingIds = new Set<number>();
+    const now = this.sim.time || 0;
+
+    // Dedicated Siege Strider blind-spot kiting (runs even for small groups; siege cannot fire inside its 5.5 minRange)
+    if (this.difficulty !== 'easy' && visible.units.length > 0) {
+      for (let i = 0; i < combatPool.length; i++) {
+        const u = combatPool[i];
+        if (u.type !== 'siege') continue;
+        const blindTrigger = (u.weapon?.minRange ?? 5.5) + 2.5;
+        const found = this._findClosestVisibleUnit(u, visible.units, blindTrigger);
+        if (!found) continue;
+        // Unanchor Ironbloom Siege Striders immediately if an enemy breaches their blind-spot safety buffer
+        if (u.anchored || u.anchorTarget === true) {
+          if (!this.sim.executeNetCommand?.(this.team, 'toggleAnchor', { unitIds: [u.id] })) {
+            this.sim.toggleSiegeAnchor?.(this.team, [u.id]);
+          }
+          kitingIds.add(u.id);
+          continue;
+        }
+        if ((this.kitingCooldowns.get(u.id) || 0) > now) {
+          kitingIds.add(u.id);
+          continue;
+        }
+        const pt = this._computeKiteRetreatPoint(
+          u,
+          found.enemy,
+          6.5,
+          4,
+          8,
+          6.0,
+          5.5,
+          true,
+          home,
+          influenceMap,
+          perceptionSnap
+        );
+        kitingIds.add(u.id);
+        this.kitingCooldowns.set(u.id, now + 0.85);
+        this.sim.issueMove?.([u.id], pt.x, pt.z, { attackMove: false });
+      }
+    }
+
     if (combatPool.length < 4) return;
 
-    // Identify units in active engagement range (<= 19 tiles) of visible enemies
+    // Identify units in active engagement range (<= 22 tiles for long-range/air, <= 19 otherwise) of visible enemies
     const engaged: AIUnitState[] = [];
     for (let i = 0; i < combatPool.length; i++) {
       const u = combatPool[i];
+      const engageRange = u.type === 'siege' || u.type === 'gunship' ? 23.5 : 19.0;
       for (let j = 0; j < allVisible.length; j++) {
         const e = allVisible[j];
-        if (dist2D(u.x, u.z, e.x, e.z) <= 19.0) {
+        if (dist2D(u.x, u.z, e.x, e.z) <= engageRange) {
           engaged.push(u);
           break;
         }
@@ -4617,7 +4880,7 @@ export class AISquadCommander {
 
     for (let i = 0; i < allVisible.length; i++) {
       const e = allVisible[i];
-      if (dist2D(e.x, e.z, cx, cz) > 25) continue;
+      if (dist2D(e.x, e.z, cx, cz) > 26) continue;
       const score = this._scoreTargetPriority(e, cx, cz, perceptionSnap);
       if (score > bestAnyScore) {
         bestAnyScore = score;
@@ -4629,92 +4892,57 @@ export class AISquadCommander {
       }
     }
 
-    const kitingIds = new Set<number>();
-    const now = this.sim.time || 0;
-
     // Kiting micro for long-range railgun / skimmer / rocket / siege (+ Glassbone hit-and-run volley spacing on tank & skimmer)
     const teamFaction = this.sim?.teams?.[this.team]?.faction || this.sim?.teams?.[this.team]?.factionId || 'ironbloom';
     const isGlassbone = teamFaction === 'glassbone';
     if (this.usesRetreatMicro || isGlassbone) {
       for (let i = 0; i < engaged.length; i++) {
         const u = engaged[i];
-        if (u.anchored || u.anchorTarget === true) continue;
+        if (kitingIds.has(u.id) || u.anchored || u.anchorTarget === true) continue;
         const isGlassboneVolley = isGlassbone && GLASSBONE_VOLLEY_TYPES.has(u.type);
         if (!isGlassboneVolley && (!this.usesRetreatMicro || !KITER_TYPES.has(u.type))) continue;
         if ((this.kitingCooldowns.get(u.id) || 0) > now) continue;
 
         const uRange = u.weapon?.range || (u.type === 'skimmer' ? 12.5 : 11.5);
-        let closeThreat: VisibleEnemyLike | null = null;
-        let closeDist = Infinity;
-        for (let j = 0; j < visible.units.length; j++) {
-          const e = visible.units[j];
-          if (e.isDecoy) continue;
+        const found = this._findClosestVisibleUnit(u, visible.units, Infinity, (e, d) => {
           const eRange = e.weapon?.range || 8;
-          if (!isGlassboneVolley && eRange >= uRange - 2.0) continue;
-          const d = dist2D(u.x, u.z, e.x, e.z);
+          if (!isGlassboneVolley && eRange >= uRange - 2.0) return false;
           const triggerDist = isGlassboneVolley ? uRange * 0.85 : Math.min(7.5, eRange + 1.8);
-          if (d < triggerDist && d < closeDist) {
-            closeDist = d;
-            closeThreat = e;
-          }
-        }
-        if (!closeThreat) continue;
+          return d < triggerDist;
+        });
+        if (!found) continue;
         if (isGlassboneVolley) {
           if ((u.cooldown || 0) <= 0.35) continue;
-        } else if ((u.cooldown || 0) <= 0.2 && closeDist > 5.2) {
+        } else if ((u.cooldown || 0) <= 0.2 && found.dist > 5.2) {
           continue;
         }
 
-        const dx = u.x - closeThreat.x;
-        const dz = u.z - closeThreat.z;
-        const len = Math.hypot(dx, dz) || 1;
-        let kx = clamp(u.x + (dx / len) * 5.2, 4, WORLD_SIZE - 4);
-        let kz = clamp(u.z + (dz / len) * 5.2, 4, WORLD_SIZE - 4);
-
-        const moveClass = u.movementClass || (u.flying ? 'air' : u.maglev ? 'hover' : 'ground');
-        if (
-          this.sim.pathfinder?.isWorldWalkable &&
-          !this.sim.pathfinder.isWorldWalkable(kx, kz, { movementClass: moveClass })
-        ) {
-          const safe = influenceMap?.findSafestTile?.(u.x, u.z, 3, 7);
-          if (safe) {
-            kx = safe.x;
-            kz = safe.z;
-          } else {
-            const hdx = home.x - u.x;
-            const hdz = home.z - u.z;
-            const hlen = Math.hypot(hdx, hdz) || 1;
-            kx = clamp(u.x + (hdx / hlen) * 4.5, 4, WORLD_SIZE - 4);
-            kz = clamp(u.z + (hdz / hlen) * 4.5, 4, WORLD_SIZE - 4);
-          }
-        }
-
-        // Avoid stepping heavy vehicles into active unboiled cryo leaks (strictly via knownCryoLeaks)
-        if (HEAVY_CRYO_VEHICLES.has(u.type) && Array.isArray(perceptionSnap?.knownCryoLeaks)) {
-          const inCryo = perceptionSnap.knownCryoLeaks.some(
-            (c) =>
-              !c.sealed &&
-              c.x !== undefined &&
-              c.z !== undefined &&
-              (c.steamTimer || 0) <= 0 &&
-              dist2D(kx, kz, c.x, c.z) <= (c.radius || 4)
-          );
-          if (inCryo) {
-            kx = clamp(u.x + (-dz / len) * 4.5, 4, WORLD_SIZE - 4);
-            kz = clamp(u.z + (dx / len) * 4.5, 4, WORLD_SIZE - 4);
-          }
-        }
+        const pt = this._computeKiteRetreatPoint(
+          u,
+          found.enemy,
+          5.2,
+          3,
+          7,
+          4.5,
+          4.5,
+          HEAVY_CRYO_VEHICLES.has(u.type),
+          home,
+          influenceMap,
+          perceptionSnap
+        );
 
         kitingIds.add(u.id);
         this.kitingCooldowns.set(u.id, now + 0.9);
-        this.sim.issueMove?.([u.id], kx, kz, { attackMove: false });
+        this.sim.issueMove?.([u.id], pt.x, pt.z, { attackMove: false });
       }
     }
 
-    // Coordinated focus-fire on highest-priority visible threat (keeping long-range Siege/Railgun at standoff range)
+    // Coordinated focus-fire on highest-priority visible threat
+    // - Gunships, Skimmers, and Scouts prioritize hunting enemy Siege Striders, Railguns, and Artillery emplacements
+    // - Siege Striders and Railguns hold standoff range (and Siege strictly filters out targets inside minRange)
     const siegeRole = (perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team))?.role ?? null;
-    const isAttacker = siegeRole === 'attacker';
     const isDefender = siegeRole === 'defender';
+    const visibleCounterBattery = allVisible.filter((e) => !e.isDecoy && COUNTER_BATTERY_TARGETS.has(e.type));
     if (bestAny) {
       const aaIds: number[] = [];
       const groundIds: number[] = [];
@@ -4733,15 +4961,57 @@ export class AISquadCommander {
         ) {
           continue;
         }
-        if (isAttacker && (u.type === 'siege' || u.type === 'railgun') && (!bestAny.flying || u.weapon?.canHitAir)) {
-          const uRange = (u.weapon?.range || 16) + 0.8;
+        // Combined-arms counter-battery hunt: gunship / skimmer / scout dive enemy siege, railgun, and artillery
+        if (FLANK_HUNTER_TYPES.has(u.type) && visibleCounterBattery.length > 0) {
+          const huntRange = u.type === 'gunship' ? 28.0 : 22.0;
+          let bestHunt: VisibleEnemyLike | null = null;
+          let bestHuntScore = -Infinity;
+          for (let j = 0; j < visibleCounterBattery.length; j++) {
+            const e = visibleCounterBattery[j];
+            const d = dist2D(u.x, u.z, e.x, e.z);
+            if (d > huntRange) continue;
+            if (
+              isDefender &&
+              dist2D(e.x, e.z, home.x, home.z) > 36 &&
+              !this.sallyUnitIds.has(u.id) &&
+              !this.activeDefendingIds.has(u.id)
+            ) {
+              continue;
+            }
+            const roleBonus = u.type === 'gunship' ? 45 : 35;
+            const sc = this._scoreTargetPriority(e, u.x, u.z, perceptionSnap) + roleBonus;
+            if (sc > bestHuntScore) {
+              bestHuntScore = sc;
+              bestHunt = e;
+            }
+          }
+          if (bestHunt) {
+            if (u.attackTargetId !== bestHunt.id) {
+              this.sim.issueAttack?.([u.id], bestHunt.id);
+            }
+            continue;
+          }
+        }
+        if ((u.type === 'siege' || u.type === 'railgun') && (!bestAny.flying || u.weapon?.canHitAir)) {
+          const uRange = (u.weapon?.range || (u.type === 'siege' ? 21.0 : 17.5)) + 0.8;
+          const uMinRange = u.type === 'siege' ? (u.weapon?.minRange ?? 5.5) : 0;
           let bestStandoff: VisibleEnemyLike | null = null;
           let bestStandoffScore = -Infinity;
           for (let j = 0; j < allVisible.length; j++) {
             const e = allVisible[j];
             if (e.flying && !u.weapon?.canHitAir) continue;
-            if (dist2D(u.x, u.z, e.x, e.z) > uRange) continue;
-            const sc = this._scoreTargetPriority(e, u.x, u.z, perceptionSnap);
+            const d = dist2D(u.x, u.z, e.x, e.z);
+            if (d > uRange || (uMinRange > 0 && d < uMinRange - 0.2)) continue;
+            const fortifyBonus =
+              u.type === 'siege' &&
+              (e.type === 'artillery' ||
+                e.type === 'obelisk' ||
+                e.type === 'aegis_dome' ||
+                e.type === 'turret' ||
+                e.type === 'wallturret')
+                ? 22
+                : 0;
+            const sc = this._scoreTargetPriority(e, u.x, u.z, perceptionSnap) + fortifyBonus;
             if (sc > bestStandoffScore) {
               bestStandoffScore = sc;
               bestStandoff = e;

@@ -120,7 +120,7 @@ test('Issue #216 (1): projectile contract, post-mortem multipliers, wall siege, 
     })
   );
 
-  // Post-mortem mortar -> 1.15x
+  // Post-mortem mortar -> 1.25x
   const hpBeforeMortar = wall.hp;
   sim._applyWeaponDamage(
     wall,
@@ -137,9 +137,9 @@ test('Issue #216 (1): projectile contract, post-mortem multipliers, wall siege, 
     }),
     null
   );
-  assert.equal(Math.round(hpBeforeMortar - wall.hp), 115, 'Post-mortem mortar projectile must deal 1.15x wall siege');
+  assert.equal(Math.round(hpBeforeMortar - wall.hp), 125, 'Post-mortem mortar projectile must deal 1.25x wall siege');
 
-  // Post-mortem SimActiveSwarm -> 0.45x
+  // Post-mortem SimActiveSwarm -> 0.25x
   const hpBeforeSwarm = wall.hp;
   sim._applyWeaponDamage(
     wall,
@@ -166,9 +166,9 @@ test('Issue #216 (1): projectile contract, post-mortem multipliers, wall siege, 
     } as any,
     null
   );
-  assert.equal(Math.round(hpBeforeSwarm - wall.hp), 45, 'Post-mortem SimActiveSwarm must deal 0.45x light wall damage');
+  assert.equal(Math.round(hpBeforeSwarm - wall.hp), 25, 'Post-mortem SimActiveSwarm must deal 0.25x light wall damage');
 
-  // Light skimmer (projectile: 'rail') -> 0.7x (even post-mortem)
+  // Light skimmer (projectile: 'rail') -> 0.25x light wall hit (even post-mortem; no wall siege bonus)
   const hpBeforeSkimmer = wall.hp;
   sim._applyWeaponDamage(
     wall,
@@ -188,7 +188,11 @@ test('Issue #216 (1): projectile contract, post-mortem multipliers, wall siege, 
     }),
     null
   );
-  assert.equal(Math.round(hpBeforeSkimmer - wall.hp), 70, 'Skimmer rail must NOT get 1.15x wall siege multiplier');
+  assert.equal(
+    Math.round(hpBeforeSkimmer - wall.hp),
+    25,
+    'Skimmer rail must take light wall armor (0.25x), never wall siege'
+  );
 
   // Catalyst Strike -> 1.15x on enemy walls
   assert.ok(placeNearSpawn(sim, 0, 'power', { free: true, instant: true, ignoreInfluence: true }, -6, -2));

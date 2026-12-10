@@ -1495,7 +1495,12 @@
       "count": 1
     }
   },
-  "build artillery": null,
+  "build artillery": {
+    "action": "build",
+    "params": {
+      "buildingType": "artillery"
+    }
+  },
   "train artillery": {
     "action": "train",
     "params": {
