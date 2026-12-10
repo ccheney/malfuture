@@ -253,6 +253,8 @@ const COL_MARK_PREY: RgbTuple = [0.88, 0.28, 1.0];
 
 const _unitByIdScratch = new Map<number, FactionFxUnitLike>();
 const _buildingByIdScratch = new Map<number, FactionFxBuildingLike>();
+const _ironPowerScratch: FactionFxBuildingLike[] = [];
+const _ironStokedScratch: FactionFxBuildingLike[] = [];
 const _rgbScratch: [number, number, number] = [0, 0, 0];
 const _viewerCtxScratch: ViewerTeamContext = {
   localTeam: 0,
@@ -425,12 +427,13 @@ function inCullBounds(bounds: CullBounds | null, wx: number, wz: number, pad: nu
   return wx + pad >= bounds.minX && wx - pad <= bounds.maxX && wz + pad >= bounds.minZ && wz - pad <= bounds.maxZ;
 }
 
-function emitGroundDisc(
+function emitGroundRect(
   renderer: FactionFxRendererLike,
   cx: number,
   y: number,
   cz: number,
-  radius: number,
+  halfW: number,
+  halfD: number,
   col: RgbTuple,
   emissive: number,
   alpha: number,
@@ -438,10 +441,10 @@ function emitGroundDisc(
   paramY = 1,
   paramZ = 0
 ): void {
-  const minX = cx - radius;
-  const maxX = cx + radius;
-  const minZ = cz - radius;
-  const maxZ = cz + radius;
+  const minX = cx - halfW;
+  const maxX = cx + halfW;
+  const minZ = cz - halfD;
+  const maxZ = cz + halfD;
   renderer._pushFxQuadRaw(
     minX,
     y,
@@ -467,6 +470,22 @@ function emitGroundDisc(
   );
 }
 
+function emitGroundDisc(
+  renderer: FactionFxRendererLike,
+  cx: number,
+  y: number,
+  cz: number,
+  radius: number,
+  col: RgbTuple,
+  emissive: number,
+  alpha: number,
+  mode: number,
+  paramY = 1,
+  paramZ = 0
+): void {
+  emitGroundRect(renderer, cx, y, cz, radius, radius, col, emissive, alpha, mode, paramY, paramZ);
+}
+
 function blendColorIntoScratch(a: RgbTuple, b: RgbTuple, t: number): RgbTuple {
   const k = clamp(t, 0, 1);
   _rgbScratch[0] = lerp(a[0], b[0], k);
@@ -489,11 +508,18 @@ function getBuildingCenterZ(b: FactionFxBuildingLike): number {
   return ((b.tz ?? 0) + hTiles * 0.5) * TILE_SIZE;
 }
 
-function getBuildingHalfRadius(b: FactionFxBuildingLike): number {
+function getBuildingHalfW(b: FactionFxBuildingLike): number {
   const def = BUILDINGS[strVal(b.type)];
-  const wTiles = b.w ?? def?.w ?? 2;
-  const hTiles = b.h ?? def?.h ?? 2;
-  return Math.max(wTiles, hTiles) * TILE_SIZE * 0.5;
+  return (b.w ?? def?.w ?? 2) * TILE_SIZE * 0.5;
+}
+
+function getBuildingHalfD(b: FactionFxBuildingLike): number {
+  const def = BUILDINGS[strVal(b.type)];
+  return (b.h ?? def?.h ?? 2) * TILE_SIZE * 0.5;
+}
+
+function getBuildingHalfRadius(b: FactionFxBuildingLike): number {
+  return Math.max(getBuildingHalfW(b), getBuildingHalfD(b));
 }
 
 function getUnitRadius(u: FactionFxUnitLike): number {
@@ -700,6 +726,9 @@ function emitBuildingMechanicsFx(
   const buildings = sim.buildings;
   if (!buildings || buildings.length === 0) return;
 
+  _ironPowerScratch.length = 0;
+  _ironStokedScratch.length = 0;
+
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i] as FactionFxBuildingLike | undefined;
     if (!b || !isLiveEntity(b)) continue;
@@ -723,44 +752,92 @@ function emitBuildingMechanicsFx(
     const slowPulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * 2.8 + seed);
     const fastPulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * 6.2 + seed);
 
-    // 1. Ironbloom: Blast-Stack ambient thermal underglow + Furnace Overpressure (1/2 stacks)
+    // 1. Ironbloom: Blast-Stack ambient thermal apron + Furnace Overpressure forged perimeter frames (1/2+ stacks)
     const furnaceStacks = Math.floor(numVal(b.furnaceStacks, 0));
+    const halfW = getBuildingHalfW(b);
+    const halfD = getBuildingHalfD(b);
     if (bType === 'power' && faction === 'ironbloom' && isOnline) {
-      const r = halfR + 0.45 + 0.06 * slowPulse;
-      emitGroundDisc(renderer, bx, groundY + 0.06, bz, r, COL_IRON_THERMAL, 1.05, 0.16 + 0.06 * slowPulse, 1.0);
+      const pad = 0.42 + 0.05 * slowPulse;
+      emitGroundRect(
+        renderer,
+        bx,
+        groundY + 0.07,
+        bz,
+        halfW + pad,
+        halfD + pad,
+        COL_IRON_THERMAL,
+        1.2,
+        0.34 + 0.08 * slowPulse,
+        14.0,
+        1.65,
+        seed
+      );
+      _ironPowerScratch.push(b);
     }
     if (furnaceStacks >= 1) {
-      const innerR = halfR + 0.48;
       if (furnaceStacks === 1) {
-        // Stoked (1 stack): single warm amber thermal ring
-        emitGroundDisc(renderer, bx, groundY + 0.1, bz, innerR, COL_IRON_THERMAL, 1.55, 0.44 + 0.12 * slowPulse, 3.0);
-      } else {
-        // Redline Overpressure (2+ stacks): intense double pulse rings + molten core glow
-        const outerR = innerR + 0.42 + 0.22 * fastPulse;
-        emitGroundDisc(
+        // Stoked (1 stack): crisp forged rectangular thermal rail + corner clamps + travelling heat surge
+        emitGroundRect(
           renderer,
           bx,
-          groundY + 0.08,
+          groundY + 0.09,
           bz,
-          innerR * 0.95,
-          COL_IRON_REDLINE,
+          halfW + 0.56,
+          halfD + 0.56,
+          COL_IRON_THERMAL,
           1.5,
-          0.18 + 0.08 * fastPulse,
-          1.0
+          0.56 + 0.1 * slowPulse,
+          14.0,
+          2.0,
+          seed
         );
-        emitGroundDisc(renderer, bx, groundY + 0.1, bz, innerR, COL_IRON_CORE, 1.95, 0.62 + 0.14 * fastPulse, 3.0);
-        emitGroundDisc(
+      } else {
+        // Redline Overpressure (2+ stacks): under-slab ember bleed + double-rail thermal casing + outer vent brackets
+        emitGroundRect(
           renderer,
           bx,
-          groundY + 0.12,
+          groundY + 0.07,
           bz,
-          outerR,
+          halfW + 0.42,
+          halfD + 0.42,
           COL_IRON_REDLINE,
-          2.15,
-          0.54 * (0.65 + 0.35 * (1.0 - fastPulse)),
-          3.0
+          1.45,
+          0.36 + 0.1 * fastPulse,
+          14.0,
+          1.65,
+          seed
+        );
+        emitGroundRect(
+          renderer,
+          bx,
+          groundY + 0.09,
+          bz,
+          halfW + 0.58,
+          halfD + 0.58,
+          COL_IRON_THERMAL,
+          1.85,
+          0.74 + 0.12 * fastPulse,
+          14.0,
+          3.0,
+          seed
+        );
+        const outerPad = 0.86 + 0.16 * fastPulse;
+        emitGroundRect(
+          renderer,
+          bx,
+          groundY + 0.11,
+          bz,
+          halfW + outerPad,
+          halfD + outerPad,
+          COL_IRON_REDLINE,
+          2.05,
+          0.52 * (0.68 + 0.32 * (1.0 - fastPulse)),
+          14.0,
+          3.2,
+          seed
         );
       }
+      _ironStokedScratch.push(b);
     }
 
     // 2. Glassbone: 10-tile Optical Veil ring around friendly (or observer-viewed) Relay Pylons
@@ -844,6 +921,105 @@ function emitBuildingMechanicsFx(
         camUy,
         camUz
       );
+    }
+  }
+
+  emitIronbloomThermalConduits(renderer, sim, camera, time, reducedMotion);
+  _ironPowerScratch.length = 0;
+  _ironStokedScratch.length = 0;
+}
+
+function emitIronbloomThermalConduits(
+  renderer: FactionFxRendererLike,
+  sim: FactionFxSimLike,
+  camera: CameraLike,
+  time: number,
+  reducedMotion: boolean
+): void {
+  if (_ironPowerScratch.length === 0 || _ironStokedScratch.length === 0) return;
+
+  for (let pi = 0; pi < _ironPowerScratch.length; pi++) {
+    const p = _ironPowerScratch[pi];
+    const pTeam = numVal(p.team, -1);
+    const px = getBuildingCenterX(p);
+    const pz = getBuildingCenterZ(p);
+    const pHalfW = getBuildingHalfW(p);
+    const pHalfD = getBuildingHalfD(p);
+    const py = (optNum(p.y) ?? sampleHeight(renderer, sim, px, pz)) + 0.1;
+
+    for (let si = 0; si < _ironStokedScratch.length; si++) {
+      const s = _ironStokedScratch[si];
+      if (s === p || numVal(s.team, -2) !== pTeam) continue;
+      const sx = getBuildingCenterX(s);
+      const sz = getBuildingCenterZ(s);
+      const sHalfW = getBuildingHalfW(s);
+      const sHalfD = getBuildingHalfD(s);
+
+      const gapX = Math.max(0, Math.abs(sx - px) - pHalfW - sHalfW) / TILE_SIZE;
+      const gapZ = Math.max(0, Math.abs(sz - pz) - pHalfD - sHalfD) / TILE_SIZE;
+      if (Math.hypot(gapX, gapZ) > 3.05) continue;
+
+      const dx = sx - px;
+      const dz = sz - pz;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.25) continue;
+
+      // Clamp conduit endpoints cleanly onto each structure's concrete apron perimeter
+      const tP = 1.0 / Math.max(Math.abs(dx) / Math.max(0.5, pHalfW + 0.2), Math.abs(dz) / Math.max(0.5, pHalfD + 0.2));
+      const tS = 1.0 / Math.max(Math.abs(dx) / Math.max(0.5, sHalfW + 0.2), Math.abs(dz) / Math.max(0.5, sHalfD + 0.2));
+      const x0 = px + dx * Math.min(0.48, tP);
+      const z0 = pz + dz * Math.min(0.48, tP);
+      const x1 = sx - dx * Math.min(0.48, tS);
+      const z1 = sz - dz * Math.min(0.48, tS);
+      const sy = (optNum(s.y) ?? sampleHeight(renderer, sim, sx, sz)) + 0.1;
+      const redline = Math.floor(numVal(s.furnaceStacks, 0)) >= 2;
+
+      renderer._pushGroundLine(
+        x0,
+        py,
+        z0,
+        x1,
+        sy,
+        z1,
+        redline ? 0.34 : 0.26,
+        COL_IRON_REDLINE,
+        redline ? 1.5 : 1.25,
+        redline ? 0.48 : 0.36,
+        0
+      );
+      renderer._pushGroundLine(
+        x0,
+        py + 0.02,
+        z0,
+        x1,
+        sy + 0.02,
+        z1,
+        redline ? 0.12 : 0.09,
+        COL_IRON_CORE,
+        redline ? 2.1 : 1.75,
+        redline ? 0.78 : 0.64,
+        0
+      );
+
+      if (!reducedMotion && Math.hypot(x1 - x0, z1 - z0) > 0.35) {
+        const phase = (time * (redline ? 0.95 : 0.65) + pi * 0.37 + si * 0.23) % 1.0;
+        const mx = lerp(x0, x1, phase);
+        const my = lerp(py, sy, phase) + 0.14;
+        const mz = lerp(z0, z1, phase);
+        renderer._pushBillboardQuad(
+          mx,
+          my,
+          mz,
+          redline ? 0.32 : 0.24,
+          redline ? 0.32 : 0.24,
+          camera,
+          COL_IRON_CORE,
+          2.15,
+          0.84,
+          1.0,
+          0
+        );
+      }
     }
   }
 }

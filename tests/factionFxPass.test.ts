@@ -676,14 +676,62 @@ test('all 5 factions emit distinct expected FX primitives (Ironbloom, Chitin, Au
     },
     { camera, time: 4.0, viewerTeam: 0, ignoreFog: true }
   );
-  assert.equal(mock1.quads.length, 1, 'Stoked (furnaceStacks=1) should emit 1 thermal ring');
+  assert.equal(mock1.quads.length, 1, 'Stoked (furnaceStacks=1) should emit 1 rectangular thermal frame');
+  assert.equal(mock1.quads[0].mode, 14.0, 'Stoked Ironbloom frame should use Mode 14 forged perimeter shader');
+  assert.notEqual(
+    mock1.quads[0].halfW,
+    mock1.quads[0].halfD,
+    'Ironbloom thermal frame should hug rectangular 4x3 factory footprint instead of a square/circle'
+  );
   assert.ok(
     mock2.quads.filter((q) => q.cx === 20).length >= 3,
-    'Redline Overpressure (furnaceStacks=2) should emit double pulse rings + molten core glow'
+    'Redline Overpressure (furnaceStacks=2) should emit 3 layered rectangular thermal frames'
   );
   assert.ok(
     mock2.quads.some((q) => q.cx === 26 && q.mode === 8.0),
     'Anchored siege unit should emit Mode 8 ground lock bracket'
+  );
+
+  // Ironbloom Blast-Stack Turbine emits ground thermal conduits to adjacent stoked structures (and respects FoW)
+  const conduitSim: FactionFxSimLike = {
+    time: 4.0,
+    localTeam: 0,
+    teams: [{ faction: 'ironbloom' }, { faction: 'ironbloom' }],
+    fog: { isWorldVisible: () => false },
+    buildings: [
+      { id: 10, type: 'power', team: 1, faction: 'ironbloom', x: 20, z: 20, hp: 500, buildProgress: 1 },
+      {
+        id: 11,
+        type: 'factory',
+        team: 1,
+        faction: 'ironbloom',
+        x: 28,
+        z: 20,
+        hp: 600,
+        buildProgress: 1,
+        furnaceStacks: 1,
+      },
+    ],
+  };
+  const foggedConduitMock = makeMockRenderer(false);
+  renderFactionMechanicsFx(foggedConduitMock.renderer, conduitSim, {
+    camera,
+    time: 4.0,
+    viewerTeam: 0,
+    ignoreFog: false,
+  });
+  assert.equal(foggedConduitMock.totalDraws(), 0, 'Fogged enemy Ironbloom thermal conduits must emit 0 draws');
+
+  const visibleConduitMock = makeMockRenderer(true);
+  renderFactionMechanicsFx(visibleConduitMock.renderer, conduitSim, {
+    camera,
+    time: 4.0,
+    viewerTeam: 0,
+    ignoreFog: true,
+  });
+  assert.ok(
+    visibleConduitMock.lines.length >= 2,
+    'Visible Ironbloom Blast-Stack Turbine should emit molten thermal conduit lines to adjacent stoked structure'
   );
 
   // 2. Aurelia: clean idle full-shield silhouettes (0 hoops/hexes); recharging & hit shields emit soft grounded shimmer + flare
