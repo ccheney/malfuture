@@ -98,6 +98,8 @@ export interface ModelPart<TMesh = CpuMesh> {
   material?: MaterialDef;
 }
 
+export type SmokeAnchorTuple = Vec3Tuple | [number, number, number, number];
+
 export interface ModelDef<TMesh = CpuMesh> {
   id: string;
   parts: Record<string, ModelPart<TMesh>>;
@@ -107,7 +109,7 @@ export interface ModelDef<TMesh = CpuMesh> {
   faction?: string;
   w?: number;
   h?: number;
-  smokeAnchors?: Vec3Tuple[];
+  smokeAnchors?: SmokeAnchorTuple[];
   nativeScale?: boolean;
   [key: string]: unknown;
 }

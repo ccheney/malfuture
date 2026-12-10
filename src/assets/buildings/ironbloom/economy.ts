@@ -166,8 +166,8 @@ export function buildIronbloomEconomyBuildings(
         h: 4,
         faction: 'ironbloom',
         smokeAnchors: [
-          [-2.55, y0 + 3.92, -2.25],
-          [-1.65, y0 + 3.72, -2.45],
+          [-2.55, y0 + 3.92, -2.25, 1],
+          [-1.65, y0 + 3.72, -2.45, 2],
         ],
       }
     );
@@ -397,8 +397,8 @@ export function buildIronbloomEconomyBuildings(
         h: 3,
         faction: 'ironbloom',
         smokeAnchors: [
-          [2.15, y0 + 3.52, -1.55],
-          [2.85, y0 + 3.22, -1.05],
+          [2.15, y0 + 3.52, -1.55, 1],
+          [2.85, y0 + 3.22, -1.05, 2],
         ],
       }
     );
@@ -598,8 +598,8 @@ export function buildIronbloomEconomyBuildings(
         h: 2,
         faction: 'ironbloom',
         smokeAnchors: [
-          [1.72, y0 + 3.42, -1.25],
-          [2.38, y0 + 3.12, -1.25],
+          [1.72, y0 + 3.42, -1.25, 1],
+          [2.38, y0 + 3.12, -1.25, 3],
         ],
       }
     );

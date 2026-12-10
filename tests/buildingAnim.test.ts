@@ -16,7 +16,7 @@ import type {
   RendererContext,
 } from '../src/engine/render/programsAndBuffers.js';
 import { Mat4 } from '../src/engine/math.js';
-import { MeshBuilder } from '../src/engine/meshBuilder.js';
+import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
 import { buildCpuModels, type MaterialDef } from '../src/assets/models.js';
 import { enhanceBuildingsForWave4Scale } from '../src/assets/buildingScaleWave4.js';
 import { BUILDINGS, FACTION_ORDER } from '../src/game/config.js';
@@ -593,7 +593,80 @@ test('all 135 faction base buildings are nativeScale, within footprint bounds, a
           assert.ok(def.parts[role], `${fac}.${key} missing expected animated/tier part "${role}"`);
         }
       }
+
+      // Every smokeAnchor must sit directly on an actual stack vertex visible at its minTier
+      if (def.smokeAnchors) {
+        for (let aIdx = 0; aIdx < def.smokeAnchors.length; aIdx++) {
+          const anchor: readonly number[] = def.smokeAnchors[aIdx];
+          const ax = anchor[0];
+          const ay = anchor[1];
+          const az = anchor[2];
+          const minTier: number = anchor[3] ?? 1;
+          let minDist = Infinity;
+          for (const [partName, part] of Object.entries(def.parts)) {
+            if (partName === 'onlyTier1' && minTier >= 2) continue;
+            if (partName === 'onlyTier2' && minTier !== 2) continue;
+            if (partName === 'tier2' && minTier < 2) continue;
+            if (partName === 'tier3' && minTier < 3) continue;
+            if (partName === 'tier4' && minTier < 4) continue;
+            if (partName === 'upgradeRig') continue;
+            const verts = part.mesh.vertices;
+            const px = part.pivot?.[0] ?? 0;
+            const py = part.pivot?.[1] ?? 0;
+            const pz = part.pivot?.[2] ?? 0;
+            for (let i = 0; i < verts.length; i += VERTEX_STRIDE) {
+              const d = Math.hypot(verts[i] + px - ax, verts[i + 1] + py - ay, verts[i + 2] + pz - az);
+              if (d < minDist) minDist = d;
+            }
+          }
+          assert.ok(
+            minDist <= 0.25,
+            `${fac}.${key}.smokeAnchors[${aIdx}] (minTier=${minTier}) is floating (dist=${minDist.toFixed(3)})`
+          );
+        }
+      }
     }
   }
   assert.equal(totalModels, 135);
+
+  // Verify collectHeroSmokeColumns respects tier gates and emits zero plumes for smokeless factions
+  const countSmoke = (faction: string, buildings: RenderEntityData[]) =>
+    collectHeroSmokeColumns({ map: null, teams: [{ faction }], buildings }, [], null, null, null, null, null, null, cpu)
+      .length;
+  const mkRef = (id: number, yardTier: number): RenderEntityData => ({
+    id,
+    type: 'refinery',
+    team: 0,
+    x: 20,
+    y: 0,
+    z: 20,
+    hp: 500,
+    buildProgress: 1,
+    yardTier,
+  });
+
+  assert.equal(countSmoke('ironbloom', [mkRef(1, 1)]), 1, 'Ironbloom T1 refinery must emit only its single T1 stack');
+  assert.equal(countSmoke('ironbloom', [mkRef(1, 2)]), 2, 'Ironbloom T2 refinery unlocks its second smokestack');
+  assert.equal(countSmoke('chitin', [mkRef(5, 1)]), 0, 'Chitin T1 refinery has no chimneys and must emit 0 plumes');
+  assert.equal(countSmoke('chitin', [mkRef(5, 2)]), 2, 'Chitin T2 refinery emits twin bio-spore plumes');
+
+  for (const smokelessFac of ['glassbone', 'aurelia'] as const) {
+    const count = countSmoke(smokelessFac, [
+      mkRef(2, 3),
+      {
+        id: 3,
+        type: 'extractor',
+        team: 0,
+        x: 35,
+        y: 0,
+        z: 20,
+        hp: 500,
+        buildProgress: 1,
+        yardTier: 3,
+        processingActive: true,
+      },
+      { id: 4, type: 'factory', team: 0, x: 50, y: 0, z: 20, hp: 500, buildProgress: 1, trainProgress: 0.5 },
+    ]);
+    assert.equal(count, 0, `${smokelessFac} must emit 0 soot smoke columns`);
+  }
 });

@@ -121,10 +121,6 @@ function buildFactory(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<
       w: 5,
       h: 3,
       faction: 'aurelia',
-      smokeAnchors: [
-        [-4.25, y0 + 2.86, -2.05],
-        [4.25, y0 + 2.86, -2.05],
-      ],
     }
   );
 }

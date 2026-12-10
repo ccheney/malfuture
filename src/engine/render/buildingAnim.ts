@@ -268,6 +268,8 @@ export function shouldSkipBuildingPart(
   if (role === 'tier2') return tier < 2;
   if (role === 'tier3') return tier < 3;
   if (role === 'tier4') return tier < 4;
+  // Tall crowning holo halo on Command Yards only appears once the T3/T4 spire rises to meet it
+  if (role === 'holo' && entity?.type === 'yard' && tier < 3) return true;
 
   // Active upgrade scaffolding rig
   if (role === 'upgradeRig') {

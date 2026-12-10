@@ -6,6 +6,7 @@
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { PALETTE, getPalette, hexToRgb } from '../../assets/palette.js';
+import { getEffectiveBuildingTier } from './buildingAnim.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import { emitFxQuadPoints, writeFxQuadToArrays } from './subRendererCommon.js';
 import {
@@ -524,6 +525,7 @@ export function collectEmissiveSpriteCandidates(
  * out with its nucleus prop (`propIds[0]`).
  */
 const HERO_SMOKE_REFINERY_COL: readonly [number, number, number] = [0.24, 0.23, 0.26];
+const HERO_SMOKE_CHITIN_COL: readonly [number, number, number] = [0.46, 0.86, 0.34];
 
 function pushSmokeColumn(
   out: HeroSmokeColumnInstance[],
@@ -628,10 +630,22 @@ export function collectHeroSmokeColumns(
   outArg?: HeroSmokeColumnInstance[] | null,
   poolArg?: HeroSmokeColumnInstance[] | null,
   modelLibrary?: {
-    buildings?: Record<string, { smokeAnchors?: Array<[number, number, number]>; nativeScale?: boolean } | null>;
+    buildings?: Record<
+      string,
+      {
+        smokeAnchors?: Array<[number, number, number] | [number, number, number, number]>;
+        nativeScale?: boolean;
+      } | null
+    >;
     buildingsByFaction?: Record<
       string,
-      Record<string, { smokeAnchors?: Array<[number, number, number]>; nativeScale?: boolean } | null>
+      Record<
+        string,
+        {
+          smokeAnchors?: Array<[number, number, number] | [number, number, number, number]>;
+          nativeScale?: boolean;
+        } | null
+      >
     >;
   } | null
 ): HeroSmokeColumnInstance[] {
@@ -699,8 +713,13 @@ export function collectHeroSmokeColumns(
       const bz = b.z ?? 0;
       const by = b.y ?? (sampleTerrainHeight ? sampleTerrainHeight(bx, bz) : 0);
       const anchors = facModel?.smokeAnchors && facModel.smokeAnchors.length > 0 ? facModel.smokeAnchors : null;
-      // Match entityPass.ts building transform (1:1 for nativeScale models, 1.2/1.32/1.2 for legacy)
+      // Match entityPass.ts building transform (1:1 for nativeScale models, 1.2/1.32/1.2 for legacy).
+      // Native models without explicit smokeAnchors have no smokestacks and emit zero plumes.
       const isNative = Boolean(facModel?.nativeScale);
+      if (isNative && !anchors) continue;
+      const bTier = getEffectiveBuildingTier(b);
+      const isChitin = fac === 'chitin';
+      const smokeCol = isChitin ? HERO_SMOKE_CHITIN_COL : HERO_SMOKE_REFINERY_COL;
       const scaleXZ = isNative ? 1.0 : 1.2;
       const scaleY = isNative ? 1.0 : 1.32;
       const defX = isRefinery ? -2.35 : -1.15;
@@ -710,14 +729,19 @@ export function collectHeroSmokeColumns(
       const cosY = yaw !== 0 ? Math.cos(yaw) : 1;
       const sinY = yaw !== 0 ? Math.sin(yaw) : 0;
       const anchorCount = anchors ? anchors.length : 1;
+      let emittedForBuilding = 0;
       for (let aIdx = 0; aIdx < anchorCount && out.length < MAX_SMOKE_COLUMNS; aIdx++) {
         const anchor = anchors ? anchors[aIdx] : null;
+        if (anchor && anchor.length >= 4 && bTier < (anchor[3] ?? 1)) continue;
         const localX = (anchor ? anchor[0] : defX) * scaleXZ;
         const localY = (anchor ? anchor[1] : defY) * scaleY;
         const localZ = (anchor ? anchor[2] : defZ) * scaleXZ;
         const sx = bx + localX * cosY + localZ * sinY;
         const sy = by + localY - 0.14;
         const sz = bz - localX * sinY + localZ * cosY;
+        const baseW = isRefinery ? (isActive ? 1.75 : 1.55) : isFactory ? 1.1 : 1.15;
+        const baseH = isRefinery ? (isActive ? 16.5 : 14.5) : isFactory ? 10.5 : 11.0;
+        const baseEmber = isRefinery ? (isActive ? 1.15 : 0.95) : 1.1;
         pushSmokeColumn(
           out,
           pool,
@@ -725,18 +749,19 @@ export function collectHeroSmokeColumns(
           maxX,
           minZ,
           maxZ,
-          aIdx === 0 ? minDistSq : 0.25,
+          emittedForBuilding === 0 ? minDistSq : 0.25,
           sx,
           sy,
           sz,
-          isRefinery ? (isActive ? 1.75 : 1.55) : isFactory ? 1.1 : 1.15,
-          isRefinery ? (isActive ? 16.5 : 14.5) : isFactory ? 10.5 : 11.0,
+          isChitin ? baseW * 0.78 : baseW,
+          isChitin ? baseH * 0.68 : baseH,
           'refinery',
-          HERO_SMOKE_REFINERY_COL,
-          isRefinery ? (isActive ? 1.15 : 0.95) : 1.1,
+          smokeCol,
+          isChitin ? 0.12 : baseEmber,
           (b.id ?? i) * 1.41 + (isRefinery ? 0 : 0.7) + aIdx * 0.37,
           isWorldVisible
         );
+        emittedForBuilding++;
       }
     }
   }

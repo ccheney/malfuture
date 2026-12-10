@@ -190,7 +190,7 @@ function buildYard(ctx: BuildingBuilderContext, P: RustbornPalette): ModelDef<Cp
     tier4: makePart(tier4),
     crane: makePart(crane, [-2.15, y0 + 1.85, -1.65]),
     radar: makePart(radar, [1.85, y0 + 2.2, -1.9]),
-    beacon: makePart(beacon, [0, y0 + 6.45, -0.35]),
+    beacon: makePart(beacon, [-2.15, y0 + 2.35, -1.65]),
     upgradeRig: makePart(upgradeRig),
   };
 
@@ -199,8 +199,8 @@ function buildYard(ctx: BuildingBuilderContext, P: RustbornPalette): ModelDef<Cp
     h: 4,
     faction: RUSTBORN_FACTION,
     smokeAnchors: [
-      [-1.75, y0 + 4.72, -2.25],
-      [-0.92, y0 + 4.52, -2.25],
+      [-1.75, y0 + 4.72, -2.25, 3],
+      [-0.92, y0 + 4.52, -2.25, 3],
     ],
   });
 }
@@ -441,8 +441,8 @@ function buildRefinery(ctx: BuildingBuilderContext, P: RustbornPalette): ModelDe
       h: 3,
       faction: RUSTBORN_FACTION,
       smokeAnchors: [
-        [2.55, y0 + 3.85, -1.65],
-        [1.65, y0 + 4.15, -1.65],
+        [2.55, y0 + 3.85, -1.65, 1],
+        [1.65, y0 + 4.15, -1.65, 2],
       ],
     }
   );
@@ -670,8 +670,8 @@ function buildExtractor(ctx: BuildingBuilderContext, P: RustbornPalette): ModelD
       h: 2,
       faction: RUSTBORN_FACTION,
       smokeAnchors: [
-        [1.75, y0 + 3.35, -0.95],
-        [0.92, y0 + 3.62, -0.95],
+        [1.75, y0 + 3.35, -0.95, 1],
+        [0.92, y0 + 3.62, -0.95, 2],
       ],
     }
   );

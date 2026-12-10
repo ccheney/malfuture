@@ -333,7 +333,7 @@ export function buildIronbloomTechAndWallBuildings(
         w: 5,
         h: 5,
         faction: 'ironbloom',
-        smokeAnchors: [[0, y0 + 7.42, 0]],
+        smokeAnchors: [[0, y0 + 7.42, 0, 3]],
       }
     );
   })();
