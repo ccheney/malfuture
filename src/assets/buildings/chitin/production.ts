@@ -15,7 +15,6 @@ import {
   addChitinPad,
   addOrchidBioSac,
   addSegmentedCarapaceShell,
-  addSporeVentStack,
   addSymbiontDroneMesh,
   addVertebraRibArch,
   type ChitinPalette,
@@ -102,9 +101,9 @@ export function buildChitinProductionBuildings(
     }
     body.addBeveledBox(0, y0 + 2.15, 2.32, 4.42, 0.46, 0.68, 0.08, pal.chitinPlate);
 
-    // Twin rear spore chimneys (`smokeAnchors`)
-    const ventY1 = addSporeVentStack(body, -3.55, y0, -1.85, 2.35, 0.3, pal);
-    const ventY2 = addSporeVentStack(body, 3.55, y0, -1.85, 2.35, 0.3, pal);
+    // Rear bio-crystal nodules (matches 05_factory_and_bays.png: clean ribcage bio-forge with no smokestacks)
+    body.addCrystalCluster(-3.45, y0, -1.85, 3, 0.36, 0.85, { ...CHITIN_ACID_CRYSTALS, seed: 311, emissive: 1.4 });
+    body.addCrystalCluster(3.45, y0, -1.85, 3, 0.36, 0.85, { ...CHITIN_ACID_CRYSTALS, seed: 313, emissive: 1.4 });
 
     // Traversing bio-nerve gestation carriage (`gantryBridge`) + flexing shaping tendrils (`weldArmL/R`)
     const gantryBridge = new MeshBuilder();
@@ -178,10 +177,6 @@ export function buildChitinProductionBuildings(
         w: 5,
         h: 3,
         faction: 'chitin',
-        smokeAnchors: [
-          [-3.55, ventY1, -1.85],
-          [3.55, ventY2, -1.85],
-        ],
       }
     );
   })();

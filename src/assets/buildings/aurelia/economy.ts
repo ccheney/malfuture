@@ -252,10 +252,6 @@ function buildPower(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<Cp
       w: 3,
       h: 2,
       faction: 'aurelia',
-      smokeAnchors: [
-        [0, y0 + 2.05, 0],
-        [-1.75, y0 + 1.15, -1.25],
-      ],
     }
   );
 }
@@ -370,10 +366,6 @@ function buildRefinery(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef
       w: 4,
       h: 3,
       faction: 'aurelia',
-      smokeAnchors: [
-        [-2.25, y0 + 3.62, -1.65],
-        [2.25, y0 + 3.62, -1.65],
-      ],
     }
   );
 }
@@ -557,10 +549,6 @@ function buildExtractor(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDe
       w: 3,
       h: 2,
       faction: 'aurelia',
-      smokeAnchors: [
-        [-1.25, y0 + 1.92, -1.48],
-        [1.25, y0 + 1.92, -1.48],
-      ],
     }
   );
 }
@@ -744,10 +732,6 @@ function buildGeotap(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<C
       w: 3,
       h: 3,
       faction: 'aurelia',
-      smokeAnchors: [
-        [-2.28, y0 + 1.28, 0],
-        [2.28, y0 + 1.28, 0],
-      ],
     }
   );
 }

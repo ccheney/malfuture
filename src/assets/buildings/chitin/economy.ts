@@ -227,8 +227,8 @@ export function buildChitinEconomyBuildings(
       );
     }
 
-    const ventY1 = addSporeVentStack(body, -2.05, y0, -1.02, 1.38, 0.24, pal);
-    const ventY2 = addSporeVentStack(body, 2.02, y0, -0.92, 1.24, 0.22, pal);
+    addSporeVentStack(body, -2.05, y0, -1.02, 1.38, 0.24, pal);
+    addSporeVentStack(body, 2.02, y0, -0.92, 1.24, 0.22, pal);
 
     // Rotating bio-cilia energy whorls (`turbine`, `turbine2`) + breathing gill flap (`heatVent`)
     const turbine = new MeshBuilder();
@@ -264,10 +264,6 @@ export function buildChitinEconomyBuildings(
         w: 3,
         h: 2,
         faction: 'chitin',
-        smokeAnchors: [
-          [-2.05, ventY1, -1.02],
-          [2.02, ventY2, -0.92],
-        ],
       }
     );
   })();
@@ -309,8 +305,8 @@ export function buildChitinEconomyBuildings(
     addPeristalticDock(body, 2.28, y0, 0.58, 1.78, 2.35, '+z', pal);
     body.addCrystalCluster(2.38, y0, -1.55, 4, 0.42, 0.92, { ...CHITIN_ACID_CRYSTALS, seed: 247, emissive: 1.4 });
 
-    // T1 rear-left bio-spore chimney stack
-    const ventY1 = addSporeVentStack(body, -2.52, y0, -1.48, 2.18, 0.28, pal);
+    // T1 rear crystal accent (matches 03_refinery_t1_t3.png: T1 has no chimneys; T2 grows twin spore chimneys)
+    body.addCrystalCluster(-2.35, y0, -1.48, 3, 0.34, 0.76, { ...CHITIN_ACID_CRYSTALS, seed: 251, emissive: 1.4 });
 
     // Growing raw Vitrix crystal pile inside digestive maw (`hopperCargo`)
     const hopperCargo = new MeshBuilder();
@@ -332,7 +328,7 @@ export function buildChitinEconomyBuildings(
     // T2+: Thermal Bio-Cracker — Twin tall curving carapace spore chimneys + radial peristaltic root-docks
     const tier2 = new MeshBuilder();
     const ventY2 = addSporeVentStack(tier2, 0.95, y0 + 0.2, -1.78, 2.85, 0.34, pal);
-    addSporeVentStack(tier2, -2.18, y0 + 0.2, -1.78, 2.75, 0.32, pal);
+    const ventY2b = addSporeVentStack(tier2, -2.18, y0 + 0.2, -1.78, 2.75, 0.32, pal);
     // Additional radial webbed peristaltic docks on left (-X) and right (+X) edges
     addPeristalticDock(tier2, -2.72, y0, 0.35, 1.38, 1.75, '-x', pal);
     addPeristalticDock(tier2, 2.65, y0, -0.78, 1.32, 1.65, '+x', pal);
@@ -393,8 +389,8 @@ export function buildChitinEconomyBuildings(
         h: 3,
         faction: 'chitin',
         smokeAnchors: [
-          [-2.52, ventY1, -1.48],
-          [0.95, ventY2, -1.78],
+          [-2.18, ventY2b, -1.78, 2],
+          [0.95, ventY2, -1.78, 2],
         ],
       }
     );
@@ -566,8 +562,6 @@ export function buildChitinEconomyBuildings(
       tier2.addCylinder(sx * 1.12, y0 + 0.36, 0.48, 0.52, 0.58, 0.18, 7, pal.acidPool);
     }
     addVertebraRibArch(tier2, 0, y0 + 0.55, -0.45, 3.45, 1.98, 0.2, pal, pal.acidGlow);
-    const ventY1 = addSporeVentStack(tier2, -1.85, y0 + 0.15, -1.08, 2.05, 0.24, pal);
-    const ventY2 = addSporeVentStack(tier2, 1.85, y0 + 0.15, -1.08, 2.05, 0.24, pal);
 
     // T3: Calcified Bio-Kiln — Towering armored kiln-spire with crystal crown & front alloy-ingot acid sluice
     const tier3 = new MeshBuilder();
@@ -607,10 +601,6 @@ export function buildChitinEconomyBuildings(
         w: 3,
         h: 2,
         faction: 'chitin',
-        smokeAnchors: [
-          [-1.85, ventY1, -1.08],
-          [1.85, ventY2, -1.08],
-        ],
       }
     );
   })();
@@ -712,8 +702,8 @@ export function buildChitinEconomyBuildings(
     // Twin steaming bio-condenser domes flanking the rear spine
     addOrchidBioSac(body, -1.65, y0 + 0.72, -1.18, 0.76, 0.68, 0.76, pal, pal.membrane, pal.carapace);
     addOrchidBioSac(body, 1.65, y0 + 0.72, -1.18, 0.76, 0.68, 0.76, pal, pal.membrane, pal.carapace);
-    const ventY1 = addSporeVentStack(body, -1.92, y0 + 0.22, -1.48, 1.88, 0.24, pal);
-    const ventY2 = addSporeVentStack(body, 1.92, y0 + 0.22, -1.48, 1.88, 0.24, pal);
+    addSporeVentStack(body, -1.92, y0 + 0.22, -1.48, 1.88, 0.24, pal);
+    addSporeVentStack(body, 1.92, y0 + 0.22, -1.48, 1.88, 0.24, pal);
     body.addCrystalCluster(0, y0, -2.15, 3, 0.34, 0.78, { ...CHITIN_ORCHID_CRYSTALS, seed: 285, emissive: 1.4 });
 
     // Corkscrew calcified bio-bone taproot drill plunging into the glowing geothermal vent (`boreHead`)
@@ -748,10 +738,6 @@ export function buildChitinEconomyBuildings(
         w: 3,
         h: 3,
         faction: 'chitin',
-        smokeAnchors: [
-          [-1.92, ventY1, -1.48],
-          [1.92, ventY2, -1.48],
-        ],
       }
     );
   })();

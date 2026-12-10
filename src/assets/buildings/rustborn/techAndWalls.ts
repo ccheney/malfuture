@@ -363,8 +363,8 @@ function buildWonder(ctx: BuildingBuilderContext, P: RustbornPalette): ModelDef<
       h: 5,
       faction: RUSTBORN_FACTION,
       smokeAnchors: [
-        [-1.85, y0 + 7.1, 0],
-        [1.85, y0 + 7.1, 0],
+        [-1.85, y0 + 7.1, 0, 3],
+        [1.85, y0 + 7.1, 0, 3],
       ],
     }
   );

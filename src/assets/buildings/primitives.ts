@@ -19,6 +19,7 @@ import type {
   ModelDef,
   ModelFactoryHelpers,
   ModelPart,
+  SmokeAnchorTuple,
   Vec3Tuple,
 } from '../models.js';
 
@@ -32,7 +33,7 @@ export interface NativeModelExtra {
   w?: number;
   h?: number;
   faction?: string;
-  smokeAnchors?: Vec3Tuple[];
+  smokeAnchors?: SmokeAnchorTuple[];
   radius?: number;
   [key: string]: unknown;
 }

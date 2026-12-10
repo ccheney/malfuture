@@ -263,10 +263,6 @@ export function buildGlassboneEconomy(
         w: 3,
         h: 2,
         faction: 'glassbone',
-        smokeAnchors: [
-          [-2.12, y0 + 1.18, -0.68],
-          [2.12, y0 + 1.18, -0.68],
-        ],
       }
     );
   })();
@@ -417,17 +413,13 @@ export function buildGlassboneEconomy(
         tier3: makePart(tier3),
         hopperCargo: makePart(hopperCargo, [0, y0 + 0.16, 1.35]),
         crusher: makePart(crusher, [0, y0 + 0.88, -0.35]),
-        beacon: makePart(beacon, [0, y0 + 2.96, -1.55]),
+        beacon: makePart(beacon, [0, y0 + 1.85, -1.35]),
         upgradeRig: makePart(upgradeRig),
       },
       {
         w: 4,
         h: 3,
         faction: 'glassbone',
-        smokeAnchors: [
-          [-2.25, y0 + 2.28, -1.65],
-          [2.25, y0 + 2.28, -1.65],
-        ],
       }
     );
   })();
@@ -640,10 +632,6 @@ export function buildGlassboneEconomy(
         w: 3,
         h: 2,
         faction: 'glassbone',
-        smokeAnchors: [
-          [-1.96, y0 + 1.78, -1.12],
-          [1.96, y0 + 1.78, -1.12],
-        ],
       }
     );
   })();
@@ -801,7 +789,6 @@ export function buildGlassboneEconomy(
         w: 3,
         h: 3,
         faction: 'glassbone',
-        smokeAnchors: [[0, y0 + 3.55, 0]],
       }
     );
   })();

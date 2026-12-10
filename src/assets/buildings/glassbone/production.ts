@@ -138,10 +138,6 @@ export function buildGlassboneProduction(
         w: 5,
         h: 3,
         faction: 'glassbone',
-        smokeAnchors: [
-          [-3.55, y0 + 2.02, -1.88],
-          [3.55, y0 + 2.02, -1.88],
-        ],
       }
     );
   })();
@@ -348,8 +344,8 @@ export function buildGlassboneProduction(
     for (let i = 0; i < droneCoords.length; i++) {
       const [dx, dz] = droneCoords[i];
       const dm = new MeshBuilder();
-      addMicroDroneMesh(dm, 0, 0, 0, 1.28, pal.obsidian, pal.chromeWhite, pal.holoCyan);
-      droneParts[`droneSlot${i}`] = makePart(dm, [dx, y0 + 2.18, dz]);
+      addMicroDroneMesh(dm, 0, 0, 0, 1.38, pal.chromeWhite, pal.holoIce, pal.holoCyan);
+      droneParts[`droneSlot${i}`] = makePart(dm, [dx, y0 + 2.86, dz]);
     }
 
     // Active nanite drone fabricator head
