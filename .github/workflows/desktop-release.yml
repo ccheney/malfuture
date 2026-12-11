@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build-tauri:
@@ -188,6 +189,7 @@ jobs:
         with:
           name: tauri-${{ matrix.locale }}-${{ matrix.target.platformKey }}
           path: staged-release/${{ matrix.locale }}-${{ matrix.target.platformKey }}/*
+          retention-days: 1
           if-no-files-found: error
 
   deploy-vercel:
@@ -270,3 +272,27 @@ jobs:
           fi
           gh release upload "$TAG" release-upload/* --clobber
           gh release edit "$TAG" --draft=false --latest
+
+      - name: Rotate old GitHub Releases (keep latest 2, preserve Git tags)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r old_tag; do
+            [ -n "$old_tag" ] || continue
+            echo "Pruning old GitHub Release $old_tag (keeping Git tag)..."
+            gh release delete "$old_tag" -R "${{ github.repository }}" --yes
+          done < <(gh release list -R "${{ github.repository }}" --exclude-drafts --limit 100 --json tagName,isLatest \
+            --jq 'map(select(.isLatest | not)) | .[1:] | .[].tagName')
+
+      - name: Delete temporary CI build artifacts for this run
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" >/dev/null || true
+          done < <(gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false) | .id')
