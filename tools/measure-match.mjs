@@ -6,9 +6,9 @@
  * For a V8 profile, add --cpu-prof before the script name.
  */
 import { createHash } from 'node:crypto';
-import { WORLD_SIZE } from '../src/engine/math.js';
+import { matchConfig, deployArmies } from './bench/scenarios.mjs';
 import { Simulation } from '../src/game/simulation.js';
-import { SIM_DT, FACTION_ORDER } from '../src/game/config.js';
+import { SIM_DT } from '../src/game/config.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
 
 const offline = process.argv.includes('--offline');
@@ -26,17 +26,7 @@ if (
 ) {
   throw new Error('Expected 2–6 players, positive ticks and nonnegative reinforcements');
 }
-const config = {
-  mapId,
-  seed: 1337,
-  procedural: { players },
-  slots: Array.from({ length: players }, (_, i) => ({
-    faction: FACTION_ORDER[i % FACTION_ORDER.length],
-    allianceTeam: i + 1,
-    isHuman: offline && i === 0,
-    difficulty: 'brutal',
-  })),
-};
+const config = matchConfig(players, mapId, offline);
 const samples = new Map();
 const wireHash = createHash('sha256');
 const record = (key, start) => {
@@ -51,18 +41,7 @@ if (host.teams.length !== players) throw new Error('Map does not support request
 const guest = offline ? null : new Simulation({ ...config, isNetClient: true, localTeam: 1 });
 // Dense, converging armies exercise movement, target acquisition and large snapshots.
 const orderStart = performance.now();
-const center = WORLD_SIZE / 2;
-for (let team = 0; team < players && reinforcements; team++) {
-  const ids = [];
-  const angle = (team * Math.PI * 2) / players;
-  for (let i = 0; i < reinforcements; i++) {
-    const x = center + 48 * Math.cos(angle) + (i % 10) * 2 - 9;
-    const z = center + 48 * Math.sin(angle) + Math.floor(i / 10) * 2 - 9;
-    const unit = host.spawnUnit(team, i % 3 ? 'droid' : 'scout', x, z);
-    if (unit) ids.push(unit.id);
-  }
-  host.issueMove(ids, center, center, { attackMove: true });
-}
+deployArmies(host, players, reinforcements);
 if (reinforcements) record('deploy', orderStart);
 let hostBase = null;
 let guestBase = null;

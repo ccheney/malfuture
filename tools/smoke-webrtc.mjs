@@ -1,10 +1,21 @@
-// node tools/smoke-webrtc.mjs
+// node tools/smoke-webrtc.mjs [--json-host | --json-guest] [--stress]
 // Exercise the real ordered WebRTC data channel inside one temporary Chrome
 // profile. Manual SDP remains in the page. No external signaling or ICE servers.
 import assert from 'node:assert/strict';
 import { runInLocalPage, runToolMain } from './cdp-browser.mjs';
 
-async function localMatch() {
+async function localMatch({ jsonHost, jsonGuest, stress }) {
+  const { matchConfig, deployArmies } = await import('/tools/bench/scenarios.mjs');
+  const send = RTCDataChannel.prototype.send;
+  let binaryFrames = 0;
+  let binaryBytes = 0;
+  RTCDataChannel.prototype.send = function (data) {
+    if (data instanceof ArrayBuffer) {
+      binaryFrames++;
+      binaryBytes += data.byteLength;
+    }
+    return send.call(this, data);
+  };
   const { NetSession } = await import('/src/net/netSync.ts');
   const { Simulation } = await import('/src/game/simulation.ts');
   const roomOpts = {
@@ -14,23 +25,19 @@ async function localMatch() {
     trackers: [],
     iceServers: [],
   };
-  const settings = {
-    mapId: 'rustbasin',
-    seed: 1337,
-    slots: [
-      { faction: 'ironbloom', isHuman: true, allianceTeam: 1 },
-      { faction: 'glassbone', isHuman: true, allianceTeam: 2 },
-    ],
-  };
+  const settings = matchConfig(stress ? 6 : 2, stress ? 'helios_commons' : 'rustbasin');
+  settings.slots[0].isHuman = settings.slots[1].isHuman = true;
   const authority = new Simulation(settings);
   const replica = new Simulation({ ...settings, localTeam: 1, isNetClient: true });
+  if (stress) deployArmies(authority, 6, 80);
+  const peakAtStart = authority.units.length;
   let received = 0,
     lastTick = 0,
     errors = 0,
     rejected = 0,
     commands = 0;
   const host = new NetSession({
-    roomOpts,
+    roomOpts: { ...roomOpts, binarySnapshots: !jsonHost },
     onError: () => errors++,
     onCommand: (team, cmd, payload) => {
       const applied = authority.executeNetCommand(team, cmd, payload);
@@ -39,7 +46,7 @@ async function localMatch() {
     },
   });
   const guest = new NetSession({
-    roomOpts,
+    roomOpts: { ...roomOpts, binarySnapshots: !jsonGuest },
     onError: () => errors++,
     onSnapshot: (snap) => {
       if (!replica.applyNetSnapshot(snap) || snap.tick <= lastTick) rejected++;
@@ -56,7 +63,9 @@ async function localMatch() {
     throw new Error(label + ' timeout, errors ' + errors + ', received ' + received);
   };
   try {
-    const offer = await host.createManualInviteToken({ initialLobby: { mapId: settings.mapId, playerCount: 2 } });
+    const offer = await host.createManualInviteToken({
+      initialLobby: { mapId: settings.mapId, playerCount: settings.slots.length },
+    });
     const answer = await guest.acceptManualOfferToken(offer, 'Local test');
     await host.completeManualAnswerToken(answer);
     await until(() => guest.getLocalTeam() === 1 && host.getPeers().length === 1, 'local RTC lobby');
@@ -84,6 +93,9 @@ async function localMatch() {
     return {
       ack: ack?.status,
       commands,
+      binaryFrames,
+      binaryBytes,
+      peakAtStart,
       sent,
       received,
       lastTick,
@@ -102,8 +114,14 @@ async function localMatch() {
 }
 
 runToolMain(async () => {
-  const result = await runInLocalPage(localMatch);
+  const jsonHost = process.argv.includes('--json-host');
+  const jsonGuest = process.argv.includes('--json-guest');
+  const stress = process.argv.includes('--stress');
+  const result = await runInLocalPage(localMatch, { jsonHost, jsonGuest, stress });
   console.log(JSON.stringify(result, null, 2));
+  if (jsonGuest || jsonHost) assert.equal(result.binaryFrames, 0);
+  else assert.ok(result.binaryFrames >= result.received, 'expected binary snapshots on the data channel');
+  if (stress) assert.equal(result.peakAtStart, 504);
   assert.equal(result.ack, 'applied');
   assert.equal(result.commands, 1);
   assert.equal(result.sent, 60);
