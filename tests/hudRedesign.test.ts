@@ -1915,7 +1915,7 @@ const NON_DEFAULT_PATCHES: Record<string, Partial<StoredSettingsShape>> = {
 };
 
 test('Settings persistence: every setting keeps a non-default value through a reload', () => {
-  const keys = Object.keys(DEFAULT_SETTINGS).filter((k) => k !== 'rtsDefaultsV2');
+  const keys = Object.keys(DEFAULT_SETTINGS).filter((k) => k !== 'rtsDefaultsV2' && k !== 'introDefaultV2');
   assert.deepEqual(Object.keys(NON_DEFAULT_PATCHES).sort(), keys.sort(), 'every setting has a round-trip case');
 
   const defaultsRecord = DEFAULT_SETTINGS as unknown as Record<string, unknown>;
@@ -2020,6 +2020,18 @@ test('Settings persistence: the settings key wins over the keybind and intro mir
   assert.equal(b.matchIntroMode, 'always');
   assert.equal(b.resetCameraAtStart, true);
   assert.equal(b.masterVol, 0.3);
+
+  // Legacy pre-migration 'first_visit' upgrades to 'always'; explicit post-migration 'first_visit' persists
+  const legacyFirstVisit = loadStoredSettings(
+    memoryStorage({
+      [SETTINGS_STORAGE_KEY]: JSON.stringify({ rtsDefaultsV2: true, matchIntroMode: 'first_visit' }),
+      [INTRO_SETTINGS_STORAGE_KEY]: JSON.stringify({ matchIntroMode: 'first_visit', visitedMapIds: ['rustbasin'] }),
+    })
+  );
+  assert.equal(legacyFirstVisit.matchIntroMode, 'always');
+  const explicitFirstVisit = memoryStorage();
+  applyAndSave(explicitFirstVisit, loadStoredSettings(explicitFirstVisit), { matchIntroMode: 'first_visit' });
+  assert.equal(loadStoredSettings(explicitFirstVisit).matchIntroMode, 'first_visit');
 
   // No settings key at all (first boot)
   const firstBoot = loadStoredSettings(memoryStorage({ [KEYBINDS_STORAGE_KEY]: JSON.stringify(stale) }));

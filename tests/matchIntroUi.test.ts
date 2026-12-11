@@ -800,13 +800,13 @@ test('Match intro settings persist safely (SSR/Node fallback), honor reduced mot
   clearIntroSettingsMemoryFallback();
   const initialFallback = loadIntroSettings();
   assert.equal(initialFallback.matchIntroMode, DEFAULT_MATCH_INTRO_MODE);
-  assert.equal(initialFallback.matchIntroMode, 'first_visit');
+  assert.equal(initialFallback.matchIntroMode, 'always');
   assert.equal(initialFallback.resetCameraAtStart, DEFAULT_RESET_CAMERA_AT_START);
   assert.deepEqual(initialFallback.visitedMapIds, []);
 
-  saveIntroSettings({ matchIntroMode: 'always', resetCameraAtStart: true, savedCameraHeight: 68 });
+  saveIntroSettings({ matchIntroMode: 'first_visit', resetCameraAtStart: true, savedCameraHeight: 68 });
   const reloadedFallback = loadIntroSettings();
-  assert.equal(reloadedFallback.matchIntroMode, 'always');
+  assert.equal(reloadedFallback.matchIntroMode, 'first_visit');
   assert.equal(reloadedFallback.resetCameraAtStart, true);
   assert.equal(reloadedFallback.savedCameraHeight, 68);
   clearIntroSettingsMemoryFallback();
@@ -823,7 +823,20 @@ test('Match intro settings persist safely (SSR/Node fallback), honor reduced mot
     },
   };
   backing.set(INTRO_SETTINGS_STORAGE_KEY, '{not-valid-json');
-  assert.equal(loadIntroSettings(mockStorage).matchIntroMode, 'first_visit');
+  assert.equal(loadIntroSettings(mockStorage).matchIntroMode, 'always');
+
+  // Legacy default ('first_visit' without introDefaultV2) upgrades to 'always'; explicit 'never' stays 'never'
+  backing.set(
+    INTRO_SETTINGS_STORAGE_KEY,
+    JSON.stringify({ matchIntroMode: 'first_visit', resetCameraAtStart: false, visitedMapIds: ['rustbasin'] })
+  );
+  assert.equal(loadIntroSettings(mockStorage).matchIntroMode, 'always');
+  backing.set(
+    INTRO_SETTINGS_STORAGE_KEY,
+    JSON.stringify({ matchIntroMode: 'never', resetCameraAtStart: false, visitedMapIds: ['rustbasin'] })
+  );
+  assert.equal(loadIntroSettings(mockStorage).matchIntroMode, 'never');
+  backing.clear();
 
   saveIntroSettings({ matchIntroMode: 'first_visit', resetCameraAtStart: false }, mockStorage);
   assert.equal(

@@ -58,6 +58,7 @@ export interface MainSettings extends DialogsSettingsState {
   dayNightEnabled: boolean;
   weatherEnabled: boolean;
   matchIntroMode: MatchIntroMode;
+  introDefaultV2?: boolean;
   resetCameraAtStart: boolean;
   colorblindMode: ColorblindMode;
   captionsEnabled: boolean;
@@ -96,6 +97,7 @@ export const DEFAULT_SETTINGS: Readonly<MainSettings> = Object.freeze({
   dayNightEnabled: true,
   weatherEnabled: true,
   matchIntroMode: DEFAULT_MATCH_INTRO_MODE,
+  introDefaultV2: true,
   resetCameraAtStart: DEFAULT_RESET_CAMERA_AT_START,
   colorblindMode: 'normal',
   captionsEnabled: true,
@@ -129,6 +131,8 @@ export function normalizeStoredSettings(
 ): MainSettings {
   const d = DEFAULT_SETTINGS;
   const migratedRts = Boolean(parsed.rtsDefaultsV2);
+  const migratedIntro = Boolean(parsed.introDefaultV2);
+  const parsedIntroMode = parsed.matchIntroMode !== undefined ? normalizeMatchIntroMode(parsed.matchIntroMode) : null;
   return {
     masterVol: rangeOr(parsed.masterVol, d.masterVol, 0, 1),
     sfxVol: rangeOr(parsed.sfxVol, d.sfxVol, 0, 1),
@@ -158,7 +162,12 @@ export function normalizeStoredSettings(
     dayNightEnabled: boolOr(parsed.dayNightEnabled, true),
     weatherEnabled: boolOr(parsed.weatherEnabled, true),
     matchIntroMode:
-      parsed.matchIntroMode !== undefined ? normalizeMatchIntroMode(parsed.matchIntroMode) : fallback.matchIntroMode,
+      parsedIntroMode !== null
+        ? !migratedIntro && parsedIntroMode === 'first_visit'
+          ? d.matchIntroMode
+          : parsedIntroMode
+        : fallback.matchIntroMode,
+    introDefaultV2: true,
     resetCameraAtStart:
       parsed.resetCameraAtStart !== undefined ? Boolean(parsed.resetCameraAtStart) : fallback.resetCameraAtStart,
     colorblindMode: normalizeColorblindMode(parsed.colorblindMode),

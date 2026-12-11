@@ -3,7 +3,7 @@
  *
  * UI-layer module (not pure): it reads `localStorage`, `matchMedia` and the wall clock, so it lives under
  * `src/ui/` and nothing on the simulation path may import it. It stays Node-safe for tests. It manages:
- *   1. `matchIntroMode`: `'always' | 'first_visit' | 'never'` (default `'first_visit'`), tracking visited map IDs
+ *   1. `matchIntroMode`: `'always' | 'first_visit' | 'never'` (default `'always'`), tracking visited map IDs
  *   2. `resetCameraAtStart`: boolean (default `false`; preserves saved camera zoom when off)
  *   3. `savedCameraHeight`: optional persisted camera zoom height
  *   4. `prefersReducedMotion`, `shouldPlayMatchIntro`, `resolveMatchCameraPose`, and `MatchIntroSession`
@@ -14,7 +14,7 @@ import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
 export type MatchIntroMode = 'always' | 'first_visit' | 'never';
 
 export const MATCH_INTRO_MODES: readonly MatchIntroMode[] = Object.freeze(['always', 'first_visit', 'never'] as const);
-export const DEFAULT_MATCH_INTRO_MODE: MatchIntroMode = 'first_visit';
+export const DEFAULT_MATCH_INTRO_MODE: MatchIntroMode = 'always';
 export const DEFAULT_RESET_CAMERA_AT_START = false;
 export const INTRO_SETTINGS_STORAGE_KEY = 'malfuture.introSettings.v1';
 
@@ -133,10 +133,12 @@ export function loadIntroSettings(storage?: IntroStorageLike | null): IntroSetti
   try {
     const raw = store.getItem(INTRO_SETTINGS_STORAGE_KEY);
     if (!raw) return createDefaultIntroSettings();
-    const parsed = JSON.parse(raw) as Partial<IntroSettingsState> | null;
+    const parsed = JSON.parse(raw) as (Partial<IntroSettingsState> & { introDefaultV2?: boolean }) | null;
     if (!parsed || typeof parsed !== 'object') return createDefaultIntroSettings();
+    const rawMode = normalizeMatchIntroMode(parsed.matchIntroMode);
+    const matchIntroMode = !parsed.introDefaultV2 && rawMode === 'first_visit' ? DEFAULT_MATCH_INTRO_MODE : rawMode;
     return {
-      matchIntroMode: normalizeMatchIntroMode(parsed.matchIntroMode),
+      matchIntroMode,
       resetCameraAtStart: Boolean(parsed.resetCameraAtStart),
       visitedMapIds: normalizeVisitedMapIds(parsed.visitedMapIds),
       savedCameraHeight: normalizeSavedHeight(parsed.savedCameraHeight),
@@ -162,7 +164,7 @@ export function saveIntroSettings(
     savedCameraHeight:
       patch.savedCameraHeight !== undefined ? normalizeSavedHeight(patch.savedCameraHeight) : current.savedCameraHeight,
   };
-  const serialized = JSON.stringify(next);
+  const serialized = JSON.stringify({ ...next, introDefaultV2: true });
   try {
     store.setItem(INTRO_SETTINGS_STORAGE_KEY, serialized);
   } catch {
