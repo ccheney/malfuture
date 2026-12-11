@@ -4,7 +4,7 @@ This runbook covers local development, verification gates, architecture overview
 
 ## Repository layout
 
-`package.json` contains `devDependencies` only (`@moreplease/glslang`, `@tauri-apps/cli`, `@types/node`, `jscpd`, `typescript`, `vite` aliased to `@voidzero-dev/vite-plus-core`, and `vite-plus`); the shipped browser bundle has zero runtime libraries. Source code and tests under `src/`, `api/`, `tests/`, `middleware.ts`, and `vite.config.ts` compile as strict TypeScript (`strict: true`, `verbatimModuleSyntax: true`, `erasableSyntaxOnly: true`, `allowJs: false`).
+`package.json` contains `devDependencies` only (`@moreplease/glslang`, `@tauri-apps/cli`, `@types/node`, `jscpd`, `protobufjs` for benchmarks, `typescript`, `vite` aliased to `@voidzero-dev/vite-plus-core`, and `vite-plus`). The shipped browser bundle has zero runtime libraries. Source code and tests under `src/`, `api/`, `tests/`, `middleware.ts`, and `vite.config.ts` compile as strict TypeScript (`strict: true`, `verbatimModuleSyntax: true`, `erasableSyntaxOnly: true`, `allowJs: false`).
 
 | Path | Contents |
 | --- | --- |
@@ -23,6 +23,8 @@ This runbook covers local development, verification gates, architecture overview
 | `assets/` | Static runtime audio (`music/`, `sfx/`, `sfx/voices/<locale>/`), fonts, posters, portraits, localized OG cards (`og/`) |
 | `tests/` | TypeScript Vite+ test suites covering simulation, maps, AI, shaders, UI, i18n, PQC, signaling, networking, replays, and WebMCP |
 | `tools/` | Offline GLSL validator (`verify-shaders.mjs`), AI mirror-balance runner, per-locale Tauri build/staging scripts, voice splitting, screenshot capture |
+
+See the [performance study](performance.md) and [WebRTC codec comparison](multiplayer-performance.md) for reproducible benchmarks and version checks.
 
 ## Local development and verification
 
