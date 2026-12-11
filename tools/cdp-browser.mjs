@@ -52,8 +52,8 @@ export async function getFreePort() {
 }
 
 export async function startViteDevServer(port) {
-  const viteBin = path.resolve(ROOT, 'node_modules/vite/bin/vite.js');
-  const proc = spawn(process.execPath, [viteBin, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  const viteBin = path.resolve(ROOT, 'node_modules/vite-plus/bin/vp');
+  const proc = spawn(process.execPath, [viteBin, 'dev', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
     cwd: ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
