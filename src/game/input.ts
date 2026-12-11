@@ -1049,6 +1049,10 @@ export class InputController {
   }
 
   private _isFullscreenRtsCursorActive(): boolean {
+    // In Tauri Desktop (macOS WKWebView, Windows WebView2, Linux WebKitGTK), unlocked fullscreen
+    // uses the OS hardware-composited RTS reticle cursor rather than hiding the OS pointer with
+    // `cursor: none` + a JS DOM reticle (which breaks on macOS Spaces swipes and lags on 120Hz displays).
+    if (isTauriRuntime()) return false;
     return Boolean(
       this.nativeRtsControls &&
       !this._isBlocked() &&
@@ -1390,8 +1394,6 @@ export class InputController {
     }
     if (!this._edgeScrollEnabled && this.isPointerLocked()) {
       this.releasePointerLock();
-    } else if (isTauriRuntime() && this._edgeScrollEnabled && !this.isPointerLocked()) {
-      void this.requestConfinedPointer();
     }
     this._syncVirtualCursorState();
     return this.acquireKeyboardLock();
@@ -1481,13 +1483,16 @@ export class InputController {
         (e) => {
           if (this._isBlocked()) {
             this.pointerInside = false;
+            if (this._pointerLocked || this.virtualCursor.active) {
+              this.releaseLocks();
+            }
             return;
           }
           if (!this.isPointerLocked()) {
             this._sampleUnlockedMovementScale(e);
             this._pointerOverHud = Boolean(e.target && e.target !== this.canvas && e.target !== window);
             this._updatePointerPos(e);
-            if (this._isFullscreenRtsCursorActive()) {
+            if (this._isFullscreenRtsCursorActive() || isTauriRuntime()) {
               this._syncVirtualCursorState(false);
             }
           }

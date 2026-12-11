@@ -20,7 +20,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        locale: ['en', 'zh-CN', 'ru', 'de', 'es', 'ko', 'ja']
         target:
           - platform: macos-latest
             platformKey: macos-arm64
@@ -64,15 +63,24 @@ jobs:
         with:
           bun-version: 1.4.5
 
+      - name: Cache Bun dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target.rustTarget }}
 
-      - name: Rust cache
+      - name: Rust cache (warm per-platform target & registry)
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
+          shared-key: 'tauri-${{ matrix.target.platformKey }}'
 
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
@@ -124,47 +132,73 @@ jobs:
           echo "APPLE_API_KEY_PATH=$API_KEY_PATH" >> "$GITHUB_ENV"
           echo "MALFUTURE_SIGNING_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
 
-      - name: Build single-locale signed Tauri bundle (${{ matrix.locale }} / ${{ matrix.target.platformKey }})
+      - name: Build, stage, and notarize all 7 locales (${{ matrix.target.platformKey }})
+        shell: bash
         env:
-          MALFUTURE_BUNDLE_LOCALE: ${{ matrix.locale }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: >
-          bunx --bun tauri build
-          ${{ matrix.target.args }}
-          --config src-tauri/tauri.release.conf.json
-          --config src-tauri/locales/tauri.${{ matrix.locale }}.conf.json
-
-      - name: Sign, notarize, staple, and verify macOS Gatekeeper artifacts
-        if: startsWith(matrix.target.platform, 'macos')
-        env:
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          PLATFORM_KEY: ${{ matrix.target.platformKey }}
+          TARGET_PLATFORM: ${{ matrix.target.platform }}
+          TAURI_TARGET_ARGS: ${{ matrix.target.args }}
+          BUNDLE_DIR: ${{ matrix.target.bundleDir }}
         run: |
           set -euo pipefail
-          BUNDLE_DIR="${{ matrix.target.bundleDir }}"
-          APP_PATH="$(find "$BUNDLE_DIR/macos" -maxdepth 1 -name '*.app' -print -quit)"
-          DMG_PATH="$(find "$BUNDLE_DIR/dmg" -maxdepth 1 -name '*.dmg' -print -quit)"
-          test -n "$APP_PATH" && test -d "$APP_PATH"
-          test -n "$DMG_PATH" && test -f "$DMG_PATH"
+          LOCALES=(en zh-CN ru de es ko ja)
+          NOTARY_PIDS=()
+          STAGED_DMGS=()
 
-          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-          xcrun stapler validate "$APP_PATH"
-          spctl --assess --type execute --verbose=4 "$APP_PATH"
+          for LOCALE in "${LOCALES[@]}"; do
+            echo "=== Building locale ${LOCALE} for ${PLATFORM_KEY} ==="
+            rm -rf "$BUNDLE_DIR"
+            MALFUTURE_BUNDLE_LOCALE="$LOCALE" bunx --bun tauri build \
+              $TAURI_TARGET_ARGS \
+              --config src-tauri/tauri.release.conf.json \
+              --config "src-tauri/locales/tauri.${LOCALE}.conf.json"
 
-          codesign --force --sign "$APPLE_SIGNING_IDENTITY" --timestamp "$DMG_PATH"
-          xcrun notarytool submit "$DMG_PATH" \
-            --key "$APPLE_API_KEY_PATH" \
-            --key-id "$APPLE_API_KEY" \
-            --issuer "$APPLE_API_ISSUER" \
-            --wait
-          xcrun stapler staple -v "$DMG_PATH"
-          xcrun stapler validate "$DMG_PATH"
-          spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG_PATH"
+            if [[ "$TARGET_PLATFORM" == macos* ]]; then
+              APP_PATH="$(find "$BUNDLE_DIR/macos" -maxdepth 1 -name '*.app' -print -quit)"
+              test -n "$APP_PATH" && test -d "$APP_PATH"
+              codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+              xcrun stapler validate "$APP_PATH"
+              spctl --assess --type execute --verbose=4 "$APP_PATH"
+            fi
+
+            OUT_DIR="staged-release/${LOCALE}-${PLATFORM_KEY}"
+            bun tools/package-tauri-locale-assets.mjs stage \
+              "$LOCALE" \
+              "$PLATFORM_KEY" \
+              "$BUNDLE_DIR" \
+              "$OUT_DIR"
+
+            if [[ "$TARGET_PLATFORM" == macos* ]]; then
+              DMG_PATH="${OUT_DIR}/MALFUTURE-${LOCALE}-${PLATFORM_KEY}.dmg"
+              test -f "$DMG_PATH"
+              codesign --force --sign "$APPLE_SIGNING_IDENTITY" --timestamp "$DMG_PATH"
+              STAGED_DMGS+=("$DMG_PATH")
+              # Overlap Apple DMG notarizations in parallel with subsequent locale builds
+              xcrun notarytool submit "$DMG_PATH" \
+                --key "$APPLE_API_KEY_PATH" \
+                --key-id "$APPLE_API_KEY" \
+                --issuer "$APPLE_API_ISSUER" \
+                --wait &
+              NOTARY_PIDS+=($!)
+            fi
+          done
+
+          if [[ "$TARGET_PLATFORM" == macos* ]]; then
+            echo "=== Waiting for ${#NOTARY_PIDS[@]} parallel DMG notarizations ==="
+            for pid in "${NOTARY_PIDS[@]}"; do
+              wait "$pid"
+            done
+            for DMG_PATH in "${STAGED_DMGS[@]}"; do
+              xcrun stapler staple -v "$DMG_PATH"
+              xcrun stapler validate "$DMG_PATH"
+              spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG_PATH"
+            done
+          fi
 
       - name: Cleanup Apple signing material
         if: always() && startsWith(matrix.target.platform, 'macos')
@@ -176,19 +210,11 @@ jobs:
             rm -f "$APPLE_API_KEY_PATH"
           fi
 
-      - name: Stage locale-tagged installers and updater signatures
-        run: >
-          bun tools/package-tauri-locale-assets.mjs stage
-          ${{ matrix.locale }}
-          ${{ matrix.target.platformKey }}
-          ${{ matrix.target.bundleDir }}
-          staged-release/${{ matrix.locale }}-${{ matrix.target.platformKey }}
-
-      - name: Upload staged artifacts
+      - name: Upload staged platform artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: tauri-${{ matrix.locale }}-${{ matrix.target.platformKey }}
-          path: staged-release/${{ matrix.locale }}-${{ matrix.target.platformKey }}/*
+          name: tauri-${{ matrix.target.platformKey }}
+          path: staged-release/
           retention-days: 1
           if-no-files-found: error
 
@@ -228,7 +254,7 @@ jobs:
           vercel deploy --prod -y
 
   publish-release:
-    needs: [build-tauri, deploy-vercel]
+    needs: [build-tauri]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

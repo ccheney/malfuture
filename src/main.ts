@@ -209,6 +209,7 @@ import {
 } from './net/netSync.js';
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS, localizeNetApiError } from './net/matchmaker.js';
 import { getApiFetch, installTauriExternalLinkHandler, isTauriRuntime } from './net/tauriRuntime.js';
+import { installHardwareRtsCursors } from './ui/hardwareCursors.js';
 import { HostBackgroundTicker } from './net/hostHeartbeat.js';
 import { normalizeRoomCode } from './net/p2p.js';
 import {
@@ -548,6 +549,7 @@ async function main(): Promise<void> {
   installSafariHintGuard();
   installAnchoredContainerQueries();
   installTauriExternalLinkHandler();
+  installHardwareRtsCursors();
 
   const music = new MusicEngine();
   const audio = new AudioEngine({ music });
@@ -695,6 +697,7 @@ async function main(): Promise<void> {
     holoComms.showTransmission({ cue, faction, transmitMs: Number(durationSec) * 1000, captions });
   });
 
+  const appElForCursor = document.getElementById('app');
   const virtualCursorEl = document.getElementById('virtual-cursor-overlay');
   const CURSOR_MODE_COLORS: Record<string, string> = {
     attack: '#ff4757',
@@ -708,10 +711,15 @@ async function main(): Promise<void> {
   };
   let lastVcActive: boolean | null = null;
   let lastVcMode = '';
+  let lastHwCursorMode = '';
   let lastVcX = NaN;
   let lastVcY = NaN;
   const updateVirtualCursorEl = (vc?: { active?: boolean; x?: number; y?: number; mode?: string } | null) => {
     const active = Boolean(vc?.active);
+    if (vc?.mode && appElForCursor && vc.mode !== lastHwCursorMode) {
+      lastHwCursorMode = vc.mode;
+      appElForCursor.dataset.cursor = vc.mode;
+    }
     if (active !== lastVcActive) {
       lastVcActive = active;
       lastVcX = NaN;
@@ -4525,6 +4533,9 @@ async function main(): Promise<void> {
         applySettings({ localAiEnabled: true });
       }
     },
+    onModalOpen: () => {
+      inputRef?.releaseLocks?.();
+    },
     onModalClose: () => {
       void inputRef?.onModalClose?.();
       syncWebMcp();
@@ -6183,6 +6194,28 @@ async function main(): Promise<void> {
     true
   );
 
+  // In the fullscreen Tauri desktop app, pressing Esc on non-gameplay screens (boot splash,
+  // match intro, replay briefing) opens the Command Menu with EXIT TO DESKTOP.
+  if (isTauriRuntime()) {
+    window.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        if (dialogs.isAnyModalOpen()) return;
+        const onBootSplash = Boolean(document.body?.classList?.contains('is-booting'));
+        const onLobby = Boolean(document.body?.classList?.contains('in-lobby'));
+        const onLockedIntro = isMatchIntroInputLocked() || Boolean(sim?.isCinematicLocked?.());
+        const onBriefing = Boolean(observerHud?.active && !replayManager.playback?.playing);
+        if (onBootSplash || onLobby || onLockedIntro || onBriefing) {
+          e.preventDefault();
+          e.stopPropagation();
+          dialogs.openCommandMenu({ menuOnly: true });
+        }
+      },
+      true
+    );
+  }
+
   // While the intro owns the screen every key, click and wheel turn is stopped in the capture phase, so it
   // never pauses the match, presses a hidden HUD button or zooms the camera (#107). None of them ends the
   // intro: the opening always plays to the base (#152).
@@ -6549,7 +6582,12 @@ async function main(): Promise<void> {
     dispatchCommand: dispatchInputCommand,
     onPackOrDeploy: handlePackOrDeploy,
     onUiNotify: (msg: string) => hud.showToast?.(msg, 2600),
-    isModalOpen: () => dialogs.isAnyModalOpen(),
+    isModalOpen: () =>
+      dialogs.isAnyModalOpen() ||
+      Boolean(
+        typeof document !== 'undefined' &&
+        (document.body?.classList?.contains('is-booting') || document.body?.classList?.contains('in-lobby'))
+      ),
     isInputLocked: () => Boolean(sim?.isCinematicLocked?.() || isMatchIntroInputLocked() || introSession.cameraLocked),
     onToggleChat: () => {
       if (netSession.isOnline()) hud.toggleChatInput();

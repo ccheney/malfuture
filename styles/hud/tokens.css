@@ -251,7 +251,7 @@ body {
 
 #game-canvas {
   z-index: 1;
-  cursor: crosshair;
+  cursor: var(--rts-cursor-normal, crosshair);
   touch-action: none;
 }
 
@@ -260,22 +260,32 @@ body {
   pointer-events: none;
 }
 
-/* Cursor Mode Overrides */
+/* Cursor Mode Overrides (hardware-composited RTS reticle with native OS fallbacks) */
 #app[data-cursor='attack'] #game-canvas,
-#app[data-cursor='attackMove'] #game-canvas,
-#app[data-cursor='patrol'] #game-canvas,
 #app[data-cursor='recon'] #game-canvas,
 #app[data-cursor='catalyst'] #game-canvas {
-  cursor: crosshair;
+  cursor: var(--rts-cursor-attack, crosshair);
+}
+#app[data-cursor='attackMove'] #game-canvas {
+  cursor: var(--rts-cursor-attackMove, crosshair);
+}
+#app[data-cursor='patrol'] #game-canvas {
+  cursor: var(--rts-cursor-patrol, crosshair);
+}
+#app[data-cursor='harvest'] #game-canvas {
+  cursor: var(--rts-cursor-harvest, crosshair);
+}
+#app[data-cursor='rally'] #game-canvas {
+  cursor: var(--rts-cursor-rally, crosshair);
 }
 #app[data-cursor='repair'] #game-canvas {
-  cursor: cell;
+  cursor: var(--rts-cursor-repair, cell);
 }
 #app[data-cursor='sell'] #game-canvas {
-  cursor: alias;
+  cursor: var(--rts-cursor-sell, alias);
 }
 #app[data-cursor='place'] #game-canvas {
-  cursor: copy;
+  cursor: var(--rts-cursor-place, copy);
 }
 
 /* =========================================================

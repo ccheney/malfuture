@@ -454,6 +454,11 @@ fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
 fn pqc_capabilities() -> pqc::PqcCapabilitiesWire {
     pqc::capabilities()
 }
@@ -542,7 +547,10 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("main") {
                 let locale = detect_system_locale();
                 let _ = win.set_title(localized_window_title(locale));
-                let _ = win.set_fullscreen(true);
+                if !win.is_fullscreen().unwrap_or(false) {
+                    let _ = win.set_fullscreen(true);
+                }
+                let _ = win.set_focus();
             }
             Ok(())
         })
@@ -555,6 +563,7 @@ pub fn run() {
             get_system_locale,
             set_window_title,
             open_external_url,
+            quit_app,
             pqc_capabilities,
             pqc_dsa_verify,
             pqc_seal_request,

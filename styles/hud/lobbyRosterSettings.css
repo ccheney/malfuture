@@ -506,6 +506,34 @@
   color: #c9d6e6;
 }
 
+.help-about-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: rgba(156, 178, 201, 0.56);
+}
+
+.help-about-sep {
+  opacity: 0.45;
+  user-select: none;
+}
+
+.help-about-link {
+  color: rgba(156, 178, 201, 0.76);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.help-about-link:hover,
+.help-about-link:focus-visible {
+  color: var(--voltaic);
+  border-bottom-color: rgba(44, 246, 255, 0.45);
+}
+
 .help-footer-actions {
   margin-left: auto;
 }

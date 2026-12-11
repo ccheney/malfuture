@@ -10,6 +10,7 @@ import {
   installTauriUpdate,
   isLocalDesktopOrigin,
   isTauriRuntime,
+  quitTauriApp,
   listenTauriUpdateProgress,
   openExternalUrlInTauri,
   toggleTauriFullscreen,
@@ -21,6 +22,7 @@ import { buildRoomInviteUrl } from '../src/ui/dialogs.js';
 import { P2PRoom } from '../src/net/p2p.js';
 import { MatchmakerClient } from '../src/net/matchmaker.js';
 import { InputController } from '../src/game/input.js';
+import { buildHardwareCursorCssValue } from '../src/ui/hardwareCursors.js';
 
 function makeMockTauriScope(
   handler: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> | unknown,
@@ -294,7 +296,7 @@ test('UpdateNoticeController runs desktop updater checks outside gameplay and ig
   launchController.destroy();
 });
 
-test('InputController activates fullscreen RTS cursor mode automatically in Tauri without DOM fullscreenElement', () => {
+test('InputController preserves OS hardware RTS cursor in unlocked Tauri desktop instead of forcing cursor:none', () => {
   const prevTauri = (globalThis as TauriGlobalLike).__TAURI_INTERNALS__;
   const prevDoc = (globalThis as { document?: unknown }).document;
   (globalThis as TauriGlobalLike).__TAURI_INTERNALS__ = {
@@ -309,7 +311,8 @@ test('InputController activates fullscreen RTS cursor mode automatically in Taur
     removeEventListener: () => {},
   };
 
-  let cursorActive = false;
+  let cursorActive = true;
+  let lastCursorMode = '';
   try {
     const fakeCanvas = {
       width: 1440,
@@ -325,17 +328,19 @@ test('InputController activates fullscreen RTS cursor mode automatically in Taur
     const input = new InputController(fakeCanvas as never, {
       camera: { zoom: 1 } as never,
       getSim: () => null,
-      uiState: { selectedIds: [], placement: null } as never,
+      uiState: { selectedIds: [], placement: null, mode: 'attack' } as never,
       nativeRtsControls: true,
       edgeScrollEnabled: true,
       isModalOpen: () => false,
       isInputLocked: () => false,
       onCursorChange: (vc) => {
         cursorActive = Boolean(vc?.active);
+        lastCursorMode = vc?.mode || '';
       },
     });
     void input.syncPlatformLocks();
-    assert.equal(cursorActive, true);
+    assert.equal(cursorActive, false, 'Unlocked Tauri fullscreen must keep OS hardware RTS cursor visible');
+    assert.equal(lastCursorMode, 'attack', 'Cursor mode still updates for hardware reticle swaps');
     input.destroy();
   } finally {
     if (prevTauri === undefined) {
@@ -349,4 +354,34 @@ test('InputController activates fullscreen RTS cursor mode automatically in Taur
       (globalThis as { document?: unknown }).document = prevDoc;
     }
   }
+});
+
+test('buildHardwareCursorCssValue formats Retina image-set and fallback hardware cursors cleanly', () => {
+  const retina = buildHardwareCursorCssValue(
+    'data:image/png;base64,AAA',
+    'data:image/png;base64,BBB',
+    'crosshair',
+    true
+  );
+  assert.equal(
+    retina,
+    '-webkit-image-set(url("data:image/png;base64,AAA") 1x, url("data:image/png;base64,BBB") 2x) 12 12, crosshair'
+  );
+  const standard = buildHardwareCursorCssValue('data:image/png;base64,AAA', null, 'copy', false);
+  assert.equal(standard, 'url("data:image/png;base64,AAA") 12 12, copy');
+});
+
+test('quitTauriApp invokes quit_app in Tauri desktop and returns false on web', async () => {
+  assert.equal(await quitTauriApp({}), false);
+  const invoked: string[] = [];
+  const ok = await quitTauriApp({
+    __TAURI_INTERNALS__: {
+      invoke: async (cmd: string) => {
+        invoked.push(cmd);
+        return undefined;
+      },
+    },
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(invoked, ['quit_app']);
 });

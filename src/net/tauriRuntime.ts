@@ -261,6 +261,13 @@ export async function getTauriFullscreenState(scope: unknown = globalThis): Prom
   return await invokeTauriCommand<boolean>('is_fullscreen', undefined, scope);
 }
 
+/** Exit the native Tauri desktop application cleanly; returns false when not in Tauri. */
+export async function quitTauriApp(scope: unknown = globalThis): Promise<boolean> {
+  if (!isTauriRuntime(scope)) return false;
+  await invokeTauriCommand<void>('quit_app', undefined, scope);
+  return true;
+}
+
 /** Query the user's native OS locale inside the Tauri desktop app; returns null on the web. */
 export async function getTauriSystemLocale(scope: unknown = globalThis): Promise<string | null> {
   if (!isTauriRuntime(scope)) return null;

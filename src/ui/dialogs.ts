@@ -54,7 +54,7 @@ import {
   resolveResearchDef,
 } from '../game/config.js';
 import { getTeamColor, normalizeColorblindMode, type ColorblindMode } from '../assets/palette.js';
-import { PUBLIC_WEB_ORIGIN, isLocalDesktopOrigin, isTauriRuntime } from '../net/tauriRuntime.js';
+import { PUBLIC_WEB_ORIGIN, isLocalDesktopOrigin, isTauriRuntime, quitTauriApp } from '../net/tauriRuntime.js';
 import {
   DEFAULT_KEYBINDS,
   KEYBIND_ACTION_META,
@@ -1453,6 +1453,7 @@ export interface DialogsControllerOptions {
   onDeleteStoredReplay?: (id: string) => void;
   onReplaySpeedChange?: (speed: number) => void;
   onToggleChatTranslation?: (enabled: boolean) => void;
+  onModalOpen?: () => void;
   onModalClose?: () => void;
   onEndgameClose?: () => void;
   onCommandMenuAction?: (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => void;
@@ -1817,6 +1818,7 @@ export class DialogsController {
   onDeleteStoredReplay: (id: string) => void;
   onReplaySpeedChange: (speed: number) => void;
   onToggleChatTranslation: (enabled: boolean) => void;
+  onModalOpen: () => void;
   onModalClose: () => void;
   onEndgameClose: () => void;
 
@@ -1993,6 +1995,7 @@ export class DialogsController {
   btnMenuSurrender: HTMLButtonElement | null;
   btnMenuSurrenderLabel: HTMLElement | null;
   btnMenuSurrenderHint: HTMLElement | null;
+  btnCmdQuit: HTMLButtonElement | null;
   _surrenderCtrl: TwoStepSurrenderController;
   _commandMenuReturnFocus: HTMLElement | null;
   _wasOnlineCommandMenu: boolean;
@@ -2194,6 +2197,7 @@ export class DialogsController {
     onDeleteStoredReplay,
     onReplaySpeedChange,
     onToggleChatTranslation,
+    onModalOpen,
     onModalClose,
     onEndgameClose,
     onCommandMenuAction,
@@ -2251,6 +2255,7 @@ export class DialogsController {
     this.onDeleteStoredReplay = onDeleteStoredReplay || (() => {});
     this.onReplaySpeedChange = onReplaySpeedChange || (() => {});
     this.onToggleChatTranslation = onToggleChatTranslation || (() => {});
+    this.onModalOpen = onModalOpen || (() => {});
     this.onModalClose = onModalClose || (() => {});
     this.onEndgameClose = onEndgameClose || (() => {});
 
@@ -2418,6 +2423,7 @@ export class DialogsController {
     this.btnMenuSurrender = document.getElementById('btn-surrender') as HTMLButtonElement | null;
     this.btnMenuSurrenderLabel = document.getElementById('btn-surrender-label');
     this.btnMenuSurrenderHint = document.getElementById('btn-surrender-hint');
+    this.btnCmdQuit = document.getElementById('btn-quit-desktop') as HTMLButtonElement | null;
     this._commandMenuReturnFocus = null;
     this._wasOnlineCommandMenu = false;
     this._surrenderCtrl = createTwoStepSurrenderController({
@@ -3028,6 +3034,9 @@ export class DialogsController {
         }
         if (view === 'menu' && !this._isPauseMenu) {
           e.preventDefault();
+          if (isTauriRuntime()) {
+            this.openCommandMenu({ menuOnly: true });
+          }
           return true;
         }
         return false;
@@ -8137,6 +8146,11 @@ export class DialogsController {
       this.onUiClick();
       this._surrenderCtrl.trigger();
     });
+
+    this.btnCmdQuit?.addEventListener('click', () => {
+      this.onUiClick();
+      void quitTauriApp();
+    });
   }
 
   openCommandMenu({
@@ -8145,6 +8159,7 @@ export class DialogsController {
     matchTimeSec = 0,
     subtitle = '',
     canSurrender = true,
+    menuOnly = false,
   }: {
     currentlyPaused?: boolean;
     isOnline?: boolean;
@@ -8152,33 +8167,55 @@ export class DialogsController {
     subtitle?: string;
     /** False during replay playback: there is no team to surrender. */
     canSurrender?: boolean;
+    /** True when opened from non-match screens (boot splash, main menu, intro) so match-only actions stay hidden. */
+    menuOnly?: boolean;
   } = {}): void {
     if (!this.commandMenuDialog || this.commandMenuDialog.open) return;
     const opener = document.activeElement;
     this._commandMenuReturnFocus =
       opener instanceof HTMLElement && opener !== document.body ? opener : document.getElementById('btn-menu');
-    this._wasOnlineCommandMenu = Boolean(isOnline);
-    if (!isOnline) {
+    this._wasOnlineCommandMenu = Boolean(isOnline || menuOnly);
+    if (!isOnline && !menuOnly) {
       this._wasPausedBeforeModal = currentlyPaused;
     }
     this._surrenderCtrl.cancel();
     this._syncCommandSurrenderUi(this._surrenderCtrl.getState());
     if (this.commandMenuKicker) {
       const clock = formatClock(matchTimeSec);
-      this.commandMenuKicker.textContent = isOnline
-        ? t('uiFront.commandMenu.kickerOnline', { clock }, `ONLINE MATCH LIVE · ${clock}`)
-        : t('uiFront.commandMenu.kickerPaused', { clock }, `SIMULATION PAUSED · ${clock}`);
+      this.commandMenuKicker.textContent = menuOnly
+        ? t('html.dialogs.commandMenu.kickerDesktop', undefined, 'MALFUTURE DESKTOP')
+        : isOnline
+          ? t('uiFront.commandMenu.kickerOnline', { clock }, `ONLINE MATCH LIVE · ${clock}`)
+          : t('uiFront.commandMenu.kickerPaused', { clock }, `SIMULATION PAUSED · ${clock}`);
     }
     if (this.commandMenuFooter) {
-      this.commandMenuFooter.textContent =
-        subtitle || t('uiFront.commandMenu.footerDefault', undefined, 'SECTOR SKIRMISH');
+      this.commandMenuFooter.textContent = menuOnly
+        ? 'MALFUTURE'
+        : subtitle || t('uiFront.commandMenu.footerDefault', undefined, 'SECTOR SKIRMISH');
     }
+    const resumeLabel = this.btnCmdResume?.querySelector('span[data-i18n]');
+    if (resumeLabel) {
+      resumeLabel.textContent = menuOnly
+        ? t('html.dialogs.commandMenu.returnBtn', undefined, 'RETURN')
+        : t('html.dialogs.commandMenu.resumeBtn', undefined, 'RESUME MATCH');
+    }
+    const resumeKbd = this.btnCmdResume?.querySelector('.k') as HTMLElement | null;
+    if (resumeKbd) {
+      resumeKbd.hidden = Boolean(menuOnly);
+    }
+    if (this.btnCmdSaves) this.btnCmdSaves.hidden = Boolean(menuOnly);
+    if (this.btnCmdTech) this.btnCmdTech.hidden = Boolean(menuOnly);
+    if (this.btnCmdSkirmish) this.btnCmdSkirmish.hidden = Boolean(menuOnly);
     if (this.btnMenuSurrender) {
-      this.btnMenuSurrender.hidden = !isCommandMenuSurrenderShown(this.hasActiveMatch, canSurrender);
+      this.btnMenuSurrender.hidden =
+        Boolean(menuOnly) || !isCommandMenuSurrenderShown(this.hasActiveMatch, canSurrender);
+    }
+    if (this.btnCmdQuit) {
+      this.btnCmdQuit.hidden = !isTauriRuntime();
     }
     this._markDialogOpened?.(this.commandMenuDialog);
     this.commandMenuDialog.showModal();
-    if (!isOnline) {
+    if (!isOnline && !menuOnly) {
       this.onPauseChange(true);
     }
   }
@@ -10031,6 +10068,7 @@ export class DialogsController {
   private _markDialogOpened(dialog: HTMLDialogElement | null): void {
     if (!dialog) return;
     this._dialogOpenSeq.set(dialog, ++this._dialogSeq);
+    this.onModalOpen?.();
   }
 
   private _shouldIgnoreSuppressedClose(dialog: HTMLDialogElement | null): boolean {
