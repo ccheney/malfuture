@@ -1,7 +1,8 @@
 /**
  * Seeded headless game loop and host → JSON → guest benchmark.
  * Build with bun build tools/measure-match.mjs --target=node --outfile=/tmp/match.mjs.
- * Run with node /tmp/match.mjs [players] [ticks] [mapId] [reinforcements per team].
+ * Run with node /tmp/match.mjs [players] [ticks] [mapId] [reinforcements per team] [--offline].
+ * Offline runs use one idle local human slot and no guest or snapshot work.
  * For a V8 profile, add --cpu-prof before the script name.
  */
 import { createHash } from 'node:crypto';
@@ -10,10 +11,21 @@ import { Simulation } from '../src/game/simulation.js';
 import { SIM_DT, FACTION_ORDER } from '../src/game/config.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
 
-const players = Number(process.argv[2] ?? 6);
-const ticks = Number(process.argv[3] ?? 3600);
-const mapId = process.argv[4] ?? (players === 2 ? 'rustbasin' : 'helios_commons');
-const reinforcements = Number(process.argv[5] ?? 0);
+const offline = process.argv.includes('--offline');
+const args = process.argv.slice(2).filter((arg) => arg !== '--offline');
+const players = Number(args[0] ?? 6);
+const ticks = Number(args[1] ?? 3600);
+const mapId = args[2] ?? (players === 2 ? 'rustbasin' : 'helios_commons');
+const reinforcements = Number(args[3] ?? 0);
+if (
+  ![players, ticks, reinforcements].every(Number.isSafeInteger) ||
+  players < 2 ||
+  players > 6 ||
+  ticks < 1 ||
+  reinforcements < 0
+) {
+  throw new Error('Expected 2–6 players, positive ticks and nonnegative reinforcements');
+}
 const config = {
   mapId,
   seed: 1337,
@@ -21,7 +33,7 @@ const config = {
   slots: Array.from({ length: players }, (_, i) => ({
     faction: FACTION_ORDER[i % FACTION_ORDER.length],
     allianceTeam: i + 1,
-    isHuman: false,
+    isHuman: offline && i === 0,
     difficulty: 'brutal',
   })),
 };
@@ -36,13 +48,13 @@ const start = performance.now();
 const host = new Simulation(config);
 record('init', start);
 if (host.teams.length !== players) throw new Error('Map does not support requested player count');
-const guest = new Simulation({ ...config, isNetClient: true, localTeam: 1 });
+const guest = offline ? null : new Simulation({ ...config, isNetClient: true, localTeam: 1 });
 // Dense, converging armies exercise movement, target acquisition and large snapshots.
 const orderStart = performance.now();
 const center = WORLD_SIZE / 2;
 for (let team = 0; team < players && reinforcements; team++) {
   const ids = [];
-  const angle = team * Math.PI * 2 / players;
+  const angle = (team * Math.PI * 2) / players;
   for (let i = 0; i < reinforcements; i++) {
     const x = center + 48 * Math.cos(angle) + (i % 10) * 2 - 9;
     const z = center + 48 * Math.sin(angle) + Math.floor(i / 10) * 2 - 9;
@@ -63,7 +75,7 @@ for (let i = 0; i < ticks && !host.gameOver; i++) {
   host.step(SIM_DT);
   record('step', t);
   maxUnits = Math.max(maxUnits, host.units.length);
-  if (i * SIM_DT * 1000 < nextSend) continue;
+  if (!guest || i * SIM_DT * 1000 < nextSend) continue;
   nextSend += 80;
   const packStart = performance.now();
   const packet = host.packNetSnapshot(hostBase?.eventSeq ?? 0, hostBase);
@@ -104,10 +116,16 @@ for (const [key, times] of samples) {
   };
 }
 const result = {
-  players, mapId, ticks: host.tick, maxUnits, snapshots, wireBytes,
-  wire: wireHash.digest('hex'),
+  players,
+  mapId,
+  offline,
+  ticks: host.tick,
+  maxUnits,
+  snapshots,
+  wireBytes,
+  wire: guest ? wireHash.digest('hex') : null,
   crystals: crystalHash(host),
-  guestCrystals: crystalHash(guest),
+  guestCrystals: guest ? crystalHash(guest) : null,
   save: createHash('sha256').update(save).digest('hex'),
   milliseconds,
 };

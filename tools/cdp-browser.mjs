@@ -53,10 +53,14 @@ export async function getFreePort() {
 
 export async function startViteDevServer(port) {
   const viteBin = path.resolve(ROOT, 'node_modules/vite-plus/bin/vp');
-  const proc = spawn(process.execPath, [viteBin, 'dev', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
-    cwd: ROOT,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const proc = spawn(
+    process.execPath,
+    [viteBin, 'dev', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    {
+      cwd: ROOT,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
 
   let logs = '';
   proc.stdout.on('data', (d) => {
@@ -209,6 +213,29 @@ export async function launchChromeCdp(chromePath, width, height, profilePrefix =
 export async function cleanupSessionResources(chromeSession, viteServer) {
   if (chromeSession) await chromeSession.cleanup();
   if (viteServer) viteServer.proc.kill('SIGTERM');
+}
+
+// A same-origin page with no game loop, so the benchmark owns the simulation,
+// renderer and teardown. Only load source modules from our own local dev server.
+export async function runInLocalPage(fn, ...args) {
+  const binary = findChromeBinary();
+  if (!binary) throw new Error('Chrome or Chromium is required. Set CHROME_BIN to its path.');
+  const server = await startViteDevServer(await getFreePort());
+  let chrome;
+  try {
+    chrome = await launchChromeCdp(binary, 1920, 1080);
+    const { cdp } = chrome;
+    await cdp.send('Page.navigate', { url: server.url + '/robots.txt' });
+    for (let i = 0; i < 100; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (await cdp.eval("location.pathname === '/robots.txt' && document.readyState === 'complete'")) {
+        return await cdp.eval('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')');
+      }
+    }
+    throw new Error('Timed out loading the local test page');
+  } finally {
+    await cleanupSessionResources(chrome, server);
+  }
 }
 
 export function runToolMain(mainFn) {

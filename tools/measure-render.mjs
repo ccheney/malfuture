@@ -4,7 +4,7 @@
  * Interleave blocks to limit thermal drift. Exclude warm-up and switch frames.
  * Compare G-buffer bytes against both the reference and a repeated draw.
  */
-import { cleanupSessionResources, findChromeBinary, getFreePort, launchChromeCdp, runToolMain, startViteDevServer } from './cdp-browser.mjs';
+import { runInLocalPage, runToolMain } from './cdp-browser.mjs';
 
 async function runInPage(mapId) {
   const { SeededRNG } = await import('/src/engine/math.ts');
@@ -115,7 +115,8 @@ async function runInPage(mapId) {
     const gpu = [[], []];
     if (timer && !gl.getParameter(timer.GPU_DISJOINT_EXT)) {
       for (const { q, mode } of queries) {
-        if (gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) gpu[mode].push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+        if (gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE))
+          gpu[mode].push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
       }
     }
     for (const { q } of queries) gl.deleteQuery(q);
@@ -131,23 +132,10 @@ async function runInPage(mapId) {
   return { mapId, graphics: renderer.graphics, results };
 }
 
-async function main() {
-  const server = await startViteDevServer(await getFreePort());
-  let chrome;
-  try {
-    chrome = await launchChromeCdp(findChromeBinary(), 1920, 1080);
-    const { cdp } = chrome;
-    await cdp.send('Page.navigate', { url: server.url + '/robots.txt' });
-    for (let i = 0; i < 100; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      if (await cdp.eval("location.pathname === '/robots.txt' && document.readyState === 'complete'")) break;
-    }
-    const mapId = process.argv[2] || 'rustbasin';
-    const data = await cdp.eval('(' + runInPage.toString() + ')(' + JSON.stringify(mapId) + ')');
-    console.log(JSON.stringify(data, null, 2));
-  } finally {
-    await cleanupSessionResources(chrome, server);
+runToolMain(async () => {
+  const data = await runInLocalPage(runInPage, process.argv[2] || 'rustbasin');
+  console.log(JSON.stringify(data, null, 2));
+  if (data.results.some((row) => row.differences[1] !== 0)) {
+    throw new Error('Clipping changed the normal/depth/object ID attachment');
   }
-}
-
-runToolMain(main);
+});
