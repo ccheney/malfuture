@@ -49,6 +49,8 @@ function prepare() {
   if ('v' + version !== tag) throw new Error('Tag and package version disagree');
   const existing = JSON.parse(api('releases?per_page=100')).find((r) => r.tag_name === tag);
   if (existing && !existing.draft) throw new Error('Refusing to replace a public release');
+  // The tag already exists. Supplying a target SHA also requests ref-writing rights
+  // for that commit, which a dispatch from a newer workflow revision may not have.
   const id =
     existing?.id ??
     api(
@@ -57,8 +59,6 @@ function prepare() {
       'POST',
       '-f',
       'tag_name=' + tag,
-      '-f',
-      'target_commitish=' + sha,
       '-f',
       'name=MALFUTURE ' + tag,
       '-F',
