@@ -19,6 +19,11 @@ Download the latest release from [GitHub Releases](https://github.com/ccheney/ma
 | Windows (x64) | `MALFUTURE_*_x64-setup.exe` or `MALFUTURE_*_x64_en-US.msi` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
 | Linux (x64) | `MALFUTURE_*_amd64.AppImage`, `.deb`, or `.rpm` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
 
+> **macOS note:** Builds are currently unsigned with Apple Developer ID. After dragging `MALFUTURE.app` to `/Applications`, if macOS says `"MALFUTURE" is damaged and can't be opened`, clear the browser quarantine attribute once:
+> ```bash
+> xattr -cr /Applications/MALFUTURE.app
+> ```
+
 ## Game overview
 
 Matches run on a deterministic 20 Hz simulation (`src/game/simulation.ts`) built around a dual economy of Vitrix crystals and Alloy. Viridian Vitrix spreads across moist terrain and corrodes unshielded infantry droids, while Voltaic Vitrix pays more per load and chain-detonates when struck by heavy fire. Rare Starfire pockets and pulsing Seep Mother Nodes replenish contested fields over the course of a match. Alloy comes from Alloy Salvage Relays, scrap fields, and battlefield wreckage rather than passive base extractors, so expansion and map control drive late-game tech.
