@@ -1,0 +1,57 @@
+{
+  "ironbloom": {
+    "doomsday_built": "Catalyst core online. Fueling sequence initiated.",
+    "doomsday_ready": "Slag hammer fully charged. Give the firing order.",
+    "doomsday_launch": "Catalyst launch detected! Brace the foundry and scatter!",
+    "wonder_stage": "Sovereignty Spire climbing higher. Forge dominance nears completion.",
+    "wave_telegraph": "Heavy signatures forming beyond the perimeter. Man the ramparts.",
+    "wave_start": "Hostile siege column breaching the line! Hold the iron!",
+    "wave_boss": "Leviathan dreadnought entering the sector! Focus all heavy fire!",
+    "wave_event": "Tactical surge across the field! Adjust firing grids now!",
+    "wave_cleared": "Assault wave crushed. Perimeter secure. Patch the line."
+  },
+  "glassbone": {
+    "doomsday_built": "Catalyst prism frame assembled. Harmonic charge cycle beginning.",
+    "doomsday_ready": "Refraction lance at maximum resonance. Awaiting target coordinates.",
+    "doomsday_launch": "Critical catalyst discharge detected. Evacuate impact vector immediately.",
+    "wonder_stage": "Sovereignty Spire harmonic tier elevated. Ascendance phase advancing.",
+    "wave_telegraph": "Anomalous hostile vectors converging on outer arcology sensors.",
+    "wave_start": "Hostile siege wave intersecting perimeter lattice. Engage defensive refraction.",
+    "wave_boss": "Apex Leviathan signature confirmed in sector. Prioritize elimination.",
+    "wave_event": "Battlefield resonance anomaly active. Recalibrating tactical grid parameters.",
+    "wave_cleared": "Hostile wave neutralized. Perimeter equilibrium restored. Reinforce lattices."
+  },
+  "chitin": {
+    "doomsday_built": "The cataclysm spire awakens. Its venom core swells.",
+    "doomsday_ready": "The great bloom burns full. Unleash the ruin.",
+    "doomsday_launch": "Cataclysm fire streaks overhead! Scatter the brood or burn!",
+    "wonder_stage": "The Sovereignty Spire rises higher. Our chorus nears dominion.",
+    "wave_telegraph": "Hostile swarms gather beyond the border. Ready the brood.",
+    "wave_start": "Intruders tear at the outer carapace! Devour the wave!",
+    "wave_boss": "A towering Leviathan enters our territory! Tear it down!",
+    "wave_event": "The battlefield mutates around us. Adapt and strike fast!",
+    "wave_cleared": "The wave is devoured. Borders hold. Regrow the swarm."
+  },
+  "aurelia": {
+    "doomsday_built": "Catalyst silo commissioned on grid. Strategic fueling underway.",
+    "doomsday_ready": "Directorate orbital lance fully armed. Awaiting executive authorization.",
+    "doomsday_launch": "Warning! Strategic catalyst launch confirmed! Execute defensive protocols!",
+    "wonder_stage": "Sovereignty Spire has reached the next ascendance threshold.",
+    "wave_telegraph": "Hostile siege formation detected approaching the outer perimeter.",
+    "wave_start": "Enemy assault wave engaging perimeter defenses. Maintain formation.",
+    "wave_boss": "Priority alert! Apex dreadnought entering the operational sector!",
+    "wave_event": "Battlefield anomaly registered across the sector. Adapt tactical doctrine.",
+    "wave_cleared": "Enemy wave eliminated. Perimeter secured. Consolidate all divisions."
+  },
+  "rustborn": {
+    "doomsday_built": "Hellfire cannon frame is welded! Start pumping the fuel!",
+    "doomsday_ready": "Big gun is hot and loaded! Pick a target!",
+    "doomsday_launch": "Catalyst strike inbound! Hit the gas and scatter out!",
+    "wonder_stage": "Sovereignty Spire just leveled up! Nobody stops this convoy!",
+    "wave_telegraph": "Dust clouds on the radar! Siege wave rolling in!",
+    "wave_start": "Here they come! Breaching the wire! Light them up!",
+    "wave_boss": "Boss dreadnought rolling into camp! Throw everything at it!",
+    "wave_event": "Battlefield surge just kicked off! Stay sharp, crew!",
+    "wave_cleared": "Wave scrapped and smoking! Perimeter clear. Patch the rigs!"
+  }
+}

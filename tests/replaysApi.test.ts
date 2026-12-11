@@ -240,7 +240,29 @@ test('Replay share landing (/r/:id) & OG card endpoint generate escaped OG/Twitt
   assert.equal(browserRes.statusCode, 200);
   assert.match(browserRes.text, /window\.location\.replace\("\/\?replay=card-test-1"\)/);
   assert.equal(browserRes.text, botRes.text, 'Crawler and browser bodies must be identical');
-  assert.equal(browserRes.getHeader('vary'), undefined);
+  assert.equal(browserRes.getHeader('vary'), 'Accept-Language');
+
+  // Localized replay landing via Accept-Language & ?lang=
+  const jaRes = await invoke(page, {
+    method: 'GET',
+    url: '/api/replay-page?id=card-test-1',
+    headers: { 'accept-language': 'ja-JP,ja;q=0.9,en;q=0.5' },
+  });
+  assert.equal(jaRes.statusCode, 200);
+  assert.match(jaRes.text, /<html lang="ja">/);
+  assert.match(jaRes.text, /og:locale" content="ja_JP"/);
+  assert.match(jaRes.text, /api\/replay-og\?id=card-test-1&amp;lang=ja/);
+  assert.equal(jaRes.getHeader('vary'), 'Accept-Language');
+
+  const koOverrideRes = await invoke(page, {
+    method: 'GET',
+    url: '/api/replay-page?id=card-test-1&lang=ko',
+    headers: { 'accept-language': 'de-DE,de;q=0.9' },
+  });
+  assert.equal(koOverrideRes.statusCode, 200);
+  assert.match(koOverrideRes.text, /<html lang="ko">/);
+  assert.match(koOverrideRes.text, /og:locale" content="ko_KR"/);
+  assert.match(koOverrideRes.text, /api\/replay-og\?id=card-test-1&amp;lang=ko/);
 
   // 404 HTML for unknown ID
   const missingRes = await invoke(page, {
@@ -249,15 +271,22 @@ test('Replay share landing (/r/:id) & OG card endpoint generate escaped OG/Twitt
   });
   assert.equal(missingRes.statusCode, 404);
 
-  // OG raster PNG endpoint returns valid 1200x630 PNG
-  const pngRes = await invoke(og, { method: 'GET', url: '/api/replay-og?id=card-test-1' });
-  assert.equal(pngRes.statusCode, 200);
-  assert.equal(pngRes.getHeader('content-type'), 'image/png');
-  const png = pngRes.buffer;
-  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  assert.equal(png.subarray(12, 16).toString('ascii'), 'IHDR');
-  assert.equal(png.readUInt32BE(16), 1200);
-  assert.equal(png.readUInt32BE(20), 630);
+  // OG raster PNG endpoint returns valid 1200x630 PNG across all 7 launch locales
+  for (const loc of ['en', 'zh-CN', 'ru', 'de', 'es', 'ko', 'ja']) {
+    const pngRes = await invoke(og, {
+      method: 'GET',
+      url: `/api/replay-og?id=card-test-1&lang=${loc}`,
+    });
+    assert.equal(pngRes.statusCode, 200, `PNG 200 for ${loc}`);
+    assert.equal(pngRes.getHeader('content-type'), 'image/png');
+    assert.equal(pngRes.getHeader('vary'), 'Accept-Language');
+    const png = pngRes.buffer;
+    assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    assert.equal(png.subarray(12, 16).toString('ascii'), 'IHDR');
+    assert.equal(png.readUInt32BE(16), 1200);
+    assert.equal(png.readUInt32BE(20), 630);
+    assert.ok(png.length > 5000, `Localized PNG for ${loc} must have rendered glyph content`);
+  }
 
   // Optional SVG preview
   const svgRes = await invoke(og, {

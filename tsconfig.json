@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*", "api/**/*", "tests/**/*", "vite.config.ts"]
+  "include": ["src/**/*", "api/**/*", "tests/**/*", "vite.config.ts", "middleware.ts"]
 }

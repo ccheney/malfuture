@@ -1,0 +1,21 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "MALFUTURE — Киберпанк RTS"
+      }
+    ]
+  },
+  "bundle": {
+    "shortDescription": "Бесплатная киберпанк-стратегия в реальном времени",
+    "longDescription": "Возглавьте Стальцвет, Стеклокость, Завет Хитина, Директорат «Аврелия» или Кочевников Ржавчины в MALFUTURE — киберпанк RTS с разрушаемыми мегаполисами и сетевыми боями на 2–6 игроков."
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/ccheney/malfuture/releases/latest/download/latest-ru.json"
+      ]
+    }
+  }
+}

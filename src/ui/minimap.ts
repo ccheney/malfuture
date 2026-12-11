@@ -52,6 +52,11 @@ import {
   renderMinimapLensOverlay,
   type ResolvedSiegePortal,
 } from './hudV2.js';
+import {
+  formatGauntletCheckpointLabel,
+  formatGauntletObjectiveLabel,
+  formatGauntletSectorLabel,
+} from '../i18n/simFormat.js';
 
 export const DISTRICT_STYLE_HEX: readonly string[] = [
   '#ff2e9e', // 0: Neo-Tokyo Magenta
@@ -772,7 +777,7 @@ export function getVisibleGauntletMarkers(
     if (!Number.isFinite(ox) || !Number.isFinite(oz)) continue;
     objectives.push({
       id: o.id,
-      label: o.label,
+      label: formatGauntletObjectiveLabel(o),
       priority: o.priority === 'secondary' ? 'secondary' : 'primary',
       completed: Boolean(o.completed),
       x: ox,
@@ -792,7 +797,7 @@ export function getVisibleGauntletMarkers(
     if (!c.reached && !fullIntel && !isTileExploredInFog(fog, tx, tz)) continue;
     checkpoints.push({
       id: c.id,
-      label: c.label || c.id.toUpperCase(),
+      label: formatGauntletCheckpointLabel({ id: c.id, label: c.label || c.id.toUpperCase() }),
       reached: Boolean(c.reached),
       x: cx,
       z: cz,
@@ -829,7 +834,7 @@ export function getVisibleGauntletMarkers(
     if (!fullIntel && !isTileVisibleInFog(fog, tx, tz)) continue;
     sectorAlarms.push({
       id: sec.id,
-      label: sec.label,
+      label: formatGauntletSectorLabel(sec),
       alarmState: sec.alarmState,
       x: sec.anchorX,
       z: sec.anchorZ,

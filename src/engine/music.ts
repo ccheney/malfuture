@@ -3,6 +3,7 @@
  * Handles menu faction previews, ambient base-building rotation, combat escalation
  * with hysteresis, smooth dual-<audio> crossfades, and graceful missing-track fallback.
  */
+import { getLocale, t } from '../i18n/format.js';
 import { resolveAssetUrl } from './assetUrl.js';
 import { EXPANSION_MUSIC_TRACKS } from './expansionAudio.js';
 import { WAVE2_MUSIC_TRACKS } from './wave2Audio.js';
@@ -1028,21 +1029,54 @@ export const SOUNDTRACK_CATALOG: MusicCatalog = {
 
 export const TRACK_MAP = SOUNDTRACK_CATALOG.tracks;
 
+const MUSIC_MOOD_DEFAULTS: Readonly<Record<string, string>> = Object.freeze({
+  ambient: 'Ambient',
+  battle: 'Battle',
+  cataclysm: 'Cataclysm',
+  menu: 'Menu',
+  beatless: 'Beatless',
+});
+
+export function toMusicTagKey(tag: string): string {
+  const slug = String(tag || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+  return `music.tag.${slug}`;
+}
+
+export function getTrackDisplayTitle(trackId: string, fallback?: string): string {
+  const canonical = fallback ?? TRACK_MAP[trackId]?.title ?? trackId;
+  return t(`music.track.${trackId}.title`, undefined, canonical);
+}
+
+export function getTrackDisplayTag(tag: string, fallback?: string): string {
+  const raw = tag || fallback || '';
+  if (!raw) return '';
+  return t(toMusicTagKey(raw), undefined, fallback ?? raw);
+}
+
+export function getTrackDisplayMood(mood: string, fallback?: string): string {
+  const key = String(mood || '').toLowerCase();
+  const canonical = fallback ?? MUSIC_MOOD_DEFAULTS[key] ?? (key ? key.charAt(0).toUpperCase() + key.slice(1) : '');
+  return key ? t(`music.mood.${key}`, undefined, canonical) : canonical;
+}
+
 export function listAmbientSoundtrackTracks(sortByTitle = false, themeScope?: 'solarpunk' | null): MusicCatalogEntry[] {
-  const tracks = Object.values(TRACK_MAP).filter((t) => {
-    if (!t || t.available === false || t.mood !== 'ambient') return false;
-    if (themeScope === 'solarpunk') return t.themeScope === 'solarpunk';
-    return !t.themeScope;
+  const tracks = Object.values(TRACK_MAP).filter((track) => {
+    if (!track || track.available === false || track.mood !== 'ambient') return false;
+    if (themeScope === 'solarpunk') return track.themeScope === 'solarpunk';
+    return !track.themeScope;
   });
-  const ordered = sortByTitle ? tracks.slice().sort((a, b) => a.title.localeCompare(b.title)) : tracks;
-  return ordered.map((t) => ({
-    id: t.id,
-    title: t.title,
-    mood: t.mood,
-    beatless: Boolean(t.beatless),
-    bpm: t.bpm,
-    tag: t.tag,
+  const entries = tracks.map((track) => ({
+    id: track.id,
+    title: getTrackDisplayTitle(track.id, track.title),
+    mood: track.mood,
+    beatless: Boolean(track.beatless),
+    bpm: track.bpm,
+    tag: getTrackDisplayTag(track.tag, track.tag),
   }));
+  return sortByTitle ? entries.sort((a, b) => a.title.localeCompare(b.title)) : entries;
 }
 const AMBIENT_TRACK_COUNT = Object.values(TRACK_MAP).filter(
   (t) => t && t.available !== false && t.mood === 'ambient' && !t.themeScope
@@ -1181,7 +1215,11 @@ export const DISCOVERY_STINGERS: readonly DiscoveryStingerSpec[] = [
 export function resolveDiscoveryStinger(kitId: string): DiscoveryStingerSpec | null {
   if (!kitId) return null;
   for (let i = 0; i < DISCOVERY_STINGERS.length; i++) {
-    if (DISCOVERY_STINGERS[i].kitIds.includes(kitId)) return DISCOVERY_STINGERS[i];
+    const spec = DISCOVERY_STINGERS[i];
+    if (spec.kitIds.includes(kitId)) {
+      const title = getStingerDisplayLabel(spec.id, spec.title);
+      return title === spec.title ? spec : { ...spec, title };
+    }
   }
   return null;
 }
@@ -1439,24 +1477,46 @@ export const MAP_INTRO_STINGERS: Readonly<Record<string, MapIntroStingerSpec>> =
   },
 };
 
+export function getStingerDisplayLabel(stingerId: string, fallback?: string): string {
+  const disc = DISCOVERY_STINGERS.find((s) => s.id === stingerId);
+  const intro = disc
+    ? undefined
+    : (MAP_INTRO_STINGERS[stingerId] ?? Object.values(MAP_INTRO_STINGERS).find((s) => s.id === stingerId));
+  const resolvedId = disc?.id ?? intro?.id ?? stingerId;
+  const canonical = fallback ?? disc?.title ?? intro?.title ?? stingerId;
+  return t(`music.stinger.${resolvedId}`, undefined, canonical);
+}
+
 export function resolveIntroStinger(mapId?: string, themeMusic?: string): MapIntroStingerSpec {
+  let spec: MapIntroStingerSpec;
   if (mapId && MAP_INTRO_STINGERS[mapId]) {
-    return MAP_INTRO_STINGERS[mapId];
+    spec = MAP_INTRO_STINGERS[mapId];
+  } else {
+    const key = (themeMusic || '').toLowerCase();
+    if (key.includes('solarpunk') || key.includes('helios')) {
+      spec = MAP_INTRO_STINGERS.helios_commons;
+    } else if (
+      key.includes('megacity') ||
+      key.includes('blackout') ||
+      key.includes('neon') ||
+      key.includes('ringline')
+    ) {
+      spec = MAP_INTRO_STINGERS.blackout_megaplex;
+    } else if (key.includes('acid') || key.includes('harbor') || key.includes('sunken') || key.includes('toxic')) {
+      spec = MAP_INTRO_STINGERS.slag_delta;
+    } else if (
+      key.includes('voltaic') ||
+      key.includes('reactor') ||
+      key.includes('smelter') ||
+      key.includes('citadel')
+    ) {
+      spec = MAP_INTRO_STINGERS.caldera;
+    } else {
+      spec = MAP_INTRO_STINGERS.rustbasin;
+    }
   }
-  const key = (themeMusic || '').toLowerCase();
-  if (key.includes('solarpunk') || key.includes('helios')) {
-    return MAP_INTRO_STINGERS.helios_commons;
-  }
-  if (key.includes('megacity') || key.includes('blackout') || key.includes('neon') || key.includes('ringline')) {
-    return MAP_INTRO_STINGERS.blackout_megaplex;
-  }
-  if (key.includes('acid') || key.includes('harbor') || key.includes('sunken') || key.includes('toxic')) {
-    return MAP_INTRO_STINGERS.slag_delta;
-  }
-  if (key.includes('voltaic') || key.includes('reactor') || key.includes('smelter') || key.includes('citadel')) {
-    return MAP_INTRO_STINGERS.caldera;
-  }
-  return MAP_INTRO_STINGERS.rustbasin;
+  const title = getStingerDisplayLabel(spec.id, spec.title);
+  return title === spec.title ? spec : { ...spec, title };
 }
 const MAX_RECENT_PER_MOOD = 6;
 let _memoryRecentTracks: string[] = [];
@@ -2612,7 +2672,8 @@ export class MusicEngine {
     const crossfading = this._fade.active;
     const voiceDuckFactor = Number((this._voiceDuckCurrent ?? 1).toFixed(3));
     const inputDuckFactor = Number((this._inputDuckCurrent ?? 1).toFixed(3));
-    const key = `${this.unlocked ? 1 : 0}:${this.muted ? 1 : 0}:${this.pauseMuted ? 1 : 0}:${effMuted ? 1 : 0}:${this.volume}:${this.masterVolume}:${this.mode}:${this.manualMode ? 1 : 0}:${this.mapId}:${this.factionId}:${this._currentTrackId}:${combatHeat}:${playing ? 1 : 0}:${readyState}:${crossfading ? 1 : 0}:${this._voiceDuckActive ? 1 : 0}:${voiceDuckFactor}:${this._inputDuckActive ? 1 : 0}:${inputDuckFactor}`;
+    const locale = getLocale();
+    const key = `${locale}:${this.unlocked ? 1 : 0}:${this.muted ? 1 : 0}:${this.pauseMuted ? 1 : 0}:${effMuted ? 1 : 0}:${this.volume}:${this.masterVolume}:${this.mode}:${this.manualMode ? 1 : 0}:${this.mapId}:${this.factionId}:${this._currentTrackId}:${combatHeat}:${playing ? 1 : 0}:${readyState}:${crossfading ? 1 : 0}:${this._voiceDuckActive ? 1 : 0}:${voiceDuckFactor}:${this._inputDuckActive ? 1 : 0}:${inputDuckFactor}`;
     if (this._cachedState && this._cachedStateKey === key) {
       return this._cachedState;
     }
@@ -2631,9 +2692,9 @@ export class MusicEngine {
       mapId: this.mapId,
       factionId: this.factionId,
       trackId: this._currentTrackId,
-      title: track ? track.title : 'OFFLINE',
+      title: track ? getTrackDisplayTitle(track.id, track.title) : t('music.offline', undefined, 'OFFLINE'),
       bpm: track ? track.bpm : 0,
-      tag: track ? track.tag : '',
+      tag: track ? getTrackDisplayTag(track.tag, track.tag) : '',
       combatHeat,
       playing,
       readyState,

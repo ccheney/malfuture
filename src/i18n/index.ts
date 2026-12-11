@@ -1,0 +1,247 @@
+/**
+ * Public i18n facade for MALFUTURE (`src/i18n/index.ts`).
+ *
+ * Dynamically loads only the active locale's JSON namespaces via Vite code-splitting,
+ * automatically resolves locale from `?lang=` > Tauri OS locale > `navigator.languages`,
+ * and synchronizes DOM + Tauri native window title without any manual language switcher UI.
+ */
+
+import {
+  getLocalizedFactionBonus,
+  getLocalizedFactionDesc,
+  getLocalizedFactionName,
+  getLocalizedFactionShort,
+  getLocalizedFactionSubtitle,
+  getLocalizedMapDesc,
+  getLocalizedMapName,
+  getLocalizedModeDesc,
+  getLocalizedModeName,
+  getLocalizedSceneLabel,
+  getLocalizedStingerLabel,
+  getLocalizedThemeDesc,
+  getLocalizedThemeName,
+  getLocalizedTrackMood,
+  getLocalizedTrackTag,
+  getLocalizedTrackTitle,
+} from './catalogFormat.js';
+import { applyDomTranslations } from './dom.js';
+import {
+  formatCredits,
+  formatDurationClock,
+  formatInteger,
+  formatList,
+  formatNumber,
+  formatPercent,
+  getContentLocale,
+  getLocale,
+  getOgLocaleTag,
+  getSpeechLangTag,
+  hasKey,
+  interpolateMessage,
+  isCjkLocale,
+  setActiveCatalog,
+  setFallbackEnglishCatalog,
+  t,
+  tPlural,
+} from './format.js';
+import {
+  negotiateLocale,
+  normalizeLocaleTag,
+  parseAcceptLanguage,
+  resolveClientLocale,
+  resolveQueryLocale,
+  resolveRequestLocale,
+} from './negotiate.js';
+import { pseudoLocalize } from './pseudo.js';
+import {
+  formatAudioAnnounceLabel,
+  formatDisasterLabel,
+  formatDisasterSubtitle,
+  formatDoomsdayAnnouncement,
+  formatEntityDisplayName,
+  formatGauntletCheckpointLabel,
+  formatGauntletObjectiveLabel,
+  formatGauntletSectorLabel,
+  formatMapDisplayName,
+  formatNetKickReason,
+  formatNetSystemChat,
+  formatPathBlockedReason,
+  formatPlaceName,
+  formatSimAlert,
+  formatSimPopup,
+  formatSimText,
+} from './simFormat.js';
+import {
+  BCP47_SPEECH_LANG,
+  CJK_LOCALES,
+  DEFAULT_LOCALE,
+  LOCALE_NATIVE_NAMES,
+  OG_LOCALE_TAG,
+  SUPPORTED_LOCALES,
+  type LocaleBundle,
+  type LocaleId,
+  type MessageCatalog,
+  type SupportedLocale,
+  type TranslationParams,
+} from './types.js';
+import { getTauriSystemLocale, isTauriRuntime, setTauriWindowTitle } from '../net/tauriRuntime.js';
+
+export {
+  applyDomTranslations,
+  BCP47_SPEECH_LANG,
+  CJK_LOCALES,
+  DEFAULT_LOCALE,
+  formatAudioAnnounceLabel,
+  formatCredits,
+  formatDisasterLabel,
+  formatDisasterSubtitle,
+  formatDoomsdayAnnouncement,
+  formatDurationClock,
+  formatEntityDisplayName,
+  formatGauntletCheckpointLabel,
+  formatGauntletObjectiveLabel,
+  formatGauntletSectorLabel,
+  formatInteger,
+  formatList,
+  formatMapDisplayName,
+  formatNetKickReason,
+  formatNetSystemChat,
+  formatNumber,
+  formatPathBlockedReason,
+  formatPercent,
+  formatPlaceName,
+  formatSimAlert,
+  formatSimPopup,
+  formatSimText,
+  getContentLocale,
+  getLocale,
+  getLocalizedFactionBonus,
+  getLocalizedFactionDesc,
+  getLocalizedFactionName,
+  getLocalizedFactionShort,
+  getLocalizedFactionSubtitle,
+  getLocalizedMapDesc,
+  getLocalizedMapName,
+  getLocalizedModeDesc,
+  getLocalizedModeName,
+  getLocalizedSceneLabel,
+  getLocalizedStingerLabel,
+  getLocalizedThemeDesc,
+  getLocalizedThemeName,
+  getLocalizedTrackMood,
+  getLocalizedTrackTag,
+  getLocalizedTrackTitle,
+  getOgLocaleTag,
+  getSpeechLangTag,
+  hasKey,
+  interpolateMessage,
+  isCjkLocale,
+  LOCALE_NATIVE_NAMES,
+  negotiateLocale,
+  normalizeLocaleTag,
+  OG_LOCALE_TAG,
+  parseAcceptLanguage,
+  pseudoLocalize,
+  resolveClientLocale,
+  resolveQueryLocale,
+  resolveRequestLocale,
+  setActiveCatalog,
+  setFallbackEnglishCatalog,
+  SUPPORTED_LOCALES,
+  t,
+  tPlural,
+};
+export type { LocaleBundle, LocaleId, MessageCatalog, SupportedLocale, TranslationParams };
+
+const loadedBundles = new Map<SupportedLocale, MessageCatalog>();
+const localeJsonLoaders = import.meta.glob<{ default: MessageCatalog }>('./locales/*/*.json');
+
+export async function loadLocaleCatalog(locale: SupportedLocale): Promise<MessageCatalog> {
+  const cached = loadedBundles.get(locale);
+  if (cached) return cached;
+
+  const prefix = `./locales/${locale}/`;
+  const matchingKeys = Object.keys(localeJsonLoaders)
+    .filter((k) => k.startsWith(prefix))
+    .sort();
+
+  const modules = await Promise.all(matchingKeys.map((k) => localeJsonLoaders[k]()));
+  const merged: Record<string, string> = {};
+  for (const mod of modules) {
+    Object.assign(merged, mod.default);
+  }
+  const frozen = Object.freeze(merged);
+  loadedBundles.set(locale, frozen);
+  return frozen;
+}
+
+export interface InitI18nOptions {
+  /** Override locale directly (primarily for tests). */
+  locale?: LocaleId | null;
+  search?: string | null;
+  systemLocale?: string | null;
+  doc?: Document | null;
+  applyDom?: boolean;
+}
+
+export function getBundledLocale(): SupportedLocale | null {
+  const raw = typeof __MALFUTURE_BUNDLE_LOCALE__ === 'string' ? __MALFUTURE_BUNDLE_LOCALE__.trim() : '';
+  if (!raw) return null;
+  return (SUPPORTED_LOCALES as readonly string[]).includes(raw) ? (raw as SupportedLocale) : null;
+}
+
+/**
+ * Initialize MALFUTURE's active locale from `?lang=` > single-locale bundle / Tauri OS locale > `navigator.languages`,
+ * load its catalog (plus English fallback when available), hydrate DOM, and update Tauri window title.
+ */
+export async function initI18n(opts: InitI18nOptions = {}): Promise<LocaleId> {
+  const bundledLocale = getBundledLocale();
+  let systemLocale = opts.systemLocale ?? bundledLocale ?? null;
+  if (!systemLocale && !opts.locale && isTauriRuntime()) {
+    try {
+      systemLocale = await getTauriSystemLocale();
+    } catch {
+      systemLocale = null;
+    }
+  }
+
+  const resolved: LocaleId =
+    opts.locale ??
+    resolveClientLocale({
+      search: opts.search ?? (typeof window !== 'undefined' ? window.location?.search : null),
+      systemLocale,
+      navigatorLanguages: typeof navigator !== 'undefined' ? navigator.languages : null,
+      navigatorLanguage: typeof navigator !== 'undefined' ? navigator.language : null,
+    });
+
+  const contentLocale: SupportedLocale = resolved === 'qps' ? 'en' : resolved;
+  const activeCatalog = await loadLocaleCatalog(contentLocale);
+  const enCatalog =
+    contentLocale === 'en'
+      ? activeCatalog
+      : bundledLocale && bundledLocale === contentLocale
+        ? activeCatalog
+        : await loadLocaleCatalog('en');
+  setActiveCatalog(resolved, activeCatalog, enCatalog);
+
+  if (opts.applyDom !== false) {
+    const doc = opts.doc ?? (typeof document !== 'undefined' ? document : null);
+    if (doc) {
+      applyDomTranslations(doc);
+    }
+  }
+
+  if (isTauriRuntime()) {
+    const winTitle = t('desktop.windowTitle', undefined, 'MALFUTURE');
+    void setTauriWindowTitle(winTitle).catch(() => {});
+  }
+
+  return resolved;
+}
+
+/**
+ * Test helper to switch locale synchronously after loading its catalog.
+ */
+export async function setLocaleForTest(locale: LocaleId): Promise<LocaleId> {
+  return initI18n({ locale, applyDom: false });
+}

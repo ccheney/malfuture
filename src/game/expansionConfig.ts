@@ -1361,9 +1361,11 @@ export function normalizeGauntletObjective(
       : 'destroy';
   const priority: GauntletObjectivePriority = raw.priority === 'secondary' ? 'secondary' : 'primary';
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `obj_${idx + 1}`;
+  const objectiveId = typeof raw.objectiveId === 'string' && raw.objectiveId.trim() ? raw.objectiveId.trim() : id;
   const label = typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : `Objective ${idx + 1}`;
   const out: GauntletObjective = {
     id,
+    objectiveId,
     label,
     priority,
     kind,
@@ -1445,8 +1447,11 @@ export function normalizeGauntletCheckpoint(
   const x = typeof raw.x === 'number' && Number.isFinite(raw.x) ? raw.x : tx !== undefined ? (tx + 0.5) * TILE_SIZE : 0;
   const z = typeof raw.z === 'number' && Number.isFinite(raw.z) ? raw.z : tz !== undefined ? (tz + 0.5) * TILE_SIZE : 0;
   const radius = typeof raw.radius === 'number' && Number.isFinite(raw.radius) && raw.radius > 0 ? raw.radius : 8;
+  const cpId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `cp_${idx + 1}`;
+  const checkpointId = typeof raw.checkpointId === 'string' && raw.checkpointId.trim() ? raw.checkpointId.trim() : cpId;
   const cp: GauntletCheckpoint = {
-    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `cp_${idx + 1}`,
+    id: cpId,
+    checkpointId,
     x,
     z,
     radius,

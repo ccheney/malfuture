@@ -474,7 +474,9 @@ export const netSnapshotApplyMethods = {
           if (hp < u.hp) {
             u.hitFlash = 1.0;
             if (u.team === lt && this._simInitialized) {
-              this.pushAlertPing('unit_attack', u.x, u.z, 'UNIT UNDER ATTACK', 'unit_under_attack');
+              this.pushAlertPing('unit_attack', u.x, u.z, 'UNIT UNDER ATTACK', 'unit_under_attack', 5.5, {
+                textKey: 'alert.unitUnderAttack',
+              });
             }
           }
         } else {
@@ -681,6 +683,7 @@ export const netSnapshotApplyMethods = {
               // Same yard rule as the host path in combatDamage.ts: ping and toast, no second voice line
               this.pushAlertPing('attack', existing.x, existing.z, 'BASE UNDER ATTACK', 'under_attack', undefined, {
                 voiced: existing.type !== 'yard',
+                textKey: 'alert.baseUnderAttackPing',
               });
             }
           }

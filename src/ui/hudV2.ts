@@ -38,6 +38,9 @@ import {
   type VisibilitySimLike,
   type VisibilityUnitLike,
 } from '../game/visibilityHelpers.js';
+import { getLocalizedFactionShort } from '../i18n/catalogFormat.js';
+import { formatCredits, formatInteger, formatList, t } from '../i18n/format.js';
+import { formatPlaceName } from '../i18n/simFormat.js';
 import {
   attachFallbackTooltip,
   closePopover,
@@ -119,13 +122,44 @@ interface DoctrineChoiceMeta {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyRecord = Record<string, any>;
 
-const LENS_META: ReadonlyArray<{ id: Hud2Lens; short: string; label: string }> = Object.freeze([
-  { id: 'standard', short: 'STD', label: 'Standard Tactical Minimap' },
-  { id: 'economy', short: 'ECO', label: 'Economy Lens — Vitrix Reefs, Relays, Caches & Harvesters' },
-  { id: 'threat', short: 'THR', label: 'Threat Lens — Enemy Heat, Towers, Sleepers & Alerts' },
-  { id: 'power', short: 'PWR', label: 'Power & Adjacency Lens — Power Grid, Geo-Vents & Brownouts' },
-  { id: 'transit', short: 'TRN', label: 'District & Transit Lens — Districts, Bridges, Tunnels & Edge Portals' },
-]);
+const LENS_META: ReadonlyArray<{ id: Hud2Lens; shortKey: string; short: string; labelKey: string; label: string }> =
+  Object.freeze([
+    {
+      id: 'standard',
+      shortKey: 'uiHud.lens.standard.short',
+      short: 'STD',
+      labelKey: 'uiHud.lens.standard.label',
+      label: 'Standard Tactical Minimap',
+    },
+    {
+      id: 'economy',
+      shortKey: 'uiHud.lens.economy.short',
+      short: 'ECO',
+      labelKey: 'uiHud.lens.economy.label',
+      label: 'Economy Lens — Vitrix Reefs, Relays, Caches & Harvesters',
+    },
+    {
+      id: 'threat',
+      shortKey: 'uiHud.lens.threat.short',
+      short: 'THR',
+      labelKey: 'uiHud.lens.threat.label',
+      label: 'Threat Lens — Enemy Heat, Towers, Sleepers & Alerts',
+    },
+    {
+      id: 'power',
+      shortKey: 'uiHud.lens.power.short',
+      short: 'PWR',
+      labelKey: 'uiHud.lens.power.label',
+      label: 'Power & Adjacency Lens — Power Grid, Geo-Vents & Brownouts',
+    },
+    {
+      id: 'transit',
+      shortKey: 'uiHud.lens.transit.short',
+      short: 'TRN',
+      labelKey: 'uiHud.lens.transit.label',
+      label: 'District & Transit Lens — Districts, Bridges, Tunnels & Edge Portals',
+    },
+  ]);
 
 interface DirectiveMeta {
   id: string;
@@ -133,7 +167,8 @@ interface DirectiveMeta {
   duration: number;
   cooldown: number;
   accent: 'amber' | 'cyan' | 'crimson';
-  stats: ReadonlyArray<readonly [string, string, 'pos' | 'neg' | 'neutral']>;
+  stats: ReadonlyArray<readonly [string, string, string, string | null, 'pos' | 'neg' | 'neutral']>;
+  usageNoteKey: string;
   usageNote: string;
 }
 
@@ -145,11 +180,12 @@ const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
     cooldown: DIRECTIVES.martial_overdrive.cooldown,
     accent: 'amber',
     stats: [
-      ['UNIT SPEED', '+20%', 'pos'],
-      ['FIRE RATE', '+20%', 'pos'],
-      ['PRODUCTION', '+20%', 'pos'],
-      ['POWER EFF', '-10%', 'neg'],
+      ['uiHud.edict.stat.unitSpeed', 'UNIT SPEED', '+20%', null, 'pos'],
+      ['uiHud.edict.stat.fireRate', 'FIRE RATE', '+20%', null, 'pos'],
+      ['uiHud.edict.stat.production', 'PRODUCTION', '+20%', null, 'pos'],
+      ['uiHud.edict.stat.powerEff', 'POWER EFF', '-10%', null, 'neg'],
     ],
+    usageNoteKey: 'uiHud.edict.martial_overdrive.note',
     usageNote: 'Ideal for decisive pushes or emergency base defense.',
   },
   {
@@ -159,11 +195,12 @@ const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
     cooldown: DIRECTIVES.silent_grid.cooldown,
     accent: 'cyan',
     stats: [
-      ['ENEMY DETECT', '-40%', 'pos'],
-      ['RESEARCH VTX', '-25%', 'pos'],
-      ['DURATION', `${DIRECTIVES.silent_grid.duration}s`, 'neutral'],
-      ['COOLDOWN', `${DIRECTIVES.silent_grid.cooldown}s`, 'neutral'],
+      ['uiHud.edict.stat.enemyDetect', 'ENEMY DETECT', '-40%', null, 'pos'],
+      ['uiHud.edict.stat.researchVtx', 'RESEARCH VTX', '-25%', null, 'pos'],
+      ['uiHud.edict.stat.duration', 'DURATION', `${DIRECTIVES.silent_grid.duration}s`, null, 'neutral'],
+      ['uiHud.edict.stat.cooldown', 'COOLDOWN', `${DIRECTIVES.silent_grid.cooldown}s`, null, 'neutral'],
     ],
+    usageNoteKey: 'uiHud.edict.silent_grid.note',
     usageNote: 'Activate before queuing costly tech or staging stealth flanks.',
   },
   {
@@ -173,11 +210,12 @@ const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
     cooldown: DIRECTIVES.scorched_earth.cooldown,
     accent: 'crimson',
     stats: [
-      ['VS STRUCTURES', '+25%', 'pos'],
-      ['UNIT WRECKS', 'VOLATILE', 'pos'],
-      ['DURATION', `${DIRECTIVES.scorched_earth.duration}s`, 'neutral'],
-      ['COOLDOWN', `${DIRECTIVES.scorched_earth.cooldown}s`, 'neutral'],
+      ['uiHud.edict.stat.vsStructures', 'VS STRUCTURES', '+25%', null, 'pos'],
+      ['uiHud.edict.stat.unitWrecks', 'UNIT WRECKS', 'VOLATILE', 'uiHud.edict.stat.volatile', 'pos'],
+      ['uiHud.edict.stat.duration', 'DURATION', `${DIRECTIVES.scorched_earth.duration}s`, null, 'neutral'],
+      ['uiHud.edict.stat.cooldown', 'COOLDOWN', `${DIRECTIVES.scorched_earth.cooldown}s`, null, 'neutral'],
     ],
+    usageNoteKey: 'uiHud.edict.scorched_earth.note',
     usageNote: 'Devastating during fortified sieges and close-quarters armor brawls.',
   },
 ]);
@@ -418,9 +456,13 @@ const THREAT_CLASS_LABELS: Readonly<Record<string, string>> = Object.freeze({
 
 /** Human-readable threat class label for Breach Portal banners & tooltips. */
 export function formatThreatClassLabel(threatClass: string | null | undefined, isBossWave = false): string {
-  if (isBossWave || threatClass === 'boss') return THREAT_CLASS_LABELS.boss;
-  if (threatClass && threatClass in THREAT_CLASS_LABELS) return THREAT_CLASS_LABELS[threatClass];
-  return 'HOSTILE WAVE';
+  if (isBossWave || threatClass === 'boss') {
+    return t('uiHud.siege.threat.boss', undefined, THREAT_CLASS_LABELS.boss);
+  }
+  if (threatClass && threatClass in THREAT_CLASS_LABELS) {
+    return t(`uiHud.siege.threat.${threatClass}`, undefined, THREAT_CLASS_LABELS[threatClass]);
+  }
+  return t('uiHud.siege.threat.default', undefined, 'HOSTILE WAVE');
 }
 
 /** Formats unit composition preview items using the incoming wave faction's localized short names. */
@@ -452,23 +494,32 @@ export function formatBreachPortalTooltip(
 ): string {
   const wsSnap: WaveSurvivalSnapshot | null =
     typeof sim?.waveSurvival?.getSnapshot === 'function' ? sim.waveSurvival.getSnapshot() : null;
-  const header = `${portal.name || 'Breach Portal'}${portal.sector ? ` (${portal.sector})` : ''}`;
+  const header = `${portal.name || t('uiHud.siege.breachPortalFallback', undefined, 'Breach Portal')}${portal.sector ? ` (${portal.sector})` : ''}`;
   if (!wsSnap) return header;
   const active = isBreachPortalActive(portal, wsSnap);
   const inIngress = wsSnap.phase === 'telegraph' || wsSnap.phase === 'spawning' || wsSnap.phase === 'active';
   if (!active || !inIngress) {
-    return `${header} · DORMANT`;
+    return t('uiHud.siege.portalDormant', { header }, `${header} · DORMANT`);
   }
-  const fShort =
-    (SIEGE_PROTOCOL_CONFIG.factions as Record<string, { shortName?: string }>)[wsSnap.waveFaction]?.shortName ||
-    String(wsSnap.waveFaction || '').toUpperCase();
+  const fShort = wsSnap.waveFaction
+    ? getLocalizedFactionShort(wsSnap.waveFaction)
+    : (SIEGE_PROTOCOL_CONFIG.factions as Record<string, { shortName?: string }>)[wsSnap.waveFaction]?.shortName ||
+      String(wsSnap.waveFaction || '').toUpperCase();
   const threat = formatThreatClassLabel(wsSnap.threatClass, wsSnap.isBossWave);
   const hasIntel = hasSiegeWaveIntel(sim, playerTeam, ignoreFog);
   if (hasIntel && Array.isArray(wsSnap.compositionPreview) && wsSnap.compositionPreview.length > 0) {
     const comp = formatWaveCompositionPreview(wsSnap.compositionPreview, wsSnap.waveFaction);
-    return `${header} · WAVE ${wsSnap.wave} (${fShort}) · ${threat} · ${comp}`;
+    return t(
+      'uiHud.siege.portalIntelOpen',
+      { header, wave: wsSnap.wave, faction: fShort, threat, comp },
+      `${header} · WAVE ${wsSnap.wave} (${fShort}) · ${threat} · ${comp}`
+    );
   }
-  return `${header} · WAVE ${wsSnap.wave} (${fShort}) · ${threat} · INTEL LOCKED (RADAR / OVERWATCH / STARSHIELD)`;
+  return t(
+    'uiHud.siege.portalIntelLocked',
+    { header, wave: wsSnap.wave, faction: fShort, threat },
+    `${header} · WAVE ${wsSnap.wave} (${fShort}) · ${threat} · INTEL LOCKED (RADAR / OVERWATCH / STARSHIELD)`
+  );
 }
 
 function _normalizeStance(raw: unknown): 'ally' | 'truce' | 'war' {
@@ -481,6 +532,32 @@ function _normalizeStance(raw: unknown): 'ally' | 'truce' | 'war' {
 export function formatRatePerMin(val: unknown): string {
   const n = Math.round(Number(val) || 0);
   return `${n >= 0 ? '+' : ''}${n}/m`;
+}
+
+function fitMinimapDistrictLabel(
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  maxWidthPx: number,
+  maxGraphemes: number
+): string {
+  const graphemes =
+    typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+      ? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(label), (s) => s.segment)
+      : Array.from(label);
+  const canMeasure = typeof ctx.measureText === 'function' && (ctx.measureText(label)?.width ?? 0) > 0;
+  if (graphemes.length <= maxGraphemes && (!canMeasure || ctx.measureText(label).width <= maxWidthPx)) {
+    return label;
+  }
+  const ellipsis = '…';
+  let limit = Math.min(graphemes.length, maxGraphemes);
+  if (canMeasure) {
+    while (limit > 1 && ctx.measureText(graphemes.slice(0, limit).join('') + ellipsis).width > maxWidthPx) {
+      limit--;
+    }
+  } else {
+    limit = Math.max(1, maxGraphemes - 1);
+  }
+  return graphemes.slice(0, limit).join('') + ellipsis;
 }
 
 /**
@@ -1001,8 +1078,12 @@ export function renderMinimapLensOverlay(
       ctx.fill();
       ctx.stroke();
 
-      const rawLabel = String(d.label || d.id || `SEC-${i + 1}`).toUpperCase();
-      const shortLabel = rawLabel.length > 10 ? rawLabel.slice(0, 10) : rawLabel;
+      const rawLabel = (
+        d.nameParts
+          ? formatPlaceName(d)
+          : String(d.label || d.id || t('uiHud.transit.sectorFallback', { n: i + 1 }, `SEC-${i + 1}`))
+      ).toUpperCase();
+      const shortLabel = fitMinimapDistrictLabel(ctx, rawLabel, Math.max(46, radPx * 2.15), 16);
       ctx.fillStyle = 'rgba(230, 248, 255, 0.9)';
       ctx.fillText(shortLabel, px, py);
     }
@@ -1341,33 +1422,33 @@ export class HudV2 extends CachedDomController {
         el.className = 'pl hudv2-market-bar';
         el.setAttribute('popover', 'auto');
         el.setAttribute('role', 'dialog');
-        el.setAttribute('aria-label', 'Black-Market Exchange');
+        el.setAttribute('aria-label', t('uiHud.market.ariaExchange', undefined, 'Black-Market Exchange'));
         el.innerHTML = `
           <div class="hudv2-mkt-top">
-            <span class="ch hudv2-mkt-badge">MKT</span>
+            <span class="ch hudv2-mkt-badge">${t('uiHud.market.badge', undefined, 'MKT')}</span>
             <span id="hudv2-mkt-val" class="nm hudv2-market-price">100A : 320V</span>
             <span id="hudv2-mkt-trend" class="nm hudv2-market-trend flat">—</span>
-            <span class="lb hudv2-mkt-per">PER 100 ALLOY</span>
+            <span class="lb hudv2-mkt-per">${t('uiHud.market.per100Alloy', undefined, 'PER 100 ALLOY')}</span>
           </div>
           <div class="hudv2-rates-row">
-            <div id="hudv2-vtx-rate-card" class="hudv2-rate-pill vtx" title="Estimated Vitrix income per minute">
-              <span class="lb hudv2-rate-tag">VTX</span>
+            <div id="hudv2-vtx-rate-card" class="hudv2-rate-pill vtx" title="${t('uiHud.market.vtxRateTip', undefined, 'Estimated Vitrix income per minute')}">
+              <span class="lb hudv2-rate-tag">${t('uiHud.resource.vtx', undefined, 'VTX')}</span>
               <span id="hudv2-vtx-rate" class="nm hudv2-rate-delta">+0/m</span>
               <span id="hudv2-mkt-vtx-bal" class="nm hudv2-rate-bal">0</span>
             </div>
-            <div id="hudv2-alloy-rate-card" class="hudv2-rate-pill alloy" title="Net Salvage Alloy income per minute">
-              <span class="lb hudv2-rate-tag">ALY</span>
+            <div id="hudv2-alloy-rate-card" class="hudv2-rate-pill alloy" title="${t('uiHud.market.alloyRateTip', undefined, 'Net Salvage Alloy income per minute')}">
+              <span class="lb hudv2-rate-tag">${t('uiHud.resource.aly', undefined, 'ALY')}</span>
               <span id="hudv2-alloy-rate" class="nm hudv2-rate-delta">+0/m</span>
               <span id="hudv2-mkt-alloy-bal" class="nm hudv2-rate-bal">0</span>
             </div>
           </div>
           <div class="hudv2-market-actions">
-            <button type="button" id="hudv2-buy-alloy" class="bt hudv2-mkt-btn buy" title="Buy 100 Alloy with VTX">
-              <span>BUY 100</span>
+            <button type="button" id="hudv2-buy-alloy" class="bt hudv2-mkt-btn buy" title="${t('uiHud.market.buy100TipDefault', undefined, 'Buy 100 Alloy with VTX')}">
+              <span>${t('uiHud.market.buy100', undefined, 'BUY 100')}</span>
               <span id="hudv2-buy-sub" class="nm hudv2-mkt-sub">-320 VTX</span>
             </button>
-            <button type="button" id="hudv2-sell-alloy" class="bt hudv2-mkt-btn sell" title="Sell 100 Alloy for VTX">
-              <span>SELL 100</span>
+            <button type="button" id="hudv2-sell-alloy" class="bt hudv2-mkt-btn sell" title="${t('uiHud.market.sell100TipDefault', undefined, 'Sell 100 Alloy for VTX')}">
+              <span>${t('uiHud.market.sell100', undefined, 'SELL 100')}</span>
               <span id="hudv2-sell-sub" class="nm hudv2-mkt-sub">+320 VTX</span>
             </button>
           </div>
@@ -1467,10 +1548,10 @@ export class HudV2 extends CachedDomController {
         el.id = 'hudv2-lens-strip';
         el.className = 'hudv2-lens-strip';
         el.setAttribute('role', 'group');
-        el.setAttribute('aria-label', 'Minimap Tactical Lenses');
+        el.setAttribute('aria-label', t('uiHud.lens.ariaGroup', undefined, 'Minimap Tactical Lenses'));
         el.innerHTML = LENS_META.map(
           (l) =>
-            `<button type="button" class="hudv2-lens-btn${l.id === this.activeLens ? ' is-active' : ''}" data-lens="${l.id}" aria-pressed="${l.id === this.activeLens}" title="${l.label}">${l.short}</button>`
+            `<button type="button" class="hudv2-lens-btn${l.id === this.activeLens ? ' is-active' : ''}" data-lens="${l.id}" aria-pressed="${l.id === this.activeLens}" title="${t(l.labelKey, undefined, l.label)}">${t(l.shortKey, undefined, l.short)}</button>`
         ).join('');
         this.lensStripEl = el;
       }
@@ -1534,38 +1615,57 @@ export class HudV2 extends CachedDomController {
     const otherMeta = otherActive ? DIRECTIVES_META.find((d) => d.id === activeId) : null;
     const otherDirLore = otherMeta ? getDirectiveText(otherMeta.id, fac) : null;
 
-    let badgeText = 'READY';
+    const usageNote = t(meta.usageNoteKey, undefined, meta.usageNote);
+    let badgeText = t('uiHud.edict.ready', undefined, 'READY');
     let badgeTone = 'is-ready';
     let footerClass = 'info-card-bonus';
-    let footerText = `${meta.usageNote} Click to activate (shares ${meta.cooldown}s cooldown with other Edicts).`;
+    let footerText = t(
+      'uiHud.edict.footerReady',
+      { note: usageNote, cooldown: meta.cooldown },
+      `${usageNote} Click to activate (shares ${meta.cooldown}s cooldown with other Edicts).`
+    );
     let progressHtml = '';
 
     if (isRunning) {
       const pct = Math.round(clamp(activeTimer / Math.max(1, meta.duration), 0, 1) * 100);
-      badgeText = `ACTIVE · ${_formatClockSec(activeTimer)}`;
+      const remActive = _formatClockSec(activeTimer);
+      const remCd = _formatClockSec(cooldownTimer);
+      badgeText = t('uiHud.edict.badgeActive', { time: remActive }, `ACTIVE · ${remActive}`);
       badgeTone = 'is-active';
       footerClass = 'info-card-bonus is-active-note';
-      footerText = `RUNNING NOW — ${_formatClockSec(activeTimer)} active time remaining (${_formatClockSec(cooldownTimer)} total cooldown).`;
+      footerText = t(
+        'uiHud.edict.footerRunning',
+        { active: remActive, cooldown: remCd },
+        `RUNNING NOW — ${remActive} active time remaining (${remCd} total cooldown).`
+      );
       progressHtml = `
         <div class="hudv2-tip-progress is-active">
           <div class="hudv2-tip-progress-head">
-            <span>ACTIVE DURATION</span>
-            <span>${_formatClockSec(activeTimer)} / ${meta.duration}s</span>
+            <span>${t('uiHud.edict.activeDuration', undefined, 'ACTIVE DURATION')}</span>
+            <span>${remActive} / ${meta.duration}s</span>
           </div>
           <div class="hudv2-tip-progress-track"><div class="hudv2-tip-progress-fill" style="width:${pct}%"></div></div>
         </div>
       `;
     } else if (otherActive) {
       const pct = Math.round(clamp(1 - cooldownTimer / Math.max(1, meta.cooldown), 0, 1) * 100);
-      badgeText = `WAIT · ${_formatClockSec(cooldownTimer)}`;
+      const remActive = _formatClockSec(activeTimer);
+      const remCd = _formatClockSec(cooldownTimer);
+      const otherName = otherDirLore?.name || t('uiHud.edict.anotherEdict', undefined, 'Another Edict');
+      const otherShort = otherDirLore?.short || t('uiHud.edict.edictFallback', undefined, 'EDICT');
+      badgeText = t('uiHud.edict.badgeWait', { time: remCd }, `WAIT · ${remCd}`);
       badgeTone = 'is-busy';
       footerClass = 'info-card-req locked';
-      footerText = `${otherDirLore?.name || 'Another Edict'} is currently running (${_formatClockSec(activeTimer)} left). Ready in ${_formatClockSec(cooldownTimer)}.`;
+      footerText = t(
+        'uiHud.edict.footerOtherActive',
+        { name: otherName, active: remActive, cooldown: remCd },
+        `${otherName} is currently running (${remActive} left). Ready in ${remCd}.`
+      );
       progressHtml = `
         <div class="hudv2-tip-progress is-cooldown">
           <div class="hudv2-tip-progress-head">
-            <span>GRID BUSY · ${otherDirLore?.short || 'EDICT'}</span>
-            <span>CD ${_formatClockSec(cooldownTimer)}</span>
+            <span>${t('uiHud.edict.gridBusy', { short: otherShort }, `GRID BUSY · ${otherShort}`)}</span>
+            <span>${t('uiHud.edict.cdShort', { time: remCd }, `CD ${remCd}`)}</span>
           </div>
           <div class="hudv2-tip-progress-track"><div class="hudv2-tip-progress-fill" style="width:${pct}%"></div></div>
         </div>
@@ -1573,15 +1673,16 @@ export class HudV2 extends CachedDomController {
     } else if (onCooldown) {
       const rechargeWindow = Math.max(1, meta.cooldown - meta.duration);
       const pct = Math.round(clamp(1 - cooldownTimer / rechargeWindow, 0, 1) * 100);
-      badgeText = `CD · ${_formatClockSec(cooldownTimer)}`;
+      const remCd = _formatClockSec(cooldownTimer);
+      badgeText = t('uiHud.edict.badgeCd', { time: remCd }, `CD · ${remCd}`);
       badgeTone = 'is-cooldown';
       footerClass = 'info-card-req';
-      footerText = `COOLDOWN — Edicts recharge in ${_formatClockSec(cooldownTimer)}.`;
+      footerText = t('uiHud.edict.footerCooldown', { cooldown: remCd }, `COOLDOWN — Edicts recharge in ${remCd}.`);
       progressHtml = `
         <div class="hudv2-tip-progress is-cooldown">
           <div class="hudv2-tip-progress-head">
-            <span>RECHARGING EDICTS</span>
-            <span>${_formatClockSec(cooldownTimer)} LEFT</span>
+            <span>${t('uiHud.edict.recharging', undefined, 'RECHARGING EDICTS')}</span>
+            <span>${t('uiHud.edict.timeLeft', { time: remCd }, `${remCd} LEFT`)}</span>
           </div>
           <div class="hudv2-tip-progress-track"><div class="hudv2-tip-progress-fill" style="width:${pct}%"></div></div>
         </div>
@@ -1597,17 +1698,17 @@ export class HudV2 extends CachedDomController {
         <span class="info-card-tier hudv2-tip-badge ${badgeTone}">${badgeText}</span>
       </div>
       <div class="info-card-costs">
-        <span class="info-cost-chip vtx">COMMANDER EDICT</span>
-        <span class="info-cost-chip time">${meta.duration}s ACTIVE</span>
-        <span class="info-cost-chip alloy">${meta.cooldown}s COOLDOWN</span>
+        <span class="info-cost-chip vtx">${t('uiHud.edict.chipCommander', undefined, 'COMMANDER EDICT')}</span>
+        <span class="info-cost-chip time">${t('uiHud.edict.chipDuration', { sec: meta.duration }, `${meta.duration}s ACTIVE`)}</span>
+        <span class="info-cost-chip alloy">${t('uiHud.edict.chipCooldown', { sec: meta.cooldown }, `${meta.cooldown}s COOLDOWN`)}</span>
       </div>
       ${progressHtml}
       <p class="info-card-desc">${dirLore.desc}</p>
       <div class="info-card-stats">
         ${meta.stats
           .map(
-            ([k, v, tone]) =>
-              `<div class="info-stat"><span>${k}</span><span class="hudv2-stat-${tone}">${v}</span></div>`
+            ([kKey, kFallback, v, vKey, tone]) =>
+              `<div class="info-stat"><span>${t(kKey, undefined, kFallback)}</span><span class="hudv2-stat-${tone}">${vKey ? t(vKey, undefined, v) : v}</span></div>`
           )
           .join('')}
       </div>
@@ -1642,16 +1743,16 @@ export class HudV2 extends CachedDomController {
         el.id = 'hudv2-command-bar';
         el.className = 'hudv2-command-bar';
         el.hidden = true;
-        el.setAttribute('aria-label', 'Directives and Doctrines');
+        el.setAttribute('aria-label', t('uiHud.commandBar.aria', undefined, 'Directives and Doctrines'));
         el.innerHTML = `
           <div id="hudv2-doctrine-strip" class="hudv2-doctrine-strip" hidden>
-            <span class="hudv2-doctrine-kicker">TECH LAB DOCTRINE</span>
+            <span class="hudv2-doctrine-kicker">${t('uiHud.doctrine.defaultKicker', undefined, 'TECH LAB DOCTRINE')}</span>
             <div id="hudv2-doctrine-choices" class="hudv2-doctrine-choices" style="display:inline-flex;gap:4px;flex-wrap:wrap;"></div>
           </div>
           <div id="hudv2-doctrine-badge" class="hudv2-doctrine-badge" tabindex="0" hidden></div>
-          <div id="hudv2-directives-row" class="hudv2-directives-row" role="group" aria-label="Commander Edicts" hidden>
+          <div id="hudv2-directives-row" class="hudv2-directives-row" role="group" aria-label="${t('uiHud.edict.ariaGroup', undefined, 'Commander Edicts')}" hidden>
             <div class="hudv2-directives-head">
-              <span class="hudv2-bar-kicker">EDICTS</span>
+              <span class="hudv2-bar-kicker">${t('uiHud.edict.kicker', undefined, 'EDICTS')}</span>
               <span id="hudv2-edict-status" class="hudv2-edict-status" hidden></span>
             </div>
             <div class="hudv2-directives-list">
@@ -1660,7 +1761,7 @@ export class HudV2 extends CachedDomController {
                   `<button type="button" class="comic-btn hudv2-directive-btn is-ready" data-directive="${d.id}" data-accent="${d.accent}" hidden>
                     <span class="hudv2-directive-dot" aria-hidden="true"></span>
                     <span class="hudv2-directive-name">${getDirectiveText(d.id, this._activeFaction || 'ironbloom').short}</span>
-                    <span class="hudv2-directive-timer">READY</span>
+                    <span class="hudv2-directive-timer">${t('uiHud.edict.ready', undefined, 'READY')}</span>
                     <span class="hudv2-directive-bar" aria-hidden="true"><span class="hudv2-directive-fill"></span></span>
                   </button>`
               ).join('')}
@@ -1685,10 +1786,21 @@ export class HudV2 extends CachedDomController {
             const info = this._lastChosenDoctrineMeta;
             const techName = getDefName(BUILDINGS.tech, this._activeFaction);
             this._renderDoctrineTooltip(
-              info ? `Doctrine: ${info.label}` : 'Active Doctrine',
-              'LOCKED IN',
-              info?.tip || `Permanent faction specialization selected from ${techName}.`,
-              `Mutually exclusive ${techName} doctrine active for the remainder of the match.`
+              info
+                ? t('uiHud.doctrine.tooltipTitle', { label: info.label }, `Doctrine: ${info.label}`)
+                : t('uiHud.doctrine.activeFallback', undefined, 'Active Doctrine'),
+              t('uiHud.doctrine.lockedIn', undefined, 'LOCKED IN'),
+              info?.tip ||
+                t(
+                  'uiHud.doctrine.defaultDesc',
+                  { tech: techName },
+                  `Permanent faction specialization selected from ${techName}.`
+                ),
+              t(
+                'uiHud.doctrine.lockedInNote',
+                { tech: techName },
+                `Mutually exclusive ${techName} doctrine active for the remainder of the match.`
+              )
             );
           },
           { placement: 'left', gap: 10 }
@@ -1744,13 +1856,13 @@ export class HudV2 extends CachedDomController {
         el.id = 'hudv2-squad-tabs';
         el.className = 'hudv2-squad-tabs';
         el.setAttribute('role', 'group');
-        el.setAttribute('aria-label', 'Control Group Squad Tabs');
+        el.setAttribute('aria-label', t('uiHud.squads.ariaGroup', undefined, 'Control Group Squad Tabs'));
         el.innerHTML =
-          `<span class="hudv2-squad-label">SQUADS</span>` +
+          `<span class="hudv2-squad-label">${t('uiHud.squads.label', undefined, 'SQUADS')}</span>` +
           [1, 2, 3, 4, 5]
             .map(
               (n) =>
-                `<button type="button" class="comic-btn hudv2-squad-tab is-empty" data-group="${n}" aria-label="Control Group ${n}" aria-keyshortcuts="${n}">
+                `<button type="button" class="comic-btn hudv2-squad-tab is-empty" data-group="${n}" aria-label="${t('uiHud.squads.ariaItem', { n }, `Control Group ${n}`)}" aria-keyshortcuts="${n}">
                   <span class="hudv2-squad-key">[${n}]</span>
                   <span class="hudv2-squad-count">0</span>
                 </button>`
@@ -1795,27 +1907,29 @@ export class HudV2 extends CachedDomController {
         const el = document.createElement('aside');
         el.id = 'hudv2-diplomacy-drawer';
         el.className = 'hudv2-diplomacy-drawer';
-        el.setAttribute('aria-label', 'Diplomacy and Public Bounties');
+        el.setAttribute('aria-label', t('uiHud.diplo.ariaDrawer', undefined, 'Diplomacy and Public Bounties'));
         el.hidden = true;
+        const diploTitle = t('uiHud.diplo.title', undefined, 'DIPLOMACY');
+        const zeroBounty = t('uiHud.diplo.bountyAmount', { amount: '$0' }, '$0 BOUNTY');
         el.innerHTML = `
           <button type="button" id="hudv2-diplo-toggle" class="bt hudv2-diplo-toggle" aria-expanded="false">
-            <span>DIPLOMACY</span>
+            <span>${diploTitle}</span>
             <span id="hudv2-diplo-count" class="ch">2P</span>
-            <span id="hudv2-diplo-bounty-pill" class="ch hudv2-diplo-bounty-pill" hidden>$0 BOUNTY</span>
+            <span id="hudv2-diplo-bounty-pill" class="ch hudv2-diplo-bounty-pill" hidden>${zeroBounty}</span>
           </button>
           <div id="hudv2-diplo-body" class="pl hudv2-diplo-body" hidden>
             <div class="hudv2-diplo-head">
-              <span class="hudv2-diplo-title">DIPLOMACY</span>
+              <span class="hudv2-diplo-title">${diploTitle}</span>
               <span id="hudv2-diplo-body-count" class="ch">3P</span>
-              <span id="hudv2-diplo-bounty-head" class="ch hudv2-diplo-bounty-head">$0 BOUNTY</span>
+              <span id="hudv2-diplo-bounty-head" class="ch hudv2-diplo-bounty-head">${zeroBounty}</span>
             </div>
-            <span class="lb">COMMANDER STANDINGS</span>
+            <span class="lb">${t('uiHud.diplo.standings', undefined, 'COMMANDER STANDINGS')}</span>
             <div class="hudv2-diplo-self">
               <i class="hudv2-diplo-self-dot" aria-hidden="true"></i>
-              <span id="hudv2-diplo-self-name" class="hudv2-diplo-self-label">YOU</span>
-              <span class="nm hudv2-diplo-self-status">ACTIVE</span>
+              <span id="hudv2-diplo-self-name" class="hudv2-diplo-self-label">${t('uiHud.diplo.you', undefined, 'YOU')}</span>
+              <span class="nm hudv2-diplo-self-status">${t('uiHud.diplo.active', undefined, 'ACTIVE')}</span>
             </div>
-            <span class="lb">STANCE &amp; BOUNTIES</span>
+            <span class="lb">${t('uiHud.diplo.stanceAndBounties', undefined, 'STANCE & BOUNTIES')}</span>
             <div id="hudv2-diplo-list" class="hudv2-diplo-list"></div>
           </div>
         `;
@@ -1875,7 +1989,7 @@ export class HudV2 extends CachedDomController {
    * Safe to call in headless Node environments as well as browser DOM.
    */
   pushToast(title: string, detail = '', tone = 'info', durationMs = 4200, opts: AlertToastOptions = {}): number {
-    const cleanTitle = String(title || 'ALERT').trim();
+    const cleanTitle = String(title || t('uiHud.toast.defaultTitle', undefined, 'ALERT')).trim();
     const cleanDetail = String(detail || '').trim();
     const cleanTone = ['info', 'success', 'warning', 'amber', 'danger', 'alert', 'orchid', 'doctrine'].includes(tone)
       ? tone
@@ -2060,7 +2174,7 @@ export class HudV2 extends CachedDomController {
    * urban district count, bridge/tunnel corridor telemetry, and active hazard summary.
    */
   showSectorIntroToast(info: SectorIntroInfo = {}, durationMs = 5400): number {
-    const sector = String(info.sectorName || 'CONTESTED SECTOR')
+    const sector = String(info.sectorName || t('uiHud.sectorIntro.defaultSector', undefined, 'CONTESTED SECTOR'))
       .replace(/[<>&]/g, '')
       .trim()
       .toUpperCase();
@@ -2068,7 +2182,7 @@ export class HudV2 extends CachedDomController {
     const bridges = Math.max(0, Math.round(Number(info.bridgeCount ?? 0)));
     const tunnels = Math.max(0, Math.round(Number(info.tunnelCount ?? 0)));
     const portals = Math.max(0, Math.round(Number(info.edgePortalCount ?? 0)));
-    const hazards = String(info.hazardSummary || 'NOMINAL GRID')
+    const hazards = String(info.hazardSummary || t('uiHud.sectorIntro.nominalGrid', undefined, 'NOMINAL GRID'))
       .replace(/[<>&]/g, '')
       .trim()
       .toUpperCase();
@@ -2078,14 +2192,47 @@ export class HudV2 extends CachedDomController {
       .toUpperCase();
 
     const corridorParts: string[] = [];
-    if (districts > 0) corridorParts.push(`${districts} DISTRICT${districts === 1 ? '' : 'S'}`);
-    if (bridges > 0) corridorParts.push(`${bridges} BRIDGE${bridges === 1 ? '' : 'S'}`);
-    if (tunnels > 0) corridorParts.push(`${tunnels} TUNNEL${tunnels === 1 ? '' : 'S'}`);
-    if (portals > 0) corridorParts.push(`${portals} PORTAL${portals === 1 ? '' : 'S'}`);
-    const corridorLine = corridorParts.length > 0 ? corridorParts.join(' · ') : 'OPEN COMBAT SECTOR';
+    if (districts > 0) {
+      corridorParts.push(
+        districts === 1
+          ? t('uiHud.sectorIntro.districtsOne', { count: districts }, `${districts} DISTRICT`)
+          : t('uiHud.sectorIntro.districtsOther', { count: districts }, `${districts} DISTRICTS`)
+      );
+    }
+    if (bridges > 0) {
+      corridorParts.push(
+        bridges === 1
+          ? t('uiHud.sectorIntro.bridgesOne', { count: bridges }, `${bridges} BRIDGE`)
+          : t('uiHud.sectorIntro.bridgesOther', { count: bridges }, `${bridges} BRIDGES`)
+      );
+    }
+    if (tunnels > 0) {
+      corridorParts.push(
+        tunnels === 1
+          ? t('uiHud.sectorIntro.tunnelsOne', { count: tunnels }, `${tunnels} TUNNEL`)
+          : t('uiHud.sectorIntro.tunnelsOther', { count: tunnels }, `${tunnels} TUNNELS`)
+      );
+    }
+    if (portals > 0) {
+      corridorParts.push(
+        portals === 1
+          ? t('uiHud.sectorIntro.portalsOne', { count: portals }, `${portals} PORTAL`)
+          : t('uiHud.sectorIntro.portalsOther', { count: portals }, `${portals} PORTALS`)
+      );
+    }
+    const corridorLine =
+      corridorParts.length > 0
+        ? corridorParts.join(' · ')
+        : t('uiHud.sectorIntro.openSector', undefined, 'OPEN COMBAT SECTOR');
 
-    const title = callsign ? `SECTOR DEPLOYMENT // ${sector} (${callsign})` : `SECTOR DEPLOYMENT // ${sector}`;
-    const detail = `${corridorLine} — HAZARDS: ${hazards}`;
+    const title = callsign
+      ? t('uiHud.sectorIntro.titleCallsign', { sector, callsign }, `SECTOR DEPLOYMENT // ${sector} (${callsign})`)
+      : t('uiHud.sectorIntro.title', { sector }, `SECTOR DEPLOYMENT // ${sector}`);
+    const detail = t(
+      'uiHud.sectorIntro.detail',
+      { corridor: corridorLine, hazards },
+      `${corridorLine} — HAZARDS: ${hazards}`
+    );
     return this.pushToast(title, detail, 'info', clamp(Number(durationMs) || 5400, 2200, 9000));
   }
 
@@ -2208,7 +2355,7 @@ export class HudV2 extends CachedDomController {
     const credits = Math.floor(Number(team.credits ?? 0));
     const alloy = Math.floor(Number(team.alloy ?? 0));
     const alloyCap = Math.max(1, Math.floor(Number(team.alloyStorageCap ?? 600)));
-    this._setText('mktVtxBal', this.vtxBalEl, credits.toLocaleString());
+    this._setText('mktVtxBal', this.vtxBalEl, formatInteger(credits));
     this._setText('mktAlloyBal', this.alloyBalEl, `${alloy}/${alloyCap}`);
 
     const rawPrice = Number(strat?.marketPrice ?? summary?.marketPrice ?? 320);
@@ -2239,8 +2386,16 @@ export class HudV2 extends CachedDomController {
     this._setClass('sellBtnCls', this.btnSellAlloy, `bt hudv2-mkt-btn sell${sellDisabled ? ' lk' : ''}`);
     this._setText('buySubTxt', this.buySubEl, `-${cost100} VTX`);
     this._setText('sellSubTxt', this.sellSubEl, `+${sell100} VTX`);
-    this._setTitle('buyTip', this.btnBuyAlloy, `Buy 100 Alloy for ${cost100} VTX`);
-    this._setTitle('sellTip', this.btnSellAlloy, `Sell 100 Alloy for ~${sell100} VTX`);
+    this._setTitle(
+      'buyTip',
+      this.btnBuyAlloy,
+      t('uiHud.market.buy100Tip', { cost: cost100 }, `Buy 100 Alloy for ${cost100} VTX`)
+    );
+    this._setTitle(
+      'sellTip',
+      this.btnSellAlloy,
+      t('uiHud.market.sell100Tip', { gain: sell100 }, `Sell 100 Alloy for ~${sell100} VTX`)
+    );
   }
 
   _updateDirectivesAndDoctrines(
@@ -2304,11 +2459,23 @@ export class HudV2 extends CachedDomController {
       } else if (hasActiveEdict) {
         this._setHidden('dirStatHide', this.edictStatusEl, false);
         this._setClass('dirStatCls', this.edictStatusEl, 'hudv2-edict-status is-active');
-        this._setText('dirStatTxt', this.edictStatusEl, `RUNNING · ${_formatClockSec(activeLeft)}`);
+        this._setText(
+          'dirStatTxt',
+          this.edictStatusEl,
+          t(
+            'uiHud.edict.statusRunning',
+            { time: _formatClockSec(activeLeft) },
+            `RUNNING · ${_formatClockSec(activeLeft)}`
+          )
+        );
       } else {
         this._setHidden('dirStatHide', this.edictStatusEl, false);
         this._setClass('dirStatCls', this.edictStatusEl, 'hudv2-edict-status is-cooldown');
-        this._setText('dirStatTxt', this.edictStatusEl, `CD ${_formatClockSec(cdLeft)}`);
+        this._setText(
+          'dirStatTxt',
+          this.edictStatusEl,
+          t('uiHud.edict.cdShort', { time: _formatClockSec(cdLeft) }, `CD ${_formatClockSec(cdLeft)}`)
+        );
       }
     }
 
@@ -2317,7 +2484,11 @@ export class HudV2 extends CachedDomController {
     const techShort = getDefShort(BUILDINGS.tech, fac).toUpperCase();
     const docKickerEl = this.doctrineStripEl?.querySelector?.<HTMLElement>('.hudv2-doctrine-kicker');
     if (docKickerEl) {
-      this._setText('docKickerTxt', docKickerEl, `${techShort} DOCTRINE`);
+      this._setText(
+        'docKickerTxt',
+        docKickerEl,
+        t('uiHud.doctrine.kicker', { tech: techShort }, `${techShort} DOCTRINE`)
+      );
     }
 
     for (const meta of DIRECTIVES_META) {
@@ -2337,19 +2508,23 @@ export class HudV2 extends CachedDomController {
       const isCooldown = !hasActiveEdict && cdLeft > 0.05;
 
       let cls = 'comic-btn hudv2-directive-btn ';
-      let timerTxt = 'READY';
+      let timerTxt = t('uiHud.edict.ready', undefined, 'READY');
       let fillPct = '0%';
       if (isThisActive) {
         cls += 'is-active';
-        timerTxt = `ACTIVE ${_formatClockSec(activeLeft)}`;
+        timerTxt = t(
+          'uiHud.edict.timerActive',
+          { time: _formatClockSec(activeLeft) },
+          `ACTIVE ${_formatClockSec(activeLeft)}`
+        );
         fillPct = `${(clamp(activeLeft / Math.max(1, meta.duration), 0, 1) * 100).toFixed(1)}%`;
       } else if (isBusy) {
         cls += 'is-busy';
-        timerTxt = `CD ${_formatClockSec(cdLeft)}`;
+        timerTxt = t('uiHud.edict.cdShort', { time: _formatClockSec(cdLeft) }, `CD ${_formatClockSec(cdLeft)}`);
         fillPct = `${(clamp(1 - cdLeft / Math.max(1, meta.cooldown), 0, 1) * 100).toFixed(1)}%`;
       } else if (isCooldown) {
         cls += 'is-cooldown';
-        timerTxt = `CD ${_formatClockSec(cdLeft)}`;
+        timerTxt = t('uiHud.edict.cdShort', { time: _formatClockSec(cdLeft) }, `CD ${_formatClockSec(cdLeft)}`);
         const rechargeWindow = Math.max(1, meta.cooldown - meta.duration);
         fillPct = `${(clamp(1 - cdLeft / rechargeWindow, 0, 1) * 100).toFixed(1)}%`;
       } else {
@@ -2399,20 +2574,24 @@ export class HudV2 extends CachedDomController {
         Object.values(DOCTRINE_BRANCHES)
           .flat()
           .find((d) => d.id === chosenDoctrine);
-      const canonicalDoc = (DOCTRINES as Record<string, { name?: string; desc?: string } | undefined>)[
-        String(chosenDoctrine)
-      ];
-      const label =
-        chosenObj?.short ||
-        chosenObj?.name ||
-        canonicalDoc?.name ||
-        String(chosenDoctrine).toUpperCase().replace(/_/g, ' ');
-      const tip = canonicalDoc?.desc || chosenObj?.desc || chosenObj?.tip || 'Active Branching Doctrine';
-      this._lastChosenDoctrineMeta = { id: String(chosenDoctrine), label, tip };
+      const docIdStr = String(chosenDoctrine);
+      const canonicalDoc = (DOCTRINES as Record<string, { name?: string; desc?: string } | undefined>)[docIdStr];
+      const fallbackShort =
+        chosenObj?.short || chosenObj?.name || canonicalDoc?.name || docIdStr.toUpperCase().replace(/_/g, ' ');
+      const label = chosenObj?.short
+        ? t(`uiHud.doctrine.short.${docIdStr}`, undefined, chosenObj.short)
+        : t(`lore.doctrine.${docIdStr}.name`, undefined, fallbackShort);
+      const fallbackTip =
+        canonicalDoc?.desc ||
+        chosenObj?.desc ||
+        chosenObj?.tip ||
+        t('uiHud.doctrine.activeBranchFallback', undefined, 'Active Branching Doctrine');
+      const tip = t(`lore.doctrine.${docIdStr}.desc`, undefined, fallbackTip);
+      this._lastChosenDoctrineMeta = { id: docIdStr, label, tip };
       showDoctrineBadge = true;
       this._setHidden('docStripHide', this.doctrineStripEl, true);
       this._setHidden('docBadgeHide', this.doctrineBadgeEl, false);
-      this._setText('docBadgeTxt', this.doctrineBadgeEl, `DOCTRINE: ${label}`);
+      this._setText('docBadgeTxt', this.doctrineBadgeEl, t('uiHud.doctrine.badge', { label }, `DOCTRINE: ${label}`));
     } else if (techOnline && Array.isArray(available) && available.length > 0) {
       showDoctrineStrip = true;
       this._setHidden('docBadgeHide', this.doctrineBadgeEl, true);
@@ -2431,8 +2610,21 @@ export class HudV2 extends CachedDomController {
           btn.type = 'button';
           btn.className = `comic-btn hudv2-doctrine-btn ${idx % 2 === 0 ? 'branch-a' : 'branch-b'}`;
           btn.dataset.doctrine = doc.id;
-          btn.textContent = doc.short || doc.name || canonicalDoc?.name || doc.id.toUpperCase();
-          const docTip = canonicalDoc?.desc || doc.desc || doc.tip || `Permanent ${techName} specialization.`;
+          const btnShort = doc.short
+            ? t(`uiHud.doctrine.short.${doc.id}`, undefined, doc.short)
+            : t(`lore.doctrine.${doc.id}.name`, undefined, doc.name || canonicalDoc?.name || doc.id.toUpperCase());
+          btn.textContent = btnShort;
+          const fallbackDocTip =
+            canonicalDoc?.desc ||
+            doc.desc ||
+            doc.tip ||
+            t('uiHud.doctrine.permSpec', { tech: techName }, `Permanent ${techName} specialization.`);
+          const docTip = t(`lore.doctrine.${doc.id}.desc`, undefined, fallbackDocTip);
+          const docFullName = t(
+            `lore.doctrine.${doc.id}.name`,
+            undefined,
+            doc.name || canonicalDoc?.name || doc.short || doc.id.toUpperCase()
+          );
           btn.title = docTip;
           btn.addEventListener('click', () => {
             this.cb.onUiClick?.();
@@ -2444,10 +2636,16 @@ export class HudV2 extends CachedDomController {
               this.infoCardEl,
               () => {
                 this._renderDoctrineTooltip(
-                  doc.name || doc.short || doc.id.toUpperCase(),
-                  idx % 2 === 0 ? 'BRANCH A' : 'BRANCH B',
+                  docFullName,
+                  idx % 2 === 0
+                    ? t('uiHud.doctrine.branchA', undefined, 'BRANCH A')
+                    : t('uiHud.doctrine.branchB', undefined, 'BRANCH B'),
                   docTip,
-                  `Click to lock in this ${techName} doctrine (mutually exclusive for this match).`
+                  t(
+                    'uiHud.doctrine.clickToLock',
+                    { tech: techName },
+                    `Click to lock in this ${techName} doctrine (mutually exclusive for this match).`
+                  )
                 );
               },
               { placement: 'left', gap: 10 }
@@ -2543,22 +2741,33 @@ export class HudV2 extends CachedDomController {
     const totalPlayers = others.length + 1;
     this._setText('diploCount', this.diploCountEl, `${totalPlayers}P`);
     this._setText('diploBodyCount', this.diploBodyCountEl, `${totalPlayers}P`);
-    const selfFac = String(team.faction || 'COMMAND').toUpperCase();
-    this._setText('diploSelfName', this.diploSelfNameEl, `P${playerTeam + 1} ${selfFac} · YOU`);
+    const selfFac = team.faction
+      ? getLocalizedFactionShort(String(team.faction)).toUpperCase()
+      : t('uiHud.diplo.commandFallback', undefined, 'COMMAND');
+    this._setText(
+      'diploSelfName',
+      this.diploSelfNameEl,
+      t('uiHud.diplo.selfLabel', { n: playerTeam + 1, faction: selfFac }, `P${playerTeam + 1} ${selfFac} · YOU`)
+    );
 
     const bountiesMap = summary?.bounties || strat?.bounties || {};
     let totalBounty = 0;
-    for (const t of others) {
-      const tid = t.id ?? teams.indexOf(t);
-      totalBounty += Math.max(0, Number(bountiesMap?.[tid] ?? t.bounty ?? 0));
+    for (const tm of others) {
+      const tid = tm.id ?? teams.indexOf(tm);
+      totalBounty += Math.max(0, Number(bountiesMap?.[tid] ?? tm.bounty ?? 0));
     }
     this._setHidden('diploBountyHide', this.diploBountyPillEl, totalBounty <= 0);
+    const totalBountyText = t(
+      'uiHud.diplo.bountyAmount',
+      { amount: `$${Math.round(totalBounty)}` },
+      `$${Math.round(totalBounty)} BOUNTY`
+    );
     if (totalBounty > 0) {
-      this._setText('diploBountyTxt', this.diploBountyPillEl, `$${Math.round(totalBounty)} BOUNTY`);
+      this._setText('diploBountyTxt', this.diploBountyPillEl, totalBountyText);
     }
-    this._setText('diploBountyHead', this.diploBountyHeadEl, `$${Math.round(totalBounty)} BOUNTY`);
+    this._setText('diploBountyHead', this.diploBountyHeadEl, totalBountyText);
 
-    const teamKey = others.map((t, idx) => `${t.id ?? idx}:${t.faction || ''}`).join('|');
+    const teamKey = others.map((tm, idx) => `${tm.id ?? idx}:${tm.faction || ''}`).join('|');
     if (teamKey !== this._lastDiploTeamKey && this.diploListEl) {
       this._lastDiploTeamKey = teamKey;
       this._diploRowMap.clear();
@@ -2570,8 +2779,12 @@ export class HudV2 extends CachedDomController {
         row.className = 'hudv2-diplo-row';
         row.dataset.team = String(targetId);
 
-        const factionLabel = String(other.faction || 'COMMAND').toUpperCase();
-        const roleLabel = other.isHuman ? 'HUMAN' : 'AI';
+        const factionLabel = other.faction
+          ? getLocalizedFactionShort(String(other.faction)).toUpperCase()
+          : t('uiHud.diplo.commandFallback', undefined, 'COMMAND');
+        const roleLabel = other.isHuman
+          ? t('uiHud.diplo.roleHuman', undefined, 'HUMAN')
+          : t('uiHud.diplo.roleAi', undefined, 'AI');
         const swatchHex = _teamColorHex(sim, targetId);
 
         row.innerHTML = `
@@ -2583,12 +2796,12 @@ export class HudV2 extends CachedDomController {
             <span class="hudv2-diplo-bounty-badge" hidden>$0</span>
           </div>
           <div class="hudv2-diplo-controls">
-            <div class="seg-group hudv2-stance-pills" role="group" aria-label="Stance vs P${targetId + 1}">
-              <button type="button" class="bt hudv2-stance-btn" data-stance="war">WAR</button>
-              <button type="button" class="bt hudv2-stance-btn" data-stance="truce">TRUCE</button>
-              <button type="button" class="bt hudv2-stance-btn" data-stance="ally">ALLY</button>
+            <div class="seg-group hudv2-stance-pills" role="group" aria-label="${t('uiHud.diplo.stanceAria', { n: targetId + 1 }, `Stance vs P${targetId + 1}`)}">
+              <button type="button" class="bt hudv2-stance-btn" data-stance="war">${t('uiHud.diplo.stanceWar', undefined, 'WAR')}</button>
+              <button type="button" class="bt hudv2-stance-btn" data-stance="truce">${t('uiHud.diplo.stanceTruce', undefined, 'TRUCE')}</button>
+              <button type="button" class="bt hudv2-stance-btn" data-stance="ally">${t('uiHud.diplo.stanceAlly', undefined, 'ALLY')}</button>
             </div>
-            <button type="button" class="bt hudv2-bounty-btn">+BOUNTY $300</button>
+            <button type="button" class="bt hudv2-bounty-btn">${t('uiHud.diplo.postBountyBtn', { amount: '$300' }, '+BOUNTY $300')}</button>
           </div>
         `;
         // Team faction strings can arrive from the network or a replay file: set them as text.
@@ -2651,7 +2864,11 @@ export class HudV2 extends CachedDomController {
       const bounty = Math.max(0, Number(bountiesMap?.[targetId] ?? other.bounty ?? 0));
       this._setHidden(`diploBntHide_${targetId}`, refs.bountyBadge, bounty <= 0);
       if (bounty > 0) {
-        this._setText(`diploBntTxt_${targetId}`, refs.bountyBadge, `$${Math.round(bounty)} BOUNTY`);
+        this._setText(
+          `diploBntTxt_${targetId}`,
+          refs.bountyBadge,
+          t('uiHud.diplo.bountyAmount', { amount: `$${Math.round(bounty)}` }, `$${Math.round(bounty)} BOUNTY`)
+        );
       }
       this._setDisabled(`diploBntDis_${targetId}`, refs.bountyBtn, defeated || playerCredits < 300);
     }
@@ -2689,30 +2906,39 @@ export class HudV2 extends CachedDomController {
           const sleeperIds = selectedSleepers.map((b) => b.id);
           const primary = selectedSleepers[0];
           const sState = sleeperSys?.getSleeperState?.(primary.id) || primary;
-          const stateName = String(
+          const rawState = String(
             sState.state || (sState.sprung ? 'sprung' : sState.stealthed ? 'armed' : 'charging')
-          ).toUpperCase();
+          ).toLowerCase();
+          const stateName = t(`uiHud.strategy.sleeperState.${rawState}`, undefined, rawState.toUpperCase());
           const battery = sState.battery != null ? ` ${Math.round(sState.battery)}%` : '';
           badges.push({
             id: 'sleeper-status',
             label: `${sleeperShort}: ${stateName}${battery}`,
             className: 'badge badge-sleeper',
             tone: 'orchid',
-            title: `${sleeperName} stealth & battery state`,
+            title: t('uiHud.strategy.sleeperStateTip', { name: sleeperName }, `${sleeperName} stealth & battery state`),
           });
-          if (stateName !== 'SPRUNG') {
+          if (rawState !== 'sprung') {
             actions.push({
               id: 'sleeper-spring',
-              label: `${sleeperShort}: SPRING`,
+              label: t('uiHud.strategy.sleeperSpring', { name: sleeperShort }, `${sleeperShort}: SPRING`),
               keyHint: formatKeyCodeLabel(this._keybinds.springSleeper),
               className: 'comic-btn cmd-btn hudv2-action hudv2-sleeper-spring',
               tone: 'orchid',
-              title: `Manually detonate ${sleeperName} to release micro-drones & EMP pulse`,
+              title: t(
+                'uiHud.strategy.sleeperSpringTip',
+                { name: sleeperName },
+                `Manually detonate ${sleeperName} to release micro-drones & EMP pulse`
+              ),
               disabled: false,
               payload: { sleeperId: primary.id, sleeperIds },
               onClick: () => this.cb.onSpringSleeper?.(primary.id, sleeperIds),
             });
-            hint = `Armed stealth ambush: springs when an enemy comes close or on command.`;
+            hint = t(
+              'uiHud.strategy.sleeperHint',
+              undefined,
+              'Armed stealth ambush: springs when an enemy comes close or on command.'
+            );
           }
         }
 
@@ -2729,19 +2955,33 @@ export class HudV2 extends CachedDomController {
           if (isLocked) {
             badges.push({
               id: 'compound-lockdown-active',
-              label: `LOCKDOWN ${Math.ceil(lockTimer)}s`,
+              label: t(
+                'uiHud.strategy.lockdownBadge',
+                { sec: Math.ceil(lockTimer) },
+                `LOCKDOWN ${Math.ceil(lockTimer)}s`
+              ),
               className: 'badge badge-lockdown',
               tone: 'amber',
-              title: '+60% Armor Damage Reduction active (production paused)',
+              title: t(
+                'uiHud.strategy.lockdownBadgeTip',
+                undefined,
+                '+60% Armor Damage Reduction active (production paused)'
+              ),
             });
           }
           actions.push({
             id: 'compound-lockdown',
-            label: isLocked ? 'LOCKDOWN ACTIVE' : 'COMPOUND LOCKDOWN',
+            label: isLocked
+              ? t('uiHud.strategy.lockdownActive', undefined, 'LOCKDOWN ACTIVE')
+              : t('uiHud.strategy.compoundLockdown', undefined, 'COMPOUND LOCKDOWN'),
             keyHint: formatKeyCodeLabel(this._keybinds.compoundLockdown),
             className: 'comic-btn cmd-btn hudv2-action hudv2-lockdown',
             tone: 'amber',
-            title: 'Fortify structure (+60% armor DR for 12s, pauses training)',
+            title: t(
+              'uiHud.strategy.compoundLockdownTip',
+              undefined,
+              'Fortify structure (+60% armor DR for 12s, pauses training)'
+            ),
             disabled: isLocked || lockCd > 0.05,
             payload: { buildingId: primary.id, buildingIds },
             onClick: () => this.cb.onTriggerLockdown?.(primary.id, buildingIds),
@@ -2754,13 +2994,25 @@ export class HudV2 extends CachedDomController {
           const stage = clamp(Number(selectedWonder.wonderStage ?? selectedWonder.stage ?? 1), 1, 3);
           badges.push({
             id: 'wonder-stage',
-            label: `${wonderShort} STAGE ${stage}/3`,
+            label: t(
+              'uiHud.strategy.wonderStageBadge',
+              { name: wonderShort, stage },
+              `${wonderShort} STAGE ${stage}/3`
+            ),
             className: 'badge badge-wonder',
             tone: 'cyan',
             title:
               stage >= 3
-                ? `${wonderName} Final Stage Online — Wonder Ascendance Active`
-                : `Advance ${wonderName} toward Stage 3 Ascendance Victory`,
+                ? t(
+                    'uiHud.strategy.wonderFinalTip',
+                    { name: wonderName },
+                    `${wonderName} Final Stage Online — Wonder Ascendance Active`
+                  )
+                : t(
+                    'uiHud.strategy.wonderAdvanceStageTip',
+                    { name: wonderName },
+                    `Advance ${wonderName} toward Stage 3 Ascendance Victory`
+                  ),
           });
           if (stage < 3) {
             const wonderId = selectedWonder.id;
@@ -2772,26 +3024,55 @@ export class HudV2 extends CachedDomController {
             const haveVtx = Math.floor(Number(team?.credits ?? 0));
             const haveAlloy = Math.floor(Number(team?.alloy ?? 0));
             const canAfford = haveVtx >= vtx && haveAlloy >= alloy;
-            const price = `$${vtx.toLocaleString('en-US')} + ${alloy.toLocaleString('en-US')} Alloy`;
+            const price = t(
+              'uiHud.strategy.wonderPrice',
+              { vtx: formatCredits(vtx), alloy: formatInteger(alloy) },
+              `${formatCredits(vtx)} + ${formatInteger(alloy)} Alloy`
+            );
             const missing: string[] = [];
-            if (haveVtx < vtx) missing.push(`$${(vtx - haveVtx).toLocaleString('en-US')}`);
-            if (haveAlloy < alloy) missing.push(`${(alloy - haveAlloy).toLocaleString('en-US')} Alloy`);
+            if (haveVtx < vtx) missing.push(formatCredits(vtx - haveVtx));
+            if (haveAlloy < alloy) {
+              missing.push(
+                t(
+                  'uiHud.strategy.alloyAmount',
+                  { alloy: formatInteger(alloy - haveAlloy) },
+                  `${formatInteger(alloy - haveAlloy)} Alloy`
+                )
+              );
+            }
+            const missingText = formatList(missing, 'conjunction');
             actions.push({
               id: 'advance-wonder',
-              label: `ADVANCE ${wonderShort}`,
+              label: t('uiHud.strategy.advanceWonder', { name: wonderShort }, `ADVANCE ${wonderShort}`),
               keyHint: formatKeyCodeLabel(this._keybinds.advanceWonder),
               className: 'comic-btn cmd-btn hudv2-action hudv2-wonder',
               tone: 'cyan',
               title: canAfford
-                ? `Spend ${price} to raise ${wonderName} from Stage ${stage} to Stage ${stage + 1}`
-                : `Stage ${stage + 1} costs ${price}: ${missing.join(' and ')} short`,
+                ? t(
+                    'uiHud.strategy.advanceWonderCanAffordTip',
+                    { price, name: wonderName, stage, nextStage: stage + 1 },
+                    `Spend ${price} to raise ${wonderName} from Stage ${stage} to Stage ${stage + 1}`
+                  )
+                : t(
+                    'uiHud.strategy.advanceWonderShortTip',
+                    { nextStage: stage + 1, price, missing: missingText },
+                    `Stage ${stage + 1} costs ${price}: ${missingText} short`
+                  ),
               disabled: Boolean(selectedWonder.advancing) || !canAfford,
               payload: { buildingId: wonderId, stage, vtxCost: vtx, alloyCost: alloy },
               onClick: () => this.cb.onAdvanceWonder?.(wonderId),
             });
             hint = canAfford
-              ? `Stage ${stage} of 3. Stage ${stage + 1} costs ${price}. Stage 3 starts the victory countdown.`
-              : `Stage ${stage} of 3. Stage ${stage + 1} costs ${price} (${missing.join(' and ')} short). Stage 3 starts the victory countdown.`;
+              ? t(
+                  'uiHud.strategy.wonderHintAfford',
+                  { stage, nextStage: stage + 1, price },
+                  `Stage ${stage} of 3. Stage ${stage + 1} costs ${price}. Stage 3 starts the victory countdown.`
+                )
+              : t(
+                  'uiHud.strategy.wonderHintShort',
+                  { stage, nextStage: stage + 1, price, missing: missingText },
+                  `Stage ${stage} of 3. Stage ${stage + 1} costs ${price} (${missingText} short). Stage 3 starts the victory countdown.`
+                );
           }
         }
 
@@ -2823,11 +3104,15 @@ export class HudV2 extends CachedDomController {
             const buildingId = targetFactory.id;
             actions.push({
               id: 'sabotage-factory',
-              label: 'SABOTAGE',
+              label: t('uiHud.strategy.sabotage', undefined, 'SABOTAGE'),
               keyHint: formatKeyCodeLabel(this._keybinds.sabotageFactory),
               className: 'comic-btn cmd-btn hudv2-action hudv2-sabotage',
               tone: 'danger',
-              title: 'Sabotage enemy production facility (stalls queues 15s & siphons credits)',
+              title: t(
+                'uiHud.strategy.sabotageTip',
+                undefined,
+                'Sabotage enemy production facility (stalls queues 15s & siphons credits)'
+              ),
               disabled: false,
               payload: { sapperId, buildingId },
               onClick: () => this.cb.onSabotageFactory?.(sapperId, buildingId),
@@ -2841,23 +3126,36 @@ export class HudV2 extends CachedDomController {
           const adj = strat?.getAdjacencyBonus?.(b);
           const speedBoost = Number(adj?.prodSpeedMult ?? b.adjProdMult ?? 1);
           if (speedBoost > 1.01) {
+            const pct = Math.round((speedBoost - 1) * 100);
             badges.push({
               id: 'adjacency-bonus',
-              label: `ADJ +${Math.round((speedBoost - 1) * 100)}%`,
+              label: t('uiHud.strategy.adjBadge', { pct }, `ADJ +${pct}%`),
               className: 'badge badge-adjacency',
               tone: 'viridian',
-              title: 'Adjacency District Bonus from neighboring Power / Support structures',
+              title: t(
+                'uiHud.strategy.adjBadgeTip',
+                undefined,
+                'Adjacency District Bonus from neighboring Power / Support structures'
+              ),
             });
           }
           const maxShield = Number(b.maxShieldHp ?? 0);
           if (maxShield > 0) {
             const curShield = Math.max(0, Math.round(b.shieldHp ?? maxShield));
+            const domeName = getDefName(
+              BUILDINGS.aegis_dome,
+              sim.teams?.[b.team ?? playerTeam]?.faction || playerFaction
+            );
             badges.push({
               id: 'aegis-shield',
-              label: `SHIELD ${curShield}/${Math.round(maxShield)}`,
+              label: t(
+                'uiHud.strategy.shieldBadge',
+                { cur: curShield, max: Math.round(maxShield) },
+                `SHIELD ${curShield}/${Math.round(maxShield)}`
+              ),
               className: 'badge badge-garrison',
               tone: 'cyan',
-              title: `${getDefName(BUILDINGS.aegis_dome, sim.teams?.[b.team ?? playerTeam]?.faction || playerFaction)} Shield Pool`,
+              title: t('uiHud.strategy.shieldBadgeTip', { name: domeName }, `${domeName} Shield Pool`),
             });
           }
         }

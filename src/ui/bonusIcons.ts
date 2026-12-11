@@ -44,7 +44,13 @@ const BONUS_ICON_SVGS: Readonly<Record<BonusIconKind, string>> = {
     '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="8,2.2 13.8,8 8,13.8 2.2,8"/><circle cx="8" cy="8" r="1.3" fill="currentColor" stroke="none"/></svg>',
 };
 
-export function classifyBonusIcon(label: string, tone?: string, kind?: string): BonusIconKind {
+export function classifyBonusIcon(
+  label: string,
+  tone?: string,
+  kind?: string,
+  explicitIcon?: BonusIconKind
+): BonusIconKind {
+  if (explicitIcon && explicitIcon in BONUS_ICON_SVGS) return explicitIcon;
   if (tone === 'veterancy') return 'veterancy';
   if (tone === 'cover') return 'shield';
   if (tone === 'repair') return 'repair';
@@ -68,6 +74,6 @@ export function classifyBonusIcon(label: string, tone?: string, kind?: string): 
   return 'trait';
 }
 
-export function getBonusIconSvg(label: string, tone?: string, kind?: string): string {
-  return BONUS_ICON_SVGS[classifyBonusIcon(label, tone, kind)];
+export function getBonusIconSvg(label: string, tone?: string, kind?: string, explicitIcon?: BonusIconKind): string {
+  return BONUS_ICON_SVGS[classifyBonusIcon(label, tone, kind, explicitIcon)];
 }

@@ -133,6 +133,22 @@
   transform: rotate(180deg);
 }
 
+:root:lang(zh-CN) .build-tab .tab-label,
+:root:lang(ko) .build-tab .tab-label,
+:root:lang(ja) .build-tab .tab-label {
+  transform: none;
+  text-orientation: upright;
+  letter-spacing: 0.08em;
+  font-size: 10.5px;
+}
+
+:root:lang(de) .build-tab,
+:root:lang(ru) .build-tab,
+:root:lang(es) .build-tab {
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+}
+
 .build-tab:hover {
   color: #ffffff;
   background: rgba(44, 246, 255, 0.14);

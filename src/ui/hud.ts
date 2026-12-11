@@ -61,7 +61,27 @@ import {
 import { MAP_SIZE, TILE_SIZE, clamp, projectToScreen, type ScreenProjection } from '../engine/math.js';
 import { listAmbientSoundtrackTracks } from '../engine/music.js';
 import { describeMapObject } from '../game/mapObjects.js';
-import { getEntityInspectorData, getMultiSelectionSummary, STARSHIP_PHASE_LABELS } from '../game/entityStats.js';
+import {
+  getEntityBadgeIcon,
+  getEntityInspectorData,
+  getMultiSelectionSummary,
+  STARSHIP_PHASE_LABELS,
+} from '../game/entityStats.js';
+import {
+  getLocalizedFactionDesc,
+  getLocalizedFactionName,
+  getLocalizedFactionShort,
+  getLocalizedTrackMood,
+  getLocalizedTrackTag,
+  getLocalizedTrackTitle,
+} from '../i18n/catalogFormat.js';
+import { formatInteger, formatList, t } from '../i18n/format.js';
+import {
+  formatGauntletCheckpointLabel,
+  formatGauntletObjectiveLabel,
+  formatSimAlert,
+  formatSimPopup,
+} from '../i18n/simFormat.js';
 import { ExpansionHud } from './expansionHud.js';
 import {
   HudV2,
@@ -118,7 +138,7 @@ import type {
   WaveSurvivalSnapshot,
 } from '../game/types.js';
 
-export type WavePhaseChipLabel = 'GRACE' | 'LULL' | 'INCOMING' | 'SIEGE' | 'BOSS';
+export type WavePhaseChipLabel = 'GRACE' | 'LULL' | 'INCOMING' | 'SIEGE' | 'BOSS' | (string & {});
 
 export interface WaveTrackerViewState {
   visible: boolean;
@@ -143,13 +163,14 @@ export interface WaveTrackerViewState {
   };
 }
 
-const SIEGE_EVENT_BADGES: Readonly<Record<string, { label: string; tone: 'warn' | 'danger' | 'ok' }>> = Object.freeze({
-  ion_storm: { label: 'ION STORM', tone: 'danger' },
-  acid_surge: { label: 'ACID SURGE', tone: 'danger' },
-  orbital_crash: { label: 'ORBITAL CRASH', tone: 'danger' },
-  orbital_supply_drop: { label: 'SUPPLY DROP', tone: 'ok' },
-  guarded_vault: { label: 'VAULT RAID', tone: 'warn' },
-});
+const SIEGE_EVENT_BADGES: Readonly<Record<string, { key: string; label: string; tone: 'warn' | 'danger' | 'ok' }>> =
+  Object.freeze({
+    ion_storm: { key: 'uiHud.siege.event.ionStorm', label: 'ION STORM', tone: 'danger' },
+    acid_surge: { key: 'uiHud.siege.event.acidSurge', label: 'ACID SURGE', tone: 'danger' },
+    orbital_crash: { key: 'uiHud.siege.event.orbitalCrash', label: 'ORBITAL CRASH', tone: 'danger' },
+    orbital_supply_drop: { key: 'uiHud.siege.event.supplyDrop', label: 'SUPPLY DROP', tone: 'ok' },
+    guarded_vault: { key: 'uiHud.siege.event.vaultRaid', label: 'VAULT RAID', tone: 'warn' },
+  });
 
 function formatWaveTimerMmSs(sec: number): string {
   return formatCeilClockMmSs(sec);
@@ -168,16 +189,16 @@ export function getWaveTrackerViewState(
     visible: false,
     waveNumber: 0,
     targetWaves: null,
-    waveText: 'WAVE 0',
+    waveText: t('uiHud.wave.number', { wave: 0 }, 'WAVE 0'),
     phaseKey: 'grace',
-    phaseText: 'GRACE',
+    phaseText: t('uiHud.wave.phase.grace', undefined, 'GRACE'),
     isBoss: false,
     timerText: '00:00',
     fillPct: 0,
-    hostilesText: 'HOSTILES 0',
+    hostilesText: t('uiHud.wave.hostilesCount', { count: 0 }, 'HOSTILES 0'),
     eventText: '',
     eventTone: 'warn',
-    scoreText: 'SCORE 0',
+    scoreText: t('uiHud.wave.score', { score: '0' }, 'SCORE 0'),
     telegraphBanner: {
       visible: false,
       threatText: '',
@@ -193,14 +214,20 @@ export function getWaveTrackerViewState(
 
   const waveNumber = Math.max(0, Math.floor(snap.wave || 0));
   const targetWaves = snap.targetWaves ?? null;
-  const waveText = targetWaves != null ? `WAVE ${waveNumber} / ${targetWaves}` : `WAVE ${waveNumber}`;
+  const waveText =
+    targetWaves != null
+      ? t('uiHud.wave.numberOf', { wave: waveNumber, total: targetWaves }, `WAVE ${waveNumber} / ${targetWaves}`)
+      : t('uiHud.wave.number', { wave: waveNumber }, `WAVE ${waveNumber}`);
   const isBoss = Boolean(snap.isBossWave);
   const phaseKey = snap.phase || 'grace';
-  let phaseText: WavePhaseChipLabel = 'GRACE';
-  if (phaseKey === 'grace') phaseText = 'GRACE';
-  else if (phaseKey === 'lull') phaseText = 'LULL';
-  else if (phaseKey === 'telegraph') phaseText = 'INCOMING';
-  else phaseText = isBoss ? 'BOSS' : 'SIEGE';
+  let phaseText: WavePhaseChipLabel = t('uiHud.wave.phase.grace', undefined, 'GRACE');
+  if (phaseKey === 'grace') phaseText = t('uiHud.wave.phase.grace', undefined, 'GRACE');
+  else if (phaseKey === 'lull') phaseText = t('uiHud.wave.phase.lull', undefined, 'LULL');
+  else if (phaseKey === 'telegraph') phaseText = t('uiHud.wave.phase.incoming', undefined, 'INCOMING');
+  else
+    phaseText = isBoss
+      ? t('uiHud.wave.phase.boss', undefined, 'BOSS')
+      : t('uiHud.wave.phase.siege', undefined, 'SIEGE');
 
   const timeLeft = Math.max(0, Number(snap.phaseTimeLeft || 0));
   const duration = Math.max(1, Number(snap.phaseDuration || 1));
@@ -211,45 +238,45 @@ export function getWaveTrackerViewState(
   const tot = Math.max(0, Math.floor(snap.totalWaveHostiles || 0));
   const hostilesText =
     phaseKey === 'telegraph'
-      ? `EST ${tot || rem} HOSTILES`
+      ? t('uiHud.wave.estHostiles', { count: tot || rem }, `EST ${tot || rem} HOSTILES`)
       : tot > 0 && (phaseKey === 'spawning' || phaseKey === 'active')
-        ? `HOSTILES ${rem}/${tot}`
-        : `HOSTILES ${rem}`;
+        ? t('uiHud.wave.hostilesOf', { rem, total: tot }, `HOSTILES ${rem}/${tot}`)
+        : t('uiHud.wave.hostilesCount', { count: rem }, `HOSTILES ${rem}`);
 
   let eventText = '';
   let eventTone: 'warn' | 'danger' | 'ok' = 'warn';
   if (snap.activeEvent && SIEGE_EVENT_BADGES[snap.activeEvent]) {
-    eventText = SIEGE_EVENT_BADGES[snap.activeEvent].label;
-    eventTone = SIEGE_EVENT_BADGES[snap.activeEvent].tone;
+    const meta = SIEGE_EVENT_BADGES[snap.activeEvent];
+    eventText = t(meta.key, undefined, meta.label);
+    eventTone = meta.tone;
   } else if (snap.lastEvent && snap.lastEvent.wave === waveNumber && waveNumber > 0) {
     const meta = SIEGE_EVENT_BADGES[snap.lastEvent.type];
     if (meta) {
-      eventText = meta.label;
+      eventText = t(meta.key, undefined, meta.label);
       eventTone = meta.tone;
     }
   } else if (typeof snap.nextEventWave === 'number' && snap.nextEventWave > 0) {
-    eventText = `EVT W${snap.nextEventWave}`;
+    eventText = t('uiHud.wave.nextEvent', { wave: snap.nextEventWave }, `EVT W${snap.nextEventWave}`);
     eventTone = 'warn';
   }
 
-  const scoreText = `SCORE ${Math.max(0, Math.round(snap.score || 0)).toLocaleString()}`;
+  const scoreStr = formatInteger(Math.max(0, Math.round(snap.score || 0)));
+  const scoreText = t('uiHud.wave.score', { score: scoreStr }, `SCORE ${scoreStr}`);
 
   const showTelegraph = phaseKey === 'telegraph';
-  const fShort =
-    (SIEGE_PROTOCOL_CONFIG.factions as Record<string, { shortName?: string }>)[snap.waveFaction]?.shortName ||
-    String(snap.waveFaction || '').toUpperCase();
+  const fShort = resolveSiegeWaveFactionShort(snap.waveFaction);
   const threatText = showTelegraph ? `${fShort} · ${formatThreatClassLabel(snap.threatClass, isBoss)}` : '';
   const portalsText = showTelegraph
     ? (snap.activePortals || [])
         .map((p) => p.sector || p.name)
         .filter(Boolean)
-        .join(' · ') || 'PERIMETER'
+        .join(' · ') || t('uiHud.wave.perimeter', undefined, 'PERIMETER')
     : '';
   const intelUnlocked = showTelegraph && hasSiegeWaveIntel(sim, playerTeam, ignoreFog);
   const compText = showTelegraph
     ? intelUnlocked && Array.isArray(snap.compositionPreview) && snap.compositionPreview.length > 0
       ? formatWaveCompositionPreview(snap.compositionPreview, snap.waveFaction)
-      : 'INTEL LOCKED · RADAR / OVERWATCH / STARSHIELD REQ'
+      : t('uiHud.wave.intelLocked', undefined, 'INTEL LOCKED · RADAR / OVERWATCH / STARSHIELD REQ')
     : '';
 
   return {
@@ -297,6 +324,14 @@ export interface SiegeCueHooks extends BaseModeCueHooks {
   onPromote?: (faction: string) => void;
 }
 
+function resolveSiegeWaveFactionShort(waveFaction: string | null | undefined): string {
+  if (waveFaction) return getLocalizedFactionShort(waveFaction);
+  const key = String(waveFaction || '');
+  return (
+    (SIEGE_PROTOCOL_CONFIG.factions as Record<string, { shortName?: string }>)[key]?.shortName || key.toUpperCase()
+  );
+}
+
 /**
  * Tracks Siege Protocol wave/event transitions and triggers Alert Stack `[B] JUMP` chips,
  * Holo-Comms transmissions (honoring decoupled captions), and Web Audio stingers (#188).
@@ -335,24 +370,34 @@ export class SiegeCueTracker {
     const snap = (sim.waveSurvival as { getSnapshot?: () => WaveSurvivalSnapshot } | undefined)?.getSnapshot?.();
     if (!snap) return;
 
-    const fShort =
-      (SIEGE_PROTOCOL_CONFIG.factions as Record<string, { shortName?: string }>)[snap.waveFaction]?.shortName ||
-      String(snap.waveFaction || '').toUpperCase();
+    const fShort = resolveSiegeWaveFactionShort(snap.waveFaction);
     const p0 = snap.activePortals?.[0];
     const portalsLabel =
       (snap.activePortals || [])
         .map((p) => p.sector || p.name)
         .filter(Boolean)
-        .join('/') || 'PERIMETER';
+        .join('/') || t('uiHud.wave.perimeter', undefined, 'PERIMETER');
     const threatLabel = formatThreatClassLabel(snap.threatClass, snap.isBossWave);
 
     // 1. Telegraph phase entered
     if (snap.phase === 'telegraph' && (this._lastPhase !== 'telegraph' || snap.wave !== this._lastWave)) {
       const family = snap.isBossWave ? 'wave_boss' : 'wave_telegraph';
       const title = snap.isBossWave
-        ? `⚠ BOSS WAVE ${snap.wave} (${fShort}) — [B] JUMP`
-        : `⚠ WAVE ${snap.wave} (${fShort}) INBOUND — [B] JUMP`;
-      const detail = `${threatLabel} · SECTOR ${portalsLabel}`;
+        ? t(
+            'uiHud.siegeCue.bossWaveToast',
+            { wave: snap.wave, faction: fShort },
+            `⚠ BOSS WAVE ${snap.wave} (${fShort}) — [B] JUMP`
+          )
+        : t(
+            'uiHud.siegeCue.waveInboundToast',
+            { wave: snap.wave, faction: fShort },
+            `⚠ WAVE ${snap.wave} (${fShort}) INBOUND — [B] JUMP`
+          );
+      const detail = t(
+        'uiHud.siegeCue.threatSectorDetail',
+        { threat: threatLabel, sector: portalsLabel },
+        `${threatLabel} · SECTOR ${portalsLabel}`
+      );
       hooks.onToast?.(title, detail, snap.isBossWave ? 'alert' : 'warning', 8000, {
         family,
         x: p0?.x,
@@ -367,8 +412,12 @@ export class SiegeCueTracker {
     if (snap.phase === 'spawning' && (this._lastPhase !== 'spawning' || snap.wave !== this._lastWave)) {
       if (snap.isBossWave) {
         hooks.onToast?.(
-          `⚠ LEVIATHAN BOSS WAVE ${snap.wave} — [B] JUMP`,
-          `${fShort} APEX ASSAULT · SECTOR ${portalsLabel}`,
+          t('uiHud.siegeCue.leviathanWaveToast', { wave: snap.wave }, `⚠ LEVIATHAN BOSS WAVE ${snap.wave} — [B] JUMP`),
+          t(
+            'uiHud.siegeCue.apexAssaultDetail',
+            { faction: fShort, sector: portalsLabel },
+            `${fShort} APEX ASSAULT · SECTOR ${portalsLabel}`
+          ),
           'alert',
           8500,
           { family: 'wave_boss', x: p0?.x, z: p0?.z, severity: 5, jump: true }
@@ -376,8 +425,12 @@ export class SiegeCueTracker {
         hooks.onHoloComms?.({
           cue: 'wave_boss',
           faction: localFaction,
-          title: `LEVIATHAN BREACH // WAVE ${snap.wave}`,
-          subtitle: `${fShort} apex Leviathan column entering sector ${portalsLabel}!`,
+          title: t('uiHud.siegeCue.leviathanHoloTitle', { wave: snap.wave }, `LEVIATHAN BREACH // WAVE ${snap.wave}`),
+          subtitle: t(
+            'uiHud.siegeCue.leviathanHoloSub',
+            { faction: fShort, sector: portalsLabel },
+            `${fShort} apex Leviathan column entering sector ${portalsLabel}!`
+          ),
           severity: 'critical',
           durationMs: 3600,
           captions: captionsEnabled,
@@ -389,8 +442,12 @@ export class SiegeCueTracker {
         hooks.onHoloComms?.({
           cue: 'wave_start',
           faction: localFaction,
-          title: `WAVE ${snap.wave} ENGAGED`,
-          subtitle: `${fShort} ${threatLabel.toLowerCase()} breaching sector ${portalsLabel}.`,
+          title: t('uiHud.siegeCue.waveEngagedTitle', { wave: snap.wave }, `WAVE ${snap.wave} ENGAGED`),
+          subtitle: t(
+            'uiHud.siegeCue.waveEngagedSub',
+            { faction: fShort, threat: threatLabel.toLowerCase(), sector: portalsLabel },
+            `${fShort} ${threatLabel.toLowerCase()} breaching sector ${portalsLabel}.`
+          ),
           severity: 'alert',
           durationMs: 2800,
           captions: captionsEnabled,
@@ -410,44 +467,52 @@ export class SiegeCueTracker {
         { title: string; subtitle: string; tone: string; sfx: string; sev: 'normal' | 'alert' | 'critical' }
       > = {
         ion_storm: {
-          title: '⚡ ION STORM SURGE — [B] JUMP',
-          subtitle: 'Electromagnetic storm sweeping ingress sector.',
+          title: t('uiHud.siegeCue.event.ionStormTitle', undefined, '⚡ ION STORM SURGE — [B] JUMP'),
+          subtitle: t('uiHud.siegeCue.event.ionStormSub', undefined, 'Electromagnetic storm sweeping ingress sector.'),
           tone: 'alert',
           sfx: 'ion_thunder',
           sev: 'critical',
         },
         acid_surge: {
-          title: '⚠ ACID SEEP SURGE — [B] JUMP',
-          subtitle: 'Corrosive fissure erupting across perimeter lanes.',
+          title: t('uiHud.siegeCue.event.acidSurgeTitle', undefined, '⚠ ACID SEEP SURGE — [B] JUMP'),
+          subtitle: t(
+            'uiHud.siegeCue.event.acidSurgeSub',
+            undefined,
+            'Corrosive fissure erupting across perimeter lanes.'
+          ),
           tone: 'alert',
           sfx: 'relic_alert',
           sev: 'critical',
         },
         orbital_crash: {
-          title: '☄ ORBITAL DERELICT CRASH — [B] JUMP',
-          subtitle: 'Debris impact vector tracked in outer sector.',
+          title: t('uiHud.siegeCue.event.orbitalCrashTitle', undefined, '☄ ORBITAL DERELICT CRASH — [B] JUMP'),
+          subtitle: t(
+            'uiHud.siegeCue.event.orbitalCrashSub',
+            undefined,
+            'Debris impact vector tracked in outer sector.'
+          ),
           tone: 'alert',
           sfx: 'orbital_reentry',
           sev: 'critical',
         },
         orbital_supply_drop: {
-          title: '◈ ORBITAL SUPPLY POD — [B] JUMP',
-          subtitle: 'Lull resupply pod dropped in contested ring.',
+          title: t('uiHud.siegeCue.event.supplyDropTitle', undefined, '◈ ORBITAL SUPPLY POD — [B] JUMP'),
+          subtitle: t('uiHud.siegeCue.event.supplyDropSub', undefined, 'Lull resupply pod dropped in contested ring.'),
           tone: 'amber',
           sfx: 'cache_pickup',
           sev: 'normal',
         },
         guarded_vault: {
-          title: '◆ GUARDED VAULT OBJECTIVE — [B] JUMP',
-          subtitle: 'Corporate vault security locks disengaged.',
+          title: t('uiHud.siegeCue.event.guardedVaultTitle', undefined, '◆ GUARDED VAULT OBJECTIVE — [B] JUMP'),
+          subtitle: t('uiHud.siegeCue.event.guardedVaultSub', undefined, 'Corporate vault security locks disengaged.'),
           tone: 'amber',
           sfx: 'relic_alert',
           sev: 'alert',
         },
       };
       const meta = eventMeta[ev.type] || {
-        title: '⚡ SECTOR EVENT — [B] JUMP',
-        subtitle: 'Battlefield anomaly detected.',
+        title: t('uiHud.siegeCue.event.defaultTitle', undefined, '⚡ SECTOR EVENT — [B] JUMP'),
+        subtitle: t('uiHud.siegeCue.event.defaultSub', undefined, 'Battlefield anomaly detected.'),
         tone: 'warning',
         sfx: 'relic_alert',
         sev: 'alert' as const,
@@ -462,7 +527,7 @@ export class SiegeCueTracker {
       hooks.onHoloComms?.({
         cue: 'wave_event',
         faction: localFaction,
-        title: meta.title.replace(/\s*[—-]+\s*\[B\]\s*JUMP\s*$/i, ''),
+        title: meta.title.replace(/\s*[—-]+\s*\[B\]\s*[^\s—-]+\s*$/iu, ''),
         subtitle: meta.subtitle,
         severity: meta.sev,
         durationMs: 2800,
@@ -475,9 +540,10 @@ export class SiegeCueTracker {
     // 4. Wave Cleared
     const cleared = snap.ledger?.wavesCleared ?? 0;
     if (cleared > this._lastWavesCleared) {
+      const clearedScore = formatInteger(Math.max(0, Math.round(snap.score || 0)));
       hooks.onToast?.(
-        `✓ WAVE ${cleared} CLEARED`,
-        `SCORE ${Math.max(0, Math.round(snap.score || 0)).toLocaleString()}`,
+        t('uiHud.siegeCue.waveClearedToast', { wave: cleared }, `✓ WAVE ${cleared} CLEARED`),
+        t('uiHud.wave.score', { score: clearedScore }, `SCORE ${clearedScore}`),
         'success',
         3800,
         { family: 'wave_cleared' }
@@ -485,8 +551,12 @@ export class SiegeCueTracker {
       hooks.onHoloComms?.({
         cue: 'wave_cleared',
         faction: localFaction,
-        title: `WAVE ${cleared} NEUTRALIZED`,
-        subtitle: `Hostile wave eliminated. Score: ${Math.max(0, Math.round(snap.score || 0)).toLocaleString()}.`,
+        title: t('uiHud.siegeCue.waveNeutralizedTitle', { wave: cleared }, `WAVE ${cleared} NEUTRALIZED`),
+        subtitle: t(
+          'uiHud.siegeCue.waveNeutralizedSub',
+          { score: clearedScore },
+          `Hostile wave eliminated. Score: ${clearedScore}.`
+        ),
         severity: 'normal',
         durationMs: 2600,
         captions: captionsEnabled,
@@ -729,38 +799,39 @@ export function getDoomsdayStackViewState(
   const rawTeams = Array.isArray(tel.teams) ? tel.teams : [];
 
   for (let i = 0; i < rawTeams.length; i++) {
-    const t = rawTeams[i];
-    if (!t) continue;
+    const tm = rawTeams[i];
+    if (!tm) continue;
     const relation: DoomsdayTeamRowView['relation'] =
       isObserver || viewerTeam < 0
         ? 'observer'
-        : t.team === viewerTeam
+        : tm.team === viewerTeam
           ? 'self'
-          : isDoomsdayAlly(sim, viewerTeam, t.team)
+          : isDoomsdayAlly(sim, viewerTeam, tm.team)
             ? 'ally'
             : 'enemy';
-    const fShort =
-      FACTIONS[(t.faction || 'ironbloom') as FactionId]?.shortName || String(t.faction || 'AI').toUpperCase();
+    const fShort = tm.faction
+      ? getLocalizedFactionShort(tm.faction)
+      : FACTIONS[(tm.faction || 'ironbloom') as FactionId]?.shortName || String(tm.faction || 'AI').toUpperCase();
     const baseName =
       relation === 'self'
-        ? `YOU · ${fShort}`
+        ? t('uiHud.doomsday.teamSelf', { faction: fShort }, `YOU · ${fShort}`)
         : relation === 'ally'
-          ? `ALLY · ${fShort}`
-          : `${(t.name || `P${t.team + 1}`).toUpperCase()} · ${fShort}`;
+          ? t('uiHud.doomsday.teamAlly', { faction: fShort }, `ALLY · ${fShort}`)
+          : `${(tm.name || `P${tm.team + 1}`).toUpperCase()} · ${fShort}`;
 
     const cannons: DoomsdayCannonRowView[] = [];
-    const rawCannons = Array.isArray(t.cannons) ? t.cannons : [];
+    const rawCannons = Array.isArray(tm.cannons) ? tm.cannons : [];
     for (let cIdx = 0; cIdx < rawCannons.length; cIdx++) {
       const c = rawCannons[cIdx];
       if (!c) continue;
-      const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, t.team, c.revealed, c.x, c.z, ignoreFog);
+      const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, tm.team, c.revealed, c.x, c.z, ignoreFog);
       const timerText =
         c.status === 'constructing'
           ? `${Math.round(clamp(c.buildProgress || 0, 0, 1) * 100)}%`
           : c.status === 'offline'
-            ? 'OFFLINE'
+            ? t('uiHud.doomsday.statusOffline', undefined, 'OFFLINE')
             : c.status === 'ready'
-              ? 'READY'
+              ? t('uiHud.doomsday.statusReady', undefined, 'READY')
               : formatDoomsdayTimerMmSs(c.cooldownRemaining);
       cannons.push({
         buildingId: c.buildingId,
@@ -777,16 +848,20 @@ export function getDoomsdayStackViewState(
     }
 
     const wonders: DoomsdayWonderRowView[] = [];
-    const rawWonders = Array.isArray(t.wonders) ? t.wonders : [];
+    const rawWonders = Array.isArray(tm.wonders) ? tm.wonders : [];
     for (let wIdx = 0; wIdx < rawWonders.length; wIdx++) {
       const w = rawWonders[wIdx];
       if (!w) continue;
-      const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, t.team, w.revealed, w.x, w.z, ignoreFog);
+      const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, tm.team, w.revealed, w.x, w.z, ignoreFog);
       const timerText = w.constructing
-        ? `BUILD ${Math.round(clamp(w.buildProgress || 0, 0, 1) * 100)}%`
+        ? t(
+            'uiHud.doomsday.wonderBuildPct',
+            { pct: Math.round(clamp(w.buildProgress || 0, 0, 1) * 100) },
+            `BUILD ${Math.round(clamp(w.buildProgress || 0, 0, 1) * 100)}%`
+          )
         : w.ascendanceActive
           ? `3/3 · ${formatDoomsdayTimerMmSs(w.countdownRemaining)}`
-          : `STG ${w.stage}/3`;
+          : t('uiHud.doomsday.wonderStageShort', { stage: w.stage }, `STG ${w.stage}/3`);
       wonders.push({
         buildingId: w.buildingId,
         stage: w.stage,
@@ -809,17 +884,17 @@ export function getDoomsdayStackViewState(
       null;
 
     teamsOut.push({
-      team: t.team,
-      faction: t.faction,
+      team: tm.team,
+      faction: tm.faction,
       name: baseName,
       relation,
-      colorHex: resolveDoomsdayTeamColor(sim, t.team),
-      defeated: Boolean(t.defeated),
-      lowPower: Boolean(t.lowPower),
+      colorHex: resolveDoomsdayTeamColor(sim, tm.team),
+      defeated: Boolean(tm.defeated),
+      lowPower: Boolean(tm.lowPower),
       cannons,
       wonders,
-      wonderStage: t.wonderStage || 0,
-      wonderCountdownRemaining: t.wonderCountdownRemaining ?? null,
+      wonderStage: tm.wonderStage || 0,
+      wonderCountdownRemaining: tm.wonderCountdownRemaining ?? null,
       canJump: Boolean(jumpTarget),
       jumpX: jumpTarget ? jumpTarget.x : null,
       jumpZ: jumpTarget ? jumpTarget.z : null,
@@ -862,7 +937,7 @@ export interface NomadicCaravanViewState {
   reserveTone: NomadicTone;
   isLowReserve: boolean;
   actionKind: 'pack' | 'jump' | 'none';
-  actionLabel: 'PACK' | 'JUMP' | 'LOST';
+  actionLabel: 'PACK' | 'JUMP' | 'LOST' | (string & {});
   targetId: number | null;
   targetKind: 'yard' | 'mcv' | null;
   targetX: number | null;
@@ -886,8 +961,8 @@ export function getNomadicCaravanViewState(
     visible: false,
     team: playerTeam,
     statusKey: 'settled',
-    statusText: 'YARD T1',
-    footprintText: 'BLD 0/14',
+    statusText: t('uiHud.nomadic.yardTier', { tier: 1 }, 'YARD T1'),
+    footprintText: t('uiHud.nomadic.footprint', { cur: 0, cap: 14 }, 'BLD 0/14'),
     nonWallBuildings: 0,
     buildingCap: 14,
     integrityPct: 100,
@@ -898,7 +973,7 @@ export function getNomadicCaravanViewState(
     reserveTone: 'ok',
     isLowReserve: false,
     actionKind: 'none',
-    actionLabel: 'JUMP',
+    actionLabel: t('uiHud.nomadic.actionJump', undefined, 'JUMP'),
     targetId: null,
     targetKind: null,
     targetX: null,
@@ -957,13 +1032,13 @@ export function getNomadicCaravanViewState(
 
   const teamDefeated = Boolean(sim.teams?.[teamIdx]?.defeated);
   let statusKey: NomadicCaravanStatusKey = 'eliminated';
-  let statusText = 'MCV LOST';
+  let statusText = t('uiHud.nomadic.mcvLost', undefined, 'MCV LOST');
   let targetId: number | null = null;
   let targetKind: 'yard' | 'mcv' | null = null;
   let targetX: number | null = null;
   let targetZ: number | null = null;
   let actionKind: 'pack' | 'jump' | 'none' = 'none';
-  let actionLabel: 'PACK' | 'JUMP' | 'LOST' = 'LOST';
+  let actionLabel: NomadicCaravanViewState['actionLabel'] = t('uiHud.nomadic.actionLost', undefined, 'LOST');
 
   if (primaryYard && !teamDefeated) {
     targetId = primaryYard.id ?? null;
@@ -974,31 +1049,37 @@ export function getNomadicCaravanViewState(
     if (primaryYard.packing) {
       statusKey = 'packing';
       const pPct = Math.round(clamp(primaryYard.packProgress || 0, 0, 1) * 100);
-      statusText = `PACKING ${pPct}%`;
+      statusText = t('uiHud.nomadic.packing', { pct: pPct }, `PACKING ${pPct}%`);
       actionKind = 'jump';
-      actionLabel = 'JUMP';
+      actionLabel = t('uiHud.nomadic.actionJump', undefined, 'JUMP');
     } else if ((primaryYard.buildProgress ?? 1) < 1) {
       statusKey = 'deploying';
       const dPct = Math.round(clamp(primaryYard.buildProgress || 0, 0, 1) * 100);
-      statusText = `DEPLOYING ${dPct}%`;
+      statusText = t('uiHud.nomadic.deploying', { pct: dPct }, `DEPLOYING ${dPct}%`);
       actionKind = 'jump';
-      actionLabel = 'JUMP';
+      actionLabel = t('uiHud.nomadic.actionJump', undefined, 'JUMP');
     } else {
       statusKey = 'settled';
-      statusText = `YARD T${tier}`;
+      statusText = t('uiHud.nomadic.yardTier', { tier }, `YARD T${tier}`);
       actionKind = playerTeam >= 0 ? 'pack' : 'jump';
-      actionLabel = playerTeam >= 0 ? 'PACK' : 'JUMP';
+      actionLabel =
+        playerTeam >= 0
+          ? t('uiHud.nomadic.actionPack', undefined, 'PACK')
+          : t('uiHud.nomadic.actionJump', undefined, 'JUMP');
     }
   } else if (primaryMcv && !teamDefeated) {
     statusKey = 'transit';
     const tier = Math.max(1, Math.min(4, Number(primaryMcv.yardTier) || 1));
-    statusText = tier > 1 ? `MCV T${tier} TRANSIT` : 'MCV TRANSIT';
+    statusText =
+      tier > 1
+        ? t('uiHud.nomadic.mcvTierTransit', { tier }, `MCV T${tier} TRANSIT`)
+        : t('uiHud.nomadic.mcvTransit', undefined, 'MCV TRANSIT');
     targetId = primaryMcv.id ?? null;
     targetKind = 'mcv';
     targetX = Number.isFinite(primaryMcv.x) ? primaryMcv.x : null;
     targetZ = Number.isFinite(primaryMcv.z) ? primaryMcv.z : null;
     actionKind = 'jump';
-    actionLabel = 'JUMP';
+    actionLabel = t('uiHud.nomadic.actionJump', undefined, 'JUMP');
   }
 
   const integrityPct =
@@ -1045,7 +1126,11 @@ export function getNomadicCaravanViewState(
     team: teamIdx,
     statusKey,
     statusText,
-    footprintText: `BLD ${nonWallBuildings}/${cfg.buildingCap}`,
+    footprintText: t(
+      'uiHud.nomadic.footprint',
+      { cur: nonWallBuildings, cap: cfg.buildingCap },
+      `BLD ${nonWallBuildings}/${cfg.buildingCap}`
+    ),
     nonWallBuildings,
     buildingCap: cfg.buildingCap,
     integrityPct,
@@ -1067,12 +1152,12 @@ export function getNomadicCaravanViewState(
   };
 }
 
-export type MonolithPhaseBadgeLabel = 'HOLDOUT' | 'OUTER BAILEY' | 'INNER KEEP' | 'BREACHED' | 'RELIEF';
+export type MonolithPhaseBadgeLabel = 'HOLDOUT' | 'OUTER BAILEY' | 'INNER KEEP' | 'BREACHED' | 'RELIEF' | (string & {});
 
 export interface MonolithSiegeViewState {
   visible: boolean;
   role: SiegeRole | 'observer';
-  roleText: 'DEFENDER' | 'ATTACKER' | 'OBSERVER';
+  roleText: 'DEFENDER' | 'ATTACKER' | 'OBSERVER' | (string & {});
   phase: CitadelBreachPhase;
   phaseKey: CitadelBreachPhase | 'relief';
   phaseText: MonolithPhaseBadgeLabel;
@@ -1102,10 +1187,10 @@ export function getMonolithSiegeViewState(
   const empty: MonolithSiegeViewState = {
     visible: false,
     role: 'defender',
-    roleText: 'DEFENDER',
+    roleText: t('uiHud.monolith.role.defender', undefined, 'DEFENDER'),
     phase: 'intact',
     phaseKey: 'intact',
-    phaseText: 'HOLDOUT',
+    phaseText: t('uiHud.monolith.phase.holdout', undefined, 'HOLDOUT'),
     clockRemainingSec: 0,
     siegeDurationSec: 1200,
     timerText: '20:00',
@@ -1145,8 +1230,12 @@ export function getMonolithSiegeViewState(
     ? (sim.teams?.[playerTeam] as { siegeRole?: SiegeRole } | undefined)?.siegeRole
     : undefined;
   const role: SiegeRole | 'observer' = isObserver ? 'observer' : teamRoleRaw === 'attacker' ? 'attacker' : 'defender';
-  const roleText: 'DEFENDER' | 'ATTACKER' | 'OBSERVER' =
-    role === 'observer' ? 'OBSERVER' : role === 'attacker' ? 'ATTACKER' : 'DEFENDER';
+  const roleText: MonolithSiegeViewState['roleText'] =
+    role === 'observer'
+      ? t('uiHud.monolith.role.observer', undefined, 'OBSERVER')
+      : role === 'attacker'
+        ? t('uiHud.monolith.role.attacker', undefined, 'ATTACKER')
+        : t('uiHud.monolith.role.defender', undefined, 'DEFENDER');
 
   const siegeDurationSec = Math.max(60, Number(msState?.siegeDurationSec ?? ms?.siegeDurationSec) || 1200);
   const clockRemainingSec = Math.max(
@@ -1157,14 +1246,14 @@ export function getMonolithSiegeViewState(
   const phase: CitadelBreachPhase = integrity?.phase || 'intact';
   const phaseKey: CitadelBreachPhase | 'relief' = reliefArrived ? 'relief' : phase;
   const phaseText: MonolithPhaseBadgeLabel = reliefArrived
-    ? 'RELIEF'
+    ? t('uiHud.monolith.phase.relief', undefined, 'RELIEF')
     : phase === 'collapsed'
-      ? 'BREACHED'
+      ? t('uiHud.monolith.phase.breached', undefined, 'BREACHED')
       : phase === 'inner_keep'
-        ? 'INNER KEEP'
+        ? t('uiHud.monolith.phase.innerKeep', undefined, 'INNER KEEP')
         : phase === 'outer_bailey'
-          ? 'OUTER BAILEY'
-          : 'HOLDOUT';
+          ? t('uiHud.monolith.phase.outerBailey', undefined, 'OUTER BAILEY')
+          : t('uiHud.monolith.phase.holdout', undefined, 'HOLDOUT');
 
   const clockFillPct = clamp(Math.round((clockRemainingSec / siegeDurationSec) * 100), 0, 100);
   const outerPct = clamp(Math.round((integrity?.outerBaileyPct ?? 1) * 100), 0, 100);
@@ -1273,14 +1362,14 @@ const GAUNTLET_DIFFICULTY_LABELS: Record<string, string> = {
 };
 
 function getGauntletUnitRoleRank(type: string): { rank: number; tag: string } {
-  if (type === 'engineer') return { rank: 0, tag: 'SAPPER' };
-  if (type === 'towrig') return { rank: 0, tag: 'TOW-RIG' };
-  if (type === 'emp_truck') return { rank: 0, tag: 'EMP' };
-  if (type === 'scout') return { rank: 1, tag: 'RECON' };
-  if (type === 'skimmer') return { rank: 1, tag: 'SKIM' };
-  if (type === 'apc') return { rank: 2, tag: 'APC' };
-  if (UNITS[type]?.category === 'vehicle') return { rank: 2, tag: 'ARMOR' };
-  return { rank: 2, tag: 'SQUAD' };
+  if (type === 'engineer') return { rank: 0, tag: t('uiHud.gauntlet.role.sapper', undefined, 'SAPPER') };
+  if (type === 'towrig') return { rank: 0, tag: t('uiHud.gauntlet.role.towrig', undefined, 'TOW-RIG') };
+  if (type === 'emp_truck') return { rank: 0, tag: t('uiHud.gauntlet.role.emp', undefined, 'EMP') };
+  if (type === 'scout') return { rank: 1, tag: t('uiHud.gauntlet.role.recon', undefined, 'RECON') };
+  if (type === 'skimmer') return { rank: 1, tag: t('uiHud.gauntlet.role.skim', undefined, 'SKIM') };
+  if (type === 'apc') return { rank: 2, tag: t('uiHud.gauntlet.role.apc', undefined, 'APC') };
+  if (UNITS[type]?.category === 'vehicle') return { rank: 2, tag: t('uiHud.gauntlet.role.armor', undefined, 'ARMOR') };
+  return { rank: 2, tag: t('uiHud.gauntlet.role.squad', undefined, 'SQUAD') };
 }
 
 /**
@@ -1296,12 +1385,12 @@ export function getGauntletHudViewState(
   const empty: GauntletHudViewState = {
     visible: false,
     operationId: 'gauntlet_blackout',
-    operationName: 'BLACKOUT',
-    loadoutLabel: 'Combined-Arms',
-    difficultyLabel: 'Standard',
+    operationName: t('uiHud.gauntlet.defaultOp', undefined, 'BLACKOUT'),
+    loadoutLabel: t('uiHud.gauntlet.defaultLoadout', undefined, 'Combined-Arms'),
+    difficultyLabel: t('modes.siege.difficulty.standard.label', undefined, 'Standard'),
     clockText: '00:00',
     medalPace: 'gold',
-    medalLabel: 'GOLD PACE',
+    medalLabel: t('uiHud.gauntlet.medalPace.gold', undefined, 'GOLD PACE'),
     skydropReady: 0,
     skydropText: '',
     squadAlive: 0,
@@ -1324,9 +1413,12 @@ export function getGauntletHudViewState(
   const { tg, tgState } = resolvedTg;
   const cfg = normalizeGauntletConfig(tgState.config ?? simAny?.gauntletConfig);
   const opMeta = MAPS[cfg.operationId];
-  const operationName = String(opMeta?.shortName || opMeta?.name || cfg.operationId).toUpperCase();
-  const loadoutLabel = getGauntletLoadoutSpec(cfg.loadout).name;
-  const difficultyLabel = GAUNTLET_DIFFICULTY_LABELS[cfg.difficulty] || 'Standard';
+  const fallbackOpName = String(opMeta?.shortName || opMeta?.name || cfg.operationId).toUpperCase();
+  const operationName = t(`maps.${cfg.operationId}.shortName`, undefined, fallbackOpName).toUpperCase();
+  const loadoutSpec = getGauntletLoadoutSpec(cfg.loadout);
+  const loadoutLabel = t(`modes.gauntlet.loadout.${cfg.loadout}.name`, undefined, loadoutSpec.name);
+  const difficultyFallback = GAUNTLET_DIFFICULTY_LABELS[cfg.difficulty] || 'Standard';
+  const difficultyLabel = t(`modes.siege.difficulty.${cfg.difficulty}.label`, undefined, difficultyFallback);
   const elapsedSec = Math.max(0, Number(tgState.elapsedSec ?? sim.time) || 0);
 
   const isObserver = playerTeam < 0;
@@ -1353,10 +1445,14 @@ export function getGauntletHudViewState(
     const { x: ox, z: oz, hasCoords } = resolveGauntletPointCoords(o);
     const req = Math.max(1, Number(o.target ?? o.targetCount) || 1);
     const cur = Math.max(0, Math.min(req, Number(o.current ?? o.progress) || 0));
-    const progressText = o.completed ? 'DONE' : req > 1 ? `${cur}/${req}` : 'ACTIVE';
+    const progressText = o.completed
+      ? t('uiHud.gauntlet.objDone', undefined, 'DONE')
+      : req > 1
+        ? `${cur}/${req}`
+        : t('uiHud.gauntlet.objActive', undefined, 'ACTIVE');
     return {
       id: o.id,
-      label: o.label,
+      label: formatGauntletObjectiveLabel(o),
       priority: o.priority === 'secondary' ? 'secondary' : 'primary',
       kind: o.kind,
       completed: Boolean(o.completed),
@@ -1372,7 +1468,7 @@ export function getGauntletHudViewState(
     const { x: cx, z: cz, hasCoords } = resolveGauntletPointCoords(c);
     return {
       id: c.id,
-      label: c.label || c.id.toUpperCase(),
+      label: formatGauntletCheckpointLabel({ id: c.id, label: c.label || c.id.toUpperCase() }),
       reached: Boolean(c.reached),
       x: hasCoords ? cx : null,
       z: hasCoords ? cz : null,
@@ -1419,11 +1515,11 @@ export function getGauntletHudViewState(
     const name = getDefShort(UNITS[u.type], facId) || String(u.type || 'UNIT').toUpperCase();
     const { tag: roleTag } = getGauntletUnitRoleRank(String(u.type || ''));
     const statusTags: string[] = [];
-    if ((u.chillFactor || 0) > 0.08) statusTags.push('CHILL');
-    if ((u.empTimer || 0) > 0) statusTags.push('EMP');
-    if (u.cloaked || u.stealthActive) statusTags.push('CLOAK');
-    if (u.towingId != null) statusTags.push('TOW');
-    if (u.inCoverField) statusTags.push('CVR');
+    if ((u.chillFactor || 0) > 0.08) statusTags.push(t('uiHud.gauntlet.status.chill', undefined, 'CHILL'));
+    if ((u.empTimer || 0) > 0) statusTags.push(t('uiHud.gauntlet.status.emp', undefined, 'EMP'));
+    if (u.cloaked || u.stealthActive) statusTags.push(t('uiHud.gauntlet.status.cloak', undefined, 'CLOAK'));
+    if (u.towingId != null) statusTags.push(t('uiHud.gauntlet.status.tow', undefined, 'TOW'));
+    if (u.inCoverField) statusTags.push(t('uiHud.gauntlet.status.cover', undefined, 'CVR'));
 
     squad.push({
       id: Number(u.id),
@@ -1463,7 +1559,8 @@ export function getGauntletHudViewState(
   });
 
   const skydropReady = Math.max(0, Number(tgState.pendingSkydropCount) || 0);
-  const skydropText = skydropReady > 0 ? `DROP x${skydropReady}` : '';
+  const skydropText =
+    skydropReady > 0 ? t('uiHud.gauntlet.skydropCount', { count: skydropReady }, `DROP x${skydropReady}`) : '';
 
   return {
     visible: true,
@@ -1473,7 +1570,7 @@ export function getGauntletHudViewState(
     difficultyLabel,
     clockText: formatWaveTimerMmSs(elapsedSec),
     medalPace: medalEval.medal,
-    medalLabel: `${medalEval.medal.toUpperCase()} PACE`,
+    medalLabel: t(`uiHud.gauntlet.medalPace.${medalEval.medal}`, undefined, `${medalEval.medal.toUpperCase()} PACE`),
     skydropReady,
     skydropText,
     squadAlive,
@@ -1555,7 +1652,9 @@ export class DoomsdayCueTracker {
       this._lastAnnSeq = ann.seq;
 
       const fac = ann.faction || localFaction;
-      const teamLabel = (sim.teams?.[ann.team]?.name || `TEAM ${ann.team + 1}`).toUpperCase();
+      const teamLabel = (
+        sim.teams?.[ann.team]?.name || t('uiHud.doomsday.teamFallback', { n: ann.team + 1 }, `TEAM ${ann.team + 1}`)
+      ).toUpperCase();
       const swName = getDefName(BUILDINGS.superweapon, fac).toUpperCase();
       const catName = getDefName(POWERS.catalyst_strike, fac).toUpperCase();
       const wonderName = getDefShort(BUILDINGS.wonder, fac).toUpperCase();
@@ -1564,9 +1663,15 @@ export class DoomsdayCueTracker {
       if (ann.kind === 'doomsday_built') {
         const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, ann.team, ann.revealed, ann.x, ann.z, ignoreFog);
         const title = revealed
-          ? `${teamLabel}: ${swName} ONLINE — [${jumpKey}] JUMP`
-          : `${teamLabel}: ${swName} ONLINE`;
-        const detail = revealed ? 'Sector telemetry locked' : 'Unrevealed sector (FoW)';
+          ? t(
+              'uiHud.doomsdayCue.builtJump',
+              { team: teamLabel, weapon: swName, key: jumpKey },
+              `${teamLabel}: ${swName} ONLINE — [${jumpKey}] JUMP`
+            )
+          : t('uiHud.doomsdayCue.built', { team: teamLabel, weapon: swName }, `${teamLabel}: ${swName} ONLINE`);
+        const detail = revealed
+          ? t('uiHud.doomsdayCue.telemetryLocked', undefined, 'Sector telemetry locked')
+          : t('uiHud.doomsdayCue.unrevealedSector', undefined, 'Unrevealed sector (FoW)');
         hooks.onToast?.(title, detail, isOwnOrAlly ? 'info' : 'warning', 6500, {
           family: 'doomsday_built',
           ...(revealed ? { x: ann.x as number, z: ann.z as number, jump: true } : { jump: false }),
@@ -1575,10 +1680,22 @@ export class DoomsdayCueTracker {
         hooks.onHoloComms?.({
           cue: 'doomsday_built',
           faction: localFaction,
-          title: `${teamLabel} // ${swName} ONLINE`,
+          title: t(
+            'uiHud.doomsdayCue.builtHoloTitle',
+            { team: teamLabel, weapon: swName },
+            `${teamLabel} // ${swName} ONLINE`
+          ),
           subtitle: isOwnOrAlly
-            ? `${swName} operational. Charging strategic capacitor.`
-            : `Hostile ${swName} detected on global telemetry.`,
+            ? t(
+                'uiHud.doomsdayCue.builtHoloOwn',
+                { weapon: swName },
+                `${swName} operational. Charging strategic capacitor.`
+              )
+            : t(
+                'uiHud.doomsdayCue.builtHoloEnemy',
+                { weapon: swName },
+                `Hostile ${swName} detected on global telemetry.`
+              ),
           severity: isOwnOrAlly ? 'normal' : 'alert',
           durationMs: 3000,
           captions: captionsEnabled,
@@ -1587,9 +1704,15 @@ export class DoomsdayCueTracker {
       } else if (ann.kind === 'doomsday_ready') {
         const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, ann.team, ann.revealed, ann.x, ann.z, ignoreFog);
         const title = revealed
-          ? `✦ ${teamLabel}: ${catName} READY — [${jumpKey}] JUMP`
-          : `⚠ ${teamLabel}: ${catName} ARMED`;
-        const detail = isOwnOrAlly ? 'Ready for tactical strike' : 'Hostile Catalyst Cannon charged!';
+          ? t(
+              'uiHud.doomsdayCue.readyJump',
+              { team: teamLabel, weapon: catName, key: jumpKey },
+              `✦ ${teamLabel}: ${catName} READY — [${jumpKey}] JUMP`
+            )
+          : t('uiHud.doomsdayCue.readyArmed', { team: teamLabel, weapon: catName }, `⚠ ${teamLabel}: ${catName} ARMED`);
+        const detail = isOwnOrAlly
+          ? t('uiHud.doomsdayCue.readyDetailOwn', undefined, 'Ready for tactical strike')
+          : t('uiHud.doomsdayCue.readyDetailEnemy', undefined, 'Hostile Catalyst Cannon charged!');
         hooks.onToast?.(title, detail, isOwnOrAlly ? 'doctrine' : 'alert', 7000, {
           family: 'doomsday_ready',
           ...(revealed ? { x: ann.x as number, z: ann.z as number, jump: true } : { jump: false }),
@@ -1598,10 +1721,22 @@ export class DoomsdayCueTracker {
         hooks.onHoloComms?.({
           cue: 'doomsday_ready',
           faction: localFaction,
-          title: `${teamLabel} // ${catName} ARMED`,
+          title: t(
+            'uiHud.doomsdayCue.readyHoloTitle',
+            { team: teamLabel, weapon: catName },
+            `${teamLabel} // ${catName} ARMED`
+          ),
           subtitle: isOwnOrAlly
-            ? `${catName} ready to deploy [${catKey}].`
-            : `Enemy ${catName} armed! Raise Aegis Domes or prepare Lockdown.`,
+            ? t(
+                'uiHud.doomsdayCue.readyHoloOwn',
+                { weapon: catName, key: catKey },
+                `${catName} ready to deploy [${catKey}].`
+              )
+            : t(
+                'uiHud.doomsdayCue.readyHoloEnemy',
+                { weapon: catName },
+                `Enemy ${catName} armed! Raise Aegis Domes or prepare Lockdown.`
+              ),
           severity: 'alert',
           durationMs: 2800,
           captions: captionsEnabled,
@@ -1616,11 +1751,23 @@ export class DoomsdayCueTracker {
         );
         if (matchingStrike) this._seenStrikeIds.add(matchingStrike.id);
         const title = targetRevealed
-          ? `☢ ${teamLabel}: ${catName} INBOUND — [${jumpKey}] JUMP`
-          : `☢ ${teamLabel}: ${catName} LAUNCHED`;
+          ? t(
+              'uiHud.doomsdayCue.launchJump',
+              { team: teamLabel, weapon: catName, key: jumpKey },
+              `☢ ${teamLabel}: ${catName} INBOUND — [${jumpKey}] JUMP`
+            )
+          : t(
+              'uiHud.doomsdayCue.launched',
+              { team: teamLabel, weapon: catName },
+              `☢ ${teamLabel}: ${catName} LAUNCHED`
+            );
         const detail = targetRevealed
-          ? `2.5s windup — Lockdown [${lockKey}] or scatter units!`
-          : '2.5s windup — impact outside sensor range';
+          ? t(
+              'uiHud.doomsdayCue.launchDetailRevealed',
+              { key: lockKey },
+              `2.5s windup — Lockdown [${lockKey}] or scatter units!`
+            )
+          : t('uiHud.doomsdayCue.launchDetailHidden', undefined, '2.5s windup — impact outside sensor range');
         hooks.onToast?.(title, detail, 'alert', 7500, {
           family: 'doomsday_launch',
           ...(targetRevealed
@@ -1628,13 +1775,26 @@ export class DoomsdayCueTracker {
             : { jump: false }),
           severity: 5,
         });
+        const windupSec = (tel.strikeWindupSec || 2.5).toFixed(1);
         hooks.onHoloComms?.({
           cue: 'doomsday_launch',
           faction: localFaction,
-          title: `${teamLabel} // ${catName} LAUNCH`,
+          title: t(
+            'uiHud.doomsdayCue.launchHoloTitle',
+            { team: teamLabel, weapon: catName },
+            `${teamLabel} // ${catName} LAUNCH`
+          ),
           subtitle: targetRevealed
-            ? 'Incoming Catalyst Strike! 2.5s until impact — trigger Lockdown or split units!'
-            : `Strategic launch detected (${(tel.strikeWindupSec || 2.5).toFixed(1)}s impact).`,
+            ? t(
+                'uiHud.doomsdayCue.launchHoloRevealed',
+                undefined,
+                'Incoming Catalyst Strike! 2.5s until impact — trigger Lockdown or split units!'
+              )
+            : t(
+                'uiHud.doomsdayCue.launchHoloHidden',
+                { sec: windupSec },
+                `Strategic launch detected (${windupSec}s impact).`
+              ),
           severity: 'critical',
           durationMs: 3600,
           captions: captionsEnabled,
@@ -1652,9 +1812,20 @@ export class DoomsdayCueTracker {
         const revealed = isDoomsdayBuildingRevealed(sim, viewerTeam, ann.team, ann.revealed, ann.x, ann.z, ignoreFog);
         const stage = ann.stage ?? 1;
         const title = revealed
-          ? `◈ ${teamLabel}: ${wonderName} STAGE ${stage}/3 — [${jumpKey}] JUMP`
-          : `◈ ${teamLabel}: ${wonderName} STAGE ${stage}/3`;
-        const detail = stage >= 3 ? 'Ascendance Victory countdown active!' : `Sovereignty Spire advancing (${stage}/3)`;
+          ? t(
+              'uiHud.doomsdayCue.wonderStageJump',
+              { team: teamLabel, wonder: wonderName, stage, key: jumpKey },
+              `◈ ${teamLabel}: ${wonderName} STAGE ${stage}/3 — [${jumpKey}] JUMP`
+            )
+          : t(
+              'uiHud.doomsdayCue.wonderStage',
+              { team: teamLabel, wonder: wonderName, stage },
+              `◈ ${teamLabel}: ${wonderName} STAGE ${stage}/3`
+            );
+        const detail =
+          stage >= 3
+            ? t('uiHud.doomsdayCue.wonderDetailFinal', undefined, 'Ascendance Victory countdown active!')
+            : t('uiHud.doomsdayCue.wonderDetailProgress', { stage }, `Sovereignty Spire advancing (${stage}/3)`);
         hooks.onToast?.(title, detail, stage >= 3 ? 'alert' : 'warning', 7000, {
           family: 'wonder_stage',
           ...(revealed ? { x: ann.x as number, z: ann.z as number, jump: true } : { jump: false }),
@@ -1663,11 +1834,23 @@ export class DoomsdayCueTracker {
         hooks.onHoloComms?.({
           cue: 'wonder_stage',
           faction: localFaction,
-          title: `${teamLabel} // ${wonderName} STAGE ${stage}/3`,
+          title: t(
+            'uiHud.doomsdayCue.wonderHoloTitle',
+            { team: teamLabel, wonder: wonderName, stage },
+            `${teamLabel} // ${wonderName} STAGE ${stage}/3`
+          ),
           subtitle:
             stage >= 3
-              ? 'Sovereignty Spire complete! Neutralize spire before countdown expires!'
-              : `${wonderName} upgraded to Stage ${stage}/3.`,
+              ? t(
+                  'uiHud.doomsdayCue.wonderHoloFinal',
+                  undefined,
+                  'Sovereignty Spire complete! Neutralize spire before countdown expires!'
+                )
+              : t(
+                  'uiHud.doomsdayCue.wonderHoloProgress',
+                  { wonder: wonderName, stage },
+                  `${wonderName} upgraded to Stage ${stage}/3.`
+                ),
           severity: stage >= 3 ? 'critical' : 'alert',
           durationMs: 3200,
           captions: captionsEnabled,
@@ -1691,10 +1874,20 @@ export class DoomsdayCueTracker {
       const s = strikes[i];
       if (!s || this._seenStrikeIds.has(s.id)) continue;
       this._seenStrikeIds.add(s.id);
-      const teamLabel = (sim.teams?.[s.team]?.name || `TEAM ${s.team + 1}`).toUpperCase();
+      const teamLabel = (
+        sim.teams?.[s.team]?.name || t('uiHud.doomsday.teamFallback', { n: s.team + 1 }, `TEAM ${s.team + 1}`)
+      ).toUpperCase();
       hooks.onToast?.(
-        `☢ ${teamLabel}: CATALYST STRIKE INBOUND — [${jumpKey}] JUMP`,
-        `2.5s windup — Lockdown [${lockKey}] or scatter units!`,
+        t(
+          'uiHud.doomsdayCue.fallbackStrikeToast',
+          { team: teamLabel, key: jumpKey },
+          `☢ ${teamLabel}: CATALYST STRIKE INBOUND — [${jumpKey}] JUMP`
+        ),
+        t(
+          'uiHud.doomsdayCue.launchDetailRevealed',
+          { key: lockKey },
+          `2.5s windup — Lockdown [${lockKey}] or scatter units!`
+        ),
         'alert',
         7500,
         { family: 'doomsday_launch', x: s.x as number, z: s.z as number, jump: true, severity: 5 }
@@ -1702,8 +1895,12 @@ export class DoomsdayCueTracker {
       hooks.onHoloComms?.({
         cue: 'doomsday_launch',
         faction: localFaction,
-        title: `${teamLabel} // CATALYST INBOUND`,
-        subtitle: 'Incoming Catalyst Strike! 2.5s until impact — trigger Lockdown or split units!',
+        title: t('uiHud.doomsdayCue.fallbackStrikeHoloTitle', { team: teamLabel }, `${teamLabel} // CATALYST INBOUND`),
+        subtitle: t(
+          'uiHud.doomsdayCue.launchHoloRevealed',
+          undefined,
+          'Incoming Catalyst Strike! 2.5s until impact — trigger Lockdown or split units!'
+        ),
         severity: 'critical',
         durationMs: 3600,
         captions: captionsEnabled,
@@ -2023,14 +2220,21 @@ export function computeBuildShortfall(
   }
   if (shortAlloy > 0) {
     parts.push(`-${shortAlloy}A`);
-    toastParts.push(`${shortAlloy} Alloy`);
+    toastParts.push(t('uiHud.build.alloyUnit', { amount: shortAlloy }, `${shortAlloy} Alloy`));
   }
   return {
     shortVtx,
     shortAlloy,
     isShort: shortVtx > 0 || shortAlloy > 0,
     label: parts.join(' '),
-    toastDetail: toastParts.length > 0 ? `short ${toastParts.join(' and ')}` : '',
+    toastDetail:
+      toastParts.length > 0
+        ? t(
+            'uiHud.build.shortDetail',
+            { items: formatList(toastParts, 'conjunction') },
+            `short ${formatList(toastParts, 'conjunction')}`
+          )
+        : '',
   };
 }
 
@@ -2063,7 +2267,13 @@ export function getEffectiveItemCost(
 
 /** Toast detail for a click the player cannot pay for: the item and both shortfalls (#136). */
 export function formatFundsToastDetail(itemName: string, shortfall: BuildShortfallResult): string {
-  return shortfall.isShort ? `${itemName} is ${shortfall.toastDetail}.` : `Insufficient resources for ${itemName}.`;
+  return shortfall.isShort
+    ? t(
+        'uiHud.build.itemShortfall',
+        { item: itemName, detail: shortfall.toastDetail },
+        `${itemName} is ${shortfall.toastDetail}.`
+      )
+    : t('uiHud.build.insufficientResources', { item: itemName }, `Insufficient resources for ${itemName}.`);
 }
 
 /** Toast tone from the glyph a notice starts with (`⚠ BASE UNDER ATTACK — [B] JUMP` is an alert). */
@@ -2081,8 +2291,21 @@ export function toastToneForMessage(message: string): string {
 
 /** What the alert button shows: sim alert pings and fresh sim alerts, never toasts (#136). */
 export function getAlertButtonState(
-  latestPing: { kind?: string; label?: string } | null | undefined,
-  freshAlert: { type?: string; kind?: string; message?: string; text?: string } | null | undefined
+  latestPing:
+    | { kind?: string; label?: string; textKey?: string; textParams?: Record<string, string | number> }
+    | null
+    | undefined,
+  freshAlert:
+    | {
+        type?: string;
+        kind?: string;
+        message?: string;
+        text?: string;
+        textKey?: string;
+        textParams?: Record<string, string | number>;
+      }
+    | null
+    | undefined
 ): { hasAlert: boolean; urgent: boolean; text: string } {
   const pingAttack =
     Boolean(latestPing) &&
@@ -2090,12 +2313,17 @@ export function getAlertButtonState(
   const alertAttack = Boolean(freshAlert) && (freshAlert?.type === 'attack' || freshAlert?.kind === 'attack');
   const urgent = pingAttack || alertAttack;
   const hasAlert = Boolean(latestPing || freshAlert);
+  const tacticalFallback = t('uiHud.alert.tacticalAlert', undefined, 'TACTICAL ALERT');
   const text = urgent
-    ? 'UNDER ATTACK'
+    ? t('uiHud.alert.underAttack', undefined, 'UNDER ATTACK')
     : latestPing
-      ? latestPing.label || 'TACTICAL ALERT'
+      ? formatSimAlert(latestPing) || tacticalFallback
       : freshAlert
-        ? freshAlert.message || freshAlert.text || 'TACTICAL ALERT'
+        ? formatSimAlert({
+            message: freshAlert.message ?? freshAlert.text,
+            textKey: freshAlert.textKey,
+            textParams: freshAlert.textParams,
+          }) || tacticalFallback
         : '';
   return { hasAlert, urgent, text };
 }
@@ -2155,8 +2383,10 @@ export function getBuildCardState(input: {
 
 /** A hover-card requirement says met or not in words, not by colour alone (#133). */
 export function formatRequirement(name: string, met: boolean, isResearch: boolean): string {
-  if (met) return `${name} ✓ MET`;
-  return `${name} — ${isResearch ? 'NOT RESEARCHED' : 'NOT BUILT'}`;
+  if (met) return t('uiHud.req.met', { name }, `${name} ✓ MET`);
+  return isResearch
+    ? t('uiHud.req.notResearched', { name }, `${name} — NOT RESEARCHED`)
+    : t('uiHud.req.notBuilt', { name }, `${name} — NOT BUILT`);
 }
 
 export interface ProductionCardEntry {
@@ -2309,12 +2539,18 @@ export function updatePerfGovernorPill(
   if (!enabled || level === 0) {
     el.hidden = true;
     el.setAttribute('aria-hidden', 'true');
-    el.dataset.tooltip = state?.tooltip || 'System load nominal — full graphics settings active.';
+    el.dataset.tooltip =
+      state?.tooltip ||
+      t('uiHud.perf.nominalTooltip', undefined, 'System load nominal — full graphics settings active.');
     return el;
   }
 
-  const label = state?.label || (level >= 2 ? 'THERMAL RELIEF · L2' : 'AUTO-TUNE · L1');
-  const adjustments = [];
+  const label =
+    state?.label ||
+    (level >= 2
+      ? t('uiHud.perf.thermalRelief', undefined, 'THERMAL RELIEF · L2')
+      : t('uiHud.perf.autoTune', undefined, 'AUTO-TUNE · L1'));
+  const adjustments: string[] = [];
   if (typeof state?.dprScale === 'number' && state.dprScale < 1) {
     adjustments.push(`DPR ×${state.dprScale.toFixed(2)}`);
   }
@@ -2322,12 +2558,19 @@ export function updatePerfGovernorPill(
     adjustments.push(`FX ${Math.round(state.particleScale * 100)}%`);
   }
   if (typeof state?.maxPointLights === 'number') {
-    adjustments.push(`${state.maxPointLights} lights`);
+    adjustments.push(t('uiHud.perf.lightsCount', { count: state.maxPointLights }, `${state.maxPointLights} lights`));
   }
   if (state?.allowRtGi === false) {
-    adjustments.push('Neon GI paused');
+    adjustments.push(t('uiHud.perf.neonGiPaused', undefined, 'Neon GI paused'));
   }
-  const fallbackTip = `High system load (${pressure}) — temporarily scaled back ${adjustments.length ? adjustments.join(', ') : 'effects'} to keep FPS smooth. Restores automatically when load drops.`;
+  const scaledItems = adjustments.length
+    ? adjustments.join(', ')
+    : t('uiHud.perf.effectsFallback', undefined, 'effects');
+  const fallbackTip = t(
+    'uiHud.perf.highLoadTooltip',
+    { pressure, items: scaledItems },
+    `High system load (${pressure}) — temporarily scaled back ${scaledItems} to keep FPS smooth. Restores automatically when load drops.`
+  );
   const tooltip = state?.tooltip || fallbackTip;
 
   el.hidden = false;
@@ -3032,7 +3275,7 @@ export class HUDController {
       dot.setAttribute('aria-hidden', 'true');
       const lbl = document.createElement('span');
       lbl.className = 'perf-pill-label';
-      lbl.textContent = 'AUTO-TUNE · L1';
+      lbl.textContent = t('uiHud.perf.autoTune', undefined, 'AUTO-TUNE · L1');
       pill.append(dot, lbl);
       strip.appendChild(pill);
     }
@@ -3054,7 +3297,7 @@ export class HUDController {
       row.className = 'bar-row drone-row';
       row.hidden = true;
       row.innerHTML =
-        `<span class="bar-label bar-label-drone">DRONES</span>` +
+        `<span class="bar-label bar-label-drone">${t('uiHud.inspector.drones', undefined, 'DRONES')}</span>` +
         `<div class="bar-track"><div id="inspector-drone-fill" class="bar-fill drone-fill" style="width:100%;"></div></div>` +
         `<span id="inspector-drone-text" class="bar-value">120 / 120</span>`;
       this.inspectorCargoRow.insertAdjacentElement('afterend', row);
@@ -3076,7 +3319,7 @@ export class HUDController {
       btn.type = 'button';
       btn.className = 'comic-btn cmd-btn cmd-danger';
       btn.hidden = true;
-      btn.textContent = 'CANCEL CONSTRUCTION (75% REFUND)';
+      btn.textContent = t('uiHud.inspector.cancelConstruction', undefined, 'CANCEL CONSTRUCTION (75% REFUND)');
       btn.addEventListener('click', () => {
         if (this._selectedUnfinishedIds.length > 0) {
           this.cb.onCancelConstruction?.([...this._selectedUnfinishedIds]);
@@ -3168,7 +3411,7 @@ export class HUDController {
       reconnectBtn.id = 'hud-mp-reconnect-btn';
       reconnectBtn.type = 'button';
       reconnectBtn.className = 'ch hud-mp-reconnect-btn';
-      reconnectBtn.textContent = 'RECONNECT';
+      reconnectBtn.textContent = t('uiHud.mp.reconnect', undefined, 'RECONNECT');
       reconnectBtn.hidden = true;
       // `.ch` sets display:inline-flex, which beats the [hidden] attribute: start with display:none
       // so offline and AI matches never show it.
@@ -3231,8 +3474,8 @@ export class HUDController {
 
       const scopeBtn = document.createElement('button');
       scopeBtn.type = 'button';
-      scopeBtn.textContent = 'ALL';
-      scopeBtn.title = 'Toggle All / Ally chat';
+      scopeBtn.textContent = t('uiHud.chat.scopeAll', undefined, 'ALL');
+      scopeBtn.title = t('uiHud.chat.scopeToggleTip', undefined, 'Toggle All / Ally chat');
       scopeBtn.style.cssText = [
         'padding:3px 6px',
         'border:1px solid rgba(44,246,255,0.5)',
@@ -3245,7 +3488,10 @@ export class HUDController {
       ].join(';');
       scopeBtn.addEventListener('click', () => {
         this._chatScope = this._chatScope === 'all' ? 'ally' : 'all';
-        scopeBtn.textContent = this._chatScope === 'ally' ? 'ALLY' : 'ALL';
+        scopeBtn.textContent =
+          this._chatScope === 'ally'
+            ? t('uiHud.chat.scopeAlly', undefined, 'ALLY')
+            : t('uiHud.chat.scopeAll', undefined, 'ALL');
         scopeBtn.style.color = this._chatScope === 'ally' ? '#8bff54' : '#7ef9ff';
         scopeBtn.style.borderColor = this._chatScope === 'ally' ? 'rgba(139,255,84,0.6)' : 'rgba(44,246,255,0.5)';
         this._chatInput?.focus();
@@ -3256,7 +3502,7 @@ export class HUDController {
       input.id = 'hud-mp-chat-input';
       input.maxLength = 160;
       input.autocomplete = 'off';
-      input.placeholder = 'Transmit comms... (Enter to send, Esc to close)';
+      input.placeholder = t('uiHud.chat.placeholder', undefined, 'Transmit comms... (Enter to send, Esc to close)');
       input.style.cssText = [
         'flex:1 1 auto',
         'min-width:0',
@@ -3314,14 +3560,14 @@ export class HUDController {
     }
     const isReconnecting = Boolean(info.reconnecting);
     const roleTag = isReconnecting
-      ? 'RECONNECTING'
+      ? t('uiHud.mp.reconnecting', undefined, 'RECONNECTING')
       : info.connection === 'disconnected'
-        ? 'DISCONNECTED'
+        ? t('uiHud.mp.disconnected', undefined, 'DISCONNECTED')
         : info.connection === 'stalled'
-          ? 'STALLED'
+          ? t('uiHud.mp.stalled', undefined, 'STALLED')
           : info.role === 'host'
-            ? 'HOST'
-            : 'ONLINE';
+            ? t('uiHud.mp.host', undefined, 'HOST')
+            : t('uiHud.mp.online', undefined, 'ONLINE');
     const parts = [roleTag];
     if (info.roomCode) parts.push(info.roomCode);
     if (info.role === 'host' && info.maxSlots) {
@@ -3381,13 +3627,13 @@ export class HUDController {
       pill.setAttribute(
         'aria-label',
         showTrans
-          ? `Translated (${src} to ${tgt}) — click to view Original`
-          : `Original (${src}) — click to view Translated`
+          ? t('uiHud.chat.transAriaTranslated', { src, tgt }, `Translated (${src} to ${tgt}) — click to view Original`)
+          : t('uiHud.chat.transAriaOriginal', { src }, `Original (${src}) — click to view Translated`)
       );
       pill.title = showTrans
-        ? `Translated (${src}→${tgt}) · Click for Original`
-        : `Original (${src}) · Click for Translated (${src}→${tgt})`;
-      pill.textContent = showTrans ? `[${src}→${tgt}]` : `[ORIG ${src}]`;
+        ? t('uiHud.chat.transTipTranslated', { src, tgt }, `Translated (${src}→${tgt}) · Click for Original`)
+        : t('uiHud.chat.transTipOriginal', { src, tgt }, `Original (${src}) · Click for Translated (${src}→${tgt})`);
+      pill.textContent = showTrans ? `[${src}→${tgt}]` : t('uiHud.chat.transOrigPill', { src }, `[ORIG ${src}]`);
       pill.addEventListener('click', (e: MouseEvent) => {
         e.stopPropagation();
         line.dataset.showTranslated = line.dataset.showTranslated === '0' ? '1' : '0';
@@ -3431,10 +3677,15 @@ export class HUDController {
       'text-shadow:0 1px 2px rgba(0,0,0,0.8)',
     ].join(';');
 
-    const tag = isSystem ? '[SYS]' : isAlly ? '[ALLY]' : '';
+    const tag = isSystem
+      ? t('uiHud.chat.tagSys', undefined, '[SYS]')
+      : isAlly
+        ? t('uiHud.chat.tagAlly', undefined, '[ALLY]')
+        : '';
     line.dataset.msgId = msgId;
     line.dataset.senderColor = senderColor;
-    line.dataset.senderPrefix = isSystem ? `${tag} ` : `${tag ? `${tag} ` : ''}${msg.senderName || 'Commander'}: `;
+    const defaultSender = t('uiHud.chat.defaultCommander', undefined, 'Commander');
+    line.dataset.senderPrefix = isSystem ? `${tag} ` : `${tag ? `${tag} ` : ''}${msg.senderName || defaultSender}: `;
     line.dataset.originalText = String(msg.originalText ?? msg.text ?? '');
     line.dataset.translatedText = String(msg.translatedText ?? '');
     line.dataset.sourceLang = String(msg.sourceLang ?? '');
@@ -3865,10 +4116,14 @@ export class HUDController {
           kind: 'dock',
           def: {
             id: 'dock_home',
-            name: 'Jump to Headquarters',
+            name: t('uiHud.dock.home.name', undefined, 'Jump to Headquarters'),
             key: 'H',
             tierText: 'HOTKEY [H]',
-            desc: 'Centers the tactical camera on your primary Construction Yard (or MCV).',
+            desc: t(
+              'uiHud.dock.home.desc',
+              undefined,
+              'Centers the tactical camera on your primary Construction Yard (or MCV).'
+            ),
           } as unknown as HudEntityDef,
         },
         {
@@ -3876,10 +4131,14 @@ export class HUDController {
           kind: 'dock',
           def: {
             id: 'dock_harv',
-            name: 'Cycle Harvesters',
+            name: t('uiHud.dock.harv.name', undefined, 'Cycle Harvesters'),
             key: 'I',
             tierText: 'HOTKEY [I]',
-            desc: 'Selects and jumps sequentially through your active Vitrix Harvesters.',
+            desc: t(
+              'uiHud.dock.harv.desc',
+              undefined,
+              'Selects and jumps sequentially through your active Vitrix Harvesters.'
+            ),
           } as unknown as HudEntityDef,
         },
         {
@@ -3887,10 +4146,14 @@ export class HUDController {
           kind: 'dock',
           def: {
             id: 'dock_army',
-            name: 'Select Combat Army',
+            name: t('uiHud.dock.army.name', undefined, 'Select Combat Army'),
             key: 'F',
             tierText: 'HOTKEY [F]',
-            desc: 'Selects all combat-capable droids, vehicles, and aircraft under your command.',
+            desc: t(
+              'uiHud.dock.army.desc',
+              undefined,
+              'Selects all combat-capable droids, vehicles, and aircraft under your command.'
+            ),
           } as unknown as HudEntityDef,
         },
       ];
@@ -3919,9 +4182,16 @@ export class HUDController {
         this.perfPillEl,
         this.hudTooltipPopover,
         (trigger, popover) => {
-          const tip = trigger.dataset.tooltip || 'System load nominal — full graphics settings active.';
+          const tip =
+            trigger.dataset.tooltip ||
+            t('uiHud.perf.nominalTooltip', undefined, 'System load nominal — full graphics settings active.');
           const lvl = Number(trigger.dataset.level || 0);
-          const title = lvl >= 2 ? 'THERMAL RELIEF · L2' : lvl === 1 ? 'AUTO-TUNE · L1' : 'PERFORMANCE GOVERNOR';
+          const title =
+            lvl >= 2
+              ? t('uiHud.perf.thermalRelief', undefined, 'THERMAL RELIEF · L2')
+              : lvl === 1
+                ? t('uiHud.perf.autoTune', undefined, 'AUTO-TUNE · L1')
+                : t('uiHud.perf.governorTitle', undefined, 'PERFORMANCE GOVERNOR');
           this._renderSimpleTooltip(popover, title, tip, lvl >= 2 ? 'crit' : lvl === 1 ? 'warn' : 'info');
         },
         { placement: 'bottom', gap: 8 }
@@ -3958,7 +4228,7 @@ export class HUDController {
     popoverEl.replaceChildren();
     const hdr = document.createElement('div');
     hdr.className = 'hud-tip-title';
-    hdr.textContent = String(title || 'INFO');
+    hdr.textContent = String(title || t('uiHud.tooltip.infoFallback', undefined, 'INFO'));
     for (const key of keys) {
       const cap = document.createElement('span');
       cap.className = 'k hud-tip-key';
@@ -4004,12 +4274,50 @@ export class HUDController {
         const el = document.querySelector<HTMLElement>(sel);
         if (el) el.title = text;
       };
-      setTitle('#cmd-attack-move', `Attack-Move (${formatKeyCodeLabel(kb.attackMove)})`);
-      setTitle('#cmd-stop', `Stop (${formatKeyCodeLabel(kb.stop)})`);
-      setTitle('#cmd-pack-yard', `Pack into Mobile MCV (${formatKeyCodeLabel(kb.packDeploy)})`);
-      setTitle('#cmd-deploy-mcv', `Deploy MCV (${formatKeyCodeLabel(kb.packDeploy)})`);
-      setTitle('#btn-tech', `Open Command Progression Tech Tree (${formatKeyCodeLabel(kb.techTree)})`);
-      setTitle('#btn-gauntlet-select-all', `Select All Squad Units (${formatKeyCodeLabel(kb.selectAllArmy)})`);
+      setTitle(
+        '#cmd-attack-move',
+        t(
+          'uiHud.cmd.attackMoveTitle',
+          { key: formatKeyCodeLabel(kb.attackMove) },
+          `Attack-Move (${formatKeyCodeLabel(kb.attackMove)})`
+        )
+      );
+      setTitle(
+        '#cmd-stop',
+        t('uiHud.cmd.stopTitle', { key: formatKeyCodeLabel(kb.stop) }, `Stop (${formatKeyCodeLabel(kb.stop)})`)
+      );
+      setTitle(
+        '#cmd-pack-yard',
+        t(
+          'uiHud.cmd.packYardTitle',
+          { key: formatKeyCodeLabel(kb.packDeploy) },
+          `Pack into Mobile MCV (${formatKeyCodeLabel(kb.packDeploy)})`
+        )
+      );
+      setTitle(
+        '#cmd-deploy-mcv',
+        t(
+          'uiHud.cmd.deployMcvTitle',
+          { key: formatKeyCodeLabel(kb.packDeploy) },
+          `Deploy MCV (${formatKeyCodeLabel(kb.packDeploy)})`
+        )
+      );
+      setTitle(
+        '#btn-tech',
+        t(
+          'uiHud.cmd.techTreeTitle',
+          { key: formatKeyCodeLabel(kb.techTree) },
+          `Open Command Progression Tech Tree (${formatKeyCodeLabel(kb.techTree)})`
+        )
+      );
+      setTitle(
+        '#btn-gauntlet-select-all',
+        t(
+          'uiHud.cmd.selectAllSquadTitle',
+          { key: formatKeyCodeLabel(kb.selectAllArmy) },
+          `Select All Squad Units (${formatKeyCodeLabel(kb.selectAllArmy)})`
+        )
+      );
       document.getElementById('nomadic-action-btn')?.setAttribute('data-tip-keys', formatKeyCodeLabel(kb.packDeploy));
       document.getElementById('alert-ticker')?.setAttribute('aria-keyshortcuts', keyCodeToAriaShortcut(kb.jumpAlert));
       document.getElementById('btn-voice-ptt')?.setAttribute('data-tip-keys', formatKeyCodeLabel(kb.voicePtt));
@@ -4077,7 +4385,11 @@ export class HUDController {
     if (lowPowerBlocked) {
       // A terse status naming this faction's power plant; the highlighted card shows what to build.
       const plantName = (getDefName(BUILDINGS.power, factionId) || 'Power Plant').toUpperCase();
-      this._highlightDockCard('building', 'power', `LOW POWER · ${plantName}`);
+      this._highlightDockCard(
+        'building',
+        'power',
+        t('uiHud.prereq.lowPowerPlant', { plant: plantName }, `LOW POWER · ${plantName}`)
+      );
       return;
     }
 
@@ -4106,7 +4418,7 @@ export class HUDController {
     const reqUnlocked = reqPrereqs.every((p) => ownedTypes.has(p) || isResDone(p));
 
     if (reqKind && reqUnlocked && (reqKind === 'research' || reqDef?.buildable !== false)) {
-      this._highlightDockCard(reqKind, missingId, `Requires ${reqName}`);
+      this._highlightDockCard(reqKind, missingId, t('uiHud.prereq.requires', { name: reqName }, `Requires ${reqName}`));
       return;
     }
 
@@ -4194,19 +4506,50 @@ export class HUDController {
     const kb = this._keybinds || DEFAULT_KEYBINDS;
     if (this.btnHome) {
       this.btnHome.removeAttribute('title');
-      this.btnHome.setAttribute('aria-label', `Jump to ${yardName} (${formatKeyCodeLabel(kb.homeYard)})`);
+      this.btnHome.setAttribute(
+        'aria-label',
+        t(
+          'uiHud.dock.jumpToYardAria',
+          { yard: yardName, key: formatKeyCodeLabel(kb.homeYard) },
+          `Jump to ${yardName} (${formatKeyCodeLabel(kb.homeYard)})`
+        )
+      );
     }
     if (this.btnHarv) {
       this.btnHarv.removeAttribute('title');
-      this.btnHarv.setAttribute('aria-label', `Cycle ${harvName}s (${formatKeyCodeLabel(kb.harvester)})`);
+      this.btnHarv.setAttribute(
+        'aria-label',
+        t(
+          'uiHud.dock.cycleHarvAria',
+          { harv: harvName, key: formatKeyCodeLabel(kb.harvester) },
+          `Cycle ${harvName}s (${formatKeyCodeLabel(kb.harvester)})`
+        )
+      );
     }
     const mcvName = getDefName(UNITS.mcv, resolved) || 'MCV';
     const refineryName = getDefName(BUILDINGS.refinery, resolved) || 'Refinery';
     const packKey = formatKeyCodeLabel(kb.packDeploy);
-    if (this.cmdPackYard) this.cmdPackYard.title = `Pack ${yardName} into ${mcvName} (${packKey})`;
-    if (this.cmdDeployMcv)
-      this.cmdDeployMcv.title = `Deploy ${mcvName} into ${yardName} on clear 4×4 ground (${packKey})`;
-    if (this.cmdReturn) this.cmdReturn.title = `Return cargo to ${refineryName}`;
+    if (this.cmdPackYard) {
+      this.cmdPackYard.title = t(
+        'uiHud.cmd.packFactionYardTitle',
+        { yard: yardName, mcv: mcvName, key: packKey },
+        `Pack ${yardName} into ${mcvName} (${packKey})`
+      );
+    }
+    if (this.cmdDeployMcv) {
+      this.cmdDeployMcv.title = t(
+        'uiHud.cmd.deployFactionMcvTitle',
+        { mcv: mcvName, yard: yardName, key: packKey },
+        `Deploy ${mcvName} into ${yardName} on clear 4×4 ground (${packKey})`
+      );
+    }
+    if (this.cmdReturn) {
+      this.cmdReturn.title = t(
+        'uiHud.cmd.returnCargoTitle',
+        { refinery: refineryName },
+        `Return cargo to ${refineryName}`
+      );
+    }
 
     const syncPowerButtonMeta = (btn: HTMLButtonElement | null, powerId: string, hotkey: string): void => {
       if (!btn) return;
@@ -4329,7 +4672,10 @@ export class HUDController {
       if (list && list.length > 0) sections.push({ cat, list });
     }
     if (uncategorized.length > 0) {
-      sections.push({ cat: { id: 'other', label: 'OTHER', accent: 'cyan' }, list: uncategorized });
+      sections.push({
+        cat: { id: 'other', label: t('uiHud.prod.categoryOther', undefined, 'OTHER'), accent: 'cyan' },
+        list: uncategorized,
+      });
     }
 
     // Compact / available-first toggle toolbar (#177)
@@ -4339,7 +4685,9 @@ export class HUDController {
     compactBtn.type = 'button';
     compactBtn.className = this._compactLockedCats ? 'bt prod-compact-btn is-active' : 'bt prod-compact-btn';
     compactBtn.setAttribute('aria-pressed', String(this._compactLockedCats));
-    compactBtn.textContent = this._compactLockedCats ? 'AVAILABLE FIRST: ON' : 'COMPACT LOCKED';
+    compactBtn.textContent = this._compactLockedCats
+      ? t('uiHud.prod.availableFirstOn', undefined, 'AVAILABLE FIRST: ON')
+      : t('uiHud.prod.compactLocked', undefined, 'COMPACT LOCKED');
     compactBtn.addEventListener('click', () => {
       this._compactLockedCats = !this._compactLockedCats;
       try {
@@ -4405,7 +4753,7 @@ export class HUDController {
       const badge = document.createElement('span');
       badge.className = 'prod-cat-badge';
       badge.hidden = !allLocked;
-      if (allLocked) badge.textContent = 'LOCKED';
+      if (allLocked) badge.textContent = t('uiHud.prod.locked', undefined, 'LOCKED');
       hdr.append(chevSpan, titleSpan, badge, countSpan);
       hdr.addEventListener('click', () => {
         const currentlyCollapsed = hdr.classList.contains('is-collapsed');
@@ -4465,7 +4813,12 @@ export class HUDController {
         readyTag.className = 'prod-ready-tag';
         const placingPill = document.createElement('span');
         placingPill.className = 'nm pulse prod-placing-pill';
-        placingPill.textContent = 'PLACING';
+        const placingLabel = t('uiHud.prod.placing', undefined, 'PLACING');
+        if (placingLabel === 'PLACING') {
+          placingPill.textContent = 'PLACING';
+        } else {
+          placingPill.textContent = placingLabel;
+        }
         readyTag.appendChild(placingPill);
         readyTag.hidden = true;
 
@@ -4483,7 +4836,7 @@ export class HUDController {
 
         const doneTag = document.createElement('span');
         doneTag.className = 'prod-done-tag';
-        doneTag.innerHTML = `<span class="nm prod-online-pill">ONLINE</span>`;
+        doneTag.innerHTML = `<span class="nm prod-online-pill">${t('uiHud.prod.online', undefined, 'ONLINE')}</span>`;
         doneTag.hidden = true;
 
         let popBadge = null;
@@ -4497,7 +4850,11 @@ export class HUDController {
           popCapTag.className = 'prod-pop-cap-tag';
           const popCapPill = document.createElement('span');
           popCapPill.className = 'nm prod-popcap-pill';
-          popCapPill.textContent = `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, activeFactionId).toUpperCase()}`;
+          popCapPill.textContent = t(
+            'uiHud.prod.popCapUpgradeYard',
+            { yard: getDefShort(BUILDINGS.yard, activeFactionId).toUpperCase() },
+            `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, activeFactionId).toUpperCase()}`
+          );
           popCapTag.appendChild(popCapPill);
           popCapTag.hidden = true;
         }
@@ -4710,16 +5067,28 @@ export class HUDController {
       if (def.id === 'dock_home') {
         const yardName = getDefName(BUILDINGS.yard, factionId);
         const mcvShort = getDefShort(UNITS.mcv, factionId);
-        title = `Jump to ${yardName}`;
-        desc = `Centers the tactical camera on your primary ${yardName} (or ${mcvShort}).`;
+        title = t('uiHud.dock.jumpToYardTitle', { yard: yardName }, `Jump to ${yardName}`);
+        desc = t(
+          'uiHud.dock.jumpToYardDesc',
+          { yard: yardName, mcv: mcvShort },
+          `Centers the tactical camera on your primary ${yardName} (or ${mcvShort}).`
+        );
       } else if (def.id === 'dock_harv') {
         const harvName = getDefName(UNITS.harvester, factionId);
-        title = `Cycle ${harvName}s`;
-        desc = `Selects and jumps sequentially through your active ${harvName} collectors.`;
+        title = t('uiHud.dock.cycleHarvTitle', { harv: harvName }, `Cycle ${harvName}s`);
+        desc = t(
+          'uiHud.dock.cycleHarvDesc',
+          { harv: harvName },
+          `Selects and jumps sequentially through your active ${harvName} collectors.`
+        );
       } else if (def.id === 'dock_army') {
         const droidsTab = getUiTabLabel('droids', factionId).toLowerCase();
         const vehTab = getUiTabLabel('vehicles', factionId).toLowerCase();
-        desc = `Selects all combat-capable ${droidsTab}, ${vehTab}, and air units under your command.`;
+        desc = t(
+          'uiHud.dock.armyDynamicDesc',
+          { droids: droidsTab, vehicles: vehTab },
+          `Selects all combat-capable ${droidsTab}, ${vehTab}, and air units under your command.`
+        );
       }
       const liveKey = this._getHotkeyForDefId(def.id) || hotkey;
       const dockKey = `dock:${def.id}:${factionId}:${title}:${liveKey || def.tierText || ''}`;
@@ -4727,10 +5096,13 @@ export class HUDController {
       this._lastBuildInfoKey = dockKey;
       this._buildInfoVtxChip = null;
       this._buildInfoAlloyChip = null;
+      const tierBadge = liveKey
+        ? t('uiHud.info.hotkeyBadge', { key: liveKey }, `HOTKEY [${liveKey}]`)
+        : def.tierText || t('uiHud.info.tacticalFallback', undefined, 'TACTICAL');
       card.innerHTML = `
         <div class="info-card-head">
           <h3 class="info-card-title">${title}</h3>
-          <span class="info-card-tier">${liveKey ? `HOTKEY [${liveKey}]` : def.tierText || 'TACTICAL'}</span>
+          <span class="info-card-tier">${tierBadge}</span>
         </div>
         <p class="info-card-desc">${desc}</p>
       `;
@@ -4757,33 +5129,45 @@ export class HUDController {
       this._buildInfoVtxChip = null;
       this._buildInfoAlloyChip = null;
       const stats: Array<[string, string]> = [];
-      stats.push(['COOLDOWN', `${Math.round(fullCd)}s`]);
-      if (def.radiusTiles || def.radius) stats.push(['RADIUS', `${def.radiusTiles || def.radius} TILES`]);
-      if (def.damage) stats.push(['DAMAGE', `${def.damage}`]);
-      if (def.duration) stats.push(['DURATION', `${def.duration}s`]);
-      if (def.empDuration) stats.push(['EMP STUN', `${def.empDuration}s`]);
+      stats.push([t('uiHud.info.stat.cooldown', undefined, 'COOLDOWN'), `${Math.round(fullCd)}s`]);
+      if (def.radiusTiles || def.radius) {
+        stats.push([
+          t('uiHud.info.stat.radius', undefined, 'RADIUS'),
+          t(
+            'uiHud.info.unit.tiles',
+            { value: def.radiusTiles || def.radius },
+            `${def.radiusTiles || def.radius} TILES`
+          ),
+        ]);
+      }
+      if (def.damage) stats.push([t('uiHud.info.stat.damage', undefined, 'DAMAGE'), `${def.damage}`]);
+      if (def.duration) stats.push([t('uiHud.info.stat.duration', undefined, 'DURATION'), `${def.duration}s`]);
+      if (def.empDuration) stats.push([t('uiHud.info.stat.empStun', undefined, 'EMP STUN'), `${def.empDuration}s`]);
       const prereqNames = prereqs.map((p: string) => {
         const pDef = (BUILDINGS as Record<string, HudEntityDef>)[p];
         const pName = pDef ? getDefName(pDef, factionId) : p.toUpperCase();
         return formatRequirement(pName, ownedTypes.has(p), false);
       });
       const statusText = !prereqsMet
-        ? 'LOCKED'
+        ? t('uiHud.prod.locked', undefined, 'LOCKED')
         : !onlineMet
-          ? 'OFFLINE'
+          ? t('uiHud.power.offline', undefined, 'OFFLINE')
           : def.id === 'catalyst_strike' && team.lowPower
-            ? 'LOW POWER'
+            ? t('uiHud.power.lowPower', undefined, 'LOW POWER')
             : cd > 0.05
-              ? `CD ${Math.ceil(cd)}s`
-              : 'READY';
+              ? t('uiHud.power.cdShort', { sec: Math.ceil(cd) }, `CD ${Math.ceil(cd)}s`)
+              : t('uiHud.power.ready', undefined, 'READY');
+      const keyPrefix = hotkey ? t('uiHud.info.keyPrefix', { key: hotkey }, `KEY [${hotkey}] · `) : '';
+      const reqLabel = t('uiHud.info.reqLabel', undefined, 'REQ:');
+      const reqNone = t('uiHud.info.reqNone', undefined, 'NONE');
       card.innerHTML = `
         <div class="info-card-head">
           <h3 class="info-card-title">${getDefName(def, factionId)}</h3>
-          <span class="info-card-tier">${hotkey ? `KEY [${hotkey}] · ` : ''}${statusText}</span>
+          <span class="info-card-tier">${keyPrefix}${statusText}</span>
         </div>
         <p class="info-card-desc">${getDefDesc(def, factionId)}</p>
         ${stats.length ? `<div class="info-card-stats">${stats.map(([k, v]) => `<div class="info-stat"><span>${k}</span><span>${v}</span></div>`).join('')}</div>` : ''}
-        <div class="info-card-req ${prereqsMet ? '' : 'locked'}">REQ: ${prereqNames.length ? prereqNames.join(' + ') : 'NONE'}</div>
+        <div class="info-card-req ${prereqsMet ? '' : 'locked'}">${reqLabel} ${prereqNames.length ? prereqNames.join(' + ') : reqNone}</div>
       `;
       return;
     }
@@ -4846,86 +5230,194 @@ export class HUDController {
     this._lastBuildInfoKey = cardKey;
 
     const stats: Array<[string, string]> = [];
-    if (def.hp) stats.push(['HP', String(def.hp)]);
-    if (def.storage) stats.push(['CAP', `+${def.storage}`]);
-    if (def.alloyStorage) stats.push(['ALLOY CAP', `+${def.alloyStorage}`]);
-    if (def.healRate) stats.push(['REPAIR', `${def.healRate} HP/s`]);
-    if (def.speed) stats.push(['SPEED', `${def.speed}`]);
-    if (def.cargoCapacity) stats.push(['CARGO', `${def.cargoCapacity} VTX`]);
-    if (def.gatherRate) stats.push(['SALVAGE', `${def.gatherRate.toFixed(1)}/s`]);
-    if (def.cargoCap) stats.push(['CARGO CAP', `${def.cargoCap} SCRAP`]);
-    if (def.sight) stats.push(['SIGHT', `${def.sight} TILES`]);
+    if (def.hp) stats.push([t('uiHud.info.stat.hp', undefined, 'HP'), String(def.hp)]);
+    if (def.storage) stats.push([t('uiHud.info.stat.cap', undefined, 'CAP'), `+${def.storage}`]);
+    if (def.alloyStorage) stats.push([t('uiHud.stats.label.alloyCap', undefined, 'ALLOY CAP'), `+${def.alloyStorage}`]);
+    if (def.healRate) stats.push([t('uiHud.info.stat.repair', undefined, 'REPAIR'), `${def.healRate} HP/s`]);
+    if (def.speed) stats.push([t('uiHud.stats.label.speed', undefined, 'SPEED'), `${def.speed}`]);
+    if (def.cargoCapacity) stats.push([t('uiHud.info.stat.cargo', undefined, 'CARGO'), `${def.cargoCapacity} VTX`]);
+    if (def.gatherRate)
+      stats.push([t('uiHud.stats.label.salvage', undefined, 'SALVAGE'), `${def.gatherRate.toFixed(1)}/s`]);
+    if (def.cargoCap) {
+      stats.push([
+        t('uiHud.stats.label.cargoCap', undefined, 'CARGO CAP'),
+        t('uiHud.info.unit.scrap', { value: def.cargoCap }, `${def.cargoCap} SCRAP`),
+      ]);
+    }
+    if (def.sight) {
+      stats.push([
+        t('uiHud.stats.label.sight', undefined, 'SIGHT'),
+        t('uiHud.info.unit.tiles', { value: def.sight }, `${def.sight} TILES`),
+      ]);
+    }
     if (def.weapon) {
       const w = def.weapon;
       const dps = w.cooldown ? Math.round((w.damage / w.cooldown) * 10) / 10 : w.damage;
-      stats.push(['DAMAGE', `${w.damage} (${dps}/s)`]);
-      stats.push(['RANGE', w.minRange ? `${w.minRange}–${w.range} TILES` : `${w.range} TILES`]);
-      if (w.splash) stats.push(['SPLASH', `${w.splash} T`]);
-      if (w.empDuration) stats.push(['EMP STUN', `${w.empDuration}s`]);
+      stats.push([t('uiHud.info.stat.damage', undefined, 'DAMAGE'), `${w.damage} (${dps}/s)`]);
+      stats.push([
+        t('uiHud.stats.label.range', undefined, 'RANGE'),
+        t(
+          'uiHud.info.unit.tiles',
+          { value: w.minRange ? `${w.minRange}–${w.range}` : w.range },
+          w.minRange ? `${w.minRange}–${w.range} TILES` : `${w.range} TILES`
+        ),
+      ]);
+      if (w.splash) stats.push([t('uiHud.info.stat.splash', undefined, 'SPLASH'), `${w.splash} T`]);
+      if (w.empDuration) stats.push([t('uiHud.info.stat.empStun', undefined, 'EMP STUN'), `${w.empDuration}s`]);
     }
     if (def.radResist != null) {
-      stats.push(['RAD SHLD', `${Math.round(def.radResist * 100)}%`]);
+      stats.push([t('uiHud.stats.label.radShld', undefined, 'RAD SHLD'), `${Math.round(def.radResist * 100)}%`]);
     }
 
     const bonuses: string[] = [];
     if (kind === 'building') {
       if (def.spawnsHarvester) {
-        bonuses.push(`Includes 1 free ${getDefName(UNITS.harvester, factionId)} on completion.`);
+        const harv = getDefName(UNITS.harvester, factionId);
+        bonuses.push(t('uiHud.info.bonus.freeHarvester', { name: harv }, `Includes 1 free ${harv} on completion.`));
       }
       if (def.id === 'refinery') {
         bonuses.push(
-          `Refines Raw Vitrix into Credits (${FACILITY_TIERS.refinery[1].processRate}/s base, upgradable T1–T3).`
+          t(
+            'uiHud.info.bonus.refinery',
+            { rate: FACILITY_TIERS.refinery[1].processRate },
+            `Refines Raw Vitrix into Credits (${FACILITY_TIERS.refinery[1].processRate}/s base, upgradable T1–T3).`
+          )
         );
       }
       if (def.id === 'extractor') {
         bonuses.push(
           SALVAGE_SMELTER_RATE > 0
-            ? `+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`
-            : `Includes 1 free ${getDefName(UNITS.salvager, factionId)} & smelts Raw Scrap into Alloy (${FACILITY_TIERS.extractor[1].processRate.toFixed(1)}/s base, upgradable T1–T3).`
+            ? t(
+                'uiHud.info.bonus.extractorTrickle',
+                { rate: SALVAGE_SMELTER_RATE },
+                `+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`
+              )
+            : t(
+                'uiHud.info.bonus.extractorSalvager',
+                {
+                  name: getDefName(UNITS.salvager, factionId),
+                  rate: FACILITY_TIERS.extractor[1].processRate.toFixed(1),
+                },
+                `Includes 1 free ${getDefName(UNITS.salvager, factionId)} & smelts Raw Scrap into Alloy (${FACILITY_TIERS.extractor[1].processRate.toFixed(1)}/s base, upgradable T1–T3).`
+              )
         );
         bonuses.push(
-          `Spare-capacity valve: smelts overflow VTX into Alloy (${SMELTER_VTX_PER_ALLOY} VTX : 1 Alloy, up to ${SMELTER_ALLOY_PER_SEC}/s) when Raw Scrap is empty and VTX storage is ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full or more.`
+          t(
+            'uiHud.info.bonus.extractorValve',
+            {
+              vtxPerAlloy: SMELTER_VTX_PER_ALLOY,
+              rate: SMELTER_ALLOY_PER_SEC,
+              pct: Math.round(SMELTER_VTX_RESERVE_FRAC * 100),
+            },
+            `Spare-capacity valve: smelts overflow VTX into Alloy (${SMELTER_VTX_PER_ALLOY} VTX : 1 Alloy, up to ${SMELTER_ALLOY_PER_SEC}/s) when Raw Scrap is empty and VTX storage is ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full or more.`
+          )
         );
       }
-      if (def.id === 'repairbay')
+      if (def.id === 'repairbay') {
+        const droneMax = def.droneMax || 6;
         bonuses.push(
-          `Maintains ${def.droneMax || 6} destroyable base-wide repair drones (26 HP/s each, drains Alloy; lost drones regenerate).`
+          t(
+            'uiHud.info.bonus.repairbay',
+            { count: droneMax },
+            `Maintains ${droneMax} destroyable base-wide repair drones (26 HP/s each, drains Alloy; lost drones regenerate).`
+          )
         );
-      if (def.id === 'hive')
-        bonuses.push('Maintains 80-drone reserve; launches returning 18-drone sorties (range 16.5).');
-      if (def.id === 'artillery')
+      }
+      if (def.id === 'hive') {
         bonuses.push(
-          `Ground-only counter-battery artillery (${def.weapon?.minRange ?? 6}T min blind spot · +${Math.round(((def.weapon?.bonusVsSiege ?? 1.5) - 1) * 100)}% vs Siege).`
+          t(
+            'uiHud.info.bonus.hive',
+            undefined,
+            'Maintains 80-drone reserve; launches returning 18-drone sorties (range 16.5).'
+          )
         );
-      if (def.id === 'emptower')
+      }
+      if (def.id === 'artillery') {
+        const minR = def.weapon?.minRange ?? 6;
+        const pct = Math.round(((def.weapon?.bonusVsSiege ?? 1.5) - 1) * 100);
         bonuses.push(
-          `Intercepts enemy drone swarms & unlocks [${formatKeyCodeLabel(this._keybinds.powerEmp)}] ${getDefName(POWERS.emp_shockwave, factionId)}.`
+          t(
+            'uiHud.info.bonus.artillery',
+            { minRange: minR, pct },
+            `Ground-only counter-battery artillery (${minR}T min blind spot · +${pct}% vs Siege).`
+          )
         );
-      if (def.id === 'radar')
+      }
+      if (def.id === 'emptower') {
+        const key = formatKeyCodeLabel(this._keybinds.powerEmp);
+        const name = getDefName(POWERS.emp_shockwave, factionId);
         bonuses.push(
-          `Reveals tactical Minimap & unlocks [${formatKeyCodeLabel(this._keybinds.powerRecon)}] ${getDefName(POWERS.recon_sweep, factionId)}.`
+          t('uiHud.info.bonus.emptower', { key, name }, `Intercepts enemy drone swarms & unlocks [${key}] ${name}.`)
         );
-      if (def.id === 'superweapon')
+      }
+      if (def.id === 'radar') {
+        const key = formatKeyCodeLabel(this._keybinds.powerRecon);
+        const name = getDefName(POWERS.recon_sweep, factionId);
         bonuses.push(
-          `Unlocks [${formatKeyCodeLabel(this._keybinds.powerCatalyst)}] ${getDefName(POWERS.catalyst_strike, factionId)} (requires online grid power).`
+          t('uiHud.info.bonus.radar', { key, name }, `Reveals tactical Minimap & unlocks [${key}] ${name}.`)
         );
+      }
+      if (def.id === 'superweapon') {
+        const key = formatKeyCodeLabel(this._keybinds.powerCatalyst);
+        const name = getDefName(POWERS.catalyst_strike, factionId);
+        bonuses.push(
+          t('uiHud.info.bonus.superweapon', { key, name }, `Unlocks [${key}] ${name} (requires online grid power).`)
+        );
+      }
     } else if (kind === 'unit') {
       const w = def.weapon;
-      if ((w?.bonusVsAir ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsAir - 1) * 100)}% vs Air & Swarms`);
-      if ((w?.bonusVsVehicle ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsVehicle - 1) * 100)}% vs Armor`);
-      if ((w?.bonusVsSiege ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsSiege - 1) * 100)}% vs Siege`);
-      if ((w?.bonusVsBuilding ?? 0) > 1) bonuses.push(`+${Math.round((w.bonusVsBuilding - 1) * 100)}% vs Structures`);
-      if ((w?.bonusVsDroid ?? 0) > 1)
-        bonuses.push(`+${Math.round((w.bonusVsDroid - 1) * 100)}% vs ${getUiTabLabel('droids', factionId)}`);
-      if (w?.interceptsSwarms) bonuses.push('Active Drone-Swarm & Missile Interception');
-      if (def.maglev) bonuses.push('Maglev Hover Chassis + Hypersonic Railgun');
-      if (def.isEngineer) bonuses.push('Captures Salvage Relays & enemy structures instantly');
-      if (factionDef) bonuses.push(`${factionDef.name}: ${factionDef.tagline}`);
+      if ((w?.bonusVsAir ?? 0) > 1) {
+        const pct = Math.round((w.bonusVsAir - 1) * 100);
+        bonuses.push(t('uiHud.info.bonus.vsAirSwarms', { pct }, `+${pct}% vs Air & Swarms`));
+      }
+      if ((w?.bonusVsVehicle ?? 0) > 1) {
+        const pct = Math.round((w.bonusVsVehicle - 1) * 100);
+        bonuses.push(t('uiHud.stats.trait.vsArmor', { pct }, `+${pct}% vs Armor`));
+      }
+      if ((w?.bonusVsSiege ?? 0) > 1) {
+        const pct = Math.round((w.bonusVsSiege - 1) * 100);
+        bonuses.push(t('uiHud.info.bonus.vsSiege', { pct }, `+${pct}% vs Siege`));
+      }
+      if ((w?.bonusVsBuilding ?? 0) > 1) {
+        const pct = Math.round((w.bonusVsBuilding - 1) * 100);
+        bonuses.push(t('uiHud.info.bonus.vsStructures', { pct }, `+${pct}% vs Structures`));
+      }
+      if ((w?.bonusVsDroid ?? 0) > 1) {
+        const pct = Math.round((w.bonusVsDroid - 1) * 100);
+        const droidsLbl = getUiTabLabel('droids', factionId);
+        bonuses.push(t('uiHud.info.bonus.vsDroidsTab', { pct, label: droidsLbl }, `+${pct}% vs ${droidsLbl}`));
+      }
+      if (w?.interceptsSwarms) {
+        bonuses.push(t('uiHud.info.bonus.interceptsSwarms', undefined, 'Active Drone-Swarm & Missile Interception'));
+      }
+      if (def.maglev) {
+        bonuses.push(t('uiHud.info.bonus.maglev', undefined, 'Maglev Hover Chassis + Hypersonic Railgun'));
+      }
+      if (def.isEngineer) {
+        bonuses.push(t('uiHud.info.bonus.engineer', undefined, 'Captures Salvage Relays & enemy structures instantly'));
+      }
+      if (factionDef) {
+        const facName = getLocalizedFactionName(factionDef.id);
+        const facTagline = getLocalizedFactionDesc(factionDef.id, factionDef.tagline);
+        bonuses.push(`${facName}: ${facTagline}`);
+      }
     } else if (kind === 'research') {
       if (def.uiCategory === 'edicts') {
-        bonuses.push('Unlocks repeatable Commander Edict in the Edicts bar (45s active · 90s cooldown).');
+        bonuses.push(
+          t(
+            'uiHud.info.bonus.edictResearch',
+            undefined,
+            'Unlocks repeatable Commander Edict in the Edicts bar (45s active · 90s cooldown).'
+          )
+        );
       } else {
-        bonuses.push('Permanent faction-wide upgrade applied to existing & new forces.');
+        bonuses.push(
+          t(
+            'uiHud.info.bonus.permResearch',
+            undefined,
+            'Permanent faction-wide upgrade applied to existing & new forces.'
+          )
+        );
       }
     }
 
@@ -4941,38 +5433,58 @@ export class HUDController {
 
     const pwrChip =
       kind === 'building' && def.power
-        ? `<span class="ch info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power} PWR</span>`
+        ? `<span class="ch info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power} ${t('uiHud.resource.pwr', undefined, 'PWR')}</span>`
         : '';
     const alloyChip =
-      effAlloy > 0 ? `<span class="ch info-cost-chip alloy ${lackAlloy ? 'lack' : ''}">${effAlloy} ALLOY</span>` : '';
+      effAlloy > 0
+        ? `<span class="ch info-cost-chip alloy ${lackAlloy ? 'lack' : ''}">${effAlloy} ${t('uiHud.resource.alloy', undefined, 'ALLOY')}</span>`
+        : '';
     const popChip =
-      kind === 'unit' ? `<span class="ch info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} POP</span>` : '';
+      kind === 'unit'
+        ? `<span class="ch info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} ${t('uiHud.resource.pop', undefined, 'POP')}</span>`
+        : '';
     if (capFailure) {
-      bonuses.unshift(`CATALYST CAP REACHED (${capFailure.have}/${capFailure.need})`);
+      const capHave = capFailure.have ?? 0;
+      const capNeed = capFailure.need ?? 0;
+      bonuses.unshift(
+        t(
+          'uiHud.info.catalystCapReached',
+          { have: capHave, need: capNeed },
+          `CATALYST CAP REACHED (${capHave}/${capNeed})`
+        )
+      );
     } else if (popBlocked) {
-      bonuses.unshift(`POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, factionId).toUpperCase()}`);
+      bonuses.unshift(
+        t(
+          'uiHud.prod.popCapUpgradeYard',
+          { yard: getDefShort(BUILDINGS.yard, factionId).toUpperCase() },
+          `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, factionId).toUpperCase()}`
+        )
+      );
     }
 
     const stateLabel = doneItem
-      ? 'ONLINE'
+      ? t('uiHud.prod.online', undefined, 'ONLINE')
       : !prereqsMet
-        ? 'LOCKED'
+        ? t('uiHud.prod.locked', undefined, 'LOCKED')
         : isReady
-          ? 'PLACING'
+          ? t('uiHud.prod.placing', undefined, 'PLACING')
           : capFailure
-            ? 'MAX CAP'
+            ? t('uiHud.info.maxCap', undefined, 'MAX CAP')
             : kind === 'research'
-              ? 'RESEARCH'
-              : `TIER ${def.tier || 1}`;
+              ? t('uiHud.info.researchBadge', undefined, 'RESEARCH')
+              : t('uiHud.info.tierBadge', { tier: def.tier || 1 }, `TIER ${def.tier || 1}`);
     card.dataset.tone = kind === 'research' ? 'orchid' : !prereqsMet ? 'muted' : 'cyan';
 
+    const reqLabel = t('uiHud.info.reqLabel', undefined, 'REQ:');
+    const reqNone = t('uiHud.info.reqNone', undefined, 'NONE');
     card.innerHTML = `
       <div class="info-card-head">
         <h3 class="info-card-title">${getDefName(def, factionDef?.id || team.faction || 'ironbloom')}</h3>
         <span class="ch info-card-tier ${!prereqsMet ? 'is-locked' : kind === 'research' ? 'is-orchid' : ''}">${stateLabel}</span>
       </div>
       <div class="info-card-costs">
-        <span class="ch info-cost-chip vtx ${lackVtx ? 'lack' : ''}">$${effCost} VTX</span>
+        <span class="ch info-cost-chip vtx ${lackVtx ? 'lack' : ''}">$${effCost} ${t('uiHud.resource.vtx', undefined, 'VTX')}</span>
         ${alloyChip}
         ${popChip}
         ${pwrChip}
@@ -4981,7 +5493,7 @@ export class HUDController {
       <p class="info-card-desc">${getDefDesc(def, factionDef?.id || team.faction || 'ironbloom')}</p>
       ${stats.length ? `<div class="info-card-stats">${stats.map(([k, v]) => `<div class="info-stat"><span>${k}</span><span>${v}</span></div>`).join('')}</div>` : ''}
       ${bonuses.length ? `<div class="info-card-bonus">${bonuses.join(' · ')}</div>` : ''}
-      <div class="info-card-req nm ${prereqsMet ? 'met' : 'locked'}">REQ: ${prereqNames.length ? prereqNames.join(' + ') : 'NONE'}</div>
+      <div class="info-card-req nm ${prereqsMet ? 'met' : 'locked'}">${reqLabel} ${prereqNames.length ? prereqNames.join(' + ') : reqNone}</div>
     `;
     this._buildInfoVtxChip = canToggleInPlace ? card.querySelector<HTMLElement>('.info-cost-chip.vtx') : null;
     this._buildInfoAlloyChip = canToggleInPlace ? card.querySelector<HTMLElement>('.info-cost-chip.alloy') : null;
@@ -5058,40 +5570,41 @@ export class HUDController {
       }
 
       const statusText = !owned
-        ? `LOCKED · ${lockedLabel}`
+        ? t('uiHud.power.lockedReq', { req: lockedLabel }, `LOCKED · ${lockedLabel}`)
         : lowPowerBlocked
-          ? 'LOCKED · LOW PWR'
+          ? t('uiHud.power.lockedLowPwr', undefined, 'LOCKED · LOW PWR')
           : !online
-            ? 'LOCKED · OFFLINE'
+            ? t('uiHud.power.lockedOffline', undefined, 'LOCKED · OFFLINE')
             : isActive
-              ? 'TARGETING'
+              ? t('uiHud.power.targeting', undefined, 'TARGETING')
               : cd > 0.05
-                ? `COOLDOWN · ${Math.ceil(cd)}s`
-                : 'READY';
+                ? t('uiHud.power.cooldownSec', { sec: Math.ceil(cd) }, `COOLDOWN · ${Math.ceil(cd)}s`)
+                : t('uiHud.power.ready', undefined, 'READY');
       this._setText(`pwrText:${powerId}`, statusEl, statusText);
     };
 
     const factionId = team.faction || this._activeFaction || 'ironbloom';
+    const reqTag = (shortName: string): string => t('uiHud.power.reqShort', { name: shortName }, `${shortName} REQ`);
     syncPowerBtn(
       this.btnPowerEmp,
       this.powerEmpStatus,
       'emp_shockwave',
       'emp_shockwave',
-      `${getDefShort(BUILDINGS.emptower, factionId).toUpperCase()} REQ`
+      reqTag(getDefShort(BUILDINGS.emptower, factionId).toUpperCase())
     );
     syncPowerBtn(
       this.btnPowerRecon,
       this.powerReconStatus,
       'recon_sweep',
       'recon',
-      `${getDefShort(BUILDINGS.radar, factionId).toUpperCase()} REQ`
+      reqTag(getDefShort(BUILDINGS.radar, factionId).toUpperCase())
     );
     syncPowerBtn(
       this.btnPowerCatalyst,
       this.powerCatalystStatus,
       'catalyst_strike',
       'catalyst',
-      `${getDefShort(BUILDINGS.superweapon, factionId).toUpperCase()} REQ`
+      reqTag(getDefShort(BUILDINGS.superweapon, factionId).toUpperCase())
     );
   }
 
@@ -5100,9 +5613,9 @@ export class HUDController {
     uiState: Record<string, any>,
     musicState: HudMusicPlaybackState | null = null
   ): void {
-    const t = Math.max(0, Math.floor(sim.time || 0));
-    const mm = String(Math.floor(t / 60)).padStart(2, '0');
-    const ss = String(t % 60).padStart(2, '0');
+    const elapsedSec = Math.max(0, Math.floor(sim.time || 0));
+    const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+    const ss = String(elapsedSec % 60).padStart(2, '0');
     this._setText('clock', this.clockEl, `${mm}:${ss}`);
 
     const sat = sim.orbitalSat;
@@ -5116,40 +5629,58 @@ export class HUDController {
         this._domCache.satActive = satAct;
         this.orbitalPillEl.classList.toggle('active', satAct);
       }
-      let satTxt = 'NO SAT · LAUNCHPAD';
+      let satTxt = t('uiHud.orbital.noSat', undefined, 'NO SAT · LAUNCHPAD');
       if (hasRockets && !sat.active) {
         const activeRocket = sat.launchingRockets?.[0];
         const phaseKey = String(activeRocket?.phase || 'liftoff');
-        const phaseTxt = STARSHIP_PHASE_LABELS[phaseKey] || 'LIFTOFF';
-        satTxt = `STARSHIP · ${phaseTxt}`;
+        const phaseTxt = STARSHIP_PHASE_LABELS[phaseKey] || STARSHIP_PHASE_LABELS.liftoff;
+        satTxt = t('uiHud.orbital.starshipPhase', { phase: phaseTxt }, `STARSHIP · ${phaseTxt}`);
       } else if (sat.active) {
         const curPass = Math.max(1, maxPasses - passesLeft + 1);
         const passDenom = passesLeft <= 1 ? LAUNCHPAD_CONFIG.finalPassBurnupProgress : 1.0;
         const pct = Math.min(100, Math.round(((sat.progress || 0) / Math.max(0.05, passDenom)) * 100));
-        satTxt = `STARSHIELD ${curPass}/${maxPasses} · ${pct}%`;
+        satTxt = t(
+          'uiHud.orbital.starshieldPass',
+          { pass: curPass, max: maxPasses, pct },
+          `STARSHIELD ${curPass}/${maxPasses} · ${pct}%`
+        );
       } else if (hasBurnup) {
-        satTxt = 'SAT DEORBITING';
+        satTxt = t('uiHud.orbital.deorbiting', undefined, 'SAT DEORBITING');
       } else if (passesLeft > 0) {
-        satTxt = `SAT ORBIT ${Math.max(1, Math.ceil(sat.gapTimer || 0))}s`;
+        satTxt = t(
+          'uiHud.orbital.orbitGap',
+          { sec: Math.max(1, Math.ceil(sat.gapTimer || 0)) },
+          `SAT ORBIT ${Math.max(1, Math.ceil(sat.gapTimer || 0))}s`
+        );
       }
       this._setText('satText', this.orbitalTextEl, satTxt);
     }
     if (this.envPillEl && this.envTextEl) {
       const dn = sim.dayNight;
       const w = sim.weather;
-      const t = dn && dn.enabled !== false ? (dn.timeOfDay ?? 0.28) : 0.28;
-      const elev = Math.cos((t - 0.35) * Math.PI * 2);
-      const todLabel =
+      const todVal = dn && dn.enabled !== false ? (dn.timeOfDay ?? 0.28) : 0.28;
+      const elev = Math.cos((todVal - 0.35) * Math.PI * 2);
+      const todKey =
         dn && dn.enabled === false
-          ? 'DAY(LOCK)'
+          ? 'dayLock'
           : elev < -0.18
-            ? 'NIGHT'
+            ? 'night'
             : elev < 0.25
-              ? t < 0.35
-                ? 'DAWN'
-                : 'DUSK'
-              : 'DAY';
-      const wType = w && w.enabled === false ? 'OFF' : String(w?.type || 'clear').toUpperCase();
+              ? todVal < 0.35
+                ? 'dawn'
+                : 'dusk'
+              : 'day';
+      const todFallback: Record<string, string> = {
+        dayLock: 'DAY(LOCK)',
+        night: 'NIGHT',
+        dawn: 'DAWN',
+        dusk: 'DUSK',
+        day: 'DAY',
+      };
+      const todLabel = t(`uiHud.env.tod.${todKey}`, undefined, todFallback[todKey]);
+      const rawWeather = w && w.enabled === false ? 'off' : String(w?.type || 'clear').toLowerCase();
+      const wType = rawWeather.toUpperCase();
+      const weatherLabel = t(`uiHud.env.weather.${rawWeather}`, undefined, wType);
       const icon =
         wType === 'SNOW' || wType === 'BLIZZARD'
           ? '❄'
@@ -5157,12 +5688,12 @@ export class HUDController {
             ? '⛈'
             : wType === 'WINDSTORM'
               ? '〰'
-              : todLabel === 'NIGHT'
+              : todKey === 'night'
                 ? '☾'
                 : '☀';
       this._setText('envIcon', this.envIconEl, icon);
-      this._setText('envText', this.envTextEl, `${todLabel} · ${wType}`);
-      const isNight = todLabel === 'NIGHT';
+      this._setText('envText', this.envTextEl, `${todLabel} · ${weatherLabel}`);
+      const isNight = todKey === 'night';
       const isSnow = wType === 'SNOW' || wType === 'BLIZZARD';
       const isStorm = wType === 'RAIN' || wType === 'DOWNPOUR' || wType === 'WINDSTORM';
       if (this._domCache.envCls !== `${isNight}|${isSnow}|${isStorm}`) {
@@ -5249,7 +5780,12 @@ export class HUDController {
         this._domCache.pausedBtn = paused;
         this.btnPause.classList.toggle('is-paused', paused);
         this.btnPause.setAttribute('aria-pressed', String(paused));
-        this.btnPause.setAttribute('aria-label', paused ? 'Resume Simulation' : 'Pause Simulation');
+        this.btnPause.setAttribute(
+          'aria-label',
+          paused
+            ? t('uiHud.strip.resumeSimAria', undefined, 'Resume Simulation')
+            : t('uiHud.strip.pauseSimAria', undefined, 'Pause Simulation')
+        );
       }
     }
     if (this.pauseBanner) {
@@ -5274,7 +5810,12 @@ export class HUDController {
         this._domCache.sfxMuted = muted;
         this.btnMute.classList.toggle('is-muted', muted);
         this.btnMute.setAttribute('aria-pressed', String(muted));
-        this.btnMute.setAttribute('aria-label', muted ? 'Unmute SFX Audio' : 'Mute SFX Audio');
+        this.btnMute.setAttribute(
+          'aria-label',
+          muted
+            ? t('uiHud.strip.unmuteSfxAria', undefined, 'Unmute SFX Audio')
+            : t('uiHud.strip.muteSfxAria', undefined, 'Mute SFX Audio')
+        );
       }
     }
     if (this.btnMusic) {
@@ -5283,7 +5824,12 @@ export class HUDController {
         this._domCache.musicMuted = musicMuted;
         this.btnMusic.classList.toggle('is-muted', musicMuted);
         this.btnMusic.setAttribute('aria-pressed', String(musicMuted));
-        this.btnMusic.setAttribute('aria-label', musicMuted ? 'Unmute Soundtrack Music' : 'Mute Soundtrack Music');
+        this.btnMusic.setAttribute(
+          'aria-label',
+          musicMuted
+            ? t('uiHud.strip.unmuteMusicAria', undefined, 'Unmute Soundtrack Music')
+            : t('uiHud.strip.muteMusicAria', undefined, 'Mute Soundtrack Music')
+        );
       }
     }
     if (musicState && this.musicModeBadge && this.musicTrackTitle) {
@@ -5292,25 +5838,31 @@ export class HUDController {
       const effectivelyMuted = Boolean(userMuted || musicState.effectivelyMuted || pauseMuted);
       const manualMode = Boolean(musicState.manualMode);
       const modeLabel = userMuted
-        ? 'MUTED'
+        ? t('uiHud.music.mode.muted', undefined, 'MUTED')
         : pauseMuted
-          ? 'PAUSED'
+          ? t('uiHud.music.mode.paused', undefined, 'PAUSED')
           : manualMode
-            ? 'FREE'
+            ? t('uiHud.music.mode.free', undefined, 'FREE')
             : musicState.mode === 'cataclysm'
-              ? 'CATACLYSM'
+              ? t('uiHud.music.mode.cataclysm', undefined, 'CATACLYSM')
               : musicState.mode === 'battle'
-                ? 'BATTLE'
+                ? t('uiHud.music.mode.battle', undefined, 'BATTLE')
                 : musicState.mode === 'menu'
-                  ? 'MENU'
-                  : 'CALM';
+                  ? t('uiHud.music.mode.menu', undefined, 'MENU')
+                  : t('uiHud.music.mode.calm', undefined, 'CALM');
       this._setText('musicBadgeText', this.musicModeBadge, modeLabel);
       const badgeTone = effectivelyMuted ? 'muted' : manualMode ? 'manual' : musicState.mode || 'ambient';
       this._setClass('musicBadgeCls', this.musicModeBadge, `music-mode-badge ${badgeTone}`);
-      this._setText('musicTitle', this.musicTrackTitle, (musicState.title || 'OFFLINE').toUpperCase());
+      const locTitle = musicState.trackId
+        ? getLocalizedTrackTitle(musicState.trackId, musicState.title || t('uiHud.power.offline', undefined, 'OFFLINE'))
+        : musicState.title || t('uiHud.power.offline', undefined, 'OFFLINE');
+      const locTag = musicState.trackId
+        ? getLocalizedTrackTag(musicState.trackId, musicState.tag || 'Malfuture OST')
+        : musicState.tag || t('uiHud.music.defaultOst', undefined, 'Malfuture OST');
+      this._setText('musicTitle', this.musicTrackTitle, locTitle.toUpperCase());
       const titleTip = musicState.bpm
-        ? `${musicState.title} (${musicState.bpm} BPM — ${musicState.tag || 'Malfuture OST'})`
-        : musicState.title || 'Soundtrack';
+        ? `${locTitle} (${musicState.bpm} BPM — ${locTag})`
+        : locTitle || t('uiHud.music.soundtrackFallback', undefined, 'Soundtrack');
       if (this._domCache.musicTip !== titleTip) {
         this._domCache.musicTip = titleTip;
         this.musicTrackTitle.dataset.tipDetail = titleTip;
@@ -5326,13 +5878,18 @@ export class HUDController {
           this.musicJukeboxModeBtn.setAttribute('aria-pressed', String(manualMode));
         }
       }
-      this._setText('jukeboxNowTitle', this.musicJukeboxNowTitle, musicState.title || 'OFFLINE');
-      const curTrack = this._musicCatalog.find((t) => t.id === musicState.trackId);
-      const nowMood = curTrack?.beatless ? 'CHILL' : (musicState.mode || 'AMBIENT').toUpperCase();
+      this._setText('jukeboxNowTitle', this.musicJukeboxNowTitle, locTitle);
+      const curTrack = this._musicCatalog.find((tr) => tr.id === musicState.trackId);
+      const nowMood = curTrack?.beatless
+        ? t('uiHud.music.mood.chill', undefined, 'CHILL')
+        : getLocalizedTrackMood(
+            musicState.mode || 'ambient',
+            (musicState.mode || 'AMBIENT').toUpperCase()
+          ).toUpperCase();
       this._setText(
         'jukeboxNowTag',
         this.musicJukeboxNowTag,
-        `${nowMood} · ${musicState.bpm || 0}${musicState.tag ? ` · ${String(musicState.tag).toUpperCase()}` : ''}`
+        `${nowMood} · ${musicState.bpm || 0}${musicState.tag ? ` · ${locTag.toUpperCase()}` : ''}`
       );
       if (this.musicJukeboxEq) {
         this.musicJukeboxEq.classList.toggle('is-paused', effectivelyMuted);
@@ -5485,7 +6042,10 @@ export class HUDController {
                   delete slot.btn.dataset.jumpZ;
                 }
               }
-              slot.pri.textContent = o.priority === 'secondary' ? 'BONUS' : 'PRI';
+              slot.pri.textContent =
+                o.priority === 'secondary'
+                  ? t('uiHud.gauntlet.priorityBonus', undefined, 'BONUS')
+                  : t('uiHud.gauntlet.priorityPrimary', undefined, 'PRI');
               slot.lbl.textContent = o.label;
               slot.prog.textContent = o.progressText;
             }
@@ -5781,17 +6341,17 @@ export class HUDController {
     aside.id = 'doomsday-stack';
     aside.className = 'pl doomsday-stack';
     aside.hidden = true;
-    aside.setAttribute('aria-label', 'Doomsday Protocol Countdown Stack');
+    aside.setAttribute('aria-label', t('uiHud.doomsday.ariaStack', undefined, 'Doomsday Protocol Countdown Stack'));
     const head = document.createElement('div');
     head.className = 'doomsday-stack-head';
     const kicker = document.createElement('span');
     kicker.className = 'doomsday-stack-kicker';
-    kicker.textContent = 'DOOMSDAY PROTOCOL';
+    kicker.textContent = t('uiHud.doomsday.kicker', undefined, 'DOOMSDAY PROTOCOL');
     const alert = document.createElement('span');
     alert.id = 'doomsday-stack-alert';
     alert.className = 'ch doomsday-stack-alert';
     alert.hidden = true;
-    alert.textContent = 'STRIKE INBOUND';
+    alert.textContent = t('uiHud.doomsday.strikeInbound', undefined, 'STRIKE INBOUND');
     head.append(kicker, alert);
     const rows = document.createElement('div');
     rows.id = 'doomsday-stack-rows';
@@ -5829,7 +6389,9 @@ export class HUDController {
         this._setText(
           'doomsdayStrikeAlertText',
           this.doomsdayAlertEl,
-          view.pendingStrikeCount > 1 ? `SALVO ×${view.pendingStrikeCount}` : 'STRIKE INBOUND'
+          view.pendingStrikeCount > 1
+            ? t('uiHud.doomsday.salvoCount', { count: view.pendingStrikeCount }, `SALVO ×${view.pendingStrikeCount}`)
+            : t('uiHud.doomsday.strikeInbound', undefined, 'STRIKE INBOUND')
         );
       }
     }
@@ -5871,7 +6433,7 @@ export class HUDController {
       chipsWrap.className = 'doomsday-chips';
       const idleChip = document.createElement('span');
       idleChip.className = 'doomsday-chip is-idle';
-      idleChip.textContent = 'STANDBY';
+      idleChip.textContent = t('uiHud.doomsday.standby', undefined, 'STANDBY');
       chipsWrap.appendChild(idleChip);
       row.append(label, chipsWrap);
       rowsHost.appendChild(row);
@@ -5884,39 +6446,39 @@ export class HUDController {
         if (!slot.row.hidden) slot.row.hidden = true;
         continue;
       }
-      const t = teams[i];
+      const tm = teams[i];
       if (slot.row.hidden) slot.row.hidden = false;
 
-      if (slot.label.textContent !== t.name) slot.label.textContent = t.name;
-      slot.row.classList?.toggle?.('is-defeated', t.defeated);
-      slot.row.style?.setProperty?.('--doomsday-team-col', t.colorHex);
+      if (slot.label.textContent !== tm.name) slot.label.textContent = tm.name;
+      slot.row.classList?.toggle?.('is-defeated', tm.defeated);
+      slot.row.style?.setProperty?.('--doomsday-team-col', tm.colorHex);
 
       if (slot.row.dataset) {
-        slot.row.dataset.team = String(t.team);
-        slot.row.dataset.revealed = t.canJump ? 'true' : 'false';
-        if (t.canJump && t.jumpX !== null && t.jumpZ !== null) {
-          slot.row.dataset.x = String(t.jumpX);
-          slot.row.dataset.z = String(t.jumpZ);
+        slot.row.dataset.team = String(tm.team);
+        slot.row.dataset.revealed = tm.canJump ? 'true' : 'false';
+        if (tm.canJump && tm.jumpX !== null && tm.jumpZ !== null) {
+          slot.row.dataset.x = String(tm.jumpX);
+          slot.row.dataset.z = String(tm.jumpZ);
         } else {
           delete slot.row.dataset.x;
           delete slot.row.dataset.z;
         }
       }
       if (slot.label.dataset) {
-        slot.label.dataset.team = String(t.team);
-        slot.label.dataset.revealed = t.canJump ? 'true' : 'false';
-        if (t.canJump && t.jumpX !== null && t.jumpZ !== null) {
-          slot.label.dataset.x = String(t.jumpX);
-          slot.label.dataset.z = String(t.jumpZ);
+        slot.label.dataset.team = String(tm.team);
+        slot.label.dataset.revealed = tm.canJump ? 'true' : 'false';
+        if (tm.canJump && tm.jumpX !== null && tm.jumpZ !== null) {
+          slot.label.dataset.x = String(tm.jumpX);
+          slot.label.dataset.z = String(tm.jumpZ);
         } else {
           delete slot.label.dataset.x;
           delete slot.label.dataset.z;
         }
       }
-      slot.label.setAttribute?.('aria-disabled', String(!t.canJump));
-      slot.label.title = t.canJump
-        ? `Click to jump camera to ${t.name}`
-        : `${t.name} — location hidden under Fog of War`;
+      slot.label.setAttribute?.('aria-disabled', String(!tm.canJump));
+      slot.label.title = tm.canJump
+        ? t('uiHud.doomsday.jumpToTeamTip', { name: tm.name }, `Click to jump camera to ${tm.name}`)
+        : t('uiHud.doomsday.hiddenTeamTip', { name: tm.name }, `${tm.name} — location hidden under Fog of War`);
 
       const chipItems: Array<{
         kind: 'cannon' | 'wonder';
@@ -5929,9 +6491,9 @@ export class HUDController {
         tip: string;
       }> = [];
 
-      for (let c = 0; c < t.cannons.length; c++) {
-        const cn = t.cannons[c];
-        const prefix = t.cannons.length > 1 ? `C${cn.index} ` : '';
+      for (let c = 0; c < tm.cannons.length; c++) {
+        const cn = tm.cannons[c];
+        const prefix = tm.cannons.length > 1 ? `C${cn.index} ` : '';
         chipItems.push({
           kind: 'cannon',
           text: `${prefix}${cn.timerText}`,
@@ -5941,12 +6503,20 @@ export class HUDController {
           x: cn.x,
           z: cn.z,
           tip: cn.revealed
-            ? `Click to jump to Catalyst Cannon (${cn.timerText})`
-            : `Catalyst Cannon (${cn.timerText}) — hidden under Fog of War`,
+            ? t(
+                'uiHud.doomsday.jumpCannonTip',
+                { timer: cn.timerText },
+                `Click to jump to Catalyst Cannon (${cn.timerText})`
+              )
+            : t(
+                'uiHud.doomsday.hiddenCannonTip',
+                { timer: cn.timerText },
+                `Catalyst Cannon (${cn.timerText}) — hidden under Fog of War`
+              ),
         });
       }
-      for (let w = 0; w < t.wonders.length; w++) {
-        const wn = t.wonders[w];
+      for (let w = 0; w < tm.wonders.length; w++) {
+        const wn = tm.wonders[w];
         chipItems.push({
           kind: 'wonder',
           text: wn.timerText,
@@ -5956,15 +6526,25 @@ export class HUDController {
           x: wn.x,
           z: wn.z,
           tip: wn.revealed
-            ? `Click to jump to Sovereignty Spire (${wn.timerText})`
-            : `Sovereignty Spire (${wn.timerText}) — hidden under Fog of War`,
+            ? t(
+                'uiHud.doomsday.jumpWonderTip',
+                { timer: wn.timerText },
+                `Click to jump to Sovereignty Spire (${wn.timerText})`
+              )
+            : t(
+                'uiHud.doomsday.hiddenWonderTip',
+                { timer: wn.timerText },
+                `Sovereignty Spire (${wn.timerText}) — hidden under Fog of War`
+              ),
         });
       }
 
-      const idleHidden = chipItems.length > 0 || t.defeated;
+      const idleHidden = chipItems.length > 0 || tm.defeated;
       if (slot.idleChip.hidden !== idleHidden) slot.idleChip.hidden = idleHidden;
       if (!idleHidden) {
-        const idleTxt = t.lowPower ? 'LOW PWR' : 'NO SILO';
+        const idleTxt = tm.lowPower
+          ? t('uiHud.doomsday.lowPwr', undefined, 'LOW PWR')
+          : t('uiHud.doomsday.noSilo', undefined, 'NO SILO');
         if (slot.idleChip.textContent !== idleTxt) slot.idleChip.textContent = idleTxt;
       }
 
@@ -6119,14 +6699,18 @@ export class HUDController {
 
       const left = document.createElement('span');
       left.className = 'music-jukebox-row-main';
-      left.textContent = `${tr.title}`;
+      const locTitle = getLocalizedTrackTitle(tr.id, tr.title || tr.id);
+      const locTag = getLocalizedTrackTag(tr.id, tr.tag || t('uiHud.music.defaultOst', undefined, 'Malfuture OST'));
+      left.textContent = locTitle;
 
       const meta = document.createElement('span');
       meta.className = `music-jukebox-row-mood mood-${tr.mood}`;
-      const moodTxt = tr.beatless ? 'CHILL' : 'AMBIENT';
+      const moodTxt = tr.beatless
+        ? t('uiHud.music.mood.chill', undefined, 'CHILL')
+        : t('uiHud.music.mood.ambient', undefined, 'AMBIENT');
       meta.textContent = `${moodTxt} · ${tr.bpm || 0}`;
 
-      row.title = `${tr.title} — ${tr.tag || 'Malfuture OST'} (${tr.bpm || 0} BPM)`;
+      row.title = `${locTitle} — ${locTag} (${tr.bpm || 0} BPM)`;
       row.append(num, left, meta);
       row.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -6187,36 +6771,49 @@ export class HUDController {
     const isAlloyFull = alloy >= alloyCap;
 
     if (this.creditsEl) {
-      this._setText('credits', this.creditsEl, credits.toLocaleString());
+      this._setText('credits', this.creditsEl, formatInteger(credits));
     }
     if (this.resVtxModEl) {
       this.resVtxModEl.classList.toggle('is-full', isVtxFull);
       const vtxTip =
         rawVtxCap > 0
-          ? `Storage ${credits} / ${storage} · Raw ${Math.round(rawVtx)} / ${Math.round(rawVtxCap)}`
-          : `Storage ${credits} / ${storage}`;
+          ? t(
+              'uiHud.econ.storageRawTip',
+              { credits, storage, raw: Math.round(rawVtx), rawCap: Math.round(rawVtxCap) },
+              `Storage ${credits} / ${storage} · Raw ${Math.round(rawVtx)} / ${Math.round(rawVtxCap)}`
+            )
+          : t('uiHud.econ.storageTip', { credits, storage }, `Storage ${credits} / ${storage}`);
       if (this._domCache.vtxTip !== vtxTip) {
         this._domCache.vtxTip = vtxTip;
         this.resVtxModEl.dataset.tipDetail = vtxTip;
       }
     }
+    const fullLabel = t('uiHud.econ.full', undefined, 'FULL');
     if (this.vtxRateEl) {
       this._setText(
         'ribbonVtxRate',
         this.vtxRateEl,
-        isVtxFull ? 'FULL' : formatRatePerMin(this.hudV2?.lastVtxPerMin ?? 0)
+        isVtxFull ? fullLabel : formatRatePerMin(this.hudV2?.lastVtxPerMin ?? 0)
       );
     }
-    this._updateRawBadge('vtxRaw', this.vtxRawBadgeEl, 'RAW', rawVtx, rawVtxCap, vtxProcessRate, 0);
+    this._updateRawBadge(
+      'vtxRaw',
+      this.vtxRawBadgeEl,
+      t('uiHud.econ.rawBadge', undefined, 'RAW'),
+      rawVtx,
+      rawVtxCap,
+      vtxProcessRate,
+      0
+    );
     if (this.alloyEl) {
-      this._setText('alloy', this.alloyEl, String(alloy).toLocaleString());
+      this._setText('alloy', this.alloyEl, formatInteger(alloy));
     }
     if (this.resAlloyModEl) {
       this.resAlloyModEl.classList.toggle('is-full', isAlloyFull);
     }
     if (this.alloyRateEl) {
       if (isAlloyFull) {
-        this._setText('alloyRate', this.alloyRateEl, 'FULL');
+        this._setText('alloyRate', this.alloyRateEl, fullLabel);
       } else {
         const alloyPerMin = Math.round(alloyNet * 60);
         const sign = alloyPerMin >= 0 ? '+' : '';
@@ -6224,10 +6821,32 @@ export class HUDController {
       }
       this.alloyRateEl.title =
         alloyDrain > 0.05
-          ? `Income +${alloyRate.toFixed(1)}/s | Repair Drain -${alloyDrain.toFixed(1)}/s`
-          : `Alloy Income +${alloyRate.toFixed(1)}/s (+${SALVAGE_RELAY_RATE} Alloy/s + ${SALVAGE_RELAY_RAW_SCRAP_RATE} Scrap/s & +${SALVAGE_RELAY_VTX_RATE} VTX/s + ${SALVAGE_RELAY_RAW_VTX_RATE} Raw VTX/s per Salvage Relay)`;
+          ? t(
+              'uiHud.econ.alloyDrainTip',
+              { income: alloyRate.toFixed(1), drain: alloyDrain.toFixed(1) },
+              `Income +${alloyRate.toFixed(1)}/s | Repair Drain -${alloyDrain.toFixed(1)}/s`
+            )
+          : t(
+              'uiHud.econ.alloyIncomeTip',
+              {
+                income: alloyRate.toFixed(1),
+                relayAlloy: SALVAGE_RELAY_RATE,
+                relayScrap: SALVAGE_RELAY_RAW_SCRAP_RATE,
+                relayVtx: SALVAGE_RELAY_VTX_RATE,
+                relayRawVtx: SALVAGE_RELAY_RAW_VTX_RATE,
+              },
+              `Alloy Income +${alloyRate.toFixed(1)}/s (+${SALVAGE_RELAY_RATE} Alloy/s + ${SALVAGE_RELAY_RAW_SCRAP_RATE} Scrap/s & +${SALVAGE_RELAY_VTX_RATE} VTX/s + ${SALVAGE_RELAY_RAW_VTX_RATE} Raw VTX/s per Salvage Relay)`
+            );
     }
-    this._updateRawBadge('alloyRaw', this.alloyRawBadgeEl, 'SCRAP', rawScrap, rawScrapCap, scrapProcessRate, 1);
+    this._updateRawBadge(
+      'alloyRaw',
+      this.alloyRawBadgeEl,
+      t('uiHud.econ.scrapBadge', undefined, 'SCRAP'),
+      rawScrap,
+      rawScrapCap,
+      scrapProcessRate,
+      1
+    );
     if (this.storageFillEl) {
       const pct = clamp((credits / storage) * 100, 0, 100);
       this._setStyleWidth('storageW', this.storageFillEl, `${pct.toFixed(1)}%`);
@@ -6267,8 +6886,16 @@ export class HUDController {
       const popYardName = getDefName(BUILDINGS.yard, team.faction || this._activeFaction || 'ironbloom');
       const popTip =
         queued > 0
-          ? `Population: ${used}/${cap} (+${queued} queued) · Max ${maxCap} via ${popYardName} tiers`
-          : `Population: ${used}/${cap} · Max ${maxCap} via ${popYardName} tiers`;
+          ? t(
+              'uiHud.econ.popQueuedTip',
+              { used, cap, queued, maxCap, yard: popYardName },
+              `Population: ${used}/${cap} (+${queued} queued) · Max ${maxCap} via ${popYardName} tiers`
+            )
+          : t(
+              'uiHud.econ.popTip',
+              { used, cap, maxCap, yard: popYardName },
+              `Population: ${used}/${cap} · Max ${maxCap} via ${popYardName} tiers`
+            );
       if (this.popRowEl) {
         if (this._domCache.popRowCls !== `${isWarn}|${isFull}`) {
           this._domCache.popRowCls = `${isWarn}|${isFull}`;
@@ -6295,7 +6922,7 @@ export class HUDController {
     }
     if (this.resPowerRowEl) {
       this.resPowerRowEl.classList.toggle('is-deficit', lowPower);
-      const powerTip = `Supply ${produced}, draw ${consumed}`;
+      const powerTip = t('uiHud.econ.powerTip', { produced, consumed }, `Supply ${produced}, draw ${consumed}`);
       if (this._domCache.powerTip !== powerTip) {
         this._domCache.powerTip = powerTip;
         this.resPowerRowEl.dataset.tipDetail = powerTip;
@@ -6336,7 +6963,7 @@ export class HUDController {
       if (!badge) return;
       const cnt = onlineCountByType[trainerType] || 0;
       badge.hidden = cnt <= 1;
-      if (cnt > 1) badge.textContent = `${cnt}× SPEED`;
+      if (cnt > 1) badge.textContent = t('uiHud.prod.speedMultiplier', { count: cnt }, `${cnt}× SPEED`);
     };
     updateCatBadge('droids:combat', 'droidbay');
     updateCatBadge('droids:specialist', 'droidbay');
@@ -6628,7 +7255,11 @@ export class HUDController {
         if (prereqsMet && !isDone && isPopCapped) {
           btn.setAttribute(
             'aria-label',
-            `${cardShort} — POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, localFaction).toUpperCase()}`
+            t(
+              'uiHud.prod.unitPopCapAria',
+              { name: cardShort, yard: getDefShort(BUILDINGS.yard, localFaction).toUpperCase() },
+              `${cardShort} — POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, localFaction).toUpperCase()}`
+            )
           );
         } else {
           btn.removeAttribute('aria-label');
@@ -6722,59 +7353,64 @@ export class HUDController {
             ) ?? ''
           );
           const SHORT_TAG: Record<string, string> = {
-            OUT_OF_INFLUENCE: 'BLOCKED · OUT OF RANGE',
-            BLOCKED_BY_PROP: 'BLOCKED · CLEAR PROP',
-            BLOCKED_EXIT_ZONE: 'BLOCKED · EXIT CLEARANCE',
-            BLOCKED_TERRAIN: 'BLOCKED · TERRAIN',
-            BLOCKED_ENTITY: 'BLOCKED · OBSTRUCTED',
-            BUILDING_CAP: 'BLOCKED · STRUCTURE CAP',
-            YARD_CAP: 'BLOCKED · MAX YARDS',
-            ZERO_BASE_MODE: 'BLOCKED · NO BASE',
+            OUT_OF_INFLUENCE: t('uiHud.place.blockedOutOfRange', undefined, 'BLOCKED · OUT OF RANGE'),
+            BLOCKED_BY_PROP: t('uiHud.place.blockedProp', undefined, 'BLOCKED · CLEAR PROP'),
+            BLOCKED_EXIT_ZONE: t('uiHud.place.blockedExit', undefined, 'BLOCKED · EXIT CLEARANCE'),
+            BLOCKED_TERRAIN: t('uiHud.place.blockedTerrain', undefined, 'BLOCKED · TERRAIN'),
+            BLOCKED_ENTITY: t('uiHud.place.blockedEntity', undefined, 'BLOCKED · OBSTRUCTED'),
+            BUILDING_CAP: t('uiHud.place.blockedCap', undefined, 'BLOCKED · STRUCTURE CAP'),
+            YARD_CAP: t('uiHud.place.blockedYardCap', undefined, 'BLOCKED · MAX YARDS'),
+            ZERO_BASE_MODE: t('uiHud.place.blockedNoBase', undefined, 'BLOCKED · NO BASE'),
           };
-          blockedShortLabel = SHORT_TAG[reason] || 'BLOCKED · INVALID';
+          blockedShortLabel = SHORT_TAG[reason] || t('uiHud.place.blockedInvalid', undefined, 'BLOCKED · INVALID');
         }
-        bannerText = bDef?.continuousPlace ? `PAINT · ${bShort}` : `PLACING · ${bShort}`;
+        bannerText = bDef?.continuousPlace
+          ? t('uiHud.mode.paintStructure', { name: bShort }, `PAINT · ${bShort}`)
+          : t('uiHud.mode.placingStructure', { name: bShort }, `PLACING · ${bShort}`);
       } else if (mode === 'attackMove') {
-        bannerText = 'ATTACK-MOVE TARGET';
+        bannerText = t('uiHud.mode.attackMove', undefined, 'ATTACK-MOVE TARGET');
         modeTone = 'vermilion';
         modeIconKey = 'attackMove';
       } else if (mode === 'patrol') {
-        bannerText = 'PATROL WAYPOINT TARGET';
+        bannerText = t('uiHud.mode.patrol', undefined, 'PATROL WAYPOINT TARGET');
         modeTone = 'cyan';
         modeIconKey = 'patrol';
       } else if (mode === 'emp_shockwave') {
         const lf = sim?.teams?.[sim?.localTeam ?? sim?.playerTeam ?? 0]?.faction || this._activeFaction || 'ironbloom';
-        bannerText = `${getDefName(POWERS.emp_shockwave, lf).toUpperCase()} TARGET`;
+        const pName = getDefName(POWERS.emp_shockwave, lf).toUpperCase();
+        bannerText = t('uiHud.mode.powerTarget', { name: pName }, `${pName} TARGET`);
         modeTone = 'orchid';
         modeIconKey = 'emp_shockwave';
       } else if (mode === 'recon') {
         const lf = sim?.teams?.[sim?.localTeam ?? sim?.playerTeam ?? 0]?.faction || this._activeFaction || 'ironbloom';
-        bannerText = `${getDefName(POWERS.recon_sweep, lf).toUpperCase()} TARGET SECTOR`;
+        const pName = getDefName(POWERS.recon_sweep, lf).toUpperCase();
+        bannerText = t('uiHud.mode.reconTarget', { name: pName }, `${pName} TARGET SECTOR`);
         modeTone = 'cyan';
         modeIconKey = 'recon';
       } else if (mode === 'catalyst') {
         const lf = sim?.teams?.[sim?.localTeam ?? sim?.playerTeam ?? 0]?.faction || this._activeFaction || 'ironbloom';
-        bannerText = `${getDefName(POWERS.catalyst_strike, lf).toUpperCase()} TARGET`;
+        const pName = getDefName(POWERS.catalyst_strike, lf).toUpperCase();
+        bannerText = t('uiHud.mode.powerTarget', { name: pName }, `${pName} TARGET`);
         modeTone = 'vermilion';
         modeIconKey = 'catalyst';
       } else if (mode === 'dropBunker') {
-        bannerText = 'ORBITAL DROP-BUNKER TARGET';
+        bannerText = t('uiHud.mode.dropBunker', undefined, 'ORBITAL DROP-BUNKER TARGET');
         modeTone = 'cyan';
         modeIconKey = 'placing';
       } else if (mode === 'skyDrop') {
-        bannerText = 'SKYDROP REINFORCEMENT TARGET';
+        bannerText = t('uiHud.mode.skyDrop', undefined, 'SKYDROP REINFORCEMENT TARGET');
         modeTone = 'cyan';
         modeIconKey = 'recon';
       } else if (mode === 'rally') {
-        bannerText = 'RALLY POINT';
+        bannerText = t('uiHud.mode.rally', undefined, 'RALLY POINT');
         modeTone = 'cyan';
         modeIconKey = 'rally';
       } else if (mode === 'repair') {
-        bannerText = 'REPAIR STRUCTURE';
+        bannerText = t('uiHud.mode.repair', undefined, 'REPAIR STRUCTURE');
         modeTone = 'lime';
         modeIconKey = 'repair';
       } else if (mode === 'sell') {
-        bannerText = 'SELL STRUCTURE';
+        bannerText = t('uiHud.mode.sell', undefined, 'SELL STRUCTURE');
         modeTone = 'amber';
         modeIconKey = 'sell';
       }
@@ -6799,8 +7435,15 @@ export class HUDController {
         const isValid = Boolean(uiState.placement?.valid);
         // The check and cross glyphs back up the green and red in the colour-vision modes only.
         const glyphs = getActiveColorblindMode() !== 'normal';
-        const blockedText = blockedShortLabel || 'BLOCKED · INVALID';
-        const tagText = isValid ? `${glyphs ? '✓ ' : ''}VALID GROUND` : glyphs ? `✕ ${blockedText}` : blockedText;
+        const blockedText = blockedShortLabel || t('uiHud.place.blockedInvalid', undefined, 'BLOCKED · INVALID');
+        const validGround = t('uiHud.place.validGround', undefined, 'VALID GROUND');
+        const tagText = isValid
+          ? validGround === 'VALID GROUND'
+            ? `${glyphs ? '✓ ' : ''}VALID GROUND`
+            : `${glyphs ? '✓ ' : ''}${validGround}`
+          : glyphs
+            ? `✕ ${blockedText}`
+            : blockedText;
         this.placementTagEl.hidden = false;
         this.placementTagEl.dataset.valid = String(isValid);
         this._setText('placeTagText', this.placementTagEl, tagText);
@@ -6855,7 +7498,7 @@ export class HUDController {
     }
     this._lastMapObjKey = '';
     this._setHidden('inspHpRowHidden', this.inspectorHpRow, false);
-    this._setText('inspHpLabel', this.inspectorHpLabel, 'HP');
+    this._setText('inspHpLabel', this.inspectorHpLabel, t('uiHud.info.stat.hp', undefined, 'HP'));
     if (this.inspectorEmblem && this._domCache.inspEmblemBorder !== '') {
       this._domCache.inspEmblemBorder = '';
       this.inspectorEmblem.style.borderColor = '';
@@ -6889,15 +7532,37 @@ export class HUDController {
     const isEnemy = !isObserver && this._isEnemyTeam(sim, playerTeam, primary.team);
     const ownerTeam = sim.teams?.[primary.team];
     const ownerCallsign = (ownerTeam?.name || `P${primary.team + 1}`).trim();
-    const ownerFaction =
-      FACTIONS[(ownerTeam?.faction || 'ai') as FactionId]?.shortName || (ownerTeam?.faction || 'AI').toUpperCase();
+    const ownerFactionIdRaw = (ownerTeam?.faction || 'ai') as FactionId;
+    const ownerFactionFallback = FACTIONS[ownerFactionIdRaw]?.shortName || (ownerTeam?.faction || 'AI').toUpperCase();
+    const ownerFaction = FACTIONS[ownerFactionIdRaw]
+      ? getLocalizedFactionShort(ownerFactionIdRaw, ownerFactionFallback)
+      : ownerFactionFallback;
     const ownerColorHex = this._getTeamColorHex(sim, primary.team);
 
+    const nonOwnSub = isEnemy
+      ? t(
+          'uiHud.inspector.hostileOwner',
+          { player: primary.team + 1, faction: ownerFaction },
+          `HOSTILE · P${primary.team + 1} ${ownerFaction}`
+        )
+      : t(
+          'uiHud.inspector.allyOwner',
+          { player: primary.team + 1, faction: ownerFaction },
+          `ALLY · P${primary.team + 1} ${ownerFaction}`
+        );
+
     if (multi) {
+      const groupKind = isBuilding
+        ? t('uiHud.inspector.structures', undefined, 'STRUCTURES')
+        : t('uiHud.inspector.combatSquad', undefined, 'COMBAT SQUAD');
       this._setText(
         'inspName',
         this.inspectorName,
-        `${entities.length} × ${isBuilding ? 'STRUCTURES' : 'COMBAT SQUAD'}`
+        t(
+          'uiHud.inspector.multiTitle',
+          { count: entities.length, kind: groupKind },
+          `${entities.length} × ${groupKind}`
+        )
       );
       this._setText(
         'inspSub',
@@ -6905,10 +7570,8 @@ export class HUDController {
         isObserver
           ? `${ownerCallsign} · ${ownerFaction}`
           : isOwn
-            ? 'GROUP SELECTION'
-            : isEnemy
-              ? `HOSTILE · P${primary.team + 1} ${ownerFaction}`
-              : `ALLY · P${primary.team + 1} ${ownerFaction}`
+            ? t('uiHud.inspector.groupSelection', undefined, 'GROUP SELECTION')
+            : nonOwnSub
       );
     } else {
       this._setText(
@@ -6923,9 +7586,7 @@ export class HUDController {
           ? `${ownerCallsign} · ${this._formatEntityState(primary, isBuilding)}`
           : isOwn
             ? this._formatEntityState(primary, isBuilding)
-            : isEnemy
-              ? `HOSTILE · P${primary.team + 1} ${ownerFaction}`
-              : `ALLY · P${primary.team + 1} ${ownerFaction}`
+            : nonOwnSub
       );
     }
     const subBorderColor = isObserver ? ownerColorHex : isOwn ? '' : isEnemy ? ownerColorHex : '#3ef7ff';
@@ -6987,7 +7648,7 @@ export class HUDController {
         (harv.cargoVoltaic || 0) > (harv.cargoViridian || 0) ||
         harv.dominantVariant === 'voltaic';
       this._setHidden('inspCargoHidden', this.inspectorCargoRow, false);
-      this._setText('inspCargoLabel', this.inspectorCargoLabel, 'VITRIX');
+      this._setText('inspCargoLabel', this.inspectorCargoLabel, t('uiHud.resource.vitrix', undefined, 'VITRIX'));
       this._setStyleWidth('inspCargoW', this.inspectorCargoFill, `${clamp((cargo / cap) * 100, 0, 100).toFixed(1)}%`);
       this._setClass(
         'inspCargoCls',
@@ -6999,7 +7660,7 @@ export class HUDController {
       const cap = Math.max(1, salv.cargoCap || salv.cargoCapacity || def?.cargoCap || 32);
       const cargo = Math.max(0, salv.cargo || 0);
       this._setHidden('inspCargoHidden', this.inspectorCargoRow, false);
-      this._setText('inspCargoLabel', this.inspectorCargoLabel, 'ALLOY');
+      this._setText('inspCargoLabel', this.inspectorCargoLabel, t('uiHud.resource.alloy', undefined, 'ALLOY'));
       this._setStyleWidth('inspCargoW', this.inspectorCargoFill, `${clamp((cargo / cap) * 100, 0, 100).toFixed(1)}%`);
       this._setClass('inspCargoCls', this.inspectorCargoFill, 'bar-fill cargo-fill alloy');
       this._setText('inspCargoText', this.inspectorCargoText, `${Math.floor(cargo)} / ${cap}`);
@@ -7043,7 +7704,12 @@ export class HUDController {
             this.inspectorDroneFill.style.background = droneBg;
           }
         }
-        const extra = dDep > 0 ? ` · ${dDep} OUT` : dRes < dMax ? ` +${regen.toFixed(2)}/s` : '';
+        const extra =
+          dDep > 0
+            ? t('uiHud.inspector.dronesOut', { count: dDep }, ` · ${dDep} OUT`)
+            : dRes < dMax
+              ? ` +${regen.toFixed(2)}/s`
+              : '';
         this._setText('inspDroneText', this.inspectorDroneText, `${dRes}/${dMax}${extra}`);
       } else {
         this._setHidden('inspDroneHidden', this.inspectorDroneRow, true);
@@ -7066,16 +7732,26 @@ export class HUDController {
 
     if (this.inspectorKills) {
       this._setHidden('inspKillsHidden', this.inspectorKills, totalKills <= 0);
-      if (totalKills > 0) this._setText('inspKillsText', this.inspectorKills, `KILLS ${totalKills}`);
+      if (totalKills > 0) {
+        this._setText(
+          'inspKillsText',
+          this.inspectorKills,
+          t('uiHud.inspector.kills', { count: totalKills }, `KILLS ${totalKills}`)
+        );
+      }
     }
     if (this.inspectorRad) {
       this._setHidden('inspRadHidden', this.inspectorRad, !(anyRad || anyCorrosion));
       if (anyRad && anyCorrosion) {
-        this._setText('inspRadText', this.inspectorRad, 'RAD / CORROSION');
+        this._setText(
+          'inspRadText',
+          this.inspectorRad,
+          t('uiHud.inspector.radCorrosion', undefined, 'RAD / CORROSION')
+        );
       } else if (anyCorrosion) {
-        this._setText('inspRadText', this.inspectorRad, 'CORROSION');
+        this._setText('inspRadText', this.inspectorRad, t('uiHud.inspector.corrosion', undefined, 'CORROSION'));
       } else if (anyRad) {
-        this._setText('inspRadText', this.inspectorRad, 'RAD HAZARD');
+        this._setText('inspRadText', this.inspectorRad, t('uiHud.inspector.radHazard', undefined, 'RAD HAZARD'));
       }
     }
     this._setHidden('inspEmpHidden', this.inspectorEmp, !anyEmp);
@@ -7100,7 +7776,15 @@ export class HUDController {
             (Object.hasOwn(RESEARCH, qType) && RESEARCH[qType]) ||
             null;
           const qName = qDef ? getDefName(qDef, ownerFactionId) : qType;
-          this._setText('inspHintText', this.inspectorHint, `ACTIVE QUEUE: ${qName.toUpperCase()} (${pct}%)`);
+          this._setText(
+            'inspHintText',
+            this.inspectorHint,
+            t(
+              'uiHud.inspector.activeQueue',
+              { name: qName.toUpperCase(), pct },
+              `ACTIVE QUEUE: ${qName.toUpperCase()} (${pct}%)`
+            )
+          );
           this._setHidden('inspHintHidden', this.inspectorHint, false);
         } else {
           this._setText('inspHintText', this.inspectorHint, '');
@@ -7159,10 +7843,11 @@ export class HUDController {
         statsData.buffs.map((b) => `${b.kind}:${b.tone || ''}:${b.label}`).join(',');
       if (statsKey !== this._lastStatsKey) {
         this._lastStatsKey = statsKey;
+        const engineerNote = t('uiHud.inspector.engineerDesc', undefined, 'Captures enemy or repairs ally structures.');
         const fullDesc = hasEngineer
           ? statsData.description
-            ? `${statsData.description} · Captures enemy or repairs ally structures.`
-            : 'Captures enemy or repairs ally structures.'
+            ? `${statsData.description} · ${engineerNote}`
+            : engineerNote
           : statsData.description;
         this._inspectorBaseDesc = fullDesc || '';
         if (fullDesc) {
@@ -7214,7 +7899,12 @@ export class HUDController {
             if (b.tone) chip.dataset.tone = b.tone;
             chip.dataset.label = b.label;
             chip.setAttribute('aria-label', b.title ? `${b.label} — ${b.title}` : b.label);
-            chip.innerHTML = getBonusIconSvg(b.label, b.tone, b.kind);
+            const explicitIcon = getEntityBadgeIcon(b);
+            if (explicitIcon) {
+              chip.innerHTML = getBonusIconSvg(b.label, b.tone, b.kind, explicitIcon);
+            } else {
+              chip.innerHTML = getBonusIconSvg(b.label, b.tone, b.kind);
+            }
             chip.dataset.tooltip = b.title || b.label;
             if (this.hudTooltipPopover) {
               const cleanup = attachFallbackTooltip(
@@ -7275,7 +7965,10 @@ export class HUDController {
       this._setHidden('cmdPackHidden', this.cmdPackYard, !selectedYard);
       if (selectedYard) {
         const isPacking = Boolean(selectedYard.packing);
-        const packText = isPacking ? ' CANCEL PACK' : ` PACK TO ${getDefShort(UNITS.mcv, teamFaction).toUpperCase()}`;
+        const mcvShort = getDefShort(UNITS.mcv, teamFaction).toUpperCase();
+        const packText = isPacking
+          ? ` ${t('uiHud.cmd.cancelPack', undefined, 'CANCEL PACK')}`
+          : ` ${t('uiHud.cmd.packTo', { target: mcvShort }, `PACK TO ${mcvShort}`)}`;
         if (
           this._lastPackYardState !== isPacking ||
           !this._cmdPackTextNode ||
@@ -7287,10 +7980,10 @@ export class HUDController {
             const k = document.createElement('span');
             k.className = 'k cmd-key';
             k.textContent = formatKeyCodeLabel(this._keybinds.packDeploy);
-            const t = document.createTextNode(packText);
-            this.cmdPackYard.append(k, t);
+            const textNode = document.createTextNode(packText);
+            this.cmdPackYard.append(k, textNode);
             this._cmdPackKeySpan = k;
-            this._cmdPackTextNode = t;
+            this._cmdPackTextNode = textNode;
           } else {
             this._cmdPackKeySpan.textContent = formatKeyCodeLabel(this._keybinds.packDeploy);
             this._cmdPackTextNode.textContent = packText;
@@ -7301,7 +7994,8 @@ export class HUDController {
     if (this.cmdDeployMcv) {
       this._setHidden('cmdDeployHidden', this.cmdDeployMcv, !hasMcv);
       if (hasMcv) {
-        const deployText = ` DEPLOY ${getDefShort(BUILDINGS.yard, teamFaction).toUpperCase()}`;
+        const yardShort = getDefShort(BUILDINGS.yard, teamFaction).toUpperCase();
+        const deployText = ` ${t('uiHud.cmd.deployTarget', { target: yardShort }, `DEPLOY ${yardShort}`)}`;
         if (this._cmdDeployText !== deployText) {
           this._cmdDeployText = deployText;
           const k = document.createElement('span');
@@ -7329,7 +8023,11 @@ export class HUDController {
       const damaged = finishedOwnBuildings.some((b) => (b.hp ?? 0) < (b.maxHp ?? 0) || b.repairing);
       this._setHidden('cmdRepairHidden', this.cmdRepair, !hasOwnBuilding || !damaged);
       const repairing = finishedOwnBuildings.some((b) => Boolean(b.repairing));
-      this._setText('cmdRepairText', this.cmdRepair, repairing ? 'REPAIRING' : 'REPAIR');
+      this._setText(
+        'cmdRepairText',
+        this.cmdRepair,
+        repairing ? t('uiHud.cmd.repairing', undefined, 'REPAIRING') : t('uiHud.cmd.repair', undefined, 'REPAIR')
+      );
       if (this._domCache.cmdRepairPressed !== repairing) {
         this._domCache.cmdRepairPressed = repairing;
         this.cmdRepair.setAttribute('aria-pressed', String(repairing));
@@ -7351,12 +8049,16 @@ export class HUDController {
             led.className = 'power-led';
             led.setAttribute('aria-hidden', 'true');
             const lbl = document.createElement('span');
-            lbl.textContent = isOff ? 'POWER: OFF' : 'POWER: ON';
+            lbl.textContent = isOff
+              ? t('uiHud.cmd.powerOff', undefined, 'POWER: OFF')
+              : t('uiHud.cmd.powerOn', undefined, 'POWER: ON');
             this.cmdPowerToggle.append(led, lbl);
             this._cmdPowerLedSpan = led;
             this._cmdPowerTextSpan = lbl;
           } else {
-            this._cmdPowerTextSpan.textContent = isOff ? 'POWER: OFF' : 'POWER: ON';
+            this._cmdPowerTextSpan.textContent = isOff
+              ? t('uiHud.cmd.powerOff', undefined, 'POWER: OFF')
+              : t('uiHud.cmd.powerOn', undefined, 'POWER: ON');
           }
           this.cmdPowerToggle.classList.toggle('power-off', isOff);
           this.cmdPowerToggle.setAttribute('aria-pressed', String(isOff));
@@ -7620,7 +8322,7 @@ export class HUDController {
             buildingId: selectedFacility.id,
             isRefinery,
             nextTier,
-            tierName: nextSpec.name,
+            tierName: t(`lore.facilityTier.${facType}.${nextTier}`, undefined, nextSpec.name),
             processRate: nextSpec.processRate,
             rawCap: nextSpec.rawCap,
             powerDelta: nextSpec.powerDelta,
@@ -7665,6 +8367,23 @@ export class HUDController {
         facilityKey +
         '#' +
         launchpadKey;
+      const formatRequiresResources = (vtx: number, alloy: number): string =>
+        t('uiHud.upgrade.requiresResources', { vtx, alloy }, `Requires $${vtx} VTX and ${alloy} Alloy`);
+      const formatLaunchpadProgress = (ctrl: { stage: string; missionPhase: string; pct: number }): string => {
+        if (ctrl.stage === 'building_rocket') {
+          return t('uiHud.launchpad.buildingStack', { pct: ctrl.pct }, `BUILDING STARSHIP STACK · ${ctrl.pct}%`);
+        }
+        if (ctrl.stage === 'building_sat') {
+          return t(
+            'uiHud.launchpad.loadingSats',
+            { count: LAUNCHPAD_CONFIG.satCount, pct: ctrl.pct },
+            `LOADING ${LAUNCHPAD_CONFIG.satCount} STARSHIELD SATS · ${ctrl.pct}%`
+          );
+        }
+        const phaseLabel =
+          STARSHIP_PHASE_LABELS[ctrl.missionPhase] || t('uiHud.launchpad.starshipFlight', undefined, 'STARSHIP FLIGHT');
+        return `${phaseLabel} · ${ctrl.pct}%`;
+      };
       if (key !== this._lastExpKey) {
         this._lastExpKey = key;
         this._yardProgFillEl = null;
@@ -7711,93 +8430,190 @@ export class HUDController {
           }
           if (activeYardCtrl) {
             if (activeYardCtrl.mode === 'idle') {
+              const mcvName = getDefName(UNITS.mcv, teamFaction);
               this._appendTierUpgradeControl(this._expActionsEl, {
                 mode: 'idle',
-                titleText: `UPGRADE: ${activeYardCtrl.tierDef.name.toUpperCase()}`,
-                costText: `$${activeYardCtrl.effCost} · ${activeYardCtrl.effAlloy} ALY → ${activeYardCtrl.tierDef.popCap} POP`,
+                titleText: t(
+                  'uiHud.upgrade.yardTitle',
+                  { name: activeYardCtrl.tierDef.name.toUpperCase() },
+                  `UPGRADE: ${activeYardCtrl.tierDef.name.toUpperCase()}`
+                ),
+                costText: t(
+                  'uiHud.upgrade.yardCost',
+                  { vtx: activeYardCtrl.effCost, alloy: activeYardCtrl.effAlloy, pop: activeYardCtrl.tierDef.popCap },
+                  `$${activeYardCtrl.effCost} · ${activeYardCtrl.effAlloy} ALY → ${activeYardCtrl.tierDef.popCap} POP`
+                ),
                 disabled: !activeYardCtrl.canAfford,
                 tooltip: activeYardCtrl.packing
-                  ? `Cannot upgrade while packing into ${getDefName(UNITS.mcv, teamFaction)}`
+                  ? t(
+                      'uiHud.upgrade.yardPackingBlocked',
+                      { mcv: mcvName },
+                      `Cannot upgrade while packing into ${mcvName}`
+                    )
                   : activeYardCtrl.canAfford
-                    ? `Upgrade to ${activeYardCtrl.tierDef.name} (${activeYardCtrl.tierDef.popCap} POP Cap)`
-                    : `Requires $${activeYardCtrl.effCost} VTX and ${activeYardCtrl.effAlloy} Alloy`,
+                    ? t(
+                        'uiHud.upgrade.yardTooltip',
+                        { name: activeYardCtrl.tierDef.name, pop: activeYardCtrl.tierDef.popCap },
+                        `Upgrade to ${activeYardCtrl.tierDef.name} (${activeYardCtrl.tierDef.popCap} POP Cap)`
+                      )
+                    : formatRequiresResources(activeYardCtrl.effCost, activeYardCtrl.effAlloy),
                 onClick: () => this.cb.onUpgradeYard?.(activeYardCtrl.yardId),
               });
             } else if (activeYardCtrl.mode === 'upgrading') {
+              const yardName = getDefName(BUILDINGS.yard, teamFaction);
               this._appendTierUpgradeControl(this._expActionsEl, {
                 mode: 'upgrading',
-                labelText: `UPGRADING T${activeYardCtrl.upgradingTier} · ${activeYardCtrl.pct}%`,
+                labelText: t(
+                  'uiHud.upgrade.upgradingTier',
+                  { tier: activeYardCtrl.upgradingTier, pct: activeYardCtrl.pct },
+                  `UPGRADING T${activeYardCtrl.upgradingTier} · ${activeYardCtrl.pct}%`
+                ),
                 pct: activeYardCtrl.pct,
-                cancelTooltip: `Cancel ${getDefName(BUILDINGS.yard, teamFaction)} upgrade and refund resources`,
+                cancelTooltip: t(
+                  'uiHud.upgrade.cancelYardTooltip',
+                  { yard: yardName },
+                  `Cancel ${yardName} upgrade and refund resources`
+                ),
                 onCancel: () => this.cb.onCancelYardUpgrade?.(activeYardCtrl.yardId),
               });
             } else if (activeYardCtrl.mode === 'max') {
               const maxTierPop = YARD_TIERS?.[4]?.popCap ?? 280;
+              const maxTierName = getYardTierName(4, teamFaction).toUpperCase();
               this._appendTierUpgradeControl(this._expActionsEl, {
                 mode: 'max',
-                badgeText: `MAX TIER · ${getYardTierName(4, teamFaction).toUpperCase()} (${maxTierPop} POP)`,
+                badgeText: t(
+                  'uiHud.upgrade.yardMaxBadge',
+                  { name: maxTierName, pop: maxTierPop },
+                  `MAX TIER · ${maxTierName} (${maxTierPop} POP)`
+                ),
               });
             }
           }
           if (activeSiloCtrl) {
-            const capLabel = activeSiloCtrl.isAlloy ? '+10K ALY' : '+10K VTX';
+            const capLabel = activeSiloCtrl.isAlloy
+              ? t('uiHud.upgrade.siloCapAlloy', undefined, '+10K ALY')
+              : t('uiHud.upgrade.siloCapVtx', undefined, '+10K VTX');
             if (activeSiloCtrl.mode === 'idle') {
+              const capDesc = activeSiloCtrl.isAlloy
+                ? t('uiHud.upgrade.siloCapDescAlloy', { amount: formatInteger(10000) }, '+10,000 Alloy')
+                : t('uiHud.upgrade.siloCapDescVtx', { amount: formatInteger(10000) }, '+10,000 VTX');
               this._appendTierUpgradeControl(this._expActionsEl, {
                 mode: 'idle',
-                titleText: 'UPGRADE: TIER 2 STORAGE',
-                costText: `$${activeSiloCtrl.effCost} · ${activeSiloCtrl.effAlloy} ALY → ${capLabel}`,
+                titleText: t('uiHud.upgrade.siloTitle', undefined, 'UPGRADE: TIER 2 STORAGE'),
+                costText: t(
+                  'uiHud.upgrade.siloCost',
+                  { vtx: activeSiloCtrl.effCost, alloy: activeSiloCtrl.effAlloy, cap: capLabel },
+                  `$${activeSiloCtrl.effCost} · ${activeSiloCtrl.effAlloy} ALY → ${capLabel}`
+                ),
                 disabled: !activeSiloCtrl.canAfford,
                 tooltip: activeSiloCtrl.canAfford
-                  ? `Upgrade to Tier 2 (${activeSiloCtrl.isAlloy ? '+10,000 Alloy' : '+10,000 VTX'} capacity, +30% HP)`
-                  : `Requires $${activeSiloCtrl.effCost} VTX and ${activeSiloCtrl.effAlloy} Alloy`,
+                  ? t('uiHud.upgrade.siloTooltip', { capDesc }, `Upgrade to Tier 2 (${capDesc} capacity, +30% HP)`)
+                  : formatRequiresResources(activeSiloCtrl.effCost, activeSiloCtrl.effAlloy),
                 onClick: () => this.cb.onUpgradeSilo?.(activeSiloCtrl.buildingId),
               });
             } else if (activeSiloCtrl.mode === 'upgrading') {
               this._appendTierUpgradeControl(this._expActionsEl, {
                 mode: 'upgrading',
-                labelText: `UPGRADING T2 · ${activeSiloCtrl.pct}%`,
+                labelText: t(
+                  'uiHud.upgrade.upgradingTier',
+                  { tier: 2, pct: activeSiloCtrl.pct },
+                  `UPGRADING T2 · ${activeSiloCtrl.pct}%`
+                ),
                 pct: activeSiloCtrl.pct,
-                cancelTooltip: 'Cancel Tier 2 storage upgrade and refund resources',
+                cancelTooltip: t(
+                  'uiHud.upgrade.cancelSiloTooltip',
+                  undefined,
+                  'Cancel Tier 2 storage upgrade and refund resources'
+                ),
                 onCancel: () => this.cb.onCancelSiloUpgrade?.(activeSiloCtrl.buildingId),
               });
             } else if (activeSiloCtrl.mode === 'max') {
               this._appendTierUpgradeControl(this._expActionsEl, {
                 mode: 'max',
-                badgeText: `MAX TIER · T2 (${capLabel})`,
+                badgeText: t('uiHud.upgrade.siloMaxBadge', { cap: capLabel }, `MAX TIER · T2 (${capLabel})`),
               });
             }
           }
           if (activeFacilityCtrl) {
             if (activeFacilityCtrl.mode === 'idle') {
-              const unitLbl = activeFacilityCtrl.isRefinery ? 'VTX/s' : 'ALY/s';
+              const unitLbl = activeFacilityCtrl.isRefinery
+                ? t('uiHud.upgrade.unitVtxPerSec', undefined, 'VTX/s')
+                : t('uiHud.upgrade.unitAlyPerSec', undefined, 'ALY/s');
               const reqNames = activeFacilityCtrl.missingReqs.join(', ');
               this._appendTierUpgradeControl(this._expActionsEl, {
                 mode: 'idle',
-                titleText: `UPGRADE T${activeFacilityCtrl.nextTier}: ${activeFacilityCtrl.tierName.toUpperCase()}`,
+                titleText: t(
+                  'uiHud.upgrade.facilityTitle',
+                  { tier: activeFacilityCtrl.nextTier, name: activeFacilityCtrl.tierName.toUpperCase() },
+                  `UPGRADE T${activeFacilityCtrl.nextTier}: ${activeFacilityCtrl.tierName.toUpperCase()}`
+                ),
                 costText: activeFacilityCtrl.hasPrereq
-                  ? `$${activeFacilityCtrl.effCost} · ${activeFacilityCtrl.effAlloy} ALY → ${activeFacilityCtrl.processRate} ${unitLbl}`
-                  : `REQUIRES ${reqNames.toUpperCase()}`,
+                  ? t(
+                      'uiHud.upgrade.facilityCost',
+                      {
+                        vtx: activeFacilityCtrl.effCost,
+                        alloy: activeFacilityCtrl.effAlloy,
+                        rate: activeFacilityCtrl.processRate,
+                        unit: unitLbl,
+                      },
+                      `$${activeFacilityCtrl.effCost} · ${activeFacilityCtrl.effAlloy} ALY → ${activeFacilityCtrl.processRate} ${unitLbl}`
+                    )
+                  : t(
+                      'uiHud.upgrade.requiresPrereq',
+                      { reqs: reqNames.toUpperCase() },
+                      `REQUIRES ${reqNames.toUpperCase()}`
+                    ),
                 disabled: !activeFacilityCtrl.canAfford,
                 tooltip: !activeFacilityCtrl.hasPrereq
-                  ? `Requires ${reqNames} to unlock Tier ${activeFacilityCtrl.nextTier} (${activeFacilityCtrl.tierName})`
+                  ? t(
+                      'uiHud.upgrade.facilityPrereqTooltip',
+                      { reqs: reqNames, tier: activeFacilityCtrl.nextTier, name: activeFacilityCtrl.tierName },
+                      `Requires ${reqNames} to unlock Tier ${activeFacilityCtrl.nextTier} (${activeFacilityCtrl.tierName})`
+                    )
                   : activeFacilityCtrl.canAfford
-                    ? `Upgrade to T${activeFacilityCtrl.nextTier} ${activeFacilityCtrl.tierName} (${activeFacilityCtrl.processRate} ${unitLbl}, ${activeFacilityCtrl.rawCap} hopper, ${activeFacilityCtrl.powerDelta} Power, +${Math.round(activeFacilityCtrl.hpBonus * 100)}% HP)`
-                    : `Requires $${activeFacilityCtrl.effCost} VTX and ${activeFacilityCtrl.effAlloy} Alloy`,
+                    ? t(
+                        'uiHud.upgrade.facilityTooltip',
+                        {
+                          tier: activeFacilityCtrl.nextTier,
+                          name: activeFacilityCtrl.tierName,
+                          rate: activeFacilityCtrl.processRate,
+                          unit: unitLbl,
+                          hopper: activeFacilityCtrl.rawCap,
+                          power: activeFacilityCtrl.powerDelta,
+                          hpPct: Math.round(activeFacilityCtrl.hpBonus * 100),
+                        },
+                        `Upgrade to T${activeFacilityCtrl.nextTier} ${activeFacilityCtrl.tierName} (${activeFacilityCtrl.processRate} ${unitLbl}, ${activeFacilityCtrl.rawCap} hopper, ${activeFacilityCtrl.powerDelta} Power, +${Math.round(activeFacilityCtrl.hpBonus * 100)}% HP)`
+                      )
+                    : formatRequiresResources(activeFacilityCtrl.effCost, activeFacilityCtrl.effAlloy),
                 onClick: () => this.cb.onUpgradeFacility?.(activeFacilityCtrl.buildingId),
               });
             } else if (activeFacilityCtrl.mode === 'upgrading') {
               this._appendTierUpgradeControl(this._expActionsEl, {
                 mode: 'upgrading',
-                labelText: `UPGRADING T${activeFacilityCtrl.upgradingTier} · ${activeFacilityCtrl.pct}%`,
+                labelText: t(
+                  'uiHud.upgrade.upgradingTier',
+                  { tier: activeFacilityCtrl.upgradingTier, pct: activeFacilityCtrl.pct },
+                  `UPGRADING T${activeFacilityCtrl.upgradingTier} · ${activeFacilityCtrl.pct}%`
+                ),
                 pct: activeFacilityCtrl.pct,
-                cancelTooltip: `Cancel Tier ${activeFacilityCtrl.upgradingTier} facility upgrade and refund resources`,
+                cancelTooltip: t(
+                  'uiHud.upgrade.cancelFacilityTooltip',
+                  { tier: activeFacilityCtrl.upgradingTier },
+                  `Cancel Tier ${activeFacilityCtrl.upgradingTier} facility upgrade and refund resources`
+                ),
                 onCancel: () => this.cb.onCancelFacilityUpgrade?.(activeFacilityCtrl.buildingId),
               });
             } else if (activeFacilityCtrl.mode === 'max') {
-              const unitLbl = activeFacilityCtrl.isRefinery ? 'VTX/s' : 'ALY/s';
+              const unitLbl = activeFacilityCtrl.isRefinery
+                ? t('uiHud.upgrade.unitVtxPerSec', undefined, 'VTX/s')
+                : t('uiHud.upgrade.unitAlyPerSec', undefined, 'ALY/s');
               this._appendTierUpgradeControl(this._expActionsEl, {
                 mode: 'max',
-                badgeText: `MAX TIER · T3 (${activeFacilityCtrl.processRate} ${unitLbl})`,
+                badgeText: t(
+                  'uiHud.upgrade.facilityMaxBadge',
+                  { rate: activeFacilityCtrl.processRate, unit: unitLbl },
+                  `MAX TIER · T3 (${activeFacilityCtrl.processRate} ${unitLbl})`
+                ),
               });
             }
           }
@@ -7805,7 +8621,11 @@ export class HUDController {
             if (activeLaunchpadCtrl.flightCount > 0) {
               const reuseBadge = document.createElement('span');
               reuseBadge.className = 'badge yard-max-badge';
-              reuseBadge.textContent = `FLIGHT-PROVEN ×${activeLaunchpadCtrl.flightCount}`;
+              reuseBadge.textContent = t(
+                'uiHud.launchpad.flightProven',
+                { count: activeLaunchpadCtrl.flightCount },
+                `FLIGHT-PROVEN ×${activeLaunchpadCtrl.flightCount}`
+              );
               this._expActionsEl.appendChild(reuseBadge);
             }
             if (activeLaunchpadCtrl.stage === 'empty') {
@@ -7814,15 +8634,27 @@ export class HUDController {
               bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
               const titleSp = document.createElement('span');
               titleSp.className = 'yard-upg-title';
-              titleSp.textContent = `BUILD STARSHIP STACK (${LAUNCHPAD_CONFIG.rocketTime}s)`;
+              titleSp.textContent = t(
+                'uiHud.launchpad.buildStack',
+                { sec: LAUNCHPAD_CONFIG.rocketTime },
+                `BUILD STARSHIP STACK (${LAUNCHPAD_CONFIG.rocketTime}s)`
+              );
               const costSp = document.createElement('span');
               costSp.className = 'yard-upg-cost';
-              costSp.textContent = `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY · REUSABLE`;
+              costSp.textContent = t(
+                'uiHud.launchpad.buildStackCost',
+                { vtx: activeLaunchpadCtrl.cost, alloy: activeLaunchpadCtrl.alloy },
+                `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY · REUSABLE`
+              );
               bt.append(titleSp, costSp);
               bt.disabled = !activeLaunchpadCtrl.canAfford;
               bt.title = activeLaunchpadCtrl.canAfford
-                ? 'Construct permanent Super Heavy + Starship stack with Mechazilla recovery'
-                : `Requires $${activeLaunchpadCtrl.cost} VTX and ${activeLaunchpadCtrl.alloy} Alloy`;
+                ? t(
+                    'uiHud.launchpad.buildStackTooltip',
+                    undefined,
+                    'Construct permanent Super Heavy + Starship stack with Mechazilla recovery'
+                  )
+                : formatRequiresResources(activeLaunchpadCtrl.cost, activeLaunchpadCtrl.alloy);
               bt.addEventListener('click', () =>
                 this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'build_rocket')
               );
@@ -7832,15 +8664,8 @@ export class HUDController {
               activeLaunchpadCtrl.stage === 'building_sat' ||
               activeLaunchpadCtrl.stage === 'launching'
             ) {
-              const st = activeLaunchpadCtrl.stage;
-              const phaseLabel =
-                st === 'launching' ? STARSHIP_PHASE_LABELS[activeLaunchpadCtrl.missionPhase] || 'STARSHIP FLIGHT' : '';
               const { wrap, statusBox, lbl, fill } = this._createUpgradeProgressBox(
-                st === 'building_rocket'
-                  ? `BUILDING STARSHIP STACK · ${activeLaunchpadCtrl.pct}%`
-                  : st === 'building_sat'
-                    ? `LOADING ${LAUNCHPAD_CONFIG.satCount} STARSHIELD SATS · ${activeLaunchpadCtrl.pct}%`
-                    : `${phaseLabel} · ${activeLaunchpadCtrl.pct}%`,
+                formatLaunchpadProgress(activeLaunchpadCtrl),
                 activeLaunchpadCtrl.pct
               );
               wrap.appendChild(statusBox);
@@ -7853,15 +8678,27 @@ export class HUDController {
               bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
               const titleSp = document.createElement('span');
               titleSp.className = 'yard-upg-title';
-              titleSp.textContent = `BUILD ${LAUNCHPAD_CONFIG.satCount} STARSHIELD SATS (${LAUNCHPAD_CONFIG.satTime}s)`;
+              titleSp.textContent = t(
+                'uiHud.launchpad.buildSats',
+                { count: LAUNCHPAD_CONFIG.satCount, sec: LAUNCHPAD_CONFIG.satTime },
+                `BUILD ${LAUNCHPAD_CONFIG.satCount} STARSHIELD SATS (${LAUNCHPAD_CONFIG.satTime}s)`
+              );
               const costSp = document.createElement('span');
               costSp.className = 'yard-upg-cost';
-              costSp.textContent = `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY`;
+              costSp.textContent = t(
+                'uiHud.launchpad.costVtxAlloy',
+                { vtx: activeLaunchpadCtrl.cost, alloy: activeLaunchpadCtrl.alloy },
+                `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY`
+              );
               bt.append(titleSp, costSp);
               bt.disabled = !activeLaunchpadCtrl.canAfford;
               bt.title = activeLaunchpadCtrl.canAfford
-                ? 'Load 5 Starshield recon satellites into Starship payload bay'
-                : `Requires $${activeLaunchpadCtrl.cost} VTX and ${activeLaunchpadCtrl.alloy} Alloy`;
+                ? t(
+                    'uiHud.launchpad.buildSatsTooltip',
+                    { count: LAUNCHPAD_CONFIG.satCount },
+                    `Load ${LAUNCHPAD_CONFIG.satCount} Starshield recon satellites into Starship payload bay`
+                  )
+                : formatRequiresResources(activeLaunchpadCtrl.cost, activeLaunchpadCtrl.alloy);
               bt.addEventListener('click', () =>
                 this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'build_sat')
               );
@@ -7872,31 +8709,59 @@ export class HUDController {
               bt.className = 'comic-btn cmd-btn yard-upgrade-btn';
               const titleSp = document.createElement('span');
               titleSp.className = 'yard-upg-title';
-              titleSp.textContent = 'LAUNCH STARSHIP';
+              titleSp.textContent = t('uiHud.launchpad.launchTitle', undefined, 'LAUNCH STARSHIP');
               const costSp = document.createElement('span');
               costSp.className = 'yard-upg-cost';
               costSp.textContent =
                 activeLaunchpadCtrl.cost === 0 && activeLaunchpadCtrl.alloy === 0
-                  ? `FREE LAUNCH · ${LAUNCHPAD_CONFIG.maxPasses} PASSES`
-                  : `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY · ${LAUNCHPAD_CONFIG.maxPasses} PASSES`;
+                  ? t(
+                      'uiHud.launchpad.freeLaunchPasses',
+                      { passes: LAUNCHPAD_CONFIG.maxPasses },
+                      `FREE LAUNCH · ${LAUNCHPAD_CONFIG.maxPasses} PASSES`
+                    )
+                  : t(
+                      'uiHud.launchpad.launchCostPasses',
+                      {
+                        vtx: activeLaunchpadCtrl.cost,
+                        alloy: activeLaunchpadCtrl.alloy,
+                        passes: LAUNCHPAD_CONFIG.maxPasses,
+                      },
+                      `$${activeLaunchpadCtrl.cost} · ${activeLaunchpadCtrl.alloy} ALY · ${LAUNCHPAD_CONFIG.maxPasses} PASSES`
+                    );
               bt.append(titleSp, costSp);
               bt.disabled = !activeLaunchpadCtrl.canAfford;
               bt.title = activeLaunchpadCtrl.canAfford
-                ? 'Launch Starship into LEO to deploy Starshield and catch both stages via Mechazilla'
-                : `Requires $${activeLaunchpadCtrl.cost} VTX and ${activeLaunchpadCtrl.alloy} Alloy`;
+                ? t(
+                    'uiHud.launchpad.launchTooltip',
+                    undefined,
+                    'Launch Starship into LEO to deploy Starshield and catch both stages via Mechazilla'
+                  )
+                : formatRequiresResources(activeLaunchpadCtrl.cost, activeLaunchpadCtrl.alloy);
               bt.addEventListener('click', () => this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'launch'));
               this._expActionsEl.appendChild(bt);
             }
           }
         }
       } else if (activeYardCtrl?.mode === 'upgrading' && this._yardProgFillEl && this._yardProgLabelEl) {
-        this._yardProgLabelEl.textContent = `UPGRADING T${activeYardCtrl.upgradingTier} · ${activeYardCtrl.pct}%`;
+        this._yardProgLabelEl.textContent = t(
+          'uiHud.upgrade.upgradingTier',
+          { tier: activeYardCtrl.upgradingTier, pct: activeYardCtrl.pct },
+          `UPGRADING T${activeYardCtrl.upgradingTier} · ${activeYardCtrl.pct}%`
+        );
         this._yardProgFillEl.style.width = `${activeYardCtrl.pct}%`;
       } else if (activeSiloCtrl?.mode === 'upgrading' && this._yardProgFillEl && this._yardProgLabelEl) {
-        this._yardProgLabelEl.textContent = `UPGRADING T2 · ${activeSiloCtrl.pct}%`;
+        this._yardProgLabelEl.textContent = t(
+          'uiHud.upgrade.upgradingTier',
+          { tier: 2, pct: activeSiloCtrl.pct },
+          `UPGRADING T2 · ${activeSiloCtrl.pct}%`
+        );
         this._yardProgFillEl.style.width = `${activeSiloCtrl.pct}%`;
       } else if (activeFacilityCtrl?.mode === 'upgrading' && this._yardProgFillEl && this._yardProgLabelEl) {
-        this._yardProgLabelEl.textContent = `UPGRADING T${activeFacilityCtrl.upgradingTier} · ${activeFacilityCtrl.pct}%`;
+        this._yardProgLabelEl.textContent = t(
+          'uiHud.upgrade.upgradingTier',
+          { tier: activeFacilityCtrl.upgradingTier, pct: activeFacilityCtrl.pct },
+          `UPGRADING T${activeFacilityCtrl.upgradingTier} · ${activeFacilityCtrl.pct}%`
+        );
         this._yardProgFillEl.style.width = `${activeFacilityCtrl.pct}%`;
       } else if (
         activeLaunchpadCtrl &&
@@ -7906,15 +8771,7 @@ export class HUDController {
         this._launchpadProgFillEl &&
         this._launchpadProgLabelEl
       ) {
-        const st = activeLaunchpadCtrl.stage;
-        const phaseLabel =
-          st === 'launching' ? STARSHIP_PHASE_LABELS[activeLaunchpadCtrl.missionPhase] || 'STARSHIP FLIGHT' : '';
-        this._launchpadProgLabelEl.textContent =
-          st === 'building_rocket'
-            ? `BUILDING STARSHIP STACK · ${activeLaunchpadCtrl.pct}%`
-            : st === 'building_sat'
-              ? `LOADING ${LAUNCHPAD_CONFIG.satCount} STARSHIELD SATS · ${activeLaunchpadCtrl.pct}%`
-              : `${phaseLabel} · ${activeLaunchpadCtrl.pct}%`;
+        this._launchpadProgLabelEl.textContent = formatLaunchpadProgress(activeLaunchpadCtrl);
         this._launchpadProgFillEl.style.width = `${activeLaunchpadCtrl.pct}%`;
       }
       // Titles carry live amounts (the Advance Monolith shortfall) that the rebuild key leaves out.
@@ -8019,11 +8876,15 @@ export class HUDController {
         const anchorKey = formatKeyCodeLabel(this._keybinds?.attackMove || DEFAULT_KEYBINDS.attackMove);
         actions.push({
           id: 'faction-toggle-anchor',
-          label: anyAnchored ? 'UNANCHOR' : 'ANCHOR',
+          label: anyAnchored
+            ? t('uiHud.factionAction.unanchor', undefined, 'UNANCHOR')
+            : t('uiHud.factionAction.anchor', undefined, 'ANCHOR'),
           keyHint: anchorKey,
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
-          title: anyAnchored ? 'Unanchor siege battery' : 'Anchor siege battery (+35% range, slag shells)',
+          title: anyAnchored
+            ? t('uiHud.factionAction.unanchorTooltip', undefined, 'Unanchor siege battery')
+            : t('uiHud.factionAction.anchorTooltip', undefined, 'Anchor siege battery (+35% range, slag shells)'),
           disabled: false,
           accentCyan: anyAnchored,
           onClick: () => this._dispatchFactionAction(sim, playerTeam, 'toggleAnchor', { unitIds }),
@@ -8053,13 +8914,19 @@ export class HUDController {
         const { ok, dVtx, dAly } = canAffordMorph('droid', 'purge');
         const unitIds = morphDroids.map((u) => u.id);
         const purgeShort = getDefShort(UNITS.purge, 'chitin').toUpperCase();
+        const purgeName = getDefName(UNITS.purge, 'chitin');
+        const purgeCostStr = dAly > 0 ? `$${dVtx} · ${dAly} ALY` : `$${dVtx}`;
         actions.push({
           id: 'faction-morph-purge',
-          label: `MORPH ${purgeShort}`,
+          label: t('uiHud.factionAction.morphLabel', { target: purgeShort }, `MORPH ${purgeShort}`),
           keyHint: 'M',
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
-          title: `Morph into ${getDefName(UNITS.purge, 'chitin')} ($${dVtx}${dAly > 0 ? ` · ${dAly} ALY` : ''})`,
+          title: t(
+            'uiHud.factionAction.morphTooltip',
+            { name: purgeName, cost: purgeCostStr },
+            `Morph into ${purgeName} (${purgeCostStr})`
+          ),
           disabled: !ok,
           accentCyan: ok,
           onClick: () => this._dispatchFactionAction(sim, playerTeam, 'morphUnit', { unitIds, morphType: 'purge' }),
@@ -8081,13 +8948,19 @@ export class HUDController {
         const unitIds = morphTanks.map((u) => u.id);
         const siegeCost = canAffordMorph('tank', 'siege');
         const siegeShort = getDefShort(UNITS.siege, 'chitin').toUpperCase();
+        const siegeName = getDefName(UNITS.siege, 'chitin');
+        const siegeCostStr = siegeCost.dAly > 0 ? `$${siegeCost.dVtx} · ${siegeCost.dAly} ALY` : `$${siegeCost.dVtx}`;
         actions.push({
           id: 'faction-morph-siege',
-          label: `MORPH ${siegeShort}`,
+          label: t('uiHud.factionAction.morphLabel', { target: siegeShort }, `MORPH ${siegeShort}`),
           keyHint: hasTech ? null : 'M',
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
-          title: `Morph into ${getDefName(UNITS.siege, 'chitin')} ($${siegeCost.dVtx}${siegeCost.dAly > 0 ? ` · ${siegeCost.dAly} ALY` : ''})`,
+          title: t(
+            'uiHud.factionAction.morphTooltip',
+            { name: siegeName, cost: siegeCostStr },
+            `Morph into ${siegeName} (${siegeCostStr})`
+          ),
           disabled: !siegeCost.ok,
           accentCyan: siegeCost.ok && !hasTech,
           onClick: () => this._dispatchFactionAction(sim, playerTeam, 'morphUnit', { unitIds, morphType: 'siege' }),
@@ -8095,13 +8968,19 @@ export class HUDController {
         if (hasTech) {
           const railCost = canAffordMorph('tank', 'railgun');
           const railShort = getDefShort(UNITS.railgun, 'chitin').toUpperCase();
+          const railName = getDefName(UNITS.railgun, 'chitin');
+          const railCostStr = railCost.dAly > 0 ? `$${railCost.dVtx} · ${railCost.dAly} ALY` : `$${railCost.dVtx}`;
           actions.push({
             id: 'faction-morph-railgun',
-            label: `MORPH ${railShort}`,
+            label: t('uiHud.factionAction.morphLabel', { target: railShort }, `MORPH ${railShort}`),
             keyHint: 'M',
             className: 'comic-btn cmd-btn faction-action-btn',
             tone: 'cyan',
-            title: `Morph into ${getDefName(UNITS.railgun, 'chitin')} ($${railCost.dVtx}${railCost.dAly > 0 ? ` · ${railCost.dAly} ALY` : ''})`,
+            title: t(
+              'uiHud.factionAction.morphTooltip',
+              { name: railName, cost: railCostStr },
+              `Morph into ${railName} (${railCostStr})`
+            ),
             disabled: !railCost.ok,
             accentCyan: railCost.ok,
             onClick: () => this._dispatchFactionAction(sim, playerTeam, 'morphUnit', { unitIds, morphType: 'railgun' }),
@@ -8117,13 +8996,18 @@ export class HUDController {
       );
       if (packable) {
         const bId = packable.id;
+        const packName = getDefName(BUILDINGS[packable.type], 'rustborn');
         actions.push({
           id: 'faction-pack-facility',
-          label: 'PACK RIG',
+          label: t('uiHud.factionAction.packRig', undefined, 'PACK RIG'),
           keyHint: 'U',
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
-          title: `Pack ${getDefName(BUILDINGS[packable.type], 'rustborn')} into mobile convoy trailer`,
+          title: t(
+            'uiHud.factionAction.packRigTooltip',
+            { name: packName },
+            `Pack ${packName} into mobile convoy trailer`
+          ),
           disabled: false,
           accentCyan: true,
           onClick: () => this._dispatchFactionAction(sim, playerTeam, 'packFacility', { buildingId: bId }),
@@ -8136,13 +9020,14 @@ export class HUDController {
       if (packedTrailer) {
         const uId = packedTrailer.id;
         const bDef = BUILDINGS[packedTrailer.packedBuildingType];
+        const deployName = bDef ? getDefName(bDef, 'rustborn') : packedTrailer.packedBuildingType;
         actions.push({
           id: 'faction-deploy-trailer',
-          label: 'DEPLOY',
+          label: t('uiHud.factionAction.deploy', undefined, 'DEPLOY'),
           keyHint: 'U',
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
-          title: `Deploy ${bDef ? getDefName(bDef, 'rustborn') : packedTrailer.packedBuildingType}`,
+          title: t('uiHud.factionAction.deployTooltip', { name: deployName }, `Deploy ${deployName}`),
           disabled: false,
           accentCyan: true,
           onClick: () => this._dispatchFactionAction(sim, playerTeam, 'deployTrailer', { unitId: uId, unitIds: [uId] }),
@@ -8163,11 +9048,19 @@ export class HUDController {
         const isHarpoonMode = uiState.mode === 'harpoon';
         actions.push({
           id: 'faction-harpoon-target',
-          label: isHarpoonMode ? 'HARPOON TARGET' : ready ? 'HARPOON' : `HARPOON ${Math.ceil(minCd)}s`,
+          label: isHarpoonMode
+            ? t('uiHud.factionAction.harpoonTarget', undefined, 'HARPOON TARGET')
+            : ready
+              ? t('uiHud.factionAction.harpoon', undefined, 'HARPOON')
+              : t('uiHud.factionAction.harpoonCooldown', { sec: Math.ceil(minCd) }, `HARPOON ${Math.ceil(minCd)}s`),
           keyHint: null,
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
-          title: 'Magnetic Harpoon enemy vehicle (-60% speed, 7.5u range)',
+          title: t(
+            'uiHud.factionAction.harpoonTooltip',
+            undefined,
+            'Magnetic Harpoon enemy vehicle (-60% speed, 7.5u range)'
+          ),
           disabled: !ready,
           accentCyan: ready && isHarpoonMode,
           onClick: () => {
@@ -8247,8 +9140,16 @@ export class HUDController {
       this.inspectorEmblem.style.color = accent;
     }
 
-    this._setText('inspName', this.inspectorName, info.title || 'MAP OBJECT');
-    this._setText('inspSub', this.inspectorSub, info.subtitle || 'INTERACTABLE');
+    this._setText(
+      'inspName',
+      this.inspectorName,
+      info.title || t('uiHud.inspector.mapObject', undefined, 'MAP OBJECT')
+    );
+    this._setText(
+      'inspSub',
+      this.inspectorSub,
+      info.subtitle || t('uiHud.inspector.interactable', undefined, 'INTERACTABLE')
+    );
     if (this.inspectorSub) {
       this._domCache.inspSubColor = accent;
       this.inspectorSub.style.color = accent;
@@ -8261,7 +9162,11 @@ export class HUDController {
     if (this.inspectorHpRow) {
       if (info.barText || info.barLabel) {
         this._setHidden('inspHpRowHidden', this.inspectorHpRow, false);
-        this._setText('inspHpLabel', this.inspectorHpLabel, info.barLabel || 'INFO');
+        this._setText(
+          'inspHpLabel',
+          this.inspectorHpLabel,
+          info.barLabel || t('uiHud.inspector.infoLabel', undefined, 'INFO')
+        );
         if (this.inspectorHpFill) {
           this._setStyleWidth('inspHpW', this.inspectorHpFill, `${pct.toFixed(1)}%`);
           this._setClass('inspHpCls', this.inspectorHpFill, `bar-fill ${info.barClass || 'hp-fill'}`);
@@ -8413,7 +9318,7 @@ export class HUDController {
       const cancelBtn = document.createElement('button');
       cancelBtn.type = 'button';
       cancelBtn.className = 'comic-btn cmd-btn danger yard-cancel-btn';
-      cancelBtn.textContent = 'CANCEL UPGRADE';
+      cancelBtn.textContent = t('uiHud.upgrade.cancelBtn', undefined, 'CANCEL UPGRADE');
       cancelBtn.title = spec.cancelTooltip;
       cancelBtn.addEventListener('click', spec.onCancel);
       wrap.append(statusBox, cancelBtn);
@@ -8467,25 +9372,36 @@ export class HUDController {
             : isStorageSilo
               ? `T${clamp(Math.round(entity.yardTier || 1), 1, 2)} · `
               : def?.isWall
-                ? `TIER ${entity.wallTier || 1} · `
+                ? t(
+                    'uiHud.entityState.wallTierPrefix',
+                    { tier: entity.wallTier || 1 },
+                    `TIER ${entity.wallTier || 1} · `
+                  )
                 : '';
       if (entity.buildProgress !== undefined && entity.buildProgress < 1.0) {
-        return `${tierPrefix}CONSTRUCTING ${Math.round(clamp(entity.buildProgress, 0, 1) * 100)}%`;
+        const pct = Math.round(clamp(entity.buildProgress, 0, 1) * 100);
+        return `${tierPrefix}${t('uiHud.entityState.constructing', { pct }, `CONSTRUCTING ${pct}%`)}`;
       }
       if ((entity.type === 'yard' || isStorageSilo || isFacility) && (entity.upgradingTier || 0) > 0) {
-        return `${tierPrefix}UPGRADING T${entity.upgradingTier} ${Math.round(clamp(entity.upgradeProgress || 0, 0, 1) * 100)}%`;
+        const pct = Math.round(clamp(entity.upgradeProgress || 0, 0, 1) * 100);
+        return `${tierPrefix}${t('uiHud.entityState.upgrading', { tier: entity.upgradingTier, pct }, `UPGRADING T${entity.upgradingTier} ${pct}%`)}`;
       }
-      if (entity.powerDisabled || entity.poweredOff) return `${tierPrefix}POWERED DOWN`;
-      if (entity.repairing) return `${tierPrefix}REPAIRING`;
-      if (entity.lowPower) return `${tierPrefix}OFFLINE — LOW POWER`;
-      return `${tierPrefix}OPERATIONAL`;
+      if (entity.powerDisabled || entity.poweredOff) {
+        return `${tierPrefix}${t('uiHud.entityState.poweredDown', undefined, 'POWERED DOWN')}`;
+      }
+      if (entity.repairing) {
+        return `${tierPrefix}${t('uiHud.entityState.repairing', undefined, 'REPAIRING')}`;
+      }
+      if (entity.lowPower) {
+        return `${tierPrefix}${t('uiHud.entityState.offlineLowPower', undefined, 'OFFLINE — LOW POWER')}`;
+      }
+      return `${tierPrefix}${t('uiHud.entityState.operational', undefined, 'OPERATIONAL')}`;
     }
-    if (entity.anchored) return 'ANCHORED';
-    if (entity.anchorTarget === true) return 'ANCHORING';
-    const state = String(entity.state || 'idle')
-      .replace(/_/g, ' ')
-      .toUpperCase();
-    return state;
+    if (entity.anchored) return t('uiHud.entityState.anchored', undefined, 'ANCHORED');
+    if (entity.anchorTarget === true) return t('uiHud.entityState.anchoring', undefined, 'ANCHORING');
+    const rawState = String(entity.state || 'idle').toLowerCase();
+    const fallbackState = rawState.replace(/_/g, ' ').toUpperCase();
+    return t(`uiHud.entityState.${rawState}`, undefined, fallbackState);
   }
 
   _updateDebugPanel(sim: HudSimLike, uiState: Record<string, any>, metrics: Record<string, any>): void {
@@ -8603,9 +9519,28 @@ export class HUDController {
     const pl = uiState?.placement;
     if (pl?.active && Array.isArray(pl.lineTiles) && pl.lineTiles.length >= 1) {
       const segs = pl.lineCount || 0;
-      const costText = pl.lineAlloy > 0 ? `$${pl.lineCost || 0} + ${pl.lineAlloy} ALLOY` : `$${pl.lineCost || 0}`;
+      const costText =
+        pl.lineAlloy > 0
+          ? t(
+              'uiHud.overlay.wallLineCostAlloy',
+              { vtx: pl.lineCost || 0, alloy: pl.lineAlloy },
+              `$${pl.lineCost || 0} + ${pl.lineAlloy} ALLOY`
+            )
+          : `$${pl.lineCost || 0}`;
       const prefix = stdColors ? '' : segs > 0 ? '✓ ' : '✕ ';
-      const label = `${prefix}WALL LINE: ${segs} SEGMENT${segs === 1 ? '' : 'S'} · ${costText}`;
+      const body =
+        segs === 1
+          ? t(
+              'uiHud.overlay.wallLineSingle',
+              { count: segs, cost: costText },
+              `WALL LINE: ${segs} SEGMENT · ${costText}`
+            )
+          : t(
+              'uiHud.overlay.wallLinePlural',
+              { count: segs, cost: costText },
+              `WALL LINE: ${segs} SEGMENTS · ${costText}`
+            );
+      const label = `${prefix}${body}`;
       ctx.font = '700 12px "Chakra Petch", "JetBrains Mono", monospace';
       const tw = ctx.measureText(label).width;
       const pw = tw + 24;
@@ -9040,7 +9975,7 @@ export class HUDController {
             dRatio,
             dRatio < 0.2 ? '#ff6b3d' : '#3ef7ff',
             dRatio < 0.2 ? '#ff8b5c' : '#9cf8ff',
-            `DRONES ${swRes}/${swMax}`,
+            t('uiHud.overlay.drones', { cur: swRes, max: swMax }, `DRONES ${swRes}/${swMax}`),
             isSelected || dRatio < 0.99
           );
         }
@@ -9176,7 +10111,7 @@ export class HUDController {
           ctx.textBaseline = 'bottom';
           ctx.lineWidth = 3;
           ctx.strokeStyle = '#111318';
-          const label = `BUILDING ${pct}%`;
+          const label = t('uiHud.overlay.buildingPct', { pct }, `BUILDING ${pct}%`);
           ctx.strokeText(label, scr.x, by - 3);
           ctx.fillStyle = barCol;
           ctx.fillText(label, scr.x, by - 3);
@@ -9223,7 +10158,9 @@ export class HUDController {
               dRatio,
               dRatio < 0.2 ? '#ff6b3d' : isRepDepot ? '#8bff54' : '#3ef7ff',
               dRatio < 0.2 ? '#ff8b5c' : isRepDepot ? '#a8ff7a' : '#9cf8ff',
-              isRepDepot ? `REPAIR ${hiveRes}/${hiveMax}` : `DRONES ${hiveRes}/${hiveMax}`,
+              isRepDepot
+                ? t('uiHud.overlay.repairDrones', { cur: hiveRes, max: hiveMax }, `REPAIR ${hiveRes}/${hiveMax}`)
+                : t('uiHud.overlay.drones', { cur: hiveRes, max: hiveMax }, `DRONES ${hiveRes}/${hiveMax}`),
               isSelected || dRatio < 0.99
             );
           }
@@ -9396,7 +10333,7 @@ export class HUDController {
       ctx.lineJoin = 'round';
       ctx.lineWidth = 4;
       ctx.strokeStyle = '#111318';
-      const text = formatPopupText(p.text);
+      const text = formatPopupText(formatSimPopup(p));
       ctx.strokeText(text, scr.x, scr.y);
       ctx.fillStyle = p.color || '#f5c438';
       ctx.fillText(text, scr.x, scr.y);
@@ -9638,7 +10575,7 @@ export class HUDController {
           ctx.lineWidth = 1.8;
           ctx.stroke();
 
-          const tag = `STRIKE T-${rem.toFixed(1)}s`;
+          const tag = t('uiHud.overlay.strikeCountdown', { sec: rem.toFixed(1) }, `STRIKE T-${rem.toFixed(1)}s`);
           ctx.font = '800 11px "Chakra Petch", "JetBrains Mono", monospace';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -9730,7 +10667,7 @@ export class HUDController {
           }
           if (cf) {
             const drPct = Math.round((1 - (cf.damageMult ?? 0.78)) * 100);
-            const tag = `INFANTRY COVER · -${drPct}% DMG`;
+            const tag = t('uiHud.overlay.infantryCover', { pct: drPct }, `INFANTRY COVER · -${drPct}% DMG`);
             ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
             const tw = ctx.measureText(tag).width;
             const bw = tw + 14;
@@ -9761,7 +10698,11 @@ export class HUDController {
         if (scr && scr.visible) {
           const drPct = cf ? Math.round((1 - (cf.damageMult ?? 0.78)) * 100) : 0;
           const label = cf
-            ? `${info.title} · INFANTRY -${drPct}% DMG (${Math.round((cf.radius || 6.5) * 10) / 10}u)`
+            ? t(
+                'uiHud.overlay.infantryCoverHover',
+                { title: info.title, pct: drPct, radius: Math.round((cf.radius || 6.5) * 10) / 10 },
+                `${info.title} · INFANTRY -${drPct}% DMG (${Math.round((cf.radius || 6.5) * 10) / 10}u)`
+              )
             : info.hoverLabel || info.title;
           const showCrystalBar = hov.kind === 'vitrix_crystal' && typeof info.barRatio === 'number';
           const boxH = showCrystalBar ? 25 : 20;

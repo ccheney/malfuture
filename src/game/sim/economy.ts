@@ -3,6 +3,7 @@
  */
 
 import { clamp } from '../../engine/math.js';
+import { simText, type SimTextDescriptor } from '../simTextKeys.js';
 import {
   STARTING_CREDITS,
   STARTING_ALLOY,
@@ -224,6 +225,7 @@ function emitLowPowerAnnouncement(sim: Simulation, lt: number): void {
     wx: yard?.x ?? 0,
     wz: yard?.z ?? 0,
     label: 'LOW POWER',
+    textKey: 'economy.lowPower',
   });
 }
 
@@ -819,6 +821,8 @@ export const economyMethods = {
         const wy = this.map.getHeightAtWorld(worldX, worldZ) + 3.2;
         this.popups.push({
           text: `+$${added}`,
+          textKey: 'economy.creditsPopup',
+          textParams: { amount: added },
           x: worldX,
           y: wy,
           z: worldZ,
@@ -836,7 +840,14 @@ export const economyMethods = {
     const alertPos = hasWorldPos ? { x: worldX, z: worldZ } : findTeamEconomyAnchor(this, team, 'refinery');
     if (added < wanted && team === lt) {
       const siloName = getDefName(BUILDINGS.silo, this._getTeamFactionId(team)) || 'Silos';
-      this.pushAlert('storage', `${siloName}s needed! Credit storage full.`, alertPos?.x ?? 0, alertPos?.z ?? 0, team);
+      this.pushAlert(
+        'storage',
+        `${siloName}s needed! Credit storage full.`,
+        alertPos?.x ?? 0,
+        alertPos?.z ?? 0,
+        team,
+        simText('economy.silosNeeded', { silo: siloName })
+      );
     }
     if (this._simInitialized && team === lt && ts.credits >= ts.storageCap) {
       if (this.time - (this._announceCooldowns.silos_full ?? -999) >= 30.0) {
@@ -848,6 +859,7 @@ export const economyMethods = {
           wx: alertPos?.x ?? 0,
           wz: alertPos?.z ?? 0,
           label: 'SILOS NEEDED',
+          textKey: 'economy.silosNeededShort',
         });
       }
     }
@@ -888,7 +900,8 @@ export const economyMethods = {
         `${alloySiloName} needed! Alloy storage full.`,
         alertPos?.x ?? 0,
         alertPos?.z ?? 0,
-        team
+        team,
+        simText('economy.alloyVaultsNeeded', { vault: alloySiloName })
       );
     }
     return added;
@@ -969,6 +982,7 @@ export const economyMethods = {
           if (lt >= 0 && soleTeam === lt) {
             this.popups.push({
               text: 'SALVAGE RELAY CAPTURED!',
+              textKey: 'economy.relayCapturedPopup',
               x: node.x,
               y: node.y + 3.4,
               z: node.z,
@@ -982,15 +996,24 @@ export const economyMethods = {
               `SALVAGE RELAY ONLINE (+${SALVAGE_RELAY_RATE} ALY & +${SALVAGE_RELAY_RAW_SCRAP_RATE} SCRAP/s, +${SALVAGE_RELAY_VTX_RATE} VTX & +${SALVAGE_RELAY_RAW_VTX_RATE} RAW/s)`,
               node.x,
               node.z,
-              lt
+              lt,
+              simText('economy.relayOnlineAlert', {
+                aly: SALVAGE_RELAY_RATE,
+                scrap: SALVAGE_RELAY_RAW_SCRAP_RATE,
+                vtx: SALVAGE_RELAY_VTX_RATE,
+                raw: SALVAGE_RELAY_RAW_VTX_RATE,
+              })
             );
             this.pushAudioEvent('relay_capture', { x: node.x, z: node.z, team: soleTeam });
             if (this._simInitialized) {
-              this.pushAlertPing('capture', node.x, node.z, 'SALVAGE RELAY CAPTURED', 'relay_captured');
+              this.pushAlertPing('capture', node.x, node.z, 'SALVAGE RELAY CAPTURED', 'relay_captured', 5.5, {
+                textKey: 'economy.relayCapturedPing',
+              });
             }
           } else if (lt >= 0 && prevOwner === lt) {
             this.popups.push({
               text: 'RELAY LOST',
+              textKey: 'economy.relayLostPopup',
               x: node.x,
               y: node.y + 3.4,
               z: node.z,
@@ -1218,6 +1241,7 @@ export const economyMethods = {
       wx: yard?.x ?? 0,
       wz: yard?.z ?? 0,
       label: 'INSUFFICIENT FUNDS',
+      textKey: 'economy.insufficientFunds',
     });
   },
 
@@ -1281,6 +1305,8 @@ export const economyMethods = {
       x,
       z,
       label: label || String(kind).toUpperCase(),
+      ...(opts.textKey ? { textKey: opts.textKey } : {}),
+      ...(opts.textParams ? { textParams: { ...opts.textParams } } : {}),
       cue: cue || null,
       age: 0,
       life: duration,
@@ -1292,7 +1318,16 @@ export const economyMethods = {
     if (this.alertPings.length > 12) {
       this.alertPings.shift();
     }
-    this._lastAlertPing = { x: ping.x, z: ping.z, kind: ping.kind, label: ping.label, cue: ping.cue, time: now };
+    this._lastAlertPing = {
+      x: ping.x,
+      z: ping.z,
+      kind: ping.kind,
+      label: ping.label,
+      ...(ping.textKey ? { textKey: ping.textKey } : {}),
+      ...(ping.textParams ? { textParams: ping.textParams } : {}),
+      cue: ping.cue,
+      time: now,
+    };
 
     if (cue) {
       this._announceCooldowns[cue] = now;
@@ -1307,6 +1342,8 @@ export const economyMethods = {
         wx: x,
         wz: z,
         label: ping.label,
+        ...(ping.textKey ? { textKey: ping.textKey } : {}),
+        ...(ping.textParams ? { textParams: ping.textParams } : {}),
       };
       if (!voiced) ev.voiced = false;
       if (typeof opts.voiceForTeam === 'number') ev.voiceForTeam = opts.voiceForTeam;
@@ -1363,7 +1400,10 @@ export const economyMethods = {
       this._prevLocalSuperweaponReady = true;
       if (!this.doomsday?.active) {
         const catName = getDefName(POWERS.catalyst_strike, this._getTeamFactionId(lt)).toUpperCase();
-        this.pushAlertPing('superweapon', sw.x, sw.z, `${catName} READY`, 'superweapon_ready');
+        this.pushAlertPing('superweapon', sw.x, sw.z, `${catName} READY`, 'superweapon_ready', 5.5, {
+          textKey: 'alert.superweaponReady',
+          textParams: { weapon: catName },
+        });
       }
     } else if (!swReady) {
       this._prevLocalSuperweaponReady = false;
@@ -1382,12 +1422,22 @@ export const economyMethods = {
     }
   },
 
-  pushAlert(this: Simulation, type: string, message: string, x = 0, z = 0, team = 0): void {
+  pushAlert(
+    this: Simulation,
+    type: string,
+    message: string,
+    x = 0,
+    z = 0,
+    team = 0,
+    desc?: SimTextDescriptor | null
+  ): void {
     const recent = this.alerts.find((a) => a.type === type && a.team === team && this.time - a.time < 4.0);
     if (recent) return;
     this.alerts.push({
       type,
       message,
+      ...(desc ? { textKey: desc.key } : {}),
+      ...(desc?.params ? { textParams: { ...desc.params } } : {}),
       x,
       z,
       team,
@@ -1407,6 +1457,7 @@ export const economyMethods = {
       if (team === (this.localTeam ?? 0)) {
         this.popups.push({
           text: 'USE MCV [U] TO RELOCATE',
+          textKey: 'economy.useMcvRelocate',
           x: b.x,
           y: b.y + 3.2,
           z: b.z,

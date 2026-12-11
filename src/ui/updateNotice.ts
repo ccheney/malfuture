@@ -12,6 +12,7 @@
  */
 
 import { resolveAssetUrl } from '../engine/assetUrl.js';
+import { t } from '../i18n/format.js';
 import {
   createTauriDesktopUpdater,
   isTauriRuntime,
@@ -296,10 +297,10 @@ export class UpdateNoticeController {
     if (!this._desktopUpdater) return;
     if (this._titleEl && this._availableBuildId) {
       const cleanVer = this._availableBuildId.replace(/^v/i, '');
-      this._titleEl.textContent = `UPDATE v${cleanVer} READY`;
+      this._titleEl.textContent = t('updateNotice.versionReady', { version: cleanVer }, `UPDATE v${cleanVer} READY`);
     }
     if (this._refreshBtn && !this._installing) {
-      this._refreshBtn.textContent = 'UPDATE';
+      this._refreshBtn.textContent = t('updateNotice.updateBtn', undefined, 'UPDATE');
     }
   }
 
@@ -308,7 +309,7 @@ export class UpdateNoticeController {
     this._installing = true;
     if (this._refreshBtn) {
       this._refreshBtn.disabled = true;
-      this._refreshBtn.textContent = 'UPDATING...';
+      this._refreshBtn.textContent = t('updateNotice.updatingBtn', undefined, 'UPDATING...');
     }
     if (this._dismissBtn) {
       this._dismissBtn.hidden = true;
@@ -320,10 +321,10 @@ export class UpdateNoticeController {
         unlisten = await this._desktopUpdater.onProgress((p: DesktopUpdateProgress) => {
           if (!this._refreshBtn || !this._installing) return;
           if (p.phase === 'installing') {
-            this._refreshBtn.textContent = 'INSTALLING...';
+            this._refreshBtn.textContent = t('updateNotice.installingBtn', undefined, 'INSTALLING...');
           } else if (p.total && p.total > 0) {
             const pct = Math.min(100, Math.max(0, Math.round((p.downloaded / p.total) * 100)));
-            this._refreshBtn.textContent = `UPDATING ${pct}%`;
+            this._refreshBtn.textContent = t('updateNotice.updatingPct', { pct }, `UPDATING ${pct}%`);
           }
         });
       }
@@ -332,7 +333,7 @@ export class UpdateNoticeController {
       this._installing = false;
       if (this._refreshBtn) {
         this._refreshBtn.disabled = false;
-        this._refreshBtn.textContent = 'RETRY';
+        this._refreshBtn.textContent = t('updateNotice.retryBtn', undefined, 'RETRY');
       }
       if (this._dismissBtn) {
         this._dismissBtn.hidden = false;
@@ -375,7 +376,7 @@ export class UpdateNoticeController {
     region.id = 'update-notice-region';
     region.className = 'update-notice-region';
     region.setAttribute('role', 'region');
-    region.setAttribute('aria-label', 'Game Updates');
+    region.setAttribute('aria-label', t('updateNotice.regionLabel', undefined, 'Game Updates'));
 
     const live = document.createElement('div');
     live.id = 'update-notice-live';
@@ -415,7 +416,7 @@ export class UpdateNoticeController {
 
     const title = document.createElement('span');
     title.className = 'update-notice-title';
-    title.textContent = 'NEW UPDATE READY';
+    title.textContent = t('updateNotice.newUpdateReady', undefined, 'NEW UPDATE READY');
 
     textCol.append(title);
 
@@ -426,7 +427,9 @@ export class UpdateNoticeController {
     refreshBtn.type = 'button';
     refreshBtn.id = 'btn-update-refresh';
     refreshBtn.className = 'update-notice-refresh';
-    refreshBtn.textContent = this._desktopUpdater ? 'UPDATE' : 'REFRESH';
+    refreshBtn.textContent = this._desktopUpdater
+      ? t('updateNotice.updateBtn', undefined, 'UPDATE')
+      : t('updateNotice.refreshBtn', undefined, 'REFRESH');
     refreshBtn.addEventListener('click', () => {
       if (this._desktopUpdater) {
         void this._installDesktopUpdate();
@@ -439,10 +442,10 @@ export class UpdateNoticeController {
     dismissBtn.type = 'button';
     dismissBtn.id = 'btn-update-dismiss';
     dismissBtn.className = 'update-notice-dismiss';
-    dismissBtn.setAttribute('aria-label', 'Dismiss update notification');
+    dismissBtn.setAttribute('aria-label', t('updateNotice.dismissAria', undefined, 'Dismiss update notification'));
     dismissBtn.setAttribute('popovertarget', 'update-notice-chip');
     dismissBtn.setAttribute('popovertargetaction', 'hide');
-    dismissBtn.title = 'Dismiss';
+    dismissBtn.title = t('updateNotice.dismissTitle', undefined, 'Dismiss');
     dismissBtn.textContent = '×';
     dismissBtn.addEventListener('click', (e) => {
       e.preventDefault();
@@ -485,9 +488,14 @@ export class UpdateNoticeController {
     this._announcedBuildId = this._availableBuildId;
     // The chip shows the title only; screen readers also hear what the Refresh action does.
     const actionDesc = this._desktopUpdater
-      ? 'Update to download and restart with the latest release.'
-      : 'Refresh to load the latest deployment.';
-    const text = `${this._titleEl?.textContent || 'New update ready'}. ${actionDesc} Actions available`;
+      ? t('updateNotice.desktopActionDesc', undefined, 'Update to download and restart with the latest release.')
+      : t('updateNotice.webActionDesc', undefined, 'Refresh to load the latest deployment.');
+    const titleText = this._titleEl?.textContent || t('updateNotice.newUpdateReady', undefined, 'NEW UPDATE READY');
+    const text = t(
+      'updateNotice.announcement',
+      { title: titleText, actionDesc },
+      `${titleText}. ${actionDesc} Actions available`
+    );
     if (typeof document !== 'undefined' && typeof document.ariaNotify === 'function') {
       try {
         document.ariaNotify(text, { priority: 'normal' });

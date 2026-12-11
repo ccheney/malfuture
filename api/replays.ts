@@ -208,7 +208,7 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
 
     const store = resolveStore();
     if (!store) {
-      sendJson(res, 503, { ok: false, error: 'Replay hosting not configured' });
+      sendJson(res, 503, { ok: false, error: 'Replay hosting not configured', code: 'REPLAY_HOSTING_NOT_CONFIGURED' });
       return;
     }
 
@@ -225,14 +225,14 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
       if (method === 'GET') {
         const id = getQueryParam(req, 'id').trim();
         if (!REPLAY_ID_RE.test(id)) {
-          sendJson(res, 400, { ok: false, error: 'Invalid replay id' });
+          sendJson(res, 400, { ok: false, error: 'Invalid replay id', code: 'INVALID_REPLAY_ID' });
           return;
         }
         const wantMeta = getQueryParam(req, 'meta') === '1' || getQueryParam(req, 'meta') === 'true';
         if (wantMeta) {
           const meta = await fromStore(() => store.getMeta(id));
           if (!meta) {
-            sendJson(res, 404, { ok: false, error: 'Replay not found or expired' });
+            sendJson(res, 404, { ok: false, error: 'Replay not found or expired', code: 'REPLAY_NOT_FOUND' });
             return;
           }
           sendJson(res, 200, { ok: true, meta });
@@ -241,7 +241,7 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
 
         const blobB64 = await fromStore(() => store.getBlob(id));
         if (!blobB64) {
-          sendJson(res, 404, { ok: false, error: 'Replay not found or expired' });
+          sendJson(res, 404, { ok: false, error: 'Replay not found or expired', code: 'REPLAY_NOT_FOUND' });
           return;
         }
         const buf = Buffer.from(blobB64, 'base64');
@@ -344,13 +344,13 @@ export function createReplaysHandler(opts: ReplaysHandlerOptions = {}): ReplaysH
         return;
       }
 
-      sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+      sendJson(res, 405, { ok: false, error: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' });
     } catch (err) {
       if (err instanceof ReplayHttpError) {
         sendJson(res, err.statusCode, { ok: false, error: err.message, code: err.code });
         return;
       }
-      sendJson(res, 500, { ok: false, error: 'Replay service error' });
+      sendJson(res, 500, { ok: false, error: 'Replay service error', code: 'REPLAY_SERVICE_ERROR' });
     }
   };
 

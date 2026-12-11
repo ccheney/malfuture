@@ -38,6 +38,7 @@ import {
   getSuperweaponTechTimeMult,
   normalizeSuperweaponRaceConfig,
 } from './config.js';
+import { formatSimTextFallback, simText, type SimTextDescriptor } from './simTextKeys.js';
 import type { SimBuildingState, Simulation } from './simulation.js';
 import type {
   CommandFailure,
@@ -66,13 +67,43 @@ interface InternalAnnouncement {
   seq: number;
   kind: DoomsdayAnnouncementKind;
   team: number;
+  teamId: number;
   faction: string;
   buildingId: number | null;
   stage?: number;
+  windupSec?: number;
   time: number;
   label: string;
   rawX: number | null;
   rawZ: number | null;
+}
+
+function describeDoomsdayAnnouncement(
+  sim: Simulation,
+  kind: DoomsdayAnnouncementKind,
+  team: number,
+  faction: string,
+  stage?: number,
+  windupSec?: number,
+  teamNameOverride?: string
+): { desc: SimTextDescriptor; label: string } {
+  const teamLabel = teamNameOverride || sim.teams?.[team]?.name || `TEAM ${team + 1}`;
+  let desc: SimTextDescriptor;
+  if (kind === 'wonder_stage') {
+    const wonderShort = getDefShort(BUILDINGS.wonder, faction).toUpperCase();
+    desc = simText('doomsday.wonderStage', { team: teamLabel, wonder: wonderShort, stage: stage ?? 1 });
+  } else if (kind === 'doomsday_built') {
+    const swName = getDefName(BUILDINGS.superweapon, faction).toUpperCase();
+    desc = simText('doomsday.built', { team: teamLabel, weapon: swName });
+  } else if (kind === 'doomsday_launch') {
+    const catName = getDefName(POWERS.catalyst_strike, faction).toUpperCase();
+    const delay = windupSec ?? SUPERWEAPON_RACE_CONFIG.strikeWindupSec;
+    desc = simText('doomsday.launch', { team: teamLabel, weapon: catName, windup: delay.toFixed(1) });
+  } else {
+    const catName = getDefName(POWERS.catalyst_strike, faction).toUpperCase();
+    desc = simText('doomsday.ready', { team: teamLabel, weapon: catName });
+  }
+  return { desc, label: formatSimTextFallback(desc) };
 }
 
 const MAX_ANNOUNCEMENTS = 32;
@@ -294,18 +325,30 @@ export class SuperweaponModeSystem {
     label: string,
     rawX: number | null,
     rawZ: number | null,
-    opts: { stage?: number; skipLocalAlert?: boolean; pingKind?: string; pingCue?: string } = {}
+    opts: {
+      stage?: number;
+      windupSec?: number;
+      desc?: SimTextDescriptor;
+      skipLocalAlert?: boolean;
+      pingKind?: string;
+      pingCue?: string;
+    } = {}
   ): void {
     const faction = this._getTeamFactionId(team);
+    const resolved = opts.desc
+      ? { desc: opts.desc, label }
+      : describeDoomsdayAnnouncement(this.sim, kind, team, faction, opts.stage, opts.windupSec);
     const entry: InternalAnnouncement = {
       seq: this.nextAnnouncementSeq++,
       kind,
       team,
+      teamId: team,
       faction,
       buildingId,
       ...(opts.stage !== undefined ? { stage: opts.stage } : {}),
+      ...(opts.windupSec !== undefined ? { windupSec: opts.windupSec } : {}),
       time: this.sim.time,
-      label,
+      label: label || resolved.label,
       rawX,
       rawZ,
     };
@@ -323,15 +366,17 @@ export class SuperweaponModeSystem {
     const revealed = hasPos && this._isWorldPosRevealed(lt, rawX!, rawZ!, team);
 
     if (revealed && hasPos) {
-      this.sim.pushAlert?.(opts.pingKind || 'superweapon', label, rawX!, rawZ!, lt);
+      this.sim.pushAlert?.(opts.pingKind || 'superweapon', entry.label, rawX!, rawZ!, lt, resolved.desc);
       if (opts.pingCue) {
-        this.sim.pushAlertPing?.(opts.pingKind || 'superweapon', rawX!, rawZ!, label, opts.pingCue, 5.5, {
+        this.sim.pushAlertPing?.(opts.pingKind || 'superweapon', rawX!, rawZ!, entry.label, opts.pingCue, 5.5, {
           bypassDedup: kind === 'doomsday_launch' || kind === 'wonder_stage',
+          textKey: resolved.desc.key,
+          ...(resolved.desc.params ? { textParams: { ...resolved.desc.params } } : {}),
         });
       }
     } else {
       // Unrevealed enemy site: emit global alert/audio without leaking hidden map coordinates
-      this.sim.pushAlert?.(opts.pingKind || 'superweapon', label, 0, 0, lt);
+      this.sim.pushAlert?.(opts.pingKind || 'superweapon', entry.label, 0, 0, lt, resolved.desc);
       if (opts.pingCue) {
         this.sim._emitAudioEvent?.({
           kind: 'announce',
@@ -340,7 +385,9 @@ export class SuperweaponModeSystem {
           faction: this._getTeamFactionId(lt >= 0 ? lt : team),
           wx: 0,
           wz: 0,
-          label,
+          label: entry.label,
+          textKey: resolved.desc.key,
+          ...(resolved.desc.params ? { textParams: { ...resolved.desc.params } } : {}),
         });
       }
     }
@@ -573,20 +620,29 @@ export class SuperweaponModeSystem {
 
     const fac = this._getTeamFactionId(team);
     const catName = getDefName(POWERS.catalyst_strike, fac).toUpperCase();
-    const teamLabel = ts.name || `TEAM ${team + 1}`;
+    const { desc: launchDesc, label } = describeDoomsdayAnnouncement(
+      this.sim,
+      'doomsday_launch',
+      team,
+      fac,
+      undefined,
+      windupSec,
+      ts.name
+    );
 
     this.sim.pushAudioEvent?.('catalyst_launch', { x: wx, z: wz, team, windupSec });
 
     const lt = this.sim.localTeam ?? 0;
     const targetVisible = this._isStrikeTargetRevealed(lt, strike);
-    const label = `${teamLabel}: ${catName} LAUNCHED (${windupSec.toFixed(1)}s IMPACT)`;
 
     this.announcements.push({
       seq: this.nextAnnouncementSeq++,
       kind: 'doomsday_launch',
       team,
+      teamId: team,
       faction: fac,
       buildingId: chosen.id,
+      windupSec,
       time: this.sim.time,
       label,
       rawX: chosen.x,
@@ -598,12 +654,24 @@ export class SuperweaponModeSystem {
 
     if (this.config.globalTelemetry && this.sim._simInitialized) {
       if (targetVisible) {
-        this.sim.pushAlert?.('superweapon', `${catName} INBOUND (${windupSec.toFixed(1)}s)!`, wx, wz, lt);
-        this.sim.pushAlertPing?.('superweapon', wx, wz, `${catName} INBOUND!`, 'catalyst_launch', windupSec, {
-          bypassDedup: true,
-        });
+        const inboundDesc = simText('doomsday.inbound', { weapon: catName, windup: windupSec.toFixed(1) });
+        const inboundShortDesc = simText('doomsday.inboundShort', { weapon: catName });
+        this.sim.pushAlert?.('superweapon', formatSimTextFallback(inboundDesc), wx, wz, lt, inboundDesc);
+        this.sim.pushAlertPing?.(
+          'superweapon',
+          wx,
+          wz,
+          formatSimTextFallback(inboundShortDesc),
+          'catalyst_launch',
+          windupSec,
+          {
+            bypassDedup: true,
+            textKey: inboundShortDesc.key,
+            textParams: inboundShortDesc.params ? { ...inboundShortDesc.params } : undefined,
+          }
+        );
       } else {
-        this.sim.pushAlert?.('superweapon', label, 0, 0, lt);
+        this.sim.pushAlert?.('superweapon', label, 0, 0, lt, launchDesc);
       }
     }
 
@@ -864,15 +932,27 @@ export class SuperweaponModeSystem {
     const announcements: DoomsdayAnnouncement[] = this.announcements.map((a) => {
       const hasPos = a.rawX !== null && a.rawZ !== null;
       const revealed = hasPos && this._isWorldPosRevealed(viewerTeam, a.rawX!, a.rawZ!, a.team);
+      const { desc, label: derivedLabel } = describeDoomsdayAnnouncement(
+        this.sim,
+        a.kind,
+        a.team,
+        a.faction,
+        a.stage,
+        a.windupSec
+      );
       return {
         seq: a.seq,
         kind: a.kind,
         team: a.team,
+        teamId: a.teamId,
         faction: a.faction,
         buildingId: a.buildingId,
         ...(a.stage !== undefined ? { stage: a.stage } : {}),
+        ...(a.windupSec !== undefined ? { windupSec: a.windupSec } : {}),
         time: Math.round(a.time * 100) / 100,
-        label: a.label,
+        label: a.label || derivedLabel,
+        textKey: desc.key,
+        ...(desc.params ? { textParams: { ...desc.params } } : {}),
         revealed,
         x: revealed ? a.rawX : null,
         z: revealed ? a.rawZ : null,
@@ -992,15 +1072,22 @@ export class SuperweaponModeSystem {
       for (let i = 0; i < data.announcements.length; i++) {
         const raw = data.announcements[i] as Partial<InternalAnnouncement> | null;
         if (!raw || typeof raw.kind !== 'string') continue;
+        const team = typeof raw.team === 'number' ? raw.team : typeof raw.teamId === 'number' ? raw.teamId : 0;
+        const faction = typeof raw.faction === 'string' ? raw.faction : 'ironbloom';
+        const windupSec =
+          typeof raw.windupSec === 'number' && Number.isFinite(raw.windupSec) ? raw.windupSec : undefined;
+        const derived = describeDoomsdayAnnouncement(this.sim, raw.kind, team, faction, raw.stage, windupSec);
         this.announcements.push({
           seq: typeof raw.seq === 'number' ? raw.seq : this.nextAnnouncementSeq++,
           kind: raw.kind,
-          team: typeof raw.team === 'number' ? raw.team : 0,
-          faction: typeof raw.faction === 'string' ? raw.faction : 'ironbloom',
+          team,
+          teamId: team,
+          faction,
           buildingId: typeof raw.buildingId === 'number' ? raw.buildingId : null,
           ...(raw.stage !== undefined ? { stage: raw.stage } : {}),
+          ...(windupSec !== undefined ? { windupSec } : {}),
           time: typeof raw.time === 'number' ? raw.time : 0,
-          label: typeof raw.label === 'string' ? raw.label : '',
+          label: typeof raw.label === 'string' && raw.label ? raw.label : derived.label,
           rawX: typeof raw.rawX === 'number' ? raw.rawX : null,
           rawZ: typeof raw.rawZ === 'number' ? raw.rawZ : null,
         });
@@ -1040,14 +1127,15 @@ export class SuperweaponModeSystem {
       announcements: this.announcements.map((a) => [
         a.seq,
         a.kind,
-        a.team,
+        a.teamId,
         a.faction,
         a.buildingId,
         a.stage ?? null,
         round2(a.time),
-        a.label,
+        '',
         a.rawX !== null ? round2(a.rawX) : null,
         a.rawZ !== null ? round2(a.rawZ) : null,
+        a.windupSec !== undefined ? round2(a.windupSec) : null,
       ]),
       seenWonders: Array.from(this.seenWonders.entries()),
     });
@@ -1105,15 +1193,29 @@ export class SuperweaponModeSystem {
       for (let i = 0; i < data.announcements.length; i++) {
         const row = data.announcements[i] as unknown[];
         if (!Array.isArray(row) || typeof row[1] !== 'string') continue;
+        const kind = row[1] as DoomsdayAnnouncementKind;
+        const team = Number(row[2]) || 0;
+        const faction = typeof row[3] === 'string' ? row[3] : 'ironbloom';
+        const stage = typeof row[5] === 'number' ? row[5] : undefined;
+        const windupSec =
+          typeof row[10] === 'number' && Number.isFinite(row[10])
+            ? row[10]
+            : kind === 'doomsday_launch'
+              ? this.getStrikeWindupSec()
+              : undefined;
+        const derived = describeDoomsdayAnnouncement(this.sim, kind, team, faction, stage, windupSec);
+        const wireLabel = typeof row[7] === 'string' && row[7] ? row[7] : derived.label;
         this.announcements.push({
           seq: Number(row[0]) || 1,
-          kind: row[1] as DoomsdayAnnouncementKind,
-          team: Number(row[2]) || 0,
-          faction: typeof row[3] === 'string' ? row[3] : 'ironbloom',
+          kind,
+          team,
+          teamId: team,
+          faction,
           buildingId: typeof row[4] === 'number' ? row[4] : null,
-          ...(typeof row[5] === 'number' ? { stage: row[5] } : {}),
+          ...(stage !== undefined ? { stage } : {}),
+          ...(windupSec !== undefined ? { windupSec } : {}),
           time: Number(row[6]) || 0,
-          label: typeof row[7] === 'string' ? row[7] : '',
+          label: wireLabel,
           rawX: typeof row[8] === 'number' ? row[8] : null,
           rawZ: typeof row[9] === 'number' ? row[9] : null,
         });

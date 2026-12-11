@@ -7,11 +7,13 @@
  * with live active-mutator badge, and chosen-value readouts for `MODE_SETTING_FIELDS`.
  */
 
+import { formatCredits, t } from '../i18n/format.js';
 import { FRONT_MENU_ACCENTS, FRONT_MENU_MODES } from './frontMenu.js';
 import { EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 import { handleRovingTabKeydown, syncSelectedTabButton } from './domUtils.js';
 import {
   MODE_SETTING_FIELDS,
+  getBriefOrLabel,
   getModeBrief,
   getModeSettingValue,
   type BriefRoute,
@@ -68,7 +70,12 @@ export const FRONT_SETUP_MODE_META: Readonly<Record<LobbyGameMode, FrontSetupMod
 });
 
 export function getSetupModeMeta(mode: LobbyGameMode): FrontSetupModeMeta {
-  return FRONT_SETUP_MODE_META[mode] ?? FRONT_SETUP_MODE_META.skirmish;
+  const base = FRONT_SETUP_MODE_META[mode] ?? FRONT_SETUP_MODE_META.skirmish;
+  return {
+    ...base,
+    rulesTabTitle: t(`modes.${base.mode}.rulesTabTitle`, undefined, base.rulesTabTitle),
+    deployLabel: t(`modes.${base.mode}.deployLabel`, undefined, base.deployLabel),
+  };
 }
 
 const SETTING_VALUE_LABELS: Readonly<Record<ModeSettingField, Readonly<Record<string, string>>>> = Object.freeze({
@@ -150,7 +157,9 @@ const SETTING_VALUE_LABELS: Readonly<Record<ModeSettingField, Readonly<Record<st
 
 export function formatModeSettingChosenLabel(field: ModeSettingField, value: string): string {
   const table = SETTING_VALUE_LABELS[field];
-  if (table && value in table) return table[value];
+  if (table && value in table) {
+    return t(`uiFront.setup.val.${field}.${value}`, undefined, table[value]);
+  }
   return String(value || '').toUpperCase();
 }
 
@@ -328,12 +337,14 @@ export class FrontSetupController {
       this.taglineEl.title = `${brief.kind}: ${brief.tagline}`;
     }
     if (typeof document === 'undefined') return;
+    const orLabel = getBriefOrLabel();
     const fill = (host: HTMLElement | null, routes: BriefRoute[], isLose: boolean): void => {
       if (!host) return;
       host.replaceChildren(
         ...routes.map((route) => {
           const span = document.createElement('span');
           span.className = `mode-brief-route fs-rt${isLose ? ' ls' : ''}`;
+          span.dataset.or = orLabel;
           span.textContent = route.text;
           span.title = route.detail;
           return span;
@@ -377,7 +388,7 @@ export class FrontSetupController {
     }
     const creditsVal = document.getElementById('lobby-credits-val');
     if (creditsVal) {
-      creditsVal.textContent = `$${Number(startingCredits || 1500).toLocaleString('en-US')}`;
+      creditsVal.textContent = formatCredits(Number(startingCredits || 1500));
     }
   }
 }

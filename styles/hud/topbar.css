@@ -2185,7 +2185,7 @@ body.observer-mode .doomsday-stack {
 
 .nomadic-meter-row {
   display: grid;
-  grid-template-columns: 62px 1fr 42px;
+  grid-template-columns: minmax(62px, max-content) 1fr 42px;
   align-items: center;
   gap: 6px;
 }
@@ -2367,7 +2367,7 @@ body.observer-mode .doomsday-stack {
 
 .monolith-meter-row {
   display: grid;
-  grid-template-columns: 44px 1fr 34px;
+  grid-template-columns: minmax(44px, max-content) 1fr 34px;
   align-items: center;
   gap: 6px;
 }

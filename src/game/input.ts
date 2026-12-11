@@ -37,6 +37,7 @@ import {
   type VisibilitySimLike,
   type VisibilityUnitLike,
 } from './visibilityHelpers.js';
+import { t } from '../i18n/format.js';
 
 /**
  * HUD controls a pointer-locked left click is forwarded to. Anything clickable on the HUD must match it,
@@ -356,35 +357,51 @@ export interface KeybindActionMeta {
 
 export const KEYBINDS_STORAGE_KEY = 'malfuture.keybinds.v1';
 
+function defineKeybindMeta(
+  id: KeybindActionId,
+  defaultLabel: string,
+  category: KeybindActionMeta['category'],
+  defaultCode: string
+): KeybindActionMeta {
+  return Object.freeze({
+    id,
+    get label(): string {
+      return t(`uiHud.keybind.${id}`, undefined, defaultLabel);
+    },
+    category,
+    defaultCode,
+  });
+}
+
 export const KEYBIND_ACTION_META: readonly KeybindActionMeta[] = Object.freeze([
-  { id: 'attackMove', label: 'Attack-Move', category: 'ORDERS', defaultCode: 'KeyG' },
-  { id: 'stop', label: 'Stop Units', category: 'ORDERS', defaultCode: 'KeyZ' },
-  { id: 'packDeploy', label: 'Pack / Deploy MCV', category: 'ORDERS', defaultCode: 'KeyU' },
-  { id: 'powerEmp', label: 'EMP Shockwave', category: 'ORDERS', defaultCode: 'KeyX' },
-  { id: 'powerRecon', label: 'Orbital Sat-Scan', category: 'ORDERS', defaultCode: 'KeyV' },
-  { id: 'powerCatalyst', label: 'Catalyst Strike', category: 'ORDERS', defaultCode: 'KeyC' },
-  { id: 'springSleeper', label: 'Spring Sleeper', category: 'ORDERS', defaultCode: 'KeyJ' },
-  { id: 'compoundLockdown', label: 'Compound Lockdown', category: 'ORDERS', defaultCode: 'KeyL' },
-  { id: 'advanceWonder', label: 'Advance Wonder', category: 'ORDERS', defaultCode: 'KeyY' },
-  { id: 'sabotageFactory', label: 'Sabotage Facility', category: 'ORDERS', defaultCode: 'KeyK' },
-  { id: 'yawLeft', label: 'Rotate Camera Left', category: 'CAMERA', defaultCode: 'KeyQ' },
-  { id: 'yawRight', label: 'Rotate Camera Right', category: 'CAMERA', defaultCode: 'KeyE' },
-  { id: 'yawReset', label: 'Reset Camera Yaw', category: 'CAMERA', defaultCode: 'KeyR' },
-  { id: 'idleWorker', label: 'Cycle Idle Worker', category: 'GROUPS', defaultCode: 'Period' },
-  { id: 'idleCombat', label: 'Cycle Idle Combat', category: 'GROUPS', defaultCode: 'Comma' },
-  { id: 'selectAllArmy', label: 'Select All Army', category: 'GROUPS', defaultCode: 'KeyF' },
-  { id: 'homeYard', label: 'Jump to Home Yard', category: 'SYSTEM', defaultCode: 'KeyH' },
-  { id: 'harvester', label: 'Cycle Harvesters', category: 'SYSTEM', defaultCode: 'KeyI' },
-  { id: 'techTree', label: 'Tech Tree', category: 'SYSTEM', defaultCode: 'KeyT' },
-  { id: 'jumpAlert', label: 'Jump to Alert', category: 'SYSTEM', defaultCode: 'KeyB' },
-  { id: 'pauseAlt', label: 'Pause (Alt)', category: 'SYSTEM', defaultCode: 'Space' },
-  { id: 'pause', label: 'Pause / Resume', category: 'SYSTEM', defaultCode: 'KeyP' },
-  { id: 'muteSfx', label: 'Mute SFX', category: 'SYSTEM', defaultCode: 'KeyM' },
-  { id: 'muteMusic', label: 'Mute Music', category: 'SYSTEM', defaultCode: 'KeyN' },
-  { id: 'settings', label: 'System Settings', category: 'SYSTEM', defaultCode: 'KeyO' },
-  { id: 'toggleDebug', label: 'Telemetry Overlay', category: 'SYSTEM', defaultCode: 'Semicolon' },
-  { id: 'chat', label: 'Toggle Chat', category: 'SYSTEM', defaultCode: 'Enter' },
-  { id: 'voicePtt', label: 'Voice Push-to-Talk', category: 'SYSTEM', defaultCode: 'Backquote' },
+  defineKeybindMeta('attackMove', 'Attack-Move', 'ORDERS', 'KeyG'),
+  defineKeybindMeta('stop', 'Stop Units', 'ORDERS', 'KeyZ'),
+  defineKeybindMeta('packDeploy', 'Pack / Deploy MCV', 'ORDERS', 'KeyU'),
+  defineKeybindMeta('powerEmp', 'EMP Shockwave', 'ORDERS', 'KeyX'),
+  defineKeybindMeta('powerRecon', 'Orbital Sat-Scan', 'ORDERS', 'KeyV'),
+  defineKeybindMeta('powerCatalyst', 'Catalyst Strike', 'ORDERS', 'KeyC'),
+  defineKeybindMeta('springSleeper', 'Spring Sleeper', 'ORDERS', 'KeyJ'),
+  defineKeybindMeta('compoundLockdown', 'Compound Lockdown', 'ORDERS', 'KeyL'),
+  defineKeybindMeta('advanceWonder', 'Advance Wonder', 'ORDERS', 'KeyY'),
+  defineKeybindMeta('sabotageFactory', 'Sabotage Facility', 'ORDERS', 'KeyK'),
+  defineKeybindMeta('yawLeft', 'Rotate Camera Left', 'CAMERA', 'KeyQ'),
+  defineKeybindMeta('yawRight', 'Rotate Camera Right', 'CAMERA', 'KeyE'),
+  defineKeybindMeta('yawReset', 'Reset Camera Yaw', 'CAMERA', 'KeyR'),
+  defineKeybindMeta('idleWorker', 'Cycle Idle Worker', 'GROUPS', 'Period'),
+  defineKeybindMeta('idleCombat', 'Cycle Idle Combat', 'GROUPS', 'Comma'),
+  defineKeybindMeta('selectAllArmy', 'Select All Army', 'GROUPS', 'KeyF'),
+  defineKeybindMeta('homeYard', 'Jump to Home Yard', 'SYSTEM', 'KeyH'),
+  defineKeybindMeta('harvester', 'Cycle Harvesters', 'SYSTEM', 'KeyI'),
+  defineKeybindMeta('techTree', 'Tech Tree', 'SYSTEM', 'KeyT'),
+  defineKeybindMeta('jumpAlert', 'Jump to Alert', 'SYSTEM', 'KeyB'),
+  defineKeybindMeta('pauseAlt', 'Pause (Alt)', 'SYSTEM', 'Space'),
+  defineKeybindMeta('pause', 'Pause / Resume', 'SYSTEM', 'KeyP'),
+  defineKeybindMeta('muteSfx', 'Mute SFX', 'SYSTEM', 'KeyM'),
+  defineKeybindMeta('muteMusic', 'Mute Music', 'SYSTEM', 'KeyN'),
+  defineKeybindMeta('settings', 'System Settings', 'SYSTEM', 'KeyO'),
+  defineKeybindMeta('toggleDebug', 'Telemetry Overlay', 'SYSTEM', 'Semicolon'),
+  defineKeybindMeta('chat', 'Toggle Chat', 'SYSTEM', 'Enter'),
+  defineKeybindMeta('voicePtt', 'Voice Push-to-Talk', 'SYSTEM', 'Backquote'),
 ] as const);
 
 export const DEFAULT_KEYBINDS: Readonly<KeybindMap> = Object.freeze(
@@ -459,13 +476,33 @@ export function getKeybindRefusal(
   code: string,
   context: { voiceCommandsOn?: boolean; observing?: boolean } = {}
 ): string | null {
-  if (/^F([1-9]|1[0-2])$/.test(code)) return 'Function keys are reserved. Press another key (Esc to cancel).';
-  if (!isValidBindableKeyCode(code)) return 'Key reserved or unsupported. Press another key (Esc to cancel).';
+  if (/^F([1-9]|1[0-2])$/.test(code)) {
+    return t(
+      'uiHud.keybind.refusal.functionKey',
+      undefined,
+      'Function keys are reserved. Press another key (Esc to cancel).'
+    );
+  }
+  if (!isValidBindableKeyCode(code)) {
+    return t(
+      'uiHud.keybind.refusal.reserved',
+      undefined,
+      'Key reserved or unsupported. Press another key (Esc to cancel).'
+    );
+  }
   if (code === 'KeyV' && context.voiceCommandsOn) {
-    return 'V is push-to-talk while voice commands are on. Press another key (Esc to cancel).';
+    return t(
+      'uiHud.keybind.refusal.voicePtt',
+      undefined,
+      'V is push-to-talk while voice commands are on. Press another key (Esc to cancel).'
+    );
   }
   if (context.observing && OBSERVER_KEY_CODES.includes(code)) {
-    return 'H, [ and ] control the observer view. Press another key (Esc to cancel).';
+    return t(
+      'uiHud.keybind.refusal.observer',
+      undefined,
+      'H, [ and ] control the observer view. Press another key (Esc to cancel).'
+    );
   }
   return null;
 }
@@ -489,10 +526,15 @@ const KEY_LABEL_MAP: Readonly<Record<string, string>> = Object.freeze({
 
 export function formatKeyCodeLabel(code: string): string {
   if (!code) return '?';
+  if (code === 'Space') return t('uiHud.keybind.key.space', undefined, 'SPACE');
+  if (code === 'Enter') return t('uiHud.keybind.key.enter', undefined, 'ENTER');
+  if (code === 'Backspace') return t('uiHud.keybind.key.backspace', undefined, 'BKSP');
   if (KEY_LABEL_MAP[code]) return KEY_LABEL_MAP[code];
   if (code.startsWith('Key') && code.length === 4) return code.slice(3).toUpperCase();
   if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
-  if (code.startsWith('Numpad')) return `NUM ${code.slice(6).toUpperCase()}`;
+  if (code.startsWith('Numpad')) {
+    return t('uiHud.keybind.key.numpad', { key: code.slice(6).toUpperCase() }, `NUM ${code.slice(6).toUpperCase()}`);
+  }
   return code.toUpperCase();
 }
 
@@ -2743,7 +2785,15 @@ export class InputController {
     if (hitB.type === 'yard') {
       const fac = this._getLocalFaction(sim);
       this.onUiNotify?.(
-        `${getDefName(BUILDINGS.yard, fac)} cannot be sold — press [${formatKeyCodeLabel(this.keybinds.packDeploy)}] to pack into ${getDefName(UNITS.mcv, fac)}`
+        t(
+          'uiHud.input.yardCannotSell',
+          {
+            yard: getDefName(BUILDINGS.yard, fac),
+            key: formatKeyCodeLabel(this.keybinds.packDeploy),
+            mcv: getDefName(UNITS.mcv, fac),
+          },
+          '{yard} cannot be sold — press [{key}] to pack into {mcv}'
+        )
       );
       this._playAudioOrClick('playError');
       return;
@@ -4257,7 +4307,7 @@ export class InputController {
     };
     this.cameraBookmarks.set(num, bookmark);
     this.audio?.playClick?.();
-    this.onUiNotify?.(`Camera bookmark F${num} saved`);
+    this.onUiNotify?.(t('uiHud.input.bookmarkSaved', { num }, 'Camera bookmark F{num} saved'));
     return { ...bookmark };
   }
 
@@ -4346,11 +4396,21 @@ export class InputController {
   }
 
   cycleIdleWorker(sim: InputSimLike | null | undefined = this.getSim()): InputUnitLike | null {
-    return this._cycleIdleUnit(sim, (u) => this._isUnitIdleWorker(u), 'No idle workers', '_idleWorkerCycleIdx');
+    return this._cycleIdleUnit(
+      sim,
+      (u) => this._isUnitIdleWorker(u),
+      t('uiHud.input.noIdleWorkers', undefined, 'No idle workers'),
+      '_idleWorkerCycleIdx'
+    );
   }
 
   cycleIdleCombatUnit(sim: InputSimLike | null | undefined = this.getSim()): InputUnitLike | null {
-    return this._cycleIdleUnit(sim, (u) => this._isUnitIdleCombat(u), 'No idle combat units', '_idleCombatCycleIdx');
+    return this._cycleIdleUnit(
+      sim,
+      (u) => this._isUnitIdleCombat(u),
+      t('uiHud.input.noIdleCombat', undefined, 'No idle combat units'),
+      '_idleCombatCycleIdx'
+    );
   }
 
   _centerOnHomeYard(sim: InputSimLike | null | undefined): void {

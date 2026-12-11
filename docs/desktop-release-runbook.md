@@ -2,9 +2,9 @@
 
 > **Verification status:** Verified end-to-end through `v1.0.0` (all four GitHub Actions platform builds, signed `.sig` artifacts, `latest.json`, and release publication). The live client upgrade verification step (`1.0.0` upgrading in-place to the next patch release) is marked draft until the first follow-up release runs.
 
-This runbook covers cutting, signing, publishing, and verifying a GitHub Release for the MALFUTURE Tauri v2 desktop app so installed clients on macOS, Windows, and Linux receive the in-app update.
+This runbook covers cutting, signing, publishing, and verifying a full MALFUTURE release (production Vercel web deployment + per-locale Tauri v2 desktop builds) triggered by pushing a `v*` Git tag.
 
-Out of scope: Vercel web deployments, generating a new Minisign keypair from scratch, and Apple/Windows OS code signing certificates.
+Out of scope: generating a new Minisign keypair from scratch and Windows Authenticode certificates. macOS builds are Apple Developer ID signed, notarized, and stapled in CI (`Developer ID Application: Raw Context LLC (U65DCW9TAK)`), and Vercel production web deployments run automatically in CI (`deploy-vercel`) after all desktop builds pass.
 
 ## Risk legend
 
@@ -16,7 +16,7 @@ Every command carries one or more tags:
 
 ## How installed clients receive updates
 
-The desktop app runs `UpdateNoticeController` (`src/ui/updateNotice.ts`) backed by `tauri-plugin-updater` and `tauri-plugin-process` (`src-tauri/src/lib.rs`). Installed clients check `https://github.com/ccheney/malfuture/releases/latest/download/latest.json` at four points:
+The desktop app runs `UpdateNoticeController` (`src/ui/updateNotice.ts`) backed by `tauri-plugin-updater` and `tauri-plugin-process` (`src-tauri/src/lib.rs`). Desktop installers are built **per locale** (`en`, `zh-CN`, `ru`, `de`, `es`, `ko`, `ja`) using `MALFUTURE_BUNDLE_LOCALE=<locale>` and `src-tauri/locales/tauri.<locale>.conf.json` so each bundle only ships its own language's voice pack and catalogs. Installed clients check `https://github.com/ccheney/malfuture/releases/latest/download/latest-<locale>.json` (with `latest.json` published as an alias for `latest-en.json` for `v1.0.0` backward compatibility) at four points:
 
 1. Immediately on app launch (`start()` forces a check).
 2. Every 5 minutes (`DEFAULT_DESKTOP_UPDATE_POLL_MS = 300_000`) while open on a non-gameplay screen (lobby, debrief, or replay briefing).
@@ -41,13 +41,10 @@ git commit -m "chore(desktop): release v1.0.1"
 git tag v1.0.1
 git push origin master --tags
 
-# 4. [safe] Wait for all four matrix builds (macOS arm64, macOS x64, Linux, Windows) to finish
+# 4. [safe] Wait for verify, all 28 desktop builds, Vercel prod deploy, and auto-published GitHub Release
 gh run watch
 
-# 5. [operator] Publish the draft release so /releases/latest/download/latest.json goes live
-gh release edit v1.0.1 --draft=false --latest
-
-# 6. [safe] Verify latest.json is reachable and lists all platforms
+# 5. [safe] Verify latest.json is reachable and lists all platforms
 curl -fsSL https://github.com/ccheney/malfuture/releases/latest/download/latest.json | jq .
 ```
 
@@ -60,7 +57,10 @@ Verify each prerequisite before tagging.
 | Bun | `1.4.5` (pinned in `.tool-versions`) | `bun --version` |
 | Rust and Cargo | `1.77.2` or newer | `rustc --version && cargo --version` |
 | GitHub CLI (`gh`) | Authenticated to `ccheney/malfuture` with `repo` scope | `gh auth status` |
-| Signing secret | `TAURI_SIGNING_PRIVATE_KEY` set in repo Actions secrets | `gh secret list -R ccheney/malfuture` |
+| Updater signing secret | `TAURI_SIGNING_PRIVATE_KEY` set in repo Actions secrets | `gh secret list -R ccheney/malfuture` |
+| Apple Developer ID signing secrets | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY` set in repo Actions secrets | `gh secret list -R ccheney/malfuture` |
+| Apple notarization secrets | `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_BASE64` set in repo Actions secrets | `gh secret list -R ccheney/malfuture` |
+| Vercel deployment secrets | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` set in repo Actions secrets | `gh secret list -R ccheney/malfuture` |
 | Updater public key | Non-empty `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` | `jq -r '.plugins.updater.pubkey' src-tauri/tauri.conf.json` |
 
 If `gh` or `vp` reports `No version is set for command` under `asdf`, prefix the command with `ASDF_NODEJS_VERSION=24.22.1` or `ASDF_GITHUB_CLI_VERSION=2.105.0`.
@@ -128,7 +128,7 @@ gh run list --workflow=desktop-release.yml --limit 5
 gh run watch
 ```
 
-The workflow creates a **draft** release (`releaseDraft: true`) and merges each runner's signed updater archive and signature into the draft's `latest.json`. Do not publish the draft while any matrix job is still running; publishing early serves an incomplete `latest.json` that omits unfinished platforms.
+The workflow creates a temporary draft release, uploads every locale installer, `SHA256SUMS.txt`, and `latest-<locale>.json` / `latest.json`, and then atomically publishes the release (`--draft=false --latest`) once all uploads and the Vercel production deployment succeed.
 
 Inspect the draft assets before publishing:
 
@@ -137,7 +137,7 @@ Inspect the draft assets before publishing:
 gh release view v1.0.1 --json isDraft,assets --jq '{isDraft, assets: [.assets[].name]}'
 ```
 
-Expected assets include `latest.json`, macOS `.dmg` and `.app.tar.gz` + `.sig` (arm64 and x64), Windows `.exe` / `.msi` + `.sig`, and Linux `.AppImage` / `.deb` / `.rpm` + `.sig`.
+Expected assets include `latest-<locale>.json` (plus `latest.json` alias for `en`), `SHA256SUMS.txt`, Apple-signed & notarized macOS `.dmg` and `.app.tar.gz` + `.sig` (arm64 and x64), Windows `.exe` / `.msi` + `.sig`, and Linux `.AppImage` / `.deb` / `.rpm` + `.sig`. Each macOS job validates `codesign --verify --deep --strict`, `xcrun stapler validate`, and `spctl --assess` on both the `.app` and `.dmg` before staging artifacts, and `deploy-vercel` deploys production web to Vercel once all desktop jobs succeed.
 
 If `gh run list` shows no run after pushing a tag alongside a brand-new workflow file, trigger the workflow manually on the tag:
 

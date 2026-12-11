@@ -1,0 +1,21 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "MALFUTURE — Estrategia Ciberpunk"
+      }
+    ]
+  },
+  "bundle": {
+    "shortDescription": "Juego gratuito de estrategia ciberpunk en tiempo real",
+    "longDescription": "Dirige a Forjahierro, Cristálida, Pacto Quitina, Directorio Aurelia o Nómadas Óxido en MALFUTURE: estrategia ciberpunk en tiempo real con megaciudades destructibles y multijugador en línea de 2 a 6 jugadores."
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/ccheney/malfuture/releases/latest/download/latest-es.json"
+      ]
+    }
+  }
+}

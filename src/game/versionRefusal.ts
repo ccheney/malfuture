@@ -4,32 +4,64 @@
  * console instead, so the wording is the same everywhere and still debuggable.
  */
 
+import { t } from '../i18n/format.js';
 import { MAPGEN_VERSION } from './types.js';
 
 export type VersionRefusalKind = 'save' | 'autosave' | 'replay' | 'lobbyHost' | 'lobbyPeer' | 'snapshot';
 
-function ageWord(got: unknown, expected: number): 'an older' | 'a newer' | 'a different' {
-  if (got === undefined || got === null) return 'an older';
-  if (typeof got === 'number' && Number.isFinite(got)) return got < expected ? 'an older' : 'a newer';
-  return 'a different';
+function ageKey(got: unknown, expected: number): 'older' | 'newer' | 'different' {
+  if (got === undefined || got === null) return 'older';
+  if (typeof got === 'number' && Number.isFinite(got)) return got < expected ? 'older' : 'newer';
+  return 'different';
 }
+
+const AGE_ENGLISH: Record<'older' | 'newer' | 'different', string> = {
+  older: 'an older',
+  newer: 'a newer',
+  different: 'a different',
+};
 
 /** One plain sentence for the player. */
 export function versionRefusalMessage(kind: VersionRefusalKind, got?: unknown, expected = MAPGEN_VERSION): string {
-  const age = ageWord(got, expected);
+  const age = ageKey(got, expected);
+  const agePhrase = AGE_ENGLISH[age];
   switch (kind) {
     case 'save':
-      return `This save was made on ${age} version of the game and can no longer be loaded.`;
+      return t(
+        `uiFront.version.save.${age}`,
+        undefined,
+        `This save was made on ${agePhrase} version of the game and can no longer be loaded.`
+      );
     case 'autosave':
-      return `Your saved match was made on ${age} version of the game and could not be resumed.`;
+      return t(
+        `uiFront.version.autosave.${age}`,
+        undefined,
+        `Your saved match was made on ${agePhrase} version of the game and could not be resumed.`
+      );
     case 'replay':
-      return `This replay was recorded on ${age} version of the game and can no longer be played.`;
+      return t(
+        `uiFront.version.replay.${age}`,
+        undefined,
+        `This replay was recorded on ${agePhrase} version of the game and can no longer be played.`
+      );
     case 'lobbyHost':
-      return 'The host is running a different version of the game. Reload to update.';
+      return t(
+        'uiFront.version.lobbyHost',
+        undefined,
+        'The host is running a different version of the game. Reload to update.'
+      );
     case 'lobbyPeer':
-      return 'A player tried to join with a different version of the game and was turned away.';
+      return t(
+        'uiFront.version.lobbyPeer',
+        undefined,
+        'A player tried to join with a different version of the game and was turned away.'
+      );
     case 'snapshot':
-      return 'The host is running a different version of the game. Reload to update.';
+      return t(
+        'uiFront.version.snapshot',
+        undefined,
+        'The host is running a different version of the game. Reload to update.'
+      );
   }
 }
 

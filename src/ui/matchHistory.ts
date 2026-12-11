@@ -7,6 +7,8 @@
  */
 
 import { FACTIONS, AI_DIFFICULTIES } from '../game/config.js';
+import { getLocalizedFactionShort } from '../i18n/catalogFormat.js';
+import { formatDurationClock, formatNumber, t } from '../i18n/format.js';
 import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
 
 export const MATCH_HISTORY_STORAGE_KEY = 'malfuture.matchHistory.v1';
@@ -178,50 +180,84 @@ export function formatMatchHistoryBadge(
 ): MatchHistoryBadgeView {
   if (!state || state.totalMatches <= 0) {
     return {
-      text: 'RECORD 0W · 0M',
-      title: 'Local skirmish history — complete a match to track wins by faction and AI difficulty.',
+      text: t('uiFront.history.emptyBadge', undefined, 'RECORD 0W · 0M'),
+      title: t(
+        'uiFront.history.emptyTitle',
+        undefined,
+        'Local skirmish history — complete a match to track wins by faction and AI difficulty.'
+      ),
       hasMatches: false,
     };
   }
 
   const losses = Math.max(0, state.totalMatches - state.totalWins);
-  const parts: string[] = [`${state.totalWins}W–${losses}L`];
+  const parts: string[] = [
+    t('uiFront.history.wlSummary', { wins: state.totalWins, losses }, `${state.totalWins}W–${losses}L`),
+  ];
 
   const facKey = selectedFaction ? selectedFaction.trim().toLowerCase() : '';
   const facRec = facKey && facKey !== 'random' ? state.byFaction[facKey] : undefined;
   if (facRec) {
-    const facShort = FACTIONS[facKey]?.shortName || facKey.toUpperCase();
-    parts.push(`${facShort} ${facRec.wins}W/${facRec.matches}M`);
+    const facShort = FACTIONS[facKey] ? getLocalizedFactionShort(facKey) : facKey.toUpperCase();
+    parts.push(
+      t(
+        'uiFront.history.subRecord',
+        { label: facShort, wins: facRec.wins, matches: facRec.matches },
+        `${facShort} ${facRec.wins}W/${facRec.matches}M`
+      )
+    );
   } else {
     const diffKey = selectedDifficulty ? selectedDifficulty.trim().toLowerCase() : '';
     const diffRec = diffKey ? state.byDifficulty[diffKey] : undefined;
     if (diffRec) {
-      const diffLabel =
-        (AI_DIFFICULTIES as Record<string, { label?: string }>)[diffKey]?.label?.toUpperCase() || diffKey.toUpperCase();
-      parts.push(`${diffLabel} ${diffRec.wins}W/${diffRec.matches}M`);
+      const diffFallback = (AI_DIFFICULTIES as Record<string, { label?: string }>)[diffKey]?.label || diffKey;
+      const diffLabel = t(`modes.difficulty.${diffKey}.label`, undefined, diffFallback).toUpperCase();
+      parts.push(
+        t(
+          'uiFront.history.subRecord',
+          { label: diffLabel, wins: diffRec.wins, matches: diffRec.matches },
+          `${diffLabel} ${diffRec.wins}W/${diffRec.matches}M`
+        )
+      );
     } else {
       const rate = Math.round((state.totalWins / state.totalMatches) * 100);
-      parts.push(`${rate}% WIN`);
+      parts.push(t('uiFront.history.winRate', { rate }, `${rate}% WIN`));
     }
   }
 
-  const tooltipLines: string[] = [`Total: ${state.totalWins}W / ${state.totalMatches}M`];
+  const tooltipLines: string[] = [
+    t(
+      'uiFront.history.tooltipTotal',
+      { wins: state.totalWins, matches: state.totalMatches },
+      `Total: ${state.totalWins}W / ${state.totalMatches}M`
+    ),
+  ];
   const factionEntries = Object.entries(state.byFaction);
   if (factionEntries.length > 0) {
     const facSummary = factionEntries
-      .map(([k, r]) => `${FACTIONS[k]?.shortName || k.toUpperCase()} ${r.wins}W/${r.matches}M`)
+      .map(([k, r]) => {
+        const facShort = FACTIONS[k] ? getLocalizedFactionShort(k) : k.toUpperCase();
+        return t(
+          'uiFront.history.subRecord',
+          { label: facShort, wins: r.wins, matches: r.matches },
+          `${facShort} ${r.wins}W/${r.matches}M`
+        );
+      })
       .join(' · ');
-    tooltipLines.push(`Factions: ${facSummary}`);
+    tooltipLines.push(t('uiFront.history.tooltipFactions', { summary: facSummary }, `Factions: ${facSummary}`));
   }
   const diffEntries = Object.entries(state.byDifficulty);
   if (diffEntries.length > 0) {
     const diffSummary = diffEntries
       .map(([k, r]) => {
-        const lbl = (AI_DIFFICULTIES as Record<string, { label?: string }>)[k]?.label || k;
+        const fallbackLbl = (AI_DIFFICULTIES as Record<string, { label?: string }>)[k]?.label || k;
+        const lbl = t(`modes.difficulty.${k}.label`, undefined, fallbackLbl);
         return `${lbl} ${r.wins}/${r.matches}`;
       })
       .join(' · ');
-    tooltipLines.push(`AI Difficulty: ${diffSummary}`);
+    tooltipLines.push(
+      t('uiFront.history.tooltipDifficulty', { summary: diffSummary }, `AI Difficulty: ${diffSummary}`)
+    );
   }
 
   return {
@@ -411,16 +447,27 @@ export function formatSiegeBestBadge(entry: SiegePersonalBestEntry | null | unde
   if (!entry || (entry.bestWavesCleared <= 0 && entry.bestScore <= 0)) {
     return {
       text: '',
-      title: 'No personal best yet for this map, difficulty, and variant.',
+      title: t(
+        'uiFront.history.siegeEmptyTitle',
+        undefined,
+        'No personal best yet for this map, difficulty, and variant.'
+      ),
       hasRecord: false,
     };
   }
-  const mins = Math.floor((entry.bestSurvivalTimeSec || 0) / 60);
-  const secs = Math.floor((entry.bestSurvivalTimeSec || 0) % 60);
-  const clock = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const clock = formatDurationClock(entry.bestSurvivalTimeSec || 0);
+  const score = formatNumber(entry.bestScore);
   return {
-    text: `BEST W${entry.bestWavesCleared} · ${entry.bestScore.toLocaleString()}`,
-    title: `Personal Best: ${entry.bestWavesCleared} waves cleared · High Score ${entry.bestScore.toLocaleString()} · Time ${clock}`,
+    text: t(
+      'uiFront.history.siegeBestText',
+      { waves: entry.bestWavesCleared, score },
+      `BEST W${entry.bestWavesCleared} · ${score}`
+    ),
+    title: t(
+      'uiFront.history.siegeBestTitle',
+      { waves: entry.bestWavesCleared, score, clock },
+      `Personal Best: ${entry.bestWavesCleared} waves cleared · High Score ${score} · Time ${clock}`
+    ),
     hasRecord: true,
   };
 }
@@ -683,18 +730,28 @@ export function formatGauntletMedalBadge(entry: GauntletMedalEntry | null | unde
   if (!entry || !entry.bestMedal) {
     return {
       text: '',
-      title: 'No medal earned yet for this operation.',
+      title: t('uiFront.history.gauntletEmptyTitle', undefined, 'No medal earned yet for this operation.'),
       medal: null,
       hasMedal: false,
     };
   }
-  const medalLabel = entry.bestMedal.toUpperCase();
-  const mins = Math.floor((entry.bestTimeSec || 0) / 60);
-  const secs = Math.floor((entry.bestTimeSec || 0) % 60);
-  const clock = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const medalLabel = t(`uiFront.medal.${entry.bestMedal}`, undefined, entry.bestMedal.toUpperCase());
+  const clock = formatDurationClock(entry.bestTimeSec || 0);
+  const diffLabel = t(`modes.siege.difficulty.${entry.difficulty}.label`, undefined, entry.difficulty).toUpperCase();
+  const score = formatNumber(entry.bestScore);
   return {
     text: medalLabel,
-    title: `Best Medal: ${medalLabel} (${entry.difficulty.toUpperCase()}) · Time ${clock} · Squad ${entry.bestPreservationPct}% · Score ${entry.bestScore.toLocaleString()}`,
+    title: t(
+      'uiFront.history.gauntletBestTitle',
+      {
+        medal: medalLabel,
+        difficulty: diffLabel,
+        clock,
+        preservation: entry.bestPreservationPct,
+        score,
+      },
+      `Best Medal: ${medalLabel} (${diffLabel}) · Time ${clock} · Squad ${entry.bestPreservationPct}% · Score ${score}`
+    ),
     medal: entry.bestMedal,
     hasMedal: true,
   };

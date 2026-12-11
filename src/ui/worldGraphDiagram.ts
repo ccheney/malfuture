@@ -13,6 +13,8 @@
 import { MAP_SIZE, clamp } from '../engine/math.js';
 import { ROAD_LINK_CLASSES } from '../game/map/worldGraph.js';
 import type { MapTheme, Place, SiegePortalDef, WorldGraph } from '../game/types.js';
+import { t } from '../i18n/format.js';
+import { formatPlaceName } from '../i18n/simFormat.js';
 
 export interface WorldGraphDiagramNode {
   id: number;
@@ -109,19 +111,29 @@ const LINK_CLASS_ORDER: Record<'highway' | 'arterial' | 'track', number> = {
 };
 
 const DISALLOWED_PLACE_RE = /\b(vault|cache|relic|hazard|cryo|geo|stealth|choke|landmark|garrison|sacred)\b/i;
+const DISALLOWED_PLACE_ID_RE =
+  /(?:^|[_-])(vault|cache|relic|hazard|cryo|geo|stealth|choke|landmark|garrison|sacred)(?:$|[_-])/i;
 
 function isDisallowedPlaceRecord(place: Place | undefined): boolean {
   if (!place) return false;
   if (place.kind === 'scene' || place.kind === 'resource') return true;
   const extra = place as unknown as Record<string, unknown>;
-  if (extra.rule || extra.hazardKind || extra.cacheId || extra.vaultId || extra.isRuleKit || extra.isHazard) {
+  if (
+    extra.rule ||
+    extra.hazardKind ||
+    extra.cacheId ||
+    extra.vaultId ||
+    extra.isRuleKit ||
+    extra.isHazard ||
+    extra.disallowed
+  ) {
     return true;
   }
   if (place.kind !== 'base' && place.kind !== 'district' && place.kind !== 'junction' && place.kind !== 'portal') {
     return true;
   }
   if ((place.kind as string) === 'junction' || (place.kind as string) === 'portal') {
-    // Allow road routing through junctions/portals unless explicitly tagged as vault/cache/hazard
+    if (DISALLOWED_PLACE_ID_RE.test(String(place.id || ''))) return true;
     return DISALLOWED_PLACE_RE.test(String(place.name || ''));
   }
   return false;
@@ -192,7 +204,7 @@ function normalizeDiagramPortals(
     if (!p || !Number.isFinite(p.tx) || !Number.isFinite(p.tz)) continue;
     out.push({
       id: String(p.id || `portal_${i + 1}`),
-      name: String(p.name || p.sector || `Breach ${i + 1}`),
+      name: String(p.name || p.sector || t('uiHud.worldGraph.breachFallback', { n: i + 1 }, `Breach ${i + 1}`)),
       tx: clamp(Number(p.tx), 0, mapSize),
       tz: clamp(Number(p.tz), 0, mapSize),
       ...(p.sector ? { sector: String(p.sector) } : {}),
@@ -266,7 +278,9 @@ export function extractWorldGraphDiagramData(
         kind: 'base',
         tx: clamp(p.tx, 0, mapSize),
         tz: clamp(p.tz, 0, mapSize),
-        name: String(p.name || `Base ${baseCounter + 1}`),
+        name: p.name
+          ? formatPlaceName(p)
+          : t('uiHud.worldGraph.baseFallback', { n: baseCounter + 1 }, `Base ${baseCounter + 1}`),
         baseIndex: baseCounter++,
       });
     } else if (p.kind === 'district') {
@@ -275,7 +289,9 @@ export function extractWorldGraphDiagramData(
         kind: 'district',
         tx: clamp(p.tx, 0, mapSize),
         tz: clamp(p.tz, 0, mapSize),
-        name: String(p.name || `District ${districts.length + 1}`),
+        name: p.name
+          ? formatPlaceName(p)
+          : t('uiHud.worldGraph.districtFallback', { n: districts.length + 1 }, `District ${districts.length + 1}`),
         baseIndex: -1,
       });
     }

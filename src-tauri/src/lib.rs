@@ -18,6 +18,7 @@ const DEFAULT_API_BASE: &str = "https://malfuture.com";
 const ALLOWED_API_PATHS: &[&str] = &["/api/matchmake", "/api/signal", "/api/replays"];
 const ALLOWED_REQUEST_HEADERS: &[&str] = &[
     "accept",
+    "accept-language",
     "content-type",
     "x-malfuture-pqc",
     "x-malfuture-signal",
@@ -115,6 +116,116 @@ fn parse_external_url(raw: &str) -> Result<Url, String> {
     }
 }
 
+fn normalize_desktop_locale(raw: &str) -> Option<&'static str> {
+    let mut cleaned = raw.trim();
+    if cleaned.is_empty() {
+        return None;
+    }
+    if let Some(idx) = cleaned.find('.') {
+        cleaned = &cleaned[..idx];
+    }
+    if let Some(idx) = cleaned.find('@') {
+        cleaned = &cleaned[..idx];
+    }
+    let lower = cleaned.replace('_', "-").to_ascii_lowercase();
+    if lower.is_empty() || lower == "c" || lower == "posix" {
+        return None;
+    }
+    let primary = lower.split('-').next().unwrap_or("");
+    match primary {
+        "zh" => Some("zh-CN"),
+        "ru" => Some("ru"),
+        "de" => Some("de"),
+        "es" => Some("es"),
+        "ko" => Some("ko"),
+        "ja" => Some("ja"),
+        "en" => Some("en"),
+        _ => None,
+    }
+}
+
+fn localized_window_title(locale: &str) -> &'static str {
+    match locale {
+        "zh-CN" => "MALFUTURE — 赛博朋克即时战略",
+        "ru" => "MALFUTURE — Киберпанк RTS",
+        "de" => "MALFUTURE — Cyberpunk-Echtzeitstrategie",
+        "es" => "MALFUTURE — Estrategia Ciberpunk",
+        "ko" => "MALFUTURE — 사이버펑크 실시간 전략",
+        "ja" => "MALFUTURE — サイバーパンクRTS",
+        _ => "MALFUTURE — Cyberpunk Real-Time Strategy",
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn detect_macos_apple_language() -> Option<String> {
+    let out = std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleLanguages"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    for line in stdout.lines() {
+        let trimmed = line.trim().trim_matches(|c| c == '"' || c == ',' || c == '(' || c == ')');
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn detect_windows_user_locale() -> Option<String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetUserDefaultLocaleName(lpLocaleName: *mut u16, cchLocaleName: i32) -> i32;
+    }
+    let mut buf = [0u16; 85];
+    let len = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    if len > 1 {
+        return String::from_utf16(&buf[..(len as usize - 1)]).ok();
+    }
+    None
+}
+
+fn detect_system_locale_raw() -> String {
+    if let Ok(explicit) = std::env::var("MALFUTURE_LANG") {
+        let trimmed = explicit.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    if let Some(bundled) = option_env!("MALFUTURE_BUNDLE_LOCALE") {
+        let trimmed = bundled.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(mac_lang) = detect_macos_apple_language() {
+        return mac_lang;
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(win_lang) = detect_windows_user_locale() {
+        return win_lang;
+    }
+    for var in ["LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"] {
+        if let Ok(val) = std::env::var(var) {
+            let first = val.split(':').next().unwrap_or("").trim();
+            if !first.is_empty() && !first.eq_ignore_ascii_case("c") && !first.eq_ignore_ascii_case("posix") {
+                return first.to_string();
+            }
+        }
+    }
+    "en".to_string()
+}
+
+fn detect_system_locale() -> &'static str {
+    let raw = detect_system_locale_raw();
+    normalize_desktop_locale(&raw).unwrap_or("en")
+}
+
 fn has_configured_updater_pubkey(app: &AppHandle) -> bool {
     app.config()
         .plugins
@@ -151,6 +262,13 @@ async fn api_proxy(
             HeaderValue::from_str(v.trim()),
         ) {
             headers.insert(name, val);
+        }
+    }
+
+    if !headers.contains_key(reqwest::header::ACCEPT_LANGUAGE) {
+        let sys_locale = detect_system_locale();
+        if let Ok(lang_val) = HeaderValue::from_str(sys_locale) {
+            headers.insert(reqwest::header::ACCEPT_LANGUAGE, lang_val);
         }
     }
 
@@ -311,6 +429,20 @@ fn is_fullscreen(window: WebviewWindow) -> Result<bool, String> {
 }
 
 #[tauri::command]
+fn get_system_locale() -> String {
+    detect_system_locale_raw()
+}
+
+#[tauri::command]
+fn set_window_title(window: WebviewWindow, title: String) -> Result<(), String> {
+    let clean = title.trim();
+    if clean.is_empty() || clean.len() > 160 {
+        return Err("Invalid window title".to_string());
+    }
+    window.set_title(clean).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
     let parsed = parse_external_url(&url)?;
     app.opener()
@@ -339,6 +471,8 @@ pub fn run() {
         .manage(state)
         .setup(|app| {
             if let Some(win) = app.get_webview_window("main") {
+                let locale = detect_system_locale();
+                let _ = win.set_title(localized_window_title(locale));
                 let _ = win.set_fullscreen(true);
             }
             Ok(())
@@ -349,6 +483,8 @@ pub fn run() {
             install_update,
             toggle_fullscreen,
             is_fullscreen,
+            get_system_locale,
+            set_window_title,
             open_external_url,
         ])
         .run(tauri::generate_context!())
@@ -397,5 +533,23 @@ mod tests {
         assert!(parse_external_url("https://github.com/ccheney/malfuture").is_ok());
         assert!(parse_external_url("file:///etc/passwd").is_err());
         assert!(parse_external_url("javascript:alert(1)").is_err());
+    }
+
+    #[test]
+    fn normalizes_desktop_system_locales_and_titles() {
+        assert_eq!(normalize_desktop_locale("ko-KR"), Some("ko"));
+        assert_eq!(normalize_desktop_locale("ko_KR.UTF-8"), Some("ko"));
+        assert_eq!(normalize_desktop_locale("zh-Hans-CN"), Some("zh-CN"));
+        assert_eq!(normalize_desktop_locale("zh_TW.UTF-8"), Some("zh-CN"));
+        assert_eq!(normalize_desktop_locale("ru_RU.UTF-8"), Some("ru"));
+        assert_eq!(normalize_desktop_locale("de-AT@euro"), Some("de"));
+        assert_eq!(normalize_desktop_locale("es-419"), Some("es"));
+        assert_eq!(normalize_desktop_locale("ja-JP"), Some("ja"));
+        assert_eq!(normalize_desktop_locale("C.UTF-8"), None);
+        assert_eq!(normalize_desktop_locale("fr-FR"), None);
+        assert!(localized_window_title("ko").contains("사이버펑크"));
+        assert!(localized_window_title("ja").contains("サイバーパンク"));
+        assert!(localized_window_title("zh-CN").contains("赛博朋克"));
+        assert!(localized_window_title("ru").contains("Киберпанк"));
     }
 }

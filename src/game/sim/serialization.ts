@@ -251,6 +251,8 @@ interface SavedUnitState extends SavedFactionUnitFields {
   vx?: number;
   vz?: number;
   stuckTimer?: number;
+  pathBlocked?: boolean;
+  pathBlockedReason?: string;
   lastDistToWaypoint?: number;
   cooldown?: number;
   patrolPoints?: Array<{ x: number; z: number }>;
@@ -1076,6 +1078,8 @@ export const serializationMethods = {
         vx: u.vx || 0,
         vz: u.vz || 0,
         stuckTimer: u.stuckTimer || 0,
+        ...(u.pathBlocked ? { pathBlocked: true } : {}),
+        ...(u.pathBlockedReason ? { pathBlockedReason: u.pathBlockedReason } : {}),
         lastDistToWaypoint: Number.isFinite(u.lastDistToWaypoint) ? u.lastDistToWaypoint : 0,
         cooldown: u.cooldown || 0,
         patrolPoints:
@@ -1664,6 +1668,10 @@ export const serializationMethods = {
         if (typeof su.vx === 'number' && Number.isFinite(su.vx)) u.vx = su.vx;
         if (typeof su.vz === 'number' && Number.isFinite(su.vz)) u.vz = su.vz;
         if (typeof su.stuckTimer === 'number' && Number.isFinite(su.stuckTimer)) u.stuckTimer = su.stuckTimer;
+        if (su.pathBlocked) u.pathBlocked = true;
+        if (typeof su.pathBlockedReason === 'string' && su.pathBlockedReason) {
+          u.pathBlockedReason = su.pathBlockedReason;
+        }
         if (typeof su.lastDistToWaypoint === 'number' && Number.isFinite(su.lastDistToWaypoint)) {
           u.lastDistToWaypoint = su.lastDistToWaypoint;
         }

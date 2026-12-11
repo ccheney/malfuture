@@ -1,0 +1,21 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "MALFUTURE — 사이버펑크 실시간 전략"
+      }
+    ]
+  },
+  "bundle": {
+    "shortDescription": "무료 사이버펑크 실시간 전략 게임",
+    "longDescription": "MALFUTURE에서 강철화, 유리뼈, 키틴 서약단, 아우렐리아 집정국, 녹핏줄 유목단을 지휘하며 파괴 가능한 거대 도시에서 2~6인 온라인 실시간 전략 전투를 벌이세요."
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/ccheney/malfuture/releases/latest/download/latest-ko.json"
+      ]
+    }
+  }
+}

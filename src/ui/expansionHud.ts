@@ -27,7 +27,10 @@ import {
   togglePopover,
   wirePopoverAria,
 } from './popoverHelpers.js';
-import { getBonusIconSvg } from './bonusIcons.js';
+import { getBonusIconSvg, type BonusIconKind } from './bonusIcons.js';
+import { getLocalizedFactionShort } from '../i18n/catalogFormat.js';
+import { t } from '../i18n/format.js';
+import { formatDisasterLabel } from '../i18n/simFormat.js';
 
 export type CacheMutatorMode = 'off' | 'standard' | 'chaos';
 export type DisasterMutatorMode = 'off' | 'rare' | 'standard' | 'chaos';
@@ -86,14 +89,45 @@ export interface OwnedAnchorEntry {
   z: number;
 }
 
-const OWNED_LANDMARK_TAGS: Record<string, { label: string; ruleTag: string }> = {
-  substation: { label: 'SUBSTATION', ruleTag: '+60 PWR' },
-  watch_post: { label: 'WATCH POST', ruleTag: '10T RADAR' },
-  geo_reactor: { label: 'GEO REACTOR', ruleTag: '+90 PWR' },
-  overwatch_spire: { label: 'OVERWATCH', ruleTag: '24T RADAR' },
-  nano_gantry: { label: 'NANO GANTRY', ruleTag: '+2.5 HP/s' },
-  skydrop_pad: { label: 'SKYDROP PAD', ruleTag: '90s POD' },
-};
+const OWNED_LANDMARK_TAG_SPECS: Record<string, { labelKey: string; label: string; ruleKey: string; ruleTag: string }> =
+  {
+    substation: {
+      labelKey: 'uiHud.anchors.substation',
+      label: 'SUBSTATION',
+      ruleKey: 'uiHud.anchors.rule.substation',
+      ruleTag: '+60 PWR',
+    },
+    watch_post: {
+      labelKey: 'uiHud.anchors.watchPost',
+      label: 'WATCH POST',
+      ruleKey: 'uiHud.anchors.rule.watchPost',
+      ruleTag: '10T RADAR',
+    },
+    geo_reactor: {
+      labelKey: 'uiHud.anchors.geoReactor',
+      label: 'GEO REACTOR',
+      ruleKey: 'uiHud.anchors.rule.geoReactor',
+      ruleTag: '+90 PWR',
+    },
+    overwatch_spire: {
+      labelKey: 'uiHud.anchors.overwatch',
+      label: 'OVERWATCH',
+      ruleKey: 'uiHud.anchors.rule.overwatch',
+      ruleTag: '24T RADAR',
+    },
+    nano_gantry: {
+      labelKey: 'uiHud.anchors.nanoGantry',
+      label: 'NANO GANTRY',
+      ruleKey: 'uiHud.anchors.rule.nanoGantry',
+      ruleTag: '+2.5 HP/s',
+    },
+    skydrop_pad: {
+      labelKey: 'uiHud.anchors.skydropPad',
+      label: 'SKYDROP PAD',
+      ruleKey: 'uiHud.anchors.rule.skydropPad',
+      ruleTag: '90s POD',
+    },
+  };
 
 /**
  * Collects the tactical map rule anchors held by `playerTeam` itself. Allied anchors are left out:
@@ -115,15 +149,18 @@ export function collectOwnedAnchors(
     (lm, i) => {
       const owner = lm.owner ?? -1;
       if (owner !== playerTeam) return;
-      const meta = OWNED_LANDMARK_TAGS[lm.type] || {
-        label: String(lm.type || 'LANDMARK').toUpperCase(),
-        ruleTag: 'TECH',
-      };
+      const spec = OWNED_LANDMARK_TAG_SPECS[lm.type];
+      const label = spec
+        ? t(spec.labelKey, undefined, spec.label)
+        : lm.type
+          ? String(lm.type).toUpperCase()
+          : t('uiHud.anchors.landmark', undefined, 'LANDMARK');
+      const ruleTag = spec ? t(spec.ruleKey, undefined, spec.ruleTag) : t('uiHud.anchors.rule.tech', undefined, 'TECH');
       anchors.push({
         kind: 'tech_landmark',
         id: lm.id ?? i + 1,
-        label: meta.label,
-        ruleTag: meta.ruleTag,
+        label,
+        ruleTag,
         x: lm.x ?? 0,
         z: lm.z ?? 0,
       });
@@ -139,11 +176,16 @@ export function collectOwnedAnchors(
     if (occCount <= 0 || owner !== playerTeam) continue;
     const isRuin = g.type === 'fortified_ruin';
     const isPrecinct = g.type === 'precinct_bunker';
+    const maxOcc = g.maxOccupants || (isRuin ? 3 : 4);
     anchors.push({
       kind: 'garrison',
       id: g.id ?? i + 1,
-      label: isRuin ? 'FORTIFIED RUIN' : isPrecinct ? 'PRECINCT' : 'STRONGPOINT',
-      ruleTag: `${occCount}/${g.maxOccupants || (isRuin ? 3 : 4)} GAR`,
+      label: isRuin
+        ? t('uiHud.anchors.fortifiedRuin', undefined, 'FORTIFIED RUIN')
+        : isPrecinct
+          ? t('uiHud.anchors.precinct', undefined, 'PRECINCT')
+          : t('uiHud.anchors.strongpoint', undefined, 'STRONGPOINT'),
+      ruleTag: t('uiHud.anchors.rule.gar', { cur: occCount, max: maxOcc }, `${occCount}/${maxOcc} GAR`),
       x: g.x ?? 0,
       z: g.z ?? 0,
     });
@@ -158,8 +200,8 @@ export function collectOwnedAnchors(
     anchors.push({
       kind: 'salvage_relay',
       id: sn.id ?? i + 1,
-      label: 'RELAY',
-      ruleTag: '+1.6 ALY/s',
+      label: t('uiHud.anchors.relay', undefined, 'RELAY'),
+      ruleTag: t('uiHud.anchors.rule.relay', undefined, '+1.6 ALY/s'),
       x: sn.x ?? 0,
       z: sn.z ?? 0,
     });
@@ -174,8 +216,8 @@ export function collectOwnedAnchors(
     anchors.push({
       kind: 'waystation',
       id: ws.id ?? i + 1,
-      label: 'WAYSTATION',
-      ruleTag: 'FREIGHT',
+      label: t('uiHud.anchors.waystation', undefined, 'WAYSTATION'),
+      ruleTag: t('uiHud.anchors.rule.freight', undefined, 'FREIGHT'),
       x: ws.x ?? 0,
       z: ws.z ?? 0,
     });
@@ -190,8 +232,8 @@ export function collectOwnedAnchors(
     anchors.push({
       kind: 'sacred_site',
       id: s.id ?? i + 1,
-      label: 'RESONATOR',
-      ruleTag: 'SACRED',
+      label: t('uiHud.anchors.resonator', undefined, 'RESONATOR'),
+      ruleTag: t('uiHud.anchors.rule.sacred', undefined, 'SACRED'),
       x: s.x ?? 0,
       z: s.z ?? 0,
     });
@@ -256,17 +298,17 @@ export const EXPANSION_MUTATOR_DEFAULTS: Readonly<ExpansionMutators> = Object.fr
   diplomacy: true,
 });
 
-const CACHE_MODES: ReadonlyArray<{ value: CacheMutatorMode; label: string }> = [
-  { value: 'off', label: 'OFF' },
-  { value: 'standard', label: 'STD' },
-  { value: 'chaos', label: 'CHAOS' },
+const CACHE_MODE_SPECS: ReadonlyArray<{ value: CacheMutatorMode; labelKey: string; label: string }> = [
+  { value: 'off', labelKey: 'uiHud.mutators.mode.off', label: 'OFF' },
+  { value: 'standard', labelKey: 'uiHud.mutators.mode.std', label: 'STD' },
+  { value: 'chaos', labelKey: 'uiHud.mutators.mode.chaos', label: 'CHAOS' },
 ];
 
-const DISASTER_MODES: ReadonlyArray<{ value: DisasterMutatorMode; label: string }> = [
-  { value: 'off', label: 'OFF' },
-  { value: 'rare', label: 'RARE' },
-  { value: 'standard', label: 'STD' },
-  { value: 'chaos', label: 'CHAOS' },
+const DISASTER_MODE_SPECS: ReadonlyArray<{ value: DisasterMutatorMode; labelKey: string; label: string }> = [
+  { value: 'off', labelKey: 'uiHud.mutators.mode.off', label: 'OFF' },
+  { value: 'rare', labelKey: 'uiHud.mutators.mode.rare', label: 'RARE' },
+  { value: 'standard', labelKey: 'uiHud.mutators.mode.std', label: 'STD' },
+  { value: 'chaos', labelKey: 'uiHud.mutators.mode.chaos', label: 'CHAOS' },
 ];
 
 function normalizeMutators(raw: Record<string, unknown> = {}): ExpansionMutators {
@@ -323,23 +365,28 @@ function formatHolderLabel(
   isObserver = false
 ): string {
   const neutral = isObserver || playerTeam < 0;
+  const allyTxt = t('uiHud.expansion.ally', undefined, 'ALLY');
+  const hostileTxt = t('uiHud.expansion.hostile', undefined, 'HOSTILE');
   if (teamId != null && teamId >= 0 && sim?.teams?.[teamId]) {
-    const t = sim.teams[teamId];
-    const faction = String(t.faction || 'COMMAND').toUpperCase();
+    const tm = sim.teams[teamId];
+    const faction = tm.faction
+      ? getLocalizedFactionShort(String(tm.faction)).toUpperCase()
+      : t('uiHud.expansion.command', undefined, 'COMMAND');
     if (neutral) {
-      const name = String(t.name || `P${teamId + 1}`).trim();
+      const name = String(tm.name || `P${teamId + 1}`).trim();
       return `${name} · ${faction}`;
     }
-    const rel = isFriendlyTeam(sim, playerTeam, teamId) ? 'ALLY' : 'HOSTILE';
+    const rel = isFriendlyTeam(sim, playerTeam, teamId) ? allyTxt : hostileTxt;
     return `P${teamId + 1} ${faction} · ${rel}`;
   }
   if (allianceTeam != null) {
-    if (neutral) return `TEAM ${allianceTeam}`;
+    const teamTxt = t('uiHud.expansion.teamNum', { n: allianceTeam }, `TEAM ${allianceTeam}`);
+    if (neutral) return teamTxt;
     const pAll = sim?.teams?.[playerTeam]?.allianceTeam;
-    const rel = pAll != null && pAll === allianceTeam ? 'ALLY' : 'HOSTILE';
-    return `TEAM ${allianceTeam} · ${rel}`;
+    const rel = pAll != null && pAll === allianceTeam ? allyTxt : hostileTxt;
+    return `${teamTxt} · ${rel}`;
   }
-  return 'CONTESTED';
+  return t('uiHud.expansion.contested', undefined, 'CONTESTED');
 }
 
 export interface InspectorExtrasContext {
@@ -562,34 +609,36 @@ export class ExpansionHud extends CachedDomController {
         const el = document.createElement('section');
         el.id = 'relic-vault-strip';
         el.className = 'pl';
-        el.setAttribute('aria-label', 'Singularity Core Vault');
+        el.setAttribute('aria-label', t('uiHud.vault.ariaVault', undefined, 'Singularity Core Vault'));
         el.hidden = true;
+        const emptySlotTip = t('uiHud.vault.emptySlot', undefined, 'Empty Core Slot');
+        const readyLabel = t('uiHud.vault.ready', undefined, 'READY');
         el.innerHTML = `
-          <button type="button" id="relic-vault-toggle-btn" class="relic-vault-head relic-vault-head-btn" popovertarget="relic-vault-popover" aria-label="Toggle Core Vault Bonus Breakdown">
-            <span class="relic-vault-label">CORE VAULT</span>
+          <button type="button" id="relic-vault-toggle-btn" class="relic-vault-head relic-vault-head-btn" popovertarget="relic-vault-popover" aria-label="${t('uiHud.vault.ariaToggle', undefined, 'Toggle Core Vault Bonus Breakdown')}">
+            <span class="relic-vault-label">${t('uiHud.vault.label', undefined, 'CORE VAULT')}</span>
             <span id="relic-vault-count" class="relic-vault-count">0/5</span>
           </button>
-          <div class="relic-slots" role="group" aria-label="Singularity Core Slots">
-            <span class="relic-slot" data-slot="0" title="Empty Core Slot"></span>
-            <span class="relic-slot" data-slot="1" title="Empty Core Slot"></span>
-            <span class="relic-slot" data-slot="2" title="Empty Core Slot"></span>
-            <span class="relic-slot" data-slot="3" title="Empty Core Slot"></span>
-            <span class="relic-slot" data-slot="4" title="Empty Core Slot"></span>
+          <div class="relic-slots" role="group" aria-label="${t('uiHud.vault.ariaSlots', undefined, 'Singularity Core Slots')}">
+            <span class="relic-slot" data-slot="0" title="${emptySlotTip}"></span>
+            <span class="relic-slot" data-slot="1" title="${emptySlotTip}"></span>
+            <span class="relic-slot" data-slot="2" title="${emptySlotTip}"></span>
+            <span class="relic-slot" data-slot="3" title="${emptySlotTip}"></span>
+            <span class="relic-slot" data-slot="4" title="${emptySlotTip}"></span>
           </div>
           <div class="relic-divider" aria-hidden="true"></div>
           <div class="relic-tier-badges">
-            <span class="relic-tier-badge tier-1" data-tier="1" title="Core 1 — Industrial Overdrive: +20% VTX & Alloy yield, +15% unit build speed">OVERDRIVE</span>
-            <span class="relic-tier-badge tier-2" data-tier="2" title="Core 2 — Apex Protocol: Faction Combat Doctrine & Calldown">APEX</span>
-            <span class="relic-tier-badge tier-3" data-tier="3" title="Core 3+ — Singularity Supercharge: -40% Catalyst CD, +25% Defense Power">SUPERCHARGE</span>
+            <span class="relic-tier-badge tier-1" data-tier="1" title="${t('uiHud.vault.tier1Tip', undefined, 'Core 1 — Industrial Overdrive: +20% VTX & Alloy yield, +15% unit build speed')}">${t('uiHud.vault.tier1Badge', undefined, 'OVERDRIVE')}</span>
+            <span class="relic-tier-badge tier-2" data-tier="2" title="${t('uiHud.vault.tier2Tip', undefined, 'Core 2 — Apex Protocol: Faction Combat Doctrine & Calldown')}">${t('uiHud.vault.tier2Badge', undefined, 'APEX')}</span>
+            <span class="relic-tier-badge tier-3" data-tier="3" title="${t('uiHud.vault.tier3Tip', undefined, 'Core 3+ — Singularity Supercharge: -40% Catalyst CD, +25% Defense Power')}">${t('uiHud.vault.tier3Badge', undefined, 'SUPERCHARGE')}</span>
           </div>
           <div id="expansion-calldowns" class="calldown-pills" hidden>
-            <button type="button" id="btn-calldown-bunker" class="comic-btn calldown-pill bunker" hidden title="Ironbloom Apex Protocol — Call Orbital Drop-Bunker">
-              <span>DROP-BUNKER</span>
-              <span id="calldown-bunker-timer" class="calldown-timer">READY</span>
+            <button type="button" id="btn-calldown-bunker" class="comic-btn calldown-pill bunker" hidden title="${t('uiHud.vault.dropBunkerTip', undefined, 'Ironbloom Apex Protocol — Call Orbital Drop-Bunker')}">
+              <span>${t('uiHud.vault.dropBunker', undefined, 'DROP-BUNKER')}</span>
+              <span id="calldown-bunker-timer" class="calldown-timer">${readyLabel}</span>
             </button>
-            <button type="button" id="btn-calldown-skydrop" class="comic-btn calldown-pill skydrop" hidden title="Sky-Drop Pad — Deploy Free Drop-Pod Squad">
-              <span>SKY-DROP</span>
-              <span id="calldown-skydrop-timer" class="calldown-timer">READY</span>
+            <button type="button" id="btn-calldown-skydrop" class="comic-btn calldown-pill skydrop" hidden title="${t('uiHud.vault.skyDropTip', undefined, 'Sky-Drop Pad — Deploy Free Drop-Pod Squad')}">
+              <span>${t('uiHud.vault.skyDrop', undefined, 'SKY-DROP')}</span>
+              <span id="calldown-skydrop-timer" class="calldown-timer">${readyLabel}</span>
             </button>
           </div>
           <div id="relic-vault-active-summary" class="relic-vault-active-summary" hidden></div>
@@ -658,7 +707,7 @@ export class ExpansionHud extends CachedDomController {
         pop.id = 'relic-vault-popover';
         pop.className = 'comic-panel relic-vault-popover';
         pop.setAttribute('role', 'dialog');
-        pop.setAttribute('aria-label', 'Core Vault Bonus Breakdown');
+        pop.setAttribute('aria-label', t('uiHud.vault.ariaPopover', undefined, 'Core Vault Bonus Breakdown'));
         this.vaultPopoverEl = pop;
       }
 
@@ -774,39 +823,92 @@ export class ExpansionHud extends CachedDomController {
     localFaction: string,
     effectiveOwned: number
   ): VaultTierSpec[] {
-    if (Array.isArray(bonuses?.tiers) && bonuses.tiers.length > 0) {
-      return bonuses.tiers as VaultTierSpec[];
-    }
     const apexSummary =
       localFaction === 'glassbone'
-        ? '+1 Extra Prism Split on Prism & Rail beams'
+        ? t('uiHud.vault.apexSummary.glassbone', undefined, '+1 Extra Prism Split on Prism & Rail beams')
         : localFaction === 'chitin'
-          ? '2× Vitrix Regen & Global Death Sporelings'
+          ? t('uiHud.vault.apexSummary.chitin', undefined, '2× Vitrix Regen & Global Death Sporelings')
           : localFaction === 'aurelia'
-            ? '+15% Armor & +25% Shield Recharge'
+            ? t('uiHud.vault.apexSummary.aurelia', undefined, '+15% Armor & +25% Shield Recharge')
             : localFaction === 'rustborn'
-              ? '+30% Salvage, +1.2 Siege Splash & Bonus Scrap Crates'
-              : '+20% Armor, +1.5 Siege Splash & 45s Drop-Bunker';
-    return [
+              ? t('uiHud.vault.apexSummary.rustborn', undefined, '+30% Salvage, +1.2 Siege Splash & Bonus Scrap Crates')
+              : t('uiHud.vault.apexSummary.ironbloom', undefined, '+20% Armor, +1.5 Siege Splash & 45s Drop-Bunker');
+    const localizedSpecs: VaultTierSpec[] = [
       {
         tier: 1,
-        name: 'Industrial Overdrive',
-        active: effectiveOwned >= 1,
-        summary: '+20% VTX & Alloy yield, +15% unit build speed',
+        name: t('uiHud.vault.tier1Name', undefined, 'Industrial Overdrive'),
+        active: effectiveOwned >= 1 || Boolean(bonuses?.industrialOverdrive),
+        summary: t('uiHud.vault.tier1Summary', undefined, '+20% VTX & Alloy yield, +15% unit build speed'),
       },
       {
         tier: 2,
-        name: 'Apex Protocol',
-        active: effectiveOwned >= 2,
+        name: t('uiHud.vault.tier2Name', undefined, 'Apex Protocol'),
+        active: effectiveOwned >= 2 || Boolean(bonuses?.apexProtocol),
         summary: apexSummary,
       },
       {
         tier: 3,
-        name: 'Singularity Supercharge',
-        active: effectiveOwned >= 3,
-        summary: '+25% Defense damage & fire rate, -40% Catalyst CD',
+        name: t('uiHud.vault.tier3Name', undefined, 'Singularity Supercharge'),
+        active: effectiveOwned >= 3 || Boolean(bonuses?.singularitySupercharge),
+        summary: t('uiHud.vault.tier3Summary', undefined, '+25% Defense damage & fire rate, -40% Catalyst CD'),
       },
     ];
+    if (Array.isArray(bonuses?.tiers) && bonuses.tiers.length > 0) {
+      return (bonuses.tiers as VaultTierSpec[]).map((bt) => {
+        const match = localizedSpecs.find((ls) => ls.tier === bt.tier);
+        return match ? { ...match, active: Boolean(bt.active) } : bt;
+      });
+    }
+    return localizedSpecs;
+  }
+
+  _resolveVaultActiveEffectItems(
+    bonuses: AnyRecord | null | undefined,
+    localFaction: string,
+    effectiveOwned: number
+  ): Array<{ label: string; icon: BonusIconKind }> {
+    const out: Array<{ label: string; icon: BonusIconKind }> = [];
+    if (effectiveOwned >= 1 || bonuses?.industrialOverdrive) {
+      out.push({
+        label: t('uiHud.vault.activeChip.overdrive', undefined, '+20% VTX/ALY · +15% BUILD'),
+        icon: 'yield',
+      });
+    }
+    if (effectiveOwned >= 2 || bonuses?.apexProtocol) {
+      if (localFaction === 'glassbone') {
+        out.push({ label: t('uiHud.vault.activeChip.glassbone', undefined, 'APEX: +1 BEAM CHAIN'), icon: 'chain' });
+      } else if (localFaction === 'chitin') {
+        out.push({
+          label: t('uiHud.vault.activeChip.chitin', undefined, 'APEX: 2× REGEN · SPORELINGS'),
+          icon: 'repair',
+        });
+      } else if (localFaction === 'aurelia') {
+        out.push({
+          label: t('uiHud.vault.activeChip.aurelia', undefined, 'APEX: +15% ARMOR · +1 CHAIN'),
+          icon: 'chain',
+        });
+      } else if (localFaction === 'rustborn') {
+        out.push({
+          label: t('uiHud.vault.activeChip.rustborn', undefined, 'APEX: +30% SALVAGE · +1.2 SPLASH'),
+          icon: 'yield',
+        });
+      } else {
+        out.push({
+          label: t('uiHud.vault.activeChip.ironbloom', undefined, 'APEX: +20% ARMOR · DROP-BUNKER'),
+          icon: 'drop',
+        });
+      }
+    }
+    if (effectiveOwned >= 3 || bonuses?.singularitySupercharge) {
+      out.push({
+        label: t('uiHud.vault.activeChip.supercharge', undefined, '+25% DEF · -40% CATALYST'),
+        icon: 'aura',
+      });
+    }
+    if (out.length === 0 && Array.isArray(bonuses?.activeEffects) && bonuses.activeEffects.length > 0) {
+      return (bonuses.activeEffects as string[]).map((label) => ({ label, icon: 'aura' as BonusIconKind }));
+    }
+    return out;
   }
 
   _resolveVaultActiveEffects(
@@ -814,24 +916,7 @@ export class ExpansionHud extends CachedDomController {
     localFaction: string,
     effectiveOwned: number
   ): string[] {
-    if (Array.isArray(bonuses?.activeEffects) && bonuses.activeEffects.length > 0) {
-      return bonuses.activeEffects as string[];
-    }
-    const out: string[] = [];
-    if (effectiveOwned >= 1 || bonuses?.industrialOverdrive) {
-      out.push('+20% VTX/ALY · +15% BUILD');
-    }
-    if (effectiveOwned >= 2 || bonuses?.apexProtocol) {
-      if (localFaction === 'glassbone') out.push('APEX: +1 BEAM CHAIN');
-      else if (localFaction === 'chitin') out.push('APEX: 2× REGEN · SPORELINGS');
-      else if (localFaction === 'aurelia') out.push('APEX: +15% ARMOR · +1 CHAIN');
-      else if (localFaction === 'rustborn') out.push('APEX: +30% SALVAGE · +1.2 SPLASH');
-      else out.push('APEX: +20% ARMOR · DROP-BUNKER');
-    }
-    if (effectiveOwned >= 3 || bonuses?.singularitySupercharge) {
-      out.push('+25% DEF · -40% CATALYST');
-    }
-    return out;
+    return this._resolveVaultActiveEffectItems(bonuses, localFaction, effectiveOwned).map((e) => e.label);
   }
 
   _renderVaultPopover(data: VaultPopoverData): void {
@@ -842,7 +927,7 @@ export class ExpansionHud extends CachedDomController {
       data.effectiveOwned,
       data.totalCores,
       data.localFaction,
-      data.tiers.map((t) => `${t.tier}:${t.active ? 1 : 0}:${t.summary}`).join('|'),
+      data.tiers.map((tier) => `${tier.tier}:${tier.active ? 1 : 0}:${tier.summary}`).join('|'),
       socketLines,
       data.ascLine,
     ].join('#');
@@ -855,30 +940,48 @@ export class ExpansionHud extends CachedDomController {
     head.className = 'rv-pop-head';
     const title = document.createElement('span');
     title.className = 'rv-pop-title';
-    title.textContent = 'SINGULARITY CORE VAULT';
+    title.textContent = t('uiHud.vault.popoverTitle', undefined, 'SINGULARITY CORE VAULT');
     const count = document.createElement('span');
     count.className = 'rv-pop-count';
-    count.textContent = `${data.effectiveOwned}/${Math.max(data.totalCores, 0)} SOCKETED`;
+    count.textContent = t(
+      'uiHud.vault.socketedCount',
+      { owned: data.effectiveOwned, total: Math.max(data.totalCores, 0) },
+      `${data.effectiveOwned}/${Math.max(data.totalCores, 0)} SOCKETED`
+    );
     head.append(title, count);
 
     const tiersWrap = document.createElement('div');
     tiersWrap.className = 'rv-pop-tiers';
-    for (const t of data.tiers) {
+    for (const tierSpec of data.tiers) {
       const row = document.createElement('div');
-      row.className = `rv-pop-tier-row tier-${t.tier}${t.active ? ' is-active' : ' is-locked'}`;
+      row.className = `rv-pop-tier-row tier-${tierSpec.tier}${tierSpec.active ? ' is-active' : ' is-locked'}`;
       const top = document.createElement('div');
       top.className = 'rv-pop-tier-top';
       const name = document.createElement('span');
       name.className = 'rv-pop-tier-name';
-      name.textContent = `T${t.tier} · ${t.name} (${t.tier}${t.tier >= 3 ? '+' : ''} Core${t.tier > 1 ? 's' : ''})`;
+      const coreReq = `${tierSpec.tier}${tierSpec.tier >= 3 ? '+' : ''}`;
+      name.textContent =
+        tierSpec.tier === 1
+          ? t(
+              'uiHud.vault.tierRowOne',
+              { tier: tierSpec.tier, name: tierSpec.name, req: coreReq },
+              `T${tierSpec.tier} · ${tierSpec.name} (${coreReq} Core)`
+            )
+          : t(
+              'uiHud.vault.tierRowOther',
+              { tier: tierSpec.tier, name: tierSpec.name, req: coreReq },
+              `T${tierSpec.tier} · ${tierSpec.name} (${coreReq} Cores)`
+            );
       const badge = document.createElement('span');
-      badge.className = `rv-pop-state ${t.active ? 'is-active' : 'is-locked'}`;
-      badge.textContent = t.active ? 'ACTIVE' : 'LOCKED';
+      badge.className = `rv-pop-state ${tierSpec.active ? 'is-active' : 'is-locked'}`;
+      badge.textContent = tierSpec.active
+        ? t('uiHud.vault.stateActive', undefined, 'ACTIVE')
+        : t('uiHud.vault.stateLocked', undefined, 'LOCKED');
       top.append(name, badge);
 
       const desc = document.createElement('div');
       desc.className = 'rv-pop-tier-desc';
-      desc.textContent = t.summary;
+      desc.textContent = tierSpec.summary;
       row.append(top, desc);
       tiersWrap.appendChild(row);
     }
@@ -887,13 +990,24 @@ export class ExpansionHud extends CachedDomController {
     socketsWrap.className = 'rv-pop-section';
     const socketsHdr = document.createElement('div');
     socketsHdr.className = 'rv-pop-sec-label';
-    socketsHdr.textContent = 'SOCKETED STRUCTURES';
+    socketsHdr.textContent = t('uiHud.vault.socketedStructures', undefined, 'SOCKETED STRUCTURES');
     socketsWrap.appendChild(socketsHdr);
     if (data.socketedEntries.length > 0) {
       for (const entry of data.socketedEntries) {
         const item = document.createElement('div');
         item.className = 'rv-pop-socket-item';
-        item.textContent = `◆ ${entry.name} · ${entry.count} Core${entry.count > 1 ? 's' : ''}`;
+        item.textContent =
+          entry.count === 1
+            ? t(
+                'uiHud.vault.socketItemOne',
+                { name: entry.name, count: entry.count },
+                `◆ ${entry.name} · ${entry.count} Core`
+              )
+            : t(
+                'uiHud.vault.socketItemOther',
+                { name: entry.name, count: entry.count },
+                `◆ ${entry.name} · ${entry.count} Cores`
+              );
         socketsWrap.appendChild(item);
       }
     } else {
@@ -901,7 +1015,11 @@ export class ExpansionHud extends CachedDomController {
       empty.className = 'rv-pop-socket-empty';
       const yardName = getDefName(BUILDINGS.yard, data.localFaction || 'ironbloom');
       const techName = getDefName(BUILDINGS.tech, data.localFaction || 'ironbloom');
-      empty.textContent = `Deliver Singularity Cores to ${yardName} or ${techName}`;
+      empty.textContent = t(
+        'uiHud.vault.deliverCores',
+        { yard: yardName, tech: techName },
+        `Deliver Singularity Cores to ${yardName} or ${techName}`
+      );
       socketsWrap.appendChild(empty);
     }
 
@@ -928,13 +1046,13 @@ export class ExpansionHud extends CachedDomController {
             <div class="cataclysm-left">
               <span class="cataclysm-dot" aria-hidden="true"></span>
               <div>
-                <div id="cataclysm-title" class="cataclysm-title">ORBITAL RE-ENTRY</div>
-                <div id="cataclysm-sub" class="cataclysm-sub">TRAJECTORY LOCKED</div>
+                <div id="cataclysm-title" class="cataclysm-title">${t('uiHud.cataclysm.defaultTitle', undefined, 'ORBITAL RE-ENTRY')}</div>
+                <div id="cataclysm-sub" class="cataclysm-sub">${t('uiHud.cataclysm.defaultSub', undefined, 'TRAJECTORY LOCKED')}</div>
               </div>
             </div>
             <div class="cataclysm-right">
               <span id="cataclysm-timer" class="cataclysm-timer">T-12.0s</span>
-              <button type="button" id="cataclysm-jump-btn" class="comic-btn cataclysm-jump-btn" hidden>LOCATE</button>
+              <button type="button" id="cataclysm-jump-btn" class="comic-btn cataclysm-jump-btn" hidden>${t('uiHud.cataclysm.locate', undefined, 'LOCATE')}</button>
             </div>
           </div>
           <div class="cataclysm-bar-track">
@@ -975,12 +1093,27 @@ export class ExpansionHud extends CachedDomController {
         const el = document.createElement('section');
         el.id = 'ascendance-banner';
         el.setAttribute('role', 'region');
-        el.setAttribute('aria-label', 'Strategic Victory Countdowns');
+        el.setAttribute('aria-label', t('uiHud.ascendance.ariaRegion', undefined, 'Strategic Victory Countdowns'));
         el.hidden = true;
         const specs = [
-          { key: 'relic', title: '◆ SINGULARITY ASCENDANCE', holder: 'P1 · ALLY', clock: '05:00' },
-          { key: 'sacred', title: '◈ SACRED RESONATORS', holder: '3/3 · ALLY', clock: '06:00' },
-          { key: 'wonder', title: '★ WONDER ASCENDANCE', holder: 'P1 · ALLY', clock: '04:00' },
+          {
+            key: 'relic',
+            title: t('uiHud.ascendance.relicTitle', undefined, '◆ SINGULARITY ASCENDANCE'),
+            holder: 'P1 · ALLY',
+            clock: '05:00',
+          },
+          {
+            key: 'sacred',
+            title: t('uiHud.ascendance.sacredTitle', undefined, '◈ SACRED RESONATORS'),
+            holder: '3/3 · ALLY',
+            clock: '06:00',
+          },
+          {
+            key: 'wonder',
+            title: t('uiHud.ascendance.wonderTitle', undefined, '★ WONDER ASCENDANCE'),
+            holder: 'P1 · ALLY',
+            clock: '04:00',
+          },
         ] as const;
         for (const spec of specs) {
           const row = document.createElement('div');
@@ -1002,7 +1135,7 @@ export class ExpansionHud extends CachedDomController {
           const kicker = document.createElement('span');
           kicker.id = `ascendance-${spec.key}-kicker`;
           kicker.className = 'ascendance-kicker';
-          kicker.textContent = 'VICTORY COUNTDOWN';
+          kicker.textContent = t('uiHud.ascendance.kicker.victory', undefined, 'VICTORY COUNTDOWN');
           kickerRow.append(beacon, kicker);
 
           const titleEl = document.createElement('span');
@@ -1075,7 +1208,7 @@ export class ExpansionHud extends CachedDomController {
         el.hidden = true;
         el.innerHTML = `
           <div class="owned-anchors-head">
-            <span class="owned-anchors-title">◈ ANCHORS</span>
+            <span class="owned-anchors-title">${t('uiHud.anchors.stripTitle', undefined, '◈ ANCHORS')}</span>
             <span id="owned-anchors-count" class="owned-anchors-count">0</span>
           </div>
           <div id="owned-anchors-list" class="owned-anchors-list"></div>
@@ -1114,31 +1247,32 @@ export class ExpansionHud extends CachedDomController {
 
     const renderSeg = (
       key: string,
-      options: ReadonlyArray<{ value: string; label: string }>,
+      options: ReadonlyArray<{ value: string; labelKey: string; label: string }>,
       current: string
     ): string =>
       options
         .map((opt) => {
           const active = opt.value === current;
-          return `<button type="button" class="mutator-seg-btn${active ? ' active' : ''}" data-mutator="${key}" data-value="${opt.value}" aria-pressed="${active}" tabindex="${active ? 0 : -1}">${opt.label}</button>`;
+          const lbl = t(opt.labelKey, undefined, opt.label);
+          return `<button type="button" class="mutator-seg-btn${active ? ' active' : ''}" data-mutator="${key}" data-value="${opt.value}" aria-pressed="${active}" tabindex="${active ? 0 : -1}">${lbl}</button>`;
         })
         .join('');
 
     return `
       <div class="mutator-panel" data-mutator-panel>
         <div class="mutator-head">
-          <span class="mutator-title">Tactical Mutators</span>
+          <span class="mutator-title">${t('uiHud.mutators.title', undefined, 'Tactical Mutators')}</span>
           <div class="mutator-head-right">
-            <span class="mutator-meta">Match Rules</span>
-            <button type="button" class="comic-btn mutator-reset-btn" data-mutator-reset title="Reset mutators to standard defaults">Reset Defaults</button>
+            <span class="mutator-meta">${t('uiHud.mutators.matchRules', undefined, 'Match Rules')}</span>
+            <button type="button" class="comic-btn mutator-reset-btn" data-mutator-reset title="${t('uiHud.mutators.resetTip', undefined, 'Reset mutators to standard defaults')}">${t('uiHud.mutators.reset', undefined, 'Reset Defaults')}</button>
           </div>
         </div>
         <div class="mutator-grid">
           <div class="mutator-item">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
-                <label class="mutator-label" for="mut-relics">Singularity Relics</label>
-                <span class="mutator-sub">Ancient orbital cores &amp; vault tiers</span>
+                <label class="mutator-label" for="mut-relics">${t('modes.mutator.relics.label', undefined, 'Singularity Relics')}</label>
+                <span class="mutator-sub">${t('uiHud.mutators.relicsSub', undefined, 'Ancient orbital cores & vault tiers')}</span>
               </div>
               <input type="checkbox" id="mut-relics" class="mutator-switch" data-mutator="relics"${m.relics ? ' checked' : ''}>
             </div>
@@ -1147,8 +1281,8 @@ export class ExpansionHud extends CachedDomController {
           <div class="mutator-item${m.relics ? '' : ' is-disabled'}" data-mutator-item="relicVictory">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
-                <label class="mutator-label" for="mut-relic-victory">Relic Victory</label>
-                <span class="mutator-sub">300s ascendance countdown win condition</span>
+                <label class="mutator-label" for="mut-relic-victory">${t('uiHud.mutators.relicVictoryLabel', undefined, 'Relic Victory')}</label>
+                <span class="mutator-sub">${t('uiHud.mutators.relicVictorySub', undefined, '300s ascendance countdown win condition')}</span>
               </div>
               <input type="checkbox" id="mut-relic-victory" class="mutator-switch" data-mutator="relicVictory"${m.relicVictory ? ' checked' : ''}${m.relics ? '' : ' disabled'}>
             </div>
@@ -1157,8 +1291,8 @@ export class ExpansionHud extends CachedDomController {
           <div class="mutator-item">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
-                <label class="mutator-label" for="mut-bridges">Destructible Bridges</label>
-                <span class="mutator-sub">Bridge collapse &amp; Sapper holo-repairs</span>
+                <label class="mutator-label" for="mut-bridges">${t('modes.mutator.bridges.label', undefined, 'Destructible Bridges')}</label>
+                <span class="mutator-sub">${t('uiHud.mutators.bridgesSub', undefined, 'Bridge collapse & Sapper holo-repairs')}</span>
               </div>
               <input type="checkbox" id="mut-bridges" class="mutator-switch" data-mutator="bridges"${m.bridges ? ' checked' : ''}>
             </div>
@@ -1167,8 +1301,8 @@ export class ExpansionHud extends CachedDomController {
           <div class="mutator-item">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
-                <label class="mutator-label" for="mut-sacred">Sacred Resonators</label>
-                <span class="mutator-sub">3-spire King-of-the-Hill control victory</span>
+                <label class="mutator-label" for="mut-sacred">${t('uiHud.mutators.sacredLabel', undefined, 'Sacred Resonators')}</label>
+                <span class="mutator-sub">${t('uiHud.mutators.sacredSub', undefined, '3-spire King-of-the-Hill control victory')}</span>
               </div>
               <input type="checkbox" id="mut-sacred" class="mutator-switch" data-mutator="sacredVictory"${m.sacredVictory ? ' checked' : ''}>
             </div>
@@ -1177,8 +1311,8 @@ export class ExpansionHud extends CachedDomController {
           <div class="mutator-item">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
-                <label class="mutator-label" for="mut-wonders">Wonders</label>
-                <span class="mutator-sub">3-stage Wonders &amp; 240s Ascendance victory</span>
+                <label class="mutator-label" for="mut-wonders">${t('modes.mutator.wonders.label', undefined, 'Wonders')}</label>
+                <span class="mutator-sub">${t('uiHud.mutators.wondersSub', undefined, '3-stage Wonders & 240s Ascendance victory')}</span>
               </div>
               <input type="checkbox" id="mut-wonders" class="mutator-switch" data-mutator="wonders"${m.wonders ? ' checked' : ''}>
             </div>
@@ -1187,8 +1321,8 @@ export class ExpansionHud extends CachedDomController {
           <div class="mutator-item">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
-                <label class="mutator-label" for="mut-scene-rules">Scene Rules &amp; Anchors</label>
-                <span class="mutator-sub">Substations, watch posts, ruins &amp; sealable leaks</span>
+                <label class="mutator-label" for="mut-scene-rules">${t('modes.mutator.sceneRules.label', undefined, 'Scene Rules & Anchors')}</label>
+                <span class="mutator-sub">${t('uiHud.mutators.sceneRulesSub', undefined, 'Substations, watch posts, ruins & sealable leaks')}</span>
               </div>
               <input type="checkbox" id="mut-scene-rules" class="mutator-switch" data-mutator="sceneRules"${m.sceneRules ? ' checked' : ''}>
             </div>
@@ -1197,8 +1331,8 @@ export class ExpansionHud extends CachedDomController {
           <div class="mutator-item">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
-                <label class="mutator-label" for="mut-diplomacy">Diplomacy</label>
-                <span class="mutator-sub">Stances &amp; bounties between human players</span>
+                <label class="mutator-label" for="mut-diplomacy">${t('modes.mutator.diplomacy.label', undefined, 'Diplomacy')}</label>
+                <span class="mutator-sub">${t('uiHud.mutators.diplomacySub', undefined, 'Stances & bounties between human players')}</span>
               </div>
               <input type="checkbox" id="mut-diplomacy" class="mutator-switch" data-mutator="diplomacy"${m.diplomacy ? ' checked' : ''}>
             </div>
@@ -1206,21 +1340,21 @@ export class ExpansionHud extends CachedDomController {
 
           <div class="mutator-item">
             <div class="mutator-label-wrap">
-              <span class="mutator-label">Supply Caches</span>
-              <span class="mutator-sub">Salvage drop frequency across sectors</span>
+              <span class="mutator-label">${t('modes.mutator.caches.label', undefined, 'Supply Caches')}</span>
+              <span class="mutator-sub">${t('uiHud.mutators.cachesSub', undefined, 'Salvage drop frequency across sectors')}</span>
             </div>
-            <div class="mutator-seg-group" role="group" aria-label="Supply Caches">
-              ${renderSeg('caches', CACHE_MODES, m.caches)}
+            <div class="mutator-seg-group" role="group" aria-label="${t('modes.mutator.caches.label', undefined, 'Supply Caches')}">
+              ${renderSeg('caches', CACHE_MODE_SPECS, m.caches)}
             </div>
           </div>
 
           <div class="mutator-item">
             <div class="mutator-label-wrap">
-              <span class="mutator-label">Cataclysm Disasters</span>
-              <span class="mutator-sub">Orbital crashes &amp; seismic events</span>
+              <span class="mutator-label">${t('modes.mutator.disasters.label', undefined, 'Cataclysm Disasters')}</span>
+              <span class="mutator-sub">${t('uiHud.mutators.disastersSub', undefined, 'Orbital crashes & seismic events')}</span>
             </div>
-            <div class="mutator-seg-group" role="group" aria-label="Cataclysm Disasters">
-              ${renderSeg('disasters', DISASTER_MODES, m.disasters)}
+            <div class="mutator-seg-group" role="group" aria-label="${t('modes.mutator.disasters.label', undefined, 'Cataclysm Disasters')}">
+              ${renderSeg('disasters', DISASTER_MODE_SPECS, m.disasters)}
             </div>
           </div>
         </div>
@@ -1378,8 +1512,9 @@ export class ExpansionHud extends CachedDomController {
 
     let friendlySocketed = 0;
     let friendlyCarried = 0;
+    const inactiveSlotTip = t('uiHud.vault.inactiveSlot', undefined, 'Inactive Slot');
     const slotClasses: string[] = Array.from({ length: slotCount }, () => 'is-inactive');
-    const slotTitles: string[] = Array.from({ length: slotCount }, () => 'Inactive Slot');
+    const slotTitles: string[] = Array.from({ length: slotCount }, () => inactiveSlotTip);
 
     if (Array.isArray(relicsList) && relicsList.length > 0) {
       for (let i = 0; i < relicsList.length; i++) {
@@ -1389,31 +1524,33 @@ export class ExpansionHud extends CachedDomController {
           if (isObserver) {
             const holderName = String(sim.teams?.[r.socketTeam]?.name || `P${r.socketTeam + 1}`).trim();
             slotClasses[i] = 'is-friendly-socket';
-            slotTitles[i] = `Core: Socketed by ${holderName}`;
+            slotTitles[i] = t('uiHud.vault.slotSocketedBy', { name: holderName }, `Core: Socketed by ${holderName}`);
           } else if (isFriendlyTeam(sim, playerTeam, r.socketTeam)) {
             friendlySocketed++;
             slotClasses[i] = 'is-friendly-socket';
-            slotTitles[i] = 'Core: Socketed in Friendly Vault';
+            slotTitles[i] = t('uiHud.vault.slotFriendlySocket', undefined, 'Core: Socketed in Friendly Vault');
           } else {
             slotClasses[i] = 'is-enemy';
-            slotTitles[i] = 'Core: Socketed by Hostile Force';
+            slotTitles[i] = t('uiHud.vault.slotHostileSocket', undefined, 'Core: Socketed by Hostile Force');
           }
         } else if (r.carrierTeam != null && r.carrierTeam >= 0) {
           if (isObserver) {
             const holderName = String(sim.teams?.[r.carrierTeam]?.name || `P${r.carrierTeam + 1}`).trim();
             slotClasses[i] = 'is-friendly-carrier';
-            slotTitles[i] = `Core: Carried by ${holderName}`;
+            slotTitles[i] = t('uiHud.vault.slotCarriedBy', { name: holderName }, `Core: Carried by ${holderName}`);
           } else if (isFriendlyTeam(sim, playerTeam, r.carrierTeam)) {
             friendlyCarried++;
             slotClasses[i] = 'is-friendly-carrier';
-            slotTitles[i] = 'Core: Carried by Friendly Unit';
+            slotTitles[i] = t('uiHud.vault.slotFriendlyCarrier', undefined, 'Core: Carried by Friendly Unit');
           } else {
             slotClasses[i] = 'is-enemy';
-            slotTitles[i] = 'Core: Carried by Hostile Unit';
+            slotTitles[i] = t('uiHud.vault.slotHostileCarrier', undefined, 'Core: Carried by Hostile Unit');
           }
         } else {
           slotClasses[i] = 'is-ground';
-          slotTitles[i] = r.exposed ? 'Core: Unclaimed (Beacon Exposed)' : 'Core: Unclaimed in Sector';
+          slotTitles[i] = r.exposed
+            ? t('uiHud.vault.slotExposed', undefined, 'Core: Unclaimed (Beacon Exposed)')
+            : t('uiHud.vault.slotUnclaimed', undefined, 'Core: Unclaimed in Sector');
         }
       }
     } else if (summary) {
@@ -1431,13 +1568,13 @@ export class ExpansionHud extends CachedDomController {
       for (let i = 0; i < total; i++) {
         if (i < friendlySocketed) {
           slotClasses[i] = 'is-friendly-socket';
-          slotTitles[i] = 'Socketed Core';
+          slotTitles[i] = t('uiHud.vault.slotSummarySocketed', undefined, 'Socketed Core');
         } else if (i < friendlySocketed + friendlyCarried) {
           slotClasses[i] = 'is-friendly-carrier';
-          slotTitles[i] = 'Carried Core';
+          slotTitles[i] = t('uiHud.vault.slotSummaryCarried', undefined, 'Carried Core');
         } else {
           slotClasses[i] = 'is-ground';
-          slotTitles[i] = 'Unclaimed / Enemy Core';
+          slotTitles[i] = t('uiHud.vault.slotSummaryOther', undefined, 'Unclaimed / Enemy Core');
         }
       }
     }
@@ -1498,7 +1635,7 @@ export class ExpansionHud extends CachedDomController {
         const el = document.createElement('span');
         el.className = 'relic-slot';
         el.dataset.slot = String(idx);
-        el.title = 'Empty Core Slot';
+        el.title = t('uiHud.vault.emptySlot', undefined, 'Empty Core Slot');
         this.vaultSlotsContainer.appendChild(el);
         this.vaultSlots.push(el);
       }
@@ -1511,7 +1648,7 @@ export class ExpansionHud extends CachedDomController {
     for (let i = 0; i < this.vaultSlots.length; i++) {
       const slotEl = this.vaultSlots[i];
       this._setClass(`vSlotCls_${i}`, slotEl, `relic-slot ${slotClasses[i] || 'is-inactive'}`);
-      const tip = slotTitles[i] || 'Inactive Slot';
+      const tip = slotTitles[i] || inactiveSlotTip;
       if (this._domCache[`vSlotTip_${i}`] !== tip) {
         this._domCache[`vSlotTip_${i}`] = tip;
         slotEl.title = tip;
@@ -1519,22 +1656,20 @@ export class ExpansionHud extends CachedDomController {
     }
 
     const tierSpecs = this._resolveVaultTierSpecs(bonuses, localFaction, effectiveOwned);
-    const tier2Spec = tierSpecs.find((t) => t.tier === 2);
-    const apexTooltip = tier2Spec?.summary
-      ? `Core 2 — Apex Protocol: ${tier2Spec.summary}`
-      : localFaction === 'glassbone'
-        ? 'Core 2 — Apex Protocol: +1 Extra Prism Split on Prism & Rail beams'
-        : localFaction === 'chitin'
-          ? 'Core 2 — Apex Protocol: 2× Vitrix Regen & Global Death Sporelings'
-          : localFaction === 'aurelia'
-            ? 'Core 2 — Apex Protocol: +15% Armor & +25% Shield Recharge'
-            : localFaction === 'rustborn'
-              ? 'Core 2 — Apex Protocol: +30% Salvage, +1.2 Siege Splash & Bonus Scrap Crates'
-              : 'Core 2 — Apex Protocol: +20% Armor, +1.5 Siege Splash & 45s Drop-Bunker';
+    const tier2Spec = tierSpecs.find((ts) => ts.tier === 2);
+    const apexName = tier2Spec?.name || t('uiHud.vault.tier2Name', undefined, 'Apex Protocol');
+    const apexSummaryText =
+      tier2Spec?.summary ||
+      t('uiHud.vault.apexSummary.ironbloom', undefined, '+20% Armor, +1.5 Siege Splash & 45s Drop-Bunker');
+    const apexTooltip = t(
+      'uiHud.vault.tierBadgeTip',
+      { tier: 2, name: apexName, summary: apexSummaryText },
+      `Core 2 — ${apexName}: ${apexSummaryText}`
+    );
 
     for (const badge of this.tierBadges) {
       const tier = Number(badge.dataset.tier || 1);
-      const spec = tierSpecs.find((t) => t.tier === tier);
+      const spec = tierSpecs.find((ts) => ts.tier === tier);
       const active = spec ? Boolean(spec.active) : effectiveOwned >= tier;
       this._setClass(`tierCls_${tier}`, badge, `relic-tier-badge tier-${tier}${active ? ' is-active' : ''}`);
       if (tier === 2 && this._domCache.apexTip !== apexTooltip) {
@@ -1542,17 +1677,21 @@ export class ExpansionHud extends CachedDomController {
         badge.title = apexTooltip;
       } else if (spec?.summary && this._domCache[`tierTip_${tier}`] !== spec.summary) {
         this._domCache[`tierTip_${tier}`] = spec.summary;
-        badge.title = `Core ${tier} — ${spec.name}: ${spec.summary}`;
+        badge.title = t(
+          'uiHud.vault.tierBadgeTip',
+          { tier, name: spec.name, summary: spec.summary },
+          `Core ${tier} — ${spec.name}: ${spec.summary}`
+        );
       }
     }
 
     // Live active bonus icon chips inside #relic-vault-strip when coreCount >= 1 (full text on hover)
-    const activeEffects = this._resolveVaultActiveEffects(bonuses, localFaction, effectiveOwned);
+    const activeEffectItems = this._resolveVaultActiveEffectItems(bonuses, localFaction, effectiveOwned);
     if (this.vaultActiveSummaryEl) {
-      const showSummary = effectiveOwned >= 1 && activeEffects.length > 0;
+      const showSummary = effectiveOwned >= 1 && activeEffectItems.length > 0;
       this._setHidden('vaultSummaryHidden', this.vaultActiveSummaryEl, !showSummary);
       if (showSummary) {
-        const effKey = activeEffects.join('|');
+        const effKey = activeEffectItems.map((e) => e.label).join('|');
         if (this._domCache.vaultSummaryKey !== effKey) {
           this._domCache.vaultSummaryKey = effKey;
           for (const cleanup of this._vaultSummaryTooltipCleanups) cleanup();
@@ -1560,15 +1699,20 @@ export class ExpansionHud extends CachedDomController {
           this.vaultActiveSummaryEl.replaceChildren();
           const tooltipPopover =
             typeof document !== 'undefined' ? document.getElementById('hud-tooltip-popover') : null;
-          for (let i = 0; i < activeEffects.length; i++) {
-            const label = activeEffects[i];
+          const activeBonusDesc = t('uiHud.vault.activeBonusTooltip', undefined, 'Core Vault active bonus');
+          for (let i = 0; i < activeEffectItems.length; i++) {
+            const { label, icon } = activeEffectItems[i];
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.className = 'relic-active-chip';
             chip.dataset.label = label;
             chip.dataset.tooltip = label;
             chip.setAttribute('aria-label', label);
-            chip.innerHTML = getBonusIconSvg(label, undefined, 'buff');
+            if (icon) {
+              chip.innerHTML = getBonusIconSvg(label, undefined, 'buff', icon);
+            } else {
+              chip.innerHTML = getBonusIconSvg(label, undefined, 'buff');
+            }
             if (tooltipPopover) {
               const cleanup = attachFallbackTooltip(
                 chip,
@@ -1581,7 +1725,7 @@ export class ExpansionHud extends CachedDomController {
                   hdr.textContent = label;
                   const body = document.createElement('div');
                   body.className = 'hud-tip-body';
-                  body.textContent = 'Core Vault active bonus';
+                  body.textContent = activeBonusDesc;
                   popover.append(hdr, body);
                 },
                 { placement: 'top', gap: 8 }
@@ -1607,7 +1751,9 @@ export class ExpansionHud extends CachedDomController {
       if (!r || r.socketBuildingId == null) continue;
       if (r.socketTeam != null && r.socketTeam >= 0 && !isFriendlyTeam(sim, playerTeam, r.socketTeam)) continue;
       const b = bldgById.get(r.socketBuildingId);
-      const bName = b ? getDefName(BUILDINGS[b.type], localFaction) || b.type : 'Core Vault Structure';
+      const bName = b
+        ? getDefName(BUILDINGS[b.type], localFaction) || b.type
+        : t('uiHud.vault.defaultStructure', undefined, 'Core Vault Structure');
       const entry = bldgCounts.get(r.socketBuildingId) || { name: bName, count: 0 };
       entry.count += 1;
       bldgCounts.set(r.socketBuildingId, entry);
@@ -1616,8 +1762,25 @@ export class ExpansionHud extends CachedDomController {
     const asc = summary?.ascendance || relicSys?.ascendance || null;
     const ascLine =
       asc?.active && (asc.timeLeft ?? 0) > 0
-        ? `ASCENDANCE: ${formatHolderLabel(sim, playerTeam, asc.team ?? -1, asc.allianceTeam ?? asc.alliance ?? null, isObserver)} · ${formatTimerClock(asc.timeLeft)}`
-        : `ASCENDANCE VICTORY: Hold all ${Math.max(totalCores, 1)} cores for 5:00`;
+        ? t(
+            'uiHud.vault.ascActive',
+            {
+              holder: formatHolderLabel(
+                sim,
+                playerTeam,
+                asc.team ?? -1,
+                asc.allianceTeam ?? asc.alliance ?? null,
+                isObserver
+              ),
+              clock: formatTimerClock(asc.timeLeft),
+            },
+            `ASCENDANCE: ${formatHolderLabel(sim, playerTeam, asc.team ?? -1, asc.allianceTeam ?? asc.alliance ?? null, isObserver)} · ${formatTimerClock(asc.timeLeft)}`
+          )
+        : t(
+            'uiHud.vault.ascGoal',
+            { count: Math.max(totalCores, 1) },
+            `ASCENDANCE VICTORY: Hold all ${Math.max(totalCores, 1)} cores for 5:00`
+          );
 
     this._lastVaultPopoverData = {
       effectiveOwned,
@@ -1634,6 +1797,8 @@ export class ExpansionHud extends CachedDomController {
     const showCalldowns = bunkerUnlocked || skyDropUnlocked;
     this._setHidden('calldownsHidden', this.calldownsEl, !showCalldowns);
 
+    const targetLbl = t('uiHud.vault.target', undefined, 'TARGET');
+    const readyLbl = t('uiHud.vault.ready', undefined, 'READY');
     if (this.btnDropBunker) {
       this._setHidden('bunkerHidden', this.btnDropBunker, !bunkerUnlocked);
       if (bunkerUnlocked) {
@@ -1648,7 +1813,7 @@ export class ExpansionHud extends CachedDomController {
         this._setText(
           'bunkerTimer',
           this.bunkerTimerEl,
-          isTargetMode ? 'TARGET' : isReady ? 'READY' : `${Math.ceil(bunkerCd)}s`
+          isTargetMode ? targetLbl : isReady ? readyLbl : `${Math.ceil(bunkerCd)}s`
         );
       }
     }
@@ -1667,7 +1832,7 @@ export class ExpansionHud extends CachedDomController {
         this._setText(
           'skyDropTimer',
           this.skyDropTimerEl,
-          isTargetMode ? 'TARGET' : isReady ? 'READY' : `${Math.ceil(skyDropCd)}s`
+          isTargetMode ? targetLbl : isReady ? readyLbl : `${Math.ceil(skyDropCd)}s`
         );
       }
     }
@@ -1698,9 +1863,15 @@ export class ExpansionHud extends CachedDomController {
       mode = 'kind-reentry';
       const rem = Math.max(0, Number(hud.timeLeft ?? hud.warningTimer ?? disasters.warningTimer ?? 0));
       const total = Math.max(1, Number(hud.duration ?? hud.warningDuration ?? 12));
-      title = phase === 'impact' ? 'ORBITAL DREADNOUGHT IMPACT' : 'ORBITAL RE-ENTRY WARNING';
-      sub = phase === 'impact' ? 'SEISMIC SHOCKWAVE & STARFIRE BREACH' : 'EVACUATE IMPACT CORRIDOR';
-      timerText = phase === 'impact' ? 'IMPACT!' : `T-${rem.toFixed(1)}s`;
+      title =
+        phase === 'impact'
+          ? t('uiHud.cataclysm.orbitalImpactTitle', undefined, 'ORBITAL DREADNOUGHT IMPACT')
+          : t('uiHud.cataclysm.orbitalWarningTitle', undefined, 'ORBITAL RE-ENTRY WARNING');
+      sub =
+        phase === 'impact'
+          ? t('uiHud.cataclysm.orbitalImpactSub', undefined, 'SEISMIC SHOCKWAVE & STARFIRE BREACH')
+          : t('uiHud.cataclysm.orbitalWarningSub', undefined, 'EVACUATE IMPACT CORRIDOR');
+      timerText = phase === 'impact' ? t('uiHud.cataclysm.impact', undefined, 'IMPACT!') : `T-${rem.toFixed(1)}s`;
       pct = clamp((rem / total) * 100, 0, 100);
       if (!target && hud.wx != null && hud.wz != null) {
         target = { x: hud.wx, z: hud.wz };
@@ -1709,8 +1880,8 @@ export class ExpansionHud extends CachedDomController {
       mode = 'kind-ion';
       const rem = Math.max(0, Number(hud.ionStormTimer ?? hud.timeLeft ?? disasters.ionStormTimer ?? 0));
       const total = Math.max(1, Number(hud.duration ?? 45));
-      title = 'VITRIX ION STORM';
-      sub = 'GUNSHIPS -45% · DRONE RANGE -35% · VOLTAIC 2×';
+      title = formatDisasterLabel('ion_storm');
+      sub = t('uiHud.cataclysm.ionSub', undefined, 'GUNSHIPS -45% · DRONE RANGE -35% · VOLTAIC 2×');
       timerText = `${Math.ceil(rem)}s`;
       pct = clamp((rem / total) * 100, 0, 100);
       target = null;
@@ -1718,8 +1889,8 @@ export class ExpansionHud extends CachedDomController {
       mode = 'kind-acid';
       const rem = Math.max(0, Number(hud.acidSurgeTimer ?? hud.timeLeft ?? disasters.acidSurgeTimer ?? 0));
       const total = Math.max(1, Number(hud.duration ?? 60));
-      title = 'ACID SEEP SURGE';
-      sub = 'LOW GROUND CORROSION · CRYSTAL BLOOM 2×';
+      title = formatDisasterLabel('acid_surge');
+      sub = t('uiHud.cataclysm.acidSub', undefined, 'LOW GROUND CORROSION · CRYSTAL BLOOM 2×');
       timerText = `${Math.ceil(rem)}s`;
       pct = clamp((rem / total) * 100, 0, 100);
       target = null;
@@ -1787,9 +1958,19 @@ export class ExpansionHud extends CachedDomController {
       return friendly ? 'is-friendly' : 'is-enemy';
     };
     const kickerFor = (tone: 'is-neutral' | 'is-friendly' | 'is-enemy', urgent: boolean): string => {
-      if (tone === 'is-friendly') return urgent ? 'IMMINENT VICTORY' : 'ALLIED VICTORY';
-      if (tone === 'is-enemy') return urgent ? 'IMMINENT DEFEAT' : 'HOSTILE VICTORY';
-      return urgent ? 'FINAL COUNTDOWN' : 'VICTORY COUNTDOWN';
+      if (tone === 'is-friendly') {
+        return urgent
+          ? t('uiHud.ascendance.kicker.imminentVictory', undefined, 'IMMINENT VICTORY')
+          : t('uiHud.ascendance.kicker.alliedVictory', undefined, 'ALLIED VICTORY');
+      }
+      if (tone === 'is-enemy') {
+        return urgent
+          ? t('uiHud.ascendance.kicker.imminentDefeat', undefined, 'IMMINENT DEFEAT')
+          : t('uiHud.ascendance.kicker.hostileVictory', undefined, 'HOSTILE VICTORY');
+      }
+      return urgent
+        ? t('uiHud.ascendance.kicker.final', undefined, 'FINAL COUNTDOWN')
+        : t('uiHud.ascendance.kicker.victory', undefined, 'VICTORY COUNTDOWN');
     };
     const urgencyRank: Record<AscendanceUrgency, number> = { steady: 0, elevated: 1, urgent: 2, critical: 3 };
     let maxUrgency: AscendanceUrgency = 'steady';
@@ -1914,7 +2095,11 @@ export class ExpansionHud extends CachedDomController {
       chip.dataset.kind = a.kind;
       chip.dataset.x = String(a.x);
       chip.dataset.z = String(a.z);
-      chip.title = `${a.label} (${a.ruleTag}) — click to center camera`;
+      chip.title = t(
+        'uiHud.anchors.chipTitle',
+        { label: a.label, rule: a.ruleTag },
+        `${a.label} (${a.ruleTag}) — click to center camera`
+      );
 
       const nameSpan = document.createElement('span');
       nameSpan.className = 'owned-anchor-name';
@@ -1955,26 +2140,45 @@ export class ExpansionHud extends CachedDomController {
           const techName = getDefName(BUILDINGS.tech, playerFaction);
           badges.push({
             id: 'relic-carrier',
-            label: carriers.length > 1 ? `◆ ${carriers.length}× RELIC CARRIER` : '◆ SINGULARITY CORE',
+            label:
+              carriers.length > 1
+                ? t(
+                    'uiHud.expInspector.relicCarrierMulti',
+                    { count: carriers.length },
+                    `◆ ${carriers.length}× RELIC CARRIER`
+                  )
+                : t('uiHud.expInspector.relicCarrierSingle', undefined, '◆ SINGULARITY CORE'),
             className: 'badge badge-relic',
             tone: 'amber',
-            title: `Carrying Singularity Core (-35% speed, globally exposed; return to ${yardName} or ${techName})`,
+            title: t(
+              'uiHud.expInspector.relicCarrierTip',
+              { yard: yardName, tech: techName },
+              `Carrying Singularity Core (-35% speed, globally exposed; return to ${yardName} or ${techName})`
+            ),
           });
           const ownCarriers = carriers.filter((u) => u.team === playerTeam);
           if (ownCarriers.length > 0) {
             const carrierIds = ownCarriers.map((u) => u.id);
             actions.push({
               id: 'drop-core',
-              label: 'DROP CORE',
+              label: t('uiHud.expInspector.dropCore', undefined, 'DROP CORE'),
               keyHint: null,
               className: 'comic-btn cmd-btn exp-action exp-drop-core',
               tone: 'amber',
-              title: 'Drop Singularity Core onto ground with defensive shockwave pulse',
+              title: t(
+                'uiHud.expInspector.dropCoreTip',
+                undefined,
+                'Drop Singularity Core onto ground with defensive shockwave pulse'
+              ),
               disabled: false,
               payload: { unitIds: carrierIds },
               onClick: () => this.cb.onDropCore?.(carrierIds),
             });
-            hint = `Carries a Singularity Core, which sockets at a ${yardName} or ${techName}.`;
+            hint = t(
+              'uiHud.expInspector.relicCarrierHint',
+              { yard: yardName, tech: techName },
+              `Carries a Singularity Core, which sockets at a ${yardName} or ${techName}.`
+            );
           }
         }
 
@@ -1987,10 +2191,14 @@ export class ExpansionHud extends CachedDomController {
         if (onHighGround) {
           badges.push({
             id: 'high-ground',
-            label: '▲ HIGH GROUND',
+            label: t('uiHud.expInspector.highGround', undefined, '▲ HIGH GROUND'),
             className: 'badge badge-highground',
             tone: 'viridian',
-            title: 'Elevated terrain advantage (+15% range, +12% damage, +3 sight)',
+            title: t(
+              'uiHud.expInspector.highGroundTip',
+              undefined,
+              'Elevated terrain advantage (+15% range, +12% damage, +3 sight)'
+            ),
           });
         }
 
@@ -2007,20 +2215,24 @@ export class ExpansionHud extends CachedDomController {
           const occTeam = selectedGarrison.team ?? selectedGarrison.owner ?? -1;
           badges.push({
             id: 'garrison-status',
-            label: `GARRISON ${occ.length}/${cap}`,
+            label: t('uiHud.expInspector.garrisonStatus', { cur: occ.length, cap }, `GARRISON ${occ.length}/${cap}`),
             className: 'badge badge-garrison',
             tone: 'cyan',
-            title: 'Urban Strongpoint Garrison capacity',
+            title: t('uiHud.expInspector.garrisonTip', undefined, 'Urban Strongpoint Garrison capacity'),
           });
           if (occ.length > 0 && (occTeam === playerTeam || occTeam < 0)) {
             const gId = selectedGarrison.id;
             actions.push({
               id: 'eject-garrison',
-              label: 'EJECT GARRISON',
+              label: t('uiHud.expInspector.ejectGarrison', undefined, 'EJECT GARRISON'),
               keyHint: null,
               className: 'comic-btn cmd-btn exp-action exp-eject',
               tone: 'cyan',
-              title: 'Eject all garrisoned droids from this strongpoint',
+              title: t(
+                'uiHud.expInspector.ejectGarrisonTip',
+                undefined,
+                'Eject all garrisoned droids from this strongpoint'
+              ),
               disabled: false,
               payload: { garrisonId: gId },
               onClick: () => this.cb.onEjectGarrison?.(gId),
@@ -2040,11 +2252,19 @@ export class ExpansionHud extends CachedDomController {
             const occ = nearOwnGarrison.occupants || nearOwnGarrison.garrison || [];
             actions.push({
               id: 'eject-garrison',
-              label: `EJECT GARRISON (${occ.length})`,
+              label: t(
+                'uiHud.expInspector.ejectGarrisonCount',
+                { count: occ.length },
+                `EJECT GARRISON (${occ.length})`
+              ),
               keyHint: null,
               className: 'comic-btn cmd-btn exp-action exp-eject',
               tone: 'cyan',
-              title: 'Eject garrisoned droids from nearby occupied strongpoint',
+              title: t(
+                'uiHud.expInspector.ejectNearGarrisonTip',
+                undefined,
+                'Eject garrisoned droids from nearby occupied strongpoint'
+              ),
               disabled: false,
               payload: { garrisonId: nearOwnGarrison.id },
               onClick: () => this.cb.onEjectGarrison?.(nearOwnGarrison.id),
@@ -2080,11 +2300,15 @@ export class ExpansionHud extends CachedDomController {
             const bridgeId = targetBridge.id;
             actions.push({
               id: 'hack-bridge',
-              label: 'HACK BRIDGE',
+              label: t('uiHud.expInspector.hackBridge', undefined, 'HACK BRIDGE'),
               keyHint: null,
               className: 'comic-btn cmd-btn exp-action exp-hack-bridge',
               tone: 'cyan',
-              title: 'Deploy hard-light holo bridge span via control kiosk',
+              title: t(
+                'uiHud.expInspector.hackBridgeTip',
+                undefined,
+                'Deploy hard-light holo bridge span via control kiosk'
+              ),
               disabled: false,
               payload: { sapperId, bridgeId },
               onClick: () => this.cb.onHackBridge?.(sapperId, bridgeId),
@@ -2128,11 +2352,15 @@ export class ExpansionHud extends CachedDomController {
             const buildingId = targetLab.id;
             actions.push({
               id: 'infiltrate-lab',
-              label: 'INFILTRATE LAB',
+              label: t('uiHud.expInspector.infiltrateLab', undefined, 'INFILTRATE LAB'),
               keyHint: null,
               className: 'comic-btn cmd-btn exp-action exp-infiltrate',
               tone: 'orchid',
-              title: 'Infiltrate enemy Core Vault structure to steal/eject socketed Singularity Cores',
+              title: t(
+                'uiHud.expInspector.infiltrateLabTip',
+                undefined,
+                'Infiltrate enemy Core Vault structure to steal/eject socketed Singularity Cores'
+              ),
               disabled: false,
               payload: { sapperId, buildingId },
               onClick: () => this.cb.onInfiltrateLab?.(sapperId, buildingId),
@@ -2149,10 +2377,17 @@ export class ExpansionHud extends CachedDomController {
           if (socketedCount > 0) {
             badges.push({
               id: 'socketed-cores',
-              label: `◆ ${socketedCount} CORE${socketedCount > 1 ? 'S' : ''}`,
+              label:
+                socketedCount === 1
+                  ? t('uiHud.expInspector.socketedCoresOne', { count: socketedCount }, `◆ ${socketedCount} CORE`)
+                  : t('uiHud.expInspector.socketedCoresOther', { count: socketedCount }, `◆ ${socketedCount} CORES`),
               className: 'badge badge-relic',
               tone: 'amber',
-              title: 'Socketed Singularity Cores inside this structure',
+              title: t(
+                'uiHud.expInspector.socketedCoresTip',
+                undefined,
+                'Socketed Singularity Cores inside this structure'
+              ),
             });
           }
         }

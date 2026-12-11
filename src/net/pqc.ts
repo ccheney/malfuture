@@ -6,6 +6,7 @@
  * `globalThis.crypto.subtle` with zero npm dependencies.
  */
 
+import { t } from '../i18n/format.js';
 import {
   MAX_SIGNED_RESPONSE_SKEW_MS,
   buildCanonicalBundleSigningPayload,
@@ -112,7 +113,13 @@ const textDecoder = new TextDecoder();
 function getSubtle(): PqcSubtleCrypto {
   const subtle = globalThis.crypto?.subtle as unknown as PqcSubtleCrypto | undefined;
   if (!subtle) {
-    throw new Error('Secure connections are unavailable in this browser (open the game over HTTPS)');
+    throw new Error(
+      t(
+        'uiFront.net.pqc.httpsRequired',
+        undefined,
+        'Secure connections are unavailable in this browser (open the game over HTTPS)'
+      )
+    );
   }
   return subtle;
 }
@@ -127,7 +134,7 @@ function encodeUtf8(str: string): Uint8Array<ArrayBuffer> {
 function randomBytes(length: number): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(new ArrayBuffer(length));
   if (!globalThis.crypto?.getRandomValues) {
-    throw new Error('Web Crypto getRandomValues is unavailable');
+    throw new Error(t('uiFront.net.pqc.randomUnavailable', undefined, 'Web Crypto getRandomValues is unavailable'));
   }
   globalThis.crypto.getRandomValues(out);
   return out;
@@ -144,7 +151,7 @@ export function bytesToBase64Url(bytes: Uint8Array | ArrayBuffer): string {
 
 export function base64UrlToBytes(b64url: string): Uint8Array<ArrayBuffer> {
   if (typeof b64url !== 'string' || !b64url) {
-    throw new Error('Expected non-empty base64url string');
+    throw new Error(t('uiFront.net.pqc.badBase64', undefined, 'Expected non-empty base64url string'));
   }
   let b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
   while (b64.length % 4 !== 0) {
@@ -295,7 +302,9 @@ export async function sealRequestEnvelope(
 ): Promise<{ envelope: PqcRequestEnvelope; session: PqcEnvelopeSession }> {
   const subtle = getSubtle();
   if (typeof subtle.encapsulateBits !== 'function') {
-    throw new Error('Web Crypto ML-KEM encapsulateBits is unavailable');
+    throw new Error(
+      t('uiFront.net.pqc.encapsulateUnavailable', undefined, 'Web Crypto ML-KEM encapsulateBits is unavailable')
+    );
   }
   const caps = await detectWebCryptoPqcSupport();
   const useHybrid = opts.preferHybrid !== false && Boolean(bundle.hybridKem) && caps.x25519;
@@ -370,10 +379,10 @@ export async function openResponseEnvelope<T = Record<string, unknown>>(
   responseEnvelope: PqcResponseEnvelope
 ): Promise<T> {
   if (!responseEnvelope || responseEnvelope.v !== 1) {
-    throw new Error('Invalid PQC response envelope');
+    throw new Error(t('uiFront.net.pqc.invalidEnvelope', undefined, 'Invalid PQC response envelope'));
   }
   if (responseEnvelope.keyId !== session.keyId || responseEnvelope.alg !== session.alg) {
-    throw new Error('PQC response envelope session mismatch');
+    throw new Error(t('uiFront.net.pqc.sessionMismatch', undefined, 'PQC response envelope session mismatch'));
   }
 
   const subtle = getSubtle();
@@ -385,7 +394,7 @@ export async function openResponseEnvelope<T = Record<string, unknown>>(
   const sigBytes = base64UrlToBytes(responseEnvelope.signature);
   const validSig = await subtle.verify({ name: bundle.dsa.alg }, dsaPub, sigBytes, sigMsg);
   if (!validSig) {
-    throw new Error('Invalid PQC response ML-DSA signature');
+    throw new Error(t('uiFront.net.pqc.invalidSignature', undefined, 'Invalid PQC response ML-DSA signature'));
   }
 
   const ivBytes = base64UrlToBytes(responseEnvelope.iv);
@@ -450,7 +459,9 @@ export async function encapsulateForPeer(
 ): Promise<{ ciphertext: string; sharedKey: Uint8Array<ArrayBuffer> }> {
   const subtle = getSubtle();
   if (typeof subtle.encapsulateBits !== 'function') {
-    throw new Error('Web Crypto ML-KEM encapsulateBits is unavailable');
+    throw new Error(
+      t('uiFront.net.pqc.encapsulateUnavailable', undefined, 'Web Crypto ML-KEM encapsulateBits is unavailable')
+    );
   }
   const der = base64UrlToBytes(peerKemPublicKeyB64);
   const pubKey = await subtle.importKey('spki', der, { name: alg }, false, ['encapsulateBits']);
@@ -468,7 +479,9 @@ export async function decapsulateFromPeer(
 ): Promise<Uint8Array<ArrayBuffer>> {
   const subtle = getSubtle();
   if (typeof subtle.decapsulateBits !== 'function') {
-    throw new Error('Web Crypto ML-KEM decapsulateBits is unavailable');
+    throw new Error(
+      t('uiFront.net.pqc.decapsulateUnavailable', undefined, 'Web Crypto ML-KEM decapsulateBits is unavailable')
+    );
   }
   const ctBytes = base64UrlToBytes(ciphertextB64);
   const shared = await subtle.decapsulateBits({ name: alg }, privateKey, ctBytes);

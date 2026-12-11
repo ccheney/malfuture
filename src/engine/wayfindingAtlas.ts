@@ -29,7 +29,8 @@ import {
   type DrawableCanvasLike,
   type DrawableWebGL2Context,
 } from './atlasUtils.js';
-import { isHtmlInCanvasSupported } from './htmlSignageAtlas.js';
+import { SIGNAGE_CYBER_FONT_STACK, isHtmlInCanvasSupported } from './htmlSignageAtlas.js';
+import { getContentLocale, t } from '../i18n/format.js';
 import {
   buildWayfindingSignList,
   destinationFaceForMountYaw,
@@ -207,34 +208,35 @@ export function getWayfindingSlotUv(slotIndex: number): [number, number, number,
   return WAYFINDING_SLOT_UVS[slotIndex] || WAYFINDING_SLOT_UVS[0];
 }
 
-function cleanLabel(raw: unknown, fallback = 'SECTOR NODE'): string {
-  if (raw == null) return fallback;
+function cleanLabel(raw: unknown, fallback?: string): string {
+  const resolvedFallback = fallback ?? t('wayfinding.fallback.sectorNode', undefined, 'SECTOR NODE');
+  if (raw == null) return resolvedFallback;
   const s = String(raw)
     .replace(/<[^>]*>/g, ' ')
     .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toUpperCase();
-  return s || fallback;
+  return s || resolvedFallback;
 }
 
 /** Hazard type label for every hazard kind (`SceneSite.hazardKind`) and rule hazard name. */
 export function formatHazardTypeLabel(kind: string | undefined): string {
   switch (normalizeHazardKind(kind)) {
     case 'heat':
-      return 'THERMAL';
+      return t('wayfinding.hazard.heat', undefined, 'THERMAL');
     case 'cryo':
-      return 'CRYO';
+      return t('wayfinding.hazard.cryo', undefined, 'CRYO');
     case 'emp':
-      return 'EMP GRID';
+      return t('wayfinding.hazard.emp', undefined, 'EMP GRID');
     case 'acid':
-      return 'ACID CORROSIVE';
+      return t('wayfinding.hazard.acid', undefined, 'ACID CORROSIVE');
     case 'stealth':
-      return 'STEALTH MASK';
+      return t('wayfinding.hazard.stealth', undefined, 'STEALTH MASK');
     case 'choke':
-      return 'COLLAPSE RISK';
+      return t('wayfinding.hazard.choke', undefined, 'COLLAPSE RISK');
     default:
-      return 'HAZARD';
+      return t('wayfinding.hazard.default', undefined, 'HAZARD');
   }
 }
 
@@ -266,11 +268,16 @@ const KICKER_ADVANCE_EM = (0.6 + 0.14) * 1.04;
 const TITLE_ADVANCE_EM = (0.6 + 0.05) * 1.04;
 const SUB_ADVANCE_EM = (0.6 + 0.06) * 1.04;
 
+const WIDE_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
 /** Largest font size (<= `basePx`) at which `text` fits `maxWidthPx`, never below `MIN_TEXT_PX`. */
 export function fitPlateFontPx(text: string, basePx: number, maxWidthPx: number, advanceEm: number): number {
-  const chars = Array.from(text).length;
-  if (chars === 0) return basePx;
-  const fit = Math.floor(maxWidthPx / (chars * advanceEm));
+  let units = 0;
+  for (const ch of text) {
+    units += WIDE_CHAR_RE.test(ch) ? 1.55 : 1;
+  }
+  if (units === 0) return basePx;
+  const fit = Math.floor(maxWidthPx / (units * advanceEm));
   return Math.max(MIN_TEXT_PX, Math.min(basePx, fit));
 }
 
@@ -293,13 +300,23 @@ function splitTwoLines(text: string): string[] {
 }
 
 function routeTag(sign: WayfindingSignSpec): string {
-  if (sign.linkId === undefined) return 'ARTERIAL CORRIDOR';
+  if (sign.linkId === undefined) {
+    return t('wayfinding.route.arterialCorridor', undefined, 'ARTERIAL CORRIDOR');
+  }
   const cls = sign.linkCls ? ` // ${cleanLabel(sign.linkCls)}` : '';
-  return `RT-${String(sign.linkId + 1).padStart(2, '0')}${cls}`;
+  return t('wayfinding.route.tag', { num: String(sign.linkId + 1).padStart(2, '0'), cls }, 'RT-{num}{cls}');
 }
 
 function destinationLine(d: WayfindingSignDestination): string {
-  return `${d.arrow || '↑'} ${cleanLabel(d.placeName)} · ${Math.round(d.distanceTiles * TILE_SIZE)}M`;
+  return t(
+    'wayfinding.destination.line',
+    {
+      arrow: d.arrow || '↑',
+      place: cleanLabel(d.placeName),
+      meters: Math.round(d.distanceTiles * TILE_SIZE),
+    },
+    '{arrow} {place} · {meters}M'
+  );
 }
 
 type PlateText = Pick<
@@ -317,7 +334,7 @@ export function formatWayfindingPlateText(sign: WayfindingSignSpec): PlateText |
         plateKind: 'destination',
         kicker: routeTag(sign),
         title: destinationLine(dests[0]),
-        sub: dests[1] ? `NEXT: ${destinationLine(dests[1])}` : '',
+        sub: dests[1] ? t('wayfinding.destination.next', { line: destinationLine(dests[1]) }, 'NEXT: {line}') : '',
         border: '#2eeeff',
         accent: '#ffd666',
         alert: false,
@@ -326,9 +343,9 @@ export function formatWayfindingPlateText(sign: WayfindingSignSpec): PlateText |
     case 'portal':
       return {
         plateKind: 'portal',
-        kicker: 'PERIMETER EXIT // OFF-MAP LINK',
-        title: `↑ ${cleanLabel(sign.placeName, 'PERIMETER GATE')}`,
-        sub: 'SECTOR BORDER // CONVOY GATE',
+        kicker: t('wayfinding.portal.kicker', undefined, 'PERIMETER EXIT // OFF-MAP LINK'),
+        title: `↑ ${cleanLabel(sign.placeName, t('wayfinding.fallback.perimeterGate', undefined, 'PERIMETER GATE'))}`,
+        sub: t('wayfinding.portal.sub', undefined, 'SECTOR BORDER // CONVOY GATE'),
         border: '#c842ff',
         accent: '#3ce8ff',
         alert: false,
@@ -336,43 +353,60 @@ export function formatWayfindingPlateText(sign: WayfindingSignSpec): PlateText |
     case 'closed_road':
       return {
         plateKind: 'closed',
-        kicker: `DETOUR // RT-${String((sign.closedLinkId ?? 0) + 1).padStart(2, '0')} SEVERED`,
-        title: 'ROAD CLOSED',
-        sub: `${cleanLabel(sign.fromName, 'SECTOR A')} — ${cleanLabel(sign.toName, 'SECTOR B')} SPAN OUT`,
+        kicker: t(
+          'wayfinding.closed.kicker',
+          { num: String((sign.closedLinkId ?? 0) + 1).padStart(2, '0') },
+          'DETOUR // RT-{num} SEVERED'
+        ),
+        title: t('wayfinding.closed.title', undefined, 'ROAD CLOSED'),
+        sub: t(
+          'wayfinding.closed.sub',
+          {
+            from: cleanLabel(sign.fromName, t('wayfinding.fallback.sectorA', undefined, 'SECTOR A')),
+            to: cleanLabel(sign.toName, t('wayfinding.fallback.sectorB', undefined, 'SECTOR B')),
+          },
+          '{from} — {to} SPAN OUT'
+        ),
         border: '#ff3850',
         accent: '#ffd666',
         alert: true,
       };
     case 'crossing': {
-      const kind = cleanLabel(sign.crossingKind, 'BRIDGE');
+      const kind = cleanLabel(sign.crossingKind, t('wayfinding.fallback.bridge', undefined, 'BRIDGE'));
       const meters = Math.max(8, Math.round((sign.spanTiles ?? 4) * TILE_SIZE));
       return {
         plateKind: 'crossing',
-        kicker: `${kind} CROSSING`,
+        kicker: t('wayfinding.crossing.kicker', { kind }, '{kind} CROSSING'),
         title: cleanLabel(sign.placeName, kind),
-        sub: `${sign.crossingKind === 'tunnel' ? 'BORE' : 'SPAN'} ${meters}M`,
+        sub:
+          sign.crossingKind === 'tunnel'
+            ? t('wayfinding.crossing.bore', { meters }, 'BORE {meters}M')
+            : t('wayfinding.crossing.span', { meters }, 'SPAN {meters}M'),
         border: sign.crossingKind === 'tunnel' ? '#ffaa38' : '#2eeeff',
         accent: '#ffd666',
         alert: false,
       };
     }
     case 'gateway': {
-      const type = cleanLabel(String(sign.districtKind || 'urban').replace(/_/g, ' '), 'URBAN');
+      const type = cleanLabel(
+        String(sign.districtKind || 'urban').replace(/_/g, ' '),
+        t('wayfinding.fallback.urban', undefined, 'URBAN')
+      );
       return sign.siteId
         ? {
             plateKind: 'gateway',
-            kicker: `SITE ENTRANCE // ${type}`,
+            kicker: t('wayfinding.gateway.siteKicker', { type }, 'SITE ENTRANCE // {type}'),
             title: cleanLabel(sign.placeName),
-            sub: 'SITE ACCESS',
+            sub: t('wayfinding.gateway.siteSub', undefined, 'SITE ACCESS'),
             border: '#3ce8ff',
             accent: '#62ff9c',
             alert: false,
           }
         : {
             plateKind: 'gateway',
-            kicker: `DISTRICT GATEWAY // ${type}`,
+            kicker: t('wayfinding.gateway.districtKicker', { type }, 'DISTRICT GATEWAY // {type}'),
             title: cleanLabel(sign.placeName),
-            sub: `ENTER ${type} DISTRICT`,
+            sub: t('wayfinding.gateway.districtSub', { type }, 'ENTER {type} DISTRICT'),
             border: '#2eeeff',
             accent: '#ffd666',
             alert: false,
@@ -383,9 +417,17 @@ export function formatWayfindingPlateText(sign: WayfindingSignSpec): PlateText |
       const colors = hazardColors(sign.hazardKind);
       return {
         plateKind: 'hazard',
-        kicker: `HAZARD // ${formatHazardTypeLabel(sign.hazardKind)}`,
-        title: `CAUSE: ${cleanLabel(sign.causeName, 'SECTOR HAZARD')}`,
-        sub: 'KEEP CLEAR',
+        kicker: t(
+          'wayfinding.hazardPlate.kicker',
+          { type: formatHazardTypeLabel(sign.hazardKind) },
+          'HAZARD // {type}'
+        ),
+        title: t(
+          'wayfinding.hazardPlate.title',
+          { cause: cleanLabel(sign.causeName, t('wayfinding.fallback.sectorHazard', undefined, 'SECTOR HAZARD')) },
+          'CAUSE: {cause}'
+        ),
+        sub: t('wayfinding.hazardPlate.sub', undefined, 'KEEP CLEAR'),
         border: colors.border,
         accent: colors.accent,
         alert: colors.alert,
@@ -560,7 +602,7 @@ function injectWayfindingStylesOnce(): void {
       pointer-events: none;
       background: #060911;
       color: #eaf7ff;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: ${SIGNAGE_CYBER_FONT_STACK};
       user-select: none;
     }
     #world-wayfinding-atlas .wf-plate {
@@ -707,7 +749,7 @@ export class WayfindingAtlas {
   ensureBaked(map: WayfindingMapInput | null | undefined, perfLevel = 0): boolean {
     if (!map || !map.worldGraph) return false;
     const halfRes = perfLevel >= 2;
-    const mapKey = `${String(map.id || '')}:${Number(map.seed ?? 0)}:${map.worldGraph.places?.length ?? 0}:${map.worldGraph.links?.length ?? 0}`;
+    const mapKey = `${getContentLocale()}:${String(map.id || '')}:${Number(map.seed ?? 0)}:${map.worldGraph.places?.length ?? 0}:${map.worldGraph.links?.length ?? 0}`;
     const sameMap = this._lastMapRef === map && this._lastMapKey === mapKey && this.plan !== null;
     if (sameMap && this._lastHalfRes === halfRes && this.bakeCount > 0) {
       return false;
@@ -874,12 +916,12 @@ export class WayfindingAtlas {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillStyle = p.accent;
-      ctx.font = `bold ${Math.max(6, Math.round(p.kickerPx * scale))}px monospace`;
+      ctx.font = `bold ${Math.max(6, Math.round(p.kickerPx * scale))}px ${SIGNAGE_CYBER_FONT_STACK}`;
       ctx.fillText(p.kicker, sx + padX, sy + padY, maxW);
 
       ctx.fillStyle = '#f4fbff';
       const titlePx = Math.max(6, Math.round(p.titlePx * scale));
-      ctx.font = `900 ${titlePx}px monospace`;
+      ctx.font = `900 ${titlePx}px ${SIGNAGE_CYBER_FONT_STACK}`;
       const lineH = Math.round(titlePx * 1.08);
       const titleTop = slot.kind === 'square' ? sy + sh * 0.3 : sy + sh * 0.36;
       for (let li = 0; li < p.titleLines.length; li++) {
@@ -888,7 +930,7 @@ export class WayfindingAtlas {
 
       if (p.sub) {
         ctx.fillStyle = '#b9d6f0';
-        ctx.font = `bold ${Math.max(6, Math.round(p.subPx * scale))}px monospace`;
+        ctx.font = `bold ${Math.max(6, Math.round(p.subPx * scale))}px ${SIGNAGE_CYBER_FONT_STACK}`;
         ctx.fillText(p.sub, sx + padX, sy + sh - padY - Math.round(18 * scale), maxW);
       }
     }

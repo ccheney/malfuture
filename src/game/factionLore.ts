@@ -16,6 +16,7 @@
  *     Supply Caches, Disasters) stay consistent across all factions for clear MP callouts.
  */
 
+import { t } from '../i18n/format.js';
 import type { FactionId } from './types.js';
 
 export interface LoreEntry {
@@ -2151,32 +2152,71 @@ export function lookupFactionDefEntry(
   const key = String(factionId).toLowerCase() as FactionId;
   if (!PLAYABLE_FACTIONS.includes(key)) return null;
   const pack = FACTION_LORE[key];
-  return pack.buildings[defId] || pack.units[defId] || pack.research[defId] || pack.powers[defId] || null;
+  let category: 'building' | 'unit' | 'research' | 'power' | null = null;
+  let entry: LoreEntry | undefined;
+  if (pack.buildings[defId]) {
+    category = 'building';
+    entry = pack.buildings[defId];
+  } else if (pack.units[defId]) {
+    category = 'unit';
+    entry = pack.units[defId];
+  } else if (pack.research[defId]) {
+    category = 'research';
+    entry = pack.research[defId];
+  } else if (pack.powers[defId]) {
+    category = 'power';
+    entry = pack.powers[defId];
+  }
+  if (!category || !entry) return null;
+  const prefix = `lore.${key}.${category}.${defId}`;
+  const name = t(`${prefix}.name`, undefined, entry.name);
+  const short = t(`${prefix}.short`, undefined, entry.short);
+  const desc = entry.desc !== undefined ? t(`${prefix}.desc`, undefined, entry.desc) : undefined;
+  if (name === entry.name && short === entry.short && desc === entry.desc) {
+    return entry;
+  }
+  return desc !== undefined ? { name, short, desc } : { name, short };
 }
 
 export function getFactionCallsign(factionId: string | null | undefined): string {
-  return getFactionLore(factionId).callsign;
+  const pack = getFactionLore(factionId);
+  return t(`lore.${pack.id}.callsign`, undefined, pack.callsign);
 }
 
 export function getYardTierName(tier: number, factionId: string | null | undefined): string {
+  const pack = getFactionLore(factionId);
   const clamped = Math.max(1, Math.min(4, Math.round(Number(tier) || 1)));
-  return getFactionLore(factionId).yardTiers[clamped] || `HQ Tier ${clamped}`;
+  const fallback = pack.yardTiers[clamped];
+  if (fallback) return t(`lore.${pack.id}.yardTier.${clamped}`, undefined, fallback);
+  return t('lore.fallback.yardTier', { tier: clamped }, `HQ Tier ${clamped}`);
 }
 
 export function getVetRankName(rank: number, factionId: string | null | undefined): string {
+  const pack = getFactionLore(factionId);
   const idx = Math.max(0, Math.min(2, Math.round(Number(rank) || 0)));
-  return getFactionLore(factionId).veterancy[idx] || 'Recruit';
+  const fallback = pack.veterancy[idx];
+  if (fallback) return t(`lore.${pack.id}.veterancy.${idx}`, undefined, fallback);
+  return t('lore.fallback.veterancy', undefined, 'Recruit');
 }
 
 export function getDirectiveText(directiveId: string, factionId: string | null | undefined): DirectiveLoreEntry {
   const pack = getFactionLore(factionId);
-  return (
-    pack.directives[directiveId] || {
-      name: directiveId,
-      short: directiveId.toUpperCase(),
-      desc: '',
+  const entry = pack.directives[directiveId];
+  if (entry) {
+    const prefix = `lore.${pack.id}.directive.${directiveId}`;
+    const name = t(`${prefix}.name`, undefined, entry.name);
+    const short = t(`${prefix}.short`, undefined, entry.short);
+    const desc = t(`${prefix}.desc`, undefined, entry.desc);
+    if (name === entry.name && short === entry.short && desc === entry.desc) {
+      return entry;
     }
-  );
+    return { name, short, desc };
+  }
+  return {
+    name: directiveId,
+    short: directiveId.toUpperCase(),
+    desc: '',
+  };
 }
 
 export function getUiTabLabel(
@@ -2185,14 +2225,16 @@ export function getUiTabLabel(
 ): string {
   const pack = getFactionLore(factionId);
   if (tab === 'structures' || tab === 'droids' || tab === 'vehicles' || tab === 'research') {
-    return pack.uiTabs[tab];
+    return t(`lore.${pack.id}.uiTab.${tab}`, undefined, pack.uiTabs[tab]);
   }
   return String(tab).toUpperCase();
 }
 
 export function getUiCategoryLabel(tab: string, categoryId: string, factionId: string | null | undefined): string {
   const pack = getFactionLore(factionId);
-  return pack.uiCategories[tab]?.[categoryId] || categoryId.toUpperCase();
+  const fallback = pack.uiCategories[tab]?.[categoryId];
+  if (fallback) return t(`lore.${pack.id}.uiCategory.${tab}.${categoryId}`, undefined, fallback);
+  return categoryId.toUpperCase();
 }
 
 export function getRoleTagLabel(
@@ -2201,7 +2243,7 @@ export function getRoleTagLabel(
 ): string {
   const pack = getFactionLore(factionId);
   if (role === 'droid' || role === 'vehicle' || role === 'air' || role === 'structure' || role === 'hero') {
-    return pack.roleTags[role];
+    return t(`lore.${pack.id}.roleTag.${role}`, undefined, pack.roleTags[role]);
   }
   return role;
 }
@@ -2211,24 +2253,68 @@ export function getHoloCueMeta(
   factionId: string | null | undefined,
   fallback?: HoloCueOverride | null
 ): HoloCueOverride {
-  const over = factionId ? getFactionLore(factionId).holoCues[cue] : undefined;
-  if (over) return over;
+  if (factionId) {
+    const pack = getFactionLore(factionId);
+    const over = pack.holoCues[cue];
+    if (over) {
+      const title = t(`lore.${pack.id}.holoCue.${cue}.title`, undefined, over.title);
+      const subtitle = t(`lore.${pack.id}.holoCue.${cue}.subtitle`, undefined, over.subtitle);
+      if (title === over.title && subtitle === over.subtitle) {
+        return over;
+      }
+      return { title, subtitle };
+    }
+  }
   if (fallback) return fallback;
-  return { title: 'TACTICAL ALERT', subtitle: 'Orbital command transmission.' };
+  return {
+    title: t('lore.fallback.holoCue.title', undefined, 'TACTICAL ALERT'),
+    subtitle: t('lore.fallback.holoCue.subtitle', undefined, 'Orbital command transmission.'),
+  };
 }
 
 export function getTechTreeEraHeaders(
   factionId: string | null | undefined
 ): ReadonlyArray<{ col: number; title: string; sub: string }> {
   const pack = getFactionLore(factionId);
-  const bShort = (id: string) => pack.buildings[id]?.short || id.toUpperCase();
+  const bShort = (id: string) => {
+    const entry = pack.buildings[id];
+    return entry ? t(`lore.${pack.id}.building.${id}.short`, undefined, entry.short) : id.toUpperCase();
+  };
+  const power = bShort('power');
+  const refinery = bShort('refinery');
+  const droidbay = bShort('droidbay');
+  const factory = bShort('factory');
+  const radar = bShort('radar');
+  const emptower = bShort('emptower');
+  const hive = bShort('hive');
+  const tech = bShort('tech');
   return [
-    { col: 0, title: '01 // ORBITAL DROP', sub: bShort('yard') },
-    { col: 1, title: '02 // CORE GRID', sub: `${bShort('power')} & ${bShort('refinery')}` },
-    { col: 2, title: '03 // SECTOR ASSEMBLY', sub: `${bShort('droidbay')} & ${bShort('factory')}` },
-    { col: 3, title: '04 // TACTICAL UPLINKS', sub: `Defense & ${bShort('radar')}` },
-    { col: 4, title: '05 // SWARM & TECH', sub: `${bShort('emptower')}, ${bShort('hive')} & ${bShort('tech')}` },
-    { col: 5, title: '06 // APEX SYSTEMS', sub: 'Tier-3 Mastery' },
-    { col: 6, title: '07 // ORBITAL STRIKE', sub: bShort('superweapon') },
+    { col: 0, title: t('lore.techTree.era.0.title', undefined, '01 // ORBITAL DROP'), sub: bShort('yard') },
+    {
+      col: 1,
+      title: t('lore.techTree.era.1.title', undefined, '02 // CORE GRID'),
+      sub: t('lore.techTree.era.1.sub', { power, refinery }, `${power} & ${refinery}`),
+    },
+    {
+      col: 2,
+      title: t('lore.techTree.era.2.title', undefined, '03 // SECTOR ASSEMBLY'),
+      sub: t('lore.techTree.era.2.sub', { droidbay, factory }, `${droidbay} & ${factory}`),
+    },
+    {
+      col: 3,
+      title: t('lore.techTree.era.3.title', undefined, '04 // TACTICAL UPLINKS'),
+      sub: t('lore.techTree.era.3.sub', { radar }, `Defense & ${radar}`),
+    },
+    {
+      col: 4,
+      title: t('lore.techTree.era.4.title', undefined, '05 // SWARM & TECH'),
+      sub: t('lore.techTree.era.4.sub', { emptower, hive, tech }, `${emptower}, ${hive} & ${tech}`),
+    },
+    {
+      col: 5,
+      title: t('lore.techTree.era.5.title', undefined, '06 // APEX SYSTEMS'),
+      sub: t('lore.techTree.era.5.sub', undefined, 'Tier-3 Mastery'),
+    },
+    { col: 6, title: t('lore.techTree.era.6.title', undefined, '07 // ORBITAL STRIKE'), sub: bShort('superweapon') },
   ];
 }

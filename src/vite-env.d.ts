@@ -174,3 +174,4 @@ declare var webkitSpeechRecognition: (new () => SpeechRecognitionLike) | undefin
 declare var SpeechRecognitionPhrase: (new (phrase: string, boost?: number) => SpeechRecognitionPhraseLike) | undefined;
 declare var ResizeObserver: typeof window extends { ResizeObserver: infer R } ? R : any;
 declare const __MALFUTURE_BUILD_ID__: string | undefined;
+declare const __MALFUTURE_BUNDLE_LOCALE__: string | undefined;

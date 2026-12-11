@@ -887,9 +887,9 @@
 }
 
 .hudv2-stance-btn {
-  width: 58px;
+  min-width: 58px;
   height: 26px;
-  padding: 0;
+  padding: 0 6px;
   font-size: 10px;
 }
 

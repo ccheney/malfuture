@@ -10,7 +10,7 @@
  */
 
 import { SeededRNG } from '../../engine/math.js';
-import type { Place, PlaceKind, SceneSite, SignTone, WorldGraph } from '../types.js';
+import type { Place, PlaceKind, PlaceNameParts, SceneSite, SignTone, WorldGraph } from '../types.js';
 import type { MapDataFields } from './constants.js';
 
 export const PLACE_NAMES_STAGE = 'place_names';
@@ -357,9 +357,22 @@ export function derivePlaceNamesSeed(mapSeed: number, mapId = ''): number {
   return (mixed ^ (mixed >>> 16)) >>> 0 || 1;
 }
 
-function pick<T>(rng: SeededRNG, items: readonly T[]): T {
-  return items[rng.int(0, items.length - 1)];
+interface IndexedPick<T> {
+  value: T;
+  index: number;
 }
+
+interface CandidatePlaceName {
+  name: string;
+  parts: PlaceNameParts;
+}
+
+function pickIndexed<T>(rng: SeededRNG, items: readonly T[]): IndexedPick<T> {
+  const index = rng.int(0, items.length - 1);
+  return { value: items[index], index };
+}
+
+export const PLACE_DISAMBIGUATOR_SUFFIXES = DISAMBIGUATOR_SUFFIXES;
 
 function joinDistinctPair(first: string, second: string): string {
   if (first.toLowerCase() === second.toLowerCase()) {
@@ -523,144 +536,370 @@ function buildPlaceContext(map: Partial<MapDataFields>, graph: WorldGraph): Plac
   };
 }
 
-function generateCandidateName(rng: SeededRNG, place: Place, ctx: PlaceContext): string {
+function generateCandidateName(rng: SeededRNG, place: Place, ctx: PlaceContext): CandidatePlaceName {
   const kind: PlaceKind = place.kind;
   const prefixes = ctx.prefixes;
   const callsigns = ctx.solarpunk ? SOLARPUNK_CALLSIGNS : CALLSIGNS;
+  const isSolarpunk = ctx.solarpunk;
 
   if (kind === 'base') {
-    const baseNouns = ctx.solarpunk ? SOLARPUNK_BASE_NOUNS : BASE_NOUNS;
+    const baseNouns = isSolarpunk ? SOLARPUNK_BASE_NOUNS : BASE_NOUNS;
     const roll = rng.int(0, 2);
-    if (roll === 0)
-      return ctx.solarpunk
-        ? joinDistinctPair(pick(rng, prefixes), pick(rng, baseNouns))
-        : `FOB ${pick(rng, callsigns)}`;
-    if (roll === 1) return joinDistinctPair(pick(rng, callsigns), pick(rng, baseNouns));
-    return `${pick(rng, prefixes)} ${pick(rng, baseNouns)}`;
+    if (roll === 0) {
+      if (isSolarpunk) {
+        const p = pickIndexed(rng, prefixes);
+        const n = pickIndexed(rng, baseNouns);
+        return {
+          name: joinDistinctPair(p.value, n.value),
+          parts: { tokenKey: 'base.prefix_noun', prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+        };
+      }
+      const c = pickIndexed(rng, callsigns);
+      return {
+        name: `FOB ${c.value}`,
+        parts: { tokenKey: 'base.fob_callsign', prefixIdx: c.index, isSolarpunk },
+      };
+    }
+    if (roll === 1) {
+      const c = pickIndexed(rng, callsigns);
+      const n = pickIndexed(rng, baseNouns);
+      return {
+        name: joinDistinctPair(c.value, n.value),
+        parts: { tokenKey: 'base.callsign_noun', prefixIdx: c.index, nounIdx: n.index, isSolarpunk },
+      };
+    }
+    const p = pickIndexed(rng, prefixes);
+    const n = pickIndexed(rng, baseNouns);
+    return {
+      name: `${p.value} ${n.value}`,
+      parts: { tokenKey: 'base.prefix_noun', prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+    };
   }
 
   if (kind === 'district') {
     const dKind = ctx.districtKindByPlaceId.get(place.id);
+    const dTag = dKind === 'industrial_hub' ? 'ind' : dKind === 'bio_civic' ? 'bio' : 'core';
     const nouns =
       dKind === 'industrial_hub'
-        ? ctx.solarpunk
+        ? isSolarpunk
           ? SOLARPUNK_DISTRICT_IND_NOUNS
           : DISTRICT_IND_NOUNS
         : dKind === 'bio_civic'
-          ? ctx.solarpunk
+          ? isSolarpunk
             ? SOLARPUNK_DISTRICT_BIO_NOUNS
             : DISTRICT_BIO_NOUNS
-          : ctx.solarpunk
+          : isSolarpunk
             ? SOLARPUNK_DISTRICT_CORE_NOUNS
             : DISTRICT_CORE_NOUNS;
     const roll = rng.int(0, 3);
-    if (roll === 0) return joinDistinctPair(pick(rng, callsigns), pick(rng, nouns));
-    if (roll === 1) return joinDistinctPair(pick(rng, prefixes), pick(rng, nouns));
-    if (roll === 2) return `${pick(rng, prefixes)}-${pick(rng, callsigns)} ${pick(rng, nouns)}`;
-    return `${pick(rng, prefixes)} ${pick(rng, nouns)} ${pick(rng, SECTOR_TAGS)}`;
+    if (roll === 0) {
+      const c = pickIndexed(rng, callsigns);
+      const n = pickIndexed(rng, nouns);
+      return {
+        name: joinDistinctPair(c.value, n.value),
+        parts: { tokenKey: `district.${dTag}.callsign_noun`, prefixIdx: c.index, nounIdx: n.index, isSolarpunk },
+      };
+    }
+    if (roll === 1) {
+      const p = pickIndexed(rng, prefixes);
+      const n = pickIndexed(rng, nouns);
+      return {
+        name: joinDistinctPair(p.value, n.value),
+        parts: { tokenKey: `district.${dTag}.prefix_noun`, prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+      };
+    }
+    if (roll === 2) {
+      const p = pickIndexed(rng, prefixes);
+      const c = pickIndexed(rng, callsigns);
+      const n = pickIndexed(rng, nouns);
+      return {
+        name: `${p.value}-${c.value} ${n.value}`,
+        parts: {
+          tokenKey: `district.${dTag}.prefix_callsign_noun`,
+          prefixIdx: p.index,
+          callsignIdx: c.index,
+          nounIdx: n.index,
+          isSolarpunk,
+        },
+      };
+    }
+    const p = pickIndexed(rng, prefixes);
+    const n = pickIndexed(rng, nouns);
+    const s = pickIndexed(rng, SECTOR_TAGS);
+    return {
+      name: `${p.value} ${n.value} ${s.value}`,
+      parts: {
+        tokenKey: `district.${dTag}.prefix_noun_tag`,
+        prefixIdx: p.index,
+        nounIdx: n.index,
+        sectorTagIdx: s.index,
+        isSolarpunk,
+      },
+    };
   }
 
   if (kind === 'resource') {
     const rKind = ctx.resourceKindByPlaceId.get(place.id) ?? 'salvage';
-    const salvageNouns = ctx.solarpunk ? SOLARPUNK_RESOURCE_SALVAGE_NOUNS : RESOURCE_SALVAGE_NOUNS;
-    const seepNouns = ctx.solarpunk ? SOLARPUNK_RESOURCE_SEEP_NOUNS : RESOURCE_SEEP_NOUNS;
-    const starfireAdjs = ctx.solarpunk ? SOLARPUNK_RESOURCE_STARFIRE_ADJS : RESOURCE_STARFIRE_ADJS;
-    const scrapNouns = ctx.solarpunk ? SOLARPUNK_RESOURCE_SCRAP_NOUNS : RESOURCE_SCRAP_NOUNS;
+    const salvageNouns = isSolarpunk ? SOLARPUNK_RESOURCE_SALVAGE_NOUNS : RESOURCE_SALVAGE_NOUNS;
+    const seepNouns = isSolarpunk ? SOLARPUNK_RESOURCE_SEEP_NOUNS : RESOURCE_SEEP_NOUNS;
+    const starfireAdjs = isSolarpunk ? SOLARPUNK_RESOURCE_STARFIRE_ADJS : RESOURCE_STARFIRE_ADJS;
+    const scrapNouns = isSolarpunk ? SOLARPUNK_RESOURCE_SCRAP_NOUNS : RESOURCE_SCRAP_NOUNS;
     if (rKind === 'salvage') {
-      return rng.next() < 0.65
-        ? joinDistinctPair(pick(rng, prefixes), pick(rng, salvageNouns))
-        : `${pick(rng, callsigns)} ${pick(rng, salvageNouns)}`;
+      if (rng.next() < 0.65) {
+        const p = pickIndexed(rng, prefixes);
+        const n = pickIndexed(rng, salvageNouns);
+        return {
+          name: joinDistinctPair(p.value, n.value),
+          parts: { tokenKey: 'resource.salvage.prefix_noun', prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+        };
+      }
+      const c = pickIndexed(rng, callsigns);
+      const n = pickIndexed(rng, salvageNouns);
+      return {
+        name: `${c.value} ${n.value}`,
+        parts: { tokenKey: 'resource.salvage.callsign_noun', prefixIdx: c.index, nounIdx: n.index, isSolarpunk },
+      };
     }
     if (rKind === 'starfire') {
-      return rng.next() < 0.65
-        ? joinDistinctPair(pick(rng, starfireAdjs), pick(rng, seepNouns))
-        : `${pick(rng, prefixes)} ${pick(rng, starfireAdjs)} ${pick(rng, seepNouns)}`;
+      if (rng.next() < 0.65) {
+        const a = pickIndexed(rng, starfireAdjs);
+        const n = pickIndexed(rng, seepNouns);
+        return {
+          name: joinDistinctPair(a.value, n.value),
+          parts: { tokenKey: 'resource.starfire.adj_noun', prefixIdx: a.index, nounIdx: n.index, isSolarpunk },
+        };
+      }
+      const p = pickIndexed(rng, prefixes);
+      const a = pickIndexed(rng, starfireAdjs);
+      const n = pickIndexed(rng, seepNouns);
+      return {
+        name: `${p.value} ${a.value} ${n.value}`,
+        parts: {
+          tokenKey: 'resource.starfire.prefix_adj_noun',
+          prefixIdx: p.index,
+          adjIdx: a.index,
+          nounIdx: n.index,
+          isSolarpunk,
+        },
+      };
     }
     if (rKind === 'seep') {
-      return joinDistinctPair(pick(rng, prefixes), pick(rng, seepNouns));
+      const p = pickIndexed(rng, prefixes);
+      const n = pickIndexed(rng, seepNouns);
+      return {
+        name: joinDistinctPair(p.value, n.value),
+        parts: { tokenKey: 'resource.seep.prefix_noun', prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+      };
     }
-    return joinDistinctPair(pick(rng, prefixes), pick(rng, scrapNouns));
+    const p = pickIndexed(rng, prefixes);
+    const n = pickIndexed(rng, scrapNouns);
+    return {
+      name: joinDistinctPair(p.value, n.value),
+      parts: { tokenKey: 'resource.scrap.prefix_noun', prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+    };
   }
 
   if (kind === 'junction') {
     const jKind = ctx.junctionKindByPlaceId.get(place.id) ?? 'road';
-    const bridgeNouns = ctx.solarpunk ? SOLARPUNK_JUNCTION_BRIDGE_NOUNS : JUNCTION_BRIDGE_NOUNS;
-    const juncNouns = ctx.solarpunk ? SOLARPUNK_JUNCTION_NOUNS : JUNCTION_NOUNS;
+    const bridgeNouns = isSolarpunk ? SOLARPUNK_JUNCTION_BRIDGE_NOUNS : JUNCTION_BRIDGE_NOUNS;
+    const juncNouns = isSolarpunk ? SOLARPUNK_JUNCTION_NOUNS : JUNCTION_NOUNS;
     if (jKind === 'maglev') {
-      return rng.next() < 0.55
-        ? `${pick(rng, prefixes)} ${pick(rng, JUNCTION_MAGLEV_NOUNS)}`
-        : `${pick(rng, callsigns)} ${pick(rng, JUNCTION_MAGLEV_NOUNS)}`;
+      if (rng.next() < 0.55) {
+        const p = pickIndexed(rng, prefixes);
+        const n = pickIndexed(rng, JUNCTION_MAGLEV_NOUNS);
+        return {
+          name: `${p.value} ${n.value}`,
+          parts: { tokenKey: 'junction.maglev.prefix_noun', prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+        };
+      }
+      const c = pickIndexed(rng, callsigns);
+      const n = pickIndexed(rng, JUNCTION_MAGLEV_NOUNS);
+      return {
+        name: `${c.value} ${n.value}`,
+        parts: { tokenKey: 'junction.maglev.callsign_noun', prefixIdx: c.index, nounIdx: n.index, isSolarpunk },
+      };
     }
     if (jKind === 'bridgehead') {
-      return rng.next() < 0.55
-        ? `${pick(rng, prefixes)} ${pick(rng, bridgeNouns)}`
-        : `${getCardinalPrefix(place.tx, place.tz, ctx.mapSize)} ${pick(rng, bridgeNouns)}`;
+      if (rng.next() < 0.55) {
+        const p = pickIndexed(rng, prefixes);
+        const n = pickIndexed(rng, bridgeNouns);
+        return {
+          name: `${p.value} ${n.value}`,
+          parts: { tokenKey: 'junction.bridgehead.prefix_noun', prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+        };
+      }
+      const dir = getCardinalPrefix(place.tx, place.tz, ctx.mapSize);
+      const n = pickIndexed(rng, bridgeNouns);
+      return {
+        name: `${dir} ${n.value}`,
+        parts: { tokenKey: 'junction.bridgehead.cardinal_noun', cardinal: dir, nounIdx: n.index, isSolarpunk },
+      };
     }
     const roll = rng.int(0, 2);
-    if (roll === 0) return joinDistinctPair(pick(rng, prefixes), pick(rng, juncNouns));
-    if (roll === 1) return `${pick(rng, juncNouns)} ${pick(rng, SECTOR_TAGS)}`;
-    return `${pick(rng, callsigns)} ${pick(rng, juncNouns)}`;
+    if (roll === 0) {
+      const p = pickIndexed(rng, prefixes);
+      const n = pickIndexed(rng, juncNouns);
+      return {
+        name: joinDistinctPair(p.value, n.value),
+        parts: { tokenKey: 'junction.road.prefix_noun', prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+      };
+    }
+    if (roll === 1) {
+      const n = pickIndexed(rng, juncNouns);
+      const s = pickIndexed(rng, SECTOR_TAGS);
+      return {
+        name: `${n.value} ${s.value}`,
+        parts: { tokenKey: 'junction.road.noun_tag', nounIdx: n.index, sectorTagIdx: s.index, isSolarpunk },
+      };
+    }
+    const c = pickIndexed(rng, callsigns);
+    const n = pickIndexed(rng, juncNouns);
+    return {
+      name: `${c.value} ${n.value}`,
+      parts: { tokenKey: 'junction.road.callsign_noun', prefixIdx: c.index, nounIdx: n.index, isSolarpunk },
+    };
   }
 
   if (kind === 'portal') {
-    const portalNouns = ctx.solarpunk ? SOLARPUNK_PORTAL_NOUNS : PORTAL_NOUNS;
+    const portalNouns = isSolarpunk ? SOLARPUNK_PORTAL_NOUNS : PORTAL_NOUNS;
     const dir = getCardinalPrefix(place.tx, place.tz, ctx.mapSize);
     const roll = rng.int(0, 2);
-    if (roll === 0) return `${dir} ${pick(rng, portalNouns)}`;
-    if (roll === 1) return `${dir} ${pick(rng, prefixes)} ${pick(rng, portalNouns)}`;
-    return joinDistinctPair(pick(rng, prefixes), pick(rng, portalNouns));
+    if (roll === 0) {
+      const n = pickIndexed(rng, portalNouns);
+      return {
+        name: `${dir} ${n.value}`,
+        parts: { tokenKey: 'portal.cardinal_noun', cardinal: dir, nounIdx: n.index, isSolarpunk },
+      };
+    }
+    if (roll === 1) {
+      const p = pickIndexed(rng, prefixes);
+      const n = pickIndexed(rng, portalNouns);
+      return {
+        name: `${dir} ${p.value} ${n.value}`,
+        parts: {
+          tokenKey: 'portal.cardinal_prefix_noun',
+          cardinal: dir,
+          prefixIdx: p.index,
+          nounIdx: n.index,
+          isSolarpunk,
+        },
+      };
+    }
+    const p = pickIndexed(rng, prefixes);
+    const n = pickIndexed(rng, portalNouns);
+    return {
+      name: joinDistinctPair(p.value, n.value),
+      parts: { tokenKey: 'portal.prefix_noun', prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+    };
   }
 
   // 'scene'
   const sHint = ctx.sceneHintByPlaceId.get(place.id) ?? 'site';
-  if (!ctx.solarpunk && sHint === 'overpass') {
-    return rng.next() < 0.55
-      ? `${pick(rng, SCENE_OVERPASS_ADJS)} ${pick(rng, SCENE_OVERPASS_NOUNS)}`
-      : `${pick(rng, prefixes)} ${pick(rng, SCENE_OVERPASS_NOUNS)}`;
+  if (!isSolarpunk && sHint === 'overpass') {
+    if (rng.next() < 0.55) {
+      const a = pickIndexed(rng, SCENE_OVERPASS_ADJS);
+      const n = pickIndexed(rng, SCENE_OVERPASS_NOUNS);
+      return {
+        name: `${a.value} ${n.value}`,
+        parts: { tokenKey: 'scene.overpass.adj_noun', prefixIdx: a.index, nounIdx: n.index, isSolarpunk },
+      };
+    }
+    const p = pickIndexed(rng, prefixes);
+    const n = pickIndexed(rng, SCENE_OVERPASS_NOUNS);
+    return {
+      name: `${p.value} ${n.value}`,
+      parts: { tokenKey: 'scene.overpass.prefix_noun', prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+    };
   }
-  if (!ctx.solarpunk && sHint === 'vault') {
-    return rng.next() < 0.6
-      ? `${pick(rng, SCENE_VAULT_ADJS)} ${pick(rng, SCENE_VAULT_NOUNS)}`
-      : `${pick(rng, callsigns)} ${pick(rng, SCENE_VAULT_NOUNS)}`;
+  if (!isSolarpunk && sHint === 'vault') {
+    if (rng.next() < 0.6) {
+      const a = pickIndexed(rng, SCENE_VAULT_ADJS);
+      const n = pickIndexed(rng, SCENE_VAULT_NOUNS);
+      return {
+        name: `${a.value} ${n.value}`,
+        parts: { tokenKey: 'scene.vault.adj_noun', prefixIdx: a.index, nounIdx: n.index, isSolarpunk },
+      };
+    }
+    const c = pickIndexed(rng, callsigns);
+    const n = pickIndexed(rng, SCENE_VAULT_NOUNS);
+    return {
+      name: `${c.value} ${n.value}`,
+      parts: { tokenKey: 'scene.vault.callsign_noun', prefixIdx: c.index, nounIdx: n.index, isSolarpunk },
+    };
   }
 
-  const sceneNouns = ctx.solarpunk ? SOLARPUNK_SCENE_NOUNS : SCENE_NOUNS;
+  const sceneNouns = isSolarpunk ? SOLARPUNK_SCENE_NOUNS : SCENE_NOUNS;
   const roll = rng.int(0, 2);
-  if (roll === 0) return joinDistinctPair(pick(rng, prefixes), pick(rng, sceneNouns));
-  if (roll === 1) return joinDistinctPair(pick(rng, callsigns), pick(rng, sceneNouns));
-  return `${pick(rng, prefixes)} ${pick(rng, sceneNouns)} ${pick(rng, SECTOR_TAGS)}`;
+  if (roll === 0) {
+    const p = pickIndexed(rng, prefixes);
+    const n = pickIndexed(rng, sceneNouns);
+    return {
+      name: joinDistinctPair(p.value, n.value),
+      parts: { tokenKey: 'scene.site.prefix_noun', prefixIdx: p.index, nounIdx: n.index, isSolarpunk },
+    };
+  }
+  if (roll === 1) {
+    const c = pickIndexed(rng, callsigns);
+    const n = pickIndexed(rng, sceneNouns);
+    return {
+      name: joinDistinctPair(c.value, n.value),
+      parts: { tokenKey: 'scene.site.callsign_noun', prefixIdx: c.index, nounIdx: n.index, isSolarpunk },
+    };
+  }
+  const p = pickIndexed(rng, prefixes);
+  const n = pickIndexed(rng, sceneNouns);
+  const s = pickIndexed(rng, SECTOR_TAGS);
+  return {
+    name: `${p.value} ${n.value} ${s.value}`,
+    parts: {
+      tokenKey: 'scene.site.prefix_noun_tag',
+      prefixIdx: p.index,
+      nounIdx: n.index,
+      sectorTagIdx: s.index,
+      isSolarpunk,
+    },
+  };
 }
 
-function claimUniqueName(rng: SeededRNG, usedNames: Set<string>, generate: () => string): string {
-  let base = '';
+function claimUniqueName(
+  _rng: SeededRNG,
+  usedNames: Set<string>,
+  generate: () => CandidatePlaceName
+): CandidatePlaceName {
+  let base: CandidatePlaceName | null = null;
   for (let attempt = 0; attempt < 32; attempt++) {
-    const candidate = generate().trim();
+    const generated = generate();
+    const candidate = generated.name.trim();
     if (!candidate) continue;
-    if (!base) base = candidate;
+    const trimmed: CandidatePlaceName = { name: candidate, parts: generated.parts };
+    if (!base) base = trimmed;
     const key = candidate.toLowerCase();
     if (!usedNames.has(key)) {
       usedNames.add(key);
-      return candidate;
+      return trimmed;
     }
   }
 
-  if (!base) base = 'Sector Node';
+  const fallbackBase: CandidatePlaceName = base ?? {
+    name: 'Sector Node',
+    parts: { tokenKey: 'fallback.sector_node' },
+  };
   for (let i = 0; i < DISAMBIGUATOR_SUFFIXES.length; i++) {
-    const candidate = `${base} ${DISAMBIGUATOR_SUFFIXES[i]}`;
+    const candidate = `${fallbackBase.name} ${DISAMBIGUATOR_SUFFIXES[i]}`;
     const key = candidate.toLowerCase();
     if (!usedNames.has(key)) {
       usedNames.add(key);
-      return candidate;
+      return { name: candidate, parts: { ...fallbackBase.parts, disambigIdx: i } };
     }
   }
 
   let n = 10;
-  while (usedNames.has(`${base} ${n}`.toLowerCase())) {
+  while (usedNames.has(`${fallbackBase.name} ${n}`.toLowerCase())) {
     n++;
   }
-  const finalName = `${base} ${n}`;
+  const finalName = `${fallbackBase.name} ${n}`;
   usedNames.add(finalName.toLowerCase());
-  return finalName;
+  return { name: finalName, parts: { ...fallbackBase.parts, disambigNum: n } };
 }
 
 /**
@@ -682,8 +921,9 @@ export function assignSeededPlaceNames(map: Partial<MapDataFields>, seed?: numbe
 
   for (let i = 0; i < orderedPlaces.length; i++) {
     const place = orderedPlaces[i];
-    const name = claimUniqueName(rng, usedNames, () => generateCandidateName(rng, place, ctx));
-    place.name = name;
+    const claimed = claimUniqueName(rng, usedNames, () => generateCandidateName(rng, place, ctx));
+    place.name = claimed.name;
+    place.nameParts = claimed.parts;
     placeById.set(place.id, place);
   }
 
@@ -695,6 +935,7 @@ export function assignSeededPlaceNames(map: Partial<MapDataFields>, seed?: numbe
         const linkedPlace = placeById.get(site.placeId);
         if (linkedPlace) {
           site.name = linkedPlace.name;
+          site.nameParts = linkedPlace.nameParts;
           continue;
         }
       }
@@ -705,7 +946,9 @@ export function assignSeededPlaceNames(map: Partial<MapDataFields>, seed?: numbe
         tz: site.tz,
         name: site.name || site.kitId,
       };
-      site.name = claimUniqueName(rng, usedNames, () => generateCandidateName(rng, syntheticPlace, ctx));
+      const claimed = claimUniqueName(rng, usedNames, () => generateCandidateName(rng, syntheticPlace, ctx));
+      site.name = claimed.name;
+      site.nameParts = claimed.parts;
     }
   }
 

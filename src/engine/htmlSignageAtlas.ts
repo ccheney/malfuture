@@ -16,6 +16,7 @@
 
 import { clamp } from './math.js';
 import { isSolarpunkMap } from '../assets/palette.js';
+import { t } from '../i18n/format.js';
 import {
   allocateAtlasTextureStorage,
   createAtlasCanvas,
@@ -345,14 +346,30 @@ const FACTION_SIGNAGE_BRANDS: Record<string, FactionSignageBrand> = {
   rustborn: { name: 'RUSTBORN', slogan: 'FREE SECTOR // SCRAP & FIRE', primary: '#ff5238', accent: '#ffc24a' },
 };
 
+function getLocalizedSignageBrand(faction: string): FactionSignageBrand {
+  const key = faction in FACTION_SIGNAGE_BRANDS ? faction : 'ironbloom';
+  const base = FACTION_SIGNAGE_BRANDS[key];
+  return {
+    name: t(`signage.brand.${key}.name`, undefined, base.name),
+    slogan: t(`signage.brand.${key}.slogan`, undefined, base.slogan),
+    primary: base.primary,
+    accent: base.accent,
+  };
+}
+
+export const SIGNAGE_CJK_FONT_FALLBACK =
+  "'PingFang SC', 'Hiragino Sans', 'Apple SD Gothic Neo', 'Noto Sans CJK SC', 'Noto Sans KR', 'Noto Sans JP', 'Segoe UI', sans-serif";
+export const SIGNAGE_CYBER_FONT_STACK = `'Rajdhani', 'Orbitron', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace, ${SIGNAGE_CJK_FONT_FALLBACK}`;
+export const SIGNAGE_SOLARPUNK_FONT_STACK = `Georgia, 'Times New Roman', serif, ${SIGNAGE_CJK_FONT_FALLBACK}`;
+
 const ATLAS_STYLE_ID = 'world-signage-atlas-styles';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SUPERWEAPON_COOLDOWN_SEC = 90;
 
 /**
  * Strictly sanitize user-supplied multiplayer callsigns before rendering onto 3D signage.
- * Strips HTML tags, control/zero-width chars, restricts to `[A-Za-z0-9 _.-]`,
- * collapses whitespace, uppercases, clamps to 16 chars, and falls back to `'CMDR'`.
+ * Strips HTML tags, control/zero-width/bidi chars, preserves Unicode letters/numbers plus ` _.-`,
+ * collapses whitespace, uppercases Latin letters, clamps to 16 code units, and falls back to `'CMDR'`.
  * Callers must ALWAYS assign the result via `.textContent` — never `.innerHTML`.
  */
 export function sanitizeCallsignForSignage(raw: unknown): string {
@@ -366,8 +383,8 @@ export function sanitizeCallsignForSignage(raw: unknown): string {
     .replace(/[\x00-\x1f\x7f]/g, '')
     // Strip Unicode zero-width / directional formatting characters
     .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
-    // Keep only safe ASCII callsign characters
-    .replace(/[^A-Za-z0-9 _.-]/g, ' ')
+    // Keep Unicode letters/numbers (Latin, Cyrillic, CJK, Hangul, Kana) and safe punctuation
+    .replace(/[^\p{L}\p{N} _.-]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .toUpperCase()
@@ -704,7 +721,7 @@ function injectAtlasStylesOnce(): void {
       pointer-events: none;
       background: #060911;
       color: #eaf7ff;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: ${SIGNAGE_CYBER_FONT_STACK};
       user-select: none;
     }
     #world-signage-atlas .sg-tile {
@@ -850,7 +867,7 @@ function injectAtlasStylesOnce(): void {
       box-shadow: inset 0 0 0 3px rgba(201, 156, 74, 0.35);
       background: linear-gradient(155deg, #f7eed9 0%, #efe0be 100%);
       color: #173a3a;
-      font-family: Georgia, 'Times New Roman', serif;
+      font-family: ${SIGNAGE_SOLARPUNK_FONT_STACK};
     }
     #world-signage-atlas .sg-tile.sg-solarpunk.sg-enamel-teal {
       background: linear-gradient(155deg, #1d4a49 0%, #133131 100%);
@@ -975,16 +992,17 @@ function buildHqDescriptors(
   for (let tid = 0; tid < 6; tid++) {
     const ts = teamSummaries[tid];
     const tFaction = ts?.faction || (tid === 1 ? 'glassbone' : tid === 2 ? 'chitin' : 'ironbloom');
-    const tBrand = FACTION_SIGNAGE_BRANDS[tFaction] || FACTION_SIGNAGE_BRANDS.ironbloom;
+    const tBrand = getLocalizedSignageBrand(tFaction);
     const callsign = sanitizeCallsignForSignage(ts?.callsign || callsigns[tid] || `P${tid + 1}`);
     const tier = ts?.yardTier ?? 1;
     const hpPct = ts ? Math.round(ts.yardHpRatio * 100) : 100;
     const edictSub = ts?.activeEdict ? ` · ${ts.activeEdict.replace(/_/g, ' ').toUpperCase()}` : '';
+    const num = tid + 1;
     if (solarpunkStyle) {
       hqDescriptors.push({
-        kicker: `WARD ${tid + 1} · ${tBrand.name} · T${tier}`,
+        kicker: t('signage.hq.solar.kicker', { num, brand: tBrand.name, tier }, 'WARD {num} · {brand} · T{tier}'),
         title: callsign,
-        sub: `HALL INTEGRITY ${hpPct}%${edictSub}`,
+        sub: t('signage.hq.solar.sub', { hpPct, edictSub }, 'HALL INTEGRITY {hpPct}%{edictSub}'),
         border: hpPct < 40 ? '#c96444' : solarpunkStyle.brass,
         accent: solarpunkStyle.warmGold,
         alert: hpPct < 35 || reentry,
@@ -994,9 +1012,9 @@ function buildHqDescriptors(
       });
     } else {
       hqDescriptors.push({
-        kicker: `P${tid + 1} // ${tBrand.name} · T${tier}`,
+        kicker: t('signage.hq.cyber.kicker', { num, brand: tBrand.name, tier }, 'P{num} // {brand} · T{tier}'),
         title: callsign,
-        sub: `HQ INTEGRITY ${hpPct}%${edictSub}`,
+        sub: t('signage.hq.cyber.sub', { hpPct, edictSub }, 'HQ INTEGRITY {hpPct}%{edictSub}'),
         border: hpPct < 40 ? '#ff3850' : tBrand.primary,
         accent: tBrand.accent,
         alert: hpPct < 35 || reentry,
@@ -1669,13 +1687,13 @@ export class HtmlSignageAtlas {
   private _buildSolarpunkTileDescriptors(st: SignageState): SignageTileDescriptor[] {
     const reentry = (st.disasterReentry || 0) > 0.15;
     const ion = (st.ionStorm || 0) > 0.15;
-    const brand = FACTION_SIGNAGE_BRANDS[st.dominantFaction] || FACTION_SIGNAGE_BRANDS.ironbloom;
+    const brand = getLocalizedSignageBrand(st.dominantFaction);
     const rateStr = (st.marketRate ?? 1.0).toFixed(2);
     const trendArrow = (st.marketTrend ?? 0) >= 0 ? '▲' : '▼';
     const { ecoHist, prod, cons, pwrRatio, lowPwr, swRatio, swPct, swReady, edictLabel } = computeTelemetryMetrics(
       st,
       this._economyHistory,
-      'SOLAR HARMONY'
+      t('signage.solar.defaultEdict', undefined, 'SOLAR HARMONY')
     );
 
     const brass = '#c99c4a';
@@ -1690,7 +1708,12 @@ export class HtmlSignageAtlas {
     const pTransit = './assets/posters/solarpunk/poster_sp_transit_ring.png';
 
     const newsLine = sanitizeSignageLine(
-      st.newsHeadline || `HELIOS CHRONICLE · SOLAR OUTPUT NOMINAL · EXCHANGE ${rateStr} VTX/ALY`,
+      st.newsHeadline ||
+        t(
+          'signage.solar.defaultNews',
+          { rate: rateStr },
+          'HELIOS CHRONICLE · SOLAR OUTPUT NOMINAL · EXCHANGE {rate} VTX/ALY'
+        ),
       78
     );
 
@@ -1699,9 +1722,13 @@ export class HtmlSignageAtlas {
     const descriptors: SignageTileDescriptor[] = [
       // 0..3: Wide
       {
-        kicker: 'HELIOS SOLAR GRID · LIVE',
-        title: reentry ? 'SHELTER ADVISORY' : `HELIOS SOLAR GRID`,
-        sub: reentry ? 'SEEK CONSERVATORY COVER' : `COMMONS EXCHANGE ${rateStr} ${trendArrow}`,
+        kicker: t('signage.solar.wide_market.kicker', undefined, 'HELIOS SOLAR GRID · LIVE'),
+        title: reentry
+          ? t('signage.solar.wide_market.titleAlert', undefined, 'SHELTER ADVISORY')
+          : t('signage.solar.wide_market.title', undefined, 'HELIOS SOLAR GRID'),
+        sub: reentry
+          ? t('signage.solar.wide_market.subAlert', undefined, 'SEEK CONSERVATORY COVER')
+          : t('signage.solar.wide_market.sub', { rate: rateStr, arrow: trendArrow }, 'COMMONS EXCHANGE {rate} {arrow}'),
         border: brass,
         accent: deepTeal,
         alert: reentry,
@@ -1713,9 +1740,17 @@ export class HtmlSignageAtlas {
         enamelTone: 'parchment',
       },
       {
-        kicker: 'SUNWELL COOPERATIVE',
-        title: st.bounty ? `REWARD ${st.bounty.reward} VTX` : 'SUNWELL HARVEST CO-OP',
-        sub: st.bounty ? `BOUNTY · ${String(st.bounty.targetFaction).toUpperCase()}` : 'SEASONAL PRODUCE & SEED SHARE',
+        kicker: t('signage.solar.wide_bounty.kicker', undefined, 'SUNWELL COOPERATIVE'),
+        title: st.bounty
+          ? t('signage.solar.wide_bounty.titleBounty', { reward: st.bounty.reward }, 'REWARD {reward} VTX')
+          : t('signage.solar.wide_bounty.title', undefined, 'SUNWELL HARVEST CO-OP'),
+        sub: st.bounty
+          ? t(
+              'signage.solar.wide_bounty.subBounty',
+              { target: String(st.bounty.targetFaction).toUpperCase() },
+              'BOUNTY · {target}'
+            )
+          : t('signage.solar.wide_bounty.sub', undefined, 'SEASONAL PRODUCE & SEED SHARE'),
         border: brass,
         accent: warmGold,
         alert: reentry,
@@ -1725,9 +1760,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'teal',
       },
       {
-        kicker: 'BOTANICAL COMMONS',
-        title: 'SUNWELL HARVEST CO-OP',
-        sub: `${brand.name} · TERRACED ORCHARDS`,
+        kicker: t('signage.solar.wide_faction.kicker', undefined, 'BOTANICAL COMMONS'),
+        title: t('signage.solar.wide_faction.title', undefined, 'SUNWELL HARVEST CO-OP'),
+        sub: t('signage.solar.wide_faction.sub', { brand: brand.name }, '{brand} · TERRACED ORCHARDS'),
         border: brass,
         accent: terracotta,
         alert: false,
@@ -1737,9 +1772,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'parchment',
       },
       {
-        kicker: 'HYDROLOGY GUILD',
-        title: 'AQUEDUCT FLOW OPTIMAL',
-        sub: 'CRYSTAL CANALS & BIOSWALE WEIRS',
+        kicker: t('signage.solar.wide_synth.kicker', undefined, 'HYDROLOGY GUILD'),
+        title: t('signage.solar.wide_synth.title', undefined, 'AQUEDUCT FLOW OPTIMAL'),
+        sub: t('signage.solar.wide_synth.sub', undefined, 'CRYSTAL CANALS & BIOSWALE WEIRS'),
         border: brass,
         accent: aqua,
         alert: false,
@@ -1751,9 +1786,9 @@ export class HtmlSignageAtlas {
 
       // 4..7: Tall
       {
-        kicker: 'HELIOS',
-        title: 'SUNWELL',
-        sub: 'GARDEN WARD',
+        kicker: t('signage.solar.tall_kanji.kicker', undefined, 'HELIOS'),
+        title: t('signage.solar.tall_kanji.title', undefined, 'SUNWELL'),
+        sub: t('signage.solar.tall_kanji.sub', undefined, 'GARDEN WARD'),
         border: brass,
         accent: deepTeal,
         alert: reentry,
@@ -1762,9 +1797,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'parchment',
       },
       {
-        kicker: 'TERRACE',
-        title: 'CANOPY',
-        sub: 'OPEN COMMONS',
+        kicker: t('signage.solar.tall_hotel.kicker', undefined, 'TERRACE'),
+        title: t('signage.solar.tall_hotel.title', undefined, 'CANOPY'),
+        sub: t('signage.solar.tall_hotel.sub', undefined, 'OPEN COMMONS'),
         border: brass,
         accent: warmGold,
         alert: reentry,
@@ -1773,9 +1808,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'teal',
       },
       {
-        kicker: 'MARKET',
-        title: 'ORCHARD',
-        sub: 'HARVEST HALL',
+        kicker: t('signage.solar.tall_ramen.kicker', undefined, 'MARKET'),
+        title: t('signage.solar.tall_ramen.title', undefined, 'ORCHARD'),
+        sub: t('signage.solar.tall_ramen.sub', undefined, 'HARVEST HALL'),
         border: brass,
         accent: terracotta,
         alert: false,
@@ -1784,9 +1819,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'parchment',
       },
       {
-        kicker: 'SOLAR',
-        title: 'COMMONS',
-        sub: 'CIVIC ARCH',
+        kicker: t('signage.solar.tall_corp.kicker', undefined, 'SOLAR'),
+        title: t('signage.solar.tall_corp.title', undefined, 'COMMONS'),
+        sub: t('signage.solar.tall_corp.sub', undefined, 'CIVIC ARCH'),
         border: brass,
         accent: aqua,
         alert: reentry,
@@ -1797,9 +1832,9 @@ export class HtmlSignageAtlas {
 
       // 8..11: Square
       {
-        kicker: 'SOLAR ARCHIVE',
-        title: 'HELIOS',
-        sub: 'CONSERVATORY',
+        kicker: t('signage.solar.sq_monument.kicker', undefined, 'SOLAR ARCHIVE'),
+        title: t('signage.solar.sq_monument.title', undefined, 'HELIOS'),
+        sub: t('signage.solar.sq_monument.sub', undefined, 'CONSERVATORY'),
         border: brass,
         accent: warmGold,
         alert: false,
@@ -1809,9 +1844,15 @@ export class HtmlSignageAtlas {
         enamelTone: 'teal',
       },
       {
-        kicker: 'MICRO-GRID',
-        title: st.zonePowerLost ? 'GRID OFFLINE' : lowPwr ? 'LOW RESERVE' : 'SOLAR OPTIMAL',
-        sub: st.zonePowerLost ? 'CHECK RELAY PYLON' : `GRID ${prod}/${cons} MW`,
+        kicker: t('signage.solar.sq_telemetry.kicker', undefined, 'MICRO-GRID'),
+        title: st.zonePowerLost
+          ? t('signage.solar.sq_telemetry.titleLost', undefined, 'GRID OFFLINE')
+          : lowPwr
+            ? t('signage.solar.sq_telemetry.titleLow', undefined, 'LOW RESERVE')
+            : t('signage.solar.sq_telemetry.titleOk', undefined, 'SOLAR OPTIMAL'),
+        sub: st.zonePowerLost
+          ? t('signage.solar.sq_telemetry.subLost', undefined, 'CHECK RELAY PYLON')
+          : t('signage.solar.sq_telemetry.subOk', { prod, cons }, 'GRID {prod}/{cons} MW'),
         border: st.zonePowerLost ? '#c96444' : brass,
         accent: aqua,
         alert: Boolean(st.zonePowerLost),
@@ -1823,9 +1864,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'teal',
       },
       {
-        kicker: 'CANAL WEIR',
-        title: 'FLOW CLEAR',
-        sub: 'AQUEDUCT GUILD',
+        kicker: t('signage.solar.sq_hazard.kicker', undefined, 'CANAL WEIR'),
+        title: t('signage.solar.sq_hazard.title', undefined, 'FLOW CLEAR'),
+        sub: t('signage.solar.sq_hazard.sub', undefined, 'AQUEDUCT GUILD'),
         border: brass,
         accent: deepTeal,
         alert: false,
@@ -1835,9 +1876,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'parchment',
       },
       {
-        kicker: 'CO-OP MARKET',
-        title: 'HARVEST',
-        sub: 'ARTISAN PAVILION',
+        kicker: t('signage.solar.sq_bazaar.kicker', undefined, 'CO-OP MARKET'),
+        title: t('signage.solar.sq_bazaar.title', undefined, 'HARVEST'),
+        sub: t('signage.solar.sq_bazaar.sub', undefined, 'ARTISAN PAVILION'),
         border: brass,
         accent: terracotta,
         alert: false,
@@ -1849,9 +1890,9 @@ export class HtmlSignageAtlas {
 
       // 12..15: Marquee
       {
-        kicker: 'CIVIC TRANSIT',
-        title: `GARDEN RINGLINE · NEXT TRAM ${st.trainEtaSec}s`,
-        sub: 'SOLAR SHUTTLE LOOP',
+        kicker: t('signage.solar.marq_maglev.kicker', undefined, 'CIVIC TRANSIT'),
+        title: t('signage.solar.marq_maglev.title', { eta: st.trainEtaSec }, 'GARDEN RINGLINE · NEXT TRAM {eta}s'),
+        sub: t('signage.solar.marq_maglev.sub', undefined, 'SOLAR SHUTTLE LOOP'),
         border: brass,
         accent: deepTeal,
         alert: false,
@@ -1860,9 +1901,13 @@ export class HtmlSignageAtlas {
         enamelTone: 'parchment',
       },
       {
-        kicker: 'COOPERATIVE LEDGER',
-        title: `SUNWELL HARVEST CO-OP · VTX ${rateStr} ${trendArrow}`,
-        sub: 'MATERIAL CYCLE',
+        kicker: t('signage.solar.marq_ticker.kicker', undefined, 'COOPERATIVE LEDGER'),
+        title: t(
+          'signage.solar.marq_ticker.title',
+          { rate: rateStr, arrow: trendArrow },
+          'SUNWELL HARVEST CO-OP · VTX {rate} {arrow}'
+        ),
+        sub: t('signage.solar.marq_ticker.sub', undefined, 'MATERIAL CYCLE'),
         border: brass,
         accent: warmGold,
         alert: reentry,
@@ -1871,9 +1916,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'teal',
       },
       {
-        kicker: 'CONSERVATORY PLAZA',
-        title: 'HELIOS SOLAR GRID · ALL TERRACES OPEN',
-        sub: 'SUNWELL SANCTUARY',
+        kicker: t('signage.solar.marq_mall.kicker', undefined, 'CONSERVATORY PLAZA'),
+        title: t('signage.solar.marq_mall.title', undefined, 'HELIOS SOLAR GRID · ALL TERRACES OPEN'),
+        sub: t('signage.solar.marq_mall.sub', undefined, 'SUNWELL SANCTUARY'),
         border: brass,
         accent: deepTeal,
         alert: false,
@@ -1882,9 +1927,11 @@ export class HtmlSignageAtlas {
         enamelTone: 'parchment',
       },
       {
-        kicker: 'AQUEDUCT TELEMETRY',
-        title: st.zonePowerLost ? 'MICRO-GRID RELAY INTERVENTION' : 'AQUEDUCT FLOW OPTIMAL · PROMENADES CLEAR',
-        sub: 'COMMONS DISPATCH',
+        kicker: t('signage.solar.marq_alert.kicker', undefined, 'AQUEDUCT TELEMETRY'),
+        title: st.zonePowerLost
+          ? t('signage.solar.marq_alert.titleLost', undefined, 'MICRO-GRID RELAY INTERVENTION')
+          : t('signage.solar.marq_alert.titleOk', undefined, 'AQUEDUCT FLOW OPTIMAL · PROMENADES CLEAR'),
+        sub: t('signage.solar.marq_alert.sub', undefined, 'COMMONS DISPATCH'),
         border: brass,
         accent: aqua,
         alert: Boolean(st.zonePowerLost),
@@ -1895,9 +1942,12 @@ export class HtmlSignageAtlas {
 
       // 16..19: Infrastructure
       {
-        kicker: 'GARDEN RINGLINE',
-        title: (st.bridgesDestroyed ?? 0) > 0 ? 'BRIDGE REPAIR NEEDED' : 'GARDEN RINGLINE · CLEAR',
-        sub: 'LIMESTONE PROMENADE CORRIDOR',
+        kicker: t('signage.solar.wide_highway.kicker', undefined, 'GARDEN RINGLINE'),
+        title:
+          (st.bridgesDestroyed ?? 0) > 0
+            ? t('signage.solar.wide_highway.titleOut', undefined, 'BRIDGE REPAIR NEEDED')
+            : t('signage.solar.wide_highway.titleOk', undefined, 'GARDEN RINGLINE · CLEAR'),
+        sub: t('signage.solar.wide_highway.sub', undefined, 'LIMESTONE PROMENADE CORRIDOR'),
         border: brass,
         accent: deepTeal,
         alert: (st.bridgesDestroyed ?? 0) > 0,
@@ -1907,9 +1957,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'parchment',
       },
       {
-        kicker: 'AQUEDUCT WATER GUILD',
-        title: 'AQUEDUCT FLOW OPTIMAL',
-        sub: 'FRESHWATER CANAL LOCKS OPEN',
+        kicker: t('signage.solar.wide_harbor.kicker', undefined, 'AQUEDUCT WATER GUILD'),
+        title: t('signage.solar.wide_harbor.title', undefined, 'AQUEDUCT FLOW OPTIMAL'),
+        sub: t('signage.solar.wide_harbor.sub', undefined, 'FRESHWATER CANAL LOCKS OPEN'),
         border: brass,
         accent: aqua,
         alert: false,
@@ -1919,9 +1969,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'teal',
       },
       {
-        kicker: 'TERRACE PASSAGE',
-        title: 'SHADED PERGOLA WALK',
-        sub: 'PEDESTRIAN & CONVOY CLEARANCE',
+        kicker: t('signage.solar.wide_tunnel.kicker', undefined, 'TERRACE PASSAGE'),
+        title: t('signage.solar.wide_tunnel.title', undefined, 'SHADED PERGOLA WALK'),
+        sub: t('signage.solar.wide_tunnel.sub', undefined, 'PEDESTRIAN & CONVOY CLEARANCE'),
         border: brass,
         accent: deepTeal,
         alert: false,
@@ -1930,9 +1980,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'parchment',
       },
       {
-        kicker: 'VALLEY GATEWAY',
-        title: 'HELIOS COMMONS PORTAL',
-        sub: 'WELCOME TO THE SUNWELL BASIN',
+        kicker: t('signage.solar.wide_portal.kicker', undefined, 'VALLEY GATEWAY'),
+        title: t('signage.solar.wide_portal.title', undefined, 'HELIOS COMMONS PORTAL'),
+        sub: t('signage.solar.wide_portal.sub', undefined, 'WELCOME TO THE SUNWELL BASIN'),
         border: brass,
         accent: warmGold,
         alert: reentry,
@@ -1944,9 +1994,13 @@ export class HtmlSignageAtlas {
 
       // 20..22: Player Structure Telemetry
       {
-        kicker: 'HARVEST EXCHANGE',
-        title: `${st.localCredits ?? 0} VTX · ${st.localAlloy ?? 0} ALY`,
-        sub: `RATE ${rateStr} ${trendArrow}`,
+        kicker: t('signage.solar.bldg_refinery.kicker', undefined, 'HARVEST EXCHANGE'),
+        title: t(
+          'signage.solar.bldg_refinery.title',
+          { credits: st.localCredits ?? 0, alloy: st.localAlloy ?? 0 },
+          '{credits} VTX · {alloy} ALY'
+        ),
+        sub: t('signage.solar.bldg_refinery.sub', { rate: rateStr, arrow: trendArrow }, 'RATE {rate} {arrow}'),
         border: brass,
         accent: warmGold,
         alert: false,
@@ -1957,9 +2011,17 @@ export class HtmlSignageAtlas {
         enamelTone: 'teal',
       },
       {
-        kicker: 'SOLAR CATALYST ARRAY',
-        title: st.hasSuperweaponBuilding ? (swReady ? 'ARRAY READY' : `CHARGING ${swPct}%`) : 'ARRAY STANDBY',
-        sub: st.hasSuperweaponBuilding ? (lowPwr ? 'LOW RESERVE HOLD' : 'SOLAR ALIGNMENT') : 'HELIOS FOCUS',
+        kicker: t('signage.solar.bldg_superweapon.kicker', undefined, 'SOLAR CATALYST ARRAY'),
+        title: st.hasSuperweaponBuilding
+          ? swReady
+            ? t('signage.solar.bldg_superweapon.titleReady', undefined, 'ARRAY READY')
+            : t('signage.solar.bldg_superweapon.titleCharging', { pct: swPct }, 'CHARGING {pct}%')
+          : t('signage.solar.bldg_superweapon.titleStandby', undefined, 'ARRAY STANDBY'),
+        sub: st.hasSuperweaponBuilding
+          ? lowPwr
+            ? t('signage.solar.bldg_superweapon.subLowPower', undefined, 'LOW RESERVE HOLD')
+            : t('signage.solar.bldg_superweapon.subAlign', undefined, 'SOLAR ALIGNMENT')
+          : t('signage.solar.bldg_superweapon.subFocus', undefined, 'HELIOS FOCUS'),
         border: brass,
         accent: warmGold,
         alert: swReady,
@@ -1971,13 +2033,15 @@ export class HtmlSignageAtlas {
         enamelTone: 'teal',
       },
       {
-        kicker: `HELIOS SOLAR GRID · ${edictLabel}`,
+        kicker: t('signage.solar.bldg_power.kicker', { edict: edictLabel }, 'HELIOS SOLAR GRID · {edict}'),
         title: st.zonePowerLost
-          ? 'GRID OFFLINE'
+          ? t('signage.solar.bldg_power.titleLost', undefined, 'GRID OFFLINE')
           : lowPwr
-            ? `RESERVE LOW ${prod}/${cons} MW`
-            : `SOLAR SURPLUS ${prod}/${cons} MW`,
-        sub: st.zonePowerLost ? 'CHECK RELAY SUBGRID' : 'CLEAN COMMUNITY MICRO-GRID',
+            ? t('signage.solar.bldg_power.titleLow', { prod, cons }, 'RESERVE LOW {prod}/{cons} MW')
+            : t('signage.solar.bldg_power.titleOk', { prod, cons }, 'SOLAR SURPLUS {prod}/{cons} MW'),
+        sub: st.zonePowerLost
+          ? t('signage.solar.bldg_power.subLost', undefined, 'CHECK RELAY SUBGRID')
+          : t('signage.solar.bldg_power.subOk', undefined, 'CLEAN COMMUNITY MICRO-GRID'),
         border: st.zonePowerLost || lowPwr ? '#c96444' : brass,
         accent: aqua,
         alert: Boolean(st.zonePowerLost || lowPwr),
@@ -1994,9 +2058,9 @@ export class HtmlSignageAtlas {
 
       // 29..31: Commons Kiosk, Ringline & Chronicle
       {
-        kicker: 'SEED & TOOL LIBRARY',
-        title: 'SUNWELL HARVEST CO-OP',
-        sub: 'OPEN COMMUNITY WORKSHOP',
+        kicker: t('signage.solar.wide_fuel.kicker', undefined, 'SEED & TOOL LIBRARY'),
+        title: t('signage.solar.wide_fuel.title', undefined, 'SUNWELL HARVEST CO-OP'),
+        sub: t('signage.solar.wide_fuel.sub', undefined, 'OPEN COMMUNITY WORKSHOP'),
         border: brass,
         accent: deepTeal,
         alert: false,
@@ -2006,9 +2070,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'parchment',
       },
       {
-        kicker: 'GARDEN RINGLINE',
-        title: 'HELIOS SOLAR GRID · WAYPOINT',
-        sub: 'SOLAR SHUTTLE & CARGO TRIKE BAY',
+        kicker: t('signage.solar.wide_toll.kicker', undefined, 'GARDEN RINGLINE'),
+        title: t('signage.solar.wide_toll.title', undefined, 'HELIOS SOLAR GRID · WAYPOINT'),
+        sub: t('signage.solar.wide_toll.sub', undefined, 'SOLAR SHUTTLE & CARGO TRIKE BAY'),
         border: brass,
         accent: warmGold,
         alert: reentry,
@@ -2018,9 +2082,9 @@ export class HtmlSignageAtlas {
         enamelTone: 'teal',
       },
       {
-        kicker: 'HELIOS CHRONICLE',
+        kicker: t('signage.solar.wide_news.kicker', undefined, 'HELIOS CHRONICLE'),
         title: newsLine,
-        sub: 'CIVIC BULLETIN BOARD',
+        sub: t('signage.solar.wide_news.sub', undefined, 'CIVIC BULLETIN BOARD'),
         border: brass,
         accent: deepTeal,
         alert: reentry,
@@ -2040,39 +2104,47 @@ export class HtmlSignageAtlas {
     const reentry = (st.disasterReentry || 0) > 0.15;
     const ion = (st.ionStorm || 0) > 0.15;
     const acid = (st.acidSurge || 0) > 0.15;
-    const brand = FACTION_SIGNAGE_BRANDS[st.dominantFaction] || FACTION_SIGNAGE_BRANDS.ironbloom;
+    const brand = getLocalizedSignageBrand(st.dominantFaction);
 
     const rateStr = (st.marketRate ?? 1.0).toFixed(2);
     const trendArrow = (st.marketTrend ?? 0) >= 0 ? '▲' : '▼';
     const bountyText = st.bounty
-      ? `WANTED: ${String(st.bounty.targetFaction).toUpperCase()} // ${st.bounty.reward} VTX`
-      : 'SECTOR BOUNTY BOARD // ACTIVE';
+      ? t(
+          'signage.cyber.bountyWanted',
+          { target: String(st.bounty.targetFaction).toUpperCase(), reward: st.bounty.reward },
+          'WANTED: {target} // {reward} VTX'
+        )
+      : t('signage.cyber.bountyDefault', undefined, 'SECTOR BOUNTY BOARD // ACTIVE');
 
     const trainText =
       st.trainStatus === 'DERAILED'
-        ? 'MAGLEV // DERAILED - TRACK HAZARD'
+        ? t('signage.cyber.trainDerailed', undefined, 'MAGLEV // DERAILED - TRACK HAZARD')
         : st.trainStatus === 'BOARDING'
-          ? `MAGLEV // BOARDING (${st.trainEtaSec}s)`
-          : `MAGLEV EXPRESS // ETA ${st.trainEtaSec}s`;
+          ? t('signage.cyber.trainBoarding', { eta: st.trainEtaSec }, 'MAGLEV // BOARDING ({eta}s)')
+          : t('signage.cyber.trainExpress', { eta: st.trainEtaSec }, 'MAGLEV EXPRESS // ETA {eta}s');
 
     const emergencyKicker = reentry
-      ? '!! ORBITAL RE-ENTRY ALERT !!'
+      ? t('signage.cyber.emergencyReentry', undefined, '!! ORBITAL RE-ENTRY ALERT !!')
       : ion
-        ? '!! ION STORM INTERFERENCE !!'
+        ? t('signage.cyber.emergencyIon', undefined, '!! ION STORM INTERFERENCE !!')
         : acid
-          ? '!! ACID SURGE WARNING !!'
+          ? t('signage.cyber.emergencyAcid', undefined, '!! ACID SURGE WARNING !!')
           : null;
 
     const { ecoHist, prod, cons, pwrRatio, lowPwr, swRatio, swPct, swReady, edictLabel } = computeTelemetryMetrics(
       st,
       this._economyHistory,
-      'GRID NOMINAL'
+      t('signage.cyber.defaultEdict', undefined, 'GRID NOMINAL')
     );
     const newsLine = sanitizeSignageLine(
       st.newsHeadline ||
         (reentry
-          ? 'ORBITAL ALERT: HIGH-ENERGY RE-ENTRY CORRIDOR ACTIVE'
-          : `${brand.name} SEISMOLOGY: VITRIX EXCHANGE AT ${rateStr} VTX/ALY`),
+          ? t('signage.cyber.newsReentry', undefined, 'ORBITAL ALERT: HIGH-ENERGY RE-ENTRY CORRIDOR ACTIVE')
+          : t(
+              'signage.cyber.newsDefault',
+              { brand: brand.name, rate: rateStr },
+              '{brand} SEISMOLOGY: VITRIX EXCHANGE AT {rate} VTX/ALY'
+            )),
       78
     );
 
@@ -2081,9 +2153,13 @@ export class HtmlSignageAtlas {
     const descriptors: SignageTileDescriptor[] = [
       // 0..3: Wide
       {
-        kicker: emergencyKicker || 'VITRIX COMMODITIES // LIVE',
-        title: reentry ? 'EVACUATE DROP ZONE' : `VTX/ALY ${rateStr} ${trendArrow}`,
-        sub: reentry ? 'THERMAL IMPACT IMMINENT' : 'NEON EXCHANGE · SECTOR 04',
+        kicker: emergencyKicker || t('signage.cyber.wide_market.kicker', undefined, 'VITRIX COMMODITIES // LIVE'),
+        title: reentry
+          ? t('signage.cyber.wide_market.titleAlert', undefined, 'EVACUATE DROP ZONE')
+          : t('signage.cyber.wide_market.title', { rate: rateStr, arrow: trendArrow }, 'VTX/ALY {rate} {arrow}'),
+        sub: reentry
+          ? t('signage.cyber.wide_market.subAlert', undefined, 'THERMAL IMPACT IMMINENT')
+          : t('signage.cyber.wide_market.sub', undefined, 'NEON EXCHANGE · SECTOR 04'),
         border: reentry ? '#ff3850' : '#2eeeff',
         accent: '#ffd666',
         alert: reentry,
@@ -2092,16 +2168,22 @@ export class HtmlSignageAtlas {
         svgValues: ecoHist,
       },
       {
-        kicker: ion ? 'COMMS DISRUPTED' : 'SYNDICATE CONTRACT',
-        title: ion ? 'ION INTERFERENCE' : st.bounty ? `${st.bounty.reward} VTX` : 'BOUNTY ACTIVE',
-        sub: ion ? 'SHIELD CAPACITORS OVERLOADED' : bountyText,
+        kicker: ion
+          ? t('signage.cyber.wide_bounty.kickerIon', undefined, 'COMMS DISRUPTED')
+          : t('signage.cyber.wide_bounty.kicker', undefined, 'SYNDICATE CONTRACT'),
+        title: ion
+          ? t('signage.cyber.wide_bounty.titleIon', undefined, 'ION INTERFERENCE')
+          : st.bounty
+            ? t('signage.cyber.wide_bounty.titleReward', { reward: st.bounty.reward }, '{reward} VTX')
+            : t('signage.cyber.wide_bounty.titleActive', undefined, 'BOUNTY ACTIVE'),
+        sub: ion ? t('signage.cyber.wide_bounty.subIon', undefined, 'SHIELD CAPACITORS OVERLOADED') : bountyText,
         border: ion ? '#a970ff' : '#ff4d8d',
         accent: '#ffdf66',
         alert: reentry,
         ion,
       },
       {
-        kicker: `${brand.name} CONTROL`,
+        kicker: t('signage.cyber.wide_faction.kicker', { brand: brand.name }, '{brand} CONTROL'),
         title: brand.name,
         sub: brand.slogan,
         border: brand.primary,
@@ -2116,9 +2198,13 @@ export class HtmlSignageAtlas {
               : './assets/posters/poster_ironbloom_corp.png',
       },
       {
-        kicker: 'SYNTH BROADCAST // 88.4',
-        title: acid ? 'ACID RAIN ADVISORY' : 'NEO-SECTOR LIVE',
-        sub: acid ? 'CORROSIVE TIDE RISING' : st.adSlogan || 'VITRIX GRID NOMINAL // 24H',
+        kicker: t('signage.cyber.wide_synth.kicker', undefined, 'SYNTH BROADCAST // 88.4'),
+        title: acid
+          ? t('signage.cyber.wide_synth.titleAcid', undefined, 'ACID RAIN ADVISORY')
+          : t('signage.cyber.wide_synth.title', undefined, 'NEO-SECTOR LIVE'),
+        sub: acid
+          ? t('signage.cyber.wide_synth.subAcid', undefined, 'CORROSIVE TIDE RISING')
+          : st.adSlogan || t('signage.cyber.wide_synth.sub', undefined, 'VITRIX GRID NOMINAL // 24H'),
         border: acid ? '#62ff5e' : '#ff47a3',
         accent: '#3ce8ff',
         alert: acid && !ion,
@@ -2128,27 +2214,31 @@ export class HtmlSignageAtlas {
 
       // 4..7: Tall
       {
-        kicker: '新東京',
-        title: '電脳都市',
-        sub: 'CYBER CORE',
+        kicker: t('signage.cyber.tall_kanji.kicker', undefined, '新東京'),
+        title: t('signage.cyber.tall_kanji.title', undefined, '電脳都市'),
+        sub: t('signage.cyber.tall_kanji.sub', undefined, 'CYBER CORE'),
         border: '#2eeeff',
         accent: '#ff47a3',
         alert: reentry,
         ion,
       },
       {
-        kicker: 'PODS 24H',
-        title: reentry ? 'LOCKDOWN' : 'CAPSULE',
-        sub: reentry ? 'SHELTER NOW' : 'VACANCY',
+        kicker: t('signage.cyber.tall_hotel.kicker', undefined, 'PODS 24H'),
+        title: reentry
+          ? t('signage.cyber.tall_hotel.titleAlert', undefined, 'LOCKDOWN')
+          : t('signage.cyber.tall_hotel.title', undefined, 'CAPSULE'),
+        sub: reentry
+          ? t('signage.cyber.tall_hotel.subAlert', undefined, 'SHELTER NOW')
+          : t('signage.cyber.tall_hotel.sub', undefined, 'VACANCY'),
         border: '#ff47a3',
         accent: '#2eeeff',
         alert: reentry,
         ion,
       },
       {
-        kicker: '夜食 // 24H',
-        title: '合成麺処',
-        sub: st.shopName || 'CYBER RAMEN',
+        kicker: t('signage.cyber.tall_ramen.kicker', undefined, '夜食 // 24H'),
+        title: t('signage.cyber.tall_ramen.title', undefined, '合成麺処'),
+        sub: st.shopName || t('signage.cyber.tall_ramen.sub', undefined, 'CYBER RAMEN'),
         border: '#ff9438',
         accent: '#ffe066',
         alert: false,
@@ -2156,8 +2246,8 @@ export class HtmlSignageAtlas {
       },
       {
         kicker: brand.name,
-        title: 'VITRIX',
-        sub: 'CORP TOWER',
+        title: t('signage.cyber.tall_corp.title', undefined, 'VITRIX'),
+        sub: t('signage.cyber.tall_corp.sub', undefined, 'CORP TOWER'),
         border: brand.primary,
         accent: brand.accent,
         alert: reentry,
@@ -2166,9 +2256,9 @@ export class HtmlSignageAtlas {
 
       // 8..11: Square
       {
-        kicker: 'MONUMENT',
+        kicker: t('signage.cyber.sq_monument.kicker', undefined, 'MONUMENT'),
         title: brand.name.slice(0, 6),
-        sub: 'SECTOR ARCHIVE',
+        sub: t('signage.cyber.sq_monument.sub', undefined, 'SECTOR ARCHIVE'),
         border: brand.accent,
         accent: brand.primary,
         alert: false,
@@ -2176,9 +2266,17 @@ export class HtmlSignageAtlas {
         posterUrl: './assets/posters/poster_glassbone_grid.png',
       },
       {
-        kicker: 'DATA NODE',
-        title: st.zonePowerLost ? 'POWER LOST' : ion ? 'ERR//99' : lowPwr ? 'LOW PWR' : 'SYNC OK',
-        sub: st.zonePowerLost ? 'SUBSTATION OFFLINE' : `GRID ${prod}/${cons} MW`,
+        kicker: t('signage.cyber.sq_telemetry.kicker', undefined, 'DATA NODE'),
+        title: st.zonePowerLost
+          ? t('signage.cyber.sq_telemetry.titleLost', undefined, 'POWER LOST')
+          : ion
+            ? t('signage.cyber.sq_telemetry.titleIon', undefined, 'ERR//99')
+            : lowPwr
+              ? t('signage.cyber.sq_telemetry.titleLow', undefined, 'LOW PWR')
+              : t('signage.cyber.sq_telemetry.titleOk', undefined, 'SYNC OK'),
+        sub: st.zonePowerLost
+          ? t('signage.cyber.sq_telemetry.subLost', undefined, 'SUBSTATION OFFLINE')
+          : t('signage.cyber.sq_telemetry.subOk', { prod, cons }, 'GRID {prod}/{cons} MW'),
         border: st.zonePowerLost ? '#ff3850' : lowPwr ? '#ffaa38' : '#3ce8ff',
         accent: st.zonePowerLost ? '#ffd666' : '#62ff9c',
         alert: Boolean(st.zonePowerLost),
@@ -2190,30 +2288,38 @@ export class HtmlSignageAtlas {
       {
         kicker:
           st.disasterWarningSec != null && st.disasterWarningSec > 0
-            ? 'DISASTER WARNING'
+            ? t('signage.cyber.sq_hazard.kickerDisaster', undefined, 'DISASTER WARNING')
             : st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
-              ? 'GEOTHERMAL VENT'
+              ? t('signage.cyber.sq_hazard.kickerGeo', undefined, 'GEOTHERMAL VENT')
               : (st.cryoBreachCount ?? 0) > 0
-                ? 'CRYO PIPELINE'
-                : 'REACTOR',
+                ? t('signage.cyber.sq_hazard.kickerCryo', undefined, 'CRYO PIPELINE')
+                : t('signage.cyber.sq_hazard.kicker', undefined, 'REACTOR'),
         title:
           st.disasterWarningSec != null && st.disasterWarningSec > 0
-            ? `IMPACT IN ${Math.max(1, Math.ceil(st.disasterWarningSec))}S`
+            ? t(
+                'signage.cyber.sq_hazard.titleDisaster',
+                { sec: Math.max(1, Math.ceil(st.disasterWarningSec)) },
+                'IMPACT IN {sec}S'
+              )
             : st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
-              ? `ERUPTION ${Math.max(1, Math.ceil(st.nextGeoEruptionSec))}S`
+              ? t(
+                  'signage.cyber.sq_hazard.titleGeo',
+                  { sec: Math.max(1, Math.ceil(st.nextGeoEruptionSec)) },
+                  'ERUPTION {sec}S'
+                )
               : (st.cryoBreachCount ?? 0) > 0
-                ? '-184°C BREACH'
+                ? t('signage.cyber.sq_hazard.titleCryo', undefined, '-184°C BREACH')
                 : acid
-                  ? 'HAZARD'
-                  : 'HIGH V',
+                  ? t('signage.cyber.sq_hazard.titleAcid', undefined, 'HAZARD')
+                  : t('signage.cyber.sq_hazard.title', undefined, 'HIGH V'),
         sub:
           st.disasterWarningSec != null && st.disasterWarningSec > 0
-            ? 'EVACUATE IMPACT ZONE'
+            ? t('signage.cyber.sq_hazard.subDisaster', undefined, 'EVACUATE IMPACT ZONE')
             : st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 25
-              ? 'SEISMIC PRESSURE HIGH'
+              ? t('signage.cyber.sq_hazard.subGeo', undefined, 'SEISMIC PRESSURE HIGH')
               : (st.cryoBreachCount ?? 0) > 0
-                ? 'CRYOGENIC SLIP ZONE'
-                : 'FUEL & POWER',
+                ? t('signage.cyber.sq_hazard.subCryo', undefined, 'CRYOGENIC SLIP ZONE')
+                : t('signage.cyber.sq_hazard.sub', undefined, 'FUEL & POWER'),
         border:
           (st.disasterWarningSec != null && st.disasterWarningSec > 0) ||
           (st.nextGeoEruptionSec != null && st.nextGeoEruptionSec <= 10)
@@ -2231,9 +2337,9 @@ export class HtmlSignageAtlas {
         posterUrl: './assets/posters/poster_vitrix_hazard.png',
       },
       {
-        kicker: 'BAZAAR',
-        title: 'OPEN',
-        sub: 'NIGHT MARKET',
+        kicker: t('signage.cyber.sq_bazaar.kicker', undefined, 'BAZAAR'),
+        title: t('signage.cyber.sq_bazaar.title', undefined, 'OPEN'),
+        sub: t('signage.cyber.sq_bazaar.sub', undefined, 'NIGHT MARKET'),
         border: '#ff52b2',
         accent: '#ffdf66',
         alert: false,
@@ -2243,41 +2349,49 @@ export class HtmlSignageAtlas {
 
       // 12..15: Marquee
       {
-        kicker: 'TRANSIT AUTHORITY',
+        kicker: t('signage.cyber.marq_maglev.kicker', undefined, 'TRANSIT AUTHORITY'),
         title: trainText,
-        sub: 'MAGLEV LINE A',
+        sub: t('signage.cyber.marq_maglev.sub', undefined, 'MAGLEV LINE A'),
         border: st.trainStatus === 'DERAILED' ? '#ff3850' : '#2eeeff',
         accent: '#ffd666',
         alert: st.trainStatus === 'DERAILED',
         ion,
       },
       {
-        kicker: 'MARKET FEED',
-        title: `${bountyText} · VTX ${rateStr} ${trendArrow}`,
-        sub: 'LIVE FEED',
+        kicker: t('signage.cyber.marq_ticker.kicker', undefined, 'MARKET FEED'),
+        title: t(
+          'signage.cyber.marq_ticker.title',
+          { bountyText, rate: rateStr, arrow: trendArrow },
+          '{bountyText} · VTX {rate} {arrow}'
+        ),
+        sub: t('signage.cyber.marq_ticker.sub', undefined, 'LIVE FEED'),
         border: '#ff47a3',
         accent: '#3ce8ff',
         alert: reentry,
         ion,
       },
       {
-        kicker: 'MEGA PLAZA',
-        title: `${brand.name} COMMERCIAL DISTRICT // OPEN 24H`,
-        sub: 'LEVELS 1-8',
+        kicker: t('signage.cyber.marq_mall.kicker', undefined, 'MEGA PLAZA'),
+        title: t('signage.cyber.marq_mall.title', { brand: brand.name }, '{brand} COMMERCIAL DISTRICT // OPEN 24H'),
+        sub: t('signage.cyber.marq_mall.sub', undefined, 'LEVELS 1-8'),
         border: brand.primary,
         accent: brand.accent,
         alert: false,
         ion,
       },
       {
-        kicker: 'SECTOR DISPATCH',
+        kicker: t('signage.cyber.marq_alert.kicker', undefined, 'SECTOR DISPATCH'),
         title:
           st.disasterWarningSec != null && st.disasterWarningSec > 0
-            ? `DISASTER COUNTDOWN // T-${Math.max(1, Math.ceil(st.disasterWarningSec))}S`
+            ? t(
+                'signage.cyber.marq_alert.titleCountdown',
+                { sec: Math.max(1, Math.ceil(st.disasterWarningSec)) },
+                'DISASTER COUNTDOWN // T-{sec}S'
+              )
             : st.zonePowerLost
-              ? 'POWER LOST // SUBSTATION ALERT'
-              : emergencyKicker || 'ALL TRANSIT CORRIDORS CLEAR',
-        sub: 'GRID TELEMETRY',
+              ? t('signage.cyber.marq_alert.titlePowerLost', undefined, 'POWER LOST // SUBSTATION ALERT')
+              : emergencyKicker || t('signage.cyber.marq_alert.titleClear', undefined, 'ALL TRANSIT CORRIDORS CLEAR'),
+        sub: t('signage.cyber.marq_alert.sub', undefined, 'GRID TELEMETRY'),
         border: st.disasterWarningSec || st.zonePowerLost || emergencyKicker ? '#ff3850' : '#62ff9c',
         accent: '#ffd666',
         alert: Boolean(st.disasterWarningSec || st.zonePowerLost || emergencyKicker),
@@ -2286,15 +2400,18 @@ export class HtmlSignageAtlas {
 
       // 16..19: Wave 6 Infrastructure
       {
-        kicker: 'EXPRESSWAY // RT-04',
+        kicker: t('signage.cyber.wide_highway.kicker', undefined, 'EXPRESSWAY // RT-04'),
         title: reentry
-          ? 'LOCKDOWN ACTIVE'
+          ? t('signage.cyber.wide_highway.titleLockdown', undefined, 'LOCKDOWN ACTIVE')
           : (st.bridgesDestroyed ?? 0) > 0
-            ? '✕ BRIDGE OUT // REROUTE'
+            ? t('signage.cyber.wide_highway.titleOut', undefined, '✕ BRIDGE OUT // REROUTE')
             : (st.bridgesHolo ?? 0) > 0
-              ? '◈ HOLO-SPAN ACTIVE'
-              : 'HEAVY FREIGHT LANE ▼ ▼',
-        sub: (st.bridgesDestroyed ?? 0) > 0 ? 'ENGINEER REPAIR NEEDED' : 'ARTERIAL TRANSIT CORRIDOR',
+              ? t('signage.cyber.wide_highway.titleHolo', undefined, '◈ HOLO-SPAN ACTIVE')
+              : t('signage.cyber.wide_highway.title', undefined, 'HEAVY FREIGHT LANE ▼ ▼'),
+        sub:
+          (st.bridgesDestroyed ?? 0) > 0
+            ? t('signage.cyber.wide_highway.subOut', undefined, 'ENGINEER REPAIR NEEDED')
+            : t('signage.cyber.wide_highway.sub', undefined, 'ARTERIAL TRANSIT CORRIDOR'),
         border:
           reentry || (st.bridgesDestroyed ?? 0) > 0 ? '#ff3850' : (st.bridgesHolo ?? 0) > 0 ? '#c842ff' : '#2eeeff',
         accent: '#ffd666',
@@ -2303,27 +2420,29 @@ export class HtmlSignageAtlas {
         posterUrl: './assets/posters/poster_maglev_ringline.png',
       },
       {
-        kicker: 'HARBOR CONTROL // SEAPORT',
-        title: acid ? 'ACID SURGE ALERT' : 'BERTH 01-06 CLEAR',
-        sub: 'COASTAL BEACON ONLINE',
+        kicker: t('signage.cyber.wide_harbor.kicker', undefined, 'HARBOR CONTROL // SEAPORT'),
+        title: acid
+          ? t('signage.cyber.wide_harbor.titleAcid', undefined, 'ACID SURGE ALERT')
+          : t('signage.cyber.wide_harbor.title', undefined, 'BERTH 01-06 CLEAR'),
+        sub: t('signage.cyber.wide_harbor.sub', undefined, 'COASTAL BEACON ONLINE'),
         border: acid ? '#62ff5e' : '#3ce8ff',
         accent: '#ffd666',
         alert: acid,
         ion,
       },
       {
-        kicker: 'SUBTERRANEAN BORE',
-        title: 'TUNNEL VENTILATION',
-        sub: 'CLEARANCE 8.4M // KEEP MOVING',
+        kicker: t('signage.cyber.wide_tunnel.kicker', undefined, 'SUBTERRANEAN BORE'),
+        title: t('signage.cyber.wide_tunnel.title', undefined, 'TUNNEL VENTILATION'),
+        sub: t('signage.cyber.wide_tunnel.sub', undefined, 'CLEARANCE 8.4M // KEEP MOVING'),
         border: '#ffaa38',
         accent: '#2eeeff',
         alert: false,
         ion,
       },
       {
-        kicker: 'SECTOR PERIMETER GATE',
-        title: 'BLAST PORTAL // ARMED',
-        sub: 'OFF-MAP CONVOY ACCESS',
+        kicker: t('signage.cyber.wide_portal.kicker', undefined, 'SECTOR PERIMETER GATE'),
+        title: t('signage.cyber.wide_portal.title', undefined, 'BLAST PORTAL // ARMED'),
+        sub: t('signage.cyber.wide_portal.sub', undefined, 'OFF-MAP CONVOY ACCESS'),
         border: '#c842ff',
         accent: '#3ce8ff',
         alert: reentry,
@@ -2333,9 +2452,13 @@ export class HtmlSignageAtlas {
 
       // 20..22: Player Structure Telemetry w/ SVG Vector Gauges
       {
-        kicker: 'REFINERY TELEMETRY',
-        title: `${st.localCredits ?? 0} VTX // ${st.localAlloy ?? 0} ALY`,
-        sub: `EXCHANGE ${rateStr} ${trendArrow}`,
+        kicker: t('signage.cyber.bldg_refinery.kicker', undefined, 'REFINERY TELEMETRY'),
+        title: t(
+          'signage.cyber.bldg_refinery.title',
+          { credits: st.localCredits ?? 0, alloy: st.localAlloy ?? 0 },
+          '{credits} VTX // {alloy} ALY'
+        ),
+        sub: t('signage.cyber.bldg_refinery.sub', { rate: rateStr, arrow: trendArrow }, 'EXCHANGE {rate} {arrow}'),
         border: '#2eeeff',
         accent: '#ffd666',
         alert: false,
@@ -2344,9 +2467,17 @@ export class HtmlSignageAtlas {
         svgValues: ecoHist,
       },
       {
-        kicker: 'ORBITAL CATALYST SILO',
-        title: st.hasSuperweaponBuilding ? (swReady ? 'STRIKE READY' : `CHARGING ${swPct}%`) : 'SILO STANDBY',
-        sub: st.hasSuperweaponBuilding ? (lowPwr ? 'LOW POWER HOLD' : 'TARGETING UPLINK') : 'CATALYST ARRAY',
+        kicker: t('signage.cyber.bldg_superweapon.kicker', undefined, 'ORBITAL CATALYST SILO'),
+        title: st.hasSuperweaponBuilding
+          ? swReady
+            ? t('signage.cyber.bldg_superweapon.titleReady', undefined, 'STRIKE READY')
+            : t('signage.cyber.bldg_superweapon.titleCharging', { pct: swPct }, 'CHARGING {pct}%')
+          : t('signage.cyber.bldg_superweapon.titleStandby', undefined, 'SILO STANDBY'),
+        sub: st.hasSuperweaponBuilding
+          ? lowPwr
+            ? t('signage.cyber.bldg_superweapon.subLowPower', undefined, 'LOW POWER HOLD')
+            : t('signage.cyber.bldg_superweapon.subUplink', undefined, 'TARGETING UPLINK')
+          : t('signage.cyber.bldg_superweapon.subArray', undefined, 'CATALYST ARRAY'),
         border: swReady ? '#ff47a3' : '#c842ff',
         accent: swReady ? '#ffe066' : '#2eeeff',
         alert: swReady,
@@ -2356,13 +2487,15 @@ export class HtmlSignageAtlas {
         svgAlert: swReady,
       },
       {
-        kicker: `TECH GRID // ${edictLabel}`,
+        kicker: t('signage.cyber.bldg_power.kicker', { edict: edictLabel }, 'TECH GRID // {edict}'),
         title: st.zonePowerLost
-          ? 'POWER LOST'
+          ? t('signage.cyber.bldg_power.titleLost', undefined, 'POWER LOST')
           : lowPwr
-            ? `BROWNOUT ${prod}/${cons} MW`
-            : `POWER SURPLUS ${prod}/${cons} MW`,
-        sub: st.zonePowerLost ? 'ZONE SUBSTATION COMPROMISED' : `${brand.name} RESONANCE NETWORK`,
+            ? t('signage.cyber.bldg_power.titleLow', { prod, cons }, 'BROWNOUT {prod}/{cons} MW')
+            : t('signage.cyber.bldg_power.titleOk', { prod, cons }, 'POWER SURPLUS {prod}/{cons} MW'),
+        sub: st.zonePowerLost
+          ? t('signage.cyber.bldg_power.subLost', undefined, 'ZONE SUBSTATION COMPROMISED')
+          : t('signage.cyber.bldg_power.subOk', { brand: brand.name }, '{brand} RESONANCE NETWORK'),
         border: st.zonePowerLost || lowPwr ? '#ff3850' : '#62ff9c',
         accent: '#ffd666',
         alert: Boolean(st.zonePowerLost || lowPwr),
@@ -2377,9 +2510,9 @@ export class HtmlSignageAtlas {
 
       // 29..31: Wave 6 Fuel Canopy, Toll Plaza & AI Sector News Ticker
       {
-        kicker: 'SYNTH-DIESEL & VENDING',
-        title: 'REFUEL BAY // 24H',
-        sub: 'AUTO-DISPENSER ONLINE',
+        kicker: t('signage.cyber.wide_fuel.kicker', undefined, 'SYNTH-DIESEL & VENDING'),
+        title: t('signage.cyber.wide_fuel.title', undefined, 'REFUEL BAY // 24H'),
+        sub: t('signage.cyber.wide_fuel.sub', undefined, 'AUTO-DISPENSER ONLINE'),
         border: '#ff9438',
         accent: '#2eeeff',
         alert: false,
@@ -2387,18 +2520,18 @@ export class HtmlSignageAtlas {
         posterUrl: './assets/posters/poster_salvage_depot.png',
       },
       {
-        kicker: 'HIGHWAY TOLL GANTRY',
-        title: `${brand.name} CHECKPOINT`,
-        sub: 'CARGO SCAN ACTIVE',
+        kicker: t('signage.cyber.wide_toll.kicker', undefined, 'HIGHWAY TOLL GANTRY'),
+        title: t('signage.cyber.wide_toll.title', { brand: brand.name }, '{brand} CHECKPOINT'),
+        sub: t('signage.cyber.wide_toll.sub', undefined, 'CARGO SCAN ACTIVE'),
         border: brand.primary,
         accent: brand.accent,
         alert: reentry,
         ion,
       },
       {
-        kicker: 'ORBITAL NEWS NETWORK // ONN',
+        kicker: t('signage.cyber.wide_news.kicker', undefined, 'ORBITAL NEWS NETWORK // ONN'),
         title: newsLine,
-        sub: 'SECTOR BROADCAST TICKER',
+        sub: t('signage.cyber.wide_news.sub', undefined, 'SECTOR BROADCAST TICKER'),
         border: '#2eeeff',
         accent: '#ff47a3',
         alert: reentry,
@@ -2494,7 +2627,7 @@ export class HtmlSignageAtlas {
   ): void {
     const isSp = Boolean(d.solarpunk);
     const isSpTeal = isSp && d.enamelTone === 'teal';
-    const fontFamily = isSp ? 'Georgia, serif' : 'monospace';
+    const fontFamily = isSp ? SIGNAGE_SOLARPUNK_FONT_STACK : SIGNAGE_CYBER_FONT_STACK;
 
     // Clear slot rect cleanly before redrawing
     ctx.fillStyle = isSp ? (isSpTeal ? '#133131' : '#f4e8ce') : '#060911';

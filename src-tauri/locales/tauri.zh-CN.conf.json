@@ -1,0 +1,21 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "MALFUTURE — 赛博朋克即时战略"
+      }
+    ]
+  },
+  "bundle": {
+    "shortDescription": "免费赛博朋克即时战略游戏",
+    "longDescription": "在 MALFUTURE 中统帅铁焰工联、琉骨共振体、甲壳圣约、奥蕾莉亚执政团或锈裔游帮，在可摧毁巨型都市中展开 2–6 人在线即时战略对决。"
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/ccheney/malfuture/releases/latest/download/latest-zh-CN.json"
+      ]
+    }
+  }
+}

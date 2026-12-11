@@ -11,6 +11,7 @@ import { BUILDINGS, UNITS, getDefName, getYardTierName } from '../game/config.js
 import { getRememberedSalvageNode } from '../game/fogMemory.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
 import type { FactionId } from '../game/types.js';
+import { t } from '../i18n/format.js';
 import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
 
 export const FTUE_STORAGE_KEY = 'malfuture.ftue.v1';
@@ -437,7 +438,7 @@ export function findNearestFtueObjective(
         x: cf.x,
         z: cf.z,
         dist,
-        label: cf.label ? cf.label.toUpperCase() : 'COVER FIELD',
+        label: cf.label ? cf.label.toUpperCase() : t('uiHud.ftue.coverField', undefined, 'COVER FIELD'),
       };
     }
   }
@@ -448,7 +449,7 @@ export function findNearestFtueObjective(
       kind: 'salvage_relay',
       x: bestRelay.x,
       z: bestRelay.z,
-      label: 'SALVAGE RELAY',
+      label: t('uiHud.ftue.salvageRelay', undefined, 'SALVAGE RELAY'),
       distanceTiles: Math.max(1, Math.round(bestRelay.dist / TILE_SIZE)),
       attackMoveKey,
     };
@@ -569,8 +570,8 @@ export function evaluateFtueMilestones(
     {
       id: 'build_power',
       index: 0,
-      title: `Build ${powerName}`,
-      hint: powerBuilding ? `BUILDING · ${powerName}` : '',
+      title: t('uiHud.ftue.step.buildPower', { name: powerName }, `Build ${powerName}`),
+      hint: powerBuilding ? t('uiHud.ftue.hint.building', { name: powerName }, `BUILDING · ${powerName}`) : '',
       keyCap: null,
       done: powerComplete,
       inProgress: Boolean(powerBuilding),
@@ -578,8 +579,14 @@ export function evaluateFtueMilestones(
     {
       id: 'build_refinery',
       index: 1,
-      title: `Expand ${refineryName}`,
-      hint: refineryConstructing ? `BUILDING · ${refineryName}` : `BUILD · ${refineryName} / ${harvesterName}`,
+      title: t('uiHud.ftue.step.expandRefinery', { name: refineryName }, `Expand ${refineryName}`),
+      hint: refineryConstructing
+        ? t('uiHud.ftue.hint.building', { name: refineryName }, `BUILDING · ${refineryName}`)
+        : t(
+            'uiHud.ftue.hint.buildPair',
+            { first: refineryName, second: harvesterName },
+            `BUILD · ${refineryName} / ${harvesterName}`
+          ),
       keyCap: null,
       done: refineryComplete,
       inProgress: Boolean(refineryConstructing),
@@ -587,12 +594,20 @@ export function evaluateFtueMilestones(
     {
       id: 'build_producer_train',
       index: 2,
-      title: 'Raise Combat Forces',
+      title: t('uiHud.ftue.step.raiseCombat', undefined, 'Raise Combat Forces'),
       hint: hasCompletedProducer
-        ? `TRAIN · ${droidUnitName}`
+        ? t('uiHud.ftue.hint.train', { name: droidUnitName }, `TRAIN · ${droidUnitName}`)
         : producerConstructing
-          ? `BUILDING · ${droidBayName} / ${factoryName}`
-          : `BUILD · ${droidBayName} / ${factoryName}`,
+          ? t(
+              'uiHud.ftue.hint.buildingPair',
+              { first: droidBayName, second: factoryName },
+              `BUILDING · ${droidBayName} / ${factoryName}`
+            )
+          : t(
+              'uiHud.ftue.hint.buildPair',
+              { first: droidBayName, second: factoryName },
+              `BUILD · ${droidBayName} / ${factoryName}`
+            ),
       keyCap: null,
       done: producerTrainComplete,
       inProgress: Boolean(hasCompletedProducer || producerConstructing),
@@ -600,7 +615,9 @@ export function evaluateFtueMilestones(
     {
       id: 'attack_move_or_contest',
       index: 3,
-      title: target ? `Attack-Move or Contest ${target.label}` : 'Attack-Move or Contest Sector',
+      title: target
+        ? t('uiHud.ftue.step.attackMoveTarget', { target: target.label }, `Attack-Move or Contest ${target.label}`)
+        : t('uiHud.ftue.step.attackMoveSector', undefined, 'Attack-Move or Contest Sector'),
       hint: '',
       keyCap: attackMoveKey,
       done: attackMoveOrContestComplete,
@@ -609,8 +626,10 @@ export function evaluateFtueMilestones(
     {
       id: 'upgrade_yard',
       index: 4,
-      title: `Upgrade to ${tier2YardName}`,
-      hint: yardUpgrading ? `UPGRADING · ${tier2YardName}` : '',
+      title: t('uiHud.ftue.step.upgradeYard', { name: tier2YardName }, `Upgrade to ${tier2YardName}`),
+      hint: yardUpgrading
+        ? t('uiHud.ftue.hint.upgrading', { name: tier2YardName }, `UPGRADING · ${tier2YardName}`)
+        : '',
       keyCap: homeKey,
       done: yardComplete,
       inProgress: Boolean(yardUpgrading),
@@ -698,7 +717,7 @@ export class FtueCoachController {
     panel.className = 'pl ftue-coach-panel';
     panel.hidden = true;
     panel.setAttribute('role', 'region');
-    panel.setAttribute('aria-label', 'First-Match Tactical Coach');
+    panel.setAttribute('aria-label', t('uiHud.ftue.ariaPanel', undefined, 'First-Match Tactical Coach'));
     panel.setAttribute('aria-live', 'polite');
     appEl.appendChild(panel);
     this._ownsRootEl = true;
@@ -717,7 +736,7 @@ export class FtueCoachController {
 
     const kicker = el.ownerDocument.createElement('span');
     kicker.className = 'lb ftue-kicker';
-    kicker.textContent = 'TACTICAL COACH';
+    kicker.textContent = t('uiHud.ftue.kicker', undefined, 'TACTICAL COACH');
 
     const badge = el.ownerDocument.createElement('span');
     badge.className = 'nm ftue-step-badge';
@@ -730,7 +749,7 @@ export class FtueCoachController {
     skipBtn.type = 'button';
     skipBtn.id = 'btn-ftue-skip';
     skipBtn.className = 'bt ftue-skip-btn';
-    skipBtn.textContent = 'SKIP COACH';
+    skipBtn.textContent = t('uiHud.ftue.skip', undefined, 'SKIP COACH');
     skipBtn.addEventListener('click', () => {
       if (this._celebrating) {
         this.dismissCompletion();
@@ -780,7 +799,7 @@ export class FtueCoachController {
 
     const pips = el.ownerDocument.createElement('div');
     pips.className = 'ftue-pips';
-    pips.setAttribute('aria-label', 'Onboarding Milestone Progress');
+    pips.setAttribute('aria-label', t('uiHud.ftue.ariaProgress', undefined, 'Onboarding Milestone Progress'));
     for (let i = 0; i < FTUE_MILESTONE_IDS.length; i++) {
       const pip = el.ownerDocument.createElement('span');
       pip.className = 'ftue-pip';
@@ -1000,10 +1019,16 @@ export class FtueCoachController {
     const step = evalRes.activeStep;
     const stepNum = step ? step.index + 1 : evalRes.totalCount;
     const badgeText = `${stepNum} / ${evalRes.totalCount}`;
-    const titleText = step ? step.title : 'FIELD BRIEFING COMPLETE';
+    const titleText = step ? step.title : t('uiHud.ftue.fieldBriefingComplete', undefined, 'FIELD BRIEFING COMPLETE');
     const hintText = step ? step.hint : '';
     const keyCapText = step?.keyCap || '';
-    const targetText = evalRes.target ? `PING ${evalRes.target.label} · ${evalRes.target.distanceTiles}T` : '';
+    const targetText = evalRes.target
+      ? t(
+          'uiHud.ftue.pingTarget',
+          { target: evalRes.target.label, dist: evalRes.target.distanceTiles },
+          `PING ${evalRes.target.label} · ${evalRes.target.distanceTiles}T`
+        )
+      : '';
     const pipsSig = evalRes.steps.map((s) => (s.done ? '2' : s.index === evalRes.activeIndex ? '1' : '0')).join('');
     const sig = `active|${badgeText}|${titleText}|${hintText}|${keyCapText}|${targetText}|${pipsSig}`;
     if (sig === this._lastRenderSig) return;
@@ -1022,7 +1047,7 @@ export class FtueCoachController {
       this._focusBtnEl.textContent = targetText;
     }
     if (this._skipBtnEl) {
-      this._skipBtnEl.textContent = 'SKIP COACH';
+      this._skipBtnEl.textContent = t('uiHud.ftue.skip', undefined, 'SKIP COACH');
     }
     if (this._pipsEl) {
       const pipNodes = this._pipsEl.children;
@@ -1043,13 +1068,15 @@ export class FtueCoachController {
 
     this._rootEl.classList.add('is-complete');
     if (this._stepBadgeEl) this._stepBadgeEl.textContent = '5 / 5';
-    if (this._titleEl) this._titleEl.textContent = 'FIRST-MATCH BRIEFING COMPLETE';
+    if (this._titleEl) {
+      this._titleEl.textContent = t('uiHud.ftue.briefingComplete', undefined, 'FIRST-MATCH BRIEFING COMPLETE');
+    }
     if (this._hintEl) {
       this._hintEl.textContent = '';
     }
     if (this._keyCapEl) this._keyCapEl.hidden = true;
     if (this._focusBtnEl) this._focusBtnEl.hidden = true;
-    if (this._skipBtnEl) this._skipBtnEl.textContent = 'DISMISS';
+    if (this._skipBtnEl) this._skipBtnEl.textContent = t('uiHud.ftue.dismiss', undefined, 'DISMISS');
     if (this._pipsEl) {
       for (let i = 0; i < this._pipsEl.children.length; i++) {
         const pip = this._pipsEl.children[i] as HTMLElement;

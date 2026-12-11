@@ -82,6 +82,7 @@ export interface GauntletPoint {
 
 export interface GauntletSectorRuntime {
   id: string;
+  sectorId: string;
   label: string;
   anchorX: number;
   anchorZ: number;
@@ -176,6 +177,7 @@ function parsePendingSkydrops(raw: unknown[]): PendingSkydropEntry[] {
 function serializeSectorBase(s: GauntletSectorRuntime) {
   return {
     id: s.id,
+    sectorId: s.sectorId || s.id,
     label: s.label,
     anchorX: r2(s.anchorX),
     anchorZ: r2(s.anchorZ),
@@ -611,6 +613,7 @@ export class TacticalGauntletSystem {
 
     const sector: GauntletSectorRuntime = existing ?? {
       id,
+      sectorId: id,
       label: spec.label || id,
       anchorX: anchor.x,
       anchorZ: anchor.z,
@@ -1153,6 +1156,7 @@ export class TacticalGauntletSystem {
         const lt = this.sim.localTeam ?? 0;
         this.sim.popups?.push({
           text: 'SECTOR POWER BLACKOUT!',
+          textKey: 'gauntlet.sectorBlackout',
           x: newlyBlackedOutPos.x,
           y: (this.sim.map?.getHeightAtWorld?.(newlyBlackedOutPos.x, newlyBlackedOutPos.z) ?? 0) + 3.4,
           z: newlyBlackedOutPos.z,
@@ -1394,9 +1398,14 @@ export class TacticalGauntletSystem {
     this._scrambleSectorReserves(sector);
     const tx = sector.alarmTargetX ?? sector.anchorX;
     const tz = sector.alarmTargetZ ?? sector.anchorZ;
-    this.sim.pushAlertPing?.('alarm', tx, tz, `${sector.label.toUpperCase()} ALARM!`, undefined, 5.0);
+    this.sim.pushAlertPing?.('alarm', tx, tz, `${sector.label.toUpperCase()} ALARM!`, undefined, 5.0, {
+      textKey: 'gauntlet.sectorAlarmPing',
+      textParams: { sector: sector.label.toUpperCase(), sectorId: sector.sectorId || sector.id },
+    });
     this.sim.popups?.push({
       text: 'SECTOR ALARM!',
+      textKey: 'gauntlet.sectorAlarm',
+      textParams: { sectorId: sector.sectorId || sector.id },
       x: tx,
       y: (this.sim.map?.getHeightAtWorld?.(tx, tz) ?? 0) + 3.2,
       z: tz,
@@ -1595,6 +1604,8 @@ export class TacticalGauntletSystem {
     if (buffed > 0) {
       this.sim.popups?.push({
         text: buffed > 1 ? `NANO-KIT RECOVERY (${buffed})!` : 'NANO-KIT RECOVERY!',
+        textKey: buffed > 1 ? 'gauntlet.nanoKitRecoveryCount' : 'gauntlet.nanoKitRecovery',
+        ...(buffed > 1 ? { textParams: { count: buffed } } : {}),
         x: wx,
         y: (this.sim.map?.getHeightAtWorld?.(wx, wz) ?? 0) + 3.0,
         z: wz,
@@ -1756,6 +1767,7 @@ export class TacticalGauntletSystem {
       if (drop.team === (this.sim.localTeam ?? 0)) {
         this.sim.popups?.push({
           text: 'SKYDROP SQUAD!',
+          textKey: 'gauntlet.skydropSquad',
           x: drop.x,
           y: (this.sim.map?.getHeightAtWorld?.(drop.x, drop.z) ?? 0) + 3.2,
           z: drop.z,
@@ -2108,6 +2120,10 @@ export class TacticalGauntletSystem {
           if (u.team === (this.sim.localTeam ?? 0)) {
             this.sim.popups?.push({
               text: cp.label ? `CHECKPOINT: ${cp.label.toUpperCase()}` : 'CHECKPOINT REACHED',
+              textKey: cp.label ? 'gauntlet.checkpointNamed' : 'gauntlet.checkpointReached',
+              ...(cp.label
+                ? { textParams: { label: cp.label.toUpperCase(), checkpointId: cp.checkpointId || cp.id } }
+                : { textParams: { checkpointId: cp.checkpointId || cp.id } }),
               x: cp.x,
               y: (this.sim.map?.getHeightAtWorld?.(cp.x, cp.z) ?? 0) + 3.0,
               z: cp.z,
@@ -2368,6 +2384,7 @@ export class TacticalGauntletSystem {
           raw.alarmState === 'alerting' || raw.alarmState === 'alarmed' ? raw.alarmState : 'calm';
         this.sectors.set(raw.id, {
           id: raw.id,
+          sectorId: typeof raw.sectorId === 'string' && raw.sectorId ? raw.sectorId : raw.id,
           label: typeof raw.label === 'string' && raw.label ? raw.label : raw.id,
           anchorX: Number(raw.anchorX) || 0,
           anchorZ: Number(raw.anchorZ) || 0,
@@ -2519,8 +2536,8 @@ export class TacticalGauntletSystem {
         remainingSec: r2(p.remainingSec),
         squad: [...p.squad],
       })),
-      objectives: this.objectives.map((o) => ({ ...o })),
-      checkpoints: this.checkpoints.map((c) => ({ ...c })),
+      objectives: this.objectives.map((o) => ({ ...o, objectiveId: o.objectiveId || o.id })),
+      checkpoints: this.checkpoints.map((c) => ({ ...c, checkpointId: c.checkpointId || c.id })),
       sectors: Array.from(this.sectors.values()).map((s) => serializeSectorBase(s)),
       powerLinks: this.powerLinks.map((l) => ({
         id: l.id,
