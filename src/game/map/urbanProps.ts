@@ -572,7 +572,7 @@ export function populateRichProps(
         for (let i = 0; i < bucket.length; i++) {
           const p = bucket[i];
           if (type !== null && (typeof type === 'string' ? p.type !== type : !type.has(p.type))) continue;
-          if (Math.hypot(p.x - wx, p.z - wz) < minDist) return false;
+          if (Math.abs(p.x - wx) < minDist && Math.hypot(p.x - wx, p.z - wz) < minDist) return false;
         }
       }
     }

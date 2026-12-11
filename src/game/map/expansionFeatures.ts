@@ -260,6 +260,15 @@ export function attachExpansionFeatures(
     return true;
   };
 
+  const insideDistrict = (tx: number, tz: number): boolean => {
+    const districts = map.urbanDistricts;
+    if (!districts) return false;
+    for (const d of districts) {
+      if (Math.abs(tx - d.cx) <= d.radius + 1.5 && Math.hypot(tx - d.cx, tz - d.cz) <= d.radius + 1.5) return true;
+    }
+    return false;
+  };
+
   const canUseTile = (tx: number, tz: number, opts: PlaceAnchorOptions = {}): boolean => {
     if (tx < 5 || tx > MAP_SIZE - 6 || tz < 5 || tz > MAP_SIZE - 6) return false;
     const idx = tz * MAP_SIZE + tx;
@@ -275,10 +284,15 @@ export function attachExpansionFeatures(
 
     const minSalvageDist = opts.minSalvageDist ?? 4.5;
     for (let i = 0; i < salvageNodes.length; i++) {
-      if (Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) < minSalvageDist) return false;
+      if (
+        Math.abs(tx - salvageNodes[i].tx) < minSalvageDist &&
+        Math.hypot(tx - salvageNodes[i].tx, tz - salvageNodes[i].tz) < minSalvageDist
+      )
+        return false;
     }
     for (let i = 0; i < seepNodes.length; i++) {
-      if (Math.hypot(tx - seepNodes[i].tx, tz - seepNodes[i].tz) < 3.6) return false;
+      if (Math.abs(tx - seepNodes[i].tx) < 3.6 && Math.hypot(tx - seepNodes[i].tx, tz - seepNodes[i].tz) < 3.6)
+        return false;
     }
     if (opts.requireAsphalt && biomes[idx] !== BIOME.ASPHALT) return false;
     if (opts.avoidAsphalt && biomes[idx] === BIOME.ASPHALT) return false;
@@ -289,18 +303,13 @@ export function attachExpansionFeatures(
     if (opts.minHeight !== undefined && heights[idx] < opts.minHeight) return false;
     if (opts.requireFlat && !isFlat3x3(tx, tz)) return false;
     if (opts.requireClear5x5 && !isClear5x5(tx, tz)) return false;
-    if (opts.avoidDistricts && Array.isArray(map.urbanDistricts)) {
-      for (let i = 0; i < map.urbanDistricts.length; i++) {
-        const d = map.urbanDistricts[i];
-        if (Math.hypot(tx - d.cx, tz - d.cz) <= d.radius + 1.5) return false;
-      }
-    }
+    if (opts.avoidDistricts && insideDistrict(tx, tz)) return false;
 
     const minPeerDist = opts.minPeerDist ?? 5.5;
     for (let i = 0; i < placedPoints.length; i++) {
       const p = placedPoints[i];
       const dReq = Math.max(minPeerDist, p.r || 0);
-      if (Math.hypot(tx - p.tx, tz - p.tz) < dReq) return false;
+      if (Math.abs(tx - p.tx) < dReq && Math.hypot(tx - p.tx, tz - p.tz) < dReq) return false;
     }
     return true;
   };
@@ -406,47 +415,29 @@ export function attachExpansionFeatures(
       partnerDistSq: number;
     }
 
-    const gatherForPass = (strict: boolean): SpawnCand[][] => {
-      const perSpawn: SpawnCand[][] = Array.from({ length: pCount }, () => []);
-      for (let tz = 7; tz < MAP_SIZE - 7; tz += 2) {
-        for (let tx = 7; tx < MAP_SIZE - 7; tx += 2) {
-          if (
-            !canUseTile(tx, tz, {
-              minSpawnDist,
-              minPeerDist: Math.min(minPeerDist, 8.0),
-              avoidAsphalt: strict,
-              avoidMarsh: strict,
-              avoidDistricts: strict,
-              requireFlat: strict,
-              requireClear5x5: true,
-            })
-          ) {
-            continue;
-          }
-          const info = getSpawnPathInfo(tx, tz);
-          if (info.minWalk < minSpawnDist || info.minWalk >= FIELD_DIST_UNREACHABLE) continue;
-          const idx = tz * MAP_SIZE + tx;
-          for (let s = 0; s < pCount; s++) {
-            const ds = spawnPathDists[s][idx];
-            if (ds < minSpawnDist || ds >= FIELD_DIST_UNREACHABLE || ds > 54) continue;
-            const partner = partnerPoints[s];
-            const partnerDistSq = partner ? (tx - partner.tx) ** 2 + (tz - partner.tz) ** 2 : 0;
-            perSpawn[s].push({
-              tx,
-              tz,
-              idx,
-              dist: ds,
-              isNearest: info.nearestSpawn === s,
-              partnerDistSq,
-            });
-          }
+    // Strict candidates are a subset of relaxed ones. Evaluate shared terrain,
+    // reachability and clearance checks once, in the same row-major order.
+    const strictPerSpawn: SpawnCand[][] = Array.from({ length: pCount }, () => []);
+    const relaxedPerSpawn: SpawnCand[][] = Array.from({ length: pCount }, () => []);
+    const shared = { minSpawnDist, minPeerDist: Math.min(minPeerDist, 8), requireClear5x5: true };
+    for (let tz = 7; tz < MAP_SIZE - 7; tz += 2) {
+      for (let tx = 7; tx < MAP_SIZE - 7; tx += 2) {
+        const info = getSpawnPathInfo(tx, tz);
+        if (info.minWalk < minSpawnDist || info.minWalk > 54 || !canUseTile(tx, tz, shared)) continue;
+        const idx = tz * MAP_SIZE + tx;
+        const strict =
+          biomes[idx] !== BIOME.ASPHALT && biomes[idx] !== BIOME.MARSH && isFlat3x3(tx, tz) && !insideDistrict(tx, tz);
+        for (let s = 0; s < pCount; s++) {
+          const dist = spawnPathDists[s][idx];
+          if (dist > 54) continue;
+          const partner = partnerPoints[s];
+          const partnerDistSq = partner ? (tx - partner.tx) ** 2 + (tz - partner.tz) ** 2 : 0;
+          const candidate = { tx, tz, idx, dist, isNearest: info.nearestSpawn === s, partnerDistSq };
+          relaxedPerSpawn[s].push(candidate);
+          if (strict) strictPerSpawn[s].push(candidate);
         }
       }
-      return perSpawn;
-    };
-
-    const strictPerSpawn = gatherForPass(true);
-    const relaxedPerSpawn = gatherForPass(false);
+    }
     const perSpawn = strictPerSpawn.map((list, s) => {
       const ownStrict = list.filter((c) => c.isNearest);
       if (ownStrict.length > 0) return ownStrict;

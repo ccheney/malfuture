@@ -2107,7 +2107,13 @@ function candidateField(ctx: PlanContext, base: readonly Candidate[], fieldId: F
 }
 
 /** Score and order the candidates for one kit (best first, ties on tile index). */
-function rankCandidates(ctx: PlanContext, kit: SceneKit, base: readonly Candidate[], salt: number): Candidate[] {
+function rankCandidates(
+  ctx: PlanContext,
+  kit: SceneKit,
+  base: readonly Candidate[],
+  salt: number,
+  startView?: { tx: number; tz: number }
+): Candidate[] {
   let kitZoneMask = 0;
   for (let i = 0; i < kit.zones.length; i++) {
     const zi = ZONE_INDEX_BY_ID[kit.zones[i]];
@@ -2168,6 +2174,9 @@ function rankCandidates(ctx: PlanContext, kit: SceneKit, base: readonly Candidat
     if (spurServed && !(baseSpurOk ? baseSpurOk[bi] : spurMayReach(ctx, c.tx, c.tz))) continue;
     let score = 1;
     for (const [f, w] of kit.site.want) score += w * candidateField(ctx, base, f, c);
+    // Populate field caches in the original order, but sort only the tiles
+    // actually in this spawn's frame when selecting its opening scene.
+    if (startView && !isTileInStartViewport(startView.tx, startView.tz, c.tx, c.tz)) continue;
     score += hash2D(c.tx, c.tz, (ctx.map.seed ^ salt) >>> 0) * 0.01;
     if (useScratch) {
       scoredBi![count] = bi;
@@ -3103,7 +3112,11 @@ export function planSceneSites(
     selected.push(kit.id);
   }
 
-  const scenicCount = (): number => sites.filter((s) => !s.kit.rule).length;
+  const scenicCount = (): number => {
+    let count = 0;
+    for (const s of sites) if (!s.kit.rule) count++;
+    return count;
+  };
   const usedKits = new Set<string>();
   const noteUsed = (kit: SceneKit, n: number): void => {
     if (n > 0) usedKits.add(kit.id);
@@ -3204,7 +3217,7 @@ export function planSceneSites(
       const salt = ((si + 1) * 40503 + ki) >>> 0;
       const order = kit.startViewOnly
         ? startViewCandidates(ctx, kit, sp.tx, sp.tz, salt)
-        : rankCandidates(ctx, kit, base, salt).filter((c) => isTileInStartViewport(sp.tx, sp.tz, c.tx, c.tz));
+        : rankCandidates(ctx, kit, base, salt, sp);
       if (order.length === 0) continue;
       const before = sites.length;
       const fills = (d: SiteDraft): boolean => partsFillStartView(d.parts, sp.tx, sp.tz);

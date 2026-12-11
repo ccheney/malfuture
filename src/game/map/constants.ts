@@ -1212,7 +1212,10 @@ export function createBiomeAdjacency(
 export function minDistToSpawns(tx: number, tz: number, spawns: readonly TilePoint[]): number {
   let m = Infinity;
   for (let i = 0; i < spawns.length; i++) {
-    const d = Math.hypot(tx - spawns[i].tx, tz - spawns[i].tz);
+    const dx = tx - spawns[i].tx;
+    const dz = tz - spawns[i].tz;
+    if (Math.abs(dx) >= m || Math.abs(dz) >= m) continue;
+    const d = Math.hypot(dx, dz);
     if (d < m) m = d;
   }
   return m;

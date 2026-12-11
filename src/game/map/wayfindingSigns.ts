@@ -608,6 +608,17 @@ export function walkDestinationsForFace(
 // Sign list
 // ---------------------------------------------------------------------------------------------
 
+const PORTAL_GANTRIES = new Set(['highwayGantrySpan', 'spVinePergolaArch']);
+const SIGN_MOUNTS = new Set([
+  ...PORTAL_SIGN_PROPS,
+  ...CROSSING_SIGN_PROPS,
+  ...HAZARD_BOARD_PROPS,
+  ...PORTAL_GANTRIES,
+  ...CLOSED_ROAD_SIGN_PROPS,
+  ...GATEWAY_SIGN_PROPS,
+  ...Object.keys(DESTINATION_SIGN_FACES),
+]);
+
 interface PropEntry {
   prop: WayfindingPropLike;
   key: string;
@@ -617,7 +628,6 @@ interface PropEntry {
 
 function nearestProp(
   entries: ReadonlyArray<PropEntry>,
-  types: ReadonlySet<string>,
   tx: number,
   tz: number,
   radius: number,
@@ -626,7 +636,7 @@ function nearestProp(
   let best: PropEntry | null = null;
   let bestD = radius;
   for (const e of entries) {
-    if (!types.has(e.prop.type) || taken.has(e.key)) continue;
+    if (Math.abs(e.tx - tx) > bestD || Math.abs(e.tz - tz) > bestD || taken.has(e.key)) continue;
     const d = Math.hypot(e.tx - tx, e.tz - tz);
     if (d <= bestD) {
       bestD = d;
@@ -688,11 +698,20 @@ export function buildWayfindingSignList(map: WayfindingSignMapInput | null | und
   const tileSize = map.tileSize || 2;
   const graph: WorldGraph = map.worldGraph || { places: [], links: [] };
   const props = Array.isArray(map.props) ? map.props : [];
+  // Keep map order within each group: nearestProp breaks ties in favor of
+  // the last matching mount. One shared taken set preserves sign priority.
   const entries: PropEntry[] = [];
+  const gantries: PropEntry[] = [];
+  const closedRoads: PropEntry[] = [];
+  const gateways: PropEntry[] = [];
   for (const prop of props) {
-    if (!prop || typeof prop.type !== 'string') continue;
+    if (!prop || !SIGN_MOUNTS.has(prop.type)) continue;
     const t = wayfindingPropTile(prop, tileSize);
-    entries.push({ prop, key: wayfindingPropKey(prop, tileSize), tx: t.tx, tz: t.tz });
+    const entry = { prop, key: wayfindingPropKey(prop, tileSize), tx: t.tx, tz: t.tz };
+    entries.push(entry);
+    if (PORTAL_GANTRIES.has(prop.type)) gantries.push(entry);
+    if (CLOSED_ROAD_SIGN_PROPS.has(prop.type)) closedRoads.push(entry);
+    if (GATEWAY_SIGN_PROPS.has(prop.type)) gateways.push(entry);
   }
   const taken = new Set<string>();
   const take = (e: PropEntry): void => {
@@ -744,9 +763,8 @@ export function buildWayfindingSignList(map: WayfindingSignMapInput | null | und
       placeId: best.placeId,
     });
   }
-  const portalGantryTypes = new Set(['highwayGantrySpan', 'spVinePergolaArch']);
   for (const p of portals) {
-    const gantry = nearestProp(entries, portalGantryTypes, p.tx, p.tz, PORTAL_GANTRY_RADIUS, taken);
+    const gantry = nearestProp(gantries, p.tx, p.tz, PORTAL_GANTRY_RADIUS, taken);
     if (!gantry) continue;
     take(gantry);
     signs.push({
@@ -768,7 +786,7 @@ export function buildWayfindingSignList(map: WayfindingSignMapInput | null | und
     const tp = getPlaceById(graph, l.to);
     const ends = [l.path[0], l.path[l.path.length - 1]];
     for (const end of ends) {
-      const e = nearestProp(entries, CLOSED_ROAD_SIGN_PROPS, end[0], end[1], CLOSED_ROAD_END_RADIUS, taken);
+      const e = nearestProp(closedRoads, end[0], end[1], CLOSED_ROAD_END_RADIUS, taken);
       if (!e) continue;
       take(e);
       signs.push({
@@ -922,7 +940,7 @@ export function buildWayfindingSignList(map: WayfindingSignMapInput | null | und
       // Walk in from the far end; the approach is the first path point inside the district.
       const inward = l.to === place.id ? l.path : [...l.path].reverse();
       const entry = inward.find((pt) => Math.hypot(pt[0] - d.cx, pt[1] - d.cz) <= radius) || inward[inward.length - 1];
-      const e = nearestProp(entries, GATEWAY_SIGN_PROPS, entry[0], entry[1], GATEWAY_APPROACH_RADIUS, taken);
+      const e = nearestProp(gateways, entry[0], entry[1], GATEWAY_APPROACH_RADIUS, taken);
       if (!e) continue;
       take(e);
       signs.push({
@@ -947,7 +965,7 @@ export function buildWayfindingSignList(map: WayfindingSignMapInput | null | und
       );
     });
   for (const s of gatewaySites) {
-    const e = nearestProp(entries, GATEWAY_SIGN_PROPS, s.tx, s.tz, SITE_GATEWAY_RADIUS, taken);
+    const e = nearestProp(gateways, s.tx, s.tz, SITE_GATEWAY_RADIUS, taken);
     if (!e) continue;
     const linked = s.placeId != null ? getPlaceById(graph, s.placeId) : undefined;
     take(e);
