@@ -1,0 +1,21 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "MALFUTURE — Кіберпанк-стратегія"
+      }
+    ]
+  },
+  "bundle": {
+    "shortDescription": "Безкоштовна кіберпанк-стратегія в реальному часі",
+    "longDescription": "Очольте Синдикат «Залізоцвіт», Колектив «Склокість», Пакт Хітину, Директорію «Аурелія» або Клани Іржавородніх у MALFUTURE — кіберпанк-стратегії в реальному часі з руйнівними мегаполісами та мережевими боями на 2–6 гравців."
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/ccheney/malfuture/releases/latest/download/latest-uk.json"
+      ]
+    }
+  }
+}

@@ -3693,7 +3693,7 @@ test('i18n voices: 9 newly voiced Holo-Comms cues are registered across VOICE_CU
   }
 });
 
-test('i18n voices: all 1,645 voice MP3s across 7 locales x 5 factions x 47 clips exist and pass duration bounds', () => {
+test('i18n voices: all 1,880 voice MP3s across 8 locales x 5 factions x 47 clips exist and pass duration bounds', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const voicesRoot = path.join(rootDir, 'assets', 'sfx', 'voices');
   const factions = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'] as const;
@@ -3736,12 +3736,12 @@ test('i18n voices: all 1,645 voice MP3s across 7 locales x 5 factions x 47 clips
       }
     }
   }
-  assert.equal(totalVerified, 1645, 'All 1,645 multilingual ElevenLabs voice MP3s verified (7 x 5 x 47)');
+  assert.equal(totalVerified, 1880, 'All 1,880 multilingual ElevenLabs voice MP3s verified (8 x 5 x 47)');
 });
 
 test('i18n voices: tuneVocoderForLocale trims wet/rate/lpFreq for CJK locales and leaves non-CJK locales unchanged', () => {
   const cjkLocales: readonly SupportedLocale[] = ['zh-CN', 'ko', 'ja'];
-  const nonCjkLocales: readonly SupportedLocale[] = ['en', 'ru', 'de', 'es'];
+  const nonCjkLocales: readonly SupportedLocale[] = ['en', 'ru', 'de', 'es', 'uk'];
 
   for (const fac of Object.values(FACTION_AUDIO_PROFILES)) {
     const base = fac.vocoder;

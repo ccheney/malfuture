@@ -143,6 +143,7 @@ fn normalize_desktop_locale(raw: &str) -> Option<&'static str> {
         "es" => Some("es"),
         "ko" => Some("ko"),
         "ja" => Some("ja"),
+        "uk" => Some("uk"),
         "en" => Some("en"),
         _ => None,
     }
@@ -156,6 +157,7 @@ fn localized_window_title(locale: &str) -> &'static str {
         "es" => "MALFUTURE — Estrategia Ciberpunk",
         "ko" => "MALFUTURE — 사이버펑크 실시간 전략",
         "ja" => "MALFUTURE — サイバーパンクRTS",
+        "uk" => "MALFUTURE — Кіберпанк-стратегія",
         _ => "MALFUTURE — Cyberpunk Real-Time Strategy",
     }
 }
@@ -643,11 +645,14 @@ mod tests {
         assert_eq!(normalize_desktop_locale("de-AT@euro"), Some("de"));
         assert_eq!(normalize_desktop_locale("es-419"), Some("es"));
         assert_eq!(normalize_desktop_locale("ja-JP"), Some("ja"));
+        assert_eq!(normalize_desktop_locale("uk-UA"), Some("uk"));
+        assert_eq!(normalize_desktop_locale("uk_UA.UTF-8"), Some("uk"));
         assert_eq!(normalize_desktop_locale("C.UTF-8"), None);
         assert_eq!(normalize_desktop_locale("fr-FR"), None);
         assert!(localized_window_title("ko").contains("사이버펑크"));
         assert!(localized_window_title("ja").contains("サイバーパンク"));
         assert!(localized_window_title("zh-CN").contains("赛博朋克"));
         assert!(localized_window_title("ru").contains("Киберпанк"));
+        assert!(localized_window_title("uk").contains("Кіберпанк"));
     }
 }

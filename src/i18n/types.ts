@@ -3,7 +3,7 @@
  * Zero runtime dependencies; shared across client, Vercel Edge Middleware, and Node serverless APIs.
  */
 
-export const SUPPORTED_LOCALES = ['en', 'zh-CN', 'ru', 'de', 'es', 'ko', 'ja'] as const;
+export const SUPPORTED_LOCALES = ['en', 'zh-CN', 'ru', 'de', 'es', 'ko', 'ja', 'uk'] as const;
 
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
 export type LocaleId = SupportedLocale | 'qps';
@@ -18,6 +18,7 @@ export const BCP47_SPEECH_LANG: Readonly<Record<SupportedLocale, string>> = Obje
   es: 'es-ES',
   ko: 'ko-KR',
   ja: 'ja-JP',
+  uk: 'uk-UA',
 });
 
 export const OG_LOCALE_TAG: Readonly<Record<SupportedLocale, string>> = Object.freeze({
@@ -28,6 +29,7 @@ export const OG_LOCALE_TAG: Readonly<Record<SupportedLocale, string>> = Object.f
   es: 'es_ES',
   ko: 'ko_KR',
   ja: 'ja_JP',
+  uk: 'uk_UA',
 });
 
 export const LOCALE_NATIVE_NAMES: Readonly<Record<SupportedLocale, string>> = Object.freeze({
@@ -38,6 +40,7 @@ export const LOCALE_NATIVE_NAMES: Readonly<Record<SupportedLocale, string>> = Ob
   es: 'Español',
   ko: '한국어',
   ja: '日本語',
+  uk: 'Українська',
 });
 
 export const CJK_LOCALES: ReadonlySet<SupportedLocale> = new Set<SupportedLocale>(['zh-CN', 'ko', 'ja']);

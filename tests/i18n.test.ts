@@ -59,6 +59,8 @@ test('normalizeLocaleTag handles BCP-47, POSIX, script-aware Chinese, and qps ps
   assert.equal(normalizeLocaleTag('es-419'), 'es');
   assert.equal(normalizeLocaleTag('ko-KR'), 'ko');
   assert.equal(normalizeLocaleTag('ja-JP'), 'ja');
+  assert.equal(normalizeLocaleTag('uk-UA'), 'uk');
+  assert.equal(normalizeLocaleTag('uk_UA.UTF-8'), 'uk');
   assert.equal(normalizeLocaleTag('C.UTF-8'), null);
   assert.equal(normalizeLocaleTag('fr-FR'), null);
   assert.equal(normalizeLocaleTag('qps'), null);
@@ -164,7 +166,7 @@ test('CLDR plural rules and Intl formatters work across English, Russian, and Ko
   }
 });
 
-test('all 7 launch locale catalogs have exact key parity and placeholder parity with English', async () => {
+test('all 8 launch locale catalogs have exact key parity and placeholder parity with English', async () => {
   const en = await loadLocaleCatalog('en');
   const enKeys = Object.keys(en).sort();
   assert.ok(enKeys.length > 0, 'English catalog must not be empty');
@@ -190,7 +192,7 @@ test('all 7 launch locale catalogs have exact key parity and placeholder parity 
   }
 });
 
-const NON_EN_LOCALES: readonly SupportedLocale[] = ['ko', 'zh-CN', 'ru', 'de', 'es', 'ja'];
+const NON_EN_LOCALES: readonly SupportedLocale[] = ['ko', 'zh-CN', 'ru', 'de', 'es', 'ja', 'uk'];
 
 function createLinkedPairRooms(): {
   hostRoom: NetRoomLike;
@@ -504,7 +506,7 @@ test('Vercel Edge middleware rewrites / and /manifest.webmanifest by ?lang= and 
   assert.equal(resolveMiddlewareTarget(qpsReq).locale, 'en');
 });
 
-test('build-time HTML/manifest localizer and slim per-locale Tauri asset filter work across all 7 locales', async () => {
+test('build-time HTML/manifest localizer and slim per-locale Tauri asset filter work across all 8 locales', async () => {
   const rootDir = resolve(import.meta.dirname, '..');
   const rawHtml = readFileSync(join(rootDir, 'index.html'), 'utf8');
   const rawManifest = readFileSync(join(rootDir, 'manifest.webmanifest'), 'utf8');
@@ -551,7 +553,7 @@ test('build-time HTML/manifest localizer and slim per-locale Tauri asset filter 
   }
 });
 
-test('hard lore invariants stay verbatim across all 7 launch locales', async () => {
+test('hard lore invariants stay verbatim across all 8 launch locales', async () => {
   for (const loc of SUPPORTED_LOCALES) {
     const cat = await loadLocaleCatalog(loc);
     assert.equal(cat['lore.ironbloom.unit.scout.name'], 'Cybertruck', `${loc} Ironbloom scout must stay Cybertruck`);
@@ -564,7 +566,7 @@ test('hard lore invariants stay verbatim across all 7 launch locales', async () 
   }
 });
 
-test('voice batch splitter resets PTS via atrim+asetpts before afade and all 7 locales ship audible voice clips', () => {
+test('voice batch splitter resets PTS via atrim+asetpts before afade and all 8 locales ship audible voice clips', () => {
   const rootDir = resolve(import.meta.dirname, '..');
   const splitSrc = readFileSync(join(rootDir, 'tools/split-voice-batch.mjs'), 'utf8');
   assert.ok(splitSrc.includes('atrim=start='), 'split-voice-batch must trim inside filtergraph with atrim');

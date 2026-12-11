@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Captures localized 1600x900 live in-game screenshots for all 7 READMEs:
+ * Captures localized 1600x900 live in-game screenshots for all 8 READMEs:
  *   docs/gameplay.png           (en)
  *   docs/gameplay-zh-CN.png     (zh-CN)
  *   docs/gameplay-ru.png        (ru)
@@ -8,6 +8,7 @@
  *   docs/gameplay-es.png        (es)
  *   docs/gameplay-ko.png        (ko)
  *   docs/gameplay-ja.png        (ja)
+ *   docs/gameplay-uk.png        (uk)
  */
 
 import fs from 'node:fs/promises';
@@ -21,7 +22,7 @@ import {
   runToolMain,
 } from './cdp-browser.mjs';
 
-const ALL_LOCALES = ['en', 'zh-CN', 'ru', 'de', 'es', 'ko', 'ja'];
+const ALL_LOCALES = ['en', 'zh-CN', 'ru', 'de', 'es', 'ko', 'ja', 'uk'];
 
 function parseArgs(argv) {
   return parseCliArgs(
@@ -190,6 +191,8 @@ async function captureLocale(chromePath, width, height, baseUrl, locale) {
         timeOfDay: 0.87,
       });
       api.review?.exit();
+      // Wait for any opening camera glide to finish so jumpCamera snaps cleanly onto the active battle
+      await new Promise((r) => setTimeout(r, 2200));
       api.jumpCamera(camX, camZ);
 
       const vehTab = document.querySelector('[data-tab="vehicles"], #tab-vehicles');

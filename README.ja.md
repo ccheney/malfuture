@@ -1,6 +1,6 @@
 # MALFUTURE
 
-[English](README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Deutsch](README.de.md) | [Español](README.es.md) | [한국어](README.ko.md) | **日本語**
+[English](README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Deutsch](README.de.md) | [Español](README.es.md) | [한국어](README.ko.md) | **日本語** | [Українська](README.uk.md)
 
 **巨大都市は、それを築いた人類よりも長く生き延びた。今、ネオンの雨夜に取り残された戦争機械たちが、光る廃墟の覇権を争う。**
 

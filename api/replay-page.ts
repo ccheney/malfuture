@@ -127,6 +127,19 @@ const REPLAY_PAGE_STRINGS: Readonly<Record<SupportedLocale, ReplayPageStrings>> 
     vs: ' 対 ',
     descTemplate: '{map}での{players}（{duration}）。観戦モードで試合全体をチェック。',
   },
+  uk: {
+    notFoundHeading: 'Повтор не знайдено',
+    notFoundMsg: 'Термін зберігання цього повтору сплив або його не існує.',
+    unavailableHeading: 'Повтор недоступний',
+    unavailableMsg: 'Служба зберігання повторів тимчасово недоступна. Спробуйте пізніше.',
+    playCta: 'ГРАТИ В MALFUTURE',
+    titleSuffix: 'Повтор спостерігача MALFUTURE',
+    siteName: 'MALFUTURE: Неоновий Моноліт',
+    kicker: 'MALFUTURE // ПОВТОР СПОСТЕРІГАЧА',
+    watchCta: 'ДИВИТИСЬ У РЕЖИМІ СПОСТЕРІГАЧА',
+    vs: ' проти ',
+    descTemplate: '{players} на карті {map} ({duration}). Дивіться повний матч у режимі спостерігача.',
+  },
 });
 
 function resolvePageLocale(req: ReplayPageRequest): SupportedLocale {

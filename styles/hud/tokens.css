@@ -126,7 +126,8 @@
   --font-mono: 'JetBrains Mono', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', ui-monospace, monospace;
 }
 
-:root:lang(ru) {
+:root:lang(ru),
+:root:lang(uk) {
   --font-display: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', 'SF Pro Display', 'Noto Sans', system-ui, sans-serif;
   --font-ui: 'Barlow', 'Segoe UI', 'SF Pro Text', 'Noto Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;

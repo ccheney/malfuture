@@ -55,6 +55,13 @@
       "chitin": { "voiceId": "qLN6WN34XHx8Mcz1qNHN", "name": "やぐち - Calm Analytical Narrator" },
       "aurelia": { "voiceId": "lMo7wa3QJEN0Ism3pLg9", "name": "Kazu - Trustworthy Japanese Male" },
       "rustborn": { "voiceId": "wz5Xp7mOhcnkeX6Msk87", "name": "Genki - Japanese Male Narrator" }
+    },
+    "uk": {
+      "ironbloom": { "voiceId": "KraZJjBzIjuCUZVMJPB7", "name": "Serhii-Cinematic Tech & Documentary" },
+      "glassbone": { "voiceId": "5ruTC7pKcQVmDUySe1mt", "name": "Native Ukrainian voice - Lu" },
+      "chitin": { "voiceId": "fQSdi0BWSPotSb3Ta0eH", "name": "Eugene Black" },
+      "aurelia": { "voiceId": "s9vT9GRNlmMTTVkNHBN4", "name": "Дмитро - Впевнений український оповідач" },
+      "rustborn": { "voiceId": "v6Ctr0L6FRi13ze8To7G", "name": "Mykola - Earthy, Expressive" }
     }
   }
 }

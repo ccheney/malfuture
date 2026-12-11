@@ -153,6 +153,23 @@ export const REPLAY_CARD_STRINGS: Readonly<Record<SupportedLocale, ReplayCardStr
       rustborn: '錆裔ノマド',
     },
   },
+  uk: {
+    headerSub: 'НЕОНОВИЙ МОНОЛІТ',
+    observerBadge: 'ПОВТОР СПОСТЕРІГАЧА',
+    defaultTitle: 'ПОВТОР СУТИЧКИ',
+    winnerTag: '★ ПЕРЕМОЖЕЦЬ',
+    teamTag: 'КОМАНДА {n}',
+    mapLabel: 'КАРТА',
+    timeLabel: 'ЧАС',
+    ctaWatch: 'ДИВИТИСЬ У РЕЖИМІ СПОСТЕРІГАЧА',
+    factions: {
+      ironbloom: 'ЗАЛІЗОЦВІТ',
+      glassbone: 'СКЛОКІСТЬ',
+      chitin: 'ХІТИН',
+      aurelia: 'АУРЕЛІЯ',
+      rustborn: 'ІРЖАВОРОДНІ',
+    },
+  },
 });
 
 interface UnifontTable {

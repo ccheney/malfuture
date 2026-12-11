@@ -132,7 +132,7 @@ jobs:
           echo "APPLE_API_KEY_PATH=$API_KEY_PATH" >> "$GITHUB_ENV"
           echo "MALFUTURE_SIGNING_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
 
-      - name: Build, stage, and notarize all 7 locales (${{ matrix.target.platformKey }})
+      - name: Build, stage, and notarize all 8 locales (${{ matrix.target.platformKey }})
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -146,7 +146,7 @@ jobs:
           BUNDLE_DIR: ${{ matrix.target.bundleDir }}
         run: |
           set -euo pipefail
-          LOCALES=(en zh-CN ru de es ko ja)
+          LOCALES=(en zh-CN ru de es ko ja uk)
           NOTARY_PIDS=()
           STAGED_DMGS=()
 
