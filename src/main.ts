@@ -191,6 +191,7 @@ import {
   replayFitsGuestTransfer,
 } from './net/netSync.js';
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
+import { getApiFetch, installTauriExternalLinkHandler, isTauriRuntime } from './net/tauriRuntime.js';
 import { HostBackgroundTicker } from './net/hostHeartbeat.js';
 import { normalizeRoomCode } from './net/p2p.js';
 import {
@@ -528,6 +529,7 @@ async function main(): Promise<void> {
 
   installSafariHintGuard();
   installAnchoredContainerQueries();
+  installTauriExternalLinkHandler();
 
   const music = new MusicEngine();
   const audio = new AudioEngine({ music });
@@ -1347,11 +1349,16 @@ async function main(): Promise<void> {
   };
 
   const btnFullscreenEl = document.getElementById('btn-fullscreen') as HTMLButtonElement | null;
+  if (btnFullscreenEl && isTauriRuntime()) {
+    btnFullscreenEl.hidden = true;
+  }
   const syncRtsStatusUi = () => {
-    const isFs = typeof document !== 'undefined' && Boolean(document.fullscreenElement);
+    const isDesktop = isTauriRuntime();
+    const isFs = isDesktop || (typeof document !== 'undefined' && Boolean(document.fullscreenElement));
     const kbLocked = Boolean(inputRef?.isKeyboardLocked?.());
     const ptrLocked = Boolean(inputRef?.isPointerLocked?.());
     if (btnFullscreenEl) {
+      btnFullscreenEl.hidden = isDesktop;
       btnFullscreenEl.classList.toggle('active', isFs);
       btnFullscreenEl.setAttribute('aria-pressed', isFs ? 'true' : 'false');
     }
@@ -1965,6 +1972,7 @@ async function main(): Promise<void> {
   };
 
   const toggleFullscreen = async () => {
+    if (isTauriRuntime()) return;
     unlockAudio();
     audio.playClick();
     if (typeof document === 'undefined') return;
@@ -3597,7 +3605,7 @@ async function main(): Promise<void> {
         busy: true,
         status: `Uploading ${(bytes.byteLength / 1024).toFixed(1)} KB...`,
       });
-      const resp = await fetch('/api/replays', {
+      const resp = await getApiFetch()('/api/replays', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -8193,7 +8201,7 @@ async function main(): Promise<void> {
     await bootSplash.complete({ instant: true });
     document.body?.classList?.remove('in-lobby');
     try {
-      const resp = await fetch(`/api/replays?id=${encodeURIComponent(replayParam)}`);
+      const resp = await getApiFetch()(`/api/replays?id=${encodeURIComponent(replayParam)}`);
       if (!resp.ok) {
         throw new Error(resp.status === 404 ? 'Replay not found or expired.' : `HTTP ${resp.status}`);
       }

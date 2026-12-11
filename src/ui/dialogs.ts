@@ -43,6 +43,7 @@ import {
   resolveResearchDef,
 } from '../game/config.js';
 import { getTeamColor, normalizeColorblindMode, type ColorblindMode } from '../assets/palette.js';
+import { PUBLIC_WEB_ORIGIN, isLocalDesktopOrigin, isTauriRuntime } from '../net/tauriRuntime.js';
 import {
   DEFAULT_KEYBINDS,
   KEYBIND_ACTION_META,
@@ -1468,7 +1469,8 @@ function resolveFaction(rawFaction: unknown): string {
  * address: after a share link the address bar reads `/r/<id>`, which opens the replay, not the room.
  */
 export function buildRoomInviteUrl(roomCode: string, bootRoot: string | null, currentHref: string): string {
-  const root = bootRoot || new URL('/', currentHref).href;
+  const candidate = bootRoot || new URL('/', currentHref).href;
+  const root = isLocalDesktopOrigin(candidate) ? `${PUBLIC_WEB_ORIGIN}/` : candidate;
   const url = new URL(root);
   url.search = '';
   url.hash = '';
@@ -2277,6 +2279,9 @@ export class DialogsController {
     this.setWakeLockNote = document.getElementById('set-wake-lock-note');
     this.setNativeRts = document.getElementById('set-native-rts') as HTMLInputElement | null;
     this.btnFullscreenRts = document.getElementById('btn-fullscreen-rts') as HTMLButtonElement | null;
+    if (this.btnFullscreenRts && isTauriRuntime()) {
+      this.btnFullscreenRts.hidden = true;
+    }
     this.nativeRtsStatus = document.getElementById('native-rts-status');
     this.setVoiceCmd = document.getElementById('set-voice-cmd') as HTMLInputElement | null;
     this.btnInstallVoicePack = document.getElementById('btn-install-voice-pack') as HTMLButtonElement | null;
@@ -7264,7 +7269,12 @@ export class DialogsController {
     pointerLocked?: boolean;
   } = {}): void {
     if (this.btnFullscreenRts) {
-      this.btnFullscreenRts.textContent = fullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN RTS MODE';
+      if (isTauriRuntime()) {
+        this.btnFullscreenRts.hidden = true;
+      } else {
+        this.btnFullscreenRts.hidden = false;
+        this.btnFullscreenRts.textContent = fullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN RTS MODE';
+      }
     }
     if (!this.nativeRtsStatus) return;
     this.nativeRtsStatus.textContent = getNativeRtsStatusText({ enabled, fullscreen, keyboardLocked, pointerLocked });

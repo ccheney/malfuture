@@ -113,6 +113,7 @@ export default defineConfig(({ command }) => {
         '*.html',
         'bun.lock',
         'tests/fixtures/**',
+        'src-tauri/**',
       ],
     },
     lint: {
@@ -233,7 +234,7 @@ export default defineConfig(({ command }) => {
           },
         },
       ],
-      ignorePatterns: ['dist/**', 'node_modules/**', 'assets/**', 'docs/**', 'tools/**'],
+      ignorePatterns: ['dist/**', 'node_modules/**', 'assets/**', 'docs/**', 'tools/**', 'src-tauri/**'],
     },
     test: {
       include: ['tests/**/*.test.ts'],
