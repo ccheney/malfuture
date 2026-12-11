@@ -41,7 +41,7 @@ git commit -m "chore(desktop): release v1.0.1"
 git tag v1.0.1
 git push origin master --tags
 
-# 4. [safe] Wait for verify, all 28 desktop builds, Vercel prod deploy, and auto-published GitHub Release
+# 4. [safe] Wait for all 28 desktop builds, Vercel prod deploy, and auto-published GitHub Release
 gh run watch
 
 # 5. [safe] Verify latest.json is reachable and lists all platforms
