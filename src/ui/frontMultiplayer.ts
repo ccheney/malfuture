@@ -7,6 +7,8 @@
  */
 
 import { MAPS } from '../game/config.js';
+import { getLocalizedMapName, getLocalizedModeName } from '../i18n/catalogFormat.js';
+import { t } from '../i18n/format.js';
 import { FRONT_MENU_ACCENTS } from './frontMenu.js';
 import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 import { getModeBrief, type LobbyGameMode } from './lobbyModeBriefs.js';
@@ -97,9 +99,13 @@ export function formatLobbyAge(entry: { ageSec?: unknown; createdAt?: unknown },
     ageSec = Math.max(0, Math.floor((nowMs - entry.createdAt) / 1000));
   }
   if (ageSec === null) return '—';
-  if (ageSec < 60) return '<1M';
-  if (ageSec < 3600) return `${Math.floor(ageSec / 60)}M`;
-  return `${Math.floor(ageSec / 3600)}H`;
+  if (ageSec < 60) return t('uiFront.mp.ageUnderMin', undefined, '<1M');
+  if (ageSec < 3600) {
+    const mins = Math.floor(ageSec / 60);
+    return t('uiFront.mp.ageMins', { n: mins }, `${mins}M`);
+  }
+  const hours = Math.floor(ageSec / 3600);
+  return t('uiFront.mp.ageHours', { n: hours }, `${hours}H`);
 }
 
 export interface FormattedOpenLobbyRow {
@@ -121,12 +127,16 @@ export interface FormattedOpenLobbyRow {
 /** Normalizes an `OpenLobbyEntry` into display fields for the Open Lobbies table. */
 export function formatOpenLobbyRow(entry: OpenLobbyEntry, nowMs = Date.now()): FormattedOpenLobbyRow {
   const roomCode = String(entry.roomCode || entry.code || '');
-  const hostName = String(entry.hostName || 'Commander').trim() || 'Commander';
+  const defaultCallsign = t('uiFront.common.commander', undefined, 'Commander');
+  const hostName = String(entry.hostName || defaultCallsign).trim() || defaultCallsign;
   const mode = normalizeLobbyGameMode(entry.gameMode);
   const modeName = getModeBrief(mode).name;
   const accent = FRONT_MENU_ACCENTS[mode];
   const mapId = typeof entry.mapId === 'string' ? entry.mapId : '';
-  const mapName = (mapId && MAPS[mapId]?.name) || (typeof entry.mapName === 'string' && entry.mapName) || 'Skirmish';
+  const mapName =
+    (mapId && MAPS[mapId] ? getLocalizedMapName(mapId, MAPS[mapId].name) : '') ||
+    (typeof entry.mapName === 'string' && entry.mapName) ||
+    getLocalizedModeName('skirmish', 'Skirmish');
   const rawPlayers =
     typeof entry.players === 'number' && Number.isFinite(entry.players)
       ? entry.players
@@ -154,7 +164,7 @@ export function formatOpenLobbyRow(entry: OpenLobbyEntry, nowMs = Date.now()): F
     slotsText,
     fillPct,
     ageText,
-    ariaLabel: `Join ${hostName} on ${mapName}`,
+    ariaLabel: t('uiFront.mp.joinAria', { host: hostName, map: mapName }, `Join ${hostName} on ${mapName}`),
   };
 }
 
@@ -227,7 +237,8 @@ export class FrontMultiplayerController {
   }
 
   getCallsign(): string {
-    return (this.callsignInput?.value || 'Commander').trim() || 'Commander';
+    const fallback = t('uiFront.common.commander', undefined, 'Commander');
+    return (this.callsignInput?.value || fallback).trim() || fallback;
   }
 
   getQuickMatchSize(): number {
@@ -276,7 +287,10 @@ export class FrontMultiplayerController {
         btn.type = 'button';
         btn.className = 'bt';
         btn.dataset.qmSize = String(opt.value);
-        btn.textContent = opt.label;
+        btn.textContent =
+          opt.value === 0
+            ? t('uiFront.mp.sizeAny', undefined, 'ANY')
+            : t('uiFront.common.playerCountShort', { count: opt.value }, opt.label);
         this.qmSizeGroup.appendChild(btn);
       }
     }
@@ -310,7 +324,7 @@ export class FrontMultiplayerController {
 
         const label = document.createElement('span');
         label.className = 'mp-fc-label';
-        label.textContent = opt.label;
+        label.textContent = t(`uiFront.mp.filter.${opt.id}`, undefined, opt.label);
 
         const countEl = document.createElement('span');
         countEl.className = 'nm mp-fc-count';
@@ -356,23 +370,23 @@ export class FrontMultiplayerController {
     };
 
     if (loading) {
-      makeEmpty('CHECKING OPEN LOBBIES…');
+      makeEmpty(t('uiFront.mp.emptyLoading', undefined, 'CHECKING OPEN LOBBIES…'));
       return;
     }
 
     if (unavailable || error) {
-      makeEmpty('PUBLIC MATCHMAKING OFFLINE — USE HOST PRIVATE OR CODE');
+      makeEmpty(t('uiFront.mp.emptyOffline', undefined, 'PUBLIC MATCHMAKING OFFLINE — USE HOST PRIVATE OR CODE'));
       return;
     }
 
     if (this._lastRooms.length === 0) {
-      makeEmpty('NO OPEN LOBBIES YET — CLICK QUICK MATCH TO HOST ONE');
+      makeEmpty(t('uiFront.mp.emptyNone', undefined, 'NO OPEN LOBBIES YET — CLICK QUICK MATCH TO HOST ONE'));
       return;
     }
 
     const filtered = filterOpenLobbiesByMode(this._lastRooms, this._modeFilter);
     if (filtered.length === 0) {
-      makeEmpty('NO OPEN LOBBIES FOR THIS MODE');
+      makeEmpty(t('uiFront.mp.emptyMode', undefined, 'NO OPEN LOBBIES FOR THIS MODE'));
       return;
     }
 
@@ -433,7 +447,7 @@ export class FrontMultiplayerController {
       const joinBtn = document.createElement('button');
       joinBtn.type = 'button';
       joinBtn.className = 'bt mp-row-join';
-      joinBtn.textContent = 'JOIN';
+      joinBtn.textContent = t('uiFront.mp.joinBtn', undefined, 'JOIN');
       joinBtn.setAttribute('aria-label', rowData.ariaLabel);
       joinBtn.addEventListener('click', () => {
         this._cb.onUiClick?.();
@@ -482,7 +496,7 @@ export class FrontMultiplayerController {
       this._cb.onUiClick?.();
       const prevLabel = btn.textContent;
       btn.disabled = true;
-      btn.textContent = 'SEARCHING…';
+      btn.textContent = t('uiFront.mp.searching', undefined, 'SEARCHING…');
       try {
         await this._cb.onQuickMatch(this.getCallsign(), this._quickMatchSize);
       } finally {

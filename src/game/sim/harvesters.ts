@@ -5,6 +5,7 @@
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../../engine/math.js';
 import { FACILITY_TIERS, UNITS } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE, getCrystalMaxAmount } from '../crystalSim.js';
+import { formatSimTextFallback, simText, type WorkerPathBlockedCode } from '../simTextKeys.js';
 import type { SimBuildingState, SimScrapField, SimUnitState, Simulation } from '../simulation.js';
 import type { ExtendedWaypoint } from './commands.js';
 
@@ -26,25 +27,37 @@ export const SALVAGER_STATE = {
   UNLOAD_SCRAP: 'UNLOAD_SCRAP',
 } as const;
 
-function isWorkerInBlockedCooldown(sim: Simulation, u: SimUnitState, dt: number, msg: string): boolean {
+function isWorkerInBlockedCooldown(
+  sim: Simulation,
+  u: SimUnitState,
+  dt: number,
+  reasonCode: WorkerPathBlockedCode,
+  detailKey: string
+): boolean {
   if (u._blockedGridVer !== sim.pathfinder._gridVersion || sim.time >= (u._blockedRepathAt || 0)) {
     return false;
   }
   u._blockedSec = (u._blockedSec || 0) + dt;
   if (u._blockedSec >= 1.2) {
-    sim._reportWorkerPathBlocked(u, msg);
+    sim._reportWorkerPathBlocked(u, reasonCode, detailKey);
   }
   return true;
 }
 
-function recordWorkerSeekFailure(sim: Simulation, u: SimUnitState, dt: number, msg: string): void {
+function recordWorkerSeekFailure(
+  sim: Simulation,
+  u: SimUnitState,
+  dt: number,
+  reasonCode: WorkerPathBlockedCode,
+  detailKey: string
+): void {
   u._blockedSec = (u._blockedSec || 0) + dt;
   if (u._blockedSec >= 0.25) {
     u._blockedRepathAt = sim.time + 0.75;
     u._blockedGridVer = sim.pathfinder._gridVersion;
   }
   if (u._blockedSec >= 1.2) {
-    sim._reportWorkerPathBlocked(u, msg);
+    sim._reportWorkerPathBlocked(u, reasonCode, detailKey);
   }
 }
 
@@ -81,7 +94,7 @@ function assignDropoffRouteOrFallback(
   isEligibleAlt: (b: SimBuildingState) => boolean,
   onSwitch: (b: SimBuildingState) => void,
   dt: number,
-  blockedMsg: string
+  detailKey: string
 ): boolean {
   let route = sim._findReachableDropoffPath(u, primary, preferredDock);
   if (!route) {
@@ -106,7 +119,7 @@ function assignDropoffRouteOrFallback(
   u._blockedRepathAt = sim.time + 1.0;
   u._blockedGridVer = sim.pathfinder._gridVersion;
   if (u._blockedSec >= 1.2) {
-    sim._reportWorkerPathBlocked(u, blockedMsg);
+    sim._reportWorkerPathBlocked(u, 'blocked', detailKey);
   }
   return false;
 }
@@ -184,8 +197,11 @@ function deliverWorkerRawPayload(
   const added = deposit(rawPayload);
   const addedRounded = Math.round(added);
   if (addedRounded > 0) {
+    const popupKey = isVtx ? 'economy.rawVtxPopup' : 'economy.rawScrapPopup';
     sim.popups.push({
       text: isVtx ? `+${addedRounded} RAW VTX` : `+${addedRounded} SCRAP`,
+      textKey: popupKey,
+      textParams: { amount: addedRounded },
       x: drop.x,
       y: (drop.y ?? sim.map.getHeightAtWorld(drop.x, drop.z)) + 3.2,
       z: drop.z,
@@ -257,15 +273,22 @@ export const harvesterMethods = {
     u._blockedGridVer = undefined;
   },
 
-  _reportWorkerPathBlocked(this: Simulation, u: SimUnitState, reasonText: string): void {
+  _reportWorkerPathBlocked(
+    this: Simulation,
+    u: SimUnitState,
+    reasonCode: WorkerPathBlockedCode,
+    detailKey = 'worker.blocked'
+  ): void {
     if (!u) return;
     u.pathBlocked = true;
-    u.pathBlockedReason = reasonText;
+    u.pathBlockedReason = reasonCode === 'no_path' ? 'no_path' : 'blocked';
     if (u.team === (this.localTeam ?? 0) && this.time >= (u._nextBlockedAlertAt || 0)) {
       u._nextBlockedAlertAt = this.time + 16.0;
-      this.pushAlertPing('blocked', u.x, u.z, reasonText, 'path_blocked', 6.5);
+      const alertLabel = formatSimTextFallback(simText(detailKey));
+      this.pushAlertPing('blocked', u.x, u.z, alertLabel, 'path_blocked', 6.5, { textKey: detailKey });
       this.popups.push({
-        text: 'PATH BLOCKED!',
+        text: formatSimTextFallback(simText('worker.pathBlockedPopup')),
+        textKey: 'worker.pathBlockedPopup',
         x: u.x,
         y: (u.y ?? this.map.getHeightAtWorld(u.x, u.z)) + 2.4,
         z: u.z,
@@ -357,7 +380,7 @@ export const harvesterMethods = {
         u.path = [];
         return;
       }
-      if (isWorkerInBlockedCooldown(this, u, dt, 'HARVESTER TRAPPED — CANNOT REACH VITRIX')) {
+      if (isWorkerInBlockedCooldown(this, u, dt, 'no_path', 'worker.harvesterTrappedVitrix')) {
         return;
       }
       const target = this._findBestCrystalForHarvester(u);
@@ -402,12 +425,12 @@ export const harvesterMethods = {
           u.stuckTimer = 0;
         } else {
           u.badCrystalCooldown.set(target.tz * MAP_SIZE + target.tx, this.time + 5.0);
-          recordWorkerSeekFailure(this, u, dt, 'HARVESTER TRAPPED — CANNOT REACH VITRIX');
+          recordWorkerSeekFailure(this, u, dt, 'no_path', 'worker.harvesterTrappedVitrix');
         }
       } else if (u.badCrystalCooldown.size > 0) {
         u._blockedSec = (u._blockedSec || 0) + dt;
         if (u._blockedSec >= 1.2) {
-          this._reportWorkerPathBlocked(u, 'HARVESTER TRAPPED — CANNOT REACH VITRIX');
+          this._reportWorkerPathBlocked(u, 'no_path', 'worker.harvesterTrappedVitrix');
         }
       } else {
         this._clearWorkerPathBlocked(u);
@@ -593,7 +616,7 @@ export const harvesterMethods = {
       }
 
       if (u.path.length === 0) {
-        if (isWorkerInBlockedCooldown(this, u, dt, 'HARVESTER BLOCKED — CANNOT REACH REFINERY')) {
+        if (isWorkerInBlockedCooldown(this, u, dt, 'blocked', 'worker.harvesterBlockedRefinery')) {
           return;
         }
         const preferredDock =
@@ -609,7 +632,7 @@ export const harvesterMethods = {
             u.targetRefineryId = b.id;
           },
           dt,
-          'HARVESTER BLOCKED — CANNOT REACH REFINERY'
+          'worker.harvesterBlockedRefinery'
         );
         if (!ok) return;
       }
@@ -639,7 +662,7 @@ export const harvesterMethods = {
           u.path = route.path;
         } else {
           u.path = [];
-          this._reportWorkerPathBlocked(u, 'HARVESTER BLOCKED — CANNOT REACH REFINERY');
+          this._reportWorkerPathBlocked(u, 'blocked', 'worker.harvesterBlockedRefinery');
         }
         u.stuckTimer = 0;
       }
@@ -868,7 +891,7 @@ export const harvesterMethods = {
         u.path = [];
         return;
       }
-      if (isWorkerInBlockedCooldown(this, u, dt, 'SALVAGER TRAPPED — CANNOT REACH SCRAP')) {
+      if (isWorkerInBlockedCooldown(this, u, dt, 'no_path', 'worker.salvagerTrappedScrap')) {
         return;
       }
       const target = this._findBestScrapForSalvager(u);
@@ -890,7 +913,7 @@ export const harvesterMethods = {
           u.stuckTimer = 0;
         } else {
           u.badScrapCooldown.set(target.id, this.time + 5.0);
-          recordWorkerSeekFailure(this, u, dt, 'SALVAGER TRAPPED — CANNOT REACH SCRAP');
+          recordWorkerSeekFailure(this, u, dt, 'no_path', 'worker.salvagerTrappedScrap');
         }
       } else if (u.cargo > 0) {
         this._clearWorkerPathBlocked(u);
@@ -900,7 +923,7 @@ export const harvesterMethods = {
       } else if (u.badScrapCooldown.size > 0) {
         u._blockedSec = (u._blockedSec || 0) + dt;
         if (u._blockedSec >= 1.2) {
-          this._reportWorkerPathBlocked(u, 'SALVAGER TRAPPED — CANNOT REACH SCRAP');
+          this._reportWorkerPathBlocked(u, 'no_path', 'worker.salvagerTrappedScrap');
         }
       } else {
         this._clearWorkerPathBlocked(u);
@@ -1044,7 +1067,7 @@ export const harvesterMethods = {
       }
 
       if (u.path.length === 0) {
-        if (isWorkerInBlockedCooldown(this, u, dt, 'SALVAGER BLOCKED — CANNOT REACH SMELTER')) {
+        if (isWorkerInBlockedCooldown(this, u, dt, 'blocked', 'worker.salvagerBlockedSmelter')) {
           return;
         }
         const ok = assignDropoffRouteOrFallback(
@@ -1058,7 +1081,7 @@ export const harvesterMethods = {
             u.targetSmelterId = b.id;
           },
           dt,
-          'SALVAGER BLOCKED — CANNOT REACH SMELTER'
+          'worker.salvagerBlockedSmelter'
         );
         if (!ok) return;
       }
@@ -1077,7 +1100,7 @@ export const harvesterMethods = {
           u.path = route.path;
         } else {
           u.path = [];
-          this._reportWorkerPathBlocked(u, 'SALVAGER BLOCKED — CANNOT REACH SMELTER');
+          this._reportWorkerPathBlocked(u, 'blocked', 'worker.salvagerBlockedSmelter');
         }
         u.stuckTimer = 0;
       }

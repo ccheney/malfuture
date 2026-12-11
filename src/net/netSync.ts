@@ -12,6 +12,13 @@
 
 import { decodeBase64 } from '../game/storageManager.js';
 import {
+  normalizeNetKickCode,
+  type NetKickCode,
+  type NetSystemChatEvent,
+  type NetSystemChatEventKind,
+} from '../game/simTextKeys.js';
+export type { NetKickCode, NetSystemChatEvent, NetSystemChatEventKind };
+import {
   P2PRoom,
   MAX_GUEST_PEERS,
   SNAPSHOT_BACKPRESSURE_BYTES,
@@ -422,6 +429,7 @@ export interface NetChatMessage {
   text: string;
   scope: ChatScope;
   time: number;
+  systemEvent?: NetSystemChatEvent;
 }
 
 export interface NetRoomPeer {
@@ -598,7 +606,7 @@ export interface NetSessionOptions {
   onMatchEnd?: (info: NetMatchEndPayload) => void;
   onPeerDisconnectedInGame?: (slotIndex: number, peerName: string, peerId: string) => void;
   onPeerReconnectedInGame?: (slotIndex: number, peerName: string, peerId: string) => void;
-  onHostDisconnected?: (reason: string) => void;
+  onHostDisconnected?: (reason: string, code?: NetKickCode) => void;
   onStatusChange?: (status: NetSessionStatus) => void;
   onError?: (err: Error) => void;
   onReplayRequest?: (peerId: string) => void;
@@ -686,6 +694,27 @@ interface StampChatInput {
   allianceTeam: number;
   text: string;
   scope: ChatScope;
+  systemEvent?: NetSystemChatEvent;
+}
+
+const VALID_SYSTEM_CHAT_EVENT_KINDS: ReadonlySet<string> = new Set<NetSystemChatEventKind>([
+  'peer_joined',
+  'peer_left',
+  'peer_reconnected',
+  'ai_takeover',
+]);
+
+function sanitizeSystemChatEvent(raw: unknown): NetSystemChatEvent | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.kind !== 'string' || !VALID_SYSTEM_CHAT_EVENT_KINDS.has(obj.kind)) return undefined;
+  const slotIndex =
+    typeof obj.slotIndex === 'number' && Number.isInteger(obj.slotIndex) && obj.slotIndex >= 0 ? obj.slotIndex : 0;
+  return {
+    kind: obj.kind as NetSystemChatEventKind,
+    name: sanitizeName(obj.name, 'Commander'),
+    slotIndex,
+  };
 }
 
 function sanitizeName(raw: unknown, fallback = 'Commander'): string {
@@ -946,7 +975,8 @@ export class NetSession {
   onMatchEnd: (info: NetMatchEndPayload) => void;
   onPeerDisconnectedInGame: (slotIndex: number, peerName: string, peerId: string) => void;
   onPeerReconnectedInGame: (slotIndex: number, peerName: string, peerId: string) => void;
-  onHostDisconnected: (reason: string) => void;
+  onHostDisconnected: (reason: string, code?: NetKickCode) => void;
+  lastKickCode: NetKickCode | null;
   onStatusChange: (status: NetSessionStatus) => void;
   onError: (err: Error) => void;
   onReplayRequest: (peerId: string) => void;
@@ -1069,6 +1099,7 @@ export class NetSession {
     this.onPeerDisconnectedInGame = opts.onPeerDisconnectedInGame || (() => {});
     this.onPeerReconnectedInGame = opts.onPeerReconnectedInGame || (() => {});
     this.onHostDisconnected = opts.onHostDisconnected || (() => {});
+    this.lastKickCode = null;
     this.onStatusChange = opts.onStatusChange || (() => {});
     this.onError = opts.onError || (() => {});
     this.onReplayRequest = opts.onReplayRequest || (() => {});
@@ -1723,7 +1754,11 @@ export class NetSession {
           this._peerToSlot.set(occupant.peerId, relocated.slotIndex);
         } else {
           this._peerToSlot.delete(occupant.peerId);
-          this.room.send(occupant.peerId, { t: 'kicked', reason: 'Host reclaimed Slot 1' });
+          this.room.send(occupant.peerId, {
+            t: 'kicked',
+            code: 'HOST_RECLAIMED_SLOT',
+            reason: 'Host reclaimed Slot 1',
+          });
         }
       }
       this.isSpectatorHost = false;
@@ -1914,6 +1949,7 @@ export class NetSession {
             this._peerToSlot.delete(oldSlot.peerId);
             this.room.send(oldSlot.peerId, {
               t: 'kicked',
+              code: 'PLAYER_COUNT_REDUCED',
               reason: 'Map player count reduced',
             });
           }
@@ -1939,7 +1975,7 @@ export class NetSession {
       if (slot.type === 'human' && slot.peerId) {
         const kickedPeerId = slot.peerId;
         this._peerToSlot.delete(kickedPeerId);
-        this.room.send(kickedPeerId, { t: 'kicked', reason: 'Removed by host' });
+        this.room.send(kickedPeerId, { t: 'kicked', code: 'REMOVED_BY_HOST', reason: 'Removed by host' });
       }
       slot.type = patch.type as LobbySlotType;
       slot.peerId = null;
@@ -2068,9 +2104,10 @@ export class NetSession {
   /**
    * Host posts an authoritative system notification into chat.
    */
-  postSystemChat(text: string): boolean {
+  postSystemChat(text: string, systemEvent?: NetSystemChatEvent): boolean {
     const cleanText = sanitizeChatText(text);
     if (!cleanText) return false;
+    const cleanEvent = sanitizeSystemChatEvent(systemEvent);
     const msg = this._stampChat({
       senderPeerId: 'system',
       senderName: 'SYSTEM',
@@ -2078,6 +2115,7 @@ export class NetSession {
       allianceTeam: 0,
       text: cleanText,
       scope: 'system',
+      ...(cleanEvent ? { systemEvent: cleanEvent } : {}),
     });
     if (this.role === 'host') {
       this._routeStampedChat(msg);
@@ -2088,7 +2126,15 @@ export class NetSession {
     return true;
   }
 
-  _stampChat({ senderPeerId, senderName, senderTeam, allianceTeam, text, scope }: StampChatInput): NetChatMessage {
+  _stampChat({
+    senderPeerId,
+    senderName,
+    senderTeam,
+    allianceTeam,
+    text,
+    scope,
+    systemEvent,
+  }: StampChatInput): NetChatMessage {
     return {
       id: ++this._chatSeq,
       senderPeerId,
@@ -2098,6 +2144,7 @@ export class NetSession {
       text,
       scope,
       time: Date.now(),
+      ...(systemEvent ? { systemEvent } : {}),
     };
   }
 
@@ -3456,7 +3503,11 @@ export class NetSession {
           });
         }
         this.onPeerReconnectedInGame(reclaimed.slotIndex, reclaimed.name, peerId);
-        this.postSystemChat(`${reclaimed.name} reconnected — reclaimed Slot ${reclaimed.slotIndex + 1}.`);
+        this.postSystemChat(`${reclaimed.name} reconnected — reclaimed Slot ${reclaimed.slotIndex + 1}.`, {
+          kind: 'peer_reconnected',
+          name: reclaimed.name,
+          slotIndex: reclaimed.slotIndex,
+        });
         return;
       }
 
@@ -3511,7 +3562,11 @@ export class NetSession {
     this._peerToSlot.set(peerId, targetSlot.slotIndex);
 
     this._broadcastLobbyState();
-    this.postSystemChat(`${cleanName} joined the lobby (Slot ${targetSlot.slotIndex + 1}).`);
+    this.postSystemChat(`${cleanName} joined the lobby (Slot ${targetSlot.slotIndex + 1}).`, {
+      kind: 'peer_joined',
+      name: cleanName,
+      slotIndex: targetSlot.slotIndex,
+    });
   }
 
   _handleGuestSlotUpdate(peerId: string, msg: Record<string, unknown>): void {
@@ -3666,7 +3721,11 @@ export class NetSession {
         slot.aiDifficulty = 'normal';
         slot.name = `AI (${peerName})`;
       }
-      this.postSystemChat(`${peerName} disconnected — AI Commander (Normal) took over Slot ${slotIndex + 1}.`);
+      this.postSystemChat(`${peerName} disconnected — AI Commander (Normal) took over Slot ${slotIndex + 1}.`, {
+        kind: 'ai_takeover',
+        name: peerName,
+        slotIndex,
+      });
       this.onPeerDisconnectedInGame(slotIndex, peerName, peerId);
       this._introExpectedPeers.delete(peerId);
       this._introReadyPeers.delete(peerId);
@@ -3681,7 +3740,11 @@ export class NetSession {
       slot.ready = false;
     }
     this._broadcastLobbyState();
-    this.postSystemChat(`${peerName} left the lobby.`);
+    this.postSystemChat(`${peerName} left the lobby.`, {
+      kind: 'peer_left',
+      name: peerName,
+      slotIndex,
+    });
   }
 
   _handleGuestIncoming(_peerId: string, msg: Record<string, unknown>): void {
@@ -3734,7 +3797,10 @@ export class NetSession {
 
       case 'chat': {
         if (!msg.msg || typeof msg.msg !== 'object') return;
-        const chatMsg = msg.msg as NetChatMessage;
+        const rawChat = msg.msg as NetChatMessage;
+        const cleanEvent = sanitizeSystemChatEvent(rawChat.systemEvent);
+        const chatMsg: NetChatMessage = cleanEvent ? { ...rawChat, systemEvent: cleanEvent } : { ...rawChat };
+        if (!cleanEvent && 'systemEvent' in chatMsg) delete chatMsg.systemEvent;
         this._recordChat(chatMsg);
         this.onChat(chatMsg);
         break;
@@ -4073,9 +4139,13 @@ export class NetSession {
       }
 
       case 'kicked': {
+        const kickCode = normalizeNetKickCode(msg.code);
         const reason = typeof msg.reason === 'string' && msg.reason ? msg.reason : 'Removed from lobby';
-        this._emitError(new Error(reason));
-        this._handleHostDisconnected(reason);
+        this.lastKickCode = kickCode;
+        const err = new Error(reason) as Error & { code?: NetKickCode };
+        err.code = kickCode;
+        this._emitError(err);
+        this._handleHostDisconnected(reason, kickCode);
         break;
       }
 
@@ -4112,7 +4182,7 @@ export class NetSession {
     this.leave();
   }
 
-  _handleHostDisconnected(reason?: string): void {
+  _handleHostDisconnected(reason?: string, code?: NetKickCode): void {
     if (this.role !== 'guest') return;
     this._hostLost = true;
     this._settlePendingAcks();
@@ -4122,7 +4192,7 @@ export class NetSession {
     this._peerLastAckAt.clear();
     const msg = reason || 'Host disconnected';
     this.postSystemChat(`Connection lost: ${msg}`);
-    this.onHostDisconnected(msg);
+    this.onHostDisconnected(msg, code);
   }
 
   _emitStatus(): void {

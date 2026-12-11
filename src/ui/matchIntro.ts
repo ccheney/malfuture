@@ -6,6 +6,8 @@
  * and tears down synchronously (<1 ms) when skipped.
  */
 
+import { t } from '../i18n/format.js';
+
 export interface MatchIntroTitleOptions {
   mapName: string;
   themeLine: string;
@@ -183,7 +185,8 @@ export function createMatchIntroOverlay(parentEl?: HTMLElement | null): MatchInt
     const accent = sanitizeAccentColor(opts.accentColor);
     root.style.setProperty('--intro-accent', accent);
     ruleEl.style.backgroundColor = accent;
-    titleEl.textContent = String(opts.mapName || '').trim() || 'SECTOR DEPLOYMENT';
+    titleEl.textContent =
+      String(opts.mapName || '').trim() || t('uiFront.intro.defaultTitle', undefined, 'SECTOR DEPLOYMENT');
     themeEl.textContent = String(opts.themeLine || '').trim();
     const spoken = themeEl.textContent ? `${titleEl.textContent}. ${themeEl.textContent}` : titleEl.textContent;
     liveRegion.textContent = spoken;

@@ -6,6 +6,8 @@
  * one, and only read the simulation or call its public command entry points.
  */
 
+import { t } from '../i18n/format.js';
+import { formatGauntletCheckpointLabel, formatGauntletObjectiveLabel } from '../i18n/simFormat.js';
 import { SIEGE_PROTOCOL_CONFIG, UNITS } from './config.js';
 import {
   collectRelicEvents,
@@ -305,10 +307,16 @@ export class ReplayEventTracker {
     const teams = sim.teams || [];
     const teamName = (team: number): string => teams[team]?.name || `P${team + 1}`;
     for (let i = 0; i < teams.length; i++) {
-      const t = teams[i];
-      if (!t?.defeated || this.defeated.has(t.id)) continue;
-      this.defeated.add(t.id);
-      out.push({ tick: sim.tick, type: 'elimination', team: t.id, label: `${t.name || `P${t.id + 1}`} ELIMINATED` });
+      const team = teams[i];
+      if (!team?.defeated || this.defeated.has(team.id)) continue;
+      this.defeated.add(team.id);
+      const name = team.name || `P${team.id + 1}`;
+      out.push({
+        tick: sim.tick,
+        type: 'elimination',
+        team: team.id,
+        label: t('uiFront.replay.event.eliminated', { name }, `${name} ELIMINATED`),
+      });
     }
     for (const ev of collectRelicEvents(sim.relics?.relics, this.relicHolders, sim.tick, teamName)) out.push(ev);
 
@@ -335,7 +343,7 @@ export class ReplayEventTracker {
         out.push({
           tick: sim.tick,
           type: 'wave_start',
-          label: `WAVE ${wave} (${facShort})`,
+          label: t('uiFront.replay.event.waveStart', { wave, faction: facShort }, `WAVE ${wave} (${facShort})`),
           ...portalPos,
         });
       }
@@ -356,7 +364,7 @@ export class ReplayEventTracker {
             out.push({
               tick: sim.tick,
               type: 'boss_spawn',
-              label: `BOSS WAVE ${wave}: LEVIATHAN`,
+              label: t('uiFront.replay.event.bossWave', { wave }, `BOSS WAVE ${wave}: LEVIATHAN`),
               ...(typeof u.x === 'number' && Number.isFinite(u.x) ? { x: u.x } : {}),
               ...(typeof u.z === 'number' && Number.isFinite(u.z) ? { z: u.z } : {}),
             });
@@ -367,7 +375,7 @@ export class ReplayEventTracker {
           out.push({
             tick: sim.tick,
             type: 'boss_spawn',
-            label: `BOSS WAVE ${wave}: LEVIATHAN`,
+            label: t('uiFront.replay.event.bossWave', { wave }, `BOSS WAVE ${wave}: LEVIATHAN`),
             ...portalPos,
           });
         }
@@ -379,7 +387,7 @@ export class ReplayEventTracker {
           out.push({
             tick: sim.tick,
             type: 'wave_cleared',
-            label: `WAVE ${w} CLEARED`,
+            label: t('uiFront.replay.event.waveCleared', { wave: w }, `WAVE ${w} CLEARED`),
           });
         }
         this.lastWavesCleared = cleared;
@@ -410,11 +418,14 @@ export class ReplayEventTracker {
         const rawX = (ann as { x?: number | null; rawX?: number | null }).x ?? (ann as { rawX?: number | null }).rawX;
         const rawZ = (ann as { z?: number | null; rawZ?: number | null }).z ?? (ann as { rawZ?: number | null }).rawZ;
         if (kind === 'doomsday_built') {
+          const teamLabel = teamName(team);
           out.push({
             tick: sim.tick,
             type: 'superweapon_built',
             team,
-            label: ann.label || `${teamName(team)} CATALYST ONLINE`,
+            label:
+              ann.label ||
+              t('uiFront.replay.event.catalystOnline', { team: teamLabel }, `${teamLabel} CATALYST ONLINE`),
             ...(typeof rawX === 'number' && Number.isFinite(rawX) ? { x: rawX } : {}),
             ...(typeof rawZ === 'number' && Number.isFinite(rawZ) ? { z: rawZ } : {}),
           });
@@ -424,20 +435,27 @@ export class ReplayEventTracker {
             strikes.find((s) => s && s.team === team);
           const sx = typeof strike?.x === 'number' && Number.isFinite(strike.x) ? strike.x : rawX;
           const sz = typeof strike?.z === 'number' && Number.isFinite(strike.z) ? strike.z : rawZ;
+          const teamLabel = teamName(team);
           out.push({
             tick: sim.tick,
             type: 'catalyst_launch',
             team,
-            label: ann.label || `${teamName(team)} CATALYST LAUNCH`,
+            label:
+              ann.label ||
+              t('uiFront.replay.event.catalystLaunch', { team: teamLabel }, `${teamLabel} CATALYST LAUNCH`),
             ...(typeof sx === 'number' && Number.isFinite(sx) ? { x: sx } : {}),
             ...(typeof sz === 'number' && Number.isFinite(sz) ? { z: sz } : {}),
           });
         } else if (kind === 'wonder_stage') {
+          const teamLabel = teamName(team);
+          const stage = ann.stage ?? 1;
           out.push({
             tick: sim.tick,
             type: 'wonder_stage',
             team,
-            label: ann.label || `${teamName(team)} WONDER STAGE ${ann.stage ?? 1}/3`,
+            label:
+              ann.label ||
+              t('uiFront.replay.event.wonderStage', { team: teamLabel, stage }, `${teamLabel} WONDER STAGE ${stage}/3`),
             ...(typeof rawX === 'number' && Number.isFinite(rawX) ? { x: rawX } : {}),
             ...(typeof rawZ === 'number' && Number.isFinite(rawZ) ? { z: rawZ } : {}),
           });
@@ -481,11 +499,12 @@ export class ReplayEventTracker {
               }
             }
           }
+          const teamLabel = teamName(team);
           out.push({
             tick: sim.tick,
             type: 'mcv_relocate',
             team,
-            label: `${teamName(team)} MCV RELOCATING`,
+            label: t('uiFront.replay.event.mcvRelocating', { team: teamLabel }, `${teamLabel} MCV RELOCATING`),
             ...(typeof posX === 'number' && Number.isFinite(posX) ? { x: posX } : {}),
             ...(typeof posZ === 'number' && Number.isFinite(posZ) ? { z: posZ } : {}),
           });
@@ -505,7 +524,7 @@ export class ReplayEventTracker {
         out.push({
           tick: sim.tick,
           type: 'oasis_bloom',
-          label: 'STARFIRE OASIS BLOOM',
+          label: t('uiFront.replay.event.oasisBloom', undefined, 'STARFIRE OASIS BLOOM'),
           ...optionalWorldCoords(o),
         });
       }
@@ -531,7 +550,7 @@ export class ReplayEventTracker {
         out.push({
           tick: sim.tick,
           type: 'citadel_breach',
-          label: 'OUTER BAILEY BREACHED',
+          label: t('uiFront.replay.event.outerBaileyBreached', undefined, 'OUTER BAILEY BREACHED'),
           ...pos,
         });
       } else if (phase === 'inner_keep' && prevPhase !== 'inner_keep' && prevPhase !== 'collapsed') {
@@ -539,7 +558,7 @@ export class ReplayEventTracker {
         out.push({
           tick: sim.tick,
           type: 'citadel_breach',
-          label: 'INNER KEEP BREACHED',
+          label: t('uiFront.replay.event.innerKeepBreached', undefined, 'INNER KEEP BREACHED'),
           ...pos,
         });
       } else if (phase === 'collapsed' && prevPhase !== 'collapsed') {
@@ -547,7 +566,7 @@ export class ReplayEventTracker {
         out.push({
           tick: sim.tick,
           type: 'citadel_breach',
-          label: 'CITADEL COLLAPSED',
+          label: t('uiFront.replay.event.citadelCollapsed', undefined, 'CITADEL COLLAPSED'),
           ...pos,
         });
       }
@@ -556,7 +575,7 @@ export class ReplayEventTracker {
         out.push({
           tick: sim.tick,
           type: 'citadel_breach',
-          label: 'ORBITAL RELIEF ARRIVED',
+          label: t('uiFront.replay.event.orbitalRelief', undefined, 'ORBITAL RELIEF ARRIVED'),
           ...pos,
         });
       }
@@ -576,11 +595,14 @@ export class ReplayEventTracker {
         const oid = String(o?.id || '').trim();
         if (!o || !oid || !o.completed || this.completedObjectiveIds.has(oid)) continue;
         this.completedObjectiveIds.add(oid);
-        const prefix = o.priority === 'secondary' ? 'BONUS' : 'OBJECTIVE';
+        const objText = formatGauntletObjectiveLabel({ id: oid, label: o.label }).toUpperCase();
         out.push({
           tick: sim.tick,
           type: 'objective_complete',
-          label: `${prefix}: ${String(o.label || oid).toUpperCase()}`,
+          label:
+            o.priority === 'secondary'
+              ? t('uiFront.replay.event.bonusObjective', { label: objText }, `BONUS: ${objText}`)
+              : t('uiFront.replay.event.objective', { label: objText }, `OBJECTIVE: ${objText}`),
           ...optionalWorldCoords(o),
         });
       }
@@ -594,11 +616,12 @@ export class ReplayEventTracker {
         const cid = String(cp?.id || '').trim();
         if (!cp || !cid || !cp.reached || this.claimedCheckpointIds.has(cid)) continue;
         this.claimedCheckpointIds.add(cid);
+        const cpText = formatGauntletCheckpointLabel({ id: cid, label: cp.label }).toUpperCase();
         out.push({
           tick: sim.tick,
           type: 'checkpoint_claimed',
           ...(Number.isInteger(cp.reachedByTeam) ? { team: cp.reachedByTeam as number } : {}),
-          label: `CHECKPOINT: ${String(cp.label || cid).toUpperCase()}`,
+          label: t('uiFront.replay.event.checkpoint', { label: cpText }, `CHECKPOINT: ${cpText}`),
           ...optionalWorldCoords(cp),
         });
       }
@@ -617,7 +640,9 @@ export class ReplayEventTracker {
       out.push({
         tick: sim.tick,
         type: superweapon ? 'superweapon' : 'battle',
-        label: superweapon ? 'SUPERWEAPON STRIKE' : 'MAJOR ENGAGEMENT',
+        label: superweapon
+          ? t('uiFront.replay.event.superweaponStrike', undefined, 'SUPERWEAPON STRIKE')
+          : t('uiFront.replay.event.majorEngagement', undefined, 'MAJOR ENGAGEMENT'),
         x: p.x,
         z: p.z,
       });

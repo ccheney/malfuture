@@ -653,7 +653,7 @@ test('saves and replay bar: no drop sentence or placeholder, SAVED chip, progres
   assert.ok(!html.includes('saves-replay-drop-hint'));
   assert.ok(!html.includes('onto this window'));
   assert.doesNotMatch(html, /id="save-slot-name-input"[^>]*placeholder=/);
-  assert.match(html, /<label class="lb saves-label" for="save-slot-name-input">/);
+  assert.match(html, /<label class="lb saves-label" for="save-slot-name-input"(?:\s+[^>]*)?>/);
   const dialogs = read('src', 'ui', 'dialogs.ts');
   assert.ok(!dialogs.includes('onto this window'));
   assert.match(dialogs, /chip\.className = 'ch ch-ok sl-chip';\s*chip\.textContent = 'SAVED';/);
@@ -1111,7 +1111,7 @@ test('top bar: the track title gets the room the bar has to spare', () => {
   const responsive = read('styles', 'hud', 'responsive.css');
   assert.match(responsive, /\.music-picker-btn \{\s*width:\s*clamp\(96px,\s*calc\(100vw - 1272px\),\s*148px\);/);
   // The HUD rewrites the badge class every update, so the markup cannot hide it.
-  assert.match(read('index.html'), /<span id="music-mode-badge" class="music-mode-badge">/);
+  assert.match(read('index.html'), /<span id="music-mode-badge" class="music-mode-badge"(?:\s+[^>]*)?>/);
 });
 
 test('skirmish setup: the map card keeps one height for every map', () => {

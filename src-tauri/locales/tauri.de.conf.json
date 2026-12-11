@@ -1,0 +1,21 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "MALFUTURE — Cyberpunk-Echtzeitstrategie"
+      }
+    ]
+  },
+  "bundle": {
+    "shortDescription": "Kostenloses Cyberpunk-Echtzeitstrategiespiel",
+    "longDescription": "Kommandiere Eisenblüte, Glasbein, den Chitin-Pakt, das Aurelia-Direktorat oder die Rostblut-Nomaden in MALFUTURE — Cyberpunk-Echtzeitstrategie mit zerstörbaren Megastädten und Online-Mehrspieler für 2–6 Spieler."
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/ccheney/malfuture/releases/latest/download/latest-de.json"
+      ]
+    }
+  }
+}

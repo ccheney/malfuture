@@ -595,6 +595,8 @@ export interface SimBeam {
 
 export interface SimPopup {
   text: string;
+  textKey?: string;
+  textParams?: Record<string, string | number>;
   x: number;
   y: number;
   z: number;
@@ -608,6 +610,8 @@ export interface SimAlert {
   type: string;
   kind?: string;
   message: string;
+  textKey?: string;
+  textParams?: Record<string, string | number>;
   x: number;
   z: number;
   team: number;
@@ -621,6 +625,8 @@ export interface SimAlertPing {
   x: number;
   z: number;
   label: string;
+  textKey?: string;
+  textParams?: Record<string, string | number>;
   cue: string | null;
   age: number;
   life: number;
@@ -793,6 +799,8 @@ export interface SimBusAudioEvent {
   x?: number;
   z?: number;
   label?: string;
+  textKey?: string;
+  textParams?: Record<string, string | number>;
   /** false: an announce event whose spoken line is skipped (ping, toast and sound still play). */
   voiced?: boolean;
   /** Voice the line anyway when this team is the viewer's team or an ally. */
@@ -807,6 +815,8 @@ export interface AlertPingOptions {
   bypassDedup?: boolean;
   /** Voice an unvoiced cue anyway for this team and its allies (decided by the consumer). */
   voiceForTeam?: number;
+  textKey?: string;
+  textParams?: Record<string, string | number>;
 }
 
 export interface SimNetEvent {
@@ -1571,7 +1581,16 @@ export class Simulation {
   gameOver: boolean;
   alertPings: SimAlertPing[];
   _nextAlertPingId: number;
-  _lastAlertPing: { x: number; z: number; kind: string; label: string; cue: string | null; time: number } | null;
+  _lastAlertPing: {
+    x: number;
+    z: number;
+    kind: string;
+    label: string;
+    textKey?: string;
+    textParams?: Record<string, string | number>;
+    cue: string | null;
+    time: number;
+  } | null;
   _alertPingRecords: Array<{ kind: string; x: number; z: number; time: number }>;
   _audioEvents: SimBusAudioEvent[];
   _selectionSwaps: Array<{ team: number; oldId: number; newId: number }>;

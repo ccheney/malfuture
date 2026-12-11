@@ -1,0 +1,60 @@
+{
+  "modelId": "eleven_multilingual_v2",
+  "encoding": {
+    "codec": "libmp3lame",
+    "bitrate": "64k",
+    "sampleRate": 44100,
+    "channels": 1
+  },
+  "voices": {
+    "en": {
+      "ironbloom": { "voiceId": "HWWrpkZp1tOF9N7Hko0Y", "name": "Jeff Wells - Authoritative and Deep" },
+      "glassbone": { "voiceId": "EXAVITQu4vr4xnSDxMaL", "name": "Sarah - Mature, Reassuring, Confident" },
+      "chitin": { "voiceId": "wgHvco1wiREKN0BdyVx5", "name": "Drew - Deep, Soothing" },
+      "aurelia": { "voiceId": "JBFqnCBsd6RMkjVDRZzb", "name": "George - Warm, Captivating" },
+      "rustborn": { "voiceId": "SOYHLrjzK2X1ezoPC6cr", "name": "Harry - Fierce Warrior" }
+    },
+    "zh-CN": {
+      "ironbloom": { "voiceId": "94HFJpfqKhphkwntWftn", "name": "JZH Chinese" },
+      "glassbone": { "voiceId": "bxviHnTNWpG61tgfKUMP", "name": "Sw - friendly, warm" },
+      "chitin": { "voiceId": "omWy4HQol8DL9al1zHjw", "name": "Zen - Natural Mandarin Narrator" },
+      "aurelia": { "voiceId": "uiCkyiO15nk3p99w8tqB", "name": "ENKO" },
+      "rustborn": { "voiceId": "KQ73B5Zp6YgccOfmwmjA", "name": "Xin - Relaxed & Conversational" }
+    },
+    "ru": {
+      "ironbloom": { "voiceId": "GCJjzoSdli4nhmBTHdxv", "name": "Maximus - Confident & Assertive" },
+      "glassbone": { "voiceId": "LVSgI3ep7y2TOWcVkl1J", "name": "lilchichaaa" },
+      "chitin": { "voiceId": "NdCtT5VCxfWp9ihUZFXq", "name": "Эдуард Генрихович SB" },
+      "aurelia": { "voiceId": "ysJd9sQ3HgN8Ju9ty8o4", "name": "Dmitri - Crisp, Steady & Articulate" },
+      "rustborn": { "voiceId": "mSkKAyH0YMF5PgJd7zTy", "name": "Roman" }
+    },
+    "de": {
+      "ironbloom": { "voiceId": "KydzL3M9Qp9DgRpYRFf4", "name": "Torben - Warm German Narrator" },
+      "glassbone": { "voiceId": "NgJT2MH21QwkYX8nxGmP", "name": "Annabell - clear female voice" },
+      "chitin": { "voiceId": "jZJWpEeGQznlV5jOQPVA", "name": "Laura Vox - True Crime" },
+      "aurelia": { "voiceId": "1R5QO3JCMyxptmE5d2S1", "name": "Rainer Dubois" },
+      "rustborn": { "voiceId": "7ts9jWm9Qrh61Iz5u5eB", "name": "Manuel - Natural" }
+    },
+    "es": {
+      "ironbloom": { "voiceId": "sXh6nyzy8hpwsnNHMucF", "name": "Crex - Cinematic Spanish Narrator" },
+      "glassbone": { "voiceId": "YLkqwsTYlIUeW2pWBqgf", "name": "Rosa Anay" },
+      "chitin": { "voiceId": "3amlBWhQrrewyPfd6zPh", "name": "Lázaro - Deep Suspense Narrator" },
+      "aurelia": { "voiceId": "VXjRHQ6N3eD8sokFNy9I", "name": "Leonardo - Calm Narrator" },
+      "rustborn": { "voiceId": "L6lgrqwJKDHxLVNmAsWR", "name": "Carlos" }
+    },
+    "ko": {
+      "ironbloom": { "voiceId": "sXFHwGZYO8pv3VTENu8L", "name": "OldTree - Deep & Calm Korean Narrator" },
+      "glassbone": { "voiceId": "9Ku8C93VEwiWE32xE45h", "name": "Bella - Korean Female" },
+      "chitin": { "voiceId": "RayvPjRP4JjS5PSPlPUi", "name": "Yellowball" },
+      "aurelia": { "voiceId": "TsSywXyTLZeD4hLOce05", "name": "ZEVI - Natural Korean Male" },
+      "rustborn": { "voiceId": "jTWJtSzo8PO1JSTOR5CP", "name": "Yul - Korean Storyteller" }
+    },
+    "ja": {
+      "ironbloom": { "voiceId": "8Rf45axbefrVFNq8bamS", "name": "Haruki - Calm, Mature Narrator" },
+      "glassbone": { "voiceId": "sjtoh7VCHSN3fnkvqA0i", "name": "Nana Hanabusa - Dynamic Character" },
+      "chitin": { "voiceId": "qLN6WN34XHx8Mcz1qNHN", "name": "やぐち - Calm Analytical Narrator" },
+      "aurelia": { "voiceId": "lMo7wa3QJEN0Ism3pLg9", "name": "Kazu - Trustworthy Japanese Male" },
+      "rustborn": { "voiceId": "wz5Xp7mOhcnkeX6Msk87", "name": "Genki - Japanese Male Narrator" }
+    }
+  }
+}

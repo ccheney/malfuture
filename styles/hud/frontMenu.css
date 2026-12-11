@@ -489,7 +489,7 @@
 
 .fm-wl {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-columns: minmax(48px, max-content) minmax(0, 1fr);
   gap: 10px 10px;
   margin-top: 20px;
 }

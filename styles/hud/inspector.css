@@ -239,7 +239,7 @@
 
 .bar-row {
   display: grid;
-  grid-template-columns: 38px 1fr auto;
+  grid-template-columns: minmax(38px, max-content) 1fr auto;
   align-items: center;
   gap: 8px;
   margin-top: 2px;

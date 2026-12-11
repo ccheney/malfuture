@@ -17,6 +17,8 @@
  *     to `https://malfuture.com/` when generating shareable room invite URLs.
  */
 
+import { getContentLocale } from '../i18n/format.js';
+
 export const PUBLIC_WEB_ORIGIN = 'https://malfuture.com';
 
 const PROXIED_API_PATHS = ['/api/matchmake', '/api/signal', '/api/replays'] as const;
@@ -206,6 +208,7 @@ export function createTauriApiFetch(scope: unknown = globalThis): typeof fetch {
     const reqObj = typeof Request !== 'undefined' && input instanceof Request ? input : null;
     const method = (init?.method || reqObj?.method || 'GET').toUpperCase();
     const headers = {
+      'accept-language': getContentLocale(),
       ...normalizeHeaders(reqObj?.headers),
       ...normalizeHeaders(init?.headers),
     };
@@ -256,6 +259,22 @@ export async function toggleTauriFullscreen(scope: unknown = globalThis): Promis
 export async function getTauriFullscreenState(scope: unknown = globalThis): Promise<boolean | null> {
   if (!isTauriRuntime(scope)) return null;
   return await invokeTauriCommand<boolean>('is_fullscreen', undefined, scope);
+}
+
+/** Query the user's native OS locale inside the Tauri desktop app; returns null on the web. */
+export async function getTauriSystemLocale(scope: unknown = globalThis): Promise<string | null> {
+  if (!isTauriRuntime(scope)) return null;
+  const raw = await invokeTauriCommand<string>('get_system_locale', undefined, scope);
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
+/** Update the native Tauri window title (used for localized desktop chrome). */
+export async function setTauriWindowTitle(title: string, scope: unknown = globalThis): Promise<boolean> {
+  if (!isTauriRuntime(scope)) return false;
+  const clean = String(title || '').trim();
+  if (!clean) return false;
+  await invokeTauriCommand<void>('set_window_title', { title: clean }, scope);
+  return true;
 }
 
 export const TAURI_UPDATE_PROGRESS_EVENT = 'malfuture://update-progress';

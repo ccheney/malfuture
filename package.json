@@ -1,6 +1,6 @@
 {
   "name": "malfuture",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -21,6 +21,7 @@
     "tauri": "bunx --bun tauri",
     "tauri:dev": "bunx --bun tauri dev",
     "tauri:build": "bunx --bun tauri build",
+    "tauri:build:locale": "bun tools/build-tauri-locale.mjs",
     "verify:all": "bun run check && bun run verify:shaders && bun run cpd && bun run test && bun run build"
   },
   "devDependencies": {

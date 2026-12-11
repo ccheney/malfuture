@@ -582,7 +582,10 @@ async function executeAction(
       }
     }
     if (!code) {
-      return { statusCode: 503, payload: { ok: false, error: 'Could not allocate unique room code' } };
+      return {
+        statusCode: 503,
+        payload: { ok: false, error: 'Could not allocate unique room code', code: 'ROOM_CODE_ALLOCATION_FAILED' },
+      };
     }
 
     const hostSecret = generateHostSecret();
@@ -614,7 +617,7 @@ async function executeAction(
   if (action === 'register') {
     const code = normalizeRoomCode(body.roomCode);
     if (!ROOM_CODE_RE.test(code)) {
-      return { statusCode: 400, payload: { ok: false, error: 'Invalid roomCode' } };
+      return { statusCode: 400, payload: { ok: false, error: 'Invalid roomCode', code: 'INVALID_ROOM_CODE' } };
     }
     const existing = await store.getRoom(code);
     if (existing) {
@@ -647,7 +650,10 @@ async function executeAction(
   if (action === 'heartbeat' || action === 'close') {
     const code = normalizeRoomCode(body.roomCode);
     if (!ROOM_CODE_RE.test(code)) {
-      return { statusCode: 400, payload: { ok: false, error: 'Invalid roomCode or hostSecret' } };
+      return {
+        statusCode: 400,
+        payload: { ok: false, error: 'Invalid roomCode or hostSecret', code: 'INVALID_CREDENTIALS' },
+      };
     }
     const existing = await store.getRoom(code);
     const authRes = await authorizeHostAction({
@@ -685,7 +691,7 @@ async function executeAction(
     });
   }
 
-  return { statusCode: 400, payload: { ok: false, error: `Unknown action: ${action}` } };
+  return { statusCode: 400, payload: { ok: false, error: `Unknown action: ${action}`, code: 'UNKNOWN_ACTION' } };
 }
 
 export function createMatchmakerHandler(opts: MatchmakerHandlerOptions = {}): MatchmakerHandler {
@@ -759,7 +765,7 @@ export function createMatchmakerHandler(opts: MatchmakerHandlerOptions = {}): Ma
         return;
       }
     } else if (method !== 'GET') {
-      sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+      sendJson(res, 405, { ok: false, error: 'Method not allowed', code: 'METHOD_NOT_ALLOWED' });
       return;
     }
 
@@ -773,7 +779,7 @@ export function createMatchmakerHandler(opts: MatchmakerHandlerOptions = {}): Ma
 
     const store = resolveStore();
     if (!store) {
-      sendJson(res, 503, { ok: false, error: 'Matchmaker not configured' });
+      sendJson(res, 503, { ok: false, error: 'Matchmaker not configured', code: 'MATCHMAKER_NOT_CONFIGURED' });
       return;
     }
 

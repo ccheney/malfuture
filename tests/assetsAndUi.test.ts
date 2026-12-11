@@ -673,8 +673,8 @@ test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and
     'Enemy picking up relic must emit a voiced enemy_relic announce cue'
   );
 
-  // Verify all 190 ElevenLabs faction voice MP3s (32 cues x 5 factions + 6 _v2 takes x 5 factions) exist on disk (> 10 KB)
-  assert.equal(VOICE_CUES.length, 32, '32 voice cues per faction');
+  // Verify all 235 English ElevenLabs faction voice MP3s (41 cues x 5 factions + 6 _v2 takes x 5 factions) exist on disk (> 10 KB)
+  assert.equal(VOICE_CUES.length, 41, '41 voice cues per faction');
   assert.ok(VOICE_CUES.includes('victory_signoff'), 'VOICE_CUES must include victory_signoff');
   assert.ok(VOICE_CUES.includes('defeat_signoff'), 'VOICE_CUES must include defeat_signoff');
   const v2Cues = [
@@ -688,19 +688,19 @@ test('Tactical radar alert pings, 190 ElevenLabs faction voice MP3s on disk, and
   let voiceFiles = 0;
   for (const faction of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
     for (const cue of VOICE_CUES) {
-      const abs = path.join(REPO_ROOT, 'assets', 'sfx', 'voices', faction, `${cue}.mp3`);
-      assert.ok(fs.existsSync(abs), `Voice MP3 must exist: assets/sfx/voices/${faction}/${cue}.mp3`);
-      assert.ok(fs.statSync(abs).size > 10_000, `Voice MP3 must be > 10 KB: ${faction}/${cue}.mp3`);
+      const abs = path.join(REPO_ROOT, 'assets', 'sfx', 'voices', 'en', faction, `${cue}.mp3`);
+      assert.ok(fs.existsSync(abs), `Voice MP3 must exist: assets/sfx/voices/en/${faction}/${cue}.mp3`);
+      assert.ok(fs.statSync(abs).size > 10_000, `Voice MP3 must be > 10 KB: en/${faction}/${cue}.mp3`);
       voiceFiles++;
     }
     for (const cue of v2Cues) {
-      const abs = path.join(REPO_ROOT, 'assets', 'sfx', 'voices', faction, `${cue}_v2.mp3`);
-      assert.ok(fs.existsSync(abs), `Voice v2 MP3 must exist: assets/sfx/voices/${faction}/${cue}_v2.mp3`);
-      assert.ok(fs.statSync(abs).size > 10_000, `Voice v2 MP3 must be > 10 KB: ${faction}/${cue}_v2.mp3`);
+      const abs = path.join(REPO_ROOT, 'assets', 'sfx', 'voices', 'en', faction, `${cue}_v2.mp3`);
+      assert.ok(fs.existsSync(abs), `Voice v2 MP3 must exist: assets/sfx/voices/en/${faction}/${cue}_v2.mp3`);
+      assert.ok(fs.statSync(abs).size > 10_000, `Voice v2 MP3 must be > 10 KB: en/${faction}/${cue}_v2.mp3`);
       voiceFiles++;
     }
   }
-  assert.equal(voiceFiles, 190, 'All 190 ElevenLabs voice MP3s verified');
+  assert.equal(voiceFiles, 235, 'All 235 English ElevenLabs voice MP3s verified');
 
   // Verify MusicEngine true Fisher-Yates shuffle produces varied opening tracks across fresh starts
   const restoreAudio = installMockAudio();
@@ -986,8 +986,8 @@ test('Wave 2 Factions (aurelia, rustborn), models (135 blds / 85 units / 8 featu
   assert.ok(WAVE2_FACTION_AUDIO_PROFILES.aurelia && WAVE2_FACTION_AUDIO_PROFILES.rustborn);
   for (const fac of ['aurelia', 'rustborn']) {
     for (const cue of ['under_attack', 'unit_ready', 'construction_complete']) {
-      const abs = path.join(rootDir, 'assets', 'sfx', 'voices', fac, `${cue}.mp3`);
-      assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 10_000, `Missing voice cue ${fac}/${cue}.mp3`);
+      const abs = path.join(rootDir, 'assets', 'sfx', 'voices', 'en', fac, `${cue}.mp3`);
+      assert.ok(fs.existsSync(abs) && fs.statSync(abs).size > 10_000, `Missing voice cue en/${fac}/${cue}.mp3`);
     }
   }
   for (const tr of Object.values(WAVE2_MUSIC_TRACKS)) {
@@ -1481,10 +1481,9 @@ test('player-facing text names no build tech, but keeps the post-quantum callout
     visible.match(new RegExp(`.{0,40}(?:${techWords.source}).{0,40}`, 'i')) ||
     visible.match(/.{0,40}\b(?:SNAP|SDP|P2P)\b.{0,40}/);
   assert.ok(!hit, `index.html body names build tech: ${hit?.[0]}`);
-  assert.ok(
-    html.includes(
-      '<span id="boot-pqc-info" title="Post-Quantum Cryptography: Hybrid X25519-ML-KEM-768 &amp; ML-DSA-65">POST-QUANTUM ML-KEM-768 / ML-DSA-65</span>'
-    ),
+  assert.match(
+    html,
+    /<span id="boot-pqc-info"[^>]*title="Post-Quantum Cryptography: Hybrid X25519-ML-KEM-768 &amp; ML-DSA-65"[^>]*>POST-QUANTUM ML-KEM-768 \/ ML-DSA-65<\/span>/,
     'the boot screen keeps its post-quantum callout'
   );
 

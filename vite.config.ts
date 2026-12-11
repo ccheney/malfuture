@@ -1,23 +1,72 @@
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
 import { defineConfig } from 'vite-plus';
+import { localizeHtmlDocument, localizeManifest } from './src/i18n/buildHtml.js';
+import { SUPPORTED_LOCALES, type MessageCatalog, type SupportedLocale } from './src/i18n/types.js';
 
 /** Folders whose `.png` files are source art: only the WebP derivatives beside them ship. */
 const PNG_SOURCE_DIRS = ['portraits', 'lobby-bg'];
+
+function resolveBundleLocale(): SupportedLocale | null {
+  const raw = (process.env.MALFUTURE_BUNDLE_LOCALE || '').trim();
+  if (!raw) return null;
+  return (SUPPORTED_LOCALES as readonly string[]).includes(raw) ? (raw as SupportedLocale) : null;
+}
 
 /**
  * Decides whether a file under `assets/` is copied into `dist/assets/`.
  * - HUD fonts are imported by the stylesheet, so Vite already emits them hashed; only their
  *   licences are copied, so the .woff2 files do not ship twice.
  * - The 1024 px portrait and lobby-background PNGs are source art; the game loads the WebP files.
+ * - When `bundleLocale` is set (slim per-locale Tauri desktop builds), non-target voice locale
+ *   folders (`assets/sfx/voices/<other>/`) and non-target OG cards (`assets/og/og-image-<other>.png`)
+ *   are excluded so desktop installers only carry the selected language's audio and artwork.
  */
-export function shouldCopyStaticAsset(src: string, assetsDir: string): boolean {
+export function shouldCopyStaticAsset(
+  src: string,
+  assetsDir: string,
+  bundleLocale: SupportedLocale | null = null
+): boolean {
   const parts = relative(assetsDir, src).split(sep);
   const name = parts[parts.length - 1].toLowerCase();
   if (parts[0] === 'fonts' && name.endsWith('.woff2')) return false;
   if (parts.length > 1 && PNG_SOURCE_DIRS.includes(parts[0]) && name.endsWith('.png')) return false;
+  if (bundleLocale) {
+    if (parts[0] === 'sfx' && parts[1] === 'voices' && parts.length >= 3) {
+      const voiceLocale = parts[2];
+      if ((SUPPORTED_LOCALES as readonly string[]).includes(voiceLocale) && voiceLocale !== bundleLocale) {
+        return false;
+      }
+    }
+    if (parts[0] === 'og' && parts.length >= 2 && name.startsWith('og-image-') && name.endsWith('.png')) {
+      if (parts[1] !== `og-image-${bundleLocale}.png`) {
+        return false;
+      }
+    }
+  }
   return true;
+}
+
+function readLocaleUiCatalog(rootDir: string, locale: SupportedLocale): MessageCatalog {
+  const uiPath = resolve(rootDir, `src/i18n/locales/${locale}/ui.json`);
+  if (!existsSync(uiPath)) return {};
+  return JSON.parse(readFileSync(uiPath, 'utf8')) as MessageCatalog;
+}
+
+function pruneNonBundledLocales(bundleLocale: SupportedLocale | null) {
+  return {
+    name: 'prune-non-bundled-locales',
+    load(id: string) {
+      if (!bundleLocale) return null;
+      const norm = id.replace(/\\/g, '/');
+      const m = /\/src\/i18n\/locales\/([^/]+)\/[^/]+\.json$/.exec(norm);
+      if (m && m[1] !== bundleLocale) {
+        return '{}';
+      }
+      return null;
+    },
+  };
 }
 
 function resolveBuildId(command: string): string {
@@ -34,7 +83,7 @@ function resolveBuildId(command: string): string {
  * and a fresh `version.json` deployment stamp into `dist/` so dynamic runtime
  * URLs resolve and live clients detect newly deployed builds automatically.
  */
-function copyStaticRuntimeAssets(buildId: string) {
+function copyStaticRuntimeAssets(buildId: string, bundleLocale: SupportedLocale | null) {
   return {
     name: 'copy-static-runtime-assets',
     closeBundle() {
@@ -47,7 +96,7 @@ function copyStaticRuntimeAssets(buildId: string) {
         cpSync(staticAssetsSrc, staticAssetsDst, {
           recursive: true,
           force: false,
-          filter: (src) => shouldCopyStaticAsset(src, staticAssetsSrc),
+          filter: (src) => shouldCopyStaticAsset(src, staticAssetsSrc, bundleLocale),
         });
       }
       for (const file of ['manifest.webmanifest', 'robots.txt', 'sitemap.xml']) {
@@ -56,6 +105,48 @@ function copyStaticRuntimeAssets(buildId: string) {
           copyFileSync(src, resolve(outDir, file));
         }
       }
+      const builtHtmlPath = resolve(outDir, 'index.html');
+      const manifestSrcPath = resolve(rootDir, 'manifest.webmanifest');
+      const builtHtml = existsSync(builtHtmlPath) ? readFileSync(builtHtmlPath, 'utf8') : null;
+      const manifestRaw = existsSync(manifestSrcPath) ? readFileSync(manifestSrcPath, 'utf8') : null;
+
+      if (bundleLocale) {
+        // Slim single-locale Tauri desktop build: localize dist/index.html & manifest in-place.
+        const catalog = readLocaleUiCatalog(rootDir, bundleLocale);
+        if (builtHtml) {
+          writeFileSync(
+            builtHtmlPath,
+            localizeHtmlDocument(builtHtml, bundleLocale, catalog, { rootRelativeAssets: false }),
+            'utf8'
+          );
+        }
+        if (manifestRaw) {
+          writeFileSync(
+            resolve(outDir, 'manifest.webmanifest'),
+            localizeManifest(manifestRaw, bundleLocale, catalog),
+            'utf8'
+          );
+        }
+      } else if (builtHtml) {
+        // Web build: emit pre-rendered per-locale HTML + manifests for Vercel Edge Middleware SEO.
+        for (const loc of SUPPORTED_LOCALES) {
+          const locDir = resolve(outDir, '_i18n', loc);
+          mkdirSync(locDir, { recursive: true });
+          const catalog = readLocaleUiCatalog(rootDir, loc);
+          writeFileSync(
+            resolve(locDir, 'index.html'),
+            localizeHtmlDocument(builtHtml, loc, catalog, {
+              rootRelativeAssets: true,
+              manifestHref: `/_i18n/${loc}/manifest.webmanifest`,
+            }),
+            'utf8'
+          );
+          if (manifestRaw) {
+            writeFileSync(resolve(locDir, 'manifest.webmanifest'), localizeManifest(manifestRaw, loc, catalog), 'utf8');
+          }
+        }
+      }
+
       writeFileSync(
         resolve(outDir, 'version.json'),
         JSON.stringify({ buildId, builtAt: new Date().toISOString() }, null, 2) + '\n',
@@ -83,11 +174,13 @@ const BANNED_FRAMEWORK_PATTERNS = [
 
 export default defineConfig(({ command }) => {
   const buildId = resolveBuildId(command);
+  const bundleLocale = resolveBundleLocale();
   return {
     base: './',
     publicDir: false,
     define: {
       __MALFUTURE_BUILD_ID__: JSON.stringify(buildId),
+      __MALFUTURE_BUNDLE_LOCALE__: JSON.stringify(bundleLocale ?? ''),
     },
     build: {
       target: 'es2025',
@@ -95,7 +188,7 @@ export default defineConfig(({ command }) => {
       emptyOutDir: true,
       chunkSizeWarningLimit: 1200,
     },
-    plugins: [copyStaticRuntimeAssets(buildId)],
+    plugins: [pruneNonBundledLocales(bundleLocale), copyStaticRuntimeAssets(buildId, bundleLocale)],
     fmt: {
       singleQuote: true,
       semi: true,
@@ -223,6 +316,11 @@ export default defineConfig(({ command }) => {
                   {
                     group: ['*factionLore*', '**/*factionLore*'],
                     message: 'factionLore is display text only; simulation/map/AI logic must not branch on it.',
+                  },
+                  {
+                    group: ['**/i18n/**', '../i18n/**', '../../i18n/**'],
+                    message:
+                      'Deterministic simulation/map/AI modules must not import src/i18n/; use pure keys in src/game/simTextKeys.ts.',
                   },
                   {
                     group: ['**/engine/**', '../engine/**', '../../engine/**', '!**/engine/math.js'],

@@ -5,6 +5,7 @@
 
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
+import type { SimTextDescriptor, SimTextParams } from './simTextKeys.js';
 import type { BuildingState, SimulationLike, TeamState, UnitState } from './types.js';
 
 export interface WorldPosInputLike {
@@ -45,7 +46,14 @@ export interface WorldAudioAlertHooks {
   pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
   _emitAudioEvent?: (ev: Record<string, unknown>) => void;
   pushEffect?: (effect: Record<string, unknown>) => void;
-  pushAlert?: (kind: string, message: string, x: number, z: number, team: number) => void;
+  pushAlert?: (
+    kind: string,
+    message: string,
+    x: number,
+    z: number,
+    team: number,
+    desc?: SimTextDescriptor | null
+  ) => void;
   pushAlertPing?: (
     kind: string,
     x: number,
@@ -53,7 +61,13 @@ export interface WorldAudioAlertHooks {
     label: string,
     cue?: string | null,
     duration?: number,
-    opts?: { voiced?: boolean; bypassDedup?: boolean; voiceForTeam?: number }
+    opts?: {
+      voiced?: boolean;
+      bypassDedup?: boolean;
+      voiceForTeam?: number;
+      textKey?: string;
+      textParams?: SimTextParams;
+    }
   ) => unknown;
 }
 
@@ -289,8 +303,15 @@ export abstract class WorldSystemBase<TSim extends WorldBaseSimLike> {
     return isTeamAlly(this.sim, teamA, teamB);
   }
 
-  _emitPopup(text: string, x: number, z: number, team = 0, color = this._defaultPopupColor): void {
-    emitWorldPopup(this.sim, text, x, z, team, color);
+  _emitPopup(
+    text: string,
+    x: number,
+    z: number,
+    team = 0,
+    color = this._defaultPopupColor,
+    opts?: { textKey?: string; textParams?: SimTextParams }
+  ): void {
+    emitWorldPopup(this.sim, text, x, z, team, color, opts);
   }
 
   _emitAudio(kind: string, data: Record<string, unknown> = {}): void {
@@ -305,12 +326,14 @@ export function emitWorldPopup(
   z: number,
   team = 0,
   color = '#3ef7ff',
-  opts: { yOffset?: number; life?: number } = {}
+  opts: { yOffset?: number; life?: number; textKey?: string; textParams?: SimTextParams } = {}
 ): void {
   if (!Array.isArray(sim?.popups)) return;
   const life = opts.life ?? 1.8;
   sim.popups.push({
     text,
+    ...(opts.textKey ? { textKey: opts.textKey } : {}),
+    ...(opts.textParams ? { textParams: { ...opts.textParams } } : {}),
     x,
     y: getGroundY(sim, x, z) + (opts.yOffset ?? 2.8),
     z,

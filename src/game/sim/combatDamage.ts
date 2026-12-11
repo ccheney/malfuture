@@ -514,13 +514,18 @@ export const combatDamageMethods = {
     recordLastHitInfo(unit, this.tick, attacker, meta);
     const lt = this.localTeam ?? 0;
     if (unit.team === lt && !meta.isRadiation) {
-      this.pushAlert('attack', 'UNDER ATTACK!', unit.x, unit.z, lt);
+      this.pushAlert('attack', 'UNDER ATTACK!', unit.x, unit.z, lt, { key: 'alert.underAttack' });
       if (this._simInitialized) {
         if (unit.type === 'harvester') {
           const harvName = getDefName(UNITS.harvester, this._getTeamFactionId(unit.team)).toUpperCase();
-          this.pushAlertPing('unit_attack', unit.x, unit.z, `${harvName} UNDER ATTACK`, 'harvester_under_attack');
+          this.pushAlertPing('unit_attack', unit.x, unit.z, `${harvName} UNDER ATTACK`, 'harvester_under_attack', 5.5, {
+            textKey: 'alert.harvesterUnderAttack',
+            textParams: { unit: harvName },
+          });
         } else {
-          this.pushAlertPing('unit_attack', unit.x, unit.z, 'UNIT UNDER ATTACK', 'unit_under_attack');
+          this.pushAlertPing('unit_attack', unit.x, unit.z, 'UNIT UNDER ATTACK', 'unit_under_attack', 5.5, {
+            textKey: 'alert.unitUnderAttack',
+          });
         }
       }
     }
@@ -629,11 +634,12 @@ export const combatDamageMethods = {
     recordLastHitInfo(building, this.tick, attacker, meta);
     const lt = this.localTeam ?? 0;
     if (building.team === lt) {
-      this.pushAlert('attack', 'BASE UNDER ATTACK!', building.x, building.z, lt);
+      this.pushAlert('attack', 'BASE UNDER ATTACK!', building.x, building.z, lt, { key: 'alert.baseUnderAttack' });
       if (this._simInitialized) {
         // A yard hit keeps its ping, toast and sound; yard_under_attack / yard_critical own the yard's voice
         this.pushAlertPing('attack', building.x, building.z, 'BASE UNDER ATTACK', 'under_attack', undefined, {
           voiced: building.type !== 'yard',
+          textKey: 'alert.baseUnderAttackPing',
         });
       }
     }

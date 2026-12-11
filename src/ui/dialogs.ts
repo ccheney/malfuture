@@ -4,6 +4,17 @@
  * Follows modern-web-guidance <dialog>, tabs, and customizable <select> best practices.
  */
 import {
+  getLocalizedFactionName,
+  getLocalizedFactionShort,
+  getLocalizedMapDesc,
+  getLocalizedMapName,
+  getLocalizedModeName,
+  getLocalizedThemeDesc,
+  getLocalizedThemeName,
+} from '../i18n/catalogFormat.js';
+import { formatCredits, formatDurationClock, formatNumber, t, tPlural } from '../i18n/format.js';
+import { formatEntityDisplayName } from '../i18n/simFormat.js';
+import {
   FACTIONS,
   FACTION_ORDER,
   AI_DIFFICULTIES,
@@ -159,6 +170,7 @@ import { loadSkirmishSetup, parseSeedValue, skirmishSetupToOptions } from './ski
 import {
   MODE_SETTING_FIELDS,
   describeModeSetting,
+  getBriefOrLabel,
   getModeBrief,
   getModeSettingValue,
   readModeSettingButton,
@@ -359,45 +371,71 @@ export function computeSiegeDebriefStats(
   const earlyBonus = Math.max(0, Math.round(Number(siegeStats.earlyClearBonus) || 0));
   const isNewBest = Boolean(bestInfo?.isNewBest);
   const bestScore = Math.max(score, bestInfo?.bestScore ?? score);
+  const scoreStr = formatNumber(score);
+  const bestScoreStr = formatNumber(bestScore);
+  const killsStr = formatNumber(kills);
+  const earlyBonusStr = formatNumber(earlyBonus);
+  const wreckageStr = formatNumber(wreckage);
 
   return [
     {
-      label: 'WAVES CLEARED',
+      label: t('uiFront.debrief.siege.wavesCleared', undefined, 'WAVES CLEARED'),
       value: target != null ? `${waves} / ${target}` : String(waves),
-      sub: target != null ? `HOLDOUT TARGET ${target}` : 'ENDLESS ESCALATION',
+      sub:
+        target != null
+          ? t('uiFront.debrief.siege.holdoutTarget', { target }, `HOLDOUT TARGET ${target}`)
+          : t('uiFront.debrief.siege.endlessEscalation', undefined, 'ENDLESS ESCALATION'),
       tone: 'lime',
     },
     {
-      label: 'SURVIVAL TIME',
+      label: t('uiFront.debrief.siege.survivalTime', undefined, 'SURVIVAL TIME'),
       value: formatClock(survivalSec),
       sub: siegeStats.peakIncomePerMin
-        ? `PEAK ${Math.round(siegeStats.peakIncomePerMin).toLocaleString()} / MIN`
-        : `${Math.round(survivalSec * 20).toLocaleString()} TICKS`,
+        ? t(
+            'uiFront.debrief.siege.peakPerMin',
+            { rate: formatNumber(Math.round(siegeStats.peakIncomePerMin)) },
+            `PEAK ${formatNumber(Math.round(siegeStats.peakIncomePerMin))} / MIN`
+          )
+        : t(
+            'uiFront.debrief.ticksCount',
+            { ticks: formatNumber(Math.round(survivalSec * 20)) },
+            `${formatNumber(Math.round(survivalSec * 20))} TICKS`
+          ),
       tone: 'default',
     },
     {
-      label: 'FINAL SCORE',
-      value: score.toLocaleString(),
-      sub: isNewBest ? 'PERSONAL RECORD' : `BEST ${bestScore.toLocaleString()}`,
+      label: t('uiFront.debrief.siege.finalScore', undefined, 'FINAL SCORE'),
+      value: scoreStr,
+      sub: isNewBest
+        ? t('uiFront.debrief.siege.personalRecord', undefined, 'PERSONAL RECORD')
+        : t('uiFront.debrief.siege.bestScore', { score: bestScoreStr }, `BEST ${bestScoreStr}`),
       tone: 'amber',
-      ...(isNewBest ? { badge: 'NEW BEST' } : {}),
+      ...(isNewBest ? { badge: t('uiFront.debrief.siege.newBest', undefined, 'NEW BEST') } : {}),
     },
     {
-      label: 'BOSSES DESTROYED',
+      label: t('uiFront.debrief.siege.bossesDestroyed', undefined, 'BOSSES DESTROYED'),
       value: String(bosses),
-      sub: bosses === 1 ? 'LEVIATHAN FELLED' : 'LEVIATHANS FELLED',
+      sub: tPlural(
+        'uiFront.debrief.siege.leviathansFelled',
+        bosses,
+        { count: bosses },
+        bosses === 1 ? 'LEVIATHAN FELLED' : 'LEVIATHANS FELLED'
+      ),
       tone: bosses > 0 ? 'amber' : 'default',
     },
     {
-      label: 'UNITS KILLED',
-      value: kills.toLocaleString(),
-      sub: earlyBonus > 0 ? `+${earlyBonus.toLocaleString()} EARLY CLEAR` : 'HOSTILES ELIMINATED',
+      label: t('uiFront.debrief.siege.unitsKilled', undefined, 'UNITS KILLED'),
+      value: killsStr,
+      sub:
+        earlyBonus > 0
+          ? t('uiFront.debrief.siege.earlyClearBonus', { bonus: earlyBonusStr }, `+${earlyBonusStr} EARLY CLEAR`)
+          : t('uiFront.debrief.siege.hostilesEliminated', undefined, 'HOSTILES ELIMINATED'),
       tone: 'lime',
     },
     {
-      label: 'WRECKAGE RECLAIMED',
-      value: wreckage.toLocaleString(),
-      sub: 'ALLOY SALVAGED',
+      label: t('uiFront.debrief.siege.wreckageReclaimed', undefined, 'WRECKAGE RECLAIMED'),
+      value: wreckageStr,
+      sub: t('uiFront.debrief.siege.alloySalvaged', undefined, 'ALLOY SALVAGED'),
       tone: 'default',
     },
   ];
@@ -441,31 +479,57 @@ export function computeMonolithSiegeDebriefStats(
   const hpMax = Math.max(1, Math.round(Number(msStats.citadelMaxHp) || 1));
   const hpPct = Math.max(0, Math.min(100, Math.round((Number(msStats.citadelHpPct) || 0) * 100)));
   const isDefender = msStats.role === 'defender';
-  const roleLabel = msStats.role === 'observer' ? 'OBSERVER' : isDefender ? 'DEFENDER' : 'ATTACKER';
-  const tierLabel = msStats.citadelTier === 'fortified' ? 'FORTIFIED' : 'STANDARD';
+  const roleLabel =
+    msStats.role === 'observer'
+      ? t('uiFront.debrief.monolith.roleObserver', undefined, 'OBSERVER')
+      : isDefender
+        ? t('uiFront.debrief.monolith.roleDefender', undefined, 'DEFENDER')
+        : t('uiFront.debrief.monolith.roleAttacker', undefined, 'ATTACKER');
+  const tierLabel =
+    msStats.citadelTier === 'fortified'
+      ? t('uiFront.setup.val.monolith-tier.fortified', undefined, 'FORTIFIED')
+      : t('uiFront.setup.val.monolith-tier.standard', undefined, 'STANDARD');
   const durationMins = Math.round(durationSec / 60);
 
   const timeLabel = isDefender
-    ? 'TIME HELD'
+    ? t('uiFront.debrief.monolith.timeHeld', undefined, 'TIME HELD')
     : msStats.phase === 'collapsed' || msStats.victoryReason === 'citadel_fallen'
-      ? 'TIME TO BREACH'
-      : 'SIEGE TIME';
+      ? t('uiFront.debrief.monolith.timeToBreach', undefined, 'TIME TO BREACH')
+      : t('uiFront.debrief.monolith.siegeTime', undefined, 'SIEGE TIME');
   const timeSub = msStats.reliefArrived
-    ? 'ORBITAL RELIEF ARRIVED'
+    ? t('uiFront.debrief.monolith.reliefArrived', undefined, 'ORBITAL RELIEF ARRIVED')
     : msStats.firstOuterBreachAtSec !== null
-      ? `OUTER BREACH ${formatClock(msStats.firstOuterBreachAtSec)}`
-      : `CLOCK ${formatClock(msStats.clockRemainingSec)} LEFT`;
+      ? t(
+          'uiFront.debrief.monolith.outerBreachAt',
+          { clock: formatClock(msStats.firstOuterBreachAtSec) },
+          `OUTER BREACH ${formatClock(msStats.firstOuterBreachAtSec)}`
+        )
+      : t(
+          'uiFront.debrief.monolith.clockLeft',
+          { clock: formatClock(msStats.clockRemainingSec) },
+          `CLOCK ${formatClock(msStats.clockRemainingSec)} LEFT`
+        );
 
   const kills = Math.max(0, Math.round(Number(rawStats?.enemiesDestroyed) || 0));
   const lost = Math.max(0, Math.round(Number(rawStats?.unitsLost) || 0));
   const credits = Math.max(0, Math.round(Number(rawStats?.creditsHarvested) || 0));
   const trained = Math.max(0, Math.round(Number(rawStats?.unitsTrained) || 0));
+  const hpRemStr = formatNumber(hpRem);
+  const hpMaxStr = formatNumber(hpMax);
+  const killsStr = formatNumber(kills);
+  const lostStr = formatNumber(lost);
+  const creditsStr = formatNumber(credits);
+  const trainedStr = formatNumber(trained);
 
   return [
     {
-      label: 'ROLE',
+      label: t('uiFront.debrief.monolith.roleLabel', undefined, 'ROLE'),
       value: roleLabel,
-      sub: `${tierLabel} CITADEL · ${durationMins}M`,
+      sub: t(
+        'uiFront.debrief.monolith.citadelMeta',
+        { tier: tierLabel, mins: durationMins },
+        `${tierLabel} CITADEL · ${durationMins}M`
+      ),
       tone: isDefender ? 'lime' : 'amber',
     },
     {
@@ -475,27 +539,40 @@ export function computeMonolithSiegeDebriefStats(
       tone: msStats.victory ? 'lime' : 'vermilion',
     },
     {
-      label: 'CITADEL HP REMAINING',
+      label: t('uiFront.debrief.monolith.citadelHp', undefined, 'CITADEL HP REMAINING'),
       value: `${hpPct}%`,
-      sub: `${hpRem.toLocaleString()} / ${hpMax.toLocaleString()} HP`,
+      sub: t('uiFront.debrief.monolith.hpRatio', { rem: hpRemStr, max: hpMaxStr }, `${hpRemStr} / ${hpMaxStr} HP`),
       tone: hpPct >= 60 ? 'lime' : hpPct > 0 ? 'amber' : 'vermilion',
     },
     {
-      label: 'BREACH PHASE',
-      value: MONOLITH_PHASE_LABELS[msStats.phase] || 'INTACT',
-      sub: `OUTER ${msStats.outerBaileyStanding}/${msStats.outerBaileyTotal} · KEEP ${msStats.innerKeepStanding}/${msStats.innerKeepTotal}`,
+      label: t('uiFront.debrief.monolith.breachPhase', undefined, 'BREACH PHASE'),
+      value: t(
+        `uiFront.debrief.monolith.phase.${msStats.phase}`,
+        undefined,
+        MONOLITH_PHASE_LABELS[msStats.phase] || 'INTACT'
+      ),
+      sub: t(
+        'uiFront.debrief.monolith.baileyKeep',
+        {
+          outerStanding: msStats.outerBaileyStanding,
+          outerTotal: msStats.outerBaileyTotal,
+          keepStanding: msStats.innerKeepStanding,
+          keepTotal: msStats.innerKeepTotal,
+        },
+        `OUTER ${msStats.outerBaileyStanding}/${msStats.outerBaileyTotal} · KEEP ${msStats.innerKeepStanding}/${msStats.innerKeepTotal}`
+      ),
       tone: msStats.phase === 'collapsed' ? 'vermilion' : msStats.phase === 'intact' ? 'lime' : 'amber',
     },
     {
-      label: 'ENEMIES DESTROYED',
-      value: kills.toLocaleString(),
-      sub: `UNITS LOST ${lost.toLocaleString()}`,
+      label: t('uiFront.debrief.enemiesDestroyed', undefined, 'ENEMIES DESTROYED'),
+      value: killsStr,
+      sub: t('uiFront.debrief.monolith.unitsLost', { count: lostStr }, `UNITS LOST ${lostStr}`),
       tone: 'default',
     },
     {
-      label: 'VITRIX HARVESTED',
-      value: credits.toLocaleString(),
-      sub: `${trained.toLocaleString()} UNITS TRAINED`,
+      label: t('uiFront.debrief.monolith.vitrixHarvested', undefined, 'VITRIX HARVESTED'),
+      value: creditsStr,
+      sub: t('uiFront.debrief.monolith.unitsTrained', { count: trainedStr }, `${trainedStr} UNITS TRAINED`),
       tone: 'default',
     },
   ];
@@ -567,7 +644,13 @@ export function computeGauntletDebriefStats(
   gStats: GauntletEndgameStats,
   medalComp?: GauntletMedalComparison
 ): DebriefStatCell[] {
-  const medalUpper = gStats.medal ? gStats.medal.toUpperCase() : 'NONE';
+  const noneLabel = t('uiFront.debrief.gauntlet.medalNone', undefined, 'NONE');
+  const medalUpper = gStats.medal
+    ? t(`uiFront.medal.${gStats.medal}`, undefined, gStats.medal.toUpperCase())
+    : noneLabel;
+  const bestMedalUpper = medalComp?.bestMedal
+    ? t(`uiFront.medal.${medalComp.bestMedal}`, undefined, medalComp.bestMedal.toUpperCase())
+    : noneLabel;
   const medalTone: DebriefStatCell['tone'] =
     gStats.medal === 'gold'
       ? 'lime'
@@ -576,52 +659,75 @@ export function computeGauntletDebriefStats(
         : gStats.medal === 'bronze'
           ? 'amber'
           : 'vermilion';
-  const badge = medalComp?.isNewBest && gStats.victory ? 'NEW MEDAL' : undefined;
+  const badge =
+    medalComp?.isNewBest && gStats.victory ? t('uiFront.debrief.gauntlet.newMedal', undefined, 'NEW MEDAL') : undefined;
   const parGoldSec = Math.round(
     Number(gStats.parGoldSec || TACTICAL_GAUNTLET_CONFIG.defaults.medalThresholds.goldMaxTimeSec || 420)
   );
-  const loadoutLabel = getGauntletLoadoutSpec(gStats.loadout).name.toUpperCase();
-  const diffLabel = String(gStats.difficulty || 'standard').toUpperCase();
+  const loadoutFallback = getGauntletLoadoutSpec(gStats.loadout).name;
+  const loadoutLabel = t(`modes.gauntlet.loadout.${gStats.loadout}.name`, undefined, loadoutFallback).toUpperCase();
+  const diffKey = String(gStats.difficulty || 'standard');
+  const diffLabel = t(`modes.siege.difficulty.${diffKey}.label`, undefined, diffKey).toUpperCase();
   const presPct = Math.max(0, Math.min(100, Math.round(Number(gStats.preservationPct) || 0)));
+  const scoreStr = formatNumber(Math.max(0, Math.round(gStats.score)));
+  const opFallback = String(gStats.operationName || MAPS[gStats.operationId]?.shortName || gStats.operationId);
+  const opTitle = (
+    gStats.operationName ? gStats.operationName : getLocalizedMapName(String(gStats.operationId), opFallback)
+  ).toUpperCase();
+  const nextOpTitle = gStats.nextOperationName ? gStats.nextOperationName.toUpperCase() : null;
 
   return [
     {
-      label: 'OPERATION MEDAL',
-      value: gStats.victory ? medalUpper : 'FAILED',
+      label: t('uiFront.debrief.gauntlet.operationMedal', undefined, 'OPERATION MEDAL'),
+      value: gStats.victory ? medalUpper : t('uiFront.debrief.gauntlet.failed', undefined, 'FAILED'),
       sub: gStats.victory
         ? `${loadoutLabel} · ${diffLabel}`
-        : `BEST: ${medalComp?.bestMedal ? medalComp.bestMedal.toUpperCase() : 'NONE'}`,
+        : t('uiFront.debrief.gauntlet.bestMedal', { medal: bestMedalUpper }, `BEST: ${bestMedalUpper}`),
       tone: gStats.victory ? medalTone : 'vermilion',
       badge,
     },
     {
-      label: 'COMPLETION TIME',
+      label: t('uiFront.debrief.gauntlet.completionTime', undefined, 'COMPLETION TIME'),
       value: formatClock(gStats.elapsedSec),
-      sub: `GOLD PAR ${formatClock(parGoldSec)}`,
+      sub: t(
+        'uiFront.debrief.gauntlet.goldPar',
+        { clock: formatClock(parGoldSec) },
+        `GOLD PAR ${formatClock(parGoldSec)}`
+      ),
       tone: gStats.victory && gStats.elapsedSec <= parGoldSec ? 'lime' : gStats.victory ? 'default' : 'vermilion',
     },
     {
-      label: 'SQUAD PRESERVED',
+      label: t('uiFront.debrief.gauntlet.squadPreserved', undefined, 'SQUAD PRESERVED'),
       value: `${presPct}%`,
-      sub: `${gStats.squadAlive} / ${Math.max(1, gStats.squadInitial)} OPERATIVES`,
+      sub: t(
+        'uiFront.debrief.gauntlet.operativesRatio',
+        { alive: gStats.squadAlive, total: Math.max(1, gStats.squadInitial) },
+        `${gStats.squadAlive} / ${Math.max(1, gStats.squadInitial)} OPERATIVES`
+      ),
       tone: presPct >= 85 ? 'lime' : presPct >= 50 ? 'amber' : 'vermilion',
     },
     {
-      label: 'SECONDARY PUZZLES',
+      label: t('uiFront.debrief.gauntlet.secondaryPuzzles', undefined, 'SECONDARY PUZZLES'),
       value: `${gStats.secondaryCompleted} / ${gStats.secondaryTotal}`,
-      sub: `PRIMARY ${gStats.primaryCompleted} / ${gStats.primaryTotal}`,
+      sub: t(
+        'uiFront.debrief.gauntlet.primaryRatio',
+        { completed: gStats.primaryCompleted, total: gStats.primaryTotal },
+        `PRIMARY ${gStats.primaryCompleted} / ${gStats.primaryTotal}`
+      ),
       tone: gStats.secondaryTotal > 0 && gStats.secondaryCompleted >= gStats.secondaryTotal ? 'lime' : 'default',
     },
     {
-      label: 'CHECKPOINTS',
+      label: t('uiFront.debrief.gauntlet.checkpoints', undefined, 'CHECKPOINTS'),
       value: `${gStats.checkpointsClaimed} / ${Math.max(0, gStats.checkpointsTotal)}`,
-      sub: `SCORE ${Math.max(0, Math.round(gStats.score)).toLocaleString()}`,
+      sub: t('uiFront.debrief.gauntlet.score', { score: scoreStr }, `SCORE ${scoreStr}`),
       tone: 'default',
     },
     {
-      label: 'OPERATION',
-      value: String(gStats.operationName || MAPS[gStats.operationId]?.shortName || gStats.operationId).toUpperCase(),
-      sub: gStats.nextOperationName ? `NEXT: ${gStats.nextOperationName.toUpperCase()}` : 'FINAL OPERATION',
+      label: t('uiFront.debrief.gauntlet.operation', undefined, 'OPERATION'),
+      value: opTitle,
+      sub: nextOpTitle
+        ? t('uiFront.debrief.gauntlet.nextOp', { name: nextOpTitle }, `NEXT: ${nextOpTitle}`)
+        : t('uiFront.debrief.gauntlet.finalOp', undefined, 'FINAL OPERATION'),
       tone: 'default',
     },
   ];
@@ -670,17 +776,19 @@ export function getSiegeCoopBreakdownRows(
   const pushEntry = (teamObj: DebriefTeam | null, teamId: number, entry?: WavePlayerScoreEntry) => {
     if (seen.has(teamId)) return;
     seen.add(teamId);
-    const facInfo = teamObj?.faction
-      ? (FACTIONS as Record<string, { name?: string; shortName?: string }>)[teamObj.faction]
-      : null;
-    const facLabel = (facInfo?.shortName || facInfo?.name || String(teamObj?.faction || 'DEFENDER')).toUpperCase();
+    const facLabel = teamObj?.faction
+      ? getLocalizedFactionShort(
+          teamObj.faction,
+          FACTIONS[teamObj.faction as FactionId]?.shortName || teamObj.faction
+        ).toUpperCase()
+      : t('uiFront.debrief.monolith.roleDefender', undefined, 'DEFENDER');
     const callsign = String(teamObj?.callsign || '').trim();
     const who =
       teamId === localTeam
-        ? 'YOU'
+        ? t('uiFront.commanders.role.you', undefined, 'YOU')
         : teamObj?.isHuman
-          ? (callsign || `COMMANDER ${teamId + 1}`).toUpperCase()
-          : `ALLY AI ${teamId + 1}`;
+          ? (callsign || t('uiFront.debrief.commanderNum', { n: teamId + 1 }, `COMMANDER ${teamId + 1}`)).toUpperCase()
+          : t('uiFront.debrief.allyAiNum', { n: teamId + 1 }, `ALLY AI ${teamId + 1}`);
     const tone: SiegeCoopBreakdownRow['tone'] =
       teamId === localTeam ? 'is-player' : teamObj?.isHuman ? 'is-human' : 'is-ally';
     rows.push({
@@ -727,41 +835,73 @@ export function computeDebriefStats(raw: DebriefRawStats = {}): DebriefStatCell[
   const ticks = Math.round(duration * 20);
   const minutes = duration > 0 ? duration / 60 : 0;
 
+  const ticksStr = formatNumber(ticks);
+  const creditsStr = formatCredits(Math.round(credits));
+  const creditsPerMinStr = minutes > 0 ? formatCredits(Math.round(credits / minutes)) : '';
+
   return [
     {
-      label: 'DURATION',
+      label: t('uiFront.debrief.duration', undefined, 'DURATION'),
       value: formatClock(duration),
-      sub: duration > 0 ? `${ticks.toLocaleString()} TICKS` : '—',
+      sub: duration > 0 ? t('uiFront.debrief.ticksCount', { ticks: ticksStr }, `${ticksStr} TICKS`) : '—',
       tone: 'default',
     },
     {
-      label: 'CREDITS HARVESTED',
-      value: `$${Math.round(credits).toLocaleString()}`,
-      sub: minutes > 0 ? `$${Math.round(credits / minutes).toLocaleString()} / MIN` : '—',
+      label: t('uiFront.debrief.creditsHarvested', undefined, 'CREDITS HARVESTED'),
+      value: creditsStr,
+      sub: minutes > 0 ? t('uiFront.debrief.perMin', { value: creditsPerMinStr }, `${creditsPerMinStr} / MIN`) : '—',
       tone: 'amber',
     },
     {
-      label: 'UNITS TRAINED',
+      label: t('uiFront.debrief.unitsTrained', undefined, 'UNITS TRAINED'),
       value: String(Math.round(trained)),
-      sub: minutes > 0 ? `${(trained / minutes).toFixed(1)} / MIN` : '—',
+      sub:
+        minutes > 0
+          ? t(
+              'uiFront.debrief.perMin',
+              { value: (trained / minutes).toFixed(1) },
+              `${(trained / minutes).toFixed(1)} / MIN`
+            )
+          : '—',
       tone: 'default',
     },
     {
-      label: 'ENEMIES DESTROYED',
+      label: t('uiFront.debrief.enemiesDestroyed', undefined, 'ENEMIES DESTROYED'),
       value: String(Math.round(destroyed)),
-      sub: lost > 0 ? `${(destroyed / lost).toFixed(1)} : 1 TRADE` : '—',
+      sub:
+        lost > 0
+          ? t(
+              'uiFront.debrief.tradeRatio',
+              { ratio: (destroyed / lost).toFixed(1) },
+              `${(destroyed / lost).toFixed(1)} : 1 TRADE`
+            )
+          : '—',
       tone: 'lime',
     },
     {
-      label: 'STRUCTURES BUILT',
+      label: t('uiFront.debrief.structuresBuilt', undefined, 'STRUCTURES BUILT'),
       value: String(Math.round(built)),
-      sub: minutes > 0 ? `${(built / minutes).toFixed(1)} / MIN` : '—',
+      sub:
+        minutes > 0
+          ? t(
+              'uiFront.debrief.perMin',
+              { value: (built / minutes).toFixed(1) },
+              `${(built / minutes).toFixed(1)} / MIN`
+            )
+          : '—',
       tone: 'default',
     },
     {
-      label: 'LOSSES SUSTAINED',
+      label: t('uiFront.debrief.lossesSustained', undefined, 'LOSSES SUSTAINED'),
       value: String(Math.round(lost)),
-      sub: trained > 0 ? `${Math.round((lost / trained) * 100)}% OF TRAINED` : '—',
+      sub:
+        trained > 0
+          ? t(
+              'uiFront.debrief.pctOfTrained',
+              { pct: Math.round((lost / trained) * 100) },
+              `${Math.round((lost / trained) * 100)}% OF TRAINED`
+            )
+          : '—',
       tone: 'vermilion',
     },
   ];
@@ -786,19 +926,38 @@ export function getDebriefTeamRows(
   teams: readonly DebriefTeam[],
   localTeam: number
 ): Array<{ id: number; label: string; tone: 'is-player' | 'is-human' | 'is-hostile' }> {
-  return teams.map((t) => {
-    if (t.isWaveDirector) {
-      return { id: t.id, label: 'WAVE DIRECTOR · HOSTILE ASSAULT', tone: 'is-hostile' };
+  return teams.map((team) => {
+    if (team.isWaveDirector) {
+      return {
+        id: team.id,
+        label: t('uiFront.debrief.waveDirector', undefined, 'WAVE DIRECTOR · HOSTILE ASSAULT'),
+        tone: 'is-hostile',
+      };
     }
-    const roleTag = t.siegeRole === 'defender' ? ' [DEF]' : t.siegeRole === 'attacker' ? ' [ATK]' : '';
-    const facInfo = t.faction ? (FACTIONS as Record<string, { name?: string; shortName?: string }>)[t.faction] : null;
-    const facLabel = (facInfo?.name || facInfo?.shortName || String(t.faction || 'COMMAND')).toUpperCase();
-    if (t.id === localTeam) return { id: t.id, label: `YOU${roleTag} · ${facLabel}`, tone: 'is-player' };
-    if (t.isHuman) {
-      const name = String(t.callsign || '').trim() || `COMMANDER ${t.id + 1}`;
-      return { id: t.id, label: `${name.toUpperCase()}${roleTag} · ${facLabel}`, tone: 'is-human' };
+    const roleTag =
+      team.siegeRole === 'defender'
+        ? t('uiFront.debrief.roleDefTag', undefined, ' [DEF]')
+        : team.siegeRole === 'attacker'
+          ? t('uiFront.debrief.roleAtkTag', undefined, ' [ATK]')
+          : '';
+    const facLabel = team.faction
+      ? getLocalizedFactionName(team.faction, FACTIONS[team.faction as FactionId]?.name || team.faction).toUpperCase()
+      : t('uiFront.debrief.commandDefault', undefined, 'COMMAND');
+    if (team.id === localTeam) {
+      return {
+        id: team.id,
+        label: `${t('uiFront.commanders.role.you', undefined, 'YOU')}${roleTag} · ${facLabel}`,
+        tone: 'is-player',
+      };
     }
-    return { id: t.id, label: `AI COMMANDER ${t.id + 1}${roleTag} · ${facLabel}`, tone: 'is-hostile' };
+    if (team.isHuman) {
+      const name =
+        String(team.callsign || '').trim() ||
+        t('uiFront.debrief.commanderNum', { n: team.id + 1 }, `COMMANDER ${team.id + 1}`);
+      return { id: team.id, label: `${name.toUpperCase()}${roleTag} · ${facLabel}`, tone: 'is-human' };
+    }
+    const aiLabel = t('uiFront.debrief.aiCommanderNum', { n: team.id + 1 }, `AI COMMANDER ${team.id + 1}`);
+    return { id: team.id, label: `${aiLabel}${roleTag} · ${facLabel}`, tone: 'is-hostile' };
   });
 }
 
@@ -821,19 +980,23 @@ export function getTechNodeStatus(input: {
   researchDone: boolean;
 }): { status: TechNodeStatus; label: string } {
   if (input.kind === 'building') {
-    if (input.owned) return { status: 'owned', label: 'ONLINE' };
-    if (input.placing) return { status: 'placing', label: 'PLACING' };
-    if (input.queued) return { status: 'active-q', label: 'BUILDING' };
-    if (input.prereqsMet) return { status: 'available', label: 'BUILD' };
-    return { status: 'locked', label: 'LOCKED' };
+    if (input.owned) return { status: 'owned', label: t('uiFront.tech.status.online', undefined, 'ONLINE') };
+    if (input.placing) return { status: 'placing', label: t('uiFront.tech.status.placing', undefined, 'PLACING') };
+    if (input.queued) return { status: 'active-q', label: t('uiFront.tech.status.building', undefined, 'BUILDING') };
+    if (input.prereqsMet) return { status: 'available', label: t('uiFront.tech.status.build', undefined, 'BUILD') };
+    return { status: 'locked', label: t('uiFront.tech.status.locked', undefined, 'LOCKED') };
   }
   if (input.kind === 'research') {
-    if (input.researchDone) return { status: 'done', label: 'DONE ✓' };
-    if (input.queued) return { status: 'active-q', label: 'RESEARCHING' };
-    if (input.prereqsMet) return { status: 'available', label: 'RESEARCH' };
-    return { status: 'locked', label: 'LOCKED' };
+    if (input.researchDone) return { status: 'done', label: t('uiFront.tech.status.done', undefined, 'DONE ✓') };
+    if (input.queued)
+      return { status: 'active-q', label: t('uiFront.tech.status.researching', undefined, 'RESEARCHING') };
+    if (input.prereqsMet)
+      return { status: 'available', label: t('uiFront.tech.status.research', undefined, 'RESEARCH') };
+    return { status: 'locked', label: t('uiFront.tech.status.locked', undefined, 'LOCKED') };
   }
-  return input.prereqsMet ? { status: 'owned', label: 'UNLOCKED' } : { status: 'locked', label: 'LOCKED' };
+  return input.prereqsMet
+    ? { status: 'owned', label: t('uiFront.tech.status.unlocked', undefined, 'UNLOCKED') }
+    : { status: 'locked', label: t('uiFront.tech.status.locked', undefined, 'LOCKED') };
 }
 
 export interface ManualHotkeyEntry {
@@ -896,53 +1059,69 @@ export function getManualHotkeys(factionId: string, keybinds?: Partial<KeybindMa
   const fac = factionId || 'ironbloom';
   const kbMap = keybinds ? normalizeKeybindMap(keybinds) : null;
   const kb = (action: KeybindActionId): string => formatKeyCodeLabel((kbMap || DEFAULT_KEYBINDS)[action]);
-  const pShort = (id: 'emp_shockwave' | 'recon_sweep' | 'catalyst_strike'): string => getDefShort(POWERS[id], fac);
-  return MANUAL_HOTKEYS.map((entry) => {
+  const pShort = (id: 'emp_shockwave' | 'recon_sweep' | 'catalyst_strike'): string =>
+    formatEntityDisplayName('power', id, fac, { short: true });
+  return MANUAL_HOTKEYS.map((entry, idx) => {
     const keys = entry.keys.join(' ');
+    const baseDesc = t(`uiFront.manual.hotkey.${idx}`, undefined, entry.desc);
     if (keys === 'Wheel Q E R' && kbMap) {
       return {
         ...entry,
         keys: ['Wheel', `${kb('yawLeft')} ${kb('yawRight')}`, kb('yawReset')],
+        desc: baseDesc,
       };
     }
     if (keys === '. ,' && kbMap) {
       return {
         ...entry,
         keys: [kb('idleWorker'), kb('idleCombat')],
+        desc: baseDesc,
       };
     }
     if (keys === 'G Z U X V C') {
+      const mcv = formatEntityDisplayName('unit', 'mcv', fac, { short: true });
+      const emp = pShort('emp_shockwave');
+      const recon = pShort('recon_sweep');
+      const cat = pShort('catalyst_strike');
       return {
         ...entry,
         keys: kbMap
           ? [kb('attackMove'), kb('stop'), kb('packDeploy'), kb('powerEmp'), kb('powerRecon'), kb('powerCatalyst')]
           : entry.keys,
-        desc: `Attack-Move / Stop / Pack or Deploy ${getDefShort(UNITS.mcv, fac)} / ${pShort('emp_shockwave')} / ${pShort('recon_sweep')} / ${pShort('catalyst_strike')}`,
+        desc: t(
+          'uiFront.manual.hotkey.ordersPowers',
+          { mcv, emp, recon, catalyst: cat },
+          `Attack-Move / Stop / Pack or Deploy ${mcv} / ${emp} / ${recon} / ${cat}`
+        ),
       };
     }
     if (keys === 'J L Y K' && kbMap) {
       return {
         ...entry,
         keys: [kb('springSleeper'), kb('compoundLockdown'), kb('advanceWonder'), kb('sabotageFactory')],
+        desc: baseDesc,
       };
     }
     if (keys === 'F F2' && kbMap) {
-      return { ...entry, keys: [kb('selectAllArmy'), 'F2'] };
+      return { ...entry, keys: [kb('selectAllArmy'), 'F2'], desc: baseDesc };
     }
     if (keys === 'Enter' && kbMap) {
-      return { ...entry, keys: [kb('chat')] };
+      return { ...entry, keys: [kb('chat')], desc: baseDesc };
     }
     if (keys === 'I T H Esc') {
+      const harv = formatEntityDisplayName('unit', 'harvester', fac);
+      const yard = formatEntityDisplayName('building', 'yard', fac, { short: true });
       return {
         ...entry,
         keys: kbMap ? [kb('harvester'), kb('techTree'), kb('homeYard'), 'Esc'] : entry.keys,
-        desc: `${getDefName(UNITS.harvester, fac)} / Tech Tree / ${getDefShort(BUILDINGS.yard, fac)} / Cancel`,
+        desc: t('uiFront.manual.hotkey.systemNav', { harvester: harv, yard }, `${harv} / Tech Tree / ${yard} / Cancel`),
       };
     }
     if (keys === '` (Voice ON) MIC' && kbMap) {
       return {
         ...entry,
-        keys: [`${kb('voicePtt')} (Voice ON)`, 'MIC'],
+        keys: [t('uiFront.manual.hotkey.voiceOnKey', { key: kb('voicePtt') }, `${kb('voicePtt')} (Voice ON)`), 'MIC'],
+        desc: baseDesc,
       };
     }
     if (keys === 'Space P B M N O ;' && kbMap) {
@@ -957,9 +1136,10 @@ export function getManualHotkeys(factionId: string, keybinds?: Partial<KeybindMa
           kb('settings'),
           kb('toggleDebug'),
         ],
+        desc: baseDesc,
       };
     }
-    return entry;
+    return { ...entry, desc: baseDesc };
   });
 }
 
@@ -1483,9 +1663,12 @@ export function buildRoomInviteUrl(roomCode: string, bootRoot: string | null, cu
  * recording player and `P2 · …` for the rest (#141). The observer option is `OBSERVER · ALL MAP`.
  */
 export function getReplayPovLabel(index: number | 'observer', faction: string | undefined, youTeam: number): string {
-  if (index === 'observer') return 'OBSERVER · ALL MAP';
-  const facName = String(FACTIONS[(faction || '') as FactionId]?.name || faction || 'COMMANDER').toUpperCase();
-  return `${index === youTeam ? 'YOU' : `P${index + 1}`} · ${facName}`;
+  if (index === 'observer') return t('uiFront.replay.povObserver', undefined, 'OBSERVER · ALL MAP');
+  const facName = faction
+    ? getLocalizedFactionName(faction, FACTIONS[faction as FactionId]?.name || faction).toUpperCase()
+    : t('uiFront.common.commanderUpper', undefined, 'COMMANDER');
+  const who = index === youTeam ? t('uiFront.commanders.role.you', undefined, 'YOU') : `P${index + 1}`;
+  return `${who} · ${facName}`;
 }
 
 /** Replay transport bar readout: elapsed and total as mm:ss and the played share in percent (#141). */
@@ -1493,15 +1676,11 @@ export function getReplayProgress(
   elapsedSec: number,
   totalSec: number
 ): { elapsed: string; total: string; pct: number } {
-  const fmt = (sec: number): string => {
-    const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
-    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-  };
   const total = Math.max(0, Number(totalSec) || 0);
   const raw = Math.max(0, Number(elapsedSec) || 0);
   const elapsed = total > 0 ? Math.min(raw, total) : raw;
   const pct = total > 0 ? Math.round((elapsed / total) * 1000) / 10 : 0;
-  return { elapsed: fmt(elapsed), total: fmt(total), pct };
+  return { elapsed: formatDurationClock(elapsed), total: formatDurationClock(total), pct };
 }
 
 /** Settings status chip for native RTS key lock: a state, never an instruction (#138). */
@@ -1516,11 +1695,13 @@ export function getNativeRtsStatusText({
   keyboardLocked?: boolean;
   pointerLocked?: boolean;
 }): string {
-  if (!enabled) return 'OFF';
-  if (fullscreen && pointerLocked) return 'LOCKED · KEYS + CURSOR';
-  if (fullscreen && keyboardLocked) return 'LOCKED · KEYS';
-  if (fullscreen) return 'FULLSCREEN · UNLOCKED';
-  return 'ON · WINDOWED';
+  if (!enabled) return t('uiFront.settings.nativeRts.off', undefined, 'OFF');
+  if (fullscreen && pointerLocked) {
+    return t('uiFront.settings.nativeRts.lockedKeysCursor', undefined, 'LOCKED · KEYS + CURSOR');
+  }
+  if (fullscreen && keyboardLocked) return t('uiFront.settings.nativeRts.lockedKeys', undefined, 'LOCKED · KEYS');
+  if (fullscreen) return t('uiFront.settings.nativeRts.fullscreenUnlocked', undefined, 'FULLSCREEN · UNLOCKED');
+  return t('uiFront.settings.nativeRts.onWindowed', undefined, 'ON · WINDOWED');
 }
 
 /**
@@ -2780,8 +2961,12 @@ export class DialogsController {
       teamCounts.set(s.allianceTeam, (teamCounts.get(s.allianceTeam) || 0) + 1);
     }
     const counts = [...teamCounts.values()].sort((a, b) => b - a);
-    if (counts.length <= 1) return 'CO-OP';
-    if (counts.length === slots.length) return slots.length === 2 ? '1v1' : `${slots.length}P FFA`;
+    if (counts.length <= 1) return t('uiFront.lobby.allianceCoop', undefined, 'CO-OP');
+    if (counts.length === slots.length) {
+      return slots.length === 2
+        ? '1v1'
+        : t('uiFront.lobby.allianceFfa', { count: slots.length }, `${slots.length}P FFA`);
+    }
     return counts.join('v');
   }
 
@@ -3018,7 +3203,11 @@ export class DialogsController {
       const reset = { ...DEFAULT_KEYBINDS };
       this.setKeybinds(reset);
       if (this.settingsKeybindStatus) {
-        this.settingsKeybindStatus.textContent = 'Default keybinds restored.';
+        this.settingsKeybindStatus.textContent = t(
+          'uiFront.settings.keybindsRestored',
+          undefined,
+          'Default keybinds restored.'
+        );
       }
       this.onSettingsChange({ keybinds: reset });
     });
@@ -3099,7 +3288,11 @@ export class DialogsController {
       }
       if (this.endgamePublishResult) this.endgamePublishResult.hidden = true;
       if (this.endgamePublishStatus) {
-        this.endgamePublishStatus.textContent = 'Edit match title and click Upload & Copy Link.';
+        this.endgamePublishStatus.textContent = t(
+          'uiFront.publish.editAndUploadEndgame',
+          undefined,
+          'Edit match title and click Upload & Copy Link.'
+        );
       }
     });
     this.btnEndgamePublishConfirm?.addEventListener('click', () => {
@@ -3110,7 +3303,13 @@ export class DialogsController {
     this.btnEndgameCopyUrl?.addEventListener('click', () => {
       this.onUiClick();
       const url = this.endgamePublishUrl?.value || '';
-      if (url) void this._copyTextToClipboard(url, this.endgamePublishStatus, 'Link copied to clipboard!');
+      if (url) {
+        void this._copyTextToClipboard(
+          url,
+          this.endgamePublishStatus,
+          t('uiFront.publish.linkCopied', undefined, 'Link copied to clipboard!')
+        );
+      }
     });
 
     const savesDialog = this.savesDialog;
@@ -3171,7 +3370,13 @@ export class DialogsController {
       this._savesPublishTargetSource = 'current';
       if (this.savesPublishPanel) this.savesPublishPanel.hidden = false;
       if (this.savesPublishResult) this.savesPublishResult.hidden = true;
-      if (this.savesPublishStatus) this.savesPublishStatus.textContent = 'Edit title and click Upload & Copy.';
+      if (this.savesPublishStatus) {
+        this.savesPublishStatus.textContent = t(
+          'uiFront.publish.editAndUploadSaves',
+          undefined,
+          'Edit title and click Upload & Copy.'
+        );
+      }
       this.savesPublishTitle?.focus();
     });
     this.btnSavesPublishConfirm?.addEventListener('click', () => {
@@ -3182,7 +3387,13 @@ export class DialogsController {
     this.btnSavesCopyUrl?.addEventListener('click', () => {
       this.onUiClick();
       const url = this.savesPublishUrl?.value || '';
-      if (url) void this._copyTextToClipboard(url, this.savesPublishStatus, 'Link copied to clipboard!');
+      if (url) {
+        void this._copyTextToClipboard(
+          url,
+          this.savesPublishStatus,
+          t('uiFront.publish.linkCopied', undefined, 'Link copied to clipboard!')
+        );
+      }
     });
     this.btnReplayImport?.addEventListener('click', () => {
       this.onUiClick();
@@ -4655,7 +4866,7 @@ export class DialogsController {
     // Solo action footer buttons
     if (this.btnDeploySkirmish) {
       this.btnDeploySkirmish.hidden = isMp || isOnline;
-      this.btnDeploySkirmish.textContent = isSiege
+      const deployFallback = isSiege
         ? 'Deploy Siege'
         : isMonolith
           ? 'Deploy Monolith Siege'
@@ -4666,6 +4877,7 @@ export class DialogsController {
               : isGauntlet
                 ? 'Deploy Operation'
                 : 'Deploy Skirmish';
+      this.btnDeploySkirmish.textContent = t(`modes.${curMode}.deployLabel`, undefined, deployFallback);
     }
     if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = isMp || isOnline || curMode !== 'skirmish';
   }
@@ -5225,9 +5437,16 @@ export class DialogsController {
     }
     if (this.lobbyDoomsdayHint) {
       const paceMult = getSuperweaponEconomyMult(cfg.economyPace);
-      const capLabel = cfg.catalystCap === 'unlimited' ? 'Unlimited' : String(cfg.catalystCap);
+      const capLabel =
+        cfg.catalystCap === 'unlimited'
+          ? t('modes.superweapon.catalystCap.unlimited', undefined, 'Unlimited')
+          : String(cfg.catalystCap);
       const techPct = Math.round((1 - getSuperweaponTechTimeMult(cfg.economyPace)) * 100);
-      this.lobbyDoomsdayHint.textContent = `${paceMult.toFixed(2)}× Pace · -${techPct}% Tech · Cap ${capLabel} · ${cfg.wonderCountdownSec}s Wonder`;
+      this.lobbyDoomsdayHint.textContent = t(
+        'uiFront.lobby.doomsdayHint',
+        { pace: paceMult.toFixed(2), techPct, cap: capLabel, wonderSec: cfg.wonderCountdownSec },
+        `${paceMult.toFixed(2)}× Pace · -${techPct}% Tech · Cap ${capLabel} · ${cfg.wonderCountdownSec}s Wonder`
+      );
     }
     this._renderModeSettingDescs('superweapon_race');
     this.frontSetup?.syncRulesValues('superweapon_race', this._getModeBriefContext(), this.lobbyState.startingCredits);
@@ -5274,8 +5493,14 @@ export class DialogsController {
       const resPct = Math.round(getNomadicReserveScale(cfg.depletionRate) * 100);
       const packSec = Math.round(cfg.packDurationSec);
       const refundPct = Math.round(cfg.salvageRefundMult * 100);
-      const sdLabel = cfg.suddenDeathMcv ? 'Sudden Death MCV' : 'Standard Defeat';
-      this.lobbyNomadicHint.textContent = `${resPct}% Reserves · ${packSec}s Pack · ${refundPct}% Salvage · ${sdLabel} · Cap ${cfg.buildingCap}`;
+      const sdLabel = cfg.suddenDeathMcv
+        ? t('uiFront.lobby.nomadicSuddenDeath', undefined, 'Sudden Death MCV')
+        : t('uiFront.lobby.nomadicStandardDefeat', undefined, 'Standard Defeat');
+      this.lobbyNomadicHint.textContent = t(
+        'uiFront.lobby.nomadicHint',
+        { resPct, packSec, refundPct, sd: sdLabel, cap: cfg.buildingCap },
+        `${resPct}% Reserves · ${packSec}s Pack · ${refundPct}% Salvage · ${sdLabel} · Cap ${cfg.buildingCap}`
+      );
     }
     this._renderModeSettingDescs('nomadic_mcv');
     this.frontSetup?.syncRulesValues('nomadic_mcv', this._getModeBriefContext(), this.lobbyState.startingCredits);
@@ -5327,12 +5552,14 @@ export class DialogsController {
       this.lobbyModeTagline.textContent = brief.tagline;
       this.lobbyModeTagline.title = `${brief.kind}: ${brief.tagline}`;
     }
+    const orLabel = getBriefOrLabel();
     const fill = (host: HTMLElement | null, routes: BriefRoute[]): void => {
       if (!host) return;
       host.replaceChildren(
         ...routes.map((route) => {
           const span = document.createElement('span');
           span.className = 'mode-brief-route';
+          span.dataset.or = orLabel;
           span.textContent = route.text;
           span.title = route.detail;
           return span;
@@ -5410,9 +5637,23 @@ export class DialogsController {
         if (activeSlots[i]?.siegeRole === 'defender') defCount++;
         else atkCount++;
       }
-      this.lobbyMonolithHint.textContent =
-        `${defCount} ${defCount === 1 ? 'Defender' : 'Defenders'} vs ` +
-        `${atkCount} ${atkCount === 1 ? 'Attacker' : 'Attackers'}`;
+      const defText = tPlural(
+        'uiFront.lobby.monolithDefenders',
+        defCount,
+        { count: defCount },
+        `${defCount} ${defCount === 1 ? 'Defender' : 'Defenders'}`
+      );
+      const atkText = tPlural(
+        'uiFront.lobby.monolithAttackers',
+        atkCount,
+        { count: atkCount },
+        `${atkCount} ${atkCount === 1 ? 'Attacker' : 'Attackers'}`
+      );
+      this.lobbyMonolithHint.textContent = t(
+        'uiFront.lobby.monolithHint',
+        { defenders: defText, attackers: atkText },
+        `${defText} vs ${atkText}`
+      );
     }
     this._renderModeSettingDescs('monolith_siege');
     this.frontSetup?.syncRulesValues('monolith_siege', this._getModeBriefContext(), this.lobbyState.startingCredits);
@@ -5469,7 +5710,9 @@ export class DialogsController {
         const soloLocked = !isMp && pVal >= 2;
         btn.disabled = soloLocked;
         btn.classList?.toggle('lk', soloLocked);
-        btn.title = soloLocked ? 'Available in Multiplayer Co-op' : '';
+        btn.title = soloLocked
+          ? t('uiFront.lobby.gauntletCoopOnlyTitle', undefined, 'Available in Multiplayer Co-op')
+          : '';
         const active = pVal === playerCount;
         btn.classList.toggle('active', active);
         btn.classList.toggle('on', active);
@@ -5483,8 +5726,13 @@ export class DialogsController {
       }
     }
     if (this.lobbyGauntletHint) {
-      const opName = GAUNTLET_MAP_BY_ID[cfg.operationId]?.name || 'Custom Operation';
-      const coopLabel = playerCount >= 2 ? '2P Co-op' : '1P Solo';
+      const opName = GAUNTLET_MAP_BY_ID[cfg.operationId]
+        ? getLocalizedMapName(cfg.operationId, GAUNTLET_MAP_BY_ID[cfg.operationId].name)
+        : t('uiFront.lobby.customOperation', undefined, 'Custom Operation');
+      const coopLabel =
+        playerCount >= 2
+          ? t('uiFront.lobby.coop2p', undefined, '2P Co-op')
+          : t('uiFront.lobby.solo1p', undefined, '1P Solo');
       this.lobbyGauntletHint.textContent = `${opName} · ${coopLabel}`;
     }
     this._renderModeSettingDescs('tactical_gauntlet');
@@ -5772,7 +6020,7 @@ export class DialogsController {
       top.className = 'lobby-map-card-top';
       const nameEl = document.createElement('strong');
       nameEl.className = 'lobby-map-card-name';
-      nameEl.textContent = m.name;
+      nameEl.textContent = getLocalizedMapName(m.id, m.name);
 
       const badges = document.createElement('div');
       badges.className = 'lobby-map-card-badges';
@@ -5786,7 +6034,7 @@ export class DialogsController {
       });
       const chip = document.createElement('span');
       chip.className = `lobby-map-theme-chip theme-${m.theme}`;
-      chip.textContent = THEME_LABELS[m.theme] || m.theme;
+      chip.textContent = getLocalizedThemeName(m.theme, THEME_LABELS[m.theme] || m.theme);
       badges.appendChild(chip);
 
       top.appendChild(nameEl);
@@ -5882,7 +6130,10 @@ export class DialogsController {
         btn.className = 'bt lobby-preset-btn';
         btn.dataset.siegePlayers = String(c);
         setButtonPressedState(btn, count === c);
-        btn.textContent = c === 1 ? '1P Solo' : `${c}P Co-op`;
+        btn.textContent =
+          c === 1
+            ? t('uiFront.lobby.solo1p', undefined, '1P Solo')
+            : t('uiFront.lobby.coopNp', { count: c }, `${c}P Co-op`);
         this.lobbyTeamPresets.appendChild(btn);
       }
       syncRovingTabindex(this.lobbyTeamPresets, 'button');
@@ -6039,11 +6290,11 @@ export class DialogsController {
       nameEl.className = 'lobby-slot-title';
       nameEl.textContent = slot.isHuman
         ? isGauntlet && i > 0
-          ? `CO-OP OPERATIVE ${i + 1}`
-          : 'COMMANDER'
+          ? t('uiFront.lobby.slot.coopOperative', { n: i + 1 }, `CO-OP OPERATIVE ${i + 1}`)
+          : t('uiFront.common.commanderUpper', undefined, 'COMMANDER')
         : isSiege
-          ? `ALLIED AI ${i + 1}`
-          : `AI ${i + 1}`;
+          ? t('uiFront.lobby.slot.alliedAi', { n: i + 1 }, `ALLIED AI ${i + 1}`)
+          : t('uiFront.lobby.slot.ai', { n: i + 1 }, `AI ${i + 1}`);
       const roleEl = doc.createElement('small');
       roleEl.className = 'lobby-slot-sub';
       roleEl.textContent = getSoloRoleSubline({
@@ -6073,12 +6324,26 @@ export class DialogsController {
       let teamCell: HTMLElement;
       if (isSiege || isGauntlet) {
         slot.allianceTeam = 1;
-        teamCell = buildFixedTeamLabel(doc, isSiege ? 'DEFENDER' : 'SQUAD', {
-          extraClass: 'lobby-ally-lock-pill',
-          title: isGauntlet
-            ? 'Strike squad commanders share Alliance 1 against the Hostile Garrison'
-            : 'All Siege Protocol defenders share Alliance 1 against the Wave Director',
-        });
+        teamCell = buildFixedTeamLabel(
+          doc,
+          isSiege
+            ? t('uiFront.debrief.monolith.roleDefender', undefined, 'DEFENDER')
+            : t('uiFront.lobby.slot.squad', undefined, 'SQUAD'),
+          {
+            extraClass: 'lobby-ally-lock-pill',
+            title: isGauntlet
+              ? t(
+                  'uiFront.lobby.slot.gauntletAllyTitle',
+                  undefined,
+                  'Strike squad commanders share Alliance 1 against the Hostile Garrison'
+                )
+              : t(
+                  'uiFront.lobby.slot.siegeAllyTitle',
+                  undefined,
+                  'All Siege Protocol defenders share Alliance 1 against the Wave Director'
+                ),
+          }
+        );
       } else if (isMonolith) {
         const curRole = getMonolithRoleAtSlot(slot.siegeRole);
         teamCell = createMonolithRoleStepper(doc, i, curRole, () => {
@@ -6107,8 +6372,8 @@ export class DialogsController {
         const diffCell = buildStepper(doc, {
           control: 'diff',
           valueText: diffMeta.label,
-          prevLabel: `Lower AI difficulty for slot ${i + 1}`,
-          nextLabel: `Raise AI difficulty for slot ${i + 1}`,
+          prevLabel: t('uiFront.lobby.slot.lowerAiDiffAria', { n: i + 1 }, `Lower AI difficulty for slot ${i + 1}`),
+          nextLabel: t('uiFront.lobby.slot.raiseAiDiffAria', { n: i + 1 }, `Raise AI difficulty for slot ${i + 1}`),
           title: diffMeta.title,
           extraClass: 'lobby-slot-diff',
           onStep: (dir) => {
@@ -6126,7 +6391,11 @@ export class DialogsController {
 
     if (isGauntlet) {
       const gCfg = normalizeGauntletConfig(this.lobbyState.gauntletConfig);
-      const diffLabel = GAUNTLET_DIFFICULTY_LABELS[gCfg.difficulty] || 'Standard';
+      const diffLabel = t(
+        `modes.siege.difficulty.${gCfg.difficulty}.label`,
+        undefined,
+        GAUNTLET_DIFFICULTY_LABELS[gCfg.difficulty] || 'Standard'
+      );
       const tc = getTeamColor(2);
       const hRow = doc.createElement('div');
       hRow.className = 'lobby-slot-row fc-rr';
@@ -6148,17 +6417,19 @@ export class DialogsController {
       who.className = 'fc-who';
       const titleEl = doc.createElement('b');
       titleEl.className = 'lobby-slot-title';
-      titleEl.textContent = 'HOSTILE GARRISON';
+      titleEl.textContent = t('uiFront.lobby.slot.hostileGarrison', undefined, 'HOSTILE GARRISON');
       const roleEl = doc.createElement('small');
       roleEl.className = 'lobby-slot-sub';
-      roleEl.textContent = 'SECTOR ENCOUNTER DIRECTOR';
+      roleEl.textContent = t('uiFront.lobby.slot.sectorDirector', undefined, 'SECTOR ENCOUNTER DIRECTOR');
       who.append(titleEl, roleEl);
 
       const facLabel = doc.createElement('span');
       facLabel.className = 'fc-fx';
-      facLabel.textContent = 'GARRISON AI';
+      facLabel.textContent = t('uiFront.lobby.slot.garrisonAi', undefined, 'GARRISON AI');
 
-      const teamPill = buildFixedTeamLabel(doc, 'HOSTILE · T2', { extraClass: 'lobby-ally-lock-pill' });
+      const teamPill = buildFixedTeamLabel(doc, t('uiFront.lobby.slot.hostileTeam', undefined, 'HOSTILE · T2'), {
+        extraClass: 'lobby-ally-lock-pill',
+      });
 
       const diffLabelEl = doc.createElement('span');
       diffLabelEl.className = 'fc-fx';
@@ -6241,12 +6512,18 @@ export class DialogsController {
       const idCell = doc.createElement('div');
       idCell.className = 'lobby-slot-identity fc-who';
       const titleText = isHumanPeer
-        ? `${slot.name || `Player ${i + 1}`}${isMe ? ' (YOU)' : ''}`
+        ? isMe
+          ? t(
+              'uiFront.lobby.slot.youSuffix',
+              { name: slot.name || t('uiFront.lobby.slot.playerNum', { n: i + 1 }, `Player ${i + 1}`) },
+              `${slot.name || `Player ${i + 1}`} (YOU)`
+            )
+          : slot.name || t('uiFront.lobby.slot.playerNum', { n: i + 1 }, `Player ${i + 1}`)
         : slotType === 'open'
-          ? 'OPEN SLOT'
+          ? t('uiFront.commanders.role.openSlot', undefined, 'OPEN SLOT')
           : slotType === 'closed'
-            ? 'CLOSED'
-            : `AI ${i + 1}`;
+            ? t('uiFront.commanders.slot.closed', undefined, 'CLOSED')
+            : t('uiFront.lobby.slot.ai', { n: i + 1 }, `AI ${i + 1}`);
       const subText = getMpRoleSubline({
         isMe,
         isHostSlot,
@@ -6263,7 +6540,7 @@ export class DialogsController {
         callsignInput.type = 'text';
         callsignInput.className = 'fc-cin';
         callsignInput.maxLength = 28;
-        callsignInput.setAttribute('aria-label', 'Callsign');
+        callsignInput.setAttribute('aria-label', t('uiFront.lobby.callsignAria', undefined, 'Callsign'));
         callsignInput.value = slot.name || 'Commander';
         const commitCallsign = (): void => {
           const clean = callsignInput.value.trim();
@@ -6307,7 +6584,7 @@ export class DialogsController {
         factionCell = doc.createElement('span');
         factionCell.className = `fc-fx${slotType === 'open' ? ' is-open' : ''}`;
         if (slotType === 'open') {
-          factionCell.textContent = 'OPEN FOR JOIN';
+          factionCell.textContent = t('uiFront.lobby.slot.openForJoin', undefined, 'OPEN FOR JOIN');
         } else if (slotType === 'closed') {
           factionCell.textContent = '—';
         } else {
@@ -6320,9 +6597,17 @@ export class DialogsController {
       let teamCell: HTMLElement;
       const canEditTeam = !isSiege && !isGauntlet && (isMe || (isHost && slotType !== 'closed'));
       if (isSiege || isGauntlet) {
-        teamCell = buildFixedTeamLabel(doc, slotType === 'closed' ? '—' : isSiege ? 'DEFENDER' : 'SQUAD', {
-          extraClass: 'lobby-ally-lock-pill',
-        });
+        teamCell = buildFixedTeamLabel(
+          doc,
+          slotType === 'closed'
+            ? '—'
+            : isSiege
+              ? t('uiFront.debrief.monolith.roleDefender', undefined, 'DEFENDER')
+              : t('uiFront.lobby.slot.squad', undefined, 'SQUAD'),
+          {
+            extraClass: 'lobby-ally-lock-pill',
+          }
+        );
       } else if (isMonolith && canEditTeam && slotType !== 'closed') {
         const curRole = getMonolithRoleAtSlot(slot.siegeRole);
         teamCell = createMonolithRoleStepper(doc, i, curRole, () => {
@@ -6337,7 +6622,11 @@ export class DialogsController {
       } else if (isMonolith) {
         teamCell = buildFixedTeamLabel(
           doc,
-          slotType === 'closed' ? '—' : slot.siegeRole === 'defender' ? 'DEFENDER' : 'ATTACKER'
+          slotType === 'closed'
+            ? '—'
+            : slot.siegeRole === 'defender'
+              ? t('uiFront.debrief.monolith.roleDefender', undefined, 'DEFENDER')
+              : t('uiFront.debrief.monolith.roleAttacker', undefined, 'ATTACKER')
         );
       } else if (canEditTeam && slotType !== 'closed') {
         const curTeam = Math.max(1, Math.min(teamList.length, Number(slot.allianceTeam) || i + 1));
@@ -6351,7 +6640,11 @@ export class DialogsController {
           this.onUiClick();
         });
       } else {
-        teamCell = buildFixedTeamLabel(doc, slotType === 'closed' ? '—' : `TEAM ${slot.allianceTeam || i + 1}`);
+        const teamNum = slot.allianceTeam || i + 1;
+        teamCell = buildFixedTeamLabel(
+          doc,
+          slotType === 'closed' ? '—' : t('uiFront.lobby.slot.teamNum', { n: teamNum }, `TEAM ${teamNum}`)
+        );
       }
 
       let rightCell: HTMLElement;
@@ -6360,8 +6653,8 @@ export class DialogsController {
         rightCell = buildStepper(doc, {
           control: 'diff',
           valueText: disp.label,
-          prevLabel: `Previous slot mode for slot ${i + 1}`,
-          nextLabel: `Next slot mode for slot ${i + 1}`,
+          prevLabel: t('uiFront.lobby.slot.prevModeAria', { n: i + 1 }, `Previous slot mode for slot ${i + 1}`),
+          nextLabel: t('uiFront.lobby.slot.nextModeAria', { n: i + 1 }, `Next slot mode for slot ${i + 1}`),
           title: disp.title,
           extraClass: 'lobby-slot-diff',
           onStep: (dir) => {
@@ -6374,7 +6667,9 @@ export class DialogsController {
         const rdyBtn = doc.createElement('button') as HTMLButtonElement;
         rdyBtn.type = 'button';
         rdyBtn.className = `fc-rdy mp-ready-inline-btn${slot.ready ? ' ok is-ready' : ''}`;
-        rdyBtn.textContent = slot.ready ? 'READY' : 'READY UP';
+        rdyBtn.textContent = slot.ready
+          ? t('uiFront.room.ready', undefined, 'READY')
+          : t('uiFront.room.readyUp', undefined, 'READY UP');
         rdyBtn.setAttribute('aria-pressed', String(Boolean(slot.ready)));
         rdyBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -6385,7 +6680,11 @@ export class DialogsController {
         const rdyBadge = doc.createElement('span');
         const isReady = isHostSlot || Boolean(slot.ready);
         rdyBadge.className = `fc-rdy${isReady ? ' ok' : ''}`;
-        rdyBadge.textContent = isHostSlot ? 'HOST' : slot.ready ? 'READY' : 'NOT READY';
+        rdyBadge.textContent = isHostSlot
+          ? t('uiFront.lobby.slot.host', undefined, 'HOST')
+          : slot.ready
+            ? t('uiFront.room.ready', undefined, 'READY')
+            : t('uiFront.lobby.slot.notReady', undefined, 'NOT READY');
         rightCell = rdyBadge;
       } else {
         const disp = getMpSlotModeDisplay(slotType, slot.aiDifficulty);
@@ -6418,37 +6717,85 @@ export class DialogsController {
     const doomsdayCfg = isDoomsday ? normalizeSuperweaponRaceConfig(this.lobbyState.superweaponConfig) : null;
     const nomadicCfg = isNomadic ? normalizeNomadicConfig(this.lobbyState.nomadicConfig) : null;
     const gauntletCfg = isGauntlet ? normalizeGauntletConfig(this.lobbyState.gauntletConfig) : null;
-    const mode = isSiege
-      ? `${SIEGE_PROTOCOL_CONFIG.variants[normalizeSiegeConfig(this.lobbyState.siegeConfig).variant].label} · ${SIEGE_PROTOCOL_CONFIG.difficulties[normalizeSiegeConfig(this.lobbyState.siegeConfig).difficulty].label}`
+    const siegeNorm = isSiege ? normalizeSiegeConfig(this.lobbyState.siegeConfig) : null;
+    const mode = siegeNorm
+      ? `${t(`modes.siege.variant.${siegeNorm.variant}.label`, undefined, SIEGE_PROTOCOL_CONFIG.variants[siegeNorm.variant].label)} · ${t(`modes.siege.difficulty.${siegeNorm.difficulty}.label`, undefined, SIEGE_PROTOCOL_CONFIG.difficulties[siegeNorm.difficulty].label)}`
       : this._getAllianceModeLabel(activeSlots);
     const isProc = !isGauntlet && (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
     const mapLabel = isProc
-      ? `${THEME_LABELS[this.lobbyState.procedural.theme] || 'Megacity'} #${this.lobbyState.procedural.seed}`
-      : MAPS[this.lobbyState.mapId]?.name || 'Rustbasin Gulch';
-    const creditsStr = `$${this.lobbyState.startingCredits.toLocaleString()}`;
+      ? `${getLocalizedThemeName(this.lobbyState.procedural.theme, THEME_LABELS[this.lobbyState.procedural.theme] || 'Megacity')} #${this.lobbyState.procedural.seed}`
+      : getLocalizedMapName(this.lobbyState.mapId, MAPS[this.lobbyState.mapId]?.name || 'Rustbasin Gulch');
+    const creditsStr = formatCredits(this.lobbyState.startingCredits);
     if (isGauntlet && gauntletCfg) {
-      const loadoutLabel = getGauntletLoadoutSpec(gauntletCfg.loadout).name;
-      const diffLabel = GAUNTLET_DIFFICULTY_LABELS[gauntletCfg.difficulty] || 'Standard';
-      const coopLabel = count >= 2 ? '2P Co-op' : '1P Solo';
-      this.lobbySummaryPill.textContent = `${coopLabel} Gauntlet · ${mapLabel} · ${loadoutLabel} · ${diffLabel}`;
+      const loadoutLabel = t(
+        `modes.gauntlet.loadout.${gauntletCfg.loadout}.name`,
+        undefined,
+        getGauntletLoadoutSpec(gauntletCfg.loadout).name
+      );
+      const diffLabel = t(
+        `modes.siege.difficulty.${gauntletCfg.difficulty}.label`,
+        undefined,
+        GAUNTLET_DIFFICULTY_LABELS[gauntletCfg.difficulty] || 'Standard'
+      );
+      const coopLabel =
+        count >= 2 ? t('uiFront.lobby.coop2p', undefined, '2P Co-op') : t('uiFront.lobby.solo1p', undefined, '1P Solo');
+      this.lobbySummaryPill.textContent = t(
+        'uiFront.lobby.summary.gauntlet',
+        { coop: coopLabel, map: mapLabel, loadout: loadoutLabel, diff: diffLabel },
+        `${coopLabel} Gauntlet · ${mapLabel} · ${loadoutLabel} · ${diffLabel}`
+      );
     } else if (isSiege) {
-      this.lobbySummaryPill.textContent = `${count}P Siege · ${mapLabel} · ${mode} · ${creditsStr}`;
+      this.lobbySummaryPill.textContent = t(
+        'uiFront.lobby.summary.siege',
+        { count, map: mapLabel, mode, credits: creditsStr },
+        `${count}P Siege · ${mapLabel} · ${mode} · ${creditsStr}`
+      );
     } else if (isMonolith && monolithCfg) {
       normalizeMonolithSlotRoles(activeSlots, count);
-      const localRole = activeSlots[0]?.siegeRole === 'attacker' ? 'Atk' : 'Def';
+      const localRole =
+        activeSlots[0]?.siegeRole === 'attacker'
+          ? t('uiFront.lobby.summary.atkShort', undefined, 'Atk')
+          : t('uiFront.lobby.summary.defShort', undefined, 'Def');
       const durMin = Math.round(monolithCfg.siegeDurationSec / 60);
-      const tierLbl = monolithCfg.citadelTier === 'fortified' ? 'Fortified' : 'Standard';
-      this.lobbySummaryPill.textContent = `${count}P Monolith · ${mapLabel} · ${localRole} · ${durMin}m · ${tierLbl} · ${creditsStr}`;
+      const tierLbl =
+        monolithCfg.citadelTier === 'fortified'
+          ? t('uiFront.lobby.summary.fortified', undefined, 'Fortified')
+          : t('uiFront.lobby.summary.standard', undefined, 'Standard');
+      this.lobbySummaryPill.textContent = t(
+        'uiFront.lobby.summary.monolith',
+        { count, map: mapLabel, role: localRole, mins: durMin, tier: tierLbl, credits: creditsStr },
+        `${count}P Monolith · ${mapLabel} · ${localRole} · ${durMin}m · ${tierLbl} · ${creditsStr}`
+      );
     } else if (isDoomsday && doomsdayCfg) {
-      const paceLabel = doomsdayCfg.economyPace === 'overdrive' ? 'Overdrive' : 'Fast';
+      const paceLabel =
+        doomsdayCfg.economyPace === 'overdrive'
+          ? t('uiFront.lobby.summary.overdrive', undefined, 'Overdrive')
+          : t('uiFront.lobby.summary.fast', undefined, 'Fast');
       const capLabel = doomsdayCfg.catalystCap === 'unlimited' ? '∞' : String(doomsdayCfg.catalystCap);
-      this.lobbySummaryPill.textContent = `${count}P Doomsday · ${mapLabel} · ${mode} · ${paceLabel} · Cap ${capLabel} · ${creditsStr}`;
+      this.lobbySummaryPill.textContent = t(
+        'uiFront.lobby.summary.doomsday',
+        { count, map: mapLabel, mode, pace: paceLabel, cap: capLabel, credits: creditsStr },
+        `${count}P Doomsday · ${mapLabel} · ${mode} · ${paceLabel} · Cap ${capLabel} · ${creditsStr}`
+      );
     } else if (isNomadic && nomadicCfg) {
-      const depLabel = nomadicCfg.depletionRate === 'extreme' ? 'Extreme' : 'Fast';
-      const sdLabel = nomadicCfg.suddenDeathMcv ? 'SD' : 'Std';
-      this.lobbySummaryPill.textContent = `${count}P Nomadic · ${mapLabel} · ${mode} · ${depLabel} · ${sdLabel} · Cap ${nomadicCfg.buildingCap} · ${creditsStr}`;
+      const depLabel =
+        nomadicCfg.depletionRate === 'extreme'
+          ? t('uiFront.lobby.summary.extreme', undefined, 'Extreme')
+          : t('uiFront.lobby.summary.fast', undefined, 'Fast');
+      const sdLabel = nomadicCfg.suddenDeathMcv
+        ? t('uiFront.lobby.summary.sdShort', undefined, 'SD')
+        : t('uiFront.lobby.summary.stdShort', undefined, 'Std');
+      this.lobbySummaryPill.textContent = t(
+        'uiFront.lobby.summary.nomadic',
+        { count, map: mapLabel, mode, dep: depLabel, sd: sdLabel, cap: nomadicCfg.buildingCap, credits: creditsStr },
+        `${count}P Nomadic · ${mapLabel} · ${mode} · ${depLabel} · ${sdLabel} · Cap ${nomadicCfg.buildingCap} · ${creditsStr}`
+      );
     } else {
-      this.lobbySummaryPill.textContent = `${count}P · ${mapLabel} · ${mode} · ${creditsStr}`;
+      this.lobbySummaryPill.textContent = t(
+        'uiFront.lobby.summary.skirmish',
+        { count, map: mapLabel, mode, credits: creditsStr },
+        `${count}P · ${mapLabel} · ${mode} · ${creditsStr}`
+      );
     }
   }
 
@@ -6637,21 +6984,32 @@ export class DialogsController {
     const seed = isProc ? parseSeedValue(proc.seedText ?? proc.seed) : parseSeedValue(mapMeta.id);
 
     // Update intel text & spec badges alongside canvas
+    const themeLabel = getLocalizedThemeName(theme, THEME_LABELS[theme] || theme);
     if (this.lobbyPreviewBadge) {
       this.lobbyPreviewBadge.textContent =
         isSiege || isGauntlet
-          ? `${playerCount === 1 ? '1P SOLO' : `${playerCount}P CO-OP`} · ${THEME_LABELS[theme] || theme}`
-          : `${playerCount}P · ${THEME_LABELS[theme] || theme}`;
+          ? `${playerCount === 1 ? t('uiFront.lobby.solo1pUpper', undefined, '1P SOLO') : t('uiFront.lobby.coopNpUpper', { count: playerCount }, `${playerCount}P CO-OP`)} · ${themeLabel}`
+          : `${t('uiFront.common.playerCountShort', { count: playerCount }, `${playerCount}P`)} · ${themeLabel}`;
     }
     if (this.lobbyPreviewName) {
-      this.lobbyPreviewName.textContent = isProc ? `Procedural Sector #${seed}` : mapMeta.name;
+      this.lobbyPreviewName.textContent = isProc
+        ? t('uiFront.lobby.preview.proceduralSector', { seed }, `Procedural Sector #${seed}`)
+        : getLocalizedMapName(mapMeta.id, mapMeta.name);
     }
     if (this.lobbyPreviewTag) {
-      this.lobbyPreviewTag.textContent = isProc ? 'Seeded Gen' : mapMeta.tag || `${playerCount}P Map`;
+      this.lobbyPreviewTag.textContent = isProc
+        ? t('uiFront.lobby.preview.seededGen', undefined, 'Seeded Gen')
+        : t(
+            `maps.${mapMeta.id}.tag`,
+            undefined,
+            mapMeta.tag || t('uiFront.lobby.preview.playerMap', { count: playerCount }, `${playerCount}P Map`)
+          );
     }
     if (this.lobbyPreviewDesc) {
-      const themeObj = (PROCEDURAL_OPTIONS?.themes || []).find((t) => t.id === theme);
-      const desc = isProc ? themeObj?.desc || mapMeta.desc : mapMeta.desc || mapMeta.subtitle || '';
+      const themeObj = (PROCEDURAL_OPTIONS?.themes || []).find((th) => th.id === theme);
+      const desc = isProc
+        ? getLocalizedThemeDesc(theme, themeObj?.desc || mapMeta.desc)
+        : getLocalizedMapDesc(mapMeta.id, mapMeta.desc || mapMeta.subtitle || '');
       this.lobbyPreviewDesc.textContent = desc;
       // The card clamps the description to a fixed height; the tooltip keeps the whole text.
       this.lobbyPreviewDesc.title = desc || '';
@@ -7103,7 +7461,11 @@ export class DialogsController {
     }
     this.frontMenu?.syncGuidedHighlight(firstTime);
     if (this.setFtueStatus) {
-      this.setFtueStatus.textContent = st.completed ? 'COMPLETE' : st.dismissed ? 'DISMISSED' : 'ACTIVE';
+      this.setFtueStatus.textContent = st.completed
+        ? t('uiFront.settings.ftue.complete', undefined, 'COMPLETE')
+        : st.dismissed
+          ? t('uiFront.settings.ftue.dismissed', undefined, 'DISMISSED')
+          : t('uiFront.settings.ftue.active', undefined, 'ACTIVE');
     }
   }
 
@@ -7122,17 +7484,17 @@ export class DialogsController {
   setHdrStatus(hdrStatus?: HdrStatus | null): void {
     if (!this.setHdrStatusEl) return;
     if (!hdrStatus) {
-      this.setHdrStatusEl.textContent = 'SDR Display';
+      this.setHdrStatusEl.textContent = t('uiFront.settings.hdr.sdr', undefined, 'SDR Display');
       return;
     }
     if (hdrStatus.hdrActive && (hdrStatus.colorSpace === 'display-p3-linear' || hdrStatus.displayColorCaps?.p3Gamut)) {
-      this.setHdrStatusEl.textContent = 'HDR P3 Active';
+      this.setHdrStatusEl.textContent = t('uiFront.settings.hdr.hdrP3', undefined, 'HDR P3 Active');
     } else if (hdrStatus.hdrActive) {
-      this.setHdrStatusEl.textContent = 'HDR Active';
+      this.setHdrStatusEl.textContent = t('uiFront.settings.hdr.hdrActive', undefined, 'HDR Active');
     } else if (hdrStatus.displayColorCaps?.p3Gamut) {
-      this.setHdrStatusEl.textContent = 'Wide-Gamut P3';
+      this.setHdrStatusEl.textContent = t('uiFront.settings.hdr.wideP3', undefined, 'Wide-Gamut P3');
     } else {
-      this.setHdrStatusEl.textContent = 'SDR Display';
+      this.setHdrStatusEl.textContent = t('uiFront.settings.hdr.sdr', undefined, 'SDR Display');
     }
   }
 
@@ -7167,17 +7529,19 @@ export class DialogsController {
   } = {}): void {
     if (this.voicePackStatus) {
       if (downloading || status === 'downloading') {
-        this.voicePackStatus.textContent = 'INSTALLING PACK…';
+        this.voicePackStatus.textContent = t('uiFront.settings.voice.installing', undefined, 'INSTALLING PACK…');
       } else if (localAvailable || status === 'available') {
-        this.voicePackStatus.textContent = 'ON-DEVICE READY';
+        this.voicePackStatus.textContent = t('uiFront.settings.voice.ready', undefined, 'ON-DEVICE READY');
       } else if (status === 'downloadable') {
-        this.voicePackStatus.textContent = 'PACK DOWNLOADABLE';
+        this.voicePackStatus.textContent = t('uiFront.settings.voice.downloadable', undefined, 'PACK DOWNLOADABLE');
       } else if (status === 'legacy' && supported) {
-        this.voicePackStatus.textContent = 'BROWSER SPEECH';
+        this.voicePackStatus.textContent = t('uiFront.settings.voice.browserSpeech', undefined, 'BROWSER SPEECH');
       } else if (error) {
-        this.voicePackStatus.textContent = 'UNAVAILABLE';
+        this.voicePackStatus.textContent = t('uiFront.settings.voice.unavailable', undefined, 'UNAVAILABLE');
       } else {
-        this.voicePackStatus.textContent = supported ? String(status).toUpperCase() : 'UNSUPPORTED';
+        this.voicePackStatus.textContent = supported
+          ? String(status).toUpperCase()
+          : t('uiFront.settings.voice.unsupported', undefined, 'UNSUPPORTED');
       }
     }
     if (this.btnInstallVoicePack) {
@@ -7185,12 +7549,12 @@ export class DialogsController {
       this.btnInstallVoicePack.disabled = !canInstall;
       this.btnInstallVoicePack.textContent =
         downloading || status === 'downloading'
-          ? 'Installing…'
+          ? t('uiFront.settings.voice.btnInstalling', undefined, 'Installing…')
           : localAvailable || status === 'available'
-            ? 'Voice Pack Ready'
+            ? t('uiFront.settings.voice.btnReady', undefined, 'Voice Pack Ready')
             : status === 'legacy' && supported
-              ? 'Browser Speech Active'
-              : 'INSTALL VOICE PACK';
+              ? t('uiFront.settings.voice.btnBrowserSpeech', undefined, 'Browser Speech Active')
+              : t('uiFront.settings.voice.btnInstall', undefined, 'INSTALL VOICE PACK');
     }
   }
 
@@ -7248,12 +7612,12 @@ export class DialogsController {
       this.btnDownloadLocalAi.disabled = (downloading && !stalled) || !canDownload;
       this.btnDownloadLocalAi.textContent =
         downloading && !stalled
-          ? 'Downloading AI…'
+          ? t('uiFront.settings.localAi.btnDownloading', undefined, 'Downloading AI…')
           : stalled
-            ? 'Retry Download'
+            ? t('uiFront.settings.localAi.btnRetry', undefined, 'Retry Download')
             : availability === 'available'
-              ? 'On-Device AI Ready'
-              : 'Download On-Device AI';
+              ? t('uiFront.settings.localAi.btnReady', undefined, 'On-Device AI Ready')
+              : t('uiFront.settings.localAi.btnDownload', undefined, 'Download On-Device AI');
     }
   }
 
@@ -7273,7 +7637,9 @@ export class DialogsController {
         this.btnFullscreenRts.hidden = true;
       } else {
         this.btnFullscreenRts.hidden = false;
-        this.btnFullscreenRts.textContent = fullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN RTS MODE';
+        this.btnFullscreenRts.textContent = fullscreen
+          ? t('uiFront.settings.fullscreen.exit', undefined, 'EXIT FULLSCREEN')
+          : t('uiFront.settings.fullscreen.enter', undefined, 'FULLSCREEN RTS MODE');
       }
     }
     if (!this.nativeRtsStatus) return;
@@ -7298,7 +7664,9 @@ export class DialogsController {
     if (this.autosaveBanner) {
       if (this.autosaveBannerText) this.autosaveBannerText.textContent = message;
       if (this.btnResumeAutosave) this.btnResumeAutosave.hidden = true;
-      if (this.btnDiscardAutosave) this.btnDiscardAutosave.textContent = 'Dismiss';
+      if (this.btnDiscardAutosave) {
+        this.btnDiscardAutosave.textContent = t('uiFront.common.dismiss', undefined, 'Dismiss');
+      }
       this.autosaveBanner.hidden = this._lobbyMode === 'multiplayer';
     }
     this._syncContinueSlot();
@@ -7309,20 +7677,27 @@ export class DialogsController {
     this._autosaveNotice = null;
     if (this.autosaveBanner) {
       if (this.btnResumeAutosave) this.btnResumeAutosave.hidden = false;
-      if (this.btnDiscardAutosave) this.btnDiscardAutosave.textContent = 'Discard';
+      if (this.btnDiscardAutosave) {
+        this.btnDiscardAutosave.textContent = t('uiFront.common.discard', undefined, 'Discard');
+      }
       if (!this._autosaveSummary) {
         this.autosaveBanner.hidden = true;
       } else {
-        const mapLabel = String(
-          this._autosaveSummary.mapName || this._autosaveSummary.mapId || 'SKIRMISH'
-        ).toUpperCase();
+        const rawMap = this._autosaveSummary.mapId
+          ? getLocalizedMapName(this._autosaveSummary.mapId, this._autosaveSummary.mapName)
+          : this._autosaveSummary.mapName;
+        const mapLabel = String(rawMap || t('uiFront.menu.skirmishDefault', undefined, 'SKIRMISH')).toUpperCase();
         const clock = formatClock(this._autosaveSummary.elapsedSec ?? this._autosaveSummary.duration ?? 0);
         const bldgs = Number.isFinite(Number(this._autosaveSummary.buildings))
           ? Number(this._autosaveSummary.buildings)
           : 0;
         const units = Number.isFinite(Number(this._autosaveSummary.units)) ? Number(this._autosaveSummary.units) : 0;
         if (this.autosaveBannerText) {
-          this.autosaveBannerText.textContent = `SAVED MATCH FOUND — ${mapLabel} · ${clock} · ${bldgs} BLDG · ${units} UNITS`;
+          this.autosaveBannerText.textContent = t(
+            'uiFront.lobby.autosaveFound',
+            { map: mapLabel, clock, bldgs, units },
+            `SAVED MATCH FOUND — ${mapLabel} · ${clock} · ${bldgs} BLDG · ${units} UNITS`
+          );
         }
         this.autosaveBanner.hidden = this._lobbyMode === 'multiplayer';
       }
@@ -7687,17 +8062,17 @@ export class DialogsController {
     }
     if (this.btnMenuSurrenderLabel) {
       this.btnMenuSurrenderLabel.textContent = state.confirmed
-        ? 'COMMAND SURRENDERED'
+        ? t('uiFront.menu.surrenderConfirmed', undefined, 'COMMAND SURRENDERED')
         : state.armed
-          ? 'CONFIRM SURRENDER'
-          : 'SURRENDER MATCH';
+          ? t('uiFront.menu.surrenderConfirm', undefined, 'CONFIRM SURRENDER')
+          : t('uiFront.menu.surrenderMatch', undefined, 'SURRENDER MATCH');
     }
     if (this.btnMenuSurrenderHint) {
       if (state.confirmed) {
-        this.btnMenuSurrenderHint.textContent = 'DEBRIEF INCOMING';
+        this.btnMenuSurrenderHint.textContent = t('uiFront.menu.debriefIncoming', undefined, 'DEBRIEF INCOMING');
       } else if (state.armed) {
         const secs = Math.max(1, Math.ceil(state.remainingMs / 1000));
-        this.btnMenuSurrenderHint.textContent = `${secs}S`;
+        this.btnMenuSurrenderHint.textContent = t('uiFront.common.secsUpper', { n: secs }, `${secs}S`);
       } else {
         this.btnMenuSurrenderHint.textContent = '';
       }
@@ -7790,10 +8165,13 @@ export class DialogsController {
     this._syncCommandSurrenderUi(this._surrenderCtrl.getState());
     if (this.commandMenuKicker) {
       const clock = formatClock(matchTimeSec);
-      this.commandMenuKicker.textContent = isOnline ? `ONLINE MATCH LIVE · ${clock}` : `SIMULATION PAUSED · ${clock}`;
+      this.commandMenuKicker.textContent = isOnline
+        ? t('uiFront.commandMenu.kickerOnline', { clock }, `ONLINE MATCH LIVE · ${clock}`)
+        : t('uiFront.commandMenu.kickerPaused', { clock }, `SIMULATION PAUSED · ${clock}`);
     }
     if (this.commandMenuFooter) {
-      this.commandMenuFooter.textContent = subtitle || 'SECTOR SKIRMISH';
+      this.commandMenuFooter.textContent =
+        subtitle || t('uiFront.commandMenu.footerDefault', undefined, 'SECTOR SKIRMISH');
     }
     if (this.btnMenuSurrender) {
       this.btnMenuSurrender.hidden = !isCommandMenuSurrenderShown(this.hasActiveMatch, canSurrender);
@@ -7880,7 +8258,11 @@ export class DialogsController {
     if (this._capturingKeybindAction === actionId) {
       this._cancelKeybindCapture();
       if (this.settingsKeybindStatus) {
-        this.settingsKeybindStatus.textContent = 'Key capture cancelled.';
+        this.settingsKeybindStatus.textContent = t(
+          'uiFront.settings.keybindCancelled',
+          undefined,
+          'Key capture cancelled.'
+        );
       }
       return;
     }
@@ -7888,9 +8270,13 @@ export class DialogsController {
     this._capturingKeybindAction = actionId;
     this._renderKeybindRows();
     const meta = KEYBIND_ACTION_META.find((m) => m.id === actionId);
-    const label = meta?.label || actionId;
+    const label = t(`uiFront.keybind.action.${actionId}`, undefined, meta?.label || actionId);
     if (this.settingsKeybindStatus) {
-      this.settingsKeybindStatus.textContent = `Press a key for ${label} (Esc to cancel)…`;
+      this.settingsKeybindStatus.textContent = t(
+        'uiFront.settings.keybindPressPrompt',
+        { label },
+        `Press a key for ${label} (Esc to cancel)…`
+      );
     }
     const onKeyDown = (e: KeyboardEvent): void => {
       e.preventDefault();
@@ -7899,7 +8285,11 @@ export class DialogsController {
         this._cancelKeybindCapture();
         this._renderKeybindRows();
         if (this.settingsKeybindStatus) {
-          this.settingsKeybindStatus.textContent = 'Key capture cancelled.';
+          this.settingsKeybindStatus.textContent = t(
+            'uiFront.settings.keybindCancelled',
+            undefined,
+            'Key capture cancelled.'
+          );
         }
         return;
       }
@@ -7916,8 +8306,15 @@ export class DialogsController {
       // A swap must not hand the old key to another action when that key is refused there (V with voice on).
       if (swappedWith && getKeybindRefusal(next[swappedWith], refusalContext)) {
         if (this.settingsKeybindStatus) {
-          const swappedName = KEYBIND_ACTION_META.find((m) => m.id === swappedWith)?.label || swappedWith;
-          this.settingsKeybindStatus.textContent = `${formatKeyCodeLabel(e.code)} is used by ${swappedName}, which cannot take ${formatKeyCodeLabel(next[swappedWith])}. Press another key (Esc to cancel).`;
+          const swappedMeta = KEYBIND_ACTION_META.find((m) => m.id === swappedWith)?.label || swappedWith;
+          const swappedName = t(`uiFront.keybind.action.${swappedWith}`, undefined, swappedMeta);
+          const key1 = formatKeyCodeLabel(e.code);
+          const key2 = formatKeyCodeLabel(next[swappedWith]);
+          this.settingsKeybindStatus.textContent = t(
+            'uiFront.settings.keybindSwapRefused',
+            { key: key1, swappedName, otherKey: key2 },
+            `${key1} is used by ${swappedName}, which cannot take ${key2}. Press another key (Esc to cancel).`
+          );
         }
         return;
       }
@@ -7926,11 +8323,19 @@ export class DialogsController {
       if (this.settingsKeybindStatus) {
         const keyLabel = formatKeyCodeLabel(e.code);
         const swappedLabel = swappedWith
-          ? KEYBIND_ACTION_META.find((m) => m.id === swappedWith)?.label || swappedWith
+          ? t(
+              `uiFront.keybind.action.${swappedWith}`,
+              undefined,
+              KEYBIND_ACTION_META.find((m) => m.id === swappedWith)?.label || swappedWith
+            )
           : null;
         this.settingsKeybindStatus.textContent = swappedLabel
-          ? `Bound ${label} to ${keyLabel} (swapped ${swappedLabel}).`
-          : `Bound ${label} to ${keyLabel}.`;
+          ? t(
+              'uiFront.settings.keybindBoundSwapped',
+              { label, key: keyLabel, swapped: swappedLabel },
+              `Bound ${label} to ${keyLabel} (swapped ${swappedLabel}).`
+            )
+          : t('uiFront.settings.keybindBound', { label, key: keyLabel }, `Bound ${label} to ${keyLabel}.`);
       }
       this.onUiClick();
       this.onSettingsChange({ keybinds: { ...next } });
@@ -7958,9 +8363,9 @@ export class DialogsController {
         info.className = 'setting-keybind-label';
         const cat = document.createElement('span');
         cat.className = 'setting-keybind-cat';
-        cat.textContent = meta.category;
+        cat.textContent = t(`uiFront.keybind.cat.${meta.category}`, undefined, meta.category);
         const name = document.createElement('span');
-        name.textContent = meta.label;
+        name.textContent = t(`uiFront.keybind.action.${actionId}`, undefined, meta.label);
         info.append(cat, name);
 
         const btn = document.createElement('button');
@@ -7979,13 +8384,16 @@ export class DialogsController {
     for (const btn of host.querySelectorAll<HTMLButtonElement>('.setting-keybind-btn')) {
       const actionId = btn.dataset.action as KeybindActionId;
       const meta = KEYBIND_ACTION_META.find((m) => m.id === actionId);
-      const label = meta?.label || actionId;
+      const label = t(`uiFront.keybind.action.${actionId}`, undefined, meta?.label || actionId);
       const capturing = this._capturingKeybindAction === actionId;
       const keyLabel = formatKeyCodeLabel(this._keybinds[actionId]);
       btn.classList.toggle('is-capturing', capturing);
-      btn.textContent = capturing ? 'PRESS KEY…' : keyLabel;
+      btn.textContent = capturing ? t('uiFront.settings.pressKey', undefined, 'PRESS KEY…') : keyLabel;
       btn.setAttribute('aria-pressed', String(capturing));
-      btn.setAttribute('aria-label', capturing ? `${label}: press a key` : `${label}: ${keyLabel}`);
+      btn.setAttribute(
+        'aria-label',
+        capturing ? t('uiFront.settings.pressKeyAria', { label }, `${label}: press a key`) : `${label}: ${keyLabel}`
+      );
     }
   }
 
@@ -7993,7 +8401,11 @@ export class DialogsController {
     const all = getManualHotkeys(this._helpFaction, this._keybinds);
     const filtered = filterManualHotkeys(all, this._helpQuery, this._helpCategory);
     if (this.helpHotkeyCount) {
-      this.helpHotkeyCount.textContent = `${filtered.length} / ${all.length} BINDINGS`;
+      this.helpHotkeyCount.textContent = t(
+        'uiFront.manual.bindingsCount',
+        { shown: filtered.length, total: all.length },
+        `${filtered.length} / ${all.length} BINDINGS`
+      );
     }
     if (this.helpHotkeyRows) {
       this.helpHotkeyRows.replaceChildren();
@@ -8078,65 +8490,105 @@ export class DialogsController {
       fill(span, body);
       host.replaceChildren(b, span);
     };
-    const yard = getDefName(BUILDINGS.yard, fac);
-    const yardShort = getDefShort(BUILDINGS.yard, fac);
-    const mcvShort = getDefShort(UNITS.mcv, fac);
-    const alloySilo = getDefName(BUILDINGS.alloysilo, fac);
-    const refinery = getDefName(BUILDINGS.refinery, fac);
-    const factory = getDefName(BUILDINGS.factory, fac);
-    const droidbay = getDefName(BUILDINGS.droidbay, fac);
-    const helipad = getDefName(BUILDINGS.helipad, fac);
-    const hive = getDefName(BUILDINGS.hive, fac);
-    const swarmer = getDefName(UNITS.swarmer, fac);
-    const empTower = getDefName(BUILDINGS.emptower, fac);
-    const empWalker = getDefName(UNITS.empwalker, fac);
-    const empPower = getDefName(POWERS.emp_shockwave, fac);
-    const railgun = getDefName(UNITS.railgun, fac);
-    const tech = getDefName(BUILDINGS.tech, fac);
-    const launchpad = getDefName(BUILDINGS.launchpad, fac);
-    const satOptics = getDefName(RESEARCH.upg_sat_optics, fac);
-    const aiTelemetry = getDefName(RESEARCH.upg_ai_telemetry, fac);
+    const yard = formatEntityDisplayName('building', 'yard', fac);
+    const yardShort = formatEntityDisplayName('building', 'yard', fac, { short: true });
+    const mcvShort = formatEntityDisplayName('unit', 'mcv', fac, { short: true });
+    const alloySilo = formatEntityDisplayName('building', 'alloysilo', fac);
+    const refinery = formatEntityDisplayName('building', 'refinery', fac);
+    const factory = formatEntityDisplayName('building', 'factory', fac);
+    const droidbay = formatEntityDisplayName('building', 'droidbay', fac);
+    const helipad = formatEntityDisplayName('building', 'helipad', fac);
+    const hive = formatEntityDisplayName('building', 'hive', fac);
+    const swarmer = formatEntityDisplayName('unit', 'swarmer', fac);
+    const empTower = formatEntityDisplayName('building', 'emptower', fac);
+    const empWalker = formatEntityDisplayName('unit', 'empwalker', fac);
+    const empPower = formatEntityDisplayName('power', 'emp_shockwave', fac);
+    const railgun = formatEntityDisplayName('unit', 'railgun', fac);
+    const tech = formatEntityDisplayName('building', 'tech', fac);
+    const launchpad = formatEntityDisplayName('building', 'launchpad', fac);
+    const satOptics = formatEntityDisplayName('research', 'upg_sat_optics', fac);
+    const aiTelemetry = formatEntityDisplayName('research', 'upg_ai_telemetry', fac);
 
     const refineryCopy = this.helpDialog.querySelector('[data-manual-note="refinery"]');
     if (refineryCopy) {
-      refineryCopy.textContent = `Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via ${refinery} structures.`;
+      refineryCopy.textContent = t(
+        'uiFront.manual.note.refinery',
+        { refinery },
+        `Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via ${refinery} structures.`
+      );
     }
     setNote(
       'alloy',
-      [`Salvage Alloy & ${alloySilo}`],
-      [`Advanced units require Alloy capped by storage; build more ${alloySilo} structures to expand capacity.`]
+      [t('uiFront.manual.note.alloyTitle', { alloySilo }, `Salvage Alloy & ${alloySilo}`)],
+      [
+        t(
+          'uiFront.manual.note.alloyBody',
+          { alloySilo },
+          `Advanced units require Alloy capped by storage; build more ${alloySilo} structures to expand capacity.`
+        ),
+      ]
     );
     setNote(
       'mcv',
-      [`${mcvShort} Relocation & Scaling`],
+      [t('uiFront.manual.note.mcvTitle', { mcvShort }, `${mcvShort} Relocation & Scaling`)],
       [
-        `Pack your ${yard} `,
+        t('uiFront.manual.note.mcvBodyPre', { yard }, `Pack your ${yard} `),
         { k: formatKeyCodeLabel(this._keybinds.packDeploy) },
-        ` or build another ${mcvShort} at a ${factory} to expand. Multiple ${factory}, ${droidbay}, or ${helipad} structures speed training linearly.`,
+        t(
+          'uiFront.manual.note.mcvBodyPost',
+          { mcvShort, factory, droidbay, helipad },
+          ` or build another ${mcvShort} at a ${factory} to expand. Multiple ${factory}, ${droidbay}, or ${helipad} structures speed training linearly.`
+        ),
       ]
     );
     setNote(
       'orbital',
-      ['Starshield Orbital Pass'],
+      [t('uiFront.manual.note.orbitalTitle', undefined, 'Starshield Orbital Pass')],
       [
-        `Launch your 5-satellite Starshield array from the ${launchpad} to sweep the sector and clear Fog of War along its ground track.`,
+        t(
+          'uiFront.manual.note.orbitalBody',
+          { launchpad },
+          `Launch your 5-satellite Starshield array from the ${launchpad} to sweep the sector and clear Fog of War along its ground track.`
+        ),
       ]
     );
     setNote(
       'hive',
       [`${hive} / ${swarmer}`],
-      [`Launches rocket-armed micro-drone sorties; countered cleanly by ${empTower} & ${empWalker} interception.`]
+      [
+        t(
+          'uiFront.manual.note.hiveBody',
+          { empTower, empWalker },
+          `Launches rocket-armed micro-drone sorties; countered cleanly by ${empTower} & ${empWalker} interception.`
+        ),
+      ]
     );
     setNote(
       'emp',
       [`${empWalker} & ${empPower} `, { k: formatKeyCodeLabel(this._keybinds.powerEmp) }],
-      ['Vaporizes airborne micro-drones and EMP-stuns enemy forces.']
+      [t('uiFront.manual.note.empBody', undefined, 'Vaporizes airborne micro-drones and EMP-stuns enemy forces.')]
     );
-    setNote('railgun', [railgun], ['High-velocity kinetic bolt pierces heavy armor across long sightlines.']);
+    setNote(
+      'railgun',
+      [railgun],
+      [
+        t(
+          'uiFront.manual.note.railgunBody',
+          undefined,
+          'High-velocity kinetic bolt pierces heavy armor across long sightlines.'
+        ),
+      ]
+    );
     setNote(
       'research',
       [`${satOptics} & ${aiTelemetry}`],
-      [`${tech} (${yardShort} Tier 3) research expanding weapon range, sight & targeting brackets.`]
+      [
+        t(
+          'uiFront.manual.note.researchBody',
+          { tech, yardShort },
+          `${tech} (${yardShort} Tier 3) research expanding weapon range, sight & targeting brackets.`
+        ),
+      ]
     );
   }
 
@@ -8289,8 +8741,10 @@ export class DialogsController {
       'ironbloom';
     const techTitleEl = document.getElementById('tech-title');
     if (techTitleEl) {
-      const fShort = FACTIONS[activeFaction]?.shortName || 'VITRIX';
-      techTitleEl.textContent = `${fShort} TECH TREE`;
+      const fShort = FACTIONS[activeFaction]
+        ? getLocalizedFactionShort(activeFaction, FACTIONS[activeFaction].shortName)
+        : t('uiFront.tech.defaultFaction', undefined, 'VITRIX');
+      techTitleEl.textContent = t('uiFront.tech.title', { faction: fShort }, `${fShort} TECH TREE`);
     }
     const eras = getTechTreeEraHeaders(activeFaction);
     const getDef = (kind: string, id: string): TechEntityDef | undefined =>
@@ -8642,11 +9096,18 @@ export class DialogsController {
       subRow.className = 'tech-node-subrow';
       const kindEl = document.createElement('span');
       kindEl.className = 'tech-node-kind';
-      kindEl.textContent = n.kind === 'building' ? 'BLDG' : n.kind === 'research' ? 'TECH' : 'PWR';
+      kindEl.textContent =
+        n.kind === 'building'
+          ? t('uiFront.tech.kind.bldg', undefined, 'BLDG')
+          : n.kind === 'research'
+            ? t('uiFront.tech.kind.tech', undefined, 'TECH')
+            : t('uiFront.tech.kind.pwr', undefined, 'PWR');
       const costEl = document.createElement('span');
       costEl.className = 'tech-node-cost';
       costEl.textContent =
-        n.kind === 'power' ? 'ABILITY' : `$${n.def.cost}${n.def.alloyCost ? ` · ${n.def.alloyCost}A` : ''}`;
+        n.kind === 'power'
+          ? t('uiFront.tech.ability', undefined, 'ABILITY')
+          : `$${n.def.cost}${n.def.alloyCost ? ` · ${n.def.alloyCost}A` : ''}`;
       subRow.append(kindEl, costEl);
 
       info.append(top, subRow);
@@ -8700,8 +9161,14 @@ export class DialogsController {
             const nodeDesc = getDefDesc(n.def, activeFaction);
             const costStr =
               n.kind === 'power'
-                ? 'ABILITY'
-                : `$${n.def.cost} VTX${n.def.alloyCost ? ` · ${n.def.alloyCost} ALLOY` : ''}`;
+                ? t('uiFront.tech.ability', undefined, 'ABILITY')
+                : n.def.alloyCost
+                  ? t(
+                      'uiFront.tech.costVtxAlloy',
+                      { cost: n.def.cost, alloy: n.def.alloyCost },
+                      `$${n.def.cost} VTX · ${n.def.alloyCost} ALLOY`
+                    )
+                  : t('uiFront.tech.costVtx', { cost: n.def.cost }, `$${n.def.cost} VTX`);
             const pwrStr =
               n.kind === 'building' && n.def.power ? ` · ${n.def.power >= 0 ? `+${n.def.power}` : n.def.power}⚡` : '';
             const reqNames = n.prereq.length
@@ -8714,7 +9181,7 @@ export class DialogsController {
                     return pDef ? getDefShort(pDef, activeFaction) : p.toUpperCase();
                   })
                   .join(', ')
-              : 'Orbital Drop';
+              : t('uiFront.tech.orbitalDrop', undefined, 'Orbital Drop');
             pop.replaceChildren();
             const head = document.createElement('div');
             head.className = 'tech-tooltip-head';
@@ -8728,7 +9195,11 @@ export class DialogsController {
 
             const metaEl = document.createElement('div');
             metaEl.className = 'tech-tooltip-meta';
-            metaEl.textContent = `${costStr}${pwrStr} · Req: ${reqNames}`;
+            metaEl.textContent = t(
+              'uiFront.tech.tooltipMeta',
+              { cost: `${costStr}${pwrStr}`, reqs: reqNames },
+              `${costStr}${pwrStr} · Req: ${reqNames}`
+            );
 
             const descNode = document.createElement('div');
             descNode.className = 'tech-tooltip-desc';
@@ -8747,7 +9218,7 @@ export class DialogsController {
 
     const allFilterBtn = document.querySelector<HTMLButtonElement>('#tech-filter-bar [data-filter="all"]');
     if (allFilterBtn) {
-      allFilterBtn.textContent = `ALL (${nodeMap.size})`;
+      allFilterBtn.textContent = t('uiFront.tech.filterAllCount', { count: nodeMap.size }, `ALL (${nodeMap.size})`);
     }
     const footerCountsEl = document.getElementById('tech-footer-counts');
     if (footerCountsEl) {
@@ -8761,7 +9232,11 @@ export class DialogsController {
         else if (n.status === 'available') availCount++;
         else lockedCount++;
       }
-      footerCountsEl.textContent = `${ownedCount} ONLINE · ${activeCount} BUILDING · ${availCount} AVAILABLE · ${lockedCount} LOCKED`;
+      footerCountsEl.textContent = t(
+        'uiFront.tech.footerCounts',
+        { owned: ownedCount, building: activeCount, available: availCount, locked: lockedCount },
+        `${ownedCount} ONLINE · ${activeCount} BUILDING · ${availCount} AVAILABLE · ${lockedCount} LOCKED`
+      );
     }
 
     this._applyTechFilter();
@@ -8835,14 +9310,15 @@ export class DialogsController {
       }
     }
     const grWrap = gradeColEl?.querySelector('.gr');
-    grWrap?.setAttribute('aria-label', 'Tactical grade pending');
+    grWrap?.setAttribute('aria-label', t('uiFront.endgame.gradePendingAria', undefined, 'Tactical grade pending'));
 
     const nextOpId = isGauntlet
       ? (gauntletStats?.nextOperationId ??
         getNextGauntletOperationId(String(gauntletStats?.operationId || 'gauntlet_blackout')))
       : null;
     const nextOpName = nextOpId
-      ? gauntletStats?.nextOperationName || MAPS[nextOpId]?.shortName || MAPS[nextOpId]?.name || nextOpId
+      ? gauntletStats?.nextOperationName ||
+        getLocalizedMapName(nextOpId, MAPS[nextOpId]?.shortName || MAPS[nextOpId]?.name || nextOpId)
       : null;
 
     this._endgameCanRematch = Boolean(canRematch);
@@ -8855,10 +9331,10 @@ export class DialogsController {
     if (this.btnEndgamePlayAgain) {
       this.btnEndgamePlayAgain.hidden = !canRematch;
       this.btnEndgamePlayAgain.textContent = isGauntlet
-        ? 'RETRY OPERATION'
+        ? t('uiFront.endgame.retryOperation', undefined, 'RETRY OPERATION')
         : isSiege || isMonolith
-          ? 'SAME SEED REMATCH'
-          : 'PLAY AGAIN';
+          ? t('uiFront.endgame.sameSeedRematch', undefined, 'SAME SEED REMATCH')
+          : t('uiFront.endgame.playAgain', undefined, 'PLAY AGAIN');
     }
     if (this.btnEndgameContinueEndless) {
       this.btnEndgameContinueEndless.hidden = !this._endgameCanContinueEndless;
@@ -8866,7 +9342,11 @@ export class DialogsController {
     if (this.btnEndgameNextOperation) {
       this.btnEndgameNextOperation.hidden = !this._endgameCanNextOperation;
       if (this._endgameCanNextOperation && nextOpName) {
-        this.btnEndgameNextOperation.textContent = `NEXT: ${String(nextOpName).toUpperCase()}`;
+        this.btnEndgameNextOperation.textContent = t(
+          'uiFront.debrief.gauntlet.nextOp',
+          { name: String(nextOpName).toUpperCase() },
+          `NEXT: ${String(nextOpName).toUpperCase()}`
+        );
       }
     }
     if (this.btnEndgameExportReplay) {
@@ -8884,70 +9364,78 @@ export class DialogsController {
 
     if (this.endgameKicker) {
       const msRole = monolithStats?.role;
+      const medalWord = gauntletStats?.medal
+        ? t(`uiFront.medal.${gauntletStats.medal}`, undefined, gauntletStats.medal.toUpperCase())
+        : t('uiFront.endgame.operationalMedal', undefined, 'OPERATIONAL');
       this.endgameKicker.textContent = observerMode
-        ? 'MATCH CONCLUDED'
+        ? t('uiFront.endgame.kicker.observer', undefined, 'MATCH CONCLUDED')
         : isGauntlet
           ? victory
-            ? `TACTICAL GAUNTLET // ${(gauntletStats?.medal || 'OPERATIONAL').toUpperCase()} MEDAL`
-            : 'TACTICAL GAUNTLET // OPERATION FAILED'
+            ? t('uiFront.endgame.kicker.gauntletWin', { medal: medalWord }, `TACTICAL GAUNTLET // ${medalWord} MEDAL`)
+            : t('uiFront.endgame.kicker.gauntletLose', undefined, 'TACTICAL GAUNTLET // OPERATION FAILED')
           : isSiege
             ? victory
-              ? 'SIEGE PROTOCOL // CITADEL HELD'
-              : 'SIEGE PROTOCOL // CITADEL FALLEN'
+              ? t('uiFront.endgame.kicker.siegeWin', undefined, 'SIEGE PROTOCOL // CITADEL HELD')
+              : t('uiFront.endgame.kicker.siegeLose', undefined, 'SIEGE PROTOCOL // CITADEL FALLEN')
             : isMonolith
               ? msRole === 'attacker'
                 ? victory
-                  ? 'MONOLITH SIEGE // CITADEL BREACHED'
-                  : 'MONOLITH SIEGE // SIEGE REPELLED'
+                  ? t('uiFront.endgame.kicker.monolithAtkWin', undefined, 'MONOLITH SIEGE // CITADEL BREACHED')
+                  : t('uiFront.endgame.kicker.monolithAtkLose', undefined, 'MONOLITH SIEGE // SIEGE REPELLED')
                 : victory
-                  ? 'MONOLITH SIEGE // CITADEL HELD'
-                  : 'MONOLITH SIEGE // CITADEL FALLEN'
+                  ? t('uiFront.endgame.kicker.monolithDefWin', undefined, 'MONOLITH SIEGE // CITADEL HELD')
+                  : t('uiFront.endgame.kicker.monolithDefLose', undefined, 'MONOLITH SIEGE // CITADEL FALLEN')
               : victory
-                ? 'SECTOR SECURED'
-                : 'COMMAND LOST';
+                ? t('uiFront.endgame.kicker.victory', undefined, 'SECTOR SECURED')
+                : t('uiFront.endgame.kicker.defeat', undefined, 'COMMAND LOST');
     }
     if (this.endgameTitle) {
-      this.endgameTitle.textContent = observerMode ? 'MATCH COMPLETE' : victory ? 'VICTORY' : 'DEFEAT';
+      this.endgameTitle.textContent = observerMode
+        ? t('uiFront.endgame.title.observer', undefined, 'MATCH COMPLETE')
+        : victory
+          ? t('uiFront.endgame.title.victory', undefined, 'VICTORY')
+          : t('uiFront.endgame.title.defeat', undefined, 'DEFEAT');
     }
     if (this.endgameSubtitle) {
       this.endgameSubtitle.textContent =
         reason ||
         (observerMode
-          ? 'OBSERVER FEED ENDED — TELEMETRY READY FOR REPLAY'
+          ? t('uiFront.endgame.sub.observer', undefined, 'OBSERVER FEED ENDED — TELEMETRY READY FOR REPLAY')
           : isGauntlet
             ? victory
-              ? 'OPERATION OBJECTIVES COMPLETED'
-              : 'STRIKE SQUAD NEUTRALIZED'
+              ? t('uiFront.endgame.sub.gauntletWin', undefined, 'OPERATION OBJECTIVES COMPLETED')
+              : t('uiFront.endgame.sub.gauntletLose', undefined, 'STRIKE SQUAD NEUTRALIZED')
             : victory
-              ? 'HOSTILE FORCES & STRUCTURES NEUTRALIZED'
-              : 'ALL FRIENDLY STRUCTURES DESTROYED');
+              ? t('uiFront.endgame.sub.victory', undefined, 'HOSTILE FORCES & STRUCTURES NEUTRALIZED')
+              : t('uiFront.endgame.sub.defeat', undefined, 'ALL FRIENDLY STRUCTURES DESTROYED'));
     }
 
     const heroTeamsEl = document.getElementById('endgame-hero-teams');
     if (heroTeamsEl) {
       heroTeamsEl.replaceChildren();
       const teamList = Array.isArray(teams) ? teams : [];
-      const defenderCount = teamList.filter((t) => !t.isWaveDirector).length;
+      const defenderCount = teamList.filter((tm) => !tm.isWaveDirector).length;
       const gauntletPlayerCount = teamList.filter(
-        (t) => t.isHuman !== false && !(t as { isHostileTeam?: boolean }).isHostileTeam
+        (tm) => tm.isHuman !== false && !(tm as { isHostileTeam?: boolean }).isHostileTeam
       ).length;
       if (mapName || teamList.length > 0) {
         const mapChip = document.createElement('span');
         mapChip.className = 'ch';
+        const modeUpper = (modeId: string, fallback: string) => getLocalizedModeName(modeId, fallback).toUpperCase();
         const countLabel = isGauntlet
-          ? ` · ${Math.max(1, gauntletPlayerCount)}P TACTICAL GAUNTLET`
+          ? ` · ${Math.max(1, gauntletPlayerCount)}P ${modeUpper('tactical_gauntlet', 'TACTICAL GAUNTLET')}`
           : isSiege
-            ? ` · ${Math.max(1, defenderCount)}P SIEGE PROTOCOL`
+            ? ` · ${Math.max(1, defenderCount)}P ${modeUpper('siege_protocol', 'SIEGE PROTOCOL')}`
             : isMonolith
-              ? ` · ${teamList.length}P MONOLITH SIEGE`
+              ? ` · ${teamList.length}P ${modeUpper('monolith_siege', 'MONOLITH SIEGE')}`
               : isDoomsday
-                ? ` · ${teamList.length}P DOOMSDAY PROTOCOL`
+                ? ` · ${teamList.length}P ${modeUpper('superweapon_race', 'DOOMSDAY PROTOCOL')}`
                 : isNomadic
-                  ? ` · ${teamList.length}P NOMADIC PROTOCOL`
+                  ? ` · ${teamList.length}P ${modeUpper('nomadic_mcv', 'NOMADIC PROTOCOL')}`
                   : teamList.length > 0
-                    ? ` · ${teamList.length}P SKIRMISH`
+                    ? ` · ${teamList.length}P ${modeUpper('skirmish', 'SKIRMISH')}`
                     : '';
-        mapChip.textContent = `${String(mapName || 'SECTOR').toUpperCase()}${countLabel}`;
+        mapChip.textContent = `${String(mapName || t('uiFront.endgame.defaultSector', undefined, 'SECTOR')).toUpperCase()}${countLabel}`;
         heroTeamsEl.appendChild(mapChip);
       }
       for (const row of getDebriefTeamRows(Array.isArray(teams) ? teams : [], localTeam)) {
@@ -9062,8 +9550,17 @@ export class DialogsController {
         nameEl.textContent = row.label;
         const metricsEl = document.createElement('div');
         metricsEl.className = 'endgame-siege-coop-metrics';
-        const bossPart = row.bossesKilled > 0 ? ` · ${row.bossesKilled} BOSS` : '';
-        metricsEl.textContent = `SCORE ${row.score.toLocaleString()} · ${row.kills} KILLS${bossPart} · ${row.wreckageReclaimed} WRECK · ${row.damageDealt.toLocaleString()} DMG`;
+        const bossPart =
+          row.bossesKilled > 0
+            ? t('uiFront.endgame.coopBossPart', { count: row.bossesKilled }, ` · ${row.bossesKilled} BOSS`)
+            : '';
+        const scoreStr = formatNumber(row.score);
+        const dmgStr = formatNumber(row.damageDealt);
+        metricsEl.textContent = t(
+          'uiFront.endgame.coopMetrics',
+          { score: scoreStr, kills: row.kills, bossPart, wreck: row.wreckageReclaimed, dmg: dmgStr },
+          `SCORE ${scoreStr} · ${row.kills} KILLS${bossPart} · ${row.wreckageReclaimed} WRECK · ${dmgStr} DMG`
+        );
         rowEl.append(nameEl, metricsEl);
         this.endgameSiegeCoopRows.appendChild(rowEl);
       }
@@ -9089,14 +9586,23 @@ export class DialogsController {
       .toUpperCase()
       .charAt(0);
     const grade = ['S', 'A', 'B', 'C', 'D'].includes(rawGrade) ? rawGrade : 'B';
-    const srcTag = debrief.source === 'ai' ? 'ON-DEVICE AI' : 'TACTICAL ARCHIVE';
+    const srcTag =
+      debrief.source === 'ai'
+        ? t('uiFront.endgame.debriefSrcAi', undefined, 'ON-DEVICE AI')
+        : t('uiFront.endgame.debriefSrcArchive', undefined, 'TACTICAL ARCHIVE');
     if (this.endgameDebriefGrade) {
-      this.endgameDebriefGrade.textContent = `GRADE ${grade} · ${srcTag}`;
+      this.endgameDebriefGrade.textContent = t(
+        'uiFront.endgame.debriefGradeLine',
+        { grade, source: srcTag },
+        `GRADE ${grade} · ${srcTag}`
+      );
     }
     const gradeColEl = document.getElementById('endgame-grade-col');
     if (gradeColEl) {
       gradeColEl.dataset.grade = grade;
-      gradeColEl.querySelector('.gr')?.setAttribute('aria-label', `Tactical grade ${grade}`);
+      gradeColEl
+        .querySelector('.gr')
+        ?.setAttribute('aria-label', t('uiFront.endgame.gradeAria', { grade }, `Tactical grade ${grade}`));
     }
     const gradeLetterEl = document.getElementById('endgame-grade-letter');
     if (gradeLetterEl) {
@@ -9138,8 +9644,8 @@ export class DialogsController {
         return wrap;
       };
       this.endgameDebriefLists.append(
-        buildCol('STRENGTHS', true, debrief.strengths),
-        buildCol('IMPROVEMENTS', false, debrief.improvements)
+        buildCol(t('uiFront.endgame.strengths', undefined, 'STRENGTHS'), true, debrief.strengths),
+        buildCol(t('uiFront.endgame.improvements', undefined, 'IMPROVEMENTS'), false, debrief.improvements)
       );
     }
     if (this.endgameDebriefSignoff) {
@@ -9171,7 +9677,7 @@ export class DialogsController {
   }: SavesDialogData = {}): void {
     if (this.savesBackendKicker && backendInfo) {
       // Players see where saves live, not which browser storage API holds them.
-      this.savesBackendKicker.textContent = 'LOCAL ARCHIVE';
+      this.savesBackendKicker.textContent = t('uiFront.saves.localArchive', undefined, 'LOCAL ARCHIVE');
     }
     if (this.saveSlotNameInput) {
       this.saveSlotNameInput.disabled = !hasActiveMatch;
@@ -9179,14 +9685,23 @@ export class DialogsController {
 
     const visibleSlots = (Array.isArray(slots) ? slots : []).filter((s) => s && s.slotId !== 'autosave');
     const usedSlots = visibleSlots.filter((s) => s.occupied).length;
+    const totalSlots = Math.max(visibleSlots.length, 5);
     const usedEl = document.getElementById('saves-used-count');
     if (usedEl) {
-      usedEl.textContent = `${usedSlots} / ${Math.max(visibleSlots.length, 5)} USED`;
+      usedEl.textContent = t(
+        'uiFront.saves.usedCount',
+        { used: usedSlots, total: totalSlots },
+        `${usedSlots} / ${totalSlots} USED`
+      );
     }
     const footerSummaryEl = document.getElementById('saves-footer-summary');
     if (footerSummaryEl) {
       const replayCount = Array.isArray(replays) ? replays.length : 0;
-      footerSummaryEl.textContent = `${usedSlots} OF ${Math.max(visibleSlots.length, 5)} SLOTS USED · ${replayCount} REPLAYS ARCHIVED`;
+      footerSummaryEl.textContent = t(
+        'uiFront.saves.footerSummary',
+        { used: usedSlots, total: totalSlots, replays: replayCount },
+        `${usedSlots} OF ${totalSlots} SLOTS USED · ${replayCount} REPLAYS ARCHIVED`
+      );
     }
 
     if (this.saveSlotsList) {
@@ -9215,16 +9730,32 @@ export class DialogsController {
         const sub = document.createElement('div');
         sub.className = 'sl-sub';
         if (slot.occupied && slot.summary) {
-          const m = String(slot.summary.mapName || slot.summary.mapId || 'Skirmish');
+          const m = String(
+            slot.summary.mapId
+              ? getLocalizedMapName(slot.summary.mapId, slot.summary.mapName)
+              : slot.summary.mapName || getLocalizedModeName('skirmish', 'Skirmish')
+          );
           const fac = String(slot.summary.factionName || slot.faction || '');
-          const bld = Number.isFinite(Number(slot.summary.buildings)) ? `${Number(slot.summary.buildings)} bldg` : '';
-          const uni = Number.isFinite(Number(slot.summary.units)) ? `${Number(slot.summary.units)} units` : '';
+          const bld = Number.isFinite(Number(slot.summary.buildings))
+            ? t(
+                'uiFront.saves.bldgShort',
+                { count: Number(slot.summary.buildings) },
+                `${Number(slot.summary.buildings)} bldg`
+              )
+            : '';
+          const uni = Number.isFinite(Number(slot.summary.units))
+            ? t(
+                'uiFront.saves.unitsShort',
+                { count: Number(slot.summary.units) },
+                `${Number(slot.summary.units)} units`
+              )
+            : '';
           const c = formatClock(slot.summary.elapsedSec || 0);
           const kb = slot.byteLength ? ` · ${(slot.byteLength / 1024).toFixed(1)} KB` : '';
           const parts = [m, fac, bld, uni, c].filter(Boolean);
           sub.textContent = `${parts.join(' · ')}${kb}`;
         } else {
-          sub.textContent = 'Empty Slot';
+          sub.textContent = t('uiFront.saves.emptySlot', undefined, 'Empty Slot');
         }
         info.append(title, sub);
 
@@ -9234,7 +9765,7 @@ export class DialogsController {
         const saveBtn = document.createElement('button');
         saveBtn.type = 'button';
         saveBtn.className = 'bt';
-        saveBtn.textContent = 'SAVE';
+        saveBtn.textContent = t('uiFront.saves.saveBtn', undefined, 'SAVE');
         saveBtn.disabled = !hasActiveMatch;
         saveBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -9246,7 +9777,7 @@ export class DialogsController {
         const loadBtn = document.createElement('button');
         loadBtn.type = 'button';
         loadBtn.className = `bt ${slot.occupied ? '' : 'lk'}`.trim();
-        loadBtn.textContent = 'LOAD';
+        loadBtn.textContent = t('uiFront.saves.loadBtn', undefined, 'LOAD');
         loadBtn.disabled = !slot.occupied;
         loadBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -9258,8 +9789,8 @@ export class DialogsController {
         delBtn.className = `bt ib sl-del-btn ${slot.occupied ? '' : 'lk'}`.trim();
         delBtn.innerHTML =
           '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4"/></svg>';
-        delBtn.title = 'Delete Save Slot';
-        delBtn.setAttribute('aria-label', 'Delete save slot');
+        delBtn.title = t('uiFront.saves.deleteSlotTitle', undefined, 'Delete Save Slot');
+        delBtn.setAttribute('aria-label', t('uiFront.saves.deleteSlotAria', undefined, 'Delete save slot'));
         delBtn.disabled = !slot.occupied;
         delBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -9272,6 +9803,7 @@ export class DialogsController {
           const chip = document.createElement('span');
           chip.className = 'ch ch-ok sl-chip';
           chip.textContent = 'SAVED';
+          chip.textContent = t('uiFront.saves.savedChip', undefined, 'SAVED');
           row.append(chip);
         }
         row.append(actions);
@@ -9299,13 +9831,26 @@ export class DialogsController {
       if (replayLoaded && playbackState) {
         const cur = formatClock(playbackState.elapsedSec || 0);
         const tot = formatClock(playbackState.totalSec || 0);
-        this.savesReplayStatus.textContent = `REPLAY LOADED · ${cur} / ${tot} (${playbackState.speed || 1}×)`;
+        const speed = playbackState.speed || 1;
+        this.savesReplayStatus.textContent = t(
+          'uiFront.saves.replayLoaded',
+          { cur, tot, speed },
+          `REPLAY LOADED · ${cur} / ${tot} (${speed}×)`
+        );
       } else if (hasActiveMatch) {
-        this.savesReplayStatus.textContent = 'Recording this match — ready to export.';
+        this.savesReplayStatus.textContent = t(
+          'uiFront.saves.replayRecording',
+          undefined,
+          'Recording this match — ready to export.'
+        );
       } else if (exportReady) {
-        this.savesReplayStatus.textContent = 'Match replay ready to export (.malfreplay).';
+        this.savesReplayStatus.textContent = t(
+          'uiFront.saves.replayReadyExport',
+          undefined,
+          'Match replay ready to export (.malfreplay).'
+        );
       } else {
-        this.savesReplayStatus.textContent = 'No active replay loaded.';
+        this.savesReplayStatus.textContent = t('uiFront.saves.noReplayLoaded', undefined, 'No active replay loaded.');
       }
     }
 
@@ -9322,7 +9867,7 @@ export class DialogsController {
       if (list.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'saves-empty';
-        empty.textContent = 'No saved .malfreplay archives yet.';
+        empty.textContent = t('uiFront.saves.noReplayArchives', undefined, 'No saved .malfreplay archives yet.');
         this.replayArchiveList.appendChild(empty);
       } else {
         for (const rep of list) {
@@ -9339,11 +9884,17 @@ export class DialogsController {
           info.className = 'sl-meta';
           const lbl = document.createElement('div');
           lbl.className = 'sl-title';
-          lbl.textContent = String(rep.mapName || rep.replayId || 'Replay');
+          lbl.textContent = String(
+            rep.mapName || rep.replayId || t('uiFront.saves.replayDefault', undefined, 'Replay')
+          );
           const sub = document.createElement('div');
           sub.className = 'sl-sub';
           const dur = formatClock((rep.totalTicks || 0) / 20);
-          sub.textContent = `${dur} · ${rep.commandCount || 0} cmds`;
+          sub.textContent = t(
+            'uiFront.saves.replayMeta',
+            { dur, cmds: rep.commandCount || 0 },
+            `${dur} · ${rep.commandCount || 0} cmds`
+          );
           info.append(lbl, sub);
 
           const actions = document.createElement('div');
@@ -9353,7 +9904,10 @@ export class DialogsController {
           playBtn.type = 'button';
           playBtn.className = 'bt';
           playBtn.innerHTML =
-            '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 3.5l7 4.5-7 4.5z"/></svg><span>PLAY</span>';
+            '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 3.5l7 4.5-7 4.5z"/></svg>';
+          const playSpan = document.createElement('span');
+          playSpan.textContent = t('uiFront.saves.playBtn', undefined, 'PLAY');
+          playBtn.appendChild(playSpan);
           playBtn.addEventListener('click', () => {
             this.onUiClick();
             this.onPlayStoredReplay(rep.replayId);
@@ -9362,16 +9916,24 @@ export class DialogsController {
           const pubBtn = document.createElement('button');
           pubBtn.type = 'button';
           pubBtn.className = 'bt';
-          pubBtn.textContent = 'PUBLISH';
+          pubBtn.textContent = t('uiFront.saves.publishBtn', undefined, 'PUBLISH');
           pubBtn.addEventListener('click', () => {
             this.onUiClick();
             this._savesPublishTargetSource = rep.replayId;
             if (this.savesPublishPanel) this.savesPublishPanel.hidden = false;
             if (this.savesPublishResult) this.savesPublishResult.hidden = true;
             if (this.savesPublishTitle) {
-              this.savesPublishTitle.value = String(rep.mapName || rep.replayId || 'MALFUTURE Replay');
+              this.savesPublishTitle.value = String(
+                rep.mapName || rep.replayId || t('uiFront.saves.defaultPublishTitle', undefined, 'MALFUTURE Replay')
+              );
             }
-            if (this.savesPublishStatus) this.savesPublishStatus.textContent = 'Edit title and click Upload & Copy.';
+            if (this.savesPublishStatus) {
+              this.savesPublishStatus.textContent = t(
+                'uiFront.publish.editAndUploadSaves',
+                undefined,
+                'Edit title and click Upload & Copy.'
+              );
+            }
             this.savesPublishTitle?.focus();
           });
 
@@ -9380,7 +9942,7 @@ export class DialogsController {
           delBtn.className = 'bt ib sl-del-btn';
           delBtn.innerHTML =
             '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4"/></svg>';
-          delBtn.setAttribute('aria-label', 'Delete replay archive');
+          delBtn.setAttribute('aria-label', t('uiFront.saves.deleteReplayAria', undefined, 'Delete replay archive'));
           delBtn.addEventListener('click', () => {
             this.onUiClick();
             this.onDeleteStoredReplay(rep.replayId);
@@ -9397,7 +9959,9 @@ export class DialogsController {
   async _copyTextToClipboard(text: string, statusEl: HTMLElement | null, successMsg: string): Promise<boolean> {
     const copied = await copyTextToClipboard(text);
     if (statusEl) {
-      statusEl.textContent = copied ? successMsg : 'Ready — copy URL from field below.';
+      statusEl.textContent = copied
+        ? successMsg
+        : t('uiFront.publish.copyFallback', undefined, 'Ready — copy URL from field below.');
     }
     return copied;
   }
@@ -9454,7 +10018,11 @@ export class DialogsController {
       resultEl.hidden = false;
       urlEl.value = state.url;
       openEl.href = state.url;
-      void this._copyTextToClipboard(state.url, statusEl, 'Published & share link copied to clipboard!');
+      void this._copyTextToClipboard(
+        state.url,
+        statusEl,
+        t('uiFront.publish.publishedCopied', undefined, 'Published & share link copied to clipboard!')
+      );
     } else if (resultEl && !state.url) {
       resultEl.hidden = true;
     }
@@ -9669,8 +10237,12 @@ function createFactionStepper(
   return buildStepper(doc, {
     control: 'faction',
     valueText: formatShortFaction(faction),
-    prevLabel: `Previous faction for slot ${slotIndex + 1}`,
-    nextLabel: `Next faction for slot ${slotIndex + 1}`,
+    prevLabel: t(
+      'uiFront.lobby.slot.prevFactionAria',
+      { n: slotIndex + 1 },
+      `Previous faction for slot ${slotIndex + 1}`
+    ),
+    nextLabel: t('uiFront.lobby.slot.nextFactionAria', { n: slotIndex + 1 }, `Next faction for slot ${slotIndex + 1}`),
     title: factionBrief.tooltip,
     extraClass: 'lobby-slot-faction',
     onStep,
@@ -9685,9 +10257,12 @@ function createMonolithRoleStepper(
 ): HTMLElement {
   return buildStepper(doc, {
     control: 'team',
-    valueText: curRole === 'defender' ? 'DEFENDER' : 'ATTACKER',
-    prevLabel: `Previous side for slot ${slotIndex + 1}`,
-    nextLabel: `Next side for slot ${slotIndex + 1}`,
+    valueText:
+      curRole === 'defender'
+        ? t('uiFront.debrief.monolith.roleDefender', undefined, 'DEFENDER')
+        : t('uiFront.debrief.monolith.roleAttacker', undefined, 'ATTACKER'),
+    prevLabel: t('uiFront.lobby.slot.prevSideAria', { n: slotIndex + 1 }, `Previous side for slot ${slotIndex + 1}`),
+    nextLabel: t('uiFront.lobby.slot.nextSideAria', { n: slotIndex + 1 }, `Next side for slot ${slotIndex + 1}`),
     extraClass: `lobby-slot-team lobby-slot-role is-${curRole}`,
     onStep,
   });
@@ -9701,17 +10276,14 @@ function createAllianceTeamStepper(
 ): HTMLElement {
   return buildStepper(doc, {
     control: 'team',
-    valueText: `TEAM ${curTeam}`,
-    prevLabel: `Previous team for slot ${slotIndex + 1}`,
-    nextLabel: `Next team for slot ${slotIndex + 1}`,
+    valueText: t('uiFront.lobby.slot.teamNum', { n: curTeam }, `TEAM ${curTeam}`),
+    prevLabel: t('uiFront.lobby.slot.prevTeamAria', { n: slotIndex + 1 }, `Previous team for slot ${slotIndex + 1}`),
+    nextLabel: t('uiFront.lobby.slot.nextTeamAria', { n: slotIndex + 1 }, `Next team for slot ${slotIndex + 1}`),
     extraClass: 'lobby-slot-team',
     onStep,
   });
 }
 
 function formatClock(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  return formatDurationClock(sec);
 }

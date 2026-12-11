@@ -9,6 +9,7 @@
 
 import type { FactionId } from '../game/types.js';
 import { BUILDINGS, POWERS, getDefName, getFactionCallsign } from '../game/config.js';
+import { formatCredits, getContentLocale, isCjkLocale, t } from '../i18n/format.js';
 
 export const SUPPORTED_AI_FACTIONS: readonly FactionId[] = Object.freeze([
   'ironbloom',
@@ -222,49 +223,85 @@ const DEFAULT_TRANSLATE_TIMEOUT_MS = 6_000;
 const DEFAULT_DOWNLOAD_STALL_TIMEOUT_MS = 12_000;
 const MAX_INFLIGHT_BANTER = 2;
 
-const MODEL_IO_OPTIONS = Object.freeze({
-  expectedInputs: [{ type: 'text', languages: ['en'] }],
-  expectedOutputs: [{ type: 'text', languages: ['en'] }],
-});
+function buildModelIoOptions(lang: string): {
+  expectedInputs: Array<{ type: 'text'; languages: string[] }>;
+  expectedOutputs: Array<{ type: 'text'; languages: string[] }>;
+} {
+  return {
+    expectedInputs: [{ type: 'text', languages: [lang] }],
+    expectedOutputs: [{ type: 'text', languages: [lang] }],
+  };
+}
+
+function getPromptApiLanguage(): string {
+  return baseLangCode(getContentLocale());
+}
 
 const VALID_GRADES = new Set(['S', 'A', 'B', 'C', 'D']);
 
-export const FACTION_AI_PERSONAS: Readonly<Record<FactionId, FactionAiPersona>> = Object.freeze({
+interface StaticPersonaDefaults {
+  readonly name: string;
+  readonly primer: string;
+  readonly signoff: string;
+}
+
+const DEFAULT_FACTION_PERSONAS: Readonly<Record<FactionId, StaticPersonaDefaults>> = Object.freeze({
   ironbloom: {
     name: 'Ironbloom Syndicate',
-    callsign: getFactionCallsign('ironbloom'),
     primer:
       'You are the Forge-Marshal of Ironbloom Syndicate: blue-collar armored unionists forged in blast furnaces. Speak with gritty industrial solidarity, steel resolve, and blunt tactical confidence.',
     signoff: 'Steel holds. The Union endures.',
   },
   glassbone: {
     name: 'Glassbone Collective',
-    callsign: getFactionCallsign('glassbone'),
     primer:
       'You are the Prism Tactician of Glassbone Collective: hyper-mobile desert glass-runners and laser theorists. Speak with clinical geometric precision, cold velocity, and refractive elegance.',
     signoff: 'Trajectory locked. Refraction complete.',
   },
   chitin: {
     name: 'Chitin Covenant',
-    callsign: getFactionCallsign('chitin'),
     primer:
       'You are the Swarm Oracle of Chitin Covenant: bio-synthetic Vitrix symbionts speaking as a collective hive. Use organic, crystalline, predatory metaphors with eerie serenity.',
     signoff: 'The carapace remembers. The crystal feeds.',
   },
   aurelia: {
     name: 'Aurelia Directorate',
-    callsign: getFactionCallsign('aurelia'),
     primer:
       'You are the Orbital Director of Aurelia Directorate: aristocratic corporate oligarchs commanding hover-fleets from LEO. Speak with polished executive hauteur and cold financial lethality.',
     signoff: 'Quarterly supremacy confirmed. Disconnecting.',
   },
   rustborn: {
     name: 'Rustborn Nomads',
-    callsign: getFactionCallsign('rustborn'),
     primer:
       'You are Scrapjack of the Rustborn Nomads: defiant wasteland scavengers and convoy raiders. Speak with wry, irreverent street grit and fierce independence.',
     signoff: 'Keep the rigs rolling and the scrap hot.',
   },
+});
+
+function createLocalizedPersona(faction: FactionId): FactionAiPersona {
+  const def = DEFAULT_FACTION_PERSONAS[faction];
+  return Object.freeze({
+    get name(): string {
+      return t(`ai.persona.${faction}.name`, undefined, def.name);
+    },
+    get callsign(): string {
+      return getFactionCallsign(faction);
+    },
+    get primer(): string {
+      return t(`ai.persona.${faction}.primer`, undefined, def.primer);
+    },
+    get signoff(): string {
+      return t(`ai.persona.${faction}.signoff`, undefined, def.signoff);
+    },
+  });
+}
+
+export const FACTION_AI_PERSONAS: Readonly<Record<FactionId, FactionAiPersona>> = Object.freeze({
+  ironbloom: createLocalizedPersona('ironbloom'),
+  glassbone: createLocalizedPersona('glassbone'),
+  chitin: createLocalizedPersona('chitin'),
+  aurelia: createLocalizedPersona('aurelia'),
+  rustborn: createLocalizedPersona('rustborn'),
 });
 
 const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly string[]>>> = Object.freeze({
@@ -535,10 +572,11 @@ export function sanitizePlainText(raw: unknown, maxLen = 360): string {
 /** Text this close to its schema `maxLength` was most likely stopped by the cap, not by the model. */
 const GENERATED_CUT_MARGIN = 3;
 /** A kept sentence must be at least this long; a shorter head is no answer. */
-const MIN_KEPT_SENTENCE = 24;
-const SENTENCE_END_RE = /[.!?…]["'”’)\]]*$/;
-const SENTENCE_BREAK_RE = /[.!?…]["'”’)\]]*(?=\s)/g;
-const DANGLING_END_RE = /[-–—,;:&/]$/;
+const MIN_KEPT_SENTENCE = 22;
+const MIN_KEPT_SENTENCE_CJK = 8;
+const SENTENCE_END_RE = /[.!?…。！？]+["'”’」』)\]]*$/;
+const SENTENCE_BREAK_RE = /(?:[.!?…]+["'”’)\]]*(?=\s)|[。！？]+["'”’」』)\]]*)/g;
+const DANGLING_END_RE = /[-–—,;:、，；：&/]$/;
 
 /**
  * The schema's `maxLength` makes the model stop mid-word when it writes past the cap ("leading to
@@ -555,7 +593,8 @@ export function finishGeneratedSentence(raw: unknown, maxLen: number): string {
   const head = `${text.slice(0, maxLen)} `;
   let cut = -1;
   for (const m of head.matchAll(SENTENCE_BREAK_RE)) cut = (m.index ?? 0) + m[0].length;
-  return cut >= MIN_KEPT_SENTENCE ? head.slice(0, cut) : '';
+  const minKept = isCjkLocale() ? MIN_KEPT_SENTENCE_CJK : MIN_KEPT_SENTENCE;
+  return cut >= minKept ? head.slice(0, cut) : '';
 }
 
 /**
@@ -601,12 +640,26 @@ function normalizeEventKey(event: unknown): string {
   return raw;
 }
 
-function formatStaticTemplate(tpl: string, context: BanterContext = {}): string {
-  return tpl
-    .replace(/\{target\}/g, sanitizePlainText(context.target || context.targetFaction || 'Hostile Force', 40))
-    .replace(/\{amount\}/g, sanitizePlainText(String(context.amount ?? 300), 16))
-    .replace(/\{stance\}/g, sanitizePlainText(String(context.stance || 'hostile').toUpperCase(), 24))
-    .replace(/\{eventName\}/g, sanitizePlainText(context.eventName || context.disasterType || 'Hazard Surge', 40));
+function formatStaticBanter(
+  factionId: FactionId,
+  eventKey: string,
+  lineIdx: number,
+  fallbackTpl: string,
+  context: BanterContext = {}
+): string {
+  const defaultTarget = t('ai.banter.defaultTarget', undefined, 'Hostile Force');
+  const defaultStance = t('ai.banter.defaultStance', undefined, 'hostile');
+  const defaultEvent = t('ai.banter.defaultEvent', undefined, 'Hazard Surge');
+  return t(
+    `ai.banter.${factionId}.${eventKey}.${lineIdx}`,
+    {
+      target: sanitizePlainText(context.target || context.targetFaction || defaultTarget, 40),
+      amount: sanitizePlainText(String(context.amount ?? 300), 16),
+      stance: sanitizePlainText(String(context.stance || defaultStance).toUpperCase(), 24),
+      eventName: sanitizePlainText(context.eventName || context.disasterType || defaultEvent, 40),
+    },
+    fallbackTpl
+  );
 }
 
 function normalizeLangTag(raw: unknown): string {
@@ -648,14 +701,20 @@ function summarizeOpponents(matchSummary: MatchSummaryInput): string {
   });
 
   if (opponents.length === 0) return '';
+  const defaultOpp = t('ai.debrief.opponentDefault', undefined, 'Opponent');
+  const defeatedLbl = t('ai.debrief.statusDefeated', undefined, 'defeated');
+  const activeLbl = t('ai.debrief.statusActive', undefined, 'active');
   return opponents
     .slice(0, 5)
-    .map((t) => {
-      const facKey = normalizeFactionId(t.faction);
-      const facName = FACTION_AI_PERSONAS[facKey]?.name || sanitizePlainText(t.faction || 'Opponent', 24);
-      const status = t.defeated ? 'defeated' : 'active';
-      const kills = typeof t.kills === 'number' && t.kills > 0 ? `, ${t.kills} kills` : '';
-      return `${facName} (${status}${kills})`;
+    .map((tObj) => {
+      const facKey = normalizeFactionId(tObj.faction);
+      const facName = FACTION_AI_PERSONAS[facKey]?.name || sanitizePlainText(tObj.faction || defaultOpp, 24);
+      const status = tObj.defeated ? defeatedLbl : activeLbl;
+      const kills =
+        typeof tObj.kills === 'number' && tObj.kills > 0
+          ? t('ai.debrief.opponentKills', { kills: tObj.kills }, ', {kills} kills')
+          : '';
+      return t('ai.debrief.opponentEntry', { name: facName, status, kills }, '{name} ({status}{kills})');
     })
     .join('; ');
 }
@@ -721,52 +780,129 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
     mapLabel;
   const hotspotClause = topHotspot
     ? topHotspot.kills > 0
-      ? ` centered on ${topHotspot.placeName} (${topHotspot.kills} enemy losses seen)`
-      : ` near ${topHotspot.placeName}`
+      ? t(
+          'ai.debrief.hotspotKills',
+          { place: topHotspot.placeName, kills: topHotspot.kills },
+          ' centered on {place} ({kills} enemy losses seen)'
+        )
+      : t('ai.debrief.hotspotNear', { place: topHotspot.placeName }, ' near {place}')
     : fallbackPlace
-      ? ` across ${fallbackPlace}`
+      ? t('ai.debrief.hotspotAcross', { place: fallbackPlace }, ' across {place}')
       : '';
   const headline = victory
-    ? sanitizePlainText(`${persona.name}: Sector Secured (${tacticalGrade}-Rank)`, AI_COPY_SLOT_LIMITS.debriefHeadline)
+    ? sanitizePlainText(
+        t(
+          'ai.debrief.headlineVictory',
+          { faction: persona.name, grade: tacticalGrade },
+          '{faction}: Sector Secured ({grade}-Rank)'
+        ),
+        AI_COPY_SLOT_LIMITS.debriefHeadline
+      )
     : sanitizePlainText(
-        `${persona.name}: Command Uplink Lost (${tacticalGrade}-Rank)`,
+        t(
+          'ai.debrief.headlineDefeat',
+          { faction: persona.name, grade: tacticalGrade },
+          '{faction}: Command Uplink Lost ({grade}-Rank)'
+        ),
         AI_COPY_SLOT_LIMITS.debriefHeadline
       );
 
   // Most detailed first: the opponent and place clauses are dropped, not cut, when the line runs long.
-  const vsClause = opponentSummary ? ` against ${opponentSummary}` : '';
+  const vsClause = opponentSummary
+    ? t('ai.debrief.vsClause', { opponents: opponentSummary }, ' against {opponents}')
+    : '';
   const clauseSets = [`${vsClause}${hotspotClause}`, hotspotClause, vsClause, ''];
+  const roundedMins = Math.round(mins);
+  const creditsFormatted = formatCredits(creditsHarvested);
   const turningPoint = firstFitting(
     clauseSets.map((clauses) => {
       if (reasonStr) {
-        return `${victory ? 'Decisive outcome achieved' : 'Match decided'}${clauses} via ${reasonStr.toLowerCase()} after ${Math.round(mins)} min (${enemiesDestroyed} kills vs ${unitsLost} losses).`;
+        return victory
+          ? t(
+              'ai.debrief.turningReasonVictory',
+              {
+                clauses,
+                reason: reasonStr.toLowerCase(),
+                mins: roundedMins,
+                kills: enemiesDestroyed,
+                losses: unitsLost,
+              },
+              'Decisive outcome achieved{clauses} via {reason} after {mins} min ({kills} kills vs {losses} losses).'
+            )
+          : t(
+              'ai.debrief.turningReasonDefeat',
+              {
+                clauses,
+                reason: reasonStr.toLowerCase(),
+                mins: roundedMins,
+                kills: enemiesDestroyed,
+                losses: unitsLost,
+              },
+              'Match decided{clauses} via {reason} after {mins} min ({kills} kills vs {losses} losses).'
+            );
       }
       if (victory) {
-        return `Sustained combat efficiency${clauses} (${enemiesDestroyed} enemy kills, $${Math.round(creditsHarvested).toLocaleString()} harvested over ${Math.round(mins)} min) overwhelmed hostile production.`;
+        return t(
+          'ai.debrief.turningVictory',
+          { clauses, kills: enemiesDestroyed, credits: creditsFormatted, mins: roundedMins },
+          'Sustained combat efficiency{clauses} ({kills} enemy kills, {credits} harvested over {mins} min) overwhelmed hostile production.'
+        );
       }
-      return `Attrition${clauses} tilted against your forces after ${Math.round(mins)} min (${unitsLost} losses vs ${enemiesDestroyed} kills) before late-tier infrastructure stabilized.`;
+      return t(
+        'ai.debrief.turningDefeat',
+        { clauses, mins: roundedMins, losses: unitsLost, kills: enemiesDestroyed },
+        'Attrition{clauses} tilted against your forces after {mins} min ({losses} losses vs {kills} kills) before late-tier infrastructure stabilized.'
+      );
     }),
     AI_COPY_SLOT_LIMITS.debriefTurningPoint
   );
 
   const strengths = [];
   if (topHotspot && topHotspot.kills >= 2) {
-    strengths.push(`Held ${topHotspot.placeName} under pressure (${topHotspot.kills} enemy losses seen there).`);
+    strengths.push(
+      t(
+        'ai.debrief.strengthHotspot',
+        { place: topHotspot.placeName, kills: topHotspot.kills },
+        'Held {place} under pressure ({kills} enemy losses seen there).'
+      )
+    );
   }
   if (kdRatio >= 1.4 || enemiesDestroyed >= 10) {
-    strengths.push(`Strong engagement trade ratio (${enemiesDestroyed} kills vs ${unitsLost} losses).`);
+    strengths.push(
+      t(
+        'ai.debrief.strengthKd',
+        { kills: enemiesDestroyed, losses: unitsLost },
+        'Strong engagement trade ratio ({kills} kills vs {losses} losses).'
+      )
+    );
   }
   if (incomePerMin >= 900 || creditsHarvested >= 6000) {
-    strengths.push(`Robust Vitrix harvesting ($${Math.round(creditsHarvested).toLocaleString()} total secured).`);
+    strengths.push(
+      t(
+        'ai.debrief.strengthHarvest',
+        { credits: creditsFormatted },
+        'Robust Vitrix harvesting ({credits} total secured).'
+      )
+    );
   }
   if (buildingsBuilt >= 6) {
-    strengths.push(`Consistent base expansion (${buildingsBuilt} structures constructed).`);
+    strengths.push(
+      t(
+        'ai.debrief.strengthExpansion',
+        { buildings: buildingsBuilt },
+        'Consistent base expansion ({buildings} structures constructed).'
+      )
+    );
   }
   if (strengths.length === 0) {
     strengths.push(
       unitsTrained > 0
-        ? `Maintained active production (${unitsTrained} units deployed).`
-        : 'Preserved core command assets through opening phase.'
+        ? t(
+            'ai.debrief.strengthProduction',
+            { units: unitsTrained },
+            'Maintained active production ({units} units deployed).'
+          )
+        : t('ai.debrief.strengthOpening', undefined, 'Preserved core command assets through opening phase.')
     );
   }
 
@@ -775,19 +911,45 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
   const repairName = getDefName(BUILDINGS.repairbay, factionKey);
   const improvements = [];
   if (incomePerMin < 850) {
-    improvements.push('Expand earlier to secondary Vitrix fields and Salvage Relays to sustain dual-factory output.');
+    improvements.push(
+      t(
+        'ai.debrief.improveExpand',
+        undefined,
+        'Expand earlier to secondary Vitrix fields and Salvage Relays to sustain dual-factory output.'
+      )
+    );
   }
   if (unitsLost > Math.max(4, enemiesDestroyed)) {
-    improvements.push(`Use attack-move formations and ${repairName} drones to preserve veteran squads.`);
+    improvements.push(
+      t(
+        'ai.debrief.improvePreserve',
+        { repairName },
+        'Use attack-move formations and {repairName} drones to preserve veteran squads.'
+      )
+    );
   }
   if (buildingsBuilt < 5) {
-    improvements.push('Scale power and tech buildings faster to unlock Tier 2/3 armor and commander powers.');
+    improvements.push(
+      t(
+        'ai.debrief.improveTech',
+        undefined,
+        'Scale power and tech buildings faster to unlock Tier 2/3 armor and commander powers.'
+      )
+    );
   }
   while (improvements.length < 2) {
     improvements.push(
       improvements.length === 0
-        ? 'Keep scouts cycling around contested Singularity Cores and caches for map control.'
-        : `Coordinate ${reconPowerName} cooldowns before committing main armor columns.`
+        ? t(
+            'ai.debrief.improveScouts',
+            undefined,
+            'Keep scouts cycling around contested Singularity Cores and caches for map control.'
+          )
+        : t(
+            'ai.debrief.improveRecon',
+            { reconPowerName },
+            'Coordinate {reconPowerName} cooldowns before committing main armor columns.'
+          )
     );
   }
 
@@ -880,111 +1042,100 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
   Record<
     MapSignTone,
     {
-      tickers: readonly ((a: string, b: string, sector: string) => string)[];
-      ads: readonly ((a: string, b: string) => string)[];
-      shops: readonly ((tokenA: string, tokenB: string) => string)[];
+      tickers: readonly string[];
+      ads: readonly string[];
+      shops: readonly string[];
     }
   >
 > = Object.freeze({
   corporate: {
     tickers: [
-      (a, b) => `AURELIA EXCHANGE // ${a} FUTURES UP +6% — ${b} SENSOR LINK NOMINAL`,
-      (a, b, sec) => `ORBITAL BOARD // ${sec} ZONING LOCKED AROUND ${a} & ${b}`,
-      (a, b) => `SYNDICATE WIRE // CONVOY PRIORITY CORRIDOR OPEN FROM ${a} TO ${b}`,
+      'AURELIA EXCHANGE // {a} FUTURES UP +6% — {b} SENSOR LINK NOMINAL',
+      'ORBITAL BOARD // {sector} ZONING LOCKED AROUND {a} & {b}',
+      'SYNDICATE WIRE // CONVOY PRIORITY CORRIDOR OPEN FROM {a} TO {b}',
     ],
     ads: [
-      (a) => `CHROME OPTICS: CLEAR VISION OVER ${a}`,
-      (_, b) => `ORBITAL CREDIT: INSURE CARGO AT ${b}`,
-      (a) => `HELIO SYNTH: LUXURY QUARTERS IN ${a}`,
+      'CHROME OPTICS: CLEAR VISION OVER {a}',
+      'ORBITAL CREDIT: INSURE CARGO AT {b}',
+      'HELIO SYNTH: LUXURY QUARTERS IN {a}',
     ],
-    shops: [(a) => `${a} NOODLE SYNTH`, (_, b) => `${b} BIOMED LOUNGE`, (a) => `${a} DATA BROKER`],
+    shops: ['{a} NOODLE SYNTH', '{b} BIOMED LOUNGE', '{a} DATA BROKER'],
   },
   industrial: {
     tickers: [
-      (a, b) => `FORGE DISPATCH // ${a} SMELTERS AT CAPACITY — ${b} RAIL CLEAR`,
-      (a, b, sec) => `HEAVY GRID // ALLOY HAULERS CLEARED THROUGH ${sec} VIA ${a}`,
-      (a, b) => `UNION WATCH // CHECK COOLANT PRESSURE FROM ${a} TO ${b}`,
+      'FORGE DISPATCH // {a} SMELTERS AT CAPACITY — {b} RAIL CLEAR',
+      'HEAVY GRID // ALLOY HAULERS CLEARED THROUGH {sector} VIA {a}',
+      'UNION WATCH // CHECK COOLANT PRESSURE FROM {a} TO {b}',
     ],
-    ads: [
-      (a) => `SLAG-CAST ARMOR · FORGED IN ${a}`,
-      (_, b) => `HEAVY TORQUE RIGS AT ${b} YARDS`,
-      (a) => `NO-STOP SHIFTS // ${a} REFINERY`,
-    ],
-    shops: [(a) => `${a} ARC WELDING`, (_, b) => `${b} STEAM WORKS`, (a) => `${a} ALLOY FOUNDRY`],
+    ads: ['SLAG-CAST ARMOR · FORGED IN {a}', 'HEAVY TORQUE RIGS AT {b} YARDS', 'NO-STOP SHIFTS // {a} REFINERY'],
+    shops: ['{a} ARC WELDING', '{b} STEAM WORKS', '{a} ALLOY FOUNDRY'],
   },
   frontier: {
     tickers: [
-      (a, b) => `OUTPOST WIRE // CONVOYS RUNNING LIGHTS-ON PAST ${a} & ${b}`,
-      (a, b, sec) => `SCAV NET // ${sec} SALVAGE CLAIMS HOT AROUND ${b}`,
-      (a, b) => `DUST ADVISORY // KEEP FILTERS SEALED BETWEEN ${a} AND ${b}`,
+      'OUTPOST WIRE // CONVOYS RUNNING LIGHTS-ON PAST {a} & {b}',
+      'SCAV NET // {sector} SALVAGE CLAIMS HOT AROUND {b}',
+      'DUST ADVISORY // KEEP FILTERS SEALED BETWEEN {a} AND {b}',
     ],
-    ads: [
-      (a) => `DUST-PROOF TURBINES AT ${a} DEPOT`,
-      (_, b) => `CASH FOR CORES · ${b} SWAP MEET`,
-      (a) => `RUSTBORN FUEL — PURE OCTANE NEAR ${a}`,
-    ],
-    shops: [(a) => `${a} SALVAGE CO`, (_, b) => `${b} TURBINE YARD`, (a) => `${a} WATER STILLS`],
+    ads: ['DUST-PROOF TURBINES AT {a} DEPOT', 'CASH FOR CORES · {b} SWAP MEET', 'RUSTBORN FUEL — PURE OCTANE NEAR {a}'],
+    shops: ['{a} SALVAGE CO', '{b} TURBINE YARD', '{a} WATER STILLS'],
   },
   bio: {
     tickers: [
-      (a, b) => `XENO MONITOR // VITRIX BLOOM DETECTED NEAR ${b} — SEAL ${a}`,
-      (a, b, sec) => `BIOSPHERE WIRE // ${sec} SPORE DRIFT CROSSING ${a} CORRIDOR`,
-      (a, b) => `CONTAINMENT NET // CARAPACE SIGNATURES REPORTED AROUND ${b}`,
+      'XENO MONITOR // VITRIX BLOOM DETECTED NEAR {b} — SEAL {a}',
+      'BIOSPHERE WIRE // {sector} SPORE DRIFT CROSSING {a} CORRIDOR',
+      'CONTAINMENT NET // CARAPACE SIGNATURES REPORTED AROUND {b}',
     ],
     ads: [
-      (a) => `VITRIX RECOMBINATION · ${a} CLINIC`,
-      (_, b) => `SEALED REBREATHERS FOR ${b} CROSSINGS`,
-      (a) => `CLEAN GENOMICS // ${a} QUARANTINE`,
+      'VITRIX RECOMBINATION · {a} CLINIC',
+      'SEALED REBREATHERS FOR {b} CROSSINGS',
+      'CLEAN GENOMICS // {a} QUARANTINE',
     ],
-    shops: [(a) => `${a} MYCO LABS`, (_, b) => `${b} SPORE APOTHECARY`, (a) => `${a} CRYO CLINIC`],
+    shops: ['{a} MYCO LABS', '{b} SPORE APOTHECARY', '{a} CRYO CLINIC'],
   },
   military: {
     tickers: [
-      (a, b) => `SECTOR COMMAND // OVERWATCH ACTIVE OVER ${a} AND ${b}`,
-      (a, b, sec) => `TACTICAL WIRE // ${sec} ARMOR COLUMNS STAGING NEAR ${a}`,
-      (a, b) => `FIRE CONTROL // RADAR LOCK SWEPT FROM ${a} THROUGH ${b}`,
+      'SECTOR COMMAND // OVERWATCH ACTIVE OVER {a} AND {b}',
+      'TACTICAL WIRE // {sector} ARMOR COLUMNS STAGING NEAR {a}',
+      'FIRE CONTROL // RADAR LOCK SWEPT FROM {a} THROUGH {b}',
     ],
-    ads: [
-      (a) => `AEGIS PLATING · TRUSTED AT ${a}`,
-      (_, b) => `ORBITAL TARGETING OPTICS · ${b}`,
-      (a) => `ENLIST TODAY — DEFEND ${a} SECTOR`,
-    ],
-    shops: [(a) => `${a} MUNITIONS`, (_, b) => `${b} ARMORY BAY`, (a) => `${a} COMBAT RATIONS`],
+    ads: ['AEGIS PLATING · TRUSTED AT {a}', 'ORBITAL TARGETING OPTICS · {b}', 'ENLIST TODAY — DEFEND {a} SECTOR'],
+    shops: ['{a} MUNITIONS', '{b} ARMORY BAY', '{a} COMBAT RATIONS'],
   },
   blackout: {
     tickers: [
-      (a, b) => `GRID BLACKOUT // ${a} SUBSTATIONS DARK — REROUTE PAST ${b}`,
-      (a, b, sec) => `EMERGENCY WIRE // AUX POWER ONLY IN ${sec} AROUND ${a}`,
-      (a, b) => `SHADOW NET // UNLIT ARMOR MOVING BETWEEN ${a} AND ${b}`,
+      'GRID BLACKOUT // {a} SUBSTATIONS DARK — REROUTE PAST {b}',
+      'EMERGENCY WIRE // AUX POWER ONLY IN {sector} AROUND {a}',
+      'SHADOW NET // UNLIT ARMOR MOVING BETWEEN {a} AND {b}',
     ],
     ads: [
-      (a) => `AUX FUEL CELLS · SURVIVE ${a} DARK`,
-      (_, b) => `INFRARED VISORS AT ${b} BLACK MARKET`,
-      (a) => `STATIC-FREE RADIOS // ${a} BUNKER`,
+      'AUX FUEL CELLS · SURVIVE {a} DARK',
+      'INFRARED VISORS AT {b} BLACK MARKET',
+      'STATIC-FREE RADIOS // {a} BUNKER',
     ],
-    shops: [(a) => `${a} BATTERY DEPOT`, (_, b) => `${b} DARKNET RELAY`, (a) => `${a} FLARE CO`],
+    shops: ['{a} BATTERY DEPOT', '{b} DARKNET RELAY', '{a} FLARE CO'],
   },
 });
 
-const TICKER_ROTATION_TEMPLATES: ReadonlyArray<
-  (ctx: {
-    sector: string;
-    district: string;
-    landmark: string;
-    faction: string;
-    credits: number;
-    alloy: number;
-    bridges: string;
-    tunnels: string;
-  }) => string
-> = [
-  (c) => `ORBITAL WIRE // ${c.sector} GRID STABLE — ${c.district} TELEMETRY NOMINAL`,
-  (c) => `RECON ATLAS // ${c.landmark} SENSORS ACTIVE — WATCH ${c.district} FLANKS`,
-  (c) => `LOGISTICS NET // ${c.faction} RESERVE ${c.credits} CR // ${c.alloy}T ALLOY ON LEDGER`,
-  (c) => `TRANSIT ADVISORY // ${c.bridges} — ${c.tunnels} PAST ${c.landmark}`,
-  (c) => `NEON ATLAS // ORBITAL SCAN SWEEPING ${c.district} & ${c.landmark}`,
-  (c) => `MAGLEV DISPATCH // CARGO RELAYS LOCKED ACROSS ${c.sector} CORRIDORS`,
-];
+const TICKER_ROTATION_TEMPLATES: readonly string[] = Object.freeze([
+  'ORBITAL WIRE // {sector} GRID STABLE — {district} TELEMETRY NOMINAL',
+  'RECON ATLAS // {landmark} SENSORS ACTIVE — WATCH {district} FLANKS',
+  'LOGISTICS NET // {faction} RESERVE {credits} CR // {alloy}T ALLOY ON LEDGER',
+  'TRANSIT ADVISORY // {bridges} — {tunnels} PAST {landmark}',
+  'NEON ATLAS // ORBITAL SCAN SWEEPING {district} & {landmark}',
+  'MAGLEV DISPATCH // CARGO RELAYS LOCKED ACROSS {sector} CORRIDORS',
+]);
+
+function renderThemeTemplate(
+  tone: MapSignTone,
+  kind: 'ticker' | 'ad' | 'shop',
+  idx: number,
+  params: { a: string; b: string; sector?: string }
+): string {
+  const bank = THEME_SIGNAGE_FALLBACKS[tone];
+  const list = kind === 'ticker' ? bank.tickers : kind === 'ad' ? bank.ads : bank.shops;
+  const fallback = list[idx % list.length];
+  return t(`ai.theme.${tone}.${kind}.${idx % list.length}`, params, fallback);
+}
 
 /**
  * Deterministic theme-authored signage/ad/lore generator grounded in canonical map place names
@@ -995,7 +1146,8 @@ export function buildDeterministicMatchSignageCopy(
 ): MatchSignageCopyBatchResult {
   const tone = normalizeSignTone(input.signTone);
   const bank = THEME_SIGNAGE_FALLBACKS[tone];
-  const sector = sanitizePlainText(input.mapName || input.mapId || 'SECTOR 07', 26).toUpperCase() || 'SECTOR 07';
+  const defaultSector = t('ai.ticker.defaultSector', undefined, 'SECTOR 07');
+  const sector = sanitizePlainText(input.mapName || input.mapId || defaultSector, 26).toUpperCase() || defaultSector;
   const districts = (Array.isArray(input.districtNames) ? input.districtNames : [])
     .map((d) => sanitizePlainText(d, 24).toUpperCase())
     .filter(Boolean);
@@ -1003,27 +1155,37 @@ export function buildDeterministicMatchSignageCopy(
     .map((l) => sanitizePlainText(l, 24).toUpperCase())
     .filter(Boolean);
   const allPlaces = [...new Set([...districts, ...landmarks])];
-  const placeA = districts[0] || allPlaces[0] || `${sector} CORE`;
+  const placeA = districts[0] || allPlaces[0] || t('ai.ticker.sectorCore', { sector }, '{sector} CORE');
   const placeB = landmarks[0] || allPlaces[1] || districts[1] || placeA;
   const placeC = allPlaces[2] || placeB;
   const tokA = compactPlaceToken(placeA, 10);
   const tokB = compactPlaceToken(placeB, 10);
 
   const tickerLines = bank.tickers
-    .map((fn, idx) =>
+    .map((_, idx) =>
       sanitizePlainText(
-        fn(idx % 2 === 0 ? placeA : placeC, placeB, sector),
+        renderThemeTemplate(tone, 'ticker', idx, { a: idx % 2 === 0 ? placeA : placeC, b: placeB, sector }),
         AI_COPY_SLOT_LIMITS.tickerHeadline
       ).toUpperCase()
     )
     .filter(Boolean);
 
   const adSlogans = bank.ads
-    .map((fn) => sanitizePlainText(fn(placeA, placeB), AI_COPY_SLOT_LIMITS.adSlogan).toUpperCase())
+    .map((_, idx) =>
+      sanitizePlainText(
+        renderThemeTemplate(tone, 'ad', idx, { a: placeA, b: placeB }),
+        AI_COPY_SLOT_LIMITS.adSlogan
+      ).toUpperCase()
+    )
     .filter(Boolean);
 
   const shopNames = bank.shops
-    .map((fn) => sanitizePlainText(fn(tokA, tokB), AI_COPY_SLOT_LIMITS.shopName).toUpperCase())
+    .map((_, idx) =>
+      sanitizePlainText(
+        renderThemeTemplate(tone, 'shop', idx, { a: tokA, b: tokB }),
+        AI_COPY_SLOT_LIMITS.shopName
+      ).toUpperCase()
+    )
     .filter(Boolean);
 
   // Fallback lore is the authored line per kit, unchanged: the input carries no site positions, so
@@ -1054,7 +1216,9 @@ export function buildDeterministicMatchSignageCopy(
  * and HUD tickers when on-device Chrome `LanguageModel` is unavailable.
  */
 export function buildDeterministicSectorHeadline(context: SectorTickerContext = {}): SectorTickerResult {
-  const sector = sanitizePlainText(context.mapName || context.mapId || 'SECTOR 07', 26).toUpperCase() || 'SECTOR 07';
+  const defaultSector = t('ai.ticker.defaultSector', undefined, 'SECTOR 07');
+  const sector =
+    sanitizePlainText(context.mapName || context.mapId || defaultSector, 26).toUpperCase() || defaultSector;
   const factionId = normalizeFactionId(context.faction);
   const factionLabel = sanitizePlainText(FACTION_AI_PERSONAS[factionId]?.name || factionId, 18).toUpperCase();
   const credits = Math.max(0, Math.round(Number(context.credits ?? 0)));
@@ -1070,7 +1234,10 @@ export function buildDeterministicSectorHeadline(context: SectorTickerContext = 
     0,
     Math.floor(Number(context.matchTimeSec ?? 0) / 18) + Math.floor(Number(context.seed ?? 0))
   );
-  const district = districts.length > 0 ? districts[timeBucket % districts.length] : `${sector} CORE`;
+  const district =
+    districts.length > 0
+      ? districts[timeBucket % districts.length]
+      : t('ai.ticker.sectorCore', { sector }, '{sector} CORE');
   const landmark =
     landmarks.length > 0
       ? landmarks[timeBucket % landmarks.length]
@@ -1080,8 +1247,14 @@ export function buildDeterministicSectorHeadline(context: SectorTickerContext = 
   const bridgeCount = Math.max(0, Math.round(Number(context.bridgeCount ?? 0)));
   const intactBridges = Math.max(0, Math.round(Number(context.intactBridges ?? bridgeCount)));
   const tunnelCount = Math.max(0, Math.round(Number(context.tunnelCount ?? 0)));
-  const bridges = bridgeCount > 0 ? `${intactBridges}/${bridgeCount} BRIDGES ONLINE` : 'SURFACE LANES OPEN';
-  const tunnels = tunnelCount > 0 ? `${tunnelCount} SUB-TUNNELS ACTIVE` : 'NO SUB-CORRIDORS';
+  const bridges =
+    bridgeCount > 0
+      ? t('ai.ticker.bridgesOnline', { intact: intactBridges, total: bridgeCount }, '{intact}/{total} BRIDGES ONLINE')
+      : t('ai.ticker.surfaceLanesOpen', undefined, 'SURFACE LANES OPEN');
+  const tunnels =
+    tunnelCount > 0
+      ? t('ai.ticker.subTunnelsActive', { count: tunnelCount }, '{count} SUB-TUNNELS ACTIVE')
+      : t('ai.ticker.noSubCorridors', undefined, 'NO SUB-CORRIDORS');
 
   let headline = '';
   const disaster = sanitizePlainText(context.activeDisaster || '', 24).toUpperCase();
@@ -1089,30 +1262,53 @@ export function buildDeterministicSectorHeadline(context: SectorTickerContext = 
   const unitsLost = Math.max(0, Math.round(Number(context.unitsLost ?? 0)));
 
   if (context.superweaponReady || swPct >= 100) {
-    headline = `RED ALERT // SUPERWEAPON ARRAY ARMED IN ${sector} — IMPACT IMMINENT`;
+    headline = t(
+      'ai.ticker.superweaponArmed',
+      { sector },
+      'RED ALERT // SUPERWEAPON ARRAY ARMED IN {sector} — IMPACT IMMINENT'
+    );
   } else if (disaster) {
-    headline = `HAZARD WIRE // ${disaster} DETECTED OVER ${landmark} — REROUTE UNITS`;
+    headline = t(
+      'ai.ticker.hazardWire',
+      { disaster, landmark },
+      'HAZARD WIRE // {disaster} DETECTED OVER {landmark} — REROUTE UNITS'
+    );
   } else if (swPct >= 65 && timeBucket % 2 === 0) {
-    headline = `ORBITAL SCAN // ${factionLabel} STRATEGIC CAPACITOR AT ${swPct}% IN ${sector}`;
+    headline = t(
+      'ai.ticker.orbitalScan',
+      { faction: factionLabel, pct: swPct, sector },
+      'ORBITAL SCAN // {faction} STRATEGIC CAPACITOR AT {pct}% IN {sector}'
+    );
   } else if (bridgeCount > 0 && intactBridges < bridgeCount && timeBucket % 3 === 1) {
-    headline = `INFRASTRUCTURE ALERT // BRIDGE SPAN SEVERED NEAR ${landmark} — ${bridges}`;
+    headline = t(
+      'ai.ticker.bridgeSevered',
+      { landmark, bridges },
+      'INFRASTRUCTURE ALERT // BRIDGE SPAN SEVERED NEAR {landmark} — {bridges}'
+    );
   } else if (unitsLost >= 10 && timeBucket % 4 === 2) {
-    headline = `COMBAT WIRE // ${unitsLost} CHASSIS SCRAPPED ACROSS ${landmark} PERIMETER`;
+    headline = t(
+      'ai.ticker.combatWire',
+      { unitsLost, landmark },
+      'COMBAT WIRE // {unitsLost} CHASSIS SCRAPPED ACROSS {landmark} PERIMETER'
+    );
   } else if (Array.isArray(context.cachedBatchLines) && context.cachedBatchLines.length > 0 && timeBucket % 2 === 0) {
     headline = String(context.cachedBatchLines[timeBucket % context.cachedBatchLines.length] || '');
   } else if (context.signTone && timeBucket % 3 === 0) {
     const tone = normalizeSignTone(context.signTone);
-    const bank = THEME_SIGNAGE_FALLBACKS[tone];
-    headline = bank.tickers[timeBucket % bank.tickers.length](district, landmark, sector);
+    headline = renderThemeTemplate(tone, 'ticker', timeBucket, { a: district, b: landmark, sector });
   } else {
-    const template = TICKER_ROTATION_TEMPLATES[timeBucket % TICKER_ROTATION_TEMPLATES.length];
-    headline = template({ sector, district, landmark, faction: factionLabel, credits, alloy, bridges, tunnels });
+    const rotIdx = timeBucket % TICKER_ROTATION_TEMPLATES.length;
+    headline = t(
+      `ai.ticker.rot.${rotIdx}`,
+      { sector, district, landmark, faction: factionLabel, credits, alloy, bridges, tunnels },
+      TICKER_ROTATION_TEMPLATES[rotIdx]
+    );
   }
 
   return {
     headline:
       sanitizePlainText(headline, AI_COPY_SLOT_LIMITS.tickerHeadline).toUpperCase() ||
-      'ORBITAL WIRE // SECTOR TELEMETRY NOMINAL',
+      t('ai.ticker.defaultFallback', undefined, 'ORBITAL WIRE // SECTOR TELEMETRY NOMINAL'),
     source: 'fallback',
   };
 }
@@ -1146,6 +1342,8 @@ export class LocalAiManager {
   private _downloadProgress: number;
   private _downloadStalled: boolean;
   private _lastAvailability: AiAvailability | null;
+  private _resolvedModelLang: string;
+  private _sessionLang: string;
   private _destroyed: boolean;
 
   constructor(opts: LocalAiManagerOptions = {}) {
@@ -1173,6 +1371,8 @@ export class LocalAiManager {
     this._downloadProgress = 0;
     this._downloadStalled = false;
     this._lastAvailability = null;
+    this._resolvedModelLang = 'en';
+    this._sessionLang = 'en';
     this._destroyed = false;
   }
 
@@ -1205,8 +1405,14 @@ export class LocalAiManager {
     return Boolean(lm && typeof lm.availability === 'function' && typeof lm.create === 'function');
   }
 
+  private _normalizeAvailability(raw: unknown): AiAvailability {
+    return raw === 'available' || raw === 'downloadable' || raw === 'downloading' ? raw : 'unavailable';
+  }
+
   /**
    * Probe `LanguageModel.availability()` safely without triggering downloads.
+   * Checks the active content locale first; if unsupported by on-device Gemini Nano,
+   * falls back cleanly to `'en'` without throwing.
    * Returns `'available' | 'downloadable' | 'downloading' | 'unavailable'`.
    */
   async checkAvailability(): Promise<AiAvailability> {
@@ -1215,25 +1421,29 @@ export class LocalAiManager {
       this._lastAvailability = 'unavailable';
       return 'unavailable';
     }
+    const preferredLang = getPromptApiLanguage();
+    const candidates = preferredLang === 'en' ? ['en'] : [preferredLang, 'en'];
+    for (const lang of candidates) {
+      try {
+        const norm = this._normalizeAvailability(await lm.availability(buildModelIoOptions(lang)));
+        if (norm !== 'unavailable') {
+          this._resolvedModelLang = lang;
+          this._lastAvailability = norm;
+          return norm;
+        }
+      } catch {
+        // Try next candidate language or zero-arg fallback
+      }
+    }
     try {
-      const avail = await lm.availability(MODEL_IO_OPTIONS);
-      const norm: AiAvailability =
-        avail === 'available' || avail === 'downloadable' || avail === 'downloading' ? avail : 'unavailable';
+      const norm = this._normalizeAvailability(await lm.availability());
+      this._resolvedModelLang = 'en';
       this._lastAvailability = norm;
       return norm;
     } catch {
-      try {
-        const fallbackAvail = await lm.availability();
-        const norm: AiAvailability =
-          fallbackAvail === 'available' || fallbackAvail === 'downloadable' || fallbackAvail === 'downloading'
-            ? fallbackAvail
-            : 'unavailable';
-        this._lastAvailability = norm;
-        return norm;
-      } catch {
-        this._lastAvailability = 'unavailable';
-        return 'unavailable';
-      }
+      this._resolvedModelLang = 'en';
+      this._lastAvailability = 'unavailable';
+      return 'unavailable';
     }
   }
 
@@ -1244,16 +1454,23 @@ export class LocalAiManager {
     if (availability === 'available') {
       this._downloadStalled = false;
     }
-    let statusLabel = 'Unsupported on this browser/device';
+    let statusLabel = t('ai.status.unsupported', undefined, 'Unsupported on this browser/device');
     if (this._downloading || (availability === 'downloading' && !this._downloadStalled)) {
-      statusLabel = `Downloading ${Math.round(this._downloadProgress * 100)}%`;
+      statusLabel = t('ai.status.downloading', { pct: Math.round(this._downloadProgress * 100) }, 'Downloading {pct}%');
     } else if (availability === 'available') {
-      statusLabel = 'Ready';
+      statusLabel = t('ai.status.ready', undefined, 'Ready');
     } else if (this._downloadStalled) {
-      statusLabel =
-        'Stalled at 0% — Chrome requires ≥22 GB free disk space & unmetered Wi-Fi (check chrome://on-device-internals)';
+      statusLabel = t(
+        'ai.status.stalled',
+        undefined,
+        'Stalled at 0% — Chrome requires ≥22 GB free disk space & unmetered Wi-Fi (check chrome://on-device-internals)'
+      );
     } else if (availability === 'downloadable') {
-      statusLabel = 'Download Required (Chrome needs ≥22 GB free disk + unmetered Wi-Fi)';
+      statusLabel = t(
+        'ai.status.downloadRequired',
+        undefined,
+        'Download Required (Chrome needs ≥22 GB free disk + unmetered Wi-Fi)'
+      );
     }
     return {
       supported: this.isSupported(),
@@ -1280,7 +1497,12 @@ export class LocalAiManager {
     stallTimeoutMs?: number;
   } = {}): Promise<DownloadModelResult> {
     if (this._destroyed) {
-      return { ok: false, availability: 'unavailable', progress: 0, error: 'Manager destroyed' };
+      return {
+        ok: false,
+        availability: 'unavailable',
+        progress: 0,
+        error: t('ai.error.destroyed', undefined, 'Manager destroyed'),
+      };
     }
     const lm = this._getLanguageModelApi();
     if (!lm || typeof lm.create !== 'function') {
@@ -1288,7 +1510,7 @@ export class LocalAiManager {
         ok: false,
         availability: 'unavailable',
         progress: 0,
-        error: 'On-device AI is not available in this browser',
+        error: t('ai.error.notAvailable', undefined, 'On-device AI is not available in this browser'),
       };
     }
 
@@ -1298,11 +1520,11 @@ export class LocalAiManager {
         ok: false,
         availability: 'unavailable',
         progress: 0,
-        error: 'On-device model unavailable on this device',
+        error: t('ai.error.unavailable', undefined, 'On-device model unavailable on this device'),
       };
     }
 
-    if (avail === 'available' && this._baseSession) {
+    if (avail === 'available' && this._baseSession && this._sessionLang === this._resolvedModelLang) {
       this._downloadProgress = 1;
       this._downloadStalled = false;
       onProgress?.(1);
@@ -1327,17 +1549,23 @@ export class LocalAiManager {
     };
 
     try {
-      const stallMessage =
-        'Stalled at 0% — Chrome requires ≥22 GB free disk space & unmetered Wi-Fi (check chrome://on-device-internals)';
-
+      const stallMessage = t(
+        'ai.status.stalled',
+        undefined,
+        'Stalled at 0% — Chrome requires ≥22 GB free disk space & unmetered Wi-Fi (check chrome://on-device-internals)'
+      );
+      const modelLang = this._resolvedModelLang;
       const sessionPromise = lm.create({
-        ...MODEL_IO_OPTIONS,
+        ...buildModelIoOptions(modelLang),
         ...(abortController ? { signal: abortController.signal } : {}),
         initialPrompts: [
           {
             role: 'system',
-            content:
-              'You are a terse cyberpunk RTS tactical communications officer for Malfuture. Reply in plain text only without HTML or markdown.',
+            content: t(
+              'ai.prompt.systemDownload',
+              undefined,
+              'You are a terse cyberpunk RTS tactical communications officer for Malfuture. Reply in plain text only without HTML or markdown.'
+            ),
           },
         ],
         monitor: (monitor: {
@@ -1398,11 +1626,17 @@ export class LocalAiManager {
         try {
           session?.destroy?.();
         } catch {}
-        return { ok: false, availability: 'unavailable', progress: 0, error: 'Manager destroyed' };
+        return {
+          ok: false,
+          availability: 'unavailable',
+          progress: 0,
+          error: t('ai.error.destroyed', undefined, 'Manager destroyed'),
+        };
       }
 
       this._destroyBaseSession();
       this._baseSession = session;
+      this._sessionLang = modelLang;
       this._downloading = false;
       this._downloadStalled = false;
       this._downloadProgress = 1;
@@ -1434,9 +1668,17 @@ export class LocalAiManager {
     }
   }
 
+  private _getSystemPrompt(): string {
+    return t(
+      'ai.prompt.system',
+      undefined,
+      'You are a terse cyberpunk RTS tactical communications officer for Malfuture. Respond in plain text only, never HTML or markdown.'
+    );
+  }
+
   async _ensureReadyBaseSession(): Promise<LocalLanguageModelSession | null> {
     if (this._destroyed || !this._enabled) return null;
-    if (this._baseSession) return this._baseSession;
+    if (this._baseSession && this._sessionLang === this._resolvedModelLang) return this._baseSession;
     if (this._baseSessionPromise) return this._baseSessionPromise;
 
     const lm = this._getLanguageModelApi();
@@ -1446,19 +1688,17 @@ export class LocalAiManager {
     // CRITICAL: never trigger automatic download if availability !== 'available'
     const avail = await this.checkAvailability();
     if (avail !== 'available') return null;
+    if (this._baseSession && this._sessionLang !== this._resolvedModelLang) {
+      this._destroyBaseSession();
+    }
 
     const gen = this._sessionGen;
+    const modelLang = this._resolvedModelLang;
     this._baseSessionPromise = (async () => {
       try {
         const session = await createSession({
-          ...MODEL_IO_OPTIONS,
-          initialPrompts: [
-            {
-              role: 'system',
-              content:
-                'You are a terse cyberpunk RTS tactical communications officer for Malfuture. Respond in plain text only, never HTML or markdown.',
-            },
-          ],
+          ...buildModelIoOptions(modelLang),
+          initialPrompts: [{ role: 'system', content: this._getSystemPrompt() }],
         });
         if (this._destroyed || !this._enabled || gen !== this._sessionGen) {
           try {
@@ -1467,6 +1707,7 @@ export class LocalAiManager {
           return null;
         }
         this._baseSession = session;
+        this._sessionLang = modelLang;
         return session;
       } catch {
         return null;
@@ -1486,7 +1727,7 @@ export class LocalAiManager {
   async _ensureModeSession(mode: SamplingMode): Promise<LocalLanguageModelSession | null> {
     if (this._destroyed || !this._enabled) return null;
     const ready = this._modeSessions.get(mode);
-    if (ready) return ready;
+    if (ready && this._sessionLang === this._resolvedModelLang) return ready;
     const pending = this._modeSessionPromises.get(mode);
     if (pending) return pending;
     const gen = this._sessionGen;
@@ -1495,24 +1736,23 @@ export class LocalAiManager {
       if (!lm || typeof lm.create !== 'function') return null;
       const avail = await this.checkAvailability();
       if (avail !== 'available' || this._destroyed || !this._enabled || gen !== this._sessionGen) return null;
+      if (this._sessionLang !== this._resolvedModelLang && (this._baseSession || this._modeSessions.size > 0)) {
+        this._destroyBaseSession();
+      }
+      const modelLang = this._resolvedModelLang;
+      const activeGen = this._sessionGen;
       let session: LocalLanguageModelSession | null = null;
       try {
         session = await lm.create({
-          ...MODEL_IO_OPTIONS,
+          ...buildModelIoOptions(modelLang),
           samplingMode: mode,
-          initialPrompts: [
-            {
-              role: 'system',
-              content:
-                'You are a terse cyberpunk RTS tactical communications officer for Malfuture. Respond in plain text only, never HTML or markdown.',
-            },
-          ],
+          initialPrompts: [{ role: 'system', content: this._getSystemPrompt() }],
         });
       } catch {
         session = await this._ensureReadyBaseSession();
       }
       if (!session) return null;
-      if (this._destroyed || !this._enabled || gen !== this._sessionGen) {
+      if (this._destroyed || !this._enabled || activeGen !== this._sessionGen) {
         if (session !== this._baseSession) {
           try {
             session.destroy?.();
@@ -1520,6 +1760,7 @@ export class LocalAiManager {
         }
         return null;
       }
+      this._sessionLang = modelLang;
       this._modeSessions.set(mode, session);
       return session;
     })();
@@ -1559,7 +1800,7 @@ export class LocalAiManager {
     await prev;
     try {
       if (signal.aborted || this._destroyed || !this._enabled) {
-        throw signal.reason instanceof Error ? signal.reason : new Error('Aborted');
+        throw signal.reason instanceof Error ? signal.reason : new Error(t('ai.error.aborted', undefined, 'Aborted'));
       }
       return await fn(baseSession);
     } finally {
@@ -1573,7 +1814,10 @@ export class LocalAiManager {
   _trackAbortSignal(timeoutMs: number): { signal: AbortSignal; cleanup: () => void } {
     const controller = new AbortController();
     this._activeControllers.add(controller);
-    const timer = setTimeout(() => controller.abort(new Error('AI request timed out')), timeoutMs);
+    const timer = setTimeout(
+      () => controller.abort(new Error(t('ai.error.timeout', undefined, 'AI request timed out'))),
+      timeoutMs
+    );
     return {
       signal: controller.signal,
       cleanup: () => {
@@ -1630,10 +1874,15 @@ export class LocalAiManager {
     this._cooldowns.set(factionId, now);
 
     const staticBank = STATIC_BANTER_BANK[factionId] || STATIC_BANTER_BANK.ironbloom;
-    const lines = staticBank[eventKey] || staticBank.generic;
+    const resolvedEventKey = staticBank[eventKey] ? eventKey : 'generic';
+    const lines = staticBank[resolvedEventKey];
     const rotIdx = this._banterRotation.get(rotKey) ?? 0;
     this._banterRotation.set(rotKey, rotIdx + 1);
-    const fallbackText = sanitizePlainText(formatStaticTemplate(lines[rotIdx % lines.length], context), 200);
+    const lineIdx = rotIdx % lines.length;
+    const fallbackText = sanitizePlainText(
+      formatStaticBanter(factionId, resolvedEventKey, lineIdx, lines[lineIdx], context),
+      200
+    );
 
     if (this._destroyed || !this._enabled) {
       return {
@@ -1660,7 +1909,11 @@ export class LocalAiManager {
       }
       const persona = FACTION_AI_PERSONAS[factionId];
       const ctxSummary = sanitizePlainText(JSON.stringify(context || {}), 220);
-      const prompt = `${persona.primer}\nEvent: ${eventKey}. Context: ${ctxSummary}.\nReturn JSON {"text": "..."} with a 1-2 sentence in-character tactical radio transmission (max ${AI_COPY_SLOT_LIMITS.banterText} chars, plain text, no HTML).`;
+      const prompt = t(
+        'ai.prompt.banter',
+        { primer: persona.primer, event: eventKey, context: ctxSummary, maxLen: AI_COPY_SLOT_LIMITS.banterText },
+        '{primer}\nEvent: {event}. Context: {context}.\nReturn JSON {"text": "..."} with a 1-2 sentence in-character tactical radio transmission (max {maxLen} chars, plain text, no HTML).'
+      );
       const raw = await this._withPromptSession(baseSession, signal, (session) =>
         session.prompt(prompt, {
           responseConstraint: BANTER_JSON_SCHEMA,
@@ -1740,18 +1993,59 @@ export class LocalAiManager {
       const placeLines = (Array.isArray(matchSummary.placeKillCounts) ? matchSummary.placeKillCounts : [])
         .filter((e) => e && typeof e.placeName === 'string' && e.placeName.trim())
         .slice(0, 6)
-        .map(
-          (e) => `${sanitizePlainText(e.placeName, 40)}: ${num(e.kills)} enemy losses seen, ${num(e.losses)} own losses`
+        .map((e) =>
+          t(
+            'ai.prompt.debrief.placeEntry',
+            { placeName: sanitizePlainText(e.placeName, 40), kills: num(e.kills), losses: num(e.losses) },
+            '{placeName}: {kills} enemy losses seen, {losses} own losses'
+          )
         );
+      const outcomeWord = matchSummary.victory
+        ? t('ai.prompt.debrief.outcomeVictory', undefined, 'victory')
+        : t('ai.prompt.debrief.outcomeDefeat', undefined, 'defeat');
+      const mapClause = mapLabel ? t('ai.prompt.debrief.onMap', { mapName: mapLabel }, ' on {mapName}') : '';
       const prompt = [
         `${persona.primer}`,
-        `Analyze this completed RTS match and produce a concise Orbital Tactical Debrief JSON.`,
-        `Outcome: ${matchSummary.victory ? 'victory' : 'defeat'}${mapLabel ? ` on ${mapLabel}` : ''} after ${Math.round(durationSec / 60)} min.`,
-        `Stats: ${num(stats.enemiesDestroyed)} enemies destroyed, ${num(stats.unitsLost)} units lost, ${num(stats.unitsTrained)} units trained, ${num(stats.buildingsBuilt)} buildings built, ${num(stats.creditsHarvested)} credits harvested.`,
-        placeLines.length > 0 ? `Fighting by place: ${placeLines.join('; ')}.` : '',
-        reasonLabel ? `Victory condition / reason: ${reasonLabel}.` : '',
-        opponentSummary ? `Opponents faced: ${opponentSummary}.` : '',
-        `Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, a headline under ${DEBRIEF_PROMPT_BUDGETS.headline} characters, a turningPoint of 1-2 complete sentences under ${DEBRIEF_PROMPT_BUDGETS.turningPoint} characters referencing the outcome, the opponents and at most two of the places above when given (name no other place), 2-3 strengths and 2 improvements of one complete sentence under ${DEBRIEF_PROMPT_BUDGETS.listItem} characters each, and a commanderSignoff under ${DEBRIEF_PROMPT_BUDGETS.signoff} characters.`,
+        t(
+          'ai.prompt.debrief.intro',
+          undefined,
+          'Analyze this completed RTS match and produce a concise Orbital Tactical Debrief JSON.'
+        ),
+        t(
+          'ai.prompt.debrief.outcome',
+          { outcome: outcomeWord, mapClause, mins: Math.round(durationSec / 60) },
+          'Outcome: {outcome}{mapClause} after {mins} min.'
+        ),
+        t(
+          'ai.prompt.debrief.stats',
+          {
+            enemiesDestroyed: num(stats.enemiesDestroyed),
+            unitsLost: num(stats.unitsLost),
+            unitsTrained: num(stats.unitsTrained),
+            buildingsBuilt: num(stats.buildingsBuilt),
+            creditsHarvested: num(stats.creditsHarvested),
+          },
+          'Stats: {enemiesDestroyed} enemies destroyed, {unitsLost} units lost, {unitsTrained} units trained, {buildingsBuilt} buildings built, {creditsHarvested} credits harvested.'
+        ),
+        placeLines.length > 0
+          ? t('ai.prompt.debrief.fightingByPlace', { places: placeLines.join('; ') }, 'Fighting by place: {places}.')
+          : '',
+        reasonLabel
+          ? t('ai.prompt.debrief.reason', { reason: reasonLabel }, 'Victory condition / reason: {reason}.')
+          : '',
+        opponentSummary
+          ? t('ai.prompt.debrief.opponents', { opponents: opponentSummary }, 'Opponents faced: {opponents}.')
+          : '',
+        t(
+          'ai.prompt.debrief.requirements',
+          {
+            headlineBudget: DEBRIEF_PROMPT_BUDGETS.headline,
+            turningPointBudget: DEBRIEF_PROMPT_BUDGETS.turningPoint,
+            listItemBudget: DEBRIEF_PROMPT_BUDGETS.listItem,
+            signoffBudget: DEBRIEF_PROMPT_BUDGETS.signoff,
+          },
+          'Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, a headline under {headlineBudget} characters, a turningPoint of 1-2 complete sentences under {turningPointBudget} characters referencing the outcome, the opponents and at most two of the places above when given (name no other place), 2-3 strengths and 2 improvements of one complete sentence under {listItemBudget} characters each, and a commanderSignoff under {signoffBudget} characters.'
+        ),
       ]
         .filter(Boolean)
         .join('\n');
@@ -1880,7 +2174,11 @@ export class LocalAiManager {
           420
         );
         const prompt = [
-          `Write ONE cyberpunk orbital news ticker headline referencing real districtNames/landmarkNames (plain text JSON {"headline": "..."}, max ${AI_COPY_SLOT_LIMITS.tickerHeadline} chars) based on:`,
+          t(
+            'ai.prompt.ticker',
+            { maxLen: AI_COPY_SLOT_LIMITS.tickerHeadline },
+            'Write ONE cyberpunk orbital news ticker headline referencing real districtNames/landmarkNames (plain text JSON {"headline": "..."}, max {maxLen} chars) based on:'
+          ),
           compactCtx,
         ].join('\n');
         const raw = await this._withPromptSession(baseSession, signal, (session) =>
@@ -1945,9 +2243,26 @@ export class LocalAiManager {
           900
         );
         const prompt = [
-          `Generate grounded cyberpunk street/orbital signage copy for this RTS map in ONE JSON batch.`,
-          `Ground tickerLines, adSlogans, shopNames, and siteLore in the provided districtNames, landmarkNames, and site names.`,
-          `Max lengths: tickerLines <= ${AI_COPY_SLOT_LIMITS.tickerHeadline}, adSlogans <= ${AI_COPY_SLOT_LIMITS.adSlogan}, shopNames <= ${AI_COPY_SLOT_LIMITS.shopName}, siteLore.lore <= ${AI_COPY_SLOT_LIMITS.siteLore}. Plain text only.`,
+          t(
+            'ai.prompt.signageBatch.line1',
+            undefined,
+            'Generate grounded cyberpunk street/orbital signage copy for this RTS map in ONE JSON batch.'
+          ),
+          t(
+            'ai.prompt.signageBatch.line2',
+            undefined,
+            'Ground tickerLines, adSlogans, shopNames, and siteLore in the provided districtNames, landmarkNames, and site names.'
+          ),
+          t(
+            'ai.prompt.signageBatch.line3',
+            {
+              tickerMax: AI_COPY_SLOT_LIMITS.tickerHeadline,
+              adMax: AI_COPY_SLOT_LIMITS.adSlogan,
+              shopMax: AI_COPY_SLOT_LIMITS.shopName,
+              loreMax: AI_COPY_SLOT_LIMITS.siteLore,
+            },
+            'Max lengths: tickerLines <= {tickerMax}, adSlogans <= {adMax}, shopNames <= {shopMax}, siteLore.lore <= {loreMax}. Plain text only.'
+          ),
           compactInput,
         ].join('\n');
 
@@ -2022,10 +2337,7 @@ export class LocalAiManager {
    * Zero-backend P2P chat translation via `LanguageDetector` + `Translator`.
    * Returns `{ translated: string | null, sourceLang: string | null, targetLang?: string, original: string }`.
    */
-  async detectAndTranslate(
-    text: string,
-    targetLang: string = globalThis.navigator?.language || 'en'
-  ): Promise<TranslationResult> {
+  async detectAndTranslate(text: string, targetLang: string = getContentLocale()): Promise<TranslationResult> {
     const original = sanitizePlainText(text, 400);
     if (!original || this._destroyed || !this._enabled) {
       return { translated: null, sourceLang: null, original };

@@ -1,0 +1,21 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "MALFUTURE — サイバーパンクRTS"
+      }
+    ]
+  },
+  "bundle": {
+    "shortDescription": "無料サイバーパンク・リアルタイムストラテジー",
+    "longDescription": "鉄華、硝子骨、殻群コヴナント、アウレリア執政局、錆裔ノマドのいずれかを指揮し、破壊可能な巨大都市で2〜6人オンラインRTS対戦を繰り広げる MALFUTURE。"
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/ccheney/malfuture/releases/latest/download/latest-ja.json"
+      ]
+    }
+  }
+}

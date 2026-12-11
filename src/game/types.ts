@@ -137,10 +137,24 @@ export interface CoverField {
   damageMult: number;
 }
 
+export interface PlaceNameParts {
+  tokenKey: string;
+  prefixIdx?: number;
+  nounIdx?: number;
+  callsignIdx?: number;
+  adjIdx?: number;
+  sectorTagIdx?: number;
+  disambigIdx?: number;
+  disambigNum?: number;
+  cardinal?: string;
+  isSolarpunk?: boolean;
+}
+
 export interface SceneSite {
   id: string;
   kitId: string;
   name: string;
+  nameParts?: PlaceNameParts;
   zone: ZoneId;
   state: SceneState;
   tier: SceneTier;
@@ -177,6 +191,7 @@ export interface Place {
   tx: number;
   tz: number;
   name: string;
+  nameParts?: PlaceNameParts;
 }
 
 export interface Crossing {
@@ -339,11 +354,15 @@ export interface DoomsdayAnnouncement {
   seq: number;
   kind: DoomsdayAnnouncementKind;
   team: number;
+  teamId?: number;
   faction: string;
   buildingId: number | null;
   stage?: number;
+  windupSec?: number;
   time: number;
   label: string;
+  textKey?: string;
+  textParams?: Record<string, string | number>;
   revealed: boolean;
   x: number | null;
   z: number | null;
@@ -441,6 +460,7 @@ export type GauntletMedal = 'gold' | 'silver' | 'bronze';
 
 export interface GauntletObjective {
   id: string;
+  objectiveId?: string;
   label: string;
   priority: GauntletObjectivePriority;
   kind: GauntletObjectiveKind;
@@ -472,6 +492,7 @@ export interface GauntletObjective {
 
 export interface GauntletCheckpoint {
   id: string;
+  checkpointId?: string;
   label?: string;
   tx?: number;
   tz?: number;
@@ -566,6 +587,7 @@ export interface GauntletScript {
 
 export interface GauntletSectorSummary {
   id: string;
+  sectorId?: string;
   label: string;
   anchorX: number;
   anchorZ: number;

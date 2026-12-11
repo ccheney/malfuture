@@ -14,6 +14,7 @@ import { BIOME, getSpawnZoneBounds } from './mapGen.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, detonateCrystalsInRadius } from './crystalSim.js';
 import type { CrystalSim, CrystalSimLike } from './crystalSim.js';
 import { CHITIN_ACID_SURGE_HP_MULT, CRYSTAL_CONFIG } from './config.js';
+import { formatSimTextFallback, simText, type SimTextDescriptor } from './simTextKeys.js';
 import type { BuildingState, SimulationLike, UnitState } from './types.js';
 import { applyRadialBlastDamage, pickScoredTileCandidate, type WorldAudioAlertHooks } from './worldSystemHelpers.js';
 
@@ -25,6 +26,25 @@ export const DISASTER_TYPES = Object.freeze({
 
 export type DisasterType = (typeof DISASTER_TYPES)[keyof typeof DISASTER_TYPES];
 export type DisasterMode = 'off' | 'rare' | 'standard' | 'chaos';
+
+/** Canonical descriptor keys for a disaster type so viewers localize labels/subtitles by type. */
+export function getDisasterTextKeys(type: string): { labelKey: string; subtitleKey: string } {
+  const normalized = normalizeDisasterType(type) ?? DISASTER_TYPES.ORBITAL_CRASH;
+  return {
+    labelKey: `disaster.${normalized}.label`,
+    subtitleKey: `disaster.${normalized}.subtitle`,
+  };
+}
+
+/** Canonical English fallback label for a disaster type (locale-free). */
+export function getDisasterDefaultLabel(type: string): string {
+  return formatSimTextFallback(simText(getDisasterTextKeys(type).labelKey));
+}
+
+/** Canonical English fallback cinematic subtitle for a disaster type (locale-free). */
+export function getDisasterDefaultSubtitle(type: string): string {
+  return formatSimTextFallback(simText(getDisasterTextKeys(type).subtitleKey));
+}
 
 export const DISASTER_CADENCE = Object.freeze({
   off: Object.freeze({
@@ -109,7 +129,9 @@ export interface DisasterCinematicState {
   disasterId: number;
   type: DisasterType | string;
   label: string;
+  labelKey?: string;
   subtitle: string;
+  subtitleKey?: string;
   phase: string;
   focusX: number;
   focusZ: number;
@@ -124,6 +146,7 @@ export interface ActiveDisasterState {
   id: number;
   type: DisasterType | string;
   label: string;
+  textKey?: string;
   phase: string;
   duration: number;
   timeLeft: number;
@@ -323,6 +346,30 @@ function normalizeDisasterType(raw: unknown): DisasterType | null {
   return null;
 }
 
+function hydrateActiveDisaster(
+  raw: ActiveDisasterState | null | undefined,
+  deepCopy: boolean
+): ActiveDisasterState | null {
+  if (!raw) return null;
+  const copy = deepCopy ? (JSON.parse(JSON.stringify(raw)) as ActiveDisasterState) : { ...raw };
+  const keys = getDisasterTextKeys(copy.type);
+  copy.label = copy.label || getDisasterDefaultLabel(copy.type);
+  copy.textKey = copy.textKey || keys.labelKey;
+  return copy;
+}
+
+function hydrateDisasterCinematic(raw: DisasterCinematicState | null | undefined): DisasterCinematicState | null {
+  if (!raw) return null;
+  const keys = getDisasterTextKeys(raw.type);
+  return {
+    ...raw,
+    label: raw.label || getDisasterDefaultLabel(raw.type),
+    labelKey: raw.labelKey || keys.labelKey,
+    subtitle: raw.subtitle || getDisasterDefaultSubtitle(raw.type),
+    subtitleKey: raw.subtitleKey || keys.subtitleKey,
+  };
+}
+
 export class DisasterSystem {
   sim: DisasterSimLike;
   rng: SeededRNG;
@@ -480,24 +527,48 @@ export class DisasterSystem {
     wz = WORLD_SIZE * 0.5,
     pingKind = 'disaster',
     cue: string | null = null,
-    duration = 6.0
+    duration = 6.0,
+    desc?: SimTextDescriptor
   ): void {
     const sim = this.sim;
     if (!sim) return;
     const lt = sim.localTeam ?? 0;
     if (typeof sim.pushAlert === 'function') {
-      sim.pushAlert('disaster', message, wx, wz, lt);
+      sim.pushAlert('disaster', message, wx, wz, lt, desc);
     }
     if (typeof sim.pushAlertPing === 'function') {
-      sim.pushAlertPing(pingKind, wx, wz, message, cue, duration);
+      sim.pushAlertPing(
+        pingKind,
+        wx,
+        wz,
+        message,
+        cue,
+        duration,
+        desc
+          ? {
+              textKey: desc.key,
+              ...(desc.params ? { textParams: { ...desc.params } } : {}),
+            }
+          : undefined
+      );
     }
   }
 
-  _pushPopup(text: string, wx: number, wy: number, wz: number, color = '#ff9b3d', life = 2.0): void {
+  _pushPopup(
+    text: string,
+    wx: number,
+    wy: number,
+    wz: number,
+    color = '#ff9b3d',
+    life = 2.0,
+    desc?: SimTextDescriptor
+  ): void {
     const sim = this.sim;
     if (!sim || !Array.isArray(sim.popups)) return;
     sim.popups.push({
       text,
+      ...(desc ? { textKey: desc.key } : {}),
+      ...(desc?.params ? { textParams: { ...desc.params } } : {}),
       x: wx,
       y: wy,
       z: wz,
@@ -853,12 +924,15 @@ export class DisasterSystem {
     }
   ): void {
     const dur = Math.max(0.5, opts.duration);
+    const keys = getDisasterTextKeys(disaster.type);
     this.cinematic = {
       active: true,
       disasterId: disaster.id,
       type: disaster.type,
       label: disaster.label,
+      labelKey: disaster.textKey || keys.labelKey,
       subtitle: opts.subtitle,
+      subtitleKey: keys.subtitleKey,
       phase: disaster.phase,
       focusX: clamp(opts.focusX, 12, WORLD_SIZE - 12),
       focusZ: clamp(opts.focusZ, 12, WORLD_SIZE - 12),
@@ -899,10 +973,12 @@ export class DisasterSystem {
     const shipPitch = Math.atan2(-dy, Math.max(1, Math.hypot(dx, dz)));
 
     const startInImpact = warningDuration <= 0;
+    const orbitalKeys = getDisasterTextKeys(DISASTER_TYPES.ORBITAL_CRASH);
     const disaster: ActiveDisasterState = {
       id: this._nextDisasterId++,
       type: DISASTER_TYPES.ORBITAL_CRASH,
-      label: 'DREADNOUGHT FALL',
+      label: getDisasterDefaultLabel(DISASTER_TYPES.ORBITAL_CRASH),
+      textKey: orbitalKeys.labelKey,
       phase: startInImpact ? 'impact' : 'warning',
       duration: startInImpact ? impactDuration : warningDuration,
       timeLeft: startInImpact ? impactDuration : warningDuration,
@@ -942,13 +1018,15 @@ export class DisasterSystem {
 
     if (!startInImpact) {
       this._emitAudio('orbital_warning', { x: spot.wx, z: spot.wz, radius: ORBITAL_RETICLE_RADIUS });
+      const warnDesc = simText('disaster.orbital_crash.warning');
       this._emitAlert(
-        'CATACLYSM ALERT: Orbital Dreadnought reentry detected!',
+        formatSimTextFallback(warnDesc),
         spot.wx,
         spot.wz,
         'orbital_warning',
         'orbital_warning',
-        Math.max(6.0, warningDuration)
+        Math.max(6.0, warningDuration),
+        warnDesc
       );
     } else {
       this._enterOrbitalImpactPhase(disaster);
@@ -1194,18 +1272,21 @@ export class DisasterSystem {
       });
       if (spawnedRelic) {
         this._emitAudio('relic_alert', { x: hulk.bridgePos.x, z: hulk.bridgePos.z });
+        const relicDesc = simText('disaster.orbital_crash.relicAlert');
         this._emitAlert(
-          'SINGULARITY CORE EXPOSED IN DREADNOUGHT WRECKAGE!',
+          formatSimTextFallback(relicDesc),
           hulk.bridgePos.x,
           hulk.bridgePos.z,
           'relic',
           'relic_detected',
-          8.0
+          8.0,
+          relicDesc
         );
       }
     }
 
-    this._pushPopup('DREADNOUGHT IMPACT!', wx, groundY + 5.0, wz, '#ff9238', 2.8);
+    const impactPopupDesc = simText('disaster.orbital_crash.impactPopup');
+    this._pushPopup(formatSimTextFallback(impactPopupDesc), wx, groundY + 5.0, wz, '#ff9238', 2.8, impactPopupDesc);
   }
 
   _applyOrbitalBlastDamage(wx: number, wz: number, radius: number): void {
@@ -1247,6 +1328,7 @@ export class DisasterSystem {
       id: this._nextDisasterId++,
       type,
       label,
+      textKey: getDisasterTextKeys(type).labelKey,
       phase: 'active',
       duration,
       timeLeft: duration,
@@ -1299,14 +1381,8 @@ export class DisasterSystem {
       });
     }
     this._emitAudio('ion_storm', { x: focal.x, z: focal.z });
-    this._emitAlert(
-      'ION STORM ACTIVE: Gunships slowed, Drone Sorties disrupted, Voltaic crystals surging!',
-      focal.x,
-      focal.z,
-      'ion_storm',
-      'ion_storm',
-      8.0
-    );
+    const ionDesc = simText('disaster.ion_storm.alert');
+    this._emitAlert(formatSimTextFallback(ionDesc), focal.x, focal.z, 'ion_storm', 'ion_storm', 8.0, ionDesc);
 
     return this.getHudState();
   }
@@ -1596,14 +1672,8 @@ export class DisasterSystem {
       });
     }
     this._emitAudio('acid_surge', { x: focal.x, z: focal.z });
-    this._emitAlert(
-      'ACID SEEP SURGE: Lowlands flooding! Vitrix crystal fields hyper-blooming!',
-      focal.x,
-      focal.z,
-      'acid_surge',
-      null,
-      8.0
-    );
+    const acidDesc = simText('disaster.acid_surge.alert');
+    this._emitAlert(formatSimTextFallback(acidDesc), focal.x, focal.z, 'acid_surge', null, 8.0, acidDesc);
     if (this.sim?.gameMode === 'nomadic_mcv') {
       this.sim.nomadic?.recordCataclysm?.(
         DISASTER_TYPES.ACID_SURGE,
@@ -1680,7 +1750,16 @@ export class DisasterSystem {
 
       if (u.team === (sim.localTeam ?? 0) && this._acidPopupCooldown <= 0) {
         this._acidPopupCooldown = 3.5;
-        this._pushPopup('ACID FLOOD!', u.x, (u.y ?? elevation) + 2.2, u.z, '#9eff38', 1.4);
+        const floodDesc = simText('disaster.acid_surge.floodPopup');
+        this._pushPopup(
+          formatSimTextFallback(floodDesc),
+          u.x,
+          (u.y ?? elevation) + 2.2,
+          u.z,
+          '#9eff38',
+          1.4,
+          floodDesc
+        );
       }
     }
   }
@@ -2180,7 +2259,8 @@ export class DisasterSystem {
         ? {
             id: d.id,
             type: d.type,
-            label: d.label,
+            label: d.label || getDisasterDefaultLabel(d.type),
+            textKey: d.textKey || getDisasterTextKeys(d.type).labelKey,
             phase: d.phase,
             timeLeft: d.timeLeft,
             duration: d.duration,
@@ -2323,9 +2403,7 @@ export class DisasterSystem {
         : data.nextDisasterTimer === null || this.mode === 'off'
           ? Infinity
           : this._rollNextDelay(true);
-    this.activeDisaster = data.activeDisaster
-      ? (JSON.parse(JSON.stringify(data.activeDisaster)) as ActiveDisasterState)
-      : null;
+    this.activeDisaster = hydrateActiveDisaster(data.activeDisaster, true);
     this._applyEnvironmentFields(data);
     this.crashedHulks = Array.isArray(data.crashedHulks) ? data.crashedHulks.map((h) => normalizeCrashedHulk(h)) : [];
     this.history = Array.isArray(data.history) ? data.history.map((h) => ({ ...h })) : [];
@@ -2336,7 +2414,7 @@ export class DisasterSystem {
       typeof data.stormStrikeTimer === 'number' && Number.isFinite(data.stormStrikeTimer) ? data.stormStrikeTimer : 1.0;
     this._surgePulseTimer =
       typeof data.surgePulseTimer === 'number' && Number.isFinite(data.surgePulseTimer) ? data.surgePulseTimer : 1.0;
-    this.cinematic = data.cinematic ? { ...data.cinematic } : null;
+    this.cinematic = hydrateDisasterCinematic(data.cinematic);
     this.lightningBolts = [];
     this.shockwaves = [];
 
@@ -2398,7 +2476,7 @@ export class DisasterSystem {
         ? {
             id: d.id,
             type: d.type,
-            label: d.label,
+            textKey: d.textKey || getDisasterTextKeys(d.type).labelKey,
             phase: d.phase,
             timeLeft: Math.round(d.timeLeft * 100) / 100,
             duration: d.duration,
@@ -2436,7 +2514,23 @@ export class DisasterSystem {
         life: s.life,
         maxLife: s.maxLife,
       })),
-      cinematic: this.cinematic ? { ...this.cinematic } : null,
+      cinematic: this.cinematic
+        ? {
+            active: this.cinematic.active,
+            disasterId: this.cinematic.disasterId,
+            type: this.cinematic.type,
+            labelKey: this.cinematic.labelKey || getDisasterTextKeys(this.cinematic.type).labelKey,
+            subtitleKey: this.cinematic.subtitleKey || getDisasterTextKeys(this.cinematic.type).subtitleKey,
+            phase: this.cinematic.phase,
+            focusX: this.cinematic.focusX,
+            focusZ: this.cinematic.focusZ,
+            targetHeight: this.cinematic.targetHeight,
+            elapsed: this.cinematic.elapsed,
+            duration: this.cinematic.duration,
+            timeLeft: this.cinematic.timeLeft,
+            revealRadius: this.cinematic.revealRadius,
+          }
+        : null,
     };
   }
 
@@ -2466,8 +2560,8 @@ export class DisasterSystem {
       this.ionStormBias = data.ionStormBias;
     }
     this._applyEnvironmentFields(data);
-    this.activeDisaster = data.activeDisaster ? { ...data.activeDisaster } : null;
-    this.cinematic = data.cinematic ? { ...data.cinematic } : null;
+    this.activeDisaster = hydrateActiveDisaster(data.activeDisaster, false);
+    this.cinematic = hydrateDisasterCinematic(data.cinematic);
 
     if (Array.isArray(data.crashedHulks)) {
       this.crashedHulks = data.crashedHulks.map((h) => normalizeCrashedHulk(h));

@@ -407,12 +407,12 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
     res: SignalResponse
   ): Promise<SignalRoomRecord | null> {
     if (!HOST_SECRET_RE.test(hostSecret)) {
-      sendJson(res, 403, { ok: false, error: 'Invalid hostSecret' });
+      sendJson(res, 403, { ok: false, error: 'Invalid hostSecret', code: 'INVALID_HOST_SECRET' });
       return null;
     }
     const room = await store.getRoom(roomCode);
     if (!room || !secretsEqual(hostSecret, room.hostSecret)) {
-      sendJson(res, 403, { ok: false, error: 'Unauthorized or expired room' });
+      sendJson(res, 403, { ok: false, error: 'Unauthorized or expired room', code: 'UNAUTHORIZED_ROOM' });
       return null;
     }
     return room;
@@ -421,7 +421,7 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
   const handler: SignalHandler = async function signalHandler(req, res): Promise<void> {
     if (handleOptionsPreflight(req, res)) return;
     if (String(req.method || 'GET').toUpperCase() !== 'POST') {
-      sendJson(res, 405, { ok: false, error: 'Method not allowed; use POST' });
+      sendJson(res, 405, { ok: false, error: 'Method not allowed; use POST', code: 'METHOD_NOT_ALLOWED' });
       return;
     }
 
@@ -433,7 +433,7 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
 
     const store = resolveStore();
     if (!store) {
-      sendJson(res, 503, { ok: false, error: 'Signaling store not configured' });
+      sendJson(res, 503, { ok: false, error: 'Signaling store not configured', code: 'SIGNAL_NOT_CONFIGURED' });
       return;
     }
 
@@ -456,7 +456,11 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
     const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : '';
     const roomCode = typeof body.roomCode === 'string' ? body.roomCode.trim().toUpperCase() : '';
     if (!ROOM_CODE_RE.test(roomCode)) {
-      sendJson(res, 400, { ok: false, error: 'Invalid MALFUTURE roomCode (expected MALF-XXXX)' });
+      sendJson(res, 400, {
+        ok: false,
+        error: 'Invalid MALFUTURE roomCode (expected MALF-XXXX)',
+        code: 'INVALID_ROOM_CODE',
+      });
       return;
     }
 

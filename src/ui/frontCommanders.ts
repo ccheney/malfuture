@@ -6,6 +6,8 @@
  * stepper roster (`#lobby-roster-list`), and solo faction brief (`#lobby-faction-brief`).
  */
 
+import { getLocalizedFactionDesc, getLocalizedFactionName, getLocalizedFactionShort } from '../i18n/catalogFormat.js';
+import { t, tPlural } from '../i18n/format.js';
 import {
   AI_DIFFICULTIES,
   AI_DIFFICULTY_ORDER,
@@ -148,16 +150,27 @@ export function getFactionBriefData(rawFaction: string | undefined): FactionBrie
   const key = rawFaction && FACTION_BRIEF_META[rawFaction] ? rawFaction : 'ironbloom';
   const meta = FACTION_BRIEF_META[key];
   const fDef = FACTIONS[key as FactionId];
-  const name = fDef ? fDef.name : 'Random Doctrine';
+  const name = fDef
+    ? getLocalizedFactionName(key, fDef.name)
+    : t('uiFront.commanders.faction.random.name', undefined, 'Random Doctrine');
   const desc = fDef
-    ? fDef.tagline
-    : 'Assigns Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn doctrine at orbital drop.';
+    ? getLocalizedFactionDesc(key, fDef.tagline)
+    : t(
+        'uiFront.commanders.faction.random.desc',
+        undefined,
+        'Assigns Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn doctrine at orbital drop.'
+      );
+  const role = t(`uiFront.commanders.faction.${key}.role`, undefined, meta.role);
+  const chips = meta.chips.map((c, idx) => ({
+    label: t(`uiFront.commanders.faction.${key}.chip.${idx}`, undefined, c.label),
+    accent: c.accent,
+  }));
   return {
     faction: key,
     color: meta.color,
     name,
-    role: meta.role,
-    chips: meta.chips,
+    role,
+    chips,
     desc,
     tooltip: `${name}: ${desc}`,
   };
@@ -171,18 +184,41 @@ export function formatCommanderRosterLine(opts: {
 }): string {
   const n = Math.max(1, Math.floor(opts.playerCount) || 2);
   if (opts.mode === 'siege_protocol') {
-    const mult = getSiegeCoopMultiplier(n);
-    return `${n} ${n === 1 ? 'DEFENDER' : 'DEFENDERS'} · WAVES ×${mult.toFixed(2)}`;
+    const mult = getSiegeCoopMultiplier(n).toFixed(2);
+    return tPlural(
+      'uiFront.commanders.roster.siege',
+      n,
+      { count: n, mult },
+      `${n} ${n === 1 ? 'DEFENDER' : 'DEFENDERS'} · WAVES ×${mult}`
+    );
   }
   if (opts.mode === 'monolith_siege') {
     const def = Math.max(1, opts.defenderCount ?? 1);
     const atk = Math.max(1, opts.attackerCount ?? Math.max(1, n - def));
-    return `${def} ${def === 1 ? 'DEFENDER' : 'DEFENDERS'} vs ${atk} ${atk === 1 ? 'ATTACKER' : 'ATTACKERS'}`;
+    const defLabel = tPlural(
+      'uiFront.commanders.roster.defenders',
+      def,
+      { count: def },
+      `${def} ${def === 1 ? 'DEFENDER' : 'DEFENDERS'}`
+    );
+    const atkLabel = tPlural(
+      'uiFront.commanders.roster.attackers',
+      atk,
+      { count: atk },
+      `${atk} ${atk === 1 ? 'ATTACKER' : 'ATTACKERS'}`
+    );
+    return t(
+      'uiFront.commanders.roster.monolith',
+      { defenders: defLabel, attackers: atkLabel },
+      `${defLabel} vs ${atkLabel}`
+    );
   }
   if (opts.mode === 'tactical_gauntlet') {
-    return `${n >= 2 ? '2P CO-OP' : 'SOLO'} · STRIKE SQUAD`;
+    return n >= 2
+      ? t('uiFront.commanders.roster.gauntletCoop', undefined, '2P CO-OP · STRIKE SQUAD')
+      : t('uiFront.commanders.roster.gauntletSolo', undefined, 'SOLO · STRIKE SQUAD');
   }
-  return `${n} COMMANDERS`;
+  return tPlural('uiFront.commanders.roster.commanders', n, { count: n }, `${n} COMMANDERS`);
 }
 
 export function getMapSupportedPlayerCounts(
@@ -322,7 +358,11 @@ export function renderFactionBriefCard(container: HTMLElement | null, faction: s
 }
 
 export function formatShortFaction(faction: string | undefined): string {
-  return COMMANDER_FACTION_SHORT_NAMES[faction || ''] || 'RANDOM';
+  const key = faction || '';
+  if (key && FACTIONS[key as FactionId]) {
+    return getLocalizedFactionShort(key, COMMANDER_FACTION_SHORT_NAMES[key] || key.toUpperCase()).toUpperCase();
+  }
+  return t('uiFront.commanders.faction.random.short', undefined, 'RANDOM');
 }
 
 export function formatShortDifficulty(diff: string | undefined): { label: string; title: string } {
@@ -330,8 +370,8 @@ export function formatShortDifficulty(diff: string | undefined): { label: string
     diff && AI_DIFFICULTIES[diff as keyof typeof AI_DIFFICULTIES] ? diff : 'normal'
   ) as keyof typeof AI_DIFFICULTIES;
   return {
-    label: COMMANDER_DIFFICULTY_SHORT_NAMES[key] || 'NORMAL',
-    title: AI_DIFFICULTIES[key]?.label || 'Normal',
+    label: t(`uiFront.commanders.diff.${key}`, undefined, COMMANDER_DIFFICULTY_SHORT_NAMES[key] || 'NORMAL'),
+    title: t(`modes.difficulty.${key}.label`, undefined, AI_DIFFICULTIES[key]?.label || 'Normal'),
   };
 }
 
@@ -372,15 +412,22 @@ export function getMpSlotModeDisplay(
   if (slotType === 'ai') {
     const key = AI_DIFFICULTY_ORDER.includes(aiDifficulty || '') ? (aiDifficulty as string) : 'normal';
     const d = AI_DIFFICULTIES[key as keyof typeof AI_DIFFICULTIES];
+    const diffName = t(`modes.difficulty.${key}.label`, undefined, d?.label || 'Normal');
     return {
-      label: MP_SLOT_STEPPER_LABELS[`ai:${key}`] || 'NORMAL',
-      title: `AI · ${d?.label || 'Normal'}`,
+      label: t(`uiFront.commanders.diff.${key}`, undefined, MP_SLOT_STEPPER_LABELS[`ai:${key}`] || 'NORMAL'),
+      title: t('uiFront.commanders.slot.aiTitle', { difficulty: diffName }, `AI · ${diffName}`),
     };
   }
   if (slotType === 'closed') {
-    return { label: 'CLOSED', title: 'Closed Slot' };
+    return {
+      label: t('uiFront.commanders.slot.closed', undefined, 'CLOSED'),
+      title: t('uiFront.commanders.slot.closedTitle', undefined, 'Closed Slot'),
+    };
   }
-  return { label: 'OPEN', title: 'Open Slot' };
+  return {
+    label: t('uiFront.commanders.slot.open', undefined, 'OPEN'),
+    title: t('uiFront.commanders.slot.openTitle', undefined, 'Open Slot'),
+  };
 }
 
 export function getSoloRoleSubline(opts: {
@@ -389,9 +436,16 @@ export function getSoloRoleSubline(opts: {
   isGauntlet: boolean;
   isAlly: boolean;
 }): string {
-  if (opts.slotIndex === 0) return 'YOU';
-  if (opts.isGauntlet && opts.isHuman) return 'ALLY';
-  return `${opts.isAlly ? 'ALLY' : 'RIVAL'}${opts.isHuman ? '' : ' · AI'}`;
+  if (opts.slotIndex === 0) return t('uiFront.commanders.role.you', undefined, 'YOU');
+  if (opts.isGauntlet && opts.isHuman) return t('uiFront.commanders.role.ally', undefined, 'ALLY');
+  if (opts.isAlly) {
+    return opts.isHuman
+      ? t('uiFront.commanders.role.ally', undefined, 'ALLY')
+      : t('uiFront.commanders.role.allyAi', undefined, 'ALLY · AI');
+  }
+  return opts.isHuman
+    ? t('uiFront.commanders.role.rival', undefined, 'RIVAL')
+    : t('uiFront.commanders.role.rivalAi', undefined, 'RIVAL · AI');
 }
 
 export function getMpRoleSubline(opts: {
@@ -403,14 +457,26 @@ export function getMpRoleSubline(opts: {
   isAlly: boolean;
 }): string {
   if (opts.isMe) {
-    return opts.isHostSlot ? (opts.isSpectatorHost ? 'YOU · HOST · OBSERVER' : 'YOU · HOST') : 'YOU';
+    if (!opts.isHostSlot) return t('uiFront.commanders.role.you', undefined, 'YOU');
+    return opts.isSpectatorHost
+      ? t('uiFront.commanders.role.youHostObserver', undefined, 'YOU · HOST · OBSERVER')
+      : t('uiFront.commanders.role.youHost', undefined, 'YOU · HOST');
   }
   if (opts.isHumanPeer) {
-    return opts.isHostSlot ? `${opts.isAlly ? 'ALLY' : 'RIVAL'} · HOST` : opts.isAlly ? 'ALLY' : 'RIVAL';
+    if (opts.isHostSlot) {
+      return opts.isAlly
+        ? t('uiFront.commanders.role.allyHost', undefined, 'ALLY · HOST')
+        : t('uiFront.commanders.role.rivalHost', undefined, 'RIVAL · HOST');
+    }
+    return opts.isAlly
+      ? t('uiFront.commanders.role.ally', undefined, 'ALLY')
+      : t('uiFront.commanders.role.rival', undefined, 'RIVAL');
   }
-  if (opts.slotType === 'open') return 'OPEN SLOT';
-  if (opts.slotType === 'closed') return 'CLOSED';
-  return `${opts.isAlly ? 'ALLY' : 'RIVAL'} · AI`;
+  if (opts.slotType === 'open') return t('uiFront.commanders.role.openSlot', undefined, 'OPEN SLOT');
+  if (opts.slotType === 'closed') return t('uiFront.commanders.slot.closed', undefined, 'CLOSED');
+  return opts.isAlly
+    ? t('uiFront.commanders.role.allyAi', undefined, 'ALLY · AI')
+    : t('uiFront.commanders.role.rivalAi', undefined, 'RIVAL · AI');
 }
 
 export function getMonolithRoleAtSlot(role: unknown): SiegeRole {
@@ -494,7 +560,7 @@ export class FrontCommandersController {
           btn.className = 'bt lobby-preset-btn';
           setDataAttr(btn, 'mapPlayers', String(c));
           setButtonPressedState(btn, c === opts.playerCount);
-          btn.textContent = `${c}P`;
+          btn.textContent = t('uiFront.common.playerCountShort', { count: c }, `${c}P`);
           this.mapPlayerCountsEl.appendChild(btn);
         }
         syncRovingTabindex(this.mapPlayerCountsEl, '[data-map-players]');

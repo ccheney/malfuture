@@ -3304,7 +3304,10 @@ test('Issue #123: the mobile spectate bypass covers spectating only; every way i
   assert.match(mainSrc, /onLobbyOpen: \(\{ isPauseMenu \}\) => \{\s*spectatorBypass\.handle\(\{\s*kind: 'lobby-open'/);
   assert.match(mainSrc, /spectatorBypass\.handle\(\{ kind: 'restore-save' \}\)/);
   assert.match(mainSrc, /spectatorBypass\.handle\(\{ kind: 'start-match', isReplay: Boolean\(opts\.isReplay\) \}\)/);
-  assert.match(mainSrc, /spectatorBypass\.end\(`Replay could not load: \$\{reason\}`\)/);
+  assert.match(
+    mainSrc,
+    /spectatorBypass\.end\(\s*t\('uiFront\.main\.replayCouldNotLoad',\s*\{\s*reason\s*\},\s*`Replay could not load: \$\{reason\}`\)\s*\)/
+  );
   assert.match(mainSrc, /mobileGateNotice\.textContent = bypass\.notice/);
   const html = readRepoFile('index.html');
   assert.match(html, /id="mobile-gate-notice"[^>]*hidden/);

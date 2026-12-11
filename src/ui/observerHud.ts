@@ -4,10 +4,13 @@
  */
 
 import { getActiveColorblindMode, getTeamColor, PALETTE } from '../assets/palette.js';
-import { BUILDINGS, FACTIONS, RESEARCH, UNITS } from '../game/config.js';
+import { BUILDINGS, RESEARCH, UNITS } from '../game/config.js';
 import type { ReplayData, ReplayTimelineEvent } from '../game/replayManager.js';
 import { isArmyUnit } from '../game/tacticalGauntletSystem.js';
-import type { FactionId, SimulationLike } from '../game/types.js';
+import type { SimulationLike } from '../game/types.js';
+import { getLocalizedFactionShort, getLocalizedMapName, getLocalizedModeName } from '../i18n/catalogFormat.js';
+import { t } from '../i18n/format.js';
+import { formatEntityDisplayName } from '../i18n/simFormat.js';
 import { formatClockMmSs } from './domUtils.js';
 
 export type ObserverModeKind = 'replay' | 'live';
@@ -179,9 +182,32 @@ function progressPct(progress: unknown, total: unknown): number {
   return Math.min(100, Math.max(0, Math.round((p / t) * 100)));
 }
 
-function buildingLabel(type: string): string {
+const _graphemeSegmenter =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+
+function truncateGraphemes(text: string, maxGraphemes: number): string {
+  if (text.length <= maxGraphemes) return text;
+  if (_graphemeSegmenter) {
+    let out = '';
+    let count = 0;
+    for (const seg of _graphemeSegmenter.segment(text)) {
+      if (count >= maxGraphemes) break;
+      out += seg.segment;
+      count++;
+    }
+    return out;
+  }
+  return Array.from(text).slice(0, maxGraphemes).join('');
+}
+
+function buildingLabel(type: string, faction = 'ironbloom'): string {
   const def = (BUILDINGS as Record<string, { short?: string; name?: string } | undefined>)[type];
-  return String(def?.short || def?.name || type).toUpperCase();
+  if (def) {
+    return formatEntityDisplayName('building', type, faction, { short: true }).toUpperCase();
+  }
+  return String(type).toUpperCase();
 }
 
 export function computeObserverSnapshot(
@@ -219,10 +245,9 @@ export function computeObserverSnapshot(
     }
   }
 
-  const perTeam: ObserverTeamSnapshot[] = teams.map((t, idx) => {
-    const faction = String(t?.faction || 'ironbloom');
-    const facDef = FACTIONS[faction as FactionId];
-    const factionShort = facDef?.shortName || faction.slice(0, 4).toUpperCase();
+  const perTeam: ObserverTeamSnapshot[] = teams.map((team, idx) => {
+    const faction = String(team?.faction || 'ironbloom');
+    const factionShort = getLocalizedFactionShort(faction);
     const st = statsArr[idx] || {};
     const earned = Number(st.earned ?? 0);
     const alloyEarned = Number(st.alloyEarned ?? 0);
@@ -241,7 +266,7 @@ export function computeObserverSnapshot(
     }
 
     const queues: ObserverQueueItemView[] = [];
-    const qObj = (t?.queues || {}) as Record<string, AnyRecord[] | undefined>;
+    const qObj = (team?.queues || {}) as Record<string, AnyRecord[] | undefined>;
     for (const cat of ['building', 'droid', 'vehicle', 'research']) {
       const arr = Array.isArray(qObj[cat]) ? qObj[cat]! : [];
       for (let qi = 0; qi < arr.length && qi < 3; qi++) {
@@ -254,16 +279,20 @@ export function computeObserverSnapshot(
             : cat === 'research'
               ? (RESEARCH as Record<string, { short?: string; name?: string } | undefined>)[qType]
               : (UNITS as Record<string, { short?: string; name?: string } | undefined>)[qType];
-        const label = String(def?.short || def?.name || qType).toUpperCase();
+        const entityCat = cat === 'building' ? 'building' : cat === 'research' ? 'research' : 'unit';
+        const label = def
+          ? formatEntityDisplayName(entityCat, String(qType), faction, { short: true }).toUpperCase()
+          : String(qType).toUpperCase();
         queues.push({ category: cat, id: String(qType), label, pct: progressPct(q.progress, q.buildTime) });
       }
     }
     // AI commanders skip the building queue: a paid building waits in readyBuilding until it is placed.
-    if (t?.readyBuilding) {
+    if (team?.readyBuilding) {
+      const bLbl = buildingLabel(team.readyBuilding, faction);
       queues.push({
         category: 'placing',
-        id: String(t.readyBuilding),
-        label: `${buildingLabel(t.readyBuilding)} READY`,
+        id: String(team.readyBuilding),
+        label: t('uiHud.observer.queueReady', { label: bLbl }, `${bLbl} READY`),
         pct: 100,
       });
     }
@@ -276,8 +305,8 @@ export function computeObserverSnapshot(
       getDiplomacy?: (a: number, b: number) => string;
       bounties?: Record<string, { total?: number } | number>;
     } | null;
-    const myId = t?.id ?? idx;
-    const myAll = t?.allianceTeam ?? idx + 1;
+    const myId = team?.id ?? idx;
+    const myAll = team?.allianceTeam ?? idx + 1;
     const trucePeers: string[] = [];
     const allyPeers: string[] = [];
     if (strat && typeof strat.getDiplomacy === 'function') {
@@ -297,28 +326,35 @@ export function computeObserverSnapshot(
     const rawBounty = strat?.bounties?.[myId];
     const bountyAmt = Math.round(typeof rawBounty === 'number' ? rawBounty : Number(rawBounty?.total ?? 0));
     const diploParts: string[] = [];
-    if (allyPeers.length > 0) diploParts.push(`ALLY ${allyPeers.join(',')}`);
-    if (trucePeers.length > 0) diploParts.push(`TRUCE ${trucePeers.join(',')}`);
+    if (allyPeers.length > 0) {
+      diploParts.push(t('uiHud.observer.diploAlly', { peers: allyPeers.join(',') }, `ALLY ${allyPeers.join(',')}`));
+    }
+    if (trucePeers.length > 0) {
+      diploParts.push(t('uiHud.observer.diploTruce', { peers: trucePeers.join(',') }, `TRUCE ${trucePeers.join(',')}`));
+    }
     if (bountyAmt > 0) diploParts.push(`$${formatStat(bountyAmt)}`);
 
+    const defaultName = team?.isHuman
+      ? t('uiHud.observer.commanderDefault', { n: idx + 1 }, `Commander ${idx + 1}`)
+      : t('uiHud.observer.aiCommanderDefault', { n: idx + 1 }, `AI Commander ${idx + 1}`);
     return {
       id: myId,
-      name: String(t?.name || (t?.isHuman ? `Commander ${idx + 1}` : `AI Commander ${idx + 1}`)).slice(0, 28),
+      name: truncateGraphemes(String(team?.name || defaultName), 28),
       faction,
       factionShort,
       colorHex: resolveObserverTeamColor(sim, idx),
       allianceTeam: myAll,
-      defeated: Boolean(t?.defeated),
-      credits: Math.round(Number(t?.credits ?? 0)),
-      alloy: Math.round(Number(t?.alloy ?? 0)),
+      defeated: Boolean(team?.defeated),
+      credits: Math.round(Number(team?.credits ?? 0)),
+      alloy: Math.round(Number(team?.alloy ?? 0)),
       vtxPerMin: rateState?.vtxRate.get(idx) ?? 0,
-      alloyPerMin: rateState?.alloyRate.get(idx) ?? Math.round(Number(t?.alloyIncome ?? 0) * 60),
+      alloyPerMin: rateState?.alloyRate.get(idx) ?? Math.round(Number(team?.alloyIncome ?? 0) * 60),
       popUsed: Math.round(popUsed),
       popQueued: Math.round(Number(usage?.queued ?? 0)),
       popCap: Math.round(popCap),
-      powerProduced: Math.round(Number(t?.powerProduced ?? 0)),
-      powerConsumed: Math.round(Number(t?.powerConsumed ?? 0)),
-      lowPower: Boolean(t?.lowPower),
+      powerProduced: Math.round(Number(team?.powerProduced ?? 0)),
+      powerConsumed: Math.round(Number(team?.powerConsumed ?? 0)),
+      lowPower: Boolean(team?.lowPower),
       yardTier: 1,
       harvesters: 0,
       salvagers: 0,
@@ -360,7 +396,7 @@ export function computeObserverSnapshot(
       snap.queues.push({
         category: 'upgrade',
         id: `yard_t${b.upgradingTier}`,
-        label: `${buildingLabel('yard')} T${b.upgradingTier}`,
+        label: `${buildingLabel('yard', snap.faction)} T${b.upgradingTier}`,
         pct: progressPct(b.upgradeProgress, 1),
       });
     }
@@ -374,11 +410,13 @@ export function computeObserverSnapshot(
     }
   }
   for (let ti = 0; ti < perTeam.length; ti++) {
+    const fac = perTeam[ti].faction;
     for (const [type, group] of constructing[ti]) {
+      const bLbl = buildingLabel(type, fac);
       perTeam[ti].queues.push({
         category: 'construction',
         id: type,
-        label: group.count > 1 ? `${buildingLabel(type)} ×${group.count}` : buildingLabel(type),
+        label: group.count > 1 ? `${bLbl} ×${group.count}` : bLbl,
         pct: Math.min(100, Math.max(0, Math.round(group.pctSum / group.count))),
       });
     }
@@ -589,22 +627,22 @@ export class ObserverHud {
 
     const scoreboard = document.createElement('section');
     scoreboard.className = 'obs-scoreboard-bar';
-    scoreboard.setAttribute('aria-label', 'Observer Player Scoreboard');
+    scoreboard.setAttribute('aria-label', t('uiHud.observer.ariaScoreboard', undefined, 'Observer Player Scoreboard'));
     this._scoreboardEl = scoreboard;
 
     const dock = document.createElement('aside');
     dock.className = 'obs-caster-dock';
-    dock.setAttribute('aria-label', 'Observer Caster Telemetry');
+    dock.setAttribute('aria-label', t('uiHud.observer.ariaCaster', undefined, 'Observer Caster Telemetry'));
 
     const tabsRow = document.createElement('div');
     tabsRow.className = 'obs-caster-tabs';
     tabsRow.setAttribute('role', 'tablist');
 
     const tabDefs: Array<{ id: CasterTabId; label: string }> = [
-      { id: 'economy', label: '1 ECO' },
-      { id: 'production', label: '2 PROD' },
-      { id: 'army', label: '3 ARMY' },
-      { id: 'graphs', label: '4 GRAPH' },
+      { id: 'economy', label: t('uiHud.observer.tab.economy', undefined, '1 ECO') },
+      { id: 'production', label: t('uiHud.observer.tab.production', undefined, '2 PROD') },
+      { id: 'army', label: t('uiHud.observer.tab.army', undefined, '3 ARMY') },
+      { id: 'graphs', label: t('uiHud.observer.tab.graphs', undefined, '4 GRAPH') },
     ];
     for (const td of tabDefs) {
       const btn = document.createElement('button');
@@ -621,7 +659,7 @@ export class ObserverHud {
     const collapseBtn = document.createElement('button');
     collapseBtn.type = 'button';
     collapseBtn.className = 'obs-caster-toggle';
-    collapseBtn.title = 'Toggle Caster Panel (H)';
+    collapseBtn.title = t('uiHud.observer.toggleCasterTitle', undefined, 'Toggle Caster Panel (H)');
     collapseBtn.textContent = 'H';
     collapseBtn.addEventListener('click', () => this.toggleCasterVisible());
     tabsRow.appendChild(collapseBtn);
@@ -635,7 +673,7 @@ export class ObserverHud {
 
     const bottom = document.createElement('section');
     bottom.className = 'obs-bottom-bar';
-    bottom.setAttribute('aria-label', 'Observer Playback Controls');
+    bottom.setAttribute('aria-label', t('uiHud.observer.ariaPlayback', undefined, 'Observer Playback Controls'));
 
     const divBanner = document.createElement('div');
     divBanner.className = 'obs-divergence-banner';
@@ -654,7 +692,7 @@ export class ObserverHud {
     slider.max = '100';
     slider.value = '0';
     slider.className = 'obs-timeline-slider';
-    slider.setAttribute('aria-label', 'Replay Timeline Scrubber');
+    slider.setAttribute('aria-label', t('uiHud.observer.ariaTimeline', undefined, 'Replay Timeline Scrubber'));
 
     const markers = document.createElement('div');
     markers.className = 'obs-timeline-markers';
@@ -706,8 +744,8 @@ export class ObserverHud {
     const seekCancel = document.createElement('button');
     seekCancel.type = 'button';
     seekCancel.className = 'obs-btn obs-seek-cancel';
-    seekCancel.textContent = 'STOP';
-    seekCancel.title = 'Stop fast-forwarding at the current timestamp';
+    seekCancel.textContent = t('uiHud.observer.stop', undefined, 'STOP');
+    seekCancel.title = t('uiHud.observer.stopTitle', undefined, 'Stop fast-forwarding at the current timestamp');
     seekCancel.addEventListener('click', (ev: MouseEvent) => {
       releasePointerFocus(seekCancel, ev);
       this.cb.onCancelSeek?.();
@@ -736,7 +774,7 @@ export class ObserverHud {
     const liveDot = document.createElement('span');
     liveDot.className = 'obs-live-dot';
     const liveText = document.createElement('span');
-    liveText.textContent = 'LIVE SPECTATOR';
+    liveText.textContent = t('uiHud.observer.liveSpectator', undefined, 'LIVE SPECTATOR');
     livePill.append(liveDot, liveText);
     this._livePillEl = livePill;
 
@@ -748,15 +786,15 @@ export class ObserverHud {
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
     playBtn.className = 'obs-btn';
-    playBtn.textContent = 'PAUSE';
-    playBtn.title = 'Play / Pause (Space)';
+    playBtn.textContent = t('uiHud.observer.pause', undefined, 'PAUSE');
+    playBtn.title = t('uiHud.observer.playPauseTitle', undefined, 'Play / Pause (Space)');
     playBtn.addEventListener('click', () => this.cb.onTogglePause?.());
     this._playBtn = playBtn;
 
     const speedGroup = document.createElement('div');
     speedGroup.className = 'obs-speed-group';
     speedGroup.setAttribute('role', 'group');
-    speedGroup.setAttribute('aria-label', 'Replay Playback Speed');
+    speedGroup.setAttribute('aria-label', t('uiHud.observer.ariaSpeed', undefined, 'Replay Playback Speed'));
     this._speedBtns = [];
     for (const sp of OBSERVER_SPEEDS) {
       const sb = document.createElement('button');
@@ -773,7 +811,7 @@ export class ObserverHud {
     const skipGroup = document.createElement('div');
     skipGroup.className = 'obs-skip-group';
     skipGroup.setAttribute('role', 'group');
-    skipGroup.setAttribute('aria-label', 'Replay Jump Controls');
+    skipGroup.setAttribute('aria-label', t('uiHud.observer.ariaJump', undefined, 'Replay Jump Controls'));
     const makeSkipBtn = (label: string, title: string, getTarget: () => number): HTMLButtonElement => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -791,9 +829,21 @@ export class ObserverHud {
     const activeBaseTick = (): number =>
       this._lastSeekTargetTick >= 0 ? this._lastSeekTargetTick : this._lastCurrentTick;
     skipGroup.append(
-      makeSkipBtn('-1M', 'Skip back 1 minute (Shift+[)', () => activeBaseTick() - 1200),
-      makeSkipBtn('+1M', 'Skip forward 1 minute (Shift+])', () => activeBaseTick() + 1200),
-      makeSkipBtn('LAST 3M', 'Jump to the last 3 minutes of the match', () => Math.max(0, this._lastTotalTicks - 3600))
+      makeSkipBtn(
+        t('uiHud.observer.skipBack1m', undefined, '-1M'),
+        t('uiHud.observer.skipBack1mTitle', undefined, 'Skip back 1 minute (Shift+[)'),
+        () => activeBaseTick() - 1200
+      ),
+      makeSkipBtn(
+        t('uiHud.observer.skipFwd1m', undefined, '+1M'),
+        t('uiHud.observer.skipFwd1mTitle', undefined, 'Skip forward 1 minute (Shift+])'),
+        () => activeBaseTick() + 1200
+      ),
+      makeSkipBtn(
+        t('uiHud.observer.last3m', undefined, 'LAST 3M'),
+        t('uiHud.observer.last3mTitle', undefined, 'Jump to the last 3 minutes of the match'),
+        () => Math.max(0, this._lastTotalTicks - 3600)
+      )
     );
     this._skipGroupEl = skipGroup;
 
@@ -804,7 +854,7 @@ export class ObserverHud {
 
     const povSelect = document.createElement('select');
     povSelect.className = 'obs-pov-select';
-    povSelect.setAttribute('aria-label', 'Fog of War Perspective');
+    povSelect.setAttribute('aria-label', t('uiHud.observer.ariaFowPov', undefined, 'Fog of War Perspective'));
     povSelect.addEventListener('change', () => {
       this.povMode = povSelect.value;
       this.cb.onSelectPov?.(povSelect.value);
@@ -814,9 +864,13 @@ export class ObserverHud {
     const directorBtn = document.createElement('button');
     directorBtn.type = 'button';
     directorBtn.className = 'obs-btn';
-    directorBtn.textContent = 'AUTO-DIRECTOR';
+    directorBtn.textContent = t('uiHud.observer.autoDirector', undefined, 'AUTO-DIRECTOR');
     directorBtn.setAttribute('aria-pressed', 'false');
-    directorBtn.title = 'Automatically glide camera to active battles (yields on manual pan)';
+    directorBtn.title = t(
+      'uiHud.observer.autoDirectorTitle',
+      undefined,
+      'Automatically glide camera to active battles (yields on manual pan)'
+    );
     directorBtn.addEventListener('click', () => {
       this.setAutoDirector(!this.autoDirector);
     });
@@ -825,7 +879,7 @@ export class ObserverHud {
     const exitBtn = document.createElement('button');
     exitBtn.type = 'button';
     exitBtn.className = 'obs-btn is-danger';
-    exitBtn.textContent = 'EXIT';
+    exitBtn.textContent = t('uiHud.observer.exit', undefined, 'EXIT');
     exitBtn.addEventListener('click', () => this.cb.onExit?.());
     this._exitBtn = exitBtn;
 
@@ -836,16 +890,22 @@ export class ObserverHud {
 
     const scoreboardToolbar = document.createElement('div');
     scoreboardToolbar.className = 'obs-scoreboard-toolbar';
-    scoreboardToolbar.setAttribute('aria-label', 'Scoreboard Display Controls');
+    scoreboardToolbar.setAttribute(
+      'aria-label',
+      t('uiHud.observer.ariaScoreboardControls', undefined, 'Scoreboard Display Controls')
+    );
     const scoreboardCount = document.createElement('span');
     scoreboardCount.className = 'obs-scoreboard-count';
-    scoreboardCount.textContent = 'PLAYERS';
+    scoreboardCount.textContent = t('uiHud.observer.players', undefined, 'PLAYERS');
     const scoreboardToggle = document.createElement('button');
     scoreboardToggle.type = 'button';
     scoreboardToggle.className = 'obs-scoreboard-toggle';
-    scoreboardToggle.textContent = 'HIDE STATS';
+    scoreboardToggle.textContent = t('uiHud.observer.hideStats', undefined, 'HIDE STATS');
     scoreboardToggle.setAttribute('aria-pressed', 'false');
-    scoreboardToggle.setAttribute('aria-label', 'Collapse or expand player scoreboard stats');
+    scoreboardToggle.setAttribute(
+      'aria-label',
+      t('uiHud.observer.ariaScoreboardToggle', undefined, 'Collapse or expand player scoreboard stats')
+    );
     scoreboardToggle.addEventListener('click', (ev: MouseEvent) => {
       releasePointerFocus(scoreboardToggle, ev);
       this.toggleScoreboardCompact();
@@ -890,7 +950,9 @@ export class ObserverHud {
       sb.hidden = isLive;
     }
     if (this._exitBtn) {
-      this._exitBtn.textContent = isLive ? 'MENU' : 'EXIT';
+      this._exitBtn.textContent = isLive
+        ? t('uiHud.observer.menu', undefined, 'MENU')
+        : t('uiHud.observer.exit', undefined, 'EXIT');
     }
     this._startTopRightReserveWatch();
   }
@@ -948,7 +1010,12 @@ export class ObserverHud {
     this._scoreboardEl?.classList.toggle('is-compact', this.scoreboardCompact);
     if (this._scoreboardToggleBtn) {
       this._scoreboardToggleBtn.setAttribute('aria-pressed', String(this.scoreboardCompact));
-      setText(this._scoreboardToggleBtn, this.scoreboardCompact ? 'SHOW STATS' : 'HIDE STATS');
+      setText(
+        this._scoreboardToggleBtn,
+        this.scoreboardCompact
+          ? t('uiHud.observer.showStats', undefined, 'SHOW STATS')
+          : t('uiHud.observer.hideStats', undefined, 'HIDE STATS')
+      );
     }
     this._syncScoreboardColumns();
     return this.scoreboardCompact;
@@ -1023,19 +1090,46 @@ export class ObserverHud {
 
   showDivergenceWarning(replaySimVersion: string, currentSimVersion: string, tick?: number): void {
     if (!this._divergenceEl) return;
-    const at = typeof tick === 'number' && Number.isFinite(tick) ? ` at ${formatMatchTime(tick / 20)}` : '';
+    const hasTick = typeof tick === 'number' && Number.isFinite(tick);
+    const time = hasTick ? formatMatchTime(tick / 20) : '';
+    const versionDiff = Boolean(replaySimVersion && replaySimVersion !== currentSimVersion);
     // Only name the engine versions when they differ; equal versions are not the cause.
-    this._divergenceEl.textContent =
-      replaySimVersion && replaySimVersion !== currentSimVersion
-        ? `CHECKPOINT MISMATCH${at} (replay engine v${replaySimVersion}, this build v${currentSimVersion}) — playback may differ from the recorded match.`
-        : `CHECKPOINT MISMATCH${at} — playback no longer matches the recorded match.`;
+    if (versionDiff && hasTick) {
+      this._divergenceEl.textContent = t(
+        'uiHud.observer.divergenceVersionAt',
+        { time, replayVersion: replaySimVersion, currentVersion: currentSimVersion },
+        `CHECKPOINT MISMATCH at ${time} (replay engine v${replaySimVersion}, this build v${currentSimVersion}) — playback may differ from the recorded match.`
+      );
+    } else if (versionDiff) {
+      this._divergenceEl.textContent = t(
+        'uiHud.observer.divergenceVersion',
+        { replayVersion: replaySimVersion, currentVersion: currentSimVersion },
+        `CHECKPOINT MISMATCH (replay engine v${replaySimVersion}, this build v${currentSimVersion}) — playback may differ from the recorded match.`
+      );
+    } else if (hasTick) {
+      this._divergenceEl.textContent = t(
+        'uiHud.observer.divergenceAt',
+        { time },
+        `CHECKPOINT MISMATCH at ${time} — playback no longer matches the recorded match.`
+      );
+    } else {
+      this._divergenceEl.textContent = t(
+        'uiHud.observer.divergence',
+        undefined,
+        'CHECKPOINT MISMATCH — playback no longer matches the recorded match.'
+      );
+    }
     this._divergenceEl.hidden = false;
   }
 
   /** Shown from the start of playback when the replay was recorded under other simulation rules. */
   showVersionMismatch(replaySimVersion: string, currentSimVersion: string): void {
     if (!this._divergenceEl) return;
-    this._divergenceEl.textContent = `VERSION MISMATCH — recorded on engine v${replaySimVersion}, this build runs v${currentSimVersion}. Playback may differ from the recorded match.`;
+    this._divergenceEl.textContent = t(
+      'uiHud.observer.versionMismatch',
+      { replayVersion: replaySimVersion, currentVersion: currentSimVersion },
+      `VERSION MISMATCH — recorded on engine v${replaySimVersion}, this build runs v${currentSimVersion}. Playback may differ from the recorded match.`
+    );
     this._divergenceEl.hidden = false;
   }
 
@@ -1062,8 +1156,8 @@ export class ObserverHud {
 
   showBriefingCard(replay: ReplayData, opts: { onWatch: () => void; onLobby: () => void }): void {
     const header = this._initBriefingCard(
-      'OBSERVER BROADCAST // .MALFREPLAY V2',
-      replay.header?.title || 'MALFUTURE REPLAY'
+      t('uiHud.observer.briefingKicker', undefined, 'OBSERVER BROADCAST // .MALFREPLAY V2'),
+      replay.header?.title || t('uiHud.observer.briefingDefaultTitle', undefined, 'MALFUTURE REPLAY')
     );
     if (!header || !this.briefingEl) return;
     const { card, kicker, title } = header;
@@ -1073,31 +1167,38 @@ export class ObserverHud {
     meta.className = 'replay-briefing-meta';
     const gm = replay.header?.matchConfig?.gameMode;
     const modeTag =
-      gm === 'siege_protocol'
-        ? 'SIEGE PROTOCOL · '
-        : gm === 'monolith_siege'
-          ? 'MONOLITH SIEGE · '
-          : gm === 'superweapon_race'
-            ? 'DOOMSDAY PROTOCOL · '
-            : gm === 'nomadic_mcv'
-              ? 'NOMADIC PROTOCOL · '
-              : gm === 'tactical_gauntlet'
-                ? 'TACTICAL GAUNTLET · '
-                : '';
-    meta.textContent = `${modeTag}MAP: ${String(replay.header?.mapId || '').toUpperCase()} · DURATION: ${formatMatchTime(durSec)} · ${replay.header?.teams?.length || 2} PLAYERS`;
+      gm &&
+      (gm === 'siege_protocol' ||
+        gm === 'monolith_siege' ||
+        gm === 'superweapon_race' ||
+        gm === 'nomadic_mcv' ||
+        gm === 'tactical_gauntlet')
+        ? `${getLocalizedModeName(gm).toUpperCase()} · `
+        : '';
+    const mapLabel = replay.header?.mapId ? getLocalizedMapName(String(replay.header.mapId)).toUpperCase() : '';
+    meta.textContent = t(
+      'uiHud.observer.briefingMeta',
+      {
+        modeTag,
+        map: mapLabel,
+        duration: formatMatchTime(durSec),
+        players: replay.header?.teams?.length || 2,
+      },
+      `${modeTag}MAP: ${mapLabel} · DURATION: ${formatMatchTime(durSec)} · ${replay.header?.teams?.length || 2} PLAYERS`
+    );
 
     const grid = document.createElement('div');
     grid.className = 'replay-briefing-teams';
     for (let i = 0; i < (replay.header?.teams || []).length; i++) {
-      const t = replay.header.teams[i];
+      const tm = replay.header.teams[i];
       const row = document.createElement('div');
       row.className = 'replay-briefing-team';
-      row.style.setProperty('--team-col', getTeamColor(t.colorIndex ?? i).primaryHex);
+      row.style.setProperty('--team-col', getTeamColor(tm.colorIndex ?? i).primaryHex);
       const nameSpan = document.createElement('strong');
-      nameSpan.textContent = t.name || `Commander ${i + 1}`;
+      nameSpan.textContent = tm.name || t('uiHud.observer.commanderDefault', { n: i + 1 }, `Commander ${i + 1}`);
       const facSpan = document.createElement('span');
-      const facShort = FACTIONS[t.faction as FactionId]?.shortName || String(t.faction).toUpperCase();
-      facSpan.textContent = `T${t.allianceTeam ?? i + 1} · ${facShort}`;
+      const facShort = getLocalizedFactionShort(String(tm.faction));
+      facSpan.textContent = `T${tm.allianceTeam ?? i + 1} · ${facShort}`;
       row.append(nameSpan, facSpan);
       grid.appendChild(row);
     }
@@ -1107,7 +1208,7 @@ export class ObserverHud {
     const lobbyBtn = document.createElement('button');
     lobbyBtn.type = 'button';
     lobbyBtn.className = 'comic-btn dialog-btn secondary';
-    lobbyBtn.textContent = 'SKIRMISH LOBBY';
+    lobbyBtn.textContent = t('uiHud.observer.skirmishLobby', undefined, 'SKIRMISH LOBBY');
     lobbyBtn.addEventListener('click', () => {
       this.hideBriefingCard();
       opts.onLobby();
@@ -1116,7 +1217,7 @@ export class ObserverHud {
     watchBtn.type = 'button';
     watchBtn.id = 'btn-briefing-watch-replay';
     watchBtn.className = 'comic-btn dialog-btn primary';
-    watchBtn.textContent = 'WATCH REPLAY';
+    watchBtn.textContent = t('uiHud.observer.watchReplay', undefined, 'WATCH REPLAY');
     watchBtn.addEventListener('click', () => {
       this.hideBriefingCard();
       opts.onWatch();
@@ -1129,7 +1230,10 @@ export class ObserverHud {
   }
 
   showBriefingError(message: string, onLobby: () => void): void {
-    const header = this._initBriefingCard('REPLAY LOAD ERROR', 'Unable to Load Replay');
+    const header = this._initBriefingCard(
+      t('uiHud.observer.briefingErrorKicker', undefined, 'REPLAY LOAD ERROR'),
+      t('uiHud.observer.briefingErrorTitle', undefined, 'Unable to Load Replay')
+    );
     if (!header || !this.briefingEl) return;
     const { card, kicker, title } = header;
 
@@ -1142,7 +1246,7 @@ export class ObserverHud {
     const lobbyBtn = document.createElement('button');
     lobbyBtn.type = 'button';
     lobbyBtn.className = 'comic-btn dialog-btn primary';
-    lobbyBtn.textContent = 'RETURN TO LOBBY';
+    lobbyBtn.textContent = t('uiHud.observer.returnToLobby', undefined, 'RETURN TO LOBBY');
     lobbyBtn.addEventListener('click', () => {
       this.hideBriefingCard();
       onLobby();
@@ -1223,13 +1327,17 @@ export class ObserverHud {
     this._povSelect.replaceChildren();
     const obsOpt = document.createElement('option');
     obsOpt.value = 'observer';
-    obsOpt.textContent = 'ALL MAP (OBSERVER)';
+    obsOpt.textContent = t('uiHud.observer.allMapPov', undefined, 'ALL MAP (OBSERVER)');
     this._povSelect.appendChild(obsOpt);
 
     for (const s of snapshots) {
       const opt = document.createElement('option');
       opt.value = String(s.id);
-      opt.textContent = `${s.name} · ${s.factionShort} (FoW)`;
+      opt.textContent = t(
+        'uiHud.observer.teamFowPov',
+        { name: s.name, faction: s.factionShort },
+        `${s.name} · ${s.factionShort} (FoW)`
+      );
       this._povSelect.appendChild(opt);
     }
     this._povSelect.value = this.povMode;
@@ -1261,8 +1369,11 @@ export class ObserverHud {
     // A real control: keyboard reachable, and matched by the fullscreen locked-click forwarding.
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
-    card.setAttribute('aria-label', `Jump camera to ${s.name}'s base`);
-    card.title = `Jump camera to ${s.name}'s HQ`;
+    card.setAttribute(
+      'aria-label',
+      t('uiHud.observer.jumpToBaseAria', { name: s.name }, `Jump camera to ${s.name}'s base`)
+    );
+    card.title = t('uiHud.observer.jumpToHqTitle', { name: s.name }, `Jump camera to ${s.name}'s HQ`);
     card.style.setProperty('--team-col', s.colorHex);
     card.addEventListener('click', (ev: MouseEvent) => {
       releasePointerFocus(card, ev);
@@ -1294,7 +1405,7 @@ export class ObserverHud {
     tags.className = 'obs-team-tags';
     const koBadge = document.createElement('span');
     koBadge.className = 'obs-badge is-dead';
-    koBadge.textContent = 'KO';
+    koBadge.textContent = t('uiHud.observer.ko', undefined, 'KO');
     koBadge.hidden = true;
 
     const eyeBtn = document.createElement('button');
@@ -1337,12 +1448,12 @@ export class ObserverHud {
       metrics.appendChild(m);
       return { val: v, rate: r };
     };
-    const vtx = addMetric('VTX', true);
-    const aly = addMetric('ALY', true);
-    const pop = addMetric('POP');
-    const pwr = addMetric('PWR');
-    const yrd = addMetric('YRD');
-    const arm = addMetric('ARM');
+    const vtx = addMetric(t('uiHud.observer.metric.vtx', undefined, 'VTX'), true);
+    const aly = addMetric(t('uiHud.observer.metric.aly', undefined, 'ALY'), true);
+    const pop = addMetric(t('uiHud.observer.metric.pop', undefined, 'POP'));
+    const pwr = addMetric(t('uiHud.observer.metric.pwr', undefined, 'PWR'));
+    const yrd = addMetric(t('uiHud.observer.metric.yrd', undefined, 'YRD'));
+    const arm = addMetric(t('uiHud.observer.metric.arm', undefined, 'ARM'));
 
     card.append(head, meta, metrics);
     return {
@@ -1370,9 +1481,11 @@ export class ObserverHud {
       view.facBadge,
       s.diploTag ? `T${s.allianceTeam} · ${s.factionShort} · ${s.diploTag}` : `T${s.allianceTeam} · ${s.factionShort}`
     );
-    setText(view.eyeBtn, isPov ? 'FoW' : 'EYE');
+    setText(view.eyeBtn, isPov ? t('uiHud.observer.fow', undefined, 'FoW') : t('uiHud.observer.eye', undefined, 'EYE'));
     view.eyeBtn.setAttribute('aria-pressed', String(isPov));
-    const eyeTitle = isPov ? 'Return to ALL MAP view' : `Switch Fog of War POV to ${s.name}`;
+    const eyeTitle = isPov
+      ? t('uiHud.observer.returnAllMapTitle', undefined, 'Return to ALL MAP view')
+      : t('uiHud.observer.switchFowPovTitle', { name: s.name }, `Switch Fog of War POV to ${s.name}`);
     if (view.eyeBtn.title !== eyeTitle) view.eyeBtn.title = eyeTitle;
 
     setText(view.vtxVal, `$${formatStat(s.credits)}`);
@@ -1391,7 +1504,10 @@ export class ObserverHud {
     if (!this._scoreboardEl) return;
     const teamCountStr = String(snapshots.length);
     if (this._scoreboardCountEl) {
-      setText(this._scoreboardCountEl, `PLAYERS · ${snapshots.length}`);
+      setText(
+        this._scoreboardCountEl,
+        t('uiHud.observer.playersCount', { count: snapshots.length }, `PLAYERS · ${snapshots.length}`)
+      );
     }
     if (this._scoreboardToolbarEl) {
       this._scoreboardToolbarEl.hidden = snapshots.length === 0;
@@ -1478,11 +1594,23 @@ export class ObserverHud {
     this._graphDrawKey = '';
 
     if (this.activeTab === 'economy') {
-      this._casterCells = this._buildTable(snapshots, ['PLAYER', 'VITRIX', 'ALLOY', 'HARV', 'REL']);
+      this._casterCells = this._buildTable(snapshots, [
+        t('uiHud.observer.col.player', undefined, 'PLAYER'),
+        t('uiHud.observer.col.vitrix', undefined, 'VITRIX'),
+        t('uiHud.observer.col.alloy', undefined, 'ALLOY'),
+        t('uiHud.observer.col.harv', undefined, 'HARV'),
+        t('uiHud.observer.col.rel', undefined, 'REL'),
+      ]);
       return;
     }
     if (this.activeTab === 'army') {
-      this._casterCells = this._buildTable(snapshots, ['PLAYER', 'ARMY', 'VAL', 'KILLS', 'LOST']);
+      this._casterCells = this._buildTable(snapshots, [
+        t('uiHud.observer.col.player', undefined, 'PLAYER'),
+        t('uiHud.observer.col.army', undefined, 'ARMY'),
+        t('uiHud.observer.col.val', undefined, 'VAL'),
+        t('uiHud.observer.col.kills', undefined, 'KILLS'),
+        t('uiHud.observer.col.lost', undefined, 'LOST'),
+      ]);
       return;
     }
     if (this.activeTab === 'production') {
@@ -1510,9 +1638,9 @@ export class ObserverHud {
     const metricBar = document.createElement('div');
     metricBar.className = 'obs-graph-tabs';
     for (const m of [
-      { id: 'armyValue' as GraphMetricId, label: 'ARMY VAL' },
-      { id: 'economy' as GraphMetricId, label: 'INCOME' },
-      { id: 'score' as GraphMetricId, label: 'SCORE' },
+      { id: 'armyValue' as GraphMetricId, label: t('uiHud.observer.graph.armyVal', undefined, 'ARMY VAL') },
+      { id: 'economy' as GraphMetricId, label: t('uiHud.observer.graph.income', undefined, 'INCOME') },
+      { id: 'score' as GraphMetricId, label: t('uiHud.observer.graph.score', undefined, 'SCORE') },
     ]) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1578,7 +1706,8 @@ export class ObserverHud {
         const v = this._prodViews.get(s.id);
         if (!v) continue;
         setText(v.nameEl, `${s.name} · T${s.yardTier}`);
-        setText(v.popEl, `${s.popUsed}/${s.popCap} POP${s.popQueued > 0 ? ` (+${s.popQueued})` : ''}`);
+        const popLbl = t('uiHud.observer.metric.pop', undefined, 'POP');
+        setText(v.popEl, `${s.popUsed}/${s.popCap} ${popLbl}${s.popQueued > 0 ? ` (+${s.popQueued})` : ''}`);
         // Chips are display only, so replacing them when the queue changes cannot swallow a click.
         const chipKey = s.queues.map((q) => `${q.category}:${q.label}:${q.pct}`).join(',');
         if (chipKey === v.chipKey) continue;
@@ -1587,7 +1716,7 @@ export class ObserverHud {
         if (s.queues.length === 0) {
           const idle = document.createElement('span');
           idle.className = 'obs-prod-chip is-idle';
-          idle.textContent = 'QUEUES IDLE';
+          idle.textContent = t('uiHud.observer.queuesIdle', undefined, 'QUEUES IDLE');
           v.chips.appendChild(idle);
         } else {
           for (const q of s.queues) {
@@ -1635,7 +1764,11 @@ export class ObserverHud {
     if (pts.length < 2) {
       ctx.fillStyle = '#899bb0';
       ctx.font = '10px monospace';
-      ctx.fillText('SAMPLING MATCH TIMELINE...', 14, Math.round(H * 0.5));
+      ctx.fillText(
+        t('uiHud.observer.samplingTimeline', undefined, 'SAMPLING MATCH TIMELINE...'),
+        14,
+        Math.round(H * 0.5)
+      );
       return;
     }
 
@@ -1712,12 +1845,20 @@ export class ObserverHud {
         const pct = target > 0 ? Math.min(100, Math.round((this._lastCurrentTick / target) * 100)) : 100;
         setText(
           this._seekStatusLabelEl,
-          `SEEKING ${formatMatchTime(pb.elapsedSec)} → ${formatMatchTime(target / 20)} · ${pct}%`
+          t(
+            'uiHud.observer.seeking',
+            { current: formatMatchTime(pb.elapsedSec), target: formatMatchTime(target / 20), pct },
+            `SEEKING ${formatMatchTime(pb.elapsedSec)} → ${formatMatchTime(target / 20)} · ${pct}%`
+          )
         );
       }
     }
     if (this._playBtn) {
-      this._playBtn.textContent = pb.ended ? 'RESTART' : pb.playing && !pb.paused ? 'PAUSE' : 'PLAY';
+      this._playBtn.textContent = pb.ended
+        ? t('uiHud.observer.restart', undefined, 'RESTART')
+        : pb.playing && !pb.paused
+          ? t('uiHud.observer.pause', undefined, 'PAUSE')
+          : t('uiHud.observer.play', undefined, 'PLAY');
     }
     for (const sb of this._speedBtns) {
       const activeSpd = Number(sb.dataset.speed) === pb.speed;
@@ -1749,7 +1890,14 @@ export class ObserverHud {
         // A control, so fullscreen locked clicks are forwarded to it and the keyboard can reach it.
         dot.setAttribute('role', 'button');
         dot.setAttribute('tabindex', '0');
-        dot.setAttribute('aria-label', `Seek to ${formatMatchTime(ev.tick / 20)}: ${ev.label}`);
+        dot.setAttribute(
+          'aria-label',
+          t(
+            'uiHud.observer.seekMarkerAria',
+            { time: formatMatchTime(ev.tick / 20), label: ev.label },
+            `Seek to ${formatMatchTime(ev.tick / 20)}: ${ev.label}`
+          )
+        );
         dot.addEventListener('click', (e: MouseEvent) => {
           e.stopPropagation();
           releasePointerFocus(dot, e);

@@ -7,6 +7,8 @@
  */
 
 import { clamp } from '../engine/math.js';
+import { getLocalizedMapName, getLocalizedThemeDesc, getLocalizedThemeName } from '../i18n/catalogFormat.js';
+import { t } from '../i18n/format.js';
 import { resolveMapTheme } from '../game/map/mapThemes.js';
 import type { GameModeId, MapTheme, SiegePortalDef } from '../game/types.js';
 import {
@@ -255,7 +257,7 @@ export class BootSplashController {
       this._resizeCanvas();
       this._bindEvents();
       this._applyTip(this._tipIndex);
-      this.setStage(6, 'INITIALIZING TACTICAL CONSOLE');
+      this.setStage(6, t('uiFront.boot.stage.initConsole', undefined, 'INITIALIZING TACTICAL CONSOLE'));
       this.syncAudio();
       if (matchContext) {
         this.setMatchContext(matchContext);
@@ -285,7 +287,7 @@ export class BootSplashController {
 
     const kicker = document.createElement('span');
     kicker.className = 'boot-match-kicker';
-    kicker.textContent = 'SECTOR DEPLOYMENT';
+    kicker.textContent = t('uiFront.boot.sectorDeployment', undefined, 'SECTOR DEPLOYMENT');
 
     const nameEl = document.createElement('div');
     nameEl.id = 'boot-map-name';
@@ -350,7 +352,8 @@ export class BootSplashController {
 
   _applyTip(idx: number): void {
     if (!this.tipTextEl) return;
-    const nextTip = BOOT_TACTICAL_TIPS[idx % BOOT_TACTICAL_TIPS.length];
+    const tipIndex = idx % BOOT_TACTICAL_TIPS.length;
+    const nextTip = t(`uiFront.boot.tip.${tipIndex}`, undefined, BOOT_TACTICAL_TIPS[tipIndex]);
     this.tipTextEl.style.opacity = '0.25';
     this.tipTextEl.textContent = nextTip;
     requestAnimationFrame(() => {
@@ -650,14 +653,22 @@ export class BootSplashController {
     this._activeMapTheme = resolvedTheme;
     this._matchAccentColor = resolveThemeAccentColor(resolvedTheme);
 
-    const displayName = String(context.mapName || context.mapId || 'SECTOR DEPLOYMENT').trim();
-    const rawThemeLabel =
+    const defaultDeployment = t('uiFront.boot.sectorDeployment', undefined, 'SECTOR DEPLOYMENT');
+    const displayName = String(
+      (context.mapId ? getLocalizedMapName(context.mapId, context.mapName) : context.mapName) || defaultDeployment
+    ).trim();
+    const rawThemeFallback =
       context.themeLabel ||
       String(resolvedTheme.id || '')
         .replace(/_/g, ' ')
         .trim();
+    const rawThemeLabel =
+      context.themeLabel ||
+      (resolvedTheme.id ? getLocalizedThemeName(resolvedTheme.id, rawThemeFallback) : rawThemeFallback);
     const themeTitle = rawThemeLabel ? rawThemeLabel.toUpperCase() : '';
-    const themeBrief = String(resolvedTheme.brief || '').trim();
+    const themeBrief = String(
+      resolvedTheme.id ? getLocalizedThemeDesc(resolvedTheme.id, resolvedTheme.brief) : resolvedTheme.brief || ''
+    ).trim();
     const themeLine = themeTitle && themeBrief ? `${themeTitle} — ${themeBrief}` : themeBrief || themeTitle;
 
     if (this.mapNameEl) {
@@ -669,13 +680,21 @@ export class BootSplashController {
     const kickerEl = this.matchMetaEl?.querySelector?.('.boot-match-kicker') as HTMLElement | null;
     if (kickerEl) {
       const modeKickers: Record<string, string> = {
-        siege_protocol: 'SIEGE PROTOCOL // SECTOR DEPLOYMENT',
-        monolith_siege: 'MONOLITH SIEGE // SECTOR DEPLOYMENT',
-        superweapon_race: 'DOOMSDAY PROTOCOL // SECTOR DEPLOYMENT',
-        nomadic_mcv: 'NOMADIC PROTOCOL // SECTOR DEPLOYMENT',
-        tactical_gauntlet: 'TACTICAL GAUNTLET // SECTOR DEPLOYMENT',
+        siege_protocol: t('modes.siege_protocol.deploymentBanner', undefined, 'SIEGE PROTOCOL // SECTOR DEPLOYMENT'),
+        monolith_siege: t('modes.monolith_siege.deploymentBanner', undefined, 'MONOLITH SIEGE // SECTOR DEPLOYMENT'),
+        superweapon_race: t(
+          'modes.superweapon_race.deploymentBanner',
+          undefined,
+          'DOOMSDAY PROTOCOL // SECTOR DEPLOYMENT'
+        ),
+        nomadic_mcv: t('modes.nomadic_mcv.deploymentBanner', undefined, 'NOMADIC PROTOCOL // SECTOR DEPLOYMENT'),
+        tactical_gauntlet: t(
+          'modes.tactical_gauntlet.deploymentBanner',
+          undefined,
+          'TACTICAL GAUNTLET // SECTOR DEPLOYMENT'
+        ),
       };
-      kickerEl.textContent = (context.gameMode && modeKickers[context.gameMode]) || 'SECTOR DEPLOYMENT';
+      kickerEl.textContent = (context.gameMode && modeKickers[context.gameMode]) || defaultDeployment;
     }
     if (this.matchMetaEl) {
       this.matchMetaEl.hidden = false;
@@ -821,7 +840,11 @@ export class BootSplashController {
     }
   }
 
-  showForMatch(context: BootMatchContext, stagePct = 12, stageLabel = 'GENERATING SECTOR TOPOLOGY'): void {
+  showForMatch(
+    context: BootMatchContext,
+    stagePct = 12,
+    stageLabel = t('uiFront.boot.stage.generatingTopology', undefined, 'GENERATING SECTOR TOPOLOGY')
+  ): void {
     this._dismissed = false;
     this._dismissing = false;
     this._readyToStart = false;
@@ -876,10 +899,10 @@ export class BootSplashController {
       this.audioBtn.setAttribute('aria-pressed', String(muted));
       if (this.audioKickerEl) {
         this.audioKickerEl.textContent = muted
-          ? 'CHILL OST · MUTED'
+          ? t('uiFront.boot.audio.muted', undefined, 'CHILL OST · MUTED')
           : locked
-            ? 'CHILL OST · CLICK TO PLAY'
-            : 'CHILL OST · PLAYING';
+            ? t('uiFront.boot.audio.locked', undefined, 'CHILL OST · CLICK TO PLAY')
+            : t('uiFront.boot.audio.playing', undefined, 'CHILL OST · PLAYING');
       }
     }
   }
@@ -889,7 +912,7 @@ export class BootSplashController {
     waitForStart = true,
   }: { instant?: boolean; waitForStart?: boolean } = {}): Promise<void> {
     if (this._dismissed) return;
-    this.setStage(100, 'SYSTEMS ONLINE — READY TO DEPLOY');
+    this.setStage(100, t('uiFront.boot.stage.ready', undefined, 'SYSTEMS ONLINE — READY TO DEPLOY'));
 
     if (instant) {
       this.skipImmediate();
@@ -909,7 +932,9 @@ export class BootSplashController {
     if (waitForStart && this.startBtn) {
       this._readyToStart = true;
       if (this.startWrap) this.startWrap.hidden = false;
-      if (this.hintEl) this.hintEl.textContent = 'NO ADS // NO COOKIES // OPEN SOURCE';
+      if (this.hintEl) {
+        this.hintEl.textContent = t('uiFront.boot.footerHint', undefined, 'NO ADS // NO COOKIES // OPEN SOURCE');
+      }
       this.startBtn.focus?.({ preventScroll: true });
       await new Promise<void>((resolve) => {
         this._startResolver = resolve;

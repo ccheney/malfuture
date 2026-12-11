@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getQueryParam } from './_http.js';
 import { renderReplayCardPng, renderReplayCardSvg } from './_pngCard.js';
+import { resolveRequestLocale } from '../src/i18n/negotiate.js';
+import type { SupportedLocale } from '../src/i18n/types.js';
 import {
   REPLAY_ID_RE,
   type ReplayMeta,
@@ -56,14 +58,22 @@ export function createReplayOgHandler(opts: ReplayOgHandlerOptions = {}) {
     }
 
     const format = getQueryParam(req, 'format').toLowerCase();
+    const rawAcceptLang = req.headers?.['accept-language'];
+    const acceptLang = Array.isArray(rawAcceptLang) ? rawAcceptLang[0] : rawAcceptLang;
+    const rawLang = getQueryParam(req, 'lang');
+    const resolvedLocale = resolveRequestLocale({
+      url: rawLang ? `?lang=${encodeURIComponent(rawLang)}` : req.url || '',
+      acceptLanguage: acceptLang || '',
+    });
+    const locale: SupportedLocale = resolvedLocale === 'qps' ? 'en' : resolvedLocale;
     let body: string | Buffer | Uint8Array;
     let contentType: string;
     try {
       if (format === 'svg') {
-        body = renderReplayCardSvg(meta);
+        body = renderReplayCardSvg(meta, locale);
         contentType = 'image/svg+xml; charset=utf-8';
       } else {
-        body = renderReplayCardPng(meta);
+        body = renderReplayCardPng(meta, locale);
         contentType = 'image/png';
       }
     } catch {
@@ -72,6 +82,7 @@ export function createReplayOgHandler(opts: ReplayOgHandlerOptions = {}) {
     }
     res.statusCode = 200;
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    res.setHeader('Vary', 'Accept-Language');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
     res.setHeader('Content-Type', contentType);

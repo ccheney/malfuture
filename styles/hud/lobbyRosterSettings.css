@@ -1653,7 +1653,7 @@
 
 .mode-brief-term {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
+  grid-template-columns: minmax(40px, max-content) minmax(0, 1fr);
   align-items: baseline;
   gap: 10px;
 }
@@ -1704,6 +1704,10 @@
   color: #6f86a1;
 }
 
+.mode-brief-route[data-or] + .mode-brief-route[data-or]::before {
+  content: attr(data-or);
+}
+
 .lobby-mode-rules {
   border-left: 3px solid var(--mode-accent, var(--voltaic));
   padding: 8px 14px 10px;
@@ -1719,7 +1723,7 @@
 
 .lobby-rule-row {
   display: grid;
-  grid-template-columns: 118px minmax(0, 1fr);
+  grid-template-columns: minmax(118px, max-content) minmax(0, 1fr);
   align-items: center;
   gap: 3px 12px;
 }

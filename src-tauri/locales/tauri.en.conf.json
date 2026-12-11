@@ -1,0 +1,22 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "MALFUTURE — Cyberpunk Real-Time Strategy"
+      }
+    ]
+  },
+  "bundle": {
+    "shortDescription": "Free Cyberpunk Real-Time Strategy Game",
+    "longDescription": "Command Ironbloom Syndicate, Glassbone Collective, Chitin Covenant, Aurelia Directorate, or Rustborn Nomads in MALFUTURE — a free cyberpunk real-time strategy game with destructible megacities, 2-6 player online multiplayer, procedural maps, and an adaptive soundtrack."
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/ccheney/malfuture/releases/latest/download/latest-en.json",
+        "https://github.com/ccheney/malfuture/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

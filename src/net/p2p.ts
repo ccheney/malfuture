@@ -10,6 +10,7 @@
  * Topology: Host-Star (up to 6 players total: 1 Host + 5 Guests).
  */
 
+import { t } from '../i18n/format.js';
 import { createTauriApiFetch, isTauriRuntime } from './tauriRuntime.js';
 
 export const ROOM_PREFIX = 'MALF-';
@@ -369,11 +370,17 @@ export function generatePeerId(): string {
 export async function deriveInfoHash(roomCode: string): Promise<InfoHashResult> {
   const norm = normalizeRoomCode(roomCode);
   if (!norm) {
-    throw new Error('Cannot derive info_hash for empty room code');
+    throw new Error(t('uiFront.net.p2p.emptyRoomCode', undefined, 'Cannot derive info_hash for empty room code'));
   }
   const input = new TextEncoder().encode(`${SIGNAL_NAMESPACE}${norm}`);
   if (!globalThis.crypto?.subtle?.digest) {
-    throw new Error('Secure connections are unavailable in this browser (open the game over HTTPS)');
+    throw new Error(
+      t(
+        'uiFront.net.pqc.httpsRequired',
+        undefined,
+        'Secure connections are unavailable in this browser (open the game over HTTPS)'
+      )
+    );
   }
   const digestBuf = await globalThis.crypto.subtle.digest('SHA-1', input);
   const bytes = new Uint8Array(digestBuf);
@@ -445,7 +452,7 @@ export function inspectSnapNegotiation(localSdp: unknown, remoteSdp: unknown): S
  */
 export function encodeManualToken(prefix: 'MF-OFFER-' | 'MF-ANSWER-', payload: ManualTokenPayloadInput): string {
   if (prefix !== 'MF-OFFER-' && prefix !== 'MF-ANSWER-') {
-    throw new Error(`Invalid manual token prefix: ${prefix}`);
+    throw new Error(t('uiFront.net.p2p.invalidTokenPrefix', { prefix }, `Invalid manual token prefix: ${prefix}`));
   }
   const normalizedPayload =
     payload &&
@@ -477,27 +484,40 @@ export function decodeManualToken(
     kind = 'answer';
     prefix = 'MF-ANSWER-';
   } else {
-    throw new Error('Invalid invite token: expected an MF-OFFER- or MF-ANSWER- token');
+    throw new Error(
+      t(
+        'uiFront.net.p2p.invalidInviteToken',
+        undefined,
+        'Invalid invite token: expected an MF-OFFER- or MF-ANSWER- token'
+      )
+    );
   }
 
   if (expectedPrefix && prefix !== expectedPrefix) {
-    throw new Error(`Expected ${expectedPrefix} token, got ${prefix}`);
+    throw new Error(
+      t(
+        'uiFront.net.p2p.expectedTokenPrefix',
+        { expected: expectedPrefix, got: prefix },
+        `Expected ${expectedPrefix} token, got ${prefix}`
+      )
+    );
   }
 
   const encodedBody = cleaned.slice(prefix.length);
   if (!encodedBody) {
-    throw new Error('Invite token is empty');
+    throw new Error(t('uiFront.net.p2p.emptyInviteToken', undefined, 'Invite token is empty'));
   }
 
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(base64UrlToUtf8(encodedBody)) as Record<string, unknown>;
   } catch (err) {
-    throw new Error(`Corrupt invite token: ${err instanceof Error ? err.message : String(err)}`);
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(t('uiFront.net.p2p.corruptInviteToken', { detail }, `Corrupt invite token: ${detail}`));
   }
 
   if (!parsed || parsed.v !== 1 || typeof parsed.sdp !== 'string' || !parsed.peerId || !parsed.id) {
-    throw new Error('Incomplete invite token');
+    throw new Error(t('uiFront.net.p2p.incompleteInviteToken', undefined, 'Incomplete invite token'));
   }
 
   return {
@@ -811,7 +831,13 @@ export class P2PRoom {
 
     const requestedCode = opts.roomCode ? normalizeRoomCode(opts.roomCode) : generateRoomCode();
     if (!isValidRoomCode(requestedCode)) {
-      const err = new Error(`Invalid room code: ${opts.roomCode}`);
+      const err = new Error(
+        t(
+          'uiFront.net.p2p.invalidRoomCode',
+          { code: String(opts.roomCode ?? '') },
+          `Invalid room code: ${opts.roomCode}`
+        )
+      );
       this._emitError(err);
       throw err;
     }
@@ -839,7 +865,13 @@ export class P2PRoom {
 
     const norm = normalizeRoomCode(roomCode);
     if (!isValidRoomCode(norm)) {
-      const err = new Error(`Invalid room code "${roomCode}". Expected format MALF-XXXX.`);
+      const err = new Error(
+        t(
+          'uiFront.net.p2p.invalidRoomCodeFormat',
+          { code: roomCode },
+          `Invalid room code "${roomCode}". Expected format MALF-XXXX.`
+        )
+      );
       this._emitError(err);
       throw err;
     }
@@ -1099,10 +1131,14 @@ export class P2PRoom {
       });
     }
     if (this.role !== 'host') {
-      throw new Error('Only the room host can create manual invite tokens');
+      throw new Error(
+        t('uiFront.net.p2p.hostOnlyCreateInvite', undefined, 'Only the room host can create manual invite tokens')
+      );
     }
     if (this._activeOrConnectingPeerCount() >= this.maxPeers) {
-      throw new Error(`Room is full (max ${this.maxPeers} guest peers)`);
+      throw new Error(
+        t('uiFront.net.p2p.roomFullGuests', { max: this.maxPeers }, `Room is full (max ${this.maxPeers} guest peers)`)
+      );
     }
 
     const epoch = this._sessionEpoch;
@@ -1122,7 +1158,9 @@ export class P2PRoom {
       try {
         pc.close();
       } catch {}
-      throw new Error('Room closed while generating manual invite token');
+      throw new Error(
+        t('uiFront.net.p2p.roomClosedCreatingInvite', undefined, 'Room closed while generating manual invite token')
+      );
     }
 
     const localSdp = pc.localDescription?.sdp || offer.sdp || '';
@@ -1190,7 +1228,9 @@ export class P2PRoom {
 
     if (epoch !== this._sessionEpoch) {
       this._removePeer(decoded.peerId, 'closed');
-      throw new Error('Room closed while accepting manual offer token');
+      throw new Error(
+        t('uiFront.net.p2p.roomClosedAcceptingOffer', undefined, 'Room closed while accepting manual offer token')
+      );
     }
 
     const localSdp = pc.localDescription?.sdp || answer.sdp || '';
@@ -1216,12 +1256,16 @@ export class P2PRoom {
     answerToken: string
   ): Promise<{ peerId: string; callsign: string; duplicate?: boolean }> {
     if (this.role !== 'host') {
-      throw new Error('Only the room host can complete a manual answer token');
+      throw new Error(
+        t('uiFront.net.p2p.hostOnlyCompleteAnswer', undefined, 'Only the room host can complete a manual answer token')
+      );
     }
     const decoded = decodeManualToken(answerToken, 'MF-ANSWER-');
     const pending = this._pendingManualOffers.get(decoded.id);
     if (!pending) {
-      throw new Error('Unknown or expired manual invite token ID');
+      throw new Error(
+        t('uiFront.net.p2p.unknownInviteTokenId', undefined, 'Unknown or expired manual invite token ID')
+      );
     }
     this._pendingManualOffers.delete(decoded.id);
 
@@ -1241,7 +1285,7 @@ export class P2PRoom {
       try {
         pending.pc?.close();
       } catch {}
-      throw new Error('Room is full');
+      throw new Error(t('uiFront.net.p2p.roomFull', undefined, 'Room is full'));
     }
 
     const handshakeStartedAt = Date.now();

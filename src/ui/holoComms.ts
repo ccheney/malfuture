@@ -7,6 +7,7 @@
  *   defeat sequence via `playSignalLossDefeat(...)` with instant click/Space/Esc skip.
  */
 
+import { t as tr } from '../i18n/format.js';
 import type { FactionId } from '../game/types.js';
 import { getFactionCallsign, getHoloCueMeta, lookupFactionDefEntry } from '../game/factionLore.js';
 import { HoloPortraitDeck, PORTRAIT_FLAVORS, hash01, syntheticVoiceEnvelope, type PortraitFx } from './holoPortrait.js';
@@ -378,6 +379,10 @@ export const CUE_TRANSMISSION_META: Readonly<Record<string, TransmissionMeta>> =
 
 const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
 
+function escapeHtml(raw: string): string {
+  return raw.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}
+
 function normalizeFaction(faction: unknown, fallback: FactionId = 'ironbloom'): FactionId {
   if (typeof faction === 'string') {
     const key = faction.toLowerCase() as FactionId;
@@ -386,15 +391,33 @@ function normalizeFaction(faction: unknown, fallback: FactionId = 'ironbloom'): 
   return fallback in FACTION_HOLO_PROFILES ? fallback : 'ironbloom';
 }
 
+export function getHoloFactionLabel(faction: string | null | undefined): string {
+  const fac = normalizeFaction(faction);
+  const prof = FACTION_HOLO_PROFILES[fac];
+  return tr(`comms.faction.${fac}.label`, undefined, prof.factionLabel);
+}
+
 export function getTransmissionMetaForCue(cue: unknown, factionId: string | null = null): TransmissionMeta {
   if (!cue || typeof cue !== 'string') {
-    return { title: 'COMMAND TRANSMISSION', subtitle: '', severity: 'normal', durationMs: 2400 };
+    return {
+      title: tr('comms.fallback.title', undefined, 'COMMAND TRANSMISSION'),
+      subtitle: '',
+      severity: 'normal',
+      durationMs: 2400,
+    };
   }
   const key = cue.toLowerCase();
   const rawBase = CUE_TRANSMISSION_META[key];
   // `{yard}` in a base subtitle names the faction's yard ("Escort carrier to Brood Nexus.").
-  const yardName = lookupFactionDefEntry('yard', factionId)?.name || 'Construction Yard';
-  const base = rawBase ? { ...rawBase, subtitle: rawBase.subtitle.replaceAll('{yard}', yardName) } : undefined;
+  const yardName =
+    lookupFactionDefEntry('yard', factionId)?.name || tr('comms.fallback.yardName', undefined, 'Construction Yard');
+  const base = rawBase
+    ? {
+        ...rawBase,
+        title: tr(`comms.cue.${key}.title`, undefined, rawBase.title),
+        subtitle: tr(`comms.cue.${key}.subtitle`, { yard: yardName }, rawBase.subtitle),
+      }
+    : undefined;
   if (factionId) {
     const themed = getHoloCueMeta(key, factionId, base || null);
     if (base) {
@@ -416,7 +439,7 @@ export function getTransmissionMetaForCue(cue: unknown, factionId: string | null
   }
   return {
     title: key.replaceAll('_', ' ').toUpperCase(),
-    subtitle: 'Tactical command channel.',
+    subtitle: tr('comms.fallback.subtitle', undefined, 'Tactical command channel.'),
     severity: 'normal',
     durationMs: 2300,
   };
@@ -658,6 +681,12 @@ export class HoloCommsController {
   _bindDom(): void {
     if (!this.rootEl || !this.doc) return;
     if (!this.rootEl.querySelector('canvas')) {
+      const linkOk = escapeHtml(tr('comms.signal.ok', undefined, 'LINK OK'));
+      const logBtnLabel = escapeHtml(tr('comms.log.btnLabel', undefined, 'LOG'));
+      const logBtnAria = escapeHtml(tr('comms.log.btnAria', undefined, 'Toggle caption history log'));
+      const drawerAria = escapeHtml(tr('comms.log.drawerAria', undefined, 'Comms Caption History'));
+      const logHeading = escapeHtml(tr('comms.log.heading', undefined, 'COMMS LOG'));
+      const closeAria = escapeHtml(tr('comms.log.closeAria', undefined, 'Close caption log'));
       this.rootEl.innerHTML = `
         <div class="holo-comms-frame">
           <div class="holo-comms-viewport">
@@ -668,17 +697,17 @@ export class HoloCommsController {
             <div class="holo-comms-header">
               <span class="holo-comms-faction"></span>
               <span class="holo-comms-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-              <span class="holo-comms-signal">LINK OK</span>
-              <button type="button" class="bt holo-comms-log-btn" aria-expanded="false" aria-label="Toggle caption history log">LOG</button>
+              <span class="holo-comms-signal">${linkOk}</span>
+              <button type="button" class="bt holo-comms-log-btn" aria-expanded="false" aria-label="${logBtnAria}">${logBtnLabel}</button>
             </div>
             <div class="holo-comms-title"></div>
             <div class="holo-comms-subtitle"></div>
           </div>
         </div>
-        <div class="holo-comms-log-drawer" role="log" aria-live="off" aria-label="Comms Caption History" hidden>
+        <div class="holo-comms-log-drawer" role="log" aria-live="off" aria-label="${drawerAria}" hidden>
           <div class="holo-comms-log-head">
-            <span class="lb">COMMS LOG</span>
-            <button type="button" class="bt holo-comms-log-close" aria-label="Close caption log">✕</button>
+            <span class="lb">${logHeading}</span>
+            <button type="button" class="bt holo-comms-log-close" aria-label="${closeAria}">✕</button>
           </div>
           <div class="holo-comms-log-list"></div>
         </div>
@@ -769,14 +798,22 @@ export class HoloCommsController {
       this.chipLogBtnEl.setAttribute?.('aria-pressed', String(this.logOpen));
       this.chipLogBtnEl.setAttribute?.(
         'aria-label',
-        unread > 0 ? `Toggle comms caption history, ${unread} unread` : 'Toggle comms caption history'
+        unread > 0
+          ? tr('comms.log.chipAriaUnread', { unread }, `Toggle comms caption history, ${unread} unread`)
+          : tr('comms.log.chipAria', undefined, 'Toggle comms caption history')
       );
       this.chipLogBtnEl.classList?.toggle?.('has-unread', unread > 0);
-      this.chipLogBtnEl.textContent = this.logOpen ? 'COMMS ▾' : unread > 0 ? `COMMS (${unread})` : 'COMMS';
+      this.chipLogBtnEl.textContent = this.logOpen
+        ? tr('comms.log.chipOpen', undefined, 'COMMS ▾')
+        : unread > 0
+          ? tr('comms.log.chipUnread', { unread }, `COMMS (${unread})`)
+          : tr('comms.log.chipClosed', undefined, 'COMMS');
     }
     if (this.logBtnEl) {
       this.logBtnEl.hidden = !this.captionsEnabled;
       this.logBtnEl.setAttribute?.('aria-expanded', String(this.logOpen));
+      this.logBtnEl.setAttribute?.('aria-label', tr('comms.log.btnAria', undefined, 'Toggle caption history log'));
+      this.logBtnEl.textContent = tr('comms.log.btnLabel', undefined, 'LOG');
       this.logBtnEl.classList?.toggle?.('on', this.logOpen);
     }
     if (this.rootEl) {
@@ -795,7 +832,7 @@ export class HoloCommsController {
       if (this.captionHistory.length === 0) {
         const empty = this.doc.createElement('div');
         empty.className = 'holo-comms-log-empty';
-        empty.textContent = 'No transmissions logged.';
+        empty.textContent = tr('comms.log.empty', undefined, 'No transmissions logged.');
         this.logListEl.appendChild?.(empty);
       } else {
         for (const item of this.captionHistory) {
@@ -844,7 +881,7 @@ export class HoloCommsController {
     this.rootEl.style?.setProperty?.('--holo-glow', prof.glow);
     this.rootEl.style?.setProperty?.('--holo-bg', prof.bgTint);
     if (this.factionEl) {
-      this.factionEl.textContent = prof.callsign;
+      this.factionEl.textContent = getFactionCallsign(prof.id);
     }
   }
 
@@ -886,7 +923,7 @@ export class HoloCommsController {
 
     this.faction = normalizeFaction(faction || this.faction, this.faction);
     const cueMeta = cue ? getTransmissionMetaForCue(cue, this.faction) : null;
-    this.title = title ?? cueMeta?.title ?? 'COMMAND UPLINK';
+    this.title = title ?? cueMeta?.title ?? tr('comms.fallback.uplinkTitle', undefined, 'COMMAND UPLINK');
     this.subtitle = subtitle ?? cueMeta?.subtitle ?? '';
     this.severity = severity || cueMeta?.severity || 'normal';
     const showMs = Math.max(400, Number(durationMs ?? cueMeta?.durationMs ?? 2500));
@@ -960,13 +997,13 @@ export class HoloCommsController {
   _syncSignalBadge(): void {
     if (!this.signalEl) return;
     if (this._glitchLevel >= 3) {
-      this.signalEl.textContent = 'SIGNAL CRITICAL';
+      this.signalEl.textContent = tr('comms.signal.critical', undefined, 'SIGNAL CRITICAL');
     } else if (this._glitchLevel === 2) {
-      this.signalEl.textContent = 'SIGNAL DEGRADING';
+      this.signalEl.textContent = tr('comms.signal.degrading', undefined, 'SIGNAL DEGRADING');
     } else if (this._glitchLevel === 1) {
-      this.signalEl.textContent = 'INTERFERENCE';
+      this.signalEl.textContent = tr('comms.signal.interference', undefined, 'INTERFERENCE');
     } else {
-      this.signalEl.textContent = 'LINK OK';
+      this.signalEl.textContent = tr('comms.signal.ok', undefined, 'LINK OK');
     }
   }
 
@@ -1008,18 +1045,20 @@ export class HoloCommsController {
       const fac = opts.faction || this.faction;
       const yard = lookupFactionDefEntry('yard', fac);
       const critical = getTransmissionMetaForCue('yard_critical', fac);
+      const yardShort = yard?.short || tr('comms.fallback.hqShort', undefined, 'HQ');
+      const yardFull = yard?.name || tr('comms.fallback.yardName', undefined, 'Construction Yard');
       const title =
         nextLevel >= 3
           ? critical.title
           : nextLevel === 2
-            ? `${yard?.short || 'HQ'} TAKING HEAVY FIRE`
-            : 'PERIMETER IMPACT';
+            ? tr('comms.yardDamage.heavyTitle', { yard: yardShort }, `${yardShort} TAKING HEAVY FIRE`)
+            : tr('comms.yardDamage.lightTitle', undefined, 'PERIMETER IMPACT');
       const subtitle =
         nextLevel >= 3
           ? critical.subtitle
           : nextLevel === 2
-            ? 'Structural armor below 50%!'
-            : `${yard?.name || 'Construction Yard'} under attack.`;
+            ? tr('comms.yardDamage.heavySubtitle', undefined, 'Structural armor below 50%!')
+            : tr('comms.yardDamage.lightSubtitle', { yard: yardFull }, `${yardFull} under attack.`);
       this.showTransmission({
         faction: fac,
         title,
@@ -1085,10 +1124,14 @@ export class HoloCommsController {
       this.rootEl.classList?.remove('is-signal-cut');
       this.rootEl.classList?.add('is-active', 'is-glitch-heavy', 'is-critical');
     }
+    const defeatTitle = tr('comms.defeat.title', undefined, 'CRITICAL FAILURE');
+    const defeatSubtitle = tr('comms.defeat.subtitle', undefined, 'COMMAND UPLINK LOST');
+    const defeatBanner = tr('comms.defeat.banner', undefined, 'CRITICAL FAILURE // COMMAND UPLINK LOST');
+    const defeatSkipHint = tr('comms.defeat.skipHint', undefined, 'Click or press [Space] / [Esc] to continue');
     this.showTransmission({
       faction: this.faction,
-      title: 'CRITICAL FAILURE',
-      subtitle: 'COMMAND UPLINK LOST',
+      title: defeatTitle,
+      subtitle: defeatSubtitle,
       durationMs: durationMs + 500,
       severity: 'critical',
     });
@@ -1104,8 +1147,8 @@ export class HoloCommsController {
         targetOverlay.innerHTML = `
           <canvas class="defeat-static-canvas" width="320" height="180" aria-hidden="true"></canvas>
           <div class="defeat-signal-hud">
-            <div class="defeat-signal-label">CRITICAL FAILURE // COMMAND UPLINK LOST</div>
-            <div class="defeat-skip-hint">Click or press [Space] / [Esc] to continue</div>
+            <div class="defeat-signal-label">${escapeHtml(defeatBanner)}</div>
+            <div class="defeat-skip-hint">${escapeHtml(defeatSkipHint)}</div>
           </div>
         `;
       }
@@ -1118,7 +1161,11 @@ export class HoloCommsController {
       }
       statusLabel = targetOverlay.querySelector('.defeat-signal-label');
       if (statusLabel) {
-        statusLabel.textContent = 'CRITICAL FAILURE // COMMAND UPLINK LOST';
+        statusLabel.textContent = defeatBanner;
+      }
+      const skipHintEl = targetOverlay.querySelector('.defeat-skip-hint');
+      if (skipHintEl) {
+        skipHintEl.textContent = defeatSkipHint;
       }
       targetOverlay.hidden = false;
       targetOverlay.setAttribute?.('aria-hidden', 'false');
@@ -1190,13 +1237,13 @@ export class HoloCommsController {
           this.rootEl.classList?.add('is-signal-cut');
         }
         if (this.signalEl) {
-          this.signalEl.textContent = 'SIGNAL LOST';
+          this.signalEl.textContent = tr('comms.signal.lost', undefined, 'SIGNAL LOST');
         }
         if (targetOverlay) {
           targetOverlay.classList?.add('is-static-burst');
         }
         if (statusLabel) {
-          statusLabel.textContent = 'NO SIGNAL';
+          statusLabel.textContent = tr('comms.defeat.noSignal', undefined, 'NO SIGNAL');
         }
       }, tCut),
       setTimeout(() => {

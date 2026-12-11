@@ -1,36 +1,92 @@
-name: Desktop Release (Tauri)
+name: Release (Web + Desktop)
 
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (defaults to v<package.json version>)'
+        required: false
+        type: string
 
 permissions:
   contents: write
 
 jobs:
-  publish-tauri:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install Linux WebKitGTK & Rust build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run full verification gate
+        run: |
+          bun run verify:all
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+  build-tauri:
+    needs: verify
     strategy:
       fail-fast: false
       matrix:
-        include:
+        locale: ['en', 'zh-CN', 'ru', 'de', 'es', 'ko', 'ja']
+        target:
           - platform: macos-latest
+            platformKey: macos-arm64
+            rustTarget: aarch64-apple-darwin
             args: '--target aarch64-apple-darwin'
+            bundleDir: 'src-tauri/target/aarch64-apple-darwin/release/bundle'
           - platform: macos-latest
+            platformKey: macos-x64
+            rustTarget: x86_64-apple-darwin
             args: '--target x86_64-apple-darwin'
+            bundleDir: 'src-tauri/target/x86_64-apple-darwin/release/bundle'
           - platform: ubuntu-22.04
+            platformKey: linux-x64
+            rustTarget: ''
             args: ''
+            bundleDir: 'src-tauri/target/release/bundle'
           - platform: windows-latest
+            platformKey: windows-x64
+            rustTarget: ''
             args: ''
+            bundleDir: 'src-tauri/target/release/bundle'
 
-    runs-on: ${{ matrix.platform }}
+    runs-on: ${{ matrix.target.platform }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install Linux WebKitGTK & bundle dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+        if: matrix.target.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
@@ -48,7 +104,7 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.target.rustTarget }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -58,17 +114,197 @@ jobs:
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build and publish signed Tauri release
-        uses: tauri-apps/tauri-action@v0
+      - name: Setup Apple Developer ID signing & notarization
+        if: startsWith(matrix.target.platform, 'macos')
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          for var in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_BASE64; do
+            if [ -z "${!var:-}" ]; then
+              echo "Missing required macOS signing/notarization secret: $var" >&2
+              exit 1
+            fi
+          done
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/malfuture-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          CERT_PATH="$RUNNER_TEMP/developer-id.p12"
+          API_KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+
+          printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n' | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r line; do
+            cleaned=$(printf '%s' "$line" | sed 's/^[[:space:]]*"//; s/"[[:space:]]*$//')
+            [ -n "$cleaned" ] && EXISTING_KEYCHAINS+=("$cleaned")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN_PATH" "${EXISTING_KEYCHAINS[@]}"
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep -F "$APPLE_SIGNING_IDENTITY"
+
+          printf '%s' "$APPLE_API_KEY_BASE64" | tr -d '\r\n' | base64 --decode > "$API_KEY_PATH"
+          chmod 600 "$API_KEY_PATH"
+
+          echo "APPLE_API_KEY_PATH=$API_KEY_PATH" >> "$GITHUB_ENV"
+          echo "MALFUTURE_SIGNING_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+
+      - name: Build single-locale signed Tauri bundle (${{ matrix.locale }} / ${{ matrix.target.platformKey }})
+        env:
+          MALFUTURE_BUNDLE_LOCALE: ${{ matrix.locale }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: >
+          bunx --bun tauri build
+          ${{ matrix.target.args }}
+          --config src-tauri/tauri.release.conf.json
+          --config src-tauri/locales/tauri.${{ matrix.locale }}.conf.json
+
+      - name: Sign, notarize, staple, and verify macOS Gatekeeper artifacts
+        if: startsWith(matrix.target.platform, 'macos')
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          BUNDLE_DIR="${{ matrix.target.bundleDir }}"
+          APP_PATH="$(find "$BUNDLE_DIR/macos" -maxdepth 1 -name '*.app' -print -quit)"
+          DMG_PATH="$(find "$BUNDLE_DIR/dmg" -maxdepth 1 -name '*.dmg' -print -quit)"
+          test -n "$APP_PATH" && test -d "$APP_PATH"
+          test -n "$DMG_PATH" && test -f "$DMG_PATH"
+
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          xcrun stapler validate "$APP_PATH"
+          spctl --assess --type execute --verbose=4 "$APP_PATH"
+
+          codesign --force --sign "$APPLE_SIGNING_IDENTITY" --timestamp "$DMG_PATH"
+          xcrun notarytool submit "$DMG_PATH" \
+            --key "$APPLE_API_KEY_PATH" \
+            --key-id "$APPLE_API_KEY" \
+            --issuer "$APPLE_API_ISSUER" \
+            --wait
+          xcrun stapler staple -v "$DMG_PATH"
+          xcrun stapler validate "$DMG_PATH"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG_PATH"
+
+      - name: Cleanup Apple signing material
+        if: always() && startsWith(matrix.target.platform, 'macos')
+        run: |
+          if [ -n "${MALFUTURE_SIGNING_KEYCHAIN:-}" ] && [ -f "$MALFUTURE_SIGNING_KEYCHAIN" ]; then
+            security delete-keychain "$MALFUTURE_SIGNING_KEYCHAIN" || true
+          fi
+          if [ -n "${APPLE_API_KEY_PATH:-}" ] && [ -f "$APPLE_API_KEY_PATH" ]; then
+            rm -f "$APPLE_API_KEY_PATH"
+          fi
+
+      - name: Stage locale-tagged installers and updater signatures
+        run: >
+          bun tools/package-tauri-locale-assets.mjs stage
+          ${{ matrix.locale }}
+          ${{ matrix.target.platformKey }}
+          ${{ matrix.target.bundleDir }}
+          staged-release/${{ matrix.locale }}-${{ matrix.target.platformKey }}
+
+      - name: Upload staged artifacts
+        uses: actions/upload-artifact@v4
         with:
-          tauriScript: bunx tauri
-          tagName: v__VERSION__
-          releaseName: 'MALFUTURE v__VERSION__'
-          releaseBody: 'See the assets below to download and install MALFUTURE Desktop.'
-          releaseDraft: true
-          prerelease: false
-          args: ${{ matrix.args }} --config src-tauri/tauri.release.conf.json
+          name: tauri-${{ matrix.locale }}-${{ matrix.target.platformKey }}
+          path: staged-release/${{ matrix.locale }}-${{ matrix.target.platformKey }}/*
+          if-no-files-found: error
+
+  deploy-vercel:
+    needs: [verify, build-tauri]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Deploy production web app to Vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          for var in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!var:-}" ]; then
+              echo "Missing required Vercel deployment secret: $var" >&2
+              exit 1
+            fi
+          done
+          vercel deploy --prod -y
+
+  publish-release:
+    needs: [verify, build-tauri, deploy-vercel]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Download all staged desktop artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tauri-*
+          path: all-staged
+
+      - name: Assemble per-locale signed updater manifests and SHA256SUMS
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="${{ inputs.tag || github.ref_name }}"
+          if [[ "$TAG" != v* ]]; then TAG="v$VERSION"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          mkdir -p release-upload
+          find all-staged -type f ! -name '*.meta.json' -exec cp {} release-upload/ \;
+          bun tools/package-tauri-locale-assets.mjs manifests all-staged "$VERSION" "${{ github.repository }}" release-upload
+          (cd release-upload && sha256sum -- * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt .)
+
+      - name: Create, upload, and atomically publish GitHub Release with all locale bundles
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --draft \
+              --title "MALFUTURE $TAG" \
+              --notes "Per-locale slim desktop installers, Apple-notarized macOS bundles, SHA256SUMS.txt, and signed updater manifests (\`latest-<locale>.json\`) for macOS, Windows, and Linux. Web production deployment synced on malfuture.com."
+          fi
+          gh release upload "$TAG" release-upload/* --clobber
+          gh release edit "$TAG" --draft=false --latest

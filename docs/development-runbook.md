@@ -1,0 +1,65 @@
+# Development & Deployment Runbook
+
+This runbook covers local development, verification gates, architecture overview, and web deployment for MALFUTURE. For native desktop app releases and signed updates, see [desktop-release-runbook.md](desktop-release-runbook.md).
+
+## Repository layout
+
+`package.json` contains `devDependencies` only (`@moreplease/glslang`, `@tauri-apps/cli`, `@types/node`, `jscpd`, `typescript`, `vite` aliased to `@voidzero-dev/vite-plus-core`, and `vite-plus`); the shipped browser bundle has zero runtime libraries. Source code and tests under `src/`, `api/`, `tests/`, `middleware.ts`, and `vite.config.ts` compile as strict TypeScript (`strict: true`, `verbatimModuleSyntax: true`, `erasableSyntaxOnly: true`, `allowJs: false`).
+
+| Path | Contents |
+| --- | --- |
+| `src/main.ts` | Application boot, game loop, settings, autosave, and `window.__MALFUTURE__` bridge |
+| `src/game/` | 20 Hz simulation facade (`simulation.ts`), `sim/` modules, map generator (`map/`), Cognitive AI (`ai/`), mode directors, input, replays, voice commander |
+| `src/i18n/` | Zero-dependency i18n engine, 7 launch locales (`en`, `zh-CN`, `ru`, `de`, `es`, `ko`, `ja`), CLDR plurals, voice grammars, build-time HTML localizer |
+| `src/engine/` | WebGL2 MRT renderer facade (`renderer.ts`), `render/` pass modules, 32 GLSL ES 3.00 shaders (`shaders/`), camera, audio/vocoder, music, perf governor |
+| `src/assets/` | Procedural 3D building, unit, and city prop geometry plus faction palettes |
+| `src/ui/` | Direct-DOM HUD, lobby setup, map browser, tech tree, minimap, dialogs, update notices, keybind store |
+| `src/net/` | WebRTC P2P transport, SNAP/snapshot sync, matchmaking client, browser WebCrypto PQC, Tauri bridge, WebMCP bridge |
+| `src/ai/` | On-device Chrome Built-in AI manager and deterministic offline fallbacks |
+| `src-tauri/` | Tauri v2 native desktop app, per-locale configs (`locales/tauri.<locale>.conf.json`), signed auto-updater |
+| `styles/` | Hand-authored modular CSS (`hud.css` manifest importing `hud/*.css`) |
+| `api/` | Five Vercel TypeScript serverless endpoints (`signal.ts`, `matchmake.ts`, `replays.ts`, `replay-page.ts`, `replay-og.ts`) and `_`-prefixed helpers |
+| `middleware.ts` | Zero-dependency Vercel Edge Routing Middleware for `Accept-Language` / `?lang=` localized HTML & manifest delivery |
+| `assets/` | Static runtime audio (`music/`, `sfx/`, `sfx/voices/<locale>/`), fonts, posters, portraits, localized OG cards (`og/`) |
+| `tests/` | TypeScript Vite+ test suites covering simulation, maps, AI, shaders, UI, i18n, PQC, signaling, networking, replays, and WebMCP |
+| `tools/` | Offline GLSL validator (`verify-shaders.mjs`), AI mirror-balance runner, per-locale Tauri build/staging scripts, voice splitting, screenshot capture |
+
+## Local development and verification
+
+Prerequisites: [asdf-vm](https://asdf-vm.com/) managing Bun (pinned in `.tool-versions`).
+
+```bash
+bun install
+bun run dev
+```
+
+Run the full verification gate:
+
+```bash
+bun run verify:all
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+### Commands (`package.json`)
+
+| Command | Action |
+| --- | --- |
+| `bun run check` | Run unified `vp check` (format, Oxlint, and type-aware TypeScript checking) |
+| `bun run typecheck` | Run `vp check --no-fmt --no-lint` across `src/`, `api/`, `tests/`, `middleware.ts`, and `vite.config.ts` |
+| `bun run lint` | Lint with `vp lint` (Oxlint) |
+| `bun run format` / `bun run format:check` | Format or verify formatting with `vp fmt` (Oxfmt) |
+| `bun run verify:shaders` | Compile and validate all 32 GLSL ES 3.00 shaders offline with `@moreplease/glslang` |
+| `bun run cpd` | Detect copy-paste duplication with `jscpd` (`ai` reporter, `.jscpd.json`) |
+| `bun run test` | Run all TypeScript Vite+ test suites in `tests/` (`vp test --reporter=agent`) |
+| `bun run build` / `bun run preview` | Build production web bundle into `dist/` (including `dist/_i18n/<locale>/`) and preview locally |
+| `bun run balance` | Run offline headless AI mirror-match balance checks (`bun tools/mirror-balance.mjs`) |
+| `bun run tauri:dev` / `bun run tauri:build` | Run or package the native Tauri v2 desktop app (`src-tauri/`) |
+| `bun run tauri:build:locale <locale>` | Build a slim single-locale Tauri desktop bundle (`en`, `zh-CN`, `ru`, `de`, `es`, `ko`, `ja`) |
+
+## Web deployment (Vercel)
+
+Production builds deploy to Vercel (`vercel.json`) with `bun run build` outputting static assets + pre-rendered per-locale HTML/manifests (`dist/_i18n/<locale>/`) to `dist/`, routed by `middleware.ts` via `Accept-Language` and `?lang=` with `Vary: Accept-Language`.
+
+Five serverless API routes power online features: `/api/signal`, `/api/matchmake`, `/api/replays`, `/api/replay-page` (rewritten from `/r/:id`), and `/api/replay-og`. Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (and optionally `REPLAY_ADMIN_TOKEN`) to enable hosted signaling, public matchmaking, and `/r/:id` replay sharing; without Redis, client-side `.malfreplay` import/export, same-origin `BroadcastChannel`, and manual SDP token exchange continue working normally.
+
+Production HTTP headers in `vercel.json` serve the Chrome Origin Trial tokens for `https://malfuture.com` (`WebMCP`, `WebRtcSctpSnap`, `HTMLInCanvas`, and `AIPromptAPIParams`) along with `Permissions-Policy: tools=(self)`.

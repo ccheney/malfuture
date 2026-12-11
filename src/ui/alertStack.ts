@@ -177,9 +177,9 @@ export function alertToastOptions(
   return opts;
 }
 
-/** Splits the `— [B] JUMP` suffix off a notice: the chip shows a B keycap instead. */
+/** Splits the `— [B] <JUMP>` suffix (English or localized) off a notice: the chip shows a B keycap instead. */
 export function splitJumpSuffix(title: string): { text: string; jump: boolean } {
-  const m = /\s*[—-]+\s*\[B\]\s*JUMP\s*$/i.exec(title);
+  const m = /\s*[—-]+\s*\[B\]\s*[^\s—-]+\s*$/iu.exec(title);
   if (!m) return { text: title, jump: false };
   return { text: title.slice(0, m.index).trim(), jump: true };
 }

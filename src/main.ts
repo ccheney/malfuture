@@ -167,6 +167,23 @@ import {
   type ReducedMotionMode,
   type SaveSlotSummary,
 } from './ui/dialogs.js';
+import { initI18n } from './i18n/index.js';
+import { getContentLocale, t } from './i18n/format.js';
+import {
+  getLocalizedFactionName,
+  getLocalizedMapName,
+  getLocalizedModeName,
+  getLocalizedThemeDesc,
+} from './i18n/catalogFormat.js';
+import {
+  formatAudioAnnounceLabel,
+  formatDisasterLabel,
+  formatDisasterSubtitle,
+  formatEntityDisplayName,
+  formatNetKickReason,
+  formatNetSystemChat,
+} from './i18n/simFormat.js';
+import type { NetKickCode, NetSystemChatEvent } from './game/simTextKeys.js';
 import { BootSplashController } from './ui/bootSplash.js';
 import { HoloCommsController } from './ui/holoComms.js';
 import { FtueCoachController, resetFtueState, type FtueObjectiveTarget, type FtueSimLike } from './ui/ftueCoach.js';
@@ -190,7 +207,7 @@ import {
   type NetSnapshot,
   replayFitsGuestTransfer,
 } from './net/netSync.js';
-import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS } from './net/matchmaker.js';
+import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS, localizeNetApiError } from './net/matchmaker.js';
 import { getApiFetch, installTauriExternalLinkHandler, isTauriRuntime } from './net/tauriRuntime.js';
 import { HostBackgroundTicker } from './net/hostHeartbeat.js';
 import { normalizeRoomCode } from './net/p2p.js';
@@ -503,6 +520,7 @@ const nextFrame = (): Promise<void> =>
 const spectatorBypass = new SpectatorBypass();
 
 async function main(): Promise<void> {
+  await initI18n().catch(() => {});
   const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
   const overlayCanvas = document.getElementById('ui-overlay') as HTMLCanvasElement | null;
   const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement | null;
@@ -533,6 +551,7 @@ async function main(): Promise<void> {
 
   const music = new MusicEngine();
   const audio = new AudioEngine({ music });
+  audio.setLocale(getContentLocale());
   const ambience = new AmbienceAudioEngine();
   audio.attachMusicEngine(music);
   // Start on a shuffled beatless/calm chill track during boot
@@ -851,7 +870,10 @@ async function main(): Promise<void> {
     const openCount = slots.filter((s) => s && s.type === 'open').length;
     const maxHumanSlots = Math.max(2, Math.max(humanCount, Math.min(6, humanCount + openCount)));
     const mapId = lobbyState?.mapId || 'rustbasin';
-    const mapName = mapId === 'procedural' ? 'Procedural' : MAPS[mapId]?.name || mapId;
+    const mapName =
+      mapId === 'procedural'
+        ? t('uiFront.maps.procedural', undefined, 'Procedural')
+        : getLocalizedMapName(mapId, MAPS[mapId]?.name || mapId);
     const gameMode = lobbyState?.gameMode || 'skirmish';
     const hostName = lobbyState?.hostName || (!isSpectator ? slots[0]?.name : '') || netSession.callsign || 'Commander';
     return {
@@ -1527,7 +1549,14 @@ async function main(): Promise<void> {
       // The replay header stores the match's starting day/night and weather, and weather draws
       // from the sim RNG, so both stay as they started while a match is recorded.
       if (applyEnvironmentSettings(sim, settings, getReplayRecorderState()) === 'refused') {
-        hudRef?.showToast?.('Day/night and weather stay as they started while this match is recorded', 2600);
+        hudRef?.showToast?.(
+          t(
+            'uiFront.main.envLockedRecording',
+            undefined,
+            'Day/night and weather stay as they started while this match is recorded'
+          ),
+          2600
+        );
       }
     }
     dialogsRef?.applySettingsToUI(settings);
@@ -1601,23 +1630,30 @@ async function main(): Promise<void> {
   bootSplashRef = bootSplash;
   music.tryAutoplay(() => bootSplashRef?.syncAudio?.(music.getState()));
 
-  bootSplash.setStage(16, 'INITIALIZING DISPLAY & SAVE STORAGE');
+  bootSplash.setStage(16, t('uiFront.main.boot.displayStorage', undefined, 'INITIALIZING DISPLAY & SAVE STORAGE'));
   await nextFrame();
   await storage.init().catch(() => {});
   const gl = createGL(gameCanvas);
 
-  bootSplash.setStage(34, 'FORGING PROCEDURAL 3D ARSENAL');
+  bootSplash.setStage(34, t('uiFront.main.boot.forgingArsenal', undefined, 'FORGING PROCEDURAL 3D ARSENAL'));
   await nextFrame();
   const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, uploadMeshWithBounds);
 
-  bootSplash.setStage(48, 'INKING COMIC VISUALS & NEON LIGHT');
+  bootSplash.setStage(48, t('uiFront.main.boot.inkingVisuals', undefined, 'INKING COMIC VISUALS & NEON LIGHT'));
   await nextFrame();
   renderer = await ComicRenderer.createAsync(gameCanvas, models as unknown as ModelLibraryLike, {
     hdrEnabled: settings.hdrEnabled,
     liveSignageEnabled: settings.liveSignageEnabled,
     onProgress: ({ completed, total, ratio }) => {
       const pct = 48 + Math.round((ratio ?? completed / Math.max(1, total)) * 34);
-      bootSplash.setStage(pct, `INKING COMIC VISUALS & NEON LIGHT (${completed}/${total})`);
+      bootSplash.setStage(
+        pct,
+        t(
+          'uiFront.main.boot.inkingVisualsProgress',
+          { completed, total },
+          `INKING COMIC VISUALS & NEON LIGHT (${completed}/${total})`
+        )
+      );
     },
   });
   applySettings();
@@ -1990,7 +2026,14 @@ async function main(): Promise<void> {
         }
       }
     } catch {
-      hudRef?.showToast?.('Fullscreen requires browser permission — try clicking again', 2400);
+      hudRef?.showToast?.(
+        t(
+          'uiFront.main.fullscreenPermission',
+          undefined,
+          'Fullscreen requires browser permission — try clicking again'
+        ),
+        2400
+      );
     }
     syncRtsStatusUi();
   };
@@ -2229,12 +2272,13 @@ async function main(): Promise<void> {
         item.setAttribute('aria-selected', String(isSel));
         item.classList.toggle('is-active', isSel);
         if (isSel && replayPovLabel) {
-          replayPovLabel.textContent = item.textContent || 'OBSERVER · ALL MAP';
+          replayPovLabel.textContent =
+            item.textContent || t('uiFront.replay.povObserver', undefined, 'OBSERVER · ALL MAP');
         }
       }
     } else if (replayPovSelect && replayPovLabel) {
       const opt = Array.from(replayPovSelect.options).find((o) => o.value === selectedVal);
-      replayPovLabel.textContent = opt?.textContent || 'OBSERVER · ALL MAP';
+      replayPovLabel.textContent = opt?.textContent || t('uiFront.replay.povObserver', undefined, 'OBSERVER · ALL MAP');
     }
   };
 
@@ -2418,11 +2462,22 @@ async function main(): Promise<void> {
       if (replayProgressFillEl.style.width !== w) {
         replayProgressFillEl.style.width = w;
         replayProgressEl.setAttribute('aria-valuenow', String(Math.round(prog.pct)));
-        replayProgressEl.setAttribute('aria-valuetext', `${prog.elapsed} of ${prog.total}`);
+        replayProgressEl.setAttribute(
+          'aria-valuetext',
+          t(
+            'uiFront.main.replayProgressAria',
+            { elapsed: prog.elapsed, total: prog.total },
+            `${prog.elapsed} of ${prog.total}`
+          )
+        );
       }
     }
     if (btnReplayToggle) {
-      btnReplayToggle.textContent = st.ended ? 'RESTART' : st.playing && !st.paused ? 'PAUSE' : 'PLAY';
+      btnReplayToggle.textContent = st.ended
+        ? t('uiFront.main.replayRestart', undefined, 'RESTART')
+        : st.playing && !st.paused
+          ? t('uiFront.main.replayPause', undefined, 'PAUSE')
+          : t('uiFront.saves.playBtn', undefined, 'PLAY');
     }
     if (replayBarEl) {
       for (const b of replayBarEl.querySelectorAll<HTMLElement>('[data-replay-speed]')) {
@@ -2987,8 +3042,15 @@ async function main(): Promise<void> {
       startPaused: Boolean(opts.startPaused),
     });
 
-    const mapDisplayName = mapGeo.name || MAPS[mapId]?.name || (mapId === 'procedural' ? 'Procedural Sector' : mapId);
-    const themeLine = mapGeo.mapTheme?.brief || MAPS[mapId]?.subtitle || 'ORBITAL SECTOR DEPLOYMENT';
+    const mapDisplayName =
+      mapId === 'procedural'
+        ? mapGeo.name || t('uiFront.main.proceduralSector', undefined, 'Procedural Sector')
+        : getLocalizedMapName(mapId, mapGeo.name || MAPS[mapId]?.name || mapId);
+    const themeKey = mapId === 'procedural' ? String(opts.procedural?.theme || '') : mapId;
+    const themeLine =
+      (themeKey ? getLocalizedThemeDesc(themeKey, mapGeo.mapTheme?.brief) : mapGeo.mapTheme?.brief) ||
+      (MAPS[mapId]?.subtitle ? t(`maps.${mapId}.subtitle`, undefined, MAPS[mapId].subtitle) : '') ||
+      t('uiFront.main.orbitalSectorDeployment', undefined, 'ORBITAL SECTOR DEPLOYMENT');
     const accentColor = resolveThemeAccentColor(mapGeo.mapTheme);
 
     if (shouldPlayIntro) {
@@ -3152,19 +3214,35 @@ async function main(): Promise<void> {
         const tunnelCount = Array.isArray(mapGeo.tunnels) ? mapGeo.tunnels.length : 0;
         const edgePortalCount = Array.isArray(mapGeo.edgePortals) ? mapGeo.edgePortals.length : 0;
         const hazardTags: string[] = [];
-        if ((mapGeo.stealthParks?.length ?? 0) > 0) hazardTags.push('STEALTH PARKS');
-        if ((mapGeo.cryoLeaks?.length ?? 0) > 0) hazardTags.push('CRYO LEAKS');
-        if ((mapGeo.streetTransformers?.length ?? 0) > 0) hazardTags.push('VOLTAIC XFORMERS');
-        if ((mapGeo.collapsibleChokes?.length ?? 0) > 0) hazardTags.push('COLLAPSIBLE CHOKES');
+        if ((mapGeo.stealthParks?.length ?? 0) > 0) {
+          hazardTags.push(t('uiHud.sectorIntro.hazard.stealthParks', undefined, 'STEALTH PARKS'));
+        }
+        if ((mapGeo.cryoLeaks?.length ?? 0) > 0) {
+          hazardTags.push(t('uiHud.sectorIntro.hazard.cryoLeaks', undefined, 'CRYO LEAKS'));
+        }
+        if ((mapGeo.streetTransformers?.length ?? 0) > 0) {
+          hazardTags.push(t('uiHud.sectorIntro.hazard.voltaicXformers', undefined, 'VOLTAIC XFORMERS'));
+        }
+        if ((mapGeo.collapsibleChokes?.length ?? 0) > 0) {
+          hazardTags.push(t('uiHud.sectorIntro.hazard.collapsibleChokes', undefined, 'COLLAPSIBLE CHOKES'));
+        }
         const callsigns = resolvePlayerCallsigns();
+        const rawCallsign = callsigns[resolvedLocalTeam] || null;
+        const localizedCallsign =
+          rawCallsign && rawCallsign.toLowerCase() === 'commander'
+            ? t('uiFront.commanders.defaultCallsign', undefined, 'Commander')
+            : rawCallsign;
         const sectorToastInfo = {
-          sectorName: mapGeo.name || MAPS[mapId]?.name || mapId,
+          sectorName: getLocalizedMapName(mapId, mapGeo.name || MAPS[mapId]?.name || mapId),
           districtCount,
           bridgeCount,
           tunnelCount,
           edgePortalCount,
-          hazardSummary: hazardTags.length > 0 ? hazardTags.join(' · ') : 'NOMINAL GRID',
-          callsign: callsigns[resolvedLocalTeam] || null,
+          hazardSummary:
+            hazardTags.length > 0
+              ? hazardTags.join(' · ')
+              : t('uiHud.sectorIntro.nominalGrid', undefined, 'NOMINAL GRID'),
+          callsign: localizedCallsign,
         };
         const showSectorToast = () => hudRef?.hudV2?.showSectorIntroToast?.(sectorToastInfo);
         // Held until hand-over while the intro owns the screen (the toast stack is not under the letterbox)
@@ -3438,7 +3516,10 @@ async function main(): Promise<void> {
     if (!payload) return false;
     void storage.saveAutosave(payload).then((res) => {
       if (res && !res.ok && res.errorCode === 'QuotaExceededError') {
-        hudRef?.showToast?.('Storage quota exceeded — autosave skipped', 3000);
+        hudRef?.showToast?.(
+          t('uiFront.main.autosaveQuota', undefined, 'Storage quota exceeded — autosave skipped'),
+          3000
+        );
       }
     });
     return true;
@@ -3456,7 +3537,10 @@ async function main(): Promise<void> {
     } catch (err) {
       console.error('Failed to resume autosave:', err);
       clearAutosave();
-      hudRef?.showToast?.(getErrMsg(err) || 'Could not resume the saved match.', 5000);
+      hudRef?.showToast?.(
+        getErrMsg(err) || t('uiFront.main.resumeAutosaveFailed', undefined, 'Could not resume the saved match.'),
+        5000
+      );
       return false;
     }
   };
@@ -3546,14 +3630,17 @@ async function main(): Promise<void> {
       onEnded: () => {
         syncReplayBarUi();
         syncWakeLockWanted();
-        hudRef?.showToast?.('Replay playback finished', 2600);
+        hudRef?.showToast?.(t('uiFront.main.replayFinished', undefined, 'Replay playback finished'), 2600);
       },
     });
     setPaused(pausedForBriefing);
     syncReplayBarUi();
     syncWakeLockWanted();
     if (!pausedForBriefing) {
-      hudRef?.showToast?.(`Playing .malfreplay (${pb.getSpeed()}×)`, 2400);
+      hudRef?.showToast?.(
+        t('uiFront.main.replayPlaying', { speed: pb.getSpeed() }, `Playing .malfreplay (${pb.getSpeed()}×)`),
+        2400
+      );
     }
   };
 
@@ -3567,7 +3654,10 @@ async function main(): Promise<void> {
   };
 
   const publishReplayToServer = async (source: 'current' | string, customTitle: string, scope: 'endgame' | 'saves') => {
-    dialogs.setPublishReplayState(scope, { busy: true, status: 'Compressing .malfreplay...' });
+    dialogs.setPublishReplayState(scope, {
+      busy: true,
+      status: t('uiFront.main.publishCompressing', undefined, 'Compressing .malfreplay...'),
+    });
     try {
       let data: ReplayData;
       if (source === 'current') {
@@ -3583,15 +3673,22 @@ async function main(): Promise<void> {
           dialogs.setPublishReplayState(scope, {
             busy: false,
             error: asked
-              ? 'Asked the host for the match replay. Publish again once it arrives.'
-              : 'No match replay available to publish yet.',
+              ? t(
+                  'uiFront.main.publishAskedHost',
+                  undefined,
+                  'Asked the host for the match replay. Publish again once it arrives.'
+                )
+              : t('uiFront.main.publishNoneAvailable', undefined, 'No match replay available to publish yet.'),
           });
           return;
         }
       } else {
         const storedBytes = await storage.loadReplay(source);
         if (!storedBytes) {
-          dialogs.setPublishReplayState(scope, { busy: false, error: 'Archived replay not found.' });
+          dialogs.setPublishReplayState(scope, {
+            busy: false,
+            error: t('uiFront.main.publishArchiveNotFound', undefined, 'Archived replay not found.'),
+          });
           return;
         }
         data = await replayManager.importReplayData(storedBytes);
@@ -3601,9 +3698,10 @@ async function main(): Promise<void> {
         data.header.title = customTitle.trim().slice(0, 80);
       }
       const bytes = await replayManager.exportReplayBytes(data);
+      const kb = (bytes.byteLength / 1024).toFixed(1);
       dialogs.setPublishReplayState(scope, {
         busy: true,
-        status: `Uploading ${(bytes.byteLength / 1024).toFixed(1)} KB...`,
+        status: t('uiFront.main.publishUploading', { kb }, `Uploading ${kb} KB...`),
       });
       const resp = await getApiFetch()('/api/replays', {
         method: 'POST',
@@ -3618,24 +3716,29 @@ async function main(): Promise<void> {
         url?: string;
         id?: string;
         error?: string;
+        code?: string;
       };
       if (!resp.ok || !body.ok || !body.url) {
         dialogs.setPublishReplayState(scope, {
           busy: false,
-          error: body.error || `Upload failed (HTTP ${resp.status})`,
+          error: localizeNetApiError(
+            body.code,
+            body.error ||
+              t('uiFront.main.publishUploadFailed', { status: resp.status }, `Upload failed (HTTP ${resp.status})`)
+          ),
         });
         return;
       }
       dialogs.setPublishReplayState(scope, {
         busy: false,
         url: body.url,
-        status: `Published (${body.id})`,
+        status: t('uiFront.main.publishDoneStatus', { id: body.id ?? '' }, `Published (${body.id})`),
       });
-      hudRef?.showToast?.('Replay published & share link copied!', 2800);
+      hudRef?.showToast?.(t('uiFront.main.publishDoneToast', undefined, 'Replay published & share link copied!'), 2800);
     } catch (err) {
       dialogs.setPublishReplayState(scope, {
         busy: false,
-        error: getErrMsg(err) || 'Failed to publish replay.',
+        error: getErrMsg(err) || t('uiFront.main.publishFailed', undefined, 'Failed to publish replay.'),
       });
     }
   };
@@ -3648,9 +3751,16 @@ async function main(): Promise<void> {
     );
     if (!canExport) {
       if (netSession.isGuest() && netSession.requestReplayFromHost()) {
-        hudRef?.showToast?.('Asked the host for the match replay. Try again once it arrives.', 2600);
+        hudRef?.showToast?.(
+          t(
+            'uiFront.main.exportAskedHost',
+            undefined,
+            'Asked the host for the match replay. Try again once it arrives.'
+          ),
+          2600
+        );
       } else {
-        hudRef?.showToast?.('No match recording available yet', 2200);
+        hudRef?.showToast?.(t('uiFront.main.exportNoneAvailable', undefined, 'No match recording available yet'), 2200);
       }
       return;
     }
@@ -3680,8 +3790,12 @@ async function main(): Promise<void> {
       if (saveRes && !saveRes.ok) {
         hudRef?.showToast?.(
           saveRes.errorCode === 'QuotaExceededError'
-            ? 'Storage quota exceeded — replay downloaded but not archived locally'
-            : saveRes.error || 'Failed to archive replay locally',
+            ? t(
+                'uiFront.main.exportQuotaSkippedArchive',
+                undefined,
+                'Storage quota exceeded — replay downloaded but not archived locally'
+              )
+            : saveRes.error || t('uiFront.main.exportArchiveFailed', undefined, 'Failed to archive replay locally'),
           3400
         );
       }
@@ -3694,11 +3808,15 @@ async function main(): Promise<void> {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       if (!saveRes || saveRes.ok) {
-        hudRef?.showToast?.(`Exported .malfreplay (${(bytes.byteLength / 1024).toFixed(1)} KB)`, 2600);
+        const kb = (bytes.byteLength / 1024).toFixed(1);
+        hudRef?.showToast?.(t('uiFront.main.exportedReplay', { kb }, `Exported .malfreplay (${kb} KB)`), 2600);
       }
       void refreshSavesDialog();
     } catch (err) {
-      hudRef?.showToast?.(`Replay export failed: ${getErrMsg(err)}`, 3200);
+      hudRef?.showToast?.(
+        t('uiFront.main.exportFailed', { err: getErrMsg(err) }, `Replay export failed: ${getErrMsg(err)}`),
+        3200
+      );
     }
   };
 
@@ -3745,8 +3863,14 @@ async function main(): Promise<void> {
     const eff = getEffectiveItemCost(sim as unknown as HudSimLike, localTeam, kind, def);
     const sf = computeBuildShortfall(eff.vtx, eff.alloy, team.credits ?? 0, team.alloy ?? 0);
     if (!sf.isShort) return;
-    const name = getDefName(def, faction) || def.name;
-    hud.hudV2?.pushToast?.('INSUFFICIENT RESOURCES', formatFundsToastDetail(name, sf), 'warning', 3200);
+    const name =
+      formatEntityDisplayName(kind, def.id || '', faction || 'ironbloom') || getDefName(def, faction) || def.name;
+    hud.hudV2?.pushToast?.(
+      t('uiFront.main.insufficientResources', undefined, 'INSUFFICIENT RESOURCES'),
+      formatFundsToastDetail(name, sf),
+      'warning',
+      3200
+    );
     if (!sim.gameOver) audio.playAnnouncement?.('insufficient_funds', faction);
   };
 
@@ -3775,20 +3899,28 @@ async function main(): Promise<void> {
       if (type === 'superweapon') {
         const capFail = sim.doomsday?.getCatalystCapFailure?.(localTeam, type, { includeReadyAndQueue: true });
         if (capFail) {
-          hud.showToast?.(`Catalyst cap reached (${capFail.have ?? 0}/${capFail.need ?? 0})`, 2200);
+          hud.showToast?.(
+            t(
+              'uiFront.main.catalystCapReached',
+              { have: capFail.have ?? 0, need: capFail.need ?? 0 },
+              `Catalyst cap reached (${capFail.have ?? 0}/${capFail.need ?? 0})`
+            ),
+            2200
+          );
           return;
         }
       }
       if (!sim.hasPrereqs(localTeam, bDef.prereq)) {
         const reqList = (bDef.prereq || [])
           .map((p) => {
-            const reqDef =
-              (BUILDINGS as Record<string, BuildingDef | undefined>)[p] ||
-              (RESEARCH as Record<string, ResearchDef | undefined>)[p];
-            return (reqDef ? getDefName(reqDef, team.faction) : '') || p;
+            const isBldg = Boolean((BUILDINGS as Record<string, BuildingDef | undefined>)[p]);
+            const isRes = Boolean((RESEARCH as Record<string, ResearchDef | undefined>)[p]);
+            if (isBldg) return formatEntityDisplayName('building', p, team.faction);
+            if (isRes) return formatEntityDisplayName('research', p, team.faction);
+            return p;
           })
           .join(', ');
-        hud.showToast?.(`Requires ${reqList}`, 2200);
+        hud.showToast?.(t('uiFront.main.requiresPrereq', { reqs: reqList }, `Requires ${reqList}`), 2200);
         return;
       }
       const eff = getEffectiveItemCost(sim as unknown as HudSimLike, localTeam, 'building', bDef);
@@ -3942,7 +4074,7 @@ async function main(): Promise<void> {
           audio.playBuildStart();
         } else if (def && canPrereqs) {
           if (pop && remPop < popCost) {
-            hud.showToast?.('Population cap reached', 2200);
+            hud.showToast?.(t('uiFront.main.popCapReached', undefined, 'Population cap reached'), 2200);
           } else {
             notifyUnitShortfall();
           }
@@ -4000,11 +4132,11 @@ async function main(): Promise<void> {
       });
       bootSplash.setRoadProgress(1);
     }
-    bootSplash.setStage(72, 'ROUTING SECTOR ROADS');
+    bootSplash.setStage(72, t('uiFront.main.boot.routingRoads', undefined, 'ROUTING SECTOR ROADS'));
     setTimeout(() => {
       // The intro opens on its black curtain, so it can start under the screen's fade-out
       loadingScreenHoldsIntro = false;
-      bootSplash.setStage(100, 'SECTOR ONLINE');
+      bootSplash.setStage(100, t('uiFront.main.boot.sectorOnline', undefined, 'SECTOR ONLINE'));
       void bootSplash.complete({ waitForStart: false });
     }, LOADING_SCREEN_REVEAL_MS);
   };
@@ -4167,9 +4299,9 @@ async function main(): Promise<void> {
       sim.surrenderTeam?.(localTeam);
     }
     if (netSession.isOnline()) {
-      netSession.sendChat?.('I surrender!', 'all');
+      netSession.sendChat?.(t('uiFront.main.surrenderChat', undefined, 'I surrender!'), 'all');
     }
-    hudRef?.showToast?.('You surrendered the match.', 2800);
+    hudRef?.showToast?.(t('uiFront.main.surrenderedToast', undefined, 'You surrendered the match.'), 2800);
     audio.playClick();
   };
 
@@ -4205,7 +4337,10 @@ async function main(): Promise<void> {
       rawInitialLobby && typeof rawInitialLobby === 'object' ? rawInitialLobby : {}
     ) as LobbyInitInput & { mapId?: string; playerCount?: number; gameMode?: string };
     const mapId = initialLobby?.mapId || 'rustbasin';
-    const mapName = mapId === 'procedural' ? 'Procedural' : MAPS[mapId]?.name || mapId;
+    const mapName =
+      mapId === 'procedural'
+        ? t('uiFront.maps.procedural', undefined, 'Procedural')
+        : getLocalizedMapName(mapId, MAPS[mapId]?.name || mapId);
     const gameMode = initialLobby?.gameMode || 'skirmish';
     const defaultPlayers = Number(initialLobby?.playerCount) || 2;
 
@@ -4230,10 +4365,16 @@ async function main(): Promise<void> {
           staleJoinTimer = null;
           if (netSession.isGuest() && netSession.roomCode === joinedCode && netSession.getStatus().peerCount === 0) {
             if (retryCount < 2) {
-              hudRef?.showToast?.('Lobby timed out — finding another match…', 3000);
+              hudRef?.showToast?.(
+                t('uiFront.main.lobbyTimedOut', undefined, 'Lobby timed out — finding another match…'),
+                3000
+              );
               void runQuickMatch(callsign, desiredPlayers, initialLobby, [...exclude, joinedCode], retryCount + 1);
             } else {
-              hudRef?.showToast?.('Could not reach open lobby — hosting a new one', 3500);
+              hudRef?.showToast?.(
+                t('uiFront.main.couldNotReachLobby', undefined, 'Could not reach open lobby — hosting a new one'),
+                3500
+              );
               netSession.leave();
               void matchmaker.closeRoom().then(async () => {
                 const hostInfo = await netSession.host(callsign || 'Commander', initialLobby);
@@ -4254,11 +4395,22 @@ async function main(): Promise<void> {
         matchmaker.syncRoom(meta);
         dialogsRef?.syncMultiplayerState?.(buildUiNetState());
         updateHudNetStatus();
-        hudRef?.showToast?.(`Hosting public lobby ${res.roomCode} — waiting for players`, 3500);
+        hudRef?.showToast?.(
+          t(
+            'uiFront.main.hostingPublicLobby',
+            { code: res.roomCode },
+            `Hosting public lobby ${res.roomCode} — waiting for players`
+          ),
+          3500
+        );
       }
     } catch (err) {
       if (retryCount === 0) {
-        hudRef?.showToast?.(getErrMsg(err) || 'Matchmaker unavailable — hosting private room', 4000);
+        hudRef?.showToast?.(
+          getErrMsg(err) ||
+            t('uiFront.main.matchmakerUnavailable', undefined, 'Matchmaker unavailable — hosting private room'),
+          4000
+        );
       }
       try {
         await netSession.host(callsign || 'Commander', initialLobby);
@@ -4313,15 +4465,16 @@ async function main(): Promise<void> {
         applySettings({ localAiEnabled: true });
       }
       dialogs.setLocalAiStatus?.({
-        statusLabel: 'Downloading 0%',
+        statusLabel: t('uiFront.main.localAiDownloading', { pct: 0 }, 'Downloading 0%'),
         downloading: true,
         supported: true,
         availability: 'downloading',
       });
       const res = await localAi.downloadModel({
         onProgress: (ratio) => {
+          const pct = Math.round((ratio || 0) * 100);
           dialogs.setLocalAiStatus?.({
-            statusLabel: `Downloading ${Math.round((ratio || 0) * 100)}%`,
+            statusLabel: t('uiFront.main.localAiDownloading', { pct }, `Downloading ${pct}%`),
             downloading: true,
             supported: true,
             availability: 'downloading',
@@ -4335,7 +4488,7 @@ async function main(): Promise<void> {
         stalled: Boolean(!res?.ok && res?.stalled),
       });
       if (res?.ok) {
-        hudRef?.showToast?.('On-Device AI model ready', 2400);
+        hudRef?.showToast?.(t('uiFront.main.localAiReady', undefined, 'On-Device AI model ready'), 2400);
       } else if (res?.error) {
         hudRef?.showToast?.(res.error, 3200);
       }
@@ -4355,9 +4508,16 @@ async function main(): Promise<void> {
       if (res?.ok) {
         applySettings({ voiceCmdEnabled: true });
         const pttLabel = formatKeyCodeLabel(normalizeKeybindMap(settings.keybinds).voicePtt);
-        hudRef?.showToast?.(`On-device Voice Pack ready (Hold ${pttLabel})`, 2600);
+        hudRef?.showToast?.(
+          t('uiFront.main.voicePackReady', { key: pttLabel }, `On-device Voice Pack ready (Hold ${pttLabel})`),
+          2600
+        );
       } else {
-        hudRef?.showToast?.(res?.error || 'Voice pack install unavailable in this browser', 3200);
+        hudRef?.showToast?.(
+          res?.error ||
+            t('uiFront.main.voicePackUnavailable', undefined, 'Voice pack install unavailable in this browser'),
+          3200
+        );
       }
     },
     onToggleChatTranslation: (enabled: boolean) => {
@@ -4403,13 +4563,23 @@ async function main(): Promise<void> {
       const payload = buildSavePayload();
       if (!payload) return;
       const res = await storage.saveSlot(slotId, payload, customName ? { name: customName } : undefined);
+      const slotUpper = slotId.toUpperCase();
       if (res?.ok) {
-        hudRef?.showToast?.(`Saved match to ${slotId.toUpperCase()}${customName ? ` (${customName})` : ''}`, 2200);
+        hudRef?.showToast?.(
+          customName
+            ? t(
+                'uiFront.main.savedSlotNamed',
+                { slot: slotUpper, name: customName },
+                `Saved match to ${slotUpper} (${customName})`
+              )
+            : t('uiFront.main.savedSlot', { slot: slotUpper }, `Saved match to ${slotUpper}`),
+          2200
+        );
       } else {
         hudRef?.showToast?.(
           res?.errorCode === 'QuotaExceededError'
-            ? 'Storage quota exceeded — unable to save slot'
-            : res?.error || 'Failed to save slot',
+            ? t('uiFront.main.saveSlotQuota', undefined, 'Storage quota exceeded — unable to save slot')
+            : res?.error || t('uiFront.main.saveSlotFailed', undefined, 'Failed to save slot'),
           3200
         );
       }
@@ -4417,15 +4587,22 @@ async function main(): Promise<void> {
     },
     onLoadSlot: async (slotId: string) => {
       unlockAudio();
+      const slotUpper = slotId.toUpperCase();
       try {
         const saved = await storage.loadSlot(slotId);
         if (saved && restoreSavedPayload(saved)) {
-          hudRef?.showToast?.(`Loaded ${slotId.toUpperCase()}`, 2200);
+          hudRef?.showToast?.(t('uiFront.main.loadedSlot', { slot: slotUpper }, `Loaded ${slotUpper}`), 2200);
         } else {
-          hudRef?.showToast?.(`Slot ${slotId.toUpperCase()} is empty or invalid`, 2400);
+          hudRef?.showToast?.(
+            t('uiFront.main.slotEmptyInvalid', { slot: slotUpper }, `Slot ${slotUpper} is empty or invalid`),
+            2400
+          );
         }
       } catch (err) {
-        hudRef?.showToast?.(getErrMsg(err) || `Failed to load ${slotId.toUpperCase()}`, 3400);
+        hudRef?.showToast?.(
+          getErrMsg(err) || t('uiFront.main.loadSlotFailed', { slot: slotUpper }, `Failed to load ${slotUpper}`),
+          3400
+        );
       }
     },
     onDeleteSlot: async (slotId: string) => {
@@ -4455,15 +4632,23 @@ async function main(): Promise<void> {
         if (saveRes && !saveRes.ok) {
           hudRef?.showToast?.(
             saveRes.errorCode === 'QuotaExceededError'
-              ? 'Storage quota exceeded — playing imported replay without saving to archive'
-              : saveRes.error || 'Imported replay could not be archived',
+              ? t(
+                  'uiFront.main.importReplayQuota',
+                  undefined,
+                  'Storage quota exceeded — playing imported replay without saving to archive'
+                )
+              : saveRes.error ||
+                  t('uiFront.main.importReplayArchiveFailed', undefined, 'Imported replay could not be archived'),
             3200
           );
         }
         startReplayPlayback(replayData);
       } catch (err) {
+        const detail = getErrMsg(err);
         hudRef?.showToast?.(
-          err instanceof VersionMismatchError ? err.message : `Invalid .malfreplay file: ${getErrMsg(err)}`,
+          err instanceof VersionMismatchError
+            ? err.message
+            : t('uiFront.main.invalidReplayFile', { detail }, `Invalid .malfreplay file: ${detail}`),
           3400
         );
       }
@@ -4472,14 +4657,17 @@ async function main(): Promise<void> {
       try {
         const bytes = await storage.loadReplay(replayId);
         if (!bytes) {
-          hudRef?.showToast?.('Replay data not found', 2400);
+          hudRef?.showToast?.(t('uiFront.main.replayDataNotFound', undefined, 'Replay data not found'), 2400);
           return;
         }
         const replayData = await replayManager.importReplayData(bytes);
         startReplayPlayback(replayData);
       } catch (err) {
+        const detail = getErrMsg(err);
         hudRef?.showToast?.(
-          err instanceof VersionMismatchError ? err.message : `Failed to load replay: ${getErrMsg(err)}`,
+          err instanceof VersionMismatchError
+            ? err.message
+            : t('uiFront.main.loadReplayFailed', { detail }, `Failed to load replay: ${detail}`),
           3200
         );
       }
@@ -4542,12 +4730,21 @@ async function main(): Promise<void> {
       syncWakeLockWanted();
       const lt = getLocalTeam();
       const fac = sim.teams?.[lt]?.faction || 'ironbloom';
-      hudRef?.hudV2?.pushToast?.('✓ ENDLESS ESCALATION ENGAGED', 'Endless wave protocol active.', 'success', 4200);
+      hudRef?.hudV2?.pushToast?.(
+        t('uiFront.main.endlessEngagedTitle', undefined, '✓ ENDLESS ESCALATION ENGAGED'),
+        t('uiFront.main.endlessEngagedDetail', undefined, 'Endless wave protocol active.'),
+        'success',
+        4200
+      );
       holoComms.showTransmission({
         cue: 'wave_cleared',
         faction: fac,
-        title: 'ENDLESS PROTOCOL ACTIVE',
-        subtitle: 'Holdout threshold surpassed. Endless wave escalation engaged.',
+        title: t('uiFront.main.endlessHoloTitle', undefined, 'ENDLESS PROTOCOL ACTIVE'),
+        subtitle: t(
+          'uiFront.main.endlessHoloSubtitle',
+          undefined,
+          'Holdout threshold surpassed. Endless wave escalation engaged.'
+        ),
         severity: 'normal',
         durationMs: 3200,
         captions: settings.captionsEnabled,
@@ -4568,9 +4765,9 @@ async function main(): Promise<void> {
           localTeam: getLocalTeam(),
           factionId: sim.teams?.[getLocalTeam()]?.faction || 'ironbloom',
         });
-        hudRef?.showToast?.('First-Match Coach reactivated', 2400);
+        hudRef?.showToast?.(t('uiFront.main.coachReactivated', undefined, 'First-Match Coach reactivated'), 2400);
       } else {
-        hudRef?.showToast?.('First-Match Coach reset for next skirmish', 2400);
+        hudRef?.showToast?.(t('uiFront.main.coachReset', undefined, 'First-Match Coach reset for next skirmish'), 2400);
       }
       dialogsRef?.syncFtueUi?.();
     },
@@ -4587,12 +4784,15 @@ async function main(): Promise<void> {
       if (mmState.isPublicMode) {
         await matchmaker.closeRoom();
         dialogsRef?.syncMultiplayerState?.(buildUiNetState());
-        hudRef?.showToast?.('Room set to Private (unlisted)', 2500);
+        hudRef?.showToast?.(t('uiFront.main.roomPrivate', undefined, 'Room set to Private (unlisted)'), 2500);
         return;
       }
       const meta = computeMatchmakerLobbyMeta(netSession.getLobbyState());
       if (meta.players >= meta.maxPlayers) {
-        hudRef?.showToast?.('Open at least one slot before listing publicly', 3200);
+        hudRef?.showToast?.(
+          t('uiFront.main.roomOpenSlotFirst', undefined, 'Open at least one slot before listing publicly'),
+          3200
+        );
         return;
       }
       try {
@@ -4601,9 +4801,19 @@ async function main(): Promise<void> {
           ...meta,
         });
         dialogsRef?.syncMultiplayerState?.(buildUiNetState());
-        hudRef?.showToast?.(`Room ${netSession.roomCode} listed in Open Lobbies`, 2800);
+        hudRef?.showToast?.(
+          t(
+            'uiFront.main.roomListed',
+            { code: netSession.roomCode },
+            `Room ${netSession.roomCode} listed in Open Lobbies`
+          ),
+          2800
+        );
       } catch (err) {
-        hudRef?.showToast?.(getErrMsg(err) || 'Failed to publish room', 3500);
+        hudRef?.showToast?.(
+          getErrMsg(err) || t('uiFront.main.roomPublishFailed', undefined, 'Failed to publish room'),
+          3500
+        );
       }
     },
     onToggleSpectatorHost: () => {
@@ -4617,8 +4827,12 @@ async function main(): Promise<void> {
         updateHudNetStatus();
         hudRef?.showToast?.(
           next
-            ? 'Observer Host enabled — Slot 1 opened for a guest or AI (max 6 guests)'
-            : 'Observer Host disabled — Host reclaimed Slot 1',
+            ? t(
+                'uiFront.main.observerHostEnabled',
+                undefined,
+                'Observer Host enabled — Slot 1 opened for a guest or AI (max 6 guests)'
+              )
+            : t('uiFront.main.observerHostDisabled', undefined, 'Observer Host disabled — Host reclaimed Slot 1'),
           2800
         );
       }
@@ -4632,7 +4846,7 @@ async function main(): Promise<void> {
         dialogs.syncMultiplayerState?.(buildUiNetState());
         updateHudNetStatus();
       } catch (err) {
-        hudRef?.showToast?.(getErrMsg(err) || 'Failed to host room', 4000);
+        hudRef?.showToast?.(getErrMsg(err) || t('uiFront.main.hostRoomFailed', undefined, 'Failed to host room'), 4000);
         dialogs.syncMultiplayerState?.(buildUiNetState());
       }
     },
@@ -4645,7 +4859,7 @@ async function main(): Promise<void> {
         dialogs.syncMultiplayerState?.(buildUiNetState());
         updateHudNetStatus();
       } catch (err) {
-        hudRef?.showToast?.(getErrMsg(err) || 'Failed to join room', 4000);
+        hudRef?.showToast?.(getErrMsg(err) || t('uiFront.main.joinRoomFailed', undefined, 'Failed to join room'), 4000);
         dialogs.syncMultiplayerState?.(buildUiNetState());
       }
     },
@@ -4685,7 +4899,10 @@ async function main(): Promise<void> {
         updateHudNetStatus();
         return tok;
       } catch (err) {
-        hudRef?.showToast?.(getErrMsg(err) || 'Failed to create manual invite', 4000);
+        hudRef?.showToast?.(
+          getErrMsg(err) || t('uiFront.main.manualInviteFailed', undefined, 'Failed to create manual invite'),
+          4000
+        );
         return '';
       }
     },
@@ -4698,7 +4915,10 @@ async function main(): Promise<void> {
         updateHudNetStatus();
         return ans;
       } catch (err) {
-        hudRef?.showToast?.(getErrMsg(err) || 'Invalid manual invite token', 4000);
+        hudRef?.showToast?.(
+          getErrMsg(err) || t('uiFront.main.manualInviteInvalid', undefined, 'Invalid manual invite token'),
+          4000
+        );
         return '';
       }
     },
@@ -4708,7 +4928,10 @@ async function main(): Promise<void> {
         dialogs.syncMultiplayerState?.(buildUiNetState());
         updateHudNetStatus();
       } catch (err) {
-        hudRef?.showToast?.(getErrMsg(err) || 'Failed to apply answer token', 4000);
+        hudRef?.showToast?.(
+          getErrMsg(err) || t('uiFront.main.manualAnswerFailed', undefined, 'Failed to apply answer token'),
+          4000
+        );
       }
     },
     onFactionPreview: (faction: string) => {
@@ -4773,9 +4996,17 @@ async function main(): Promise<void> {
     if (sim && replayManager.isRecording() && msg?.text && msg.scope !== 'system') {
       replayManager.recordChat(sim.tick, msg.senderTeam ?? -1, msg.senderName || 'Commander', msg.text);
     }
-    const lineEl = dialogs.appendMultiplayerChat?.({ ...msg } as MultiplayerChatEntry);
-    const hudMsgId = hudRef?.appendChatMessage?.(msg) ?? null;
-    const targetLang = (typeof navigator !== 'undefined' && navigator.language) || 'en';
+    const displayText =
+      msg?.scope === 'system'
+        ? formatNetSystemChat({
+            text: msg.text || '',
+            systemEvent: (msg as { systemEvent?: NetSystemChatEvent }).systemEvent,
+          })
+        : msg.text;
+    const displayMsg = displayText !== msg.text ? { ...msg, text: displayText } : msg;
+    const lineEl = dialogs.appendMultiplayerChat?.({ ...displayMsg } as MultiplayerChatEntry);
+    const hudMsgId = hudRef?.appendChatMessage?.(displayMsg) ?? null;
+    const targetLang = getContentLocale();
     if (
       settings.localAiEnabled &&
       msg &&
@@ -4813,7 +5044,10 @@ async function main(): Promise<void> {
       dialogs.syncMultiplayerState?.(buildUiNetState());
       updateHudNetStatus();
       // info.reason is an internal transport code; the player only needs the way forward.
-      hudRef?.showToast?.('Reconnect failed — manual invite opened', 4500);
+      hudRef?.showToast?.(
+        t('uiFront.main.reconnectFailed', undefined, 'Reconnect failed — manual invite opened'),
+        4500
+      );
     };
   }
   netSession.onCommand = (teamIndex: number, cmd: string, payload: Record<string, unknown>) => {
@@ -4850,7 +5084,8 @@ async function main(): Promise<void> {
       // Recorded as a command so playback hands the same team to the AI on the same tick.
       handOffSlotToAi(sim as unknown as Parameters<typeof handOffSlotToAi>[0], replayManager, slotIdx);
     }
-    hudRef?.showToast?.(`${peerName || `Player ${slotIdx + 1}`} disconnected — AI took command`, 4500);
+    const name = peerName || t('uiFront.main.playerFallback', { n: slotIdx + 1 }, `Player ${slotIdx + 1}`);
+    hudRef?.showToast?.(t('uiFront.main.peerDisconnectedAi', { name }, `${name} disconnected — AI took command`), 4500);
     updateHudNetStatus();
   };
   netSession.onPeerReconnectedInGame = (slotIdx: number, peerName: string) => {
@@ -4859,15 +5094,26 @@ async function main(): Promise<void> {
       handBackSlotToHuman(sim as unknown as Parameters<typeof handBackSlotToHuman>[0], replayManager, slotIdx);
       netSession.broadcastSnapshot(sim as unknown as SimulationLike, { force: true });
     }
-    hudRef?.showToast?.(`${peerName || `Player ${slotIdx + 1}`} reconnected — back in command`, 4000);
+    const name = peerName || t('uiFront.main.playerFallback', { n: slotIdx + 1 }, `Player ${slotIdx + 1}`);
+    hudRef?.showToast?.(t('uiFront.main.peerReconnected', { name }, `${name} reconnected — back in command`), 4000);
     updateHudNetStatus();
   };
-  netSession.onHostDisconnected = (reason?: string) => {
-    hudRef?.showToast?.(`Host disconnected${reason ? ` (${reason})` : ''} — use Reconnect to rejoin`, 5500);
+  netSession.onHostDisconnected = (reason?: string, code?: NetKickCode) => {
+    const locReason = code ? formatNetKickReason(code, reason) : reason || '';
+    hudRef?.showToast?.(
+      locReason
+        ? t(
+            'uiFront.main.hostDisconnectedReason',
+            { reason: locReason },
+            `Host disconnected (${locReason}) — use Reconnect to rejoin`
+          )
+        : t('uiFront.main.hostDisconnected', undefined, 'Host disconnected — use Reconnect to rejoin'),
+      5500
+    );
     updateHudNetStatus();
   };
   netSession.onError = (err: Error | string) => {
-    hudRef?.showToast?.(getErrMsg(err) || 'Connection error', 4000);
+    hudRef?.showToast?.(getErrMsg(err) || t('uiFront.main.connectionError', undefined, 'Connection error'), 4000);
   };
   netSession.onMatchStart = ({
     matchConfig,
@@ -4910,7 +5156,7 @@ async function main(): Promise<void> {
       hud?.setReadOnly?.(isLiveObserver);
       input?.setReadOnly?.(isLiveObserver);
       setPaused(false);
-      hudRef?.showToast?.('Reconnected to match', 3200);
+      hudRef?.showToast?.(t('uiFront.main.reconnectedToMatch', undefined, 'Reconnected to match'), 3200);
       updateHudNetStatus();
       syncWebMcp();
       syncHostBackgroundTicker();
@@ -4971,8 +5217,13 @@ async function main(): Promise<void> {
     }
     if (bytes && !replayFitsGuestTransfer(bytes.byteLength) && !replayTooLargeWarned) {
       replayTooLargeWarned = true;
+      const sizeMb = (bytes.byteLength / 1048576).toFixed(1);
       hudRef?.showToast?.(
-        `Replay is too large to send to guests (${(bytes.byteLength / 1048576).toFixed(1)} MB). Export or publish it from here.`,
+        t(
+          'uiFront.main.replayTooLargeHost',
+          { sizeMb },
+          `Replay is too large to send to guests (${sizeMb} MB). Export or publish it from here.`
+        ),
         4200
       );
     }
@@ -4985,10 +5236,18 @@ async function main(): Promise<void> {
   netSession.onReplayUnavailable = (reason) => {
     hudRef?.showToast?.(
       reason === 'too_large'
-        ? 'The match replay is too large to send. Ask the host to publish it.'
+        ? t(
+            'uiFront.main.replayTooLargeGuest',
+            undefined,
+            'The match replay is too large to send. Ask the host to publish it.'
+          )
         : reason === 'already_sent'
-          ? 'The host already sent the match replay, and it could not be opened here.'
-          : 'The host has no match replay to send.',
+          ? t(
+              'uiFront.main.replayAlreadySent',
+              undefined,
+              'The host already sent the match replay, and it could not be opened here.'
+            )
+          : t('uiFront.main.replayNoneToSend', undefined, 'The host has no match replay to send.'),
       4200
     );
   };
@@ -5005,7 +5264,11 @@ async function main(): Promise<void> {
     lastFinalizedReplayBytes = bytes;
     const mapId = replayData.header?.mapId || (typeof meta?.mapId === 'string' ? meta.mapId : '') || 'skirmish';
     dialogs.enableEndgameReplay(replayData.header?.title || (typeof meta?.title === 'string' ? meta.title : ''));
-    hudRef?.showToast?.(`Match replay received from host (${(bytes.byteLength / 1024).toFixed(1)} KB)`, 2800);
+    const sizeKb = (bytes.byteLength / 1024).toFixed(1);
+    hudRef?.showToast?.(
+      t('uiFront.main.replayReceived', { sizeKb }, `Match replay received from host (${sizeKb} KB)`),
+      2800
+    );
     try {
       await storage.saveReplay(`net-${mapId}-${Date.now()}`, bytes, {
         mapName: MAPS[mapId]?.name || mapId,
@@ -5068,7 +5331,7 @@ async function main(): Promise<void> {
     onUiClick: () => audio.playClick(),
     onReconnect: () => {
       if (netSession.reconnect()) {
-        hudRef?.showToast?.('Reconnecting to host…', 3000);
+        hudRef?.showToast?.(t('uiFront.main.reconnectingToHost', undefined, 'Reconnecting to host…'), 3000);
         updateHudNetStatus();
       }
     },
@@ -5144,7 +5407,10 @@ async function main(): Promise<void> {
     onCycleSpeed: cycleSpeed,
     onTogglePause: () => {
       if (netSession.isOnline()) {
-        hud.showToast('Pause disabled during live multiplayer match', 2200);
+        hud.showToast(
+          t('uiFront.main.pauseDisabledMp', undefined, 'Pause disabled during live multiplayer match'),
+          2200
+        );
         return;
       }
       togglePause();
@@ -5173,22 +5439,36 @@ async function main(): Promise<void> {
     onOpenMenu: () => {
       const localTeam = getLocalTeam();
       const facId = String(sim?.teams?.[localTeam]?.faction || settings?.playerFaction || '');
-      const facName = (FACTIONS[facId]?.name || FACTIONS[facId]?.shortName || facId || 'COMMAND').toUpperCase();
+      const facFallback = FACTIONS[facId]?.name || FACTIONS[facId]?.shortName || facId;
+      const facName = (
+        facFallback
+          ? getLocalizedFactionName(facId, facFallback)
+          : t('uiFront.main.commandFallback', undefined, 'COMMAND')
+      ).toUpperCase();
       const mapId = sim?.map?.id || currentMatchOpts.mapId || 'rustbasin';
-      const mapName = (MAPS[mapId]?.name || mapId).toUpperCase();
+      const mapName = getLocalizedMapName(mapId, MAPS[mapId]?.name || mapId).toUpperCase();
       const playersCount = sim?.teams?.length || 2;
+      const modeName = getLocalizedModeName(sim?.gameMode || 'skirmish').toUpperCase();
       const modeTag =
         sim?.gameMode === 'tactical_gauntlet'
-          ? 'TACTICAL GAUNTLET'
-          : sim?.gameMode === 'siege_protocol'
-            ? `${playersCount}P SIEGE PROTOCOL`
-            : sim?.gameMode === 'monolith_siege'
-              ? `${playersCount}P MONOLITH SIEGE`
-              : sim?.gameMode === 'superweapon_race'
-                ? `${playersCount}P DOOMSDAY`
-                : sim?.gameMode === 'nomadic_mcv'
-                  ? `${playersCount}P NOMADIC`
-                  : `${playersCount}P SKIRMISH`;
+          ? modeName
+          : sim?.gameMode === 'superweapon_race'
+            ? t(
+                'uiFront.main.modeTag.playersMode',
+                { players: playersCount, mode: t('uiFront.main.modeTag.doomsdayShort', undefined, 'DOOMSDAY') },
+                `${playersCount}P DOOMSDAY`
+              )
+            : sim?.gameMode === 'nomadic_mcv'
+              ? t(
+                  'uiFront.main.modeTag.playersMode',
+                  { players: playersCount, mode: t('uiFront.main.modeTag.nomadicShort', undefined, 'NOMADIC') },
+                  `${playersCount}P NOMADIC`
+                )
+              : t(
+                  'uiFront.main.modeTag.playersMode',
+                  { players: playersCount, mode: modeName },
+                  `${playersCount}P ${modeName}`
+                );
       dialogs.openCommandMenu({
         currentlyPaused: uiState.paused,
         isOnline: netSession.isOnline(),
@@ -5805,7 +6085,8 @@ async function main(): Promise<void> {
     }
     if (ok) {
       if (!sim?.gameOver) audio.playAnnouncement?.('voice_cmd_ack', localFaction);
-      hudRef?.showToast?.(`VOICE: ${cmd.canonicalLabel || cmd.action}`, 1800);
+      const label = cmd.canonicalLabel || cmd.action;
+      hudRef?.showToast?.(t('uiFront.main.voiceAck', { label }, `VOICE: ${label}`), 1800);
     } else if (!sim?.gameOver) {
       audio.playAnnouncement?.('voice_cmd_denied', localFaction);
     }
@@ -5818,17 +6099,21 @@ async function main(): Promise<void> {
     onCommand: handleVoiceCommand,
     onInterim: (transcript: string) => {
       if (transcript) {
-        hudRef?.showToast?.(`MIC: "${transcript}"`, 1200);
+        hudRef?.showToast?.(t('uiFront.main.voiceInterim', { transcript }, `MIC: "${transcript}"`), 1200);
       }
     },
     onError: (errInfo: { code: string; message: string }) => {
-      hudRef?.showToast?.(`Voice error: ${errInfo?.message || errInfo?.code || 'unavailable'}`, 2400);
+      const detail = errInfo?.message || errInfo?.code || t('uiFront.main.voiceUnavailable', undefined, 'unavailable');
+      hudRef?.showToast?.(t('uiFront.main.voiceError', { detail }, `Voice error: ${detail}`), 2400);
     },
     onUnrecognized: (transcript: string) => {
       const localFaction = sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom';
       if (!sim?.gameOver) audio.playAnnouncement?.('voice_cmd_denied', localFaction);
       if (transcript) {
-        hudRef?.showToast?.(`Voice unrecognized: "${transcript}"`, 1800);
+        hudRef?.showToast?.(
+          t('uiFront.main.voiceUnrecognized', { transcript }, `Voice unrecognized: "${transcript}"`),
+          1800
+        );
       }
     },
     onStatusChange: () => syncVoiceBtnUi(),
@@ -6237,7 +6522,10 @@ async function main(): Promise<void> {
     isOnline: () => netSession.isOnline(),
     isReplay: () => Boolean(replayManager.playback),
     isObserving,
-    onAction: ({ summary, cmd }) => hudRef?.showToast?.(`CO-PILOT ACTION: ${summary || cmd}`, 2200),
+    onAction: ({ summary, cmd }) => {
+      const label = summary || cmd;
+      hudRef?.showToast?.(t('uiFront.main.copilotAction', { label }, `CO-PILOT ACTION: ${label}`), 2200);
+    },
     getSessionInfo: getWebMcpSessionInfo,
     sendChat: (text, scope) => netSession.sendChat(text, scope),
     getLobbyStatus: () => buildLobbyStatus(netSession),
@@ -6490,7 +6778,10 @@ async function main(): Promise<void> {
       if (sim && !sim.gameOver && sim.winner == null && dialogs.hasActiveMatch) {
         saveAutosave();
         pushMatchHistoryGuard();
-        hud.showToast('Navigation blocked during match — press ESC to open Menu', 3600);
+        hud.showToast(
+          t('uiFront.main.navBlocked', undefined, 'Navigation blocked during match — press ESC to open Menu'),
+          3600
+        );
       }
     }
   });
@@ -6520,17 +6811,21 @@ async function main(): Promise<void> {
     path_blocked: '⚠ HARVESTER / SALVAGER PATH BLOCKED — CLEAR OBSTRUCTION OR BUILD A GATE — [B] JUMP',
   };
   // Cues whose toast names faction kit: the text is the faction's holo-comms title (#125).
-  const THEMED_ANNOUNCE_TOASTS: Record<string, readonly [string, string]> = {
-    low_power: ['⚡', ''],
-    silos_full: ['◈', ''],
-    superweapon_ready: ['✦', ' — [B] JUMP'],
-    harvester_under_attack: ['⚠', ' — [B] JUMP'],
+  const THEMED_ANNOUNCE_TOASTS: Record<string, readonly [string, boolean]> = {
+    low_power: ['⚡', false],
+    silos_full: ['◈', false],
+    superweapon_ready: ['✦', true],
+    harvester_under_attack: ['⚠', true],
   };
   const announceToastText = (cue: string | undefined, faction: string): string | undefined => {
     if (!cue) return undefined;
     const themed = THEMED_ANNOUNCE_TOASTS[cue];
-    if (themed) return `${themed[0]} ${getHoloCueMeta(cue, faction).title}${themed[1]}`;
-    return ANNOUNCE_TOASTS[cue];
+    if (themed) {
+      const suffix = themed[1] ? t('uiFront.main.announce.jumpSuffix', undefined, ' — [B] JUMP') : '';
+      return `${themed[0]} ${getHoloCueMeta(cue, faction).title}${suffix}`;
+    }
+    const fallback = ANNOUNCE_TOASTS[cue];
+    return fallback ? t(`uiFront.main.announce.${cue}`, undefined, fallback) : undefined;
   };
 
   const isWorldPosInViewport = (wx: number, wz: number): boolean => {
@@ -6612,7 +6907,7 @@ async function main(): Promise<void> {
               audio.playRadarPing?.(ev.pingKind, fac);
               handledAlert = true;
             }
-            const toastMsg = announceToastText(ev.cue, fac) || ev.label || null;
+            const toastMsg = announceToastText(ev.cue, fac) || formatAudioAnnounceLabel(ev) || null;
             if (toastMsg) {
               // The alert stack merges same-family chips near each other (presentation only).
               hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800, alertToastOptions(ev.cue, ev.pingKind, wx, wz));
@@ -7447,8 +7742,18 @@ async function main(): Promise<void> {
     }
     if (activeCin && cataclysmOverlayEl) {
       const cinKind = activeCin.kind;
-      const cinTitle = activeCin.label;
-      const cinSub = activeCin.subtitle;
+      const cinTitle =
+        activeCin.mode === 'camera' && activeCin.label === 'DREADNOUGHT FALL'
+          ? t('uiFront.main.cataclysm.dreadnoughtFall', undefined, 'DREADNOUGHT FALL')
+          : formatDisasterLabel({ type: cinKind, label: activeCin.label });
+      const cinSub =
+        activeCin.mode === 'camera'
+          ? t(
+              'uiFront.main.cataclysm.dreadnoughtSubtitle',
+              undefined,
+              'ORBITAL DREADNOUGHT ENTERING ATMOSPHERE — CAMERA LOCKED'
+            )
+          : formatDisasterSubtitle({ type: cinKind, subtitle: activeCin.subtitle });
       if (!wasCinematicActive || cinKind !== lastCinKind) {
         cataclysmOverlayEl.hidden = false;
         cataclysmOverlayEl.setAttribute('aria-hidden', 'false');
@@ -7795,17 +8100,61 @@ async function main(): Promise<void> {
       // sim.winner can hold a team id or an alliance id; read the winning teams instead when known.
       const endgameCallsigns = resolvePlayerCallsigns();
       const victoryReasonMap: Record<string, string> = {
-        sacred_resonator: 'ALL 3 SACRED RESONATORS HELD TO ASCENDANCE',
-        relic_ascendance: 'SINGULARITY CORE VAULT ASCENDANCE COMPLETE',
-        wonder_ascendance: 'STAGE 3 WONDER ASCENDANCE COMPLETE',
-        siege_holdout: 'ALL HOLDOUT WAVES REPELLED — CITADEL SECURED',
-        siege_defeat: 'CITADEL DEFENSES OVERRUN BY WAVE ASSAULT',
-        citadel_fallen: 'CITADEL INNER KEEP DESTROYED — ATTACKER VICTORY',
-        attackers_eliminated: 'ALL ATTACKING FORCES ELIMINATED — CITADEL HELD',
-        orbital_relief: 'ORBITAL RELIEF ARRIVED — CITADEL SECURED',
-        gauntlet_victory: 'PRIMARY OBJECTIVES COMPLETE — SECTOR NEUTRALIZED',
-        gauntlet_defeat: 'ALL STRIKE OPERATIVES LOST IN SECTOR',
+        sacred_resonator: t(
+          'uiFront.main.victoryReason.sacred_resonator',
+          undefined,
+          'ALL 3 SACRED RESONATORS HELD TO ASCENDANCE'
+        ),
+        relic_ascendance: t(
+          'uiFront.main.victoryReason.relic_ascendance',
+          undefined,
+          'SINGULARITY CORE VAULT ASCENDANCE COMPLETE'
+        ),
+        wonder_ascendance: t(
+          'uiFront.main.victoryReason.wonder_ascendance',
+          undefined,
+          'STAGE 3 WONDER ASCENDANCE COMPLETE'
+        ),
+        siege_holdout: t(
+          'uiFront.main.victoryReason.siege_holdout',
+          undefined,
+          'ALL HOLDOUT WAVES REPELLED — CITADEL SECURED'
+        ),
+        siege_defeat: t(
+          'uiFront.main.victoryReason.siege_defeat',
+          undefined,
+          'CITADEL DEFENSES OVERRUN BY WAVE ASSAULT'
+        ),
+        citadel_fallen: t(
+          'uiFront.main.victoryReason.citadel_fallen',
+          undefined,
+          'CITADEL INNER KEEP DESTROYED — ATTACKER VICTORY'
+        ),
+        attackers_eliminated: t(
+          'uiFront.main.victoryReason.attackers_eliminated',
+          undefined,
+          'ALL ATTACKING FORCES ELIMINATED — CITADEL HELD'
+        ),
+        orbital_relief: t(
+          'uiFront.main.victoryReason.orbital_relief',
+          undefined,
+          'ORBITAL RELIEF ARRIVED — CITADEL SECURED'
+        ),
+        gauntlet_victory: t(
+          'uiFront.main.victoryReason.gauntlet_victory',
+          undefined,
+          'PRIMARY OBJECTIVES COMPLETE — SECTOR NEUTRALIZED'
+        ),
+        gauntlet_defeat: t(
+          'uiFront.main.victoryReason.gauntlet_defeat',
+          undefined,
+          'ALL STRIKE OPERATIVES LOST IN SECTOR'
+        ),
       };
+      const endgameMapId = finishedSim.map?.id || currentMatchOpts.mapId || '';
+      const endgameMapName = endgameMapId
+        ? getLocalizedMapName(endgameMapId, MAPS[endgameMapId]?.name || endgameMapId)
+        : t('uiFront.main.sectorFallback', undefined, 'Sector');
       const isSiegeMatch = finishedSim.gameMode === 'siege_protocol';
       const isMonolithMatch = finishedSim.gameMode === 'monolith_siege';
       const isGauntletMatch = finishedSim.gameMode === 'tactical_gauntlet';
@@ -7843,7 +8192,11 @@ async function main(): Promise<void> {
                 const cpList = Array.isArray(tgState.checkpoints) ? tgState.checkpoints : [];
                 return {
                   operationId: gCfg.operationId,
-                  operationName: opMeta?.shortName || opMeta?.name || gCfg.operationId,
+                  operationName: t(
+                    `maps.${gCfg.operationId}.shortName`,
+                    undefined,
+                    opMeta?.shortName || getLocalizedMapName(gCfg.operationId, opMeta?.name || gCfg.operationId)
+                  ),
                   loadout: gCfg.loadout,
                   difficulty: (gCfg.difficulty === 'hard' || gCfg.difficulty === 'brutal'
                     ? gCfg.difficulty
@@ -7918,7 +8271,7 @@ async function main(): Promise<void> {
           observer: isObserverEndgame,
         }),
         reason: finishedSim.victoryReason ? victoryReasonMap[finishedSim.victoryReason] || undefined : undefined,
-        mapName: MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
+        mapName: endgameMapName,
         canExportReplay: Boolean(
           netSession.isGuest()
             ? lastFinalizedReplay
@@ -7929,9 +8282,7 @@ async function main(): Promise<void> {
           `${(finishedSim.teams || [])
             .map((t) => t.name)
             .slice(0, 2)
-            .join(
-              ' vs '
-            )} — ${MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector'}`,
+            .join(' vs ')} — ${endgameMapName}`,
         stats: {
           duration: finishedSim.time,
           creditsHarvested: st.earned || st.harvested || 0,
@@ -7984,7 +8335,7 @@ async function main(): Promise<void> {
         const debriefSummary = {
           victory: isVictory,
           faction: localFaction,
-          mapName: MAPS[finishedSim.map?.id || currentMatchOpts.mapId || '']?.name || finishedSim.map?.id || 'Sector',
+          mapName: endgameMapName,
           // Only the places with counts (top six), not every place on the map.
           placeNames: placeKillCounts.map((p) => p.placeName),
           placeKillCounts,
@@ -8193,7 +8544,7 @@ async function main(): Promise<void> {
   }
 
   // Stage 4: Initialize background match & city glow map
-  bootSplash.setStage(84, 'GENERATING SECTOR TERRAIN & CITY GLOW');
+  bootSplash.setStage(84, t('uiFront.boot.stage.terrain', undefined, 'GENERATING SECTOR TERRAIN & CITY GLOW'));
   await nextFrame();
   let deepLinkReplayHandled = false;
   if (replayParam) {
@@ -8203,7 +8554,11 @@ async function main(): Promise<void> {
     try {
       const resp = await getApiFetch()(`/api/replays?id=${encodeURIComponent(replayParam)}`);
       if (!resp.ok) {
-        throw new Error(resp.status === 404 ? 'Replay not found or expired.' : `HTTP ${resp.status}`);
+        throw new Error(
+          resp.status === 404
+            ? t('uiFront.main.replayNotFoundExpired', undefined, 'Replay not found or expired.')
+            : `HTTP ${resp.status}`
+        );
       }
       const buf = await resp.arrayBuffer();
       const replayData = await replayManager.importReplayData(buf);
@@ -8236,9 +8591,9 @@ async function main(): Promise<void> {
       });
       updateNotice?.syncVisibility();
     } catch (err) {
-      const reason = getErrMsg(err) || 'Failed to load replay.';
+      const reason = getErrMsg(err) || t('uiFront.main.replayLoadFailed', undefined, 'Failed to load replay.');
       // On a phone the gate comes back here; it shows the reason the replay did not load.
-      spectatorBypass.end(`Replay could not load: ${reason}`);
+      spectatorBypass.end(t('uiFront.main.replayCouldNotLoad', { reason }, `Replay could not load: ${reason}`));
       startSkirmish({ ...currentMatchOpts, startPaused: true });
       dialogs.hasActiveMatch = false;
       syncCanvasSize();
@@ -8272,7 +8627,7 @@ async function main(): Promise<void> {
   }
 
   // Stage 5: Calibrate audio, autosave banner, start render loop & open Skirmish Lobby after boot crossfade
-  bootSplash.setStage(96, 'CALIBRATING AUDIO & COMMAND LOBBY');
+  bootSplash.setStage(96, t('uiFront.boot.stage.calibrating', undefined, 'CALIBRATING AUDIO & COMMAND LOBBY'));
   const bootAutosave = await getAutosaveSummary();
   dialogs.setAutosaveInfo?.(bootAutosave);
   notifyAutosaveRefused();
@@ -8320,7 +8675,10 @@ async function main(): Promise<void> {
           syncWebMcp();
         })
         .catch((err) => {
-          hudRef?.showToast?.(getErrMsg(err) || `Unable to auto-join ${joinParam}`, 3600);
+          hudRef?.showToast?.(
+            getErrMsg(err) || t('uiFront.main.autoJoinFailed', { code: joinParam }, `Unable to auto-join ${joinParam}`),
+            3600
+          );
         });
     }
   }
@@ -8351,10 +8709,12 @@ function initApp() {
   if (copyBtn) {
     copyBtn.addEventListener('click', async () => {
       const copied = await copyTextToClipboard(window.location.href);
-      copyBtn.textContent = copied ? 'COPIED — OPEN ON DESKTOP' : 'COPY FROM URL BAR ABOVE';
+      copyBtn.textContent = copied
+        ? t('uiFront.mobile.copied', undefined, 'COPIED — OPEN ON DESKTOP')
+        : t('uiFront.mobile.copyFallback', undefined, 'COPY FROM URL BAR ABOVE');
       if (copyResetTimer) clearTimeout(copyResetTimer);
       copyResetTimer = setTimeout(() => {
-        copyBtn.textContent = 'COPY DESKTOP LINK';
+        copyBtn.textContent = t('uiFront.mobile.copyLink', undefined, 'COPY DESKTOP LINK');
       }, 2500);
     });
   }

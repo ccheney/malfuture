@@ -4,6 +4,7 @@
  * and NIST Post-Quantum Cryptography (ML-KEM-768 / X25519-ML-KEM-768 + ML-DSA-65).
  */
 
+import { hasKey, t } from '../i18n/format.js';
 import {
   detectWebCryptoPqcSupport,
   generateHostKemKeyPair,
@@ -97,8 +98,16 @@ export interface MatchmakerError extends Error {
   code?: string;
 }
 
+export function localizeNetApiError(code: string | undefined, fallback: string): string {
+  if (code) {
+    const key = `uiFront.net.api.${code}`;
+    if (hasKey(key)) return t(key, undefined, fallback);
+  }
+  return fallback;
+}
+
 function makeMatchmakerError(message: string, status?: number, code?: string): MatchmakerError {
-  const err: MatchmakerError = new Error(message);
+  const err: MatchmakerError = new Error(localizeNetApiError(code, message));
   if (status !== undefined) err.status = status;
   if (code !== undefined) err.code = code;
   return err;
@@ -210,7 +219,11 @@ export class MatchmakerClient {
         this._pqcBundle = null;
         if (this.pqcMode === 'required') {
           throw makeMatchmakerError(
-            'Browser WebCrypto does not support ML-KEM-768 / ML-DSA-65',
+            t(
+              'uiFront.net.matchmaker.pqcBrowserUnsupported',
+              undefined,
+              'Browser WebCrypto does not support ML-KEM-768 / ML-DSA-65'
+            ),
             501,
             'PQC_UNSUPPORTED'
           );
@@ -227,7 +240,11 @@ export class MatchmakerClient {
         });
       } catch (err) {
         if (this.pqcMode === 'required') {
-          throw makeMatchmakerError(err instanceof Error ? err.message : 'Failed to fetch PQC key bundle');
+          throw makeMatchmakerError(
+            err instanceof Error
+              ? err.message
+              : t('uiFront.net.matchmaker.pqcFetchFailed', undefined, 'Failed to fetch PQC key bundle')
+          );
         }
         return null;
       }
@@ -241,7 +258,16 @@ export class MatchmakerClient {
 
       if (!resp.ok || !data?.ok || !data.pqc || typeof data.pqc !== 'object') {
         if (this.pqcMode === 'required') {
-          throw makeMatchmakerError(data?.error || `PQC discovery failed (HTTP ${resp.status})`, resp.status);
+          throw makeMatchmakerError(
+            data?.error ||
+              t(
+                'uiFront.net.matchmaker.pqcDiscoveryFailed',
+                { status: resp.status },
+                `PQC discovery failed (HTTP ${resp.status})`
+              ),
+            resp.status,
+            data?.code
+          );
         }
         this._pqcUnsupported = true;
         return null;
@@ -252,7 +278,15 @@ export class MatchmakerClient {
         this._pqcUnsupported = true;
         this._pqcBundle = null;
         if (this.pqcMode === 'required') {
-          throw makeMatchmakerError('Server does not support post-quantum cryptography', 501, 'PQC_UNAVAILABLE');
+          throw makeMatchmakerError(
+            t(
+              'uiFront.net.matchmaker.pqcServerUnsupported',
+              undefined,
+              'Server does not support post-quantum cryptography'
+            ),
+            501,
+            'PQC_UNAVAILABLE'
+          );
         }
         return null;
       }
@@ -263,7 +297,11 @@ export class MatchmakerClient {
         this._pqcBundle = null;
         if (this.pqcMode === 'required') {
           throw makeMatchmakerError(
-            'Server PQC public key bundle signature verification failed',
+            t(
+              'uiFront.net.matchmaker.pqcBadBundle',
+              undefined,
+              'Server PQC public key bundle signature verification failed'
+            ),
             502,
             'PQC_BAD_BUNDLE'
           );
@@ -300,7 +338,11 @@ export class MatchmakerClient {
     if (!caps.supported) {
       if (this.pqcMode === 'required') {
         throw makeMatchmakerError(
-          'Browser WebCrypto PQC is unavailable for host authentication',
+          t(
+            'uiFront.net.matchmaker.pqcHostAuthUnavailable',
+            undefined,
+            'Browser WebCrypto PQC is unavailable for host authentication'
+          ),
           501,
           'PQC_UNSUPPORTED'
         );
@@ -362,16 +404,30 @@ export class MatchmakerClient {
         this.pqcAlg = session.alg;
         this.pqcKeyId = session.keyId;
         if (!resp.ok || !unsealed?.ok) {
-          throw makeMatchmakerError(unsealed?.error || `Matchmaker HTTP ${resp.status}`, resp.status, unsealed?.code);
+          throw makeMatchmakerError(
+            unsealed?.error ||
+              t('uiFront.net.matchmaker.httpError', { status: resp.status }, `Matchmaker HTTP ${resp.status}`),
+            resp.status,
+            unsealed?.code
+          );
         }
         return unsealed;
       }
 
-      throw makeMatchmakerError(rawData?.error || `Matchmaker HTTP ${resp.status}`, resp.status, rawData?.code);
+      throw makeMatchmakerError(
+        rawData?.error ||
+          t('uiFront.net.matchmaker.httpError', { status: resp.status }, `Matchmaker HTTP ${resp.status}`),
+        resp.status,
+        rawData?.code
+      );
     }
 
     if (this.pqcMode === 'required') {
-      throw makeMatchmakerError('Post-quantum cryptography is required but unavailable', 501, 'PQC_REQUIRED');
+      throw makeMatchmakerError(
+        t('uiFront.net.matchmaker.pqcRequired', undefined, 'Post-quantum cryptography is required but unavailable'),
+        501,
+        'PQC_REQUIRED'
+      );
     }
 
     const resp = await this._doFetch(this.endpoint, {
@@ -387,7 +443,11 @@ export class MatchmakerClient {
       data = null;
     }
     if (!resp.ok || !data?.ok) {
-      throw makeMatchmakerError(data?.error || `Matchmaker HTTP ${resp.status}`, resp.status, data?.code);
+      throw makeMatchmakerError(
+        data?.error || t('uiFront.net.matchmaker.httpError', { status: resp.status }, `Matchmaker HTTP ${resp.status}`),
+        resp.status,
+        data?.code
+      );
     }
     return data;
   }
@@ -413,7 +473,7 @@ export class MatchmakerClient {
           ok: false,
           rooms: [],
           unavailable: mErr.status === 503,
-          error: mErr.message || 'Network error',
+          error: mErr.message || t('uiFront.net.networkError', undefined, 'Network error'),
         };
       }
     }
@@ -444,7 +504,10 @@ export class MatchmakerClient {
           ok: false,
           rooms: [],
           unavailable: resp.status === 503,
-          error: data?.error || `HTTP ${resp.status}`,
+          error: localizeNetApiError(
+            data?.code,
+            data?.error || t('uiFront.net.httpError', { status: resp.status }, `HTTP ${resp.status}`)
+          ),
         };
       }
 
@@ -453,7 +516,7 @@ export class MatchmakerClient {
           ok: false,
           rooms: [],
           unavailable: false,
-          error: 'Missing PQC response signature',
+          error: t('uiFront.net.matchmaker.missingSignature', undefined, 'Missing PQC response signature'),
         };
       }
 
@@ -474,7 +537,7 @@ export class MatchmakerClient {
             ok: false,
             rooms: [],
             unavailable: false,
-            error: 'Invalid PQC response signature',
+            error: t('uiFront.net.matchmaker.invalidSignature', undefined, 'Invalid PQC response signature'),
           };
         }
       }
@@ -490,7 +553,7 @@ export class MatchmakerClient {
         ok: false,
         rooms: [],
         unavailable: true,
-        error: err instanceof Error ? err.message : 'Network error',
+        error: err instanceof Error ? err.message : t('uiFront.net.networkError', undefined, 'Network error'),
       };
     }
   }

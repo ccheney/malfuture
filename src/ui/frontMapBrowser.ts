@@ -11,6 +11,13 @@
  */
 
 import {
+  getLocalizedMapDesc,
+  getLocalizedMapName,
+  getLocalizedThemeDesc,
+  getLocalizedThemeName,
+} from '../i18n/catalogFormat.js';
+import { t, tPlural } from '../i18n/format.js';
+import {
   GAUNTLET_MAP_BY_ID,
   MAP_CATALOG,
   MAPS,
@@ -202,30 +209,56 @@ export function buildBattlefieldSpecs(
   } = {}
 ): MapSpecRow[] {
   const theme = isProcedural ? procedural?.theme || 'megacity' : mapMeta.theme || 'wasteland';
-  const biomeLabel = THEME_LABELS[theme] || titleCase(theme);
+  const biomeLabel = getLocalizedThemeName(theme, THEME_LABELS[theme] || titleCase(theme));
+  const lblBiome = t('uiFront.maps.spec.biome', undefined, 'BIOME');
+  const lblVitrix = t('uiFront.maps.spec.vitrix', undefined, 'VITRIX');
+  const lblUrban = t('uiFront.maps.spec.urban', undefined, 'URBAN');
+  const lblLayout = t('uiFront.maps.spec.layout', undefined, 'LAYOUT');
   if (isProcedural) {
     const resources = procedural?.resources || 'standard';
     const urban = procedural?.urbanDensity || 'standard';
     const water = procedural?.waterLevel || 'rivers';
     return [
-      { label: 'BIOME', value: biomeLabel },
-      { label: 'VITRIX', value: RESOURCE_LABELS[resources] || titleCase(resources) },
-      { label: 'URBAN', value: URBAN_LABELS[urban] || titleCase(urban) },
-      { label: 'LAYOUT', value: WATER_LABELS[water] || titleCase(water) },
+      { label: lblBiome, value: biomeLabel },
+      {
+        label: lblVitrix,
+        value: t(
+          `modes.procedural.resources.${resources}`,
+          undefined,
+          RESOURCE_LABELS[resources] || titleCase(resources)
+        ),
+      },
+      {
+        label: lblUrban,
+        value: t(`modes.procedural.urbanDensity.${urban}`, undefined, URBAN_LABELS[urban] || titleCase(urban)),
+      },
+      {
+        label: lblLayout,
+        value: t(`modes.procedural.waterLevel.${water}`, undefined, WATER_LABELS[water] || titleCase(water)),
+      },
     ];
   }
   if (isModeSpecificMap(mapMeta.id)) {
+    const typeFallback = mapMeta.tag || titleCase(mapMeta.layout || 'Sector');
     return [
-      { label: 'BIOME', value: biomeLabel },
-      { label: 'TYPE', value: mapMeta.tag || titleCase(mapMeta.layout || 'Sector') },
+      { label: lblBiome, value: biomeLabel },
+      {
+        label: t('uiFront.maps.spec.type', undefined, 'TYPE'),
+        value: t(`maps.${mapMeta.id}.tag`, undefined, typeFallback),
+      },
     ];
   }
-  const urban = theme === 'megacity' ? 'Dense' : 'Standard';
+  const urbanKey = theme === 'megacity' ? 'dense' : 'standard';
+  const urbanFallback = theme === 'megacity' ? 'Dense' : 'Standard';
+  const layoutKey = mapMeta.layout || 'standard';
   return [
-    { label: 'BIOME', value: biomeLabel },
-    { label: 'VITRIX', value: 'Standard' },
-    { label: 'URBAN', value: urban },
-    { label: 'LAYOUT', value: titleCase(mapMeta.layout || 'Standard') },
+    { label: lblBiome, value: biomeLabel },
+    { label: lblVitrix, value: t('modes.procedural.resources.standard', undefined, 'Standard') },
+    { label: lblUrban, value: t(`modes.procedural.urbanDensity.${urbanKey}`, undefined, urbanFallback) },
+    {
+      label: lblLayout,
+      value: t(`uiFront.maps.layout.${layoutKey}`, undefined, titleCase(mapMeta.layout || 'Standard')),
+    },
   ];
 }
 
@@ -249,7 +282,7 @@ export function computePlayerFilterOptions(
   const out: MapFilterOption[] = [
     {
       id: 'all',
-      label: 'ALL',
+      label: t('uiFront.common.all', undefined, 'ALL'),
       count: presetMaps.filter(matchesBiome).length,
       active: activePlayerFilter === 'all',
     },
@@ -258,7 +291,7 @@ export function computePlayerFilterOptions(
     const id = String(p);
     out.push({
       id,
-      label: `${p}P`,
+      label: t('uiFront.common.playerCountShort', { count: p }, `${p}P`),
       count: presetMaps.filter((m) => mapMatchesPlayerFilter(m, id) && matchesBiome(m)).length,
       active: activePlayerFilter === id,
     });
@@ -281,7 +314,7 @@ export function computeBiomeFilterOptions(
   const out: MapFilterOption[] = [
     {
       id: 'all',
-      label: 'ALL',
+      label: t('uiFront.common.all', undefined, 'ALL'),
       count: presetMaps.filter(matchesPlayers).length,
       active: activeBiomeFilter === 'all',
     },
@@ -289,7 +322,7 @@ export function computeBiomeFilterOptions(
   for (const b of ordered) {
     out.push({
       id: b,
-      label: (THEME_LABELS[b] || titleCase(b)).toUpperCase(),
+      label: getLocalizedThemeName(b, THEME_LABELS[b] || titleCase(b)).toUpperCase(),
       count: presetMaps.filter((m) => m.theme === b && matchesPlayers(m)).length,
       active: activeBiomeFilter === b,
     });
@@ -573,7 +606,11 @@ export class FrontMapBrowserController {
 
     if (this.mapPosEl) {
       if (isProc && pool.allowsCustomSeed) {
-        this.mapPosEl.textContent = `CUSTOM · ${pool.presetMaps.length}`;
+        this.mapPosEl.textContent = t(
+          'uiFront.maps.customPos',
+          { count: pool.presetMaps.length },
+          `CUSTOM · ${pool.presetMaps.length}`
+        );
       } else {
         const idx = pool.presetMaps.findIndex((m) => m.id === selectedId);
         const pos = idx >= 0 ? idx + 1 : 1;
@@ -675,7 +712,11 @@ export class FrontMapBrowserController {
 
     const shown = this.renderGrid();
     if (this.shownCountEl) {
-      this.shownCountEl.textContent = `${shown.length} OF ${pool.presetMaps.length} MAPS`;
+      this.shownCountEl.textContent = t(
+        'uiFront.maps.shownCount',
+        { shown: shown.length, total: pool.presetMaps.length },
+        `${shown.length} OF ${pool.presetMaps.length} MAPS`
+      );
     }
     this.renderDetailPanel();
   }
@@ -728,15 +769,23 @@ export class FrontMapBrowserController {
 
       const glyph = document.createElement('span');
       glyph.className = 'maps-custom-glyph';
-      glyph.textContent = 'SEED';
+      glyph.textContent = t('uiFront.maps.seedGlyph', undefined, 'SEED');
       media.appendChild(glyph);
 
       const pBadge = document.createElement('span');
       pBadge.className = 'ch maps-card-players';
-      pBadge.textContent = pool.mode === 'siege_protocol' ? '2-4P' : '2-6P';
+      pBadge.textContent =
+        pool.mode === 'siege_protocol'
+          ? t('uiFront.maps.range2to4', undefined, '2-4P')
+          : t('uiFront.maps.range2to6', undefined, '2-6P');
       media.appendChild(pBadge);
 
-      appendMapCardLabels(customBtn, media, 'CUSTOM SEED', 'SEEDED GENERATOR');
+      appendMapCardLabels(
+        customBtn,
+        media,
+        t('uiFront.maps.customSeedTitle', undefined, 'CUSTOM SEED'),
+        t('uiFront.maps.customSeedSub', undefined, 'SEEDED GENERATOR')
+      );
       customBtn.addEventListener('click', () => {
         this.selectDraftMap('procedural');
         this._cb.onUiClick?.();
@@ -791,7 +840,12 @@ export class FrontMapBrowserController {
         extraClass: 'maps-card-record',
       });
 
-      appendMapCardLabels(btn, media, m.name, THEME_LABELS[m.theme] || titleCase(m.theme));
+      appendMapCardLabels(
+        btn,
+        media,
+        getLocalizedMapName(m.id, m.name),
+        getLocalizedThemeName(m.theme, THEME_LABELS[m.theme] || titleCase(m.theme))
+      );
       btn.addEventListener('click', () => {
         this.selectDraftMap(m.id);
         this._cb.onUiClick?.();
@@ -846,24 +900,33 @@ export class FrontMapBrowserController {
       MAPS[this._draftMapId] || pool.presetMaps.find((m) => m.id === this._draftMapId) || pool.presetMaps[0];
     if (!mapMeta) return;
 
-    const biomeLabel = THEME_LABELS[mapMeta.theme] || titleCase(mapMeta.theme);
+    const biomeLabel = getLocalizedThemeName(mapMeta.theme, THEME_LABELS[mapMeta.theme] || titleCase(mapMeta.theme));
     const playerLabel = formatMapPlayerBadge(mapMeta);
     if (this.detailBadgeEl) {
       this.detailBadgeEl.textContent = `${playerLabel} · ${biomeLabel}`;
     }
     if (this.detailNameEl) {
-      this.detailNameEl.textContent = mapMeta.name;
+      this.detailNameEl.textContent = getLocalizedMapName(mapMeta.id, mapMeta.name);
     }
     if (this.detailTagEl) {
       const pCountText = SURVIVAL_MAP_BY_ID[mapMeta.id]
-        ? '1-4 PLAYERS'
+        ? t('uiFront.maps.playersRange', { range: '1-4' }, '1-4 PLAYERS')
         : GAUNTLET_MAP_BY_ID[mapMeta.id]
-          ? '1-2 PLAYERS'
-          : `${playerLabel.replace(/P$/, '')} PLAYERS`;
-      this.detailTagEl.textContent = `${mapMeta.tag || 'Sector'} · ${pCountText}`;
+          ? t('uiFront.maps.playersRange', { range: '1-2' }, '1-2 PLAYERS')
+          : t(
+              'uiFront.maps.playersRange',
+              { range: playerLabel.replace(/P$/, '') },
+              `${playerLabel.replace(/P$/, '')} PLAYERS`
+            );
+      const tagText = t(
+        `maps.${mapMeta.id}.tag`,
+        undefined,
+        mapMeta.tag || t('uiFront.maps.sectorDefault', undefined, 'Sector')
+      );
+      this.detailTagEl.textContent = `${tagText} · ${pCountText}`;
     }
     if (this.detailDescEl) {
-      const desc = mapMeta.desc || mapMeta.subtitle || '';
+      const desc = getLocalizedMapDesc(mapMeta.id, mapMeta.desc || mapMeta.subtitle || '');
       this.detailDescEl.textContent = desc;
       this.detailDescEl.title = desc;
     }
@@ -891,31 +954,48 @@ export class FrontMapBrowserController {
     const isSiege = this._cb.getMode() === 'siege_protocol';
     const clampedPlayers = isSiege ? Math.max(2, Math.min(4, Number(proc.players) || 2)) : Number(proc.players) || 2;
     if (this.procPlayersValEl) {
-      this.procPlayersValEl.textContent = `${clampedPlayers} PLAYERS`;
+      this.procPlayersValEl.textContent = tPlural(
+        'uiFront.maps.procPlayers',
+        clampedPlayers,
+        { count: clampedPlayers },
+        `${clampedPlayers} PLAYERS`
+      );
     }
 
     const themeObj =
-      (PROCEDURAL_OPTIONS?.themes || []).find((t) => t.id === proc.theme) || PROCEDURAL_OPTIONS.themes[0];
+      (PROCEDURAL_OPTIONS?.themes || []).find((th) => th.id === proc.theme) || PROCEDURAL_OPTIONS.themes[0];
     if (this.procThemeValEl && themeObj) {
-      this.procThemeValEl.textContent = themeObj.label.toUpperCase();
+      this.procThemeValEl.textContent = getLocalizedThemeName(themeObj.id, themeObj.label).toUpperCase();
     }
     if (this.procThemeDescEl && themeObj) {
-      this.procThemeDescEl.textContent = themeObj.desc || '';
+      this.procThemeDescEl.textContent = getLocalizedThemeDesc(themeObj.id, themeObj.desc || '');
     }
     syncPressedButtonGroup(this.procThemeGroupEl, '[data-proc-theme]', 'procTheme', proc.theme);
 
     if (this.procResourcesValEl) {
-      this.procResourcesValEl.textContent = (RESOURCE_LABELS[proc.resources] || proc.resources).toUpperCase();
+      this.procResourcesValEl.textContent = t(
+        `modes.procedural.resources.${proc.resources}`,
+        undefined,
+        RESOURCE_LABELS[proc.resources] || proc.resources
+      ).toUpperCase();
     }
     syncPressedButtonGroup(this.procResourcesGroupEl, '[data-proc-resources]', 'procResources', proc.resources);
 
     if (this.procUrbanValEl) {
-      this.procUrbanValEl.textContent = (URBAN_LABELS[proc.urbanDensity] || proc.urbanDensity).toUpperCase();
+      this.procUrbanValEl.textContent = t(
+        `modes.procedural.urbanDensity.${proc.urbanDensity}`,
+        undefined,
+        URBAN_LABELS[proc.urbanDensity] || proc.urbanDensity
+      ).toUpperCase();
     }
     syncPressedButtonGroup(this.procUrbanGroupEl, '[data-proc-urban]', 'procUrban', proc.urbanDensity);
 
     if (this.procWaterValEl) {
-      this.procWaterValEl.textContent = (WATER_LABELS[proc.waterLevel] || proc.waterLevel).toUpperCase();
+      this.procWaterValEl.textContent = t(
+        `modes.procedural.waterLevel.${proc.waterLevel}`,
+        undefined,
+        WATER_LABELS[proc.waterLevel] || proc.waterLevel
+      ).toUpperCase();
     }
     syncPressedButtonGroup(this.procWaterGroupEl, '[data-proc-water]', 'procWater', proc.waterLevel);
   }

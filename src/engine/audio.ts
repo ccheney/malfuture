@@ -3,8 +3,8 @@
  * Vocoder Announcer for MALFUTURE.
  * - Preloads 72 ElevenLabs SFX v3 studio samples (assets/sfx/*.mp3) with
  *   automatic procedural synthesis fallback and 3D camera-relative spatialization.
- * - Preloads/lazy-loads 30 ElevenLabs faction voice lines
- *   (assets/sfx/voices/<faction>/<cue>.mp3) routed through 3 distinct Web Audio
+ * - Preloads/lazy-loads ElevenLabs faction voice lines
+ *   (assets/sfx/voices/<locale>/<faction>/<cue>.mp3) routed through 3 distinct Web Audio
  *   robotic vocoder chains (Ironbloom heavy industrial ring-mod + metallic comb,
  *   Glassbone crisp dual-carrier harmonic AI vocoder, Chitin deep biomechanical
  *   dual-carrier formant + stereo chorus vocoder) with strict single-voice queue
@@ -13,6 +13,8 @@
  *   collapses, craters, and radar pings through per-faction acoustic profiles.
  */
 import { resolveAssetUrl } from './assetUrl.js';
+import { getContentLocale } from '../i18n/format.js';
+import { CJK_LOCALES, DEFAULT_LOCALE, SUPPORTED_LOCALES, type SupportedLocale } from '../i18n/types.js';
 import { WORLD_SIZE } from './math.js';
 import {
   EXPANSION_SFX_MANIFEST,
@@ -175,7 +177,14 @@ export interface ClearAnnouncementsOptions {
   resetCooldowns?: boolean;
 }
 
-export type VoiceCategory = 'combat_alert' | 'recon' | 'relic_transit' | 'relic_milestone' | 'macro';
+export type VoiceCategory =
+  | 'combat_alert'
+  | 'recon'
+  | 'relic_transit'
+  | 'relic_milestone'
+  | 'strategic'
+  | 'wave'
+  | 'macro';
 
 interface QueuedAnnouncement {
   cue: string;
@@ -563,6 +572,15 @@ export const VOICE_CUES: readonly string[] = [
   'yard_lost',
   'victory_signoff',
   'defeat_signoff',
+  'doomsday_built',
+  'doomsday_ready',
+  'doomsday_launch',
+  'wonder_stage',
+  'wave_telegraph',
+  'wave_start',
+  'wave_boss',
+  'wave_event',
+  'wave_cleared',
 ];
 const VOICE_CUES_SET = new Set<string>(VOICE_CUES);
 export const CORE_PRELOAD_KEYS = new Set<string>([
@@ -607,6 +625,15 @@ export const VOICE_COOLDOWNS: Record<string, number> = {
   yard_lost: 15,
   victory_signoff: 15,
   defeat_signoff: 15,
+  doomsday_built: 8,
+  doomsday_ready: 6,
+  doomsday_launch: 8,
+  wonder_stage: 6,
+  wave_telegraph: 8,
+  wave_start: 6,
+  wave_boss: 8,
+  wave_event: 8,
+  wave_cleared: 6,
   ...EXPANSION_VOICE_COOLDOWNS,
 };
 
@@ -619,6 +646,10 @@ export const VOICE_PRIORITY: Record<string, number> = {
   yard_critical: 4,
   orbital_warning: 4,
   superweapon_ready: 4,
+  doomsday_ready: 4,
+  doomsday_launch: 4,
+  wonder_stage: 4,
+  wave_boss: 4,
   relic_stolen: 4,
   enemy_relic_socketed: 4,
   // Tier 3 — Tactical Alert (queued max 2 pending; 3.5s TTL)
@@ -626,6 +657,10 @@ export const VOICE_PRIORITY: Record<string, number> = {
   under_attack: 3,
   harvester_under_attack: 3,
   ion_storm: 3,
+  doomsday_built: 3,
+  wave_telegraph: 3,
+  wave_start: 3,
+  wave_event: 3,
   relic_secured: 3,
   enemy_relic: 3,
   relic_picked_up: 3,
@@ -637,6 +672,7 @@ export const VOICE_PRIORITY: Record<string, number> = {
   relic_detected: 2,
   bridge_destroyed: 2,
   relay_captured: 2,
+  wave_cleared: 2,
   low_power: 2,
   silos_full: 2,
   research_complete: 2,
@@ -671,6 +707,15 @@ export const VOICE_CATEGORY: Record<string, VoiceCategory> = {
   relic_stolen: 'relic_milestone',
   relic_secured: 'relic_milestone',
   enemy_relic_socketed: 'relic_milestone',
+  doomsday_built: 'strategic',
+  doomsday_ready: 'strategic',
+  doomsday_launch: 'strategic',
+  wonder_stage: 'strategic',
+  wave_telegraph: 'wave',
+  wave_start: 'wave',
+  wave_boss: 'wave',
+  wave_event: 'wave',
+  wave_cleared: 'wave',
   unit_ready: 'macro',
   construction_complete: 'macro',
   cache_recovered: 'macro',
@@ -683,6 +728,8 @@ export const VOICE_CATEGORY_COOLDOWNS: Record<VoiceCategory, number> = {
   recon: 28,
   relic_transit: 20,
   relic_milestone: 8,
+  strategic: 4,
+  wave: 4,
   macro: 8,
 };
 
@@ -888,6 +935,54 @@ export const FACTION_AUDIO_PROFILES: Record<string, FactionAudioProfile> = {
   ...WAVE2_FACTION_AUDIO_PROFILES,
 };
 
+const SUPPORTED_VOICE_LOCALES = new Set<string>(SUPPORTED_LOCALES);
+
+function normalizeVoiceLocale(locale: unknown): SupportedLocale {
+  if (typeof locale === 'string' && SUPPORTED_VOICE_LOCALES.has(locale)) {
+    return locale as SupportedLocale;
+  }
+  return DEFAULT_LOCALE;
+}
+
+/**
+ * Trim robotic vocoder modulation for CJK / tonal languages (`zh-CN`, `ko`, `ja`) so
+ * Mandarin lexical tones, Korean consonants, and Japanese crispness remain intelligible.
+ * Non-CJK locales (`en`, `ru`, `de`, `es`) pass through unchanged.
+ */
+export function tuneVocoderForLocale(vocoder: VocoderProfile, locale: SupportedLocale): VocoderProfile {
+  if (!CJK_LOCALES.has(locale)) return vocoder;
+  return {
+    ...vocoder,
+    wet: vocoder.wet * 0.65,
+    playbackRate: clamp(vocoder.playbackRate, 0.92, 1.04),
+    lpFreq: vocoder.lpFreq !== undefined ? Math.max(vocoder.lpFreq, 3800) : 3800,
+  };
+}
+
+/**
+ * Build the ordered candidate URL chain for a localized faction voice clip:
+ * 1. `./assets/sfx/voices/${locale}/${fac}/${clip}.mp3`
+ * 2. `./assets/sfx/voices/${locale}/${fallbackFac}/${clip}.mp3` (if `fac` has a fallback faction)
+ * 3. `./assets/sfx/voices/en/${fac}/${clip}.mp3` (when `locale !== 'en'`)
+ * 4. `./assets/sfx/voices/en/${fallbackFac}/${clip}.mp3` (when `locale !== 'en'` and `fallbackFac` exists)
+ */
+export function getVoiceFallbackUrls(locale: SupportedLocale, faction: string, clip: string): string[] {
+  const loc = normalizeVoiceLocale(locale);
+  const fac = normalizeFaction(faction);
+  const fallbackFac = fac === 'aurelia' ? 'glassbone' : fac === 'rustborn' ? 'ironbloom' : null;
+  const urls: string[] = [`./assets/sfx/voices/${loc}/${fac}/${clip}.mp3`];
+  if (fallbackFac) {
+    urls.push(`./assets/sfx/voices/${loc}/${fallbackFac}/${clip}.mp3`);
+  }
+  if (loc !== DEFAULT_LOCALE) {
+    urls.push(`./assets/sfx/voices/${DEFAULT_LOCALE}/${fac}/${clip}.mp3`);
+    if (fallbackFac) {
+      urls.push(`./assets/sfx/voices/${DEFAULT_LOCALE}/${fallbackFac}/${clip}.mp3`);
+    }
+  }
+  return urls;
+}
+
 function normalizeFaction(faction: unknown, fallback = 'ironbloom'): string {
   if (typeof faction === 'string') {
     const k = faction.toLowerCase();
@@ -919,6 +1014,7 @@ export class AudioEngine {
   warmNoiseBuffer: AudioBuffer | null;
   brownNoiseBuffer: AudioBuffer | null;
   localFaction: string;
+  private voiceLocale: SupportedLocale;
   private _musicEngine: MusicEngineDuckTarget | null;
   samples: Map<string, AudioBuffer[]>;
   private _samplesStarted: boolean;
@@ -1004,6 +1100,7 @@ export class AudioEngine {
     this.brownNoiseBuffer = null;
 
     this.localFaction = 'ironbloom';
+    this.voiceLocale = normalizeVoiceLocale(getContentLocale());
     this._musicEngine = music || null;
 
     this.samples = new Map();
@@ -1163,6 +1260,20 @@ export class AudioEngine {
 
   getLocalFaction(): string {
     return this.localFaction;
+  }
+
+  setLocale(locale: SupportedLocale): SupportedLocale {
+    const next = normalizeVoiceLocale(locale);
+    if (next === this.voiceLocale) return this.voiceLocale;
+    this.voiceLocale = next;
+    if (this.ctx) {
+      this.preloadVoices(this.localFaction, next);
+    }
+    return this.voiceLocale;
+  }
+
+  getLocale(): SupportedLocale {
+    return this.voiceLocale;
   }
 
   private _createAudioContext(AudioCtx: typeof AudioContext): ExtendedAudioContext {
@@ -1405,38 +1516,48 @@ export class AudioEngine {
     }
   }
 
-  preloadVoices(faction = this.localFaction): void {
+  preloadVoices(faction = this.localFaction, locale: SupportedLocale = this.voiceLocale): void {
     if (!this.ctx || typeof fetch !== 'function') return;
     const fac = normalizeFaction(faction, this.localFaction);
-    if (this._voicePreloadedFactions.has(fac)) return;
-    this._voicePreloadedFactions.add(fac);
+    const loc = normalizeVoiceLocale(locale);
+    const preloadKey = `${loc}/${fac}`;
+    if (this._voicePreloadedFactions.has(preloadKey)) return;
+    this._voicePreloadedFactions.add(preloadKey);
     for (const cue of VOICE_CUES) {
-      const cacheKey = `${fac}/${cue}`;
+      const cacheKey = `${loc}/${fac}/${cue}`;
       if (this._voiceBuffers.has(cacheKey) || this._voiceLoading.has(cacheKey)) continue;
-      this._enqueuePreload(2, () => this._loadVoiceBuffer(fac, cue).then(() => {}));
+      this._enqueuePreload(2, () => this._loadVoiceBuffer(fac, cue, loc).then(() => {}));
     }
   }
 
-  private _fetchDecodeVoice(fac: string, fileCue: string): Promise<AudioBuffer | null> {
-    const url = `./assets/sfx/voices/${fac}/${fileCue}.mp3`;
-    const fallbackFac = fac === 'aurelia' ? 'glassbone' : fac === 'rustborn' ? 'ironbloom' : null;
-    return fetch(resolveAssetUrl(url))
-      .then((res) => {
-        if (res.ok) return res.arrayBuffer();
-        if (fallbackFac) {
-          return fetch(resolveAssetUrl(`./assets/sfx/voices/${fallbackFac}/${fileCue}.mp3`)).then((fb) =>
-            fb.ok ? fb.arrayBuffer() : null
-          );
-        }
-        return null;
-      })
-      .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
-      .catch(() => null);
+  private async _fetchDecodeVoice(
+    fac: string,
+    fileCue: string,
+    locale: SupportedLocale = this.voiceLocale
+  ): Promise<AudioBuffer | null> {
+    const candidates = getVoiceFallbackUrls(locale, fac, fileCue);
+    for (const relUrl of candidates) {
+      try {
+        const res = await fetch(resolveAssetUrl(relUrl));
+        if (!res.ok) continue;
+        const arr = await res.arrayBuffer();
+        if (!arr || !this.ctx) return null;
+        return await this.ctx.decodeAudioData(arr);
+      } catch {
+        // Continue to next locale/faction fallback candidate
+      }
+    }
+    return null;
   }
 
-  private _loadVoiceBuffer(faction: string, cue: string): Promise<AudioBuffer | null> {
+  private _loadVoiceBuffer(
+    faction: string,
+    cue: string,
+    locale: SupportedLocale = this.voiceLocale
+  ): Promise<AudioBuffer | null> {
     const fac = normalizeFaction(faction, this.localFaction);
-    const cacheKey = `${fac}/${cue}`;
+    const loc = normalizeVoiceLocale(locale);
+    const cacheKey = `${loc}/${fac}/${cue}`;
     const cached = this._voiceBuffers.get(cacheKey);
     if (cached) {
       return Promise.resolve(cached);
@@ -1448,7 +1569,7 @@ export class AudioEngine {
     if (!this.ctx || typeof fetch !== 'function') {
       return Promise.resolve(null);
     }
-    const p = this._fetchDecodeVoice(fac, cue)
+    const p = this._fetchDecodeVoice(fac, cue, loc)
       .then((buf) => {
         if (buf) {
           this._voiceBuffers.set(cacheKey, buf);
@@ -1456,7 +1577,7 @@ export class AudioEngine {
           if (!list.includes(buf)) list.unshift(buf);
           this._voiceVariants.set(cacheKey, list);
           if (VOICE_MULTI_VARIANT_CUES.has(cue) && list.length < 2) {
-            void this._fetchDecodeVoice(fac, `${cue}_v2`).then((v2) => {
+            void this._fetchDecodeVoice(fac, `${cue}_v2`, loc).then((v2) => {
               if (v2 && !list.includes(v2)) list.push(v2);
             });
           }
@@ -2345,10 +2466,13 @@ export class AudioEngine {
 
   /** How long a caption-only line holds: its clip length when the clip is loaded, else about 2 s. */
   private _captionHoldSec(faction: string, cue: string): number {
-    const buf = this._voiceBuffers.get(`${faction}/${cue}`);
+    const fac = normalizeFaction(faction, this.localFaction);
+    const loc = this.voiceLocale;
+    const buf = this._voiceBuffers.get(`${loc}/${fac}/${cue}`);
     const dur = buf ? Number(buf.duration) : NaN;
     if (Number.isFinite(dur) && dur > 0) {
-      const rate = FACTION_AUDIO_PROFILES[faction]?.vocoder?.playbackRate ?? 1.0;
+      const baseVocoder = FACTION_AUDIO_PROFILES[fac]?.vocoder;
+      const rate = baseVocoder ? tuneVocoderForLocale(baseVocoder, loc).playbackRate : 1.0;
       return dur / Math.max(0.5, rate);
     }
     return CAPTION_ONLY_HOLD_SEC;
@@ -2814,11 +2938,12 @@ export class AudioEngine {
     src: AudioBufferSourceNode,
     faction: string,
     stopAt: number,
-    targetOut?: AudioNode | null
+    targetOut?: AudioNode | null,
+    locale: SupportedLocale = this.voiceLocale
   ): () => void {
     const ctx = this.ctx!;
     const fac = normalizeFaction(faction, this.localFaction);
-    const cfg = FACTION_AUDIO_PROFILES[fac].vocoder;
+    const cfg = tuneVocoderForLocale(FACTION_AUDIO_PROFILES[fac].vocoder, locale);
     const out = targetOut ?? this.voiceGain ?? this.sfxGain;
     const t0 = ctx.currentTime;
     const cleanupNodes: AudioNode[] = [];
@@ -2888,7 +3013,7 @@ export class AudioEngine {
 
       const postLp = ctx.createBiquadFilter();
       postLp.type = 'lowpass';
-      postLp.frequency.value = 3500;
+      postLp.frequency.value = Math.max(3500, cfg.lpFreq ?? 3500);
       postLp.Q.value = 0.75;
 
       const outGain = ctx.createGain();
@@ -3356,7 +3481,7 @@ export class AudioEngine {
 
     // Start lazy-loading immediately even while queued
     if (this.ctx) {
-      void this._loadVoiceBuffer(fac, normalizedCue);
+      void this._loadVoiceBuffer(fac, normalizedCue, this.voiceLocale);
     }
     this._drainVoiceQueue(now);
     return true;
@@ -3493,7 +3618,8 @@ export class AudioEngine {
       return;
     }
 
-    this._loadVoiceBuffer(next.faction, next.cue)
+    const activeLocale = this.voiceLocale;
+    this._loadVoiceBuffer(next.faction, next.cue, activeLocale)
       .then((buf) => {
         if (this._voiceGeneration !== gen || this._activeAnnouncement !== next) return;
         const stillPlayable = Boolean(this.ctx && this.ctx.state === 'running') && this._isVoiceAudible();
@@ -3537,14 +3663,15 @@ export class AudioEngine {
           return;
         }
 
-        const cacheKey = `${next.faction}/${next.cue}`;
+        const cacheKey = `${activeLocale}/${next.faction}/${next.cue}`;
         const variants = this._voiceVariants.get(cacheKey);
         const chosenBuf =
           variants && variants.length > 1 ? variants[this._pickVariant(`voice_${cacheKey}`, variants)] || buf : buf;
 
         const src = this.ctx!.createBufferSource();
         src.buffer = chosenBuf;
-        const rate = FACTION_AUDIO_PROFILES[next.faction]?.vocoder?.playbackRate ?? 1.0;
+        const baseVocoder = FACTION_AUDIO_PROFILES[next.faction]?.vocoder;
+        const rate = baseVocoder ? tuneVocoderForLocale(baseVocoder, activeLocale).playbackRate : 1.0;
         const playDur = chosenBuf.duration / Math.max(0.5, rate);
         const totalDur = chirpDelay + playDur;
         const startAt = this.ctx!.currentTime + chirpDelay;
@@ -3567,7 +3694,7 @@ export class AudioEngine {
         const masterVoiceOut = this.voiceGain || this.sfxGain;
         if (masterVoiceOut) env.connect(masterVoiceOut);
 
-        const cleanup = this._buildRoboticVocoderChain(src, next.faction, stopAt, env);
+        const cleanup = this._buildRoboticVocoderChain(src, next.faction, stopAt, env, activeLocale);
         this._activeVoiceSource = src;
         this._activeVoiceEnvelope = env;
         this._activeVoiceCleanup = cleanup;

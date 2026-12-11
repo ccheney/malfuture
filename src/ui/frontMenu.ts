@@ -8,6 +8,8 @@
  */
 
 import { MAPS, getMapsForMode } from '../game/config.js';
+import { getLocalizedMapName } from '../i18n/catalogFormat.js';
+import { formatDurationClock, formatNumber, t, tPlural } from '../i18n/format.js';
 import { getModeBrief, type LobbyBriefContext, type LobbyGameMode } from './lobbyModeBriefs.js';
 
 export const FRONT_MENU_MODES: readonly LobbyGameMode[] = Object.freeze([
@@ -84,13 +86,6 @@ export interface FrontMenuCallbacks {
   renderMapThumbnail?: (mapId: string, canvas: HTMLCanvasElement, mode: LobbyGameMode) => void;
 }
 
-function formatClock(secRaw: number | undefined): string {
-  const s = Math.max(0, Math.floor(Number(secRaw) || 0));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-}
-
 function stripOperationPrefix(name: string): string {
   return name.replace(/^Operation\s+/i, '');
 }
@@ -115,20 +110,41 @@ export function getModeMenuMeta(mode: LobbyGameMode): FrontModeMenuMeta {
   const minP = counts.length > 0 ? Math.min(...counts) : 2;
   const maxP = counts.length > 0 ? Math.max(...counts) : 6;
 
-  let playerRange = minP === maxP ? `${minP}P` : `${minP}-${maxP}P`;
+  let playerRange =
+    minP === maxP
+      ? t('uiFront.common.playerCountShort', { count: minP }, `${minP}P`)
+      : t('uiFront.menu.playerRange', { min: minP, max: maxP }, `${minP}-${maxP}P`);
   if (mode === 'siege_protocol' || mode === 'tactical_gauntlet') {
-    playerRange = `${minP}-${maxP}P CO-OP`;
+    playerRange = t('uiFront.menu.playerRangeCoop', { min: minP, max: maxP }, `${minP}-${maxP}P CO-OP`);
   } else if (mode === 'monolith_siege') {
-    playerRange = `${minP}-${maxP}P · DEF vs ATK`;
+    playerRange = t('uiFront.menu.playerRangeMonolith', { min: minP, max: maxP }, `${minP}-${maxP}P · DEF vs ATK`);
   }
 
-  let mapsLine = `${presetMaps.length} MAPS`;
+  let mapsLine = tPlural(
+    'uiFront.menu.mapsCount',
+    presetMaps.length,
+    { count: formatNumber(presetMaps.length) },
+    `${presetMaps.length} MAPS`
+  );
   if (mode === 'siege_protocol') {
-    mapsLine = `${presetMaps.length} SURVIVAL MAPS + SKIRMISH MAPS`;
+    mapsLine = t(
+      'uiFront.menu.mapsSiege',
+      { count: formatNumber(presetMaps.length) },
+      `${presetMaps.length} SURVIVAL MAPS + SKIRMISH MAPS`
+    );
   } else if (mode === 'tactical_gauntlet') {
-    mapsLine = `${presetMaps.length} OPERATIONS`;
+    mapsLine = tPlural(
+      'uiFront.menu.mapsOperations',
+      presetMaps.length,
+      { count: formatNumber(presetMaps.length) },
+      `${presetMaps.length} OPERATIONS`
+    );
   } else if (procMeta) {
-    mapsLine = `${presetMaps.length} MAPS + CUSTOM SEED`;
+    mapsLine = t(
+      'uiFront.menu.mapsWithCustomSeed',
+      { count: formatNumber(presetMaps.length) },
+      `${presetMaps.length} MAPS + CUSTOM SEED`
+    );
   }
 
   const preferredIds = FRONT_MENU_STRIP_MAP_IDS[mode] || [];
@@ -142,7 +158,7 @@ export function getModeMenuMeta(mode: LobbyGameMode): FrontModeMenuMeta {
   }
   const stripMaps = chosenIds.slice(0, 3).map((id) => ({
     id,
-    name: stripOperationPrefix(MAPS[id]?.name || id),
+    name: stripOperationPrefix(getLocalizedMapName(id, MAPS[id]?.name || id)),
   }));
 
   return {
@@ -158,20 +174,29 @@ export function getModeMenuMeta(mode: LobbyGameMode): FrontModeMenuMeta {
 export function formatContinueState(input: ContinueCardInput): ContinueCardState {
   if (input.isPauseMenu && input.hasActiveMatch) {
     const modeName = getModeBrief(input.activeMode || 'skirmish').name.toUpperCase();
-    const mapLabel = (input.activeMapName || 'ACTIVE SECTOR').toUpperCase();
-    const playersLabel = input.activePlayers ? `${input.activePlayers}P ` : '';
+    const mapLabel = (input.activeMapName || t('uiFront.menu.activeSector', undefined, 'ACTIVE SECTOR')).toUpperCase();
+    const playersLabel = input.activePlayers
+      ? `${t('uiFront.common.playerCountShort', { count: input.activePlayers }, `${input.activePlayers}P`)} `
+      : '';
     return {
       visible: true,
       kind: 'resume_battle',
-      title: 'RESUME BATTLE',
-      subline: `PAUSED MATCH · ${mapLabel} · ${playersLabel}${modeName}`,
-      clock: 'LIVE',
+      title: t('uiFront.menu.resumeBattle', undefined, 'RESUME BATTLE'),
+      subline: t(
+        'uiFront.menu.pausedSubline',
+        { map: mapLabel, players: playersLabel, mode: modeName },
+        `PAUSED MATCH · ${mapLabel} · ${playersLabel}${modeName}`
+      ),
+      clock: t('uiFront.menu.live', undefined, 'LIVE'),
       canResume: true,
       canDiscard: false,
     };
   }
   if (input.autosaveSummary) {
-    const mapLabel = String(input.autosaveSummary.mapName || input.autosaveSummary.mapId || 'SKIRMISH').toUpperCase();
+    const rawMap = input.autosaveSummary.mapId
+      ? getLocalizedMapName(input.autosaveSummary.mapId, input.autosaveSummary.mapName)
+      : input.autosaveSummary.mapName;
+    const mapLabel = String(rawMap || t('uiFront.menu.skirmishDefault', undefined, 'SKIRMISH')).toUpperCase();
     const bldgs = Number.isFinite(Number(input.autosaveSummary.buildings))
       ? Number(input.autosaveSummary.buildings)
       : 0;
@@ -179,9 +204,13 @@ export function formatContinueState(input: ContinueCardInput): ContinueCardState
     return {
       visible: true,
       kind: 'autosave',
-      title: 'CONTINUE',
-      subline: `SAVED MATCH · ${mapLabel} · ${bldgs} BLDG · ${units} UNITS`,
-      clock: formatClock(input.autosaveSummary.elapsedSec ?? input.autosaveSummary.duration),
+      title: t('uiFront.menu.continue', undefined, 'CONTINUE'),
+      subline: t(
+        'uiFront.menu.autosaveSubline',
+        { map: mapLabel, bldgs, units },
+        `SAVED MATCH · ${mapLabel} · ${bldgs} BLDG · ${units} UNITS`
+      ),
+      clock: formatDurationClock(input.autosaveSummary.elapsedSec ?? input.autosaveSummary.duration ?? 0),
       canResume: true,
       canDiscard: true,
     };
@@ -190,7 +219,7 @@ export function formatContinueState(input: ContinueCardInput): ContinueCardState
     return {
       visible: true,
       kind: 'notice',
-      title: 'SAVED MATCH',
+      title: t('uiFront.menu.savedMatch', undefined, 'SAVED MATCH'),
       subline: input.autosaveNotice,
       clock: '',
       canResume: false,
@@ -200,7 +229,7 @@ export function formatContinueState(input: ContinueCardInput): ContinueCardState
   return {
     visible: false,
     kind: 'none',
-    title: 'CONTINUE',
+    title: t('uiFront.menu.continue', undefined, 'CONTINUE'),
     subline: '',
     clock: '',
     canResume: false,
@@ -301,7 +330,10 @@ export class FrontMenuController {
     }
     if (this.btnContinueDiscard) {
       this.btnContinueDiscard.hidden = !state.canDiscard;
-      const discardLabel = state.kind === 'notice' ? 'Dismiss notice' : 'Discard saved match';
+      const discardLabel =
+        state.kind === 'notice'
+          ? t('uiFront.menu.dismissNotice', undefined, 'Dismiss notice')
+          : t('uiFront.menu.discardSavedMatch', undefined, 'Discard saved match');
       this.btnContinueDiscard.setAttribute('aria-label', discardLabel);
       this.btnContinueDiscard.title = discardLabel;
     }

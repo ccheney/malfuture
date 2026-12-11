@@ -4,13 +4,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   AudioEngine,
+  FACTION_AUDIO_PROFILES,
   VOICE_CUES,
+  VOICE_COOLDOWNS,
+  VOICE_PRIORITY,
+  VOICE_CATEGORY,
   VOICE_CATEGORY_COOLDOWNS,
+  VOICE_MULTI_VARIANT_CUES,
+  getVoiceFallbackUrls,
+  tuneVocoderForLocale,
   shouldVoiceAnnounceEvent,
   computeSpatialParams,
   type AnnouncementEvent,
   type VoiceCategory,
+  type VocoderProfile,
 } from '../src/engine/audio.js';
+import { SUPPORTED_LOCALES, type SupportedLocale } from '../src/i18n/types.js';
 import {
   AmbienceAudioEngine,
   SOUND_BED_URLS,
@@ -179,12 +188,19 @@ interface AudioEngineInternals {
     wz: number,
     opts?: Record<string, unknown>
   ): { gain: number; pan: number; airFreq: number; audible: boolean; dist: number };
-  _fetchDecodeVoice(faction: string, cue: string): Promise<AudioBuffer | null>;
+  _fetchDecodeVoice(faction: string, cue: string, locale?: SupportedLocale): Promise<AudioBuffer | null>;
+  _loadVoiceBuffer(faction: string, cue: string, locale?: SupportedLocale): Promise<AudioBuffer | null>;
   _ready: () => boolean;
   _playSample: (cue: string, opts?: Record<string, unknown>) => string;
   _routeGain(node: unknown, opts?: Record<string, unknown>): void;
   _playVoiceChirp(faction: string): number;
-  _buildRoboticVocoderChain(src: unknown, faction: string, stopAt: number, env: unknown): () => void;
+  _buildRoboticVocoderChain(
+    src: unknown,
+    faction: string,
+    stopAt: number,
+    env: unknown,
+    locale?: SupportedLocale
+  ): () => void;
   _playFactionAccent(
     category: 'ui' | 'select' | 'weapon' | 'explosion' | 'build',
     faction: string,
@@ -1011,7 +1027,7 @@ test('All 30 new ElevenLabs v4 MP3s + 10 victory/defeat signoff MP3s exist on di
   let verified = 0;
   for (const faction of factions) {
     for (const cue of newCues) {
-      const rel = `assets/sfx/voices/${faction}/${cue}.mp3`;
+      const rel = `assets/sfx/voices/en/${faction}/${cue}.mp3`;
       const abs = path.join(rootDir, rel);
       assert.ok(fs.existsSync(abs), `Missing ElevenLabs MP3: ${rel}`);
       const size = fs.statSync(abs).size;
@@ -1024,7 +1040,7 @@ test('All 30 new ElevenLabs v4 MP3s + 10 victory/defeat signoff MP3s exist on di
   let verifiedSignoffs = 0;
   for (const faction of factions) {
     for (const cue of signoffCues) {
-      const rel = `assets/sfx/voices/${faction}/${cue}.mp3`;
+      const rel = `assets/sfx/voices/en/${faction}/${cue}.mp3`;
       const abs = path.join(rootDir, rel);
       assert.ok(fs.existsSync(abs), `Missing signoff MP3: ${rel}`);
       const size = fs.statSync(abs).size;
@@ -1203,8 +1219,8 @@ test('Share links: audio and music URLs resolve against the boot root after the 
     ei.ctx = { decodeAudioData: async () => null } as unknown as MockAudioContextLike;
     await ei._fetchDecodeVoice('aurelia', 'victory_signoff');
     assert.deepEqual(fetched, [
-      'https://malfuture.com/assets/sfx/voices/aurelia/victory_signoff.mp3',
-      'https://malfuture.com/assets/sfx/voices/glassbone/victory_signoff.mp3',
+      'https://malfuture.com/assets/sfx/voices/en/aurelia/victory_signoff.mp3',
+      'https://malfuture.com/assets/sfx/voices/en/glassbone/victory_signoff.mp3',
     ]);
     for (const f of fetched) assert.ok(!f.includes('/r/'));
     const src = ['audio.ts', 'music.ts', 'ambienceAudio.ts']
@@ -1668,8 +1684,9 @@ function setupVoiceTestAudio({ clipSec = 2.0 }: { clipSec?: number } = {}): Voic
     const buf = ctx.createBuffer(1, 48000, 48000);
     buf.duration = sec;
     voiceBufs.add(buf);
-    ai._voiceBuffers.set(`ironbloom/${cue}`, buf as unknown as AudioBuffer);
-    ai._voiceVariants.delete(`ironbloom/${cue}`);
+    const cacheKey = `${audio.getLocale()}/ironbloom/${cue}`;
+    ai._voiceBuffers.set(cacheKey, buf as unknown as AudioBuffer);
+    ai._voiceVariants.delete(cacheKey);
     return buf;
   };
   for (const cue of VOICE_CUES) setClip(cue, clipSec);
@@ -3648,5 +3665,243 @@ test('Issue #222: silent cues reconnected, discovery stinger fixed, MusicEngine 
     });
   } finally {
     restore();
+  }
+});
+
+const NEW_HOLO_VOICED_CUES = [
+  'doomsday_built',
+  'doomsday_ready',
+  'doomsday_launch',
+  'wonder_stage',
+  'wave_telegraph',
+  'wave_start',
+  'wave_boss',
+  'wave_event',
+  'wave_cleared',
+] as const;
+
+test('i18n voices: 9 newly voiced Holo-Comms cues are registered across VOICE_CUES, VOICE_COOLDOWNS, VOICE_PRIORITY, and VOICE_CATEGORY', () => {
+  for (const cue of NEW_HOLO_VOICED_CUES) {
+    assert.ok(VOICE_CUES.includes(cue), `VOICE_CUES must include ${cue}`);
+    assert.equal(typeof VOICE_COOLDOWNS[cue], 'number', `VOICE_COOLDOWNS must define ${cue}`);
+    assert.ok(VOICE_COOLDOWNS[cue] > 0, `VOICE_COOLDOWNS.${cue} must be positive`);
+    assert.equal(typeof VOICE_PRIORITY[cue], 'number', `VOICE_PRIORITY must define ${cue}`);
+    assert.ok(VOICE_PRIORITY[cue] >= 1 && VOICE_PRIORITY[cue] <= 5, `VOICE_PRIORITY.${cue} must be in 1..5`);
+    const cat = VOICE_CATEGORY[cue];
+    assert.ok(cat, `VOICE_CATEGORY must define ${cue}`);
+    assert.equal(typeof VOICE_CATEGORY_COOLDOWNS[cat], 'number', `VOICE_CATEGORY_COOLDOWNS must cover ${cat}`);
+  }
+});
+
+test('i18n voices: all 1,645 voice MP3s across 7 locales x 5 factions x 47 clips exist and pass duration bounds', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const voicesRoot = path.join(rootDir, 'assets', 'sfx', 'voices');
+  const factions = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'] as const;
+
+  // Old unlocalized faction directories must be fully migrated under en/
+  for (const faction of factions) {
+    assert.equal(
+      fs.existsSync(path.join(voicesRoot, faction)),
+      false,
+      `Legacy unlocalized directory assets/sfx/voices/${faction} must be removed`
+    );
+  }
+
+  let totalVerified = 0;
+  for (const locale of SUPPORTED_LOCALES) {
+    for (const faction of factions) {
+      for (const cue of VOICE_CUES) {
+        const abs = path.join(voicesRoot, locale, faction, `${cue}.mp3`);
+        assert.ok(fs.existsSync(abs), `Missing voice MP3: assets/sfx/voices/${locale}/${faction}/${cue}.mp3`);
+        const bytes = fs.readFileSync(abs);
+        assert.ok(bytes.length > 10_000, `Expected ${locale}/${faction}/${cue}.mp3 > 10 KB`);
+        const dur = mp3DurationSeconds(bytes);
+        assert.ok(
+          dur >= 0.4 && dur <= 12.0,
+          `Voice ${locale}/${faction}/${cue}.mp3 duration ${dur.toFixed(2)}s out of bounds`
+        );
+        totalVerified++;
+      }
+      for (const cue of VOICE_MULTI_VARIANT_CUES) {
+        const abs = path.join(voicesRoot, locale, faction, `${cue}_v2.mp3`);
+        assert.ok(fs.existsSync(abs), `Missing voice v2 MP3: assets/sfx/voices/${locale}/${faction}/${cue}_v2.mp3`);
+        const bytes = fs.readFileSync(abs);
+        assert.ok(bytes.length > 10_000, `Expected ${locale}/${faction}/${cue}_v2.mp3 > 10 KB`);
+        const dur = mp3DurationSeconds(bytes);
+        assert.ok(
+          dur >= 0.4 && dur <= 12.0,
+          `Voice ${locale}/${faction}/${cue}_v2.mp3 duration ${dur.toFixed(2)}s out of bounds`
+        );
+        totalVerified++;
+      }
+    }
+  }
+  assert.equal(totalVerified, 1645, 'All 1,645 multilingual ElevenLabs voice MP3s verified (7 x 5 x 47)');
+});
+
+test('i18n voices: tuneVocoderForLocale trims wet/rate/lpFreq for CJK locales and leaves non-CJK locales unchanged', () => {
+  const cjkLocales: readonly SupportedLocale[] = ['zh-CN', 'ko', 'ja'];
+  const nonCjkLocales: readonly SupportedLocale[] = ['en', 'ru', 'de', 'es'];
+
+  for (const fac of Object.values(FACTION_AUDIO_PROFILES)) {
+    const base = fac.vocoder;
+    for (const loc of nonCjkLocales) {
+      assert.equal(tuneVocoderForLocale(base, loc), base, `${fac.id}/${loc} must return vocoder unchanged`);
+    }
+    for (const loc of cjkLocales) {
+      const tuned = tuneVocoderForLocale(base, loc);
+      assert.ok(
+        Math.abs(tuned.wet - base.wet * 0.65) < 1e-9,
+        `${fac.id}/${loc} wet must be scaled by 0.65 (${tuned.wet} vs ${base.wet * 0.65})`
+      );
+      assert.ok(
+        tuned.playbackRate >= 0.92 && tuned.playbackRate <= 1.04,
+        `${fac.id}/${loc} playbackRate ${tuned.playbackRate} must be clamped to [0.92, 1.04]`
+      );
+      assert.ok(
+        (tuned.lpFreq ?? 0) >= 3800,
+        `${fac.id}/${loc} lpFreq ${String(tuned.lpFreq)} must be at least 3800 Hz`
+      );
+    }
+  }
+
+  // Edge clamping: low rate (chitin 0.84 -> 0.92), high rate (1.15 -> 1.04), high lpFreq (4400 preserved)
+  assert.equal(tuneVocoderForLocale(FACTION_AUDIO_PROFILES.chitin.vocoder, 'zh-CN').playbackRate, 0.92);
+  const syntheticHigh: VocoderProfile = { level: 'test', playbackRate: 1.15, wet: 0.5, lpFreq: 4400 };
+  const tunedHigh = tuneVocoderForLocale(syntheticHigh, 'ja');
+  assert.equal(tunedHigh.playbackRate, 1.04);
+  assert.equal(tunedHigh.lpFreq, 4400);
+  assert.ok(Math.abs(tunedHigh.wet - 0.325) < 1e-9);
+
+  // Verify AudioEngine playback chain applies CJK vocoder trim live
+  const restore = installMockAudioGlobals();
+  try {
+    const audio = new AudioEngine();
+    const ai = audioInternals(audio);
+    audio.unlock();
+    assert.ok(ai.ctx);
+    const createdFilters: MockBiquadFilterNode[] = [];
+    const origFilter = ai.ctx.createBiquadFilter.bind(ai.ctx);
+    ai.ctx.createBiquadFilter = () => {
+      const f = origFilter();
+      createdFilters.push(f);
+      return f;
+    };
+    ai.ctx.createDelay = () => createMockNode({ delayTime: createMockAudioParam(0) });
+
+    audio.setLocale('zh-CN');
+    const chitinSrc = createMockNode({ playbackRate: createMockAudioParam(1) });
+    ai._buildRoboticVocoderChain(chitinSrc, 'chitin', 2.0, ai.ctx.createGain());
+    assert.equal(chitinSrc.playbackRate.value, 0.92, 'Chitin playbackRate clamped to 0.92 in zh-CN');
+
+    createdFilters.length = 0;
+    const ironSrc = createMockNode({ playbackRate: createMockAudioParam(1) });
+    ai._buildRoboticVocoderChain(ironSrc, 'ironbloom', 2.0, ai.ctx.createGain());
+    const lowpasses = createdFilters.filter((f) => f.type === 'lowpass');
+    assert.ok(lowpasses.length >= 2, 'Ironbloom vocoder builds pre and post lowpass filters');
+    for (const lp of lowpasses) {
+      assert.ok(lp.frequency.value >= 3800, `Ironbloom CJK lowpass ${lp.frequency.value} Hz must be >= 3800 Hz`);
+    }
+  } finally {
+    restore();
+  }
+});
+
+test('i18n voices: setLocale updates cache keys and follows 3-step URL fallback chain to en', async () => {
+  const { setAssetRoot } = await import('../src/engine/assetUrl.js');
+  assert.deepEqual(getVoiceFallbackUrls('ja', 'aurelia', 'under_attack'), [
+    './assets/sfx/voices/ja/aurelia/under_attack.mp3',
+    './assets/sfx/voices/ja/glassbone/under_attack.mp3',
+    './assets/sfx/voices/en/aurelia/under_attack.mp3',
+    './assets/sfx/voices/en/glassbone/under_attack.mp3',
+  ]);
+  assert.deepEqual(getVoiceFallbackUrls('zh-CN', 'ironbloom', 'wave_boss'), [
+    './assets/sfx/voices/zh-CN/ironbloom/wave_boss.mp3',
+    './assets/sfx/voices/en/ironbloom/wave_boss.mp3',
+  ]);
+  assert.deepEqual(getVoiceFallbackUrls('en', 'rustborn', 'doomsday_launch'), [
+    './assets/sfx/voices/en/rustborn/doomsday_launch.mp3',
+    './assets/sfx/voices/en/ironbloom/doomsday_launch.mp3',
+  ]);
+
+  setAssetRoot('https://malfuture.com/?replay=abc123');
+  const fetched: string[] = [];
+  const okUrls = new Set<string>([
+    'https://malfuture.com/assets/sfx/voices/en/aurelia/doomsday_launch.mp3',
+    'https://malfuture.com/assets/sfx/voices/ko/ironbloom/doomsday_launch.mp3',
+  ]);
+  const restore = overrideGlobals({
+    fetch: async (url: unknown) => {
+      const s = String(url);
+      fetched.push(s);
+      return {
+        ok: okUrls.has(s),
+        arrayBuffer: async () => new ArrayBuffer(16),
+      };
+    },
+  });
+  try {
+    const engine = new AudioEngine();
+    const ei = audioInternals(engine);
+    let decodeSeq = 0;
+    ei.ctx = {
+      decodeAudioData: async () =>
+        ({ duration: ++decodeSeq, numberOfChannels: 1, length: 128, sampleRate: 48000 }) as unknown as MockAudioBuffer,
+    } as unknown as MockAudioContextLike;
+    const preloadCalls: Array<[string | undefined, SupportedLocale | undefined]> = [];
+    engine.preloadVoices = (fac?: string, loc?: SupportedLocale) => {
+      preloadCalls.push([fac, loc]);
+    };
+    const forCue = (cue: string) => fetched.filter((u) => u.endsWith(`/${cue}.mp3`));
+
+    assert.equal(engine.getLocale(), 'en');
+    engine.setLocale('ja');
+    assert.equal(engine.getLocale(), 'ja');
+    assert.deepEqual(preloadCalls, [['ironbloom', 'ja']], 'setLocale triggers voice preload for new locale');
+
+    // ja/aurelia 404 -> ja/glassbone 404 -> en/aurelia 200 -> cached under ja/aurelia/doomsday_launch
+    const jaBuf = await ei._loadVoiceBuffer('aurelia', 'doomsday_launch');
+    assert.ok(jaBuf, 'Fallback to en/aurelia must succeed');
+    assert.deepEqual(forCue('doomsday_launch'), [
+      'https://malfuture.com/assets/sfx/voices/ja/aurelia/doomsday_launch.mp3',
+      'https://malfuture.com/assets/sfx/voices/ja/glassbone/doomsday_launch.mp3',
+      'https://malfuture.com/assets/sfx/voices/en/aurelia/doomsday_launch.mp3',
+    ]);
+    assert.equal(ei._voiceBuffers.get('ja/aurelia/doomsday_launch'), jaBuf);
+    assert.equal(ei._voiceBuffers.has('en/aurelia/doomsday_launch'), false);
+
+    // Switching to en does not serve ja's cache entry
+    fetched.length = 0;
+    engine.setLocale('en');
+    const enBuf = await ei._loadVoiceBuffer('aurelia', 'doomsday_launch');
+    assert.ok(enBuf && enBuf !== jaBuf, 'Switching locale must load into distinct locale cache key');
+    assert.deepEqual(forCue('doomsday_launch'), [
+      'https://malfuture.com/assets/sfx/voices/en/aurelia/doomsday_launch.mp3',
+    ]);
+    assert.equal(ei._voiceBuffers.get('en/aurelia/doomsday_launch'), enBuf);
+
+    // Switching to ko hits ko directly without falling back to en
+    fetched.length = 0;
+    engine.setLocale('ko');
+    const koBuf = await ei._loadVoiceBuffer('ironbloom', 'doomsday_launch');
+    assert.ok(koBuf);
+    assert.deepEqual(forCue('doomsday_launch'), [
+      'https://malfuture.com/assets/sfx/voices/ko/ironbloom/doomsday_launch.mp3',
+    ]);
+    assert.equal(ei._voiceBuffers.get('ko/ironbloom/doomsday_launch'), koBuf);
+
+    // Total miss across all fallback URLs returns null (so _drainVoiceQueue plays procedural chirp fallback)
+    fetched.length = 0;
+    const missing = await ei._loadVoiceBuffer('rustborn', 'wave_boss');
+    assert.equal(missing, null);
+    assert.deepEqual(forCue('wave_boss'), [
+      'https://malfuture.com/assets/sfx/voices/ko/rustborn/wave_boss.mp3',
+      'https://malfuture.com/assets/sfx/voices/ko/ironbloom/wave_boss.mp3',
+      'https://malfuture.com/assets/sfx/voices/en/rustborn/wave_boss.mp3',
+      'https://malfuture.com/assets/sfx/voices/en/ironbloom/wave_boss.mp3',
+    ]);
+  } finally {
+    restore();
+    setAssetRoot(null);
   }
 });

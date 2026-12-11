@@ -16,6 +16,9 @@
  */
 
 import { getTeamColor } from '../assets/palette.js';
+import type { NetSystemChatEvent } from '../game/simTextKeys.js';
+import { getContentLocale, t } from '../i18n/format.js';
+import { formatNetSystemChat } from '../i18n/simFormat.js';
 import { computeLobbyReadyState } from '../net/lobbyReady.js';
 import type { LobbySlotConfig, MultiplayerChatEntry } from './dialogs.js';
 import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
@@ -45,35 +48,80 @@ export function formatRoomStatusPill(opts: RoomStatusFormatInput): RoomStatusDis
   const phase = String(opts.connectionPhase || '');
   const trackerTotal = Math.max(0, Number(opts.trackerTotalCount) || 0);
   const trackerConnected = Math.max(0, Number(opts.trackerConnectedCount) || 0);
-  const trackerPart = trackerTotal > 0 ? ` · LOBBY LINKS ${trackerConnected}/${trackerTotal}` : '';
-  const pingPart = rttMs > 0 ? ` · ${rttMs}MS` : '';
-
-  if (opts.isHost) {
-    if (peerCount > 0 || phase === 'connected') {
-      return { text: `CONNECTED · ${humanCount}/${maxSlots}${pingPart}${trackerPart}`, isPending: false };
-    }
-    if (phase === 'negotiating') {
-      return { text: `LINKING PLAYERS · ${humanCount}/${maxSlots}${trackerPart}`, isPending: true };
-    }
-    if (trackerTotal > 0 && trackerConnected === 0) {
-      return { text: `FINDING LOBBY · ${humanCount}/${maxSlots}${trackerPart}`, isPending: true };
-    }
-    return { text: `HOSTING · ${humanCount}/${maxSlots}${pingPart}${trackerPart}`, isPending: false };
-  }
+  const trackerPart =
+    trackerTotal > 0
+      ? t(
+          'uiFront.room.status.trackerPart',
+          { connected: trackerConnected, total: trackerTotal },
+          ` · LOBBY LINKS ${trackerConnected}/${trackerTotal}`
+        )
+      : '';
+  const pingPart = rttMs > 0 ? t('uiFront.room.status.pingPart', { ms: rttMs }, ` · ${rttMs}MS`) : '';
+  const slots = `${humanCount}/${maxSlots}`;
 
   if (peerCount > 0 || phase === 'connected') {
-    return { text: `CONNECTED · ${humanCount}/${maxSlots}${pingPart}${trackerPart}`, isPending: false };
+    return {
+      text: t(
+        'uiFront.room.status.connected',
+        { slots, ping: pingPart, tracker: trackerPart },
+        `CONNECTED · ${slots}${pingPart}${trackerPart}`
+      ),
+      isPending: false,
+    };
+  }
+
+  if (opts.isHost) {
+    if (phase === 'negotiating') {
+      return {
+        text: t(
+          'uiFront.room.status.linkingHost',
+          { slots, tracker: trackerPart },
+          `LINKING PLAYERS · ${slots}${trackerPart}`
+        ),
+        isPending: true,
+      };
+    }
+    if (trackerTotal > 0 && trackerConnected === 0) {
+      return {
+        text: t(
+          'uiFront.room.status.findingLobbyHost',
+          { slots, tracker: trackerPart },
+          `FINDING LOBBY · ${slots}${trackerPart}`
+        ),
+        isPending: true,
+      };
+    }
+    return {
+      text: t(
+        'uiFront.room.status.hosting',
+        { slots, ping: pingPart, tracker: trackerPart },
+        `HOSTING · ${slots}${pingPart}${trackerPart}`
+      ),
+      isPending: false,
+    };
   }
   if (phase === 'reconnecting') {
-    return { text: `RECONNECTING…${trackerPart}`, isPending: true };
+    return {
+      text: t('uiFront.room.status.reconnecting', { tracker: trackerPart }, `RECONNECTING…${trackerPart}`),
+      isPending: true,
+    };
   }
   if (phase === 'negotiating') {
-    return { text: `LINKING PLAYERS…${trackerPart}`, isPending: true };
+    return {
+      text: t('uiFront.room.status.linkingGuest', { tracker: trackerPart }, `LINKING PLAYERS…${trackerPart}`),
+      isPending: true,
+    };
   }
   if (trackerTotal > 0 && trackerConnected === 0) {
-    return { text: `FINDING LOBBY…${trackerPart}`, isPending: true };
+    return {
+      text: t('uiFront.room.status.findingLobbyGuest', { tracker: trackerPart }, `FINDING LOBBY…${trackerPart}`),
+      isPending: true,
+    };
   }
-  return { text: `FINDING HOST…${trackerPart}`, isPending: true };
+  return {
+    text: t('uiFront.room.status.findingHost', { tracker: trackerPart }, `FINDING HOST…${trackerPart}`),
+    isPending: true,
+  };
 }
 
 /** Formats `#mp-snap-badge` text and active flag. */
@@ -82,10 +130,16 @@ export function formatFastLinkBadge(opts: { snapNegotiated?: boolean; dataChanne
   active: boolean;
 } {
   const active = Boolean(opts.snapNegotiated);
-  const snapLabel = active ? 'FAST LINK: ON' : 'FAST LINK: OFF';
+  const snapLabel = active
+    ? t('uiFront.room.fastLinkOn', undefined, 'FAST LINK: ON')
+    : t('uiFront.room.fastLinkOff', undefined, 'FAST LINK: OFF');
   const dcPart =
     typeof opts.dataChannelOpenMs === 'number' && Number.isFinite(opts.dataChannelOpenMs)
-      ? ` · OPEN ${Math.round(opts.dataChannelOpenMs)}MS`
+      ? t(
+          'uiFront.room.fastLinkOpenMs',
+          { ms: Math.round(opts.dataChannelOpenMs) },
+          ` · OPEN ${Math.round(opts.dataChannelOpenMs)}MS`
+        )
       : '';
   return { text: `${snapLabel}${dcPart}`, active };
 }
@@ -107,7 +161,11 @@ export function computeRoomReadySummary(
 ): RoomReadySummary {
   const { readyCount, totalHumans, allReady } = computeLobbyReadyState(slots, gameMode);
   const label =
-    totalHumans === 0 ? (allReady ? 'AI ONLY · READY' : '0 / 0 READY') : `${readyCount} / ${totalHumans} READY`;
+    totalHumans === 0
+      ? allReady
+        ? t('uiFront.room.readyAiOnly', undefined, 'AI ONLY · READY')
+        : t('uiFront.room.readyCount', { ready: 0, total: 0 }, '0 / 0 READY')
+      : t('uiFront.room.readyCount', { ready: readyCount, total: totalHumans }, `${readyCount} / ${totalHumans} READY`);
   return { readyCount, totalHumans, allReady, label };
 }
 
@@ -134,7 +192,7 @@ export function renderRoomChatLineContent(line: HTMLElement | null, showTranslat
   const doc = line.ownerDocument || (typeof document !== 'undefined' ? document : null);
   if (!doc) return;
 
-  const senderName = line.dataset?.senderName || 'Commander';
+  const senderName = line.dataset?.senderName || t('uiFront.common.commander', undefined, 'Commander');
   const orig = line.dataset?.originalText || '';
   const trans = line.dataset?.translatedText || '';
   const lang = line.dataset?.sourceLang || '';
@@ -159,14 +217,21 @@ export function renderRoomChatLineContent(line: HTMLElement | null, showTranslat
   line.append(sender, body);
 
   if (hasTrans) {
-    const langLabel = lang ? lang.toUpperCase() : 'AUTO';
+    const langLabel = lang ? lang.toUpperCase() : t('uiFront.room.chat.autoLang', undefined, 'AUTO');
+    const targetLang = getContentLocale().toUpperCase();
     const badge = doc.createElement('button') as HTMLButtonElement;
     badge.type = 'button';
     badge.className = 'mp-chat-trans-pill nm';
-    badge.textContent = showTrans ? `${langLabel} → EN` : `${langLabel} · ORIG`;
+    badge.textContent = showTrans
+      ? t('uiFront.room.chat.pillTranslated', { src: langLabel, dst: targetLang }, `${langLabel} → ${targetLang}`)
+      : t('uiFront.room.chat.pillOriginal', { src: langLabel }, `${langLabel} · ORIG`);
     badge.title = showTrans
-      ? `Translated from ${langLabel} · Click to show original`
-      : `Original (${langLabel}) · Click to show translation`;
+      ? t(
+          'uiFront.room.chat.titleTranslated',
+          { src: langLabel },
+          `Translated from ${langLabel} · Click to show original`
+        )
+      : t('uiFront.room.chat.titleOriginal', { src: langLabel }, `Original (${langLabel}) · Click to show translation`);
     badge.setAttribute('aria-pressed', String(showTrans));
     badge.addEventListener('click', (ev: Event) => {
       ev.preventDefault();
@@ -303,7 +368,7 @@ export class FrontRoomController {
   private _flashCopied(btn: HTMLButtonElement | null, fallbackOrig?: string): void {
     if (!btn) return;
     const prev = fallbackOrig || getButtonLabel(btn);
-    setButtonLabel(btn, 'COPIED ✓');
+    setButtonLabel(btn, t('uiFront.common.copiedCheck', undefined, 'COPIED ✓'));
     const existing = this._copyTimers.get(btn);
     if (existing !== undefined) clearTimeout(existing);
     this._copyTimers.set(
@@ -330,7 +395,7 @@ export class FrontRoomController {
       const code = this._cb.getRoomCode();
       if (!code) return;
       this._cb.onUiClick?.();
-      this._copyText(code, this.btnMpCopyCode, 'COPY CODE');
+      this._copyText(code, this.btnMpCopyCode, t('uiFront.room.copyCode', undefined, 'COPY CODE'));
     };
     this.mpRoomCodeBadge?.addEventListener('click', copyRoomCode);
     this.btnMpCopyCode?.addEventListener('click', copyRoomCode);
@@ -340,7 +405,7 @@ export class FrontRoomController {
       if (!code) return;
       const url = this._cb.getInviteUrl(code);
       this._cb.onUiClick?.();
-      this._copyText(url, this.btnMpCopyLink, 'COPY INVITE LINK');
+      this._copyText(url, this.btnMpCopyLink, t('uiFront.room.copyInviteLink', undefined, 'COPY INVITE LINK'));
     });
 
     this.btnMpPublicToggle?.addEventListener('click', () => {
@@ -430,7 +495,9 @@ export class FrontRoomController {
     btn.setAttribute('aria-checked', String(this.showTranslated));
     btn.setAttribute('aria-pressed', String(this.showTranslated));
     if (!btn.classList.contains('mp-sw')) {
-      btn.textContent = this.showTranslated ? 'Translated' : 'Original';
+      btn.textContent = this.showTranslated
+        ? t('uiFront.room.chat.translated', undefined, 'Translated')
+        : t('uiFront.room.chat.original', undefined, 'Original');
     }
   }
 
@@ -484,7 +551,7 @@ export class FrontRoomController {
 
     input.classList.add('fc-cin');
     if (typeof document === 'undefined' || document.activeElement !== input) {
-      input.value = slotName || 'Commander';
+      input.value = slotName || t('uiFront.common.commander', undefined, 'Commander');
     }
     const sub = doc.createElement('small');
     sub.className = 'lobby-slot-sub';
@@ -505,14 +572,21 @@ export class FrontRoomController {
     }
     this.mpWebMcpBadge.hidden = false;
     if (opts.available) {
-      this.mpWebMcpBadge.textContent = 'WEBMCP';
+      this.mpWebMcpBadge.textContent = t('uiFront.room.webmcpBadge', undefined, 'WEBMCP');
       this.mpWebMcpBadge.classList.add('is-fast');
-      this.mpWebMcpBadge.title = `WebMCP active (${opts.source}.modelContext) + window.__MALFUTURE__.agent`;
+      this.mpWebMcpBadge.title = t(
+        'uiFront.room.webmcpActiveTitle',
+        { source: opts.source },
+        `WebMCP active (${opts.source}.modelContext) + window.__MALFUTURE__.agent`
+      );
     } else {
-      this.mpWebMcpBadge.textContent = 'AGENT API';
+      this.mpWebMcpBadge.textContent = t('uiFront.room.agentApiBadge', undefined, 'AGENT API');
       this.mpWebMcpBadge.classList.remove('is-fast');
-      this.mpWebMcpBadge.title =
-        'WebMCP unavailable (navigator.modelContext missing in this browser — enable Chrome WebMCP flag/origin trial). Fallback API active: window.__MALFUTURE__.agent';
+      this.mpWebMcpBadge.title = t(
+        'uiFront.room.webmcpFallbackTitle',
+        undefined,
+        'WebMCP unavailable (navigator.modelContext missing in this browser — enable Chrome WebMCP flag/origin trial). Fallback API active: window.__MALFUTURE__.agent'
+      );
     }
   }
 
@@ -549,20 +623,20 @@ export class FrontRoomController {
         this.btnMpPublicToggle.classList.toggle('is-public', isPub);
         this.btnMpPublicToggle.setAttribute('aria-pressed', String(isPub));
         if (this.btnMpPrivateToggle) {
-          setButtonLabel(this.btnMpPublicToggle, 'PUBLIC');
+          setButtonLabel(this.btnMpPublicToggle, t('uiFront.room.publicBtn', undefined, 'PUBLIC'));
           this.btnMpPublicToggle.title = isPub
             ? opts.publicListed
-              ? 'Listed in Open Lobbies'
-              : 'Public room full — not currently listed'
-            : 'List room in Open Lobbies';
+              ? t('uiFront.room.publicListedTitle', undefined, 'Listed in Open Lobbies')
+              : t('uiFront.room.publicFullTitle', undefined, 'Public room full — not currently listed')
+            : t('uiFront.room.publicUnlistedTitle', undefined, 'List room in Open Lobbies');
           this.btnMpPrivateToggle.classList.toggle('on', !isPub);
           this.btnMpPrivateToggle.setAttribute('aria-pressed', String(!isPub));
         } else {
           this.btnMpPublicToggle.textContent = isPub
             ? opts.publicListed
-              ? 'PUBLIC · LISTED'
-              : 'PUBLIC · FULL'
-            : 'PRIVATE';
+              ? t('uiFront.room.publicListed', undefined, 'PUBLIC · LISTED')
+              : t('uiFront.room.publicFull', undefined, 'PUBLIC · FULL')
+            : t('uiFront.room.private', undefined, 'PRIVATE');
         }
         syncRovingTabindex(this.mpPublicGroup, 'button');
       }
@@ -630,7 +704,10 @@ export class FrontRoomController {
       this.btnMpReady.hidden = !hasLocalSlot;
       if (hasLocalSlot && mySlot) {
         const ready = Boolean(mySlot.ready);
-        setButtonLabel(this.btnMpReady, ready ? 'READY' : 'READY UP');
+        setButtonLabel(
+          this.btnMpReady,
+          ready ? t('uiFront.room.ready', undefined, 'READY') : t('uiFront.room.readyUp', undefined, 'READY UP')
+        );
         this.btnMpReady.classList.toggle('ok', ready);
         this.btnMpReady.classList.toggle('active', ready);
         this.btnMpReady.setAttribute('aria-pressed', String(ready));
@@ -643,13 +720,13 @@ export class FrontRoomController {
         this.btnMpLaunch.disabled = !readySummary.allReady;
         this.btnMpLaunch.title = readySummary.allReady
           ? readySummary.totalHumans === 0
-            ? 'Launch an AI-only match to observe'
-            : 'Launch multiplayer match'
+            ? t('uiFront.room.launchAiOnlyTitle', undefined, 'Launch an AI-only match to observe')
+            : t('uiFront.room.launchMatchTitle', undefined, 'Launch multiplayer match')
           : readySummary.totalHumans === 0
             ? opts.gameMode === 'tactical_gauntlet'
-              ? 'Tactical Gauntlet needs a human commander'
-              : 'Seat at least two commanders to launch'
-            : 'Waiting for every human commander to ready up';
+              ? t('uiFront.room.launchGauntletNeedHuman', undefined, 'Tactical Gauntlet needs a human commander')
+              : t('uiFront.room.launchNeedTwo', undefined, 'Seat at least two commanders to launch')
+            : t('uiFront.room.launchWaitReady', undefined, 'Waiting for every human commander to ready up');
       }
     }
 
@@ -723,10 +800,14 @@ export class FrontRoomController {
     const isSystem = msg.scope === 'system' || !msg.senderName;
     line.className = `mp-chat-line${isSystem ? ' is-system' : ''}`;
     if (isSystem) {
-      line.textContent = `[SYS] ${msg.text || ''}`;
+      const sysText = formatNetSystemChat({
+        text: msg.text || '',
+        systemEvent: (msg as MultiplayerChatEntry & { systemEvent?: NetSystemChatEvent }).systemEvent,
+      });
+      line.textContent = t('uiFront.room.chat.systemLine', { text: sysText }, `[SYS] ${sysText}`);
     } else {
       if (line.dataset) {
-        line.dataset.senderName = String(msg.senderName || 'Commander');
+        line.dataset.senderName = String(msg.senderName || t('uiFront.common.commander', undefined, 'Commander'));
         line.dataset.originalText = String(msg.originalText ?? msg.text ?? '');
         line.dataset.translatedText = String(msg.translatedText ?? '');
         line.dataset.sourceLang = String(msg.sourceLang ?? '');
