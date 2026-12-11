@@ -830,6 +830,7 @@ export interface RenderMapLike {
 }
 
 export interface RenderFogLike {
+  textureVersion?: number;
   version?: number;
   texData?: Uint8Array;
   grid?: ArrayLike<number>;
@@ -2441,7 +2442,7 @@ export const programsAndBuffersMethods = {
     // Update Fog of War texture only when sim.fog.version changes (or version is undefined)
     const fogObj = (sim?.fog || null) as RenderFogLike | ArrayLike<number> | null;
     const fogMeta = fogObj && !Array.isArray(fogObj) && !ArrayBuffer.isView(fogObj) ? (fogObj as RenderFogLike) : null;
-    const fogVersion = fogMeta?.version;
+    const fogVersion = fogMeta?.textureVersion ?? fogMeta?.version;
     const fogDirty = fogObj !== this._lastFogRef || fogVersion === undefined || fogVersion !== this._lastFogVersion;
     if (fogDirty) {
       if (fogMeta?.texData && fogMeta.texData.length >= total * 4) {

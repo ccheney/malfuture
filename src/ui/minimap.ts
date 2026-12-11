@@ -872,12 +872,14 @@ export class MinimapController {
   private _lastCrystalSim: MinimapSimLike | null;
   private _lastCrystalVer: unknown;
   private _lastCrystalFogVer: unknown;
+  private _lastCrystalGrid: Uint8Array | number[] | null = null;
   private _fogCanvas: HTMLCanvasElement;
   private _fogCtx: CanvasRenderingContext2D;
   private _fogImage: ImageData;
   private _fogImage32: Uint32Array | null;
   private _lastFogSim: MinimapSimLike | null;
   private _lastFogVer: unknown;
+  private _lastFogGrid: Uint8Array | number[] | null = null;
   private _influenceCanvas: HTMLCanvasElement;
   private _influenceCtx: CanvasRenderingContext2D;
   private _influenceImage: ImageData;
@@ -1048,6 +1050,8 @@ export class MinimapController {
   invalidateTerrain(): void {
     this._terrainMapId = null;
     this._lastCrystalSim = null;
+    this._lastCrystalGrid = null;
+    this._lastFogGrid = null;
     this._lastCrystalVer = null;
     this._lastCrystalFogVer = null;
     this._lastFogSim = null;
@@ -1157,7 +1161,9 @@ export class MinimapController {
       !ignoreFog && sim.fogOfWar && !(sim.fogOfWar instanceof Uint8Array) && !Array.isArray(sim.fogOfWar)
         ? sim.fogOfWar
         : null;
-    const fogVer = ignoreFog ? 'all' : `${playerTeam}:${fogObj?.version ?? fowObj?.version ?? 'none'}`;
+    const sourceFog = fogObj ?? fowObj;
+    const revision = sourceFog?.grid === fog ? sourceFog?.textureVersion : undefined;
+    const fogVer = ignoreFog ? 'all' : `${playerTeam}:${revision ?? fogObj?.version ?? fowObj?.version ?? 'none'}`;
 
     // Terrain infrastructure (Maglev Rail & Bridges) drawn BEFORE Fog so unexplored zones stay calm & dark
     this._drawExpansionInfrastructure(ctx, sim, fog, W, H, timeSec);
@@ -1176,18 +1182,28 @@ export class MinimapController {
         crystalVer !== undefined &&
         (fog ? crystalFogObj?.exploredVersion !== undefined || crystalFogObj?.version !== undefined : true) &&
         this._lastCrystalSim === sim &&
+        this._lastCrystalGrid === fog &&
         this._lastCrystalVer === crystalVer &&
         this._lastCrystalFogVer === crystalFogVer;
 
       if (!canSkipCrystals) {
         const cData32 = this._crystalImage32;
         if (cData32) {
-          for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
+          // A dirty crystal grid can be ahead of its packed render list.
+          // Use the list only after publication, and always mask by the current POV.
+          const active =
+            crystals &&
+            !crystals._dirty &&
+            crystals.activeCrystalTiles instanceof Int32Array &&
+            typeof crystals.activeCrystalCount === 'number'
+              ? crystals.activeCrystalTiles
+              : null;
+          const count = active ? crystals?.activeCrystalCount : MAP_SIZE * MAP_SIZE;
+          cData32.fill(0);
+          for (let k = 0; k < count; k++) {
+            const i = active ? active[k] : k;
             const amt = crystalAmount[i];
-            if (amt <= 0 || (fog && fog[i] === 0)) {
-              cData32[i] = 0;
-              continue;
-            }
+            if (amt <= 0 || (fog && fog[i] === 0)) continue;
             const v = crystalVariant ? crystalVariant[i] : 1;
             const isStarfire = v === 3 || v === 'starfire';
             const isVoltaic = v === 2 || v === 'voltaic';
@@ -1248,6 +1264,7 @@ export class MinimapController {
         }
         this._crystalCtx.putImageData(this._crystalImage, 0, 0);
         this._lastCrystalSim = sim;
+        this._lastCrystalGrid = fog;
         this._lastCrystalVer = crystalVer;
         this._lastCrystalFogVer = crystalFogVer;
       }
@@ -1261,7 +1278,8 @@ export class MinimapController {
 
     // Fog of War overlay (cached offscreen by fog.version)
     if (fog) {
-      const canSkipFog = fogVer !== undefined && this._lastFogSim === sim && this._lastFogVer === fogVer;
+      const canSkipFog =
+        fogVer !== undefined && this._lastFogSim === sim && this._lastFogGrid === fog && this._lastFogVer === fogVer;
 
       if (!canSkipFog) {
         const fData32 = this._fogImage32;
@@ -1283,6 +1301,7 @@ export class MinimapController {
         }
         this._fogCtx.putImageData(this._fogImage, 0, 0);
         this._lastFogSim = sim;
+        this._lastFogGrid = fog;
         this._lastFogVer = fogVer;
       }
 

@@ -98,7 +98,10 @@ function getErrMsg(err: unknown, fallback: string): string {
   return fallback;
 }
 
-function encodeBase64(u8: Uint8Array): string {
+export function encodeBase64(u8: Uint8Array): string {
+  // Newer WebViews can encode the exact view without building a binary string.
+  const native = u8 as Uint8Array & { toBase64?: () => string };
+  if (typeof native.toBase64 === 'function') return native.toBase64();
   if (typeof Buffer !== 'undefined') {
     return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength).toString('base64');
   }

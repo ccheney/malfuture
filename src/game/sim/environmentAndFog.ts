@@ -7,6 +7,7 @@ import { BUILDINGS, UNITS, splitGauntletLoadout } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { getLandmarkRadarRadiusTiles } from '../worldSystemHelpers.js';
 import type { SimBuildingState, SimFog, Simulation } from '../simulation.js';
+import { decayVisibility } from '../fogOfWar.js';
 import { syncFogMemory } from '../fogMemory.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer, isIonStormActive } from '../visibilityHelpers.js';
 import { PROP_HASH_CELL } from './propsAndCraters.js';
@@ -489,10 +490,7 @@ export const environmentAndFogMethods = {
     const tFog = this.teamFogs?.[teamId];
     if (!tFog) return this.fog;
 
-    const N = tFog.grid.length;
-    for (let i = 0; i < N; i++) {
-      if (tFog.grid[i] === 2) tFog.grid[i] = 1;
-    }
+    decayVisibility(tFog.grid);
 
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];

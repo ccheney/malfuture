@@ -116,7 +116,7 @@ import {
   type InputUiStateLike,
 } from './game/input.js';
 import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.js';
-import { StorageManager } from './game/storageManager.js';
+import { encodeBase64, StorageManager } from './game/storageManager.js';
 import type { SavePayloadLike } from './game/storageWorker.js';
 import {
   ReplayManager,
@@ -3678,15 +3678,6 @@ async function main(): Promise<void> {
     }
   };
 
-  const uint8ToBase64 = (bytes: Uint8Array): string => {
-    let bin = '';
-    const chunk = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      bin += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + chunk)));
-    }
-    return btoa(bin);
-  };
-
   const publishReplayToServer = async (source: 'current' | string, customTitle: string, scope: 'endgame' | 'saves') => {
     dialogs.setPublishReplayState(scope, {
       busy: true,
@@ -3741,7 +3732,7 @@ async function main(): Promise<void> {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          blob: uint8ToBase64(bytes),
+          blob: encodeBase64(bytes),
           title: data.header.title || '',
         }),
       });

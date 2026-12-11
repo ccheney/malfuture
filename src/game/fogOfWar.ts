@@ -1,9 +1,9 @@
 /**
- * 80x80 Fog of War system:
+ * Tile-based Fog of War system:
  *   0 = unexplored (shroud)
  *   1 = explored (dimmed terrain memory)
  *   2 = visible (full real-time vision)
- * Builds RGBA8 texData (80x80x4) for terrain shader & minimap.
+ * Builds RGBA8 texData for the terrain shader.
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../engine/math.js';
@@ -22,6 +22,26 @@ const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x04030201]).buffer)[0]
 const PACKED_FOG_UNEXPLORED = 0xff000000 >>> 0;
 const PACKED_FOG_EXPLORED = 0xff737373 >>> 0;
 const PACKED_FOG_VISIBLE = 0xffffffff >>> 0;
+
+// Values are 0 (unexplored), 1 (memory) or 2 (visible). Shift the
+// visibility bit into the memory bit in four independent bytes at once.
+export function decayVisibility(grid: Uint8Array): void {
+  let i = 0;
+  if (!(grid.byteOffset & 3)) {
+    const words = new Uint32Array(grid.buffer, grid.byteOffset, grid.length >>> 2);
+    for (let j = 0; j < words.length; j++) {
+      const w = words[j];
+      if (w & 0x02020202) words[j] = (w | (w >>> 1)) & 0x01010101;
+    }
+    i = words.length * 4;
+  }
+  for (; i < grid.length; i++) if (grid[i] === FOG_VISIBLE) grid[i] = FOG_EXPLORED;
+}
+
+// Derived texture data, scoped to the destination buffer so replay rewinds,
+// replaced fog grids and observer views all compare against the right pixels.
+const packedFog = new WeakMap<Uint32Array, { previous: Uint32Array; revision: number }>();
+const fogColors = Uint32Array.of(PACKED_FOG_UNEXPLORED, PACKED_FOG_EXPLORED, PACKED_FOG_VISIBLE);
 
 export class FogOfWar {
   size: number;
@@ -132,13 +152,7 @@ export class FogOfWar {
       team = typeof buildingsOrTeam === 'number' ? buildingsOrTeam : 0;
     }
 
-    const N = this.grid.length;
-    const grid = this.grid;
-    for (let i = 0; i < N; i++) {
-      if (grid[i] === FOG_VISIBLE) {
-        grid[i] = FOG_EXPLORED;
-      }
-    }
+    decayVisibility(this.grid);
 
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
@@ -160,23 +174,37 @@ export class FogOfWar {
     }
   }
 
+  /** Logical vision updates still advance version even if no pixels changed. */
+  get textureVersion(): number {
+    return (this.texData32 && packedFog.get(this.texData32)?.revision) ?? this.version;
+  }
+
   syncTexData(): void {
     if (!this._trackTexture || !this.texData) return;
     const N = this.grid.length;
     const grid = this.grid;
     const tex32 = this.texData32;
-    if (IS_LITTLE_ENDIAN && tex32) {
-      for (let i = 0; i < N; i++) {
-        const state = grid[i];
-        tex32[i] =
-          state === FOG_VISIBLE
-            ? PACKED_FOG_VISIBLE
-            : state === FOG_EXPLORED
-              ? PACKED_FOG_EXPLORED
-              : PACKED_FOG_UNEXPLORED;
+    if (IS_LITTLE_ENDIAN && tex32 && !(grid.byteOffset & 3) && !(N & 3)) {
+      const words = new Uint32Array(grid.buffer, grid.byteOffset, N >>> 2);
+      let cache = packedFog.get(tex32);
+      if (!cache) {
+        cache = { previous: new Uint32Array(words.length), revision: 0 };
+        packedFog.set(tex32, cache);
+        tex32.fill(PACKED_FOG_UNEXPLORED);
       }
+      const previous = cache.previous;
+      let changed = false;
+      for (let j = 0; j < words.length; j++) {
+        if (previous[j] === words[j]) continue;
+        previous[j] = words[j];
+        changed = true;
+        const i = j * 4;
+        for (let k = i; k < i + 4; k++) tex32[k] = fogColors[grid[k]] ?? PACKED_FOG_UNEXPLORED;
+      }
+      if (changed) cache.revision++;
       return;
     }
+    if (tex32) packedFog.delete(tex32);
     const texData = this.texData;
     for (let i = 0; i < N; i++) {
       const state = grid[i];

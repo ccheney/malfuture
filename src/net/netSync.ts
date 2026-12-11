@@ -10,7 +10,7 @@
  *   - Disconnect resilience (Guest mid-match disconnect -> Normal AI takeover; Host disconnect -> clean notice)
  */
 
-import { decodeBase64 } from '../game/storageManager.js';
+import { decodeBase64, encodeBase64 } from '../game/storageManager.js';
 import {
   normalizeNetKickCode,
   type NetKickCode,
@@ -139,17 +139,6 @@ interface ReplayRxBuffer {
   received: number;
   meta: Record<string, unknown>;
 }
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let bin = '';
-  const sliceSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += sliceSize) {
-    bin += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + sliceSize)));
-  }
-  return btoa(bin);
-}
-
-const base64ToBytes = decodeBase64;
 
 export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'move',
@@ -3230,7 +3219,7 @@ export class NetSession {
     );
     if (!peers.length) return false;
 
-    const b64 = bytesToBase64(bytes);
+    const b64 = encodeBase64(bytes);
     const chunkSize = REPLAY_CHUNK_B64_SIZE;
     const total = Math.max(1, Math.ceil(b64.length / chunkSize));
     const transferId = `${++this._replayTxSeq}`;
@@ -3969,7 +3958,7 @@ export class NetSession {
           this._replayRxBuffers.delete(transferId);
           let bytes: Uint8Array;
           try {
-            bytes = base64ToBytes(buf.parts.join(''));
+            bytes = decodeBase64(buf.parts.join(''));
           } catch (err) {
             // A corrupt transfer is dropped and does not count as the match's replay; the host does
             // not send it again this match.

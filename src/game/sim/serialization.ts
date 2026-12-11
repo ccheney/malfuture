@@ -33,7 +33,7 @@ import { versionMismatchError } from '../versionRefusal.js';
 import { CRYSTAL_VIRIDIAN, getCrystalMaxAmount } from '../crystalSim.js';
 import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
-import { decodeBase64 } from '../storageManager.js';
+import { decodeBase64, encodeBase64 } from '../storageManager.js';
 import { createAiControllersForSim, insertPropIntoHash, packModeConfigFields } from './simHelpers.js';
 import type {
   SimActiveSwarm,
@@ -910,15 +910,6 @@ export const serializationMethods = {
   },
 
   serializeState(this: Simulation): Record<string, unknown> {
-    const encodeBytes = (u8: Uint8Array): string => {
-      if (typeof Buffer !== 'undefined') {
-        return Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength).toString('base64');
-      }
-      let bin = '';
-      for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
-      return btoa(bin);
-    };
-
     const teams = this.teams.map((t, idx) => ({
       id: t.id,
       name: t.name,
@@ -1159,15 +1150,18 @@ export const serializationMethods = {
       }
     }
 
+    let bytes = new Uint8Array(this.fog.grid.length);
     const encodeFogGrid = (grid: Uint8Array): string => {
-      const bytes = new Uint8Array(grid.length);
+      if (bytes.length !== grid.length) bytes = new Uint8Array(grid.length);
       for (let i = 0; i < grid.length; i++) {
         bytes[i] = grid[i] > 0 ? 1 : 0;
       }
-      return encodeBytes(bytes);
+      return encodeBase64(bytes);
     };
     const explored = encodeFogGrid(this.fog.grid);
-    const teamFogsExplored = (this.teamFogs || []).map((tf) => (tf?.grid ? encodeFogGrid(tf.grid) : ''));
+    const teamFogsExplored = (this.teamFogs || []).map((tf) =>
+      tf?.grid === this.fog.grid ? explored : tf?.grid ? encodeFogGrid(tf.grid) : ''
+    );
 
     return {
       v: SAVE_VERSION,

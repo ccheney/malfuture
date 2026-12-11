@@ -762,6 +762,7 @@ export function selectAmbienceSlotAssignments(
   for (let i = 0; i < emitters.length; i++) {
     const em = emitters[i];
     if (!em || !Number.isFinite(em.x) || !Number.isFinite(em.z)) continue;
+    if (Math.abs(em.x - listener.x) > 78 || Math.abs(em.z - listener.z) > 78) continue;
     const fog = computeFogEdgeExposure(isExplored, em.x, em.z);
     if (!fog.visible) continue;
     const rawSound = typeof em.sound === 'string' && em.sound ? em.sound : em.kind;
@@ -798,11 +799,12 @@ export function selectAmbienceSlotAssignments(
     const site = sites[i];
     if (!site || !Number.isFinite(site.x) || !Number.isFinite(site.z)) continue;
     if (site.state === 'abandoned') continue;
-    const fog = computeFogEdgeExposure(isExplored, site.x, site.z);
-    if (!fog.visible) continue;
     const rawSound = typeof site.sound === 'string' && site.sound ? site.sound : null;
     if (!rawSound) continue;
 
+    if (Math.abs(site.x - listener.x) > 82 || Math.abs(site.z - listener.z) > 82) continue;
+    const fog = computeFogEdgeExposure(isExplored, site.x, site.z);
+    if (!fog.visible) continue;
     const bedKind = resolveSoundBedKind(rawSound, 'wind');
     if (!bedKind) continue;
     if (nearDuplicate(site.x, site.z, bedKind, 9)) continue;
@@ -1483,14 +1485,20 @@ export class AmbienceAudioEngine {
     const targets = this._lastTargets;
 
     // 1. Match active candidates to existing slots by candidateKey first, then same bedKind
-    const matchedSlots = new Set<number>();
-    const unmatchedCandidates: AmbienceCandidate[] = [];
+    // Both lists are capped at MAX_AMBIENCE_SLOTS (six).
+    let matchedSlots = 0;
+    let unmatchedCandidates = 0;
 
     for (let ci = 0; ci < targets.length; ci++) {
       const cand = targets[ci];
-      let slot = this._slots.find((s) => !matchedSlots.has(s.index) && s.candidateKey === cand.key);
-      if (!slot) {
-        slot = this._slots.find((s) => !matchedSlots.has(s.index) && !s.fadingOut && s.bedKind === cand.bedKind);
+      let slot: AmbienceSlotState | undefined;
+      for (const s of this._slots) {
+        if (matchedSlots & (1 << s.index)) continue;
+        if (s.candidateKey === cand.key) {
+          slot = s;
+          break;
+        }
+        if (!slot && !s.fadingOut && s.bedKind === cand.bedKind) slot = s;
       }
       if (slot) {
         const latestRev = this._bedBufferRevisions.get(cand.bedKind) ?? 1;
@@ -1499,7 +1507,7 @@ export class AmbienceAudioEngine {
           slot.fadingOut = true;
           slot.targetGain = 0;
         } else {
-          matchedSlots.add(slot.index);
+          matchedSlots |= 1 << slot.index;
           slot.candidateKey = cand.key;
           slot.worldX = cand.x;
           slot.worldZ = cand.z;
@@ -1510,7 +1518,7 @@ export class AmbienceAudioEngine {
           slot.fogFading = false;
         }
       } else {
-        unmatchedCandidates.push(cand);
+        unmatchedCandidates |= 1 << ci;
       }
     }
 
@@ -1518,7 +1526,7 @@ export class AmbienceAudioEngine {
     const isExplored = input.isExplored ?? null;
     for (let i = 0; i < this._slots.length; i++) {
       const slot = this._slots[i];
-      if (!matchedSlots.has(slot.index)) {
+      if (!(matchedSlots & (1 << slot.index))) {
         slot.targetGain = 0;
         if (slot.bedKind !== null) {
           slot.fadingOut = true;
@@ -1542,11 +1550,12 @@ export class AmbienceAudioEngine {
     }
 
     // 4. Assign unmatched candidates to truly idle slots (gain ~ 0)
-    for (let ci = 0; ci < unmatchedCandidates.length; ci++) {
-      const cand = unmatchedCandidates[ci];
-      const freeSlot = this._slots.find((s) => !matchedSlots.has(s.index) && s.bedKind === null);
+    for (let ci = 0; ci < targets.length; ci++) {
+      if (!(unmatchedCandidates & (1 << ci))) continue;
+      const cand = targets[ci];
+      const freeSlot = this._slots.find((s) => !(matchedSlots & (1 << s.index)) && s.bedKind === null);
       if (!freeSlot) break;
-      matchedSlots.add(freeSlot.index);
+      matchedSlots |= 1 << freeSlot.index;
       this._startSlotSource(freeSlot, cand.bedKind, cand.key, now);
       freeSlot.worldX = cand.x;
       freeSlot.worldZ = cand.z;

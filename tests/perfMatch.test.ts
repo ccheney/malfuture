@@ -4,6 +4,8 @@ import { Simulation } from '../src/game/simulation.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
 import { MAP_SIZE } from '../src/engine/math.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
+import { FogOfWar, decayVisibility } from '../src/game/fogOfWar.js';
+import { encodeBase64 } from '../src/game/storageManager.js';
 import { must } from './simBatchHelpers.js';
 
 test('crystal patches retain historical rows and remove depleted roots without changing the terrain channels', () => {
@@ -93,4 +95,39 @@ test('exhausted searches preserve partial path choice and invalidate when an obs
   pf.gateTeamGrid[10 * MAP_SIZE + 20] = -1;
   pf.invalidateReachabilityCache();
   assert.ok(pf.findPath(3, 6, 27, 12, opts).length);
+});
+
+test('fog decay and texture publication match the scalar result on full grids, tails and rewinds', () => {
+  for (const size of [7, MAP_SIZE]) {
+    const fog = new FogOfWar(size);
+    for (let i = 0; i < fog.grid.length; i++) fog.grid[i] = i % 3;
+    fog.syncTexData();
+    const version = fog.textureVersion;
+    fog.syncTexData();
+    assert.equal(fog.textureVersion, version);
+    fog.update([], [], 0);
+    for (let i = 0; i < fog.grid.length; i++) {
+      const value = i % 3 ? 115 : 0;
+      if (fog.grid[i] !== (i % 3 ? 1 : 0) || fog.texData?.[4 * i] !== value || fog.texData?.[4 * i + 3] !== 255) {
+        assert.fail(`fog mismatch at ${i}`);
+      }
+    }
+    assert.notEqual(fog.textureVersion, version);
+    fog.reset();
+    assert.equal(fog.texData?.[4], 0);
+    fog.revealCircle(2, 2, 2);
+    fog.syncTexData();
+    assert.equal(fog.texData?.[(2 * size + 2) * 4], 255);
+  }
+  const grid = Uint8Array.of(2, 0, 1, 2, 2, 0, 1);
+  decayVisibility(grid.subarray(1));
+  assert.deepEqual(grid, Uint8Array.of(2, 0, 1, 1, 1, 0, 1));
+});
+
+test('shared save and replay encoder respects subarray boundaries and padding', () => {
+  const bytes = Uint8Array.from({ length: 65542 }, (_, i) => i & 255);
+  for (let i = 0; i < 3; i++) {
+    const slice = bytes.subarray(3, bytes.length - i);
+    assert.equal(encodeBase64(slice), Buffer.from(slice).toString('base64'));
+  }
 });
