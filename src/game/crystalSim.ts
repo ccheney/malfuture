@@ -208,7 +208,7 @@ export class CrystalSim {
   _crystalWorldY: Float32Array;
   _crystalWorldZ: Float32Array;
   _netPackCache?: { version: number; tiles: number[][] } | null;
-  _lastAppliedNetRef?: unknown;
+  _lastAppliedNetRef?: NetCrystalSnapshot | null;
 
   constructor(map: CrystalMapLike, rng?: unknown) {
     this.map = map;
@@ -386,6 +386,7 @@ export class CrystalSim {
   }
 
   invalidateWorldHeights(minTx?: number, maxTx?: number, minTz?: number, maxTz?: number): void {
+    this._lastAppliedNetRef = null;
     if (minTx === undefined || maxTx === undefined || minTz === undefined || maxTz === undefined) {
       this._crystalWorldY.fill(NaN);
       return;
@@ -580,6 +581,7 @@ export class CrystalSim {
   }
 
   rebuildRenderData(): void {
+    this._lastAppliedNetRef = null;
     const roots = this.roots;
     const amount = this.amount;
     const variant = this.variant;
@@ -748,7 +750,15 @@ export class CrystalSim {
 
   applyNet(data: NetCrystalSnapshot | null | undefined): boolean {
     if (!data || !Array.isArray(data.tiles)) return false;
-    if (this._lastAppliedNetRef === data) return true;
+    if (!this._dirty && this._lastAppliedNetRef === data) return true;
+    // The delta merger shares the immutable tile array when only metadata
+    // changed. Local edits and terrain invalidation require a full refresh.
+    if (!this._dirty && this._lastAppliedNetRef?.tiles === data.tiles) {
+      this._applySeepReserves(data.seepReserves, false);
+      this._lastAppliedNetRef = data;
+      this.version++;
+      return true;
+    }
 
     this._clearCrystalArrays();
     this._forEachValidTileRow(data.tiles, (idx, amt, row) => {
@@ -765,8 +775,8 @@ export class CrystalSim {
 
     this._applySeepReserves(data.seepReserves, false);
 
-    this._lastAppliedNetRef = data;
     this.rebuildRenderData();
+    this._lastAppliedNetRef = data;
     return true;
   }
 

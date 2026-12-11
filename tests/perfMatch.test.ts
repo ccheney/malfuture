@@ -131,3 +131,20 @@ test('shared save and replay encoder respects subarray boundaries and padding', 
     assert.equal(encodeBase64(slice), Buffer.from(slice).toString('base64'));
   }
 });
+
+test('guest skips an unchanged tile array, but honors reserve updates and local invalidation', () => {
+  const guest = new Simulation({ mapId: 'caldera', isNetClient: true });
+  const cs = guest.crystalSim;
+  const snapshot = must(cs.packNet?.());
+  const [idx, amount] = must(snapshot.tiles.find((tile) => tile[1] > 1));
+  assert.ok(cs.applyNet?.(snapshot));
+  const first = cs.renderVersion;
+  const metadata = { ...snapshot, version: snapshot.version + 1, seepReserves: [42] };
+  assert.ok(cs.applyNet?.(metadata));
+  assert.equal(cs.renderVersion, first);
+  assert.equal(cs.seepReserves?.[0], 42);
+  cs.harvestTile(idx % MAP_SIZE, Math.floor(idx / MAP_SIZE), 1);
+  assert.ok(cs.applyNet?.(metadata));
+  assert.equal(cs.amount[idx], amount);
+  assert.notEqual(cs.renderVersion, first);
+});

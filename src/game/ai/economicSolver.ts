@@ -1321,7 +1321,8 @@ export class AIEconomicSolver {
     type: string,
     myBuildings: AIBuildingState[],
     perceptionSnap: Partial<AIPerceptionSnapshot> | null = null,
-    influenceMap: AIInfluenceMap | null = null
+    influenceMap: AIInfluenceMap | null = null,
+    firstLegal = false
   ): { tx: number; tz: number } | null {
     const factionId = this._getFactionId();
     const def = resolveBuildingDef(type, factionId) || BUILDINGS[type];
@@ -1733,6 +1734,7 @@ export class AIEconomicSolver {
           // Legality is independent of score. Only a strict improvement can
           // replace the incumbent, preserving scan order and all tie breaks.
           if (score < bestScore && this.sim.canPlaceBuilding?.(this.team, type, tx, tz)) {
+            if (firstLegal) return { tx, tz };
             bestScore = score;
             bestSpot = { tx, tz };
           }
@@ -1753,7 +1755,8 @@ export class AIEconomicSolver {
     myUnits: AIUnitState[],
     perceptionSnap: Partial<AIPerceptionSnapshot> | null = null,
     influenceMap: AIInfluenceMap | null = null,
-    brainState: AIBrainState | null = null
+    brainState: AIBrainState | null = null,
+    forQueue = false
   ): BuildingPlan | null {
     if (!this._hasBuilding(myBuildings, 'yard')) return null;
 
@@ -1960,7 +1963,7 @@ export class AIEconomicSolver {
       (isAtk ? time >= 60 : time >= 120) &&
       uncoveredScrap.length > 0 &&
       Boolean(this.sim?.hasPrereqs?.(this.team, BUILDINGS.extractor.prereq)) &&
-      Boolean(this.findBuildSpot('extractor', myBuildings, perceptionSnap, influenceMap));
+      Boolean(this.findBuildSpot('extractor', myBuildings, perceptionSnap, influenceMap, true));
     const geoSpot =
       !easy && this.sim?.hasPrereqs?.(this.team, BUILDINGS.geotap.prereq)
         ? this._findUntappedGeoVentSpot(myBuildings, perceptionSnap)
@@ -2580,9 +2583,12 @@ export class AIEconomicSolver {
       }
       return null;
     }
-    const spot = this.findBuildSpot(desired, myBuildings, perceptionSnap, influenceMap);
+    // When saving up, the update loop needs only proof of a legal site.
+    // Re-score all candidates when production is actually possible.
+    const saving = forQueue && !this.sim.canQueueProduction?.(this.team, 'building', desired);
+    const spot = this.findBuildSpot(desired, myBuildings, perceptionSnap, influenceMap, saving);
     if (!spot) return null;
-    return { type: desired, reason, spot };
+    return { type: desired, reason, spot: saving ? null : spot };
   }
 
   // -------------------------------------------------------------------------
@@ -3722,7 +3728,7 @@ export class AIEconomicSolver {
       totalHarvs < 2;
 
     if (!migratingHold && !ts.readyBuilding && ts.queues?.building?.length === 0) {
-      const plan = this.chooseNextBuilding(ts, myBuildings, myUnits, perceptionSnap, influenceMap, brainState);
+      const plan = this.chooseNextBuilding(ts, myBuildings, myUnits, perceptionSnap, influenceMap, brainState, true);
       if (plan?.type) {
         const allowDuringHarvSave =
           plan.type === 'power' || plan.type === 'droidbay' || plan.type === 'silo' || plan.type === 'alloysilo';
