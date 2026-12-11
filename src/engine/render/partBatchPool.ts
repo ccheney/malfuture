@@ -45,21 +45,12 @@ export interface SharedPartBatch<P extends BatchablePart = BatchablePart> {
 
 export type RgbColorLike = readonly [number, number, number] | number[] | Float32Array;
 
-export function uploadBufferSlice(
-  gl: { ARRAY_BUFFER: number; bufferSubData: (target: number, offset: number, data: ArrayBufferView) => void },
-  data: Float32Array,
-  floatCount: number
-): void {
-  if (gl.bufferSubData.length >= 5) {
-    (
-      gl.bufferSubData as unknown as (
-        target: number,
-        dstByteOffset: number,
-        srcData: Float32Array,
-        srcOffset: number,
-        length: number
-      ) => void
-    )(gl.ARRAY_BUFFER, 0, data, 0, floatCount);
+export function uploadBufferSlice(gl: WebGL2RenderingContext, data: Float32Array, floatCount: number): void {
+  if (floatCount === 0) return;
+  // WebGL2 reports the required argument count (3), even for the ranged
+  // overload. Avoid a new subarray view for every part on every draw.
+  if (typeof gl.getBufferSubData === 'function' || gl.bufferSubData.length >= 5) {
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, floatCount);
   } else {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, floatCount));
   }

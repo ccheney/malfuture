@@ -4,6 +4,7 @@
  * Vitrix crystal clusters, and their G-Buffer draw pass.
  */
 
+import { ClipPlanes, packVisibleProps, propRadius, type PropViews } from './propCulling.js';
 import { TILE_SIZE, clamp } from '../math.js';
 import { isSolarpunkMap } from '../../assets/palette.js';
 import { drawInstancedPartList, uploadBufferSlice } from './partBatchPool.js';
@@ -29,6 +30,8 @@ import {
 } from './programsAndBuffers.js';
 
 export { DEAD_COLOR_STYLE, isDeadPropColorStyle };
+
+const propViews = new WeakMap<RendererContext, PropViews>();
 
 interface DebrisPackItem {
   id?: number;
@@ -523,6 +526,7 @@ export const instancedBatchesMethods = {
       if (created) {
         this._propBatches.push({
           type,
+          radius: propRadius(validParts, heightScale),
           scaleMult: propScaleMult,
           heightScale,
           count: list.length,
@@ -548,10 +552,10 @@ export const instancedBatchesMethods = {
 
   _syncDynamicProps(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
     if (!sim) return;
-    const forceDirty = Boolean(sim.propsDirty);
-    if (!forceDirty && (sim.propsVersion === undefined || sim.propsVersion === this._lastPropsVersion)) return;
+    // Each renderer tracks the authoritative prop revision independently.
+    // A replay restore advances it past both timelines.
+    if (sim.propsVersion === undefined ? !sim.propsDirty : sim.propsVersion === this._lastPropsVersion) return;
     if (sim.propsVersion !== undefined) this._lastPropsVersion = sim.propsVersion;
-    if (forceDirty) sim.propsDirty = false;
 
     for (let b = 0; b < this._propBatches.length; b++) {
       const batch = this._propBatches[b];
@@ -574,12 +578,12 @@ export const instancedBatchesMethods = {
           const yaw = p.yaw ?? 0;
           const styleIdx = p.colorStyle !== undefined && Number.isFinite(p.colorStyle) ? p.colorStyle : -1.0;
           if (
-            data[o] !== wx ||
-            data[o + 1] !== wy ||
-            data[o + 2] !== wz ||
-            data[o + 3] !== sc ||
-            data[o + 4] !== yaw ||
-            data[o + 6] !== styleIdx
+            data[o] !== Math.fround(wx) ||
+            data[o + 1] !== Math.fround(wy) ||
+            data[o + 2] !== Math.fround(wz) ||
+            data[o + 3] !== Math.fround(sc) ||
+            data[o + 4] !== Math.fround(yaw) ||
+            data[o + 6] !== Math.fround(styleIdx)
           ) {
             data[o] = wx;
             data[o + 1] = wy;
@@ -598,7 +602,12 @@ export const instancedBatchesMethods = {
     }
   },
 
-  _prepareVisiblePropBatches(this: RendererContext, camBounds: CullBounds, shadowBounds: CullBounds): void {
+  _prepareVisiblePropBatches(
+    this: RendererContext,
+    camBounds: CullBounds,
+    shadowBounds: CullBounds,
+    camera?: CameraLike
+  ): void {
     if (this._propBatches.length === 0) return;
     const CHUNK_GRID = 8;
     const chunkSize = Math.max(1, this.mapWorldSize / CHUNK_GRID);
@@ -621,6 +630,20 @@ export const instancedBatchesMethods = {
       return [lo, hi];
     };
 
+    let views = propViews.get(this);
+    let viewsChanged = false;
+    if (camera?.viewProj && this._lightViewProj) {
+      if (!views) {
+        views = { camera: new ClipPlanes(), light: new ClipPlanes() };
+        propViews.set(this, views);
+      }
+      const cameraChanged = views.camera.update(camera.viewProj);
+      viewsChanged = views.light.update(this._lightViewProj) || cameraChanged;
+    } else if (views) {
+      propViews.delete(this);
+      views = undefined;
+      viewsChanged = true;
+    }
     const [camMaskLo, camMaskHi] = computeChunkMask(camBounds);
     const [rawShadowLo, rawShadowHi] = computeChunkMask(shadowBounds);
     const unionMaskLo = (camMaskLo | rawShadowLo) >>> 0;
@@ -634,6 +657,7 @@ export const instancedBatchesMethods = {
       const targetLo = castsShadow ? unionMaskLo : camMaskLo;
       const targetHi = castsShadow ? unionMaskHi : camMaskHi;
       if (
+        !viewsChanged &&
         !batch._dirty &&
         batch._lastCamMaskLo === camMaskLo &&
         batch._lastCamMaskHi === camMaskHi &&
@@ -642,37 +666,15 @@ export const instancedBatchesMethods = {
       ) {
         continue;
       }
-      const chunks = batch.chunks;
-      const dst = batch.instData;
-      let writeFloats = 0;
-      // Pack camera-visible chunks first [0 .. camVisibleCount] so G-Buffer draws only on-screen props.
-      for (let c = 0; c < chunks.length; c++) {
-        const chunk = chunks[c];
-        if ((chunk.bitLo & camMaskLo) === 0 && (chunk.bitHi & camMaskHi) === 0) continue;
-        dst.set(chunk.data, writeFloats);
-        writeFloats += chunk.data.length;
-      }
-      batch.camVisibleCount = writeFloats >> 3;
-
-      // Append shadow-only chunks [camVisibleCount .. visibleCount] from the same VBO.
-      if (castsShadow) {
-        for (let c = 0; c < chunks.length; c++) {
-          const chunk = chunks[c];
-          if ((chunk.bitLo & rawShadowLo) === 0 && (chunk.bitHi & rawShadowHi) === 0) continue;
-          if ((chunk.bitLo & camMaskLo) !== 0 || (chunk.bitHi & camMaskHi) !== 0) continue;
-          dst.set(chunk.data, writeFloats);
-          writeFloats += chunk.data.length;
-        }
-      }
-      batch.visibleCount = writeFloats >> 3;
+      const changed = packVisibleProps(batch, views, camMaskLo, camMaskHi, targetLo, targetHi, castsShadow);
       batch._lastCamMaskLo = camMaskLo;
       batch._lastCamMaskHi = camMaskHi;
       batch._lastMaskLo = targetLo;
       batch._lastMaskHi = targetHi;
       batch._dirty = false;
-      if (writeFloats > 0) {
+      if (changed && batch.visibleCount > 0) {
         gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
-        uploadBufferSlice(gl, dst, writeFloats);
+        uploadBufferSlice(gl, batch.instData, batch.visibleCount * 8);
         boundAny = true;
       }
     }

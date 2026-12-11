@@ -501,6 +501,8 @@ export interface RendererSharedIconFields {
 }
 
 export interface PropBatch {
+  radius?: number;
+  visibility?: Uint8Array;
   type: string;
   scaleMult: number;
   heightScale: number;

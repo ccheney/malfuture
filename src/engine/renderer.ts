@@ -1488,7 +1488,6 @@ export class ComicRenderer {
     this._ambientCullBounds = camBounds;
 
     this._syncDynamicProps(sim);
-    this._prepareVisiblePropBatches(camBounds, shadowBounds);
     this._syncDynamicTerrain(sim);
     this._updateInfluenceAndCraterTex(sim);
     this._updateAmbientBatches(sim, camera);
@@ -1518,6 +1517,7 @@ export class ComicRenderer {
     this._frameRenderSeq = ((this._frameRenderSeq || 0) + 1) | 0;
     if (this._frameRenderSeq === 0) this._frameRenderSeq = 1;
 
+    let drawShadows = false;
     if (this.graphics.shadows) {
       this._shadowFrameIdx = (this._shadowFrameIdx + 1) | 0;
       const shadowSkip = this.perfRelief?.shadowSkip ?? 1;
@@ -1535,7 +1535,7 @@ export class ComicRenderer {
         Math.abs(this.sunDir[2] - this._lastShadowSunZ) > 0.002;
       if (cameraOrSunMoved || shadowSkip <= 1 || this._shadowFrameIdx % shadowSkip === 1) {
         this._updateLightMatrix(camera);
-        this._drawShadowPass(drawList, sim, time);
+        drawShadows = true;
         this._shadowDirty = false;
         this._lastShadowTargetX = camX;
         this._lastShadowTargetZ = camZ;
@@ -1545,6 +1545,8 @@ export class ComicRenderer {
         this._lastShadowSunZ = this.sunDir[2];
       }
     }
+    this._prepareVisiblePropBatches(camBounds, shadowBounds, camera);
+    if (drawShadows) this._drawShadowPass(drawList, sim, time);
     this._drawGBufferPass(drawList, sim, camera, time, uiState);
     this._drawSignagePass(sim, camera, time, camBounds);
     this._drawEmissiveSpritesAndSmokePass?.(sim, camera, time);

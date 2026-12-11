@@ -1017,34 +1017,19 @@ export function createDynamicBuffer(
     },
     update(vertices: Float32Array, vertexCount: number, indices: Uint32Array, indexCount: number): void {
       const floatCount = vertexCount * VERTEX_STRIDE_FLOATS;
-      const supportsSrcOffset = gl.bufferSubData.length >= 5;
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
       if (vertexCount > maxVertices) {
         maxVertices = Math.max(vertexCount, maxVertices * 2);
         gl.bufferData(gl.ARRAY_BUFFER, maxVertices * VERTEX_STRIDE_BYTES, gl.DYNAMIC_DRAW);
       }
-      if (floatCount > 0) {
-        if (supportsSrcOffset) {
-          gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices, 0, floatCount);
-        } else {
-          const subVerts = vertices.length === floatCount ? vertices : vertices.subarray(0, floatCount);
-          gl.bufferSubData(gl.ARRAY_BUFFER, 0, subVerts);
-        }
-      }
+      if (floatCount > 0) gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices, 0, floatCount);
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
       if (indexCount > maxIndices) {
         maxIndices = Math.max(indexCount, maxIndices * 2);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, maxIndices * 4, gl.DYNAMIC_DRAW);
       }
-      if (indexCount > 0) {
-        if (supportsSrcOffset) {
-          gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, indices, 0, indexCount);
-        } else {
-          const subIdx = indices.length === indexCount ? indices : indices.subarray(0, indexCount);
-          gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, subIdx);
-        }
-      }
+      if (indexCount > 0) gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, indices, 0, indexCount);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
