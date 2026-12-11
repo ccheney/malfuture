@@ -12,8 +12,15 @@
  */
 
 import { resolveAssetUrl } from '../engine/assetUrl.js';
+import {
+  createTauriDesktopUpdater,
+  isTauriRuntime,
+  type DesktopUpdateProgress,
+  type DesktopUpdaterAdapter,
+} from '../net/tauriRuntime.js';
 
 export const DEFAULT_UPDATE_POLL_MS = 120_000;
+export const DEFAULT_DESKTOP_UPDATE_POLL_MS = 300_000;
 export const DEFAULT_UPDATE_MIN_CHECK_GAP_MS = 30_000;
 
 export interface UpdateVersionPayload {
@@ -30,6 +37,7 @@ export interface UpdateNoticeOptions {
   getActiveModalHost?: () => HTMLElement | null;
   onReload?: () => void;
   fetchImpl?: typeof fetch;
+  desktopUpdater?: DesktopUpdaterAdapter | null;
   now?: () => number;
 }
 
@@ -109,6 +117,7 @@ export class UpdateNoticeController {
   private _getActiveModalHost: () => HTMLElement | null;
   private _onReload: () => void;
   private _fetch: typeof fetch | null;
+  private _desktopUpdater: DesktopUpdaterAdapter | null;
   private _now: () => number;
 
   private _availableBuildId: string | null = null;
@@ -116,6 +125,7 @@ export class UpdateNoticeController {
   private _announcedBuildId: string | null = null;
   private _lastCheckedAt = -1;
   private _inFlight = false;
+  private _installing = false;
   private _started = false;
   private _destroyed = false;
   private _visible = false;
@@ -136,7 +146,14 @@ export class UpdateNoticeController {
   constructor(opts: UpdateNoticeOptions = {}) {
     this._currentBuildId = opts.currentBuildId ?? getCurrentBuildId();
     this._versionUrl = opts.versionUrl ?? './version.json';
-    this._pollMs = Math.max(10_000, Number(opts.pollMs) || DEFAULT_UPDATE_POLL_MS);
+    this._desktopUpdater =
+      opts.desktopUpdater !== undefined
+        ? opts.desktopUpdater
+        : !opts.fetchImpl && isTauriRuntime()
+          ? createTauriDesktopUpdater()
+          : null;
+    const defaultPoll = this._desktopUpdater ? DEFAULT_DESKTOP_UPDATE_POLL_MS : DEFAULT_UPDATE_POLL_MS;
+    this._pollMs = Math.max(10_000, Number(opts.pollMs) || defaultPoll);
     this._minCheckGapMs = Math.max(0, opts.minCheckGapMs ?? DEFAULT_UPDATE_MIN_CHECK_GAP_MS);
     this._isNonGameplayScreen = opts.isNonGameplayScreen ?? (() => true);
     this._getActiveModalHost = opts.getActiveModalHost ?? (() => null);
@@ -179,17 +196,22 @@ export class UpdateNoticeController {
       window.addEventListener('focus', this._onWindowFocus);
     }
 
-    if (this._currentBuildId && this._currentBuildId !== 'dev') {
+    if (this._canPoll()) {
       this._pollTimer = setInterval(() => {
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         if (!this._isNonGameplayScreen()) return;
         void this.checkNow();
       }, this._pollMs);
 
-      if (this._isNonGameplayScreen()) {
+      if (this._desktopUpdater || this._isNonGameplayScreen()) {
         void this.checkNow({ force: true });
       }
     }
+  }
+
+  private _canPoll(): boolean {
+    if (this._desktopUpdater) return true;
+    return Boolean(this._currentBuildId && this._currentBuildId !== 'dev');
   }
 
   /** Re-evaluates whether the chip should show on the current screen; polls on transition into non-gameplay UI. */
@@ -199,7 +221,7 @@ export class UpdateNoticeController {
     const enteredNonGameplay = nonGameplay && !this._wasNonGameplay;
     this._wasNonGameplay = nonGameplay;
 
-    if (enteredNonGameplay && this._currentBuildId && this._currentBuildId !== 'dev') {
+    if (enteredNonGameplay && this._canPoll()) {
       void this.checkNow();
     }
 
@@ -216,10 +238,11 @@ export class UpdateNoticeController {
     return this._visible;
   }
 
-  /** Fetches the latest deployment manifest (`version.json`) unless in active gameplay or recently checked. */
+  /** Fetches the latest deployment manifest (`version.json`) or checks Tauri's signed updater. */
   async checkNow(opts: { force?: boolean } = {}): Promise<boolean> {
-    if (this._destroyed || !this._fetch) return false;
-    if (!this._currentBuildId || this._currentBuildId === 'dev') return false;
+    if (this._destroyed || this._installing) return false;
+    if (!this._desktopUpdater && !this._fetch) return false;
+    if (!this._canPoll()) return false;
     if (!opts.force && !this._isNonGameplayScreen()) return false;
     if (this._inFlight) return false;
 
@@ -231,6 +254,21 @@ export class UpdateNoticeController {
     this._inFlight = true;
     this._lastCheckedAt = now;
     try {
+      if (this._desktopUpdater) {
+        const info = await this._desktopUpdater.check();
+        const ver = info?.version?.trim();
+        if (!ver) return false;
+        const isNewBuild = this._availableBuildId !== ver;
+        this._availableBuildId = ver;
+        if (isNewBuild && this._dismissedBuildId && this._dismissedBuildId !== ver) {
+          this._dismissedBuildId = null;
+        }
+        this._syncChipCopy();
+        this.syncVisibility();
+        return true;
+      }
+
+      if (!this._fetch) return false;
       const base = resolveAssetUrl(this._versionUrl);
       const sep = base.includes('?') ? '&' : '?';
       const resp = await this._fetch(`${base}${sep}t=${now}`, { cache: 'no-store' });
@@ -251,6 +289,60 @@ export class UpdateNoticeController {
       return false;
     } finally {
       this._inFlight = false;
+    }
+  }
+
+  private _syncChipCopy(): void {
+    if (!this._desktopUpdater) return;
+    if (this._titleEl && this._availableBuildId) {
+      const cleanVer = this._availableBuildId.replace(/^v/i, '');
+      this._titleEl.textContent = `UPDATE v${cleanVer} READY`;
+    }
+    if (this._refreshBtn && !this._installing) {
+      this._refreshBtn.textContent = 'UPDATE';
+    }
+  }
+
+  private async _installDesktopUpdate(): Promise<void> {
+    if (!this._desktopUpdater || this._installing || this._destroyed) return;
+    this._installing = true;
+    if (this._refreshBtn) {
+      this._refreshBtn.disabled = true;
+      this._refreshBtn.textContent = 'UPDATING...';
+    }
+    if (this._dismissBtn) {
+      this._dismissBtn.hidden = true;
+    }
+
+    let unlisten: (() => void) | null = null;
+    try {
+      if (typeof this._desktopUpdater.onProgress === 'function') {
+        unlisten = await this._desktopUpdater.onProgress((p: DesktopUpdateProgress) => {
+          if (!this._refreshBtn || !this._installing) return;
+          if (p.phase === 'installing') {
+            this._refreshBtn.textContent = 'INSTALLING...';
+          } else if (p.total && p.total > 0) {
+            const pct = Math.min(100, Math.max(0, Math.round((p.downloaded / p.total) * 100)));
+            this._refreshBtn.textContent = `UPDATING ${pct}%`;
+          }
+        });
+      }
+      await this._desktopUpdater.install();
+    } catch {
+      this._installing = false;
+      if (this._refreshBtn) {
+        this._refreshBtn.disabled = false;
+        this._refreshBtn.textContent = 'RETRY';
+      }
+      if (this._dismissBtn) {
+        this._dismissBtn.hidden = false;
+      }
+    } finally {
+      try {
+        unlisten?.();
+      } catch {
+        // Ignore unlisten cleanup errors
+      }
     }
   }
 
@@ -334,9 +426,13 @@ export class UpdateNoticeController {
     refreshBtn.type = 'button';
     refreshBtn.id = 'btn-update-refresh';
     refreshBtn.className = 'update-notice-refresh';
-    refreshBtn.textContent = 'REFRESH';
+    refreshBtn.textContent = this._desktopUpdater ? 'UPDATE' : 'REFRESH';
     refreshBtn.addEventListener('click', () => {
-      this._onReload();
+      if (this._desktopUpdater) {
+        void this._installDesktopUpdate();
+      } else {
+        this._onReload();
+      }
     });
 
     const dismissBtn = document.createElement('button');
@@ -388,7 +484,10 @@ export class UpdateNoticeController {
     if (!this._availableBuildId || this._announcedBuildId === this._availableBuildId) return;
     this._announcedBuildId = this._availableBuildId;
     // The chip shows the title only; screen readers also hear what the Refresh action does.
-    const text = `${this._titleEl?.textContent || 'New update ready'}. Refresh to load the latest deployment. Actions available`;
+    const actionDesc = this._desktopUpdater
+      ? 'Update to download and restart with the latest release.'
+      : 'Refresh to load the latest deployment.';
+    const text = `${this._titleEl?.textContent || 'New update ready'}. ${actionDesc} Actions available`;
     if (typeof document !== 'undefined' && typeof document.ariaNotify === 'function') {
       try {
         document.ariaNotify(text, { priority: 'normal' });
@@ -405,6 +504,7 @@ export class UpdateNoticeController {
 
   private _showChip(): void {
     if (!this._ensureDom() || !this._chipEl) return;
+    this._syncChipCopy();
     this._mountRegion();
     const chip = this._chipEl;
     chip.removeAttribute('data-closing');

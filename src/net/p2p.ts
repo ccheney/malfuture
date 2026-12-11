@@ -10,6 +10,8 @@
  * Topology: Host-Star (up to 6 players total: 1 Host + 5 Guests).
  */
 
+import { createTauriApiFetch, isTauriRuntime } from './tauriRuntime.js';
+
 export const ROOM_PREFIX = 'MALF-';
 export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const SIGNAL_NAMESPACE = 'malfuture-p2p-v1:';
@@ -653,7 +655,12 @@ export class P2PRoom {
       typeof opts.signalUrl === 'string' && opts.signalUrl.trim() ? opts.signalUrl.trim() : DEFAULT_SIGNAL_URL;
     this._hasCustomSignalFetch = typeof opts.signalFetch === 'function';
     this._signalFetch =
-      opts.signalFetch || (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null);
+      opts.signalFetch ||
+      (isTauriRuntime()
+        ? createTauriApiFetch()
+        : typeof globalThis.fetch === 'function'
+          ? globalThis.fetch.bind(globalThis)
+          : null);
     this.enableSignal = opts.enableSignal !== undefined ? Boolean(opts.enableSignal) : this.enableTrackers;
     this.inMatch = false;
 
@@ -2380,7 +2387,7 @@ export class P2PRoom {
   _canUseSignal(enableOverride?: boolean): boolean {
     if (!this.enableSignal || enableOverride === false) return false;
     if (!this._signalFetch || !this.signalUrl) return false;
-    if (this._hasCustomSignalFetch) return true;
+    if (this._hasCustomSignalFetch || isTauriRuntime()) return true;
     const locOrigin = typeof globalThis.location?.origin === 'string' ? globalThis.location.origin : '';
     return /^https?:\/\//i.test(locOrigin);
   }

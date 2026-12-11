@@ -21,6 +21,7 @@ import type {
   PqcResponseEnvelope,
   PqcResponseSignature,
 } from './pqc.js';
+import { getApiFetch, isTauriRuntime } from './tauriRuntime.js';
 
 export const MATCHMAKE_ENDPOINT = '/api/matchmake';
 export const HEARTBEAT_INTERVAL_MS = 15000;
@@ -64,6 +65,7 @@ export interface MatchmakerClientOptions {
   pqcMode?: MatchmakerPqcMode;
   usePqcHostAuth?: boolean;
   onStateChange?: (state: MatchmakerState) => void;
+  fetchImpl?: typeof fetch;
 }
 
 export interface MatchmakerRoomPayload {
@@ -134,6 +136,7 @@ export class MatchmakerClient {
   private _pqcFetchPromise: Promise<PqcPublicKeyBundle | null> | null;
   private _hostPqcIdentity: PqcHostIdentity | null;
   private _hostKemKeyPair: PqcHostKemKeyPair | null;
+  private _customFetch: typeof fetch | null;
 
   constructor(opts: MatchmakerClientOptions = {}) {
     this.endpoint = opts.endpoint || MATCHMAKE_ENDPOINT;
@@ -141,6 +144,7 @@ export class MatchmakerClient {
     this.pqcMode = opts.pqcMode || 'auto';
     this.usePqcHostAuth = opts.usePqcHostAuth !== false;
     this.onStateChange = opts.onStateChange || (() => {});
+    this._customFetch = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : null;
 
     this.activeCode = '';
     this.hostSecret = '';
@@ -159,6 +163,11 @@ export class MatchmakerClient {
     this._pqcFetchPromise = null;
     this._hostPqcIdentity = null;
     this._hostKemKeyPair = null;
+  }
+
+  private _doFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const fn = this._customFetch ?? getApiFetch();
+    return fn(input, init);
   }
 
   getState(): MatchmakerState {
@@ -212,7 +221,7 @@ export class MatchmakerClient {
       const sep = this.endpoint.includes('?') ? '&' : '?';
       let resp: Response;
       try {
-        resp = await fetch(`${this.endpoint}${sep}pqc=1`, {
+        resp = await this._doFetch(`${this.endpoint}${sep}pqc=1`, {
           method: 'GET',
           cache: 'no-store',
         });
@@ -324,7 +333,7 @@ export class MatchmakerClient {
 
     if (bundle) {
       const { envelope, session } = await sealRequestEnvelope(bundle, body);
-      const resp = await fetch(this.endpoint, {
+      const resp = await this._doFetch(this.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'pqc_envelope', pqc: envelope }),
@@ -365,7 +374,7 @@ export class MatchmakerClient {
       throw makeMatchmakerError('Post-quantum cryptography is required but unavailable', 501, 'PQC_REQUIRED');
     }
 
-    const resp = await fetch(this.endpoint, {
+    const resp = await this._doFetch(this.endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -420,7 +429,7 @@ export class MatchmakerClient {
   }> {
     try {
       const signQuery = this.pqcMode !== 'off' && this._pqcBundle ? '?sign=1' : '';
-      const resp = await fetch(`${this.endpoint}${signQuery}`, {
+      const resp = await this._doFetch(`${this.endpoint}${signQuery}`, {
         method: 'GET',
         cache: 'no-store',
       });
@@ -764,7 +773,7 @@ export class MatchmakerClient {
       roomCode: this.activeCode,
       hostSecret: this.hostSecret,
     });
-    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    if (!isTauriRuntime() && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
       try {
         navigator.sendBeacon(this.endpoint, payload);
         return;
@@ -773,7 +782,7 @@ export class MatchmakerClient {
       }
     }
     try {
-      fetch(this.endpoint, {
+      this._doFetch(this.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: payload,

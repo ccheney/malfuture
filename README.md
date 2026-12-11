@@ -2,9 +2,22 @@
 
 MALFUTURE is a zero-runtime-dependency WebGL2 cyberpunk real-time strategy game written in strict TypeScript and playable directly in desktop browsers. Five asymmetric factions fight across destructible megacities and volatile Vitrix crystal fields in six game modes, supported by 2-6 player WebRTC multiplayer, deterministic replays, and an automated WebMCP agent interface.
 
-[Play at malfuture.com](https://malfuture.com)
+[Play in browser at malfuture.com](https://malfuture.com) | [Download desktop app (macOS, Windows, Linux)](https://github.com/ccheney/malfuture/releases/latest)
 
 ![MALFUTURE cyberpunk night battle on Quadrant Megaplex](docs/gameplay.png)
+
+## Desktop app downloads
+
+MALFUTURE ships as an installable native desktop app built with Tauri v2 (`src-tauri/`). The desktop app launches directly in fullscreen RTS cursor mode, bundles the full offline soundtrack and art assets, proxies online matchmaking, signaling, and replay sharing to `malfuture.com`, and checks for signed updates automatically on launch and every 5 minutes while open outside matches.
+
+Download the latest release from [GitHub Releases](https://github.com/ccheney/malfuture/releases/latest):
+
+| Platform | Installer / package |
+| --- | --- |
+| macOS (Apple Silicon) | `MALFUTURE_*_aarch64.dmg` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
+| macOS (Intel) | `MALFUTURE_*_x64.dmg` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
+| Windows (x64) | `MALFUTURE_*_x64-setup.exe` or `.msi` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
+| Linux (x64) | `MALFUTURE_*_amd64.AppImage` or `.deb` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
 
 ## Game overview
 
@@ -131,12 +144,15 @@ Individual commands from `package.json`:
 | `bun run test` | Run all TypeScript Vite+ test suites in `tests/` (`vp test --reporter=agent`) |
 | `bun run build` / `bun run preview` | Build production bundle into `dist/` (`vp build`) and preview locally (`vp preview`) |
 | `bun run balance` | Run offline headless AI mirror-match balance checks (`bun tools/mirror-balance.mjs`) |
+| `bun run tauri:dev` / `bun run tauri:build` | Run or package the native Tauri v2 desktop app (`src-tauri/`) |
 
 ## Deployment
 
 Production builds deploy to Vercel (`vercel.json`) with `bun run build` outputting static assets to `dist/` and exposing five serverless API routes: `/api/signal`, `/api/matchmake`, `/api/replays`, `/api/replay-page` (rewritten from `/r/:id`), and `/api/replay-og`. First-party WebRTC signaling (`/api/signal`), matchmaking, and hosted replay publishing use Upstash Redis REST when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set (with optional `REPLAY_ADMIN_TOKEN` for moderation); without Redis configured, replay upload and `/api/signal` return `503` while client-side `.malfreplay` export/import, same-origin `BroadcastChannel`, and manual SDP token signaling continue working normally.
 
 Production HTTP headers in `vercel.json` serve the Chrome Origin Trial tokens for `https://malfuture.com` (`WebMCP`, `WebRtcSctpSnap`, `HTMLInCanvas`, and `AIPromptAPIParams`) along with `Permissions-Policy: tools=(self)`.
+
+Desktop installers for macOS, Windows, and Linux are packaged with Tauri v2 (`src-tauri/`) and published via `.github/workflows/desktop-release.yml` with signed Ed25519 in-app updates. See [docs/desktop-release-runbook.md](docs/desktop-release-runbook.md) for the release and rollout procedure.
 
 ## License
 

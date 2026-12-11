@@ -18,10 +18,14 @@
     "verify:build": "vp build",
     "cpd": "jscpd --summary",
     "balance": "bun tools/mirror-balance.mjs",
+    "tauri": "bunx --bun tauri",
+    "tauri:dev": "bunx --bun tauri dev",
+    "tauri:build": "bunx --bun tauri build",
     "verify:all": "bun run check && bun run verify:shaders && bun run cpd && bun run test && bun run build"
   },
   "devDependencies": {
     "@moreplease/glslang": "^16.6.0-1",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^26.6.11",
     "jscpd": "^5.4.3",
     "typescript": "^7.0.2",

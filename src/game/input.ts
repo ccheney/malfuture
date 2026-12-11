@@ -28,6 +28,7 @@ import {
 } from './fogMemory.js';
 import { isGauntletCombatOrSpecialistUnit } from './tacticalGauntletSystem.js';
 import { pickMapObjectAtScreen } from './mapObjects.js';
+import { isTauriRuntime } from '../net/tauriRuntime.js';
 import type { BuildingDef, BuildingState, SimulationLike, UnitDef, UnitState } from './types.js';
 import {
   isEnemySleeperHiddenToViewer,
@@ -1000,6 +1001,11 @@ export class InputController {
     return this.isModalOpen() || this.isInputLocked();
   }
 
+  private _isFullscreenActive(): boolean {
+    if (isTauriRuntime()) return true;
+    return typeof document !== 'undefined' && Boolean(document.fullscreenElement);
+  }
+
   private _isFullscreenRtsCursorActive(): boolean {
     return Boolean(
       this.nativeRtsControls &&
@@ -1007,7 +1013,7 @@ export class InputController {
       !this._isTextInputFocused() &&
       typeof document !== 'undefined' &&
       !document.hidden &&
-      Boolean(document.fullscreenElement)
+      this._isFullscreenActive()
     );
   }
 
@@ -1219,7 +1225,7 @@ export class InputController {
 
   async acquireKeyboardLock(): Promise<boolean> {
     if (!this.nativeRtsControls || this._isBlocked() || this._isTextInputFocused()) return false;
-    if (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement)) return false;
+    if ((typeof document !== 'undefined' && document.hidden) || !this._isFullscreenActive()) return false;
     const kb = typeof navigator !== 'undefined' ? navigator.keyboard : null;
     if (!kb || typeof kb.lock !== 'function') return false;
 
@@ -1238,7 +1244,8 @@ export class InputController {
         !this.nativeRtsControls ||
         this._isBlocked() ||
         this._isTextInputFocused() ||
-        (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement))
+        (typeof document !== 'undefined' && document.hidden) ||
+        !this._isFullscreenActive()
       ) {
         this.releaseKeyboardLock();
         return false;
@@ -1270,7 +1277,7 @@ export class InputController {
     if (!this.nativeRtsControls || !this._edgeScrollEnabled || this._isBlocked() || this._isTextInputFocused()) {
       return false;
     }
-    if (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement)) return false;
+    if ((typeof document !== 'undefined' && document.hidden) || !this._isFullscreenActive()) return false;
     if (!this.canvas || typeof this.canvas.requestPointerLock !== 'function') return false;
     if (this.isPointerLocked()) return true;
 
@@ -1333,14 +1340,18 @@ export class InputController {
       !this.nativeRtsControls ||
       this._isBlocked() ||
       this._isTextInputFocused() ||
-      (typeof document !== 'undefined' && (document.hidden || !document.fullscreenElement))
+      (typeof document !== 'undefined' && document.hidden) ||
+      !this._isFullscreenActive()
     ) {
       this.releaseLocks();
       return false;
     }
     if (!this._edgeScrollEnabled && this.isPointerLocked()) {
       this.releasePointerLock();
+    } else if (isTauriRuntime() && this._edgeScrollEnabled && !this.isPointerLocked()) {
+      void this.requestConfinedPointer();
     }
+    this._syncVirtualCursorState();
     return this.acquireKeyboardLock();
   }
 
@@ -1480,7 +1491,7 @@ export class InputController {
         this.pointerInside = true;
         this._updatePointerPos(e, true);
 
-        if (this.nativeRtsControls && typeof document !== 'undefined' && document.fullscreenElement) {
+        if (this.nativeRtsControls && this._isFullscreenActive()) {
           if (!this._keyboardLocked) {
             void this.acquireKeyboardLock();
           }
@@ -1977,7 +1988,7 @@ export class InputController {
         'fullscreenchange',
         () => {
           this._invalidateCanvasRect();
-          if (document.fullscreenElement && this.nativeRtsControls && !this._isBlocked() && !document.hidden) {
+          if (this._isFullscreenActive() && this.nativeRtsControls && !this._isBlocked() && !document.hidden) {
             void this.acquireKeyboardLock();
             if (this.edgeScrollEnabled && !this.isPointerLocked()) {
               void this.requestConfinedPointer();
