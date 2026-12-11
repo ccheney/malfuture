@@ -16,6 +16,7 @@ import { BUILDINGS, UNITS } from '../config.js';
 import { getCrystalMaxAmount } from '../crystalSim.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
+import { HIGH_GROUND_MIN_ELEV } from '../worldMechanics.js';
 import { forEachMapTile } from './aiHelpers.js';
 import type {
   AIBuildingState,
@@ -31,7 +32,14 @@ import type {
 export const GRID_SIZE = 36;
 export const INFLUENCE_UPDATE_INTERVAL = 1.0;
 
-export type InfluenceLayerName = 'threat' | 'control' | 'vulnerability' | 'resource' | 'flankCorridor' | 'cover';
+export type InfluenceLayerName =
+  | 'threat'
+  | 'control'
+  | 'vulnerability'
+  | 'resource'
+  | 'flankCorridor'
+  | 'cover'
+  | 'highGround';
 
 export interface InfluenceWorldCell {
   wx: number;
@@ -80,6 +88,27 @@ export interface DefenseHotspotResult extends InfluenceWorldCell {
   vulnerability: number;
   threat: number;
   score: number;
+}
+
+export interface HighGroundSpotResult extends InfluenceWorldCell {
+  highGround: number;
+  elevation: number;
+  threat: number;
+  control: number;
+  score: number;
+}
+
+export interface VitrixTurfSpotResult extends InfluenceWorldCell {
+  vitrixDensity: number;
+  threat: number;
+  control: number;
+  score: number;
+}
+
+interface MapElevationLike {
+  size?: number;
+  heights?: Float32Array;
+  getHeightAtWorld?: (wx: number, wz: number) => number;
 }
 
 const ENEMY_BUILDING_THREAT: Record<string, number> = {
@@ -135,11 +164,13 @@ export class AIInfluenceMap {
   resource: Float32Array;
   flankCorridor: Float32Array;
   cover: Float32Array;
+  highGround: Float32Array;
   layers: Record<InfluenceLayerName, Float32Array>;
   _walkable: Float32Array;
   _baseWalkable: Float32Array;
   _hoverWalkable: Float32Array;
   _waterEdge: Float32Array;
+  _cellElev: Float32Array;
   _friendlyMask: Float32Array;
   _crystalGrid: Float32Array;
   _scrapGrid: Float32Array;
@@ -168,6 +199,7 @@ export class AIInfluenceMap {
     this.resource = new Float32Array(N);
     this.flankCorridor = new Float32Array(N);
     this.cover = new Float32Array(N);
+    this.highGround = new Float32Array(N);
 
     this.layers = {
       threat: this.threat,
@@ -176,6 +208,7 @@ export class AIInfluenceMap {
       resource: this.resource,
       flankCorridor: this.flankCorridor,
       cover: this.cover,
+      highGround: this.highGround,
     };
 
     // Cached static terrain masks (36x36)
@@ -183,6 +216,7 @@ export class AIInfluenceMap {
     this._baseWalkable = new Float32Array(N);
     this._hoverWalkable = new Float32Array(N);
     this._waterEdge = new Float32Array(N);
+    this._cellElev = new Float32Array(N);
     this._friendlyMask = new Float32Array(N);
     this._crystalGrid = new Float32Array(N);
     this._scrapGrid = new Float32Array(N);
@@ -394,6 +428,7 @@ export class AIInfluenceMap {
       this._walkable.fill(1.0);
       this._hoverWalkable.fill(1.0);
       this._waterEdge.fill(0.0);
+      this._computeHighGroundLayer(map as MapElevationLike | null);
       return;
     }
 
@@ -465,6 +500,73 @@ export class AIInfluenceMap {
       }
     }
     this._baseWalkable.set(this._walkable);
+    this._computeHighGroundLayer(map as MapElevationLike);
+  }
+
+  _computeHighGroundLayer(map: MapElevationLike | null | undefined): void {
+    this._cellElev.fill(0);
+    this.highGround.fill(0);
+    if (!map) return;
+    const hasGetter = typeof map.getHeightAtWorld === 'function';
+    const heights = map.heights;
+    if (!hasGetter && !heights) return;
+
+    const mapSize = map.size || MAP_SIZE;
+    this._forEachGridCell((_gx, _gz, idx, wx, wz) => {
+      let elev = 0;
+      if (hasGetter) {
+        const sampled = map.getHeightAtWorld!(wx, wz);
+        elev = Number.isFinite(sampled) ? sampled : 0;
+      } else if (heights) {
+        const tx = clamp(Math.floor(wx / TILE_SIZE), 0, mapSize - 1);
+        const tz = clamp(Math.floor(wz / TILE_SIZE), 0, mapSize - 1);
+        const sampled = heights[tz * mapSize + tx];
+        elev = Number.isFinite(sampled) ? sampled : 0;
+      }
+      this._cellElev[idx] = elev;
+    });
+
+    this._forEachGridCell((gx, gz, idx) => {
+      if (this._baseWalkable[idx] < 0.25) {
+        this.highGround[idx] = 0;
+        return;
+      }
+      const elev = this._cellElev[idx];
+      let minNeighbor = Infinity;
+      let sumNeighbor = 0;
+      let count = 0;
+      this._forEachNeighborCell(gx, gz, 2, (_nx, _nz, nIdx, dx, dz) => {
+        if (dx === 0 && dz === 0) return;
+        const ne = this._cellElev[nIdx];
+        if (ne < minNeighbor) minNeighbor = ne;
+        sumNeighbor += ne;
+        count++;
+      });
+      if (count === 0) return;
+      const avgNeighbor = sumNeighbor / count;
+      const deltaMin = elev - minNeighbor;
+      const deltaAvg = elev - avgNeighbor;
+      if (deltaMin >= HIGH_GROUND_MIN_ELEV || deltaAvg >= HIGH_GROUND_MIN_ELEV) {
+        const overMin = Math.max(0, deltaMin - HIGH_GROUND_MIN_ELEV);
+        const overAvg = Math.max(0, deltaAvg);
+        this.highGround[idx] = clamp(1.0 + overMin * 0.5 + overAvg * 0.65, 1.0, 4.0);
+      }
+    });
+  }
+
+  _isCellExplored(wx: number, wz: number): boolean {
+    const fog = this._lastFog;
+    if (!fog) return true;
+    if (typeof fog.isWorldExplored === 'function') {
+      return Boolean(fog.isWorldExplored(wx, wz));
+    }
+    if (typeof fog.isExplored === 'function') {
+      const mapSize = this._lastMapSize || MAP_SIZE;
+      const tx = clamp(Math.floor(wx / TILE_SIZE), 0, mapSize - 1);
+      const tz = clamp(Math.floor(wz / TILE_SIZE), 0, mapSize - 1);
+      return Boolean(fog.isExplored(tx, tz));
+    }
+    return true;
   }
 
   _applyCrossingWalkability(
@@ -996,24 +1098,13 @@ export class AIInfluenceMap {
   findSafestTile(wx: number, wz: number, minRadius = 0, maxRadius = 40): SafestTileResult {
     const cx = Number.isFinite(wx) ? wx : this.worldSize * 0.5;
     const cz = Number.isFinite(wz) ? wz : this.worldSize * 0.5;
-    const rMin = Math.max(0, Math.min(minRadius, maxRadius));
-    const rMax = Math.max(rMin + this.cellSize, maxRadius);
-    const rMin2 = rMin * rMin;
-    const rMax2 = rMax * rMax;
-
     let best: SafestTileResult | null = null;
     let bestScore = -Infinity;
 
-    this._forEachGridCell((gx, gz, idx, cellWx, cellWz) => {
-      if (this._walkable[idx] < 0.25) return;
-      const dx = cellWx - cx;
-      const dz = cellWz - cz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < rMin2 || d2 > rMax2) return;
-
+    this._forEachCellInRing(cx, cz, minRadius, maxRadius, 0.25, (gx, gz, idx, cellWx, cellWz, dist) => {
       const threat = this.threat[idx];
       const control = this.control[idx];
-      const score = control * 0.45 - threat * 1.6 - Math.sqrt(d2) * 0.02;
+      const score = control * 0.45 - threat * 1.6 - dist * 0.02;
       if (score > bestScore) {
         bestScore = score;
         best = { wx: cellWx, wz: cellWz, x: cellWx, z: cellWz, gx, gz, threat, control, score };
@@ -1316,5 +1407,113 @@ export class AIInfluenceMap {
       threat: 0,
       score: 0,
     };
+  }
+
+  _forEachCellInRing(
+    wx: number,
+    wz: number,
+    minR: number,
+    maxR: number,
+    minWalkable: number,
+    visitor: (gx: number, gz: number, idx: number, cellWx: number, cellWz: number, dist: number) => void
+  ): void {
+    const cx = Number.isFinite(wx) ? wx : this.worldSize * 0.5;
+    const cz = Number.isFinite(wz) ? wz : this.worldSize * 0.5;
+    const rMin = Math.max(0, Math.min(minR, maxR));
+    const rMax = Math.max(rMin + this.cellSize, maxR);
+    const rMin2 = rMin * rMin;
+    const rMax2 = rMax * rMax;
+
+    this._forEachGridCell((gx, gz, idx, cellWx, cellWz) => {
+      if (this._walkable[idx] < minWalkable) return;
+      const dx = cellWx - cx;
+      const dz = cellWz - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < rMin2 || d2 > rMax2) return;
+      visitor(gx, gz, idx, cellWx, cellWz, Math.sqrt(d2));
+    });
+  }
+
+  _forEachExploredSafeCellInRing(
+    wx: number,
+    wz: number,
+    minR: number,
+    maxR: number,
+    maxThreat: number,
+    visitor: (gx: number, gz: number, idx: number, cellWx: number, cellWz: number, dist: number, threat: number) => void
+  ): void {
+    this._forEachCellInRing(wx, wz, minR, maxR, 0.35, (gx, gz, idx, cellWx, cellWz, dist) => {
+      const threat = this.threat[idx];
+      if (threat > maxThreat) return;
+      if (!this._isCellExplored(cellWx, cellWz)) return;
+      visitor(gx, gz, idx, cellWx, cellWz, dist, threat);
+    });
+  }
+
+  /**
+   * Finds the highest-scoring walkable high-ground cell near `(wx, wz)` within `[minR, maxR]`
+   * whose threat does not exceed `maxThreat`. Respects explored fog when present.
+   */
+  findHighGroundNear(wx: number, wz: number, minR = 0, maxR = 32, maxThreat = 8.0): HighGroundSpotResult | null {
+    let best: HighGroundSpotResult | null = null;
+    let bestScore = -Infinity;
+
+    this._forEachExploredSafeCellInRing(wx, wz, minR, maxR, maxThreat, (gx, gz, idx, cellWx, cellWz, dist, threat) => {
+      const hg = this.highGround[idx];
+      if (hg <= 0) return;
+      const control = this.control[idx];
+      const elev = this._cellElev[idx];
+      const score = hg * 3.0 + control * 0.35 - threat * 1.15 - dist * 0.04;
+      if (score > bestScore) {
+        bestScore = score;
+        best = {
+          wx: cellWx,
+          wz: cellWz,
+          x: cellWx,
+          z: cellWz,
+          gx,
+          gz,
+          highGround: hg,
+          elevation: elev,
+          threat,
+          control,
+          score,
+        };
+      }
+    });
+
+    return best;
+  }
+
+  /**
+   * Samples explored-gated Vitrix crystal density at `(wx, wz)` for Chitin mycelial turf staging/retreat.
+   */
+  sampleVitrixTurf(wx: number, wz: number): number {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz)) return 0;
+    if (!this._isCellExplored(wx, wz)) return 0;
+    const { gx, gz } = this.worldToCell(wx, wz);
+    return this._crystalGrid[gz * GRID_SIZE + gx] || 0;
+  }
+
+  /**
+   * Finds the safest explored Vitrix crystal/mycelial turf cell within `maxR` of `(wx, wz)`
+   * (strictly gated by explored fog) for Chitin +8 HP/s turf regen and Biomass Digestion staging.
+   */
+  findBestVitrixTurfSpot(wx: number, wz: number, maxR = 36, maxThreat = 8.0): VitrixTurfSpotResult | null {
+    let best: VitrixTurfSpotResult | null = null;
+    let bestScore = -Infinity;
+
+    this._forEachExploredSafeCellInRing(wx, wz, 0, maxR, maxThreat, (gx, gz, idx, cellWx, cellWz, dist, threat) => {
+      const density = this._crystalGrid[idx];
+      if (density <= 0.05) return;
+      const control = this.control[idx];
+      const score = Math.min(24, density) * 2.4 + control * 0.4 - threat * 1.35 - dist * 0.05;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { wx: cellWx, wz: cellWz, x: cellWx, z: cellWz, gx, gz, vitrixDensity: density, threat, control, score };
+      }
+    });
+
+    return best;
   }
 }

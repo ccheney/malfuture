@@ -21,6 +21,8 @@ import type {
   CoverField,
   CrossingKind,
   DoomsdayTelemetryState,
+  GauntletCheckpoint,
+  GauntletObjective,
   MonolithSiegeState,
   SiegeRole,
   TeamState,
@@ -218,6 +220,8 @@ export interface AIHazardRecord {
   maxHp?: number;
   destroyed?: boolean;
   empRadius?: number;
+  eruptionTimer?: number;
+  eruptionInterval?: number;
 }
 
 export interface AISleeperRecord {
@@ -287,6 +291,23 @@ export interface AINomadicConfigLike {
   salvageRefundMult?: number;
 }
 
+export interface AIGauntletSkydropLike {
+  id: number;
+  team: number;
+  x: number;
+  z: number;
+  remainingSec: number;
+  squad: string[];
+}
+
+export interface AIGauntletRawSnapshot {
+  active?: boolean;
+  objectives?: Array<Partial<GauntletObjective>>;
+  checkpoints?: Array<Partial<GauntletCheckpoint>>;
+  pendingSkydrops?: AIGauntletSkydropLike[];
+  outcome?: string;
+}
+
 export interface AINomadicOasisLike {
   id?: number | string;
   x: number;
@@ -307,6 +328,8 @@ export interface AISimulationLike {
     config?: AINomadicConfigLike;
     activeOases?: AINomadicOasisLike[];
     oases?: AINomadicOasisLike[];
+    getTeamCampSec?: (team: number) => number;
+    yardCampAnchors?: Record<number, { x: number; z: number; campSec: number }>;
     getState?: () => {
       active?: boolean;
       reserveScale?: number;
@@ -314,11 +337,51 @@ export interface AISimulationLike {
       activeOases?: AINomadicOasisLike[];
     };
   } | null;
+  siegeConfig?: {
+    variant?: string;
+    difficulty?: string;
+  } | null;
+  waveSurvival?: {
+    active?: boolean;
+    getSnapshot?: () => {
+      active?: boolean;
+      wave: number;
+      targetWaves?: number | null;
+      phase: string;
+      variant?: string;
+      threatClass?: string;
+      isBossWave?: boolean;
+      activePortals?: Array<{
+        id: string;
+        name?: string;
+        tx?: number;
+        tz?: number;
+        x?: number;
+        z?: number;
+        sector?: string;
+        laneTag?: string;
+      }>;
+      compositionPreview?: Array<{ unitType: string; count: number; veterancy?: number }> | null;
+      timeToNextWave?: number;
+      nextWaveSec?: number;
+      remainingHostiles?: number;
+      activeEvent?: string | null;
+    };
+  } | null;
+  tacticalGauntlet?: {
+    active?: boolean;
+    pendingSkydrops?: AIGauntletSkydropLike[];
+    getSnapshot?: () => AIGauntletRawSnapshot;
+    getState?: () => AIGauntletRawSnapshot;
+  } | null;
+  ionStormActive?: boolean;
+  acidSurgeActive?: boolean;
   alertPings?: Array<{
     id?: number | string;
     kind?: string;
     x?: number;
     z?: number;
+    team?: number;
     label?: string;
     cue?: string | null;
     time?: number;
@@ -327,6 +390,7 @@ export interface AISimulationLike {
   _lastAlertPing?: {
     x?: number;
     z?: number;
+    team?: number;
     kind?: string;
     label?: string;
     cue?: string | null;
@@ -461,7 +525,17 @@ export interface AISimulationLike {
     isVisibleToTeam?: (target: never, team: number) => boolean;
   } | null;
   disasters?: {
-    activeDisaster?: { type?: string; phase?: string; x: number; z: number; radius?: number } | null;
+    activeDisaster?: {
+      type?: string;
+      phase?: string;
+      x: number;
+      z: number;
+      wx?: number;
+      wz?: number;
+      radius?: number;
+    } | null;
+    ionStormActive?: boolean;
+    acidSurgeActive?: boolean;
     crashedHulks?: Array<{ id: number; x: number; z: number; scrapped?: boolean }>;
   } | null;
   worldMechanics?: {
@@ -721,6 +795,7 @@ export interface KnownGeoVent {
   radius: number;
   suppressed: boolean;
   tappedByTeam: number;
+  eruptionTimer?: number;
   lastSeen: number;
 }
 
@@ -977,6 +1052,95 @@ export interface NomadicPerceptionIntel {
   spottedEnemyMcvs: KnownEnemyUnit[];
   ownMcvThreatened: boolean;
   ownMcvThreatPos: { x: number; z: number } | null;
+  stagnantCampSec: number;
+}
+
+export type NomadicIntelSnapshot = NomadicPerceptionIntel;
+
+export type RelicLike = KnownRelic;
+
+export interface WonderPingTarget {
+  x: number;
+  z: number;
+  team: number;
+  time: number;
+}
+
+export interface WaveSurvivalPortalIntel {
+  id: string;
+  name?: string;
+  tx?: number;
+  tz?: number;
+  x: number;
+  z: number;
+  sector?: string;
+  laneTag?: string;
+}
+
+export interface WaveSurvivalCompositionItem {
+  unitType: string;
+  count: number;
+  veterancy?: number;
+}
+
+export interface WaveSurvivalPerceptionIntel {
+  active: boolean;
+  wave: number;
+  targetWaves: number | null;
+  phase: string;
+  variant: string;
+  threatClass: string;
+  isBossWave: boolean;
+  activePortals: WaveSurvivalPortalIntel[];
+  compositionPreview: WaveSurvivalCompositionItem[] | null;
+  nextWaveSec: number;
+  remainingHostiles: number;
+  activeEvent: string | null;
+}
+
+export interface GauntletObjectiveIntel {
+  id: string;
+  label: string;
+  priority: string;
+  kind: string;
+  completed: boolean;
+  failed?: boolean;
+  x?: number;
+  z?: number;
+  tx?: number;
+  tz?: number;
+  radius?: number;
+  sectorId?: string;
+  targetBuildingType?: string;
+  targetBuildingTypes?: string[];
+  targetBuildingIds?: number[];
+}
+
+export interface GauntletCheckpointIntel {
+  id: string;
+  label?: string;
+  x: number;
+  z: number;
+  radius: number;
+  reached: boolean;
+  grantNanoKit?: boolean;
+}
+
+export interface GauntletSkydropIntel {
+  id: number;
+  team: number;
+  x: number;
+  z: number;
+  remainingSec: number;
+  squad: string[];
+}
+
+export interface GauntletPerceptionIntel {
+  active: boolean;
+  objectives: GauntletObjectiveIntel[];
+  checkpoints: GauntletCheckpointIntel[];
+  pendingSkydrops: GauntletSkydropIntel[];
+  outcome?: string;
 }
 
 export interface DoomsdayEnemySummary {
@@ -1027,6 +1191,11 @@ export interface AIPerceptionSnapshot {
   siegeContext?: MonolithSiegeContext | null;
   nomadicIntel?: NomadicPerceptionIntel | null;
   doomsdayIntel?: DoomsdayPerceptionIntel | null;
+  waveSurvivalIntel?: WaveSurvivalPerceptionIntel | null;
+  gauntletIntel?: GauntletPerceptionIntel | null;
+  wonderPingTarget: WonderPingTarget | null;
+  ionStormActive: boolean;
+  acidSurgeActive: boolean;
   myBuildings: AIBuildingState[];
   myUnits: AIUnitState[];
   knownEnemyBuildings: Map<number, KnownEnemyBuilding>;
@@ -1244,6 +1413,13 @@ export class AIPerception {
   knownOasisPings: KnownOasisPing[] = [];
   nomadicIntel: NomadicPerceptionIntel | null = null;
   doomsdayIntel: DoomsdayPerceptionIntel | null = null;
+  waveSurvivalIntel: WaveSurvivalPerceptionIntel | null = null;
+  gauntletIntel: GauntletPerceptionIntel | null = null;
+  wonderPingTarget: WonderPingTarget | null = null;
+  ionStormActive = false;
+  acidSurgeActive = false;
+  _wonderVictoryWasActive = false;
+  _nomadicCampAnchor: { x: number; z: number; campSec: number; lastTime: number } | null = null;
   knownWreckage: KnownWreckage[] = [];
   knownCrashedHulks: KnownCrashedHulk[] = [];
   _cachedSnapshot: AIPerceptionSnapshot | null = null;
@@ -1423,6 +1599,16 @@ export class AIPerception {
 
     // 10. Doomsday Protocol telemetry (strictly FoW-gated enemy domes/power/silos + public telemetry)
     this._updateDoomsdayIntel(myBuildings);
+
+    // 11. Global Wonder Ascendance alert pings (FoW-safe public HUD pings)
+    this._updateWonderPingTarget(myBuildings, fog, now);
+
+    // 12. Active global disaster flags (Ion Storm / Acid Surge)
+    this._updateDisasterFlags();
+
+    // 13. Co-op Siege Protocol & Tactical Gauntlet public mode telemetry
+    this._updateWaveSurvivalIntel();
+    this._updateGauntletIntel();
 
     this._cachedSnapshot = this._buildSnapshot();
     return this._cachedSnapshot;
@@ -1962,19 +2148,44 @@ export class AIPerception {
 
       if (!isExposed && !isVisible && !isExplored) continue;
 
-      const rec: KnownRelic = {
-        id: r.id,
-        x: r.x,
-        z: r.z,
-        carrierId: r.carrierId ?? null,
-        carrierTeam: r.carrierTeam ?? -1,
-        socketBuildingId: r.socketBuildingId ?? null,
-        socketTeam: r.socketTeam ?? -1,
-        exposed: isExposed,
-        visible: isVisible,
-        cooldown: r.cooldown || 0,
-        lastSeen: now,
-      };
+      const prev = this._relicMap.get(r.id);
+      let rec: KnownRelic;
+      if (isExposed || isVisible) {
+        rec = {
+          id: r.id,
+          x: r.x,
+          z: r.z,
+          carrierId: r.carrierId ?? null,
+          carrierTeam: r.carrierTeam ?? -1,
+          socketBuildingId: r.socketBuildingId ?? null,
+          socketTeam: r.socketTeam ?? -1,
+          exposed: isExposed,
+          visible: isVisible,
+          cooldown: r.cooldown || 0,
+          lastSeen: now,
+        };
+      } else if (prev) {
+        rec = {
+          ...prev,
+          exposed: false,
+          visible: false,
+        };
+      } else {
+        if (r.socketBuildingId != null) continue;
+        rec = {
+          id: r.id,
+          x: r.x,
+          z: r.z,
+          carrierId: null,
+          carrierTeam: -1,
+          socketBuildingId: null,
+          socketTeam: -1,
+          exposed: false,
+          visible: false,
+          cooldown: 0,
+          lastSeen: now,
+        };
+      }
       this._relicMap.set(r.id, rec);
 
       if (isExposed) exposedRelics.push(rec);
@@ -2065,6 +2276,21 @@ export class AIPerception {
 
       const key = v.id ?? i;
       const prev = this._geoVentMap.get(key);
+      const suppressed = isVis || ownedByUs ? Boolean(v.suppressed) : Boolean(prev?.suppressed);
+      let eruptionTimer: number | undefined;
+      if (isVis || ownedByUs) {
+        eruptionTimer =
+          typeof v.eruptionTimer === 'number' && Number.isFinite(v.eruptionTimer)
+            ? Math.max(0, v.eruptionTimer)
+            : prev?.eruptionTimer;
+      } else if (prev && typeof prev.eruptionTimer === 'number' && Number.isFinite(prev.eruptionTimer)) {
+        if (suppressed) {
+          eruptionTimer = prev.eruptionTimer;
+        } else {
+          const elapsed = Math.max(0, now - prev.lastSeen);
+          eruptionTimer = Math.max(0, prev.eruptionTimer - elapsed);
+        }
+      }
       this._geoVentMap.set(key, {
         id: key,
         x: pos.x,
@@ -2072,8 +2298,9 @@ export class AIPerception {
         tx: Math.floor(pos.x / TILE_SIZE),
         tz: Math.floor(pos.z / TILE_SIZE),
         radius: v.radius || 5.0,
-        suppressed: isVis || ownedByUs ? Boolean(v.suppressed) : Boolean(prev?.suppressed),
+        suppressed,
         tappedByTeam: isVis || ownedByUs ? (v.tappedByTeam ?? -1) : (prev?.tappedByTeam ?? -1),
+        ...(eruptionTimer !== undefined ? { eruptionTimer } : {}),
         lastSeen: now,
       });
     }
@@ -2650,6 +2877,58 @@ export class AIPerception {
     });
   }
 
+  _forEachAlertPing(
+    now: number,
+    visitor: (ping: {
+      id?: number | string;
+      x: number;
+      z: number;
+      team?: number;
+      kind: string;
+      label: string;
+      cue: string;
+      time: number;
+      fromLast: boolean;
+    }) => void
+  ): void {
+    const sim = this.sim;
+    const pings = sim?.alertPings;
+    if (Array.isArray(pings)) {
+      for (let i = 0; i < pings.length; i++) {
+        const p = pings[i];
+        if (!p || typeof p.x !== 'number' || typeof p.z !== 'number') continue;
+        const pTime = typeof p.time === 'number' && Number.isFinite(p.time) ? p.time : now;
+        visitor({
+          id: p.id,
+          x: p.x,
+          z: p.z,
+          team: p.team,
+          kind: String(p.kind || ''),
+          label: String(p.label || ''),
+          cue: String(p.cue || ''),
+          time: pTime,
+          fromLast: false,
+        });
+      }
+    }
+    const lastPing = sim?._lastAlertPing;
+    if (lastPing && typeof lastPing.x === 'number' && typeof lastPing.z === 'number') {
+      const pTime = typeof lastPing.time === 'number' && Number.isFinite(lastPing.time) ? lastPing.time : now;
+      if (now - pTime <= 60) {
+        visitor({
+          x: lastPing.x,
+          z: lastPing.z,
+          team: lastPing.team,
+          kind: String(lastPing.kind || ''),
+          label: String(lastPing.label || ''),
+          cue: String(lastPing.cue || ''),
+          time: pTime,
+          fromLast: true,
+        });
+      }
+    }
+  }
+
   _updateNomadicOasisPings(fog: AIFogLike | null, now: number): void {
     const sim = this.sim;
     const isOasisLikePing = (kind: string, label: string, cue: string): boolean => {
@@ -2690,33 +2969,13 @@ export class AIPerception {
       });
     };
 
-    const pings = sim?.alertPings;
-    if (Array.isArray(pings)) {
-      for (let i = 0; i < pings.length; i++) {
-        const p = pings[i];
-        if (!p || typeof p.x !== 'number' || typeof p.z !== 'number') continue;
-        const kind = String(p.kind || '');
-        const label = String(p.label || '');
-        const cue = String(p.cue || '');
-        if (!isOasisLikePing(kind, label, cue)) continue;
-        const key = p.id ?? `ping:${Math.round(p.x)}:${Math.round(p.z)}`;
-        recordPing(key, p.x, p.z, kind || 'oasis', label, p.time ?? now);
-      }
-    }
-
-    const lastPing = sim?._lastAlertPing;
-    if (lastPing && typeof lastPing.x === 'number' && typeof lastPing.z === 'number') {
-      const pTime = lastPing.time ?? now;
-      if (now - pTime <= 60) {
-        const kind = String(lastPing.kind || '');
-        const label = String(lastPing.label || '');
-        const cue = String(lastPing.cue || '');
-        if (isOasisLikePing(kind, label, cue)) {
-          const key = `last:${Math.round(lastPing.x)}:${Math.round(lastPing.z)}:${Math.round(pTime)}`;
-          recordPing(key, lastPing.x, lastPing.z, kind || 'oasis', label, pTime);
-        }
-      }
-    }
+    this._forEachAlertPing(now, (p) => {
+      if (!isOasisLikePing(p.kind, p.label, p.cue)) return;
+      const key = p.fromLast
+        ? `last:${Math.round(p.x)}:${Math.round(p.z)}:${Math.round(p.time)}`
+        : (p.id ?? `ping:${Math.round(p.x)}:${Math.round(p.z)}`);
+      recordPing(key, p.x, p.z, p.kind || 'oasis', p.label, p.time);
+    });
 
     const oasisLists = [sim?.nomadic?.activeOases, sim?.nomadic?.oases, sim?.nomadic?.getState?.()?.activeOases];
     for (let li = 0; li < oasisLists.length; li++) {
@@ -2757,6 +3016,7 @@ export class AIPerception {
     if (!nomadicActive) {
       this.nomadicIntel = null;
       this.knownOasisPings = [];
+      this._nomadicCampAnchor = null;
       return;
     }
 
@@ -2883,6 +3143,31 @@ export class AIPerception {
       }
     }
 
+    let stagnantCampSec = 0;
+    if (!primaryYard) {
+      this._nomadicCampAnchor = null;
+    } else {
+      const simCampSec =
+        typeof sim.nomadic?.getTeamCampSec === 'function'
+          ? sim.nomadic.getTeamCampSec(this.team)
+          : sim.nomadic?.yardCampAnchors?.[this.team]?.campSec;
+      if (typeof simCampSec === 'number' && Number.isFinite(simCampSec)) {
+        stagnantCampSec = Math.max(0, simCampSec);
+        this._nomadicCampAnchor = { x: primaryYard.x, z: primaryYard.z, campSec: stagnantCampSec, lastTime: now };
+      } else {
+        const prevAnchor = this._nomadicCampAnchor;
+        if (!prevAnchor || Math.hypot(primaryYard.x - prevAnchor.x, primaryYard.z - prevAnchor.z) > 16.0) {
+          this._nomadicCampAnchor = { x: primaryYard.x, z: primaryYard.z, campSec: 0, lastTime: now };
+          stagnantCampSec = 0;
+        } else {
+          const dt = Math.max(0, now - prevAnchor.lastTime);
+          prevAnchor.campSec += dt;
+          prevAnchor.lastTime = now;
+          stagnantCampSec = prevAnchor.campSec;
+        }
+      }
+    }
+
     this.nomadicIntel = {
       active: true,
       suddenDeathMcv,
@@ -2900,6 +3185,7 @@ export class AIPerception {
       spottedEnemyMcvs,
       ownMcvThreatened,
       ownMcvThreatPos,
+      stagnantCampSec,
     };
   }
 
@@ -3031,6 +3317,241 @@ export class AIPerception {
     };
   }
 
+  _updateWonderPingTarget(myBuildings: AIBuildingState[], fog: AIFogLike | null, now: number): void {
+    const sim = this.sim;
+    const wv = sim?.strategy?.wonderVictory;
+    const isWonderPing = (kind: string, cue: string): boolean =>
+      kind === 'wonder' || kind === 'wonder_ascendance' || cue === 'wonder_ascendance';
+
+    const inferPingTeam = (x: number, z: number, rawTeam: number | undefined): number => {
+      if (typeof rawTeam === 'number' && Number.isFinite(rawTeam) && rawTeam >= 0) return rawTeam;
+      if (Array.isArray(sim?.alerts)) {
+        for (let i = sim.alerts.length - 1; i >= 0; i--) {
+          const a = sim.alerts[i];
+          if (
+            a &&
+            a.type === 'wonder' &&
+            typeof a.team === 'number' &&
+            a.team >= 0 &&
+            typeof a.x === 'number' &&
+            typeof a.z === 'number' &&
+            Math.hypot(a.x - x, a.z - z) <= 10
+          ) {
+            return a.team;
+          }
+        }
+      }
+      if (wv?.active && typeof wv.team === 'number' && wv.team >= 0) {
+        return wv.team;
+      }
+      return -1;
+    };
+
+    const considerPing = (x: number, z: number, rawTeam: number | undefined, pingTime: number): void => {
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      const team = inferPingTeam(x, z, rawTeam);
+      if (team >= 0 && !this.isEnemy(team)) return;
+      if (team < 0 && myBuildings.some((b) => b.type === 'wonder' && Math.hypot(b.x - x, b.z - z) <= 10)) {
+        return;
+      }
+      const prev = this.wonderPingTarget;
+      if (!prev || pingTime >= prev.time) {
+        this.wonderPingTarget = { x, z, team, time: pingTime };
+      }
+    };
+
+    this._forEachAlertPing(now, (p) => {
+      if (!isWonderPing(p.kind, p.cue)) return;
+      considerPing(p.x, p.z, p.team, p.time);
+    });
+
+    if (wv?.active) {
+      this._wonderVictoryWasActive = true;
+    } else if (this._wonderVictoryWasActive && wv && !wv.active) {
+      this._wonderVictoryWasActive = false;
+      this.wonderPingTarget = null;
+    }
+
+    // Clear stale ping if live FoW inspects the pinged location and confirms no enemy wonder stands there
+    if (this.wonderPingTarget && isWorldVis(fog, this.wonderPingTarget.x, this.wonderPingTarget.z)) {
+      let hasEnemyWonderAtPing = false;
+      for (const eb of this.knownEnemyBuildings.values()) {
+        if (eb.type === 'wonder' && Math.hypot(eb.x - this.wonderPingTarget.x, eb.z - this.wonderPingTarget.z) <= 12) {
+          hasEnemyWonderAtPing = true;
+          break;
+        }
+      }
+      if (!hasEnemyWonderAtPing && now - this.wonderPingTarget.time > 2.0) {
+        this.wonderPingTarget = null;
+      }
+    }
+  }
+
+  _updateDisasterFlags(): void {
+    const sim = this.sim;
+    const activeType = sim?.disasters?.activeDisaster?.type;
+    const activePhase = sim?.disasters?.activeDisaster?.phase;
+    const isEffectPhase = !activePhase || activePhase === 'active';
+    this.ionStormActive = Boolean(
+      sim?.disasters?.ionStormActive || sim?.ionStormActive || (activeType === 'ion_storm' && isEffectPhase)
+    );
+    this.acidSurgeActive = Boolean(
+      sim?.disasters?.acidSurgeActive || sim?.acidSurgeActive || (activeType === 'acid_surge' && isEffectPhase)
+    );
+  }
+
+  _updateWaveSurvivalIntel(): void {
+    const sim = this.sim;
+    if (sim?.gameMode !== 'siege_protocol' && !sim?.waveSurvival) {
+      this.waveSurvivalIntel = null;
+      return;
+    }
+    const ws = sim.waveSurvival;
+    const raw = typeof ws?.getSnapshot === 'function' ? ws.getSnapshot() : null;
+    if (!raw) {
+      this.waveSurvivalIntel = null;
+      return;
+    }
+    const portals: WaveSurvivalPortalIntel[] = [];
+    const rawPortals = Array.isArray(raw.activePortals) ? raw.activePortals : [];
+    for (let i = 0; i < rawPortals.length; i++) {
+      const p = rawPortals[i];
+      if (!p) continue;
+      const pos = resolveFeaturePos(sim, p);
+      if (!pos) continue;
+      portals.push({
+        id: String(p.id),
+        name: p.name,
+        tx: p.tx,
+        tz: p.tz,
+        x: pos.x,
+        z: pos.z,
+        sector: p.sector,
+        laneTag: p.laneTag,
+      });
+    }
+    const targetWaves = raw.targetWaves === undefined ? null : raw.targetWaves;
+    const variant = String(
+      raw.variant ??
+        sim.siegeConfig?.variant ??
+        (targetWaves === null ? 'endless' : targetWaves <= 15 ? 'holdout_15' : 'holdout_20')
+    );
+    const nextWaveSec =
+      typeof raw.nextWaveSec === 'number' && Number.isFinite(raw.nextWaveSec)
+        ? Math.max(0, raw.nextWaveSec)
+        : typeof raw.timeToNextWave === 'number' && Number.isFinite(raw.timeToNextWave)
+          ? Math.max(0, raw.timeToNextWave)
+          : 0;
+    this.waveSurvivalIntel = {
+      active: raw.active !== undefined ? Boolean(raw.active) : ws?.active !== false,
+      wave: raw.wave ?? 0,
+      targetWaves,
+      phase: String(raw.phase || 'grace'),
+      variant,
+      threatClass: String(raw.threatClass || 'probe'),
+      isBossWave: Boolean(raw.isBossWave),
+      activePortals: portals,
+      compositionPreview: Array.isArray(raw.compositionPreview)
+        ? raw.compositionPreview.map((c) => ({
+            unitType: String(c.unitType),
+            count: Number(c.count) || 0,
+            ...(c.veterancy !== undefined ? { veterancy: c.veterancy } : {}),
+          }))
+        : null,
+      nextWaveSec,
+      remainingHostiles: raw.remainingHostiles ?? 0,
+      activeEvent: raw.activeEvent ?? null,
+    };
+  }
+
+  _updateGauntletIntel(): void {
+    const sim = this.sim;
+    if (sim?.gameMode !== 'tactical_gauntlet' && !sim?.tacticalGauntlet?.active) {
+      this.gauntletIntel = null;
+      return;
+    }
+    const tg = sim.tacticalGauntlet;
+    if (!tg) {
+      this.gauntletIntel = null;
+      return;
+    }
+    const raw =
+      typeof tg.getSnapshot === 'function'
+        ? tg.getSnapshot()
+        : typeof tg.getState === 'function'
+          ? tg.getState()
+          : null;
+    if (!raw) {
+      this.gauntletIntel = null;
+      return;
+    }
+    const rawObjectives = Array.isArray(raw.objectives) ? raw.objectives : [];
+    const objectives: GauntletObjectiveIntel[] = [];
+    for (let i = 0; i < rawObjectives.length; i++) {
+      const o = rawObjectives[i];
+      if (!o || typeof o !== 'object') continue;
+      const pos = resolveFeaturePos(sim, o as AIHazardRecord);
+      objectives.push({
+        id: String(o.id ?? i),
+        label: String(o.label ?? ''),
+        priority: String(o.priority ?? 'primary'),
+        kind: String(o.kind ?? 'destroy'),
+        completed: Boolean(o.completed),
+        ...(o.failed !== undefined ? { failed: Boolean(o.failed) } : {}),
+        ...(pos ? { x: pos.x, z: pos.z } : {}),
+        ...(typeof o.tx === 'number' ? { tx: o.tx } : {}),
+        ...(typeof o.tz === 'number' ? { tz: o.tz } : {}),
+        ...(typeof o.radius === 'number' ? { radius: o.radius } : {}),
+        ...(typeof o.sectorId === 'string' ? { sectorId: o.sectorId } : {}),
+        ...(typeof o.targetBuildingType === 'string' ? { targetBuildingType: o.targetBuildingType } : {}),
+        ...(Array.isArray(o.targetBuildingTypes) ? { targetBuildingTypes: o.targetBuildingTypes.map(String) } : {}),
+        ...(Array.isArray(o.targetBuildingIds) ? { targetBuildingIds: o.targetBuildingIds.map(Number) } : {}),
+      });
+    }
+    const rawCheckpoints = Array.isArray(raw.checkpoints) ? raw.checkpoints : [];
+    const checkpoints: GauntletCheckpointIntel[] = [];
+    for (let i = 0; i < rawCheckpoints.length; i++) {
+      const c = rawCheckpoints[i];
+      if (!c || typeof c !== 'object') continue;
+      const pos = resolveFeaturePos(sim, c as AIHazardRecord);
+      if (!pos) continue;
+      checkpoints.push({
+        id: String(c.id ?? i),
+        ...(typeof c.label === 'string' ? { label: c.label } : {}),
+        x: pos.x,
+        z: pos.z,
+        radius: typeof c.radius === 'number' && Number.isFinite(c.radius) ? c.radius : 8,
+        reached: Boolean(c.reached),
+        ...(c.grantNanoKit !== undefined ? { grantNanoKit: Boolean(c.grantNanoKit) } : {}),
+      });
+    }
+    const rawSkydrops = Array.isArray(raw.pendingSkydrops)
+      ? raw.pendingSkydrops
+      : Array.isArray(tg.pendingSkydrops)
+        ? tg.pendingSkydrops
+        : [];
+    const pendingSkydrops: GauntletSkydropIntel[] = [];
+    for (let i = 0; i < rawSkydrops.length; i++) {
+      const sd = rawSkydrops[i];
+      if (!sd || (typeof sd.team === 'number' && !this.isAlly(sd.team))) continue;
+      pendingSkydrops.push({
+        id: sd.id,
+        team: sd.team,
+        x: sd.x,
+        z: sd.z,
+        remainingSec: sd.remainingSec,
+        squad: Array.isArray(sd.squad) ? [...sd.squad] : [],
+      });
+    }
+    this.gauntletIntel = {
+      active: raw.active !== undefined ? Boolean(raw.active) : Boolean(tg.active),
+      objectives,
+      checkpoints,
+      pendingSkydrops,
+      ...(typeof raw.outcome === 'string' ? { outcome: raw.outcome } : {}),
+    };
+  }
+
   _buildSnapshot(): AIPerceptionSnapshot {
     return {
       time: this.sim?.time || 0,
@@ -3068,6 +3589,11 @@ export class AIPerception {
       knownCrashedHulks: this.knownCrashedHulks,
       nomadicIntel: this.nomadicIntel,
       doomsdayIntel: this.doomsdayIntel,
+      waveSurvivalIntel: this.waveSurvivalIntel,
+      gauntletIntel: this.gauntletIntel,
+      wonderPingTarget: this.wonderPingTarget ? { ...this.wonderPingTarget } : null,
+      ionStormActive: this.ionStormActive,
+      acidSurgeActive: this.acidSurgeActive,
       underAttack: this.underAttack,
       baseThreatPos: this.baseThreatPos ? { ...this.baseThreatPos } : null,
       recentDamageEvents: this.recentDamageEvents,

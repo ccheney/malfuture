@@ -31,6 +31,8 @@ import { AIInfluenceMap } from './ai/influenceMap.js';
 import { AIUtilityBrain, type AIBrainState, type AIPersonalityId } from './ai/utilityBrain.js';
 import { AIEconomicSolver } from './ai/economicSolver.js';
 import { AISquadCommander } from './ai/squadCommander.js';
+import { shouldNomadicRelocateProactively } from './ai/modeAdapters.js';
+import { packRustbornFacilitiesForMigration } from './ai/factionTactics.js';
 
 export type {
   AIDifficultyConfig,
@@ -302,7 +304,11 @@ export class AICommander implements AIControllerState {
       }
 
       const primaryYard = yards.find((y) => (y.buildProgress ?? 1.0) >= 1.0 && !y.packing);
-      const localDepleted = Boolean(nom.localReserves?.depleted && brainState.shouldRelocate);
+      const proactiveRelocate =
+        now >= 120 &&
+        Boolean(nom.localReserves && nom.localReserves.combinedPct < 0.5) &&
+        shouldNomadicRelocateProactively(nom, nom.stagnantCampSec ?? 0);
+      const localDepleted = Boolean((nom.localReserves?.depleted && brainState.shouldRelocate) || proactiveRelocate);
       if (primaryYard && localDepleted && now - this._lastDeployTime >= 4.0) {
         const basin = this.influenceMap.findBestRelocationBasin?.(primaryYard.x, primaryYard.z, { minDist: 48 });
         if (!basin) {
@@ -335,11 +341,25 @@ export class AICommander implements AIControllerState {
 
       this._cancelQueuesBeforeSell();
 
+      // Rustborn Nomads pack mobile factories/droidbays instead of selling them during migration
+      const factionId = sim?.teams?.[this.team]?.faction || sim?.teams?.[this.team]?.factionId || '';
+      const packedFacilityIds = new Set<number>();
+      if (factionId === 'rustborn') {
+        const packed = packRustbornFacilitiesForMigration(sim, this.team, myBuildings);
+        for (let pi = 0; pi < packed.length; pi++) packedFacilityIds.add(packed[pi]);
+      }
+
       // Sell immobile / obsolete structures around the packing Yard for the 85% salvage refund
       const multiYard = yards.length > 1;
       for (let i = 0; i < myBuildings.length; i++) {
         const b = myBuildings[i];
         if (!b || b.hp <= 0 || b.type === 'yard' || b.id === yard.id) continue;
+        if (
+          packedFacilityIds.has(b.id) ||
+          (factionId === 'rustborn' && (b.type === 'factory' || b.type === 'droidbay') && b.packing)
+        ) {
+          continue;
+        }
         if (multiYard && Math.hypot(b.x - yard.x, b.z - yard.z) > 34) continue;
         this._sellBuildingForMigration(b.id);
       }

@@ -13,7 +13,9 @@
 
 import { FACTIONS, resolveUnitDef } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
-import { DOCTRINES, DIRECTIVES } from '../strategySystem.js';
+import { DOCTRINES, DIRECTIVES, getWonderStageCost } from '../strategySystem.js';
+import { evaluateCrisisState, type AICrisisStage, type AICrisisState } from './crisisResponse.js';
+import { getSiegeProtocolDirective } from './modeAdapters.js';
 import type { AIInfluenceMap } from './influenceMap.js';
 import {
   getMonolithSiegeContext,
@@ -28,6 +30,12 @@ import {
 export type AIPersonalityId = 'turtle' | 'harass' | 'boom' | 'relic_hunter' | 'siege';
 
 export type AIOpenerId = 'balanced' | 'fast_expand' | 'raider_tempo' | 'air_striker' | 'fortress' | 'tech_boom';
+
+export type { AICrisisStage, AICrisisState };
+
+type ExtendedDifficultyConfig = AIDifficultyConfig & {
+  earlyHarassSec?: number;
+};
 
 export interface AIGoalScores {
   defendHome: number;
@@ -61,6 +69,11 @@ export interface AIBrainState {
   shouldTech: boolean;
   allInPush?: boolean;
   contestKind?: 'sacred' | 'wonder' | 'relic' | null;
+  crisisStage?: AICrisisStage;
+  crisisState?: AICrisisState;
+  crisisTimeLeft?: number;
+  crisisTargetPos?: { x: number; z: number } | null;
+  crisisTargetBuildingId?: number | null;
   shouldRelocate?: boolean;
   mcvEmergency?: boolean;
   relocationUrgency?: number;
@@ -240,7 +253,7 @@ export function selectPersonality(
     if (diffId === 'easy') {
       if (k === 'harass') w *= 0.45;
       if (k === 'turtle' || k === 'boom') w *= 1.35;
-    } else if (diffId === 'brutal' || diffId === 'unfair') {
+    } else if (diffId === 'hard' || diffId === 'brutal' || diffId === 'unfair') {
       if (k === 'boom' || k === 'harass' || k === 'siege' || k === 'relic_hunter') w *= 1.1;
     }
     weights[k] = w;
@@ -454,6 +467,10 @@ export class AIUtilityBrain {
       shouldTech: false,
       allInPush: false,
       contestKind: null,
+      crisisStage: 'none',
+      crisisTimeLeft: undefined,
+      crisisTargetPos: null,
+      crisisTargetBuildingId: null,
       targetWaveSize: Math.max(6, this.diffConfig.minWaveSize ?? 8),
       readyCombatCount: 0,
       harvRaidTarget: null,
@@ -565,6 +582,286 @@ export class AIUtilityBrain {
     return threat;
   }
 
+  _getWonderStageCost(sim: AISimulationLike | null | undefined): { credits: number; alloy: number } {
+    const strat = sim?.strategy as
+      | { getWonderStageCost?: (team: number) => { vtx?: number; credits?: number; alloy?: number } | null }
+      | null
+      | undefined;
+    const custom = strat?.getWonderStageCost?.(this.teamId);
+    if (custom && (typeof custom.credits === 'number' || typeof custom.vtx === 'number')) {
+      return {
+        credits: custom.credits ?? custom.vtx ?? 2200,
+        alloy: custom.alloy ?? 750,
+      };
+    }
+    const cost = getWonderStageCost(sim, this.teamId);
+    return {
+      credits: Number.isFinite(cost?.vtx) ? cost.vtx : 2200,
+      alloy: Number.isFinite(cost?.alloy) ? cost.alloy : 750,
+    };
+  }
+
+  _evaluateCrisis(
+    sim: AISimulationLike | null | undefined,
+    snap: Partial<AIPerceptionSnapshot>,
+    siegeCtx: ReturnType<typeof getMonolithSiegeContext>,
+    siegeRole: string | null
+  ): {
+    allInPush: boolean;
+    contestKind: 'sacred' | 'wonder' | 'relic' | null;
+    crisisStage: AICrisisStage;
+    crisisTimeLeft: number | undefined;
+    crisisTargetPos: { x: number; z: number } | null;
+    crisisTargetBuildingId: number | null;
+    enemyKothCountdown: boolean;
+    enemyWonderCountdown: boolean;
+    enemyRelicCountdown: boolean;
+  } {
+    const sacredV = sim?.worldMechanics?.sacredVictory;
+    const enemyKothCountdown =
+      !siegeCtx &&
+      Boolean(
+        sim?.mutators?.sacredVictory !== false &&
+        sacredV?.active &&
+        sacredV.team !== undefined &&
+        this._isEnemyTeam(sim, sacredV.team)
+      );
+    const wonderV = sim?.strategy?.wonderVictory;
+    const enemyWonderCountdown = Boolean(wonderV?.active && this._isEnemyTeam(sim, wonderV.team));
+    const relicV = sim?.relics?.ascendance;
+    const enemyRelicCountdown =
+      !siegeCtx &&
+      Boolean(
+        sim?.mutators?.relicVictory !== false &&
+        relicV?.active &&
+        relicV.team !== undefined &&
+        this._isEnemyTeam(sim, relicV.team)
+      );
+    const attackerClockAllIn = Boolean(siegeRole === 'attacker' && siegeCtx && siegeCtx.clockRemainingSec <= 150);
+
+    const findRelicTarget = (
+      targetTeam?: number
+    ): { pos: { x: number; z: number } | null; buildingId: number | null } => {
+      const pool = [...(snap.exposedRelics || []), ...(sim?.relics?.relics || [])];
+      for (let i = 0; i < pool.length; i++) {
+        const r = pool[i];
+        if (!r || r.socketBuildingId == null) continue;
+        const ownerTeam = r.socketTeam ?? r.carrierTeam;
+        if (targetTeam !== undefined ? ownerTeam === targetTeam : this._isEnemyTeam(sim, ownerTeam)) {
+          return { pos: { x: r.x, z: r.z }, buildingId: r.socketBuildingId };
+        }
+      }
+      return { pos: null, buildingId: null };
+    };
+
+    const findWonderTarget = (
+      targetTeam?: number,
+      buildingIdHint?: number | null
+    ): { pos: { x: number; z: number } | null; buildingId: number | null } => {
+      const known = snap.knownEnemyBuildings;
+      if (known && typeof known.get === 'function' && buildingIdHint != null) {
+        const kb = known.get(buildingIdHint);
+        if (kb) return { pos: { x: kb.x, z: kb.z }, buildingId: kb.id };
+      }
+      if (known && typeof known.values === 'function') {
+        for (const kb of known.values()) {
+          if (!kb || kb.type !== 'wonder') continue;
+          if (targetTeam === undefined || kb.team === targetTeam) {
+            return { pos: { x: kb.x, z: kb.z }, buildingId: kb.id };
+          }
+        }
+      }
+      const pings = sim?.alertPings || [];
+      for (let i = pings.length - 1; i >= 0; i--) {
+        const p = pings[i];
+        if (p && p.kind === 'wonder' && Number.isFinite(p.x) && Number.isFinite(p.z)) {
+          return { pos: { x: p.x!, z: p.z! }, buildingId: buildingIdHint ?? null };
+        }
+      }
+      return { pos: null, buildingId: buildingIdHint ?? null };
+    };
+
+    const findSacredTarget = (targetTeam?: number): { x: number; z: number } | null => {
+      const sites = snap.knownSacredSites || [];
+      for (let i = 0; i < sites.length; i++) {
+        const s = sites[i];
+        if (!s || s.owner === undefined || s.owner < 0) continue;
+        if (targetTeam !== undefined ? s.owner === targetTeam : this._isEnemyTeam(sim, s.owner)) {
+          return { x: s.x, z: s.z };
+        }
+      }
+      return null;
+    };
+
+    type CountdownEntry = {
+      kind: 'sacred' | 'wonder' | 'relic' | 'siege';
+      timeLeft: number;
+      targetPos: { x: number; z: number } | null;
+      targetBuildingId: number | null;
+    };
+    const activeCountdowns: CountdownEntry[] = [];
+    if (enemyRelicCountdown) {
+      const tl = typeof relicV?.timeLeft === 'number' && Number.isFinite(relicV.timeLeft) ? relicV.timeLeft : 180;
+      const t = findRelicTarget(relicV?.team);
+      activeCountdowns.push({ kind: 'relic', timeLeft: tl, targetPos: t.pos, targetBuildingId: t.buildingId });
+    }
+    if (enemyWonderCountdown) {
+      const tl = typeof wonderV?.timeLeft === 'number' && Number.isFinite(wonderV.timeLeft) ? wonderV.timeLeft : 180;
+      const t = findWonderTarget(wonderV?.team, wonderV?.buildingId);
+      activeCountdowns.push({ kind: 'wonder', timeLeft: tl, targetPos: t.pos, targetBuildingId: t.buildingId });
+    }
+    if (enemyKothCountdown) {
+      const tl = typeof sacredV?.timeLeft === 'number' && Number.isFinite(sacredV.timeLeft) ? sacredV.timeLeft : 180;
+      activeCountdowns.push({
+        kind: 'sacred',
+        timeLeft: tl,
+        targetPos: findSacredTarget(sacredV?.team),
+        targetBuildingId: null,
+      });
+    }
+
+    // Pick contestKind by shortest timeLeft across active relic / wonder / sacred countdowns
+    activeCountdowns.sort((a, b) => a.timeLeft - b.timeLeft);
+    const contestKind: 'sacred' | 'wonder' | 'relic' | null =
+      activeCountdowns.length > 0 && activeCountdowns[0].kind !== 'siege' ? activeCountdowns[0].kind : null;
+
+    const findKnownEnemyBasePos = (): { x: number; z: number } | null => {
+      const known = snap.knownEnemyBuildings;
+      if (known && typeof known.values === 'function') {
+        let fallback: { x: number; z: number } | null = null;
+        for (const kb of known.values()) {
+          if (!kb) continue;
+          if (kb.type === 'yard') return { x: kb.x, z: kb.z };
+          if (!fallback) fallback = { x: kb.x, z: kb.z };
+        }
+        if (fallback) return fallback;
+      }
+      const inf = snap.inferredEnemyBases?.[0];
+      return inf ? { x: inf.x, z: inf.z } : null;
+    };
+
+    if (attackerClockAllIn && siegeCtx) {
+      activeCountdowns.push({
+        kind: 'siege',
+        timeLeft: siegeCtx.clockRemainingSec,
+        targetPos: findKnownEnemyBasePos(),
+        targetBuildingId: null,
+      });
+      activeCountdowns.sort((a, b) => a.timeLeft - b.timeLeft);
+    }
+
+    const allInPush = enemyKothCountdown || enemyWonderCountdown || enemyRelicCountdown || attackerClockAllIn;
+
+    if (this.difficulty === 'easy') {
+      return {
+        allInPush,
+        contestKind,
+        crisisStage: 'none',
+        crisisTimeLeft: undefined,
+        crisisTargetPos: null,
+        crisisTargetBuildingId: null,
+        enemyKothCountdown,
+        enemyWonderCountdown,
+        enemyRelicCountdown,
+      };
+    }
+
+    if (activeCountdowns.length > 0) {
+      const top = activeCountdowns[0];
+      const crisisStage: AICrisisStage =
+        top.timeLeft <= 60 ? 'desperation' : top.timeLeft <= 180 ? 'mobilize' : 'alert';
+      return {
+        allInPush,
+        contestKind,
+        crisisStage,
+        crisisTimeLeft: top.timeLeft,
+        crisisTargetPos: top.targetPos,
+        crisisTargetBuildingId: top.targetBuildingId,
+        enemyKothCountdown,
+        enemyWonderCountdown,
+        enemyRelicCountdown,
+      };
+    }
+
+    // Pre-countdown warnings -> 'alert' stage on Normal+
+    let alertPos: { x: number; z: number } | null = null;
+    let alertBuildingId: number | null = null;
+    let hasAlert = false;
+
+    const hudCounts = sim?.relics?.getHudSummary?.()?.teamCounts;
+    if (hudCounts && !siegeCtx && sim?.mutators?.relicVictory !== false) {
+      for (const [teamKey, count] of Object.entries(hudCounts)) {
+        const tId = Number(teamKey);
+        if (count >= 2 && this._isEnemyTeam(sim, tId)) {
+          hasAlert = true;
+          const t = findRelicTarget(tId);
+          alertPos = t.pos;
+          alertBuildingId = t.buildingId;
+          break;
+        }
+      }
+    }
+    if (!hasAlert && !siegeCtx && sim?.mutators?.relicVictory !== false) {
+      const enemyCoreCounts = new Map<number, number>();
+      const exposed = snap.exposedRelics || [];
+      for (let i = 0; i < exposed.length; i++) {
+        const r = exposed[i];
+        const tId = r?.socketTeam ?? r?.carrierTeam;
+        if (r && tId !== undefined && this._isEnemyTeam(sim, tId)) {
+          const next = (enemyCoreCounts.get(tId) || 0) + 1;
+          enemyCoreCounts.set(tId, next);
+          if (next >= 2) {
+            hasAlert = true;
+            alertPos = { x: r.x, z: r.z };
+            alertBuildingId = r.socketBuildingId ?? null;
+            break;
+          }
+        }
+      }
+    }
+    if (!hasAlert && snap.knownEnemyBuildings && typeof snap.knownEnemyBuildings.values === 'function') {
+      for (const kb of snap.knownEnemyBuildings.values()) {
+        if (kb && kb.type === 'wonder' && (kb.wonderStage ?? 1) >= 2) {
+          hasAlert = true;
+          alertPos = { x: kb.x, z: kb.z };
+          alertBuildingId = kb.id;
+          break;
+        }
+      }
+    }
+    if (!hasAlert && !siegeCtx && sim?.mutators?.sacredVictory !== false) {
+      const enemySacredCounts = new Map<number, number>();
+      const sites = snap.knownSacredSites || [];
+      for (let i = 0; i < sites.length; i++) {
+        const s = sites[i];
+        if (!s || s.owner === undefined || s.owner < 0 || !this._isEnemyTeam(sim, s.owner)) continue;
+        const next = (enemySacredCounts.get(s.owner) || 0) + 1;
+        enemySacredCounts.set(s.owner, next);
+        if (next >= 2) {
+          hasAlert = true;
+          alertPos = { x: s.x, z: s.z };
+          break;
+        }
+      }
+    }
+    if (!hasAlert && siegeRole === 'attacker' && siegeCtx && siegeCtx.clockRemainingSec <= 240) {
+      hasAlert = true;
+      alertPos = findKnownEnemyBasePos();
+    }
+
+    return {
+      allInPush,
+      contestKind,
+      crisisStage: hasAlert ? 'alert' : 'none',
+      crisisTimeLeft: hasAlert && siegeRole === 'attacker' && siegeCtx ? siegeCtx.clockRemainingSec : undefined,
+      crisisTargetPos: alertPos,
+      crisisTargetBuildingId: alertBuildingId,
+      enemyKothCountdown,
+      enemyWonderCountdown,
+      enemyRelicCountdown,
+    };
+  }
+
   evaluate(
     sim: AISimulationLike | null | undefined,
     perceptionSnap: Partial<AIPerceptionSnapshot> = {},
@@ -628,10 +925,10 @@ export class AIUtilityBrain {
       const u = myUnits[i];
       if (!u || u.hp <= 0 || u.isDecoy) continue;
       if (u.type === 'harvester') harvCount++;
-      else if (u.type !== 'mcv') combatUnits.push(u);
+      else if (u.type !== 'mcv' && u.type !== 'salvager') combatUnits.push(u);
     }
 
-    const readyCombatCount = combatUnits.filter((u) => !u.hasRelicId).length;
+    const readyCombatCount = combatUnits.filter((u) => !u.hasRelicId && u.garrisonedIn == null).length;
     const credits = teamState.credits || 0;
     const alloy = teamState.alloy || 0;
     const alloyRateMin = (teamState.alloyIncome || 0) * 60;
@@ -693,35 +990,23 @@ export class AIUtilityBrain {
     // 4. Capture Objectives (Salvage Relays, Sacred Sites, Waystations, Relics, Caches, Tech Landmarks, Ruins, Crossings/Leaks)
     const sceneRulesOn = sim?.mutators?.sceneRules !== false;
     const bridgesOn = sim?.mutators?.bridges !== false;
-    const sacredV = sim?.worldMechanics?.sacredVictory;
-    const enemyKothCountdown =
-      !siegeCtx &&
-      Boolean(
-        sim?.mutators?.sacredVictory !== false &&
-        sacredV?.active &&
-        sacredV.team !== undefined &&
-        this._isEnemyTeam(sim, sacredV.team)
-      );
-    const wonderV = sim?.strategy?.wonderVictory;
-    const enemyWonderCountdown = Boolean(wonderV?.active && this._isEnemyTeam(sim, wonderV.team));
-    const relicV = sim?.relics?.ascendance;
-    const enemyRelicCountdown =
-      !siegeCtx &&
-      Boolean(
-        sim?.mutators?.relicVictory !== false &&
-        relicV?.active &&
-        relicV.team !== undefined &&
-        this._isEnemyTeam(sim, relicV.team)
-      );
-    const attackerClockAllIn = Boolean(siegeRole === 'attacker' && siegeCtx && siegeCtx.clockRemainingSec <= 150);
-    const allInPush = enemyKothCountdown || enemyWonderCountdown || enemyRelicCountdown || attackerClockAllIn;
-    const contestKind: 'sacred' | 'wonder' | 'relic' | null = enemyWonderCountdown
-      ? 'wonder'
-      : enemyKothCountdown
-        ? 'sacred'
-        : enemyRelicCountdown
-          ? 'relic'
-          : null;
+    const crisisState = evaluateCrisisState(
+      sim,
+      this.teamId,
+      snap,
+      (ot) => this._isEnemyTeam(sim, ot),
+      this.difficulty
+    );
+    const siegeProto = getSiegeProtocolDirective(sim, this.teamId, snap);
+    const legacyCrisis = this._evaluateCrisis(sim, snap, siegeCtx, siegeRole);
+    const crisisStage: AICrisisStage = crisisState.stage !== 'none' ? crisisState.stage : legacyCrisis.crisisStage;
+    const contestKind: 'sacred' | 'wonder' | 'relic' | null =
+      crisisState.kind && crisisState.kind !== 'siege_clock' ? crisisState.kind : legacyCrisis.contestKind;
+    const crisisTargetPos = crisisState.targetPos ?? legacyCrisis.crisisTargetPos;
+    const crisisTargetBuildingId = crisisState.targetBuildingId ?? legacyCrisis.crisisTargetBuildingId;
+    const crisisTimeLeft = Number.isFinite(crisisState.timeLeft) ? crisisState.timeLeft : legacyCrisis.crisisTimeLeft;
+    const { enemyKothCountdown, enemyRelicCountdown } = legacyCrisis;
+    const allInPush = legacyCrisis.allInPush || crisisStage === 'mobilize' || crisisStage === 'desperation';
 
     const neutralRelays = (snap.knownRelays || []).filter((n) => n && !this._isAllyTeam(sim, n.owner)).length;
     const unownedSacredSites = (snap.knownSacredSites || []).filter((s) => s && !this._isAllyTeam(sim, s.owner)).length;
@@ -805,10 +1090,19 @@ export class AIUtilityBrain {
     const openerMod = OPENER_MODIFIERS[this.openerId] || OPENER_MODIFIERS.balanced;
     // 5. Launch Attack (STRICT anti-trickle: requires full wave readiness & grace elapsed, unless enemy victory countdown or Siege Clock emergency triggers allInPush)
     const baseMinWave = Math.max(6, this.diffConfig.minWaveSize ?? 8);
-    // Keep early/mid probing brisk when minWaveSize is scaled up for grand late-game armies (12..22),
-    // then ramp cleanly to full grand-battle wave size once the match matures or the army swells.
-    const waveRampFrac = readyCombatCount >= baseMinWave * 1.15 ? 1.0 : time < 210 ? 0.65 : time < 360 ? 0.82 : 1.0;
-    const rampedBaseWave = baseMinWave > 10 ? Math.max(8, Math.round(baseMinWave * waveRampFrac)) : baseMinWave;
+    // Ramp wave size purely by match time (never prematurely jumping when total army includes defenders/escorts).
+    const isHighAggroDiff = this.difficulty === 'hard' || this.difficulty === 'brutal' || this.difficulty === 'unfair';
+    let rampedBaseWave: number;
+    if (isHighAggroDiff) {
+      const lateCap = this.difficulty === 'hard' ? 16 : this.difficulty === 'brutal' ? 20 : 22;
+      const waveRampFrac = time < 210 ? 1.0 : time < 360 ? 1.32 : 1.66;
+      rampedBaseWave = Math.min(lateCap, Math.max(baseMinWave, Math.round(baseMinWave * waveRampFrac)));
+    } else if (baseMinWave > 10) {
+      const waveRampFrac = time < 210 ? 0.85 : time < 360 ? 1.0 : 1.25;
+      rampedBaseWave = Math.min(16, Math.max(8, Math.round(baseMinWave * waveRampFrac)));
+    } else {
+      rampedBaseWave = baseMinWave;
+    }
     let targetWaveSize = Math.max(
       6,
       Math.round(rampedBaseWave + (this.personality.waveSizeDelta || 0) + (openerMod.waveDelta || 0))
@@ -831,7 +1125,7 @@ export class AIUtilityBrain {
     const powerRatio = myPower / enemyPower;
 
     let launchRaw = 0.04;
-    if (siegeRole === 'defender') {
+    if (siegeRole === 'defender' || siegeProto.suppressOffensiveWaves) {
       launchRaw = 0.02;
     } else if (allInPush) {
       launchRaw = readyCombatCount >= 4 ? 1.28 : 0.78;
@@ -846,7 +1140,7 @@ export class AIUtilityBrain {
       launchRaw = 0.12 * clamp(readyCombatCount / targetWaveSize, 0, 1);
     }
     const launchAttack =
-      siegeRole === 'defender'
+      siegeRole === 'defender' || siegeProto.suppressOffensiveWaves
         ? 0.02
         : clamp(launchRaw * (allInPush ? Math.max(1.0, w.launchAttack) : w.launchAttack * openerMod.attack), 0, 1.5);
 
@@ -862,18 +1156,27 @@ export class AIUtilityBrain {
       }
     }
     let harassRaw = 0;
-    if (harvRaidChance > 0 && harvRaidTarget && readyCombatCount >= 4 && time >= Math.min(attackGraceSec, 75)) {
+    const extDiff = this.diffConfig as ExtendedDifficultyConfig;
+    const harassTimeGate =
+      extDiff.allowEarlyHarass && typeof extDiff.earlyHarassSec === 'number'
+        ? Math.min(attackGraceSec, extDiff.earlyHarassSec)
+        : Math.min(attackGraceSec, 75);
+    if (harvRaidChance > 0 && harvRaidTarget && readyCombatCount >= 4 && time >= harassTimeGate) {
       harassRaw = 0.35 + harvRaidChance * 0.85 + (underAttack ? -0.25 : 0.1);
     }
     const harassHarvesters = clamp(harassRaw * w.harassHarvesters * openerMod.harass, 0, 1.3);
 
-    // 7. Late-game finishers: Advance Wonder & Build Superweapon
+    // 7. Late-game finishers: Advance Wonder & Build Superweapon (skip Wonder advancement during enemy countdown crisis)
+    const stoppingEnemyCountdown = allInPush;
     let wonderRaw = 0;
-    if (!siegeCtx && allowTech && hasTech) {
+    if (!siegeCtx && !stoppingEnemyCountdown && allowTech && hasTech) {
       const wonderStage = wonder ? (sim?.strategy?.wonderStages?.[wonder.id] ?? wonder.wonderStage ?? 1) : 0;
+      const wonderStageCost = this._getWonderStageCost(sim);
       if (wonder && wonderStage < 3 && (wonder.buildProgress ?? 1) >= 1) {
-        const canStage = credits >= 2200 && alloy >= 750;
+        const canStage = credits >= wonderStageCost.credits && alloy >= wonderStageCost.alloy;
         wonderRaw = canStage ? (doomsdayActive ? 1.05 : 0.92) : doomsdayActive ? 0.52 : 0.42;
+      } else if (!wonder && siegeProto.prioritizeWonder && credits >= 2800 && alloy >= 900) {
+        wonderRaw = 0.85;
       } else if (!wonder && doomsdayActive && time >= 140 && (hasSuperweapon || (credits >= 3200 && alloy >= 1000))) {
         wonderRaw = 0.68;
       } else if (!wonder && time >= 380 && credits >= 3400 && alloy >= 1050) {
@@ -924,7 +1227,7 @@ export class AIUtilityBrain {
     const shouldExpand = expandEconomy >= 0.52;
     const shouldTech = allowTech && techUp >= 0.52;
     const shouldAttackWave =
-      siegeRole === 'defender' || mcvEmergency || (nom?.active && !nom.hasYard)
+      siegeRole === 'defender' || siegeProto.suppressOffensiveWaves || mcvEmergency || (nom?.active && !nom.hasYard)
         ? false
         : allInPush
           ? readyCombatCount >= Math.min(4, targetWaveSize)
@@ -941,6 +1244,11 @@ export class AIUtilityBrain {
       shouldTech,
       allInPush,
       contestKind,
+      crisisStage,
+      crisisState,
+      crisisTimeLeft,
+      crisisTargetPos,
+      crisisTargetBuildingId,
       shouldRelocate,
       mcvEmergency,
       relocationUrgency,
@@ -1049,7 +1357,8 @@ export class AIUtilityBrain {
       }
     }
 
-    // 3. Black Market rebalancing
+    // 3. Black Market rebalancing (including crisis emergency conversions to keep military queues fed)
+    const crisisActive = goal.crisisStage === 'mobilize' || goal.crisisStage === 'desperation';
     if (this._marketCooldown <= 0) {
       const nom = snap.nomadicIntel;
       const ddActive = Boolean(snap.doomsdayIntel?.active || sim.gameMode === 'superweapon_race');
@@ -1059,6 +1368,8 @@ export class AIUtilityBrain {
       const creditCap = teamState.storageCap || 2000;
       const alloyCap = teamState.alloyStorageCap || 1000;
       const hasRefinery = myBuildings.some((b) => b && b.hp > 0 && b.type === 'refinery');
+      const isHighMacroDiff =
+        this.difficulty === 'hard' || this.difficulty === 'brutal' || this.difficulty === 'unfair';
       const alloyBuyFloor = ddActive
         ? hasTech
           ? 950
@@ -1067,15 +1378,25 @@ export class AIUtilityBrain {
           ? 320
           : siegeRole === 'defender'
             ? 240
-            : 120;
+            : isHighMacroDiff
+              ? 360
+              : 120;
       const creditBuyFloor = ddActive ? 1600 : siegeRole ? 1150 : 1400;
       const alloySellFloor = ddActive ? 1600 : siegeRole === 'defender' ? 1100 : 800;
       const emergencyRefSell = Boolean(nom?.active && nom.hasYard && !hasRefinery && credits < 2000 && alloy >= 300);
-      if (emergencyRefSell) {
-        const sellAlloy = Math.min(350, Math.max(120, Math.round((alloy - 120) * 0.6)));
+      const crisisSellAlloy = Boolean(crisisActive && alloy >= 250 && credits < 600 && credits < creditCap - 100);
+      const crisisBuyAlloy = Boolean(crisisActive && credits >= 900 && alloy < 220 && alloy < alloyCap - 40);
+      if (emergencyRefSell || crisisSellAlloy) {
+        const sellAlloy = Math.min(crisisSellAlloy ? 400 : 350, Math.max(120, Math.round((alloy - 100) * 0.6)));
         if (sim.executeNetCommand(this.teamId, 'tradeMarket', { action: 'sell_alloy', amount: sellAlloy })) {
           actions.marketTrade = { action: 'sell_alloy', amount: sellAlloy };
-          this._marketCooldown = 6.0;
+          this._marketCooldown = crisisSellAlloy ? 5.0 : 6.0;
+        }
+      } else if (crisisBuyAlloy) {
+        const spendVtx = Math.min(600, Math.max(200, Math.round((credits - 400) * 0.5)));
+        if (sim.executeNetCommand(this.teamId, 'tradeMarket', { action: 'buy_alloy', amount: spendVtx })) {
+          actions.marketTrade = { action: 'buy_alloy', amount: spendVtx };
+          this._marketCooldown = 5.0;
         }
       } else if (
         !(nom?.active && (goal.shouldRelocate || !hasRefinery)) &&
@@ -1098,12 +1419,13 @@ export class AIUtilityBrain {
       }
     }
 
-    // 4. Advance owned Wonder when rich
-    if (this._wonderCooldown <= 0) {
+    // 4. Advance owned Wonder when rich (skip when stopping an enemy countdown crisis)
+    if (this._wonderCooldown <= 0 && !crisisActive && !goal.allInPush) {
       const wonder = myBuildings.find((b) => b.type === 'wonder' && (b.buildProgress ?? 1.0) >= 1.0);
       if (wonder) {
         const stage = sim.strategy?.wonderStages?.[wonder.id] ?? wonder.wonderStage ?? 1;
-        if (stage < 3 && (teamState.credits || 0) >= 2200 && (teamState.alloy || 0) >= 750) {
+        const wonderCost = this._getWonderStageCost(sim);
+        if (stage < 3 && (teamState.credits || 0) >= wonderCost.credits && (teamState.alloy || 0) >= wonderCost.alloy) {
           if (sim.executeNetCommand(this.teamId, 'advanceWonder', { buildingId: wonder.id })) {
             actions.advancedWonder = wonder.id;
             this._wonderCooldown = 12.0;

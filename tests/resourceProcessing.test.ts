@@ -751,6 +751,8 @@ test('AI economic solver upgrades Refineries and Scrap Smelters when raw buffers
   // Research selection includes upg_crystal_cracking / upg_scrap_smelting when queues are clear.
   ts.queues.research = [];
   ts.research.add('upg_harv_boost');
+  ts.credits = Math.max(ts.credits, 3000);
+  ts.alloy = Math.max(ts.alloy, 1000);
   const myBldgs = sim.buildings.filter((b) => b.team === aiTeam && b.hp > 0);
   const myUnits = sim.units.filter((u) => u.team === aiTeam && u.hp > 0);
   const nextTech = solver.chooseNextResearch(ts, myBldgs, myUnits);
