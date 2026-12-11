@@ -1,0 +1,256 @@
+name: Package release locales
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+      draft:
+        required: true
+        type: string
+      platform:
+        required: true
+        type: string
+      locales:
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: ${{ inputs.platform }} · ${{ inputs.locales }}
+    runs-on: ${{ startsWith(inputs.platform, 'macos-') && 'macos-latest' || inputs.platform == 'windows-x64' && 'windows-latest' || 'ubuntu-22.04' }}
+    env:
+      PLATFORM_KEY: ${{ inputs.platform }}
+      LOCALES: ${{ inputs.locales }}
+    steps:
+      - name: Checkout pinned release source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Install Linux WebKitGTK and bundle dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ inputs.platform == 'macos-x64' && 'x86_64-apple-darwin' || '' }}
+
+      - name: Reuse Rust dependencies across release tags
+        if: runner.os != 'macOS'
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          shared-key: tauri-${{ inputs.platform }}
+          save-if: ${{ github.ref == 'refs/heads/master' && startsWith(inputs.locales, 'en') }}
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Download Studio executables
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@v8
+        with:
+          name: mac-executables
+          path: ${{ runner.temp }}
+
+      - name: Extract and verify only this group's Mac binaries
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          read -ra locales <<< "$LOCALES"
+          files=()
+          for locale in "${locales[@]}"; do files+=("$locale.${PLATFORM_KEY#macos-}"); done
+          zstd -dc --long=30 mac.tar.zst | tar -xf - SHA256SUMS "${files[@]}"
+          for file in "${files[@]}"; do
+            grep -F "  $file" SHA256SUMS | shasum -a 256 --check
+          done
+
+      - name: Setup Apple Developer ID signing & notarization
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for var in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_BASE64; do
+            if [ -z "${!var:-}" ]; then
+              echo "Missing required macOS signing/notarization secret: $var" >&2
+              exit 1
+            fi
+          done
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/malfuture-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          CERT_PATH="$RUNNER_TEMP/developer-id.p12"
+          API_KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+
+          printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n' | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r line; do
+            cleaned=$(printf '%s' "$line" | sed 's/^[[:space:]]*"//; s/"[[:space:]]*$//')
+            [ -n "$cleaned" ] && EXISTING_KEYCHAINS+=("$cleaned")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN_PATH" "${EXISTING_KEYCHAINS[@]}"
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep -F "$APPLE_SIGNING_IDENTITY"
+
+          printf '%s' "$APPLE_API_KEY_BASE64" | tr -d '\r\n' | base64 --decode > "$API_KEY_PATH"
+          chmod 600 "$API_KEY_PATH"
+
+          echo "APPLE_API_KEY_PATH=$API_KEY_PATH" >> "$GITHUB_ENV"
+          echo "MALFUTURE_SIGNING_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+
+      - name: Build or bundle and stage the assigned locales
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          read -ra locales <<< "$LOCALES"
+          NOTARY_PIDS=()
+          STAGED_DMGS=()
+          case "$PLATFORM_KEY" in
+            macos-arm64) target=aarch64-apple-darwin ;;
+            macos-x64) target=x86_64-apple-darwin ;;
+            windows-x64|linux-x64) target='' ;;
+            *) exit 1 ;;
+          esac
+          release_dir="src-tauri/target/${target:+$target/}release"
+          BUNDLE_DIR="$release_dir/bundle"
+
+          for LOCALE in "${locales[@]}"; do
+            echo "=== Packaging $LOCALE for $PLATFORM_KEY ==="
+            rm -rf "$BUNDLE_DIR"
+            export MALFUTURE_BUNDLE_LOCALE="$LOCALE"
+            configs=(--config src-tauri/tauri.release.conf.json --config "src-tauri/locales/tauri.$LOCALE.conf.json")
+            if [[ -z "$target" ]]; then
+              bunx --bun tauri build "${configs[@]}"
+            else
+              mkdir -p "$release_dir"
+              mv "$RUNNER_TEMP/$LOCALE.${PLATFORM_KEY#macos-}" "$release_dir/malfuture"
+              arch="${PLATFORM_KEY#macos-}"
+              if [[ "$arch" == x64 ]]; then arch=x86_64; fi
+              lipo "$release_dir/malfuture" -verify_arch "$arch"
+              bunx --bun tauri bundle --target "$target" "${configs[@]}"
+              APP_PATH="$(find "$BUNDLE_DIR/macos" -maxdepth 1 -name '*.app' -print -quit)"
+              test -n "$APP_PATH" && test -d "$APP_PATH"
+              codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+              xcrun stapler validate "$APP_PATH"
+              spctl --assess --type execute --verbose=4 "$APP_PATH"
+            fi
+
+            OUT_DIR="staged-release/${LOCALE}-${PLATFORM_KEY}"
+            bun tools/package-tauri-locale-assets.mjs stage \
+              "$LOCALE" \
+              "$PLATFORM_KEY" \
+              "$BUNDLE_DIR" \
+              "$OUT_DIR"
+
+            if [[ -n "$target" ]]; then
+              DMG_PATH="${OUT_DIR}/MALFUTURE-${LOCALE}-${PLATFORM_KEY}.dmg"
+              test -f "$DMG_PATH"
+              codesign --force --sign "$APPLE_SIGNING_IDENTITY" --timestamp "$DMG_PATH"
+              STAGED_DMGS+=("$DMG_PATH")
+              # Overlap Apple DMG notarizations in parallel with subsequent locale builds
+              xcrun notarytool submit "$DMG_PATH" \
+                --key "$APPLE_API_KEY_PATH" \
+                --key-id "$APPLE_API_KEY" \
+                --issuer "$APPLE_API_ISSUER" \
+                --wait &
+              NOTARY_PIDS+=($!)
+            fi
+          done
+
+          if [[ -n "$target" ]]; then
+            echo "=== Waiting for ${#NOTARY_PIDS[@]} parallel DMG notarizations ==="
+            for pid in "${NOTARY_PIDS[@]}"; do
+              wait "$pid"
+            done
+            for DMG_PATH in "${STAGED_DMGS[@]}"; do
+              xcrun stapler staple -v "$DMG_PATH"
+              xcrun stapler validate "$DMG_PATH"
+              spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG_PATH"
+            done
+          fi
+
+      - name: Cleanup Apple signing material
+        if: always() && runner.os == 'macOS'
+        run: |
+          if [ -n "${MALFUTURE_SIGNING_KEYCHAIN:-}" ] && [ -f "$MALFUTURE_SIGNING_KEYCHAIN" ]; then
+            security delete-keychain "$MALFUTURE_SIGNING_KEYCHAIN" || true
+          fi
+          if [ -n "${APPLE_API_KEY_PATH:-}" ] && [ -f "$APPLE_API_KEY_PATH" ]; then
+            rm -f "$APPLE_API_KEY_PATH"
+          fi
+
+      - name: Hash packages locally and upload directly to the draft
+        id: upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          DRAFT_ID: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          mkdir -p receipts
+          group="$PLATFORM_KEY-${LOCALES%% *}"
+          echo "group=$group" >> "$GITHUB_OUTPUT"
+          for dir in staged-release/*; do
+            mv "$dir"/*.meta.json receipts/
+            (
+              cd "$dir"
+              if command -v sha256sum >/dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi
+            ) >> "receipts/$group.sha256"
+            for attempt in 1 2 3; do
+              draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" --jq 'select(.draft) | .tag_name')
+              test "$draft" = "$RELEASE_TAG"
+              if gh release upload "$RELEASE_TAG" "$dir"/* --repo "$GITHUB_REPOSITORY" --clobber; then break; fi
+              if [[ "$attempt" == 3 ]]; then exit 1; fi
+              sleep $((attempt * 5))
+            done
+          done
+
+      - name: Pass only checksums and updater metadata to publication
+        uses: actions/upload-artifact@v7
+        with:
+          name: receipts-${{ steps.upload.outputs.group }}
+          path: receipts/
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error

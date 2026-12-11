@@ -2,228 +2,203 @@ name: Release (Web + Desktop)
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (defaults to v<package.json version>)'
+        description: 'Existing release tag (defaults to v<package.json version>)'
         required: false
         type: string
 
+# Only one draft can be promoted and rotated at a time. Never interrupt signing.
+concurrency:
+  group: malfuture-desktop-release
+  cancel-in-progress: false
+
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 jobs:
-  build-tauri:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+      id: ${{ steps.plan.outputs.id }}
+      locales: ${{ steps.plan.outputs.locales }}
+      native: ${{ steps.plan.outputs.native }}
+      mac: ${{ steps.plan.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools/release
+          persist-credentials: false
+      - name: Pin the release commit and open the draft
+        id: plan
+        env:
+          REQUESTED_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/release/desktop.mjs prepare
+
+  studio:
+    name: Compile both Mac architectures on Studio
+    needs: prepare
+    runs-on: malfuture-release-studio
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      LOCALES: ${{ needs.prepare.outputs.locales }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: Build the 16 native executables with persistent Cargo targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$HOME/Library/Caches/malfuture-release"
+          export CARGO_HOME="$root/cargo" RUSTUP_HOME="$root/rustup"
+          PATH="$CARGO_HOME/bin:$HOME/.asdf/installs/bun/$(awk '$1 == "bun" {print $2}' .tool-versions)/bin:/opt/homebrew/bin:$PATH"
+          export PATH CARGO_BUILD_JOBS=8
+          df -h "$root"
+          test "$(df -Pk "$root" | awk 'END {print $4}')" -gt 15728640
+          rustc --version
+          xcodebuild -version
+          bun --version
+          output="$RUNNER_TEMP/mac-binaries"
+          mkdir -p "$output" "$RUNNER_TEMP/intel"
+          # The two Vite builds write dist/. Never share that directory between architectures.
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/intel"
+          read -ra locales <<< "$LOCALES"
+          build_arch() (
+            cd "$1"
+            export CARGO_TARGET_DIR="$root/target-$2"
+            bun install --frozen-lockfile
+            for locale in "${locales[@]}"; do
+              echo "Building $2 $locale"
+              MALFUTURE_BUNDLE_LOCALE="$locale" bunx --bun tauri build --no-bundle --target "$3" \
+                --config src-tauri/tauri.release.conf.json \
+                --config "src-tauri/locales/tauri.$locale.conf.json"
+              cp -c "$CARGO_TARGET_DIR/$3/release/malfuture" "$output/$locale.$2"
+            done
+          )
+          build_arch "$GITHUB_WORKSPACE" arm64 aarch64-apple-darwin &
+          arm=$!
+          build_arch "$RUNNER_TEMP/intel" x64 x86_64-apple-darwin &
+          intel=$!
+          failed=0
+          wait "$arm" || failed=1
+          wait "$intel" || failed=1
+          test "$failed" = 0
+          cd "$output"
+          shasum -a 256 -- *.arm64 *.x64 > SHA256SUMS
+          # A 1 GiB window matches the same embedded media across adjacent 430 MiB executables.
+          COPYFILE_DISABLE=1 tar -cf - -- SHA256SUMS *.arm64 *.x64 | zstd -q -T2 -3 --long=30 -o "$RUNNER_TEMP/mac.tar.zst"
+          ls -lh "$RUNNER_TEMP/mac.tar.zst"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-executables
+          path: ${{ runner.temp }}/mac.tar.zst
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+
+  native:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - platform: macos-latest
-            platformKey: macos-arm64
-            rustTarget: aarch64-apple-darwin
-            args: '--target aarch64-apple-darwin'
-            bundleDir: 'src-tauri/target/aarch64-apple-darwin/release/bundle'
-          - platform: macos-latest
-            platformKey: macos-x64
-            rustTarget: x86_64-apple-darwin
-            args: '--target x86_64-apple-darwin'
-            bundleDir: 'src-tauri/target/x86_64-apple-darwin/release/bundle'
-          - platform: ubuntu-22.04
-            platformKey: linux-x64
-            rustTarget: ''
-            args: ''
-            bundleDir: 'src-tauri/target/release/bundle'
-          - platform: windows-latest
-            platformKey: windows-x64
-            rustTarget: ''
-            args: ''
-            bundleDir: 'src-tauri/target/release/bundle'
+        include: ${{ fromJSON(needs.prepare.outputs.native) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop-packages.yml
+    with:
+      sha: ${{ needs.prepare.outputs.sha }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      draft: ${{ needs.prepare.outputs.id }}
+      platform: ${{ matrix.platform }}
+      locales: ${{ matrix.locales }}
+    secrets: inherit
 
-    runs-on: ${{ matrix.target.platform }}
+  mac:
+    needs: [prepare, studio]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.mac) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop-packages.yml
+    with:
+      sha: ${{ needs.prepare.outputs.sha }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      draft: ${{ needs.prepare.outputs.id }}
+      platform: ${{ matrix.platform }}
+      locales: ${{ matrix.locales }}
+    secrets: inherit
+
+  publish-release:
+    needs: [prepare, native, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Install Linux WebKitGTK & bundle dependencies
-        if: matrix.target.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
         with:
-          node-version: '24'
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+          sparse-checkout: tools
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-
-      - name: Cache Bun dependencies
-        uses: actions/cache@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-${{ runner.os }}-
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target.rustTarget }}
-
-      - name: Rust cache (warm per-platform target & registry)
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: './src-tauri -> target'
-          shared-key: 'tauri-${{ matrix.target.platformKey }}'
-
-      - name: Install frontend dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Setup Apple Developer ID signing & notarization
-        if: startsWith(matrix.target.platform, 'macos')
+          pattern: receipts-*
+          path: receipts
+      - name: Verify the draft, assemble signed updater manifests and publish
         env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ needs.prepare.outputs.id }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: node tools/release/desktop.mjs publish
+
+      - name: Rotate old GitHub Releases (keep latest only, preserve Git tags)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          for var in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_BASE64; do
-            if [ -z "${!var:-}" ]; then
-              echo "Missing required macOS signing/notarization secret: $var" >&2
-              exit 1
-            fi
-          done
+          while IFS= read -r old_tag; do
+            [ -n "$old_tag" ] || continue
+            echo "Pruning old GitHub Release $old_tag (keeping Git tag)..."
+            gh release delete "$old_tag" -R "${{ github.repository }}" --yes
+          done < <(gh release list -R "${{ github.repository }}" --exclude-drafts --limit 100 --json tagName,isLatest \
+            --jq 'map(select(.isLatest | not)) | .[].tagName')
 
-          KEYCHAIN_PATH="$RUNNER_TEMP/malfuture-signing.keychain-db"
-          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
-          CERT_PATH="$RUNNER_TEMP/developer-id.p12"
-          API_KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
-
-          printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n' | base64 --decode > "$CERT_PATH"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-
-          EXISTING_KEYCHAINS=()
-          while IFS= read -r line; do
-            cleaned=$(printf '%s' "$line" | sed 's/^[[:space:]]*"//; s/"[[:space:]]*$//')
-            [ -n "$cleaned" ] && EXISTING_KEYCHAINS+=("$cleaned")
-          done < <(security list-keychains -d user)
-          security list-keychains -d user -s "$KEYCHAIN_PATH" "${EXISTING_KEYCHAINS[@]}"
-          security default-keychain -d user -s "$KEYCHAIN_PATH"
-          rm -f "$CERT_PATH"
-
-          security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep -F "$APPLE_SIGNING_IDENTITY"
-
-          printf '%s' "$APPLE_API_KEY_BASE64" | tr -d '\r\n' | base64 --decode > "$API_KEY_PATH"
-          chmod 600 "$API_KEY_PATH"
-
-          echo "APPLE_API_KEY_PATH=$API_KEY_PATH" >> "$GITHUB_ENV"
-          echo "MALFUTURE_SIGNING_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
-
-      - name: Build, stage, and notarize all 8 locales (${{ matrix.target.platformKey }})
-        shell: bash
+      - name: Delete temporary CI build artifacts for this run
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          PLATFORM_KEY: ${{ matrix.target.platformKey }}
-          TARGET_PLATFORM: ${{ matrix.target.platform }}
-          TAURI_TARGET_ARGS: ${{ matrix.target.args }}
-          BUNDLE_DIR: ${{ matrix.target.bundleDir }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          LOCALES=(en zh-CN ru de es ko ja uk)
-          NOTARY_PIDS=()
-          STAGED_DMGS=()
-
-          for LOCALE in "${LOCALES[@]}"; do
-            echo "=== Building locale ${LOCALE} for ${PLATFORM_KEY} ==="
-            rm -rf "$BUNDLE_DIR"
-            MALFUTURE_BUNDLE_LOCALE="$LOCALE" bunx --bun tauri build \
-              $TAURI_TARGET_ARGS \
-              --config src-tauri/tauri.release.conf.json \
-              --config "src-tauri/locales/tauri.${LOCALE}.conf.json"
-
-            if [[ "$TARGET_PLATFORM" == macos* ]]; then
-              APP_PATH="$(find "$BUNDLE_DIR/macos" -maxdepth 1 -name '*.app' -print -quit)"
-              test -n "$APP_PATH" && test -d "$APP_PATH"
-              codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-              xcrun stapler validate "$APP_PATH"
-              spctl --assess --type execute --verbose=4 "$APP_PATH"
-            fi
-
-            OUT_DIR="staged-release/${LOCALE}-${PLATFORM_KEY}"
-            bun tools/package-tauri-locale-assets.mjs stage \
-              "$LOCALE" \
-              "$PLATFORM_KEY" \
-              "$BUNDLE_DIR" \
-              "$OUT_DIR"
-
-            if [[ "$TARGET_PLATFORM" == macos* ]]; then
-              DMG_PATH="${OUT_DIR}/MALFUTURE-${LOCALE}-${PLATFORM_KEY}.dmg"
-              test -f "$DMG_PATH"
-              codesign --force --sign "$APPLE_SIGNING_IDENTITY" --timestamp "$DMG_PATH"
-              STAGED_DMGS+=("$DMG_PATH")
-              # Overlap Apple DMG notarizations in parallel with subsequent locale builds
-              xcrun notarytool submit "$DMG_PATH" \
-                --key "$APPLE_API_KEY_PATH" \
-                --key-id "$APPLE_API_KEY" \
-                --issuer "$APPLE_API_ISSUER" \
-                --wait &
-              NOTARY_PIDS+=($!)
-            fi
-          done
-
-          if [[ "$TARGET_PLATFORM" == macos* ]]; then
-            echo "=== Waiting for ${#NOTARY_PIDS[@]} parallel DMG notarizations ==="
-            for pid in "${NOTARY_PIDS[@]}"; do
-              wait "$pid"
-            done
-            for DMG_PATH in "${STAGED_DMGS[@]}"; do
-              xcrun stapler staple -v "$DMG_PATH"
-              xcrun stapler validate "$DMG_PATH"
-              spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG_PATH"
-            done
-          fi
-
-      - name: Cleanup Apple signing material
-        if: always() && startsWith(matrix.target.platform, 'macos')
-        run: |
-          if [ -n "${MALFUTURE_SIGNING_KEYCHAIN:-}" ] && [ -f "$MALFUTURE_SIGNING_KEYCHAIN" ]; then
-            security delete-keychain "$MALFUTURE_SIGNING_KEYCHAIN" || true
-          fi
-          if [ -n "${APPLE_API_KEY_PATH:-}" ] && [ -f "$APPLE_API_KEY_PATH" ]; then
-            rm -f "$APPLE_API_KEY_PATH"
-          fi
-
-      - name: Upload staged platform artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: tauri-${{ matrix.target.platformKey }}
-          path: staged-release/
-          retention-days: 1
-          if-no-files-found: error
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" >/dev/null || true
+          done < <(gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false) | .id')
 
   deploy-vercel:
-    needs: [build-tauri]
+    needs: [prepare, native, mac]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -252,73 +227,3 @@ jobs:
             fi
           done
           vercel deploy --prod -y
-
-  publish-release:
-    needs: [build-tauri]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-
-      - name: Download all staged desktop artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: tauri-*
-          path: all-staged
-
-      - name: Assemble per-locale signed updater manifests and SHA256SUMS
-        id: meta
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          TAG="${{ inputs.tag || github.ref_name }}"
-          if [[ "$TAG" != v* ]]; then TAG="v$VERSION"; fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          mkdir -p release-upload
-          find all-staged -type f ! -name '*.meta.json' -exec cp {} release-upload/ \;
-          bun tools/package-tauri-locale-assets.mjs manifests all-staged "$VERSION" "${{ github.repository }}" release-upload
-          (cd release-upload && sha256sum -- * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt .)
-
-      - name: Create, upload, and atomically publish GitHub Release with all locale bundles
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          TAG="${{ steps.meta.outputs.tag }}"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" \
-              --draft \
-              --title "MALFUTURE $TAG" \
-              --notes "Per-locale slim desktop installers, Apple-notarized macOS bundles, SHA256SUMS.txt, and signed updater manifests (\`latest-<locale>.json\`) for macOS, Windows, and Linux. Web production deployment synced on malfuture.com."
-          fi
-          gh release upload "$TAG" release-upload/* --clobber
-          gh release edit "$TAG" --draft=false --latest
-
-      - name: Rotate old GitHub Releases (keep latest only, preserve Git tags)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          while IFS= read -r old_tag; do
-            [ -n "$old_tag" ] || continue
-            echo "Pruning old GitHub Release $old_tag (keeping Git tag)..."
-            gh release delete "$old_tag" -R "${{ github.repository }}" --yes
-          done < <(gh release list -R "${{ github.repository }}" --exclude-drafts --limit 100 --json tagName,isLatest \
-            --jq 'map(select(.isLatest | not)) | .[].tagName')
-
-      - name: Delete temporary CI build artifacts for this run
-        if: always()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          while IFS= read -r id; do
-            [ -n "$id" ] || continue
-            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" >/dev/null || true
-          done < <(gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.expired == false) | .id')

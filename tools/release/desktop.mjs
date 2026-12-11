@@ -1,0 +1,193 @@
+// Release coordination stays on the workflow revision. Every compiler, bundler and
+// web deploy checks out the resolved tag commit, including on a manual retry.
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const locales = ['en', 'zh-CN', 'ru', 'de', 'es', 'ko', 'ja', 'uk'];
+const platforms = {
+  'macos-arm64': ['darwin-aarch64', '.app.tar.gz', '.dmg'],
+  'macos-x64': ['darwin-x86_64', '.app.tar.gz', '.dmg'],
+  'windows-x64': ['windows-x86_64', '-setup.exe', '.msi', '.msi.sig'],
+  'linux-x64': ['linux-x86_64', '.AppImage', '.deb', '.rpm'],
+};
+
+export function schedule() {
+  const native = [];
+  const mac = [];
+  for (const platform of Object.keys(platforms)) {
+    const isMac = platform.startsWith('macos');
+    const size = isMac ? 4 : platform === 'windows-x64' ? 1 : 2;
+    for (let i = 0; i < locales.length; i += size) {
+      (isMac ? mac : native).push({ platform, locales: locales.slice(i, i + size).join(' ') });
+    }
+  }
+  return { mac, native };
+}
+
+export function releaseTag(raw, version) {
+  const tag = raw || 'v' + version;
+  if (!/^v\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(tag)) throw new Error('Expected a vX.Y.Z release tag');
+  return tag;
+}
+
+const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8' }).trim();
+const repo = process.env.GITHUB_REPOSITORY;
+const api = (path, ...args) => gh('api', 'repos/' + repo + '/' + path, ...args);
+const read = (path) => readFileSync(path, 'utf8');
+const tagCommit = (tag) => api('commits/refs/tags/' + tag, '--jq', '.sha');
+
+function prepare() {
+  const tag = releaseTag(process.env.REQUESTED_TAG, JSON.parse(read('package.json')).version);
+  const sha = tagCommit(tag);
+  if (!/^[a-f0-9]{40}$/.test(sha) || (process.env.GITHUB_EVENT_NAME === 'push' && sha !== process.env.GITHUB_SHA)) {
+    throw new Error('Release tag moved or could not be resolved');
+  }
+  const version = api('contents/package.json?ref=' + sha, '--jq', '.content | @base64d | fromjson | .version');
+  if ('v' + version !== tag) throw new Error('Tag and package version disagree');
+  const existing = JSON.parse(api('releases?per_page=100')).find((r) => r.tag_name === tag);
+  if (existing && !existing.draft) throw new Error('Refusing to replace a public release');
+  const id =
+    existing?.id ??
+    api(
+      'releases',
+      '-X',
+      'POST',
+      '-f',
+      'tag_name=' + tag,
+      '-f',
+      'target_commitish=' + sha,
+      '-f',
+      'name=MALFUTURE ' + tag,
+      '-F',
+      'draft=true',
+      '-f',
+      'body=Per-locale desktop installers, notarized macOS bundles, SHA256SUMS.txt and signed updater manifests. Web deployment at malfuture.com.',
+      '--jq',
+      '.id'
+    );
+  console.log('Preparing draft ' + tag + ' at ' + sha);
+  const { native, mac } = schedule();
+  for (const [name, value] of Object.entries({ tag, sha, id, native, mac, locales: locales.join(' ') })) {
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      name + '=' + (Array.isArray(value) ? JSON.stringify(value) : value) + '\n'
+    );
+  }
+}
+
+function expectedPackages() {
+  const packages = new Set();
+  for (const locale of locales) {
+    for (const [platform, [, update, ...rest]] of Object.entries(platforms)) {
+      for (const suffix of [update, update + '.sig', ...rest])
+        packages.add('MALFUTURE-' + locale + '-' + platform + suffix);
+    }
+  }
+  return packages;
+}
+
+function checksums(files) {
+  const sums = new Map();
+  const expected = expectedPackages();
+  for (const file of files.filter((f) => f.endsWith('.sha256'))) {
+    for (const line of read(file).trim().split(/\r?\n/)) {
+      const match = /^([0-9a-f]{64}) [ *](\S+)$/.exec(line);
+      if (!match || !expected.delete(match[2])) throw new Error('Bad or duplicate checksum in ' + file);
+      sums.set(match[2], match[1]);
+    }
+  }
+  if (expected.size) throw new Error('Missing packages: ' + [...expected].join(', '));
+  return sums;
+}
+
+export function verifyAssets(sums, assets, allowIndex = false) {
+  const missing = new Set(sums.keys());
+  const index = new Set(['latest.json', 'SHA256SUMS.txt', ...locales.map((l) => 'latest-' + l + '.json')]);
+  for (const asset of assets) {
+    if (allowIndex && index.has(asset.name)) continue; // Previous draft attempt, replaced before publication.
+    if (
+      !missing.delete(asset.name) ||
+      asset.state !== 'uploaded' ||
+      asset.size <= 0 ||
+      asset.digest !== 'sha256:' + sums.get(asset.name)
+    )
+      throw new Error('Unexpected or corrupt release asset: ' + asset.name);
+  }
+  if (missing.size) throw new Error('Missing draft assets: ' + [...missing].join(', '));
+}
+
+export function assemble(staged, output, tag, repository, assets) {
+  const files = readdirSync(staged, { recursive: true }).map((f) => join(staged, f));
+  const sums = checksums(files);
+  verifyAssets(sums, assets, true);
+  const metadata = new Set();
+  for (const path of files.filter((f) => f.endsWith('.meta.json'))) {
+    const meta = JSON.parse(read(path));
+    const { locale, platformKey, updaterPlatform, updaterAsset, signature } = meta;
+    const spec = platforms[platformKey];
+    const key = locale + '--' + platformKey;
+    if (
+      !locales.includes(locale) ||
+      !spec ||
+      metadata.has(key) ||
+      basename(path) !== key + '.meta.json' ||
+      spec[0] !== updaterPlatform ||
+      updaterAsset !== 'MALFUTURE-' + locale + '-' + platformKey + spec[1] ||
+      !signature ||
+      (createHash('sha256').update(signature).digest('hex') !== sums.get(updaterAsset + '.sig') &&
+        createHash('sha256')
+          .update(signature + '\n')
+          .digest('hex') !== sums.get(updaterAsset + '.sig'))
+    ) {
+      throw new Error('Invalid updater metadata: ' + path);
+    }
+    metadata.add(key);
+  }
+  if (metadata.size !== locales.length * Object.keys(platforms).length)
+    throw new Error('Missing locale/platform metadata');
+  mkdirSync(output, { recursive: true });
+  execFileSync('bun', ['tools/package-tauri-locale-assets.mjs', 'manifests', staged, tag, repository, output], {
+    stdio: 'inherit',
+  });
+  const addFile = (name) =>
+    sums.set(
+      name,
+      createHash('sha256')
+        .update(readFileSync(join(output, name)))
+        .digest('hex')
+    );
+  for (const locale of locales) addFile('latest-' + locale + '.json');
+  addFile('latest.json');
+  const lines = [...sums.keys()].sort().map((file) => sums.get(file) + '  ' + file + '\n');
+  writeFileSync(join(output, 'SHA256SUMS.txt'), lines.join(''));
+  addFile('SHA256SUMS.txt');
+  return sums;
+}
+
+function publish() {
+  const tag = process.env.RELEASE_TAG;
+  const path = 'releases/' + process.env.DRAFT_ID;
+  const assets = () => JSON.parse(api(path + '/assets?per_page=100', '--paginate', '--slurp')).flat();
+  const verifyDraft = () => {
+    const draft = JSON.parse(api(path));
+    if (!draft.draft || draft.tag_name !== tag || tagCommit(tag) !== process.env.RELEASE_SHA)
+      throw new Error('Draft or tag changed');
+  };
+  verifyDraft();
+  const dir = 'release-index';
+  const sums = assemble('receipts', dir, tag, repo, assets());
+  gh('release', 'upload', tag, '--repo', repo, '--clobber', ...readdirSync(dir).map((f) => join(dir, f)));
+  verifyDraft();
+  verifyAssets(sums, assets());
+  api(path, '-X', 'PATCH', '-F', 'draft=false', '-f', 'make_latest=true');
+  console.log('Published ' + tag + ' with ' + sums.size + ' verified files');
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  if (process.argv[2] === 'prepare') prepare();
+  else if (process.argv[2] === 'publish') publish();
+  else throw new Error('Expected prepare or publish');
+}
