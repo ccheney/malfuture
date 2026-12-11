@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { test } from 'vite-plus/test';
+import { Simulation } from '../src/game/simulation.js';
+import { MAPGEN_VERSION, type NetSnapshot } from '../src/game/types.js';
+import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
+import {
+  P2PRoom,
+  CHANNEL_MAX_BUFFERED_BYTES,
+  SNAPSHOT_BACKPRESSURE_BYTES,
+  type DataChannelLike,
+  type PeerConnectionLike,
+} from '../src/net/p2p.js';
+import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
+import { SnapshotAssembler, snapshotFrames } from '../src/net/snapshotFrames.js';
+import { FIELD_NAMES, STRING_VALUES } from '../src/net/snapshotSymbols.js';
+import { must } from './simBatchHelpers.js';
+
+function fixture(): NetSnapshot {
+  return {
+    mapgenVersion: MAPGEN_VERSION,
+    tick: 50,
+    time: 2.5,
+    winner: null,
+    gameOver: false,
+    netSeq: 0xffffffff,
+    serverTime: 1740000000012,
+    teams: [],
+    buildings: [],
+    units: [[1, 'harvester', undefined, false, true, null, '', '😺', '\uFEFFbog', 'Дрон', '风', 'IDLE']],
+    events: [
+      {
+        kind: 'unknown',
+        invisible: undefined,
+        '🇺🇦': '無線',
+        many: Object.fromEntries(Array.from({ length: 40 }, (_, i) => ['a' + i, i])),
+      },
+    ],
+  };
+}
+
+test('v1 snapshot symbols stay stable and encode exact JSON numeric and string semantics', () => {
+  const digest = createHash('sha256')
+    .update(JSON.stringify([FIELD_NAMES, STRING_VALUES]))
+    .digest('hex');
+  assert.equal(digest, '221636c3db10dd8f7896b8caf72850e4a3ed4003f22c81f1b7c0187fa65bb8fa');
+  const input = fixture();
+  input.units.push([
+    -2147483649,
+    -2147483648,
+    -32769,
+    -32768,
+    -1,
+    -0,
+    0,
+    63,
+    127,
+    128,
+    32767,
+    32768,
+    2147483647,
+    2147483648,
+    -163.84,
+    491.51,
+    491.52,
+    1.005,
+    Math.PI,
+    Number.MIN_VALUE,
+    Number.MAX_VALUE,
+    NaN,
+    Infinity,
+    -Infinity,
+  ]);
+  input.units.push(Array.from({ length: 310 }, (_, i) => i / 100));
+  const bytes = must(encodeBinarySnapshot(input));
+  assert.equal(JSON.stringify(decodeBinarySnapshot(bytes)), JSON.stringify(input));
+  const keep = bytes.slice();
+  const other = fixture();
+  other.units.push(['x'.repeat(36000)]);
+  assert.ok(encodeBinarySnapshot(other));
+  assert.deepEqual(bytes, keep);
+  assert.equal(encodeBinarySnapshot({ ...input, units: [['\ud800']] }), null);
+  assert.equal(encodeBinarySnapshot({ ...input, units: [['水'.repeat(30000)]] }), null);
+  const cycle: unknown[] = [];
+  cycle.push(cycle);
+  assert.equal(encodeBinarySnapshot({ ...input, units: [cycle] }), null);
+});
+
+test('binary keyframes and nonconsecutive deltas preserve reconstructed snapshots', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 95, enableAI: false });
+  const base = sim.packNetSnapshot();
+  base.netSeq = 11;
+  const roundTrip = (snap: NetSnapshot) => must(decodeBinarySnapshot(must(encodeBinarySnapshot(snap))));
+  const wireBase = roundTrip(base);
+  assert.deepEqual(wireBase, JSON.parse(JSON.stringify(base)));
+  for (let i = 0; i < 25; i++) sim.step();
+  const delta = sim.packNetSnapshot(base.eventSeq, base);
+  const rebuilt = reconstructFullNetSnapshot(wireBase, roundTrip(delta));
+  assert.deepEqual(rebuilt, reconstructFullNetSnapshot(wireBase, JSON.parse(JSON.stringify(delta))));
+});
+
+test('partial, oversize, malformed and unknown frames cannot complete a snapshot', () => {
+  const reader = new SnapshotAssembler();
+  const payload = must(encodeBinarySnapshot({ ...fixture(), units: [['x'.repeat(51000)]] }));
+  const frames = must(snapshotFrames(payload));
+  assert.equal(frames.length, 4);
+  assert.equal(snapshotFrames(new Uint8Array(CHANNEL_MAX_BUFFERED_BYTES)), null);
+  assert.equal(reader.push(frames[0].buffer), null);
+  assert.equal(reader.push(frames[2].buffer), null);
+  assert.equal(reader.push(frames[3].buffer), null);
+  assert.equal(reader.push(frames[0].buffer, 2), null);
+  const corrupt = frames[0].slice();
+  new DataView(corrupt.buffer).setUint32(4, 0xffffffff);
+  assert.equal(reader.push(corrupt.buffer), null);
+  assert.equal(reader.push(frames[0].buffer.slice(0, 8)), null);
+  const received = frames.map((f) => reader.push(f.buffer));
+  assert.deepEqual(received.at(-1), payload);
+  assert.ok(received.slice(0, -1).every((v) => v === null));
+  assert.equal(decodeBinarySnapshot(payload.subarray(0, payload.length - 1)), null);
+  assert.equal(decodeBinarySnapshot(Uint8Array.of(160, 0)), null);
+  assert.equal(
+    decodeBinarySnapshot(Uint8Array.of(161, 255, 9, 0, ...new TextEncoder().encode('__proto__'), 192)),
+    null
+  );
+});
+
+function channel(room: P2PRoom, id: string, role: 'host' | 'guest') {
+  const writes: Array<string | ArrayBuffer> = [];
+  const dc: DataChannelLike = {
+    readyState: 'open',
+    binaryType: 'blob',
+    bufferedAmount: 0,
+    send: (data) => writes.push(data),
+    close: () => {},
+    onmessage: null,
+    onerror: null,
+    onopen: null,
+    onclose: null,
+  };
+  const peer = room._registerPeer(id, { pc: {} as PeerConnectionLike, dc, role, callsign: id, transport: 'manual' });
+  room._attachDataChannel(peer, dc);
+  const hello = JSON.parse(writes[0] as string);
+  writes.length = 0;
+  return { dc, writes, hello };
+}
+
+test('mixed rooms negotiate independently, reject guest binary input and respect whole-snapshot backpressure', () => {
+  let inbound = 0;
+  const host = new P2PRoom({ onMessage: () => inbound++ });
+  host.role = 'host';
+  const legacy = channel(host, 'legacy', 'guest');
+  const modern = channel(host, 'modern', 'guest');
+  const ids = ['modern', 'legacy'];
+  const snap = fixture();
+  assert.equal(host.sendSnapshotGroup(ids, snap), null);
+  assert.equal(modern.hello.snapshotCodec, 1);
+  legacy.dc.onmessage?.({ data: JSON.stringify({ __p2p: 'hello' }) });
+  modern.dc.onmessage?.({ data: JSON.stringify({ ...modern.hello, snapshotCodec: 99 }) });
+  assert.equal(host.sendSnapshotGroup(ids, snap), null);
+  modern.dc.onmessage?.({ data: JSON.stringify(modern.hello) });
+  assert.deepEqual(host.sendSnapshotGroup(ids, snap)?.delivered, ids);
+  assert.deepEqual(JSON.parse(legacy.writes[0] as string).payload.snap, JSON.parse(JSON.stringify(snap)));
+  const binary = modern.writes[0];
+  assert.ok(binary instanceof ArrayBuffer);
+  modern.dc.onmessage?.({ data: binary });
+  assert.equal(inbound, 0);
+  const guest = new P2PRoom({
+    onMessage: (_, msg) => {
+      inbound++;
+      assert.deepEqual(msg, { t: 'snap', snap: JSON.parse(JSON.stringify(snap)) });
+    },
+  });
+  guest.role = 'guest';
+  guest.hostPeerId = 'authority';
+  const remote = channel(guest, 'authority', 'host');
+  remote.dc.onmessage?.({ data: binary });
+  assert.equal(inbound, 0);
+  remote.dc.onmessage?.({ data: JSON.stringify(modern.hello) });
+  remote.dc.onmessage?.({ data: binary });
+  assert.equal(inbound, 1);
+
+  modern.writes.length = 0;
+  const big = { ...snap, units: [['x'.repeat(58000)]] };
+  modern.dc.bufferedAmount = SNAPSHOT_BACKPRESSURE_BYTES;
+  assert.deepEqual(
+    host.sendSnapshotGroup(['modern'], big, { maxBufferedBytes: SNAPSHOT_BACKPRESSURE_BYTES })?.delivered,
+    []
+  );
+  modern.dc.bufferedAmount = CHANNEL_MAX_BUFFERED_BYTES - 20000;
+  assert.deepEqual(host.sendSnapshotGroup(['modern'], big)?.delivered, []);
+  assert.equal(modern.writes.length, 0);
+  modern.dc.bufferedAmount = 0;
+  assert.deepEqual(host.sendSnapshotGroup(['modern'], big)?.delivered, ['modern']);
+  assert.equal(modern.writes.length, 4);
+  assert.equal(host.sendSnapshotGroup(ids, { ...snap, units: [['x'.repeat(70000)]] }), null);
+});

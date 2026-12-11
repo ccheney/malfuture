@@ -558,6 +558,11 @@ export interface NetRoomLike {
   completeManualAnswerToken?: (answerToken: string) => Promise<unknown>;
   send: (peerId: string, msg: Record<string, unknown>, opts?: SendFrameOptions) => unknown;
   broadcast: (msg: Record<string, unknown>, excludePeerId?: string | null, opts?: SendFrameOptions) => number | void;
+  sendSnapshotGroup?: (
+    ids: string[],
+    snap: NetSnapshot,
+    opts?: SendFrameOptions
+  ) => { delivered: string[]; bytes: number } | null;
   broadcastSerialized?: (serializedFrame: string, excludePeerId?: string | null, opts?: SendFrameOptions) => number;
   sendSerialized?: (peerId: string, serializedFrame: string, opts?: SendFrameOptions) => boolean;
   sendToHost: (msg: Record<string, unknown>) => boolean;
@@ -2954,16 +2959,21 @@ export class NetSession {
       groups[0].peers.length === connectedPeers.length;
     for (let gi = 0; gi < groups.length; gi++) {
       const group = groups[gi];
+      const binary = this.room.sendSnapshotGroup?.(group.peers, group.snap, sendOpts);
       const wireMsg = { t: 'snap', snap: group.snap };
       let serializedFrame = '';
-      try {
-        serializedFrame = JSON.stringify({ __p2p: 'app', payload: wireMsg });
-      } catch {
-        serializedFrame = '';
+      if (!binary) {
+        try {
+          serializedFrame = JSON.stringify({ __p2p: 'app', payload: wireMsg });
+        } catch {
+          serializedFrame = '';
+        }
       }
       let groupSent = 0;
-      const deliveredPeers: string[] = [];
-      if (canBroadcastWholeRoom) {
+      const deliveredPeers: string[] = binary?.delivered ?? [];
+      if (binary) {
+        groupSent = deliveredPeers.length;
+      } else if (canBroadcastWholeRoom) {
         // One audience covering every connected guest: one frame for the room.
         const sent =
           serializedFrame && typeof this.room.broadcastSerialized === 'function'
@@ -2999,7 +3009,7 @@ export class NetSession {
         }
       }
       if (gi === 0 || group.delta) {
-        statBytes = serializedFrame ? serializedFrame.length : 0;
+        statBytes = binary?.bytes ?? serializedFrame.length;
         if (!statBytes) {
           try {
             statBytes = JSON.stringify(group.snap).length;
