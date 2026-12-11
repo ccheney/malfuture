@@ -253,6 +253,9 @@ export class CrystalSim {
     for (let tz = 0; tz < MAP_SIZE; tz++) {
       for (let tx = 0; tx < MAP_SIZE; tx++) {
         const idx = tz * MAP_SIZE + tx;
+        // Moisture is baked during map generation. Only the two root channels change in play.
+        this.rootTexData[idx * 4 + 2] = clamp(Math.round((map.moisture[idx] || 0) * 255), 0, 255);
+        this.rootTexData[idx * 4 + 3] = 255;
         this.phase[idx] = tileHash(tx, tz, 11);
         this.yaw[idx] = tileHash(tx, tz, 29) * Math.PI * 2;
       }
@@ -585,7 +588,6 @@ export class CrystalSim {
     const yawArr = this.yaw;
     const phaseArr = this.phase;
     const biomes = this.map.biomes;
-    const moisture = this.map.moisture;
     const rootTexData = this.rootTexData;
     const instBuf = this._instanceBuffer;
     const activeTiles = this.activeCrystalTiles;
@@ -600,24 +602,29 @@ export class CrystalSim {
       const rowOff = tz * MAP_SIZE;
       for (let tx = 0; tx < MAP_SIZE; tx++) {
         const idx = rowOff + tx;
+        const amt = amount[idx];
+        const texOff = idx << 2;
+        // Most of the board has neither an underground vein nor a surface crystal.
+        // Clear stale colors too, e.g. after a blast, a restore or a guest removal.
+        if (amt === 0 && roots[idx] === 0) {
+          rootTexData[texOff] = 0;
+          rootTexData[texOff + 1] = 0;
+          continue;
+        }
         const biome = biomes[idx];
         let root = clamp(roots[idx], 0, 1);
         if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) {
           root = 0;
           roots[idx] = 0;
         }
-        const amt = amount[idx];
         const v = variant[idx];
         const rv = v || rootVariant[idx] || CRYSTAL_VIRIDIAN;
 
         // Root texture RGBA matching TERRAIN_CEL_FS:
         // R=Viridian, G=Voltaic, B=Moisture, A=255 (Starfire sets both R & G)
-        const texOff = idx << 2;
         const rootByte = root > 0 ? clamp(Math.round(root * 255), 0, 255) : 0;
         rootTexData[texOff] = rv === CRYSTAL_VIRIDIAN || rv === CRYSTAL_STARFIRE ? rootByte : 0;
         rootTexData[texOff + 1] = rv === CRYSTAL_VOLTAIC || rv === CRYSTAL_STARFIRE ? rootByte : 0;
-        rootTexData[texOff + 2] = clamp(Math.round((moisture[idx] || 0) * 255), 0, 255);
-        rootTexData[texOff + 3] = 255;
 
         if (amt > 0 && v !== CRYSTAL_NONE && count < MAX_CRYSTAL_INSTANCES) {
           if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) {
@@ -664,7 +671,9 @@ export class CrystalSim {
 
     this.activeCrystalCount = count;
     this.instanceCount = count;
-    this.instanceData = instBuf.subarray(0, count * CRYSTAL_INSTANCE_STRIDE);
+    if (this.instanceData.buffer !== instBuf.buffer || this.instanceData.length !== count * CRYSTAL_INSTANCE_STRIDE) {
+      this.instanceData = instBuf.subarray(0, count * CRYSTAL_INSTANCE_STRIDE);
+    }
     this._dirty = false;
     this.version++;
     this.renderVersion++;
@@ -683,6 +692,7 @@ export class CrystalSim {
     const N = this.amount.length;
     for (let idx = 0; idx < N; idx++) {
       const amt = this.amount[idx];
+      if (amt === 0 && this.roots[idx] === 0) continue;
       const rootByte = clamp(Math.round(this.roots[idx] * 255), 0, 255);
       if (amt <= 0 && rootByte <= 0) continue;
       const v = amt > 0 ? this.variant[idx] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
@@ -1219,9 +1229,8 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
       const rowOff = tz * MAP_SIZE;
       for (let tx = 0; tx < MAP_SIZE; tx++) {
         const idx = rowOff + tx;
-        if (sproutedThisTick.has(idx)) continue;
         const amt = amount[idx];
-        if (amt <= 0) continue;
+        if (amt <= 0 || sproutedThisTick.has(idx)) continue;
         if ((obstructGrid && obstructGrid[idx]) || (buildingGrid && buildingGrid[idx])) {
           amount[idx] = 0;
           amountFrac[idx] = 0;

@@ -350,28 +350,33 @@ function diffEntityRows(
   rows: unknown[][],
   baseRows: unknown[][] | undefined
 ): { entries: unknown[][]; removed: number[] } {
-  const baseById = new Map<number, unknown[]>();
-  if (Array.isArray(baseRows)) {
-    for (let i = 0; i < baseRows.length; i++) {
-      const brow = baseRows[i];
-      if (Array.isArray(brow) && typeof brow[0] === 'number') {
-        baseById.set(brow[0], brow);
-      }
-    }
-  }
-  const seenIds = new Set<number>();
   const entries: unknown[][] = [];
-
+  const removed: number[] = [];
+  // Most snapshots only change columns. Index the remaining IDs lazily on the
+  // first insertion, removal or reorder. Deleting matches also tracks removals.
+  let unmatched: Map<number, unknown[]> | undefined;
+  const previous = Array.isArray(baseRows) ? baseRows : [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     const id = row[0] as number;
-    seenIds.add(id);
-    const base = baseById.get(id);
-    if (!base) {
-      entries.push(row);
-      continue;
+    let base = previous[i];
+    if (unmatched || base?.[0] !== id) {
+      if (!unmatched) {
+        unmatched = new Map();
+        for (let j = i; j < previous.length; j++) {
+          const prev = previous[j];
+          if (Array.isArray(prev) && typeof prev[0] === 'number') unmatched.set(prev[0], prev);
+        }
+      }
+      const match = unmatched.get(id);
+      if (!match) {
+        entries.push(row);
+        continue;
+      }
+      unmatched.delete(id);
+      base = match;
     }
-    const patch: unknown[] = [];
+    let patch: unknown[] | undefined;
     const maxLen = Math.max(row.length, base.length);
     for (let col = 1; col < maxLen; col++) {
       const curVal = row[col];
@@ -379,18 +384,20 @@ function diffEntityRows(
       const equal =
         typeof curVal === 'object' || typeof baseVal === 'object' ? deepEqualJson(curVal, baseVal) : curVal === baseVal;
       if (!equal) {
-        patch.push(col, curVal);
+        (patch ??= []).push(col, curVal);
       }
     }
-    if (patch.length > 0) {
+    if (patch) {
       entries.push([id, patch]);
     }
   }
 
-  const removed: number[] = [];
-  for (const baseId of baseById.keys()) {
-    if (!seenIds.has(baseId)) {
-      removed.push(baseId);
+  if (unmatched) {
+    for (const id of unmatched.keys()) removed.push(id);
+  } else {
+    for (let j = rows.length; j < previous.length; j++) {
+      const id = previous[j]?.[0];
+      if (typeof id === 'number') removed.push(id);
     }
   }
   return { entries, removed };
@@ -492,6 +499,13 @@ function diffTeams(teams: NetTeamSnapshot[], baseTeams: NetTeamSnapshot[] | unde
   return out;
 }
 
+function patchRow(base: unknown[], patch: unknown[], trimTail?: (row: unknown[]) => void): unknown[] {
+  const next = base.slice();
+  for (let p = 0; p + 1 < patch.length; p += 2) next[patch[p] as number] = patch[p + 1];
+  trimTail?.(next);
+  return next;
+}
+
 function reconstructEntityRows(
   baseRows: unknown[][] | undefined,
   deltaRows: unknown[][] | undefined,
@@ -520,19 +534,38 @@ function reconstructEntityRows(
       if (Array.isArray(entry[1])) {
         const base = byId.get(id);
         if (!base) continue;
-        const nextRow = base.slice();
-        const patch = entry[1] as unknown[];
-        for (let p = 0; p + 1 < patch.length; p += 2) {
-          nextRow[patch[p] as number] = patch[p + 1];
-        }
-        trimTail?.(nextRow);
-        byId.set(id, nextRow);
+        byId.set(id, patchRow(base, entry[1], trimTail));
       } else {
         byId.set(id, entry);
       }
     }
   }
   return Array.from(byId.values());
+}
+
+// Tile IDs are strictly increasing on the wire. A harvest usually changes only
+// a few values. Copy the outer array once and share untouched immutable rows.
+// Use the general merge for structural changes or noncanonical inputs.
+function rebuildCrystalTiles(base: number[][], delta: NetCrystalDelta): number[][] {
+  const changes = delta.tiles;
+  if (!delta.removedTiles?.length && Array.isArray(changes)) {
+    let prev = -1;
+    let cursor = 0;
+    const out = changes.length ? base.slice() : base;
+    for (let i = 0; i < base.length; i++) {
+      const row = base[i];
+      if (!Array.isArray(row) || typeof row[0] !== 'number' || !(row[0] > prev)) break;
+      prev = row[0];
+      const change = changes[cursor];
+      if (change?.[0] === prev && Array.isArray(change[1])) {
+        out[i] = patchRow(row, change[1]) as number[];
+        cursor++;
+      }
+      if (i === base.length - 1 && cursor === changes.length) return out;
+    }
+  }
+  const tiles = reconstructEntityRows(base, changes, delta.removedTiles) as number[][];
+  return tiles.sort((a, b) => a[0] - b[0]);
 }
 
 function trimUnitOptionalTail(row: unknown[]): void {
@@ -592,8 +625,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     if (!dc || !bc || !Array.isArray(bc.tiles)) {
       crystals = deltaSnap.crystals as NetCrystalSnapshot | null;
     } else {
-      const tiles = reconstructEntityRows(bc.tiles, dc.tiles, dc.removedTiles) as number[][];
-      tiles.sort((a, b) => a[0] - b[0]);
+      const tiles = rebuildCrystalTiles(bc.tiles, dc);
       crystals = {
         version: dc.version ?? bc.version,
         tiles,
