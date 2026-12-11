@@ -79,8 +79,8 @@ test('v1 snapshot symbols stay stable and encode exact JSON numeric and string s
   other.units.push(['x'.repeat(36000)]);
   assert.ok(encodeBinarySnapshot(other));
   assert.deepEqual(bytes, keep);
-  assert.equal(encodeBinarySnapshot({ ...input, units: [['\ud800']] }), null);
-  assert.equal(encodeBinarySnapshot({ ...input, units: [['水'.repeat(30000)]] }), null);
+  const raw = { ...input, units: [['\ud800', '水'.repeat(30000)]] };
+  assert.deepEqual(decodeBinarySnapshot(must(encodeBinarySnapshot(raw))), JSON.parse(JSON.stringify(raw)));
   const cycle: unknown[] = [];
   cycle.push(cycle);
   assert.equal(encodeBinarySnapshot({ ...input, units: [cycle] }), null);
@@ -144,22 +144,28 @@ function channel(room: P2PRoom, id: string, role: 'host' | 'guest') {
   return { dc, writes, hello };
 }
 
-test('mixed rooms negotiate independently, reject guest binary input and respect whole-snapshot backpressure', () => {
+test('binary-only rooms refuse incompatible formats before gameplay', () => {
+  const errors: Error[] = [];
+  const host = new P2PRoom({ onError: (err) => errors.push(err) });
+  host.role = 'host';
+  for (const snapshotCodec of [undefined, 99]) {
+    const peer = channel(host, 'guest', 'guest');
+    peer.dc.onmessage?.({ data: JSON.stringify({ __p2p: 'hello', snapshotCodec }) });
+    assert.equal(host.getPeers().length, 0);
+  }
+  assert.equal(errors.length, 2);
+});
+
+test('binary-only rooms reject guest snapshot input and respect whole-snapshot backpressure', () => {
   let inbound = 0;
   const host = new P2PRoom({ onMessage: () => inbound++ });
   host.role = 'host';
-  const legacy = channel(host, 'legacy', 'guest');
   const modern = channel(host, 'modern', 'guest');
-  const ids = ['modern', 'legacy'];
+  const ids = ['modern'];
   const snap = fixture();
-  assert.equal(host.sendSnapshotGroup(ids, snap), null);
+  assert.equal(modern.dc.binaryType, 'arraybuffer');
   assert.equal(modern.hello.snapshotCodec, 1);
-  legacy.dc.onmessage?.({ data: JSON.stringify({ __p2p: 'hello' }) });
-  modern.dc.onmessage?.({ data: JSON.stringify({ ...modern.hello, snapshotCodec: 99 }) });
-  assert.equal(host.sendSnapshotGroup(ids, snap), null);
-  modern.dc.onmessage?.({ data: JSON.stringify(modern.hello) });
-  assert.deepEqual(host.sendSnapshotGroup(ids, snap)?.delivered, ids);
-  assert.deepEqual(JSON.parse(legacy.writes[0] as string).payload.snap, JSON.parse(JSON.stringify(snap)));
+  assert.deepEqual(host.sendSnapshotGroup(ids, snap).delivered, ids);
   const binary = modern.writes[0];
   assert.ok(binary instanceof ArrayBuffer);
   modern.dc.onmessage?.({ data: binary });
@@ -183,14 +189,14 @@ test('mixed rooms negotiate independently, reject guest binary input and respect
   const big = { ...snap, units: [['x'.repeat(58000)]] };
   modern.dc.bufferedAmount = SNAPSHOT_BACKPRESSURE_BYTES;
   assert.deepEqual(
-    host.sendSnapshotGroup(['modern'], big, { maxBufferedBytes: SNAPSHOT_BACKPRESSURE_BYTES })?.delivered,
+    host.sendSnapshotGroup(['modern'], big, { maxBufferedBytes: SNAPSHOT_BACKPRESSURE_BYTES }).delivered,
     []
   );
   modern.dc.bufferedAmount = CHANNEL_MAX_BUFFERED_BYTES - 20000;
-  assert.deepEqual(host.sendSnapshotGroup(['modern'], big)?.delivered, []);
+  assert.deepEqual(host.sendSnapshotGroup(['modern'], big).delivered, []);
   assert.equal(modern.writes.length, 0);
   modern.dc.bufferedAmount = 0;
-  assert.deepEqual(host.sendSnapshotGroup(['modern'], big)?.delivered, ['modern']);
+  assert.deepEqual(host.sendSnapshotGroup(['modern'], big).delivered, ['modern']);
   assert.equal(modern.writes.length, 4);
-  assert.equal(host.sendSnapshotGroup(ids, { ...snap, units: [['x'.repeat(70000)]] }), null);
+  assert.equal(host.sendSnapshotGroup(ids, { ...snap, units: [['x'.repeat(CHANNEL_MAX_BUFFERED_BYTES)]] }).bytes, 0);
 });

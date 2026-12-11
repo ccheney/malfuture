@@ -2608,7 +2608,7 @@ test('Issue #173: delta pack omits unchanged static/idle entities; applyNetSnaps
   assert.equal(JSON.stringify(guestSim.units.map((u) => u.id)), guestBefore, 'a refused delta changes nothing');
 });
 
-test('Issue #173: single JSON.stringify per broadcast, chunking over 16KB, baseline acks & full-keyframe fallback', () => {
+test('Issue #173: shared binary snapshot per broadcast, chunking over 16KB, baseline acks & full-keyframe fallback', () => {
   const hostSim = new Simulation(generateMap('rustbasin'), {
     localTeam: 0,
     isNetClient: false,
@@ -2620,10 +2620,10 @@ test('Issue #173: single JSON.stringify per broadcast, chunking over 16KB, basel
   p2pHost.role = 'host';
   p2pHost.localPeerId = 'host-p2p';
 
-  const sentByPeer: Record<string, string[]> = { g1: [], g2: [] };
-  const mkDc = (bucket: string[]) => ({
+  const sentByPeer: Record<string, Array<string | ArrayBuffer>> = { g1: [], g2: [] };
+  const mkDc = (bucket: Array<string | ArrayBuffer>) => ({
     readyState: 'open',
-    send(str: string) {
+    send(str: string | ArrayBuffer) {
       bucket.push(str);
     },
     close() {},
@@ -2639,7 +2639,11 @@ test('Issue #173: single JSON.stringify per broadcast, chunking over 16KB, basel
     hostNet.broadcastSnapshot(asSimLike(hostSim), { force: true, now: 1000 })
   );
   assert.equal(ok, true);
-  assert.equal(stringifyCalls, 1, 'broadcastSnapshot across 2 peers must call JSON.stringify exactly once');
+  assert.equal(stringifyCalls, 0, 'the snapshot path must not stringify data');
+  assert.ok(sentByPeer.g1[0] instanceof ArrayBuffer);
+  for (let i = 0; i < sentByPeer.g1.length; i++) {
+    assert.equal(sentByPeer.g1[i], sentByPeer.g2[i], 'the same encoded frame is shared across peers');
+  }
   assert.equal(sentByPeer.g1.length, sentByPeer.g2.length);
   assert.ok(hostNet.stats.lastSnapshotBytes > 0);
 
@@ -2650,7 +2654,7 @@ test('Issue #173: single JSON.stringify per broadcast, chunking over 16KB, basel
   const chunkedSent = p2pHost.broadcastSerialized(bigFrame);
   assert.equal(chunkedSent, 2);
   assert.ok(sentByPeer.g1.length >= 2, 'Large pre-serialized frame must chunk across DataChannel');
-  assert.equal(JSON.parse(sentByPeer.g1[0]).__p2p, 'chunk');
+  assert.equal(JSON.parse(String(sentByPeer.g1[0])).__p2p, 'chunk');
 
   // 2. Test baseline acks & automatic full-keyframe fallback on missed baseline and reconnect
   const wireToGuest: Record<string, Array<NetSnapshot | NetSnapshotDelta>> = { g1: [], g2: [] };

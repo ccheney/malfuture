@@ -41,12 +41,25 @@ class Writer {
   }
 
   text(value: string): void {
-    if (value.length > 65535 || /[\uD800-\uDFFF]/u.test(value)) throw new RangeError('Unsupported snapshot string');
-    this.reserve(2 + value.length * 3);
-    const { written } = utf8.encodeInto(value, this.bytes.subarray(this.pos + 2));
-    if (written > 65535) throw new RangeError('Snapshot string too large');
-    this.view.setUint16(this.pos, written, true);
-    this.pos += 2 + written;
+    if (value.length < 65535 && !/[\uD800-\uDFFF]/u.test(value)) {
+      this.reserve(2 + Math.min(65535, value.length * 3));
+      const { read, written } = utf8.encodeInto(value, this.bytes.subarray(this.pos + 2));
+      if (read === value.length && written < 65535) {
+        this.view.setUint16(this.pos, written, true);
+        this.pos += 2 + written;
+        return;
+      }
+    }
+    // A truncated user name may end halfway through a surrogate pair.
+    // Preserve raw code units for those names and long strings.
+    this.reserve(6 + value.length * 2);
+    this.view.setUint16(this.pos, 65535, true);
+    this.view.setUint32(this.pos + 2, value.length, true);
+    this.pos += 6;
+    for (let i = 0; i < value.length; i++) {
+      this.view.setUint16(this.pos, value.charCodeAt(i), true);
+      this.pos += 2;
+    }
   }
 
   value(v: unknown, depth: number): void {
@@ -151,7 +164,7 @@ export function encodeBinarySnapshot(snapshot: NetSnapshot): Uint8Array | null {
     w.value(snapshot, 0);
     return w.bytes.slice(0, w.pos);
   } catch {
-    return null; // callers use the existing JSON transport
+    return null;
   }
 }
 
@@ -171,6 +184,17 @@ class Reader {
   text(): string {
     const length = this.view.getUint16(this.pos, true);
     this.pos += 2;
+    if (length === 65535) {
+      const count = this.view.getUint32(this.pos, true);
+      this.pos += 4;
+      if (count > (this.bytes.length - this.pos) / 2) throw new RangeError('Truncated UTF-16 string');
+      let result = '';
+      for (let i = 0; i < count; i++) {
+        result += String.fromCharCode(this.view.getUint16(this.pos, true));
+        this.pos += 2;
+      }
+      return result;
+    }
     const start = this.pos;
     this.pos += length;
     if (this.pos > this.bytes.length) throw new RangeError('Truncated string');

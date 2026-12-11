@@ -11,6 +11,7 @@
  */
 
 import { t } from '../i18n/format.js';
+import { versionMismatchError } from '../game/versionRefusal.js';
 import type { NetSnapshot } from '../game/types.js';
 import { encodeBinarySnapshot, decodeBinarySnapshot } from './snapshotBinary.js';
 import {
@@ -190,8 +191,6 @@ export interface BroadcastChannelLike {
 }
 
 export interface P2PRoomOptions {
-  /** Allow JSON-only clients and test transports to opt out of binary snapshots. */
-  binarySnapshots?: boolean;
   trackers?: string[];
   iceServers?: RTCIceServer[];
   maxPeers?: number;
@@ -215,8 +214,6 @@ export interface P2PRoomOptions {
 }
 
 interface PeerRecord {
-  localCodec?: number;
-  binarySnapshots?: boolean;
   snapshotAssembler?: SnapshotAssembler;
   peerId: string;
   pc: PeerConnectionLike;
@@ -612,7 +609,6 @@ export function safeEmitError(cb: (err: Error) => void, err: unknown): void {
 }
 
 export class P2PRoom {
-  private readonly binarySnapshots: boolean;
   trackers: string[];
   iceServers: RTCIceServer[];
   maxPeers: number;
@@ -678,7 +674,6 @@ export class P2PRoom {
   private _lastBackpressureErrorAt: number;
 
   constructor(opts: P2PRoomOptions = {}) {
-    this.binarySnapshots = opts.binarySnapshots !== false;
     this.trackers = Array.isArray(opts.trackers) ? [...opts.trackers] : [...DEFAULT_TRACKERS];
     this.iceServers = Array.isArray(opts.iceServers) ? [...opts.iceServers] : [...DEFAULT_ICE_SERVERS];
     this.maxPeers = Math.max(1, Math.min(6, Number(opts.maxPeers) || MAX_GUEST_PEERS));
@@ -969,34 +964,19 @@ export class P2PRoom {
     return this._sendFrame(peer, serializedFrame, opts);
   }
 
-  /**
-   * Send a snapshot to a group sharing one baseline. Return null to keep the
-   * original room-wide JSON path when nobody opted in or encoding falls back.
-   * Mixed rooms serialize each representation once. Never retry partial sends
-   * with a second format: normal snapshot ACK / keyframe recovery owns retries.
-   */
-  sendSnapshotGroup(
-    ids: string[],
-    snap: NetSnapshot,
-    opts?: SendFrameOptions
-  ): { delivered: string[]; bytes: number } | null {
-    if (this.role !== 'host' || !ids.some((id) => this._peers.get(id)?.binarySnapshots)) return null;
+  /** Encode each baseline group once and reuse its binary frames for every recipient. */
+  sendSnapshotGroup(ids: string[], snap: NetSnapshot, opts?: SendFrameOptions): { delivered: string[]; bytes: number } {
+    const delivered: string[] = [];
+    if (this.role !== 'host' || ids.length === 0) return { delivered, bytes: 0 };
     const encoded = encodeBinarySnapshot(snap);
     const frames = encoded && snapshotFrames(encoded);
-    if (!frames) return null;
+    if (!frames) return { delivered, bytes: 0 };
 
     const bytes = frames.reduce((n, part) => n + part.byteLength, 0);
-    const delivered: string[] = [];
-    let json: string | undefined;
     for (const id of ids) {
       const peer = this._peers.get(id);
       const dc = peer?.dc;
       if (!peer?.open || !dc || dc.readyState !== 'open') continue;
-      if (!peer.binarySnapshots) {
-        json ??= JSON.stringify({ __p2p: 'app', payload: { t: 'snap', snap } });
-        if (this._sendFrame(peer, json, opts)) delivered.push(id);
-        continue;
-      }
       const buffered = dc.bufferedAmount || 0;
       if (
         buffered + bytes > CHANNEL_MAX_BUFFERED_BYTES ||
@@ -1010,7 +990,7 @@ export class P2PRoom {
         this._emitSendError(err, Boolean(opts?.silentOnBackpressure));
       }
     }
-    return { delivered, bytes: Math.max(bytes, json?.length ?? 0) };
+    return { delivered, bytes };
   }
 
   /**
@@ -2109,17 +2089,8 @@ export class P2PRoom {
     if (!peer || !dc) return;
     const epoch = this._sessionEpoch;
     peer.dc = dc;
-    peer.localCodec = undefined;
-    peer.binarySnapshots = false;
+    dc.binaryType = 'arraybuffer';
     peer.snapshotAssembler = undefined;
-    if (this.binarySnapshots && 'binaryType' in dc) {
-      try {
-        dc.binaryType = 'arraybuffer';
-        if (dc.binaryType === 'arraybuffer') peer.localCodec = SNAPSHOT_CODEC_VERSION;
-      } catch {
-        // Some embedded transports only support strings.
-      }
-    }
 
     const handleOpen = () => {
       if (epoch !== this._sessionEpoch) return;
@@ -2155,7 +2126,7 @@ export class P2PRoom {
       // Send immediate transport hello + initial ping
       this._sendRaw(peer, {
         __p2p: 'hello',
-        snapshotCodec: peer.localCodec,
+        snapshotCodec: SNAPSHOT_CODEC_VERSION,
         peerId: this.localPeerId,
         callsign: this.callsign,
         role: this.role,
@@ -2331,10 +2302,8 @@ export class P2PRoom {
 
   _handleChannelMessage(peer: PeerRecord, raw: unknown): void {
     if (raw instanceof ArrayBuffer) {
-      if (this.role !== 'guest' || !peer.binarySnapshots || peer.peerId !== this.hostPeerId || peer.role !== 'host')
-        return;
-      const assembler = (peer.snapshotAssembler ??= new SnapshotAssembler());
-      const bytes = assembler.push(raw);
+      if (this.role !== 'guest' || peer.peerId !== this.hostPeerId || peer.role !== 'host') return;
+      const bytes = peer.snapshotAssembler?.push(raw);
       const snap = bytes && decodeBinarySnapshot(bytes);
       if (snap) {
         this._reconnectAttempted = false;
@@ -2390,8 +2359,14 @@ export class P2PRoom {
     }
 
     if (frame.__p2p === 'hello') {
-      peer.binarySnapshots =
-        peer.localCodec === SNAPSHOT_CODEC_VERSION && frame.snapshotCodec === SNAPSHOT_CODEC_VERSION;
+      // Fail during the lobby handshake instead of starting a match that cannot sync.
+      if (frame.snapshotCodec !== SNAPSHOT_CODEC_VERSION) {
+        const kind = this.role === 'host' ? 'lobbyPeer' : 'lobbyHost';
+        this._emitError(versionMismatchError(kind, frame.snapshotCodec, SNAPSHOT_CODEC_VERSION, 'snapshot format'));
+        this.disconnectPeer(peer.peerId, 'snapshot_version_mismatch');
+        return;
+      }
+      if (this.role === 'guest') peer.snapshotAssembler = new SnapshotAssembler();
       if (frame.callsign) {
         peer.callsign = sanitizeCallsign(frame.callsign);
       }
@@ -3098,6 +3073,7 @@ export class P2PRoom {
       reason === 'peer_left' ||
       reason === 'kicked' ||
       reason === 'match_in_progress' ||
+      reason === 'snapshot_version_mismatch' ||
       reason === 'closed';
     const isTransientDrop =
       isGuestHostDrop &&

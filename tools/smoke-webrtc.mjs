@@ -1,10 +1,10 @@
-// node tools/smoke-webrtc.mjs [--json-host | --json-guest] [--stress]
+// node tools/smoke-webrtc.mjs [--stress]
 // Exercise the real ordered WebRTC data channel inside one temporary Chrome
 // profile. Manual SDP remains in the page. No external signaling or ICE servers.
 import assert from 'node:assert/strict';
 import { runInLocalPage, runToolMain } from './cdp-browser.mjs';
 
-async function localMatch({ jsonHost, jsonGuest, stress }) {
+async function localMatch({ stress }) {
   const { matchConfig, deployArmies } = await import('/tools/bench/scenarios.mjs');
   const send = RTCDataChannel.prototype.send;
   let binaryFrames = 0;
@@ -37,7 +37,7 @@ async function localMatch({ jsonHost, jsonGuest, stress }) {
     rejected = 0,
     commands = 0;
   const host = new NetSession({
-    roomOpts: { ...roomOpts, binarySnapshots: !jsonHost },
+    roomOpts,
     onError: () => errors++,
     onCommand: (team, cmd, payload) => {
       const applied = authority.executeNetCommand(team, cmd, payload);
@@ -46,7 +46,7 @@ async function localMatch({ jsonHost, jsonGuest, stress }) {
     },
   });
   const guest = new NetSession({
-    roomOpts: { ...roomOpts, binarySnapshots: !jsonGuest },
+    roomOpts,
     onError: () => errors++,
     onSnapshot: (snap) => {
       if (!replica.applyNetSnapshot(snap) || snap.tick <= lastTick) rejected++;
@@ -114,13 +114,10 @@ async function localMatch({ jsonHost, jsonGuest, stress }) {
 }
 
 runToolMain(async () => {
-  const jsonHost = process.argv.includes('--json-host');
-  const jsonGuest = process.argv.includes('--json-guest');
   const stress = process.argv.includes('--stress');
-  const result = await runInLocalPage(localMatch, { jsonHost, jsonGuest, stress });
+  const result = await runInLocalPage(localMatch, { stress });
   console.log(JSON.stringify(result, null, 2));
-  if (jsonGuest || jsonHost) assert.equal(result.binaryFrames, 0);
-  else assert.ok(result.binaryFrames >= result.received, 'expected binary snapshots on the data channel');
+  assert.ok(result.binaryFrames >= result.received, 'expected binary snapshots on the data channel');
   if (stress) assert.equal(result.peakAtStart, 504);
   assert.equal(result.ack, 'applied');
   assert.equal(result.commands, 1);

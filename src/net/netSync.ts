@@ -562,9 +562,7 @@ export interface NetRoomLike {
     ids: string[],
     snap: NetSnapshot,
     opts?: SendFrameOptions
-  ) => { delivered: string[]; bytes: number } | null;
-  broadcastSerialized?: (serializedFrame: string, excludePeerId?: string | null, opts?: SendFrameOptions) => number;
-  sendSerialized?: (peerId: string, serializedFrame: string, opts?: SendFrameOptions) => boolean;
+  ) => { delivered: string[]; bytes: number };
   sendToHost: (msg: Record<string, unknown>) => boolean;
   getPeers: () => NetRoomPeer[];
   getRttMs: (peerId?: string | null) => number | null;
@@ -2959,41 +2957,21 @@ export class NetSession {
       groups[0].peers.length === connectedPeers.length;
     for (let gi = 0; gi < groups.length; gi++) {
       const group = groups[gi];
-      const binary = this.room.sendSnapshotGroup?.(group.peers, group.snap, sendOpts);
-      const wireMsg = { t: 'snap', snap: group.snap };
-      let serializedFrame = '';
-      if (!binary) {
-        try {
-          serializedFrame = JSON.stringify({ __p2p: 'app', payload: wireMsg });
-        } catch {
-          serializedFrame = '';
-        }
-      }
-      let groupSent = 0;
-      const deliveredPeers: string[] = binary?.delivered ?? [];
-      if (binary) {
-        groupSent = deliveredPeers.length;
-      } else if (canBroadcastWholeRoom) {
-        // One audience covering every connected guest: one frame for the room.
-        const sent =
-          serializedFrame && typeof this.room.broadcastSerialized === 'function'
-            ? this.room.broadcastSerialized(serializedFrame, null, sendOpts)
-            : this.room.broadcast(wireMsg, null, sendOpts);
-        groupSent = Number(sent) || 0;
-        if (groupSent > 0) {
-          for (let pi = 0; pi < group.peers.length; pi++) deliveredPeers.push(group.peers[pi]);
-        }
-      } else {
-        for (let pi = 0; pi < group.peers.length; pi++) {
-          const pid = group.peers[pi];
-          const ok =
-            serializedFrame && typeof this.room.sendSerialized === 'function'
-              ? this.room.sendSerialized(pid, serializedFrame, sendOpts)
-              : this.room.send(pid, wireMsg, sendOpts);
-          if (ok !== false) {
-            groupSent++;
-            deliveredPeers.push(pid);
+      const delivery = this.room.sendSnapshotGroup?.(group.peers, group.snap, sendOpts);
+      const deliveredPeers = delivery?.delivered ?? [];
+      let groupSent = deliveredPeers.length;
+      if (!delivery) {
+        // In-process room adapters exchange objects directly. The WebRTC room
+        // always handles the group above, including backpressure and failures.
+        const message = { t: 'snap', snap: group.snap };
+        if (canBroadcastWholeRoom) {
+          groupSent = Number(this.room.broadcast(message, null, sendOpts)) || 0;
+          if (groupSent) deliveredPeers.push(...group.peers);
+        } else {
+          for (const pid of group.peers) {
+            if (this.room.send(pid, message, sendOpts) !== false) deliveredPeers.push(pid);
           }
+          groupSent = deliveredPeers.length;
         }
       }
       sentCount += groupSent;
@@ -3008,16 +2986,7 @@ export class NetSession {
           this._peerLastKeyframeSentAt.set(pid, now);
         }
       }
-      if (gi === 0 || group.delta) {
-        statBytes = binary?.bytes ?? serializedFrame.length;
-        if (!statBytes) {
-          try {
-            statBytes = JSON.stringify(group.snap).length;
-          } catch {
-            statBytes = 0;
-          }
-        }
-      }
+      if (gi === 0 || group.delta) statBytes = delivery?.bytes ?? 0;
     }
 
     if (isFinal) {
