@@ -1,6 +1,7 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import middleware, { resolveMiddlewareTarget } from '../middleware.js';
 import { shouldCopyStaticAsset } from '../vite.config.js';
@@ -560,5 +561,33 @@ test('hard lore invariants stay verbatim across all 7 launch locales', async () 
       `${loc} Ironbloom scout short must stay CYBERTRUCK`
     );
     assert.ok(cat['meta.title'].includes('MALFUTURE'), `${loc} meta.title must include MALFUTURE`);
+  }
+});
+
+test('voice batch splitter resets PTS via atrim+asetpts before afade and all 7 locales ship audible voice clips', () => {
+  const rootDir = resolve(import.meta.dirname, '..');
+  const splitSrc = readFileSync(join(rootDir, 'tools/split-voice-batch.mjs'), 'utf8');
+  assert.ok(splitSrc.includes('atrim=start='), 'split-voice-batch must trim inside filtergraph with atrim');
+  assert.ok(splitSrc.includes('asetpts=PTS-STARTPTS'), 'split-voice-batch must reset PTS before afade');
+  assert.ok(splitSrc.includes('volumedetect'), 'split-voice-batch must verify output peak volume');
+
+  const ffmpegProbe = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' });
+  const hasFfmpeg = ffmpegProbe.status === 0;
+  for (const loc of SUPPORTED_LOCALES) {
+    for (const cue of ['construction_complete', 'unit_ready', 'under_attack']) {
+      const clipPath = join(rootDir, `assets/sfx/voices/${loc}/ironbloom/${cue}.mp3`);
+      assert.ok(existsSync(clipPath), `missing localized voice clip: ${clipPath}`);
+      if (hasFfmpeg) {
+        const vol = spawnSync('ffmpeg', ['-v', 'info', '-i', clipPath, '-af', 'volumedetect', '-f', 'null', '-'], {
+          encoding: 'utf8',
+        });
+        const match = /max_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/.exec(vol.stderr || '');
+        const peakDb = match ? Number(match[1]) : -91;
+        assert.ok(
+          Number.isFinite(peakDb) && peakDb > -30,
+          `Localized voice clip ${loc}/ironbloom/${cue}.mp3 must be audible (got peak ${peakDb} dB)`
+        );
+      }
+    }
   }
 });
