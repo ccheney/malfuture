@@ -128,7 +128,7 @@ gh run list --workflow=desktop-release.yml --limit 5
 gh run watch
 ```
 
-The workflow creates a temporary draft release, uploads every locale installer, `SHA256SUMS.txt`, and `latest-<locale>.json` / `latest.json`, and then atomically publishes the release (`--draft=false --latest`) once all uploads and the Vercel production deployment succeed.
+The workflow creates a temporary draft release, uploads every locale installer, `SHA256SUMS.txt`, and `latest-<locale>.json` / `latest.json`, atomically publishes the release (`--draft=false --latest`), rotates out older GitHub Releases beyond the latest 2 (preserving Git tags), and deletes the temporary GitHub Actions build artifacts (`retention-days: 1` fallback).
 
 Inspect the draft assets before publishing:
 
