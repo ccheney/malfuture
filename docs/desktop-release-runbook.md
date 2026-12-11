@@ -1,6 +1,6 @@
 # Desktop release runbook
 
-> **Status: Draft.** Local verification (`bun run verify:all`, `cargo test`, `bun run tauri:build`, `tauri signer sign`, and setting `TAURI_SIGNING_PRIVATE_KEY` on `ccheney/malfuture`) has run. The GitHub Actions matrix build (`.github/workflows/desktop-release.yml`), draft publication, and live client self-update from `releases/latest/download/latest.json` have not run end-to-end yet; update this banner after the first real release succeeds.
+> **Verification status:** Verified end-to-end through `v1.0.0` (all four GitHub Actions platform builds, signed `.sig` artifacts, `latest.json`, and release publication). The live client upgrade verification step (`1.0.0` upgrading in-place to the next patch release) is marked draft until the first follow-up release runs.
 
 This runbook covers cutting, signing, publishing, and verifying a GitHub Release for the MALFUTURE Tauri v2 desktop app so installed clients on macOS, Windows, and Linux receive the in-app update.
 
@@ -45,7 +45,7 @@ git push origin master --tags
 gh run watch
 
 # 5. [operator] Publish the draft release so /releases/latest/download/latest.json goes live
-gh release edit v1.0.1 --draft=false
+gh release edit v1.0.1 --draft=false --latest
 
 # 6. [safe] Verify latest.json is reachable and lists all platforms
 curl -fsSL https://github.com/ccheney/malfuture/releases/latest/download/latest.json | jq .
@@ -137,14 +137,21 @@ Inspect the draft assets before publishing:
 gh release view v1.0.1 --json isDraft,assets --jq '{isDraft, assets: [.assets[].name]}'
 ```
 
-Expected assets include `latest.json`, macOS `.dmg` and `.app.tar.gz` + `.sig` (arm64 and x64), Windows `.msi` / `.exe` + `.sig`, and Linux `.AppImage` / `.deb` + `.sig`.
+Expected assets include `latest.json`, macOS `.dmg` and `.app.tar.gz` + `.sig` (arm64 and x64), Windows `.exe` / `.msi` + `.sig`, and Linux `.AppImage` / `.deb` / `.rpm` + `.sig`.
+
+If `gh run list` shows no run after pushing a tag alongside a brand-new workflow file, trigger the workflow manually on the tag:
+
+```bash
+# [operator] Manual dispatch fallback if GitHub had not indexed a new workflow file yet
+gh workflow run desktop-release.yml --ref v1.0.1 -R ccheney/malfuture
+```
 
 ### 5. Publish the release to roll out the update
 
 `[operator]` Publish the draft release (CLI recommended; GitHub UI equivalent is Releases -> Draft -> **Publish release**).
 
 ```bash
-gh release edit v1.0.1 --draft=false
+gh release edit v1.0.1 --draft=false --latest
 ```
 
 Publishing immediately updates `https://github.com/ccheney/malfuture/releases/latest/download/latest.json` for every installed client.
@@ -166,7 +173,7 @@ curl -fsSL https://github.com/ccheney/malfuture/releases/latest/download/latest.
 
 Expected end state: `version` equals `1.0.1` and `platforms` contains `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64`, and `windows-x86_64`.
 
-2. `[manual]` Open an older installed build of MALFUTURE Desktop (`1.0.0`).
+2. `[manual]` **(Draft until first follow-up patch release)** Open an older installed build of MALFUTURE Desktop (`1.0.0`).
    - Within a few seconds of opening the lobby, the `UPDATE v1.0.1 READY` chip appears at the top edge.
    - Clicking `UPDATE` transitions the button through `UPDATING ...%` and `INSTALLING...`, then relaunches the app.
    - After relaunch, the update chip does not reappear.

@@ -16,8 +16,8 @@ Download the latest release from [GitHub Releases](https://github.com/ccheney/ma
 | --- | --- |
 | macOS (Apple Silicon) | `MALFUTURE_*_aarch64.dmg` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
 | macOS (Intel) | `MALFUTURE_*_x64.dmg` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
-| Windows (x64) | `MALFUTURE_*_x64-setup.exe` or `.msi` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
-| Linux (x64) | `MALFUTURE_*_amd64.AppImage` or `.deb` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
+| Windows (x64) | `MALFUTURE_*_x64-setup.exe` or `MALFUTURE_*_x64_en-US.msi` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
+| Linux (x64) | `MALFUTURE_*_amd64.AppImage`, `.deb`, or `.rpm` from [latest release](https://github.com/ccheney/malfuture/releases/latest) |
 
 ## Game overview
 
