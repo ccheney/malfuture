@@ -509,6 +509,15 @@ body.in-lobby #app > *:not(#game-canvas) {
   outline-offset: 2px;
 }
 
+.boot-version {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: rgba(156, 178, 201, 0.58);
+  user-select: text;
+}
+
 /* One fixed width for every state (click to play, playing, muted) and every track title, so
    toggling mute never resizes the chip. Sized for the longest state, CHILL OST · CLICK TO PLAY. */
 .boot-audio-btn {

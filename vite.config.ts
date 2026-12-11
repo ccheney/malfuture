@@ -175,12 +175,17 @@ const BANNED_FRAMEWORK_PATTERNS = [
 export default defineConfig(({ command }) => {
   const buildId = resolveBuildId(command);
   const bundleLocale = resolveBundleLocale();
+  const appVersion = String(
+    (JSON.parse(readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8')) as { version?: string }).version ||
+      ''
+  ).trim();
   return {
     base: './',
     publicDir: false,
     define: {
       __MALFUTURE_BUILD_ID__: JSON.stringify(buildId),
       __MALFUTURE_BUNDLE_LOCALE__: JSON.stringify(bundleLocale ?? ''),
+      __MALFUTURE_VERSION__: JSON.stringify(appVersion),
     },
     build: {
       target: 'es2025',

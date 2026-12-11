@@ -11,6 +11,7 @@ import { getLocalizedMapName, getLocalizedThemeDesc, getLocalizedThemeName } fro
 import { t } from '../i18n/format.js';
 import { resolveMapTheme } from '../game/map/mapThemes.js';
 import type { GameModeId, MapTheme, SiegePortalDef } from '../game/types.js';
+import { detectWebCryptoPqcSupport } from '../net/pqc.js';
 import {
   drawWorldGraphDiagram,
   extractWorldGraphDiagramData,
@@ -182,6 +183,19 @@ export class BootSplashController {
     this.matchMetaEl = typeof document !== 'undefined' ? document.getElementById('boot-match-meta') : null;
     this.mapNameEl = typeof document !== 'undefined' ? document.getElementById('boot-map-name') : null;
     this.mapThemeEl = typeof document !== 'undefined' ? document.getElementById('boot-map-theme') : null;
+    const pqcInfoEl = typeof document !== 'undefined' ? document.getElementById('boot-pqc-info') : null;
+    const versionEl = typeof document !== 'undefined' ? document.getElementById('boot-version') : null;
+    if (versionEl && typeof __MALFUTURE_VERSION__ === 'string' && __MALFUTURE_VERSION__.trim()) {
+      versionEl.textContent = `v${__MALFUTURE_VERSION__.trim()}`;
+    }
+    if (pqcInfoEl) {
+      // Gate the post-quantum badge truthfully: only reveal when native WebCrypto PQC
+      // or the Tauri Rust FIPS 203/204 backend is actually active (hidden in Safari/Firefox web).
+      pqcInfoEl.hidden = true;
+      void detectWebCryptoPqcSupport().then((caps) => {
+        pqcInfoEl.hidden = !caps.supported;
+      });
+    }
 
     this._worldGraphData = null;
     this._roadRevealCurrent = 0;

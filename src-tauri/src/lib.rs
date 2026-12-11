@@ -14,6 +14,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 use url::Url;
 
+mod pqc;
+
 const DEFAULT_API_BASE: &str = "https://malfuture.com";
 const ALLOWED_API_PATHS: &[&str] = &["/api/matchmake", "/api/signal", "/api/replays"];
 const ALLOWED_REQUEST_HEADERS: &[&str] = &[
@@ -31,6 +33,7 @@ struct AppState {
     http: reqwest::Client,
     api_base: Url,
     pending_update: Mutex<Option<Update>>,
+    pqc: pqc::PqcState,
 }
 
 #[derive(Debug, Deserialize)]
@@ -450,6 +453,71 @@ fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn pqc_capabilities() -> pqc::PqcCapabilitiesWire {
+    pqc::capabilities()
+}
+
+#[tauri::command]
+fn pqc_dsa_verify(args: pqc::PqcDsaVerifyArgs) -> Result<bool, String> {
+    pqc::verify_dsa_signature(&args.alg, &args.public_key, &args.message_text, &args.signature)
+}
+
+#[tauri::command]
+fn pqc_seal_request(
+    state: State<'_, AppState>,
+    args: pqc::PqcSealRequestArgs,
+) -> Result<pqc::PqcSealRequestResult, String> {
+    pqc::seal_request(&state.pqc, args)
+}
+
+#[tauri::command]
+fn pqc_open_response(
+    state: State<'_, AppState>,
+    args: pqc::PqcOpenResponseArgs,
+) -> Result<String, String> {
+    pqc::open_response(&state.pqc, args)
+}
+
+#[tauri::command]
+fn pqc_generate_dsa_keypair(
+    state: State<'_, AppState>,
+    alg: String,
+) -> Result<pqc::PqcGeneratedKeyPairWire, String> {
+    pqc::generate_dsa_keypair(&state.pqc, &alg)
+}
+
+#[tauri::command]
+fn pqc_dsa_sign(
+    state: State<'_, AppState>,
+    args: pqc::PqcDsaSignArgs,
+) -> Result<String, String> {
+    pqc::sign_dsa(&state.pqc, args)
+}
+
+#[tauri::command]
+fn pqc_generate_kem_keypair(
+    state: State<'_, AppState>,
+    alg: String,
+) -> Result<pqc::PqcGeneratedKeyPairWire, String> {
+    pqc::generate_kem_keypair(&state.pqc, &alg)
+}
+
+#[tauri::command]
+fn pqc_kem_encapsulate(
+    args: pqc::PqcKemEncapsulateArgs,
+) -> Result<pqc::PqcKemEncapsulateResult, String> {
+    pqc::kem_encapsulate(args)
+}
+
+#[tauri::command]
+fn pqc_kem_decapsulate(
+    state: State<'_, AppState>,
+    args: pqc::PqcKemDecapsulateArgs,
+) -> Result<String, String> {
+    pqc::kem_decapsulate(&state.pqc, args)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let http = reqwest::Client::builder()
@@ -462,6 +530,7 @@ pub fn run() {
         http,
         api_base: resolve_api_base(),
         pending_update: Mutex::new(None),
+        pqc: pqc::PqcState::new(),
     };
 
     tauri::Builder::default()
@@ -486,6 +555,15 @@ pub fn run() {
             get_system_locale,
             set_window_title,
             open_external_url,
+            pqc_capabilities,
+            pqc_dsa_verify,
+            pqc_seal_request,
+            pqc_open_response,
+            pqc_generate_dsa_keypair,
+            pqc_dsa_sign,
+            pqc_generate_kem_keypair,
+            pqc_kem_encapsulate,
+            pqc_kem_decapsulate,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MALFUTURE desktop application");

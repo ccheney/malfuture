@@ -7,6 +7,7 @@
  */
 
 import { t } from '../i18n/format.js';
+import { invokeTauriCommand, isTauriRuntime } from './tauriRuntime.js';
 import {
   MAX_SIGNED_RESPONSE_SKEW_MS,
   buildCanonicalBundleSigningPayload,
@@ -50,22 +51,34 @@ export interface PqcRuntimeCapabilities {
   hybridKem: boolean;
 }
 
+export interface PqcNativePrivateKeyRef {
+  readonly nativeHandle: string;
+  readonly alg: string;
+}
+
+export type PqcPrivateKey = CryptoKey | PqcNativePrivateKeyRef;
+
 export interface PqcHostIdentity {
   alg: PqcDsaAlgorithm;
   publicKey: string;
-  privateKey: CryptoKey;
+  privateKey: PqcPrivateKey;
 }
 
 export interface PqcHostKemKeyPair {
   alg: PqcKemAlgorithm;
   publicKey: string;
-  privateKey: CryptoKey;
+  privateKey: PqcPrivateKey;
 }
 
 export interface PqcEnvelopeSession {
   alg: PqcEnvelopeAlgorithm;
   keyId: string;
-  respKey: CryptoKey;
+  respKey?: CryptoKey;
+  nativeSessionId?: string;
+}
+
+function isNativeKeyRef(key: PqcPrivateKey): key is PqcNativePrivateKeyRef {
+  return typeof key === 'object' && key !== null && 'nativeHandle' in key && typeof key.nativeHandle === 'string';
 }
 
 interface PqcSubtleCrypto {
@@ -166,56 +179,90 @@ export function base64UrlToBytes(b64url: string): Uint8Array<ArrayBuffer> {
 }
 
 let cachedCapabilitiesPromise: Promise<PqcRuntimeCapabilities> | null = null;
+let activePqcBackend: 'webcrypto' | 'tauri' | 'none' = 'none';
+
+export function resetPqcCapabilitiesCacheForTests(): void {
+  cachedCapabilitiesPromise = null;
+  activePqcBackend = 'none';
+}
 
 export function detectWebCryptoPqcSupport(): Promise<PqcRuntimeCapabilities> {
   if (cachedCapabilitiesPromise) return cachedCapabilitiesPromise;
   cachedCapabilitiesPromise = (async () => {
     try {
       const subtle = globalThis.crypto?.subtle as unknown as PqcSubtleCrypto | undefined;
-      if (!subtle || typeof subtle.encapsulateBits !== 'function' || typeof subtle.decapsulateBits !== 'function') {
-        return { supported: false, mlKem768: false, mlDsa65: false, x25519: false, hybridKem: false };
+      if (subtle && typeof subtle.encapsulateBits === 'function' && typeof subtle.decapsulateBits === 'function') {
+        let mlKem768 = false;
+        let mlDsa65 = false;
+        let x25519 = false;
+
+        try {
+          const kp = (await subtle.generateKey({ name: 'ML-KEM-768' }, false, [
+            'encapsulateBits',
+            'decapsulateBits',
+          ])) as CryptoKeyPair;
+          mlKem768 = Boolean(kp?.publicKey && kp?.privateKey);
+        } catch {
+          mlKem768 = false;
+        }
+
+        try {
+          const kp = (await subtle.generateKey({ name: 'ML-DSA-65' }, false, ['sign', 'verify'])) as CryptoKeyPair;
+          mlDsa65 = Boolean(kp?.publicKey && kp?.privateKey);
+        } catch {
+          mlDsa65 = false;
+        }
+
+        try {
+          const kp = (await subtle.generateKey({ name: 'X25519' }, false, ['deriveBits'])) as CryptoKeyPair;
+          x25519 = Boolean(kp?.publicKey && kp?.privateKey);
+        } catch {
+          x25519 = false;
+        }
+
+        if (mlKem768 && mlDsa65) {
+          activePqcBackend = 'webcrypto';
+          return {
+            supported: true,
+            mlKem768,
+            mlDsa65,
+            x25519,
+            hybridKem: x25519,
+          };
+        }
       }
 
-      let mlKem768 = false;
-      let mlDsa65 = false;
-      let x25519 = false;
-
-      try {
-        const kp = (await subtle.generateKey({ name: 'ML-KEM-768' }, false, [
-          'encapsulateBits',
-          'decapsulateBits',
-        ])) as CryptoKeyPair;
-        mlKem768 = Boolean(kp?.publicKey && kp?.privateKey);
-      } catch {
-        mlKem768 = false;
+      if (isTauriRuntime()) {
+        try {
+          const nativeCaps = await invokeTauriCommand<PqcRuntimeCapabilities>('pqc_capabilities');
+          if (nativeCaps?.supported) {
+            activePqcBackend = 'tauri';
+            return {
+              supported: true,
+              mlKem768: Boolean(nativeCaps.mlKem768),
+              mlDsa65: Boolean(nativeCaps.mlDsa65),
+              x25519: Boolean(nativeCaps.x25519),
+              hybridKem: Boolean(nativeCaps.hybridKem),
+            };
+          }
+        } catch {
+          // Fall through to unsupported
+        }
       }
 
-      try {
-        const kp = (await subtle.generateKey({ name: 'ML-DSA-65' }, false, ['sign', 'verify'])) as CryptoKeyPair;
-        mlDsa65 = Boolean(kp?.publicKey && kp?.privateKey);
-      } catch {
-        mlDsa65 = false;
-      }
-
-      try {
-        const kp = (await subtle.generateKey({ name: 'X25519' }, false, ['deriveBits'])) as CryptoKeyPair;
-        x25519 = Boolean(kp?.publicKey && kp?.privateKey);
-      } catch {
-        x25519 = false;
-      }
-
-      return {
-        supported: mlKem768 && mlDsa65,
-        mlKem768,
-        mlDsa65,
-        x25519,
-        hybridKem: mlKem768 && mlDsa65 && x25519,
-      };
+      activePqcBackend = 'none';
+      return { supported: false, mlKem768: false, mlDsa65: false, x25519: false, hybridKem: false };
     } catch {
+      activePqcBackend = 'none';
       return { supported: false, mlKem768: false, mlDsa65: false, x25519: false, hybridKem: false };
     }
   })();
   return cachedCapabilitiesPromise;
+}
+
+async function shouldUseTauriPqc(): Promise<boolean> {
+  await detectWebCryptoPqcSupport();
+  return activePqcBackend === 'tauri';
 }
 
 async function verifyDsaSignature(
@@ -223,6 +270,16 @@ async function verifyDsaSignature(
   messageText: string,
   signatureB64: string
 ): Promise<boolean> {
+  if (await shouldUseTauriPqc()) {
+    return await invokeTauriCommand<boolean>('pqc_dsa_verify', {
+      args: {
+        alg: dsa.alg,
+        publicKey: dsa.publicKey,
+        messageText,
+        signature: signatureB64,
+      },
+    });
+  }
   const subtle = getSubtle();
   const dsaDer = base64UrlToBytes(dsa.publicKey);
   const pubKey = await subtle.importKey('spki', dsaDer, { name: dsa.alg }, false, ['verify']);
@@ -300,6 +357,32 @@ export async function sealRequestEnvelope(
   payload: Record<string, unknown>,
   opts: { preferHybrid?: boolean } = {}
 ): Promise<{ envelope: PqcRequestEnvelope; session: PqcEnvelopeSession }> {
+  if (await shouldUseTauriPqc()) {
+    const res = await invokeTauriCommand<{
+      envelope: PqcRequestEnvelope;
+      alg: PqcEnvelopeAlgorithm;
+      keyId: string;
+      sessionId: string;
+    }>('pqc_seal_request', {
+      args: {
+        keyId: bundle.keyId,
+        kemAlg: bundle.kem.alg,
+        kemPublicKey: bundle.kem.publicKey,
+        hybridAlg: bundle.hybridKem?.alg ?? null,
+        x25519PublicKey: bundle.hybridKem?.x25519PublicKey ?? null,
+        payloadJson: JSON.stringify(payload),
+        preferHybrid: opts.preferHybrid !== false,
+      },
+    });
+    return {
+      envelope: res.envelope,
+      session: {
+        alg: res.alg,
+        keyId: res.keyId,
+        nativeSessionId: res.sessionId,
+      },
+    };
+  }
   const subtle = getSubtle();
   if (typeof subtle.encapsulateBits !== 'function') {
     throw new Error(
@@ -385,6 +468,22 @@ export async function openResponseEnvelope<T = Record<string, unknown>>(
     throw new Error(t('uiFront.net.pqc.sessionMismatch', undefined, 'PQC response envelope session mismatch'));
   }
 
+  if (session.nativeSessionId) {
+    const plaintext = await invokeTauriCommand<string>('pqc_open_response', {
+      args: {
+        dsaAlg: bundle.dsa.alg,
+        dsaPublicKey: bundle.dsa.publicKey,
+        sessionId: session.nativeSessionId,
+        responseEnvelope,
+      },
+    });
+    return JSON.parse(plaintext) as T;
+  }
+
+  if (!session.respKey) {
+    throw new Error(t('uiFront.net.pqc.sessionMismatch', undefined, 'PQC response envelope session mismatch'));
+  }
+
   const subtle = getSubtle();
   const dsaDer = base64UrlToBytes(bundle.dsa.publicKey);
   const dsaPub = await subtle.importKey('spki', dsaDer, { name: bundle.dsa.alg }, false, ['verify']);
@@ -413,15 +512,31 @@ export async function openResponseEnvelope<T = Record<string, unknown>>(
   return JSON.parse(textDecoder.decode(ptBuf)) as T;
 }
 
-export async function generateHostPqcIdentity(alg: PqcDsaAlgorithm = 'ML-DSA-65'): Promise<PqcHostIdentity> {
+async function generatePqcKeyPair<TAlg extends PqcDsaAlgorithm | PqcKemAlgorithm>(
+  tauriCmd: 'pqc_generate_dsa_keypair' | 'pqc_generate_kem_keypair',
+  alg: TAlg,
+  usages: readonly string[]
+): Promise<{ alg: TAlg; publicKey: string; privateKey: PqcPrivateKey }> {
+  if (await shouldUseTauriPqc()) {
+    const kp = await invokeTauriCommand<{ alg: TAlg; publicKey: string; keyHandle: string }>(tauriCmd, { alg });
+    return {
+      alg: kp.alg,
+      publicKey: kp.publicKey,
+      privateKey: { nativeHandle: kp.keyHandle, alg: kp.alg },
+    };
+  }
   const subtle = getSubtle();
-  const kp = (await subtle.generateKey({ name: alg }, false, ['sign', 'verify'])) as CryptoKeyPair;
+  const kp = (await subtle.generateKey({ name: alg }, false, usages)) as CryptoKeyPair;
   const spki = await subtle.exportKey('spki', kp.publicKey);
   return {
     alg,
     publicKey: bytesToBase64Url(spki),
     privateKey: kp.privateKey,
   };
+}
+
+export async function generateHostPqcIdentity(alg: PqcDsaAlgorithm = 'ML-DSA-65'): Promise<PqcHostIdentity> {
+  return await generatePqcKeyPair('pqc_generate_dsa_keypair', alg, ['sign', 'verify']);
 }
 
 export async function signHostAction(
@@ -431,8 +546,24 @@ export async function signHostAction(
   timestamp = Date.now(),
   nonce = bytesToBase64Url(randomBytes(16))
 ): Promise<PqcHostAuth> {
+  const msgText = `malfuture-host-auth-v1:${action}:${roomCode}:${timestamp}:${nonce}`;
+  if (isNativeKeyRef(identity.privateKey)) {
+    const signature = await invokeTauriCommand<string>('pqc_dsa_sign', {
+      args: {
+        alg: identity.alg,
+        keyHandle: identity.privateKey.nativeHandle,
+        messageText: msgText,
+      },
+    });
+    return {
+      alg: identity.alg,
+      timestamp,
+      nonce,
+      signature,
+    };
+  }
   const subtle = getSubtle();
-  const msg = encodeUtf8(`malfuture-host-auth-v1:${action}:${roomCode}:${timestamp}:${nonce}`);
+  const msg = encodeUtf8(msgText);
   const sigBuf = await subtle.sign({ name: identity.alg }, identity.privateKey, msg);
   return {
     alg: identity.alg,
@@ -443,20 +574,25 @@ export async function signHostAction(
 }
 
 export async function generateHostKemKeyPair(alg: PqcKemAlgorithm = 'ML-KEM-768'): Promise<PqcHostKemKeyPair> {
-  const subtle = getSubtle();
-  const kp = (await subtle.generateKey({ name: alg }, false, ['encapsulateBits', 'decapsulateBits'])) as CryptoKeyPair;
-  const spki = await subtle.exportKey('spki', kp.publicKey);
-  return {
-    alg,
-    publicKey: bytesToBase64Url(spki),
-    privateKey: kp.privateKey,
-  };
+  return await generatePqcKeyPair('pqc_generate_kem_keypair', alg, ['encapsulateBits', 'decapsulateBits']);
 }
 
 export async function encapsulateForPeer(
   peerKemPublicKeyB64: string,
   alg: PqcKemAlgorithm = 'ML-KEM-768'
 ): Promise<{ ciphertext: string; sharedKey: Uint8Array<ArrayBuffer> }> {
+  if (await shouldUseTauriPqc()) {
+    const res = await invokeTauriCommand<{ ciphertext: string; sharedKey: string }>('pqc_kem_encapsulate', {
+      args: {
+        alg,
+        peerPublicKey: peerKemPublicKeyB64,
+      },
+    });
+    return {
+      ciphertext: res.ciphertext,
+      sharedKey: base64UrlToBytes(res.sharedKey),
+    };
+  }
   const subtle = getSubtle();
   if (typeof subtle.encapsulateBits !== 'function') {
     throw new Error(
@@ -473,10 +609,20 @@ export async function encapsulateForPeer(
 }
 
 export async function decapsulateFromPeer(
-  privateKey: CryptoKey,
+  privateKey: PqcPrivateKey,
   ciphertextB64: string,
   alg: PqcKemAlgorithm = 'ML-KEM-768'
 ): Promise<Uint8Array<ArrayBuffer>> {
+  if (isNativeKeyRef(privateKey)) {
+    const sharedB64 = await invokeTauriCommand<string>('pqc_kem_decapsulate', {
+      args: {
+        alg,
+        keyHandle: privateKey.nativeHandle,
+        ciphertext: ciphertextB64,
+      },
+    });
+    return base64UrlToBytes(sharedB64);
+  }
   const subtle = getSubtle();
   if (typeof subtle.decapsulateBits !== 'function') {
     throw new Error(

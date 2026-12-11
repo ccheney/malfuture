@@ -45,7 +45,7 @@ jobs:
     runs-on: ${{ matrix.target.platform }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Linux WebKitGTK & bundle dependencies
         if: matrix.target.platform == 'ubuntu-22.04'
@@ -54,7 +54,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
@@ -184,7 +184,7 @@ jobs:
           staged-release/${{ matrix.locale }}-${{ matrix.target.platformKey }}
 
       - name: Upload staged artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tauri-${{ matrix.locale }}-${{ matrix.target.platformKey }}
           path: staged-release/${{ matrix.locale }}-${{ matrix.target.platformKey }}/*
@@ -195,10 +195,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
@@ -230,7 +230,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -238,7 +238,7 @@ jobs:
           bun-version: 1.4.5
 
       - name: Download all staged desktop artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: tauri-*
           path: all-staged
