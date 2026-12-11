@@ -2537,6 +2537,7 @@ export class StrategySystem {
         `STAGE-3 ${wonderShort} ASCENDANCE`,
         'wonder_ascendance'
       );
+      (this.sim as { _updateFog?: () => void } | null)?._updateFog?.();
     }
   }
 

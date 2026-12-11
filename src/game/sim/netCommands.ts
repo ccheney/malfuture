@@ -15,6 +15,7 @@ import {
 } from '../types.js';
 import type { SimBuildingState, SimNetEvent, SimUnitState, Simulation } from '../simulation.js';
 import { serializeWaypoints } from './commands.js';
+import { advanceProjectileTrajectory } from './weaponsAndProjectiles.js';
 import {
   deployRustbornTrailer,
   fireRustbornHarpoon,
@@ -2329,6 +2330,38 @@ export const netCommandsMethods = {
       stepDt,
       alpha
     );
+
+    // Advance client-side visual projectiles synced via `proj` net events (purely visual, no damage)
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      if (!p) continue;
+      p.prevX = p.x;
+      p.prevY = p.y;
+      p.prevZ = p.z;
+      advanceProjectileTrajectory(this, p, stepDt);
+      if (p.progress >= 1.0) {
+        if (p.type !== 'artillery' && p.type !== 'mortar' && p.type !== 'shell' && p.type !== 'missile') {
+          this.pushEffect({
+            type:
+              p.type === 'emp'
+                ? 'emp_zap'
+                : p.type === 'chem'
+                  ? 'chem_splash'
+                  : p.type === 'flame'
+                    ? 'flame_burst'
+                    : 'impact',
+            toxic: p.type === 'chem',
+            x: p.tx,
+            y: p.ty ?? this.map.getHeightAtWorld(p.tx, p.tz) + 0.4,
+            z: p.tz,
+            radius: Math.max(0.8, p.splash || 0.8),
+            life: 0.25,
+            maxLife: 0.25,
+          });
+        }
+        this.projectiles.splice(i, 1);
+      }
+    }
 
     this._updateCollapsingProps(stepDt);
     this._updateAmbientCity(stepDt);

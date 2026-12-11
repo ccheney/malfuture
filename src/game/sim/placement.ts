@@ -964,6 +964,7 @@ export const placementMethods = {
     } else if (!instant && this._simInitialized) {
       this._emitAudioEvent({
         kind: 'build_start',
+        team,
         faction: this._getTeamFactionId(team),
         wx,
         wz,

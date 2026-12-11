@@ -1249,7 +1249,7 @@ test('Item 9: positional beds wait for explored fog; theme and district beds do 
         sound: 'amb_container_yard',
       },
     ],
-    urbanDistricts: [{ id: 'd', kind: 'commercial', cx: 96, cz: 104, radius: 18 }],
+    urbanDistricts: [{ id: 'd', kind: 'harbor', cx: 96, cz: 104, radius: 18 }],
   };
   const camera = { targetX: 96, targetZ: 96, height: 40, yaw: 0 };
   const kinds = (fn: ((wx: number, wz: number) => boolean) | null) =>

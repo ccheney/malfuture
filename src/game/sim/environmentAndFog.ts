@@ -14,6 +14,8 @@ import { PROP_HASH_CELL } from './propsAndCraters.js';
 import { getStarshieldPositions } from './buildingsAndPowers.js';
 import { forEachIntactPropInCellRange } from './simHelpers.js';
 
+const WONDER_COUNTDOWN_REVEAL_RADIUS = 10;
+
 function collectSiegeRoleTeams(sim: Simulation): { defenderTeams: number[]; attackerTeams: number[] } {
   const defenderTeams: number[] = [];
   const attackerTeams: number[] = [];
@@ -110,6 +112,28 @@ function revealSharedTeamVision(sim: Simulation, fog: SimFog, teamId: number, fa
   const cin = sim.disasters?.cinematic;
   if (cin && cin.active && cin.timeLeft > 0) {
     fog.revealCircle(cin.focusX / TILE_SIZE, cin.focusZ / TILE_SIZE, cin.revealRadius || 18);
+  }
+
+  const wonderVictory = sim.strategy?.wonderVictory;
+  if (wonderVictory && wonderVictory.active) {
+    const byId = wonderVictory.buildingId != null ? sim.buildingById?.get(wonderVictory.buildingId) : undefined;
+    const wonderBld =
+      byId && byId.hp > 0
+        ? byId
+        : sim.buildings.find(
+            (b) =>
+              b &&
+              b.hp > 0 &&
+              b.type === 'wonder' &&
+              (wonderVictory.buildingId != null ? b.id === wonderVictory.buildingId : b.team === wonderVictory.team)
+          );
+    if (wonderBld && wonderBld.hp > 0) {
+      fog.revealCircle(
+        wonderBld.tx + wonderBld.w * 0.5,
+        wonderBld.tz + wonderBld.h * 0.5,
+        WONDER_COUNTDOWN_REVEAL_RADIUS
+      );
+    }
   }
 }
 

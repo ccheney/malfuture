@@ -594,17 +594,20 @@ test('Alert Stack merges doomsday_built/ready/launch/wonder_stage and DoomsdayCu
   assert.ok(w1 && yard0);
   sim.step(SIM_DT);
 
-  // Enemy fires onto player 0's yard & advances wonder to stage 3
-  sim.teams[1].credits = 50000;
-  sim.teams[1].alloy = 20000;
-  assert.equal(sim.castPower(1, 'catalyst_strike', yard0.x, yard0.z), true);
-  assert.equal(advanceWonderStrict(sim, 1, w1.id).ok, true);
-  assert.equal(advanceWonderStrict(sim, 1, w1.id).ok, true);
-
   const holoDom = installHoloCommsDom();
   try {
     const { holo, assertCaptionsMuted, events, hooks } = createCueTrackerCollector(holoDom.holoRoot);
     const tracker = new DoomsdayCueTracker();
+
+    // Update once while the enemy silo is still under fog (before Wonder Stage-3 countdown clears fog around w1)
+    tracker.update(asHudSim(sim), { localFaction: 'ironbloom', captionsEnabled: false }, hooks);
+
+    // Enemy fires onto player 0's yard & advances wonder to stage 3 (which clears FoW around the Wonder)
+    sim.teams[1].credits = 50000;
+    sim.teams[1].alloy = 20000;
+    assert.equal(sim.castPower(1, 'catalyst_strike', yard0.x, yard0.z), true);
+    assert.equal(advanceWonderStrict(sim, 1, w1.id).ok, true);
+    assert.equal(advanceWonderStrict(sim, 1, w1.id).ok, true);
 
     tracker.update(asHudSim(sim), { localFaction: 'ironbloom', captionsEnabled: false }, hooks);
 

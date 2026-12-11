@@ -548,7 +548,7 @@ export class RelicSystem {
         isEnemy ? 'ENEMY SEIZED SINGULARITY CORE' : 'SINGULARITY CORE RECOVERED',
         isEnemy ? 'enemy_relic' : 'relic_picked_up',
         undefined,
-        { voiced, bypassDedup: voiced }
+        { voiced, bypassDedup: voiced, team: unit.team }
       );
     }
     return bestRelic;
@@ -719,7 +719,9 @@ export class RelicSystem {
         building.x,
         building.z,
         isEnemy ? 'ENEMY SOCKETED SINGULARITY CORE' : 'SINGULARITY CORE SOCKETED',
-        isEnemy ? 'enemy_relic_socketed' : 'relic_secured'
+        isEnemy ? 'enemy_relic_socketed' : 'relic_secured',
+        undefined,
+        { team: unit.team }
       );
     }
     return relic;

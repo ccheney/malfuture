@@ -456,6 +456,68 @@ function depositRawResource(
   return added;
 }
 
+const NET_GLOBAL_ANNOUNCE_CUES = new Set([
+  'orbital_warning',
+  'ion_storm',
+  'acid_surge',
+  'relic_detected',
+  'relic_picked_up',
+  'relic_dropped',
+  'relic_secured',
+  'relic_stolen',
+  'enemy_relic',
+  'enemy_relic_socketed',
+  'bridge_destroyed',
+  'wonder_ascendance',
+  'wonder_stage',
+  'cache_drop',
+  'doomsday_built',
+  'doomsday_ready',
+  'doomsday_launch',
+  'wave_telegraph',
+  'wave_start',
+  'wave_boss',
+  'wave_event',
+  'wave_cleared',
+]);
+
+const NET_LOCAL_ONLY_AUDIO_KINDS = new Set(['build_complete', 'unit_ready', 'research_complete', 'radar_ping']);
+
+function shouldForwardAudioEventToNet(ev: SimBusAudioEvent): boolean {
+  if (!ev || typeof ev.kind !== 'string' || !ev.kind) return false;
+  if (ev.kind === 'announce') {
+    return typeof ev.cue === 'string' && NET_GLOBAL_ANNOUNCE_CUES.has(ev.cue);
+  }
+  return !NET_LOCAL_ONLY_AUDIO_KINDS.has(ev.kind);
+}
+
+function compactNetAudioEvent(ev: SimBusAudioEvent): SimBusAudioEvent {
+  const r1 = (n: number): number => Math.round(n * 10) / 10;
+  const out: SimBusAudioEvent = { ...ev };
+  if (typeof out.wx === 'number' && Number.isFinite(out.wx)) out.wx = r1(out.wx);
+  if (typeof out.wz === 'number' && Number.isFinite(out.wz)) out.wz = r1(out.wz);
+  if (typeof out.x === 'number' && Number.isFinite(out.x)) out.x = r1(out.x);
+  if (typeof out.z === 'number' && Number.isFinite(out.z)) out.z = r1(out.z);
+  return out;
+}
+
+export function recordAlertPingEntry(sim: Simulation, ping: SimAlertPing): void {
+  sim.alertPings.push(ping);
+  if (sim.alertPings.length > 12) {
+    sim.alertPings.shift();
+  }
+  sim._lastAlertPing = {
+    x: ping.x,
+    z: ping.z,
+    kind: ping.kind,
+    label: ping.label,
+    ...(ping.textKey ? { textKey: ping.textKey } : {}),
+    ...(ping.textParams ? { textParams: { ...ping.textParams } } : {}),
+    cue: ping.cue,
+    time: ping.time,
+  };
+}
+
 export const economyMethods = {
   getEffectiveCost(
     this: Simulation,
@@ -1219,6 +1281,9 @@ export const economyMethods = {
       this._audioEvents.shift();
     }
     this._audioEvents.push(ev);
+    if (!this.isNetClient && this._simInitialized && shouldForwardAudioEventToNet(ev)) {
+      this._recordNetEvent({ k: 'aud', aud: compactNetAudioEvent(ev) });
+    }
   },
 
   drainAudioEvents(this: Simulation): SimBusAudioEvent[] {
@@ -1314,20 +1379,7 @@ export const economyMethods = {
       duration,
       time: now,
     };
-    this.alertPings.push(ping);
-    if (this.alertPings.length > 12) {
-      this.alertPings.shift();
-    }
-    this._lastAlertPing = {
-      x: ping.x,
-      z: ping.z,
-      kind: ping.kind,
-      label: ping.label,
-      ...(ping.textKey ? { textKey: ping.textKey } : {}),
-      ...(ping.textParams ? { textParams: ping.textParams } : {}),
-      cue: ping.cue,
-      time: now,
-    };
+    recordAlertPingEntry(this, ping);
 
     if (cue) {
       this._announceCooldowns[cue] = now;
@@ -1347,6 +1399,7 @@ export const economyMethods = {
       };
       if (!voiced) ev.voiced = false;
       if (typeof opts.voiceForTeam === 'number') ev.voiceForTeam = opts.voiceForTeam;
+      if (typeof opts.team === 'number') ev.team = opts.team;
       this._emitAudioEvent(ev);
     }
     return ping;

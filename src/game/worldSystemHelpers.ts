@@ -65,6 +65,7 @@ export interface WorldAudioAlertHooks {
       voiced?: boolean;
       bypassDedup?: boolean;
       voiceForTeam?: number;
+      team?: number;
       textKey?: string;
       textParams?: SimTextParams;
     }

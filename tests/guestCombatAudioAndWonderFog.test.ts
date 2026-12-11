@@ -1,0 +1,259 @@
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import { Simulation, type SimNetEvent } from '../src/game/simulation.js';
+import { TILE_SIZE } from '../src/engine/math.js';
+import { SIM_DT } from '../src/game/config.js';
+import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
+
+function createHostAndGuest(seed = 313): { host: Simulation; guest: Simulation } {
+  const host = new Simulation({
+    mapId: 'rustbasin',
+    difficulty: 'easy',
+    enableAI: false,
+    seed,
+    teamFactions: ['ironbloom', 'glassbone'],
+    localTeam: 0,
+  });
+  const guest = new Simulation({
+    mapId: 'rustbasin',
+    difficulty: 'easy',
+    enableAI: false,
+    seed,
+    teamFactions: ['ironbloom', 'glassbone'],
+    localTeam: 1,
+    isNetClient: true,
+  });
+  // Sync initial snapshot and drain startup queues cleanly
+  const initSnap = host.packNetSnapshot(0);
+  guest.applyNetSnapshot(initSnap, 0);
+  host.drainAudioEvents();
+  guest.drainAudioEvents();
+  return { host, guest };
+}
+
+test('Multiplayer guest receives Cybertruck (scout) projectile visuals, muzzle/impact FX, and weapon + explosion SFX', () => {
+  const { host, guest } = createHostAndGuest(404);
+  const lastSeq = host._netEventSeq;
+
+  // Place a guest-owned Cybertruck (team 1 scout) and a hostile unit right next to each other
+  const scout = host.spawnUnit(1, 'scout', 60, 60, 0);
+  const enemy = host.spawnUnit(0, 'droid', 65, 60, Math.PI);
+  assert.ok(scout && enemy, 'spawned scout and enemy droid');
+  enemy.hp = 1; // Ensure the shot kills or triggers explosion/impact
+
+  // Fire weapon directly on host (same path as combat step)
+  assert.ok(scout.weapon, 'scout has weapon');
+  host._fireWeapon(scout, scout.weapon, enemy);
+
+  // Also trigger a heavy vehicle explosion on host
+  const tank = host.spawnUnit(0, 'tank', 68, 60, 0);
+  assert.ok(tank);
+  host.damageUnit(tank, tank.maxHp * 10, scout);
+
+  const snap = host.packNetSnapshot(lastSeq);
+  const netEvents = (snap.events || []) as SimNetEvent[];
+  assert.ok(
+    netEvents.some((e) => e.k === 'proj' && e.kind === 'tracer'),
+    'host snapshot carries proj event for tracer weapon'
+  );
+  assert.ok(
+    netEvents.some((e) => e.k === 'aud' && e.aud?.kind === 'weapon'),
+    'host snapshot carries weapon audio event'
+  );
+  assert.ok(
+    netEvents.some((e) => e.k === 'aud' && e.aud?.kind === 'explosion'),
+    'host snapshot carries explosion audio event'
+  );
+
+  // Guest applies snapshot after binary wire round-trip
+  const wireBytes = encodeBinarySnapshot(snap);
+  assert.ok(wireBytes, 'snapshot with proj and aud events encodes to binary');
+  const decodedSnap = decodeBinarySnapshot(wireBytes);
+  assert.ok(decodedSnap, 'binary snapshot decodes cleanly');
+  guest.applyNetSnapshot(decodedSnap, 100);
+
+  // Guest should now have the live visual projectile AND muzzle effect
+  assert.ok(
+    guest.projectiles.some((p) => p.type === 'tracer'),
+    'guest spawned visual tracer projectile'
+  );
+  assert.ok(
+    guest.effects.some((fx) => fx.type === 'muzzle' && fx.projectile === 'tracer'),
+    'guest spawned muzzle flash effect for tracer'
+  );
+
+  // Guest audio bus should have both weapon and explosion SFX
+  const guestAud = guest.drainAudioEvents();
+  assert.ok(
+    guestAud.some((ev) => ev.kind === 'weapon' && ev.weaponType === 'tracer'),
+    'guest drained weapon audio cue'
+  );
+  assert.ok(
+    guestAud.some((ev) => ev.kind === 'explosion'),
+    'guest drained explosion audio cue'
+  );
+
+  // Stepping guest visuals advances projectile to completion and spawns an impact effect
+  let sawImpact = false;
+  for (let i = 0; i < 20; i++) {
+    guest.stepNetClient(SIM_DT);
+    if (guest.effects.some((fx) => fx.type === 'impact')) sawImpact = true;
+  }
+  assert.equal(guest.projectiles.length, 0, 'guest visual tracer projectile completes flight cleanly');
+  assert.ok(sawImpact, 'guest spawned impact effect when tracer arrived');
+});
+
+test('Dreadnought crash and Ion Storm emit voice clips and SFX on both host and multiplayer guest', () => {
+  const { host, guest } = createHostAndGuest(505);
+  assert.ok(host.disasters, 'disaster system present');
+
+  // 1. Trigger Orbital Dreadnought crash warning -> reentry -> impact
+  let seq = host._netEventSeq;
+  host.disasters.triggerDisaster?.('orbital_crash', { warningDuration: 0.2, impactDuration: 2.0, skipCinematic: true });
+  const hostWarnAud = host.drainAudioEvents();
+  assert.ok(
+    hostWarnAud.some((ev) => ev.kind === 'announce' && ev.cue === 'orbital_warning'),
+    'host receives orbital_warning announce'
+  );
+
+  let snap = host.packNetSnapshot(seq);
+  seq = host._netEventSeq;
+  guest.applyNetSnapshot(snap, 200);
+  const guestWarnAud = guest.drainAudioEvents();
+  const guestOrbWarn = guestWarnAud.find((ev) => ev.kind === 'announce' && ev.cue === 'orbital_warning');
+  assert.ok(guestOrbWarn, 'guest receives orbital_warning voice announce');
+  assert.equal(guestOrbWarn.faction, 'glassbone', 'guest hears orbital_warning in its own faction voice');
+
+  // Advance host into reentry and impact
+  for (let i = 0; i < 60; i++) {
+    host.step(SIM_DT);
+  }
+  const hostImpactAud = host.drainAudioEvents();
+  assert.ok(
+    hostImpactAud.some((ev) => ev.kind === 'orbital_reentry'),
+    'host structured audio bus receives orbital_reentry SFX'
+  );
+  assert.ok(
+    hostImpactAud.some((ev) => ev.kind === 'orbital_impact'),
+    'host structured audio bus receives orbital_impact explosion SFX'
+  );
+
+  snap = host.packNetSnapshot(seq);
+  seq = host._netEventSeq;
+  guest.applyNetSnapshot(snap, 300);
+  const guestImpactAud = guest.drainAudioEvents();
+  assert.ok(
+    guestImpactAud.some((ev) => ev.kind === 'orbital_reentry'),
+    'guest receives orbital_reentry SFX'
+  );
+  assert.ok(
+    guestImpactAud.some((ev) => ev.kind === 'orbital_impact'),
+    'guest receives orbital_impact explosion SFX'
+  );
+
+  // 2. Trigger Ion Storm
+  host.disasters.activeDisaster = null;
+  host.disasters.triggerDisaster?.('ion_storm', { duration: 4.0 });
+  const hostIonAud = host.drainAudioEvents();
+  assert.ok(
+    hostIonAud.some((ev) => ev.kind === 'announce' && ev.cue === 'ion_storm'),
+    'host receives ion_storm voice announce'
+  );
+
+  snap = host.packNetSnapshot(seq);
+  guest.applyNetSnapshot(snap, 400);
+  const guestIonAud = guest.drainAudioEvents();
+  const guestIon = guestIonAud.find((ev) => ev.kind === 'announce' && ev.cue === 'ion_storm');
+  assert.ok(guestIon, 'guest receives ion_storm voice announce');
+  assert.equal(guestIon.faction, 'glassbone', 'guest hears ion_storm in its own faction voice');
+});
+
+test('Host-private announcements do not leak to multiplayer guest', () => {
+  const { host, guest } = createHostAndGuest(606);
+  const seq = host._netEventSeq;
+
+  host._emitAudioEvent({ kind: 'announce', cue: 'insufficient_funds', faction: 'ironbloom', wx: 10, wz: 10 });
+  host._emitAudioEvent({ kind: 'announce', cue: 'low_power', faction: 'ironbloom', wx: 10, wz: 10 });
+  host._emitAudioEvent({ kind: 'announce', cue: 'under_attack', faction: 'ironbloom', wx: 10, wz: 10 });
+  host._emitAudioEvent({ kind: 'announce', cue: 'unit_ready', faction: 'ironbloom', wx: 10, wz: 10 });
+
+  const snap = host.packNetSnapshot(seq);
+  guest.applyNetSnapshot(snap, 500);
+  const guestAud = guest.drainAudioEvents();
+
+  assert.equal(
+    guestAud.filter((ev) => ev.kind === 'announce').length,
+    0,
+    'host-private announcements must not forward to guest'
+  );
+});
+
+test('Wonder Ascendance countdown clears Fog of War around the Wonder for all teams including multiplayer guests', () => {
+  const { host, guest } = createHostAndGuest(707);
+  host.teams[0].credits = 50000;
+  host.teams[0].alloy = 50000;
+
+  // Find a placeable tile near team 0's yard (which is deep in fog for team 1)
+  const yard = host.buildings.find((b) => b.team === 0 && b.type === 'yard');
+  assert.ok(yard, 'team 0 has a yard');
+  let wonder = null;
+  for (let dz = -14; dz <= 14 && !wonder; dz += 2) {
+    for (let dx = -14; dx <= 14 && !wonder; dx += 2) {
+      const tx = yard.tx + dx;
+      const tz = yard.tz + dz;
+      if (host.canPlaceBuilding(0, 'wonder', tx, tz)) {
+        wonder = host.placeBuilding(0, 'wonder', tx, tz, { free: true, instant: true });
+      }
+    }
+  }
+  assert.ok(wonder, 'placed Stage-1 Wonder for team 0');
+
+  // Sync Stage-1 Wonder (countdown NOT started yet): team 1's fog around the Wonder should remain unexplored
+  let snap = host.packNetSnapshot(0);
+  guest.applyNetSnapshot(snap, 100);
+  const wCx = (wonder.tx + wonder.w * 0.5) * TILE_SIZE;
+  const wCz = (wonder.tz + wonder.h * 0.5) * TILE_SIZE;
+
+  assert.equal(guest.fog.isWorldVisible?.(wCx, wCz), false, 'Stage-1 Wonder without countdown is hidden in enemy fog');
+
+  // Advance Wonder to Stage 2 -> Stage 3 (starts Wonder Ascendance countdown)
+  const strat = host.strategy;
+  assert.ok(strat, 'strategy system present');
+  assert.ok(strat.advanceWonder?.(0, wonder.id));
+  assert.ok(strat.advanceWonder?.(0, wonder.id));
+  assert.equal(strat.wonderVictory?.active, true, 'Wonder countdown started');
+
+  // Enemy team fog on host clears around the Wonder
+  const hostTeam1Fog = host.updateTeamFog(1);
+  assert.equal(
+    hostTeam1Fog.isWorldVisible?.(wCx, wCz),
+    true,
+    'host enemy team fog clears around active Wonder countdown'
+  );
+  assert.equal(
+    hostTeam1Fog.isWorldVisible?.(wCx + 6 * TILE_SIZE, wCz),
+    true,
+    'perimeter around active Wonder is revealed'
+  );
+
+  // Sync to multiplayer guest: guest's fog clears around the enemy Wonder too
+  snap = host.packNetSnapshot(0);
+  guest.applyNetSnapshot(snap, 200);
+  assert.equal(
+    guest.fog.isWorldVisible?.(wCx, wCz),
+    true,
+    'multiplayer guest fog clears around enemy Wonder once countdown starts'
+  );
+
+  // Destroying the Wonder ends the countdown and stops live-revealing it
+  host.damageBuilding(wonder, wonder.maxHp + 1000, null);
+  host.step(SIM_DT);
+  assert.equal(strat.wonderVictory?.active, false, 'countdown stops when Wonder is destroyed');
+  snap = host.packNetSnapshot(0);
+  guest.applyNetSnapshot(snap, 300);
+  assert.equal(
+    guest.fog.isWorldVisible?.(wCx, wCz),
+    false,
+    'live vision over destroyed Wonder drops back to explored fog'
+  );
+});

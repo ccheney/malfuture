@@ -25,8 +25,10 @@ import { TacticalGauntletSystem } from '../tacticalGauntletSystem.js';
 import type {
   SimActiveSwarm,
   SimBuildingState,
+  SimBusAudioEvent,
   SimEffect,
   SimNetEvent,
+  SimProjectile,
   SimReconZone,
   SimRepairDrone,
   SimScrapField,
@@ -37,6 +39,7 @@ import type {
 } from '../simulation.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
 import { restoreWaypoints } from './commands.js';
+import { recordAlertPingEntry } from './economy.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 import {
   getSimNetInterpState,
@@ -1381,18 +1384,143 @@ export const netSnapshotApplyMethods = {
         if (ev.k === 'fx' && ev.fx) {
           this.pushEffect({ ...(ev.fx as SimEffect) });
         } else if (ev.k === 'beam') {
+          const x0 = ev.x0 ?? 0;
+          const y0 = ev.y0 ?? 0;
+          const z0 = ev.z0 ?? 0;
+          const x1 = ev.x1 ?? 0;
+          const y1 = ev.y1 ?? 0;
+          const z1 = ev.z1 ?? 0;
           this.beams.push({
             kind: ev.kind || 'rail',
-            x0: ev.x0 ?? 0,
-            y0: ev.y0 ?? 0,
-            z0: ev.z0 ?? 0,
-            x1: ev.x1 ?? 0,
-            y1: ev.y1 ?? 0,
-            z1: ev.z1 ?? 0,
+            x0,
+            y0,
+            z0,
+            x1,
+            y1,
+            z1,
             team: ev.team ?? 0,
             life: ev.life || 0.3,
             maxLife: ev.maxLife || ev.life || 0.3,
           });
+          this.pushEffect({
+            type: 'muzzle',
+            x: x0,
+            y: y0,
+            z: z0,
+            yaw: Math.atan2(x1 - x0, z1 - z0),
+            projectile: ev.kind || 'rail',
+            life: 0.12,
+            maxLife: 0.12,
+          });
+        } else if (ev.k === 'proj') {
+          const pKind = ev.kind || 'tracer';
+          const x0 = ev.x0 ?? 0;
+          const y0 = ev.y0 ?? 0.8;
+          const z0 = ev.z0 ?? 0;
+          const x1 = ev.x1 ?? x0;
+          const y1 = ev.y1 ?? y0;
+          const z1 = ev.z1 ?? z0;
+          const dur = Math.max(0.05, ev.dur ?? 0.2);
+          const dist = Math.hypot(x1 - x0, z1 - z0) || 1;
+          const projEntry: SimProjectile = {
+            type: pKind,
+            projectile: pKind,
+            team: ev.team ?? 0,
+            attackerId: 0,
+            fromPurge: false,
+            interceptable: pKind === 'missile',
+            targetId: ev.tid ?? null,
+            targetPropId: null,
+            x: x0,
+            y: y0,
+            z: z0,
+            prevX: x0,
+            prevY: y0,
+            prevZ: z0,
+            startX: x0,
+            startY: y0,
+            startZ: z0,
+            tx: x1,
+            ty: y1,
+            tz: z1,
+            speed: dist / dur,
+            progress: 0,
+            duration: dur,
+            damage: 0,
+            splash: ev.r ?? 0,
+            empDuration: 0,
+            canHitAir: false,
+            bonusVsAir: 1.0,
+            bonusVsVehicle: 1.0,
+            bonusVsDroid: 1.0,
+            bonusVsBuilding: 1.0,
+          };
+          this.projectiles.push(projEntry);
+          if (this.projectiles.length > 256) this.projectiles.shift();
+          this.pushEffect({
+            type: 'muzzle',
+            x: x0,
+            y: y0,
+            z: z0,
+            yaw: Math.atan2(x1 - x0, z1 - z0),
+            projectile: pKind,
+            life: 0.12,
+            maxLife: 0.12,
+          });
+        } else if (ev.k === 'aud' && ev.aud) {
+          const rawAud = ev.aud;
+          const aud: SimBusAudioEvent = { ...rawAud };
+          if (aud.kind === 'announce') {
+            aud.faction = this._getTeamFactionId(lt);
+            if (typeof aud.team === 'number') {
+              const isEnemy = this.isEnemyTeam(lt, aud.team);
+              if (aud.cue === 'enemy_relic' || aud.cue === 'relic_picked_up') {
+                aud.cue = isEnemy ? 'enemy_relic' : 'relic_picked_up';
+                aud.label = isEnemy ? 'ENEMY SEIZED SINGULARITY CORE' : 'SINGULARITY CORE RECOVERED';
+              } else if (aud.cue === 'enemy_relic_socketed' || aud.cue === 'relic_secured') {
+                aud.cue = isEnemy ? 'enemy_relic_socketed' : 'relic_secured';
+                aud.label = isEnemy ? 'ENEMY SOCKETED SINGULARITY CORE' : 'SINGULARITY CORE SOCKETED';
+              }
+            }
+            if (aud.pingKind && typeof aud.wx === 'number' && typeof aud.wz === 'number') {
+              const pingDuration = aud.pingKind === 'orbital_warning' || aud.pingKind === 'ion_storm' ? 8.0 : 5.5;
+              const ping = {
+                id: this._nextAlertPingId++,
+                kind: aud.pingKind,
+                x: aud.wx,
+                z: aud.wz,
+                label: aud.label || String(aud.pingKind).toUpperCase(),
+                ...(aud.textKey ? { textKey: aud.textKey } : {}),
+                ...(aud.textParams ? { textParams: { ...aud.textParams } } : {}),
+                cue: aud.cue || null,
+                age: 0,
+                life: pingDuration,
+                maxLife: pingDuration,
+                duration: pingDuration,
+                time: this.time,
+              };
+              recordAlertPingEntry(this, ping);
+            }
+            this._emitAudioEvent(aud);
+          } else if (
+            aud.kind === 'power' &&
+            (aud.cue === 'recon' || aud.cue === 'recon_sweep' || aud.powerId === 'recon_sweep')
+          ) {
+            if (aud.team === undefined || this.isAllyTeam(lt, aud.team)) {
+              this._emitAudioEvent(aud);
+            }
+          } else if (aud.kind === 'build_start') {
+            const visible =
+              aud.team !== undefined
+                ? this.isAllyTeam(lt, aud.team) ||
+                  (typeof aud.wx === 'number' &&
+                    typeof aud.wz === 'number' &&
+                    this.fog?.isWorldVisible?.(aud.wx, aud.wz))
+                : true;
+            if (visible) this._emitAudioEvent(aud);
+          } else {
+            this._emitAudioEvent(aud);
+          }
         } else if (ev.k === 'prop') {
           const prop = ev.propId != null ? this._propById.get(ev.propId) : undefined;
           if (prop && prop.state === 'intact') {

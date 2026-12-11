@@ -111,6 +111,46 @@ function detonateVoltaicCrystalsInSplash(
   });
 }
 
+export function advanceProjectileTrajectory(sim: Simulation, p: SimProjectile, dt: number): number {
+  if (p.type !== 'mortar' && p.type !== 'artillery' && p.targetId) {
+    const tgt = sim.findEntityById(p.targetId);
+    if (tgt && tgt.hp > 0) {
+      p.tx = tgt.x;
+      p.ty = tgt.y + (tgt.flying ? 0.1 : 0.6);
+      p.tz = tgt.z;
+    }
+  }
+  p.progress += dt / Math.max(0.05, p.duration || 0.2);
+  const t = clamp(p.progress, 0, 1);
+  if (p.type === 'swarm') {
+    const dx = p.tx - p.startX;
+    const dz = p.tz - p.startZ;
+    const len = Math.hypot(dx, dz) || 1;
+    const px = -dz / len;
+    const pz = dx / len;
+    const env = Math.sin(t * Math.PI);
+    const weave = Math.sin(t * Math.PI * 3.0 + (p.weavePhase || 0)) * (p.weaveAmp || 1.4) * env;
+    p.x = p.startX + dx * t + px * weave;
+    p.z = p.startZ + dz * t + pz * weave;
+    p.y = p.startY + (p.ty - p.startY) * t + env * (p.liftHeight || 2.6);
+  } else {
+    p.x = p.startX + (p.tx - p.startX) * t;
+    p.z = p.startZ + (p.tz - p.startZ) * t;
+    const arc =
+      p.type === 'artillery'
+        ? Math.sin(t * Math.PI) * 7.2
+        : p.type === 'mortar'
+          ? Math.sin(t * Math.PI) * 5.5
+          : p.type === 'shell'
+            ? Math.sin(t * Math.PI) * 0.7
+            : p.type === 'missile'
+              ? Math.sin(t * Math.PI) * 0.55
+              : 0;
+    p.y = p.startY + (p.ty - p.startY) * t + arc;
+  }
+  return t;
+}
+
 export const weaponsAndProjectilesMethods = {
   _interceptProjectilesInRadius(
     this: Simulation,
@@ -650,49 +690,31 @@ export const weaponsAndProjectilesMethods = {
       spawnsSlag,
     };
     this.projectiles.push(projEntry);
+    if (!this.isNetClient) {
+      const r1 = (n: number): number => Math.round(n * 10) / 10;
+      const r2 = (n: number): number => Math.round(n * 100) / 100;
+      this._recordNetEvent({
+        k: 'proj',
+        kind: projEntry.type,
+        team: projEntry.team,
+        x0: r1(projEntry.startX),
+        y0: r1(projEntry.startY),
+        z0: r1(projEntry.startZ),
+        x1: r1(projEntry.tx),
+        y1: r1(projEntry.ty),
+        z1: r1(projEntry.tz),
+        dur: r2(projEntry.duration),
+        ...(projEntry.splash > 0 ? { r: r1(projEntry.splash) } : {}),
+        ...(typeof projEntry.targetId === 'number' ? { tid: projEntry.targetId } : {}),
+      });
+    }
   },
 
   _updateProjectiles(this: Simulation, dt: number): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       if (!p) continue;
-      if (p.type !== 'mortar' && p.type !== 'artillery' && p.targetId) {
-        const tgt = this.findEntityById(p.targetId);
-        if (tgt && tgt.hp > 0) {
-          p.tx = tgt.x;
-          p.ty = tgt.y + (tgt.flying ? 0.1 : 0.6);
-          p.tz = tgt.z;
-        }
-      }
-
-      p.progress += dt / p.duration;
-      const t = clamp(p.progress, 0, 1);
-      if (p.type === 'swarm') {
-        const dx = p.tx - p.startX;
-        const dz = p.tz - p.startZ;
-        const len = Math.hypot(dx, dz) || 1;
-        const px = -dz / len;
-        const pz = dx / len;
-        const env = Math.sin(t * Math.PI);
-        const weave = Math.sin(t * Math.PI * 3.0 + (p.weavePhase || 0)) * (p.weaveAmp || 1.4) * env;
-        p.x = p.startX + dx * t + px * weave;
-        p.z = p.startZ + dz * t + pz * weave;
-        p.y = p.startY + (p.ty - p.startY) * t + env * (p.liftHeight || 2.6);
-      } else {
-        p.x = p.startX + (p.tx - p.startX) * t;
-        p.z = p.startZ + (p.tz - p.startZ) * t;
-        const arc =
-          p.type === 'artillery'
-            ? Math.sin(t * Math.PI) * 7.2
-            : p.type === 'mortar'
-              ? Math.sin(t * Math.PI) * 5.5
-              : p.type === 'shell'
-                ? Math.sin(t * Math.PI) * 0.7
-                : p.type === 'missile'
-                  ? Math.sin(t * Math.PI) * 0.55
-                  : 0;
-        p.y = p.startY + (p.ty - p.startY) * t + arc;
-      }
+      advanceProjectileTrajectory(this, p, dt);
 
       if (p.progress >= 1.0) {
         this._detonateProjectile(p);

@@ -519,6 +519,16 @@ export class DisasterSystem {
     if (typeof sim.pushAudioEvent === 'function') {
       sim.pushAudioEvent(type, data);
     }
+    if (typeof sim._emitAudioEvent === 'function') {
+      const wx = typeof data.wx === 'number' ? data.wx : typeof data.x === 'number' ? data.x : undefined;
+      const wz = typeof data.wz === 'number' ? data.wz : typeof data.z === 'number' ? data.z : undefined;
+      sim._emitAudioEvent({
+        kind: type,
+        ...data,
+        ...(wx !== undefined ? { wx } : {}),
+        ...(wz !== undefined ? { wz } : {}),
+      });
+    }
   }
 
   _emitAlert(

@@ -815,6 +815,8 @@ export interface AlertPingOptions {
   bypassDedup?: boolean;
   /** Voice an unvoiced cue anyway for this team and its allies (decided by the consumer). */
   voiceForTeam?: number;
+  /** Optional team associated with the alert (used for guest-side friendly/enemy remapping). */
+  team?: number;
   textKey?: string;
   textParams?: Record<string, string | number>;
 }
@@ -823,6 +825,10 @@ export interface SimNetEvent {
   seq?: number;
   k: string;
   fx?: Partial<SimEffect>;
+  aud?: SimBusAudioEvent;
+  dur?: number;
+  r?: number;
+  tid?: number;
   kind?: string;
   x0?: number;
   y0?: number;

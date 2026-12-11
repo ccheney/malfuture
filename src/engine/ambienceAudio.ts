@@ -32,7 +32,6 @@ export const AMBIENCE_BED_IDS = [
   'highway',
   'flare',
   'harbor',
-  'neon_crowd',
   'rain_metal',
   'geothermal',
   'solarpunk_breeze',
@@ -48,7 +47,6 @@ export const SOUND_BED_URLS: Readonly<Record<AmbienceBedId, string>> = {
   highway: './assets/sfx/amb_highway.mp3',
   flare: './assets/sfx/amb_flare.mp3',
   harbor: './assets/sfx/amb_harbor.mp3',
-  neon_crowd: './assets/sfx/amb_neon_crowd.mp3',
   rain_metal: './assets/sfx/amb_rain_metal.mp3',
   geothermal: './assets/sfx/amb_geothermal.mp3',
   solarpunk_breeze: './assets/sfx/amb_solarpunk_breeze.mp3',
@@ -88,7 +86,6 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   highway: 'highway',
   flare: 'flare',
   harbor: 'harbor',
-  neon_crowd: 'neon_crowd',
   rain_metal: 'rain_metal',
   geothermal: 'geothermal',
   solarpunk_breeze: 'solarpunk_breeze',
@@ -115,9 +112,6 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   amb_wind_turbine: 'wind',
   amb_ruin_creak: 'wind',
   amb_sign_creak: 'wind',
-  amb_shanty_market: 'neon_crowd',
-  amb_neon_buzz: 'neon_crowd',
-  amb_transit_chime: 'neon_crowd',
   amb_conservatory_hum: 'harbor',
   amb_harbor_wash: 'harbor',
   amb_geo_flare: 'geothermal',
@@ -130,6 +124,8 @@ const KIT_SOUND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
  *   pumps, tank farms, sluices, the quarry crusher and greenhouse misters.
  * - The transformer loop, a high-pitched electrical whine, is removed along with its file: substations,
  *   solar fields, radar, beacons, precincts, the monorail, portals, refuel pads, gantry welders and relic sites.
+ * - The neon crowd loop, which carried a constant ~1.37 kHz high-pitched neon buzz, is removed along with
+ *   its file: hologram emitters, neon signs, shanty markets, transit chimes, and urban/commercial/civic districts.
  */
 export const SILENT_AMBIENCE_SOUNDS: ReadonlySet<string> = new Set([
   'pipeline',
@@ -146,6 +142,12 @@ export const SILENT_AMBIENCE_SOUNDS: ReadonlySet<string> = new Set([
   'amb_refuel_hum',
   'amb_gantry_weld',
   'amb_relic_hum',
+  'neon_crowd',
+  'amb_neon_crowd',
+  'amb_shanty_market',
+  'amb_neon_buzz',
+  'amb_transit_chime',
+  'hologram',
   'steam',
   'mist',
   'amb_tank_farm',
@@ -161,7 +163,6 @@ export const SILENT_AMBIENCE_SOUNDS: ReadonlySet<string> = new Set([
 const EMITTER_KIND_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   flare: 'flare',
   vent: 'geothermal',
-  hologram: 'neon_crowd',
 };
 
 const THEME_AMBIENCE_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
@@ -170,8 +171,9 @@ const THEME_AMBIENCE_TO_BED: Readonly<Record<string, AmbienceBedId>> = {
   high_wind: 'wind',
   canyon_gust: 'wind',
   dune_wind: 'wind',
-  urban_hum: 'neon_crowd',
-  metro_ring: 'neon_crowd',
+  // The urban themes played the whining neon crowd bed; they now play the open-land wind bed.
+  urban_hum: 'wind',
+  metro_ring: 'wind',
   marsh_mire: 'harbor',
   canal_flow: 'harbor',
   harbor_surf: 'harbor',
@@ -197,7 +199,6 @@ const BED_TO_ONESHOT: Readonly<Record<AmbienceBedId, AmbienceOneShotId | null>> 
   highway: null,
   flare: null,
   harbor: 'ship_horn',
-  neon_crowd: null,
   rain_metal: null,
   geothermal: 'arc_pop',
   solarpunk_breeze: 'sp_bird',
@@ -220,7 +221,6 @@ const BED_BASE_GAIN: Readonly<Record<AmbienceBedId, number>> = {
   highway: 0.56,
   flare: 0.6,
   harbor: 0.54,
-  neon_crowd: 0.52,
   // Rain is a whole-screen bed for as long as it rains, so it sits well under the other beds.
   rain_metal: 0.3,
   geothermal: 0.58,
@@ -246,7 +246,6 @@ export const AMBIENCE_BED_MEASURED_RMS_DBFS: Readonly<Record<AmbienceBedId, numb
   highway: -35.8,
   flare: -9.9,
   harbor: -24.4,
-  neon_crowd: -25.7,
   rain_metal: -18.8,
   geothermal: -21.4,
   solarpunk_breeze: -48.5,
@@ -324,10 +323,11 @@ export function collectMapAmbienceBeds(map: AmbienceMapLike | null | undefined):
   }
   for (const d of map?.urbanDistricts ?? []) {
     if (d) {
-      const resolved = resolveSoundBedKind(
-        d.kind || (isSolarpunkTheme ? 'solarpunk_commons' : 'neon_crowd'),
-        isSolarpunkTheme ? 'solarpunk_commons' : 'neon_crowd'
-      );
+      const resolved = isSolarpunkTheme
+        ? resolveSoundBedKind(d.kind || 'solarpunk_commons', 'solarpunk_commons')
+        : d.kind
+          ? resolveSoundBedKind(d.kind, 'wind')
+          : null;
       add(isSolarpunkTheme && resolved && !resolved.startsWith('solarpunk_') ? 'solarpunk_commons' : resolved);
     }
   }
@@ -578,7 +578,7 @@ export function resolveSoundBedKind(
     raw.includes('commercial') ||
     raw.includes('civic')
   ) {
-    return 'neon_crowd';
+    return null;
   }
   if (
     raw.includes('highway') ||
@@ -838,10 +838,11 @@ export function selectAmbienceSlotAssignments(
   for (let i = 0; i < districts.length; i++) {
     const d = districts[i];
     if (!d || !Number.isFinite(d.cx) || !Number.isFinite(d.cz)) continue;
-    const rawDistrictBed = resolveSoundBedKind(
-      d.kind || (isSolarpunkTheme ? 'solarpunk_commons' : 'neon_crowd'),
-      isSolarpunkTheme ? 'solarpunk_commons' : 'neon_crowd'
-    );
+    const rawDistrictBed = isSolarpunkTheme
+      ? resolveSoundBedKind(d.kind || 'solarpunk_commons', 'solarpunk_commons')
+      : d.kind
+        ? resolveSoundBedKind(d.kind, 'wind')
+        : null;
     const bedKind =
       isSolarpunkTheme && rawDistrictBed && !rawDistrictBed.startsWith('solarpunk_')
         ? 'solarpunk_commons'
@@ -1249,11 +1250,6 @@ export class AmbienceAudioEngine {
         case 'harbor': {
           lp = lp * 0.9 + white * 0.1;
           sample = lp * (0.55 + 0.45 * Math.sin(phase * 2)) + Math.sin(twoPi * 52 * t) * 0.06;
-          break;
-        }
-        case 'neon_crowd': {
-          lp = lp * 0.82 + white * 0.18;
-          sample = lp * 0.42 + Math.sin(twoPi * 120 * t) * 0.08;
           break;
         }
         case 'rain_metal': {
