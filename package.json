@@ -14,6 +14,7 @@
     "format:check": "vp fmt --check",
     "test": "vp test --reporter=agent",
     "verify:sim": "vp test --reporter=agent",
+    "verify:release": "node --test tools/release/desktop.test.mjs",
     "verify:shaders": "bun tools/verify-shaders.mjs",
     "verify:build": "vp build",
     "cpd": "jscpd --summary",
@@ -22,7 +23,7 @@
     "tauri:dev": "bunx --bun tauri dev",
     "tauri:build": "bunx --bun tauri build",
     "tauri:build:locale": "bun tools/build-tauri-locale.mjs",
-    "verify:all": "bun run check && bun run verify:shaders && bun run cpd && bun run test && bun run build"
+    "verify:all": "bun run check && bun run verify:release && bun run verify:shaders && bun run cpd && bun run test && bun run build"
   },
   "devDependencies": {
     "@moreplease/glslang": "^16.6.0-1",
