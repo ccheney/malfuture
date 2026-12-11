@@ -1,8 +1,11 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   PUBLIC_WEB_ORIGIN,
   TAURI_UPDATE_PROGRESS_EVENT,
+  TAURI_WINDOW_REFOCUS_EVENT,
   checkForTauriUpdate,
   createTauriApiFetch,
   createTauriDesktopUpdater,
@@ -12,17 +15,19 @@ import {
   isTauriRuntime,
   quitTauriApp,
   listenTauriUpdateProgress,
+  listenTauriWindowRefocus,
   openExternalUrlInTauri,
   toggleTauriFullscreen,
   type DesktopUpdateProgress,
   type TauriGlobalLike,
 } from '../src/net/tauriRuntime.js';
+import { buildDesktopDownloadTarget, detectDesktopDownloadTarget } from '../src/net/desktopDownload.js';
 import { UpdateNoticeController } from '../src/ui/updateNotice.js';
 import { buildRoomInviteUrl } from '../src/ui/dialogs.js';
 import { P2PRoom } from '../src/net/p2p.js';
 import { MatchmakerClient } from '../src/net/matchmaker.js';
 import { InputController } from '../src/game/input.js';
-import { buildHardwareCursorCssValue } from '../src/ui/hardwareCursors.js';
+import { buildHardwareCursorCssValue, shouldUseWebkitImageSetCursor } from '../src/ui/hardwareCursors.js';
 
 function makeMockTauriScope(
   handler: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> | unknown,
@@ -384,4 +389,133 @@ test('quitTauriApp invokes quit_app in Tauri desktop and returns false on web', 
   });
   assert.equal(ok, true);
   assert.deepEqual(invoked, ['quit_app']);
+});
+
+test('shouldUseWebkitImageSetCursor avoids WebKit/Tauri image-set cursor bugs and enables Chromium web', () => {
+  const chromeUa =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36';
+  const safariUa =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15';
+  assert.equal(shouldUseWebkitImageSetCursor(chromeUa, true), false, 'Tauri WebViews always use plain PNG url()');
+  assert.equal(
+    shouldUseWebkitImageSetCursor(safariUa, false),
+    false,
+    'Safari WebKit avoids -webkit-image-set data URLs'
+  );
+  assert.equal(shouldUseWebkitImageSetCursor(chromeUa, false), true, 'Chromium desktop web uses 1x/2x image-set');
+});
+
+test('listenTauriWindowRefocus subscribes to malfuture://window-refocus events', async () => {
+  const reasons: string[] = [];
+  let registeredEvent = '';
+  const handlers: Array<(ev: { payload?: unknown }) => void> = [];
+  const scope: TauriGlobalLike = {
+    __TAURI__: {
+      event: {
+        listen: async (eventName: string, handler: (ev: { payload?: unknown }) => void) => {
+          registeredEvent = eventName;
+          handlers.push(handler);
+          return () => {};
+        },
+      },
+    },
+  };
+  const unlisten = await listenTauriWindowRefocus((reason) => reasons.push(reason), scope);
+  assert.equal(registeredEvent, TAURI_WINDOW_REFOCUS_EVENT);
+  for (const h of handlers) {
+    h({ payload: 'focused' });
+    h({ payload: 'resized' });
+  }
+  assert.deepEqual(reasons, ['focused', 'resized']);
+  unlisten();
+});
+
+test('detectDesktopDownloadTarget resolves exact OS, architecture, and locale installers on web and hides in Tauri/mobile', async () => {
+  assert.equal(
+    await detectDesktopDownloadTarget('en', { inTauri: true, userAgent: 'Macintosh', platform: 'MacIntel' }),
+    null
+  );
+  assert.equal(
+    await detectDesktopDownloadTarget('en', {
+      inTauri: false,
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+      platform: 'iPhone',
+      userAgentData: null,
+    }),
+    null
+  );
+
+  const macArm = await detectDesktopDownloadTarget('ja', {
+    inTauri: false,
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+    platform: 'MacIntel',
+    userAgentData: {
+      mobile: false,
+      platform: 'macOS',
+      getHighEntropyValues: async () => ({ platform: 'macOS', architecture: 'arm', bitness: '64' }),
+    },
+  });
+  assert.deepEqual(macArm, buildDesktopDownloadTarget('macos-arm64', 'ja'));
+  assert.equal(
+    macArm?.url,
+    'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-macos-arm64.dmg'
+  );
+
+  const macIntelSafari = await detectDesktopDownloadTarget('de', {
+    inTauri: false,
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15',
+    platform: 'MacIntel',
+    userAgentData: null,
+    webglRenderer: 'Intel(R) Iris(TM) Plus Graphics 655',
+  });
+  assert.equal(macIntelSafari?.target, 'macos-x64');
+  assert.equal(
+    macIntelSafari?.url,
+    'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-macos-x64.dmg'
+  );
+
+  const win = await detectDesktopDownloadTarget('ko', {
+    inTauri: false,
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+    platform: 'Win32',
+    userAgentData: null,
+  });
+  assert.equal(win?.target, 'windows-x64');
+  assert.equal(
+    win?.url,
+    'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-windows-x64-setup.exe'
+  );
+
+  const linux = await detectDesktopDownloadTarget('zh-CN', {
+    inTauri: false,
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64)',
+    platform: 'Linux x86_64',
+    userAgentData: null,
+  });
+  assert.equal(linux?.target, 'linux-x64');
+  assert.equal(
+    linux?.url,
+    'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-linux-x64.AppImage'
+  );
+});
+
+test('manifest.webmanifest provides 192x192 and 512x512 PNG icons on disk for Chrome PWA installability', () => {
+  const root = process.cwd();
+  const manifest = JSON.parse(readFileSync(join(root, 'manifest.webmanifest'), 'utf8')) as {
+    id?: string;
+    icons: Array<{ src: string; sizes: string; type: string }>;
+  };
+  assert.equal(manifest.id, '/');
+  const icon192 = manifest.icons.find((i) => i.sizes === '192x192' && i.type === 'image/png');
+  const icon512 = manifest.icons.find((i) => i.sizes === '512x512' && i.type === 'image/png');
+  assert.ok(icon192, 'manifest.webmanifest must declare a 192x192 PNG icon');
+  assert.ok(icon512, 'manifest.webmanifest must declare a 512x512 PNG icon');
+  assert.ok(existsSync(join(root, icon192.src.replace(/^\//, ''))), `missing ${icon192.src}`);
+  assert.ok(existsSync(join(root, icon512.src.replace(/^\//, ''))), `missing ${icon512.src}`);
+});
+
+test('CSS ensures [hidden] beats .bt/.hud-icon-btn display and hides fullscreen toggles in Tauri', () => {
+  const tokensCss = readFileSync(join(process.cwd(), 'styles/hud/tokens.css'), 'utf8');
+  assert.match(tokensCss, /\.hud-icon-btn\[hidden\][\s\S]*?display:\s*none\s*!important/);
+  assert.match(tokensCss, /html\.is-tauri\s+#btn-fullscreen[\s\S]*?display:\s*none\s*!important/);
 });

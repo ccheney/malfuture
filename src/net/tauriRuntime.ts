@@ -285,6 +285,33 @@ export async function setTauriWindowTitle(title: string, scope: unknown = global
 }
 
 export const TAURI_UPDATE_PROGRESS_EVENT = 'malfuture://update-progress';
+export const TAURI_WINDOW_REFOCUS_EVENT = 'malfuture://window-refocus';
+
+async function listenTauriEvent(
+  eventName: string,
+  handler: (payload: unknown) => void,
+  scope: unknown = globalThis
+): Promise<() => void> {
+  const g = scope as TauriGlobalLike | null | undefined;
+  const listen = g?.__TAURI__?.event?.listen;
+  if (typeof listen !== 'function') {
+    return () => {};
+  }
+  const unlisten = await listen(eventName, (ev) => handler(ev?.payload));
+  return typeof unlisten === 'function' ? unlisten : () => {};
+}
+
+/** Subscribe to native Tauri window focus/resize events (used to rebind macOS hardware cursors). */
+export async function listenTauriWindowRefocus(
+  handler: (reason: string) => void,
+  scope: unknown = globalThis
+): Promise<() => void> {
+  return await listenTauriEvent(
+    TAURI_WINDOW_REFOCUS_EVENT,
+    (payload) => handler(typeof payload === 'string' ? payload : 'refocus'),
+    scope
+  );
+}
 
 /** Check for a signed desktop update via Tauri's Rust updater plugin. */
 export async function checkForTauriUpdate(scope: unknown = globalThis): Promise<DesktopUpdateInfo | null> {
@@ -307,21 +334,19 @@ export async function listenTauriUpdateProgress(
   handler: (progress: DesktopUpdateProgress) => void,
   scope: unknown = globalThis
 ): Promise<() => void> {
-  const g = scope as TauriGlobalLike | null | undefined;
-  const listen = g?.__TAURI__?.event?.listen;
-  if (typeof listen !== 'function') {
-    return () => {};
-  }
-  const unlisten = await listen(TAURI_UPDATE_PROGRESS_EVENT, (ev) => {
-    const p = ev?.payload as Partial<DesktopUpdateProgress> | null | undefined;
-    if (!p || (p.phase !== 'downloading' && p.phase !== 'installing')) return;
-    handler({
-      phase: p.phase,
-      downloaded: Number(p.downloaded) || 0,
-      total: typeof p.total === 'number' && Number.isFinite(p.total) && p.total > 0 ? p.total : null,
-    });
-  });
-  return typeof unlisten === 'function' ? unlisten : () => {};
+  return await listenTauriEvent(
+    TAURI_UPDATE_PROGRESS_EVENT,
+    (payload) => {
+      const p = payload as Partial<DesktopUpdateProgress> | null | undefined;
+      if (!p || (p.phase !== 'downloading' && p.phase !== 'installing')) return;
+      handler({
+        phase: p.phase,
+        downloaded: Number(p.downloaded) || 0,
+        total: typeof p.total === 'number' && Number.isFinite(p.total) && p.total > 0 ? p.total : null,
+      });
+    },
+    scope
+  );
 }
 
 /** Create a DesktopUpdaterAdapter backed by Tauri's signed Rust updater commands. */

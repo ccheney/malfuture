@@ -50,6 +50,8 @@
   "html.splash.unlockHint": "CLICK ANYWHERE TO UNLOCK SOUNDTRACK",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "View MALFUTURE on GitHub",
+  "html.splash.downloadDesktopBtn": "DESKTOP APP",
+  "html.splash.downloadDesktopTitle": "Download MALFUTURE desktop app for {platform}",
   "html.splash.audioBtnTitle": "Unlock / Mute Chill Soundtrack",
   "html.splash.audioKicker": "CHILL OST · CLICK TO PLAY",
   "html.hud.holoCommsAria": "Tactical Holo-Comms",

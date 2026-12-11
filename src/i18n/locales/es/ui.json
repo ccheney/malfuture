@@ -50,6 +50,8 @@
   "html.splash.unlockHint": "HAZ CLIC EN CUALQUIER PARTE PARA ACTIVAR LA BANDA SONORA",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "Ver MALFUTURE en GitHub",
+  "html.splash.downloadDesktopBtn": "APP DE ESCRITORIO",
+  "html.splash.downloadDesktopTitle": "Descargar la app de escritorio de MALFUTURE para {platform}",
   "html.splash.audioBtnTitle": "Activar / Silenciar banda sonora relajada",
   "html.splash.audioKicker": "BSO CHILL · CLIC PARA REPRODUCIR",
   "html.hud.holoCommsAria": "Holocomunicaciones tácticas",

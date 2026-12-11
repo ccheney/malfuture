@@ -50,6 +50,8 @@
   "html.splash.unlockHint": "クリックしてサウンドトラックを有効化",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "GitHub で MALFUTURE を見る",
+  "html.splash.downloadDesktopBtn": "デスクトップ版",
+  "html.splash.downloadDesktopTitle": "{platform} 向け MALFUTURE デスクトップ版をダウンロード",
   "html.splash.audioBtnTitle": "チルOSTを有効化 / ミュート",
   "html.splash.audioKicker": "チルOST・クリックで再生",
   "html.hud.holoCommsAria": "戦術ホロ通信",

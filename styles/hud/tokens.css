@@ -288,6 +288,31 @@ body {
   cursor: var(--rts-cursor-place, copy);
 }
 
+/* Desktop app (Tauri) uses the hardware RTS reticle across canvas, boot splash, and lobby
+   without altering web `.boot-splash { cursor: pointer; }` audio-unlock affordance. */
+html.is-tauri body,
+html.is-tauri .boot-splash,
+html.is-tauri #app,
+html.is-tauri #front-menu {
+  cursor: var(--rts-cursor-normal, crosshair);
+}
+
+/* Native desktop app launches fullscreen with OS window controls; hide web fullscreen toggles. */
+html.is-tauri #btn-fullscreen,
+html.is-tauri #btn-fullscreen-rts {
+  display: none !important;
+}
+
+/* One-frame cursor pulse used to force macOS WKWebView / AppKit NSCursor rebinding
+   after fullscreen transitions, window resizes, or 3-finger Spaces swipes. */
+html.hw-cursor-refresh #game-canvas,
+html.is-tauri.hw-cursor-refresh body,
+html.is-tauri.hw-cursor-refresh .boot-splash,
+html.is-tauri.hw-cursor-refresh #app,
+html.is-tauri.hw-cursor-refresh #front-menu {
+  cursor: crosshair !important;
+}
+
 /* =========================================================
    Shared Cyberpunk OS Surfaces & Micro-Controls
    ========================================================= */
@@ -552,6 +577,13 @@ body[data-perf-level]:not([data-perf-level='0'])
   height: 30px;
   padding: 0;
   flex: none;
+}
+
+/* Author `display: inline-flex` on `.bt` / `.comic-btn` / `.hud-icon-btn` beats UA `[hidden]`. */
+.comic-btn[hidden],
+.bt[hidden],
+.hud-icon-btn[hidden] {
+  display: none !important;
 }
 
 /* Segmented Control */

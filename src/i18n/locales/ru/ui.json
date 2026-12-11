@@ -50,6 +50,8 @@
   "html.splash.unlockHint": "КЛИКНИТЕ В ЛЮБОМ МЕСТЕ, ЧТОБЫ ВКЛЮЧИТЬ САУНДТРЕК",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "Открыть MALFUTURE на GitHub",
+  "html.splash.downloadDesktopBtn": "ПРИЛОЖЕНИЕ",
+  "html.splash.downloadDesktopTitle": "Скачать настольное приложение MALFUTURE для {platform}",
   "html.splash.audioBtnTitle": "Включить / отключить фоновый саундтрек",
   "html.splash.audioKicker": "ЧИЛЛ-OST · КЛИК ДЛЯ ЗАПУСКА",
   "html.hud.holoCommsAria": "Тактическая голосвязь",

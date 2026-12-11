@@ -11,6 +11,7 @@ import { getLocalizedMapName, getLocalizedThemeDesc, getLocalizedThemeName } fro
 import { t } from '../i18n/format.js';
 import { resolveMapTheme } from '../game/map/mapThemes.js';
 import type { GameModeId, MapTheme, SiegePortalDef } from '../game/types.js';
+import { detectDesktopDownloadTarget } from '../net/desktopDownload.js';
 import { detectWebCryptoPqcSupport } from '../net/pqc.js';
 import {
   drawWorldGraphDiagram,
@@ -195,6 +196,29 @@ export class BootSplashController {
       void detectWebCryptoPqcSupport().then((caps) => {
         pqcInfoEl.hidden = !caps.supported;
       });
+    }
+    if (typeof document !== 'undefined') {
+      const downloadEls = [
+        document.getElementById('boot-desktop-download') as HTMLAnchorElement | null,
+        document.getElementById('lobby-desktop-download') as HTMLAnchorElement | null,
+      ].filter((el): el is HTMLAnchorElement => Boolean(el));
+      if (downloadEls.length > 0) {
+        void detectDesktopDownloadTarget().then((target) => {
+          if (!target) return;
+          const tip = t(
+            'html.splash.downloadDesktopTitle',
+            { platform: target.platformLabel },
+            `Download MALFUTURE desktop app for ${target.platformLabel}`
+          );
+          for (const link of downloadEls) {
+            link.href = target.url;
+            link.setAttribute('download', target.filename);
+            link.setAttribute('title', tip);
+            link.setAttribute('aria-label', tip);
+            link.hidden = false;
+          }
+        });
+      }
     }
 
     this._worldGraphData = null;

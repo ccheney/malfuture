@@ -50,6 +50,8 @@
   "html.splash.unlockHint": "아무 곳이나 클릭해 사운드트랙 활성화",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "GitHub에서 MALFUTURE 보기",
+  "html.splash.downloadDesktopBtn": "데스크톱 앱",
+  "html.splash.downloadDesktopTitle": "{platform}용 MALFUTURE 데스크톱 앱 다운로드",
   "html.splash.audioBtnTitle": "사운드트랙 활성화 / 음소거",
   "html.splash.audioKicker": "칠 OST · 클릭하여 재생",
   "html.hud.holoCommsAria": "전술 홀로 통신",

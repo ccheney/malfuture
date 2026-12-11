@@ -299,7 +299,7 @@ jobs:
           gh release upload "$TAG" release-upload/* --clobber
           gh release edit "$TAG" --draft=false --latest
 
-      - name: Rotate old GitHub Releases (keep latest 2, preserve Git tags)
+      - name: Rotate old GitHub Releases (keep latest only, preserve Git tags)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -309,7 +309,7 @@ jobs:
             echo "Pruning old GitHub Release $old_tag (keeping Git tag)..."
             gh release delete "$old_tag" -R "${{ github.repository }}" --yes
           done < <(gh release list -R "${{ github.repository }}" --exclude-drafts --limit 100 --json tagName,isLatest \
-            --jq 'map(select(.isLatest | not)) | .[1:] | .[].tagName')
+            --jq 'map(select(.isLatest | not)) | .[].tagName')
 
       - name: Delete temporary CI build artifacts for this run
         if: always()

@@ -131,6 +131,21 @@
   gap: 8px;
 }
 
+.fm-desktop-dl {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-decoration: none;
+  color: var(--voltaic);
+  border-color: rgba(44, 246, 255, 0.42);
+}
+
+.fm-desktop-dl[hidden],
+html.is-tauri .fm-desktop-dl {
+  display: none !important;
+}
+
 .fm-ml {
   position: absolute;
   left: 64px;

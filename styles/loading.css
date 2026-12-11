@@ -518,6 +518,42 @@ body.in-lobby #app > *:not(#game-canvas) {
   user-select: text;
 }
 
+.boot-desktop-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 4px;
+  padding: 3px 9px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: #7ef9ff;
+  background: rgba(12, 24, 38, 0.78);
+  border: 1px solid rgba(44, 246, 255, 0.36);
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.boot-desktop-download[hidden],
+html.is-tauri .boot-desktop-download {
+  display: none !important;
+}
+
+.boot-desktop-download:hover {
+  color: #ffffff;
+  border-color: rgba(44, 246, 255, 0.78);
+  background: rgba(44, 246, 255, 0.16);
+  transform: translateY(-1px);
+}
+
+.boot-desktop-download:focus-visible {
+  color: #ffffff;
+  outline: 2px solid #2cf6ff;
+  outline-offset: 2px;
+}
+
 /* One fixed width for every state (click to play, playing, muted) and every track title, so
    toggling mute never resizes the chip. Sized for the longest state, CHILL OST · CLICK TO PLAY. */
 .boot-audio-btn {

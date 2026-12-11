@@ -28,6 +28,7 @@ const ALLOWED_REQUEST_HEADERS: &[&str] = &[
 const MAX_PROXY_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 const MAX_PROXY_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const UPDATE_PROGRESS_EVENT: &str = "malfuture://update-progress";
+const WINDOW_REFOCUS_EVENT: &str = "malfuture://window-refocus";
 
 struct AppState {
     http: reqwest::Client,
@@ -553,6 +554,16 @@ pub fn run() {
                 let _ = win.set_focus();
             }
             Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Focused(true) => {
+                let _ = window.set_cursor_visible(true);
+                let _ = window.emit(WINDOW_REFOCUS_EVENT, "focused");
+            }
+            tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } => {
+                let _ = window.emit(WINDOW_REFOCUS_EVENT, "resized");
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             api_proxy,

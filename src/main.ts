@@ -208,8 +208,17 @@ import {
   replayFitsGuestTransfer,
 } from './net/netSync.js';
 import { MatchmakerClient, STALE_JOIN_TIMEOUT_MS, localizeNetApiError } from './net/matchmaker.js';
-import { getApiFetch, installTauriExternalLinkHandler, isTauriRuntime } from './net/tauriRuntime.js';
-import { installHardwareRtsCursors } from './ui/hardwareCursors.js';
+import {
+  getApiFetch,
+  installTauriExternalLinkHandler,
+  isTauriRuntime,
+  listenTauriWindowRefocus,
+} from './net/tauriRuntime.js';
+import {
+  installHardwareRtsCursorRefresh,
+  installHardwareRtsCursors,
+  scheduleHardwareCursorRefresh,
+} from './ui/hardwareCursors.js';
 import { HostBackgroundTicker } from './net/hostHeartbeat.js';
 import { normalizeRoomCode } from './net/p2p.js';
 import {
@@ -548,8 +557,16 @@ async function main(): Promise<void> {
 
   installSafariHintGuard();
   installAnchoredContainerQueries();
+  if (isTauriRuntime()) {
+    document.documentElement?.classList?.add('is-tauri');
+    document.body?.classList?.add('is-tauri');
+  }
   installTauriExternalLinkHandler();
   installHardwareRtsCursors();
+  installHardwareRtsCursorRefresh();
+  if (isTauriRuntime()) {
+    void listenTauriWindowRefocus(() => scheduleHardwareCursorRefresh());
+  }
 
   const music = new MusicEngine();
   const audio = new AudioEngine({ music });

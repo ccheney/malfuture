@@ -50,6 +50,8 @@
   "html.splash.unlockHint": "点击任意位置解锁原声配乐",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "在 GitHub 上查看 MALFUTURE",
+  "html.splash.downloadDesktopBtn": "桌面版应用",
+  "html.splash.downloadDesktopTitle": "下载适用于 {platform} 的 MALFUTURE 桌面版",
   "html.splash.audioBtnTitle": "解锁 / 静音舒缓原声",
   "html.splash.audioKicker": "舒缓原声 · 点击播放",
   "html.hud.holoCommsAria": "战术全息通讯",

@@ -50,6 +50,8 @@
   "html.splash.unlockHint": "BELIEBIG KLICKEN, UM SOUNDTRACK FREIZUSCHALTEN",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "MALFUTURE auf GitHub ansehen",
+  "html.splash.downloadDesktopBtn": "DESKTOP-APP",
+  "html.splash.downloadDesktopTitle": "MALFUTURE Desktop-App für {platform} herunterladen",
   "html.splash.audioBtnTitle": "Chill-Soundtrack aktivieren / stummschalten",
   "html.splash.audioKicker": "CHILL-OST · KLICKEN ZUM ABSPIELEN",
   "html.hud.holoCommsAria": "Taktischer Holo-Funk",
