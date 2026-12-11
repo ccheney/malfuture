@@ -141,7 +141,7 @@ describe('Issue #282: Match setup frame, mode tabs, header and Rules column', ()
     // Frame geometry: 64px top bar, 80px header, 372/612/344 columns, 72px footer
     assert.match(
       setupCss,
-      /#skirmish-dialog\[data-front-view='setup'\]\s*\{[\s\S]*?width:\s*100vw;[\s\S]*?height:\s*100vh;/
+      /#skirmish-dialog\[data-front-view='setup'\]\s*\{[\s\S]*?width:\s*var\(--ui-vw,\s*100vw\);[\s\S]*?height:\s*var\(--ui-vh,\s*100vh\);/
     );
     assert.match(setupCss, /\.fs-tb\s*\{[\s\S]*?height:\s*64px;/);
     assert.match(setupCss, /\.fs-hdr\s*\{[\s\S]*?height:\s*80px;/);

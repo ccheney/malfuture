@@ -3,10 +3,10 @@
    ============================================================================ */
 
 #skirmish-dialog[data-front-view='menu'] {
-  width: 100vw;
-  max-width: 100vw;
-  height: 100vh;
-  max-height: 100vh;
+  width: var(--ui-vw, 100vw);
+  max-width: var(--ui-vw, 100vw);
+  height: var(--ui-vh, 100vh);
+  max-height: var(--ui-vh, 100vh);
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -409,7 +409,7 @@ html.is-tauri .fm-desktop-dl {
   right: 64px;
   top: 132px;
   z-index: 2;
-  width: min(488px, calc(100vw - 64px - 452px - 48px));
+  width: min(488px, calc(var(--ui-vw, 100vw) - 64px - 452px - 48px));
   height: 676px;
   padding: 30px 30px 28px;
   display: flex;
@@ -636,56 +636,68 @@ html.is-tauri .fm-desktop-dl {
 
 /* Shorter viewports (e.g. 1280x720) keep menu columns and bottom bar clear of one another */
 @media (max-height: 840px) {
-  .fm-wm {
+  :where(:root:not([data-ui-auto-scale])) .fm-wm,
+  :where(:root[data-ui-compact-h='true']) .fm-wm {
     top: 28px;
   }
 
-  .fm-wm h1 {
+  :where(:root:not([data-ui-auto-scale])) .fm-wm h1,
+  :where(:root[data-ui-compact-h='true']) .fm-wm h1 {
     font-size: 38px;
   }
 
-  .fm-tr {
+  :where(:root:not([data-ui-auto-scale])) .fm-tr,
+  :where(:root[data-ui-compact-h='true']) .fm-tr {
     top: 32px;
   }
 
-  .fm-ml {
+  :where(:root:not([data-ui-auto-scale])) .fm-ml,
+  :where(:root[data-ui-compact-h='true']) .fm-ml {
     top: 110px;
     gap: 4px;
   }
 
-  .fm-cont {
+  :where(:root:not([data-ui-auto-scale])) .fm-cont,
+  :where(:root[data-ui-compact-h='true']) .fm-cont {
     height: 54px;
   }
 
-  .fm-mlb {
+  :where(:root:not([data-ui-auto-scale])) .fm-mlb,
+  :where(:root[data-ui-compact-h='true']) .fm-mlb {
     margin: 8px 0 2px;
   }
 
-  .fm-mr {
+  :where(:root:not([data-ui-auto-scale])) .fm-mr,
+  :where(:root[data-ui-compact-h='true']) .fm-mr {
     height: 46px;
   }
 
-  .fm-mn {
+  :where(:root:not([data-ui-auto-scale])) .fm-mn,
+  :where(:root[data-ui-compact-h='true']) .fm-mn {
     font-size: 18px;
   }
 
-  .fm-sec {
+  :where(:root:not([data-ui-auto-scale])) .fm-sec,
+  :where(:root[data-ui-compact-h='true']) .fm-sec {
     bottom: 24px;
   }
 
-  .fm-brief {
+  :where(:root:not([data-ui-auto-scale])) .fm-brief,
+  :where(:root[data-ui-compact-h='true']) .fm-brief {
     top: 96px;
     height: auto;
-    max-height: calc(100vh - 96px - 24px);
+    max-height: calc(var(--ui-vh, 100vh) - 96px - 24px);
     padding: 22px 24px 20px;
     overflow-y: auto;
   }
 
-  .fm-brief h2 {
+  :where(:root:not([data-ui-auto-scale])) .fm-brief h2,
+  :where(:root[data-ui-compact-h='true']) .fm-brief h2 {
     font-size: 30px;
   }
 
-  .fm-tg {
+  :where(:root:not([data-ui-auto-scale])) .fm-tg,
+  :where(:root[data-ui-compact-h='true']) .fm-tg {
     font-size: 14px;
     margin-top: 8px;
   }

@@ -1099,7 +1099,7 @@ test('top bar: the track title gets the room the bar has to spare', () => {
   const btn = topbar.match(/\n\.music-picker-btn \{([^}]*)\}/);
   assert.ok(btn, 'track button rule exists');
   // The width follows the window, not the title, so a track change never reflows the bar.
-  assert.match(btn[1], /width:\s*clamp\(132px,\s*calc\(100vw - 1284px\),\s*300px\)/);
+  assert.match(btn[1], /width:\s*clamp\(132px,\s*calc\(var\(--ui-vw,\s*100vw\) - 1284px\),\s*300px\)/);
   const title = topbar.match(/\n\.music-track-title \{([^}]*)\}/);
   assert.ok(title, 'track title rule exists');
   assert.match(title[1], /min-width:\s*0/);
@@ -1109,7 +1109,10 @@ test('top bar: the track title gets the room the bar has to spare', () => {
   assert.ok(narrow, 'the badge is hidden below 1500px');
   assert.match(narrow[1], /clip:\s*rect\(0, 0, 0, 0\)/);
   const responsive = read('styles', 'hud', 'responsive.css');
-  assert.match(responsive, /\.music-picker-btn \{\s*width:\s*clamp\(96px,\s*calc\(100vw - 1272px\),\s*148px\);/);
+  assert.match(
+    responsive,
+    /\.music-picker-btn \{\s*width:\s*clamp\(96px,\s*calc\(var\(--ui-vw,\s*100vw\) - 1272px\),\s*148px\);/
+  );
   // The HUD rewrites the badge class every update, so the markup cannot hide it.
   assert.match(read('index.html'), /<span id="music-mode-badge" class="music-mode-badge"(?:\s+[^>]*)?>/);
 });
@@ -1330,7 +1333,7 @@ test('inspector: nothing in the card scrolls, and no line is wider or taller tha
   // The left intel column ends above whatever height the card has, published by the HUD.
   assert.match(
     read('styles', 'hud', 'responsive.css'),
-    /max-height: calc\(100vh - 110px - var\(--inspector-card-h, 222px\)\);/
+    /max-height: calc\(var\(--ui-vh,\s*100vh\) - 110px - var\(--inspector-card-h, 222px\)\);/
   );
   assert.match(read('src', 'ui', 'hud.ts'), /root\.style\.setProperty\('--inspector-card-h', `\$\{h\}px`\)/);
 

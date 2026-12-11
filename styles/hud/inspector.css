@@ -33,7 +33,7 @@
   align-items: stretch;
   gap: 6px;
   width: 316px;
-  max-width: calc(100vw - 24px);
+  max-width: calc(var(--ui-vw, 100vw) - 24px);
 }
 
 .alert-stack > * {
@@ -52,7 +52,7 @@
   width: 500px;
   /* No fixed height and nothing scrolls: the card grows upward from the bottom edge to fit its
      stats, chips and description. Chips wrap, so no line is wider than the card. */
-  max-width: calc(100vw - 380px);
+  max-width: calc(var(--ui-vw, 100vw) - 380px);
   padding: 12px;
   animation-delay: 0.16s;
 }

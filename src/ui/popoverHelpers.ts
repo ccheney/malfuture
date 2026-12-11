@@ -469,21 +469,30 @@ export function positionAnchoredFallback(
 
   const rect = triggerEl.getBoundingClientRect();
   const popRect = popoverEl.getBoundingClientRect();
+  let popZoom = 1;
   let cssW = NaN;
   let cssH = NaN;
-  if ((!popoverEl.offsetWidth && !popRect.width) || (!popoverEl.offsetHeight && !popRect.height)) {
-    if (typeof Element !== 'undefined' && popoverEl instanceof Element && typeof getComputedStyle === 'function') {
-      try {
-        const computed = getComputedStyle(popoverEl);
+  if (typeof Element !== 'undefined' && popoverEl instanceof Element && typeof getComputedStyle === 'function') {
+    try {
+      const computed = getComputedStyle(popoverEl);
+      const parsedZoom = Number.parseFloat(computed.zoom);
+      if (Number.isFinite(parsedZoom) && parsedZoom > 0) popZoom = parsedZoom;
+      if ((!popoverEl.offsetWidth && !popRect.width) || (!popoverEl.offsetHeight && !popRect.height)) {
         cssW = parseFloat(computed.width);
         cssH = parseFloat(computed.height) || parseFloat(computed.maxHeight);
-      } catch {
-        // Ignore non-DOM mock elements
       }
+    } catch {
+      // Ignore non-DOM mock elements
     }
   }
-  const popW = popoverEl.offsetWidth || popRect.width || (Number.isFinite(cssW) && cssW > 0 ? cssW : 280);
-  const popH = popoverEl.offsetHeight || popRect.height || (Number.isFinite(cssH) && cssH > 0 ? cssH : 140);
+  const popW =
+    popRect.width ||
+    (popoverEl.offsetWidth ? popoverEl.offsetWidth * popZoom : 0) ||
+    (Number.isFinite(cssW) && cssW > 0 ? cssW * popZoom : 280 * popZoom);
+  const popH =
+    popRect.height ||
+    (popoverEl.offsetHeight ? popoverEl.offsetHeight * popZoom : 0) ||
+    (Number.isFinite(cssH) && cssH > 0 ? cssH * popZoom : 140 * popZoom);
   const vw = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight || 720 : 720;
 
@@ -545,8 +554,8 @@ export function positionAnchoredFallback(
   const roundedTop = Math.round(top);
   popoverEl.dataset.fallbackPositioned = '1';
   popoverEl.dataset.fallbackPlacement = actualPlacement;
-  popoverEl.style.left = `${roundedLeft}px`;
-  popoverEl.style.top = `${roundedTop}px`;
+  popoverEl.style.left = `${Math.round(left / popZoom)}px`;
+  popoverEl.style.top = `${Math.round(top / popZoom)}px`;
   return { left: roundedLeft, top: roundedTop, placement: actualPlacement };
 }
 

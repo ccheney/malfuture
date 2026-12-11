@@ -671,7 +671,7 @@
   right: 312px;
   z-index: 30;
   width: 368px;
-  max-width: min(368px, calc(100vw - 640px));
+  max-width: min(368px, calc(var(--ui-vw, 100vw) - 640px));
 }
 
 #app:has(> .hudv2-diplomacy-drawer:not([hidden])) > #ascendance-banner {
@@ -690,7 +690,7 @@ body.is-intro-handover #ascendance-banner {
 body.observer-mode #app > #ascendance-banner {
   top: 68px;
   right: 16px;
-  max-width: min(368px, calc(100vw - 32px));
+  max-width: min(368px, calc(var(--ui-vw, 100vw) - 32px));
 }
 
 #ascendance-banner[data-tone='friendly'] {
@@ -1210,7 +1210,7 @@ body.observer-mode #app > #ascendance-banner {
   position: fixed;
   z-index: 45;
   width: 348px;
-  max-width: min(360px, calc(100vw - 24px));
+  max-width: min(360px, calc(var(--ui-vw, 100vw) - 24px));
   padding: 9px 11px;
   display: none;
   flex-direction: column;
@@ -1220,6 +1220,7 @@ body.observer-mode #app > #ascendance-banner {
   border-left: 3px solid var(--amber, #f5b93b);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.82), 0 0 18px rgba(245, 185, 59, 0.16);
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  zoom: var(--hud-scale, 1);
 }
 
 .relic-vault-popover:popover-open,

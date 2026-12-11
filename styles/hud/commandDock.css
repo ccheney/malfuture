@@ -722,7 +722,7 @@
   position: fixed;
   z-index: 60;
   width: 292px;
-  max-width: min(304px, calc(100vw - 32px));
+  max-width: min(304px, calc(var(--ui-vw, 100vw) - 32px));
   padding: 12px;
   background: var(--voltaic);
   color: var(--chalk);
@@ -731,6 +731,11 @@
   display: none;
   isolation: isolate;
   clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+
+/* Only the top-level #app production hover card zooms here; #tech-node-tooltip inherits zoom from #tech-dialog. */
+#build-info-card {
+  zoom: var(--hud-scale, 1);
 }
 
 .build-info-card::before {

@@ -20,7 +20,7 @@
   inset: auto 12px 18px 12px;
   margin: 0 auto;
   width: fit-content;
-  max-width: calc(100vw - 24px);
+  max-width: calc(var(--ui-vw, 100vw) - 24px);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

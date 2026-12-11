@@ -289,6 +289,7 @@ import {
   type IntroCameraPose,
 } from './ui/introSettings.js';
 import { DEFAULT_SETTINGS, loadStoredSettings, saveStoredSettings, type MainSettings } from './ui/settingsStore.js';
+import { applyUiScaleToDocument } from './ui/uiScale.js';
 import {
   captureSkirmishSetup,
   carryRelaunchChoices,
@@ -298,6 +299,13 @@ import {
   shouldRestoreSkirmishSetup,
   skirmishSetupToOptions,
 } from './ui/skirmishSetupStore.js';
+
+let activeUserHudScale = 1;
+
+function syncViewportUiScale(): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  applyUiScaleToDocument(document, window.innerWidth, window.innerHeight, activeUserHudScale);
+}
 
 interface ProceduralOpts {
   enabled: boolean;
@@ -1429,7 +1437,8 @@ async function main(): Promise<void> {
         settings.reducedMotionMode,
         effectiveReducedMotion
       );
-      document.documentElement.style.setProperty('--hud-scale', String(settings.hudScale));
+      activeUserHudScale = settings.hudScale;
+      syncViewportUiScale();
     }
     holoComms.setCaptionsEnabled(settings.captionsEnabled);
     holoComms.setReducedMotion(settings.reducedMotionMode === 'auto' ? null : effectiveReducedMotion);
@@ -8742,6 +8751,13 @@ async function main(): Promise<void> {
 const MOBILE_GATE_QUERY = '(max-width: 960px), (pointer: coarse) and (max-height: 540px)';
 
 function initApp() {
+  try {
+    activeUserHudScale = loadStoredSettings().hudScale;
+  } catch {
+    activeUserHudScale = 1;
+  }
+  syncViewportUiScale();
+  window.addEventListener('resize', syncViewportUiScale);
   const mobileGate = document.getElementById('mobile-gate');
   const urlEl = document.getElementById('mobile-url-text');
   const copyBtn = document.getElementById('mobile-copy-btn');
@@ -8776,15 +8792,51 @@ function initApp() {
 
   const mq = window.matchMedia(MOBILE_GATE_QUERY);
   let gameBooted = false;
+  let dialogSuspendedByGate: HTMLDialogElement | null = null;
+
+  const suspendOpenModalsForGate = () => {
+    const openModals = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]')).filter((d) =>
+      d.matches(':modal')
+    );
+    if (!openModals.length) return;
+    // Remember the topmost modal so widening back above 960px restores the lobby or dialog cleanly.
+    dialogSuspendedByGate = openModals[openModals.length - 1];
+    for (const d of openModals) {
+      try {
+        d.dataset.gateSuspended = 'true';
+        d.close();
+      } catch {
+        delete d.dataset.gateSuspended;
+      }
+    }
+  };
+
+  const restoreSuspendedModal = () => {
+    const d = dialogSuspendedByGate;
+    dialogSuspendedByGate = null;
+    if (!d || !d.isConnected || d.open) return;
+    try {
+      d.showModal();
+    } catch {
+      // Ignore if another modal took precedence
+    }
+  };
 
   const syncGateState = (matches: boolean) => {
     // The gate stylesheet holds on narrow screens unless this class is set.
     document.documentElement.classList.toggle('spectate-bypass', spectatorBypass.active);
+    syncViewportUiScale();
     const blocked = matches && !spectatorBypass.active;
     if (mobileGate) {
       mobileGate.setAttribute('aria-hidden', blocked ? 'false' : 'true');
     }
-    if (!blocked && !gameBooted) {
+    if (blocked) {
+      // Close any open modal dialog so hiding it with CSS cannot leave #mobile-gate inert.
+      suspendOpenModalsForGate();
+      if (gameBooted) {
+        window.__MALFUTURE__?.pauseForViewport?.();
+      }
+    } else if (!gameBooted) {
       gameBooted = true;
       main().catch((err) => {
         console.error('MALFUTURE boot error:', err);
@@ -8792,8 +8844,8 @@ function initApp() {
         const splash = document.getElementById('boot-splash');
         if (splash) splash.hidden = true;
       });
-    } else if (blocked && gameBooted) {
-      window.__MALFUTURE__?.pauseForViewport?.();
+    } else {
+      restoreSuspendedModal();
     }
   };
 

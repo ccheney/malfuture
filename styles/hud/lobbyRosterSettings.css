@@ -292,10 +292,10 @@
 
 /* Field Manual / Help Modal (#140) */
 .help-dialog {
-  width: min(1280px, calc(100vw - 28px));
-  max-width: min(1280px, calc(100vw - 28px));
-  height: min(800px, calc(100vh - 28px));
-  max-height: min(800px, calc(100vh - 28px));
+  width: min(1280px, calc(var(--ui-vw, 100vw) - 28px));
+  max-width: min(1280px, calc(var(--ui-vw, 100vw) - 28px));
+  height: min(800px, calc(var(--ui-vh, 100vh) - 28px));
+  max-height: min(800px, calc(var(--ui-vh, 100vh) - 28px));
   --c: 20px;
 }
 
@@ -552,9 +552,9 @@
    Endgame Debrief Modal (#142)
    ========================================================= */
 .endgame-dialog {
-  width: min(1040px, calc(100vw - 28px));
-  max-width: min(1040px, calc(100vw - 28px));
-  max-height: min(664px, calc(100vh - 28px));
+  width: min(1040px, calc(var(--ui-vw, 100vw) - 28px));
+  max-width: min(1040px, calc(var(--ui-vw, 100vw) - 28px));
+  max-height: min(664px, calc(var(--ui-vh, 100vh) - 28px));
   --c: 20px;
   --ln: rgba(158, 255, 56, 0.6);
 }
@@ -1043,9 +1043,9 @@
    System Settings Dialog (3-Column Plate, #138)
    ========================================================= */
 .settings-dialog {
-  width: min(1080px, calc(100vw - 32px));
-  max-width: min(1080px, calc(100vw - 32px));
-  max-height: min(720px, calc(100vh - 28px));
+  width: min(1080px, calc(var(--ui-vw, 100vw) - 32px));
+  max-width: min(1080px, calc(var(--ui-vw, 100vw) - 32px));
+  max-height: min(720px, calc(var(--ui-vh, 100vh) - 28px));
 }
 
 .settings-dialog .dialog-body {
@@ -1897,7 +1897,7 @@
 
 .fs-col-commanders .lobby-slot-row.fc-rr {
   display: grid;
-  grid-template-columns: 3px 22px minmax(0, 1fr) 172px 104px 112px;
+  grid-template-columns: 3px 22px minmax(0, 1fr) 172px 118px 128px;
   align-items: center;
   gap: 8px;
   height: 56px;
@@ -2010,7 +2010,7 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 24px;
+  width: 20px;
   height: 100%;
   padding: 0;
   border: 0;
@@ -2198,19 +2198,22 @@
 }
 
 @media (max-width: 1360px) {
-  .fs-col-commanders .lobby-slot-row.fc-rr {
+  :where(:root:not([data-ui-auto-scale])) .fs-col-commanders .lobby-slot-row.fc-rr,
+  :where(:root[data-ui-compact-w='true']) .fs-col-commanders .lobby-slot-row.fc-rr {
     grid-template-columns: 3px 18px minmax(0, 1fr) 138px 114px 102px;
     gap: 5px;
     padding-right: 8px;
   }
 
-  .fs-col-commanders .fc-stp-btn {
+  :where(:root:not([data-ui-auto-scale])) .fs-col-commanders .fc-stp-btn,
+  :where(:root[data-ui-compact-w='true']) .fs-col-commanders .fc-stp-btn {
     width: 18px;
   }
 }
 
 @media (max-height: 760px) {
-  .fs-col-commanders .fc-col-body {
+  :where(:root:not([data-ui-auto-scale])) .fs-col-commanders .fc-col-body,
+  :where(:root[data-ui-compact-h='true']) .fs-col-commanders .fc-col-body {
     overflow-y: auto;
     overscroll-behavior: contain;
   }

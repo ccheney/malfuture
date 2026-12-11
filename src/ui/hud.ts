@@ -3826,7 +3826,9 @@ export class HUDController {
     if (card && typeof ResizeObserver !== 'undefined') {
       const root = document.documentElement;
       new ResizeObserver(() => {
-        const h = card.hidden ? 0 : Math.ceil(card.getBoundingClientRect().height);
+        const cardZoom =
+          typeof getComputedStyle === 'function' ? Number.parseFloat(getComputedStyle(card).zoom) || 1 : 1;
+        const h = card.hidden ? 0 : Math.ceil(card.getBoundingClientRect().height / cardZoom);
         root.style.setProperty('--inspector-card-h', `${h}px`);
       }).observe(card);
     }
@@ -7451,9 +7453,13 @@ export class HUDController {
         const py = uiState.virtualCursor?.active ? Number(uiState.virtualCursor.y || 0) : this._pointerY;
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
         const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
-        const tx = clamp(Math.round(px + 18), 16, Math.max(16, vw - 190));
-        const ty = clamp(Math.round(py + 18), 68, Math.max(68, vh - 40));
-        this.placementTagEl.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+        const tagZoom =
+          typeof getComputedStyle === 'function'
+            ? Number.parseFloat(getComputedStyle(this.placementTagEl).zoom) || 1
+            : 1;
+        const tx = clamp(Math.round(px + 18), 16, Math.max(16, vw - Math.round(190 * tagZoom)));
+        const ty = clamp(Math.round(py + 18), Math.round(68 * tagZoom), Math.max(68, vh - Math.round(40 * tagZoom)));
+        this.placementTagEl.style.transform = `translate3d(${Math.round(tx / tagZoom)}px, ${Math.round(ty / tagZoom)}px, 0)`;
       } else {
         this.placementTagEl.hidden = true;
       }

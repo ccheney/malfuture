@@ -6,10 +6,10 @@
    ============================================================================ */
 
 #skirmish-dialog[data-front-view='setup'] {
-  width: 100vw;
-  max-width: 100vw;
-  height: 100vh;
-  max-height: 100vh;
+  width: var(--ui-vw, 100vw);
+  max-width: var(--ui-vw, 100vw);
+  height: var(--ui-vh, 100vh);
+  max-height: var(--ui-vh, 100vh);
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -836,43 +836,52 @@
 
 /* Shorter viewports (e.g. 1280x720) allow Rules scrolling so controls remain reachable */
 @media (max-height: 820px) {
-  .fs-col-rules #lobby-setup-pane.fs-rules-pane,
-  .fs-col-rules #lobby-mutators-pane.fs-muts-pane {
+  :where(:root:not([data-ui-auto-scale])) .fs-col-rules #lobby-setup-pane.fs-rules-pane,
+  :where(:root[data-ui-compact-h='true']) .fs-col-rules #lobby-setup-pane.fs-rules-pane,
+  :where(:root:not([data-ui-auto-scale])) .fs-col-rules #lobby-mutators-pane.fs-muts-pane,
+  :where(:root[data-ui-compact-h='true']) .fs-col-rules #lobby-mutators-pane.fs-muts-pane {
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
-  .fs-hdr {
+  :where(:root:not([data-ui-auto-scale])) .fs-hdr,
+  :where(:root[data-ui-compact-h='true']) .fs-hdr {
     height: 68px;
     gap: 6px;
   }
 
-  .fs-hdr h1 {
+  :where(:root:not([data-ui-auto-scale])) .fs-hdr h1,
+  :where(:root[data-ui-compact-h='true']) .fs-hdr h1 {
     font-size: 24px;
   }
 
-  .fs-cols {
+  :where(:root:not([data-ui-auto-scale])) .fs-cols,
+  :where(:root[data-ui-compact-h='true']) .fs-cols {
     padding: 12px 24px;
     gap: 16px;
   }
 
-  .fs-ft.lobby-actions {
+  :where(:root:not([data-ui-auto-scale])) .fs-ft.lobby-actions,
+  :where(:root[data-ui-compact-h='true']) .fs-ft.lobby-actions {
     height: 62px;
     padding: 0 24px;
   }
 }
 
 @media (max-width: 1180px) {
-  .fs-cols {
+  :where(:root:not([data-ui-auto-scale])) .fs-cols,
+  :where(:root[data-ui-narrow-w='true']) .fs-cols {
     padding: 12px 20px;
     gap: 14px;
   }
 
-  .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
+  :where(:root:not([data-ui-auto-scale])) .fs-mtabs.lobby-gamemode-toggle .fs-mtab,
+  :where(:root[data-ui-narrow-w='true']) .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
     padding: 0 9px;
   }
 
-  .fs-mtabs.lobby-gamemode-toggle .fs-mtab small {
+  :where(:root:not([data-ui-auto-scale])) .fs-mtabs.lobby-gamemode-toggle .fs-mtab small,
+  :where(:root[data-ui-narrow-w='true']) .fs-mtabs.lobby-gamemode-toggle .fs-mtab small {
     display: none;
   }
 }

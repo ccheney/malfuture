@@ -1,143 +1,210 @@
 /* =========================================================
    Responsive Adjustments (1280x720, 1440x900, 1920x1080, 2560x1440, #145)
    ========================================================= */
+
+/* Virtual-viewport HUD collision guards: apply at any physical resolution when effective scale
+   reduces virtual space below 1420x850 (e.g. 115% HUD scale on 1440x900 or 1920x1080). */
+:root[data-ui-compact-w='true'] .inspector-card,
+:root[data-ui-compact-w='true'] .inspector-card.is-map-object {
+  width: 420px;
+}
+
+:root[data-ui-compact-w='true'] .tactical-dock {
+  left: 444px;
+  width: max(360px, calc(var(--ui-vw, 100vw) - 444px - 354px));
+}
+
+:root[data-ui-compact-w='true'] .top-left-hud {
+  left: 332px;
+  transform: none;
+  width: min(296px, calc(var(--ui-vw, 100vw) - 680px));
+}
+
+:root[data-ui-compact-w='true'] .music-picker-btn {
+  width: clamp(96px, calc(var(--ui-vw, 100vw) - 1272px), 148px);
+}
+
+:root[data-ui-compact-w='true'] .tactical-dock .hudv2-squad-label {
+  display: none;
+}
+
+:root[data-ui-compact-h='true'] .hud-intel-column {
+  max-height: calc(var(--ui-vh, 100vh) - 110px - var(--inspector-card-h, 222px));
+}
+
+:root[data-ui-compact-h='true'] .build-tabs {
+  top: auto;
+  bottom: 12px;
+  height: min(418px, calc(var(--ui-vh, 100vh) - 300px));
+}
+
 @media (max-width: 1420px) {
   /* Narrower only: the card has no fixed height at any width. */
-  .inspector-card {
+  :where(:root:not([data-ui-auto-scale])) .inspector-card,
+  :where(:root[data-ui-compact-w='true']) .inspector-card {
     width: 420px;
   }
 
   /* The map-object card too, so it ends left of the tactical dock (x = 444). */
-  .inspector-card.is-map-object {
+  :where(:root:not([data-ui-auto-scale])) .inspector-card.is-map-object,
+  :where(:root[data-ui-compact-w='true']) .inspector-card.is-map-object {
     width: 420px;
   }
 
-  .tactical-dock {
+  :where(:root:not([data-ui-auto-scale])) .tactical-dock,
+  :where(:root[data-ui-compact-w='true']) .tactical-dock {
     left: 444px;
-    width: max(360px, calc(100vw - 444px - 354px));
+    width: max(360px, calc(var(--ui-vw, 100vw) - 444px - 354px));
   }
 
-  .top-left-hud {
+  :where(:root:not([data-ui-auto-scale])) .top-left-hud,
+  :where(:root[data-ui-compact-w='true']) .top-left-hud {
     left: 332px;
     transform: none;
-    width: min(296px, calc(100vw - 680px));
+    width: min(296px, calc(var(--ui-vw, 100vw) - 680px));
   }
 
   /* 1280x720: room for the resource modules and the whole dock row. */
-  .ribbon-resources {
+  :where(:root:not([data-ui-auto-scale])) .ribbon-resources,
+  :where(:root[data-ui-compact-w='true']) .ribbon-resources {
     gap: 10px;
   }
 
-  .music-picker-btn {
-    width: clamp(96px, calc(100vw - 1272px), 148px);
+  :where(:root:not([data-ui-auto-scale])) .music-picker-btn,
+  :where(:root[data-ui-compact-w='true']) .music-picker-btn {
+    width: clamp(96px, calc(var(--ui-vw, 100vw) - 1272px), 148px);
   }
 
-  .tactical-dock .hudv2-squad-label {
+  :where(:root:not([data-ui-auto-scale])) .tactical-dock .hudv2-squad-label,
+  :where(:root[data-ui-compact-w='true']) .tactical-dock .hudv2-squad-label {
     display: none;
   }
 
-  .tactical-dock .hudv2-squad-tab,
-  .tactical-dock .dock-btn {
+  :where(:root:not([data-ui-auto-scale])) .tactical-dock .hudv2-squad-tab,
+  :where(:root[data-ui-compact-w='true']) .tactical-dock .hudv2-squad-tab,
+  :where(:root:not([data-ui-auto-scale])) .tactical-dock .dock-btn,
+  :where(:root[data-ui-compact-w='true']) .tactical-dock .dock-btn {
     padding: 0 4px;
   }
 
   /* Front-end views (1280-1420 px wide) */
-  #front-menu .fm-wm {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-wm,
+  :where(:root[data-ui-compact-w='true']) #front-menu .fm-wm {
     left: 40px;
   }
 
-  #front-menu .fm-tr {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-tr,
+  :where(:root[data-ui-compact-w='true']) #front-menu .fm-tr {
     right: 28px;
   }
 
-  #front-menu .fm-ml {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-ml,
+  :where(:root[data-ui-compact-w='true']) #front-menu .fm-ml {
     left: 40px;
     width: 416px;
   }
 
-  #front-menu .fm-sec {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-sec,
+  :where(:root[data-ui-compact-w='true']) #front-menu .fm-sec {
     left: 40px;
     flex-wrap: wrap;
   }
 
-  #front-menu .fm-brief {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-brief,
+  :where(:root[data-ui-compact-w='true']) #front-menu .fm-brief {
     right: 40px;
-    width: min(460px, calc(100vw - 40px - 416px - 36px));
+    width: min(460px, calc(var(--ui-vw, 100vw) - 40px - 416px - 36px));
   }
 
-  #match-setup .fs-tb {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-tb,
+  :where(:root[data-ui-compact-w='true']) #match-setup .fs-tb {
     padding: 0 16px;
     gap: 8px;
   }
 
-  #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab,
+  :where(:root[data-ui-compact-w='true']) #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
     padding: 0 10px;
   }
 
-  #match-setup #setup-mp-bar-slot .mp-rb {
+  :where(:root:not([data-ui-auto-scale])) #match-setup #setup-mp-bar-slot .mp-rb,
+  :where(:root[data-ui-compact-w='true']) #match-setup #setup-mp-bar-slot .mp-rb {
     padding: 0 16px;
     gap: 6px;
   }
 
-  #match-setup .fs-hdr {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-hdr,
+  :where(:root[data-ui-compact-w='true']) #match-setup .fs-hdr {
     padding: 0 24px 0 28px;
   }
 
-  #match-setup .fs-cols {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-cols,
+  :where(:root[data-ui-compact-w='true']) #match-setup .fs-cols {
     grid-template-columns: minmax(0, 310fr) minmax(0, 580fr) minmax(0, 300fr);
     padding: 12px 24px;
     gap: 16px;
   }
 
-  #match-setup .fs-col-commanders .lobby-slot-row.fc-rr {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-commanders .lobby-slot-row.fc-rr,
+  :where(:root[data-ui-compact-w='true']) #match-setup .fs-col-commanders .lobby-slot-row.fc-rr {
     grid-template-columns: 3px 18px minmax(0, 1fr) 138px 114px 102px;
     gap: 5px;
     padding-right: 8px;
   }
 
-  #match-setup .fs-col-commanders .fc-stp-btn {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-commanders .fc-stp-btn,
+  :where(:root[data-ui-compact-w='true']) #match-setup .fs-col-commanders .fc-stp-btn {
     width: 18px;
   }
 
-  #match-setup .fs-col-commanders .fc-stp-val {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-commanders .fc-stp-val,
+  :where(:root[data-ui-compact-w='true']) #match-setup .fs-col-commanders .fc-stp-val {
     font-size: 10.5px;
     letter-spacing: 0.05em;
   }
 
-  #match-setup .fs-ft.lobby-actions {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-ft.lobby-actions,
+  :where(:root[data-ui-compact-w='true']) #match-setup .fs-ft.lobby-actions {
     padding: 0 24px;
   }
 
-  #front-maps .maps-tb {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-tb,
+  :where(:root[data-ui-compact-w='true']) #front-maps .maps-tb {
     padding: 0 18px;
   }
 
-  #front-maps .maps-body {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-body,
+  :where(:root[data-ui-compact-w='true']) #front-maps .maps-body {
     padding: 14px 24px 24px;
     gap: 12px;
   }
 
-  #front-maps .maps-main {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-main,
+  :where(:root[data-ui-compact-w='true']) #front-maps .maps-main {
     grid-template-columns: minmax(0, 1fr) minmax(300px, 344px);
     gap: 16px;
   }
 
-  #front-maps .maps-gr {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-gr,
+  :where(:root[data-ui-compact-w='true']) #front-maps .maps-gr {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
   }
 
-  #front-multiplayer .mp-topbar {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-topbar,
+  :where(:root[data-ui-compact-w='true']) #front-multiplayer .mp-topbar {
     padding: 0 18px;
   }
 
-  #front-multiplayer .mp-body {
-    grid-template-columns: clamp(330px, 32vw, 400px) minmax(0, 1fr);
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-body,
+  :where(:root[data-ui-compact-w='true']) #front-multiplayer .mp-body {
+    grid-template-columns: clamp(330px, calc(var(--ui-vw, 100vw) * 0.32), 400px) minmax(0, 1fr);
     gap: 18px;
     padding: 18px 24px 24px;
   }
 
-  #front-multiplayer .mp-lt {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-lt,
+  :where(:root[data-ui-compact-w='true']) #front-multiplayer .mp-lt {
     grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1.15fr) 78px 60px 76px;
     gap: 10px;
     padding: 0 14px;
@@ -146,120 +213,145 @@
 
 @media (max-height: 850px) {
   /* Ends above the inspector card, whose height the HUD writes to --inspector-card-h. */
-  .hud-intel-column {
-    max-height: calc(100vh - 110px - var(--inspector-card-h, 222px));
+  :where(:root:not([data-ui-auto-scale])) .hud-intel-column,
+  :where(:root[data-ui-compact-h='true']) .hud-intel-column {
+    max-height: calc(var(--ui-vh, 100vh) - 110px - var(--inspector-card-h, 222px));
     overflow-y: auto;
   }
 
   /* Three alert chips at most, so a tall inspector card and the stack stay under the top bar. */
-  .hudv2-toast-stack > .hudv2-toast:nth-last-child(n + 4) {
+  :where(:root:not([data-ui-auto-scale])) .hudv2-toast-stack > .hudv2-toast:nth-last-child(n + 4),
+  :where(:root[data-ui-compact-h='true']) .hudv2-toast-stack > .hudv2-toast:nth-last-child(n + 4) {
     display: none;
   }
 
-  .build-tabs {
+  :where(:root:not([data-ui-auto-scale])) .build-tabs,
+  :where(:root[data-ui-compact-h='true']) .build-tabs {
     top: auto;
     bottom: 12px;
-    height: min(418px, calc(100vh - 300px));
+    height: min(418px, calc(var(--ui-vh, 100vh) - 300px));
   }
 
   /* Front-end views on short viewports (e.g. 1280x720): 6 commander rows fit with zero roster scrollbar */
-  #front-menu .fm-wm {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-wm,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-wm {
     top: 24px;
   }
 
-  #front-menu .fm-wm h1 {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-wm h1,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-wm h1 {
     font-size: 36px;
   }
 
-  #front-menu .fm-tr {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-tr,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-tr {
     top: 28px;
   }
 
-  #front-menu .fm-ml {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-ml,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-ml {
     top: 104px;
     gap: 4px;
   }
 
-  #front-menu .fm-cont {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-cont,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-cont {
     height: 52px;
   }
 
-  #front-menu .fm-mlb {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-mlb,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-mlb {
     margin: 6px 0 2px;
   }
 
-  #front-menu .fm-mr {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-mr,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-mr {
     height: 44px;
   }
 
-  #front-menu .fm-mn {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-mn,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-mn {
     font-size: 17px;
   }
 
-  #front-menu .fm-sec {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-sec,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-sec {
     bottom: 20px;
   }
 
-  #front-menu .fm-brief {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-brief,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-brief {
     top: 90px;
     height: auto;
-    max-height: calc(100vh - 90px - 20px);
+    max-height: calc(var(--ui-vh, 100vh) - 90px - 20px);
     padding: 20px 22px 18px;
     overflow-y: auto;
   }
 
-  #front-menu .fm-brief h2 {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-brief h2,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-brief h2 {
     font-size: 28px;
   }
 
-  #front-menu .fm-tg {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-tg,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-tg {
     font-size: 14px;
     margin-top: 8px;
   }
 
-  #front-menu .fm-strip {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-strip,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-strip {
     margin-top: 10px;
     gap: 8px;
   }
 
-  #front-menu .fm-wl {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-wl,
+  :where(:root[data-ui-compact-h='true']) #front-menu .fm-wl {
     margin-top: 12px;
   }
 
-  #match-setup .fs-tb {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-tb,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-tb {
     height: 52px;
   }
 
-  #match-setup #setup-mp-bar-slot .mp-rb {
+  :where(:root:not([data-ui-auto-scale])) #match-setup #setup-mp-bar-slot .mp-rb,
+  :where(:root[data-ui-compact-h='true']) #match-setup #setup-mp-bar-slot .mp-rb {
     height: 40px;
   }
 
-  #match-setup .fs-hdr {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-hdr,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-hdr {
     height: 62px;
     gap: 4px;
   }
 
-  #match-setup .fs-hdr h1 {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-hdr h1,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-hdr h1 {
     font-size: 23px;
   }
 
-  #match-setup .fs-cols {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-cols,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-cols {
     padding: 10px 20px;
     gap: 14px;
   }
 
-  #match-setup .fs-ft.lobby-actions {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-ft.lobby-actions,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-ft.lobby-actions {
     height: 56px;
     padding: 0 20px;
   }
 
-  #match-setup .fs-mapc {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-mapc,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-mapc {
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 10px 14px;
   }
 
-  #match-setup .fs-pv {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-pv,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-pv {
     width: auto;
     height: 204px;
     max-width: 100%;
@@ -267,147 +359,179 @@
     aspect-ratio: 1;
   }
 
-  #match-setup[data-room='true'] .fs-pv,
-  #match-setup:has(#mp-bar:not([hidden])) .fs-pv {
+  :where(:root:not([data-ui-auto-scale])) #match-setup[data-room='true'] .fs-pv,
+  :where(:root[data-ui-compact-h='true']) #match-setup[data-room='true'] .fs-pv,
+  :where(:root:not([data-ui-auto-scale])) #match-setup:has(#mp-bar:not([hidden])) .fs-pv,
+  :where(:root[data-ui-compact-h='true']) #match-setup:has(#mp-bar:not([hidden])) .fs-pv {
     width: auto;
     height: 184px;
     aspect-ratio: 1;
   }
 
-  #match-setup .fs-col-commanders .fc-ph {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-commanders .fc-ph,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-col-commanders .fc-ph {
     height: 38px;
     padding: 0 12px;
   }
 
-  #match-setup .fs-col-commanders .fc-col-body {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-commanders .fc-col-body,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-col-commanders .fc-col-body {
     overflow: visible;
   }
 
-  #match-setup .fs-col-commanders #lobby-roster-list.fc-roster {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-commanders #lobby-roster-list.fc-roster,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-col-commanders #lobby-roster-list.fc-roster {
     gap: 4px;
     padding: 8px 12px 0;
     overflow: visible;
   }
 
-  #match-setup .fs-col-commanders .lobby-slot-row.fc-rr {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-commanders .lobby-slot-row.fc-rr,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-col-commanders .lobby-slot-row.fc-rr {
     height: 46px;
   }
 
-  #match-setup .fs-col-commanders #lobby-roster-list.fc-roster[data-room='true'] .lobby-slot-row.fc-rr {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-commanders #lobby-roster-list.fc-roster[data-room='true'] .lobby-slot-row.fc-rr,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-col-commanders #lobby-roster-list.fc-roster[data-room='true'] .lobby-slot-row.fc-rr {
     height: 44px;
   }
 
-  #match-setup .fs-col-commanders #lobby-faction-brief.fc-fb {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-commanders #lobby-faction-brief.fc-fb,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-col-commanders #lobby-faction-brief.fc-fb {
     margin: 8px 12px 10px;
     padding: 10px 12px;
   }
 
-  #match-setup .fs-col-commanders #lobby-faction-brief.fc-fb p {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-commanders #lobby-faction-brief.fc-fb p,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-col-commanders #lobby-faction-brief.fc-fb p {
     margin-top: 6px;
     font-size: 12px;
   }
 
-  #match-setup .fs-col-rules #lobby-setup-pane.fs-rules-pane,
-  #match-setup .fs-col-rules #lobby-mutators-pane.fs-muts-pane {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-rules #lobby-setup-pane.fs-rules-pane,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-col-rules #lobby-setup-pane.fs-rules-pane,
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-rules #lobby-mutators-pane.fs-muts-pane,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-col-rules #lobby-mutators-pane.fs-muts-pane {
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
-  #match-setup .fs-st {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-st,
+  :where(:root[data-ui-compact-h='true']) #match-setup .fs-st {
     padding: 8px 14px;
   }
 
   /* Compact online room: swap Roster <-> Lobby Comms inside #lobby-col-roster so 6 rows show without scrolling */
-  #match-setup[data-room='true'] .fc-roster-comms-tabs:not([hidden]) {
+  :where(:root:not([data-ui-auto-scale])) #match-setup[data-room='true'] .fc-roster-comms-tabs:not([hidden]),
+  :where(:root[data-ui-compact-h='true']) #match-setup[data-room='true'] .fc-roster-comms-tabs:not([hidden]) {
     display: flex;
   }
 
-  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='roster'] #mp-chat-panel {
+  :where(:root:not([data-ui-auto-scale])) #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='roster'] #mp-chat-panel,
+  :where(:root[data-ui-compact-h='true']) #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='roster'] #mp-chat-panel {
     display: none;
   }
 
-  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #lobby-roster-list {
+  :where(:root:not([data-ui-auto-scale])) #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #lobby-roster-list,
+  :where(:root[data-ui-compact-h='true']) #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #lobby-roster-list {
     display: none;
   }
 
-  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] .fc-col-body {
+  :where(:root:not([data-ui-auto-scale])) #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] .fc-col-body,
+  :where(:root[data-ui-compact-h='true']) #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] .fc-col-body {
     overflow: hidden;
   }
 
-  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #mp-chat-panel:not([hidden]) {
+  :where(:root:not([data-ui-auto-scale])) #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #mp-chat-panel:not([hidden]),
+  :where(:root[data-ui-compact-h='true']) #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #mp-chat-panel:not([hidden]) {
     display: flex;
     flex: 1;
     min-height: 0;
     margin: 8px 12px 10px;
   }
 
-  #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #mp-chat-log {
+  :where(:root:not([data-ui-auto-scale])) #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #mp-chat-log,
+  :where(:root[data-ui-compact-h='true']) #match-setup[data-room='true'] #lobby-col-roster[data-compact-panel='comms'] #mp-chat-log {
     flex: 1;
     height: auto;
     min-height: 120px;
   }
 
-  #front-maps .maps-tb {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-tb,
+  :where(:root[data-ui-compact-h='true']) #front-maps .maps-tb {
     height: 54px;
   }
 
-  #front-maps .maps-body {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-body,
+  :where(:root[data-ui-compact-h='true']) #front-maps .maps-body {
     padding: 12px 24px 16px;
     gap: 10px;
   }
 
-  #front-maps .maps-dpv {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-dpv,
+  :where(:root[data-ui-compact-h='true']) #front-maps .maps-dpv {
     max-height: 240px;
     width: 240px;
     margin: 0 auto;
   }
 
-  #front-maps .maps-det {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-det,
+  :where(:root[data-ui-compact-h='true']) #front-maps .maps-det {
     padding: 12px;
   }
 
-  #front-maps .maps-gf {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-gf,
+  :where(:root[data-ui-compact-h='true']) #front-maps .maps-gf {
     gap: 8px;
   }
 
-  #front-multiplayer .mp-topbar {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-topbar,
+  :where(:root[data-ui-compact-h='true']) #front-multiplayer .mp-topbar {
     height: 54px;
   }
 
-  #front-multiplayer .mp-body {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-body,
+  :where(:root[data-ui-compact-h='true']) #front-multiplayer .mp-body {
     padding: 14px 24px 18px;
     gap: 14px;
   }
 
-  #front-multiplayer .mp-blk {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-blk,
+  :where(:root[data-ui-compact-h='true']) #front-multiplayer .mp-blk {
     padding: 11px 16px;
   }
 
-  #front-multiplayer .mp-blk h3 {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-blk h3,
+  :where(:root[data-ui-compact-h='true']) #front-multiplayer .mp-blk h3 {
     margin-bottom: 8px;
   }
 
-  #front-multiplayer .mp-qm {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-qm,
+  :where(:root[data-ui-compact-h='true']) #front-multiplayer .mp-qm {
     height: 38px;
   }
 
-  #front-multiplayer .mp-host-btn {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-host-btn,
+  :where(:root[data-ui-compact-h='true']) #front-multiplayer .mp-host-btn {
     height: 34px;
   }
 
-  #front-multiplayer .mp-man {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-man,
+  :where(:root[data-ui-compact-h='true']) #front-multiplayer .mp-man {
     max-height: 240px;
   }
 }
 
 @media (max-width: 1180px) {
-  .top-left-hud {
-    max-width: calc(100vw - 660px);
+  :where(:root:not([data-ui-auto-scale])) .top-left-hud,
+  :where(:root[data-ui-narrow-w='true']) .top-left-hud {
+    max-width: calc(var(--ui-vw, 100vw) - 660px);
   }
 
   /* At narrow viewports (or HUD scale > 1), Holo-Comms stays top-right beside the minimap
      and narrows cleanly right of the left status column without colliding with it. */
-  #holo-comms-panel {
+  :where(:root:not([data-ui-auto-scale])) #holo-comms-panel,
+  :where(:root[data-ui-narrow-w='true']) #holo-comms-panel {
     container: holo-comms / inline-size;
     left: 340px;
     width: auto;
@@ -416,24 +540,28 @@
   }
 
   /* If Doomsday stack or Ascendance Victory banner is also present on narrow screens, place Holo-Comms neatly below it. */
-  #app:has(> .doomsday-stack:not([hidden])) #holo-comms-panel {
+  :where(:root:not([data-ui-auto-scale])) #app:has(> .doomsday-stack:not([hidden])) #holo-comms-panel,
+  :where(:root[data-ui-narrow-w='true']) #app:has(> .doomsday-stack:not([hidden])) #holo-comms-panel {
     right: 312px;
     top: 236px;
   }
 
-  #app:has(> #ascendance-banner:not([hidden])) #holo-comms-panel {
+  :where(:root:not([data-ui-auto-scale])) #app:has(> #ascendance-banner:not([hidden])) #holo-comms-panel,
+  :where(:root[data-ui-narrow-w='true']) #app:has(> #ascendance-banner:not([hidden])) #holo-comms-panel {
     right: 312px;
     top: 204px;
   }
 
-  #app:has(> #ascendance-banner:not([hidden])):has(> .doomsday-stack:not([hidden])) #holo-comms-panel {
+  :where(:root:not([data-ui-auto-scale])) #app:has(> #ascendance-banner:not([hidden])):has(> .doomsday-stack:not([hidden])) #holo-comms-panel,
+  :where(:root[data-ui-narrow-w='true']) #app:has(> #ascendance-banner:not([hidden])):has(> .doomsday-stack:not([hidden])) #holo-comms-panel {
     right: 312px;
     top: 344px;
   }
 
   /* The first-match coach sits above Holo-Comms in the same column, so it narrows the same way and
      stays clear of the alert stack. */
-  #ftue-coach-panel {
+  :where(:root:not([data-ui-auto-scale])) #ftue-coach-panel,
+  :where(:root[data-ui-narrow-w='true']) #ftue-coach-panel {
     left: 340px;
     width: auto;
     max-width: 280px;
@@ -442,113 +570,136 @@
 
   /* Skirmish Setup footer: tighter buttons so the summary pill keeps readable text down to the
      960 px mobile gate. */
-  .lobby-actions-left,
-  .lobby-actions-right {
+  :where(:root:not([data-ui-auto-scale])) .lobby-actions-left,
+  :where(:root[data-ui-narrow-w='true']) .lobby-actions-left,
+  :where(:root:not([data-ui-auto-scale])) .lobby-actions-right,
+  :where(:root[data-ui-narrow-w='true']) .lobby-actions-right {
     gap: 8px;
   }
 
-  .lobby-actions .dialog-btn.secondary {
+  :where(:root:not([data-ui-auto-scale])) .lobby-actions .dialog-btn.secondary,
+  :where(:root[data-ui-narrow-w='true']) .lobby-actions .dialog-btn.secondary {
     padding: 0 10px;
   }
 
-  .lobby-actions .lobby-deploy-btn {
+  :where(:root:not([data-ui-auto-scale])) .lobby-actions .lobby-deploy-btn,
+  :where(:root[data-ui-narrow-w='true']) .lobby-actions .lobby-deploy-btn {
     padding: 0 20px;
   }
 
   /* Front-end views <= 1180 px */
-  #front-menu .fm-wm {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-wm,
+  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-wm {
     left: 28px;
     top: 32px;
   }
 
-  #front-menu .fm-tr {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-tr,
+  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-tr {
     right: 20px;
     top: 34px;
   }
 
-  #front-menu .fm-ml {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-ml,
+  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-ml {
     left: 28px;
     width: 360px;
   }
 
-  #front-menu .fm-sec {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-sec,
+  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-sec {
     left: 28px;
     right: 28px;
     flex-wrap: wrap;
   }
 
-  #front-menu .fm-brief {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-brief,
+  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-brief {
     right: 28px;
-    width: calc(100vw - 28px - 360px - 24px - 28px);
+    width: calc(var(--ui-vw, 100vw) - 28px - 360px - 24px - 28px);
     padding: 22px;
   }
 
-  #front-menu .fm-brief h2 {
+  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-brief h2,
+  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-brief h2 {
     font-size: 30px;
   }
 
-  #match-setup .fs-tb {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-tb,
+  :where(:root[data-ui-narrow-w='true']) #match-setup .fs-tb {
     padding: 0 12px;
   }
 
-  #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab,
+  :where(:root[data-ui-narrow-w='true']) #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
     padding: 0 8px;
   }
 
-  #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab small {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab small,
+  :where(:root[data-ui-narrow-w='true']) #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab small {
     display: none;
   }
 
-  #match-setup .fs-cols {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-cols,
+  :where(:root[data-ui-narrow-w='true']) #match-setup .fs-cols {
     grid-template-columns: minmax(0, 290fr) minmax(0, 490fr) minmax(0, 280fr);
     padding: 12px 16px;
     gap: 12px;
   }
 
-  #match-setup .fs-col-commanders .lobby-slot-row.fc-rr {
+  :where(:root:not([data-ui-auto-scale])) #match-setup .fs-col-commanders .lobby-slot-row.fc-rr,
+  :where(:root[data-ui-narrow-w='true']) #match-setup .fs-col-commanders .lobby-slot-row.fc-rr {
     grid-template-columns: 3px 18px minmax(0, 1fr) 122px 76px 84px;
     gap: 5px;
   }
 
-  #match-setup #setup-mp-bar-slot .mp-rb {
+  :where(:root:not([data-ui-auto-scale])) #match-setup #setup-mp-bar-slot .mp-rb,
+  :where(:root[data-ui-narrow-w='true']) #match-setup #setup-mp-bar-slot .mp-rb {
     flex-wrap: wrap;
     height: auto;
     min-height: 44px;
     padding: 6px 12px;
   }
 
-  #front-maps .maps-main {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-main,
+  :where(:root[data-ui-narrow-w='true']) #front-maps .maps-main {
     grid-template-columns: minmax(0, 1fr) 310px;
     gap: 14px;
   }
 
-  #front-maps .maps-gr {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-gr,
+  :where(:root[data-ui-narrow-w='true']) #front-maps .maps-gr {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  #front-maps .maps-fbar {
+  :where(:root:not([data-ui-auto-scale])) #front-maps .maps-fbar,
+  :where(:root[data-ui-narrow-w='true']) #front-maps .maps-fbar {
     flex-wrap: wrap;
     height: auto;
   }
 
-  #front-multiplayer .mp-body {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-body,
+  :where(:root[data-ui-narrow-w='true']) #front-multiplayer .mp-body {
     grid-template-columns: 320px minmax(0, 1fr);
     gap: 14px;
     padding: 16px;
   }
 
-  #front-multiplayer .mp-ph {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-ph,
+  :where(:root[data-ui-narrow-w='true']) #front-multiplayer .mp-ph {
     flex-wrap: wrap;
     height: auto;
   }
 
-  #front-multiplayer .mp-chips {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-chips,
+  :where(:root[data-ui-narrow-w='true']) #front-multiplayer .mp-chips {
     margin-left: 0;
     order: 4;
     width: 100%;
   }
 
-  #front-multiplayer .mp-lt {
+  :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-lt,
+  :where(:root[data-ui-narrow-w='true']) #front-multiplayer .mp-lt {
     grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 68px 52px 70px;
     gap: 8px;
   }
@@ -848,6 +999,7 @@
   max-inline-size: 460px;
   inline-size: 100%;
   min-block-size: 0;
+  margin: auto 0;
   overflow: hidden;
   border: 1px solid var(--line-mid);
   background: linear-gradient(180deg, var(--panel-top), var(--panel-bot));
@@ -983,16 +1135,21 @@
   }
 
   html:not(.spectate-bypass) #app,
+  html:not(.spectate-bypass) #lobby-stage,
   html:not(.spectate-bypass) dialog.comic-dialog,
   html:not(.spectate-bypass) dialog.comic-dialog[open] {
     display: none !important;
   }
 
   html:not(.spectate-bypass) .mobile-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 9500;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
     min-block-size: 100dvh;
+    overflow-y: auto;
     padding: max(20px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
       max(24px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
     background:

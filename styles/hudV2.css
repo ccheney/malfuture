@@ -12,7 +12,7 @@
   position: fixed;
   z-index: 33;
   width: 390px;
-  max-width: min(390px, calc(100vw - 24px));
+  max-width: min(390px, calc(var(--ui-vw, 100vw) - 24px));
   --c: 12px;
   --ln: rgba(245, 185, 59, 0.72);
   display: none;
@@ -20,6 +20,7 @@
   gap: 10px;
   padding: 12px;
   color: var(--chalk);
+  zoom: var(--hud-scale, 1);
 }
 
 .hudv2-market-bar:popover-open,
@@ -265,7 +266,7 @@
   align-items: flex-end;
   gap: 5px;
   pointer-events: none;
-  max-width: calc(100vw - 756px);
+  max-width: calc(var(--ui-vw, 100vw) - 756px);
   zoom: var(--hud-scale, 1);
 }
 
@@ -715,7 +716,7 @@
   align-items: flex-end;
   gap: 4px;
   pointer-events: none;
-  max-width: min(390px, calc(100vw - 340px));
+  max-width: min(390px, calc(var(--ui-vw, 100vw) - 340px));
   zoom: var(--hud-scale, 1);
 }
 
@@ -1174,7 +1175,7 @@
    ========================================================= */
 @media (max-width: 1180px) {
   .hudv2-command-bar {
-    max-width: calc(100vw - 720px);
+    max-width: calc(var(--ui-vw, 100vw) - 720px);
   }
   .hudv2-diplo-body {
     width: 288px;

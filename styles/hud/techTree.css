@@ -2,10 +2,10 @@
    Command Progression Matrix — Interactive DAG Tech Tree (#139)
    ========================================================= */
 .tech-dialog {
-  width: min(1280px, calc(100vw - 28px));
-  max-width: min(1280px, calc(100vw - 28px));
-  height: min(800px, calc(100vh - 28px));
-  max-height: min(800px, calc(100vh - 28px));
+  width: min(1280px, calc(var(--ui-vw, 100vw) - 28px));
+  max-width: min(1280px, calc(var(--ui-vw, 100vw) - 28px));
+  height: min(800px, calc(var(--ui-vh, 100vh) - 28px));
+  max-height: min(800px, calc(var(--ui-vh, 100vh) - 28px));
   --c: 20px;
 }
 

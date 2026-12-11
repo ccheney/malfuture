@@ -18,7 +18,7 @@
   z-index: 36;
   width: 320px;
   min-height: 82px;
-  max-width: calc(100vw - 340px);
+  max-width: calc(var(--ui-vw, 100vw) - 340px);
   display: flex;
   flex-direction: column;
   align-items: stretch;

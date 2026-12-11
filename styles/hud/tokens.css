@@ -103,7 +103,11 @@
   --font-display: 'Chakra Petch', 'DIN Alternate', 'Bahnschrift', system-ui, sans-serif;
   --font-ui: 'Barlow', 'Avenir Next', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --ui-viewport-scale: 1;
+  --user-hud-scale: 1;
   --hud-scale: 1;
+  --ui-vw: 100vw;
+  --ui-vh: 100vh;
 }
 
 /* Locale-specific script stacks (OS-native CJK sans + Cyrillic system/geometric fallback) */
@@ -148,6 +152,16 @@
 :root:lang(ja) body {
   word-break: keep-all;
   line-break: strict;
+}
+
+/* Verbose European & Cyrillic locales: tighten uppercase tracking so longer words fit compact controls */
+:root:is(:lang(de), :lang(es), :lang(ru), :lang(uk)) .lb,
+:root:is(:lang(de), :lang(es), :lang(ru), :lang(uk)) .ch,
+:root:is(:lang(de), :lang(es), :lang(ru), :lang(uk)) .bt,
+:root:is(:lang(de), :lang(es), :lang(ru), :lang(uk)) .dialog-btn,
+:root:is(:lang(de), :lang(es), :lang(ru), :lang(uk)) .cmd-btn,
+:root:is(:lang(de), :lang(es), :lang(ru), :lang(uk)) .fc-stp-val {
+  letter-spacing: 0.03em;
 }
 
 /* Colorblind & High-Contrast Palette Presets (#176) */

@@ -106,7 +106,7 @@ describe('Front Commanders column & Monolith/Nomadic 2P-6P (#283)', () => {
     assert.match(css, /\.fs-col-commanders #lobby-roster-list\.fc-roster\[data-room='true'\]\s*\{[\s\S]*?gap:\s*5px;/);
     assert.match(
       css,
-      /\.fs-col-commanders \.lobby-slot-row\.fc-rr\s*\{[\s\S]*?grid-template-columns:\s*3px 22px minmax\(0,\s*1fr\) 172px 104px 112px;[\s\S]*?height:\s*56px;/
+      /\.fs-col-commanders \.lobby-slot-row\.fc-rr\s*\{[\s\S]*?grid-template-columns:\s*3px 22px minmax\(0,\s*1fr\) 172px 118px 128px;[\s\S]*?height:\s*56px;/
     );
     assert.match(
       css,

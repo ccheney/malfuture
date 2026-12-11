@@ -285,7 +285,7 @@
   position: fixed;
   left: 12px;
   top: 68px;
-  max-width: min(560px, calc(100vw - 644px));
+  max-width: min(560px, calc(var(--ui-vw, 100vw) - 644px));
   z-index: 20;
   display: flex;
   align-items: center;
@@ -726,6 +726,7 @@
   border-color: var(--acid-lime);
   color: #c9ff8f;
   background: rgba(6, 10, 16, 0.9);
+  zoom: var(--hud-scale, 1);
 }
 
 .placement-validity-tag[data-valid='false'] {
@@ -743,7 +744,7 @@
   left: 12px;
   top: 100px;
   width: 296px;
-  max-height: calc(100vh - 116px - var(--inspector-card-h, 0px));
+  max-height: calc(var(--ui-vh, 100vh) - 116px - var(--inspector-card-h, 0px));
   overflow-y: auto;
   z-index: 17;
   display: flex;
@@ -819,7 +820,7 @@
 /* The track button takes the resource row's spare room, less a 16px margin. Its width follows the window, never the
    track title, so the bar does not reflow when the track changes. */
 .music-picker-btn {
-  width: clamp(132px, calc(100vw - 1284px), 300px);
+  width: clamp(132px, calc(var(--ui-vw, 100vw) - 1284px), 300px);
   height: 30px;
   justify-content: flex-start;
   text-transform: none;
@@ -914,7 +915,7 @@
   position: fixed;
   z-index: 32;
   width: 380px;
-  max-width: min(380px, calc(100vw - 24px));
+  max-width: min(380px, calc(var(--ui-vw, 100vw) - 24px));
   max-height: 460px;
   --c: 12px;
   display: none;
@@ -922,6 +923,7 @@
   gap: 10px;
   padding: 12px;
   color: var(--chalk);
+  zoom: var(--hud-scale, 1);
 }
 
 .music-jukebox-popover:popover-open,
@@ -1225,7 +1227,7 @@
   position: fixed;
   z-index: 65;
   width: max-content;
-  max-width: min(300px, calc(100vw - 24px));
+  max-width: min(300px, calc(var(--ui-vw, 100vw) - 24px));
   padding: 7px 11px;
   background: rgba(44, 246, 255, 0.55);
   color: var(--chalk);
@@ -1237,6 +1239,7 @@
   pointer-events: none;
   overflow: visible;
   isolation: isolate;
+  zoom: var(--hud-scale, 1);
 }
 
 .hud-tooltip-popover::before {
@@ -1454,7 +1457,7 @@
   position: relative;
   width: auto;
   min-width: 316px;
-  max-width: min(780px, calc(100vw - 48px));
+  max-width: min(780px, calc(var(--ui-vw, 100vw) - 48px));
   height: 36px;
   padding: 0 12px;
   --c: 8px;
@@ -1849,7 +1852,7 @@
   top: 68px;
   right: 312px;
   width: 296px;
-  max-width: min(296px, calc(100vw - 640px));
+  max-width: min(296px, calc(var(--ui-vw, 100vw) - 640px));
   z-index: 25;
   --c: 10px;
   --doomsday-warn: var(--amber);

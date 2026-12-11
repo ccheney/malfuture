@@ -10074,6 +10074,11 @@ export class DialogsController {
   private _shouldIgnoreSuppressedClose(dialog: HTMLDialogElement | null): boolean {
     if (!dialog) return false;
     if (dialog.open) return true;
+    if (dialog.dataset?.gateSuspended === 'true') {
+      delete dialog.dataset.gateSuspended;
+      dialog.returnValue = '';
+      return true;
+    }
     const sup = this._dialogSuppressSeq.get(dialog) ?? 0;
     const opened = this._dialogOpenSeq.get(dialog) ?? 0;
     if (sup > opened) {

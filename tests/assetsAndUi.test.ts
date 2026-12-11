@@ -5109,7 +5109,7 @@ test('Observer mode hides the player HUD by real ids and keeps the minimap and s
   // (2 vertical columns for 5P–6P expanded; compact mode hides stats), and uses #06121a on cyan toggle fill.
   assert.ok(hidden.includes('#hudv2-diplomacy-drawer'), 'observer mode hides player diplomacy drawer');
   assert.match(observerCss, /body\.observer-mode #btn-music-picker \{\s*width:\s*clamp\(/);
-  assert.match(observerCss, /\.obs-scoreboard-bar \{[^}]*max-block-size:\s*calc\(100dvh - 306px\)/);
+  assert.match(observerCss, /\.obs-scoreboard-bar \{[^}]*max-block-size:\s*calc\(var\(--ui-vh,\s*100dvh\) - 306px\)/);
   assert.match(observerCss, /\.obs-scoreboard-bar\[data-cols='2'\]:not\(\.is-compact\) \{[^}]*repeat\(2,/);
   assert.match(
     observerCss,
@@ -5137,7 +5137,7 @@ test('The phone gate stands aside while the spectate bypass is active (#123)', (
       selectors: m[1].split(',').map((s: string) => s.trim()),
       body: m[2],
     }));
-  const gateTargets = /(^|\s)(html|body|#app|dialog\.comic-dialog|\.mobile-gate|#boot-splash)\b/;
+  const gateTargets = /(^|\s)(html|body|#app|#lobby-stage|dialog\.comic-dialog|\.mobile-gate|#boot-splash)\b/;
   for (const file of ['styles/hud/responsive.css', 'styles/loading.css']) {
     const rules = rulesOf(blockOf(fs.readFileSync(path.resolve(file), 'utf8')));
     let checked = 0;

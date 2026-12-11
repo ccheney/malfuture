@@ -30,7 +30,7 @@ body.observer-mode #tactical-strip {
 
 /* Keep the track picker compact in observer mode so 5P–6P scoreboards keep the top row. */
 body.observer-mode #btn-music-picker {
-  width: clamp(112px, 10dvw, 156px);
+  width: clamp(112px, calc(var(--ui-vw, 100dvw) * 0.1), 156px);
 }
 
 /* The sidebar shrinks to the minimap in the bottom-left corner, left of the replay bar (x = 264). */
@@ -87,6 +87,7 @@ body.observer-mode #inspector-card {
   z-index: 38;
   font-family: var(--font-ui);
   color: var(--chalk);
+  zoom: var(--hud-scale, 1);
 }
 
 .observer-hud-root[hidden] {
@@ -172,8 +173,8 @@ body.observer-mode #inspector-card {
   left: 12px;
   /* Vertical left-hand rail: stays clear of top-right #tactical-strip, right caster dock,
      and the bottom-left minimap (240px + 12px inset). */
-  max-inline-size: max(256px, calc(100dvw - var(--obs-top-right-reserve, 392px)));
-  max-block-size: calc(100dvh - 306px);
+  max-inline-size: max(256px, calc(var(--ui-vw, 100dvw) - var(--obs-top-right-reserve, 392px)));
+  max-block-size: calc(var(--ui-vh, 100dvh) - 306px);
   overflow-y: auto;
   scrollbar-gutter: stable;
   display: grid;
@@ -415,7 +416,7 @@ body.observer-mode #inspector-card {
   right: 12px;
   width: 344px;
   /* Leaves room for the banners above the replay bar. */
-  max-height: calc(100vh - 212px);
+  max-height: calc(var(--ui-vh, 100vh) - 212px);
   display: flex;
   flex-direction: column;
   background: rgba(9, 14, 22, 0.94);
@@ -952,6 +953,7 @@ body.observer-mode #inspector-card {
   padding: 16px;
   background: rgba(4, 7, 13, 0.72);
   backdrop-filter: blur(5px);
+  zoom: var(--hud-scale, 1);
 }
 
 .replay-briefing-overlay[hidden] {
@@ -959,7 +961,7 @@ body.observer-mode #inspector-card {
 }
 
 .replay-briefing-card {
-  width: min(560px, 94vw);
+  width: min(560px, calc(var(--ui-vw, 100vw) - 24px));
   padding: 20px 22px;
   background: linear-gradient(180deg, rgba(16, 24, 38, 0.96), rgba(9, 14, 22, 0.97));
   border: 1px solid rgba(44, 246, 255, 0.55);
@@ -1024,8 +1026,8 @@ body.observer-mode #inspector-card {
   }
   .obs-scoreboard-bar {
     top: 96px;
-    max-inline-size: calc(100dvw - 24px);
-    max-block-size: calc(100dvh - 280px);
+    max-inline-size: calc(var(--ui-vw, 100dvw) - 24px);
+    max-block-size: calc(var(--ui-vh, 100dvh) - 280px);
   }
   body.observer-mode #btn-music-picker {
     display: none;
