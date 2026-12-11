@@ -8,6 +8,17 @@
 
 ![MALFUTURE 한국어 사이버펑크 야간 전투](docs/gameplay-ko.png)
 
+## 데스크톱 앱 다운로드 (한국어 전용)
+
+데스크톱 브라우저에서 [malfuture.com](https://malfuture.com)으로 바로 플레이하거나, 오프라인 플레이·전체 화면 커서 고정·전체 사운드트랙·자동 업데이트를 지원하는 네이티브 데스크톱 앱을 설치할 수 있습니다. 데스크톱 빌드는 **언어별로 개별 패키징**되어 한국어 텍스트와 한국어 음성 팩만 가볍게 내려받습니다.
+
+| 플랫폼 | 한국어 (`ko`) 직접 다운로드 (최신 릴리스) |
+| --- | --- |
+| macOS (Apple Silicon) | [`MALFUTURE-ko-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-ko-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-ko-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-windows-x64-setup.exe) · [`MALFUTURE-ko-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-ko-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-linux-x64.rpm) |
+
 ## 포스트-플레시 세기
 
 누가 첫 발을 쏘았는지는 아무도 기억하지 못한다. 모두가 기억하는 것은 지하철 터널이 갈라지던 그 밤뿐이다.
@@ -43,17 +54,6 @@
 
 ### 녹핏줄 유목단
 번쩍이는 첨탑도, 거창한 이념도 없다—오직 기름때와 디젤, 그리고 지난 교전에서 타지 않고 남은 철판뿐. 녹핏줄 호송대는 싸게 찍어내고 묵직한 공성 포병으로 두들기며, 교전 한복판으로 **잔해 견인 회수차**를 몰아넣어 적 전차 잔해를 통째로 끌고 와 다음 증원군으로 되살린다.
-
-## 데스크톱 앱 다운로드 (한국어 전용)
-
-데스크톱 브라우저에서 [malfuture.com](https://malfuture.com)으로 바로 플레이하거나, 오프라인 플레이·전체 화면 커서 고정·전체 사운드트랙·자동 업데이트를 지원하는 네이티브 데스크톱 앱을 설치할 수 있습니다. 데스크톱 빌드는 **언어별로 개별 패키징**되어 한국어 텍스트와 한국어 음성 팩만 가볍게 내려받습니다.
-
-| 플랫폼 | 한국어 (`ko`) 직접 다운로드 (최신 릴리스) |
-| --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-ko-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-ko-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-ko-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-windows-x64-setup.exe) · [`MALFUTURE-ko-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-ko-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-linux-x64.rpm) |
 
 ---
 

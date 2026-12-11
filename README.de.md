@@ -8,6 +8,17 @@
 
 ![MALFUTURE Cyberpunk-Nachtschlacht auf Deutsch](docs/gameplay-de.png)
 
+## Desktop-App herunterladen (Deutsche Version)
+
+Spiele direkt im Desktop-Browser auf [malfuture.com](https://malfuture.com) oder installiere die native Desktop-App für Offline-Spiele, Vollbild-Mausfang, den kompletten Soundtrack und automatische Updates. Jede Version wird **einzeln pro Sprache** gepackt, sodass du nur die deutschen Texte und deutschen Sprachpakete lädst.
+
+| Plattform | Direkter Download — Deutsch (`de`, neueste Version) |
+| --- | --- |
+| macOS (Apple Silicon) | [`MALFUTURE-de-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-de-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-de-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-windows-x64-setup.exe) · [`MALFUTURE-de-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-de-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-linux-x64.rpm) |
+
 ## Das Jahrhundert nach dem Fleisch
 
 Niemand weiß mehr, wer den ersten Schuss abgegeben hat — nur noch an die Nacht, in der die U-Bahn-Schächte aufrissen, erinnert sich jede Datenbank.
@@ -43,17 +54,6 @@ Die makellosen Erben der oberen Konzerntürme, die bis heute aus klaren Höhen �
 
 ### Rostblut-Nomaden
 Keine glänzenden Türme, keine großen Reden — nur Schmieröl, Diesel und alles, was im letzten Gefecht nicht verbrannt ist. Rostblut-Konvois bauen günstig, hämmern mit schwerer Belagerungsartillerie und schicken **Bergungsschlepper** mitten ins Kreuzfeuer, um gegnerische Wracks heimzuschleppen und als frische Verstärkung wieder ins Feld zu werfen.
-
-## Desktop-App herunterladen (Deutsche Version)
-
-Spiele direkt im Desktop-Browser auf [malfuture.com](https://malfuture.com) oder installiere die native Desktop-App für Offline-Spiele, Vollbild-Mausfang, den kompletten Soundtrack und automatische Updates. Jede Version wird **einzeln pro Sprache** gepackt, sodass du nur die deutschen Texte und deutschen Sprachpakete lädst.
-
-| Plattform | Direkter Download — Deutsch (`de`, neueste Version) |
-| --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-de-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-de-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-de-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-windows-x64-setup.exe) · [`MALFUTURE-de-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-de-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-linux-x64.rpm) |
 
 ---
 

@@ -8,6 +8,17 @@
 
 ![Ночной киберпанк-бой MALFUTURE на русском языке](docs/gameplay-ru.png)
 
+## Скачать настольную версию (Русская сборка)
+
+Играй прямо в браузере на [malfuture.com](https://malfuture.com) или установи нативное приложение для офлайн-игры, полного саундтрека, полноэкранного режима и автоматических обновлений. Настольная версия собирается **отдельно для каждого языка**, так что в русской сборке только русский текст и полная русская озвучка — ничего лишнего.
+
+| Платформа | Прямая загрузка — Русский (`ru`, последний релиз) |
+| --- | --- |
+| macOS (Apple Silicon) | [`MALFUTURE-ru-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-ru-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-ru-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-windows-x64-setup.exe) · [`MALFUTURE-ru-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-ru-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-linux-x64.rpm) |
+
 ## Эпоха Постплоти
 
 Никто уже не помнит, кто выстрелил первым — помнят лишь ночь, когда треснуло метро.
@@ -43,17 +54,6 @@
 
 ### Кочевники Ржавчины
 Никаких сияющих башен и красивых манифестов — только солярка, сварка и то, что не сгорело в прошлом бою. Конвои Ржавых строят дёшево, бьют тяжёлой дизельной артиллерией и гонят **тягачи-эвакуаторы** прямо под пули, чтобы утащить вражеские остовы в переплавку и выкатить на фронт свежие машины.
-
-## Скачать настольную версию (Русская сборка)
-
-Играй прямо в браузере на [malfuture.com](https://malfuture.com) или установи нативное приложение для офлайн-игры, полного саундтрека, полноэкранного режима и автоматических обновлений. Настольная версия собирается **отдельно для каждого языка**, так что в русской сборке только русский текст и полная русская озвучка — ничего лишнего.
-
-| Платформа | Прямая загрузка — Русский (`ru`, последний релиз) |
-| --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-ru-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-ru-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-ru-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-windows-x64-setup.exe) · [`MALFUTURE-ru-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-ru-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ru-linux-x64.rpm) |
 
 ---
 

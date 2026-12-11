@@ -8,6 +8,17 @@
 
 ![Batalla nocturna ciberpunk de MALFUTURE en español](docs/gameplay-es.png)
 
+## Descargar la aplicación de escritorio (Español)
+
+Juega directamente en tu navegador de escritorio en [malfuture.com](https://malfuture.com), o instala la aplicación nativa para jugar sin conexión, con modo pantalla completa, toda la banda sonora y actualizaciones automáticas. Cada instalador se compila **por idioma**, así que la versión en español incluye únicamente los textos y voces en español sin descargas innecesarias.
+
+| Plataforma | Descarga directa — Español (`es`, última versión) |
+| --- | --- |
+| macOS (Apple Silicon) | [`MALFUTURE-es-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-es-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-es-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-windows-x64-setup.exe) · [`MALFUTURE-es-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-es-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-linux-x64.rpm) |
+
 ## El Siglo Poscarne
 
 Nadie recuerda quién disparó primero; solo la noche en que se partieron los túneles del metro.
@@ -43,17 +54,6 @@ Los impecables herederos de las torres corporativas de la alta atmósfera, emiti
 
 ### Nómadas Óxido
 Sin torres relucientes ni grandes discursos: solo grasa, diésel y todo lo que no ardió en la última escaramuza. Los convoyes de Óxido producen barato, castigan con pesada artillería de asedio y lanzan **grúas de salvamento** en pleno fuego cruzado para arrastrar los restos enemigos al horno y devolverlos convertidos en refuerzos.
-
-## Descargar la aplicación de escritorio (Español)
-
-Juega directamente en tu navegador de escritorio en [malfuture.com](https://malfuture.com), o instala la aplicación nativa para jugar sin conexión, con modo pantalla completa, toda la banda sonora y actualizaciones automáticas. Cada instalador se compila **por idioma**, así que la versión en español incluye únicamente los textos y voces en español sin descargas innecesarias.
-
-| Plataforma | Descarga directa — Español (`es`, última versión) |
-| --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-es-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-es-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-es-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-windows-x64-setup.exe) · [`MALFUTURE-es-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-es-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-linux-x64.rpm) |
 
 ---
 

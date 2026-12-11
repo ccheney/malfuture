@@ -8,6 +8,17 @@
 
 ![MALFUTURE 简体中文赛博朋克夜战](docs/gameplay-zh-CN.png)
 
+## 下载桌面客户端（简体中文精简版）
+
+你可以直接在桌面浏览器访问 [malfuture.com](https://malfuture.com) 免费开玩，也可以安装原生桌面客户端，享受离线游玩、全屏光标锁定、完整原声带与自动更新。桌面版**按语言单独打包**，简体中文版仅包含中文界面与全阵营中文语音，轻量无冗余。
+
+| 平台 | 简体中文 (`zh-CN`) 直链下载（最新版） |
+| --- | --- |
+| macOS (Apple Silicon) | [`MALFUTURE-zh-CN-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-zh-CN-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-zh-CN-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-windows-x64-setup.exe) · [`MALFUTURE-zh-CN-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-zh-CN-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-linux-x64.rpm) |
+
 ## 后血肉纪元
 
 没人还记得第一炮是谁打响的——大家只记得地铁隧道崩裂的那个夜晚。
@@ -43,17 +54,6 @@
 
 ### 锈裔游帮
 没有发光的高塔，也没有宏大的宣言——只有机油、柴油和上一场遭遇战里没烧透的铁皮。锈裔车队造价低廉、重炮轰鸣，甚至敢把**残骸拖曳回收车**直接开进交火区，把敌人的坦克残骸硬拖回炉，转眼焊成自己的下一波增援。
-
-## 下载桌面客户端（简体中文精简版）
-
-你可以直接在桌面浏览器访问 [malfuture.com](https://malfuture.com) 免费开玩，也可以安装原生桌面客户端，享受离线游玩、全屏光标锁定、完整原声带与自动更新。桌面版**按语言单独打包**，简体中文版仅包含中文界面与全阵营中文语音，轻量无冗余。
-
-| 平台 | 简体中文 (`zh-CN`) 直链下载（最新版） |
-| --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-zh-CN-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-zh-CN-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-zh-CN-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-windows-x64-setup.exe) · [`MALFUTURE-zh-CN-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-zh-CN-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-linux-x64.rpm) |
 
 ---
 

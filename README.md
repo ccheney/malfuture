@@ -8,6 +8,17 @@
 
 ![MALFUTURE cyberpunk night battle](docs/gameplay.png)
 
+## Download the Desktop App
+
+Play right in your desktop browser at [malfuture.com](https://malfuture.com), or install the native desktop app for offline play, fullscreen cursor capture, the full soundtrack, and automatic updates. Desktop builds are packaged **per language** so you only download the voices and text for your locale (switch languages at the top for localized builds).
+
+| Platform | English (`en`) direct download (latest release) |
+| --- | --- |
+| macOS (Apple Silicon) | [`MALFUTURE-en-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-en-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-en-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-windows-x64-setup.exe) · [`MALFUTURE-en-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-en-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-linux-x64.rpm) |
+
 ## The Post-Flesh Century
 
 Nobody remembers who fired the first shot—only the night the subways cracked open.
@@ -44,20 +55,7 @@ The immaculate heirs of the upper-atmosphere corporate towers, still broadcastin
 ### Rustborn Nomads
 No gleaming towers, no grand philosophies—just grease, diesel, and whatever didn't burn in the last skirmish. Rustborn convoys build cheap, hit hard with rattling siege artillery, and roll **Salvage Tow-Rigs** straight into active crossfire to drag enemy wreckage home and turn it into reinforcements.
 
-## Download the Desktop App
-
-Play right in your desktop browser at [malfuture.com](https://malfuture.com), or install the native desktop app for offline play, fullscreen cursor capture, the full soundtrack, and automatic updates. Desktop builds are packaged **per language** so you only download the voices and text for your locale.
-
-### English (`en`) downloads
-
-| Platform | Direct download (latest release) |
-| --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-en-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-en-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-en-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-windows-x64-setup.exe) · [`MALFUTURE-en-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-en-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-en-linux-x64.rpm) |
-
-### Other languages
+## Downloads in Other Languages
 
 Read the story and download the single-language desktop build for your locale:
 

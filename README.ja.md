@@ -8,6 +8,17 @@
 
 ![MALFUTURE 日本語サイバーパンク夜間戦闘](docs/gameplay-ja.png)
 
+## デスクトップアプリをダウンロード（日本語専用）
+
+デスクトップブラウザから [malfuture.com](https://malfuture.com) でそのまま遊べるほか、オフライン対戦・フルスクリーン固定カーソル・全楽曲サウンドトラック・自動アップデートを備えたネイティブ版も用意しています。デスクトップ版は**言語ごとに個別ビルド**されているため、日本語版は日本語UIと日本語ボイスパックのみを軽快にダウンロードできます。
+
+| プラットフォーム | 日本語版 (`ja`) 直接ダウンロード（最新リリース） |
+| --- | --- |
+| macOS (Apple Silicon) | [`MALFUTURE-ja-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-ja-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-ja-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-windows-x64-setup.exe) · [`MALFUTURE-ja-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-ja-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-linux-x64.rpm) |
+
 ## ポスト・フレッシュの世紀
 
 最初の一発を誰が撃ったのか、もう誰も覚えていない。記録に残っているのは、地下鉄のトンネルが裂けたあの夜だけだ。
@@ -43,17 +54,6 @@
 
 ### 錆裔ノマド
 輝く尖塔も、立派な理念もない——あるのは機械油とディーゼル、そして前回の戦いで燃え残った鉄屑だけ。錆裔の船団は安く量産し、轟く攻城砲で叩き潰し、交戦のど真ん中へ**残骸牽引回収車**を突っ込ませて敵戦車の残骸を丸ごと持ち帰り、次の増援へと生まれ変わらせる。
-
-## デスクトップアプリをダウンロード（日本語専用）
-
-デスクトップブラウザから [malfuture.com](https://malfuture.com) でそのまま遊べるほか、オフライン対戦・フルスクリーン固定カーソル・全楽曲サウンドトラック・自動アップデートを備えたネイティブ版も用意しています。デスクトップ版は**言語ごとに個別ビルド**されているため、日本語版は日本語UIと日本語ボイスパックのみを軽快にダウンロードできます。
-
-| プラットフォーム | 日本語版 (`ja`) 直接ダウンロード（最新リリース） |
-| --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-ja-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-ja-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-ja-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-windows-x64-setup.exe) · [`MALFUTURE-ja-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-ja-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-linux-x64.rpm) |
 
 ---
 
