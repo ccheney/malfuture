@@ -1246,7 +1246,8 @@ export function stepSlagPoolsAndBurns(sim: FactionMechanicsSimLike, dt: number):
 export function applyCybertruckWeldAura(
   sim: FactionMechanicsSimLike,
   u: FactionUnitLike | null | undefined,
-  dt: number
+  dt: number,
+  candidates: readonly FactionUnitLike[] = sim?.units ?? []
 ): number {
   if (!sim || !u || u.hp <= 0 || dt <= 0) return 0;
   if (u.type !== 'scout') return 0;
@@ -1256,7 +1257,7 @@ export function applyCybertruckWeldAura(
   const C = FACTION_MECHANICS_CONSTANTS.ironbloom;
   const maxHeal = C.weldAuraHealPerSec * dt;
   let totalHealed = 0;
-  const units = sim.units || [];
+  const units = candidates;
   for (let i = 0; i < units.length; i++) {
     const other = units[i];
     if (!other || other.id === u.id || other.hp <= 0 || other.hp >= other.maxHp) continue;
@@ -3420,13 +3421,17 @@ export function stepFactionMechanics(sim: FactionMechanicsSimLike, dt: number): 
   stepRustbornHarpoons(sim, dt);
   stepRustbornCraterMines(sim, dt);
 
+  // No damage occurs during this pass. Heals can only shrink the candidate
+  // set, so keep the original unit order and recheck remaining HP per scout.
+  let damagedVehicles: FactionUnitLike[] | undefined;
   const units = sim.units || [];
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (!u || u.hp <= 0) continue;
     const fac = getTeamFaction(sim, u.team);
     if (fac === 'ironbloom' && u.type === 'scout') {
-      applyCybertruckWeldAura(sim, u, dt);
+      damagedVehicles ??= units.filter((v) => v && v.hp > 0 && v.hp < v.maxHp && isVehicleUnit(v));
+      if (damagedVehicles.length) applyCybertruckWeldAura(sim, u, dt, damagedVehicles);
     } else if (fac === 'glassbone') {
       stepOpticalCloak(sim, u, dt);
     }

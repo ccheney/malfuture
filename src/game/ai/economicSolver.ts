@@ -1427,6 +1427,9 @@ export class AIEconomicSolver {
     const wallUpgrade = type === 'wallturret' || type === 'wallgate';
     const isMonolithDefender = isWall && getMonolithSiegeContext(this.sim, this.team)?.role === 'defender';
     const maxWallRing = isMonolithDefender ? 15 : 13;
+    const scrapFortress = isExtractor && factionId === 'rustborn' && this._hasRustbornScrapFortress();
+    const doomsdayOn = Boolean(this.sim.gameMode === 'superweapon_race' || perceptionSnap?.doomsdayIntel?.active);
+    const nonShieldDoom = getDoomsdayNonShieldAdjustments(factionId, doomsdayOn);
 
     for (let ai = 0; ai < anchors.length; ai++) {
       const anchor = anchors[ai];
@@ -1457,7 +1460,8 @@ export class AIEconomicSolver {
             if (biomes && (biomes[idx] === BIOME.SEEP || biomes[idx] === BIOME.WATER)) continue;
           }
 
-          if (!this.sim.canPlaceBuilding?.(this.team, type, tx, tz)) continue;
+          const ringDist = isWall ? Math.max(Math.abs(tx - homeCx), Math.abs(tz - homeCz)) : 0;
+          if (isWall && (ringDist < 9 || ringDist > maxWallRing)) continue;
 
           const distHome = Math.hypot(tx - homeCx, tz - homeCz);
           const distAnchor = Math.hypot(dx, dz);
@@ -1465,12 +1469,12 @@ export class AIEconomicSolver {
           const forwardDotLocal = dx * dirX + dz * dirZ;
 
           let score = distHome;
-          if (!isWall && !this.hasOneTileMargin(tx, tz, def.w, def.h)) score += 4.5;
-          if (this._footprintHasCrystals(tx, tz, def.w, def.h)) score += 11.0;
+          if (!isWall && !isPylon) {
+            if (!this.hasOneTileMargin(tx, tz, def.w, def.h)) score += 4.5;
+            if (this._footprintHasCrystals(tx, tz, def.w, def.h)) score += 11.0;
+          }
 
           if (isWall) {
-            const ringDist = Math.max(Math.abs(tx - homeCx), Math.abs(tz - homeCz));
-            if (ringDist < 9 || ringDist > maxWallRing) continue;
             const hasN = tz > 0 && wallSet.has((tz - 1) * MAP_SIZE + tx);
             const hasS = tz + 1 < MAP_SIZE && wallSet.has((tz + 1) * MAP_SIZE + tx);
             const hasW = tx > 0 && wallSet.has(tz * MAP_SIZE + tx - 1);
@@ -1515,10 +1519,6 @@ export class AIEconomicSolver {
             }
             let shieldBonus = 0;
             let clusterPenalty = 0;
-            const doomsdayOn = Boolean(
-              this.sim?.gameMode === 'superweapon_race' || perceptionSnap?.doomsdayIntel?.active
-            );
-            const nonShieldDoom = getDoomsdayNonShieldAdjustments(factionId, doomsdayOn);
             if (doomsdayOn) {
               let nearPowerCount = 0;
               for (let bi = 0; bi < myBuildings.length; bi++) {
@@ -1681,7 +1681,7 @@ export class AIEconomicSolver {
                 ? this._countIronbloomFurnacesWithin3Tiles(tx, tz, def.w, def.h, myBuildings) * 14.0
                 : 0;
             let rustbornScrapFortressBonus = 0;
-            if (factionId === 'rustborn' && this._hasRustbornScrapFortress()) {
+            if (scrapFortress) {
               const exCx = tx + def.w * 0.5;
               const exCz = tz + def.h * 0.5;
               for (let bi = 0; bi < myBuildings.length; bi++) {
@@ -1730,7 +1730,9 @@ export class AIEconomicSolver {
             score = distHome + 8.0 + (score - distHome);
           }
 
-          if (score < bestScore) {
+          // Legality is independent of score. Only a strict improvement can
+          // replace the incumbent, preserving scan order and all tie breaks.
+          if (score < bestScore && this.sim.canPlaceBuilding?.(this.team, type, tx, tz)) {
             bestScore = score;
             bestSpot = { tx, tz };
           }

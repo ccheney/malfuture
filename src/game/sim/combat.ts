@@ -1283,12 +1283,12 @@ export const combatMethods = {
       const lim = maxRange + (u.radius || 0.5);
       const d2 = dx * dx + dz * dz;
       if (d2 >= minRange2 && d2 <= lim * lim) {
-        if (this.hazards?.isUnitConcealed?.(u, team)) return;
         const d = Math.sqrt(d2);
         const airBonus = u.flying && weapon?.bonusVsAir ? -2.0 : 0;
         const score = d + (u.type === 'harvester' ? 2.0 : 0) + airBonus;
         const uIdx = u._simIdx ?? i;
         if (score < bestScore || (score === bestScore && uIdx < bestUnitIdx)) {
+          if (this.hazards?.isUnitConcealed?.(u, team)) return;
           bestScore = score;
           bestUnitIdx = uIdx;
           best = u;

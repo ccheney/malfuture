@@ -1,5 +1,5 @@
 /**
- * Binary-Heap A* Pathfinding on 80x80 grid with:
+ * Binary-Heap A* Pathfinding on the tile grid with:
  * - Octile heuristic
  * - Diagonal corner-cut prevention
  * - Dynamic building obstacle grid
@@ -166,6 +166,32 @@ export function octileHeuristic(ax: number, az: number, bx: number, bz: number):
   return dx + dz + OCTILE_D * (dx < dz ? dx : dz);
 }
 
+// A failed search visits a closed set: no path from *any* visited tile
+// can leave that set. Keep one proof per pathfinder, outside save/replay state.
+interface ExhaustedSearch {
+  visited: Uint8Array;
+  teamAlliance: number;
+  teamId: number;
+  moveCode: number;
+  stamp: number;
+  start: number;
+  goal: number;
+  closest: number;
+}
+
+const exhaustedSearches = new WeakMap<Pathfinder, ExhaustedSearch>();
+
+function closestPossibleDistance(visited: Uint8Array, gx: number, gz: number): number {
+  let best = Infinity;
+  for (let i = 0; i < visited.length; i++) {
+    if (!visited[i]) continue;
+    const x = i % MAP_SIZE;
+    const distance = octileHeuristic(x, (i - x) / MAP_SIZE, gx, gz);
+    if (distance < best) best = distance;
+  }
+  return best;
+}
+
 export class Pathfinder {
   map: PathfinderMapLike;
   buildingGrid: Uint8Array;
@@ -180,12 +206,6 @@ export class Pathfinder {
   _stamp: number;
   _heap: MinHeap;
   _gridVersion: number;
-  _lastExhaustedStamp: number;
-  _lastExhaustedStartIdx: number;
-  _lastExhaustedAlliance: number;
-  _lastExhaustedTeamId: number;
-  _lastExhaustedMoveClass: string;
-  _lastExhaustedGridVer: number;
 
   constructor(map: PathfinderMapLike) {
     this.map = map;
@@ -206,18 +226,12 @@ export class Pathfinder {
     this._stamp = 1;
     this._heap = new MinHeap();
     this._gridVersion = 1;
-    this._lastExhaustedStamp = 0;
-    this._lastExhaustedStartIdx = -1;
-    this._lastExhaustedAlliance = -2;
-    this._lastExhaustedTeamId = -2;
-    this._lastExhaustedMoveClass = '';
-    this._lastExhaustedGridVer = 0;
   }
 
   invalidateReachabilityCache(): void {
     this._gridVersion = (this._gridVersion + 1) >>> 0;
     if (this._gridVersion === 0) this._gridVersion = 1;
-    this._lastExhaustedStamp = 0;
+    exhaustedSearches.delete(this);
   }
 
   updateBuildingObstacles(buildings: BuildingState[] | null | undefined, teams: TeamState[] | null = null): void {
@@ -583,16 +597,18 @@ export class Pathfinder {
     let anchor = 0;
     while (anchor < tilePath.length - 1) {
       let farthest = anchor + 1;
-      for (let probe = tilePath.length - 1; probe > anchor + 1; probe--) {
-        let subPathHasFord = false;
-        if (biomes) {
-          for (let k = anchor; k <= probe; k++) {
-            if (biomes[tilePath[k].tz * MAP_SIZE + tilePath[k].tx] === BIOME.FORD) {
-              subPathHasFord = true;
-              break;
-            }
+      // As probes move back, the subpath includes a ford iff they have
+      // not yet passed the first ford after (or at) this anchor.
+      let firstFord = tilePath.length;
+      if (biomes) {
+        for (let k = anchor; k < tilePath.length; k++) {
+          if (biomes[tilePath[k].tz * MAP_SIZE + tilePath[k].tx] === BIOME.FORD) {
+            firstFord = k;
+            break;
           }
         }
+      }
+      for (let probe = tilePath.length - 1; probe > anchor + 1; probe--) {
         if (
           this.hasLineOfSight(
             tilePath[anchor].tx,
@@ -601,7 +617,7 @@ export class Pathfinder {
             tilePath[probe].tz,
             opts,
             opts.movementClass,
-            !subPathHasFord
+            probe < firstFord
           )
         ) {
           farthest = probe;
@@ -658,19 +674,26 @@ export class Pathfinder {
 
     const startIdx = sz * MAP_SIZE + sx;
     const goalIdx = gz * MAP_SIZE + gx;
+    const prior = exhaustedSearches.get(this);
+    let partialBound = -1;
     if (
-      !allowPartial &&
-      this._lastExhaustedStamp === this._stamp &&
-      this._lastExhaustedGridVer === this._gridVersion &&
-      this._lastExhaustedStartIdx === startIdx &&
-      this._lastExhaustedAlliance === teamAlliance &&
-      this._lastExhaustedTeamId === teamId &&
-      this._lastExhaustedMoveClass === movementClass &&
-      this._closedStamp[goalIdx] !== this._stamp
+      prior &&
+      prior.teamAlliance === teamAlliance &&
+      prior.teamId === teamId &&
+      prior.moveCode === moveCode &&
+      prior.visited[startIdx] &&
+      !prior.visited[goalIdx]
     ) {
-      return [];
+      if (!allowPartial) return [];
+      // Orders retry a blocked goal with allowPartial. The exhaustive search
+      // already selected the exact fallback and its predecessor chain.
+      if (prior.stamp === this._stamp && prior.start === startIdx && prior.goal === goalIdx) {
+        return this._tracePath(startIdx, prior.closest, smooth, resolvedOpts);
+      }
+      partialBound = closestPossibleDistance(prior.visited, gx, gz);
     }
 
+    if (prior) prior.stamp = 0; // The scratch predecessor buffer is about to be overwritten.
     this._stamp = (this._stamp + 1) >>> 0;
     if (this._stamp === 0) {
       this._openStamp.fill(0);
@@ -696,6 +719,11 @@ export class Pathfinder {
       if (curIdx === goalIdx) {
         found = true;
         break;
+      }
+      // Keep normal A* ordering and tie breaks. Once the best possible
+      // fallback is popped, neither it nor its predecessors can change.
+      if (curIdx === closestIdx && closestH === partialBound) {
+        return this._tracePath(startIdx, closestIdx, smooth, resolvedOpts);
       }
       if (this._closedStamp[curIdx] === stamp) continue;
       this._closedStamp[curIdx] = stamp;
@@ -742,19 +770,25 @@ export class Pathfinder {
     }
 
     if (!found) {
-      this._lastExhaustedStamp = stamp;
-      this._lastExhaustedStartIdx = startIdx;
-      this._lastExhaustedAlliance = teamAlliance;
-      this._lastExhaustedTeamId = teamId;
-      this._lastExhaustedMoveClass = movementClass;
-      this._lastExhaustedGridVer = this._gridVersion;
-    } else {
-      this._lastExhaustedStamp = 0;
+      const visited = prior?.visited ?? new Uint8Array(this._closedStamp.length);
+      for (let i = 0; i < visited.length; i++) visited[i] = this._closedStamp[i] === stamp ? 1 : 0;
+      exhaustedSearches.set(this, {
+        visited,
+        teamAlliance,
+        teamId,
+        moveCode,
+        stamp,
+        start: startIdx,
+        goal: goalIdx,
+        closest: closestIdx,
+      });
+      if (!allowPartial) return [];
     }
+    return this._tracePath(startIdx, found ? goalIdx : closestIdx, smooth, resolvedOpts);
+  }
 
-    const endIdx = found ? goalIdx : allowPartial ? closestIdx : -1;
-    if (endIdx < 0 || endIdx === startIdx) return [];
-
+  private _tracePath(startIdx: number, endIdx: number, smooth: boolean, resolvedOpts: PathOptions): TileCoord[] {
+    if (endIdx === startIdx) return [];
     const reversed: TileCoord[] = [];
     let trace = endIdx;
     while (trace !== -1 && trace !== startIdx) {
@@ -763,7 +797,7 @@ export class Pathfinder {
       reversed.push({ tx, tz });
       trace = this._cameFrom[trace];
     }
-    reversed.push({ tx: sx, tz: sz });
+    reversed.push({ tx: startIdx % MAP_SIZE, tz: Math.floor(startIdx / MAP_SIZE) });
     reversed.reverse();
 
     return smooth ? this.smoothTilePath(reversed, resolvedOpts) : reversed;

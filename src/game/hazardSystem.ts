@@ -454,7 +454,8 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
   _isInStealthParkPos(x: number, z: number): boolean {
     for (let i = 0; i < this.stealthParks.length; i++) {
       const p = this.stealthParks[i];
-      if (Math.hypot(x - p.x, z - p.z) <= p.radius) return true;
+      const dx = x - p.x;
+      if (Math.abs(dx) <= p.radius && Math.hypot(dx, z - p.z) <= p.radius) return true;
     }
     return false;
   }
@@ -483,12 +484,12 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
       if (this._isAlly(viewerTeam, unit.team)) return false;
     }
 
+    if (((unit.firingRevealTimer as number) || 0) > 0) return false;
+    if (((unit.exposedTimer as number) || 0) > 0) return false;
+
     const inPark = Boolean(unit.inStealthPark) || this._isInStealthParkPos(unit.x, unit.z);
     const inSteam = Boolean(unit.inSteamCloud) || this._isInSteamCloudPos(unit.x, unit.z);
     if (!inPark && !inSteam) return false;
-
-    if (((unit.firingRevealTimer as number) || 0) > 0) return false;
-    if (((unit.exposedTimer as number) || 0) > 0) return false;
 
     const vTeam = viewerTeam !== undefined && viewerTeam !== null ? viewerTeam : -1;
     if (this._isRevealedByViewer(unit.x, unit.z, unit.team, vTeam)) return false;
