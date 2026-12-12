@@ -141,7 +141,7 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
         gl.bindTexture(gl.TEXTURE_2D, renderer.gbuffer.rt1);
         setStaticSampler(gl, fxProg, 'uDepthTex', fu.uDepthTex, 0);
       }
-      gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0);
+      renderer.fxBatch.drawInstances(1);
     }
 
     const w2FxProg = progs.wave2Fx;
@@ -160,9 +160,10 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
         gl.bindTexture(gl.TEXTURE_2D, renderer.fogTex);
         setStaticSampler(gl, w2FxProg, 'uFogTex', wu.uFogTex, 1);
       }
-      gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0);
+      renderer.fxBatch.drawInstances(1);
     }
 
+    gl.bindVertexArray(vao);
     const domeProg = progs.wave2HexDome;
     if (domeProg) {
       const du = domeProg._uniforms;

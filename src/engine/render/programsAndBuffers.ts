@@ -14,7 +14,8 @@ import type {
 } from '../../game/types.js';
 import type { GroundLayersState } from './groundLayers.js';
 import type { EntityPartBatch, EntityFrame } from './entityInstances.js';
-import type { FxQuadFn, FxQuadRawFn, FxVertexArgs } from './subRendererCommon.js';
+import type { FxQuadBatch, FxQuads } from './fxInstances.js';
+import type { FxQuadFn, FxQuadRawFn } from './subRendererCommon.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
 import { DISTRICT_STYLE_NEONS, PALETTE } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
@@ -1280,11 +1281,8 @@ export interface RendererContext
   programs: RendererProgramMap;
   procTex: ProceduralTexturesLike;
   quad: FullscreenQuadLike;
-  fxBatch: DynamicBufferLike;
-  _fxVerts: Float32Array;
-  _fxIndices: Uint32Array;
-  _fxVertCount: number;
-  _fxIndexCount: number;
+  fxBatch: FxQuadBatch;
+  _fxBuf: FxQuads;
   mapSize: number;
   mapWorldSize: number;
   map: RenderMapLike | null;
@@ -1491,8 +1489,6 @@ export interface RendererContext
   _renderPooledParticles: (sim: RenderSimulationLike | null | undefined, camera: CameraLike) => void;
   _drawWeatherParticles: (sim: RenderSimulationLike | null | undefined, camera: CameraLike, time: number) => void;
   _getFactionFxPalette: (faction?: string) => { primary: RgbTuple; core: RgbTuple; trail: RgbTuple };
-  _ensureFxCapacity: (extraVerts: number, extraIndices: number) => void;
-  _pushFxVert: (...args: FxVertexArgs) => number;
   _pushFxQuad: FxQuadFn;
   _pushFxQuadRaw: FxQuadRawFn;
   _pushRadarDisc: (

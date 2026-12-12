@@ -16,6 +16,7 @@ import { lightingMethods } from '../src/engine/render/lighting.js';
 import { blastParticleMethods } from '../src/engine/render/blastParticles.js';
 import { iconBakerMethods } from '../src/engine/render/iconBaker.js';
 import { warmUpMatchRenderer } from '../src/engine/render/introWarmUp.js';
+import { FxQuadBatch, FxQuads, FX_QUAD_FLOATS } from '../src/engine/render/fxInstances.js';
 import { SearchlightController } from '../src/engine/render/searchlights.js';
 import {
   createGroundLayersState,
@@ -81,6 +82,7 @@ function createMockGl(overrides: Record<string, unknown> = {}) {
     HALF_FLOAT: 0x140b,
     UNSIGNED_BYTE: 0x1401,
     UNSIGNED_INT: 0x1405,
+    UNSIGNED_SHORT: 0x1403,
     TRIANGLES: 0x0004,
     FLOAT: 0x1406,
     FRAMEBUFFER_COMPLETE: 0x8cd5,
@@ -771,6 +773,49 @@ test('Item 4: PerfGovernor.particleScale & allowExtraShadows control blasts, Exp
   assert.equal(w2ShadowCalled, 0);
 });
 
+test('FX quad growth, draw order and live instance ranges preserve corner and material data', () => {
+  const uploads: Float32Array[] = [];
+  const divisors: number[] = [];
+  const released = new Set<object>();
+  const { gl, calls } = createMockGl({
+    vertexAttribDivisor(index: number, divisor: number) {
+      divisors[index - 1] = divisor;
+    },
+    bufferSubData(_target: number, _offset: number, data: Float32Array, first: number, length: number) {
+      uploads.push(data.slice(first, first + length));
+    },
+    deleteBuffer: (buffer: object) => released.add(buffer),
+    deleteVertexArray: (vao: object) => released.add(vao),
+  });
+  const batch = new FxQuadBatch(gl);
+  const quads = new FxQuads();
+  const stats = { drawCalls: 0, triangles: 0, fxVertices: 0 };
+  batch.draw(quads, stats);
+  assert.equal(uploads.length, 0);
+  assert.deepEqual(divisors, [1, 1, 1, 1, 1, 1, 1]);
+  const first = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0.25, 0.5, 1, 2, 0.75, 14] as const;
+  quads.emit(...first, 1, 0.5, 0.75);
+  for (let i = 1; i <= 512; i++) quads.emit(i, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 1, 1, 0.5, 2);
+  batch.draw(quads, stats);
+  assert.equal(uploads[0].length, 513 * FX_QUAD_FLOATS);
+  assert.deepEqual(Array.from(uploads[0].slice(0, FX_QUAD_FLOATS)), [...first, 1, 0.5, 0.75]);
+  assert.equal(uploads[0][512 * FX_QUAD_FLOATS], 512);
+  assert.deepEqual(stats, { drawCalls: 1, triangles: 1026, fxVertices: 2052 });
+  quads.count = 0;
+  quads.emit(...first);
+  batch.draw(quads, stats);
+  assert.deepEqual(Array.from(uploads[1]), [...first, 0, 1, 0]);
+  assert.deepEqual(
+    calls.drawInstanced.map(({ count, instances, type }) => [count, instances, type]),
+    [
+      [6, 513, gl.UNSIGNED_SHORT],
+      [6, 1, gl.UNSIGNED_SHORT],
+    ]
+  );
+  batch.dispose();
+  assert.equal(released.size, 4);
+});
+
 test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single atlas with 1 readPixels + WeakMap cache', () => {
   const { gl, calls } = createMockGl();
   const progs = {
@@ -804,6 +849,7 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single 
   };
   const fakeRenderer = {
     gl,
+    fxBatch: new FxQuadBatch(gl),
     width: 1280,
     height: 720,
     hdrActive: false,
@@ -829,10 +875,10 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single 
       typeof warmUpMatchRenderer
     >[2]
   );
-  // 4 instanced warmups (shadowInstanced, shadowMatrixInstanced, crystalInstanced, unitOutlineInstanced)
-  // + 4 non-instanced warmups (shadowDepth, fxOverlay, wave2Fx, wave2HexDome)
-  assert.equal(calls.drawInstanced.length, 4);
-  assert.equal(calls.drawElements.length, 4);
+  // The two FX programs now warm the same indexed, instanced quad layout they draw.
+  assert.equal(calls.drawInstanced.length, 6);
+  assert.equal(calls.drawElements.length, 2);
+  fakeRenderer.fxBatch.dispose();
 
   // Single-atlas iconBaker test with lightweight document stub
   const prevDoc = globalThis.document;

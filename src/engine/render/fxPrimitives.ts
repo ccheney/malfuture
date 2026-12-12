@@ -11,7 +11,7 @@ import { PALETTE, getPalette } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
 import { getStarshieldPositions } from '../../game/sim/buildingsAndPowers.js';
 import { LAUNCHPAD_STACK } from '../../game/launchpadStack.js';
-import { VERTEX_STRIDE_FLOATS, setStaticSampler } from '../gl.js';
+import { setStaticSampler } from '../gl.js';
 import { getRememberedSalvageNode, getRememberedScrapField } from '../../game/fogMemory.js';
 import {
   isEnemySleeperHiddenToViewer,
@@ -31,11 +31,8 @@ import {
   numVal,
   optNum,
   strVal,
-  writeFxQuadToArrays,
-  writeFxVertex,
   type FxQuadFn,
   type FxQuadRawFn,
-  type FxVertexArgs,
 } from './subRendererCommon.js';
 import type {
   CameraLike,
@@ -149,29 +146,8 @@ export const fxPrimitivesMethods = {
     return FACTION_FX_IRONBLOOM;
   },
 
-  _ensureFxCapacity(this: RendererContext, extraVerts: number, extraIndices: number): void {
-    if (this._fxVertCount + extraVerts > this._fxVerts.length / VERTEX_STRIDE_FLOATS) {
-      const next = new Float32Array(this._fxVerts.length * 2);
-      next.set(this._fxVerts);
-      this._fxVerts = next;
-    }
-    if (this._fxIndexCount + extraIndices > this._fxIndices.length) {
-      const next = new Uint32Array(this._fxIndices.length * 2);
-      next.set(this._fxIndices);
-      this._fxIndices = next;
-    }
-  },
-
-  _pushFxVert(this: RendererContext, ...args: FxVertexArgs): number {
-    writeFxVertex(this._fxVerts, this._fxVertCount * VERTEX_STRIDE_FLOATS, ...args);
-    return this._fxVertCount++;
-  },
-
   _pushFxQuadRaw(this: RendererContext, ...args: Parameters<FxQuadRawFn>): void {
-    this._ensureFxCapacity(4, 6);
-    writeFxQuadToArrays(this._fxVerts, this._fxIndices, this._fxVertCount, this._fxIndexCount, ...args);
-    this._fxVertCount += 4;
-    this._fxIndexCount += 6;
+    this._fxBuf.emit(...args);
   },
 
   _pushFxQuad(this: RendererContext, ...args: Parameters<FxQuadFn>): void {
@@ -1566,13 +1542,11 @@ export const fxPrimitivesMethods = {
   },
 
   _drawFxPass(this: RendererContext, camera: CameraLike, time = 0): void {
-    if (this._fxIndexCount === 0) return;
+    if (this._fxBuf.count === 0) return;
     const gl = this.gl;
     const prog = this.programs.fxOverlay;
     const gb = this.gbuffer;
     if (!prog || !gb) return;
-
-    this.fxBatch.update(this._fxVerts, this._fxVertCount, this._fxIndices, this._fxIndexCount);
 
     const u = prog._uniforms;
 
@@ -1601,13 +1575,7 @@ export const fxPrimitivesMethods = {
     gl.bindTexture(gl.TEXTURE_2D, gb.rt1);
     setStaticSampler(gl, prog, 'uDepthTex', u.uDepthTex, 0);
 
-    gl.bindVertexArray(this.fxBatch.vao);
-    gl.drawElements(gl.TRIANGLES, this._fxIndexCount, gl.UNSIGNED_INT, 0);
-
-    this._stats.drawCalls++;
-    this._stats.triangles += this._fxIndexCount / 3;
-    this._stats.fxVertices = this._fxVertCount;
-
+    this.fxBatch.draw(this._fxBuf, this._stats);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
   },

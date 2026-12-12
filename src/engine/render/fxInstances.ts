@@ -1,0 +1,138 @@
+/** A quad has four arbitrary world-space corners. Colour, shader mode and
+ * depth parameters are constant across its triangles. Keep their order for
+ * alpha blending and send them once per quad. */
+import { uploadBufferSlice } from './partBatchPool.js';
+import type { FxQuadRawFn, SubRendererStatsLike } from './subRendererCommon.js';
+
+export const FX_QUAD_FLOATS = 21;
+const STRIDE = FX_QUAD_FLOATS * Float32Array.BYTES_PER_ELEMENT;
+const UVS = Float32Array.of(0, 0, 1, 0, 1, 1, 0, 1);
+const INDICES = Uint16Array.of(0, 1, 2, 0, 2, 3);
+
+export class FxQuads {
+  count = 0;
+  data = new Float32Array(FX_QUAD_FLOATS * 256);
+
+  get vertCount(): number {
+    return this.count * 4;
+  }
+
+  readonly emit: FxQuadRawFn = (
+    x0,
+    y0,
+    z0,
+    x1,
+    y1,
+    z1,
+    x2,
+    y2,
+    z2,
+    x3,
+    y3,
+    z3,
+    r,
+    g,
+    b,
+    emissive,
+    alpha,
+    mode,
+    skipDepth = 0,
+    paramY = 1,
+    paramZ = 0
+  ) => {
+    const o = this.count++ * FX_QUAD_FLOATS;
+    if (o === this.data.length) {
+      const larger = new Float32Array(this.data.length * 2);
+      larger.set(this.data);
+      this.data = larger;
+    }
+    const d = this.data;
+    d[o] = x0;
+    d[o + 1] = y0;
+    d[o + 2] = z0;
+    d[o + 3] = x1;
+    d[o + 4] = y1;
+    d[o + 5] = z1;
+    d[o + 6] = x2;
+    d[o + 7] = y2;
+    d[o + 8] = z2;
+    d[o + 9] = x3;
+    d[o + 10] = y3;
+    d[o + 11] = z3;
+    d[o + 12] = r;
+    d[o + 13] = g;
+    d[o + 14] = b;
+    d[o + 15] = emissive;
+    d[o + 16] = alpha;
+    d[o + 17] = mode;
+    d[o + 18] = skipDepth;
+    d[o + 19] = paramY;
+    d[o + 20] = paramZ;
+  };
+}
+
+export class FxQuadBatch {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly vao: WebGLVertexArrayObject | null;
+  private readonly uv: WebGLBuffer | null;
+  private readonly indices: WebGLBuffer | null;
+  private readonly instances: WebGLBuffer | null;
+  private capacity = STRIDE;
+
+  constructor(gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    this.vao = gl.createVertexArray();
+    this.uv = gl.createBuffer();
+    this.indices = gl.createBuffer();
+    this.instances = gl.createBuffer();
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.uv);
+    gl.bufferData(gl.ARRAY_BUFFER, UVS, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, INDICES, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+    // A zeroed row allows warmup with the live vertex layout before emission.
+    gl.bufferData(gl.ARRAY_BUFFER, this.capacity, gl.DYNAMIC_DRAW);
+    for (let i = 1; i <= 7; i++) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, 3, gl.FLOAT, false, STRIDE, (i - 1) * 12);
+      gl.vertexAttribDivisor(i, 1);
+    }
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
+
+  draw(quads: FxQuads, stats?: SubRendererStatsLike | null): void {
+    if (!quads.count) return;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+    if (quads.data.byteLength > this.capacity) {
+      this.capacity = quads.data.byteLength;
+      gl.bufferData(gl.ARRAY_BUFFER, this.capacity, gl.DYNAMIC_DRAW);
+    }
+    uploadBufferSlice(gl, quads.data, quads.count * FX_QUAD_FLOATS);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    this.drawInstances(quads.count);
+    if (stats) {
+      stats.drawCalls++;
+      stats.triangles += quads.count * 2;
+      if (typeof stats.fxVertices === 'number') stats.fxVertices += quads.vertCount;
+    }
+  }
+
+  drawInstances(count: number): void {
+    const gl = this.gl;
+    gl.bindVertexArray(this.vao);
+    gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, count);
+  }
+
+  dispose(): void {
+    const gl = this.gl;
+    gl.deleteVertexArray(this.vao);
+    gl.deleteBuffer(this.uv);
+    gl.deleteBuffer(this.indices);
+    gl.deleteBuffer(this.instances);
+  }
+}

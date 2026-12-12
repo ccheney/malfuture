@@ -1,3 +1,4 @@
+import { FxQuadBatch } from './render/fxInstances.js';
 import { towPosition } from '../game/sim/hulkSalvage.js';
 import { entranceYaw } from './render/siteContext.js';
 /**
@@ -44,7 +45,6 @@ import {
   setStaticSampler,
   uploadMesh,
   destroyMesh,
-  createDynamicBuffer,
   type GpuMesh,
   type CpuMeshInput,
 } from './gl.js';
@@ -850,7 +850,7 @@ export class Wave2Renderer extends SubRendererBase<
         this._ownedPrograms
       );
 
-      this.fxBatch = createDynamicBuffer(gl, 16384, 49152);
+      this.fxBatch = new FxQuadBatch(gl);
       this._domeMesh = uploadMesh(gl, createHemisphereMeshData(10, 22));
       this._ownedMeshes.push(this._domeMesh);
     }
@@ -3616,8 +3616,7 @@ export class Wave2Renderer extends SubRendererBase<
     timeSec = 0
   ): void {
     this._runSimPass(viewProj, sim, timeSec, ({ gl, viewProj: vp, view, camera, ctxObj, time }) => {
-      this._fxBuf.vertCount = 0;
-      this._fxBuf.indexCount = 0;
+      this._fxBuf.count = 0;
       this._buildCompositeFxGeometry(sim, camera, time, ctxObj?.uiState);
 
       const width = this.renderer?.width || ctxObj?.width || 1280;
@@ -3626,9 +3625,7 @@ export class Wave2Renderer extends SubRendererBase<
       SubRender.beginFxOverlayBlend(gl);
 
       // 1. Extended Wave 2 FX Batch (tracks, cryo slicks, bio-park mist, wakes, beams, catenaries, sunbeams, particles)
-      if (this._fxBuf.indexCount > 0 && this.fxBatch && this.programs.wave2Fx) {
-        this.fxBatch.update(this._fxBuf.verts, this._fxBuf.vertCount, this._fxBuf.indices, this._fxBuf.indexCount);
-
+      if (this._fxBuf.count > 0 && this.fxBatch && this.programs.wave2Fx) {
         const prog = this.programs.wave2Fx;
         const gbufferRt1 = this.renderer?.gbuffer?.rt1 ?? null;
         const hasDepth = Boolean(gbufferRt1 && view);
@@ -3654,13 +3651,7 @@ export class Wave2Renderer extends SubRendererBase<
           setStaticSampler(gl, prog, 'uFogTex', u.uFogTex, 1);
         }
 
-        SubRender.drawFxBatchBuffer(
-          gl,
-          this.fxBatch.vao,
-          this._fxBuf.indexCount,
-          this._fxBuf.vertCount,
-          this.renderer?._stats
-        );
+        this.fxBatch.draw(this._fxBuf, this.renderer?._stats);
       }
 
       // 2. Aegis Dome Translucent Hexagonal Energy Domes

@@ -293,11 +293,15 @@ test('Issue #219 (3): 3D renderer, shaders, Wave2 tracks/wakes, ambient/debris b
     life: 10,
     maxLife: 10,
   });
-  const w2Any = w2 as any;
-  w2Any._fxVertCount = 0;
-  w2Any._fxIndexCount = 0;
-  w2Any._buildCompositeFxGeometry(fogHiddenSim, { minX: 0, maxX: 200, minZ: 0, maxZ: 200 }, { eye: [40, 20, 40] }, 1.2);
-  assert.equal(w2Any._fxIndexCount, 0);
+  const trackCamera = { targetX: 150, targetZ: 150, height: 40 };
+  w2._fxBuf.count = 0;
+  w2._buildCompositeFxGeometry(fogHiddenSim, trackCamera, 1.2);
+  assert.equal(w2._fxBuf.count, 0);
+  fogHiddenSim.fog.isExplored = (tx: number, tz: number) =>
+    tx === Math.floor(150 / TILE_SIZE) && tz === Math.floor(150 / TILE_SIZE);
+  w2._buildCompositeFxGeometry(fogHiddenSim, trackCamera, 1.2);
+  assert.ok(w2._fxBuf.count > 0);
+  assert.equal(w2._fxBuf.data[17], 8, 'the first FX instance is the revealed tread track');
 
   // fxPrimitives: _pushRadarContactPings, _pushOrbitalSatSwath, ion_storm reconZones, burnupSats
   const pushedQuads: unknown[][] = [];

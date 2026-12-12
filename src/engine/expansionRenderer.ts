@@ -1,3 +1,4 @@
+import { FxQuadBatch } from './render/fxInstances.js';
 import { drawCataclysm } from './render/cataclysmFx.js';
 import { drawDisasterMeshes, drawWreckPiece } from './render/cataclysmMeshes.js';
 import { towPosition, HULL_LOAD, SECTION_SCRAP } from '../game/sim/hulkSalvage.js';
@@ -39,7 +40,7 @@ import {
   getRememberedVault,
   getRememberedWaystation,
 } from '../game/fogMemory.js';
-import { uploadMesh, destroyMesh, createDynamicBuffer, type GpuMesh } from './gl.js';
+import { uploadMesh, destroyMesh, type GpuMesh } from './gl.js';
 import * as SubRender from './render/subRendererCommon.js';
 import { SubRendererBase, type SubRendererProgramSpec } from './render/subRendererCommon.js';
 import { CATENARY_LINK_CAP } from '../game/map/propPlacement.js';
@@ -721,7 +722,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     );
 
     if (gl) {
-      this.fxBatch = createDynamicBuffer(gl, 16384, 49152);
+      this.fxBatch = new FxQuadBatch(gl);
     }
 
     this.initialized = true;
@@ -2318,7 +2319,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     )?.catenaryLinks;
     if (Array.isArray(catenaryLinks)) {
       // Catenary has its own vertex budget, sized from the map-side cap, so every span the map
-      // holds is drawn; the shared fx buffers grow on demand (`_ensureFxCapacity`, `fxBatch.update`).
+      // holds is drawn; the shared fx buffers grow on demand.
       const segs = catenaryLinks.length > 220 ? 4 : 6;
       const catenaryVertEnd = this._fxBuf.vertCount + CATENARY_VERT_BUDGET;
       for (let i = 0; i < catenaryLinks.length; i++) {
@@ -2896,13 +2897,10 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
 
     // Option B: draw standalone via own dynamic FX buffer & fxOverlay program
     this._useRendererFx = false;
-    this._fxBuf.vertCount = 0;
-    this._fxBuf.indexCount = 0;
+    this._fxBuf.count = 0;
     this._buildFxGeometry(sim, ctx);
 
-    if (this._fxBuf.indexCount === 0 || !gl || !this.fxBatch || !this.programs.fxOverlay) return;
-
-    this.fxBatch.update(this._fxBuf.verts, this._fxBuf.vertCount, this._fxBuf.indices, this._fxBuf.indexCount);
+    if (this._fxBuf.count === 0 || !gl || !this.fxBatch || !this.programs.fxOverlay) return;
 
     const prog = this.programs.fxOverlay;
     const u = prog._uniforms ?? {};
@@ -2925,13 +2923,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
 
     SubRender.bindDepthSamplerUnit0(gl, prog, u, this.renderer?.gbuffer?.rt1);
-    SubRender.drawFxBatchBuffer(
-      gl,
-      this.fxBatch.vao,
-      this._fxBuf.indexCount,
-      this._fxBuf.vertCount,
-      this.renderer?._stats
-    );
+    this.fxBatch.draw(this._fxBuf, this.renderer?._stats);
 
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);

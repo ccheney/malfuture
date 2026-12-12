@@ -3,6 +3,7 @@
  * dynamic FX overlay primitives, normal matrix computation, and pooled particle
  * management used by `ExpansionRenderer`, `Wave2Renderer`, and `src/engine/render/`.
  */
+import { FxQuads, type FxQuadBatch } from './fxInstances.js';
 import { MAP_SIZE, Mat4, TILE_SIZE, clamp, lerp } from '../math.js';
 import { PALETTE, getTeamColor } from '../../assets/palette.js';
 import {
@@ -12,7 +13,6 @@ import {
   releaseProgram,
   setStaticSampler,
   uploadMesh,
-  type DynamicBufferState,
   type GpuMesh,
 } from '../gl.js';
 import {
@@ -77,23 +77,6 @@ export type FxQuadEmitter<TColorArgs extends unknown[]> = (
 ) => void;
 
 export type FxQuadRawFn = FxQuadEmitter<[r: number, g: number, b: number]>;
-
-export type FxVertexArgs = [
-  x: number,
-  y: number,
-  z: number,
-  u: number,
-  v: number,
-  r: number,
-  g: number,
-  b: number,
-  emissive: number,
-  alpha: number,
-  mode: number,
-  skipDepth?: number,
-  paramY?: number,
-  paramZ?: number,
-];
 
 export type FxQuadFn = (
   p0: readonly [number, number, number] | number[],
@@ -208,13 +191,6 @@ export interface SubRendererParticleBase {
   mode: number;
   gravity?: number;
   drag?: number;
-}
-
-export interface DynamicFxBufferState {
-  verts: Float32Array;
-  indices: Uint32Array;
-  vertCount: number;
-  indexCount: number;
 }
 
 export interface Mat4ScratchSet {
@@ -941,19 +917,6 @@ export function runSubRendererGBufferPass<
   }
 }
 
-export function ensureFxBufferCapacity(buf: DynamicFxBufferState, extraVerts: number, extraIndices: number): void {
-  if (buf.vertCount + extraVerts > buf.verts.length / VERTEX_STRIDE_FLOATS) {
-    const next = new Float32Array(buf.verts.length * 2);
-    next.set(buf.verts);
-    buf.verts = next;
-  }
-  if (buf.indexCount + extraIndices > buf.indices.length) {
-    const next = new Uint32Array(buf.indices.length * 2);
-    next.set(buf.indices);
-    buf.indices = next;
-  }
-}
-
 export function writeFxVertex(
   arr: Float32Array,
   offset: number,
@@ -1107,18 +1070,6 @@ export function emitFxQuadPoints(pushRaw: FxQuadRawFn, ...args: Parameters<FxQua
     paramY,
     paramZ
   );
-}
-
-export function pushFxVertexToBuffer(buf: DynamicFxBufferState, ...args: FxVertexArgs): number {
-  writeFxVertex(buf.verts, buf.vertCount * VERTEX_STRIDE_FLOATS, ...args);
-  return buf.vertCount++;
-}
-
-export function appendFxQuadToBuffer(buf: DynamicFxBufferState, ...args: Parameters<FxQuadRawFn>): void {
-  ensureFxBufferCapacity(buf, 4, 6);
-  writeFxQuadToArrays(buf.verts, buf.indices, buf.vertCount, buf.indexCount, ...args);
-  buf.vertCount += 4;
-  buf.indexCount += 6;
 }
 
 export function emitFxGroundSquare(
@@ -1501,24 +1452,6 @@ export function bindDepthSamplerUnit0(
   }
 }
 
-export function drawFxBatchBuffer(
-  gl: WebGL2RenderingContext,
-  vao: WebGLVertexArrayObject | null,
-  indexCount: number,
-  vertCount: number,
-  stats: SubRendererStatsLike | null | undefined
-): void {
-  gl.bindVertexArray(vao);
-  gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_INT, 0);
-  if (stats) {
-    stats.drawCalls++;
-    stats.triangles += indexCount / 3;
-    if (typeof stats.fxVertices === 'number') {
-      stats.fxVertices += vertCount;
-    }
-  }
-}
-
 export function disposeSubRendererCore<P extends BatchablePart>(
   gl: WebGL2RenderingContext | null,
   freeGpu: boolean,
@@ -1532,7 +1465,7 @@ export function disposeSubRendererCore<P extends BatchablePart>(
     ownedMeshes: GpuMesh[];
     extraOwnedMeshes?: GpuMesh[];
     ownedPrograms: WebGLProgram[];
-    fxBatch: DynamicBufferState | null;
+    fxBatch: FxQuadBatch | null;
   }
 ): boolean {
   const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
@@ -1619,8 +1552,8 @@ export abstract class SubRendererBase<
   _tmpMatC: Float32Array;
   _normalMat: Float32Array;
   _partAnimScratch: PartAnimScratch;
-  fxBatch: DynamicBufferState | null;
-  _fxBuf: DynamicFxBufferState;
+  fxBatch: FxQuadBatch | null;
+  _fxBuf: FxQuads;
   _particles: Particle[];
   _particleFree: Particle[];
   _particleCursor: number;
@@ -1655,12 +1588,7 @@ export abstract class SubRendererBase<
     this._partAnimScratch = { rx: 0, ry: 0, rz: 0, tx: 0, ty: 0, tz: 0, sx: 1, sy: 1, sz: 1 };
 
     this.fxBatch = null;
-    this._fxBuf = {
-      verts: new Float32Array(16384 * VERTEX_STRIDE_FLOATS),
-      indices: new Uint32Array(49152),
-      vertCount: 0,
-      indexCount: 0,
-    };
+    this._fxBuf = new FxQuads();
 
     this._particles = [];
     this._particleFree = [];
@@ -1784,10 +1712,9 @@ export abstract class SubRendererBase<
       );
       return;
     }
-    const rawSink: FxQuadRawFn = target?._pushFxQuadRaw
-      ? target._pushFxQuadRaw.bind(target)
-      : appendFxQuadToBuffer.bind(null, this._fxBuf);
-    rawSink(
+    const rawSink = target?._pushFxQuadRaw ?? this._fxBuf.emit;
+    rawSink.call(
+      target,
       x0,
       y0,
       z0,
@@ -1813,44 +1740,7 @@ export abstract class SubRendererBase<
   }
 
   _pushFxQuad: FxQuadFn = (p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0): void => {
-    emitFxQuadPoints(
-      (x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, em, al, mo, sd, py, pz) =>
-        appendFxQuadToBuffer(
-          this._fxBuf,
-          x0,
-          y0,
-          z0,
-          x1,
-          y1,
-          z1,
-          x2,
-          y2,
-          z2,
-          x3,
-          y3,
-          z3,
-          r,
-          g,
-          b,
-          em,
-          al,
-          mo,
-          sd,
-          py,
-          pz
-        ),
-      p0,
-      p1,
-      p2,
-      p3,
-      col,
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
+    emitFxQuadPoints(this._fxBuf.emit, p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth, paramY, paramZ);
   };
 
   protected _emitPooledParticleBillboards(

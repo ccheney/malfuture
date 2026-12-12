@@ -12,12 +12,10 @@ import { PALETTE } from '../assets/palette.js';
 import { BUILDINGS, UNITS } from '../game/config.js';
 import { buildTerrainMesh } from '../game/mapGen.js';
 import {
-  VERTEX_STRIDE_FLOATS,
   createGL,
   refreshGLCaps,
   uploadMesh,
   destroyMesh,
-  createDynamicBuffer,
   createFullscreenQuad,
   createTexture2D,
   COMMON_LIGHTING_UBO_FLOATS,
@@ -70,7 +68,6 @@ import {
   type ModelPartLike,
   type ProgramLike,
   type FullscreenQuadLike,
-  type DynamicBufferLike,
   type ProceduralTexturesLike,
 } from './render/programsAndBuffers.js';
 import { lightingMethods } from './render/lighting.js';
@@ -83,6 +80,7 @@ import { instancedBatchesMethods } from './render/instancedBatches.js';
 import { entityPassMethods } from './render/entityPass.js';
 import { placementOverlayMethods } from './render/placementOverlay.js';
 import { blastParticleMethods } from './render/blastParticles.js';
+import { FxQuadBatch, FxQuads } from './render/fxInstances.js';
 import { particlePoolMethods } from './render/particlePool.js';
 import { fxPrimitivesMethods } from './render/fxPrimitives.js';
 import { fxDronesAndTrafficMethods, getEffectiveTrafficScale } from './render/fxDronesAndTraffic.js';
@@ -316,11 +314,8 @@ export class ComicRenderer {
   _roadPixels: Uint8Array;
   _influencePixels: Uint8Array;
   quad: FullscreenQuadLike;
-  fxBatch: DynamicBufferLike;
-  _fxVerts: Float32Array;
-  _fxIndices: Uint32Array;
-  _fxVertCount: number;
-  _fxIndexCount: number;
+  fxBatch: FxQuadBatch;
+  _fxBuf: FxQuads;
   shadowDepthTex: WebGLTexture | null = null;
   shadowFbo: WebGLFramebuffer | null = null;
   gbuffer: GBufferTargets | null;
@@ -550,11 +545,8 @@ export class ComicRenderer {
 
     // Fullscreen quad & dynamic FX batch (65k verts supports huge buzzing drone swarm clouds)
     this.quad = createFullscreenQuad(gl);
-    this.fxBatch = createDynamicBuffer(gl, 65536, 196608);
-    this._fxVerts = new Float32Array(65536 * VERTEX_STRIDE_FLOATS);
-    this._fxIndices = new Uint32Array(196608);
-    this._fxVertCount = 0;
-    this._fxIndexCount = 0;
+    this.fxBatch = new FxQuadBatch(gl);
+    this._fxBuf = new FxQuads();
 
     // Shadow FBO (2048x2048)
     this._initShadowMap();
@@ -1018,7 +1010,7 @@ export class ComicRenderer {
     resetSyncStateFor(this, false);
 
     this.quad = createFullscreenQuad(gl);
-    this.fxBatch = createDynamicBuffer(gl, 65536, 196608);
+    this.fxBatch = new FxQuadBatch(gl);
     initCrystalInstVbosFor(this);
 
     this._initShadowMap();

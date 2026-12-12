@@ -1387,8 +1387,7 @@ export const fxPassMethods = {
     time: number,
     alpha: number
   ): void {
-    this._fxVertCount = 0;
-    this._fxIndexCount = 0;
+    this._fxBuf.count = 0;
 
     const fxBounds = this._ambientCullBounds || this._computeAmbientCullBounds(camera);
 
