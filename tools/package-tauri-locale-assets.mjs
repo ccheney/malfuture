@@ -16,6 +16,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { signedBundle, verifyBundleSignature } from './release/signed-bundle.mjs';
 
 const SUPPORTED_LOCALES = ['en', 'zh-CN', 'ru', 'de', 'es', 'ko', 'ja', 'uk'];
 
@@ -42,7 +43,7 @@ function copyIfFound(src, dstDir, dstName) {
   return dstName;
 }
 
-function stageCommand(args) {
+async function stageCommand(args) {
   const [locale, platformKey, bundleRoot, outDir] = args;
   if (!SUPPORTED_LOCALES.includes(locale)) {
     throw new Error(`Unsupported locale: ${locale}`);
@@ -54,22 +55,28 @@ function stageCommand(args) {
   let updaterAsset = null;
   let updaterSigFile = null;
   const installers = [];
+  const publicKey = JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8')).plugins.updater.pubkey;
+  async function verified(suffix) {
+    const file = signedBundle(files, suffix);
+    await verifyBundleSignature(file, readFileSync(file + '.sig', 'utf8').trim(), publicKey);
+    return file;
+  }
 
   if (platformKey === 'macos-arm64' || platformKey === 'macos-x64') {
     updaterPlatform = platformKey === 'macos-arm64' ? 'darwin-aarch64' : 'darwin-x86_64';
     const dmg = findOne(files, (f) => f.endsWith('.dmg'));
-    const tar = findOne(files, (f) => f.endsWith('.app.tar.gz'));
-    const sig = findOne(files, (f) => f.endsWith('.app.tar.gz.sig'));
+    const tar = await verified('.app.tar.gz');
+    const sig = tar + '.sig';
     const dmgOut = copyIfFound(dmg, outDir, `MALFUTURE-${locale}-${platformKey}.dmg`);
     if (dmgOut) installers.push(dmgOut);
     updaterAsset = copyIfFound(tar, outDir, `MALFUTURE-${locale}-${platformKey}.app.tar.gz`);
     updaterSigFile = copyIfFound(sig, outDir, `MALFUTURE-${locale}-${platformKey}.app.tar.gz.sig`);
   } else if (platformKey === 'windows-x64') {
     updaterPlatform = 'windows-x86_64';
-    const exe = findOne(files, (f) => f.endsWith('-setup.exe'));
-    const exeSig = findOne(files, (f) => f.endsWith('-setup.exe.sig'));
-    const msi = findOne(files, (f) => f.endsWith('.msi'));
-    const msiSig = findOne(files, (f) => f.endsWith('.msi.sig'));
+    const exe = await verified('-setup.exe');
+    const exeSig = exe + '.sig';
+    const msi = await verified('.msi');
+    const msiSig = msi + '.sig';
     const exeOut = copyIfFound(exe, outDir, `MALFUTURE-${locale}-windows-x64-setup.exe`);
     const exeSigOut = copyIfFound(exeSig, outDir, `MALFUTURE-${locale}-windows-x64-setup.exe.sig`);
     const msiOut = copyIfFound(msi, outDir, `MALFUTURE-${locale}-windows-x64.msi`);
@@ -80,8 +87,8 @@ function stageCommand(args) {
     updaterSigFile = exeOut ? exeSigOut : msiSigOut;
   } else if (platformKey === 'linux-x64') {
     updaterPlatform = 'linux-x86_64';
-    const appImage = findOne(files, (f) => f.endsWith('.AppImage'));
-    const appImageSig = findOne(files, (f) => f.endsWith('.AppImage.sig'));
+    const appImage = await verified('.AppImage');
+    const appImageSig = appImage + '.sig';
     const deb = findOne(files, (f) => f.endsWith('.deb'));
     const rpm = findOne(files, (f) => f.endsWith('.rpm'));
     const appImageOut = copyIfFound(appImage, outDir, `MALFUTURE-${locale}-linux-x64.AppImage`);
@@ -97,7 +104,7 @@ function stageCommand(args) {
     throw new Error(`Unknown platformKey: ${platformKey}`);
   }
 
-  const signature = updaterSigFile ? readFileSync(join(outDir, updaterSigFile), 'utf8').trim() : '';
+  const signature = readFileSync(join(outDir, updaterSigFile), 'utf8').trim();
   const meta = {
     locale,
     platformKey,
@@ -153,7 +160,7 @@ function manifestsCommand(args) {
 
 const [subcommand, ...rest] = process.argv.slice(2);
 if (subcommand === 'stage') {
-  stageCommand(rest);
+  await stageCommand(rest);
 } else if (subcommand === 'manifests') {
   manifestsCommand(rest);
 } else {

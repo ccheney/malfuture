@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { signedBundle, verifyBundleSignature } from './signed-bundle.mjs';
 import { assemble, locales, releaseTag, schedule, verifyAssets } from './desktop.mjs';
 
 test('each installer is assigned to one worker, with distinct artifact names', () => {
@@ -118,4 +119,39 @@ test('full receipt assembly checks every installer, signature, updater URL and d
   assert.throws(check, /Invalid updater metadata/);
   rmSync(damaged);
   assert.throws(check, /Missing locale/);
+});
+
+test('staging ignores Linux deployment tools and requires exactly one matching signed game', () => {
+  const helper = 'appimage/0-tools/linuxdeploy-x86_64.AppImage';
+  const game = 'appimage/MALFUTURE_1.5.0_amd64.AppImage';
+  const sig = game + '.sig';
+  assert.equal(signedBundle([helper, game, sig], '.AppImage'), game);
+  assert.throws(() => signedBundle([helper, sig], '.AppImage'), /found 0/);
+  assert.throws(() => signedBundle([game, 'other/MALFUTURE_1.5.0_amd64.AppImage.sig'], '.AppImage'), /found 0/);
+  assert.throws(() => signedBundle([helper, helper + '.sig', game, sig], '.AppImage'), /found 2/);
+});
+
+test('the signed archive, updater key and authenticated metadata must all match', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'malfuture-signing-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'game.AppImage');
+  const data = Buffer.from('localized game');
+  writeFileSync(path, data);
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const encoded = (data) => Buffer.from(data).toString('base64');
+  const id = Buffer.from('test-key');
+  const key = Buffer.concat([Buffer.from('Ed'), id, Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url')]);
+  const pub = encoded('untrusted comment: test\n' + encoded(key));
+  const signature = sign(null, createHash('blake2b512').update(data).digest(), privateKey);
+  const signed = Buffer.concat([Buffer.from('ED'), id, signature]);
+  const comment = 'file:game.AppImage';
+  const seal = sign(null, Buffer.concat([signature, Buffer.from(comment)]), privateKey);
+  const body = ['untrusted comment: test', encoded(signed), 'trusted comment: ' + comment, encoded(seal)].join('\n');
+  await verifyBundleSignature(path, encoded(body), pub);
+  await assert.rejects(verifyBundleSignature(path, encoded(body.replace(comment, 'file:other')), pub), /metadata/);
+  const wrongKey = Buffer.from(key);
+  wrongKey[3] ^= 1;
+  await assert.rejects(verifyBundleSignature(path, encoded(body), encoded('test\n' + encoded(wrongKey))), /format or key/);
+  writeFileSync(path, 'unrelated appimage');
+  await assert.rejects(verifyBundleSignature(path, encoded(body), pub), /does not match/);
 });
