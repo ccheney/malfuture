@@ -437,7 +437,7 @@ export const combatMethods = {
 
       if (u._pendingGarrisonId != null && this.worldMechanics) {
         if (this.worldMechanics.enterGarrison(u, u._pendingGarrisonId)) {
-          delete u._pendingGarrisonId;
+          u._pendingGarrisonId = undefined;
           continue;
         }
       }

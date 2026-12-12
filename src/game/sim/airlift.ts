@@ -137,7 +137,7 @@ function loadDropship(this: Simulation, team: number, unitIds: readonly number[]
       });
       if (!path.length || distance(ship, path[path.length - 1]) > BOARD_DISTANCE) continue;
       startUnitMove(unit, ship.x, ship.z, path, false);
-      delete unit._pendingGarrisonId;
+      unit._pendingGarrisonId = undefined;
       unit.pathBlocked = false;
       unit.pathBlockedReason = undefined;
       unit.boardTargetId = ship.id;

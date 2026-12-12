@@ -478,7 +478,7 @@ export class RelicSystem {
     if (!unit) return;
     if (typeof unit._baseSpeedBeforeRelic === 'number') {
       unit.speed = unit._baseSpeedBeforeRelic;
-      delete unit._baseSpeedBeforeRelic;
+      unit._baseSpeedBeforeRelic = undefined;
     } else {
       const def = UNITS?.[unit.type];
       const factionKey = this.sim?.teams?.[unit.team]?.faction;

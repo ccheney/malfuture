@@ -29,6 +29,101 @@ import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.j
 import type { AirPassenger, CommandFailure } from '../types.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 
+function initializeUnitStatus(unit: SimUnitState): void {
+  // Reserve the existing optional properties in a consistent order. Otherwise
+  // first movement, damage, fog and faction updates create different object
+  // layouts for units in the same hot loops. Keep undefined until first use:
+  // zero/false would change the first-tick and snapshot fallback behavior.
+  unit._simIdx = undefined;
+  unit._pendingGarrisonId = undefined;
+  unit._bioHealTimer = undefined;
+  unit._activeMicroDrones = undefined;
+  unit._microDronesReturning = undefined;
+  unit._prevAnchorTarget = undefined;
+  unit._prevAnchored = undefined;
+  unit._prevMorphing = undefined;
+  unit._prevScrapTier = undefined;
+  unit.inStealthPark = undefined;
+  unit.inSteamCloud = undefined;
+  unit.inCryoLeak = undefined;
+  unit._engagedTargetId = undefined;
+  unit._lastArrivedTick = undefined;
+  unit.pathBlocked = undefined;
+  unit.pathBlockedReason = undefined;
+  unit.firingRevealTimer = undefined;
+  unit.wasVisibleToLocal = undefined;
+  unit.lastSeenLocalTime = undefined;
+  unit.stealthed = undefined;
+  unit.cloakTimer = undefined;
+  unit.maxShieldHp = undefined;
+  unit.shieldHp = undefined;
+  unit.shieldRegenDelay = undefined;
+  unit.shieldHitFlash = undefined;
+  unit.leapCooldown = undefined;
+  unit.pounceCooldown = undefined;
+  unit._lastHitTick = undefined;
+  unit._lastHitType = undefined;
+  unit._lastHitDirX = undefined;
+  unit._lastHitDirZ = undefined;
+  unit.overshield = undefined;
+  unit.overshieldTimer = undefined;
+  unit._blockedSec = undefined;
+  unit._blockedRepathAt = undefined;
+  unit._blockedGridVer = undefined;
+
+  // Guest interpolation and replicated status fields.
+  unit._netX = undefined;
+  unit._netY = undefined;
+  unit._netZ = undefined;
+  unit._netYaw = undefined;
+  unit._netTurretYaw = undefined;
+  unit.towingTargetId = undefined;
+  unit.towingTargetKind = undefined;
+  unit.anchorTarget = undefined;
+  unit.anchored = undefined;
+  unit.anchorProgress = undefined;
+  unit.cloaked = undefined;
+  unit.exposedTimer = undefined;
+  unit.harpoonCooldown = undefined;
+  unit.harpoonedTimer = undefined;
+  unit.harpoonedById = undefined;
+  unit.bountyTimer = undefined;
+  unit.thermalMarkTimer = undefined;
+  unit.preyMarkTimer = undefined;
+  unit.burnTimer = undefined;
+  unit.burnDps = undefined;
+  unit.morphTargetType = undefined;
+  unit.morphProgress = undefined;
+  unit.packedBuildingType = undefined;
+  unit.mirageDecoyCooldown = undefined;
+  unit.isDecoy = undefined;
+  unit.decoyTimer = undefined;
+  unit.decoyOwnerId = undefined;
+  unit.isBroodling = undefined;
+  unit.broodlingTimer = undefined;
+  unit.scrapTier = undefined;
+  unit.corrosionStacks = undefined;
+  unit.corrosionTimer = undefined;
+  unit._baseMaxHp = undefined;
+  unit.scrapRofMult = undefined;
+  unit.scrapDmgMult = undefined;
+  unit.volatileNitroCore = undefined;
+  unit.cryoChillTimer = undefined;
+  unit.garrisonedIn = undefined;
+  unit._wallTick = undefined;
+  unit._wallBldVer = undefined;
+  unit._wallX = undefined;
+  unit._wallZ = undefined;
+  unit._wallBehind = undefined;
+  unit._baseSpeedBeforeRelic = undefined;
+  unit.hasRelicId = undefined;
+  unit.relicSpeedMult = undefined;
+  unit.isStealth = undefined;
+  unit.stealthBlocked = undefined;
+  unit.canBoardTransport = undefined;
+  unit.relicExposed = undefined;
+}
+
 /** True for the Mobile Construction Vehicle (it deploys into a Construction Yard). */
 export function isMcvType(type: string | null | undefined): boolean {
   return type === 'mcv' || Boolean(type && UNITS[type]?.isMcv);
@@ -992,6 +1087,7 @@ export const productionMethods = {
       cargoValue: 0,
       cargoViridian: 0,
       cargoVoltaic: 0,
+      cargoStarfire: undefined,
       cargoVariant: 0,
       harvestAccum: 0,
       scoopPhase: 0,
@@ -1004,80 +1100,8 @@ export const productionMethods = {
       targetScrapId: null,
       targetSmelterId: null,
       badScrapCooldown: new Map(),
-
-      // Reserve the existing optional properties in a consistent order. Otherwise
-      // first movement, damage, fog and faction updates create different object
-      // layouts for units in the same hot loops. Keep undefined until first use:
-      // zero/false would change the first-tick and snapshot fallback behavior.
-      _simIdx: undefined,
-      _activeMicroDrones: undefined,
-      _microDronesReturning: undefined,
-      _prevAnchorTarget: undefined,
-      _prevAnchored: undefined,
-      _prevMorphing: undefined,
-      _prevScrapTier: undefined,
-      inStealthPark: undefined,
-      inSteamCloud: undefined,
-      inCryoLeak: undefined,
-      _engagedTargetId: undefined,
-      _lastArrivedTick: undefined,
-      pathBlocked: undefined,
-      pathBlockedReason: undefined,
-      firingRevealTimer: undefined,
-      wasVisibleToLocal: undefined,
-      lastSeenLocalTime: undefined,
-      stealthed: undefined,
-      cloakTimer: undefined,
-      maxShieldHp: undefined,
-      shieldHp: undefined,
-      shieldRegenDelay: undefined,
-      shieldHitFlash: undefined,
-      leapCooldown: undefined,
-      pounceCooldown: undefined,
-      _lastHitTick: undefined,
-      _lastHitType: undefined,
-      _lastHitDirX: undefined,
-      _lastHitDirZ: undefined,
-      overshield: undefined,
-      overshieldTimer: undefined,
-      _blockedSec: undefined,
-      _blockedRepathAt: undefined,
-      _blockedGridVer: undefined,
-
-      // Guest interpolation and replicated status fields.
-      _netX: undefined,
-      _netY: undefined,
-      _netZ: undefined,
-      _netYaw: undefined,
-      _netTurretYaw: undefined,
-      towingTargetId: undefined,
-      towingTargetKind: undefined,
-      anchorTarget: undefined,
-      anchored: undefined,
-      anchorProgress: undefined,
-      cloaked: undefined,
-      exposedTimer: undefined,
-      harpoonCooldown: undefined,
-      harpoonedTimer: undefined,
-      harpoonedById: undefined,
-      bountyTimer: undefined,
-      thermalMarkTimer: undefined,
-      preyMarkTimer: undefined,
-      burnTimer: undefined,
-      burnDps: undefined,
-      morphTargetType: undefined,
-      morphProgress: undefined,
-      packedBuildingType: undefined,
-      mirageDecoyCooldown: undefined,
-      isDecoy: undefined,
-      decoyTimer: undefined,
-      decoyOwnerId: undefined,
-      isBroodling: undefined,
-      broodlingTimer: undefined,
-      scrapTier: undefined,
-      corrosionStacks: undefined,
-      corrosionTimer: undefined,
     };
+    initializeUnitStatus(unit);
 
     if (type === 'dropship') {
       unit.passengerCount = 0;
