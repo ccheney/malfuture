@@ -97,6 +97,29 @@ test('exhausted searches preserve partial path choice and invalidate when an obs
   assert.ok(pf.findPath(3, 6, 27, 12, opts).length);
 });
 
+test('long orders reject enclosed goals early without changing partial paths or allied gate access', () => {
+  const walkGrid = new Uint8Array(MAP_SIZE * MAP_SIZE).fill(1);
+  const pf = new Pathfinder({ walkGrid, worldToTile: (tx, tz) => ({ tx, tz }), tileToWorld: (x, z) => ({ x, z }) });
+  pf.setBuildingFootprint(95, 95, 4, 1);
+  pf.setBuildingFootprint(95, 97, 4, 1);
+  pf.setBuildingFootprint(98, 96, 1, 1);
+  const gate = 96 * MAP_SIZE + 95;
+  pf.gateTeamGrid[gate] = 1;
+  const order = { teamAlliance: 2, smooth: false };
+  assert.deepEqual(pf.findPath(2, 96, 96, 96, order), []);
+  assert.ok(pf._closedStamp.filter((stamp) => stamp === pf._stamp).length < 100, 'avoid exhausting the open board');
+  const partial = pf.findPath(2, 96, 96, 96, { ...order, allowPartial: true });
+  assert.deepEqual(partial.at(-1), { tx: 94, tz: 96 });
+  assert.deepEqual(pf.findPath(2, 96, 96, 96, { teamAlliance: 1 }).at(-1), { tx: 96, tz: 96 });
+  assert.deepEqual(pf.findPath(96, 96, 97, 96, order), [
+    { tx: 96, tz: 96 },
+    { tx: 97, tz: 96 },
+  ]);
+  pf.gateTeamGrid[gate] = -1;
+  pf.invalidateReachabilityCache();
+  assert.deepEqual(pf.findPath(2, 96, 96, 96, order).at(-1), { tx: 96, tz: 96 });
+});
+
 test('fog decay and texture publication match the scalar result on full grids, tails and rewinds', () => {
   for (const size of [7, MAP_SIZE]) {
     const fog = new FogOfWar(size);

@@ -210,6 +210,7 @@ export class Pathfinder {
   _stamp: number;
   _heap: MinHeap;
   _gridVersion: number;
+  private readonly _goalProbe = new Int32Array(12);
 
   constructor(map: PathfinderMapLike) {
     this.map = map;
@@ -622,6 +623,33 @@ export class Pathfinder {
     return out;
   }
 
+  // A walkable goal can be isolated by buildings, cliffs or closed gates.
+  // Flood a small area backwards before paying for a search of the entire
+  // board. Ignoring slopes only enlarges the reachable set. Every legal
+  // diagonal also has two walkable cardinal neighbours, so four directions
+  // suffice to prove disconnection. Any uncertainty falls through to A*.
+  private sealedGoal(start: number, goal: number, teamAlliance: number, moveCode: number, teamId: number): boolean {
+    const cells = this._goalProbe;
+    cells[0] = goal;
+    let count = 1;
+    for (let head = 0; head < count; head++) {
+      const idx = cells[head],
+        x = idx % MAP_SIZE,
+        z = (idx - x) / MAP_SIZE;
+      neighbors: for (let i = 0; i < 4; i++) {
+        const nx = x + NB_DX[i],
+          nz = z + NB_DZ[i];
+        if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
+        const next = nz * MAP_SIZE + nx;
+        if (next === start) return false;
+        for (let k = 0; k < count; k++) if (cells[k] === next) continue neighbors;
+        cells[count++] = next;
+        if (count === cells.length) return false;
+      }
+    }
+    return true;
+  }
+
   /**
    * Computes a tile path [{tx, tz}, ...] from (startTx, startTz) to (goalTx, goalTz).
    * Supports options.movementClass = 'ground' | 'hover' | 'air'.
@@ -706,7 +734,11 @@ export class Pathfinder {
     let closestIdx = startIdx;
     let closestH = octileHeuristic(sx, sz, gx, gz);
 
+    let probeAfter = allowPartial ? -1 : 48;
     while (heap.size > 0) {
+      // Avoid extra work on short paths. Partial orders need the exact
+      // closest tile and predecessor chain even when the goal is sealed.
+      if (--probeAfter === 0 && this.sealedGoal(startIdx, goalIdx, teamAlliance, moveCode, teamId)) return [];
       const curIdx = heap.pop();
       if (curIdx === goalIdx) {
         found = true;
