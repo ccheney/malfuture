@@ -3733,6 +3733,24 @@ test('i18n voices: 9 newly voiced Holo-Comms cues are registered across VOICE_CU
   }
 });
 
+test('Aurelia and Glassbone keep separate female casts through every locale and fallback', () => {
+  const scripts = new URL('../tools/voice-scripts/', import.meta.url);
+  const { voices } = JSON.parse(fs.readFileSync(new URL('voice-cast.json', scripts), 'utf8'));
+  for (const locale of SUPPORTED_LOCALES) {
+    const script = JSON.parse(fs.readFileSync(new URL(`${locale}.json`, scripts), 'utf8'));
+    const cast = voices[locale];
+    assert.notEqual(cast.aurelia.voiceId, cast.glassbone.voiceId, locale);
+    for (const faction of ['aurelia', 'glassbone']) {
+      const id = script.factions?.[faction]?.voiceId;
+      if (id) assert.equal(id, cast[faction].voiceId, `${locale}/${faction} voice script disagrees with cast`);
+      for (const url of getVoiceFallbackUrls(locale, faction, 'voice_online')) {
+        const [, , , , language, speaker] = url.split('/');
+        assert.equal(voices[language][speaker].gender, 'female', url);
+      }
+    }
+  }
+});
+
 test('i18n voices: all 1,880 voice MP3s across 8 locales x 5 factions x 47 clips exist and pass duration bounds', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const voicesRoot = path.join(rootDir, 'assets', 'sfx', 'voices');

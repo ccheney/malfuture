@@ -226,7 +226,7 @@
     "aurelia": {
       "name": "Directorio Aurelia",
       "persona": "Calm orbital Strategos",
-      "voiceId": "VXjRHQ6N3eD8sokFNy9I",
+      "voiceId": "2zGrYP8L4opG0Rt2CsGS",
       "clips": {
         "low_power": "Déficit energético en red. Autorice más turbinas.",
         "silos_full": "Silos a capacidad máxima. Erija más depósitos.",
@@ -258,7 +258,7 @@
         "relic_stolen": "Sustrajeron nuestra reliquia. Intercepte al escuadrón.",
         "relay_captured": "Relé estratégico asegurado. Enlace logístico expandido.",
         "harvester_under_attack": "Cosechadora bajo ataque. Asigne escolta ahora.",
-        "voice_online": "Enlace del Directorio en línea. Estratega listo.",
+        "voice_online": "Enlace del Directorio en línea. Estratega lista.",
         "voice_cmd_ack": "Directiva confirmada. Ejecutando orden en campo.",
         "voice_cmd_denied": "Directiva denegada. Recursos o blanco inválidos.",
         "yard_under_attack": "La Ciudadela recibe fuego. Defiendan el núcleo.",
