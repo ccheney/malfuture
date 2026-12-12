@@ -1,18 +1,37 @@
 /**
- * Seeded headless game loop and host → JSON → guest benchmark.
+ * Seeded headless game loop and host → wire → guest benchmark.
  * Build with bun build tools/measure-match.mjs --target=node --outfile=/tmp/match.mjs.
- * Run with node /tmp/match.mjs [players] [ticks] [mapId] [reinforcements per team] [--offline].
+ * node /tmp/match.mjs [players] [ticks] [mapId] [reinforcements per team] [--seed N] [--binary | --offline]
+ * Add --hash-every N on separate correctness runs to locate intermediate divergences.
+ * Default to JSON for historical comparisons. --binary exercises the shipped codec and framing.
  * Offline runs use one idle local human slot and no guest or snapshot work.
  * For a V8 profile, add --cpu-prof before the script name.
  */
 import { createHash } from 'node:crypto';
+import { parseArgs } from 'node:util';
 import { matchConfig, deployArmies } from './bench/scenarios.mjs';
 import { Simulation } from '../src/game/simulation.js';
 import { SIM_DT } from '../src/game/config.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
+import { encodeBinarySnapshot, decodeBinarySnapshot } from '../src/net/snapshotBinary.js';
+import { snapshotFrames, SnapshotAssembler } from '../src/net/snapshotFrames.js';
 
-const offline = process.argv.includes('--offline');
-const args = process.argv.slice(2).filter((arg) => arg !== '--offline');
+const { values, positionals: args } = parseArgs({
+  allowPositionals: true,
+  options: {
+    seed: { type: 'string', default: '1337' },
+    'hash-every': { type: 'string', default: '0' },
+    binary: { type: 'boolean', default: false },
+    offline: { type: 'boolean', default: false },
+  },
+});
+const { offline, binary } = values;
+const seed = Number(values.seed);
+const interval = Number(values['hash-every']);
+if (args.length > 4 || (offline && binary)) throw new Error('Expected four positional options at most and one mode');
+if (!values.seed.trim() || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
+  throw new Error('Expected an unsigned 32-bit seed');
+if (!Number.isSafeInteger(interval) || interval < 0) throw new Error('Expected a nonnegative hash interval');
 const players = Number(args[0] ?? 6);
 const ticks = Number(args[1] ?? 3600);
 const mapId = args[2] ?? (players === 2 ? 'rustbasin' : 'helios_commons');
@@ -26,9 +45,10 @@ if (
 ) {
   throw new Error('Expected 2–6 players, positive ticks and nonnegative reinforcements');
 }
-const config = matchConfig(players, mapId, offline);
+const config = { ...matchConfig(players, mapId, offline), seed };
 const samples = new Map();
 const wireHash = createHash('sha256');
+const assembler = new SnapshotAssembler();
 const record = (key, start) => {
   const elapsed = performance.now() - start;
   if (!samples.has(key)) samples.set(key, []);
@@ -49,11 +69,14 @@ let wireBytes = 0;
 let snapshots = 0;
 let nextSend = 0;
 let maxUnits = 0;
+const checkpoints = interval ? [] : undefined;
+const stateHash = (state) => createHash('sha256').update(JSON.stringify(state)).digest('hex');
 for (let i = 0; i < ticks && !host.gameOver; i++) {
   const t = performance.now();
   host.step(SIM_DT);
   record('step', t);
   maxUnits = Math.max(maxUnits, host.units.length);
+  if (interval && host.tick % interval === 0) checkpoints.push([host.tick, stateHash(host.serializeState())]);
   if (!guest || i * SIM_DT * 1000 < nextSend) continue;
   nextSend += 80;
   const packStart = performance.now();
@@ -63,12 +86,30 @@ for (let i = 0; i < ticks && !host.gameOver; i++) {
   const rebuildStart = performance.now();
   hostBase = reconstructFullNetSnapshot(hostBase, packet);
   record('rebuild', rebuildStart);
-  const jsonStart = performance.now();
-  const json = JSON.stringify(packet);
-  const incoming = JSON.parse(json);
-  record('json', jsonStart);
-  wireBytes += Buffer.byteLength(json);
-  wireHash.update(json);
+  const wireStart = performance.now();
+  let incoming;
+  if (binary) {
+    const bytes = encodeBinarySnapshot(packet);
+    const frames = bytes && snapshotFrames(bytes);
+    if (!frames) throw new Error('Failed to frame snapshot');
+    record('encode', wireStart);
+    const decodeStart = performance.now();
+    let received;
+    for (const frame of frames) received = assembler.push(frame.buffer);
+    incoming = received && decodeBinarySnapshot(received);
+    if (!incoming) throw new Error('Failed to decode snapshot');
+    record('decode', decodeStart);
+    for (const frame of frames) {
+      wireBytes += frame.byteLength;
+      wireHash.update(frame);
+    }
+  } else {
+    const json = JSON.stringify(packet);
+    incoming = JSON.parse(json);
+    record('json', wireStart);
+    wireBytes += Buffer.byteLength(json);
+    wireHash.update(json);
+  }
   const applyStart = performance.now();
   guestBase = reconstructFullNetSnapshot(guestBase, incoming);
   if (!guest.applyNetSnapshot(guestBase)) throw new Error('Rejected snapshot');
@@ -86,26 +127,36 @@ function crystalHash({ crystalSim }) {
 const milliseconds = {};
 for (const [key, times] of samples) {
   times.sort((a, b) => a - b);
-  const at = (p) => times[Math.floor((times.length - 1) * p)];
+  const at = (p) => times[Math.ceil(times.length * p) - 1];
   milliseconds[key] = {
+    samples: times.length,
     total: times.reduce((a, b) => a + b, 0),
     median: at(0.5),
     p95: at(0.95),
     p99: at(0.99),
+    max: at(1),
+    ...(key === 'step' && { overBudget: times.filter((time) => time > SIM_DT * 1000).length }),
   };
 }
 const result = {
+  seed,
   players,
   mapId,
+  reinforcements,
   offline,
+  binary,
   ticks: host.tick,
   maxUnits,
   snapshots,
   wireBytes,
+  checkpoints,
   wire: guest ? wireHash.digest('hex') : null,
   crystals: crystalHash(host),
   guestCrystals: guest ? crystalHash(guest) : null,
   save: createHash('sha256').update(save).digest('hex'),
+  guestSave: guest ? stateHash(guest.serializeState()) : null,
+  ambient: stateHash([host.hoverTraffic, host.groundTraffic, host.civilians]),
   milliseconds,
 };
-console.log(JSON.stringify(result, null, 2));
+// Allow the runtime to flush piped JSON before closing a headless run.
+process.stdout.write(JSON.stringify(result, null, 2) + '\n', () => process.exit(0));

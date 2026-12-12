@@ -11,6 +11,24 @@ Keep the fixed 20 Hz simulation, update order, complete AI and traffic, replay b
 3. **Keep the same decisions and output.** Compare route sequences, ordered snapshot bytes, serialized states, crystal textures, instance streams, ambient agents and generated maps. Use focused tests for invalidation, rewind and boundary cases. Compare render targets when changing GPU submission.
 4. **Repeat** in alternating order. Revert experiments that lose on the intended workload or raise correctness risks. Check a second seed and another engine. Record uncertainty where a machine or browser cannot supply a counter.
 
+## Reproducing a match comparison
+
+Use identical drivers on both versions. These commands take a read-only archive of the original source and build both bundles in a temporary directory. Run from the repository root with Node and Bun available.
+
+```sh
+trial=$(mktemp -d)
+git archive 67e502ac src tools | tar -xf - -C "$trial"
+cp tools/measure-match.mjs "$trial/tools/"
+bun build "$trial/tools/measure-match.mjs" --target=node --outfile="$trial/before.mjs"
+bun build tools/measure-match.mjs --target=node --outfile="$trial/after.mjs"
+node tools/compare-matches.mjs "$trial/before.mjs" "$trial/after.mjs" \
+  --runs 5 --scenarios offline,duel,six,city,battle,battle2,ring,late --json > "$trial/results.json"
+```
+
+The comparison alternates process order and checks all untimed results on every run. It stops at the first divergence. Compare each engine against its own baseline. Replace `node` with `bun` to exercise JavaScriptCore. The binary run includes application framing, reconstruction and guest application on one computer. It does not measure WebRTC latency. `--offline` omits replication. A direct run without either mode retains the historical JSON path.
+
+For a separate correctness pass, run each bundle with matching inputs such as `node "$trial/after.mjs" 6 1200 helios_commons 80 --seed 31781 --binary --hash-every 100`. Checkpoints serialize the host between timed steps and can affect GC, so leave them out of timing runs.
+
 ## Research and application
 
 ### Navigation and spatial queries
