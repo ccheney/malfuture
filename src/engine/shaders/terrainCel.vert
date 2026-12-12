@@ -79,8 +79,7 @@ void main() {
     float phase=6.2831853*aFlags.z;
     worldPos.xyz+=vec3(sin(uTime*.058+phase)*15.,cos(uTime*.064+phase)*7.,sin(uTime*.043+phase)*8.);
   }
-  // Homeworld materials use planet-local coordinates. Transform the
-  // distant mesh only after storing them, then fit it inside the far plane.
+  // Homeworld materials use planet-local coordinates before translation.
   vWorldPos = worldPos.xyz;
   if(aFlags.x <= -7.0)worldPos.xyz+=vec3(uMapWorldSize*.5+733.,-2116.,uMapWorldSize*.5-159.);
   vec4 viewPos = uView * worldPos;
@@ -91,6 +90,12 @@ void main() {
   vColor = aColor;
   vFlags = aFlags;
   if (aFlags.x > 2.5) vFlags.y = 0.04;
-  if (aFlags.x <= -7.0)worldPos.xyz=mix(uCameraPos,worldPos.xyz,.144);
   gl_Position = uViewProj * worldPos;
+  if (aFlags.x <= -7.0) {
+    // Project the distant shell with its own far plane. Pulling it toward
+    // the eye also pulls nearby ejecta above the terrain at maximum zoom.
+    // Keep x, y and w for the original perspective and parallax.
+    const float farOrbit = 4096.0;
+    gl_Position.z = gl_Position.w - 2.0 * (1.0 - gl_Position.w / farOrbit);
+  }
 }
