@@ -2702,3 +2702,44 @@ test('repair depot drones: weave in transit, weld sparks, multicolor beam, perf 
   );
   assert.equal(ctx.calls.length, 0, 'no drones, nothing drawn');
 });
+
+test('Sat-Scan shares the fog tile centre, rounds ion-storm range and gates live contacts', async () => {
+  const { satScanField } = await import('../src/engine/render/satScan.js');
+  const { fxPrimitivesMethods } = await import('../src/engine/render/fxPrimitives.js');
+  const { TILE_SIZE } = await import('../src/engine/math.js');
+  const zone = { x: 80.1, z: 40.3, tx: 40, tz: 20, radiusTiles: 13, life: 11.5, maxLife: 12, team: 0 };
+  const field = satScanField(zone, 2, true, false);
+  assert.equal(field.x, 40.5 * TILE_SIZE);
+  assert.equal(field.z, 20.5 * TILE_SIZE);
+  assert.equal(field.radius, 7 * TILE_SIZE);
+  assert.equal(field.age, 0.5);
+  assert.equal(satScanField(zone, 2, false, false).radius, 13 * TILE_SIZE);
+  assert.deepEqual(satScanField(zone, 2, false, true), satScanField(zone, 200, false, true));
+  const drawn: number[] = [];
+  const cam = await cameraOver(field.x, field.z);
+  const renderer = Object.assign({}, fxPrimitivesMethods, {
+    _isFriendlyTeam: (_sim: unknown, team: number) => team === 0,
+    _isWorldVisible: (_sim: unknown, x: number) => x !== field.x + 2,
+    sampleTerrainHeight: () => 0,
+    _pushFxQuadRaw: (...args: number[]) => drawn.push(args[17]),
+    _pushBillboardQuad: (...args: unknown[]) => drawn.push(Number(args[9])),
+    _pushOrbitalLaunchAndBurnupFx: () => {},
+  }) as unknown as RendererContext;
+  const units = [1, 2, 3, 50].map((dx) => ({
+    id: dx,
+    team: 1,
+    hp: 100,
+    x: field.x + dx,
+    z: field.z,
+    cloaked: dx === 3,
+  }));
+  renderer._pushRadarContactPings({ localTeam: 0, units }, field.x, field.z, field.radius, 0, cam);
+  assert.deepEqual(drawn, [1, 46], 'Only the visible, non-cloaked enemy in range pings');
+  drawn.length = 0;
+  const sim = { localTeam: 0, reconZones: [zone, { ...zone, team: 1 }, { ...zone, life: 0 }] };
+  renderer._pushTacticalMarkersFx(sim, cam, null, 2);
+  assert.deepEqual(drawn, [7, 49, 1, 46], 'One allied acquisition pulse, no enemy or expired zones');
+  drawn.length = 0;
+  renderer._pushTacticalMarkersFx(sim, cam, { reducedMotion: true }, 2);
+  assert.deepEqual(drawn, [7], 'Reduced motion holds the scan and suppresses the downlink');
+});

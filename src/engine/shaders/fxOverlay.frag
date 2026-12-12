@@ -222,6 +222,7 @@ float siteMarkingPaint(int kind, vec2 p, float variant) {
 }
 
 // @include ./blast.glsl
+// @include ./satScan.glsl
 // @include ./unitStatus.glsl
 
 void main() {
@@ -240,6 +241,8 @@ void main() {
 
   if (mode > 49.5 && mode < 59.5) {
     shadeUnitStatus(mode,vUv * 2.0 - 1.0,vRadarParam,col,alpha);
+  } else if (mode > 48.5 && mode < 49.5) {
+    shadeDownlink(vUv, vRadarParam.x, col, alpha);
   } else if (mode > 39.5 && mode < 48.5) {
     shadeBlast(mode, vUv * 2.0 - 1.0, vRadarParam, col, alpha);
   } else if (mode > 0.5 && mode < 1.5) {
@@ -276,78 +279,7 @@ void main() {
     float vertFade = smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.72, 1.0, vUv.y));
     alpha *= horiz * vertFade;
   } else if (mode >= 6.5 && mode < 7.5) {
-    // Mode 7: military sci-fi tactical phosphor radar disc
-    vec2 p = vUv * 2.0 - 1.0;
-    float r = length(p);
-    if (r > 1.0) discard;
-
-    float ang = atan(p.y, p.x); // 0=+X (East), +PI/2=+Z (South), increasing rotates clockwise
-    float sweepSpeed = max(0.2, vRadarParam.x);
-    float sweepAngle = uTime * sweepSpeed + vRadarParam.y;
-    float delta = mod(sweepAngle - ang, 6.2831853);
-
-    // Subtle phosphor disc scope tint + polar scanline shimmer
-    float baseFill = (0.065 + 0.035 * (1.0 - r)) * (1.0 - smoothstep(0.95, 1.0, r));
-    float scanline = 0.92 + 0.08 * sin(r * 92.0 - uTime * 3.2);
-
-    // True single-radius rotating scan beam (0 -> R) + ~72 deg exponential phosphor afterglow wedge
-    float beamWidth = mix(0.055, 0.017, clamp(r, 0.0, 1.0));
-    float rayDist = min(delta, 6.2831853 - delta);
-    float leadingRay = (1.0 - smoothstep(0.0, beamWidth, rayDist))
-      * smoothstep(0.035, 0.075, r)
-      * (1.0 - smoothstep(0.955, 0.985, r));
-    float wedgeMask = exp(-delta * 3.15)
-      * (1.0 - smoothstep(1.12, 1.30, delta))
-      * smoothstep(0.035, 0.085, r)
-      * (1.0 - smoothstep(0.952, 0.982, r));
-
-    // Concentric range rings at r = 0.33, 0.66 (dashed) and 0.96 (solid outer perimeter)
-    float outerRing = smoothstep(0.944, 0.955, r) * (1.0 - smoothstep(0.968, 0.982, r));
-    float midDash = mix(0.28, 1.0, smoothstep(0.22, 0.32, fract(ang * 16.0 / 6.2831853)));
-    float midRing = smoothstep(0.649, 0.656, r) * (1.0 - smoothstep(0.666, 0.674, r)) * midDash;
-    float innerDash = mix(0.25, 1.0, smoothstep(0.24, 0.34, fract(ang * 8.0 / 6.2831853)));
-    float innerRing = smoothstep(0.319, 0.326, r) * (1.0 - smoothstep(0.336, 0.344, r)) * innerDash;
-
-    // Compass perimeter degree ticks (15 deg short ticks + 45 deg tall cardinal/intercardinal ticks)
-    float tick15Phase = abs(fract(ang * 24.0 / 6.2831853 + 0.5) - 0.5);
-    float tick15 = (1.0 - smoothstep(0.04, 0.085, tick15Phase))
-      * smoothstep(0.912, 0.920, r) * (1.0 - smoothstep(0.958, 0.966, r));
-    float tick45Phase = abs(fract(ang * 8.0 / 6.2831853 + 0.5) - 0.5);
-    float tick45 = (1.0 - smoothstep(0.024, 0.052, tick45Phase))
-      * smoothstep(0.865, 0.876, r) * (1.0 - smoothstep(0.962, 0.974, r));
-    float ticks = max(tick15 * 0.65, tick45);
-
-    // Ultra-thin tactical crosshair (+) with center aperture gap + center lock diamond & dot
-    float crossX = (1.0 - smoothstep(0.0035, 0.010, abs(p.y)))
-      * smoothstep(0.085, 0.11, abs(p.x)) * (1.0 - smoothstep(0.935, 0.96, r));
-    float crossY = (1.0 - smoothstep(0.0035, 0.010, abs(p.x)))
-      * smoothstep(0.085, 0.11, abs(p.y)) * (1.0 - smoothstep(0.935, 0.96, r));
-    float crosshair = max(crossX, crossY) * 0.36;
-    float manh = abs(p.x) + abs(p.y);
-    float centerDiamond = (1.0 - smoothstep(0.044, 0.056, manh)) * smoothstep(0.025, 0.036, manh);
-    float centerDot = 1.0 - smoothstep(0.012, 0.022, r);
-
-    // Gentle expanding sonar ping wave
-    float pingR = fract(uTime * 0.36 + vRadarParam.y * 0.15915);
-    float pingRing = smoothstep(pingR - 0.026, pingR - 0.005, r)
-      * (1.0 - smoothstep(pingR + 0.004, pingR + 0.022, r))
-      * (1.0 - pingR) * 0.52;
-
-    float lines = clamp(
-      outerRing * 0.95 + midRing * 0.58 + innerRing * 0.52 + ticks * 0.88
-      + crosshair + centerDiamond * 0.85 + centerDot + pingRing,
-      0.0, 1.0
-    );
-    float phosphorBoost = 1.0 + wedgeMask * 0.68;
-    float discAlpha = clamp(baseFill + wedgeMask * 0.48 + lines * 0.82 * phosphorBoost + leadingRay * 0.98, 0.0, 0.98);
-    vec3 phosphorWhite = vec3(0.84, 0.99, 1.0);
-    vec3 radarCol = mix(
-      vColor * 0.88,
-      phosphorWhite,
-      clamp(leadingRay * 0.92 + centerDot * 0.85 + outerRing * 0.32 + wedgeMask * 0.34, 0.0, 1.0)
-    );
-    col = radarCol * scanline * (1.0 + emissive * 0.35 + leadingRay * 0.45);
-    alpha *= discAlpha;
+    shadeSatScan(vUv * 2.0 - 1.0, vRadarParam.x, vRadarParam.y, col, alpha);
   } else if (mode >= 7.5 && mode < 8.5) {
     // Mode 8: Salvage Relay — 4 industrial corner capture brackets (L-chevrons, no circle)
     vec2 p = vUv * 2.0 - 1.0;

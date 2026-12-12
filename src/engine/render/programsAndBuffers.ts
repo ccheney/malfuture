@@ -1072,6 +1072,9 @@ export interface RenderSimulationLike {
     kind?: string;
   }>;
   reconZones?: Array<{
+    tx?: number;
+    tz?: number;
+    maxLife?: number;
     x?: number;
     z?: number;
     wx?: number;
@@ -1436,8 +1439,8 @@ export interface RendererContext
     col: RgbTuple,
     emissive: number,
     alpha: number,
-    sweepSpeed?: number,
-    sweepPhase?: number
+    angle: number,
+    age: number
   ) => void;
   _pushRadarContactPings: (
     sim: RenderSimulationLike | null | undefined,
@@ -1445,7 +1448,9 @@ export interface RendererContext
     cz: number,
     radius: number,
     sweepAngle: number,
-    camera: CameraLike
+    camera: CameraLike,
+    fade?: number,
+    reduced?: boolean
   ) => void;
   _pushGroundLine: (
     ax: number,
@@ -1507,7 +1512,9 @@ export interface RendererContext
     camera: CameraLike,
     col: RgbTuple,
     emissive: number,
-    alpha: number
+    alpha: number,
+    mode?: number,
+    age?: number
   ) => void;
   _pushSelectionBrackets: (
     cx: number,

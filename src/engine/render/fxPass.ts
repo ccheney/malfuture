@@ -1474,9 +1474,8 @@ export const fxPassMethods = {
           const r = (fx.radius || 1.0) * (0.6 + 0.6 * t);
           this._pushBillboardQuad(fxX, fx.y ?? 1.5, fxZ, r, r, camera, PALETTE.vitrix.voltaicCore, 2.2, fade, 1.0);
         } else if (fxKind === 'recon_ring') {
-          const r = (fx.radius || 24.0) * (0.28 + 0.75 * t);
-          const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.16;
-          this._pushRadarDisc(fxX, y, fxZ, r, PALETTE.vitrix.voltaicMid, 1.5, fade * 0.85, 2.2, i * 1.1);
+          // Only the viewer's live zone owns the acquisition animation.
+          continue;
         } else if (fxKind === 'repair_spark') {
           const baseY = fx.y ?? this.sampleTerrainHeight(fxX, fxZ) + 0.9;
           const fxPal = getPalette().fx;

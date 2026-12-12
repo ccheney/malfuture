@@ -90,7 +90,7 @@ import {
   formatWaveCompositionPreview,
   hasSiegeWaveIntel,
 } from './hudV2.js';
-import { drawRankGlints, drawConditionGlints } from './unitGlints.js';
+import { drawRankGlints, drawConditionGlints, drawScanGlint } from './unitGlints.js';
 import {
   isAlertForViewer,
   isEnemyUnitConcealedToViewer,
@@ -10227,6 +10227,11 @@ export class HUDController {
       const t = clamp(age / 0.85, 0, 1);
       const scr = projectToScreen(m.wx, m.wy ?? 0.2, m.wz, viewProj, w, h, this._projScratch);
       if (!scr || !scr.visible) continue;
+
+      if (m.kind === 'sat_scan') {
+        drawScanGlint(ctx, scr.x, scr.y, age);
+        continue;
+      }
 
       const isAttack = m.kind === 'attack' || m.kind === 'catalyst';
       const isScan = m.kind === 'harvest' || m.kind === 'patrol' || m.kind === 'recon';

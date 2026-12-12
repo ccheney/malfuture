@@ -4,6 +4,7 @@
  * alert ping rings, and live white camera frustum trapezoid.
  */
 import type { GauntletCheckpoint, GauntletObjective, SimulationLike, WaveSurvivalSnapshot } from '../game/types.js';
+import { satScanField } from '../engine/render/satScan.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
 import { CRYSTAL_CONFIG, POWERS, UNITS } from '../game/config.js';
 import { extractEntityWorldPos, resolveTacticalGauntletContext } from '../net/modeTelemetry.js';
@@ -1576,13 +1577,15 @@ export class MinimapController {
       const z = reconZones[i];
       if (!z || (z.life != null && z.life <= 0)) continue;
       if (z.team != null && !ignoreFog && !this._isFriendlyTeam(sim, z.team)) continue;
-      const rx = ((z.x ?? z.wx ?? 0) / WORLD_SIZE) * W;
-      const ry = ((z.z ?? z.wz ?? 0) / WORLD_SIZE) * H;
-      const baseWorldR = z.radius ?? (z.radiusTiles ?? 13) * TILE_SIZE;
-      const worldR = stormActive ? baseWorldR * 0.5 : baseWorldR;
-      const pr = Math.max(8, (worldR / WORLD_SIZE) * W);
-      const fade = z.life != null && z.life < 1.2 ? clamp(z.life / 1.2, 0.2, 1.0) : 1.0;
-      this._drawRadarSweep(ctx, rx, ry, pr, timeSec * 1.95 + i * 1.7, 0.9 * fade);
+      const field = satScanField(z, timeSec, stormActive, isReducedMotionPreferred());
+      this._drawRadarSweep(
+        ctx,
+        (field.x * W) / WORLD_SIZE,
+        (field.z * H) / WORLD_SIZE,
+        (field.radius * W) / WORLD_SIZE,
+        field.angle,
+        0.9 * field.fade
+      );
     }
 
     // Orbiting LEO Starshield Constellation Ground-Track, Phased-Array SAR Swath & Re-entry Streaks
@@ -3051,54 +3054,17 @@ export class MinimapController {
     ctx.save();
     ctx.globalAlpha = clamp(alpha, 0, 1);
 
-    // Subtle dark-teal radar scope disc
-    ctx.fillStyle = 'rgba(20, 195, 220, 0.05)';
-    ctx.beginPath();
-    ctx.arc(cx, cy, pr, 0, Math.PI * 2);
-    ctx.fill();
-
-    // ~72 deg exponential phosphor afterglow wedge trailing behind clockwise beam
-    const wedgeSpan = 1.26;
-    const steps = 8;
-    for (let s = 0; s < steps; s++) {
-      const t0 = s / steps;
-      const t1 = (s + 1) / steps;
-      const a0 = sweepAngle - t1 * wedgeSpan;
-      const a1 = sweepAngle - t0 * wedgeSpan;
-      const wAlpha = Math.exp(-t0 * 3.1) * 0.24;
-      ctx.fillStyle = `rgba(44, 246, 255, ${wAlpha.toFixed(3)})`;
+    // A short translucent tail follows the same sweep as the battlefield.
+    ctx.fillStyle = '#41f5ed';
+    for (let s = 0; s < 6; s++) {
+      ctx.globalAlpha = alpha * 0.24 * (1 - s / 6);
       ctx.beginPath();
       ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, pr, a0, a1);
+      ctx.arc(cx, cy, pr, sweepAngle - (s + 1) * 0.13, sweepAngle - s * 0.13);
       ctx.closePath();
       ctx.fill();
     }
-
-    // Concentric range rings at 0.33, 0.66 (subtle) and 1.0 (clean perimeter)
-    ctx.strokeStyle = 'rgba(44, 246, 255, 0.18)';
-    ctx.lineWidth = 0.7;
-    ctx.setLineDash([2, 2.5]);
-    ctx.beginPath();
-    ctx.arc(cx, cy, pr * 0.33, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(cx, cy, pr * 0.66, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Faint tactical crosshair axes
-    ctx.strokeStyle = 'rgba(44, 246, 255, 0.12)';
-    ctx.lineWidth = 0.65;
-    ctx.beginPath();
-    ctx.moveTo(cx - pr, cy);
-    ctx.lineTo(cx - pr * 0.16, cy);
-    ctx.moveTo(cx + pr * 0.16, cy);
-    ctx.lineTo(cx + pr, cy);
-    ctx.moveTo(cx, cy - pr);
-    ctx.lineTo(cx, cy - pr * 0.16);
-    ctx.moveTo(cx, cy + pr * 0.16);
-    ctx.lineTo(cx, cy + pr);
-    ctx.stroke();
+    ctx.globalAlpha = alpha;
 
     // Outer perimeter ring
     ctx.strokeStyle = 'rgba(44, 246, 255, 0.68)';
@@ -3115,6 +3081,10 @@ export class MinimapController {
     ctx.lineTo(cx + Math.cos(sweepAngle) * pr, cy + Math.sin(sweepAngle) * pr);
     ctx.stroke();
 
+    ctx.fillStyle = '#79fff1';
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(sweepAngle) * pr, cy + Math.sin(sweepAngle) * pr, 1.35, 0, Math.PI * 2);
+    ctx.fill();
     // Center lock dot
     ctx.fillStyle = '#d6ffff';
     ctx.beginPath();

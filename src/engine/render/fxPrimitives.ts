@@ -4,6 +4,8 @@
  * recon discs, satellite sweep, UI ripples/order markers), and FX overlay GL draw pass.
  */
 
+import { satScanField } from './satScan.js';
+import { isRenderReducedMotion } from './postProcess.js';
 import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE, getPalette } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
@@ -184,32 +186,10 @@ export const fxPrimitivesMethods = {
     col: RgbTuple,
     emissive: number,
     alpha: number,
-    sweepSpeed = 1.25,
-    sweepPhase = 0.0
+    angle: number,
+    age: number
   ): void {
-    this._pushFxQuadRaw(
-      cx - radius,
-      cy,
-      cz - radius,
-      cx + radius,
-      cy,
-      cz - radius,
-      cx + radius,
-      cy,
-      cz + radius,
-      cx - radius,
-      cy,
-      cz + radius,
-      col[0],
-      col[1],
-      col[2],
-      emissive,
-      alpha,
-      7.0,
-      1,
-      sweepSpeed,
-      sweepPhase
-    );
+    pushAlignedGroundQuad(this, cx, cy, cz, radius, radius, col, emissive, alpha, 7, 1, angle, age);
   },
 
   _pushRadarContactPings(
@@ -219,38 +199,25 @@ export const fxPrimitivesMethods = {
     cz: number,
     radius: number,
     sweepAngle: number,
-    camera: CameraLike
+    camera: CameraLike,
+    fade = 1,
+    reduced = false
   ): void {
     const r2 = radius * radius;
     const TWO_PI = Math.PI * 2;
     const emitBlip = (ex: number, ez: number, isBuilding: boolean): void => {
       const dx = ex - cx;
       const dz = ez - cz;
-      if (dx * dx + dz * dz > r2) return;
-      const ang = Math.atan2(dz, dx);
-      let delta = (sweepAngle - ang) % TWO_PI;
-      if (delta < 0) delta += TWO_PI;
-      if (delta > 1.35) return;
-
-      const glow = Math.exp(-delta * 2.2) * (1.0 - clamp((delta - 1.0) / 0.35, 0, 1));
-      if (glow < 0.08) return;
-      const by = this.sampleTerrainHeight(ex, ez) + (isBuilding ? 1.4 : 0.85);
-      const pingR = (isBuilding ? 1.05 : 0.72) * (0.75 + (1.0 - glow) * 0.55);
-      const alertRed = getPalette().fx.attackRed;
-      // Bright phosphor contact blip + expanding target ring
-      this._pushBillboardQuad(
-        ex,
-        by,
-        ez,
-        0.42 * (0.6 + 0.5 * glow),
-        0.42 * (0.6 + 0.5 * glow),
-        camera,
-        alertRed,
-        2.2,
-        glow * 0.95,
-        1.0
-      );
-      pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, alertRed, 1.8, glow * 0.85, 3.0, 1);
+      if (dx * dx + dz * dz > r2 || !this._isWorldVisible(sim, ex, ez)) return;
+      const delta = (sweepAngle - Math.atan2(dz, dx) + TWO_PI * 2) % TWO_PI;
+      if (!reduced && delta > 1.35) return;
+      const glow = fade * (reduced ? 0.46 : Math.exp(-delta * 2.2));
+      if (glow < 0.06) return;
+      const by = this.sampleTerrainHeight(ex, ez) + (isBuilding ? 1.6 : 0.93);
+      const size = (isBuilding ? 1.7 : 1.08) * (0.76 + glow * 0.36);
+      const color = getPalette().fx.attackRed;
+      this._pushBillboardQuad(ex, by, ez, size, size, camera, color, 0.55, glow * 0.63, 1, 1);
+      this._pushBillboardQuad(ex, by, ez, size * 1.5, size * 0.47, camera, color, 0.45, glow, 46, 1);
     };
 
     forEachVisibleEnemyContact(this, sim, emitBlip);
@@ -1237,7 +1204,9 @@ export const fxPrimitivesMethods = {
     camera: CameraLike,
     col: RgbTuple,
     emissive: number,
-    alpha: number
+    alpha: number,
+    mode = 6,
+    age = 0
   ): void {
     const v = camera.view;
     const rx = v[0];
@@ -1263,8 +1232,9 @@ export const fxPrimitivesMethods = {
       col[2],
       emissive,
       alpha,
-      6.0,
-      0
+      mode,
+      0,
+      age
     );
   },
 
@@ -1516,23 +1486,27 @@ export const fxPrimitivesMethods = {
       pushAlignedGroundQuad(this, bx, by, bz, r, r, tierCol, 0.85 + (tier - 1) * 0.15, pulse, 14.0, 1, 1.0, tier / 4.0);
     }
 
-    // Active Recon Sweep Tactical Phosphor Radar Discs + Enemy Contact Pings
+    // The click-to-reveal Sat-Scan uses only live, allied recon zones.
     const stormActive = isIonStormActive(sim as unknown as VisibilitySimLike);
     const reconZones = sim?.reconZones || [];
     for (let i = 0; i < reconZones.length; i++) {
       const z = reconZones[i];
       if (!z || (z.life != null && z.life <= 0)) continue;
       if (z.team != null && !this._isFriendlyTeam(sim, z.team)) continue;
-      const zx = z.x ?? z.wx ?? 0;
-      const zz = z.z ?? z.wz ?? 0;
-      const zy = this.sampleTerrainHeight(zx, zz) + 0.18;
-      const baseZr = z.radius ?? (z.radiusTiles ?? 13) * TILE_SIZE;
-      const zr = stormActive ? baseZr * 0.5 : baseZr;
-      const fade = z.life != null && z.life < 1.2 ? clamp(z.life / 1.2, 0.1, 1.0) : 1.0;
-      const sweepSpeed = 1.95;
-      const sweepPhase = i * 1.7;
-      this._pushRadarDisc(zx, zy, zz, zr, PALETTE.vitrix.voltaicCore, 1.45, 0.78 * fade, sweepSpeed, sweepPhase);
-      this._pushRadarContactPings(sim, zx, zz, zr, time * sweepSpeed + sweepPhase, camera);
+      const reduced = isRenderReducedMotion(this) || Boolean(uiState?.reducedMotion);
+      const field = satScanField(z, time, stormActive, reduced);
+      const { x, z: cz, radius, age, angle, fade } = field;
+      const y = this.sampleTerrainHeight(x, cz) + 0.18;
+      const cyan = PALETTE.vitrix.voltaicMid;
+      this._pushRadarDisc(x, y, cz, radius, cyan, 0, 0.92 * fade, angle, age);
+      if (age >= 0 && age < 1.8) {
+        const flash = fade * (1 - age / 1.8);
+        const height = Math.min(radius * 1.45, 38);
+        this._pushVerticalColumn(x, y, cz, height, 2.6, camera, cyan, 0, flash, 49, age);
+        this._pushBillboardQuad(x, y, cz, 3.8, 3.8, camera, cyan, 0.9, 0.77 * flash, 1, 1);
+        this._pushBillboardQuad(x, y, cz, 5.5, 1.25, camera, cyan, 1, flash, 46, 1);
+      }
+      this._pushRadarContactPings(sim, x, cz, radius, angle, camera, fade, reduced);
     }
 
     // Orbiting LEO Starshield Constellation Phased-Array SAR Swath + Contact Pings
@@ -1563,7 +1537,7 @@ export const fxPrimitivesMethods = {
     const orderMarkers = uiState?.orderMarkers || [];
     for (let i = 0; i < orderMarkers.length; i++) {
       const om = orderMarkers[i];
-      if (!om) continue;
+      if (!om || om.kind === 'sat_scan') continue;
       const age = time - (om.bornAt ?? time);
       const dur = 0.65;
       if (age < 0 || age > dur) continue;

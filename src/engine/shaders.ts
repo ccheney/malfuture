@@ -33,6 +33,7 @@ import rtBlurFs from './shaders/rtBlur.frag?raw';
 import compositeFs from './shaders/composite.frag?raw';
 import fxOverlayVs from './shaders/fxOverlay.vert?raw';
 import unitStatus from './shaders/unitStatus.glsl?raw';
+import satScan from './shaders/satScan.glsl?raw';
 import blast from './shaders/blast.glsl?raw';
 import fxOverlayFs from './shaders/fxOverlay.frag?raw';
 import unitOutlineVs from './shaders/unitOutline.vert?raw';
@@ -77,6 +78,7 @@ export const COMPOSITE_FS: string = withCommonLighting(compositeFs);
 export const FX_OVERLAY_VS: string = withCommonLighting(fxOverlayVs);
 export const FX_OVERLAY_FS: string = withCommonLighting(fxOverlayFs)
   .replace('// @include ./blast.glsl', blast)
+  .replace('// @include ./satScan.glsl', satScan)
   .replace('// @include ./unitStatus.glsl', unitStatus);
 export const UNIT_OUTLINE_VS: string = withCommonLighting(unitOutlineVs);
 export const UNIT_OUTLINE_FS: string = withCommonLighting(unitOutlineFs);

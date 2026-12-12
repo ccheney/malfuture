@@ -2778,7 +2778,8 @@ export class InputController {
   }
 
   _castPowerAtPointer(powerId: string): void {
-    this._castAbilityAtPointer(powerId === 'catalyst_strike' ? 'catalyst' : 'recon', (sim, playerTeam, wx, wz) => {
+    const marker = powerId === 'recon_sweep' ? 'sat_scan' : powerId === 'catalyst_strike' ? 'catalyst' : 'recon';
+    this._castAbilityAtPointer(marker, (sim, playerTeam, wx, wz) => {
       if (this._dispatch('usePower', { powerId, wx, wz })) return true;
       return sim.castPower?.(playerTeam, powerId, wx, wz);
     });

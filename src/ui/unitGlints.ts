@@ -59,3 +59,12 @@ export function drawConditionGlints(
   }
   ctx.restore();
 }
+
+/** Immediate pointer feedback while waiting for the host to confirm a Sat-Scan. */
+export function drawScanGlint(ctx: CanvasRenderingContext2D, x: number, y: number, age: number): void {
+  if (age >= 0.46) return;
+  ctx.save();
+  ctx.globalAlpha = 1 - Math.max(0, age) / 0.46;
+  drawGlint(ctx, x, y, 7.6, '#71fff1');
+  ctx.restore();
+}
