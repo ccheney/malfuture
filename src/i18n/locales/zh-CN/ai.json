@@ -400,6 +400,8 @@
   "signage.cyber.sq_bazaar.sub": "霓虹夜市",
   "signage.cyber.marq_maglev.kicker": "轨交管理局",
   "signage.cyber.marq_maglev.sub": "磁浮 A 线",
+  "signage.guest.live": "直播中  //  战区广播",
+  "signage.guest.player": "嘉宾  ·  玩家{num}",
   "signage.cyber.marq_ticker.kicker": "行情实时流",
   "signage.cyber.marq_ticker.title": "{bountyText} · VTX {rate} {arrow}",
   "signage.cyber.marq_ticker.sub": "实时播报",

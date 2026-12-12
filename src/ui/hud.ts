@@ -60,7 +60,8 @@ import {
 } from '../game/input.js';
 import { MAP_SIZE, TILE_SIZE, clamp, projectToScreen, type ScreenProjection } from '../engine/math.js';
 import { listAmbientSoundtrackTracks } from '../engine/music.js';
-import { describeMapObject } from '../game/mapObjects.js';
+import { PICK_HEIGHT } from '../game/mapObjects.js';
+import { paintSiteReadout, siteReadout } from './siteReadout.js';
 import {
   getEntityBadgeIcon,
   getEntityInspectorData,
@@ -9117,11 +9118,10 @@ export class HUDController {
   _renderMapObjectInspector(sim: HudSimLike, uiState: Record<string, any>): void {
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const isObserver = this.readOnlyMode || playerTeam < 0;
-    const info = describeMapObject(sim as unknown as SimulationLike, uiState.selectedMapObject, playerTeam, {
-      observer: isObserver,
-    }) as (ReturnType<typeof describeMapObject> & Record<string, any>) | null;
+    const info = siteReadout(sim as unknown as SimulationLike, uiState.selectedMapObject, playerTeam, isObserver);
     if (!info) {
       uiState.selectedMapObject = null;
+      this._lastMapObjKey = '';
       this._setHidden('inspCardHidden', this.inspectorCard, true);
       this._lastInspectorKey = '';
       this._lastSquadKey = '';
@@ -9132,7 +9132,7 @@ export class HUDController {
     const accent = info.accentColor || '#f5c438';
     const emblemKey = `mapobj:${info.emblemKey || info.kind}`;
     const pct = clamp(Number(info.barRatio ?? 1) * 100, 0, 100);
-    const mapObjKey = `${emblemKey}|${info.title || ''}|${info.subtitle || ''}|${accent}|${info.barLabel || ''}|${info.barText || ''}|${info.barClass || ''}|${pct.toFixed(1)}|${(info.badges || []).join(',')}|${info.ringBadge || ''}|${info.benefit || ''}|${info.howToUse || ''}`;
+    const mapObjKey = `${info.id}|${info.canEject}|${emblemKey}|${info.title || ''}|${info.subtitle || ''}|${accent}|${info.barLabel || ''}|${info.barText || ''}|${info.barClass || ''}|${pct.toFixed(1)}|${(info.badges || []).join(',')}|${info.ringBadge || ''}|${info.benefit || ''}|${info.howToUse || ''}`;
     if (this._lastMapObjKey === mapObjKey) return;
     this._lastMapObjKey = mapObjKey;
 
@@ -9228,7 +9228,27 @@ export class HUDController {
         this._expBadgesEl.appendChild(sp);
       }
     }
-    if (this._expActionsEl) this._expActionsEl.replaceChildren();
+    this._expActionHandlers.clear();
+    const eject = this.cb.onEjectGarrison;
+    const canEject = Boolean(info.canEject && !isObserver && eject && this._expActionsEl);
+    if (this._expActionsEl) {
+      this._expActionsEl.replaceChildren();
+      if (canEject) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'comic-btn cmd-btn exp-action exp-eject';
+        button.textContent = t('uiHud.expInspector.ejectGarrison', undefined, 'EJECT GARRISON');
+        button.addEventListener('click', () => {
+          if (
+            !this.readOnlyMode &&
+            uiState.selectedMapObject?.kind === 'garrison' &&
+            uiState.selectedMapObject.id === info.id
+          )
+            eject?.(info.id);
+        });
+        this._expActionsEl.appendChild(button);
+      }
+    }
 
     if (this.inspectorHint) {
       this._domCache.inspHintBrief = true;
@@ -9263,7 +9283,7 @@ export class HUDController {
     if (this.cmdRally) this.cmdRally.hidden = true;
     if (this.cmdPowerToggle) this.cmdPowerToggle.hidden = true;
     if (this.cmdCancelConstruction) this.cmdCancelConstruction.hidden = true;
-    if (this.inspectorActionsEl) this.inspectorActionsEl.hidden = true;
+    if (this.inspectorActionsEl) this.inspectorActionsEl.hidden = !canEject;
   }
 
   _normalizeStance(raw: unknown): string {
@@ -10306,30 +10326,6 @@ export class HUDController {
     ctx.restore();
   }
 
-  _findCoverFieldForMapObject(
-    sim: HudSimLike,
-    ref: { kind: string; id: number | string } | null | undefined,
-    info: { x: number; z: number }
-  ): { id: string; x: number; z: number; radius: number; damageMult: number } | null {
-    if (!ref || sim.mutators?.sceneRules === false) return null;
-    const coverFields = Array.isArray(sim.map?.coverFields) ? sim.map.coverFields : [];
-    if (coverFields.length === 0) return null;
-    if (ref.kind === 'cover_field') {
-      return coverFields.find((cf) => cf && (cf.id === ref.id || String(cf.id) === String(ref.id))) || null;
-    }
-    if (ref.kind === 'vignette') {
-      return (
-        coverFields.find(
-          (cf) =>
-            cf &&
-            ((cf.siteId != null && String(cf.siteId) === String(ref.id)) ||
-              Math.hypot(cf.x - info.x, cf.z - info.z) <= (cf.radius || 6.5))
-        ) || null
-      );
-    }
-    return null;
-  }
-
   _drawCoverFieldPerimeter(
     ctx: CanvasRenderingContext2D,
     sim: HudSimLike,
@@ -10339,29 +10335,26 @@ export class HUDController {
     h: number,
     selected: boolean
   ): void {
-    const rad = cf.radius || 6.5;
-    const steps = 24;
-    const pts: Array<{ x: number; y: number }> = [];
-    for (let i = 0; i < steps; i++) {
-      const ang = (i / steps) * Math.PI * 2;
-      const wx = cf.x + Math.cos(ang) * rad;
-      const wz = cf.z + Math.sin(ang) * rad;
-      const wy = (sim.map?.getHeightAtWorld?.(wx, wz) ?? 0) + 0.25;
-      const scr = projectToScreen(wx, wy, wz, viewProj, w, h);
-      if (scr && scr.visible) pts.push({ x: scr.x, y: scr.y });
-    }
-    if (pts.length < 3) return;
+    const radius = cf.radius || 6.5;
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-    ctx.closePath();
-    if (!selected) ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = 'rgba(7, 11, 17, 0.78)';
-    ctx.lineWidth = selected ? 4.2 : 3.2;
+    for (let i = 0; i < 8; i++) {
+      for (let j = -2; j <= 2; j++) {
+        const angle = ((i + j * 0.09) * Math.PI) / 4;
+        const x = cf.x + Math.cos(angle) * radius,
+          z = cf.z + Math.sin(angle) * radius;
+        const y = (sim.map?.getHeightAtWorld?.(x, z) ?? 0) + 0.1;
+        const scr = projectToScreen(x, y, z, viewProj, w, h, this._projScratch);
+        if (!scr?.visible) break;
+        if (j === -2) ctx.moveTo(scr.x, scr.y);
+        else ctx.lineTo(scr.x, scr.y);
+      }
+    }
+    ctx.strokeStyle = 'rgba(7,16,22,.61)';
+    ctx.lineWidth = selected ? 3 : 2.5;
     ctx.stroke();
-    ctx.strokeStyle = '#3ef7ff';
-    ctx.lineWidth = selected ? 2.1 : 1.5;
+    ctx.strokeStyle = 'rgba(131,222,236,.83)';
+    ctx.lineWidth = selected ? 1.5 : 1;
     ctx.stroke();
     ctx.restore();
   }
@@ -10603,101 +10596,47 @@ export class HUDController {
     const sel = uiState?.selectedMapObject || null;
     const hov = uiState?.hoveredMapObject || null;
 
-    if (sel) {
-      const info = describeMapObject(sim as unknown as SimulationLike, sel, playerTeam, { observer: isObserver });
-      if (info) {
-        const cf = this._findCoverFieldForMapObject(sim, sel, info);
-        if (cf) {
-          this._drawCoverFieldPerimeter(ctx, sim, cf, viewProj, w, h, true);
-        }
-        const scr = projectToScreen(info.x, info.y + 0.6, info.z, viewProj, w, h, this._projScratch);
-        if (scr && scr.visible) {
-          const r = 24 + Math.sin(timeSec * 5) * 2.5;
-          const b = 8;
-          ctx.save();
-          ctx.strokeStyle = info.accentColor || '#f5c438';
-          ctx.lineWidth = 2.4;
-          const pts = [
-            [-r, -r, 1, 1],
-            [r, -r, -1, 1],
-            [r, r, -1, -1],
-            [-r, r, 1, -1],
-          ];
-          for (const [ox, oy, sx, sy] of pts) {
-            ctx.beginPath();
-            ctx.moveTo(scr.x + ox, scr.y + oy + sy * b);
-            ctx.lineTo(scr.x + ox, scr.y + oy);
-            ctx.lineTo(scr.x + ox + sx * b, scr.y + oy);
-            ctx.stroke();
-          }
-          if (cf) {
-            const drPct = Math.round((1 - (cf.damageMult ?? 0.78)) * 100);
-            const tag = t('uiHud.overlay.infantryCover', { pct: drPct }, `INFANTRY COVER · -${drPct}% DMG`);
-            ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
-            const tw = ctx.measureText(tag).width;
-            const bw = tw + 14;
-            const bx = clamp(Math.round(scr.x - bw * 0.5), 8, w - bw - 8);
-            const by = clamp(Math.round(scr.y - r - 24), 48, h - 40);
-            ctx.fillStyle = 'rgba(8, 13, 21, 0.92)';
-            ctx.fillRect(bx, by, bw, 18);
-            ctx.strokeStyle = '#3ef7ff';
-            ctx.lineWidth = 1.2;
-            ctx.strokeRect(bx, by, bw, 18);
-            ctx.fillStyle = '#3ef7ff';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(tag, bx + 7, by + 9);
-          }
-          ctx.restore();
-        }
+    const focus = (ref: typeof sel, selected: boolean) => {
+      const info = siteReadout(sim as unknown as SimulationLike, ref, playerTeam, isObserver);
+      if (!info) return;
+      if (info.cover) this._drawCoverFieldPerimeter(ctx, sim, info.cover, viewProj, w, h, selected);
+      const scr = projectToScreen(info.x, info.y, info.z, viewProj, w, h, this._projScratch);
+      if (!scr?.visible) return;
+      const baseX = scr.x,
+        baseY = scr.y;
+      const crown = projectToScreen(
+        info.x,
+        info.y + (PICK_HEIGHT[info.kind] ?? 2),
+        info.z,
+        viewProj,
+        w,
+        h,
+        this._projScratch
+      );
+      const crownY = Math.min(baseY - 18, crown?.y ?? baseY);
+      if (!selected) {
+        paintSiteReadout(ctx, info, baseX, baseY, w, h, crownY);
+        return;
       }
-    }
-
-    if (hov && (!sel || hov.kind !== sel.kind || hov.id !== sel.id)) {
-      const info = describeMapObject(sim as unknown as SimulationLike, hov, playerTeam, { observer: isObserver });
-      if (info) {
-        const cf = this._findCoverFieldForMapObject(sim, hov, info);
-        if (cf) {
-          this._drawCoverFieldPerimeter(ctx, sim, cf, viewProj, w, h, false);
-        }
-        const scr = projectToScreen(info.x, info.y + 1.8, info.z, viewProj, w, h, this._projScratch);
-        if (scr && scr.visible) {
-          const drPct = cf ? Math.round((1 - (cf.damageMult ?? 0.78)) * 100) : 0;
-          const label = cf
-            ? t(
-                'uiHud.overlay.infantryCoverHover',
-                { title: info.title, pct: drPct, radius: Math.round((cf.radius || 6.5) * 10) / 10 },
-                `${info.title} · INFANTRY -${drPct}% DMG (${Math.round((cf.radius || 6.5) * 10) / 10}u)`
-              )
-            : info.hoverLabel || info.title;
-          const showCrystalBar = hov.kind === 'vitrix_crystal' && typeof info.barRatio === 'number';
-          const boxH = showCrystalBar ? 25 : 20;
-          ctx.save();
-          ctx.font = '700 10.5px "JetBrains Mono", ui-monospace, monospace';
-          const tw = ctx.measureText(label).width;
-          const bw = tw + 16;
-          const bx = clamp(Math.round(scr.x - bw * 0.5), 8, w - bw - 8);
-          const by = clamp(Math.round(scr.y - (showCrystalBar ? 38 : 34)), 48, h - 40);
-          ctx.fillStyle = 'rgba(8, 13, 21, 0.92)';
-          ctx.fillRect(bx, by, bw, boxH);
-          ctx.strokeStyle = info.accentColor || '#2cf6ff';
-          ctx.lineWidth = 1.4;
-          ctx.strokeRect(bx, by, bw, boxH);
-          ctx.fillStyle = info.accentColor || '#ffffff';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, bx + 8, by + (showCrystalBar ? 10 : 10));
-          if (showCrystalBar) {
-            const barX = bx + 6;
-            const barY = by + boxH - 6;
-            const barW = Math.max(4, bw - 12);
-            const ratio = clamp(info.barRatio as number, 0, 1);
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-            ctx.fillRect(barX, barY, barW, 3);
-            ctx.fillStyle = info.accentColor || '#58ff7a';
-            ctx.fillRect(barX, barY, Math.max(1, Math.round(barW * ratio)), 3);
-          }
-          ctx.restore();
-        }
-      }
-    }
+      // The selected structure gets a restrained locator. The lower HUD
+      // carries the full description, leaving the playfield clear.
+      const pulse = uiState.reducedMotion ? 0 : Math.sin(timeSec * 3) * 1.5;
+      const x = Math.round(baseX),
+        y = Math.round(crownY - 10 + pulse);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x - 7, y - 4);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x + 7, y - 4);
+      ctx.strokeStyle = '#08131c';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = info.accentColor;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    };
+    if (sel) focus(sel, true);
+    if (hov && (!sel || hov.kind !== sel.kind || hov.id !== sel.id)) focus(hov, false);
   }
 }

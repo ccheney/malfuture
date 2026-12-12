@@ -3269,7 +3269,7 @@ async function main(): Promise<void> {
         const rawCallsign = callsigns[resolvedLocalTeam] || null;
         const localizedCallsign =
           rawCallsign && rawCallsign.toLowerCase() === 'commander'
-            ? t('uiFront.commanders.defaultCallsign', undefined, 'Commander')
+            ? t('uiFront.common.commander', undefined, 'Commander')
             : rawCallsign;
         const sectorToastInfo = {
           sectorName: getLocalizedMapName(mapId, mapGeo.name || MAPS[mapId]?.name || mapId),
@@ -5406,7 +5406,7 @@ async function main(): Promise<void> {
       runPlayerCommand('dropRelic', { unitIds });
       audio.playClick();
     },
-    onEjectGarrison: (strongpointId: number) => {
+    onEjectGarrison: (strongpointId: number | string) => {
       if (!sim || replayManager.playback) return;
       runPlayerCommand('ungarrison', { strongpointId });
       audio.playClick();

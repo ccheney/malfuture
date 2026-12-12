@@ -201,7 +201,7 @@ export function collectOwnedAnchors(
       kind: 'salvage_relay',
       id: sn.id ?? i + 1,
       label: t('uiHud.anchors.relay', undefined, 'RELAY'),
-      ruleTag: t('uiHud.anchors.rule.relay', undefined, '+1.6 ALY/s'),
+      ruleTag: t('uiHud.anchors.rule.relay', undefined, '+2 ALY/s'),
       x: sn.x ?? 0,
       z: sn.z ?? 0,
     });

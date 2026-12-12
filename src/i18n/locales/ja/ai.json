@@ -400,6 +400,8 @@
   "signage.cyber.sq_bazaar.sub": "夜市通り",
   "signage.cyber.marq_maglev.kicker": "交通管理局",
   "signage.cyber.marq_maglev.sub": "リニアA線",
+  "signage.guest.live": "生放送  //  セクターラジオ",
+  "signage.guest.player": "ゲスト  ·  P{num}",
   "signage.cyber.marq_ticker.kicker": "相場速報",
   "signage.cyber.marq_ticker.title": "{bountyText} · VTX {rate} {arrow}",
   "signage.cyber.marq_ticker.sub": "リアルタイム配信",

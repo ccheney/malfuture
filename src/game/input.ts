@@ -798,6 +798,10 @@ export class InputController {
   _wallDragStartTz: number | undefined;
   _lastWallTileKey: string;
   _lastHoverPickAt = 0;
+  private _mapHoverQueued = false;
+  private _mapHoverCamera = new Float32Array(16);
+  private _mapHoverActive = false;
+  private _mapHoverPov: unknown;
   _cachedCanvasRect: { left: number; top: number; width: number; height: number } | null = null;
   _canvasResizeObserver: ResizeObserver | null = null;
   _pointerOverHud = false;
@@ -1428,7 +1432,63 @@ export class InputController {
     }
   }
 
+  private _mapViewer(sim: InputSimLike): number {
+    const pov = this.uiState.observerPovTeam;
+    return this.readOnly && typeof pov === 'number' ? pov : this._getLocalTeam(sim);
+  }
+
+  private _leaveMap(): void {
+    this._mapHoverActive = false;
+    this._mapHoverQueued = false;
+    this.uiState.hoveredMapObject = null;
+  }
+
+  // Preserve the last sample of a burst of pointer moves, and repick if
+  // the map pans under a stationary cursor. Unit and building hits retain
+  // precedence over neutral structures, as they do for a click.
+  private _refreshMapHover(now: number): void {
+    if (this._lastHoverPickAt && now - this._lastHoverPickAt < 60) return;
+    const vp = this.camera.viewProj;
+    if (!vp || this._pointerOverHud || this.uiState.marquee.active || this.uiState.mode !== 'normal') {
+      this.uiState.hoveredMapObject = null;
+      return;
+    }
+    if (!this._mapHoverQueued && this._mapHoverPov === this.uiState.observerPovTeam) {
+      let changed = false;
+      for (let i = 0; i < 16; i++)
+        if (this._mapHoverCamera[i] !== vp[i]) {
+          changed = true;
+          break;
+        }
+      if (!changed) return;
+    }
+    this._lastHoverPickAt = now;
+    this._mapHoverQueued = false;
+    this._mapHoverCamera.set(vp);
+    this._mapHoverPov = this.uiState.observerPovTeam;
+    const sim = this.getSim(),
+      x = this.pointerClientX,
+      y = this.pointerClientY;
+    if (!sim || this._pickUnitAtScreen(sim, x, y) || this._pickBuildingAtScreen(sim, x, y)) {
+      this.uiState.hoveredMapObject = null;
+      return;
+    }
+    const rect = this._getCanvasRect();
+    const hit = pickMapObjectAtScreen(
+      sim as SimulationLike,
+      this._mapViewer(sim),
+      x,
+      y,
+      vp,
+      rect.width || 1,
+      rect.height || 1,
+      this.screenToWorld(x, y)
+    );
+    this.uiState.hoveredMapObject = hit ? { kind: hit.kind, id: hit.id } : null;
+  }
+
   resetInputState() {
+    this._leaveMap();
     this.keysDown.clear();
     this._ctrlShortcutSawPan = false;
     if (!this.isPointerLocked()) {
@@ -1479,6 +1539,7 @@ export class InputController {
     this.canvas.addEventListener(
       'pointerleave',
       () => {
+        this._leaveMap();
         this._clearPropHover();
       },
       opts
@@ -1795,34 +1856,9 @@ export class InputController {
           if (this.uiState.hoverPropId != null) {
             this._clearPropHover();
           }
-          const nowMs = performance.now();
-          if (!this._lastHoverPickAt || nowMs - this._lastHoverPickAt >= 75) {
-            this._lastHoverPickAt = nowMs;
-            const sim = this.getSim();
-            if (sim && !this.uiState.marquee.active && this.camera.viewProj) {
-              const playerTeam = this._getLocalTeam(sim);
-              const hitUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY);
-              const hitBuilding = hitUnit
-                ? null
-                : this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY);
-              if (hitUnit || hitBuilding) {
-                this.uiState.hoveredMapObject = null;
-              } else {
-                const canvasRect = this._getCanvasRect();
-                const mapObj = pickMapObjectAtScreen(
-                  sim as SimulationLike,
-                  playerTeam,
-                  this.pointerClientX,
-                  this.pointerClientY,
-                  this.camera.viewProj,
-                  canvasRect.width || 1,
-                  canvasRect.height || 1,
-                  this.screenToWorld(this.pointerClientX, this.pointerClientY)
-                );
-                this.uiState.hoveredMapObject = mapObj ? { kind: mapObj.kind, id: mapObj.id } : null;
-              }
-            }
-          }
+          this._mapHoverActive = true;
+          this._mapHoverQueued = true;
+          this._refreshMapHover(nowHoverMs);
         }
       },
       opts
@@ -2962,7 +2998,7 @@ export class InputController {
         const clickRect = this._getCanvasRect();
         const mapObj = pickMapObjectAtScreen(
           sim as SimulationLike,
-          playerTeam,
+          this._mapViewer(sim),
           this.pointerClientX,
           this.pointerClientY,
           this.camera.viewProj,
@@ -4568,6 +4604,8 @@ export class InputController {
     } else if (this._moveHoverDirty && this.uiState.mode === 'attackMove') {
       this._moveHoverDirty = false;
       this._updateAttackMoveHover();
+    } else if (this._mapHoverActive && this.pointerInside && !this._midDragging) {
+      this._refreshMapHover(performance.now());
     }
     this._syncVirtualCursorState();
   }

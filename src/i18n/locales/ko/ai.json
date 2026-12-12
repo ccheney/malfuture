@@ -400,6 +400,8 @@
   "signage.cyber.sq_bazaar.sub": "야시장",
   "signage.cyber.marq_maglev.kicker": "교통 관제국",
   "signage.cyber.marq_maglev.sub": "자기부상 A선",
+  "signage.guest.live": "생방송  //  구역 라디오",
+  "signage.guest.player": "게스트  ·  P{num}",
   "signage.cyber.marq_ticker.kicker": "시세 속보",
   "signage.cyber.marq_ticker.title": "{bountyText} · VTX {rate} {arrow}",
   "signage.cyber.marq_ticker.sub": "실시간 피드",

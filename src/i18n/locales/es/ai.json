@@ -400,6 +400,8 @@
   "signage.cyber.sq_bazaar.sub": "MERCADO NOCTURNO",
   "signage.cyber.marq_maglev.kicker": "AUTORIDAD TRÁNSITO",
   "signage.cyber.marq_maglev.sub": "LÍNEA MAGLEV A",
+  "signage.guest.live": "EN DIRECTO  //  RADIO SECTOR",
+  "signage.guest.player": "INVITADO  ·  J{num}",
   "signage.cyber.marq_ticker.kicker": "PULSO MERCADO",
   "signage.cyber.marq_ticker.title": "{bountyText} · VTX {rate} {arrow}",
   "signage.cyber.marq_ticker.sub": "EN VIVO",

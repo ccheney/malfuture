@@ -400,6 +400,8 @@
   "signage.cyber.sq_bazaar.sub": "NIGHT MARKET",
   "signage.cyber.marq_maglev.kicker": "TRANSIT AUTHORITY",
   "signage.cyber.marq_maglev.sub": "MAGLEV LINE A",
+  "signage.guest.live": "ON AIR  //  SECTOR RADIO",
+  "signage.guest.player": "GUEST  ·  P{num}",
   "signage.cyber.marq_ticker.kicker": "MARKET FEED",
   "signage.cyber.marq_ticker.title": "{bountyText} · VTX {rate} {arrow}",
   "signage.cyber.marq_ticker.sub": "LIVE FEED",

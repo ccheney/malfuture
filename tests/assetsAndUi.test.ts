@@ -918,11 +918,16 @@ test('Faction building/unit names, short labels, upgrades, and prereqs use consi
   );
 });
 
-// 66. All 27 Wave 1 Expansion 3D Models Exist & Have Valid Finite Geometry (includes maglev_car)
-test('All 27 Expansion 3D models in buildCpuModels().expansion contain finite non-empty geometry', () => {
+// 66. All 31 Wave 1 Expansion 3D Models Exist & Have Valid Finite Geometry (includes maglev_car)
+test('All 31 Expansion 3D models in buildCpuModels().expansion contain finite non-empty geometry', () => {
   const lib = buildCpuModels();
   assert.ok(lib.expansion, 'Model library must expose expansion category');
-  assert.equal(EXPANSION_MODEL_IDS.length, 27, 'Must define all 27 Wave 1 expansion model IDs');
+  assert.equal(
+    EXPANSION_MODEL_IDS.length,
+    31,
+    'Include the two district landmarks and two new cache types with the original 27 models'
+  );
+  assert.deepEqual(Object.keys(lib.expansion).sort(), [...EXPANSION_MODEL_IDS].sort());
   for (const id of EXPANSION_MODEL_IDS) {
     const m = lib.expansion[id];
     assert.ok(m && m.parts, `Missing expansion 3D model: ${id}`);
@@ -3116,9 +3121,9 @@ test('Issue #61: 100% of rule kits have ring, FoW-gated minimap glyph, and numer
     { ref: { kind: 'sacred_site' as const, id: 1 }, expect: /3 sacred resonators|4\.5s/i },
     { ref: { kind: 'waystation' as const, id: 1 }, expect: /5u|freight/i },
     { ref: { kind: 'vault' as const, id: 1 }, expect: /guard/i },
-    { ref: { kind: 'cache' as const, id: 1 }, expect: /\+220 alloy/i },
+    { ref: { kind: 'cache' as const, id: 1 }, expect: /\+120 to \+260 Alloy/i },
     { ref: { kind: 'relic' as const, id: 1 }, expect: /\+20%|300s/i },
-    { ref: { kind: 'stealth_park' as const, id: 1 }, expect: /4\.5-tile/i },
+    { ref: { kind: 'stealth_park' as const, id: 1 }, expect: /4\.5u close detection/i },
   ];
   for (const cc of cardChecks) {
     const desc = describeMapObject(ruleSimLike, cc.ref, 0);

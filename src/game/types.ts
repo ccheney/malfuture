@@ -1808,6 +1808,16 @@ export interface SimulationLike {
     craterDepth?: Float32Array;
     worldGraph?: WorldGraph;
     coverFields?: CoverField[];
+    seepNodes?: Array<{
+      id?: number | string;
+      x?: number;
+      z?: number;
+      tx: number;
+      tz: number;
+      reserve?: number;
+      maxReserve?: number;
+      variant?: number;
+    }>;
     breachPortals?: SiegePortalDef[];
     roleSpawns?: RoleSpawns;
     citadelBlueprint?: CitadelBlueprintHint | Record<string, unknown>;
@@ -1996,9 +2006,11 @@ export type MapObjectKind =
   | 'transformer'
   | 'crashed_hulk'
   | 'stealth_park'
+  | 'cover_field'
   | 'cryo_leak'
   | 'cryo_pump_station'
   | 'scrap_field'
+  | 'seep'
   | 'vitrix_crystal';
 
 export interface MapObjectStub {
@@ -2017,6 +2029,14 @@ export interface MapObjectDescription {
   id: number | string;
   title: string;
   hoverLabel?: string;
+  canEject?: boolean;
+  capacity?: string;
+  owner?: number;
+  ownerLabel?: string;
+  captureProgress?: number;
+  cover?: CoverField;
+  condition?: 'sealed' | 'tapped' | 'steam' | 'venting' | 'idle';
+  secondsLeft?: number;
   subtitle: string;
   ringBadge: string;
   accentColor: string;
@@ -2057,7 +2077,7 @@ export interface HudCallbacks {
   onCallDropBunker?: () => void;
   onCallSkyDrop?: () => void;
   onDropCore?: (unitIds: number[]) => void;
-  onEjectGarrison?: (strongpointId: number) => void;
+  onEjectGarrison?: (strongpointId: number | string) => void;
   onHackBridge?: (sapperId: number, bridgeId: number) => void;
   onInfiltrateLab?: (sapperId: number, buildingId: number) => void;
   onJumpToTarget?: (pos: { x: number; z: number }) => void;

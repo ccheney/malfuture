@@ -400,6 +400,8 @@
   "signage.cyber.sq_bazaar.sub": "НОЧНОЙ РЫНОК",
   "signage.cyber.marq_maglev.kicker": "УПРАВЛЕНИЕ ТРАНЗИТА",
   "signage.cyber.marq_maglev.sub": "МАГЛЕВ ЛИНИЯ А",
+  "signage.guest.live": "В ЭФИРЕ  //  РАДИО СЕКТОРА",
+  "signage.guest.player": "ГОСТЬ  ·  И{num}",
   "signage.cyber.marq_ticker.kicker": "БИРЖЕВАЯ ЛЕНТА",
   "signage.cyber.marq_ticker.title": "{bountyText} · VTX {rate} {arrow}",
   "signage.cyber.marq_ticker.sub": "ПРЯМОЙ ЭФИР",

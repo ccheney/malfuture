@@ -400,6 +400,8 @@
   "signage.cyber.sq_bazaar.sub": "NACHTMARKT",
   "signage.cyber.marq_maglev.kicker": "TRANSITBEHÖRDE",
   "signage.cyber.marq_maglev.sub": "MAGLEV-LINIE A",
+  "signage.guest.live": "AUF SENDUNG  //  SEKTORFUNK",
+  "signage.guest.player": "GAST  ·  S{num}",
   "signage.cyber.marq_ticker.kicker": "MARKT-FEED",
   "signage.cyber.marq_ticker.title": "{bountyText} · VTX {rate} {arrow}",
   "signage.cyber.marq_ticker.sub": "LIVE-FEED",
