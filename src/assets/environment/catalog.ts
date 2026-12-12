@@ -1,3 +1,9 @@
+import { buildTraces, traceTypes } from './traces.js';
+import { buildRoadside, roadsideTypes } from './roadside.js';
+import { buildReclamation, relicTypes } from './reclamation.js';
+import { buildFrontier, frontierTypes } from './frontier.js';
+import { buildFarmland, cropTypes, ruralTypes } from './farmland.js';
+import { buildWoodlands, woodlandTypes, understoryTypes } from './woodlands.js';
 import { buildMarinas, marinas } from './marina.js';
 import { buildOutposts, outpostVariants } from './outposts.js';
 import { buildIndustries, industries } from './industries.js';
@@ -19,6 +25,9 @@ export const variants: Record<string, string[]> = {
   ...landscapeVariants,
   ...streetVariants,
 };
+export const softScenery = new Set(
+  [woodlandTypes, understoryTypes, traceTypes, cropTypes].flatMap((types) => Object.values(types).flat())
+);
 export const variantSource: Record<string, string> = Object.fromEntries(
   Object.entries(variants).flatMap(([id, skins]) => skins.map((skin) => [skin, id]))
 );
@@ -27,6 +36,14 @@ export const variantSource: Record<string, string> = Object.fromEntries(
 // alternates live alongside them in the GPU library, never in saves or packets.
 export function createEnvironment(props: ModelMap<CpuMesh>) {
   const alternatives = [
+    ...Object.values(woodlandTypes).flat(),
+    ...Object.values(understoryTypes).flat(),
+    ...Object.values(cropTypes).flat(),
+    ...Object.values(frontierTypes).flat(),
+    ...Object.values(relicTypes).flat(),
+    ...Object.values(roadsideTypes).flat(),
+    ...Object.values(traceTypes).flat(),
+    ...ruralTypes,
     ...marinas,
     ...trackFurniture,
     ...newTowers,
@@ -38,6 +55,12 @@ export function createEnvironment(props: ModelMap<CpuMesh>) {
     ...Object.values(districtSkins).flat(),
   ];
   const scenery: ModelMap<CpuMesh> = {};
+  buildWoodlands(props);
+  buildFarmland(props);
+  buildFrontier(props);
+  buildReclamation(props);
+  buildRoadside(props);
+  buildTraces(props);
   buildMarinas(props);
   buildTrackFurniture(props);
   buildEstates(props);
