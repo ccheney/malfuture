@@ -1576,6 +1576,7 @@ export const netCommandsMethods = {
         ufm.msh = r1(u.maxShieldHp);
       }
       if ((u.shieldRegenDelay ?? 0) > 0) ufm.srd = r1(u.shieldRegenDelay);
+      if (u.takingRad) ufm.rad = 1;
       if ((u.scrapTier ?? 0) > 0) ufm.st = u.scrapTier;
       if ((u.corrosionStacks ?? 0) > 0) ufm.cs = u.corrosionStacks;
       if ((u.corrosionTimer ?? 0) > 0) ufm.ct = r1(u.corrosionTimer);

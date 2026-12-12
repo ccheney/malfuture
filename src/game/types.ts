@@ -1289,6 +1289,7 @@ export interface UnitState {
   maxShieldHp?: number;
   shieldRegenDelay?: number;
   scrapTier?: number;
+  takingRad?: boolean;
   corrosionStacks?: number;
   corrosionTimer?: number;
   anchored?: boolean;

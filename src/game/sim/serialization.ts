@@ -176,6 +176,7 @@ type SavedFactionUnitFields = Partial<
     | 'shieldHp'
     | 'maxShieldHp'
     | 'shieldRegenDelay'
+    | 'takingRad'
     | 'scrapTier'
     | 'corrosionStacks'
     | 'corrosionTimer'
@@ -1093,6 +1094,7 @@ export const serializationMethods = {
         ...(u.shieldHp !== undefined ? { shieldHp: u.shieldHp } : {}),
         ...(u.maxShieldHp !== undefined ? { maxShieldHp: u.maxShieldHp } : {}),
         ...(u.shieldRegenDelay !== undefined ? { shieldRegenDelay: u.shieldRegenDelay } : {}),
+        ...(u.takingRad ? { takingRad: true } : {}),
         ...(u.scrapTier !== undefined ? { scrapTier: u.scrapTier } : {}),
         ...(u.corrosionStacks !== undefined ? { corrosionStacks: u.corrosionStacks } : {}),
         ...(u.corrosionTimer !== undefined ? { corrosionTimer: u.corrosionTimer } : {}),
@@ -1708,6 +1710,7 @@ export const serializationMethods = {
         if (typeof su.shieldRegenDelay === 'number' && Number.isFinite(su.shieldRegenDelay)) {
           u.shieldRegenDelay = su.shieldRegenDelay;
         }
+        u.takingRad = Boolean(su.takingRad);
         if (typeof su.scrapTier === 'number' && Number.isFinite(su.scrapTier)) u.scrapTier = su.scrapTier;
         if (typeof su.corrosionStacks === 'number' && Number.isFinite(su.corrosionStacks)) {
           u.corrosionStacks = su.corrosionStacks;

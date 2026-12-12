@@ -542,6 +542,7 @@ export const netSnapshotApplyMethods = {
             u.maxShieldHp = typeof ufm.msh === 'number' ? ufm.msh : 0;
             u.shieldHp = typeof ufm.sh === 'number' ? ufm.sh : 0;
             u.shieldRegenDelay = typeof ufm.srd === 'number' ? ufm.srd : 0;
+            u.takingRad = Boolean(ufm.rad);
             u.scrapTier = typeof ufm.st === 'number' ? ufm.st : 0;
             u.corrosionStacks = typeof ufm.cs === 'number' ? ufm.cs : 0;
             u.corrosionTimer = typeof ufm.ct === 'number' ? ufm.ct : 0;
@@ -577,6 +578,7 @@ export const netSnapshotApplyMethods = {
             u.maxShieldHp = 0;
             u.shieldHp = 0;
             u.shieldRegenDelay = 0;
+            u.takingRad = false;
             u.scrapTier = 0;
             u.corrosionStacks = 0;
             u.corrosionTimer = 0;

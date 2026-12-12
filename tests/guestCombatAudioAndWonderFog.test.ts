@@ -293,3 +293,21 @@ test('Wonder Ascendance countdown clears Fog of War around the Wonder for all te
     'live vision over destroyed Wonder drops back to explored fog'
   );
 });
+
+test('Radiation exposure survives a save and clears on the guest when the hazard ends', () => {
+  const { host, guest } = createHostAndGuest(117);
+  const unit = host.spawnUnit(0, 'droid', 100, 100)!;
+  unit.takingRad = true;
+  const saved = host.serializeState();
+  const deliver = () => {
+    const bytes = encodeBinarySnapshot(host.packNetSnapshot(0))!;
+    guest.applyNetSnapshot(decodeBinarySnapshot(bytes)!, host.tick);
+    return guest.units.find((u) => u.id === unit.id)?.takingRad;
+  };
+  assert.equal(deliver(), true);
+  unit.takingRad = false;
+  host.step();
+  assert.equal(deliver(), false);
+  assert.equal(host.restoreState(saved), true);
+  assert.equal(host.units.find((u) => u.id === unit.id)?.takingRad, true);
+});
