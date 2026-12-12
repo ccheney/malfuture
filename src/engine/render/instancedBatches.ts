@@ -6,7 +6,7 @@
 
 import { indexGroundCover, releaseGroundCover } from './groundCover.js';
 import { variantSource, softScenery } from '../../assets/environment/catalog.js';
-import { ClipPlanes, packVisibleProps, propRadius, type PropViews } from './propCulling.js';
+import { ClipPlanes, frameViews, packVisibleProps, propRadius } from './propCulling.js';
 import { TILE_SIZE, clamp } from '../math.js';
 import { isSolarpunkMap } from '../../assets/palette.js';
 import { drawInstancedPartList, uploadBufferSlice } from './partBatchPool.js';
@@ -32,8 +32,6 @@ import {
 } from './programsAndBuffers.js';
 
 export { DEAD_COLOR_STYLE, isDeadPropColorStyle };
-
-const propViews = new WeakMap<RendererContext, PropViews>();
 
 interface DebrisPackItem {
   bornAt?: number;
@@ -616,7 +614,6 @@ export const instancedBatchesMethods = {
     shadowBounds: CullBounds,
     camera?: CameraLike
   ): void {
-    if (this._propBatches.length === 0) return;
     const CHUNK_GRID = 8;
     const chunkSize = Math.max(1, this.mapWorldSize / CHUNK_GRID);
 
@@ -638,20 +635,23 @@ export const instancedBatchesMethods = {
       return [lo, hi];
     };
 
-    let views = propViews.get(this);
+    let views = frameViews.get(this);
     let viewsChanged = false;
     if (camera?.viewProj && this._lightViewProj) {
       if (!views) {
-        views = { camera: new ClipPlanes(), light: new ClipPlanes() };
-        propViews.set(this, views);
+        views = { camera: new ClipPlanes(), light: new ClipPlanes(), outlined: new ClipPlanes() };
+        frameViews.set(this, views);
       }
       const cameraChanged = views.camera.update(camera.viewProj);
+      // Outlines move up to 2.85 CSS pixels at up to 3x resolution.
+      views.outlined.update(camera.viewProj, 18 / Math.max(1, this.width), 18 / Math.max(1, this.height));
       viewsChanged = views.light.update(this._lightViewProj) || cameraChanged;
     } else if (views) {
-      propViews.delete(this);
+      frameViews.delete(this);
       views = undefined;
       viewsChanged = true;
     }
+    if (this._propBatches.length === 0) return;
     const [camMaskLo, camMaskHi] = computeChunkMask(camBounds);
     const [rawShadowLo, rawShadowHi] = computeChunkMask(shadowBounds);
     const unionMaskLo = (camMaskLo | rawShadowLo) >>> 0;

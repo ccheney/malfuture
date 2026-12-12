@@ -1,5 +1,5 @@
 import { VERTEX_STRIDE_FLOATS } from '../gl.js';
-import type { ModelPartLike, PropBatch } from './programsAndBuffers.js';
+import type { ModelPartLike, PropBatch, RendererContext } from './programsAndBuffers.js';
 
 // Prop and shadow vertex shaders rotate turbine blades in XY, dishes and
 // crane jibs in XZ. Bound the entire orbit about the UV pivot, including
@@ -33,9 +33,11 @@ export function propRadius(parts: ModelPartLike[], heightScale: number): number 
 export class ClipPlanes {
   private readonly matrix = new Float32Array(16).fill(NaN);
   private readonly planes = new Float64Array(24);
+  private padX = 0;
+  private padY = 0;
 
-  update(m: Float32Array): boolean {
-    let changed = false;
+  update(m: Float32Array, padX = 0, padY = 0): boolean {
+    let changed = padX !== this.padX || padY !== this.padY;
     for (let i = 0; i < 16; i++) {
       if (this.matrix[i] !== m[i]) {
         changed = true;
@@ -44,18 +46,22 @@ export class ClipPlanes {
     }
     if (!changed) return false;
     this.matrix.set(m);
+    this.padX = padX;
+    this.padY = padY;
     for (let i = 0; i < 6; i++) {
       const row = i >> 1;
       const sign = i % 2 ? -1 : 1;
-      const x = m[3] + sign * m[row];
-      const y = m[7] + sign * m[row + 4];
-      const z = m[11] + sign * m[row + 8];
+      // A post-projection offset of d in NDC extends this side to (1 + d) * w.
+      const w = row === 0 ? 1 + padX : row === 1 ? 1 + padY : 1;
+      const x = m[3] * w + sign * m[row];
+      const y = m[7] * w + sign * m[row + 4];
+      const z = m[11] * w + sign * m[row + 8];
       const inv = 1 / Math.hypot(x, y, z);
       const p = i * 4;
       this.planes[p] = x * inv;
       this.planes[p + 1] = y * inv;
       this.planes[p + 2] = z * inv;
-      this.planes[p + 3] = (m[15] + sign * m[row + 12]) * inv;
+      this.planes[p + 3] = (m[15] * w + sign * m[row + 12]) * inv;
     }
     return true;
   }
@@ -73,6 +79,13 @@ export interface PropViews {
   camera: ClipPlanes;
   light: ClipPlanes;
 }
+
+export interface FrameViews extends PropViews {
+  outlined: ClipPlanes;
+}
+
+// Shared by the main instance passes, including frames with no static props.
+export const frameViews = new WeakMap<RendererContext, FrameViews>();
 
 // Reclassify after camera/sun motion but upload only if membership changed.
 // Camera instances occupy the prefix shared by both passes. Anything else

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { entityPassMethods } from '../src/engine/render/entityPass.js';
+import { ClipPlanes, frameViews } from '../src/engine/render/propCulling.js';
+import { visiblePartPasses, OUTLINE, SHADOW, SURFACE } from '../src/engine/render/entityInstances.js';
 import type {
   CameraLike,
   ModelPartLike,
@@ -351,6 +353,61 @@ test('pooled renderables drop enemies leaving vision, even on frames with no sha
     draws.map((d) => d.positions),
     [[8], [8], [8]]
   );
+});
+
+function testViews() {
+  const matrix = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+  const views = { camera: new ClipPlanes(), light: new ClipPlanes(), outlined: new ClipPlanes() };
+  views.camera.update(matrix);
+  views.outlined.update(matrix, 0.1, 0.1);
+  matrix[12] = -6;
+  views.light.update(matrix);
+  return views;
+}
+
+test('clipping a first occurrence preserves later geometry order and off-camera casters', () => {
+  const { ctx, frame, draws } = renderer();
+  frameViews.set(ctx, testViews());
+  const point = { minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0 };
+  const a = { ...mesh(), bounds: point };
+  const b = { ...mesh(9), bounds: point };
+  const list = [item(1, a), item(2, b), item(3, a), item(4, b), item(5, mesh(12))];
+  const positions = [100, 0.25, -0.5, 6, 110];
+  list.forEach((entry, i) => {
+    entry.wx = positions[i];
+    entry.wy = entry.wz = 0;
+  });
+  frame(list);
+  assert.deepEqual(
+    draws.map((d) => [d.pass, d.positions]),
+    [
+      ['shadow', [6]],
+      ['shadow', [110]],
+      ['surface', [-0.5]],
+      ['surface', [0.25]],
+      ['surface', [110]],
+      ['outline', [-0.5]],
+      ['outline', [0.25]],
+      ['outline', [110]],
+    ]
+  );
+  // Only the part without bounds fails open. No stale batches survive a cull.
+  frame(list.slice(0, 1), false);
+  assert.equal(draws.length, 0);
+});
+
+test('clip bounds cover mirrored and sheared parts, and allow outlines past the camera edge', () => {
+  const views = testViews();
+  const m = Float32Array.of(-2, 0, 0, 0, 4, 1, 0, 0, 0, 0, 1, 0, 6, 0, 0, 1);
+  const box = { minX: 1, maxX: 2, minY: -1, maxY: 0, minZ: 0, maxZ: 0 };
+  assert.equal(visiblePartPasses(views, box, m, SURFACE), SURFACE);
+  m[12] = 1.1;
+  const point = { minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0 };
+  assert.equal(visiblePartPasses(views, point, m, SURFACE | SHADOW), 0);
+  assert.equal(visiblePartPasses(views, point, m, SURFACE | OUTLINE), SURFACE | OUTLINE);
+  m[12] = 6;
+  assert.equal(visiblePartPasses(views, point, m, SURFACE | OUTLINE | SHADOW), SHADOW);
+  assert.equal(visiblePartPasses(views, point, m, SURFACE), 0);
 });
 
 test('instance transfers skip identical rows, replace a middle range and survive changing pass subsets', () => {

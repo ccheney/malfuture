@@ -7,7 +7,8 @@ import {
   ENTITY_SHADOW_STRIDE_FLOATS,
   uploadBufferSlice,
 } from './partBatchPool.js';
-import type { ModelPartLike, RenderableItem, RendererContext } from './programsAndBuffers.js';
+import type { MeshBounds, ModelPartLike, RenderableItem, RendererContext } from './programsAndBuffers.js';
+import type { FrameViews } from './propCulling.js';
 
 export const SHADOW = 1;
 export const SURFACE = 2;
@@ -18,6 +19,28 @@ export type EntityPass = typeof SHADOW | typeof SURFACE | typeof OUTLINE;
 export const ENTITY_INSTANCE_FLOATS = ENTITY_GBUF_STRIDE_FLOATS + 4;
 const STRIDE_BYTES = ENTITY_INSTANCE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
 const INITIAL_CAPACITY = 4;
+
+// Test the articulated mesh after applying its final affine transform. The
+// absolute linear rows bound the extents even with shear or a negative scale.
+export function visiblePartPasses(views: FrameViews, bounds: MeshBounds, m: Float32Array, flags: number): number {
+  const cx = (bounds.minX + bounds.maxX) * 0.5;
+  const cy = (bounds.minY + bounds.maxY) * 0.5;
+  const cz = (bounds.minZ + bounds.maxZ) * 0.5;
+  const x = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
+  const y = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
+  const z = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
+  const hx = bounds.maxX - cx;
+  const hy = bounds.maxY - cy;
+  const hz = bounds.maxZ - cz;
+  const dx = Math.abs(m[0]) * hx + Math.abs(m[4]) * hy + Math.abs(m[8]) * hz;
+  const dy = Math.abs(m[1]) * hx + Math.abs(m[5]) * hy + Math.abs(m[9]) * hz;
+  const dz = Math.abs(m[2]) * hx + Math.abs(m[6]) * hy + Math.abs(m[10]) * hz;
+  const r = Math.sqrt(dx * dx + dy * dy + dz * dz) + 0.05;
+  const camera = flags & OUTLINE ? views.outlined : views.camera;
+  if (flags & SURFACE && !camera.intersects(x, y, z, r)) flags &= SHADOW;
+  if (flags & SHADOW && !views.light.intersects(x, y, z, r)) flags &= ~SHADOW;
+  return flags;
+}
 
 class InstanceBuffer {
   buffer: WebGLBuffer | null = null;
@@ -66,6 +89,7 @@ export class EntityPartBatch {
   private bits = new Uint32Array(this.data.buffer);
   flags = new Uint8Array(INITIAL_CAPACITY);
   count = 0;
+  queued = 0;
   passes = 0;
   common = 0;
   residentPasses = 0;
@@ -193,29 +217,33 @@ export class EntityFrame {
     this.seq = seq ?? 0;
     this.list = list;
     this.consumed = pass;
-    for (const batch of this.shadow) batch.count = 0;
-    for (const batch of this.surface) batch.count = 0;
+    for (const batch of this.shadow) batch.queued = 0;
+    for (const batch of this.surface) batch.queued = 0;
     this.shadow.length = this.surface.length = this.outline.length = 0;
     this.shadowFallback.length = this.surfaceFallback.length = this.outlineFallback.length = 0;
     return true;
   }
 
-  append(batch: EntityPartBatch, flags: number): number {
-    const row = batch.count;
-    if (!row) {
-      batch.common = flags;
+  append(batch: EntityPartBatch, eligible: number, flags: number): number {
+    // First occurrence determines the draw order, including depth ties and
+    // alpha blended outlines. Queue the geometry before clipping its rows.
+    if (!batch.queued) {
+      batch.count = 0;
       batch.passes = 0;
       batch.residentPasses = 0;
     }
-    const first = flags & ~batch.passes;
+    const first = eligible & ~batch.queued;
     if (first) {
       if (first & SHADOW) this.shadow.push(batch);
       if (first & SURFACE) this.surface.push(batch);
       if (first & OUTLINE) this.outline.push(batch);
-      batch.passes |= first;
+      batch.queued |= first;
     }
+    if (!flags) return -1;
+    const row = batch.count;
+    batch.passes |= flags;
     if (row === batch.flags.length) batch.grow();
-    batch.common &= flags;
+    batch.common = row ? batch.common & flags : flags;
     batch.flags[row] = flags;
     batch.count++;
     return row;
@@ -226,6 +254,7 @@ export class EntityFrame {
     const gl = ctx.gl;
     const stats = ctx._stats;
     for (let i = 0; i < batches.length; i++) {
+      if (!(batches[i].passes & pass)) continue;
       const triangles = batches[i].draw(gl, pass, this);
       if (stats) {
         stats.drawCalls++;

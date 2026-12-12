@@ -7,6 +7,7 @@ import { prepareBreakups, resetStructureDebris } from './structuralDebris.js';
 import { disposeMeshSections } from './fractureMesh.js';
 import { composeUnitPart, sampleUnitPose, isCollecting, cargoTint, feedVisible, type UnitPose } from './unitAnim.js';
 import { prepareSwarmFlight } from './swarmFlight.js';
+import { frameViews } from './propCulling.js';
 import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
 import { setStaticSampler } from '../gl.js';
 import {
@@ -25,6 +26,7 @@ import {
   ENTITY_INSTANCE_FLOATS,
   type EntityPass,
   releaseEntityInstances,
+  visiblePartPasses,
 } from './entityInstances.js';
 import { applyDefaultPartTransform, computeNormalMat3Into, numVal, optNum, strVal } from './subRendererCommon.js';
 import { PALETTE } from '../../assets/palette.js';
@@ -347,6 +349,7 @@ function prepareEntityFrame(
   const frame = ctx._entityFrame ?? (ctx._entityFrame = new EntityFrame());
   if (!frame.begin(ctx._frameRenderSeq, list, pass)) return frame;
   const map = ctx._entityPartBatches ?? (ctx._entityPartBatches = new Map());
+  const views = frameViews.get(ctx);
   const reduced = isRenderReducedMotion(ctx);
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
@@ -382,14 +385,16 @@ function prepareEntityFrame(
         if (outlined) frame.outlineFallback.push(entry);
         continue;
       }
+      const visible = views && geometry.bounds ? visiblePartPasses(views, geometry.bounds, m, flags) : flags;
       let batch = map.get(geometry);
       if (!batch) {
         batch = new EntityPartBatch(geometry);
         map.set(geometry, batch);
       }
-      const row = frame.append(batch, flags);
+      const row = frame.append(batch, flags, visible);
+      if (row < 0) continue;
       const data = batch.data;
-      if (!item.inCamera) {
+      if (!(visible & SURFACE)) {
         const offset = row * ENTITY_INSTANCE_FLOATS;
         packMat4Rows3x4(data, offset, m);
         continue;
