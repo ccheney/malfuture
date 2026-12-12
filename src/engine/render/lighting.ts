@@ -1199,7 +1199,12 @@ export const lightingMethods = {
 
   _getShadowHalfSpan(this: RendererContext, camera: CameraLike | null | undefined): number {
     const camH = camera?.height ?? 48.0;
-    return clamp(camH * 1.25, 48.0, 128.0);
+    // Concentrate texels at inspection distance. Keep the full tactical view
+    // covered, including the far corners on wide screens and off-screen casters.
+    const aspect = (camera as { aspect?: number } | undefined)?.aspect ?? 16 / 9;
+    const margin = clamp((38.4 - camH) * 0.2, 0, 5);
+    const closeFit = camH * Math.max(1.25, 0.6 * aspect + 0.17) + margin;
+    return clamp(Math.min(closeFit, Math.max(48, camH * 1.25)), 8, 128);
   },
 
   _updateLightMatrix(this: RendererContext, camera: CameraLike | null | undefined): void {

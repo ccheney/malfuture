@@ -26,6 +26,7 @@ uniform float uShowInfluence;
 uniform vec3 uInfluenceColor;
 uniform vec4 uIntroPowerWave;
 
+#define GROUND_RECEIVER
 // @include ./commonLighting.glsl
 
 layout(location = 0) out vec4 outColor;

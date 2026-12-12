@@ -10,7 +10,15 @@ const vec2 SHADOW_TEXEL = vec2(1.0 / 2048.0);
 
 float sampleShadowPCF(vec3 worldPos, vec3 worldNormal, float ndotl) {
   if (uShadowEnabled < 0.5) return 1.0;
+  // The ground receives the shadow map but does not cast into it. Applying the
+  // mesh self-shadow offset here erased the entire bottom half of a small wheel.
+#ifdef GROUND_RECEIVER
+  vec3 offsetPos = worldPos;
+  float bias = 0.000012;
+#else
   vec3 offsetPos = worldPos + worldNormal * (0.045 + 0.075 * (1.0 - ndotl));
+  float bias = 0.0014 + 0.0028 * (1.0 - ndotl);
+#endif
   vec4 lightClip = uLightViewProj * vec4(offsetPos, 1.0);
   vec3 uvDepth = lightClip.xyz * 0.5 + 0.5;
 
@@ -20,16 +28,22 @@ float sampleShadowPCF(vec3 worldPos, vec3 worldNormal, float ndotl) {
     return 1.0;
   }
 
-  float bias = 0.0014 + 0.0028 * (1.0 - ndotl);
+  // Quadratic weights reconstruct sub-texel motion with the same nine reads.
+  // The weight reaching zero on either edge prevents stepping as the kernel moves.
+  vec2 f = fract(uvDepth.xy / SHADOW_TEXEL) - 0.5;
+  vec2 left = 0.5 * (0.5 - f) * (0.5 - f);
+  vec2 right = 0.5 * (0.5 + f) * (0.5 + f);
+  vec2 middle = 0.75 - f*f;
+  vec3 wx = vec3(left.x, middle.x, right.x);
+  vec3 wy = vec3(left.y, middle.y, right.y);
   float shadow = 0.0;
-
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
       float closest = texture(uShadowMap, uvDepth.xy + vec2(float(x), float(y)) * SHADOW_TEXEL).r;
-      shadow += (uvDepth.z - bias <= closest) ? 1.0 : 0.0;
+      shadow += step(uvDepth.z - bias, closest) * wx[x+1] * wy[y+1];
     }
   }
-  return shadow / 9.0;
+  return shadow;
 }
 
 float sampleShadowPCF(vec3 worldPos, vec3 worldNormal) {

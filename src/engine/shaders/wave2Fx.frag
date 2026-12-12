@@ -38,8 +38,11 @@ vec3 srgbToLinear(vec3 c) {
 void main() {
   if (uSkipDepthTest < 0.5 && vSkipDepth < 0.5) {
     vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
-    float sceneDepth = texture(uDepthTex, screenUv).z;
-    if (vLinearDepth > sceneDepth + 0.0045) {
+    vec2 depthAndId = texture(uDepthTex, screenUv).zw;
+    // Only terrain has ID zero. Ground tracks must not project through a
+    // chassis, even when the surface is inside the depth bias for ordinary FX.
+    bool tread = vFlags.z >= 7.5 && vFlags.z < 8.5;
+    if ((tread && depthAndId.y > 0.0) || vLinearDepth > depthAndId.x + 0.0045) {
       discard;
     }
   }
