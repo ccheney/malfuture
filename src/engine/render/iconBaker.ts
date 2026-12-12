@@ -3,6 +3,7 @@
  */
 
 import { TILE_SIZE, Mat4 } from '../math.js';
+import unitFinish from '../shaders/unitFinish.glsl?raw';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import { acquireProgram, VERTEX_STRIDE_FLOATS } from '../gl.js';
@@ -28,7 +29,6 @@ layout(location = 4) in vec3 aFlags;
 uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform mat3 uNormalMat;
-uniform bool uBuilding;
 
 out vec3 vWorldPos;
 out vec3 vWorldNormal;
@@ -48,7 +48,7 @@ void main() {
   vFlags = aFlags;
   // MeshBuilder packs the blink mode into the tens digit. Static previews
   // use the authored brightness before interpolation.
-  if (uBuilding && aFlags.x >= 10.0) vFlags.x = mod(aFlags.x, 10.0);
+  if (aFlags.x >= 10.0) vFlags.x = mod(aFlags.x, 10.0);
   gl_Position = uViewProj * wp;
 }
 `;
@@ -60,8 +60,7 @@ in vec3 vWorldNormal;
 in vec3 vColor;
 in vec3 vFlags;
 
-uniform vec3 uCamPos;
-uniform bool uBuilding;
+uniform vec3 uCameraPos;
 uniform vec3 uFactionPrimary;
 uniform vec3 uFactionSecondary;
 uniform vec3 uFactionAccent;
@@ -72,6 +71,10 @@ vec3 safeNormalize(vec3 v) {
   float len2 = dot(v, v);
   return len2 > 1e-8 ? v * inversesqrt(len2) : vec3(0.0, 1.0, 0.0);
 }
+
+// The studio always renders in daylight.
+const float uWeatherNight = 0.0;
+${unitFinish}
 
 void main() {
   float fMask = vFlags.z;
@@ -87,19 +90,10 @@ void main() {
   }
 
   vec3 N = safeNormalize(vWorldNormal);
-  vec3 V = safeNormalize(uCamPos - vWorldPos);
-  float light;
-  if (uBuilding) {
-    // Give roofs and the two visible walls distinct values at HUD scale.
-    float ndl = dot(N, normalize(vec3(-0.38, 0.85, 0.38)));
-    light = ndl > 0.62 ? 1.0 : (ndl > 0.02 ? 0.82 : 0.58);
-  } else {
-    vec3 L = safeNormalize(vec3(0.58, 0.76, 0.42));
-    vec3 L2 = safeNormalize(vec3(-0.62, 0.25, -0.55));
-    float ndl = dot(N, L);
-    float band = ndl > 0.42 ? 1.12 : (ndl > 0.02 ? 0.86 : 0.56);
-    light = band + max(dot(N, L2), 0.0) * 0.22;
-  }
+  vec3 V = safeNormalize(uCameraPos - vWorldPos);
+  // Separate the top, front and side faces even on pale armor at HUD scale.
+  float ndl = dot(N, normalize(vec3(-0.38, 0.85, 0.38)));
+  float light = ndl > 0.62 ? 1.0 : (ndl > 0.02 ? 0.82 : 0.58);
   float fresnel = pow(max(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 1e-5), 2.4);
   vec3 rimCol = mix(uFactionSecondary, vec3(0.72, 0.92, 1.0), 0.35);
 
@@ -107,13 +101,14 @@ void main() {
 
   // Crisp comic silhouette ink edge on grazing non-emissive silhouettes
   if (vFlags.x < 0.15) {
+    // Glass and folded steel reflect the studio sky in unit space.
+    if (fMask < -0.5) col = mobileFinish(col, baseColor, N, vWorldPos, vWorldPos, fMask, 1.0);
     float inkEdge = 1.0 - smoothstep(0.10, 0.32, abs(dot(N, V)));
     col = mix(col, vec3(0.05, 0.06, 0.09), inkEdge * 0.72);
   } else {
     float em = clamp(vFlags.x, 0.5, 1.8);
     // Keep the forms of large glowing tanks and crystal faces legible.
-    col = uBuilding ? mix(col, baseColor * (1.1 + em * 0.2), 0.62)
-                    : mix(col, baseColor * (1.28 + em * 0.32), 0.86);
+    col = mix(col, baseColor * (1.1 + em * 0.2), 0.62);
   }
 
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -122,10 +117,10 @@ void main() {
 
 /**
  * Fit the visible resting pose once per atlas. Model bounds also include hidden
- * upgrade tiers and scaffolds, and their corners overestimate round footprints.
+ * cargo, upgrade tiers and scaffolds, and overestimate round footprints.
  * Keep the original camera as a fallback for GPU-only meshes.
  */
-export function fitBuildingIcon(
+function fitIcon(
   viewProj: Float32Array,
   visible: readonly ModelPartLike[],
   poses: readonly Float32Array[],
@@ -164,6 +159,25 @@ export function fitBuildingIcon(
   for (let i = 0; i < 16; i += 4) {
     viewProj[i] = (viewProj[i] - cx * viewProj[i + 3]) * scale;
     viewProj[i + 1] = (viewProj[i + 1] - cy * viewProj[i + 3]) * scale;
+  }
+}
+
+export { fitIcon as fitBuildingIcon };
+
+// A unit's rest pose is its chain of parent-local pivots. Sampling idle motion
+// would displace parts and could pick up a live unit's cached movement.
+function poseUnitIconPart(out: Float32Array, part: ModelPartLike, parts: readonly ModelPartLike[]): void {
+  Mat4.identity(out);
+  let joint: ModelPartLike | null | undefined = part;
+  for (let i = 0; joint && i < parts.length; i++) {
+    if (joint.pivot) {
+      out[12] += joint.pivot[0];
+      out[13] += joint.pivot[1];
+      out[14] += joint.pivot[2];
+    }
+    const parent: ModelPartLike['parent'] = joint.parent;
+    if (!parent) break;
+    joint = joint._parentPart === undefined ? parts.find((p) => p.role === parent) : joint._parentPart;
   }
 }
 
@@ -357,8 +371,11 @@ export const iconBakerMethods = {
         const radius = Math.max(0.55, Math.hypot(dx, dy, dz) * 0.5);
         const dist = (radius / tanHalfFov) * (isBuilding ? 1.16 : 1.1);
 
-        const azim = isBuilding ? 0.68 : 0.76;
-        const elev = isBuilding ? 0.5 : 0.42;
+        // Show upright crews and walkers closer to eye level. The higher
+        // angle on wide machines exposes their decks and open hoppers.
+        const upright = !isBuilding && dy > Math.max(dx, dz);
+        const azim = isBuilding ? 0.68 : upright ? 0.58 : 0.76;
+        const elev = upright ? 0.32 : 0.5;
         target[0] = cx;
         target[1] = cy;
         target[2] = cz;
@@ -368,21 +385,23 @@ export const iconBakerMethods = {
 
         Mat4.lookAt(view, eye, target, up);
         Mat4.multiply(viewProj, proj, view);
-        const dummyEntity: RenderEntityData = {
-          id: 1,
-          type: id,
-          faction: fac,
-          yaw: 0,
-          turretYaw: isBuilding ? 0.25 : 0.18,
-          cargo: 20,
-          cargoCapacity: 35,
-          built: true,
-          buildProgress: 1.0,
-          wallMask: id === 'wall' || id === 'wallturret' || id === 'wallgate' ? 2 | 8 : 0,
-          wallTier: 1,
-          yardTier: 1,
-          wonderStage: 1,
-        };
+        const dummyEntity: RenderEntityData = isBuilding
+          ? {
+              id: 1,
+              type: id,
+              faction: fac,
+              yaw: 0,
+              turretYaw: 0.25,
+              cargo: 20,
+              cargoCapacity: 35,
+              built: true,
+              buildProgress: 1.0,
+              wallMask: id === 'wall' || id === 'wallturret' || id === 'wallgate' ? 2 | 8 : 0,
+              wallTier: 1,
+              yardTier: 1,
+              wonderStage: 1,
+            }
+          : { type: id, faction: fac, cargo: 0 };
         // Fit and draw from the same filtered parts and transforms. Reuse the
         // matrices across atlas tiles, with no live match data in the preview.
         visible.length = 0;
@@ -392,6 +411,10 @@ export const iconBakerMethods = {
           if (this._shouldSkipPart(part, dummyEntity, isBuilding, null, false)) continue;
           const partWorld = (poses[visible.length] ??= Mat4.create());
           visible.push(part);
+          if (!isBuilding) {
+            poseUnitIconPart(partWorld, part, parts);
+            continue;
+          }
           this._computePartMatrix(
             partWorld,
             baseIdentity,
@@ -406,10 +429,9 @@ export const iconBakerMethods = {
             false
           );
         }
-        if (isBuilding) fitBuildingIcon(viewProj, visible, poses, clip);
+        fitIcon(viewProj, visible, poses, clip);
         gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
-        gl.uniform3fv(u.uCamPos, eye);
-        gl.uniform1i(u.uBuilding, isBuilding ? 1 : 0);
+        gl.uniform3fv(u.uCameraPos, eye);
 
         for (let p = 0; p < visible.length; p++) {
           const part = visible[p];
