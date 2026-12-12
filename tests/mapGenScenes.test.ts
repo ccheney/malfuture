@@ -253,11 +253,7 @@ test('Phase 2a Objective Kits: every objective hosts one passable framing rule o
 });
 
 test('Shared terrain fields, widened lanes, and land-use zones are pure, complete on outskirts, and deterministic (#47)', async () => {
-  assert.equal(
-    MAPGEN_VERSION,
-    7,
-    'MAPGEN_VERSION is 7 since viaduct crossings, slope ramps, MapTheme.ground, and procedural symmetry changed mapgen (#224)'
-  );
+  assert.equal(MAPGEN_VERSION, 8, 'MAPGEN_VERSION covers playable elevation, start ridges and maglev clearance');
 
   assertPureMapFiles(['src/game/map/fields.ts', 'src/game/map/landUse.ts']);
 

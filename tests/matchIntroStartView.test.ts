@@ -16,48 +16,45 @@ const PRESET_IDS = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m
 // Spawns whose #81 start-view sign (a lit scene's skyline sign beyond the 18-tile base stand-off) is in the frame
 // but on a tile the opening reveal leaves unexplored, so the sign is not drawn at hand-over. The opening reveal is
 // a 20-tile circle round the spawn, so only signs in the 18 to 20 tile ring start explored. Measured at the played
-// seeds; the list must match exactly. The cover field hosts (#112) shift the scene draw, so the lit sites at
-// triad_foundry:1, slag_delta:2, spire_citadel_hex:0 and shattered_causeway:0 now stand 20 to 25 tiles out and
-// joined the list (45 explored at hand-over before #112, 41 since; 39 after #224 fixes vitrix_basin:0
-// start-view symmetry and restores nomad_badlands:1 viaduct routing).
+// seeds. Generator 8 brings one more opening sign into explored terrain,
+// with the same number of served starts and the same fog radius.
 const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
+  'rustbasin:0',
   'bridgehead:0',
+  'caldera:0',
   'triad_foundry:1',
+  'hex_crossing:2',
   'slag_delta:1',
-  'slag_delta:2',
   'quadrant_megaplex:0',
   'quadrant_megaplex:3',
   'fourway_overpass:0',
   'fourway_overpass:1',
   'fourway_overpass:2',
-  'vitrix_basin:0',
   'vitrix_basin:1',
   'vitrix_basin:2',
-  'vitrix_basin:3',
   'pentad_concourse:1',
   'pentad_concourse:2',
-  'pentad_concourse:3',
   'pentad_concourse:4',
   'pentagon_caldera:0',
   'fivefold_estuary:1',
-  'fivefold_estuary:3',
   'fivefold_estuary:4',
-  'six_sector_ring:2',
   'spire_citadel_hex:0',
   'spire_citadel_hex:1',
   'spire_citadel_hex:2',
   'spire_citadel_hex:5',
+  'grand_causeway:3',
+  'orbital_graveyard:1',
   'orbital_graveyard:2',
   'maglev_ringline:0',
+  'maglev_ringline:2',
   'shattered_causeway:0',
   'shattered_causeway:1',
+  'resonator_spire:1',
   'resonator_spire:3',
   'resonator_spire:5',
-  'pentad_ringline:1',
-  'pentad_ringline:4',
   'blackout_megaplex:0',
+  'terrace_mesa:0',
   'neon_undercity:3',
-  'nomad_badlands:1',
   'nomad_badlands:5',
   'canyon_pentad:2',
   'canyon_pentad:3',
@@ -109,7 +106,7 @@ function roadLeavesStartFrame(map: GeneratedMap, sp: { tx: number; tz: number })
   return false;
 }
 
-test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out of every frame, the #81 lit skyline sign at 71 of 81 spawns and explored at tick 0 at 41 (#111, #112, #224)', () => {
+test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out of every frame, the #81 lit skyline sign at 96 of 106 spawns and explored at tick 0 at 54 (#111, #112, #224)', () => {
   assert.equal(PRESET_IDS.length, 27);
   const failures: string[] = [];
   const fogged: string[] = [];
@@ -169,5 +166,5 @@ test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out o
     START_VIEW_SIGN_FOGGED_AT_TICK_0,
     'spawns whose start-view sign is fogged are the named ones'
   );
-  assert.equal(seenAtTick0, 53, 'the sign is explored at hand-over at 53 of 106 spawns');
+  assert.equal(seenAtTick0, 54, 'the sign is explored at hand-over at 54 of 106 spawns');
 });

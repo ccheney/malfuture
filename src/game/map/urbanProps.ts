@@ -43,11 +43,14 @@ import {
 import { computeKeptWalkPaths } from './fields.js';
 import {
   placeDistrictSkirtsAndGateways,
+  placeDistrictGateways,
   placeGraphBridgeProps,
   placePlannedUtilityProps,
   populateHighwayAndBridgeDressing,
 } from './networkDressing.js';
 import { frameExpansionFeatures } from './expansionFeatures.js';
+import { maglevClearance } from './maglevClearance.js';
+import { isCityBuildingProp } from '../../assets/propClassification.js';
 import {
   SOLARPUNK_2X2_BLOCKING_PROPS,
   SOLARPUNK_BIO_CIVIC_ACCENTS,
@@ -1333,10 +1336,17 @@ export function populateRichProps(
     }
   }
 
-  if (anchorClearSet.size > 0) {
+  // Filter after consuming the seeded stage streams. Refused lots otherwise
+  // turn into full-height kerb arches right across the guideway. Keep actual
+  // network crossings, authored scene parts and utility anchors intact.
+  if (anchorClearSet.size > 0 || map.maglevRoute?.length) {
     let writeIdx = 0;
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
+      if (i >= initialPropCount && p.stage !== 'network_bridges' && p.stage !== 'network_utility') {
+        const space = maglevClearance(map.maglevRoute, p.x, p.z);
+        if (space < (isCityBuildingProp(p.type) ? 1.75 : 0.85) * p.scale) continue;
+      }
       const tile = map.worldToTile(p.x, p.z);
       if (i < initialPropCount || p.stage === 'highway_dressing' || !anchorClearSet.has(tile.tz * MAP_SIZE + tile.tx)) {
         props[writeIdx++] = p;
@@ -1345,6 +1355,11 @@ export function populateRichProps(
     props.length = writeIdx;
   }
 
+  if (map.maglevRoute?.length) {
+    const attemptsBefore = vignetteStats.placementAttempts;
+    placeDistrictGateways(withStageRng('rail_gateways'), true);
+    placementAttempts += vignetteStats.placementAttempts - attemptsBefore;
+  }
   return {
     placementAttempts,
     propsPlaced: props.length,

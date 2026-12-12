@@ -4,7 +4,7 @@
  */
 
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, SeededRNG } from '../../engine/math.js';
-import { buildFilletedMaglevPath, distanceToBridgeObb, getBridgeObbList, type BridgeObb } from '../worldMechanics.js';
+import { buildFilletedMaglevPath, distanceToBridgeObb, getBridgeObbList, type BridgeObb } from './maglevPath.js';
 import {
   BIOME,
   CARDINAL_RING_3_4_OFFSETS,
@@ -39,6 +39,8 @@ import {
 import { canPlaceOnSurface, pushAmbientEmitter, type VignettePlacementContext } from './propPlacement.js';
 import { computeSpawnWalkCostFields, costFieldToTiles, FIELD_DIST_UNREACHABLE } from './fields.js';
 import { registerMaglevLinks } from './worldGraph.js';
+import { clearRailObjectives, platformCandidates } from './maglevPlanning.js';
+import { maglevClearance } from './maglevClearance.js';
 
 /** Fortified ruins per map (#57): part of the contested set, with the relays and unique landmarks. */
 const FORTIFIED_RUIN_COUNT = 2;
@@ -341,8 +343,9 @@ export function attachExpansionFeatures(
             const tx = cx + dx;
             const tz = cz + dz;
             if (!canUseTile(tx, tz, passOpts)) continue;
-            placedPoints.push({ tx, tz, r: opts.reserveRadius ?? 3.5 });
             const w = map.tileToWorld(tx, tz);
+            if (maglevClearance(map.maglevRoute, w.x, w.z) < 2.65) continue;
+            placedPoints.push({ tx, tz, r: opts.reserveRadius ?? 3.5 });
             return { tx, tz, x: w.x, z: w.z };
           }
         }
@@ -742,13 +745,22 @@ export function attachExpansionFeatures(
         [32, 54],
         [46, 36],
       ]);
-  const maglevRoute = rawRoute.map(([rtx, rtz]) => {
+  const initialRoute = rawRoute.map(([rtx, rtz]) => {
     const tx = clamp(Math.round(rtx), 6, MAP_SIZE - 7);
     const tz = clamp(Math.round(rtz), 6, MAP_SIZE - 7);
     const w = map.tileToWorld(tx, tz);
     return { tx, tz, x: w.x, z: w.z };
   });
-  avoidMaglevBridgeIntersections(maglevRoute, bridges, map);
+  avoidMaglevBridgeIntersections(initialRoute, bridges, map);
+  const maglevRoute = clearRailObjectives(map, initialRoute, [
+    ...salvageNodes.map((p) => map.tileToWorld(p.tx, p.tz)),
+    ...techLandmarks,
+    ...ruinPts,
+    ...sacredSites,
+    ...relicSpawns,
+    ...vaultSpawns,
+  ]);
+  const platforms = platformCandidates(maglevRoute);
 
   const waystationSpecs: ExplicitCoordEntry[] = Array.isArray(extraHints.explicitWaystations)
     ? extraHints.explicitWaystations
@@ -775,20 +787,36 @@ export function attachExpansionFeatures(
   for (let i = 0; i < waystationSpecs.length; i++) {
     const [wtx, wtz, rIdx] = waystationSpecs[i];
     const mappedWp =
-      !Array.isArray(extraHints.explicitWaystations) && maglevRoute.length > 0
-        ? maglevRoute[clamp(Number(rIdx ?? i), 0, maglevRoute.length - 1)]
+      !Array.isArray(extraHints.explicitWaystations) && initialRoute.length > 0
+        ? initialRoute[clamp(Number(rIdx ?? i), 0, initialRoute.length - 1)]
         : null;
-    const pt = placeAnchor(mappedWp ? mappedWp.tx : wtx, mappedWp ? mappedWp.tz : wtz, {
+    const goal = mappedWp ?? map.tileToWorld(wtx, wtz);
+    const options = {
       minSpawnDist: 18.5,
       minPeerDist: 7.0,
       reserveRadius: 4.0,
       maxSearch: sc(34),
       requireFlat: true,
-    });
+    };
+    const distance = (p: WorldTilePoint) => (goal.x - p.x) ** 2 + (goal.z - p.z) ** 2;
+    let dock: WorldTilePoint | undefined;
+    let best = Infinity;
+    for (const p of platforms) {
+      const d = distance(p);
+      if (d >= best || !canUseTile(p.tx, p.tz, { ...options, requireFlat: false })) continue;
+      const score = d + (isFlat3x3(p.tx, p.tz) ? 0 : 16 ** 2);
+      if (score < best) {
+        best = score;
+        dock = p;
+      }
+    }
+    if (dock) placedPoints.push({ tx: dock.tx, tz: dock.tz, r: options.reserveRadius });
+    const pt = dock ?? placeAnchor(mappedWp?.tx ?? wtx, mappedWp?.tz ?? wtz, options);
     if (pt) {
       waystations.push({ id: `waystation_${i}`, ...pt, routeIndex: Number(rIdx ?? i) });
     }
   }
+  map.maglevRoute = maglevRoute;
 
   // 6. Garrison Urban Strongpoints (4-6)
   const garrisonTargets = Array.isArray(extraHints.explicitGarrisons)
@@ -906,7 +934,6 @@ export function attachExpansionFeatures(
   map.cacheSpawns = cacheSpawns;
   map.vaultSpawns = vaultSpawns;
   map.techLandmarks = techLandmarks;
-  map.maglevRoute = maglevRoute;
   map.waystations = waystations;
   map.garrisons = garrisons;
   map.sacredSites = sacredSites;

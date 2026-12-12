@@ -2,6 +2,7 @@
  * 14-float Terrain Mesh Builder, corner height smoothing, and dynamic crater sculpting/deformation.
  */
 
+import { createFaultSampler } from './fault.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, smoothstep } from '../../engine/math.js';
 import { PALETTE, SOLARPUNK_TERRAIN_PALETTE, hexToRgb, isSolarpunkMap, type RGB } from '../../assets/palette.js';
 import {
@@ -451,7 +452,11 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
     }
   }
 
+  // Terrain uses world-space material UVs. The second mesh coordinate
+  // carries the signed distance to the actual geology rather than a decal.
   const cornerN = stride * stride;
+  const distance = new Float32Array(cornerN);
+  const fault = createFaultSampler(map);
   const cornerR = new Float32Array(cornerN);
   const cornerG = new Float32Array(cornerN);
   const cornerB = new Float32Array(cornerN);
@@ -528,6 +533,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
         }
       }
       const cIdx = cz * stride + cx;
+      distance[cIdx] = fault(cx, cz);
       if (wSum > 0) {
         cornerR[cIdx] = rSum / wSum;
         cornerG[cIdx] = gSum / wSum;
@@ -589,8 +595,6 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
     const emissive = tileEmissive[idx];
     const u0 = x0 / WORLD_SIZE;
     const u1 = x1 / WORLD_SIZE;
-    const v0 = z0 / WORLD_SIZE;
-    const v1 = z1 / WORLD_SIZE;
 
     vertices[vOffset++] = x0;
     vertices[vOffset++] = y0;
@@ -599,7 +603,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
     vertices[vOffset++] = cornerNy[cIdx0];
     vertices[vOffset++] = cornerNz[cIdx0];
     vertices[vOffset++] = u0;
-    vertices[vOffset++] = v0;
+    vertices[vOffset++] = distance[cIdx0];
     vertices[vOffset++] = cornerR[cIdx0];
     vertices[vOffset++] = cornerG[cIdx0];
     vertices[vOffset++] = cornerB[cIdx0];
@@ -614,7 +618,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
     vertices[vOffset++] = cornerNy[cIdx1];
     vertices[vOffset++] = cornerNz[cIdx1];
     vertices[vOffset++] = u1;
-    vertices[vOffset++] = v0;
+    vertices[vOffset++] = distance[cIdx1];
     vertices[vOffset++] = cornerR[cIdx1];
     vertices[vOffset++] = cornerG[cIdx1];
     vertices[vOffset++] = cornerB[cIdx1];
@@ -629,7 +633,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
     vertices[vOffset++] = cornerNy[cIdx2];
     vertices[vOffset++] = cornerNz[cIdx2];
     vertices[vOffset++] = u1;
-    vertices[vOffset++] = v1;
+    vertices[vOffset++] = distance[cIdx2];
     vertices[vOffset++] = cornerR[cIdx2];
     vertices[vOffset++] = cornerG[cIdx2];
     vertices[vOffset++] = cornerB[cIdx2];
@@ -644,7 +648,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
     vertices[vOffset++] = cornerNy[cIdx3];
     vertices[vOffset++] = cornerNz[cIdx3];
     vertices[vOffset++] = u0;
-    vertices[vOffset++] = v1;
+    vertices[vOffset++] = distance[cIdx3];
     vertices[vOffset++] = cornerR[cIdx3];
     vertices[vOffset++] = cornerG[cIdx3];
     vertices[vOffset++] = cornerB[cIdx3];

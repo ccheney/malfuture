@@ -87,6 +87,7 @@ import {
 } from './sceneKits/selection.js';
 import type { FieldId, PartSpec, PartSurface, SceneKit } from './sceneKits/types.js';
 import { refreshCornerHeightsAround } from './terrainMesh.js';
+import { applyTerrainElevation } from './elevation.js';
 import { planUtilityDressing } from './utilityPlanning.js';
 import {
   addLink,
@@ -160,7 +161,7 @@ export const SCENE_FEED_ADJACENT_DIST = 8;
 /** A tap ends at the first of these distances from the site centre whose tile is open: the footprint edge, inside the scene place's reach. */
 const TAP_END_OFFSETS: readonly number[] = [4, 3.5, 3, 2.5];
 const TAP_END_OFFSET = 3;
-/** Site candidates are sampled every this many tiles. */
+/** Tile spacing on the first pass over undeveloped terrain. */
 const CANDIDATE_STRIDE = 2;
 /**
  * Most sites a theme kit's ground must hold for the kit to be drawn (#55). A kit with room for three
@@ -1562,12 +1563,16 @@ interface Candidate {
   owner: number;
 }
 
-/** Base candidates shared by every kit: walkable outskirts outside the keep-outs, every second tile. */
+/** Base candidates shared by every kit on walkable outskirts outside the keep-outs. */
 function collectBaseCandidates(ctx: PlanContext): Candidate[] {
   const { size, map } = ctx;
   const out: Candidate[] = [];
-  for (let tz = 5; tz < size - 5; tz += CANDIDATE_STRIDE) {
-    for (let tx = 5; tx < size - 5; tx += CANDIDATE_STRIDE) {
+  // On a second pass, existing pads, spurs and sloping terrain can leave a
+  // single flat centre within reach of both feeds. Include even rows and
+  // columns too, subject to the same footprint, clearance and tap checks.
+  const stride = map.worldGraph?.places.some((place) => place.kind === 'scene') ? 1 : CANDIDATE_STRIDE;
+  for (let tz = 5; tz < size - 5; tz += stride) {
+    for (let tx = 5; tx < size - 5; tx += stride) {
       const idx = tz * size + tx;
       if (!ctx.outskirts[idx] || ctx.structureKeepout[idx] || ctx.keepout[idx]) continue;
       const zone = getZoneAt(map.zones, tx, tz);
@@ -2106,6 +2111,13 @@ function candidateField(ctx: PlanContext, base: readonly Candidate[], fieldId: F
   return v;
 }
 
+// On skirmish presets, prefer a sign within the existing opening reveal.
+// The base stand-off, exact projected sign check and resource lanes still
+// take precedence. Scripted modes keep their bespoke approach views.
+function openingSignScore(map: GameMapLike, dx: number, dz: number): number {
+  return !map.isProcedural && !map.survival && !map.siege && !map.gauntlet && dx * dx + dz * dz <= 20 * 20 ? 10 : 0;
+}
+
 /** Score and order the candidates for one kit (best first, ties on tile index). */
 function rankCandidates(
   ctx: PlanContext,
@@ -2177,6 +2189,7 @@ function rankCandidates(
     // Populate field caches in the original order, but sort only the tiles
     // actually in this spawn's frame when selecting its opening scene.
     if (startView && !isTileInStartViewport(startView.tx, startView.tz, c.tx, c.tz)) continue;
+    if (startView) score += openingSignScore(ctx.map, c.tx - startView.tx, c.tz - startView.tz);
     score += hash2D(c.tx, c.tz, (ctx.map.seed ^ salt) >>> 0) * 0.01;
     if (useScratch) {
       scoredBi![count] = bi;
@@ -2200,7 +2213,7 @@ function rankCandidates(
 
 /**
  * Every tile of spawn (stx, stz)'s 16:9 start frame beyond the stand-off where `kit` may stand, best
- * first (#81). Unlike the shared base list (every second tile) it takes every tile, so a small kit
+ * first (#81). It always takes every tile, so a small kit
  * finds the narrow gaps a frame leaves. Fields are read directly, not from the plan's cache.
  */
 function startViewCandidates(ctx: PlanContext, kit: SceneKit, stx: number, stz: number, salt: number): Candidate[] {
@@ -2224,6 +2237,7 @@ function startViewCandidates(ctx: PlanContext, kit: SceneKit, stx: number, stz: 
       if (kit.site.veto.some((v) => evaluateField(ctx, v, tx, tz, idx) > 0)) continue;
       let score = 1;
       for (const [f, w] of kit.site.want) score += w * evaluateField(ctx, f, tx, tz, idx);
+      score += openingSignScore(map, tx - stx, tz - stz);
       score += hash2D(tx, tz, (map.seed ^ salt) >>> 0) * 0.01;
       scored.push({ c: { bi: -1, tx, tz, idx, zone, owner: nearestSpawnSector(ctx.fields, idx) }, score });
     }
@@ -2309,6 +2323,7 @@ function kitGround(ctx: PlanContext, kit: SceneKit, ranked: readonly Candidate[]
 
 /** Landmark offsets for objective kits: outside the 5 u capture ring (3 to 5 tiles), nearest first. */
 const LANDMARK_RING: ReadonlyArray<readonly [number, number]> = buildSortedRingOffsets(9, 5, 25);
+const PUMP_OUTER_RING = buildSortedRingOffsets(26, 7);
 
 function buildPointEmitters(kit: SceneKit, tx: number, tz: number): PlannedEmitter[] {
   return kit.emitters.map((em) => ({
@@ -2444,7 +2459,13 @@ function composeRuleKit(ctx: PlanContext, kit: SceneKit, sites: PlannedSite[]): 
     if (kit.landmark) {
       const check = anchorCheck(ctx, a.tx, a.tz, ctx.linkCore);
       for (const t of taken) check.taken.add(t);
-      for (const [ox, oz] of LANDMARK_RING) {
+      // At a busy crossing the widened travel lanes can cover the entire
+      // pump yard. Look up to two tiles beyond it for the pump house while
+      // leaving the capture point, its framing and every lane in place.
+      const pumpOnLanes =
+        rule.host === 'hazardSource' &&
+        LANDMARK_RING.every(([dx, dz]) => ctx.fields.lanes[(a.tz + dz) * size + a.tx + dx]);
+      for (const [ox, oz] of pumpOnLanes ? PUMP_OUTER_RING : LANDMARK_RING) {
         const tx = a.tx + ox;
         const tz = a.tz + oz;
         if (tx < 4 || tx >= size - 4 || tz < 4 || tz >= size - 4) continue;
@@ -3277,6 +3298,18 @@ export function planSceneSites(
 
   const kitMax = options.useAllKits ? Infinity : SCENIC_KITS_PER_MAP_MAX;
   const fillToMinimum = options.fillToMinimum ?? kits === DEFAULT_SCENE_KITS;
+  // Islands and fortified siege layouts have few utility taps. When the district kits
+  // stall there, or only one kind of kit can still be added, prefer
+  // self-contained street scenes to more lots requiring utility feeds.
+  if (
+    fillToMinimum &&
+    (map.proceduralConfig?.waterLevel === 'islands' || map.siege || usedKits.size === kitMax - 1) &&
+    scenicCount() < SCENIC_SITES_PER_MAP_MIN &&
+    usedKits.size < kitMax
+  ) {
+    const independent = selection.tail.filter((k) => !k.needs?.length && !k.anchorBind && !usedKits.has(k.id));
+    queue.splice(qi, 0, ...independent);
+  }
   while (
     fillToMinimum &&
     (scenicCount() < SCENIC_SITES_PER_MAP_MIN || (solarpunk && usedKits.size < SCENE_TAIL_KITS_FLOOR)) &&
@@ -3598,6 +3631,7 @@ export function runSceneStage(
     noReroute: plan.tapLinks,
   });
   finalizeSceneSites(map, plan);
+  applyTerrainElevation(map);
   if (!previewOnly) buildSceneProps(map, plan);
   // Cover fields (#112) are chosen once every prop stands (the generator calls `emitCoverFields`);
   // previews carry none.

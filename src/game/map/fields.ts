@@ -43,7 +43,7 @@ function sortUniqueTileIndices(indices: number[]): number[] {
   return indices;
 }
 
-function computeSlopeField(heights: Float32Array, size: number): Float32Array {
+export function computeSlopeField(heights: Float32Array, size: number): Float32Array {
   const N = size * size;
   const slope = new Float32Array(N);
   for (let tz = 0; tz < size; tz++) {

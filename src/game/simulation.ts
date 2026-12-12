@@ -1014,6 +1014,7 @@ export interface SimMap {
   heights: Float32Array;
   cornerHeights: Float32Array;
   baseCornerHeights?: Float32Array;
+  maglevRoute?: Array<{ x: number; z: number }>;
   walkGrid: Uint8Array;
   buildGrid: Uint8Array;
   moisture: Float32Array;

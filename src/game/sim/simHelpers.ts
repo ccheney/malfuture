@@ -6,6 +6,7 @@
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, normalizeGauntletConfig } from '../config.js';
 import { BIOME } from '../mapGen.js';
+import { maglevBlocksTile } from '../map/maglevClearance.js';
 import { AIController } from '../ai.js';
 import type { SimAIController, SimBuildingState, SimProp, SimUnitState, Simulation } from '../simulation.js';
 
@@ -341,7 +342,7 @@ export function isBuildingTileFootprintBlocked(
   } else if (!opts.isWallUpgrade && apronGrid[idx] !== 0) {
     blockedByExit = true;
   }
-  if (biome === BIOME.SEEP || biome === BIOME.WATER) {
+  if (biome === BIOME.SEEP || biome === BIOME.WATER || maglevBlocksTile(sim.map.maglevRoute, idx)) {
     blockedByTerrain = true;
   } else if (
     !opts.isWall &&

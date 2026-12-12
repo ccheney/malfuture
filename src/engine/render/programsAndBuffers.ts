@@ -814,6 +814,10 @@ export interface RenderCrystalSystem {
 }
 
 export interface RenderMapLike {
+  id?: string;
+  urbanDistricts?: readonly { kind?: string; cx?: number; cz?: number; radius?: number }[];
+  waterLevel?: number;
+  maglevRoute?: readonly { x: number; z: number }[];
   seed?: number;
   width?: number;
   size?: number;

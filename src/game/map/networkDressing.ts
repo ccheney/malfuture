@@ -7,6 +7,7 @@
  * District skirts, gateway signs and highway dressing follow the worldGraph link classes.
  */
 
+import { maglevClearance } from './maglevClearance.js';
 import {
   BIOME,
   getBridgeEndpoints,
@@ -287,8 +288,8 @@ function sampleLinkBendsAndSpacing(
   return out;
 }
 
-export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): void {
-  const { map, rng, occupied } = ctx;
+export function placeDistrictGateways(ctx: VignettePlacementContext, repair: boolean): void {
+  const { map } = ctx;
   const solarpunk = isSolarpunkMap(map);
   const gridSize = map.size || DEFAULT_GRID_SIZE;
   const districts = map.urbanDistricts || [];
@@ -297,6 +298,13 @@ export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): v
   const entryOverheadProp = solarpunk ? 'spVinePergolaArch' : 'highwayGantrySpan';
   const entrySideProp = solarpunk ? 'spBotanicalSignpost' : 'cantileverSignMast';
 
+  // The final pass replaces only signs lost to the rail sweep and uses its
+  // own RNG. Changing street furniture cannot reshuffle the district lots.
+  const fitsGateway = (tx: number, tz: number) => {
+    if (!repair) return true;
+    const { x, z } = map.tileToWorld(tx, tz);
+    return maglevClearance(map.maglevRoute, x, z) >= 2.51;
+  };
   // 1. Gateway sign mount at EVERY highway link entry to a district
   const entries = findDistrictHighwayEntries(map.worldGraph, districts);
   const hasSignageMountNear = (tx: number, tz: number, radiusTiles: number): boolean => {
@@ -307,30 +315,33 @@ export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): v
       if (!GATEWAY_SIGN_MOUNT_TYPES.has(p.type)) continue;
       const dx = p.x - w.x;
       const dz = p.z - w.z;
-      if (dx * dx + dz * dz <= rWorldSq) return true;
+      if (dx * dx + dz * dz <= rWorldSq && (!repair || maglevClearance(map.maglevRoute, p.x, p.z) >= 2.25)) return true;
     }
     return false;
   };
 
   for (let ei = 0; ei < entries.length && map.props.length < ctx.maxPropCap; ei++) {
     const entry = entries[ei];
-    if (hasSignageMountNear(entry.tx, entry.tz, 4.2)) continue;
+    if (hasSignageMountNear(entry.tx, entry.tz, repair ? 6.35 : 4.2)) continue;
 
     const [fx, fz] = yawToDir(entry.yaw);
     const px = fz;
     const pz = -fx;
 
+    const overheadAt = (cx: number, cz: number, minPeerDist: number) =>
+      tryPlaceDressingProp(ctx, entryOverheadProp, cx, cz, 'asphalt_overhead', 0.98, 1.1, entry.yaw, {
+        minSpawnDist: 6.0,
+        allowNearBridge: true,
+        minPeerDist,
+        stage: 'highway_dressing',
+      });
     let placed: MapProp | null = null;
     for (const step of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]) {
       for (const lat of [0, 1, -1]) {
         const cx = clampInt(Math.round(entry.tx + fx * step + px * lat), 2, gridSize - 3);
         const cz = clampInt(Math.round(entry.tz + fz * step + pz * lat), 2, gridSize - 3);
-        placed = tryPlaceDressingProp(ctx, entryOverheadProp, cx, cz, 'asphalt_overhead', 0.98, 1.1, entry.yaw, {
-          minSpawnDist: 6.0,
-          allowNearBridge: true,
-          minPeerDist: 2.5,
-          stage: 'highway_dressing',
-        });
+        if (!fitsGateway(cx, cz)) continue;
+        placed = overheadAt(cx, cz, 2.5);
         if (placed) break;
       }
       if (placed) break;
@@ -342,6 +353,7 @@ export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): v
           for (const lat of [2, 3, 4]) {
             const cx = clampInt(Math.round(entry.tx + fx * step + px * side * lat), 2, gridSize - 3);
             const cz = clampInt(Math.round(entry.tz + fz * step + pz * side * lat), 2, gridSize - 3);
+            if (!fitsGateway(cx, cz)) continue;
             placed = tryPlaceDressingProp(ctx, entrySideProp, cx, cz, 'land', 0.96, 1.1, entry.yaw, {
               minSpawnDist: 6.0,
               allowNearBridge: true,
@@ -367,13 +379,9 @@ export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): v
             if (Math.max(Math.abs(dx), Math.abs(dz)) !== rad || dx * dx + dz * dz > 6.4 * 6.4) continue;
             const cx = clampInt(entry.tx + dx, 2, gridSize - 3);
             const cz = clampInt(entry.tz + dz, 2, gridSize - 3);
+            if (!fitsGateway(cx, cz)) continue;
             placed =
-              tryPlaceDressingProp(ctx, entryOverheadProp, cx, cz, 'asphalt_overhead', 0.98, 1.1, entry.yaw, {
-                minSpawnDist: 6.0,
-                allowNearBridge: true,
-                minPeerDist: 2.0,
-                stage: 'highway_dressing',
-              }) ??
+              overheadAt(cx, cz, 2.0) ??
               tryPlaceDressingProp(ctx, entrySideProp, cx, cz, 'land', 0.96, 1.1, entry.yaw, {
                 minSpawnDist: 6.0,
                 allowNearBridge: true,
@@ -386,7 +394,16 @@ export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): v
       }
     }
   }
+}
 
+export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): void {
+  const { map, rng, occupied } = ctx;
+  const solarpunk = isSolarpunkMap(map);
+  const gridSize = map.size || DEFAULT_GRID_SIZE;
+  const districts = map.urbanDistricts || [];
+  if (districts.length === 0) return;
+
+  placeDistrictGateways(ctx, false);
   // 2. Outward perimeter skirts around each district (car parks, depots, outward billboards)
   const linkCoreMask = ctx.linkCoreMask ?? (ctx.linkCoreMask = buildLinkCoreMask(map));
   const sectorCount = 12;

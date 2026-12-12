@@ -75,6 +75,7 @@ import {
 import { populateRichProps } from './urbanProps.js';
 import { placeHazardWarningBoards } from './hazardBoards.js';
 import { assignSeededPlaceNames } from './placeNames.js';
+import { applyTerrainElevation } from './elevation.js';
 
 export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): GameMapLike {
   const players = [2, 3, 4, 5, 6].includes(Number(procOpts.players)) ? Number(procOpts.players) : 2;
@@ -1204,6 +1205,7 @@ export function generateProceduralMap(procOpts: ProceduralMapOptions = {}): Game
     if (!previewOnly)
       emitCoverFields(map, (hosts) => measureSpawnWalkToPoints(map, hosts), COVER_FIELD_FAIRNESS_TOLERANCE);
   } else {
+    applyTerrainElevation(map);
     assignSeededPlaceNames(map, seed);
   }
 

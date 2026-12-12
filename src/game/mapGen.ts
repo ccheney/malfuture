@@ -114,6 +114,8 @@ import { placeHazardWarningBoards } from './map/hazardBoards.js';
 import { assignSeededPlaceNames } from './map/placeNames.js';
 import { runLegacyMapRecipe } from './map/legacyMaps.js';
 import { generateProceduralMap } from './map/procedural.js';
+import { applyTerrainElevation } from './map/elevation.js';
+import { stampSpawnRidges } from './map/spawnRidges.js';
 
 export type {
   GameMapLike,
@@ -642,6 +644,7 @@ export function generateMap(
     );
 
     attachExpansionFeatures(map, rng, used, expansionHints);
+    stampSpawnRidges(map, starterClusters, used);
     // Scene sites (terrain and graph, previews too), then the utility plan with the scene reservations
     // and taps (#45, #48), then scene props on match maps. The preview's terrain and graph match the match map's.
     sceneStats = runSceneStage(map, used, previewOnly);
@@ -658,6 +661,7 @@ export function generateMap(
       attachGauntletScript(map);
     }
   } else {
+    applyTerrainElevation(map);
     assignSeededPlaceNames(map, seed);
     if (recipe.gauntlet) {
       attachGauntletScript(map);

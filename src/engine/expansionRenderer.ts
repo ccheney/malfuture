@@ -1218,6 +1218,9 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       const owner = getRememberedWaystation(sim, { ...ws, x: wx, z: wz }, localTeam, ignoreFog).owner;
       pushMesh('rail_waystation', wx, wy, wz, {
         yaw: ws.yaw ?? 0,
+        // The scaled locomotive reaches ±1.19 across and 2.75 above the
+        // terrain. Leave headroom below the departure bars and side lights.
+        scale: [1.14, 1.1, 1],
         team: owner,
         emissiveBoost: owner >= 0 ? 1.35 : 0.9,
       });

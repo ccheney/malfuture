@@ -181,6 +181,25 @@ void main() {
   float rut = (1.0-smoothstep(.03,.24,grooves))*smoothstep(.016,.1,1.0-vWorldNormal.y);
   landAlbedo = mix(landAlbedo,worn*(1.0-.23*rut+.45*(grit.b-.5)),pass*craterDarken);
 
+  // Fault scarps use the same tilted block field that lifts the mesh.
+  // An uneven broken lip, a mineral vein and coarse scree on the low side.
+  float rise = smoothstep(.058,.202,length(vWorldNormal.xz));
+  float faultDistance = vUv.y + (wash.r-.5)*.89 + (scatter.r-.5)*.58 + (grit.b-.5)*.31;
+  float exposed = (1.0 - smoothstep(1.45,3.35,abs(faultDistance))) * rise
+     * (1.0 - max(urbanSurfaceMask, max(shore,pass))) * craterDarken;
+  if(exposed>.005) {
+    float layer = fract(vWorldPos.y*2.45+faultDistance*.32+wash.r*.41+grit.r*.21);
+    float split = (1.0-smoothstep(.035,.16,abs(faultDistance)));
+    float edge = smoothstep(.09,.15,faultDistance)*(1.0-smoothstep(.16,.39,faultDistance));
+    vec3 rock = mix(landAlbedo,vec3(.31,.277,.276),.47);
+    float fracture = 1.0 - smoothstep(.024,.153,layer);
+    rock *= .89+.14*step(.55,layer)-.28*fracture+.67*(scatter.g-.5);
+    rock *= 1.0 + (scatter.b-.5)*1.29*(1.0-smoothstep(-1.42,.13,faultDistance));
+    rock = mix(rock,uInkColor*1.23,split*.76);
+    rock += mix(vec3(.242,.176,.091),vec3(.66,.185,.042),float(uGroundCover.w==1.0)) * edge;
+    landAlbedo = mix(landAlbedo,rock,exposed);
+  }
+
   // Subtle cliff strata on steeper rocky faces
   if (vWorldNormal.y < 0.84) {
     float ledgeMask = smoothstep(0.62, 0.84, vWorldNormal.y);

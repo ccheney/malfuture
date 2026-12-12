@@ -1,3 +1,4 @@
+import { maglevClearance } from '../../game/map/maglevClearance.js';
 import { BIOME, fbm2D, hash2D } from '../../game/map/constants.js';
 import { bindVertexLayout, destroyMesh, VERTEX_STRIDE_FLOATS } from '../gl.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
@@ -166,14 +167,20 @@ export function buildTerrainRelief(map: RenderMapLike) {
   }
   // March on tile centres, splitting diagonally touching corners. The visible
   // lip retreats into the non-walkable cell. The bed, ramps and routes stay put.
-  const caps = new Map<number, Point>();
+  const caps = new Map<number, Point | null>();
   const edges = new Map<number, Column>();
   function cap(x: number, z: number): Point | null {
     if (x < 0 || z < 0 || x >= size || z >= size) return null;
     const idx = z * size + x;
     if (biomes![idx] !== BIOME.CLIFF || walkGrid![idx]) return null;
     const cached = caps.get(idx);
-    if (cached) return cached;
+    if (cached !== undefined) return cached;
+    // Cut through the visual rock, retaining the impassable bed below the
+    // track. Include the full sweep at bends plus room for the talus.
+    if (maglevClearance(map.maglevRoute, (x + 0.5) * TILE_SIZE, (z + 0.5) * TILE_SIZE) < 1.83) {
+      caps.set(idx, null);
+      return null;
+    }
     const n = fbm2D(x * 0.14, z * 0.14, seed + 371);
     const lift = 0.79 + Math.floor(n * 5) * 0.68 + hash2D(x, z, seed) * 0.68;
     const pt: Point = [(x + 0.5) * TILE_SIZE, heights![idx] + lift, (z + 0.5) * TILE_SIZE];
