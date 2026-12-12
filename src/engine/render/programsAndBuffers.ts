@@ -13,7 +13,7 @@ import type {
   UnitState,
 } from '../../game/types.js';
 import type { GroundLayersState } from './groundLayers.js';
-import type { SharedPartBatch } from './partBatchPool.js';
+import type { EntityPartBatch, EntityFrame } from './entityInstances.js';
 import type { FxQuadFn, FxQuadRawFn, FxVertexArgs } from './subRendererCommon.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
 import { DISTRICT_STYLE_NEONS, PALETTE } from '../../assets/palette.js';
@@ -364,7 +364,7 @@ export interface InstancedBatchPart {
   vao: WebGLVertexArrayObject;
 }
 
-export type EntityPartBatch = SharedPartBatch<ModelPartLike>;
+export type { EntityPartBatch };
 
 export interface OrbitalRocketStageLike {
   x: number;
@@ -1343,6 +1343,7 @@ export interface RendererContext
   _introWavePath?: Float32Array;
   _introDayGrade?: number;
   _entityPartBatches?: Map<ModelPartLike, EntityPartBatch>;
+  _entityFrame?: EntityFrame;
   _particles: PooledParticle[];
   _particleCursor: number;
   _particleRng: number;

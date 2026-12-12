@@ -2,8 +2,8 @@
  * Shared WebGL2 instanced mesh-part batcher for `meshCelInstanced` (36 floats/instance)
  * and `shadowMatrixInstanced` (12 floats/instance).
  *
- * Reused by `entityPass.ts`, `expansionRenderer.ts`, and `wave2Renderer.ts` so every
- * multi-part mesh renderer shares one zero-allocation GPU buffer & VAO layout.
+ * Expansion and wave renderers use separate slots. The main entity renderer
+ * shares their packing and VAO layouts, with a single buffer across passes.
  */
 
 import { VERTEX_STRIDE_BYTES, bindVertexLayout } from '../gl.js';
@@ -12,8 +12,6 @@ export const ENTITY_GBUF_STRIDE_FLOATS = 36;
 export const ENTITY_GBUF_STRIDE_BYTES = ENTITY_GBUF_STRIDE_FLOATS * 4;
 export const ENTITY_SHADOW_STRIDE_FLOATS = 12;
 export const ENTITY_SHADOW_STRIDE_BYTES = ENTITY_SHADOW_STRIDE_FLOATS * 4;
-export const ENTITY_OUTLINE_STRIDE_FLOATS = 16;
-export const ENTITY_OUTLINE_STRIDE_BYTES = ENTITY_OUTLINE_STRIDE_FLOATS * 4;
 const INITIAL_PART_BATCH_CAP = 16;
 
 export interface BatchablePart {
@@ -36,11 +34,6 @@ export interface SharedPartBatch<P extends BatchablePart = BatchablePart> {
   shadowData: Float32Array | null;
   shadowCap: number;
   shadowCount: number;
-  outlineVao: WebGLVertexArrayObject | null;
-  outlineVbo: WebGLBuffer | null;
-  outlineData: Float32Array | null;
-  outlineCap: number;
-  outlineCount: number;
 }
 
 export type RgbColorLike = readonly [number, number, number] | number[] | Float32Array;
@@ -84,11 +77,6 @@ export function getOrCreateSharedPartBatch<P extends BatchablePart>(
       shadowData: null,
       shadowCap: 0,
       shadowCount: 0,
-      outlineVao: null,
-      outlineVbo: null,
-      outlineData: null,
-      outlineCap: 0,
-      outlineCount: 0,
     };
     map.set(part, batch);
   }
@@ -96,16 +84,14 @@ export function getOrCreateSharedPartBatch<P extends BatchablePart>(
 }
 
 interface PartSlotSpec {
-  vaoKey: 'gbufVao' | 'shadowVao' | 'outlineVao';
-  vboKey: 'gbufVbo' | 'shadowVbo' | 'outlineVbo';
-  dataKey: 'gbufData' | 'shadowData' | 'outlineData';
-  capKey: 'gbufCap' | 'shadowCap' | 'outlineCap';
-  countKey: 'gbufCount' | 'shadowCount' | 'outlineCount';
+  vaoKey: 'gbufVao' | 'shadowVao';
+  vboKey: 'gbufVbo' | 'shadowVbo';
+  dataKey: 'gbufData' | 'shadowData';
+  capKey: 'gbufCap' | 'shadowCap';
+  countKey: 'gbufCount' | 'shadowCount';
   strideFloats: number;
   strideBytes: number;
-  attribCount: number;
-  divisor: number;
-  fullVertexLayout: boolean;
+  layout: 'surface' | 'shadow';
 }
 
 const GBUF_SLOT_SPEC: PartSlotSpec = {
@@ -116,9 +102,7 @@ const GBUF_SLOT_SPEC: PartSlotSpec = {
   countKey: 'gbufCount',
   strideFloats: ENTITY_GBUF_STRIDE_FLOATS,
   strideBytes: ENTITY_GBUF_STRIDE_BYTES,
-  attribCount: 9,
-  divisor: 1,
-  fullVertexLayout: true,
+  layout: 'surface',
 };
 
 const SHADOW_SLOT_SPEC: PartSlotSpec = {
@@ -129,23 +113,39 @@ const SHADOW_SLOT_SPEC: PartSlotSpec = {
   countKey: 'shadowCount',
   strideFloats: ENTITY_SHADOW_STRIDE_FLOATS,
   strideBytes: ENTITY_SHADOW_STRIDE_BYTES,
-  attribCount: 3,
-  divisor: 1,
-  fullVertexLayout: false,
+  layout: 'shadow',
 };
 
-const OUTLINE_SLOT_SPEC: PartSlotSpec = {
-  vaoKey: 'outlineVao',
-  vboKey: 'outlineVbo',
-  dataKey: 'outlineData',
-  capKey: 'outlineCap',
-  countKey: 'outlineCount',
-  strideFloats: ENTITY_OUTLINE_STRIDE_FLOATS,
-  strideBytes: ENTITY_OUTLINE_STRIDE_BYTES,
-  attribCount: 4,
-  divisor: 8,
-  fullVertexLayout: false,
-};
+/** Bind a new VAO to a mesh and an instance buffer. Outline rows end with
+ * the lifted team colour and ID, after the regular surface attributes. */
+export function createPartInstanceVao(
+  gl: WebGL2RenderingContext,
+  part: BatchablePart,
+  buffer: WebGLBuffer | null,
+  strideBytes: number,
+  layout: 'surface' | 'shadow' | 'outline'
+): WebGLVertexArrayObject | null {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo ?? null);
+  if (layout === 'surface') {
+    bindVertexLayout(gl);
+  } else {
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE_BYTES, 0);
+  }
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.ebo ?? null);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  const outline = layout === 'outline';
+  const columns = outline ? 4 : layout === 'surface' ? 9 : 3;
+  for (let i = 0; i < columns; i++) {
+    const offset = outline && i === 3 ? ENTITY_GBUF_STRIDE_BYTES : i * 16;
+    gl.enableVertexAttribArray(5 + i);
+    gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, strideBytes, offset);
+    gl.vertexAttribDivisor(5 + i, outline ? 8 : 1);
+  }
+  return vao;
+}
 
 function ensurePartSlotStorage<P extends BatchablePart>(
   gl: WebGL2RenderingContext,
@@ -154,30 +154,12 @@ function ensurePartSlotStorage<P extends BatchablePart>(
   spec: PartSlotSpec
 ): Float32Array {
   if (!batch[spec.vaoKey]) {
-    const vao = gl.createVertexArray();
     const vbo = gl.createBuffer();
     const cap = Math.max(INITIAL_PART_BATCH_CAP, needed);
     const data = new Float32Array(cap * spec.strideFloats);
 
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, batch.part.vbo ?? null);
-    if (spec.fullVertexLayout) {
-      bindVertexLayout(gl);
-    } else {
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE_BYTES, 0);
-    }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, batch.part.ebo ?? null);
-
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    const vao = createPartInstanceVao(gl, batch.part, vbo, spec.strideBytes, spec.layout);
     gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
-    for (let k = 0; k < spec.attribCount; k++) {
-      const loc = 5 + k;
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, spec.strideBytes, k * 16);
-      gl.vertexAttribDivisor(loc, spec.divisor);
-    }
-
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
@@ -224,14 +206,6 @@ export function ensurePartShadowStorage<P extends BatchablePart>(
   return ensurePartSlotStorage(gl, batch, needed, SHADOW_SLOT_SPEC);
 }
 
-export function ensurePartOutlineStorage<P extends BatchablePart>(
-  gl: WebGL2RenderingContext,
-  batch: SharedPartBatch<P>,
-  needed: number
-): Float32Array {
-  return ensurePartSlotStorage(gl, batch, needed, OUTLINE_SLOT_SPEC);
-}
-
 export function packMat4Rows3x4(data: Float32Array, offset: number, m: Float32Array): void {
   data[offset] = m[0];
   data[offset + 1] = m[4];
@@ -249,23 +223,6 @@ export function packMat4Rows3x4(data: Float32Array, offset: number, m: Float32Ar
 
 export function packPartShadowInstance(data: Float32Array, idx: number, m: Float32Array): void {
   packMat4Rows3x4(data, idx * ENTITY_SHADOW_STRIDE_FLOATS, m);
-}
-
-export function packPartOutlineInstance(
-  data: Float32Array,
-  idx: number,
-  m: Float32Array,
-  r: number,
-  g: number,
-  b: number,
-  objectId: number
-): void {
-  const o = idx * ENTITY_OUTLINE_STRIDE_FLOATS;
-  packMat4Rows3x4(data, o, m);
-  data[o + 12] = r;
-  data[o + 13] = g;
-  data[o + 14] = b;
-  data[o + 15] = objectId;
 }
 
 export function packPartGbufInstance(
@@ -289,9 +246,10 @@ export function packPartGbufInstance(
   snowAmt: number,
   stealthFade: number,
   finish = 0,
-  fractureAge = 0
+  fractureAge = 0,
+  stride = ENTITY_GBUF_STRIDE_FLOATS
 ): void {
-  const o = idx * ENTITY_GBUF_STRIDE_FLOATS;
+  const o = idx * stride;
   packMat4Rows3x4(data, o, m);
   data[o + 12] = pCol[0] ?? 1.0;
   data[o + 13] = pCol[1] ?? 1.0;
@@ -323,9 +281,7 @@ function flushPartSlotBatches<P extends BatchablePart>(
   gl: WebGL2RenderingContext,
   batches: SharedPartBatch<P>[],
   spec: PartSlotSpec,
-  stats?: { drawCalls: number; triangles: number } | null,
-  instanceMultiplier = 1,
-  unbindVao = true
+  stats?: { drawCalls: number; triangles: number } | null
 ): void {
   for (let b = 0; b < batches.length; b++) {
     const batch = batches[b];
@@ -333,24 +289,17 @@ function flushPartSlotBatches<P extends BatchablePart>(
     batch[spec.countKey] = 0;
     const data = batch[spec.dataKey];
     if (count <= 0 || !data) continue;
-    const instCount = count * instanceMultiplier;
     gl.bindBuffer(gl.ARRAY_BUFFER, batch[spec.vboKey]);
     uploadBufferSlice(gl, data, count * spec.strideFloats);
     gl.bindVertexArray(batch[spec.vaoKey]);
-    gl.drawElementsInstanced(
-      gl.TRIANGLES,
-      batch.part.indexCount,
-      batch.part.indexType || gl.UNSIGNED_INT,
-      0,
-      instCount
-    );
+    gl.drawElementsInstanced(gl.TRIANGLES, batch.part.indexCount, batch.part.indexType || gl.UNSIGNED_INT, 0, count);
     if (stats) {
       stats.drawCalls++;
-      stats.triangles += (batch.part.indexCount / 3) * instCount;
+      stats.triangles += (batch.part.indexCount / 3) * count;
     }
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  if (unbindVao) gl.bindVertexArray(null);
+  gl.bindVertexArray(null);
   batches.length = 0;
 }
 
@@ -368,14 +317,6 @@ export function flushGbufPartBatches<P extends BatchablePart>(
   stats?: { drawCalls: number; triangles: number } | null
 ): void {
   flushPartSlotBatches(gl, batches, GBUF_SLOT_SPEC, stats);
-}
-
-export function flushOutlinePartBatches<P extends BatchablePart>(
-  gl: WebGL2RenderingContext,
-  batches: SharedPartBatch<P>[],
-  stats?: { drawCalls: number; triangles: number } | null
-): void {
-  flushPartSlotBatches(gl, batches, OUTLINE_SLOT_SPEC, stats, 8, false);
 }
 
 export function drawInstancedPartList(
@@ -430,8 +371,6 @@ export function disposeSharedPartBatches<P extends BatchablePart>(
       if (batch.gbufVbo) gl.deleteBuffer(batch.gbufVbo);
       if (batch.shadowVao) gl.deleteVertexArray(batch.shadowVao);
       if (batch.shadowVbo) gl.deleteBuffer(batch.shadowVbo);
-      if (batch.outlineVao) gl.deleteVertexArray(batch.outlineVao);
-      if (batch.outlineVbo) gl.deleteBuffer(batch.outlineVbo);
     }
   }
   map.clear();

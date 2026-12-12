@@ -11,20 +11,22 @@ import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
 import { setStaticSampler } from '../gl.js';
 import {
   canUseHardwareInstancing,
-  disposeSharedPartBatches,
   drawSinglePartMesh,
-  ensurePartGbufStorage,
-  ensurePartOutlineStorage,
-  ensurePartShadowStorage,
-  flushGbufPartBatches,
-  flushOutlinePartBatches,
-  flushShadowPartBatches,
-  getOrCreateSharedPartBatch,
   packPartGbufInstance,
-  packPartOutlineInstance,
-  packPartShadowInstance,
+  packMat4Rows3x4,
+  ENTITY_SHADOW_STRIDE_FLOATS,
   setStandardAlphaBlend,
 } from './partBatchPool.js';
+import {
+  EntityPartBatch,
+  EntityFrame,
+  SHADOW,
+  SURFACE,
+  OUTLINE,
+  ENTITY_INSTANCE_FLOATS,
+  type EntityPass,
+  releaseEntityInstances,
+} from './entityInstances.js';
 import { applyDefaultPartTransform, computeNormalMat3Into, numVal, optNum, strVal } from './subRendererCommon.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
@@ -58,7 +60,6 @@ import {
   encodeObjectId,
   type CameraLike,
   type CullBounds,
-  type EntityPartBatch,
   type FactionColorSet,
   type ModelEntryLike,
   type ModelPartLike,
@@ -68,42 +69,6 @@ import {
   type RenderableItem,
   type RendererContext,
 } from './programsAndBuffers.js';
-
-interface FallbackPartDraw {
-  item: RenderableItem;
-  part: ModelPartLike;
-  worldMat: Float32Array;
-}
-
-interface FallbackShadowDraw {
-  part: ModelPartLike;
-  worldMat: Float32Array;
-}
-
-interface FallbackOutlineDraw {
-  part: ModelPartLike;
-  worldMat: Float32Array;
-  r: number;
-  g: number;
-  b: number;
-  objectId: number;
-}
-
-const _activeGbufBatches: EntityPartBatch[] = [];
-const _activeShadowBatches: EntityPartBatch[] = [];
-const _activeOutlineBatches: EntityPartBatch[] = [];
-const _fallbackGbufParts: FallbackPartDraw[] = [];
-const _fallbackShadowParts: FallbackShadowDraw[] = [];
-const _fallbackOutlineParts: FallbackOutlineDraw[] = [];
-
-function getOrCreatePartBatch(ctx: RendererContext, part: ModelPartLike): EntityPartBatch | null {
-  let map = ctx._entityPartBatches;
-  if (!map) {
-    map = new Map();
-    ctx._entityPartBatches = map;
-  }
-  return getOrCreateSharedPartBatch(map, part._batchGeometry ?? part);
-}
 
 const CLEAR_COLOR_0 = new Float32Array([PALETTE.ink[0], PALETTE.ink[1], PALETTE.ink[2], 1.0]);
 const CLEAR_COLOR_1 = new Float32Array([0.5, 0.5, 1.0, 0.0]);
@@ -367,6 +332,103 @@ function forEachOutlineUnit(
     const [r, g, b] = computeOutlineLiftColor(item.factionColors.primary);
     visit(item, r, g, b);
   }
+}
+
+function prepareEntityFrame(
+  ctx: RendererContext,
+  list: RenderableItem[],
+  sim: RenderSimulationLike | null | undefined,
+  time: number,
+  pass: EntityPass
+): EntityFrame {
+  const frame = ctx._entityFrame ?? (ctx._entityFrame = new EntityFrame());
+  if (!frame.begin(ctx._frameRenderSeq, list, pass)) return frame;
+  const map = ctx._entityPartBatches ?? (ctx._entityPartBatches = new Map());
+  const reduced = isRenderReducedMotion(ctx);
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    const cast = pass === SHADOW && item.inShadow;
+    if (!cast && !item.inCamera) continue;
+    ctx._ensurePartMats?.(item, time, sim);
+    const matrices = item._partMats;
+    if (!matrices) continue;
+    const outlined = item.inCamera && !item.isBuilding && typeof item.entity.team === 'number';
+    const flags = (cast ? SHADOW : 0) | (item.inCamera ? SURFACE : 0) | (outlined ? OUTLINE : 0);
+    const vet = item.inCamera && !item.isBuilding ? getUnitVeterancyStyle(item.entity) : null;
+    const rank = vet?.vetRank ?? architecturalLighting(item, reduced);
+    const stealth = !item.inCamera
+      ? 0
+      : !item.isBuilding
+        ? getUnitStealthFade(item.entity, sim as Parameters<typeof getUnitStealthFade>[1])
+        : item.entity.type === 'sleeper' && item.entity.stealthed
+          ? 0.72
+          : 0;
+    const snow = item.inCamera ? computeEntitySnowCover(ctx, item) : 0;
+    const fc = item.factionColors;
+    const colour = outlined ? computeOutlineLiftColor(fc.primary) : null;
+    const parts = item.model.parts;
+    for (let j = 0; j < parts.length; j++) {
+      const m = matrices[j];
+      if (!m) continue;
+      const part = parts[j];
+      const geometry = part._batchGeometry ?? part;
+      if (!geometry.vbo || !geometry.ebo || !geometry.indexCount) {
+        const entry = { item, part, worldMat: m };
+        if (cast) frame.shadowFallback.push(entry);
+        if (item.inCamera) frame.surfaceFallback.push(entry);
+        if (outlined) frame.outlineFallback.push(entry);
+        continue;
+      }
+      let batch = map.get(geometry);
+      if (!batch) {
+        batch = new EntityPartBatch(geometry);
+        map.set(geometry, batch);
+      }
+      const row = frame.append(batch, flags);
+      const data = batch.data;
+      if (!item.inCamera) {
+        const offset = row * ENTITY_INSTANCE_FLOATS;
+        packMat4Rows3x4(data, offset, m);
+        data.fill(0, offset + ENTITY_SHADOW_STRIDE_FLOATS, offset + ENTITY_INSTANCE_FLOATS);
+        continue;
+      }
+      const tint =
+        !item.isBuilding && (part.role === 'cargo' || part.feedPath) && item.entity.type !== 'salvager'
+          ? cargoTint(item.entity)
+          : vet?.tint;
+      const trim = vet?.trimColor;
+      packPartGbufInstance(
+        data,
+        row,
+        m,
+        fc.primary,
+        item.objectId,
+        fc.secondary,
+        item.hitFlash,
+        fc.accent,
+        item.emissiveBoost,
+        tint?.[0] ?? 1,
+        tint?.[1] ?? 1,
+        tint?.[2] ?? 1,
+        item.buildProgress,
+        trim?.[0] ?? 1,
+        trim?.[1] ?? 0.84,
+        trim?.[2] ?? 0.25,
+        rank,
+        snow,
+        stealth,
+        item.finish,
+        item.fractureAge,
+        ENTITY_INSTANCE_FLOATS
+      );
+      const o = (row + 1) * ENTITY_INSTANCE_FLOATS - 4;
+      data[o] = colour?.[0] ?? 0;
+      data[o + 1] = colour?.[1] ?? 0;
+      data[o + 2] = colour?.[2] ?? 0;
+      data[o + 3] = item.objectId;
+    }
+  }
+  return frame;
 }
 
 function bindUnitOutlineProgram(
@@ -1452,7 +1514,7 @@ export const entityPassMethods = {
   },
 
   _disposeEntityPartBatches(this: RendererContext, freeGpu = true): void {
-    disposeSharedPartBatches(this.gl, this._entityPartBatches, freeGpu);
+    releaseEntityInstances(this, freeGpu);
     resetStructureDebris(this);
     disposeMeshSections(this, freeGpu);
   },
@@ -1469,49 +1531,29 @@ export const entityPassMethods = {
       return false;
     }
 
-    _activeShadowBatches.length = 0;
-    _fallbackShadowParts.length = 0;
-
-    for (let i = 0; i < drawList.length; i++) {
-      const item = drawList[i];
-      if (!item.inShadow) continue;
-      forEachRenderablePartMat(this, item, time, sim, (part, m) => {
-        const batch = getOrCreatePartBatch(this, part);
-        if (!batch) {
-          _fallbackShadowParts.push({ part, worldMat: m });
-          return;
-        }
-        const idx = batch.shadowCount;
-        const data = ensurePartShadowStorage(gl, batch, idx + 1);
-        packPartShadowInstance(data, idx, m);
-        if (idx === 0) _activeShadowBatches.push(batch);
-        batch.shadowCount = idx + 1;
-      });
-    }
-
-    if (_activeShadowBatches.length > 0) {
+    const frame = prepareEntityFrame(this, drawList, sim, time, SHADOW);
+    if (frame.shadow.length) {
       gl.useProgram(smProg);
       if (smProg._uniforms.uLightViewProj) {
         gl.uniformMatrix4fv(smProg._uniforms.uLightViewProj, false, this._lightViewProj);
       }
-      flushShadowPartBatches(gl, _activeShadowBatches, this._stats);
+      frame.draw(this, SHADOW);
     }
 
-    if (_fallbackShadowParts.length > 0 && this.programs.shadowDepth) {
+    if (frame.shadowFallback.length > 0 && this.programs.shadowDepth) {
       const sProg = this.programs.shadowDepth;
       gl.useProgram(sProg);
       if (sProg._uniforms.uLightViewProj) {
         gl.uniformMatrix4fv(sProg._uniforms.uLightViewProj, false, this._lightViewProj);
       }
-      for (let f = 0; f < _fallbackShadowParts.length; f++) {
-        const entry = _fallbackShadowParts[f];
+      for (let f = 0; f < frame.shadowFallback.length; f++) {
+        const entry = frame.shadowFallback[f];
         gl.uniformMatrix4fv(sProg._uniforms.uModel, false, entry.worldMat);
         drawSinglePartMesh(gl, entry.part, this._stats);
       }
-      _fallbackShadowParts.length = 0;
+      frame.shadowFallback.length = 0;
     }
 
-    _activeShadowBatches.length = 0;
     return true;
   },
 
@@ -1525,111 +1567,19 @@ export const entityPassMethods = {
     if (drawList.length === 0) return;
     const gl = this.gl;
     const iProg = this.programs.meshCelInstanced;
-    const canInstance = Boolean(
-      iProg &&
-      typeof gl.createVertexArray === 'function' &&
-      typeof gl.vertexAttribDivisor === 'function' &&
-      typeof gl.drawElementsInstanced === 'function'
-    );
-
-    if (canInstance && iProg) {
-      const reduced = isRenderReducedMotion(this);
-      _activeGbufBatches.length = 0;
-      _fallbackGbufParts.length = 0;
-
-      for (let i = 0; i < drawList.length; i++) {
-        const item = drawList[i];
-        if (!item.inCamera) continue;
-
-        let vetRank = 0.0;
-        let trimR = 1.0;
-        let trimG = 0.84;
-        let trimB = 0.25;
-        let vetTint: readonly [number, number, number] | null = null;
-        let stealthFade = 0.0;
-        if (!item.isBuilding) {
-          const vetStyle = getUnitVeterancyStyle(item.entity);
-          vetRank = vetStyle.vetRank;
-          vetTint = vetStyle.tint;
-          if (vetStyle.trimColor) {
-            trimR = vetStyle.trimColor[0] ?? 1.0;
-            trimG = vetStyle.trimColor[1] ?? 0.84;
-            trimB = vetStyle.trimColor[2] ?? 0.25;
-          }
-          stealthFade = getUnitStealthFade(item.entity, sim as Parameters<typeof getUnitStealthFade>[1]);
-        } else {
-          vetRank = architecturalLighting(item, reduced);
-          stealthFade = item.entity?.type === 'sleeper' && item.entity?.stealthed ? 0.72 : 0.0;
-        }
-
-        const clampedSnow = computeEntitySnowCover(this, item);
-
-        const fc = item.factionColors;
-        const pCol = fc.primary;
-        const sCol = fc.secondary;
-        const aCol = fc.accent;
-
-        forEachRenderablePartMat(this, item, time, sim, (part, m) => {
-          const batch = getOrCreatePartBatch(this, part);
-          if (!batch) {
-            _fallbackGbufParts.push({ item, part, worldMat: m });
-            return;
-          }
-          let tintR = vetTint ? vetTint[0] : 1.0;
-          let tintG = vetTint ? vetTint[1] : 1.0;
-          let tintB = vetTint ? vetTint[2] : 1.0;
-          if (!item.isBuilding && (part.role === 'cargo' || part.feedPath) && item.entity?.type !== 'salvager') {
-            const cCol = cargoTint(item.entity);
-            tintR = cCol[0] ?? 1.0;
-            tintG = cCol[1] ?? 1.0;
-            tintB = cCol[2] ?? 1.0;
-          }
-
-          const idx = batch.gbufCount;
-          const data = ensurePartGbufStorage(gl, batch, idx + 1);
-          packPartGbufInstance(
-            data,
-            idx,
-            m,
-            pCol,
-            item.objectId,
-            sCol,
-            item.hitFlash,
-            aCol,
-            item.emissiveBoost,
-            tintR,
-            tintG,
-            tintB,
-            item.buildProgress,
-            trimR,
-            trimG,
-            trimB,
-            vetRank,
-            clampedSnow,
-            stealthFade,
-            item.finish,
-            item.fractureAge
-          );
-
-          if (idx === 0) _activeGbufBatches.push(batch);
-          batch.gbufCount = idx + 1;
-        });
-      }
-
-      if (_activeGbufBatches.length > 0) {
+    const frame = iProg && canUseHardwareInstancing(gl) ? prepareEntityFrame(this, drawList, sim, time, SURFACE) : null;
+    if (frame && iProg) {
+      if (frame.surface.length) {
         gl.useProgram(iProg);
         this._bindCommonLightingUniforms(iProg, camera, time);
-        flushGbufPartBatches(gl, _activeGbufBatches, this._stats);
+        frame.draw(this, SURFACE);
       }
 
-      if (_fallbackGbufParts.length === 0) return;
+      if (frame.surfaceFallback.length === 0) return;
     }
 
     const mProg = this.programs.meshCel;
-    if (!mProg) {
-      _fallbackGbufParts.length = 0;
-      return;
-    }
+    if (!mProg) return;
     const u = mProg._uniforms;
     gl.useProgram(mProg);
     this._bindCommonLightingUniforms(mProg, camera, time);
@@ -1647,13 +1597,12 @@ export const entityPassMethods = {
       lastTint: null,
     };
 
-    if (canInstance && _fallbackGbufParts.length > 0) {
-      for (let f = 0; f < _fallbackGbufParts.length; f++) {
-        const entry = _fallbackGbufParts[f];
+    if (frame && frame.surfaceFallback.length > 0) {
+      for (let f = 0; f < frame.surfaceFallback.length; f++) {
+        const entry = frame.surfaceFallback[f];
         bindMeshCelItemUniforms(this, gl, u, entry.item, sim, uniformCache);
         drawMeshCelPart(this, gl, u, entry.item, entry.part, entry.worldMat, uniformCache);
       }
-      _fallbackGbufParts.length = 0;
       return;
     }
 
@@ -1747,41 +1696,25 @@ export const entityPassMethods = {
     if (canInstanceOutlines && oiProg) {
       bindUnitOutlineProgram(this, gl, oiProg, camera, time, radNdcX, radNdcY);
 
-      _activeOutlineBatches.length = 0;
-      _fallbackOutlineParts.length = 0;
+      const frame = prepareEntityFrame(this, drawList, sim, time, OUTLINE);
+      if (frame.outline.length) frame.draw(this, OUTLINE);
 
-      forEachOutlineUnit(drawList, (item, r, g, b) => {
-        forEachRenderablePartMat(this, item, time, sim, (part, m) => {
-          const batch = getOrCreatePartBatch(this, part);
-          if (!batch) {
-            _fallbackOutlineParts.push({ part, worldMat: m, r, g, b, objectId: item.objectId });
-            return;
-          }
-          const idx = batch.outlineCount;
-          const data = ensurePartOutlineStorage(gl, batch, idx + 1);
-          packPartOutlineInstance(data, idx, m, r, g, b, item.objectId);
-          if (idx === 0) _activeOutlineBatches.push(batch);
-          batch.outlineCount = idx + 1;
-        });
-      });
-
-      if (_activeOutlineBatches.length > 0) {
-        flushOutlinePartBatches(gl, _activeOutlineBatches, this._stats);
-      }
-
-      if (_fallbackOutlineParts.length > 0 && prog) {
+      if (frame.outlineFallback.length > 0 && prog) {
         const u = bindUnitOutlineProgram(this, gl, prog, camera, time, radNdcX, radNdcY);
-        for (let f = 0; f < _fallbackOutlineParts.length; f++) {
-          const entry = _fallbackOutlineParts[f];
-          if (u.uOutlineColor) gl.uniform3f(u.uOutlineColor, entry.r, entry.g, entry.b);
-          if (u.uObjectId) gl.uniform1f(u.uObjectId, entry.objectId);
+        for (let f = 0; f < frame.outlineFallback.length; f++) {
+          const entry = frame.outlineFallback[f];
+          if (u.uOutlineColor) {
+            const [r, g, b] = computeOutlineLiftColor(entry.item.factionColors.primary);
+            gl.uniform3f(u.uOutlineColor, r, g, b);
+          }
+          if (u.uObjectId) gl.uniform1f(u.uObjectId, entry.item.objectId);
           if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, entry.worldMat);
           gl.bindVertexArray(entry.part.vao);
           gl.drawElementsInstanced(gl.TRIANGLES, entry.part.indexCount, gl.UNSIGNED_INT, 0, 8);
           this._stats.drawCalls++;
           this._stats.triangles += (entry.part.indexCount / 3) * 8;
         }
-        _fallbackOutlineParts.length = 0;
+        frame.outlineFallback.length = 0;
       }
 
       gl.bindVertexArray(null);
