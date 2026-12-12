@@ -863,6 +863,9 @@ export const environmentAndFogMethods = {
     this: Simulation,
     u: {
       id: number;
+      type?: string;
+      state?: string;
+      empTimer?: number;
       flying?: boolean;
       hp: number;
       x: number;
@@ -892,8 +895,11 @@ export const environmentAndFogMethods = {
     const perpZ = ux;
     const sway = Math.sin(this.time * 3.1 + u.id * 2.3) * excess * 0.14;
 
-    const nx = clamp(u.x + (ux * pushScale + perpX * sway) * dt, 1.0, WORLD_SIZE - 1.0);
-    const nz = clamp(u.z + (uz * pushScale + perpZ * sway) * dt, 1.0, WORLD_SIZE - 1.0);
+    // An idle transport holds station for infantry. Keep the visible buffeting and
+    // tower collision checks, and lose station keeping when disabled by EMP.
+    const driftDt = u.type === 'dropship' && u.state === 'IDLE' && !u.empTimer ? 0 : dt;
+    const nx = clamp(u.x + (ux * pushScale + perpX * sway) * driftDt, 1.0, WORLD_SIZE - 1.0);
+    const nz = clamp(u.z + (uz * pushScale + perpZ * sway) * driftDt, 1.0, WORLD_SIZE - 1.0);
     u.x = nx;
     u.z = nz;
     u.y = this.map.getHeightAtWorld(u.x, u.z) + (u.hoverHeight || 3.8);
@@ -909,7 +915,8 @@ export const environmentAndFogMethods = {
           const b = matchedBuildings[i];
           if (!b || b.hp <= 0) continue;
           const def = BUILDINGS[b.type];
-          if (def?.isWall) continue; // Tall structures catch aircraft
+          // A low flight deck is clear for aircraft taking off, including in a gust.
+          if (def?.isWall || b.type === 'helipad') continue;
           const hitR = Math.max(b.w || 2, b.h || 2) * TILE_SIZE * 0.42 + (u.radius || 0.7) * 0.5;
           if (Math.hypot(u.x - b.x, u.z - b.z) < hitR) {
             crashedBuilding = b;

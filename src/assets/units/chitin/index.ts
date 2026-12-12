@@ -1,3 +1,4 @@
+import { dropship, interceptor } from './aircraft.js';
 import type { CpuMesh, ModelFactoryHelpers, ModelMap } from '../../models.js';
 import { arachnid, belcher, karkinos } from './assault.js';
 import { mantis, ravager, scorpid, weaver } from './broodlings.js';
@@ -21,6 +22,8 @@ export function buildUnits(ctx: ModelFactoryHelpers): ModelMap<CpuMesh> {
     tank: karkinos(ctx),
     siege: arachnid(ctx),
     gunship: wasp(ctx),
+    interceptor: interceptor(ctx),
+    dropship: dropship(ctx),
     swarmer: mother(ctx),
     empwalker: synapse(ctx),
     railgun: maw(ctx),

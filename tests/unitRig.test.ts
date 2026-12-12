@@ -5,7 +5,9 @@ import { packUnitMesh } from '../src/assets/units/meshPacking.js';
 import { contactLift, MAX_SWING } from '../src/assets/units/footContact.js';
 import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
 import { entityPassMethods } from '../src/engine/render/entityPass.js';
-import { Mat4 } from '../src/engine/math.js';
+import { CAMERA_DEFAULTS, RTSCamera } from '../src/engine/camera.js';
+import { Mat4, projectToScreen } from '../src/engine/math.js';
+import { getUnitVisualScale } from '../src/engine/render/programsAndBuffers.js';
 import {
   cargoFraction,
   cargoTint,
@@ -22,6 +24,8 @@ import type {
   RenderableItem,
 } from '../src/engine/render/programsAndBuffers.js';
 import { FACTION_ORDER, RECOIL_KICK, SIM_DT, UNITS } from '../src/game/config.js';
+import { InputController, type InputSimLike, type InputUnitLike } from '../src/game/input.js';
+import { DROPSHIP_CAPACITY } from '../src/game/sim/airliftRules.js';
 import { Simulation } from '../src/game/simulation.js';
 import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 
@@ -170,7 +174,18 @@ test('every articulated part moves relative to its parent over a drive, work and
   };
   for (const faction of FACTION_ORDER) {
     for (const [type, model] of Object.entries(catalog[faction])) {
-      const u = { type, faction, id: 9, state: 'IDLE', yaw: 0, turretYaw: 0, cargo: 0, recoil: 0, vz: 0 };
+      const u = {
+        type,
+        faction,
+        id: 9,
+        state: 'IDLE',
+        yaw: 0,
+        turretYaw: 0,
+        cargo: 0,
+        passengerCount: 0,
+        recoil: 0,
+        vz: 0,
+      };
       const view = {};
       const rest = new Map<string, Float32Array>();
       const moved = new Set<string>();
@@ -184,6 +199,7 @@ test('every articulated part moves relative to its parent over a drive, work and
           u.turretYaw = 0.7;
         }
         if (frame >= 9 && (type === 'harvester' || type === 'salvager')) u.cargo = frame - 8;
+        if (frame >= 9 && type === 'dropship') u.passengerCount = 1;
         const pose = sampleUnitPose(view, u, t, 0, Math.min(t, 0.4) * 3, 1, u.vz, u.state.toLowerCase(), false);
         const sm = getUnitSecondaryMotion(u, t);
         for (const [role, part] of Object.entries(model.parts)) {
@@ -205,6 +221,98 @@ test('every articulated part moves relative to its parent over a drive, work and
       }
       for (const role of rest.keys()) assert.ok(moved.has(role), `${faction}.${type}.${role} never moved`);
     }
+  }
+});
+
+test('aircraft are selectable on their actual hull centers at near, normal and far camera heights', () => {
+  const w = 1920,
+    h = 1080;
+  for (const height of [CAMERA_DEFAULTS.minHeight, CAMERA_DEFAULTS.defaultHeight, CAMERA_DEFAULTS.maxHeight]) {
+    const camera = new RTSCamera({ height, aspect: w / h, reducedMotion: true });
+    const input = Object.assign(Object.create(InputController.prototype) as InputController, {
+      camera,
+      _getCanvasRect: () => ({ width: w, height: h }),
+      _getLocalTeam: () => 0,
+      screenToWorld: () => null,
+    });
+    for (const type of ['gunship', 'interceptor', 'dropship']) {
+      const u = {
+        type,
+        x: camera.targetX,
+        z: camera.targetZ,
+        y: UNITS[type].hoverHeight!,
+        team: 0,
+        hp: 1,
+      } as InputUnitLike;
+      const sim = { units: [u] } as InputSimLike;
+      const anchor = input._projectUnitToScreen(u, w, h)!;
+      for (const faction of FACTION_ORDER) {
+        const b = catalog[faction][type].bounds!;
+        const center = (b.maxY + b.minY) * 0.5 * getUnitVisualScale(type);
+        for (const bob of [-0.14, 0.14]) {
+          const pixel = projectToScreen(u.x, u.y! + center + bob, u.z, camera.viewProj, w, h)!;
+          assert.equal(input._pickUnitAtScreen(sim, pixel.x, pixel.y), u);
+          assert.ok(Math.abs(anchor.y - pixel.y) < 22, faction + '.' + type);
+        }
+      }
+    }
+  }
+});
+
+test('aircraft lean into interpolated turns across the yaw seam and level on a replay seek or reduced motion', () => {
+  const bank = (type: string) => {
+    const u = Object.freeze({ type, flying: true, yaw: 0 });
+    const view = {};
+    const sample = (time: number, heading: number, reduced = false) =>
+      sampleUnitPose(view, u, time, 0, 0, 1, 7, 'moving', reduced, heading).bank;
+    assert.equal(sample(1, 3.1), 0);
+    const right = sample(1.05, -3.08);
+    assert.ok(right < 0);
+    assert.equal(sample(0.5, 0), 0);
+    assert.ok(sample(0.55, -0.1) > 0);
+    assert.equal(sample(0.6, -0.2, true), 0);
+    return -right;
+  };
+  const gunship = bank('gunship');
+  assert.ok(bank('interceptor') > gunship && gunship > bank('dropship'));
+});
+
+test('all five carrier lights track cabin occupancy and disappear from empty and non-live poses', () => {
+  const ctx = {} as RendererContext;
+  for (const faction of FACTION_ORDER) {
+    const light = catalog[faction].dropship.parts.payload;
+    const part = { role: 'payload', pivot: light.pivot, vao: {}, indexCount: light.mesh.indices.length };
+    for (let count = 0; count <= DROPSHIP_CAPACITY; count++) {
+      const u = Object.freeze({ faction, type: 'dropship', flying: true, passengerCount: count });
+      assert.equal(entityPassMethods._shouldSkipPart.call(ctx, part, u, false, null, false), true);
+      assert.equal(entityPassMethods._shouldSkipPart.call(ctx, part, u, false), !count);
+      if (!count) continue;
+      const pose = sampleUnitPose(ctx, u, 0, 0, 0, 1, 0, 'idle', true);
+      composeUnitPart(world, identity, local, part, u, pose, getUnitSecondaryMotion(u));
+      assert.equal(world[0], Math.fround(count / DROPSHIP_CAPACITY));
+      assert.equal(world[12], 0);
+    }
+  }
+});
+
+test('the four Foundry Mule lift fans tilt in their ducts and opposite neighbors counter-rotate', () => {
+  const model = catalog.ironbloom.dropship;
+  const u = { type: 'dropship', faction: 'ironbloom', flying: true };
+  const pose = sampleUnitPose({}, u, 0.039, 0, 0, 1, 7, 'moving', false);
+  const sm = getUnitSecondaryMotion(u);
+  const parts = Object.entries(model.parts).map(([role, p]) => ({
+    role,
+    parent: p.parent,
+    pivot: p.pivot,
+    vao: {},
+    indexCount: p.mesh.indices.length,
+  }));
+  for (let i = 0; i < 4; i++) {
+    const fan = parts.find((p) => p.role === 'rotor' + i)!;
+    assert.equal(fan.parent, 'lift' + i);
+    composeUnitPart(world, identity, local, fan, u, pose, sm, parts);
+    assert.ok(world[6] > 0.4, 'fan axis should tilt forward with its duct');
+    assert.equal(Math.sign(world[8]), i === 0 || i === 3 ? 1 : -1);
   }
 });
 

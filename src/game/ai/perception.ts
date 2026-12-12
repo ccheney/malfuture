@@ -1266,6 +1266,8 @@ const UNIT_THREAT_WEIGHTS: Record<string, number> = {
   empwalker: 3.4,
   swarmer: 4.3,
   gunship: 4.6,
+  interceptor: 3.0,
+  dropship: 2.0,
   siege: 5.5,
   railgun: 6.2,
   leviathan: 12.0,
@@ -1956,7 +1958,7 @@ export class AIPerception {
 
     for (const rec of this.knownEnemyUnits.values()) {
       if (rec.isDecoy) continue;
-      if (rec.flying || rec.type === 'gunship') counts.air += 1;
+      if (rec.flying || UNITS[rec.type]?.flying) counts.air += 1;
       if (rec.type === 'swarmer') counts.swarm += 1;
       if (HEAVY_UNIT_TYPES.has(rec.type)) {
         counts.heavy += rec.type === 'leviathan' ? 3 : 1;

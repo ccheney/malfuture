@@ -3258,6 +3258,35 @@ test('sample, synth and orbital voices record effectiveGain the same way: manife
   });
 });
 
+test('Air combat cues share sample voice budgets and preserve spatial gain on synth fallback', async () => {
+  const shots = {
+    sam: 'shot_missile',
+    interceptor: 'shot_missile',
+    gunship: 'shot_tracer',
+    airburst: 'explosion_small',
+  };
+  for (const [kind, key] of Object.entries(shots)) {
+    await withVoiceTestAudio(async ({ ai, audio, ctx, tick }) => {
+      const active = () => [...ai._activeVoiceMeta.values()].find((v) => v.key === key);
+      const play = () => audio.playWeapon(kind, ai.listener.x + 7, ai.listener.z, 'ironbloom');
+      ai.samples.set(key, [ctx.createBuffer(1, 128, 48000) as unknown as AudioBuffer]);
+      ctx.currentTime = 3;
+      play();
+      const sample = active();
+      assert.ok(sample && sample.effectiveGain > 0, kind);
+      await tick(1);
+      assert.equal(active(), undefined);
+      ai.samples.delete(key);
+      play();
+      assert.equal(active()?.effectiveGain, sample.effectiveGain, kind);
+      assert.ok(
+        [...ai._synthExpiries.values()].some((v) => v.key === key),
+        kind
+      );
+    });
+  }
+});
+
 test('a voice is evicted only once the incoming sound will play; synth stop list is cleared (#178)', async () => {
   await withVoiceTestAudio((h) => {
     const audio = h.audio;

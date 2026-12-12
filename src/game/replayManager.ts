@@ -56,7 +56,7 @@ export const REPLAY_VERSION = 2;
  * with diminishing-returns facility slots, T1-T3 Refinery & Scrap Smelter upgrades, and economy
  * processing research.
  */
-export const REPLAY_SIM_VERSION = '2.8.0';
+export const REPLAY_SIM_VERSION = '2.9.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
@@ -883,6 +883,23 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     feedInt(Math.round((u.z ?? 0) * 10));
     feedInt(Math.round(((u as { shieldHp?: number }).shieldHp ?? 0) * 10));
     feedInt(Math.round(((u as { cargo?: number }).cargo ?? 0) * 10));
+    if (u.boardTargetId != null) feedInt(u.boardTargetId);
+    if (u.type === 'dropship') {
+      feedInt((u.liftCooldown ?? 0) * 1000);
+      feedInt((u.liftOrigin?.x ?? 0) * 100);
+      feedInt((u.liftOrigin?.z ?? 0) * 100);
+      feedInt((u.dropTarget?.x ?? 0) * 100);
+      feedInt((u.dropTarget?.z ?? 0) * 100);
+      feedInt(u.passengers?.length ?? 0);
+      for (const passenger of u.passengers ?? []) {
+        feedInt(passenger.id);
+        feedStr(passenger.type);
+        feedInt(passenger.hp);
+        feedInt(passenger.vetRank);
+        feedInt(passenger.vetXp);
+        feedInt(passenger.popCost * 2);
+      }
+    }
   }
 
   const buildings = Array.isArray(sim.buildings)

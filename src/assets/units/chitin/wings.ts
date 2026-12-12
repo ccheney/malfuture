@@ -2,7 +2,7 @@ import { C, type Context, type Cuticle, type V, creature, enamel, hand, heraldry
 
 // Build a cambered, scalloped membrane around a stiff leading spar. Span and
 // sweep share a local frame so the veins follow even the folded locust wing.
-function membrane(
+export function membrane(
   wing: Cuticle,
   s: number,
   span: number,

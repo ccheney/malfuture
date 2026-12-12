@@ -599,6 +599,7 @@ export const entityPassMethods = {
     const role = part.role || 'body';
     if (!isBuilding) {
       if (role === 'cargo' && numVal(entity?.cargo, 0) <= 0) return true;
+      if (role === 'payload') return !liveTelemetryAllowed || numVal(entity?.passengerCount, 0) <= 0;
       if (part.feedPath) return !entity || !liveTelemetryAllowed || !isCollecting(entity);
       return false;
     }
@@ -773,9 +774,15 @@ export const entityPassMethods = {
         item.sx,
         spd,
         stateLower,
-        isRenderReducedMotion(this)
+        isRenderReducedMotion(this),
+        item.yaw
       );
-      if (item.model.independentSuspension) {
+      if (item.entity.flying) {
+        if (!unitPose.reduced) {
+          bodyRx += sm.chassisPitch * 0.58 + unitPose.throttle * (item.entity.type === 'gunship' ? 0.13 : 0.045);
+          bodyRz += unitPose.bank + (item.entity.windRoll ?? 0);
+        }
+      } else if (item.model.independentSuspension) {
         // Axle centers stay on the road. Transfer just a small fraction of the
         // acceleration and turn response to the body, without the generic gait bob.
         Mat4.fromTRS(groundedAxles, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
@@ -1349,7 +1356,7 @@ export const entityPassMethods = {
       const isFlying = Boolean(u.flying || UNITS[uType]?.flying);
       if (isFlying) {
         const hoverH = optNum(u.hoverHeight) ?? UNITS[uType]?.hoverHeight ?? 3.8;
-        wy += hoverH + Math.sin(time * 4 + numVal(u.id, i)) * 0.14;
+        wy += hoverH + (reducedMotion ? 0 : Math.sin(time * 4 + numVal(u.id, i)) * 0.14);
       } else if (u.maglev || UNITS[uType]?.maglev) {
         const hoverOff = optNum(u.hoverOffset) ?? UNITS[uType]?.hoverOffset ?? 0.35;
         wy =

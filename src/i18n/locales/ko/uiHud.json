@@ -1,4 +1,11 @@
 {
+  "uiHud.airlift.seats": "좌석",
+  "uiHud.airlift.board": "탑승",
+  "uiHud.airlift.pickup": "반경 {range} 내 가장 가까운 대기 보병",
+  "uiHud.airlift.dropZone": "강하 지점",
+  "uiHud.airlift.unload": "하차",
+  "uiHud.airlift.refuel": "보급 {s}초",
+  "uiHud.airlift.range": "비행 반경 {range} 초과",
   "uiHud.alert.tacticalAlert": "전술 경보",
   "uiHud.alert.underAttack": "피격 경보",
   "uiHud.anchors.chipTitle": "{label} ({rule}) — 클릭하여 카메라 이동",
@@ -1076,7 +1083,7 @@
   "uiHud.stats.trait.airborne": "공중 비행",
   "uiHud.stats.trait.airborneTitle": "절벽, 하천, 성벽을 넘어 비행합니다",
   "uiHud.stats.trait.antiAir": "대공",
-  "uiHud.stats.trait.antiAirTitle": "공중 건십을 요격할 수 있습니다",
+  "uiHud.stats.trait.antiAirTitle": "공중 표적 공격 가능",
   "uiHud.stats.trait.captureRepair": "점령 및 수리",
   "uiHud.stats.trait.corrosive": "부식 ×{stacks}",
   "uiHud.stats.trait.empStun": "EMP 기절 {sec}초",
@@ -1254,5 +1261,7 @@
   "uiHud.wave.score": "점수 {score}",
   "uiHud.worldGraph.baseFallback": "기지 {n}",
   "uiHud.worldGraph.breachFallback": "돌파구 {n}",
-  "uiHud.worldGraph.districtFallback": "구역 {n}"
+  "uiHud.worldGraph.districtFallback": "구역 {n}",
+  "uiHud.stats.trait.airOnly": "대공 전용",
+  "uiHud.stats.trait.airOnlyTitle": "공중 표적만 공격합니다"
 }

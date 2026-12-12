@@ -56,7 +56,8 @@ const bursts = {
   vehicle: { life: 1.15, radius: 2.05, rays: 4, sparks: 9, pieces: 3 },
   armor: { life: 1.62, radius: 3.05, rays: 6, sparks: 16, pieces: 5 },
   harvester: { life: 1.48, radius: 2.85, rays: 6, sparks: 10, pieces: 10 },
-  aircraft: { life: 1.35, radius: 2.45, rays: 5, sparks: 11, pieces: 5 },
+  // The opening rupture should leave the falling hull readable.
+  aircraft: { life: 0.75, radius: 1.7, rays: 5, sparks: 11, pieces: 5 },
   building: { life: 2.36, radius: 4.6, rays: 9, sparks: 18, pieces: 8 },
 };
 

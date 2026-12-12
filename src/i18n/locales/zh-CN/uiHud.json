@@ -1,4 +1,11 @@
 {
+  "uiHud.airlift.seats": "座位",
+  "uiHud.airlift.board": "登机",
+  "uiHud.airlift.pickup": "半径{range}内最近的待命步兵",
+  "uiHud.airlift.dropZone": "空降区",
+  "uiHud.airlift.unload": "下机",
+  "uiHud.airlift.refuel": "补给 {s}秒",
+  "uiHud.airlift.range": "超出{range}的飞行半径",
   "uiHud.alert.tacticalAlert": "战术警报",
   "uiHud.alert.underAttack": "正在遇袭",
   "uiHud.anchors.chipTitle": "{label}（{rule}）— 点击居中视角",
@@ -1076,7 +1083,7 @@
   "uiHud.stats.trait.airborne": "空军",
   "uiHud.stats.trait.airborneTitle": "可飞越悬崖、河流与城墙",
   "uiHud.stats.trait.antiAir": "防空",
-  "uiHud.stats.trait.antiAirTitle": "可打击空中炮艇",
+  "uiHud.stats.trait.antiAirTitle": "可攻击空中目标",
   "uiHud.stats.trait.captureRepair": "占领与维修",
   "uiHud.stats.trait.corrosive": "酸蚀 ×{stacks}",
   "uiHud.stats.trait.empStun": "EMP 瘫痪 {sec}秒",
@@ -1254,5 +1261,7 @@
   "uiHud.wave.score": "积分 {score}",
   "uiHud.worldGraph.baseFallback": "基地 {n}",
   "uiHud.worldGraph.breachFallback": "缺口 {n}",
-  "uiHud.worldGraph.districtFallback": "街区 {n}"
+  "uiHud.worldGraph.districtFallback": "街区 {n}",
+  "uiHud.stats.trait.airOnly": "仅对空",
+  "uiHud.stats.trait.airOnlyTitle": "仅攻击空中目标"
 }

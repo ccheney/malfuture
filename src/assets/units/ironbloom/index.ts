@@ -1,3 +1,4 @@
+import { dropship, interceptor } from './aircraft.js';
 import type { CpuMesh, ModelFactoryHelpers, ModelMap } from '../../models.js';
 import { anvil, crucible, furnace, juggernaut } from './armour.js';
 import { crawler, hauler } from './collectors.js';
@@ -19,6 +20,8 @@ export function buildUnits(ctx: ModelFactoryHelpers): ModelMap<CpuMesh> {
     tank: anvil(ctx),
     siege: howitzer(ctx),
     gunship: hind(ctx),
+    interceptor: interceptor(ctx),
+    dropship: dropship(ctx),
     swarmer: hive(ctx),
     empwalker: goliath(ctx),
     railgun: crucible(ctx),

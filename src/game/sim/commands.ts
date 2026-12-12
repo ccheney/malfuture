@@ -8,12 +8,16 @@ import { BUILDINGS, UNITS } from '../config.js';
 import type { SimBuildingState, SimScrapField, SimUnitState, SimWaypoint, Simulation } from '../simulation.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
+import { airliftMethods } from './airlift.js';
+import { inDropshipRange } from './airliftRules.js';
+import { canAttackLayer } from './airCombat.js';
 import {
   assignHarvesterCrystalPath,
   forEachFootprintTile,
   getYardDeployBaseTile,
   isBuildingTileFootprintBlocked,
   resetUnitCombatOrders,
+  startUnitMove,
 } from './simHelpers.js';
 
 function isUnitAnchoredOrAnchoring(u: SimUnitState): boolean {
@@ -142,6 +146,7 @@ export function restoreWaypoints(raw: unknown): ExtendedWaypoint[] {
 }
 
 export const commandsMethods = {
+  ...airliftMethods,
   _computePathForUnit(this: Simulation, u: SimUnitState, tx: number, tz: number): Array<{ x: number; z: number }> {
     if (u.flying) {
       u.pathBlocked = false;
@@ -243,6 +248,7 @@ export const commandsMethods = {
       const offZ = (row - (Math.ceil(unitsToOrder.length / cols) - 1) * 0.5) * spacing;
       const tx = clamp(gx + offX, 1.5, WORLD_SIZE - 1.5);
       const tz = clamp(gz + offZ, 1.5, WORLD_SIZE - 1.5);
+      if (u.liftOrigin && !inDropshipRange(u, tx, tz)) continue;
 
       const isBusy = isUnitBusyForQueue(u);
       if (queue && isBusy) {
@@ -250,22 +256,7 @@ export const commandsMethods = {
         u.waypoints.push(wp);
         u.patrolPoints = [];
       } else {
-        u.waypoints = [];
-        u.patrolPoints = [];
-        u.engineerTargetId = null;
-        u.attackPropId = null;
-        if (u.type === 'harvester') {
-          u.harvestAnchor = null;
-        }
-        u.path = this._computePathForUnit(u, tx, tz);
-        const lastPt = !u.flying && u.path.length > 0 ? u.path[u.path.length - 1] : null;
-        u.moveGoal = lastPt ? { x: lastPt.x, z: lastPt.z } : { x: tx, z: tz };
-        u.attackMove = attackMove;
-        u.attackTargetId = null;
-        u._engagedTargetId = null;
-        u.state = attackMove ? 'ATTACK_MOVE' : 'MOVING';
-        u.guardAnchor = u.stance === 'guard' ? { x: tx, z: tz } : null;
-        u.stuckTimer = 0;
+        startUnitMove(u, tx, tz, this._computePathForUnit(u, tx, tz), attackMove);
       }
     }
   },
@@ -293,6 +284,7 @@ export const commandsMethods = {
       const p0z = clamp(hasTwoPoints ? az : u.z, 1.5, WORLD_SIZE - 1.5);
       const p1x = clamp(hasTwoPoints ? bx : ax, 1.5, WORLD_SIZE - 1.5);
       const p1z = clamp(hasTwoPoints ? bz : az, 1.5, WORLD_SIZE - 1.5);
+      if (u.liftOrigin && (!inDropshipRange(u, p0x, p0z) || !inDropshipRange(u, p1x, p1z))) return;
 
       if (queue && u.patrolPoints && u.patrolPoints.length >= 2) {
         u.patrolPoints.push({ x: p1x, z: p1z });
@@ -311,10 +303,7 @@ export const commandsMethods = {
         return;
       }
 
-      u.waypoints = [];
-      u.engineerTargetId = null;
-      u.attackTargetId = null;
-      u.attackPropId = null;
+      resetUnitCombatOrders(u);
       u.patrolPoints = [
         { x: p0x, z: p0z },
         { x: p1x, z: p1z },
@@ -378,8 +367,7 @@ export const commandsMethods = {
         this.issueEngineerAction([u.id], target.id, { queue });
         return;
       }
-      if (!u.weapon) return;
-      if (target.flying && !u.weapon.canHitAir) return;
+      if (!u.weapon || !canAttackLayer(u.weapon, target.flying)) return;
       if (typeof target.team === 'number' && this.isEnemyTeam(u.team, target.team)) {
         const concealed =
           target.kind === 'unit'

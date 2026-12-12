@@ -1505,7 +1505,7 @@ export class MinimapController {
 
       const px = (wx / WORLD_SIZE) * W;
       const py = (wz / WORLD_SIZE) * H;
-      if (u.type === 'gunship') {
+      if (UNITS[u.type]?.flying) {
         ctx.save();
         traceDiamondPath(ctx, px, py, 3.4);
         ctx.strokeStyle = '#080c12';

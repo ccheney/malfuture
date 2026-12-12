@@ -23,6 +23,8 @@ import {
 } from '../types.js';
 import type { SimBuildingState, SimNetEvent, SimUnitState, Simulation } from '../simulation.js';
 import { serializeWaypoints } from './commands.js';
+import { packAirlift } from './airlift.js';
+import { inDropshipRange, readyToLoad } from './airliftRules.js';
 import { advanceProjectileTrajectory } from './weaponsAndProjectiles.js';
 import {
   deployRustbornTrailer,
@@ -578,7 +580,7 @@ function rebuildCrystalTiles(base: number[][], delta: NetCrystalDelta): number[]
 }
 
 function trimUnitOptionalTail(row: unknown[]): void {
-  if (row.length === 34 && row[33] == null) {
+  while (row.length > 33 && row[row.length - 1] == null) {
     row.pop();
   }
 }
@@ -849,6 +851,20 @@ export const netCommandsMethods = {
         if (!extractFiniteCoords(p)) return { code: 'INVALID_COORDS' };
         return null;
       }
+      case 'loadDropship':
+      case 'unloadDropship': {
+        const ship = typeof p.dropshipId === 'number' ? this.unitById.get(p.dropshipId) : undefined;
+        if (!ship || ship.hp <= 0 || ship.team !== team || ship.type !== 'dropship') return { code: 'NOT_YOUR_UNIT' };
+        if (cmd === 'loadDropship') {
+          if (!hasOwnLivingUnit(this, team, p.unitIds)) return { code: 'NOT_YOUR_UNIT' };
+          if (!readyToLoad(ship)) return { code: 'REJECTED' };
+        } else {
+          const point = extractFiniteCoords(p);
+          if (!point || !inDropshipRange(ship, point.wx, point.wz)) return { code: 'INVALID_COORDS' };
+          if (!ship.passengerCount || ship.empTimer > 0) return { code: 'REJECTED' };
+        }
+        return null;
+      }
       case 'stop':
       case 'setStance':
       case 'pickupRelic':
@@ -969,8 +985,16 @@ export const netCommandsMethods = {
           const bx = typeof p.bx === 'number' ? p.bx : undefined;
           const bz = typeof p.bz === 'number' ? p.bz : undefined;
           if ((bx !== undefined) !== (bz !== undefined)) return false;
+          if (
+            !ids.some((id) => {
+              const u = this.unitById.get(id)!;
+              return inDropshipRange(u, ax, az) && (bx == null || bz == null || inDropshipRange(u, bx, bz));
+            })
+          )
+            return false;
           this.issuePatrol(ids, ax, az, bx, bz, { queue: Boolean(p.queue) });
         } else {
+          if (!ids.some((id) => inDropshipRange(this.unitById.get(id)!, wx, wz))) return false;
           this.issueMove(ids, wx, wz, { attackMove: Boolean(p.attackMove), queue: Boolean(p.queue) });
         }
         return true;
@@ -1234,6 +1258,16 @@ export const netCommandsMethods = {
           if (this.relics.dropFromCarrier(ids[i], 'manual')) dropped = true;
         }
         return dropped;
+      }
+
+      case 'loadDropship':
+        return typeof p.dropshipId === 'number' && this.loadDropship(team, ownUnitIds(p.unitIds), p.dropshipId);
+
+      case 'unloadDropship': {
+        const point = extractFiniteCoords(p);
+        return (
+          typeof p.dropshipId === 'number' && !!point && this.unloadDropship(team, p.dropshipId, point.wx, point.wz)
+        );
       }
 
       case 'garrison': {
@@ -1617,8 +1651,17 @@ export const netCommandsMethods = {
       if ((u.broodlingTimer ?? 0) > 0) ufm.brdt = r1(u.broodlingTimer);
       if (u.canCrossWater) ufm.cw = 1;
       if ((u.vetXp ?? 0) > 0) ufm.vxp = Math.round(u.vetXp ?? 0);
+      if (u.popCost != null && u.popCost !== UNITS[u.type]?.popCost) ufm.pc = u.popCost;
       if (Object.keys(ufm).length > 0) {
         row.push(ufm);
+      }
+      // A separate optional column avoids resending the squad on every shield or EMP change.
+      if (u.type === 'dropship' || u.boardTargetId != null) {
+        const airlift = packAirlift(u);
+        if (airlift) {
+          if (row.length === 33) row.push(null);
+          row.push(airlift);
+        }
       }
       units.push(row);
     }
@@ -2374,6 +2417,8 @@ export const netCommandsMethods = {
                     ? 'flame_burst'
                     : 'impact',
             toxic: p.type === 'chem',
+            projectile: p.attackerType,
+            team: p.team,
             x: p.tx,
             y: p.ty ?? this.map.getHeightAtWorld(p.tx, p.tz) + 0.4,
             z: p.tz,

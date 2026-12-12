@@ -136,6 +136,7 @@ function compactOwnUnit(u: VisibleUnitSummary): Record<string, unknown> {
     movementState: u.movementState,
   };
   if (u.isIdle) out.isIdle = true;
+  if (u.airlift) out.airlift = u.airlift;
   if (u.destination) out.destination = u.destination;
   if (u.acquiring) out.acquiring = true;
   if (u.engagedTargetId != null) out.engagedTargetId = u.engagedTargetId;

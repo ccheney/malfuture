@@ -8,6 +8,7 @@
 
 import { TILE_SIZE } from '../../engine/math.js';
 import { UNITS } from '../../game/config.js';
+import { canAttackLayer } from '../../game/sim/airCombat.js';
 import type { UnitDef, UnitState } from '../../game/types.js';
 import type { VisibleEnemyBuildingSummary, VisibleEnemyUnitSummary, WebMcpSimLike } from '../webmcp.js';
 
@@ -208,7 +209,6 @@ export function buildUnitTelemetry(
   }
 
   const { weaponRange, acquireRange } = computeUnitRanges(sim, u);
-  const canHitAir = Boolean(weapon.canHitAir);
 
   let nearest: NearestVisibleEnemyInfo | null = null;
   let bestDist = Infinity;
@@ -216,7 +216,7 @@ export function buildUnitTelemetry(
   for (let i = 0; i < visibleEnemyUnits.length; i++) {
     const eu = visibleEnemyUnits[i];
     const euDef = UNITS[eu.type];
-    if (euDef?.flying && !canHitAir) continue;
+    if (!canAttackLayer(weapon, euDef?.flying)) continue;
     const d = Math.hypot(eu.x - u.x, eu.z - u.z);
     if (d < bestDist) {
       bestDist = d;
@@ -231,7 +231,7 @@ export function buildUnitTelemetry(
       };
     }
   }
-  for (let i = 0; i < visibleEnemyBuildings.length; i++) {
+  for (let i = 0; !weapon.airOnly && i < visibleEnemyBuildings.length; i++) {
     const eb = visibleEnemyBuildings[i];
     const d = Math.hypot(eb.x - u.x, eb.z - u.z);
     if (d < bestDist) {

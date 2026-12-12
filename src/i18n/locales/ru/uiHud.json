@@ -1,4 +1,11 @@
 {
+  "uiHud.airlift.seats": "МЕСТА",
+  "uiHud.airlift.board": "ПОСАДКА",
+  "uiHud.airlift.pickup": "Ближайшая свободная пехота в радиусе {range} ед.",
+  "uiHud.airlift.dropZone": "ЗОНА ВЫСАДКИ",
+  "uiHud.airlift.unload": "ВЫСАДКА",
+  "uiHud.airlift.refuel": "ЗАПРАВКА {s} с",
+  "uiHud.airlift.range": "За пределами радиуса полёта в {range} ед.",
   "uiHud.alert.tacticalAlert": "ТАКТИЧЕСКАЯ ТРЕВОГА",
   "uiHud.alert.underAttack": "ПОД АТАКОЙ",
   "uiHud.anchors.chipTitle": "{label} ({rule}) — кликните для перехода камеры",
@@ -1076,7 +1083,7 @@
   "uiHud.stats.trait.airborne": "Авиация",
   "uiHud.stats.trait.airborneTitle": "Летит над утёсами, реками и стенами",
   "uiHud.stats.trait.antiAir": "ПВО",
-  "uiHud.stats.trait.antiAirTitle": "Может атаковать воздушные ганшипы",
+  "uiHud.stats.trait.antiAirTitle": "Может атаковать воздушные цели",
   "uiHud.stats.trait.captureRepair": "Захват и ремонт",
   "uiHud.stats.trait.corrosive": "Коррозия ×{stacks}",
   "uiHud.stats.trait.empStun": "ЭМИ-стан {sec}с",
@@ -1254,5 +1261,7 @@
   "uiHud.wave.score": "СЧЁТ {score}",
   "uiHud.worldGraph.baseFallback": "База {n}",
   "uiHud.worldGraph.breachFallback": "Прорыв {n}",
-  "uiHud.worldGraph.districtFallback": "Район {n}"
+  "uiHud.worldGraph.districtFallback": "Район {n}",
+  "uiHud.stats.trait.airOnly": "Только воздух",
+  "uiHud.stats.trait.airOnlyTitle": "Атакует только воздушные цели"
 }

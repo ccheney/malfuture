@@ -188,7 +188,7 @@ export const FTUE_MILESTONE_IDS: readonly FtueMilestoneId[] = Object.freeze([
   'upgrade_yard',
 ]);
 
-const NON_COMBAT_UNIT_TYPES = new Set(['harvester', 'salvager', 'mcv', 'engineer', 'towrig']);
+const NON_COMBAT_UNIT_TYPES = new Set(['harvester', 'salvager', 'mcv', 'engineer', 'towrig', 'dropship']);
 const PRODUCER_BUILDING_TYPES = new Set(['droidbay', 'factory', 'helipad']);
 const RELAY_CAPTURE_RADIUS_WORLD = 7.5;
 const DEFAULT_COVER_RADIUS_WORLD = 6.5;

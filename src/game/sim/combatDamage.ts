@@ -2,7 +2,7 @@
  * Weapon damage resolution, splash damage, unit/building destruction, crystal bursts, and wreckage scrap drops.
  */
 
-import { popupText } from '../simTextKeys.js';
+import { depositKillRecoveryScrap, dropUnitSalvage, isVolatileWreck, recoverVehicleScrap } from './wreckage.js';
 import { destructionStyle } from '../destructionStyle.js';
 import { beginBreakup, beginUnitBreakup } from './structuralDebris.js';
 import { spillCargo } from './cargoSpill.js';
@@ -15,10 +15,8 @@ import {
   STRUCTURE_ROCKET_MULT,
   STRUCTURE_SMALL_ARMS_MULT,
   UNITS,
-  WRECK_SALVAGE_FRACTION,
   getDefName,
   resolveBuildingDef,
-  resolveUnitDef,
 } from '../config.js';
 import type { DestructionKind } from '../types.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
@@ -32,7 +30,6 @@ import {
   getDirectionalArmorMultiplier,
   getThermalVulnerabilityMult,
   spawnChitinDeathSporelings,
-  spawnScrapCrate,
   triggerMoltenSlagBreach,
   triggerRustbornNitroCoreBlast,
   tryTriggerMirageDecoy,
@@ -48,6 +45,8 @@ import type {
 } from '../simulation.js';
 import { coverFieldMultiplierAfterWall, getCoverDamageMultiplier } from './combat.js';
 import { combatCueTeam } from './combatCues.js';
+import { losePassengers } from './airlift.js';
+import { isAirOnly } from './airCombat.js';
 import {
   applyRadiusFalloff,
   ensureUnitSpatialGrid,
@@ -97,39 +96,6 @@ function resolveProjectileKind(
   return attacker?.weapon?.projectile;
 }
 
-function depositKillRecoveryScrap(
-  sim: Simulation,
-  team: number,
-  amount: number,
-  x: number,
-  y: number,
-  z: number,
-  life: number
-): void {
-  if (amount <= 0) return;
-  const added =
-    typeof sim.depositRawScrap === 'function'
-      ? sim.depositRawScrap(team, amount, { silent: true, worldX: x, worldZ: z })
-      : sim.depositAlloy(team, amount, { silent: true });
-  const overflow = Math.round(amount - added);
-  if (overflow >= 5 && typeof sim._dropWreckageScrap === 'function') {
-    sim._dropWreckageScrap(x, z, overflow);
-  }
-  const addedRounded = Math.round(added);
-  if (addedRounded > 0) {
-    sim.popups.push({
-      ...popupText('economy.rawScrapPopup', { amount: addedRounded }),
-      x,
-      y,
-      z,
-      team,
-      color: '#f5c438',
-      life,
-      maxLife: life,
-    });
-  }
-}
-
 function resolveAttackerType(
   weaponInfo: WeaponLike | DamageMeta | null | undefined,
   attacker: AttackerLike | null | undefined
@@ -163,7 +129,7 @@ export const combatDamageMethods = {
     weaponInfo: WeaponLike | null | undefined,
     attacker: AttackerLike | null | undefined
   ): void {
-    if (!target) return;
+    if (!target || (!target.flying && isAirOnly(weaponInfo))) return;
     if (target.kind === 'neutral') {
       this.caches?.damageNeutralEntity(
         target._rawId ?? target.id,
@@ -279,14 +245,15 @@ export const combatDamageMethods = {
     excludeId: number | string | null = null,
     weaponInfo: WeaponLike | null = null
   ): void {
-    const attackerTeam = attacker?.team !== undefined ? attacker.team : -1;
+    const airOnly = isAirOnly(weaponInfo);
+    const attackerTeam = attacker?.team ?? (airOnly && weaponInfo && 'team' in weaponInfo ? weaponInfo.team : -1);
     const canHitAir = Boolean(weaponInfo?.canHitAir);
     const matchedUnits = this._acquireAoeUnitsBuf();
     try {
-      this._querySpatialUnits(wx, wz, radius + 2.5, canHitAir, matchedUnits);
+      this._querySpatialUnits(wx, wz, radius + 2.5, canHitAir, matchedUnits, airOnly);
       for (let i = 0; i < matchedUnits.length; i++) {
         const u = matchedUnits[i];
-        if (!u || u.hp <= 0 || u.id === excludeId) continue;
+        if (!u || u.hp <= 0 || u.id === excludeId || (airOnly && !u.flying)) continue;
         if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, u.team)) continue;
         const lim = radius + u.radius;
         const dx = u.x - wx;
@@ -301,14 +268,16 @@ export const combatDamageMethods = {
       this._releaseAoeUnitsBuf(matchedUnits);
     }
 
-    forEachAoeBuilding(this, wx, wz, radius + 5.0, excludeId, (b) => {
-      if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, b.team)) return;
-      const lim = radius + Math.max(b.w, b.h);
-      const falloff = applyRadiusFalloff(b.x - wx, b.z - wz, lim);
-      if (falloff !== null) {
-        this._applyWeaponDamage(b, splashDmg * falloff, weaponInfo, attacker);
-      }
-    });
+    if (!airOnly) {
+      forEachAoeBuilding(this, wx, wz, radius + 5.0, excludeId, (b) => {
+        if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, b.team)) return;
+        const lim = radius + Math.max(b.w, b.h);
+        const falloff = applyRadiusFalloff(b.x - wx, b.z - wz, lim);
+        if (falloff !== null) {
+          this._applyWeaponDamage(b, splashDmg * falloff, weaponInfo, attacker);
+        }
+      });
+    }
     if (canHitAir && this.repairDrones && this.repairDrones.length > 0) {
       for (let i = 0; i < this.repairDrones.length; i++) {
         const dr = this.repairDrones[i];
@@ -333,6 +302,8 @@ export const combatDamageMethods = {
         }
       }
     }
+    // Aerial bursts cannot hit the scenery or trigger secondary explosions beneath them.
+    if (airOnly) return;
     this._damageNearbyProps(
       wx,
       wz,
@@ -717,6 +688,7 @@ export const combatDamageMethods = {
       });
       return;
     }
+    if (unit.passengers?.length) losePassengers(this, unit, attacker);
     this.stats[unit.team].unitsLost++;
     this._recordEntityLoss(
       'unit',
@@ -731,7 +703,7 @@ export const combatDamageMethods = {
     this.waveSurvival?.onHostileKilled?.(unit, attacker);
 
     const finish = destructionStyle(projectile);
-    beginUnitBreakup(this, unit, finish);
+    beginUnitBreakup(this, unit, finish, combatCueTeam(attacker));
     const blastProfile = this._getBlastProfile(unit);
     const isVehicle = unit.category === 'vehicle';
     const isHeavyVehicle =
@@ -765,18 +737,7 @@ export const combatDamageMethods = {
     });
 
     if (isVehicle) {
-      if (
-        attacker &&
-        attacker.team !== undefined &&
-        this.isEnemyTeam(attacker.team, unit.team) &&
-        this.teams[attacker.team]
-      ) {
-        const wreckMult = this.getFaction(attacker.team).wreckRecoveryMult ?? 1.0;
-        const wreckScrap = Math.round(
-          (unit.type === 'siege' || unit.type === 'railgun' || unit.type === 'mcv' ? 35 : 18) * wreckMult
-        );
-        depositKillRecoveryScrap(this, attacker.team, wreckScrap, unit.x, unit.y + 2.0, unit.z, 1.1);
-      }
+      if (!unit.flying) recoverVehicleScrap(this, unit, attacker?.team);
       this.pushAudioEvent('explosion', {
         x: unit.x,
         z: unit.z,
@@ -807,8 +768,9 @@ export const combatDamageMethods = {
         life: 0.14,
         maxLife: 0.14,
       });
-
-      // Punch real visible craters & spawn 1-2 persistent unit wreckage hulls on vehicle/gunship kills
+    }
+    // Aircraft leave ground debris and deal collateral damage only on impact.
+    if (isVehicle && !unit.flying) {
       const craterDepth = isHeavyVehicle ? 0.85 : unit.type === 'flamer' || isEmpWalker ? 0.72 : 0.58;
       const craterRadius = isHeavyVehicle ? 2.4 : unit.type === 'flamer' || isEmpWalker ? 2.1 : 1.7;
       this.createCrater(unit.x, unit.z, craterRadius, craterDepth);
@@ -847,37 +809,15 @@ export const combatDamageMethods = {
       this._scatterCrystalBurst(unit.x, unit.z, unit.cargoVariant || CRYSTAL_VIRIDIAN, 0, 38);
       spillCargo(this, unit);
     }
-    // Every unit leaves WRECK_SALVAGE_FRACTION of its Alloy cost behind as a salvage pile.
-    const uDef = resolveUnitDef(unit.type, this.teams[unit.team]?.faction);
-    const uAlloyCost = uDef?.alloyCost || UNITS[unit.type]?.alloyCost || 0;
-    if (uAlloyCost > 0) {
-      this._dropWreckageScrap(unit.x, unit.z, Math.round(uAlloyCost * WRECK_SALVAGE_FRACTION));
-    }
+    if (!unit.flying) dropUnitSalvage(this, unit, isVehicle, attacker?.team);
     const mechSim = this as unknown as FactionMechanicsSimLike;
-    if (isVehicle) {
-      spawnScrapCrate(mechSim, unit.x, unit.z, 1);
-      const attackerTeam = attacker?.team;
-      if (attackerTeam !== undefined) {
-        const rawBonusCrates = this.relics?.getTeamBonuses?.(attackerTeam)?.bonusScrapCrates;
-        const bonusCrates = typeof rawBonusCrates === 'number' ? rawBonusCrates : rawBonusCrates ? 1 : 0;
-        const extraFromDoc = this.strategy?.getDoctrineBonuses?.(attackerTeam)?.permanentVolatileWrecks ? 1 : 0;
-        const extraCount = bonusCrates + extraFromDoc;
-        for (let ci = 0; ci < extraCount; ci++) {
-          const ang = this.rng.range(0, Math.PI * 2);
-          spawnScrapCrate(mechSim, unit.x + Math.cos(ang) * 1.1, unit.z + Math.sin(ang) * 1.1, 1);
-        }
-      }
-    }
-    triggerRustbornNitroCoreBlast(mechSim, unit, attacker);
+    if (!unit.flying) triggerRustbornNitroCoreBlast(mechSim, unit, attacker);
     awardRustbornRaidBounty(mechSim, unit, attacker);
     claimRustbornBountyMark(mechSim, unit);
     spawnChitinDeathSporelings(mechSim, unit);
     digestChitinBiomass(mechSim, unit, attacker);
     this.relics?.onUnitDeath?.(unit);
-    if (
-      this.strategy?.getDirectiveBonuses?.(unit.team)?.volatileWrecks ||
-      this.strategy?.getDoctrineBonuses?.(unit.team)?.permanentVolatileWrecks
-    ) {
+    if (!unit.flying && isVolatileWreck(this, unit.team)) {
       this._applyCollateralAoE(unit.x, unit.z, 3.2, 65, unit, unit.id, 0, true);
     }
   },

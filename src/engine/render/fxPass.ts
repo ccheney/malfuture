@@ -5,11 +5,20 @@
 
 import { drawBurningSections } from './structuralDebris.js';
 import { drawBuildingWork } from './buildingWorkFx.js';
+import { drawAirlift } from './airliftFx.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { PALETTE, getPalette, hexToRgb } from '../../assets/palette.js';
 import { getBuildingTrainProgress, getEffectiveBuildingTier } from './buildingAnim.js';
-import { COMBAT_FX, drawProjectiles, drawBeams, drawBeam, drawCombatFlash, drawEmpPulse } from './combatFx.js';
+import {
+  COMBAT_FX,
+  drawProjectiles,
+  drawBeams,
+  drawBeam,
+  drawCombatFlash,
+  drawEmpPulse,
+  drawAirburst,
+} from './combatFx.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import { BLAST_MODE, destructionColor } from './destruction.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
@@ -958,7 +967,11 @@ export const fxPassMethods = {
           const tip =
             fxKind === 'muzzle' && fx.sourceUnitId != null ? this._visibleBarrelTips?.get(fx.sourceUnitId) : undefined;
           if (tip && !this._isWorldVisible(sim, tip[0], tip[2])) continue;
-          drawCombatFlash(this, camera, fx, fxX, fx.y ?? this.sampleTerrainHeight(fxX, fxZ) + 0.6, fxZ, t, tip);
+          drawCombatFlash(this, camera, fx, fxX, fx.y ?? this.sampleTerrainHeight(fxX, fxZ) + 0.6, fxZ, t, tip, sim);
+        } else if (fxKind === 'airburst') {
+          drawAirburst(this, sim, camera, fx, t);
+        } else if (fxKind === 'airlift') {
+          drawAirlift(this, sim, camera, fx, t);
         } else if (fxKind === 'catalyst_beam') {
           const baseY = fx.y ?? this.sampleTerrainHeight(fxX, fxZ);
           const radius = fx.radius || 7.5;

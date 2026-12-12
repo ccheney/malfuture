@@ -10,6 +10,7 @@ import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import { meshSections, type MeshSection } from './fractureMesh.js';
 import { BLAST_MODE } from './destruction.js';
 import { COMBAT_FX } from './combatFx.js';
+import { crashFrame, drawCrashTrail } from './airCrash.js';
 import type {
   CameraLike,
   CullBounds,
@@ -23,6 +24,7 @@ import type {
 } from './programsAndBuffers.js';
 
 interface Piece {
+  attached?: Float32Array;
   section: MeshSection;
   finish: Finish;
   heat: number;
@@ -64,6 +66,7 @@ interface State {
 
 const states = new WeakMap<RendererContext, State>();
 const twist = Mat4.create();
+const flight = Mat4.create();
 const smoke: RgbTuple = [0.21, 0.18, 0.22];
 const ember: RgbTuple = [1, 0.24, 0.035];
 const flame: RgbTuple = [1, 0.39, 0.03];
@@ -154,12 +157,39 @@ function worldModel(ctx: RendererContext, sim: RenderSimulationLike, type: strin
   return models?.[type];
 }
 
+function planCrashPiece(
+  b: StructuralBreakup,
+  section: MeshSection,
+  local: Float32Array,
+  n: number,
+  reduced: boolean
+): Piece {
+  const hit = b.crash!;
+  // One outboard assembly tears free early, the main hull shatters on
+  // contact. Start the tumbling pose at its exact last attached transform.
+  const shear = !reduced && n === 2;
+  const release = hit.at * (shear ? 0.28 : 1);
+  crashFrame(flight, b, release, reduced);
+  Mat4.multiply(twist, flight, local);
+  const origin = { ...b, x: flight[12], y: flight[13], z: flight[14] };
+  const p = makePiece(section, twist, origin, n);
+  p.attached = local;
+  p.landing += release - p.delay + (shear ? 0.36 : 0);
+  p.delay = release;
+  p.ex += (hit.x - b.x) * (shear ? 0.37 : 0.22);
+  p.ez += (hit.z - b.z) * (shear ? 0.37 : 0.22);
+  p.arc *= shear ? 0.41 : 0.79;
+  p.burn = shear ? 0.52 : n < 2 ? 0.72 : 0;
+  return p;
+}
+
 function capture(
   ctx: RendererContext,
   sim: RenderSimulationLike,
   b: StructuralBreakup,
   time: number,
-  previous: RenderableItem[]
+  previous: RenderableItem[],
+  reduced: boolean
 ): Collapse {
   const entity = { ...b };
   const faction = String(sim.teams?.[b.team]?.faction ?? 'ironbloom');
@@ -231,6 +261,23 @@ function capture(
       ? scale * (city ? 1.18 : 1)
       : (0.14 + 0.86 * b.buildProgress) * (source.nativeScale ? 1 : wall ? 1.25 : 1.32);
   const base = Mat4.fromTRS(Mat4.create(), b.x, b.y, b.z, 0, b.yaw, 0, scale, height, scale);
+  // Draw-list matrices live in a pool. Preserve the last actual pose in
+  // aircraft space, without retaining the mutable draw item or dead unit.
+  const inverse = b.crash
+    ? Mat4.fromTRS(
+        Mat4.create(),
+        prior?.wx ?? b.x,
+        prior?.wy ?? b.y,
+        prior?.wz ?? b.z,
+        0,
+        prior?.yaw ?? b.yaw,
+        0,
+        1,
+        1,
+        1
+      )
+    : null;
+  if (inverse) Mat4.invert(inverse, inverse);
   const building = !b.prop && !b.unit && !b.world;
   for (let i = 0; i < source.parts.length; i++) {
     const part = source.parts[i];
@@ -240,20 +287,36 @@ function capture(
       pose = Mat4.create();
       ctx._computePartMatrix(pose, base, part, entity, building, time, sim, source.parts);
     }
-    for (const section of meshSections(ctx, part)) parts.push(makePiece(section, pose, b, parts.length));
+    const local = inverse ? Mat4.multiply(Mat4.create(), inverse, pose) : null;
+    for (const section of meshSections(ctx, part)) {
+      parts.push(
+        local ? planCrashPiece(b, section, local, parts.length, reduced) : makePiece(section, pose, b, parts.length)
+      );
+    }
   }
-  planLandings(parts, b);
+  if (!b.crash) planLandings(parts, b);
   for (const p of parts) p.ey = ctx.sampleTerrainHeight(p.ex, p.ez);
   return record;
 }
 
 function pose(p: Piece, age: number, reduced: boolean): void {
+  if (p.attached && age < p.delay) {
+    Mat4.multiply(p.matrix, flight, p.attached);
+    const s = p.section;
+    const m = p.matrix;
+    p.cx = m[12] + m[0] * s.x + m[4] * s.y + m[8] * s.z;
+    p.cy = m[13] + m[1] * s.x + m[5] * s.y + m[9] * s.z;
+    p.cz = m[14] + m[2] * s.x + m[6] * s.y + m[10] * s.z;
+    p.progress = 0;
+    p.heat = (0.34 * age) / p.delay;
+    return;
+  }
   const t = clamp((age - p.delay) / (p.landing - p.delay), 0, 1);
   p.progress = t;
   const grounded = Math.max(0, age - p.landing);
   const anchored = p.section.anchored && !p.burn && !p.unit;
   const melt = p.finish === FINISH.prism;
-  p.heat = p.section.pad ? 0 : clamp(age / (p.unit ? 1.04 : 1.73), 0, 1);
+  p.heat = p.attached ? 0.34 + 0.66 * t : p.section.pad ? 0 : clamp(age / (p.unit ? 1.04 : 1.73), 0, 1);
   const lift = 4 * t * (1 - t) * p.arc * (reduced ? 0.45 : 1);
   const bounce = anchored || reduced || melt ? 0 : Math.sin(Math.min(1, grounded * 4.6) * Math.PI) * 0.27;
   const fall = anchored ? t * t : t;
@@ -261,7 +324,7 @@ function pose(p: Piece, age: number, reduced: boolean): void {
   p.cx = lerp(p.x, p.ex, fall);
   p.cz = lerp(p.z, p.ez, fall);
   p.cy = lerp(p.y, p.ey, fall) + lift + bounce - sink * sink * 1.35;
-  const angle = p.section.pad ? 0 : (t + bounce * 0.17) * p.spin * (reduced ? 0.24 : 1);
+  const angle = p.section.pad && !p.attached ? 0 : (t + bounce * 0.17) * p.spin * (reduced ? 0.24 : 1);
   const scale = Math.max(0.001, (1 - sink * sink) * (anchored ? 1 : 1 - 0.18 * t));
   Mat4.fromTRS(
     twist,
@@ -311,7 +374,7 @@ export function prepareBreakups(
   state.time = time;
   state.frame++;
   for (const b of sim.structuralBreakups) {
-    const pad = b.span * 2 + 9;
+    const pad = b.span * 2 + (b.crash ? 16 : 9);
     if (
       bounds &&
       (b.x < bounds.minX - pad || b.x > bounds.maxX + pad || b.z < bounds.minZ - pad || b.z > bounds.maxZ + pad)
@@ -322,15 +385,23 @@ export function prepareBreakups(
     const key = b.prop ? -1 - b.id : b.id;
     let entry = state.active.get(key);
     if (!entry || entry.startedAt !== b.startedAt || entry.entity.type !== b.type) {
-      entry = capture(ctx, sim, b, time, previous);
+      entry = capture(ctx, sim, b, time, previous, reduced);
       state.active.set(key, entry);
     }
     entry.frame = state.frame;
     const age = (sim.time ?? b.startedAt) - b.startedAt + alpha * SIM_DT;
     entry.age = sim.gameOver ? Math.max(age, entry.age + dt) : Math.max(0, age);
+    if (b.crash) {
+      // Guest interpolation can lead or lag the host. The impact event
+      // owns the transition from attached hull to scattered fragments.
+      if (!sim.gameOver) {
+        entry.age = b.nextImpact ? Math.max(entry.age, b.crash.at) : Math.min(entry.age, b.crash.at);
+      }
+      crashFrame(flight, b, entry.age, reduced);
+    }
     for (const p of entry.parts) {
       p.visible = false;
-      if (entry.age >= Math.min(BREAKUP_SECONDS, p.landing + (p.unit ? 0.41 : 0.68))) continue;
+      if (entry.age >= p.landing + (p.unit ? 0.41 : 0.68) || (!b.crash && entry.age >= BREAKUP_SECONDS)) continue;
       pose(p, entry.age, reduced);
       if (!ctx._isWorldVisible(sim, p.cx, p.cz)) continue;
       p.visible = true;
@@ -352,6 +423,10 @@ export function drawBurningSections(
   for (const c of state.active.values()) {
     const b = c.entity;
     const age = c.age;
+    if (b.crash) {
+      drawCrashTrail(ctx, camera, sim, b, age, reduced);
+      continue;
+    }
     if (b.finish !== FINISH.prism || age <= 0.04 || age >= 1.78) continue;
     const r = b.span * (0.48 + Math.min(1, age * 1.55) * 0.94);
     const opacity = Math.min(1, age * 3, (1.78 - age) * 2.5);

@@ -111,6 +111,7 @@ import { weaponsAndProjectilesMethods } from './sim/weaponsAndProjectiles.js';
 import { repairDronesMethods } from './sim/repairDrones.js';
 import { combatDamageMethods } from './sim/combatDamage.js';
 import { commandsMethods } from './sim/commands.js';
+import { stepAirlifts } from './sim/airlift.js';
 import { serializationMethods } from './sim/serialization.js';
 export { SAVE_VERSION, validateSavedSnapshot, validateSavedMatchPayload } from './sim/serialization.js';
 import { netCommandsMethods } from './sim/netCommands.js';
@@ -561,6 +562,7 @@ export type SimTarget = SimUnitState | SimBuildingState | SimRepairDrone | SimUn
 export interface SimEffect {
   id?: number;
   sourceUnitId?: number;
+  team?: number;
   type: string;
   blastProfile?: string;
   destruction?: DestructionKind;
@@ -831,6 +833,7 @@ export interface AlertPingOptions {
 export interface SimNetEvent {
   seq?: number;
   k: string;
+  attackerType?: string;
   fx?: Partial<SimEffect>;
   aud?: SimBusAudioEvent;
   dur?: number;
@@ -2478,11 +2481,16 @@ export class Simulation {
         k: 'fx',
         fx: {
           type: fx.type,
+          team: fx.team,
           blastProfile: fx.blastProfile,
           destruction: fx.destruction,
           finish: fx.finish,
           loadFraction: fx.loadFraction,
-          variant: fx.destruction === 'harvester' || fx.type === 'voltaic_burst' ? fx.variant : undefined,
+          variant:
+            fx.destruction === 'harvester' || fx.type === 'voltaic_burst' || fx.type === 'airlift'
+              ? fx.variant
+              : undefined,
+          ...(fx.type === 'airlift' ? { tx: fx.tx, ty: fx.ty, tz: fx.tz } : {}),
           toxic: fx.toxic,
           x: Math.round((fx.x || 0) * 10) / 10,
           y: Math.round((fx.y || 0) * 10) / 10,
@@ -2689,6 +2697,7 @@ export class Simulation {
       }
 
       this._updateUnits(stepDt);
+      stepAirlifts(this, stepDt);
       this._updateProjectiles(stepDt);
       this._updateActiveSwarms(stepDt);
       this._updateRepairDrones(stepDt);
@@ -2849,6 +2858,7 @@ export class Simulation {
       if (!u || u.hp <= 0 || u.team < 0 || u.team >= teamCount) continue;
       totalUnits[u.team]++;
       if (u.type === 'mcv' || UNITS[u.type]?.isMcv) mcvCount[u.team]++;
+      else if (u.type === 'dropship') combatUnits[u.team] += u.passengerCount ?? 0;
       else if (u.type !== 'harvester' && u.type !== 'salvager' && !u.isSalvager) combatUnits[u.team]++;
     }
     return {

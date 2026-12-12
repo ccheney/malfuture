@@ -1,3 +1,4 @@
+import { dropship, interceptor } from './aircraft.js';
 import type { CpuMesh, ModelFactoryHelpers, ModelMap } from '../../models.js';
 import { createGlassbonePalette } from '../../buildings/glassbone/palette.js';
 import { shard, tripod, gyro, cauterizer } from './frames.js';
@@ -22,6 +23,8 @@ export function buildUnits(ctx: ModelFactoryHelpers): ModelMap<CpuMesh> {
     tank: wraith(kit),
     siege: parabola(kit),
     gunship: mirage(kit),
+    interceptor: interceptor(kit),
+    dropship: dropship(kit),
     swarmer: flatDeck(kit),
     empwalker: stalker(kit),
     railgun: spectre(kit),

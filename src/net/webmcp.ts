@@ -382,6 +382,12 @@ export interface WebMcpSimLike extends Omit<
 }
 
 export interface VisibleUnitSummary extends UnitTelemetryExtras {
+  airlift?: {
+    passengers: Array<{ id: number; type: string }>;
+    cooldown: number;
+    origin?: { x: number; z: number };
+    destination?: { x: number; z: number };
+  };
   id: number;
   type: string;
   team: number;
@@ -1974,6 +1980,16 @@ export function buildVisibleSnapshot(
       ...telemetry,
       cargo: u.cargo ? Math.round(u.cargo) : 0,
       cargoCapacity: u.cargoCapacity || u.cargoCap || 0,
+      ...(u.type === 'dropship' && u.team === localTeam
+        ? {
+            airlift: {
+              passengers: u.passengers?.map(({ id, type }) => ({ id, type })) ?? [],
+              cooldown: round1(u.liftCooldown ?? 0),
+              ...(u.liftOrigin ? { origin: { ...u.liftOrigin } } : {}),
+              ...(u.dropTarget ? { destination: { ...u.dropTarget } } : {}),
+            },
+          }
+        : {}),
       hasRelicId: u.hasRelicId ?? null,
     });
   }

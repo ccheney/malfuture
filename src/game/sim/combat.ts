@@ -9,6 +9,7 @@ import type { CoverField, WeaponDef } from '../types.js';
 import type { SimBuildingState, SimTarget, SimUnitState, Simulation } from '../simulation.js';
 import type { ExtendedWaypoint } from './commands.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
+import { canAttackLayer } from './airCombat.js';
 import { getPreyChaseSpeedMult, getSiegeAnchorModifiers } from './factionMechanics.js';
 import { isUnitInCombatForSelfRepair } from './repairDrones.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
@@ -291,12 +292,13 @@ export const combatMethods = {
     wz: number,
     searchR: number,
     includeAir: boolean,
-    out: SimUnitState[]
+    out: SimUnitState[],
+    airOnly = false
   ): SimUnitState[] {
     out.length = 0;
     if (this.units.length === 0) return out;
     ensureUnitSpatialGrid(this);
-    const grid = includeAir ? this._unitGridCells : this._unitGridGroundCells;
+    const grid = airOnly ? this._unitGridAirCells : includeAir ? this._unitGridCells : this._unitGridGroundCells;
     forEachSpatialUnitInRadius(this, wx, wz, searchR, grid, (u) => {
       if (u && u.hp > 0) out.push(u);
     });
@@ -559,7 +561,7 @@ export const combatMethods = {
           u.stuckTimer = 0;
           return true;
         }
-        if (!u.weapon || (target.flying && !u.weapon.canHitAir)) {
+        if (!u.weapon || !canAttackLayer(u.weapon, target.flying)) {
           continue;
         }
         u.engineerTargetId = null;
@@ -824,7 +826,7 @@ export const combatMethods = {
     // 0. Explicit force-fire order against a destructible city building/prop
     if (u.state === 'ATTACK_PROP' && weapon) {
       const prop = u.attackPropId != null ? this._propById.get(u.attackPropId) : null;
-      if (!prop || prop.state !== 'intact') {
+      if (!prop || prop.state !== 'intact' || weapon.airOnly) {
         u.attackPropId = null;
         u.path = [];
         this._advanceWaypointOrPatrol(u);
@@ -894,7 +896,7 @@ export const combatMethods = {
         : target.kind === 'building'
           ? isEnemySleeperHiddenToViewer(target, this, u.team, false)
           : false);
-    if (target && (target.hp <= 0 || (target.flying && !weapon?.canHitAir) || targetConcealed)) {
+    if (target && (target.hp <= 0 || !weapon || !canAttackLayer(weapon, target.flying) || targetConcealed)) {
       u.attackTargetId = null;
       target = null;
     }
@@ -1275,6 +1277,7 @@ export const combatMethods = {
     weapon: WeaponDef | null = null
   ): SimTarget | null {
     const canHitAir = Boolean(weapon?.canHitAir);
+    const airOnly = Boolean(weapon?.airOnly);
     const minRange = weapon?.minRange ?? 0;
     const minRange2 = minRange * minRange;
     let best: SimTarget | null = null;
@@ -1283,9 +1286,10 @@ export const combatMethods = {
     // Use pre-allocated O(1) unit spatial hash when populated this tick
     ensureUnitSpatialGrid(this);
     let bestUnitIdx = Infinity;
-    forEachSpatialUnitInRadius(this, x, z, maxRange + 1.5, this._unitGridCells, (u, i) => {
+    const cells = airOnly ? this._unitGridAirCells : this._unitGridCells;
+    forEachSpatialUnitInRadius(this, x, z, maxRange + 1.5, cells, (u, i) => {
       if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) return;
-      if (u.flying && !canHitAir) return;
+      if (u.flying ? !canHitAir : airOnly) return;
       const dx = u.x - x;
       const dz = u.z - z;
       const lim = maxRange + (u.radius || 0.5);
@@ -1296,7 +1300,7 @@ export const combatMethods = {
         const score = d + (u.type === 'harvester' ? 2.0 : 0) + airBonus;
         const uIdx = u._simIdx ?? i;
         if (score < bestScore || (score === bestScore && uIdx < bestUnitIdx)) {
-          if (this.hazards?.isUnitConcealed?.(u, team)) return;
+          if (airOnly ? isEnemyUnitConcealedToViewer(u, this, team) : this.hazards?.isUnitConcealed?.(u, team)) return;
           bestScore = score;
           bestUnitIdx = uIdx;
           best = u;
@@ -1306,26 +1310,28 @@ export const combatMethods = {
 
     if (best) return best;
 
-    let bestBldIdx = Infinity;
-    forEachSpatialBuildingInRadius(this, x, z, maxRange + 5.5, (b, i) => {
-      if (b.hp <= 0 || b._deadHandled || !this.isEnemyTeam(team, b.team)) return;
-      const bRadius = Math.max(b.w, b.h) * 0.8;
-      const lim = maxRange + bRadius;
-      const dx = b.x - x;
-      const dz = b.z - z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 >= minRange2 && d2 <= lim * lim) {
-        if (b.type === 'sleeper' && this.sleepers && !this.sleepers.isVisibleToTeam(b, team)) return;
-        const d = Math.sqrt(d2);
-        const score = d + (b.weapon ? -1.5 : 3.0);
-        const bIdx = b._simIdx ?? i;
-        if (score < bestScore || (score === bestScore && bIdx < bestBldIdx)) {
-          bestScore = score;
-          bestBldIdx = bIdx;
-          best = b;
+    if (!airOnly) {
+      let bestBldIdx = Infinity;
+      forEachSpatialBuildingInRadius(this, x, z, maxRange + 5.5, (b, i) => {
+        if (b.hp <= 0 || b._deadHandled || !this.isEnemyTeam(team, b.team)) return;
+        const bRadius = Math.max(b.w, b.h) * 0.8;
+        const lim = maxRange + bRadius;
+        const dx = b.x - x;
+        const dz = b.z - z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= minRange2 && d2 <= lim * lim) {
+          if (b.type === 'sleeper' && this.sleepers && !this.sleepers.isVisibleToTeam(b, team)) return;
+          const d = Math.sqrt(d2);
+          const score = d + (b.weapon ? -1.5 : 3.0);
+          const bIdx = b._simIdx ?? i;
+          if (score < bestScore || (score === bestScore && bIdx < bestBldIdx)) {
+            bestScore = score;
+            bestBldIdx = bIdx;
+            best = b;
+          }
         }
-      }
-    });
+      });
+    }
 
     if (canHitAir && this.repairDrones && this.repairDrones.length > 0) {
       for (let i = 0; i < this.repairDrones.length; i++) {
@@ -1356,6 +1362,9 @@ export const combatMethods = {
         }
       }
     }
+
+    // Both repair drone classes fly. Garrisons, structures and vault guards do not.
+    if (airOnly) return best;
 
     if (!best && this.worldMechanics?.garrisons) {
       for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {

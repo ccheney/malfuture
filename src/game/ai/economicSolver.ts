@@ -3033,7 +3033,28 @@ export class AIEconomicSolver {
         : Math.max(3, Math.round((airAffinity ? 5.5 : 4.5) * Math.max(scale, armyScale * 0.85))) +
           (siegePressure > 0 ? Math.min(3, Math.ceil(siegePressure * 0.75)) : 0);
       const airCap = Math.min(rawAirCap, Math.max(3, Math.floor(this.maxCombatUnits * 0.25)));
-      if ((counts.gunship || 0) < airCap && canAffordType('gunship', isDef || siegePressure > 0)) {
+      const fighters = counts.interceptor ?? 0;
+      const gunships = counts.gunship ?? 0;
+      // Enemy airfields and aircraft are counted only once observed by this team's scouts.
+      const patrolSize = Math.min(Math.ceil((obs.air ?? 0) / 2), Math.ceil(airCap / 2));
+      if (fighters < patrolSize && canAffordType('interceptor', true)) return 'interceptor';
+      // A single late-game shuttle for reinforcing an assault. Keep a credit and alloy reserve for escorts.
+      if (
+        !easy &&
+        !isDef &&
+        hasTech &&
+        !counts.dropship &&
+        gunships > 0 &&
+        !crisisMobilizing &&
+        !brainState?.shouldDefend &&
+        combatCount >= 12 &&
+        (counts.droid ?? 0) + (counts.rocket ?? 0) + (counts.purge ?? 0) >= 6 &&
+        availCredits >= 3600 &&
+        availAlloy >= 950 &&
+        canAffordType('dropship')
+      )
+        return 'dropship';
+      if (gunships + fighters < airCap && canAffordType('gunship', isDef || siegePressure > 0)) {
         return 'gunship';
       }
       return null;

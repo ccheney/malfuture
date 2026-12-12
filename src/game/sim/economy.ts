@@ -720,6 +720,9 @@ export const economyMethods = {
       if (!u || u.team !== team || u.hp <= 0) continue;
       if (u.isDecoy) continue;
       used += u.popCost ?? resolveUnitDef(u.type, ts?.faction)?.popCost ?? UNITS[u.type]?.popCost ?? 1;
+      if (u.passengers) {
+        for (const passenger of u.passengers) used += passenger.popCost;
+      }
     }
     const garrisons = this.worldMechanics?.garrisons || [];
     for (let i = 0; i < garrisons.length; i++) {

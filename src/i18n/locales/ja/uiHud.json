@@ -1,4 +1,11 @@
 {
+  "uiHud.airlift.seats": "座席",
+  "uiHud.airlift.board": "搭乗",
+  "uiHud.airlift.pickup": "半径{range}以内にいる最寄りの待機歩兵",
+  "uiHud.airlift.dropZone": "降下地点",
+  "uiHud.airlift.unload": "降下",
+  "uiHud.airlift.refuel": "補給中 {s}秒",
+  "uiHud.airlift.range": "飛行半径{range}の範囲外",
   "uiHud.alert.tacticalAlert": "戦術警報",
   "uiHud.alert.underAttack": "攻撃を受けています",
   "uiHud.anchors.chipTitle": "{label}（{rule}）— クリックでカメラを中央へ",
@@ -1076,7 +1083,7 @@
   "uiHud.stats.trait.airborne": "飛行",
   "uiHud.stats.trait.airborneTitle": "断崖・河川・防壁を飛び越えて移動",
   "uiHud.stats.trait.antiAir": "対空",
-  "uiHud.stats.trait.antiAirTitle": "飛行中のガンシップを攻撃可能",
+  "uiHud.stats.trait.antiAirTitle": "空中の敵を攻撃できる",
   "uiHud.stats.trait.captureRepair": "制圧＆修復",
   "uiHud.stats.trait.corrosive": "腐食 ×{stacks}",
   "uiHud.stats.trait.empStun": "EMP麻痺 {sec}秒",
@@ -1254,5 +1261,7 @@
   "uiHud.wave.score": "スコア {score}",
   "uiHud.worldGraph.baseFallback": "拠点 {n}",
   "uiHud.worldGraph.breachFallback": "突破口 {n}",
-  "uiHud.worldGraph.districtFallback": "街区 {n}"
+  "uiHud.worldGraph.districtFallback": "街区 {n}",
+  "uiHud.stats.trait.airOnly": "対空専用",
+  "uiHud.stats.trait.airOnlyTitle": "空中の敵のみ攻撃"
 }

@@ -5,6 +5,7 @@ import { SIM_DT } from '../src/game/config.js';
 import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 import { COMBAT_FX, drawProjectiles, drawBeams } from '../src/engine/render/combatFx.js';
 import { fxPassMethods } from '../src/engine/render/fxPass.js';
+import { setImpactFrameReducedMotion } from '../src/engine/render/postProcess.js';
 import { prepareSwarmFlight } from '../src/engine/render/swarmFlight.js';
 import type { RendererContext, RenderSimulationLike, CameraLike } from '../src/engine/render/programsAndBuffers.js';
 
@@ -94,6 +95,58 @@ test('Combat wakes meet the interpolated projectile, stop at the muzzle and pres
         assert.deepEqual(beams[i - 1].slice(6, 9), beams[i].slice(9, 12), 'ribbon joints are seamless');
     }
   }
+});
+
+test('Air defense wakes arc through visible space without marking terrain or disclosing the launcher', () => {
+  const shot = Object.freeze({
+    type: 'missile',
+    attackerType: 'sam',
+    team: 0,
+    startX: 10,
+    startY: 2,
+    startZ: 15,
+    x: 22,
+    y: 5,
+    z: 15,
+    tx: 28,
+    ty: 4,
+    tz: 15,
+    progress: 2 / 3,
+  });
+  const signatures = new Set<number>();
+  for (const faction of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
+    const { ctx, beams, lights, marks } = capture();
+    const scene = { teams: [{ faction }], projectiles: [shot] };
+    ctx._isWorldVisible = (_sim, x) => x >= 17;
+    drawProjectiles.call(ctx, scene, camera, 0.3, 1, bounds);
+    assert.ok(beams.some((b) => b[12] === COMBAT_FX.arc));
+    assert.ok(beams.every((b) => b[0] >= 17 && b[3] >= 17));
+    assert.ok(lights.every((b) => b[0] >= 17 && b[1] > 2));
+    assert.equal(marks.length, 0);
+    signatures.add(beams.at(-1)![12]);
+  }
+  assert.equal(signatures.size, 5);
+});
+
+test('Aerial bursts respect fog, pause and reduced motion', () => {
+  const { ctx, beams, lights, marks } = capture();
+  const fx = Object.freeze({ type: 'airburst', team: 0, x: 16, y: 4, z: 19, radius: 0.94, life: 0.3, maxLife: 0.48 });
+  const draw = (time: number) => fxPassMethods._pushEffectsFx.call(ctx, { effects: [fx] }, camera, time, bounds);
+  ctx._isWorldVisible = () => false;
+  draw(0);
+  assert.equal(beams.length + lights.length + marks.length, 0);
+  ctx._isWorldVisible = () => true;
+  draw(1);
+  assert.ok(beams.length >= 4 && lights.length > 1 && marks.length === 1);
+  assert.ok(beams.every((b) => b[1] > 1 && b[4] > 1));
+  const first = beams.splice(0);
+  draw(2);
+  assert.deepEqual(beams, first);
+  beams.length = lights.length = marks.length = 0;
+  setImpactFrameReducedMotion(ctx, true);
+  draw(3);
+  assert.equal(beams.length + marks.length, 0);
+  assert.equal(lights.length, 1);
 });
 
 test('Fog clips energy beams and suppresses hidden terminals and projectiles', () => {

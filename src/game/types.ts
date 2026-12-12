@@ -874,6 +874,8 @@ export interface WeaponDef {
   speed: number;
   splash: number;
   canHitAir: boolean;
+  /** Restricts both target acquisition and the impact area to flying units. */
+  airOnly?: boolean;
   salvoCount?: number;
   bonusVsVehicle?: number;
   bonusVsDroid?: number;
@@ -1217,6 +1219,23 @@ export interface TeamState {
   [key: string]: unknown;
 }
 
+/** Infantry carried off the battlefield. Orders, location and live combat references stay behind. */
+export interface AirPassenger {
+  id: number;
+  type: string;
+  team: number;
+  hp: number;
+  maxHp: number;
+  kills: number;
+  vetRank: number;
+  vetXp: number;
+  popCost: number;
+  stance: string;
+  cooldown: number;
+  walkPhase: number;
+  status?: Record<string, number | boolean>;
+}
+
 export interface UnitState {
   id: number;
   kind: 'unit';
@@ -1252,6 +1271,12 @@ export interface UnitState {
   cargo: number;
   cargoCapacity: number;
   cargoCap: number;
+  boardTargetId?: number;
+  passengers?: AirPassenger[];
+  passengerCount?: number;
+  liftOrigin?: { x: number; z: number };
+  dropTarget?: { x: number; z: number };
+  liftCooldown?: number;
   harvestRate: number;
   gatherRate: number;
   popCost?: number;
@@ -1525,6 +1550,8 @@ export type NetCommandName =
   | 'surrender'
   | 'pickupRelic'
   | 'dropRelic'
+  | 'loadDropship'
+  | 'unloadDropship'
   | 'garrison'
   | 'ungarrison'
   | 'hackBridge'
@@ -1675,8 +1702,17 @@ export interface SimRelicEntry {
   [key: string]: unknown;
 }
 
-// Retain only the pose and landing schedule after a building leaves the live entity list.
+// Retain only the pose and landing schedule after an entity leaves the live list.
 export interface StructuralBreakup {
+  /** Immutable ballistic endpoint. The host alone advances nextImpact. */
+  crash?: Readonly<{
+    x: number;
+    y: number;
+    z: number;
+    at: number;
+    nitro: boolean;
+    volatile: boolean;
+  }>;
   concealed?: boolean;
   world?: boolean;
   deckLength?: number;

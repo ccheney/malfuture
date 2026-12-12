@@ -7042,6 +7042,7 @@ async function main(): Promise<void> {
             audio.playWeapon?.(ev.weaponType || ev.projectile || 'tracer', wx, wz, fac);
             break;
           case 'explosion': {
+            if ((ev.blastKind === 'air_crash' || ev.blastKind === 'air_impact') && !cueVisible(wx, wz)) break;
             const big = Boolean(
               ev.big ||
               ev.size === 'large' ||

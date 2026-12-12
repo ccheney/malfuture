@@ -429,6 +429,14 @@ const variantUrls = (key: string): string[] => [
   `./assets/sfx/${key}_v4.mp3`,
 ];
 
+// Air combat shares ground combat's sample bank and voice limits.
+const AIR_SHOTS: Record<string, { sample: string; rate: number }> = {
+  sam: { sample: 'shot_missile', rate: 0.79 },
+  interceptor: { sample: 'shot_missile', rate: 1.24 },
+  gunship: { sample: 'shot_tracer', rate: 0.85 },
+  airburst: { sample: 'explosion_small', rate: 1.43 },
+};
+
 export const SFX_MANIFEST: Record<string, SfxManifestEntry> = {
   click: { urls: variantUrls('click'), gain: 0.48, jitter: 0.04, maxConcurrent: 1 },
   select: { urls: variantUrls('select'), gain: 0.45, jitter: 0.03, maxConcurrent: 1 },
@@ -4176,36 +4184,36 @@ export class AudioEngine {
 
     const fac = faction ? normalizeFaction(faction, this.localFaction) : null;
     const isHeavy = kind === 'rail' || kind === 'prism' || kind === 'mortar' || kind === 'shell';
+    const launch = kind === 'sam' || kind === 'interceptor';
+    const airburst = kind === 'airburst';
     const maxDist = isHeavy ? 86 : 60;
     const sp = this._spatialParams(x, z, { maxDist, minGain: isHeavy ? 0.06 : 0.0, panScale: 0.72, nonCritical: true });
     if (!sp.audible) return;
     if (!this._ready(`shot_${kind}_${fac || 'n'}`, kind === 'tracer' ? 0.045 : 0.06)) return;
 
+    const air = Object.hasOwn(AIR_SHOTS, kind) ? AIR_SHOTS[kind] : undefined;
+    const bio = kind === 'chem' || kind === 'acid' || kind === 'bio';
     const sampleKey =
-      kind === 'chem' || kind === 'acid' || kind === 'bio'
-        ? 'shot_flame'
-        : SFX_MANIFEST[`shot_${kind}`]
-          ? `shot_${kind}`
-          : 'shot_tracer';
-    const rate = kind === 'chem' || kind === 'acid' || kind === 'bio' ? 1.25 : 1.0;
+      air?.sample ?? (bio ? 'shot_flame' : SFX_MANIFEST[`shot_${kind}`] ? `shot_${kind}` : 'shot_tracer');
+    const rate = air?.rate ?? (bio ? 1.25 : 1);
+    const g = sp.gain * (airburst ? 0.77 : 1);
     const res = this._playSample(sampleKey, {
-      gain: sp.gain,
+      gain: g,
       pan: sp.pan,
       airFreq: sp.airFreq,
       rate,
-      reverb: isHeavy ? 0.16 : 0.05,
+      reverb: launch ? 0.24 : isHeavy || airburst ? 0.16 : 0.05,
       faction: fac,
     });
     if (res === 'blocked') return;
-    if (res === 'missing' && !this._reserveSynthVoice(sampleKey, isHeavy ? 0.3 : 0.18, false, sp.gain)) return;
+    if (res === 'missing' && !this._reserveSynthVoice(sampleKey, isHeavy || launch ? 0.3 : 0.18, false, g)) return;
     if (fac) {
-      this._playFactionAccent('weapon', fac, { ...sp, gain: sp.gain * 0.75 });
+      this._playFactionAccent('weapon', fac, { ...sp, gain: g * 0.75 });
     }
     if (res !== 'missing') return;
 
     const pm = fac ? this._factionPitch(fac) : 1.0;
     const jit = (0.92 + Math.random() * 0.16) * pm;
-    const g = sp.gain;
     const pan = sp.pan;
     const airFreq = sp.airFreq;
 
@@ -4262,15 +4270,20 @@ export class AudioEngine {
         airFreq,
         faction: fac,
       });
-    } else if (kind === 'missile') {
-      this._playTone('sine', 150 * jit, 62, 0.06, 0.12 * g, 0, { drive: true, pan, airFreq, faction: fac });
-      this._playFilteredNoise('bandpass', 420 * jit, 1280 * jit, 0.85, 0.22, 0.13 * g, 0.01, {
+    } else if (kind === 'missile' || launch) {
+      const pitch = jit * rate;
+      this._playTone('sine', 150 * pitch, 62, 0.06, 0.12 * g, 0, { drive: true, pan, airFreq, faction: fac });
+      this._playFilteredNoise('bandpass', 420 * pitch, 1280 * pitch, 0.85, 0.22 / rate, 0.13 * g, 0.01, {
         warm: true,
         reverb: 0.25,
         pan,
         airFreq,
         faction: fac,
       });
+    } else if (airburst) {
+      const opts = { pan, airFreq, faction: fac, reverb: 0.19 };
+      this._playFilteredNoise('highpass', 2650 * jit, 780, 1.1, 0.094, 0.14 * g, 0, opts);
+      this._playTone('triangle', 420 * jit, 70, 0.12, 0.12 * g, 0.016, opts);
     } else if (kind === 'flame') {
       this._playTone('sine', 76 * jit, 48, 0.18, 0.08 * g, 0, { drive: true, pan, airFreq, faction: fac });
       this._playFilteredNoise('lowpass', 660 * jit, 240, 0.9, 0.22, 0.15 * g, 0, {
@@ -4310,7 +4323,7 @@ export class AudioEngine {
         faction: fac,
       });
     } else {
-      this._playTone('sine', 185 * jit, 52, 0.042, 0.1 * g, 0, { drive: true, pan, airFreq, faction: fac });
+      this._playTone('sine', 185 * jit * rate, 52, 0.042, 0.1 * g, 0, { drive: true, pan, airFreq, faction: fac });
       this._playFilteredNoise('bandpass', 1450 * jit, 420, 0.85, 0.024, 0.095 * g, 0, {
         warm: true,
         pan,
@@ -4396,7 +4409,7 @@ export class AudioEngine {
         blastKind === 'big' ||
         blastKind === 'heavy_armor' ||
         blastKind === 'fuel_thermobaric' ||
-        blastKind === 'air_crash' ||
+        blastKind === 'air_impact' ||
         blastKind === 'large';
     }
 
@@ -4415,6 +4428,17 @@ export class AudioEngine {
     });
     if (res === 'blocked') return;
     if (res === 'missing' && !this._reserveSynthVoice(expKey, big ? 0.72 : 0.38, false, sp.gain)) return;
+    // Wind the turbine down between the initial rupture and the separate
+    // ground impact. Share the explosion's spatialization and voice budget.
+    if (blastKind === 'air_crash' && this._shedLevel < 2) {
+      const options = { pan: sp.pan, airFreq: sp.airFreq, faction: fac, reverb: 0.24 };
+      this._playTone('triangle', 1130, 89, 1.06, 0.066 * sp.gain, 0.035, {
+        ...options,
+        filterFreq: 3300,
+        filterEnd: 450,
+      });
+      this._playFilteredNoise('bandpass', 2700, 310, 2.4, 1.08, 0.095 * sp.gain, 0.04, options);
+    }
     if (fac) {
       this._playFactionAccent('explosion', fac, { ...sp, gain: sp.gain * (big ? 0.85 : 0.55) });
     }

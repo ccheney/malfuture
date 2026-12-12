@@ -20,6 +20,7 @@ import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import type { SimBuildingState, SimProjectile, SimTarget, SimUnitState, Simulation } from '../simulation.js';
 import { getStarshieldPositions } from './buildingsAndPowers.js';
 import { combatCueTeam } from './combatCues.js';
+import { airCombatSource, isAirOnly } from './airCombat.js';
 import {
   FACTION_MECHANICS_CONSTANTS,
   applyLinePiercingSabot,
@@ -124,7 +125,7 @@ function detonateVoltaicCrystalsInSplash(
 export function advanceProjectileTrajectory(sim: Simulation, p: SimProjectile, dt: number): number {
   if (p.type !== 'mortar' && p.type !== 'artillery' && p.targetId) {
     const tgt = sim.findEntityById(p.targetId);
-    if (tgt && tgt.hp > 0) {
+    if (tgt && tgt.hp > 0 && (tgt.flying || p.type !== 'missile' || !isAirOnly(p))) {
       p.tx = tgt.x;
       p.ty = tgt.y + (tgt.flying ? 0.1 : 0.6);
       p.tz = tgt.z;
@@ -154,7 +155,8 @@ export function advanceProjectileTrajectory(sim: Simulation, p: SimProjectile, d
           : p.type === 'shell'
             ? Math.sin(t * Math.PI) * 0.7
             : p.type === 'missile'
-              ? Math.sin(t * Math.PI) * 0.55
+              ? Math.sin(t * Math.PI) *
+                (p.attackerType === 'sam' ? 1.85 : p.attackerType === 'interceptor' ? 0.95 : 0.55)
               : 0;
     p.y = p.startY + (p.ty - p.startY) * t + arc;
   }
@@ -230,6 +232,7 @@ export const weaponsAndProjectilesMethods = {
   },
 
   _fireWeapon(this: Simulation, attacker: SimUnitState | SimBuildingState, weapon: WeaponDef, target: SimTarget): void {
+    if (weapon.airOnly && !target.flying) return;
     // Finite drone magazine check BEFORE triggering cooldown or muzzle flash
     if (weapon.projectile === 'swarm') {
       const avail = Math.floor(attacker.droneReserve || 0);
@@ -336,22 +339,24 @@ export const weaponsAndProjectilesMethods = {
     const muzzleY = attacker.y + (attacker.kind === 'building' ? 2.6 : isFlyingAttacker ? 0.2 : 1.1);
     const mx = attacker.x + Math.sin(attacker.turretYaw) * muzzleDist;
     const mz = attacker.z + Math.cos(attacker.turretYaw) * muzzleDist;
+    const airSource = airCombatSource(attacker.type);
 
     this.pushEffect({
       type: 'muzzle',
+      team: attacker.team,
       sourceUnitId: attacker.kind === 'unit' ? attacker.id : undefined,
       x: mx,
       y: muzzleY,
       z: mz,
       yaw: attacker.turretYaw,
-      projectile: weapon.projectile,
+      projectile: airSource ?? weapon.projectile,
       life: 0.12,
       maxLife: 0.12,
     });
     if (weapon.projectile !== 'swarm') {
       this._emitAudioEvent({
         kind: 'weapon',
-        weaponType: weapon.projectile,
+        weaponType: airSource ?? weapon.projectile,
         faction: this._getTeamFactionId(attacker.team),
         team: attacker.team,
         victimTeam: combatCueTeam(target),
@@ -706,6 +711,7 @@ export const weaponsAndProjectilesMethods = {
       const r2 = (n: number): number => Math.round(n * 100) / 100;
       this._recordNetEvent({
         k: 'proj',
+        attackerType: airSource,
         // The guest draws the flash on the visible shooter's animated barrel.
         id: attacker.kind === 'unit' ? attacker.id : undefined,
         kind: projEntry.type,
@@ -745,6 +751,9 @@ export const weaponsAndProjectilesMethods = {
   _detonateProjectile: withDeferredCargoSpills(function (this: Simulation, p: SimProjectile): void {
     const attacker = this.findEntityById(p.attackerId);
     const target = this.findEntityById(p.targetId);
+    const airOnly = isAirOnly(p);
+    // Discard a legacy SAM shot aimed at a surface target before it reaches any damage path.
+    if (airOnly && (p.targetPropId != null || (target && !target.flying))) return;
 
     if (p.targetPropId != null) {
       const prop = this._propById.get(p.targetPropId);
@@ -762,6 +771,31 @@ export const weaponsAndProjectilesMethods = {
           target.empTimer = Math.max(target.empTimer || 0, p.empDuration);
         }
       }
+    }
+
+    if (airOnly) {
+      if (p.splash > 0) this._applySplash(p.tx, p.tz, p.splash, p.damage * 0.75, attacker, target?.id, p);
+      this.pushEffect({
+        type: 'airburst',
+        team: p.team,
+        x: p.tx,
+        y: p.ty,
+        z: p.tz,
+        radius: p.splash,
+        life: 0.48,
+        maxLife: 0.48,
+      });
+      // Route the aerial crack through the same visibility gate as the launch.
+      this._emitAudioEvent({
+        kind: 'weapon',
+        weaponType: 'airburst',
+        faction: this._getTeamFactionId(p.team),
+        team: p.team,
+        victimTeam: combatCueTeam(target),
+        wx: p.tx,
+        wz: p.tz,
+      });
+      return;
     }
 
     if (p.type === 'emp') {
@@ -925,6 +959,7 @@ export const weaponsAndProjectilesMethods = {
               ? 'flame_burst'
               : 'impact',
       blastProfile: fxProfile,
+      ...(p.attackerType === 'gunship' ? { projectile: p.attackerType, team: p.team } : {}),
       toxic: p.type === 'chem',
       x: p.tx,
       y: p.ty ?? this.map.getHeightAtWorld(p.tx, p.tz) + 0.4,

@@ -42,6 +42,7 @@ import type {
 } from '../simulation.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
 import { restoreWaypoints } from './commands.js';
+import { restoreAirlift, type AirliftState } from './airlift.js';
 import { recordAlertPingEntry } from './economy.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 import {
@@ -488,6 +489,9 @@ export const netSnapshotApplyMethods = {
         } else {
           u = this.spawnUnit(team, type, x, z, yaw) ?? undefined;
           if (u) {
+            // A row reappearing after an airlift is not a newly trained unit. The host already
+            // included any actual production in its stats before reconciliation.
+            if (snap.teams?.[team]?.stats) this.stats[team].unitsBuilt--;
             u.id = id;
             u.x = x;
             u.y = y;
@@ -541,6 +545,10 @@ export const netSnapshotApplyMethods = {
             row.length > 33 && row[33] && typeof row[33] === 'object' && !Array.isArray(row[33])
               ? (row[33] as Record<string, unknown>)
               : null;
+          if (u.type === 'dropship' || u.boardTargetId != null || row[34]) {
+            restoreAirlift(u, row[34] as AirliftState | undefined);
+          }
+          if (typeof ufm?.pc === 'number') u.popCost = ufm.pc;
           if (ufm) {
             u.maxShieldHp = typeof ufm.msh === 'number' ? ufm.msh : 0;
             u.shieldHp = typeof ufm.sh === 'number' ? ufm.sh : 0;
@@ -1443,6 +1451,7 @@ export const netSnapshotApplyMethods = {
           const projEntry: SimProjectile = {
             type: pKind,
             projectile: pKind,
+            attackerType: ev.attackerType,
             team: ev.team ?? 0,
             attackerId: 0,
             fromPurge: false,
@@ -1478,11 +1487,12 @@ export const netSnapshotApplyMethods = {
           this.pushEffect({
             type: 'muzzle',
             sourceUnitId: ev.id,
+            team: ev.team,
             x: x0,
             y: y0,
             z: z0,
             yaw: Math.atan2(x1 - x0, z1 - z0),
-            projectile: pKind,
+            projectile: ev.attackerType ?? pKind,
             life: 0.12,
             maxLife: 0.12,
           });

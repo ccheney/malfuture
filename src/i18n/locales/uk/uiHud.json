@@ -1,4 +1,11 @@
 {
+  "uiHud.airlift.seats": "МІСЦЯ",
+  "uiHud.airlift.board": "ПОСАДКА",
+  "uiHud.airlift.pickup": "Найближча вільна піхота в радіусі {range} од.",
+  "uiHud.airlift.dropZone": "ЗОНА ВИСАДКИ",
+  "uiHud.airlift.unload": "ВИСАДКА",
+  "uiHud.airlift.refuel": "ЗАПРАВКА {s} с",
+  "uiHud.airlift.range": "За межами радіуса польоту {range} од.",
   "uiHud.alert.tacticalAlert": "ТАКТИЧНА ТРИВОГА",
   "uiHud.alert.underAttack": "ПІД АТАКОЮ",
   "uiHud.anchors.chipTitle": "{label} ({rule}) — натисніть, щоб центрувати камеру",
@@ -1076,7 +1083,7 @@
   "uiHud.stats.trait.airborne": "Повітряний",
   "uiHud.stats.trait.airborneTitle": "Перелітає скелі, річки та стіни",
   "uiHud.stats.trait.antiAir": "ППО",
-  "uiHud.stats.trait.antiAirTitle": "Може вражати повітряні ганшипи",
+  "uiHud.stats.trait.antiAirTitle": "Може атакувати повітряні цілі",
   "uiHud.stats.trait.captureRepair": "Захоплення й ремонт",
   "uiHud.stats.trait.corrosive": "Корозія ×{stacks}",
   "uiHud.stats.trait.empStun": "ЕМІ-оглуш. {sec}с",
@@ -1254,5 +1261,7 @@
   "uiHud.wave.score": "РАХУНОК {score}",
   "uiHud.worldGraph.baseFallback": "База {n}",
   "uiHud.worldGraph.breachFallback": "Прорив {n}",
-  "uiHud.worldGraph.districtFallback": "Район {n}"
+  "uiHud.worldGraph.districtFallback": "Район {n}",
+  "uiHud.stats.trait.airOnly": "Лише повітря",
+  "uiHud.stats.trait.airOnlyTitle": "Атакує лише повітряні цілі"
 }

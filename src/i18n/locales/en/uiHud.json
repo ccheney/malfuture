@@ -1,4 +1,11 @@
 {
+  "uiHud.airlift.seats": "SEATS",
+  "uiHud.airlift.board": "BOARD",
+  "uiHud.airlift.pickup": "Nearest idle infantry within {range}u",
+  "uiHud.airlift.dropZone": "DROP ZONE",
+  "uiHud.airlift.unload": "UNLOAD",
+  "uiHud.airlift.refuel": "REFUEL {s}s",
+  "uiHud.airlift.range": "Outside the {range}u flight radius",
   "uiHud.alert.tacticalAlert": "TACTICAL ALERT",
   "uiHud.alert.underAttack": "UNDER ATTACK",
   "uiHud.anchors.chipTitle": "{label} ({rule}) — click to center camera",
@@ -1076,7 +1083,7 @@
   "uiHud.stats.trait.airborne": "Airborne",
   "uiHud.stats.trait.airborneTitle": "Flies over cliffs, rivers & walls",
   "uiHud.stats.trait.antiAir": "Anti-Air",
-  "uiHud.stats.trait.antiAirTitle": "Can engage airborne Gunships",
+  "uiHud.stats.trait.antiAirTitle": "Can engage aircraft",
   "uiHud.stats.trait.captureRepair": "Capture & Repair",
   "uiHud.stats.trait.corrosive": "Corrosive ×{stacks}",
   "uiHud.stats.trait.empStun": "EMP Stun {sec}s",
@@ -1254,5 +1261,7 @@
   "uiHud.wave.score": "SCORE {score}",
   "uiHud.worldGraph.baseFallback": "Base {n}",
   "uiHud.worldGraph.breachFallback": "Breach {n}",
-  "uiHud.worldGraph.districtFallback": "District {n}"
+  "uiHud.worldGraph.districtFallback": "District {n}",
+  "uiHud.stats.trait.airOnly": "Air only",
+  "uiHud.stats.trait.airOnlyTitle": "Targets aircraft only"
 }

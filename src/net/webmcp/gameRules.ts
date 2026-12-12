@@ -7,6 +7,7 @@
  * map objectives, doctrines/directives, and coordinate/tool usage.
  */
 
+import { DROPSHIP_CAPACITY, DROPSHIP_COOLDOWN, DROPSHIP_RANGE } from '../../game/sim/airliftRules.js';
 import { TILE_SIZE } from '../../engine/math.js';
 import { FACTIONS, FACTION_ORDER, UNITS, UNIT_ORDER, YARD_TIERS } from '../../game/config.js';
 import { ASCENDANCE_DURATION, RELIC_CARRIER_SPEED_MULT, RELIC_REVEAL_TIME } from '../../game/relicSystem.js';
@@ -32,6 +33,7 @@ function buildUnitCounterMatrix() {
         hp: def.hp,
         range: w?.range ?? 0,
         canHitAir: Boolean(w?.canHitAir),
+        ...(w?.airOnly && { airOnly: true }),
         strongAgainst,
       };
     });
@@ -99,6 +101,18 @@ export function buildGameRulesBrief(sim?: WebMcpSimLike | null, localTeam = 0, o
       'MAP OBJECTIVES: Walk over Supply Caches for instant crates; attack Data Vaults to crack them open; send Engineers with order "capture" to claim Tech Landmarks; garrison infantry in Garrisons for cover/vision; claim Sacred Resonators if sacredVictory is active.',
     ],
     mechanics: {
+      aircraft: {
+        airOnly: ['sam', 'interceptor'],
+        transport: {
+          id: 'dropship',
+          capacity: DROPSHIP_CAPACITY,
+          loadedRadius: DROPSHIP_RANGE,
+          cooldownSeconds: DROPSHIP_COOLDOWN,
+          orders:
+            'use_tactical_ability accepts load_dropship with dropshipId and unitIds for own infantry, or unload_dropship with dropshipId and world x and z. Surviving passengers keep their identity. Destroyed dropships lose all occupants.',
+        },
+        crash: 'Falling aircraft damage nearby ground troops and buildings on either side at impact.',
+      },
       economy: {
         vitrixCredits: 'Harvested from crystal fields by Harvesters and refined at Refineries.',
         alloy:

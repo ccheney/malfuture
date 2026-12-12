@@ -1,7 +1,7 @@
 import { bar, fold, hand, hull, rig, sides, tooth, type Metal, type Paint, type Point, type Shop } from './garage.js';
 
 // A swept metal vane with a yellow tip and a much darker lower skin.
-function fan(m: Metal, p: Paint, n: number, r: number, spin: number) {
+export function fan(m: Metal, p: Paint, n: number, r: number, spin: number) {
   const thickness = r * 0.047;
   for (let k = 0; k < n; k++) {
     const angle = (k * Math.PI * 2) / n,

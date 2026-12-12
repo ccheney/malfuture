@@ -161,7 +161,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       helipad: {
         name: 'Armored VTOL Deck',
         short: 'VTOL DECK',
-        desc: 'Tier-2 recharging gantry pad spawning heavy twin-rotor Rivet-Hind VTOLs.',
+        desc: 'Flight deck for gunships, interceptors and troop dropships.',
       },
       wall: {
         name: 'Blast Wall',
@@ -186,7 +186,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       sam: {
         name: 'Quad-Flak SAM Cage',
         short: 'SAM CAGE',
-        desc: 'Homing quad-missile battery. Deadly against Gunships and armored vehicles.',
+        desc: 'Quad missile battery. Targets aircraft only.',
       },
       hive: {
         name: 'Hex-Cell Launch Citadel',
@@ -319,6 +319,16 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         name: 'Rivet-Hind VTOL',
         short: 'RIVET-HIND',
         desc: 'Heavy armored VTOL gunship crossing cliffs & acid rivers to raid enemy haulers.',
+      },
+      interceptor: {
+        name: 'Kestrel Interceptor',
+        short: 'KESTREL',
+        desc: 'Armored escort fighter. Trades speed for hull strength. Targets aircraft only.',
+      },
+      dropship: {
+        name: 'Foundry Mule',
+        short: 'MULE',
+        desc: 'Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash.',
       },
       swarmer: {
         name: 'Six-Cell Hive-Truck',
@@ -575,7 +585,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       helipad: {
         name: 'Diamond Stealth-Pad',
         short: 'STEALTH PD',
-        desc: 'Tier-2 low-observable flight deck deploying supersonic Mirage Wing-VTOLs.',
+        desc: 'Flight deck for gunships, interceptors and troop dropships.',
       },
       wall: {
         name: 'Prism Barrier',
@@ -600,7 +610,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       sam: {
         name: 'Prism Vector-SAM',
         short: 'VECTOR SAM',
-        desc: 'Optical-lock quad missile pod shredding Gunships and heavy hover hulls.',
+        desc: 'Optical tracking battery. Targets aircraft only.',
       },
       hive: {
         name: 'VLS Honeycomb Deck',
@@ -733,6 +743,16 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         name: 'Mirage Wing-VTOL',
         short: 'MIRAGE',
         desc: 'Razor-winged VTOL strike craft bypassing terrain and acid channels to raid enemy collectors.',
+      },
+      interceptor: {
+        name: 'Shardwing Fighter',
+        short: 'SHARDWING',
+        desc: 'Light delta-wing fighter. Long reach, thin armor. Targets aircraft only.',
+      },
+      dropship: {
+        name: 'Veil Manta',
+        short: 'MANTA',
+        desc: 'Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash.',
       },
       swarmer: {
         name: 'Prism Flat-Deck',
@@ -989,7 +1009,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       helipad: {
         name: 'Chitin Perch-Roost',
         short: 'ROOST',
-        desc: 'Tier-2 ribbed nesting roost cultivating winged Venom-Wasp flyers.',
+        desc: 'Flight deck for gunships, interceptors and troop dropships.',
       },
       wall: {
         name: 'Carapace Rampart',
@@ -1014,7 +1034,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       sam: {
         name: 'Spore-Flak Nest',
         short: 'SPORE NEST',
-        desc: 'Seeker spore-pod cluster shredding aircraft and heavy armor.',
+        desc: 'Seeker spores hunt aircraft only.',
       },
       hive: {
         name: 'Brood-Mound Hive',
@@ -1147,6 +1167,16 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         name: 'Venom-Wasp',
         short: 'VENOM-WASP',
         desc: 'Bio-organic winged flyer soaring over cliffs and acid channels with corrosive venom barbs.',
+      },
+      interceptor: {
+        name: 'Needlewing Hunter',
+        short: 'NEEDLEWING',
+        desc: 'Swift hunter with corrosive barbs. Targets aircraft only.',
+      },
+      dropship: {
+        name: 'Brood Beetle',
+        short: 'BEETLE',
+        desc: 'Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash.',
       },
       swarmer: {
         name: 'Brood-Mother Carrier',
@@ -1403,7 +1433,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       helipad: {
         name: 'Stratolifter Deck',
         short: 'STRATODECK',
-        desc: 'Tier-2 elevated flight deck fabricating sleek Seraph Gunships.',
+        desc: 'Flight deck for gunships, interceptors and troop dropships.',
       },
       wall: {
         name: 'Aegis Perimeter Barrier',
@@ -1428,7 +1458,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       sam: {
         name: 'Skyguard Lance Battery',
         short: 'SKYGUARD',
-        desc: 'Long-range Skyguard surface-to-air lance launcher.',
+        desc: 'Long-range lances target aircraft only.',
       },
       hive: {
         name: 'Swarm Intercept Nest',
@@ -1561,6 +1591,16 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         name: 'Seraph Gunship',
         short: 'SERAPH',
         desc: 'Agile Seraph VTOL strike craft bypassing cliffs and acid channels.',
+      },
+      interceptor: {
+        name: 'Sunbird Interceptor',
+        short: 'SUNBIRD',
+        desc: 'Fastest interceptor in the fleet. Tight bursts target aircraft only.',
+      },
+      dropship: {
+        name: 'Halo Barge',
+        short: 'BARGE',
+        desc: 'Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash.',
       },
       swarmer: {
         name: 'Regent Drone-Barge',
@@ -1817,7 +1857,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       helipad: {
         name: 'Rotor-Scrap Pad',
         short: 'ROTORPAD',
-        desc: 'Tier-2 refueling scrap pad launching fast Junk-Wasp Gyro gunships.',
+        desc: 'Flight deck for gunships, interceptors and troop dropships.',
       },
       wall: {
         name: 'Scrap-Plate Bulwark',
@@ -1842,7 +1882,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       sam: {
         name: 'Salvo Rocket Rack',
         short: 'ROCKET RK',
-        desc: 'Multi-tube surface-to-air rocket rack shredding VTOLs and armor.',
+        desc: 'Salvaged rocket rack. Targets aircraft only.',
       },
       hive: {
         name: 'Rivet-Drone Cage',
@@ -1975,6 +2015,16 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         name: 'Junk-Wasp Gyro',
         short: 'JUNK-GYRO',
         desc: 'Cobbled twin-rotor gunship raiding across cliffs and acid rivers.',
+      },
+      interceptor: {
+        name: 'Backfire Fighter',
+        short: 'BACKFIRE',
+        desc: 'Low-cost interceptor with a patched hull. Targets aircraft only.',
+      },
+      dropship: {
+        name: 'Skybus',
+        short: 'SKYBUS',
+        desc: 'Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash.',
       },
       swarmer: {
         name: 'Buzzsaw Cage-Truck',

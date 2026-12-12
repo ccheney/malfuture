@@ -1,4 +1,11 @@
 {
+  "uiHud.airlift.seats": "PLAZAS",
+  "uiHud.airlift.board": "EMBARCAR",
+  "uiHud.airlift.pickup": "Infantería inactiva más cercana en un radio de {range} u",
+  "uiHud.airlift.dropZone": "ZONA DE DESCENSO",
+  "uiHud.airlift.unload": "DESEMBARCAR",
+  "uiHud.airlift.refuel": "REPOSTAJE {s} s",
+  "uiHud.airlift.range": "Fuera del radio de vuelo de {range} u",
   "uiHud.alert.tacticalAlert": "ALERTA TÁCTICA",
   "uiHud.alert.underAttack": "BAJO ATAQUE",
   "uiHud.anchors.chipTitle": "{label} ({rule}) — clic para centrar cámara",
@@ -1076,7 +1083,7 @@
   "uiHud.stats.trait.airborne": "Aérea",
   "uiHud.stats.trait.airborneTitle": "Sobrevuela acantilados, ríos y muros",
   "uiHud.stats.trait.antiAir": "Antiaérea",
-  "uiHud.stats.trait.antiAirTitle": "Puede atacar Cañoneras en vuelo",
+  "uiHud.stats.trait.antiAirTitle": "Puede atacar aeronaves",
   "uiHud.stats.trait.captureRepair": "Captura y Repara",
   "uiHud.stats.trait.corrosive": "Corrosivo ×{stacks}",
   "uiHud.stats.trait.empStun": "Aturd. PEM {sec}s",
@@ -1254,5 +1261,7 @@
   "uiHud.wave.score": "PUNTOS {score}",
   "uiHud.worldGraph.baseFallback": "Base {n}",
   "uiHud.worldGraph.breachFallback": "Brecha {n}",
-  "uiHud.worldGraph.districtFallback": "Distrito {n}"
+  "uiHud.worldGraph.districtFallback": "Distrito {n}",
+  "uiHud.stats.trait.airOnly": "Solo aire",
+  "uiHud.stats.trait.airOnlyTitle": "Solo ataca aeronaves"
 }

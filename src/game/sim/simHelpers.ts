@@ -242,12 +242,34 @@ export function recordLastHitInfo(
 }
 
 export function resetUnitCombatOrders(u: SimUnitState): void {
+  if (u.boardTargetId != null) delete u.boardTargetId;
+  if (u.dropTarget) delete u.dropTarget;
   u.waypoints = [];
   u.patrolPoints = [];
   u.engineerTargetId = null;
   u.attackTargetId = null;
   u.attackPropId = null;
   u.attackMove = false;
+}
+
+/** Commit a planned path, including a ground unit's reachable endpoint for a blocked destination. */
+export function startUnitMove(
+  u: SimUnitState,
+  tx: number,
+  tz: number,
+  path: SimUnitState['path'],
+  attackMove: boolean
+): void {
+  resetUnitCombatOrders(u);
+  if (u.type === 'harvester') u.harvestAnchor = null;
+  u.path = path;
+  const last = !u.flying && path.length ? path[path.length - 1] : null;
+  u.moveGoal = last ? { x: last.x, z: last.z } : { x: tx, z: tz };
+  u.attackMove = attackMove;
+  u._engagedTargetId = null;
+  u.state = attackMove ? 'ATTACK_MOVE' : 'MOVING';
+  u.guardAnchor = u.stance === 'guard' ? { x: tx, z: tz } : null;
+  u.stuckTimer = 0;
 }
 
 export interface SteppableDrone {

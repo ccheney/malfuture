@@ -19,6 +19,8 @@ import {
 } from '../engine/math.js';
 import { CAMERA_DEFAULTS } from '../engine/camera.js';
 import { BUILDINGS, UNITS, getDefName } from './config.js';
+import { canBoardDropship, DROPSHIP_RANGE, inDropshipRange } from './sim/airliftRules.js';
+import { canAttackLayer } from './sim/airCombat.js';
 import {
   getRememberedBridge,
   getRememberedCrashedHulk,
@@ -1220,6 +1222,7 @@ export class InputController {
     if (this.uiState?.placement?.active) return 'place';
     const mode = this.uiState?.mode || 'normal';
     if (mode === 'attackMove' || this.uiState?.hoverPropId != null) return 'attack';
+    if (mode === 'airlift') return 'rally';
     if (mode === 'normal' && this._isHoveringHarvestTarget()) return 'harvest';
     return mode;
   }
@@ -2710,7 +2713,7 @@ export class InputController {
     return this._getSelectedFriendlyUnits(sim)
       .filter((u) => {
         const def = (UNITS as Record<string, UnitDef>)[u.type];
-        return def ? Boolean(def.weapon) : u.type !== 'harvester' && u.type !== 'engineer';
+        return def ? Boolean(def.weapon && !def.weapon.airOnly) : u.type !== 'harvester' && u.type !== 'engineer';
       })
       .map((u) => u.id);
   }
@@ -2940,6 +2943,23 @@ export class InputController {
       this._castCalldownAtPointer('triggerDropPod', 'recon');
       return;
     }
+    if (this.uiState.mode === 'airlift') {
+      this._runSelectedUnitPointerOrder(null, true, (sim, world) => {
+        const ships = this._getSelectedFriendlyUnits(sim).filter((u) => u.type === 'dropship' && u.passengerCount);
+        if (!ships.length) return;
+        if (ships.some((u) => !inDropshipRange(u, world.wx, world.wz))) {
+          this._flightRangeError();
+          return;
+        }
+        for (const ship of ships) {
+          const order = { dropshipId: ship.id, x: world.wx, z: world.wz };
+          if (!this._dispatch('unloadDropship', order)) sim.executeNetCommand?.(ship.team, 'unloadDropship', order);
+        }
+        this._pushMarker(world.wx, world.wz, 'rally');
+        this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
+      });
+      return;
+    }
     if (this.uiState.mode === 'rally') {
       this._issueRallyAtPointer();
       return;
@@ -3081,7 +3101,8 @@ export class InputController {
   }
 
   _projectUnitToScreen(u: InputUnitLike, w: number, h: number) {
-    const yOff = (UNITS as Record<string, UnitDef>)[u.type]?.flying ? 2.4 : 0.6;
+    // Aircraft positions already include the hover altitude.
+    const yOff = UNITS[u.type]?.flying ? 0.4 : 0.6;
     return projectToScreen(u.x ?? u.wx ?? 0, (u.y ?? u.wy ?? 0) + yOff, u.z ?? u.wz ?? 0, this.camera.viewProj!, w, h);
   }
 
@@ -3102,6 +3123,11 @@ export class InputController {
     if (ids.length > 0) {
       this.uiState.selectedIds = ids;
     }
+  }
+
+  private _flightRangeError(): void {
+    this.onUiNotify?.(t('uiHud.airlift.range', { range: DROPSHIP_RANGE }, 'Outside the {range}u flight radius'));
+    this._playAudioOrClick('playError');
   }
 
   _handleRightClick(e: { shiftKey?: boolean; ctrlKey?: boolean }): void {
@@ -3245,24 +3271,47 @@ export class InputController {
         }
       }
       const combatIds = selectedUnits
-        .filter(
-          (u) =>
-            u.type !== 'harvester' && u.type !== 'engineer' && !(UNITS as Record<string, UnitDef>)[u.type]?.isEngineer
-        )
+        .filter((u) => {
+          const weapon = u.weapon ?? UNITS[u.type]?.weapon;
+          return weapon && canAttackLayer(weapon, enemyUnit?.flying);
+        })
         .map((u) => u.id);
       if (combatIds.length > 0) {
         if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: enemy.id, queue })) {
           sim.issueAttack?.(combatIds, enemy.id, { queue });
         }
-      } else if (!enemyBuilding) {
-        const fallbackIds = selectedUnits.map((u) => u.id);
-        if (!this._dispatch('attackTarget', { unitIds: fallbackIds, targetId: enemy.id, queue })) {
-          sim.issueAttack?.(fallbackIds, enemy.id, { queue });
-        }
+      } else if (!enemyBuilding || engIds.length === 0) {
+        this._playAudioOrClick('playError');
+        return;
       }
       this._pushMarker(enemy.x ?? enemy.wx ?? 0, enemy.z ?? enemy.wz ?? 0, 'attack');
       this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
       return;
+    }
+
+    // Right-clicking an own carrier transfers control to it as the squad boards.
+    if (selectedUnits.some((u) => u.category === 'droid')) {
+      const ship = this._pickUnitAtScreen(
+        sim,
+        this.pointerClientX,
+        this.pointerClientY,
+        (u) => u.team === playerTeam && u.type === 'dropship'
+      );
+      if (ship) {
+        const unitIds = selectedUnits.filter((u) => canBoardDropship(u, ship)).map((u) => u.id);
+        const order = { unitIds, dropshipId: ship.id };
+        if (
+          !unitIds.length ||
+          !(this._dispatch('loadDropship', order) || sim.executeNetCommand?.(playerTeam, 'loadDropship', order))
+        ) {
+          this._playAudioOrClick('playError');
+          return;
+        }
+        this.uiState.selectedIds = [ship.id];
+        this._pushMarker(ship.x, ship.z, 'rally');
+        this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
+        return;
+      }
     }
 
     // 1b. Check friendly damaged building if Sapper Droid (engineer) is selected -> Engineer Repair
@@ -3564,6 +3613,10 @@ export class InputController {
     }
 
     // 4. Default ground move (Shift+Right-Click queues waypoints)
+    if (selectedUnits.every((u) => u.type === 'dropship' && !inDropshipRange(u, world.wx, world.wz))) {
+      this._flightRangeError();
+      return;
+    }
     const hasMovableUnit = selectedUnits.some(
       (u) => !(u.anchored || (u as { anchorTarget?: boolean }).anchorTarget === true)
     );
@@ -3681,8 +3734,8 @@ export class InputController {
         (u.type === 'harvester' || u.type === 'siege' || u.type === 'tank' || u.type === 'gunship' ? 0.92 : 0.45);
       const hitR = clamp(Math.round((16 + uRad * 14) * zoomScale), 22, 46);
       const uy = u.y ?? u.wy ?? 0;
-      const scrLo = projectToScreen(ux, uy + (isFlying ? 2.1 : 0.55), uz, this.camera.viewProj, w, h);
-      const scrHi = projectToScreen(ux, uy + (isFlying ? 2.7 : 1.35), uz, this.camera.viewProj, w, h);
+      const scrLo = projectToScreen(ux, uy + (isFlying ? 0.27 : 0.55), uz, this.camera.viewProj, w, h);
+      const scrHi = projectToScreen(ux, uy + (isFlying ? 0.54 : 1.35), uz, this.camera.viewProj, w, h);
       let dist = Infinity;
       if (scrLo && scrLo.visible) dist = Math.min(dist, Math.hypot(scrLo.x - sx, scrLo.y - sy));
       if (scrHi && scrHi.visible) dist = Math.min(dist, Math.hypot(scrHi.x - sx, scrHi.y - sy));

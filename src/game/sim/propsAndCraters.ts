@@ -231,7 +231,7 @@ export const propsAndCratersMethods = {
     for (let i = 0; i < ids.length; i++) {
       const cand = this.unitById.get(ids[i]);
       const u = cand && cand.hp > 0 ? cand : undefined;
-      if (!u || !u.weapon) continue;
+      if (!u?.weapon || u.weapon.airOnly) continue;
       resetUnitCombatOrders(u);
       u.attackPropId = prop.propId;
       u.state = 'ATTACK_PROP';

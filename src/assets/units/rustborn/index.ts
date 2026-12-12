@@ -1,3 +1,4 @@
+import { dropship, interceptor } from './aircraft.js';
 import { buildConvoy } from './convoy.js';
 import { buildSpecialists } from './specialists.js';
 import { buildArmor } from './armor.js';
@@ -12,6 +13,8 @@ export function buildUnits(ctx: ModelFactoryHelpers): ModelMap<CpuMesh> {
     ...buildCrew(shop),
     ...buildConvoy(shop),
     ...buildSpecialists(shop),
+    interceptor: interceptor(shop),
+    dropship: dropship(shop),
     ...buildArmor(shop),
     ...buildCollectors(shop),
   };

@@ -62,6 +62,8 @@ import { MAP_SIZE, TILE_SIZE, clamp, projectToScreen, type ScreenProjection } fr
 import { listAmbientSoundtrackTracks } from '../engine/music.js';
 import { PICK_HEIGHT } from '../game/mapObjects.js';
 import { paintSiteReadout, siteReadout } from './siteReadout.js';
+import { airliftActions, drawAirliftRange, passengerManifest } from './airliftHud.js';
+import { DROPSHIP_CAPACITY } from '../game/sim/airliftRules.js';
 import {
   getEntityBadgeIcon,
   getEntityInspectorData,
@@ -141,6 +143,7 @@ import type {
   SiegeRole,
   SimulationLike,
   UnitDef,
+  UnitState,
   WavePhase,
   WaveSurvivalSnapshot,
 } from '../game/types.js';
@@ -2149,10 +2152,11 @@ export function getOrderPathPoints(u: Record<string, any>, sim?: Record<string, 
   const hasQueue = Array.isArray(rawQueue) && rawQueue.length > 0;
   const state = String(u.state || '').toUpperCase();
   const isPatrol = state === 'PATROL';
-  if (!hasQueue && !isPatrol) return pts;
+  const landing = u.type === 'dropship' ? toOrderPathPoint(u.dropTarget) : null;
+  if (!hasQueue && !isPatrol && !landing) return pts;
 
   pts.push(here);
-  const goal = getCurrentOrderTarget(u, sim);
+  const goal = landing ?? getCurrentOrderTarget(u, sim);
   if (goal) pts.push(goal);
   const origin = isPatrol ? toOrderPathPoint(u.patrolOrigin) : null;
   if (origin) pts.push(origin);
@@ -2480,6 +2484,8 @@ export const EMBLEM_SVGS: Record<string, string> = {
   tank: `<svg viewBox="0 0 64 64"><polygon points="8,41 26,31 54,35 36,48" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="8,41 36,48 36,53 8,46" fill="#394452" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="36,48 54,35 54,41 36,53" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,35 28,25 50,29 36,40" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="12,35 36,40 36,44 12,39" fill="#465362" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><line x1="15" y1="35" x2="35" y2="39" stroke="#e25236" stroke-width="2.2"/><polygon points="20,25 31,18 43,21 38,29 24,29" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><path d="M22 25 L31 19 L41 21" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><circle cx="30" cy="23" r="2.6" fill="#e8b339" stroke="#111318" stroke-width="1.5"/><line x1="39" y1="23" x2="59" y2="15" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><line x1="39" y1="23" x2="59" y2="15" stroke="#dfd7c3" stroke-width="3.2" stroke-linecap="round"/></svg>`,
   siege: `<svg viewBox="0 0 64 64"><polygon points="15,29 28,18 45,21 44,34 26,38 15,34" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="28,18 45,21 44,29 26,28" fill="#6f7c8c" stroke="#111318" stroke-width="2.2" stroke-linejoin="round"/><path d="M18 28 L28 19 L43 22" fill="none" stroke="#dfd7c3" stroke-width="1.6"/><polygon points="17,29 26,31 25,36 16,34" fill="#e25236" stroke="#111318" stroke-width="1.8"/><rect x="33" y="14" width="7" height="5" fill="#e8b339" stroke="#111318" stroke-width="1.8"/><line x1="38" y1="20" x2="58" y2="7" stroke="#111318" stroke-width="7.5" stroke-linecap="round"/><line x1="38" y1="20" x2="58" y2="7" stroke="#dfd7c3" stroke-width="3.8" stroke-linecap="round"/><path d="M23 36 L16 46 L21 55 M38 35 L46 45 L42 55" fill="none" stroke="#111318" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 36 L16 46 L21 55 M38 35 L46 45 L42 55" fill="none" stroke="#465362" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 55h12M37 55h12" stroke="#111318" stroke-width="4" stroke-linecap="round"/></svg>`,
   gunship: `<svg viewBox="0 0 64 64"><ellipse cx="16" cy="24" rx="10" ry="3.5" fill="#2cf6ff" fill-opacity="0.35" stroke="#111318" stroke-width="2"/><ellipse cx="48" cy="24" rx="10" ry="3.5" fill="#2cf6ff" fill-opacity="0.35" stroke="#111318" stroke-width="2"/><line x1="16" y1="28" x2="48" y2="28" stroke="#111318" stroke-width="5" stroke-linecap="round"/><line x1="16" y1="28" x2="48" y2="28" stroke="#6f7c8c" stroke-width="2.5" stroke-linecap="round"/><polygon points="24,22 32,16 40,22 38,44 32,50 26,44" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="28,28 36,28 35,38 29,38" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="27,44 37,44 34,54 30,54" fill="#e25236" stroke="#111318" stroke-width="2"/><line x1="32" y1="48" x2="32" y2="59" stroke="#111318" stroke-width="4" stroke-linecap="round"/><line x1="32" y1="48" x2="32" y2="59" stroke="#dfd7c3" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+  interceptor: `<svg viewBox="0 0 64 64" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"><path d="M32 4 39 27 58 42 58 47 38 43 43 56 21 56 26 43 6 47 6 42 25 27Z" fill="#8894a2"/><path d="M32 5 39 32 38 51H26L25 32Z" fill="#465362"/><path d="M32 14 36 31 32 35 28 31Z" fill="#2cf6ff"/><path d="M24 33 10 44 23 40ZM40 33 54 44 41 40Z" fill="#f5c438" stroke="none"/><path d="M27 51H37L35 60H29Z" fill="#e25236"/></svg>`,
+  dropship: `<svg viewBox="0 0 64 64" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"><path d="M9 16H55V24H9ZM9 40H55V48H9Z" fill="#8894a2"/><g fill="#465362"><circle cx="12" cy="18" r="9"/><circle cx="52" cy="18" r="9"/><circle cx="12" cy="46" r="9"/><circle cx="52" cy="46" r="9"/></g><path d="M20 16 26 7H38L44 16V50L38 57H26L20 50Z" fill="#667588"/><path d="M23 22 28 12H36L41 22Z" fill="#2cf6ff"/><path d="M25 29H39V47H25Z" fill="#f5c438"/><path d="M25 35H39M25 41H39M8 18H16M48 18H56M8 46H16M48 46H56"/></svg>`,
   swarmer: `<svg viewBox="0 0 64 64"><polygon points="8,42 24,31 54,35 38,49" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="14,35 27,25 48,29 36,39" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="19" y="22" width="24" height="10" rx="2" fill="#e25236" stroke="#111318" stroke-width="2.3"/><polygon points="15,12 24,17 19,21" fill="#2cf6ff" stroke="#111318" stroke-width="1.7"/><polygon points="29,8 37,14 31,18" fill="#f5c438" stroke="#111318" stroke-width="1.7"/><polygon points="43,12 52,18 45,21" fill="#2cf6ff" stroke="#111318" stroke-width="1.7"/><path d="M19 19 L25 24 M32 16 L32 23 M45 19 L39 24" stroke="#2cf6ff" stroke-width="1.8" stroke-dasharray="2 2"/></svg>`,
   empwalker: `<svg viewBox="0 0 64 64"><polygon points="18,22 32,14 46,22 43,35 21,35" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="18" r="6" fill="#2cf6ff" stroke="#111318" stroke-width="2.2"/><circle cx="32" cy="18" r="14" fill="none" stroke="#2cf6ff" stroke-width="2" stroke-dasharray="4 3"/><path d="M23 35 L17 55 M41 35 L47 55" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><path d="M23 35 L17 55 M41 35 L47 55" stroke="#465362" stroke-width="3.2" stroke-linecap="round"/></svg>`,
   railgun: `<svg viewBox="0 0 64 64"><polygon points="8,41 26,31 54,35 36,48" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="30" cy="49" rx="18" ry="4" fill="none" stroke="#2cf6ff" stroke-width="2.4"/><polygon points="15,34 30,24 48,28 35,38" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><line x1="34" y1="25" x2="60" y2="15" stroke="#111318" stroke-width="7" stroke-linecap="round"/><line x1="34" y1="25" x2="60" y2="15" stroke="#2cf6ff" stroke-width="2.6" stroke-linecap="round"/><line x1="35" y1="29" x2="60" y2="19" stroke="#dfd7c3" stroke-width="2.2" stroke-linecap="round"/></svg>`,
@@ -7418,6 +7424,10 @@ export class HUDController {
         bannerText = t('uiHud.mode.skyDrop', undefined, 'SKYDROP REINFORCEMENT TARGET');
         modeTone = 'cyan';
         modeIconKey = 'recon';
+      } else if (mode === 'airlift') {
+        bannerText = t('uiHud.airlift.dropZone', undefined, 'DROP ZONE');
+        modeTone = 'amber';
+        modeIconKey = 'rally';
       } else if (mode === 'rally') {
         bannerText = t('uiHud.mode.rally', undefined, 'RALLY POINT');
         modeTone = 'cyan';
@@ -7661,7 +7671,14 @@ export class HUDController {
     const harv = !multi && !isBuilding && primary.type === 'harvester' ? primary : null;
     const salv =
       !multi && !isBuilding && (primary.type === 'salvager' || UNITS[primary.type]?.isSalvager) ? primary : null;
-    if (harv) {
+    if (isOwn && !multi && primary.type === 'dropship') {
+      const seats = primary.passengerCount ?? 0;
+      this._setHidden('inspCargoHidden', this.inspectorCargoRow, false);
+      this._setText('inspCargoLabel', this.inspectorCargoLabel, t('uiHud.airlift.seats', undefined, 'SEATS'));
+      this._setStyleWidth('inspCargoW', this.inspectorCargoFill, `${(100 * seats) / DROPSHIP_CAPACITY}%`);
+      this._setClass('inspCargoCls', this.inspectorCargoFill, 'bar-fill cargo-fill voltaic');
+      this._setText('inspCargoText', this.inspectorCargoText, `${seats} / ${DROPSHIP_CAPACITY}`);
+    } else if (harv) {
       const cap = Math.max(1, harv.cargoCapacity || def?.cargoCapacity || 35);
       const cargo = Math.max(0, harv.cargo || 0);
       const voltaic =
@@ -8112,10 +8129,12 @@ export class HUDController {
         isOwn ? selectedUnits : [],
         finishedOwnBuildings
       );
+      const manifest =
+        isOwn && !multi && primary.type === 'dropship' ? passengerManifest(primary as UnitState, teamFaction) : '';
       const extras = {
         badges: [...(expExtras.badges || []), ...(stratExtras.badges || [])],
         actions: [...(expExtras.actions || []), ...(stratExtras.actions || []), ...factionActions],
-        hint: stratExtras.hint || expExtras.hint || null,
+        hint: manifest || stratExtras.hint || expExtras.hint || null,
       };
       // Per-entity notes are descriptions: they extend #inspector-desc; #inspector-hint is the map brief (#134).
       if (this.inspectorDesc) {
@@ -8380,7 +8399,7 @@ export class HUDController {
         extras.badges.map((b) => b.id + ':' + b.label).join('|') +
         '#' +
         extras.actions.map((a) => a.id + ':' + a.label + ':' + String(Boolean(a.disabled))).join('|') +
-        '#' +
+        (uiState.mode === 'airlift' ? '#airlift#' : '#') +
         yardKey +
         '#' +
         siloKey +
@@ -8826,7 +8845,14 @@ export class HUDController {
   _dispatchFactionAction(
     sim: HudSimLike,
     playerTeam: number,
-    cmd: 'toggleAnchor' | 'morphUnit' | 'packFacility' | 'deployTrailer' | 'harpoonTarget',
+    cmd:
+      | 'toggleAnchor'
+      | 'morphUnit'
+      | 'packFacility'
+      | 'deployTrailer'
+      | 'harpoonTarget'
+      | 'loadDropship'
+      | 'unloadDropship',
     payload: Record<string, unknown>
   ): void {
     const cbRec = this.cb as Record<string, ((...args: any[]) => any) | undefined>;
@@ -8887,6 +8913,22 @@ export class HUDController {
       onClick: () => void;
     }> = [];
     if (this.readOnlyMode || playerTeam < 0) return actions;
+
+    const ships = ownUnits.filter((u) => u.type === 'dropship' && u.team === playerTeam && u.hp > 0);
+    if (ships.length) {
+      actions.push(
+        ...airliftActions(
+          ships,
+          ownUnits,
+          (sim.units ?? []) as UnitState[],
+          uiState.mode === 'airlift',
+          (active) => {
+            uiState.mode = active ? 'airlift' : 'normal';
+          },
+          (cmd, payload) => this._dispatchFactionAction(sim, playerTeam, cmd, payload)
+        )
+      );
+    }
 
     // 1. Ironbloom [G] ANCHOR / UNANCHOR for selected siege units
     if (factionId === 'ironbloom' && ownUnits.length > 0) {
@@ -9436,6 +9478,9 @@ export class HUDController {
       }
       return `${tierPrefix}${t('uiHud.entityState.operational', undefined, 'OPERATIONAL')}`;
     }
+    if (entity.type === 'dropship' && entity.pathBlocked) {
+      return t('uiHud.place.blockedEntity', undefined, 'BLOCKED · OBSTRUCTED');
+    }
     if (entity.anchored) return t('uiHud.entityState.anchored', undefined, 'ANCHORED');
     if (entity.anchorTarget === true) return t('uiHud.entityState.anchoring', undefined, 'ANCHORING');
     const rawState = String(entity.state || 'idle').toLowerCase();
@@ -9831,12 +9876,24 @@ export class HUDController {
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam || !selectedSet.has(u.id)) continue;
 
+      // Hidden terrain changes must not bend the flight boundary or landing marker.
+      const flightHeight =
+        u.type === 'dropship'
+          ? (x: number, z: number) =>
+              sim.fog && !sim.fog.isWorldVisible?.(x, z)
+                ? (u.y ?? 0) - (u.hoverHeight ?? 0)
+                : (sim.map?.getHeightAtWorld?.(x, z) ?? 0)
+          : null;
+      if (flightHeight && !this.readOnlyMode) {
+        drawAirliftRange(ctx, u as UnitState, viewProj, w, h, flightHeight, this._projScratch);
+      }
+
       const uy = (u.wy ?? u.y ?? 0) + 0.35;
       const pts = getOrderPathPoints(u, sim as unknown as Record<string, any>);
       if (pts.length < 2) continue;
       const projected = [];
       for (const p of pts) {
-        const py = sim.map?.getHeightAtWorld?.(p.x, p.z) ?? uy;
+        const py = flightHeight ? flightHeight(p.x, p.z) : (sim.map?.getHeightAtWorld?.(p.x, p.z) ?? uy);
         const scr = projectToScreen(p.x, py + 0.35, p.z, viewProj, w, h);
         if (scr) projected.push(scr);
       }
@@ -9938,7 +9995,7 @@ export class HUDController {
       )
         continue;
 
-      const wy = (u.wy ?? u.y ?? 0) + (UNITS[u.type]?.flying ? 3.2 : 1.8);
+      const wy = (u.wy ?? u.y ?? 0) + (UNITS[u.type]?.flying ? 1.25 : 1.8);
       const scr = projectToScreen(wx, wy, wz, viewProj, w, h, this._projScratch);
       if (!scr || !scr.visible) continue;
 

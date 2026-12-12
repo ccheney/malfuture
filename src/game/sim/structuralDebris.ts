@@ -1,4 +1,5 @@
 import { combatCueTeam } from './combatCues.js';
+import { planAirCrash, landAirCrash } from './airCrash.js';
 import { FINISH, type Finish } from '../destructionStyle.js';
 import { clamp, TILE_SIZE, WORLD_SIZE } from '../../engine/math.js';
 import type { SimBuildingState, SimUnitState, SimProp, Simulation } from '../simulation.js';
@@ -12,8 +13,8 @@ function isScenery(source: SimBuildingState | SimProp): source is SimProp {
   return typeof source.propId === 'number';
 }
 
-export function beginUnitBreakup(sim: Simulation, u: SimUnitState, finish: Finish): void {
-  if (sim.isNetClient || finish === FINISH.neutral) return;
+export function beginUnitBreakup(sim: Simulation, u: SimUnitState, finish: Finish, attackerTeam?: number): void {
+  if (sim.isNetClient || (finish === FINISH.neutral && !u.flying)) return;
   sim.structuralBreakups.push({
     unit: true,
     prop: false,
@@ -36,7 +37,8 @@ export function beginUnitBreakup(sim: Simulation, u: SimUnitState, finish: Finis
     span: u.radius,
     buildProgress: 1,
     startedAt: sim.time,
-    impacts: 0,
+    ...(u.flying ? { crash: planAirCrash(sim, u), attackerTeam } : {}),
+    impacts: u.flying ? 1 : 0,
     nextImpact: 0,
   });
 }
@@ -105,6 +107,14 @@ export function stepStructuralDebris(sim: Simulation): void {
   for (let i = 0; i < count; i++) {
     const b = list[i];
     const age = sim.time - b.startedAt;
+    if (b.crash) {
+      if (b.nextImpact === 0 && age + 1e-8 >= b.crash.at) {
+        b.nextImpact = 1;
+        landAirCrash(sim, b, b.crash);
+      }
+      if (age < b.crash.at + 1.48) list[write++] = b;
+      continue;
+    }
     while (b.nextImpact < b.impacts) {
       const hit = debrisLanding(b, b.nextImpact);
       if (age + 1e-8 < hit.at) break;

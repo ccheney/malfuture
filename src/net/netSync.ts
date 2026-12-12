@@ -170,6 +170,8 @@ export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'surrender',
   'pickupRelic',
   'dropRelic',
+  'loadDropship',
+  'unloadDropship',
   'garrison',
   'ungarrison',
   'hackBridge',
@@ -221,6 +223,20 @@ function sanitizeGuestCommandPayload(
   raw: Record<string, unknown>
 ): { ok: true; payload: Record<string, unknown> } | { ok: false; reason: string } {
   switch (cmd) {
+    case 'loadDropship':
+    case 'unloadDropship': {
+      const { dropshipId, x, z } = raw;
+      if (typeof dropshipId !== 'number' || !Number.isSafeInteger(dropshipId) || dropshipId < 0) {
+        return { ok: false, reason: 'NOT_YOUR_UNIT' };
+      }
+      if (cmd === 'loadDropship') {
+        const unitIds = extractSanitizedIntIds(raw.unitIds);
+        if (!unitIds.length) return { ok: false, reason: 'NOT_YOUR_UNIT' };
+        return { ok: true, payload: { dropshipId, unitIds } };
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return { ok: false, reason: 'INVALID_COORDS' };
+      return { ok: true, payload: { dropshipId, x, z } };
+    }
     case 'toggleAnchor': {
       const unitIds = extractSanitizedIntIds(raw.unitIds ?? raw.ids ?? raw.unitId ?? raw.id, 64);
       if (unitIds.length === 0) return { ok: false, reason: 'NOT_YOUR_UNIT' };

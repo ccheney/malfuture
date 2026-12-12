@@ -1,7 +1,7 @@
 import type { ModelFactoryHelpers, Vec3Tuple } from '../../models.js';
 import { type Machine, rig, side, sides } from './workshop.js';
 
-function impeller(m: Machine, r: number, n: number, s: number) {
+export function impeller(m: Machine, r: number, n: number, s: number) {
   const p = m.p;
   // Broad swept blades have pitched leading edges and a contrasting tip.
   for (let i = 0; i < n; i++) {
@@ -26,7 +26,7 @@ function impeller(m: Machine, r: number, n: number, s: number) {
   ]);
 }
 
-function duct(body: Machine, x: number, y: number, z: number, r: number) {
+export function duct(body: Machine, x: number, y: number, z: number, r: number) {
   const p = body.p;
   body.turn(x, y, z, 12, [
     [-r * 0.22, r, p.steel],

@@ -797,9 +797,13 @@ export function getEntityInspectorData(
       pushBadge(
         buffs,
         {
-          label: t('uiHud.stats.trait.antiAir', undefined, 'Anti-Air'),
+          label: curW.airOnly
+            ? t('uiHud.stats.trait.airOnly', undefined, 'Air only')
+            : t('uiHud.stats.trait.antiAir', undefined, 'Anti-Air'),
           kind: 'trait',
-          title: t('uiHud.stats.trait.antiAirTitle', undefined, 'Can engage airborne Gunships'),
+          title: curW.airOnly
+            ? t('uiHud.stats.trait.airOnlyTitle', undefined, 'Targets aircraft only')
+            : t('uiHud.stats.trait.antiAirTitle', undefined, 'Can engage aircraft'),
         },
         'optics'
       );

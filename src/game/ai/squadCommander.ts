@@ -23,6 +23,7 @@ import { AEGIS_SHIELD_MAX_HP, AEGIS_SHIELD_RADIUS, TOWRIG_HARPOON_RANGE } from '
 import { getBuildingEdgeDist } from '../worldSystemHelpers.js';
 import type { WeaponDef } from '../types.js';
 import { countsTowardCombatLimit, isAllyTeamFor, isEnemyTeamFor, openingCombatLimit } from './aiHelpers.js';
+import { directAirWing } from './airWing.js';
 import {
   COVER_FIELD_CAPACITY,
   COVER_RESERVE_REACH,
@@ -502,6 +503,8 @@ interface ObjectiveContext {
 
 function isNonCombatUtilityUnit(u: AIUnitState): boolean {
   return Boolean(
+    u.type === 'dropship' ||
+    u.boardTargetId != null ||
     u.type === 'harvester' ||
     u.type === 'salvager' ||
     UNITS[u.type]?.isSalvager ||
@@ -521,6 +524,7 @@ function isCombatUnit(u: AIUnitState | null | undefined): boolean {
     !u.morphing &&
     !((u.morphProgress ?? 0) > 0) &&
     !isNonCombatUtilityUnit(u) &&
+    !u.weapon?.airOnly &&
     !u.isEngineer &&
     u.type !== 'engineer' &&
     u.weapon
@@ -1451,6 +1455,19 @@ export class AISquadCommander {
 
     // 16. Focus-fire & kiting micro for active combat squads (>= 2 on Hard+, >= 4 on Easy/Normal)
     this._handleFocusFireAndKiting(myUnits, visible, influenceMap, home, perceptionSnap);
+
+    // Dedicated air patrols never consume ground assault slots or receive ground focus-fire orders.
+    if (!disasterRes.suppressAirDive && myUnits.some((u) => u.type === 'interceptor' || u.type === 'dropship')) {
+      directAirWing({
+        sim: this.sim,
+        team: this.team,
+        units: myUnits,
+        visible,
+        home,
+        fog,
+        isReserved: (id) => this._isUnitReserved(id),
+      });
+    }
   }
 
   _handleOrbitalEvacuation(myUnits: AIUnitState[]): void {

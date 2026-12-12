@@ -477,8 +477,8 @@ test('101-track OST catalog (51 ambient incl. 25+ beatless + 25 battle + 25 cata
 //          SAVE/RESTORE, RADAR ALERTS + 30 VOICES, AND P2P MULTIPLAYER SYNC
 // ============================================================================
 
-// 31 (Test #33). 140 Faction Buildings (28x5) + 90 Faction Units (18x5) + Debris Meshes
-test('140 faction buildings (28x5), 90 non-humanoid faction units (18x5), and debris meshes: 0 NaNs & valid geometry per faction', () => {
+// 31 (Test #33). 140 Faction Buildings (28x5) + 100 Faction Units (20x5) + Debris Meshes
+test('140 faction buildings (28x5), 100 non-humanoid faction units (20x5), and debris meshes: 0 NaNs & valid geometry per faction', () => {
   const lib = buildCpuModels();
   assert.ok(
     lib.buildingsByFaction && lib.unitsByFaction,
@@ -493,7 +493,7 @@ test('140 faction buildings (28x5), 90 non-humanoid faction units (18x5), and de
   const buildingTypes = Object.keys(BUILDINGS);
   const unitTypes = Object.keys(UNITS);
   assert.equal(buildingTypes.length, 28);
-  assert.equal(unitTypes.length, 18);
+  assert.equal(unitTypes.length, 20);
 
   const countModelVerts = (model: ModelDef<CpuMesh>): number => {
     let total = 0;
@@ -590,7 +590,7 @@ test('140 faction buildings (28x5), 90 non-humanoid faction units (18x5), and de
       assert.ok(vertSigs.size >= 2, `Unit ${uType} must have distinct faction geometry across factions`);
     }
   }
-  assert.equal(unitCount, 90, 'All 90 faction units validated');
+  assert.equal(unitCount, 100, 'All 100 faction units validated');
 
   assert.ok(countModelVerts(lib.debris.rubbleMound) > 0);
   assert.ok(countModelVerts(lib.debris.unitWreck) > 0);
@@ -4335,7 +4335,7 @@ test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starshield pres
 
   assert.equal(PLAYABLE_FACTIONS.length, 5);
   assert.equal(bIds.length, 28);
-  assert.equal(uIds.length, 18);
+  assert.equal(uIds.length, 20);
   assert.equal(rIds.length, 17);
   assert.equal(pIds.length, 3);
   assert.equal(dIds.length, 3);
@@ -4434,7 +4434,8 @@ test('Tech tree unlock chips come from the definitions: every chip lists its nod
   assert.deepEqual(ids('power'), ['relay_pylon']);
   assert.ok(ids('radar').includes('sleeper'));
   assert.deepEqual(ids('droidbay'), ['droid', 'rocket']);
-  assert.deepEqual(ids('helipad'), ['gunship']);
+  assert.deepEqual(ids('helipad'), ['gunship', 'interceptor']);
+  assert.ok(ids('tech').includes('dropship'));
   // Every unit is reachable from some node.
   for (const id of Object.keys(UNITS)) assert.ok(seen.has(id), `${id} has a chip`);
 });

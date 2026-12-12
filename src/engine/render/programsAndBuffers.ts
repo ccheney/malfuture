@@ -612,6 +612,7 @@ export interface PooledParticle {
 
 export interface BlastEffectLike {
   sourceUnitId?: number;
+  team?: number;
   yaw?: number;
   projectile?: string;
   id?: string | number | null;
@@ -715,6 +716,7 @@ export interface RenderEntityData {
   cargoCap?: number;
   cargoType?: string;
   cargoVariant?: number;
+  passengerCount?: number;
   state?: string;
   flying?: boolean;
   hoverHeight?: number;
@@ -1026,6 +1028,8 @@ export interface RenderSimulationLike {
     maxLife?: number;
   }>;
   projectiles?: Array<{
+    attackerType?: string;
+    team?: number;
     kind?: string;
     type?: string;
     duration?: number;
@@ -1694,6 +1698,8 @@ export const UNIT_VISUAL_SCALE: Record<string, number> = {
   swarmer: 0.74,
   mcv: 0.76,
   gunship: 0.74,
+  interceptor: 0.7,
+  dropship: 0.84,
   leviathan: 0.88,
 };
 

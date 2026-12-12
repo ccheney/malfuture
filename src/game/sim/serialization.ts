@@ -54,6 +54,7 @@ import { createTeamState } from './economy.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
+import { packAirlift, restoreAirlift, type AirliftState } from './airlift.js';
 
 type SavedTeamProcessingFields = Partial<
   Pick<
@@ -208,6 +209,8 @@ type SavedFactionUnitFields = Partial<
 > & { anchorTarget?: boolean };
 
 interface SavedUnitState extends SavedFactionUnitFields {
+  airlift?: AirliftState;
+  popCost?: number;
   id: number;
   type: string;
   team: number;
@@ -1026,7 +1029,10 @@ export const serializationMethods = {
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u || u.hp <= 0) continue;
+      const airlift = packAirlift(u);
       units.push({
+        ...(airlift ? { airlift } : {}),
+        popCost: u.popCost,
         id: u.id,
         type: u.type,
         team: u.team,
@@ -1780,6 +1786,11 @@ export const serializationMethods = {
           u.broodlingTimer = su.broodlingTimer;
         }
         if (su.canCrossWater !== undefined) u.canCrossWater = Boolean(su.canCrossWater);
+        if (typeof su.popCost === 'number' && Number.isFinite(su.popCost)) u.popCost = su.popCost;
+        if (su.airlift) {
+          restoreAirlift(u, su.airlift);
+          for (const passenger of u.passengers ?? []) maxId = Math.max(maxId, passenger.id + 1);
+        }
         if (su.id >= maxId) maxId = su.id + 1;
       }
     }

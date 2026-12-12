@@ -69,6 +69,7 @@ export interface RecentLossSummary {
 }
 
 interface TrackedOwnUnit {
+  passengerCount?: number;
   id: number;
   type: string;
   hp: number;
@@ -118,6 +119,7 @@ interface TrackedEconomy {
 }
 
 interface SnapshotBaseline {
+  airbornePassengers?: Set<number>;
   tick: number;
   timeSec: number;
   ownUnits: Map<number, TrackedOwnUnit>;
@@ -272,8 +274,10 @@ export class WebMcpDeltaTracker {
 
     // 1. Build current maps
     const ownUnits = new Map<number, TrackedOwnUnit>();
+    let airbornePassengers: Set<number> | undefined;
     for (const u of snap.ownUnits) {
       if (!u.isOwn) continue;
+      for (const passenger of u.airlift?.passengers ?? []) (airbornePassengers ??= new Set()).add(passenger.id);
       const uRec = u as VisibleUnitSummary & { movementState?: string; engagedTargetId?: number | null };
       ownUnits.set(u.id, {
         id: u.id,
@@ -285,6 +289,7 @@ export class WebMcpDeltaTracker {
         state: u.state,
         movementState: uRec.movementState,
         engagedTargetId: uRec.engagedTargetId ?? null,
+        ...(u.airlift && { passengerCount: u.airlift.passengers.length }),
       });
     }
 
@@ -374,19 +379,19 @@ export class WebMcpDeltaTracker {
       // Production complete (new own units) & harvester_idle
       for (const [id, u] of ownUnits) {
         const pu = prev.ownUnits.get(id);
-        if (!pu) {
+        if (!pu && !prev.airbornePassengers?.has(id)) {
           this._emit(tick, timeSec, 'production_complete', { kind: 'unit', id, type: u.type, x: u.x, z: u.z });
         } else if (
           (u.type === 'harvester' || u.type === 'salvager') &&
           u.state.toUpperCase() === 'IDLE' &&
-          pu.state.toUpperCase() !== 'IDLE'
+          pu?.state.toUpperCase() !== 'IDLE'
         ) {
           this._emit(tick, timeSec, 'harvester_idle', { id, type: u.type, x: u.x, z: u.z });
         }
       }
       // Fallback vanished own units (when sim._recentLosses wasn't populated, e.g. mock tests)
       for (const [id, pu] of prev.ownUnits) {
-        if (!ownUnits.has(id) && !simLossOwnIds.has(`unit:${id}`)) {
+        if (!ownUnits.has(id) && !airbornePassengers?.has(id) && !simLossOwnIds.has(`unit:${id}`)) {
           const fallbackKey = `unit:${id}:vanished`;
           if (!this._knownLossKeys.has(fallbackKey)) {
             this._knownLossKeys.add(fallbackKey);
@@ -538,6 +543,7 @@ export class WebMcpDeltaTracker {
     }
 
     const baseline: SnapshotBaseline = {
+      airbornePassengers,
       tick,
       timeSec,
       ownUnits,
@@ -660,6 +666,7 @@ export class WebMcpDeltaTracker {
         const pu = ref.ownUnits.get(id);
         if (
           !pu ||
+          pu.passengerCount !== u.passengerCount ||
           pu.hp !== u.hp ||
           pu.state !== u.state ||
           pu.movementState !== u.movementState ||
@@ -673,6 +680,7 @@ export class WebMcpDeltaTracker {
             x: u.x,
             z: u.z,
             state: u.state,
+            ...(u.passengerCount != null && { passengerCount: u.passengerCount }),
             ...(u.movementState ? { movementState: u.movementState } : {}),
             ...(u.engagedTargetId != null ? { engagedTargetId: u.engagedTargetId } : {}),
             ...(pu && pu.hp !== u.hp ? { hpDelta: u.hp - pu.hp } : {}),

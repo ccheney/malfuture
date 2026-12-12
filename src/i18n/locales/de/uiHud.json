@@ -1,4 +1,11 @@
 {
+  "uiHud.airlift.seats": "PLÄTZE",
+  "uiHud.airlift.board": "EINSTEIGEN",
+  "uiHud.airlift.pickup": "Nächste untätige Infanterie im Umkreis von {range} E",
+  "uiHud.airlift.dropZone": "LANDEZONE",
+  "uiHud.airlift.unload": "ABSETZEN",
+  "uiHud.airlift.refuel": "TANKEN {s} s",
+  "uiHud.airlift.range": "Außerhalb des Flugradius von {range} E",
   "uiHud.alert.tacticalAlert": "TAKTIK-ALARM",
   "uiHud.alert.underAttack": "UNTER BESCHUSS",
   "uiHud.anchors.chipTitle": "{label} ({rule}) — Klicken zum Kamerazentrieren",
@@ -1076,7 +1083,7 @@
   "uiHud.stats.trait.airborne": "Fliegend",
   "uiHud.stats.trait.airborneTitle": "Überfliegt Klippen, Flüsse & Mauern",
   "uiHud.stats.trait.antiAir": "Flugabwehr",
-  "uiHud.stats.trait.antiAirTitle": "Kann fliegende Gunships bekämpfen",
+  "uiHud.stats.trait.antiAirTitle": "Kann Luftziele angreifen",
   "uiHud.stats.trait.captureRepair": "Erobern & Reparieren",
   "uiHud.stats.trait.corrosive": "Ätzend ×{stacks}",
   "uiHud.stats.trait.empStun": "EMP-Stun {sec}s",
@@ -1254,5 +1261,7 @@
   "uiHud.wave.score": "PUNKTE {score}",
   "uiHud.worldGraph.baseFallback": "Basis {n}",
   "uiHud.worldGraph.breachFallback": "Durchbruch {n}",
-  "uiHud.worldGraph.districtFallback": "Bezirk {n}"
+  "uiHud.worldGraph.districtFallback": "Bezirk {n}",
+  "uiHud.stats.trait.airOnly": "Nur Luftziele",
+  "uiHud.stats.trait.airOnlyTitle": "Bekämpft ausschließlich Luftziele"
 }

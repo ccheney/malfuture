@@ -4,7 +4,8 @@ import { contactLift, MAX_SWING } from '../../assets/units/footContact.js';
 import { advanceLights, vehicleLights, type VehicleLights } from './vehicleLights.js';
 import { PALETTE } from '../../assets/palette.js';
 import { EMP_FIRE_THRESHOLD, UNITS } from '../../game/config.js';
-import { clamp, lerp, smoothstep } from '../math.js';
+import { DROPSHIP_CAPACITY } from '../../game/sim/airliftRules.js';
+import { angleDiff, clamp, lerp, smoothstep } from '../math.js';
 import type { UnitSecondaryMotion } from '../wave2Renderer.js';
 import type { ModelPartLike, RenderEntityData } from './programsAndBuffers.js';
 import { applyDefaultPartTransform } from './subRendererCommon.js';
@@ -51,6 +52,8 @@ export interface UnitPose {
   handling: boolean;
   reduced: boolean;
   seed: number;
+  heading: number;
+  bank: number;
   lights?: VehicleLights;
 }
 
@@ -65,7 +68,8 @@ export function sampleUnitPose(
   scale: number,
   speed: number,
   state: string,
-  reduced: boolean
+  reduced: boolean,
+  heading = u.yaw ?? 0
 ): UnitPose {
   let states = views.get(view);
   if (!states) {
@@ -105,6 +109,8 @@ export function sampleUnitPose(
       handling: working,
       reduced,
       seed,
+      heading,
+      bank: 0,
       lights: u.type === 'scout' ? vehicleLights(speed) : undefined,
     };
     states.set(u, pose);
@@ -142,6 +148,18 @@ export function sampleUnitPose(
   // line can be fired on immediately, even on the first frame after a seek.
   if (reduced || (u.type === 'scout' && fired && inCombat)) pose.active = engaged ? 1 : 0;
   if (pose.lights) advanceLights(pose.lights, speed, dt, reduced);
+  if (u.flying) {
+    // Derive bank from the visible turn on both host and guest. Positive yaw
+    // turns toward +X, so the right wing must drop. Reset after replay seeks.
+    if (reduced || dt < 0 || dt > 0.35) pose.bank = 0;
+    else if (dt > 0) {
+      const turn = angleDiff(pose.heading, heading) / dt;
+      const limit = u.type === 'interceptor' ? 0.72 : u.type === 'dropship' ? 0.22 : 0.41;
+      const target = -clamp(turn * 0.38, -1, 1) * limit * pose.throttle;
+      pose.bank = lerp(pose.bank, target, 1 - Math.exp(-dt * 8));
+    }
+    pose.heading = heading;
+  }
   pose.stamp = time;
   pose.x = x;
   pose.z = z;
@@ -292,6 +310,10 @@ export function composeUnitPart(
     case 'cargo':
       sy = Math.max(0.035, cargoFraction(u));
       break;
+    case 'payload':
+      // A strip set into the roof grows outwards from its midpoint.
+      sx = clamp((u.passengerCount ?? 0) / DROPSHIP_CAPACITY, 0.001, 1);
+      break;
     case 'crusherL':
     case 'crusherR':
       rz = (r === 'crusherL' ? -1 : 1) * TAU * 2 * pose.spindle;
@@ -337,6 +359,32 @@ export function composeUnitPart(
     case 'wingL':
     case 'wingR':
       rz = (r === 'wingL' ? -1 : 1) * (0.08 + (0.19 + 0.29 * speed) * Math.sin(t * 14 + id));
+      break;
+    case 'hindwingL':
+    case 'hindwingR':
+      rz = (r === 'hindwingL' ? -1 : 1) * (0.04 + (0.21 + 0.25 * speed) * Math.sin(t * 14 + id - 1.37));
+      break;
+    case 'rudder':
+      ry = 0.07 * Math.sin(t * 3.1 + id);
+      rx = 0.16 * speed + 0.085 * Math.sin(t * 4.8 + id);
+      break;
+    case 'sweepL':
+    case 'sweepR':
+      ry = (r === 'sweepL' ? -1 : 1) * (0.39 * speed - 0.064 * busy);
+      break;
+    case 'lift0':
+    case 'lift1':
+    case 'lift2':
+    case 'lift3':
+      rx = speed * 0.49;
+      break;
+    case 'gyroL':
+    case 'gyroR':
+      ry = (r === 'gyroL' ? -1 : 1) * t * 2.31;
+      break;
+    case 'propL':
+    case 'propR':
+      rz = (r === 'propL' ? -1 : 1) * t * 23;
       break;
     case 'finL':
     case 'finR':

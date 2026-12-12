@@ -62,6 +62,34 @@ const trails: Record<string, Trail> = {
   swarm: { color: AMBER, mode: COMBAT_FX.tracer, length: 1.56, width: 0.2, tip: 0.31, flare: 0.5 },
 };
 
+// Build the faction signatures once. A gunship has a short, bright burst, a fighter
+// leaves a finer contrail and a battery draws the longest rising arc.
+function flightStyle(color: RgbTuple, accent: RgbTuple, mode: number) {
+  return {
+    color,
+    accent,
+    mode,
+    gunship: { color, mode, length: 3.25, width: 0.27, tip: 0.38, flare: 0.42 },
+    sam: { color, mode: COMBAT_FX.arc, length: 11.2, width: 0.18, tip: 0.41, flare: 0.74 },
+    interceptor: { color, mode: COMBAT_FX.arc, length: 7.2, width: 0.12, tip: 0.27, flare: 0.53 },
+    core: { color: accent, mode, length: 2.65, width: 0.46, tip: 0.24, flare: 0.55 },
+  };
+}
+
+type FlightStyle = ReturnType<typeof flightStyle>;
+const flightStyles: Record<string, FlightStyle> = {
+  ironbloom: flightStyle(COPPER, FLAME, COMBAT_FX.exhaust),
+  glassbone: flightStyle(CYAN, PRISM, COMBAT_FX.prism),
+  chitin: flightStyle(ACID, [0.76, 0.26, 1], COMBAT_FX.acid),
+  aurelia: flightStyle([1, 0.81, 0.22], CYAN, COMBAT_FX.current),
+  rustborn: flightStyle([1, 0.12, 0.08], AMBER, COMBAT_FX.fire),
+};
+
+export function airStyle(scene: Scene, team: number | undefined): FlightStyle {
+  const faction = team === undefined ? null : scene?.teams?.[team]?.faction;
+  return faction && Object.hasOwn(flightStyles, faction) ? flightStyles[faction] : flightStyles.ironbloom;
+}
+
 function flash(
   ctx: RendererContext,
   cam: CameraLike,
@@ -111,7 +139,8 @@ function drawArc(
   x: number,
   y: number,
   z: number,
-  style: Trail
+  style: Trail,
+  plume?: FlightStyle
 ): void {
   const sx = p.startX ?? p.prevX ?? x,
     sy = p.startY ?? p.prevY ?? y,
@@ -142,6 +171,11 @@ function drawArc(
     if (i > 0 && !ctx._isWorldVisible(scene, px, pz)) break;
     const travel = frac * (1 - span * u);
     const py = i === 0 ? y : lerp(sy, ty, travel) + Math.sin(travel * Math.PI) * lift;
+    if (plume && i % 2 === 1) {
+      const size = (0.28 + u * 0.73) * (p.attackerType === 'sam' ? 1 : 0.73);
+      const seed = sx * 0.23 + sz * 0.19 + travel * length;
+      ctx._pushBillboardQuad(px, py + u * 0.34, pz, size, size, cam, plume.accent, 0, 0.71 * (1 - u), 40, 0, u, seed);
+    }
     const dy = -(ty - sy + Math.cos(travel * Math.PI) * Math.PI * lift) * frac;
     let ex = dy * view[10] - dz * view[6];
     let ey = dz * view[2] - dx * view[10];
@@ -255,12 +289,13 @@ export function drawProjectiles(
 ): void {
   const list = sim?.projectiles;
   if (!list?.length) return;
-  const clock = isRenderReducedMotion(this) ? 0 : time;
+  const reduced = isRenderReducedMotion(this);
+  const clock = reduced ? 0 : time;
   for (const p of list) {
     if (!p) continue;
     const kind = p.kind || p.type || 'tracer';
-    const style = Object.hasOwn(trails, kind) ? trails[kind] : tracer;
-    const arc = style.mode === COMBAT_FX.arc;
+    const base = Object.hasOwn(trails, kind) ? trails[kind] : tracer;
+    const arc = base.mode === COMBAT_FX.arc;
     const x = lerp(p.prevX ?? p.x, p.x, alpha),
       y = lerp(p.prevY ?? p.y ?? 0.8, p.y ?? 0.8, alpha),
       z = lerp(p.prevZ ?? p.z, p.z, alpha);
@@ -281,8 +316,19 @@ export function drawProjectiles(
     if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ || !this._isWorldVisible(sim, x, z))
       continue;
     const phase = clock + (((p.startX ?? x) * 0.41 + (p.startZ ?? z) * 0.67) % 6.28);
-    if (arc) drawArc(this, sim, camera, p, x, y, z, style);
-    else drawTrail(this, sim, camera, p, x, y, z, style, phase);
+    const source = p.attackerType;
+    let style = base;
+    if (source === 'sam' || source === 'interceptor') {
+      const air = airStyle(sim, p.team);
+      style = air[source];
+      const mist = !reduced && (this.perfRelief?.particleScale ?? 1) > 0.5 ? air : undefined;
+      drawArc(this, sim, camera, p, x, y, z, style, mist);
+      if (!reduced) drawTrail(this, sim, camera, p, x, y, z, air.core, phase);
+    } else if (arc) drawArc(this, sim, camera, p, x, y, z, style);
+    else {
+      if (source === 'gunship') style = airStyle(sim, p.team).gunship;
+      drawTrail(this, sim, camera, p, x, y, z, style, phase);
+    }
     if (kind === 'chem' || kind === 'flame') {
       const size = kind === 'flame' ? 0.96 : 0.42;
       this._pushBillboardQuad(x, y, z, size, size, camera, style.color, 0, 0.98, 40, 0, 0.18, phase * 0.32);
@@ -375,14 +421,20 @@ export function drawCombatFlash(
   y: number,
   z: number,
   t: number,
-  tip?: Float32Array
+  tip?: Float32Array,
+  scene?: Scene
 ): void {
   const kind = fx.kind || fx.type;
   const launch = kind === 'muzzle';
   const shot = fx.projectile ?? 'tracer';
   // Beam endpoints, the carrier deck and the expanding pulse have their own light.
   if (launch && (shot === 'prism' || shot === 'rail' || shot === 'emp_pulse' || shot === 'swarm')) return;
-  const style = Object.hasOwn(trails, shot) ? trails[shot] : tracer;
+  const style =
+    shot === 'sam' || shot === 'interceptor' || shot === 'gunship'
+      ? airStyle(scene, fx.team)[shot]
+      : Object.hasOwn(trails, shot)
+        ? trails[shot]
+        : tracer;
   const acid = kind === 'chem_splash',
     fire = kind === 'flame_burst';
   const color = acid ? ACID : fire ? FLAME : style.color;
@@ -390,7 +442,11 @@ export function drawCombatFlash(
   const fade = (1 - t) * (reduced ? 0.52 : 1);
   // A flash on the animated mount needs less spread than a free-standing
   // flash. Keep the emission point on the barrel and the burst just ahead.
-  const r = launch ? style.flare * (tip ? 1 : 1.63) : acid || fire ? 1.24 : (fx.size ?? 0.62);
+  const r = launch
+    ? style.flare * (tip ? 1 : 1.63)
+    : acid || fire
+      ? 1.24
+      : (fx.size ?? (shot === 'gunship' ? 0.97 : 0.62));
   if (tip) {
     x = tip[0];
     y = tip[1];
@@ -405,7 +461,7 @@ export function drawCombatFlash(
       y,
       z,
       x + dx * len,
-      y,
+      y + (shot === 'sam' ? len * 0.66 : shot === 'interceptor' ? len * 0.21 : 0),
       z + dz * len,
       r * 0.39,
       0.015,
@@ -425,6 +481,66 @@ export function drawCombatFlash(
   if (!reduced) {
     const radius = r * (0.91 + t * 0.85);
     ctx._pushBillboardQuad(x, y, z, radius, radius, cam, color, 0, fade, COMBAT_FX.impact, 0, t, x + z);
+  }
+}
+
+/** A pressure wave at flight altitude, followed by a ring of falling, hot splinters.
+ * Sample the fragments analytically so a paused game never advances the burst. */
+export function drawAirburst(
+  ctx: RendererContext,
+  scene: Scene,
+  cam: CameraLike,
+  fx: BlastEffectLike,
+  t: number
+): void {
+  const { x = 0, y = 0, z = 0 } = fx;
+  const style = airStyle(scene, fx.team);
+  const seed = x * 0.91 + z * 0.37;
+  const radius = 0.82 + (fx.radius ?? 1) * 0.55;
+  const fade = 1 - t;
+  if (isRenderReducedMotion(ctx)) {
+    flash(ctx, cam, x, y, z, radius, style.color, fade * 0.63);
+    return;
+  }
+  const reach = radius * (1 - fade * fade);
+  const ring = 0.44 + 1.55 * reach;
+  pushAlignedGroundQuad(ctx, x, y, z, ring, ring, style.color, 0, fade * fade, 41, 0, t, seed);
+  const cloud = radius * (0.56 + 0.85 * (1 - fade ** 4));
+  ctx._pushBillboardQuad(x, y + t * 0.42, z, cloud, cloud, cam, style.accent, 0, fade, 40, 0, t, seed);
+  flash(ctx, cam, x, y, z, radius * (0.61 + 1.31 * fade), style.color, fade ** 3);
+  const count = (ctx.perfRelief?.particleScale ?? 1) > 0.5 ? 9 : 4;
+  for (let i = 0; i < count; i++) {
+    const angle = seed + i * 2.4;
+    const dx = Math.sin(angle) * reach;
+    const dz = Math.cos(angle) * reach;
+    const rise = Math.sin(i * 4.6 + seed) * 1.12 + 0.44;
+    const dy = rise * reach - t * t * 1.48;
+    const d = 1.04 + (i % 3) * 0.35;
+    const ax = x + dx * d,
+      az = z + dz * d;
+    if (!ctx._isWorldVisible(scene, ax, az)) continue;
+    const tail = d - (0.74 * fade + 0.15);
+    const bx = x + dx * tail,
+      bz = z + dz * tail;
+    if (!ctx._isWorldVisible(scene, bx, bz)) continue;
+    ctx._pushTaperedBeam(
+      bx,
+      y + dy * tail,
+      bz,
+      ax,
+      y + dy * d,
+      az,
+      0.046,
+      0.14 * fade,
+      cam,
+      i % 2 ? style.accent : style.color,
+      0.14,
+      fade,
+      i % 3 ? 42 : style.mode,
+      0,
+      t,
+      seed
+    );
   }
 }
 

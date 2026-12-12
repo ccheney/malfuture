@@ -1,3 +1,4 @@
+import { dropship, interceptor } from './aircraft.js';
 import type { CpuMesh, ModelFactoryHelpers, ModelMap } from '../../models.js';
 import { airWing } from './airwing.js';
 import { economy } from './economy.js';
@@ -12,6 +13,8 @@ export function buildUnits(ctx: ModelFactoryHelpers): ModelMap<CpuMesh> {
     ...security(make),
     ...economy(make),
     ...airWing(make),
+    interceptor: interceptor(make),
+    dropship: dropship(make),
     ...fleet(make),
     ...heavy(make),
   };

@@ -1,4 +1,4 @@
-/** The 18 mobile unit types use the same rig contract for all five factions.
+/** All mobile unit types use the same rig contract for all five factions.
  * +Z is forward. Geometry is local to each part's parent-space pivot. */
 import type { CpuMesh, FactionModelMap, ModelFactoryHelpers } from './models.js';
 import { computeCpuModelBounds } from './buildings/primitives.js';

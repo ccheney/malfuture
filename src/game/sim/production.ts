@@ -26,7 +26,7 @@ import {
 } from './factionMechanics.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
-import type { CommandFailure } from '../types.js';
+import type { AirPassenger, CommandFailure } from '../types.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 
 /** True for the Mobile Construction Vehicle (it deploys into a Construction Yard). */
@@ -778,7 +778,10 @@ export const productionMethods = {
           const activeTrainer = trainers[rr % trainers.length];
           ts._trainerRoundRobin[trainerType] = (rr + 1) % trainers.length;
 
-          const exitTile = uDef?.flying ? null : this.findExitTileNearBuilding(activeTrainer);
+          // A shuttle needs a reachable meeting point for its first squad. Keep explicit
+          // rally orders (including over water), but avoid a default rally over a blocked tile.
+          const shuttle = item.type === 'dropship';
+          const exitTile = uDef?.flying && !shuttle ? null : this.findExitTileNearBuilding(activeTrainer);
           const exitWorld = exitTile
             ? this.map.tileToWorld(exitTile.tx, exitTile.tz)
             : { x: activeTrainer.x, z: activeTrainer.z + (uDef?.flying ? 0 : activeTrainer.h) };
@@ -790,15 +793,19 @@ export const productionMethods = {
             twinUnit = this.spawnUnit(t, item.type, exitWorld.x + 1.1, exitWorld.z + 0.5, activeTrainer.turretYaw);
             if (twinUnit) twinUnit.popCost = 0.5;
           }
+          const rally = activeTrainer.rallyPoint;
           if (
             unit &&
             unit.type !== 'harvester' &&
             unit.type !== 'salvager' &&
             !unit.isSalvager &&
-            activeTrainer.rallyPoint
+            rally &&
+            (!shuttle ||
+              activeTrainer.rallyCustomized ||
+              this.pathfinder.isWorldWalkableFast(rally.x, rally.z, this._getAlliance(t), 0, t))
           ) {
             const rallyIds = twinUnit ? [unit.id, twinUnit.id] : [unit.id];
-            this.issueMove(rallyIds, activeTrainer.rallyPoint.x, activeTrainer.rallyPoint.z, { attackMove: true });
+            this.issueMove(rallyIds, rally.x, rally.z, { attackMove: true });
             this.strategy?.noteRallyOrder?.(unit.id);
             if (twinUnit) this.strategy?.noteRallyOrder?.(twinUnit.id);
           }
@@ -837,7 +844,15 @@ export const productionMethods = {
     }
   },
 
-  spawnUnit(this: Simulation, team: number, type: string, wx: number, wz: number, yaw = 0): SimUnitState | null {
+  spawnUnit(
+    this: Simulation,
+    team: number,
+    type: string,
+    wx: number,
+    wz: number,
+    yaw = 0,
+    returning?: AirPassenger
+  ): SimUnitState | null {
     const ts = this.teams[team];
     const def = resolveUnitDef(type, ts?.faction);
     if (!def) return null;
@@ -885,7 +900,7 @@ export const productionMethods = {
     const selfRepairDronesMax = getUnitSelfRepairDroneCount(def);
 
     const unit: SimUnitState = {
-      id: this.nextEntityId++,
+      id: returning?.id ?? this.nextEntityId++,
       kind: 'unit',
       type,
       category: def.category,
@@ -926,7 +941,7 @@ export const productionMethods = {
       weapon: def.weapon ? { ...def.weapon } : null,
       cooldown: 0,
       recoil: 0,
-      walkPhase: this.rng.range(0, Math.PI * 2),
+      walkPhase: returning?.walkPhase ?? this.rng.range(0, Math.PI * 2),
       takingRad: false,
       droneMax,
       droneReserve: droneMax,
@@ -1064,6 +1079,11 @@ export const productionMethods = {
       corrosionTimer: undefined,
     };
 
+    if (type === 'dropship') {
+      unit.passengerCount = 0;
+      unit.liftCooldown = 0;
+    }
+
     // Aurelia Directorate personal Aegis shield initialization
     initPersonalAegisShield(this as unknown as FactionMechanicsSimLike, unit);
 
@@ -1129,7 +1149,7 @@ export const productionMethods = {
         else this._unitGridGroundCells[cIdx].push(unit);
       }
     }
-    this.stats[team].unitsBuilt++;
+    if (!returning) this.stats[team].unitsBuilt++;
     return unit;
   },
 

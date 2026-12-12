@@ -114,13 +114,15 @@ export function buildExpansionActionTools(ctx: ExpansionToolContext): WebMcpTool
     {
       name: 'use_tactical_ability',
       description:
-        'Trigger specialized tactical abilities: "drop_pod" (deploy drop pod at x,z), "drop_bunker" (deploy fortified bunker at x,z), "lockdown" (fortify an owned building with +60% armor), "hack_bridge" (send units to restore a destroyed bridge), "sabotage_factory" (send engineer/sapper to sabotage an enemy production structure), "spring_sleeper" (spring an owned camouflaged sleeper ambush), "tow_target" (order Tow Rigs to tow a crippled unit/wreck/hulk), or "attack_prop" (order units to destroy a map prop/choke/barrel by propId).',
+        'Tactical abilities include "load_dropship" (board infantry by unitIds and dropshipId), "unload_dropship" (fly to x,z and unload), "drop_pod" (deploy drop pod at x,z), "drop_bunker" (deploy fortified bunker at x,z), "lockdown" (fortify an owned building with +60% armor), "hack_bridge" (send units to restore a destroyed bridge), "sabotage_factory" (send engineer/sapper to sabotage an enemy production structure), "spring_sleeper" (spring an owned camouflaged sleeper ambush), "tow_target" (order Tow Rigs to tow a crippled unit/wreck/hulk), or "attack_prop" (order units to destroy a map prop/choke/barrel by propId).',
       inputSchema: {
         type: 'object',
         properties: {
           ability: {
             type: 'string',
             enum: [
+              'load_dropship',
+              'unload_dropship',
               'drop_pod',
               'drop_bunker',
               'lockdown',
@@ -131,8 +133,9 @@ export function buildExpansionActionTools(ctx: ExpansionToolContext): WebMcpTool
               'attack_prop',
             ],
           },
-          x: { type: 'number', description: 'World X coordinate (drop_pod, drop_bunker)' },
-          z: { type: 'number', description: 'World Z coordinate (drop_pod, drop_bunker)' },
+          dropshipId: { type: 'integer', description: 'Own dropship for load_dropship or unload_dropship' },
+          x: { type: 'number', description: 'World X coordinate (drop_pod, drop_bunker, unload_dropship)' },
+          z: { type: 'number', description: 'World Z coordinate (drop_pod, drop_bunker, unload_dropship)' },
           buildingId: {
             type: 'integer',
             description:
@@ -141,7 +144,7 @@ export function buildExpansionActionTools(ctx: ExpansionToolContext): WebMcpTool
           unitIds: {
             type: 'array',
             items: { type: 'integer' },
-            description: 'Owned unit IDs (hack_bridge, sabotage_factory, tow_target, attack_prop)',
+            description: 'Owned unit IDs (load_dropship, hack_bridge, sabotage_factory, tow_target, attack_prop)',
           },
           bridgeId: { type: ['string', 'integer'], description: 'Destroyed bridge ID (hack_bridge)' },
           targetId: { type: 'integer', description: 'Target unit/wreck/hulk ID (tow_target) or prop ID (attack_prop)' },
@@ -159,6 +162,8 @@ export function buildExpansionActionTools(ctx: ExpansionToolContext): WebMcpTool
     },
     async (input: {
       ability:
+        | 'load_dropship'
+        | 'unload_dropship'
         | 'drop_pod'
         | 'drop_bunker'
         | 'lockdown'
@@ -167,6 +172,7 @@ export function buildExpansionActionTools(ctx: ExpansionToolContext): WebMcpTool
         | 'spring_sleeper'
         | 'tow_target'
         | 'attack_prop';
+      dropshipId?: number;
       x?: number;
       z?: number;
       buildingId?: number;
@@ -177,6 +183,21 @@ export function buildExpansionActionTools(ctx: ExpansionToolContext): WebMcpTool
       requestId?: string;
     }) => {
       const reqOpt = input.requestId ? { requestId: input.requestId } : undefined;
+      if (input.ability === 'load_dropship' || input.ability === 'unload_dropship') {
+        const { ability, dropshipId, unitIds, x, z } = input;
+        const loading = ability === 'load_dropship';
+        if (!Number.isInteger(dropshipId)) return { ok: false, error: 'Missing dropshipId' };
+        if (loading ? !Array.isArray(unitIds) || !unitIds.length : !Number.isFinite(x) || !Number.isFinite(z)) {
+          return { ok: false, error: loading ? 'Missing infantry unitIds' : 'Missing landing coordinates' };
+        }
+        const res = await ctx.runCommand(
+          loading ? 'loadDropship' : 'unloadDropship',
+          loading ? { dropshipId, unitIds } : { dropshipId, x, z },
+          ability,
+          reqOpt
+        );
+        return res.ok ? { ...res, ability, dropshipId } : res;
+      }
       if (input.ability === 'drop_pod' || input.ability === 'drop_bunker') {
         if (!Number.isFinite(input.x) || !Number.isFinite(input.z)) {
           return { ok: false, error: `${input.ability} requires finite x and z coordinates` };
