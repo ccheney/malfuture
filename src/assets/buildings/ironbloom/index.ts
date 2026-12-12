@@ -1,10 +1,4 @@
-/**
- * Ironbloom Syndicate — Complete 27-Building Native-Scale Model Library.
- *
- * Exports `buildIronbloomBuildings(ctx)` assembling all 27 Ironbloom structures
- * directly modeled from the authoritative Google Nano Banana 3 reference sheets
- * in `docs/art-references/buildings/ironbloom/*.png`.
- */
+/** Ironbloom native architecture. See docs/art-references/buildings/ironbloom. */
 
 import type { CpuMesh, ModelDef } from '../../models.js';
 import type { BuildingBuilderContext } from '../primitives.js';

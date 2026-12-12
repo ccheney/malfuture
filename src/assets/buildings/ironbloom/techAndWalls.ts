@@ -1,504 +1,418 @@
-/**
- * Ironbloom Syndicate — Tech, Wonder & Wall Fortifications (7 native-scale structures).
- *
- * Authoritative Nano Banana 3 Reference Sheets:
- *  - `docs/art-references/buildings/ironbloom/06_economy_storage.png` (`relay_pylon`)
- *  - `docs/art-references/buildings/ironbloom/07_orbital_tech_wonder.png` (`radar`, `tech`, `wonder`)
- *  - `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (`wall`, `wallgate`, `wallturret`)
- */
+import type { BuildingBuilderContext } from '../primitives.js';
+import { Foundry, sides, site, TAU } from './foundry.js';
+import type { IronbloomPalette } from './palette.js';
 
-import type { CpuMesh, ModelDef } from '../../models.js';
-import {
-  addFlangedStack,
-  addHazardStripes,
-  addHoloRingAssembly,
-  addPipeRun,
-  addSlopedBunker,
-  addTrussTower,
-  addWallConnectors,
-  addWindowBank,
-  type BuildingBuilderContext,
-} from '../primitives.js';
-import { addBlastDoor, addButtressRibs, addIronApron, addRoofCatwalk, type IronbloomPalette } from './palette.js';
-
-export function buildIronbloomTechAndWallBuildings(
-  ctx: BuildingBuilderContext,
-  p: IronbloomPalette
-): Record<string, ModelDef<CpuMesh>> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
-
-  /* --------------------------------------------------------------------------
-   * 13. radar (3x2): Steel Radar-Array
-   * Reference: `docs/art-references/buildings/ironbloom/07_orbital_tech_wonder.png` (top-center)
-   * ------------------------------------------------------------------------*/
-  const radar = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 3, 2, p);
-
-    // Octagonal reinforced bunker plinth with vertical armor ribs & glowing perimeter slits
-    body.addPrism(0, y0 + 0.56, 0, 8, 1.48, 1.68, 1.12, p.gunmetal);
-    body.addPrism(0, y0 + 1.18, 0, 8, 1.56, 1.56, 0.16, p.vermilion);
-    addBlastDoor(body, 0, y0, 1.58, 0.88, 0.76, '+z', p);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.2;
-      body.addBox(Math.cos(a) * 1.52, y0 + 0.88, Math.sin(a) * 1.52, 0.24, 0.12, 0.14, {
-        ...p.furnaceGlow,
-        rot: [0, -a, 0],
-      });
+// Sheet 07. Revolve the back and face of the reflector as a single shell.
+// A triad of brass feed supports, radial seams and edge lamps follow its tilt.
+function radar(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'radar', 3, 2);
+  b.turn(0, 0.2, 0, 8, [
+    [0, 1.57, p.iron],
+    [0.89, 1.38, p.plate],
+    [1, 1.44, p.steel],
+    [1.05, 1.36, p.iron],
+    [1.05, 0, p.plate],
+  ]);
+  b.door(0, 0.2, 1.39, 0.84, 0.85);
+  for (const s of sides) {
+    b.hall(s * 2.04, 0.2, -0.23, 1.01, 0.81, 1.46, p.plate, 0.17);
+    b.feed(2.06 * s, 0.71, 0.91, 0.52);
+    for (const k of sides) {
+      b.addPrism(s * 2.04, 1.19, -0.23 + k * 0.31, 6, 0.09, 0.17, 0.51, p.bronze);
+      b.addPrism(s * 2.04, 1.44, -0.23 + k * 0.31, 6, 0.11, 0.12, 0.13, p.rim);
     }
-    // Left flanking transformer cabinet with twin ceramic surge bushings
-    body.addBeveledBox(-2.15, y0 + 0.44, -0.35, 1.05, 0.88, 1.35, 0.05, p.darkIron);
-    for (const tz of [-0.68, -0.02]) {
-      body.addCylinder(-2.15, y0 + 1.08, tz, 0.08, 0.11, 0.44, 6, p.copper);
-      body.addCylinder(-2.15, y0 + 1.32, tz, 0.12, 0.12, 0.08, 6, p.amberLamp);
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) * TAU) / 8;
+    b.addBox(Math.sin(a) * 1.53, 0.68, Math.cos(a) * 1.53, 0.16, 0.95, 0.27, { ...p.iron, rot: [-0.22, a, 0] });
+    b.addBox(Math.sin(a) * 1.55, 0.92, Math.cos(a) * 1.55, 0.093, 0.17, 0.13, p.lava);
+  }
+  const base = part('azimuthBase', [0, 1.25, 0]);
+  base.turn(0, 0, 0, 10, [
+    [0, 1.02, p.iron],
+    [0.19, 0.89, p.red],
+    [0.27, 0.72, p.steel],
+    [0.27, 0, p.plate],
+  ]);
+  for (const s of sides) {
+    base.shell(0.39 * s, 0.26, 0, 0.45, 1.32, 0.87, p.plate, 0.095, 0.105);
+    base.addPrism(s * 0.43, 1.57, 0, 8, 0.26, 0.26, 0.35, { ...p.bronze, axis: 'x' });
+    base.addPrism(s * 0.6, 1.57, 0, 8, 0.14, 0.14, 0.13, { ...p.rim, axis: 'x' });
+  }
+  const dish = part('dish', [0, 1.57, 0], 'azimuthBase');
+  const bowl = new Foundry(p),
+    tilt = 0.91;
+  bowl.turn(0, 0, 0, 16, [
+    [-0.13, 0, p.iron],
+    [-0.13, 0.37, p.steel],
+    [0.13, 0.52, p.iron],
+    [0.26, 1.08, p.plate],
+    [0.54, 1.73, p.iron],
+    [0.65, 1.82, p.bronze],
+    [0.72, 1.82, p.brass],
+    [0.72, 1.71, p.rim],
+    [0.5, 1.31, p.plate],
+    [0.31, 0.68, p.rim],
+    [0.27, 0.26, p.plate],
+    [0.27, 0, p.seam],
+  ]);
+  for (let i = 0; i < 16; i++) {
+    const a = ((i + 0.5) * TAU) / 16,
+      x = Math.cos(a),
+      z = Math.sin(a);
+    if (i % 2 === 0) {
+      bowl.line([x * 0.18, 0.28, z * 0.18], [x * 0.94, 0.41, z * 0.94], 0.022, p.iron);
+      bowl.line([x * 0.94, 0.41, z * 0.94], [x * 1.73, 0.75, z * 1.73], 0.022, p.iron);
+      bowl.addBox(x * 1.76, 0.75, z * 1.76, 0.08, 0.08, 0.08, p.running);
     }
-    // Right telemetry generator box
-    body.addBeveledBox(2.15, y0 + 0.38, 0.25, 0.95, 0.76, 1.25, 0.04, p.darkIron);
-    addWindowBank(body, 2.15, y0 + 0.48, 0.9, 0.68, 0.18, 0.08, 2, p.recess, p.amberLamp, 'x');
+    bowl.line([x * 0.34, 0.013, z * 0.34], [x * 1.67, 0.47, z * 1.67], 0.046, p.steel);
+  }
+  bowl.hoop(0, 0.5, 0, 1.3, 0.041, 0.033, p.steel, 16);
+  bowl.hoop(0, 0.31, 0, 0.6, 0.041, 0.033, p.iron, 16);
+  for (let i = 0; i < 3; i++) {
+    const a = (i * TAU) / 3;
+    bowl.line([1.17 * Math.cos(a), 0.41, 1.17 * Math.sin(a)], [0, 1.48, 0], 0.058, p.brass);
+  }
+  bowl.addPrism(0, 1.5, 0, 8, 0.11, 0.17, 0.39, p.iron);
+  dish.merge(bowl, 0, 0, 0, tilt);
+  part('uplinkCore', [0, Math.cos(tilt) * 1.74, Math.sin(tilt) * 1.74], 'dish').addPrism(
+    0,
+    0,
+    0,
+    6,
+    0.079,
+    0.138,
+    0.21,
+    p.hot
+  );
+  return finish();
+}
 
-    // Rotating azimuthBase turntable & heavy twin elevation trunnion yoke
-    const azimuthBase = new MeshBuilder();
-    azimuthBase.addCylinder(0, 0.18, 0, 1.15, 1.25, 0.36, 10, p.deepSteel);
-    azimuthBase.addBeveledBox(-0.62, 0.72, -0.1, 0.28, 1.05, 0.72, 0.04, p.gunmetal);
-    azimuthBase.addBeveledBox(0.62, 0.72, -0.1, 0.28, 1.05, 0.72, 0.04, p.gunmetal);
-    azimuthBase.addBox(0, 0.62, -0.58, 0.96, 0.56, 0.52, p.vermilion);
-
-    // Massive tilted faceted parabolic steel radar dish (parent = azimuthBase)
-    const dish = new MeshBuilder();
-    dish.addCylinder(0, 0.35, -0.18, 0.62, 0.44, 0.36, 10, { ...p.darkIron, rot: [0.68, 0, 0] });
-    dish.addPrism(0, 0.78, 0.18, 12, 1.78, 0.56, 0.42, { ...p.chalk, rot: [0.68, 0, 0] });
-    dish.addPrism(0, 0.88, 0.26, 12, 1.56, 0.42, 0.16, { ...p.gunmetal, rot: [0.68, 0, 0] });
-    // Rim aviation warning dots & tripod feed horn
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      dish.addBox(
-        Math.cos(a) * 1.62,
-        0.85 + Math.sin(a) * 1.12,
-        0.45 - Math.sin(a) * 0.92,
-        0.12,
-        0.12,
-        0.12,
-        p.beaconStrobe
-      );
-    }
-    for (const [fx, fy] of [
-      [0, 1.1],
-      [-0.95, -0.55],
-      [0.95, -0.55],
-    ]) {
-      dish.addPipe(
-        [
-          [fx, 0.78 + fy * 0.68, 0.26 - fy * 0.52],
-          [0, 1.48, 1.25],
-        ],
-        0.045,
-        5,
-        p.ochre
-      );
-    }
-    dish.addCylinder(0, 1.52, 1.3, 0.14, 0.18, 0.26, 8, { ...p.vermilion, rot: [0.68, 0, 0] });
-
-    // Glowing central uplinkCore at feed focal point
-    const uplinkCore = new MeshBuilder();
-    uplinkCore.addPrism(0, 0, 0, 6, 0.18, 0.18, 0.32, p.furnaceGlow);
-
-    return makeNativeModel(
-      'radar',
-      {
-        body: makePart(body),
-        azimuthBase: makePart(azimuthBase, [0, y0 + 1.26, 0]),
-        dish: makePart(dish, [0, 1.02, 0.02], 'azimuthBase'),
-        uplinkCore: makePart(uplinkCore, [0, 1.56, 1.36], 'dish'),
-      },
-      { w: 3, h: 2, faction: 'ironbloom' }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 14. tech (4x3): Metallurgy Lab
-   * Reference: `docs/art-references/buildings/ironbloom/07_orbital_tech_wonder.png` (top-right)
-   * ------------------------------------------------------------------------*/
-  const tech = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 4, 3, p);
-
-    // Left stepped metallurgy research hall with glowing furnace windows
-    addSlopedBunker(body, -2.35, y0, -0.45, 2.65, 4.15, 1.88, 0.84, p.gunmetal, p.darkIron, p.deepSteel);
-    addWindowBank(body, -2.35, y0 + 1.22, 1.55, 1.85, 0.34, 0.14, 4, p.recess, p.furnaceGlow, 'x');
-    addWindowBank(body, -3.62, y0 + 1.22, -0.45, 0.14, 0.34, 2.65, 5, p.recess, p.furnaceGlow, 'z');
-    addRoofCatwalk(body, -2.35, y0 + 2.04, -0.45, 2.15, 3.35, p);
-
-    // Right foundry power & blast-stack wing
-    addSlopedBunker(body, 2.38, y0, -0.65, 2.45, 3.75, 1.65, 0.85, p.gunmetal, p.darkIron, p.deepSteel);
-    addWindowBank(body, 3.55, y0 + 0.98, -0.65, 0.14, 0.32, 2.25, 4, p.recess, p.amberLamp, 'z');
-    addFlangedStack(body, 2.05, y0, -1.78, 0.22, 0.34, 3.65, p.gunmetal, p.vermilion, p.furnaceGlow);
-    addFlangedStack(body, 2.78, y0, -1.48, 0.18, 0.28, 3.35, p.darkIron, p.vermilion, p.furnaceGlow);
-
-    // Central open-air induction furnace lab plinth & front entrance
-    body.addBeveledBox(0, y0 + 0.65, 0.45, 3.45, 1.3, 3.35, 0.06, p.darkIron);
-    addBlastDoor(body, 0, y0, 2.15, 1.35, 1.08, '+z', p);
-    // 4 heavy vertical steel induction containment pillars around central molten core
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      const px = Math.cos(a) * 1.42;
-      const pz = 0.25 + Math.sin(a) * 1.42;
-      body.addBox(px, y0 + 2.32, pz, 0.26, 2.15, 0.26, p.deepSteel);
-      body.addBox(px, y0 + 3.42, pz, 0.36, 0.18, 0.36, p.vermilion);
-    }
-    // Top pipe bridge crowning the induction reactor
-    addPipeRun(
-      body,
+function tech(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'tech', 4, 3);
+  b.shell(-0.33, 0.2, 0.29, 5.3, 1.07, 3.97, p.iron, 0.47, 0.09, p.plate);
+  b.door(-0.33, 0.2, 2.23, 1.34, 0.87);
+  b.ladder(0.76, 0.2, 2.34, 1.12);
+  b.rail(-0.34, 1.27, 2.08, 4.33);
+  b.rail(-2.76, 1.27, 0.29, 2.88, true);
+  b.hall(0.23, 0.2, -1.72, 5.72, 2.04, 1.59, p.plate, 0.29);
+  b.hall(-2.51, 0.2, -0.93, 1.44, 2.45, 2.24, p.iron, 0.24);
+  b.window(-2.51, 2.05, 0.21, 1.13, 0.34, 3);
+  b.grille(-2.51, 2.65, -0.93, 0.56, 0.86);
+  b.hall(2.59, 0.2, -0.43, 1.45, 2.52, 3.54, p.iron, 0.31);
+  b.window(2.59, 2.06, 1.35, 1.11, 0.53, 3);
+  b.chimney(1.91, 2.24, -1.76, 0.31, 1.83);
+  b.chimney(2.81, 2.72, -1.55, 0.34, 1.61);
+  for (const x of [-2.32, -1.84, 1.34, 1.77, 2.81]) b.feed(x, 0.94, x > 2 ? 2.05 : 2.51, 0.93, p.plate);
+  const x = -0.33,
+    z = 0.37;
+  b.turn(x, 1.27, z, 12, [
+    [0, 1.53, p.steel],
+    [0.31, 1.33, p.iron],
+    [0.4, 1.22, p.red],
+    [0.4, 0.93, p.rim],
+    [0.28, 0.86, p.bronze],
+    [0.28, 0, p.lava],
+  ]);
+  for (const s of sides)
+    b.pipe(
       [
-        [-1.0, y0 + 3.45, -0.75],
-        [0, y0 + 3.78, 0.25],
-        [1.0, y0 + 3.45, 1.25],
+        [x, 3.86, z],
+        [x + 0.57 * s, 4.11, z - 0.43],
+        [x + 0.83 * s, 4.11, -0.93],
+        [x + 0.85 * s, 3.84, -1.34],
+        [x + 0.85 * s, 2.21, -1.34],
       ],
-      0.13,
-      p.gunmetal,
-      p.copper
+      0.151,
+      p.plate
     );
-    addRoofCatwalk(body, 0, y0 + 1.32, 1.85, 3.25, 0.65, p);
+  b.turn(x, 3.54, z, 12, [
+    [0, 0.84, p.iron],
+    [0.15, 0.78, p.plate],
+    [0.22, 0.61, p.red],
+    [0.33, 0.52, p.steel],
+    [0.33, 0, p.iron],
+  ]);
+  const core = part('researchCore', [x, 2.49, z]);
+  core.turn(0, 0, 0, 10, [
+    [-0.83, 0, p.hot],
+    [-0.62, 0.58, p.lava],
+    [-0.33, 0.39, p.pulse],
+    [0, 0.71, p.hot],
+    [0.32, 0.41, p.lava],
+    [0.62, 0.57, p.pulse],
+    [0.83, 0, p.hot],
+  ]);
+  for (const inside of [false, true]) {
+    const r = inside ? 1.31 : 1.49;
+    const ring = part(inside ? 'innerRing' : 'ring', [x, inside ? 2.28 : 3.35, z]);
+    ring.turn(0, 0, 0, 12, [
+      [-0.21, r - 0.37, p.steel],
+      [-0.21, r - 0.07, p.iron],
+      [-0.11, r, p.steel],
+      [0.14, r, p.plate],
+      [0.19, r - 0.09, p.rim],
+      [0.19, r - 0.36, p.iron],
+      [0.06, r - 0.42, p.lava],
+      [-0.21, r - 0.37, p.bronze],
+    ]);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * TAU) / 6;
+      ring.addBox(Math.sin(a) * r * 0.97, 0, Math.cos(a) * r * 0.97, 0.42, 0.09, 0.086, { ...p.hot, rot: [0, a, 0] });
+    }
+  }
+  return finish([
+    [1.91, 4.07, -1.76],
+    [2.81, 4.33, -1.55],
+  ]);
+}
 
-    // Outer rotating induction furnace coil ring
-    const ring = new MeshBuilder();
-    addHoloRingAssembly(ring, 1.28, 12, 0.18, 0.24, p.copper, 0);
-    addHoloRingAssembly(ring, 1.12, 12, 0.1, 0.14, p.slagCore, 0);
-
-    // Counter-rotating tilted inner plasma-slag ring
-    const innerRing = new MeshBuilder();
-    addHoloRingAssembly(innerRing, 0.88, 10, 0.14, 0.18, p.ochre, 0);
-    addHoloRingAssembly(innerRing, 0.76, 10, 0.08, 0.1, p.furnaceGlow, 0);
-
-    // Blazing levitating molten crucible core
-    const researchCore = new MeshBuilder();
-    researchCore.addPrism(0, 0, 0, 8, 0.42, 0.52, 0.68, p.slagCore);
-    researchCore.addPrism(0, 0.45, 0, 8, 0.14, 0.42, 0.28, p.arcSpark);
-    researchCore.addPrism(0, -0.45, 0, 8, 0.42, 0.14, 0.28, p.furnaceGlow);
-
-    return makeNativeModel(
-      'tech',
-      {
-        body: makePart(body),
-        ring: makePart(ring, [0, y0 + 2.28, 0.25]),
-        innerRing: makePart(innerRing, [0, y0 + 2.68, 0.25]),
-        researchCore: makePart(researchCore, [0, y0 + 2.48, 0.25]),
-      },
-      {
-        w: 4,
-        h: 3,
-        faction: 'ironbloom',
-        smokeAnchors: [
-          [2.05, y0 + 3.72, -1.78],
-          [2.78, y0 + 3.42, -1.48],
-        ],
+// Sheet 06. A tapered steel lattice with downward ceramic insulator strings.
+function pylon(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'relay_pylon', 1, 1, false);
+  const width = (y: number) => 0.11 + 0.34 * (1 - y / 4.32) ** 2;
+  for (const s of sides) {
+    for (const v of sides) {
+      for (let i = 0; i < 6; i++) {
+        const h = 0.2 + i * 0.67,
+          k = h + 0.67;
+        b.line([s * width(h), h, v * width(h)], [s * width(k), k, v * width(k)], 0.045, p.plate);
+        b.line([s * width(h), h, v * width(h)], [-s * width(k), k, v * width(k)], 0.027, p.iron);
+        b.line([s * width(h), h, v * width(h)], [s * width(k), k, -v * width(k)], 0.027, p.iron);
       }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 15. relay_pylon (1x1): High-Tension Stanchion
-   * Reference: `docs/art-references/buildings/ironbloom/06_economy_storage.png` (bottom-right)
-   * ------------------------------------------------------------------------*/
-  const relay_pylon = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 1, 1, p);
-
-    // Twin compact base transformer cabinets with ceramic surge tips
-    for (const sx of [-0.62, 0.62]) {
-      body.addBeveledBox(sx, y0 + 0.26, 0.25, 0.44, 0.52, 0.56, 0.03, p.darkIron);
-      body.addCylinder(sx, y0 + 0.64, 0.25, 0.05, 0.07, 0.26, 6, p.copper);
+      b.addBox(s * 0.43, 0.29, v * 0.43, 0.17, 0.18, 0.17, p.steel);
     }
-    // Tall tapered steel lattice transmission tower
-    addTrussTower(body, 0, y0, 0, 0.88, 0.88, 3.85, p.deepSteel, p.gunmetal);
-    // Twin wide high-tension crossarms with hanging glowing amber ceramic insulators
-    for (const [cy, span] of [
-      [y0 + 2.55, 1.62],
-      [y0 + 3.35, 1.38],
-    ]) {
-      body.addBox(0, cy, 0, span, 0.12, 0.16, p.gunmetal);
-      body.addBox(0, cy + 0.08, 0, span * 0.72, 0.08, 0.1, p.vermilion);
-      for (const sx of [-1, 1]) {
-        body.addCylinder(sx * (span * 0.48), cy - 0.24, 0, 0.1, 0.12, 0.36, 8, p.amberLamp);
-        body.addCylinder(sx * (span * 0.48), cy - 0.1, 0, 0.14, 0.14, 0.06, 8, p.copper);
+    b.shell(s * 0.66, 0.2, -0.43, 0.37, 0.62, 0.67, p.plate, 0.056);
+    b.addBox(s * 0.66, 0.86, -0.43, 0.26, 0.11, 0.47, p.red);
+    b.pipe(
+      [
+        [s * 0.66, 0.9, -0.43],
+        [s * 0.82, 1.38, -0.19],
+        [s * 0.82, 2.34, 0],
+      ],
+      0.027,
+      p.seam
+    );
+    for (const h of [2.9, 3.86]) {
+      b.line([s * 0.84, h, 0], [0, h + 0.37, 0], 0.039, p.plate);
+      b.addPrism(s * 0.81, h - 0.24, 0, 6, 0.068, 0.068, 0.49, p.copper);
+      for (let j = 0; j < 3; j++) b.addPrism(s * 0.81, h - 0.14 - j * 0.12, 0, 6, 0.089, 0.103, 0.069, p.hot);
+    }
+  }
+  for (const h of [2.9, 3.86]) b.addBox(0, h, 0, 1.74, 0.063, 0.13, p.iron);
+  const core = part('tetherCore', [0, 2.01, 0]);
+  core.addPrism(0, 0, 0, 6, 0.055, 0.088, 1.45, p.lava);
+  part('ring', [0, 3.41, 0]).hoop(0, 0, 0, 0.23, 0.068, 0.086, p.gold, 8);
+  b.addPrism(0, 4.42, 0, 6, 0.032, 0.127, 0.63, p.rim);
+  part('emitterTip', [0, 4.75, 0]).addPrism(0, 0, 0, 6, 0.055, 0.096, 0.18, p.pilot);
+  return finish();
+}
+
+function terrace(b: Foundry, y: number, w: number, h: number, level: number) {
+  const p = b.p;
+  const top = y + h;
+  b.shell(0, y, 0, w, h, w, p.iron, 0.24, 0.38, p.steel);
+  b.shell(0, top - 0.11, 0, w - 0.41, 0.21, w - 0.41, p.plate, 0.31, 0, p.plate);
+  for (let i = 0; i < 4; i++) {
+    const face = new Foundry(p);
+    const z = w / 2;
+    for (const s of sides) {
+      face.addBox(s * w * 0.29, y + h * 0.49, z - 0.05, 0.45, h * 1.025, 0.59, { ...p.plate, rot: [-0.2, 0, 0] });
+      face.shell(s * w * 0.29, y, z + 0.16, 0.55, 0.47, 0.53, p.steel, 0.061, 0.05);
+      if (level < 2) face.addBox(s * (z - 0.62), y + 0.69, z - 0.11, 0.18, 0.64, 0.16, p.lava);
+    }
+    if (level === 0) face.door(0, y, z, 1.41, 1.33);
+    else {
+      for (const x of [-0.44, 0, 0.44])
+        face.addBox(x, y + 0.63, z - 0.08, 0.21, 0.88, 0.26, { ...p.hot, rot: [-0.18, 0, 0] });
+    }
+    face.addBox(0, y + h * 0.75, z - 0.27, 1.12, 0.42, 0.15, p.steel);
+    for (let j = -1; j <= 1; j++) face.panel(0, y + h * 0.75 + j * 0.1, z - 0.18, 0.92, 0.047, p.plate);
+    if (level < 2) {
+      face.rail(0, top + 0.1, z - 0.43, w - 1.45);
+      face.grille(0, top + 0.1, z - 0.81, w * 0.29, 0.38);
+      for (const s of sides) face.paint(s * w * 0.298, top + 0.11, z - 0.69, 0.45, 0.13, p.red);
+    }
+    b.merge(face, 0, 0, 0, 0, (i * Math.PI) / 2);
+  }
+  if (level < 2) {
+    for (let i = 0; i < 11; i++)
+      b.addBox(w * 0.39 - i * 0.234, y + 0.12 + (h * i) / 11, w * 0.5 + 0.35, 0.29, 0.19, 0.67, p.plate);
+    b.line([w * 0.39, y + 0.051, w * 0.5 + 0.36], [w * 0.39 - 2.34, top - 0.157, w * 0.5 + 0.36], 0.138, p.iron);
+    for (let i = 0; i < 3; i++)
+      b.addBox(w * 0.39 - 1.17 * i, y + 0.19 + (h * i) / 2, w * 0.5 + 0.68, 0.039, 0.42, 0.039, p.brass);
+    b.line([w * 0.39, y + 0.36, w * 0.5 + 0.69], [w * 0.39 - 2.34, top + 0.27, w * 0.5 + 0.69], 0.054, p.brass);
+  }
+}
+
+function wonder(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'wonder', 5, 5);
+  terrace(b, 0.2, 8.14, 2.04, 0);
+  const two = part('tier2');
+  terrace(two, 2.34, 5.54, 2.04, 1);
+  const three = part('tier3');
+  terrace(three, 4.48, 3.27, 2.11, 2);
+  for (const s of sides) {
+    b.tower(3.15 * s, 2.34, -2.68 * s, 0.37, 1.88, 4);
+    const crane = new Foundry(p);
+    crane.jib(0, 0, 0, 1.83, 1.01);
+    b.merge(crane, 3.15 * s, 4.31, -2.68 * s, 0, s * Math.PI * 0.5);
+  }
+  for (const stage of [1, 2]) {
+    const y = stage === 1 ? 2.34 : 4.48;
+    const deck = part(stage === 1 ? 'onlyTier1' : 'onlyTier2');
+    const r = stage === 1 ? 2.26 : 1.67;
+    deck.turn(0, y, 0, 12, [
+      [0, r, p.iron],
+      [0.34, r * 0.95, p.plate],
+      [0.37, r * 0.81, p.seam],
+      [0.22, r * 0.74, p.rust],
+      [0.22, 0, p.lava],
+    ]);
+    const flywheel = part('driveRotor' + stage, [0, y + 0.44, 0]);
+    for (let i = 0; i < 3; i++)
+      flywheel.addBox(0, 0, 0, 0.19, 0.16, r * 1.76, { ...p.iron, rot: [0, (i * Math.PI) / 3, 0] });
+    flywheel.addPrism(0, 0.09, 0, 8, 0.28, 0.36, 0.25, p.gold);
+  }
+  three.turn(0, 6.69, 0, 12, [
+    [0, 1.21, p.iron],
+    [0.31, 1.12, p.steel],
+    [0.68, 1, p.lava],
+    [0.79, 0.99, p.red],
+    [0.88, 1.04, p.plate],
+    [0.88, 0.76, p.rim],
+    [0.67, 0.72, p.lava],
+    [0.67, 0, p.hot],
+  ]);
+  for (let i = 0; i < 8; i++) {
+    const a = (i * TAU) / 8;
+    three.addBox(Math.sin(a) * 1.1, 7.22, Math.cos(a) * 1.1, 0.18, 1.14, 0.214, { ...p.plate, rot: [-0.21, a, 0] });
+  }
+  const crown = part('crownRing', [0, 7.54, 0], null, 3);
+  crown.hoop(0, 0, 0, 0.74, 0.131, 0.18, p.bronze);
+  for (const s of sides) crown.addBox(0.71 * s, 0, 0, 0.16, 0.22, 0.28, p.hot);
+  const fire = part('apexCore', [0, 7.46, 0], null, 3);
+  fire.turn(0, 0, 0, 8, [
+    [-0.22, 0.32, p.hot],
+    [0.13, 0.54, p.hot],
+    [0.38, 0.28, p.pulse],
+    [0.74, 0, p.lava],
+  ]);
+  return finish([[0, 7.59, 0, 3]]);
+}
+
+// Low sockets cap all four mask directions. The gate's sockets end at its
+// jambs, leaving the centre of the opening clear even while connected.
+function wall(ctx: BuildingBuilderContext, p: IronbloomPalette, id: 'wall' | 'wallturret' | 'wallgate') {
+  const { body: b, part, finish } = site(ctx, p, id, 1, 1, false);
+  const one = part('onlyTier1'),
+    two = part('tier2'),
+    three = part('tier3');
+  const gate = id === 'wallgate';
+  for (const [i, name] of ['connS', 'connE', 'connN', 'connW'].entries()) {
+    const joint = new Foundry(p);
+    if (gate && i % 2 === 0) {
+      // Recess the lane on the axis perpendicular to the moving doors.
+      joint.addBox(0, 0.165, 0.772, 1.24, 0.098, 0.474, p.plate);
+      joint.caution(0, 0.215, 0.822, 1.12, 0.129, 7);
+      part(name).merge(joint, 0, 0, 0, 0, i * Math.PI * 0.5);
+      continue;
+    }
+    const depth = gate ? 0.36 : 0.69;
+    const z = 1.012 - depth * 0.5;
+    joint.addBox(0, 0.37, z, 0.69, 0.35, depth, p.iron);
+    joint.addBox(0, 0.85, z, 0.46, 0.69, depth, p.plate);
+    joint.addBox(0, 1.21, z, 0.54, 0.13, depth, p.steel);
+    joint.addBox(0, 1.29, z, 0.28, 0.047, depth, p.red);
+    part(name).merge(joint, 0, 0, 0, 0, i * Math.PI * 0.5);
+  }
+  if (id === 'wall') {
+    b.shell(0, 0.2, 0, 1.69, 1.16, 0.71, p.plate, 0.09, 0.08);
+    for (const x of [-0.68, 0, 0.68]) {
+      b.addBox(x, 0.78, 0, 0.14, 1.18, 0.83, p.iron);
+      b.shell(x, 0.2, 0.39, 0.19, 0.41, 0.32, p.steel, 0.04, 0.038);
+      b.panel(x, 1.2, 0.423, 0.075, 0.144, p.lava);
+      two.addBox(x, 1.31, 0.38, 0.135, 1.68, 0.22, { ...p.plate, rot: [-0.16, 0, 0] });
+    }
+    one.addBox(0, 1.41, 0, 1.84, 0.15, 0.83, p.iron);
+    one.addBox(0, 1.5, 0, 0.73, 0.047, 0.26, p.red);
+    two.shell(0, 1.36, 0, 1.56, 0.72, 0.54, p.iron, 0.047, -0.08);
+    two.addBox(0, 2.08, 0, 1.83, 0.16, 0.92, p.steel);
+    for (const s of sides) {
+      two.rail(0, 2.16, s * 0.37, 1.64);
+      two.panel(0.34 * s, 1.76, 0.36, 0.34, 0.1, p.black);
+      three.shell(0.76 * s, 2.14, 0, 0.32, 0.49, 0.94, p.plate, 0.061);
+      three.addPrism(0.76 * s, 2.71, 0.26, 8, 0.113, 0.119, 0.27, { ...p.steel, axis: 'z' });
+      three.addPrism(0.76 * s, 2.71, 0.411, 8, 0.079, 0.075, 0.07, { ...p.hot, axis: 'z' });
+
+      for (let i = 0; i < 12; i++) {
+        const y = i % 2 === 0 ? 0.058 : -0.058;
+        three.line([-0.66 + i * 0.11, 2.58 + y, s * 0.32], [-0.55 + i * 0.11, 2.58 - y, s * 0.32], 0.025, p.running);
       }
     }
-
-    // Pulsing copper/furnace induction tether core inside middle bay
-    const tetherCore = new MeshBuilder();
-    tetherCore.addPrism(0, 0, 0, 6, 0.22, 0.22, 0.48, p.furnaceGlow);
-    tetherCore.addCylinder(0, 0, 0, 0.28, 0.28, 0.1, 6, p.copper);
-
-    // Rotating stabilizer collar ring
-    const ring = new MeshBuilder();
-    addHoloRingAssembly(ring, 0.44, 8, 0.07, 0.08, p.ochre, 0);
-
-    // Apex lightning arrestor & glowing emitter tip
-    const emitterTip = new MeshBuilder();
-    emitterTip.addCylinder(0, 0.36, 0, 0.04, 0.08, 0.72, 6, p.deepSteel);
-    emitterTip.addPrism(0, 0.76, 0, 6, 0.12, 0.16, 0.22, p.furnaceGlow);
-
-    return makeNativeModel(
-      'relay_pylon',
-      {
-        body: makePart(body),
-        tetherCore: makePart(tetherCore, [0, y0 + 1.85, 0]),
-        ring: makePart(ring, [0, y0 + 2.95, 0]),
-        emitterTip: makePart(emitterTip, [0, y0 + 3.85, 0]),
-      },
-      { w: 1, h: 1, faction: 'ironbloom' }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 16. wonder (5x5, S1–S3): Monolith of Labor
-   * Reference: `docs/art-references/buildings/ironbloom/07_orbital_tech_wonder.png` (bottom-right)
-   * ------------------------------------------------------------------------*/
-  const wonder = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 5, 5, p);
-
-    // Massive Stage-1 brutalist terraced foundry ziggurat base with battered corner piers
-    addSlopedBunker(body, 0, y0, 0, 8.6, 8.6, 2.25, 0.86, p.gunmetal, p.darkIron, p.deepSteel);
-    // 4 colossal battered corner fortress piers with vermilion shoulder caps
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        body.addBeveledBox(sx * 3.85, y0 + 1.25, sz * 3.85, 1.38, 2.48, 1.38, 0.08, p.darkIron);
-        body.addBox(sx * 3.85, y0 + 2.52, sz * 3.85, 1.18, 0.18, 1.18, p.vermilion);
-      }
+    const access = new Foundry(p);
+    access.ladder(0, 0.2, 0.85, 1.94);
+    two.merge(access, 0, 0, 0, 0, -Math.PI / 2);
+    three.addBox(0, 2.31, 0, 1.62, 0.29, 0.74, p.iron);
+    three.addBox(0, 2.46, 0, 1.56, 0.086, 0.47, p.red);
+  } else if (gate) {
+    for (const s of sides) {
+      const x = 0.734 * s;
+      b.shell(x, 0.2, 0, 0.41, 1.53, 0.77, p.plate, 0.065, 0.041);
+      b.addBox(x, 1.13, 0.38, 0.091, 0.56, 0.082, p.lava);
+      b.tower(x, 1.73, 0, 0.156, 0.57, 2, p.brass);
+      b.addBox(x, 2.34, 0, 0.37, 0.28, 0.44, p.gold);
+      const door = part(s < 0 ? 'gateDoorL' : 'gateDoorR', [0, 0.2, 0]);
+      door.leaf(0.279 * s, 0, 0, 0.55, 1.43, s);
+      door.addBox(0.28 * s, 1.41, 0.05, 0.48, 0.083, 0.077, p.hot);
+      one.addBox(x, 0.38, 0.4, 0.28, 0.34, 0.28, p.steel);
+      two.addBox(x, 0.83, 0.39, 0.21, 1.24, 0.24, { ...p.iron, rot: [-0.18, 0, 0] });
+      three.addBox(x, 2.54, 0, 0.16, 0.157, 0.16, p.pilot);
     }
-    // Grand union blast gates on +Z and +X facades + perimeter furnace alcoves
-    addBlastDoor(body, 0, y0, 4.35, 1.95, 1.58, '+z', p);
-    addBlastDoor(body, 4.35, y0, 0, 1.95, 1.58, '+x', p);
-    addButtressRibs(body, 0, y0, 4.32, 6.2, 0.38, 2.18, 4, 'x', p.deepSteel, p.vermilion);
-    addButtressRibs(body, 0, y0, -4.32, 6.2, 0.38, 2.18, 4, 'x', p.deepSteel, p.vermilion);
-    addRoofCatwalk(body, 0, y0 + 2.42, 0, 7.25, 7.25, p);
-
-    // onlyTier1: Stage 1 foundation ring & twin starter ochre construction cranes
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addPrism(0, y0 + 2.65, 0, 8, 2.25, 2.55, 0.56, p.darkIron);
-    onlyTier1.addCylinder(0, y0 + 2.95, 0, 1.65, 1.65, 0.12, 10, p.slagCore);
-    for (const sx of [-3.4, 3.4]) {
-      addTrussTower(onlyTier1, sx, y0 + 2.25, 0, 0.45, 0.45, 1.85, p.ochre, p.deepSteel);
-      onlyTier1.addBox(sx * 0.72, y0 + 4.12, 0, 2.2, 0.2, 0.22, p.ochre);
+    for (const k of sides) b.addBox(0, 2.32 + k * 0.11, 0, 1.44, 0.059, 0.16, p.brass);
+    for (let i = 0; i < 7; i++)
+      b.addBox(i * 0.17 - 0.51, 2.32, 0, 0.046, 0.28, 0.063, { ...p.bronze, rot: [0, 0, i % 2 ? 0.68 : -0.68] });
+    two.addBox(0, 1.76, 0, 1.61, 0.15, 0.25, p.iron);
+    three.addBox(0, 2.31, 0, 1.35, 0.11, 0.081, p.running);
+  } else {
+    b.shell(0, 0.2, 0, 1.59, 1.33, 1.59, p.plate, 0.42, 0.11);
+    for (const s of sides) {
+      b.addBox(0.65 * s, 1.03, 0, 0.31, 0.76, 1.51, p.iron);
+      b.shell(s * 0.47, 0.2, 0.62, 0.23, 0.77, 0.48, p.iron, 0.044, 0.052);
+      two.addBox(0.67 * s, 1.49, 0, 0.29, 0.25, 1.58, p.red);
+      three.addBox(0.67 * s, 1.58, 0.72, 0.22, 0.16, 0.15, p.hot);
     }
+    b.window(0, 0.91, 0.743, 0.13, 0.42, 1);
+    one.addPrism(0, 1.51, 0, 8, 0.72, 0.77, 0.14, p.iron);
+    two.addPrism(0, 1.52, 0, 8, 0.74, 0.78, 0.16, p.bronze);
+    three.hoop(0, 1.53, 0, 0.74, 0.093, 0.09, p.lava, 8);
+    const turret = part('turret', [0, 1.56, 0]);
+    turret.turn(0, 0, 0, 8, [
+      [0, 0.62, p.iron],
+      [0.16, 0.68, p.plate],
+      [0.24, 0.61, p.steel],
+      [0.43, 0.61, p.black],
+      [0.48, 0.69, p.plate],
+      [0.63, 0.56, p.plate],
+      [0.63, 0, p.iron],
+    ]);
+    turret.addBox(0, 0.67, -0.11, 0.43, 0.062, 0.23, p.red);
+    for (const x of [-0.28, 0.23]) turret.addPrism(x, 0.87, -0.12, 5, 0.019, 0.039, x < 0 ? 0.78 : 0.57, p.steel);
+    const tip = part('barrel', [0, 0.34, 0.36], 'turret');
+    tip.addBox(0, 0, 0.25, 0.247, 0.189, 0.56, p.steel);
+    tip.addPrism(0, 0, 0.53, 6, 0.062, 0.093, 0.34, { ...p.plate, axis: 'z' });
+  }
+  return finish();
+}
 
-    // tier2: Stage 2 middle terraced citadel tier with illuminated furnace colonnade & external stairs
-    const tier2 = new MeshBuilder();
-    addSlopedBunker(tier2, 0, y0 + 2.25, 0, 6.45, 6.45, 2.15, 0.84, p.gunmetal, p.darkIron, p.vermilion);
-    addWindowBank(tier2, 0, y0 + 3.25, 3.08, 4.45, 0.62, 0.16, 6, p.recess, p.furnaceGlow, 'x');
-    addWindowBank(tier2, 0, y0 + 3.25, -3.08, 4.45, 0.62, 0.16, 6, p.recess, p.furnaceGlow, 'x');
-    addWindowBank(tier2, 3.08, y0 + 3.25, 0, 0.16, 0.62, 4.45, 6, p.recess, p.furnaceGlow, 'z');
-    addWindowBank(tier2, -3.08, y0 + 3.25, 0, 0.16, 0.62, 4.45, 6, p.recess, p.furnaceGlow, 'z');
-    addRoofCatwalk(tier2, 0, y0 + 4.55, 0, 5.25, 5.25, p);
-    // Flanking ochre tower cranes inspecting the rising monolith
-    addTrussTower(tier2, -3.75, y0 + 2.25, -1.65, 0.42, 0.42, 2.45, p.ochre, p.deepSteel);
-    tier2.addBox(-2.95, y0 + 4.72, -1.65, 2.15, 0.2, 0.22, p.ochre);
-    addTrussTower(tier2, 3.75, y0 + 2.25, 1.65, 0.42, 0.42, 2.45, p.ochre, p.deepSteel);
-    tier2.addBox(2.95, y0 + 4.72, 1.65, 2.15, 0.2, 0.22, p.ochre);
-
-    // tier3: Stage 3 towering upper citadel frustum & roaring molten crucible cauldron crown!
-    const tier3 = new MeshBuilder();
-    addSlopedBunker(tier3, 0, y0 + 4.4, 0, 4.45, 4.45, 2.05, 0.74, p.gunmetal, p.deepSteel, p.vermilion);
-    addWindowBank(tier3, 0, y0 + 5.35, 1.98, 2.65, 0.72, 0.16, 4, p.recess, p.slagCore, 'x');
-    addWindowBank(tier3, 1.98, y0 + 5.35, 0, 0.16, 0.72, 2.65, 4, p.recess, p.slagCore, 'z');
-    // Colossal open-top roaring molten crucible cauldron crowning the Monolith of Labor
-    tier3.addPrism(0, y0 + 6.92, 0, 8, 1.48, 1.72, 0.96, p.darkIron);
-    tier3.addCylinder(0, y0 + 7.25, 0, 1.24, 1.18, 0.28, 10, p.slagCore);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      tier3.addBeveledBox(Math.cos(a) * 1.56, y0 + 7.12, Math.sin(a) * 1.56, 0.34, 0.85, 0.34, 0.04, p.vermilion);
-    }
-
-    // Rotating monumental crownRing orbiting the crucible apex
-    const crownRing = new MeshBuilder();
-    addHoloRingAssembly(crownRing, 2.12, 12, 0.18, 0.24, p.ochre, 0);
-    addHoloRingAssembly(crownRing, 1.92, 12, 0.1, 0.12, p.furnaceGlow, 0);
-
-    // Blazing molten apexCore rising above the cauldron
-    const apexCore = new MeshBuilder();
-    apexCore.addPrism(0, 0, 0, 8, 0.48, 0.78, 1.15, p.slagCore);
-    apexCore.addPrism(0, 0.78, 0, 8, 0.12, 0.48, 0.65, p.amberLamp);
-
-    return makeNativeModel(
-      'wonder',
-      {
-        body: makePart(body),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        tier3: makePart(tier3),
-        crownRing: makePart(crownRing, [0, y0 + 7.45, 0]),
-        apexCore: makePart(apexCore, [0, y0 + 7.55, 0]),
-      },
-      {
-        w: 5,
-        h: 5,
-        faction: 'ironbloom',
-        smokeAnchors: [[0, y0 + 7.42, 0, 3]],
-      }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 17. wall (1x1, T1–T3): Blast Wall
-   * Reference: `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (top-1..3)
-   * ------------------------------------------------------------------------*/
-  const wall = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 1, 1, p);
-    // Heavy riveted central blast pier
-    body.addBeveledBox(0, y0 + 0.52, 0, 1.05, 1.04, 1.05, 0.05, p.gunmetal);
-    body.addBox(0, y0 + 0.16, 0, 1.24, 0.32, 1.24, p.darkIron);
-    body.addBox(0, y0 + 0.65, 0, 1.1, 0.12, 1.1, p.vermilion);
-
-    // onlyTier1: low T1 riveted barricade cap
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addBeveledBox(0, y0 + 1.12, 0, 0.96, 0.16, 0.96, 0.03, p.deepSteel);
-    onlyTier1.addBox(0, y0 + 1.22, 0, 0.32, 0.08, 0.32, p.ochre);
-
-    // tier2: tall sloped reinforced buttressed wall + rooftop steel catwalk railing
-    const tier2 = new MeshBuilder();
-    tier2.addBeveledBox(0, y0 + 1.38, 0, 1.12, 0.72, 1.12, 0.05, p.gunmetal);
-    tier2.addBox(0, y0 + 1.78, 0, 1.24, 0.14, 1.24, p.darkIron);
-    addRoofCatwalk(tier2, 0, y0 + 1.86, 0, 1.08, 1.08, p);
-
-    // tier3: towering Citadel armored parapet with floodlight pylons & crackling orange arc-fence crest
-    const tier3 = new MeshBuilder();
-    for (const sx of [-0.46, 0.46]) {
-      tier3.addBeveledBox(sx, y0 + 2.25, 0, 0.28, 0.85, 0.42, 0.03, p.deepSteel);
-      tier3.addBox(sx, y0 + 2.72, 0, 0.24, 0.2, 0.24, p.amberLamp);
-    }
-    tier3.addBox(0, y0 + 2.46, 0, 0.96, 0.14, 0.12, p.slagCore);
-    tier3.addBox(0, y0 + 2.26, 0, 0.96, 0.08, 0.08, p.furnaceGlow);
-
-    const conns = addWallConnectors(y0, 0.92, p.darkIron, p.gunmetal, p.vermilion, p.ochre, 'industrial');
-    return makeNativeModel(
-      'wall',
-      {
-        body: makePart(body),
-        ...conns,
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        tier3: makePart(tier3),
-      },
-      { w: 1, h: 1, faction: 'ironbloom' }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 18. wallgate (1x1, T1–T3): Blast Gatehouse
-   * Reference: `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (top-4)
-   * ------------------------------------------------------------------------*/
-  const wallgate = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 1, 1, p);
-
-    // Flanking heavy armored gatehouse piers + ochre overhead lattice truss gantry header
-    for (const sx of [-0.76, 0.76]) {
-      body.addBeveledBox(sx, y0 + 0.82, 0, 0.36, 1.64, 1.04, 0.04, p.gunmetal);
-      body.addBox(sx, y0 + 0.86, 0.54, 0.14, 0.56, 0.06, p.furnaceGlow);
-      body.addBox(sx, y0 + 1.82, 0, 0.28, 0.42, 0.34, p.ochre);
-    }
-    body.addBeveledBox(0, y0 + 2.02, 0, 1.82, 0.28, 0.38, 0.03, p.ochre);
-    addHazardStripes(body, 0, y0 + 0.03, 0.42, 1.24, 0.05, 0.16, 6, 'x', p.ochre, p.recess);
-    addHazardStripes(body, 0, y0 + 0.03, -0.42, 1.24, 0.05, 0.16, 6, 'x', p.ochre, p.recess);
-
-    // Twin sliding X-braced armored blast gate leaves (`gateDoorL`, `gateDoorR`)
-    const gateDoorL = new MeshBuilder();
-    gateDoorL.addBeveledBox(-0.3, 0.72, 0, 0.58, 1.4, 0.22, 0.03, p.darkIron);
-    gateDoorL.addBox(-0.3, 0.72, 0.12, 0.48, 0.12, 0.04, p.vermilion);
-
-    const gateDoorR = new MeshBuilder();
-    gateDoorR.addBeveledBox(0.3, 0.72, 0, 0.58, 1.4, 0.22, 0.03, p.darkIron);
-    gateDoorR.addBox(0.3, 0.72, 0.12, 0.48, 0.12, 0.04, p.vermilion);
-
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addBox(0, y0 + 2.2, 0, 1.2, 0.08, 0.24, p.deepSteel);
-
-    const tier2 = new MeshBuilder();
-    tier2.addBeveledBox(0, y0 + 2.34, 0, 1.86, 0.28, 0.62, 0.03, p.gunmetal);
-    tier2.addBox(0, y0 + 2.52, 0, 1.65, 0.08, 0.46, p.vermilion);
-
-    const tier3 = new MeshBuilder();
-    for (const sx of [-0.72, 0.72]) {
-      tier3.addBox(sx, y0 + 2.72, 0, 0.24, 0.32, 0.24, p.amberLamp);
-    }
-    tier3.addBox(0, y0 + 2.68, 0, 1.28, 0.1, 0.1, p.slagCore);
-
-    const conns = addWallConnectors(y0, 0.92, p.darkIron, p.gunmetal, p.vermilion, p.ochre, 'industrial');
-    return makeNativeModel(
-      'wallgate',
-      {
-        body: makePart(body),
-        ...conns,
-        gateDoorL: makePart(gateDoorL, [0, y0, 0]),
-        gateDoorR: makePart(gateDoorR, [0, y0, 0]),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        tier3: makePart(tier3),
-      },
-      { w: 1, h: 1, faction: 'ironbloom' }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 19. wallturret (1x1, T1–T3): Bastion Gun-Wall
-   * Reference: `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (top-5)
-   * ------------------------------------------------------------------------*/
-  const wallturret = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 1, 1, p);
-
-    // Octagonal heavy fortified bastion gun-tower flush with adjacent Blast Walls
-    body.addPrism(0, y0 + 0.72, 0, 8, 0.76, 0.88, 1.44, p.gunmetal);
-    body.addPrism(0, y0 + 1.48, 0, 8, 0.86, 0.82, 0.18, p.vermilion);
-    body.addBox(0, y0 + 0.72, 0.84, 0.16, 0.46, 0.08, p.furnaceGlow);
-    body.addBox(0.84, y0 + 0.72, 0, 0.08, 0.46, 0.16, p.furnaceGlow);
-
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addPrism(0, y0 + 1.62, 0, 8, 0.68, 0.76, 0.12, p.darkIron);
-
-    const tier2 = new MeshBuilder();
-    tier2.addPrism(0, y0 + 1.66, 0, 8, 0.92, 0.86, 0.22, p.darkIron);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      tier2.addBox(Math.cos(a) * 0.84, y0 + 1.78, Math.sin(a) * 0.84, 0.34, 0.24, 0.14, {
-        ...p.ochre,
-        rot: [0, -a + Math.PI * 0.5, 0],
-      });
-    }
-
-    const tier3 = new MeshBuilder();
-    addHoloRingAssembly(tier3, 0.92, 8, 0.08, 0.12, p.furnaceGlow, y0 + 1.84);
-
-    // Rotating armored twin-autocannon cupola
-    const turret = new MeshBuilder();
-    turret.addPrism(0, 0.28, 0, 8, 0.58, 0.66, 0.52, p.darkIron);
-    turret.addBox(0, 0.56, -0.08, 0.76, 0.12, 0.68, p.vermilion);
-    turret.addBox(0, 0.32, 0.56, 0.52, 0.16, 0.14, p.amberLamp);
-    turret.addCylinder(-0.34, 0.82, -0.22, 0.025, 0.035, 0.58, 5, p.deepSteel);
-
-    // Twin recoiling heavy autocannon barrels (parent = turret)
-    const barrel = new MeshBuilder();
-    for (const bx of [-0.18, 0.18]) {
-      barrel.addCylinder(bx, 0, 0.34, 0.065, 0.08, 0.64, 8, { ...p.deepSteel, axis: 'z' });
-      barrel.addCylinder(bx, 0, 0.66, 0.09, 0.09, 0.1, 8, { ...p.ochre, axis: 'z' });
-    }
-
-    const conns = addWallConnectors(y0, 0.92, p.darkIron, p.gunmetal, p.vermilion, p.ochre, 'industrial');
-    return makeNativeModel(
-      'wallturret',
-      {
-        body: makePart(body),
-        ...conns,
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        tier3: makePart(tier3),
-        turret: makePart(turret, [0, y0 + 1.58, 0]),
-        barrel: makePart(barrel, [0, 0.28, 0.36], 'turret'),
-      },
-      { w: 1, h: 1, faction: 'ironbloom' }
-    );
-  })();
-
-  return { radar, tech, relay_pylon, wonder, wall, wallgate, wallturret };
+export function buildIronbloomTechAndWallBuildings(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  return {
+    radar: radar(ctx, p),
+    tech: tech(ctx, p),
+    relay_pylon: pylon(ctx, p),
+    wonder: wonder(ctx, p),
+    wall: wall(ctx, p, 'wall'),
+    wallgate: wall(ctx, p, 'wallgate'),
+    wallturret: wall(ctx, p, 'wallturret'),
+  };
 }

@@ -1,465 +1,550 @@
-/**
- * Aurelia Directorate (`aurelia`) Tech, Monument & Wall Fortification structures (7 buildings):
- *   - `radar` (3x2): LEO Compliance Array
- *   - `tech` (4x3): Executive R&D Nexus
- *   - `relay_pylon` (1x1): Executive Grid Pylon
- *   - `wonder` (5x5, S1-S3): Sovereign Spire
- *   - `wall` (1x1, T1-T3): Aegis Perimeter Barrier
- *   - `wallgate` (1x1, T1-T3): Sovereign Access Gate
- *   - `wallturret` (1x1, T1-T3): Rail-Bastion Node
- *
- * Authoritative Nano Banana 3 references:
- *   - `docs/art-references/buildings/aurelia/06_economy_storage.png`
- *   - `docs/art-references/buildings/aurelia/07_orbital_tech_wonder.png`
- *   - `docs/art-references/buildings/aurelia/08_walls_and_defenses.png`
- */
-
-import type { CpuMesh, ModelDef } from '../../models.js';
+/** Orbital campus, the three stages of the wonder, and the arcaded perimeter wall (06–08). */
+import { MeshBuilder } from '../../../engine/meshBuilder.js';
+import type { BuildingBuilderContext as Context } from '../primitives.js';
+import type { AureliaPalette as Paint } from './palette.js';
 import {
-  addHoloRingAssembly,
-  addRibbedArch,
-  addWallConnectors,
-  addWindowBank,
-  type BuildingBuilderContext,
-} from '../primitives.js';
-import {
-  addAureliaArmillaryRing,
-  addAureliaButtress,
-  addAureliaCoreOrb,
-  addAureliaHardlightHalo,
-  addAureliaHexPad,
-  addAureliaPad,
-  addAureliaSteps,
-  type AureliaPalette,
-} from './palette.js';
+  campus,
+  decal,
+  hexDock,
+  hoop,
+  lathe,
+  mast,
+  orb,
+  pearlDish,
+  radial,
+  rib,
+  shell,
+  sides,
+  steps,
+  turn,
+  vent,
+} from './architecture.js';
 
-function buildRadar(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<CpuMesh> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
-  const body = new MeshBuilder();
-  const y0 = addAureliaPad(body, 3, 2, P);
-
-  // Stepped octagonal pearl-white & gold orbital telemetry pedestal (07_orbital_tech_wonder.png #2)
-  body.addPrism(0, y0 + 0.36, 0, 8, 1.58, 1.82, 0.72, P.pearl);
-  body.addPrism(0, y0 + 0.86, 0, 8, 1.18, 1.48, 0.42, P.pearlBright);
-  body.addPrism(0, y0 + 1.12, 0, 8, 1.24, 1.24, 0.12, P.factionGold);
-  // Front glowing executive entry portal & stepped ramp
-  body.addBeveledBox(0, y0 + 0.46, 1.48, 0.96, 0.72, 0.42, 0.04, P.factionPanel);
-  body.addBox(0, y0 + 0.48, 1.7, 0.48, 0.46, 0.06, P.solarisGlow);
-  addAureliaSteps(body, -1.35, y0, 1.18, 0.78, 0.65, 0.48, 3, 'z', 1, P);
-  addAureliaSteps(body, 1.35, y0, 1.18, 0.78, 0.65, 0.48, 3, 'z', 1, P);
-  // Twin flanking auxiliary dish receivers on outer apron wings
-  for (const sx of [-2.22, 2.22]) {
-    body.addCylinder(sx, y0 + 0.45, -0.35, 0.14, 0.22, 0.88, 8, P.navy);
-    body.addPrism(sx, y0 + 1.05, -0.25, 8, 0.48, 0.14, 0.2, { ...P.pearlBright, rot: [0.58, sx * -0.25, 0] });
-    body.addCylinder(sx, y0 + 1.1, -0.22, 0.08, 0.08, 0.22, 6, { ...P.factionGold, rot: [0.58, sx * -0.25, 0] });
+function buildRadar(ctx: Context, P: Paint) {
+  const { body, part, finish } = campus(ctx, P, 'radar', 3, 2);
+  lathe(body, 0, 0, 10, [
+    [0.2, 1.6],
+    [0.49, 1.55, P.silverPearl],
+    [0.56, 1.49, P.gold],
+    [0.58, 1.18, P.pearl],
+    [0.9, 1.14, P.navy],
+    [1.17, 0.94, P.pearlBright],
+    [1.24, 0.84, P.factionGold],
+  ]);
+  const riser = new MeshBuilder();
+  rib(
+    riser,
+    0,
+    0.23,
+    [
+      [1.43, 0.43, 0.15],
+      [1.19, 1.06, 0.12],
+      [0.88, 1.23, 0.08],
+    ],
+    P.factionPanel
+  );
+  radial(body, riser, 6);
+  steps(body, P, 0, 1.55, 0.83, 0.67, 0.42);
+  for (const s of sides)
+    for (const t of sides) {
+      const x = s * 1.99,
+        z = t * 0.91;
+      lathe(body, x, z, 6, [
+        [0.2, 0.72],
+        [0.58, 0.64, P.pearl],
+        [0.72, 0.51, P.navySlate],
+        [0.79, 0.42, P.factionGold],
+      ]);
+      const dish = new MeshBuilder();
+      pearlDish(dish, P, 0.45);
+      body.merge(dish, x, 0.8, z, 0, s * t * 1.3);
+      body.addBox(s * 1.37, 0.44, z * 0.66, 0.9, 0.16, 0.29, { ...P.gold, rot: [0, -s * t * 0.41, 0] });
+    }
+  const swivel = part('azimuthBase', [0, 1.21, 0]);
+  lathe(swivel, 0, 0, 10, [
+    [0, 0.68],
+    [0.27, 0.53, P.navySlate],
+    [0.36, 0.58, P.gold],
+  ]);
+  for (const s of sides) {
+    rib(
+      swivel,
+      0,
+      0.33,
+      [
+        [s * 0.45, 0.27, 0.12],
+        [s * 0.55, 0.95, 0.1],
+      ],
+      P.pearl
+    );
+    swivel.addCylinder(s * 0.55, 0.88, 0, 0.24, 0.24, 0.34, 8, { ...P.gold, axis: 'x' });
   }
+  const dish = part('dish', [0, 0.88, 0], 'azimuthBase');
+  const array = new MeshBuilder();
+  hoop(array, 1.48, 0.144, 0.17, P.factionGold, 0, 0, 20, 0.58);
+  hoop(array, 1.33, 0.047, 0.11, P.solarisSoft, 0, 0, 20, 0.58);
+  hoop(array, 1.09, 0.084, 0.093, P.gold, 0.82, 0, 16, 0.65);
+  hoop(array, 1, 0.081, 0.11, P.gold, -0.97, 0.31, 16, 0.65);
+  lathe(array, 0, 0, 10, [
+    [-0.2, 0.31],
+    [0.13, 0.58, P.pearl],
+    [0.26, 0.5, P.factionGold],
+    [0.39, 0.28, P.solarisGlow],
+  ]);
+  const spoke = new MeshBuilder();
+  rib(
+    spoke,
+    0,
+    0.11,
+    [
+      [0.13, 0.02, 0, 0.08],
+      [1.42, 0.56, 0, 0.049],
+    ],
+    P.navySlate
+  );
+  radial(array, spoke, 4);
+  array.addPrism(0, 0.97, 0, 7, 0.034, 0.145, 1.63, P.pearlBright);
+  array.addCylinder(0, 1.74, 0, 0.11, 0.11, 0.13, 7, P.gold);
+  dish.merge(array, 0, 0, 0, 0.54);
+  const ball = part('uplinkCore', [0, 0.65, 0.4], 'dish');
+  orb(ball, P, 0.28);
+  return finish();
+}
 
-  // azimuthBase: rotating golden turntable pedestal & forked gimbal yoke
-  const azimuthBase = new MeshBuilder();
-  azimuthBase.addPrism(0, 0.22, 0, 8, 0.86, 0.98, 0.44, P.navy);
-  azimuthBase.addCylinder(0, 0.48, 0, 0.92, 0.92, 0.12, 10, P.factionGold);
-  for (const sx of [-0.62, 0.62]) {
-    azimuthBase.addBeveledBox(sx, 0.95, 0, 0.22, 0.96, 0.42, 0.04, P.pearlBright);
-    azimuthBase.addBox(sx, 1.25, 0, 0.28, 0.22, 0.48, P.factionGold);
+function buildTech(ctx: Context, P: Paint) {
+  const { body, part, finish } = campus(ctx, P, 'tech', 4, 3);
+  const wing = new MeshBuilder();
+  shell(wing, 1.86, 0, 0.23, [
+    [0.2, 2.18, 1.17],
+    [0.88, 2.32, 1.3, P.navySlate],
+    [1.19, 2.91, 1.66, P.pearl],
+    [1.56, 2.83, 1.54, P.navy],
+    [1.92, 2.69, 1.58, P.solarisSoft],
+    [2.13, 2.86, 1.76, P.pearlBright],
+    [2.26, 2.7, 1.54, P.factionPanel],
+  ]);
+  mast(wing, P, 2.78, 2.26, 0, 0.71);
+  vent(wing, P, 2.07, 2.26, 0, 0.82, 1.08);
+  wing.addBox(1.69, 1.36, 0, 2.73, 0.092, 1.72, P.gold);
+  radial(body, wing, 2);
+  const arch = new MeshBuilder();
+  for (const s of sides) {
+    rib(
+      arch,
+      s * 0.68,
+      0.34,
+      [
+        [0.31, 2.29, 0.07, 0.21],
+        [1.26, 2.07, 0.08, 0.2],
+        [1.91, 1.76, 0.13, 0.18],
+        [2.43, 1.29, 0.18, 0.13],
+        [2.73, 0.2, 0.18, 0.05],
+      ],
+      P.pearlBright,
+      P.pearl
+    );
+    rib(
+      arch,
+      s * 0.47,
+      0.106,
+      [
+        [0.31, 2.21, 0.04, 0.14],
+        [1.29, 2.01, 0.068, 0.14],
+        [1.99, 1.62, 0.086, 0.117],
+        [2.55, 0.68, 0.106, 0.063],
+      ],
+      P.gold
+    );
   }
+  rib(
+    arch,
+    0,
+    0.86,
+    [
+      [0.31, 2.15, 0.06, 0.24],
+      [1.32, 1.94, 0.061, 0.23],
+      [2.01, 1.54, 0.08, 0.19],
+      [2.53, 0.57, 0.084, 0.14],
+    ],
+    P.navySlate,
+    P.navy
+  );
+  for (let i = 0; i < 4; i++)
+    arch.addBox(1.17 + i * 0.19, 2.22 - 0.09 * i, 0, 0.13, 0.091, 0.46, { ...P.solarisSoft, rot: [0, 0, -0.39] });
+  radial(body, arch, 2, turn / 4);
+  for (const s of sides) {
+    shell(body, s * 2.53, s * 1.87, 0.16, [
+      [0.2, 1.61, 0.94],
+      [0.86, 1.44, 0.92, P.pearl],
+      [0.98, 1.42, 0.77, P.factionPanel],
+    ]);
+    vent(body, P, s * 2.54, 0.98, s * 1.87, 0.72, 0.52);
+    body.addPipe(
+      [
+        [s * 1.34, 0.64, s * 1.87],
+        [s * 2.17, 0.64, s * 1.87],
+        [s * 3.64, 0.64, s * 1.87],
+      ],
+      0.16,
+      6,
+      P.navySlate
+    );
+  }
+  lathe(body, 0, 0, 10, [
+    [0.2, 1.43],
+    [1.4, 1.21, P.plazaTile],
+    [2.17, 1.08, P.navy],
+    [2.41, 0.91, P.gold],
+    [2.54, 0.96, P.pearl],
+    [2.63, 0.76, P.gold],
+    [2.66, 0.54, P.solarisSoft],
+  ]);
+  const ring = part('ring', [0, 3.94, 0]);
+  hoop(ring, 1.48, 0.14, 0.15, P.gold, 0, 0, 20);
+  hoop(ring, 1.34, 0.058, 0.093, P.solarisSoft, 0, 0, 20);
+  const gimbal = part('innerRing', [0, 3.94, 0]);
+  for (const s of sides) hoop(gimbal, s === 1 ? 1.23 : 1.08, 0.12, 0.116, P.factionGold, s * 0.96);
+  const core = part('researchCore', [0, 3.89, 0]);
+  orb(core, P, 0.47);
+  hoop(core, 0.74, 0.048, 0.044, P.solarisSoft, 0.68, 0.66, 12);
+  return finish();
+}
 
-  // dish: dramatic concentric golden gyroscopic telemetry rings tilted toward LEO (parent: azimuthBase)
-  const dish = new MeshBuilder();
-  addAureliaArmillaryRing(dish, 1.38, 14, 0.16, 0.56, 0, P);
-  addAureliaArmillaryRing(dish, 0.96, 12, 0.12, 0.56, 0.35, P);
-  addHoloRingAssembly(dish, 1.24, 12, 0.07, 0.08, P.solarisGlow, 0);
-  // Central telemetry spike needle
-  dish.addCylinder(0, 0.18, 0.22, 0.04, 0.12, 1.65, 6, { ...P.pearlBright, rot: [0.56, 0, 0] });
+function buildRelayPylon(ctx: Context, P: Paint) {
+  const { body, part, finish } = campus(ctx, P, 'relay_pylon', 1, 1);
+  lathe(body, 0, 0, 8, [
+    [0.2, 0.84],
+    [0.47, 0.71, P.pearl],
+    [0.56, 0.61, P.gold],
+    [0.8, 0.53, P.navy],
+    [1.84, 0.36, P.solarisSoft],
+    [1.98, 0.51, P.pearlBright],
+    [2.17, 0.43, P.gold],
+    [2.79, 0.35, P.navy],
+    [2.98, 0.58, P.pearlBright],
+    [3.1, 0.46, P.factionGold],
+    [3.12, 0.36, P.solarisGlow],
+  ]);
+  const leg = new MeshBuilder();
+  rib(
+    leg,
+    0,
+    0.15,
+    [
+      [0.79, 0.2, 0.106],
+      [0.55, 0.97, 0.099],
+      [0.47, 2.09, 0.074],
+      [0.36, 2.81, 0.062],
+    ],
+    P.factionGold
+  );
+  radial(body, leg, 4, turn / 8);
+  const well = part('tetherCore', [0, 1.45, 0]);
+  hoop(well, 0.54, 0.075, 0.21, P.pearl);
+  hoop(well, 0.55, 0.086, 0.061, P.solarisGlow, 0, 0, 12, 0.1);
+  const ring = part('ring', [0, 3.57, 0]);
+  hoop(ring, 0.58, 0.044, 0.059, P.solarisGlow, 0.55, 0, 12);
+  hoop(ring, 0.51, 0.047, 0.041, P.solarisSoft, -0.72, 0, 12);
+  const tip = part('emitterTip', [0, 3.57, 0]);
+  orb(tip, P, 0.27);
+  tip.addPrism(0, 0.33, 0, 6, 0.019, 0.044, 0.88, P.gold);
+  return finish();
+}
 
-  // uplinkCore: pulsing cyan orbital uplink sphere suspended inside the gimbal (parent: azimuthBase)
-  const uplinkCore = new MeshBuilder();
-  addAureliaCoreOrb(uplinkCore, 0, 0, 0, 0.42, P, P.solarisGlow);
-
-  return makeNativeModel(
-    'radar',
-    {
-      body: makePart(body),
-      azimuthBase: makePart(azimuthBase, [0, y0 + 1.18, 0]),
-      dish: makePart(dish, [0, 1.48, 0], 'azimuthBase'),
-      uplinkCore: makePart(uplinkCore, [0, 1.48, 0], 'azimuthBase'),
-    },
-    { w: 3, h: 2, faction: 'aurelia' }
+// Pointed trim is inset in both the tall cathedral windows and the gatehouse.
+function lancet(m: MeshBuilder, P: Paint, x: number, y: number, z: number, w: number, h: number, lit = true) {
+  const a = w * 0.5,
+    b = w * 0.077;
+  rib(
+    m,
+    z,
+    0.08,
+    [
+      [x, y, a],
+      [x, y + h * 0.74, a],
+      [x, y + h, b],
+    ],
+    lit ? P.solarisSoft : P.navy
+  );
+  rib(
+    m,
+    z + 0.051,
+    0.108,
+    [
+      [x - a, y, b],
+      [x - a, y + h * 0.74, b, 0.031],
+      [x, y + h, 0, b * 1.72],
+      [x + a, y + h * 0.74, -b, 0.031],
+      [x + a, y, -b],
+    ],
+    P.gold
   );
 }
 
-function buildTech(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<CpuMesh> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
-  const body = new MeshBuilder();
-  const y0 = addAureliaPad(body, 4, 3, P);
-
-  // Symmetrical cross-wing aerospace R&D campus (07_orbital_tech_wonder.png #3)
-  // East-West grand curved lab wing
-  body.addBeveledBox(0, y0 + 0.72, 0, 6.85, 1.32, 2.05, 0.14, P.pearlBright);
-  body.addBox(0, y0 + 1.4, 0, 6.55, 0.1, 1.72, P.factionGold);
-  addWindowBank(body, 0, y0 + 0.82, 1.04, 5.45, 0.32, 0.08, 8, P.navy, P.solarisGlow, 'x');
-  addWindowBank(body, 0, y0 + 0.82, -1.04, 5.45, 0.32, 0.08, 8, P.navy, P.solarisGlow, 'x');
-  // North-South vaulted main research hall wing
-  body.addBeveledBox(0, y0 + 0.86, 0, 2.35, 1.58, 5.15, 0.16, P.pearl);
-  addRibbedArch(body, 0, y0 + 0.15, 1.95, 2.55, 1.85, 0.24, P.factionGold, P.solarisGlow);
-  addRibbedArch(body, 0, y0 + 0.15, -1.95, 2.55, 1.85, 0.24, P.factionGold, P.solarisGlow);
-  body.addBeveledBox(0, y0 + 0.56, 2.55, 1.65, 0.96, 0.28, 0.06, P.factionPanel);
-  // Central octagonal resonance atrium pedestal supporting the armillary rings
-  body.addPrism(0, y0 + 1.95, 0, 8, 1.32, 1.62, 0.82, P.navy);
-  body.addPrism(0, y0 + 2.42, 0, 8, 1.38, 1.38, 0.16, P.factionGold);
-  body.addCylinder(0, y0 + 2.52, 0, 0.92, 0.98, 0.14, 10, P.solarisGlow);
-  // 4 corner cleanroom telemetry pods & roof antennae
-  for (const sx of [-2.85, 2.85]) {
-    for (const sz of [-1.85, 1.85]) {
-      body.addBeveledBox(sx, y0 + 0.48, sz, 1.15, 0.88, 0.92, 0.06, P.silverPearl);
-      body.addBox(sx, y0 + 0.94, sz, 1.18, 0.08, 0.96, P.factionGold);
+function buildWonder(ctx: Context, P: Paint) {
+  const { body, part, finish } = campus(ctx, P, 'wonder', 5, 5);
+  lathe(body, 0, 0, 12, [
+    [0.2, 3.86],
+    [0.42, 3.81, P.gold],
+    [0.77, 3.79, P.pearl],
+    [0.96, 3.53, P.pearlBright],
+    [1.21, 3.06, P.gold],
+    [2.33, 2.89, P.pearl],
+    [2.71, 2.81, P.silverPearl],
+    [2.84, 2.91, P.navy],
+    [2.96, 2.97, P.solarisSoft],
+    [3.16, 2.86, P.pearlBright],
+    [3.29, 2.16, P.gold],
+  ]);
+  const entrance = new MeshBuilder();
+  steps(entrance, P, 0, 4.04, 1.66, 1.51, 0.78);
+  lancet(entrance, P, 0, 0.97, 3.02, 1.19, 1.85, false);
+  for (const s of sides) {
+    rib(
+      entrance,
+      s * 0.81,
+      0.38,
+      [
+        [3.37, 0.81, 0.21],
+        [3.12, 2.65, 0.17],
+        [2.84, 3.81, 0.064],
+      ],
+      P.factionGold
+    );
+    lancet(entrance, P, s * 1.19, 1.08, 2.86, 0.34, 1.31, false);
+  }
+  radial(body, entrance, 4);
+  for (const s of sides)
+    for (const t of sides) {
+      hexDock(body, P, s * 3.81, t * 3.81, 0.95);
+      body.addBox(s * 3.08, 0.64, t * 3.08, 1.87, 0.16, 0.46, { ...P.gold, rot: [0, (-s * t * turn) / 8, 0] });
+    }
+  const stage1 = part('onlyTier1');
+  lathe(stage1, 0, 0, 12, [
+    [3.28, 2.14],
+    [3.69, 1.68, P.factionPanel],
+    [3.88, 1.23, P.gold],
+    [3.63, 1.08, P.solarisSoft],
+  ]);
+  const spire = part('tier2');
+  lathe(spire, 0, 0, 8, [
+    [3.21, 2.38],
+    [4.79, 2.01, P.pearl],
+    [5.13, 1.76, P.factionGold],
+    [7.57, 1.44, P.pearlBright],
+    [7.79, 1.51, P.gold],
+    [7.96, 1.27, P.silverPearl],
+    [8.09, 1, P.solarisSoft],
+  ]);
+  const flying = new MeshBuilder();
+  rib(
+    flying,
+    0,
+    0.56,
+    [
+      [3.59, 0.91, 0.21],
+      [3.31, 3.47, 0.28],
+      [2.16, 4.99, 0.27],
+      [1.45, 7.89, 0.14],
+    ],
+    P.pearlBright,
+    P.factionPanel
+  );
+  rib(
+    flying,
+    0,
+    0.22,
+    [
+      [3.74, 1, 0.14],
+      [3.55, 3.61, 0.16],
+      [3.46, 5.89, 0.054],
+    ],
+    P.gold
+  );
+  rib(
+    flying,
+    0,
+    0.14,
+    [
+      [3.48, 5.12, 0.079],
+      [3.43, 6.34, 0.037],
+    ],
+    P.solarisGlow
+  );
+  radial(spire, flying, 4, turn / 8);
+  const glass = new MeshBuilder();
+  lancet(glass, P, 0, 3.16, 2.16, 0.73, 1.89);
+  lancet(glass, P, 0, 5.08, 1.59, 0.52, 2.48);
+  radial(spire, glass, 8);
+  const crown = part('tier3');
+  const tine = new MeshBuilder();
+  rib(
+    tine,
+    0,
+    0.37,
+    [
+      [1.64, 6.43, 0.16],
+      [1.49, 7.81, 0.23],
+      [0.82, 9.56, 0.1],
+      [0.77, 10.79, 0.033],
+    ],
+    P.factionGold,
+    P.gold
+  );
+  rib(
+    tine,
+    0,
+    0.12,
+    [
+      [1.23, 7.94, 0.05],
+      [0.68, 9.57, 0.05],
+    ],
+    P.solarisGlow
+  );
+  radial(crown, tine, 4, turn / 8);
+  const ring = part('crownRing', [0, 9.45, 0], null, 3);
+  for (let i = 0; i < 20; i++) {
+    if (i % 5 === 0) continue;
+    const a = (i * turn) / 20;
+    ring.addBox(1.83 * Math.sin(a), 0, 1.83 * Math.cos(a), 0.594, 0.22, 0.25, { ...P.gold, rot: [0, a, 0] });
+    decal(ring, 1.83 * Math.sin(a), 0.121, 1.83 * Math.cos(a), 0.58, 0.14, P.solarisGlow, a);
+  }
+  const sun = part('apexCore', [0, 9.13, 0], null, 3);
+  orb(sun, P, 0.52);
+  hoop(sun, 0.87, 0.036, 0.043, P.solarisGlow, 0.7, 0.84, 14);
+  return finish();
+}
+function buildWall(ctx: Context, P: Paint, id: 'wall' | 'wallgate' | 'wallturret') {
+  const { body, part, finish } = campus(ctx, P, id, 1, 1);
+  const low = part('onlyTier1'),
+    mid = part('tier2'),
+    high = part('tier3');
+  // Only the lateral segments meet the gate's piers. The other two masks extend the transit lane.
+  for (const [i, name] of ['connS', 'connE', 'connN', 'connW'].entries()) {
+    const segment = new MeshBuilder();
+    if (id === 'wallgate' && i % 2 === 0) {
+      for (const s of sides) segment.addBox(s * 0.37, 0.239, 0.81, 0.068, 0.04, 0.43, P.solarisSoft);
+    } else {
+      segment.addBox(0, 0.75, 0.73, 0.65, 1.09, 0.57, P.pearl);
+      segment.addBox(0, 1.29, 0.73, 0.71, 0.13, 0.58, P.factionGold);
+      segment.addBox(0, 0.41, 0.73, 0.71, 0.072, 0.59, P.gold);
+    }
+    part(name).merge(segment, 0, 0, 0, 0, (i * turn) / 4);
+  }
+  if (id === 'wall') {
+    body.addBox(0, 0.77, 0, 1.63, 1.13, 0.82, P.pearl);
+    body.addBox(0, 0.39, 0, 1.66, 0.08, 0.88, P.gold);
+    body.addBox(0, 1.36, 0, 1.75, 0.18, 0.89, P.factionGold);
+    low.addBox(0, 1.47, 0, 1.53, 0.065, 0.71, P.pearlBright);
+    mid.addBox(0, 1.64, 0, 1.64, 0.47, 0.83, P.navySlate);
+    mid.addBox(0, 1.89, 0, 1.79, 0.18, 0.92, P.gold);
+    for (const s of sides) {
+      low.addBox(s * 0.61, 0.89, 0, 0.21, 1.43, 1, P.pearlBright);
+      low.addBox(s * 0.61, 1.34, 0, 0.083, 0.31, 1.03, P.solarisSoft);
+      mid.addBox(s * 0.66, 1.16, 0, 0.18, 1.87, 1.04, P.factionPanel);
+      high.addBox(s * 0.66, 1.34, 0, 0.15, 2.19, 1.1, P.gold);
+      lancet(mid, P, s * 0.28, 0.53, 0.43, 0.35, 1.25, false);
+      for (const z of [-0.36, 0.36])
+        for (const x of [0.23, 0.73]) mid.addBox(s * x, 2, z, 0.24, 0.21, 0.21, P.factionGold);
+    }
+    high.addBox(0, 2.07, 0, 1.73, 0.18, 0.86, P.gold);
+    high.addBox(0, 2.18, 0, 1.59, 0.103, 0.26, P.solarisGlow);
+    const badge = new MeshBuilder();
+    for (let i = 0; i < 10; i++) {
+      const a = (i * turn) / 10;
+      badge.addCone(Math.cos(a) * 0.37, Math.sin(a) * 0.37, 0, 0.111, 0.27, 4, {
+        ...P.goldDeep,
+        rot: [0, 0, a - turn / 4],
+      });
+    }
+    badge.addCylinder(0, 0, 0, 0.37, 0.37, 0.15, 10, { ...P.gold, axis: 'z' });
+    badge.addCylinder(0, 0, 0.1, 0.23, 0.31, 0.12, 10, { ...P.factionGold, axis: 'z' });
+    high.merge(badge, 0, 1.87, 0.53);
+    high.merge(badge, 0, 1.87, -0.53, 0, turn / 2);
+  } else if (id === 'wallgate') {
+    for (const s of sides) {
+      body.addBox(s * 0.72, 1.18, 0, 0.34, 1.97, 0.85, P.pearl);
+      body.addBox(s * 0.72, 1.26, 0.44, 0.15, 2, 0.15, P.gold);
+      body.addBox(s * 0.72, 1.31, 0.51, 0.061, 1.52, 0.061, P.solarisGlow);
+      const door = part(s < 0 ? 'gateDoorL' : 'gateDoorR');
+      door.addBox(s * 0.278, 1.03, 0, 0.55, 1.62, 0.22, P.goldDeep);
+      door.addBox(s * 0.276, 1.02, 0, 0.4, 1.56, 0.24, P.gold);
+      door.addBox(s * 0.046, 1.13, 0, 0.075, 0.39, 0.29, P.solarisGlow);
+      mid.addBox(s * 0.68, 2.36, 0, 0.32, 0.46, 0.88, P.factionGold);
+      high.addBox(s * 0.68, 2.6, 0, 0.21, 0.37, 0.66, P.pearlBright);
+    }
+    body.addBox(0, 2.08, 0, 1.81, 0.43, 0.83, P.factionPanel);
+    rib(
+      body,
+      0.21,
+      0.29,
+      [
+        [-0.56, 0.21, 0.056],
+        [-0.56, 1.61, 0.056],
+        [-0.41, 1.85, 0.042, 0.07],
+        [0, 2.02, 0, 0.067],
+        [0.41, 1.85, -0.042, 0.07],
+        [0.56, 1.61, -0.056],
+        [0.56, 0.21, -0.056],
+      ],
+      P.gold
+    );
+    body.addBox(0, 2.11, 0.46, 0.27, 0.35, 0.17, P.gold);
+    body.addBox(0, 2.11, 0.55, 0.14, 0.24, 0.06, P.solarisGlow);
+    low.addBox(0, 2.34, 0, 1.74, 0.097, 0.68, P.gold);
+    mid.addBox(0, 2.34, 0, 1.29, 0.1, 0.33, P.solarisSoft);
+    high.addBox(0, 2.43, 0, 1.39, 0.1, 0.69, P.gold);
+  } else {
+    lathe(body, 0, 0, 8, [
+      [0.2, 0.89],
+      [0.41, 0.83, P.gold],
+      [1.51, 0.75, P.pearlBright],
+      [1.69, 0.81, P.navySlate],
+      [1.88, 0.93, P.gold],
+      [1.94, 0.71, P.pearl],
+    ]);
+    const merlon = new MeshBuilder();
+    merlon.addBox(0.77, 2, 0, 0.2, 0.26, 0.26, P.factionGold);
+    merlon.addBox(0.734, 1.11, 0, 0.053, 0.41, 0.098, P.navy);
+    radial(body, merlon, 8);
+    low.addCylinder(0, 1.94, 0, 0.61, 0.59, 0.08, 8, P.navySlate);
+    const pier = new MeshBuilder();
+    rib(
+      pier,
+      0,
+      0.19,
+      [
+        [0.81, 0.2, 0.108],
+        [0.74, 0.91, 0.07],
+        [0.69, 1.54, 0.046],
+      ],
+      P.factionGold
+    );
+    radial(mid, pier, 6);
+    high.addCylinder(0, 1.65, 0, 0.802, 0.8, 0.085, 8, P.solarisGlow);
+    const turret = part('turret', [0, 1.96, 0]);
+    shell(turret, 0, -0.04, 0.13, [
+      [0, 0.92, 0.96],
+      [0.29, 0.93, 0.96, P.pearl],
+      [0.38, 0.69, 0.81, P.gold],
+    ]);
+    const barrel = part('barrel', [0, 0.23, 0.26], 'turret');
+    for (const s of sides) {
+      barrel.addBox(s * 0.146, 0, 0.38, 0.13, 0.145, 0.83, P.navySlate);
+      barrel.addBox(s * 0.146, 0, 0.81, 0.118, 0.13, 0.077, P.solarisSoft);
     }
   }
-
-  // ring: outer golden executive armillary ring hovering over the central atrium
-  const ring = new MeshBuilder();
-  addAureliaArmillaryRing(ring, 1.48, 14, 0.16, 0.48, 0.25, P);
-  addAureliaArmillaryRing(ring, 1.48, 14, 0.14, -0.48, -0.25, P);
-
-  // innerRing: counter-rotating inner golden & cyan gyroscope ring
-  const innerRing = new MeshBuilder();
-  addAureliaArmillaryRing(innerRing, 1.04, 12, 0.12, 0.82, -0.35, P);
-  addHoloRingAssembly(innerRing, 0.92, 10, 0.08, 0.1, P.solarisGlow, 0);
-
-  // researchCore: radiant hovering Solaris cyan holo-sphere pulsing rapidly during research
-  const researchCore = new MeshBuilder();
-  addAureliaCoreOrb(researchCore, 0, 0, 0, 0.56, P, P.solarisGlow);
-
-  return makeNativeModel(
-    'tech',
-    {
-      body: makePart(body),
-      ring: makePart(ring, [0, y0 + 3.65, 0]),
-      innerRing: makePart(innerRing, [0, y0 + 3.65, 0]),
-      researchCore: makePart(researchCore, [0, y0 + 3.65, 0]),
-    },
-    { w: 4, h: 3, faction: 'aurelia' }
-  );
+  return finish();
 }
 
-function buildRelayPylon(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<CpuMesh> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
-  const body = new MeshBuilder();
-  const y0 = addAureliaPad(body, 1, 1, P);
-
-  // Sleek tapered pearl-white column clasped by 4 vertical gold buttress ribs (06_economy_storage.png #7)
-  body.addPrism(0, y0 + 0.26, 0, 8, 0.62, 0.78, 0.52, P.navy);
-  body.addPrism(0, y0 + 1.48, 0, 8, 0.34, 0.56, 2.05, P.pearlBright);
-  body.addCylinder(0, y0 + 1.25, 0, 0.52, 0.54, 0.16, 8, P.factionGold);
-  body.addCylinder(0, y0 + 2.38, 0, 0.44, 0.48, 0.18, 8, P.factionGold);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-    addAureliaButtress(body, Math.cos(a) * 0.42, y0, Math.sin(a) * 0.42, a, 2.25, 0.34, 0.18, P, false);
-  }
-
-  // tetherCore: glowing cyan vertical energy core rotating gently inside the ribs
-  const tetherCore = new MeshBuilder();
-  tetherCore.addPrism(0, 0, 0, 6, 0.24, 0.24, 1.45, P.solarisGlow);
-
-  // ring: floating upper golden telemetry collar ring
-  const ring = new MeshBuilder();
-  addHoloRingAssembly(ring, 0.64, 10, 0.1, 0.12, P.factionGold, 0);
-
-  // emitterTip: blazing Solaris cyan apex beacon sphere + orbital needle
-  const emitterTip = new MeshBuilder();
-  addAureliaCoreOrb(emitterTip, 0, 0, 0, 0.34, P, P.solarisGlow);
-  emitterTip.addCylinder(0, 0.45, 0, 0.03, 0.08, 0.68, 6, P.pearlBright);
-
-  return makeNativeModel(
-    'relay_pylon',
-    {
-      body: makePart(body),
-      tetherCore: makePart(tetherCore, [0, y0 + 1.48, 0]),
-      ring: makePart(ring, [0, y0 + 2.72, 0]),
-      emitterTip: makePart(emitterTip, [0, y0 + 3.18, 0]),
-    },
-    { w: 1, h: 1, faction: 'aurelia' }
-  );
-}
-
-function buildWonder(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<CpuMesh> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
-  const body = new MeshBuilder();
-  const y0 = addAureliaPad(body, 5, 5, P);
-
-  // Stage 1 Base: Grand Sovereign Spire octagonal cathedral plinth with pointed gold arches, 4 stairs & 3 hex satellite pads (07_orbital_tech_wonder.png #5)
-  body.addPrism(0, y0 + 0.55, 0, 8, 3.25, 3.75, 1.1, P.pearl);
-  body.addPrism(0, y0 + 1.22, 0, 8, 2.95, 3.18, 0.28, P.factionGold);
-  body.addPrism(0, y0 + 2.15, 0, 8, 2.35, 2.82, 1.65, P.pearlBright);
-  // 4 grand staircases on cardinal faces
-  addAureliaSteps(body, 0, y0, 3.72, 2.05, 1.45, 1.1, 5, 'z', 1, P);
-  addAureliaSteps(body, 0, y0, -3.72, 2.05, 1.45, 1.1, 5, 'z', -1, P);
-  addAureliaSteps(body, 3.72, y0, 0, 2.05, 1.45, 1.1, 5, 'x', 1, P);
-  addAureliaSteps(body, -3.72, y0, 0, 2.05, 1.45, 1.1, 5, 'x', -1, P);
-  // 4 elevated corner hex executive satellite emitter pads
-  for (const [hx, hz] of [
-    [-3.75, 3.75],
-    [3.75, 3.75],
-    [-3.75, -3.75],
-    [3.75, -3.75],
-  ] as const) {
-    addAureliaHexPad(body, hx, y0, hz, 0.92, 0.46, P, true);
-  }
-  // 8 soaring lower golden gothic-aerospace lancet arch ribs around the plinth
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    addAureliaButtress(body, Math.cos(a) * 2.55, y0 + 0.95, Math.sin(a) * 2.55, a, 2.45, 0.72, 0.42, P, true);
-  }
-
-  // onlyTier1: Stage 1 inaugural foundation cap & golden dome seal
-  const onlyTier1 = new MeshBuilder();
-  onlyTier1.addPrism(0, y0 + 3.25, 0, 8, 1.48, 2.25, 0.62, P.factionPanel);
-  onlyTier1.addPrism(0, y0 + 3.68, 0, 8, 0.92, 1.35, 0.35, P.factionGold);
-
-  // tier2: Stage 2 rising fluted Sovereign Spire tower with tall cyan lancet windows & 4 outer spire needles
-  const tier2 = new MeshBuilder();
-  tier2.addPrism(0, y0 + 4.45, 0, 8, 1.55, 2.15, 3.15, P.pearlBright);
-  tier2.addPrism(0, y0 + 6.18, 0, 8, 1.32, 1.58, 0.42, P.factionGold);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    tier2.addBox(ca * 1.72, y0 + 4.55, sa * 1.72, 0.24, 2.65, 0.42, {
-      ...P.solarisGlow,
-      rot: [0, -a, 0],
-    });
-  }
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-    const ox = Math.cos(a) * 2.55;
-    const oz = Math.sin(a) * 2.55;
-    tier2.addPrism(ox, y0 + 3.95, oz, 6, 0.12, 0.48, 3.25, P.pearl);
-    tier2.addPrism(ox, y0 + 5.75, oz, 6, 0.04, 0.22, 1.05, P.factionGold);
-  }
-
-  // tier3: Stage 3 Sovereign Spire summit — soaring twin gilded pinnacle blades framing the apex star!
-  const tier3 = new MeshBuilder();
-  tier3.addPrism(0, y0 + 7.15, 0, 8, 1.05, 1.38, 1.65, P.pearlBright);
-  tier3.addCylinder(0, y0 + 8.05, 0, 0.85, 0.95, 0.28, 10, P.solarisGlow);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2;
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    // Tall curved golden sovereign blade prongs rising past the apex orb
-    tier3.addBeveledBox(ca * 1.12, y0 + 7.45, sa * 1.12, 0.34, 2.65, 0.48, 0.05, {
-      ...P.factionGold,
-      rot: [0, -a, 0],
-    });
-    tier3.addPrism(ca * 0.88, y0 + 9.65, sa * 0.88, 4, 0.06, 0.34, 2.25, {
-      ...P.factionGold,
-      rot: [0, -a, 0],
-    });
-  }
-
-  // crownRing: radiant hovering segmented cyan-and-gold orbital sovereignty halo
-  const crownRing = new MeshBuilder();
-  addAureliaHardlightHalo(crownRing, 2.25, 16, 0.24, 0.24, 0, P, false);
-  addHoloRingAssembly(crownRing, 1.72, 12, 0.14, 0.14, P.solarisGlow, 0.18);
-
-  // apexCore: blazing Solaris cyan star-core suspended between the sovereign blades
-  const apexCore = new MeshBuilder();
-  addAureliaCoreOrb(apexCore, 0, 0, 0, 0.72, P, P.solarisGlow);
-
-  return makeNativeModel(
-    'wonder',
-    {
-      body: makePart(body),
-      onlyTier1: makePart(onlyTier1),
-      tier2: makePart(tier2),
-      tier3: makePart(tier3),
-      crownRing: makePart(crownRing, [0, y0 + 8.95, 0]),
-      apexCore: makePart(apexCore, [0, y0 + 8.95, 0]),
-    },
-    { w: 5, h: 5, faction: 'aurelia' }
-  );
-}
-
-function buildWall(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<CpuMesh> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
-  const body = new MeshBuilder();
-  const y0 = addAureliaPad(body, 1, 1, P);
-
-  // T1-T3 core ceramic-titanium barrier core (08_walls_and_defenses.png #1-#3)
-  body.addBeveledBox(0, y0 + 0.56, 0, 1.12, 1.12, 1.12, 0.08, P.pearlBright);
-  body.addBox(0, y0 + 0.54, 0, 1.18, 0.24, 1.18, P.navy);
-  body.addBox(0, y0 + 0.54, 0, 1.2, 0.09, 1.2, P.solarisGlow);
-  for (const sx of [-0.52, 0.52]) {
-    for (const sz of [-0.52, 0.52]) {
-      body.addBox(sx, y0 + 0.58, sz, 0.22, 1.16, 0.22, P.factionGold);
-    }
-  }
-
-  const onlyTier1 = new MeshBuilder();
-  onlyTier1.addBeveledBox(0, y0 + 1.18, 0, 1.16, 0.14, 1.16, 0.03, P.factionGold);
-  onlyTier1.addBox(0, y0 + 1.26, 0, 0.72, 0.06, 0.72, P.solarisGlow);
-
-  // tier2: elevated orbital-navy arched arcade facade & golden crenellations
-  const tier2 = new MeshBuilder();
-  tier2.addBeveledBox(0, y0 + 1.46, 0, 1.18, 0.62, 1.18, 0.06, P.pearl);
-  tier2.addBox(0, y0 + 1.44, 0, 1.22, 0.36, 1.22, P.navy);
-  for (const sx of [-0.46, 0.46]) {
-    for (const sz of [-0.46, 0.46]) {
-      tier2.addBox(sx, y0 + 1.92, sz, 0.32, 0.28, 0.32, P.factionGold);
-    }
-  }
-
-  // tier3: Sovereign Aegis-Wall — sculpted gold sunburst emblem + glowing cyan Aegis ridge!
-  const tier3 = new MeshBuilder();
-  tier3.addBeveledBox(0, y0 + 2.08, 0, 1.08, 0.48, 1.08, 0.05, P.pearlBright);
-  tier3.addCylinder(0, y0 + 2.08, 0.56, 0.28, 0.28, 0.12, 8, { ...P.factionGold, axis: 'z' });
-  tier3.addCylinder(0, y0 + 2.08, -0.56, 0.28, 0.28, 0.12, 8, { ...P.factionGold, axis: 'z' });
-  tier3.addBox(0, y0 + 2.38, 0, 1.14, 0.14, 0.22, P.solarisGlow);
-  tier3.addBox(0, y0 + 2.38, 0, 0.22, 0.14, 1.14, P.solarisGlow);
-
-  const conns = addWallConnectors(y0, 0.98, P.navy, P.factionGold, P.pearlBright, P.solarisGlow, 'orbital');
-
-  return makeNativeModel(
-    'wall',
-    {
-      body: makePart(body),
-      ...conns,
-      onlyTier1: makePart(onlyTier1),
-      tier2: makePart(tier2),
-      tier3: makePart(tier3),
-    },
-    { w: 1, h: 1, faction: 'aurelia' }
-  );
-}
-
-function buildWallGate(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<CpuMesh> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
-  const body = new MeshBuilder();
-  const y0 = addAureliaPad(body, 1, 1, P);
-
-  // Illuminated convoy transit threshold + flanking pearl-and-gold arched gatehouse pylons (08_walls_and_defenses.png #4)
-  body.addBox(0, y0 + 0.04, 0, 1.42, 0.06, 1.72, P.navy);
-  for (const sx of [-0.46, 0.46]) {
-    body.addBox(sx, y0 + 0.08, 0, 0.08, 0.04, 1.64, P.solarisGlow);
-  }
-  for (const sx of [-0.68, 0.68]) {
-    body.addBeveledBox(sx, y0 + 0.92, 0, 0.38, 1.82, 0.9, 0.05, P.pearlBright);
-    body.addBox(sx, y0 + 0.92, 0, 0.42, 1.62, 0.28, P.factionGold);
-    body.addBox(sx, y0 + 0.92, 0.46, 0.12, 1.35, 0.06, P.solarisGlow);
-  }
-  // Overhead gilded bridge lintel arch
-  body.addBeveledBox(0, y0 + 1.92, 0, 1.76, 0.34, 0.9, 0.05, P.factionGold);
-  body.addBox(0, y0 + 1.94, 0.46, 0.34, 0.24, 0.08, P.solarisGlow);
-
-  // Split sliding pearl-white & gold photonic gate doors (`gateDoorL`, `gateDoorR`)
-  const gateDoorL = new MeshBuilder();
-  gateDoorL.addBeveledBox(-0.26, y0 + 0.88, 0, 0.52, 1.56, 0.22, 0.03, P.pearl);
-  gateDoorL.addBox(-0.08, y0 + 0.88, 0, 0.12, 1.44, 0.26, P.factionGold);
-  gateDoorL.addBox(-0.26, y0 + 0.88, 0, 0.24, 0.46, 0.26, P.solarisGlow);
-
-  const gateDoorR = new MeshBuilder();
-  gateDoorR.addBeveledBox(0.26, y0 + 0.88, 0, 0.52, 1.56, 0.22, 0.03, P.pearl);
-  gateDoorR.addBox(0.08, y0 + 0.88, 0, 0.12, 1.44, 0.26, P.factionGold);
-  gateDoorR.addBox(0.26, y0 + 0.88, 0, 0.24, 0.46, 0.26, P.solarisGlow);
-
-  const onlyTier1 = new MeshBuilder();
-  onlyTier1.addBox(0, y0 + 2.14, 0, 1.48, 0.1, 0.64, P.silverPearl);
-
-  const tier2 = new MeshBuilder();
-  for (const sx of [-0.68, 0, 0.68]) {
-    tier2.addBeveledBox(sx, y0 + 2.26, 0, 0.36, 0.34, 0.72, 0.04, P.factionGold);
-  }
-
-  const tier3 = new MeshBuilder();
-  addRibbedArch(tier3, 0, y0 + 2.08, 0, 1.62, 0.68, 0.14, P.factionGold, P.solarisGlow);
-
-  const conns = addWallConnectors(y0, 0.98, P.navy, P.factionGold, P.pearlBright, P.solarisGlow, 'orbital');
-
-  return makeNativeModel(
-    'wallgate',
-    {
-      body: makePart(body),
-      ...conns,
-      gateDoorL: makePart(gateDoorL),
-      gateDoorR: makePart(gateDoorR),
-      onlyTier1: makePart(onlyTier1),
-      tier2: makePart(tier2),
-      tier3: makePart(tier3),
-    },
-    { w: 1, h: 1, faction: 'aurelia' }
-  );
-}
-
-function buildWallTurret(ctx: BuildingBuilderContext, P: AureliaPalette): ModelDef<CpuMesh> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
-  const body = new MeshBuilder();
-  const y0 = addAureliaPad(body, 1, 1, P);
-
-  // Octagonal pearl-white & gold fortified bastion watch-tower (08_walls_and_defenses.png #5)
-  body.addPrism(0, y0 + 0.78, 0, 8, 0.68, 0.78, 1.56, P.pearlBright);
-  body.addPrism(0, y0 + 1.64, 0, 8, 0.78, 0.72, 0.22, P.factionGold);
-  body.addPrism(0, y0 + 0.85, 0, 8, 0.76, 0.76, 0.24, P.navy);
-  // 8 golden crenellated parapet teeth around the turret ring
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    body.addBox(Math.cos(a) * 0.72, y0 + 1.84, Math.sin(a) * 0.72, 0.22, 0.22, 0.22, {
-      ...P.factionGold,
-      rot: [0, -a, 0],
-    });
-  }
-
-  // Rotating upper rail-bastion cupola (`turret`) & twin-rail precision pulse barrel (`barrel`)
-  const turret = new MeshBuilder();
-  turret.addPrism(0, 0.24, -0.04, 6, 0.44, 0.54, 0.46, P.pearlBright);
-  turret.addBeveledBox(0, 0.32, -0.18, 0.56, 0.32, 0.48, 0.05, P.factionPanel);
-  turret.addBox(0, 0.48, -0.06, 0.42, 0.1, 0.46, P.factionGold);
-  turret.addBox(0, 0.34, 0.32, 0.32, 0.12, 0.12, P.solarisGlow);
-
-  const barrel = new MeshBuilder();
-  for (const sx of [-0.14, 0.14]) {
-    barrel.addBeveledBox(sx, 0, 0.38, 0.12, 0.14, 0.8, 0.02, P.navy);
-    barrel.addBox(sx, 0.05, 0.4, 0.05, 0.05, 0.74, P.solarisGlow);
-    barrel.addCylinder(sx, 0, 0.78, 0.08, 0.08, 0.1, 6, { ...P.factionGold, axis: 'z' });
-  }
-
-  const onlyTier1 = new MeshBuilder();
-  onlyTier1.addCylinder(0, y0 + 1.76, 0, 0.62, 0.64, 0.08, 8, P.silverPearl);
-
-  const tier2 = new MeshBuilder();
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-    addAureliaButtress(tier2, Math.cos(a) * 0.62, y0, Math.sin(a) * 0.62, a, 1.52, 0.32, 0.2, P, false);
-  }
-
-  const tier3 = new MeshBuilder();
-  addHoloRingAssembly(tier3, 0.84, 8, 0.08, 0.1, P.solarisGlow, y0 + 1.88);
-
-  const conns = addWallConnectors(y0, 0.98, P.navy, P.factionGold, P.pearlBright, P.solarisGlow, 'orbital');
-
-  return makeNativeModel(
-    'wallturret',
-    {
-      body: makePart(body),
-      ...conns,
-      turret: makePart(turret, [0, y0 + 1.78, 0]),
-      barrel: makePart(barrel, [0, 0.28, 0.26], 'turret'),
-      onlyTier1: makePart(onlyTier1),
-      tier2: makePart(tier2),
-      tier3: makePart(tier3),
-    },
-    { w: 1, h: 1, faction: 'aurelia' }
-  );
-}
-
-export function buildAureliaTechAndWallBuildings(
-  ctx: BuildingBuilderContext,
-  P: AureliaPalette
-): Record<string, ModelDef<CpuMesh>> {
+export function buildAureliaTechAndWallBuildings(ctx: Context, P: Paint) {
   return {
     radar: buildRadar(ctx, P),
     tech: buildTech(ctx, P),
     relay_pylon: buildRelayPylon(ctx, P),
     wonder: buildWonder(ctx, P),
-    wall: buildWall(ctx, P),
-    wallgate: buildWallGate(ctx, P),
-    wallturret: buildWallTurret(ctx, P),
+    wall: buildWall(ctx, P, 'wall'),
+    wallgate: buildWall(ctx, P, 'wallgate'),
+    wallturret: buildWall(ctx, P, 'wallturret'),
   };
 }

@@ -33,6 +33,8 @@ layout(location = 2) out vec4 outEmissive;
 
 uniform vec2 uFracture;
 // @include ./fracture.glsl
+// @include ./lampCadence.glsl
+// @include ./buildingLight.glsl
 
 void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
@@ -102,6 +104,10 @@ void main() {
   float unusedShadow;
   vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks, unusedShadow);
 
+  if (uVetRank < 0.0 && vFlags.x < 0.15) {
+    litColor = architecturalFill(litColor, baseColor, vWorldNormal, fogMasks.y);
+  }
+
   if (uWeatherWetness > 0.01 && vFlags.x < 0.2) {
     vec3 wv = safeNormalize(uCameraPos - vWorldPos);
     vec3 wh = safeNormalize(uSunDir + wv);
@@ -114,7 +120,9 @@ void main() {
 
   // Emissive lights, neon signage, visors, obelisk charge flare (dims cleanly when poweredOff, pops at night)
   float nightBoost = 1.0 + uWeatherNight * 0.95;
-  float emissiveAmt = vFlags.x * uEmissiveBoost * nightBoost;
+  float lamp = vFlags.x;
+  if (lamp >= 9.99) lamp = meshLamp(lamp, vWorldPos, vLocalPos, uVetRank, uEmissiveBoost);
+  float emissiveAmt = lamp * uEmissiveBoost * nightBoost;
   vec3 emissiveColor = vec3(0.0);
   if (vFlags.x > 0.1) {
     if (uEmissiveBoost < 0.25) {
@@ -151,7 +159,7 @@ void main() {
     vec3 vetGlowCol = uVetRank >= 1.5 ? vec3(0.86, 0.95, 1.0) : vec3(1.0, 0.82, 0.28);
     outGlow += vetGlowCol * (0.28 * fogVis);
   }
-  litColor = mix(litColor, outGlow, clamp(vFlags.x * 0.35 * min(uEmissiveBoost, 1.0), 0.0, 0.45) * fogVis);
+  litColor = mix(litColor, outGlow, clamp(lamp * 0.35 * min(uEmissiveBoost, 1.0), 0.0, 0.45) * fogVis);
 
   // Wave 2: Stealth Bio-Park / Sleeper concealed unit silhouette fade
   if (uStealthFade > 0.01) {

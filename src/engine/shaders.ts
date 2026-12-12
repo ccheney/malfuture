@@ -36,6 +36,8 @@ import groundMarkers from './shaders/groundMarkers.glsl?raw';
 import combat from './shaders/combat.glsl?raw';
 import unitStatus from './shaders/unitStatus.glsl?raw';
 import satScan from './shaders/satScan.glsl?raw';
+import lampCadence from './shaders/lampCadence.glsl?raw';
+import buildingLight from './shaders/buildingLight.glsl?raw';
 import fracture from './shaders/fracture.glsl?raw';
 import celEffects from './shaders/celEffects.glsl?raw';
 import blast from './shaders/blast.glsl?raw';
@@ -56,6 +58,8 @@ const resolvedCommonLighting = commonLighting.replace('// @include ./commonUbo.g
 
 function withCommonLighting(src: string): string {
   return src
+    .replace('// @include ./lampCadence.glsl', lampCadence)
+    .replace('// @include ./buildingLight.glsl', buildingLight)
     .replace('// @include ./commonLighting.glsl', `\n${resolvedCommonLighting}`)
     .replace('// @include ./commonUbo.glsl', `\n${commonUbo}`);
 }

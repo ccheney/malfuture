@@ -29,7 +29,13 @@ import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import { getRememberedScrapField } from '../../game/fogMemory.js';
 import { LAUNCHPAD_STACK, parkedStackPose } from '../../game/launchpadStack.js';
-import { computeBuildingPartTransform, shouldSkipBuildingPart, type BuildingPartTransform } from './buildingAnim.js';
+import {
+  computeBuildingPartTransform,
+  sampleBuildingDrive,
+  shouldSkipBuildingPart,
+  type BuildingPartTransform,
+} from './buildingAnim.js';
+import type { DriveClock } from './buildingDrives.js';
 import {
   isEnemySleeperHiddenToViewer,
   isEnemyUnitConcealedToViewer,
@@ -214,6 +220,12 @@ interface MeshCelUniformCache {
   lastTint: readonly [number, number, number] | null;
 }
 
+// The two geometry paths share the same instance layout. Units own ranks >= 0.
+// Buildings use -1 for running lamps and -2 for a static exposure, with no extra attribute.
+function architecturalLighting(item: RenderableItem, reduced: boolean): number {
+  return reduced || !item.liveTelemetryAllowed || item.emissiveBoost < 0.25 || item.buildProgress < 1 ? -2 : -1;
+}
+
 function bindMeshCelItemUniforms(
   ctx: RendererContext,
   gl: WebGL2RenderingContext,
@@ -262,9 +274,10 @@ function bindMeshCelItemUniforms(
       }
     }
   } else {
-    if (u.uVetRank && cache.lastVetRank !== 0.0) {
-      cache.lastVetRank = 0.0;
-      gl.uniform1f(u.uVetRank, 0.0);
+    const lighting = architecturalLighting(item, isRenderReducedMotion(ctx));
+    if (u.uVetRank && cache.lastVetRank !== lighting) {
+      cache.lastVetRank = lighting;
+      gl.uniform1f(u.uVetRank, lighting);
     }
     if (u.uVetTrimColor && cache.lastTrimColor !== null) {
       cache.lastTrimColor = null;
@@ -540,7 +553,8 @@ export const entityPassMethods = {
     allParts: ModelPartLike[] | null = null,
     cachedSm: UnitSecondaryMotion | null = null,
     cachedStateLower: string | null = null,
-    liveTelemetryAllowed = true
+    liveTelemetryAllowed = true,
+    drive?: DriveClock
   ): void {
     const role = part.role || 'body';
     const pivot = part.pivot || [0, 0, 0];
@@ -555,7 +569,7 @@ export const entityPassMethods = {
       sz = 1;
 
     if (isBuilding) {
-      computeBuildingPartTransform(part, entity, sim, time, liveTelemetryAllowed, PART_TF_SCRATCH);
+      computeBuildingPartTransform(part, entity, sim, time, liveTelemetryAllowed, PART_TF_SCRATCH, drive);
       rx = PART_TF_SCRATCH.rx;
       ry = PART_TF_SCRATCH.ry;
       rz = PART_TF_SCRATCH.rz;
@@ -655,7 +669,7 @@ export const entityPassMethods = {
         const tmpB = this._tmpMatB;
         const tmpC = this._tmpMatC;
         if (isBuilding) {
-          computeBuildingPartTransform(parentPart, entity, sim, time, liveTelemetryAllowed, PARENT_TF_SCRATCH);
+          computeBuildingPartTransform(parentPart, entity, sim, time, liveTelemetryAllowed, PARENT_TF_SCRATCH, drive);
           Mat4.fromTRS(
             tmpA,
             pPivot[0] + PARENT_TF_SCRATCH.tx,
@@ -677,7 +691,15 @@ export const entityPassMethods = {
                   : null;
             if (gpPart) {
               const gpPivot = gpPart.pivot || [0, 0, 0];
-              computeBuildingPartTransform(gpPart, entity, sim, time, liveTelemetryAllowed, GRANDPARENT_TF_SCRATCH);
+              computeBuildingPartTransform(
+                gpPart,
+                entity,
+                sim,
+                time,
+                liveTelemetryAllowed,
+                GRANDPARENT_TF_SCRATCH,
+                drive
+              );
               Mat4.fromTRS(
                 _gpTmpMat,
                 gpPivot[0] + GRANDPARENT_TF_SCRATCH.tx,
@@ -786,6 +808,10 @@ export const entityPassMethods = {
     Mat4.fromTRS(this._modelMat, item.wx, bodyTy, item.wz, bodyRx, item.yaw, bodyRz, item.sx, item.sy, item.sz);
 
     const liveTelemetry = item.liveTelemetryAllowed ?? true;
+    const drive =
+      item.isBuilding && liveTelemetry && item.model.hasDrive
+        ? sampleBuildingDrive(this, item.entity, sim, time, isRenderReducedMotion(this))
+        : undefined;
     for (let p = 0; p < parts.length; p++) {
       const part = parts[p];
       if (this._shouldSkipPart(part, item.entity, item.isBuilding, sim, liveTelemetry)) {
@@ -809,7 +835,8 @@ export const entityPassMethods = {
         parts,
         sm,
         stateLower,
-        liveTelemetry
+        liveTelemetry,
+        drive
       );
       pMats[p] = out;
     }
@@ -1012,9 +1039,9 @@ export const entityPassMethods = {
         buildingEmissiveLevel({
           type: bType,
           buildProgress: buildProg,
-          poweredOff: Boolean(b.poweredOff),
+          poweredOff: liveTelemetryAllowed && Boolean(b.poweredOff || (b.empTimer ?? 0) > 0),
           lowPowerKnown: teamLowPower,
-          charge: numVal(b.charge, 0),
+          charge: liveTelemetryAllowed ? numVal(b.charge, 0) : 0,
           yardTier,
           time,
           index: i,
@@ -1033,6 +1060,7 @@ export const entityPassMethods = {
       const rocketStage = strVal(b.rocketStage, 'empty');
       if (
         bType === 'launchpad' &&
+        liveTelemetryAllowed &&
         buildProg >= 0.99 &&
         boosterModel &&
         Array.isArray(boosterModel.parts) &&
@@ -1579,6 +1607,7 @@ export const entityPassMethods = {
     );
 
     if (canInstance && iProg) {
+      const reduced = isRenderReducedMotion(this);
       _activeGbufBatches.length = 0;
       _fallbackGbufParts.length = 0;
 
@@ -1603,6 +1632,7 @@ export const entityPassMethods = {
           }
           stealthFade = getUnitStealthFade(item.entity, sim as Parameters<typeof getUnitStealthFade>[1]);
         } else {
+          vetRank = architecturalLighting(item, reduced);
           stealthFade = item.entity?.type === 'sleeper' && item.entity?.stealthed ? 0.72 : 0.0;
         }
 

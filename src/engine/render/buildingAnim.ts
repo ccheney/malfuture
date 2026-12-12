@@ -6,10 +6,12 @@
  * telemetry purity (`liveTelemetryAllowed`).
  */
 
-import { clamp, lerp } from '../math.js';
+import { clamp } from '../math.js';
+import { animateAssembly, setAssemblyGate } from './buildingAssembly.js';
 import { BUILDINGS, POWERS, UNITS } from '../../game/config.js';
-import { LAUNCHPAD_STACK } from '../../game/launchpadStack.js';
+import { armHeightForCarriage, LAUNCHPAD_STACK } from '../../game/launchpadStack.js';
 import { numVal, optNum, strVal } from './subRendererCommon.js';
+import { advanceDrive, animateDrive, type DriveClock } from './buildingDrives.js';
 import type { ModelPartLike, RenderEntityData, RenderSimulationLike } from './programsAndBuffers.js';
 
 export interface BuildingPartTransform {
@@ -204,6 +206,74 @@ function isResearchActive(ts: TeamStateAnimLike | undefined): boolean {
   return Boolean(ts?.queues?.research && ts.queues.research.length > 0);
 }
 
+/** Caller has already established live vision. One load sample drives all linked mechanisms. */
+function machineLoad(
+  b: RenderEntityData,
+  sim: RenderSimulationLike | null | undefined,
+  team: TeamStateAnimLike | undefined,
+  progress?: number
+): number {
+  if (b.upgradingTier || b.unloading || b.processingActive || b.active) return 1;
+  switch (b.type) {
+    case 'factory':
+    case 'helipad':
+    case 'droidbay': {
+      const t = progress ?? getBuildingTrainProgress(b, sim);
+      return clamp(Math.min(t * 10, (1 - t) * 9), 0, 1);
+    }
+    case 'repairbay':
+      return (b.droneReserve ?? 0) + (b.droneDeployed ?? 0) < (b.droneMax ?? 6) ? 1 : 0;
+    case 'power':
+    case 'geotap':
+    case 'relay_pylon':
+      return clamp(
+        (team?.powerConsumed ?? 0) / Math.max(1, team?.powerProduced ?? 100) +
+          (b.furnaceStacks ?? 0) * 0.14 +
+          (b.harmonicTier ?? 0) * 0.12,
+        0.28,
+        1
+      );
+    case 'silo':
+      return clamp((team?.credits ?? 0) / Math.max(1, team?.storageCap ?? 1500), 0, 1);
+    case 'alloysilo':
+      return getAlloyFill(b, sim);
+    case 'yard':
+      return team?.queues?.building?.length ? 1 : 0;
+    case 'tech':
+      return isResearchActive(team) ? 1 : 0;
+    case 'launchpad':
+      return b.rocketStage === 'building_sat' || b.rocketStage === 'building_rocket' || b.rocketStage === 'launching'
+        ? 1
+        : 0;
+    case 'wonder':
+      return getEffectiveBuildingTier(b) / 3;
+    default:
+      return clamp((b.charge ?? 0) + (b.recoil ?? 0), 0, 1);
+  }
+}
+
+export function sampleBuildingDrive(
+  renderer: object,
+  entity: RenderEntityData,
+  sim: RenderSimulationLike | null | undefined,
+  time: number,
+  reduced: boolean
+): DriveClock {
+  const team = getTeamState(entity, sim);
+  const off = entity.poweredOff || (entity.buildProgress ?? 1) < 1 || (entity.empTimer ?? 0) > 0;
+  const speed = off ? 0 : team?.lowPower || entity.lowPower ? 0.35 : clamp(team?.powerFactor ?? 1, 0.25, 1.25);
+  const progress = off ? 0 : getBuildingTrainProgress(entity, sim);
+  return advanceDrive(
+    renderer,
+    entity,
+    time,
+    off ? 0 : machineLoad(entity, sim, team, progress),
+    speed,
+    reduced,
+    progress
+  );
+}
+
 function parseIndexedRole(role: string, prefix: string, maxIdx: number): number {
   if (role.length !== prefix.length + 1 || !role.startsWith(prefix)) return -1;
   const idx = role.charCodeAt(prefix.length) - 48;
@@ -254,6 +324,15 @@ export function shouldSkipBuildingPart(
 ): boolean {
   if (!part) return true;
   const role = part.role || 'body';
+  const tier = getEffectiveBuildingTier(entity);
+  if ((part.minTier !== undefined && tier < part.minTier) || (part.maxTier !== undefined && tier > part.maxTier)) {
+    return true;
+  }
+  // A numbered mechanism replaces its predecessor as the roofline changes.
+  if (role.startsWith('drive')) {
+    const stage = role.charCodeAt(role.length - 1) - 48;
+    return stage >= 1 && stage <= 4 && stage !== tier;
+  }
 
   // Directional wall connectors
   if (role === 'connN') return !(numVal(entity?.wallMask, 0) & 1);
@@ -262,9 +341,10 @@ export function shouldSkipBuildingPart(
   if (role === 'connW') return !(numVal(entity?.wallMask, 0) & 8);
 
   // Multi-tier architectural progression
-  const tier = getEffectiveBuildingTier(entity);
   if (role === 'onlyTier1') return tier >= 2;
   if (role === 'onlyTier2') return tier !== 2;
+  if (role === 'onlyTier3') return tier !== 3;
+  if (role === 'onlyTier4') return tier !== 4;
   if (role === 'tier2') return tier < 2;
   if (role === 'tier3') return tier < 3;
   if (role === 'tier4') return tier < 4;
@@ -276,22 +356,19 @@ export function shouldSkipBuildingPart(
     return !(liveTelemetryAllowed && numVal(entity?.upgradingTier, 0) > 0 && numVal(entity?.upgradeProgress, 0) > 0);
   }
 
-  // Active-work unit/droid/air assembly props
-  if (role === 'workUnit' || role === 'workDroid' || role === 'workAir') {
-    if (!liveTelemetryAllowed) return true;
-    const buildProg = optNum(entity?.buildProgress);
-    const constructing = buildProg !== undefined && buildProg < 1.0;
-    if (Boolean(entity?.poweredOff) || constructing) return true;
-    return getBuildingTrainProgress(entity, sim) <= 0.01;
-  }
-
-  // Launchpad weld ring (only while actively welding rocket)
-  if (role === 'weldRing') {
-    if (!liveTelemetryAllowed) return true;
-    const buildProg = optNum(entity?.buildProgress);
-    const constructing = buildProg !== undefined && buildProg < 1.0;
-    if (Boolean(entity?.poweredOff) || constructing) return true;
-    return strVal(entity?.rocketStage) !== 'building_rocket';
+  // Live workpieces and the shuttle welding collar only exist during an active job.
+  if (role === 'workUnit' || role === 'workDroid' || role === 'workAir' || role === 'weldRing') {
+    if (
+      !liveTelemetryAllowed ||
+      entity?.poweredOff ||
+      (entity?.empTimer ?? 0) > 0 ||
+      (entity?.buildProgress ?? 1) < 1
+    ) {
+      return true;
+    }
+    if (role === 'weldRing') return entity?.rocketStage !== 'building_rocket';
+    const progress = getBuildingTrainProgress(entity, sim);
+    return progress <= 0.01 || progress >= 1;
   }
 
   // Launchpad payload crane always visible
@@ -350,33 +427,6 @@ function resetTransform(out: BuildingPartTransform): void {
   out.sz = 1;
 }
 
-function setUniformScale(out: BuildingPartTransform, sc: number): void {
-  out.sx = sc;
-  out.sy = sc;
-  out.sz = sc;
-}
-
-function applyStagedGrowth(
-  out: BuildingPartTransform,
-  tp: number,
-  stage1End: number,
-  stage2End: number,
-  minScale: number,
-  midScale: number
-): number {
-  if (tp <= stage1End) {
-    const f1 = clamp(tp / stage1End, 0, 1);
-    setUniformScale(out, lerp(minScale, midScale, f1));
-    return 1;
-  }
-  if (tp <= stage2End) {
-    const f2 = clamp((tp - stage1End) / (stage2End - stage1End), 0, 1);
-    setUniformScale(out, lerp(midScale, 1.0, f2));
-    return 2;
-  }
-  return 3;
-}
-
 /**
  * Zero-allocation articulated transform computation for building parts.
  * Always resets all fields of `out` and never mutates `sim` or `entity`.
@@ -390,11 +440,13 @@ export function computeBuildingPartTransform(
   sim: RenderSimulationLike | null | undefined,
   time: number,
   liveTelemetryAllowed: boolean,
-  out: BuildingPartTransform
+  out: BuildingPartTransform,
+  drive?: DriveClock
 ): void {
   resetTransform(out);
 
   const role = part.role || 'body';
+  if (role === 'body' || role.startsWith('tier') || role.startsWith('onlyTier') || role.startsWith('conn')) return;
   const bType = strVal(entity.type);
   const buildProg = optNum(entity.buildProgress);
   const constructing = buildProg !== undefined && buildProg < 1.0;
@@ -484,13 +536,20 @@ export function computeBuildingPartTransform(
   }
 
   const ts = getTeamState(entity, sim);
-  const poweredOff = Boolean(entity.poweredOff) || constructing;
+  const poweredOff = Boolean(entity.poweredOff) || constructing || (entity.empTimer ?? 0) > 0;
   const eFaction = strVal(entity.faction);
   const lowPower = Boolean(entity.lowPower || ts?.lowPower || (eFaction && sim?.lowPower?.[eFaction]));
   const powerFactor = poweredOff ? 0.0 : lowPower ? 0.35 : clamp(numVal(ts?.powerFactor, 1.0), 0.25, 1.25);
   const seed = numVal(entity.id, 0) * 1.37;
   const tier = getEffectiveBuildingTier(entity);
   const aimYaw = constructing ? 0 : numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
+
+  if (role.startsWith('drive')) {
+    if (constructing || (poweredOff && !drive)) return;
+    const load = drive?.load ?? machineLoad(entity, sim, ts);
+    animateDrive(role, drive?.phase ?? time * powerFactor * (0.8 + 4.4 * load), load, seed, out);
+    return;
+  }
 
   // --- Multi-tier upgrade scaffolding ---
   if (role === 'upgradeRig') {
@@ -525,7 +584,7 @@ export function computeBuildingPartTransform(
   if (role === 'crusher' || role === 'kilnDrum') {
     if (!poweredOff) {
       const active = Boolean(entity.unloading || entity.processingActive);
-      out.ry = time * (active ? 5.2 : 0.8) * powerFactor;
+      out.ry = drive?.phase ?? time * (active ? 5.2 : 0.8) * powerFactor;
       if (role === 'kilnDrum' && active) {
         out.ty = Math.sin(time * 24.0 + seed) * 0.015;
       }
@@ -557,7 +616,9 @@ export function computeBuildingPartTransform(
   // --- Power, yard, relay, geothermal ---
   if (role === 'turbine' || role === 'turbine2') {
     const boost = 1.0 + clamp(numVal(entity.furnaceStacks, 0) * 0.25 + numVal(entity.harmonicTier, 0) * 0.2, 0, 1.5);
-    out.ry = (role === 'turbine' ? 3.8 : -2.9) * time * powerFactor * boost;
+    out.ry = drive
+      ? (role === 'turbine' ? 1 : -0.76) * drive.phase
+      : (role === 'turbine' ? 3.8 : -2.9) * time * powerFactor * boost;
     return;
   }
   if (role === 'heatVent') {
@@ -611,131 +672,13 @@ export function computeBuildingPartTransform(
     return;
   }
 
-  // --- Factory 3-stage fabrication choreography ---
-  if (
-    role === 'gantryBridge' ||
-    role === 'weldArmL' ||
-    role === 'weldArmR' ||
-    role === 'workUnit' ||
-    role === 'bayDoorL' ||
-    role === 'bayDoorR' ||
-    role === 'rolloutStrobe'
-  ) {
-    const tp = poweredOff ? 0 : getBuildingTrainProgress(entity, sim);
-    if (role === 'gantryBridge') {
-      if (tp > 0.01 && tp <= 0.75) {
-        out.tz = lerp(-0.72, 0.72, tp / 0.75);
-      } else if (tp > 0.75) {
-        const parkT = clamp((tp - 0.75) / 0.15, 0, 1);
-        out.tz = lerp(0.72, -0.55, parkT);
-      }
+  if (bType === 'factory' || bType === 'droidbay' || bType === 'helipad') {
+    const tp = drive?.progress ?? (poweredOff ? 0 : getBuildingTrainProgress(entity, sim));
+    if (drive && (role === 'bayDoorL' || role === 'bayDoorR' || role === 'musterGate')) {
+      setAssemblyGate(role, drive.gate, out);
       return;
     }
-    if (role === 'weldArmL' || role === 'weldArmR') {
-      const side = role === 'weldArmL' ? 1 : -1;
-      if (tp >= 0.3 && tp <= 0.78) {
-        out.rx = 0.38 + Math.sin(time * 6.5 + side) * 0.24;
-        out.ry = side * (0.28 + Math.cos(time * 4.8) * 0.22);
-        out.rz = side * (-0.32 + Math.sin(time * 8.2 + side) * 0.16);
-      } else if (tp > 0.01 && tp < 0.3) {
-        out.rx = 0.15;
-        out.rz = side * -0.12;
-      }
-      return;
-    }
-    if (role === 'workUnit') {
-      const stage = applyStagedGrowth(out, tp, 0.3, 0.78, 0.35, 0.7);
-      if (stage === 1) {
-        out.ty = (1 - clamp(tp / 0.3, 0, 1)) * 0.35;
-      } else if (stage === 3) {
-        out.tz = clamp((tp - 0.78) / 0.22, 0, 1) * 1.15;
-      }
-      return;
-    }
-    if (role === 'bayDoorL' || role === 'bayDoorR') {
-      if (tp > 0.78) {
-        const open = clamp((tp - 0.78) / 0.14, 0, 1);
-        out.tx = (role === 'bayDoorL' ? -1 : 1) * open * 0.72;
-      }
-      return;
-    }
-    // rolloutStrobe
-    if (tp > 0.78) {
-      const p = 1.0 + 0.32 * Math.abs(Math.sin(time * 14.0));
-      out.sx = p;
-      out.sy = p;
-      out.sz = p;
-    }
-    return;
-  }
-
-  // --- Droid Bay 3-stage assembly choreography ---
-  if (role === 'podLift' || role === 'fabArmL' || role === 'fabArmR' || role === 'workDroid' || role === 'musterGate') {
-    const tp = poweredOff ? 0 : getBuildingTrainProgress(entity, sim);
-    if (role === 'podLift') {
-      if (tp > 0.01 && tp <= 0.35) {
-        out.ty = lerp(-0.55, 0.0, tp / 0.35);
-      } else if (tp > 0.78) {
-        out.ty = lerp(0.0, 0.18, clamp((tp - 0.78) / 0.22, 0, 1));
-      }
-      return;
-    }
-    if (role === 'fabArmL' || role === 'fabArmR') {
-      if (tp > 0.05 && tp <= 0.78) {
-        const side = role === 'fabArmL' ? 1 : -1;
-        out.rx = 0.28 + Math.sin(time * 7.2 + side * 1.2) * 0.22;
-        out.ry = side * (0.3 + Math.cos(time * 5.5) * 0.2);
-        out.rz = side * (-0.25 + Math.sin(time * 9.0) * 0.14);
-      }
-      return;
-    }
-    if (role === 'workDroid') {
-      const stage = applyStagedGrowth(out, tp, 0.35, 0.78, 0.32, 0.68);
-      if (stage === 2) {
-        out.ry = Math.sin(time * 3.0) * 0.18;
-      } else if (stage === 3) {
-        out.tz = clamp((tp - 0.78) / 0.22, 0, 1) * 0.95;
-      }
-      return;
-    }
-    // musterGate
-    if (tp > 0.78) {
-      const open = clamp((tp - 0.78) / 0.14, 0, 1);
-      out.sy = Math.max(0.08, 1.0 - open * 0.92);
-      out.ty = open * 0.58;
-    }
-    return;
-  }
-
-  // --- Helipad 3-stage scissor-lift & umbilical booms ---
-  if (role === 'liftDeck' || role === 'workAir' || role === 'umbilicalL' || role === 'umbilicalR') {
-    const tp = poweredOff ? 0 : getBuildingTrainProgress(entity, sim);
-    if (role === 'liftDeck') {
-      if (tp > 0.01 && tp <= 0.35) {
-        out.ty = lerp(-0.65, -0.25, tp / 0.35);
-      } else if (tp > 0.35 && tp <= 0.78) {
-        out.ty = lerp(-0.25, 0.22, (tp - 0.35) / 0.43);
-      } else if (tp > 0.78) {
-        out.ty = 0.22;
-      }
-      return;
-    }
-    if (role === 'workAir') {
-      const stage = applyStagedGrowth(out, tp, 0.35, 0.78, 0.4, 0.75);
-      if (stage === 3) {
-        out.ty = clamp((tp - 0.78) / 0.22, 0, 1) * 0.65;
-      }
-      return;
-    }
-    const side = role === 'umbilicalL' ? 1 : -1;
-    if (tp > 0.01 && tp <= 0.78) {
-      out.ry = side * 0.32;
-      out.rz = side * (-0.18 + Math.sin(time * 3.5) * 0.05);
-    } else if (tp > 0.78) {
-      const ret = clamp((tp - 0.78) / 0.16, 0, 1);
-      out.ry = side * lerp(0.32, -0.42, ret);
-    }
-    return;
+    if (animateAssembly(role, bType, tp, time, seed, out)) return;
   }
 
   // --- Repair bay fab printer & drone slots ---
@@ -792,7 +735,10 @@ export function computeBuildingPartTransform(
     return;
   }
   if (role === 'catchCarriage') {
-    out.ty = constructing ? 0 : clamp(numVal(entity.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY);
+    // The flight simulation stores offsets in the old scaled pad's coordinates.
+    // The new pads are authored at 1:1, including the two moving catch pivots.
+    const offset = clamp(numVal(entity.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY);
+    out.ty = constructing ? 0 : armHeightForCarriage(offset) - LAUNCHPAD_STACK.carriagePivotY;
     return;
   }
   if (role === 'chopstickL' || role === 'chopstickR') {
@@ -804,7 +750,9 @@ export function computeBuildingPartTransform(
     const stage = strVal(entity.rocketStage);
     if (!poweredOff && stage === 'building_rocket') {
       const rp = clamp(numVal(entity.rocketProgress, 0), 0, 1);
-      out.ty = rp <= 0.55 ? (rp / 0.55) * 4.2 : 4.2 + ((rp - 0.55) / 0.45) * 3.6;
+      const booster = LAUNCHPAD_STACK.boosterHeight * (0.25 + 0.75 * Math.min(rp / 0.55, 1));
+      const ship = rp > 0.55 ? LAUNCHPAD_STACK.shipHeight * (0.25 + 0.75 * ((rp - 0.55) / 0.45)) : 0;
+      out.ty = booster + ship + LAUNCHPAD_STACK.mountY - (part.pivot?.[1] ?? LAUNCHPAD_STACK.mountY);
       out.ry = time * 2.4 * powerFactor;
     }
     return;

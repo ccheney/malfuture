@@ -1,771 +1,732 @@
-/**
- * Ironbloom Syndicate — Economy & Command Buildings (7 native-scale structures).
- *
- * Authoritative Nano Banana 3 Reference Sheets:
- *  - `docs/art-references/buildings/ironbloom/01_style_anchor.png`
- *  - `docs/art-references/buildings/ironbloom/02_yard_t1_t4.png` (`yard` T1–T4)
- *  - `docs/art-references/buildings/ironbloom/03_refinery_t1_t3.png` (`refinery` T1–T3)
- *  - `docs/art-references/buildings/ironbloom/04_extractor_t1_t3.png` (`extractor` T1–T3)
- *  - `docs/art-references/buildings/ironbloom/06_economy_storage.png` (`power`, `silo`, `alloysilo`, `geotap`)
- */
+import type { BuildingBuilderContext } from '../primitives.js';
+import { Foundry, sides, site, TAU } from './foundry.js';
+import type { IronbloomPalette } from './palette.js';
 
-import type { CpuMesh, ModelDef } from '../../models.js';
-import {
-  addDockRamp,
-  addFlangedStack,
-  addGantryFrame,
-  addHazardStripes,
-  addHoloRingAssembly,
-  addPipeRun,
-  addSlopedBunker,
-  addTrussTower,
-  addWindowBank,
-  type BuildingBuilderContext,
-} from '../primitives.js';
-import {
-  addBessemerCrucible,
-  addBlastDoor,
-  addButtressRibs,
-  addForemanCabin,
-  addFoundryVat,
-  addIronApron,
-  addRoofCatwalk,
-  addSlagTrough,
-  makeIronUpgradeRig,
-  type IronbloomPalette,
-} from './palette.js';
+function ladle(b: Foundry, x: number, y: number, z: number) {
+  const p = b.p,
+    lip = new Foundry(p);
+  lip.turn(0, 0, 0, 10, [
+    [-0.62, 0, p.iron],
+    [-0.62, 0.33, p.iron],
+    [-0.34, 0.55, p.plate],
+    [-0.18, 0.57, p.red],
+    [0.34, 0.55, p.iron],
+    [0.4, 0.59, p.steel],
+    [0.47, 0.59, p.plate],
+    [0.47, 0.48, p.rim],
+    [0.32, 0.46, p.rust],
+    [0.19, 0.45, p.lava],
+    [0.19, 0, p.hot],
+  ]);
+  b.merge(lip, x, y, z, 1.22);
+  for (const s of sides) {
+    b.addBox(x + s * 0.65, y - 0.4, z, 0.16, 0.97, 0.28, p.steel);
+    b.addPrism(x + s * 0.62, y, z, 8, 0.22, 0.22, 0.29, { ...p.plate, axis: 'x' });
+  }
+  b.pipe(
+    [
+      [x, y - 0.18, z + 0.22],
+      [x, y - 0.32, z + 0.68],
+      [x, y - 0.6, z + 0.85],
+      [x, 0.42, z + 0.94],
+    ],
+    0.09,
+    p.pulse
+  );
+}
 
-export function buildIronbloomEconomyBuildings(
-  ctx: BuildingBuilderContext,
-  p: IronbloomPalette
-): Record<string, ModelDef<CpuMesh>> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
+// 02. The first mill occupies one side of the site. Its open crane court
+// fills in at T2, becomes a double rail deck at T3 and carries the spire at T4.
+function yard(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'yard', 4, 4);
+  const yardFront = new Foundry(p);
+  yardFront.door(0, 0.2, 0, 1.62, 1.48);
+  for (const s of sides) {
+    yardFront.shell(s * 1.57, 0.2, 0.12, 0.46, 1.12, 0.58, p.plate, 0.05, 0.115);
+    yardFront.feed(s * 2.03, 1.1, 0.47, 0.56);
+  }
+  yardFront.window(0, 1.94, 0, 1.26, 0.19, 5, p.lava);
+  b.merge(yardFront, -2.52, 0, 0, 0, -Math.PI / 2);
+  b.hall(-1.44, 0.2, 0, 2.16, 2.04, 4.95, p.iron, 0.37);
+  b.hall(0.98, 0.2, -1.5, 2.77, 2.04, 1.94, p.iron, 0.37);
+  b.chimney(-1.5, 2.24, -1.47, 0.47, 2.31);
+  b.grille(-1.5, 2.24, 0.96, 0.79, 0.88);
+  b.grille(-1.5, 2.24, -0.24, 0.79, 0.72);
 
-  /* --------------------------------------------------------------------------
-   * 1. yard (4x4, T1–T4): Forge Outpost -> Union Hall -> Blast Citadel -> Iron Monolith
-   * Reference: `docs/art-references/buildings/ironbloom/02_yard_t1_t4.png`
-   * ------------------------------------------------------------------------*/
-  const yard = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 4, 4, p);
+  b.window(-1.66, 1.48, 2.48, 0.49, 0.18, 2);
 
-    // Core battered gunmetal command hall (shared base across T1–T4)
-    addSlopedBunker(body, -0.35, y0, -0.15, 5.2, 4.9, 1.85, 0.84, p.gunmetal, p.darkIron, p.deepSteel);
-    // Heavy front blast door + side furnace bay
-    addBlastDoor(body, -0.85, y0, 2.38, 1.5, 1.28, '+z', p);
-    addButtressRibs(body, -0.35, y0, 2.32, 4.4, 0.32, 1.78, 4, 'x', p.deepSteel, p.vermilion);
-    addButtressRibs(body, -3.0, y0, -0.15, 3.8, 0.34, 1.72, 3, 'z', p.deepSteel, p.vermilion);
-    // Right foundry yard apron with slag pit and ingot staging
-    addSlagTrough(body, 2.48, y0, 0.65, 1.75, 0.68, '+x', p);
-    body.addBeveledBox(2.55, y0 + 0.24, -1.65, 1.45, 0.48, 1.35, 0.04, p.darkIron);
-    body.addBox(2.55, y0 + 0.54, -1.65, 1.15, 0.14, 1.05, p.ochre);
-    // Primary rear flanged smokestack (always active)
-    addFlangedStack(body, -2.55, y0, -2.25, 0.24, 0.38, 3.85, p.gunmetal, p.vermilion, p.furnaceGlow);
-    // Exterior heavy steam manifold pipes
-    addPipeRun(
-      body,
+  for (const s of sides) {
+    b.paint(s * 1.51, 0.214, 3.18, 0.41, 0.39, p.steel);
+    b.addPrism(s * 1.51, 0.33, 3.18, 6, 0.087, 0.18, 0.23, p.plate);
+  }
+  b.addBox(0.96, 0.58, 0.98, 2.68, 0.76, 3, p.steel);
+  b.window(0.95, 0.56, 2.5, 1.92, 0.17, 3);
+  for (const x of [-2.02, 1.96]) b.addBox(x, 1.01, 2.52, 0.25, 1.58, 0.29, p.plate);
+
+  const outpost = part('onlyTier1');
+  outpost.addBox(-1.42, 2.08, 2.31, 0.65, 0.081, 0.335, { ...p.red, rot: [0.78, 0, 0] });
+  outpost.ladder(-1.06, 0.2, 2.62, 2.04);
+  outpost.hall(2.22, 0.2, 0.84, 0.82, 2.05, 3.24, p.iron, 0.18);
+  outpost.caution(0.84, 0.96, 2.31, 1.85, 0.15);
+  outpost.grille(0.87, 0.96, 1.5, 1.65, 0.65);
+  outpost.door(1, 1, -0.51, 1.24, 1.04);
+  outpost.tower(0.56, 0.96, 0.38, 0.42, 1.93, 4, p.iron);
+  part('crane', [0.56, 2.93, 0.38], null, 1, 1).jib(0, 0, 0, 2.08, 1.18);
+  const radar = part('radar', [1.56, 2.24, -1.5], null, 1, 2);
+  radar.addPrism(0, 0.14, 0, 8, 0.19, 0.28, 0.28, p.steel);
+  radar.addBox(0, 0.42, 0, 0.93, 0.32, 0.15, p.red);
+  radar.addBox(0, 0.42, 0.09, 0.7, 0.12, 0.07, p.rim);
+  part('beacon', [-1.5, 4.52, -1.13]).addBox(0, 0, 0, 0.13, 0.14, 0.12, p.pilot);
+
+  const t2 = part('tier2');
+  t2.chimney(-0.32, 2.24, -1.47, 0.44, 2.52);
+  t2.hall(0.76, 0.93, 0.96, 3.53, 1.29, 3.08);
+  for (const x of [-1.43, 1.5]) {
+    t2.addBox(x, 1.04, 2.56, 0.38, 1.68, 0.42, p.red);
+    t2.addBox(x, 2.04, 2.31, 0.38, 0.36, 0.86, { ...p.red, rot: [0.78, 0, 0] });
+    t2.addBox(x, 2.26, 0.7, 0.38, 0.17, 2.85, p.red);
+    t2.addBox(x, 0.48, 2.67, 0.46, 0.56, 0.39, p.steel);
+  }
+  t2.addBox(0, 0.79, 2.54, 1.39, 1.2, 0.14, p.black);
+  t2.window(0, 1.54, 2.56, 1.18, 0.16, 1);
+  t2.pipe(
+    [
+      [0, 0.79, 2.57],
+      [0, 0.79, 2.83],
+      [0, 0.3, 3.14],
+      [0, 0.28, 3.63],
+    ],
+    0.21,
+    p.pulse
+  );
+  t2.grille(0, 0.2, 3.19, 0.95, 0.88);
+  for (const x of [-0.48, 0, 0.48])
+    t2.pipe(
       [
-        [-2.55, y0 + 0.6, -1.85],
-        [-2.55, y0 + 1.45, -1.15],
-        [-1.85, y0 + 1.45, -1.15],
+        [x, 1.76, 2.43],
+        [x, 2.25, 2.43],
+        [x, 2.38, 2.27],
+        [x, 2.38, 1.58],
       ],
-      0.11,
-      p.deepSteel,
+      0.126
+    );
+  const office = part('onlyTier2');
+  office.shell(0.07, 2.2, 0, 1.96, 0.53, 1.53, p.steel);
+  office.shell(0.07, 2.72, 0, 2.14, 0.33, 1.72, p.iron, 0.11, -0.14);
+  office.shell(0.07, 3.05, 0, 2.52, 0.22, 2.04, p.gold, 0.15, 0, p.plate);
+  office.window(0.07, 2.89, 0.998, 2.04, 0.24, 4);
+  office.rail(0.07, 3.27, 0.86, 2.1);
+  office.rail(-1.04, 3.27, 0, 1.72, true);
+  office.addBox(-1.085, 2.917, 0, 0.116, 0.2, 1.35, p.lava);
+  office.grille(0.33, 3.27, -0.22, 0.81, 0.71);
+  office.girder(1.76, 3.08, 0, 2.2);
+  const hook = part('drivePiston2', [2.71, 1.71, 0]);
+  hook.line([0, 1.43, 0], [0, 0.05, 0], 0.037, p.seam);
+  hook.addBox(0, 0, 0, 0.17, 0.23, 0.18, p.gold);
+
+  const t3 = part('tier3');
+  t3.shell(0, 2.24, 0, 5.27, 0.23, 5.25, p.steel, 0.4, 0, p.plate);
+  t3.shell(0, 2.44, 0, 3, 0.74, 2.78, p.iron, 0.18, 0.12);
+  t3.window(0, 2.85, 1.39, 2.47, 0.34, 4);
+  for (const s of sides) {
+    t3.rail(s * 2.5, 2.44, 0, 4.27, true);
+    t3.rail(0, 2.44, s * 2.47, 4.37);
+    for (const v of sides) {
+      t3.shell(s * 2.24, 0.2, v * 2.29, 0.86, 1.87, 0.86, p.iron, 0.15, 0.08);
+      t3.shell(s * 2.24, 2.07, v * 2.29, 0.72, 0.19, 0.72, p.red);
+      t3.addBox(s * 2.24, 1.64, v * 2.64, 0.13, 0.54, 0.09, p.lava);
+    }
+  }
+  const bridge = part('onlyTier3');
+  for (const z of [-0.84, 1.68]) {
+    for (const s of sides) bridge.tower(2.1 * s, 2.44, z, 0.33, 1.48, 3);
+    for (const s of sides) bridge.girder(0, 3.98, z + s * 0.31, 4.74);
+    bridge.hoist(z * 0.45, 4.24, z, 0.63);
+  }
+  const hoop = part('holo', [0, 3.39, 0], null, 3, 3);
+  hoop.hoop(0, 0, 0, 0.89, 0.17, 0.12, p.bronze);
+  for (const s of sides) hoop.addBox(s * 0.9, 0.04, 0, 0.22, 0.15, 0.31, p.hot);
+
+  const t4 = part('tier4');
+  for (const s of sides) {
+    t4.chimney(2.1 * s, 2.44, 0.76, 0.38, 2.58);
+    t4.tower(s * 2.84, 0.2, 2.93, 0.24, 1.82, 4, p.steel);
+    t4.addBox(s * 2.84, 2.04, 2.93, 0.4, 0.28, 0.36, p.iron);
+    t4.panel(s * 2.84, 2.04, 3.12, 0.33, 0.19, p.hot);
+  }
+  for (const s of sides) {
+    const ledge = new Foundry(p);
+    ledge.addBox(-0.35, 2.75, 0, 0.53, 0.61, 0.55, p.iron);
+    ledge.addBox(-0.35, 2.92, 0, 0.55, 0.11, 0.57, p.red);
+    for (const v of sides) {
+      ledge.girder(0, 3.14, v * 0.17, 1.94);
+    }
+    ledge.line([0.81, 3.1, 0], [0.81, 2.68, 0], 0.028, p.steel);
+    ledge.addBox(0.81, 2.65, 0, 0.15, 0.16, 0.15, p.brass);
+    t4.merge(ledge, s * 2.1, 0, -0.36, 0, (-s * Math.PI) / 2);
+  }
+  t4.turn(0, 3.18, 0, 8, [
+    [0, 1.58, p.iron],
+    [1.3, 1.1, p.iron],
+    [1.41, 1.13, p.red],
+    [1.62, 0.92, p.plate],
+    [2.07, 0.86, p.iron],
+    [2.76, 0.57, p.steel],
+    [3.67, 0.34, p.plate],
+    [3.67, 0, p.hot],
+  ]);
+  for (let i = 0; i < 4; i++) {
+    const fin = new Foundry(p);
+    fin.pipe(
+      [
+        [0, 3.18, 1.57],
+        [0, 3.91, 1.49],
+        [0, 4.61, 1.01],
+        [0, 5.27, 0.93],
+        [0, 5.92, 0.61],
+        [0, 6.96, 0.35],
+      ],
+      0.29,
+      p.plate
+    );
+    fin.pipe(
+      [
+        [0, 3.18, 1.82],
+        [0, 3.91, 1.74],
+        [0, 4.61, 1.26],
+        [0, 5.27, 1.18],
+        [0, 5.92, 0.86],
+        [0, 6.96, 0.6],
+      ],
+      0.103,
+      p.pulse
+    );
+    t4.merge(fin, 0, 0, 0, 0, (i * Math.PI) / 2);
+  }
+  part('drivePulse', [0, 6.85, 0], null, 4).addPrism(0, 0.26, 0, 8, 0.12, 0.36, 0.7, p.hot);
+  return finish(
+    [
+      [-1.5, 4.55, -1.47, 1],
+      [-0.32, 4.76, -1.47, 2],
+      [-2.1, 5.02, 0.76, 4],
+      [2.1, 5.02, 0.76, 4],
+    ],
+    4.4
+  );
+}
+
+// 03. The open receiving hopper feeds the tier-three induction vessel.
+function refinery(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'refinery', 4, 3);
+  b.hall(0.82, 0.2, -1.12, 4.01, 2.14, 2.33, p.iron, 0.39);
+  for (const x of [-0.91, 2.58]) {
+    b.addBox(x, 1.14, -1.11, 0.18, 1.86, 2.44, p.red);
+    b.addBox(x, 2.27, -1.12, 0.18, 0.2, 1.84, p.red);
+  }
+  b.chimney(1.81, 2.34, -1.17, 0.42, 2.06);
+  b.grille(0.37, 2.34, -1.24, 1.03, 0.76);
+  b.hall(-0.18, 0.2, 0.93, 2.59, 1.46, 2.34);
+  b.door(-0.18, 0.2, 2.12, 1.85, 1.13);
+  b.paint(-0.18, 0.211, 2.37, 2.02, 0.56, p.plate);
+  for (const s of sides) b.lane(-0.18 + s * 0.892, 0.21, 2.37, 0.17, 0.56);
+  b.hall(1.86, 0.2, 1.03, 1.57, 1.07, 1.75, p.steel, 0.17);
+  b.window(1.85, 0.87, 1.93, 1.13, 0.21, 3);
+  for (const x of [1.39, 1.89, 2.39])
+    b.pipe(
+      [
+        [x, 1.27, 1.25],
+        [x, 1.66, 1.25],
+        [x, 1.84, 1.06],
+        [x, 1.84, -0.11],
+      ],
+      0.108
+    );
+  for (const z of [-1.72, -1.23, -0.73])
+    b.pipe([
+      [3.41, 0.2, z],
+      [3.41, 1.45, z],
+      [3.26, 1.63, z],
+      [2.77, 1.63, z],
+    ]);
+  const hopper = new Foundry(p);
+  hopper.turn(0, 0, 0, 4, [
+    [0, 0.92, p.iron],
+    [0.52, 1.39, p.plate],
+    [0.61, 1.41, p.seam],
+    [0.61, 1.23, p.rim],
+    [0.16, 0.82, p.steel],
+    [0.16, 0, p.seam],
+  ]);
+  b.merge(hopper, -0.18, 1.66, 0.87);
+  b.addCrystalCluster(-0.18, 1.88, 0.87, 7, 0.7, 1.12, {
+    seed: 123,
+    coreColor: p.crystal.color,
+    midColor: p.liquid.color,
+    emissive: 1.12,
+  });
+  const ore = part('hopperCargo', [-0.18, 1.93, 0.87]);
+  ore.addCrystalCluster(0, 0, 0, 10, 0.82, 1.82, {
+    seed: 146,
+    coreColor: p.crystal.color,
+    midColor: p.liquid.color,
+    emissive: 1.15,
+  });
+  const crusher = part('crusher', [-0.18, 2.09, 0.87]);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * TAU) / 6;
+    crusher.addBox(0.66 * Math.cos(a), 0, 0.66 * Math.sin(a), 0.19, 0.26, 0.28, { ...p.iron, rot: [0, -a, 0] });
+  }
+  part('beacon', [2.4, 2.37, -0.67]).addPrism(0, 0.1, 0, 6, 0.11, 0.15, 0.22, p.pilot);
+  const bin = part('onlyTier1');
+  bin.shell(-2.46, 0.2, -0.57, 1.64, 1.41, 2.56, p.plate, 0.09, 0, p.seam);
+  bin.paint(-2.46, 1.63, -0.57, 1.35, 2.31, p.black);
+  for (let i = 0; i < 5; i++)
+    bin.addBox(-2.46, 1.7, i * 0.41 - 1.38, 0.99, 0.22, 0.32, {
+      ...(i % 2 ? p.iron : p.rust),
+      rot: [0, 0.35, i % 2 ? 0.32 : -0.53],
+    });
+  const t2 = part('tier2');
+  t2.chimney(-0.19, 2.34, -1.17, 0.39, 1.89);
+  t2.shell(-2.44, 0.2, -0.23, 1.9, 0.63, 4.16, p.steel);
+  t2.rail(-3.27, 0.83, -0.21, 3.43, true);
+  for (let i = 0; i < 4; i++) t2.addBox(-2.19, 0.28 + i * 0.145, 2.46 - i * 0.173, 0.87, 0.158, 0.19, p.plate);
+  for (const z of [-1.21, 0.61]) {
+    t2.turn(-2.43, 0.83, z, 8, [
+      [0, 0.72, p.iron],
+      [0.23, 0.72, p.steel],
+      [0.24, 0.64, p.plate],
+      [1.97, 0.64, p.plate],
+      [2.11, 0.68, p.red],
+      [2.24, 0.67, p.iron],
+      [2.47, 0.39, p.plate],
+      [2.47, 0, p.iron],
+    ]);
+    t2.window(-2.43, 2.06, z + 0.607, 0.22, 1, 1, p.hot);
+    t2.pipe(
+      [
+        [-2.43, 3.3, z],
+        [-2.43, 3.57, z],
+        [-2.28, 3.69, z],
+        [-1.58, 3.69, z],
+        [-1.46, 3.46, z],
+        [-1.46, 0.21, z],
+      ],
+      0.079
+    );
+  }
+  const t3 = part('tier3');
+  t3.turn(0.82, 2.34, -0.22, 8, [
+    [0, 0.93, p.steel],
+    [0.37, 0.76, p.liquid],
+    [0.52, 0.97, p.iron],
+    [1.48, 0.97, p.iron],
+    [1.59, 1, p.red],
+    [2.04, 0.58, p.plate],
+    [2.11, 0.5, p.steel],
+    [2.11, 0, p.crystal],
+  ]);
+  for (let i = 0; i < 8; i++) {
+    const a = (TAU * i) / 8;
+    t3.addPrism(0.82 + 0.7 * Math.sin(a), 4.25, -0.22 + 0.7 * Math.cos(a), 6, 0.128, 0.168, 0.17, {
+      ...p.crystal,
+      rot: [0.66, a, 0],
+    });
+  }
+  for (const s of sides) {
+    const x = s < 0 ? -2.43 : 2.79;
+    const start = 0.82 + s * 0.76;
+    t3.pipe(
+      [
+        [start, 3.36, 0.04],
+        [x, 3.36, 0.04],
+        [x, 3.36, 1.41],
+        [s * 0.65, 3.36, 1.41],
+        [s * 0.65, 2.27, 1.41],
+      ],
+      0.19,
+      p.liquid
+    );
+    for (const u of [0.22, 0.73])
+      t3.addPrism(x * (1 - u) + s * 0.65 * u, 3.36, 1.41, 8, 0.236, 0.236, 0.13, { ...p.iron, axis: 'x' });
+    t3.addBox(s * 0.65, 2.27, 1.41, 0.37, 0.26, 0.37, p.steel);
+  }
+  t3.hoop(-0.18, 2.3, 0.87, 0.78, 0.19, 0.114, p.bronze, 8);
+  t3.hoop(-0.18, 3.36, 0.87, 0.68, 0.15, 0.149, p.plate, 8);
+  for (const s of sides)
+    t3.pipe(
+      [
+        [-0.18 + 0.66 * s, 2.25, 0.54],
+        [-0.18 + 0.66 * s, 3.38, 0.54],
+        [-0.18 + 0.66 * s, 3.38, 0.19],
+      ],
+      0.083,
+      p.plate
+    );
+  t3.turn(2.8, 1.19, 0.22, 8, [
+    [0, 0.43, p.steel],
+    [0.21, 0.53, p.red],
+    [1.98, 0.53, p.plate],
+    [2.23, 0.29, p.iron],
+    [2.23, 0, p.plate],
+  ]);
+  return finish(
+    [
+      [1.81, 4.4, -1.17, 1],
+      [-0.19, 4.23, -1.17, 2],
+    ],
+    3.5
+  );
+}
+
+// 04. Scrap receiving pit, magnetic lifting frame and caster.
+function extractor(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'extractor', 3, 2);
+  b.hall(0.74, 0.2, -0.76, 3.38, 1.58, 1.81, p.iron, 0.22);
+  b.chimney(1.79, 1.78, -0.86, 0.36, 1.96);
+  b.grille(1.4, 1.78, -0.2, 0.58, 0.28);
+  b.window(0.58, 1.17, 0.17, 1.77, 0.38, 5);
+  b.shell(-1.72, 0.2, -0.91, 1.36, 1.1, 1.39, p.steel);
+  b.feed(-2.34, 1.07, 0.05, 0.53);
+  b.pipe(
+    [
+      [-1.72, 1.3, -0.91],
+      [-1.72, 1.58, -0.91],
+      [-1.56, 1.73, -0.91],
+      [-0.55, 1.73, -0.91],
+    ],
+    0.12
+  );
+  const pit = part('onlyTier1');
+  pit.paint(-0.42, 0.221, 0.92, 3.54, 1.37, p.seam);
+  pit.addBox(-0.42, 0.54, 1.51, 3.64, 0.68, 0.15, p.plate);
+  for (const x of [-2.16, 1.32]) pit.addBox(x, 0.55, 0.86, 0.15, 0.71, 1.34, p.plate);
+  for (const x of [-1.89, -0.53, 0.84]) pit.shell(x, 0.2, 1.59, 0.24, 0.62, 0.38, p.steel, 0.03, 0.065);
+  const scrap = part('hopperCargo', [-0.38, 0.27, 0.87], null, 1, 2);
+  for (let i = 0; i < 20; i++) {
+    const a = i * 2.4;
+    scrap.addBox(((i % 5) - 2) * 0.6, 0.43 + 0.22 * Math.cos(a), Math.floor(i / 5) * 0.22 - 0.33, 0.66, 0.21, 0.32, {
+      ...[p.rust, p.plate, p.iron, p.bronze][i % 4],
+      rot: [a, a * 0.3, a * 0.13],
+    });
+  }
+  const drum = part('kilnDrum', [0.14, 1.78, -0.72]);
+  drum.turn(0, 0, 0, 10, [
+    [0, 0.61, p.plate],
+    [0.27, 0.51, p.plate],
+    [0.35, 0.53, p.iron],
+    [0.35, 0.37, p.rim],
+    [0.24, 0.32, p.steel],
+    [0.24, 0, p.lava],
+  ]);
+  for (let i = 0; i < 3; i++) drum.addBox(0, 0.36, 0, 0.083, 0.1, 1.02, { ...p.steel, rot: [0, (Math.PI * i) / 3, 0] });
+  const vent = part('heatVent', [1.88, 1.17, 0.08]);
+  vent.addBox(0, 0, 0.44, 1.03, 0.16, 0.93, p.red);
+  vent.grille(0, 0.08, 0.44, 0.68, 0.56);
+  b.hall(1.94, 0.2, 0.61, 1.01, 0.89, 1.15, p.plate, 0.12);
+  b.window(1.94, 0.66, 1.21, 0.63, 0.39, 4, p.pulse);
+  part('beacon', [2.29, 1.79, -0.26]).addBox(0, 0.1, 0, 0.16, 0.2, 0.16, p.pilot);
+  const smelter = part('onlyTier2');
+  smelter.merge(pit);
+  for (const x of [-0.84, -0.49]) pit.addBox(x, 1.04, 0.2, 0.052, 1.72, 0.07, p.brass);
+  for (let i = 0; i < 6; i++) pit.addBox(-0.665, 0.4 + i * 0.26, 0.21, 0.35, 0.052, 0.068, p.brass);
+  const two = part('tier2');
+  for (const x of [-2.49, 2.49]) two.tower(x, 0.2, -0.05, 0.38, 3.55, 5);
+  for (const z of [-0.37, 0.27]) two.girder(0, 3.78, z, 5.31);
+  const magnet = part('drivePiston', [-1.22, 4.03, -0.05], null, 2);
+  magnet.hoist(0, 0, 0, 0.68);
+  magnet.addPrism(0, -1.05, 0, 8, 0.22, 0.41, 0.16, p.gold);
+  for (const x of [-0.17, 0.49]) {
+    smelter.addPrism(x, 2.42, -0.66, 8, 0.11, 0.17, 0.74, p.hot);
+    smelter.pipe(
+      [
+        [x, 2.74, -0.66],
+        [x, 3.09, -0.66],
+        [x, 3.09, -1.42],
+        [x, 1.77, -1.42],
+      ],
+      0.105,
       p.copper
     );
-    // Illuminated upper furnace slit windows
-    addWindowBank(body, -0.35, y0 + 1.38, 2.15, 3.2, 0.28, 0.14, 4, p.recess, p.furnaceGlow, 'x');
-    addRoofCatwalk(body, -0.35, y0 + 2.02, -0.15, 4.2, 3.9, p);
+  }
+  const three = part('tier3');
+  three.chimney(-1.72, 1.3, -0.91, 0.33, 1.98);
+  three.addBox(-0.12, 1.42, 0.1, 3.34, 0.16, 1.25, p.plate);
+  for (const x of [-1.65, 0.02, 1.38]) three.addBox(x, 0.79, 0.35, 0.16, 1.18, 0.28, p.steel);
+  for (const z of [0.71, 1.53]) three.addBox(-0.19, 0.43, z, 3.64, 0.13, 0.086, p.plate);
+  for (const x of [-0.94, 0.83]) ladle(three, x, 2.23, 0.19);
+  three.addBox(-0.17, 0.36, 1.12, 3.39, 0.2, 0.79, p.seam);
+  for (let i = 0; i < 7; i++) three.addBox(-1.54 + i * 0.45, 0.5, 1.12, 0.32, 0.12, 0.56, i % 2 ? p.hot : p.lava);
+  return finish(
+    [
+      [1.79, 3.74, -0.86, 1],
+      [-1.72, 3.28, -0.91, 3],
+    ],
+    3.35
+  );
+}
 
-    // onlyTier1: Forge Outpost compact roof mast & low service shed
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addBeveledBox(-0.4, y0 + 2.3, -0.3, 2.2, 0.56, 1.9, 0.05, p.darkIron);
-    onlyTier1.addBox(-0.4, y0 + 2.64, -0.3, 1.8, 0.12, 1.5, p.vermilion);
-    addWindowBank(onlyTier1, -0.4, y0 + 2.34, 0.68, 1.4, 0.22, 0.1, 3, p.recess, p.amberLamp, 'x');
+// 06. The exposed axial generator is bracketed by a pair of cooling stacks
+// and the louvred exciter. Both roof impellers remain independently driven.
+function power(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'power', 3, 2);
+  for (const x of [-1.87, -0.44]) {
+    b.turn(x, 0.2, -0.76, 8, [
+      [0, 0.76, p.iron],
+      [0.75, 0.67, p.plate],
+      [0.84, 0.63, p.steel],
+      [0.84, 0, p.iron],
+    ]);
+    b.chimney(x, 1.04, -0.76, 0.58, x < -1 ? 2.38 : 2.62, p.red);
+    for (const s of sides) b.addBox(x + s * 0.4, 0.57, -0.18, 0.17, 0.79, 0.17, { ...p.steel, rot: [-0.23, 0, 0] });
+  }
+  b.hall(1.67, 0.2, -0.54, 2, 1.88, 1.94, p.plate);
+  b.window(1.67, 1.55, 0.45, 1.38, 0.19, 5);
+  for (let i = 0; i < 2; i++) {
+    const rotor = part(i ? 'turbine2' : 'turbine', [1.25 + i * 0.81, 2.1, -0.56]);
+    rotor.addPrism(0, 0.01, 0, 8, 0.34, 0.34, 0.05, p.seam);
+    for (let j = 0; j < 3; j++)
+      rotor.addBox(0, 0.056, 0, 0.099, 0.046, 0.57, { ...p.rim, rot: [0, (j * Math.PI) / 3, 0] });
+    rotor.addPrism(0, 0.084, 0, 6, 0.074, 0.11, 0.085, p.gold);
+  }
+  const vent = part('heatVent', [1.69, 1.81, 0.24]);
+  for (let i = 0; i < 4; i++) vent.addBox(i * 0.32 - 0.48, 0, 0.14, 0.24, 0.074, 0.31, { ...p.red, rot: [0.4, 0, 0] });
+  const casing = new Foundry(p);
+  casing.turn(0, 0, 0, 12, [
+    [-1.47, 0, p.iron],
+    [-1.47, 0.49, p.iron],
+    [-1.23, 0.68, p.plate],
+    [-0.87, 0.68, p.iron],
+    [-0.86, 0.78, p.steel],
+    [-0.62, 0.78, p.red],
+    [-0.54, 0.68, p.copper],
+    [0.42, 0.68, p.lava],
+    [0.5, 0.84, p.bronze],
+    [0.76, 0.84, p.plate],
+    [0.76, 0.62, p.rim],
+    [0.7, 0.61, p.steel],
+    [0.7, 0, p.hot],
+  ]);
+  b.merge(casing, 0, 1, 0.77, 0, 0, Math.PI / 2);
+  const wheel = part('driveWheel', [-0.8, 1, 0.77]);
+  wheel.addPrism(-0.17, 0, 0, 10, 0.32, 0.25, 0.43, { ...p.iron, axis: 'x' });
+  wheel.addPrism(-0.41, 0, 0, 8, 0.16, 0.16, 0.09, { ...p.gold, axis: 'x' });
+  for (let i = 0; i < 6; i++) wheel.addBox(0, 0, 0, 0.09, 1.23, 0.104, { ...p.steel, rot: [(i * Math.PI) / 6, 0, 0] });
+  for (const x of [-1.63, 1.74]) {
+    b.hall(x, 0.2, 0.92, 0.82, 0.9, 0.98, p.plate, 0.14);
+    b.window(x, 0.72, 1.44, 0.44, 0.19, 1);
+  }
+  b.pipe(
+    [
+      [-1.6, 0.59, 1.39],
+      [-1.6, 0.59, 1.65],
+      [-1.44, 0.59, 1.77],
+      [1.53, 0.59, 1.77],
+      [1.72, 0.59, 1.62],
+      [1.72, 0.59, 1.38],
+    ],
+    0.12
+  );
+  return finish([
+    [-1.87, 3.42, -0.76],
+    [-0.44, 3.66, -0.76],
+  ]);
+}
 
-    // tier2: Union Hall — vermilion armored over-ribs, second stack, cantilevered ochre foreman cabin
-    const tier2 = new MeshBuilder();
-    addButtressRibs(tier2, -0.35, y0, 2.48, 4.7, 0.42, 2.05, 4, 'x', p.vermilion, p.ochre);
-    addFlangedStack(tier2, -1.65, y0, -2.45, 0.22, 0.34, 3.65, p.gunmetal, p.vermilion, p.furnaceGlow);
-    addForemanCabin(tier2, 1.65, y0 + 2.32, 0.35, 1.55, 0.85, 1.45, p);
-    // Heavy upper deck hall replacing low T1 shed
-    addSlopedBunker(tier2, -0.45, y0 + 1.98, -0.25, 3.9, 3.4, 1.05, 0.86, p.gunmetal, p.vermilion, p.darkIron);
-    addWindowBank(tier2, -0.45, y0 + 2.58, 1.38, 2.6, 0.3, 0.14, 5, p.recess, p.furnaceGlow, 'x');
-
-    // tier3: Blast Citadel — twin ochre overhead gantry bridges & terraced furnace citadel
-    const tier3 = new MeshBuilder();
-    addGantryFrame(tier3, -0.35, y0 + 2.0, -0.15, 4.9, 3.8, 2.35, 0.22, p.ochre, p.deepSteel);
-    addSlopedBunker(tier3, -0.35, y0 + 3.05, -0.25, 2.8, 2.5, 1.25, 0.8, p.darkIron, p.gunmetal, p.vermilion);
-    addWindowBank(tier3, -0.35, y0 + 3.68, 0.92, 1.9, 0.34, 0.14, 4, p.recess, p.slagCore, 'x');
-    addWindowBank(tier3, 0.98, y0 + 3.68, -0.25, 0.14, 0.34, 1.7, 4, p.recess, p.slagCore, 'z');
-    // Armored corner floodlight stanchions
-    for (const [fx, fz] of [
-      [-3.35, 3.25],
-      [3.35, 3.25],
-    ]) {
-      addTrussTower(tier3, fx, y0, fz, 0.42, 0.42, 2.15, p.deepSteel, p.darkIron);
-      tier3.addBox(fx, y0 + 2.24, fz, 0.36, 0.22, 0.36, p.amberLamp);
-    }
-
-    // tier4: Iron Monolith — towering stepped brutalist foundry spire with molten vertical clefts & 4 stacks
-    const tier4 = new MeshBuilder();
-    addSlopedBunker(tier4, -0.35, y0 + 4.3, -0.25, 2.25, 2.1, 1.85, 0.62, p.gunmetal, p.deepSteel, p.vermilion);
-    // Vertical glowing furnace cleft spires crowning the monolith
-    for (const [sx, sz] of [
-      [-0.62, -0.62],
-      [0.62, -0.62],
-      [-0.62, 0.62],
-      [0.62, 0.62],
-    ]) {
-      tier4.addPrism(-0.35 + sx, y0 + 5.75, -0.25 + sz, 4, 0.16, 0.32, 2.2, p.darkIron);
-      tier4.addBox(-0.35 + sx * 0.72, y0 + 5.45, -0.25 + sz * 0.72, 0.16, 2.15, 0.16, p.slagCore);
-    }
-    tier4.addPrism(-0.35, y0 + 6.95, -0.25, 8, 0.24, 0.56, 1.45, p.furnaceGlow);
-    // Twin additional eastern foundry stacks for 4-stack Iron Monolith silhouette
-    addFlangedStack(tier4, 2.45, y0, -2.45, 0.22, 0.34, 3.85, p.gunmetal, p.vermilion, p.furnaceGlow);
-    addFlangedStack(tier4, 3.18, y0, -1.85, 0.18, 0.3, 3.35, p.darkIron, p.ochre, p.furnaceGlow);
-
-    // Articulated crane derrick overlooking the right foundry yard
-    const crane = new MeshBuilder();
-    crane.addCylinder(0, 0.28, 0, 0.26, 0.34, 0.56, 8, p.deepSteel);
-    crane.addBeveledBox(0, 0.68, 0.32, 0.52, 0.38, 0.72, 0.04, p.ochre);
-    crane.addBox(0, 0.85, 1.35, 0.22, 0.22, 2.45, p.ochre);
-    crane.addBox(0, 0.85, -0.58, 0.42, 0.32, 0.48, p.vermilion);
-    crane.addCylinder(0, 0.2, 2.25, 0.035, 0.035, 1.15, 6, p.deepSteel);
-    crane.addBox(0, -0.4, 2.25, 0.32, 0.24, 0.24, p.vermilion);
-
-    // Roof tactical radar dish
-    const radar = new MeshBuilder();
-    radar.addCylinder(0, 0.18, 0, 0.18, 0.24, 0.36, 8, p.deepSteel);
-    radar.addPrism(0, 0.62, 0.1, 8, 0.62, 0.18, 0.24, { ...p.chalk, rot: [0.85, 0, 0] });
-    radar.addCylinder(0, 0.72, 0.36, 0.05, 0.05, 0.28, 6, p.furnaceGlow);
-
-    // Floating union beacon/holo induction halo (visible at crown)
-    const holo = new MeshBuilder();
-    addHoloRingAssembly(holo, 0.82, 8, 0.1, 0.14, p.furnaceGlow, 0);
-
-    const beacon = new MeshBuilder();
-    beacon.addCylinder(0, 0.12, 0, 0.14, 0.18, 0.24, 6, p.beaconStrobe);
-
-    return makeNativeModel(
-      'yard',
-      {
-        body: makePart(body),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        tier3: makePart(tier3),
-        tier4: makePart(tier4),
-        upgradeRig: makeIronUpgradeRig(ctx, 4, 4, y0, 4.4, p),
-        crane: makePart(crane, [2.15, y0 + 2.02, -0.55]),
-        radar: makePart(radar, [-2.05, y0 + 2.05, 1.25]),
-        holo: makePart(holo, [-0.35, y0 + 3.45, -0.25]),
-        beacon: makePart(beacon, [-2.55, y0 + 4.02, -2.25]),
-      },
-      {
-        w: 4,
-        h: 4,
-        faction: 'ironbloom',
-        smokeAnchors: [
-          [-2.55, y0 + 3.92, -2.25, 1],
-          [-1.65, y0 + 3.72, -2.45, 2],
-        ],
-      }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 2. power (3x2): Blast-Stack Turbine
-   * Reference: `docs/art-references/buildings/ironbloom/06_economy_storage.png` (top-left)
-   * ------------------------------------------------------------------------*/
-  const power = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 3, 2, p);
-
-    // Twin massive tapered cooling / blast stacks on the left
-    addFlangedStack(body, -1.85, y0, -0.52, 0.44, 0.72, 3.25, p.gunmetal, p.vermilion, p.furnaceGlow);
-    addFlangedStack(body, -0.82, y0, -0.82, 0.38, 0.62, 3.65, p.gunmetal, p.vermilion, p.furnaceGlow);
-
-    // Armored right-flank generator hall with furnace slit windows & conduit headers
-    addSlopedBunker(body, 1.48, y0, -0.18, 2.35, 2.45, 1.55, 0.84, p.gunmetal, p.darkIron, p.deepSteel);
-    addWindowBank(body, 1.48, y0 + 0.95, 1.02, 1.5, 0.34, 0.14, 3, p.recess, p.furnaceGlow, 'x');
-    addWindowBank(body, 2.62, y0 + 0.95, -0.18, 0.14, 0.34, 1.5, 3, p.recess, p.furnaceGlow, 'z');
-    addButtressRibs(body, 1.48, y0, 1.08, 2.0, 0.24, 1.45, 3, 'x', p.deepSteel, p.vermilion);
-
-    // Central horizontal turbine housing cradle with glowing molten rotor throat
-    body.addBeveledBox(-0.28, y0 + 0.58, 0.62, 2.25, 1.12, 1.38, 0.08, p.darkIron);
-    body.addCylinder(-0.28, y0 + 0.72, 0.62, 0.66, 0.66, 1.65, 12, { ...p.deepSteel, axis: 'x' });
-    body.addCylinder(-0.28, y0 + 0.72, 0.62, 0.6, 0.6, 0.68, 12, { ...p.slagCore, axis: 'x' });
-    // Front steam return manifolds + pump blocks
-    addPipeRun(
-      body,
-      [
-        [-1.38, y0 + 0.38, 1.35],
-        [-0.28, y0 + 0.38, 1.52],
-        [1.15, y0 + 0.38, 1.35],
-      ],
-      0.12,
-      p.gunmetal,
-      p.copper
-    );
-    body.addBeveledBox(1.45, y0 + 0.32, 1.35, 0.85, 0.56, 0.62, 0.04, p.vermilion);
-
-    // Primary turbine flywheel spinning inside central furnace ring
-    const turbine = new MeshBuilder();
-    turbine.addCylinder(0, 0, 0, 0.28, 0.28, 0.18, 8, p.ochre);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      turbine.addBox(Math.cos(a) * 0.44, 0.04, Math.sin(a) * 0.44, 0.38, 0.08, 0.14, {
-        ...p.ochre,
-        rot: [0, -a, 0.22],
-      });
-    }
-
-    // Secondary exhaust extractor fan spinning inside left stack collar
-    const turbine2 = new MeshBuilder();
-    turbine2.addCylinder(0, 0, 0, 0.16, 0.16, 0.14, 8, p.vermilion);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      turbine2.addBox(Math.cos(a) * 0.26, 0, Math.sin(a) * 0.26, 0.28, 0.06, 0.1, {
-        ...p.chalk,
-        rot: [0, -a, 0],
-      });
-    }
-
-    // Articulated thermal relief louver hood atop generator hall
-    const heatVent = new MeshBuilder();
-    heatVent.addBeveledBox(0, 0.12, 0, 1.15, 0.22, 0.85, 0.03, p.darkIron);
-    heatVent.addBox(0, 0.06, 0, 0.92, 0.1, 0.64, p.furnaceGlow);
-    heatVent.addBox(0, 0.24, 0, 1.05, 0.06, 0.18, p.ochre);
-
-    return makeNativeModel(
-      'power',
-      {
-        body: makePart(body),
-        turbine: makePart(turbine, [-0.28, y0 + 1.32, 0.62]),
-        turbine2: makePart(turbine2, [-1.85, y0 + 3.18, -0.52]),
-        heatVent: makePart(heatVent, [1.48, y0 + 1.68, -0.18]),
-      },
-      {
-        w: 3,
-        h: 2,
-        faction: 'ironbloom',
-        smokeAnchors: [
-          [-1.85, y0 + 3.32, -0.52],
-          [-0.82, y0 + 3.72, -0.82],
-        ],
-      }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 3. refinery (4x3, T1–T3): Smelter Refinery -> Thermal Cracker -> Catalytic Refinery
-   * Reference: `docs/art-references/buildings/ironbloom/03_refinery_t1_t3.png`
-   * ------------------------------------------------------------------------*/
-  const refinery = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 4, 3, p);
-
-    // Main processing foundry hall (rear-right + center)
-    addSlopedBunker(body, 0.45, y0, -0.55, 5.2, 3.2, 1.75, 0.84, p.gunmetal, p.darkIron, p.deepSteel);
-    addButtressRibs(body, 0.45, y0, -2.18, 4.4, 0.28, 1.65, 4, 'x', p.vermilion, p.ochre);
-    addWindowBank(body, 2.98, y0 + 1.02, -0.55, 0.14, 0.34, 1.85, 4, p.recess, p.furnaceGlow, 'z');
-    // Front primary harvester docking bay & ramp (+Z south exit apron)
-    addDockRamp(body, -0.35, y0, 2.38, 2.2, 0.92, p.asphalt, p.ochre, p.rolloutStrobe, '+z');
-    addHazardStripes(body, -0.35, y0 + 0.04, 1.85, 2.15, 0.06, 0.22, 8, 'x', p.ochre, p.recess);
-    addBlastDoor(body, -0.35, y0, 1.25, 1.55, 1.22, '+z', p);
-
-    // Elevated riveted raw-Vitrix receiving hopper chute (center-front)
-    body.addPrism(-0.35, y0 + 1.72, 0.45, 4, 1.38, 1.02, 0.72, { ...p.deepSteel, rot: [0, Math.PI * 0.25, 0] });
-    body.addBox(-0.35, y0 + 2.08, 0.45, 1.88, 0.12, 1.48, p.darkIron);
-    // Primary flanged smokestack (rear right)
-    addFlangedStack(body, 2.15, y0, -1.55, 0.24, 0.38, 3.45, p.gunmetal, p.vermilion, p.furnaceGlow);
-    // Exterior ore slurry pipes
-    addPipeRun(
-      body,
-      [
-        [0.65, y0 + 1.4, 0.45],
-        [1.85, y0 + 1.4, 0.45],
-        [1.85, y0 + 0.5, 1.35],
-      ],
-      0.11,
-      p.deepSteel,
-      p.vermilion
-    );
-
-    // onlyTier1: Smelter Refinery open left crusher bin
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addBeveledBox(-2.55, y0 + 0.62, -0.45, 1.75, 1.24, 2.15, 0.05, p.darkIron);
-    onlyTier1.addBox(-2.55, y0 + 1.15, -0.45, 1.45, 0.22, 1.85, p.recess);
-
-    // tier2: Thermal Cracker — twin tall cracking columns on left + lateral perimeter multi-edge docking ramps!
-    const tier2 = new MeshBuilder();
-    addFoundryVat(tier2, -2.72, y0, -1.25, 0.66, 2.95, p, p.furnaceGlow);
-    addFoundryVat(tier2, -1.78, y0, -1.68, 0.56, 3.35, p, p.furnaceGlow);
-    addPipeRun(
-      tier2,
-      [
-        [-2.72, y0 + 2.75, -1.25],
-        [-1.78, y0 + 3.05, -1.68],
-        [-0.35, y0 + 2.35, -1.05],
-      ],
-      0.1,
-      p.gunmetal,
-      p.ochre
-    );
-    // Second twin smokestack
-    addFlangedStack(tier2, 2.85, y0, -1.05, 0.2, 0.32, 3.15, p.darkIron, p.vermilion, p.furnaceGlow);
-    // Perimeter multi-edge docking ramps (+X east and -X west side docks + catwalk)
-    addDockRamp(tier2, 3.38, y0, 1.25, 0.92, 1.75, p.asphalt, p.ochre, p.rolloutStrobe, '+x');
-    addDockRamp(tier2, -3.38, y0, 1.25, 0.92, 1.75, p.asphalt, p.ochre, p.rolloutStrobe, '-x');
-    addRoofCatwalk(tier2, -2.35, y0 + 1.38, 0.55, 1.85, 1.45, p);
-
-    // tier3: Catalytic Refinery — massive central octagonal catalytic dome + glowing green Vitrix bridge pipes!
-    const tier3 = new MeshBuilder();
-    tier3.addPrism(0.25, y0 + 2.75, -0.65, 8, 1.12, 1.28, 1.55, p.gunmetal);
-    tier3.addPrism(0.25, y0 + 3.65, -0.65, 8, 0.72, 1.12, 0.58, p.darkIron);
-    tier3.addCylinder(0.25, y0 + 3.98, -0.65, 0.42, 0.52, 0.16, 8, p.vitrixVat);
-    // Glowing green catalytic ports around dome
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      tier3.addCylinder(0.25 + Math.cos(a) * 1.18, y0 + 2.95, -0.65 + Math.sin(a) * 1.18, 0.16, 0.16, 0.14, 6, {
-        ...p.vitrixVat,
-        rot: [Math.PI * 0.5, -a, 0],
-      });
-    }
-    // Glowing Vitrix overhead catalytic manifolds connecting cracking columns to dome & front vat
-    addPipeRun(
-      tier3,
-      [
-        [-2.72, y0 + 2.45, -1.25],
-        [-1.35, y0 + 2.85, -0.65],
-        [0.25, y0 + 2.85, -0.65],
-      ],
-      0.16,
-      p.vitrixVat,
-      p.darkIron
-    );
-    addPipeRun(
-      tier3,
-      [
-        [0.25, y0 + 2.85, -0.65],
-        [2.05, y0 + 2.65, 0.45],
-        [2.05, y0 + 1.75, 1.15],
-      ],
-      0.15,
-      p.vitrixVat,
-      p.darkIron
-    );
-    // Luminous front catalytic reaction vat
-    tier3.addCylinder(2.05, y0 + 1.05, 1.15, 0.62, 0.68, 1.35, 10, p.vitrixVat);
-    tier3.addCylinder(2.05, y0 + 1.74, 1.15, 0.72, 0.72, 0.16, 10, p.vermilion);
-
-    // Dynamic hopperCargo: faceted glowing green Vitrix crystal cluster rising from hopper bottom
-    const hopperCargo = new MeshBuilder();
-    hopperCargo.addPrism(0, 0.42, 0, 6, 0.16, 0.42, 0.84, p.vitrixVat);
-    hopperCargo.addPrism(-0.36, 0.3, 0.12, 5, 0.1, 0.28, 0.6, { ...p.vitrixVat, rot: [0.18, 0.4, 0.24] });
-    hopperCargo.addPrism(0.38, 0.32, -0.1, 5, 0.12, 0.3, 0.64, { ...p.vitrixDeep, rot: [-0.2, 0.8, -0.22] });
-    hopperCargo.addPrism(0.08, 0.26, 0.32, 5, 0.1, 0.24, 0.52, { ...p.vitrixVat, rot: [0.25, 1.1, 0.1] });
-
-    // Spinning ore crusher rotor inside hopper
-    const crusher = new MeshBuilder();
-    crusher.addCylinder(0, 0, 0, 0.24, 0.24, 0.18, 8, p.ochre);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      crusher.addBox(Math.cos(a) * 0.48, 0, Math.sin(a) * 0.48, 0.42, 0.14, 0.12, {
-        ...p.deepSteel,
-        rot: [0, -a, 0],
-      });
-    }
-
-    const beacon = new MeshBuilder();
-    beacon.addCylinder(0, 0.12, 0, 0.15, 0.18, 0.24, 6, p.beaconStrobe);
-
-    return makeNativeModel(
-      'refinery',
-      {
-        body: makePart(body),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        tier3: makePart(tier3),
-        hopperCargo: makePart(hopperCargo, [-0.35, y0 + 1.55, 0.45]),
-        crusher: makePart(crusher, [-0.35, y0 + 1.62, 0.45]),
-        beacon: makePart(beacon, [2.15, y0 + 3.55, -1.55]),
-        upgradeRig: makeIronUpgradeRig(ctx, 4, 3, y0, 3.7, p),
-      },
-      {
-        w: 4,
-        h: 3,
-        faction: 'ironbloom',
-        smokeAnchors: [
-          [2.15, y0 + 3.52, -1.55, 1],
-          [2.85, y0 + 3.22, -1.05, 2],
-        ],
-      }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 4. silo (2x3, T1–T2): Pressurized Vat-Silo
-   * Reference: `docs/art-references/buildings/ironbloom/06_economy_storage.png` (top-right)
-   * ------------------------------------------------------------------------*/
-  const silo = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 2, 3, p);
-
-    // 4 heavy pressurized Vitrix glass-window vat frames in 2x2 cluster
-    const vatCoords: Array<[number, number]> = [
-      [-0.78, -0.95],
-      [0.78, -0.95],
-      [-0.78, 0.95],
-      [0.78, 0.95],
-    ];
-    for (const [vx, vz] of vatCoords) {
-      // Base plinth & upper dome collar
-      body.addCylinder(vx, y0 + 0.16, vz, 0.64, 0.72, 0.32, 10, p.darkIron);
-      body.addCylinder(vx, y0 + 2.02, vz, 0.56, 0.66, 0.34, 10, p.gunmetal);
-      body.addCylinder(vx, y0 + 2.24, vz, 0.28, 0.42, 0.18, 8, p.vermilion);
-      // 4 vertical cage ribs around transparent Vitrix vat chamber
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-        body.addBox(vx + Math.cos(a) * 0.6, y0 + 1.1, vz + Math.sin(a) * 0.6, 0.1, 1.72, 0.1, p.deepSteel);
-      }
-    }
-    // Cross-connecting manifold pipes
-    addPipeRun(
-      body,
-      [
-        [-0.78, y0 + 2.25, -0.95],
-        [0.78, y0 + 2.25, -0.95],
-        [0.78, y0 + 2.25, 0.95],
-        [-0.78, y0 + 2.25, 0.95],
-      ],
-      0.09,
-      p.gunmetal,
-      p.copper
-    );
-    // Front gauge panel
-    body.addBeveledBox(0, y0 + 0.58, 2.38, 1.35, 0.95, 0.48, 0.04, p.darkIron);
-    addHazardStripes(body, 0, y0 + 0.16, 2.65, 1.25, 0.12, 0.06, 6, 'x', p.ochre, p.recess);
-
-    // onlyTier1: low T1 cap rails
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addBox(0, y0 + 2.36, 0, 1.2, 0.14, 1.6, p.darkIron);
-
-    // tier2: pressurized ochre upper manifold deck & reinforced vault cage
-    const tier2 = new MeshBuilder();
-    addGantryFrame(tier2, 0, y0, 0, 3.15, 4.65, 2.65, 0.16, p.ochre, p.deepSteel);
-    tier2.addBeveledBox(0, y0 + 2.86, 0, 2.75, 0.52, 4.15, 0.05, p.gunmetal);
-    addRoofCatwalk(tier2, 0, y0 + 3.14, 0, 2.6, 3.95, p);
-    addPipeRun(
-      tier2,
-      [
-        [-0.95, y0 + 3.45, -1.45],
-        [0, y0 + 3.55, 0],
-        [0.95, y0 + 3.45, 1.45],
-      ],
-      0.14,
-      p.deepSteel,
-      p.vermilion
-    );
-
-    // Dynamic cargo: glowing green Vitrix liquid rising inside all 4 vat columns (pivot at y0 + 0.3)
-    const cargo = new MeshBuilder();
-    for (const [vx, vz] of vatCoords) {
-      cargo.addCylinder(vx, 0.8, vz, 0.52, 0.52, 1.6, 10, p.vitrixVat);
-    }
-
-    // Pulsing upper pressure relief wheel valve
-    const pressureValve = new MeshBuilder();
-    pressureValve.addCylinder(0, 0.16, 0, 0.12, 0.14, 0.32, 8, p.copper);
-    addHoloRingAssembly(pressureValve, 0.36, 8, 0.07, 0.08, p.vermilion, 0.34);
-    pressureValve.addBox(0, 0.34, 0, 0.68, 0.06, 0.07, p.ochre);
-    pressureValve.addBox(0, 0.34, 0, 0.07, 0.06, 0.68, p.ochre);
-
-    return makeNativeModel(
-      'silo',
-      {
-        body: makePart(body),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        cargo: makePart(cargo, [0, y0 + 0.3, 0]),
-        pressureValve: makePart(pressureValve, [0, y0 + 2.42, 0]),
-        upgradeRig: makeIronUpgradeRig(ctx, 2, 3, y0, 3.5, p),
-      },
-      { w: 2, h: 3, faction: 'ironbloom' }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 5. extractor (3x2, T1–T3): Blast-Furnace Smelter -> Arc Kiln -> Foundry Kiln
-   * Reference: `docs/art-references/buildings/ironbloom/04_extractor_t1_t3.png`
-   * ------------------------------------------------------------------------*/
-  const extractor = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 3, 2, p);
-
-    // Left open riveted scrap receiving pit
-    body.addBox(-1.45, y0 + 0.56, 0.12, 2.25, 1.05, 0.16, p.darkIron);
-    body.addBox(-1.45, y0 + 0.56, -1.22, 2.25, 1.05, 0.16, p.darkIron);
-    body.addBox(-2.52, y0 + 0.56, -0.55, 0.16, 1.05, 1.48, p.darkIron);
-    addButtressRibs(body, -1.45, y0, 0.24, 1.85, 0.18, 0.98, 3, 'x', p.gunmetal, p.vermilion);
-    addDockRamp(body, -1.45, y0, 1.38, 1.65, 0.72, p.asphalt, p.ochre, p.rolloutStrobe, '+z');
-
-    // Right sloped blast-furnace kiln house with roaring firebox grate
-    addSlopedBunker(body, 1.18, y0, -0.25, 2.75, 2.55, 1.72, 0.82, p.gunmetal, p.darkIron, p.deepSteel);
-    body.addBox(1.18, y0 + 1.76, -0.25, 1.45, 0.14, 1.25, p.vermilion);
-    addSlagTrough(body, 1.18, y0, 1.25, 1.05, 0.62, '+z', p);
-    // Primary rear flanged smokestack
-    addFlangedStack(body, 1.72, y0, -1.25, 0.22, 0.34, 3.35, p.gunmetal, p.vermilion, p.furnaceGlow);
-    addPipeRun(
-      body,
-      [
-        [1.72, y0 + 0.9, -0.95],
-        [2.38, y0 + 1.25, -0.25],
-        [2.38, y0 + 0.4, 0.65],
-      ],
-      0.1,
-      p.deepSteel,
-      p.copper
-    );
-
-    // onlyTier1: low dome kiln cap
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addCylinder(1.18, y0 + 1.98, -0.25, 0.52, 0.66, 0.36, 8, p.deepSteel);
-
-    // tier2: Arc Kiln — ochre overhead magnet truss gantry + twin crackling roof arc electrodes
-    const tier2 = new MeshBuilder();
-    addGantryFrame(tier2, -1.35, y0, -0.45, 2.75, 2.65, 2.85, 0.18, p.ochre, p.deepSteel);
-    // Hanging electromagnet hoist over scrap pit
-    tier2.addBox(-1.35, y0 + 2.86, -0.45, 0.62, 0.32, 0.56, p.darkIron);
-    tier2.addCylinder(-1.35, y0 + 2.25, -0.45, 0.04, 0.04, 0.98, 6, p.deepSteel);
-    tier2.addCylinder(-1.35, y0 + 1.72, -0.45, 0.42, 0.46, 0.22, 10, p.ochre);
-    tier2.addCylinder(-1.35, y0 + 1.6, -0.45, 0.34, 0.34, 0.06, 10, p.arcSpark);
-    // Twin glowing electric arc furnace electrodes atop the kiln
-    for (const ex of [0.78, 1.58]) {
-      tier2.addCylinder(ex, y0 + 2.18, -0.25, 0.22, 0.26, 0.72, 8, p.slagCore);
-      tier2.addCylinder(ex, y0 + 2.58, -0.25, 0.28, 0.28, 0.16, 8, p.copper);
-    }
-    tier2.addBox(1.18, y0 + 2.15, -0.25, 0.62, 0.12, 0.12, p.arcSpark);
-
-    // tier3: Foundry Kiln — twin tilted Bessemer converters pouring molten alloy into conveyor ingot molds!
-    const tier3 = new MeshBuilder();
-    addBessemerCrucible(tier3, 0.52, y0 + 2.55, -0.35, 0.54, 1.65, p);
-    addBessemerCrucible(tier3, 1.85, y0 + 2.55, -0.35, 0.54, 1.65, p);
-    // Glowing cast ingot conveyor track along front bay
-    tier3.addBox(1.15, y0 + 0.24, 1.15, 2.25, 0.24, 0.68, p.darkIron);
-    for (let i = 0; i < 4; i++) {
-      tier3.addBeveledBox(0.32 + i * 0.55, y0 + 0.42, 1.15, 0.38, 0.16, 0.42, 0.02, p.hotIngot);
-    }
-    // Second rear smokestack
-    addFlangedStack(tier3, 2.38, y0, -1.25, 0.18, 0.3, 3.05, p.darkIron, p.ochre, p.furnaceGlow);
-
-    // Dynamic hopperCargo: jagged scrap steel heap rising inside left pit
-    const hopperCargo = new MeshBuilder();
-    hopperCargo.addBeveledBox(0, 0.32, 0, 1.75, 0.64, 1.05, 0.06, p.rust);
-    hopperCargo.addBox(-0.35, 0.68, 0.12, 0.72, 0.24, 0.46, { ...p.gunmetal, rot: [0.15, 0.4, -0.2] });
-    hopperCargo.addBox(0.38, 0.72, -0.14, 0.66, 0.22, 0.42, { ...p.deepSteel, rot: [-0.2, -0.5, 0.18] });
-    hopperCargo.addBox(0.05, 0.82, 0.04, 0.52, 0.18, 0.36, { ...p.hotIngot, rot: [0.1, 0.9, 0.12] });
-
-    // Spinning internal kiln agitator drum
-    const kilnDrum = new MeshBuilder();
-    kilnDrum.addCylinder(0, 0, 0, 0.44, 0.44, 0.26, 8, p.copper);
-    kilnDrum.addBox(0, 0.14, 0, 0.82, 0.1, 0.14, p.ochre);
-    kilnDrum.addBox(0, 0.14, 0, 0.14, 0.1, 0.82, p.ochre);
-
-    // Thermal exhaust damper
-    const heatVent = new MeshBuilder();
-    heatVent.addBeveledBox(0, 0.1, 0, 0.78, 0.16, 0.62, 0.03, p.darkIron);
-    heatVent.addBox(0, 0.04, 0, 0.6, 0.08, 0.44, p.furnaceGlow);
-
-    const beacon = new MeshBuilder();
-    beacon.addCylinder(0, 0.1, 0, 0.13, 0.16, 0.2, 6, p.beaconStrobe);
-
-    return makeNativeModel(
-      'extractor',
-      {
-        body: makePart(body),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        tier3: makePart(tier3),
-        hopperCargo: makePart(hopperCargo, [-1.45, y0 + 0.12, -0.55]),
-        kilnDrum: makePart(kilnDrum, [1.18, y0 + 1.85, -0.25]),
-        heatVent: makePart(heatVent, [0.35, y0 + 1.78, 0.55]),
-        beacon: makePart(beacon, [1.72, y0 + 3.45, -1.25]),
-        upgradeRig: makeIronUpgradeRig(ctx, 3, 2, y0, 3.4, p),
-      },
-      {
-        w: 3,
-        h: 2,
-        faction: 'ironbloom',
-        smokeAnchors: [
-          [1.72, y0 + 3.42, -1.25, 1],
-          [2.38, y0 + 3.12, -1.25, 3],
-        ],
-      }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 6. alloysilo (3x2, T1–T2): Ingot Gantry-Bunker
-   * Reference: `docs/art-references/buildings/ironbloom/06_economy_storage.png` (bottom-left)
-   * ------------------------------------------------------------------------*/
-  const alloysilo = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 3, 2, p);
-
-    // Armored ingot vault walls forming an open-top inspection bay
-    body.addBeveledBox(0, y0 + 0.68, -1.35, 5.15, 1.36, 0.42, 0.04, p.gunmetal);
-    body.addBeveledBox(-2.45, y0 + 0.62, 0.0, 0.44, 1.24, 2.95, 0.04, p.gunmetal);
-    body.addBeveledBox(2.45, y0 + 0.62, 0.0, 0.44, 1.24, 2.95, 0.04, p.gunmetal);
-    addButtressRibs(body, 0, y0, -1.56, 4.4, 0.24, 1.32, 4, 'x', p.deepSteel, p.vermilion);
-    // Heavy steel ingot storage racks inside bay
-    for (const rx of [-1.25, 0.0, 1.25]) {
-      body.addBox(rx, y0 + 0.14, 0.05, 0.92, 0.24, 1.85, p.darkIron);
-      body.addBox(rx - 0.44, y0 + 0.56, 0.05, 0.08, 0.92, 0.08, p.deepSteel);
-      body.addBox(rx + 0.44, y0 + 0.56, 0.05, 0.08, 0.92, 0.08, p.deepSteel);
-    }
-    // Front reinforced vault gate & hazard sill
-    addBlastDoor(body, 1.35, y0, 1.52, 1.15, 1.05, '+z', p);
-    addHazardStripes(body, -1.05, y0 + 0.05, 1.58, 2.45, 0.08, 0.2, 8, 'x', p.ochre, p.recess);
-
-    // onlyTier1: low perimeter tie rails
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addBox(-2.45, y0 + 1.32, 0, 0.5, 0.14, 2.9, p.vermilion);
-    onlyTier1.addBox(2.45, y0 + 1.32, 0, 0.5, 0.14, 2.9, p.vermilion);
-
-    // tier2: towering ochre gantry crane frame & reinforced upper vault hood
-    const tier2 = new MeshBuilder();
-    addGantryFrame(tier2, 0, y0, 0, 5.15, 2.85, 2.55, 0.2, p.ochre, p.deepSteel);
-    tier2.addBeveledBox(0, y0 + 1.48, -1.32, 5.25, 0.42, 0.56, 0.04, p.vermilion);
-    addWindowBank(tier2, 0, y0 + 1.48, -1.02, 3.6, 0.2, 0.1, 6, p.recess, p.amberLamp, 'x');
-
-    // Dynamic ingotCargo: stacked rows of forged chalk-steel & glowing hot alloy ingots
-    const ingotCargo = new MeshBuilder();
-    for (const [bx, mat] of [
-      [-1.25, p.hotIngot],
-      [0.0, p.chalk],
-      [1.25, p.hotIngot],
-    ] as const) {
-      for (let row = 0; row < 3; row++) {
-        for (let col = 0; col < 2; col++) {
-          ingotCargo.addBeveledBox(
-            bx + (col === 0 ? -0.22 : 0.22),
-            0.16 + row * 0.34,
-            0.05,
-            0.36,
-            0.24,
-            1.45,
-            0.03,
-            row === 2 ? mat : p.chalk
-          );
-        }
-      }
-    }
-
-    // Overhead traversing stackerCrane hoist (moves along tx at T2!)
-    const stackerCrane = new MeshBuilder();
-    stackerCrane.addBeveledBox(0, 0, 0, 0.85, 0.32, 2.95, 0.03, p.ochre);
-    stackerCrane.addBox(0, -0.24, 0, 0.52, 0.26, 0.62, p.darkIron);
-    stackerCrane.addCylinder(0, -0.68, 0, 0.04, 0.04, 0.72, 6, p.deepSteel);
-    stackerCrane.addBox(0, -1.04, 0, 0.58, 0.16, 0.38, p.vermilion);
-
-    return makeNativeModel(
-      'alloysilo',
-      {
-        body: makePart(body),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        ingotCargo: makePart(ingotCargo, [0, y0 + 0.24, 0]),
-        stackerCrane: makePart(stackerCrane, [0, y0 + 2.66, 0]),
-        upgradeRig: makeIronUpgradeRig(ctx, 3, 2, y0, 2.9, p),
-      },
-      { w: 3, h: 2, faction: 'ironbloom' }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 7. geotap (3x3): Deep-Bore Foundry Tap
-   * Reference: `docs/art-references/buildings/ironbloom/06_economy_storage.png` (bottom-center)
-   * ------------------------------------------------------------------------*/
-  const geotap = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 3, 3, p);
-
-    // Central glowing geothermal borehole crater ringed by heavy curved pipe manifold
-    body.addPrism(0, y0 + 0.14, 0.45, 8, 1.65, 1.85, 0.28, p.darkIron);
-    body.addCylinder(0, y0 + 0.18, 0.45, 1.18, 1.18, 0.16, 12, p.recess);
-    body.addCylinder(0, y0 + 0.22, 0.45, 0.92, 0.92, 0.1, 10, p.slagCore);
-    // Heavy radial geothermal manifold pipes around the borehole
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      const r0 = 1.28;
-      const r1 = 2.08;
-      addPipeRun(
-        body,
+function silo(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'silo', 2, 3);
+  const cargo = part('cargo', [0, 0.63, 0]);
+  for (const x of [-0.79, 0.79])
+    for (const z of [-1.64, 0, 1.64]) {
+      // The dark return column keeps a low reservoir visually enclosed.
+      b.addPrism(x, 1.39, z, 8, 0.54, 0.54, 1.53, { ...p.steel, capTop: false, capBottom: false });
+      const s = Math.sign(x);
+      b.pipe(
         [
-          [Math.cos(a) * r0, y0 + 0.32, 0.45 + Math.sin(a) * r0],
-          [Math.cos(a) * r1, y0 + 0.46, 0.45 + Math.sin(a) * r1],
-          [Math.cos(a) * r1, y0 + 0.08, 0.45 + Math.sin(a) * r1],
+          [x + s * 0.91, 0.21, z + 0.31],
+          [x + s * 0.91, 1.11, z + 0.31],
+          [x + s * 0.76, 1.27, z + 0.31],
+          [x + s * 0.51, 1.27, z + 0.31],
         ],
-        0.13,
-        p.gunmetal,
-        p.copper
+        0.07,
+        p.plate
+      );
+      b.turn(x, 0.2, z, 8, [
+        [0, 0.68, p.steel],
+        [0.21, 0.63, p.plate],
+        [0.24, 0.69, p.steel],
+        [0.4, 0.69, p.iron],
+        [0.43, 0, p.seam],
+      ]);
+      b.turn(x, 2.14, z, 8, [
+        [0, 0, p.steel],
+        [0, 0.69, p.steel],
+        [0.13, 0.69, p.red],
+        [0.36, 0.41, p.plate],
+        [0.41, 0.21, p.iron],
+        [0.41, 0, p.seam],
+      ]);
+      for (const s of sides) b.addBox(x + s * 0.61, 1.39, z, 0.093, 1.54, 0.13, p.steel);
+      cargo.turn(x, 0, z, 8, [
+        [0, 0.6, p.liquid],
+        [1.43, 0.6, p.liquid],
+        [1.49, 0.59, p.crystal],
+        [1.49, 0, p.liquid],
+      ]);
+      b.pipe(
+        [
+          [x, 2.55, z],
+          [x, 2.77, z],
+          [x * 0.82, 2.88, z],
+          [0, 2.88, z],
+        ],
+        0.081
       );
     }
-
-    // Rear heavy A-frame derrick & steel catwalk deck
-    body.addBeveledBox(0, y0 + 1.05, -1.68, 4.45, 0.22, 1.55, 0.03, p.darkIron);
-    for (const sx of [-1.85, -0.65, 0.65, 1.85]) {
-      body.addBox(sx, y0 + 0.52, -1.68, 0.2, 1.05, 0.2, p.deepSteel);
+  b.pipe(
+    [
+      [0, 2.88, -1.69],
+      [0, 2.88, 1.69],
+    ],
+    0.106
+  );
+  part('onlyTier1').addPrism(0, 2.95, 0, 8, 0.23, 0.28, 0.25, p.iron);
+  const valve = part('pressureValve', [0, 3.1, 0]);
+  valve.addPrism(0, 0.027, 0, 6, 0.087, 0.098, 0.137, p.pulse);
+  valve.hoop(0, 0, 0, 0.31, 0.086, 0.07, p.red, 8);
+  for (const a of [0, Math.PI * 0.5]) valve.addBox(0, 0, 0, 0.58, 0.08, 0.063, { ...p.brass, rot: [0, a, 0] });
+  const t2 = part('tier2');
+  for (const s of sides)
+    for (const v of sides) {
+      t2.addBox(s * 1.51, 1.61, v * 1.21 - 1.25, 0.18, 2.82, 0.18, p.brass);
+      t2.line([s * 1.51, 2.28, v * 1.21 - 1.25], [s * 0.93, 2.95, v * 1.21 - 1.25], 0.094, p.bronze);
     }
-    addRoofCatwalk(body, 0, y0 + 1.18, -1.68, 4.3, 1.4, p);
-    // Derrick mast stanchion supporting the pump jack rocker pivot
-    addTrussTower(body, 0, y0 + 1.12, -1.25, 1.15, 0.95, 1.85, p.gunmetal, p.vermilion);
-    // Twin rear steam exhaust pipes
-    addFlangedStack(body, -1.95, y0 + 1.12, -1.75, 0.12, 0.18, 1.42, p.gunmetal, p.vermilion, p.furnaceGlow);
-    addFlangedStack(body, 1.85, y0 + 1.12, -1.75, 0.12, 0.18, 1.22, p.darkIron, p.ochre, p.furnaceGlow);
-
-    // Spinning spiral heavy boreHead auger plunging into glowing magma pit
-    const boreHead = new MeshBuilder();
-    boreHead.addCylinder(0, 0.85, 0, 0.32, 0.36, 2.25, 10, p.copper);
-    boreHead.addCone(0, -0.58, 0, 0.38, 0.85, 8, { ...p.deepSteel, rot: [Math.PI, 0, 0] });
-    for (let i = 0; i < 4; i++) {
-      boreHead.addCylinder(0, -0.25 + i * 0.34, 0, 0.46, 0.34, 0.14, 8, i % 2 === 0 ? p.ochre : p.gunmetal);
-    }
-    boreHead.addCylinder(0, 1.98, 0, 0.44, 0.44, 0.24, 8, p.vermilion);
-
-    // Towering ochre hydraulic pumpArm rocker beam pivoting smoothly
-    const pumpArm = new MeshBuilder();
-    pumpArm.addBeveledBox(0, 0.12, 0.35, 0.56, 0.46, 2.85, 0.05, p.ochre);
-    pumpArm.addBeveledBox(0, 0.04, 1.68, 0.72, 0.78, 0.58, 0.05, p.vermilion);
-    pumpArm.addBox(0, 0.14, -1.05, 0.68, 0.54, 0.62, p.darkIron);
-    pumpArm.addCylinder(0, 0.12, 0, 0.34, 0.34, 0.78, 8, { ...p.deepSteel, axis: 'x' });
-
-    // Pulsing steam relief valve atop right manifold deck
-    const ventValve = new MeshBuilder();
-    ventValve.addCylinder(0, 0.24, 0, 0.2, 0.26, 0.48, 8, p.gunmetal);
-    ventValve.addCylinder(0, 0.52, 0, 0.32, 0.32, 0.12, 8, p.vermilion);
-    ventValve.addCylinder(0, 0.62, 0, 0.18, 0.18, 0.1, 8, p.furnaceGlow);
-
-    return makeNativeModel(
-      'geotap',
-      {
-        body: makePart(body),
-        boreHead: makePart(boreHead, [0, y0 + 0.88, 0.45]),
-        pumpArm: makePart(pumpArm, [0, y0 + 2.95, -1.15]),
-        ventValve: makePart(ventValve, [1.22, y0 + 1.18, -1.55]),
-      },
-      {
-        w: 3,
-        h: 3,
-        faction: 'ironbloom',
-        smokeAnchors: [
-          [-1.95, y0 + 2.58, -1.75],
-          [1.85, y0 + 2.38, -1.75],
-        ],
-      }
+  t2.shell(0, 2.83, -1.26, 3.33, 0.16, 2.6, p.steel, 0.09, 0, p.plate);
+  for (const s of sides) {
+    t2.rail(1.58 * s, 2.99, -1.26, 2.26, true);
+    t2.pipe(
+      [
+        [s * 1.35, 2.99, -0.87],
+        [s * 1.35, 3.44, -0.87],
+        [s * 1.21, 3.58, -0.87],
+        [0.25 * s, 3.58, -0.87],
+        [0, 3.55, -0.87],
+      ],
+      0.15
     );
-  })();
+  }
+  t2.rail(0, 2.99, -2.47, 3.1);
+  t2.grille(0, 3, -1.89, 1.48, 0.71);
+  t2.addPrism(0, 3.6, -0.87, 8, 0.21, 0.3, 0.52, p.iron);
+  t2.addPrism(0, 3.89, -0.87, 8, 0.18, 0.18, 0.08, p.hot);
+  return finish(undefined, 2.9);
+}
 
-  return { yard, power, refinery, silo, extractor, alloysilo, geotap };
+function alloysilo(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'alloysilo', 3, 2);
+  const cargo = part('ingotCargo', [0, 0.34, 0]);
+  for (const x of [-1.29, 1.29]) {
+    b.addBox(x, 0.27, 0, 1.89, 0.14, 2.85, p.steel);
+    for (const z of [-1.36, 1.36]) {
+      for (const s of sides) b.addBox(x + 0.88 * s, 0.98, z, 0.13, 1.5, 0.14, p.bronze);
+      for (const y of [0.98, 1.64]) b.addBox(x, y, z, 1.9, 0.09, 0.1, p.iron);
+    }
+    for (const s of [-1, 0, 1])
+      for (let i = 0; i < 3; i++)
+        cargo.shell(
+          x + s * 0.55,
+          i * 0.44,
+          0,
+          0.5,
+          0.41,
+          2.44,
+          i === 2 && x < 0 ? p.hot : i === 1 ? p.plate : p.rim,
+          0.07,
+          0.07
+        );
+    b.shell(x * 1.92, 0.2, 0, 0.48, 1.43, 3.03, p.iron, 0.08, 0.08);
+    b.window(x * 1.92, 1.21, 1.48, 0.14, 0.52, 1);
+    for (const z of [-1.22, 0, 1.22]) b.shell(x * 2.02, 0.2, z, 0.42, 1.38, 0.28, p.plate, 0.039, 0.07);
+  }
+  const one = part('onlyTier1');
+  for (const z of [-1.24, 1.24]) one.addBox(0, 1.76, z, 5.25, 0.14, 0.15, p.red);
+  const two = part('tier2');
+  for (const s of sides) {
+    two.tower(s * 2.44, 1.62, 0, 0.31, 1.15, 3);
+    two.girder(0, 2.73, s * 0.37, 5.21);
+    two.addBox(0, 1.42, s * 1.51, 4.98, 0.3, 0.18, p.plate);
+    two.addBox(0, 1.46, s * 1.61, 1.06, 0.105, 0.06, p.hot);
+    two.door(s * 1.28, 0.2, 1.5, 1.68, 1.15);
+  }
+  part('stackerCrane', [0, 3.04, 0], null, 2).hoist(0, 0, 0, 0.97);
+  return finish(undefined, 2.6);
+}
+
+function geotap(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'geotap', 3, 3);
+  b.turn(0, 0.22, 0.49, 12, [
+    [0, 1.98, p.steel],
+    [0.44, 1.82, p.iron],
+    [0.44, 1.55, p.plate],
+    [0.11, 1.32, p.rust],
+    [0.09, 1.14, p.lava],
+    [0.09, 0, p.hot],
+  ]);
+  b.hoop(0, 0.47, 0.49, 1.98, 0.17, 0.16, p.copper);
+  for (let i = 0; i < 12; i++) {
+    const a = (i * TAU) / 12;
+    b.addBox(Math.sin(a) * 1.87, 0.51, 0.49 + Math.cos(a) * 1.87, 0.19, 0.56, 0.53, { ...p.plate, rot: [0, a, 0] });
+  }
+  for (const s of sides) {
+    b.hall(1.74 * s, 0.2, -1.69, 1.56, 1.31, 1.53, p.steel, 0.18);
+    b.chimney(1.83 * s, 1.51, -1.74, 0.24, 1.05);
+    b.rail(s * 2.39, 1.51, -1.69, 1.19, true);
+    b.feed(s * 2.23, 1.12, -0.55, 0.56);
+    b.line([s * 0.83, 0.3, -1.67], [s * 0.59, 3.41, -0.98], 0.22, p.plate);
+    b.line([s * 0.83, 0.3, -0.57], [s * 0.59, 3.41, -0.98], 0.14, p.bronze);
+  }
+  for (const x of [-0.83, 0.83]) {
+    b.addBox(x, 0.91, -1.55, 0.37, 1.38, 0.61, p.steel);
+    b.addPrism(x, 1.26, -1.47, 8, 0.25, 0.25, 0.47, { ...p.plate, axis: 'x' });
+  }
+  const arm = part('pumpArm', [0, 3.32, -1.02]);
+  arm.addPrism(0, 0, 0, 8, 0.27, 0.27, 1.66, { ...p.iron, axis: 'x' });
+  for (const s of sides) {
+    arm.addBox(s * 0.35, 0, 0.51, 0.23, 0.36, 2.39, p.gold);
+    arm.line([0.35 * s, 0, -0.64], [0.35 * s, -1.5, -0.85], 0.12, p.rim);
+  }
+  arm.addPrism(0, 0, 1.51, 8, 0.25, 0.25, 0.98, { ...p.bronze, axis: 'x' });
+  arm.addPrism(0, -0.51, 1.51, 8, 0.18, 0.18, 1.06, p.rim);
+  const head = part('boreHead', [0, 0.92, 0.49]);
+  head.turn(0, 0, 0, 8, [
+    [-0.69, 0.05, p.iron],
+    [0.16, 0.34, p.copper],
+    [0.26, 0.26, p.plate],
+    [0.34, 0.47, p.steel],
+    [1.19, 0.47, p.red],
+    [1.43, 0.38, p.iron],
+    [1.43, 0.2, p.rim],
+    [0.82, 0.2, p.steel],
+  ]);
+  for (let i = 0; i < 3; i++)
+    head.addPrism(0, i * 0.26 - 0.4, 0, 8, 0.24 + 0.07 * i, 0.22 + 0.07 * i, 0.09, {
+      ...p.steel,
+      rot: [0.22, i * 2, 0],
+    });
+  part('ventValve', [1.45, 1.6, -1.29]).addPrism(0, 0.15, 0, 6, 0.19, 0.14, 0.31, p.gold);
+  return finish([
+    [-1.83, 2.56, -1.74],
+    [1.83, 2.56, -1.74],
+  ]);
+}
+
+export function buildIronbloomEconomyBuildings(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  return {
+    yard: yard(ctx, p),
+    power: power(ctx, p),
+    refinery: refinery(ctx, p),
+    extractor: extractor(ctx, p),
+    silo: silo(ctx, p),
+    alloysilo: alloysilo(ctx, p),
+    geotap: geotap(ctx, p),
+  };
 }

@@ -4,6 +4,9 @@
  */
 
 import { destructionColor } from './destruction.js';
+import { getBuildingTrainProgress, getEffectiveBuildingTier } from './buildingAnim.js';
+import { buildingLightColor } from './buildingWorkFx.js';
+import { isRenderReducedMotion } from './postProcess.js';
 import { TILE_SIZE, clamp, lerp, Mat4, Vec3 } from '../math.js';
 import { COMMON_LIGHTING_UBO_BINDING, COMMON_LIGHTING_UBO_FLOATS } from '../gl.js';
 import {
@@ -712,11 +715,12 @@ export const lightingMethods = {
       );
     };
     const simTime = typeof sim?.time === 'number' ? sim.time : (sim?.tick ?? 0) * 0.05;
+    const still = isRenderReducedMotion(this);
     const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
     const visSim = sim as unknown as VisibilitySimLike | null | undefined;
     for (let i = 0; i < bldgs.length; i++) {
       const b = bldgs[i];
-      if (!b || (b.hp ?? 0) <= 0 || b.poweredOff) continue;
+      if (!b || (b.hp ?? 0) <= 0 || b.poweredOff || (b.empTimer ?? 0) > 0) continue;
       const buildProg = b.buildProgress ?? 1;
       if (buildProg < 0.25) continue;
       if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, this.ignoreFog)) {
@@ -735,15 +739,51 @@ export const lightingMethods = {
         : buildProg < 0.99
           ? 0.4 + 0.6 * buildProg
           : 1.0;
-      if (b.type === 'yard') pushBldgLight(bx, by + 4.5, bz, 1.0, 0.78, 0.34, 15.0, 0.85 * powerMult, d2);
+      const light = buildingLightColor(b.faction || teamState?.faction || 'ironbloom');
+      if (b.type === 'factory' || b.type === 'droidbay' || b.type === 'helipad') {
+        const p = getBuildingTrainProgress(b, sim);
+        if (p < 0.12 || p > 0.83 || buildProg < 1) continue;
+        // The moving workpiece throws a pool of reflected light on the lane and gantry.
+        const ramp = clamp(Math.min(p - 0.12, 0.83 - p) * 9, 0, 1);
+        const pulse = still ? 1 : 1 + 0.22 * Math.sin(simTime * 14 + i * 3.7);
+        const travel = b.type === 'factory' ? 1.2 * Math.sin((p - 0.12) * 4.4) - 0.48 : 0.52;
+        const yaw = typeof b.yaw === 'number' ? b.yaw : 0;
+        pushBldgLight(
+          bx + Math.sin(yaw) * travel,
+          by + (b.type === 'helipad' ? 2.5 : 1.5),
+          bz + Math.cos(yaw) * travel,
+          light[0],
+          light[1],
+          light[2],
+          5.4,
+          2.45 * ramp * pulse * powerMult,
+          d2
+        );
+      } else if (b.type === 'yard')
+        pushBldgLight(
+          bx,
+          by + 2 + getEffectiveBuildingTier(b) * 0.86,
+          bz,
+          light[0],
+          light[1],
+          light[2],
+          15,
+          0.85 * powerMult,
+          d2
+        );
       else if (b.type === 'power' || b.type === 'reactor' || b.type === 'geotap')
-        pushBldgLight(bx, by + 3.4, bz, 0.28, 0.96, 1.0, 12.5, 0.85 * powerMult, d2);
+        pushBldgLight(bx, by + 2.45, bz, light[0], light[1], light[2], 11, 0.85 * powerMult, d2);
+      else if (
+        (b.type === 'tech' && teamState?.queues?.research?.length) ||
+        (b.type === 'extractor' && b.processingActive)
+      )
+        pushBldgLight(bx, by + 3, bz, light[0], light[1], light[2], 8, 1.2 * powerMult, d2);
       else if (b.type === 'refinery') pushBldgLight(bx, by + 3.2, bz, 0.36, 1.0, 0.56, 12.0, 0.72 * powerMult, d2);
       else if (b.type === 'obelisk' || b.type === 'emptower' || b.type === 'aegis_dome')
         pushBldgLight(bx, by + 4.2, bz, 0.55, 0.72, 1.0, 13.0, 0.9 * powerMult, d2);
       else if (b.type === 'artillery') pushBldgLight(bx, by + 3.6, bz, 1.0, 0.68, 0.28, 12.0, 0.78 * powerMult, d2);
       else if (b.type === 'wonder' || b.type === 'superweapon')
-        pushBldgLight(bx, by + 6.0, bz, 1.0, 0.54, 0.22, 18.0, 1.15 * powerMult, d2);
+        pushBldgLight(bx, by + 6.0, bz, light[0], light[1], light[2], 18.0, 1.15 * powerMult, d2);
     }
     bldgLights.sort((a, b) => a.d2 - b.d2);
     for (let i = 0; i < bldgLights.length && count < 11; i++) {

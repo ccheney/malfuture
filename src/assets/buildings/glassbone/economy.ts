@@ -1,805 +1,951 @@
-/**
- * Glassbone Collective — Economy & Command Structures (7 buildings, nativeScale).
- *
- * Authoritative Nano Banana 3 references:
- *   - `docs/art-references/buildings/glassbone/01_style_anchor.png`
- *   - `docs/art-references/buildings/glassbone/02_yard_t1_t4.png` (`yard` T1-T4)
- *   - `docs/art-references/buildings/glassbone/03_refinery_t1_t3.png` (`refinery` T1-T3)
- *   - `docs/art-references/buildings/glassbone/04_extractor_t1_t3.png` (`extractor` T1-T3)
- *   - `docs/art-references/buildings/glassbone/06_economy_storage.png` (`power`, `silo`, `alloysilo`, `geotap`)
- */
-
-import type { CpuMesh, ModelDef } from '../../models.js';
+/** Glassbone command and processing structures. Sheets 02–04 and 06. */
+import { MeshBuilder } from '../../../engine/meshBuilder.js';
+import type { BuildingBuilderContext } from '../primitives.js';
+import type { GlassbonePalette } from './palette.js';
 import {
-  addArticulatedArm,
-  addDockRamp,
-  addHoloRingAssembly,
-  addPipeRun,
-  addUpgradeScaffold,
-  addWindowBank,
-  type BuildingBuilderContext,
-} from '../primitives.js';
-import {
-  addConduitArc,
-  addFacetedButtressRing,
-  addGlassboneBase,
-  addLevCrystal,
-  addStealthFin,
-  type GlassbonePalette,
-} from './palette.js';
+  aerial,
+  dais,
+  diagonal,
+  guideway,
+  halo,
+  hangar,
+  jewel,
+  mirror,
+  paint,
+  radial,
+  rib,
+  ring,
+  roof,
+  servo,
+  sides,
+  structure,
+} from './architecture.js';
 
-export function buildGlassboneEconomy(
-  ctx: BuildingBuilderContext,
-  pal: GlassbonePalette
-): Record<string, ModelDef<CpuMesh>> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
-
-  // 1. yard (4x4, T1-T4) — Prism Node -> Sector Arcology -> Refraction Spire -> Obsidian Monolith
-  // Ref: docs/art-references/buildings/glassbone/02_yard_t1_t4.png
-  const yard = (() => {
-    const body = new MeshBuilder();
-    const y0 = addGlassboneBase(body, 4, 4, pal);
-    // Stepped octagonal obsidian foundation + recessed cyan atrium canyon
-    body.addPrism(0, y0 + 0.28, 0, 8, 2.75, 3.25, 0.56, pal.obsidian);
-    body.addPrism(0, y0 + 0.62, 0, 8, 2.25, 2.55, 0.16, pal.stealthSlate);
-    body.addBox(0, y0 + 0.36, 1.55, 1.75, 0.52, 2.25, pal.obsidianDeep);
-    body.addBox(0, y0 + 0.08, 2.35, 1.38, 0.08, 1.75, pal.deckMatte);
-    body.addBox(0, y0 + 0.13, 2.25, 0.52, 0.04, 1.85, pal.holoCyan);
-    addDockRamp(body, 0, y0, 3.22, 1.48, 0.96, pal.stealthSlate, pal.chromeWhite, pal.holoCyan, '+z');
-    // Flanking stepped ceramic radiator ribs along left/right aprons
-    for (const sx of [-1, 1]) {
-      for (let i = 0; i < 3; i++) {
-        const rz = -0.9 + i * 0.9;
-        body.addBeveledBox(sx * 2.55, y0 + 0.42, rz, 0.72, 0.58, 0.42, 0.05, pal.chromeWhite);
-        body.addBox(sx * 2.78, y0 + 0.48, rz, 0.12, 0.34, 0.26, pal.holoCyan);
-      }
-      body.addBox(sx * 2.15, y0 + 0.74, 0.15, 0.24, 0.14, 2.65, pal.faction1);
-    }
-    // Luminous front atrium portal
-    body.addBox(0, y0 + 0.84, 1.78, 1.42, 0.96, 0.14, pal.holoIce);
-    body.addBeveledBox(-0.84, y0 + 0.88, 1.84, 0.24, 1.12, 0.36, 0.04, pal.chromeWhite);
-    body.addBeveledBox(0.84, y0 + 0.88, 1.84, 0.24, 1.12, 0.36, 0.04, pal.chromeWhite);
-    body.addBox(0, y0 + 1.44, 1.84, 1.94, 0.18, 0.38, pal.obsidian);
-
-    // T1-only: Compact faceted obsidian Prism Node pyramid with gold edge trim & twin chrome fins
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addPrism(0, y0 + 1.48, -0.15, 4, 0.72, 2.15, 1.56, {
-      ...pal.obsidian,
-      aspectX: 1.08,
-      aspectZ: 1.05,
-    });
-    onlyTier1.addPrism(0, y0 + 2.34, -0.15, 4, 0.44, 0.72, 0.18, pal.opticalGold);
-    onlyTier1.addCylinder(0, y0 + 2.52, -0.15, 0.28, 0.38, 0.22, 6, pal.holoCyan);
-    for (const sx of [-1, 1]) {
-      addStealthFin(
-        onlyTier1,
-        sx * 1.48,
-        y0 + 0.95,
-        0.1,
-        0.24,
-        1.55,
-        1.15,
-        0.38,
-        sx > 0 ? -Math.PI * 0.5 : Math.PI * 0.5,
-        pal.chromeWhite,
-        pal.faction1,
-        pal.holoCyan
-      );
-    }
-
-    // T2: Sweeping Sector Arcology gull-wing stealth canopy + ceramic dorsal blades
-    const tier2 = new MeshBuilder();
-    tier2.addPrism(0, y0 + 1.62, -0.1, 6, 1.35, 2.05, 1.72, pal.obsidian);
-    tier2.addBeveledBox(0, y0 + 2.15, 0.22, 4.95, 0.34, 2.35, 0.08, pal.stealthSlate);
-    for (const sx of [-1, 1]) {
-      // Swept gull-wing stealth eaves
-      tier2.addBeveledBox(sx * 2.18, y0 + 2.26, 0.05, 2.15, 0.24, 2.55, 0.06, {
-        ...pal.chromeWhite,
-        rot: [0.06, 0, sx * 0.24],
-      });
-      tier2.addBox(sx * 2.22, y0 + 2.4, 0.05, 1.65, 0.08, 0.44, {
-        ...pal.faction1,
-        rot: [0.06, 0, sx * 0.24],
-      });
-      tier2.addBox(sx * 1.15, y0 + 2.54, -0.15, 0.22, 0.65, 2.25, pal.ceramicBright);
-    }
-    addWindowBank(tier2, 0, y0 + 2.16, 1.44, 2.15, 0.22, 0.14, 5, pal.obsidianDeep, pal.holoCyan, 'x');
-
-    // T3: Refraction Spire — tall split-blade obsidian tower + 4 tall white ceramic buttress fins
-    const tier3 = new MeshBuilder();
-    addFacetedButtressRing(
-      tier3,
-      4,
-      2.35,
-      y0 + 0.6,
-      3.55,
-      0.34,
-      0.86,
-      0.22,
-      pal.chromeWhite,
-      pal.faction1,
-      pal.holoCyan
-    );
-    // Split twin obsidian prism monolith blades framing luminous cyan core canyon
-    for (const sx of [-0.56, 0.56]) {
-      tier3.addPrism(sx, y0 + 3.65, -0.12, 4, 0.34, 0.72, 3.6, {
-        ...pal.obsidian,
-        aspectX: 0.72,
-        aspectZ: 1.38,
-      });
-      tier3.addBox(sx * 1.38, y0 + 3.45, -0.12, 0.1, 2.95, 0.18, pal.faction1);
-    }
-    tier3.addBox(0, y0 + 3.55, -0.12, 0.26, 3.35, 0.56, pal.holoCyan);
-    tier3.addBox(0, y0 + 3.65, -0.12, 0.12, 3.15, 0.68, pal.holoIce);
-
-    // T4: Obsidian Monolith — monumental armored obelisk cladding, gold chevron collars & crown needles
-    const tier4 = new MeshBuilder();
-    tier4.addPrism(0, y0 + 4.45, -0.12, 6, 0.78, 1.48, 3.65, pal.obsidian);
-    tier4.addPrism(0, y0 + 5.15, -0.12, 6, 0.98, 1.12, 0.22, pal.opticalGold);
-    tier4.addPrism(0, y0 + 6.38, -0.12, 6, 0.58, 0.82, 0.32, pal.stealthSlate);
-    addFacetedButtressRing(
-      tier4,
-      4,
-      1.68,
-      y0 + 2.35,
-      3.85,
-      0.26,
-      0.66,
-      0.16,
-      pal.ceramicBright,
-      pal.opticalGold,
-      pal.holoIce,
-      0
-    );
-    // Four vertical cyan refraction channels running up the T4 monolith
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      tier4.addBox(Math.cos(a) * 1.05, y0 + 4.4, -0.12 + Math.sin(a) * 1.05, 0.12, 3.2, 0.12, pal.holoCyan);
-    }
-    addLevCrystal(tier4, 0, y0 + 7.45, -0.12, 0.56, 1.65, 6, pal.holoCyan, pal.holoIce);
-
-    const crane = new MeshBuilder();
-    crane.addCylinder(0, 0.12, 0, 0.24, 0.3, 0.24, 6, pal.obsidian);
-    crane.addBeveledBox(0, 0.28, 0.68, 0.24, 0.18, 1.85, 0.04, pal.chromeWhite);
-    crane.addBox(0, 0.24, 1.62, 0.54, 0.12, 0.36, pal.holoCyan);
-    crane.addBox(0, 0.32, -0.35, 0.42, 0.24, 0.52, pal.faction1);
-
-    const radar = new MeshBuilder();
-    radar.addCylinder(0, 0.18, 0, 0.12, 0.18, 0.36, 6, pal.obsidian);
-    radar.addBeveledBox(0, 0.54, 0, 1.64, 0.2, 0.18, 0.04, pal.chromeWhite);
-    radar.addBox(0, 0.54, 0.1, 1.38, 0.09, 0.06, pal.holoCyan);
-
-    const holo = new MeshBuilder();
-    addHoloRingAssembly(holo, 1.48, 12, 0.09, 0.1, pal.holoCyan, 0);
-    addHoloRingAssembly(holo, 1.06, 10, 0.07, 0.08, pal.goldGlow, 0.42);
-
-    const beacon = new MeshBuilder();
-    addLevCrystal(beacon, 0, 0.28, 0, 0.2, 0.56, 4, pal.holoCyan, pal.holoBeacon);
-
-    const upgradeRig = new MeshBuilder();
-    addUpgradeScaffold(upgradeRig, 4, 4, y0, 4.8, pal.stealthSlate, pal.holoCyan, 'stealth');
-
-    return makeNativeModel(
-      'yard',
-      {
-        body: makePart(body),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        tier3: makePart(tier3),
-        tier4: makePart(tier4),
-        crane: makePart(crane, [-2.25, y0 + 1.45, 0.45]),
-        radar: makePart(radar, [2.25, y0 + 1.65, -0.85]),
-        holo: makePart(holo, [0, y0 + 4.85, -0.12]),
-        beacon: makePart(beacon, [0, y0 + 2.85, -0.12]),
-        upgradeRig: makePart(upgradeRig),
-      },
-      { w: 4, h: 4, faction: 'glassbone' }
-    );
-  })();
-
-  // 2. power (3x2) — Torus Prism-Cell
-  // Ref: docs/art-references/buildings/glassbone/06_economy_storage.png (top-left)
-  const power = (() => {
-    const body = new MeshBuilder();
-    const y0 = addGlassboneBase(body, 3, 2, pal);
-    // Octagonal stepped obsidian reactor plinth
-    body.addPrism(0, y0 + 0.34, 0, 8, 1.38, 1.72, 0.68, pal.obsidian);
-    body.addPrism(0, y0 + 0.72, 0, 8, 1.08, 1.24, 0.14, pal.stealthSlate);
-    // Central glowing photonic plasma column
-    body.addCylinder(0, y0 + 1.35, 0, 0.42, 0.56, 1.25, 8, pal.holoCyan);
-    body.addCylinder(0, y0 + 1.45, 0, 0.24, 0.34, 1.45, 8, pal.holoIce);
-    // 4 massive inward-leaning ceramic-white containment petals matching sheet 06
-    addFacetedButtressRing(
-      body,
-      4,
-      1.54,
-      y0 + 0.24,
-      2.38,
-      0.46,
-      0.74,
-      0.28,
-      pal.chromeWhite,
-      pal.faction1,
-      pal.holoCyan
-    );
-    // Lateral phase-capacitor pods spanning the 3x2 width
-    for (const sx of [-1, 1]) {
-      body.addBeveledBox(sx * 2.26, y0 + 0.48, 0, 0.96, 0.88, 1.95, 0.07, pal.obsidian);
-      body.addBeveledBox(sx * 2.28, y0 + 0.96, 0, 0.76, 0.16, 1.65, 0.04, pal.chromeWhite);
-      body.addBox(sx * 2.26, y0 + 0.56, 0.99, 0.58, 0.36, 0.08, pal.holoCyan);
-      body.addBox(sx * 2.26, y0 + 0.56, -0.99, 0.58, 0.36, 0.08, pal.holoCyan);
-      body.addBox(sx * 1.74, y0 + 0.48, 0, 0.28, 0.22, 0.44, pal.opticalGold);
-    }
-
-    const turbine = new MeshBuilder();
-    addHoloRingAssembly(turbine, 1.04, 12, 0.11, 0.14, pal.holoCyan, 0);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      turbine.addBox(Math.cos(a) * 0.62, 0, Math.sin(a) * 0.62, 0.46, 0.08, 0.12, {
-        ...pal.chromeWhite,
-        rot: [0, -a, 0],
-      });
-    }
-
-    const turbine2 = new MeshBuilder();
-    addHoloRingAssembly(turbine2, 0.74, 10, 0.08, 0.1, pal.holoIce, 0);
-    addHoloRingAssembly(turbine2, 0.52, 8, 0.06, 0.07, pal.goldGlow, 0.24);
-
-    const heatVent = new MeshBuilder();
-    for (const sx of [-1.98, 1.98]) {
-      heatVent.addBeveledBox(sx, 0.06, 0, 0.58, 0.1, 0.76, 0.02, pal.stealthSlate);
-      heatVent.addBox(sx, 0.02, 0, 0.42, 0.05, 0.58, pal.holoCyan);
-    }
-
-    return makeNativeModel(
-      'power',
-      {
-        body: makePart(body),
-        turbine: makePart(turbine, [0, y0 + 2.08, 0]),
-        turbine2: makePart(turbine2, [0, y0 + 2.58, 0]),
-        heatVent: makePart(heatVent, [0, y0 + 1.06, -0.58]),
-      },
-      {
-        w: 3,
-        h: 2,
-        faction: 'glassbone',
-      }
-    );
-  })();
-
-  // 3. refinery (4x3, T1-T3) — Prism Siphon-Terminal -> Thermal Cracker -> Catalytic Refinery
-  // Ref: docs/art-references/buildings/glassbone/03_refinery_t1_t3.png
-  const refinery = (() => {
-    const body = new MeshBuilder();
-    const y0 = addGlassboneBase(body, 4, 3, pal);
-    // Main obsidian refining core + front reception dock (+Z)
-    body.addPrism(0, y0 + 0.36, -0.35, 8, 2.05, 2.45, 0.72, pal.obsidian);
-    body.addBox(0, y0 + 0.1, 1.45, 2.35, 0.16, 2.15, pal.obsidianDeep);
-    body.addBox(0, y0 + 0.2, 1.35, 1.56, 0.06, 1.45, pal.vitrixGlow);
-    addDockRamp(body, 0, y0, 2.48, 1.85, 0.84, pal.stealthSlate, pal.chromeWhite, pal.holoCyan, '+z');
-    // Flanking vertical faceted ice-cyan prism separation crystals (sheet 03 signature!)
-    for (const sx of [-1.72, 1.72]) {
-      body.addPrism(sx, y0 + 0.65, -0.25, 6, 0.48, 0.62, 0.92, pal.obsidian);
-      addLevCrystal(body, sx, y0 + 1.72, -0.25, 0.36, 1.48, 6, pal.holoCyan, pal.holoIce);
-    }
-    // Twin sleek rear cryo-vapor condenser vents (smokeAnchors aligned here)
-    for (const sx of [-2.25, 2.25]) {
-      body.addPrism(sx, y0 + 1.12, -1.65, 6, 0.22, 0.34, 1.88, pal.obsidian);
-      body.addPrism(sx, y0 + 2.1, -1.65, 6, 0.26, 0.22, 0.14, pal.chromeWhite);
-      body.addPrism(sx, y0 + 2.2, -1.65, 6, 0.18, 0.18, 0.08, pal.holoCyan);
-    }
-    // Cleanroom side optical manifolds
-    for (const sx of [-1, 1]) {
-      addPipeRun(
-        body,
+export function buildGlassboneEconomy(ctx: BuildingBuilderContext, p: GlassbonePalette) {
+  function yard() {
+    const { body, part, finish } = structure(ctx, p, 'yard', 4, 4);
+    guideway(body, p, 2.06, 0, 3.84);
+    const node = part('onlyTier1');
+    node.addPrism(0, 0.79, 0, 8, 2.41, 2.89, 1.18, { ...p.slate, angleOffset: Math.PI / 8 });
+    const slope = new MeshBuilder();
+    // Recessed entrance with a stepped threshold and two side rails.
+    slope.addBox(0, 0.68, 2.681, 1.38, 0.95, 0.12, p.ink);
+    for (const s of sides) {
+      slope.addBox(0.304 * s, 0.685, 2.754, 0.56, 0.85, 0.07, p.glass);
+      slope.addBox(0.593 * s, 0.677, 2.817, 0.063, 0.91, 0.052, p.gold);
+      rib(
+        slope,
         [
-          [sx * 1.1, y0 + 0.32, 1.25],
-          [sx * 1.95, y0 + 0.32, 0.95],
-          [sx * 1.95, y0 + 0.62, -0.65],
+          [0.2, 3.24, 0.15, 1.18, s * 0.711],
+          [0.791, 2.748, 0.117, 0.278, s * 0.643],
         ],
-        0.1,
-        pal.stealthSlate,
-        pal.chromeWhite
+        p.steel,
+        p.carbon
       );
     }
-
-    // T1-only: Sleek cantilevered white/obsidian stealth hood overhanging the Vitrix hopper
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addBeveledBox(0, y0 + 1.42, 0.15, 2.15, 0.62, 2.65, 0.1, pal.chromeWhite);
-    onlyTier1.addBeveledBox(0, y0 + 1.56, 0.35, 1.48, 0.42, 2.38, 0.08, pal.obsidian);
-    onlyTier1.addBox(0, y0 + 1.38, 1.52, 1.22, 0.14, 0.12, pal.holoCyan);
-    onlyTier1.addBox(0, y0 + 1.8, -0.15, 1.12, 0.1, 1.45, pal.faction1);
-
-    // T2: Thermal Cracker — octagonal cracking drum + 4 tall white/blue stealth fins + lateral hover-docks!
-    const tier2 = new MeshBuilder();
-    tier2.addPrism(0, y0 + 1.72, -0.35, 8, 1.15, 1.48, 1.95, pal.obsidian);
-    tier2.addPrism(0, y0 + 2.74, -0.35, 8, 0.92, 1.15, 0.22, pal.chromeWhite);
-    tier2.addCylinder(0, y0 + 2.88, -0.35, 0.68, 0.78, 0.14, 8, pal.holoCyan);
-    addWindowBank(tier2, 0, y0 + 1.95, 0.92, 1.45, 0.68, 0.14, 3, pal.stealthSlate, pal.holoCyan, 'x');
-    addFacetedButtressRing(
-      tier2,
-      4,
-      1.78,
-      y0 + 0.68,
-      2.72,
-      0.32,
-      0.64,
-      0.16,
-      pal.chromeWhite,
-      pal.faction1,
-      pal.holoCyan
-    );
-    // Cantilevered lateral perimeter hover-dock aprons (-X and +X, strictly inside ±3.90!)
-    for (const sx of [-1, 1]) {
-      tier2.addPrism(sx * 3.05, y0 + 0.28, 0.25, 6, 0.76, 0.84, 0.2, pal.stealthSlate);
-      tier2.addPrism(sx * 3.05, y0 + 0.4, 0.25, 6, 0.64, 0.64, 0.06, pal.holoCyan);
-      tier2.addBeveledBox(sx * 2.15, y0 + 1.35, 0.25, 1.18, 0.22, 0.84, 0.05, pal.chromeWhite);
-      addDockRamp(
-        tier2,
-        sx * 3.45,
-        y0,
-        0.25,
-        0.72,
-        1.12,
-        pal.obsidian,
-        pal.chromeWhite,
-        pal.holoCyan,
-        sx > 0 ? '+x' : '-x'
-      );
-    }
-
-    // T3: Catalytic Refinery — stepped upper catalytic spire + curving cyan & gold optical conduits + diamond crystal
-    const tier3 = new MeshBuilder();
-    tier3.addPrism(0, y0 + 3.58, -0.35, 6, 0.56, 0.96, 1.56, pal.obsidian);
-    tier3.addPrism(0, y0 + 4.44, -0.35, 6, 0.36, 0.56, 0.34, pal.chromeWhite);
-    tier3.addCylinder(0, y0 + 4.65, -0.35, 0.22, 0.3, 0.32, 6, pal.holoIce);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      addConduitArc(
-        tier3,
-        ca * 1.48,
-        y0 + 1.65,
-        -0.35 + sa * 1.48,
-        ca * 1.68,
-        y0 + 3.15,
-        -0.35 + sa * 1.68,
-        ca * 0.62,
-        y0 + 3.85,
-        -0.35 + sa * 0.62,
-        0.1,
-        i % 2 === 0 ? pal.holoConduit : pal.goldGlow,
-        pal.obsidian
-      );
-    }
-    addHoloRingAssembly(tier3, 1.18, 12, 0.08, 0.08, pal.holoCyan, y0 + 5.18);
-    addHoloRingAssembly(tier3, 0.82, 10, 0.07, 0.07, pal.goldGlow, y0 + 4.92);
-    addLevCrystal(tier3, 0, y0 + 5.55, -0.35, 0.42, 1.28, 6, pal.holoCyan, pal.holoIce);
-
-    // Raw Vitrix hopper cargo (scales vertically with rawVtx / rawVtxCap)
-    const hopperCargo = new MeshBuilder();
-    hopperCargo.addCrystalCluster(0, 0.04, 0, 7, 0.72, 1.05, {
-      seed: 1307,
-      coreColor: pal.vitrixGlow.color,
-      midColor: pal.holoCyan.color,
-      deepColor: pal.opticGlass.color,
-      emissive: 1.35,
-    });
-
-    // Rotating optical prism-cleaver drum inside cracking core
-    const crusher = new MeshBuilder();
-    crusher.addPrism(0, 0, 0, 6, 0.76, 0.76, 0.22, pal.stealthSlate);
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      crusher.addBox(Math.cos(a) * 0.44, 0.04, Math.sin(a) * 0.44, 0.56, 0.14, 0.14, {
-        ...pal.holoCyan,
-        rot: [0, -a, 0],
-      });
-    }
-
-    const beacon = new MeshBuilder();
-    addLevCrystal(beacon, 0, 0.22, 0, 0.16, 0.44, 4, pal.holoCyan, pal.holoBeacon);
-
-    const upgradeRig = new MeshBuilder();
-    addUpgradeScaffold(upgradeRig, 4, 3, y0, 4.4, pal.stealthSlate, pal.holoCyan, 'stealth');
-
-    return makeNativeModel(
-      'refinery',
-      {
-        body: makePart(body),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        tier3: makePart(tier3),
-        hopperCargo: makePart(hopperCargo, [0, y0 + 0.16, 1.35]),
-        crusher: makePart(crusher, [0, y0 + 0.88, -0.35]),
-        beacon: makePart(beacon, [0, y0 + 1.85, -1.35]),
-        upgradeRig: makePart(upgradeRig),
-      },
-      {
-        w: 4,
-        h: 3,
-        faction: 'glassbone',
-      }
-    );
-  })();
-
-  // 4. silo (2x3, T1-T2) — Faceted Prism-Vault
-  // Ref: docs/art-references/buildings/glassbone/06_economy_storage.png (top-right)
-  const silo = (() => {
-    const body = new MeshBuilder();
-    const y0 = addGlassboneBase(body, 2, 3, pal);
-    const podCoords: Array<[number, number]> = [
-      [-0.86, -1.18],
-      [0.86, -1.18],
-      [-0.86, 1.18],
-      [0.86, 1.18],
-    ];
-    for (const [px, pz] of podCoords) {
-      body.addPrism(px, y0 + 0.24, pz, 6, 0.68, 0.78, 0.48, pal.obsidian);
-      for (let i = 0; i < 3; i++) {
-        const a = (i / 3) * Math.PI * 2 + Math.PI * 0.16;
-        body.addBox(px + Math.cos(a) * 0.62, y0 + 1.12, pz + Math.sin(a) * 0.62, 0.12, 1.62, 0.18, pal.chromeWhite);
-      }
-    }
-    // Perimeter cyan transfer conduit linking all 4 vaults
-    addPipeRun(
-      body,
+    for (let i = 0; i < 4; i++) slope.addBox(0, 0.23 + 0.057 * i, 3.53 - 0.209 * i, 1.27, 0.086, 0.237, p.deck);
+    slope.addBox(0, 1.12, 2.77, 1.21, 0.061, 0.062, p.cyan);
+    rib(
+      slope,
       [
-        [-0.86, y0 + 0.34, -1.18],
-        [0.86, y0 + 0.34, -1.18],
-        [0.86, y0 + 0.34, 1.18],
-        [-0.86, y0 + 0.34, 1.18],
-        [-0.86, y0 + 0.34, -1.18],
+        [1.12, 2.21, 1.44, 1.16],
+        [1.23, 1.83, 1.39, 1.11],
+        [2.58, 0.68, 0.94, 0.74],
       ],
-      0.09,
-      pal.holoConduit,
-      pal.obsidian
+      p.slate,
+      p.carbon,
+      p.flow
     );
-    body.addBeveledBox(0, y0 + 0.42, 0, 1.25, 0.56, 1.45, 0.06, pal.stealthSlate);
-
-    const onlyTier1 = new MeshBuilder();
-    for (const [px, pz] of podCoords) {
-      onlyTier1.addPrism(px, y0 + 1.98, pz, 6, 0.42, 0.66, 0.34, pal.chromeWhite);
-      onlyTier1.addPrism(px, y0 + 2.18, pz, 6, 0.24, 0.42, 0.1, pal.holoCyan);
-    }
-
-    // T2: Armored obsidian exoskeleton ribs around vaults + tall central crystal prism spire
-    const tier2 = new MeshBuilder();
-    for (const [px, pz] of podCoords) {
-      tier2.addPrism(px, y0 + 2.12, pz, 6, 0.54, 0.74, 0.44, pal.obsidian);
-      tier2.addPrism(px, y0 + 2.42, pz, 6, 0.36, 0.52, 0.16, pal.faction1);
-    }
-    tier2.addPrism(0, y0 + 1.65, 0, 6, 0.76, 0.92, 2.05, pal.obsidian);
-    tier2.addPrism(0, y0 + 2.86, 0, 6, 0.56, 0.72, 0.85, pal.holoCyan);
-    tier2.addPrism(0, y0 + 3.55, 0, 6, 0.04, 0.56, 0.68, pal.holoIce);
-
-    // Rising optical Vitrix crystal cores inside the 4 open-ribbed vaults (scales in sy with credits fill)
-    const cargo = new MeshBuilder();
-    for (const [px, pz] of podCoords) {
-      cargo.addPrism(px, 0.76, pz, 6, 0.46, 0.48, 1.52, pal.holoCyan);
-      cargo.addPrism(px, 1.58, pz, 6, 0.18, 0.46, 0.24, pal.holoIce);
-    }
-
-    const pressureValve = new MeshBuilder();
-    pressureValve.addPrism(0, 0.12, 0, 6, 0.28, 0.38, 0.24, pal.opticalGold);
-    pressureValve.addPrism(0, 0.32, 0, 6, 0.16, 0.24, 0.18, pal.holoIce);
-
-    const upgradeRig = new MeshBuilder();
-    addUpgradeScaffold(upgradeRig, 2, 3, y0, 3.2, pal.stealthSlate, pal.holoCyan, 'stealth');
-
-    return makeNativeModel(
-      'silo',
-      {
-        body: makePart(body),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        cargo: makePart(cargo, [0, y0 + 0.26, 0]),
-        pressureValve: makePart(pressureValve, [0, y0 + 0.78, 0]),
-        upgradeRig: makePart(upgradeRig),
-      },
-      { w: 2, h: 3, faction: 'glassbone' }
-    );
-  })();
-
-  // 5. extractor (3x2, T1-T3) — Molecular Reclaimer -> Arc Kiln -> Foundry Kiln
-  // Ref: docs/art-references/buildings/glassbone/04_extractor_t1_t3.png
-  const extractor = (() => {
-    const body = new MeshBuilder();
-    const y0 = addGlassboneBase(body, 3, 2, pal);
-    // Open hexagonal reclamation crucible basin + front intake ramp (+Z)
-    body.addPrism(0, y0 + 0.36, -0.05, 6, 1.38, 1.66, 0.72, pal.obsidian);
-    body.addPrism(0, y0 + 0.68, -0.05, 6, 1.12, 1.12, 0.14, pal.opticGlass);
-    addDockRamp(body, 0, y0, 1.48, 1.24, 0.76, pal.stealthSlate, pal.chromeWhite, pal.holoCyan, '+z');
-    // 3 inward-leaning white ceramic prism arms gripping the basin
-    addFacetedButtressRing(
-      body,
-      3,
-      1.38,
-      y0 + 0.28,
-      1.68,
-      0.34,
-      0.56,
-      0.34,
-      pal.chromeWhite,
-      pal.faction1,
-      pal.holoCyan,
-      -Math.PI * 0.5
-    );
-    // Twin lateral articulated scrap-sorting micro-arms
-    addArticulatedArm(body, -1.78, y0 + 0.42, 0.35, 0.68, 0.52, 0.12, pal.stealthSlate, pal.chromeWhite, pal.holoCyan);
-    addArticulatedArm(body, 1.78, y0 + 0.42, 0.35, 0.68, 0.52, 0.12, pal.stealthSlate, pal.chromeWhite, pal.holoCyan);
-    // Twin compact rear cryo-condenser exhausts (aligned to smokeAnchors)
-    for (const sx of [-1.96, 1.96]) {
-      body.addPrism(sx, y0 + 0.88, -1.12, 6, 0.18, 0.28, 1.56, pal.obsidian);
-      body.addPrism(sx, y0 + 1.7, -1.12, 6, 0.2, 0.2, 0.1, pal.holoCyan);
-    }
-
-    const onlyTier1 = new MeshBuilder();
-    onlyTier1.addBox(0, y0 + 0.82, -1.08, 1.18, 0.28, 0.38, pal.stealthSlate);
-    onlyTier1.addBox(0, y0 + 0.98, -1.08, 0.78, 0.1, 0.18, pal.holoCyan);
-
-    // T2: Arc Kiln — heavy arched white/obsidian containment ribs + suspended 3-blade plasma arc emitter
-    const tier2 = new MeshBuilder();
-    addFacetedButtressRing(
-      tier2,
-      4,
-      1.65,
-      y0 + 0.32,
-      1.95,
-      0.36,
-      0.66,
-      0.32,
-      pal.chromeWhite,
-      pal.obsidian,
-      pal.holoCyan
-    );
-    addHoloRingAssembly(tier2, 1.02, 10, 0.08, 0.08, pal.holoCyan, y0 + 1.98);
-    // Levitating 3-blade arc emitter head + vertical plasma column into basin
-    tier2.addCylinder(0, y0 + 2.48, -0.05, 0.28, 0.32, 0.56, 6, pal.obsidian);
-    tier2.addCylinder(0, y0 + 1.52, -0.05, 0.14, 0.24, 1.68, 8, pal.holoIce);
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      tier2.addBox(Math.cos(a) * 0.48, y0 + 2.52, -0.05 + Math.sin(a) * 0.48, 0.12, 0.78, 0.26, {
-        ...pal.chromeWhite,
-        rot: [0, -a, 0],
-      });
-    }
-
-    // T3: Foundry Kiln — towering split-blade synthesis spire + dual GOLD holo-rings + lateral alloy ingot pads!
-    const tier3 = new MeshBuilder();
-    for (const sx of [-0.46, 0.46]) {
-      tier3.addPrism(sx, y0 + 3.05, -0.05, 4, 0.24, 0.48, 2.55, {
-        ...pal.chromeWhite,
-        aspectX: 0.72,
-        aspectZ: 1.25,
-      });
-      tier3.addBox(sx * 1.25, y0 + 2.85, -0.05, 0.08, 2.05, 0.14, pal.obsidian);
-    }
-    tier3.addCylinder(0, y0 + 2.95, -0.05, 0.2, 0.26, 2.15, 8, pal.holoIce);
-    addHoloRingAssembly(tier3, 0.94, 12, 0.08, 0.07, pal.goldGlow, y0 + 3.45);
-    addHoloRingAssembly(tier3, 0.78, 10, 0.07, 0.07, pal.goldGlow, y0 + 3.85);
-    // Elevated lateral hover-pads carrying stacked silver cryo-alloy ingots (sheet 04 T3!)
-    for (const sx of [-2.22, 2.22]) {
-      tier3.addBeveledBox(sx, y0 + 1.48, 0.15, 0.96, 0.18, 0.96, 0.04, pal.stealthSlate);
-      tier3.addBox(sx, y0 + 1.6, 0.15, 0.86, 0.05, 0.86, pal.holoCyan);
-      tier3.addBox(sx, y0 + 1.72, 0.02, 0.62, 0.18, 0.24, pal.cryoAlloy);
-      tier3.addBox(sx, y0 + 1.72, 0.3, 0.62, 0.18, 0.24, pal.cryoAlloy);
-      tier3.addBox(sx, y0 + 1.9, 0.16, 0.56, 0.16, 0.24, pal.ceramicBright);
-    }
-
-    // Raw scrap cargo blocks inside crucible (scales vertically with rawScrap / rawScrapCap)
-    const hopperCargo = new MeshBuilder();
-    hopperCargo.addBeveledBox(-0.24, 0.22, 0.1, 0.38, 0.38, 0.38, 0.04, pal.holoCyan);
-    hopperCargo.addBeveledBox(0.28, 0.26, -0.14, 0.42, 0.44, 0.4, 0.04, pal.cryoAlloy);
-    hopperCargo.addBeveledBox(0.06, 0.18, 0.28, 0.34, 0.3, 0.34, 0.03, pal.stealthSlate);
-
-    // Spinning magnetic crucible induction rotor
-    const kilnDrum = new MeshBuilder();
-    addHoloRingAssembly(kilnDrum, 0.96, 6, 0.1, 0.16, pal.stealthSlate, 0);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      kilnDrum.addBox(Math.cos(a) * 0.78, 0.06, Math.sin(a) * 0.78, 0.16, 0.14, 0.26, {
-        ...pal.holoCyan,
-        rot: [0, -a, 0],
-      });
-    }
-
-    const heatVent = new MeshBuilder();
-    heatVent.addBeveledBox(0, 0.04, 0, 1.25, 0.12, 0.56, 0.03, pal.chromeWhite);
-    heatVent.addBox(0, 0.01, 0, 1.04, 0.05, 0.36, pal.holoCyan);
-
-    const beacon = new MeshBuilder();
-    addLevCrystal(beacon, 0, 0.2, 0, 0.14, 0.4, 4, pal.holoCyan, pal.holoBeacon);
-
-    const upgradeRig = new MeshBuilder();
-    addUpgradeScaffold(upgradeRig, 3, 2, y0, 3.8, pal.stealthSlate, pal.holoCyan, 'stealth');
-
-    return makeNativeModel(
-      'extractor',
-      {
-        body: makePart(body),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        tier3: makePart(tier3),
-        hopperCargo: makePart(hopperCargo, [0, y0 + 0.72, -0.05]),
-        kilnDrum: makePart(kilnDrum, [0, y0 + 0.86, -0.05]),
-        heatVent: makePart(heatVent, [0, y0 + 1.05, -1.18]),
-        beacon: makePart(beacon, [-1.45, y0 + 1.42, -0.95]),
-        upgradeRig: makePart(upgradeRig),
-      },
-      {
-        w: 3,
-        h: 2,
-        faction: 'glassbone',
-      }
-    );
-  })();
-
-  // 6. alloysilo (3x2, T1-T2) — Cryo-Alloy Pods
-  // Ref: docs/art-references/buildings/glassbone/06_economy_storage.png (bottom-left)
-  const alloysilo = (() => {
-    const body = new MeshBuilder();
-    const y0 = addGlassboneBase(body, 3, 2, pal);
-    const podCoords: Array<[number, number]> = [
-      [-1.18, -0.78],
-      [1.18, -0.78],
-      [-1.18, 0.78],
-      [1.18, 0.78],
-    ];
-    for (const [px, pz] of podCoords) {
-      body.addPrism(px, y0 + 0.68, pz, 6, 0.56, 0.68, 1.36, pal.obsidian);
-      body.addPrism(px, y0 + 0.78, pz, 6, 0.44, 0.52, 0.96, pal.stealthSlate);
-      body.addBox(px, y0 + 0.8, pz + 0.56, 0.28, 0.88, 0.08, pal.holoDim);
-    }
-    // Central cryo-manifold plinth + coolant lines
-    body.addBeveledBox(0, y0 + 0.28, 0, 1.65, 0.56, 2.25, 0.06, pal.obsidianDeep);
-    addPipeRun(
-      body,
+    roof(
+      slope,
       [
-        [-1.18, y0 + 0.26, 0.78],
-        [-1.18, y0 + 0.26, -0.78],
-        [1.18, y0 + 0.26, -0.78],
-        [1.18, y0 + 0.26, 0.78],
+        [0.75, 0.41, 2.06],
+        [1.31, 0.52, 0.8],
+        [2.96, 0.38, 1.37],
+        [2.03, 0.41, 2.38],
+      ],
+      [1.58, 1.52, 1.58],
+      0.22,
+      p.carbon,
+      p.slate,
+      p.gold
+    );
+    radial(node, slope);
+    const wing = new MeshBuilder();
+    roof(
+      wing,
+      [
+        [1.49, 1.3, 1.67],
+        [1.31, 1.74, 0.37],
+        [2.71, 3.03, -0.86],
+        [2.8, 2.82, 0.31],
+      ],
+      [2.21, 2.38, 0.38],
+      0.22,
+      p.white,
+      p.steel,
+      p.carbon
+    );
+    mirror(node, wing);
+    node.addPrism(0, 1.95, 0, 8, 0.77, 2.3, 1.43, p.carbon);
+    node.addPrism(0, 2.71, 0, 8, 0.52, 0.65, 0.12, p.steel);
+    node.addPrism(0, 2.79, 0, 8, 0.38, 0.47, 0.05, p.cyan);
+    aerial(node, p, 0, 2.8, 0, 0.77);
+    halo(part('driveRotor1', 0, 3.19), p, 0.83);
+
+    const city = part('onlyTier2');
+    const wingBay = new MeshBuilder();
+    hangar(wingBay, p, false);
+    city.merge(wingBay, { pos: [0, 0, -0.39], scale: [0.85, 1.09, 1.23] });
+    aerial(city, p, 0, 3.09, -0.89, 0.74);
+    for (const s of sides) {
+      city.addPipe(
+        [
+          [2.26 * s, 0.61, -0.24],
+          [2.99 * s, 0.45, 0.16],
+          [3.13 * s, 0.39, 0.57],
+          [3.13 * s, 0.39, 1.47],
+        ],
+        0.142,
+        6,
+        p.steel
+      );
+      city.addBox(3.13 * s, 0.29, 1.47, 0.54, 0.21, 0.54, p.slate);
+      for (let i = 0; i < 3; i++) paint(city, (2.41 + i * 0.21) * s, 0.219, 1.47, 0.088, 0.49, p.team);
+    }
+    // Additional approach steps remain under both later spires.
+    const curb = part('tier2');
+    for (const sign of sides) {
+      rib(
+        curb,
+        [
+          [0.2, 2.58, 0.19, 1.96, 1.02 * sign],
+          [0.52, 2.27, 0.17, 1.36, 1.02 * sign],
+        ],
+        p.white,
+        p.slate
+      );
+    }
+    const tower = part('tier3');
+    dais(tower, p, 2.58, 1.03);
+    const foot = new MeshBuilder();
+    rib(
+      foot,
+      [
+        [0.2, 2.82, 0.85, 1.68],
+        [0.96, 2.03, 0.76, 1.61],
+        [1.39, 1.46, 0.64, 1.03],
+      ],
+      p.white,
+      p.slate,
+      p.carbon
+    );
+    rib(
+      foot,
+      [
+        [0.2, 3.37, 0.61, 0.79],
+        [1.15, 3.22, 0.44, 0.6],
+        [1.53, 3.49, 0.41, 0.49],
+        [3.79, 2.93, 0.18, 0.29],
+      ],
+      p.white,
+      p.slate,
+      p.team
+    );
+    radial(tower, foot, 4, diagonal);
+    const split = part('onlyTier3');
+    const tine = new MeshBuilder();
+    rib(
+      tine,
+      [
+        [0.84, 1.26, 1.13, 0.83],
+        [2.2, 1.79, 1.21, 1.03],
+        [3.88, 1.27, 0.53, 0.53],
+        [4.23, 1.27, 0.13, 0.14],
+      ],
+      p.carbon,
+      p.slate,
+      p.blue,
+      p.flow
+    );
+    rib(
+      tine,
+      [
+        [3.14, 0.45, 0.25, 0.43],
+        [4.48, 0.7, 0.88, 0.85],
+        [5.82, 0.54, 0.66, 0.63],
+        [6.9, 0.24, 0.15, 0.26],
+      ],
+      p.slate,
+      p.carbon,
+      p.team,
+      p.cyan
+    );
+    rib(
+      tine,
+      [
+        [0.2, 2.91, 0.47, 1.46],
+        [0.91, 2.25, 0.44, 1.31],
+        [1.36, 1.91, 0.3, 0.85],
+      ],
+      p.steel,
+      p.slate,
+      p.cyan
+    );
+    radial(split, tine);
+    jewel(part('driveFloat3', 0, 2.64), p, 0, 0, 0, 0.84, 2.63);
+    halo(part('driveRotor3', 0, 4.56), p, 1.72);
+    const monolith = part('tier4');
+    dais(monolith, p, 2.26, 1.72, 1.03, p.gold);
+    monolith.addPrism(0, 3.78, 0, 4, 0.64, 1.43, 4.16, { ...p.cyan, angleOffset: 0 });
+    const shield = new MeshBuilder();
+    for (const s of sides) {
+      shield.addPipe(
+        [
+          [s * 0.79, 2.28, 1.902],
+          [s * 0.473, 4.74, 1.182],
+          [s * 0.268, 5.89, 0.917],
+        ],
+        0.063,
+        5,
+        p.cyan
+      );
+      shield.addPipe(
+        [
+          [s * 0.75, 2.62, 1.81],
+          [0, 3.33, 1.617],
+        ],
+        0.024,
+        4,
+        p.ink
+      );
+      shield.addPipe(
+        [
+          [s * 0.75, 2.7, 1.78],
+          [0, 3.41, 1.591],
+        ],
+        0.022,
+        4,
+        p.steel
+      );
+    }
+    rib(
+      shield,
+      [
+        [1.47, 1.02, 1.87, 1.54],
+        [2.21, 1.29, 1.65, 1.23],
+        [4.74, 0.79, 0.99, 0.79],
+        [5.89, 0.59, 0.56, 0.68],
+        [6.36, 0.67, 0.1, 0.12],
+      ],
+      p.slate,
+      p.carbon
+    );
+    shield.addPipe(
+      [
+        [-0.57, 4.46, 1.272],
+        [-0.22, 4.81, 1.2],
+        [0.22, 4.81, 1.2],
+        [0.57, 4.46, 1.272],
+      ],
+      0.078,
+      4,
+      p.gold
+    );
+    rib(
+      shield,
+      [
+        [0.2, 2.93, 0.78, 1.62],
+        [1.12, 2.51, 0.74, 1.12],
+        [1.7, 1.97, 0.67, 0.94],
+        [1.91, 1.64, 0.59, 0.59],
+      ],
+      p.steel,
+      p.carbon,
+      p.accent
+    );
+    radial(monolith, shield);
+    jewel(part('driveFloat4', 0, 7.45), p, 0, 0, 0, 0.73, 1.91);
+    halo(part('holo', 0, 5.85), p, 1.46);
+    halo(part('driveRotor4', 0, 7.04), p, 1.62);
+    // Small service crane and scanning transceiver share the rear loading apron at all tiers.
+    for (const s of sides) {
+      body.addPrism(s * 2.58, 0.41, -2.55, 6, 0.33, 0.48, 0.42, p.carbon);
+      body.addPrism(s * 2.58, 0.65, -2.55, 6, 0.23, 0.37, 0.1, p.steel);
+    }
+    const crane = part('crane', -2.58, 0.66, -2.55);
+    crane.addPipe(
+      [
+        [0, 0, 0],
+        [-0.16, 0.51, 0],
+        [-0.16, 0.71, 0.47],
+      ],
+      0.104,
+      6,
+      p.white
+    );
+    crane.addBox(-0.16, 0.64, 0.47, 0.16, 0.19, 0.16, p.cyan);
+    const radar = part('radar', 2.58, 0.7, -2.55);
+    radar.addPrism(0, 0.31, 0, 6, 0.055, 0.12, 0.63, p.slate);
+    radar.addBox(0, 0.61, 0, 0.62, 0.112, 0.14, p.white);
+    part('beacon', 0.26, 0.62, 0, 'radar').addBox(0, 0, 0, 0.13, 0.121, 0.147, p.beacon);
+    return finish(5.33);
+  }
+
+  function refinery() {
+    const { body, part, finish } = structure(ctx, p, 'refinery', 4, 3);
+    guideway(body, p, 1.85, 0.2, 2.88);
+    dais(body, p, 1.96, 0.83);
+    body.addBox(0, 0.4, 1.83, 1.42, 0.37, 1.65, p.ink);
+    paint(body, 0, 0.599, 1.83, 1.26, 1.55, p.glass);
+    const frame = new MeshBuilder();
+    rib(
+      frame,
+      [
+        [0.2, 1.97, 0.21, 1.74, 0.85],
+        [0.93, 1.42, 0.18, 1.07, 0.85],
+        [1.56, 0.95, 0.18, 0.91, 0.85],
+      ],
+      p.white,
+      p.slate
+    );
+    rib(
+      frame,
+      [
+        [0.2, 0.07, 1.03, 2.25, 1.43],
+        [1.29, 0.02, 0.89, 2.14, 1.27],
+        [1.8, 0.11, 0.71, 1.72, 1.06],
+      ],
+      p.slate,
+      p.ink,
+      p.team
+    );
+    frame.addPipe(
+      [
+        [0.67, 0.92, 1.16],
+        [0.67, 1.47, 0.99],
+        [0.46, 1.63, 0.93],
       ],
       0.08,
-      pal.holoIce,
-      pal.stealthSlate
+      5,
+      p.flow
     );
-
-    const onlyTier1 = new MeshBuilder();
-    for (const [px, pz] of podCoords) {
-      onlyTier1.addPrism(px, y0 + 1.44, pz, 6, 0.48, 0.58, 0.22, pal.chromeWhite);
-      onlyTier1.addPrism(px, y0 + 1.56, pz, 6, 0.34, 0.42, 0.06, pal.holoIce);
+    mirror(body, frame);
+    const cargo = part('hopperCargo', 0, 0.61, 1.85);
+    cargo.addCrystalCluster(0, 0, 0, 6, 0.51, 0.84, { coreColor: p.vitrix.color });
+    const crusher = part('crusher', 0, 1.19, 0.05);
+    crusher.addPrism(0, 0, 0, 8, 0.64, 0.69, 0.78, p.glass);
+    for (let i = 0; i < 6; i++)
+      crusher.addBox(
+        Math.cos((i * Math.PI) / 3) * 0.65,
+        0,
+        Math.sin((i * Math.PI) / 3) * 0.65,
+        0.15,
+        0.75,
+        0.16,
+        i % 2 ? p.vitrix : p.cyan
+      );
+    const hood = part('onlyTier1');
+    roof(
+      hood,
+      [
+        [-0.44, 1.91, 1.95],
+        [-1.58, 2.21, 0.23],
+        [-1.49, 2.28, -1.63],
+        [1.49, 2.28, -1.63],
+        [1.58, 2.21, 0.23],
+        [0.44, 1.91, 1.95],
+      ],
+      [0, 2.56, -0.36],
+      0.4,
+      p.white,
+      p.steel,
+      p.carbon
+    );
+    rib(
+      hood,
+      [
+        [1.92, 0.15, 0.89, 3.64],
+        [2.47, -0.41, 0.87, 2.36],
+        [2.72, -0.89, 0.67, 1.69],
+      ],
+      p.carbon,
+      p.slate,
+      p.blue
+    );
+    hood.addBox(0, 1.74, 1.96, 0.72, 0.085, 0.043, p.cyan);
+    for (const s of sides) {
+      hood.addBox(s * 0.96, 2.375, -0.66, 0.72, 0.11, 0.84, { ...p.slate, rot: [0, 0, -s * 0.116] });
+      for (let i = 0; i < 5; i++)
+        hood.addBox(s * 0.96, 2.442, -0.91 + i * 0.135, 0.48, 0.029, 0.072, { ...p.ink, rot: [0, 0, -s * 0.116] });
+      hood.addPrism(s * 2.19, 0.64, -0.18, 8, 0.68, 0.99, 0.89, p.slate);
+      hood.addPrism(s * 2.19, 1.16, -0.18, 6, 0.49, 0.59, 0.22, p.carbon);
+      jewel(hood, p, s * 2.19, 2.39, -0.18, 0.43, 2.38, false, 0.7);
+      for (let i = 0; i < 3; i++)
+        hood.addBox(s * 1.95, 0.57, -1.18 - 0.39 * i, 1.41, 0.63, 0.31, i === 1 ? p.team : p.steel);
+      hood.addPipe(
+        [
+          [s * 1.88, 0.54, 0.33],
+          [s * 1.88, 0.43, 1.48],
+          [s * 1.52, 0.43, 1.87],
+          [s * 0.84, 0.43, 1.87],
+        ],
+        0.087,
+        6,
+        p.steel
+      );
+      aerial(hood, p, s * 0.31, 2.65, -1.25, s > 0 ? 0.85 : 1.15);
     }
-
-    // T2: Tall reinforced frosted cryo-pods + overhead magnetic stacker gantry & cryo-halo
-    const tier2 = new MeshBuilder();
-    for (const [px, pz] of podCoords) {
-      tier2.addPrism(px, y0 + 1.78, pz, 6, 0.58, 0.64, 0.88, pal.chromeWhite);
-      tier2.addPrism(px, y0 + 2.28, pz, 6, 0.44, 0.56, 0.18, pal.faction1);
-      tier2.addBox(px, y0 + 1.78, pz + 0.56, 0.26, 0.72, 0.08, pal.holoCyan);
+    const tier = part('tier2');
+    const dock = new MeshBuilder();
+    dock.addBox(2.19, 0.61, 0, 1.69, 0.35, 0.63, p.slate);
+    dock.addPrism(3.07, 0.77, 0, 4, 0.99, 1.07, 0.27, { ...p.slate, aspectZ: 1.21 });
+    for (const s of sides) paint(dock, 3.07 + 0.53 * s, 0.917, 0, 0.066, 1.08, p.strobe);
+    paint(dock, 3.07, 0.924, 0, 0.42, 0.45, p.blue);
+    for (const s of sides) paint(dock, 3.07, 0.92, 0.588 * s, 0.91, 0.072, p.cyan);
+    for (let i = 0; i < 4; i++) paint(dock, 2.94 + i * 0.087, 0.942, 0, 0.046, 0.282, p.ice);
+    mirror(tier, dock);
+    dais(tier, p, 1.56, 2.05, 1.64);
+    const drum = part('driveRotor', 0, 2.61, 0, null, 2);
+    drum.addPrism(0, 0, 0, 8, 1.11, 1.18, 1.11, p.glass);
+    const vane = new MeshBuilder();
+    rib(
+      vane,
+      [
+        [-0.57, 1.11, 0.66, 0.14],
+        [0.36, 1.07, 0.59, 0.14],
+        [0.58, 0.91, 0.54, 0.22],
+      ],
+      p.steel,
+      p.ink,
+      p.cyan
+    );
+    radial(drum, vane, 8, Math.PI / 8);
+    drum.addPrism(0, 0.59, 0, 8, 0.86, 0.94, 0.085, p.cyan);
+    ring(drum, 0.85, 0.642, 0.16, p.carbon, 8);
+    ring(drum, 0.64, 0.646, 0.046, p.ice, 8);
+    for (const s of sides) aerial(drum, p, 0.831 * s, 0.61, 0, 0.62);
+    const fin = new MeshBuilder();
+    rib(
+      fin,
+      [
+        [0.2, 2.46, 0.8, 0.84],
+        [1.22, 2.16, 0.72, 0.81],
+        [2.42, 2.31, 0.7, 0.6],
+        [3.94, 2.06, 0.53, 0.55],
+        [4.34, 1.93, 0.43, 0.45],
+      ],
+      p.white,
+      p.slate,
+      p.cyan,
+      p.cyan
+    );
+    rib(
+      fin,
+      [
+        [0.7, 2.52, 0.47, 0.51],
+        [2.41, 2.73, 0.38, 0.36],
+        [3.6, 2.59, 0.11, 0.18],
+      ],
+      p.carbon,
+      p.steel,
+      p.team
+    );
+    radial(tier, fin, 4, diagonal * 0.78);
+    roof(
+      tier,
+      [
+        [-0.31, 1.96, 2.15],
+        [-1.68, 2.07, 0.27],
+        [1.68, 2.07, 0.27],
+        [0.31, 1.96, 2.15],
+      ],
+      [0, 2.22, 1.07],
+      0.27,
+      p.steel,
+      p.white,
+      p.ink
+    );
+    tier.addBox(0, 1.82, 2.17, 0.52, 0.089, 0.048, p.cyan);
+    const crown = part('tier3');
+    dais(crown, p, 0.95, 3.87, 3.14, p.amber);
+    dais(crown, p, 0.64, 4.82, 3.87);
+    const spine = new MeshBuilder();
+    rib(
+      spine,
+      [
+        [1.89, 1.19, 0.47, 0.42],
+        [3.75, 0.97, 0.47, 0.51],
+        [5.04, 0.74, 0.14, 0.19],
+      ],
+      p.white,
+      p.carbon,
+      p.amber
+    );
+    jewel(spine, p, 0, 3.41, 2.56, 0.28, 1.85, false, 0.53);
+    radial(crown, spine, 4, diagonal * 0.78);
+    for (const s of sides) {
+      crown.addPipe(
+        [
+          [s * 1.15, 1.73, 0.91],
+          [s * 1.53, 2.67, 0.86],
+          [s * 1.52, 3.79, 0.68],
+          [s * 1.26, 4.09, 0.49],
+          [s * 0.43, 4.13, 0.21],
+        ],
+        0.105,
+        7,
+        s < 0 ? p.amber : p.flow
+      );
+      crown.addPipe(
+        [
+          [s * 1.09, 2.11, -0.79],
+          [s * 1.61, 2.54, -1.16],
+          [s * 1.65, 3.35, -1.16],
+          [s * 0.58, 3.62, -0.35],
+        ],
+        0.1,
+        6,
+        s > 0 ? p.amber : p.flow
+      );
     }
-    // Overhead rail spanning left/right pods for stackerCrane
-    tier2.addBeveledBox(0, y0 + 2.48, 0, 3.15, 0.18, 0.42, 0.04, pal.obsidian);
-    tier2.addBox(0, y0 + 2.58, 0, 2.85, 0.06, 0.14, pal.holoCyan);
-    addHoloRingAssembly(tier2, 0.78, 10, 0.07, 0.07, pal.holoIce, y0 + 2.95);
+    jewel(part('driveFloat3', 0, 6.1), p, 0, 0, 0, 0.55, 1.91);
+    const rings = part('driveRotor3', 0, 5.85);
+    halo(rings, p, 1.4);
+    halo(rings, p, 0.95, -0.5, p.amber);
+    part('beacon', 0, 1.64, 1.28).addBox(0, 0, 0, 0.38, 0.12, 0.11, p.beacon);
+    return finish(4.2);
+  }
 
-    // Rising stacks of refined cryo-alloy ingots in the central bay (scales in sy with alloy fill)
-    const ingotCargo = new MeshBuilder();
-    for (let row = 0; row < 3; row++) {
-      const iy = 0.14 + row * 0.32;
-      for (const iz of [-0.46, 0, 0.46]) {
-        ingotCargo.addBeveledBox(0, iy, iz, 1.06, 0.24, 0.34, 0.03, row % 2 === 0 ? pal.cryoAlloy : pal.chromeWhite);
+  function extractor() {
+    const { body, part, finish } = structure(ctx, p, 'extractor', 3, 2);
+    guideway(body, p, 1.07, 0.78, 1.87);
+    dais(body, p, 1.61, 0.84);
+    const drum = part('kilnDrum', 0, 0.85);
+    drum.addPrism(0, 0, 0, 8, 1.18, 1.21, 0.12, p.glass);
+    ring(drum, 1.12, 0.079, 0.11, p.gold, 16, 0, true);
+    const cargo = part('hopperCargo', 0, 0.92);
+    for (let i = 0; i < 6; i++)
+      cargo.addBox(Math.sin(i) * 0.63, 0.19, Math.cos(i) * 0.63, 0.23, 0.25 + 0.071 * i, 0.25, {
+        ...(i % 3 ? p.steel : p.cyan),
+        rot: [0, i, 0.14],
+      });
+    const intake = new MeshBuilder();
+    rib(
+      intake,
+      [
+        [0.2, 1.41, 0.24, 0.81, 0.63],
+        [0.89, 1.27, 0.21, 0.78, 0.56],
+        [1.23, 1.26, 0.28, 0.61, 0.39],
+      ],
+      p.steel,
+      p.slate,
+      p.team
+    );
+    mirror(body, intake);
+    body.addBox(0, 1.09, 1.37, 0.79, 0.29, 0.41, p.carbon);
+    body.addBox(0, 1.09, 1.59, 0.41, 0.13, 0.047, p.flow);
+    const tray = part('onlyTier1');
+    const tong = new MeshBuilder();
+    rib(
+      tong,
+      [
+        [0.2, 1.72, 0.7, 0.63],
+        [1.05, 1.73, 0.59, 0.55],
+        [1.23, 1.54, 0.52, 0.51],
+        [2.13, 0.92, 0.27, 0.28],
+      ],
+      p.white,
+      p.slate,
+      p.team,
+      p.cyan
+    );
+    radial(tray, tong, 4, diagonal);
+    const arm = new MeshBuilder();
+    servo(arm, p);
+    for (const s of sides) {
+      tray.addPrism(s * 2.18, 0.54, 0, 6, 0.23, 0.42, 0.68, p.carbon);
+      tray.merge(arm, { pos: [s * 2.18, 0.96, 0], scale: [-s * 0.96, 0.93, 0.82] });
+    }
+    const tier = part('tier2');
+    const casing = new MeshBuilder();
+    rib(
+      casing,
+      [
+        [0.21, 1.66, 0.78, 0.86],
+        [0.98, 1.63, 0.68, 0.65],
+        [1.52, 1.21, 0.65, 0.66],
+        [1.75, 0.88, 0.62, 0.54],
+      ],
+      p.white,
+      p.slate,
+      p.flow
+    );
+    radial(tier, casing, 4, diagonal * 0.82);
+    for (const s of sides)
+      for (const t of sides) {
+        tier.addPipe(
+          [
+            [s * 2.29, 0.21, t * 0.42],
+            [s * 2.23, 0.64, t * 0.42],
+            [s * 1.88, 1.03, t * 0.42],
+            [s * 1.11, 1.12, t * 0.42],
+          ],
+          0.137,
+          6,
+          t > 0 ? p.steel : p.flow
+        );
       }
-    }
-
-    // Sliding magnetic hoist carriage (translates tx/ty at T2)
-    const stackerCrane = new MeshBuilder();
-    stackerCrane.addBeveledBox(0, 0, 0, 0.54, 0.24, 0.64, 0.04, pal.chromeWhite);
-    stackerCrane.addBox(0, -0.22, 0, 0.22, 0.26, 0.22, pal.faction1);
-    stackerCrane.addBox(0, -0.38, 0, 0.46, 0.08, 0.34, pal.holoCyan);
-
-    const upgradeRig = new MeshBuilder();
-    addUpgradeScaffold(upgradeRig, 3, 2, y0, 2.8, pal.stealthSlate, pal.holoCyan, 'stealth');
-
-    return makeNativeModel(
-      'alloysilo',
-      {
-        body: makePart(body),
-        onlyTier1: makePart(onlyTier1),
-        tier2: makePart(tier2),
-        ingotCargo: makePart(ingotCargo, [0, y0 + 0.56, 0]),
-        stackerCrane: makePart(stackerCrane, [0, y0 + 2.34, 0]),
-        upgradeRig: makePart(upgradeRig),
-      },
-      { w: 3, h: 2, faction: 'glassbone' }
+    const head = part('driveFloat2', 0, 2.64);
+    head.addPrism(0, 0, 0, 8, 0.37, 0.27, 0.55, p.slate);
+    head.addPrism(0, 0.31, 0, 8, 0.27, 0.32, 0.081, p.ice);
+    const prong = new MeshBuilder();
+    rib(
+      prong,
+      [
+        [-0.71, 0.46, 0.12, 0.12],
+        [0.12, 0.61, 0.23, 0.26],
+        [0.82, 0.42, 0.12, 0.114],
+      ],
+      p.cyan,
+      p.white
     );
-  })();
-
-  // 7. geotap (3x3) — Thermal Optic-Tap
-  // Ref: docs/art-references/buildings/glassbone/06_economy_storage.png (bottom-right-left)
-  const geotap = (() => {
-    const body = new MeshBuilder();
-    const y0 = addGlassboneBase(body, 3, 3, pal);
-    // Heavy octagonal stepped obsidian geothermal plinth
-    body.addPrism(0, y0 + 0.42, 0, 8, 1.85, 2.45, 0.84, pal.obsidian);
-    body.addPrism(0, y0 + 0.94, 0, 8, 1.38, 1.65, 0.24, pal.stealthSlate);
-    // 4 heavy ceramic-white radial stabilizer clamps gripping central optic bore tower
-    addFacetedButtressRing(
-      body,
-      4,
-      1.78,
-      y0 + 0.36,
-      1.82,
-      0.44,
-      1.18,
-      0.34,
-      pal.chromeWhite,
-      pal.faction1,
-      pal.holoCyan,
-      0
+    radial(head, prong, 3);
+    head.addPrism(0, -0.97, 0, 6, 0.178, 0.056, 1.49, p.flow);
+    halo(part('driveRotor2', 0, 1.97), p, 1.28);
+    const crown = part('tier3');
+    dais(crown, p, 1.12, 2.24, 1.59, p.amber);
+    crown.addPrism(0, 3.05, 0, 6, 0.12, 0.33, 1.73, p.flow);
+    const fin = new MeshBuilder();
+    rib(
+      fin,
+      [
+        [1.46, 0.83, 0.62, 0.51],
+        [2.37, 0.72, 0.57, 0.54],
+        [3.21, 0.54, 0.48, 0.41],
+        [4.56, 0.36, 0.14, 0.13],
+      ],
+      p.slate,
+      p.carbon,
+      p.cyan,
+      p.amber
     );
-    // Central slotted optic siphon tower
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      body.addBeveledBox(Math.cos(a) * 0.64, y0 + 1.98, Math.sin(a) * 0.64, 0.28, 2.05, 0.38, 0.04, {
-        ...pal.obsidian,
-        rot: [0, -a, 0],
+    radial(crown, fin, 4);
+    const rings = part('driveRotor3', 0, 3.31);
+    halo(rings, p, 1.12, 0, p.amber);
+    halo(rings, p, 1.03, 0.57, p.amber);
+    const shelf = new MeshBuilder();
+    shelf.addPipe(
+      [
+        [0.61, 2.23, -0.23],
+        [1.87, 1.7, -0.45],
+        [2.26, 1.96, -0.58],
+      ],
+      0.115,
+      5,
+      p.steel
+    );
+    shelf.addBox(2.23, 2.05, -0.59, 1.13, 0.19, 1.01, p.carbon);
+    paint(shelf, 2.23, 2.166, -0.59, 0.95, 0.82, p.cyan);
+    for (let i = 0; i < 3; i++)
+      shelf.addPrism(2.23, 2.29 + i * 0.212, -0.59, 4, 0.39 - 0.041 * i, 0.49 - 0.041 * i, 0.205, {
+        ...p.white,
+        aspectX: 1.39,
       });
-      body.addBox(Math.cos(a) * 0.54, y0 + 1.98, Math.sin(a) * 0.54, 0.1, 1.78, 0.14, {
-        ...pal.holoCyan,
-        rot: [0, -a, 0],
-      });
-    }
-    addHoloRingAssembly(body, 0.86, 10, 0.07, 0.08, pal.holoCyan, y0 + 2.86);
+    mirror(crown, shelf);
+    const vent = part('heatVent', 0, 0.84, -1.34);
+    for (let i = 0; i < 4; i++) vent.addBox(0, 0.08 + 0.061 * i, i * 0.13, 0.74, 0.08, 0.08, p.steel);
+    part('beacon', 0, 1.18, -1.01).addBox(0, 0, 0, 0.29, 0.097, 0.14, p.beacon);
+    return finish(3.64);
+  }
 
-    // High-RPM optical geothermal bore drill / energy column
-    const boreHead = new MeshBuilder();
-    boreHead.addCylinder(0, 0, 0, 0.26, 0.34, 1.85, 6, pal.holoCyan);
-    boreHead.addCylinder(0, 0.2, 0, 0.14, 0.14, 2.25, 6, pal.holoIce);
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      boreHead.addBox(Math.cos(a) * 0.34, -0.35, Math.sin(a) * 0.34, 0.12, 0.72, 0.24, {
-        ...pal.chromeWhite,
-        rot: [0, -a, 0],
-      });
-    }
+  function power() {
+    const { body, part, finish } = structure(ctx, p, 'power', 3, 2);
+    dais(body, p, 1.82, 0.71);
+    dais(body, p, 0.91, 1.15, 0.71, p.flow);
+    body.addPrism(0, 1.17, 0, 8, 0.59, 0.48, 0.08, p.ice);
+    const arch = new MeshBuilder();
+    rib(
+      arch,
+      [
+        [0.2, 1.82, 0.83, 0.89],
+        [0.84, 1.41, 0.65, 0.84],
+        [1.61, 1.76, 0.61, 0.61],
+        [2.83, 1.12, 0.41, 0.32],
+        [2.98, 1.04, 0.28, 0.16],
+      ],
+      p.white,
+      p.slate,
+      p.team,
+      p.cyan
+    );
+    rib(
+      arch,
+      [
+        [0.2, 2.07, 0.36, 0.61],
+        [0.89, 1.79, 0.29, 0.41],
+        [1.41, 1.89, 0.24, 0.31],
+      ],
+      p.carbon,
+      p.steel,
+      p.flow
+    );
+    // Keep the open axis of the optical well visible at the diagonal game camera.
+    const lugs = new MeshBuilder();
+    radial(lugs, arch);
+    body.merge(lugs, { scale: [1.04, 1, 0.78] });
+    const port = new MeshBuilder();
+    rib(
+      port,
+      [
+        [0.2, 2.27, 0.72, 0.93],
+        [0.66, 2.04, 0.63, 0.73],
+        [0.91, 1.7, 0.56, 0.58],
+      ],
+      p.steel,
+      p.carbon,
+      p.cyan
+    );
+    for (let i = 0; i < 4; i++) port.addBox(0, 0.39 + i * 0.098, 2.65 - i * 0.068, 0.58, 0.051, 0.082, p.ink);
+    const sockets = new MeshBuilder();
+    radial(sockets, port, 4, diagonal);
+    body.merge(sockets, { scale: [1, 1, 0.834] });
+    halo(part('turbine', 0, 2), p, 0.74);
+    halo(part('turbine2', 0, 2.61), p, 0.88);
+    const vent = part('heatVent', 0, 0.72, 1.43);
+    for (let i = 0; i < 4; i++) vent.addBox(0, 0.02 * i, i * 0.11, 0.62, 0.053, 0.075, p.white);
+    return finish();
+  }
 
-    // Oscillating harmonic thermal stabilizer lever
-    const pumpArm = new MeshBuilder();
-    pumpArm.addCylinder(0, 0, 0, 0.2, 0.22, 0.34, 8, pal.opticalGold);
-    pumpArm.addBeveledBox(0, 0.28, 0.56, 0.24, 0.18, 1.28, 0.04, pal.chromeWhite);
-    pumpArm.addBox(0, 0.28, 1.16, 0.34, 0.22, 0.22, pal.holoCyan);
-
-    // Pulsing crown optic pressure emitter
-    const ventValve = new MeshBuilder();
-    addHoloRingAssembly(ventValve, 0.52, 8, 0.07, 0.08, pal.holoIce, 0);
-    addLevCrystal(ventValve, 0, 0.32, 0, 0.22, 0.64, 6, pal.holoCyan, pal.holoIce);
-
-    return makeNativeModel(
-      'geotap',
-      {
-        body: makePart(body),
-        boreHead: makePart(boreHead, [0, y0 + 1.82, 0]),
-        pumpArm: makePart(pumpArm, [-1.52, y0 + 1.08, -0.58]),
-        ventValve: makePart(ventValve, [0, y0 + 3.12, 0]),
-      },
-      {
-        w: 3,
-        h: 3,
-        faction: 'glassbone',
+  function silo() {
+    const { body, part, finish } = structure(ctx, p, 'silo', 2, 3);
+    const cargo = part('cargo', 0, 0.72);
+    const truss = part('tier2');
+    const conduit = part('onlyTier1');
+    for (const s of sides)
+      for (const t of sides) {
+        const x = s * 0.88,
+          z = t * 1.42;
+        body.addPrism(x, 0.49, z, 8, 0.77, 0.87, 0.58, p.carbon);
+        body.addPrism(x, 0.78, z, 8, 0.67, 0.74, 0.11, p.team);
+        jewel(cargo, p, x, 1.03, z, 0.705, 2.48, false, 0.71);
+        // Smoked panes and continuous side stays are visible above the live fill line.
+        truss.addPrism(x, 1.808, z, 8, 0.56, 0.57, 1.97, p.glass);
+        for (const sign of sides) {
+          truss.addBox(x + 0.53 * sign, 1.82, z + 0.5 * sign * s * t, 0.119, 2.04, 0.119, p.steel);
+          truss.addBox(x + 0.53 * sign, 1.63, z + 0.5 * sign * s * t, 0.143, 0.074, 0.143, p.cyan);
+        }
+        for (let i = 0; i < 3; i++) {
+          truss.addPrism(x, 1.01 + 0.63 * i, z, 8, 0.739, 0.763, 0.112, {
+            ...p.slate,
+            capTop: false,
+            capBottom: false,
+          });
+        }
+        truss.addPrism(x, 2.92, z, 8, 0.44, 0.711, 0.33, p.steel);
+        truss.addPrism(x, 3.11, z, 8, 0.37, 0.43, 0.06, p.cyan);
+        conduit.addPipe(
+          [
+            [x, 0.48, z + t * 0.65],
+            [x, 0.34, z + t * 0.94],
+            [x + s * 0.62, 0.34, z + t * 0.71],
+            [x + s * 0.78, 0.34, z],
+            [x + s * 0.63, 0.47, z],
+          ],
+          0.081,
+          6,
+          p.flow
+        );
       }
-    );
-  })();
+    for (const s of sides) {
+      body.addBox(0, 0.49, s * 1.44, 1.61, 0.48, 0.57, p.slate);
+      rib(
+        truss,
+        [
+          [0.2, 2.69, 0.41, 0.46],
+          [1.28, 2.41, 0.35, 0.38],
+          [2.56, 2.41, 0.35, 0.38],
+          [3.27, 0.74, 0.35, 0.33],
+        ].map(([y, z, w, d]) => [y, z * s, w, d]),
+        p.carbon,
+        p.steel,
+        p.cyan,
+        p.cyan
+      );
+      rib(
+        truss,
+        [
+          [0.2, 0, 0.42, 0.63, 1.67 * s],
+          [2.71, 0, 0.36, 0.51, 1.67 * s],
+          [3.28, 0, 0.38, 0.38, 0.62 * s],
+        ],
+        p.slate,
+        p.carbon,
+        p.team
+      );
+    }
+    truss.addPrism(0, 1.88, 0, 8, 0.73, 0.69, 2.84, p.carbon);
+    jewel(part('driveFloat2', 0, 3.926), p, 0, 0, 0, 0.72, 1.82, false, 0.46);
+    const valve = part('pressureValve', 0, 0.82, 1.49);
+    valve.addPrism(0, 0, 0, 6, 0.26, 0.29, 0.16, p.steel);
+    valve.addPrism(0, 0.1, 0, 6, 0.19, 0.21, 0.06, p.beacon);
+    return finish(3.09);
+  }
 
+  function alloysilo() {
+    const { body, part, finish } = structure(ctx, p, 'alloysilo', 3, 2);
+    const pods = part('onlyTier1');
+    const jackets = part('tier2');
+    for (const s of sides)
+      for (const t of sides) {
+        const x = s * 1.55,
+          z = t * 0.89;
+        body.addPrism(x, 0.46, z, 6, 0.77, 0.86, 0.54, p.slate);
+        body.addPrism(x, 0.72, z, 6, 0.71, 0.78, 0.108, p.team);
+        body.addPrism(x, 1.36, z, 6, 0.64, 0.65, 1.29, p.glass);
+        pods.addPrism(x, 2.03, z, 6, 0.59, 0.73, 0.18, p.steel);
+        pods.addPrism(x, 2.13, z, 6, 0.48, 0.51, 0.06, p.ice);
+        for (let i = 0; i < 3; i++) pods.addBox(x, 1.56 + i * 0.11, z + t * 0.569, 0.31, 0.049, 0.044, p.cyan);
+        const shell = new MeshBuilder();
+        rib(
+          shell,
+          [
+            [0.69, 0.6, 0.57, 0.11],
+            [0.92, 0.63, 0.5, 0.12],
+            [1.84, 0.64, 0.5, 0.12],
+            [2.12, 0.6, 0.57, 0.13],
+          ],
+          p.steel,
+          p.carbon,
+          p.cyan
+        );
+        const sleeve = new MeshBuilder();
+        radial(sleeve, shell, 6);
+        jackets.merge(sleeve, x, 0, z);
+        jackets.addPrism(x, 2.18, z, 6, 0.56, 0.736, 0.31, p.white);
+        jackets.addPrism(x, 2.36, z, 6, 0.39, 0.42, 0.069, p.slate);
+        jackets.addPrism(x, 2.409, z, 6, 0.27, 0.29, 0.04, p.cyan);
+      }
+    body.addBox(0, 0.43, 0, 2.14, 0.45, 2.38, p.carbon);
+    const ingot = part('ingotCargo', 0, 0.66);
+    for (let i = 0; i < 6; i++) {
+      ingot.addPrism(0, 0.098 + i * 0.19, 0, 4, 1.02, 1.11, 0.17, { ...p.steel, aspectZ: 1.43 });
+    }
+    for (const s of sides) {
+      pods.addPipe(
+        [
+          [s * 1.29, 0.53, 1.38],
+          [s * 0.84, 0.63, 1.71],
+          [s * 0.46, 0.73, 1.71],
+          [s * 0.25, 0.45, 1.79],
+        ],
+        0.093,
+        5,
+        p.flow
+      );
+      pods.addPipe(
+        [
+          [s * 1.21, 0.53, -1.26],
+          [s * 0.69, 0.58, -1.61],
+          [s * 0.37, 0.33, -1.76],
+        ],
+        0.12,
+        5,
+        p.steel
+      );
+      for (let i = 0; i < 4; i++) body.addBox(s * 1.55, 0.42, (i - 1.5) * 0.154, 0.48, 0.29, 0.071, p.team);
+      jackets.addBox(0, 2.01, s * 0.69, 2.89, 0.26, 0.21, p.carbon);
+      jackets.addBox(0, 2.11, s * 0.69, 2.84, 0.096, 0.14, p.flow);
+    }
+    const stack = part('stackerCrane', 0, 2.28, 0, null, 2);
+    stack.addBox(0, 0, 0, 0.41, 0.19, 1.68, p.white);
+    stack.addBox(0, -0.21, 0, 0.56, 0.29, 0.58, p.slate);
+    stack.addPrism(0, 0.17, 0, 6, 0.18, 0.29, 0.23, p.cyan);
+    halo(part('driveRotor2', 0, 2.92), p, 0.98);
+    return finish(2.57);
+  }
+
+  function geotap() {
+    const { body, part, finish } = structure(ctx, p, 'geotap', 3, 3);
+    dais(body, p, 2.41, 1.21);
+    dais(body, p, 1.2, 1.6, 1.21);
+    const plinth = new MeshBuilder();
+    rib(
+      plinth,
+      [
+        [0.2, 2.69, 0.94, 0.92],
+        [0.98, 2.39, 0.97, 0.93],
+        [1.55, 1.73, 0.78, 0.72],
+        [1.64, 1.42, 0.6, 0.43],
+      ],
+      p.white,
+      p.slate,
+      p.team
+    );
+    rib(
+      plinth,
+      [
+        [0.2, 3, 0.61, 0.26],
+        [0.88, 2.78, 0.58, 0.23],
+      ],
+      p.ink,
+      p.carbon
+    );
+    for (let i = 0; i < 5; i++) plinth.addBox(0, 0.31 + i * 0.11, 3.107 - i * 0.035, 0.51, 0.057, 0.081, p.steel);
+    rib(
+      plinth,
+      [
+        [1.31, 0.93, 0.46, 0.36],
+        [2.12, 0.71, 0.41, 0.36],
+        [2.95, 0.64, 0.33, 0.26],
+        [3.23, 0.53, 0.21, 0.21],
+      ],
+      p.slate,
+      p.carbon,
+      p.flow
+    );
+    radial(body, plinth, 4, diagonal * 0.743);
+    const base = new MeshBuilder();
+    rib(
+      base,
+      [
+        [0.2, 2.38, 0.62, 0.83],
+        [0.73, 2.25, 0.54, 0.58],
+        [1.191, 2.08, 0.41, 0.43],
+      ],
+      p.slate,
+      p.carbon,
+      p.steel
+    );
+    for (let i = 0; i < 3; i++) base.addBox(0, 0.32 + i * 0.117, 2.752 - 0.057 * i, 0.31, 0.054, 0.057, p.ink);
+    radial(body, base, 4, diagonal * 0.743 + diagonal);
+    const drill = part('boreHead', 0, 2.14);
+    drill.addPrism(0, 0, 0, 8, 0.36, 0.45, 1.49, p.steel);
+    for (let i = 0; i < 3; i++) drill.addPrism(0, -0.36 + i * 0.47, 0, 8, 0.47, 0.47, 0.147, p.flow);
+    const valve = part('ventValve', 0, 3.24);
+    valve.addPrism(0, 0, 0, 6, 0.09, 0.177, 1.54, p.cyan);
+    halo(valve, p, 0.61, 0.42);
+    const pump = part('pumpArm', 0, 1.23, 1.49);
+    pump.addPipe(
+      [
+        [0, 0, 0],
+        [0, 0.13, 0.62],
+        [0, -0.24, 1.02],
+      ],
+      0.156,
+      6,
+      p.steel
+    );
+    pump.addBox(0, -0.25, 1.05, 0.41, 0.21, 0.22, p.team);
+    return finish();
+  }
   return {
-    yard,
-    power,
-    refinery,
-    silo,
-    extractor,
-    alloysilo,
-    geotap,
+    yard: yard(),
+    refinery: refinery(),
+    extractor: extractor(),
+    power: power(),
+    silo: silo(),
+    alloysilo: alloysilo(),
+    geotap: geotap(),
   };
 }

@@ -1,586 +1,501 @@
 /**
- * Ironbloom Syndicate — Tactical Defenses & Superweapon (8 native-scale structures).
- *
- * Authoritative Nano Banana 3 Reference Sheets:
- *  - `docs/art-references/buildings/ironbloom/07_orbital_tech_wonder.png` (`superweapon`)
- *  - `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png`
- *    (`turret`, `sam`, `hive`, `emptower`, `obelisk`, `aegis_dome`, `sleeper`)
+ * Ironbloom sheet 08. Keep all aiming, shutter, charge and recoil pivots
+ * separate from their unanimated housings. The Catalyst is on sheet 07.
  */
+import type { BuildingBuilderContext } from '../primitives.js';
+import { Foundry, sides, site, TAU } from './foundry.js';
+import type { IronbloomPalette } from './palette.js';
 
-import type { CpuMesh, ModelDef, ModelPart } from '../../models.js';
-import {
-  addHazardStripes,
-  addHoloRingAssembly,
-  addPipeRun,
-  addRibbedArch,
-  addWindowBank,
-  type BuildingBuilderContext,
-} from '../primitives.js';
-import { addBlastDoor, addButtressRibs, addIronApron, type IronbloomPalette } from './palette.js';
+function plinth(b: Foundry) {
+  const p = b.p;
+  b.turn(0, 0.2, 0, 12, [
+    [0, 1.32, p.steel],
+    [0.11, 1.31, p.plate],
+    [0.43, 1.18, p.iron],
+    [0.49, 1.22, p.steel],
+    [0.56, 1.16, p.rim],
+    [0.56, 0.96, p.plate],
+    [0.54, 0, p.seam],
+  ]);
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) * TAU) / 8;
+    b.addBox(1.31 * Math.sin(a), 0.42, 1.31 * Math.cos(a), 0.24, 0.56, 0.28, { ...p.plate, rot: [-0.61, a, 0] });
+    b.addBox(1.44 * Math.sin(a), 0.34, 1.44 * Math.cos(a), 0.15, 0.12, 0.19, { ...p.iron, rot: [0, a, 0] });
+  }
+}
 
-export function buildIronbloomDefenseBuildings(
-  ctx: BuildingBuilderContext,
-  p: IronbloomPalette
-): Record<string, ModelDef<CpuMesh>> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
+// Open octagonal ends keep the silhouettes readable at the strategy camera.
+function tube(b: Foundry, x: number, y: number, z: number, r: number, len: number) {
+  const p = b.p;
+  const barrel = new Foundry(p);
+  barrel.turn(0, 0, 0, 8, [
+    [0, 1.24 * r, p.steel],
+    [len * 0.23, 1.35 * r, p.iron],
+    [len * 0.26, 1.38 * r, p.plate],
+    [len * 0.32, 1.36 * r, p.bronze],
+    [len * 0.36, 0.9 * r, p.seam],
+    [len * 0.83, 0.77 * r, p.plate],
+    [len * 0.86, 0.84 * r, p.steel],
+    [len, 0.84 * r, p.iron],
+    [len, 0.57 * r, p.rim],
+    [len * 0.93, 0.54 * r, p.seam],
+    [len * 0.93, 0, p.black],
+  ]);
+  b.merge(barrel, x, y, z, Math.PI / 2);
+}
 
-  /* --------------------------------------------------------------------------
-   * 20. turret (2x2): Twin-Flak Pillbox
-   * Reference: `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (bottom-1)
-   * ------------------------------------------------------------------------*/
-  const turret = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 2, 2, p);
+function turret(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'turret', 2, 2);
+  plinth(b);
+  const head = part('turret', [0, 0.74, 0]);
+  head.addPrism(0, 0.09, 0, 10, 0.85, 0.96, 0.19, p.iron);
+  head.shell(0, 0.23, -0.24, 1.16, 0.68, 0.98, p.steel, 0.12, 0.16);
+  head.shell(0, 0.84, -0.29, 1.39, 0.58, 1.34, p.iron, 0.21, 0.11, p.plate);
+  head.grille(0, 1.42, -0.44, 0.71, 0.41);
+  head.addBox(0, 1.11, -0.79, 0.71, 0.19, 0.068, p.steel);
+  head.addBox(0, 1.11, -0.831, 0.44, 0.061, 0.049, p.running);
+  head.addBox(0, 1.35, 0.32, 0.87, 0.13, 0.23, p.red);
+  for (const s of sides) {
+    head.addBox(0.7 * s, 1.02, 0.15, 0.21, 1.1, 0.93, { ...p.plate, rot: [-0.39, 0, 0] });
+    head.addPrism(s * 0.8, 0.98, 0.16, 8, 0.24, 0.24, 0.15, { ...p.iron, axis: 'x' });
+    head.addPrism(s * 0.9, 0.98, 0.16, 6, 0.12, 0.12, 0.08, { ...p.gold, axis: 'x' });
+    const barrel = part(s < 0 ? 'barrelL' : 'barrelR', [s * 0.28, 1.1, 0.35], 'turret');
+    tube(barrel, 0, 0, 0, 0.14, 1.58);
+  }
+  const drum = part('ammoDrum', [0.67, 0.92, -0.5], 'turret');
+  drum.addPrism(0, 0, 0, 10, 0.39, 0.39, 0.58, { ...p.steel, axis: 'z' });
+  for (let i = 0; i < 8; i++) {
+    const a = (i * TAU) / 8;
+    drum.addPrism(Math.cos(a) * 0.36, Math.sin(a) * 0.36, 0, 5, 0.074, 0.074, 0.52, { ...p.brass, axis: 'z' });
+  }
+  return finish();
+}
 
-    // Heavy octagonal riveted gun plinth + 4 bolted stabilizer outriggers
-    body.addPrism(0, y0 + 0.38, 0, 8, 1.18, 1.48, 0.76, p.gunmetal);
-    body.addPrism(0, y0 + 0.82, 0, 8, 1.24, 1.24, 0.16, p.vermilion);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      body.addBeveledBox(Math.cos(a) * 1.38, y0 + 0.24, Math.sin(a) * 1.38, 0.36, 0.44, 0.56, 0.04, {
-        ...p.darkIron,
-        rot: [0, -a + Math.PI * 0.5, 0],
-      });
+function sam(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'sam', 2, 2);
+  plinth(b);
+  const head = part('turret', [0, 0.74, 0]);
+  head.addPrism(0, 0.16, 0, 8, 0.79, 0.93, 0.32, p.plate);
+  for (const s of sides) head.shell(s * 0.49, 0.32, 0, 0.43, 0.93, 1.1, p.iron, 0.13, 0.12);
+  head.addPrism(0, 1.17, 0, 8, 0.29, 0.29, 1.71, { ...p.bronze, axis: 'x' });
+  const pod = part('launcherPod', [0, 1.23, 0], 'turret');
+  for (const s of sides) {
+    const x = s * 0.73;
+    pod.shell(x, -0.54, 0, 1.24, 1.08, 2.06, p.plate, 0.1);
+    for (const z of [-0.61, 0.64]) {
+      pod.addBox(x, 0, z, 1.3, 1.14, 0.14, p.bronze);
+      pod.addBox(x, 0.586, z, 1.13, 0.062, 0.16, p.gold);
     }
+    pod.addBox(x, 0, 1.05, 1.22, 1.08, 0.1, p.iron);
+    pod.addBox(x, 0.56, 0, 0.84, 0.06, 0.58, p.red);
+    pod.grille(x, 0.59, 0, 0.47, 0.33);
+    pod.addBox(x, 0, -1.04, 0.96, 0.84, 0.067, p.iron);
+    for (const k of sides) {
+      pod.addBox(x, 0.28 * k, -1.086, 0.72, 0.083, 0.05, p.seam);
+      pod.addBox(x, 0.28 * k, -1.116, 0.46, 0.047, 0.024, p.pilot);
+    }
+    for (const k of sides)
+      for (const j of sides)
+        pod.addPrism(x + 0.291 * k, 0.251 * j, 1.12, 8, 0.232, 0.232, 0.08, { ...p.black, axis: 'z' });
+  }
+  for (let i = 0; i < 4; i++) {
+    const x = i % 2 === 0 ? -0.291 : 0.291,
+      y = i < 2 ? 0.251 : -0.251;
+    const cell = part('missile' + i, [x, y, 1.17], 'launcherPod');
+    for (const s of sides) {
+      cell.addPrism(s * 0.73, 0, 0, 8, 0.145, 0.158, 0.11, { ...p.rim, axis: 'z' });
+      cell.addPrism(s * 0.73, 0, 0.14, 8, 0.027, 0.139, 0.23, { ...p.red, axis: 'z' });
+    }
+  }
+  return finish();
+}
 
-    // Rotating armored twin-flak turret carriage with slanted gun shield
-    const turretMesh = new MeshBuilder();
-    turretMesh.addCylinder(0, 0.18, 0, 0.92, 1.02, 0.34, 10, p.deepSteel);
-    turretMesh.addBeveledBox(0, 0.72, -0.18, 1.28, 0.82, 1.35, 0.06, p.gunmetal);
-    // Heavy frontal blast shield cheeks & amber targeting optics
-    turretMesh.addBeveledBox(-0.56, 0.78, 0.52, 0.24, 0.88, 0.52, 0.04, p.darkIron);
-    turretMesh.addBeveledBox(0.56, 0.78, 0.52, 0.24, 0.88, 0.52, 0.04, p.darkIron);
-    turretMesh.addBox(0, 1.18, -0.12, 1.08, 0.14, 1.05, p.vermilion);
-    turretMesh.addBox(0, 0.92, 0.54, 0.48, 0.2, 0.14, p.amberLamp);
+function hive(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'hive', 2, 2);
+  b.shell(0, 0.2, 0, 2.59, 1.22, 2.59, p.seam, 0.43);
+  b.shell(0, 1.43, 0, 2.84, 0.42, 2.84, p.iron, 0.56, 0.32, p.plate);
+  b.shell(0, 1.84, 0, 2.16, 0.26, 2.16, p.plate, 0.42, 0.14, p.iron);
+  for (let i = 0; i < 4; i++) {
+    const bay = new Foundry(p);
+    bay.shell(0.99, 0.2, 0.99, 0.68, 1.37, 0.68, p.plate, 0.13, 0.092);
+    bay.addBox(1.12, 1.24, 1.12, 0.53, 0.19, 0.39, { ...p.red, rot: [0, 0.79, 0] });
+    for (const y of [0.39, 0.76, 1.13]) {
+      bay.addBox(0, y, 1.36, 1.46, 0.065, 0.39, p.iron);
+      bay.addBox(0, y + 0.12, 1.39, 0.79, 0.12, 0.23, p.bronze);
+      bay.panel(0, y + 0.12, 1.51, 0.23, 0.071, p.lava);
+    }
+    if (i !== 0) bay.addBox(0, 1.39, 1.55, 1.52, 0.089, 0.73, { ...p.plate, rot: [-0.18, 0, 0] });
+    b.merge(bay, 0, 0, 0, 0, (i * Math.PI) / 2);
+  }
+  part('cellHatches', [0, 1.441, 1.245]).addBox(0, -0.32, 0.22, 1.45, 0.78, 0.083, { ...p.plate, rot: [-0.37, 0, 0] });
+  b.addPrism(0, 2.11, 0, 8, 0.52, 0.63, 0.2, p.plate);
+  const hub = part('reserveCore', [0, 2.29, 0]);
+  hub.addPrism(0, 0, 0, 8, 0.29, 0.43, 0.21, p.iron);
+  for (const s of sides) hub.addBox(0.31 * s, 0.07, 0, 0.13, 0.14, 0.27, p.gold);
+  for (const x of [-0.53, 0.33, 0.56]) b.addPrism(x, 2.44, -0.48, 5, 0.018, 0.048, x < 0 ? 1.26 : 0.91, p.plate);
+  part('beacon', [-0.53, 3.07, -0.48]).addBox(0, 0, 0, 0.119, 0.134, 0.119, p.pilot);
+  return finish();
+}
 
-    // Twin independent recoiling heavy flak barrels (`barrelL`, `barrelR`, parent = turret)
-    const makeFlakBarrel = (): ModelPart<CpuMesh> => {
-      const mb = new MeshBuilder();
-      mb.addCylinder(0, 0, 0.65, 0.11, 0.13, 1.35, 8, { ...p.deepSteel, axis: 'z' });
-      mb.addCylinder(0, 0, 0.38, 0.15, 0.15, 0.52, 8, { ...p.gunmetal, axis: 'z' });
-      mb.addCylinder(0, 0, 1.36, 0.14, 0.13, 0.24, 8, { ...p.ochre, axis: 'z' });
-      return makePart(mb, [0, 0.74, 0.45], 'turret');
-    };
-
-    const barrelL = makeFlakBarrel();
-    barrelL.pivot = [-0.26, 0.74, 0.45];
-    const barrelR = makeFlakBarrel();
-    barrelR.pivot = [0.26, 0.74, 0.45];
-
-    // Side rotary belt-fed ammoDrum spinning when firing (parent = turret)
-    const ammoDrum = new MeshBuilder();
-    ammoDrum.addCylinder(0, 0, 0, 0.34, 0.34, 0.42, 10, { ...p.ochre, axis: 'x' });
-    ammoDrum.addCylinder(0, 0, 0, 0.22, 0.22, 0.46, 8, { ...p.copper, axis: 'x' });
-
-    return makeNativeModel(
-      'turret',
-      {
-        body: makePart(body),
-        turret: makePart(turretMesh, [0, y0 + 0.9, 0]),
-        barrelL,
-        barrelR,
-        ammoDrum: makePart(ammoDrum, [0.84, 0.62, -0.12], 'turret'),
-      },
-      { w: 2, h: 2, faction: 'ironbloom' }
+function emp(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'emptower', 2, 2);
+  plinth(b);
+  b.turn(0, 0.74, 0, 10, [
+    [0, 0.92, p.plate],
+    [0.26, 0.82, p.bronze],
+    [0.33, 0.85, p.steel],
+    [0.49, 0.61, p.plate],
+    [0.61, 0.6, p.red],
+    [0.71, 0.38, p.iron],
+    [2.98, 0.32, p.copper],
+    [3.06, 0.42, p.steel],
+    [3.19, 0.37, p.plate],
+    [3.26, 0.22, p.iron],
+    [3.27, 0, p.plate],
+  ]);
+  for (let i = 0; i < 4; i++) {
+    const unit = new Foundry(p);
+    unit.addPrism(0, 0.68, 1.28, 8, 0.116, 0.16, 0.93, p.bronze);
+    for (let j = 0; j < 4; j++) unit.addPrism(0, 0.58 + j * 0.153, 1.28, 6, 0.19, 0.2, 0.094, p.rust);
+    unit.pipe(
+      [
+        [0, 1.09, 1.28],
+        [0, 1.41, 1.28],
+        [0, 1.62, 1.18],
+        [0, 1.88, 0.78],
+        [0, 3.33, 0.78],
+        [0, 3.62, 0.68],
+        [0, 3.95, 0.79],
+      ],
+      0.049,
+      p.brass
     );
-  })();
+    unit.addPrism(0, 3.99, 0.79, 6, 0.079, 0.116, 0.141, p.hot);
+    b.merge(unit, 0, 0, 0, 0, (i * Math.PI) / 2 + 0.45);
+  }
+  const coil = part('spire', [0, 1.44, 0]);
+  // Continuous helix, no embedded internal discs.
+  const points: [number, number, number][] = [];
+  for (let i = 0; i <= 112; i++) {
+    const a = (i * TAU) / 12;
+    points.push([0.429 * Math.cos(a), i * 0.017, 0.429 * Math.sin(a)]);
+  }
+  coil.addPipe(points, 0.067, 5, p.copper);
+  for (const s of sides) {
+    const ring = part(s < 0 ? 'chargeRing1' : 'chargeRing2', [0, 2.74 + s * 0.54, 0]);
+    for (const t of sides) ring.hoop(0, t * 0.177, 0, 0.79, 0.103, 0.111, t === s ? p.brass : p.gold);
+    ring.addBox(0, 0, 0.79, 0.129, 0.47, 0.127, p.hot);
+  }
+  b.addPrism(0, 4.14, 0, 8, 0.064, 0.113, 0.45, p.brass);
+  const tip = part('crystal', [0, 4.39, 0]);
+  tip.turn(0, 0, 0, 8, [
+    [-0.39, 0.062, p.copper],
+    [-0.12, 0.071, p.brass],
+    [-0.06, 0.157, p.lava],
+    [0.061, 0.161, p.hot],
+    [0.152, 0.06, p.hot],
+    [0.153, 0, p.hot],
+  ]);
+  return finish();
+}
 
-  /* --------------------------------------------------------------------------
-   * 21. sam (2x2): Quad-Flak SAM Cage
-   * Reference: `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (bottom-2)
-   * ------------------------------------------------------------------------*/
-  const sam = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 2, 2, p);
-
-    // Octagonal reinforced missile battery plinth
-    body.addPrism(0, y0 + 0.36, 0, 8, 1.24, 1.52, 0.72, p.gunmetal);
-    body.addPrism(0, y0 + 0.78, 0, 8, 1.32, 1.32, 0.14, p.ochre);
-    addHazardStripes(body, 0, y0 + 0.14, 1.52, 1.24, 0.16, 0.08, 6, 'x', p.ochre, p.recess);
-
-    // Rotating azimuth pedestal + twin elevation support stanchions
-    const turretMesh = new MeshBuilder();
-    turretMesh.addCylinder(0, 0.2, 0, 0.96, 1.06, 0.4, 10, p.deepSteel);
-    turretMesh.addBeveledBox(-0.52, 0.78, -0.08, 0.24, 0.95, 0.62, 0.04, p.gunmetal);
-    turretMesh.addBeveledBox(0.52, 0.78, -0.08, 0.24, 0.95, 0.62, 0.04, p.gunmetal);
-    turretMesh.addBox(0, 0.68, -0.42, 0.85, 0.42, 0.34, p.vermilion);
-
-    // Elevated quad box armored SAM launcherPod (parent = turret)
-    const launcherPod = new MeshBuilder();
-    launcherPod.addBeveledBox(-0.62, 0.16, 0, 0.82, 0.82, 1.56, 0.05, p.gunmetal);
-    launcherPod.addBeveledBox(0.62, 0.16, 0, 0.82, 0.82, 1.56, 0.05, p.gunmetal);
-    launcherPod.addBox(0, 0.16, -0.1, 0.52, 0.46, 0.95, p.darkIron);
-    // Ochre reinforcement cage bands around twin pods
-    launcherPod.addBox(-0.62, 0.16, 0.42, 0.88, 0.88, 0.14, p.ochre);
-    launcherPod.addBox(0.62, 0.16, 0.42, 0.88, 0.88, 0.14, p.ochre);
-    launcherPod.addBox(-0.62, 0.16, -0.52, 0.88, 0.88, 0.14, p.vermilion);
-    launcherPod.addBox(0.62, 0.16, -0.52, 0.88, 0.88, 0.14, p.vermilion);
-
-    // 4 visible SAM warhead tips (`missile0`..`missile3`, parent = launcherPod)
-    const missileOffsets: Array<[number, number]> = [
-      [-0.78, 0.34],
-      [-0.46, 0.0],
-      [0.46, 0.34],
-      [0.78, 0.0],
-    ];
-    const parts: Record<string, ModelPart<CpuMesh>> = {
-      body: makePart(body),
-      turret: makePart(turretMesh, [0, y0 + 0.85, 0]),
-      launcherPod: makePart(launcherPod, [0, 1.08, 0], 'turret'),
-    };
-    for (let i = 0; i < 4; i++) {
-      const [mx, my] = missileOffsets[i];
-      const mm = new MeshBuilder();
-      mm.addCylinder(0, 0, 0, 0.12, 0.12, 0.46, 8, { ...p.chalk, axis: 'z' });
-      mm.addCone(0, 0, 0.34, 0.12, 0.24, 8, { ...p.vermilion, rot: [Math.PI * 0.5, 0, 0] });
-      parts[`missile${i}`] = makePart(mm, [mx, my, 0.68], 'launcherPod');
-    }
-
-    return makeNativeModel('sam', parts, { w: 2, h: 2, faction: 'ironbloom' });
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 22. hive (2x2): Hex-Cell Launch Citadel
-   * Reference: `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (bottom-3)
-   * ------------------------------------------------------------------------*/
-  const hive = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 2, 2, p);
-
-    // Heavy octagonal armored drone launch citadel with recessed VLS bays
-    body.addPrism(0, y0 + 0.82, 0, 8, 1.38, 1.62, 1.64, p.gunmetal);
-    body.addPrism(0, y0 + 1.72, 0, 8, 1.52, 1.48, 0.2, p.vermilion);
-    // Recessed dark launch hangar portals on +Z and +X faces
-    body.addBox(0, y0 + 0.72, 1.45, 1.15, 0.92, 0.24, p.recess);
-    body.addBox(1.45, y0 + 0.72, 0, 0.24, 0.92, 1.15, p.recess);
-    addWindowBank(body, 0, y0 + 1.36, 1.48, 0.96, 0.18, 0.1, 3, p.recess, p.furnaceGlow, 'x');
-    // Armored roof communications suite & vertical sensor aerials
-    body.addBeveledBox(-0.22, y0 + 2.02, -0.18, 1.05, 0.36, 0.98, 0.04, p.darkIron);
-    for (const [ax, az, ah] of [
-      [0.45, -0.45, 1.15],
-      [0.68, -0.22, 0.85],
-      [0.28, -0.68, 0.95],
-    ]) {
-      body.addCylinder(ax, y0 + 1.82 + ah * 0.5, az, 0.03, 0.04, ah, 5, p.deepSteel);
-    }
-
-    // Hinged angled blast-awning hatch opening over the launch bay (`cellHatches`)
-    const cellHatches = new MeshBuilder();
-    cellHatches.addBeveledBox(0, -0.08, 0.42, 1.35, 0.14, 0.84, 0.03, p.ochre);
-    cellHatches.addBox(0, -0.12, 0.76, 1.24, 0.1, 0.12, p.vermilion);
-
-    // Spinning glowing central drone reserve core visible inside upper VLS well
-    const reserveCore = new MeshBuilder();
-    reserveCore.addPrism(0, 0, 0, 6, 0.46, 0.46, 0.56, p.furnaceGlow);
-    addHoloRingAssembly(reserveCore, 0.56, 6, 0.08, 0.12, p.ochre, 0.12);
-
-    const beacon = new MeshBuilder();
-    beacon.addCylinder(0, 0.12, 0, 0.14, 0.18, 0.24, 6, p.beaconStrobe);
-
-    return makeNativeModel(
-      'hive',
-      {
-        body: makePart(body),
-        cellHatches: makePart(cellHatches, [0, y0 + 1.28, 1.38]),
-        reserveCore: makePart(reserveCore, [0, y0 + 1.72, 0]),
-        beacon: makePart(beacon, [-0.22, y0 + 2.24, -0.18]),
-      },
-      { w: 2, h: 2, faction: 'ironbloom' }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 23. emptower (2x2): Copper Arc-Pylon
-   * Reference: `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (bottom-4)
-   * ------------------------------------------------------------------------*/
-  const emptower = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 2, 2, p);
-
-    // Reinforced octagonal surge transformer plinth + 4 corner copper arrestor pylons
-    body.addPrism(0, y0 + 0.42, 0, 8, 1.28, 1.56, 0.84, p.gunmetal);
-    body.addPrism(0, y0 + 0.92, 0, 8, 1.05, 1.26, 0.24, p.vermilion);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      const px = Math.cos(a) * 1.44;
-      const pz = Math.sin(a) * 1.44;
-      body.addCylinder(px, y0 + 0.72, pz, 0.14, 0.2, 1.44, 8, p.copper);
-      body.addCylinder(px, y0 + 1.52, pz, 0.18, 0.18, 0.18, 8, p.amberLamp);
-      addPipeRun(
-        body,
+function obelisk(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'obelisk', 2, 2);
+  b.turn(0, 0.2, 0, 8, [
+    [0, 1.31, p.steel],
+    [0.72, 1.1, p.iron],
+    [1.01, 0.82, p.plate],
+    [1.18, 0.79, p.steel],
+    [2.92, 0.52, p.plate],
+    [3.13, 0.78, p.bronze],
+    [3.31, 0.83, p.brass],
+    [3.31, 0, p.steel],
+  ]);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const face = new Foundry(p);
+    face.shell(0, 0.2, 1.13, 0.79, 0.86, 0.79, p.iron, 0.106, 0.119);
+    face.window(0, 0.62, 1.48, 0.23, 0.36, 1, p.hot);
+    face.addBox(0, 2.53, 0.592, 0.16, 1.26, 0.123, { ...p.blue, rot: [-0.156, 0, 0] });
+    face.addBox(0, 2.82, 0.56, 0.087, 0.55, 0.119, { ...p.arc, rot: [-0.156, 0, 0] });
+    for (const s of sides) {
+      face.pipe(
         [
-          [px * 0.92, y0 + 0.98, pz * 0.92],
-          [px * 0.52, y0 + 1.12, pz * 0.52],
-        ],
-        0.07,
-        p.deepSteel,
-        p.copper
-      );
-    }
-
-    // Tall stepped copper Tesla coil spire rising cleanly from center
-    const spire = new MeshBuilder();
-    spire.addCylinder(0, 1.35, 0, 0.32, 0.56, 2.7, 10, p.copper);
-    for (let i = 0; i < 5; i++) {
-      spire.addCylinder(0, 0.35 + i * 0.52, 0, 0.58 - i * 0.04, 0.58 - i * 0.04, 0.14, 10, p.darkIron);
-    }
-
-    // Twin counter-rotating copper/arc-glow induction rings (`chargeRing1`, `chargeRing2`)
-    const chargeRing1 = new MeshBuilder();
-    addHoloRingAssembly(chargeRing1, 0.88, 10, 0.12, 0.14, p.copper, 0);
-    addHoloRingAssembly(chargeRing1, 0.76, 10, 0.07, 0.08, p.arcSpark, 0);
-
-    const chargeRing2 = new MeshBuilder();
-    addHoloRingAssembly(chargeRing2, 0.72, 10, 0.11, 0.12, p.ochre, 0);
-    addHoloRingAssembly(chargeRing2, 0.62, 10, 0.06, 0.08, p.amberLamp, 0);
-
-    // Apex crackling copper-arc discharge sphere
-    const crystal = new MeshBuilder();
-    crystal.addPrism(0, 0, 0, 8, 0.34, 0.34, 0.56, p.amberLamp);
-    crystal.addPrism(0, 0.36, 0, 6, 0.08, 0.24, 0.34, p.arcSpark);
-
-    return makeNativeModel(
-      'emptower',
-      {
-        body: makePart(body),
-        spire: makePart(spire, [0, y0 + 1.0, 0]),
-        chargeRing1: makePart(chargeRing1, [0, y0 + 2.05, 0]),
-        chargeRing2: makePart(chargeRing2, [0, y0 + 2.95, 0]),
-        crystal: makePart(crystal, [0, y0 + 3.92, 0]),
-      },
-      { w: 2, h: 2, faction: 'ironbloom' }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 24. obelisk (2x2): Furnace Lance-Tower
-   * Reference: `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (bottom-5)
-   * ------------------------------------------------------------------------*/
-  const obelisk = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 2, 2, p);
-
-    // Heavy stepped industrial plinth with 4 armored furnace intakes & copper conduits
-    body.addPrism(0, y0 + 0.56, 0, 8, 1.18, 1.56, 1.12, p.darkIron);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      body.addBeveledBox(Math.cos(a) * 1.15, y0 + 0.52, Math.sin(a) * 1.15, 0.62, 0.88, 0.42, 0.04, {
-        ...p.gunmetal,
-        rot: [0, -a + Math.PI * 0.5, 0],
-      });
-      body.addBox(Math.cos(a) * 1.38, y0 + 0.48, Math.sin(a) * 1.38, 0.32, 0.48, 0.08, {
-        ...p.furnaceGlow,
-        rot: [0, -a + Math.PI * 0.5, 0],
-      });
-    }
-    // Tall tapered brutalist gunmetal monolith shaft
-    body.addPrism(0, y0 + 2.25, 0, 6, 0.58, 0.96, 2.55, p.gunmetal);
-    body.addPrism(0, y0 + 1.75, 0, 6, 0.86, 0.88, 0.24, p.vermilion);
-    body.addPrism(0, y0 + 2.85, 0, 6, 0.72, 0.74, 0.22, p.ochre);
-    // Vertical copper power busbars up the shaft
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      body.addPipe(
-        [
-          [Math.cos(a) * 1.12, y0 + 0.82, Math.sin(a) * 1.12],
-          [Math.cos(a) * 0.66, y0 + 3.45, Math.sin(a) * 0.66],
+          [s * 0.51, 0.2, 1.14],
+          [s * 0.51, 1.05, 1.14],
+          [s * 0.36, 1.41, 0.76],
+          [s * 0.27, 2.08, 0.54],
         ],
         0.075,
-        6,
         p.copper
       );
+      face.addPrism(0.51 * s, 0.71, 1.14, 6, 0.11, 0.135, 0.32, p.plate);
     }
+    b.merge(face, 0, 0, 0, 0, a);
+    const jaw = new Foundry(p);
+    jaw.addBox(0, 0.29, 0, 0.39, 0.83, 0.213, { ...p.bronze, rot: [0.19, 0, 0] });
+    jaw.addBox(0, 0.873, 0.077, 0.28, 0.58, 0.181, { ...p.brass, rot: [-0.19, 0, 0] });
+    jaw.addPrism(0, 1.267, 0.014, 4, 0.043, 0.177, 0.29, { ...p.gold, topOffsetZ: -0.091 });
+    jaw.addBox(0, 0.33, 0.139, 0.129, 0.41, 0.071, p.red);
+    const x = -Math.sin(a),
+      z = Math.cos(a);
+    part('focusPetal' + i, [x * 0.71, 3.43, z * 0.71]).merge(jaw, 0, 0, 0, 0, -a);
+  }
+  const core = part('crystal', [0, 4.04, 0]);
+  core.turn(0, 0, 0, 6, [
+    [-0.67, 0, p.blue],
+    [-0.45, 0.31, p.blue],
+    [0.29, 0.33, p.arc],
+    [0.72, 0, p.blue],
+  ]);
+  return finish();
+}
 
-    // Blazing central focal thermal-lance crystal core
-    const crystal = new MeshBuilder();
-    crystal.addPrism(0, 0.22, 0, 6, 0.28, 0.36, 0.78, p.fieldCyan);
-    crystal.addPrism(0, 0.78, 0, 6, 0.04, 0.28, 0.38, p.arcSpark);
-    crystal.addPrism(0, -0.32, 0, 6, 0.36, 0.08, 0.32, p.slagCore);
-
-    // 4 heavy bronze/ochre armored focus petals (`focusPetal0`..`focusPetal3`) flaring outward on charge
-    const parts: Record<string, ModelPart<CpuMesh>> = {
-      body: makePart(body),
-      crystal: makePart(crystal, [0, y0 + 3.92, 0]),
-    };
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      const pm = new MeshBuilder();
-      pm.addBeveledBox(0, 0.45, 0, 0.24, 1.05, 0.36, 0.04, p.ochre);
-      pm.addBox(0, 0.96, 0, 0.16, 0.24, 0.26, p.vermilion);
-      parts[`focusPetal${i}`] = makePart(pm, [Math.cos(a) * 0.56, y0 + 3.38, Math.sin(a) * 0.56]);
+function artillery(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'artillery', 2, 2);
+  b.turn(0, 0.2, 0, 8, [
+    [0, 1.62, p.steel],
+    [0.37, 1.56, p.iron],
+    [0.53, 1.41, p.plate],
+    [0.61, 1.39, p.red],
+    [0.61, 1.14, p.iron],
+    [0.46, 1.08, p.steel],
+    [0.46, 0, p.black],
+  ]);
+  for (const s of sides)
+    for (const k of sides) {
+      b.shell(1.17 * s, 0.2, k * 1.17, 0.62, 0.61, 0.71, p.plate, 0.068, 0.111);
+      b.addBox(1.17 * s, 0.79, 1.17 * k, 0.26, 0.101, 0.29, p.bronze);
     }
+  b.caution(0, 0.21, 1.58, 1.39, 0.14, 6);
+  const head = part('turret', [0, 0.68, 0]);
+  head.addPrism(0, 0.21, 0, 8, 0.88, 1.06, 0.4, p.plate);
+  head.shell(0, 0.43, -0.71, 1.44, 0.92, 0.75, p.iron, 0.11, 0.14);
+  head.grille(0, 1.35, -0.71, 0.85, 0.32);
+  for (const s of sides) {
+    head.shell(0.67 * s, 0.39, 0, 0.47, 1.09, 1.19, p.iron, 0.1, 0.081);
+    head.addBox(0.71 * s, 1.12, 0.42, 0.54, 1.19, 0.37, { ...p.plate, rot: [-0.36, 0, 0] });
+    head.addPrism(0.8 * s, 1.35, 0, 8, 0.33, 0.33, 0.32, { ...p.bronze, axis: 'x' });
+    head.addPrism(0.978 * s, 1.35, 0, 8, 0.21, 0.21, 0.097, { ...p.steel, axis: 'x' });
+    head.addBox(0.7 * s, 1.56, 0.32, 0.59, 0.22, 0.23, { ...p.red, rot: [-0.36, 0, 0] });
+  }
+  const assembly = new Foundry(p);
+  assembly.shell(0, -0.34, -0.22, 0.92, 0.69, 1.08, p.steel, 0.11);
+  tube(assembly, 0, 0, 0.27, 0.33, 2.31);
+  assembly.addPrism(0, -0.27, 0.78, 8, 0.103, 0.16, 1.22, { ...p.brass, axis: 'z' });
+  assembly.addBox(0, 0, 2.52, 0.66, 0.54, 0.38, p.plate);
+  assembly.addPrism(0, 0, 2.7, 8, 0.207, 0.23, 0.064, { ...p.seam, axis: 'z' });
+  for (const s of sides) assembly.addBox(s * 0.33, 0, 2.52, 0.017, 0.184, 0.26, p.black);
+  part('barrel', [0, 1.35, 0], 'turret').merge(assembly, 0, 0, 0, -0.67);
+  return finish();
+}
 
-    return makeNativeModel('obelisk', parts, { w: 2, h: 2, faction: 'ironbloom' });
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 24b. artillery (2x2): Earthshaker Battery (Counter-Battery Siege Howitzer)
-   * Heavy riveted octagonal gunpit, armored breech shield, long elevated siege
-   * howitzer barrel with hydraulic recoil piston & hazard stripes.
-   * ------------------------------------------------------------------------*/
-  const artillery = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 2, 2, p);
-
-    // Heavy riveted octagonal recessed gunpit parapet + reinforced blast collar
-    body.addPrism(0, y0 + 0.36, 0, 8, 1.42, 1.64, 0.72, p.gunmetal);
-    body.addPrism(0, y0 + 0.76, 0, 8, 1.32, 1.44, 0.14, p.darkIron);
-    body.addCylinder(0, y0 + 0.78, 0, 1.06, 1.12, 0.16, 10, p.recess);
-    body.addCylinder(0, y0 + 0.86, 0, 1.02, 1.08, 0.14, 10, p.deepSteel);
-    // 4 heavy bolted hydraulic recoil outrigger spades gripping the pad corners
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      body.addBeveledBox(ca * 1.42, y0 + 0.28, sa * 1.42, 0.42, 0.52, 0.62, 0.04, {
-        ...p.darkIron,
-        rot: [0, -a + Math.PI * 0.5, 0],
-      });
-      body.addBox(ca * 1.48, y0 + 0.44, sa * 1.48, 0.24, 0.16, 0.36, {
-        ...p.vermilion,
-        rot: [0, -a + Math.PI * 0.5, 0],
-      });
+function aegis(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'aegis_dome', 3, 3);
+  b.turn(0, 0.2, 0, 12, [
+    [0, 2.17, p.steel],
+    [0.17, 2.2, p.plate],
+    [0.44, 2.11, p.iron],
+    [0.56, 2.16, p.red],
+    [0.69, 2.09, p.plate],
+    [0.71, 1.97, p.steel],
+    [0.74, 0, p.iron],
+  ]);
+  // Amber glass over a dark meridian cage.
+  const glass = { ...p.brass, emissive: 0.31 };
+  const rings = [
+    [0.89, 2.03],
+    [1.6, 1.91],
+    [2.22, 1.5],
+    [2.68, 0.93],
+    [2.87, 0.41],
+  ];
+  b.turn(0, 0, 0, 12, [
+    [0.89, 2.03, p.iron],
+    [1.6, 1.91, glass],
+    [2.22, 1.5, glass],
+    [2.68, 0.93, glass],
+    [2.87, 0.41, glass],
+    [2.87, 0, p.bronze],
+  ]);
+  for (const [y, r] of rings) b.hoop(0, y, 0, r, 0.1, 0.091, p.iron);
+  for (let i = 0; i < 12; i++) {
+    const a = ((i + 0.5) * TAU) / 12,
+      x = Math.sin(a),
+      z = Math.cos(a);
+    for (let k = 0; k < 4; k++) {
+      const [y, r] = rings[k],
+        [ny, nr] = rings[k + 1];
+      b.line([x * r, y, z * r], [x * nr, ny, z * nr], 0.078, p.steel);
     }
-    // Front & rear hazard warning skirts + side ready-rack of heavy brass howitzer shells
-    addHazardStripes(body, 0, y0 + 0.16, 1.56, 1.36, 0.16, 0.08, 6, 'x', p.ochre, p.recess);
-    addHazardStripes(body, 0, y0 + 0.16, -1.56, 1.36, 0.16, 0.08, 6, 'x', p.ochre, p.recess);
-    body.addBeveledBox(-1.46, y0 + 0.24, 0, 0.36, 0.34, 0.96, 0.03, p.darkIron);
-    for (const sz of [-0.28, 0, 0.28]) {
-      body.addCylinder(-1.46, y0 + 0.54, sz, 0.08, 0.09, 0.32, 6, p.ochre);
-      body.addCone(-1.46, y0 + 0.78, sz, 0.08, 0.16, 6, p.vermilion);
-    }
-
-    // Rotating armored howitzer gun carriage & sloped breech shield (`turret`)
-    const turretMesh = new MeshBuilder();
-    turretMesh.addCylinder(0, 0.16, 0, 0.96, 1.04, 0.32, 10, p.deepSteel);
-    // Heavy twin trunnion cheek walls & sloped frontal armored gun shield
-    for (const sx of [-0.62, 0.62]) {
-      turretMesh.addBeveledBox(sx, 0.76, -0.08, 0.28, 1.12, 1.18, 0.05, p.gunmetal);
-      turretMesh.addBox(sx * 1.18, 0.76, -0.08, 0.12, 0.78, 0.78, p.vermilion);
-      turretMesh.addCylinder(sx * 1.14, 1.02, 0.14, 0.2, 0.2, 0.22, 8, { ...p.ochre, axis: 'x' });
-    }
-    // Sloped frontal breech blast shield with hazard stripe brow
-    turretMesh.addBeveledBox(0, 0.88, 0.62, 1.52, 0.88, 0.24, 0.05, { ...p.darkIron, rot: [-0.24, 0, 0] });
-    addHazardStripes(turretMesh, 0, 0.54, 0.76, 1.18, 0.14, 0.06, 6, 'x', p.ochre, p.recess);
-    // Rear armored counterweight ammo bustle + glowing amber ballistic rangefinder
-    turretMesh.addBeveledBox(0, 0.66, -0.82, 1.18, 0.78, 0.68, 0.05, p.darkIron);
-    turretMesh.addBox(0, 1.08, -0.78, 0.96, 0.12, 0.52, p.ochre);
-    turretMesh.addBeveledBox(0.56, 1.38, -0.32, 0.34, 0.28, 0.42, 0.03, p.deepSteel);
-    turretMesh.addBox(0.56, 1.38, -0.09, 0.22, 0.14, 0.08, p.amberLamp);
-
-    // Long elevated heavy siege howitzer barrel with hydraulic recoil piston (`barrel`, parent = turret)
-    const barrelRaw = new MeshBuilder();
-    // Heavy breech block & glowing chamber heat-slit
-    barrelRaw.addBeveledBox(0, 0.02, -0.34, 0.64, 0.62, 0.92, 0.05, p.gunmetal);
-    barrelRaw.addBox(0, 0.06, -0.82, 0.42, 0.32, 0.08, p.furnaceGlow);
-    // Underslung heavy ochre hydraulic recoil piston & recuperator cylinder
-    barrelRaw.addCylinder(0, -0.26, 0.62, 0.14, 0.15, 1.38, 8, { ...p.ochre, axis: 'z' });
-    barrelRaw.addCylinder(0, -0.26, 1.36, 0.08, 0.08, 0.52, 8, { ...p.chalk, axis: 'z' });
-    // Main heavy rifled siege howitzer tube + armored thermal jacket + vermilion collar
-    barrelRaw.addCylinder(0, 0.06, 0.54, 0.28, 0.32, 1.05, 10, { ...p.darkIron, axis: 'z' });
-    barrelRaw.addCylinder(0, 0.06, 1.56, 0.2, 0.24, 1.62, 10, { ...p.deepSteel, axis: 'z' });
-    barrelRaw.addCylinder(0, 0.06, 1.06, 0.3, 0.3, 0.22, 10, { ...p.vermilion, axis: 'z' });
-    barrelRaw.addCylinder(0, 0.06, 1.88, 0.24, 0.24, 0.16, 10, { ...p.ochre, axis: 'z' });
-    // Heavy slotted double-baffle muzzle brake & incandescent bore throat
-    barrelRaw.addBeveledBox(0, 0.06, 2.48, 0.48, 0.42, 0.44, 0.04, p.darkIron);
-    barrelRaw.addBox(0, 0.06, 2.48, 0.52, 0.16, 0.16, p.ochre);
-    barrelRaw.addCylinder(0, 0.06, 2.72, 0.16, 0.16, 0.08, 8, { ...p.furnaceGlow, axis: 'z' });
-
-    const barrel = new MeshBuilder();
-    barrel.merge(barrelRaw, 0, 0, 0, -0.44, 0, 0);
-
-    return makeNativeModel(
-      'artillery',
-      {
-        body: makePart(body),
-        turret: makePart(turretMesh, [0, y0 + 0.9, 0]),
-        barrel: makePart(barrel, [0, 1.02, 0.16], 'turret'),
-      },
-      { w: 2, h: 2, faction: 'ironbloom' }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 25. aegis_dome (3x3): Blast-Field Projector
-   * Reference: `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (bottom-6)
-   * ------------------------------------------------------------------------*/
-  const aegis_dome = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 3, 3, p);
-
-    // Heavy octagonal armored projector plinth
-    body.addPrism(0, y0 + 0.45, 0, 8, 2.08, 2.42, 0.9, p.gunmetal);
-    body.addPrism(0, y0 + 0.96, 0, 8, 2.18, 2.14, 0.16, p.vermilion);
-    // Geodesic ribbed industrial dome frame (crossed vaulted iron ribs)
-    addRibbedArch(body, 0, y0 + 0.96, 0, 3.65, 1.95, 0.18, p.ochre, p.amberLamp);
-    const crossArch = new MeshBuilder();
-    addRibbedArch(crossArch, 0, 0, 0, 3.65, 1.95, 0.18, p.ochre, p.amberLamp);
-    body.merge(crossArch, 0, y0 + 0.96, 0, 0, Math.PI * 0.5, 0, 1, 1, 1);
-    body.merge(crossArch, 0, y0 + 0.96, 0, 0, Math.PI * 0.25, 0, 1, 1, 1);
-    body.merge(crossArch, 0, y0 + 0.96, 0, 0, -Math.PI * 0.25, 0, 1, 1, 1);
-    // Equatorial containment ring + top telemetry dish
-    addHoloRingAssembly(body, 1.82, 12, 0.14, 0.16, p.deepSteel, y0 + 1.55);
-    body.addCylinder(0, y0 + 3.02, 0, 0.36, 0.46, 0.22, 8, p.darkIron);
-    body.addPrism(0, y0 + 3.42, 0.08, 8, 0.58, 0.16, 0.22, { ...p.chalk, rot: [0.65, 0, 0] });
-
-    // Luminous central blast-field shieldCore pulsing beneath the geodesic dome
-    const shieldCore = new MeshBuilder();
-    shieldCore.addPrism(0, 0, 0, 10, 1.24, 1.38, 1.28, p.fieldDeep);
-    shieldCore.addPrism(0, 0.55, 0, 10, 0.72, 1.18, 0.56, p.fieldCyan);
-    addHoloRingAssembly(shieldCore, 1.42, 10, 0.1, 0.12, p.fieldCyan, 0.12);
-
-    // 4 heavy perimeter curved-conduit field projector pylons (`projectorPylon0`..`projectorPylon3`)
-    const parts: Record<string, ModelPart<CpuMesh>> = {
-      body: makePart(body),
-      shieldCore: makePart(shieldCore, [0, y0 + 1.48, 0]),
-    };
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      const pm = new MeshBuilder();
-      pm.addBeveledBox(0, 0.58, 0, 0.48, 1.16, 0.48, 0.04, p.darkIron);
-      pm.addCylinder(0, 1.32, 0, 0.18, 0.24, 0.42, 8, p.copper);
-      pm.addPrism(0, 1.62, 0, 6, 0.22, 0.22, 0.28, p.fieldCyan);
-      parts[`projectorPylon${i}`] = makePart(pm, [Math.cos(a) * 2.38, y0 + 0.08, Math.sin(a) * 2.38]);
-    }
-
-    return makeNativeModel('aegis_dome', parts, { w: 3, h: 3, faction: 'ironbloom' });
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 26. sleeper (1x1): Sub-Floor Blast-Trap
-   * Reference: `docs/art-references/buildings/ironbloom/08_walls_and_defenses.png` (bottom-7)
-   * ------------------------------------------------------------------------*/
-  const sleeper = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 1, 1, p);
-
-    // Low-profile armored hatch rim surrounding recessed subterranean ambush pit
-    body.addBox(0, y0 + 0.05, 0, 1.48, 0.1, 1.48, p.darkIron);
-    body.addBox(0, y0 + 0.07, 0, 1.18, 0.08, 1.18, p.recess);
-    addHazardStripes(body, 0, y0 + 0.09, 0.76, 1.38, 0.05, 0.1, 6, 'x', p.ochre, p.recess);
-
-    // Hinged flush blast-plate lid pivoted at back edge (-Z) so rx = -1.18 flips it open cleanly
-    const camouflageLid = new MeshBuilder();
-    camouflageLid.addBeveledBox(0, 0.05, 0.66, 1.24, 0.1, 1.24, 0.02, p.padOuter);
-    camouflageLid.addBox(0, 0.1, 0.66, 0.92, 0.04, 0.92, p.gunmetal);
-    camouflageLid.addBox(0, 0.11, 1.18, 0.44, 0.04, 0.12, p.ochre);
-
-    // Recessed twin-gun subterranean ambush popTurret
-    const popTurret = new MeshBuilder();
-    popTurret.addCylinder(0, 0.22, 0, 0.48, 0.52, 0.44, 8, p.deepSteel);
-    popTurret.addBeveledBox(0, 0.56, 0, 0.68, 0.36, 0.64, 0.04, p.vermilion);
-    popTurret.addBox(0, 0.62, 0.32, 0.32, 0.12, 0.08, p.furnaceGlow);
-
-    const makeTrapBarrel = (bx: number): ModelPart<CpuMesh> => {
-      const mb = new MeshBuilder();
-      mb.addCylinder(0, 0, 0.42, 0.07, 0.085, 0.84, 8, { ...p.darkIron, axis: 'z' });
-      mb.addCylinder(0, 0, 0.84, 0.09, 0.09, 0.12, 8, { ...p.ochre, axis: 'z' });
-      return makePart(mb, [bx, 0.56, 0.28], 'popTurret');
-    };
-
-    return makeNativeModel(
-      'sleeper',
-      {
-        body: makePart(body),
-        camouflageLid: makePart(camouflageLid, [0, y0 + 0.08, -0.66]),
-        popTurret: makePart(popTurret, [0, y0 + 0.08, 0]),
-        barrelL: makeTrapBarrel(-0.18),
-        barrelR: makeTrapBarrel(0.18),
-      },
-      { w: 1, h: 1, faction: 'ironbloom' }
-    );
-  })();
-
-  /* --------------------------------------------------------------------------
-   * 27. superweapon (5x4): Orbital Slag-Silo
-   * Reference: `docs/art-references/buildings/ironbloom/07_orbital_tech_wonder.png` (bottom-center)
-   * ------------------------------------------------------------------------*/
-  const superweapon = (() => {
-    const body = new MeshBuilder();
-    const y0 = addIronApron(body, 5, 4, p);
-
-    // Colossal octagonal fortified artillery bastion with battered concrete buttresses
-    body.addPrism(0, y0 + 0.92, 0, 8, 3.35, 3.85, 1.84, p.gunmetal);
-    body.addPrism(0, y0 + 1.92, 0, 8, 3.48, 3.42, 0.22, p.vermilion);
-    addButtressRibs(body, 0, y0, 3.45, 4.2, 0.46, 1.78, 4, 'x', p.padOuter, p.darkIron);
-    addButtressRibs(body, 0, y0, -3.45, 4.2, 0.46, 1.78, 4, 'x', p.padOuter, p.darkIron);
-    addBlastDoor(body, 0, y0, 3.55, 1.48, 1.24, '+z', p);
-    addBlastDoor(body, 3.55, y0, 0, 1.48, 1.24, '+x', p);
-
-    // Twin armored flank cryogenic/slag propellant drums (east & west corners)
-    for (const sx of [-3.68, 3.68]) {
-      body.addCylinder(sx, y0 + 1.28, 0.95, 0.78, 0.84, 2.45, 10, p.gunmetal);
-      body.addCylinder(sx, y0 + 2.58, 0.95, 0.56, 0.78, 0.34, 10, p.darkIron);
-      body.addCylinder(sx, y0 + 1.82, 0.95, 0.86, 0.86, 0.24, 10, p.vermilion);
-      addPipeRun(
-        body,
+    if (i % 3 === 0) {
+      b.addPrism(2.36 * x, 0.47, 2.36 * z, 8, 0.2, 0.25, 0.53, p.iron);
+      const conduit = part('projectorPylon' + Math.floor(i / 3), [x * 2.36, 0.32, z * 2.36]);
+      conduit.pipe(
         [
-          [sx, y0 + 0.45, 1.75],
-          [sx, y0 + 1.65, 1.82],
-          [sx * 0.72, y0 + 1.92, 1.15],
+          [0, 0.08, 0],
+          [0, 1.02, 0],
+          [-0.18 * x, 1.21, -0.18 * z],
+          [-0.53 * x, 1.21, -0.53 * z],
         ],
-        0.13,
-        p.furnaceGlow,
-        p.darkIron
+        0.113,
+        p.hot
       );
+      conduit.addPrism(0, 0.35, 0, 8, 0.156, 0.175, 0.18, p.bronze);
     }
-    // High-voltage capacitor bank mounting deck on left flank (-X)
-    body.addBeveledBox(-2.95, y0 + 2.08, -1.25, 1.85, 0.26, 3.35, 0.04, p.darkIron);
-    // Upper parapet safety railing & glow trims
-    addHoloRingAssembly(body, 2.85, 8, 0.14, 0.16, p.ochre, y0 + 2.08);
+  }
+  b.door(0, 0.2, 2.1, 0.89, 0.89);
+  for (const s of sides) b.feed(s * 1.4, 1.04, 2.04, 0.83);
+  b.addPrism(0, 2.94, 0, 8, 0.36, 0.47, 0.19, p.iron);
+  const hub = part('shieldCore', [0, 3.06, 0]);
+  hub.addPrism(0, 0.11, 0, 8, 0.12, 0.21, 0.64, p.bronze);
+  const dish = new Foundry(p);
+  dish.turn(0, 0, 0, 12, [
+    [0, 0.14, p.plate],
+    [0.22, 0.53, p.iron],
+    [0.29, 0.52, p.rim],
+    [0.1, 0.14, p.plate],
+    [0.1, 0, p.steel],
+  ]);
+  dish.addPrism(0, 0.34, 0, 6, 0.024, 0.064, 0.44, p.rim);
+  dish.addPrism(0, 0.56, 0, 6, 0.065, 0.092, 0.1, p.hot);
+  hub.merge(dish, 0, 0.41, 0, 0.97);
+  return finish();
+}
 
-    // Massive rotating heavy ordnance turntable & trunnion cheeks (`turret`)
-    const turretMesh = new MeshBuilder();
-    turretMesh.addCylinder(0, 0.28, 0, 2.15, 2.35, 0.56, 12, p.deepSteel);
-    turretMesh.addBeveledBox(-1.18, 1.42, -0.15, 0.56, 2.25, 1.85, 0.06, p.ochre);
-    turretMesh.addBeveledBox(1.18, 1.42, -0.15, 0.56, 2.25, 1.85, 0.06, p.ochre);
-    turretMesh.addBox(-1.18, 1.42, -0.15, 0.62, 1.45, 0.85, p.darkIron);
-    turretMesh.addBox(1.18, 1.42, -0.15, 0.62, 1.45, 0.85, p.darkIron);
-    turretMesh.addBeveledBox(0, 0.88, -1.35, 2.05, 1.05, 1.15, 0.06, p.gunmetal);
+function sleeper(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'sleeper', 1, 1, false);
+  b.shell(0, 0.2, 0, 1.46, 0.054, 1.57, p.iron, 0.083, 0, p.seam);
+  b.paint(0, 0.266, 0, 1.24, 1.36, p.black);
+  for (const side of sides) {
+    b.addBox(0.48 * side, 0.29, 0, 0.12, 0.083, 1.16, p.iron);
+    b.addBox(0.52 * side, 0.32, -0.63, 0.23, 0.12, 0.16, p.bronze);
+  }
+  const lid = part('camouflageLid', [0, 0.31, -0.68]);
+  lid.addBox(0, 0, 0.68, 1.31, 0.092, 1.4, p.iron);
+  lid.paint(0, 0.052, 0.68, 1.16, 1.26, p.bronze);
+  for (let i = 0; i < 6; i++) {
+    lid.paint(
+      i % 2 === 0 ? -0.36 : 0.17,
+      0.06,
+      0.18 + i * 0.188,
+      0.32,
+      0.19,
+      i % 3 === 0 ? p.plate : p.steel,
+      ((i % 3) - 1) * 0.14
+    );
+  }
+  lid.addBox(0, -0.069, 0.69, 1.15, 0.082, 1.24, p.steel);
+  for (const s of sides) lid.addBox(0, -0.117, 0.69, 1.39, 0.041, 0.072, { ...p.iron, rot: [0, 0.84 * s, 0] });
+  const head = part('popTurret', [0, 0.27, 0.11]);
+  head.addPrism(0, 0.18, 0, 8, 0.32, 0.44, 0.36, p.iron);
+  head.shell(0, 0.28, -0.07, 0.78, 0.32, 0.56, p.plate, 0.1, 0.04);
+  head.addBox(0, 0.62, 0, 0.12, 0.11, 0.24, p.red);
+  for (const s of sides) {
+    const tip = part(s < 0 ? 'barrelL' : 'barrelR', [0.19 * s, 0.53, 0.18], 'popTurret');
+    tube(tip, 0, 0, 0, 0.096, 0.59);
+  }
+  return finish();
+}
 
-    // Colossal armored breech & elevation cradle (`elevationCradle`, parent = turret)
-    const elevationCradle = new MeshBuilder();
-    elevationCradle.addBeveledBox(0, 0.15, -0.35, 1.75, 1.45, 2.65, 0.08, p.gunmetal);
-    elevationCradle.addBox(0, 0.92, -0.35, 1.42, 0.24, 2.15, p.vermilion);
-    // Twin hydraulic recoil recuperator cylinders atop breech
-    for (const bx of [-0.54, 0.54]) {
-      elevationCradle.addCylinder(bx, 0.82, 0.68, 0.24, 0.24, 2.25, 8, { ...p.ochre, axis: 'z' });
-    }
-    elevationCradle.addBox(0, 0.25, -1.68, 1.15, 0.72, 0.18, p.slagCore);
+function catalyst(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'superweapon', 5, 4);
+  b.shell(0, 0.2, 0, 6.83, 1.54, 6.02, p.iron, 1.08, 0.32, p.plate);
+  b.shell(0, 1.74, 0, 6.41, 0.22, 5.61, p.steel, 0.94, 0, p.plate);
+  b.door(0, 0.2, 2.97, 1.49, 1.22);
+  b.rail(0, 1.96, 2.68, 4.26);
+  for (const s of sides) {
+    b.rail(s * 3.04, 1.96, 0, 3.34, true);
+    b.addBox(s * 1.36, 0.98, 2.9, 0.54, 1.66, 0.61, { ...p.rim, rot: [-0.37, 0, 0] });
+    b.feed(s * 2.08, 1.04, 3.21, 0.54);
+    b.feed(s * 1.78, 1.26, 3.29, 0.57, p.plate);
+    const x = s * 3.56;
+    b.turn(x, 0.2, 1.97, 10, [
+      [0, 0.79, p.iron],
+      [0.21, 0.82, p.steel],
+      [0.29, 0.75, p.red],
+      [1.94, 0.75, p.plate],
+      [2.18, 0.77, p.red],
+      [2.44, 0.38, p.plate],
+      [2.51, 0.27, p.steel],
+      [2.51, 0, p.iron],
+    ]);
+    b.pipe(
+      [
+        [x, 2.66, 1.97],
+        [x, 2.93, 1.97],
+        [x * 0.92, 3.16, 1.97],
+        [x * 0.74, 3.16, 1.97],
+        [x * 0.69, 2.98, 1.97],
+        [x * 0.69, 1.96, 1.97],
+      ],
+      0.13,
+      p.iron
+    );
+    b.feed(x, 1.34, 2.95, 0.44, p.lava);
+  }
+  for (let i = 0; i < 4; i++) {
+    const z = -2.43 + i * 0.87;
+    b.shell(-3.61, 0.2, z, 1.52, 1.54, 0.62, p.steel, 0.096, 0.06, p.iron);
+    b.pipe(
+      [
+        [-4.22, 1.75, z],
+        [-4.22, 1.08, z],
+        [-4.1, 0.83, z],
+        [-3.28, 0.83, z],
+      ],
+      0.077,
+      p.copper
+    );
+    const cap = part('capBank' + i, [-3.61, 1.77, z]);
+    cap.addPrism(0, 0.19, 0, 8, 0.274, 0.274, 1.19, { ...p.lava, axis: 'x' });
+    for (const s of sides) cap.addPrism(0.62 * s, 0.19, 0, 8, 0.34, 0.34, 0.18, { ...p.plate, axis: 'x' });
+    for (let k = 0; k < 5; k++)
+      cap.addPrism(k * 0.209 - 0.418, 0.19, 0, 8, 0.313, 0.313, 0.067, { ...p.bronze, axis: 'x' });
+  }
+  b.hall(3.49, 0.2, -0.99, 1.74, 1.47, 3.02, p.plate, 0.27);
+  for (const z of [-1.68, -0.38]) b.grille(3.49, 1.67, z, 1.01, 0.91);
+  const head = part('turret', [0, 1.96, 0]);
+  head.turn(0, 0, 0, 12, [
+    [0, 1.97, p.steel],
+    [0.19, 1.85, p.iron],
+    [0.31, 1.78, p.bronze],
+    [0.39, 1.61, p.plate],
+    [0.39, 0, p.iron],
+  ]);
+  for (const s of sides) {
+    head.shell(s * 1.04, 0.39, 0, 0.57, 1.58, 2.06, p.plate, 0.12, 0.19);
+    head.addBox(s * 1.04, 1.11, 0.54, 0.39, 1.59, 0.58, { ...p.iron, rot: [-0.47, 0, 0] });
+    head.addPrism(s * 1.03, 1.84, 0, 10, 0.51, 0.51, 0.54, { ...p.bronze, axis: 'x' });
+    head.addPrism(s * 1.34, 1.84, 0, 10, 0.35, 0.35, 0.21, { ...p.iron, axis: 'x' });
+    head.addPrism(s * 1.47, 1.84, 0, 8, 0.19, 0.19, 0.12, { ...p.plate, axis: 'x' });
+  }
+  const cradle = part('elevationCradle', [0, 1.84, 0], 'turret');
+  cradle.addPrism(0, 0, -0.19, 12, 0.71, 0.81, 1.61, { ...p.iron, axis: 'z' });
+  cradle.addPrism(0, 0, 0.58, 12, 0.76, 0.76, 0.27, { ...p.bronze, axis: 'z' });
+  for (const s of sides) {
+    cradle.addPrism(0.52 * s, 0.52, 0.12, 8, 0.166, 0.25, 2.14, { ...p.brass, axis: 'z' });
+    cradle.addPrism(0.52 * s, 0.52, 1.17, 8, 0.11, 0.11, 0.17, { ...p.hot, axis: 'z' });
+  }
+  const slide = part('recoilSled', [0, 0, 0.39], 'elevationCradle');
+  tube(slide, 0, 0, -0.33, 0.481, 3.65);
+  slide.addPrism(0, 0, 1.46, 12, 0.44, 0.46, 0.14, { ...p.red, axis: 'z' });
+  const vents = part('heatVents', [0, 0.54, -1.39], 'turret');
+  for (let i = 0; i < 5; i++)
+    vents.addBox(i * 0.26 - 0.52, 0, 0.33, 0.21, 0.13, 0.71, { ...p.plate, rot: [-0.18, 0, 0] });
+  return finish();
+}
 
-    // Giant rifled Orbital Slag-Hammer cannon barrel (`recoilSled`, parent = elevationCradle)
-    const recoilSled = new MeshBuilder();
-    recoilSled.addCylinder(0, 0.18, 1.85, 0.52, 0.68, 3.65, 12, { ...p.deepSteel, axis: 'z' });
-    recoilSled.addCylinder(0, 0.18, 2.85, 0.62, 0.62, 0.42, 12, { ...p.vermilion, axis: 'z' });
-    recoilSled.addCylinder(0, 0.18, 3.75, 0.6, 0.54, 0.52, 12, { ...p.ochre, axis: 'z' });
-    recoilSled.addCylinder(0, 0.18, 4.02, 0.36, 0.36, 0.1, 10, { ...p.slagCore, axis: 'z' });
-
-    // Rear articulated thermal louver hood venting during cooldown (`heatVents`, parent = turret)
-    const heatVents = new MeshBuilder();
-    heatVents.addBeveledBox(0, 0.24, -0.35, 1.75, 0.42, 1.15, 0.04, p.darkIron);
-    heatVents.addBox(0, 0.08, -0.35, 1.45, 0.16, 0.85, p.furnaceGlow);
-    heatVents.addBox(0, 0.46, -0.35, 1.65, 0.08, 0.26, p.ochre);
-
-    // 4 horizontal glowing high-voltage slag capacitor coil banks (`capBank0`..`capBank3`)
-    const parts: Record<string, ModelPart<CpuMesh>> = {
-      body: makePart(body),
-      turret: makePart(turretMesh, [0, y0 + 2.02, 0]),
-      elevationCradle: makePart(elevationCradle, [0, 1.65, -0.05], 'turret'),
-      recoilSled: makePart(recoilSled, [0, 0, 0.35], 'elevationCradle'),
-      heatVents: makePart(heatVents, [0, 1.42, -1.35], 'turret'),
-    };
-    for (let i = 0; i < 4; i++) {
-      const cz = -2.42 + i * 0.78;
-      const cm = new MeshBuilder();
-      cm.addCylinder(0, 0.38, 0, 0.28, 0.28, 1.38, 10, { ...p.slagCore, axis: 'x' });
-      cm.addCylinder(-0.62, 0.38, 0, 0.34, 0.34, 0.18, 8, { ...p.copper, axis: 'x' });
-      cm.addCylinder(0.62, 0.38, 0, 0.34, 0.34, 0.18, 8, { ...p.copper, axis: 'x' });
-      cm.addCylinder(0, 0.38, 0, 0.33, 0.33, 0.14, 8, { ...p.darkIron, axis: 'x' });
-      parts[`capBank${i}`] = makePart(cm, [-2.95, y0 + 2.2, cz]);
-    }
-
-    return makeNativeModel('superweapon', parts, { w: 5, h: 4, faction: 'ironbloom' });
-  })();
-
-  return { turret, sam, hive, emptower, obelisk, artillery, aegis_dome, sleeper, superweapon };
+export function buildIronbloomDefenseBuildings(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  return {
+    turret: turret(ctx, p),
+    sam: sam(ctx, p),
+    hive: hive(ctx, p),
+    artillery: artillery(ctx, p),
+    emptower: emp(ctx, p),
+    obelisk: obelisk(ctx, p),
+    aegis_dome: aegis(ctx, p),
+    sleeper: sleeper(ctx, p),
+    superweapon: catalyst(ctx, p),
+  };
 }

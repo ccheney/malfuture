@@ -131,10 +131,19 @@ void main() {
 
     // Hero smoke-column ribbon (refinery flare stacks & crash sites, visible from two screens away)
     float h = clamp(vUv.y, 0.0, 1.0);
+    bool stack = vFlags.x < -2.25;
     float riseMask = smoothstep(0.0, 0.18, h);
     float drift = sin(h * 5.2 - uTime * 1.35 + seed) * (0.22 * riseMask * (0.25 + 0.75 * h));
     float puff = 0.055 * riseMask * sin(h * 11.5 - uTime * 2.4 + seed * 2.1);
     float halfW = mix(0.11, 0.44, pow(max(h, 1e-5), 0.65)) + puff;
+    // Short player vents break into overlapping lobes with a lit top plane.
+    // The high industrial landmarks keep their long, wind-blown silhouettes.
+    float curl = h * 22.0 - uTime * 4.3 + seed;
+    if (stack) {
+      float swell = sin(curl + 0.8 * sin(curl * 0.54));
+      drift = riseMask * (0.085 * sin(curl * 0.48) + 0.12 * h);
+      halfW = 0.117 + riseMask * (0.13 + 0.088 * h + 0.068 * swell + 0.022 * sin(2.0 * curl));
+    }
     float dCol = abs((vUv.x - 0.5) - drift) / max(0.08, halfW);
     if (dCol > 1.0) discard;
 
@@ -142,6 +151,14 @@ void main() {
     float inkBand = smoothstep(0.72, 0.92, dCol) * bodyMask;
     float vertEnv = smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.68, 1.0, h));
     float billowShade = 0.82 + 0.18 * sin(h * 8.0 - uTime * 1.8 + dCol * 2.5);
+    if (stack) {
+      float edge = max(fwidth(dCol), 0.045);
+      bodyMask = 1.0 - smoothstep(0.97 - edge, 0.97 + edge, dCol);
+      inkBand = smoothstep(0.77 - edge, 0.85 + edge, dCol);
+      float plane = sin(curl - dCol * 1.6) + (vUv.x - 0.5);
+      billowShade = 0.83 + 0.42 * smoothstep(-0.12, 0.14, plane) + 0.46 * smoothstep(0.68, 0.88, plane);
+      vertEnv = smoothstep(0.0, 0.055, h) * (1.0 - smoothstep(0.32, 1.0, h));
+    }
     float emberBase = exp(-h * 6.8) * max(0.0, vFlags.y);
     vec3 smokeBase = vColor * billowShade;
     smokeBase = mix(smokeBase, vec3(1.0, 0.54, 0.18), clamp(emberBase * 0.55, 0.0, 0.72));

@@ -21,28 +21,31 @@ test('Every faction building can separate without dropping, duplicating or scram
   let count = 0;
   for (const [faction, group] of Object.entries(models.buildingsByFaction)) {
     for (const [name, model] of Object.entries(group)) {
-      const { vertices, indices } = model.parts.body.mesh;
-      const pieces = partitionPart({ vao: null, vertices, indices, indexCount: indices.length, role: 'body' });
-      assert.ok(pieces.length >= 2, faction + ' ' + name);
-      const seen = new Uint8Array(indices.length);
-      for (const piece of pieces) {
-        assert.ok(piece.triangles.length > 0 && piece.triangles.length % 3 === 0);
-        for (let i = 0; i < piece.triangles.length; i += 3) {
-          const first = piece.triangles[i];
-          assert.equal(first % 3, 0);
-          assert.equal(seen[first]++, 0);
-          assert.equal(piece.triangles[i + 1], first + 1);
-          assert.equal(piece.triangles[i + 2], first + 2);
+      for (const [role, part] of Object.entries(model.parts)) {
+        const { vertices, indices } = part.mesh;
+        const pieces = partitionPart({ vao: null, vertices, indices, indexCount: indices.length, role });
+        if (role === 'body') assert.ok(pieces.length >= 2, faction + ' ' + name);
+        const seen = new Uint8Array(indices.length);
+        for (const piece of pieces) {
+          assert.ok(piece.triangles.length > 0 && piece.triangles.length % 3 === 0);
+          for (let i = 0; i < piece.triangles.length; i += 3) {
+            const first = piece.triangles[i];
+            assert.equal(first % 3, 0);
+            assert.equal(seen[first]++, 0);
+            // MeshBuilder.merge reverses the last two indices for mirrored geometry.
+            // Each fragment must preserve the source winding, including the mirrored wings.
+            for (let j = 0; j < 3; j++) assert.equal(piece.triangles[i + j], indices[first + j]);
+          }
         }
+        assert.equal(
+          pieces.reduce((n, p) => n + p.triangles.length, 0),
+          indices.length
+        );
       }
-      assert.equal(
-        pieces.reduce((n, p) => n + p.triangles.length, 0),
-        indices.length
-      );
       count++;
     }
   }
-  assert.ok(count >= 100);
+  assert.equal(count, 140);
 });
 
 test('Burning sections land on separate ticks and damage nearby ground units exactly once', () => {

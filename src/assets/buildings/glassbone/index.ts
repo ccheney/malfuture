@@ -1,5 +1,5 @@
 /**
- * Glassbone Collective — Native Full-Footprint Building Pack (all 27 structures).
+ * Glassbone Collective — Native Full-Footprint Building Pack (all 28 structures).
  *
  * Exports `buildGlassboneBuildings(ctx)` combining economy, production, tech/walls, and defenses,
  * directly authored against `docs/art-references/buildings/glassbone/01..08.png`.

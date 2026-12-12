@@ -1,638 +1,487 @@
-/**
- * Chitin Covenant — Tactical Bio-Defenses & Catalyst Hive-Cathedral Superweapon
- * (8 native full-footprint buildings).
- *
- * Authoritative Google Nano Banana 3 Art References:
- *   - `docs/art-references/buildings/chitin/07_orbital_tech_wonder.png` (`superweapon`)
- *   - `docs/art-references/buildings/chitin/08_walls_and_defenses.png`  (`turret`, `sam`, `hive`, `emptower`, `obelisk`, `aegis_dome`, `sleeper`)
- */
+// Chitin defenses, matched to 08_walls_and_defenses. Golden organs
+// distinguish the nests from the violet and green economy buildings.
+import type { BuildingBuilderContext } from '../primitives.js';
+import { colony, Growth, sides, turn, up } from './anatomy.js';
+import { C } from './palette.js';
 
-import type { CpuMesh, ModelDef } from '../../models.js';
-import { addHoloRingAssembly, addPipeRun, type BuildingBuilderContext } from '../primitives.js';
-import {
-  CHITIN_ACID_CRYSTALS,
-  addCarapaceButtressLeg,
-  addChitinPad,
-  addCurvedClaw,
-  addDigestiveMaw,
-  addOrchidBioSac,
-  addVertebraRibArch,
-  type ChitinPalette,
-} from './palette.js';
-
-export function buildChitinDefenseBuildings(
-  ctx: BuildingBuilderContext,
-  pal: ChitinPalette
-): Record<string, ModelDef<CpuMesh>> {
-  const { MeshBuilder, makePart, makeNativeModel } = ctx;
-
-  // ---------------------------------------------------------------------------
-  // 1. turret (2x2): Beetle Plasma-Nest
-  // Ref: docs/art-references/buildings/chitin/08_walls_and_defenses.png (bottom-1st)
-  // ---------------------------------------------------------------------------
-  const turret = (() => {
-    const body = new MeshBuilder();
-    const y0 = addChitinPad(body, 2, 2, pal, false);
-
-    // 4-clawed armored root-pedestal cradling a pulsing acid-chartreuse plasma throat sac
-    body.addPrism(0, y0 + 0.36, 0, 7, 1.02, 1.38, 0.72, pal.carapace);
-    addOrchidBioSac(body, 0, y0 + 0.78, 0, 0.64, 0.52, 0.64, pal, pal.acidGlow, pal.chitinPlate);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      addCarapaceButtressLeg(body, Math.cos(a) * 0.92, y0, Math.sin(a) * 0.92, a, 0.88, 0.95, 0.26, pal, pal.faction1);
-    }
-
-    // Hunched segmented beetle-head plasma turret (`turret`, parent of `barrelL`, `barrelR`, `ammoDrum`)
-    const head = new MeshBuilder();
-    head.addPrism(0, 0.38, -0.1, 6, 0.62, 0.84, 0.68, { ...pal.carapace, aspectZ: 1.35 });
-    head.addPrism(0, 0.68, -0.18, 6, 0.44, 0.66, 0.34, { ...pal.chitinPlate, aspectZ: 1.38 });
-    head.addPrism(0, 0.86, -0.22, 5, 0.22, 0.38, 0.24, pal.faction1);
-    for (const sx of [-1, 1]) {
-      // Fierce curved beetle mandibles framing the barrels
-      head.addBox(sx * 0.66, 0.34, 0.26, 0.18, 0.28, 0.88, { ...pal.bioBone, rot: [0, -sx * 0.22, 0] });
-      head.addCone(sx * 0.56, 0.32, 0.82, 0.1, 0.42, 4, { ...pal.bioBoneLight, rot: [1.5, -sx * 0.38, 0] });
-    }
-    head.addBox(0, 0.42, 0.52, 0.52, 0.32, 0.16, pal.acidCore);
-
-    const makeBioBarrel = (side: -1 | 1) => {
-      const mb = new MeshBuilder();
-      mb.addPrism(0, 0, 0.38, 6, 0.09, 0.16, 0.88, { ...pal.chitinPlate, axis: 'z' });
-      mb.addBox(0, 0.05, 0.56, 0.08, 0.08, 0.58, pal.acidGlow);
-      mb.addCone(side * 0.05, -0.04, 0.88, 0.08, 0.28, 5, { ...pal.bioBoneLight, axis: 'z' });
-      return mb;
-    };
-    const barrelL = makeBioBarrel(-1);
-    const barrelR = makeBioBarrel(1);
-
-    const ammoDrum = new MeshBuilder();
-    ammoDrum.addCylinder(0, 0, 0, 0.34, 0.34, 0.44, 7, { ...pal.membraneGlow, axis: 'z' });
-    ammoDrum.addCylinder(0, 0, 0, 0.38, 0.38, 0.14, 7, { ...pal.bioBone, axis: 'z' });
-
-    return makeNativeModel(
-      'turret',
-      {
-        body: makePart(body),
-        turret: makePart(head, [0, y0 + 1.12, 0]),
-        barrelL: makePart(barrelL, [-0.34, 0.38, 0.46], 'turret'),
-        barrelR: makePart(barrelR, [0.34, 0.38, 0.46], 'turret'),
-        ammoDrum: makePart(ammoDrum, [0, 0.34, -0.78], 'turret'),
-      },
-      { w: 2, h: 2, faction: 'chitin' }
+function turret(ctx: BuildingBuilderContext) {
+  const { body, part, finish } = colony(ctx, 'turret', 2, 2);
+  body.sac(0, 0.46, 0, 1.26, 0.52, 1.19, C.root, C.plate);
+  body.bud(0, 0.84, 0, 0.72, 0.73, 0.72, C.gold, C.sun);
+  for (let i = 0; i < 7; i++) {
+    const a = (i * turn) / 7,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    body.stem(
+      [
+        [0.68 * s, 0.76, 0.68 * c, 0.24],
+        [1.34 * s, 0.48, c * 1.34, 0.16],
+        [1.62 * s, 0.14, 1.62 * c, 0],
+      ],
+      [C.shell, C.horn],
+      5
     );
-  })();
+    body.hook(s * 0.66, 0.45, c * 0.66, a, 0.166, 0.63, -0.09, C.plate, C.ridge);
+  }
+  const head = part('turret', [0, 0.76, 0]);
+  head.stem(
+    [
+      [0, 0, -0.52, 0.36],
+      [0, 0.42, -0.94, 0.22],
+      [0, 1.05, -0.81, 0.32],
+      [0, 1.35, -0.14, 0.42],
+    ],
+    [C.flesh, C.horn, C.bone],
+    7
+  );
+  head.sac(0, 1.23, -0.09, 0.54, 0.46, 0.79, C.horn, C.gum);
+  for (const s of sides) {
+    head.stem(
+      [
+        [s * 0.24, 0.12, -0.52, 0.078],
+        [s * 0.43, 0.61, -0.57, 0.091],
+        [s * 0.39, 1.09, 0.1, 0.069],
+      ],
+      [C.root, C.nerve],
+      5
+    );
+    head.hook(s * 0.31, 1.16, 0.37, 0, 0.127, -0.39, 0.36, C.ivory, C.fang);
+  }
+  for (let i = 0; i < 4; i++) head.vault(-0.73 + i * 0.4, 0.59, 1.18, 0.54 - (i - 1.5) ** 2 * 0.081, 0.58);
+  const drum = part('ammoDrum', [0, 0.81, -0.83], 'turret');
+  drum.sac(0, 0, 0, 0.32, 0.37, 0.36, C.iris, C.nerve);
+  for (const s of sides) {
+    head.sac(s * 0.34, 1.32, 0.47, 0.112, 0.11, 0.14, C.gold, C.sun, 5);
+    const jaw = part(s < 0 ? 'barrelL' : 'barrelR', [s * 0.25, 1.14, 0.38], 'turret');
+    jaw.stem(
+      [
+        [0, 0, 0, 0.23],
+        [s * 0.21, -0.09, 0.46, 0.15],
+        [s * 0.16, -0.23, 0.87, 0.121],
+        [-s * 0.11, -0.31, 1.14, 0],
+      ],
+      [C.flesh, C.bone, C.ivory],
+      5
+    );
+    jaw.thorn(s * 0.17, -0.21, 0.74, 0.087, -s * 0.21, 0, 0.14);
+    jaw.thorn(s * 0.07, 0, 0.37, 0.1, -s * 0.09, -0.22, 0.31);
+  }
+  return finish();
+}
 
-  // ---------------------------------------------------------------------------
-  // 2. sam (2x2): Spore-Flak Nest
-  // Ref: docs/art-references/buildings/chitin/08_walls_and_defenses.png (bottom-2nd)
-  // ---------------------------------------------------------------------------
-  const sam = (() => {
-    const body = new MeshBuilder();
-    const y0 = addChitinPad(body, 2, 2, pal, false);
-
-    // Rooted organic spore-bulb base with 6 gripping bio-bone spurs
-    body.addPrism(0, y0 + 0.36, 0, 7, 1.08, 1.44, 0.72, pal.carapace);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      addCurvedClaw(
-        body,
-        Math.cos(a) * 1.38,
-        y0 + 0.08,
-        Math.sin(a) * 1.38,
-        a,
-        0.88,
-        -0.26,
-        0.24,
-        pal.chitinPlate,
-        pal.bioBoneLight
+// Four trumpet-shaped spore mouths. Each visible seed occupies its own
+// aperture and inherits the pitch of the enclosing organ.
+function sam(ctx: BuildingBuilderContext) {
+  const { body, part, finish } = colony(ctx, 'sam', 2, 2);
+  body.sac(0, 0.58, 0, 1.46, 0.62, 1.48, C.root, C.flesh, 9);
+  for (let i = 0; i < 8; i++) {
+    const a = (i * turn) / 8,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    body.stem(
+      [
+        [s * 1.06, 0.89, c * 1.06, 0.29],
+        [s * 1.39, 0.53, c * 1.39, 0.119],
+        [s * 1.71, 0.11, c * 1.71, 0],
+      ],
+      [C.horn, C.root]
+    );
+  }
+  part('turret', [0, 0.56, 0]).sac(0, 0.09, 0, 1.22, 0.56, 1.17, C.shell, C.root, 8);
+  const pod = part('launcherPod', [0, 0.38, 0], 'turret');
+  for (let i = 0; i < 4; i++) {
+    const x = (i % 2 ? 1 : -1) * 0.55,
+      z = i < 2 ? 0.49 : -0.49,
+      h = 1.22 + (i < 2 ? 0 : 0.41) + (i % 2) * 0.12;
+    pod.stem(
+      [
+        [x, -0.24, z, 0.57],
+        [x, 0.39, z, 0.57],
+        [x, h - 0.39, z, 0.36],
+        [x, h - 0.17, z, 0.324],
+      ],
+      [C.flesh, C.gum, C.horn],
+      8
+    );
+    pod.rim(x, h, z, 0.39, 0.096, 0.24, C.bone, 8, 0.39, C.root);
+    for (let j = 0; j < 2; j++) {
+      pod.addPrism(x, 0.47 + j * 0.26, z, 8, 0.548 - j * 0.078, 0.531 - j * 0.078, 0.094, {
+        ...C.root,
+        capBottom: false,
+      });
+    }
+    pod.stem(
+      [
+        [x * 1.37, h - 0.32, z + 0.17, 0.089],
+        [x * 1.68, 0.6, z + 0.19, 0.069],
+        [x * 1.87, 0.09, z + 0.28, 0.05],
+      ],
+      [C.horn, C.gum]
+    );
+    pod.addPrism(x, h - 0.11, z, 8, 0.312, 0.28, 0.05, C.throat);
+    for (let k = 0; k < 3; k++) {
+      const a = (x > 0 ? 1 : -1) * (0.16 + k * 0.57);
+      pod.sac(
+        x + 0.557 * Math.sin(a),
+        0.28 + k * 0.142,
+        z + 0.557 * Math.cos(a),
+        0.102,
+        0.146,
+        0.115,
+        C.gold,
+        C.sun,
+        5
       );
     }
+    part('missile' + i, [x, h - 0.17, z], 'launcherPod').gem(0, -0.23, 0, 0.228, 0.51, C.iris, C.gold, C.sun);
+  }
+  return finish();
+}
 
-    // Rotating armored carapace turret base (`turret`, parent of `launcherPod`)
-    const turretPart = new MeshBuilder();
-    turretPart.addPrism(0, 0.26, 0, 7, 0.86, 1.02, 0.52, pal.chitinPlate);
-    turretPart.addBox(0, 0.36, -0.58, 0.54, 0.32, 0.36, pal.faction1);
+function hive(ctx: BuildingBuilderContext) {
+  const { body, part, finish } = colony(ctx, 'hive', 2, 2);
+  body.addPrism(0, 1.11, 0, 9, 0.63, 1.62, 1.97, { ...C.root, capBottom: false });
+  for (let i = 0; i < 6; i++) {
+    const a = (i * turn) / 6,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    body.hook(s * 1.27, 0.18, c * 1.27, a, 0.23, 0.93, 0.23, C.horn, C.bone);
+    body.sac(1.26 * Math.sin(a + 0.45), 0.64, 1.26 * Math.cos(a + 0.45), 0.34, 0.42, 0.33, C.gold, C.sun);
+  }
 
-    // Clustered 4-tube organic ribbed spore-pod sac launcher (`launcherPod`, parent of `missile0..3`)
-    const launcherPod = new MeshBuilder();
-    const tubeCoords: Array<[number, number]> = [
-      [-0.36, 0.28],
-      [0.36, 0.28],
-      [-0.36, -0.24],
-      [0.36, -0.24],
-    ];
-    for (const [tx, ty] of tubeCoords) {
-      launcherPod.addPrism(tx, ty, 0.24, 6, 0.24, 0.32, 1.18, { ...pal.carapace, axis: 'z' });
-      launcherPod.addPrism(tx, ty, 0.78, 6, 0.28, 0.25, 0.18, { ...pal.bioBone, axis: 'z' });
-      launcherPod.addBox(tx, ty + 0.24, 0.24, 0.1, 0.08, 0.65, pal.orchidGlow);
+  // Stepped comb shelves. Open hexagons over a shared dark floor keep
+  // the recesses readable without individual cylinders under every cell.
+  function comb(m: Growth, x: number, y: number, z: number, r: number) {
+    m.addPrism(x, y - 0.13, z, 7, r, r * 0.61, 0.22, { ...C.horn, capBottom: false });
+    for (let i = -1; i < 6; i++) {
+      const a = (i * turn) / 6;
+      const dx = i < 0 ? 0 : r * 0.57 * Math.sin(a),
+        dz = i < 0 ? 0 : r * 0.57 * Math.cos(a);
+      m.addPrism(x + dx, y - 0.014, z + dz, 6, r * 0.243, 0, 0.055, { ...C.throat, capBottom: false });
     }
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = (i * turn) / 6;
+    comb(body, 1.08 * Math.sin(a), 1.26 + 0.094 * (i % 2), 1.08 * Math.cos(a), 0.62);
+  }
+  for (let i = 0; i < 3; i++) {
+    const a = (i * turn) / 3 + 0.45;
+    comb(body, 0.78 * Math.sin(a), 1.87, 0.78 * Math.cos(a), 0.66);
+  }
+  body.rim(0, 2.29, 0, 0.76, 0.14, 0.42, C.horn, 8, 0.76, C.flesh);
+  const cap = part('cellHatches', [0, 2.33, -0.56]);
+  comb(cap, 0, 0.04, 0.56, 0.73);
+  part('reserveCore', [0, 2.11, 0]).bud(0, 0.04, 0, 0.53, 0.21, 0.53, C.gold, C.sun);
+  part('beacon', [0, 0.79, 1.36]).gem(0, -0.25, 0, 0.23, 0.48, C.iris, C.nerve, C.pink);
+  return finish();
+}
 
-    const missileParts: Record<string, ReturnType<typeof makePart>> = {};
-    for (let i = 0; i < 4; i++) {
-      const [tx, ty] = tubeCoords[i];
-      const mmb = new MeshBuilder();
-      mmb.addPrism(0, 0, 0.14, 6, 0.13, 0.17, 0.44, { ...pal.acidGlow, axis: 'z' });
-      mmb.addCone(0, 0, 0.46, 0.15, 0.3, 6, { ...pal.acidCore, axis: 'z' });
-      missileParts[`missile${i}`] = makePart(mmb, [tx, ty, 0.78], 'launcherPod');
-    }
-
-    return makeNativeModel(
-      'sam',
-      {
-        body: makePart(body),
-        turret: makePart(turretPart, [0, y0 + 0.72, 0]),
-        launcherPod: makePart(launcherPod, [0, 0.58, 0.05], 'turret'),
-        ...missileParts,
-      },
-      { w: 2, h: 2, faction: 'chitin' }
+function emptower(ctx: BuildingBuilderContext) {
+  const { body, part, finish } = colony(ctx, 'emptower', 2, 2);
+  for (let i = 0; i < 7; i++) {
+    const a = (i * turn) / 7,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    body.stem(
+      [
+        [1.74 * s, 0.11, 1.74 * c, 0],
+        [1.23 * s, 0.26, 1.23 * c, 0.18],
+        [0.57 * s, 0.59, 0.57 * c, 0.26],
+        [0.39 * s, 1.22, 0.39 * c, 0.114],
+      ],
+      [C.horn, C.root, C.gum],
+      5
     );
-  })();
-
-  // ---------------------------------------------------------------------------
-  // 3. hive (2x2): Brood-Mound Hive
-  // Ref: docs/art-references/buildings/chitin/08_walls_and_defenses.png (bottom-3rd)
-  // ---------------------------------------------------------------------------
-  const hive = (() => {
-    const body = new MeshBuilder();
-    const y0 = addChitinPad(body, 2, 2, pal, true, 501);
-
-    // Terraced dark-violet & bio-bone honeycomb brood mound with recessed locust launch cells
-    body.addPrism(0, y0 + 0.48, 0, 7, 1.48, 1.78, 0.96, pal.carapace);
-    body.addPrism(0, y0 + 1.18, 0, 7, 1.08, 1.46, 0.56, pal.bioBoneDark);
-    // 6 angled hexagonal honeycomb launch pores around the mound flank
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      body.addPrism(ca * 1.12, y0 + 0.88, sa * 1.12, 6, 0.28, 0.34, 0.48, {
-        ...pal.chitinPlate,
-        rot: [-0.52, -a + Math.PI * 0.5, 0],
-      });
-      body.addCylinder(ca * 1.24, y0 + 0.98, sa * 1.24, 0.18, 0.18, 0.1, 6, {
-        ...(i % 2 === 0 ? pal.acidGlow : pal.orchidGlow),
-        rot: [-0.52, -a + Math.PI * 0.5, 0],
-      });
-      // Lower brooding egg nodules
-      body.addPrism(ca * 1.44, y0 + 0.34, sa * 1.44, 6, 0.2, 0.28, 0.36, pal.bioBone);
-    }
-
-    // Hinged dorsal brood-cell carapace hatch (`cellHatches`, flips open when launching sorties!)
-    const cellHatches = new MeshBuilder();
-    cellHatches.addPrism(0, 0.14, 0.58, 6, 0.66, 0.94, 0.32, pal.carapace);
-    cellHatches.addPrism(0, 0.32, 0.58, 6, 0.42, 0.64, 0.18, pal.faction1);
-    for (const sx of [-0.42, 0.42]) {
-      cellHatches.addCone(sx, 0.36, 0.68, 0.11, 0.36, 5, pal.bioBoneLight);
-    }
-
-    // Spinning luminous chartreuse-and-orchid locust swarm reserve heart (`reserveCore`)
-    const reserveCore = new MeshBuilder();
-    addOrchidBioSac(reserveCore, 0, 0, 0, 0.62, 0.56, 0.62, pal, pal.acidGlow, pal.orchidGlow);
-
-    // Pheromone lure spire (`beacon`)
-    const beacon = new MeshBuilder();
-    beacon.addCone(0, 0.26, 0, 0.18, 0.56, 6, pal.acidPulse);
-
-    return makeNativeModel(
-      'hive',
-      {
-        body: makePart(body),
-        cellHatches: makePart(cellHatches, [0, y0 + 1.46, -0.58]),
-        reserveCore: makePart(reserveCore, [0, y0 + 1.38, 0]),
-        beacon: makePart(beacon, [0, y0 + 2.08, 0]),
-      },
-      { w: 2, h: 2, faction: 'chitin' }
+    body.hook(s * 0.73, 0.24, c * 0.73, a, 0.138, 0.74, 0.19, C.shell, C.ridge);
+    body.addPrism(0, i * 0.36 + 0.92, 0, 8, 0.37, 0.488, 0.31, { ...C.bone, capBottom: false });
+  }
+  body.addPrism(0, 1.81, 0, 8, 0.31, 0.39, 2.46, { ...C.shell, capBottom: false });
+  body.sac(0, 3.22, 0, 0.87, 0.78, 0.87, C.root, C.plate);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * turn) / 4,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    body.bud(s * 0.63, 3.28, c * 0.63, 0.385, 0.49, 0.385, C.gold, C.sun);
+    body.hook(s * 0.43, 3.63, c * 0.43, a, 0.145, 1.26, -0.18);
+    body.stem(
+      [
+        [0.66 * s, 3.05, 0.66 * c, 0.1],
+        [0.99 * s, 2.38, 0.99 * c, 0.081],
+        [0.81 * s + 0.34 * c, 1.86, 0.81 * c - 0.34 * s, 0.071],
+        [0.19 * s + 0.46 * c, 1.19, 0.19 * c - 0.46 * s, 0.097],
+      ],
+      [C.horn, C.gold, C.root],
+      5
     );
-  })();
+  }
+  const ring1 = part('chargeRing1', [0, 2.2, 0]);
+  const ring2 = part('chargeRing2', [0, 3.32, 0]);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * turn) / 4,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    ring1.stem(
+      [
+        [s * 0.82 + c * 0.54, 0, c * 0.82 - s * 0.54, 0.061],
+        [s * 0.99, 0.11, c * 0.99, 0.042],
+        [s * 0.86 - c * 0.52, 0, c * 0.86 + s * 0.52, 0],
+      ],
+      C.gold
+    );
+    ring2.thorn(s * 0.94, 0, c * 0.94, 0.09, s * 0.41, 0.2, c * 0.41, C.sun);
+  }
+  const tip = part('spire', [0, 3.74, 0]);
+  tip.hook(0, 0, 0, 0, 0.29, 1.03, 0.05, C.plate, C.ridge);
+  part('crystal', [0, 4.04, 0]).gem(0, -0.44, 0, 0.27, 0.98, C.iris, C.gold, C.sun);
+  return finish();
+}
 
-  // ---------------------------------------------------------------------------
-  // 4. emptower (2x2): Bio-Conduit Spire
-  // Ref: docs/art-references/buildings/chitin/08_walls_and_defenses.png (bottom-4th)
-  // ---------------------------------------------------------------------------
-  const emptower = (() => {
-    const body = new MeshBuilder();
-    const y0 = addChitinPad(body, 2, 2, pal, false);
+function obelisk(ctx: BuildingBuilderContext) {
+  const { body, part, finish } = colony(ctx, 'obelisk', 2, 2);
+  body.sac(0, 0.59, -0.44, 1.03, 0.72, 1, C.flesh, C.plate);
+  // Hooked, scorpion-like spine. Each plate follows the bend through the
+  // crown and curls back above the suspended golden organ.
+  const spine: [number, number, number, number][] = [
+    [0, 0.31, -0.31, 0.51],
+    [0, 1.24, -0.86, 0.37],
+    [0, 2.12, -1.09, 0.32],
+    [0, 2.91, -0.93, 0.31],
+    [0, 3.48, -0.49, 0.28],
+    [0, 3.69, 0.23, 0.23],
+    [0, 3.47, 0.89, 0.18],
+    [0, 2.91, 1.15, 0],
+  ];
+  body.stem(spine, [C.root, C.horn, C.bone, C.horn, C.bone, C.horn, C.ivory], 7);
+  for (let i = 0; i < spine.length - 1; i++) {
+    const [, y, z, r] = spine[i],
+      q = spine[i + 1];
+    const pitch = Math.atan2(q[2] - z, q[1] - y);
+    const m = new Growth();
+    m.scale(0, 0, 0, Math.PI, r * 1.74, Math.hypot(q[2] - z, q[1] - y) * 1.19, r * 2);
+    m.thorn(0, 0.14, -r * 1.16, r * 0.77, 0, 0.46, -0.22, C.ridge);
+    body.merge(m, 0, y, z, pitch);
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = (i * turn) / 4 + Math.PI / 4,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    body.leg(a, 0.66, 1.67, 0.12, 0.72, 0.34, 2);
+    part('focusPetal' + i, [s * 0.59, 1.94, 0.48 + c * 0.59]).hook(0, 0, 0, a, 0.098, 0.65, -0.13, C.horn, C.gold);
+  }
+  part('crystal', [0, 2.17, 0.39]).bud(0, 0, 0, 0.56, 0.57, 0.56, C.gold, C.sun);
+  return finish();
+}
 
-    // Splayed 6-root armored carapace base supporting tall segmented calcified bone-vertebra column
-    body.addPrism(0, y0 + 0.42, 0, 6, 0.88, 1.36, 0.84, pal.carapace);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      addCarapaceButtressLeg(body, Math.cos(a) * 0.82, y0, Math.sin(a) * 0.82, a, 0.88, 0.96, 0.22, pal, pal.faction1);
-    }
-    // Segmented spinal vertebra stalk rising high
-    for (let v = 0; v < 5; v++) {
-      const vy = y0 + 0.98 + v * 0.42;
-      body.addPrism(0, vy, 0, 6, 0.34, 0.42, 0.34, v % 2 === 0 ? pal.bioBone : pal.chitinPlate);
-      body.addCylinder(0, vy + 0.18, 0, 0.26, 0.26, 0.08, 6, pal.orchidGlow);
-    }
-    // Twin luminous synapse ganglia bulbs flanking the upper head + arching bio-nerve filaments
-    for (const sx of [-1, 1]) {
-      addOrchidBioSac(body, sx * 0.56, y0 + 3.18, 0, 0.42, 0.42, 0.42, pal, pal.acidGlow, pal.bioBone);
-      addPipeRun(
-        body,
+// No dedicated artillery plate on the sheet. The single angled bile sac
+// uses the same calcified trumpets as the spore nest, on a much wider back.
+function artillery(ctx: BuildingBuilderContext) {
+  const { body, part, finish } = colony(ctx, 'artillery', 2, 2);
+  body.sac(0, 0.63, 0, 1.52, 0.79, 1.47, C.root, C.plate, 9);
+  for (let i = 0; i < 6; i++) {
+    const a = (turn * i) / 6;
+    body.leg(a, 0.79, 1.74, up, 0.88, 0.39, 2);
+    body.sac(Math.sin(a + 0.49) * 1.12, 0.87, Math.cos(a + 0.49) * 1.12, 0.28, 0.39, 0.29, C.moss, C.acid);
+  }
+  const head = part('turret', [0, 1.04, 0]);
+  head.sac(0, 0.43, -0.27, 1.01, 0.82, 1, C.flesh, C.plate);
+  for (const s of sides) {
+    head.hook(s * 0.76, 0.41, -0.16, (s * Math.PI) / 2, 0.3, 1.17, 0.34);
+    head.sac(s * 0.91, 0.48, -0.16, 0.31, 0.39, 0.42, C.iris, C.nerve);
+  }
+  const lobe = new Growth();
+  lobe.stem(
+    [
+      [0, -0.32, 0, 0.72],
+      [0, 0.09, 0, 0.84],
+      [0, 0.82, 0, 0.52],
+      [0, 1.43, 0, 0.67],
+    ],
+    [C.root, C.flesh, C.gum],
+    9
+  );
+  lobe.rim(0, 1.49, 0, 0.72, 0.22, 0.33, C.bone, 10, 0.72, C.plate);
+  lobe.addPrism(0, 1.32, 0, 10, 0.53, 0.55, 0.07, C.acid);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * turn) / 6;
+    lobe.hook(Math.sin(a) * 0.59, 1.25, Math.cos(a) * 0.59, a, 0.142, 0.67, 0.08, C.shell, C.ridge);
+    lobe.sac(Math.sin(a) * 0.67, 0.42, Math.cos(a) * 0.67, 0.139, 0.31, 0.129, C.acid, C.lime, 5);
+  }
+  part('barrel', [0, 0.71, -0.14], 'turret').merge(lobe, 0, 0, 0, 0.73);
+  return finish();
+}
+
+function dome(ctx: BuildingBuilderContext) {
+  const { body, part, finish } = colony(ctx, 'aegis_dome', 3, 3);
+  body.sac(0, 0.71, 0, 2.12, 0.85, 2.03, C.root, C.horn);
+  for (let i = -2; i <= 2; i++) {
+    const h = 2.73 - i * i * 0.156;
+    body.rib(i * 0.75, 1.94 - i * i * 0.096, up, h, 0.153);
+    for (const s of sides) {
+      body.stem(
         [
-          [sx * 0.72, y0 + 0.62, 0],
-          [sx * 0.88, y0 + 1.95, 0],
-          [sx * 0.56, y0 + 2.86, 0],
+          [s * 1.38, 0.59, i * 0.74, 0.23],
+          [s * 2.11, 0.28, i * 0.91, 0.139],
+          [s * 2.57, 0.092, i * 1.03, 0],
         ],
-        0.075,
-        pal.bioBoneDark,
-        pal.orchidGlow
+        [C.bone, C.root]
       );
     }
+  }
+  body.stem(
+    [
+      [0, 2.31, -1.58, 0.18],
+      [0, 2.96, 0, 0.214],
+      [0, 2.31, 1.58, 0.18],
+    ],
+    C.bone
+  );
+  for (let i = 0; i < 4; i++) {
+    const a = (i * turn) / 4 + Math.PI / 4,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    const talon = part('projectorPylon' + i, [s * 2.45, 0.09, c * 2.45]);
+    talon.hook(0, 0, 0, a, 0.29, 1.41, -0.26, C.plate, C.ridge);
+    talon.gem(s * 0.29, 0, c * 0.29, 0.18, 0.76, C.horn, C.gold, C.sun);
+  }
+  for (const s of sides)
+    for (const d of sides)
+      body.hook(s * 0.63, 0.38, d * 2.02, d === 1 ? 0 : Math.PI, 0.26, 1.15, 0.13, C.shell, C.ridge);
+  part('shieldCore', [0, 1.31, 0]).bud(0, 0, 0, 1.56, 1.08, 1.55, C.gold, C.sun);
+  return finish();
+}
 
-    // Forked calcified bio-static crown antenna (`spire`)
-    const spire = new MeshBuilder();
-    spire.addCone(0, 0.65, 0, 0.18, 1.32, 5, pal.bioBoneLight);
-    for (const sx of [-1, 1]) {
-      spire.addCone(sx * 0.26, 0.42, 0, 0.1, 0.78, 4, { ...pal.bioBone, rot: [0, 0, -sx * 0.35] });
-    }
-
-    // Counter-rotating bio-static discharge rings (`chargeRing1`, `chargeRing2`) + focal core (`crystal`)
-    const chargeRing1 = new MeshBuilder();
-    addHoloRingAssembly(chargeRing1, 1.12, 8, 0.09, 0.1, pal.acidGlow, 0);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      chargeRing1.addCone(Math.cos(a) * 1.12, 0.14, Math.sin(a) * 1.12, 0.08, 0.28, 4, pal.acidCore);
-    }
-
-    const chargeRing2 = new MeshBuilder();
-    addHoloRingAssembly(chargeRing2, 0.82, 8, 0.08, 0.09, pal.orchidPulse, 0);
-
-    const crystal = new MeshBuilder();
-    crystal.addPrism(0, 0.22, 0, 6, 0.28, 0.12, 0.44, { ...pal.orchidGlow, capTop: false });
-    crystal.addPrism(0, 0.62, 0, 6, 0, 0.28, 0.42, { ...pal.acidCore, capBottom: false });
-
-    return makeNativeModel(
-      'emptower',
-      {
-        body: makePart(body),
-        spire: makePart(spire, [0, y0 + 3.45, 0]),
-        chargeRing1: makePart(chargeRing1, [0, y0 + 2.55, 0]),
-        chargeRing2: makePart(chargeRing2, [0, y0 + 3.18, 0]),
-        crystal: makePart(crystal, [0, y0 + 3.48, 0]),
-      },
-      { w: 2, h: 2, faction: 'chitin' }
+function sleeper(ctx: BuildingBuilderContext) {
+  const { body, part, finish } = colony(ctx, 'sleeper', 1, 1);
+  body.rim(0, 0.22, 0, 0.78, 0.17, 0.14, C.root, 9, 0.77, C.earth);
+  body.sac(0, 0.18, 0, 0.69, 0.091, 0.69, C.throat, C.throat);
+  const lid = part('camouflageLid', [0, 0.23, -0.59]);
+  lid.sac(0, 0.065, 0.59, 0.76, 0.182, 0.77, C.earth, C.loam, 9);
+  for (let i = -1; i <= 1; i++) lid.sac(i * 0.36, 0.142, 0.6, 0.24, 0.17, 0.61 - i * i * 0.16, C.earth, C.loam, 6);
+  const maw = part('popTurret', [0, 0.23, 0]);
+  maw.sac(0, 0.08, 0.08, 0.67, 0.136, 0.64, C.flesh, C.throat);
+  maw.sac(0, 0.15, 0.31, 0.32, 0.14, 0.37, C.root, C.gum);
+  maw.sac(0, 0.36, -0.21, 0.45, 0.45, 0.19, C.throat, C.root);
+  for (const s of sides) {
+    maw.stem(
+      [
+        [s * 0.59, 0.04, 0.16, 0.108],
+        [s * 0.6, 0.23, -0.3, 0.148],
+        [s * 0.39, 0.67, -0.41, 0.084],
+        [0, 0.85, -0.39, 0.09],
+      ],
+      [C.gum, C.root, C.flesh],
+      5
     );
-  })();
-
-  // ---------------------------------------------------------------------------
-  // 5. obelisk (2x2): Four-Fang Crystal Spire
-  // Ref: docs/art-references/buildings/chitin/08_walls_and_defenses.png (bottom-5th)
-  // ---------------------------------------------------------------------------
-  const obelisk = (() => {
-    const body = new MeshBuilder();
-    const y0 = addChitinPad(body, 2, 2, pal, true, 521);
-
-    // Armored carapace root base + curved segmented scorpion-tail spire arching skyward
-    body.addPrism(0, y0 + 0.44, 0, 6, 0.96, 1.44, 0.88, pal.carapace);
-    const tailSegs: Array<[number, number, number, number, number]> = [
-      [0, 1.05, -0.18, 0.72, -0.14],
-      [0, 1.72, -0.42, 0.62, -0.22],
-      [0, 2.38, -0.56, 0.52, -0.05],
-      [0, 3.02, -0.42, 0.42, 0.36],
-      [0, 3.56, -0.06, 0.32, 0.82],
-    ];
-    for (let i = 0; i < tailSegs.length; i++) {
-      const [tx, ty, tz, r, pitch] = tailSegs[i];
-      body.addPrism(tx, y0 + ty, tz, 6, r * 0.82, r, 0.68, {
-        ...(i % 2 === 0 ? pal.carapace : pal.chitinPlate),
-        rot: [pitch, 0, 0],
-      });
-      body.addCone(tx, y0 + ty, tz - r * 0.82, 0.14, 0.44, 4, {
-        ...(i === 4 ? pal.faction1 : pal.bioBoneLight),
-        rot: [pitch - 0.85, 0, 0],
-      });
-    }
-    // Terminal curved venom stinger tip arching over the focal core
-    body.addCone(0, y0 + 3.68, 0.54, 0.2, 0.82, 5, { ...pal.bioBoneLight, rot: [2.15, 0, 0] });
-
-    // Blazing levitating focal Vitrix lance-core (`crystal`)
-    const crystal = new MeshBuilder();
-    crystal.addPrism(0, 0.28, 0, 6, 0.36, 0.14, 0.56, { ...pal.orchidGlow, capTop: false });
-    crystal.addPrism(0, 0.78, 0, 6, 0, 0.36, 0.52, { ...pal.acidCore, capBottom: false });
-
-    // 4 curved calcified bio-bone focusing fangs (`focusPetal0..3`) flaring outward as charge builds!
-    const petalParts: Record<string, ReturnType<typeof makePart>> = {};
-    for (let i = 0; i < 4; i++) {
-      const a = i * (Math.PI * 0.5);
-      const pmb = new MeshBuilder();
-      addCurvedClaw(pmb, 0, 0, 0, a, 1.48, -0.28, 0.24, pal.chitinPlate, pal.bioBoneLight, pal.acidGlow);
-      petalParts[`focusPetal${i}`] = makePart(pmb, [Math.cos(a) * 0.84, y0 + 1.85, 0.22 + Math.sin(a) * 0.84]);
-    }
-
-    return makeNativeModel(
-      'obelisk',
-      {
-        body: makePart(body),
-        crystal: makePart(crystal, [0, y0 + 2.38, 0.22]),
-        ...petalParts,
-      },
-      { w: 2, h: 2, faction: 'chitin' }
+    maw.thorn(s * 0.36, 0.19, -0.02, 0.08, -s * 0.16, 0.16, 0.05, C.nerve);
+  }
+  for (let i = -3; i <= 3; i++) {
+    const a = i * 0.47;
+    maw.thorn(0.61 * Math.sin(a), 0.08, 0.64 * Math.cos(a), 0.106, 0, 0.35, 0.07, C.fang);
+  }
+  for (const s of sides) {
+    const lip = part(s < 0 ? 'barrelL' : 'barrelR', [s * 0.43, 0.08, -0.21], 'popTurret');
+    lip.stem(
+      [
+        [s * 0.14, 0, 0, 0.097],
+        [s * 0.12, 0.42, -0.009, 0.128],
+        [0, 0.82, 0.13, 0.12],
+        [-s * 0.43, 0.95, 0.14, 0.11],
+      ],
+      C.gum,
+      5
     );
-  })();
+    for (let i = 0; i < 3; i++)
+      lip.thorn(s * (0.14 - i * 0.081), 0.23 + 0.26 * i, i * 0.062, 0.09, -s * 0.13, -0.133, 0.19, C.fang);
+    lip.thorn(-s * 0.16, 0.89, 0.13, 0.116, 0, -0.31, 0.12, C.fang);
+  }
+  return finish();
+}
 
-  // ---------------------------------------------------------------------------
-  // 5b. artillery (2x2): Bile-Lobber Cyst
-  // Chitinous ribbed bulb mound, bio-luminescent pulsing pressure sacs, elevated
-  // organic mortar siphon turret.
-  // ---------------------------------------------------------------------------
-  const artillery = (() => {
-    const body = new MeshBuilder();
-    const y0 = addChitinPad(body, 2, 2, pal, false);
-
-    // Chitinous ribbed bulb mound anchored by 4 muscular carapace root-legs
-    body.addPrism(0, y0 + 0.42, 0, 7, 1.24, 1.62, 0.84, pal.carapace);
-    body.addPrism(0, y0 + 0.9, 0, 7, 1.02, 1.26, 0.24, pal.chitinPlate);
-    body.addPrism(0, y0 + 1.04, 0, 7, 0.92, 1.02, 0.14, pal.bioBoneDark);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      addCarapaceButtressLeg(body, Math.cos(a) * 0.94, y0, Math.sin(a) * 0.94, a, 0.84, 0.98, 0.26, pal, pal.faction1);
-    }
-    // 4 cardinal bio-luminescent pulsing pressure sacs nestled around the ribbed bulb mound
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      addOrchidBioSac(
-        body,
-        Math.cos(a) * 1.22,
-        y0 + 0.54,
-        Math.sin(a) * 1.22,
-        0.38,
-        0.44,
-        0.38,
-        pal,
-        i % 2 === 0 ? pal.acidGlow : pal.orchidGlow,
-        pal.bioBone
+// 07_orbital_tech_wonder, lower center. The green heart is surrounded by
+// a four-lobed crown. The socket, petals and heart have separate pivots.
+function superweapon(ctx: BuildingBuilderContext) {
+  const { body, part, finish } = colony(ctx, 'superweapon', 5, 4);
+  body.addPrism(0, 1.15, 0, 12, 2.04, 3.07, 1.96, { ...C.root, capBottom: false });
+  for (let i = 0; i < 8; i++) {
+    const a = (i * turn) / 8,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    if (i % 2 === 1) {
+      body.leg(a, 1.71, 4.54, up, 2.21, 0.97, 4);
+      const bank = part('capBank' + (i - 1) / 2, [s * 2.26, 0.83, c * 2.26]);
+      bank.bud(0, 0.97, 0, 0.72, 1.13, 0.72, C.moss, C.acid);
+    } else {
+      const r = i % 4 === 0 ? 3.53 : 4.48;
+      body.stem(
+        [
+          [s * r, 0.09, c * r, 0.34],
+          [s * (r - 0.41), 1.32, c * (r - 0.41), 0.26],
+          [s * 2.78, 2.11, c * 2.78, 0.19],
+          [s * 2.01, 2.46, c * 2.01, 0.23],
+        ],
+        [C.horn, C.bone, C.ivory],
+        6
       );
+      body.hook(s * (r - 0.27), 0.83, c * (r - 0.27), a, 0.26, 1.09, 0.07);
     }
-
-    // Rotating organic mortar-siphon turret carapace (`turret`)
-    const turretPart = new MeshBuilder();
-    turretPart.addPrism(0, 0.34, -0.08, 7, 0.84, 1.04, 0.64, { ...pal.carapace, aspectZ: 1.24 });
-    turretPart.addPrism(0, 0.72, -0.14, 6, 0.64, 0.84, 0.36, { ...pal.chitinPlate, aspectZ: 1.28 });
-    // Twin curved calcified bio-bone mandibles cradling the elevated mortar siphon
-    for (const sx of [-1, 1]) {
-      turretPart.addBox(sx * 0.68, 0.62, 0.12, 0.22, 0.64, 0.94, { ...pal.carapace, rot: [0, -sx * 0.16, 0] });
-      turretPart.addCone(sx * 0.64, 0.88, 0.68, 0.12, 0.56, 5, { ...pal.bioBoneLight, rot: [1.15, -sx * 0.25, 0] });
-    }
-    // Huge swollen dorsal bio-luminescent venom pressure bladder feeding the mortar
-    addOrchidBioSac(turretPart, 0, 0.92, -0.68, 0.58, 0.54, 0.62, pal, pal.acidPulse, pal.bioBoneLight);
-    turretPart.addPrism(0, 0.52, -0.96, 6, 0.32, 0.44, 0.36, pal.faction1);
-
-    // Elevated ribbed organic bile-mortar siphon (`barrel`, parent = turret)
-    const barrelRaw = new MeshBuilder();
-    // Muscular segmented siphon throat & glowing acid peristaltic channel
-    barrelRaw.addPrism(0, 0.04, -0.22, 7, 0.42, 0.48, 0.84, { ...pal.carapace, axis: 'z' });
-    barrelRaw.addPrism(0, 0.06, 0.96, 7, 0.28, 0.42, 1.96, { ...pal.chitinPlate, axis: 'z' });
-    // Segmented calcified bone rib collars along the siphon length
-    for (const bz of [0.36, 0.94, 1.52]) {
-      const r = 0.44 - bz * 0.06;
-      barrelRaw.addPrism(0, 0.06, bz, 7, r, r, 0.16, { ...pal.bioBone, axis: 'z' });
-    }
-    // Glowing acid-chartreuse peristaltic bile vein along dorsal & side ridges
-    barrelRaw.addBox(0, 0.36, 0.96, 0.18, 0.14, 1.78, pal.acidGlow);
-    for (const sx of [-1, 1]) {
-      barrelRaw.addBox(sx * 0.32, 0.08, 0.82, 0.1, 0.12, 1.48, pal.orchidGlow);
-    }
-    // Flared bone-toothed organic mortar nozzle glowing with pressurized acid core
-    barrelRaw.addPrism(0, 0.06, 2.08, 7, 0.42, 0.28, 0.34, { ...pal.carapace, axis: 'z' });
-    barrelRaw.addCylinder(0, 0.06, 2.26, 0.26, 0.26, 0.1, 7, { ...pal.acidCore, axis: 'z' });
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      barrelRaw.addCone(Math.cos(a) * 0.34, 0.06 + Math.sin(a) * 0.34, 2.34, 0.08, 0.32, 4, {
-        ...pal.bioBoneLight,
-        axis: 'z',
-      });
-    }
-
-    const barrel = new MeshBuilder();
-    barrel.merge(barrelRaw, 0, 0, 0, -0.48, 0, 0);
-
-    return makeNativeModel(
-      'artillery',
-      {
-        body: makePart(body),
-        turret: makePart(turretPart, [0, y0 + 0.98, 0]),
-        barrel: makePart(barrel, [0, 0.88, 0.16], 'turret'),
-      },
-      { w: 2, h: 2, faction: 'chitin' }
+    const b = a + Math.PI / 8;
+    body.stem(
+      [
+        [Math.sin(b) * 2.09, 1.09, Math.cos(b) * 2.09, 0.31],
+        [Math.sin(b) * 2.81, 0.84, Math.cos(b) * 2.81, 0.19],
+        [Math.sin(b) * 3.24, 0.26, Math.cos(b) * 3.24, 0.156],
+        [Math.sin(b) * 3.67, 0.13, Math.cos(b) * 3.67, 0],
+      ],
+      [C.flesh, C.nerve, C.root],
+      6
     );
-  })();
-
-  // ---------------------------------------------------------------------------
-  // 6. aegis_dome (3x3): Spore-Canopy Membrane
-  // Ref: docs/art-references/buildings/chitin/08_walls_and_defenses.png (bottom-6th)
-  // ---------------------------------------------------------------------------
-  const aegisDome = (() => {
-    const body = new MeshBuilder();
-    const y0 = addChitinPad(body, 3, 3, pal, true, 541);
-
-    // Wide sanctuary ribcage dome of 5 overarching calcified bone rib-arches + armored carapace skirts
-    body.addPrism(0, y0 + 0.36, 0, 8, 2.08, 2.52, 0.72, pal.carapace);
-    body.addCylinder(0, y0 + 0.74, 0, 1.65, 1.72, 0.1, 8, pal.orchidGlow);
-    for (const rz of [-1.45, -0.72, 0, 0.72, 1.45]) {
-      addVertebraRibArch(body, 0, y0 + 0.22, rz, 4.15, 2.45, 0.22, pal, pal.membraneGlow);
-    }
-    // Front & rear dark carapace mandibles cradling the dome entry
-    for (const sz of [-1, 1]) {
-      body.addPrism(0, y0 + 0.78, sz * 1.72, 6, 0.74, 1.05, 0.96, pal.chitinPlate);
-    }
-
-    // Radiant pulsing multi-faceted bio-canopy shield heart (`shieldCore`)
-    const shieldCore = new MeshBuilder();
-    addOrchidBioSac(shieldCore, 0, 0, 0, 0.88, 0.92, 0.88, pal, pal.membranePulse, pal.acidGlow);
-    addHoloRingAssembly(shieldCore, 1.12, 8, 0.08, 0.09, pal.acidCore, 0);
-
-    // 4 curved carapace & bone canopy projector talons (`projectorPylon0..3`)
-    const pylonParts: Record<string, ReturnType<typeof makePart>> = {};
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      const pmb = new MeshBuilder();
-      addCurvedClaw(pmb, 0, 0, 0, a, 2.05, -0.45, 0.32, pal.carapace, pal.bioBoneLight, pal.acidPulse);
-      pmb.addCone(0, 2.15, 0, 0.16, 0.42, 5, pal.orchidPulse);
-      pylonParts[`projectorPylon${i}`] = makePart(pmb, [Math.cos(a) * 2.18, y0 + 0.22, Math.sin(a) * 2.18]);
-    }
-
-    return makeNativeModel(
-      'aegis_dome',
-      {
-        body: makePart(body),
-        shieldCore: makePart(shieldCore, [0, y0 + 1.48, 0]),
-        ...pylonParts,
-      },
-      { w: 3, h: 3, faction: 'chitin' }
+    body.sac(Math.sin(b) * 2.26, 1.49, Math.cos(b) * 2.26, 0.28, 0.83, 0.31, C.acid, C.lime, 6);
+  }
+  const socket = part('turret', [0, 2.13, 0]);
+  socket.rim(0, 0.39, 0, 2.21, 0.55, 0.63, C.plate, 12, 2.21, C.shell);
+  const crown = part('elevationCradle', [0, 0.32, 0], 'turret');
+  for (let i = 0; i < 4; i++) {
+    const a = ((i + 0.5) * turn) / 4,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    crown.stem(
+      [
+        [s * 1.36, -0.23, c * 1.36, 0.64],
+        [s * 1.85, 1.04, c * 1.85, 0.62],
+        [s * 1.71, 1.93, c * 1.71, 0.49],
+        [s * 1.12, 2.87, c * 1.12, 0],
+      ],
+      [C.horn, C.plate, C.ridge],
+      7
     );
-  })();
-
-  // ---------------------------------------------------------------------------
-  // 7. sleeper (1x1): Burrowed Ambush-Cyst (buried trapdoor + sprung toothed maw!)
-  // Ref: docs/art-references/buildings/chitin/08_walls_and_defenses.png (bottom-right)
-  // ---------------------------------------------------------------------------
-  const sleeper = (() => {
-    const body = new MeshBuilder();
-    const y0 = addChitinPad(body, 1, 1, pal, false);
-
-    // Ultra-low flush subterranean pit rim so concealed mode hugs terrain seamlessly
-    body.addPrism(0, y0 + 0.07, 0, 8, 0.72, 0.84, 0.14, pal.carapaceDeep);
-    body.addCylinder(0, y0 + 0.14, 0, 0.58, 0.58, 0.05, 8, pal.mawRecess);
-
-    // Camouflaged segmented carapace trapdoor lid (`camouflageLid`, hinged at rear -Z, flips open -1.18 rad!)
-    const camouflageLid = new MeshBuilder();
-    camouflageLid.addPrism(0, 0.09, 0.56, 7, 0.52, 0.72, 0.18, pal.carapace);
-    camouflageLid.addBox(0, 0.17, 0.56, 0.48, 0.06, 0.68, pal.chitinPlate);
-    for (const sx of [-0.32, 0.32]) {
-      camouflageLid.addCone(sx, 0.14, 0.96, 0.07, 0.22, 4, { ...pal.bioBoneDark, axis: 'z' });
+    for (let j = 0; j < 3; j++) {
+      const r = 1.69 - j * 0.17;
+      crown.scale(s * r, 0.11 + j * 0.63, c * r, a, 1.04 - j * 0.12, 1.26, 0.84);
     }
+    crown.hook(1.43 * s, 0.39, 1.43 * c, a, 0.187, 1.65, -0.38, C.acid, C.lime);
+  }
+  const core = part('recoilSled', [0, 0.17, 0], 'elevationCradle');
+  core.bud(0, 0.24, 0, 1.64, 1.29, 1.65, C.acid, C.lime);
+  for (let i = 0; i < 7; i++) {
+    const a = (i * turn) / 7;
+    core.gem(0.78 * Math.sin(a), 1, 0.78 * Math.cos(a), 0.17, 0.84, C.moss, C.acid, C.lime);
+  }
+  const vents = part('heatVents', [0, 1.55, -2.19]);
+  for (let i = -2; i <= 2; i++)
+    vents.scale(i * 0.51, -0.28, 0, Math.PI, 0.34, 1.36 - i * i * 0.09, 0.85, C.flesh, C.gum);
+  return finish();
+}
 
-    // Sprung gaping serrated bone-toothed ambush maw (`popTurret`, parent of `barrelL`, `barrelR`)
-    const popTurret = new MeshBuilder();
-    popTurret.addPrism(0, 0.26, -0.06, 6, 0.44, 0.56, 0.52, pal.carapace);
-    popTurret.addPrism(0, 0.48, -0.1, 6, 0.34, 0.46, 0.28, pal.faction1);
-    popTurret.addBox(0, 0.32, 0.26, 0.48, 0.32, 0.16, pal.acidCore);
-    for (const sx of [-0.36, 0.36]) {
-      popTurret.addCone(sx, 0.48, 0.28, 0.09, 0.32, 4, { ...pal.bioBoneLight, rot: [0.65, 0, sx * 0.25] });
-      popTurret.addCone(sx, 0.16, 0.32, 0.09, 0.28, 4, { ...pal.bioBoneLight, rot: [1.1, 0, sx * 0.25] });
-    }
-
-    const makeAmbushFang = () => {
-      const mb = new MeshBuilder();
-      mb.addCone(0, 0, 0.28, 0.085, 0.5, 5, { ...pal.bioBoneLight, axis: 'z' });
-      mb.addBox(0, 0.04, 0.26, 0.06, 0.06, 0.32, pal.acidGlow);
-      return mb;
-    };
-    const barrelL = makeAmbushFang();
-    const barrelR = makeAmbushFang();
-
-    return makeNativeModel(
-      'sleeper',
-      {
-        body: makePart(body),
-        camouflageLid: makePart(camouflageLid, [0, y0 + 0.14, -0.56]),
-        popTurret: makePart(popTurret, [0, y0 + 0.36, 0]),
-        barrelL: makePart(barrelL, [-0.24, 0.34, 0.28], 'popTurret'),
-        barrelR: makePart(barrelR, [0.24, 0.34, 0.28], 'popTurret'),
-      },
-      { w: 1, h: 1, faction: 'chitin' }
-    );
-  })();
-
-  // ---------------------------------------------------------------------------
-  // 8. superweapon (5x4): Catalyst Hive-Cathedral
-  // Ref: docs/art-references/buildings/chitin/07_orbital_tech_wonder.png (bottom-center)
-  // ---------------------------------------------------------------------------
-  const superweapon = (() => {
-    const body = new MeshBuilder();
-    const y0 = addChitinPad(body, 5, 4, pal, true, 561);
-
-    // Colossal tiered dark-violet segmented armored carapace fortress base
-    body.addPrism(0, y0 + 0.72, 0, 8, 3.05, 3.92, 1.44, { ...pal.carapace, aspectX: 1.15, aspectZ: 0.92 });
-    body.addPrism(0, y0 + 1.56, 0, 8, 2.38, 3.08, 0.62, { ...pal.chitinPlate, aspectX: 1.12, aspectZ: 0.9 });
-    // Glowing acid-chartreuse metabolic rib-slits encircling the cathedral belly
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      body.addBox(ca * 3.15, y0 + 1.18, sa * 2.58, 0.36, 0.44, 0.22, {
-        ...pal.acidGlow,
-        rot: [0, -a + Math.PI * 0.5, 0],
-      });
-    }
-    // 6 sweeping towering bio-bone rib buttress legs & violet nutrient conduits
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      addCarapaceButtressLeg(body, Math.cos(a) * 2.45, y0, Math.sin(a) * 1.98, a, 2.15, 2.45, 0.44, pal, pal.faction1);
-    }
-    addDigestiveMaw(body, 0, y0 + 1.72, 0, 1.85, pal, pal.acidPool, 10);
-
-    // Massive 4-petal armored carapace flower-calyx base (`turret`, parent of `elevationCradle`)
-    const swTurret = new MeshBuilder();
-    swTurret.addPrism(0, 0.32, 0, 8, 1.85, 2.12, 0.64, pal.carapace);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
-      addCurvedClaw(
-        swTurret,
-        Math.cos(a) * 1.92,
-        0.18,
-        Math.sin(a) * 1.92,
-        a,
-        2.25,
-        -0.42,
-        0.48,
-        pal.chitinPlate,
-        pal.bioBoneLight,
-        pal.acidGlow
-      );
-    }
-
-    // Articulated orbital spore-mortar cradle (`elevationCradle`, parent of `recoilSled`)
-    const elevationCradle = new MeshBuilder();
-    elevationCradle.addPrism(0, 0.68, 0, 8, 1.38, 1.72, 1.36, pal.carapace);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      elevationCradle.addBeveledBox(Math.cos(a) * 1.38, 1.18, Math.sin(a) * 1.38, 0.48, 1.65, 0.72, 0.08, {
-        ...pal.chitinPlate,
-        rot: [-0.26, -a + Math.PI * 0.5, 0],
-      });
-      elevationCradle.addCone(Math.cos(a) * 1.52, 2.08, Math.sin(a) * 1.52, 0.22, 0.74, 5, {
-        ...pal.bioBoneLight,
-        rot: [-0.32, -a + Math.PI * 0.5, 0],
-      });
-    }
-
-    // Seething blinding acid-chartreuse & orchid plasma spore-core (`recoilSled`, recoils on strike!)
-    const recoilSled = new MeshBuilder();
-    recoilSled.addPrism(0, 0.72, 0, 8, 1.05, 1.24, 1.18, pal.acidCore);
-    recoilSled.addCrystalCluster(0, 1.15, 0, 6, 0.76, 1.68, {
-      ...CHITIN_ACID_CRYSTALS,
-      seed: 569,
-      emissive: 1.72,
-      tiltSpread: 0.34,
-    });
-    addHoloRingAssembly(recoilSled, 1.12, 8, 0.14, 0.16, pal.orchidPulse, 1.28);
-
-    // Flaring dorsal carapace thermal venting gills (`heatVents`)
-    const heatVents = new MeshBuilder();
-    heatVents.addBeveledBox(0, 0.14, 0.42, 2.15, 0.24, 0.92, 0.06, pal.carapace);
-    heatVents.addBox(0, 0.04, 0.42, 1.78, 0.12, 0.64, pal.acidPulse);
-
-    // 4 massive sequential bio-capacitor spore sacs (`capBank0..3`)
-    const capParts: Record<string, ReturnType<typeof makePart>> = {};
-    const capCoords: Array<[number, number]> = [
-      [-2.85, -1.95],
-      [2.85, -1.95],
-      [2.85, 1.95],
-      [-2.85, 1.95],
-    ];
-    for (let i = 0; i < 4; i++) {
-      const [cx, cz] = capCoords[i];
-      const cmb = new MeshBuilder();
-      addOrchidBioSac(
-        cmb,
-        0,
-        0.78,
-        0,
-        0.78,
-        0.92,
-        0.78,
-        pal,
-        i % 2 === 0 ? pal.membranePulse : pal.acidGlow,
-        pal.bioBone
-      );
-      cmb.addCone(0, 1.82, 0, 0.22, 0.56, 5, pal.acidCore);
-      capParts[`capBank${i}`] = makePart(cmb, [cx, y0 + 0.18, cz]);
-    }
-
-    return makeNativeModel(
-      'superweapon',
-      {
-        body: makePart(body),
-        turret: makePart(swTurret, [0, y0 + 1.68, 0]),
-        elevationCradle: makePart(elevationCradle, [0, 0.42, 0], 'turret'),
-        recoilSled: makePart(recoilSled, [0, 0.35, 0], 'elevationCradle'),
-        heatVents: makePart(heatVents, [0, y0 + 2.28, -1.92]),
-        ...capParts,
-      },
-      { w: 5, h: 4, faction: 'chitin' }
-    );
-  })();
-
-  return { turret, sam, hive, emptower, obelisk, artillery, aegis_dome: aegisDome, sleeper, superweapon };
+export function buildChitinDefenseBuildings(ctx: BuildingBuilderContext) {
+  return {
+    turret: turret(ctx),
+    sam: sam(ctx),
+    hive: hive(ctx),
+    emptower: emptower(ctx),
+    obelisk: obelisk(ctx),
+    artillery: artillery(ctx),
+    aegis_dome: dome(ctx),
+    sleeper: sleeper(ctx),
+    superweapon: superweapon(ctx),
+  };
 }

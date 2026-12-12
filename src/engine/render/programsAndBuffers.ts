@@ -166,6 +166,8 @@ export interface ModelPartLike {
   vertexCount?: number;
   indexType?: number;
   role?: string;
+  minTier?: number;
+  maxTier?: number;
   pivot?: [number, number, number] | number[];
   parent?: string | null;
   _parentPart?: ModelPartLike | null;
@@ -176,6 +178,7 @@ export interface ModelPartLike {
 }
 
 export interface ModelEntryLike {
+  hasDrive?: boolean;
   parts?: ModelPartLike[] | Record<string, ModelPartLike>;
   bounds?: MeshBounds | null;
   vao?: WebGLVertexArrayObject | null;
@@ -731,7 +734,7 @@ export interface RenderableItem {
   finish?: number;
   fractureAge?: number;
   entity: RenderEntityData;
-  model: { parts: ModelPartLike[] };
+  model: { parts: ModelPartLike[]; hasDrive?: boolean };
   isBuilding: boolean;
   inCamera: boolean;
   inShadow: boolean;
@@ -1263,6 +1266,7 @@ export interface RendererContext
   _ambientBatches: AmbientBatches;
   _debrisBatches: DebrisBatches;
   _ambientCullBounds: CullBounds | null;
+  _drawListBuf?: RenderableItem[];
   _shadowCullBounds: CullBounds | null;
   rootTex: WebGLTexture | null;
   fogTex: WebGLTexture | null;
@@ -1443,7 +1447,8 @@ export interface RendererContext
     allParts?: ModelPartLike[] | null,
     cachedSm?: import('../wave2Renderer.js').UnitSecondaryMotion | null,
     cachedStateLower?: string | null,
-    liveTelemetryAllowed?: boolean
+    liveTelemetryAllowed?: boolean,
+    drive?: import('./buildingDrives.js').DriveClock
   ) => void;
   _randP: () => number;
   _randRange: (min: number, max: number) => number;
@@ -1970,6 +1975,21 @@ export const programsAndBuffersMethods = {
       }
     };
 
+    const isDrive = ({ role }: ModelPartLike): boolean =>
+      Boolean(role?.startsWith('drive')) ||
+      role === 'turbine' ||
+      role === 'turbine2' ||
+      role === 'kilnDrum' ||
+      role === 'crusher' ||
+      role === 'workUnit' ||
+      role === 'workDroid' ||
+      role === 'workAir';
+
+    const finishModel = (item: ModelEntryLike, parts: ModelPartLike[]): ModelEntryLike => {
+      resolveParentRefs(parts);
+      return { ...item, parts, hasDrive: parts.some(isDrive), bounds: item.bounds || computeBoundsFromParts(parts) };
+    };
+
     const normalizeParts = (item: ModelEntryLike | null | undefined): ModelEntryLike | null => {
       if (!item) return null;
       if (Array.isArray(item.parts)) {
@@ -1983,15 +2003,7 @@ export const programsAndBuffersMethods = {
           if (!uploaded.indices && base.indices) uploaded.indices = base.indices;
           return uploaded;
         });
-        resolveParentRefs(parts);
-        const bounds = item.bounds || computeBoundsFromParts(parts);
-        return {
-          ...item,
-          parts,
-          bounds,
-          nativeScale: item.nativeScale,
-          smokeAnchors: item.smokeAnchors,
-        };
+        return finishModel(item, parts);
       }
       if (item.parts && typeof item.parts === 'object') {
         const order: Record<string, number> = {
@@ -2023,17 +2035,11 @@ export const programsAndBuffersMethods = {
             role,
             pivot: part.pivot || [0, 0, 0],
             parent: part.parent || null,
+            minTier: part.minTier,
+            maxTier: part.maxTier,
           };
         });
-        resolveParentRefs(parts);
-        const bounds = item.bounds || computeBoundsFromParts(parts);
-        return {
-          ...item,
-          parts,
-          bounds,
-          nativeScale: item.nativeScale,
-          smokeAnchors: item.smokeAnchors,
-        };
+        return finishModel(item, parts);
       }
       if (!item.vao && item.vertices && item.indices) {
         return { ...item, ...uploadMesh(this.gl, { vertices: item.vertices, indices: item.indices }) };

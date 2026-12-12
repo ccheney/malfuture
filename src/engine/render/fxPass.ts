@@ -4,10 +4,11 @@
  */
 
 import { drawBurningSections } from './structuralDebris.js';
+import { drawBuildingWork } from './buildingWorkFx.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { PALETTE, getPalette, hexToRgb } from '../../assets/palette.js';
-import { getEffectiveBuildingTier } from './buildingAnim.js';
+import { getBuildingTrainProgress, getEffectiveBuildingTier } from './buildingAnim.js';
 import { COMBAT_FX, drawProjectiles, drawBeams, drawBeam, drawCombatFlash, drawEmpPulse } from './combatFx.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import { BLAST_MODE, destructionColor } from './destruction.js';
@@ -190,7 +191,7 @@ export interface HeroSmokeColumnInstance {
   z: number;
   width: number;
   height: number;
-  kind: 'refinery' | 'crash';
+  kind: 'refinery' | 'crash' | 'stack';
   color: readonly [number, number, number];
   emberIntensity: number;
   seed: number;
@@ -683,44 +684,38 @@ export function collectHeroSmokeColumns(
     pushSmokeSource(out, pool, minX, maxX, minZ, maxZ, minDistSq, src, sampleTerrainHeight, isWorldExplored);
   }
 
-  // 3. Player refinery & active scrap smelter buildings (live vision, aligned to smokestack mouth)
+  // 3. Player buildings. Sample production only in live vision and only for authored stacks.
   const buildings = sim?.buildings;
   if (Array.isArray(buildings)) {
     for (let i = 0; i < buildings.length && out.length < MAX_SMOKE_COLUMNS; i++) {
       const b = buildings[i];
-      if (!b || (b.hp ?? 0) <= 0 || b.poweredOff) continue;
+      if (!b || (b.hp ?? 0) <= 0 || b.poweredOff || (b.empTimer ?? 0) > 0) continue;
       if (b.buildProgress !== undefined && b.buildProgress < 0.99) continue;
-      const isRefinery = b.type === 'refinery';
-      const isActive = Boolean(b.processingActive || b.unloading);
-      const isActiveSmelter = b.type === 'extractor' && isActive;
-      const isFactory = b.type === 'factory';
-      if (!isRefinery && !isActiveSmelter && !isFactory) continue;
-      const bTeam = b.team ?? 0;
-      const fac =
-        (typeof b.faction === 'string' && b.faction) ||
-        (typeof sim?.teams?.[bTeam]?.faction === 'string' ? sim.teams[bTeam].faction : '') ||
-        'ironbloom';
-      const modelKey = isRefinery ? 'refinery' : isFactory ? 'factory' : 'extractor';
+      const modelKey = b.type;
+      if (!modelKey) continue;
+      const isRefinery = modelKey === 'refinery';
+      const isFactory = modelKey === 'factory' || modelKey === 'droidbay';
+      const team = sim?.teams?.[b.team ?? 0];
+      const fac = b.faction || team?.faction || 'ironbloom';
       const facModel =
         modelLibrary?.buildingsByFaction?.[fac]?.[modelKey] ??
         modelLibrary?.buildingsByFaction?.ironbloom?.[modelKey] ??
         modelLibrary?.buildings?.[modelKey];
-      if (isFactory) {
-        const isTraining = Boolean(
-          b.processingActive || (typeof b.trainProgress === 'number' && b.trainProgress > 0.01)
-        );
-        if (!isTraining || !facModel?.nativeScale || !facModel.smokeAnchors || facModel.smokeAnchors.length === 0) {
-          continue;
-        }
+      const isNative = Boolean(facModel?.nativeScale);
+      const anchors = facModel?.smokeAnchors?.length ? facModel.smokeAnchors : null;
+      if (isNative ? !anchors : !isRefinery && modelKey !== 'extractor') continue;
+      if (isWorldVisible && !isWorldVisible(b.x ?? 0, b.z ?? 0)) continue;
+      const isActive = Boolean(b.processingActive || b.unloading);
+      if (modelKey === 'extractor' && !isActive) continue;
+      if (modelKey === 'tech' && !team?.queues?.research?.length) continue;
+      if (modelKey === 'superweapon' && !(b.recoil || b.hitFlash)) continue;
+      if (isFactory && !isActive) {
+        const tp = getBuildingTrainProgress(b, sim);
+        if (tp <= 0.01 || tp >= 1) continue;
       }
       const bx = b.x ?? 0;
       const bz = b.z ?? 0;
       const by = b.y ?? (sampleTerrainHeight ? sampleTerrainHeight(bx, bz) : 0);
-      const anchors = facModel?.smokeAnchors && facModel.smokeAnchors.length > 0 ? facModel.smokeAnchors : null;
-      // Match entityPass.ts building transform (1:1 for nativeScale models, 1.2/1.32/1.2 for legacy).
-      // Native models without explicit smokeAnchors have no smokestacks and emit zero plumes.
-      const isNative = Boolean(facModel?.nativeScale);
-      if (isNative && !anchors) continue;
       const bTier = getEffectiveBuildingTier(b);
       const isChitin = fac === 'chitin';
       const smokeCol = isChitin ? HERO_SMOKE_CHITIN_COL : HERO_SMOKE_REFINERY_COL;
@@ -743,9 +738,10 @@ export function collectHeroSmokeColumns(
         const sx = bx + localX * cosY + localZ * sinY;
         const sy = by + localY - 0.14;
         const sz = bz - localX * sinY + localZ * cosY;
-        const baseW = isRefinery ? (isActive ? 1.75 : 1.55) : isFactory ? 1.1 : 1.15;
-        const baseH = isRefinery ? (isActive ? 16.5 : 14.5) : isFactory ? 10.5 : 11.0;
-        const baseEmber = isRefinery ? (isActive ? 1.15 : 0.95) : 1.1;
+        const busy = isActive || isFactory || modelKey === 'wonder';
+        const baseW = isNative ? (busy ? 1.5 : 1.22) : isRefinery ? (isActive ? 1.75 : 1.55) : 1.15;
+        const baseH = isNative ? (busy ? 4.8 : 3.2) : isRefinery ? (isActive ? 16.5 : 14.5) : 11;
+        const baseEmber = isNative ? (busy ? 0.72 : 0.22) : isRefinery ? (isActive ? 1.15 : 0.95) : 1.1;
         pushSmokeColumn(
           out,
           pool,
@@ -759,7 +755,7 @@ export function collectHeroSmokeColumns(
           sz,
           isChitin ? baseW * 0.78 : baseW,
           isChitin ? baseH * 0.68 : baseH,
-          'refinery',
+          isNative ? 'stack' : 'refinery',
           smokeCol,
           isChitin ? 0.12 : baseEmber,
           (b.id ?? i) * 1.41 + (isRefinery ? 0 : 0.7) + aIdx * 0.37,
@@ -1383,6 +1379,7 @@ export const fxPassMethods = {
     this._pushSelectionAndUnitAuras(sim, uiState, time, alpha, fxBounds);
     this._pushPlacementOverlay(sim, uiState, time);
     this._pushConstructionFx(sim, camera, time, fxBounds);
+    if (!isRenderReducedMotion(this)) drawBuildingWork(this, camera, sim, time);
     this._pushDroneSwarmFx(sim, camera, time, alpha, fxBounds);
     this._pushRepairDroneFx(sim, camera, time, alpha, fxBounds);
     this._pushAmbientLifeFx?.(sim, camera, time, fxBounds);
@@ -1465,7 +1462,7 @@ export const fxPassMethods = {
         [sc.x + dx, sc.y + sc.height, sc.z + dz],
         [sc.x - dx, sc.y + sc.height, sc.z - dz],
         sc.color,
-        -2.0,
+        sc.kind === 'stack' ? -2.5 : -2.0,
         sc.emberIntensity,
         sc.seed
       );
