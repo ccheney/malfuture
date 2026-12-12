@@ -317,6 +317,12 @@ export class FrontSetupController {
       }
     }
 
+    // Skirmish has only one adjustable rule. Use the rest of its pane
+    // for the actual victory paths, retaining a single live source of text.
+    const objectives = this.winHost?.parentElement;
+    const destination = mode === 'skirmish' ? this.setupPaneEl : this.modeBriefEl;
+    if (objectives?.id === 'setup-objectives' && destination && objectives.parentElement !== destination)
+      destination.appendChild(objectives);
     this.syncModeHeader(brief);
 
     if (this.tabRulesBtn) {

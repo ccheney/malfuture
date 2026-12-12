@@ -289,7 +289,7 @@ import {
   type IntroCameraPose,
 } from './ui/introSettings.js';
 import { DEFAULT_SETTINGS, loadStoredSettings, saveStoredSettings, type MainSettings } from './ui/settingsStore.js';
-import { applyUiScaleToDocument } from './ui/uiScale.js';
+import { applyUiScaleToDocument, UI_USER_SCALE_MIN, UI_USER_SCALE_MAX } from './ui/uiScale.js';
 import {
   captureSkirmishSetup,
   carryRelaunchChoices,
@@ -1518,7 +1518,7 @@ async function main(): Promise<void> {
       patch.reducedMotionMode !== undefined
         ? normalizeReducedMotionMode(patch.reducedMotionMode)
         : prev.reducedMotionMode,
-    hudScale: clamp(Number(patch.hudScale ?? prev.hudScale ?? 1), 0.9, 1.15),
+    hudScale: clamp(Number(patch.hudScale ?? prev.hudScale ?? 1), UI_USER_SCALE_MIN, UI_USER_SCALE_MAX),
     keybinds: patch.keybinds ? normalizeKeybindMap(patch.keybinds) : prev.keybinds,
   });
 
@@ -6216,27 +6216,24 @@ async function main(): Promise<void> {
     true
   );
 
-  // In the fullscreen Tauri desktop app, pressing Esc on non-gameplay screens (boot splash,
-  // match intro, replay briefing) opens the Command Menu with EXIT TO DESKTOP.
-  if (isTauriRuntime()) {
-    window.addEventListener(
-      'keydown',
-      (e: KeyboardEvent) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return;
-        if (dialogs.isAnyModalOpen()) return;
-        const onBootSplash = Boolean(document.body?.classList?.contains('is-booting'));
-        const onLobby = Boolean(document.body?.classList?.contains('in-lobby'));
-        const onLockedIntro = isMatchIntroInputLocked() || Boolean(sim?.isCinematicLocked?.());
-        const onBriefing = Boolean(observerHud?.active && !replayManager.playback?.playing);
-        if (onBootSplash || onLobby || onLockedIntro || onBriefing) {
-          e.preventDefault();
-          e.stopPropagation();
-          dialogs.openCommandMenu({ menuOnly: true });
-        }
-      },
-      true
-    );
-  }
+  // Dialogs own their own dismissal. Non-interactive scenes still offer
+  // the same command surface as the front end and battlefield.
+  window.addEventListener(
+    'keydown',
+    (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || dialogs.isAnyModalOpen()) return;
+      const onBootSplash = Boolean(document.body?.classList?.contains('is-booting'));
+      const onLobby = Boolean(document.body?.classList?.contains('in-lobby'));
+      const onLockedIntro = isMatchIntroInputLocked() || Boolean(sim?.isCinematicLocked?.());
+      const onBriefing = Boolean(observerHud?.active && !replayManager.playback?.playing);
+      if (onBootSplash || onLobby || onLockedIntro || onBriefing) {
+        e.preventDefault();
+        e.stopPropagation();
+        dialogs.openCommandMenu({ menuOnly: true });
+      }
+    },
+    true
+  );
 
   // While the intro owns the screen every key, click and wheel turn is stopped in the capture phase, so it
   // never pauses the match, presses a hidden HUD button or zooms the camera (#107). None of them ends the

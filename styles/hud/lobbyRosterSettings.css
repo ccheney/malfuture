@@ -1795,9 +1795,7 @@
   color: var(--mode-accent, var(--voltaic));
 }
 
-/* Protocol modes: Starting Credits sits above the faction brief, so anything that scrolls out of
-   view at short heights holds no controls. */
-#skirmish-dialog[data-game-mode]:not([data-game-mode='skirmish']) .lobby-faction-brief,
+/* Online lobbies keep chat below the full roster. */
 #skirmish-dialog[data-game-mode]:not([data-game-mode='skirmish']) .mp-chat-panel {
   order: 1;
 }

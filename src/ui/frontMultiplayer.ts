@@ -177,6 +177,7 @@ export interface RenderOpenLobbiesOptions {
 
 export interface FrontMultiplayerCallbacks {
   onBack: () => void;
+  onCommandMenu?: () => void;
   onQuickMatch: (callsign: string, desiredPlayers: number) => void | Promise<void>;
   onHostPrivate: (callsign: string) => void;
   onJoinByCode: (code: string, callsign: string) => void;
@@ -478,7 +479,8 @@ export class FrontMultiplayerController {
           this.btnSdpToggle?.focus?.();
           return;
         }
-        this._cb.onBack();
+        if (this._cb.onCommandMenu) this._cb.onCommandMenu();
+        else this._cb.onBack();
       }
     });
 

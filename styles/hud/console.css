@@ -1,0 +1,442 @@
+/* Shared console chrome. Changing HUD scale must not move a control while
+   the user is dragging it. Menus use viewport sizing independently. */
+#skirmish-dialog {
+  zoom: var(--ui-viewport-scale, 1);
+  --ui-vw: var(--menu-vw, 100vw);
+  --ui-vh: var(--menu-vh, 100vh);
+  overflow: hidden;
+}
+#settings-dialog,
+#command-menu-dialog {
+  zoom: var(--ui-viewport-scale, 1);
+  max-height: calc(100vh / var(--ui-viewport-scale, 1) - 28px);
+  overflow: hidden;
+}
+#settings-dialog .dialog-chrome,
+#command-menu-dialog .dialog-chrome {
+  overflow: hidden;
+  height: auto;
+}
+#settings-dialog {
+  width: min(992px, calc(100vw / var(--ui-viewport-scale, 1) - 34px));
+  max-width: none;
+}
+#settings-dialog .settings-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.dialog-plate.pl::before,
+#tactical-strip.pl::before,
+.sidebar-shell.pl::before,
+.hudv2-command-bar.pl::before {
+  background: linear-gradient(135deg, #152232fa, #09111bf7 63%, #0a131ff7);
+}
+.comic-dialog .dh {
+  background:
+    linear-gradient(106deg, rgba(40, 177, 202, 0.12), transparent 54%),
+    repeating-linear-gradient(-55deg, transparent 0 5px, rgba(128, 219, 240, 0.026) 5px 6px);
+}
+.comic-dialog .dh h1 {
+  font-size: 25px;
+  letter-spacing: 0.065em;
+  line-height: 1.08;
+}
+.comic-dialog .dh .k {
+  color: var(--chalk);
+  border-color: var(--line-mid);
+  padding: 3px 6px;
+}
+.comic-dialog .dh-kicker {
+  font-size: 10px;
+  letter-spacing: 0.2em;
+}
+.comic-dialog .df {
+  background: #03091177;
+}
+.comic-dialog .df .bt {
+  height: 33px;
+  padding-inline: 14px;
+  font-size: 11px;
+}
+#settings-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #060d16;
+  flex: none;
+  border-bottom: 1px solid var(--line-mid);
+}
+#settings-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  font: 700 14px/1.15 var(--font-display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 0;
+  background: transparent;
+  color: #adc0d0;
+  cursor: pointer;
+}
+#settings-tabs svg,
+.fm-command svg,
+#command-menu-dialog .mi svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#settings-tabs [aria-selected='true'] {
+  background: linear-gradient(0deg, #2cf6ff24, transparent);
+  color: var(--voltaic);
+  box-shadow: inset 0 -2px var(--voltaic);
+}
+#settings-tabs button:hover {
+  background-color: #2cf6ff11;
+  color: white;
+}
+#settings-tabs button:focus-visible,
+.fc-alternatives button:focus-visible,
+.fc-who:focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: -2px;
+}
+#settings-dialog .settings-grid[hidden],
+#command-menu-dialog .mi[hidden] {
+  display: none;
+}
+#settings-dialog .settings-grid:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+  flex: 1 1 485px;
+  align-content: start;
+  padding: 22px 28px;
+  overflow: auto;
+  scrollbar-color: #35667b transparent;
+  background: linear-gradient(110deg, #09212c33, transparent);
+}
+#settings-dialog .settings-col {
+  gap: 0;
+}
+#settings-dialog #settings-pane-devices:not([hidden]) {
+  grid-template-columns: minmax(0, 632px);
+  justify-content: center;
+}
+#settings-dialog .settings-col .row {
+  padding-block: 6px;
+  min-height: 40px;
+  border-color: #bcdff617;
+}
+#settings-dialog .settings-col .setting-label,
+#settings-dialog .settings-col .switch-label {
+  font-size: 13px;
+}
+#settings-dialog .settings-col .setting-btn-row {
+  margin-top: 10px;
+}
+#settings-dialog .settings-col .strip-btn {
+  min-height: 28px;
+}
+#settings-dialog .sh {
+  border-bottom: 1px solid #7daed042;
+  padding: 0 0 11px;
+  margin: 0 0 2px;
+  font-size: 14px;
+  color: var(--voltaic);
+}
+#settings-dialog .sh.sh-gap {
+  margin-top: 25px;
+  text-transform: uppercase;
+}
+#settings-dialog .settings-col .setting-note-right {
+  min-width: 0;
+  max-width: 50%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#settings-dialog .settings-keybinds-section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#settings-dialog .settings-keybinds-head .sh {
+  border: none;
+  padding: 0;
+}
+#settings-dialog .settings-keybinds-head {
+  margin-bottom: 7px;
+}
+#settings-dialog .setting-keybind-row {
+  min-height: 35px;
+}
+#settings-dialog .pf-slider {
+  height: 24px;
+}
+#settings-dialog .pf-slider::-webkit-slider-thumb {
+  width: 12px;
+  height: 16px;
+  margin-top: -6px;
+  clip-path: none;
+  border: 2px solid #0d2635;
+  box-shadow: 0 0 0 1px var(--voltaic);
+  background: var(--voltaic);
+}
+#settings-dialog .pf-slider:focus-visible::-webkit-slider-thumb {
+  background: white;
+}
+#settings-dialog .pf-slider::-webkit-slider-runnable-track {
+  border-radius: 2px;
+}
+#settings-dialog .settings-footer {
+  height: 64px;
+}
+#settings-dialog .settings-footer .pr {
+  background: var(--voltaic);
+  color: #06121a;
+  border-color: var(--voltaic);
+}
+#settings-dialog .settings-footer .pr:hover {
+  background: white;
+}
+#command-menu-dialog {
+  width: min(470px, calc(100vw / var(--ui-viewport-scale, 1) - 28px));
+  max-width: none;
+}
+#command-menu-dialog .cmd-menu-nav {
+  flex: none;
+  padding: 17px 20px;
+  overflow: visible;
+  gap: 5px;
+}
+#command-menu-dialog .mi {
+  min-height: 44px;
+  border: 1px solid #8fb4c322;
+  background: #6d9fbc0e;
+  letter-spacing: 0.065em;
+  font-size: 14px;
+  clip-path: none;
+}
+#command-menu-dialog .mi:not(.go):hover,
+#command-menu-dialog .mi:not(.go):focus-visible {
+  border-color: var(--voltaic);
+  background: #42e8ff14;
+}
+#command-menu-dialog .mi.go {
+  background: var(--voltaic);
+  color: #06121a;
+  margin-bottom: 6px;
+}
+#command-menu-dialog .go:hover {
+  background: #bcfcff;
+}
+#command-menu-dialog .mi.go svg {
+  color: #06121a;
+}
+#command-menu-dialog .mi.dg {
+  background: #ff504409;
+  color: #ffb1a5;
+  border-color: #ff72523a;
+}
+#command-menu-dialog .mi.dg svg {
+  color: var(--vermilion);
+}
+#command-menu-dialog .mi.dg:is(:hover, :focus-visible, .arm) {
+  background: #ff504426;
+  border-color: var(--vermilion);
+}
+#command-menu-dialog .mi .k {
+  padding: 1px 6px;
+  letter-spacing: 0;
+}
+#command-menu-dialog .mi .k[hidden] {
+  display: none;
+}
+#command-menu-dialog .cmd-menu-nav:not(:has(.mi.dg:not([hidden]))) .cmd-menu-divider {
+  display: none;
+}
+#command-menu-dialog .cmd-menu-footer {
+  min-height: 39px;
+  height: auto;
+  padding-block: 12px;
+}
+#command-menu-dialog .cmd-menu-footer-txt {
+  white-space: normal;
+  line-height: 1.45;
+}
+@media (max-height: 480px) {
+  #command-menu-dialog .cmd-menu-nav {
+    padding-block: 9px;
+    gap: 3px;
+  }
+  #command-menu-dialog .mi {
+    min-height: 31px;
+  }
+}
+
+/* Battle stations share the same edge lighting, glyphs and neutral glass.
+   Keep the visibility gates for spectator, placement, and combat states. */
+#tactical-strip.pl {
+  --ln: #486777;
+  gap: 10px;
+  padding-inline: 13px;
+}
+#tactical-strip.pl::before {
+  background:
+    linear-gradient(93deg, color-mix(in srgb, var(--faction-primary) 14%, #0a1420), transparent 16%),
+    linear-gradient(180deg, #162535f9, #09131dfc);
+  box-shadow: inset 0 1px #add7f41f;
+}
+#tactical-strip .ribbon-brand {
+  color: var(--faction-primary);
+}
+#tactical-strip .strip-brand {
+  letter-spacing: 0.145em;
+  font-size: 14px;
+}
+#tactical-strip .strip-clock {
+  font-size: 17px;
+  letter-spacing: -0.025em;
+}
+#tactical-strip .hud-icon-btn:not(.active),
+#tactical-strip .hud-speed-btn:not(.active) {
+  border-color: #7dacc634;
+  background: #29485e33;
+  color: #cbdcea;
+}
+#tactical-strip .hud-icon-btn:not(.active):is(:hover, :focus-visible),
+#tactical-strip .hud-speed-btn:not(.active):is(:hover, :focus-visible) {
+  border-color: var(--voltaic);
+  background: #2cf6ff17;
+  color: white;
+}
+#tactical-strip .ribbon-resources {
+  gap: clamp(8px, calc(var(--ui-vw) * 0.008), 18px);
+  container-type: inline-size;
+}
+#tactical-strip .res-module {
+  --tone: var(--chalk);
+  position: relative;
+  gap: 3px;
+  padding-left: 28px;
+  flex-basis: 176px;
+  padding-block: 2px;
+}
+#tactical-strip .res-vtx {
+  --tone: var(--amber);
+}
+#tactical-strip .res-alloy {
+  --tone: #8fd6ff;
+}
+#tactical-strip .res-pop {
+  --tone: #b7c3ec;
+  flex-basis: 124px;
+}
+#tactical-strip .res-power {
+  --tone: var(--acid-lime);
+  flex-basis: 164px;
+}
+#tactical-strip .res-module:is(.is-full, .is-warn) {
+  --tone: var(--amber);
+}
+#tactical-strip .res-module.is-deficit {
+  --tone: var(--vermilion);
+}
+#tactical-strip .res-module .resource-icon {
+  position: absolute;
+  left: 1px;
+  top: 50%;
+  width: 21px;
+  height: 21px;
+  transform: translateY(-50%);
+  stroke: var(--tone);
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: color-mix(in srgb, var(--tone) 15%, transparent);
+}
+#tactical-strip .res-module .res-head {
+  gap: 5px;
+  align-items: center;
+}
+#tactical-strip .res-module .res-lbl {
+  font-size: 10px;
+  letter-spacing: 0.095em;
+}
+#tactical-strip .res-module .res-val {
+  font-size: 15px;
+  letter-spacing: -0.025em;
+}
+#tactical-strip .res-module .bar {
+  height: 3px;
+  background: #45617a70;
+}
+#tactical-strip .res-module .res-raw {
+  font-size: 9px;
+}
+#tactical-strip .res-module .res-raw.is-empty {
+  opacity: 0.69;
+}
+@container (width<625px) {
+  #tactical-strip .res-module {
+    padding-left: 0;
+  }
+  #tactical-strip .res-module .resource-icon {
+    display: none;
+  }
+  #tactical-strip .res-module .res-head {
+    gap: 4px;
+  }
+  #tactical-strip .res-module .res-val {
+    font-size: 14px;
+  }
+}
+:root[data-ui-compact-w='true'] #tactical-strip .strip-brand {
+  display: none;
+}
+:root[data-ui-compact-w='true'] #tactical-strip {
+  gap: 7px;
+}
+#tactical-strip #btn-music-picker {
+  background: #081320;
+  border-color: #6da4bf4a;
+}
+#tactical-strip #btn-music-picker:hover {
+  background: #134158;
+}
+#tactical-dock.pl::before,
+.inspector-card.pl::before {
+  background: linear-gradient(140deg, #172635fa, #09131ef5 62%);
+}
+#tactical-dock .power-btn.locked {
+  border-style: solid;
+  border-color: #6a8eaa59;
+  background: #070e18aa;
+}
+#tactical-dock .power-btn.locked .power-name {
+  color: #b2c7d8;
+}
+#tactical-dock .power-btn.locked .power-status {
+  color: #88a3b9;
+}
+#tactical-dock .power-btn .k {
+  padding: 2px 5px;
+}
+#tactical-dock .dock-btn,
+#tactical-dock .hudv2-squad-tab.is-empty {
+  background: #0d1926;
+  border-color: #739abd55;
+}
+#tactical-dock .dock-btn:is(:hover, :focus-visible) {
+  border-color: var(--voltaic);
+}
+#tactical-dock .hudv2-squad-tab.is-empty .k {
+  color: #90b0c5;
+  border-color: transparent;
+}

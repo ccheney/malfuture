@@ -1144,3 +1144,126 @@
 .gauntlet-squad-fill[data-tone='crit'] {
   background: #ff5d6c;
 }
+
+/* Production rail and card surfaces, shared by all five factions. */
+#command-sidebar .sidebar-shell {
+  --ln: #658599bc;
+  --c: 12px;
+  padding: 10px;
+  gap: 7px;
+}
+#command-sidebar .sidebar-shell.pl::before {
+  background: linear-gradient(145deg, #132636f5, #0b1421fa 38%, #070e17fa);
+}
+#command-sidebar .minimap-frame {
+  border-color: #8ac9d957;
+}
+#command-sidebar .minimap-corner {
+  width: 13px;
+  height: 13px;
+}
+#command-sidebar #btn-tech {
+  background: linear-gradient(98deg, #2cf6ff21, #2cf6ff08);
+  border-color: #2cf6ff57;
+  font-size: 11px;
+}
+#command-sidebar #btn-tech:hover {
+  background-color: #2cf6ff26;
+}
+#command-sidebar .build-tabs {
+  --ln: #64889d;
+  background: #355163;
+  gap: 1px;
+}
+#command-sidebar .build-tab {
+  background: linear-gradient(90deg, #1b3041, #101f30);
+  color: #b1c6d9;
+  font-weight: 700;
+  border-bottom: 0;
+  letter-spacing: 0.106em;
+}
+#command-sidebar .build-tab[aria-pressed='true'] {
+  color: var(--on-cyan);
+  background: linear-gradient(102deg, #95fbff, var(--voltaic) 50%, #21c6d5);
+  box-shadow: inset 3px 0 #d9feff;
+}
+#command-sidebar .build-tab:not([aria-pressed='true']):is(:hover, :focus-visible) {
+  color: var(--voltaic);
+  background: #1b3c51;
+}
+#command-sidebar .build-tab .tab-icon svg {
+  height: 18px;
+  width: 18px;
+}
+#command-sidebar .production-grid {
+  background: linear-gradient(180deg, #0a131e, #050a10);
+  border-color: #7aa0bd47;
+  padding: 5px;
+  gap: 6px;
+  scrollbar-color: #46677b #06101b;
+}
+#command-sidebar .prod-grid-toolbar {
+  height: 20px;
+}
+#command-sidebar .prod-compact-btn {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+#command-sidebar .prod-cat-header {
+  color: #daebf8;
+  background: linear-gradient(90deg, #203449, #102030);
+  min-height: 25px;
+  font-size: 10px;
+}
+#command-sidebar .prod-card {
+  background: linear-gradient(0deg, #111e2b, #0b1420);
+  border-color: #5f839e85;
+}
+#command-sidebar .prod-card:not(.locked, .lk):is(:hover, :focus-visible) {
+  transform: none;
+  border-color: var(--voltaic);
+  box-shadow:
+    inset 0 0 0 1px #2cf6ff99,
+    inset 0 -24px 18px -14px #2cf6ff29;
+}
+#command-sidebar .prod-card:is(.locked, .lk) {
+  border-color: #7095a940;
+  background: #0d151f;
+}
+#command-sidebar .prod-card:is(.locked, .lk):hover {
+  border-color: #7890a3;
+}
+#command-sidebar .prod-card:is(.pc, .ab, .active-build, .is-prereq-highlight) {
+  border-color: var(--voltaic);
+}
+#command-sidebar .prod-thumb {
+  background: linear-gradient(90deg, #091019, #111b26 48%, #091019);
+  border-bottom: 1px solid #7095aa38;
+}
+#command-sidebar .prod-shortfall-bar {
+  top: 44px;
+  height: 15px;
+  background: repeating-linear-gradient(130deg, #b64a4345 0 5px, #1e0d12a1 5px 10px);
+}
+#command-sidebar .prod-shortfall-text {
+  padding-inline: 6px;
+  font-size: 10px;
+  color: #ffd2c7;
+  background: #6e221d;
+}
+#command-sidebar .prod-name {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.024em;
+}
+#command-sidebar .prod-meta {
+  font-size: 10px;
+}
+#command-sidebar .sidebar-footer .util-btn:not([aria-pressed='true']) {
+  border-color: #91b4ca50;
+  background: #21304485;
+}
+#command-sidebar .sidebar-footer .util-btn:not([aria-pressed='true']):is(:hover, :focus-visible) {
+  color: var(--voltaic);
+  border-color: var(--voltaic);
+}

@@ -18,6 +18,7 @@ import {
   getSiegeCoopMultiplier,
 } from '../game/config.js';
 import type { FactionId, SiegeRole } from '../game/types.js';
+import { portraitUrl } from './holoPortrait.js';
 import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 import { setButtonPressedState } from './domUtils.js';
 import type { LobbyGameMode } from './lobbyModeBriefs.js';
@@ -317,7 +318,12 @@ export function buildFixedTeamLabel(
   return el;
 }
 
-export function renderFactionBriefCard(container: HTMLElement | null, faction: string | undefined): void {
+export function renderFactionBriefCard(
+  container: HTMLElement | null,
+  faction: string | undefined,
+  slotIndex = 0,
+  choose?: (key: string) => void
+): void {
   if (!container) return;
   const doc = container.ownerDocument || (typeof document !== 'undefined' ? document : null);
   if (!doc) return;
@@ -326,6 +332,16 @@ export function renderFactionBriefCard(container: HTMLElement | null, faction: s
 
   const head = doc.createElement('div');
   head.className = 'fc-fbh';
+  const portrait = doc.createElement('div');
+  portrait.className = 'fc-portrait';
+  portrait.setAttribute('aria-hidden', 'true');
+  if (data.faction === 'random') portrait.textContent = '?';
+  else {
+    const img = doc.createElement('img');
+    img.src = portraitUrl(data.faction as FactionId);
+    img.alt = '';
+    portrait.appendChild(img);
+  }
   const swatch = doc.createElement('i');
   swatch.className = `faction-swatch ${data.faction}`;
   swatch.setAttribute('aria-hidden', 'true');
@@ -339,7 +355,15 @@ export function renderFactionBriefCard(container: HTMLElement | null, faction: s
   roleEl.className = 'lb faction-brief-role';
   roleEl.textContent = data.role;
 
-  head.append(swatch, nameEl, roleEl);
+  const owner = doc.createElement('span');
+  owner.className = 'fc-owner nm';
+  owner.textContent =
+    String(slotIndex + 1).padStart(2, '0') +
+    '  /  ' +
+    (slotIndex === 0
+      ? t('uiFront.common.commanderUpper', undefined, 'COMMANDER')
+      : t('uiFront.lobby.slot.ai', { n: slotIndex + 1 }, `AI ${slotIndex + 1}`));
+  head.append(swatch, owner, nameEl, roleEl);
 
   const chipsEl = doc.createElement('div');
   chipsEl.className = 'fc-fbc faction-brief-chips';
@@ -352,9 +376,41 @@ export function renderFactionBriefCard(container: HTMLElement | null, faction: s
 
   const descEl = doc.createElement('p');
   descEl.className = 'faction-brief-desc';
-  descEl.textContent = data.desc;
-
-  container.replaceChildren(head, chipsEl, descEl);
+  descEl.textContent =
+    data.faction === 'random'
+      ? data.desc
+      : t(`uiFront.commanders.faction.${data.faction}.origin`, undefined, data.desc);
+  const content = doc.createElement('div');
+  content.className = 'fc-dossier';
+  content.append(head, descEl, chipsEl);
+  const choices = doc.createElement('div');
+  choices.className = 'fc-alternatives';
+  choices.setAttribute('role', 'group');
+  choices.setAttribute('aria-label', owner.textContent);
+  for (const key of COMMANDER_FACTION_ORDER) {
+    const option = doc.createElement('button');
+    const detail = getFactionBriefData(key);
+    option.type = 'button';
+    option.dataset.faction = key;
+    option.title = detail.tooltip;
+    option.style.setProperty('--accent', detail.color);
+    option.setAttribute('aria-pressed', String(key === data.faction));
+    option.setAttribute('aria-label', detail.name);
+    if (key !== 'random') {
+      const thumb = doc.createElement('img');
+      thumb.src = portraitUrl(key);
+      thumb.alt = '';
+      option.appendChild(thumb);
+    } else option.textContent = '?';
+    option.addEventListener('click', () => {
+      choose?.(key);
+      container.querySelector<HTMLButtonElement>(`[data-faction="${key}"]`)?.focus();
+    });
+    choices.appendChild(option);
+  }
+  bindRovingGroup(choices, { itemSelector: 'button', activateOnMove: false });
+  syncRovingTabindex(choices, 'button');
+  container.replaceChildren(portrait, content, choices);
 }
 
 export function formatShortFaction(faction: string | undefined): string {

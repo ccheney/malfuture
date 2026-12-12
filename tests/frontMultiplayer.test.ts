@@ -11,7 +11,13 @@ import {
   formatOpenLobbyRow,
   normalizeLobbyGameMode,
 } from '../src/ui/frontMultiplayer.js';
-import { buildFrontBriefSection, installFrontHarness, readRepoFile, type FrontFakeElement } from './uiBatchHelpers.js';
+import {
+  buildFrontBriefSection,
+  installFrontHarness,
+  mountCommandMenu,
+  readRepoFile,
+  type FrontFakeElement,
+} from './uiBatchHelpers.js';
 
 interface CapturedLobbyCfg {
   gameMode?: string;
@@ -24,6 +30,7 @@ function installMultiplayerHarness() {
     for (const [id, tag] of specs) parent.appendChild(reg(id, tag));
   };
   skirmishDialog.dataset.frontView = 'menu';
+  mountCommandMenu(reg);
 
   const menuChrome = reg('front-menu-top-chrome');
   mount(menuChrome, [['lobby-history-badge'], ['btn-lobby-settings', 'button']]);
@@ -398,9 +405,15 @@ describe('Issue #285: Multiplayer view and open lobbies by mode', () => {
       assert.equal(dom.get('mp-sdp-drawer').hidden, false);
       assert.equal(dom.get('btn-mp-sdp-toggle').getAttribute('aria-expanded'), 'true');
 
-      // Escape in multiplayer view returns to Main Menu (without closing #skirmish-dialog)
+      // Escape preserves the multiplayer view. Back returns to Main Menu.
       dom.get('skirmish-dialog').dispatchEvent({ type: 'keydown', key: 'Escape' });
       assert.equal(dialogs.skirmishDialog?.open, true);
+      assert.equal(dom.get('command-menu-dialog').open, true);
+      assert.equal(dialogs.frontViewHost.currentView, 'multiplayer');
+      dom.get('btn-cmd-resume').click();
+      assert.equal(dom.get('command-menu-dialog').open, false);
+      assert.equal(dom.get('front-multiplayer').hidden, false);
+      dom.get('btn-mp-back').click();
       assert.equal(dialogs.frontViewHost.currentView, 'menu');
       assert.equal(dialogs._lobbyMode, 'solo');
 

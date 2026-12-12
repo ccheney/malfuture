@@ -11,6 +11,7 @@ import {
   buildFrontBriefSection,
   createFrontFakeElement,
   installFrontHarness,
+  mountCommandMenu,
   readRepoFile,
   splitTopLevelSelectors,
   type FrontFakeElement,
@@ -115,6 +116,7 @@ function installFrontEndHarness() {
   const { byId, reg, skirmishDialog } = harness;
   const get = (id: string): FrontFakeElement => byId.get(id)!;
   skirmishDialog.dataset.frontView = 'menu';
+  mountCommandMenu(reg);
 
   // #front-menu
   const frontMenu = reg('front-menu', 'section', 'front-menu');
@@ -776,7 +778,7 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
       assert.equal(dialogs.frontMultiplayer.getQuickMatchSize(), 2);
       assert.equal(qmBtns[1].tabIndex, 0);
 
-      // Open Manual Link drawer while focused on toggle -> Escape closes drawer first, second Escape -> #front-menu
+      // Open Manual Link drawer while focused on toggle -> Escape closes drawer first, second Escape opens Command Menu
       const sdpToggle = dom.get('btn-mp-sdp-toggle');
       sdpToggle.focus();
       sdpToggle.click();
@@ -787,13 +789,26 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
       assert.equal(globalThis.document.activeElement as unknown, sdpToggle);
 
       dom.skirmishDialog.dispatchEvent({ type: 'keydown', key: 'Escape' });
+      assert.equal(dom.get('command-menu-dialog').open, true);
+      assert.equal(dialogs.frontViewHost.currentView, 'multiplayer');
+      dom.get('btn-cmd-resume').click();
+      dom.get('btn-mp-back').click();
       assert.equal(dialogs.frontViewHost.currentView, 'menu');
       assert.equal(globalThis.document.activeElement as unknown, modeRows[0]);
 
-      // Escape in solo #match-setup -> #front-menu
-      dialogs.setFrontView('setup');
-      assert.equal(globalThis.document.activeElement as unknown, dom.get('btn-setup-back'));
-      dom.skirmishDialog.dispatchEvent({ type: 'keydown', key: 'Escape' });
+      // Escape and MENU open the same surface, leaving the current view in place.
+      for (const view of ['menu', 'setup'] as const) {
+        dialogs.setFrontView(view);
+        for (const origin of ['key', 'menu']) {
+          if (origin === 'key') dom.skirmishDialog.dispatchEvent({ type: 'keydown', key: 'Escape' });
+          else dom.get('btn-lobby-settings').click();
+          assert.equal(dom.get('command-menu-dialog').open, true);
+          assert.equal(dialogs.frontViewHost.currentView, view);
+          dom.get('btn-cmd-resume').click();
+          assert.equal(dom.get('command-menu-dialog').open, false);
+        }
+      }
+      dom.get('btn-setup-back').click();
       assert.equal(dialogs.frontViewHost.currentView, 'menu');
 
       // Joined room: #lobby-roster-comms-tabs switches compact panel via keyboard & click
@@ -837,8 +852,9 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
       assert.equal(dom.get('mp-sdp-drawer').hidden, true);
       assert.equal(dialogs.frontViewHost.currentView, 'setup');
       assert.equal(globalThis.document.activeElement as unknown, liveSdpBtn);
-      // Second Escape inside an online room does NOT exit the room
+      // Second Escape opens the same menu without leaving the online room.
       dom.skirmishDialog.dispatchEvent({ type: 'keydown', key: 'Escape' });
+      assert.equal(dom.get('command-menu-dialog').open, true);
       assert.equal(dialogs.frontViewHost.currentView, 'setup');
     } finally {
       dom.restore();

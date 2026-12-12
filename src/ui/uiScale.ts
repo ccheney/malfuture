@@ -6,7 +6,7 @@
  * to the 960x600 minimum desktop viewport (~0.67x) while capping upward growth
  * at 1.25x on 1440p/4K displays so the battlefield stays spacious.
  *
- * The player's Settings "HUD Scale" slider (0.90-1.15, default 1.0) acts as a
+ * The player's Settings "HUD Scale" slider (0.75-1.15, default 1.0) acts as a
  * personal multiplier on top of the automatic viewport scale.
  */
 
@@ -15,9 +15,9 @@ export const UI_REF_HEIGHT = 900;
 export const UI_MIN_DESKTOP_WIDTH = 960;
 export const UI_AUTO_SCALE_MIN = 0.67;
 export const UI_AUTO_SCALE_MAX = 1.25;
-export const UI_USER_SCALE_MIN = 0.9;
+export const UI_USER_SCALE_MIN = 0.75;
 export const UI_USER_SCALE_MAX = 1.15;
-export const UI_EFFECTIVE_SCALE_MIN = 0.65;
+export const UI_EFFECTIVE_SCALE_MIN = 0.5;
 export const UI_EFFECTIVE_SCALE_MAX = 1.38;
 
 export const UI_COMPACT_WIDTH_THRESHOLD = 1420;
@@ -100,6 +100,8 @@ export function applyUiScaleToDocument(
 
   if (root) {
     root.style.setProperty('--ui-viewport-scale', String(metrics.autoScale));
+    root.style.setProperty('--menu-vw', `${metrics.viewportWidth / metrics.autoScale}px`);
+    root.style.setProperty('--menu-vh', `${metrics.viewportHeight / metrics.autoScale}px`);
     root.style.setProperty('--user-hud-scale', String(metrics.userScale));
     root.style.setProperty('--hud-scale', String(metrics.effectiveScale));
     root.style.setProperty('--ui-vw', `${metrics.virtualWidth}px`);

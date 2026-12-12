@@ -268,6 +268,7 @@
 
       <div class="ribbon-resources" role="group" aria-label="Economy and Grid Resources" data-i18n-aria="html.hud.resourcesAria">
         <div id="res-vtx-mod" class="res-module res-vtx" data-tip="Vitrix Credits &amp; Storage" data-i18n-tip="html.hud.vtxTip">
+          <svg aria-hidden="true" class="resource-icon" viewBox="0 0 22 22"><path d="M11 2 18 7 16 15 11 20 4 13 5 7zM5 7l6 3 7-3M11 10v10M11 2 8 8M14 8l-3-6"/></svg>
           <div class="res-head">
             <span class="lb res-lbl" data-i18n="html.hud.vtxLabel">VTX</span>
             <span id="ribbon-vtx-rate" class="nm res-rate">+0/m</span>
@@ -279,6 +280,7 @@
         </div>
 
         <button type="button" id="btn-alloy-market" class="res-module res-module-btn res-alloy" popovertarget="hudv2-market-bar" aria-haspopup="dialog" aria-expanded="false" data-tip="Salvage Alloy &amp; Storage" data-i18n-tip="html.hud.alloyTip" data-tip-detail="Black-Market Exchange" data-i18n-tip-detail="html.hud.alloyTipDetail">
+          <svg aria-hidden="true" class="resource-icon" viewBox="0 0 22 22"><path d="M2 10 7 4h10l3 5-5 6H4zM2 10h10l5-6M12 10l3 5m-11 3h12l4-5"/></svg>
           <span class="res-head">
             <span class="lb res-lbl" data-i18n="html.hud.alloyLabel">ALLOY</span>
             <span id="alloy-rate" class="nm res-rate">+0/m</span>
@@ -290,6 +292,7 @@
         </button>
 
         <div id="res-pop-row" class="res-module res-pop" data-tip="Population Cap" data-i18n-tip="html.hud.popTip">
+          <svg aria-hidden="true" class="resource-icon" viewBox="0 0 22 22"><path d="M7 9V5l4-2 4 2v4l-4 2zM4 19v-4l7-3 7 3v4M4 6 2 7v4l2 1m14-6 2 1v4l-2 1"/></svg>
           <div class="res-head">
             <span class="lb res-lbl" data-i18n="html.hud.popLabel">POP</span>
             <span id="res-pop-val" class="nm res-val">0/32</span>
@@ -298,6 +301,7 @@
         </div>
 
         <div id="res-power-row" class="res-module res-power" data-tip="Grid Power Balance" data-i18n-tip="html.hud.powerTip">
+          <svg aria-hidden="true" class="resource-icon" viewBox="0 0 22 22"><path d="M12 1 4 13h6l-1 8 9-13h-7z"/></svg>
           <div class="res-head">
             <span class="lb res-lbl" data-i18n="html.hud.powerLabel">POWER</span>
             <span id="power-delta" class="nm res-rate">+20</span>
@@ -361,7 +365,7 @@
             <path d="M5.5 6a2.5 2.5 0 115 0c0 1.6-2.5 1.8-2.5 3.6M8 12.8v.4"/>
           </svg>
         </button>
-        <button type="button" id="btn-menu" class="bt accent hud-menu-btn" data-tip="Command Menu" data-i18n-tip="html.hud.menuTip" data-tip-keys="ESC" aria-keyshortcuts="Escape" data-i18n="html.hud.menuBtn">MENU</button>
+        <button type="button" id="btn-menu" class="bt accent hud-menu-btn" aria-haspopup="dialog" aria-controls="command-menu-dialog" data-tip="Command Menu" data-i18n-tip="html.hud.menuTip" data-tip-keys="ESC" aria-keyshortcuts="Escape" data-i18n="html.hud.menuBtn">MENU</button>
       </div>
     </header>
 
@@ -820,10 +824,34 @@
   </div>
 
   <!-- Skirmish & Custom Match Lobby Modal -->
+  <svg aria-hidden="true" width="0" height="0" class="mode-emblems"><defs>
+    <symbol id="emblem-skirmish" viewBox="0 0 32 32"><path d="M16 3 27 9v13L16 29 5 22V9ZM9 19l7-11 7 11-7-3zM16 20v4"/></symbol>
+    <symbol id="emblem-siege_protocol" viewBox="0 0 32 32"><path d="M16 3 28 7v8c0 6-6 11-12 14C10 26 4 21 4 15V7ZM10 11l6-2 6 2v5l-6 6-6-6zM16 9v13"/></symbol>
+    <symbol id="emblem-monolith_siege" viewBox="0 0 32 32"><path d="M11 25 13 6l5-3 3 22M5 24l2-10 4-2M27 24l-2-10-5-2M3 28h26M17 8l-1 12"/></symbol>
+    <symbol id="emblem-superweapon_race" viewBox="0 0 32 32"><path d="M16 2v7M16 23v7M2 16h7m14 0h7M12 5a12 12 0 0 0-7 7m22 0a12 12 0 0 0-7-7M5 20a12 12 0 0 0 7 7m8 0a12 12 0 0 0 7-7M16 11l5 5-5 5-5-5z"/></symbol>
+    <symbol id="emblem-nomadic_mcv" viewBox="0 0 32 32"><path d="M3 8h12l8 8-8 8H3l8-8ZM22 8l8 8-8 8M3 16h3"/></symbol>
+    <symbol id="emblem-tactical_gauntlet" viewBox="0 0 32 32"><path d="M4 12V5h7m10 0h7v7m0 8v7h-7m-10 0H4v-7M10 16l6-8 6 8-6 8zM13 16h6"/></symbol>
+  </defs></svg>
   <dialog id="skirmish-dialog" class="comic-dialog skirmish-dialog" aria-labelledby="skirmish-title" data-front-view="menu">
     <div class="lobby-fx lobby-fx-under" aria-hidden="true"><span class="lobby-fx-fill"></span></div>
     <section id="front-menu" class="front-menu" data-front-view="menu" aria-label="Main Menu" data-i18n-aria="html.front.regionAria">
       <div class="fm-veil" aria-hidden="true"></div>
+      <figure id="front-projection" aria-hidden="true" hidden>
+        <svg class="projection-grid" viewBox="0 0 400 150">
+          <defs>
+            <linearGradient id="projection-fade" x1="0" y1="0" x2="0" y2="1">
+              <stop stop-color="currentColor" stop-opacity="0"/>
+              <stop offset="1" stop-color="currentColor" stop-opacity=".25"/>
+            </linearGradient>
+          </defs>
+          <path fill="url(#projection-fade)" stroke="none" d="M80 45 320 45 382 108 355 131H45L18 108Z"/>
+          <path d="M18 108 80 45h240l62 63-27 23H45zM70 54l14-17h64m104 0h64l14 17M40 98h320M66 71h268M126 45l-31 86m230 0-45-86m-80 0v86m-48-86-14 86m110-86 14 86" opacity=".42"/>
+          <path d="M52 136H348M8 100l25 22m359-22-25 22M36 85l34-35m294 35-34-35" stroke-width="2"/>
+          <path d="M84 142h232M56 81h288M96 49h208" opacity=".7" stroke-dasharray="3 6"/>
+        </svg>
+        <div class="projection-beam"></div>
+        <img id="front-projection-model" alt="" width="576" height="576">
+      </figure>
       <div class="fm-wm">
         <h1 id="skirmish-title">MALFUTURE</h1>
         <p data-i18n="html.front.subtitle">NEON MONOLITH</p>
@@ -842,8 +870,9 @@
           <span data-i18n="html.splash.downloadDesktopBtn">DESKTOP APP</span>
         </a>
         <div id="lobby-history-badge" class="lobby-history-badge" aria-live="polite" title="Local Skirmish History" data-i18n="html.front.recordInitial" data-i18n-title="html.front.recordTitle">RECORD 0W · 0M</div>
-        <button type="button" id="btn-lobby-settings" class="bt ib fm-cog" aria-label="Settings" data-i18n-aria="html.front.settingsAria" title="Settings" data-i18n-title="html.front.settingsTitle">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path stroke-width="2.4" stroke-linecap="butt" d="M8 1v2M8 13v2M1 8h2M13 8h2M11.54 4.46l1.41-1.41M4.46 11.54l-1.41 1.41M11.54 11.54l1.41 1.41M4.46 4.46L3.05 3.05"/><circle cx="8" cy="8" r="4.4"/><circle cx="8" cy="8" r="1.6"/></svg>
+        <button type="button" id="btn-lobby-settings" class="bt fm-command" aria-keyshortcuts="Escape" aria-haspopup="dialog" aria-controls="command-menu-dialog" aria-label="Command Menu" data-i18n-aria="html.dialogs.commandMenu.navAria">
+          <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4h14M2 9h14M2 14h10"/></svg>
+          <span data-i18n="html.hud.menuBtn">MENU</span>
         </button>
       </div>
       <nav class="fm-ml" aria-label="Main menu" data-i18n-aria="html.front.navAria">
@@ -860,31 +889,37 @@
         <div class="lb fm-mlb" data-i18n="html.front.gameModesLabel">GAME MODES</div>
         <div id="front-mode-list" class="fm-modes">
           <button type="button" class="fm-mr on" data-front-mode="skirmish" style="--a: var(--voltaic)" aria-current="true">
+            <svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-skirmish"/></svg>
             <span><span class="fm-mn" data-i18n="html.front.modeSkirmish">Skirmish</span><span class="fm-kd" data-i18n="html.front.modeSkirmishKind">Base Conquest</span></span>
             <span class="nm fm-pc" data-i18n="html.front.players2to6">2-6P</span>
             <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
           </button>
           <button type="button" class="fm-mr" data-front-mode="siege_protocol" style="--a: var(--vermilion)" aria-current="false">
+            <svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-siege_protocol"/></svg>
             <span><span class="fm-mn" data-i18n="html.front.modeSiege">Siege Protocol</span><span class="fm-kd" data-i18n="html.front.modeSiegeKind">Co-op Wave Defense</span></span>
             <span class="nm fm-pc" data-i18n="html.front.players1to4Coop">1-4P CO-OP</span>
             <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
           </button>
           <button type="button" class="fm-mr" data-front-mode="monolith_siege" style="--a: var(--amber)" aria-current="false">
+            <svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-monolith_siege"/></svg>
             <span><span class="fm-mn" data-i18n="html.front.modeMonolith">Monolith Siege</span><span class="fm-kd" data-i18n="html.front.modeMonolithKind">Citadel Assault</span></span>
             <span class="nm fm-pc" data-i18n="html.front.playersMonolith">2-6P · DEF vs ATK</span>
             <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
           </button>
           <button type="button" class="fm-mr" data-front-mode="superweapon_race" style="--a: var(--orchid)" aria-current="false">
+            <svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-superweapon_race"/></svg>
             <span><span class="fm-mn" data-i18n="html.front.modeDoomsday">Doomsday Protocol</span><span class="fm-kd" data-i18n="html.front.modeDoomsdayKind">Superweapon Arms Race</span></span>
             <span class="nm fm-pc" data-i18n="html.front.players2to6">2-6P</span>
             <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
           </button>
           <button type="button" class="fm-mr" data-front-mode="nomadic_mcv" style="--a: var(--acid-lime)" aria-current="false">
+            <svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-nomadic_mcv"/></svg>
             <span><span class="fm-mn" data-i18n="html.front.modeNomadic">Nomadic Protocol</span><span class="fm-kd" data-i18n="html.front.modeNomadicKind">Mobile Base Survival</span></span>
             <span class="nm fm-pc" data-i18n="html.front.players2to6">2-6P</span>
             <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
           </button>
           <button type="button" class="fm-mr" data-front-mode="tactical_gauntlet" style="--a: var(--gauntlet-accent)" aria-current="false">
+            <svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-tactical_gauntlet"/></svg>
             <span><span class="fm-mn" data-i18n="html.front.modeGauntlet">Tactical Gauntlet</span><span class="fm-kd" data-i18n="html.front.modeGauntletKind">Commando Operation</span></span>
             <span class="nm fm-pc" data-i18n="html.front.players1to2Coop">1-2P CO-OP</span>
             <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></span>
@@ -944,16 +979,16 @@
     <div id="match-setup" class="front-setup" data-front-view="setup" hidden>
       <div class="fs-veil" aria-hidden="true"></div>
       <header class="fs-tb">
-        <button type="button" id="btn-setup-back" class="fs-bk" data-i18n="html.lobby.mainMenuBtn">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>MAIN MENU
+        <button type="button" id="btn-setup-back" class="fs-bk" data-i18n="html.lobby.backBtn">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>BACK
         </button>
         <nav id="lobby-gamemode-toggle" class="lobby-mode-toggle lobby-gamemode-toggle fs-mtabs" role="tablist" aria-label="Game Mode" data-i18n-aria="html.lobby.gameModeAria">
-          <button type="button" role="tab" id="btn-gamemode-skirmish" class="lobby-mode-btn fs-mtab on" data-game-mode="skirmish" style="--a: var(--voltaic)" aria-selected="true" tabindex="0"><b data-i18n="html.front.modeSkirmish">Skirmish</b><small data-i18n="html.front.modeSkirmishKind">Base Conquest</small></button>
-          <button type="button" role="tab" id="btn-gamemode-siege" class="lobby-mode-btn fs-mtab" data-game-mode="siege_protocol" style="--a: var(--vermilion)" aria-selected="false" tabindex="-1"><b data-i18n="html.front.modeSiege">Siege Protocol</b><small data-i18n="html.front.modeSiegeKind">Co-op Wave Defense</small></button>
-          <button type="button" role="tab" id="btn-gamemode-monolith" class="lobby-mode-btn fs-mtab" data-game-mode="monolith_siege" style="--a: var(--amber)" aria-selected="false" tabindex="-1"><b data-i18n="html.front.modeMonolith">Monolith Siege</b><small data-i18n="html.front.modeMonolithKind">Citadel Assault</small></button>
-          <button type="button" role="tab" id="btn-gamemode-doomsday" class="lobby-mode-btn fs-mtab" data-game-mode="superweapon_race" style="--a: var(--orchid)" aria-selected="false" tabindex="-1"><b data-i18n="html.front.modeDoomsday">Doomsday Protocol</b><small data-i18n="html.front.modeDoomsdayKind">Superweapon Arms Race</small></button>
-          <button type="button" role="tab" id="btn-gamemode-nomadic" class="lobby-mode-btn fs-mtab" data-game-mode="nomadic_mcv" style="--a: var(--acid-lime)" aria-selected="false" tabindex="-1"><b data-i18n="html.front.modeNomadic">Nomadic Protocol</b><small data-i18n="html.front.modeNomadicKind">Mobile Base Survival</small></button>
-          <button type="button" role="tab" id="btn-gamemode-gauntlet" class="lobby-mode-btn fs-mtab" data-game-mode="tactical_gauntlet" style="--a: var(--gauntlet-accent)" aria-selected="false" tabindex="-1"><b data-i18n="html.front.modeGauntlet">Tactical Gauntlet</b><small data-i18n="html.front.modeGauntletKind">Commando Operation</small></button>
+          <button type="button" role="tab" id="btn-gamemode-skirmish" class="lobby-mode-btn fs-mtab on" data-game-mode="skirmish" style="--a: var(--voltaic)" aria-selected="true" tabindex="0"><svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-skirmish"/></svg><b data-i18n="html.front.modeSkirmish">Skirmish</b><small data-i18n="html.front.modeSkirmishKind">Base Conquest</small></button>
+          <button type="button" role="tab" id="btn-gamemode-siege" class="lobby-mode-btn fs-mtab" data-game-mode="siege_protocol" style="--a: var(--vermilion)" aria-selected="false" tabindex="-1"><svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-siege_protocol"/></svg><b data-i18n="html.front.modeSiege">Siege Protocol</b><small data-i18n="html.front.modeSiegeKind">Co-op Wave Defense</small></button>
+          <button type="button" role="tab" id="btn-gamemode-monolith" class="lobby-mode-btn fs-mtab" data-game-mode="monolith_siege" style="--a: var(--amber)" aria-selected="false" tabindex="-1"><svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-monolith_siege"/></svg><b data-i18n="html.front.modeMonolith">Monolith Siege</b><small data-i18n="html.front.modeMonolithKind">Citadel Assault</small></button>
+          <button type="button" role="tab" id="btn-gamemode-doomsday" class="lobby-mode-btn fs-mtab" data-game-mode="superweapon_race" style="--a: var(--orchid)" aria-selected="false" tabindex="-1"><svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-superweapon_race"/></svg><b data-i18n="html.front.modeDoomsday">Doomsday Protocol</b><small data-i18n="html.front.modeDoomsdayKind">Superweapon Arms Race</small></button>
+          <button type="button" role="tab" id="btn-gamemode-nomadic" class="lobby-mode-btn fs-mtab" data-game-mode="nomadic_mcv" style="--a: var(--acid-lime)" aria-selected="false" tabindex="-1"><svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-nomadic_mcv"/></svg><b data-i18n="html.front.modeNomadic">Nomadic Protocol</b><small data-i18n="html.front.modeNomadicKind">Mobile Base Survival</small></button>
+          <button type="button" role="tab" id="btn-gamemode-gauntlet" class="lobby-mode-btn fs-mtab" data-game-mode="tactical_gauntlet" style="--a: var(--gauntlet-accent)" aria-selected="false" tabindex="-1"><svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-tactical_gauntlet"/></svg><b data-i18n="html.front.modeGauntlet">Tactical Gauntlet</b><small data-i18n="html.front.modeGauntletKind">Commando Operation</small></button>
         </nav>
         <div id="setup-top-chrome" class="front-top-chrome"></div>
       </header>
@@ -1018,7 +1053,7 @@
             <span id="lobby-mode-kind" class="fs-kd" data-i18n="html.front.modeSkirmishKind">Base Conquest</span>
             <p id="lobby-mode-tagline" class="lobby-mode-tagline fs-tg" title="Base Conquest: Build a base, mine Vitrix and Alloy, and break every rival commander." data-i18n="html.front.briefTagDefault" data-i18n-title="html.lobby.modeTaglineDefaultTitle">Build a base, mine Vitrix and Alloy, and break every rival commander.</p>
           </div>
-          <div class="fs-hdr-r2">
+          <div id="setup-objectives" class="fs-hdr-r2">
             <span class="lb fs-win-lb" data-i18n="html.front.winLabel">WIN</span>
             <div id="lobby-mode-brief-win" class="fs-routes"><span class="mode-brief-route fs-rt" data-i18n="html.lobby.winDefault">Last team standing</span></div>
             <span class="lb fs-lose-lb" data-i18n="html.front.loseLabel">LOSE</span>
@@ -1080,9 +1115,9 @@
               <button type="button" role="tab" id="tab-lobby-comms" class="fc-rc-tab" data-roster-tab="comms" aria-selected="false" tabindex="-1" data-i18n="html.lobby.roster.tabComms">LOBBY COMMS</button>
             </div>
             <div class="fs-col-body fc-col-body">
-              <div id="lobby-roster-list" class="lobby-roster-list fc-roster"></div>
-
               <section id="lobby-faction-brief" class="lobby-panel lobby-faction-brief fc-fb" aria-label="Selected Faction Brief" data-i18n-aria="html.lobby.roster.factionBriefAria" aria-live="polite"></section>
+
+              <div id="lobby-roster-list" class="lobby-roster-list fc-roster"></div>
 
               <section id="mp-chat-panel" class="lobby-panel mp-chat-panel fc-chat" hidden aria-label="Lobby Comms" data-i18n-aria="html.lobby.chat.aria">
                 <div class="mp-chh">
@@ -1678,44 +1713,114 @@
         </form>
       </header>
       <div class="dialog-body settings-body">
-        <div class="settings-grid">
+        <div id="settings-tabs" role="tablist" aria-labelledby="settings-title">
+          <button type="button" id="settings-tab-display" role="tab" aria-selected="true" tabindex="0" aria-controls="settings-pane-display">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 3h16v11H2zM10 14v3M6 17h8"/></svg>
+            <span data-i18n="html.settings.tab.display">Display & HUD</span>
+          </button>
+          <button type="button" id="settings-tab-play" role="tab" aria-selected="false" tabindex="-1" aria-controls="settings-pane-play">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8h4l5-4v12l-5-4H2zM14 7q3 3 0 6M16 4q6 6 0 12"/></svg>
+            <span data-i18n="html.settings.tab.play">Game & Audio</span>
+          </button>
+          <button type="button" id="settings-tab-devices" role="tab" aria-selected="false" tabindex="-1" aria-controls="settings-pane-devices">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5h16M2 10h16M2 15h16M6 3v4M14 8v4M8 13v4"/></svg>
+            <span data-i18n="html.settings.tab.devices">System</span>
+          </button>
+          <button type="button" id="settings-tab-keys" role="tab" aria-selected="false" tabindex="-1" aria-controls="settings-pane-keys">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 5h18v11H1zM4 8h1M8 8h1M12 8h1M15 8h1M4 11h1M8 11h1M12 11h1M15 11h1M7 14h6"/></svg>
+            <span data-i18n="html.settings.tab.keys">Keybindings</span>
+          </button>
+        </div>
+        <div class="settings-grid" id="settings-pane-display" role="tabpanel" aria-labelledby="settings-tab-display">
           <section class="settings-col">
-            <div class="sh" data-i18n="html.settings.secAudio"><span class="nm sh-num">01</span>AUDIO MIXER</div>
-            <div class="setting-row">
-              <label for="set-master-vol" class="setting-label">
-                <span class="rl" data-i18n="html.settings.masterVol">MASTER VOLUME</span>
-                <output id="val-master-vol" for="set-master-vol" class="nm setting-val">85%</output>
-              </label>
-              <input type="range" id="set-master-vol" class="rg pf-slider" min="0" max="100" step="1" value="85">
-            </div>
-            <div class="setting-row">
-              <label for="set-sfx-vol" class="setting-label">
-                <span class="rl" data-i18n="html.settings.sfxVol">SFX EFFECTS</span>
-                <output id="val-sfx-vol" for="set-sfx-vol" class="nm setting-val">80%</output>
-              </label>
-              <input type="range" id="set-sfx-vol" class="rg pf-slider" min="0" max="100" step="1" value="80">
-            </div>
-            <div class="setting-row">
-              <label for="set-music-vol" class="setting-label">
-                <span class="rl" data-i18n="html.settings.musicVol">SOUNDTRACK MUSIC</span>
-                <output id="val-music-vol" for="set-music-vol" class="nm setting-val">50%</output>
-              </label>
-              <input type="range" id="set-music-vol" class="rg pf-slider" min="0" max="100" step="1" value="50">
+            <div class="sh" data-i18n="html.settings.secGraphics">GRAPHICS</div>
+            <div class="row setting-switch-row setting-row-tall">
+              <span class="rl switch-label" data-i18n="html.settings.graphicsQuality">GRAPHICS QUALITY</span>
+              <div id="set-quality" class="seg-group quality-group" role="group" aria-label="Graphics Quality" data-i18n-aria="html.settings.graphicsQualityAria">
+                <button type="button" class="bt quality-btn" data-quality="low" data-i18n="html.settings.qualityLow">LOW</button>
+                <button type="button" class="bt quality-btn" data-quality="medium" data-i18n="html.settings.qualityMed">MED</button>
+                <button type="button" class="bt quality-btn active" data-quality="high" data-i18n="html.settings.qualityHigh">HIGH</button>
+              </div>
             </div>
             <div class="row setting-switch-row">
-              <label for="set-sfx-mute" class="rl switch-label" data-i18n="html.settings.muteSfx">MUTE SFX AUDIO</label>
-              <input type="checkbox" switch id="set-sfx-mute" class="pf-switch">
+              <label for="set-outlines" class="rl switch-label" data-i18n="html.settings.outlines">COMIC INK OUTLINES</label>
+              <input type="checkbox" switch id="set-outlines" class="pf-switch" checked>
             </div>
             <div class="row setting-switch-row">
-              <label for="set-music-mute" class="rl switch-label" data-i18n="html.settings.muteMusic">MUTE MUSIC</label>
-              <input type="checkbox" switch id="set-music-mute" class="pf-switch">
+              <label for="set-shadows" class="rl switch-label" data-i18n="html.settings.shadows">DYNAMIC SHADOWS</label>
+              <input type="checkbox" switch id="set-shadows" class="pf-switch" checked>
             </div>
-            <div class="setting-btn-row">
-              <button type="button" id="btn-test-sfx" class="bt strip-btn" data-i18n="html.settings.testSfxBtn">TEST SFX</button>
-              <button type="button" id="btn-settings-next-track" class="bt strip-btn" data-i18n="html.settings.nextTrackBtn">NEXT TRACK</button>
+            <div class="row setting-switch-row">
+              <label for="set-bloom" class="rl switch-label" data-i18n="html.settings.bloom">NEON BLOOM GLOW</label>
+              <input type="checkbox" switch id="set-bloom" class="pf-switch" checked>
             </div>
-
-            <div class="sh sh-gap" data-i18n="html.settings.secSimCamera"><span class="nm sh-num">02</span>SIMULATION &amp; CAMERA</div>
+            <div class="row setting-switch-row">
+              <label for="set-raytracing" class="rl switch-label" data-i18n="html.settings.raytracing">RAY-TRACED NEON GI</label>
+              <input type="checkbox" switch id="set-raytracing" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-cursor-light" class="rl switch-label" data-i18n="html.settings.cursorLight">CURSOR RAY-TRACED GLOW</label>
+              <input type="checkbox" switch id="set-cursor-light" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-hdr" class="rl switch-label" data-i18n="html.settings.hdr">TRUE HDR &amp; P3 DISPLAY</label>
+              <span id="set-hdr-status" class="nm setting-val setting-note-right" data-i18n="html.settings.checking">CHECKING…</span>
+              <input type="checkbox" switch id="set-hdr" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-live-signage" class="rl switch-label" data-i18n="html.settings.liveSignage">LIVE CYBERPUNK SIGNAGE</label>
+              <input type="checkbox" switch id="set-live-signage" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-perf-governor" class="rl switch-label" data-i18n="html.settings.perfGovernor">AUTO-TUNE PERF GOVERNOR</label>
+              <input type="checkbox" switch id="set-perf-governor" class="pf-switch" checked>
+            </div>
+          </section>
+          <section class="settings-col">
+            <div class="sh" data-i18n="html.settings.secAccessibility">ACCESSIBILITY</div>
+            <div class="row setting-switch-row">
+              <label for="set-colorblind-mode" class="rl switch-label" data-i18n="html.settings.colorPalette">COLOR PALETTE</label>
+              <select id="set-colorblind-mode" class="lobby-select setting-select">
+                <option value="normal" selected data-i18n="html.settings.cbNormal">Standard</option>
+                <option value="deuteranopia" data-i18n="html.settings.cbDeuteranopia">Deuteranopia</option>
+                <option value="protanopia" data-i18n="html.settings.cbProtanopia">Protanopia</option>
+                <option value="tritanopia" data-i18n="html.settings.cbTritanopia">Tritanopia</option>
+                <option value="high_contrast" data-i18n="html.settings.cbHighContrast">High Contrast</option>
+              </select>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-captions" class="rl switch-label" data-i18n="html.settings.captions">SUBTITLES &amp; COMMS LOG</label>
+              <input type="checkbox" switch id="set-captions" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-reduced-motion" class="rl switch-label" data-i18n="html.settings.reducedMotion">REDUCED MOTION</label>
+              <select id="set-reduced-motion" class="lobby-select setting-select">
+                <option value="auto" selected data-i18n="html.settings.motionAuto">System Auto</option>
+                <option value="on" data-i18n="html.settings.motionOn">On</option>
+                <option value="off" data-i18n="html.settings.motionOff">Off</option>
+              </select>
+            </div>
+            <div class="setting-row setting-row-last">
+              <label for="set-hud-scale" class="setting-label">
+                <span class="rl" data-i18n="html.settings.hudScale">HUD SCALE</span>
+                <output id="val-hud-scale" for="set-hud-scale" class="nm setting-val">100%</output>
+              </label>
+              <input type="range" id="set-hud-scale" class="rg pf-slider" min="75" max="115" step="5" value="100">
+            </div>
+            <div class="sh sh-gap" data-i18n="html.settings.environment">Environment</div>
+            <div class="row setting-switch-row">
+              <label for="set-day-night" class="rl switch-label" data-i18n="html.settings.dayNight">DAY / NIGHT CYCLE</label>
+              <input type="checkbox" switch id="set-day-night" class="pf-switch" checked>
+            </div>
+            <div class="row setting-switch-row setting-row-last">
+              <label for="set-weather" class="rl switch-label" data-i18n="html.settings.weather">DYNAMIC WEATHER</label>
+              <input type="checkbox" switch id="set-weather" class="pf-switch" checked>
+            </div>
+          </section>
+        </div>
+        <div class="settings-grid" id="settings-pane-play" role="tabpanel" aria-labelledby="settings-tab-play" hidden>
+          <section class="settings-col">
+            <div class="sh" data-i18n="html.settings.secSimCamera">SIMULATION &amp; CAMERA</div>
             <div class="setting-row">
               <label for="set-pan-speed" class="setting-label">
                 <span class="rl" data-i18n="html.settings.panSpeed">CAMERA PAN SPEED</span>
@@ -1759,9 +1864,47 @@
               <input type="checkbox" switch id="set-show-debug" class="pf-switch">
             </div>
           </section>
-
           <section class="settings-col">
-            <div class="sh" data-i18n="html.settings.secControlsAi"><span class="nm sh-num">03</span>CONTROLS, VOICE &amp; PLATFORM AI</div>
+            <div class="sh" data-i18n="html.settings.secAudio">AUDIO MIXER</div>
+            <div class="setting-row">
+              <label for="set-master-vol" class="setting-label">
+                <span class="rl" data-i18n="html.settings.masterVol">MASTER VOLUME</span>
+                <output id="val-master-vol" for="set-master-vol" class="nm setting-val">85%</output>
+              </label>
+              <input type="range" id="set-master-vol" class="rg pf-slider" min="0" max="100" step="1" value="85">
+            </div>
+            <div class="setting-row">
+              <label for="set-sfx-vol" class="setting-label">
+                <span class="rl" data-i18n="html.settings.sfxVol">SFX EFFECTS</span>
+                <output id="val-sfx-vol" for="set-sfx-vol" class="nm setting-val">80%</output>
+              </label>
+              <input type="range" id="set-sfx-vol" class="rg pf-slider" min="0" max="100" step="1" value="80">
+            </div>
+            <div class="setting-row">
+              <label for="set-music-vol" class="setting-label">
+                <span class="rl" data-i18n="html.settings.musicVol">SOUNDTRACK MUSIC</span>
+                <output id="val-music-vol" for="set-music-vol" class="nm setting-val">50%</output>
+              </label>
+              <input type="range" id="set-music-vol" class="rg pf-slider" min="0" max="100" step="1" value="50">
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-sfx-mute" class="rl switch-label" data-i18n="html.settings.muteSfx">MUTE SFX AUDIO</label>
+              <input type="checkbox" switch id="set-sfx-mute" class="pf-switch">
+            </div>
+            <div class="row setting-switch-row">
+              <label for="set-music-mute" class="rl switch-label" data-i18n="html.settings.muteMusic">MUTE MUSIC</label>
+              <input type="checkbox" switch id="set-music-mute" class="pf-switch">
+            </div>
+            <div class="setting-btn-row">
+              <button type="button" id="btn-test-sfx" class="bt strip-btn" data-i18n="html.settings.testSfxBtn">TEST SFX</button>
+              <button type="button" id="btn-settings-next-track" class="bt strip-btn" data-i18n="html.settings.nextTrackBtn">NEXT TRACK</button>
+            </div>
+
+          </section>
+        </div>
+        <div class="settings-grid" id="settings-pane-devices" role="tabpanel" aria-labelledby="settings-tab-devices" hidden>
+          <section class="settings-col">
+            <div class="sh" data-i18n="html.settings.secControlsAi">CONTROLS, VOICE &amp; PLATFORM AI</div>
             <div class="row setting-switch-row">
               <label for="set-native-rts" class="rl switch-label" data-i18n="html.settings.nativeRts">NATIVE RTS CONTROLS (LOCK KEYS)</label>
               <input type="checkbox" switch id="set-native-rts" class="pf-switch" checked>
@@ -1795,94 +1938,12 @@
               <span id="local-ai-status" class="nm setting-val setting-warn-note" data-i18n="html.settings.checking">CHECKING…</span>
             </div>
 
-            <div class="sh sh-gap" data-i18n="html.settings.secAccessibility"><span class="nm sh-num">05</span>ACCESSIBILITY</div>
-            <div class="row setting-switch-row">
-              <label for="set-colorblind-mode" class="rl switch-label" data-i18n="html.settings.colorPalette">COLOR PALETTE</label>
-              <select id="set-colorblind-mode" class="lobby-select setting-select">
-                <option value="normal" selected data-i18n="html.settings.cbNormal">Standard</option>
-                <option value="deuteranopia" data-i18n="html.settings.cbDeuteranopia">Deuteranopia</option>
-                <option value="protanopia" data-i18n="html.settings.cbProtanopia">Protanopia</option>
-                <option value="tritanopia" data-i18n="html.settings.cbTritanopia">Tritanopia</option>
-                <option value="high_contrast" data-i18n="html.settings.cbHighContrast">High Contrast</option>
-              </select>
-            </div>
-            <div class="row setting-switch-row">
-              <label for="set-captions" class="rl switch-label" data-i18n="html.settings.captions">SUBTITLES &amp; COMMS LOG</label>
-              <input type="checkbox" switch id="set-captions" class="pf-switch" checked>
-            </div>
-            <div class="row setting-switch-row">
-              <label for="set-reduced-motion" class="rl switch-label" data-i18n="html.settings.reducedMotion">REDUCED MOTION</label>
-              <select id="set-reduced-motion" class="lobby-select setting-select">
-                <option value="auto" selected data-i18n="html.settings.motionAuto">System Auto</option>
-                <option value="on" data-i18n="html.settings.motionOn">On</option>
-                <option value="off" data-i18n="html.settings.motionOff">Off</option>
-              </select>
-            </div>
-            <div class="setting-row setting-row-last">
-              <label for="set-hud-scale" class="setting-label">
-                <span class="rl" data-i18n="html.settings.hudScale">HUD SCALE</span>
-                <output id="val-hud-scale" for="set-hud-scale" class="nm setting-val">100%</output>
-              </label>
-              <input type="range" id="set-hud-scale" class="rg pf-slider" min="90" max="115" step="5" value="100">
-            </div>
           </section>
-
-          <section class="settings-col">
-            <div class="sh" data-i18n="html.settings.secGraphics"><span class="nm sh-num">04</span>GRAPHICS</div>
-            <div class="row setting-switch-row setting-row-tall">
-              <span class="rl switch-label" data-i18n="html.settings.graphicsQuality">GRAPHICS QUALITY</span>
-              <div id="set-quality" class="seg-group quality-group" role="group" aria-label="Graphics Quality" data-i18n-aria="html.settings.graphicsQualityAria">
-                <button type="button" class="bt quality-btn" data-quality="low" data-i18n="html.settings.qualityLow">LOW</button>
-                <button type="button" class="bt quality-btn" data-quality="medium" data-i18n="html.settings.qualityMed">MED</button>
-                <button type="button" class="bt quality-btn active" data-quality="high" data-i18n="html.settings.qualityHigh">HIGH</button>
-              </div>
-            </div>
-            <div class="row setting-switch-row">
-              <label for="set-outlines" class="rl switch-label" data-i18n="html.settings.outlines">COMIC INK OUTLINES</label>
-              <input type="checkbox" switch id="set-outlines" class="pf-switch" checked>
-            </div>
-            <div class="row setting-switch-row">
-              <label for="set-shadows" class="rl switch-label" data-i18n="html.settings.shadows">DYNAMIC SHADOWS</label>
-              <input type="checkbox" switch id="set-shadows" class="pf-switch" checked>
-            </div>
-            <div class="row setting-switch-row">
-              <label for="set-bloom" class="rl switch-label" data-i18n="html.settings.bloom">NEON BLOOM GLOW</label>
-              <input type="checkbox" switch id="set-bloom" class="pf-switch" checked>
-            </div>
-            <div class="row setting-switch-row">
-              <label for="set-raytracing" class="rl switch-label" data-i18n="html.settings.raytracing">RAY-TRACED NEON GI</label>
-              <input type="checkbox" switch id="set-raytracing" class="pf-switch" checked>
-            </div>
-            <div class="row setting-switch-row">
-              <label for="set-cursor-light" class="rl switch-label" data-i18n="html.settings.cursorLight">CURSOR RAY-TRACED GLOW</label>
-              <input type="checkbox" switch id="set-cursor-light" class="pf-switch" checked>
-            </div>
-            <div class="row setting-switch-row">
-              <label for="set-hdr" class="rl switch-label" data-i18n="html.settings.hdr">TRUE HDR &amp; P3 DISPLAY</label>
-              <span id="set-hdr-status" class="nm setting-val setting-note-right" data-i18n="html.settings.checking">CHECKING…</span>
-              <input type="checkbox" switch id="set-hdr" class="pf-switch" checked>
-            </div>
-            <div class="row setting-switch-row">
-              <label for="set-live-signage" class="rl switch-label" data-i18n="html.settings.liveSignage">LIVE CYBERPUNK SIGNAGE</label>
-              <input type="checkbox" switch id="set-live-signage" class="pf-switch" checked>
-            </div>
-            <div class="row setting-switch-row">
-              <label for="set-perf-governor" class="rl switch-label" data-i18n="html.settings.perfGovernor">AUTO-TUNE PERF GOVERNOR</label>
-              <input type="checkbox" switch id="set-perf-governor" class="pf-switch" checked>
-            </div>
-            <div class="row setting-switch-row">
-              <label for="set-day-night" class="rl switch-label" data-i18n="html.settings.dayNight">DAY / NIGHT CYCLE</label>
-              <input type="checkbox" switch id="set-day-night" class="pf-switch" checked>
-            </div>
-            <div class="row setting-switch-row setting-row-last">
-              <label for="set-weather" class="rl switch-label" data-i18n="html.settings.weather">DYNAMIC WEATHER</label>
-              <input type="checkbox" switch id="set-weather" class="pf-switch" checked>
-            </div>
-          </section>
-
+        </div>
+        <div class="settings-grid" id="settings-pane-keys" role="tabpanel" aria-labelledby="settings-tab-keys" hidden>
           <section id="settings-keybinds-section" class="settings-keybinds-section" aria-label="Key Remapping" data-i18n-aria="html.settings.keybindsAria">
             <div class="settings-keybinds-head">
-              <div class="sh" data-i18n="html.settings.secKeybinds"><span class="nm sh-num">06</span>KEYBINDINGS</div>
+              <div class="sh" data-i18n="html.settings.secKeybinds">KEYBINDINGS</div>
               <span id="settings-keybind-status" class="nm settings-keybinds-status" role="status" aria-live="polite" data-i18n="html.settings.keybindHint">CLICK A KEY TO REBIND</span>
               <button type="button" id="btn-reset-keybinds" class="bt strip-btn" data-i18n="html.settings.resetKeysBtn">RESET KEYS</button>
             </div>

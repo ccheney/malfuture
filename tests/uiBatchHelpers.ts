@@ -302,6 +302,13 @@ export type FrontElementRegistrar = (
   attrs?: Record<string, string | boolean | number>
 ) => FrontFakeElement;
 
+export function mountCommandMenu(reg: FrontElementRegistrar) {
+  const menu = reg('command-menu-dialog', 'dialog');
+  const resume = reg('btn-cmd-resume', 'button');
+  menu.appendChild(resume);
+  return menu;
+}
+
 export interface FrontHarness {
   byId: Map<string, FrontFakeElement>;
   body: FrontFakeElement;

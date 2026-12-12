@@ -8,6 +8,7 @@
  *
  * UI-layer module: nothing on the simulation path imports it. It is Node-safe for tests.
  */
+import { UI_USER_SCALE_MIN, UI_USER_SCALE_MAX } from './uiScale.js';
 import { clamp } from '../engine/math.js';
 import { normalizeColorblindMode, type ColorblindMode } from '../assets/palette.js';
 import {
@@ -173,7 +174,7 @@ export function normalizeStoredSettings(
     colorblindMode: normalizeColorblindMode(parsed.colorblindMode),
     captionsEnabled: boolOr(parsed.captionsEnabled, true),
     reducedMotionMode: normalizeReducedMotionMode(parsed.reducedMotionMode),
-    hudScale: rangeOr(parsed.hudScale, d.hudScale, 0.9, 1.15),
+    hudScale: rangeOr(parsed.hudScale, d.hudScale, UI_USER_SCALE_MIN, UI_USER_SCALE_MAX),
     keybinds:
       parsed.keybinds && typeof parsed.keybinds === 'object'
         ? normalizeKeybindMap(parsed.keybinds)

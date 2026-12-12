@@ -25,6 +25,7 @@ import {
   buildModeRulePanel,
   buildModeToggleNav,
   installFrontHarness,
+  mountCommandMenu,
   readRepoFile,
   type FrontFakeElement,
 } from './uiBatchHelpers.js';
@@ -33,6 +34,7 @@ function installSetupHarness() {
   const { byId, reg, skirmishDialog, restore } = installFrontHarness({ elementOpts: { canvasCtx: 'null' } });
   const get = (id: string): FrontFakeElement => byId.get(id)!;
   skirmishDialog.dataset.frontView = 'menu';
+  mountCommandMenu(reg);
 
   const frontMenu = reg('front-menu', 'section');
   const menuChrome = reg('front-menu-top-chrome');
@@ -213,7 +215,48 @@ describe('Issue #282: Match setup frame, mode tabs, header and Rules column', ()
     assert.equal(formatModeSettingChosenLabel('monolith-duration', '900'), '15M');
   });
 
-  test('Mode tabs switch through all 6 modes, preserve per-mode map & settings, update header/Rules, and Escape returns to Menu', () => {
+  test('HUD scale tracks its slider on load, drag and reset. Escape dismisses only the topmost layer', () => {
+    const { reg, restore, skirmishDialog } = installFrontHarness();
+    try {
+      const settings = reg('settings-dialog', 'dialog');
+      const menu = mountCommandMenu(reg);
+      const slider = Object.assign(reg('set-hud-scale', 'input'), { min: '75', max: '115', value: '100' });
+      const output = reg('val-hud-scale', 'output');
+      settings.append(slider, output);
+      const changes: number[] = [];
+      const dialogs = new DialogsController({
+        onSettingsChange: (patch) => {
+          if (patch.hudScale != null) changes.push(patch.hudScale);
+        },
+      });
+      dialogs.openSkirmish();
+      dialogs.openCommandMenu({ menuOnly: true });
+      dialogs.openSettings({ hudScale: 0.9 });
+      assert.equal(slider.style.getPropertyValue('--v'), '37.5%');
+      for (const [val, expected] of [
+        ['75', '0.0%'],
+        ['115', '100.0%'],
+      ]) {
+        slider.value = val;
+        slider.dispatchEvent({ type: 'input' });
+        assert.equal(slider.style.getPropertyValue('--v'), expected);
+        assert.equal(output.textContent, val + '%');
+      }
+      assert.deepEqual(changes, [0.75, 1.15]);
+      dialogs.applySettingsToUI({ hudScale: 1 });
+      assert.equal(slider.style.getPropertyValue('--v'), '62.5%');
+      document.dispatchEvent({ type: 'keydown', key: 'Escape' } as KeyboardEvent);
+      assert.equal(settings.open, false);
+      assert.equal(menu.open, true);
+      document.dispatchEvent({ type: 'keydown', key: 'Escape' } as KeyboardEvent);
+      assert.equal(menu.open, false);
+      assert.equal(skirmishDialog.open, true);
+    } finally {
+      restore();
+    }
+  });
+
+  test('Mode tabs switch through all 6 modes, preserve per-mode map & settings, update header/Rules, and Escape opens the Command Menu', () => {
     const dom = installSetupHarness();
     try {
       const dialogs = new DialogsController();
@@ -327,16 +370,16 @@ describe('Issue #282: Match setup frame, mode tabs, header and Rules column', ()
       assert.equal(dom.get('tab-lobby-mutators').classList.contains('on'), true);
       assert.equal(getModeBrief('siege_protocol', { siegeConfig: { variant: 'holdout_15' } }).name, 'Siege Protocol');
 
-      // Escape in solo setup returns to Main Menu instead of closing the dialog
       const dialog = dom.get('skirmish-dialog');
-      dialog.dispatchEvent({ type: 'keydown', key: 'Escape', target: dialog });
-      assert.equal(dialog.open, true);
-      assert.equal(dialogs.frontViewHost.currentView, 'menu');
-
-      // Dialog cancel event in setup also returns to Main Menu
-      dialogs.setFrontView('setup');
-      dialog.dispatchEvent({ type: 'cancel', target: dialog });
-      assert.equal(dialog.open, true);
+      for (const type of ['keydown', 'cancel']) {
+        dialog.dispatchEvent({ type, key: 'Escape', target: dialog });
+        assert.equal(dialog.open, true);
+        assert.equal(dom.get('command-menu-dialog').open, true);
+        assert.equal(dialogs.frontViewHost.currentView, 'setup');
+        dom.get('btn-cmd-resume').click();
+        assert.equal(dom.get('lobby-mutators-pane').hidden, false);
+      }
+      dom.get('btn-setup-back').click();
       assert.equal(dialogs.frontViewHost.currentView, 'menu');
     } finally {
       dom.restore();

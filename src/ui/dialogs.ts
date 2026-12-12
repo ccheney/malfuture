@@ -136,6 +136,7 @@ import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
 import { bindRovingGroup, focusFirstInteractive, syncRovingTabindex } from './frontKeyboard.js';
+import { bindSettingsTabs } from './settingsTabs.js';
 import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
 import { FrontMenuController } from './frontMenu.js';
 import { FrontMultiplayerController } from './frontMultiplayer.js';
@@ -1960,6 +1961,7 @@ export class DialogsController {
   lobbyTeamPresets: HTMLElement | null;
   lobbyRosterList: HTMLElement | null;
   lobbyFactionBrief: HTMLElement | null;
+  private _briefSlot = 0;
   lobbyCreditsGroup: HTMLElement | null;
   frontCommanders: FrontCommandersController | null;
 
@@ -2694,6 +2696,7 @@ export class DialogsController {
       renderMapThumbnail: (mapId, canvas) => this._renderFrontThumbnail(mapId, canvas),
     });
     this.frontMultiplayer = new FrontMultiplayerController({
+      onCommandMenu: () => this.openCommandMenu({ menuOnly: true }),
       onBack: () => {
         this.setLobbyMode('solo');
         this.setFrontView('menu');
@@ -3014,38 +3017,49 @@ export class DialogsController {
           this.frontMapBrowser?.cancel();
           return true;
         }
-        if (view === 'multiplayer') {
-          e.preventDefault();
-          this.onUiClick();
-          this.setLobbyMode('solo');
-          this.setFrontView('menu');
-          return true;
-        }
-        if (view === 'setup') {
-          e.preventDefault();
-          const isOnlineRoom =
-            this._lobbyMode === 'multiplayer' && (this.mpState.role === 'host' || this.mpState.role === 'guest');
-          if (!isOnlineRoom) {
-            if (this.mpState.role === 'offline') this.setLobbyMode('solo');
-            this.setFrontView('menu');
-            this.onUiClick();
-          }
-          return true;
-        }
-        if (view === 'menu' && !this._isPauseMenu) {
-          e.preventDefault();
-          if (isTauriRuntime()) {
-            this.openCommandMenu({ menuOnly: true });
-          }
-          return true;
-        }
-        return false;
+        e.preventDefault();
+        this.onUiClick();
+        this.openCommandMenu({ menuOnly: true });
+        return true;
       };
+      // Native Escape can dismiss every modal opened during one activation.
+      // Consume it once, at the top of our stack, even if focus is on body.
+      document.addEventListener(
+        'keydown',
+        (event: KeyboardEvent) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || this._capturingKeybindAction) return;
+          const panels = [
+            this.commandMenuDialog,
+            this.settingsDialog,
+            this.savesDialog,
+            this.helpDialog,
+            this.techDialog,
+          ];
+          let top: HTMLDialogElement | null = null;
+          for (const panel of panels) {
+            if (panel?.open && (!top || (this._dialogOpenSeq.get(panel) ?? 0) > (this._dialogOpenSeq.get(top) ?? 0)))
+              top = panel;
+          }
+          if (top) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) top.close(top === this.commandMenuDialog ? 'resume' : '');
+          } else if (skirmishDialog.open && !skirmishDialog.contains?.(event.target as Node)) {
+            if (event.repeat) event.preventDefault();
+            else if (handleFrontViewEscape(event)) event.stopPropagation();
+          }
+        },
+        true
+      );
       skirmishDialog.addEventListener('cancel', (e: Event) => {
         handleFrontViewEscape(e);
       });
       skirmishDialog.addEventListener('keydown', (e: KeyboardEvent) => {
         if (e.key !== 'Escape' || e.defaultPrevented || !skirmishDialog.open) return;
+        if (e.repeat) {
+          e.preventDefault();
+          return;
+        }
         if (
           this.helpDialog?.open ||
           this.techDialog?.open ||
@@ -3119,6 +3133,10 @@ export class DialogsController {
 
     const settingsDialog = this.settingsDialog;
     if (settingsDialog) {
+      bindSettingsTabs(settingsDialog, () => {
+        if (this._capturingKeybindAction) this._cancelKeybindCapture();
+        this.onUiClick();
+      });
       settingsDialog.addEventListener('close', () => {
         if (this._shouldIgnoreSuppressedClose(settingsDialog)) return;
         this._cancelKeybindCapture();
@@ -3194,18 +3212,7 @@ export class DialogsController {
         this.onSettingsChange({ reducedMotionMode: normalizeReducedMotionMode(this.setReducedMotion?.value) });
       });
     }
-    if (this.setHudScale) {
-      const handleScaleInput = (): void => {
-        const raw = Number(this.setHudScale?.value || 100);
-        const clamped = Math.max(90, Math.min(115, Number.isFinite(raw) ? raw : 100));
-        if (this.valHudScale) {
-          this.valHudScale.textContent = `${Math.round(clamped)}%`;
-        }
-        this.onSettingsChange({ hudScale: Math.round(clamped) / 100 });
-      };
-      this.setHudScale.addEventListener('input', handleScaleInput);
-      this.setHudScale.addEventListener('change', handleScaleInput);
-    }
+    bindSlider(this.setHudScale, this.valHudScale, 'hudScale');
     this.btnResetKeybinds?.addEventListener('click', () => {
       this._cancelKeybindCapture();
       this.onUiClick();
@@ -3960,7 +3967,7 @@ export class DialogsController {
     // Lobby Settings, Saves & Field Manual buttons (stacked native <dialog> modals)
     this.btnLobbySettings?.addEventListener('click', () => {
       this.onUiClick();
-      this.openSettings(this._lastSettings, { currentlyPaused: true });
+      this.openCommandMenu({ menuOnly: true });
     });
 
     this.btnLobbySaves?.addEventListener('click', () => {
@@ -5361,6 +5368,7 @@ export class DialogsController {
     this._renderMapTabs();
     this._renderMapCards();
     this._renderProceduralControls();
+    this._briefSlot = 0;
     this._renderRoster();
     this._renderFactionBrief();
     this._renderCreditsGroup();
@@ -6301,8 +6309,18 @@ export class DialogsController {
             ? getMonolithRoleAtSlot(slot.siegeRole) === getMonolithRoleAtSlot(activeSlots[0]?.siegeRole)
             : slot.allianceTeam === activeSlots[0]?.allianceTeam;
 
-      const who = doc.createElement('span');
+      const who = doc.createElement('button');
+      who.type = 'button';
       who.className = 'fc-who';
+      who.setAttribute('aria-controls', 'lobby-faction-brief');
+      who.setAttribute('aria-pressed', String(i === this._briefSlot));
+      who.addEventListener('click', () => {
+        this._briefSlot = i;
+        for (const item of this.lobbyRosterList?.querySelectorAll('button.fc-who') ?? [])
+          item.setAttribute('aria-pressed', String(item === who));
+        this._renderFactionBrief();
+        this.onUiClick();
+      });
       const nameEl = doc.createElement('b');
       nameEl.className = 'lobby-slot-title';
       nameEl.textContent = slot.isHuman
@@ -6323,19 +6341,10 @@ export class DialogsController {
       who.append(nameEl, roleEl);
 
       const factionCell = createFactionStepper(doc, i, slot.faction, (dir) => {
-        const nextFaction = stepFaction(slot.faction, dir);
-        slot.faction = nextFaction;
-        if (slot.isHuman) {
-          this._renderFactionBrief();
-          this._renderModeSettingDescs(this._getLobbyGameMode());
-          if (nextFaction !== 'random') {
-            this.onFactionPreview(nextFaction);
-          }
-        }
-        this._renderRoster();
-        this._renderMapPreview();
-        this._renderSummaryPill();
-        this.onUiClick();
+        this._chooseSoloFaction(i, stepFaction(slot.faction, dir));
+        this.lobbyRosterList?.children[i]
+          ?.querySelector<HTMLButtonElement>(`[data-slot-control="faction"] [data-step="${dir}"]`)
+          ?.focus();
       });
 
       let teamCell: HTMLElement;
@@ -6717,8 +6726,28 @@ export class DialogsController {
     }
   }
 
+  private _chooseSoloFaction(index: number, faction: string): void {
+    const slot = this.lobbyState.slots[index];
+    if (!slot || this._lobbyMode === 'multiplayer') return;
+    this._briefSlot = index;
+    slot.faction = faction;
+    if (slot.isHuman) {
+      this._renderModeSettingDescs(this._getLobbyGameMode());
+      if (faction !== 'random') this.onFactionPreview(faction);
+    }
+    this._renderRoster();
+    this._renderFactionBrief();
+    this._renderMapPreview();
+    this._renderSummaryPill();
+    this.onUiClick();
+  }
+
   _renderFactionBrief() {
-    renderFactionBriefCard(this.lobbyFactionBrief, this.lobbyState.slots[0]?.faction);
+    if (!this.lobbyFactionBrief || this.lobbyFactionBrief.hidden) return;
+    const index = this._briefSlot;
+    renderFactionBriefCard(this.lobbyFactionBrief, this.lobbyState.slots[index]?.faction, index, (faction) =>
+      this._chooseSoloFaction(index, faction)
+    );
   }
 
   _renderSummaryPill() {
@@ -7419,13 +7448,7 @@ export class DialogsController {
     if (this.setReducedMotion && settings.reducedMotionMode != null) {
       this.setReducedMotion.value = normalizeReducedMotionMode(settings.reducedMotionMode);
     }
-    if (this.setHudScale && settings.hudScale != null) {
-      const pct = Math.max(90, Math.min(115, Math.round(Number(settings.hudScale) * 100)));
-      this.setHudScale.value = String(pct);
-      if (this.valHudScale) {
-        this.valHudScale.textContent = `${pct}%`;
-      }
-    }
+    syncRange(this.setHudScale, this.valHudScale, settings.hudScale);
     if (settings.keybinds) {
       this.setKeybinds(settings.keybinds);
     }
@@ -8134,13 +8157,33 @@ export class DialogsController {
       true
     );
 
+    dialog.addEventListener('keydown', (event) => {
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const action =
+        event.code === this._keybinds.pauseAlt && event.code !== 'Space'
+          ? this.btnCmdResume
+          : event.code === this._keybinds.settings
+            ? this.btnCmdSettings
+            : event.code === this._keybinds.techTree
+              ? this.btnCmdTech
+              : event.code === 'F1'
+                ? this.btnCmdManual
+                : null;
+      if (!action || action.hidden) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) action.click();
+    });
+
     this.btnCmdResume?.addEventListener('click', () => {
       dialog.close('resume');
     });
 
     const navTo = (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish'): void => {
-      // The dialog's close handler plays the click.
-      dialog.close('nav');
+      // Keep the command menu behind reversible panels. Closing the panel
+      // restores focus here without briefly unpausing the simulation.
+      if (action === 'skirmish' || action === 'saves') dialog.close('nav');
+      else this.onUiClick();
       this.onCommandMenuAction(action);
     };
 
@@ -8191,7 +8234,7 @@ export class DialogsController {
     if (this.commandMenuKicker) {
       const clock = formatClock(matchTimeSec);
       this.commandMenuKicker.textContent = menuOnly
-        ? t('html.dialogs.commandMenu.kickerDesktop', undefined, 'MALFUTURE DESKTOP')
+        ? t('html.front.subtitle', undefined, 'NEON MONOLITH')
         : isOnline
           ? t('uiFront.commandMenu.kickerOnline', { clock }, `ONLINE MATCH LIVE · ${clock}`)
           : t('uiFront.commandMenu.kickerPaused', { clock }, `SIMULATION PAUSED · ${clock}`);
@@ -8211,7 +8254,8 @@ export class DialogsController {
     if (resumeKbd) {
       resumeKbd.hidden = Boolean(menuOnly);
     }
-    if (this.btnCmdSaves) this.btnCmdSaves.hidden = Boolean(menuOnly);
+    if (this.btnCmdSaves)
+      this.btnCmdSaves.hidden = Boolean(menuOnly && (!this.skirmishDialog?.open || this._lobbyMode === 'multiplayer'));
     if (this.btnCmdTech) this.btnCmdTech.hidden = Boolean(menuOnly);
     if (this.btnCmdSkirmish) this.btnCmdSkirmish.hidden = Boolean(menuOnly);
     if (this.btnMenuSurrender) {

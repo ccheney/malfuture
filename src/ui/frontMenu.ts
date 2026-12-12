@@ -7,6 +7,7 @@
  * `lobbyModeBriefs.ts` and map facts from `getMapsForMode` (`config.ts`).
  */
 
+import { resolveAssetUrl } from '../engine/assetUrl.js';
 import { MAPS, getMapsForMode } from '../game/config.js';
 import { getLocalizedMapName } from '../i18n/catalogFormat.js';
 import { formatDurationClock, formatNumber, t, tPlural } from '../i18n/format.js';
@@ -29,6 +30,17 @@ export const FRONT_MENU_ACCENTS: Readonly<Record<LobbyGameMode, string>> = Objec
   nomadic_mcv: 'var(--acid-lime)',
   tactical_gauntlet: 'var(--gauntlet-accent)',
 });
+
+// Transparent renders from the same cel-shaded meshes as the production
+// cards. A mode change only switches the plate, with no extra WebGL pass.
+const MODE_PROJECTIONS: Readonly<Record<LobbyGameMode, string>> = {
+  skirmish: 'glassbone-tank',
+  siege_protocol: 'ironbloom-siege',
+  monolith_siege: 'aurelia-obelisk',
+  superweapon_race: 'chitin-superweapon',
+  nomadic_mcv: 'rustborn-mcv',
+  tactical_gauntlet: 'glassbone-empwalker',
+};
 
 export const FRONT_MENU_STRIP_MAP_IDS: Readonly<Record<LobbyGameMode, readonly string[]>> = Object.freeze({
   skirmish: ['six_sector_ring', 'quadrant_megaplex', 'rustbasin'],
@@ -350,6 +362,14 @@ export class FrontMenuController {
     const ctx = this._cb.getBriefContext ? this._cb.getBriefContext(mode) : {};
     const brief = getModeBrief(mode, ctx);
 
+    const projection = this.root?.querySelector<HTMLElement>('#front-projection');
+    const model = projection?.querySelector<HTMLImageElement>('img');
+    if (projection && model && projection.dataset.mode !== mode) {
+      projection.dataset.mode = mode;
+      projection.style.setProperty('--a', meta.accent);
+      model.src = resolveAssetUrl('./assets/lobby-bg/briefs/' + MODE_PROJECTIONS[mode] + '.webp');
+      projection.hidden = false;
+    }
     if (this.briefPanel?.style) {
       this.briefPanel.style.setProperty('--a', meta.accent);
     }

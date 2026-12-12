@@ -49,7 +49,7 @@ test('computeUiScale scales smoothly from 960x600 min desktop to 1440x900 baseli
   assert.equal(uhd.effectiveScale, UI_AUTO_SCALE_MAX);
 });
 
-test('computeUiScale combines Settings HUD Scale multiplier (0.90-1.15) with auto-scale and flags compact virtual space', () => {
+test('computeUiScale combines Settings HUD Scale multiplier (0.75-1.15) with auto-scale and flags compact virtual space', () => {
   const zoomedBaseline = computeUiScale(1440, 900, 1.15);
   assert.equal(zoomedBaseline.autoScale, 1);
   assert.equal(zoomedBaseline.userScale, 1.15);
@@ -58,7 +58,11 @@ test('computeUiScale combines Settings HUD Scale multiplier (0.90-1.15) with aut
   assert.equal(zoomedBaseline.compactHeight, true);
 
   const zoomedMin = computeUiScale(960, 600, 0.9);
-  assert.equal(zoomedMin.effectiveScale, UI_EFFECTIVE_SCALE_MIN);
+  assert.equal(zoomedMin.effectiveScale, 0.603);
+  assert.equal(computeUiScale(960, 600, 0.75).effectiveScale, 0.503);
+  assert.equal(computeUiScale(960, 600, 0.25).userScale, 0.75);
+  assert.ok(computeUiScale(960, 600, 0.75).effectiveScale >= UI_EFFECTIVE_SCALE_MIN);
+  assert.equal(computeUiScale(1440, 900, 0.75).effectiveScale, 0.75);
 
   const zoomedMax = computeUiScale(3840, 2160, 1.15);
   assert.equal(zoomedMax.effectiveScale, UI_EFFECTIVE_SCALE_MAX);

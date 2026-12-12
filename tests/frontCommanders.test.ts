@@ -168,6 +168,17 @@ describe('Front Commanders column & Monolith/Nomadic 2P-6P (#283)', () => {
       assert.ok(brief.querySelector('.faction-brief-name')?.textContent.includes('Glassbone'));
       assert.equal(brief.querySelectorAll('.faction-brief-chip').length, 3);
 
+      // Inspect and change a rival from its portrait without replacing the local faction.
+      const rival = dom.get('lobby-roster-list').children[1];
+      rival.querySelector('.fc-who')?.click();
+      assert.ok(brief.querySelector('.fc-owner')?.textContent.includes('AI 2'));
+      assert.equal(brief.querySelectorAll('[data-faction]').length, 6);
+      const history = brief.querySelector('.faction-brief-desc')?.textContent;
+      brief.querySelector('[data-faction="chitin"]')?.click();
+      assert.equal(dialogs.lobbyState.slots[1].faction, 'chitin');
+      assert.equal(dialogs.lobbyState.slots[0].faction, 'glassbone');
+      assert.notEqual(brief.querySelector('.faction-brief-desc')?.textContent, history);
+
       // Step AI difficulty & team on slot 1
       const diffStepper = dom.get('lobby-roster-list').children[1].querySelector('[data-slot-control="diff"]');
       diffStepper?.querySelector('[data-step="1"]')?.click();
