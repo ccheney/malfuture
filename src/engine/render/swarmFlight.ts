@@ -14,6 +14,8 @@ import { COMBAT_FX } from './combatFx.js';
 type Scene = RenderSimulationLike | null | undefined;
 type Sortie = NonNullable<RenderSimulationLike['activeSwarms']>[number];
 const HULLS = ['swarmDart', 'swarmKite', 'swarmManta'] as const;
+// Hull and exhaust scale together. Flight paths and roster sizes are independent.
+const DRONE_SCALE = 0.5;
 const TAU = 2 * Math.PI;
 const smooth = (v: number) => v * v * (3 - 2 * v);
 
@@ -224,7 +226,7 @@ export function prepareSwarmFlight(
       d.team = sw.team;
       d.faction = faction;
       d.type = HULLS[k % 3];
-      d.scale = size * (0.79 + 0.075 * Math.sin(seed + k * 2.4));
+      d.scale = DRONE_SCALE * size * (0.79 + 0.075 * Math.sin(seed + k * 2.4));
       d.vx = dx / Math.max(0.001, speed);
       d.vy = dy / Math.max(0.001, speed);
       d.vz = dz / Math.max(0.001, speed);
@@ -237,7 +239,7 @@ export function prepareSwarmFlight(
           : 0.36 * Math.sin(k + path.progress * TAU);
       d.orbiting = attack && !reduced;
       if (d.orbiting) {
-        samplePath(past, path, k, total, seed, -0.102);
+        samplePath(past, path, k, total, seed, -0.102 * DRONE_SCALE);
         d.tailX = past.x;
         d.tailY = past.y;
         d.tailZ = past.z;
@@ -297,8 +299,8 @@ export function drawSwarmTrails(
       x,
       y,
       z,
-      d.orbiting ? 0.045 : 0.012,
-      0.088,
+      (d.orbiting ? 0.045 : 0.012) * DRONE_SCALE,
+      0.088 * DRONE_SCALE,
       camera,
       color,
       0.54,
@@ -316,8 +318,8 @@ export function drawSwarmTrails(
         x - d.vx * tail,
         y - d.vy * tail,
         z - d.vz * tail,
-        0.009,
-        0.045,
+        0.009 * DRONE_SCALE,
+        0.045 * DRONE_SCALE,
         camera,
         color,
         0.4,
