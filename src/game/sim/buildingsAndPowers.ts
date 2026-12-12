@@ -2176,6 +2176,9 @@ export const buildingsAndPowersMethods = {
         }
 
         if (target) {
+          if (this.tacticalGauntlet?.active && target.kind === 'unit') {
+            this.tacticalGauntlet.onDefenseContact(b, target);
+          }
           const bMinRange = b.weapon.minRange ?? 0;
           const targetDist = Math.hypot(target.x - b.x, target.z - b.z);
           const targetYaw = Math.atan2(target.x - b.x, target.z - b.z);

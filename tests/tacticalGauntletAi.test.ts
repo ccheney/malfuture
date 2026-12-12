@@ -319,6 +319,27 @@ test('Eliminating spotter before alarm timer thwarts reserve scramble; surviving
   assert.equal(tgB.getUnitOrder(sec2Reserve.id)?.scrambled, false, 'Sector 2 reserve did not scramble');
 });
 
+test('An online sector building reports contact without a patrol and drops it on blackout', () => {
+  const sim = makeGauntletSim({ seed: 2126 });
+  const tg = sim.tacticalGauntlet;
+  assert.ok(tg);
+  tg.defineSector({ id: 'station', tx: 40, tz: 40, radius: 28, leashRadius: 32, alarmDurationSec: 3 });
+  const power = tg.spawnSectorBuilding('station', 'power', 36, 40);
+  const tower = tg.spawnSectorBuilding('station', 'obelisk', 42, 40);
+  const tank = sim.units.find((u) => u.type === 'tank' && u.team === 0);
+  assert.ok(power && tower && tank);
+  tank.x = tower.x + 8;
+  tank.z = tower.z;
+  tank.stance = 'hold';
+  stepTicks(sim, 6);
+  assert.equal(tg.getSectorState('station')?.alarmState, 'alerting');
+  sim.damageBuilding(power, 9999, null);
+  sim._cleanupDead();
+  stepTicks(sim, 10);
+  assert.equal(tg.getSectorState('station')?.blackedOut, true);
+  assert.equal(tg.getSectorState('station')?.alarmState, 'calm');
+});
+
 // =========================================================================
 // 6. Power-Grid Snipe & Sapper-Capture Blackout Links
 // =========================================================================

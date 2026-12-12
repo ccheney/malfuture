@@ -36,6 +36,7 @@ import { BIOME } from '../mapGen.js';
 import { AEGIS_SHIELD_RADIUS, FURNACE_OVERPRESSURE_MAX_GAP_TILES } from '../strategySystem.js';
 import type { BuildingDef, UnitDef } from '../types.js';
 import type { AIInfluenceMap } from './influenceMap.js';
+import { countsTowardCombatLimit, openingCombatLimit } from './aiHelpers.js';
 import {
   getMonolithSiegeContext,
   type AIBuildingState,
@@ -1341,6 +1342,13 @@ export class AIEconomicSolver {
 
     const isWall = Boolean(def.isWall);
     const isDefense = DEFENSE_BASTION_TYPES.has(type);
+    // Siege Protocol's perimeter should cover the yard and the same public
+    // breach approach as the defending squad, even after claiming a relay.
+    const perimeter =
+      type === 'turret' && this.sim.gameMode === 'siege_protocol'
+        ? getSiegeProtocolDirective(this.sim, this.team, perceptionSnap).defenseAnchors
+        : [];
+    const approach = perimeter.length ? perimeter[this._countBuildings(myBuildings, type) % perimeter.length] : null;
     const wallSet = isWall || isDefense ? this._buildWallSet(myBuildings) : new Set<number>();
 
     // 2. Convert existing plain 1-tile perimeter walls into gates or bastion wall-turrets in-place
@@ -1588,7 +1596,12 @@ export class AIEconomicSolver {
               }
               if (minScrapD <= 12) rustbornScrapBonus = (12 - minScrapD) * 1.8;
             }
-            if (type === 'artillery') {
+            if (approach) {
+              const range = def.weapon?.range ?? 16;
+              const homeDistance = Math.hypot(dWx - yard.x, dWz - yard.z);
+              const approachDistance = Math.hypot(dWx - approach.x, dWz - approach.z);
+              score = approachDistance + 3 * Math.max(0, homeDistance - range * 0.8) + (score - distHome);
+            } else if (type === 'artillery') {
               // Counter-Battery Artillery has a 6.0-tile minimum range blind spot:
               // tuck behind the front wall line (~distHome 6.5, inner perimeter) and spread batteries apart.
               let nearArtilleryPen = 0;
@@ -2776,7 +2789,7 @@ export class AIEconomicSolver {
     for (let i = 0; i < myUnits.length; i++) {
       const t = myUnits[i].type;
       counts[t] = (counts[t] || 0) + 1;
-      if (t !== 'harvester' && t !== 'salvager' && t !== 'mcv') combatCount++;
+      if (countsTowardCombatLimit(t)) combatCount++;
     }
     const harvCount = counts.harvester || 0;
     const salvCount = counts.salvager || 0;
@@ -2787,7 +2800,7 @@ export class AIEconomicSolver {
         const q = qLane[qi];
         if (!q || !q.type) continue;
         counts[q.type] = (counts[q.type] || 0) + 1;
-        if (q.type !== 'harvester' && q.type !== 'salvager' && q.type !== 'mcv') queuedCombatCount++;
+        if (countsTowardCombatLimit(q.type)) queuedCombatCount++;
       }
     }
     const totalHarvs = counts.harvester || harvCount;
@@ -2878,7 +2891,7 @@ export class AIEconomicSolver {
     const needHarvUrgent = hasFactory && totalHarvs === 0 && !defendingEmptyBase;
     const needSalvUrgent =
       hasFactory && completedExtractors > 0 && activeScrapCount > 0 && totalSalvagers === 0 && !defendingEmptyBase;
-    const effectiveMaxCombat = easy && time <= 365 ? Math.min(this.maxCombatUnits, 5) : this.maxCombatUnits;
+    const effectiveMaxCombat = Math.min(this.maxCombatUnits, openingCombatLimit(this.difficulty, time));
     if (combatCount + queuedCombatCount >= effectiveMaxCombat && !needHarvUrgent && !needSalvUrgent) return null;
 
     const popUsage = typeof this.sim?.getPopUsage === 'function' ? this.sim.getPopUsage(this.team) : null;

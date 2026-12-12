@@ -210,6 +210,39 @@ test('Depletion detection (<15%) and AIInfluenceMap basin scoring avoid heavy en
   assert.ok(chosen.threat < 4.0, 'chosen basin has low threat');
 });
 
+test('Stagnant caravans scout for fresh Vitrix even when scrap keeps combined reserves high', () => {
+  const sim = makeNomadicSim({ enableAI: true });
+  const ai = getAiCommander(sim, 1);
+  assert.ok(ai && sim.nomadic);
+  for (let i = 0; i < 200; i++) sim.step(SIM_DT);
+  const snap = ai.perception.perceive(true);
+  const nom = snap?.nomadicIntel;
+  assert.ok(nom?.localReserves && nom.hasYard);
+  const reserves = {
+    ...nom.localReserves,
+    vitrixBaseline: 300,
+    vitrixRemaining: 90,
+    vitrixPct: 0.3,
+    combinedPct: 0.9,
+    depleted: false,
+  };
+  const intel = { ...nom, localReserves: reserves, stagnantCampSec: 135, knownOasisPings: [] };
+  sim.time = 135;
+  // No suitable basin is known yet. The next step must be reconnaissance.
+  ai.influenceMap.findBestRelocationBasin = () => null;
+  const needsRecon = () => {
+    ai._updateNomadicMigration({ ...snap, nomadicIntel: intel }, ai.lastGoal);
+    return ai._needsBasinRecon;
+  };
+  sim.nomadic.setCreepingCataclysmEnabled(false);
+  assert.equal(needsRecon(), false, 'no camp hazard when disasters are disabled');
+  reserves.combinedPct = 0.4;
+  assert.equal(needsRecon(), false, 'the advisor can still recommend staying');
+  reserves.combinedPct = 0.9;
+  sim.nomadic.setCreepingCataclysmEnabled(true);
+  assert.equal(needsRecon(), true, 'plentiful scrap cannot substitute for dwindling Vitrix');
+});
+
 test('Caravan Start deploys MCV, builds Refinery first, then executes sell -> pack -> escort -> transit -> deploy -> rebuild', () => {
   const sim = makeNomadicSim({
     seed: 404,

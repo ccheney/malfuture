@@ -1259,6 +1259,20 @@ export class TacticalGauntletSystem {
     }
   }
 
+  /** A linked building can report the same contact as a patrol. Use only
+   * targets acquired by the normal simulation, including concealment checks. */
+  onDefenseContact(building: SimBuildingState, target: SimUnitState): void {
+    if (!this.active || !this.isHostileTeam(building.team) || !this.isPlayerTeam(target.team)) return;
+    for (const sector of this.sectors.values()) {
+      if (sector.alarmState === 'alarmed' || !sector.defenseBuildingIds.includes(building.id)) continue;
+      if (Math.hypot(target.x - sector.anchorX, target.z - sector.anchorZ) > sector.leashRadius) continue;
+      sector.alarmSpotterId = building.id;
+      sector.alarmTargetX = target.x;
+      sector.alarmTargetZ = target.z;
+      sector.contactHoldSec = TACTICAL_GAUNTLET_CONFIG.encounterDefaults.contactHoldSec;
+    }
+  }
+
   private _updateSectorAlarms(dt: number): void {
     const units = this.sim.units || [];
     const contactHoldDefault = TACTICAL_GAUNTLET_CONFIG.encounterDefaults.contactHoldSec;
@@ -1316,10 +1330,13 @@ export class TacticalGauntletSystem {
         }
       }
 
-      // Check if previous spotter is still alive
-      const prevSpotter =
-        sector.alarmSpotterId != null ? (this.sim.unitById?.get(sector.alarmSpotterId) ?? null) : null;
-      const prevSpotterAlive = Boolean(prevSpotter && prevSpotter.hp > 0);
+      // Losing power cuts a building's contact the same way losing a patrol does.
+      const spotter = sector.alarmSpotterId;
+      const prevSpotterAlive =
+        spotter != null &&
+        (sector.defenseBuildingIds.includes(spotter)
+          ? this._isPowerNodeOnlineForHostiles(spotter) && !this.sim.buildingById.get(spotter)?.lowPower
+          : (this.sim.unitById.get(spotter)?.hp ?? 0) > 0);
 
       if (spottedTarget) {
         const clamped = clampPointInsideRadius(

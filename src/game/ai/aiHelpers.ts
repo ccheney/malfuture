@@ -6,6 +6,15 @@
 import { TILE_SIZE } from '../../engine/math.js';
 import type { AISimulationLike } from './perception.js';
 
+/** Production orders and cache raids share the Easy opening's force limit. */
+export function openingCombatLimit(difficulty: string, time: number): number {
+  return difficulty === 'easy' && time <= 365 ? 5 : Infinity;
+}
+
+export function countsTowardCombatLimit(type: string): boolean {
+  return type !== 'harvester' && type !== 'salvager' && type !== 'mcv';
+}
+
 function getTeamAlliance(sim: AISimulationLike | null | undefined, teamId: number): number | undefined {
   return sim?.teams?.[teamId]?.allianceTeam;
 }

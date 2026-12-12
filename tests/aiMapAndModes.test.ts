@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../src/engine/math.js';
 import { BIOME } from '../src/game/mapGen.js';
 import { AIInfluenceMap } from '../src/game/ai/influenceMap.js';
+import { AIEconomicSolver } from '../src/game/ai/economicSolver.js';
 import {
   handleDisasterAdaptations,
   handleDoomsdayIncomingStrikes,
@@ -604,6 +605,30 @@ test('pickOffensiveDropTarget prioritizes base defense, then crisis breach, cont
 // ---------------------------------------------------------------------------
 // 7. Siege Protocol Co-op AI Defender Adapter
 // ---------------------------------------------------------------------------
+
+test('Siege Protocol keeps the perimeter near the yard when a distant relay also permits construction', () => {
+  const yard = makeBuilding({ id: 1, type: 'yard', tx: 78, tz: 94, x: 160, z: 192, w: 4, h: 4 });
+  const solver = new AIEconomicSolver(
+    {
+      gameMode: 'siege_protocol',
+      teams: [{}, { faction: 'ironbloom' }],
+      waveSurvival: {
+        getSnapshot: () => ({ wave: 1, phase: 'telegraph', activePortals: [{ id: 'west', x: 8, z: 192 }] }),
+      },
+      getInfluenceSources: () => [
+        { tx: 80, tz: 96, radiusTiles: 22 },
+        { tx: 103, tz: 69, radiusTiles: 8, kind: 'salvage' },
+      ],
+      canPlaceBuilding: () => true,
+    },
+    1
+  );
+  const spot = solver.findBuildSpot('turret', [yard], { myBuildings: [yard] });
+  assert.ok(spot);
+  const x = (spot.tx + 1) * TILE_SIZE,
+    z = (spot.tz + 1) * TILE_SIZE;
+  assert.ok(x < yard.x && Math.hypot(x - yard.x, z - yard.z) <= 16);
+});
 
 test('getSiegeProtocolDirective fortifies toward active portals, counters wave previews, and prioritizes Holdout Stage-3 Wonder', () => {
   const makeSiegeSim = (threatClass: string, variant: 'holdout_15' | 'endless'): ModeAdapterSimLike => ({

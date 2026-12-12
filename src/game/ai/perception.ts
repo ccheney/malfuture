@@ -328,6 +328,7 @@ export interface AISimulationLike {
     config?: AINomadicConfigLike;
     activeOases?: AINomadicOasisLike[];
     oases?: AINomadicOasisLike[];
+    isCreepingCataclysmEnabled?: () => boolean;
     getTeamCampSec?: (team: number) => number;
     yardCampAnchors?: Record<number, { x: number; z: number; campSec: number }>;
     getState?: () => {

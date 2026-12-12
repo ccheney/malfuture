@@ -304,11 +304,16 @@ export class AICommander implements AIControllerState {
       }
 
       const primaryYard = yards.find((y) => (y.buildProgress ?? 1.0) >= 1.0 && !y.packing);
+      // Scrap can keep the combined estimate high while the local Vitrix
+      // field is running dry. Check both before waiting out a camp hazard.
+      const reserves = nom.localReserves;
+      const campSec = sim.nomadic?.isCreepingCataclysmEnabled?.() ? nom.stagnantCampSec : 0;
       const proactiveRelocate =
         now >= 120 &&
-        Boolean(nom.localReserves && nom.localReserves.combinedPct < 0.5) &&
-        shouldNomadicRelocateProactively(nom, nom.stagnantCampSec ?? 0);
-      const localDepleted = Boolean((nom.localReserves?.depleted && brainState.shouldRelocate) || proactiveRelocate);
+        reserves &&
+        (reserves.combinedPct < 0.5 || (reserves.vitrixBaseline > 0 && reserves.vitrixPct < 0.5)) &&
+        shouldNomadicRelocateProactively(nom, campSec).shouldRelocate;
+      const localDepleted = (reserves?.depleted && brainState.shouldRelocate) || proactiveRelocate;
       if (primaryYard && localDepleted && now - this._lastDeployTime >= 4.0) {
         const basin = this.influenceMap.findBestRelocationBasin?.(primaryYard.x, primaryYard.z, { minDist: 48 });
         if (!basin) {

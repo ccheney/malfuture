@@ -1,6 +1,8 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import { SIM_DT, AI_DIFFICULTIES } from '../src/game/config.js';
+import { SIM_DT, AI_DIFFICULTIES, UNITS } from '../src/game/config.js';
+import { AISquadCommander } from '../src/game/ai/squadCommander.js';
+import type { AIUnitState, KnownCache } from '../src/game/ai/perception.js';
 import { Simulation } from '../src/game/simulation.js';
 
 test('AI difficulty pacing: Easy is forgiving with zero early rushes while Hard/Brutal scale fairly into War Foundry', () => {
@@ -68,4 +70,40 @@ test('AI difficulty pacing: Easy is forgiving with zero early rushes while Hard/
     results.brutal.unitsBuilt > results.easy.unitsBuilt,
     `Brutal (${results.brutal.unitsBuilt}) must out-produce Easy (${results.easy.unitsBuilt}) fairly`
   );
+});
+
+test('Easy considers queued units and the largest possible cache squad during its opening', () => {
+  const units: AIUnitState[] = [1, 2].map((id) => ({
+    id,
+    team: 1,
+    type: 'droid',
+    state: 'IDLE',
+    hp: 100,
+    maxHp: 100,
+    x: 12,
+    z: 12,
+    weapon: UNITS.droid.weapon,
+  }));
+  const pod: KnownCache = {
+    id: 9,
+    kind: 'droid_squad',
+    x: 23,
+    z: 23,
+    armed: false,
+    collected: false,
+    unlocked: true,
+    isDropPod: false,
+    lastSeen: 150,
+  };
+  const supplies = { ...pod, id: 10, kind: 'nano_kit', x: 31 };
+  function target(difficulty: 'easy' | 'normal', time: number, queued: string) {
+    const commander = new AISquadCommander({ time }, 1, AI_DIFFICULTIES[difficulty]);
+    const queues = { droid: [], building: [], research: [], vehicle: [{ type: queued, progress: 0, buildTime: 2 }] };
+    commander._handleCachesAndVaults({ queues }, units, null, { knownCaches: [pod, supplies] });
+    return commander.vaultRaidAssignments.get(1)?.cacheId;
+  }
+  assert.equal(target('easy', 150, 'tank'), supplies.id);
+  assert.equal(target('easy', 150, 'harvester'), pod.id);
+  assert.equal(target('easy', 400, 'tank'), pod.id);
+  assert.equal(target('normal', 150, 'tank'), pod.id);
 });

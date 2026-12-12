@@ -16,13 +16,13 @@
 
 import { WORLD_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { UNITS, POWERS } from '../config.js';
-import { isNewSceneRuleItem } from '../expansionConfig.js';
+import { CACHE_TYPES, isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
 import { pointToSegmentDist } from '../map/worldGraph.js';
 import { AEGIS_SHIELD_MAX_HP, AEGIS_SHIELD_RADIUS, TOWRIG_HARPOON_RANGE } from '../strategySystem.js';
 import { getBuildingEdgeDist } from '../worldSystemHelpers.js';
 import type { WeaponDef } from '../types.js';
-import { isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
+import { countsTowardCombatLimit, isAllyTeamFor, isEnemyTeamFor, openingCombatLimit } from './aiHelpers.js';
 import {
   COVER_FIELD_CAPACITY,
   COVER_RESERVE_REACH,
@@ -3784,7 +3784,7 @@ export class AISquadCommander {
   }
 
   _handleCachesAndVaults(
-    _teamState: AITeamState,
+    teamState: AITeamState,
     myUnits: AIUnitState[],
     _fog: AIFogLike | null,
     perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
@@ -3850,9 +3850,20 @@ export class AISquadCommander {
     }
 
     // 2. Check Supply Caches (guarded or free drop pods)
+    const openingLimit = openingCombatLimit(this.difficulty, this.sim.time ?? 0);
     for (let i = 0; i < caches.length; i++) {
       const c = caches[i];
       if (!c || c.collected || c.armed) continue;
+      // The exact reward rolls on pickup. Leave room for the largest possible
+      // squad before sending a raider, including units already in production.
+      if (c.kind === 'droid_squad' && Number.isFinite(openingLimit)) {
+        let projected = CACHE_TYPES.droid_squad.countMax;
+        for (const u of myUnits) if (u.hp > 0 && countsTowardCombatLimit(u.type)) projected++;
+        for (const queue of [teamState.queues?.droid, teamState.queues?.vehicle]) {
+          for (const order of queue ?? []) if (countsTowardCombatLimit(order.type)) projected++;
+        }
+        if (projected > openingLimit) continue;
+      }
 
       const nearbyGuards = guards.filter((g) => g && g.hp > 0 && dist2D(g.x, g.z, c.x, c.z) < 18);
       if (nearbyGuards.length > 0) {
