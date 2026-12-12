@@ -1261,9 +1261,12 @@ export function applyCybertruckWeldAura(
   for (let i = 0; i < units.length; i++) {
     const other = units[i];
     if (!other || other.id === u.id || other.hp <= 0 || other.hp >= other.maxHp) continue;
+    const dx = other.x - u.x,
+      dz = other.z - u.z;
+    if (Math.abs(dx) > C.weldAuraRadius || Math.abs(dz) > C.weldAuraRadius) continue;
     if (isEnemy(sim, u.team, other.team)) continue;
     if (!isVehicleUnit(other)) continue;
-    if (Math.hypot(other.x - u.x, other.z - u.z) <= C.weldAuraRadius) {
+    if (Math.hypot(dx, dz) <= C.weldAuraRadius) {
       const healed = Math.min(other.maxHp - other.hp, maxHeal);
       other.hp += healed;
       totalHealed += healed;
@@ -1426,7 +1429,7 @@ export function stepOpticalCloak(
 
   let eligible = GLASSBONE_STEALTH_UNITS.has(u.type);
   if (!eligible) {
-    const stationary = Math.hypot(u.vx ?? 0, u.vz ?? 0) < 0.15 && !u.moveGoal;
+    const stationary = !u.moveGoal && Math.hypot(u.vx ?? 0, u.vz ?? 0) < 0.15;
     if (stationary) {
       const veilWorld = C.opticalVeilTiles * TILE_SIZE;
       const buildings = sim.buildings || [];
@@ -2316,6 +2319,9 @@ export function stepRustbornScrapCratesAndBootlegPower(sim: FactionMechanicsSimL
   // 1. Scrap Crate pickups & lifetime decay
   const crates = sim.scrapCrates;
   if (Array.isArray(crates) && crates.length > 0) {
+    // Pickups can change HP and tier but never team, flight or combat
+    // category. Filter those once and preserve simulation order for ties.
+    let candidates: FactionUnitLike[] | undefined;
     for (let i = crates.length - 1; i >= 0; i--) {
       const crate = crates[i];
       if (!crate) {
@@ -2330,14 +2336,16 @@ export function stepRustbornScrapCratesAndBootlegPower(sim: FactionMechanicsSimL
 
       let picker: FactionUnitLike | null = null;
       let bestDist: number = C.scrapPickupRadius;
-      for (let ui = 0; ui < units.length; ui++) {
-        const u = units[ui];
-        if (!u || u.hp <= 0 || u.flying) continue;
-        if (getTeamFaction(sim, u.team) !== 'rustborn') continue;
-        if (!isCombatUnit(u)) continue;
+      candidates ??= units.filter(
+        (u) => u && u.hp > 0 && !u.flying && getTeamFaction(sim, u.team) === 'rustborn' && isCombatUnit(u)
+      );
+      for (const u of candidates) {
+        const dx = u.x - crate.x,
+          dz = u.z - crate.z;
+        if (Math.abs(dx) > bestDist || Math.abs(dz) > bestDist) continue;
         const canBenefit = (u.scrapTier ?? 0) < 2 || u.hp < u.maxHp;
         if (!canBenefit) continue;
-        const d = Math.hypot(u.x - crate.x, u.z - crate.z);
+        const d = Math.hypot(dx, dz);
         if (d <= bestDist) {
           bestDist = d;
           picker = u;

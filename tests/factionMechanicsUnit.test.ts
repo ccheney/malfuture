@@ -687,6 +687,19 @@ describe('4. Aurelia Directorate mechanics', () => {
 });
 
 describe('5. Rustborn Nomads mechanics', () => {
+  test('crate pickups preserve tie order and recheck eligibility after each upgrade', () => {
+    const sim = createMockSim(['rustborn', 'ironbloom']);
+    const first = addUnit(sim, { id: 1, team: 0, type: 'tank', x: 39 });
+    const last = addUnit(sim, { id: 2, team: 0, type: 'tank', x: 41 });
+    addUnit(sim, { id: 3, team: 0, type: 'tank', flying: true });
+    addUnit(sim, { id: 4, team: 1, type: 'tank' });
+    for (let i = 0; i < 3; i++) spawnScrapCrate(sim, 40, 40);
+    stepRustbornScrapCratesAndBootlegPower(sim, 0.05);
+    assert.equal(last.scrapTier, 2);
+    assert.equal(first.scrapTier, 1);
+    assert.equal(sim.scrapCrates?.length, 0);
+  });
+
   test('spawnScrapCrate enforces 48 FIFO cap, pickup upgrades scrapTier 0->1->2, and Nitro-Core explodes', () => {
     const sim = createMockSim(['rustborn', 'ironbloom']);
     for (let i = 0; i < 52; i++) {
