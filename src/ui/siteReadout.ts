@@ -145,9 +145,18 @@ export function siteReadout(
       howToUse = text('tech', 'Hold 6s · instant with a Sapper');
       detail = claimable ? howToUse : benefit;
       const rule = landmarkRules[type];
-      ringBadge = rule
-        ? t('uiHud.anchors.rule.' + rule, undefined, info.badges[1])
-        : t('uiHud.anchors.rule.tech', undefined, 'TECH');
+      // Ownership and each effect occupy separate chips. The English
+      // description includes the full set of site-specific tags.
+      const tech = t('uiHud.anchors.rule.tech', undefined, 'TECH');
+      badges =
+        getContentLocale() === 'en'
+          ? info.badges
+          : [
+              tech,
+              ...(rule ? [t('uiHud.anchors.rule.' + rule, undefined, tech)] : []),
+              t(base + '.short', undefined, title),
+            ];
+      ringBadge = getContentLocale() === 'en' ? info.ringBadge : claim;
       break;
     }
     case 'waystation':
@@ -434,7 +443,10 @@ export function siteReadout(
             : sim.isAllyTeam?.(team, info.owner)
               ? text('ally', 'Ally P{n}', { n })
               : text('enemy', 'Hostile P{n}', { n });
-    if (owner) {
+    if (kind === 'tech_landmark') {
+      subtitle = t('uiHud.anchors.landmark', undefined, 'LANDMARK');
+      if (getContentLocale() !== 'en' && !claimable && owner) ringBadge = active + ' · ' + owner.toUpperCase();
+    } else if (owner) {
       subtitle = owner.toUpperCase() + (info.capacity ? ' · ' + info.capacity : '');
       if (info.owner >= 0) title += ' · ' + owner;
     }

@@ -9228,12 +9228,11 @@ export class HUDController {
         this._expBadgesEl.appendChild(sp);
       }
     }
-    this._expActionHandlers.clear();
-    const eject = this.cb.onEjectGarrison;
-    const canEject = Boolean(info.canEject && !isObserver && eject && this._expActionsEl);
+    const eject = this._expActionsEl && info.canEject && !isObserver ? this.cb.onEjectGarrison : undefined;
     if (this._expActionsEl) {
+      this._expActionHandlers.clear();
       this._expActionsEl.replaceChildren();
-      if (canEject) {
+      if (eject) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'comic-btn cmd-btn exp-action exp-eject';
@@ -9283,7 +9282,7 @@ export class HUDController {
     if (this.cmdRally) this.cmdRally.hidden = true;
     if (this.cmdPowerToggle) this.cmdPowerToggle.hidden = true;
     if (this.cmdCancelConstruction) this.cmdCancelConstruction.hidden = true;
-    if (this.inspectorActionsEl) this.inspectorActionsEl.hidden = !canEject;
+    if (this.inspectorActionsEl) this.inspectorActionsEl.hidden = !eject;
   }
 
   _normalizeStance(raw: unknown): string {
