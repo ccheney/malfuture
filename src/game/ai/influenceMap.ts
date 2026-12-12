@@ -153,6 +153,21 @@ function getCrystalValue(variant: number): number {
   return 0;
 }
 
+// Geometry alone depends on the home, target and cell size. Keep the
+// products in their original order by retaining the two double-precision
+// factors separately. Walkability, threat and sighted harvesters stay live.
+interface FlankGeometry {
+  homeX: number;
+  homeZ: number;
+  targetX: number;
+  targetZ: number;
+  cellSize: number;
+  offLane: Float64Array;
+  forwardArc: Float64Array;
+  nearTarget: Uint8Array;
+}
+const flankGeometry = new WeakMap<AIInfluenceMap, FlankGeometry>();
+
 export class AIInfluenceMap {
   _autoWorldSize: boolean;
   worldSize: number;
@@ -1018,6 +1033,57 @@ export class AIInfluenceMap {
     }
   }
 
+  private _flankGeometry(homeX: number, homeZ: number, targetX: number, targetZ: number): FlankGeometry {
+    const cellSize = this.cellSize;
+    let geometry = flankGeometry.get(this);
+    if (
+      geometry &&
+      geometry.homeX === homeX &&
+      geometry.homeZ === homeZ &&
+      geometry.targetX === targetX &&
+      geometry.targetZ === targetZ &&
+      geometry.cellSize === cellSize
+    )
+      return geometry;
+    if (!geometry) {
+      const count = GRID_SIZE * GRID_SIZE;
+      geometry = {
+        homeX,
+        homeZ,
+        targetX,
+        targetZ,
+        cellSize,
+        offLane: new Float64Array(count),
+        forwardArc: new Float64Array(count),
+        nearTarget: new Uint8Array(count),
+      };
+      flankGeometry.set(this, geometry);
+    } else {
+      geometry.homeX = homeX;
+      geometry.homeZ = homeZ;
+      geometry.targetX = targetX;
+      geometry.targetZ = targetZ;
+      geometry.cellSize = cellSize;
+    }
+    const laneDx = targetX - homeX;
+    const laneDz = targetZ - homeZ;
+    const laneLen2 = laneDx * laneDx + laneDz * laneDz || 1;
+
+    this._forEachGridCell((_gx, _gz, idx, wx, wz) => {
+      const t = clamp(((wx - homeX) * laneDx + (wz - homeZ) * laneDz) / laneLen2, 0, 1);
+      const projX = homeX + laneDx * t;
+      const projZ = homeZ + laneDz * t;
+      const perpDist = Math.hypot(wx - projX, wz - projZ);
+
+      // Favor off-main-lane bands (20..80 units off centerline) in the forward half
+      geometry.offLane[idx] = clamp((perpDist - 8) / 28, 0, 1.35);
+      geometry.forwardArc[idx] = t > 0.1 && t < 0.96 ? 0.45 + 0.55 * Math.sin(t * Math.PI) : 0.25;
+      const distance = Math.hypot(wx - targetX, wz - targetZ);
+      geometry.nearTarget[idx] = distance >= 18 && distance <= 56 ? 1 : 0;
+    });
+    return geometry;
+  }
+
   _populateFlankLayer(
     sim: AISimulationLike | null | undefined,
     teamId: number,
@@ -1042,44 +1108,36 @@ export class AIInfluenceMap {
     const primaryTarget = (Array.isArray(bases) && bases[0]) ||
       (Array.isArray(spawns) && spawns[0]) || { x: this.worldSize - homeX, z: this.worldSize - homeZ };
 
-    const laneDx = primaryTarget.x - homeX;
-    const laneDz = primaryTarget.z - homeZ;
-    const laneLen2 = laneDx * laneDx + laneDz * laneDz || 1;
-
-    this._forEachGridCell((_gx, _gz, idx, wx, wz) => {
+    const { offLane, forwardArc, nearTarget } = this._flankGeometry(homeX, homeZ, primaryTarget.x, primaryTarget.z);
+    const cs = this.cellSize;
+    for (let idx = 0; idx < this.flankCorridor.length; idx++) {
       const trav = Math.max(this._walkable[idx], this._hoverWalkable[idx] * 0.9);
-      if (trav <= 0.08) return;
-
-      const t = clamp(((wx - homeX) * laneDx + (wz - homeZ) * laneDz) / laneLen2, 0, 1);
-      const projX = homeX + laneDx * t;
-      const projZ = homeZ + laneDz * t;
-      const perpDist = Math.hypot(wx - projX, wz - projZ);
-
-      // Favor off-main-lane bands (20..80 units off centerline) in the forward half
-      const offLane = clamp((perpDist - 8) / 28, 0, 1.35);
-      const forwardArc = t > 0.1 && t < 0.96 ? 0.45 + 0.55 * Math.sin(t * Math.PI) : 0.25;
+      if (trav <= 0.08) continue;
       const lowThreat = 1.0 / (1.0 + this.threat[idx] * 0.45);
 
       // Bonus near enemy expansion / harvester routes or resource pockets in forward half
       let routeBonus = 1.0 + Math.min(0.45, this.resource[idx] * 0.02);
-      const distToEnemy = Math.hypot(wx - primaryTarget.x, wz - primaryTarget.z);
-      if (distToEnemy >= 18 && distToEnemy <= 56) {
-        routeBonus += 0.35;
-      }
-      for (let hi = 0; hi < enemyHarvs.length; hi++) {
-        const dh = Math.hypot(wx - enemyHarvs[hi].x, wz - enemyHarvs[hi].z);
-        if (dh >= 10 && dh <= 40) {
-          routeBonus += 0.45;
-          break;
+      if (nearTarget[idx]) routeBonus += 0.35;
+      if (enemyHarvs.length) {
+        const wx = ((idx % GRID_SIZE) + 0.5) * cs;
+        const wz = (Math.floor(idx / GRID_SIZE) + 0.5) * cs;
+        for (let hi = 0; hi < enemyHarvs.length; hi++) {
+          const dx = wx - enemyHarvs[hi].x;
+          const dz = wz - enemyHarvs[hi].z;
+          if (Math.abs(dx) > 40 || Math.abs(dz) > 40) continue;
+          const dh = Math.hypot(dx, dz);
+          if (dh >= 10 && dh <= 40) {
+            routeBonus += 0.45;
+            break;
+          }
         }
       }
-
       // Water/ford edge boost for hover Skimmers
       const waterBonus = 1.0 + this._waterEdge[idx] * 0.65;
 
-      const score = trav * offLane * forwardArc * lowThreat * routeBonus * waterBonus * 6.0;
+      const score = trav * offLane[idx] * forwardArc[idx] * lowThreat * routeBonus * waterBonus * 6.0;
       this.flankCorridor[idx] = Number.isFinite(score) ? score : 0;
-    });
+    }
   }
 
   _populateCoverLayer(sim: AISimulationLike | null | undefined, snap: Partial<AIPerceptionSnapshot>): void {

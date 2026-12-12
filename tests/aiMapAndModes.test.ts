@@ -57,6 +57,45 @@ function makeBuilding(overrides: Partial<AIBuildingState> & { id: number; type: 
 // 1. AIInfluenceMap — High Ground & FoW-gated Vitrix Turf
 // ---------------------------------------------------------------------------
 
+test('flank geometry follows the yard, target and world scale while harvester bonuses stay live', () => {
+  const map = new AIInfluenceMap(360);
+  const yard = makeBuilding({ id: 1, type: 'yard' });
+  const target = { x: 290, z: 290, tx: 145, tz: 145, likelihood: 1, explored: true, confirmed: true, kind: 'base' };
+  const harvester: KnownEnemyUnit = {
+    id: 2,
+    type: 'harvester',
+    team: 2,
+    x: 185,
+    z: 65,
+    flying: false,
+    movementClass: 'ground',
+    lastSeen: 0,
+    threatValue: 0,
+    hpEst: 100,
+    maxHp: 100,
+    isHarvester: true,
+  };
+  const score = (grid: AIInfluenceMap) => {
+    grid._walkable.fill(1);
+    grid.flankCorridor.fill(0);
+    grid._populateFlankLayer(null, 1, { inferredEnemyBases: [target] }, [yard], [harvester]);
+    return grid.flankCorridor;
+  };
+  const check = () => assert.deepEqual(score(map), score(new AIInfluenceMap(map.worldSize)));
+  check();
+  const idx = 6 * map.gridSize + 14; // Centre (145, 65) is exactly 40 from the harvester.
+  const withBonus = map.flankCorridor[idx];
+  harvester.x += 0.01;
+  check();
+  assert.ok(map.flankCorridor[idx] < withBonus);
+  target.z = 160;
+  check();
+  yard.x = 180;
+  check();
+  map.worldSize = 192;
+  check();
+});
+
 test('AIInfluenceMap caches static highGround layer and respects explored FoW in findHighGroundNear & findBestVitrixTurfSpot', () => {
   const worldSize = MAP_SIZE * TILE_SIZE;
   const ridgeX = 64;
