@@ -490,7 +490,7 @@ export const weaponsAndProjectilesMethods = {
       const prismBeam = {
         kind: 'prism',
         x0: mx,
-        y0: muzzleY + 1.1,
+        y0: muzzleY + (attacker.kind === 'building' ? 1.1 : 0),
         z0: mz,
         x1: target.x,
         y1: ty,

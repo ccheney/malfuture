@@ -32,6 +32,7 @@ import rtGiFs from './shaders/rtGi.frag?raw';
 import rtBlurFs from './shaders/rtBlur.frag?raw';
 import compositeFs from './shaders/composite.frag?raw';
 import fxOverlayVs from './shaders/fxOverlay.vert?raw';
+import combat from './shaders/combat.glsl?raw';
 import unitStatus from './shaders/unitStatus.glsl?raw';
 import satScan from './shaders/satScan.glsl?raw';
 import blast from './shaders/blast.glsl?raw';
@@ -79,7 +80,8 @@ export const FX_OVERLAY_VS: string = withCommonLighting(fxOverlayVs);
 export const FX_OVERLAY_FS: string = withCommonLighting(fxOverlayFs)
   .replace('// @include ./blast.glsl', blast)
   .replace('// @include ./satScan.glsl', satScan)
-  .replace('// @include ./unitStatus.glsl', unitStatus);
+  .replace('// @include ./unitStatus.glsl', unitStatus)
+  .replace('// @include ./combat.glsl', combat);
 export const UNIT_OUTLINE_VS: string = withCommonLighting(unitOutlineVs);
 export const UNIT_OUTLINE_FS: string = withCommonLighting(unitOutlineFs);
 export const UNIT_OUTLINE_INSTANCED_VS: string = withCommonLighting(unitOutlineInstancedVs);

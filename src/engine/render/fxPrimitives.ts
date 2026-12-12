@@ -266,8 +266,24 @@ export const fxPrimitivesMethods = {
   },
 
   _pushTaperedBeam(this: RendererContext, ...args: Parameters<TaperedBeamFn>): void {
-    const [ax, ay, az, bx, by, bz, widthA, widthB, camera, col, emissive, alpha, mode, skipDepth = 0, phaseSeed = 0] =
-      args;
+    const [
+      ax,
+      ay,
+      az,
+      bx,
+      by,
+      bz,
+      widthA,
+      widthB,
+      camera,
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth = 0,
+      phaseSeed = 0,
+      detail = 0,
+    ] = args;
     const dx = bx - ax;
     const dy = by - ay;
     const dz = bz - az;
@@ -318,7 +334,7 @@ export const fxPrimitivesMethods = {
       mode,
       skipDepth,
       phaseSeed,
-      0
+      detail
     );
   },
 

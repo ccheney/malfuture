@@ -224,6 +224,7 @@ float siteMarkingPaint(int kind, vec2 p, float variant) {
 // @include ./blast.glsl
 // @include ./satScan.glsl
 // @include ./unitStatus.glsl
+// @include ./combat.glsl
 
 void main() {
   if (vSkipDepth < 0.5) {
@@ -239,7 +240,9 @@ void main() {
   float mode = vFlags.z;
   vec3 col = vColor * (1.0 + emissive * 0.65);
 
-  if (mode > 49.5 && mode < 59.5) {
+  if (mode > 59.5 && mode < 72.5) {
+    shadeCombat(mode,vUv,vRadarParam,col,alpha);
+  } else if (mode > 49.5 && mode < 59.5) {
     shadeUnitStatus(mode,vUv * 2.0 - 1.0,vRadarParam,col,alpha);
   } else if (mode > 48.5 && mode < 49.5) {
     shadeDownlink(vUv, vRadarParam.x, col, alpha);

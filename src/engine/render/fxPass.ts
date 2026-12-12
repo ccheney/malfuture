@@ -7,6 +7,8 @@ import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { PALETTE, getPalette, hexToRgb } from '../../assets/palette.js';
 import { getEffectiveBuildingTier } from './buildingAnim.js';
+import { drawProjectiles, drawBeams, drawBeam, drawCombatFlash, drawEmpPulse } from './combatFx.js';
+import { isRenderReducedMotion } from './postProcess.js';
 import { BLAST_MODE, destructionColor } from './destruction.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import { emitFxQuadPoints, writeFxQuadToArrays } from './subRendererCommon.js';
@@ -832,51 +834,6 @@ function getPreBloomCallbacks(
   return cache;
 }
 
-function pushJaggedVoltaicBeam(
-  ctx: RendererContext,
-  ax: number,
-  ay: number,
-  az: number,
-  bx: number,
-  by: number,
-  bz: number,
-  segs: number,
-  jitterScale: number,
-  yJitterScale: number,
-  outerWidth: number,
-  fade: number,
-  time: number,
-  seed: number
-): void {
-  let prevX = ax,
-    prevY = ay,
-    prevZ = az;
-  for (let s = 1; s <= segs; s++) {
-    const frac = s / segs;
-    const jitter = s === segs ? 0 : jitterScale * Math.sin(time * 55 + s * 4.7 + seed);
-    const nx = lerp(ax, bx, frac) + jitter;
-    const ny = lerp(ay, by, frac) + Math.cos(time * 48 + s * 3.1) * (s === segs ? 0 : yJitterScale);
-    const nz = lerp(az, bz, frac) - jitter * 0.7;
-    ctx._pushGroundLine(
-      prevX,
-      prevY,
-      prevZ,
-      nx,
-      ny,
-      nz,
-      outerWidth * fade,
-      PALETTE.vitrix.voltaicMid,
-      1.8,
-      0.78 * fade,
-      0
-    );
-    ctx._pushGroundLine(prevX, prevY, prevZ, nx, ny, nz, 0.08 * fade, PALETTE.vitrix.voltaicCore, 2.2, 0.98 * fade, 0);
-    prevX = nx;
-    prevY = ny;
-    prevZ = nz;
-  }
-}
-
 function writePreBloomQuadCorners(
   state: PreBloomBatchState,
   vBase: number,
@@ -939,304 +896,8 @@ export const fxPassMethods = {
     _preBloomBatchByCtx.delete(this);
   },
 
-  _pushProjectilesFx(
-    this: RendererContext,
-    sim: RenderSimulationLike | null | undefined,
-    camera: CameraLike,
-    time: number,
-    alpha: number,
-    fxBounds: CullBounds
-  ): void {
-    // 3. Projectiles (camera frustum culled)
-    const { minX: fxMinX, maxX: fxMaxX, minZ: fxMinZ, maxZ: fxMaxZ } = fxBounds;
-    const projectiles = sim?.projectiles || [];
-    for (let i = 0; i < projectiles.length; i++) {
-      const p = projectiles[i];
-      if (!p) continue;
-      const pKind = p.kind || p.type;
-      const px = lerp(p.prevX ?? p.x, p.x, alpha);
-      const py = lerp(p.prevY ?? p.y ?? 0.8, p.y ?? 0.8, alpha);
-      const pz = lerp(p.prevZ ?? p.z, p.z, alpha);
-      const isArcingArtillery = pKind === 'mortar' || pKind === 'shell';
-      const shellVisible =
-        px >= fxMinX && px <= fxMaxX && pz >= fxMinZ && pz <= fxMaxZ && this._isWorldVisible(sim, px, pz);
-      if (!isArcingArtillery && !shellVisible) continue;
-
-      if (pKind === 'chem') {
-        this._pushBillboardQuad(px, py, pz, 0.34, 0.34, camera, PALETTE.vitrix.viridianCore, 1.2, 0.95, 1.0);
-      } else if (pKind === 'swarm') {
-        const dx = p.x - (p.prevX ?? p.x);
-        const dy = (p.y ?? py) - (p.prevY ?? py);
-        const dz = p.z - (p.prevZ ?? p.z);
-        const dLen = Math.hypot(dx, dy, dz) || 1;
-        const dirX = dx / dLen;
-        const dirY = dy / dLen;
-        const dirZ = dz / dLen;
-
-        // Dense dark swarming haze halo representing a cloud of hundreds of micro-drones
-        this._pushBillboardQuad(px, py, pz, 0.98, 0.98, camera, PALETTE.ink, 0.0, 0.34, 2.0);
-        this._pushBillboardQuad(
-          px - dirX * 0.3,
-          py - dirY * 0.2,
-          pz - dirZ * 0.3,
-          0.7,
-          0.7,
-          camera,
-          PALETTE.ink,
-          0.0,
-          0.28,
-          2.0
-        );
-
-        // 16 furiously orbiting/darting micro-drones per swarm cluster
-        for (let k = 0; k < 16; k++) {
-          const ang = time * (15.0 + (k % 3) * 2.5) + k * 2.13 + i * 0.91;
-          const orbitR = 0.24 + (k % 4) * 0.23;
-          const ox = px + Math.cos(ang) * orbitR;
-          const oy = py + Math.sin(ang * 1.37 + k) * 0.38;
-          const oz = pz + Math.sin(ang * 1.13 + k * 0.7) * orbitR;
-          this._pushGroundLine(
-            ox - dirX * 0.4,
-            oy - dirY * 0.4,
-            oz - dirZ * 0.4,
-            ox,
-            oy,
-            oz,
-            0.036,
-            PALETTE.fx.explosionOrange,
-            1.35,
-            0.85,
-            0
-          );
-          this._pushBillboardQuad(ox, oy, oz, 0.145, 0.145, camera, PALETTE.ink, 0.0, 0.96, 5.0);
-          const sparkCol = k % 3 === 0 ? PALETTE.fx.explosionCore : PALETTE.fx.attackRed;
-          this._pushBillboardQuad(ox, oy + 0.02, oz, 0.088, 0.088, camera, sparkCol, 1.8, 0.92, 1.0);
-        }
-      } else if (pKind === 'emp') {
-        this._pushBillboardQuad(px, py, pz, 0.44, 0.44, camera, PALETTE.vitrix.voltaicMid, 1.8, 0.9, 1.0);
-        this._pushBillboardQuad(px, py, pz, 0.24, 0.24, camera, PALETTE.vitrix.voltaicCore, 2.2, 0.98, 1.0);
-      } else if (pKind === 'missile') {
-        const vx = p.vx ?? (p.tx !== undefined ? p.tx - p.x : p.x - (p.prevX ?? p.x));
-        const vy = p.vy ?? (p.ty !== undefined ? p.ty - py : (p.y ?? py) - (p.prevY ?? py));
-        const vz = p.vz ?? (p.tz !== undefined ? p.tz - p.z : p.z - (p.prevZ ?? p.z));
-        const vLen = Math.hypot(vx, vy, vz) || 1;
-        const dx = vx / vLen;
-        const dy = vy / vLen;
-        const dz = vz / vLen;
-        this._pushGroundLine(
-          px - dx * 0.95,
-          py - dy * 0.95,
-          pz - dz * 0.95,
-          px,
-          py,
-          pz,
-          0.11,
-          PALETTE.fx.explosionOrange,
-          1.6,
-          0.98,
-          0
-        );
-        this._pushBillboardQuad(px, py, pz, 0.24, 0.24, camera, PALETTE.fx.explosionCore, 1.8, 1.0, 1.0);
-        this._pushBillboardQuad(
-          px - dx * 0.85,
-          py - dy * 0.85,
-          pz - dz * 0.85,
-          0.3,
-          0.3,
-          camera,
-          PALETTE.fx.smoke,
-          0.0,
-          0.72,
-          2.0
-        );
-        this._pushBillboardQuad(
-          px - dx * 1.55,
-          py - dy * 1.55,
-          pz - dz * 1.55,
-          0.38,
-          0.38,
-          camera,
-          PALETTE.fx.smoke,
-          0.0,
-          0.45,
-          2.0
-        );
-      } else if (pKind === 'flame') {
-        const vx = p.vx ?? (p.tx !== undefined ? p.tx - p.x : 0);
-        const vz = p.vz ?? (p.tz !== undefined ? p.tz - p.z : 0);
-        const vLen = Math.hypot(vx, vz) || 1;
-        const dx = vx / vLen;
-        const dz = vz / vLen;
-        const wobble = Math.sin(time * 28 + i * 2.1) * 0.14;
-        this._pushBillboardQuad(
-          px - dx * 0.5,
-          py,
-          pz - dz * 0.5,
-          0.48,
-          0.48,
-          camera,
-          PALETTE.vitrix.viridianCore,
-          1.4,
-          0.65,
-          1.0
-        );
-        this._pushBillboardQuad(
-          px + wobble,
-          py + 0.06,
-          pz - wobble,
-          0.42,
-          0.42,
-          camera,
-          PALETTE.fx.explosionOrange,
-          1.7,
-          0.92,
-          1.0
-        );
-        this._pushBillboardQuad(
-          px + dx * 0.2,
-          py + 0.1,
-          pz + dz * 0.2,
-          0.24,
-          0.24,
-          camera,
-          PALETTE.fx.explosionCore,
-          2.0,
-          0.95,
-          1.0
-        );
-      } else if (pKind === 'mortar' || pKind === 'shell') {
-        const col = pKind === 'mortar' ? PALETTE.fx.explosionOrange : PALETTE.fx.explosionCore;
-        const projArc = p as typeof p & { duration?: number; progress?: number; splash?: number };
-        const hasTelegraph =
-          p.tx !== undefined && p.tz !== undefined && (pKind === 'mortar' || (projArc.duration ?? 0.4) >= 0.28);
-        const targetVisible =
-          hasTelegraph &&
-          p.tx! >= fxMinX &&
-          p.tx! <= fxMaxX &&
-          p.tz! >= fxMinZ &&
-          p.tz! <= fxMaxZ &&
-          this._isWorldVisible(sim, p.tx!, p.tz!);
-        if (!shellVisible && !targetVisible) continue;
-        if (shellVisible) {
-          this._pushBillboardQuad(px, py, pz, 0.32, 0.32, camera, col, 1.4, 1.0, 1.0);
-        }
-        // Ground impact telegraph ring with easing curve for arcing artillery
-        if (targetVisible && p.tx !== undefined && p.tz !== undefined) {
-          const prog = clamp(projArc.progress ?? 0, 0, 1);
-          const easeOut = 1 - Math.pow(1 - prog, 2.2);
-          const gy = this.sampleTerrainHeight(p.tx, p.tz) + 0.09;
-          const splashR = Math.max(pKind === 'mortar' ? 2.4 : 1.35, projArc.splash ?? (pKind === 'mortar' ? 3.0 : 1.5));
-          const outerR = splashR * lerp(1.12, 0.96, easeOut);
-          const innerR = splashR * lerp(0.15, 0.98, easeOut);
-          const ringAlpha = (pKind === 'mortar' ? 0.68 : 0.48) * (0.35 + 0.65 * easeOut);
-          const attackCol = getPalette().fx.attackRed;
-          this._pushFxQuadRaw(
-            p.tx - outerR,
-            gy,
-            p.tz - outerR,
-            p.tx + outerR,
-            gy,
-            p.tz - outerR,
-            p.tx + outerR,
-            gy,
-            p.tz + outerR,
-            p.tx - outerR,
-            gy,
-            p.tz + outerR,
-            col[0],
-            col[1],
-            col[2],
-            1.45,
-            ringAlpha,
-            3.0,
-            1
-          );
-          this._pushFxQuadRaw(
-            p.tx - innerR,
-            gy + 0.02,
-            p.tz - innerR,
-            p.tx + innerR,
-            gy + 0.02,
-            p.tz - innerR,
-            p.tx + innerR,
-            gy + 0.02,
-            p.tz + innerR,
-            p.tx - innerR,
-            gy + 0.02,
-            p.tz + innerR,
-            attackCol[0],
-            attackCol[1],
-            attackCol[2],
-            1.75,
-            ringAlpha * 0.85,
-            3.0,
-            1
-          );
-        }
-      } else {
-        // Tracer streak
-        const vx = p.vx ?? (p.tx !== undefined ? p.tx - p.x : 0);
-        const vz = p.vz ?? (p.tz !== undefined ? p.tz - p.z : 0);
-        const vLen = Math.hypot(vx, vz) || 1;
-        const tail = 1.1;
-        const tx = px - (vx / vLen) * tail;
-        const tz = pz - (vz / vLen) * tail;
-        this._pushGroundLine(tx, py, tz, px, py, pz, 0.08, PALETTE.fx.explosionCore, 1.5, 0.98, 0);
-      }
-    }
-  },
-
-  _pushBeamsFx(this: RendererContext, sim: RenderSimulationLike | null | undefined, time: number): void {
-    // 3b. Instant Prism Obelisk, Maglev Railgun & Harvester Scoop Beams
-    const beams = sim?.beams || [];
-    for (let i = 0; i < beams.length; i++) {
-      const bm = beams[i];
-      if (!bm) continue;
-      if (!this._isWorldVisible(sim, bm.x0, bm.z0) && !this._isWorldVisible(sim, bm.x1, bm.z1)) continue;
-      const fade = clamp((bm.life ?? 0.25) / Math.max(0.01, bm.maxLife ?? 0.25), 0, 1);
-      const ax = bm.x0,
-        ay = bm.y0,
-        az = bm.z0;
-      const bx = bm.x1,
-        by = bm.y1,
-        bz = bm.z1;
-      if (bm.kind === 'rail') {
-        this._pushGroundLine(ax, ay, az, bx, by, bz, 0.28 * fade, PALETTE.vitrix.voltaicMid, 1.9, 0.75 * fade, 0);
-        this._pushGroundLine(ax, ay, az, bx, by, bz, 0.11 * fade, PALETTE.vitrix.voltaicCore, 2.4, 0.98 * fade, 0);
-        for (let r = 1; r <= 4; r++) {
-          const rt = r / 5;
-          const rx = lerp(ax, bx, rt);
-          const ry = lerp(ay, by, rt);
-          const rz = lerp(az, bz, rt);
-          const rr = 0.55 * (1.2 - fade * 0.4);
-          const vc = PALETTE.vitrix.voltaicCore;
-          this._pushFxQuadRaw(
-            rx - rr,
-            ry,
-            rz - rr,
-            rx + rr,
-            ry,
-            rz - rr,
-            rx + rr,
-            ry,
-            rz + rr,
-            rx - rr,
-            ry,
-            rz + rr,
-            vc[0],
-            vc[1],
-            vc[2],
-            1.8,
-            fade * 0.85,
-            3.0,
-            0
-          );
-        }
-        continue;
-      }
-      pushJaggedVoltaicBeam(this, ax, ay, az, bx, by, bz, 7, 0.42, 0.26, 0.22, fade, time, i);
-    }
-  },
+  _pushProjectilesFx: drawProjectiles,
+  _pushBeamsFx: drawBeams,
 
   _pushEffectsFx(
     this: RendererContext,
@@ -1268,7 +929,7 @@ export const fxPassMethods = {
         const ay = fx.y1 ?? fx.y0 ?? this.sampleTerrainHeight(ax, az) + 2.2;
         const by = fx.y2 ?? this.sampleTerrainHeight(bx, bz) + 0.8;
 
-        pushJaggedVoltaicBeam(this, ax, ay, az, bx, by, bz, 7, 0.45, 0.28, 0.24, fade, time, i);
+        drawBeam(this, sim, camera, fxKind, ax, ay, az, bx, by, bz, fade, isRenderReducedMotion(this) ? 0 : time);
       } else if (fxKind === 'harvest' || fxKind === 'harvest_spark') {
         if (
           !this._isWorldVisible(sim, fxX, fxZ) &&
@@ -1291,7 +952,14 @@ export const fxPassMethods = {
         const fxPad = (fx.radius || 4.0) + 4.0;
         if (fxX + fxPad < fxMinX || fxX - fxPad > fxMaxX || fxZ + fxPad < fxMinZ || fxZ - fxPad > fxMaxZ) continue;
         if (!this._isWorldVisible(sim, fxX, fxZ)) continue;
-        if (fxKind === 'catalyst_beam') {
+        if (
+          fxKind === 'muzzle' ||
+          fxKind === 'chem_splash' ||
+          fxKind === 'flame_burst' ||
+          (fxKind === 'impact' && !fx.blastProfile && !fx.color)
+        ) {
+          drawCombatFlash(this, camera, fx, fxX, fx.y ?? this.sampleTerrainHeight(fxX, fxZ) + 0.6, fxZ, t);
+        } else if (fxKind === 'catalyst_beam') {
           const baseY = fx.y ?? this.sampleTerrainHeight(fxX, fxZ);
           const radius = fx.radius || 7.5;
           const beamFade = clamp(fade * 1.15, 0, 1);
@@ -1432,38 +1100,7 @@ export const fxPassMethods = {
             );
           }
         } else if (fxKind === 'emp_dome') {
-          const maxR = fx.radius || 10.0;
-          const easeOut = 1 - Math.pow(1 - t, 2.5);
-          const r = maxR * (0.14 + 0.9 * easeOut);
-          const rInner = r * 0.62;
-          const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.18;
-          const vc = PALETTE.vitrix.voltaicCore;
-          const vm = PALETTE.vitrix.voltaicMid;
-          // Crisp outer EMP AoE telegraph boundary ring
-          this._pushFxQuadRaw(
-            fxX - maxR,
-            y - 0.02,
-            fxZ - maxR,
-            fxX + maxR,
-            y - 0.02,
-            fxZ - maxR,
-            fxX + maxR,
-            y - 0.02,
-            fxZ + maxR,
-            fxX - maxR,
-            y - 0.02,
-            fxZ + maxR,
-            vm[0],
-            vm[1],
-            vm[2],
-            1.9,
-            fade * 0.72,
-            3.0,
-            1
-          );
-          pushAlignedGroundQuad(this, fxX, y, fxZ, r, r, vc, 2.0, fade * 0.95, 3.0, 1);
-          pushAlignedGroundQuad(this, fxX, y + 0.16, fxZ, rInner, rInner, vm, 1.7, fade * 0.72, 3.0, 1);
-          this._pushBillboardQuad(fxX, y + 0.65, fxZ, 1.4 * fade, 1.4 * fade, camera, vc, 2.0, fade, 1.0);
+          drawEmpPulse(this, camera, fxX, (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.18, fxZ, fx.radius || 10, t);
         } else if (fxKind === 'emp_ring') {
           const maxR = fx.radius || 8.0;
           const easeOut = 1 - Math.pow(1 - t, 2.4);
@@ -1765,7 +1402,7 @@ export const fxPassMethods = {
     this._pushAmbientLifeFx?.(sim, camera, time, fxBounds);
     this._pushAlertPingsFx(sim, camera, time, fxBounds);
     this._pushProjectilesFx(sim, camera, time, alpha, fxBounds);
-    this._pushBeamsFx(sim, time);
+    this._pushBeamsFx(sim, camera, time);
     this._pushEffectsFx(sim, camera, time, fxBounds);
     this._pushTrafficLightTrailsFx(sim, camera);
     this._renderPooledParticles(sim, camera);

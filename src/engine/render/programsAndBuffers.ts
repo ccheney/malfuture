@@ -463,7 +463,8 @@ export type TaperedBeamFn = (
   alpha: number,
   mode: number,
   skipDepth?: number,
-  phaseSeed?: number
+  phaseSeed?: number,
+  detail?: number
 ) => void;
 
 export interface RendererSharedCrystalFields {
@@ -591,6 +592,8 @@ export interface PooledParticle {
 }
 
 export interface BlastEffectLike {
+  yaw?: number;
+  projectile?: string;
   id?: string | number | null;
   kind?: string;
   type?: string;
@@ -991,6 +994,12 @@ export interface RenderSimulationLike {
   projectiles?: Array<{
     kind?: string;
     type?: string;
+    duration?: number;
+    progress?: number;
+    splash?: number;
+    startX?: number;
+    startY?: number;
+    startZ?: number;
     x: number;
     y?: number;
     z: number;
@@ -1005,6 +1014,12 @@ export interface RenderSimulationLike {
     tz?: number;
   }>;
   activeSwarms?: Array<{
+    timer?: number;
+    launchX?: number;
+    launchY?: number;
+    launchZ?: number;
+    targetY?: number;
+    attackDuration?: number;
     id?: number;
     team: number;
     faction?: string;
@@ -1571,7 +1586,7 @@ export interface RendererContext
     alpha: number,
     fxBounds: CullBounds
   ) => void;
-  _pushBeamsFx: (sim: RenderSimulationLike | null | undefined, time: number) => void;
+  _pushBeamsFx: (sim: RenderSimulationLike | null | undefined, camera: CameraLike, time: number) => void;
   _pushEffectsFx: (
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike,

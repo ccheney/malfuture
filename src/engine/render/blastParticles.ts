@@ -46,8 +46,13 @@ export const blastParticleMethods = {
     }
     // Scattered cargo is already part of the parent destruction. Keep its area pulse.
     if (fx.type === 'voltaic_burst' && fx.variant !== undefined) return;
-    const pScale = (fx.type === 'explosion' && profile !== 'orbital_impact' ? 0.28 : 1) * scale;
+    // The small sparks emitted during swarm attrition must not hide the flyers.
+    const micro = fx.type === 'impact' && profile === 'cyber_droid';
+    const compact = fx.type === 'emp_zap' || fx.type === 'emp_dome' || fx.type === 'flame_burst';
+    const density = micro ? 0.12 : compact ? 0.17 : fx.type === 'explosion' && profile !== 'orbital_impact' ? 0.28 : 1;
+    const pScale = density * scale;
     const emitRadial = (count: number, kind: string, cfg: BlastEmitterConfig): void => {
+      if (micro && kind !== 'spark') return;
       const scaledCount = count <= 0 ? 0 : Math.max(1, Math.round(count * pScale));
       for (let i = 0; i < scaledCount; i++) {
         const ang = this._randP() * Math.PI * 2;
