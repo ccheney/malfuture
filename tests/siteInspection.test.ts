@@ -1,3 +1,5 @@
+import { getLocale, setLocaleForTest } from '../src/i18n/index.js';
+import { SUPPORTED_LOCALES } from '../src/i18n/types.js';
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { InputController } from '../src/game/input.js';
@@ -134,4 +136,51 @@ test('map hover samples the trailing move, follows a pan and respects a replay P
   input.uiState.observerPovTeam = 1;
   input._refreshMapHover(410);
   assert.equal(input.uiState.hoveredMapObject, null);
+});
+
+test('selected landmark fields use the active catalog and substitute live numbers in every locale', async () => {
+  const previous = getLocale();
+  const sim: SimulationLike = {
+    hazards: {
+      geoVents: [{ id: 'vent', x: 20, z: 20, eruptionTimer: 8.6, eruptionInterval: 30 }],
+      streetTransformers: [{ id: 'node', x: 60, z: 60, hp: 182, maxHp: 254, empDuration: 4.5 }],
+    },
+    caches: { neutralEntities: [{ id: 8, type: 'sentry_mech', x: 10, z: 10, hp: 200, maxHp: 350 }] },
+    worldMechanics: { maglev: { waystations: [{ id: 'station_3', x: 26, z: 26, owner: 0, captureProgress: 0.73 }] } },
+  };
+  try {
+    for (const locale of SUPPORTED_LOCALES) {
+      await setLocaleForTest(locale);
+      const vent = siteReadout(sim, { kind: 'geovent', id: 'vent' }, 0)!;
+      const relay = siteReadout(sim, { kind: 'transformer', id: 'node' }, 0)!;
+      const station = siteReadout(sim, { kind: 'waystation', id: 'station_3' }, 0)!;
+      const guardian = siteReadout(sim, { kind: 'neutral_guard', id: 8 }, 0)!;
+      assert.match(vent.barText, /9/);
+      assert.match(vent.benefit, /30/);
+      assert.equal(relay.barText, '182 / 254');
+      assert.match(station.detail, /180/);
+      assert.equal(station.barText, '73%');
+      for (const item of [vent, relay, station, guardian]) {
+        const row = [
+          item.title,
+          item.subtitle,
+          item.detail,
+          item.ringBadge,
+          item.barLabel,
+          item.barText,
+          item.benefit,
+          item.howToUse,
+          ...item.badges,
+        ].join(' ');
+        assert.doesNotMatch(row, /\{\w+\}|uiHud\.|NaN|undefined/);
+        if (locale !== 'en')
+          assert.doesNotMatch(
+            row,
+            /\b(?:Eruption|guarded|Waystation|Sentry Mech|Hold|Your Control|stuns|power|vent)\b/i
+          );
+      }
+    }
+  } finally {
+    await setLocaleForTest(previous);
+  }
 });
