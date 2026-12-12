@@ -525,7 +525,6 @@ export class FrontMapBrowserController {
     this.btnChangeMap?.addEventListener('click', () => {
       if (this._cb.isGuestReadonly()) return;
       this._cb.onUiClick?.();
-      this.open();
       this._cb.onOpenBrowserView();
     });
 

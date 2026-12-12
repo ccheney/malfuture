@@ -281,6 +281,32 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
     assert.equal(stepModeMapPool(skirmishPool.presetMaps, 'procedural', 1)?.id, first.id);
   });
 
+  test('closed-lobby match updates skip map generation until setup is opened', () => {
+    const dom = installMapBrowserHarness();
+    try {
+      const dialogs = new DialogsController();
+      const rendered: string[] = [];
+      dialogs._renderMapPreviewCanvas = () => {
+        rendered.push(dialogs.lobbyState.mapId);
+        return null;
+      };
+      dialogs.setSkirmishOptions({ mapId: 'bridgehead' });
+      assert.equal(dialogs.getSkirmishOptions().mapId, 'bridgehead');
+      assert.deepEqual(rendered, []);
+      dialogs.openSkirmish({ view: 'setup' });
+      assert.deepEqual(rendered, ['bridgehead']);
+      assert.equal(dom.get('lobby-map-cards').children.length, 0);
+      dialogs.setSkirmishOptions({ mapId: 'caldera' });
+      assert.deepEqual(rendered, ['bridgehead', 'caldera']);
+      dom.get('btn-change-map').click();
+      assert.equal(dom.get('lobby-map-cards').children.length, 28);
+      assert.equal(dom.get('maps-detail-name').textContent, dom.get('lobby-preview-name').textContent);
+      assert.deepEqual(rendered, ['bridgehead', 'caldera', 'caldera']);
+    } finally {
+      dom.restore();
+    }
+  });
+
   test('Battlefield column Prev/Next, Siege switch, two-click Map Browser selection, Custom Seed, and Escape work end-to-end', () => {
     const dom = installMapBrowserHarness();
     try {

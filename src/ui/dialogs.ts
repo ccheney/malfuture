@@ -4392,7 +4392,8 @@ export class DialogsController {
       this.frontMenu?.renderBrief();
       this._syncContinueSlot?.();
     } else if (next === 'maps') {
-      this.frontMapBrowser?.renderBrowser();
+      if (prev === 'maps') this.frontMapBrowser?.renderBrowser();
+      else this.frontMapBrowser?.open();
     } else if (next === 'setup') {
       this.frontMapBrowser?.syncBattlefieldColumn();
     }
@@ -5358,7 +5359,7 @@ export class DialogsController {
     if (this.lobbyMutatorsPane) this.lobbyMutatorsPane.hidden = active !== 'mutators';
   }
 
-  _renderLobbyAll(): void {
+  _renderLobbyAll(drawPreview = true): void {
     this._renderMultiplayerChrome();
     this._renderSiegePanel();
     this._renderMonolithPanel();
@@ -5366,7 +5367,8 @@ export class DialogsController {
     this._renderNomadicPanel();
     this._renderGauntletPanel();
     this._renderMapTabs();
-    this._renderMapCards();
+    if (drawPreview) this._renderMapCards();
+    else this._cancelCardQueue();
     this._renderProceduralControls();
     this._briefSlot = 0;
     this._renderRoster();
@@ -5378,7 +5380,7 @@ export class DialogsController {
       const isGuest = this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest';
       this.frontRoom?.syncGuestReadonlyControls(isGuest, { mutatorsHost: this.lobbyMutatorsHost });
     }
-    this._renderMapPreview();
+    this._renderMapPreview(drawPreview);
     this.frontMapBrowser?.syncBattlefieldColumn();
     this._renderSummaryPill();
     this.syncMatchHistoryBadge();
@@ -5975,6 +5977,9 @@ export class DialogsController {
   _renderMapCards(): void {
     if (!this.lobbyMapCards) return;
     if (this.frontMapBrowser) {
+      // The full-screen browser builds its grid and detail preview on open.
+      // Inline map lists have no separate view and still need live updates.
+      if (this.frontMapBrowser.root && this.frontViewHost?.currentView !== 'maps') return;
       this.frontMapBrowser.renderBrowser();
       return;
     }
@@ -7013,7 +7018,7 @@ export class DialogsController {
     }
   }
 
-  _renderMapPreview() {
+  _renderMapPreview(drawCanvas = true) {
     if (this._previewDebounceTimer) {
       clearTimeout(this._previewDebounceTimer);
       this._previewDebounceTimer = null;
@@ -7085,7 +7090,7 @@ export class DialogsController {
 
     // Draw fast previewOnly map onto #lobby-map-preview
     const canvas = this.lobbyPreviewCanvas;
-    if (!canvas) return;
+    if (!canvas || !drawCanvas) return;
     const previewMap = this._renderMapPreviewCanvas(canvas);
     if (isProc && this.lobbyPreviewTag && previewMap?.proceduralConfig?.archetypeLabel) {
       this.lobbyPreviewTag.textContent = previewMap.proceduralConfig.archetypeLabel;
@@ -8054,7 +8059,10 @@ export class DialogsController {
       }
     }
 
-    this._renderLobbyAll();
+    // Starting or restoring a match also updates the next lobby setup. Keep
+    // slot normalization and text in sync, but don't generate a second map
+    // behind a closed dialog. openSkirmish draws it before showing the lobby.
+    this._renderLobbyAll(Boolean(this.skirmishDialog?.open));
   }
 
   openSkirmish({
