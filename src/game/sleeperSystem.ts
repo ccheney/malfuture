@@ -9,6 +9,7 @@
  *  - `exposeInRadius(wx, wz, radius, duration)` reveals stealthed enemy sleepers.
  */
 
+import { popupText } from './simTextKeys.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { BUILDINGS, getDefName, getDefShort, resolveBuildingDef } from './config.js';
 import type { BuildingState, SimulationLike, TeamState, UnitState } from './types.js';
@@ -476,7 +477,13 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
       });
       const sShort = getDefShort(BUILDINGS.sleeper, sFac).toUpperCase();
       const sName = getDefName(BUILDINGS.sleeper, sFac).toUpperCase();
-      this._emitPopup(`${sShort} SPRUNG!`, s.x, s.z, s.team, '#38e8ff');
+      this._emitPopup(
+        popupText('popup.sprung', { name: sShort, buildingId: 'sleeper', faction: sFac }),
+        s.x,
+        s.z,
+        s.team,
+        '#38e8ff'
+      );
       this._emitAudio('sleeper_sprung', { x: s.x, z: s.z, team: s.team, sleeperId: s.id });
       const fog = ((typeof sim.getTeamFog === 'function' && lt >= 0 ? sim.getTeamFog(lt) : null) ||
         (sim as { fog?: unknown }).fog) as { isWorldVisible?: (x: number, z: number) => boolean } | null | undefined;
@@ -558,7 +565,7 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
           s.state = s.battery > 0 ? 'armed' : 'depleted';
           s.stealthed = s.state === 'armed';
           if (s.state === 'armed') {
-            this._emitPopup('SLEEPER ARMED', s.x, s.z, s.team, '#62f5ff');
+            this._emitPopup(popupText('popup.sleeper'), s.x, s.z, s.team, '#62f5ff');
           }
         }
       } else if (s.state === 'armed') {

@@ -2,6 +2,7 @@
  * Weapon damage resolution, splash damage, unit/building destruction, crystal bursts, and wreckage scrap drops.
  */
 
+import { popupText } from '../simTextKeys.js';
 import { destructionStyle } from '../destructionStyle.js';
 import { beginBreakup, beginUnitBreakup } from './structuralDebris.js';
 import { spillCargo } from './cargoSpill.js';
@@ -117,7 +118,7 @@ function depositKillRecoveryScrap(
   const addedRounded = Math.round(added);
   if (addedRounded > 0) {
     sim.popups.push({
-      text: `+${addedRounded} SCRAP`,
+      ...popupText('economy.rawScrapPopup', { amount: addedRounded }),
       x,
       y,
       z,

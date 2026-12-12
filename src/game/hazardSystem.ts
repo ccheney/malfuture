@@ -14,6 +14,7 @@
  *     combined with Cryo-Coolant slowdown.
  */
 
+import { popupText } from './simTextKeys.js';
 import { breakWorldStructure } from './sim/structuralDebris.js';
 import { destructionStyle } from './destructionStyle.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
@@ -566,7 +567,7 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
     target.sealed = true;
     target.steamTimer = 0;
     this._netVer++;
-    this._emitPopup('CRYO LEAK SEALED!', target.pumpX, target.pumpZ, engineer.team, '#54d9ff');
+    this._emitPopup(popupText('popup.cryo'), target.pumpX, target.pumpZ, engineer.team, '#54d9ff');
     this._emitAudio('cryo_sealed', { x: target.pumpX, z: target.pumpZ, leakId: target.id, team: engineer.team });
     return target;
   }
@@ -591,7 +592,7 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
           life: 1.5,
           maxLife: 1.5,
         });
-        this._emitPopup('CRYO FLASH-BOIL!', c.x, c.z, 0, '#d8f6ff');
+        this._emitPopup(popupText('popup.boil'), c.x, c.z, 0, '#d8f6ff');
         this._emitAudio('cryo_flash_boil', { x: c.x, z: c.z, leakId: c.id });
       }
     }
@@ -675,7 +676,7 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
         life: 0.7,
         maxLife: 0.7,
       });
-      this._emitPopup('TRANSFORMER EMP ARC!', t.x, t.z, attacker?.team ?? 0, '#4de6ff');
+      this._emitPopup(popupText('popup.transformer'), t.x, t.z, attacker?.team ?? 0, '#4de6ff');
       this._emitAudio('transformer_emp', { x: t.x, z: t.z, transformerId: t.id });
     }
 
@@ -772,7 +773,7 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
       life: 0.75,
       maxLife: 0.75,
     });
-    this._emitPopup('GEOTHERMAL ERUPTION!', vent.x, vent.z, 0, '#ff8a3d');
+    this._emitPopup(popupText('popup.eruption'), vent.x, vent.z, 0, '#ff8a3d');
     this._emitAudio('geovent_eruption', { x: vent.x, z: vent.z, ventId: vent.id });
   }
 

@@ -4,6 +4,7 @@
  * Core Vault socketing, 3-tier Faction Apex Protocols, Base Heists, and Ascendance Victory.
  */
 
+import { popupText, type PopupText } from './simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { UNITS, FACTIONS } from './config.js';
 import type { BuildingState, RelicTeamBonuses, SimulationLike, TeamState, UnitState } from './types.js';
@@ -414,7 +415,7 @@ export class RelicSystem {
     }
   }
 
-  _emitPopup(text: string, x: number, z: number, team = 0, color = '#ffd94a'): void {
+  _emitPopup(text: string | PopupText, x: number, z: number, team = 0, color = '#ffd94a'): void {
     emitWorldPopup(this.sim, text, x, z, team, color, { yOffset: 3.0, life: 2.0 });
   }
 
@@ -529,9 +530,17 @@ export class RelicSystem {
       unit.hp = Math.min(unit.maxHp, unit.hp + Math.round(unit.maxHp * 0.35));
     }
 
-    this._emitPopup(isSapper ? 'SAPPER CORE GRAB!' : 'CORE ACQUIRED!', unit.x, unit.z, unit.team, '#ffd94a');
+    this._emitPopup(
+      isSapper ? popupText('popup.sapper') : popupText('popup.coreAcquired'),
+      unit.x,
+      unit.z,
+      unit.team,
+      '#ffd94a'
+    );
     this._emitAudio('relic_pickup', { x: unit.x, z: unit.z, team: unit.team, relicId: bestRelic.id });
-    this.sim?.pushAlert?.('relic', 'Singularity Core picked up!', unit.x, unit.z, unit.team);
+    this.sim?.pushAlert?.('relic', 'Singularity Core picked up!', unit.x, unit.z, unit.team, {
+      key: 'popup.coreAcquired',
+    });
     {
       const lt = this.sim?.localTeam ?? 0;
       const isEnemy = this.sim?.isEnemyTeam ? this.sim.isEnemyTeam(lt, unit.team) : unit.team !== lt;
@@ -585,7 +594,7 @@ export class RelicSystem {
     this._netVer++;
 
     this._triggerDropShockwave(relic.x, relic.y, relic.z, prevTeam, unitId);
-    this._emitPopup('CORE DROPPED!', relic.x, relic.z, prevTeam >= 0 ? prevTeam : 0, '#ff9c38');
+    this._emitPopup(popupText('popup.coreDropped'), relic.x, relic.z, prevTeam >= 0 ? prevTeam : 0, '#ff9c38');
     this._emitAudio('relic_dropped', { x: relic.x, z: relic.z, reason, relicId: relic.id });
     {
       // The synced stamp ignores the viewer: it moves only when the per-core throttle voices the drop.
@@ -708,9 +717,18 @@ export class RelicSystem {
 
     const total = this.getTeamCoreCount(unit.team);
     const displayCap = Math.max(this.relics.length, total);
-    this._emitPopup(`CORE SOCKETED (${total}/${displayCap})`, building.x, building.z, unit.team, '#3ef7ff');
+    this._emitPopup(
+      popupText('popup.socketed', { count: total, cap: displayCap }),
+      building.x,
+      building.z,
+      unit.team,
+      '#3ef7ff'
+    );
     this._emitAudio('relic_secured', { x: building.x, z: building.z, team: unit.team, totalCores: total });
-    this.sim?.pushAlert?.('relic', `Singularity Core socketed (${total} active)!`, building.x, building.z, unit.team);
+    this.sim?.pushAlert?.('relic', `Singularity Core socketed (${total} active)!`, building.x, building.z, unit.team, {
+      key: 'popup.socketed',
+      params: { count: total, cap: displayCap },
+    });
     {
       const lt = this.sim?.localTeam ?? 0;
       const isEnemy = this.sim?.isEnemyTeam ? this.sim.isEnemyTeam(lt, unit.team) : unit.team !== lt;
@@ -763,7 +781,7 @@ export class RelicSystem {
     if (released.length > 0) {
       this._netVer++;
       this._emitPopup(
-        reason === 'heist' ? 'CORES EJECTED!' : 'CORE RELEASED!',
+        reason === 'heist' ? popupText('popup.ejected') : popupText('popup.released'),
         building.x ?? released[0].x,
         building.z ?? released[0].z,
         building.team ?? 0,
@@ -826,7 +844,7 @@ export class RelicSystem {
       life: 0.7,
       maxLife: 0.7,
     });
-    this._emitPopup('CORE HEIST!', building.x, building.z, sapper.team, '#3ef7ff');
+    this._emitPopup(popupText('popup.heist'), building.x, building.z, sapper.team, '#3ef7ff');
     this._emitAudio('relic_stolen', {
       x: building.x,
       z: building.z,
@@ -962,7 +980,7 @@ export class RelicSystem {
     }
 
     emitKineticImpactEffect(this.sim, pos.x, pos.z, 4.5, 0.4, 0.65);
-    this._emitPopup('ORBITAL DROP-BUNKER!', pos.x, pos.z, team, '#e8b339');
+    this._emitPopup(popupText('popup.bunker'), pos.x, pos.z, team, '#e8b339');
     this._emitAudio('orbital_impact', { x: pos.x, z: pos.z, team });
     return spawned.length > 0;
   }

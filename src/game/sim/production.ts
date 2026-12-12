@@ -2,6 +2,7 @@
  * Unit/building production queues, research upgrades, veterancy promotion, unit spawning, and visual queue sync.
  */
 
+import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import {
   BUILDINGS,
@@ -296,7 +297,11 @@ export const productionMethods = {
               const yard = this.buildings.find((b) => b.team === team && b.type === 'yard' && b.hp > 0);
               const yardFac = this._getTeamFactionId(team);
               this.popups.push({
-                text: `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, yardFac)}!`,
+                ...popupText('popup.popCap', {
+                  name: getDefShort(BUILDINGS.yard, yardFac),
+                  buildingId: 'yard',
+                  faction: yardFac,
+                }),
                 x: yard?.x ?? 24,
                 y: (yard?.y ?? 0) + 3.4,
                 z: yard?.z ?? 24,
@@ -310,7 +315,11 @@ export const productionMethods = {
                 `Population Cap reached — Upgrade ${getDefName(BUILDINGS.yard, yardFac)}!`,
                 yard?.x ?? 24,
                 yard?.z ?? 24,
-                team
+                team,
+                {
+                  key: 'popup.popCap',
+                  params: { name: getDefName(BUILDINGS.yard, yardFac), buildingId: 'yard', faction: yardFac },
+                }
               );
             }
             return false;
@@ -547,7 +556,7 @@ export const productionMethods = {
       }
       if (sampleBld && team === (this.localTeam ?? 0)) {
         this.popups.push({
-          text: newTier >= 3 ? 'CITADEL WALLS T3!' : 'WALLS TIER 2!',
+          ...popupText(newTier >= 3 ? 'popup.walls3' : 'popup.walls2'),
           x: sampleBld.x,
           y: (sampleBld.y ?? 0) + 3.2,
           z: sampleBld.z,
@@ -571,7 +580,11 @@ export const productionMethods = {
         const rDef = RESEARCH[researchId];
         if (anchorBld) {
           this.popups.push({
-            text: `${rDef?.short || 'EDICT'} UNLOCKED!`,
+            ...popupText('popup.unlocked', {
+              name: rDef?.short || 'EDICT',
+              researchId,
+              faction: this._getTeamFactionId(team),
+            }),
             x: anchorBld.x,
             y: (anchorBld.y ?? 0) + 3.4,
             z: anchorBld.z,
@@ -602,7 +615,7 @@ export const productionMethods = {
       unit.vetRank = targetRank;
       this._recalcUnitStats(unit);
       this.popups.push({
-        text: 'PROMOTED ★!',
+        ...popupText('popup.promoted'),
         x: unit.x,
         y: (unit.y ?? 0) + 2.6,
         z: unit.z,
@@ -662,7 +675,10 @@ export const productionMethods = {
             const yard = this.buildings.find((b) => b.team === t && b.type === 'yard');
             const bName =
               getDefName(bDef || BUILDINGS[item.type], this._getTeamFactionId(t)) || BUILDINGS[item.type].name;
-            this.pushAlert('ready', `${bName} ready to place`, yard?.x || 24, yard?.z || 134, t);
+            this.pushAlert('ready', `${bName} ready to place`, yard?.x || 24, yard?.z || 134, t, {
+              key: 'alert.buildingReady',
+              params: { building: bName, buildingId: item.type, faction: this._getTeamFactionId(t) },
+            });
           }
         }
       }
@@ -683,7 +699,10 @@ export const productionMethods = {
               const yard = this.buildings.find((b) => b.team === t && b.hp > 0);
               const rDef = resolveResearchDef(resId, ts.faction) || RESEARCH[resId];
               const rName = (rDef && getDefName(rDef, this._getTeamFactionId(t))) || rDef?.name || resId;
-              this.pushAlert('research', `${rName} complete!`, yard?.x || 24, yard?.z || 134, t);
+              this.pushAlert('research', `${rName} complete!`, yard?.x || 24, yard?.z || 134, t, {
+                key: 'alert.researchComplete',
+                params: { research: rName, researchId: resId, faction: this._getTeamFactionId(t) },
+              });
               this._emitAudioEvent({
                 kind: 'announce',
                 cue: 'research_complete',

@@ -15,6 +15,7 @@
  *     and only while the `diplomacy` match rule is on (`canUseDiplomacy`)
  */
 
+import { popupText, type PopupText } from './simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
 import { BUILDINGS, FACTIONS, UNITS, getDefName, getDefShort, getDirectiveText, resolveBuildingDef } from './config.js';
 import type {
@@ -977,7 +978,7 @@ export class StrategySystem {
     return isTeamAlly(this.sim, teamA, teamB);
   }
 
-  _emitPopup(text: string, x: number, z: number, team = 0, color = '#7ef0ff'): void {
+  _emitPopup(text: string | PopupText, x: number, z: number, team = 0, color = '#7ef0ff'): void {
     emitWorldPopup(this.sim, text, x, z, team, color);
   }
 
@@ -1893,7 +1894,7 @@ export class StrategySystem {
     });
     this._netVer++;
     this.towAuto.noteLatched(rigUnit.id);
-    this._emitPopup('TOW LATCHED', rigUnit.x, rigUnit.z, rigUnit.team, '#ffc14d');
+    this._emitPopup(popupText('popup.tow'), rigUnit.x, rigUnit.z, rigUnit.team, '#ffc14d');
     return { ok: true, rigId: rigUnit.id, targetKind: foundKind, targetId: foundObj.id };
   }
 
@@ -1925,7 +1926,7 @@ export class StrategySystem {
     target.harpoonedById = rigUnit.id;
     rigUnit.harpoonCooldown = TOWRIG_HARPOON_COOLDOWN;
     this._netVer++;
-    this._emitPopup('HARPOONED! (-60% SPD)', target.x, target.z, rigUnit.team, '#ff8533');
+    this._emitPopup(popupText('popup.harpooned'), target.x, target.z, rigUnit.team, '#ff8533');
     this._emitAudio('tow_harpoon', {
       team: rigUnit.team,
       rigId: rigUnit.id,
@@ -2123,7 +2124,7 @@ export class StrategySystem {
         rig.towingTargetKind = null;
         this.activeTows.splice(i, 1);
         this._emitPopup(
-          `+${awardScrap} SCRAP & BLUEPRINT BUFF (+10% DMG)`,
+          popupText('popup.blueprint', { amount: awardScrap }),
           deliveredTo.x,
           deliveredTo.z,
           rig.team,
@@ -2334,7 +2335,7 @@ export class StrategySystem {
     b.lockdownTimer = LOCKDOWN_DURATION;
     b.lockdownArmorMult = 1.0 / (1.0 - LOCKDOWN_DR);
 
-    this._emitPopup('COMPOUND LOCKDOWN (+60% ARMOR)', b.x, b.z, team, '#78c8ff');
+    this._emitPopup(popupText('popup.lockdown'), b.x, b.z, team, '#78c8ff');
     this._emitAudio('building_lockdown', { team, buildingId: b.id, x: b.x, z: b.z });
     return { ok: true, buildingId: b.id, timer: LOCKDOWN_DURATION, armorDR: LOCKDOWN_DR };
   }
@@ -2392,7 +2393,13 @@ export class StrategySystem {
       }
     }
 
-    this._emitPopup(`FACTORY SABOTAGED! (-$${leakedCredits})`, enemyFactory.x, enemyFactory.z, sapper.team, '#ff9f43');
+    this._emitPopup(
+      popupText('popup.sabotage', { amount: leakedCredits }),
+      enemyFactory.x,
+      enemyFactory.z,
+      sapper.team,
+      '#ff9f43'
+    );
     this._emitAudio('factory_sabotaged', {
       team: sapper.team,
       victimTeam: enemyFactory.team,
@@ -2448,7 +2455,13 @@ export class StrategySystem {
     const fac = this.sim?.teams?.[team]?.faction || 'ironbloom';
     const wonderShort = getDefShort(BUILDINGS.wonder, fac).toUpperCase();
     const wonderName = getDefName(BUILDINGS.wonder, fac).toUpperCase();
-    this._emitPopup(`${wonderShort} STAGE ${nextStage}/3`, b.x, b.z, team, '#ffe866');
+    this._emitPopup(
+      popupText('popup.wonder', { name: wonderShort, stage: nextStage, buildingId: 'wonder', faction: fac }),
+      b.x,
+      b.z,
+      team,
+      '#ffe866'
+    );
     this._emitAudio('wonder_stage', { team, buildingId: b.id, stage: nextStage, x: b.x, z: b.z });
     (
       this.sim?.doomsday as

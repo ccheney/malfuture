@@ -2,6 +2,7 @@
  * Unit spatial grid, separation steering, unit update loop, engineer actions, combat targeting, and path following.
  */
 
+import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
 import { REPAIR_CONFIG, BUILDINGS, UNITS, VETERANCY } from '../config.js';
 import type { CoverField, WeaponDef } from '../types.js';
@@ -769,7 +770,7 @@ export const combatMethods = {
           maxLife: 0.6,
         });
         this.popups.push({
-          text: 'CAPTURED!',
+          ...popupText('popup.captured'),
           x: target.x,
           y: target.y + 3.2,
           z: target.z,
@@ -778,7 +779,9 @@ export const combatMethods = {
           life: 1.8,
           maxLife: 1.8,
         });
-        this.pushAlert('capture', 'STRUCTURE CAPTURED!', target.x, target.z, u.team);
+        this.pushAlert('capture', 'STRUCTURE CAPTURED!', target.x, target.z, u.team, {
+          key: 'alert.structureCaptured',
+        });
         this.pushAudioEvent('capture', { x: target.x, z: target.z, team: u.team });
         const lt = this.localTeam ?? 0;
         if (lt < 0 || this.isAllyTeam(lt, u.team) || this.isAllyTeam(lt, prevTeam)) {

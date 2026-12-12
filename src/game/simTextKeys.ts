@@ -26,6 +26,98 @@ export type NetKickCode = 'HOST_RECLAIMED_SLOT' | 'PLAYER_COUNT_REDUCED' | 'REMO
 
 export type WorkerPathBlockedCode = 'no_path' | 'blocked';
 
+const POPUP_TEMPLATES = {
+  'popup.corrosion': 'CORROSION!',
+  'popup.windCrash': 'WIND CRASH!',
+  'popup.swarmDown': 'SWARM DOWN \u00d7{count}',
+  'popup.intercept': 'EMP INTERCEPT \u00d7{count}',
+  'popup.captured': 'CAPTURED!',
+  'popup.promoted': 'PROMOTED \u2605!',
+  'popup.popCap': 'POP CAP \u2014 UPGRADE {name}!',
+  'popup.walls3': 'CITADEL WALLS T3!',
+  'popup.walls2': 'WALLS TIER 2!',
+  'popup.unlocked': '{name} UNLOCKED!',
+  'popup.upgrade': 'UPGRADE -${cost}',
+  'popup.packing': 'PACKING TO MCV...',
+  'popup.packed': 'PACKED TO MCV!',
+  'popup.maxYards': 'MAX YARDS ({count}) REACHED!',
+  'popup.clearGround': 'CLEAR {w}x{h} GROUND TO DEPLOY!',
+  'popup.deployYard': 'YARD DEPLOYING!',
+  'popup.orbitFull': 'ORBIT FULL \u2014 LAUNCH WHEN A PASS ENDS',
+  'popup.liftoff': 'LIFTOFF! STARSHIP STACK ASCENDING',
+  'popup.stageSeparation': 'STAGE SEPARATION',
+  'popup.arrayDeployed': 'STARSHIELD ARRAY DEPLOYED!',
+  'popup.boosterCaught': 'BOOSTER CAUGHT!',
+  'popup.shipCaught': 'STARSHIP CAUGHT!',
+  'popup.padLost': '{name} LOST \u2014 RECOVERY ABORTED',
+  'popup.restacked': 'STARSHIP RESTACKED \u2014 READY FOR PAYLOAD',
+  'popup.deorbit': 'STARSHIELD ARRAY DEORBITING \u2014 ATMOSPHERIC BURN-UP',
+  'popup.stackReady': 'STARSHIP STACK READY \u2014 LOAD STARSHIELD ARRAY',
+  'popup.payloadReady': 'STARSHIELD PAYLOAD ARMED \u2014 READY TO LAUNCH',
+  'popup.yardOnline': '{name} ONLINE ({cap} POP)!',
+  'popup.facilityOnline': '{name} T{tier} ONLINE ({rate} {resource}/s)!',
+  'popup.storageOnline': '{name} T2 ONLINE (+10,000 {resource})!',
+  'popup.tow': 'TOW LATCHED',
+  'popup.harpooned': 'HARPOONED! (-60% SPD)',
+  'popup.blueprint': '+{amount} SCRAP & BLUEPRINT BUFF (+10% DMG)',
+  'popup.lockdown': 'COMPOUND LOCKDOWN (+60% ARMOR)',
+  'popup.sabotage': 'FACTORY SABOTAGED! (-${amount})',
+  'popup.wonder': '{name} STAGE {stage}/3',
+  'popup.pod': 'ORBITAL DROP-POD!',
+  'popup.vault': 'VAULT UNLOCKED!',
+  'popup.alloy': '+{amount} ALLOY!',
+  'popup.shield': 'NANO OVERSHIELD!',
+  'popup.shields': 'NANO OVERSHIELD ({count})!',
+  'popup.combatChip': 'COMBAT CHIP \u2605!',
+  'popup.recon': 'SAT-RECON BURST!',
+  'popup.rig': '+1 RECON RIG!',
+  'popup.droids': '+{count} DROID SQUAD!',
+  'popup.voltaic': 'VOLTAIC BLAST!',
+  'popup.vaultCore': 'VAULT CORE UNEARTHED!',
+  'popup.vaultTech': 'TECH UNLOCKED: {name}!',
+  'popup.jackpot': 'JACKPOT! +${vtx} / +{alloy} ALLOY',
+  'popup.decoy': '\u26a0 VOLTAIC DECOY!',
+  'popup.sapper': 'SAPPER CORE GRAB!',
+  'popup.coreAcquired': 'CORE ACQUIRED!',
+  'popup.coreDropped': 'CORE DROPPED!',
+  'popup.socketed': 'CORE SOCKETED ({count}/{cap})',
+  'popup.ejected': 'CORES EJECTED!',
+  'popup.released': 'CORE RELEASED!',
+  'popup.heist': 'CORE HEIST!',
+  'popup.bunker': 'ORBITAL DROP-BUNKER!',
+  'popup.sprung': '{name} SPRUNG!',
+  'popup.sleeper': 'SLEEPER ARMED',
+  'popup.cryo': 'CRYO LEAK SEALED!',
+  'popup.boil': 'CRYO FLASH-BOIL!',
+  'popup.transformer': 'TRANSFORMER EMP ARC!',
+  'popup.eruption': 'GEOTHERMAL ERUPTION!',
+  'popup.spire': 'OVERWATCH SPIRE ONLINE (24-TILE RADAR)',
+  'popup.gantry': 'NANO-GANTRY ONLINE (+2.5 HP/s REPAIR)',
+  'popup.dropPad': 'SKYDROP PAD ONLINE (FREE PODS)',
+  'popup.geo': 'GEO-REACTOR ONLINE (+{power} POWER)',
+  'popup.substation': 'SUBSTATION ONLINE (+{power} POWER)',
+  'popup.watchPost': 'WATCH POST ONLINE ({radius}-TILE RADAR)',
+  'popup.landmark': 'TECH LANDMARK CAPTURED!',
+  'popup.skydrop': 'SKYDROP SQUAD!',
+  'popup.maglev': 'MAGLEV DERAILED!',
+  'popup.viaduct': 'VIADUCT DESTROYED!',
+  'popup.causeway': 'CAUSEWAY DESTROYED!',
+  'popup.bridge': 'BRIDGE DESTROYED!',
+  'popup.holoViaduct': 'HOLO-VIADUCT ONLINE!',
+  'popup.holoCauseway': 'HOLO-CAUSEWAY ONLINE!',
+  'popup.holoBridge': 'HOLO-BRIDGE ONLINE!',
+  'popup.garrison': 'GARRISONED ({count}/{cap})',
+  'popup.evacuated': 'GARRISON EJECTED',
+  'popup.tunnelCollapse': 'TUNNEL PORTAL COLLAPSED!',
+  'popup.chokeCollapse': 'CHOKEPOINT COLLAPSED!',
+  'popup.tunnelClear': 'TUNNEL CLEARED!',
+  'popup.chokeClear': 'CHOKE CLEARED!',
+  'popup.waystation': 'WAYSTATION CAPTURED!',
+  'popup.cargo': '+{amount} CARGO ALLOY!',
+  'popup.supply': '+180 VTX / +65 ALLOY',
+  'popup.resonator': 'RESONATOR CLAIMED!',
+} as const;
+
 export const SIM_TEXT_TEMPLATES: Readonly<Record<string, string>> = Object.freeze({
   // Team fallback label
   teamLabel: 'TEAM {n}',
@@ -85,6 +177,8 @@ export const SIM_TEXT_TEMPLATES: Readonly<Record<string, string>> = Object.freez
   'economy.relayOnlineAlert': 'SALVAGE RELAY ONLINE (+{aly} ALY & +{scrap} SCRAP/s, +{vtx} VTX & +{raw} RAW/s)',
   'economy.relayLostPopup': 'RELAY LOST',
   'economy.useMcvRelocate': 'USE MCV [U] TO RELOCATE',
+
+  ...POPUP_TEMPLATES,
 
   // Combat & general alerts
   'alert.underAttack': 'UNDER ATTACK!',
@@ -164,4 +258,19 @@ export function netSystemChatEventToDescriptor(ev: NetSystemChatEvent): SimTextD
     name: ev.name,
     slot: ev.slotIndex + 1,
   });
+}
+
+/** Keep the canonical text for headless clients and the descriptor for each viewer's HUD. */
+export interface PopupText {
+  text: string;
+  textKey: string;
+  textParams?: SimTextParams;
+}
+
+export function popupText(
+  key: keyof typeof POPUP_TEMPLATES | 'economy.rawScrapPopup',
+  params?: SimTextParams
+): PopupText {
+  const text = interpolateSimTemplate(SIM_TEXT_TEMPLATES[key], params);
+  return params ? { text, textKey: key, textParams: params } : { text, textKey: key };
 }

@@ -2,6 +2,7 @@
  * Build influence fields, exit aprons, wall tiers/connections, crystal clearing, and building placement validation.
  */
 
+import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import * as CONFIG from '../config.js';
 import {
@@ -585,7 +586,7 @@ export const placementMethods = {
       }
       if (wallCreditRefund > 0) {
         this.popups.push({
-          text: `UPGRADE -$${Math.max(0, paidCredits - wallCreditRefund)}`,
+          ...popupText('popup.upgrade', { cost: Math.max(0, paidCredits - wallCreditRefund) }),
           x: (tx + 0.5) * TILE_SIZE,
           y: 2.4,
           z: (tz + 0.5) * TILE_SIZE,
@@ -693,7 +694,7 @@ export const placementMethods = {
         const addedScrap = Math.round(addedRaw * 10) / 10;
         if (addedScrap > 0) {
           this.popups.push({
-            text: `+${Math.round(addedScrap)} SCRAP`,
+            ...popupText('economy.rawScrapPopup', { amount: Math.round(addedScrap) }),
             x: cx,
             y: 2.6,
             z: cz,

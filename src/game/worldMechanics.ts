@@ -10,6 +10,7 @@
  *  7. Collapsible Urban Chokepoints
  */
 
+import { popupText, type PopupText } from './simTextKeys.js';
 import { breakWorldStructure } from './sim/structuralDebris.js';
 import { destructionStyle } from './destructionStyle.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
@@ -512,7 +513,7 @@ export class WorldMechanics {
     return this.maglev?.waypoints || [];
   }
 
-  _emitPopup(text: string, x: number, z: number, team = 0, color = '#3ef7ff'): void {
+  _emitPopup(text: string | PopupText, x: number, z: number, team = 0, color = '#3ef7ff'): void {
     emitWorldPopup(this.sim, text, x, z, team, color, { yOffset: 3.0, life: 1.9 });
   }
 
@@ -920,17 +921,13 @@ export class WorldMechanics {
       this.sim?.recalculateEconomy?.();
     }
 
-    const labelMap: Record<string, string> = {
-      overwatch_spire: 'OVERWATCH SPIRE ONLINE (24-TILE RADAR)',
-      nano_gantry: 'NANO-GANTRY ONLINE (+2.5 HP/s REPAIR)',
-      skydrop_pad: 'SKYDROP PAD ONLINE (FREE PODS)',
-      geo_reactor: `GEO-REACTOR ONLINE (+${TECH_LANDMARKS.geo_reactor.powerBonus} POWER)`,
-      substation: `SUBSTATION ONLINE (+${TECH_LANDMARKS.substation.powerBonus} POWER)`,
-      watch_post: `WATCH POST ONLINE (${TECH_LANDMARKS.watch_post.radarRadiusTiles}-TILE RADAR)`,
-    };
-    this._emitPopup(labelMap[target.type] || 'TECH LANDMARK CAPTURED!', target.x, target.z, team, '#3ef7ff');
+    const capture = landmarkCaptureText(target.type);
+    this._emitPopup(capture, target.x, target.z, team, '#3ef7ff');
     this._emitAudio('tech_captured', { x: target.x, z: target.z, team, landmarkType: target.type });
-    this.sim?.pushAlert?.('capture', labelMap[target.type] || 'Tech Landmark captured!', target.x, target.z, team);
+    this.sim?.pushAlert?.('capture', capture.text, target.x, target.z, team, {
+      key: capture.textKey,
+      params: capture.textParams,
+    });
     if (this.sim?.teams?.[team]?.isWaveDirector) {
       const short = lmCfg?.short || 'TECH LANDMARK';
       this.sim.pushAlertPing?.('capture', target.x, target.z, `HOSTILE SAPPER SEIZED ${short}`, null, 6.5);
@@ -1011,7 +1008,7 @@ export class WorldMechanics {
     }
 
     emitKineticImpactEffect(this.sim, pos.x, pos.z, 4.0, 0.32, 0.55);
-    this._emitPopup('SKYDROP SQUAD!', pos.x, pos.z, team, '#3ef7ff');
+    this._emitPopup(popupText('popup.skydrop'), pos.x, pos.z, team, '#3ef7ff');
     this._emitAudio('orbital_impact', { x: pos.x, z: pos.z, team });
     return spawned.length > 0;
   }
@@ -1034,7 +1031,7 @@ export class WorldMechanics {
     if (train.hp <= 0 || isEmp) {
       train.state = 'derailed';
       train.derailTimer = 16.0;
-      this._emitPopup('MAGLEV DERAILED!', train.x, train.z, opts.attacker?.team ?? 0, '#ff9c38');
+      this._emitPopup(popupText('popup.maglev'), train.x, train.z, opts.attacker?.team ?? 0, '#ff9c38');
       this._emitAudio('explosion', { x: train.x, z: train.z, radius: 3.5, big: true });
       this.sim?.pushEffect?.({
         type: 'explosion',
@@ -1178,7 +1175,11 @@ export class WorldMechanics {
       maxLife: 0.85,
     });
     const label =
-      b.kind === 'viaduct' ? 'VIADUCT DESTROYED!' : b.kind === 'causeway' ? 'CAUSEWAY DESTROYED!' : 'BRIDGE DESTROYED!';
+      b.kind === 'viaduct'
+        ? popupText('popup.viaduct')
+        : b.kind === 'causeway'
+          ? popupText('popup.causeway')
+          : popupText('popup.bridge');
     this._emitPopup(label, b.x, b.z, this.sim?.localTeam ?? 0, '#ff4545');
     this._emitAudio('bridge_collapse', { x: b.x, z: b.z, bridgeId: b.id });
     this._emitAudio('bridge_destroyed', { x: b.x, z: b.z, bridgeId: b.id });
@@ -1244,10 +1245,10 @@ export class WorldMechanics {
     });
     const holoLabel =
       target.kind === 'viaduct'
-        ? 'HOLO-VIADUCT ONLINE!'
+        ? popupText('popup.holoViaduct')
         : target.kind === 'causeway'
-          ? 'HOLO-CAUSEWAY ONLINE!'
-          : 'HOLO-BRIDGE ONLINE!';
+          ? popupText('popup.holoCauseway')
+          : popupText('popup.holoBridge');
     this._emitPopup(holoLabel, target.x, target.z, sapper.team, '#3ef7ff');
     this._emitAudio('bridge_holo', { x: target.x, z: target.z, team: sapper.team, bridgeId: target.id });
     return target;
@@ -1300,7 +1301,13 @@ export class WorldMechanics {
     }
 
     const spMaxOcc = sp.maxOccupants ?? MAX_GARRISON_OCCUPANTS;
-    this._emitPopup(`GARRISONED (${sp.occupants.length}/${spMaxOcc})`, sp.x, sp.z, unit.team, '#a8ff4a');
+    this._emitPopup(
+      popupText('popup.garrison', { count: sp.occupants.length, cap: spMaxOcc }),
+      sp.x,
+      sp.z,
+      unit.team,
+      '#a8ff4a'
+    );
     return true;
   }
 
@@ -1346,7 +1353,7 @@ export class WorldMechanics {
     sp.occupants.length = 0;
     sp.owner = -1;
     this._netVer++;
-    this._emitPopup('GARRISON EJECTED', sp.x, sp.z, team, '#f5c438');
+    this._emitPopup(popupText('popup.evacuated'), sp.x, sp.z, team, '#f5c438');
     return ejected;
   }
 
@@ -1527,7 +1534,7 @@ export class WorldMechanics {
       maxLife: 0.7,
     });
     this._emitPopup(
-      c.kind === 'tunnel' ? 'TUNNEL PORTAL COLLAPSED!' : 'CHOKEPOINT COLLAPSED!',
+      c.kind === 'tunnel' ? popupText('popup.tunnelCollapse') : popupText('popup.chokeCollapse'),
       c.x,
       c.z,
       attacker?.team ?? this.sim?.localTeam ?? 0,
@@ -1552,7 +1559,7 @@ export class WorldMechanics {
       this.sim.depositAlloy(attacker.team!, 45, { silent: true });
     }
     this._emitPopup(
-      c.kind === 'tunnel' ? 'TUNNEL CLEARED!' : 'CHOKE CLEARED!',
+      c.kind === 'tunnel' ? popupText('popup.tunnelClear') : popupText('popup.chokeClear'),
       c.x,
       c.z,
       attacker?.team ?? this.sim?.localTeam ?? 0,
@@ -1716,7 +1723,7 @@ export class WorldMechanics {
       if (ws.passCooldown > 0) ws.passCooldown = Math.max(0, ws.passCooldown - dt);
       const res = this._updateCapturePoint(ws, 4.8, 3.0, dt);
       if (res.captured) {
-        this._emitPopup('WAYSTATION CAPTURED!', ws.x, ws.z, ws.owner, '#f5c438');
+        this._emitPopup(popupText('popup.waystation'), ws.x, ws.z, ws.owner, '#f5c438');
         this._emitAudio('capture', { x: ws.x, z: ws.z, team: ws.owner });
       }
     }
@@ -1730,7 +1737,7 @@ export class WorldMechanics {
         if (!u || u.hp <= 0 || u.team < 0) continue;
         if (Math.hypot(u.x - drop.x, u.z - drop.z) <= 2.6) {
           sim?.depositAlloy?.(u.team, drop.alloy, { silent: true });
-          this._emitPopup(`+${drop.alloy} CARGO ALLOY!`, drop.x, drop.z, u.team, '#f5c438');
+          this._emitPopup(popupText('popup.cargo', { amount: drop.alloy }), drop.x, drop.z, u.team, '#f5c438');
           this.maglev.cargoDrops.splice(i, 1);
           break;
         }
@@ -1826,7 +1833,7 @@ export class WorldMechanics {
           } else {
             ts.alloy = (ts.alloy || 0) + 65;
           }
-          this._emitPopup('+180 VTX / +65 ALLOY', ws.x, ws.z, ws.owner, '#ffd94a');
+          this._emitPopup(popupText('popup.supply'), ws.x, ws.z, ws.owner, '#ffd94a');
           this._emitAudio('maglev_horn', { x: train.x, z: train.z, team: ws.owner });
         } else {
           this._emitAudio('maglev_horn', { x: train.x, z: train.z, team: -1 });
@@ -1935,7 +1942,7 @@ export class WorldMechanics {
       const s = this.sacredSites[i];
       const res = this._updateCapturePoint(s, 5.2, 4.0, dt);
       if (res.captured) {
-        this._emitPopup('RESONATOR CLAIMED!', s.x, s.z, s.owner, '#c842ff');
+        this._emitPopup(popupText('popup.resonator'), s.x, s.z, s.owner, '#c842ff');
         this._emitAudio('capture', { x: s.x, z: s.z, team: s.owner });
       }
     }
@@ -2418,5 +2425,24 @@ export class WorldMechanics {
     }
     this._netVer++;
     return true;
+  }
+}
+
+function landmarkCaptureText(type: string): PopupText {
+  switch (type) {
+    case 'overwatch_spire':
+      return popupText('popup.spire');
+    case 'nano_gantry':
+      return popupText('popup.gantry');
+    case 'skydrop_pad':
+      return popupText('popup.dropPad');
+    case 'geo_reactor':
+      return popupText('popup.geo', { power: TECH_LANDMARKS.geo_reactor.powerBonus });
+    case 'substation':
+      return popupText('popup.substation', { power: TECH_LANDMARKS.substation.powerBonus });
+    case 'watch_post':
+      return popupText('popup.watchPost', { radius: TECH_LANDMARKS.watch_post.radarRadiusTiles });
+    default:
+      return popupText('popup.landmark');
   }
 }

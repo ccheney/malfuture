@@ -8,6 +8,7 @@
  * - GPU-ready rootTexData (RGBA8 80x80) and instanced Float32Array (8 floats/crystal)
  */
 
+import { popupText, type SimTextDescriptor } from './simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, clamp, lerp } from '../engine/math.js';
 import { CRYSTAL_CONFIG, FACTIONS } from './config.js';
 import { BIOME, getSpawnZoneBounds } from './mapGen.js';
@@ -70,7 +71,7 @@ export interface CrystalSimLike extends Omit<SimulationLike, 'map'> {
   damageBuilding?: (building: BuildingState, dmg: number, source: unknown) => void;
   pushAudioEvent?: (kind: string, data?: Record<string, unknown>) => void;
   pushEffect?: (effect: Record<string, unknown>) => void;
-  pushAlert?: (kind: string, message: string, x: number, z: number, team: number) => void;
+  pushAlert?: (kind: string, message: string, x: number, z: number, team: number, desc?: SimTextDescriptor) => void;
 }
 
 export function getCrystalUnitValue(variant: number): number {
@@ -1497,7 +1498,7 @@ export function applyEnvironmentalHazards(sim: CrystalSimLike | null | undefined
           cs.corrosionAlertCooldown = 4.0;
           if (sim.popups) {
             sim.popups.push({
-              text: 'CORROSION!',
+              ...popupText('popup.corrosion'),
               x: u.x,
               y: (u.y ?? map.getHeightAtWorld(u.x, u.z)) + 2.2,
               z: u.z,
@@ -1508,7 +1509,9 @@ export function applyEnvironmentalHazards(sim: CrystalSimLike | null | undefined
             });
           }
           if (typeof sim.pushAlert === 'function') {
-            sim.pushAlert('corrosion', 'CORROSION! Unit taking Vitrix radiation!', u.x, u.z, lt);
+            sim.pushAlert('corrosion', 'CORROSION! Unit taking Vitrix radiation!', u.x, u.z, lt, {
+              key: 'alert.corrosion',
+            });
           }
         }
         if (typeof sim.damageUnit === 'function') {

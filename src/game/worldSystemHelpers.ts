@@ -5,7 +5,7 @@
 
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
-import type { SimTextDescriptor, SimTextParams } from './simTextKeys.js';
+import type { PopupText, SimTextDescriptor, SimTextParams } from './simTextKeys.js';
 import type { BuildingState, SimulationLike, TeamState, UnitState } from './types.js';
 
 export interface WorldPosInputLike {
@@ -305,7 +305,7 @@ export abstract class WorldSystemBase<TSim extends WorldBaseSimLike> {
   }
 
   _emitPopup(
-    text: string,
+    text: string | PopupText,
     x: number,
     z: number,
     team = 0,
@@ -322,7 +322,7 @@ export abstract class WorldSystemBase<TSim extends WorldBaseSimLike> {
 
 export function emitWorldPopup(
   sim: WorldPopupSimLike | null | undefined,
-  text: string,
+  text: string | PopupText,
   x: number,
   z: number,
   team = 0,
@@ -332,7 +332,7 @@ export function emitWorldPopup(
   if (!Array.isArray(sim?.popups)) return;
   const life = opts.life ?? 1.8;
   sim.popups.push({
-    text,
+    ...(typeof text === 'string' ? { text } : text),
     ...(opts.textKey ? { textKey: opts.textKey } : {}),
     ...(opts.textParams ? { textParams: { ...opts.textParams } } : {}),
     x,

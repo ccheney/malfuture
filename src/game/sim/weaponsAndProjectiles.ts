@@ -2,6 +2,7 @@
  * Weapon firing, projectile flight/interception, and projectile detonation.
  */
 
+import { popupText } from '../simTextKeys.js';
 import { withDeferredCargoSpills } from './cargoSpill.js';
 import { TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS, VETERANCY, resolveBuildingDef, resolveUnitDef } from '../config.js';
@@ -398,7 +399,7 @@ export const weaponsAndProjectilesMethods = {
       });
       if (killed > 0) {
         this.popups.push({
-          text: `SWARM DOWN ×${killed}`,
+          ...popupText('popup.swarmDown', { count: killed }),
           x: attacker.x,
           y: attacker.y + 3.4,
           z: attacker.z,

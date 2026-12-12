@@ -2,6 +2,7 @@
  * Building updates, power toggling, tactical commander powers, and orbital satellite lanes.
  */
 
+import { popupText, type PopupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
 import {
   REPAIR_CONFIG,
@@ -165,7 +166,7 @@ function emitMechazillaCatchFx(
   isLocal: boolean,
   pinYOffset: number,
   popupYOffset: number,
-  text: string,
+  message: PopupText,
   color: string
 ): void {
   sim.pushEffect({
@@ -180,7 +181,7 @@ function emitMechazillaCatchFx(
   sim._emitAudioEvent({ kind: 'mechazilla_catch', faction: facId, wx: r.padX, wz: r.padZ });
   if (isLocal) {
     sim.popups.push({
-      text,
+      ...message,
       x: r.padX,
       y: r.padY + popupYOffset,
       z: r.padZ,
@@ -876,7 +877,7 @@ export const buildingsAndPowersMethods = {
       });
       if (killedSwarms > 0) {
         this.popups.push({
-          text: `EMP INTERCEPT ×${killedSwarms}`,
+          ...popupText('popup.intercept', { count: killedSwarms }),
           x: gx,
           y: gy + 2.6,
           z: gz,
@@ -888,7 +889,10 @@ export const buildingsAndPowersMethods = {
       }
       this.pushAudioEvent('emp_shockwave', { x: gx, z: gz, team, big: true });
       const empName = getDefName(POWERS.emp_shockwave, this._getTeamFactionId(team)).toUpperCase();
-      this.pushAlert('power', `${empName} DEPLOYED!`, gx, gz, team);
+      this.pushAlert('power', `${empName} DEPLOYED!`, gx, gz, team, {
+        key: 'alert.powerDeployed',
+        params: { power: empName, powerId: 'emp_shockwave', faction: this._getTeamFactionId(team) },
+      });
       return true;
     }
 
@@ -960,7 +964,10 @@ export const buildingsAndPowersMethods = {
     });
     this.pushAudioEvent('catalyst_strike', { x: gx, z: gz, team });
     const catName = getDefName(POWERS.catalyst_strike, this._getTeamFactionId(team)).toUpperCase();
-    this.pushAlert('power', `${catName} INBOUND!`, gx, gz, team);
+    this.pushAlert('power', `${catName} INBOUND!`, gx, gz, team, {
+      key: 'doomsday.inboundShort',
+      params: { weapon: catName, powerId: 'catalyst_strike', faction: this._getTeamFactionId(team) },
+    });
     this.createCrater(gx, gz, 6.0, 1.55);
     this._damageNearbyProps(gx, gz, radius + 1.5, baseDmg * 1.15, attacker);
     this._damageGroundTrafficInRadius(gx, gz, radius + 2.0, baseDmg);
@@ -1149,7 +1156,7 @@ export const buildingsAndPowersMethods = {
       if (committed + LAUNCHPAD_CONFIG.maxPasses > LAUNCHPAD_CONFIG.maxOrbitPasses) {
         if (team === (this.localTeam ?? 0)) {
           this.popups.push({
-            text: 'ORBIT FULL — LAUNCH WHEN A PASS ENDS',
+            ...popupText('popup.orbitFull'),
             x: b.x,
             y: b.y + 5.2,
             z: b.z,
@@ -1197,7 +1204,7 @@ export const buildingsAndPowersMethods = {
       if (team === (this.localTeam ?? 0)) {
         this.pushAlertPing('recon', b.x, b.z, 'STARSHIP LAUNCHED — STARSHIELD DEPLOYING', 'rocket_launch');
         this.popups.push({
-          text: 'LIFTOFF! STARSHIP STACK ASCENDING',
+          ...popupText('popup.liftoff'),
           x: b.x,
           y: b.y + 5.2,
           z: b.z,
@@ -1265,7 +1272,7 @@ export const buildingsAndPowersMethods = {
               this._emitAudioEvent({ kind: 'stage_sep', faction: facId, wx: r.ship.x, wz: r.ship.z });
               if (isLocal) {
                 this.popups.push({
-                  text: 'STAGE SEPARATION',
+                  ...popupText('popup.stageSeparation'),
                   x: r.ship.x,
                   y: r.ship.y + 2.6,
                   z: r.ship.z,
@@ -1303,7 +1310,7 @@ export const buildingsAndPowersMethods = {
                   'sat_deploy'
                 );
                 this.popups.push({
-                  text: 'STARSHIELD ARRAY DEPLOYED!',
+                  ...popupText('popup.arrayDeployed'),
                   x: r.ship.x,
                   y: r.ship.y + 2.8,
                   z: r.ship.z,
@@ -1322,7 +1329,7 @@ export const buildingsAndPowersMethods = {
                 isLocal,
                 LAUNCHPAD_STACK.boosterHoverY + LAUNCHPAD_STACK.boosterPinY,
                 5.8,
-                'BOOSTER CAUGHT!',
+                popupText('popup.boosterCaught'),
                 '#ffbe2e'
               );
             } else if (ev === 'sonic_boom') {
@@ -1346,7 +1353,7 @@ export const buildingsAndPowersMethods = {
                 isLocal,
                 LAUNCHPAD_STACK.shipHoverY + LAUNCHPAD_STACK.shipPinY,
                 7.2,
-                'STARSHIP CAUGHT!',
+                popupText('popup.shipCaught'),
                 '#a8ff4a'
               );
             } else if (ev === 'booster_crash') {
@@ -1373,7 +1380,11 @@ export const buildingsAndPowersMethods = {
               });
               if (isLocal) {
                 this.popups.push({
-                  text: `${getDefShort(BUILDINGS.launchpad, facId).toUpperCase()} LOST — RECOVERY ABORTED`,
+                  ...popupText('popup.padLost', {
+                    name: getDefShort(BUILDINGS.launchpad, facId).toUpperCase(),
+                    buildingId: 'launchpad',
+                    faction: facId,
+                  }),
                   x: r.ship.x,
                   y: r.ship.y + 3.0,
                   z: r.ship.z,
@@ -1399,7 +1410,7 @@ export const buildingsAndPowersMethods = {
               pad.catchArmClose = ARM_CLOSE_READY;
               if (isLocal) {
                 this.popups.push({
-                  text: 'STARSHIP RESTACKED — READY FOR PAYLOAD',
+                  ...popupText('popup.restacked'),
                   x: pad.x,
                   y: pad.y + 4.4,
                   z: pad.z,
@@ -1510,7 +1521,7 @@ export const buildingsAndPowersMethods = {
                 6.0
               );
               this.popups.push({
-                text: 'STARSHIELD ARRAY DEORBITING — ATMOSPHERIC BURN-UP',
+                ...popupText('popup.deorbit'),
                 x: dropCx,
                 y: 12,
                 z: dropCz,
@@ -1636,7 +1647,7 @@ export const buildingsAndPowersMethods = {
           });
           if (teamId === (this.localTeam ?? 0)) {
             this.popups.push({
-              text: 'PACKED TO MCV!',
+              ...popupText('popup.packed'),
               x: bx,
               y: by + 2.8,
               z: bz,
@@ -1808,13 +1819,28 @@ export const buildingsAndPowersMethods = {
             yardTier: nextTier,
           });
           if (b.team === (this.localTeam ?? 0)) {
-            const popupText = isYardUpgrade
-              ? `${getYardTierName(nextTier, bFaction).toUpperCase()} ONLINE (${yardTierDef?.popCap || 75} POP)!`
+            const notice = isYardUpgrade
+              ? popupText('popup.yardOnline', {
+                  name: getYardTierName(nextTier, bFaction).toUpperCase(),
+                  tier: nextTier,
+                  faction: bFaction,
+                  cap: yardTierDef?.popCap || 75,
+                })
               : isFacilityUpgrade && facilitySpec
-                ? `${facilitySpec.name.toUpperCase()} T${nextTier} ONLINE (${facilitySpec.processRate} ${b.type === 'refinery' ? 'VTX' : 'ALY'}/s)!`
-                : b.type === 'silo'
-                  ? `${getDefName(BUILDINGS.silo, bFaction).toUpperCase()} T2 ONLINE (+10,000 VTX)!`
-                  : `${getDefName(BUILDINGS.alloysilo, bFaction).toUpperCase()} T2 ONLINE (+10,000 ALY)!`;
+                ? popupText('popup.facilityOnline', {
+                    name: facilitySpec.name.toUpperCase(),
+                    buildingId: b.type,
+                    faction: bFaction,
+                    tier: nextTier,
+                    rate: facilitySpec.processRate,
+                    resource: b.type === 'refinery' ? 'VTX' : 'ALY',
+                  })
+                : popupText('popup.storageOnline', {
+                    name: getDefName(BUILDINGS[b.type], bFaction).toUpperCase(),
+                    buildingId: b.type,
+                    faction: bFaction,
+                    resource: b.type === 'silo' ? 'VTX' : 'ALY',
+                  });
             const alertText = isYardUpgrade
               ? `${getYardTierName(nextTier, bFaction)} complete — Pop Cap ${yardTierDef?.popCap}`
               : isFacilityUpgrade && facilitySpec
@@ -1823,7 +1849,7 @@ export const buildingsAndPowersMethods = {
                   ? `${getDefName(BUILDINGS.silo, bFaction)} Tier 2 complete — +10,000 VTX cap`
                   : `${getDefName(BUILDINGS.alloysilo, bFaction)} Tier 2 complete — +10,000 Alloy cap`;
             this.popups.push({
-              text: popupText,
+              ...notice,
               x: b.x,
               y: b.y + 3.6,
               z: b.z,
@@ -1832,7 +1858,7 @@ export const buildingsAndPowersMethods = {
               life: 2.0,
               maxLife: 2.0,
             });
-            this.pushAlert('ready', alertText, b.x, b.z, b.team);
+            this.pushAlert('ready', alertText, b.x, b.z, b.team, { key: notice.textKey, params: notice.textParams });
             this._emitAudioEvent({
               kind: 'announce',
               cue: 'construction_complete',
@@ -1870,7 +1896,7 @@ export const buildingsAndPowersMethods = {
               b.catchArmClose = ARM_CLOSE_READY;
               if (b.team === (this.localTeam ?? 0)) {
                 this.popups.push({
-                  text: 'STARSHIP STACK READY — LOAD STARSHIELD ARRAY',
+                  ...popupText('popup.stackReady'),
                   x: b.x,
                   y: b.y + 4.4,
                   z: b.z,
@@ -1897,7 +1923,7 @@ export const buildingsAndPowersMethods = {
               });
               if (b.team === (this.localTeam ?? 0)) {
                 this.popups.push({
-                  text: 'STARSHIELD PAYLOAD ARMED — READY TO LAUNCH',
+                  ...popupText('popup.payloadReady'),
                   x: b.x,
                   y: b.y + 4.6,
                   z: b.z,

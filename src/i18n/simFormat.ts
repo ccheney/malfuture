@@ -31,12 +31,37 @@ import {
   type SimTextParams,
 } from '../game/simTextKeys.js';
 import type { DoomsdayAnnouncementKind, PlaceNameParts } from '../game/types.js';
-import { hasKey, t } from './format.js';
+import { getContentLocale, hasKey, t } from './format.js';
+
+/** Substitute faction-specific names in the viewer's language without changing the event. */
+function localizeEventParams({ key, params }: SimTextDescriptor): SimTextDescriptor['params'] {
+  if (!params || typeof params.faction !== 'string' || getContentLocale() === 'en') return params;
+  const faction = params.faction;
+  if (key === 'popup.yardOnline') {
+    const name = t(`lore.${faction}.yardTier.${params.tier}`, undefined, String(params.name));
+    return { ...params, name: name.toUpperCase() };
+  }
+  if (typeof params.buildingId === 'string') {
+    const short = key === 'popup.popCap' || key === 'popup.padLost' || key === 'popup.sprung' || key === 'popup.wonder';
+    const name = formatEntityDisplayName('building', params.buildingId, faction, { short });
+    return key === 'alert.buildingReady' ? { ...params, building: name } : { ...params, name: name.toUpperCase() };
+  }
+  if (typeof params.researchId === 'string') {
+    const short = key !== 'alert.researchComplete';
+    const name = formatEntityDisplayName('research', params.researchId, faction, { short });
+    return short ? { ...params, name: name.toUpperCase() } : { ...params, research: name };
+  }
+  if (typeof params.powerId === 'string') {
+    const name = formatEntityDisplayName('power', params.powerId, faction).toUpperCase();
+    return key === 'alert.powerDeployed' ? { ...params, power: name } : { ...params, weapon: name };
+  }
+  return params;
+}
 
 /** Format any pure `SimTextDescriptor` in the viewer's active locale. */
 export function formatSimText(desc: SimTextDescriptor, fallback?: string): string {
   const canonical = fallback ?? formatSimTextFallback(desc);
-  return t(`sim.${desc.key}`, desc.params, canonical);
+  return t(`sim.${desc.key}`, localizeEventParams(desc), canonical);
 }
 
 /** Resolve a localized display name for a faction, unit, building, power, or research entry. */

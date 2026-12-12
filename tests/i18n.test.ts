@@ -9,7 +9,8 @@ import { SIM_DT } from '../src/game/config.js';
 import { localizeHtmlDocument, localizeManifest } from '../src/i18n/buildHtml.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { computeSimCheckpointHash, type ReplaySimLike } from '../src/game/replayManager.js';
-import { formatSimTextFallback, simText } from '../src/game/simTextKeys.js';
+import { formatSimTextFallback, popupText, SIM_TEXT_TEMPLATES, simText } from '../src/game/simTextKeys.js';
+import { emitWorldPopup } from '../src/game/worldSystemHelpers.js';
 import { Simulation } from '../src/game/simulation.js';
 import { MAPGEN_VERSION, type Place } from '../src/game/types.js';
 import { NetSession, type NetChatMessage, type NetKickCode, type NetRoomLike } from '../src/net/netSync.js';
@@ -161,6 +162,35 @@ test('CLDR plural rules and Intl formatters work across English, Russian, and Ko
 
     await setLocaleForTest('qps');
     assert.ok(t('updateNotice.updateBtn').startsWith('['));
+  } finally {
+    await initI18n({ locale: 'en', applyDom: false });
+  }
+});
+
+test('world rewards, launch messages and faction names follow the viewer locale without mutating events', async () => {
+  const world = { popups: [] as Record<string, unknown>[] };
+  emitWorldPopup(world, popupText('economy.rawScrapPopup', { amount: 18 }), 3, 4);
+  emitWorldPopup(world, popupText('popup.socketed', { count: 2, cap: 3 }), 3, 4);
+  emitWorldPopup(world, popupText('popup.stageSeparation'), 3, 4);
+  const yard = popupText('popup.popCap', { name: 'BROOD HUB', buildingId: 'yard', faction: 'chitin' });
+  const initial = JSON.stringify([world, yard]);
+  const en = await loadLocaleCatalog('en');
+  for (const [key, template] of Object.entries(SIM_TEXT_TEMPLATES)) {
+    if (key.startsWith('popup.')) assert.equal(en[`sim.${key}`], template, key);
+  }
+  try {
+    for (const locale of SUPPORTED_LOCALES) {
+      await setLocaleForTest(locale);
+      const [reward, socket, stage] = world.popups.map(formatSimPopup);
+      assert.ok(reward.includes('18') && socket.includes('2/3'));
+      assert.equal(stage, t('sim.popup.stageSeparation'));
+      assert.ok(formatSimPopup(yard).includes(t('lore.chitin.building.yard.short').toUpperCase()), locale);
+      if (locale !== 'en') {
+        assert.notEqual(reward, '+18 SCRAP');
+        assert.notEqual(stage, 'STAGE SEPARATION');
+      }
+      assert.equal(JSON.stringify([world, yard]), initial);
+    }
   } finally {
     await initI18n({ locale: 'en', applyDom: false });
   }

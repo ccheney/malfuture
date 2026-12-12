@@ -4,6 +4,7 @@
  * periodic orbital drop-pods, and neutral team -2 guarded Corporate Vaults.
  */
 
+import { popupText, type PopupText } from './simTextKeys.js';
 import { breakWorldStructure } from './sim/structuralDebris.js';
 import { destructionStyle } from './destructionStyle.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, SeededRNG, clamp, lerpAngle } from '../engine/math.js';
@@ -357,7 +358,7 @@ export class CacheVaultSystem {
     return CACHE_KINDS[idx];
   }
 
-  _emitPopup(text: string, x: number, z: number, team = 0, color = '#3ef7ff'): void {
+  _emitPopup(text: string | PopupText, x: number, z: number, team = 0, color = '#3ef7ff'): void {
     emitWorldPopup(this.sim, text, x, z, team, color, { yOffset: 2.8, life: 1.9 });
   }
 
@@ -453,7 +454,7 @@ export class CacheVaultSystem {
       life: 0.45,
       maxLife: 0.45,
     });
-    this._emitPopup('ORBITAL DROP-POD!', spot.x, spot.z, sim.localTeam ?? 0, '#3ef7ff');
+    this._emitPopup(popupText('popup.pod'), spot.x, spot.z, sim.localTeam ?? 0, '#3ef7ff');
     this._emitAudio('cache_drop', { x: spot.x, z: spot.z, cacheId: cache.id });
     if (opts.emitPing || sim.gameMode === 'siege_protocol' || isNomadic) {
       const defaultLabels: Record<string, string> = {
@@ -688,7 +689,7 @@ export class CacheVaultSystem {
     if (!anyAlive) {
       v.unlocked = true;
       this._netVer++;
-      this._emitPopup('VAULT UNLOCKED!', v.x, v.z, this.sim?.localTeam ?? 0, '#ffd94a');
+      this._emitPopup(popupText('popup.vault'), v.x, v.z, this.sim?.localTeam ?? 0, '#ffd94a');
     }
   }
 
@@ -737,7 +738,7 @@ export class CacheVaultSystem {
             ? cache.amount
             : rngInt(this._rng(), 120, 260, this._fallbackRng);
         const gained = this._grantAlloy(team, amt);
-        this._emitPopup(`+${gained || amt} ALLOY!`, cache.x, cache.z, team, '#f5c438');
+        this._emitPopup(popupText('popup.alloy', { amount: gained || amt }), cache.x, cache.z, team, '#f5c438');
         break;
       }
       case 'vitrix_canister': {
@@ -763,7 +764,7 @@ export class CacheVaultSystem {
           }
         }
         this._emitPopup(
-          buffed > 1 ? `NANO OVERSHIELD (${buffed})!` : 'NANO OVERSHIELD!',
+          buffed > 1 ? popupText('popup.shields', { count: buffed }) : popupText('popup.shield'),
           cache.x,
           cache.z,
           team,
@@ -814,7 +815,7 @@ export class CacheVaultSystem {
             }
           }
         }
-        this._emitPopup('COMBAT CHIP ★!', cache.x, cache.z, team, '#f5c438');
+        this._emitPopup(popupText('popup.combatChip'), cache.x, cache.z, team, '#f5c438');
         break;
       }
       case 'recon_burst': {
@@ -844,7 +845,7 @@ export class CacheVaultSystem {
           life: 1.4,
           maxLife: 1.4,
         });
-        this._emitPopup('SAT-RECON BURST!', cache.x, cache.z, team, '#3ef7ff');
+        this._emitPopup(popupText('popup.recon'), cache.x, cache.z, team, '#3ef7ff');
         break;
       }
       case 'droid_squad': {
@@ -852,14 +853,14 @@ export class CacheVaultSystem {
           const spawnScout = rngNext(this._rng(), this._fallbackRng) < 0.3;
           if (spawnScout) {
             sim.spawnUnit(team, 'scout', cache.x + 1.2, cache.z, collector.yaw || 0);
-            this._emitPopup('+1 RECON RIG!', cache.x, cache.z, team, '#a8ff4a');
+            this._emitPopup(popupText('popup.rig'), cache.x, cache.z, team, '#a8ff4a');
           } else {
             const count = rngInt(this._rng(), 2, 3, this._fallbackRng);
             for (let s = 0; s < count; s++) {
               const ang = (s / count) * Math.PI * 2;
               sim.spawnUnit(team, 'droid', cache.x + Math.cos(ang) * 1.4, cache.z + Math.sin(ang) * 1.4, 0);
             }
-            this._emitPopup(`+${count} DROID SQUAD!`, cache.x, cache.z, team, '#a8ff4a');
+            this._emitPopup(popupText('popup.droids', { count }), cache.x, cache.z, team, '#a8ff4a');
           }
         }
         break;
@@ -867,7 +868,7 @@ export class CacheVaultSystem {
       default: {
         const amt = rngInt(this._rng(), 120, 220, this._fallbackRng);
         this._grantAlloy(team, amt);
-        this._emitPopup(`+${amt} ALLOY!`, cache.x, cache.z, team, '#f5c438');
+        this._emitPopup(popupText('popup.alloy', { amount: amt }), cache.x, cache.z, team, '#f5c438');
         break;
       }
     }
@@ -895,7 +896,7 @@ export class CacheVaultSystem {
       maxLife: 0.75,
     });
     sim?.createCrater?.(cache.x, cache.z, 3.2, 0.9);
-    this._emitPopup('VOLTAIC BLAST!', cache.x, cache.z, Math.max(0, cache.triggeredByTeam ?? 0), '#ff4545');
+    this._emitPopup(popupText('popup.voltaic'), cache.x, cache.z, Math.max(0, cache.triggeredByTeam ?? 0), '#ff4545');
     this._emitAudio('explosion', { x: cache.x, z: cache.z, radius, big: true });
 
     const units = sim?.units || [];
@@ -926,7 +927,7 @@ export class CacheVaultSystem {
       const relic = sim.relics.spawnRelicAt?.(vault.x, vault.z, { expose: true, source: 'vault' });
       if (relic) {
         this._grantAlloy(team, 220);
-        this._emitPopup('VAULT CORE UNEARTHED!', vault.x, vault.z, team, '#ffd94a');
+        this._emitPopup(popupText('popup.vaultCore'), vault.x, vault.z, team, '#ffd94a');
         granted = true;
       }
     } else if (vault.rewardType === 'tech') {
@@ -940,7 +941,13 @@ export class CacheVaultSystem {
           sim._applyResearchBonus?.(team, techId);
           sim.recalculateEconomy?.();
           const techName = RESEARCH[techId]?.short || techId;
-          this._emitPopup(`TECH UNLOCKED: ${techName}!`, vault.x, vault.z, team, '#c842ff');
+          this._emitPopup(
+            popupText('popup.vaultTech', { name: techName, researchId: techId, faction: ts.faction || 'ironbloom' }),
+            vault.x,
+            vault.z,
+            team,
+            '#c842ff'
+          );
           granted = true;
         }
       }
@@ -951,7 +958,7 @@ export class CacheVaultSystem {
       const vtxAmt = rngInt(this._rng(), 1000, 1500, this._fallbackRng);
       this._grantAlloy(team, alloyAmt);
       this._grantCredits(team, vtxAmt, vault.x, vault.z);
-      this._emitPopup(`JACKPOT! +$${vtxAmt} / +${alloyAmt} ALLOY`, vault.x, vault.z, team, '#ffd94a');
+      this._emitPopup(popupText('popup.jackpot', { vtx: vtxAmt, alloy: alloyAmt }), vault.x, vault.z, team, '#ffd94a');
     }
 
     sim?.pushEffect?.({
@@ -1120,7 +1127,7 @@ export class CacheVaultSystem {
           c.armed = true;
           c.fuseTimer = 1.5;
           c.triggeredByTeam = triggerUnit.team;
-          this._emitPopup('⚠ VOLTAIC DECOY!', c.x, c.z, triggerUnit.team, '#ff4545');
+          this._emitPopup(popupText('popup.decoy'), c.x, c.z, triggerUnit.team, '#ff4545');
           this._emitAudio('crate_alarm', { x: c.x, z: c.z, team: triggerUnit.team });
         } else {
           this._applyCacheReward(c, triggerUnit);

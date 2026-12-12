@@ -2,6 +2,7 @@
  * Unit command issuance (move, patrol, attack, harvest, salvage, stop), rally points, and MCV pack/deploy.
  */
 
+import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS } from '../config.js';
 import type { SimBuildingState, SimScrapField, SimUnitState, SimWaypoint, Simulation } from '../simulation.js';
@@ -652,7 +653,7 @@ export const commandsMethods = {
     b.packDuration = this.nomadic?.active ? this.nomadic.getPackDurationSec() : 3.0;
     if (team === (this.localTeam ?? 0)) {
       this.popups.push({
-        text: 'PACKING TO MCV...',
+        ...popupText('popup.packing'),
         x: b.x,
         y: b.y + 3.2,
         z: b.z,
@@ -723,7 +724,7 @@ export const commandsMethods = {
     if (this.nomadic?.active && !this.nomadic.canDeployMcv(team)) {
       if (team === (this.localTeam ?? 0)) {
         this.popups.push({
-          text: `MAX YARDS (${this.nomadic.config.maxYardCount}) REACHED!`,
+          ...popupText('popup.maxYards', { count: this.nomadic.config.maxYardCount }),
           x: u.x,
           y: u.y + 2.6,
           z: u.z,
@@ -755,7 +756,7 @@ export const commandsMethods = {
     if (!spot) {
       if (team === (this.localTeam ?? 0)) {
         this.popups.push({
-          text: `CLEAR ${yw}x${yh} GROUND TO DEPLOY!`,
+          ...popupText('popup.clearGround', { w: yw, h: yh }),
           x: u.x,
           y: u.y + 2.6,
           z: u.z,
@@ -789,7 +790,7 @@ export const commandsMethods = {
 
     if (team === (this.localTeam ?? 0)) {
       this.popups.push({
-        text: 'YARD DEPLOYING!',
+        ...popupText('popup.deployYard'),
         x: yard.x,
         y: yard.y + 3.2,
         z: yard.z,

@@ -2,6 +2,7 @@
  * Starting forces, opening vista reveal, per-team Fog-of-War updates, day/night cycle, and weather.
  */
 
+import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp } from '../../engine/math.js';
 import { BUILDINGS, UNITS, splitGauntletLoadout } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
@@ -143,7 +144,7 @@ function triggerWindCrash(
   damageTarget: () => void
 ): void {
   sim.popups.push({
-    text: 'WIND CRASH!',
+    ...popupText('popup.windCrash'),
     x: u.x,
     y: u.y + 1.4,
     z: u.z,
