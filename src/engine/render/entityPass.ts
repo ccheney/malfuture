@@ -102,7 +102,7 @@ function getOrCreatePartBatch(ctx: RendererContext, part: ModelPartLike): Entity
     map = new Map();
     ctx._entityPartBatches = map;
   }
-  return getOrCreateSharedPartBatch(map, part);
+  return getOrCreateSharedPartBatch(map, part._batchGeometry ?? part);
 }
 
 const CLEAR_COLOR_0 = new Float32Array([PALETTE.ink[0], PALETTE.ink[1], PALETTE.ink[2], 1.0]);

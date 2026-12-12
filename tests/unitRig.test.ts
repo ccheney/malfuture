@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
-import { buildCpuModels } from '../src/assets/models.js';
+import { buildCpuModels, createModelLibrary, type CpuMesh } from '../src/assets/models.js';
 import { packUnitMesh } from '../src/assets/units/meshPacking.js';
 import { contactLift, MAX_SWING } from '../src/assets/units/footContact.js';
 import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
@@ -192,4 +192,20 @@ test('Ironbloom scout has a raised steel body, exposed twin axles and no mirror 
     if (v[i + 13] === -2) glass++;
   }
   assert.ok(steel > 0 && glass > 0);
+});
+
+test('identical axle meshes share a GPU upload while their poses and distinct surfaces stay independent', () => {
+  let next = 0;
+  const scene = createModelLibrary<{ handle: number }, null>(null, (_mesh: CpuMesh) => ({ handle: ++next }));
+  const rig = scene.unitsByFaction.ironbloom.scout.parts;
+  assert.equal(rig.axle0.mesh, rig.axle1.mesh);
+  assert.notEqual(rig.axle0, rig.axle1);
+  assert.notDeepEqual(rig.axle0.pivot, rig.axle1.pivot);
+  assert.notEqual(rig.axle0.mesh, rig.tonneau.mesh);
+  const cargo = scene.unitsByFaction;
+  assert.equal(cargo.chitin.harvester.parts.feedStone.mesh, cargo.rustborn.harvester.parts.feedStone.mesh);
+  assert.notDeepEqual(
+    cargo.chitin.harvester.parts.feedStone.feedPath,
+    cargo.rustborn.harvester.parts.feedStone.feedPath
+  );
 });

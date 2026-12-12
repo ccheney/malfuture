@@ -1793,12 +1793,16 @@ export function createModelLibrary<TGpuMesh = unknown, TGl = WebGL2RenderingCont
   uploadMeshFn: ((mesh: CpuMesh) => TGpuMesh) | ((gl: TGl, mesh: CpuMesh) => TGpuMesh)
 ): ModelLibrary<TGpuMesh> {
   const cpu = buildCpuModels();
+  const uploads = new Map<CpuMesh, TGpuMesh>();
 
   const uploadPart = (part: ModelPart<CpuMesh>): ModelPart<TGpuMesh> => {
+    const existing = uploads.get(part.mesh);
+    if (existing !== undefined) return { ...part, mesh: existing };
     const uploaded =
       uploadMeshFn.length === 1
         ? (uploadMeshFn as (mesh: CpuMesh) => TGpuMesh)(part.mesh)
         : (uploadMeshFn as (gl: TGl, mesh: CpuMesh) => TGpuMesh)(gl, part.mesh);
+    uploads.set(part.mesh, uploaded);
     return { ...part, mesh: uploaded };
   };
 

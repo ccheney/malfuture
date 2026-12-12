@@ -38,3 +38,35 @@ export function packUnitMesh(mesh: CpuMesh): void {
   mesh.vertexCount = count;
   mesh.vertices = vertices.slice(0, count * VERTEX_STRIDE);
 }
+
+function equalBuffer(a: Uint32Array, b: Uint32Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** Repeated wheels, mirrored rigs with identical local pivots and feed parcels can
+ * share geometry. The pose, parent and draw parameters remain per part. */
+export function sharedUnitMesh(mesh: CpuMesh, bySize: Map<number, CpuMesh[]>): CpuMesh {
+  const group = bySize.get(mesh.vertexCount);
+  if (!group) {
+    bySize.set(mesh.vertexCount, [mesh]);
+    return mesh;
+  }
+  const v = mesh.vertices;
+  for (const other of group) {
+    const w = other.vertices;
+    if (mesh === other) return mesh;
+    if (mesh.triangleCount !== other.triangleCount || v[0] !== w[0] || v[1] !== w[1] || v[2] !== w[2]) continue;
+    if (
+      equalBuffer(
+        new Uint32Array(v.buffer, v.byteOffset, v.length),
+        new Uint32Array(w.buffer, w.byteOffset, w.length)
+      ) &&
+      equalBuffer(mesh.indices, other.indices)
+    )
+      return other;
+  }
+  group.push(mesh);
+  return mesh;
+}

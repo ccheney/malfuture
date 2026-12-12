@@ -175,6 +175,7 @@ export interface ModelPartLike {
   pivot?: [number, number, number] | number[];
   parent?: string | null;
   _parentPart?: ModelPartLike | null;
+  _batchGeometry?: UploadedMeshLike;
   bounds?: MeshBounds | null;
   vertices?: Float32Array | number[] | null;
   indices?: Uint32Array | number[] | null;
@@ -2037,6 +2038,7 @@ export const programsAndBuffersMethods = {
             ...uploaded,
             vertices: rawMesh.vertices || uploaded.vertices || null,
             indices: rawMesh.indices || uploaded.indices || null,
+            _batchGeometry: uploaded,
             role,
             pivot: part.pivot || [0, 0, 0],
             parent: part.parent || null,
