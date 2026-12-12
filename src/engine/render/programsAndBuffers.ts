@@ -183,6 +183,7 @@ export interface ModelPartLike {
 }
 
 export interface ModelEntryLike {
+  lotRadius?: number;
   hasDrive?: boolean;
   independentSuspension?: boolean;
   parts?: ModelPartLike[] | Record<string, ModelPartLike>;
@@ -211,6 +212,7 @@ export interface ModelLibraryLike {
     [key: string]: ModelEntryLike | ModelEntryLike[] | null | undefined;
   };
   props?: Record<string, ModelEntryLike | null>;
+  scenery?: Record<string, ModelEntryLike | null>;
   ambient?: Record<string, ModelEntryLike | null>;
   debris?: Record<string, ModelEntryLike | null>;
   wave2?: Record<string, ModelEntryLike | null>;
@@ -330,6 +332,10 @@ export interface RenderStats {
 }
 
 export interface PropInstanceLike {
+  id?: number | string;
+  stage?: string;
+  passable?: boolean;
+  explosive?: boolean;
   type: string;
   x?: number;
   y?: number;
@@ -2107,6 +2113,7 @@ export const programsAndBuffersMethods = {
         }
       }
     }
+    if (modelLibrary.scenery) modelLibrary.props = { ...modelLibrary.props, ...modelLibrary.scenery };
     for (const group of ['props', 'ambient', 'debris', 'wave2', 'features'] as const) {
       const groupMap = modelLibrary[group];
       if (groupMap) {
@@ -2348,7 +2355,7 @@ export const programsAndBuffersMethods = {
     };
 
     // 1. Splat ONLY static neutral map props (never player buildings, enemy units, or dead-style props!)
-    const props = Array.isArray(map?.props) ? map.props : [];
+    const props = map && map === this.map && this.staticProps?.length ? this.staticProps : (map?.props ?? []);
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
       const glow = resolvePropCityGlow(p);

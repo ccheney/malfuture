@@ -16,7 +16,16 @@ void main() {
   bool isDeadStyle = abs(iRotPhaseType.z - 10.0) < 0.5;
   int spinPart = isDeadStyle ? 0 : int(floor(aFlags.y / 10.0 + 0.05));
   vec3 animPos = aPos;
-  if (spinPart == 1) {
+  if (spinPart == 5) {
+    animPos.y += 0.046 * sin(uTime * 1.68 + seed) + 0.025 * sin(uTime * 2.753 + seed * 1.24);
+  } else if (spinPart == 4) {
+    float ang = sin(uTime * 2.15 + seed + aUv.x) * (0.09 + 0.055 * sin(uTime * 0.62 + seed));
+    float cs = cos(ang);
+    float sn = sin(ang);
+    vec2 rel = animPos.xy - aUv;
+    animPos.x = aUv.x + rel.x * cs - rel.y * sn;
+    animPos.y = aUv.y + rel.x * sn + rel.y * cs;
+  } else if (spinPart == 1) {
     float ang = uTime * 1.45 + seed * 1.73;
     float cs = cos(ang);
     float sn = sin(ang);

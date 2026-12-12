@@ -805,7 +805,8 @@ export class WayfindingAtlas {
         if (!slot) continue;
         const el = document.createElement('div');
         el.className = `wf-plate wf-${slot.kind}${p.alert ? ' is-alert' : ''}`;
-        el.setAttribute('drawable', '');
+        // The whole atlas is uploaded together. Making the individual
+        // plates separate drawables removes them from the root paint.
         el.style.left = `${slot.x}px`;
         el.style.top = `${slot.y}px`;
         el.style.width = `${slot.w}px`;

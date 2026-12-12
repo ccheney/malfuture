@@ -11,6 +11,9 @@ import { PALETTE, getActiveColorblindMode, getTeamColor, isSolarpunkMap } from '
 import { WAVE7_SIGNAGE_MOUNTS } from '../../assets/cityPropsWave7.js';
 import { SOLARPUNK_SIGNAGE_MOUNTS } from '../../assets/solarpunk/index.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
+import { infrastructureScreens } from '../../assets/environment/infrastructure.js';
+import { cityScreens } from '../../assets/environment/skyline.js';
+import { variantSource } from '../../assets/environment/catalog.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer, setStaticSampler } from '../gl.js';
 import {
   HERO_ANIM_SLOT_INDICES,
@@ -249,20 +252,6 @@ export interface SignageDrawOptions extends SignageWorldContextOptions {
  */
 export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   // Tier 1 — Dedicated Signage & Commercial Landmarks
-  holoBillboard: [{ x: 0, y: 2.15, z: 0.26, w: 1.44, h: 0.82, yaw: 0, slotType: 'wide' }],
-  neonSign: [{ x: 0, y: 1.65, z: 0.215, w: 0.56, h: 1.08, yaw: 0, slotType: 'tall' }],
-  neonBillboardStack: [
-    { x: -0.08, y: 1.92, z: 0.505, w: 1.7, h: 0.6, yaw: 0, slotType: 'market' },
-    { x: 0.14, y: 2.98, z: 0.405, w: 1.56, h: 0.56, yaw: 0, slotType: 'bounty' },
-    { x: -0.04, y: 3.98, z: -0.055, w: 1.4, h: 0.52, yaw: 0, slotType: 'wide' },
-  ],
-  vertSignTower: [
-    { x: 1.02, y: 3.2, z: 0.275, w: 0.42, h: 2.55, yaw: 0, slotType: 'tall' },
-    { x: 1.02, y: 3.2, z: -0.055, w: 0.42, h: 2.55, yaw: Math.PI, slotType: 'tall' },
-    { x: -0.98, y: 2.45, z: 0.325, w: 0.34, h: 1.82, yaw: 0, slotType: 'tall' },
-    { x: 0.275, y: 3.85, z: 1.0, w: 0.36, h: 1.92, yaw: Math.PI * 0.5, slotType: 'tall' },
-    { x: 0.025, y: 6.46, z: 0.225, w: 0.84, h: 0.36, yaw: 0.22, slotType: 'wide' },
-  ],
   holoMall: [
     { x: 0, y: 1.92, z: 1.965, w: 3.84, h: 0.42, yaw: 0, slotType: 'market' },
     { x: -0.58, y: 4.59, z: 0.565, w: 1.68, h: 0.62, yaw: 0, slotType: 'wide' },
@@ -278,47 +267,10 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
     { x: 0.32, y: 2.88, z: 0.94, w: 0.7, h: 0.15, yaw: 0, slotType: 'marquee' },
   ],
   holoMonument: [{ x: 0, y: 2.22, z: 0.31, w: 0.48, h: 0.48, yaw: 0, slotType: 'monument' }],
-  dataMonolith: [
-    { x: 1.06, y: 3.45, z: 0.275, w: 0.2, h: 1.9, yaw: 0, slotType: 'tall' },
-    { x: 0, y: 4.65, z: 0.58, w: 0.32, h: 0.48, yaw: 0, slotType: 'monument' },
-  ],
   rail_waystation: [{ x: 0, y: 2.25, z: 1.075, w: 2.34, h: 0.3, yaw: 0, slotType: 'maglev' }],
   monorailStation: [{ x: 0, y: 1.5, z: 0.825, w: 2.8, h: 0.18, yaw: 0, slotType: 'maglev' }],
 
   // Tier 2 — Megacity Skyline & District Props
-  megaTower: [
-    { x: 0.18, y: 3.3, z: 0.845, w: 0.8, h: 0.52, yaw: 0, slotType: 'wide' },
-    { x: 0.14, y: 4.14, z: 0.385, w: 0.78, h: 0.36, yaw: 0.18, slotType: 'wide' },
-    { x: -1.04, y: 1.38, z: 0.515, w: 0.2, h: 1.08, yaw: 0, slotType: 'tall' },
-  ],
-  cyberSpire: [
-    { x: 1.04, y: 3.85, z: 0.445, w: 0.22, h: 1.82, yaw: 0, slotType: 'tall' },
-    { x: -1.04, y: 4.45, z: -0.255, w: 0.22, h: 1.66, yaw: 0, slotType: 'tall' },
-  ],
-  habBlock: [
-    { x: 0.24, y: 5.15, z: 0.215, w: 0.92, h: 0.4, yaw: 0, slotType: 'wide' },
-    { x: 1.24, y: 2.18, z: 0.545, w: 0.22, h: 1.25, yaw: 0, slotType: 'tall' },
-  ],
-  arcologyBlock: [
-    { x: 0.46, y: 4.51, z: 0.29, w: 0.98, h: 0.42, yaw: -0.24, slotType: 'wide' },
-    { x: 1.4, y: 2.35, z: 0.475, w: 0.22, h: 1.4, yaw: 0, slotType: 'tall' },
-  ],
-  megaplexBlock: [
-    { x: 0.15, y: 5.2, z: 1.225, w: 1.2, h: 0.72, yaw: 0, slotType: 'wide' },
-    { x: -1.53, y: 5.83, z: 0.06, w: 1.02, h: 0.44, yaw: 0.12, slotType: 'wide' },
-  ],
-  skylineCitadel: [
-    { x: 1.35, y: 3.56, z: 1.235, w: 0.86, h: 0.4, yaw: 0, slotType: 'wide' },
-    { x: -2.06, y: 5.1, z: 0.355, w: 0.25, h: 2.4, yaw: 0, slotType: 'tall' },
-  ],
-  urbanCanopyBlock: [
-    { x: 1.38, y: 5.53, z: -0.04, w: 0.9, h: 0.42, yaw: 0.25, slotType: 'wide' },
-    { x: -2.35, y: 1.85, z: 0.655, w: 0.25, h: 1.32, yaw: 0, slotType: 'tall' },
-  ],
-  neonShantyStack: [
-    { x: 0.3, y: 3.84, z: 0.23, w: 0.72, h: 0.32, yaw: -0.18, slotType: 'wide' },
-    { x: 1.225, y: 2.15, z: 0.62, w: 0.4, h: 1.24, yaw: Math.PI * 0.5, slotType: 'tall' },
-  ],
   ramenArcade: [
     { x: 0, y: 0.78, z: 0.905, w: 1.76, h: 0.52, yaw: 0, slotType: 'wide' },
     { x: 0, y: 1.24, z: 1.325, w: 1.86, h: 0.11, yaw: 0, slotType: 'marquee' },
@@ -378,6 +330,8 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   ...WAVE7_SIGNAGE_MOUNTS,
   ...SOLARPUNK_SIGNAGE_MOUNTS,
 
+  ...infrastructureScreens,
+  ...cityScreens,
   // Wave 7 Ruins & Megastructure dead/unlit sign mounts (#70)
   deadBillboardFrame: [{ x: 0, y: 2.07, z: 0.1, w: 2.18, h: 0.96, yaw: 0, slotType: 'wide', dead: true }],
   signBoneyardHeap: [{ x: -0.18, y: 0.82, z: -0.2, w: 1.42, h: 0.74, yaw: 0.28, slotType: 'wide', dead: true }],
@@ -386,6 +340,11 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   marketStall: [{ x: 0, y: 1.78, z: 0.82, w: 0.86, h: 0.28, yaw: 0, slotType: 'market' }],
   shrineGate: [{ x: 0, y: 2.34, z: 0.16, w: 0.64, h: 0.22, yaw: 0, slotType: 'monument' }],
 };
+
+for (const [skin, source] of Object.entries(variantSource)) {
+  if (!PROP_SIGNAGE_MOUNTS[skin] && PROP_SIGNAGE_MOUNTS[source])
+    PROP_SIGNAGE_MOUNTS[skin] = PROP_SIGNAGE_MOUNTS[source];
+}
 
 /**
  * World-space signage mounts anchored onto player-built structures.
@@ -1143,8 +1102,8 @@ export function collectVisibleSignageQuads({
           ? sampleTerrainHeight(wx, wz)
           : (sim?.map?.getHeightAtWorld?.(wx, wz) ?? sim?.map?.getHeightAt?.(wx, wz) ?? 0);
     const baseScale = p.scale ?? 1.0;
-    const propScaleMult = !isExpansionEntity && isCityBuildingProp(type) ? 1.2 : 1.0;
-    const heightScale = !isExpansionEntity && isCityBuildingProp(type) ? 1.18 : 1.0;
+    const propScaleMult = !isExpansionEntity && isCityBuildingProp(variantSource[type] ?? type) ? 1.2 : 1.0;
+    const heightScale = !isExpansionEntity && isCityBuildingProp(variantSource[type] ?? type) ? 1.18 : 1.0;
     const sc = baseScale * propScaleMult;
     const yaw = p.yaw ?? 0;
     const cosP = Math.cos(yaw);

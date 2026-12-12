@@ -87,6 +87,7 @@ export interface SignageState {
   dominantFaction: string;
   newsHeadline?: string;
   playerCallsigns?: Record<number, string>;
+  streetGuest?: { name: string; slot: number };
   teamSummaries?: SignageTeamSummary[];
   localCredits?: number;
   localAlloy?: number;
@@ -224,6 +225,7 @@ export interface SignageTileDescriptor {
   svgAlert?: boolean;
   animBucket?: number;
   solarpunk?: boolean;
+  streetGuest?: boolean;
   enamelTone?: 'parchment' | 'teal';
 }
 
@@ -293,6 +295,7 @@ export const SIGNAGE_SLOTS: readonly SignageSlotDef[] = [
 
 export const SIGNAGE_SLOTS_BY_KIND: Record<string, readonly number[]> = {
   wide: [0, 1, 2, 3, 16, 17],
+  roster: [2],
   tall: [4, 5, 6, 7],
   square: [8, 9, 10, 11],
   marquee: [12, 13, 14, 15],
@@ -592,6 +595,9 @@ export function extractSignageStateFromSim(
     }
   }
 
+  // This roster is public lobby data only. Never repurpose an HQ tile
+  // (it includes live structure HP, tier and edicts) on a public screen.
+  const humanSlots: number[] = [];
   const teamSummaries: SignageTeamSummary[] = [];
   const maxTeams = Math.min(6, Math.max(teams.length, Object.keys(cleanCallsigns).length > 0 ? 2 : 0));
   for (let tid = 0; tid < maxTeams; tid++) {
@@ -601,6 +607,7 @@ export function extractSignageStateFromSim(
       cleanCallsigns[tid] || t.callsign || t.name || (t.isHuman === false ? `AI-${tid + 1}` : `P${tid + 1}`);
     const callsign = sanitizeCallsignForSignage(rawName);
     if (!cleanCallsigns[tid]) cleanCallsigns[tid] = callsign;
+    if (t.isHuman === true && (playerCallsigns?.[tid] || t.callsign || t.name)) humanSlots.push(tid);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const yard: any = yardByTeam[tid] || null;
@@ -665,8 +672,16 @@ export function extractSignageStateFromSim(
     if (cryoLeaks[i] && !cryoLeaks[i].suppressed && !cryoLeaks[i].sealed) cryoBreachCount++;
   }
 
+  const clock = Number.isFinite(timeSec) ? timeSec : (sim?.time ?? 0);
+  // Every third rotation restores the local advertiser, including their poster.
+  const turn = Math.floor(Math.max(0, clock) / 9);
+  const guest =
+    humanSlots.length >= 2 && turn % 3 !== 2
+      ? humanSlots[(turn - Math.floor(turn / 3)) % humanSlots.length]
+      : undefined;
   return {
-    time: Number.isFinite(timeSec) ? timeSec : (sim?.time ?? 0),
+    streetGuest: guest === undefined ? undefined : { name: cleanCallsigns[guest], slot: guest },
+    time: clock,
     disasterReentry,
     ionStorm,
     acidSurge,
@@ -739,6 +754,16 @@ function injectAtlasStylesOnce(): void {
     #world-signage-atlas .sg-tile.is-hero-pulse {
       box-shadow: inset 0 0 32px rgba(46, 238, 255, 0.34);
       filter: brightness(1.07);
+    }
+    #world-signage-atlas .sg-tile.sg-guest {
+      background: linear-gradient(105deg,#0b1630 68%,#11293e 68%,#11293e 77%,#0c1c30 77%);
+      border-width: 6px;
+    }
+    #world-signage-atlas .sg-tile.sg-guest .sg-title {
+      white-space: nowrap;
+      font-size: var(--guest-size);
+      letter-spacing: 0;
+      color: #f2fbff;
     }
     #world-signage-atlas .sg-tile.sg-hq {
       border-width: 5px;
@@ -977,6 +1002,30 @@ function computeTelemetryMetrics(st: SignageState, fallbackEconomyHistory: numbe
   const swReady = Boolean(st.localSuperweaponReady || swRatio >= 0.995);
   const edictLabel = st.activeEdict ? st.activeEdict.replace(/_/g, ' ').toUpperCase() : defaultEdict;
   return { ecoHist, prod, cons, pwrRatio, lowPwr, swRatio, swPct, swReady, edictLabel };
+}
+
+function featureStreetGuest(tiles: SignageTileDescriptor[], st: SignageState) {
+  if (st.streetGuest && !tiles[2].alert && !st.disasterReentry && !st.ionStorm) {
+    const { slot, name } = st.streetGuest;
+    tiles[2] = {
+      kicker: t('signage.guest.live', undefined, 'ON AIR  //  SECTOR RADIO'),
+      title: sanitizeCallsignForSignage(name),
+      sub: t('signage.guest.player', { num: slot + 1 }, 'GUEST  ·  P{num}'),
+      border: st.solarpunk ? '#e7bc65' : '#73f9ee',
+      accent: st.solarpunk ? '#ffe4a8' : '#ff92c7',
+      streetGuest: true,
+      alert: false,
+      ion: false,
+      solarpunk: st.solarpunk,
+      enamelTone: 'teal',
+    };
+  }
+  return tiles;
+}
+
+function guestSize(title: string): number {
+  const ems = Array.from(title).reduce((w, c) => w + (c.charCodeAt(0) > 255 ? 1.04 : 0.73), 0);
+  return Math.min(82, Math.floor(454 / Math.max(1, ems)));
 }
 
 function buildHqDescriptors(
@@ -1322,35 +1371,35 @@ export class HtmlSignageAtlas {
               }
             }
 
-            const dirtyIds = changedTileIds.length > 0 ? changedTileIds : Array.from(this._pendingDirtySlots);
+            // A nested drawable is a separate paint surface in Chrome.
+            // Copying the parent alone uploads a blank background on the
+            // first frame, leaving static signs empty until their text changes.
+            const full = resized || this._pendingDirtySlots.size === SIGNAGE_SLOTS.length;
+            const dirtyIds = full
+              ? SIGNAGE_SLOTS.map((_, i) => i)
+              : changedTileIds.length > 0
+                ? changedTileIds
+                : Array.from(this._pendingDirtySlots);
             this._pendingDirtySlots.clear();
-            this.lastUploadedSlots = [];
-
+            if (!dirtyIds.length) {
+              this.gl.bindTexture(this.gl.TEXTURE_2D, null);
+              return;
+            }
             const scaleX = this._texWidth / Math.max(1, this.width);
             const scaleY = this._texHeight / Math.max(1, this.height);
-            let subUploaded = false;
-            if (!resized && dirtyIds.length > 0 && dirtyIds.length < SIGNAGE_SLOTS.length) {
-              try {
-                for (let k = 0; k < dirtyIds.length; k++) {
-                  const idx = dirtyIds[k];
-                  const slot = SIGNAGE_SLOTS[idx];
-                  const tile = this._tileEls[idx];
-                  if (slot && tile?.el) {
-                    const dstX = Math.round(slot.x * scaleX);
-                    const dstY = Math.round(slot.y * scaleY);
-                    drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, dstX, dstY, tile.el);
-                    this.lastUploadedSlots.push(idx);
-                  }
-                }
-                subUploaded = true;
-              } catch {
-                subUploaded = false;
-                this.lastUploadedSlots = [];
-              }
-            }
-            if (!subUploaded) {
-              drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, 0, 0, this._atlasEl);
-              this.lastUploadedSlots = SIGNAGE_SLOTS.map((_, idx) => idx);
+            this.lastUploadedSlots = [];
+            for (const idx of dirtyIds) {
+              const slot = SIGNAGE_SLOTS[idx],
+                tile = this._tileEls[idx];
+              if (!slot || !tile?.el) continue;
+              drawableGl.texElementSubImage2D?.(
+                this.gl.TEXTURE_2D,
+                0,
+                Math.round(slot.x * scaleX),
+                Math.round(slot.y * scaleY),
+                tile.el
+              );
+              this.lastUploadedSlots.push(idx);
             }
             if (typeof this.gl.generateMipmap === 'function') {
               this.gl.generateMipmap(this.gl.TEXTURE_2D);
@@ -1421,6 +1470,8 @@ export class HtmlSignageAtlas {
   private _stateChanged(next: SignageState): boolean {
     const prev = this._state;
     if (
+      prev.streetGuest?.slot !== next.streetGuest?.slot ||
+      prev.streetGuest?.name !== next.streetGuest?.name ||
       prev.disasterReentry !== next.disasterReentry ||
       prev.ionStorm !== next.ionStorm ||
       prev.acidSurge !== next.acidSurge ||
@@ -2094,7 +2145,7 @@ export class HtmlSignageAtlas {
       },
     ];
 
-    return descriptors;
+    return featureStreetGuest(descriptors, st);
   }
 
   _buildTileDescriptors(st: SignageState): SignageTileDescriptor[] {
@@ -2551,7 +2602,7 @@ export class HtmlSignageAtlas {
         }
       }
     }
-    return descriptors;
+    return featureStreetGuest(descriptors, st);
   }
 
   private _syncDomTiles(descriptors: readonly SignageTileDescriptor[]): number {
@@ -2592,6 +2643,10 @@ export class HtmlSignageAtlas {
         refs.el.style.setProperty('--sg-anim-bucket', String(d.animBucket));
       }
       // Always write via textContent — never innerHTML
+      if (d.streetGuest) {
+        refs.el.className += ' sg-guest';
+        refs.el.style.setProperty('--guest-size', guestSize(d.title) + 'px');
+      }
       refs.kicker.textContent = d.kicker;
       refs.title.textContent = d.title;
       refs.sub.textContent = d.sub;
@@ -2738,8 +2793,9 @@ export class HtmlSignageAtlas {
     ctx.fillText(d.kicker, s.x + 18, s.y + 18, s.w - 36);
 
     ctx.fillStyle = titleColor;
-    ctx.font =
-      s.kind === 'square'
+    ctx.font = d.streetGuest
+      ? '900 ' + guestSize(d.title) + 'px ' + fontFamily
+      : s.kind === 'square'
         ? `900 32px ${fontFamily}`
         : s.kind === 'hq'
           ? `900 44px ${fontFamily}`

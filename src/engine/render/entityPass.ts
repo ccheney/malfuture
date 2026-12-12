@@ -39,6 +39,7 @@ import {
   type BuildingPartTransform,
 } from './buildingAnim.js';
 import type { DriveClock } from './buildingDrives.js';
+import { fitBuildingFoundation } from './buildingFoundation.js';
 import {
   isEnemySleeperHiddenToViewer,
   isEnemyUnitConcealedToViewer,
@@ -828,6 +829,7 @@ export const entityPassMethods = {
       );
       pMats[p] = out;
     }
+    if (item.isBuilding && liveTelemetry) cursor = fitBuildingFoundation(this, item, sim, pool, cursor);
     holder._partMatCursor = cursor;
   },
 

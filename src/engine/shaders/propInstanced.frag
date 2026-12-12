@@ -143,6 +143,10 @@ void main() {
   float unusedShadow;
   float specWeight = isDead ? vFlags.y * 0.30 : vFlags.y;
   vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, specWeight, fogMasks, unusedShadow);
+  // Skylight bouncing off adjacent façades. Keep the inked shadows but
+  // let painted timber, hanging textiles and recessed balconies read in them.
+  float skyBounce = (1.0-smoothstep(.0,.89,vWorldNormal.y)) * (1.0-uWeatherNight*.74);
+  litColor += baseColor * vec3(.129,.157,.18) * skyBounce * mix(.18,1.0,fogMasks.y);
   if (uWeatherLightning > 0.01) {
     litColor += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.16 * fogMasks.x);
   }

@@ -76,6 +76,44 @@ export function clearPendingPlacementGhost(uiState: unknown, type: unknown, tx: 
   return false;
 }
 
+// Each corner follows the same ground as the eventual building. A single
+// height at tile centre cuts the uphill half of a placement preview away.
+function pushPlacementTile(
+  ctx: RendererContext,
+  tx: number,
+  tz: number,
+  col: RgbTuple,
+  alpha: number,
+  line = false
+): void {
+  const x0 = tx * TILE_SIZE + 0.06;
+  const x1 = (tx + 1) * TILE_SIZE - 0.06;
+  const z0 = tz * TILE_SIZE + 0.06;
+  const z1 = (tz + 1) * TILE_SIZE - 0.06;
+  const lift = line ? 0.14 : 0.12;
+  ctx._pushFxQuadRaw(
+    x0,
+    ctx.sampleTerrainHeight(x0, z0) + lift,
+    z0,
+    x1,
+    ctx.sampleTerrainHeight(x1, z0) + lift,
+    z0,
+    x1,
+    ctx.sampleTerrainHeight(x1, z1) + lift,
+    z1,
+    x0,
+    ctx.sampleTerrainHeight(x0, z1) + lift,
+    z1,
+    col[0],
+    col[1],
+    col[2],
+    line ? 0.9 : 0.85,
+    alpha,
+    4.0,
+    1
+  );
+}
+
 function pushPendingPlacementGhosts(
   ctx: RendererContext,
   sim: RenderSimulationLike | null | undefined,
@@ -130,32 +168,7 @@ function pushPendingPlacementGhosts(
     const alpha = 0.56 * (1.0 - ageRatio * 0.45) * pulse;
     for (let dz = 0; dz < ph; dz++) {
       for (let dx = 0; dx < pw; dx++) {
-        const x0 = (g.tx + dx) * TILE_SIZE + 0.06;
-        const x1 = (g.tx + dx + 1) * TILE_SIZE - 0.06;
-        const z0 = (g.tz + dz) * TILE_SIZE + 0.06;
-        const z1 = (g.tz + dz + 1) * TILE_SIZE - 0.06;
-        const y = ctx.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.12;
-        ctx._pushFxQuadRaw(
-          x0,
-          y,
-          z0,
-          x1,
-          y,
-          z0,
-          x1,
-          y,
-          z1,
-          x0,
-          y,
-          z1,
-          ghostCol[0],
-          ghostCol[1],
-          ghostCol[2],
-          0.85,
-          alpha,
-          4.0,
-          1
-        );
+        pushPlacementTile(ctx, g.tx + dx, g.tz + dz, ghostCol, alpha);
       }
     }
   }
@@ -476,27 +489,17 @@ export const placementOverlayMethods = {
     if (Array.isArray(placement.lineTiles) && placement.lineTiles.length > 0) {
       for (let lt = 0; lt < placement.lineTiles.length; lt++) {
         const item = placement.lineTiles[lt];
-        const x0 = item.tx * TILE_SIZE + 0.06;
-        const x1 = (item.tx + 1) * TILE_SIZE - 0.06;
-        const z0 = item.tz * TILE_SIZE + 0.06;
-        const z1 = (item.tz + 1) * TILE_SIZE - 0.06;
-        const y = this.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.14;
         const col = !item.valid ? badCol : item.willBulldoze ? bulldozeCol : validCol;
-        this._pushFxQuadRaw(x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1, col[0], col[1], col[2], 0.9, 0.9, 4.0, 1);
+        pushPlacementTile(this, item.tx, item.tz, col, 0.9, true);
       }
     } else {
       for (let dz = 0; dz < ph; dz++) {
         for (let dx = 0; dx < pw; dx++) {
           const tx = placement.tx + dx;
           const tz = placement.tz + dz;
-          const x0 = tx * TILE_SIZE + 0.06;
-          const x1 = (tx + 1) * TILE_SIZE - 0.06;
-          const z0 = tz * TILE_SIZE + 0.06;
-          const z1 = (tz + 1) * TILE_SIZE - 0.06;
-          const y = this.sampleTerrainHeight((x0 + x1) * 0.5, (z0 + z1) * 0.5) + 0.12;
           const tileValid = placement.tileMask ? Boolean(placement.tileMask[dz * pw + dx]) : Boolean(placement.valid);
           const col = !tileValid ? badCol : placement.willBulldoze ? bulldozeCol : validCol;
-          this._pushFxQuadRaw(x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1, col[0], col[1], col[2], 0.85, 0.88, 4.0, 1);
+          pushPlacementTile(this, tx, tz, col, 0.88);
         }
       }
       const fpX0 = placement.tx * TILE_SIZE + 0.04;

@@ -105,7 +105,19 @@ void main() {
 
   vec3 animPos = aPos;
   vec3 animNormal = aNormal;
-  if (spinPart == 1) {
+  if (spinPart == 5) {
+    animPos.y += 0.046 * sin(uTime * 1.68 + seed) + 0.025 * sin(uTime * 2.753 + seed * 1.24);
+  } else if (spinPart == 4) {
+    float ang = sin(uTime * 2.15 + seed + aUv.x) * (0.09 + 0.055 * sin(uTime * 0.62 + seed));
+    float cs = cos(ang);
+    float sn = sin(ang);
+    vec2 rel = animPos.xy - aUv;
+    animPos.x = aUv.x + rel.x * cs - rel.y * sn;
+    animPos.y = aUv.y + rel.x * sn + rel.y * cs;
+    vec2 rn = animNormal.xy;
+    animNormal.x = rn.x * cs - rn.y * sn;
+    animNormal.y = rn.x * sn + rn.y * cs;
+  } else if (spinPart == 1) {
     // Wind turbine blades spinning around local Z at hub pivot (aUv.x, aUv.y)
     float ang = uTime * 1.45 + seed * 1.73;
     float cs = cos(ang);

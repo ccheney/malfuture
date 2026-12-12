@@ -4,6 +4,7 @@
  * Vitrix crystal clusters, and their G-Buffer draw pass.
  */
 
+import { variantSource } from '../../assets/environment/catalog.js';
 import { ClipPlanes, packVisibleProps, propRadius, type PropViews } from './propCulling.js';
 import { TILE_SIZE, clamp } from '../math.js';
 import { isSolarpunkMap } from '../../assets/palette.js';
@@ -496,8 +497,9 @@ export const instancedBatchesMethods = {
       const chunks: PropChunk[] = [];
       let totalIndex = 0;
       const instData = new Float32Array(list.length * 8);
-      const propScaleMult = isCityBuildingProp(type) ? 1.2 : 1.0;
-      const heightScale = isCityBuildingProp(type) ? 1.18 : 1.0;
+      const building = isCityBuildingProp(variantSource[type] ?? type);
+      const propScaleMult = building ? 1.2 : 1.0;
+      const heightScale = building ? 1.18 : 1.0;
       for (const bucket of chunkMap.values()) {
         const cProps = bucket.props;
         const cData = new Float32Array(cProps.length * 8);
@@ -546,7 +548,7 @@ export const instancedBatchesMethods = {
           _lastMaskHi: -1,
           _dirty: true,
           parts: created.parts,
-          castShadow: isShadowCastingProp(type),
+          castShadow: isShadowCastingProp(variantSource[type] ?? type),
         });
       }
     }

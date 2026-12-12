@@ -74,6 +74,7 @@ import {
   type ProceduralTexturesLike,
 } from './render/programsAndBuffers.js';
 import { lightingMethods } from './render/lighting.js';
+import { composeNeighborhoods } from './render/neighborhoods.js';
 import { initTerrainRelief, releaseTerrainRelief } from './render/terrainRelief.js';
 import { bakeBiomeWeights, terrainPassMethods } from './render/terrainPass.js';
 import { instancedBatchesMethods } from './render/instancedBatches.js';
@@ -1177,7 +1178,7 @@ export class ComicRenderer {
     initTerrainRelief(this, map);
 
     // Cache static map props & build per-prop-type hardware instance VBOs
-    this.staticProps = Array.isArray(map?.props) ? map.props : [];
+    this.staticProps = composeNeighborhoods(map, this.modelLibrary?.props);
     this._rebuildPropBatches();
     this._buildAndUploadCityGlowTex(map);
     if (this.groundLayers && this.bakedLightTex) {
