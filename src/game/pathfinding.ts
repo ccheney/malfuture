@@ -725,6 +725,15 @@ export class Pathfinder {
 
     const startIdx = sz * MAP_SIZE + sx;
     const goalIdx = gz * MAP_SIZE + gx;
+    // Smoothing probes the whole segment first. If it passes even the
+    // stricter no-ford test, that probe always returns just the endpoints.
+    // Each diagonal also has a legal two-cardinal route through its corners.
+    if (smooth && this.hasLineOfSight(sx, sz, gx, gz, resolvedOpts, movementClass, true)) {
+      return [
+        { tx: sx, tz: sz },
+        { tx: gx, tz: gz },
+      ];
+    }
     const prior = exhaustedSearches.get(this);
     let partialBound = -1;
     if (
@@ -887,28 +896,17 @@ export class Pathfinder {
     if (tilePath.length === 0) return [];
 
     const waypoints: WorldCoord[] = [];
-    for (let i = 1; i < tilePath.length; i++) {
+    for (let i = 1; i < tilePath.length - 1; i++) {
       waypoints.push(this.map.tileToWorld(tilePath[i].tx, tilePath[i].tz));
     }
 
-    // If the final goal tile was directly walkable, snap final waypoint to exact requested world coords;
-    // if start was already on the nearest walkable perimeter tile to a blocked goal (e.g. a building),
-    // return that safe perimeter tile center rather than an empty path.
-    const resolvedOpts = resolvePathOptions(options);
-    if (tilePath.length > 0) {
-      const last = tilePath[tilePath.length - 1];
-      if (last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkable(wx1, wz1, resolvedOpts)) {
-        if (waypoints.length === 0) {
-          waypoints.push({ x: clamp(wx1, 1, WORLD_SIZE - 1), z: clamp(wz1, 1, WORLD_SIZE - 1) });
-        } else {
-          waypoints[waypoints.length - 1] = {
-            x: clamp(wx1, 1, WORLD_SIZE - 1),
-            z: clamp(wz1, 1, WORLD_SIZE - 1),
-          };
-        }
-      } else if (waypoints.length === 0) {
-        waypoints.push(this.map.tileToWorld(last.tx, last.tz));
-      }
+    // A blocked goal ends on the safe perimeter, even when that is the
+    // starting tile. Otherwise keep the requested position inside the tile.
+    const last = tilePath[tilePath.length - 1];
+    if (last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkable(wx1, wz1, options)) {
+      waypoints.push({ x: clamp(wx1, 1, WORLD_SIZE - 1), z: clamp(wz1, 1, WORLD_SIZE - 1) });
+    } else {
+      waypoints.push(this.map.tileToWorld(last.tx, last.tz));
     }
     return waypoints;
   }

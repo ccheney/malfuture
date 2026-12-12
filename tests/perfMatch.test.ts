@@ -230,6 +230,33 @@ test('exhausted searches preserve partial path choice and invalidate when an obs
   assert.ok(pf.findPath(3, 6, 27, 12, opts).length);
 });
 
+test('smoothing skips clear routes but still finds a cheaper detour around a ford', () => {
+  const size = MAP_SIZE * MAP_SIZE;
+  const biomes = new Uint8Array(size).fill(BIOME.DIRT);
+  const pf = new Pathfinder({
+    walkGrid: new Uint8Array(size).fill(1),
+    biomes,
+    worldToTile: (tx, tz) => ({ tx, tz }),
+    tileToWorld: (x, z) => ({ x, z }),
+  });
+  const stamp = pf._stamp;
+  const direct = [
+    { tx: 10, tz: 10 },
+    { tx: 20, tz: 10 },
+  ];
+  assert.deepEqual(pf.findPath(10, 10, 20, 10), direct);
+  assert.equal(pf._stamp, stamp);
+  assert.equal(pf.findPath(10, 10, 20, 10, { smooth: false }).length, 11);
+
+  biomes.fill(BIOME.FORD, 10 * MAP_SIZE + 12, 10 * MAP_SIZE + 19);
+  pf.invalidateReachabilityCache();
+  const raw = pf.findPath(10, 10, 20, 10, { smooth: false });
+  const detour = pf.findPath(10, 10, 20, 10);
+  assert.ok(detour.length > 2);
+  assert.deepEqual(detour, pf.smoothTilePath(raw));
+  assert.deepEqual(pf.findPath(10, 10, 20, 10, { movementClass: 'hover' }), direct);
+});
+
 test('long orders reject enclosed goals early without changing partial paths or allied gate access', () => {
   const walkGrid = new Uint8Array(MAP_SIZE * MAP_SIZE).fill(1);
   const pf = new Pathfinder({ walkGrid, worldToTile: (tx, tz) => ({ tx, tz }), tileToWorld: (x, z) => ({ x, z }) });
