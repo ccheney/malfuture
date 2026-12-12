@@ -89,7 +89,8 @@ function renderer() {
       const a: Attribute = attrs[5 + i];
       assert.equal(a.divisor, divisor);
       assert.equal(a.buffer, attrs[5].buffer);
-      assert.equal(a.stride, 40);
+      if (program === 'shadow') assert.ok(a.stride === 12 || a.stride === 40);
+      else assert.equal(a.stride, 40);
       assert.equal(a.offset, program === 'outline' && i === 3 ? 36 : 4 * i);
     }
     for (let i = 0; i < count; i += divisor) {
@@ -119,11 +120,13 @@ function renderer() {
     bufferData(_target: number, size: number) {
       allocations.push(size);
       buffer.data = new Float32Array(size / 4);
+      buffer.used = 0;
     },
-    bufferSubData(_target: number, _offset: number, data: Float32Array, from: number, length: number) {
+    bufferSubData(_target: number, offset: number, data: Float32Array, from: number, length: number) {
       const slice = data.slice(from, from + length);
-      buffer.data.set(slice);
-      buffer.used = length;
+      assert.equal(offset, from * 4);
+      buffer.data.set(slice, offset / 4);
+      buffer.used = Math.max(buffer.used, from + length);
       uploads.push(slice);
     },
     enableVertexAttribArray() {},
@@ -281,7 +284,11 @@ test('mixed visibility preserves the first geometry and row order independently 
       ['outline', 6, [3, 5]],
     ]
   );
-  assert.equal(uploads.length, 5, 'camera and outline share the same compacted rows of mesh A');
+  assert.deepEqual(
+    uploads.map((data) => data.length),
+    [3 * 12, 2 * 12, 3 * 40, 2 * 40],
+    'both outlines reuse camera data, including the shorter prefix of mesh B'
+  );
   list[0].inCamera = true;
   list[2].inShadow = false;
   list[4].inCamera = false;
@@ -290,10 +297,8 @@ test('mixed visibility preserves the first geometry and row order independently 
     draws.map((d) => d.positions),
     [[1, 5], [4, 6], [1, 3], [2, 4, 6], [1, 3], [2]]
   );
-  assert.ok(
-    uploads[0].slice(40 + 12).every((n) => n === 0),
-    'new shadow-only row contains no previous material or ID'
-  );
+  assert.equal(uploads[0].length, 12, 'only the changed caster transform, without material or ID');
+  assert.equal(uploads[0][3], 5);
   frame(list, false, 36);
   assert.deepEqual(
     draws.map((d) => [d.pass, d.positions]),
@@ -346,6 +351,48 @@ test('pooled renderables drop enemies leaving vision, even on frames with no sha
     draws.map((d) => d.positions),
     [[8], [8], [8]]
   );
+});
+
+test('instance transfers skip identical rows, replace a middle range and survive changing pass subsets', () => {
+  const { ctx, frame, draws, uploads, deleted } = renderer();
+  const part = mesh();
+  const list = [1, 2, 3, 4].map((id) => item(id, part));
+  frame(list);
+  frame(list);
+  assert.equal(uploads.length, 0);
+  list[1].wx = 21;
+  list[2].wx = 22;
+  frame(list);
+  assert.deepEqual(
+    uploads.map((data) => data.length),
+    [2 * 40]
+  );
+  for (const draw of draws) assert.deepEqual(draw.positions, [1, 21, 22, 4]);
+  frame(list.slice(0, 2), false);
+  assert.equal(uploads.length, 0);
+  assert.deepEqual(draws[0].positions, [1, 21]);
+  list[1].inCamera = false;
+  list[2].inShadow = false;
+  frame(list);
+  assert.deepEqual(
+    draws.map((d) => d.positions),
+    [
+      [1, 21, 4],
+      [1, 22, 4],
+      [1, 22, 4],
+    ]
+  );
+  assert.deepEqual(
+    uploads.map((data) => data.length),
+    [3 * 12, 2 * 40]
+  );
+  frame(list);
+  assert.equal(uploads.length, 0);
+  list[1].inCamera = list[2].inShadow = true;
+  frame(list);
+  for (const draw of draws) assert.deepEqual(draw.positions, [1, 21, 22, 4]);
+  entityPassMethods._disposeEntityPartBatches.call(ctx);
+  assert.equal(deleted.size, 5, 'release separate depth and shared buffers, plus three VAOs');
 });
 
 test('storage grows for a busy frame, then uploads only live records and releases its own GPU objects', () => {

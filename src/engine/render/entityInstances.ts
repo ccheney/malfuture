@@ -1,6 +1,12 @@
 /** Pack each visible part once. All passes use the same transform, but
  * their subsets and the first occurrence of each geometry can differ. */
-import { createPartInstanceVao, ENTITY_GBUF_STRIDE_FLOATS, uploadBufferSlice } from './partBatchPool.js';
+import {
+  createPartInstanceVao,
+  ENTITY_GBUF_STRIDE_FLOATS,
+  ENTITY_SHADOW_STRIDE_BYTES,
+  ENTITY_SHADOW_STRIDE_FLOATS,
+  uploadBufferSlice,
+} from './partBatchPool.js';
 import type { ModelPartLike, RenderableItem, RendererContext } from './programsAndBuffers.js';
 
 export const SHADOW = 1;
@@ -13,19 +19,62 @@ export const ENTITY_INSTANCE_FLOATS = ENTITY_GBUF_STRIDE_FLOATS + 4;
 const STRIDE_BYTES = ENTITY_INSTANCE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
 const INITIAL_CAPACITY = 4;
 
+class InstanceBuffer {
+  buffer: WebGLBuffer | null = null;
+  private resident?: Uint32Array;
+  private written = 0;
+
+  upload(
+    gl: WebGL2RenderingContext,
+    data: Float32Array,
+    bits: Uint32Array,
+    floats: number,
+    stride: number,
+    capacity: number
+  ): void {
+    let previous = this.resident;
+    let start = 0;
+    let end = floats;
+    if (!previous || previous.length < capacity) {
+      if (!this.buffer) this.buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+      previous = this.resident = new Uint32Array(capacity);
+      this.written = 0;
+      gl.bufferData(gl.ARRAY_BUFFER, previous.byteLength, gl.DYNAMIC_DRAW);
+    } else {
+      // Compare packed bits, including signed zero. A shortened list needs
+      // only a different draw count if its entire prefix is still resident.
+      const limit = Math.min(this.written, floats);
+      while (start < limit && previous[start] === bits[start]) start++;
+      if (start === floats) return;
+      if (floats <= this.written) {
+        while (end > start && previous[end - 1] === bits[end - 1]) end--;
+      }
+      start -= start % stride;
+      end = Math.ceil(end / stride) * stride;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    }
+    for (let i = start; i < end; i++) previous[i] = bits[i];
+    this.written = Math.max(this.written, floats);
+    uploadBufferSlice(gl, data, end - start, start);
+  }
+}
+
 export class EntityPartBatch {
   readonly part: ModelPartLike;
   data = new Float32Array(ENTITY_INSTANCE_FLOATS * INITIAL_CAPACITY);
+  private bits = new Uint32Array(this.data.buffer);
   flags = new Uint8Array(INITIAL_CAPACITY);
   count = 0;
   passes = 0;
   common = 0;
   residentPasses = 0;
   private residentCount = 0;
-  private buffer: WebGLBuffer | null = null;
+  private readonly shared = new InstanceBuffer();
+  private transforms?: InstanceBuffer;
+  private shadow: WebGLVertexArrayObject | null = null;
   private surface: WebGLVertexArrayObject | null = null;
   private outline: WebGLVertexArrayObject | null = null;
-  private byteCapacity = 0;
 
   constructor(part: ModelPartLike) {
     this.part = part;
@@ -38,17 +87,24 @@ export class EntityPartBatch {
     const data = new Float32Array(ENTITY_INSTANCE_FLOATS * flags.length);
     data.set(this.data);
     this.data = data;
+    this.bits = new Uint32Array(data.buffer);
   }
 
-  private upload(gl: WebGL2RenderingContext, pass: EntityPass, frame: EntityFrame): void {
+  private upload(gl: WebGL2RenderingContext, pass: EntityPass, frame: EntityFrame, compactShadow: boolean): void {
     let data = this.data;
+    let bits = this.bits;
     let count = this.count;
+    const stride = compactShadow ? ENTITY_SHADOW_STRIDE_FLOATS : ENTITY_INSTANCE_FLOATS;
     this.residentPasses = this.common;
-    if (!(this.common & pass)) {
+    if (compactShadow || !(this.common & pass)) {
       // Compact in original list order. Keep only passes that select exactly
       // these rows, so matching camera and outline subsets share an upload too.
-      if (frame.scratch.length < data.length) frame.scratch = new Float32Array(data.length);
+      if (frame.scratch.length < data.length) {
+        frame.scratch = new Float32Array(data.length);
+        frame.scratchBits = new Uint32Array(frame.scratch.buffer);
+      }
       data = frame.scratch;
+      bits = frame.scratchBits;
       count = 0;
       let matching = this.passes;
       for (let i = 0; i < this.count; i++) {
@@ -59,31 +115,40 @@ export class EntityPartBatch {
         }
         matching &= flags;
         const from = i * ENTITY_INSTANCE_FLOATS;
-        const to = count++ * ENTITY_INSTANCE_FLOATS;
-        for (let j = 0; j < ENTITY_INSTANCE_FLOATS; j++) data[to + j] = this.data[from + j];
+        const to = count++ * stride;
+        for (let j = 0; j < stride; j++) data[to + j] = this.data[from + j];
       }
-      this.residentPasses = matching;
+      this.residentPasses = compactShadow ? SHADOW : matching;
     }
-    if (!this.buffer) this.buffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-    if (this.byteCapacity < this.data.byteLength) {
-      this.byteCapacity = this.data.byteLength;
-      gl.bufferData(gl.ARRAY_BUFFER, this.byteCapacity, gl.DYNAMIC_DRAW);
-    }
-    uploadBufferSlice(gl, data, count * ENTITY_INSTANCE_FLOATS);
+    const stream = compactShadow ? (this.transforms ??= new InstanceBuffer()) : this.shared;
+    stream.upload(gl, data, bits, count * stride, stride, this.flags.length * stride);
     this.residentCount = count;
   }
 
   draw(gl: WebGL2RenderingContext, pass: EntityPass, frame: EntityFrame): number {
-    if (!(this.residentPasses & pass)) this.upload(gl, pass, frame);
+    // Equal lists share one upload. Different caster and camera lists would
+    // overwrite the same live buffer twice. Only send transforms to depth.
+    const compactShadow = pass === SHADOW && (this.common & (SHADOW | SURFACE)) !== (SHADOW | SURFACE);
+    if (!(this.residentPasses & pass)) this.upload(gl, pass, frame, compactShadow);
     let count = this.residentCount;
     if (pass === OUTLINE) {
-      if (!this.outline) this.outline = createPartInstanceVao(gl, this.part, this.buffer, STRIDE_BYTES, 'outline');
+      if (!this.outline)
+        this.outline = createPartInstanceVao(gl, this.part, this.shared.buffer, STRIDE_BYTES, 'outline');
       else gl.bindVertexArray(this.outline);
       count *= 8;
+    } else if (compactShadow) {
+      if (!this.shadow)
+        this.shadow = createPartInstanceVao(
+          gl,
+          this.part,
+          this.transforms!.buffer,
+          ENTITY_SHADOW_STRIDE_BYTES,
+          'shadow'
+        );
+      else gl.bindVertexArray(this.shadow);
     } else {
-      // The shadow shader only consumes position and the three affine rows.
-      if (!this.surface) this.surface = createPartInstanceVao(gl, this.part, this.buffer, STRIDE_BYTES, 'surface');
+      if (!this.surface)
+        this.surface = createPartInstanceVao(gl, this.part, this.shared.buffer, STRIDE_BYTES, 'surface');
       else gl.bindVertexArray(this.surface);
     }
     gl.drawElementsInstanced(gl.TRIANGLES, this.part.indexCount, this.part.indexType || gl.UNSIGNED_INT, 0, count);
@@ -93,7 +158,9 @@ export class EntityPartBatch {
   dispose(gl: WebGL2RenderingContext): void {
     if (this.surface) gl.deleteVertexArray(this.surface);
     if (this.outline) gl.deleteVertexArray(this.outline);
-    if (this.buffer) gl.deleteBuffer(this.buffer);
+    if (this.shadow) gl.deleteVertexArray(this.shadow);
+    if (this.shared.buffer) gl.deleteBuffer(this.shared.buffer);
+    if (this.transforms?.buffer) gl.deleteBuffer(this.transforms.buffer);
   }
 }
 
@@ -114,6 +181,7 @@ export class EntityFrame {
   readonly surfaceFallback: Fallback[] = [];
   readonly outlineFallback: Fallback[] = [];
   scratch = new Float32Array(0);
+  scratchBits = new Uint32Array(this.scratch.buffer);
 
   begin(seq: number | undefined, list: RenderableItem[], pass: EntityPass): boolean {
     // The renderer reuses the same list and items across frames. Only a

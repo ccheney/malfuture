@@ -14,7 +14,6 @@ import {
   drawSinglePartMesh,
   packPartGbufInstance,
   packMat4Rows3x4,
-  ENTITY_SHADOW_STRIDE_FLOATS,
   setStandardAlphaBlend,
 } from './partBatchPool.js';
 import {
@@ -393,7 +392,6 @@ function prepareEntityFrame(
       if (!item.inCamera) {
         const offset = row * ENTITY_INSTANCE_FLOATS;
         packMat4Rows3x4(data, offset, m);
-        data.fill(0, offset + ENTITY_SHADOW_STRIDE_FLOATS, offset + ENTITY_INSTANCE_FLOATS);
         continue;
       }
       const tint =
