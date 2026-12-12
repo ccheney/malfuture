@@ -220,6 +220,8 @@ float siteMarkingPaint(int kind, vec2 p, float variant) {
   return clamp(s, 0.0, 1.0);
 }
 
+// @include ./blast.glsl
+
 void main() {
   if (vSkipDepth < 0.5) {
     vec2 screenUv = gl_FragCoord.xy / uResolution;
@@ -234,7 +236,9 @@ void main() {
   float mode = vFlags.z;
   vec3 col = vColor * (1.0 + emissive * 0.65);
 
-  if (mode > 0.5 && mode < 1.5) {
+  if (mode > 39.5 && mode < 48.5) {
+    shadeBlast(mode, vUv * 2.0 - 1.0, vRadarParam, col, alpha);
+  } else if (mode > 0.5 && mode < 1.5) {
     // Mode 1: soft radial glow / spark / blast core
     float d = length(vUv - vec2(0.5)) * 2.0;
     float mask = smoothstep(1.0, 0.15, d);

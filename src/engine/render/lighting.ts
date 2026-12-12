@@ -3,6 +3,7 @@
  * directional shadow map frustum, common lighting uniform binding, and shadow depth pass.
  */
 
+import { destructionColor } from './destruction.js';
 import { TILE_SIZE, clamp, lerp, Mat4, Vec3 } from '../math.js';
 import { COMMON_LIGHTING_UBO_BINDING, COMMON_LIGHTING_UBO_FLOATS } from '../gl.js';
 import {
@@ -606,7 +607,9 @@ export const lightingMethods = {
         const fxX = fx.x ?? 0;
         const fxZ = fx.z ?? 0;
         const isCatalyst = kind === 'catalyst_beam';
-        const rad = isCatalyst ? (fx.radius ?? 14.0) * 1.4 : (fx.radius ?? (fx.big ? 11.0 : 7.0));
+        const rad = isCatalyst
+          ? (fx.radius ?? 14.0) * 1.4
+          : (fx.radius ?? (fx.big ? 11.0 : 7.0)) * (fx.destruction && fx.destruction !== 'building' ? 2.1 : 1);
         if (
           cullBounds &&
           (fxX + rad < cullBounds.minX ||
@@ -629,7 +632,12 @@ export const lightingMethods = {
           kind === 'capture' ||
           fx.blastProfile === 'crystal_vitrix' ||
           fx.blastProfile === 'emp_plasma';
-        const c = isVoltaic ? PALETTE.vitrix.voltaicGlow : PALETTE.fx.explosionOrange;
+        const c =
+          fx.destruction || (kind === 'voltaic_burst' && fx.variant !== undefined)
+            ? destructionColor(fx)
+            : isVoltaic
+              ? PALETTE.vitrix.voltaicGlow
+              : PALETTE.fx.explosionOrange;
         const isThermo = fx.blastProfile === 'fuel_thermobaric';
         pushLight(
           fxX,

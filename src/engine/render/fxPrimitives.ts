@@ -1204,7 +1204,9 @@ export const fxPrimitivesMethods = {
     emissive: number,
     alpha: number,
     mode: number,
-    skipDepth = 0
+    skipDepth = 0,
+    paramY = 1,
+    paramZ = 0
   ): void {
     emitFxBillboard(
       (x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, c, em, al, mo, sd, py, pz) =>
@@ -1219,7 +1221,9 @@ export const fxPrimitivesMethods = {
       emissive,
       alpha,
       mode,
-      skipDepth
+      skipDepth,
+      paramY,
+      paramZ
     );
   },
 
@@ -1600,6 +1604,11 @@ export const fxPrimitivesMethods = {
       if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
     }
 
+    if (u.uBlastNoise && this.procTex?.noiseTex) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.procTex.noiseTex);
+      setStaticSampler(gl, prog, 'uBlastNoise', u.uBlastNoise, 4);
+    }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt1);
     setStaticSampler(gl, prog, 'uDepthTex', u.uDepthTex, 0);

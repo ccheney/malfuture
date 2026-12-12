@@ -1,6 +1,10 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import { DEAD_COLOR_STYLE } from '../src/engine/render/programsAndBuffers.js';
+import {
+  DEAD_COLOR_STYLE,
+  type PooledParticle,
+  type RendererContext,
+} from '../src/engine/render/programsAndBuffers.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { createSignageDomHost, createSignageMockGl, loadVerifyShaders } from './mapRenderBatchHelpers.js';
 
@@ -1419,6 +1423,73 @@ async function destroyTeam0YardAndStep(sim: FeelSim, ctx: FeelCtx) {
   return { yard, cam };
 }
 
+type DestructionCtx = RendererContext & Pick<FeelCtx, '_ingestAndStepParticles'>;
+
+test('Destruction uses distinct shapes, a shared clock for secondary fireballs, and visible-only rendering', async () => {
+  const ctx = (await makeFeelCtx()) as unknown as DestructionCtx;
+  const camera = await cameraOver(92, 100);
+  const modes: number[] = [];
+  ctx._pushBillboardQuad = (...args) => {
+    modes.push(args[9]);
+  };
+  ctx._pushFxQuad = (...args) => {
+    modes.push(args[7]);
+  };
+  ctx._pushFxQuadRaw = (...args) => {
+    modes.push(args[17]);
+  };
+  const blast = { type: 'explosion', x: 92, y: 1, z: 100, big: true, blastProfile: 'heavy_armor' };
+  const shapes = (kind: PooledParticle['destruction'], profile: string) => {
+    ctx._particles.length = 0;
+    ctx._spawnBlastParticles({ ...blast, destruction: kind, blastProfile: profile }, profile);
+    ctx._ingestAndStepParticles(null, camera, 0.09);
+    modes.length = 0;
+    ctx._renderPooledParticles(null, camera);
+    assert.ok(!modes.includes(0), 'no solid quads');
+    return new Set(modes);
+  };
+  assert.ok(shapes('droid', 'cyber_droid').has(45), 'forked arcs');
+  assert.ok(shapes('harvester', 'crystal_vitrix').has(44), 'crystal facets');
+  assert.ok(shapes('armor', 'heavy_armor').has(47), 'incandescent trails');
+  assert.ok(!shapes(undefined, 'heavy_armor').has(40), 'a hit alone does not spawn a death plume');
+  const { setImpactFrameReducedMotion } = await import('../src/engine/render/postProcess.js');
+  setImpactFrameReducedMotion(ctx, true);
+  assert.ok(!shapes('building', 'heavy_armor').has(46), 'reduced motion suppresses the sharp flash');
+  assert.equal(modes.filter((mode) => mode === 40).length, 1);
+  const core = ctx._particles.find((p) => p.destruction === 'building')!;
+  const initial = core.life;
+  ctx._ingestAndStepParticles(null, camera, 0);
+  assert.equal(core.life, initial);
+  ctx._ingestAndStepParticles(null, camera, 0.54);
+  modes.length = 0;
+  ctx._renderPooledParticles(null, camera);
+  assert.equal(
+    modes.filter((mode) => mode === 40).length,
+    7,
+    'five staggered blasts and a late flare beneath the main plume'
+  );
+  ctx._isWorldVisible = () => false;
+  modes.length = 0;
+  ctx._renderPooledParticles(null, camera);
+  assert.deepEqual(modes, []);
+});
+
+test('Saturated pools reserve destruction cores and clear them when reusing expired slots', async () => {
+  const fixture = await makeFeelCtx();
+  fixture.perfRelief.maxParticles = 4;
+  const ctx = fixture as unknown as DestructionCtx;
+  const camera = await cameraOver(55, 88);
+  for (let i = 0; i < 3; i++) {
+    ctx._spawnBlastParticles({ destruction: 'armor', x: 55 + i, z: 88 }, 'heavy_armor');
+  }
+  assert.equal(ctx._particles.length, 4);
+  assert.equal(ctx._particles.filter((p) => p.destruction).length, 3);
+  ctx._ingestAndStepParticles(null, camera, 3);
+  assert.equal(ctx._particles.length, 0);
+  ctx._spawnBlastParticles({ type: 'explosion' }, 'heavy_armor');
+  assert.ok(ctx._particles.every((p) => !p.destruction));
+});
+
 test('Impact frames: prop collapses, explosive props and unit deaths are not heavy; a yard death in view is', async () => {
   const { getImpactFrameStats } = await import('../src/engine/render/particlePool.js');
   const sim = await makeFeelSim();
@@ -1431,7 +1502,7 @@ test('Impact frames: prop collapses, explosive props and unit deaths are not hea
   assert.ok(plain && explosive, 'the map has plain and explosive props');
 
   let cam = await cameraOver(plain.x, plain.z);
-  ctx._ingestAndStepParticles(sim, cam, 0); // first frame: snapshot of building centres
+  ctx._ingestAndStepParticles(sim, cam, 0);
   sim._collapseProp(plain, null);
   assert.ok(
     sim.effects.some((e) => e.type === 'building_collapse'),

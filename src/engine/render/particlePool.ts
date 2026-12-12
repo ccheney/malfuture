@@ -3,6 +3,7 @@
  * (rain, downpour, snow, blizzard, windstorm).
  */
 
+import { BLAST_MODE, drawDestruction } from './destruction.js';
 import { clamp, lerp } from '../math.js';
 import { isAmbientLifeEnabled, fillOpenFlatDustDevils, fillHighMastLampMoths } from './fxDronesAndTraffic.js';
 import { triggerRenderImpactFrame, isRenderReducedMotion } from './postProcess.js';
@@ -146,9 +147,6 @@ export const HITSTOP_STRIKE_SECONDS = 0.05;
 export const IMPACT_FRAME_COOLDOWN_SECONDS = 0.35;
 /** Impact frames need the blast this far into the view (impactScreenFalloff), so edge blasts only shake. */
 export const IMPACT_FRAME_MIN_FALLOFF = 0.5;
-/** A big explosion this close to a building centre seen last frame is that building's death (net x/z round to 0.1). */
-const STRUCTURE_DEATH_MATCH_RADIUS = 0.75;
-
 /** Hitstop stamped on every particle assigned while a heavy blast spawns, including reused slots. */
 let _armedHitstopSeconds = 0;
 
@@ -157,10 +155,6 @@ interface ImpactFeelState {
   /** Render seconds advanced by the particle step; the cooldown clock. */
   clock: number;
   lastImpactAt: number;
-  /** Building centres from the previous frame, to tell a structure death from any other big explosion. */
-  bldCount: number;
-  bldX: Float64Array;
-  bldZ: Float64Array;
   /** While a replay seek fast-forwards, new effects are marked seen and spawn nothing. */
   seeking: boolean;
   accepted: number;
@@ -175,9 +169,6 @@ function getImpactFeelState(ctx: object): ImpactFeelState {
     st = {
       clock: 0,
       lastImpactAt: -Infinity,
-      bldCount: 0,
-      bldX: new Float64Array(64),
-      bldZ: new Float64Array(64),
       seeking: false,
       accepted: 0,
       rejected: 0,
@@ -206,7 +197,6 @@ export function setRenderFxSeeking(
   if (!ctx) return;
   const st = getImpactFeelState(ctx);
   st.seeking = Boolean(seeking);
-  st.bldCount = 0;
   const seen = (ctx as { _seenFxIds?: Set<string | number> })._seenFxIds;
   const effects = sim?.effects || sim?.fx;
   if (seen && Array.isArray(effects)) {
@@ -217,62 +207,22 @@ export function setRenderFxSeeking(
   }
 }
 
-function snapshotBuildingCentres(st: ImpactFeelState, sim: RenderSimulationLike | null | undefined): void {
-  const list = sim?.buildings;
-  const n = Array.isArray(list) ? list.length : 0;
-  if (st.bldX.length < n) {
-    let cap = st.bldX.length;
-    while (cap < n) cap *= 2;
-    st.bldX = new Float64Array(cap);
-    st.bldZ = new Float64Array(cap);
-  }
-  let count = 0;
-  for (let i = 0; i < n; i++) {
-    const b = list![i] as { x?: number; z?: number } | undefined;
-    if (!b || typeof b.x !== 'number' || typeof b.z !== 'number') continue;
-    st.bldX[count] = b.x;
-    st.bldZ[count] = b.z;
-    count++;
-  }
-  st.bldCount = count;
-}
-
-/**
- * True when a big explosion sits on the centre of a building the renderer saw last frame (or that is still
- * listed this frame, as on a net client whose snapshot lags the event). A unit or prop cannot die on a
- * building centre, so this singles out structure deaths without any extra simulation state.
- */
-function isStructureDeathBlast(
-  st: ImpactFeelState,
-  sim: RenderSimulationLike | null | undefined,
-  fx: { x?: number; z?: number }
-): boolean {
-  const fx0 = fx.x ?? NaN;
-  const fz0 = fx.z ?? NaN;
-  if (!Number.isFinite(fx0) || !Number.isFinite(fz0)) return false;
-  const r2 = STRUCTURE_DEATH_MATCH_RADIUS * STRUCTURE_DEATH_MATCH_RADIUS;
-  for (let i = 0; i < st.bldCount; i++) {
-    const dx = st.bldX[i] - fx0;
-    const dz = st.bldZ[i] - fz0;
-    if (dx * dx + dz * dz <= r2) return true;
-  }
-  const list = sim?.buildings;
-  if (Array.isArray(list)) {
-    for (let i = 0; i < list.length; i++) {
-      const b = list[i] as { x?: number; z?: number } | undefined;
-      if (!b || typeof b.x !== 'number' || typeof b.z !== 'number') continue;
-      const dx = b.x - fx0;
-      const dz = b.z - fz0;
-      if (dx * dx + dz * dz <= r2) return true;
-    }
-  }
-  return false;
-}
-
 function recycleParticleSlot(p: PooledParticle | undefined): void {
   if (p && _freeParticleSlots.length < MAX_PARTICLES) {
     _freeParticleSlots.push(p);
   }
+}
+
+// When a swarm dies together, recycle a spark before losing an entire fireball.
+// Bound the probe even if every slot contains a core.
+function replacementSlot(ctx: RendererContext, cap: number, core: boolean): number {
+  const start = ctx._particleCursor % cap;
+  for (let i = 0; i < Math.min(6, cap); i++) {
+    const slot = (start + i) % cap;
+    ctx._particleCursor = (slot + 1) % cap;
+    if (!ctx._particles[slot].destruction) return slot;
+  }
+  return core ? start : -1;
 }
 
 function resolveParticleCap(ctx: RendererContext): number {
@@ -340,7 +290,19 @@ function emitVelocityStreakQuad(
   _q3[1] = p.y - sy;
   _q3[2] = p.z - szVec;
 
-  ctx._pushFxQuad(_q0, _q1, _q2, _q3, _colScratch, emissive, alpha, mode, 0);
+  ctx._pushFxQuad(
+    _q0,
+    _q1,
+    _q2,
+    _q3,
+    _colScratch,
+    emissive,
+    alpha,
+    mode,
+    0,
+    1 - p.life / p.maxLife,
+    p.rot - p.vrot * (p.maxLife - p.life)
+  );
 }
 
 function assignParticle(target: PooledParticle, ...args: Parameters<EmitPooledParticleFn>): PooledParticle {
@@ -366,6 +328,7 @@ function assignParticle(target: PooledParticle, ...args: Parameters<EmitPooledPa
     emissive,
     alpha,
     fxMode,
+    destruction,
   ] = args;
   target.kind = kind;
   target.x = x;
@@ -389,6 +352,7 @@ function assignParticle(target: PooledParticle, ...args: Parameters<EmitPooledPa
   target.emissive = emissive;
   target.alpha = alpha;
   target.fxMode = fxMode;
+  target.destruction = destruction;
   (target as HitstopPooledParticle).hitstopTime = _armedHitstopSeconds;
   return target;
 }
@@ -413,10 +377,10 @@ export const particlePoolMethods = {
     if (this._particles.length < cap) {
       this._particles.push(p);
     } else {
-      const idx = this._particleCursor % cap;
+      const idx = replacementSlot(this, cap, Boolean(p.destruction));
+      if (idx < 0) return;
       recycleParticleSlot(this._particles[idx]);
       this._particles[idx] = p;
-      this._particleCursor = (idx + 1) % cap;
     }
   },
 
@@ -427,11 +391,11 @@ export const particlePoolMethods = {
       assignParticle(slot, ...args);
       this._particles.push(slot);
     } else {
-      const idx = this._particleCursor % cap;
+      const idx = replacementSlot(this, cap, args[0] === 'detonation');
+      if (idx < 0) return;
       const slot = this._particles[idx] || _freeParticleSlots.pop() || ({} as PooledParticle);
       assignParticle(slot, ...args);
       this._particles[idx] = slot;
-      this._particleCursor = (idx + 1) % cap;
     }
   },
 
@@ -478,12 +442,8 @@ export const particlePoolMethods = {
         fx.blastProfile ||
         (fxKind === 'building_collapse' ? 'building_collapse' : fxKind === 'catalyst_beam' ? 'crystal_vitrix' : null);
       if (profile) {
-        // Heavy impacts: a structure dying (its big explosion on the building centre), an orbital impact or a
-        // catalyst strike. Prop collapses (street lamps, fences, cars, explosive props) and unit deaths are not.
         const isStrike = fxKind === 'catalyst_beam' || profile === 'orbital_impact';
-        const isStructureDeath =
-          !isStrike && fxKind === 'explosion' && fx.big === true && isStructureDeathBlast(feel, sim, fx);
-        const isHeavyImpact = isStrike || isStructureDeath;
+        const isHeavyImpact = isStrike || fx.destruction === 'building';
         if (isHeavyImpact && !reducedMotion && falloff >= IMPACT_FRAME_MIN_FALLOFF) {
           if (feel.clock - feel.lastImpactAt >= IMPACT_FRAME_COOLDOWN_SECONDS) {
             feel.lastImpactAt = feel.clock;
@@ -501,7 +461,6 @@ export const particlePoolMethods = {
         }
       }
     }
-    snapshotBuildingCentres(feel, sim);
 
     if (dt <= 0) return;
 
@@ -938,6 +897,7 @@ export const particlePoolMethods = {
         continue;
       }
 
+      if (p.destruction) continue;
       if (p.kind === 'ember' || p.kind === 'flare_ember' || p.kind === 'holo_mote' || p.kind === 'shimmer_mote') {
         p.vx += Math.sin(p.life * 8.5 + p.rot) * 1.35 * dt;
         p.vz += Math.cos(p.life * 7.2 - p.rot) * 1.35 * dt;
@@ -997,9 +957,16 @@ export const particlePoolMethods = {
       fzCam = -v[10];
     const [cMinX, cMaxX, cMinZ, cMaxZ] = resolveAmbientBoundsLimits(this._ambientCullBounds);
 
+    // Keep sparks in front of their parent clouds even after swap-removing expired particles.
+    const reduced = isRenderReducedMotion(this) || Boolean((camera as { reducedMotion?: boolean }).reducedMotion);
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      if (p.x < cMinX || p.x > cMaxX || p.z < cMinZ || p.z > cMaxZ) continue;
+      if (!p.destruction || p.x < cMinX || p.x > cMaxX || p.z < cMinZ || p.z > cMaxZ) continue;
+      if (this._isWorldVisible(sim, p.x, p.z)) drawDestruction(this, camera, sim, p, p.destruction, reduced);
+    }
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (p.destruction || p.x < cMinX || p.x > cMaxX || p.z < cMinZ || p.z > cMaxZ) continue;
       if (!this._isWorldVisible(sim, p.x, p.z)) continue;
 
       const prog = clamp(1.0 - p.life / Math.max(0.001, p.maxLife), 0, 1);
@@ -1022,12 +989,31 @@ export const particlePoolMethods = {
       _colScratch[1] = p.g;
       _colScratch[2] = p.b;
 
-      if (p.kind === 'spark' || p.kind === 'arc') {
+      if (p.kind === 'smoke' && p.fxMode === 2) {
+        this._pushBillboardQuad(
+          p.x,
+          p.y,
+          p.z,
+          sz * 1.37,
+          sz * 1.37,
+          camera,
+          _colScratch,
+          p.emissive,
+          alpha,
+          BLAST_MODE.dust,
+          0,
+          prog,
+          p.rot - p.vrot * (p.maxLife - p.life) + p.x * 0.021
+        );
+      } else if (p.kind === 'spark' || p.kind === 'arc' || p.kind === 'streamer') {
+        const ray = p.kind !== 'spark';
         const spd = Math.hypot(p.vx, p.vy, p.vz);
         const dirX = spd > 0.05 ? p.vx / spd : 0;
         const dirY = spd > 0.05 ? p.vy / spd : 1;
         const dirZ = spd > 0.05 ? p.vz / spd : 0;
-        const streakLen = clamp(spd * (p.kind === 'arc' ? 0.14 : 0.095), sz * 2.2, 2.2);
+        const streakLen = ray
+          ? spd * Math.min(prog * p.maxLife * (p.kind === 'arc' ? 1.24 : 0.64), 0.32)
+          : clamp(spd * 0.082, sz * 2.2, 2.2);
         emitVelocityStreakQuad(
           this,
           p,
@@ -1044,7 +1030,7 @@ export const particlePoolMethods = {
           rz,
           p.emissive,
           alpha,
-          0.0
+          p.kind === 'arc' ? BLAST_MODE.arc : ray ? BLAST_MODE.streamer : BLAST_MODE.spark
         );
       } else if (isEmber) {
         const flicker = 0.72 + 0.28 * Math.sin(p.life * 26.0 + p.rot);
@@ -1101,7 +1087,18 @@ export const particlePoolMethods = {
         _q3[1] = p.y - ay + by;
         _q3[2] = p.z - az + bz;
 
-        this._pushFxQuad(_q0, _q1, _q2, _q3, _colScratch, p.emissive, alpha, 0.0, 0);
+        this._pushFxQuad(
+          _q0,
+          _q1,
+          _q2,
+          _q3,
+          _colScratch,
+          p.emissive,
+          alpha,
+          p.kind === 'shard' ? BLAST_MODE.crystal : BLAST_MODE.metal,
+          0,
+          prog
+        );
       } else {
         this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive, alpha, p.fxMode);
       }

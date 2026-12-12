@@ -1269,7 +1269,9 @@ export function emitFxBillboard(
   emissive: number,
   alpha: number,
   mode: number,
-  skipDepth = 0
+  skipDepth = 0,
+  paramY = 1,
+  paramZ = 0
 ): void {
   const v = camera?.view;
   const rx = v ? v[0] : 1,
@@ -1301,7 +1303,9 @@ export function emitFxBillboard(
     emissive,
     alpha,
     mode,
-    skipDepth
+    skipDepth,
+    paramY,
+    paramZ
   );
 }
 

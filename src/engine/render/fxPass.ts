@@ -7,6 +7,7 @@ import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { PALETTE, getPalette, hexToRgb } from '../../assets/palette.js';
 import { getEffectiveBuildingTier } from './buildingAnim.js';
+import { BLAST_MODE, destructionColor } from './destruction.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import { emitFxQuadPoints, writeFxQuadToArrays } from './subRendererCommon.js';
 import {
@@ -1668,35 +1669,45 @@ export const fxPassMethods = {
           fxKind === 'voltaic' ||
           fxKind === 'burst'
         ) {
-          const isVol = fxKind === 'crystalDetonate' || fxKind === 'voltaic_burst' || fxKind === 'voltaic';
-          const coreCol = isVol ? PALETTE.vitrix.voltaicCore : PALETTE.fx.explosionCore;
-          const outerCol = isVol ? PALETTE.vitrix.voltaicMid : PALETTE.fx.explosionOrange;
-          const r = (fx.radius || (fx.big ? 3.2 : 1.6)) * (0.35 + 0.85 * Math.sin(t * Math.PI * 0.5));
-          const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.6;
-          this._pushBillboardQuad(fxX, y, fxZ, r, r, camera, outerCol, 1.5, fade * 0.9, 1.0);
-          this._pushBillboardQuad(fxX, y + 0.15, fxZ, r * 0.55, r * 0.55, camera, coreCol, 2.0, fade, 1.0);
+          // Destruction is timed by the render pool, independent of the simulation tick.
+          if (fx.destruction) continue;
+          const isVol = fxKind !== 'explosion' && fxKind !== 'burst';
+          const col = fx.variant !== undefined || !isVol ? destructionColor(fx) : PALETTE.vitrix.voltaicMid;
+          const r = (fx.radius || (fx.big ? 3.2 : 1.6)) * (0.35 + 0.85 * Math.sqrt(t));
+          const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.46;
+          if (fxKind !== 'voltaic_burst' || fx.variant === undefined) {
+            this._pushBillboardQuad(fxX, y, fxZ, r, r, camera, col, 1.3, fade * 0.83, 1);
+            this._pushBillboardQuad(
+              fxX,
+              y,
+              fxZ,
+              r * 0.76,
+              r * 0.76,
+              camera,
+              col,
+              0,
+              fade,
+              BLAST_MODE.billow,
+              0,
+              t,
+              fxX + fxZ * 0.38
+            );
+          }
           const er = r * 1.15;
-          const ey = y - 0.45;
-          this._pushFxQuadRaw(
-            fxX - er,
-            ey,
-            fxZ - er,
-            fxX + er,
-            ey,
-            fxZ - er,
-            fxX + er,
-            ey,
-            fxZ + er,
-            fxX - er,
-            ey,
-            fxZ + er,
-            outerCol[0],
-            outerCol[1],
-            outerCol[2],
-            1.2,
-            fade * 0.85,
-            3.0,
-            0
+          pushAlignedGroundQuad(
+            this,
+            fxX,
+            y - 0.45,
+            fxZ,
+            er,
+            er,
+            col,
+            0,
+            fade * 0.86,
+            BLAST_MODE.pressure,
+            0,
+            t,
+            fxX * 0.39
           );
         } else if (fxKind === 'bio_spark') {
           const baseY = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.45 + t * 1.1;

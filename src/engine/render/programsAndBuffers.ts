@@ -3,7 +3,14 @@
  * model library normalization, and map data texture uploads.
  */
 
-import type { BuildingState, FactionDef, SimulationLike, TeamState, UnitState } from '../../game/types.js';
+import type {
+  BuildingState,
+  DestructionKind,
+  FactionDef,
+  SimulationLike,
+  TeamState,
+  UnitState,
+} from '../../game/types.js';
 import type { GroundLayersState } from './groundLayers.js';
 import type { SharedPartBatch } from './partBatchPool.js';
 import type { FxQuadFn, FxQuadRawFn, FxVertexArgs } from './subRendererCommon.js';
@@ -437,7 +444,8 @@ export type EmitPooledParticleFn = (
   b: number,
   emissive: number,
   alpha: number,
-  fxMode: number
+  fxMode: number,
+  destruction?: DestructionKind
 ) => void;
 
 export type TaperedBeamFn = (
@@ -579,6 +587,7 @@ export interface PooledParticle {
   emissive: number;
   alpha: number;
   fxMode: number;
+  destruction?: DestructionKind;
 }
 
 export interface BlastEffectLike {
@@ -609,6 +618,7 @@ export interface BlastEffectLike {
   light?: boolean;
   shake?: number;
   blastProfile?: string;
+  destruction?: DestructionKind;
   toxic?: boolean;
   variant?: number;
   attack?: boolean;
@@ -1481,7 +1491,9 @@ export interface RendererContext
     emissive: number,
     alpha: number,
     mode: number,
-    skipDepth?: number
+    skipDepth?: number,
+    paramY?: number,
+    paramZ?: number
   ) => void;
   _pushVerticalColumn: (
     cx: number,

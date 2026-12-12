@@ -2,6 +2,7 @@
  * Explosion and impact blast particle profile emitters for the pooled particle system.
  */
 
+import { spawnDestruction } from './destruction.js';
 import { clamp } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import type { BlastEffectLike, RendererContext, RgbTuple } from './programsAndBuffers.js';
@@ -38,7 +39,14 @@ export const blastParticleMethods = {
     const cy = fx.y !== undefined ? Math.max(fx.y, groundY + 0.15) : groundY + 0.45;
     const radScale = clamp((fx.radius || 2.8) / 3.0, 0.65, 2.2);
 
-    const pScale = clamp(this.perfRelief?.particleScale ?? 1.0, 0.1, 1.0);
+    const scale = clamp(this.perfRelief?.particleScale ?? 1, 0.1, 1);
+    if (fx.destruction) {
+      spawnDestruction(this, fx, fx.destruction, cx, cy, cz, scale);
+      return;
+    }
+    // Scattered cargo is already part of the parent destruction. Keep its area pulse.
+    if (fx.type === 'voltaic_burst' && fx.variant !== undefined) return;
+    const pScale = (fx.type === 'explosion' && profile !== 'orbital_impact' ? 0.28 : 1) * scale;
     const emitRadial = (count: number, kind: string, cfg: BlastEmitterConfig): void => {
       const scaledCount = count <= 0 ? 0 : Math.max(1, Math.round(count * pScale));
       for (let i = 0; i < scaledCount; i++) {
