@@ -118,11 +118,12 @@ void main() {
   float acidSurge = clamp(uAcidLevelOffset, 0.0, 2.0);
   float floodElev = -0.35 + acidSurge * 0.68;
   float elevFloodMask = acidSurge > 0.001
-    ? smoothstep(floodElev + 0.14, floodElev - 0.16, vWorldPos.y + (noiseA.r - 0.5) * 0.14)
+    ? (1.0 - smoothstep(floodElev - 0.16, floodElev + 0.14, vWorldPos.y + (noiseA.r - 0.5) * 0.14))
       * smoothstep(0.02, 0.28, splatOrg.r + splatOrg.g * 0.6 + acidSurge * 0.25)
     : 0.0;
-  float waterMask = clamp(max(smoothstep(0.42, 0.58, splatOrg.r), elevFloodMask), 0.0, 1.0);
-  float shoreWetMask = smoothstep(0.14, 0.46, max(splatOrg.r, elevFloodMask * 0.75));
+  float seepMask = mix(splatSoft.r, splatOrg.r, 0.33);
+  float waterMask = max(smoothstep(0.43, 0.55, seepMask), elevFloodMask);
+  float shoreWetMask = smoothstep(0.14, 0.46, max(seepMask, elevFloodMask * 0.75));
   float marshMask = smoothstep(0.18, 0.72, splatOrg.g + (noiseA.b - 0.5) * 0.24);
 
 
@@ -617,44 +618,14 @@ void main() {
   vec3 finalTerrain = litLand;
   vec3 finalEmissive = landGlow + bakedGlow + cloudEmissive * (1.0 - fogMasks.x);
   if (waterMask > 0.001) {
-    float surgeSpeed = 1.0 + acidSurge * 0.85;
-    vec2 wUv1 = vWorldPos.xz * 0.065 + vec2(uTime * 0.045 * surgeSpeed, uTime * 0.020 * surgeSpeed);
-    vec2 wUv2 = vWorldPos.xz * 0.115 + vec2(-uTime * 0.028 * surgeSpeed, uTime * 0.046 * surgeSpeed);
-    float w1 = texture(uPanelInkTex, wUv1).b;
-    float w2 = texture(uPanelInkTex, wUv2).b;
-    float waveField = w1 * 0.48 + w2 * 0.34 + scatter.r * 0.18;
-    float rippleBand = abs(fract(waveField * 3.1) - 0.5) * 2.0;
-    float rippleLine = 1.0 - smoothstep(0.04, 0.14, rippleBand);
-    float crestMask = smoothstep(0.60, 0.82, waveField);
-    float shoreFoam = smoothstep(0.74, 0.44, max(splatOrg.r, elevFloodMask * 0.82) + (noiseB.r - 0.5) * 0.18) * waterMask;
-
-    vec3 seepBase = isSolarpunk
-      ? vec3(0.141, 0.588, 0.639)
-      : mix(vec3(0.525, 0.859, 0.388), vec3(0.60, 0.96, 0.34), clamp(acidSurge * 0.65, 0.0, 1.0));
-    vec3 seepMint = isSolarpunk
-      ? vec3(0.424, 0.824, 0.839)
-      : mix(vec3(0.682, 0.949, 0.533), vec3(0.84, 1.00, 0.52), clamp(acidSurge * 0.65, 0.0, 1.0));
-    vec3 oliveInk = isSolarpunk ? vec3(0.06, 0.28, 0.34) : vec3(0.14, 0.31, 0.14);
-
-    vec3 waterCol = mix(seepBase, seepMint, crestMask * 0.62 + shoreFoam * 0.78);
-    waterCol = mix(waterCol, oliveInk, rippleLine * (isSolarpunk ? 0.30 : 0.50) * (1.0 - shoreFoam * 0.7));
-    // Amber scum hugging a darker, viridian channel.
-    float eddy = smoothstep(.37,.42,waveField+(.51-wash.r)*.16);
-    float slick = smoothstep(.58,.62,waveField)*(.38+.62*scatter.r);
-    vec3 deeps = isSolarpunk ? vec3(.04,.35,.39) : vec3(.097,.41,.24);
-    waterCol = mix(deeps,waterCol,.57+.29*eddy+.14*shoreFoam);
-    waterCol += vec3(.12,.09,.026)*slick;
-    waterCol *= mix(0.84, 1.05, landShadow);
+    float bankFoam = 1.0 - smoothstep(0.49, 0.76, max(seepMask, elevFloodMask));
+    vec3 riverGlow;
+    vec3 waterCol = seepSurface(vWorldPos.xz, worldDx, worldDy, bankFoam, acidSurge, isSolarpunk, riverGlow);
+    waterCol *= mix(0.80, 1.03, landShadow);
     waterCol = applyExploredTwilight(waterCol, fogMasks.y);
     waterCol = applyAtmosphericHaze(waterCol, vViewPos, vWorldPos.y);
     waterCol = mix(fogCloudCol, waterCol, fogMasks.x);
-
-    float waterPulse = (0.84 + 0.16 * sin(uTime * 2.2 + noiseA.r * 6.283)) * (1.0 + acidSurge * 0.25);
-    vec3 riverGlow = isSolarpunk
-      ? vec3(0.282, 0.749, 0.706) * (0.14 + uWeatherNight * 0.42) * (0.55 + crestMask * 0.45)
-      : mix(seepBase * 0.38, seepMint * 0.65, crestMask * 0.5 + shoreFoam * 0.5);
-    riverGlow *= (.58+.42*eddy) * waterPulse * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
-
+    riverGlow *= glowFade;
     finalTerrain = mix(litLand, waterCol, waterMask);
     finalEmissive = mix(landGlow + bakedGlow, riverGlow, waterMask) + cloudEmissive * (1.0 - fogMasks.x);
   }

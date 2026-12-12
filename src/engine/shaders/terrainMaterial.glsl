@@ -73,3 +73,77 @@ vec3 rockSurface(vec3 pos, vec3 normal, vec3 stone) {
   color *= 1.0-uWeatherWetness*0.18;
   return mix(color,vec3(.83,.88,.92),clamp(cap*uWeatherSnow*(.74+flake.r*.32),0.0,1.0));
 }
+
+// A vent has its own cadence. Hashing the event number as well as the vent
+// moves the next bubble and changes its delay, duration and maximum radius.
+vec3 ventHash(vec3 seed) {
+  vec3 h = fract(seed * vec3(0.1031, 0.1030, 0.0973));
+  h += dot(h, h.yxz + 33.33);
+  return fract((h.xxy + h.yxx) * h.zyx);
+}
+
+// Film, shaded dome and glints. After the film bursts only an expanding
+// annulus remains. Keep the entire event inside its cell, including the AA.
+vec3 seepBubble(vec2 p, float pixel) {
+  vec2 cell = floor(p);
+  vec3 vent = ventHash(vec3(cell, 1.73));
+  float clock = uTime * (0.125 + 0.11 * vent.x) + vent.y;
+  vec3 event = ventHash(vec3(cell, floor(clock)));
+  float delay = 0.24 * vent.z + 0.21 * event.x;
+  float age = (fract(clock) - delay) / (0.29 + 0.24 * event.z);
+  if (age <= 0.0 || age >= 1.0) return vec3(0.0);
+  vec2 q = fract(p) - 0.5 - (event.xy - 0.5) * 0.42;
+  float grow = smoothstep(0.0, 0.62, age);
+  float pop = smoothstep(0.58, 0.68, age);
+  float radius = (0.072 + 0.082 * event.z) * (0.22 + 0.78 * grow) + max(0.0, age - 0.59) * 0.190;
+  float aa = clamp(pixel * 0.52, 0.004, 0.041);
+  float sd = length(q) - radius;
+  float film = 1.0 - smoothstep(-aa, aa, sd);
+  float inside = 1.0 - smoothstep(-aa, aa, sd + 0.022);
+  float light = dot(q, vec2(-0.79, 0.61)) / radius;
+  float shade = smoothstep(-0.39, -0.14, light);
+  float lip = (1.0 - smoothstep(0.004, 0.010 + aa, abs(sd + 0.027))) * smoothstep(0.31, 0.76, -light);
+  float spec = length(q - radius * vec2(-0.36, 0.31));
+  float glint = 1.0 - smoothstep(radius * 0.16, radius * 0.30 + aa, spec);
+  float fade = smoothstep(0.0, 0.14, age) * (1.0 - smoothstep(0.66, 1.0, age));
+  return vec3(film - pop * inside, inside * (0.21 + shade * 0.58) * (1.0 - pop),
+              mix(max(glint, lip * 0.86), film - inside, pop)) * fade;
+}
+
+vec3 seepSurface(vec2 world, vec2 dx, vec2 dy, float shore, float surge, bool solar, out vec3 glow) {
+  // Slow, broad convection folds the smaller, faster scum filaments. Use
+  // explicit gradients inside the masked branch for steady distant detail.
+  float pixel = max(length(dx), length(dy));
+  vec2 current = textureGrad(uPanelInkTex, world * 0.018 + uTime * vec2(0.0073, -0.0049),
+                             dx * 0.018, dy * 0.018).ba - vec2(0.5, 0.72);
+  vec2 curl = vec2(current.y, -current.x) * vec2(0.21, 0.079);
+  vec3 liquid = textureGrad(uNoiseTex, world * 0.039 + curl + uTime * vec2(-0.0109, 0.0067),
+                            dx * 0.039, dy * 0.039).rgb;
+  float heat = liquid.r + current.x * 0.13 + current.y * 0.22 + 0.032 * surge;
+  float aa = 0.006 + min(pixel, 0.35) * 0.054;
+  float eddy = smoothstep(0.365 - aa, 0.392 + aa, heat);
+  float film = smoothstep(0.505 - aa, 0.515 + aa, heat);
+  float oil = smoothstep(0.59 - aa, 0.615 + aa, heat);
+  float rim = 1.0 - smoothstep(0.006, 0.012 + aa, abs(heat - 0.492));
+  float scum = smoothstep(0.72, 0.88, liquid.g + 0.21 * current.x) * film;
+  float pores = smoothstep(0.81, 0.95, liquid.b) * (0.2 + scum * 0.8);
+  float foam = smoothstep(0.48, 0.86, shore + 0.29 * (liquid.b - 0.5));
+  vec3 well = solar ? vec3(0.04, 0.33, 0.39) : vec3(0.045, 0.315, 0.197);
+  vec3 base = solar ? vec3(0.11, 0.62, 0.64) : vec3(0.178, 0.565, 0.227);
+  vec3 seep = solar ? vec3(0.32, 0.75, 0.74) : vec3(0.397, 0.767, 0.22);
+  vec3 froth = solar ? vec3(0.62, 0.97, 0.94) : vec3(0.84, 0.90, 0.31);
+  vec3 color = mix(well, base, eddy);
+  color = mix(color, seep, film);
+  color = mix(color, froth, clamp(oil * 0.35 + scum * 0.55 + rim * 0.78 + foam * 0.83, 0.0, 1.0));
+  color = mix(color, well, pores * 0.79);
+  color += current.x * 0.078;
+
+  vec2 vents = mat2(0.86, 0.51, -0.51, 0.86) * world;
+  vec3 bubbles = seepBubble(vents * 0.254, pixel * 0.254);
+  color = mix(color, well * 0.52, bubbles.x);
+  color = mix(color, seep, bubbles.y);
+  color = mix(color, mix(froth, vec3(1.0), 0.72), bubbles.z);
+  float light = 0.085 + 0.12 * film + 0.105 * oil + 0.24 * rim + 0.13 * foam + 0.08 * scum;
+  glow = (seep * light * (1.0 - 0.83 * bubbles.x) + froth * bubbles.z * 0.47) * (1.0 + 0.24 * surge);
+  return color;
+}

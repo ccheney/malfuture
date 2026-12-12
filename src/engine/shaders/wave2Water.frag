@@ -5,12 +5,14 @@ in vec3 vWorldPos;
 in vec3 vWorldNormal;
 in vec3 vViewPos;
 in vec3 vViewNormal;
-in vec2 vUv;
+in vec2 vWind;
+in vec2 vPhase;
 in vec3 vColor;
-in vec3 vFlags;
+in vec3 vBank;
 
 uniform int uWakeCount;
-uniform vec4 uWakePoints[24]; // x: wx, y: wz, z: radius, w: intensity
+uniform vec4 uWakePoints[24]; // world xz, radius, speed weight
+uniform vec2 uWakeDirections[24];
 
 // @include ./commonLighting.glsl
 
@@ -18,7 +20,36 @@ layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
+// An idle unit sends out little rings. A moving hull parts the surface at
+// the bow and leaves two foamy trails along its course, including in reverse.
+float hullWakes(vec2 world, float chop, float ripple) {
+  float foam = 0.0;
+  for (int i = 0; i < 24; i++) {
+    if (i >= uWakeCount) break;
+    vec4 hull = uWakePoints[i];
+    vec2 delta = world - hull.xy;
+    float radius = max(0.4, hull.z);
+    float reach = radius * (2.4 + 2.2 * hull.w);
+    float d2 = dot(delta, delta);
+    if (d2 >= reach * reach) continue;
+    vec2 course = uWakeDirections[i];
+    float astern = -dot(delta, course) / radius;
+    float side = abs(dot(delta, vec2(-course.y, course.x))) / radius;
+    float d = sqrt(d2);
+    float wave = sin(d * 7.4 - uTime * 6.1 + chop * 1.6);
+    float ring = smoothstep(0.61, 0.91, wave) * (1.0 - smoothstep(0.9, 2.4, d / radius));
+    ring *= (0.2 + 0.55 * ripple) * (1.0 - 0.73 * hull.w);
+    float edge = side - 0.71 - astern * 0.37 + chop * 0.27;
+    float bow = 1.0 - smoothstep(0.04, 0.26, abs(edge));
+    float trail = (1.0 - smoothstep(0.0, 0.19, abs(edge + 0.45))) * smoothstep(-0.4, 0.8, wave);
+    float v = (bow * (0.6 + 0.72 * ripple) + trail * 0.67) * smoothstep(-1.0, 0.2, astern);
+    foam = max(foam, (ring + hull.w * v) * (1.0 - smoothstep(0.45, 1.0, d / reach)));
+  }
+  return min(foam, 1.0);
+}
+
 void main() {
+  float pixel = max(0.022, fwidth(vWind.x) * 0.54);
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
@@ -31,112 +62,85 @@ void main() {
     return;
   }
 
-  float isFord = smoothstep(0.12,0.88,vColor.r);
-  float shoreProx = clamp(vColor.g, 0.0, 1.0);
-  float waterDepth = clamp(vColor.b, 0.0, 1.5);
+  bool solar = uSolarpunkMode > 0.5;
+  float ford = smoothstep(0.10, 0.90, vColor.r);
+  // Interpolate the inward distance from each corner's bank tangent. This
+  // leaves a clear channel even where all four corners touch dry land.
+  float inland = dot(vBank.xy, vWorldPos.xz) - vBank.z;
+  float shore = clamp(vColor.g - 0.18 * inland, 0.0, 1.0);
+  float depth = smoothstep(0.10, 0.94, vColor.b);
+  float storm = clamp(uWeatherWetness + 0.55 * uIonStorm, 0.0, 1.0);
+  // Wind fronts, swells and capillary ripples advance at different speeds.
+  // Warp the faster layers with the slower ones, including the cross sea.
+  vec2 air = texture(uPanelInkTex, vWind * vec2(0.013, 0.009) - uTime * vec2(0.0291, 0.0033)).ba;
+  float gust = smoothstep(0.25, 0.78, air.x + 0.15 * storm);
+  float bend = (air.y - 0.72) * 5.7 + sin(vPhase.y) * 0.66 + (air.x - 0.5) * 1.82;
+  vec2 current = vWind + vec2(bend, air.x) * vec2(0.19, 0.40);
+  vec2 chop = texture(uPanelInkTex, current * vec2(0.077, 0.035) - uTime * vec2(0.089, -0.0071)).ba;
+  float ripple = texture(uPanelInkTex, (current + 0.28 * chop.yx) * vec2(0.29, 0.087)
+                         - uTime * vec2(0.203, 0.0197)).b;
+  float chopHeight = (chop.x - 0.5) * 0.77 + (chop.y - 0.72) * 1.74;
+  float phase = vPhase.x + bend + 0.62 * chopHeight;
+  float swell = cos(phase) * 0.46 + cos(vPhase.y) * 0.33 + chopHeight * 0.61;
+  float leeward = smoothstep(-0.19, 0.04, swell + (ripple - 0.5) * 0.31);
+  float shoulder = smoothstep(0.29, 0.39, swell + gust * 0.28);
+  float crest = smoothstep(0.63, 0.74, swell + (ripple - 0.5) * 0.54 + gust * 0.19);
 
-  vec2 uv1 = vWorldPos.xz * 0.058 + vec2(uTime * 0.042, uTime * 0.021);
-  vec2 uv2 = vWorldPos.xz * 0.105 + vec2(-uTime * 0.031, uTime * 0.048);
-  float n1 = texture(uPanelInkTex, uv1).b;
-  float n2 = texture(uPanelInkTex, uv2).b;
-  float trigWave = 0.5 + 0.5 * sin(vWorldPos.x * 0.85 + vWorldPos.z * 0.62 - uTime * 2.2 + n1 * 2.8);
-  vec2 flow = mat2(.89,.456,-.456,.89) * vWorldPos.xz;
-  float swell = texture(uPanelInkTex,flow*vec2(.041,.205)+vec2(uTime*.022,0.0)).b;
-  float waveField = n1 * 0.42 + n2 * 0.28 + trigWave * 0.17 + swell * 0.13;
+  // The submerged shelf stays fixed under passing highlights. A lighter
+  // ochre and green riverbed marks walkable crossings even during storms.
+  vec2 bed = texture(uPanelInkTex, vWind * vec2(0.18, 0.23)).ba;
+  float pebble = smoothstep(0.59, 0.69, bed.x);
+  float shoal = smoothstep(0.035, 0.76, shore + (bed.y - 0.72) * 0.68);
+  vec3 channel = solar ? vec3(0.026, 0.38, 0.47) : vec3(0.043, 0.205, 0.329);
+  vec3 surface = solar ? vec3(0.059, 0.60, 0.66) : vec3(0.045, 0.385, 0.50);
+  vec3 jade = solar ? vec3(0.26, 0.79, 0.77) : vec3(0.096, 0.598, 0.592);
+  vec3 waterCol = mix(channel, surface, 0.10 + 0.17 * (1.0 - depth) + 0.49 * leeward + 0.24 * gust);
+  waterCol = mix(waterCol, jade, (0.18 + 0.38 * gust) * shoulder);
+  waterCol = mix(waterCol, jade, shoal * (0.69 + 0.23 * pebble));
+  vec3 gravel = mix(vec3(0.19, 0.54, 0.50), vec3(0.60, 0.68, 0.47), 0.43 * pebble);
+  gravel += (bed.y - 0.72) * 0.51 + leeward * vec3(0.048, 0.073, 0.09);
+  if (solar) gravel += vec3(0.22, 0.12, 0.09);
+  waterCol = mix(waterCol, gravel, ford);
 
-  // Stepped Moebius cel water bands & Ligne-Claire ink contour lines
-  float bandMid = smoothstep(0.38, 0.55, waveField);
-  float bandCrest = smoothstep(0.72, 0.82, waveField);
-  float contourPhase = abs(fract(waveField * 3.4) - 0.5) * 2.0;
-  float inkContour = (1.0 - smoothstep(0.035, 0.11, contourPhase)) * (1.0 - shoreProx * 0.65);
+  // Cut narrow pearl-white lips and a darker seam into the leading faces.
+  // Only the highest waves break, tapering into short silver flecks.
+  float exposure = (1.0 - 0.64 * ford) * (1.0 - 0.64 * shore) * (0.36 + 0.64 * gust);
+  float peak = abs(fract(phase * 0.159155 + 0.50) - 0.50) * 6.283185;
+  float whitecap = (1.0 - smoothstep(0.031, 0.135 + pixel, peak))
+                 * smoothstep(0.61, 0.94, swell + 0.30 * gust + 0.50 * (ripple - 0.5));
+  float rim = (1.0 - smoothstep(0.04, 0.23 + pixel, peak)) * crest;
+  float seam = smoothstep(0.09, 0.19 + pixel, peak) * (1.0 - smoothstep(0.23, 0.34 + pixel, peak));
+  waterCol = mix(waterCol, channel * 0.74, seam * crest * exposure * 0.68);
+  waterCol = mix(waterCol, vec3(0.38, 0.84, 0.86), (crest * 0.32 + rim * 0.34) * exposure);
+  float glitter = smoothstep(0.694, 0.769, ripple) * smoothstep(0.18, 0.46, chopHeight + 0.19 * gust);
+  waterCol += vec3(0.125, 0.23, 0.23) * smoothstep(0.65, 0.72, ripple) * (0.24 + 0.43 * gust);
 
-  // Deep teal-blue water vs translucent shallow ford crossing
-  // On Solarpunk maps: bright clear turquoise freshwater canals & sunlit warm limestone pebble fords
-  bool isSolarpunk = uSolarpunkMode > 0.5;
-  vec3 deepTeal = isSolarpunk ? vec3(0.078, 0.427, 0.478) : vec3(0.055, 0.275, 0.400);
-  vec3 midTeal = isSolarpunk ? vec3(0.141, 0.588, 0.639) : vec3(.076,.411,.497);
-  vec3 crestTeal = isSolarpunk ? vec3(0.424, 0.824, 0.839) : vec3(.245,.679,.718);
+  // A backwash contour breaks up before it reaches the next incoming wave.
+  float wash = shore + (chop.x - 0.5) * 0.17 + (ripple - 0.5) * 0.08;
+  float swash = 0.72 + 0.112 * sin(vPhase.y - uTime * 0.961 + air.x * 4.8);
+  float lace = (1.0 - smoothstep(0.008, 0.075, abs(wash - swash))) * smoothstep(0.35, 0.65, chop.x);
+  float foam = smoothstep(0.845, 0.96, wash) * (0.32 + ripple * 0.68);
+  float foamLine = (foam + 0.79 * lace) * (1.0 - 0.58 * ford);
+  float wake = hullWakes(vWorldPos.xz, chopHeight, ripple) * fogMasks.y;
+  float froth = clamp(foamLine + wake + whitecap * exposure + glitter * (0.16 + 0.33 * gust), 0.0, 1.0);
+  vec3 foamCol = vec3(0.86, 0.98, 0.96);
+  waterCol = mix(waterCol, foamCol, froth);
 
-  vec3 fordShallow = isSolarpunk ? vec3(0.306, 0.690, 0.635) : vec3(0.165, 0.505, 0.485);
-  vec3 fordBright = isSolarpunk ? vec3(0.490, 0.835, 0.785) : vec3(0.375, 0.745, 0.665);
-  vec3 fordPebble = isSolarpunk ? vec3(0.784, 0.749, 0.643) : vec3(0.420, 0.460, 0.420);
-
-  vec3 baseWater = mix(deepTeal, midTeal, bandMid);
-  baseWater = mix(baseWater, crestTeal, bandCrest * 0.82);
-
-  // Subtle submerged riverstone texture visible through shallow fords
-  float pebble = texture(uPanelInkTex,flow*vec2(.49,.79)).b;
-  float pebbleCell = smoothstep(.35,.42,pebble)-.65*smoothstep(.62,.67,pebble);
-  baseWater = mix(baseWater,midTeal*vec3(1.23,1.34,1.22),smoothstep(.13,.86,shoreProx)*.66);
-  float gleam = smoothstep(.68,.75,swell)*smoothstep(.51,.63,n2);
-  baseWater += gleam * vec3(.145,.16,.15);
-  vec3 fordCol = mix(fordShallow, fordBright, bandMid * 0.65 + bandCrest * 0.35);
-  fordCol = mix(fordCol, fordPebble, pebbleCell * (isSolarpunk ? 0.34 : 0.24) * (1.0 - bandCrest));
-  fordCol = mix(fordCol,fordPebble*vec3(1.27,1.1,1.0),.40*pebbleCell);
-  vec3 waterCol = mix(baseWater, fordCol, smoothstep(.08,.93,isFord + (n2-.5)*.26));
-
-  // Animated shoreline wave-foam + ford edge ripples
-  float lapWave = 0.5 + 0.5 * sin(shoreProx * 14.0 - uTime * 3.1 + n2 * 4.5);
-  float margin = shoreProx + .21*(n1-.5)+.13*(swell-.5);
-  float lace = smoothstep(.87,.92,margin)*(1.0-smoothstep(.97,1.025,margin));
-  float swash = (1.0-smoothstep(.012,.057,abs(margin-.63-.115*lapWave))) * smoothstep(.32,.61,n2);
-  float shoreFoam = (lace*.83+swash*.72+smoothstep(.85,1.0,margin)*.31)*(1.0-.56*isFord);
-  float fordRipples = isFord * smoothstep(0.62, 0.84, fract(vWorldPos.x * 0.35 + vWorldPos.z * 0.35 - uTime * 0.8 + n1 * 0.6)) * 0.32;
-
-  // Dynamic unit ripple wakes (shallow-ford ground units & hovering skimmers)
-  float wakeFoam = 0.0;
-  for (int i = 0; i < 24; i++) {
-    if (i >= uWakeCount) break;
-    vec4 wk = uWakePoints[i];
-    vec2 dw = vWorldPos.xz - wk.xy;
-    float maxR = max(wk.z, 0.4) * 2.5;
-    float d2 = dot(dw, dw);
-    if (d2 < maxR * maxR) {
-      float d = sqrt(d2);
-      float normD = d / maxR;
-      float ringWave = 0.5 + 0.5 * sin(d * 6.5 - uTime * 7.2);
-      float ringMask = smoothstep(0.56, 0.88, ringWave) * (1.0 - smoothstep(0.35, 1.0, normD));
-      wakeFoam = max(wakeFoam, ringMask * wk.w);
-    }
-  }
-
-  vec3 foamCol = isSolarpunk ? vec3(0.76, 0.94, 0.91) : vec3(0.86, 0.98, 0.96);
-  float shoreWeight = isSolarpunk ? 0.56 : 0.76;
-  float totalFoam = clamp(shoreFoam * shoreWeight + fordRipples + wakeFoam * 0.95, 0.0, 1.0);
-  vec3 contourInkCol = isSolarpunk ? vec3(0.07, 0.32, 0.38) : uInkColor * 1.15;
-  waterCol = mix(waterCol, contourInkCol, inkContour * (isSolarpunk ? 0.28 : 0.42) * (1.0 - totalFoam));
-  waterCol = mix(waterCol, foamCol, totalFoam * (isSolarpunk ? 0.72 : 0.88));
-
-  // Comic shadow & specular glint
   vec3 N = safeNormalize(vWorldNormal);
-  vec3 L = uSunDir;
-  vec3 V = safeNormalize(uCameraPos - vWorldPos);
-  vec3 H = safeNormalize(L + V);
-  float wShadow = sampleShadowPCF(vWorldPos, N, max(dot(N, L), 0.0));
-  float specStep = smoothstep(0.86, 0.91, max(dot(N, H), 0.0)) * wShadow;
-  waterCol *= mix(isSolarpunk ? 0.76 : 0.68, 1.04, wShadow);
-  waterCol += uSunColor * (specStep * (.035+.14*gleam+.18*bandCrest));
-
-  // Subtle depth darkening in deep channels (and gentle aquamarine twilight bioluminescent reflection on Solarpunk maps)
-  waterCol *= mix(1.06, 0.86, smoothstep(0.15, 1.1, waterDepth) * (1.0 - isFord));
-  float spBioPulse = 0.82 + 0.18 * sin(uTime * 1.6 + vWorldPos.x * 0.28 + vWorldPos.z * 0.22);
-  vec3 spTwilightBio = vec3(0.282, 0.749, 0.706) * (0.18 + bandCrest * 0.34) * uWeatherNight * spBioPulse;
-  if (isSolarpunk) {
-    waterCol += spTwilightBio * 0.24;
-  }
-
+  vec3 H = safeNormalize(uSunDir + safeNormalize(uCameraPos - vWorldPos));
+  float shadow = sampleShadowPCF(vWorldPos, N, max(dot(N, uSunDir), 0.0));
+  float sun = smoothstep(0.81, 0.94, dot(N, H)) * shadow;
+  waterCol *= mix(0.69, 1.03, shadow) * (1.0 - 0.24 * uWeatherNight - 0.11 * storm);
+  waterCol += uSunColor * sun * (0.017 + 0.105 * glitter + 0.06 * rim);
+  vec3 bio = solar ? vec3(0.08, 0.46, 0.45) * uWeatherNight * (0.18 + 0.35 * crest + 0.4 * froth) : vec3(0.0);
+  waterCol += bio * 0.57;
   waterCol = applyExploredTwilight(waterCol, fogMasks.y);
   waterCol = applyAtmosphericHaze(waterCol, vViewPos);
   vec3 cloudEmissive = vec3(0.0);
   vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
   waterCol = mix(fogCloudCol, waterCol, fogMasks.x);
-
-  vec3 waterGlow = (crestTeal * bandCrest * 0.20 + foamCol * wakeFoam * 0.24) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
-  if (isSolarpunk) {
-    waterGlow += spTwilightBio * 0.22 * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
-  }
+  vec3 waterGlow = (bio + foamCol * froth * 0.14) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
   waterGlow += cloudEmissive * (1.0 - fogMasks.x);
-
   outColor = vec4(clamp(waterCol, 0.0, 1.0), 1.0);
   outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
   outEmissive = vec4(waterGlow, 0.58 * fogMasks.x);

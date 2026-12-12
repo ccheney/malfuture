@@ -25,7 +25,7 @@ import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../g
 import { forEachLiveEntity } from '../game/modeHelpers.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { BIOME as MAP_BIOME } from '../game/mapGen.js';
-import { shoreCorner } from './render/shoreline.js';
+import { shoreCorner, waterWind } from './render/shoreline.js';
 import { isRenderReducedMotion } from './render/postProcess.js';
 import { isDeadPropColorStyle } from './render/programsAndBuffers.js';
 import { SearchlightController, type SearchlightBeam } from './render/searchlights.js';
@@ -63,6 +63,8 @@ export interface UnitMotionState {
   prevVx?: number;
   prevVz?: number;
   speed: number;
+  wakeVisible?: boolean;
+  wakeMoving?: boolean;
   yaw: number;
   angularVel: number;
   smoothedAccel: number;
@@ -708,6 +710,7 @@ export class Wave2Renderer extends SubRendererBase<
   _lastMapRef: unknown;
   _lastMapSeed: unknown;
   _wakePoints: Float32Array;
+  _wakeDirections: Float32Array;
   _wakeCount: number;
   _domeMesh: GpuMesh | null;
   _catenaries: Wave2Catenary[];
@@ -774,6 +777,7 @@ export class Wave2Renderer extends SubRendererBase<
     this._lastMapRef = null;
     this._lastMapSeed = null;
     this._wakePoints = new Float32Array(MAX_WATER_WAKES * 4);
+    this._wakeDirections = new Float32Array(MAX_WATER_WAKES * 2);
     this._wakeCount = 0;
 
     // Aegis dome hemisphere mesh
@@ -1199,7 +1203,7 @@ export class Wave2Renderer extends SubRendererBase<
     const numTiles = waterTiles.length;
     const vertices = new Float32Array(numTiles * 4 * VERTEX_STRIDE_FLOATS);
     const indices = new Uint32Array(numTiles * 6);
-    const worldSize = size * TILE_SIZE;
+    const wind = waterWind(map.seed ?? 0);
 
     const cornersByIndex = new Map<number, ReturnType<typeof shoreCorner> & { proximity: number }>();
     const getCorner = (cx: number, cz: number, cIdx: number) => {
@@ -1267,13 +1271,13 @@ export class Wave2Renderer extends SubRendererBase<
         vertices[vOff++] = 0;
         vertices[vOff++] = 1;
         vertices[vOff++] = 0;
-        vertices[vOff++] = wx / worldSize;
-        vertices[vOff++] = wz / worldSize;
+        vertices[vOff++] = wind.x;
+        vertices[vOff++] = wind.z;
         vertices[vOff++] = shore.ford;
         vertices[vOff++] = shore.proximity;
         vertices[vOff++] = depth;
-        vertices[vOff++] = 0;
-        vertices[vOff++] = 0.2;
+        vertices[vOff++] = shore.dx;
+        vertices[vOff++] = shore.dz;
         vertices[vOff++] = 0;
       }
 
@@ -1533,6 +1537,7 @@ export class Wave2Renderer extends SubRendererBase<
     const seenIds = this._seenUnitIds;
     seenIds.clear();
     let wakeIdx = 0;
+    const wakeBounds = this.renderer?._ambientCullBounds;
 
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
@@ -1555,6 +1560,7 @@ export class Wave2Renderer extends SubRendererBase<
 
       if (u.id != null) {
         seenIds.add(u.id);
+        const visible = unitVisible && !concealed;
         let st = this._unitMotion.get(u.id);
         if (!st) {
           st = {
@@ -1569,6 +1575,8 @@ export class Wave2Renderer extends SubRendererBase<
             prevVx: u.vx ?? 0,
             prevVz: u.vz ?? 0,
             speed: 0,
+            wakeVisible: visible,
+            wakeMoving: false,
             yaw,
             angularVel: 0,
             smoothedAccel: 0,
@@ -1578,6 +1586,10 @@ export class Wave2Renderer extends SubRendererBase<
           this._unitMotion.set(u.id, st);
         }
 
+        if (!visible) {
+          st.wakeVisible = false;
+          st.wakeMoving = false;
+        }
         if (stepDt > 0.0001) {
           st.accumDt += stepDt;
           let nvx = st.vx;
@@ -1613,6 +1625,11 @@ export class Wave2Renderer extends SubRendererBase<
             sampled = true;
           }
           const nSpeed = Math.hypot(nvx, nvz);
+          // Never derive a visible wake from the last position in the shroud.
+          if (sampled) {
+            st.wakeMoving = st.wakeVisible && visible && nSpeed > 0.01;
+            st.wakeVisible = visible;
+          }
           const fx = Math.sin(yaw);
           const fz = Math.cos(yaw);
           const dvx = nvx - st.vx;
@@ -1651,15 +1668,25 @@ export class Wave2Renderer extends SubRendererBase<
         const inAquatic = biome === BIOME_ID.WATER || biome === BIOME_ID.FORD;
 
         // Water ripple wakes beneath shallow-ford ground units and hovering skimmers (only when visible)
-        if ((inAquatic || (isHover && biome === BIOME_ID.SEEP)) && !isFlying && !concealed && unitVisible) {
-          if ((biome === BIOME_ID.FORD || isHover) && wakeIdx < MAX_WATER_WAKES) {
-            const rad = (u.radius ?? 0.75) * (isHover ? 1.45 : 1.15);
-            const intensity = clamp(0.45 + st.speed * 0.14, 0.45, 1.0);
+        if (inAquatic && (biome === BIOME_ID.FORD || isHover) && !isFlying && visible && wakeIdx < MAX_WATER_WAKES) {
+          const rad = (u.radius ?? 0.75) * (isHover ? 1.45 : 1.15);
+          const reach = Math.max(0.4, rad) * 4.6;
+          if (
+            !wakeBounds ||
+            (ux + reach >= wakeBounds.minX &&
+              ux - reach <= wakeBounds.maxX &&
+              uz + reach >= wakeBounds.minZ &&
+              uz - reach <= wakeBounds.maxZ)
+          ) {
+            // Use the actual course across the water even when reversing or strafing.
+            const invSpeed = st.wakeMoving ? 1 / st.speed : 0;
             const o = wakeIdx * 4;
             this._wakePoints[o] = ux;
             this._wakePoints[o + 1] = uz;
             this._wakePoints[o + 2] = rad;
-            this._wakePoints[o + 3] = intensity;
+            this._wakePoints[o + 3] = st.wakeMoving ? clamp(st.speed * 0.24, 0, 1) : 0;
+            this._wakeDirections[wakeIdx * 2] = st.vx * invSpeed;
+            this._wakeDirections[wakeIdx * 2 + 1] = st.vz * invSpeed;
             wakeIdx++;
           }
         }
@@ -2290,8 +2317,11 @@ export class Wave2Renderer extends SubRendererBase<
           this._bindLightingUniforms(waterProg, vp, camera, time, sim);
 
           if (wu.uWakeCount) gl.uniform1i(wu.uWakeCount, this._wakeCount);
-          if (wu['uWakePoints[0]'] || wu.uWakePoints) {
-            gl.uniform4fv(wu['uWakePoints[0]'] || wu.uWakePoints, this._wakePoints);
+          if (this._wakeCount) {
+            const points = wu['uWakePoints[0]'] || wu.uWakePoints;
+            const directions = wu['uWakeDirections[0]'] || wu.uWakeDirections;
+            if (points) gl.uniform4fv(points, this._wakePoints, 0, this._wakeCount * 4);
+            if (directions) gl.uniform2fv(directions, this._wakeDirections, 0, this._wakeCount * 2);
           }
 
           gl.enable(gl.DEPTH_TEST);
@@ -2860,14 +2890,14 @@ export class Wave2Renderer extends SubRendererBase<
       const biome = this._getBiomeAt(sim, ux, uz);
       const isHover = Boolean(u.movementClass === 'hover' || u.type === 'skimmer' || u.maglev);
 
-      // A soft, broken wake follows a unit in shallow water.
-      if (
-        !u.flying &&
-        (biome === BIOME_ID.FORD || (isHover && (biome === BIOME_ID.WATER || biome === BIOME_ID.SEEP)))
-      ) {
-        const wakePhase = (time * 1.6 + i * 0.37) % 1.0;
+      // Only the seep is painted on terrain. The water mesh already draws
+      // wakes at the surface and clips them to the explored shoreline.
+      if (!u.flying && isHover && biome === BIOME_ID.SEEP) {
+        const phase = hash01(Number(u.id) || i + 1);
+        const wakePhase = (time * (0.81 + 0.61 * phase) + phase) % 1.0;
         const wakeR = rad * (0.9 + wakePhase * 1.45);
-        this._pushGroundQuad(ux, uy + 0.08, uz, wakeR, [0.76, 0.98, 0.96], 0.52, (1.0 - wakePhase) * 0.47, 4.0, 0);
+        const alpha = Math.sin(wakePhase * Math.PI) * 0.34;
+        this._pushGroundQuad(ux, uy + 0.08, uz, wakeR, [0.83, 0.98, 0.52], 0.52, alpha, 4.0, 0);
       }
 
       // Concealed units render their holographic stealth rim & scanline tint directly via uStealthFade
