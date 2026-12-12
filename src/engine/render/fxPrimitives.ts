@@ -1604,10 +1604,10 @@ export const fxPrimitivesMethods = {
       if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
     }
 
-    if (u.uBlastNoise && this.procTex?.noiseTex) {
+    if (u.uFxNoise && this.procTex?.noiseTex) {
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, this.procTex.noiseTex);
-      setStaticSampler(gl, prog, 'uBlastNoise', u.uBlastNoise, 4);
+      setStaticSampler(gl, prog, 'uFxNoise', u.uFxNoise, 4);
     }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gb.rt1);

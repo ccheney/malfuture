@@ -66,6 +66,8 @@ interface RecordedBillboard {
   alpha: number;
   mode: number;
   skipDepth: number;
+  phase: number;
+  level: number;
 }
 
 interface RecordedColumn {
@@ -188,7 +190,21 @@ function makeMockRenderer(ignoreFog = false): MockFxRecorder {
         skipDepth,
       });
     },
-    _pushBillboardQuad(cx, cy, cz, halfW, halfH, _camera, col, emissive, alpha, mode, skipDepth = 0) {
+    _pushBillboardQuad(
+      cx,
+      cy,
+      cz,
+      halfW,
+      halfH,
+      _camera,
+      col,
+      emissive,
+      alpha,
+      mode,
+      skipDepth = 0,
+      phase = 1,
+      level = 0
+    ) {
       billboards.push({
         cx,
         cy,
@@ -200,6 +216,8 @@ function makeMockRenderer(ignoreFog = false): MockFxRecorder {
         alpha,
         mode,
         skipDepth,
+        phase,
+        level,
       });
     },
     _pushVerticalColumn(cx, baseY, cz, height, halfW, _camera, col, emissive, alpha) {
@@ -690,8 +708,8 @@ test('all 5 factions emit distinct expected FX primitives (Ironbloom, Chitin, Au
     'Redline Overpressure (furnaceStacks=2) should emit 3 layered rectangular thermal frames'
   );
   assert.ok(
-    mock2.quads.some((q) => q.cx === 26 && q.mode === 8.0),
-    'Anchored siege unit should emit Mode 8 ground lock bracket'
+    mock2.quads.some((q) => q.cx === 26 && q.mode === 58 && q.paramZ === 1),
+    'Deployed siege units light the anchor feet at full strength'
   );
 
   // Ironbloom Blast-Stack Turbine emits ground thermal conduits to adjacent stoked structures (and respects FoW)
@@ -813,15 +831,15 @@ test('all 5 factions emit distinct expected FX primitives (Ironbloom, Chitin, Au
     'Chitin Leviathan should emit orchid + acid-green ethereal mycelial mist'
   );
   assert.ok(
-    chitinMock.billboards.filter((b) => b.mode === 2.0).length === 3,
-    '3 Corrosive Bile stacks should emit 3 rising acid bubble billboards'
+    chitinMock.billboards.some((b) => b.mode === 57 && b.level === 3),
+    'One veil encodes all three acid droplets'
   );
   assert.ok(
-    chitinMock.quads.some((q) => q.cx === 46 && q.mode === 9.0),
-    'Morphing Chitin unit should emit violet cocoon chrysalis aura'
+    chitinMock.billboards.some((b) => b.mode === 56 && b.level === 0.5),
+    'The chrysalis follows morph progress'
   );
 
-  // 4. Rustborn: Scrap Tier 1 (2 chevron strokes) vs Tier 2 (4 chevron strokes + glow) + overhead tactical marks
+  // Each salvage tier uses a single surface with a different number of lit ribbons.
   const tier1Mock = makeMockRenderer(true);
   renderFactionMechanicsFx(
     tier1Mock.renderer,
@@ -855,17 +873,43 @@ test('all 5 factions emit distinct expected FX primitives (Ironbloom, Chitin, Au
     },
     { camera, time: 4.0, viewerTeam: 0, ignoreFog: true }
   );
-  assert.equal(tier1Mock.beams.length, 2, 'Scrap Tier 1 should emit 1 gold chevron (2 beam strokes)');
-  assert.ok(
-    tier2Mock.beams.length >= 6,
-    'Scrap Tier 2 (4 chevron strokes) + Bounty crosshair (2 strokes) should emit >= 6 beam strokes'
+  assert.equal(tier1Mock.billboards.length, 1);
+  assert.equal(tier1Mock.billboards[0].level, 1);
+  assert.equal(tier2Mock.billboards[0].level, 2);
+  assert.deepEqual(
+    tier2Mock.billboards.map((b) => b.mode),
+    [50, 51, 52, 53]
   );
   assert.ok(
-    tier2Mock.billboards.some((b) => b.mode === 8.0),
-    'thermalMarkTimer should emit red-orange lock bracket billboard'
+    tier2Mock.billboards.every((b) => b.skipDepth === 0 && b.alpha < tier1Mock.billboards[0].alpha),
+    'Stacked conditions share opacity, respect scene depth and stay on the hull'
   );
-  assert.ok(
-    tier2Mock.quads.some((q) => q.mode === 36.0) && tier2Mock.billboards.some((b) => b.mode === 37.0),
-    'preyMarkTimer should emit ethereal pheromone ground mist (mode 36) and floating spore crest (mode 37)'
+  assert.equal(tier2Mock.beams.length, 0, 'No detached crosshair or chevron strokes');
+});
+
+test('Disruption, exposure and corrosion coexist and hold their pose with reduced motion', () => {
+  const unit = {
+    id: 11,
+    team: 0,
+    type: 'tank',
+    hp: 120,
+    x: 18,
+    z: 24,
+    empTimer: 2,
+    takingRad: true,
+    corrosionStacks: 2,
+  };
+  const camera = makeCamera();
+  const read = (time: number, reducedMotion: boolean) => {
+    const mock = makeMockRenderer(true);
+    renderFactionMechanicsFx(mock.renderer, { units: [unit] }, { camera, time, reducedMotion });
+    return mock.billboards;
+  };
+  const still = read(1, true);
+  assert.deepEqual(
+    still.map((b) => b.mode),
+    [54, 57, 55]
   );
+  assert.deepEqual(still, read(25, true));
+  assert.notEqual(read(1, false)[0].phase, read(25, false)[0].phase);
 });

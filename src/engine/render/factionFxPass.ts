@@ -3,16 +3,16 @@
  * mechanical asymmetry overhaul:
  *
  *  1. Ironbloom Syndicate  — Blast-Stack thermal rings, Furnace Overpressure (1/2 stacks),
- *                            Molten Slag ground pools with heat shimmer, Siege Anchor lock brackets.
+ *                            Molten Slag ground pools with heat shimmer, Siege Anchor foot lights.
  *  2. Glassbone Collective — Photonic Lattice cyan-gold conduit beams, 10-tile friendly Optical Veil
  *                            ring around Relay Pylons, refractive cloak shimmer helper (`getFactionUnitAlpha`).
  *  3. Chitin Covenant      — Mycelial orchid/acid-green aura rings on Relay Pylons, Sleepers & Leviathans,
- *                            bubbling Corrosive Bile rings, glowing violet cocoon morph auras.
+ *                            drifting Corrosive Bile, glowing violet cocoon morph auras.
  *  4. Aurelia Directorate  — Translucent cyan-gold hexagonal/rim personal Aegis shield envelopes
  *                            scaled by shieldHp / maxShieldHp with bright impact flashes.
- *  5. Rustborn Nomads      — Glowing amber-orange Scrap Crates with pulsing beacon rings,
- *                            overhead Scrap Tier 1/2 chevrons, taut orange-cyan Magnetic Harpoon
- *                            tether beams, and overhead tactical marks (Bounty, Thermal, Prey).
+ *  5. Rustborn Nomads      — Glowing amber-orange Scrap Crates with soft beacons,
+ *                            single/double Scrap Tier ribbons, taut orange-cyan Magnetic Harpoon
+ *                            tether beams, and tactical marks (Bounty, Thermal, Prey).
  *
  * STRICT INVARIANTS:
  *  - Read-only: NEVER mutates simulation state (`sim`, `units`, `buildings`, `photonicLinks`,
@@ -22,6 +22,7 @@
  *  - Zero per-frame heap allocations in hot render loops (module-level scratch maps & tuples).
  */
 
+import { emitStatusVeils, STATUS } from './unitStatus.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import { isPositionalCueVisible } from '../../game/observerGate.js';
@@ -219,7 +220,6 @@ const COL_SLAG_MAGMA: RgbTuple = [1.0, 0.34, 0.06];
 const COL_SLAG_CRUST: RgbTuple = [1.0, 0.68, 0.16];
 const COL_SLAG_SHIMMER: RgbTuple = [1.0, 0.82, 0.34];
 const COL_ANCHOR_LOCK: RgbTuple = [1.0, 0.62, 0.14];
-const COL_ANCHOR_BRACE: RgbTuple = [0.96, 0.78, 0.36];
 
 const COL_PHOTONIC_CYAN: RgbTuple = [0.18, 0.92, 1.0];
 const COL_PHOTONIC_GOLD_CORE: RgbTuple = [0.96, 0.96, 0.62];
@@ -229,11 +229,6 @@ const COL_CLOAK_SHIMMER: RgbTuple = [0.36, 0.94, 1.0];
 
 const COL_CHITIN_ACID: RgbTuple = [0.54, 1.0, 0.22];
 const COL_CHITIN_ORCHID: RgbTuple = [0.84, 0.28, 1.0];
-const COL_BILE_RING: RgbTuple = [0.46, 0.98, 0.18];
-const COL_BILE_POOL: RgbTuple = [0.32, 0.86, 0.14];
-const COL_BILE_BUBBLE: RgbTuple = [0.72, 1.0, 0.36];
-const COL_COCOON_GLOW: RgbTuple = [0.76, 0.24, 1.0];
-const COL_COCOON_RIM: RgbTuple = [0.9, 0.42, 1.0];
 
 const COL_AEGIS_CYAN: RgbTuple = [0.28, 0.92, 1.0];
 const COL_AEGIS_GOLD_BRIGHT: RgbTuple = [1.0, 0.94, 0.68];
@@ -241,13 +236,8 @@ const COL_AEGIS_FLASH: RgbTuple = [1.0, 0.98, 0.86];
 
 const COL_SCRAP_AMBER: RgbTuple = [1.0, 0.56, 0.12];
 const COL_SCRAP_GOLD: RgbTuple = [1.0, 0.82, 0.22];
-const COL_SCRAP_MOLTEN: RgbTuple = [1.0, 0.44, 0.08];
 const COL_HARPOON_ORANGE: RgbTuple = [1.0, 0.54, 0.12];
 const COL_HARPOON_CYAN: RgbTuple = [0.24, 0.96, 1.0];
-
-const COL_MARK_BOUNTY: RgbTuple = [1.0, 0.84, 0.18];
-const COL_MARK_THERMAL: RgbTuple = [1.0, 0.32, 0.08];
-const COL_MARK_PREY: RgbTuple = [0.88, 0.28, 1.0];
 
 // ---- Module-level reusable scratch storage (zero per-frame heap allocations) ----
 
@@ -618,114 +608,6 @@ function emitPersonalAegisShield(
   }
 }
 
-function emitOverheadTacticalMarks(
-  renderer: FactionFxRendererLike,
-  camera: CameraLike,
-  cx: number,
-  topY: number,
-  groundY: number,
-  cz: number,
-  rad: number,
-  entity: { bountyTimer?: number; thermalMarkTimer?: number; preyMarkTimer?: number },
-  time: number,
-  reducedMotion: boolean,
-  camRx: number,
-  camRy: number,
-  camRz: number,
-  camUx: number,
-  camUy: number,
-  camUz: number
-): void {
-  const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * 7.0);
-  let yCursor = topY;
-
-  // Rustborn Bounty Mark — gold crosshair
-  if (numVal(entity.bountyTimer, 0) > 0) {
-    const arm = 0.28 + 0.04 * pulse;
-    const w = 0.042;
-    renderer._pushTaperedBeam(
-      cx - camRx * arm,
-      yCursor - camRy * arm,
-      cz - camRz * arm,
-      cx + camRx * arm,
-      yCursor + camRy * arm,
-      cz + camRz * arm,
-      w,
-      w,
-      camera,
-      COL_MARK_BOUNTY,
-      2.1,
-      0.94,
-      0.0,
-      1
-    );
-    renderer._pushTaperedBeam(
-      cx - camUx * arm,
-      yCursor - camUy * arm,
-      cz - camUz * arm,
-      cx + camUx * arm,
-      yCursor + camUy * arm,
-      cz + camUz * arm,
-      w,
-      w,
-      camera,
-      COL_MARK_BOUNTY,
-      2.1,
-      0.94,
-      0.0,
-      1
-    );
-    renderer._pushBillboardQuad(
-      cx,
-      yCursor,
-      cz,
-      0.26 + 0.03 * pulse,
-      0.26 + 0.03 * pulse,
-      camera,
-      COL_MARK_BOUNTY,
-      1.95,
-      0.86,
-      9.0,
-      1
-    );
-    yCursor += 0.42;
-  }
-
-  // Ironbloom Thermal Vulnerability — red-orange lock
-  if (numVal(entity.thermalMarkTimer, 0) > 0) {
-    const sz = 0.34 + 0.04 * pulse;
-    renderer._pushBillboardQuad(cx, yCursor, cz, sz, sz, camera, COL_MARK_THERMAL, 2.2, 0.92, 8.0, 1);
-    renderer._pushBillboardQuad(cx, yCursor, cz, sz * 0.58, sz * 0.58, camera, COL_IRON_CORE, 2.1, 0.85, 9.0, 1);
-    yCursor += 0.42;
-  }
-
-  // Chitin Prey Scent — ethereal swirling pheromone mist, floating spore crest & rising spectral wisps
-  if (numVal(entity.preyMarkTimer, 0) > 0) {
-    const preySeed = (cx * 0.37 + cz * 0.53) % 6.283185;
-    const mistR = rad * (1.58 + 0.14 * pulse);
-    emitGroundDisc(renderer, cx, groundY + 0.11, cz, mistR, COL_MARK_PREY, 1.55, 0.72, 36.0, 0.0, preySeed);
-
-    const crestSz = 0.4 + 0.05 * pulse;
-    const crestY = yCursor + (reducedMotion ? 0 : Math.sin(time * 3.1 + preySeed) * 0.07);
-    renderer._pushBillboardQuad(cx, crestY, cz, crestSz, crestSz, camera, COL_MARK_PREY, 1.85, 0.88, 37.0, 1);
-
-    if (!reducedMotion) {
-      for (let w = 0; w < 3; w++) {
-        const cyc = (time * 0.62 + preySeed * 0.19 + w * 0.333) % 1.0;
-        const swirlAng = preySeed + w * 2.0944 + time * 1.45 + cyc * 1.9;
-        const orbitR = rad * (0.45 + 0.42 * (1.0 - cyc * 0.55));
-        const wx = cx + Math.cos(swirlAng) * orbitR;
-        const wz = cz + Math.sin(swirlAng) * orbitR;
-        const wy = groundY + 0.25 + cyc * (topY - groundY + 0.55);
-        const fade = Math.sin(cyc * Math.PI);
-        const wSz = (0.12 + 0.09 * fade) * (w === 1 ? 0.85 : 1.0);
-        const wCol = w === 2 ? COL_CHITIN_ACID : COL_MARK_PREY;
-        renderer._pushBillboardQuad(wx, wy, wz, wSz, wSz, camera, wCol, 1.8, 0.56 * fade, 1.0, 0);
-      }
-    }
-  }
-}
-
 function emitBuildingMechanicsFx(
   renderer: FactionFxRendererLike,
   sim: FactionFxSimLike,
@@ -734,13 +616,7 @@ function emitBuildingMechanicsFx(
   viewerTeam: number,
   ignoreFog: boolean,
   reducedMotion: boolean,
-  bounds: CullBounds | null,
-  camRx: number,
-  camRy: number,
-  camRz: number,
-  camUx: number,
-  camUy: number,
-  camUz: number
+  bounds: CullBounds | null
 ): void {
   const buildings = sim.buildings;
   if (!buildings || buildings.length === 0) return;
@@ -920,25 +796,16 @@ function emitBuildingMechanicsFx(
       );
     }
 
-    // 5. Overhead tactical marks on marked structures
     if (numVal(b.bountyTimer, 0) > 0 || numVal(b.thermalMarkTimer, 0) > 0 || numVal(b.preyMarkTimer, 0) > 0) {
-      emitOverheadTacticalMarks(
+      emitStatusVeils(
         renderer,
         camera,
+        b,
         bx,
-        groundY + Math.max(2.6, halfR + 1.1),
-        groundY,
+        groundY + Math.max(1.2, halfR * 0.6),
         bz,
         halfR + 0.4,
-        b,
-        time,
-        reducedMotion,
-        camRx,
-        camRy,
-        camRz,
-        camUx,
-        camUy,
-        camUz
+        seed + (reducedMotion ? 0 : time)
       );
     }
   }
@@ -1261,12 +1128,23 @@ function emitScrapCratesFx(
     const bob = reducedMotion ? 0 : Math.sin(time * 4.2 + seed) * 0.1;
     const beaconR = FACTION_FX_CONSTANTS.SCRAP_CRATE_BASE_RADIUS + pulse * 0.65;
 
-    // Pulsing amber-orange beacon ring
-    emitGroundDisc(renderer, cx, groundY + 0.09, cz, beaconR, COL_SCRAP_AMBER, 2.0, 0.78 * (1.0 - pulse * 0.65), 3.0);
+    // An amber glimmer leads the eye to the salvage without a second hard perimeter.
+    emitGroundDisc(
+      renderer,
+      cx,
+      groundY + 0.09,
+      cz,
+      beaconR,
+      COL_SCRAP_AMBER,
+      0,
+      0.6 * (1.0 - pulse * 0.65),
+      STATUS.lift,
+      reducedMotion ? seed : time + seed
+    );
     // Drop-zone inward chevron frame (Mode 10)
-    emitGroundDisc(renderer, cx, groundY + 0.11, cz, 0.95, COL_SCRAP_GOLD, 1.85, 0.86, 10.0, 0.0, seed);
+    emitGroundDisc(renderer, cx, groundY + 0.11, cz, 0.95, COL_SCRAP_GOLD, 0.75, 0.58, 10.0, 0.0, seed);
     // Glowing amber-orange crate core flare
-    renderer._pushBillboardQuad(cx, groundY + 0.48 + bob, cz, 0.46, 0.46, camera, COL_SCRAP_AMBER, 2.25, 0.92, 1.0, 0);
+    renderer._pushBillboardQuad(cx, groundY + 0.48 + bob, cz, 0.46, 0.46, camera, COL_SCRAP_AMBER, 1.4, 0.64, 1.0, 0);
     // Subtle vertical beacon shaft so Rustborn players spot crates immediately
     if (typeof renderer._pushVerticalColumn === 'function') {
       renderer._pushVerticalColumn(cx, groundY + 0.18, cz, 2.2, 0.14, camera, COL_SCRAP_GOLD, 1.7, 0.34);
@@ -1300,13 +1178,7 @@ function emitUnitMechanicsFx(
   viewerTeam: number,
   ignoreFog: boolean,
   reducedMotion: boolean,
-  bounds: CullBounds | null,
-  camRx: number,
-  camRy: number,
-  camRz: number,
-  camUx: number,
-  camUy: number,
-  camUz: number
+  bounds: CullBounds | null
 ): void {
   const units = sim.units;
   if (!units || units.length === 0) return;
@@ -1414,26 +1286,22 @@ function emitUnitMechanicsFx(
 
     if (!inCullBounds(bounds, ux, uz, extraPad)) continue;
 
-    // 1. Ironbloom: Deployed Siege Anchor ground lock bracket
-    const anchorProg = numVal(u.anchorProgress, 0);
-    if (u.anchored || (uType === 'siege' && anchorProg > 0.05)) {
-      const lockT = u.anchored ? 1.0 : clamp(anchorProg, 0, 1);
+    const phase = (seed % (Math.PI * 2)) + (reducedMotion ? 0 : time);
+    const anchor = u.anchored ? 1 : clamp(numVal(u.anchorProgress, 0), 0, 1);
+    if (u.anchored || (uType === 'siege' && anchor > 0.05)) {
       emitGroundDisc(
         renderer,
         ux,
         groundY + 0.09,
         uz,
-        rad * 1.48,
+        rad * 1.72,
         COL_ANCHOR_LOCK,
-        1.7,
-        0.45 + 0.45 * lockT,
-        8.0,
-        lockT,
-        u.anchored ? 1.0 : 0.0
+        0,
+        0.35 + 0.5 * anchor,
+        STATUS.anchor,
+        phase,
+        anchor
       );
-      if (u.anchored) {
-        emitGroundDisc(renderer, ux, groundY + 0.11, uz, rad * 1.12, COL_ANCHOR_BRACE, 1.45, 0.5 + 0.1 * pulse, 3.0);
-      }
     }
 
     // 2. Glassbone: whisper-subtle grounded refractive under-shimmer on friendly/observer cloaked units
@@ -1483,70 +1351,7 @@ function emitUnitMechanicsFx(
       );
     }
 
-    // 3b. Chitin: ethereal bubbling green Corrosive Bile mist under units with corrosionStacks > 0
-    const corrosionStacks = Math.floor(numVal(u.corrosionStacks, 0));
-    if (corrosionStacks > 0) {
-      const stacks = clamp(corrosionStacks, 1, 3);
-      const bileR = rad * (1.32 + 0.12 * stacks);
-      emitGroundDisc(
-        renderer,
-        ux,
-        groundY + 0.09,
-        uz,
-        bileR,
-        COL_BILE_RING,
-        1.55 + 0.18 * stacks,
-        0.58 + 0.12 * stacks,
-        36.0,
-        2.0,
-        seed
-      );
-      emitGroundDisc(renderer, ux, groundY + 0.07, uz, bileR * 0.84, COL_BILE_POOL, 1.25, 0.22 + 0.06 * stacks, 1.0);
-      if (!reducedMotion) {
-        for (let bIdx = 0; bIdx < stacks; bIdx++) {
-          const cyc = (time * 1.45 + seed * 0.31 + bIdx * 0.333) % 1.0;
-          const ang = seed + bIdx * 2.0944 + time * 1.1;
-          const bx = ux + Math.cos(ang) * (rad * 0.68);
-          const bz = uz + Math.sin(ang) * (rad * 0.68);
-          const by = groundY + 0.16 + cyc * 0.68;
-          const bSz = 0.14 + 0.08 * Math.sin(cyc * Math.PI);
-          renderer._pushBillboardQuad(
-            bx,
-            by,
-            bz,
-            bSz,
-            bSz,
-            camera,
-            COL_BILE_BUBBLE,
-            1.75,
-            0.78 * (1.0 - cyc * 0.7),
-            2.0,
-            0
-          );
-        }
-      }
-    }
-
-    // 3c. Chitin: glowing violet cocoon aura on morphing units (morphProgress > 0)
-    const morphProg = numVal(u.morphProgress, 0);
-    if (morphProg > 0) {
-      const mp = clamp(morphProg, 0, 1);
-      const cocoonSz = rad * (1.2 + 0.22 * pulse);
-      renderer._pushBillboardQuad(
-        ux,
-        uy + 0.68,
-        uz,
-        cocoonSz,
-        cocoonSz * 1.15,
-        camera,
-        COL_COCOON_GLOW,
-        2.0,
-        0.46 + 0.28 * mp,
-        1.0,
-        0
-      );
-      emitGroundDisc(renderer, ux, groundY + 0.11, uz, rad * 1.34, COL_COCOON_RIM, 1.85, 0.74, 9.0, mp, seed);
-    }
+    emitStatusVeils(renderer, camera, u, ux, uy + (isFlying ? 0.18 : 0.59 * rad), uz, rad, phase);
 
     // 4. Aurelia (or any shielded unit): personal Aegis shield impact/recharge cue
     const uShield = numVal(u.shieldHp, 0);
@@ -1563,98 +1368,6 @@ function emitUnitMechanicsFx(
         uShield,
         numVal(u.maxShieldHp, uShield),
         impactFlash
-      );
-    }
-
-    // 5a. Rustborn: overhead Scrap Tier chevron badge (1 = single gold, 2 = double molten)
-    const scrapTier = Math.floor(numVal(u.scrapTier, 0));
-    let overheadY = uy + (isFlying ? 2.45 : 1.65);
-    if (scrapTier >= 1) {
-      const count = scrapTier >= 2 ? 2 : 1;
-      const chevCol = scrapTier >= 2 ? COL_SCRAP_MOLTEN : COL_SCRAP_GOLD;
-      const halfSpan = 0.22;
-      const rise = 0.14;
-      const stroke = 0.048;
-      if (scrapTier >= 2) {
-        renderer._pushBillboardQuad(
-          ux,
-          overheadY + 0.12,
-          uz,
-          0.32,
-          0.32,
-          camera,
-          COL_SCRAP_AMBER,
-          1.95,
-          0.42 + 0.12 * pulse,
-          1.0,
-          1
-        );
-      }
-      for (let c = 0; c < count; c++) {
-        const cy = overheadY + c * 0.22;
-        const leftX = ux - camRx * halfSpan;
-        const leftY = cy - camRy * halfSpan - rise * 0.5;
-        const leftZ = uz - camRz * halfSpan;
-        const apexY = cy + rise * 0.5;
-        const rightX = ux + camRx * halfSpan;
-        const rightY = cy + camRy * halfSpan - rise * 0.5;
-        const rightZ = uz + camRz * halfSpan;
-        const segCol = scrapTier >= 2 && c === 1 ? COL_SCRAP_GOLD : chevCol;
-        renderer._pushTaperedBeam(
-          leftX,
-          leftY,
-          leftZ,
-          ux,
-          apexY,
-          uz,
-          stroke,
-          stroke,
-          camera,
-          segCol,
-          2.1,
-          0.95,
-          0.0,
-          1
-        );
-        renderer._pushTaperedBeam(
-          ux,
-          apexY,
-          uz,
-          rightX,
-          rightY,
-          rightZ,
-          stroke,
-          stroke,
-          camera,
-          segCol,
-          2.1,
-          0.95,
-          0.0,
-          1
-        );
-      }
-      overheadY += count * 0.24 + 0.22;
-    }
-
-    // 5c. Overhead tactical marks (Bounty gold crosshair, Thermal red-orange lock, Prey orchid hunt ring)
-    if (numVal(u.bountyTimer, 0) > 0 || numVal(u.thermalMarkTimer, 0) > 0 || numVal(u.preyMarkTimer, 0) > 0) {
-      emitOverheadTacticalMarks(
-        renderer,
-        camera,
-        ux,
-        overheadY,
-        groundY,
-        uz,
-        rad,
-        u,
-        time,
-        reducedMotion,
-        camRx,
-        camRy,
-        camRz,
-        camUx,
-        camUy,
-        camUz
       );
     }
   }
@@ -1678,15 +1391,6 @@ export function renderFactionMechanicsFx(
   const ignoreFog = viewCtx.ignoreFog ?? (Boolean(renderer.ignoreFog) || viewerTeam < 0);
   const reducedMotion = viewCtx.reducedMotion ?? isRenderReducedMotion(renderer);
   const bounds = viewCtx.fxBounds !== undefined ? viewCtx.fxBounds : (renderer._ambientCullBounds ?? null);
-
-  // Camera right & up basis vectors for crisp screen-aligned overhead badges & crosshairs
-  const view = camera.view;
-  const camRx = view && view.length >= 10 ? view[0] : 1;
-  const camRy = view && view.length >= 10 ? view[4] : 0;
-  const camRz = view && view.length >= 10 ? view[8] : 0;
-  const camUx = view && view.length >= 10 ? view[1] : 0;
-  const camUy = view && view.length >= 10 ? view[5] : 1;
-  const camUz = view && view.length >= 10 ? view[9] : 0;
 
   // Populate reusable scratch ID maps for O(1) link & harpoon lookups (zero allocations)
   _unitByIdScratch.clear();
@@ -1714,39 +1418,8 @@ export function renderFactionMechanicsFx(
     emitSlagPoolsFx(renderer, sim, camera, time, ignoreFog, reducedMotion, bounds);
     emitScrapCratesFx(renderer, sim, camera, time, ignoreFog, reducedMotion, bounds);
     emitPhotonicLinksFx(renderer, sim, camera, time, viewerTeam, ignoreFog, reducedMotion, bounds);
-    emitBuildingMechanicsFx(
-      renderer,
-      sim,
-      camera,
-      time,
-      viewerTeam,
-      ignoreFog,
-      reducedMotion,
-      bounds,
-      camRx,
-      camRy,
-      camRz,
-      camUx,
-      camUy,
-      camUz
-    );
-    emitUnitMechanicsFx(
-      renderer,
-      sim,
-      camera,
-      time,
-      alpha,
-      viewerTeam,
-      ignoreFog,
-      reducedMotion,
-      bounds,
-      camRx,
-      camRy,
-      camRz,
-      camUx,
-      camUy,
-      camUz
-    );
+    emitBuildingMechanicsFx(renderer, sim, camera, time, viewerTeam, ignoreFog, reducedMotion, bounds);
+    emitUnitMechanicsFx(renderer, sim, camera, time, alpha, viewerTeam, ignoreFog, reducedMotion, bounds);
   } finally {
     // Release entity references immediately so dead simulations can be garbage-collected
     _unitByIdScratch.clear();

@@ -90,7 +90,13 @@ import {
   formatWaveCompositionPreview,
   hasSiegeWaveIntel,
 } from './hudV2.js';
-import { isAlertForViewer } from '../game/visibilityHelpers.js';
+import { drawRankGlints, drawConditionGlints } from './unitGlints.js';
+import {
+  isAlertForViewer,
+  isEnemyUnitConcealedToViewer,
+  type VisibilitySimLike,
+  type VisibilityUnitLike,
+} from '../game/visibilityHelpers.js';
 import { shouldShowAlertTicker, type AlertToastOptions } from './alertStack.js';
 import {
   collectSelectedAliveEntities,
@@ -9873,7 +9879,17 @@ export class HUDController {
       const wx = u.wx ?? u.x ?? 0;
       const wz = u.wz ?? u.z ?? 0;
       const isEnemy = this._isEnemyTeam(sim, playerTeam, u.team);
-      if (isEnemy && sim.fog && !isVisibleWorld(wx, wz)) continue;
+      if (
+        isEnemy &&
+        (!isVisibleWorld(wx, wz) ||
+          isEnemyUnitConcealedToViewer(
+            u as VisibilityUnitLike,
+            sim as unknown as VisibilitySimLike,
+            playerTeam,
+            Boolean(uiState.ignoreFog)
+          ))
+      )
+        continue;
 
       const isSelected = selectedSet.has(u.id);
       const groupNum = groupLookup.get(u.id);
@@ -9909,8 +9925,8 @@ export class HUDController {
 
       if (showAiLock) {
         ctx.save();
-        ctx.strokeStyle = '#2cf6ff';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(136,239,255,0.64)';
+        ctx.lineWidth = 1.1;
         const bsz = 12;
         ctx.beginPath();
         ctx.moveTo(scr.x - bsz, scr.y - 5);
@@ -9925,17 +9941,6 @@ export class HUDController {
         ctx.moveTo(scr.x + 5, scr.y + bsz);
         ctx.lineTo(scr.x + bsz, scr.y + bsz);
         ctx.lineTo(scr.x + bsz, scr.y + 5);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      if (isEmp) {
-        ctx.save();
-        ctx.strokeStyle = '#6df2ff';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.arc(scr.x, scr.y, 13, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -9994,52 +9999,10 @@ export class HUDController {
           );
         }
 
-        if (hasRad) {
-          const rx = bx + bw + 5;
-          const ry = by + 2;
-          ctx.fillStyle = '#a8ff4a';
-          ctx.strokeStyle = '#111318';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(rx, ry - 4);
-          ctx.lineTo(rx + 4, ry);
-          ctx.lineTo(rx, ry + 4);
-          ctx.lineTo(rx - 4, ry);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        }
+        if (hasRad || isEmp) drawConditionGlints(ctx, bx + bw + 5, by + 2, hasRad, isEmp);
       }
 
-      if (vetRank > 0) {
-        const starCount = vetRank >= 2 ? 2 : 1;
-        const outerR = 3.5;
-        const innerR = 1.6;
-        const spacing = 8;
-        const sy = scr.y - 16.5;
-        const startX = scr.x - ((starCount - 1) * spacing) / 2;
-        ctx.save();
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = 1.4;
-        ctx.strokeStyle = '#111318';
-        ctx.fillStyle = vetRank >= 2 ? '#ffe680' : '#f5c438';
-        for (let s = 0; s < starCount; s++) {
-          const cx = startX + s * spacing;
-          ctx.beginPath();
-          for (let p = 0; p < 10; p++) {
-            const r = p % 2 === 0 ? outerR : innerR;
-            const ang = -Math.PI / 2 + (p * Math.PI) / 5;
-            const px = cx + Math.cos(ang) * r;
-            const py = sy + Math.sin(ang) * r;
-            if (p === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-          ctx.stroke();
-          ctx.fill();
-        }
-        ctx.restore();
-      }
+      if (vetRank > 0) drawRankGlints(ctx, scr.x, scr.y - (maxShield > 0 ? 22.5 : 17.5), vetRank);
 
       if (groupNum) {
         ctx.font = 'bold 10px ui-monospace, monospace';

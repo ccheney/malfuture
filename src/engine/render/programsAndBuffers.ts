@@ -701,6 +701,8 @@ export interface RenderEntityData {
   waypoints?: Array<unknown>;
   patrolPoints?: Array<unknown>;
   irradiated?: boolean;
+  takingRad?: boolean;
+  burnTimer?: number;
   snowCover?: number;
   stealthed?: boolean;
   selfRepairActive?: boolean;
@@ -1143,6 +1145,7 @@ export interface RenderHoverWorld {
 }
 
 export interface RenderUiStateLike {
+  reducedMotion?: boolean;
   paused?: boolean;
   modalOpen?: boolean;
   hoverWorld?: RenderHoverWorld | null;

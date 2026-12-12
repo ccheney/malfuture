@@ -13,6 +13,8 @@ import {
   type VisibilitySimLike,
   type VisibilityUnitLike,
 } from '../../game/visibilityHelpers.js';
+import { STATUS } from './unitStatus.js';
+import { isRenderReducedMotion } from './postProcess.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import { isLiveEntity, numVal, optNum, strVal } from './subRendererCommon.js';
 import {
@@ -239,6 +241,7 @@ export const placementOverlayMethods = {
     alpha: number,
     fxBounds: CullBounds
   ): void {
+    const phaseTime = isRenderReducedMotion(this) || uiState?.reducedMotion ? 0 : time;
     const selectedSet = uiState?.selectedIds instanceof Set ? uiState.selectedIds : null;
     const buildings = sim?.buildings || [];
     const { minX: fxMinX, maxX: fxMaxX, minZ: fxMinZ, maxZ: fxMaxZ } = fxBounds;
@@ -366,12 +369,25 @@ export const placementOverlayMethods = {
       const rawRad = u.radius ?? unitDef?.radius ?? 0.65;
       const rad = rawRad * getUnitVisualScale(uType) + 0.2;
 
-      // Crisp dark-ink oval drop shadow & hover ring beneath flying gunships, maglev, or heavy ground units
+      // Crisp dark-ink oval drop shadow & hover light beneath flying gunships, maglev, or heavy ground units
       if (isFlying) {
         const sy = groundY + 0.05;
         pushAlignedGroundQuad(this, ux, sy, uz, rad * 1.05, rad * 0.82, PALETTE.ink, 0.0, 0.46, 5.0, 0);
         const hr = rad * 1.12;
-        pushAlignedGroundQuad(this, ux, sy + 0.02, uz, hr, hr, PALETTE.vitrix.voltaicMid, 0.9, 0.32, 3.0, 0);
+        pushAlignedGroundQuad(
+          this,
+          ux,
+          sy + 0.02,
+          uz,
+          hr,
+          hr,
+          PALETTE.vitrix.voltaicMid,
+          0,
+          0.51,
+          STATUS.lift,
+          0,
+          phaseTime + (u.id ?? i) * 0.73
+        );
       } else {
         if (rawRad >= 0.72) {
           const isMaglev = Boolean(u.maglev || unitDef?.maglev);
@@ -410,31 +426,11 @@ export const placementOverlayMethods = {
             vm[1],
             vm[2],
             0.65,
-            0.2 + 0.05 * Math.sin(time * 6 + i),
+            0.2 + 0.05 * Math.sin(phaseTime * 2 + i),
             1.0,
             0
           );
         }
-      }
-
-      // EMP disruption arcs around stunned units
-      if (numVal(u.empTimer, 0) > 0 && visible) {
-        const er = rad * 0.95;
-        const ay = uy + (isFlying ? 0.6 : 0.9);
-        const ang = time * 14 + i * 1.7;
-        this._pushGroundLine(
-          ux + Math.cos(ang) * er * 0.4,
-          ay + 0.3,
-          uz + Math.sin(ang) * er * 0.4,
-          ux - Math.cos(ang) * er * 0.5,
-          ay - 0.1,
-          uz - Math.sin(ang) * er * 0.5,
-          0.06,
-          PALETTE.vitrix.voltaicCore,
-          1.9,
-          0.9,
-          0
-        );
       }
 
       if (isSelected) {
@@ -450,34 +446,6 @@ export const placementOverlayMethods = {
               : selFx.attackRed;
         this._pushSelectionBrackets(ux, uy, uz, rad, rad, col, 0.95);
         // Queued move and patrol paths are drawn once, by the HUD overlay (getOrderPathPoints in src/ui/hud.ts).
-      }
-
-      // Vitrix corrosion hazard ring beneath unshielded droids taking crystal damage (skip if in fog)
-      if (u.irradiated && visible) {
-        const pulse = 0.55 + 0.45 * Math.sin(time * 8.0 + i);
-        const r = rad * (1.1 + 0.15 * pulse);
-        const vc = PALETTE.vitrix.viridianCore;
-        this._pushFxQuadRaw(
-          ux - r,
-          uy + 0.06,
-          uz - r,
-          ux + r,
-          uy + 0.06,
-          uz - r,
-          ux + r,
-          uy + 0.06,
-          uz + r,
-          ux - r,
-          uy + 0.06,
-          uz + r,
-          vc[0],
-          vc[1],
-          vc[2],
-          1.1,
-          0.7 * pulse,
-          3.0,
-          0
-        );
       }
     }
   },

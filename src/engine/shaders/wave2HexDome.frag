@@ -13,6 +13,8 @@ uniform vec2 uResolution;
 uniform vec3 uColor;
 uniform float uShieldRatio;
 uniform float uHitPulse;
+uniform float uPersonal;
+uniform float uStill;
 uniform float uSkipDepthTest;
 
 out vec4 outColor;
@@ -67,6 +69,18 @@ void main() {
   vec3 col = mix(uColor, vec3(0.84, 0.99, 1.0), clamp(hexLine * 0.45 + fresnel * 0.45 + uHitPulse * 0.65, 0.0, 1.0));
   col *= (1.15 + sweep * 0.45 + uHitPulse * 0.8);
 
+  // Let the model show through a recharging personal shield. Flashes briefly
+  // resolve the local hex lattice, then retreat to a moving iridescent edge.
+  if (uPersonal > 0.5) {
+    float phase = uStill > 0.5 ? 0.0 : uTime * 1.82;
+    float ribbon = smoothstep(0.28,1.0,sin(dir.y * 7.6 + dir.x * 2.9 - phase));
+    float line = smoothstep(0.45,0.49,h);
+    float crescent = fresnel * (0.55 + ribbon * 0.45);
+    alpha = 0.018 + (0.36 + 0.2*uShieldRatio)*crescent + line*(0.034+0.12*ribbon) +
+            uHitPulse*(0.18+0.29*line);
+    col = mix(vec3(0.23,0.56,1.0),uColor,ribbon);
+    col += vec3(0.42,0.29,0.23) * (uHitPulse+fresnel);
+  }
   if (alpha < 0.01) discard;
   if (uHdrEnabled > 0.5) {
     col = srgbToLinear(max(col, vec3(0.0)));

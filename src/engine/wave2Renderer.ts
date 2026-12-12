@@ -25,6 +25,7 @@ import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../g
 import { forEachLiveEntity } from '../game/modeHelpers.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { BIOME as MAP_BIOME } from '../game/mapGen.js';
+import { isRenderReducedMotion } from './render/postProcess.js';
 import { isDeadPropColorStyle } from './render/programsAndBuffers.js';
 import { SearchlightController, type SearchlightBeam } from './render/searchlights.js';
 import {
@@ -2872,48 +2873,7 @@ export class Wave2Renderer extends SubRendererBase<
       // in meshCel / meshCelInstanced (and Glassbone ground shimmer in factionFxPass) — no detached billboard net
       // or stacked duplicate ring here.
 
-      // Veterancy gold/chrome chevron trim markers (vetRank >= 1)
-      const vet = getUnitVeterancyStyle(u);
-      if (vet.vetRank >= 1 && vet.chevronColor) {
-        const chevCol = vet.chevronColor;
-        const chevY = uy + (u.flying ? 2.2 : 1.35);
-        const chevCount = vet.vetRank >= 2 ? 2 : 1;
-        for (let c = 0; c < chevCount; c++) {
-          const cy = chevY + c * 0.16;
-          const w = 0.16;
-          const h = 0.1;
-          this._pushBeamRibbon(
-            ux - w,
-            cy - h * 0.5,
-            uz,
-            ux,
-            cy + h * 0.5,
-            uz,
-            0.032,
-            camera,
-            chevCol,
-            1.85,
-            0.92,
-            0.0,
-            1
-          );
-          this._pushBeamRibbon(
-            ux,
-            cy + h * 0.5,
-            uz,
-            ux + w,
-            cy - h * 0.5,
-            uz,
-            0.032,
-            camera,
-            chevCol,
-            1.85,
-            0.92,
-            0.0,
-            1
-          );
-        }
-      }
+      // Veteran trim is on the mesh. The HUD owns the rank glints.
 
       // Leviathan subtle bioluminescent illumination field & drifting light motes
       if (u.type === 'leviathan' || u.isLeviathan) {
@@ -3502,6 +3462,7 @@ export class Wave2Renderer extends SubRendererBase<
       );
     }
 
+    const firstPersonal = domes.length;
     // Aurelia personal unit Aegis shield: true 3D geodesic hex dome ONLY on impact or active recharge
     const units = sim?.units || [];
     for (let i = 0; i < units.length; i++) {
@@ -3552,7 +3513,9 @@ export class Wave2Renderer extends SubRendererBase<
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.BACK);
     gl.bindVertexArray(this._domeMesh.vao);
+    if (u.uStill) gl.uniform1f(u.uStill, isRenderReducedMotion(this.renderer) ? 1 : 0);
     for (let i = 0; i < domes.length; i++) {
+      if (u.uPersonal && (i === 0 || i === firstPersonal)) gl.uniform1f(u.uPersonal, i >= firstPersonal ? 1 : 0);
       const d = domes[i];
       Mat4.fromTRS(this._modelMat, d.wx, d.wy, d.wz, 0, 0, 0, d.radius, d.radius * 0.85, d.radius);
       if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, this._modelMat);

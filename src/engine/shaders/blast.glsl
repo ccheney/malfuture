@@ -1,15 +1,14 @@
 // The terrain's tileable noise packs smooth fBm, two scales of ridges and fine grain.
 // Time is local to the burst so that a paused frame (including hitstop) holds still.
-uniform sampler2D uBlastNoise;
 
 void shadeBillow(vec2 p, float age, float seed, inout vec3 col, inout float alpha) {
   float r = length(p);
   if (r > 1.0) discard;
   vec2 uv = p * 0.44 + vec2(seed, seed * 1.73 - age * 0.64);
-  vec4 flow = texture(uBlastNoise, uv);
+  vec4 flow = texture(uFxNoise, uv);
   vec2 curl = vec2(flow.r - 0.5, flow.g - 0.4);
-  vec4 rolls = texture(uBlastNoise, uv.yx * 1.57 + curl * vec2(0.21, 0.06) + vec2(age * 0.39, seed));
-  vec4 grit = texture(uBlastNoise, uv * 2.8 + curl * 0.21 - vec2(age * 0.13, age * 0.52));
+  vec4 rolls = texture(uFxNoise, uv.yx * 1.57 + curl * vec2(0.21, 0.06) + vec2(age * 0.39, seed));
+  vec4 grit = texture(uFxNoise, uv * 2.8 + curl * 0.21 - vec2(age * 0.13, age * 0.52));
   float cloud = (flow.r - 0.5) * 0.67 + (rolls.r - 0.5) * 0.54 + (grit.r - 0.5) * 0.26;
   float edge = 0.72 - r + cloud - age * 0.21;
   float density = smoothstep(-0.045 - age * 0.15, 0.055 + age * 0.14, edge);
@@ -34,7 +33,7 @@ void shadeBlast(float mode, vec2 p, vec2 data, inout vec3 col, inout float alpha
     shadeBillow(p, age, seed, col, alpha);
   } else if (mode < 41.5) {
     // Torn leading edge of displaced dust, trailing off into the crater.
-    vec4 n = texture(uBlastNoise, p * (0.49 + age * 0.27) + seed);
+    vec4 n = texture(uFxNoise, p * (0.49 + age * 0.27) + seed);
     float d = length(p) - 0.815 + (n.r - 0.5) * 0.32;
     float crest = 1.0 - smoothstep(0.0, 0.055, abs(d));
     float veil = smoothstep(-0.38, -0.06, d) * (1.0 - smoothstep(-0.06, 0.04, d));
@@ -65,7 +64,7 @@ void shadeBlast(float mode, vec2 p, vec2 data, inout vec3 col, inout float alpha
   } else if (mode < 45.5) {
     // Ionized discharge. Two joined, kinked filaments inside one narrow streak.
     float t = 0.5 + 0.5 * p.y;
-    vec2 n = texture(uBlastNoise, vec2(seed + t * 0.94, age * 0.72)).ra;
+    vec2 n = texture(uFxNoise, vec2(seed + t * 0.94, age * 0.72)).ra;
     float x = p.x - ((n.x - 0.5) * 1.7 + (n.y - 0.5) * 0.21);
     float fork = abs(x - max(0.0, t - 0.43) * 1.41);
     float d = min(abs(x), fork * 1.8);
@@ -80,7 +79,7 @@ void shadeBlast(float mode, vec2 p, vec2 data, inout vec3 col, inout float alpha
   } else if (mode < 47.5) {
     // Streamers left by the initial rupture.
     float t = p.y * 0.5 + 0.5;
-    vec4 n = texture(uBlastNoise, vec2(p.x * 0.13 + seed, t * 0.51 - age));
+    vec4 n = texture(uFxNoise, vec2(p.x * 0.13 + seed, t * 0.51 - age));
     float d = abs(p.x + (n.r - 0.5) * 0.81) / (1.0 - 0.89 * t);
     float heat = (1.0 - d) * 0.77 + n.g * 0.24 + t * 0.7 - age * 0.74;
     col = mix(col * 0.7, sqrt(col), smoothstep(0.1, 0.63, heat)) + max(0.0, heat - 0.68) * 1.9;
@@ -89,7 +88,7 @@ void shadeBlast(float mode, vec2 p, vec2 data, inout vec3 col, inout float alpha
     // Low-temperature dust / exhaust. Let the outer whorls go transparent first.
     float r = length(p);
     if (r > 1.0) discard;
-    vec4 n = texture(uBlastNoise, p * 0.5 + vec2(seed, -age * 0.41));
+    vec4 n = texture(uFxNoise, p * 0.5 + vec2(seed, -age * 0.41));
     float density = 0.42 - r + (n.r * 0.54 + n.g * 0.12) - age * 0.16;
     alpha *= smoothstep(-0.12, 0.24, density) * (1.0 - smoothstep(0.8, 1.0, r));
     col *= 0.58 + n.r * 0.78 + p.y * 0.26;

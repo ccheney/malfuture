@@ -11,6 +11,7 @@ in float vSkipDepth;
 in vec2 vRadarParam;
 
 uniform sampler2D uDepthTex;
+uniform sampler2D uFxNoise;
 uniform vec2 uResolution;
 
 out vec4 outColor;
@@ -221,6 +222,7 @@ float siteMarkingPaint(int kind, vec2 p, float variant) {
 }
 
 // @include ./blast.glsl
+// @include ./unitStatus.glsl
 
 void main() {
   if (vSkipDepth < 0.5) {
@@ -236,7 +238,9 @@ void main() {
   float mode = vFlags.z;
   vec3 col = vColor * (1.0 + emissive * 0.65);
 
-  if (mode > 39.5 && mode < 48.5) {
+  if (mode > 49.5 && mode < 59.5) {
+    shadeUnitStatus(mode,vUv * 2.0 - 1.0,vRadarParam,col,alpha);
+  } else if (mode > 39.5 && mode < 48.5) {
     shadeBlast(mode, vUv * 2.0 - 1.0, vRadarParam, col, alpha);
   } else if (mode > 0.5 && mode < 1.5) {
     // Mode 1: soft radial glow / spark / blast core
@@ -771,33 +775,6 @@ void main() {
     vec3 blended = mix(vColor, accentCol, clamp(tendril2 * 0.45, 0.0, 0.55));
     col = mix(blended, highlightCol, clamp(motes * 0.85 + tendril1 * 0.34, 0.0, 0.88))
       * (1.0 + emissive * 0.48 + motes * 0.38);
-    alpha *= shape;
-  } else if (mode >= 36.5 && mode < 37.5) {
-    // Mode 37: Ethereal Floating Spore-Wisp Sigil (overhead bio-pheromone crest, no solid circle)
-    vec2 p = vUv * 2.0 - 1.0;
-    float r = length(p);
-    if (r > 1.0) discard;
-    float ang = atan(p.y, p.x);
-    float t = uTime;
-
-    // 3 orbiting tapered pheromone crescents spiraling gently around a soft spectral ember
-    float rot = ang - t * 1.35 + r * 2.4;
-    float lobe = 0.5 + 0.5 * cos(rot * 3.0);
-    float lobeSharp = pow(lobe, 4.0);
-    float crescentR = 0.54 + 0.14 * sin(rot * 3.0 + 1.1);
-    float arc = exp(-pow((r - crescentR) * 8.5, 2.0)) * lobeSharp;
-
-    // Soft inner bioluminescent wisp core + delicate vertical shimmer tail
-    float core = exp(-r * r * 14.0) * (0.72 + 0.28 * sin(t * 5.0));
-    float halo = exp(-r * r * 3.8) * (0.18 + 0.16 * lobe);
-    float edgeFade = 1.0 - smoothstep(0.76, 1.0, r);
-
-    float shape = clamp((arc * 0.92 + core * 0.95 + halo) * edgeFade, 0.0, 0.98);
-    vec3 spectralPearl = vec3(0.96, 0.88, 1.0);
-    vec3 bioMint = vec3(0.66, 1.0, 0.80);
-    vec3 tint = mix(vColor, bioMint, clamp(arc * 0.32, 0.0, 0.35));
-    col = mix(tint, spectralPearl, clamp(core * 0.85 + arc * 0.35, 0.0, 0.92))
-      * (1.0 + emissive * 0.5 + core * 0.35);
     alpha *= shape;
   } else if (mode >= 17.5) {
     // Modes 18+: per-type site marking painted on the ground (see render/siteMarkings.ts).
