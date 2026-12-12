@@ -619,6 +619,7 @@ export interface BlastEffectLike {
   shake?: number;
   blastProfile?: string;
   destruction?: DestructionKind;
+  loadFraction?: number;
   toxic?: boolean;
   variant?: number;
   attack?: boolean;

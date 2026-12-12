@@ -33,6 +33,7 @@ const STARFIRE: RgbTuple = [1, 0.14, 0.59];
 const VOLTAIC: RgbTuple = [0.035, 0.89, 1];
 
 export function destructionColor(fx: BlastEffectLike): RgbTuple {
+  if (fx.destruction === 'harvester' && fx.loadFraction === 0) return FUEL;
   if (fx.destruction === 'droid') return fx.toxic ? VIRIDIAN : ION;
   if (fx.blastProfile === 'emp_plasma') return PLASMA;
   if (fx.blastProfile === 'crystal_vitrix') {
@@ -73,6 +74,8 @@ export function spawnDestruction(
   scale: number
 ): void {
   if (!Object.hasOwn(bursts, kind)) return;
+  const load = clamp(fx.loadFraction ?? 1, 0, 1);
+  if (kind === 'harvester' && !load) kind = 'vehicle';
   const spec = bursts[kind];
   const structure = kind === 'building';
   const mineral = kind === 'harvester';
@@ -82,7 +85,7 @@ export function spawnDestruction(
   const seed = ctx._randP() * Math.PI * 2;
   const rays = Math.max(2, Math.round(spec.rays * scale));
   const motes = rays + Math.round(spec.sparks * scale);
-  const count = motes + Math.round(spec.pieces * scale);
+  const count = motes + Math.max(mineral ? 1 : 0, Math.round(spec.pieces * scale * (mineral ? load : 1)));
   const fragment = mineral ? 'shard' : 'debris';
   const streak = electric ? 'arc' : 'streamer';
   const raySpeed = electric ? 1.72 : mineral ? 0.65 : 1;

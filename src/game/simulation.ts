@@ -561,6 +561,7 @@ export interface SimEffect {
   type: string;
   blastProfile?: string;
   destruction?: DestructionKind;
+  loadFraction?: number;
   toxic?: boolean;
   x: number;
   y: number;
@@ -1073,6 +1074,7 @@ export interface SimMap {
 }
 
 export interface SimCrystalSim {
+  loose: Uint8Array;
   roots: Float32Array;
   amount: Uint8Array;
   variant: Uint8Array;
@@ -2465,6 +2467,7 @@ export class Simulation {
           type: fx.type,
           blastProfile: fx.blastProfile,
           destruction: fx.destruction,
+          loadFraction: fx.loadFraction,
           variant: fx.destruction === 'harvester' || fx.type === 'voltaic_burst' ? fx.variant : undefined,
           toxic: fx.toxic,
           x: Math.round((fx.x || 0) * 10) / 10,

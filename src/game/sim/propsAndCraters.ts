@@ -416,8 +416,7 @@ export const propsAndCratersMethods = {
         (obstructGrid && obstructGrid[i]) ||
         (propGrid && propGrid[i]) ||
         (buildingGrid && buildingGrid[i]) ||
-        b === BIOME.CONCRETE ||
-        b === BIOME.ASPHALT
+        (!cs.loose[i] && (b === BIOME.CONCRETE || b === BIOME.ASPHALT))
       ) {
         if (cs.amount[i] > 0 || cs.roots[i] > 0) {
           cs.amount[i] = 0;
@@ -438,7 +437,7 @@ export const propsAndCratersMethods = {
     const idx = tz * MAP_SIZE + tx;
     if (this.crystalSim.amount[idx] <= 0 || this.crystalSim.variant[idx] === CRYSTAL_NONE) return false;
     const biome = this.map.biomes[idx];
-    if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) return false;
+    if (!this.crystalSim.loose[idx] && (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT)) return false;
     if (this.map.walkGrid[idx] !== 1) return false;
     if (this.pathfinder?.buildingGrid?.[idx]) return false;
     if (this.pathfinder?.propGrid?.[idx]) return false;

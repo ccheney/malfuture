@@ -176,6 +176,8 @@ export class CrystalSim {
   rng: unknown;
   roots: Float32Array;
   amount: Uint16Array;
+  /** Loose cargo can rest on paving, but never germinates or spreads. */
+  loose: Uint8Array;
   variant: Uint8Array;
   amountFrac: Float32Array;
   growthScale: Float32Array;
@@ -217,6 +219,7 @@ export class CrystalSim {
 
     this.roots = new Float32Array(N);
     this.amount = new Uint16Array(N);
+    this.loose = new Uint8Array(N);
     this.variant = new Uint8Array(N);
     this.amountFrac = new Float32Array(N);
     this.growthScale = new Float32Array(N);
@@ -333,7 +336,7 @@ export class CrystalSim {
   ): boolean {
     if (!this.map.inBounds(tx, tz)) return false;
     const idx = tz * MAP_SIZE + tx;
-    if (this.map.walkGrid[idx] !== 1) return false;
+    if (this.loose[idx] || this.map.walkGrid[idx] !== 1) return false;
     const biome = this.map.biomes[idx];
     if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) return false;
     if (buildingGrid && buildingGrid[idx]) return false;
@@ -369,6 +372,7 @@ export class CrystalSim {
     this._dirty = true;
 
     if (this.amount[idx] <= 0) {
+      this.loose[idx] = 0;
       this.amount[idx] = 0;
       this.amountFrac[idx] = 0;
       this.variant[idx] = CRYSTAL_NONE;
@@ -606,6 +610,7 @@ export class CrystalSim {
         const idx = rowOff + tx;
         const amt = amount[idx];
         const texOff = idx << 2;
+        if (!amt && this.loose[idx]) this.loose[idx] = 0;
         // Most of the board has neither an underground vein nor a surface crystal.
         // Clear stale colors too, e.g. after a blast, a restore or a guest removal.
         if (amt === 0 && roots[idx] === 0) {
@@ -629,7 +634,7 @@ export class CrystalSim {
         rootTexData[texOff + 1] = rv === CRYSTAL_VOLTAIC || rv === CRYSTAL_STARFIRE ? rootByte : 0;
 
         if (amt > 0 && v !== CRYSTAL_NONE && count < MAX_CRYSTAL_INSTANCES) {
-          if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) {
+          if (!this.loose[idx] && (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT)) {
             amount[idx] = 0;
             this.amountFrac[idx] = 0;
             variant[idx] = CRYSTAL_NONE;
@@ -700,7 +705,9 @@ export class CrystalSim {
       const v = amt > 0 ? this.variant[idx] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
       const rv = this.rootVariant[idx] || v;
       const growthByte = amt > 0 ? clamp(Math.round((this.growthScale[idx] || 0) * 255), 0, 255) : 0;
-      tiles.push([idx, amt, v, rootByte, rv, growthByte]);
+      const row = [idx, amt, v, rootByte, rv, growthByte];
+      if (this.loose[idx]) row.push(1);
+      tiles.push(row);
     }
     this._netPackCache = { version: this.version, tiles };
     return {
@@ -712,6 +719,7 @@ export class CrystalSim {
 
   private _clearCrystalArrays(): void {
     this.amount.fill(0);
+    this.loose.fill(0);
     this.variant.fill(0);
     this.growthScale.fill(0);
     this.amountFrac.fill(0);
@@ -771,6 +779,7 @@ export class CrystalSim {
       this.roots[idx] = rootByte / 255;
       this.rootVariant[idx] = rv;
       this.growthScale[idx] = amt > 0 ? growthByte / 255 : 0;
+      this.loose[idx] = amt && row[6] === 1 ? 1 : 0;
     });
 
     this._applySeepReserves(data.seepReserves, false);
@@ -810,6 +819,7 @@ export class CrystalSim {
         frac,
         Math.round(gs * 10000) / 10000,
       ]);
+      if (this.loose[idx]) tiles[tiles.length - 1].push(1);
     }
     const fieldMaskAll = !this.map.seepNodes || this.map.seepNodes.length === 0;
     const fieldMask: number[] | undefined = fieldMaskAll ? undefined : [];
@@ -860,6 +870,7 @@ export class CrystalSim {
       this.roots[idx] = clamp(Number(row[3]) || 0, 0, 1);
       this.rootVariant[idx] = row[4] || this.variant[idx];
       this.amountFrac[idx] = Math.max(0, Number(row[5]) || 0);
+      this.loose[idx] = amt && row[7] === 1 ? 1 : 0;
       this.growthScale[idx] = amt > 0 ? clamp(Number(row[6]) || 1.0, 0, 1) : 0;
     });
 
@@ -1253,7 +1264,7 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
 
         const v = variant[idx];
         // Viridian (green) crystals are strictly finite: zero maturation, root spread, or sprouting.
-        if (v === CRYSTAL_VIRIDIAN) continue;
+        if (v === CRYSTAL_VIRIDIAN || cs.loose[idx]) continue;
         const ionVoltaicMult =
           v === CRYSTAL_VOLTAIC
             ? Math.max(

@@ -2,6 +2,7 @@
  * Weapon damage resolution, splash damage, unit/building destruction, crystal bursts, and wreckage scrap drops.
  */
 
+import { spillCargo } from './cargoSpill.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import {
   REPAIR_CONFIG,
@@ -707,6 +708,7 @@ export const combatDamageMethods = {
       type: 'explosion',
       blastProfile,
       destruction: unitDestruction(unit, big),
+      loadFraction: unit.type === 'harvester' ? clamp(unit.cargo / Math.max(1, unit.cargoCapacity), 0, 1) : undefined,
       variant: unit.type === 'harvester' && unit.cargo > 0 ? unit.cargoVariant || CRYSTAL_VIRIDIAN : undefined,
       toxic: unit.type === 'purge',
       x: unit.x,
@@ -799,7 +801,8 @@ export const combatDamageMethods = {
     }
 
     if (unit.type === 'harvester' && unit.cargo > 0) {
-      this._scatterCrystalBurst(unit.x, unit.z, unit.cargoVariant || CRYSTAL_VIRIDIAN, 4, 38);
+      this._scatterCrystalBurst(unit.x, unit.z, unit.cargoVariant || CRYSTAL_VIRIDIAN, 0, 38);
+      spillCargo(this, unit);
     }
     // Every unit leaves WRECK_SALVAGE_FRACTION of its Alloy cost behind as a salvage pile.
     const uDef = resolveUnitDef(unit.type, this.teams[unit.team]?.faction);

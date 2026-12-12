@@ -2,6 +2,7 @@
  * Weapon firing, projectile flight/interception, and projectile detonation.
  */
 
+import { withDeferredCargoSpills } from './cargoSpill.js';
 import { TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS, VETERANCY, resolveBuildingDef, resolveUnitDef } from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
@@ -729,7 +730,7 @@ export const weaponsAndProjectilesMethods = {
     }
   },
 
-  _detonateProjectile(this: Simulation, p: SimProjectile): void {
+  _detonateProjectile: withDeferredCargoSpills(function (this: Simulation, p: SimProjectile): void {
     const attacker = this.findEntityById(p.attackerId);
     const target = this.findEntityById(p.targetId);
 
@@ -942,5 +943,5 @@ export const weaponsAndProjectilesMethods = {
         wz: p.tz,
       });
     }
-  },
+  }),
 };
