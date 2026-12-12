@@ -192,6 +192,18 @@ export default defineConfig(({ command }) => {
       outDir: 'dist',
       emptyOutDir: true,
       chunkSizeWarningLimit: 1200,
+      // One request per language. Loading ten independent JSON chunks made a
+      // single interrupted request drop the entire locale on a cold start.
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: SUPPORTED_LOCALES.map((locale) => ({
+              name: 'locale-' + locale,
+              test: (id: string) => id.replaceAll('\\', '/').includes('/src/i18n/locales/' + locale + '/'),
+            })),
+          },
+        },
+      },
     },
     plugins: [pruneNonBundledLocales(bundleLocale), copyStaticRuntimeAssets(buildId, bundleLocale)],
     fmt: {
