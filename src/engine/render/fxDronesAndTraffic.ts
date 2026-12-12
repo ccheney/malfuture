@@ -1,8 +1,9 @@
 /**
- * Drone swarm clouds, repair depot & self-repair micro-drones,
+ * Individual drone wakes, repair depot & self-repair micro-drones,
  * 3D battlefield radar alert pings, and hover/ground traffic light trails.
  */
 
+import { drawSwarmTrails } from './swarmFlight.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { PALETTE, isSolarpunkMap } from '../../assets/palette.js';
 import { BUILDINGS, SIM_DT } from '../../game/config.js';
@@ -759,166 +760,7 @@ export function collectIndustrialSkyDrones(
 }
 
 export const fxDronesAndTrafficMethods = {
-  _pushDroneSwarmFx(
-    this: RendererContext,
-    sim: RenderSimulationLike | null | undefined,
-    camera: CameraLike,
-    time: number,
-    alpha: number,
-    fxBounds: CullBounds
-  ): void {
-    // 2c. Live Returning Drone Swarms (sim.activeSwarms — outbound stream, attacking swirl, returning stream)
-    const activeSwarms = sim?.activeSwarms || [];
-    if (activeSwarms.length === 0) return;
-
-    const { minX: fxMinX, maxX: fxMaxX, minZ: fxMinZ, maxZ: fxMaxZ } = fxBounds;
-    const buildings = sim?.buildings || [];
-    const units = sim?.units || [];
-
-    for (let i = 0; i < activeSwarms.length; i++) {
-      const sw = activeSwarms[i];
-      if (!sw || (sw.count ?? 0) <= 0) continue;
-      const swx = lerp(sw.prevX ?? sw.x ?? 0, sw.x ?? 0, alpha);
-      const swz = lerp(sw.prevZ ?? sw.z ?? 0, sw.z ?? 0, alpha);
-      const fallbackY = this.sampleTerrainHeight(swx, swz) + 1.4;
-      const swy = lerp(sw.prevY ?? sw.y ?? fallbackY, sw.y ?? fallbackY, alpha);
-      if (swx + 6 < fxMinX || swx - 6 > fxMaxX || swz + 6 < fxMinZ || swz - 6 > fxMaxZ) continue;
-      if (!this._isFriendlyTeam(sim, sw.team) && !this._isWorldVisible(sim, swx, swz)) continue;
-
-      const swFaction = sw.faction || strVal(sim?.teams?.[sw.team]?.faction) || 'ironbloom';
-      const fPal = this._getFactionFxPalette(swFaction);
-      const phase = sw.phase || 'outbound';
-
-      // Resolve heading vector for outbound / returning streams
-      let dirX = 0,
-        dirY = 0,
-        dirZ = 1;
-      let hasLauncherPos = false;
-      let lx = 0,
-        ly = 0,
-        lz = 0;
-      if (phase === 'returning') {
-        const list = sw.launcherIsBuilding ? buildings : units;
-        for (let j = 0; j < list.length; j++) {
-          const e = list[j] as RenderEntityData | undefined;
-          if (e && e.id === sw.launcherId && !e.dead && (e.hp === undefined || e.hp > 0)) {
-            lx = e.x ?? 0;
-            lz = e.z ?? 0;
-            ly = (e.y ?? this.sampleTerrainHeight(lx, lz)) + 1.3;
-            hasLauncherPos = true;
-            break;
-          }
-        }
-        if (hasLauncherPos) {
-          const dx = lx - swx;
-          const dy = ly - swy;
-          const dz = lz - swz;
-          const dLen = Math.hypot(dx, dy, dz) || 1;
-          dirX = dx / dLen;
-          dirY = dy / dLen;
-          dirZ = dz / dLen;
-          // Subtle docking pulse on parent carrier/hive as surviving drones return home
-          if (dLen < 4.5) {
-            const dockFade = clamp(1.0 - dLen / 4.5, 0.15, 0.9);
-            const rr = 0.7 + 0.4 * Math.sin(time * 12.0 + i);
-            const py = ly - 0.5;
-            this._pushFxQuadRaw(
-              lx - rr,
-              py,
-              lz - rr,
-              lx + rr,
-              py,
-              lz - rr,
-              lx + rr,
-              py,
-              lz + rr,
-              lx - rr,
-              py,
-              lz + rr,
-              fPal.core[0],
-              fPal.core[1],
-              fPal.core[2],
-              1.7,
-              dockFade * 0.65,
-              3.0,
-              1
-            );
-          }
-        }
-      } else {
-        const dx = (sw.targetX ?? swx) - swx;
-        const dz = (sw.targetZ ?? swz) - swz;
-        const dLen = Math.hypot(dx, dz) || 1;
-        dirX = dx / dLen;
-        dirY = 0;
-        dirZ = dz / dLen;
-      }
-
-      // Right-hand perpendicular vector for formation spread
-      const perpX = -dirZ;
-      const perpZ = dirX;
-      const swCount = sw.count ?? 0;
-      const droneVisCount = Math.min(36, Math.max(1, Math.round(swCount)));
-      const densityFrac = clamp(swCount / Math.max(1, sw.maxCount || 24), 0.25, 1.0);
-
-      // Subtle dark swarm cloud halo
-      const haloR = (phase === 'attacking' ? 1.35 : 0.95) * (0.65 + 0.45 * densityFrac);
-      this._pushBillboardQuad(swx, swy, swz, haloR, haloR, camera, PALETTE.ink, 0.0, 0.24 * densityFrac, 2.0);
-
-      for (let k = 0; k < droneVisCount; k++) {
-        const seed = (sw.id || i) * 13.7 + k * 2.39996;
-        let ox: number, oy: number, oz: number;
-        let trailDx: number, trailDy: number, trailDz: number;
-
-        if (phase === 'attacking') {
-          const ang = time * (16.5 + (k % 4) * 2.6) + seed;
-          const orbitR = 0.42 + ((k * 0.37) % 1.15);
-          ox = swx + Math.cos(ang) * orbitR;
-          oy = swy + Math.sin(ang * 1.45 + k) * 0.55;
-          oz = swz + Math.sin(ang * 1.12 + k * 0.6) * orbitR;
-          // Tangent velocity streak while darting around target
-          trailDx = -Math.sin(ang) * 0.42;
-          trailDy = Math.cos(ang * 1.45 + k) * 0.16;
-          trailDz = Math.cos(ang * 1.12 + k * 0.6) * 0.42;
-        } else {
-          const along = (k / Math.max(1, droneVisCount - 1) - 0.5) * 1.9;
-          const ang = time * (11.0 + (k % 3) * 2.0) + seed;
-          const lateral = Math.cos(ang) * (0.28 + (k % 5) * 0.16);
-          const vert = Math.sin(ang * 1.3 + k) * (0.24 + (k % 3) * 0.12);
-          ox = swx + dirX * along + perpX * lateral;
-          oy = swy + dirY * along + vert;
-          oz = swz + dirZ * along + perpZ * lateral;
-          const trailLen = phase === 'returning' ? 0.52 : 0.46;
-          trailDx = dirX * trailLen;
-          trailDy = dirY * trailLen;
-          trailDz = dirZ * trailLen;
-        }
-
-        const trailCol = phase === 'returning' ? fPal.core : fPal.trail;
-        const glintCol = k % 3 === 0 ? fPal.core : fPal.primary;
-        this._pushGroundLine(
-          ox - trailDx,
-          oy - trailDy,
-          oz - trailDz,
-          ox,
-          oy,
-          oz,
-          0.034,
-          trailCol,
-          1.65,
-          phase === 'returning' ? 0.78 : 0.88,
-          0
-        );
-        this._pushBillboardQuad(ox, oy, oz, 0.135, 0.135, camera, PALETTE.ink, 0.0, 0.94, 5.0);
-        this._pushBillboardQuad(ox, oy + 0.02, oz, 0.095, 0.095, camera, glintCol, 2.0, 0.94, 1.0);
-
-        // Micro-spark flash pops during attacking attrition
-        if (phase === 'attacking' && k % 5 === 0 && Math.sin(time * 28.0 + seed) > 0.78) {
-          this._pushBillboardQuad(ox, oy, oz, 0.34, 0.34, camera, PALETTE.fx.explosionCore, 2.4, 0.95, 1.0);
-        }
-      }
-    }
-  },
+  _pushDroneSwarmFx: drawSwarmTrails,
 
   _pushRepairDroneFx(
     this: RendererContext,

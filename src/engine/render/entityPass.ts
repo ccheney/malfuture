@@ -3,6 +3,7 @@
  * crane/radar/gate animation), renderable list building, and G-Buffer entity & MRT pass.
  */
 
+import { prepareSwarmFlight } from './swarmFlight.js';
 import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
 import { setStaticSampler } from '../gl.js';
 import {
@@ -1334,6 +1335,38 @@ export const entityPassMethods = {
         hitPitch,
         hitRoll
       );
+    }
+
+    // Every visible sortie member is an instance of one of three shared meshes.
+    const flight = prepareSwarmFlight(this, sim, alpha, camBounds);
+    if (flight) {
+      for (let k = 0; k < flight.count; k++) {
+        const craft = flight.pool[k];
+        const model = this.modelLibrary?.ambient?.[craft.type];
+        if (!model?.parts) continue;
+        const shadow = craft.x >= sMinX && craft.x <= sMaxX && craft.z >= sMinZ && craft.z <= sMaxZ;
+        pushItem(
+          craft,
+          model as { parts: ModelPartLike[] },
+          false,
+          true,
+          shadow,
+          craft.x,
+          craft.y,
+          craft.z,
+          craft.yaw,
+          craft.scale,
+          craft.scale,
+          craft.scale,
+          encodeObjectId(objCounter++),
+          this._getEntityTeamColors(sim, craft),
+          1.18,
+          1,
+          0,
+          craft.pitch,
+          craft.roll
+        );
+      }
     }
 
     // Seep Mother Nodes

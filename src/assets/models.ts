@@ -4,6 +4,7 @@
  * Every mesh uses the 14-float flat-shaded comic vertex layout from MeshBuilder.
  */
 
+import { buildSwarmDrone } from './swarmDrone.js';
 import { TILE_SIZE, SeededRNG } from '../engine/math.js';
 import { MeshBuilder, SPIN_PART } from '../engine/meshBuilder.js';
 import { PALETTE, hexToRgb } from './palette.js';
@@ -1745,6 +1746,9 @@ function buildAmbientModels(): ModelMap<CpuMesh> {
   }
 
   return {
+    swarmDart: makeModel('swarmDart', { body: makePart(buildSwarmDrone(M, 0)) }),
+    swarmKite: makeModel('swarmKite', { body: makePart(buildSwarmDrone(M, 1)) }),
+    swarmManta: makeModel('swarmManta', { body: makePart(buildSwarmDrone(M, 2)) }),
     hoverCar: makeModel('hoverCar', { body: makePart(scaleBuilder(hoverCar, 0.132, 0.222, 0.182)) }),
     groundCar: makeModel('groundCar', { body: makePart(scaleBuilder(groundCar, 0.138, 0.178, 0.172)) }),
     civilian: makeModel('civilian', { body: makePart(scaleBuilder(civilian, 0.24, 0.242, 0.25)) }),

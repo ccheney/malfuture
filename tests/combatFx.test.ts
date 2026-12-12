@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { Simulation } from '../src/game/simulation.js';
+import { SIM_DT } from '../src/game/config.js';
+import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 import { COMBAT_FX, drawProjectiles, drawBeams } from '../src/engine/render/combatFx.js';
-import type { RendererContext, CameraLike } from '../src/engine/render/programsAndBuffers.js';
+import { prepareSwarmFlight } from '../src/engine/render/swarmFlight.js';
+import type { RendererContext, RenderSimulationLike, CameraLike } from '../src/engine/render/programsAndBuffers.js';
 
 function capture() {
   const beams: number[][] = [];
@@ -91,4 +95,85 @@ test('Fog clips energy beams and suppresses hidden terminals and projectiles', (
     assert.equal(lights.length, 1);
     assert.equal(lights[0][0], 10);
   }
+});
+
+test('Swarm flight has distinct 3D poses, stable seats through attrition, and no invisible enemy trails', () => {
+  const { ctx } = capture();
+  const swarm = {
+    id: 3,
+    team: 0,
+    x: 50,
+    y: 2,
+    z: 45,
+    launchX: 38,
+    launchY: 2,
+    launchZ: 45,
+    targetX: 50,
+    targetY: 0.8,
+    targetZ: 45,
+    count: 24,
+    maxCount: 24,
+    phase: 'attacking',
+    timer: 0.29,
+    attackDuration: 0.65,
+  };
+  const scene = { activeSwarms: [swarm] };
+  const read = () => {
+    const f = prepareSwarmFlight(ctx, scene, 1, bounds)!;
+    return f.pool.slice(0, f.count).map((p) => ({ ...p }));
+  };
+  const before = JSON.stringify(scene);
+  const all = read();
+  assert.equal(JSON.stringify(scene), before);
+  assert.equal(all.length, 24);
+  assert.equal(new Set(all.map((p) => p.type)).size, 3);
+  assert.equal(new Set(all.map((p) => p.x + ',' + p.z)).size, 24);
+  assert.ok(Math.max(...all.map((p) => p.y)) - Math.min(...all.map((p) => p.y)) > 2);
+  assert.ok(all.every((p) => p.scale < 1 && Number.isFinite(p.yaw) && p.y > 0));
+  swarm.count = 17;
+  assert.deepEqual(read(), all.slice(0, 17));
+  swarm.phase = 'returning';
+  swarm.timer = 0;
+  assert.equal(read().length, 17, 'the last flight group keeps orbiting while the first turns home');
+  ctx._isFriendlyTeam = () => false;
+  ctx._isWorldVisible = () => false;
+  assert.equal(read().length, 0);
+});
+
+test('Carrier actually recovers the returning drones and transmits their flight phase to a guest', () => {
+  const host = new Simulation({ mapId: 'rustbasin', seed: 1337, enableAI: false });
+  const guest = new Simulation({ mapId: 'rustbasin', seed: 1337, enableAI: false, isNetClient: true });
+  const carrier = host.spawnUnit(0, 'swarmer', 60, 80)!;
+  const target = host.spawnUnit(1, 'tank', 72, 80)!;
+  const ready = carrier.droneReserve!;
+  host._fireWeapon(carrier, carrier.weapon!, target);
+  const s = host.activeSwarms[0];
+  assert.equal(s.count, 24);
+  const { ctx } = capture();
+  const states = new Set<string>();
+  let survivors = 0;
+  for (let i = 0; i < 100 && host.activeSwarms.length; i++) {
+    host._updateActiveSwarms(SIM_DT);
+    if (!host.activeSwarms.length || states.has(s.phase)) continue;
+    states.add(s.phase);
+    const bytes = encodeBinarySnapshot(host.packNetSnapshot(0));
+    assert.ok(bytes);
+    guest.applyNetSnapshot(decodeBinarySnapshot(bytes)!, i * 50);
+    const peer = guest.activeSwarms[0];
+    assert.equal(peer.phase, s.phase);
+    assert.equal(peer.count, s.count);
+    assert.equal(peer.launcherIsBuilding, false);
+    for (const key of ['timer', 'launchX', 'launchY', 'launchZ', 'targetY', 'attackDuration'] as const)
+      assert.ok(Math.abs(peer[key]! - s[key]!) < 0.011, key);
+    if (s.phase === 'returning') survivors = s.count;
+    if (s.phase === 'attacking') {
+      const pose = prepareSwarmFlight(ctx, guest as unknown as RenderSimulationLike, 1, bounds)!;
+      assert.equal(pose.count, peer.count);
+    }
+  }
+  assert.deepEqual([...states], ['outbound', 'attacking', 'returning']);
+  assert.ok(survivors > 0 && survivors < 24);
+  assert.equal(host.activeSwarms.length, 0);
+  assert.equal(carrier.droneReserve, ready - 24 + survivors);
+  assert.equal(carrier.droneDeployed, 0);
 });

@@ -1706,6 +1706,13 @@ export const netCommandsMethods = {
         s.maxCount,
         s.phase,
         s.launcherId ?? null,
+        r2(s.timer),
+        r2(s.launchX ?? s.x),
+        r2(s.launchY ?? s.y),
+        r2(s.launchZ ?? s.z),
+        r2(s.targetY ?? s.y),
+        s.launcherIsBuilding ? 1 : 0,
+        r2(s.attackDuration ?? 0.65),
       ]);
     }
 

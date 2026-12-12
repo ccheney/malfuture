@@ -903,22 +903,21 @@ export const netSnapshotApplyMethods = {
         const phase = (row[10] as string) || 'outbound';
         const launcherId = (row[11] as number | null | undefined) ?? null;
 
-        const existing = existingSwarms.get(id);
-        if (existing) {
-          existing.team = team;
-          existing.faction = faction;
-          existing.targetX = targetX;
-          existing.targetZ = targetZ;
-          existing.count = count;
-          existing.maxCount = maxCount;
-          existing.phase = phase;
-          existing.launcherId = launcherId;
-          existing._netX = x;
-          existing._netY = y;
-          existing._netZ = z;
-          nextSwarms.push(existing);
+        let swarm = existingSwarms.get(id);
+        if (swarm) {
+          swarm.team = team;
+          swarm.faction = faction;
+          swarm.targetX = targetX;
+          swarm.targetZ = targetZ;
+          swarm.count = count;
+          swarm.maxCount = maxCount;
+          swarm.phase = phase;
+          swarm.launcherId = launcherId;
+          swarm._netX = x;
+          swarm._netY = y;
+          swarm._netZ = z;
         } else {
-          const created: SimActiveSwarm = {
+          swarm = {
             id,
             team,
             faction,
@@ -941,9 +940,16 @@ export const netSnapshotApplyMethods = {
             _netY: y,
             _netZ: z,
           };
-          existingSwarms.set(id, created);
-          nextSwarms.push(created);
+          existingSwarms.set(id, swarm);
         }
+        swarm.timer = Number(row[12] ?? 0);
+        swarm.launchX = Number(row[13] ?? x);
+        swarm.launchY = Number(row[14] ?? y);
+        swarm.launchZ = Number(row[15] ?? z);
+        swarm.targetY = Number(row[16] ?? y);
+        swarm.launcherIsBuilding = Boolean(row[17]);
+        swarm.attackDuration = Number(row[18] ?? 0.65);
+        nextSwarms.push(swarm);
       }
       this.activeSwarms = nextSwarms;
     }
