@@ -86,6 +86,23 @@ test('v1 snapshot symbols stay stable and encode exact JSON numeric and string s
   assert.equal(encodeBinarySnapshot({ ...input, units: [cycle] }), null);
 });
 
+test('short escaped keys handle collisions and fall back to Unicode without aliasing earlier packets', () => {
+  const snap = fixture();
+  const first = 'a-01-z';
+  const second = 'a-02-z';
+  const values = ['', 'a\0z', 'a'.repeat(64), 'a'.repeat(65), 'ascii then 水', 'a\ud800', '😀'];
+  const prior = [];
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    const row = { [first]: value, [second]: i, ['abc' + value]: value, ['Д' + i]: first };
+    snap.units = [[i, 'scout', row]];
+    const decoded = must(decodeBinarySnapshot(must(encodeBinarySnapshot(snap))));
+    prior.push(decoded.units);
+    assert.deepEqual(decoded.units, snap.units);
+  }
+  assert.deepEqual(prior[0], [[0, 'scout', { [first]: '', [second]: 0, abc: '', Д0: first }]]);
+});
+
 test('binary keyframes and nonconsecutive deltas preserve reconstructed snapshots', () => {
   const sim = new Simulation({ mapId: 'rustbasin', seed: 95, enableAI: false });
   const base = sim.packNetSnapshot();

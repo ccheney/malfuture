@@ -41,6 +41,23 @@ class Writer {
   }
 
   text(value: string): void {
+    // Most escaped field names and transient event labels are short ASCII.
+    // Encode them in place without a temporary subarray or encoder result.
+    if (value.length <= 64 && this.pos + 2 + value.length * 3 <= this.bytes.length) {
+      const start = this.pos + 2;
+      const bytes = this.bytes;
+      let i = 0;
+      for (; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        if (code > 127) break;
+        bytes[start + i] = code;
+      }
+      if (i === value.length) {
+        this.view.setUint16(this.pos, i, true);
+        this.pos = start + i;
+        return;
+      }
+    }
     if (value.length < 65535 && !/[\uD800-\uDFFF]/u.test(value)) {
       this.reserve(2 + Math.min(65535, value.length * 3));
       const { read, written } = utf8.encodeInto(value, this.bytes.subarray(this.pos + 2));
@@ -168,6 +185,11 @@ export function encodeBinarySnapshot(snapshot: NetSnapshot): Uint8Array | null {
   }
 }
 
+// A bounded cache for repeated ASCII keys outside the V1 symbol table.
+// Compare every byte on a hit. Collisions and packet order cannot change
+// the result. Player-provided text values aren't retained between packets.
+const decodedNames = new Array<string>(256);
+
 class Reader {
   readonly bytes: Uint8Array;
   readonly view: DataView;
@@ -181,7 +203,7 @@ class Reader {
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
-  text(): string {
+  text(field = false): string {
     const length = this.view.getUint16(this.pos, true);
     this.pos += 2;
     if (length === 65535) {
@@ -198,6 +220,23 @@ class Reader {
     const start = this.pos;
     this.pos += length;
     if (this.pos > this.bytes.length) throw new RangeError('Truncated string');
+    if (length === 0) return '';
+    if (length <= 64) {
+      const slot = ((length << 4) ^ this.bytes[start] ^ (this.bytes[this.pos - 1] * 17)) & 255;
+      const cached = decodedNames[slot];
+      if (field && cached?.length === length) {
+        let j = 0;
+        while (j < length && cached.charCodeAt(j) === this.bytes[start + j]) j++;
+        if (j === length) return cached;
+      }
+      let ascii = '';
+      let i = start;
+      for (; i < this.pos && this.bytes[i] < 128; i++) ascii += String.fromCharCode(this.bytes[i]);
+      if (i === this.pos) {
+        if (field) decodedNames[slot] = ascii;
+        return ascii;
+      }
+    }
     return decoder.decode(this.bytes.subarray(start, this.pos));
   }
 
@@ -224,7 +263,7 @@ class Reader {
       const obj: Record<string, unknown> = {};
       for (let i = 0; i < count; i++) {
         const id = this.view.getUint8(this.pos++);
-        const key = id === ESCAPE ? this.text() : FIELD_NAMES[id];
+        const key = id === ESCAPE ? this.text(true) : FIELD_NAMES[id];
         if (key === undefined || key === '__proto__') throw new TypeError('Invalid field');
         obj[key] = this.value(depth + 1);
       }
