@@ -5,8 +5,7 @@
 import { TILE_SIZE, Mat4 } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
-import { acquireProgram } from '../gl.js';
-import { shouldSkipBuildingPart } from './buildingAnim.js';
+import { acquireProgram, VERTEX_STRIDE_FLOATS } from '../gl.js';
 import {
   getFactionColors,
   type MeshBounds,
@@ -29,6 +28,7 @@ layout(location = 4) in vec3 aFlags;
 uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform mat3 uNormalMat;
+uniform bool uBuilding;
 
 out vec3 vWorldPos;
 out vec3 vWorldNormal;
@@ -46,6 +46,9 @@ void main() {
   vWorldNormal = safeNormalize(uNormalMat * aNormal);
   vColor = aColor;
   vFlags = aFlags;
+  // MeshBuilder packs the blink mode into the tens digit. Static previews
+  // use the authored brightness before interpolation.
+  if (uBuilding && aFlags.x >= 10.0) vFlags.x = mod(aFlags.x, 10.0);
   gl_Position = uViewProj * wp;
 }
 `;
@@ -58,6 +61,7 @@ in vec3 vColor;
 in vec3 vFlags;
 
 uniform vec3 uCamPos;
+uniform bool uBuilding;
 uniform vec3 uFactionPrimary;
 uniform vec3 uFactionSecondary;
 uniform vec3 uFactionAccent;
@@ -84,35 +88,90 @@ void main() {
 
   vec3 N = safeNormalize(vWorldNormal);
   vec3 V = safeNormalize(uCamPos - vWorldPos);
-  vec3 L = safeNormalize(vec3(0.58, 0.76, 0.42));
-  vec3 L2 = safeNormalize(vec3(-0.62, 0.25, -0.55));
-  float ndl = dot(N, L);
-  float band = ndl > 0.42 ? 1.12 : (ndl > 0.02 ? 0.86 : 0.56);
-  float fill = max(dot(N, L2), 0.0) * 0.22;
+  float light;
+  if (uBuilding) {
+    // Give roofs and the two visible walls distinct values at HUD scale.
+    float ndl = dot(N, normalize(vec3(-0.38, 0.85, 0.38)));
+    light = ndl > 0.62 ? 1.0 : (ndl > 0.02 ? 0.82 : 0.58);
+  } else {
+    vec3 L = safeNormalize(vec3(0.58, 0.76, 0.42));
+    vec3 L2 = safeNormalize(vec3(-0.62, 0.25, -0.55));
+    float ndl = dot(N, L);
+    float band = ndl > 0.42 ? 1.12 : (ndl > 0.02 ? 0.86 : 0.56);
+    light = band + max(dot(N, L2), 0.0) * 0.22;
+  }
   float fresnel = pow(max(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 1e-5), 2.4);
   vec3 rimCol = mix(uFactionSecondary, vec3(0.72, 0.92, 1.0), 0.35);
 
-  vec3 col = baseColor * (band + fill) + rimCol * fresnel * 0.28;
+  vec3 col = baseColor * light + rimCol * fresnel * 0.28;
 
   // Crisp comic silhouette ink edge on grazing non-emissive silhouettes
   if (vFlags.x < 0.15) {
-    float inkEdge = smoothstep(0.32, 0.10, abs(dot(N, V)));
+    float inkEdge = 1.0 - smoothstep(0.10, 0.32, abs(dot(N, V)));
     col = mix(col, vec3(0.05, 0.06, 0.09), inkEdge * 0.72);
   } else {
     float em = clamp(vFlags.x, 0.5, 1.8);
-    col = mix(col, baseColor * (1.28 + em * 0.32), 0.86);
+    // Keep the forms of large glowing tanks and crystal faces legible.
+    col = uBuilding ? mix(col, baseColor * (1.1 + em * 0.2), 0.62)
+                    : mix(col, baseColor * (1.28 + em * 0.32), 0.86);
   }
 
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `;
 
+/**
+ * Fit the visible resting pose once per atlas. Model bounds also include hidden
+ * upgrade tiers and scaffolds, and their corners overestimate round footprints.
+ * Keep the original camera as a fallback for GPU-only meshes.
+ */
+export function fitBuildingIcon(
+  viewProj: Float32Array,
+  visible: readonly ModelPartLike[],
+  poses: readonly Float32Array[],
+  clip: Float32Array
+): void {
+  let left = Infinity,
+    right = -Infinity,
+    bottom = Infinity,
+    top = -Infinity;
+  for (let p = 0; p < visible.length; p++) {
+    const vertices = visible[p].vertices ?? visible[p].mesh?.vertices;
+    if (!vertices?.length) return;
+    Mat4.multiply(clip, viewProj, poses[p]);
+    for (let i = 0; i < vertices.length; i += VERTEX_STRIDE_FLOATS) {
+      const x = vertices[i];
+      const y = vertices[i + 1];
+      const z = vertices[i + 2];
+      const w = clip[3] * x + clip[7] * y + clip[11] * z + clip[15];
+      if (w <= 0) return;
+      const u = (clip[0] * x + clip[4] * y + clip[8] * z + clip[12]) / w;
+      const v = (clip[1] * x + clip[5] * y + clip[9] * z + clip[13]) / w;
+      left = Math.min(left, u);
+      right = Math.max(right, u);
+      bottom = Math.min(bottom, v);
+      top = Math.max(top, v);
+    }
+  }
+
+  // Recenter and zoom in clip space. Preserve aspect and depth, leaving
+  // roughly four pixels of margin on each side of the 96px tile.
+  const size = Math.max(right - left, top - bottom);
+  if (!(size > 0)) return;
+  const scale = (2 * 0.91) / size;
+  const cx = (left + right) * 0.5;
+  const cy = (bottom + top) * 0.5;
+  for (let i = 0; i < 16; i += 4) {
+    viewProj[i] = (viewProj[i] - cx * viewProj[i + 3]) * scale;
+    viewProj[i + 1] = (viewProj[i + 1] - cy * viewProj[i + 3]) * scale;
+  }
+}
+
 export const iconBakerMethods = {
   /**
    * Live 3D Cel-Shaded Isometric Icon Baker (cached per modelLibrary & faction).
-   * Renders all 17 buildings + 13 units from the faction's unique 3D models into a single
-   * 576x480 (6x5 tiles of 96x96) atlas FBO with 1 synchronous readPixels stall, then composites
-   * onto a pre-rendered cyberpunk backdrop per icon.
+   * Renders the faction's buildings and units into a single atlas of 96x96 tiles
+   * with one synchronous readPixels stall, then adds each icon's backdrop.
    */
   bakeFactionIcons(this: RendererContext, faction = 'ironbloom'): Record<string, string> {
     const fac = faction || 'ironbloom';
@@ -235,7 +294,9 @@ export const iconBakerMethods = {
     const target = new Float32Array(3);
     const up = new Float32Array([0, 1, 0]);
     const baseIdentity = Mat4.create();
-    const partWorld = Mat4.create();
+    const visible: ModelPartLike[] = [];
+    const poses: Float32Array[] = [];
+    const clip = Mat4.create();
     const fovRad = (30 * Math.PI) / 180;
     const tanHalfFov = Math.tan(fovRad * 0.5);
     Mat4.perspective(proj, fovRad, 1.0, 0.2, 120.0);
@@ -307,10 +368,6 @@ export const iconBakerMethods = {
 
         Mat4.lookAt(view, eye, target, up);
         Mat4.multiply(viewProj, proj, view);
-        gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
-        gl.uniform3fv(u.uCamPos, eye);
-
-        Mat4.identity(baseIdentity);
         const dummyEntity: RenderEntityData = {
           id: 1,
           type: id,
@@ -326,11 +383,15 @@ export const iconBakerMethods = {
           yardTier: 1,
           wonderStage: 1,
         };
+        // Fit and draw from the same filtered parts and transforms. Reuse the
+        // matrices across atlas tiles, with no live match data in the preview.
+        visible.length = 0;
         const parts = model.parts;
         for (let p = 0; p < parts.length; p++) {
           const part = parts[p];
-          if (isBuilding && shouldSkipBuildingPart(part, dummyEntity, null, false)) continue;
           if (this._shouldSkipPart(part, dummyEntity, isBuilding, null, false)) continue;
+          const partWorld = (poses[visible.length] ??= Mat4.create());
+          visible.push(part);
           this._computePartMatrix(
             partWorld,
             baseIdentity,
@@ -344,6 +405,15 @@ export const iconBakerMethods = {
             null,
             false
           );
+        }
+        if (isBuilding) fitBuildingIcon(viewProj, visible, poses, clip);
+        gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
+        gl.uniform3fv(u.uCamPos, eye);
+        gl.uniform1i(u.uBuilding, isBuilding ? 1 : 0);
+
+        for (let p = 0; p < visible.length; p++) {
+          const part = visible[p];
+          const partWorld = poses[p];
           gl.uniformMatrix4fv(u.uModel, false, partWorld);
           gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(partWorld));
           gl.bindVertexArray(part.vao);
