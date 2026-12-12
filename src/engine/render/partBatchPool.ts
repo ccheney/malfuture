@@ -287,7 +287,9 @@ export function packPartGbufInstance(
   trimB: number,
   vetRank: number,
   snowAmt: number,
-  stealthFade: number
+  stealthFade: number,
+  finish = 0,
+  fractureAge = 0
 ): void {
   const o = idx * ENTITY_GBUF_STRIDE_FLOATS;
   packMat4Rows3x4(data, o, m);
@@ -313,8 +315,8 @@ export function packPartGbufInstance(
   data[o + 31] = vetRank;
   data[o + 32] = snowAmt;
   data[o + 33] = stealthFade;
-  data[o + 34] = 0.0;
-  data[o + 35] = 0.0;
+  data[o + 34] = finish;
+  data[o + 35] = fractureAge;
 }
 
 function flushPartSlotBatches<P extends BatchablePart>(

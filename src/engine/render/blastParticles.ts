@@ -2,6 +2,7 @@
  * Explosion and impact blast particle profile emitters for the pooled particle system.
  */
 
+import { FINISH } from '../../game/destructionStyle.js';
 import { spawnDestruction } from './destruction.js';
 import { clamp } from '../math.js';
 import { PALETTE } from '../../assets/palette.js';
@@ -50,7 +51,7 @@ export const blastParticleMethods = {
     const micro = fx.type === 'impact' && profile === 'cyber_droid';
     const compact = fx.type === 'emp_zap' || fx.type === 'emp_dome' || fx.type === 'flame_burst';
     const density = micro ? 0.12 : compact ? 0.17 : fx.type === 'explosion' && profile !== 'orbital_impact' ? 0.28 : 1;
-    const pScale = density * scale;
+    const pScale = density * scale * (fx.finish === FINISH.prism || fx.finish === FINISH.corrosive ? 0.17 : 1);
     const emitRadial = (count: number, kind: string, cfg: BlastEmitterConfig): void => {
       if (micro && kind !== 'spark') return;
       const scaledCount = count <= 0 ? 0 : Math.max(1, Math.round(count * pScale));

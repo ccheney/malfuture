@@ -6,6 +6,7 @@
 import type {
   BuildingState,
   DestructionKind,
+  StructuralBreakup,
   FactionDef,
   SimulationLike,
   TeamState,
@@ -445,7 +446,8 @@ export type EmitPooledParticleFn = (
   emissive: number,
   alpha: number,
   fxMode: number,
-  destruction?: DestructionKind
+  destruction?: DestructionKind,
+  finish?: import('../../game/destructionStyle.js').Finish
 ) => void;
 
 export type TaperedBeamFn = (
@@ -588,6 +590,7 @@ export interface PooledParticle {
   emissive: number;
   alpha: number;
   fxMode: number;
+  finish?: import('../../game/destructionStyle.js').Finish;
   destruction?: DestructionKind;
 }
 
@@ -621,6 +624,7 @@ export interface BlastEffectLike {
   light?: boolean;
   shake?: number;
   blastProfile?: string;
+  finish?: import('../../game/destructionStyle.js').Finish;
   destruction?: DestructionKind;
   loadFraction?: number;
   toxic?: boolean;
@@ -724,6 +728,8 @@ export interface RenderEntityData {
 }
 
 export interface RenderableItem {
+  finish?: number;
+  fractureAge?: number;
   entity: RenderEntityData;
   model: { parts: ModelPartLike[] };
   isBuilding: boolean;
@@ -857,6 +863,7 @@ export interface RenderFogLike {
 }
 
 export interface RenderSimulationLike {
+  structuralBreakups?: StructuralBreakup[];
   tick?: number;
   time?: number;
   localTeam?: number;

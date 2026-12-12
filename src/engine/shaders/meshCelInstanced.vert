@@ -32,6 +32,7 @@ flat out vec4 vFacSecondary_HitFlash;
 flat out vec4 vFacAccent_Emissive;
 flat out vec4 vTint_BuildProg;
 flat out vec4 vVetTrim_VetRank;
+flat out vec2 vFracture;
 
 void main() {
   vec4 p4 = vec4(aPos, 1.0);
@@ -63,6 +64,7 @@ void main() {
   vFacAccent_Emissive = iFacAccent_Emissive;
   vTint_BuildProg = iTint_BuildProg;
   vVetTrim_VetRank = iVetTrim_VetRank;
+  vFracture = iSnowStealth.zw;
 
   gl_Position = uViewProj * worldPos;
 }

@@ -329,6 +329,7 @@ function assignParticle(target: PooledParticle, ...args: Parameters<EmitPooledPa
     alpha,
     fxMode,
     destruction,
+    finish,
   ] = args;
   target.kind = kind;
   target.x = x;
@@ -353,6 +354,7 @@ function assignParticle(target: PooledParticle, ...args: Parameters<EmitPooledPa
   target.alpha = alpha;
   target.fxMode = fxMode;
   target.destruction = destruction;
+  target.finish = finish;
   (target as HitstopPooledParticle).hitstopTime = _armedHitstopSeconds;
   return target;
 }

@@ -34,6 +34,7 @@ export { DEAD_COLOR_STYLE, isDeadPropColorStyle };
 const propViews = new WeakMap<RendererContext, PropViews>();
 
 interface DebrisPackItem {
+  bornAt?: number;
   id?: number;
   x?: number;
   y?: number;
@@ -170,6 +171,7 @@ interface CrystalSpatialChunk {
 }
 
 interface DebrisCacheState {
+  forming?: boolean;
   rubbleArr: unknown;
   rubbleLen: number;
   rubbleFirst: unknown;
@@ -504,7 +506,7 @@ export const instancedBatchesMethods = {
           const wx = p.x ?? 0;
           const wz = p.z ?? 0;
           const wy = p.y ?? this.sampleTerrainHeight(wx, wz);
-          const scale = p.state === 'destroyed' ? 0.0 : (p.scale ?? 1.0) * propScaleMult;
+          const scale = p.state === 'destroyed' || p.state === 'collapsing' ? 0.0 : (p.scale ?? 1.0) * propScaleMult;
           const yaw = p.yaw ?? 0;
           const seed = p.seed ?? (totalIndex * 0.61803398875 + wx * 0.13 + wz * 0.07) % 100;
           const o = i * 8;
@@ -574,7 +576,7 @@ export const instancedBatchesMethods = {
           const wx = p.x ?? 0;
           const wy = p.y ?? 0;
           const wz = p.z ?? 0;
-          const sc = p.state === 'destroyed' ? 0.0 : (p.scale ?? 1.0) * scaleMult;
+          const sc = p.state === 'destroyed' || p.state === 'collapsing' ? 0.0 : (p.scale ?? 1.0) * scaleMult;
           const yaw = p.yaw ?? 0;
           const styleIdx = p.colorStyle !== undefined && Number.isFinite(p.colorStyle) ? p.colorStyle : -1.0;
           if (
@@ -754,6 +756,7 @@ export const instancedBatchesMethods = {
     }
 
     const boundsSame =
+      !cs.forming &&
       fogVer === cs.fogVer &&
       ignoreFog === cs.ignoreFog &&
       Math.abs(minX - cs.minX) < 0.05 &&
@@ -775,6 +778,7 @@ export const instancedBatchesMethods = {
 
     if (rubbleSame && wreckSame) return;
 
+    cs.forming = false;
     cs.minX = minX;
     cs.maxX = maxX;
     cs.minZ = minZ;
@@ -804,7 +808,10 @@ export const instancedBatchesMethods = {
             data[o] = wx;
             data[o + 1] = wy;
             data[o + 2] = wz;
-            data[o + 3] = item.scale ?? 1.0;
+            const age = (sim?.time ?? 0) - (item.bornAt ?? -2);
+            const forming = sim?.structuralBreakups?.length && !sim.gameOver && age < 1.1;
+            if (forming) cs.forming = true;
+            data[o + 3] = (item.scale ?? 1) * (forming ? clamp((age - 0.57) * 2, 0, 1) : 1);
             data[o + 4] = item.yaw ?? 0;
             data[o + 5] = ((item.id ?? i) * 1.6180339 + seedOffset) % 100;
             data[o + 6] = item.colorStyle !== undefined && Number.isFinite(item.colorStyle) ? item.colorStyle : -1.0;

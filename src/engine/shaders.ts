@@ -36,6 +36,7 @@ import groundMarkers from './shaders/groundMarkers.glsl?raw';
 import combat from './shaders/combat.glsl?raw';
 import unitStatus from './shaders/unitStatus.glsl?raw';
 import satScan from './shaders/satScan.glsl?raw';
+import fracture from './shaders/fracture.glsl?raw';
 import celEffects from './shaders/celEffects.glsl?raw';
 import blast from './shaders/blast.glsl?raw';
 import fxOverlayFs from './shaders/fxOverlay.frag?raw';
@@ -66,9 +67,12 @@ export const SHADOW_MATRIX_INSTANCED_VS: string = shadowMatrixInstancedVs;
 export const TERRAIN_CEL_VS: string = withCommonLighting(terrainCelVs);
 export const TERRAIN_CEL_FS: string = withCommonLighting(terrainCelFs);
 export const MESH_CEL_VS: string = withCommonLighting(meshCelVs);
-export const MESH_CEL_FS: string = withCommonLighting(meshCelFs);
+export const MESH_CEL_FS: string = withCommonLighting(meshCelFs).replace('// @include ./fracture.glsl', fracture);
 export const MESH_CEL_INSTANCED_VS: string = withCommonLighting(meshCelInstancedVs);
-export const MESH_CEL_INSTANCED_FS: string = withCommonLighting(meshCelInstancedFs);
+export const MESH_CEL_INSTANCED_FS: string = withCommonLighting(meshCelInstancedFs).replace(
+  '// @include ./fracture.glsl',
+  fracture
+);
 export const PROP_INSTANCED_VS: string = withCommonLighting(propInstancedVs);
 export const PROP_INSTANCED_FS: string = withCommonLighting(propInstancedFs);
 export const CRYSTAL_INSTANCED_VS: string = withCommonLighting(crystalInstancedVs);

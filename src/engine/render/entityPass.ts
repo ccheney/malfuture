@@ -3,6 +3,8 @@
  * crane/radar/gate animation), renderable list building, and G-Buffer entity & MRT pass.
  */
 
+import { prepareBreakups, resetStructureDebris } from './structuralDebris.js';
+import { disposeMeshSections } from './fractureMesh.js';
 import { prepareSwarmFlight } from './swarmFlight.js';
 import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
 import { setStaticSampler } from '../gl.js';
@@ -221,6 +223,7 @@ function bindMeshCelItemUniforms(
   cache: MeshCelUniformCache
 ): void {
   if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
+  if (u.uFracture) gl.uniform2f(u.uFracture, item.finish ?? 0, item.fractureAge ?? 0);
   if (item.factionColors !== cache.lastFactionColors) {
     cache.lastFactionColors = item.factionColors;
     if (u.uFactionPrimary) gl.uniform3fv(u.uFactionPrimary, item.factionColors.primary);
@@ -830,6 +833,8 @@ export const entityPassMethods = {
     const itemPool = holder._renderablePool || (holder._renderablePool = []);
     holder._partMatCursor = 0;
     const reducedMotion = isRenderReducedMotion(this);
+    // Read the last visible pose before the renderable pool is reused.
+    const breakups = prepareBreakups(this, sim, drawList, time, alpha, camBounds, reducedMotion);
     let itemCount = 0;
     const pushItem = (
       entity: RenderEntityData,
@@ -903,6 +908,8 @@ export const entityPassMethods = {
         slot.liveTelemetryAllowed = liveTelemetryAllowed;
         slot._matsReady = false;
       }
+      slot.finish = 0;
+      slot.fractureAge = 0;
       drawList[itemCount++] = slot;
     };
 
@@ -1229,7 +1236,14 @@ export const entityPassMethods = {
         const wy = sf.y ?? this.sampleTerrainHeight(wx, wz);
         const maxAmt = Math.max(1, sf.maxAmount || 3200);
         const frac = clamp(memSf.amount / maxAmt, 0, 1);
-        const sc = 0.45 + 0.55 * frac;
+        let sc = 0.45 + 0.55 * frac;
+        if (sf.isWreckagePile && sim?.structuralBreakups?.length && !sim.gameOver) {
+          const wreck = sim.structuralBreakups.find(
+            (b) => b.unit && Math.abs(b.x - wx) < 0.15 && Math.abs(b.z - wz) < 0.15
+          );
+          if (wreck) sc *= clamp(((sim.time ?? 0) - wreck.startedAt - 0.51) * 2.4, 0, 1);
+          if (sc < 0.01) continue;
+        }
         const yaw = sf.yaw ?? (i * 1.73) % (Math.PI * 2);
         pushItem(
           { id: 85000 + (sf.id ?? i), yaw, type: 'scrapPile' },
@@ -1336,6 +1350,38 @@ export const entityPassMethods = {
         hitRoll
       );
     }
+
+    if (breakups)
+      for (const entry of breakups.values()) {
+        for (const piece of entry.parts) {
+          if (!piece.visible) continue;
+          const shadow = piece.cx >= sMinX && piece.cx <= sMaxX && piece.cz >= sMinZ && piece.cz <= sMaxZ;
+          pushItem(
+            entry.entity,
+            piece.section.model,
+            true,
+            true,
+            shadow,
+            piece.cx,
+            piece.cy,
+            piece.cz,
+            0,
+            1,
+            1,
+            1,
+            encodeObjectId(objCounter++),
+            entry.colors,
+            1 - piece.progress * 0.91,
+            entry.entity.buildProgress ?? 1,
+            0
+          );
+          const slot = drawList[itemCount - 1];
+          slot.finish = piece.finish;
+          slot.fractureAge = piece.heat;
+          slot._partMats![0] = piece.matrix;
+          slot._matsReady = true;
+        }
+      }
 
     // Every visible sortie member is an instance of one of three shared meshes.
     const flight = prepareSwarmFlight(this, sim, alpha, camBounds);
@@ -1453,6 +1499,8 @@ export const entityPassMethods = {
 
   _disposeEntityPartBatches(this: RendererContext, freeGpu = true): void {
     disposeSharedPartBatches(this.gl, this._entityPartBatches, freeGpu);
+    resetStructureDebris(this);
+    disposeMeshSections(this, freeGpu);
   },
 
   _drawEntitiesShadowInstanced(
@@ -1603,7 +1651,9 @@ export const entityPassMethods = {
             trimB,
             vetRank,
             clampedSnow,
-            stealthFade
+            stealthFade,
+            item.finish,
+            item.fractureAge
           );
 
           if (idx === 0) _activeGbufBatches.push(batch);

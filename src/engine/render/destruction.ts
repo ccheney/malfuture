@@ -1,4 +1,5 @@
 /** Death effects share the bounded particle pool, depth test and single FX draw. */
+import { FINISH } from '../../game/destructionStyle.js';
 import type { DestructionKind } from '../../game/types.js';
 import { clamp } from '../math.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
@@ -33,6 +34,12 @@ const STARFIRE: RgbTuple = [1, 0.14, 0.59];
 const VOLTAIC: RgbTuple = [0.035, 0.89, 1];
 
 export function destructionColor(fx: BlastEffectLike): RgbTuple {
+  if (fx.finish === FINISH.emp) return PLASMA;
+  if (fx.finish === FINISH.rail) return ION;
+  if (fx.finish === FINISH.corrosive) return VIRIDIAN;
+  if (fx.finish === FINISH.thermal) return FUEL;
+  if (fx.finish === FINISH.crystal) return VOLTAIC;
+  if (fx.finish === FINISH.prism) return FIRE;
   if (fx.destruction === 'harvester' && fx.loadFraction === 0) return FUEL;
   if (fx.destruction === 'droid') return fx.toxic ? VIRIDIAN : ION;
   if (fx.blastProfile === 'emp_plasma') return PLASMA;
@@ -79,7 +86,9 @@ export function spawnDestruction(
   const spec = bursts[kind];
   const structure = kind === 'building';
   const mineral = kind === 'harvester';
-  const electric = kind === 'droid' || fx.blastProfile === 'emp_plasma';
+  const electric = kind === 'droid' || fx.blastProfile === 'emp_plasma' || fx.finish === FINISH.emp;
+  const quiet = fx.finish === FINISH.prism || fx.finish === FINISH.corrosive;
+  if (quiet) scale *= 0.37;
   const radius = structure ? clamp((fx.radius ?? 8) * 0.63, 2.6, 6.25) : spec.radius;
   const col = destructionColor(fx);
   const seed = ctx._randP() * Math.PI * 2;
@@ -149,7 +158,8 @@ export function spawnDestruction(
     0,
     1,
     BLAST_MODE.billow,
-    kind
+    kind,
+    fx.finish
   );
 }
 
@@ -196,10 +206,19 @@ export function drawDestruction(
   kind: DestructionKind,
   reduced: boolean
 ): void {
-  const { x, y, z, size: r, rot: seed } = p;
+  const { x, y, z, rot: seed } = p;
   const seconds = p.maxLife - p.life;
   const t = seconds / p.maxLife;
   const structure = kind === 'building';
+  // Open up between the walls before the main plume rolls over the roofline.
+  const melt = p.finish === FINISH.prism;
+  const delayed = melt || p.finish === FINISH.corrosive;
+  const expansion = structure
+    ? 0.36 + 0.55 * clamp(seconds / 0.56, 0, 1)
+    : p.finish
+      ? 0.44 + 0.53 * clamp(seconds / 0.36, 0, 1)
+      : 1;
+  const r = p.size * expansion * (delayed ? 0.3 + 0.35 * t : p.finish === FINISH.tracer ? 0.79 : 1);
   const mineral = kind === 'harvester';
   const spark = kind === 'droid';
   tint[0] = p.r;
@@ -231,7 +250,26 @@ export function drawDestruction(
     const halo = r * (1.35 + t);
     ctx._pushBillboardQuad(x, y, z, halo, halo, camera, tint, 0.4, (0.45 - t) * (reduced ? 0.71 : 1.29), 1);
   }
-  if (structure || kind === 'armor') {
+  if (p.finish === FINISH.emp && pulse < 1) {
+    const extent = p.size * 1.65;
+    pushAlignedGroundQuad(
+      ctx,
+      x,
+      y,
+      z,
+      extent,
+      extent,
+      PLASMA,
+      0,
+      1 - pulse,
+      69,
+      0,
+      pulse,
+      0.1 + 0.86 * Math.sqrt(pulse)
+    );
+  }
+  if (delayed && t < 0.28) return;
+  if ((structure || kind === 'armor') && !delayed) {
     // Successive pockets of fire fan out across the footprint. Each has its own
     // depth and fog test, with one late charge to illuminate the base of the smoke.
     const lobes = structure ? 5 : 2;
@@ -266,11 +304,11 @@ export function drawDestruction(
     z,
     spark ? r * 0.78 : r,
     mineral ? 1.45 : structure ? 1.32 : 1.04,
-    0.025 + 0.975 * t,
+    delayed ? (t - 0.28) / 0.72 : 0.025 + 0.975 * t,
     seed,
     tint
   );
-  if ((structure || kind === 'armor') && t > 0.16) {
+  if ((structure || kind === 'armor') && !delayed && t > 0.16) {
     billow(ctx, camera, x, y - r * 0.09, z, r * 0.65, 0.93, (t - 0.16) / 0.61, seed + 0.71, structure ? FUEL : tint);
   }
   if (mineral && t < 0.56) {

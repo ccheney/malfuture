@@ -3,6 +3,7 @@
  * catalyst beams, EMP domes, explosions, shock ripples, and bio-sparks.
  */
 
+import { drawBurningSections } from './structuralDebris.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { PALETTE, getPalette, hexToRgb } from '../../assets/palette.js';
@@ -1391,6 +1392,7 @@ export const fxPassMethods = {
     this._pushEffectsFx(sim, camera, time, fxBounds);
     this._pushTrafficLightTrailsFx(sim, camera);
     this._renderPooledParticles(sim, camera);
+    drawBurningSections(this, camera, sim, isRenderReducedMotion(this));
     this._drawWeatherParticles(sim, camera, time);
     this._pushTacticalMarkersFx(sim, camera, uiState, time);
   },

@@ -23,6 +23,9 @@ layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
+flat in vec2 vFracture;
+// @include ./fracture.glsl
+
 void main() {
   vec3 vWorldPos = vWorldPos_Snow.xyz;
   float uEntitySnow = vWorldPos_Snow.w;
@@ -147,6 +150,7 @@ void main() {
   }
 
   // Respect Fog of War on emissives, hit flashes, and construction scanlines
+  if (vFracture.y > 0.0) shadeFracture(vFracture,vLocalPos,litColor,emissiveColor);
   float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
   float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
   vec3 outGlow = emissiveColor * introWave * fogVis;

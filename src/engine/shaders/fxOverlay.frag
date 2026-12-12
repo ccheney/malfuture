@@ -243,7 +243,14 @@ void main() {
   float mode = vFlags.z;
   vec3 col = vColor * (1.0 + emissive * 0.65);
 
-  if (mode > 74.5 && mode < 75.5) {
+  if(mode>75.5 && mode<76.5) {
+    vec2 local=vUv*2.0-1.0;
+    vec4 metal=texture(uFxNoise,local*0.63+vRadarParam.y);
+    float edge=0.64-length(local)+(metal.r-0.5)*0.68;
+    float heat=edge+metal.g*0.38-vRadarParam.x*0.33;
+    col=celFlame(vColor,heat,0.045,vec3(0.075,0.052,0.094));
+    alpha*=smoothstep(0.0,0.05,edge);
+  } else if (mode > 74.5 && mode < 75.5) {
     float h = vUv.y;
     float d = abs(2.0*vUv.x-1.0) / (0.53 + 0.095*sin(21.0*h+vRadarParam.x*9.0));
     col = vec3(0.14,0.97,0.86);
