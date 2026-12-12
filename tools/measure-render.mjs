@@ -1,12 +1,18 @@
 /**
- * node tools/measure-render.mjs [map ID]
+ * node tools/measure-render.mjs [map ID] [--stress] [--advance] [--profile] [--images]
  * Compare coarse chunks vs. per-instance clipping in the same high-quality scene.
  * Interleave blocks to limit thermal drift. Exclude warm-up and switch frames.
  * Compare G-buffer bytes against both the reference and a repeated draw.
+ * --stress deploys six armies. --advance steps the simulation and pans the
+ * camera. Compare that mode across revisions at the same frame sequence.
+ * --profile samples upload and draw call sites on two untimed warm-up frames.
+ * --images hashes the final composited pixels on three unsampled clipped frames.
+ * Use separate runs for timings so readback stalls cannot disturb the pipeline.
  */
+import { parseArgs } from 'node:util';
 import { runInLocalPage, runToolMain } from './cdp-browser.mjs';
 
-async function runInPage(mapId) {
+async function runInPage(mapId, { stress, advance, profile, images }) {
   const { SeededRNG } = await import('/src/engine/math.ts');
   const rng = new SeededRNG(137);
   Math.random = () => rng.next();
@@ -27,47 +33,93 @@ async function runInPage(mapId) {
     return uploaded;
   });
   const renderer = await ComicRenderer.createAsync(canvas, models, { liveSignageEnabled: false });
-  const sim = new Simulation({ mapId, seed: 1337 });
+  const { matchConfig, deployArmies } = await import('/tools/bench/scenarios.mjs');
+  const sim = new Simulation(stress ? matchConfig(6, mapId) : { mapId, seed: 1337 });
+  if (stress) {
+    if (sim.teams.length !== 6) throw new Error('Stress runs need a six-player map');
+    deployArmies(sim, 6, 80);
+  }
   renderer.initMap(sim.map);
   for (let i = 0; i < 60; i++) sim.step();
   const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const prepare = renderer._prepareVisiblePropBatches;
   const coarse = (cam, light) => prepare.call(renderer, cam, light);
-  const counts = { uploads: 0, bytes: 0 };
+  const counts = { uploads: 0, bytes: 0, instances: 0 };
+  let sites;
+  function attribute(key, amount) {
+    const callers = new Error().stack.split('\n').filter((line) => line.includes('/src/'));
+    const site = callers.slice(0, 3).map((line) =>
+      line.trim().replace(/^at /, '').split(' (')[0].split('.').at(-1)).join(' / ');
+    const row = sites[site] ??= { bytes: 0, instances: 0, calls: 0 };
+    row[key] += amount;
+    row.calls++;
+  }
   const upload = gl.bufferSubData.bind(gl);
   gl.bufferSubData = function (target, offset, data, ...range) {
     counts.uploads++;
-    counts.bytes += range[1] ? range[1] * data.BYTES_PER_ELEMENT : data.byteLength;
+    const size = data.BYTES_PER_ELEMENT || 1;
+    const bytes = range[1] ? range[1] * size : data.byteLength - (range[0] || 0) * size;
+    counts.bytes += bytes;
+    if (sites) attribute('bytes', bytes);
     upload(target, offset, data, ...range);
   };
+  for (const key of ['drawArraysInstanced', 'drawElementsInstanced']) {
+    const draw = gl[key].bind(gl);
+    gl[key] = (...args) => {
+      counts.instances += args.at(-1);
+      if (sites) attribute('instances', args.at(-1));
+      draw(...args);
+    };
+  }
   const poses = [
     { targetX: sim.buildings[0].x, targetZ: sim.buildings[0].z, height: 48, yawDeg: 45 },
     { targetX: 192, targetZ: 192, height: 102, yawDeg: 25 },
     { targetX: 202, targetZ: 173, height: 22, yawDeg: 65 },
   ];
   const results = [];
+  async function digest(image) {
+    const hash = await crypto.subtle.digest('SHA-256', image);
+    return Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('');
+  }
   const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
   for (const pose of poses) {
     renderer.ignoreFog = pose !== poses[0];
     const camera = new Camera({ ...pose, aspect: canvas.width / canvas.height });
     const times = [[], []];
+    const totals = [{ uploads: 0, bytes: 0, instances: 0 }, { uploads: 0, bytes: 0, instances: 0 }];
     const stats = [];
+    const profileSites = profile ? {} : undefined;
+    const finalFrames = [];
     const queries = [];
     for (let i = 0; i < 144; i++) {
       await frame();
       const mode = Math.floor(i / 12) % 2;
       const sample = i >= 24 && i % 12 >= 2;
+      sites = i === 12 || i === 13 ? profileSites : undefined;
+      if (advance) {
+        if (i % 3 === 0) sim.step();
+        camera.jumpTo(pose.targetX + 16 * Math.sin(i / 24), pose.targetZ + 8 * Math.sin(i / 12), true);
+      }
       renderer._prepareVisiblePropBatches = mode ? prepare : coarse;
       const q = timer && sample ? gl.createQuery() : null;
-      counts.uploads = counts.bytes = 0;
+      counts.uploads = counts.bytes = counts.instances = 0;
       if (q) gl.beginQuery(timer.TIME_ELAPSED_EXT, q);
       const start = performance.now();
-      renderer.render(sim, camera, null, 3 + i / 60, 1);
-      if (sample) times[mode].push(performance.now() - start);
+      renderer.render(sim, camera, null, 3 + i / 60, advance ? (i % 3) / 3 : 1);
+      if (sample) {
+        times[mode].push(performance.now() - start);
+        for (const key of Object.keys(counts)) totals[mode][key] += counts[key];
+      }
       if (i % 12 === 11) stats[mode] = { ...counts, ...renderer.getStats() };
       if (q) {
         gl.endQuery(timer.TIME_ELAPSED_EXT);
         queries.push({ q, mode });
+      }
+      if (images && i % 48 === 36) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        const rgba = new Uint8Array(canvas.width * canvas.height * 4);
+        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+        finalFrames.push(digest(rgba));
       }
     }
     // Compare all three G-buffer attachments at the *same* animation state,
@@ -90,9 +142,11 @@ async function runInPage(mapId) {
     const draw = renderer._drawGBufferPass;
     let differences;
     let control;
+    let hashes;
     renderer._drawGBufferPass = function (list, state, cam, time, ui) {
       draw.call(this, list, state, cam, time, ui);
       const first = readScene();
+      hashes = Promise.all(first.map(digest));
       const compare = () => {
         this._drawShadowPass(list, state, time);
         draw.call(this, list, state, cam, time, ui);
@@ -120,20 +174,38 @@ async function runInPage(mapId) {
       }
     }
     for (const { q } of queries) gl.deleteQuery(q);
-    const median = (values) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    const percentile = (values, p) => values.sort((a, b) => a - b)[Math.ceil(values.length * p) - 1] ?? null;
     const summary = (i) => ({
       ...stats[i],
-      medianCpuMs: median(times[i]),
-      medianGpuMs: median(gpu[i]),
+      meanUploads: totals[i].uploads / times[i].length,
+      meanBytes: totals[i].bytes / times[i].length,
+      meanInstances: totals[i].instances / times[i].length,
+      medianCpuMs: percentile(times[i], 0.5),
+      p95CpuMs: percentile(times[i], 0.95),
+      medianGpuMs: percentile(gpu[i], 0.5),
+      p95GpuMs: percentile(gpu[i], 0.95),
       gpuSamples: gpu[i].length,
     });
-    results.push({ pose, coarse: summary(0), clipped: summary(1), control, differences });
+    results.push({ pose, tick: sim.tick, units: sim.units.length, coarse: summary(0), clipped: summary(1),
+      control, differences, hashes: await hashes, finalFrames: images ? await Promise.all(finalFrames) : undefined, profileSites });
   }
-  return { mapId, graphics: renderer.graphics, results };
+  const debug = gl.getExtension('WEBGL_debug_renderer_info');
+  return { mapId, stress, advance, browser: navigator.userAgent, renderer: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
+    graphics: renderer.graphics, results };
 }
 
 runToolMain(async () => {
-  const data = await runInLocalPage(runInPage, process.argv[2] || 'rustbasin');
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      stress: { type: 'boolean', default: false },
+      advance: { type: 'boolean', default: false },
+      profile: { type: 'boolean', default: false },
+      images: { type: 'boolean', default: false },
+    },
+  });
+  if (positionals.length > 1) throw new Error('Expected a single map ID');
+  const data = await runInLocalPage(runInPage, positionals[0] || (values.stress ? 'helios_commons' : 'rustbasin'), values);
   console.log(JSON.stringify(data, null, 2));
   if (data.results.some((row) => row.differences[1] !== 0)) {
     throw new Error('Clipping changed the normal/depth/object ID attachment');
