@@ -1,24 +1,22 @@
 /**
  * Procedural 3D model library for MALFUTURE (Moebius / Ligne-Claire Cyberpunk RTS).
- * Contains 14 buildings (yard + 13 buildable), 10 units, 3 crystals, and 6 lush props.
+ * All player structures come from the native-scale faction catalogs.
  * Every mesh uses the 14-float flat-shaded comic vertex layout from MeshBuilder.
  */
 
 import { buildSwarmDrone } from './swarmDrone.js';
-import { TILE_SIZE, SeededRNG } from '../engine/math.js';
+import { SeededRNG } from '../engine/math.js';
 import { MeshBuilder, SPIN_PART } from '../engine/meshBuilder.js';
 import { PALETTE, hexToRgb } from './palette.js';
 import type { RGB } from './palette.js';
-import { buildFactionBuildings } from './factionBuildings.js';
 import { buildFactionUnits } from './factionUnits.js';
 import { buildExpansionModels } from './expansionModels.js';
-import { buildWave2Models } from './wave2Models.js';
+import { buildWave2UnitsAndFeatures } from './wave2Models.js';
 import { buildWave4CityProps } from './cityPropsWave4.js';
 import { buildWave5CityProps } from './cityPropsWave5.js';
 import { buildWave6CityProps } from './cityPropsWave6.js';
 import { buildWave7CityProps } from './cityPropsWave7.js';
 import { buildSolarpunkProps } from './solarpunk/index.js';
-import { enhanceBuildingsForWave4Scale } from './buildingScaleWave4.js';
 import { buildNativeFactionBuildings } from './buildings/index.js';
 import { buildFactionPropModels } from './factionPropModels.js';
 
@@ -97,6 +95,9 @@ export interface ModelPart<TMesh = CpuMesh> {
   pivot: Vec3Tuple;
   parent: string | null;
   material?: MaterialDef;
+  /** Inclusive architectural stages for machinery attached to an upgrade. */
+  minTier?: number;
+  maxTier?: number;
 }
 
 export type SmokeAnchorTuple = Vec3Tuple | [number, number, number, number];
@@ -277,8 +278,6 @@ const M: MaterialMap = {
   cityNeonB: { color: hexToRgb('#ffe866'), specHatch: 0.45, emissive: 0.95, factionMask: 4.0 },
 };
 
-const PAD_H = 0.18;
-
 function scaleBuilder(mb: MeshBuilder, sx: number, sy = sx, sz = sx): MeshBuilder {
   const scaled = new MeshBuilder();
   scaled.merge(mb, 0, 0, 0, 0, 0, 0, sx, sy, sz);
@@ -305,14 +304,6 @@ function makeModel(
     mesh: parts.body ? parts.body.mesh : null,
     ...extra,
   };
-}
-
-function addConcretePad(mb: MeshBuilder, wTiles: number, hTiles: number): number {
-  const w = wTiles * TILE_SIZE - 0.14;
-  const d = hTiles * TILE_SIZE - 0.14;
-  mb.addBeveledBox(0, PAD_H * 0.5, 0, w, PAD_H, d, 0.06, M.pad);
-  mb.addBeveledBox(0, PAD_H + 0.025, 0, w - 0.24, 0.05, d - 0.24, 0.02, M.concrete);
-  return PAD_H + 0.05;
 }
 
 /**
@@ -362,33 +353,6 @@ function addFoliageCluster(
     addDome(cx + Math.cos(a) * dist, py, cz + Math.sin(a) * dist, pr, mat, rng.range(0, 6.28));
   }
   return mb;
-}
-
-/**
- * Adds small organic olive moss/bush tufts along concrete pad corners.
- */
-function addPadMossCorners(
-  mb: MeshBuilder,
-  wTiles: number,
-  hTiles: number,
-  y0: number,
-  seed = 313,
-  corners: Array<[number, number, number]> | null = null
-): void {
-  const hw = (wTiles * TILE_SIZE - 0.14) * 0.5 - 0.16;
-  const hd = (hTiles * TILE_SIZE - 0.14) * 0.5 - 0.16;
-  const list = corners || [
-    [-hw, -hd, 0.26],
-    [hw, hd, 0.22],
-    [-hw + 0.22, hd - 0.04, 0.18],
-  ];
-  list.forEach(([mx, mz, r], idx) => {
-    addFoliageCluster(mb, mx, y0 + r * 0.24, mz, r, {
-      seed: seed + idx * 41,
-      puffCount: 3,
-      squash: 0.72,
-    });
-  });
 }
 
 /**
@@ -497,36 +461,6 @@ function addCantileverCabin(
   }
 }
 
-/**
- * Adds a thin roof safety railing along a line segment from (x0,z0) to (x1,z1).
- */
-function addRoofRailing(
-  mb: MeshBuilder,
-  x0: number,
-  z0: number,
-  x1: number,
-  z1: number,
-  y: number,
-  height = 0.18,
-  mat: MaterialDef = M.steel
-): void {
-  const len = Math.hypot(x1 - x0, z1 - z0);
-  const posts = Math.max(2, Math.round(len / 0.55) + 1);
-  for (let i = 0; i < posts; i++) {
-    const t = i / (posts - 1);
-    mb.addCylinder(x0 + (x1 - x0) * t, y + height * 0.5, z0 + (z1 - z0) * t, 0.02, 0.02, height, 5, mat);
-  }
-  mb.addPipe(
-    [
-      [x0, y + height, z0],
-      [x1, y + height, z1],
-    ],
-    0.022,
-    5,
-    mat
-  );
-}
-
 function addHazardStrip(
   mb: MeshBuilder,
   cx: number,
@@ -550,70 +484,6 @@ function addHazardStrip(
     }
   }
 }
-
-function addLatticeLeg(
-  mb: MeshBuilder,
-  x: number,
-  z: number,
-  baseY: number,
-  topY: number,
-  span: number,
-  opts: LatticeLegOptions
-): void {
-  const h = topY - baseY;
-  const midY = baseY + h * 0.5;
-  const s = span * 0.5;
-  const postSize = opts.postSize !== undefined ? opts.postSize : 0.11;
-  const braceRadius = opts.braceRadius !== undefined ? opts.braceRadius : 0.04;
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      mb.addBox(x + sx * s, midY, z + sz * s, postSize, h, postSize, opts);
-    }
-  }
-  const levels = Math.max(2, Math.round(h / 0.75));
-  for (let i = 0; i < levels; i++) {
-    const y0 = baseY + (i / levels) * h;
-    const y1 = baseY + ((i + 1) / levels) * h;
-    mb.addPipe(
-      [
-        [x - s, y0, z - s],
-        [x + s, y1, z - s],
-      ],
-      braceRadius,
-      6,
-      opts
-    );
-    mb.addPipe(
-      [
-        [x + s, y0, z + s],
-        [x - s, y1, z + s],
-      ],
-      braceRadius,
-      6,
-      opts
-    );
-    mb.addPipe(
-      [
-        [x - s, y0, z - s],
-        [x - s, y1, z + s],
-      ],
-      braceRadius,
-      6,
-      opts
-    );
-    mb.addPipe(
-      [
-        [x + s, y0, z + s],
-        [x + s, y1, z - s],
-      ],
-      braceRadius,
-      6,
-      opts
-    );
-    mb.addBox(x, y1, z, span + postSize * 0.75, Math.max(0.07, braceRadius * 1.45), span + postSize * 0.75, opts);
-  }
-}
-/* Legacy base-faction building builders moved to src/assets/factionBuildings.js */
 
 function buildSalvageNode(): ModelDef<CpuMesh> {
   const body = new MeshBuilder();
@@ -2029,21 +1899,9 @@ function buildScrapPile(): ModelDef<CpuMesh> {
 }
 
 export function buildCpuModels(): ModelLibrary<CpuMesh> {
-  const buildingsByFaction: FactionModelMap<CpuMesh> = {
-    ...buildFactionBuildings({
-      MeshBuilder,
-      M,
-      addConcretePad,
-      addRoofRailing,
-      addSlitWindow,
-      addPipeBundle,
-      addLatticeLeg,
-      addCantileverCabin,
-      addPadMossCorners,
-      makePart,
-      makeModel,
-    }),
-  };
+  // Native models cover the entire roster. Avoid constructing legacy copies that
+  // would be replaced before upload (including the two expansion factions).
+  const buildingsByFaction = buildNativeFactionBuildings({ MeshBuilder, M, makePart });
   const unitsByFaction: FactionModelMap<CpuMesh> = {
     ...buildFactionUnits({
       MeshBuilder,
@@ -2053,34 +1911,7 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     }),
   };
   const salvageNode = buildSalvageNode();
-  const wave2 = buildWave2Models();
-
-  for (const [fac, bMap] of Object.entries(wave2.buildingsByFaction || {})) {
-    buildingsByFaction[fac] = {
-      ...(buildingsByFaction[fac] || {}),
-      ...bMap,
-    };
-  }
-  const nativeBuildingsByFaction = buildNativeFactionBuildings({
-    MeshBuilder,
-    M,
-    makePart,
-  });
-  for (const [fac, bMap] of Object.entries(nativeBuildingsByFaction || {})) {
-    if (!bMap || Object.keys(bMap).length === 0) continue;
-    buildingsByFaction[fac] = {
-      ...(buildingsByFaction[fac] || {}),
-      ...bMap,
-    };
-  }
-  const scaledBuildingsByFaction =
-    enhanceBuildingsForWave4Scale(buildingsByFaction, {
-      MeshBuilder,
-      M,
-      addConcretePad,
-      makePart,
-      makeModel,
-    }) || buildingsByFaction;
+  const wave2 = buildWave2UnitsAndFeatures();
   for (const [fac, uMap] of Object.entries(wave2.unitsByFaction || {})) {
     unitsByFaction[fac] = {
       ...(unitsByFaction[fac] || {}),
@@ -2101,11 +1932,11 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
 
   return {
     buildings: {
-      ...scaledBuildingsByFaction.ironbloom,
+      ...buildingsByFaction.ironbloom,
       salvageNode,
     },
     units: unitsByFaction.ironbloom,
-    buildingsByFaction: scaledBuildingsByFaction,
+    buildingsByFaction,
     unitsByFaction,
     crystals: buildCrystals(),
     props: buildProps(),

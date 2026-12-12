@@ -2446,6 +2446,10 @@ export function buildWave2Models(): Wave2ModelBundle {
       : buildRustbornCoreBuilding(id);
   }
 
+  return { buildingsByFaction, ...buildWave2UnitsAndFeatures() };
+}
+
+export function buildWave2UnitsAndFeatures(): Pick<Wave2ModelBundle, 'unitsByFaction' | 'features'> {
   const unitsByFaction: FactionModelMap<CpuMesh> = {
     ironbloom: {},
     glassbone: {},
@@ -2471,9 +2475,5 @@ export function buildWave2Models(): Wave2ModelBundle {
 
   const features = buildWave2Features();
 
-  return {
-    buildingsByFaction,
-    unitsByFaction,
-    features,
-  };
+  return { unitsByFaction, features };
 }
