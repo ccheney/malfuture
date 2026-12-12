@@ -990,6 +990,7 @@ export const PROP_ID_STAGES: readonly string[] = Object.freeze([
   'network_utility',
   'network_dressing',
   'district_skirt',
+  'district_street',
   'highway_dressing',
   'expansion_frame',
   'frontier_outpost',

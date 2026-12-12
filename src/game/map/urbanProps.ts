@@ -1,3 +1,4 @@
+import { growDistrictStreets, STREET_STAGE } from './cityGrowth.js';
 /**
  * Rich urban core skyscrapers, industrial complexes, bio-civic parks, street furniture, and frontier props.
  */
@@ -1360,6 +1361,18 @@ export function populateRichProps(
     placeDistrictGateways(withStageRng('rail_gateways'), true);
     placementAttempts += vignetteStats.placementAttempts - attemptsBefore;
   }
+  // Add the street-facing suburbs after every original placement stream.
+  // Reuse the single-tile dwelling collision and existing destruction path.
+  const extensionRng = createStageRng(map.seed, STREET_STAGE);
+  const house = solarpunk ? 'spRammedEarthHab' : 'neonShantyStack';
+  const budget = Math.min((solarpunk ? 6770 : 4760) - props.length, scaleCount(920));
+  growDistrictStreets(
+    map,
+    budget,
+    (tx, tz) => canPlaceProp(tx, tz) && !blocksLane(house, tx, tz),
+    (tx, tz, yaw) => addProp(house, tx, tz, 0.84, 1.05, yaw, 0.072, STREET_STAGE, extensionRng)
+  );
+
   return {
     placementAttempts,
     propsPlaced: props.length,

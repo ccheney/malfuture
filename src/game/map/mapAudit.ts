@@ -1,3 +1,4 @@
+import { STREET_STAGE, FRONTAGE_DEPTH } from './cityGrowth.js';
 /**
  * Pure map invariant & structure audit module.
  * Must remain strictly independent of src/engine, src/ui, and src/ai.
@@ -1754,7 +1755,12 @@ export function auditMap(mapData: MapDataFields): MapAuditReport {
       outskirtsStructuresTotal++;
       if (isInsideAnyScene(ip)) {
         outskirtsStructuresInScene++;
-      } else if (ip.stage && LINK_DRESSED_STAGES.has(ip.stage)) {
+      } else if (
+        ip.stage &&
+        (LINK_DRESSED_STAGES.has(ip.stage) ||
+          (ip.stage === STREET_STAGE &&
+            hasBiomeInRadius(biomes, size, ip.tx, ip.tz, FRONTAGE_DEPTH, AUDIT_BIOME.ASPHALT)))
+      ) {
         outskirtsStructuresOnLink++;
       } else {
         outskirtsStructuresOutsideScene++;
