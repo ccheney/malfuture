@@ -31,6 +31,42 @@ function createHostAndGuest(seed = 313): { host: Simulation; guest: Simulation }
   return { host, guest };
 }
 
+test('Binary snapshots carry the destruction silhouette and spilled Vitrix to the guest once', () => {
+  const { host, guest } = createHostAndGuest(605);
+  const seq = host._netEventSeq;
+  const types = ['droid', 'scout', 'tank', 'gunship', 'harvester'] as const;
+  for (const [index, type] of types.entries()) {
+    const unit = host.spawnUnit(1, type, 92 + index * 20, 100);
+    assert.ok(unit);
+    if (type === 'harvester') {
+      unit.cargo = 90;
+      unit.cargoVariant = 3;
+    }
+    host.damageUnit(unit, 99999);
+  }
+  const yard = host.buildings.find((b) => b.team === 1 && b.type === 'yard');
+  assert.ok(yard);
+  host.damageBuilding(yard, 99999);
+  host._cleanupDead();
+  const bytes = encodeBinarySnapshot(host.packNetSnapshot(seq));
+  assert.ok(bytes);
+  const snapshot = decodeBinarySnapshot(bytes);
+  assert.ok(snapshot);
+  guest.applyNetSnapshot(snapshot, 110);
+  guest.applyNetSnapshot(snapshot, 130);
+  const deaths = guest.effects.filter((fx) => fx.destruction);
+  assert.deepEqual(
+    deaths.map((fx) => fx.destruction),
+    ['droid', 'vehicle', 'armor', 'aircraft', 'harvester', 'building']
+  );
+  assert.equal(deaths[4].variant, 3);
+  assert.equal(guest.effects.find((fx) => fx.type === 'voltaic_burst')?.variant, 3);
+  assert.deepEqual(
+    deaths.map((fx) => fx.blastProfile),
+    host.effects.filter((fx) => fx.destruction).map((fx) => fx.blastProfile)
+  );
+});
+
 test('Multiplayer guest receives Cybertruck (scout) projectile visuals, muzzle/impact FX, and weapon + explosion SFX', () => {
   const { host, guest } = createHostAndGuest(404);
   const lastSeq = host._netEventSeq;

@@ -50,6 +50,7 @@ import type {
   GauntletConfig,
   LeviathanAuraBonuses,
   MapTheme,
+  DestructionKind,
   MonolithSiegeConfig,
   NomadicConfig,
   ProductionQueueItem,
@@ -559,6 +560,7 @@ export interface SimEffect {
   id?: number;
   type: string;
   blastProfile?: string;
+  destruction?: DestructionKind;
   toxic?: boolean;
   x: number;
   y: number;
@@ -2462,6 +2464,8 @@ export class Simulation {
         fx: {
           type: fx.type,
           blastProfile: fx.blastProfile,
+          destruction: fx.destruction,
+          variant: fx.destruction === 'harvester' || fx.type === 'voltaic_burst' ? fx.variant : undefined,
           toxic: fx.toxic,
           x: Math.round((fx.x || 0) * 10) / 10,
           y: Math.round((fx.y || 0) * 10) / 10,

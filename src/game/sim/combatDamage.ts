@@ -16,6 +16,7 @@ import {
   resolveBuildingDef,
   resolveUnitDef,
 } from '../config.js';
+import type { DestructionKind } from '../types.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
 import {
   absorbPersonalShield,
@@ -51,6 +52,13 @@ import {
   recordKillCredit,
   recordLastHitInfo,
 } from './simHelpers.js';
+
+function unitDestruction(unit: SimUnitState, heavy: boolean): DestructionKind {
+  if (unit.flying || unit.type === 'gunship') return 'aircraft';
+  if (unit.type === 'harvester') return 'harvester';
+  if (unit.category === 'droid') return 'droid';
+  return heavy || unit.type === 'mcv' ? 'armor' : 'vehicle';
+}
 
 export interface DamageMeta {
   isRadiation?: boolean;
@@ -698,6 +706,8 @@ export const combatDamageMethods = {
     this.pushEffect({
       type: 'explosion',
       blastProfile,
+      destruction: unitDestruction(unit, big),
+      variant: unit.type === 'harvester' && unit.cargo > 0 ? unit.cargoVariant || CRYSTAL_VIRIDIAN : undefined,
       toxic: unit.type === 'purge',
       x: unit.x,
       y: unit.y + 0.6,
@@ -849,6 +859,7 @@ export const combatDamageMethods = {
     this.pushEffect({
       type: 'explosion',
       blastProfile,
+      destruction: 'building',
       toxic: false,
       x: building.x,
       y: building.y + 1.4,
@@ -994,6 +1005,7 @@ export const combatDamageMethods = {
     this.pushEffect({
       type: 'voltaic_burst',
       blastProfile: 'crystal_vitrix',
+      variant,
       x: wx,
       y: this.map.getHeightAtWorld(wx, wz) + 0.5,
       z: wz,

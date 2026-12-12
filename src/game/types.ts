@@ -6,6 +6,9 @@
 /** Map generator version (v1 was unversioned; bump A = 2 for Phase 0/1; bump B = 3 for Phase 2a/2b; bump C = 4 for Phase 3 themes & curated seeds; bump D = 5 for the Phase 5 hazard warning rows, #100; bump E = 6 for cover field hosts and placement, #112; bump F = 7 for viaduct crossings, slope ramps, MapTheme.ground 3D palette, and procedural symmetry, #224). */
 export const MAPGEN_VERSION = 7;
 
+// Short-lived visual event. Material alone cannot distinguish a hit from a kill.
+export type DestructionKind = 'droid' | 'vehicle' | 'armor' | 'harvester' | 'aircraft' | 'building';
+
 export type PlaceKind = 'base' | 'district' | 'scene' | 'resource' | 'junction' | 'portal';
 export type StarshipMissionPhase =
   | 'liftoff'
