@@ -28,6 +28,7 @@ uniform vec4 uIntroPowerWave;
 
 #define GROUND_RECEIVER
 // @include ./commonLighting.glsl
+// @include ./terrainMaterial.glsl
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outNormalDepthId;
@@ -78,9 +79,34 @@ void main() {
     return;
   }
 
+  if (vFlags.x > 1.5) {
+    bool foliage = vFlags.x > 2.5;
+    vec3 rock = foliage ? mix(vColor, vec3(.76,.82,.83),uWeatherSnow*.77)
+                        : rockSurface(vWorldPos,vWorldNormal,vColor);
+    float shade;
+    vec3 lit = computeComicLighting(rock,vWorldPos,vWorldNormal,vViewPos,vFlags.y,fogMasks,shade);
+    // Low, warm bounce from the scree under a shadowed overhang.
+    lit += rock * (0.15 * (1.0 - smoothstep(0.12,0.69,vWorldNormal.y))
+              * (1.0 - 0.74*uWeatherNight) * mix(0.35,1.0,fogMasks.y));
+    vec3 cloud = vec3(0.0);
+    if(fogMasks.x < 0.999) {
+      vec3 fog = sampleFogCloud(vWorldPos,cloud);
+      lit = mix(fog,lit,fogMasks.x);
+    }
+    outColor = vec4(clamp(lit,0.0,1.0),1.0);
+    outNormalDepthId = vec4(viewN.xy*0.5+0.5,linDepth,0.0);
+    outEmissive = vec4(cloud*(1.0-fogMasks.x),0.0);
+    return;
+  }
+
   vec4 noiseA = texture(uNoiseTex, vWorldPos.xz * 0.042);
   vec4 noiseB = texture(uNoiseTex, vWorldPos.xz * 0.145);
   vec4 noiseC = texture(uNoiseTex, vWorldPos.xz * 0.52);
+  vec2 washUv = mat2(0.92,0.39,-0.39,0.92)*vWorldPos.xz;
+  vec2 detailUv = mat2(0.79,-0.61,0.61,0.79)*vWorldPos.xz;
+  vec4 wash = texture(uTerrainDetail, washUv*0.014 + (noiseA.rb-0.5)*0.016);
+  vec4 scatter = texture(uTerrainDetail,detailUv*0.043);
+  vec4 grit = texture(uTerrainDetail, washUv*0.119);
   vec4 rootSample = texture(uRootTex, mapUv);
   vec4 infSample = texture(uInfluenceTex, mapUv);
 
@@ -98,7 +124,7 @@ void main() {
   float waterMask = clamp(max(smoothstep(0.42, 0.58, splatOrg.r), elevFloodMask), 0.0, 1.0);
   float shoreWetMask = smoothstep(0.14, 0.46, max(splatOrg.r, elevFloodMask * 0.75));
   float marshMask = smoothstep(0.18, 0.72, splatOrg.g + (noiseA.b - 0.5) * 0.24);
-  float concreteMask = smoothstep(0.26, 0.74, splatSoft.b + (noiseB.r - 0.5) * 0.22);
+
 
   // Crisp pre-baked world-space road SDF & corridor mask (1 world unit per texel, zero diagonal smearing)
   vec4 roadS = texture(uRoadTex, mapUv);
@@ -111,11 +137,9 @@ void main() {
   float cHeat = infSample.b;
   float vLum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
   float craterDarken = min(clamp(vLum / 0.24, 0.34, 1.0), 1.0 - smoothstep(0.08, 0.72, cDepth) * 0.72);
-  float isUrbanPavement = (1.0 - marshMask) * (1.0 - waterMask) * (1.0 - asphaltMask)
-    * (1.0 - smoothstep(0.06, 0.16, vColor.r - vColor.b))
-    * smoothstep(0.16, 0.26, vLum)
-    * smoothstep(0.75, 0.90, vWorldNormal.y);
-  float urbanSurfaceMask = clamp(max(max(concreteMask, asphaltMask), isUrbanPavement * 0.72), 0.0, 1.0);
+  float edgeErosion = (scatter.r-0.5)*0.18 + (scatter.b-0.5)*0.13;
+  float concreteMask = smoothstep(0.16,0.79,splatSoft.b + edgeErosion);
+  float urbanSurfaceMask = max(asphaltMask, concreteMask);
   float isNatural = 1.0 - urbanSurfaceMask * 0.85;
 
   // Natural soil + weathered urban concrete + marsh moss + dark asphalt blends
@@ -140,6 +164,22 @@ void main() {
   landAlbedo = mix(landAlbedo, marshCol * mix(0.45, 1.0, craterDarken), marshMask * 0.78);
   landAlbedo = mix(landAlbedo, mossTint * mix(0.45, 1.0, craterDarken), marshMask * brushHigh * 0.34);
 
+  landAlbedo = paintGround(landAlbedo,wash,scatter,grit,rootSample.b,marshMask,isNatural,craterDarken);
+
+  // Positive alpha holds the littoral shelf, negative holds worn switchbacks.
+  // Both fade across the road edge so neither can cut into an asphalt lane.
+  float shelf = splatSoft.a * 2.0 - 1.0;
+  float shore = smoothstep(0.05,0.53,shelf+edgeErosion);
+  vec3 sand = mix(vec3(.48,.411,.303),vec3(.75,.66,.47),float(isSolarpunk));
+  vec3 bank = mix(landAlbedo,sand,0.55+0.21*wash.r);
+  bank *= (1.08+1.25*(scatter.b-.5)+0.75*(grit.b-.5))*(1.0-smoothstep(.29,.42,shelf+edgeErosion)*.46);
+  landAlbedo = mix(landAlbedo,bank,shore*craterDarken);
+  float pass = smoothstep(.10,.82,-shelf+edgeErosion);
+  vec3 worn = mix(landAlbedo,uGroundCover.rgb,.41) * vec3(1.32,1.24,1.1);
+  float grooves = fract(vWorldPos.y*5.2+0.4*wash.r);
+  float rut = (1.0-smoothstep(.03,.24,grooves))*smoothstep(.016,.1,1.0-vWorldNormal.y);
+  landAlbedo = mix(landAlbedo,worn*(1.0-.23*rut+.45*(grit.b-.5)),pass*craterDarken);
+
   // Subtle cliff strata on steeper rocky faces
   if (vWorldNormal.y < 0.84) {
     float ledgeMask = smoothstep(0.62, 0.84, vWorldNormal.y);
@@ -151,62 +191,17 @@ void main() {
     landAlbedo = mix(landAlbedo, uInkColor * 1.32, contourLine * cliffWeight * 0.54);
   }
 
-  // Weathered industrial concrete base pads (or sunlit Solarpunk travertine paving), seams & trim
   if (concreteMask > 0.001) {
-    vec2 blockCell = floor(vWorldPos.xz / 44.0);
-    float blockTone = fract(sin(dot(blockCell, vec2(41.3, 97.7))) * 43758.5453);
-    vec3 blockTint = isSolarpunk ? vec3(1.03, 0.99, 0.93) : vec3(0.84, 0.90, 1.06);
-    concreteCol = mix(concreteCol, concreteCol * blockTint, blockTone * (isSolarpunk ? 0.28 : 0.45));
-    landAlbedo = mix(landAlbedo, concreteCol, concreteMask * 0.86);
-  }
-  float urbanPaveMask = clamp(max(concreteMask, isUrbanPavement) * (1.0 - asphaltMask) * (1.0 - waterMask) * (1.0 - marshMask), 0.0, 1.0);
-  vec3 grateGlow = vec3(0.0);
-  if (urbanPaveMask > 0.02) {
-    vec2 slabCell = floor(vWorldPos.xz * 0.25);
-    float slabHash = fract(sin(dot(slabCell, vec2(127.1, 311.7))) * 43758.5453);
-    vec2 slabUv = fract(vWorldPos.xz * 0.25);
-    vec2 slabEdge = min(slabUv, 1.0 - slabUv);
-    float minSlabEdge = min(slabEdge.x, slabEdge.y);
-    float slabSeam = 1.0 - smoothstep(0.012, 0.036, minSlabEdge);
-    // Subtle chamfered bevel highlight along expansion joint lip
-    float slabChamfer = smoothstep(0.028, 0.048, minSlabEdge) * (1.0 - smoothstep(0.056, 0.088, minSlabEdge)) * concreteMask;
-    vec2 subUv = fract(vWorldPos.xz * 0.5);
-    vec2 subEdge = min(subUv, 1.0 - subUv);
-    float subSeam = (1.0 - smoothstep(0.008, 0.024, min(subEdge.x, subEdge.y))) * 0.44;
-    float paveSeam = clamp(max(slabSeam, subSeam), 0.0, 1.0) * urbanPaveMask * craterDarken;
-    // Chamfered concrete pad outer curb trim transition where concrete meets dirt/marsh
-    float concreteTrimEdge = smoothstep(0.20, 0.34, concreteMask) * (1.0 - smoothstep(0.46, 0.68, concreteMask)) * urbanPaveMask * craterDarken;
-    float concreteOuterLip = smoothstep(0.22, 0.27, concreteMask) * (1.0 - smoothstep(0.29, 0.35, concreteMask)) * urbanPaveMask * craterDarken;
-    if (isSolarpunk) {
-      // Sunlit travertine tilework with thin warm limestone mortar seams and zero subway grates
-      landAlbedo *= mix(1.0, 0.96 + slabHash * 0.08 + (noiseC.g - 0.5) * 0.04, urbanPaveMask * 0.72);
-      landAlbedo = mix(landAlbedo, landAlbedo * 1.06, slabChamfer * 0.38 * craterDarken);
-      landAlbedo = mix(landAlbedo, concreteCol * 1.08, concreteTrimEdge * 0.44);
-      vec3 warmMortar = vec3(0.50, 0.45, 0.37) * mix(0.45, 1.0, craterDarken);
-      landAlbedo = mix(landAlbedo, warmMortar, clamp(paveSeam * 0.34 + concreteOuterLip * 0.32, 0.0, 0.52));
-    } else {
-      landAlbedo *= mix(1.0, 0.92 + slabHash * 0.14 + (noiseC.g - 0.5) * 0.08, urbanPaveMask * 0.80);
-      landAlbedo = mix(landAlbedo, landAlbedo * 1.10, slabChamfer * 0.42 * craterDarken);
-      landAlbedo = mix(landAlbedo, concreteCol * 1.14, concreteTrimEdge * 0.48);
-      landAlbedo = mix(landAlbedo, uInkColor * 1.45, clamp(paveSeam * 0.42 + concreteOuterLip * 0.36, 0.0, 0.65));
-
-      // Recessed cyberpunk sidewalk utility / subway ventilation grates with subtle under-glow
-      if (slabHash > 0.88) {
-        vec2 gLocal = abs(slabUv - vec2(0.5));
-        float inGrate = (1.0 - smoothstep(0.18, 0.22, max(gLocal.x, gLocal.y))) * urbanPaveMask * craterDarken;
-        float slatBar = step(0.45, fract(slabUv.x * 16.0));
-        landAlbedo = mix(landAlbedo, uInkColor * 1.25, inGrate * slatBar * 0.65);
-        if (slabHash > 0.955) {
-          vec3 subCol = slabHash > 0.978 ? vec3(0.18, 0.88, 1.0) : vec3(1.0, 0.58, 0.18);
-          grateGlow += subCol * (inGrate * (1.0 - slatBar) * (0.28 + uWeatherNight * 0.72));
-        }
-      }
-    }
+    vec3 pad = weatherPavement(concreteCol,wash,scatter,grit,float(isSolarpunk));
+    float seam = smoothstep(0.31,0.45,concreteMask)*(1.0-smoothstep(0.48,0.59,concreteMask));
+    float lip = smoothstep(0.47,0.61,concreteMask)*(1.0-smoothstep(0.63,0.72,concreteMask));
+    landAlbedo = mix(landAlbedo,pad,concreteMask*0.94);
+    landAlbedo *= 1.0+(lip*0.15-seam*0.25)*craterDarken;
   }
 
   // Clean architectural asphalt avenues with to-scale markings driven by exact SDF & single-axis corridors
   float gutterMask = 0.0;
-  vec3 roadGlow = grateGlow;
+  vec3 roadGlow = vec3(0.0);
   if (asphaltMask > 0.001 || curbLip > 0.001) {
     float corridorRaw = roadS.b;
     float corridorMask = smoothstep(0.32, 0.78, corridorRaw) * asphaltMask;
@@ -225,29 +220,20 @@ void main() {
     }
 
     if (isSolarpunk) {
-      // Sunlit pale sandstone-cobble promenades with clean stone curb edging & warm flagstone seams
-      vec2 cobbleGrid = vec2(roadLong * 0.65, signedCenter * 0.85);
-      float cobbleRow = floor(cobbleGrid.y);
-      vec2 cobbleStagger = vec2(cobbleGrid.x + mod(cobbleRow, 2.0) * 0.5, cobbleGrid.y);
-      vec2 cobbleCell = floor(cobbleStagger);
-      float cobbleHash = fract(sin(dot(cobbleCell, vec2(127.1, 311.7))) * 43758.5453);
-      vec2 cobbleUv = fract(cobbleStagger);
-      vec2 cobbleEdge = min(cobbleUv, 1.0 - cobbleUv);
-      float cobbleSeam = (1.0 - smoothstep(0.025, 0.065, min(cobbleEdge.x, cobbleEdge.y))) * asphaltMask * craterDarken;
-
+      // Limestone promenade with light stone inlay
       float curbJoint = 1.0 - smoothstep(0.02, 0.06, abs(fract(roadLong * 0.5) - 0.5));
       float curbCrown = smoothstep(-0.22, -0.08, roadSdf) * (1.0 - smoothstep(0.00, 0.07, roadSdf));
       vec3 curbStone = mix(vec3(0.76, 0.72, 0.62), vec3(0.89, 0.86, 0.77), curbCrown * 0.72)
         * (1.0 - curbJoint * 0.14)
         * mix(0.45, 1.0, craterDarken);
-      vec3 stoneMortar = vec3(0.50, 0.46, 0.38) * mix(0.45, 1.0, craterDarken);
+
       vec3 centerInlay = vec3(0.86, 0.82, 0.72) * mix(0.45, 1.0, craterDarken);
       float centerStrip = smoothstep(0.14, 0.04, centerDist) * corridorMask * 0.42;
       float shoulderTrim = smoothstep(0.09, 0.02, abs(roadSdf - 0.28)) * asphaltMask * 0.38;
 
-      vec3 promenadeCol = asphaltCol * (0.95 + cobbleHash * 0.10);
+      vec3 promenadeCol = weatherPavement(asphaltCol,scatter,wash,grit,1.0);
       promenadeCol = mix(promenadeCol, centerInlay, clamp(centerStrip + shoulderTrim, 0.0, 0.55) * craterDarken);
-      promenadeCol = mix(promenadeCol, stoneMortar, cobbleSeam * 0.24);
+
 
       landAlbedo = mix(landAlbedo, promenadeCol, asphaltMask * 0.96);
       landAlbedo = mix(landAlbedo, curbStone, curbLip * 0.88);
@@ -296,9 +282,11 @@ void main() {
         * (1.0 - curbJoint * 0.18)
         * mix(0.45, 1.0, craterDarken);
 
-      float tarSeam = smoothstep(0.86, 0.95, noiseB.b) * asphaltMask * craterDarken;
-      float paintWear = 0.88 + noiseC.r * 0.12;
-      vec3 roadPainted = asphaltCol * (1.0 - tireTrack * 0.16 - tarSeam * 0.22 - gutterMask * 0.12);
+      float tarSeam = smoothstep(.07,.35,.5-wash.g)*asphaltMask*craterDarken;
+      float paintWear = (.58+scatter.r*.41) * (0.7+grit.b*.48);
+      vec3 roadPainted = asphaltCol * (0.93 + (wash.r-.5)*.20 + (grit.b-.5)*.32 + (scatter.b-.5)*.31
+        - tireTrack * 0.17 - tarSeam * 0.41 - gutterMask * 0.18);
+      roadPainted += vec3(.025,.021,.018)*smoothstep(.56,.61,scatter.r);
       roadPainted = mix(roadPainted, roadAmber, centerDash * 0.76 * paintWear * craterDarken);
       roadPainted = mix(
         roadPainted,
@@ -311,7 +299,7 @@ void main() {
 
       // Subtle recessed avenue cat's-eye & sidewalk vent glow (zero intersection contour blobs)
       vec3 studGlowCol = mix(vec3(0.22, 0.86, 1.0), vec3(1.0, 0.68, 0.22), step(0.5, fract(roadLong * 0.05)));
-      roadGlow = studGlowCol * (catEye * (0.14 + uWeatherNight * 0.42)) + grateGlow;
+      roadGlow = studGlowCol * (catEye * (0.14 + uWeatherNight * 0.42));
     }
   }
 
@@ -383,7 +371,20 @@ void main() {
         sampleDx = vec2(localDx.y * 0.28, localDx.x / (decRad * 1.5));
         sampleDy = vec2(localDy.y * 0.28, localDy.x / (decRad * 1.5));
       }
-      vec2 tileOrigin = vec2(mod(float(decalId), 4.0), floor(float(decalId) / 4.0)) * 0.25;
+      bool stencil = decalId == 10 && decalHueId > 0 && decalHueId < 7;
+      int tile = stencil ? 9 + decalHueId : decalId;
+      if (decalId >= 10) {
+        float scale = decalId >= 12 ? 1.52 : 1.89;
+        vec2 stretch = vec2(scale);
+        if (decalId == 10 && decalHueId == 7) {
+          stretch.x *= -1.0;
+          tile = 11;
+        }
+        sampleLocal = (sampleLocal - 0.5) * stretch + 0.5;
+        sampleDx *= stretch;
+        sampleDy *= stretch;
+      }
+      vec2 tileOrigin = vec2(mod(float(tile), 4.0), floor(float(tile) / 4.0)) * 0.25;
       vec4 atlasSample = textureGrad(
         uDecalAtlasTex,
         tileOrigin + clamp(sampleLocal, 0.04, 0.96) * 0.25,
@@ -400,7 +401,18 @@ void main() {
       else if (decalHueId == 6) decalTint = vec3(0.27, 0.92, 1.00);
       else if (decalHueId == 7) decalTint = vec3(0.42, 0.31, 0.23);
 
-      if (hasCoverOutline) {
+      if (decalId >= 10) {
+        vec2 edge = abs(sampleLocal - 0.5);
+        float wear = smoothstep(0.10, 0.54, scatter.r*0.6+grit.b*0.4+grit.g*0.25-0.16);
+        float coat = dryMask * smoothstep(0.34,0.75,roadSdf) * (0.32+0.43*wear)
+                   * (1.0-smoothstep(0.445,0.475,max(edge.x,edge.y)));
+        vec3 chalk = isSolarpunk ? vec3(0.38,0.40,0.34) : vec3(0.82,0.80,0.69);
+        vec3 ochre = isSolarpunk ? vec3(0.125,0.48,0.42) : vec3(0.89,0.63,0.24);
+        vec2 paint = stencil ? atlasSample.bg : vec2(atlasSample.r,0.0);
+        if (!stencil && decalHueId == 5) paint = paint.yx;
+        landAlbedo = mix(landAlbedo, chalk, paint.x*coat);
+        landAlbedo = mix(landAlbedo, ochre, paint.y*coat);
+      } else if (hasCoverOutline) {
         // Cover ring: dark ink edge first, cyan core on top, faint glow so it reads under lit kits and at night
         float coverInkW = atlasSample.g * dryMask * 0.62;
         float coverPaintW = atlasSample.r * dryMask * 0.72;
@@ -610,7 +622,7 @@ void main() {
     vec2 wUv2 = vWorldPos.xz * 0.115 + vec2(-uTime * 0.028 * surgeSpeed, uTime * 0.046 * surgeSpeed);
     float w1 = texture(uPanelInkTex, wUv1).b;
     float w2 = texture(uPanelInkTex, wUv2).b;
-    float waveField = w1 * 0.56 + w2 * 0.44;
+    float waveField = w1 * 0.48 + w2 * 0.34 + scatter.r * 0.18;
     float rippleBand = abs(fract(waveField * 3.1) - 0.5) * 2.0;
     float rippleLine = 1.0 - smoothstep(0.04, 0.14, rippleBand);
     float crestMask = smoothstep(0.60, 0.82, waveField);
@@ -626,6 +638,12 @@ void main() {
 
     vec3 waterCol = mix(seepBase, seepMint, crestMask * 0.62 + shoreFoam * 0.78);
     waterCol = mix(waterCol, oliveInk, rippleLine * (isSolarpunk ? 0.30 : 0.50) * (1.0 - shoreFoam * 0.7));
+    // Amber scum hugging a darker, viridian channel.
+    float eddy = smoothstep(.37,.42,waveField+(.51-wash.r)*.16);
+    float slick = smoothstep(.58,.62,waveField)*(.38+.62*scatter.r);
+    vec3 deeps = isSolarpunk ? vec3(.04,.35,.39) : vec3(.097,.41,.24);
+    waterCol = mix(deeps,waterCol,.57+.29*eddy+.14*shoreFoam);
+    waterCol += vec3(.12,.09,.026)*slick;
     waterCol *= mix(0.84, 1.05, landShadow);
     waterCol = applyExploredTwilight(waterCol, fogMasks.y);
     waterCol = applyAtmosphericHaze(waterCol, vViewPos, vWorldPos.y);
@@ -635,7 +653,7 @@ void main() {
     vec3 riverGlow = isSolarpunk
       ? vec3(0.282, 0.749, 0.706) * (0.14 + uWeatherNight * 0.42) * (0.55 + crestMask * 0.45)
       : mix(seepBase * 0.38, seepMint * 0.65, crestMask * 0.5 + shoreFoam * 0.5);
-    riverGlow *= waterPulse * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+    riverGlow *= (.58+.42*eddy) * waterPulse * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
 
     finalTerrain = mix(litLand, waterCol, waterMask);
     finalEmissive = mix(landGlow + bakedGlow, riverGlow, waterMask) + cloudEmissive * (1.0 - fogMasks.x);
@@ -657,13 +675,8 @@ void main() {
     vec3 frontierCol = mix(uInfluenceColor, vec3(0.24, 0.96, 1.0), 0.42);
     float frontierPulse = 0.88 + 0.12 * sin(uTime * 3.8 + (vWorldPos.x + vWorldPos.z) * 0.22);
 
-    // Faint tactical grid inside buildable territory during placement
-    vec2 infGridUv = fract(vWorldPos.xz * 0.5);
-    vec2 infGridEdge = min(infGridUv, 1.0 - infGridUv);
-    float infGrid = (1.0 - smoothstep(0.016, 0.040, min(infGridEdge.x, infGridEdge.y))) * insideMask * placeWeight;
-
     finalTerrain = mix(finalTerrain, frontierCol, insideMask * placeWeight * 0.06 * fogMasks.x);
-    finalTerrain = mix(finalTerrain, frontierCol, infGrid * 0.14 * fogMasks.x);
+
     finalTerrain = mix(
       finalTerrain,
       frontierCol * 1.15,
@@ -675,11 +688,13 @@ void main() {
   // Holographic cyan grid rendered ONLY when placing a structure
   if (uShowPlacementGrid > 0.5) {
     float distToPlace = length(vWorldPos.xz - uPlacementCenter);
-    float gridFade = smoothstep(20.0, 5.0, distToPlace);
-    vec2 gridUv = fract(vWorldPos.xz / 2.0);
-    vec2 gridDist = min(gridUv, 1.0 - gridUv);
-    float gLine = 1.0 - smoothstep(0.025, 0.055, min(gridDist.x, gridDist.y));
-    finalTerrain = mix(finalTerrain, vec3(0.18, 0.92, 1.0), gLine * gridFade * 0.55);
+    float gridFade = 1.0 - smoothstep(6.0, 13.0, distToPlace);
+    vec2 uv = vWorldPos.xz * 0.5;
+    vec2 d = abs(fract(uv - 0.5) - 0.5) / max(fwidth(uv), vec2(0.0001));
+    float lines = 1.0-smoothstep(0.28,1.05,min(d.x,d.y));
+    float nodes = 1.0-smoothstep(1.0,2.2,max(d.x,d.y));
+    float hint = (lines*.46+nodes*.38)*gridFade*fogMasks.x;
+    finalTerrain = mix(finalTerrain,vec3(0.39,0.93,1.0),hint);
   }
 
   float ssrEnabled = 1.0 - clamp(uDisableWetCurbSsr, 0.0, 1.0);

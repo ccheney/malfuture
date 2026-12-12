@@ -17,6 +17,7 @@ import shadowDepthFs from './shaders/shadowDepth.frag?raw';
 import shadowInstancedVs from './shaders/shadowInstanced.vert?raw';
 import shadowMatrixInstancedVs from './shaders/shadowMatrixInstanced.vert?raw';
 import terrainCelVs from './shaders/terrainCel.vert?raw';
+import terrainMaterial from './shaders/terrainMaterial.glsl?raw';
 import terrainCelFs from './shaders/terrainCel.frag?raw';
 import meshCelVs from './shaders/meshCel.vert?raw';
 import meshCelFs from './shaders/meshCel.frag?raw';
@@ -71,7 +72,10 @@ export const SHADOW_DEPTH_FS: string = shadowDepthFs;
 export const SHADOW_INSTANCED_VS: string = shadowInstancedVs;
 export const SHADOW_MATRIX_INSTANCED_VS: string = shadowMatrixInstancedVs;
 export const TERRAIN_CEL_VS: string = withCommonLighting(terrainCelVs);
-export const TERRAIN_CEL_FS: string = withCommonLighting(terrainCelFs);
+export const TERRAIN_CEL_FS: string = withCommonLighting(terrainCelFs).replace(
+  '// @include ./terrainMaterial.glsl',
+  terrainMaterial
+);
 export const MESH_CEL_VS: string = withCommonLighting(meshCelVs);
 export const MESH_CEL_FS: string = withCommonLighting(meshCelFs).replace('// @include ./fracture.glsl', fracture);
 export const MESH_CEL_INSTANCED_VS: string = withCommonLighting(meshCelInstancedVs);

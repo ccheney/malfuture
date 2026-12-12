@@ -7,6 +7,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
+import { paintRoadStencils } from './roadStencils.js';
 import { CAMERA_DEFAULTS } from '../camera.js';
 import { PALETTE, SOLARPUNK_TERRAIN_PALETTE, hexToRgb, isSolarpunkMap } from '../../assets/palette.js';
 import { BUILDINGS } from '../../game/config.js';
@@ -434,7 +435,7 @@ function resolveEmitterColor(ae: Record<string, unknown>): [number, number, numb
  *   G: crisp ink edge / secondary detail mask
  *   B: sheen / wear modulation
  *   A: overall decal opacity
- * Tiles 10..15 are reserved cleanly for #95 road paint.
+ * Road tiles 10..15 use R/A for the arrow or word and B/G for a second two-colour stencil.
  */
 export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Array {
   const data = new Uint8Array(atlasSize * atlasSize * 4);
@@ -755,6 +756,7 @@ export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Ar
   stampRoadWord(DECAL_ID.ROAD_TEXT_SLOW, 'SLOW', false);
   stampRoadWord(DECAL_ID.ROAD_TEXT_XING, 'XING', true);
   stampRoadWord(DECAL_ID.ROAD_TEXT_EXIT, 'EXIT', false);
+  paintRoadStencils(data, atlasSize, DECAL_ID.ROAD_ARROW_STRAIGHT);
 
   return data;
 }
@@ -1919,7 +1921,24 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
 
   // 5. Ground-tier road paint decals (#95, reserved IDs 10..15, zero quads, crisp non-blooming paint)
   // Words (STOP, SLOW, XING, EXIT) turn to read upright from the camera; arrows keep the traffic direction.
-  const stampRoadPaint = (wx: number, wz: number, decalId: number, hueId: number, yaw: number): void => {
+  const painted: number[] = [];
+  let advisory = false;
+  let stops = 0;
+  const stampRoadPaint = (wx: number, wz: number, decalId: number, hueId: number, yaw: number): boolean => {
+    // A world-graph link may run through a spawn apron, beach, or rail yard.
+    // Keep wayfinding on drivable asphalt. Portals have a fixed authored anchor.
+    if (decalId !== DECAL_ID.ROAD_TEXT_EXIT) {
+      const tile = Math.floor(wz / TILE_SIZE) * mapTiles + Math.floor(wx / TILE_SIZE);
+      if (map.biomes && map.biomes[tile] !== 2) return false;
+      if (decalId === DECAL_ID.ROAD_TEXT_STOP && stops >= 3) return false;
+      for (let j = 0; j < painted.length; j += 2) {
+        if ((painted[j] - wx) ** 2 + (painted[j + 1] - wz) ** 2 < 16 * 16) return false;
+      }
+      const center = (Math.floor((wz * texSize) / worldSize) * texSize + Math.floor((wx * texSize) / worldSize)) * 4;
+      if (pixels[center] & 15) return false;
+    }
+    painted.push(wx, wz);
+    if (decalId === DECAL_ID.ROAD_TEXT_STOP) stops++;
     const isWord = decalId >= DECAL_ID.ROAD_TEXT_STOP && decalId <= DECAL_ID.ROAD_TEXT_EXIT;
     const paintYaw = isWord ? readableRoadWordYaw(yaw) : yaw;
     stampGroundDecal(
@@ -1936,6 +1955,7 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
       false,
       true
     );
+    return true;
   };
 
   if (Array.isArray(extMap.edgePortals)) {
@@ -2008,55 +2028,48 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
         continue;
       }
 
-      // Stamp directional lane arrows & approach STOP/SLOW stencils along highways & arterials
-      let accumDist = 0;
-      for (let p = 0; p < link.path.length - 1; p++) {
-        const ptA = link.path[p];
-        const ptB = link.path[p + 1];
-        if (!ptA || !ptB) continue;
-        const ax = (ptA[0] + 0.5) * TILE_SIZE;
-        const az = (ptA[1] + 0.5) * TILE_SIZE;
-        const bx = (ptB[0] + 0.5) * TILE_SIZE;
-        const bz = (ptB[1] + 0.5) * TILE_SIZE;
-        const segLen = Math.hypot(bx - ax, bz - az);
-        if (segLen < 4) continue;
-        const yaw = Math.atan2(bx - ax, bz - az);
-
-        // The turn arrow is a forward-right arrow, so it marks right bends only; a left bend keeps the
-        // straight arrow (decal ids are 4 bits and all 16 are used, so there is no mirrored tile).
-        let isTurn = false;
-        if (p + 2 < link.path.length && link.path[p + 2]) {
-          const ptC = link.path[p + 2];
-          isTurn = classifyRoadBend(ax, az, bx, bz, (ptC[0] + 0.5) * TILE_SIZE, (ptC[1] + 0.5) * TILE_SIZE) === 'right';
+      // Carry spacing across segments so a detailed polyline is no more
+      // heavily painted than a long straight road.
+      let next = 11 + ((i * 13) % 12);
+      for (let p = 0; p + 1 < link.path.length; p++) {
+        const a = link.path[p],
+          b = link.path[p + 1],
+          c = link.path[p + 2];
+        if (!a || !b) continue;
+        const ax = (a[0] + 0.5) * TILE_SIZE,
+          az = (a[1] + 0.5) * TILE_SIZE;
+        const dx = (b[0] - a[0]) * TILE_SIZE,
+          dz = (b[1] - a[1]) * TILE_SIZE;
+        const len = Math.hypot(dx, dz);
+        if (!len) continue;
+        const yaw = Math.atan2(dx, dz);
+        const mark = (d: number, id: number, hue: number) =>
+          stampRoadPaint(ax + (dx * d) / len, az + (dz * d) / len, id, hue, yaw);
+        const bend = c
+          ? classifyRoadBend(
+              a[0] * TILE_SIZE,
+              a[1] * TILE_SIZE,
+              b[0] * TILE_SIZE,
+              b[1] * TILE_SIZE,
+              c[0] * TILE_SIZE,
+              c[1] * TILE_SIZE
+            )
+          : 'straight';
+        if (len >= 22 && bend !== 'straight') {
+          // Straight slot 7 mirrors the right-hand arrow.
+          if (bend === 'right') mark(len - 7, DECAL_ID.ROAD_ARROW_TURN, 0);
+          else mark(len - 7, DECAL_ID.ROAD_ARROW_STRAIGHT, 7);
         }
-
-        if (p === 0 && link.cls === 'highway') {
-          stampRoadPaint(
-            ax + ((bx - ax) / segLen) * 5,
-            az + ((bz - az) / segLen) * 5,
-            DECAL_ID.ROAD_TEXT_SLOW,
-            DECAL_HUE_ID.AMBER,
-            yaw
-          );
+        if (!advisory && link.cls === 'highway' && len >= 30) {
+          advisory = mark(len - 16, DECAL_ID.ROAD_TEXT_SLOW, DECAL_HUE_ID.AMBER);
         }
-
-        const stepDist = 18;
-        for (let d = 9; d < segLen - 4; d += stepDist) {
-          accumDist += stepDist;
-          const t = d / segLen;
-          const id = isTurn && d + stepDist >= segLen - 4 ? DECAL_ID.ROAD_ARROW_TURN : DECAL_ID.ROAD_ARROW_STRAIGHT;
-          stampRoadPaint(ax + (bx - ax) * t, az + (bz - az) * t, id, DECAL_HUE_ID.DEFAULT, yaw);
+        if (!c && link.cls === 'arterial' && len > 18) mark(len - 6, DECAL_ID.ROAD_TEXT_STOP, 0);
+        for (; next < len; next += 29 + (i % 10)) {
+          if (next < 4 || next > len - 4) continue;
+          const pattern = Math.abs(Math.floor(ax * 13 + az * 7 + next * 17 + i * 31)) % 9;
+          mark(next, DECAL_ID.ROAD_ARROW_STRAIGHT, pattern > 6 ? 0 : pattern);
         }
-
-        if (p === link.path.length - 2 && link.cls === 'arterial' && accumDist > 16) {
-          stampRoadPaint(
-            bx - ((bx - ax) / segLen) * 5,
-            bz - ((bz - az) / segLen) * 5,
-            DECAL_ID.ROAD_TEXT_STOP,
-            DECAL_HUE_ID.DEFAULT,
-            yaw
-          );
-        }
+        next -= len;
       }
     }
   }

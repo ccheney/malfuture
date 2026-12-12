@@ -13,8 +13,11 @@ float sampleShadowPCF(vec3 worldPos, vec3 worldNormal, float ndotl) {
   // The ground receives the shadow map but does not cast into it. Applying the
   // mesh self-shadow offset here erased the entire bottom half of a small wheel.
 #ifdef GROUND_RECEIVER
-  vec3 offsetPos = worldPos;
-  float bias = 0.000012;
+  // Raised rock *does* cast into the depth map. Offset it along the face
+  // normal so the PCF kernel doesn't stripe its own sunlit facets.
+  bool relief = vFlags.x > 1.5;
+  vec3 offsetPos = relief ? worldPos + worldNormal * (0.04 + 0.06 * (1.0 - ndotl)) : worldPos;
+  float bias = relief ? 0.0009 + 0.0018 * (1.0 - ndotl) : 0.000012;
 #else
   vec3 offsetPos = worldPos + worldNormal * (0.045 + 0.075 * (1.0 - ndotl));
   float bias = 0.0014 + 0.0028 * (1.0 - ndotl);

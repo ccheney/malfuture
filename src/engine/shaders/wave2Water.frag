@@ -31,7 +31,7 @@ void main() {
     return;
   }
 
-  float isFord = clamp(vColor.r, 0.0, 1.0);
+  float isFord = smoothstep(0.12,0.88,vColor.r);
   float shoreProx = clamp(vColor.g, 0.0, 1.0);
   float waterDepth = clamp(vColor.b, 0.0, 1.5);
 
@@ -40,10 +40,12 @@ void main() {
   float n1 = texture(uPanelInkTex, uv1).b;
   float n2 = texture(uPanelInkTex, uv2).b;
   float trigWave = 0.5 + 0.5 * sin(vWorldPos.x * 0.85 + vWorldPos.z * 0.62 - uTime * 2.2 + n1 * 2.8);
-  float waveField = n1 * 0.45 + n2 * 0.35 + trigWave * 0.20;
+  vec2 flow = mat2(.89,.456,-.456,.89) * vWorldPos.xz;
+  float swell = texture(uPanelInkTex,flow*vec2(.041,.205)+vec2(uTime*.022,0.0)).b;
+  float waveField = n1 * 0.42 + n2 * 0.28 + trigWave * 0.17 + swell * 0.13;
 
   // Stepped Moebius cel water bands & Ligne-Claire ink contour lines
-  float bandMid = smoothstep(0.42, 0.52, waveField);
+  float bandMid = smoothstep(0.38, 0.55, waveField);
   float bandCrest = smoothstep(0.72, 0.82, waveField);
   float contourPhase = abs(fract(waveField * 3.4) - 0.5) * 2.0;
   float inkContour = (1.0 - smoothstep(0.035, 0.11, contourPhase)) * (1.0 - shoreProx * 0.65);
@@ -52,8 +54,8 @@ void main() {
   // On Solarpunk maps: bright clear turquoise freshwater canals & sunlit warm limestone pebble fords
   bool isSolarpunk = uSolarpunkMode > 0.5;
   vec3 deepTeal = isSolarpunk ? vec3(0.078, 0.427, 0.478) : vec3(0.055, 0.275, 0.400);
-  vec3 midTeal = isSolarpunk ? vec3(0.141, 0.588, 0.639) : vec3(0.105, 0.495, 0.615);
-  vec3 crestTeal = isSolarpunk ? vec3(0.424, 0.824, 0.839) : vec3(0.320, 0.785, 0.840);
+  vec3 midTeal = isSolarpunk ? vec3(0.141, 0.588, 0.639) : vec3(.076,.411,.497);
+  vec3 crestTeal = isSolarpunk ? vec3(0.424, 0.824, 0.839) : vec3(.245,.679,.718);
 
   vec3 fordShallow = isSolarpunk ? vec3(0.306, 0.690, 0.635) : vec3(0.165, 0.505, 0.485);
   vec3 fordBright = isSolarpunk ? vec3(0.490, 0.835, 0.785) : vec3(0.375, 0.745, 0.665);
@@ -63,14 +65,22 @@ void main() {
   baseWater = mix(baseWater, crestTeal, bandCrest * 0.82);
 
   // Subtle submerged riverstone texture visible through shallow fords
-  float pebbleCell = fract(sin(dot(floor(vWorldPos.xz * 2.5), vec2(127.1, 311.7))) * 43758.5453);
+  float pebble = texture(uPanelInkTex,flow*vec2(.49,.79)).b;
+  float pebbleCell = smoothstep(.35,.42,pebble)-.65*smoothstep(.62,.67,pebble);
+  baseWater = mix(baseWater,midTeal*vec3(1.23,1.34,1.22),smoothstep(.13,.86,shoreProx)*.66);
+  float gleam = smoothstep(.68,.75,swell)*smoothstep(.51,.63,n2);
+  baseWater += gleam * vec3(.145,.16,.15);
   vec3 fordCol = mix(fordShallow, fordBright, bandMid * 0.65 + bandCrest * 0.35);
   fordCol = mix(fordCol, fordPebble, pebbleCell * (isSolarpunk ? 0.34 : 0.24) * (1.0 - bandCrest));
-  vec3 waterCol = mix(baseWater, fordCol, isFord);
+  fordCol = mix(fordCol,fordPebble*vec3(1.27,1.1,1.0),.40*pebbleCell);
+  vec3 waterCol = mix(baseWater, fordCol, smoothstep(.08,.93,isFord + (n2-.5)*.26));
 
   // Animated shoreline wave-foam + ford edge ripples
   float lapWave = 0.5 + 0.5 * sin(shoreProx * 14.0 - uTime * 3.1 + n2 * 4.5);
-  float shoreFoam = smoothstep(0.46, 0.86, shoreProx + (n1 - 0.5) * 0.24) * smoothstep(0.28, 0.78, lapWave + shoreProx * 0.65);
+  float margin = shoreProx + .21*(n1-.5)+.13*(swell-.5);
+  float lace = smoothstep(.87,.92,margin)*(1.0-smoothstep(.97,1.025,margin));
+  float swash = (1.0-smoothstep(.012,.057,abs(margin-.63-.115*lapWave))) * smoothstep(.32,.61,n2);
+  float shoreFoam = (lace*.83+swash*.72+smoothstep(.85,1.0,margin)*.31)*(1.0-.56*isFord);
   float fordRipples = isFord * smoothstep(0.62, 0.84, fract(vWorldPos.x * 0.35 + vWorldPos.z * 0.35 - uTime * 0.8 + n1 * 0.6)) * 0.32;
 
   // Dynamic unit ripple wakes (shallow-ford ground units & hovering skimmers)
@@ -91,7 +101,7 @@ void main() {
   }
 
   vec3 foamCol = isSolarpunk ? vec3(0.76, 0.94, 0.91) : vec3(0.86, 0.98, 0.96);
-  float shoreWeight = isSolarpunk ? 0.48 : 0.92;
+  float shoreWeight = isSolarpunk ? 0.56 : 0.76;
   float totalFoam = clamp(shoreFoam * shoreWeight + fordRipples + wakeFoam * 0.95, 0.0, 1.0);
   vec3 contourInkCol = isSolarpunk ? vec3(0.07, 0.32, 0.38) : uInkColor * 1.15;
   waterCol = mix(waterCol, contourInkCol, inkContour * (isSolarpunk ? 0.28 : 0.42) * (1.0 - totalFoam));
@@ -105,7 +115,7 @@ void main() {
   float wShadow = sampleShadowPCF(vWorldPos, N, max(dot(N, L), 0.0));
   float specStep = smoothstep(0.86, 0.91, max(dot(N, H), 0.0)) * wShadow;
   waterCol *= mix(isSolarpunk ? 0.76 : 0.68, 1.04, wShadow);
-  waterCol += uSunColor * (specStep * 0.42);
+  waterCol += uSunColor * (specStep * (.035+.14*gleam+.18*bandCrest));
 
   // Subtle depth darkening in deep channels (and gentle aquamarine twilight bioluminescent reflection on Solarpunk maps)
   waterCol *= mix(1.06, 0.86, smoothstep(0.15, 1.1, waterDepth) * (1.0 - isFord));

@@ -74,7 +74,8 @@ import {
   type ProceduralTexturesLike,
 } from './render/programsAndBuffers.js';
 import { lightingMethods } from './render/lighting.js';
-import { terrainPassMethods } from './render/terrainPass.js';
+import { initTerrainRelief, releaseTerrainRelief } from './render/terrainRelief.js';
+import { bakeBiomeWeights, terrainPassMethods } from './render/terrainPass.js';
 import { instancedBatchesMethods } from './render/instancedBatches.js';
 import { entityPassMethods } from './render/entityPass.js';
 import { placementOverlayMethods } from './render/placementOverlay.js';
@@ -980,6 +981,7 @@ export class ComicRenderer {
     this._initCommonLightingUbo?.();
     this._disposePropBatches(false);
     this._disposeAmbientBatches(false);
+    releaseTerrainRelief(this, false);
     this._disposeDebrisBatches(false);
     this._disposePreBloomBatch(false);
     this._disposeRenderTargets(false);
@@ -1108,37 +1110,11 @@ export class ComicRenderer {
       this._uploadMapTex(this.fogTex, this._fogPixels, size, size);
     }
 
-    // Build smooth 3x3-blurred 4-channel biome splat texture (R=SEEP, G=MARSH, B=CONCRETE, A=ASPHALT)
+    // Build smooth 3x3-blurred 4-channel biome splat texture (R=SEEP, G=MARSH, B=CONCRETE, A=river bank / ramp)
     const bPix = this._biomePixels;
     if (map?.biomes && bPix && map.biomes.length >= size * size) {
       const biomes = map.biomes;
-      for (let z = 0; z < size; z++) {
-        for (let x = 0; x < size; x++) {
-          let rS = 0,
-            gS = 0,
-            bS = 0,
-            aS = 0,
-            wS = 0;
-          for (let dz = -1; dz <= 1; dz++) {
-            const nz = clamp(z + dz, 0, size - 1);
-            for (let dx = -1; dx <= 1; dx++) {
-              const nx = clamp(x + dx, 0, size - 1);
-              const w = dx === 0 && dz === 0 ? 4 : dx === 0 || dz === 0 ? 2 : 1;
-              const bm = biomes[nz * size + nx];
-              if (bm === 4) rS += w;
-              else if (bm === 3) gS += w;
-              else if (bm === 1) bS += w;
-              else if (bm === 2) aS += w;
-              wS += w;
-            }
-          }
-          const o = (z * size + x) * 4;
-          bPix[o] = Math.round((rS / wS) * 255);
-          bPix[o + 1] = Math.round((gS / wS) * 255);
-          bPix[o + 2] = Math.round((bS / wS) * 255);
-          bPix[o + 3] = Math.round((aS / wS) * 255);
-        }
-      }
+      bakeBiomeWeights(bPix, biomes, size);
       this._uploadMapTex(this.biomeTex, bPix, size, size);
       this._buildAndUploadRoadTex(biomes, size);
     } else if (bPix) {
@@ -1197,6 +1173,8 @@ export class ComicRenderer {
       this.terrainMesh = uploadMesh(gl, built, { dynamic: true });
       this._ownsTerrainMesh = true;
     }
+
+    initTerrainRelief(this, map);
 
     // Cache static map props & build per-prop-type hardware instance VBOs
     this.staticProps = Array.isArray(map?.props) ? map.props : [];
@@ -1620,6 +1598,7 @@ export class ComicRenderer {
     this._disposePropBatches();
     this._disposePreBloomBatch(true);
     this._disposeAmbientBatches();
+    releaseTerrainRelief(this);
     this._disposeDebrisBatches();
     this._disposeRenderTargets();
     if (this._iconFbo) gl.deleteFramebuffer(this._iconFbo);

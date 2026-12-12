@@ -3,12 +3,14 @@
  * Zero external image assets.
  */
 
+import { terrainDetailPixels, TERRAIN_DETAIL_SIZE } from './render/terrainDetail.js';
 import { SeededRNG, clamp } from './math.js';
 import { applyTextureAnisotropy, createTexture2D } from './gl.js';
 
 export interface ProceduralTexturePack {
   hatchTex: WebGLTexture | null;
   noiseTex: WebGLTexture | null;
+  terrainDetailTex: WebGLTexture | null;
   panelInkTex: WebGLTexture | null;
   dispose(): void;
 }
@@ -366,14 +368,17 @@ export function createProceduralTextures(gl: WebGL2RenderingContext): Procedural
   const hatchTex = createHatchTexture(gl, 256);
   const noiseTex = createNoiseTexture(gl, 128);
   const panelInkTex = createPanelInkTexture(gl, 512);
+  const terrainDetailTex = createRepeatingProceduralTexture(gl, TERRAIN_DETAIL_SIZE, terrainDetailPixels());
   return {
     hatchTex,
     noiseTex,
     panelInkTex,
+    terrainDetailTex,
     dispose(): void {
       gl.deleteTexture(hatchTex);
       gl.deleteTexture(noiseTex);
       gl.deleteTexture(panelInkTex);
+      gl.deleteTexture(terrainDetailTex);
     },
   };
 }

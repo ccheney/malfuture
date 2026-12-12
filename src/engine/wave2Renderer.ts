@@ -25,6 +25,7 @@ import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../g
 import { forEachLiveEntity } from '../game/modeHelpers.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { BIOME as MAP_BIOME } from '../game/mapGen.js';
+import { shoreCorner } from './render/shoreline.js';
 import { isRenderReducedMotion } from './render/postProcess.js';
 import { isDeadPropColorStyle } from './render/programsAndBuffers.js';
 import { SearchlightController, type SearchlightBeam } from './render/searchlights.js';
@@ -1114,12 +1115,12 @@ export class Wave2Renderer extends SubRendererBase<
       return b === BIOME_ID.WATER || b === BIOME_ID.FORD;
     };
 
-    const waterTiles: Array<[number, number, number]> = [];
+    const waterTiles: Array<[number, number]> = [];
     for (let tz = 0; tz < size; tz++) {
       for (let tx = 0; tx < size; tx++) {
         const b = biomes[tz * size + tx];
         if (b === BIOME_ID.WATER || b === BIOME_ID.FORD) {
-          waterTiles.push([tx, tz, b === BIOME_ID.FORD ? 1.0 : 0.0]);
+          waterTiles.push([tx, tz]);
         }
       }
     }
@@ -1200,21 +1201,21 @@ export class Wave2Renderer extends SubRendererBase<
     const indices = new Uint32Array(numTiles * 6);
     const worldSize = size * TILE_SIZE;
 
-    const getShoreProx = (cx: number, cz: number): number => {
-      let touchesLand = false;
-      let nearLand = false;
-      for (let dz = -1; dz <= 0; dz++) {
-        for (let dx = -1; dx <= 0; dx++) {
-          if (!isAquatic(cx + dx, cz + dz)) touchesLand = true;
-        }
+    const cornersByIndex = new Map<number, ReturnType<typeof shoreCorner> & { proximity: number }>();
+    const getCorner = (cx: number, cz: number, cIdx: number) => {
+      let point = cornersByIndex.get(cIdx);
+      if (point) return point;
+      const shore = shoreCorner(biomes, size, cx, cz, map.seed ?? 0);
+      let proximity = shore.wet < 4 ? 1 : 0;
+      if (!proximity) {
+        for (let dz = -2; dz <= 1; dz++)
+          for (let dx = -2; dx <= 1; dx++) {
+            if (!isAquatic(cx + dx, cz + dz)) proximity = 0.29;
+          }
       }
-      if (touchesLand) return 1.0;
-      for (let dz = -2; dz <= 1; dz++) {
-        for (let dx = -2; dx <= 1; dx++) {
-          if (!isAquatic(cx + dx, cz + dz)) nearLand = true;
-        }
-      }
-      return nearLand ? 0.42 : 0.0;
+      point = { ...shore, proximity };
+      cornersByIndex.set(cIdx, point);
+      return point;
     };
 
     const rowOffset = new Uint32Array(size);
@@ -1225,7 +1226,7 @@ export class Wave2Renderer extends SubRendererBase<
     let vBase = 0;
 
     for (let i = 0; i < numTiles; i++) {
-      const [tx, tz, isFord] = waterTiles[i];
+      const [tx, tz] = waterTiles[i];
       if (tz !== curTz) {
         rowOffset[tz] = iOff;
         curTz = tz;
@@ -1252,24 +1253,24 @@ export class Wave2Renderer extends SubRendererBase<
         const [wx, wz, cIdx, cx, cz] = corners[c];
         const bedH = getCornerBed(cx, cz);
         let wy = waterCornerY[cIdx];
-        if (isFord > 0.5) {
+        const shore = getCorner(cx, cz, cIdx);
+        if (shore.ford > 0) {
           wy = clamp(wy, bedH + 0.06, bedH + 0.24);
         } else {
           wy = Math.max(wy, bedH + 0.08);
         }
-        const shoreProx = getShoreProx(cx, cz);
         const depth = clamp(wy - bedH, 0.05, 1.5);
 
-        vertices[vOff++] = wx;
+        vertices[vOff++] = wx + shore.x;
         vertices[vOff++] = wy;
-        vertices[vOff++] = wz;
+        vertices[vOff++] = wz + shore.z;
         vertices[vOff++] = 0;
         vertices[vOff++] = 1;
         vertices[vOff++] = 0;
         vertices[vOff++] = wx / worldSize;
         vertices[vOff++] = wz / worldSize;
-        vertices[vOff++] = isFord;
-        vertices[vOff++] = shoreProx;
+        vertices[vOff++] = shore.ford;
+        vertices[vOff++] = shore.proximity;
         vertices[vOff++] = depth;
         vertices[vOff++] = 0;
         vertices[vOff++] = 0.2;

@@ -206,32 +206,32 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
         const dg = lerp(groundColors.primary[1], groundColors.dark[1], t) + band * 0.36;
         const db = lerp(groundColors.primary[2], groundColors.dark[2], t) + band * 0.32;
 
-        // Theme-authored 3-color ground blend across slabs & macro elevation
-        const slabH = hash2D(tx >> 1, tz >> 1, map.seed + 911);
-        const slabT = clamp(slabH * 0.62 + h * 0.38, 0, 1);
+        // Theme-authored 3-color ground blend along broad erosion bands and elevation
+        const wash = fbm2D(tx * 0.071 + tz * 0.034, tz * 0.068 - tx * 0.025, map.seed + 911);
+        const tone = clamp(0.5 + (wash - 0.5) * 1.24 + (h - 0.5) * 0.15, 0, 1);
         let pr: number, pg: number, pb: number;
         if (groundColors.hasThemeGround) {
           const elevT = clamp(((map.heights[idx] ?? 0) - 0.35) * 0.14, 0, 0.24);
           const baseR =
-            slabT < 0.5
-              ? lerp(groundColors.dark[0], groundColors.primary[0], slabT * 2)
-              : lerp(groundColors.primary[0], groundColors.highlight[0], (slabT - 0.5) * 2);
+            tone < 0.5
+              ? lerp(groundColors.dark[0], groundColors.primary[0], tone * 2)
+              : lerp(groundColors.primary[0], groundColors.highlight[0], (tone - 0.5) * 2);
           const baseG =
-            slabT < 0.5
-              ? lerp(groundColors.dark[1], groundColors.primary[1], slabT * 2)
-              : lerp(groundColors.primary[1], groundColors.highlight[1], (slabT - 0.5) * 2);
+            tone < 0.5
+              ? lerp(groundColors.dark[1], groundColors.primary[1], tone * 2)
+              : lerp(groundColors.primary[1], groundColors.highlight[1], (tone - 0.5) * 2);
           const baseB =
-            slabT < 0.5
-              ? lerp(groundColors.dark[2], groundColors.primary[2], slabT * 2)
-              : lerp(groundColors.primary[2], groundColors.highlight[2], (slabT - 0.5) * 2);
+            tone < 0.5
+              ? lerp(groundColors.dark[2], groundColors.primary[2], tone * 2)
+              : lerp(groundColors.primary[2], groundColors.highlight[2], (tone - 0.5) * 2);
           pr = lerp(baseR, groundColors.highlight[0], elevT) + band * 0.24;
           pg = lerp(baseG, groundColors.highlight[1], elevT) + band * 0.24;
           pb = lerp(baseB, groundColors.highlight[2], elevT) + band * 0.24;
         } else {
           const isBasaltCaldera = !LEGACY_2P_MAPS.has(map.id) && map.theme === 'voltaic_caldera';
-          pr = lerp(isBasaltCaldera ? 0.25 : 0.3, isBasaltCaldera ? 0.38 : 0.43, slabT) + band * 0.16;
-          pg = lerp(isBasaltCaldera ? 0.27 : 0.32, isBasaltCaldera ? 0.4 : 0.44, slabT) + band * 0.16;
-          pb = lerp(isBasaltCaldera ? 0.31 : 0.36, isBasaltCaldera ? 0.44 : 0.47, slabT) + band * 0.16;
+          pr = lerp(isBasaltCaldera ? 0.25 : 0.3, isBasaltCaldera ? 0.38 : 0.43, tone) + band * 0.16;
+          pg = lerp(isBasaltCaldera ? 0.27 : 0.32, isBasaltCaldera ? 0.4 : 0.44, tone) + band * 0.16;
+          pb = lerp(isBasaltCaldera ? 0.31 : 0.36, isBasaltCaldera ? 0.44 : 0.47, tone) + band * 0.16;
         }
 
         // Slightly lighter concrete sidewalk curb tone on tiles adjacent to asphalt boulevards
@@ -385,7 +385,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
         }
       } else if (biome === BIOME.RAMP) {
         // Grooved driveable switchback ramp surface
-        const tread = (tx + tz) % 2 === 0 ? 0.025 : -0.015;
+        const tread = 0.025 * (moist - 0.5);
         if (isSolarpunk) {
           r = SOLARPUNK_TERRAIN_PALETTE.ramp[0] + band * 0.16 + tread;
           g = SOLARPUNK_TERRAIN_PALETTE.ramp[1] + band * 0.16 + tread;
@@ -418,7 +418,7 @@ export function buildTerrainMesh(map: GameMapLike): { vertices: Float32Array; in
       }
 
       if (trackRutMask[idx] && (biome === BIOME.DIRT || biome === BIOME.MARSH)) {
-        const rutMod = (tx + tz) % 2 === 0 ? 0.84 : 0.91;
+        const rutMod = 0.84 + moist * 0.07;
         if (isSolarpunk) {
           r = lerp(r * (0.92 + (rutMod - 0.84) * 0.5), 0.62, 0.2);
           g = lerp(g * (0.92 + (rutMod - 0.84) * 0.5), 0.58, 0.2);

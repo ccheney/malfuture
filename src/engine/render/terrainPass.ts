@@ -3,9 +3,10 @@
  * influence/crater texture upload, and terrain G-Buffer draw pass.
  */
 
+import { drawTerrainRelief } from './terrainRelief.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { PALETTE, SOLARPUNK_TERRAIN_PALETTE, isSolarpunkMap } from '../../assets/palette.js';
-import { deformTerrainVertices, resolveThemeGroundColors } from '../../game/mapGen.js';
+import { BIOME, deformTerrainVertices, resolveThemeGroundColors } from '../../game/mapGen.js';
 import { VERTEX_STRIDE_FLOATS, setStaticSampler } from '../gl.js';
 import { refreshMapTextureMipmaps } from '../proceduralTextures.js';
 import {
@@ -87,6 +88,72 @@ function uploadGroundLayerRect(
     ctx._uploadMapTex(tex, pixels, size, size);
   }
 }
+
+/** Seeded terrain colours live on the mesh. The splat holds the local
+ * surface weights. Roads have a separate distance field, leaving alpha for
+ * wet banks and dry passes, with a neutral value of 128. */
+export function bakeBiomeWeights(bPix: Uint8Array, biomes: ArrayLike<number>, size: number) {
+  for (let z = 0; z < size; z++) {
+    for (let x = 0; x < size; x++) {
+      let rS = 0,
+        gS = 0,
+        bS = 0,
+        aS = 0,
+        wS = 0;
+      for (let dz = -1; dz <= 1; dz++) {
+        const nz = clamp(z + dz, 0, size - 1);
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = clamp(x + dx, 0, size - 1);
+          const w = dx === 0 && dz === 0 ? 4 : dx === 0 || dz === 0 ? 2 : 1;
+          const bm = biomes[nz * size + nx];
+          if (bm === BIOME.SEEP) rS += w;
+          else if (bm === BIOME.MARSH) gS += w;
+          else if (bm === BIOME.CONCRETE) bS += w;
+          else if (bm === BIOME.WATER || bm === BIOME.FORD) aS += w;
+          else if (bm === BIOME.RAMP) aS -= w;
+          wS += w;
+        }
+      }
+      const o = (z * size + x) * 4;
+      bPix[o] = Math.round((rS / wS) * 255);
+      bPix[o + 1] = Math.round((gS / wS) * 255);
+      bPix[o + 2] = Math.round((bS / wS) * 255);
+      bPix[o + 3] = 128 + Math.round((aS / wS) * 127);
+    }
+  }
+}
+
+// Soften the *distance* before drawing crisp curb lines. A separable binomial
+// filter removes tile steps along diagonals, with no new per-pixel work.
+function smoothRoadEdges(mask: Uint8Array, inside: Float32Array, outside: Float32Array, width: number) {
+  for (let i = 0; i < mask.length; i++) {
+    inside[i] = mask[i] ? Math.min(6, inside[i] - 0.5) : Math.max(-6, 0.5 - outside[i]);
+  }
+  const filter = (src: Float32Array, dst: Float32Array, step: number) => {
+    for (let z = 0; z < width; z++)
+      for (let x = 0; x < width; x++) {
+        const i = z * width + x;
+        const k = step === 1 ? x : z;
+        dst[i] =
+          k < 2 || k >= width - 2
+            ? src[i]
+            : (src[i - 2 * step] + 4 * src[i - step] + 6 * src[i] + 4 * src[i + step] + src[i + 2 * step]) / 16;
+      }
+  };
+  filter(inside, outside, 1);
+  filter(outside, inside, width);
+}
+
+// Pigments for secondary ground cover, matched to the local vegetation and rock.
+const groundCover: Record<string, readonly [number, number, number, number]> = {
+  arid: [0.69, 0.48, 0.29, 0],
+  volcanic: [0.49, 0.26, 0.18, 1],
+  highland: [0.42, 0.53, 0.36, 2],
+  coastal: [0.64, 0.58, 0.42, 3],
+  marsh: [0.36, 0.55, 0.28, 4],
+  urban_scrub: [0.42, 0.435, 0.345, 5],
+  solarpunk_garden: [0.47, 0.66, 0.265, 6],
+};
 
 export const terrainPassMethods = {
   _buildAndUploadRoadTex(this: RendererContext, biomes: ArrayLike<number> | null | undefined, size: number): void {
@@ -171,11 +238,11 @@ export const terrainPassMethods = {
     };
     runChamfer(distIn);
     runChamfer(distOut);
+    smoothRoadEdges(mask, distIn, distOut, W);
 
     // Measure corridor orientation & signed lateral offset along 4 principal road axes
     const axisArr = new Int8Array(N);
     axisArr.fill(-1);
-    const spanArr = new Float32Array(N);
     const offsetArr = new Float32Array(N);
     const pureCorridor = new Uint8Array(N);
 
@@ -232,9 +299,9 @@ export const terrainPassMethods = {
       }
       const minSpan = spans[best];
       axisArr[i] = best;
-      spanArr[i] = minSpan;
       offsetArr[i] = offs[best];
-      if (minSpan >= 2.2 && minSpan <= 7.2 && second >= minSpan * 1.45) {
+      // An axis-aligned street has a diagonal span of sqrt(2) times its width.
+      if (minSpan >= 2.2 && minSpan <= 7.2 && second >= minSpan * 1.3) {
         pureCorridor[i] = 1;
       }
     });
@@ -264,6 +331,26 @@ export const terrainPassMethods = {
       }
     }
 
+    // Require a real approach lane. An isolated sliver of axis-aligned road
+    // on a curve otherwise turns into a warped zebra crossing after filtering.
+    const stepX = [0, 1, 1, 1],
+      stepZ = [1, 0, 1, -1];
+    forEachMaskedCell((x, z, i) => {
+      if (!corridorMask[i]) return;
+      const axis = axisArr[i];
+      let run = 1;
+      for (let sign = -1; sign <= 1; sign += 2) {
+        for (let d = 1; d < 5; d++) {
+          const nx = x + stepX[axis] * d * sign,
+            nz = z + stepZ[axis] * d * sign;
+          if (nx < 0 || nx >= W || nz < 0 || nz >= W) break;
+          const other = nz * W + nx;
+          if (!corridorMask[other] || axisArr[other] !== axis) break;
+          run++;
+        }
+      }
+      pureCorridor[i] = run >= 5 ? 1 : 0;
+    });
     // Light 1-step smooth on corridor intensity so centerlines taper before junctions
     const corridorBlur = new Float32Array(N);
     forEachMaskedCell((x, z, i) => {
@@ -278,7 +365,7 @@ export const terrainPassMethods = {
           if (nx < 0 || nx >= W) continue;
           const ni = nz * W + nx;
           if (mask[ni] && axisArr[ni] === myAxis) {
-            sum += corridorMask[ni];
+            sum += corridorMask[ni] * pureCorridor[ni];
             cnt++;
           }
         }
@@ -288,7 +375,7 @@ export const terrainPassMethods = {
 
     const out = this._roadPixels;
     for (let i = 0; i < N; i++) {
-      const sdf = mask[i] ? distIn[i] - 0.5 : -(distOut[i] - 0.5);
+      const sdf = distIn[i] + 0.12;
       const r = clamp(Math.round((sdf / 12.0 + 0.5) * 255), 0, 255);
       const g = mask[i] ? clamp(Math.round((offsetArr[i] / 8.0 + 0.5) * 255), 0, 255) : 128;
       const b = Math.round(clamp(corridorBlur[i], 0, 1) * 255);
@@ -764,6 +851,16 @@ export const terrainPassMethods = {
     gl.bindTexture(gl.TEXTURE_2D, this.procTex.noiseTex);
     setStaticSampler(gl, tProg, 'uNoiseTex', tProg._uniforms.uNoiseTex, 4);
 
+    if (tProg._uniforms.uTerrainDetail) {
+      gl.activeTexture(gl.TEXTURE15);
+      gl.bindTexture(gl.TEXTURE_2D, this.procTex.terrainDetailTex ?? this.procTex.noiseTex);
+      setStaticSampler(gl, tProg, 'uTerrainDetail', tProg._uniforms.uTerrainDetail, 15);
+    }
+    if (tProg._uniforms.uGroundCover) {
+      const c = groundCover[this.map?.mapTheme?.naturalSet ?? ''] ?? groundCover.urban_scrub;
+      gl.uniform4f(tProg._uniforms.uGroundCover, c[0], c[1], c[2], c[3]);
+    }
+
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D, this.rootTex);
     setStaticSampler(gl, tProg, 'uRootTex', tProg._uniforms.uRootTex, 5);
@@ -835,5 +932,6 @@ export const terrainPassMethods = {
       this._stats.drawCalls++;
       this._stats.triangles += this.terrainMesh.indexCount / 3;
     }
+    drawTerrainRelief(this);
   },
 };

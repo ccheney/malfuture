@@ -238,6 +238,7 @@ export interface FullscreenQuadLike {
 export interface ProceduralTexturesLike {
   hatchTex: WebGLTexture | null;
   noiseTex: WebGLTexture | null;
+  terrainDetailTex?: WebGLTexture | null;
   panelInkTex: WebGLTexture | null;
   dispose: () => void;
 }
@@ -813,6 +814,7 @@ export interface RenderCrystalSystem {
 }
 
 export interface RenderMapLike {
+  seed?: number;
   width?: number;
   size?: number;
   heights?: Float32Array | number[];
@@ -821,7 +823,8 @@ export interface RenderMapLike {
   biomes?: ArrayLike<number>;
   moisture?: ArrayLike<number>;
   craterDepth?: Float32Array;
-  mapTheme?: { ground?: readonly (string | undefined)[] };
+  mapTheme?: { ground?: readonly (string | undefined)[]; naturalSet?: string };
+  walkGrid?: ArrayLike<number>;
   props?: PropInstanceLike[];
   seepNodes?: Array<Record<string, any>>;
   seeps?: Array<Record<string, any>>;

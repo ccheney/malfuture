@@ -3,6 +3,7 @@
  * directional shadow map frustum, common lighting uniform binding, and shadow depth pass.
  */
 
+import { drawTerrainRelief } from './terrainRelief.js';
 import { destructionColor } from './destruction.js';
 import { getBuildingTrainProgress, getEffectiveBuildingTier } from './buildingAnim.js';
 import { buildingLightColor } from './buildingWorkFx.js';
@@ -1594,6 +1595,7 @@ export const lightingMethods = {
     gl.cullFace(gl.BACK);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
+    drawTerrainRelief(this, true);
     const smProg = this.programs.shadowMatrixInstanced;
     const canInstanceShadows = Boolean(
       smProg &&
