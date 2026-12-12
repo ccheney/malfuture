@@ -6,7 +6,7 @@
 
 [Sofort im Browser spielen auf malfuture.com](https://malfuture.com)
 
-![MALFUTURE Cyberpunk-Nachtschlacht auf Deutsch](docs/gameplay-de.png)
+![Panzer verteidigen eine Basis unter Artilleriebeschuss in MALFUTURE mit deutscher Benutzeroberfläche](docs/gameplay-de.png)
 
 ## Desktop-App herunterladen (Deutsche Version)
 

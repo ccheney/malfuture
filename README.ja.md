@@ -6,7 +6,7 @@
 
 [ブラウザで今すぐ出撃する (malfuture.com)](https://malfuture.com)
 
-![MALFUTURE 日本語サイバーパンク夜間戦闘](docs/gameplay-ja.png)
+![MALFUTUREの日本語版で、基地のシールド越しに砲撃を迎え撃つ部隊](docs/gameplay-ja.png)
 
 ## デスクトップアプリをダウンロード（日本語専用）
 

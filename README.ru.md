@@ -6,7 +6,7 @@
 
 [Играть прямо в браузере на malfuture.com](https://malfuture.com)
 
-![Ночной киберпанк-бой MALFUTURE на русском языке](docs/gameplay-ru.png)
+![Бой у стен базы в MALFUTURE с русским интерфейсом](docs/gameplay-ru.png)
 
 ## Скачать настольную версию (Русская сборка)
 

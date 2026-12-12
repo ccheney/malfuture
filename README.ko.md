@@ -6,7 +6,7 @@
 
 [브라우저에서 바로 출격하기 (malfuture.com)](https://malfuture.com)
 
-![MALFUTURE 한국어 사이버펑크 야간 전투](docs/gameplay-ko.png)
+![한국어 인터페이스로 보는 MALFUTURE의 기지 방어전](docs/gameplay-ko.png)
 
 ## 데스크톱 앱 다운로드 (한국어 전용)
 

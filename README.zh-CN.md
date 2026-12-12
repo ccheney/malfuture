@@ -6,7 +6,7 @@
 
 [在浏览器中立即开战 (malfuture.com)](https://malfuture.com)
 
-![MALFUTURE 简体中文赛博朋克夜战](docs/gameplay-zh-CN.png)
+![MALFUTURE 简体中文界面下的基地防御战，装甲部队正在抵御敌方炮击](docs/gameplay-zh-CN.png)
 
 ## 下载桌面客户端（简体中文精简版）
 

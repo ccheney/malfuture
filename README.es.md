@@ -6,7 +6,7 @@
 
 [Juega al instante en tu navegador en malfuture.com](https://malfuture.com)
 
-![Batalla nocturna ciberpunk de MALFUTURE en español](docs/gameplay-es.png)
+![Defensa de una base bajo fuego de artillería en MALFUTURE con la interfaz en español](docs/gameplay-es.png)
 
 ## Descargar la aplicación de escritorio (Español)
 

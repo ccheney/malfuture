@@ -6,7 +6,7 @@
 
 [Грайте миттєво у браузері на malfuture.com](https://malfuture.com/?lang=uk)
 
-![MALFUTURE — нічний кіберпанк-бій](docs/gameplay-uk.png)
+![Оборона бази біля лінії маглева в MALFUTURE з українським інтерфейсом](docs/gameplay-uk.png)
 
 ## Завантажити версію для ПК
 

@@ -6,7 +6,7 @@
 
 [Play instantly in your browser at malfuture.com](https://malfuture.com)
 
-![MALFUTURE cyberpunk night battle](docs/gameplay.png)
+https://github.com/user-attachments/assets/8aa38206-3a27-420e-9061-362b2aaac43f
 
 ## Download the Desktop App
 
