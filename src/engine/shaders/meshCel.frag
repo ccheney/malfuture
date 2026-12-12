@@ -35,6 +35,7 @@ uniform vec2 uFracture;
 // @include ./fracture.glsl
 // @include ./lampCadence.glsl
 // @include ./buildingLight.glsl
+// @include ./unitFinish.glsl
 
 void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
@@ -104,8 +105,9 @@ void main() {
   float unusedShadow;
   vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks, unusedShadow);
 
-  if (uVetRank < 0.0 && vFlags.x < 0.15) {
-    litColor = architecturalFill(litColor, baseColor, vWorldNormal, fogMasks.y);
+  if (vFlags.x < 0.15) {
+    if (uVetRank < 0.0) litColor = architecturalFill(litColor, baseColor, vWorldNormal, fogMasks.y);
+    else litColor = mobileFinish(litColor, baseColor, vWorldNormal, vLocalPos, vWorldPos, fMask, fogMasks.y);
   }
 
   if (uWeatherWetness > 0.01 && vFlags.x < 0.2) {

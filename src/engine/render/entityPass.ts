@@ -5,6 +5,7 @@
 
 import { prepareBreakups, resetStructureDebris } from './structuralDebris.js';
 import { disposeMeshSections } from './fractureMesh.js';
+import { composeUnitPart, sampleUnitPose, isCollecting, cargoTint, feedVisible, type UnitPose } from './unitAnim.js';
 import { prepareSwarmFlight } from './swarmFlight.js';
 import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
 import { setStaticSampler } from '../gl.js';
@@ -424,9 +425,8 @@ function bindMeshCelPartTint(
   cache: MeshCelUniformCache
 ): void {
   let targetTint: readonly [number, number, number] | null = null;
-  if (!item.isBuilding && part.role === 'cargo' && item.entity?.type !== 'salvager') {
-    const isVoltaic = item.entity.cargoType === 'voltaic' || item.entity.cargoVariant === 2;
-    targetTint = isVoltaic ? PALETTE.vitrix.voltaicMid : PALETTE.vitrix.viridianCore;
+  if (!item.isBuilding && (part.role === 'cargo' || part.feedPath) && item.entity?.type !== 'salvager') {
+    targetTint = cargoTint(item.entity);
   } else if (!item.isBuilding) {
     targetTint = getUnitVeterancyStyle(item.entity).tint;
   }
@@ -532,6 +532,7 @@ export const entityPassMethods = {
     const role = part.role || 'body';
     if (!isBuilding) {
       if (role === 'cargo' && numVal(entity?.cargo, 0) <= 0) return true;
+      if (part.feedPath) return !entity || !liveTelemetryAllowed || !isCollecting(entity);
       return false;
     }
     return shouldSkipBuildingPart(part, entity, sim, liveTelemetryAllowed);
@@ -554,107 +555,35 @@ export const entityPassMethods = {
     cachedSm: UnitSecondaryMotion | null = null,
     cachedStateLower: string | null = null,
     liveTelemetryAllowed = true,
-    drive?: DriveClock
+    drive?: DriveClock,
+    unitPose?: UnitPose
   ): void {
-    const role = part.role || 'body';
-    const pivot = part.pivot || [0, 0, 0];
-    let rx = 0,
-      ry = 0,
-      rz = 0;
-    let tx = 0,
-      ty = 0,
-      tz = 0;
-    let sx = 1,
-      sy = 1,
-      sz = 1;
-
-    if (isBuilding) {
-      computeBuildingPartTransform(part, entity, sim, time, liveTelemetryAllowed, PART_TF_SCRATCH, drive);
-      rx = PART_TF_SCRATCH.rx;
-      ry = PART_TF_SCRATCH.ry;
-      rz = PART_TF_SCRATCH.rz;
-      tx = PART_TF_SCRATCH.tx;
-      ty = PART_TF_SCRATCH.ty;
-      tz = PART_TF_SCRATCH.tz;
-      sx = PART_TF_SCRATCH.sx;
-      sy = PART_TF_SCRATCH.sy;
-      sz = PART_TF_SCRATCH.sz;
-    } else {
-      const walkPhase = numVal(entity.walkPhase, 0);
-      const motionState =
-        entity.id != null
-          ? ((
-              this.wave2Renderer as { _unitMotion?: Map<string | number, UnitMotionState> } | null | undefined
-            )?._unitMotion?.get(entity.id) ?? null)
-          : null;
-      const spd = motionState ? motionState.speed : Math.hypot(numVal(entity.vx, 0), numVal(entity.vz, 0));
-      const moving = motionState ? spd > 0.15 : Boolean(entity.moving) || spd > 0.2 || numVal(entity.speedNow, 0) > 0.2;
-      const stateStr = cachedStateLower ?? String(entity.state || '').toLowerCase();
-      const sm = cachedSm ?? getUnitSecondaryMotion(entity, time, motionState, SEC_MOTION_SCRATCH);
-
-      if (!cachedSm && (role === 'chassis' || role === 'body')) {
-        const bm = computeUnitBodyMotion(entity, time, sm, moving, walkPhase, BODY_MOTION_SCRATCH);
-        rx += bm.rx;
-        rz += bm.rz;
-        ty += bm.ty;
-      } else if (role === 'jaw' || role === 'scoop') {
-        if (stateStr === 'harvesting') {
-          rx = -0.05 + Math.sin(time * Math.PI * 2 * 4.5) * 0.2;
-        }
-      } else if (role === 'cargo') {
-        const cargoAmt = numVal(entity.cargo, 0);
-        if (cargoAmt <= 0) {
-          sy = 0;
-        } else {
-          const defaultCap =
-            entity.type === 'salvager' ? UNITS.salvager?.cargoCap || 32 : UNITS.harvester?.cargoCapacity || 35;
-          const cap = numVal(entity.cargoCapacity, 0) || numVal(entity.cargoCap, 0) || defaultCap;
-          const frac = clamp(cargoAmt / cap, 0, 1);
-          sy = Math.max(0.05, frac);
-        }
-      } else if (role === 'crane') {
-        const gathering = stateStr.includes('gather') || stateStr.includes('salvage');
-        ry = gathering ? Math.sin(time * 2.2) * 0.4 : Math.sin(time * 0.7 + numVal(entity.id, 0)) * 0.06;
-        rx = gathering ? Math.sin(time * 4.4) * 0.12 : 0;
-      } else if (role === 'turret') {
-        ry = numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
-      } else if (role === 'barrel') {
-        if (!part.parent) ry = numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
-        const recoil = numVal(entity.recoil, 0);
-        const directRecoilZ = recoil ? -Math.abs(recoil) : 0;
-        tz = recoil ? directRecoilZ * 0.55 + sm.barrelOffsetZ * 0.45 : sm.barrelOffsetZ;
-        rx += sm.barrelPitch;
-      } else if (role === 'antenna' || role === 'mast') {
-        rx += sm.antennaWhipX;
-        rz += sm.antennaWhipZ;
-        ty += sm.antennaBob;
-      } else if (role === 'torso') {
-        ty = moving ? Math.abs(Math.sin(walkPhase)) * 0.12 : 0;
-        ry = numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
-      } else if (role === 'legL') {
-        rx = moving ? Math.sin(walkPhase) * 0.45 : 0;
-      } else if (role === 'legR') {
-        rx = moving ? -Math.sin(walkPhase) * 0.45 : 0;
-      } else if (role.startsWith('rotor')) {
-        const dir = role === 'rotorR' || role === 'rotor1' || role === 'rotor2' ? -1 : 1;
-        ry = time * 18.0 * dir;
-      } else if (role === 'ring') {
-        ry = -time * 2.6;
-        rx = Math.sin(time * 2.0 + numVal(entity.id, 0)) * 0.22;
-      } else if (role === 'beacon') {
-        ry = time * 4.5;
-        const p = 1.0 + 0.12 * Math.sin(time * 6.0);
-        sx = p;
-        sy = p;
-        sz = p;
-      } else if (role === 'radar') {
-        ry = time * 2.0;
-      } else if (role === 'crystal') {
-        ry = time * 1.6;
-        ty = Math.sin(time * 3.2 + numVal(entity.id, 0)) * 0.05;
+    if (!isBuilding) {
+      if (unitPose && cachedSm) {
+        composeUnitPart(out, parentMat, this._localPartMat, part, entity, unitPose, cachedSm, allParts);
+        return;
       }
+      // Isolated poses for off-screen previews and breakups without a cached draw item.
+      const speed = Math.hypot(entity.vx ?? 0, entity.vz ?? 0);
+      const state = cachedStateLower ?? (entity.state ?? '').toLowerCase();
+      const sm = cachedSm ?? getUnitSecondaryMotion(entity, time, null, SEC_MOTION_SCRATCH);
+      const pose = sampleUnitPose(
+        this,
+        entity,
+        time,
+        entity.x ?? 0,
+        entity.z ?? 0,
+        1,
+        speed,
+        state,
+        isRenderReducedMotion(this)
+      );
+      composeUnitPart(out, parentMat, this._localPartMat, part, entity, pose, sm, allParts);
+      return;
     }
-
+    const pivot = part.pivot || [0, 0, 0];
+    computeBuildingPartTransform(part, entity, sim, time, liveTelemetryAllowed, PART_TF_SCRATCH, drive);
+    const { rx, ry, rz, tx, ty, tz, sx, sy, sz } = PART_TF_SCRATCH;
     const [px, py, pz] = pivot;
     if (part.parent && (part._parentPart !== undefined || allParts)) {
       const parentPart =
@@ -668,84 +597,52 @@ export const entityPassMethods = {
         const tmpA = this._tmpMatA;
         const tmpB = this._tmpMatB;
         const tmpC = this._tmpMatC;
-        if (isBuilding) {
-          computeBuildingPartTransform(parentPart, entity, sim, time, liveTelemetryAllowed, PARENT_TF_SCRATCH, drive);
-          Mat4.fromTRS(
-            tmpA,
-            pPivot[0] + PARENT_TF_SCRATCH.tx,
-            pPivot[1] + PARENT_TF_SCRATCH.ty,
-            pPivot[2] + PARENT_TF_SCRATCH.tz,
-            PARENT_TF_SCRATCH.rx,
-            PARENT_TF_SCRATCH.ry,
-            PARENT_TF_SCRATCH.rz,
-            PARENT_TF_SCRATCH.sx,
-            PARENT_TF_SCRATCH.sy,
-            PARENT_TF_SCRATCH.sz
-          );
-          if (parentPart.parent && (parentPart._parentPart !== undefined || allParts)) {
-            const gpPart =
-              parentPart._parentPart !== undefined
-                ? parentPart._parentPart
-                : allParts
-                  ? (allParts.find((p) => p.role === parentPart.parent) ?? null)
-                  : null;
-            if (gpPart) {
-              const gpPivot = gpPart.pivot || [0, 0, 0];
-              computeBuildingPartTransform(
-                gpPart,
-                entity,
-                sim,
-                time,
-                liveTelemetryAllowed,
-                GRANDPARENT_TF_SCRATCH,
-                drive
-              );
-              Mat4.fromTRS(
-                _gpTmpMat,
-                gpPivot[0] + GRANDPARENT_TF_SCRATCH.tx,
-                gpPivot[1] + GRANDPARENT_TF_SCRATCH.ty,
-                gpPivot[2] + GRANDPARENT_TF_SCRATCH.tz,
-                GRANDPARENT_TF_SCRATCH.rx,
-                GRANDPARENT_TF_SCRATCH.ry,
-                GRANDPARENT_TF_SCRATCH.rz,
-                GRANDPARENT_TF_SCRATCH.sx,
-                GRANDPARENT_TF_SCRATCH.sy,
-                GRANDPARENT_TF_SCRATCH.sz
-              );
-              Mat4.multiply(tmpC, _gpTmpMat, tmpA);
-              tmpA.set(tmpC);
-            }
+        computeBuildingPartTransform(parentPart, entity, sim, time, liveTelemetryAllowed, PARENT_TF_SCRATCH, drive);
+        Mat4.fromTRS(
+          tmpA,
+          pPivot[0] + PARENT_TF_SCRATCH.tx,
+          pPivot[1] + PARENT_TF_SCRATCH.ty,
+          pPivot[2] + PARENT_TF_SCRATCH.tz,
+          PARENT_TF_SCRATCH.rx,
+          PARENT_TF_SCRATCH.ry,
+          PARENT_TF_SCRATCH.rz,
+          PARENT_TF_SCRATCH.sx,
+          PARENT_TF_SCRATCH.sy,
+          PARENT_TF_SCRATCH.sz
+        );
+        if (parentPart.parent && (parentPart._parentPart !== undefined || allParts)) {
+          const gpPart =
+            parentPart._parentPart !== undefined
+              ? parentPart._parentPart
+              : allParts
+                ? (allParts.find((p) => p.role === parentPart.parent) ?? null)
+                : null;
+          if (gpPart) {
+            const gpPivot = gpPart.pivot || [0, 0, 0];
+            computeBuildingPartTransform(
+              gpPart,
+              entity,
+              sim,
+              time,
+              liveTelemetryAllowed,
+              GRANDPARENT_TF_SCRATCH,
+              drive
+            );
+            Mat4.fromTRS(
+              _gpTmpMat,
+              gpPivot[0] + GRANDPARENT_TF_SCRATCH.tx,
+              gpPivot[1] + GRANDPARENT_TF_SCRATCH.ty,
+              gpPivot[2] + GRANDPARENT_TF_SCRATCH.tz,
+              GRANDPARENT_TF_SCRATCH.rx,
+              GRANDPARENT_TF_SCRATCH.ry,
+              GRANDPARENT_TF_SCRATCH.rz,
+              GRANDPARENT_TF_SCRATCH.sx,
+              GRANDPARENT_TF_SCRATCH.sy,
+              GRANDPARENT_TF_SCRATCH.sz
+            );
+            Mat4.multiply(tmpC, _gpTmpMat, tmpA);
+            tmpA.set(tmpC);
           }
-        } else {
-          const pRole = parentPart.role || 'body';
-          let pRx = 0;
-          let pRy = 0;
-          let pRz = 0;
-          let pTy = 0;
-          const pWalkPhase = numVal(entity.walkPhase, 0);
-          const pMotionState =
-            entity.id != null
-              ? ((
-                  this.wave2Renderer as { _unitMotion?: Map<string | number, UnitMotionState> } | null | undefined
-                )?._unitMotion?.get(entity.id) ?? null)
-              : null;
-          const pSpd = pMotionState ? pMotionState.speed : Math.hypot(numVal(entity.vx, 0), numVal(entity.vz, 0));
-          const pMoving = pMotionState
-            ? pSpd > 0.15
-            : Boolean(entity.moving) || pSpd > 0.2 || numVal(entity.speedNow, 0) > 0.2;
-          if (pRole === 'torso') {
-            pTy = pMoving ? Math.abs(Math.sin(pWalkPhase)) * 0.12 : 0;
-            pRy = numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
-          } else if (pRole === 'turret') {
-            pRy = numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
-          } else if (!cachedSm && (pRole === 'chassis' || pRole === 'body')) {
-            const pSm = cachedSm ?? getUnitSecondaryMotion(entity, time, pMotionState, SEC_MOTION_SCRATCH);
-            const pBm = computeUnitBodyMotion(entity, time, pSm, pMoving, pWalkPhase, BODY_MOTION_SCRATCH);
-            pRx = pBm.rx;
-            pRz = pBm.rz;
-            pTy = pBm.ty;
-          }
-          Mat4.fromTRS(tmpA, pPivot[0], pPivot[1] + pTy, pPivot[2], pRx, pRy, pRz, 1, 1, 1);
         }
         Mat4.fromTRS(tmpB, px + tx, py + ty, pz + tz, rx, ry, rz, sx, sy, sz);
         Mat4.multiply(tmpC, tmpA, tmpB);
@@ -781,6 +678,7 @@ export const entityPassMethods = {
     let cursor = holder._partMatCursor || 0;
 
     let sm: UnitSecondaryMotion | null = null;
+    let unitPose: UnitPose | undefined;
     let stateLower: string | null = null;
     let bodyRx = item.pitch || 0;
     let bodyRz = item.roll || 0;
@@ -799,6 +697,17 @@ export const entityPassMethods = {
       const moving = motionState
         ? spd > 0.15
         : Boolean(item.entity?.moving) || spd > 0.2 || numVal(item.entity?.speedNow, 0) > 0.2;
+      unitPose = sampleUnitPose(
+        this,
+        item.entity,
+        time,
+        item.wx,
+        item.wz,
+        item.sx,
+        spd,
+        stateLower,
+        isRenderReducedMotion(this)
+      );
       const bm = computeUnitBodyMotion(item.entity, time, sm, moving, walkPhase, BODY_MOTION_SCRATCH);
       bodyRx += bm.rx;
       bodyRz += bm.rz;
@@ -814,7 +723,10 @@ export const entityPassMethods = {
         : undefined;
     for (let p = 0; p < parts.length; p++) {
       const part = parts[p];
-      if (this._shouldSkipPart(part, item.entity, item.isBuilding, sim, liveTelemetry)) {
+      if (
+        this._shouldSkipPart(part, item.entity, item.isBuilding, sim, liveTelemetry) ||
+        (part.feedPath && unitPose && !feedVisible(part.role, unitPose))
+      ) {
         pMats[p] = null;
         continue;
       }
@@ -836,7 +748,8 @@ export const entityPassMethods = {
         sm,
         stateLower,
         liveTelemetry,
-        drive
+        drive,
+        unitPose
       );
       pMats[p] = out;
     }
@@ -1652,9 +1565,8 @@ export const entityPassMethods = {
           let tintR = vetTint ? vetTint[0] : 1.0;
           let tintG = vetTint ? vetTint[1] : 1.0;
           let tintB = vetTint ? vetTint[2] : 1.0;
-          if (!item.isBuilding && part.role === 'cargo' && item.entity?.type !== 'salvager') {
-            const isVoltaic = item.entity.cargoType === 'voltaic' || item.entity.cargoVariant === 2;
-            const cCol = isVoltaic ? PALETTE.vitrix.voltaicMid : PALETTE.vitrix.viridianCore;
+          if (!item.isBuilding && (part.role === 'cargo' || part.feedPath) && item.entity?.type !== 'salvager') {
+            const cCol = cargoTint(item.entity);
             tintR = cCol[0] ?? 1.0;
             tintG = cCol[1] ?? 1.0;
             tintB = cCol[2] ?? 1.0;

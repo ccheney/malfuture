@@ -1,0 +1,364 @@
+/** Pose a mobile rig once per visible unit, then compose its tools in parent space.
+ * All timing and wheel odometry are presentation state and never touch the simulation. */
+import { contactLift, MAX_SWING } from '../../assets/units/footContact.js';
+import { PALETTE } from '../../assets/palette.js';
+import { UNITS } from '../../game/config.js';
+import { clamp, lerp, smoothstep } from '../math.js';
+import type { UnitSecondaryMotion } from '../wave2Renderer.js';
+import type { ModelPartLike, RenderEntityData } from './programsAndBuffers.js';
+import { applyDefaultPartTransform } from './subRendererCommon.js';
+
+const TAU = Math.PI * 2;
+const STARFIRE = [1, 0.41, 0.19] as const;
+
+export function cargoTint(u: RenderEntityData) {
+  if (u.cargoVariant === 3 || u.cargoType === 'starfire') return STARFIRE;
+  return u.cargoVariant === 2 || u.cargoType === 'voltaic' ? PALETTE.vitrix.voltaicMid : PALETTE.vitrix.viridianCore;
+}
+
+export function isCollecting(u: RenderEntityData): boolean {
+  return (
+    (u.empTimer ?? 0) <= 0 &&
+    cargoFraction(u) < 1 &&
+    (u.type === 'harvester'
+      ? u.state === 'HARVESTING' || u.state === 'harvesting'
+      : u.type === 'salvager' && (u.state === 'GATHER_SCRAP' || u.state === 'gather_scrap'))
+  );
+}
+
+export function cargoFraction(u: RenderEntityData): number {
+  const cap =
+    u.type === 'salvager'
+      ? u.cargoCap || UNITS.salvager.cargoCap || 32
+      : u.cargoCapacity || UNITS.harvester.cargoCapacity || 35;
+  return clamp((u.cargo ?? 0) / Math.max(1, cap), 0, 1);
+}
+
+export interface UnitPose {
+  x: number;
+  z: number;
+  stamp: number;
+  time: number;
+  travel: number;
+  gait: number;
+  throttle: number;
+  stride: number;
+  active: number;
+  work: number;
+  cycle: number;
+  spindle: number;
+  handling: boolean;
+  reduced: boolean;
+  seed: number;
+}
+
+const views = new WeakMap<object, WeakMap<object, UnitPose>>();
+
+export function sampleUnitPose(
+  view: object,
+  u: RenderEntityData,
+  time: number,
+  x: number,
+  z: number,
+  scale: number,
+  speed: number,
+  state: string,
+  reduced: boolean
+): UnitPose {
+  let states = views.get(view);
+  if (!states) {
+    states = new WeakMap();
+    views.set(view, states);
+  }
+  const disabled = (u.empTimer ?? 0) > 0;
+  const working = (u.type === 'harvester' || u.type === 'salvager') && isCollecting(u);
+  const rate = u.type === 'salvager' ? 0.76 : 1.12;
+  const engaged =
+    !disabled &&
+    (state === 'attacking' ||
+      state === 'attack_prop' ||
+      state === 'engineer_action' ||
+      u.towingTargetId != null ||
+      (u.recoil ?? 0) > 0.015 ||
+      Number(u.fireFlash) > 0 ||
+      u.selfRepairActive === true);
+  const drive = disabled ? 0 : clamp(speed / 5.4, 0, 1);
+  let pose = states.get(u);
+  if (!pose) {
+    const seed = (Number(u.id) || 0) * 2.39996;
+    pose = {
+      stamp: time,
+      x,
+      z,
+      time,
+      travel: 0,
+      gait: u.walkPhase ?? 0,
+      stride: speed > 0.15 ? 1 : 0,
+      throttle: drive,
+      work: working ? 1 : 0,
+      cycle: working ? (time * rate + seed) % 1 : 0,
+      spindle: 0,
+      active: engaged ? 1 : 0,
+      handling: working,
+      reduced,
+      seed,
+    };
+    states.set(u, pose);
+  }
+  const dt = time - pose.stamp;
+  if (dt > 0 && dt <= 0.35) {
+    const dx = x - pose.x,
+      dz = z - pose.z;
+    const distance = Math.hypot(dx, dz);
+    const blend = 1 - Math.exp(-dt * 12);
+    const walking = !disabled && (speed > 0.15 || distance > dt * 0.15 || u.moving === true);
+    pose.throttle += (drive - pose.throttle) * blend;
+    pose.stride += ((walking ? 1 : 0) - pose.stride) * blend;
+    pose.active += ((engaged ? 1 : 0) - pose.active) * blend;
+    pose.work += ((working ? 1 : 0) - pose.work) * blend;
+    if (!disabled && !reduced) {
+      pose.time += dt;
+      if (working) pose.cycle = (pose.cycle + dt * rate) % 1;
+      pose.spindle += dt * rate * pose.work;
+      if (distance > 0 && distance < 2.4) {
+        const yaw = u.yaw ?? 0;
+        const sign = dx * Math.sin(yaw) + dz * Math.cos(yaw) < 0 ? -1 : 1;
+        pose.travel += (sign * distance) / Math.max(0.05, scale);
+        pose.gait += distance * 2.85;
+      }
+    }
+  } else if (dt < 0 || dt > 0.35) {
+    pose.active = engaged ? 1 : 0;
+    pose.work = working ? 1 : 0;
+    pose.stride = speed > 0.15 ? 1 : 0;
+    pose.throttle = drive;
+    pose.time = time;
+  }
+  pose.stamp = time;
+  pose.x = x;
+  pose.z = z;
+  // Begin a fresh pickup at the lip. The load never materializes halfway to the bin.
+  if (working && !pose.handling) pose.cycle = 0;
+  pose.handling = working;
+  pose.reduced = reduced;
+  return pose;
+}
+
+export function feedVisible(role: string | undefined, pose: UnitPose): boolean {
+  if (!pose.handling || pose.reduced) return false;
+  if (role === 'feedStone') return pose.cycle < 0.58;
+  return role === 'feedChipL' ? pose.cycle > 0.47 && pose.cycle < 0.93 : pose.cycle > 0.52 && pose.cycle < 0.985;
+}
+
+function poseFeed(out: Float32Array, base: Float32Array, local: Float32Array, part: ModelPartLike, pose: UnitPose) {
+  const [edge, throat, hopper] = part.feedPath!;
+  const t = pose.cycle;
+  let x: number, y: number, z: number, size: number;
+  if (part.role === 'feedStone') {
+    const lift = smoothstep(0.08, 0.495, t);
+    const crush = smoothstep(0.462, 0.58, t);
+    x = lerp(edge[0], throat[0], lift);
+    y = lerp(edge[1], throat[1], lift) + Math.sin(Math.PI * lift) * 0.11 - 0.035 * crush;
+    z = lerp(edge[2], throat[2], lift);
+    size = smoothstep(0, 0.086, t) * (1 - crush);
+  } else {
+    const side = part.role === 'feedChipL' ? -1 : 1;
+    const f = clamp((t - (side < 0 ? 0.47 : 0.52)) / 0.46, 0, 1);
+    const arc = f * (1 - f) * 4;
+    x = lerp(throat[0], hopper[0], f) + side * (0.08 * arc + 0.11 * f);
+    y = lerp(throat[1], hopper[1] - 0.14, f) + arc * (side < 0 ? 0.41 : 0.54);
+    z = lerp(throat[2], hopper[2], f) + side * 0.09 * f;
+    size = smoothstep(0, 0.13, f) * (1 - smoothstep(0.8, 1, f));
+  }
+  const k = Math.max(0.001, size);
+  applyDefaultPartTransform(out, base, local, x, y, z, t * 9, t * -5, t * 3, 0, 0, 0, k, k, k);
+}
+
+const ORIGIN = [0, 0, 0];
+/** Normalized models cache their parent references. The array lookup also handles raw preview meshes. */
+export function composeUnitPart(
+  out: Float32Array,
+  root: Float32Array,
+  local: Float32Array,
+  part: ModelPartLike,
+  u: RenderEntityData,
+  pose: UnitPose,
+  sm: UnitSecondaryMotion,
+  parts?: ModelPartLike[] | null,
+  depth = 0
+): void {
+  let base = root;
+  if (part.parent && depth < 6) {
+    const parent = part._parentPart === undefined ? parts?.find((p) => p.role === part.parent) : part._parentPart;
+    if (parent) {
+      composeUnitPart(out, root, local, parent, u, pose, sm, parts, depth + 1);
+      base = out;
+    }
+  }
+  const r = part.role || 'body';
+  if (part.feedPath) {
+    poseFeed(out, base, local, part, pose);
+    return;
+  }
+  const p = part.pivot || ORIGIN;
+  const t = pose.reduced ? 0 : pose.time;
+  const id = pose.seed,
+    busy = pose.active,
+    speed = pose.throttle;
+  let rx = 0,
+    ry = 0,
+    rz = 0,
+    tx = 0,
+    ty = 0,
+    tz = 0,
+    sx = 1,
+    sy = 1,
+    sz = 1;
+  switch (r) {
+    case 'body':
+    case 'chassis':
+      out.set(base);
+      if (p[0] || p[1] || p[2]) applyDefaultPartTransform(out, base, local, p[0], p[1], p[2], 0, 0, 0, 0, 0, 0);
+      return;
+    case 'turret':
+    case 'torso':
+      ry = (u.turretYaw ?? u.yaw ?? 0) - (u.yaw ?? 0);
+      if (r === 'torso') ty = pose.reduced ? 0 : Math.abs(Math.sin(pose.gait)) * 0.044 * pose.stride;
+      if (part.retract) ty = -part.retract * (1 - smoothstep(0.45, 0.97, busy));
+      break;
+    case 'tonneau':
+      sz = sy = 1 - 0.95 * smoothstep(0.01, 0.48, busy);
+      break;
+    case 'barrel':
+      if (!part.parent) ry = (u.turretYaw ?? u.yaw ?? 0) - (u.yaw ?? 0);
+      if (!pose.reduced) {
+        tz = Math.max(-0.23, sm.barrelOffsetZ * 0.65);
+        rx = sm.barrelPitch;
+      }
+      break;
+    case 'legL':
+    case 'legR':
+    case 'legRearL':
+    case 'legRearR': {
+      const sign = r === 'legL' || r === 'legRearR' ? 1 : -1;
+      const gait = pose.gait * (u.type === 'empwalker' || u.type === 'leviathan' ? 1 : 1.56);
+      if (!pose.reduced) {
+        const swing = Math.sin(gait) * sign * pose.stride;
+        const low = u.faction === 'chitin' || p[1] < 0.34;
+        rx = swing * (low ? 0.22 : MAX_SWING);
+        tz = -swing * (low ? 0.078 : 0.03);
+        ty = Math.max(0, -sign * Math.cos(gait)) * 0.064 * pose.stride;
+        if (part.footContact) ty += contactLift(part.footContact, rx);
+      }
+      break;
+    }
+    case 'scoop':
+    case 'jaw':
+      if (!pose.reduced)
+        rx = pose.work * (0.055 - 0.625 * (smoothstep(0.07, 0.495, pose.cycle) - smoothstep(0.585, 0.98, pose.cycle)));
+      break;
+    case 'cargo':
+      sy = Math.max(0.035, cargoFraction(u));
+      break;
+    case 'crusherL':
+    case 'crusherR':
+      rz = (r === 'crusherL' ? -1 : 1) * TAU * 2 * pose.spindle;
+      tx = (r === 'crusherL' ? -1 : 1) * pose.work * 0.047 * Math.sin(TAU * pose.cycle);
+      break;
+    case 'cutter':
+      rx = -TAU * 3 * pose.spindle;
+      break;
+    case 'crane':
+      if (u.type === 'towrig') {
+        rx = -busy * 0.36 + Math.sin(t * 1.6 + id) * 0.038;
+        ry = Math.sin(t * 1.4 + id) * (0.09 + 0.18 * busy);
+      } else {
+        ry = Math.sin(TAU * pose.cycle) * 0.24 * pose.work;
+        rx = pose.work * (0.16 - 0.58 * (smoothstep(0.1, 0.47, pose.cycle) - smoothstep(0.61, 0.96, pose.cycle)));
+      }
+      break;
+    case 'jawL':
+    case 'jawR':
+      ry =
+        (r === 'jawL' ? -1 : 1) *
+        0.24 *
+        (pose.work * (1 - smoothstep(0.03, 0.2, pose.cycle) + smoothstep(0.45, 0.63, pose.cycle)) + busy * 0.68);
+      break;
+    case 'toolL':
+    case 'toolR': {
+      const side = r === 'toolL' ? -1 : 1;
+      rx = 0.06 + Math.sin(t * 2.5 + id) * 0.036 + busy * (0.43 + side * 0.21 * Math.sin(t * 7.1 + id));
+      ry = side * (0.12 - 0.25 * busy);
+      break;
+    }
+    case 'drill':
+      rz = t * 2 + busy * Math.sin(t * 14 + id) * 1.8;
+      break;
+    case 'mast':
+    case 'antenna':
+      if (!pose.reduced) {
+        rx = sm.antennaWhipX;
+        rz = sm.antennaWhipZ;
+        ty = sm.antennaBob;
+      }
+      break;
+    case 'wingL':
+    case 'wingR':
+      rz = (r === 'wingL' ? -1 : 1) * (0.08 + (0.19 + 0.29 * speed) * Math.sin(t * 14 + id));
+      break;
+    case 'finL':
+    case 'finR':
+      rz = (r === 'finL' ? -1 : 1) * (0.045 * Math.sin(t * 2 + id) + 0.24 * speed + 0.13 * busy);
+      break;
+    case 'ventL':
+    case 'ventR':
+      rz = (r === 'ventL' ? -1 : 1) * (0.26 * busy + 0.2 * speed + 0.046 * Math.sin(t * 2 + id));
+      break;
+    case 'fan':
+      ry = t * 9 + pose.travel * 2;
+      break;
+    case 'flywheel':
+      rx = t * 3 + pose.travel * 2.4 + busy * 1.16 * Math.sin(t * 6.2);
+      break;
+    case 'piston':
+      ty = Math.sin(t * 3 + pose.travel * 5 + id) * (0.021 + 0.083 * speed + 0.034 * busy);
+      break;
+    case 'core':
+      sx = sy = sz = 1 + Math.sin(t * 3.2 + id) * 0.048 + busy * (0.055 + 0.042 * Math.cos(t * 8));
+      break;
+    case 'coil':
+      rz = t * 2.5 + busy * (0.48 * Math.sin(t * 10) + 1.7);
+      break;
+    case 'podL':
+    case 'podR':
+      tx = (r === 'podL' ? -1 : 1) * busy * 0.1;
+      break;
+    case 'exhaust':
+      sz = 0.46 + speed * 0.91 + busy * 0.21 + 0.061 * Math.sin(t * 19 + id);
+      sx = sy = 0.86 + 0.14 * speed;
+      break;
+    case 'ring':
+      ry = -t * 2.6;
+      rx = Math.sin(t * 2 + id) * 0.22;
+      break;
+    case 'beacon':
+      ry = t * 4.5;
+      sx = sy = sz = 1 + 0.09 * Math.sin(t * 6 + id);
+      break;
+    case 'radar':
+      ry = t * 2 + id;
+      break;
+    case 'dish':
+      ry = Math.sin(t * 1.8 + id) * 1.1;
+      rx = Math.sin(t * 3 + id) * 0.14;
+      break;
+    case 'crystal':
+      ry = t * 1.6;
+      ty = Math.sin(t * 3.2 + id) * 0.05;
+      break;
+    default:
+      if (r.startsWith('rotor')) ry = t * 18 * (r === 'rotorR' || r === 'rotor1' || r === 'rotor2' ? -1 : 1);
+      else if (r.startsWith('axle')) rx = pose.travel / (part.wheelRadius || p[1] || 0.23);
+  }
+  applyDefaultPartTransform(out, base, local, p[0], p[1], p[2], rx, ry, rz, tx, ty, tz, sx, sy, sz);
+}

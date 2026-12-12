@@ -2197,7 +2197,7 @@ function buildCoreUnitForFaction(id: string, factionId: string): ModelDef<CpuMes
  * 4. STANDALONE WAVE 2 FEATURE MODELS (8 MODELS)
  * ==========================================================================*/
 
-function buildWave2Features(): ModelMap<CpuMesh> {
+export function buildWave2Features(): ModelMap<CpuMesh> {
   // 1-3: wonder_stage1, wonder_stage2, wonder_stage3 — aerial stage crowns hovering above the Wonder spire (no ground pads)
   const wonder_stage1 = (() => {
     const ring = new MeshBuilder();

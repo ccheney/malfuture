@@ -2,6 +2,7 @@
  * All geometry goes into the existing FX batch. No persistent particles or simulation events. */
 import { clamp } from '../math.js';
 import { getBuildingTrainProgress, getEffectiveBuildingTier } from './buildingAnim.js';
+import { cargoTint, isCollecting } from './unitAnim.js';
 import { COMBAT_FX } from './combatFx.js';
 import type {
   CameraLike,
@@ -185,6 +186,25 @@ function fabrication(
   }
 }
 
+// The unbroken rock and first chips overlap only at the actual crusher throat.
+// Derive the fracture glint from their rendered transforms, so it follows tilt and yaw.
+function crushing(ctx: RendererContext, camera: CameraLike, item: RenderableItem, time: number): void {
+  if (!isCollecting(item.entity)) return;
+  const mats = item._partMats;
+  const raw = mats?.[indexOfPart(item, 'feedStone')];
+  if (!raw || !mats?.[indexOfPart(item, 'feedChipL')]) return;
+  const load = clamp(Math.hypot(raw[0], raw[1], raw[2]) / item.sx, 0, 1);
+  const strength = 4 * load * (1 - load);
+  const size = item.sx * (0.17 + strength * 0.26);
+  const scrap = item.entity.type === 'salvager';
+  const color = scrap ? STEEL : cargoTint(item.entity);
+  const x = raw[12],
+    y = raw[13] + 0.085 * item.sy,
+    z = raw[14];
+  ctx._pushBillboardQuad(x, y, z, size, size * 0.84, camera, color, 1.3, strength, COMBAT_FX.flash, 0);
+  if (scrap) shower(ctx, camera, STEEL, x, y, z, time, strength * 0.66, 3);
+}
+
 /** Only examine matrices actually drawn this frame. Exclude shadows, rubble and remembered foes. */
 export function drawBuildingWork(
   ctx: RendererContext,
@@ -197,7 +217,6 @@ export function drawBuildingWork(
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
     if (
-      !item.isBuilding ||
       !item.inCamera ||
       !item.liveTelemetryAllowed ||
       !item._matsReady ||
@@ -207,6 +226,10 @@ export function drawBuildingWork(
     )
       continue;
     const b = item.entity;
+    if (!item.isBuilding) {
+      if (b.type === 'harvester' || b.type === 'salvager') crushing(ctx, camera, item, time);
+      continue;
+    }
     if (b.poweredOff || (b.empTimer ?? 0) > 0 || (b.hp ?? 1) <= 0 || b.packing) continue;
     const type = b.type;
     const team = sim?.teams?.[b.team ?? 0];

@@ -1,0 +1,279 @@
+/** The Directorate builds its fleet around faceted pearl fairings over dark, exposed keels. */
+import { MeshBuilder } from '../../../engine/meshBuilder.js';
+import type { MaterialDef as Mat, ModelFactoryHelpers, ModelPart, Vec3Tuple as V } from '../../models.js';
+import { createAureliaPalette, type AureliaPalette } from '../../buildings/aurelia/palette.js';
+import { lathe, sides } from '../../buildings/aurelia/architecture.js';
+
+export { MeshBuilder, sides };
+export { hoop, lathe, radial, shell } from '../../buildings/aurelia/architecture.js';
+export type { Mat, V };
+
+export function workshop(ctx: ModelFactoryHelpers) {
+  const P = createAureliaPalette(ctx.M);
+  function unit(id: string, radius: number) {
+    const groups: Record<string, { mesh: MeshBuilder; pivot: V; parent: string | null }> = {};
+    function part(role: string, pivot: V, parent: string | null = null) {
+      const mesh = new ctx.MeshBuilder();
+      groups[role] = { mesh, pivot, parent };
+      return mesh;
+    }
+    function finish(feedPath?: [V, V, V]) {
+      const parts: Record<string, ModelPart> = {};
+      for (const [role, g] of Object.entries(groups)) parts[role] = ctx.makePart(g.mesh, g.pivot, g.parent);
+      return ctx.makeModel(id, parts, { faction: 'aurelia', radius, ...(feedPath && { feedPath }) });
+    }
+    return { P, body: part('body', [0, 0, 0]), part, finish };
+  }
+  return unit;
+}
+
+export type Forge = ReturnType<typeof workshop>;
+export type Craft = ReturnType<Forge>;
+export type Paint = AureliaPalette;
+export function side(s: number) {
+  return s < 0 ? 'L' : 'R';
+}
+
+// Sweep hexagonal sections from stern to bow. Top panels, chines, and keel meet
+// along continuous edges. An optional paint change starts on a section's aft side.
+type Station = [z: number, halfWidth: number, bottom: number, top: number, dx?: number, paint?: Mat];
+export function fairing(m: MeshBuilder, x: number, rows: Station[], top: Mat, flank: Mat, keel: Mat, stripe?: Mat) {
+  function profile([z, w, b, t, dx = 0]: Station): V[] {
+    const c = x + dx,
+      mid = b + (t - b) * 0.44;
+    return [
+      [c - w * 0.72, b, z],
+      [c + w * 0.72, b, z],
+      [c + w, mid, z],
+      [c + w * 0.64, t, z],
+      [c - w * 0.64, t, z],
+      [c - w, mid, z],
+    ];
+  }
+  function cap(p: V[], dir: number) {
+    for (let i = 1; i < 5; i++) m.addTriangle(p[0], p[i], p[i + 1], null, null, null, keel, [0, 0, dir]);
+  }
+  function line(p: V[], s: number): V {
+    const [a, y, z] = p[4];
+    return [a + (p[3][0] - a) * (0.5 + s * 0.145), y + 0.003, z];
+  }
+  let a = profile(rows[0]);
+  cap(a, -1);
+  for (let i = 1; i < rows.length; i++) {
+    const b = profile(rows[i]),
+      deck = rows[i][5] ?? top;
+    for (let j = 0; j < 6; j++) {
+      const k = (j + 1) % 6;
+      m.addQuad(a[j], a[k], b[k], b[j], j === 3 ? deck : j === 2 || j === 4 ? flank : keel);
+    }
+    if (stripe) m.addQuad(line(a, -1), line(b, -1), line(b, 1), line(a, 1), stripe);
+    a = b;
+  }
+  cap(a, 1);
+}
+
+// Uprights with a changing rake, for fins, limbs and gilded arches.
+type Level = [y: number, x: number, z: number, width: number, depth: number, material?: Mat];
+export function spar(m: MeshBuilder, levels: Level[], mat: Mat, face?: Mat) {
+  function section([y, x, z, w, d]: Level): V[] {
+    return [
+      [x - w / 2, y, z - d / 2],
+      [x + w / 2, y, z - d / 2],
+      [x + w / 2, y, z + d / 2],
+      [x - w / 2, y, z + d / 2],
+    ];
+  }
+  let a = section(levels[0]);
+  m.addQuad(a[0], a[1], a[2], a[3], mat);
+  for (let i = 1; i < levels.length; i++) {
+    const b = section(levels[i]),
+      paint = levels[i][5] ?? mat;
+    for (let j = 0; j < 4; j++) {
+      const k = (j + 1) % 4;
+      m.addQuad(a[j], b[j], b[k], a[k], j === 2 && face ? face : paint);
+    }
+    a = b;
+  }
+  m.addQuad(a[0], a[3], a[2], a[1], levels[levels.length - 1][5] ?? mat);
+}
+
+// A swept airfoil with a knife-edge gold leading strip and a dark trailing edge.
+// Sections run from root to tip on either side.
+type Span = [x: number, y: number, back: number, front: number, thickness: number, material?: Mat];
+export function foil(m: MeshBuilder, s: number, rows: Span[], top: Mat, edge: Mat, under: Mat) {
+  function section([x, y, b, f, h]: Span): V[] {
+    const t = Math.min(h * 0.65, (f - b) * 0.36);
+    return [
+      [s * x, y - h / 2, b],
+      [s * x, y + h / 2, b],
+      [s * x, y + h / 2, f - t],
+      [s * x, y - h * 0.12, f],
+      [s * x, y - h / 2, f - t],
+    ];
+  }
+  function cap(a: V[], dir: number) {
+    for (let j = 1; j < 4; j++) m.addTriangle(a[0], a[j], a[j + 1], null, null, null, edge, [s * dir, 0, 0]);
+  }
+  let a = section(rows[0]);
+  cap(a, -1);
+  for (let i = 1; i < rows.length; i++) {
+    const b = section(rows[i]);
+    for (let j = 0; j < 5; j++) {
+      const k = (j + 1) % 5,
+        mat = j === 1 ? (rows[i][5] ?? top) : j === 2 || j === 3 ? edge : under;
+      if (s > 0) m.addQuad(a[j], a[k], b[k], b[j], mat);
+      else m.addQuad(a[j], b[j], b[k], a[k], mat);
+    }
+    a = b;
+  }
+  cap(a, 1);
+}
+
+// Rotate a stepped radial profile to face the nose (+Z).
+export function lens(m: MeshBuilder, x: number, y: number, n: number, rows: Parameters<typeof lathe>[4]) {
+  const component = new MeshBuilder();
+  lathe(component, 0, 0, n, rows);
+  m.merge(component, x, y, 0, Math.PI / 2);
+}
+
+/** Cylindrical equatorial band on a turntable, dark bearing under a gold rim. */
+export function bearing(m: MeshBuilder, P: Paint, y: number, r: number, z = 0) {
+  lathe(m, 0, z, 10, [
+    [y - 0.115, r * 0.83],
+    [y - 0.046, r, P.navyDeep],
+    [y - 0.017, r, P.gold],
+    [y + 0.028, r * 0.8, P.navySlate],
+  ]);
+}
+
+export function crown(m: MeshBuilder, P: Paint, y: number, z: number, r: number) {
+  lathe(m, 0, z, 8, [
+    [y - 0.04, r],
+    [y + 0.01, r, P.goldDeep],
+    [y + 0.026, r * 0.9, P.gold],
+    [y + 0.026, r * 0.68, P.navy],
+    [y + r * 0.49, r * 0.3, P.solarisGlow],
+  ]);
+}
+
+/** Translucent-looking canopy with a wide graded reflection on its upper panels. */
+export function canopy(
+  m: MeshBuilder,
+  P: Paint,
+  x: number,
+  y: number,
+  back: number,
+  front: number,
+  w: number,
+  h: number
+) {
+  const z = front - back;
+  fairing(
+    m,
+    x,
+    [
+      [back, w * 0.57, y, y + h * 0.41],
+      [back + z * 0.28, w * 0.98, y, y + h * 0.98],
+      [back + z * 0.56, w, y, y + h * 0.89, 0, P.solarisSoft],
+      [front, w * 0.46, y - h * 0.23, y + h * 0.13],
+    ],
+    P.navy,
+    P.navySlate,
+    P.goldDeep
+  );
+  for (const s of sides) {
+    m.addQuad(
+      [x + s * w * 0.63, y + h * 0.89 + 0.004, back + z * 0.56],
+      [x + s * w * 0.44, y + h * 0.89 + 0.004, back + z * 0.56],
+      [x + s * w * 0.2, y + h * 0.13 + 0.004, front],
+      [x + s * w * 0.29, y + h * 0.13 + 0.004, front],
+      P.solarisGlow,
+      [0, 1, 0]
+    );
+  }
+}
+
+/** Side-mounted gravity drives. The undercut along the shoe exposes a continuous light band. */
+export function runners(
+  { body: m, P }: Craft,
+  x: number,
+  w: number,
+  back: number,
+  front: number,
+  height: number,
+  sweep = 0
+) {
+  const z = front - back;
+  for (const s of sides) {
+    const q = s * x,
+      dx = s * sweep;
+    fairing(
+      m,
+      q,
+      [
+        [back + 0.03 * z, 0.61 * w, 0.21, 0.335],
+        [back + 0.24 * z, 0.94 * w, 0.13, 0.357, dx * 0.11],
+        [back + 0.73 * z, 0.92 * w, 0.13, 0.333, dx * 0.69],
+        [front - 0.052 * z, 0.46 * w, 0.24, 0.33, dx],
+      ],
+      P.navy,
+      P.solarisSoft,
+      P.navyDeep
+    );
+    fairing(
+      m,
+      q,
+      [
+        [back, 0.68 * w, 0.263, height - 0.105],
+        [back + 0.17 * z, w, 0.218, height, dx * 0.03, P.factionPanel],
+        [back + 0.51 * z, w * 0.91, 0.236, height - 0.035, dx * 0.42],
+        [back + 0.88 * z, w * 0.83, 0.253, height - 0.087, dx * 0.91],
+        [front, 0.37 * w, 0.278, 0.358, dx, P.gold],
+      ],
+      P.pearl,
+      P.silverPearl,
+      P.navy,
+      P.factionGold
+    );
+    // Recessed thrust grille at the stern and a matching nose lamp.
+    m.addBox(q, height * 0.5 + 0.08, back, w * 0.84, 0.053, 0.027, P.solarisGlow);
+    m.addBox(q + dx, 0.32, front, w * 0.41, 0.026, 0.018, P.solarisGlow);
+  }
+}
+
+/** Moving ribbon of blue light in the wake of each drive. */
+export function wake({ P, part }: Craft, x: number, y: number, z: number, w: number, reach: number) {
+  const m = part('exhaust', [0, y, z]);
+  for (const s of sides) {
+    fairing(
+      m,
+      s * x,
+      [
+        [-reach, w * 0.12, -0.009, 0.009],
+        [-reach * 0.28, w * 0.88, -0.018, 0.018],
+        [0, w, -0.023, 0.023, 0, P.solarisGlow],
+      ],
+      P.solarisSoft,
+      P.solarisSoft,
+      P.solarisGlow
+    );
+  }
+}
+
+/** Swept rudders with separately driven roots. */
+export function rudders({ P, part }: Craft, x: number, y: number, z: number, h: number, rake: number, span: number) {
+  for (const s of sides) {
+    const fin = part('fin' + side(s), [s * x, y, z]);
+    spar(
+      fin,
+      [
+        [-0.05, 0, 0, 0.089, rake * 1.58],
+        [h * 0.32, s * span * 0.45, -rake * 0.25, 0.08, rake * 1.27],
+        [h * 0.86, s * span * 0.94, -rake * 0.84, 0.047, rake * 0.72, P.factionPanel],
+        [h, s * span, -rake, 0.039, rake * 0.58, P.gold],
+      ],
+      P.navy,
+      P.pearlBright
+    );
+  }
+}

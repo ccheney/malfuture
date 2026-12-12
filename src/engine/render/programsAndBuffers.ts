@@ -168,6 +168,10 @@ export interface ModelPartLike {
   role?: string;
   minTier?: number;
   maxTier?: number;
+  footContact?: Float32Array;
+  wheelRadius?: number;
+  retract?: number;
+  feedPath?: import('../../assets/units/feed.js').FeedPath;
   pivot?: [number, number, number] | number[];
   parent?: string | null;
   _parentPart?: ModelPartLike | null;
@@ -1448,7 +1452,8 @@ export interface RendererContext
     cachedSm?: import('../wave2Renderer.js').UnitSecondaryMotion | null,
     cachedStateLower?: string | null,
     liveTelemetryAllowed?: boolean,
-    drive?: import('./buildingDrives.js').DriveClock
+    drive?: import('./buildingDrives.js').DriveClock,
+    unitPose?: import('./unitAnim.js').UnitPose
   ) => void;
   _randP: () => number;
   _randRange: (min: number, max: number) => number;
@@ -2037,6 +2042,10 @@ export const programsAndBuffersMethods = {
             parent: part.parent || null,
             minTier: part.minTier,
             maxTier: part.maxTier,
+            footContact: part.footContact,
+            wheelRadius: part.wheelRadius,
+            retract: part.retract,
+            feedPath: part.feedPath,
           };
         });
         return finishModel(item, parts);

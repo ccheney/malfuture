@@ -11,7 +11,7 @@ import { PALETTE, hexToRgb } from './palette.js';
 import type { RGB } from './palette.js';
 import { buildFactionUnits } from './factionUnits.js';
 import { buildExpansionModels } from './expansionModels.js';
-import { buildWave2UnitsAndFeatures } from './wave2Models.js';
+import { buildWave2Features } from './wave2Models.js';
 import { buildWave4CityProps } from './cityPropsWave4.js';
 import { buildWave5CityProps } from './cityPropsWave5.js';
 import { buildWave6CityProps } from './cityPropsWave6.js';
@@ -98,6 +98,10 @@ export interface ModelPart<TMesh = CpuMesh> {
   /** Inclusive architectural stages for machinery attached to an upgrade. */
   minTier?: number;
   maxTier?: number;
+  footContact?: Float32Array;
+  wheelRadius?: number;
+  retract?: number;
+  feedPath?: import('./units/feed.js').FeedPath;
 }
 
 export type SmokeAnchorTuple = Vec3Tuple | [number, number, number, number];
@@ -113,6 +117,7 @@ export interface ModelDef<TMesh = CpuMesh> {
   h?: number;
   smokeAnchors?: SmokeAnchorTuple[];
   nativeScale?: boolean;
+  feedPath?: import('./units/feed.js').FeedPath;
   [key: string]: unknown;
 }
 
@@ -517,14 +522,6 @@ function buildSalvageNode(): ModelDef<CpuMesh> {
     },
     { w: 1, h: 1 }
   );
-}
-
-/* ============================================================================
- * 10 UNITS (Facing +Z forward, base resting at Y = 0 except hovering gunship)
- * ==========================================================================*/
-
-function scalePivot(pivot: Vec3Tuple, s: number): Vec3Tuple {
-  return [pivot[0] * s, pivot[1] * s, pivot[2] * s];
 }
 
 /* ============================================================================
@@ -1720,145 +1717,6 @@ export function getUnitModel<TMesh = CpuMesh>(
   );
 }
 
-function buildSalvagerForFaction(faction = 'ironbloom'): ModelDef<CpuMesh> {
-  const S = 1.14;
-  const body = new MeshBuilder();
-  const f1Color = PALETTE.factions[faction]?.primary || PALETTE.factions.ironbloom.primary;
-
-  // Heavy twin caterpillar tracks with faction-tinted fenders
-  body.addTrackAssembly(-0.54, 0.22, -0.04, 1.72, 0.44, 0.3, {
-    fenderFactionMask: 1.0,
-    fenderColor: f1Color,
-  });
-  body.addTrackAssembly(0.54, 0.22, -0.04, 1.72, 0.44, 0.3, {
-    fenderFactionMask: 1.0,
-    fenderColor: f1Color,
-  });
-
-  // Heavy industrial crawler chassis & reinforced underframe
-  body.addBeveledBox(0, 0.34, -0.04, 0.88, 0.28, 1.54, 0.05, M.gunmetal);
-  body.addBox(0, 0.22, 0.8, 0.94, 0.14, 0.24, M.steel);
-  // Front magnetic plow bumper & twin salvage floodlights
-  body.addBeveledBox(0, 0.24, 0.92, 0.98, 0.16, 0.12, 0.03, M.faction2);
-  body.addBox(-0.34, 0.38, 0.85, 0.16, 0.09, 0.06, M.amberGlow);
-  body.addBox(0.34, 0.38, 0.85, 0.16, 0.09, 0.06, M.amberGlow);
-
-  // Forward armored operator cab
-  body.addBeveledBox(0, 0.62, 0.46, 0.72, 0.38, 0.56, 0.05, M.faction1);
-  body.addBeveledBox(0, 0.82, 0.44, 0.56, 0.1, 0.44, 0.03, M.chalk);
-  body.addBox(0, 0.66, 0.74, 0.54, 0.14, 0.06, M.recess);
-  body.addBox(0, 0.66, 0.76, 0.44, 0.08, 0.04, M.amberGlow);
-
-  // Rear open scrap cargo hopper walls
-  body.addBeveledBox(0, 0.44, -0.44, 0.86, 0.14, 0.86, 0.03, M.steel);
-  body.addBeveledBox(-0.4, 0.62, -0.44, 0.1, 0.34, 0.84, 0.02, M.faction1);
-  body.addBeveledBox(0.4, 0.62, -0.44, 0.1, 0.34, 0.84, 0.02, M.faction1);
-  body.addBeveledBox(0, 0.6, -0.84, 0.86, 0.3, 0.1, 0.02, M.faction2);
-  body.addBox(-0.45, 0.62, -0.44, 0.04, 0.09, 0.74, M.faction2);
-  body.addBox(0.45, 0.62, -0.44, 0.04, 0.09, 0.74, M.faction2);
-
-  // Faction-specific silhouette accents for clean 5-faction differentiation
-  if (faction === 'glassbone') {
-    body.addBeveledBox(0, 0.74, 0.04, 0.64, 0.22, 0.32, 0.04, M.chalk);
-    body.addBox(0, 0.9, 0.42, 0.1, 0.22, 0.38, M.cyanGlow);
-    body.addPrism(-0.46, 0.54, 0.24, 6, 0.12, 0.14, 0.28, M.chalk);
-    body.addPrism(0.46, 0.54, 0.24, 6, 0.12, 0.14, 0.28, M.chalk);
-  } else if (faction === 'chitin') {
-    for (const sx of [-1, 1]) {
-      body.addPipe(
-        [
-          [sx * 0.38, 0.34, 0.78],
-          [sx * 0.52, 0.3, 1.06],
-          [sx * 0.28, 0.36, 1.18],
-        ],
-        0.055,
-        5,
-        M.steel
-      );
-      body.addBeveledBox(sx * 0.46, 0.54, -0.1, 0.14, 0.22, 0.52, 0.03, M.greenGlow);
-    }
-  } else if (faction === 'aurelia') {
-    for (const sx of [-1, 1]) {
-      body.addBeveledBox(sx * 0.36, 0.82, -0.02, 0.12, 0.28, 0.42, 0.02, M.faction2);
-    }
-    body.addPrism(0, 0.92, 0.44, 6, 0.22, 0.32, 0.12, M.chalk);
-  } else if (faction === 'rustborn') {
-    body.addCylinder(-0.34, 0.88, 0.14, 0.075, 0.09, 0.62, 7, M.rust);
-    body.addCylinder(0.34, 0.82, 0.14, 0.065, 0.08, 0.52, 7, M.rust);
-    body.addBox(0, 0.38, 0.96, 0.96, 0.08, 0.1, M.rust);
-  } else {
-    // ironbloom: riveted roll-cage bars + twin diesel exhaust pipes
-    body.addCylinder(-0.32, 0.84, 0.16, 0.055, 0.065, 0.52, 6, M.steel);
-    body.addCylinder(0.32, 0.84, 0.16, 0.055, 0.065, 0.52, 6, M.steel);
-    body.addPipe(
-      [
-        [-0.3, 0.88, 0.22],
-        [-0.3, 0.92, 0.66],
-        [0.3, 0.92, 0.66],
-        [0.3, 0.88, 0.22],
-      ],
-      0.035,
-      5,
-      M.steel
-    );
-  }
-
-  // Articulated glowing amber electromagnet crane mounted behind cab
-  const cranePivot = scalePivot([0, 0.66, 0.12], S);
-  const crane = new MeshBuilder();
-  crane.addCylinder(0, 0.06, 0, 0.18, 0.22, 0.14, 8, M.steel);
-  crane.addBeveledBox(0, 0.18, 0, 0.26, 0.18, 0.28, 0.03, M.faction2);
-  // Angled hydraulic boom arm extending forward/up, then dropping magnetic lifter head
-  crane.addPipe(
-    [
-      [0, 0.22, 0.04],
-      [0, 0.66, 0.48],
-    ],
-    0.068,
-    6,
-    M.steel
-  );
-  crane.addPipe(
-    [
-      [0, 0.66, 0.48],
-      [0, 0.58, 0.84],
-    ],
-    0.052,
-    6,
-    M.faction2
-  );
-  crane.addCylinder(0, 0.44, 0.84, 0.025, 0.025, 0.28, 6, M.steel);
-  // Circular electromagnet drum + copper coil + glowing amber core
-  crane.addCylinder(0, 0.26, 0.84, 0.26, 0.28, 0.12, 10, M.gunmetal);
-  crane.addCylinder(0, 0.22, 0.84, 0.29, 0.29, 0.06, 10, M.copper);
-  crane.addCylinder(0, 0.18, 0.84, 0.22, 0.22, 0.06, 10, M.amberGlow);
-
-  // Rear salvaged scrap cargo heap (scales vertically with entity.cargo)
-  const cargoPivot = scalePivot([0, 0.48, -0.44], S);
-  const cargo = new MeshBuilder();
-  cargo.addBeveledBox(-0.1, 0.14, -0.04, 0.46, 0.22, 0.56, 0.03, M.rust);
-  cargo.addBeveledBox(0.12, 0.24, 0.08, 0.38, 0.18, 0.44, 0.03, M.copper);
-  cargo.addBox(-0.08, 0.3, 0.02, 0.52, 0.08, 0.12, { ...M.steel, rot: [0.18, 0.42, -0.22] });
-  cargo.addBox(0.1, 0.32, -0.1, 0.32, 0.1, 0.2, { ...M.amberGlow, rot: [-0.15, -0.35, 0.18] });
-
-  // Roof amber hazard beacon
-  const beaconPivot = scalePivot([0, 0.9, 0.44], S);
-  const beacon = new MeshBuilder();
-  beacon.addCylinder(0, 0.04, 0, 0.08, 0.1, 0.08, 8, M.steel);
-  beacon.addCylinder(0, 0.11, 0, 0.07, 0.07, 0.09, 8, M.amberGlow);
-
-  return makeModel(
-    'salvager',
-    {
-      body: makePart(scaleBuilder(body, S)),
-      crane: makePart(scaleBuilder(crane, S), cranePivot),
-      cargo: makePart(scaleBuilder(cargo, S), cargoPivot),
-      beacon: makePart(scaleBuilder(beacon, S), beaconPivot),
-    },
-    { radius: 0.92, faction }
-  );
-}
-
 function buildScrapPile(): ModelDef<CpuMesh> {
   const body = new MeshBuilder();
   // Crushed alloy slag base pad grounded at Y = 0
@@ -1902,26 +1760,8 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
   // Native models cover the entire roster. Avoid constructing legacy copies that
   // would be replaced before upload (including the two expansion factions).
   const buildingsByFaction = buildNativeFactionBuildings({ MeshBuilder, M, makePart });
-  const unitsByFaction: FactionModelMap<CpuMesh> = {
-    ...buildFactionUnits({
-      MeshBuilder,
-      M,
-      makePart,
-      makeModel,
-    }),
-  };
+  const unitsByFaction = buildFactionUnits({ MeshBuilder, M, makePart, makeModel });
   const salvageNode = buildSalvageNode();
-  const wave2 = buildWave2UnitsAndFeatures();
-  for (const [fac, uMap] of Object.entries(wave2.unitsByFaction || {})) {
-    unitsByFaction[fac] = {
-      ...(unitsByFaction[fac] || {}),
-      ...uMap,
-    };
-  }
-  for (const fac of ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn']) {
-    if (!unitsByFaction[fac]) unitsByFaction[fac] = {};
-    unitsByFaction[fac].salvager = buildSalvagerForFaction(fac);
-  }
   const scrapPile = buildScrapPile();
   const factionProps = buildFactionPropModels({
     MeshBuilder,
@@ -1944,7 +1784,7 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     debris: buildDebrisModels(),
     expansion: buildExpansionModels(),
     features: { scrapPile, ...factionProps },
-    wave2: wave2.features,
+    wave2: buildWave2Features(),
   };
 }
 
