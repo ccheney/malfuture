@@ -1,3 +1,4 @@
+import { siteContext } from './siteContext.js';
 import { clamp, TILE_SIZE } from '../math.js';
 import { BIOME, hash2D, normalizeSeed, valueNoise2D } from '../../game/map/constants.js';
 import type { RenderMapLike } from './programsAndBuffers.js';
@@ -74,6 +75,7 @@ export function getLandscapePlan(map: RenderMapLike): LandscapePlan | undefined 
   }
   for (const p of terrain.spawns ?? []) reserve(occupied, n, p.tx, p.tz, 11);
   for (const p of terrain.initialCrystals ?? []) reserve(occupied, n, p.tx, p.tz, 1);
+  const sites = siteContext(map);
   for (const anchor of [
     terrain.salvageNodes,
     map.seepNodes,
@@ -82,7 +84,7 @@ export function getLandscapePlan(map: RenderMapLike): LandscapePlan | undefined 
     map.geoVents,
     terrain.cryoLeaks,
     terrain.sacredSites,
-    terrain.stealthParks,
+
     terrain.cacheSpawns,
     terrain.relicSpawns,
     terrain.techLandmarks,
@@ -96,7 +98,10 @@ export function getLandscapePlan(map: RenderMapLike): LandscapePlan | undefined 
         reserve(occupied, n, x, z, 3);
       }
   }
-  for (const s of terrain.sceneSites ?? []) reserve(occupied, n, s.tx, s.tz, 3);
+  for (const s of terrain.sceneSites ?? []) {
+    const park = sites?.sites.get(s.tx + s.tz * n)?.kind === 'garden';
+    reserve(occupied, n, s.tx, s.tz, park ? 1 : 3);
+  }
   spread(town, n);
   spread(wet, n);
   spread(poison, n);
@@ -118,6 +123,14 @@ export function getLandscapePlan(map: RenderMapLike): LandscapePlan | undefined 
       wild[k] = growth;
       cover[k] = clamp(growth * (1 - district) - district, -1, 1);
     }
+
+  if (sites) {
+    for (let k = 0; k < n * n; k++) {
+      if (sites.lanes[k] || sites.clearance[k] > (sites.green[k] ? 136 : 71)) occupied[k] = 1;
+      if (sites.green[k]) cover[k] = Math.max(cover[k], sites.green[k] / 211);
+      if (sites.lanes[k]) cover[k] = Math.min(cover[k], -0.63);
+    }
+  }
   const result = { size: n, seed, cover, toxicity, wet, occupied, wild };
   plans.set(map, result);
   return result;
@@ -157,7 +170,7 @@ export function paintStreetAprons(map: RenderMapLike, biomePixels: Uint8Array) {
   const n = map.size ?? map.width ?? 0,
     b = map.biomes;
   if (!b || !map.props || !n) return;
-  const stamps = new Uint8Array(n * n);
+  const stamps = siteContext(map)?.pavement.slice() ?? new Uint8Array(n * n);
   for (const p of map.props) {
     if (!p.stage?.startsWith('district_') || p.passable || p.x === undefined || p.z === undefined) continue;
     const fringe = p.stage === 'district_street';

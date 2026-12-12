@@ -53,7 +53,7 @@ void main() {
     worldPos.y += 0.71 * sin(phase + uTime * 0.54) + 0.37 * cos(phase * 2.19 - uTime * 0.21);
   }
   if (aFlags.x > 2.5) {
-    // All vertices of a blade use its root. Cull the entire triangle on
+    // Blades share a root, site trim shares a centroid. Cull the triangle on
     // cratered soil without disabling early depth rejection for all terrain.
     vec2 root = vec2(aUv.x, aFlags.z);
     if (textureLod(uInfluenceTex, root / uMapWorldSize, 0.0).g > 0.012) {

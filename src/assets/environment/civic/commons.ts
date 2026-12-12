@@ -371,6 +371,25 @@ export function commons(models: ModelMap<CpuMesh>) {
         market ? sp.terracotta : sp.timberLight,
         false
       );
+      // The canopy shades a solid barrier of planter troughs and timber
+      // outriggers in both the covered bazaar and the bamboo co-operative.
+      for (const sign of both) {
+        m.course(sign * 1.034, 0.054, -0.071, 0.379, 0.367, 1.423, 0.073, sp.travertineWarm);
+        m.box(sign * 1.027, 0.427, -0.065, 0.29, 0.143, 1.344, sp.bambooGreen);
+        for (let k = -2; k <= 2; k++)
+          m.drum(
+            sign * 1.031,
+            0.586,
+            0.258 * k,
+            0.118,
+            0.187,
+            k % 2 ? leaf : market ? sp.blossomCoral : moss,
+            5,
+            0.183
+          );
+        m.box(sign * 0.571, 1.291, 0.981, 0.414, 0.321, 0.042, market ? sp.terracotta : sp.bambooGreen);
+        m.plate(sign * 0.563, 1.288, 1.005, 0.117, 0.194, sp.canvas);
+      }
       if (!market) m.box(0, 0.538, -0.872, 1.839, 0.754, 0.139, sp.wardHull);
     });
 }

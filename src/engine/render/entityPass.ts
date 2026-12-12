@@ -30,7 +30,8 @@ import {
 import { applyDefaultPartTransform, computeNormalMat3Into, numVal, optNum, strVal } from './subRendererCommon.js';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
-import { getRememberedScrapField } from '../../game/fogMemory.js';
+import { entranceYaw, siteContext } from './siteContext.js';
+import { getRememberedSalvageNode, getRememberedScrapField } from '../../game/fogMemory.js';
 import { LAUNCHPAD_STACK, parkedStackPose } from '../../game/launchpadStack.js';
 import {
   computeBuildingPartTransform,
@@ -1214,10 +1215,17 @@ export const entityPassMethods = {
         const snTx = sn.tx ?? Math.floor(sn.x / TILE_SIZE);
         const snTz = sn.tz ?? Math.floor(sn.z / TILE_SIZE);
         if (!this._isBuildingExplored(sim, snTx, snTz, 1, 1)) continue;
-        const factionColors =
-          sn.owner >= 0 ? this._getEntityTeamColors(sim, { team: sn.owner }) : SALVAGE_NEUTRAL_COLORS;
+        const { owner } = getRememberedSalvageNode(sim, sn, localTeam, this.ignoreFog);
+        const factionColors = owner >= 0 ? this._getEntityTeamColors(sim, { team: owner }) : SALVAGE_NEUTRAL_COLORS;
+        const yaw = entranceYaw(this.map, sn.x, sn.z);
         pushItem(
-          { id: 90000 + sn.id, yaw: sn.animPhase || 0, animPhase: sn.animPhase || 0, type: 'salvageNode' },
+          {
+            id: 90000 + sn.id,
+            yaw,
+            type: 'salvageNode',
+            animPhase: sn.id * 2.39996,
+            moving: !isRenderReducedMotion(this),
+          },
           salvageModel as { parts: ModelPartLike[] },
           true,
           inCamera,
@@ -1225,13 +1233,13 @@ export const entityPassMethods = {
           sn.x,
           sn.y ?? this.sampleTerrainHeight(sn.x, sn.z),
           sn.z,
-          0,
+          yaw,
           1,
           1,
           1,
           encodeObjectId(objCounter++),
           factionColors,
-          sn.owner >= 0 ? 1.25 : 0.7,
+          owner >= 0 ? 1.25 : 0.7,
           1.0,
           0
         );
@@ -1241,6 +1249,7 @@ export const entityPassMethods = {
     // World Scrap Yards / Salvage Fields (finite Alloy deposits scaling with remaining amount)
     const scrapFields = sim?.scrapFields || [];
     const scrapModel = this.modelLibrary?.features?.scrapPile || this.modelLibrary?.models?.scrapPile;
+    const wreck = this.modelLibrary?.features?.wreckagePile;
     if (scrapModel && Array.isArray(scrapModel.parts)) {
       for (let i = 0; i < scrapFields.length; i++) {
         const sf = scrapFields[i];
@@ -1256,7 +1265,9 @@ export const entityPassMethods = {
         const wy = sf.y ?? this.sampleTerrainHeight(wx, wz);
         const maxAmt = Math.max(1, sf.maxAmount || 3200);
         const frac = clamp(memSf.amount / maxAmt, 0, 1);
-        let sc = 0.45 + 0.55 * frac;
+        const field = !sf.isWreckagePile;
+        const chosen = !field && wreck?.parts ? wreck : scrapModel;
+        let sc = field ? 1 : 0.45 + 0.55 * frac;
         if (sf.isWreckagePile && sim?.structuralBreakups?.length && !sim.gameOver) {
           const wreck = sim.structuralBreakups.find(
             (b) => b.unit && Math.abs(b.x - wx) < 0.15 && Math.abs(b.z - wz) < 0.15
@@ -1264,10 +1275,11 @@ export const entityPassMethods = {
           if (wreck) sc *= clamp(((sim.time ?? 0) - wreck.startedAt - 0.51) * 2.4, 0, 1);
           if (sc < 0.01) continue;
         }
-        const yaw = sf.yaw ?? (i * 1.73) % (Math.PI * 2);
+        const baseYaw = sf.yaw ?? (i * 1.73) % (Math.PI * 2);
+        const yaw = field ? entranceYaw(this.map, wx, wz, baseYaw) : baseYaw;
         pushItem(
-          { id: 85000 + (sf.id ?? i), yaw, type: 'scrapPile' },
-          scrapModel as { parts: ModelPartLike[] },
+          { id: 85000 + (sf.id ?? i), yaw, type: field ? 'scrapPile' : 'wreckagePile', cargo: frac },
+          chosen as { parts: ModelPartLike[] },
           true,
           inCamera,
           inShadow,
@@ -1439,6 +1451,7 @@ export const entityPassMethods = {
     const seeps = sim?.seeps || sim?.map?.seepNodes || sim?.map?.seeps || this.map?.seepNodes || this.map?.seeps || [];
     const seepModel = this.modelLibrary?.crystals?.seep;
     if (seepModel) {
+      const banks = siteContext(this.map);
       const wrappedSeep = Array.isArray(seepModel.parts)
         ? (seepModel as { parts: ModelPartLike[] })
         : { parts: [seepModel as ModelPartLike] };
@@ -1463,7 +1476,9 @@ export const entityPassMethods = {
           wz,
           numVal(s.yaw, 0),
           1,
-          1,
+          // Mineral springs beneath a rail deck form a low shelf. Preserve
+          // the footprint, resource coordinate and crystal growth around it.
+          banks?.underRail.has(tx + tz * banks.size) ? 0.32 : 1,
           1,
           encodeObjectId(objCounter++),
           SEEP_COLORS,

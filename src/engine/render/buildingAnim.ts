@@ -451,6 +451,20 @@ export function computeBuildingPartTransform(
   const buildProg = optNum(entity.buildProgress);
   const constructing = buildProg !== undefined && buildProg < 1.0;
 
+  // The loading bed stays anchored as the remembered stockpile empties.
+  if (bType === 'scrapPile' && role === 'cargo') {
+    const fill = clamp(numVal(entity.cargo, 1), 0, 1);
+    out.sy = 0.08 + 0.92 * fill;
+    out.sx = out.sz = 0.75 + 0.25 * fill;
+    return;
+  }
+  if (bType === 'salvageNode' && role === 'ring') {
+    // Slew, brake at the unloading chute, and swing back to the stockpile.
+    const sweep = Math.sin(time * 0.41 + numVal(entity.animPhase, 0));
+    out.ry = entity.moving ? 1.12 * sweep * (1.35 - 0.35 * sweep * sweep) : 0;
+    return;
+  }
+
   // Sleeper camouflage lid / popTurret rest vs sprung posture
   if (bType === 'sleeper') {
     const concealed = isSleeperConcealed(entity);

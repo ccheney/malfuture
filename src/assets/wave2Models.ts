@@ -12,7 +12,8 @@
  *         `geovent_plume`, `cryo_leak_tank`, `street_transformer`, `logistics_drone`
  */
 
-import { TILE_SIZE, SeededRNG } from '../engine/math.js';
+import { buildEnvironmentalHazards } from './environment/sites/hazards.js';
+import { TILE_SIZE } from '../engine/math.js';
 import { MeshBuilder, VERTEX_STRIDE } from '../engine/meshBuilder.js';
 import { PALETTE, hexToRgb } from './palette.js';
 import { LAUNCHPAD_STACK } from '../game/launchpadStack.js';
@@ -2279,96 +2280,6 @@ export function buildWave2Features(): ModelMap<CpuMesh> {
     );
   })();
 
-  // 4. stealth_biopark_tree
-  const stealth_biopark_tree = (() => {
-    const body = new MeshBuilder();
-    // Cyberpunk terrace planter + luminous mist-emitter ring + gnarled Moebius canopy
-    body.addPrism(0, 0.16, 0, 8, 1.05, 1.22, 0.32, M.concrete);
-    addHoloRing(body, 0.92, 8, 0.08, 0.06, M.greenGlow, 0.34);
-    body.addCylinder(0, 1.02, 0, 0.22, 0.38, 1.56, 7, M.bark);
-    body.addPipe(
-      [
-        [0, 1.15, 0],
-        [0.58, 1.72, 0.28],
-      ],
-      0.11,
-      6,
-      M.bark
-    );
-    body.addPipe(
-      [
-        [0, 1.25, 0],
-        [-0.52, 1.78, -0.32],
-      ],
-      0.11,
-      6,
-      M.bark
-    );
-    const rng = new SeededRNG(4207);
-    const lobes: Array<[number, number, number, number, MaterialDef]> = [
-      [0, 2.08, 0, 0.92, M.foliageOlive],
-      [0.54, 1.92, 0.26, 0.68, M.foliageMid],
-      [-0.52, 1.96, -0.28, 0.72, M.foliageDeep],
-      [0.08, 2.46, 0.06, 0.66, M.foliageSun],
-    ];
-    for (const [lx, ly, lz, r, mat] of lobes) {
-      const sub = new MeshBuilder();
-      sub.addPrism(0, 0, 0, 7, r * 0.78, r, r * 0.92, mat);
-      body.merge(sub, lx, ly, lz, rng.range(-0.1, 0.1), rng.range(0, 6.28), rng.range(-0.1, 0.1));
-    }
-    return makeModel('stealth_biopark_tree', { body: makePart(body, [0, 0, 0], null, M.foliageOlive) });
-  })();
-
-  // 5. geovent_plume
-  const geovent_plume = (() => {
-    const body = new MeshBuilder();
-    body.addPrism(0, 0.22, 0, 8, 1.15, 1.56, 0.44, M.basalt);
-    body.addPrism(0, 0.48, 0, 8, 0.82, 1.15, 0.28, M.rust);
-    body.addCylinder(0, 0.38, 0, 0.64, 0.46, 0.44, 8, M.orangeGlow);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      body.addPrism(Math.cos(a) * 0.96, 0.56, Math.sin(a) * 0.96, 5, 0.14, 0.32, 0.68, {
-        ...M.basalt,
-        rot: [Math.sin(a) * 0.25, -a, -Math.cos(a) * 0.25],
-      });
-    }
-    return makeModel('geovent_plume', { body: makePart(body, [0, 0, 0], null, M.basalt) });
-  })();
-
-  // 6. cryo_leak_tank — armored sub-zero pressurized tank + frosted containment sight-glass & ruptured valve
-  const cryo_leak_tank = (() => {
-    const body = new MeshBuilder();
-    // Heavy steel skid base runners + end cradles
-    body.addBeveledBox(0, 0.1, 0, 1.52, 0.2, 1.66, 0.04, M.steel);
-    body.addBeveledBox(0, 0.28, -0.58, 1.24, 0.24, 0.22, 0.03, M.gunmetal);
-    body.addBeveledBox(0, 0.28, 0.58, 1.24, 0.24, 0.22, 0.03, M.gunmetal);
-    // Horizontal pressurized insulated cryogenic cylinder + ribbed bands + amber pressure end-cap
-    body.addCylinder(0, 0.7, 0, 0.56, 0.56, 1.84, 10, { ...M.chalk, axis: 'z' });
-    body.addCylinder(0, 0.7, -0.84, 0.28, 0.56, 0.22, 10, { ...M.gunmetal, axis: 'z' });
-    body.addCylinder(0, 0.7, 0.84, 0.28, 0.56, 0.22, 10, { ...M.amberGlow, axis: 'z' });
-    body.addCylinder(0, 0.7, -0.28, 0.6, 0.6, 0.14, 10, { ...M.gunmetal, axis: 'z' });
-    body.addCylinder(0, 0.7, 0.28, 0.6, 0.6, 0.14, 10, { ...M.gunmetal, axis: 'z' });
-    // Glowing sub-zero coolant sight-glass manifold & ruptured side valve pipe
-    body.addBox(0, 1.18, 0, 0.42, 0.22, 0.88, M.gunmetal);
-    body.addBox(0, 1.24, 0, 0.24, 0.16, 0.74, M.cyanGlow);
-    body.addBox(0.54, 0.58, 0.22, 0.18, 0.22, 0.92, M.cyanGlow);
-    body.addCylinder(0.68, 0.36, 0.44, 0.14, 0.2, 0.58, 8, { ...M.steel, rot: [0.65, 0.35, -0.85] });
-    return makeModel('cryo_leak_tank', { body: makePart(body, [0, 0, 0], null, M.chalk) });
-  })();
-
-  // 7. street_transformer
-  const street_transformer = (() => {
-    const body = new MeshBuilder();
-    body.addBeveledBox(0, 0.12, 0, 1.48, 0.24, 1.18, 0.05, M.concrete);
-    body.addBeveledBox(0, 0.66, 0, 1.16, 0.88, 0.88, 0.06, M.gunmetal);
-    addHazardStrip(body, 0, 0.34, 0.46, 1.04, 0.12, 0.05, 4, 'x');
-    for (const sx of [-0.32, 0, 0.32]) {
-      body.addCylinder(sx, 1.24, 0, 0.09, 0.12, 0.34, 6, M.chalk);
-      body.addCylinder(sx, 1.42, 0, 0.06, 0.06, 0.14, 6, M.amberGlow);
-    }
-    return makeModel('street_transformer', { body: makePart(body, [0, 0, 0], null, M.gunmetal) });
-  })();
-
   // 8. logistics_drone
   const logistics_drone = (() => {
     const body = new MeshBuilder();
@@ -2408,10 +2319,7 @@ export function buildWave2Features(): ModelMap<CpuMesh> {
     wonder_stage1,
     wonder_stage2,
     wonder_stage3,
-    stealth_biopark_tree,
-    geovent_plume,
-    cryo_leak_tank,
-    street_transformer,
+    ...buildEnvironmentalHazards(),
     logistics_drone,
   };
 }

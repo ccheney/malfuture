@@ -1,3 +1,5 @@
+import { siteContext } from './siteContext.js';
+import { makeSiteGround } from './siteGround.js';
 import { releaseHomeworld } from './homeworld.js';
 import { maglevClearance } from '../../game/map/maglevClearance.js';
 import { BIOME, fbm2D, hash2D } from '../../game/map/constants.js';
@@ -72,7 +74,7 @@ class Facets {
   constructor(color: Point) {
     this.color = color;
   }
-  triangle(a: Point, b: Point, c: Point, shade: number, blade?: Point) {
+  triangle(a: Point, b: Point, c: Point, shade: number, blade?: Point, trim?: Point) {
     const ux = b[0] - a[0],
       uy = b[1] - a[1],
       uz = b[2] - a[2];
@@ -100,17 +102,17 @@ class Facets {
       data[offset++] = blade ? 0.83 : ny / len;
       data[offset++] = blade ? (nz / len) * 0.39 : nz / len;
       const tip = blade && i === 2;
-      data[offset++] = blade ? (a[0] + b[0]) * 0.5 : 0;
+      data[offset++] = blade ? (a[0] + b[0]) * 0.5 : trim ? (a[0] + b[0] + c[0]) / 3 : 0;
       data[offset++] = tip ? 1 : 0;
-      const pigment = blade ?? this.color;
+      const pigment = blade ?? trim ?? this.color;
       const intensity = shade * (blade ? (tip ? 1.51 : 0.58) : 1);
       data[offset++] = pigment[0] * intensity;
       data[offset++] = pigment[1] * intensity;
       data[offset++] = pigment[2] * intensity;
-      data[offset++] = blade ? 3 : 2;
+      data[offset++] = blade ? 3 : trim ? 4 : 2;
       // Blades carry height here for wind and placement. Rocks carry specular weight.
       data[offset++] = blade ? c[1] - (a[1] + b[1]) * 0.5 : 0.04;
-      data[offset++] = blade ? (a[2] + b[2]) * 0.5 : 0;
+      data[offset++] = blade ? (a[2] + b[2]) * 0.5 : trim ? (a[2] + b[2] + c[2]) / 3 : 0;
     }
     this.count += 3;
   }
@@ -185,6 +187,10 @@ export function buildTerrainRelief(map: RenderMapLike) {
   const offsets = new Uint32Array(span * span + 1);
   const dry = theme === 'arid' || theme === 'volcanic' || theme === 'urban_scrub';
   const plan = map.moisture && getLandscapePlan(map);
+  const sites = siteContext(map);
+  const apron = sites?.sites.size
+    ? makeSiteGround(map, sites, (a, b, c, color) => mesh.triangle(a, b, c, 1, undefined, color))
+    : null;
   const [leaf, straw, shadeLeaf] = grasses[theme] ?? grasses.urban_scrub;
   const rush: Point = [0.48, 0.61, 0.215];
   const sedge: Point = [0.68, 0.54, 0.23];
@@ -205,6 +211,7 @@ export function buildTerrainRelief(map: RenderMapLike) {
         }
         continue;
       }
+      if (sites?.lanes[i]) continue;
       const cover = plan?.cover[i] ?? 0;
       if (cover < -0.7) continue;
       const patch = fbm2D(x * 0.09 + z * 0.06, z * 0.23 - x * 0.16, seed + 99, 2);
@@ -287,7 +294,14 @@ export function buildTerrainRelief(map: RenderMapLike) {
       return null;
     }
     const n = fbm2D(x * 0.14, z * 0.14, seed + 371);
-    const lift = 0.79 + Math.floor(n * 5) * 0.68 + hash2D(x, z, seed) * 0.68;
+    // Leave the physical scarp intact. Taper only the extra rock cap and
+    // pull loose talus out of sightlines to adjacent points of interest.
+    const clearance = sites?.clearance[idx] ?? 0;
+    if (clearance > 93) {
+      caps.set(idx, null);
+      return null;
+    }
+    const lift = (0.79 + Math.floor(n * 5) * 0.68 + hash2D(x, z, seed) * 0.68) * Math.max(0.24, 1 - clearance / 215);
     const pt: Point = [(x + 0.5) * TILE_SIZE, heights![idx] + lift, (z + 0.5) * TILE_SIZE];
     caps.set(idx, pt);
     return pt;
@@ -321,6 +335,7 @@ export function buildTerrainRelief(map: RenderMapLike) {
       point(1.16 + j * 0.16, bed - 1.35, skew),
     ];
     edges.set(key, col);
+    if ((sites?.clearance[x + z * size] ?? 0) > 76) return col;
     if (r > 0.14) {
       const spur = r > 0.65;
       mesh.shard(
@@ -401,6 +416,10 @@ export function buildTerrainRelief(map: RenderMapLike) {
         for (let x = cx * CHUNK - 1; x < endX; x++) {
           square(x, z);
           scatterGrass(x, z);
+          if (apron && sites && x >= 0 && z >= 0) {
+            const site = sites.sites.get(x + z * size);
+            if (site) apron(site);
+          }
         }
     }
   offsets[span * span] = mesh.count;

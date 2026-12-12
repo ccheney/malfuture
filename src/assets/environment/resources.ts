@@ -2,8 +2,9 @@
 // local to the existing resource instance. The collector still reads the
 // original footprint, depletion state and crystal type.
 import type { MeshBuilder, MeshVec3 } from '../../engine/meshBuilder.js';
+import { facet } from './sites/fittings.js';
 import { PALETTE } from '../palette.js';
-import { Workshop, ink, iron, steel, brass, amber, copper, soil, leaf, paint } from './workshop.js';
+import { Workshop, iron, steel, brass, amber, copper, soil, leaf, paint } from './workshop.js';
 
 export function reef(electric: boolean) {
   const m = new Workshop();
@@ -63,41 +64,56 @@ export function reef(electric: boolean) {
 }
 
 export function mineralSpring() {
-  const m = new Workshop(),
-    sulphur = paint([0.701, 0.831, 0.227], 0.46),
-    jade = paint([0.094, 0.594, 0.326], 0.52);
-  m.drum(0, 0, -0.042, 0.937, 0.186, iron, 11, 1.07, 0.79);
-  m.drum(0, 0.093, -0.042, 0.749, 0.052, jade, 11, 0.82, 0.79);
-  m.drum(0, 0.128, -0.042, 0.443, 0.045, sulphur, 9, 0.535, 0.69);
-  for (let i = 0; i < 9; i++) {
-    const a = i * 0.698,
-      r = 0.863 + 0.136 * Math.cos(i * 1.52),
-      h = 0.211 + (i % 3) * 0.125;
-    const x = Math.cos(a) * r,
-      z = Math.sin(a) * r * 0.815;
-    m.addPrism(x, 0.037, z, 5, 0.169, 0.335, h, { ...ink, topOffsetX: x * 0.12, aspectZ: 0.86, angleOffset: a });
-    m.drum(x * 1.12, 0.039 + h / 2, z, 0.169, 0.039, i % 3 ? leaf : soil, 5, 0.186);
-    if (i % 2 === 0) m.drum(x * 0.77, 0.165, z * 0.77, 0.036, 0.24, sulphur, 5, 0.091);
+  // A fault exposing the mother vein. Its crystal fans grow along two
+  // opposing banks, leaving the bright liquid at the bottom visible.
+  const m = new Workshop();
+  const jade = paint([0.063, 0.347, 0.222], 0.18);
+  const aquifer = paint([0.141, 0.762, 0.424], 0.48);
+  const crystal = paint([0.254, 0.819, 0.371], 0.42);
+  const tip = paint([0.716, 1, 0.543], 0.85);
+  const shale = paint([0.163, 0.223, 0.232]);
+  for (let j = 0; j < 3; j++) {
+    const x = (j - 1) * 0.594,
+      z = 0.181 * Math.sin(j * 2.17),
+      r = j === 1 ? 0.677 : 0.472;
+    m.addPrism(x, 0.012, z, 7, r, r * 1.184, 0.217, { ...shale, aspectZ: 0.881, angleOffset: j });
+    m.addPrism(x, 0.133 + 0.014 * j, z, 7, r * 0.831, r * 0.958, 0.088, { ...jade, aspectZ: 0.842, angleOffset: j });
+    m.addPrism(x, 0.181 + 0.014 * j, z, 7, r * 0.623, r * 0.768, 0.028, { ...aquifer, aspectZ: 0.627, angleOffset: j });
+  }
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      const x = (i - 3) * 0.301;
+      const z = s * (0.612 - 0.181 * x * x) + 0.096 * Math.sin(i * 1.523);
+      const a = i * 2.33 + s * 0.473;
+      const h = (1 + Math.sin(a)) * 0.092 + 0.178;
+      m.addPrism(x, h * 0.34, z, 5, 0.21, 0.32, h, {
+        ...shale,
+        topOffsetX: 0.067 * x,
+        topOffsetZ: 0.063 * s,
+        angleOffset: a,
+      });
+      facet(m, x, 0.117, z + 0.203 * s, 0.207, 0.198, 0.029, soil, jade, a);
+      if ((i < 3 && s < 0) || (i > 4 && s > 0)) {
+        const h1 = 0.531 + 0.426 * Math.cos(a * 0.73) ** 2;
+        const ox = 0.22 * x,
+          oz = 0.167 * s;
+        m.addPrism(x, h1 * 0.5 + 0.166, z, 5, 0.116, 0.169, h1, {
+          ...crystal,
+          topOffsetX: ox,
+          topOffsetZ: oz,
+          angleOffset: a,
+        });
+        m.addPrism(x + ox, h1 + 0.295, z + oz, 5, 0, 0.117, 0.268, {
+          ...tip,
+          topOffsetX: ox * 0.45,
+          topOffsetZ: oz * 0.43,
+          angleOffset: a,
+        });
+        facet(m, x - 0.144, h, z + 0.049, 0.093, h1 * 0.56, -0.067, crystal, tip, a);
+      } else facet(m, x, 0.198, z - 0.145 * s, 0.096, 0.248, 0.16 * x, jade, crystal, a);
+    }
   }
   return m;
-}
-
-export function recyclingHardware(base: MeshBuilder, rotor: MeshBuilder) {
-  for (let n = 0; n < 3; n++) {
-    const a = (n * 2 * Math.PI) / 3;
-    const cell = new Workshop();
-    cell.box(0, 0.402, 1, 0.469, 0.381, 0.493, iron);
-    cell.box(0, 0.609, 1, 0.517, 0.064, 0.534, copper);
-    cell.plate(0, 0.418, 1.249, 0.38, 0.111, amber);
-    cell.beam([0, 0.621, 1], [0, 1.157, 0.284], 0.116, steel);
-    cell.box(0, 0.914, 0.639, 0.143, 0.087, 0.174, brass);
-    base.merge(cell, 0, 0, 0, 0, a, 0);
-    const arm = new Workshop();
-    arm.box(0, 0.024, 0.354, 0.097, 0.116, 0.578, iron);
-    arm.box(0.114, 0.046, 0.623, 0.368, 0.133, 0.097, steel, -0.31);
-    arm.box(0.161, 0.049, 0.677, 0.187, 0.083, 0.027, amber, -0.31);
-    rotor.merge(arm, 0, 0, 0, 0, a, 0);
-  }
 }
 
 export function recoveryCache(m: MeshBuilder) {

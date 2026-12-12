@@ -21,7 +21,8 @@ import {
   type VisibilitySimLike,
   type VisibilityUnitLike,
 } from '../../game/visibilityHelpers.js';
-import { emitSiteMarking, siteMarkingFocus } from './siteMarkings.js';
+import { entranceYaw } from './siteContext.js';
+import { emitSiteMarking, isSiteMarkingCapturing, siteMarkingFocus } from './siteMarkings.js';
 import {
   beginFxOverlayBlend,
   emitFxBillboard,
@@ -1434,7 +1435,7 @@ export const fxPrimitivesMethods = {
     time: number
   ): void {
     // 5. Salvage Relay loading-bay ground marking (remembered owner and capture under fog)
-    //    + Explored Scrap Field Ticks + Tiered Yard Brackets
+    //    + Focused Scrap Fields + Tiered Yard Brackets
     const salvageList = sim?.salvageNodes || [];
     const relayTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
     for (let i = 0; i < salvageList.length; i++) {
@@ -1446,12 +1447,13 @@ export const fxPrimitivesMethods = {
       const y = (sn.y ?? this.sampleTerrainHeight(sn.x, sn.z)) + 0.07;
       const mem = getRememberedSalvageNode(sim, sn, relayTeam, this.ignoreFog);
       const focus = siteMarkingFocus(uiState, 'salvage_relay', sn.id);
+      if (mem.owner < 0 && !isSiteMarkingCapturing(mem) && !focus.selected && !focus.hovered) continue;
       emitSiteMarking(
         (...args) => this._pushFxQuadRaw(...args),
         sn.x,
         y,
         sn.z,
-        0,
+        entranceYaw(this.map, sn.x, sn.z),
         'relay',
         {
           owner: mem.owner,
@@ -1464,11 +1466,21 @@ export const fxPrimitivesMethods = {
       );
     }
 
-    // Explored Scrap Field industrial caution ticks & Tier 2-4 Construction Yard architectural brackets
-    const scrapList = sim?.scrapFields || [];
-    for (let i = 0; i < scrapList.length; i++) {
+    // Only resolve a scrap field under inspection. Its visible stockpile
+    // already communicates the resource when no one is interacting with it.
+    const hover = uiState?.hoveredMapObject;
+    const selection = uiState?.selectedMapObject;
+    const scrapList = (hover?.kind === 'scrap_field' || selection?.kind === 'scrap_field') && sim?.scrapFields;
+    for (let i = 0; scrapList && i < scrapList.length; i++) {
       const sf = scrapList[i];
-      if (!sf) continue;
+      if (
+        !sf ||
+        !(
+          (hover?.kind === 'scrap_field' && hover.id === sf.id) ||
+          (selection?.kind === 'scrap_field' && selection.id === sf.id)
+        )
+      )
+        continue;
       const sx = sf.x ?? ((sf.tx ?? 0) + 0.5) * TILE_SIZE;
       const sz = sf.z ?? ((sf.tz ?? 0) + 0.5) * TILE_SIZE;
       const tx = sf.tx ?? Math.floor(sx / TILE_SIZE);
@@ -1479,7 +1491,7 @@ export const fxPrimitivesMethods = {
       const sy = (sf.y ?? this.sampleTerrainHeight(sx, sz)) + 0.06;
       const frac = clamp(memSf.amount / Math.max(1, sf.maxAmount || 3200), 0, 1);
       const r = 1.95 * (0.45 + 0.55 * frac);
-      pushAlignedGroundQuad(this, sx, sy, sz, r, r, PALETTE.fx.explosionCore, 0.65, 0.42, 14.0, 1, 0.0, frac);
+      pushAlignedGroundQuad(this, sx, sy, sz, r, r, PALETTE.fx.explosionCore, 0.39, 0.52, 14.0, 0, 0.0, frac);
     }
 
     const yardBldgs = sim?.buildings || [];

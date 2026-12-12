@@ -104,62 +104,92 @@ void main() {
     float mote = 0.90 + 0.10 * sin(vUv.y * 14.0 - uTime * 1.1 + vUv.x * 7.0);
     alpha *= crossFade * lengthFade * mote;
   } else if (mode >= 9.5 && mode < 10.5) {
-    // Mode 10: cel-inked sub-zero crystalline cryo-coolant ice slick (sharp frost shards + fracture veins, zero blurry blobs)
-    vec2 p = vUv * 2.0 - 1.0;
-    float d = length(p);
-    if (d > 1.0) discard;
-    float ang = atan(p.y, p.x);
-    float tri6 = abs(fract(ang * (6.0 / 6.2831853) + 0.15) - 0.5) * 2.0;
-    float tri9 = abs(fract(ang * (9.0 / 6.2831853) - 0.35) - 0.5) * 2.0;
-    float jaggedEdge = 0.74 + 0.11 * tri6 + 0.07 * tri9 + 0.04 * sin(ang * 3.0 + 0.9);
-    float inside = 1.0 - smoothstep(jaggedEdge - 0.025, jaggedEdge, d);
-    if (inside < 0.01) discard;
-
-    // Crisp comic-ink outer frost border + frosty white-cyan rime edge
-    float inkBorder = smoothstep(jaggedEdge - 0.045, jaggedEdge - 0.015, d) * inside;
-    float rimeBand = smoothstep(jaggedEdge - 0.13, jaggedEdge - 0.045, d) * inside;
-
-    // Angular crystalline fracture veins across 3 crystal lattice planes
-    vec2 r1 = vec2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866);
-    vec2 r2 = vec2(p.x * 0.5 + p.y * 0.866, -p.x * 0.866 + p.y * 0.5);
-    float v1 = abs(fract(p.x * 3.1 + p.y * 1.7 + sin(p.y * 4.5) * 0.12) - 0.5) * 2.0;
-    float v2 = abs(fract(r1.x * 2.8 - r1.y * 1.9 + cos(r1.y * 4.0) * 0.10) - 0.5) * 2.0;
-    float v3 = abs(fract(r2.x * 2.5 + r2.y * 2.2) - 0.5) * 2.0;
-    float veinDist = min(v1, min(v2, v3));
-    float fracture = (1.0 - smoothstep(0.018, 0.055, veinDist)) * inside;
-    float highlightVein = (1.0 - smoothstep(0.015, 0.042, max(0.0, veinDist - 0.022))) * inside;
-
-    // Subtle animated cryogenic liquid shimmer near ruptured tank center
-    float corePool = 1.0 - smoothstep(0.08, 0.42, d);
-    float chillWave = 0.5 + 0.5 * sin(d * 20.0 - uTime * 2.2 + ang * 2.0);
-    vec3 deepIce = mix(vColor * 0.55, vec3(0.12, 0.48, 0.72), 0.55);
-    vec3 midIce = mix(vColor, vec3(0.46, 0.90, 1.0), 0.45);
-    vec3 frostWhite = vec3(0.86, 0.98, 1.0);
-
-    col = mix(deepIce, midIce, corePool * 0.65 + rimeBand * 0.45 + chillWave * 0.18);
-    col = mix(col, frostWhite, clamp(rimeBand * 0.82 + highlightVein * 0.62 + corePool * chillWave * 0.25, 0.0, 1.0));
-    col = mix(col, vec3(0.05, 0.14, 0.24), fracture * 0.48);
-    col = mix(col, uInkColor, inkBorder * 0.88);
-    col *= 1.0 + emissive * (corePool * 0.35 + rimeBand * 0.25);
-
-    float glazeAlpha = (0.18 + corePool * 0.22) * inside;
-    alpha *= clamp(glazeAlpha + rimeBand * 0.44 + fracture * 0.24 + inkBorder * 0.55, 0.0, 0.82);
+    // One continuous spill. Fractured edges, pale ice shelves and thin
+    // dark cuts meet the ground without a circular edge or concentric pool.
+    vec2 p = 2.*vUv-1.;
+    float t = vRadarParam.x;
+    float seed = vRadarParam.y;
+    vec2 axis = vec2(cos(seed),sin(seed));
+    p = mat2(axis,vec2(-axis.y,axis.x))*p;
+    vec2 flow = p+vec2(.09*sin(9.*p.y+.4),.072*sin(13.*p.x-6.*p.y));
+    float edge = .729-length(flow*vec2(.91,1.24));
+    edge = max(edge,.235-length((p-vec2(.39,-.45))*vec2(.75,1.)));
+    edge -= .041*abs(cos(p.x*33.-p.y*9.));
+    float aa=clamp(fwidth(edge),.011,.08);
+    float wet=smoothstep(-aa,aa,edge);
+    float ink=1.-smoothstep(.0,.025+aa,edge);
+    float rime=1.-smoothstep(.013,.112,edge);
+    vec2 grid=abs(fract(mat2(3.1,-3.4,4.6,2.1)*p+.18*sin(flow.yx*8.))-.5);
+    float cracks=1.-smoothstep(.0,.044,min(grid.x,grid.y));
+    float sheen=smoothstep(.67,.81,sin(25.*p.x-7.*p.y+.6*sin(flow.y*7.)-1.12*t));
+    vec3 pool=mix(vec3(.044,.265,.338),vec3(.16,.56,.64),smoothstep(.16,.24,edge));
+    pool=mix(pool,vec3(.68,.943,.978),rime*.85+sheen*.14);
+    col=mix(pool,uInkColor,ink*.79+cracks*.22);
+    alpha*=wet*clamp(.39+cracks*.29+sheen*.18+rime*.43,0.,1.);
   } else if (mode >= 10.5 && mode < 11.5) {
-    // Mode 11: Stealth Bio-Park — crisp translucent tactical canopy ring + delicate botanical veins
-    vec2 p = vUv * 2.0 - 1.0;
-    float d = length(p);
-    if (d > 1.0) discard;
-    float ang = atan(p.y, p.x);
-    float organicR = 0.92 + 0.03 * sin(ang * 6.0 + 0.5) + 0.02 * cos(ang * 4.0);
-    float inside = 1.0 - smoothstep(organicR - 0.03, organicR, d);
-    float outerRing = smoothstep(organicR - 0.075, organicR - 0.035, d) * inside;
-    float segDash = smoothstep(0.18, 0.32, fract(ang * 12.0 / 6.2831853 + uTime * 0.06));
-    float innerRing = (1.0 - smoothstep(0.012, 0.030, abs(d - 0.64))) * (0.35 + 0.65 * segDash);
-    float veinWave = abs(sin(ang * 6.0 + d * 4.2 - uTime * 0.45));
-    float veins = (1.0 - smoothstep(0.03, 0.14, veinWave)) * smoothstep(0.18, 0.62, d) * inside * 0.38;
-    float lightWash = (1.0 - smoothstep(0.0, organicR, d)) * 0.14;
-    col = mix(col * 0.92, vec3(0.54, 1.0, 0.80), clamp(outerRing * 0.65 + innerRing * 0.45 + veins * 0.4, 0.0, 1.0));
-    alpha *= clamp(lightWash + outerRing * 0.76 + innerRing * 0.42 + veins, 0.0, 0.82);
+    // Broken shafts of light under the canopy slide over moss and soil.
+    vec2 p=vUv*2.-1.;
+    float seed=vRadarParam.y;
+    float phase=vRadarParam.x*.39+seed;
+    vec2 dapple=mat2(.753,-.659,.659,.753)*p;
+    dapple.x+=.058*cos(p.y*8.+phase);
+    float leaves=sin(dapple.y*27.+seed)*cos(dapple.x*14.+phase);
+    float shade=sin(dapple.x*19.+sin(dapple.y*6.+phase))*.5+.5;
+    float cover=1.-smoothstep(.35,.99,length(p)+.12*leaves);
+    float slit=smoothstep(.69,.87,shade+leaves*.15);
+    col=mix(vec3(.034,.153,.142),vec3(.521,.828,.402),slit);
+    alpha*=cover*(.31+.34*slit+.17*leaves);
+  } else if (mode >= 15.5 && mode < 16.5) {
+    // Focused or actively discharging sites only. Narrow broken ticks
+    // terminate at the actual influence radius. The middle remains clear.
+    vec2 p = vUv*2.-1.;
+    vec2 q=abs(p);
+    float d=length(p);
+    float tick=min(min(q.x,q.y),abs(q.x-q.y)*.707);
+    float aa=clamp(fwidth(d),.004,.04);
+    float flank=1.-smoothstep(.072,.128,tick);
+    float shaft=1.-smoothstep(.002,.009+aa,tick);
+    float cap=1.-smoothstep(.001,.008+aa,abs(d-.965+.19*tick));
+    float span=smoothstep(.87,.91,d)*(1.-smoothstep(.961,.965+aa,d));
+    float tip = cap*flank;
+    col=mix(vColor,vec3(.91,1.,.95),.63*shaft);
+    alpha*=max(tip,shaft*span);
+  } else if (mode >= 16.5 && mode < 17.5) {
+    // A folded leaf catches light on one side of its midrib.
+    vec2 p=vUv*2.-1.;
+    p.y+=.41*p.x;
+    float d=abs(p.y+.25*p.x*p.x)+.65*p.x*p.x;
+    float aa=clamp(fwidth(d),.009,.52);
+    vec3 leaf=mix(vColor*.58,vColor*1.24,smoothstep(-.1,.11,p.y));
+    col=mix(leaf,FX_INK,smoothstep(.36,.57,d)*.78);
+    alpha*=1.-smoothstep(.56-aa,.56+aa,d);
+  } else if (mode >= 17.5 && mode < 18.5) {
+    // Scanning fins contained inside the portal jambs.
+    vec2 p=vUv*2.-1.;
+    float shutter=fract(vUv.y*6.-uTime*.57);
+    float line=1.-smoothstep(.03,.16,shutter);
+    float lens=1.-smoothstep(.0,.27,abs(abs(p.x)-.84));
+    col=mix(vColor,vec3(.82,.64,1.),smoothstep(.06,.91,vUv.y));
+    alpha*=(.14+.45*line+.58*lens)*(1.-smoothstep(.9,1.,abs(p.y)));
+  } else if (mode >= 18.5 && mode < 19.5) {
+    // Steam tears away in inked, pressure-driven curls.
+    vec2 p=vec2(vUv.x*2.-1.,vUv.y);
+    float steam=sin(p.y*15.-uTime*4.)*.17+cos(p.y*26.+p.x*6.-uTime*6.)*.09;
+    float span=.24+.51*p.y;
+    float d=abs(p.x+steam*p.y*1.12)-span-.10*sin(p.y*25.-uTime*8.+p.x*5.);
+    float w=clamp(fwidth(d),.012,.32);
+    vec3 vapor=mix(vec3(.49,.58,.64),vec3(.84,.92,.96),smoothstep(-.22,-.17,d));
+    col=mix(vColor*1.38,vapor,smoothstep(.09,.38,p.y+steam*.37));
+    col=mix(col,FX_INK,smoothstep(-w,.01,d)*.48);
+    alpha*=(1.-smoothstep(-w,w,d))*(1.-smoothstep(.25,1.,p.y))*(.92+.34*steam);
+  } else if (mode >= 19.5 && mode < 20.5) {
+    // Discharge runs along (not across) the span between two terminals.
+    float h=vUv.y;
+    float taper=4.*h*(1.-h);
+    float arc=abs(fract(4.*h+.51*sin(uTime*5.41))-.5)-.25;
+    float branch=abs(fract(7.*h-.31*cos(uTime*3.55))-.5)-.25;
+    float d=abs(vUv.x*2.-1.+(1.61*arc+.79*branch)*taper);
+    celStroke(d/(.13+.092*taper),vec3(.92,.99,1.),col,alpha);
   } else if (mode >= 11.5 && mode < 12.5) {
     // Mode 12: high-voltage electrical spark / arc
     float taper = 1.0-abs(vUv.x*2.0-1.0);

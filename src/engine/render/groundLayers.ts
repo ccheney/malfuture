@@ -167,8 +167,8 @@ export interface GroundLightSyncResult {
 }
 
 /**
- * Inner edge of the cover ring's texel band as a fraction of the decal radius (#112). The atlas
- * draws the ring at 0.88 with its ink edge and cardinal brackets inside 0.74..1.0.
+ * Reserve a narrow band for broken windbreaks at the edge of a cover field (#112).
+ * The centre stays free for site materials and geometry.
  */
 export const COVER_RING_INNER_NORM = 0.74;
 
@@ -494,19 +494,16 @@ export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Ar
       const r = Math.hypot(cx, cy) * 2.0; // 0 at center, 1 at edge
       const ang = Math.atan2(cy, cx);
 
-      // 0. COVER_PERIMETER: dashed perimeter ring + cardinal brackets (#112). R is the cyan core,
-      // G a wider dark ink edge drawn under it so the ring reads under a lit kit.
+      // 0. Scattered ends of a buried windbreak. The intervening ground
+      // stays bare; the exact protection range belongs to the inspector.
       {
-        const ringBand = 1.0 - smoothstep(0.022, 0.052, Math.abs(r - 0.88));
-        const inkBand = 1.0 - smoothstep(0.045, 0.085, Math.abs(r - 0.88));
-        const dashMask = Math.sin(ang * 12.0) > -0.15 ? 1.0 : 0.14;
-        const cardinalTick =
-          Math.abs(Math.cos(ang * 2.0)) > 0.96 && r >= 0.78 && r <= 0.88
-            ? 1.0 - smoothstep(0.02, 0.05, Math.abs(Math.sin(ang * 2.0)))
-            : 0.0;
-        const outline = Math.max(ringBand * dashMask, cardinalTick * 0.85);
-        const edge = Math.max(inkBand * dashMask, cardinalTick);
-        setTilePixel(DECAL_ID.NONE, lx, ly, outline * 0.9, edge * 0.85, 0.2, edge * 0.8);
+        const bed = Math.abs(cy) - 0.39 - cx * 0.055;
+        const scatter = vnoise(u * 17.0 + 0.4, v * 6.0);
+        const ledge = Math.abs(bed + (scatter - 0.5) * 0.052);
+        const broken = smoothstep(0.38, 0.62, scatter) * (1 - smoothstep(0.195, 0.29, Math.abs(cx)));
+        const ink = (1 - smoothstep(0.019, 0.048, ledge)) * broken;
+        const glint = (1 - smoothstep(0.008, 0.018, ledge)) * broken;
+        setTilePixel(DECAL_ID.NONE, lx, ly, glint, ink, 0, ink);
       }
 
       // 1. PARKING_BAY: parallel stalls & wheel stops
@@ -542,16 +539,23 @@ export function buildProceduralDecalAtlas(atlasSize = DECAL_ATLAS_SIZE): Uint8Ar
         setTilePixel(DECAL_ID.HELIPAD_H, lx, ly, paint, inkRing * 0.55, 0.35, Math.max(paint * 0.94, inkRing * 0.45));
       }
 
-      // 3. HAZARD_CHEVRON_RING: crisp radial warning chevron perimeter ring
+      // 3. The packed hazard slot carries material masks, one per
+      // channel. A geothermal fracture, cable trenches and ice feathers
+      // share the same texture fetch, never a repeated warning perimeter.
       {
-        const inRing = smoothstep(0.56, 0.61, r) * (1.0 - smoothstep(0.84, 0.89, r));
-        const stripe = Math.abs((((((ang / (Math.PI * 2)) * 16.0 + r * 3.0) % 1.0) + 1.0) % 1.0) - 0.5) * 2.0;
-        const chevron = smoothstep(0.42, 0.54, stripe) * inRing;
-        const border =
-          1.0 - smoothstep(0.02, 0.045, Math.abs(r - 0.57)) + (1.0 - smoothstep(0.02, 0.045, Math.abs(r - 0.87)));
-        const inkMask = clamp(border * 0.8 + (inRing - chevron) * 0.55, 0, 1);
-        const alpha = clamp(Math.max(chevron, border * 0.85), 0, 1);
-        setTilePixel(DECAL_ID.HAZARD_CHEVRON_RING, lx, ly, chevron, inkMask, 0.65, alpha);
+        const grit = vnoise(u * 17, v * 17);
+        const wear = vnoise(u * 5 + 12.7, v * 5 + 1.4);
+        const fade = 1 - smoothstep(0.49, 0.91, r + (wear - 0.5) * 0.32);
+        const ridge = Math.abs(cy + 0.56 * cx + (wear - 0.5) * 0.33 + (grit - 0.5) * 0.13);
+        const spur = Math.abs(cy - 1.6 * cx + 0.12 + (grit - 0.5) * 0.17);
+        const heat = (1 - smoothstep(0.006, 0.036, Math.min(ridge, spur))) * fade;
+        const trenches = Math.abs(Math.abs(cx - 0.058) - 0.097);
+        const service = (1 - smoothstep(0.01, 0.031, trenches)) * smoothstep(-0.25, -0.1, cy);
+        const rail = Math.abs(cy + 0.14) < 0.044 && cx < 0 ? 0.79 : 0;
+        const ducts = Math.max(service, rail) * smoothstep(0.21, 0.59, grit) * fade;
+        const frost = smoothstep(0.42, 0.66, 0.65 * wear + 0.35 * grit) * fade;
+        const soot = fade * (0.35 + grit * 0.38 + wear * 0.27);
+        setTilePixel(DECAL_ID.HAZARD_CHEVRON_RING, lx, ly, heat, ducts, frost, soot);
       }
 
       // 4. SCORCH_MARK: charred soot radial splatter + rays
@@ -1884,8 +1888,8 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
     }
   });
 
-  // 4. Explicit map hazard anchors (always ensure warning chevron rings in exact hazard family hues)
-  const stampHazardRing = (
+  // 4. Explicit map hazard anchors. The hue selects the material channel.
+  const stampHazardTrace = (
     items: Array<Record<string, unknown>> | undefined,
     hueId: number,
     stain: number,
@@ -1907,7 +1911,7 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
         radCode,
         DECAL_ID.HAZARD_CHEVRON_RING,
         hueId,
-        0,
+        typeof h.yaw === 'number' ? h.yaw : i * (hueId === DECAL_HUE_ID.EMP ? 1.57 : 1.1),
         stain,
         wetPad,
         false
@@ -1915,9 +1919,9 @@ export function bakeGroundDecalMap(state: GroundLayersState, map: RenderMapLike 
     }
   };
 
-  stampHazardRing(map.geoVents, DECAL_HUE_ID.HEAT, DECAL_STAIN_OVERLAY.SCORCH, false, 6.2);
-  stampHazardRing(extMap.cryoLeaks, DECAL_HUE_ID.CRYO, DECAL_STAIN_OVERLAY.NONE, true, 5.8);
-  stampHazardRing(extMap.streetTransformers, DECAL_HUE_ID.EMP, DECAL_STAIN_OVERLAY.NONE, true, 5.4);
+  stampHazardTrace(map.geoVents, DECAL_HUE_ID.HEAT, DECAL_STAIN_OVERLAY.SCORCH, false, 6.2);
+  stampHazardTrace(extMap.cryoLeaks, DECAL_HUE_ID.CRYO, DECAL_STAIN_OVERLAY.NONE, true, 5.8);
+  stampHazardTrace(extMap.streetTransformers, DECAL_HUE_ID.EMP, DECAL_STAIN_OVERLAY.NONE, true, 5.4);
 
   // 5. Ground-tier road paint decals (#95, reserved IDs 10..15, zero quads, crisp non-blooming paint)
   // Words (STOP, SLOW, XING, EXIT) turn to read upright from the camera; arrows keep the traffic direction.
@@ -2221,7 +2225,7 @@ export function syncGroundDecalFogAndRules(
           const prevR = pixels[o];
           const prevA = pixels[o + 3];
           const prevDecalId = prevR & 0x0f;
-          // Keep road paint (10..15), hazard rings (3) and pad markings (1, 2, 7, 8, 9). Ruin kits stain
+          // Keep road paint (10..15), hazard traces (3) and pad markings (1, 2, 7, 8, 9). Ruin kits stain
           // their whole disc, so on the band a stain decal (4..6) gives way to the ring and keeps its
           // overlay bits; off the band nothing is touched.
           if (prevDecalId !== DECAL_ID.NONE && !(prevDecalId >= 4 && prevDecalId <= 6)) continue;

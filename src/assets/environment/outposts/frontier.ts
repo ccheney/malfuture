@@ -33,6 +33,12 @@ function lantern(m: Workshop, x: number, y: number, z: number, length: number) {
 
 export function buildFrontier(models: ModelMap<CpuMesh>) {
   install(models, 'shantyHutA', (m) => {
+    // Corrugated lean-to with a pair of low, pallet-backed barricades.
+    // The foot of the ladder stays free for the courtyard opening.
+    m.box(-0.764, 0.297, 0.965, 0.619, 0.353, 0.41, iron, 0.119);
+    m.box(-0.732, 0.508, 0.969, 0.566, 0.102, 0.408, steel, 0.119);
+    m.box(-0.307, 0.242, 1.038, 0.417, 0.229, 0.355, cedar, -0.161);
+    m.box(0.852, 1.479, 0.13, 0.052, 0.519, 0.051, brass);
     // Patchwork tin shop with a rooftop allotment and a tiny sleeping loft.
     m.box(0, 0.092, 0, 2.35, 0.184, 1.85, concrete);
     m.box(0, 0.642, 0, 2.119, 0.923, 1.487, cedar);

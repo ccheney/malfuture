@@ -1243,6 +1243,7 @@ export interface Wave2RendererLike {
           camera?: CameraLike;
           width?: number;
           height?: number;
+          uiState?: RenderUiStateLike | null;
           time?: number;
         },
     sim: RenderSimulationLike | null | undefined,

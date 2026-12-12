@@ -3,7 +3,7 @@
  *
  * Each object type gets its own painted stencil (`fxOverlay.frag` modes 18+), drawn like worn
  * road paint in a muted colour, oriented to the site's yaw. Ownership shows as a small inlay in
- * the owner's colour on the front and back edges; a capture in progress adds a thin bar in the
+ * the owner's colour on the access side; a capture in progress adds a thin bar in the
  * capturing team's colour. The paint brightens only while the object is hovered, selected or
  * being captured.
  *
@@ -54,87 +54,87 @@ export const SITE_MARKING_STYLES: Readonly<Record<SiteMarkingKind, SiteMarkingSt
   relay: {
     paint: [0.74, 0.62, 0.38],
     radius: 3.6,
-    description: 'loading-bay corner brackets, dashed inner bay and a centre stud',
+    description: 'loading-bay tread marks',
   },
   substation: {
     paint: [0.8, 0.7, 0.38],
     radius: 4.2,
-    description: 'thin fence outline, striped warning strip on the front edge and a lightning bolt',
+    description: 'buried cable trench and a split conduit',
   },
   watch_post: {
     paint: [0.6, 0.72, 0.74],
     radius: 4.2,
-    description: 'four short range arcs on the diagonals and two sight chevrons facing out',
+    description: 'tripod anchors and bolt plates',
   },
   overwatch_spire: {
     paint: [0.64, 0.7, 0.78],
     radius: 4.4,
-    description: 'dotted survey triangle with a peg at each corner',
+    description: 'antenna stays and bolt plates',
   },
   nano_gantry: {
     paint: [0.58, 0.72, 0.6],
     radius: 4.2,
-    description: 'service-bay side lines with four repair crosses',
+    description: 'maintenance rails with door stops',
   },
   skydrop_pad: {
     paint: [0.78, 0.78, 0.72],
     radius: 4.4,
-    description: 'notched landing square, thin centre X and inward edge ticks',
+    description: 'runway lead-in lights',
   },
   geo_reactor: {
     paint: [0.78, 0.52, 0.36],
     radius: 4.2,
-    description: 'eight radial vent slots around a small square cap',
+    description: 'thermal expansion grates',
   },
   garrison: {
     paint: [0.66, 0.62, 0.48],
     radius: 4.2,
-    description: 'heavy dashed battlement square with corner posts',
+    description: 'recessed entrance footplates',
   },
   waystation: {
     paint: [0.8, 0.72, 0.4],
     radius: 4.2,
-    description: 'platform edge lines with tactile dot rows and a direction arrow',
+    description: 'tactile platform strip',
   },
   bridge: {
     paint: [0.8, 0.8, 0.76],
     radius: 4.6,
-    description: 'dashed centre line with chevrons at both ends (broken in the middle when destroyed)',
+    description: 'dashed centre line interrupted by damage',
   },
   choke: {
     paint: [0.84, 0.64, 0.3],
     radius: 4.2,
-    description: 'two striped hazard bands across the route (crossed out when collapsed)',
+    description: 'traction strips disrupted by falling rock',
   },
   cryo_pump: {
     paint: [0.6, 0.76, 0.84],
     radius: 3.8,
-    description: 'pipe run with flanges, a valve diamond and frost spokes while leaking',
+    description: 'pump feed with frost at the elbow while leaking',
   },
   stealth_park: {
     paint: [0.46, 0.62, 0.5],
     radius: 4.6,
-    description: 'scattered moss-coloured dots',
+    description: 'leaves in the lee of the trunk',
   },
   relic: {
     paint: [0.68, 0.62, 0.8],
     radius: 3.4,
-    description: 'four survey stakes joined by a dotted diamond',
+    description: 'shattered socket channels',
   },
   vault: {
     paint: [0.76, 0.44, 0.44],
     radius: 3.6,
-    description: 'security square with gated sides, keep-out corner stripes and a padlock (open when unlocked)',
+    description: 'counterweight rails exposed by opening',
   },
   cache: {
     paint: [0.66, 0.72, 0.52],
     radius: 2.6,
-    description: 'drop-zone crosshair with corner ticks',
+    description: 'touchdown drag marks',
   },
   sacred_site: {
     paint: [0.84, 0.78, 0.6],
     radius: 4.4,
-    description: 'eight compass ticks, four diagonal studs and a small inner diamond',
+    description: 'fractured resonator stone',
   },
 });
 
@@ -331,8 +331,8 @@ export function emitSiteMarking(
     bx,
     bz,
     paint,
-    0.3 + 0.45 * emphasis,
-    0.8 + 0.2 * emphasis,
+    0.025 + 0.72 * emphasis,
+    0.62 + 0.36 * emphasis,
     mode,
     variant,
     SITE_MARKING_LAYER.PAINT * 2 + emphasis
@@ -350,7 +350,7 @@ export function emitSiteMarking(
       bx,
       bz,
       teamColor(owner),
-      0.7 + 0.6 * emphasis,
+      0.42 + 0.56 * emphasis,
       0.74,
       mode,
       1,

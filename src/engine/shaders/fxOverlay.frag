@@ -49,176 +49,95 @@ float mkDash(float t, float count, float duty) {
   return smoothstep(0.0, aa, f) * (1.0 - smoothstep(duty - aa, duty, f));
 }
 
-// Distance to a square outline of half-size h, and a 0..1 coordinate running along each side.
-float mkBox(vec2 p, float h) {
-  vec2 q = abs(p);
-  return abs(max(q.x, q.y) - h);
+// The material next to a site describes its purpose. Service runs, loading
+// tracks and vegetation lead into the geometry, leaving the rest unmarked.
+float mkHash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * vec3(.1031,.1030,.0973));
+  q += dot(q,q.yzx+33.33);
+  return fract((q.x+q.y)*q.z);
 }
 
-float mkSide(vec2 p) {
-  vec2 q = abs(p);
-  return (q.x > q.y ? p.y : p.x) * 0.5 + 0.5;
+float mkRun(vec2 p, vec2 a, vec2 b, float w) {
+  return mkLine(mkSeg(p,a,b),w);
 }
 
-float mkBrackets(vec2 p, float inset, float arm, float w) {
-  vec2 q = abs(p);
-  float h = mkSeg(q, vec2(inset - arm, inset), vec2(inset, inset));
-  float v = mkSeg(q, vec2(inset, inset - arm), vec2(inset, inset));
-  return mkLine(min(h, v), w);
-}
-
-float mkChevron(vec2 p, vec2 tip, vec2 dir, float size, float w) {
-  vec2 n = vec2(-dir.y, dir.x);
-  float a = mkSeg(p, tip - dir * size + n * size, tip);
-  float b = mkSeg(p, tip - dir * size - n * size, tip);
-  return mkLine(min(a, b), w);
-}
-
-float mkDot(vec2 p, vec2 c, float r) {
-  return mkLine(length(p - c), r);
-}
-
-float mkHash(vec2 c) {
-  return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453);
-}
-
-// Hazard band across the marking at x = cx: diagonal stripes, painted stripes only.
-float mkHazardBand(vec2 p, float cx, float halfW, float w) {
-  float inBand = mkLine(abs(p.x - cx), halfW) * (1.0 - smoothstep(0.66, 0.7, abs(p.y)));
-  float stripes = mkDash(p.x + p.y, 4.5, 0.5);
-  float edges = mkLine(abs(abs(p.x - cx) - halfW), w) * (1.0 - smoothstep(0.66, 0.7, abs(p.y)));
-  return max(inBand * stripes * 0.85, edges);
-}
-
-// Painted stencil for one marking kind; variant flips a per-kind state (see siteMarkings.ts).
 float siteMarkingPaint(int kind, vec2 p, float variant) {
   vec2 q = abs(p);
-  float r = length(p);
-  float ang = atan(p.y, p.x);
-  float w = 0.034;
   float s = 0.0;
   if (kind == 0) {
-    // Relay: loading-bay corner brackets, dashed inner bay, centre stud
-    s = mkBrackets(p, 0.8, 0.26, w);
-    s = max(s, mkLine(mkBox(p, 0.62), w * 0.8) * mkDash(mkSide(p), 6.0, 0.55) * 0.8);
-    s = max(s, mkLine(abs(q.x + q.y - 0.1) * 0.7071, w));
+    // Parallel loader tread imprints, interrupted at the bay threshold.
+    float tyre = mkRun(vec2(p.x,q.y),vec2(-.32,.29),vec2(.86,.34),.055);
+    s = tyre*(.26+.74*mkDash(p.x+q.y*.3,7.,.62));
   } else if (kind == 1) {
-    // Substation: fence outline, striped warning strip on the front edge, lightning bolt
-    s = mkLine(mkBox(p, 0.78), w * 0.8) * 0.75;
-    float strip = mkLine(abs(p.x - 0.62), 0.07) * (1.0 - smoothstep(0.56, 0.6, q.y));
-    s = max(s, strip * mkDash(p.x + p.y, 6.0, 0.5) * 0.85);
-    float bolt = min(
-      mkSeg(p, vec2(-0.14, 0.24), vec2(0.04, 0.02)),
-      min(mkSeg(p, vec2(0.04, 0.02), vec2(-0.06, -0.02)), mkSeg(p, vec2(-0.06, -0.02), vec2(0.12, -0.24)))
-    );
-    s = max(s, mkLine(bolt, w * 1.2));
-  } else if (kind == 2) {
-    // Watch post: short range arcs on the diagonals, two sight chevrons facing out
-    float d = abs(mod(ang, 1.5707963) - 0.7853982);
-    float arcs = mkLine(abs(r - 0.8), w) * (1.0 - smoothstep(0.24, 0.28, d));
-    s = arcs;
-    s = max(s, mkChevron(p, vec2(0.34, 0.0), vec2(1.0, 0.0), 0.12, w));
-    s = max(s, mkChevron(p, vec2(0.52, 0.0), vec2(1.0, 0.0), 0.12, w) * 0.7);
-    s = max(s, mkDot(p, vec2(0.0), 0.05));
-  } else if (kind == 3) {
-    // Overwatch spire: dotted survey triangle with corner pegs
-    vec2 a = vec2(0.0, 0.78);
-    vec2 b = vec2(0.6755, -0.39);
-    vec2 c = vec2(-0.6755, -0.39);
-    float tri = min(mkSeg(p, a, b), min(mkSeg(p, b, c), mkSeg(p, c, a)));
-    s = mkLine(tri, w) * mkDash(ang / 6.2831853, 22.0, 0.5);
-    s = max(s, max(mkDot(p, a, 0.07), max(mkDot(p, b, 0.07), mkDot(p, c, 0.07))));
+    // Insulated cable trench splits into two channels at the cabinet.
+    s = mkRun(p,vec2(-.85,.22),vec2(-.48,.22),.036);
+    s = max(s,mkRun(p,vec2(-.48,.22),vec2(-.12,-.14),.036));
+    s = max(s,mkRun(p,vec2(-.75,.11),vec2(-.4,.11),.017));
+  } else if (kind == 2 || kind == 3) {
+    // Tripod anchors or long antenna stays with bolt plates.
+    vec2 a = kind == 2 ? vec2(.47,.43) : vec2(.23,.71);
+    vec2 side = vec2(q.x,p.y);
+    s = mkRun(side,a*.33,a,.015);
+    s = max(s,mkRun(side,a-vec2(.065,-.024),a+vec2(.065,-.024),.04));
+    s = max(s,mkRun(p,vec2(.0,-.08),vec2(-.14,-.61),.024));
   } else if (kind == 4) {
-    // Nano gantry: service-bay side lines and four repair crosses
-    s = mkLine(abs(q.y - 0.78), w) * (1.0 - smoothstep(0.8, 0.84, q.x));
-    vec2 cq = q - vec2(0.42, 0.38);
-    float cross = min(mkSeg(cq, vec2(-0.1, 0.0), vec2(0.1, 0.0)), mkSeg(cq, vec2(0.0, -0.1), vec2(0.0, 0.1)));
-    s = max(s, mkLine(cross, w * 1.2));
+    // Sliding rails with stops at the maintenance gantry entrance.
+    s = mkRun(vec2(p.x,q.y),vec2(-.21,.52),vec2(.69,.52),.021);
+    s = max(s,mkRun(vec2(p.x,q.y),vec2(.66,.46),vec2(.66,.58),.038));
   } else if (kind == 5) {
-    // Skydrop pad: notched landing square, thin centre X, inward edge ticks
-    s = mkLine(mkBox(p, 0.82), w) * smoothstep(0.16, 0.2, abs(mkSide(p) - 0.5));
-    float x = min(mkSeg(p, vec2(-0.3, -0.3), vec2(0.3, 0.3)), mkSeg(p, vec2(-0.3, 0.3), vec2(0.3, -0.3)));
-    s = max(s, mkLine(x, w));
-    float ticks = min(mkSeg(q, vec2(0.62, 0.0), vec2(0.8, 0.0)), mkSeg(q, vec2(0.0, 0.62), vec2(0.0, 0.8)));
-    s = max(s, mkLine(ticks, w));
+    // Runway lead-in lights, interrupted by the skydrop platform.
+    s = mkRun(vec2(p.x,q.y),vec2(.34,.24),vec2(.88,.36),.044)*mkDash(p.x,5.5,.51);
   } else if (kind == 6) {
-    // Geo reactor: radial vent slots around a small square cap
-    float d8 = abs(mod(ang + 0.3926991, 0.7853982) - 0.3926991) * r;
-    float band = smoothstep(0.48, 0.52, r) * (1.0 - smoothstep(0.78, 0.82, r));
-    s = mkLine(d8, 0.035) * band;
-    s = max(s, mkLine(mkBox(p, 0.14), w));
+    // Heat-darkened expansion joints under the intake.
+    s = mkRun(p,vec2(-.41,-.5),vec2(.39,-.5),.079)*mkDash(p.x,7.,.55);
   } else if (kind == 7) {
-    // Garrison: heavy dashed battlement square with corner posts
-    s = mkLine(mkBox(p, 0.8), w * 1.7) * mkDash(mkSide(p), 4.0, 0.62);
-    vec2 cq = abs(q - vec2(0.6));
-    s = max(s, 1.0 - smoothstep(0.055, 0.07, max(cq.x, cq.y)));
+    // Recessed footplates at the bunker door.
+    s = mkRun(p,vec2(.48,-.28),vec2(.48,.27),.032);
+    s = max(s,mkRun(p,vec2(.57,-.2),vec2(.57,.19),.025));
+    s = max(s,mkRun(p,vec2(.66,-.13),vec2(.66,.12),.02));
   } else if (kind == 8) {
-    // Waystation: platform edge lines, tactile dot rows, direction arrow
-    float edge = mkLine(abs(q.y - 0.74), w) * (1.0 - smoothstep(0.88, 0.92, q.x));
-    float cellX = (fract(p.x * 6.0 + 0.5) - 0.5) / 6.0;
-    float dots = mkLine(length(vec2(cellX, q.y - 0.58)), 0.026) * (1.0 - smoothstep(0.8, 0.84, q.x));
-    s = max(edge, dots * 0.8);
-    s = max(s, mkChevron(p, vec2(0.18, 0.0), vec2(1.0, 0.0), 0.14, w));
-    s = max(s, mkLine(mkSeg(p, vec2(-0.2, 0.0), vec2(0.17, 0.0)), w));
+    // Tactile platform strip.
+    s = mkRun(p,vec2(-.74,-.48),vec2(.78,-.48),.019);
+    s = max(s,mkRun(p,vec2(-.74,-.57),vec2(.78,-.57),.033)*mkDash(p.x,8.5,.4));
   } else if (kind == 9) {
-    // Bridge: dashed centre line, chevrons at both ends; broken centre when destroyed
-    float centre = mkLine(abs(p.y), w) * mkDash(p.x * 0.5 + 0.5, 6.0, 0.55) * (1.0 - smoothstep(0.62, 0.66, q.x));
-    if (variant > 0.5) centre *= smoothstep(0.26, 0.3, q.x);
-    s = centre;
-    s = max(s, mkChevron(vec2(q.x, p.y), vec2(0.86, 0.0), vec2(1.0, 0.0), 0.16, w * 1.2));
+    // Road paint stops at a broken bridge.
+    s = mkRun(p,vec2(-.77,0.),vec2(.77,0.),.023)*mkDash(p.x,3.5,.61);
+    if (variant > .5) s *= smoothstep(.23,.36,q.x);
   } else if (kind == 10) {
-    // Choke: two striped hazard bands across the route; crossed out when collapsed
-    s = max(mkHazardBand(p, 0.62, 0.09, w), mkHazardBand(p, -0.62, 0.09, w));
-    if (variant > 0.5) {
-      float x = min(mkSeg(p, vec2(-0.26, -0.26), vec2(0.26, 0.26)), mkSeg(p, vec2(-0.26, 0.26), vec2(0.26, -0.26)));
-      s = max(s, mkLine(x, w * 1.4));
-    }
+    // Worn traction strips under a choke. Broken slabs disrupt the track.
+    s = mkRun(q,vec2(.16,.38),vec2(.79,.43),.041)*mkDash(q.x+q.y*.29,5.,.54);
+    if (variant > .5) s *= .34;
   } else if (kind == 11) {
-    // Cryo pump: pipe run with flanges, valve diamond, frost spokes while leaking
-    float pipe = mkLine(abs(p.y), w) * smoothstep(0.26, 0.3, q.x) * (1.0 - smoothstep(0.84, 0.88, q.x));
-    float flanges = min(mkSeg(q, vec2(0.3, 0.0), vec2(0.3, 0.1)), mkSeg(q, vec2(0.86, 0.0), vec2(0.86, 0.1)));
-    s = max(pipe, mkLine(flanges, w));
-    s = max(s, mkLine(abs(q.x + q.y - 0.2) * 0.7071, w));
-    if (variant < 0.5) {
-      float d6 = abs(mod(ang + 0.2617994, 1.0471976) - 0.5235988) * r;
-      s = max(s, mkLine(d6, w) * smoothstep(0.3, 0.34, r) * (1.0 - smoothstep(0.48, 0.52, r)) * 0.8);
-    }
+    // Frost cuts along the pump pipe while leaking.
+    s = mkRun(p,vec2(-.15,-.24),vec2(.62,-.24),.03);
+    s = max(s,mkRun(p,vec2(.62,-.24),vec2(.8,-.06),.03));
+    if (variant < .5) s = max(s,mkRun(p,vec2(.41,-.41),vec2(.74,-.12),.055)*mkDash(p.y,10.,.62));
   } else if (kind == 12) {
-    // Stealth park: scattered moss dots
-    vec2 cell = floor(p * 5.0);
-    vec2 jitter = vec2(mkHash(cell), mkHash(cell + 7.31)) * 0.5 + 0.25;
-    vec2 centre = (cell + jitter) / 5.0;
-    float keep = step(0.52, mkHash(cell + 3.7)) * (1.0 - smoothstep(0.78, 0.86, length(centre)));
-    s = mkLine(length(p - centre), 0.032) * keep;
+    // Small leaves in the lee of the trunk.
+    vec2 cell = floor(p*6.);
+    vec2 leaf = fract(p*6.) - vec2(.32,.37);
+    leaf.x += leaf.y*.73;
+    s = mkLine(abs(leaf.x)+.65*abs(leaf.y),.151)*step(.66,mkHash(cell))*(1.-smoothstep(.36,.89,length(p)));
   } else if (kind == 13) {
-    // Relic: four survey stakes joined by a dotted diamond
-    float diamond = abs(q.x + q.y - 0.72) * 0.7071;
-    s = mkLine(diamond, w) * mkDash(ang / 6.2831853, 24.0, 0.4);
-    vec2 sq = vec2(min(q.x, q.y), max(q.x, q.y) - 0.72);
-    s = max(s, 1.0 - smoothstep(0.06, 0.075, abs(sq.x) + abs(sq.y)));
+    // Shattered channels under a free-standing socket.
+    vec2 shard = vec2(p.x,q.y);
+    s = mkRun(shard,vec2(-.12,.24),vec2(-.47,.39),.022);
+    s = max(s,mkRun(shard,vec2(-.47,.39),vec2(-.6,.67),.017));
   } else if (kind == 14) {
-    // Vault: security square with gated sides, keep-out corner stripes, padlock (open when unlocked)
-    float gate = variant > 0.5 ? 0.3 : 0.18;
-    s = mkLine(mkBox(p, 0.76), w) * smoothstep(gate, gate + 0.04, abs(mkSide(p) - 0.5) * 2.0);
-    float corner = step(0.56, q.x) * step(0.56, q.y) * (1.0 - smoothstep(0.7, 0.74, max(q.x, q.y)));
-    s = max(s, corner * mkDash(p.x - p.y, 5.0, 0.45) * 0.8);
-    float body = mkLine(mkBox(p - vec2(0.0, -0.06), 0.1), w);
-    vec2 shackleC = vec2(variant > 0.5 ? 0.06 : 0.0, 0.06);
-    float shackle = mkLine(abs(length(p - shackleC) - 0.07), w) * step(0.06, p.y);
-    s = max(s, max(body, shackle));
+    // Counterweight tracks. Opening the vault exposes more of each rail.
+    s = mkRun(vec2(p.x,q.y),vec2(-.3,.35),vec2(.53+variant*.26,.35),.043);
+    s *= mkDash(p.x+q.y*.6,5.,.56);
   } else if (kind == 15) {
-    // Cache: drop-zone crosshair with corner ticks
-    float cross = min(mkSeg(q, vec2(0.12, 0.0), vec2(0.48, 0.0)), mkSeg(q, vec2(0.0, 0.12), vec2(0.0, 0.48)));
-    s = mkLine(cross, w);
-    s = max(s, mkBrackets(p, 0.7, 0.2, w));
+    // Two uneven drag marks left at touchdown.
+    s = mkRun(p,vec2(.15,.09),vec2(.56,.27),.043);
+    s = max(s,mkRun(p,vec2(.16,-.06),vec2(.72,.18),.024));
   } else {
-    // Sacred site: eight compass ticks, four diagonal studs, inner diamond
-    float d8 = abs(mod(ang + 0.3926991, 0.7853982) - 0.3926991) * r;
-    s = mkLine(d8, w) * smoothstep(0.7, 0.74, r) * (1.0 - smoothstep(0.86, 0.9, r));
-    s = max(s, mkDot(q, vec2(0.36), 0.045));
-    s = max(s, mkLine(abs(q.x + q.y - 0.2) * 0.7071, w));
+    // Fractured stone radiating from the tuning forks.
+    s = mkRun(p,vec2(-.61,.24),vec2(.41,-.21),.02);
+    s = max(s,mkRun(p,vec2(.41,-.21),vec2(.59,-.56),.017));
+    s = max(s,mkRun(p,vec2(-.27,.09),vec2(-.38,.53),.015));
   }
-  return clamp(s, 0.0, 1.0);
+  return s;
 }
 
 // @include ./celEffects.glsl
@@ -316,71 +235,61 @@ void main() {
   } else if (mode >= 6.5 && mode < 7.5) {
     shadeSatScan(vUv * 2.0 - 1.0, vRadarParam.x, vRadarParam.y, col, alpha);
   } else if (mode >= 7.5 && mode < 8.5) {
-    // Mode 8: Salvage Relay — 4 industrial corner capture brackets (L-chevrons, no circle)
-    vec2 p = vUv * 2.0 - 1.0;
-    vec2 q = abs(p);
-    float prog = clamp(vRadarParam.x, 0.0, 1.0);
-    float owned = vRadarParam.y;
-    float pulse = sin(uTime * 3.2) * (owned > 0.5 ? 0.012 : 0.032);
-    float inset = mix(0.84, 0.77, prog) + pulse;
-    float armLen = 0.34;
-    float thick = 0.048;
-
-    float hSeg = (1.0 - smoothstep(thick - 0.015, thick + 0.015, abs(q.y - inset)))
-      * smoothstep(inset - armLen - 0.02, inset - armLen + 0.02, q.x)
-      * (1.0 - smoothstep(inset + thick * 0.7, inset + thick * 1.4, q.x));
-    float vSeg = (1.0 - smoothstep(thick - 0.015, thick + 0.015, abs(q.x - inset)))
-      * smoothstep(inset - armLen - 0.02, inset - armLen + 0.02, q.y)
-      * (1.0 - smoothstep(inset + thick * 0.7, inset + thick * 1.4, q.y));
-    float brackets = clamp(max(hSeg, vSeg), 0.0, 1.0);
-
-    // Corner inner anchor studs
-    float cornerDist = length(q - vec2(inset - 0.09, inset - 0.09));
-    float cornerDots = 1.0 - smoothstep(0.032, 0.056, cornerDist);
-
-    // Capture progress inner square perimeter bar (clockwise fill while contesting/capturing)
-    float progBar = 0.0;
-    if (prog > 0.005 && owned < 0.5) {
-      float sq = max(q.x, q.y);
-      float barBand = (1.0 - smoothstep(0.018, 0.036, abs(sq - 0.56)));
-      float angFrac = fract((atan(p.y, p.x) + 3.14159265) / 6.2831853);
-      float barSweep = step(angFrac, prog);
-      progBar = barBand * barSweep * 0.85;
+    // Mode 8. Chiselled, two-tone shards and the star of the emitter.
+    vec2 q = abs(vUv*2.-1.);
+    float d = q.x+q.y;
+    vec3 white = vec3(1.11,1.12,.99);
+    if (vRadarParam.x > .5) {
+      float ray = q.y*(1.+q.x*6.) + q.x*q.x;
+      float flare = 1.-smoothstep(.07,.24,ray);
+      float light = 1.-smoothstep(0.,1.,d);
+      col = mix(vColor,white,.35+.65*flare);
+      alpha *= clamp(flare+light*.61,0.,1.);
+    } else {
+      col = mix(vColor*.82,white,step(.47,vUv.x+.13*vUv.y));
+      alpha *= mkLine(d,.74);
     }
-
-    float padGlow = exp(-max(0.0, max(q.x, q.y) - (inset - 0.14)) * 9.0) * 0.12;
-    float shape = clamp(brackets * 0.96 + cornerDots * 0.9 + progBar + padGlow, 0.0, 1.0);
-    col = mix(col, vec3(1.0, 0.98, 0.86), clamp(cornerDots * 0.55 + progBar * 0.35, 0.0, 0.8));
-    alpha *= shape;
   } else if (mode >= 8.5 && mode < 9.5) {
-    // Mode 9: Singularity Relic — rotating diamond energy sigil & counter-rotating crystal frame
-    vec2 p = vUv * 2.0 - 1.0;
-    float carried = vRadarParam.x;
-    float seed = vRadarParam.y;
-    float rot1 = uTime * (carried > 0.5 ? 1.55 : 0.72) + seed;
-    float c1 = cos(rot1), s1 = sin(rot1);
-    vec2 p1 = vec2(p.x * c1 - p.y * s1, p.x * s1 + p.y * c1);
-    float d1 = abs(p1.x) + abs(p1.y);
-    float outerDiamond = (1.0 - smoothstep(0.022, 0.052, abs(d1 - 0.78))) * 0.95;
-
-    // 4 crystal tip flares at diamond vertices
-    float tipDist = min(
-      min(length(p1 - vec2(0.78, 0.0)), length(p1 - vec2(-0.78, 0.0))),
-      min(length(p1 - vec2(0.0, 0.78)), length(p1 - vec2(0.0, -0.78)))
-    );
-    float tips = 1.0 - smoothstep(0.035, 0.11, tipDist);
-
-    // Counter-rotating inner crystal rhombus
-    float rot2 = -uTime * 1.05 + 0.785398 + seed * 0.5;
-    float c2 = cos(rot2), s2 = sin(rot2);
-    vec2 p2 = vec2(p.x * c2 - p.y * s2, p.x * s2 + p.y * c2);
-    float d2 = abs(p2.x) + abs(p2.y);
-    float innerDiamond = (1.0 - smoothstep(0.018, 0.044, abs(d2 - 0.48))) * 0.82;
-
-    float coreGlow = exp(-d1 * 3.8) * 0.24;
-    float shape = clamp(outerDiamond + innerDiamond + tips * 0.92 + coreGlow, 0.0, 1.0);
-    col = mix(col, vec3(0.86, 0.99, 1.0), clamp(tips * 0.65 + innerDiamond * 0.35, 0.0, 0.85));
-    alpha *= shape;
+    // Mode 9. Phase-separated filaments travel along the aperture's axis.
+    // The socket funnels a wide helix into a focused lance. A resonator
+    // produces shorter, paired standing waves. Loose cores breathe slowly.
+    float style = vRadarParam.x;
+    float clock = vRadarParam.y<0. ? 0. : uTime;
+    float seed = abs(vRadarParam.y);
+    float x = vUv.x*2.-1., h = vUv.y;
+    float t = clock*(style==1.?3.2:1.9)+seed;
+    float spread = min(1.,5.*h)*(1.-smoothstep(.39,.95,h));
+    float a = h*10.-t;
+    float b = h*14.+t*.89;
+    float bend = .055*sin(b*.72)*spread;
+    float chord = .44*sin(a);
+    float echo = .38*sin(b);
+    if(style==3.){
+      chord = .52*sin(7.9*h)*(.86+.12*cos(t));
+      echo = -.88*chord;
+      bend *= .26;
+    } else if(style==2.){
+      chord = .56*sin(a*1.33);
+      echo = -.71*chord;
+      bend *= .52;
+    }
+    float aa = clamp(fwidth(x),.012,.19);
+    float d = abs(x-bend);
+    float filament = min(abs(x-chord*spread),abs(x-echo*spread));
+    float strand = (1.-smoothstep(.013,.031+aa,filament))*spread;
+    float coreWide = .018 + .041*pow(1.-h,3.);
+    float core = 1.-smoothstep(coreWide*.6,coreWide+aa,d);
+    float plume = (1.-smoothstep(.0,.34,d))*exp2(-2.4*h);
+    float crest = fract(t*.29-h*1.8);
+    float charge = smoothstep(.22,.91,crest)*(1.-smoothstep(.91,.985,crest));
+    float envelope = smoothstep(0.,.032,h)*(1.-smoothstep(.64,1.,h));
+    float intensity = (style==3.?.47:.72)*core + .82*strand + .4*plume;
+    vec3 ice = vec3(.2,.88,1.);
+    vec3 rim = mix(vColor,ice,style==2.?.31:.18);
+    vec3 strandTint = style==3.?vec3(.38,.96,.87):ice;
+    rim = mix(rim,strandTint,.63*strand);
+    col = mix(rim,vec3(1.16,1.12,.94),clamp(.64*core+.48*charge,0.,1.));
+    alpha *= clamp(intensity*(.79+.53*charge),0.,1.)*envelope;
   } else if (mode >= 9.5 && mode < 10.5) {
     // Mode 10: Supply Cache / Drop-Pod — 4 inward diagonal drop-zone chevrons
     vec2 p = vUv * 2.0 - 1.0;
@@ -400,95 +309,6 @@ void main() {
 
     float shape = clamp(chev * 0.95 + centerCross + pad, 0.0, 1.0);
     col = mix(col, vec3(0.96, 1.0, 0.92), centerCross * 0.55);
-    alpha *= shape;
-  } else if (mode >= 10.5 && mode < 11.5) {
-    // Mode 11: Guarded Corporate Vault — armored hexagonal security perimeter
-    vec2 p = vUv * 2.0 - 1.0;
-    float locked = vRadarParam.x;
-    float seed = vRadarParam.y;
-    float rot = uTime * (locked > 0.5 ? 0.22 : 0.48) + seed;
-    float cr = cos(rot), sr = sin(rot);
-    vec2 rp = vec2(p.x * cr - p.y * sr, p.x * sr + p.y * cr);
-    vec2 q = abs(rp);
-    float hexD = max(q.x * 0.8660254 + q.y * 0.5, q.y);
-
-    float ang = atan(rp.y, rp.x);
-    float sec6 = fract(ang * 3.0 / 3.14159265 + 0.5);
-    float shape = 0.0;
-    if (locked > 0.5) {
-      float segMask = smoothstep(0.08, 0.14, abs(sec6 - 0.5));
-      float outerWall = (1.0 - smoothstep(0.022, 0.052, abs(hexD - 0.79))) * segMask;
-      float innerWall = (1.0 - smoothstep(0.015, 0.036, abs(hexD - 0.63))) * (0.45 + 0.55 * segMask);
-      float scan = 0.5 + 0.5 * sin((rp.x + rp.y) * 18.0 - uTime * 4.5);
-      float fill = (1.0 - smoothstep(0.62, 0.78, hexD)) * (0.08 + 0.10 * scan);
-      shape = clamp(outerWall * 0.98 + innerWall * 0.72 + fill, 0.0, 1.0);
-    } else {
-      float openCorner = 1.0 - smoothstep(0.16, 0.22, abs(sec6 - 0.5));
-      float hexEdges = (1.0 - smoothstep(0.022, 0.052, abs(hexD - 0.76))) * openCorner;
-      float innerPulse = (1.0 - smoothstep(0.016, 0.038, abs(hexD - 0.52))) * (0.55 + 0.35 * sin(uTime * 4.0));
-      shape = clamp(hexEdges + innerPulse * 0.68, 0.0, 1.0);
-    }
-    col = mix(col, vec3(1.0, 0.94, 0.82), clamp(shape * 0.25, 0.0, 0.4));
-    alpha *= shape;
-  } else if (mode >= 11.5 && mode < 12.5) {
-    // Mode 12: Tech Landmark — rotating 3-node holographic triad
-    vec2 p = vUv * 2.0 - 1.0;
-    float owned = vRadarParam.x;
-    float seed = vRadarParam.y;
-    float rot = uTime * (owned > 0.5 ? 0.55 : 0.34) + seed;
-    float cr = cos(rot), sr = sin(rot);
-    vec2 rp = vec2(p.x * cr - p.y * sr, p.x * sr + p.y * cr);
-
-    // Equilateral triangle SDF around origin (height = 1.247, circumradius = 0.831)
-    const float k = 1.7320508;
-    vec2 tp = rp;
-    tp.x = abs(tp.x) - 0.72;
-    tp.y = tp.y + 0.4157;
-    if (tp.x + k * tp.y > 0.0) tp = vec2(tp.x - k * tp.y, -k * tp.x - tp.y) * 0.5;
-    tp.x -= clamp(tp.x, -1.44, 0.0);
-    float triDist = -length(tp) * sign(tp.y);
-    float outerTri = 1.0 - smoothstep(0.020, 0.048, abs(triDist));
-
-    // Inverted inner triad edge trace
-    vec2 ip = -rp * 1.9;
-    ip.x = abs(ip.x) - 0.72;
-    ip.y = ip.y + 0.4157;
-    if (ip.x + k * ip.y > 0.0) ip = vec2(ip.x - k * ip.y, -k * ip.x - ip.y) * 0.5;
-    ip.x -= clamp(ip.x, -1.44, 0.0);
-    float innerTriDist = (-length(ip) * sign(ip.y)) / 1.9;
-    float innerTri = (1.0 - smoothstep(0.015, 0.036, abs(innerTriDist))) * 0.62;
-
-    // 3 vertex node beacons
-    float nodeD = min(
-      length(rp - vec2(0.0, 0.831)),
-      min(length(rp - vec2(0.72, -0.4157)), length(rp - vec2(-0.72, -0.4157)))
-    );
-    float nodes = 1.0 - smoothstep(0.042, 0.115, nodeD);
-    float core = exp(-length(rp) * 4.2) * 0.16;
-
-    float shape = clamp(outerTri * 0.94 + innerTri + nodes * 0.96 + core, 0.0, 1.0);
-    col = mix(col, vec3(0.84, 0.99, 1.0), clamp(nodes * 0.62 + outerTri * 0.2, 0.0, 0.8));
-    alpha *= shape;
-  } else if (mode >= 12.5 && mode < 13.5) {
-    // Mode 13: Sacred Resonator — 8-point celestial monolith star rune
-    vec2 p = vUv * 2.0 - 1.0;
-    float owned = vRadarParam.x;
-    float seed = vRadarParam.y;
-    float rot1 = uTime * (owned > 0.5 ? 0.48 : 0.25) + seed;
-    float c1 = cos(rot1), s1 = sin(rot1);
-    vec2 p1 = vec2(p.x * c1 - p.y * s1, p.x * s1 + p.y * c1);
-    float star1 = pow(max(abs(p1.x), 0.0005), 0.68) + pow(max(abs(p1.y), 0.0005), 0.68);
-    float rune1 = 1.0 - smoothstep(0.022, 0.056, abs(star1 - 0.84));
-
-    float rot2 = -uTime * 0.34 + 0.785398 + seed;
-    float c2 = cos(rot2), s2 = sin(rot2);
-    vec2 p2 = vec2(p.x * c2 - p.y * s2, p.x * s2 + p.y * c2);
-    float star2 = pow(max(abs(p2.x), 0.0005), 0.68) + pow(max(abs(p2.y), 0.0005), 0.68);
-    float rune2 = (1.0 - smoothstep(0.018, 0.046, abs(star2 - 0.64))) * 0.78;
-
-    float coreGlow = exp(-length(p) * 3.4) * 0.26;
-    float shape = clamp(rune1 * 0.96 + rune2 + coreGlow, 0.0, 1.0);
-    col = mix(col, vec3(1.0, 0.98, 0.90), clamp(coreGlow * 1.4 + rune1 * 0.3, 0.0, 0.8));
     alpha *= shape;
   } else if (mode >= 13.5 && mode < 14.5) {
     // Mode 14: Architectural / Industrial Corner Ticks (Scrap Fields, Tiered Yards & Ironbloom Thermal Frames)
@@ -754,14 +574,16 @@ void main() {
     float shape = 0.0;
     if (layer < 0.5) {
       shape = siteMarkingPaint(kind, p, vRadarParam.x);
-      // Worn paint: blocky wear breaks the strokes up so they sit in the ground, not on it
-      float wear = 0.72 + 0.28 * mkHash(floor(p * 15.0) + float(kind) * 3.17);
-      shape *= wear;
-      if (emph > 0.75) shape *= 0.9 + 0.1 * sin(uTime * 4.0);
+      // Hard flecks of worn enamel over a contact-darkened edge.
+      float fleck = mkHash(floor(p*34.) + float(kind)*3.17);
+      float wear = .42+.58*smoothstep(.12,.88,fleck);
+      shape *= wear * (.36+.61*emph);
+      col = mix(vColor*.62,col,.32+.54*emph);
     } else if (layer < 1.5) {
-      // Owner inlay: short bars centred on the front and back edges
-      float inlay = min(mkSeg(p, vec2(0.92, -0.22), vec2(0.92, 0.22)), mkSeg(p, vec2(-0.92, -0.22), vec2(-0.92, 0.22)));
-      shape = mkLine(inlay, 0.034);
+      // Slim, split ownership lights sit on the access side of the site.
+      vec2 rail = vec2(p.x,abs(p.y));
+      shape = mkRun(rail,vec2(.81,.034),vec2(.81,.27),.029);
+      shape = max(shape,mkRun(rail,vec2(.81,.33),vec2(.81,.38),.018));
     } else {
       // Capture bar along the near edge: filled part solid, the rest a faint track
       float prog = clamp(vRadarParam.x, 0.0, 1.0);

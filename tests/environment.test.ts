@@ -9,6 +9,7 @@ import { BIOME } from '../src/game/map/constants.js';
 import { maglevClearance } from '../src/game/map/maglevClearance.js';
 import { HtmlSignageAtlas, extractSignageStateFromSim } from '../src/engine/htmlSignageAtlas.js';
 import { PROP_SIGNAGE_MOUNTS } from '../src/engine/render/signagePass.js';
+import { CACHE_TYPES, TECH_LANDMARKS } from '../src/game/expansionConfig.js';
 import { Simulation } from '../src/game/simulation.js';
 
 const library = buildCpuModels();
@@ -131,4 +132,56 @@ test('guest broadcast cycles sanitized public lobby names, skips AI and contains
   assert.deepEqual(tile(1), old);
   match.teams[2].isHuman = false;
   assert.equal(tile(1).streetGuest, undefined);
+});
+
+test('landmarks: each revealed cache and technology has its own model, and neutral machinery retains independent pivots', () => {
+  const expansion = library.expansion!;
+  const ids = [
+    ...Object.keys(TECH_LANDMARKS),
+    ...Object.keys(CACHE_TYPES).filter((id) => id !== 'voltaic_decoy'),
+    'supply_drop_pod',
+    'sentry_mech',
+    'rogue_turret',
+    'sacred_resonator',
+    'core_socket_ring',
+    'singularity_core',
+    'garrison_strongpoint',
+    'corporate_vault',
+    'rail_waystation',
+  ];
+  const sites = [
+    ...ids.map((id) => expansion[id]),
+    library.buildings.salvageNode,
+    library.features!.scrapPile,
+    library.features!.wreckagePile,
+    library.crystals.seep,
+    ...['stealth_biopark_tree', 'geovent_plume', 'cryo_leak_tank', 'street_transformer'].map(
+      (id) => library.wave2![id]
+    ),
+  ];
+  assert.equal(new Set(sites.map((site) => site.mesh)).size, sites.length);
+  for (const site of sites) {
+    const parts = Object.values(site.parts);
+    assert.equal(site.mesh, site.parts.body.mesh);
+    let triangles = 0;
+    for (const { mesh, pivot, parent } of parts) {
+      triangles += mesh.triangleCount;
+      assert.ok(mesh.vertices.every(Number.isFinite) && pivot.every(Number.isFinite), site.id);
+      assert.ok(
+        mesh.indices.every((k) => k < mesh.vertexCount),
+        site.id
+      );
+      if (parent) assert.ok(site.parts[parent], site.id);
+    }
+    assert.ok(triangles > 0 && triangles <= 1800, site.id + ' geometry budget');
+    assert.ok(parts.length <= 4, site.id + ' draw budget');
+  }
+  const cargo = library.features!.scrapPile.parts.cargo;
+  assert.deepEqual(cargo.pivot, [0, 0.2, 0]);
+  assert.ok(cargo.mesh.triangleCount > library.features!.scrapPile.parts.body.mesh.triangleCount);
+  assert.equal(library.features!.wreckagePile.parts.cargo, undefined);
+  assert.deepEqual(library.buildings.salvageNode.parts.ring.pivot, [0, 1.94, 0]);
+  assert.deepEqual(expansion.singularity_core.parts.ring.pivot, expansion.singularity_core.parts.ringInner.pivot);
+  assert.equal(expansion.rogue_turret.parts.barrel.parent, 'turret');
+  assert.ok(expansion.sentry_mech.parts.legL.pivot[0] < 0 && expansion.sentry_mech.parts.legR.pivot[0] > 0);
 });

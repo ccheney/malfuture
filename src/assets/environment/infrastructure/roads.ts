@@ -243,25 +243,37 @@ export const roads: Designs = {
     }
   },
   sectorEdgeBlastPortal(m) {
-    m.course(0, 0, 0, 3.7, 0.21, 2.5, 0.173, concrete);
+    // Split thrust portals. A recessed rail and the empty road between
+    // the open leaves point all the way through to the opposite approach.
+    m.course(0, -0.062, 0, 3.788, 0.226, 2.441, 0.244, concrete);
+    m.plate(0, 0.17, 0, 1.896, 2.383, iron, true);
     for (const s of sides) {
-      const x = 1.376 * s;
-      m.course(x, 0.21, 0, 0.91, 2.744, 1.93, 0.2, hull);
-      m.box(x, 1.55, 0.919, 0.52, 2.331, 0.178, iron);
-      for (let i = 0; i < 5; i++)
-        m.box(x, 0.641 + i * 0.439, 1.021, 0.465, 0.218, 0.119, i === 4 ? red : steel, 0, -s * 0.265);
-      m.box(x, 3.001, 0, 0.778, 0.32, 1.543, trim);
-      m.drum(x, 3.441, 0, 0.083, 0.65, { ...amber, blinkMode: BLINK_MODE.BEACON_40CPM }, 6, 0.127);
-      // Retracted gate leaves keep the road visible.
-      m.box(s * 0.916, 1.48, 0, 0.151, 2.606, 0.458, steel);
-      m.box(s * 0.831, 1.48, 0.201, 0.064, 2.32, 0.108, red);
-      m.beam([x, 2.076, 0], [s * 0.479, 2.822, 0], 0.226, trim);
+      const x = 1.461 * s;
+      m.plate(0.8 * s, 0.18, 0, 0.108, 2.394, amber, true);
+      m.course(x, 0.153, 0, 0.789, 2.791, 1.708, 0.129, hull);
+      m.box(x, 1.496, 0, 0.636, 2.419, 1.87, iron);
+      m.box(x, 1.392, 0.961, 0.439, 1.762, 0.062, glass, 0, 0, -0.109);
+      for (let i = 0; i < 4; i++) {
+        m.box(x, 0.872 + i * 0.407, 1.092, 0.282, 0.125, 0.091, i % 2 ? trim : vermilion, 0, -s * 0.261);
+      }
+      for (const t of sides) {
+        m.beam([x, 0.306, t * 1.148], [x, 2.132, t * 0.578], 0.281, steel);
+        m.beam([x, 2.184, t * 0.732], [0.759 * s, 2.927, t * 0.652], 0.196, trim);
+      }
+      m.box(x, 2.552, 0.943, 0.583, 0.333, 0.307, ink);
+      m.box(x, 2.526, 1.114, 0.425, 0.173, 0.091, red);
+      m.box(x, 3.213, -0.027, 0.854, 0.921, 1.413, trim);
+      m.box(x, 3.727, -0.148, 0.77, 0.145, 1.138, iron);
+      m.drum(x, 3.94, 0.156, 0.116, 0.319, { ...amber, blinkMode: BLINK_MODE.BEACON_40CPM }, 6, 0.153);
+      m.box(0.988 * s, 1.438, -0.209, 0.177, 2.593, 1.052, ink);
+      m.box(0.919 * s, 1.399, 0.228, 0.128, 2.361, 0.104, primary);
+      m.box(1.795 * s, 1.247, -0.013, 0.379, 1.291, 0.78, copper);
+      m.box(1.986 * s, 1.426, 0.014, 0.046, 0.402, 0.402, red);
     }
-    m.box(0, 2.944, 0, 3.593, 0.642, 1.461, hull);
-    m.box(0, 3.34, 0.03, 3.029, 0.51, 1.48, iron);
-    m.plate(0, 3.6, 0, 1.682, 0.99, ink, true);
-    for (let j = -3; j <= 3; j++) m.plate(j * 0.227, 3.604, 0, 0.144, 0.906, steel, true);
-    m.box(0, 2.79, 0.736, 2.256, 0.094, 0.073, primary);
+    m.box(0, 3.146, 0, 2.647, 0.984, 1.546, iron);
+    m.box(0, 2.681, 0.684, 2.476, 0.138, 0.21, primary);
+    m.box(0, 3.683, 0, 2.322, 0.129, 1.516, steel);
+    m.vent(0, 3.748, 0.033, 1.859, 1.099);
     display(m, { x: 0, y: 3.25, z: 0.88, w: 2.85, h: 0.58, slotType: 'portal' }, red);
   },
 };

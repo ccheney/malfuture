@@ -20,6 +20,19 @@ import { red, enamel, electric, flame, retrofit } from './fittings.js';
 
 export function buildInfrastructure(models: ModelMap<CpuMesh>) {
   install(models, 'megastructureRib', (m) => {
+    // Shattered pier stood up as shelter. Split rebar and a snapped crossbeam
+    // break the crown on the side opposite the surviving power conduit.
+    m.box(-0.947, 3.454, -0.119, 0.912, 0.333, 0.859, iron, 0.128, -0.235);
+    m.box(-0.943, 3.64, -0.121, 0.892, 0.059, 0.533, steel, 0.128, -0.235);
+    for (let i = 0; i < 3; i++)
+      m.beam(
+        [-1.199, 3.475, i * 0.206 - 0.328],
+        [-1.619 - 0.119 * i, 3.681 + 0.097 * i, i * 0.17 - 0.271],
+        0.041,
+        copper
+      );
+    m.box(-1.776, 0.469, 0.212, 0.423, 0.521, 0.953, iron, 0, 0.206);
+    m.box(1.417, 0.632, 0.392, 0.57, 0.093, 0.455, steel, 0, -0.122);
     // Vaulted shoulders leave the road clear below the fractured crown.
     for (const s of [-1, 1]) {
       m.course(1.623 * s, 0, 0, 0.91, 0.449, 1.05, 0.146, concrete);
@@ -128,6 +141,16 @@ export function buildInfrastructure(models: ModelMap<CpuMesh>) {
 
   install(models, 'signBoneyardHeap', (m) => {
     m.course(0, 0, 0, 2.379, 0.245, 1.905, 0.352, copper);
+    // Slabs scavenged for a waist-high windbreak, their old unpowered
+    // enamel kept under the dead sign face and its registered UV mount.
+    for (const s of [-1, 1]) {
+      m.box(s * 0.935, 0.537, -0.292, 0.132, 1.107, 0.217, iron, 0, -s * 0.123);
+      m.beam([s * 0.982, 0.984, -0.27], [s * 0.889, 0.216, 0.512], 0.088, steel);
+      m.box(0.788 * s, 0.231, 0.556, 0.632, 0.268, 0.311, s > 0 ? porcelain : steel, 0.262 * s);
+    }
+    m.box(-0.229, 1.278, -0.201, 1.698, 0.117, 0.269, brass, 0.28);
+    m.box(0.864, 0.676, -0.414, 0.412, 1.296, 0.161, blue, 0.318, -0.256);
+    m.box(0.596, 0.206, 0.478, 0.359, 0.113, 0.211, iron);
     const dead = new Workshop();
     dead.box(0, 0, -0.1, 1.635, 0.91, 0.169, steel);
     dead.plate(0, 0, -0.01, 1.431, 0.757, ink);

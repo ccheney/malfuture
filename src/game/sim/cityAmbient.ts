@@ -148,14 +148,57 @@ function pickWeightedCdfIndex(cdf: Float64Array, u: number): number {
   return lo;
 }
 
-const _roadTrafficCache = new WeakMap<Simulation, { roadWeights: Uint8Array; roadCdf: Float64Array }>();
+interface RoadNetwork {
+  roadWeights: Uint8Array;
+  roadCdf: Float64Array;
+  occupied: Uint8Array;
+}
+const _roadTrafficCache = new WeakMap<Simulation, RoadNetwork>();
 
-function getOrBuildRoadTrafficCache(sim: Simulation): { roadWeights: Uint8Array; roadCdf: Float64Array } {
+// The civilian road network is narrower than the unit navigation mesh.
+// A vault on a boulevard or a cabinet on the verge can interrupt a lane.
+// Keep this private mask separate from both the map and player pathfinding.
+function roadObstacles(map: Simulation['map']) {
+  const mask = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  const keys = [
+    'vaultSpawns',
+    'salvageNodes',
+    'techLandmarks',
+    'garrisons',
+    'sacredSites',
+    'geoVents',
+    'streetTransformers',
+    'stealthParks',
+    'cryoLeaks',
+    'seepNodes',
+    'scrapFields',
+    'cacheSpawns',
+    'relicSpawns',
+  ] as const;
+  const anchors = map as Partial<Record<(typeof keys)[number], { tx: number; tz: number }[]>>;
+  for (const key of keys) {
+    const wide =
+      key === 'vaultSpawns' ||
+      key === 'scrapFields' ||
+      key === 'garrisons' ||
+      key === 'salvageNodes' ||
+      key === 'techLandmarks';
+    const pad = wide ? 1 : 0;
+    for (const a of anchors[key] ?? []) {
+      for (let z = Math.max(0, a.tz - pad); z <= Math.min(MAP_SIZE - 1, a.tz + pad); z++) {
+        mask.fill(1, z * MAP_SIZE + Math.max(0, a.tx - pad), z * MAP_SIZE + Math.min(MAP_SIZE, a.tx + pad + 1));
+      }
+    }
+  }
+  return mask;
+}
+
+function getOrBuildRoadTrafficCache(sim: Simulation): RoadNetwork {
   let entry = _roadTrafficCache.get(sim);
   if (!entry || entry.roadCdf.length !== sim._roadSpawnTiles.length) {
     const roadWeights = classifyRoadLinkWeights(sim.map);
     const roadCdf = buildWeightCdf(sim._roadSpawnTiles, roadWeights);
-    entry = { roadWeights, roadCdf };
+    entry = { roadWeights, roadCdf, occupied: roadObstacles(sim.map) };
     _roadTrafficCache.set(sim, entry);
   }
   return entry;
@@ -165,12 +208,13 @@ function isAsphaltTile(
   biomes: Uint8Array,
   walkGrid: Uint8Array,
   buildingGrid: Uint8Array,
+  occupied: Uint8Array,
   tx: number,
   tz: number
 ): boolean {
   if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
   const idx = tz * MAP_SIZE + tx;
-  return biomes[idx] === BIOME.ASPHALT && walkGrid[idx] === 1 && buildingGrid[idx] === 0;
+  return biomes[idx] === BIOME.ASPHALT && walkGrid[idx] === 1 && buildingGrid[idx] === 0 && !occupied[idx];
 }
 
 const _dirtyAmbientMaskCache = new WeakMap<Simulation, { maskRef: Uint8Array; tiles: Int32Array; count: number }>();
@@ -441,10 +485,11 @@ export const cityAmbientMethods = {
     const spawnBounds = spawns.map((s) => getSpawnZoneBounds(s));
     const inSpawnZone = (tx: number, tz: number): boolean => isTileInSpawnBounds(spawnBounds, tx, tz);
 
+    const occupied = roadObstacles(this.map);
     const isRoadTile = (tx: number, tz: number): boolean => {
       if (tx < 2 || tx >= MAP_SIZE - 2 || tz < 2 || tz >= MAP_SIZE - 2) return false;
       const idx = tz * MAP_SIZE + tx;
-      return this.map.biomes[idx] === BIOME.ASPHALT && this.map.walkGrid[idx] === 1;
+      return this.map.biomes[idx] === BIOME.ASPHALT && this.map.walkGrid[idx] === 1 && !occupied[idx];
     };
 
     const sidewalkTiles: Array<[number, number]> = [];
@@ -454,7 +499,7 @@ export const cityAmbientMethods = {
         if (inSpawnZone(tx, tz)) continue;
         const idx = tz * MAP_SIZE + tx;
         const biome = this.map.biomes[idx];
-        if (biome === BIOME.ASPHALT && this.map.walkGrid[idx] === 1) {
+        if (biome === BIOME.ASPHALT && this.map.walkGrid[idx] === 1 && !occupied[idx]) {
           let hasNext = false;
           for (let d = 0; d < 4; d++) {
             if (isRoadTile(tx + CARDINAL_DIRS[d][0], tz + CARDINAL_DIRS[d][1])) {
@@ -482,7 +527,7 @@ export const cityAmbientMethods = {
     // 2. 680 miniature Ground Cars weighted by worldGraph link class (highways carry dense convoys > arterials > spurs)
     const roadWeights = classifyRoadLinkWeights(this.map);
     const roadCdf = buildWeightCdf(this._roadSpawnTiles, roadWeights);
-    _roadTrafficCache.set(this, { roadWeights, roadCdf });
+    _roadTrafficCache.set(this, { roadWeights, roadCdf, occupied });
 
     const roadCount = this._roadSpawnTiles.length;
     const groundCount = roadCount > 0 ? 680 : 0;
@@ -777,7 +822,7 @@ export const cityAmbientMethods = {
     const ch = this.map.cornerHeights;
     const stride = MAP_SIZE + 1;
     const tVer = this.terrainVersion ?? 0;
-    const { roadWeights, roadCdf } = getOrBuildRoadTrafficCache(this);
+    const { roadWeights, roadCdf, occupied } = getOrBuildRoadTrafficCache(this);
 
     for (let i = 0; i < this.groundTraffic.length; i++) {
       const car = this.groundTraffic[i];
@@ -794,7 +839,7 @@ export const cityAmbientMethods = {
           for (let d = 0; d < 4; d++) {
             const nx = rtx + CARDINAL_DIRS[d][0];
             const nz = rtz + CARDINAL_DIRS[d][1];
-            if (isAsphaltTile(biomes, walkGrid, buildingGrid, nx, nz)) {
+            if (isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, nx, nz)) {
               car.nextTx = nx;
               car.nextTz = nz;
               break;
@@ -817,7 +862,7 @@ export const cityAmbientMethods = {
       const nextIdx = car.nextTz * MAP_SIZE + car.nextTx;
       if (
         (craterDepth && craterDepth[nextIdx] > 0.35) ||
-        !isAsphaltTile(biomes, walkGrid, buildingGrid, car.nextTx, car.nextTz)
+        !isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, car.nextTx, car.nextTz)
       ) {
         const prevTx = car.tx;
         const prevTz = car.tz;
@@ -825,7 +870,7 @@ export const cityAmbientMethods = {
         car.tz = car.nextTz;
         car.nextTx = prevTx;
         car.nextTz = prevTz;
-        if (!isAsphaltTile(biomes, walkGrid, buildingGrid, car.nextTx, car.nextTz)) {
+        if (!isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, car.nextTx, car.nextTz)) {
           car.nextTx = car.tx;
           car.nextTz = car.tz;
         }
@@ -870,7 +915,7 @@ export const cityAmbientMethods = {
           const ddz = CARDINAL_DIRS[d][1];
           const ntx = curTx + ddx;
           const ntz = curTz + ddz;
-          if (!isAsphaltTile(biomes, walkGrid, buildingGrid, ntx, ntz)) continue;
+          if (!isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, ntx, ntz)) continue;
           const nIdx = ntz * MAP_SIZE + ntx;
           if (craterDepth && craterDepth[nIdx] > 0.35) continue;
           if (ddx === dirX && ddz === dirZ) {
@@ -941,7 +986,7 @@ export const cityAmbientMethods = {
                 for (let d = 0; d < 4; d++) {
                   const candX = dest.tx + CARDINAL_DIRS[d][0];
                   const candZ = dest.tz + CARDINAL_DIRS[d][1];
-                  if (isAsphaltTile(biomes, walkGrid, buildingGrid, candX, candZ)) {
+                  if (isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, candX, candZ)) {
                     ntx = candX;
                     ntz = candZ;
                     break;

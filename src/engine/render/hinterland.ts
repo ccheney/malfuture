@@ -1,3 +1,4 @@
+import { siteContext } from './siteContext.js';
 import { BIOME, hash2D, valueNoise2D } from '../../game/map/constants.js';
 import { maglevClearance } from '../../game/map/maglevClearance.js';
 import { TILE_SIZE, clamp } from '../math.js';
@@ -106,6 +107,33 @@ export function dressHinterland(map: RenderMapLike, props: PropInstanceLike[]) {
       colorStyle: -1,
     });
   };
+  // Living windbreaks form a canopy beyond the irrigated beds, respecting
+  // the entrance and the maglev sweep. Keep growth low in front of the hub.
+  const sites = siteContext(map);
+  if (sites)
+    for (const [idx, site] of sites.sites) {
+      if (site.kind !== 'garden') continue;
+      const xx = idx % n,
+        zz = (idx - xx) / n;
+      for (let j = -4; j <= 4; j++)
+        for (let i = -4; i <= 4; i++) {
+          const x = xx + i,
+            z = zz + j,
+            k = x + n * z;
+          if (x < 1 || x >= n - 1 || z < 1 || z >= n - 1 || occupied[k] || sites.green[k] < 32) continue;
+          const r = hash2D(x, z, seed + 626);
+          if (r > 0.52 + sites.green[k] * 0.002) continue;
+          const tx = x + 0.27 + r * 0.54,
+            tz = z + 0.24 + hash2D(z, x, seed + 511) * 0.51;
+          if (maglevClearance(map.maglevRoute, tx * TILE_SIZE, tz * TILE_SIZE) < 1.62) continue;
+          const tall = j < i && r < 0.28;
+          const h =
+            theme === 'solarpunk_garden' ? 'coral' : theme === 'highland' ? 'pine' : wet[k] < 3 ? 'fen' : 'canopy';
+          const species = group(tall ? woodlandTypes[h] : understoryTypes[h], hash2D(x, z, seed + 222));
+          emit(species, tx, tz, tall ? 0.52 + r * 0.67 : 0.76 + r * 0.49, r * 6.28, tall ? 'woodland' : 'brush');
+          occupied[k] = 1;
+        }
+    }
   const lots: number[] = [];
   // Choose gentle flats for each farm. Rows share a direction, with fallow
   // strips between them. Wind knocks out individual stalks along the edge.

@@ -5,7 +5,8 @@
  */
 
 import { detailExpansion } from './environment/expansion.js';
-import { reef, mineralSpring, recyclingHardware, recoveryCache } from './environment/resources.js';
+import { buildSalvageNode, buildScrapPile } from './environment/sites/salvage.js';
+import { reef, mineralSpring, recoveryCache } from './environment/resources.js';
 import { detailTraffic } from './environment/traffic.js';
 import { createEnvironment } from './environment/catalog.js';
 import { buildSwarmDrone } from './swarmDrone.js';
@@ -312,41 +313,6 @@ function makeModel(
   };
 }
 
-function buildSalvageNode(): ModelDef<CpuMesh> {
-  const body = new MeshBuilder();
-  body.addPrism(0, 0.12, 0, 8, 1.24, 1.45, 0.24, M.asphalt);
-  body.addPrism(0, 0.34, 0, 6, 0.78, 0.96, 0.22, M.gunmetal);
-  body.addCylinder(0, 0.95, 0, 0.18, 0.3, 1.05, 8, M.steel);
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2;
-    body.addBox(Math.cos(a) * 0.64, 0.52, Math.sin(a) * 0.64, 0.16, 0.62, 0.28, {
-      ...M.faction1,
-      rot: [0.3, -a + Math.PI * 0.5, 0],
-    });
-  }
-
-  const ringPivot: Vec3Tuple = [0, 1.56, 0];
-  const ring = new MeshBuilder();
-  ring.addCylinder(0, 0, 0, 0.26, 0.26, 0.16, 10, M.faction2);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    ring.addBeveledBox(Math.cos(a) * 0.56, 0.08, Math.sin(a) * 0.56, 0.22, 0.1, 0.09, 0.02, {
-      ...M.amberGlow,
-      rot: [0, -a + Math.PI * 0.5, 0],
-    });
-  }
-
-  recyclingHardware(body, ring);
-  return makeModel(
-    'salvageNode',
-    {
-      body: makePart(body),
-      ring: makePart(ring, ringPivot),
-    },
-    { w: 1, h: 1 }
-  );
-}
-
 function buildCrystals(): ModelMap<CpuMesh> {
   const viridian = reef(false),
     voltaic = reef(true),
@@ -590,7 +556,7 @@ export function getUnitModel<TMesh = CpuMesh>(
   );
 }
 
-function buildScrapPile(): ModelDef<CpuMesh> {
+function buildWreckagePile(): ModelDef<CpuMesh> {
   const body = new MeshBuilder();
   // Crushed alloy slag base pad grounded at Y = 0
   body.addPrism(0, 0.1, 0, 8, 1.32, 1.56, 0.2, M.asphalt);
@@ -621,7 +587,7 @@ function buildScrapPile(): ModelDef<CpuMesh> {
   beacon.addPrism(0, 0.08, 0, 6, 0.18, 0.22, 0.16, M.amberGlow);
 
   return makeModel(
-    'scrapPile',
+    'wreckagePile',
     {
       body: makePart(body),
       beacon: makePart(beacon, beaconPivot),
@@ -669,6 +635,7 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     expansion,
     features: {
       scrapPile,
+      wreckagePile: buildWreckagePile(),
       foundation: makeModel('foundation', { footing: makePart(skirt) }),
       rootBed: makeModel('rootBed', { footing: makePart(roots) }),
       ...factionProps,

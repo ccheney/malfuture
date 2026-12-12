@@ -43,7 +43,7 @@ const float BAKED_NIGHT_GAIN = 0.5;
 // right (-cos yaw, sin yaw). Atlas u runs along the right and atlas v from the far (forward) edge to the
 // near edge, so a word reads left to right, top to bottom, for a viewer facing the decal's yaw, and an
 // arrow drawn pointing up the tile points forward. The frame is a rotation, never a reflection.
-// Only hazard rings (decal 3) glow; painted road words and arrows (10..15) stay matte.
+// Only localized material traces (decal 3) glow; painted road words and arrows (10..15) stay matte.
 float decalGlowWeight(int decalId, float paint, float night) {
   return decalId == 3 ? paint * (0.14 + night * 0.24) : 0.0;
 }
@@ -105,8 +105,8 @@ void main() {
   }
 
   if (vFlags.x > 1.5) {
-    bool foliage = vFlags.x > 2.5;
-    vec3 rock = foliage ? mix(vColor, vec3(.76,.82,.83),uWeatherSnow*.77)
+    bool foliage = vFlags.x == 3.0;
+    vec3 rock = vFlags.x > 2.5 ? mix(vColor, vec3(.76,.82,.83),uWeatherSnow*.77)
                         : rockSurface(vWorldPos,vWorldNormal,vColor);
     if (foliage) {
       float edge = smoothstep(0.60, 0.68, vUv.y);
@@ -365,7 +365,7 @@ void main() {
   landAlbedo = mix(landAlbedo, shoreCol, shoreWetMask * (isSolarpunk ? 0.38 : 0.52));
   landAlbedo = clamp(landAlbedo * (1.0 + (brushHigh - brushLow) * 0.045), 0.0, 1.0);
 
-  // Map-space baked ground decals: parking bays, helipad H, hazard rings, stains, track ballast & wet apron hooks
+  // Map-space baked ground decals: parking bays, helipad H, hazard traces, stains, track ballast & wet apron hooks
   vec2 decalTexCoord = clamp(mapUv, 0.001, 0.999) * 384.0;
   vec2 decalCell = clamp(floor(decalTexCoord), vec2(0.0), vec2(383.0));
   vec2 decalTexCenter = (decalCell + 0.5) * (uMapWorldSize / 384.0);
@@ -470,19 +470,28 @@ void main() {
         landAlbedo = mix(landAlbedo, chalk, paint.x*coat);
         landAlbedo = mix(landAlbedo, ochre, paint.y*coat);
       } else if (hasCoverOutline) {
-        // Cover ring: dark ink edge first, cyan core on top, faint glow so it reads under lit kits and at night
-        float coverInkW = atlasSample.g * dryMask * 0.62;
-        float coverPaintW = atlasSample.r * dryMask * 0.72;
-        landAlbedo = mix(landAlbedo, uInkColor * 0.6, coverInkW);
-        landAlbedo = mix(landAlbedo, decalTint, coverPaintW);
-        decalGlow += decalTint * (atlasSample.r * dryMask * (0.08 + uWeatherNight * 0.22));
+        // Broken metal ribs at a cover site catch a little sky light.
+        float coverInkW = atlasSample.g * dryMask * 0.48;
+        float coverPaintW = atlasSample.r * dryMask * 0.39;
+        landAlbedo = mix(landAlbedo, uInkColor * 0.62, coverInkW);
+        landAlbedo = mix(landAlbedo, vec3(0.42,0.53,0.54), coverPaintW);
+        decalGlow += decalTint * coverPaintW * (0.03 + uWeatherNight * 0.16);
+      } else if (decalId == 3) {
+        // The materials are packed together but a site uses just one.
+        bool freeze = decalHueId == 2;
+        bool hot = decalHueId == 3 || decalHueId == 1;
+        float trace = (hot ? atlasSample.r : freeze ? atlasSample.b : atlasSample.g) * dryMask;
+        vec3 substrate = freeze ? vec3(0.085,0.18,0.23) : hot ? vec3(0.15,0.105,0.09) : vec3(0.085,0.096,0.126);
+        landAlbedo = mix(landAlbedo,substrate,dryMask * atlasSample.a * 0.59);
+        vec3 patina = mix(vec3(0.48,0.50,0.51),decalTint,hot?0.65:0.24);
+        landAlbedo = mix(landAlbedo,patina,trace * 0.59);
+        decalGlow += decalTint * decalGlowWeight(decalId,trace * (hot?0.67:0.22),uWeatherNight);
       } else {
         float paintW = atlasSample.r * dryMask * 0.86;
         float inkW = atlasSample.g * dryMask * 0.52;
         landAlbedo = mix(landAlbedo, decalTint, paintW);
         landAlbedo = mix(landAlbedo, uInkColor * 1.25, inkW);
       }
-      decalGlow += decalTint * decalGlowWeight(decalId, atlasSample.r * dryMask, uWeatherNight);
     }
   }
 

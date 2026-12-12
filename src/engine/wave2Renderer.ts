@@ -1,3 +1,4 @@
+import { entranceYaw } from './render/siteContext.js';
 /**
  * Wave2Renderer — Wave 2 Visual Graphics & Shader Overhaul for MALFUTURE.
  *
@@ -25,6 +26,14 @@ import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../g
 import { forEachLiveEntity } from '../game/modeHelpers.js';
 import { MeshBuilder } from './meshBuilder.js';
 import { BIOME as MAP_BIOME } from '../game/mapGen.js';
+import {
+  STEALTH_PARK_DEFAULT_RADIUS,
+  CRYO_LEAK_DEFAULT_RADIUS,
+  CRYO_STEAM_RADIUS,
+  GEOVENT_BLAST_RADIUS,
+  TRANSFORMER_EMP_RADIUS,
+} from '../game/hazardSystem.js';
+import type { MapObjectFocusLike } from './render/siteMarkings.js';
 import { shoreCorner, waterWind } from './render/shoreline.js';
 import { isRenderReducedMotion } from './render/postProcess.js';
 import { isDeadPropColorStyle } from './render/programsAndBuffers.js';
@@ -157,6 +166,7 @@ export interface Wave2Helpers extends Wave2RendererHost {
 }
 
 export interface Wave2PassContext {
+  uiState?: MapObjectFocusLike | null;
   pass?: string;
   bounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
   camera?: Wave2CameraLike | null;
@@ -676,11 +686,8 @@ const WAVE2_PART_ORDER: Record<string, number> = {
   holo: 9,
 };
 
-function getSimHazardList(sim: any, key: string, preferLive = true): any[] {
-  if (preferLive) {
-    return sim?.hazards?.[key]?.length ? sim.hazards[key] : sim?.map?.[key] || sim?.[key] || [];
-  }
-  return sim?.map?.[key] || sim?.hazards?.[key] || sim?.[key] || [];
+function getSimHazardList(sim: any, key: string): any[] {
+  return sim?.hazards?.[key]?.length ? sim.hazards[key] : sim?.map?.[key] || sim?.[key] || [];
 }
 
 function isLivingUnit(u: any): boolean {
@@ -1867,14 +1874,14 @@ export class Wave2Renderer extends SubRendererBase<
     if (doEmit || doSpark) {
       const localTeam = this._viewerTeam(sim);
       const ignoreFog = Boolean(this.renderer?.ignoreFog);
-      for (const gv of getSimHazardList(sim, 'geoVents', false)) {
+      for (const gv of getSimHazardList(sim, 'geoVents')) {
         if (!gv) continue;
         const [gx, gz] = SubRender.resolveHazardWorldXZ(gv);
         if (!this._isExplored(sim, gx, gz)) continue;
         const gy = gv.y ?? this._sampleHeight(sim, gx, gz);
         const vis = this._isVisible(sim, gx, gz);
         const memGv = getRememberedGeoVent(sim, gv, localTeam, ignoreFog);
-        const erupting = vis && Boolean(gv.erupting || (gv.eruptionDurationLeft ?? 0) > 0);
+        const erupting = vis && Boolean(gv.erupting || (gv.activeBlastTimer ?? gv.eruptionDurationLeft ?? 0) > 0);
         const suppressed = memGv.suppressed;
 
         if (doEmit && this._rand() < (erupting ? 0.95 : suppressed ? 0.35 : 0.65) * pScale) {
@@ -1900,7 +1907,7 @@ export class Wave2Renderer extends SubRendererBase<
         }
       }
 
-      for (const cl of getSimHazardList(sim, 'cryoLeaks', false)) {
+      for (const cl of getSimHazardList(sim, 'cryoLeaks')) {
         if (!cl) continue;
         const [cx, cz] = SubRender.resolveHazardWorldXZ(cl);
         if (!this._isExplored(sim, cx, cz)) continue;
@@ -1933,12 +1940,13 @@ export class Wave2Renderer extends SubRendererBase<
         }
       }
 
-      for (const tr of getSimHazardList(sim, 'streetTransformers', false)) {
+      for (const tr of getSimHazardList(sim, 'streetTransformers')) {
         if (!tr) continue;
         const [tx, tz] = SubRender.resolveHazardWorldXZ(tr);
         if (!this._isVisible(sim, tx, tz)) continue;
         const ty = tr.y ?? this._sampleHeight(sim, tx, tz);
-        const blown = Boolean(tr.destroyed || (tr.hp !== undefined && tr.hp <= 0) || (tr.empTimer || 0) > 0);
+        const blown = (tr.arcTimer ?? tr.empTimer ?? 0) > 0;
+        if (!blown && (tr.destroyed || tr.hp <= 0)) continue;
         if (doSpark && this._rand() < (blown ? 0.88 : 0.36) * pScale) {
           this._emitPooledParticle(
             tx + (this._rand() - 0.5) * 0.7,
@@ -2116,44 +2124,32 @@ export class Wave2Renderer extends SubRendererBase<
     const localTeam = this._viewerTeam(sim);
     const ignoreFog = Boolean(this.renderer?.ignoreFog);
     const isExploredAt = (wx: number, wz: number): boolean => this._isExplored(sim, wx, wz);
-    SubRender.forEachMappedHazard(
-      getSimHazardList(sim, 'geoVents', true),
-      inBounds,
-      8.0,
-      isExploredAt,
-      (gv, gx, gz, i) => {
-        const memGv = getRememberedGeoVent(sim, gv, localTeam, ignoreFog);
-        if (memGv.suppressed) return;
-        const gy = gv.y ?? this._sampleHeight(sim, gx, gz);
-        const vis = this._isVisible(sim, gx, gz);
-        pushItem('geovent_plume', gx, gy, gz, {
-          yaw: (i * 1.1) % (Math.PI * 2),
-          emissiveBoost: vis && gv.erupting ? 1.65 : 1.0,
-          entity: gv,
-        });
-      }
-    );
+    SubRender.forEachMappedHazard(getSimHazardList(sim, 'geoVents'), inBounds, 8.0, isExploredAt, (gv, gx, gz, i) => {
+      const memGv = getRememberedGeoVent(sim, gv, localTeam, ignoreFog);
+      if (memGv.suppressed) return;
+      const gy = gv.y ?? this._sampleHeight(sim, gx, gz);
+      const vis = this._isVisible(sim, gx, gz);
+      pushItem('geovent_plume', gx, gy, gz, {
+        yaw: (i * 1.1) % (Math.PI * 2),
+        emissiveBoost: vis && gv.erupting ? 1.65 : 1.0,
+        entity: gv,
+      });
+    });
 
     // 4. Cryo-Coolant leak tanks (prefer live snapped sim.hazards positions)
-    SubRender.forEachMappedHazard(
-      getSimHazardList(sim, 'cryoLeaks', true),
-      inBounds,
-      8.0,
-      isExploredAt,
-      (cl, cx, cz, i) => {
-        const cy = cl.y ?? this._sampleHeight(sim, cx, cz);
-        pushItem('cryo_leak_tank', cx, cy, cz, {
-          yaw: cl.yaw ?? i * 0.85,
-          rz: 0.08,
-          emissiveBoost: 1.35,
-          entity: cl,
-        });
-      }
-    );
+    SubRender.forEachMappedHazard(getSimHazardList(sim, 'cryoLeaks'), inBounds, 8.0, isExploredAt, (cl, cx, cz, i) => {
+      const cy = cl.y ?? this._sampleHeight(sim, cx, cz);
+      pushItem('cryo_leak_tank', cx, cy, cz, {
+        yaw: cl.yaw ?? i * 0.85,
+        rz: 0.08,
+        emissiveBoost: 1.35,
+        entity: cl,
+      });
+    });
 
     // 5. Street Transformers (remember destruction under fog)
     SubRender.forEachMappedHazard(
-      getSimHazardList(sim, 'streetTransformers', true),
+      getSimHazardList(sim, 'streetTransformers'),
       inBounds,
       8.0,
       isExploredAt,
@@ -2163,7 +2159,7 @@ export class Wave2Renderer extends SubRendererBase<
         const destroyed = memTr.destroyed;
         const vis = this._isVisible(sim, tx, tz);
         pushItem('street_transformer', tx, ty, tz, {
-          yaw: tr.yaw ?? i * 1.57,
+          yaw: entranceYaw(sim?.map, tx, tz, tr.yaw ?? i * 1.57),
           rx: destroyed ? 0.34 : 0,
           emissiveBoost: destroyed ? 0.25 : 1.35,
           hitFlash: vis ? tr.hitFlash || 0 : 0,
@@ -2174,14 +2170,14 @@ export class Wave2Renderer extends SubRendererBase<
 
     // 6. Stealth Bio-Park centerpiece trees
     SubRender.forEachMappedHazard(
-      getSimHazardList(sim, 'stealthParks', true),
+      getSimHazardList(sim, 'stealthParks'),
       inBounds,
       8.0,
       isExploredAt,
       (sp, sx, sz, i) => {
         const sy = sp.y ?? this._sampleHeight(sim, sx, sz);
         pushItem('stealth_biopark_tree', sx, sy, sz, {
-          yaw: sp.yaw ?? (i * 1.9) % (Math.PI * 2),
+          yaw: entranceYaw(sim?.map, sx, sz, sp.yaw ?? (i * 1.9) % (Math.PI * 2)),
           emissiveBoost: 1.2,
           entity: sp,
         });
@@ -2561,7 +2557,12 @@ export class Wave2Renderer extends SubRendererBase<
     }
   }
 
-  _buildCompositeFxGeometry(sim: any, camera: Wave2CameraLike | null, time: number): void {
+  _buildCompositeFxGeometry(
+    sim: any,
+    camera: Wave2CameraLike | null,
+    time: number,
+    uiState?: MapObjectFocusLike | null
+  ): void {
     const bounds = this._computeCullBounds(camera);
     const inBounds = (wx: number, wz: number, pad = 14.0): boolean => SubRender.isPointInBounds(bounds, wx, wz, pad);
 
@@ -2579,158 +2580,219 @@ export class Wave2Renderer extends SubRendererBase<
       this._pushGroundLine(tr.ax, tr.ay, tr.az, tr.bx, tr.by, tr.bz, tr.hw, tr.col, 0.0, 0.56 * fade, 8.0, 0);
     }
 
-    // 2. Cryo-Coolant crystalline frost spill, core puddle & sub-zero cold vapor wisps
-    SubRender.forEachMappedHazard(
-      getSimHazardList(sim, 'cryoLeaks', true),
-      inBounds,
-      14.0,
-      isExploredAt,
-      (cl, cx, cz, i) => {
-        const memCl = getRememberedCryoLeak(sim, cl, localTeam, ignoreFog);
-        const vis = this._isVisible(sim, cx, cz);
-        const cy = (cl.y ?? this._sampleHeight(sim, cx, cz)) + 0.05;
-        const rad = cl.radius ?? 5.5;
-        this._pushGroundQuad(
-          cx,
-          cy,
-          cz,
-          rad,
-          [0.34, 0.9, 1.0],
-          memCl.sealed ? 0.14 : 0.36,
-          memCl.sealed ? 0.3 : 0.72,
-          10.0,
-          0
-        );
-        this._pushGroundQuad(
-          cx,
-          cy + 0.03,
-          cz,
-          rad * 0.48,
-          [0.68, 0.96, 1.0],
-          memCl.sealed ? 0.18 : 0.52,
-          memCl.sealed ? 0.25 : 0.65,
-          10.0,
-          0
-        );
-        if (memCl.sealed) return;
-        // Drifting low-lying cryogenic cold vapor hugging the ruptured tank
-        for (let v = 0; v < 2; v++) {
-          const ang = time * 0.45 + v * Math.PI + i * 1.3;
-          const vx = cx + Math.cos(ang) * (rad * 0.28);
-          const vz = cz + Math.sin(ang) * (rad * 0.28);
-          this._pushBillboard(
-            vx,
-            cy + 0.42 + 0.12 * Math.sin(time * 1.4 + v),
-            vz,
-            rad * 0.34,
-            rad * 0.2,
-            camera,
-            [0.78, 0.96, 1.0],
-            0.32,
-            0.18,
-            13.0,
-            0
-          );
-        }
+    // Show the exact extent only on request or while a hazard is firing.
+    // All reads of timers are visibility-gated. In remembered territory the
+    // only state we show is the last known physical state of the site.
+    const still = isRenderReducedMotion(this.renderer);
+    const siteTime = still ? 0 : time;
+    const focused = (kind: string, id: unknown): boolean =>
+      (uiState?.hoveredMapObject?.kind === kind && uiState.hoveredMapObject.id === id) ||
+      (uiState?.selectedMapObject?.kind === kind && uiState.selectedMapObject.id === id);
+    const reach = (x: number, y: number, z: number, r: number, col: Wave2RgbColor, alpha = 0.77) => {
+      this._pushGroundQuad(x, y + 0.16, z, r / 0.965, col, 0.22, alpha, 16, 0);
+    };
 
-        const boilLeft = vis ? cl.steamTimer || cl.flashBoilTimer || 0 : 0;
-        if (boilLeft > 0) {
-          const boilFade = clamp(boilLeft / 2.0, 0.25, 1.0);
-          this._pushGroundQuad(cx, cy + 0.45, cz, rad * 1.15, [0.82, 0.97, 1.0], 0.55, 0.48 * boilFade, 13.0, 0);
-          this._pushBillboard(
-            cx,
-            cy + 1.5,
-            cz,
-            rad * 0.85,
-            rad * 0.55,
-            camera,
-            [0.84, 0.98, 1.0],
-            0.45,
-            0.4 * boilFade,
-            13.0,
-            0
-          );
-        }
+    // 2. Ice pools split into rivulets at the nozzle. Flash boiling changes
+    // the active reach from the chilled ground to the actual steam cloud.
+    SubRender.forEachMappedHazard(getSimHazardList(sim, 'cryoLeaks'), inBounds, 14.0, isExploredAt, (cl, cx, cz, i) => {
+      const memCl = getRememberedCryoLeak(sim, cl, localTeam, ignoreFog);
+      const vis = this._isVisible(sim, cx, cz);
+      const cy = cl.y ?? this._sampleHeight(sim, cx, cz);
+      const rad = cl.radius ?? CRYO_LEAK_DEFAULT_RADIUS;
+      const boilLeft = vis && !memCl.sealed ? cl.steamTimer || cl.flashBoilTimer || 0 : 0;
+      const ice = [0.34, 0.87, 1] as const;
+      this._pushGroundQuad(
+        cx,
+        cy + 0.07,
+        cz,
+        rad,
+        ice,
+        0.19,
+        memCl.sealed ? 0.19 : boilLeft > 0 ? 0.36 : 0.73,
+        10,
+        0,
+        siteTime,
+        i * 0.87
+      );
+      if (memCl.sealed) return;
+      const activeRadius = boilLeft > 0 ? (cl.steamRadius ?? CRYO_STEAM_RADIUS) : rad;
+      if (focused('cryo_leak', cl.id ?? i + 1) || focused('cryo_pump_station', cl.id ?? i + 1)) {
+        reach(cx, cy, cz, activeRadius, ice);
       }
-    );
+      const yaw = cl.yaw ?? i * 0.85;
+      const px = cx + 0.64 * Math.cos(yaw) + 0.69 * Math.sin(yaw),
+        pz = cz - 0.64 * Math.sin(yaw) + 0.69 * Math.cos(yaw);
+      // Two staggered curls of low, wind-stretched condensate.
+      for (let v = 0; v < 2; v++) {
+        const age = (siteTime * 0.38 + i * 0.26 + v * 0.5) % 1;
+        const lift = 4 * age * (1 - age);
+        this._pushBillboard(
+          px + age * 1.41,
+          cy + 0.61 + age * 0.58,
+          pz + 0.31 * Math.sin(siteTime + v),
+          0.47 + age * 1.33,
+          0.32 + age * 0.37,
+          camera,
+          [0.69, 0.91, 1],
+          0.21,
+          lift * 0.42,
+          13,
+          0
+        );
+      }
+      if (boilLeft > 0) {
+        const fade = clamp(boilLeft / 2, 0, 1);
+        this._pushGroundQuad(cx, cy + 0.27, cz, activeRadius, [0.66, 0.89, 1], 0.61, 0.52 * fade, 13, 0);
+        this._pushBillboard(
+          cx,
+          cy + 1.5,
+          cz,
+          activeRadius * 0.86,
+          activeRadius * 0.44,
+          camera,
+          [0.81, 0.93, 1],
+          0.38,
+          0.71 * fade,
+          13,
+          0
+        );
+      }
+    });
 
-    // 3. Stealth Bio-Park translucent botanical perimeter canopy + rising spores
+    // 3. Broken shadows on the forest floor, windblown bioluminescent leaves.
     SubRender.forEachMappedHazard(
-      getSimHazardList(sim, 'stealthParks', true),
+      getSimHazardList(sim, 'stealthParks'),
       inBounds,
       14.0,
       isExploredAt,
       (pk, px, pz, i) => {
-        const py = (pk.y ?? this._sampleHeight(sim, px, pz)) + 0.1;
-        const rad = pk.radius ?? 7.0;
-        const breath = 0.97 + 0.03 * Math.sin(time * 1.4 + i);
-        // Muted canopy perimeter: the park's extent matters for stealth, but it should read as foliage, not neon
-        this._pushGroundQuad(px, py, pz, rad * breath, [0.3, 0.6, 0.47], 0.18, 0.34, 11.0, 0);
-        for (let m = 0; m < 4; m++) {
-          const ang = time * 0.55 + (m * Math.PI) / 2 + i * 1.1;
-          const rOrbit = rad * (0.42 + 0.3 * ((m % 2) * 0.7));
-          const mx = px + Math.cos(ang) * rOrbit;
-          const mz = pz + Math.sin(ang) * rOrbit;
-          const my = py + 0.45 + ((time * 0.65 + m * 0.9) % 1.8);
-          this._pushBillboard(mx, my, mz, 0.2, 0.2, camera, [0.36, 0.98, 0.72], 1.35, 0.72, 1.0, 0);
+        const py = pk.y ?? this._sampleHeight(sim, px, pz);
+        const rad = pk.radius ?? STEALTH_PARK_DEFAULT_RADIUS;
+        this._pushGroundQuad(px, py + 0.08, pz, rad, [0.29, 0.64, 0.44], 0.15, 0.44, 11, 0, siteTime, i * 1.39);
+        if (focused('stealth_park', pk.id ?? i + 1)) reach(px, py, pz, rad, [0.5, 0.98, 0.71]);
+        for (let m = 0; m < 6; m++) {
+          const seed = i * 1.31 + m * 2.4;
+          const age = (siteTime * (0.18 + 0.023 * (m % 3)) + m * 0.517 + i * 0.23) % 1;
+          const drift = 0.96 + age * rad * 0.41;
+          const mx = px + Math.cos(seed) * drift + age * 0.52;
+          const mz = pz + Math.sin(seed + 0.21 * Math.sin(age * 9)) * drift;
+          const my = py + 2.39 + Math.cos(seed + age * 8) * 0.25 - 1.98 * age;
+          const tip = m % 3 === 0;
+          this._pushBillboard(
+            mx,
+            my,
+            mz,
+            0.18,
+            0.14,
+            camera,
+            tip ? [0.96, 0.85, 0.32] : [0.35, 0.93, 0.62],
+            0.82,
+            3.2 * age * (1 - age),
+            17,
+            0
+          );
         }
       }
     );
 
-    // 4. Geothermal Vents & Geo-Tap thermal aura / geyser plumes
+    // 4. Vent pressure lifts a fragmented plume. A completed tap covers
+    // the fissure; the building itself now owns its active effects.
+    SubRender.forEachMappedHazard(getSimHazardList(sim, 'geoVents'), inBounds, 14.0, isExploredAt, (gv, gx, gz, i) => {
+      const gy = gv.y ?? this._sampleHeight(sim, gx, gz);
+      const vis = this._isVisible(sim, gx, gz);
+      const memGv = getRememberedGeoVent(sim, gv, localTeam, ignoreFog);
+      if (memGv.suppressed) return;
+      const erupting = vis && Boolean(gv.erupting || (gv.activeBlastTimer ?? gv.eruptionDurationLeft ?? 0) > 0);
+      const imminent = vis && (gv.eruptionTimer ?? 99) <= 3;
+      const heat = [1, 0.57, 0.18] as const;
+      if (erupting || imminent || focused('geovent', gv.id ?? i + 1)) {
+        reach(
+          gx,
+          gy,
+          gz,
+          gv.radius ?? GEOVENT_BLAST_RADIUS,
+          heat,
+          imminent ? 0.75 + 0.21 * Math.sin(8 * siteTime) : 0.79
+        );
+      }
+      const surge = erupting ? 1 : imminent ? 0.35 : 0.06;
+      this._pushBeamRibbon(
+        gx,
+        gy + 0.29,
+        gz,
+        gx + 0.22 + surge * 0.49,
+        gy + 2.29 + surge * 7.47,
+        gz + 0.24,
+        0.57 + surge * 0.81,
+        camera,
+        heat,
+        1.15,
+        0.52 + 0.4 * surge,
+        19,
+        0
+      );
+    });
+
+    // 5. Occasional corona between the live taps. Destruction throws a
+    // single burst for arcTimer seconds, then the wreck goes cold.
     SubRender.forEachMappedHazard(
-      getSimHazardList(sim, 'geoVents', true),
+      getSimHazardList(sim, 'streetTransformers'),
       inBounds,
       14.0,
       isExploredAt,
-      (gv, gx, gz) => {
-        const gy = (gv.y ?? this._sampleHeight(sim, gx, gz)) + 0.08;
-        const vis = this._isVisible(sim, gx, gz);
-        const memGv = getRememberedGeoVent(sim, gv, localTeam, ignoreFog);
-        const erupting = vis && Boolean(gv.erupting || (gv.eruptionDurationLeft ?? 0) > 0);
-        const imminent = vis && !memGv.suppressed && (gv.eruptionTimer ?? 99) <= 3.0;
-
-        if (erupting) {
-          this._pushGroundQuad(gx, gy + 0.05, gz, gv.radius ?? 5.0, [1.0, 0.48, 0.14], 1.9, 0.65, 3.0, 0);
-          this._pushVerticalColumn(gx, gy, gz, 11.0, 1.35, camera, [1.0, 0.64, 0.24], 2.1, 0.62, 0);
-          this._pushVerticalColumn(gx, gy, gz, 12.5, 0.55, camera, [0.72, 0.98, 1.0], 2.4, 0.78, 0);
-        } else if (imminent) {
-          const warnPulse = 0.55 + 0.45 * Math.sin(time * 12.0);
-          this._pushGroundQuad(gx, gy + 0.05, gz, (gv.radius ?? 5.0) * warnPulse, [1.0, 0.58, 0.16], 1.8, 0.72, 3.0, 0);
-        } else if (memGv.suppressed) {
-          this._pushGroundQuad(gx, gy + 0.05, gz, 2.4, PALETTE.vitrix.voltaicMid, 1.15, 0.26, 1.0, 0);
-        }
-      }
-    );
-
-    // 5. Street Transformer EMP arcs
-    SubRender.forEachMappedHazard(
-      getSimHazardList(sim, 'streetTransformers', true),
-      inBounds,
-      14.0,
-      isVisibleAt,
       (tr, tx, tz, i) => {
-        const ty = (tr.y ?? this._sampleHeight(sim, tx, tz)) + 1.1;
-        const blown = Boolean(tr.destroyed || (tr.hp !== undefined && tr.hp <= 0) || (tr.empTimer || 0) > 0);
-        if (blown) {
-          const pulse = (time * 1.8 + i * 0.3) % 1.0;
-          this._pushGroundQuad(
-            tx,
-            ty - 0.98,
-            tz,
-            1.2 + pulse * 5.2,
-            [0.36, 0.94, 1.0],
-            2.1,
-            (1.0 - pulse) * 0.82,
-            3.0,
+        const ty = tr.y ?? this._sampleHeight(sim, tx, tz);
+        const visible = isVisibleAt(tx, tz);
+        const { destroyed } = getRememberedTransformer(sim, tr, localTeam, ignoreFog);
+        const arc = visible ? (tr.arcTimer ?? tr.empTimer ?? 0) : 0;
+        if ((!destroyed && focused('transformer', tr.id)) || arc > 0) {
+          reach(tx, ty, tz, tr.empRadius ?? TRANSFORMER_EMP_RADIUS, [0.78, 0.6, 1]);
+        }
+        if (!visible) return;
+        if (arc > 0) {
+          const fade = Math.min(1, arc * 1.82);
+          for (let k = 0; k < 3; k++) {
+            const angle = i + 2.09 * k + 0.35 * Math.sin(siteTime * 13 + k);
+            const len = 1.7 + fade * (2.8 + 0.38 * Math.cos(siteTime * 18 + k));
+            this._pushBeamRibbon(
+              tx,
+              ty + 1.03,
+              tz,
+              tx + Math.cos(angle) * len,
+              ty + 0.23,
+              tz + Math.sin(angle) * len,
+              0.35,
+              camera,
+              [0.58, 0.51, 1],
+              1.5,
+              0.86 * fade,
+              20,
+              0
+            );
+          }
+        } else if (!destroyed) {
+          const flicker = still ? 0 : Math.max(0, Math.sin(siteTime * 1.82 + 2.41 * i) - 0.59) * 2.1;
+          if (flicker <= 0.01) return;
+          const yaw = entranceYaw(sim?.map, tx, tz, tr.yaw ?? i * 1.57);
+          const s = Math.sin(yaw),
+            c = Math.cos(yaw),
+            x = tx - 0.21 * s,
+            z = tz - 0.21 * c;
+          this._pushBeamRibbon(
+            x - 0.47 * c,
+            ty + 1.6,
+            z + 0.47 * s,
+            x + 0.47 * c,
+            ty + 1.6,
+            z - 0.47 * s,
+            0.16,
+            camera,
+            [0.51, 0.81, 1],
+            0.87,
+            flicker,
+            20,
             0
           );
-          for (let k = 0; k < 3; k++) {
-            const ang = time * 9.0 + k * 2.09 + i;
-            const ex = tx + Math.cos(ang) * 3.4;
-            const ez = tz + Math.sin(ang) * 3.4;
-            this._pushBeamRibbon(tx, ty, tz, ex, ty - 0.6, ez, 0.14, camera, [0.58, 0.96, 1.0], 2.3, 0.92, 12.0, 0);
-          }
         }
       }
     );
@@ -3240,8 +3302,8 @@ export class Wave2Renderer extends SubRendererBase<
         [px - perpX * 1.55, py + 2.85, pz - perpZ * 1.55],
         [0.34, 0.88, 1.0],
         1.45,
-        0.28 + nightAmt * 0.24,
-        6.0,
+        0.34 + nightAmt * 0.21,
+        18.0,
         0
       );
       this._pushBeamRibbon(
@@ -3569,7 +3631,7 @@ export class Wave2Renderer extends SubRendererBase<
     this._runSimPass(viewProj, sim, timeSec, ({ gl, viewProj: vp, view, camera, ctxObj, time }) => {
       this._fxBuf.vertCount = 0;
       this._fxBuf.indexCount = 0;
-      this._buildCompositeFxGeometry(sim, camera, time);
+      this._buildCompositeFxGeometry(sim, camera, time, ctxObj?.uiState);
 
       const width = this.renderer?.width || ctxObj?.width || 1280;
       const height = this.renderer?.height || ctxObj?.height || 720;

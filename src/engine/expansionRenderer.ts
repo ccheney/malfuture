@@ -1,3 +1,4 @@
+import { entranceYaw } from './render/siteContext.js';
 /**
  * ExpansionRenderer — WebGL2 MRT + FX Overlay Renderer for MALFUTURE Expansion.
  *
@@ -45,6 +46,8 @@ import {
   type SiteMarkingKind,
   type SiteMarkingState,
 } from './render/siteMarkings.js';
+import { emitSiteSignal } from './render/siteSignals.js';
+import { isRenderReducedMotion } from './render/postProcess.js';
 import { FX_OVERLAY_VS, FX_OVERLAY_FS } from './shaders.js';
 
 export type RgbColor = readonly [number, number, number] | number[] | Float32Array;
@@ -320,8 +323,13 @@ function forEachActiveCache(
     const wz = c.z ?? c.wz ?? 0;
     if (!inBounds(wx, wz, pad)) continue;
     if (extraFilter && !extraFilter(c, wx, wz)) continue;
-    const memCache = getRememberedCache(sim, { ...c, x: wx, z: wz }, localTeam, ignoreFog);
-    if (memCache.collected || c.consumed) continue;
+    const memCache = getRememberedCache(
+      sim,
+      { ...c, collected: Boolean(c.collected || c.consumed), x: wx, z: wz },
+      localTeam,
+      ignoreFog
+    );
+    if (memCache.collected) continue;
     visitor(c, wx, wz, i);
   }
 }
@@ -391,10 +399,28 @@ function resolveBridgeKioskXZ(br: any): [number | null, number | null] {
   ];
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function isCacheFalling(c: any): boolean {
-  return Boolean(c.falling || (c.fallProgress !== undefined && c.fallProgress < 1.0));
+interface CacheFlight {
+  dropAnim?: number;
+  fallProgress?: number;
+  falling?: boolean;
 }
+
+// Simulation snapshots count down from one. Preview poses use elapsed progress.
+function cacheFallProgress(c: CacheFlight): number {
+  return clamp(c.dropAnim !== undefined ? 1 - c.dropAnim : (c.fallProgress ?? (c.falling ? 0.5 : 1)), 0, 1);
+}
+function isCacheFalling(c: CacheFlight): boolean {
+  return cacheFallProgress(c) < 1;
+}
+
+const CACHE_MODELS = new Set([
+  'alloy_pallet',
+  'vitrix_canister',
+  'nano_kit',
+  'combat_chip',
+  'recon_burst',
+  'droid_squad',
+]);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function resolveRelicPosition(sim: any, r: any, alpha: number): { wx: number; wz: number; carrier: any } {
@@ -992,28 +1018,24 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       ignoreFog,
       inBounds,
       6.0,
-      (c, wx, wz) => this._isExplored(sim, wx, wz) || Boolean(c.falling),
+      (_c, wx, wz) => this._isExplored(sim, wx, wz),
       (c, wx, wz, i) => {
         const groundY = this._sampleHeight(sim, wx, wz);
         if (isCacheFalling(c)) {
-          const dropY = groundY + (1.0 - clamp(c.fallProgress ?? 0.5, 0, 1)) * 34.0;
+          const dropY = groundY + (1.0 - cacheFallProgress(c)) * 34.0;
           pushMesh('supply_drop_pod', wx, dropY, wz, {
             scale: 1.0,
             yaw: c.yaw ?? i * 1.1,
             emissiveBoost: 1.65,
           });
         } else {
-          const modelMap: Record<string, string> = {
-            alloy_pallet: 'alloy_pallet',
-            vitrix_canister: 'vitrix_canister',
-            nano_kit: 'nano_kit',
-            combat_chip: 'combat_chip',
-          };
-          const mKey = modelMap[c.type] || 'supply_drop_pod';
+          const kind = c.kind ?? c.type;
+          const mKey = CACHE_MODELS.has(kind) && this.models[kind] ? kind : 'supply_drop_pod';
           pushMesh(mKey, wx, groundY, wz, {
             scale: 1.0,
-            yaw: c.yaw ?? i * 0.9,
-            emissiveBoost: c.decoyArmed ? 1.2 + 0.8 * Math.sin(time * 18) : 1.15,
+            yaw: entranceYaw(sim?.map, wx, wz, c.yaw ?? i * 0.9),
+            emissiveBoost:
+              (c.armed ?? c.decoyArmed) && this._isVisible(sim, wx, wz) ? 1.2 + 0.8 * Math.sin(time * 18) : 1.15,
           });
         }
       }
@@ -1033,7 +1055,8 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       });
     }
 
-    const guards = sim?.caches?.guards || sim?.caches?.neutrals || sim?.neutralEntities || [];
+    const guards =
+      sim?.caches?.neutralEntities ?? sim?.caches?.guards ?? sim?.caches?.neutrals ?? sim?.neutralEntities ?? [];
     for (let i = 0; i < guards.length; i++) {
       const g = guards[i];
       if (!g || g.dead || (g.hp !== undefined && g.hp <= 0)) continue;
@@ -1072,7 +1095,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
           ? 'geo_reactor'
           : 'overwatch_spire';
       pushMesh(mKey, wx, wy, wz, {
-        yaw: lm.yaw ?? 0,
+        yaw: entranceYaw(sim?.map, wx, wz, lm.yaw ?? 0),
         team: owner,
         emissiveBoost: owner >= 0 ? 1.35 : 0.75,
         entity: lm,
@@ -1101,7 +1124,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       const occ = memG.occupantsCount;
       const owner = occ > 0 ? memG.owner : -1;
       pushMesh('garrison_strongpoint', wx, wy, wz, {
-        yaw: gs.yaw ?? 0,
+        yaw: entranceYaw(sim?.map, wx, wz, gs.yaw ?? 0),
         team: owner,
         emissiveBoost: occ > 0 ? 1.45 : 0.25,
         hitFlash: gs.hitFlash || 0,
@@ -1792,84 +1815,62 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     const bounds = camera ? this._computeCullBounds(camera) : EXP_INF_BOUNDS;
     const inBounds = (wx: number, wz: number, pad = 12.0): boolean => SubRender.isPointInBounds(bounds, wx, wz, pad);
 
-    // 1. Singularity Cores: Rotating diamond energy sigil + orbiting motes + tall holo-beacon
+    // 1. The mobile core remains a public objective after pickup. A loose
+    // or installed core lights up only when exposed or already explored.
     const relics = getSimRelics(sim);
+    const still = isRenderReducedMotion(this.renderer);
+    const clock = still ? 0 : time;
+    const signal = this._pushFxQuadRaw.bind(this);
     for (let i = 0; i < relics.length; i++) {
       const r = relics[i];
       if (!r) continue;
-      let { wx, wz } = resolveRelicPosition(sim, r, alpha);
+      const { wx, wz, carrier } = resolveRelicPosition(sim, r, alpha);
       if (r.carrierId != null) {
-        const wy = this._sampleHeight(sim, wx, wz) + 0.16;
-        const pulse = 0.72 + 0.28 * Math.sin(time * 6.5 + i);
-        const haloCol = [1.0, 0.84, 0.28];
-        // Visible even in FoW (skipDepth = 1)
-        this._pushGroundGlyph(wx, wy, wz, 2.55 * pulse, haloCol, 2.0, 0.95, 9.0, 1, 1.0, i * 1.3);
-        this._pushVerticalColumn(wx, wy, wz, 24.0, 0.65 * pulse, camera, haloCol, 2.0, 0.48, 1);
-        this._pushVerticalColumn(wx, wy, wz, 24.0, 0.28, camera, [1.0, 0.96, 0.78], 2.4, 0.76, 1);
-        this._pushBillboard(
-          wx,
-          wy + 4.8 + Math.sin(time * 3.5) * 0.3,
-          wz,
-          0.95,
-          0.95,
+        if (!inBounds(wx, wz, 19)) continue;
+        const y =
+          (carrier?.y ?? this._sampleHeight(sim, wx, wz)) + 1.85 + 0.56 * 0.95 + Math.sin(clock * 3.4 + i) * 0.14;
+        emitSiteSignal(signal, camera, 'carried', wx, y, wz, [1, 0.74, 0.25], i, clock, still, true, true);
+      } else if (r.socketBuildingId != null) {
+        // One uplink per mast even if several cores share its socket.
+        let shared = false;
+        for (let j = 0; j < i; j++)
+          if (relics[j]?.socketBuildingId === r.socketBuildingId) {
+            shared = true;
+            break;
+          }
+        if (shared) continue;
+        const b =
+          sim?.buildingById?.get?.(r.socketBuildingId) ??
+          sim?.buildings?.find(
+            (item: { id: number; hp: number }) => item && item.id === r.socketBuildingId && item.hp > 0
+          );
+        const installed = b?.hp > 0 ? b : null;
+        const x = installed?.x ?? wx,
+          z = installed?.z ?? wz;
+        if (!inBounds(x, z, 24) || (!r.exposed && !this._isExplored(sim, x, z))) continue;
+        const y =
+          (installed?.y ?? this._sampleHeight(sim, x, z)) +
+          (installed ? 3.4 : 3) +
+          0.68 * 0.95 +
+          Math.sin(clock * 2.5 + i) * 0.12;
+        const tint = this._getTeamColors(sim, r.socketTeam ?? installed?.team ?? 0).secondary;
+        emitSiteSignal(signal, camera, 'socket', x, y, z, tint, i, clock, still, false, true);
+      } else if (inBounds(wx, wz, 15) && (r.exposed || this._isExplored(sim, wx, wz))) {
+        const y = this._sampleHeight(sim, wx, wz) + 1.2 + Math.sin(clock * 2.6 + i) * 0.14;
+        emitSiteSignal(
+          signal,
           camera,
-          haloCol,
-          2.3,
-          0.95,
-          1.0,
-          1
+          'loose',
+          wx,
+          y,
+          wz,
+          PALETTE.vitrix.voltaicCore,
+          i,
+          clock,
+          still,
+          Boolean(r.exposed),
+          false
         );
-        for (let m = 0; m < 3; m++) {
-          const ang = time * 2.6 + (m * Math.PI * 2) / 3 + i;
-          const my = wy + 0.8 + ((time * 1.4 + m * 1.1) % 3.2);
-          this._pushBillboard(
-            wx + Math.cos(ang) * 1.35,
-            my,
-            wz + Math.sin(ang) * 1.35,
-            0.26,
-            0.26,
-            camera,
-            [0.45, 0.98, 1.0],
-            2.2,
-            0.88,
-            1.0,
-            1
-          );
-        }
-      } else if (!r.socketBuildingId && (r.exposed || this._isExplored(sim, wx, wz))) {
-        const wy = this._sampleHeight(sim, wx, wz) + 0.14;
-        const pulse = 0.75 + 0.25 * Math.sin(time * 4.2 + i);
-        const beaconCol = [1.0, 0.82, 0.3];
-        const sd = r.exposed ? 1 : 0;
-        // The ground stencil is the relic survey marking (section 5c); the beacon column stays.
-        this._pushVerticalColumn(wx, wy, wz, 18.0, 0.45 * pulse, camera, beaconCol, 1.7, 0.36, sd);
-        this._pushVerticalColumn(wx, wy, wz, 18.0, 0.18, camera, PALETTE.vitrix.voltaicCore, 2.1, 0.62, sd);
-        for (let m = 0; m < 3; m++) {
-          const ang = time * 1.85 + (m * Math.PI * 2) / 3 + i;
-          const my = wy + 0.6 + ((time * 0.95 + m * 1.1) % 3.2);
-          this._pushBillboard(
-            wx + Math.cos(ang) * 1.25,
-            my,
-            wz + Math.sin(ang) * 1.25,
-            0.22,
-            0.22,
-            camera,
-            PALETTE.vitrix.voltaicCore,
-            2.1,
-            0.85,
-            1.0,
-            sd
-          );
-        }
-      } else if (r.socketBuildingId != null && (r.exposed || this._isExplored(sim, wx, wz))) {
-        const b = (sim?.buildings || []).find((bd: any) => bd && bd.id === r.socketBuildingId && bd.hp > 0);
-        if (b) {
-          wx = b.x ?? wx;
-          wz = b.z ?? wz;
-        }
-        const wy = this._sampleHeight(sim, wx, wz) + 2.8;
-        const tCol = this._getTeamColors(sim, r.socketTeam ?? b?.team ?? 0).secondary;
-        this._pushVerticalColumn(wx, wy, wz, 14.0, 0.32, camera, tCol, 1.8, 0.42, 0);
       }
     }
 
@@ -1880,7 +1881,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     forEachActiveCache(sim, localTeam, ignoreFog, inBounds, undefined, null, (c, wx, wz, i) => {
       const groundY = this._sampleHeight(sim, wx, wz) + 0.14;
       if (isCacheFalling(c)) {
-        const prog = clamp(c.fallProgress ?? 0.5, 0, 1);
+        const prog = cacheFallProgress(c);
         const dropY = groundY + (1.0 - prog) * 34.0;
         this._pushGroundGlyph(
           wx,
@@ -1888,37 +1889,50 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
           wz,
           2.1 * (1.2 - prog * 0.4),
           [1.0, 0.58, 0.16],
-          1.8,
-          0.92,
+          1.1,
+          0.68,
           10.0,
           1,
           1.0,
           i * 0.9
         );
-        this._pushBeamRibbon(wx, dropY + 1.2, wz, wx, dropY + 14.0, wz, 0.45, camera, [1.0, 0.52, 0.14], 2.0, 0.78, 0);
+        this._pushVerticalColumn(
+          wx,
+          dropY + 1.05,
+          wz,
+          3.2 + (1 - prog) * 4.6,
+          0.39,
+          camera,
+          [1, 0.59, 0.22],
+          1.25,
+          0.66,
+          0
+        );
       } else if (this._isExplored(sim, wx, wz)) {
         const fxPal = getPalette().fx;
-        const col = c.decoyArmed
-          ? Math.sin(time * 18) > 0
+        const kind = c.kind ?? c.type;
+        const armed = Boolean(c.armed ?? c.decoyArmed) && this._isVisible(sim, wx, wz);
+        const col = armed
+          ? still || Math.sin(clock * 9) > 0
             ? fxPal.attackRed
             : PALETTE.vitrix.voltaicCore
-          : c.type === 'alloy_pallet'
+          : kind === 'alloy_pallet'
             ? fxPal.gold
-            : c.type === 'vitrix_canister' || c.type === 'nano_kit'
+            : kind === 'vitrix_canister' || kind === 'nano_kit'
               ? PALETTE.vitrix.viridianCore
               : PALETTE.vitrix.voltaicCore;
-        // Ground stencil: the cache drop-zone marking (section 5c); a small dim pip marks the crate.
+        // A glint at the cargo latch, above the skid marks in section 5c.
         this._pushBillboard(
           wx,
-          groundY + 1.35 + Math.sin(time * 3.5 + i) * 0.25,
+          groundY + 1.12 + Math.sin(clock * 2.35 + i) * 0.08,
           wz,
-          0.24,
-          0.24,
+          armed ? 0.66 : 0.35,
+          armed ? 0.31 : 0.14,
           camera,
           col,
           0.9,
-          0.55,
-          1.0,
+          armed ? 0.92 : 0.62,
+          8.0,
           0
         );
       }
@@ -1937,23 +1951,26 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       const locked = !memVault.unlocked;
       const fxPal = getPalette().fx;
       const col = locked ? fxPal.attackRed : fxPal.selectGreen;
-      // Ground stencil: the vault security marking (section 5c); locked vaults keep four dim laser posts.
-      if (locked) {
-        for (let k = 0; k < 4; k++) {
-          const ang = Math.PI * 0.25 + (k * Math.PI) / 2;
-          this._pushVerticalColumn(
-            wx + Math.cos(ang) * 3.8,
-            wy,
-            wz + Math.sin(ang) * 3.8,
-            1.1,
-            0.06,
-            camera,
-            col,
-            1.1,
-            0.32 + 0.06 * Math.sin(time * 2.0 + i),
-            0
-          );
-        }
+      // The armed lock alternates two warning lamps on the door jambs.
+      // Once unlocked, the lamps settle into a steady pair of softer lights.
+      const yaw = v.yaw ?? 0;
+      const sn = Math.sin(yaw),
+        cs = Math.cos(yaw);
+      for (const side of [-1, 1]) {
+        const blink = locked ? 0.57 + 0.22 * side * Math.sin(clock * 3.6 + i) : 0.47;
+        this._pushBillboard(
+          wx + cs * side * 0.64 + sn * 1.1,
+          wy + 1.03,
+          wz - sn * side * 0.64 + cs * 1.1,
+          0.21,
+          0.11,
+          camera,
+          col,
+          0.6,
+          blink,
+          8,
+          0
+        );
       }
     }
 
@@ -1974,38 +1991,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       const owner = getRememberedSacredSite(sim, { ...sr, x: wx, z: wz }, localTeam, ignoreFog).owner;
       const owned = owner >= 0;
       const col = owned ? this._getTeamColors(sim, owner).primary : PALETTE.vitrix.voltaicCore;
-      const pulse = 0.78 + 0.22 * Math.sin(time * 3.8 + i);
-      // Monumental Sacred Resonator sky beam + ascending harmonic motes (ground marking in section 5c)
-      this._pushVerticalColumn(
-        wx,
-        wy + 2.4,
-        wz,
-        34.0,
-        (owned ? 1.15 : 0.65) * pulse,
-        camera,
-        col,
-        1.85,
-        owned ? 0.58 : 0.34,
-        0
-      );
-      this._pushVerticalColumn(wx, wy + 2.4, wz, 34.0, 0.3, camera, [1.0, 0.98, 0.88], 2.2, owned ? 0.78 : 0.45, 0);
-      for (let m = 0; m < 4; m++) {
-        const ang = time * 1.35 + (m * Math.PI) / 2 + i;
-        const spiralH = 1.5 + ((time * 2.4 + m * 3.1) % 12.5);
-        this._pushBillboard(
-          wx + Math.cos(ang) * 1.5,
-          wy + spiralH,
-          wz + Math.sin(ang) * 1.5,
-          0.28,
-          0.28,
-          camera,
-          [1.0, 0.96, 0.8],
-          2.1,
-          0.85,
-          1.0,
-          0
-        );
-      }
+      emitSiteSignal(signal, camera, 'resonator', wx, wy + 1.79, wz, col, i + 0.51, clock, still, false, owned);
     });
 
     SubRender.forEachMappedHazard(getSimGarrisons(sim), inBounds, 12.0, isExploredAt, (gs, wx, wz, i) => {
@@ -2038,8 +2024,9 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
         0.0,
         0
       );
-      const slitGlow = gs.firing || gs.fireFlash > 0 ? 2.2 : 1.35;
-      const slitCol = gs.firing || gs.fireFlash > 0 ? PALETTE.fx.explosionCore : tCol;
+      const firing = this._isVisible(sim, wx, wz) && (gs.firing || gs.fireFlash > 0);
+      const slitGlow = firing ? 2.2 : 1.35;
+      const slitCol = firing ? PALETTE.fx.explosionCore : tCol;
       for (let s = 0; s < 4; s++) {
         const a = (s / 4) * Math.PI * 2;
         const sx = wx + Math.sin(a) * 1.76;
@@ -2450,7 +2437,9 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       const gy = this._sampleHeight(sim, rx, rz) + 0.07;
       state.hovered = focus.hovered;
       state.selected = focus.selected;
-      this._pushSiteMarking(sim, rx, gy, rz, yaw, kind, state);
+      const alignment =
+        inspectKind === 'tech_landmark' || inspectKind === 'garrison' ? entranceYaw(sim?.map, rx, rz, yaw) : yaw;
+      this._pushSiteMarking(sim, rx, gy, rz, alignment, kind, state);
     };
     const findNear = (list: any[], site: { x: number; z: number; anchorId?: unknown }, maxDist: number): any =>
       list.find((x: any) => x && (x.id === site.anchorId || Math.hypot(x.x - site.x, x.z - site.z) <= maxDist)) || null;
@@ -2737,7 +2726,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     for (let i = 0; i < caches.length; i++) {
       const c = caches[i];
       if (!c || markedObjects.has(c) || c.consumed) continue;
-      if (c.falling || (c.fallProgress !== undefined && c.fallProgress < 1.0)) continue;
+      if (isCacheFalling(c)) continue;
       const rx = objX(c);
       const rz = objZ(c);
       if (!inBounds(rx, rz, 8.0) || !this._isExplored(sim, rx, rz)) continue;

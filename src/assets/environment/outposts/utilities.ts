@@ -329,6 +329,15 @@ export function buildUtilities(models: ModelMap<CpuMesh>) {
       m.addCylinder(0.38 * s, 2.54, 0, 0.16, 0.16, 1.58, 6, { axis: 'z', ...steel });
       m.box(0.957 * s, 2.586, 0.9, 0.154, 0.11, 0.143, amber);
     }
+    // Exposed hopper jaws and a grated loading chute.
+    for (const s of [-1, 1]) {
+      m.beam([0.992 * s, 0.334, 0.706], [0.719 * s, 1.793, 0.542], 0.122, steel);
+      m.beam([0.992 * s, 0.334, -0.706], [0.719 * s, 1.793, -0.542], 0.122, steel);
+      for (let i = -1; i <= 1; i++)
+        m.box(s * 0.379, 2.648, i * 0.408, 0.181, 0.126, 0.186, i === 0 ? brass : iron, 0.216);
+    }
+    m.box(0, 0.422, 1.042, 1.28, 0.123, 0.673, steel, 0, 0, 0.314);
+    for (let i = -3; i <= 3; i++) m.box(0.152 * i, 0.483, 1.044, 0.061, 0.033, 0.612, ink, 0, 0, 0.314);
     label(m, 'quarryCrusher');
   });
 

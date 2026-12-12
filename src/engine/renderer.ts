@@ -1576,7 +1576,7 @@ export class ComicRenderer {
     renderFactionMechanicsFx(this, sim as unknown as FactionFxSimLike, fxCtx);
     this._drawFxPass(camera, time);
     this.wave2Renderer?.drawComposite?.(
-      { viewProj: camera.viewProj, view: camera.view, camera, width: this.width, height: this.height, time },
+      { viewProj: camera.viewProj, view: camera.view, camera, width: this.width, height: this.height, time, uiState },
       sim,
       time
     );
