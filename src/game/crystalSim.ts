@@ -586,6 +586,8 @@ export class CrystalSim {
 
   rebuildRenderData(): void {
     this._lastAppliedNetRef = null;
+    const width = MAP_SIZE;
+    const { CONCRETE, ASPHALT } = BIOME;
     const roots = this.roots;
     const amount = this.amount;
     const variant = this.variant;
@@ -604,9 +606,9 @@ export class CrystalSim {
     const cwz = this._crystalWorldZ;
     let count = 0;
 
-    for (let tz = 0; tz < MAP_SIZE; tz++) {
-      const rowOff = tz * MAP_SIZE;
-      for (let tx = 0; tx < MAP_SIZE; tx++) {
+    for (let tz = 0; tz < width; tz++) {
+      const rowOff = tz * width;
+      for (let tx = 0; tx < width; tx++) {
         const idx = rowOff + tx;
         const amt = amount[idx];
         const texOff = idx << 2;
@@ -620,7 +622,7 @@ export class CrystalSim {
         }
         const biome = biomes[idx];
         let root = clamp(roots[idx], 0, 1);
-        if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) {
+        if (biome === CONCRETE || biome === ASPHALT) {
           root = 0;
           roots[idx] = 0;
         }
@@ -634,7 +636,7 @@ export class CrystalSim {
         rootTexData[texOff + 1] = rv === CRYSTAL_VOLTAIC || rv === CRYSTAL_STARFIRE ? rootByte : 0;
 
         if (amt > 0 && v !== CRYSTAL_NONE && count < MAX_CRYSTAL_INSTANCES) {
-          if (!this.loose[idx] && (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT)) {
+          if (!this.loose[idx] && (biome === CONCRETE || biome === ASPHALT)) {
             amount[idx] = 0;
             this.amountFrac[idx] = 0;
             variant[idx] = CRYSTAL_NONE;
@@ -1244,11 +1246,12 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
     const baseMaturationRate = 0.9; // amount/sec
     const rowCounts = cs._rowActiveCounts;
     const sproutedThisTick = new Set<number>();
+    const width = MAP_SIZE;
 
-    for (let tz = 0; tz < MAP_SIZE; tz++) {
+    for (let tz = 0; tz < width; tz++) {
       if (rowCounts[tz] === 0) continue;
-      const rowOff = tz * MAP_SIZE;
-      for (let tx = 0; tx < MAP_SIZE; tx++) {
+      const rowOff = tz * width;
+      for (let tx = 0; tx < width; tx++) {
         const idx = rowOff + tx;
         const amt = amount[idx];
         if (amt <= 0 || sproutedThisTick.has(idx)) continue;

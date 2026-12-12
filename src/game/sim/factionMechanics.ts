@@ -1927,8 +1927,11 @@ export function stepChitinCombatPassives(sim: FactionMechanicsSimLike, dt: numbe
         for (let j = 0; j < units.length; j++) {
           const other = units[j];
           if (!other || other.hp <= 0 || other.flying) continue;
+          const dx = other.x - u.x;
+          const dz = other.z - u.z;
+          if (Math.abs(dx) > bestDist || Math.abs(dz) > bestDist) continue;
           if (!isEnemy(sim, u.team, other.team)) continue;
-          const d = Math.hypot(other.x - u.x, other.z - u.z);
+          const d = Math.hypot(dx, dz);
           if (d > 1.8 && d <= bestDist) {
             bestDist = d;
             bestTarget = other;

@@ -8,11 +8,15 @@
  * - Smooth local steering & unit separation
  */
 
-import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import * as world from '../engine/math.js';
 import { BUILDINGS } from './config.js';
 import { BIOME } from './mapGen.js';
 import type { BuildingState, TeamState, UnitState } from './types.js';
 
+// Resolve the fixed board dimensions and terrain codes once, outside the
+// inner loops that visit the same neighbours for A* and path smoothing.
+const { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } = world;
+const { CLIFF, DIRT, FORD, RAMP, SEEP, WATER } = BIOME;
 const GROUND_STEP_THRESHOLD = 1.45;
 
 export type MovementClass = 'ground' | 'hover' | 'air';
@@ -306,7 +310,7 @@ export class Pathfinder {
   }
 
   getBiomeAtWorld(wx: number, wz: number): number {
-    if (!Number.isFinite(wx) || !Number.isFinite(wz) || !this.map?.biomes) return BIOME.DIRT;
+    if (!Number.isFinite(wx) || !Number.isFinite(wz) || !this.map?.biomes) return DIRT;
     const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
     const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
     return this.map.biomes[tz * MAP_SIZE + tx];
@@ -336,15 +340,15 @@ export class Pathfinder {
       if (gateTeam >= 0 && gateTeam !== teamAlliance) return false;
     }
 
-    const biome = this.map.biomes ? this.map.biomes[idx] : BIOME.DIRT;
+    const biome = this.map.biomes ? this.map.biomes[idx] : DIRT;
     if (moveCode === 1) {
-      if (biome === BIOME.CLIFF) return false;
-      if (biome === BIOME.WATER || biome === BIOME.SEEP || biome === BIOME.FORD || biome === BIOME.RAMP) return true;
+      if (biome === CLIFF) return false;
+      if (biome === WATER || biome === SEEP || biome === FORD || biome === RAMP) return true;
       return this.map.walkGrid[idx] === 1;
     }
 
     // Ground units: blocked by CLIFF, SEEP, WATER; allowed on FORD, RAMP, and walkable land
-    if (biome === BIOME.CLIFF || biome === BIOME.SEEP || biome === BIOME.WATER) return false;
+    if (biome === CLIFF || biome === SEEP || biome === WATER) return false;
     return this.map.walkGrid[idx] === 1;
   }
 
@@ -357,7 +361,7 @@ export class Pathfinder {
     const idxB = bz * MAP_SIZE + bx;
     const bA = biomes[idxA];
     const bB = biomes[idxB];
-    if (bA === BIOME.RAMP || bB === BIOME.RAMP) return true;
+    if (bA === RAMP || bB === RAMP) return true;
     return Math.abs(heights[idxA] - heights[idxB]) <= GROUND_STEP_THRESHOLD;
   }
 
@@ -412,9 +416,8 @@ export class Pathfinder {
     const biomes = this.map?.biomes;
     const heights = this.map?.heights;
     const cIdx = cz * MAP_SIZE + cx;
-    const cBiome = biomes ? biomes[cIdx] : BIOME.DIRT;
-    const originBlockedTerrain =
-      moveCode === 0 && (cBiome === BIOME.CLIFF || cBiome === BIOME.WATER || cBiome === BIOME.SEEP);
+    const cBiome = biomes ? biomes[cIdx] : DIRT;
+    const originBlockedTerrain = moveCode === 0 && (cBiome === CLIFF || cBiome === WATER || cBiome === SEEP);
 
     const scoreCandidate = (nx: number, nz: number): number =>
       Math.hypot(nx - cx, nz - cz) + Math.hypot(nx - preferTowardsX, nz - preferTowardsZ) * 0.05;
@@ -442,17 +445,17 @@ export class Pathfinder {
             const nIdx = nz * MAP_SIZE + nx;
             if (visited[nIdx]) continue;
             const nb = biomes[nIdx];
-            if (nb === BIOME.CLIFF || nb === BIOME.WATER || nb === BIOME.SEEP) continue;
+            if (nb === CLIFF || nb === WATER || nb === SEEP) continue;
             if (d >= 4) {
               const bx1 = biomes[pz * MAP_SIZE + (px + dx)];
               const bx2 = biomes[(pz + dz) * MAP_SIZE + px];
               if (
-                bx1 === BIOME.CLIFF ||
-                bx1 === BIOME.WATER ||
-                bx1 === BIOME.SEEP ||
-                bx2 === BIOME.CLIFF ||
-                bx2 === BIOME.WATER ||
-                bx2 === BIOME.SEEP ||
+                bx1 === CLIFF ||
+                bx1 === WATER ||
+                bx1 === SEEP ||
+                bx2 === CLIFF ||
+                bx2 === WATER ||
+                bx2 === SEEP ||
                 !this._canStepBetweenFast(px, pz, px + dx, pz, 0) ||
                 !this._canStepBetweenFast(px, pz, px, pz + dz, 0) ||
                 !this._canStepBetweenFast(px + dx, pz, nx, nz, 0) ||
@@ -531,9 +534,9 @@ export class Pathfinder {
     const sz = z0 < z1 ? 1 : -1;
     let err = dx - dz;
 
+    if (!this._isTileWalkableFast(cx, cz, teamAlliance, moveCode, teamId)) return false;
     while (true) {
-      if (!this._isTileWalkableFast(cx, cz, teamAlliance, moveCode, teamId)) return false;
-      if (biomes && biomes[cz * MAP_SIZE + cx] === BIOME.FORD) return false;
+      if (biomes && biomes[cz * MAP_SIZE + cx] === FORD) return false;
       if (cx === x1 && cz === z1) return true;
       const e2 = 2 * err;
       let steppedX = false;
@@ -550,13 +553,14 @@ export class Pathfinder {
         nz += sz;
         steppedZ = true;
       }
+      // Validate each destination once. It becomes the next origin.
+      if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) return false;
       // Check both orthogonal corners on diagonal or simultaneous steps
       if (steppedX && steppedZ) {
         if (
           !this._isTileWalkableFast(cx + sx, cz, teamAlliance, moveCode, teamId) ||
           !this._isTileWalkableFast(cx, cz + sz, teamAlliance, moveCode, teamId) ||
-          (biomes &&
-            (biomes[cz * MAP_SIZE + (cx + sx)] === BIOME.FORD || biomes[(cz + sz) * MAP_SIZE + cx] === BIOME.FORD)) ||
+          (biomes && (biomes[cz * MAP_SIZE + (cx + sx)] === FORD || biomes[(cz + sz) * MAP_SIZE + cx] === FORD)) ||
           !this._canStepBetweenFast(cx, cz, cx + sx, cz, moveCode) ||
           !this._canStepBetweenFast(cx, cz, cx, cz + sz, moveCode) ||
           !this._canStepBetweenFast(cx + sx, cz, nx, nz, moveCode) ||
@@ -564,20 +568,8 @@ export class Pathfinder {
         ) {
           return false;
         }
-      } else if (steppedX) {
-        if (
-          !this._isTileWalkableFast(nx, cz, teamAlliance, moveCode, teamId) ||
-          !this._canStepBetweenFast(cx, cz, nx, cz, moveCode)
-        ) {
-          return false;
-        }
-      } else if (steppedZ) {
-        if (
-          !this._isTileWalkableFast(cx, nz, teamAlliance, moveCode, teamId) ||
-          !this._canStepBetweenFast(cx, cz, cx, nz, moveCode)
-        ) {
-          return false;
-        }
+      } else if (!this._canStepBetweenFast(cx, cz, nx, nz, moveCode)) {
+        return false;
       }
       cx = nx;
       cz = nz;
@@ -602,7 +594,7 @@ export class Pathfinder {
       let firstFord = tilePath.length;
       if (biomes) {
         for (let k = anchor; k < tilePath.length; k++) {
-          if (biomes[tilePath[k].tz * MAP_SIZE + tilePath[k].tx] === BIOME.FORD) {
+          if (biomes[tilePath[k].tz * MAP_SIZE + tilePath[k].tx] === FORD) {
             firstFord = k;
             break;
           }
@@ -745,7 +737,10 @@ export class Pathfinder {
         const nIdx = nz * MAP_SIZE + nx;
         if (i >= 4 && this._closedStamp[nIdx] === stamp) continue;
 
-        if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
+        // Every tile already opened during this search is walkable for the
+        // same team and movement class. Height clearance still depends on the edge.
+        const opened = this._openStamp[nIdx] === stamp;
+        if (!opened && !this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
         if (!this._canStepBetweenFast(cx, cz, nx, nz, moveCode)) continue;
         if (i < 4) {
           cardinalOk |= 1 << i;
@@ -753,9 +748,9 @@ export class Pathfinder {
         }
 
         const cost = NB_COST[i];
-        const stepCost = moveCode === 0 && this.map.biomes && this.map.biomes[nIdx] === BIOME.FORD ? cost * 1.25 : cost;
+        const stepCost = moveCode === 0 && this.map.biomes && this.map.biomes[nIdx] === FORD ? cost * 1.25 : cost;
         const tentativeG = curG + stepCost;
-        if (this._openStamp[nIdx] !== stamp || tentativeG < this._gScore[nIdx]) {
+        if (!opened || tentativeG < this._gScore[nIdx]) {
           this._cameFrom[nIdx] = curIdx;
           this._gScore[nIdx] = tentativeG;
           this._openStamp[nIdx] = stamp;
