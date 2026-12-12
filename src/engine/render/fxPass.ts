@@ -1165,31 +1165,22 @@ export const fxPassMethods = {
         } else if (fxKind === 'capture') {
           const r = (fx.radius || 2.8) * (0.45 + 0.8 * t);
           const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.14;
-          const liftY = y + t * 2.4;
-          const vm = PALETTE.vitrix.voltaicMid;
-          const vc = PALETTE.vitrix.voltaicCore;
-          pushAlignedGroundQuad(this, fxX, y, fxZ, r, r, vm, 1.7, fade, 3.0, 1);
-          const lr = r * 0.8;
-          this._pushFxQuadRaw(
-            fxX - lr,
-            liftY,
-            fxZ - lr,
-            fxX + lr,
-            liftY,
-            fxZ - lr,
-            fxX + lr,
-            liftY,
-            fxZ + lr,
-            fxX - lr,
-            liftY,
-            fxZ + lr,
-            vc[0],
-            vc[1],
-            vc[2],
-            2.0,
-            fade * 0.9,
-            3.0,
-            1
+          const color = PALETTE.vitrix.voltaicMid;
+          pushAlignedGroundQuad(this, fxX, y, fxZ, r, r, color, 0.56, fade * 0.54, 3, 0);
+          this._pushBillboardQuad(
+            fxX,
+            y + 1.5,
+            fxZ,
+            1.3,
+            1.7,
+            camera,
+            color,
+            0,
+            fade * 0.8,
+            73,
+            0,
+            isRenderReducedMotion(this) ? 0.42 : t,
+            fxX
           );
         } else if (fxKind === 'ripple' || fxKind === 'ring' || fxKind === 'build_slam') {
           const r = (fx.radius || 1.6) * (0.4 + 0.8 * t);
@@ -1227,49 +1218,21 @@ export const fxPassMethods = {
         } else if (fxKind === 'building_collapse') {
           const baseY = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.12;
           const maxR = (fx.radius || 4.8) * (0.35 + 1.05 * Math.sqrt(t));
-          const innerR = maxR * 0.65;
           const dustCol: RgbTuple = [0.74, 0.7, 0.62];
-          this._pushFxQuadRaw(
-            fxX - maxR,
+          pushAlignedGroundQuad(
+            this,
+            fxX,
             baseY,
-            fxZ - maxR,
-            fxX + maxR,
-            baseY,
-            fxZ - maxR,
-            fxX + maxR,
-            baseY,
-            fxZ + maxR,
-            fxX - maxR,
-            baseY,
-            fxZ + maxR,
-            0.74,
-            0.7,
-            0.62,
-            0.35,
-            fade * 0.88,
-            3.0,
-            0
-          );
-          this._pushFxQuadRaw(
-            fxX - innerR,
-            baseY + 0.04,
-            fxZ - innerR,
-            fxX + innerR,
-            baseY + 0.04,
-            fxZ - innerR,
-            fxX + innerR,
-            baseY + 0.04,
-            fxZ + innerR,
-            fxX - innerR,
-            baseY + 0.04,
-            fxZ + innerR,
-            0.46,
-            0.44,
-            0.42,
-            0.15,
-            fade * 0.65,
-            3.0,
-            0
+            fxZ,
+            maxR,
+            maxR,
+            dustCol,
+            0,
+            fade * 0.74,
+            BLAST_MODE.pressure,
+            0,
+            t,
+            fxX + fxZ
           );
           this._pushBillboardQuad(
             fxX,

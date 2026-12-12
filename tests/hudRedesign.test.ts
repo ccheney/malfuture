@@ -2452,18 +2452,18 @@ test('Standard mode draws the HUD overlay colours from before the colour-vision 
     let ctx = makeRecordingCtx();
     hud._drawOrderMarkers(ctx, { orderMarkers: markers() }, vp, 800, 600, 0.1);
     // The marker outline is the coloured stroke that follows the dark backing stroke of the same path.
-    const rings = (ops: RecordedDrawOp[]) =>
+    const orders = (ops: RecordedDrawOp[]) =>
       ops
         .filter((o, i) => o.op === 'stroke' && o.style !== '#111318' && ops[i - 1]?.style === '#111318')
-        .map((o) => [o.style, o.path?.includes('arc') ? 'ring' : 'diamond']);
+        .map((o) => [o.style, o.path?.includes('arc') ? 'ring' : o.path?.length === 12 ? 'ticks' : 'diamond']);
     // Markers draw newest first.
     assert.deepEqual(
-      rings(ctx.ops),
+      orders(ctx.ops),
       [
-        ['#2cf6ff', 'ring'],
-        ['#ff463d', 'ring'],
+        ['#2cf6ff', 'ticks'],
+        ['#ff463d', 'ticks'],
       ],
-      'Standard: ring markers in the original colours'
+      'Standard orders retain their colours and leave the centre open'
     );
 
     ctx = makeRecordingCtx();
@@ -2479,9 +2479,9 @@ test('Standard mode draws the HUD overlay colours from before the colour-vision 
     ctx = makeRecordingCtx();
     hud._drawOrderMarkers(ctx, { orderMarkers: markers() }, vp, 800, 600, 0.1);
     assert.deepEqual(
-      rings(ctx.ops),
+      orders(ctx.ops),
       [
-        [getSemanticPalette('deuteranopia').allyHex, 'ring'],
+        [getSemanticPalette('deuteranopia').allyHex, 'ticks'],
         [getSemanticPalette('deuteranopia').enemyHex, 'diamond'],
       ],
       'colour-vision attack marker is a diamond'

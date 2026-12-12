@@ -657,7 +657,11 @@ test('strict FoW gating: unexplored scrap crates, molten slag pools, hidden slee
   renderFactionMechanicsFx(visibleMock.renderer, visibleSim, { camera, time: 10.0, viewerTeam: 0, ignoreFog: false });
   assert.ok(visibleMock.totalDraws() > 0, 'Visible crates, slag pools, and harpoon tether should emit draws');
   assert.ok(visibleMock.beams.length >= 2, 'Visible Magnetic Harpoon tether should emit orange + cyan beams');
-  assert.ok(visibleMock.columns.length >= 1, 'Visible Scrap Crate should emit vertical amber beacon');
+  assert.ok(
+    visibleMock.billboards.some((b) => b.cx === 90 && b.cz === 90 && b.mode === 62),
+    'Visible scrap has a local glint'
+  );
+  assert.ok(!visibleMock.columns.some((c) => c.cx === 90 && c.cz === 90), 'Scrap does not draw a beacon pole');
   // Hidden enemy armed sleeper at (88, 88) must still NOT emit mycelial rings even when tile is visible!
   const sleeperRings = visibleMock.quads.filter((q) => Math.abs(q.cx - 88) < 0.01 && Math.abs(q.cz - 88) < 0.01);
   assert.equal(sleeperRings.length, 0, 'Armed stealthed enemy Chitin sleeper must emit 0 mycelial aura draws');

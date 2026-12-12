@@ -258,23 +258,14 @@ const ALERT_ATTACK_COL: RgbTuple = [1.0, 0.23, 0.36];
 const ALERT_UNIT_ATTACK_COL: RgbTuple = [1.0, 0.68, 0.17];
 const ALERT_SUPER_COL: RgbTuple = [0.78, 0.26, 1.0];
 const ALERT_INFO_COL: RgbTuple = [0.17, 0.96, 1.0];
-const ALERT_CORE_DEFAULT: RgbTuple = [1.0, 0.92, 0.85];
-/**
- * Size and brightness of the in-world alert ping (attack, unit under fire, superweapon, info). The ring grows
- * from ringMinRadius to ringMaxRadius world units and fades as it grows.
- */
+// World feedback is a single, short accent. The minimap and alert log keep
+// the notification for the full lifetime assigned by the simulation.
 export const ALERT_PING = {
-  ringMinRadius: 0.8,
-  ringMaxRadius: 3.0,
-  ringSpeed: 0.9,
-  ringAlpha: 0.55,
-  beamHeight: 4.5,
-  beamHalfWidth: 0.08,
-  beamAlpha: 0.24,
-  dotHeight: 2.0,
-  dotSize: 0.45,
-  dotAlpha: 0.65,
-  emissive: 1.4,
+  mode: 73,
+  seconds: 1.32,
+  halfWidth: 0.71,
+  halfHeight: 0.82,
+  opacity: 0.56,
 } as const;
 const TAIL_PALETTE: readonly RgbTuple[] = [
   [1.0, 0.24, 0.22],
@@ -935,10 +926,10 @@ export const fxDronesAndTrafficMethods = {
     this: RendererContext,
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike,
-    time: number,
+    _time: number,
     fxBounds: CullBounds
   ): void {
-    // 2e. 3D Battlefield Tactical Radar Alert Ping Markers (sim.alertPings)
+    // The simulation queues only alerts addressed to the viewer.
     const alertPings = sim?.alertPings || [];
     const fxMinX = fxBounds.minX;
     const fxMaxX = fxBounds.maxX;
@@ -963,58 +954,26 @@ export const fxDronesAndTrafficMethods = {
             : kind === 'superweapon'
               ? ALERT_SUPER_COL
               : ALERT_INFO_COL;
-      const colCore = kind === 'superweapon' ? ALERT_INFO_COL : ALERT_CORE_DEFAULT;
-
-      // One thin ring that grows out from the alert spot, a short faint beam and a small dot. Kept small and dim
-      // so the alert reads at a glance without covering the units and buildings under it.
-      const phase = (time * ALERT_PING.ringSpeed + i * 0.31) % 1;
-      const rr = ALERT_PING.ringMinRadius + phase * (ALERT_PING.ringMaxRadius - ALERT_PING.ringMinRadius);
-      const ra = (1.0 - phase) * ALERT_PING.ringAlpha * fade;
-      this._pushFxQuadRaw(
-        px - rr,
-        py,
-        pz - rr,
-        px + rr,
-        py,
-        pz - rr,
-        px + rr,
-        py,
-        pz + rr,
-        px - rr,
-        py,
-        pz + rr,
-        col[0],
-        col[1],
-        col[2],
-        ALERT_PING.emissive,
-        ra,
-        3.0,
-        1
-      );
-      const pulse = 0.8 + 0.2 * Math.sin(time * 6.0 + i * 1.9);
-      this._pushVerticalColumn(
-        px,
-        py,
-        pz,
-        ALERT_PING.beamHeight,
-        ALERT_PING.beamHalfWidth * pulse,
-        camera,
-        col,
-        ALERT_PING.emissive,
-        ALERT_PING.beamAlpha * fade
-      );
-      const dot = ALERT_PING.dotSize * pulse;
+      const age = Math.max(0, p.age ?? (p.maxLife ?? p.duration ?? life) - life);
+      const duration = kind === 'unit_attack' ? 0.87 : ALERT_PING.seconds;
+      if (age >= duration) continue;
+      const progress = age / duration;
+      const fixed = isRenderReducedMotion(this);
+      const strength = fade * (1 - progress * progress) * ALERT_PING.opacity;
       this._pushBillboardQuad(
         px,
-        py + ALERT_PING.dotHeight,
+        py + 1.26,
         pz,
-        dot,
-        dot,
+        ALERT_PING.halfWidth,
+        ALERT_PING.halfHeight,
         camera,
-        colCore,
-        ALERT_PING.emissive,
-        ALERT_PING.dotAlpha * fade,
-        1.0
+        col,
+        0,
+        strength,
+        ALERT_PING.mode,
+        0,
+        fixed ? 0.42 : progress,
+        px * 0.17 + pz * 0.21
       );
     }
   },

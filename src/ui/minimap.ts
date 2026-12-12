@@ -4,6 +4,7 @@
  * alert ping rings, and live white camera frustum trapezoid.
  */
 import type { GauntletCheckpoint, GauntletObjective, SimulationLike, WaveSurvivalSnapshot } from '../game/types.js';
+import { traceOrderTicks } from './unitGlints.js';
 import { satScanField } from '../engine/render/satScan.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp, unprojectRay, rayIntersectsPlane } from '../engine/math.js';
 import { CRYSTAL_CONFIG, POWERS, UNITS } from '../game/config.js';
@@ -1749,7 +1750,7 @@ export class MinimapController {
       }
     }
 
-    // Tactical Radar Alert Pings (tighter clean expanding ring + slim crosshair diamond)
+    // A compact locator remains on the map after the in-world glimmer fades.
     const alertPings = sim.alertPings || [];
     for (let i = 0; i < alertPings.length; i++) {
       const p = alertPings[i];
@@ -1783,42 +1784,20 @@ export class MinimapController {
                   : semPing.allyHex;
 
       ctx.save();
-      const phase = (age * 1.45) % 1;
-      const radius = 3.0 + phase * 10.5;
-      ctx.strokeStyle = primaryCol;
+      const pulse = isReducedMotionPreferred() ? 0.5 : 0.5 + 0.5 * Math.cos(age * 3.8);
       ctx.lineWidth = 1.6;
-      ctx.globalAlpha = (1 - phase) * 0.9 * fade;
-      ctx.beginPath();
-      ctx.arc(px, py, radius, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Flashing slim tactical crosshair diamond
-      const flash = 0.45 + 0.55 * Math.abs(Math.sin(timeSec * 12.0 + i * 1.3));
-      const d = 3.6;
-      ctx.globalAlpha = flash * fade;
       ctx.strokeStyle = '#080c12';
-      ctx.lineWidth = 2.0;
-      traceDiamondPath(ctx, px, py, d);
+      ctx.globalAlpha = (0.72 + 0.22 * pulse) * fade;
+      traceDiamondPath(ctx, px, py, 3.2 + 0.72 * pulse);
       ctx.stroke();
-
       ctx.fillStyle = primaryCol;
       ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.moveTo(px - d - 2.2, py);
-      ctx.lineTo(px - d + 0.4, py);
-      ctx.moveTo(px + d - 0.4, py);
-      ctx.lineTo(px + d + 2.2, py);
-      ctx.moveTo(px, py - d - 2.2);
-      ctx.lineTo(px, py - d + 0.4);
-      ctx.moveTo(px, py + d - 0.4);
-      ctx.lineTo(px, py + d + 2.2);
-      ctx.stroke();
+      ctx.fillStyle = '#ecfbff';
+      ctx.fillRect(px - 0.7, py - 0.7, 1.4, 1.4);
       ctx.restore();
     }
 
-    // Legacy alert ping rings: the viewer's own alerts only, never another team's out in the fog
+    // Legacy alerts remain restricted to the viewer.
     const alerts = sim.alerts || [];
     const alertView = {
       localTeam: playerTeam,
@@ -1831,15 +1810,13 @@ export class MinimapController {
       if (age < 0 || age > 6.0) continue;
       const px = ((a.x ?? a.wx ?? 0) / WORLD_SIZE) * W;
       const py = ((a.z ?? a.wz ?? 0) / WORLD_SIZE) * H;
-      const pulse = (age * 1.6) % 1;
-      const radius = 3.0 + pulse * 10.5;
       const semAlert = getSemanticPalette();
       ctx.save();
       ctx.strokeStyle = a.type === 'attack' || a.kind === 'attack' ? semAlert.enemyHex : semAlert.warningHex;
-      ctx.lineWidth = 1.6;
-      ctx.globalAlpha = 1 - pulse;
+      ctx.lineWidth = 1.2;
+      ctx.globalAlpha = 0.62 * clamp(6 - age, 0, 1);
       ctx.beginPath();
-      ctx.arc(px, py, radius, 0, Math.PI * 2);
+      traceOrderTicks(ctx, px, py, 3.4, true);
       ctx.stroke();
       ctx.restore();
     }

@@ -2859,14 +2859,14 @@ export class Wave2Renderer extends SubRendererBase<
       const biome = this._getBiomeAt(sim, ux, uz);
       const isHover = Boolean(u.movementClass === 'hover' || u.type === 'skimmer' || u.maglev);
 
-      // Ripple wake rings under shallow-ford ground units and hovering skimmers
+      // A soft, broken wake follows a unit in shallow water.
       if (
         !u.flying &&
         (biome === BIOME_ID.FORD || (isHover && (biome === BIOME_ID.WATER || biome === BIOME_ID.SEEP)))
       ) {
         const wakePhase = (time * 1.6 + i * 0.37) % 1.0;
         const wakeR = rad * (0.9 + wakePhase * 1.45);
-        this._pushGroundQuad(ux, uy + 0.08, uz, wakeR, [0.76, 0.98, 0.96], 1.25, (1.0 - wakePhase) * 0.68, 3.0, 0);
+        this._pushGroundQuad(ux, uy + 0.08, uz, wakeR, [0.76, 0.98, 0.96], 0.52, (1.0 - wakePhase) * 0.47, 4.0, 0);
       }
 
       // Concealed units render their holographic stealth rim & scanline tint directly via uStealthFade

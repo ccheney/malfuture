@@ -380,7 +380,7 @@ export const fxPrimitivesMethods = {
         1.0,
         1
       );
-      pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, alertRed, 1.8, glow * 0.78, 3.0, 1);
+      pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, alertRed, 1.8, glow * 0.78, 74, 1);
     };
 
     forEachVisibleEnemyContact(this, sim, emitBlip);
@@ -1550,21 +1550,7 @@ export const fxPrimitivesMethods = {
       const col = rp.color || fxPal.selectGreen;
       pushAlignedGroundQuad(this, rp.x, y, rp.z, r, r, col, 1.1, fade, 3.0, 1);
     }
-    const orderMarkers = uiState?.orderMarkers || [];
-    for (let i = 0; i < orderMarkers.length; i++) {
-      const om = orderMarkers[i];
-      if (!om || om.kind === 'sat_scan') continue;
-      const age = time - (om.bornAt ?? time);
-      const dur = 0.65;
-      if (age < 0 || age > dur) continue;
-      const t = age / dur;
-      const fade = 1 - t;
-      const r = 1.3 * (0.35 + 0.85 * t);
-      const y = (om.wy ?? this.sampleTerrainHeight(om.wx, om.wz)) + 0.12;
-      const col =
-        om.kind === 'attack' ? fxPal.attackRed : om.kind === 'harvest' ? fxPal.harvestCyan : fxPal.selectGreen;
-      pushAlignedGroundQuad(this, om.wx, y, om.wz, r, r, col, 1.2, fade, 3.0, 1);
-    }
+    // Screen-space order feedback is drawn once by HUDController.
   },
 
   _drawFxPass(this: RendererContext, camera: CameraLike, time = 0): void {

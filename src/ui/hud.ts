@@ -90,7 +90,7 @@ import {
   formatWaveCompositionPreview,
   hasSiegeWaveIntel,
 } from './hudV2.js';
-import { drawRankGlints, drawConditionGlints, drawScanGlint } from './unitGlints.js';
+import { drawRankGlints, drawConditionGlints, drawScanGlint, traceOrderTicks } from './unitGlints.js';
 import {
   isAlertForViewer,
   isEnemyUnitConcealedToViewer,
@@ -9848,7 +9848,7 @@ export class HUDController {
         ctx.strokeStyle = '#111318';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+        this._traceOverlayDiamond(ctx, pt.x, pt.y, 3.3);
         ctx.fill();
         ctx.stroke();
       }
@@ -10175,7 +10175,7 @@ export class HUDController {
           ctx.strokeStyle = '#111318';
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(endScr.x, endScr.y, 5, 0, Math.PI * 2);
+          this._traceOverlayDiamond(ctx, endScr.x, endScr.y, 4.3);
           ctx.fill();
           ctx.stroke();
           ctx.restore();
@@ -10214,8 +10214,7 @@ export class HUDController {
   ): void {
     const markers = uiState.orderMarkers || [];
     const sem = getSemanticPalette();
-    // Standard mode keeps the original ring markers; the diamond backs up the attack colour in the
-    // colour-vision modes.
+    // The diamond is an additional attack cue in colour-vision modes.
     const stdColors = getActiveColorblindMode() === 'normal';
     for (let i = markers.length - 1; i >= 0; i--) {
       const m = markers[i];
@@ -10245,36 +10244,20 @@ export class HUDController {
           : m.kind === 'rally'
             ? sem.neutralHex
             : sem.friendlyHex;
-      const r = 8 + t * 20;
-
+      const r = uiState.reducedMotion ? 7 : 5 + 8 * (1 - t) * (1 - t);
       ctx.save();
-      ctx.globalAlpha = 1 - t;
-      ctx.strokeStyle = '#111318';
-      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.78 * (1 - t * t);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      if (diamond) {
-        this._traceOverlayDiamond(ctx, scr.x, scr.y, r);
-      } else {
-        ctx.arc(scr.x, scr.y, r, 0, Math.PI * 2);
-      }
+      if (diamond) this._traceOverlayDiamond(ctx, scr.x, scr.y, r);
+      else traceOrderTicks(ctx, scr.x, scr.y, r, isAttack);
+      ctx.strokeStyle = '#111318';
+      ctx.lineWidth = 2.65;
       ctx.stroke();
-
       ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
-
-      // Comic directional chevrons on attack/move
-      for (let k = 0; k < 4; k++) {
-        const ang = (k * Math.PI) / 2 + ((stdColors ? m.kind === 'attack' : isAttack) ? Math.PI / 4 : 0);
-        const ix = scr.x + Math.cos(ang) * (r + 3);
-        const iy = scr.y + Math.sin(ang) * (r + 3);
-        const ox = scr.x + Math.cos(ang) * (r + 9);
-        const oy = scr.y + Math.sin(ang) * (r + 9);
-        ctx.beginPath();
-        ctx.moveTo(ix, iy);
-        ctx.lineTo(ox, oy);
-        ctx.stroke();
-      }
       ctx.restore();
     }
   }

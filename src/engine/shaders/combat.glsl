@@ -123,7 +123,7 @@ void shadeCombat(float mode, vec2 uv, vec2 data, inout vec3 col, inout float alp
     float pixel = max(0.007,fwidth(r));
     float ticks = smoothstep(0.28,0.78,cos(a*4.0));
     float d = r-0.94 + (detail>0.5 ? abs(sin(2.0*a))*0.36 : 0.0);
-    float mask = detail>0.5 ? ticks : (0.36+0.64*smoothstep(-0.35,0.12,cos(a*12.0)));
+    float mask = detail>0.5 ? ticks : (smoothstep(0.02,0.84,cos(a*12.0)));
     alpha *= (glowLine(d,pixel*1.45)+0.23*glowLine(d,0.088))*mask*(1.0-smoothstep(0.965,1.0,r));
     col += vec3(0.34)*ticks*t;
   }

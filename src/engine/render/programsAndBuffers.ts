@@ -1080,6 +1080,9 @@ export interface RenderSimulationLike {
     beamZ?: number;
   }>;
   alertPings?: Array<{
+    age?: number;
+    duration?: number;
+    maxLife?: number;
     x?: number;
     z?: number;
     wx?: number;

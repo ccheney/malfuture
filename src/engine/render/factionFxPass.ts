@@ -735,7 +735,7 @@ function emitBuildingMechanicsFx(
       _ironStokedScratch.push(b);
     }
 
-    // 2. Glassbone: 10-tile Optical Veil ring around friendly (or observer-viewed) Relay Pylons
+    // 2. Glassbone: 10-tile Optical Veil boundary around friendly (or observer-viewed) Relay Pylons
     if (bType === 'relay_pylon' && faction === 'glassbone' && isOnline) {
       const canSeeVeil = ignoreFog || viewerTeam < 0 || isFriendlyTeamToViewer(sim, renderer, viewerTeam, bTeam);
       if (canSeeVeil) {
@@ -1057,7 +1057,7 @@ function emitSlagPoolsFx(
       (0.52 + 0.14 * pulse) * fade,
       1.0
     );
-    // Hot amber crust ring
+    // Broken cooling crust, lit from below
     emitGroundDisc(
       renderer,
       px,
@@ -1065,9 +1065,11 @@ function emitSlagPoolsFx(
       pz,
       rad,
       COL_SLAG_CRUST,
-      2.1,
-      (0.66 + 0.12 * (1.0 - pulse)) * fade,
-      3.0
+      0,
+      (0.45 + 0.12 * (1.0 - pulse)) * fade,
+      48,
+      0.22,
+      seed
     );
 
     // Rising heat shimmer wisps
@@ -1124,48 +1126,32 @@ function emitScrapCratesFx(
 
     const groundY = optNum(crate.y) ?? sampleHeight(renderer, sim, cx, cz);
     const seed = numVal(crate.id, i + 1) * 1.17;
-    const pulse = reducedMotion ? 0.5 : (time * 0.95 + seed * 0.23) % 1.0;
-    const bob = reducedMotion ? 0 : Math.sin(time * 4.2 + seed) * 0.1;
-    const beaconR = FACTION_FX_CONSTANTS.SCRAP_CRATE_BASE_RADIUS + pulse * 0.65;
-
-    // An amber glimmer leads the eye to the salvage without a second hard perimeter.
+    // A small amber reflection on the pickup, without a perimeter or a beacon pole.
+    const shimmer = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * 2.6 + seed);
     emitGroundDisc(
       renderer,
       cx,
       groundY + 0.09,
       cz,
-      beaconR,
+      FACTION_FX_CONSTANTS.SCRAP_CRATE_BASE_RADIUS,
       COL_SCRAP_AMBER,
-      0,
-      0.6 * (1.0 - pulse * 0.65),
-      STATUS.lift,
-      reducedMotion ? seed : time + seed
+      0.3,
+      0.18 + 0.05 * shimmer,
+      1
     );
-    // Drop-zone inward chevron frame (Mode 10)
-    emitGroundDisc(renderer, cx, groundY + 0.11, cz, 0.95, COL_SCRAP_GOLD, 0.75, 0.58, 10.0, 0.0, seed);
-    // Glowing amber-orange crate core flare
-    renderer._pushBillboardQuad(cx, groundY + 0.48 + bob, cz, 0.46, 0.46, camera, COL_SCRAP_AMBER, 1.4, 0.64, 1.0, 0);
-    // Subtle vertical beacon shaft so Rustborn players spot crates immediately
-    if (typeof renderer._pushVerticalColumn === 'function') {
-      renderer._pushVerticalColumn(cx, groundY + 0.18, cz, 2.2, 0.14, camera, COL_SCRAP_GOLD, 1.7, 0.34);
-    } else {
-      renderer._pushTaperedBeam(
-        cx,
-        groundY + 0.18,
-        cz,
-        cx,
-        groundY + 2.38,
-        cz,
-        0.11,
-        0.03,
-        camera,
-        COL_SCRAP_GOLD,
-        1.7,
-        0.34,
-        1.0,
-        0
-      );
-    }
+    renderer._pushBillboardQuad(
+      cx,
+      groundY + 0.44,
+      cz,
+      0.36,
+      0.32,
+      camera,
+      COL_SCRAP_GOLD,
+      0.65,
+      0.48 + 0.16 * shimmer,
+      62,
+      0
+    );
   }
 }
 

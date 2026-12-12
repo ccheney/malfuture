@@ -68,3 +68,20 @@ export function drawScanGlint(ctx: CanvasRenderingContext2D, x: number, y: numbe
   drawGlint(ctx, x, y, 7.6, '#71fff1');
   ctx.restore();
 }
+
+/** Small, open directional marks for orders. Leave the destination visible. */
+export function traceOrderTicks(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, attack: boolean): void {
+  const d = attack ? Math.SQRT1_2 : 1;
+  let a = d,
+    b = attack ? d : 0;
+  for (let side = 0; side < 4; side++) {
+    const tipX = x + a * r,
+      tipY = y + b * r;
+    ctx.moveTo(tipX + a * 3.4 - b * 2.5, tipY + b * 3.4 + a * 2.5);
+    ctx.lineTo(tipX, tipY);
+    ctx.lineTo(tipX + a * 3.4 + b * 2.5, tipY + b * 3.4 - a * 2.5);
+    const prev = a;
+    a = -b;
+    b = prev;
+  }
+}

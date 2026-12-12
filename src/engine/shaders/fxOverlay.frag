@@ -226,6 +226,8 @@ float siteMarkingPaint(int kind, vec2 p, float variant) {
 // @include ./unitStatus.glsl
 // @include ./combat.glsl
 
+// @include ./groundMarkers.glsl
+
 void main() {
   if (vSkipDepth < 0.5) {
     vec2 screenUv = gl_FragCoord.xy / uResolution;
@@ -240,7 +242,26 @@ void main() {
   float mode = vFlags.z;
   vec3 col = vColor * (1.0 + emissive * 0.65);
 
-  if (mode > 59.5 && mode < 72.5) {
+  if (mode > 73.5 && mode < 74.5) {
+    // The dedicated Starshield contact echo belongs to the orbital swath.
+    float d = length(vUv - vec2(0.5)) * 2.0;
+    alpha *= smoothstep(0.68, 0.78, d) * (1.0 - smoothstep(0.90, 1.0, d));
+  } else if (mode > 72.5 && mode < 73.5) {
+    // Brief alert: three drifting sparks with a soft tail, no ground stamp.
+    vec2 p = vUv*2.0 - 1.0;
+    float age = vRadarParam.x;
+    float light = 0.0;
+    for (int i=0; i<3; ++i) {
+      float lane = float(i)-1.0;
+      float dx = p.x - lane*(0.38+age*0.21) - 0.1*sin(vRadarParam.y+lane*3.4+age*2.4);
+      float dy = p.y - (age-0.5)*(0.81+lane*0.19) + lane*lane*0.19;
+      float head = glowLine(length(vec2(dx,dy*1.4)),0.075);
+      float tail = glowLine(dx,0.043)*smoothstep(-0.38,-0.02,dy)*(1.0-smoothstep(0.0,0.08,dy));
+      light += (head+tail*0.62)*(1.0-0.33*abs(lane));
+    }
+    col = mix(vColor, vec3(1.0), clamp(light*0.45,0.0,0.66));
+    alpha *= min(1.0,light)*(1.0-smoothstep(0.7,1.0,max(abs(p.x),abs(p.y))));
+  } else if (mode > 59.5 && mode < 72.5) {
     shadeCombat(mode,vUv,vRadarParam,col,alpha);
   } else if (mode > 49.5 && mode < 59.5) {
     shadeUnitStatus(mode,vUv * 2.0 - 1.0,vRadarParam,col,alpha);
@@ -261,10 +282,7 @@ void main() {
     col = mix(col, uInkColor, inkBorder);
     alpha *= smoothstep(1.0, 0.88, d);
   } else if (mode >= 2.5 && mode < 3.5) {
-    // Mode 3: sharp ring / ripple / target reticle
-    float d = length(vUv - vec2(0.5)) * 2.0;
-    float ring = smoothstep(0.68, 0.78, d) * (1.0 - smoothstep(0.90, 1.0, d));
-    alpha *= ring;
+    shadeGroundMarker(vUv,col,alpha);
   } else if (mode >= 3.5 && mode < 4.5) {
     // Mode 4: placement footprint tile cell (border + diagonal hatch fill)
     vec2 edge = min(vUv, 1.0 - vUv);

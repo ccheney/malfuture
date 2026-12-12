@@ -32,6 +32,8 @@ vec3 srgbToLinear(vec3 c) {
   return base + max(c - vec3(1.0), vec3(0.0)) * 2.275;
 }
 
+// @include ./groundMarkers.glsl
+
 void main() {
   if (uSkipDepthTest < 0.5 && vSkipDepth < 0.5) {
     vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
@@ -58,10 +60,7 @@ void main() {
     col = mix(col, uInkColor, inkBorder);
     alpha *= smoothstep(1.0, 0.88, d);
   } else if (mode >= 2.5 && mode < 3.5) {
-    // Mode 3: sharp ring / wake ripple / pulse
-    float d = length(vUv - vec2(0.5)) * 2.0;
-    float ring = smoothstep(0.68, 0.78, d) * (1.0 - smoothstep(0.90, 1.0, d));
-    alpha *= ring;
+    shadeGroundMarker(vUv,col,alpha);
   } else if (mode >= 3.5 && mode < 4.5) {
     // Mode 4: subtle organic bioluminescent illumination field
     vec2 p = vUv * 2.0 - 1.0;
