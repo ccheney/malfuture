@@ -59,8 +59,8 @@ test('floating popups round long decimals and keep whole numbers', () => {
   assert.equal(formatPopupText(undefined), '');
 });
 
-test('base scrap deposits hold 18,900 Alloy on every spawn', () => {
-  assert.equal(STARTER_SCRAP_ALLOY, 18900);
+test('base scrap deposits hold 10,000 Alloy on every spawn', () => {
+  assert.equal(STARTER_SCRAP_ALLOY, 10000);
   const map = generateMap('rustbasin', 1);
   const starters = (map.scrapFields || []).filter((f) => f.isStarter);
   assert.ok(starters.length >= 2, `each spawn gets a base deposit (${starters.length})`);

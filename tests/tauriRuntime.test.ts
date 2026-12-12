@@ -306,6 +306,20 @@ test('UpdateNoticeController runs desktop updater checks outside gameplay and ig
   launchController.destroy();
 });
 
+function makeFakeInputCanvas(onAddListener?: (type: string, fn: (e: unknown) => void) => void) {
+  return {
+    width: 1440,
+    height: 900,
+    clientWidth: 1440,
+    clientHeight: 900,
+    style: { cursor: '' },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900 }),
+    addEventListener: onAddListener || (() => {}),
+    removeEventListener: () => {},
+    requestPointerLock: () => Promise.resolve(),
+  };
+}
+
 test('InputController preserves OS hardware RTS cursor in unlocked Tauri desktop instead of forcing cursor:none', () => {
   const prevTauri = (globalThis as TauriGlobalLike).__TAURI_INTERNALS__;
   const prevDoc = (globalThis as { document?: unknown }).document;
@@ -324,17 +338,7 @@ test('InputController preserves OS hardware RTS cursor in unlocked Tauri desktop
   let cursorActive = true;
   let lastCursorMode = '';
   try {
-    const fakeCanvas = {
-      width: 1440,
-      height: 900,
-      clientWidth: 1440,
-      clientHeight: 900,
-      style: { cursor: '' },
-      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900 }),
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      requestPointerLock: () => Promise.resolve(),
-    };
+    const fakeCanvas = makeFakeInputCanvas();
     const input = new InputController(fakeCanvas as never, {
       camera: { zoom: 1 } as never,
       getSim: () => null,
@@ -363,6 +367,90 @@ test('InputController preserves OS hardware RTS cursor in unlocked Tauri desktop
     } else {
       (globalThis as { document?: unknown }).document = prevDoc;
     }
+  }
+});
+
+test('InputController clears stuck WASD keys on focus loss, modifier/IME release, and updates pointer pos on enter', () => {
+  const prevWin = (globalThis as { window?: unknown }).window;
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  const winListeners = new Map<string, Array<(e: unknown) => void>>();
+  const canvasListeners = new Map<string, Array<(e: unknown) => void>>();
+  let focused = true;
+
+  const addTo = (map: Map<string, Array<(e: unknown) => void>>, type: string, fn: (e: unknown) => void) => {
+    const list = map.get(type) || [];
+    list.push(fn);
+    map.set(type, list);
+  };
+  const fire = (map: Map<string, Array<(e: unknown) => void>>, type: string, ev: unknown) => {
+    for (const fn of map.get(type) || []) fn(ev);
+  };
+
+  (globalThis as { window?: unknown }).window = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    addEventListener: (type: string, fn: (e: unknown) => void) => addTo(winListeners, type, fn),
+    removeEventListener: () => {},
+  };
+  (globalThis as { document?: unknown }).document = {
+    hidden: false,
+    fullscreenElement: null,
+    pointerLockElement: null,
+    activeElement: null,
+    hasFocus: () => focused,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  const panCalls: Array<[number, number]> = [];
+  try {
+    const fakeCanvas = makeFakeInputCanvas((type, fn) => addTo(canvasListeners, type, fn));
+    const input = new InputController(fakeCanvas as never, {
+      camera: {
+        zoom: 1,
+        height: 42,
+        yaw: Math.PI / 4,
+        pan: (dx: number, dz: number) => panCalls.push([dx, dz]),
+      } as never,
+      getSim: () => null,
+      uiState: { selectedIds: [], placement: { active: false }, mode: 'normal' } as never,
+      nativeRtsControls: false,
+      edgeScrollEnabled: true,
+      isModalOpen: () => false,
+      isInputLocked: () => false,
+    });
+
+    // 1. Hold W, then lose OS focus without document.hidden turning true -> update() clears stuck keys
+    fire(winListeners, 'keydown', { code: 'KeyW', key: 'w', preventDefault: () => {} });
+    assert.equal(input.keysDown.has('KeyW'), true);
+    focused = false;
+    input.update(0.016);
+    assert.equal(input.keysDown.size, 0, 'Unfocused window clears held WASD keys');
+    assert.equal(panCalls.length, 0);
+
+    // 2. Keyup with missing e.code still releases via e.key fallback
+    focused = true;
+    fire(winListeners, 'keydown', { code: 'KeyD', key: 'd', preventDefault: () => {} });
+    assert.equal(input.keysDown.has('KeyD'), true);
+    fire(winListeners, 'keyup', { code: '', key: 'd' });
+    assert.equal(input.keysDown.has('KeyD'), false);
+
+    // 3. Alt/Option or dead-key clears pan keys so macOS composed releases cannot stick
+    fire(winListeners, 'keydown', { code: 'KeyA', key: 'a', preventDefault: () => {} });
+    fire(winListeners, 'keydown', { code: 'AltLeft', key: 'Alt', altKey: true });
+    assert.equal(input.keysDown.size, 0);
+
+    // 4. pointerenter at center updates coordinates instead of edge-scrolling from (0, 0)
+    fire(canvasListeners, 'pointerenter', { clientX: 720, clientY: 450 });
+    input.update(0.016);
+    assert.equal(panCalls.length, 0, 'pointerenter at center must not edge-scroll from stale (0,0)');
+
+    input.destroy();
+  } finally {
+    if (prevWin === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = prevWin;
+    if (prevDoc === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document?: unknown }).document = prevDoc;
   }
 });
 

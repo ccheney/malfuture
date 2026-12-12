@@ -572,9 +572,6 @@ async function main(): Promise<void> {
   installTauriExternalLinkHandler();
   installHardwareRtsCursors();
   installHardwareRtsCursorRefresh();
-  if (isTauriRuntime()) {
-    void listenTauriWindowRefocus(() => scheduleHardwareCursorRefresh());
-  }
 
   const music = new MusicEngine();
   const audio = new AudioEngine({ music });
@@ -678,6 +675,16 @@ async function main(): Promise<void> {
   let dialogsRef: DialogsController | null = null;
   let inputRef: InputController | null = null;
   let renderer: ComicRenderer | null = null;
+  if (isTauriRuntime()) {
+    void listenTauriWindowRefocus((reason) => {
+      if (reason === 'blurred' || reason === 'focused') {
+        inputRef?.resetInputState?.();
+      }
+      if (reason !== 'blurred') {
+        scheduleHardwareCursorRefresh();
+      }
+    });
+  }
   const ftueCoach = new FtueCoachController({
     onFocusWorld: (wx, wz) => {
       camera.jumpTo(wx, wz, true);

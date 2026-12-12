@@ -86,8 +86,8 @@ export {
   type ZoneId,
 };
 
-/** Alloy in the base scrap deposit beside each spawn (1.35x boosted for grand battles). */
-export const STARTER_SCRAP_ALLOY = 18900;
+/** Alloy in the base scrap deposit beside each spawn. */
+export const STARTER_SCRAP_ALLOY = 10000;
 /** Alloy in each contested scrap yard out on the map (1.35x boosted for grand battles). */
 export const CONTESTED_SCRAP_ALLOY = 4320;
 

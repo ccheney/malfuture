@@ -688,9 +688,25 @@ export function saveKeybindMap(map: Partial<KeybindMap>, storage?: KeybindStorag
 }
 
 const META_CODES = new Set(['MetaLeft', 'MetaRight', 'OSLeft', 'OSRight']);
+const ALT_CODES = new Set(['AltLeft', 'AltRight']);
+const CTRL_CODES = new Set(['ControlLeft', 'ControlRight']);
 const PAN_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const PAN_KEY_TO_CODE: Readonly<Record<string, string>> = Object.freeze({
+  w: 'KeyW',
+  a: 'KeyA',
+  s: 'KeyS',
+  d: 'KeyD',
+  arrowup: 'ArrowUp',
+  arrowdown: 'ArrowDown',
+  arrowleft: 'ArrowLeft',
+  arrowright: 'ArrowRight',
+});
 export const NATIVE_RTS_LOCK_KEYS = Object.freeze(['Escape', 'KeyW', 'KeyR', 'Tab', 'KeyT', 'KeyN']);
 const CAMERA_BOOKMARK_CODES = Object.freeze(['F1', 'F2', 'F3', 'F4']);
+
+function isComposingOrDeadKey(e: Pick<KeyboardEvent, 'isComposing' | 'key'>): boolean {
+  return Boolean(e.isComposing || e.key === 'Dead' || e.key === 'Process' || e.key === 'Unidentified');
+}
 
 function isTextInputElement(el: unknown): boolean {
   if (!el || typeof el !== 'object') return false;
@@ -816,6 +832,7 @@ export class InputController {
   _lastClickTime: number;
   _lastClickEntityId: number | null;
   _queuedModeOrderIssued: boolean = false;
+  _ctrlShortcutSawPan: boolean = false;
   _lastGroupTapTime: number;
   _lastGroupTapNum: number;
   groups: Map<number, Set<number>>;
@@ -1413,6 +1430,7 @@ export class InputController {
 
   resetInputState() {
     this.keysDown.clear();
+    this._ctrlShortcutSawPan = false;
     if (!this.isPointerLocked()) {
       this.pointerInside = false;
     }
@@ -1450,7 +1468,10 @@ export class InputController {
 
     this.canvas.addEventListener(
       'pointerenter',
-      () => {
+      (e) => {
+        if (Number.isFinite(e?.clientX) && Number.isFinite(e?.clientY)) {
+          this._updatePointerPos(e);
+        }
         this.pointerInside = !this._isBlocked();
       },
       opts
@@ -1961,10 +1982,20 @@ export class InputController {
       window.addEventListener(
         'keyup',
         (e) => {
-          if (META_CODES.has(e.code)) {
+          if (META_CODES.has(e.code) || e.metaKey || ALT_CODES.has(e.code) || isComposingOrDeadKey(e) || !e.code) {
             this.keysDown.clear();
+            this._ctrlShortcutSawPan = false;
+          } else if (CTRL_CODES.has(e.code) && this._ctrlShortcutSawPan) {
+            this._ctrlShortcutSawPan = false;
+            for (const code of PAN_CODES) {
+              this.keysDown.delete(code);
+            }
           } else {
             this.keysDown.delete(e.code);
+            const keyFallback = typeof e.key === 'string' ? PAN_KEY_TO_CODE[e.key.toLowerCase()] : undefined;
+            if (keyFallback) {
+              this.keysDown.delete(keyFallback);
+            }
           }
           if (
             (e.code === 'ShiftLeft' || e.code === 'ShiftRight') &&
@@ -1990,6 +2021,8 @@ export class InputController {
       window.addEventListener(
         'focus',
         () => {
+          this.keysDown.clear();
+          this._ctrlShortcutSawPan = false;
           void this.syncPlatformLocks();
         },
         opts
@@ -2032,6 +2065,8 @@ export class InputController {
         'fullscreenchange',
         () => {
           this._invalidateCanvasRect();
+          this.keysDown.clear();
+          this._ctrlShortcutSawPan = false;
           if (this._isFullscreenActive() && this.nativeRtsControls && !this._isBlocked() && !document.hidden) {
             void this.acquireKeyboardLock();
             if (this.edgeScrollEnabled && !this.isPointerLocked()) {
@@ -2050,6 +2085,8 @@ export class InputController {
         'pointerlockchange',
         () => {
           this._invalidateCanvasRect();
+          this.keysDown.clear();
+          this._ctrlShortcutSawPan = false;
           this._lastUnlockedClientX = Number.NaN;
           this._lastUnlockedClientY = Number.NaN;
           if (document.pointerLockElement === this.canvas) {
@@ -3790,23 +3827,29 @@ export class InputController {
   }
 
   _onKeyDown(e: KeyboardEvent): void {
-    // macOS swallows letter keyup events while Meta/Cmd is held — always clear keysDown immediately
-    if (META_CODES.has(e.code)) {
+    // macOS swallows letter keyup events while Meta/Cmd or Alt/Option (dead keys) is held
+    if (META_CODES.has(e.code) || e.metaKey || ALT_CODES.has(e.code) || e.altKey || isComposingOrDeadKey(e)) {
       this.keysDown.clear();
-      return;
+      this._ctrlShortcutSawPan = false;
+      if (META_CODES.has(e.code)) return;
     }
     if (this._isBlocked()) {
       this.keysDown.clear();
+      this._ctrlShortcutSawPan = false;
       this.releaseLocks();
       return;
     }
     if (isTextInputElement(e.target) || this._isTextInputFocused()) {
       this.keysDown.clear();
+      this._ctrlShortcutSawPan = false;
       this.releaseLocks();
       return;
     }
 
     const hasModifier = Boolean(e.metaKey || e.ctrlKey || e.altKey);
+    if (e.ctrlKey && PAN_CODES.has(e.code)) {
+      this._ctrlShortcutSawPan = true;
+    }
     if (this.nativeRtsControls) {
       const inFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenElement);
       if (
@@ -4458,7 +4501,14 @@ export class InputController {
   }
 
   update(dt: number): void {
-    if (this._isBlocked() || this._isTextInputFocused() || (typeof document !== 'undefined' && document.hidden)) {
+    const unfocused =
+      typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus();
+    if (
+      this._isBlocked() ||
+      this._isTextInputFocused() ||
+      (typeof document !== 'undefined' && document.hidden) ||
+      unfocused
+    ) {
       if (this._keyboardLocked || this.isPointerLocked()) {
         this.releaseLocks();
       }

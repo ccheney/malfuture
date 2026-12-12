@@ -562,6 +562,9 @@ pub fn run() {
                 let _ = window.set_cursor_visible(true);
                 let _ = window.emit(WINDOW_REFOCUS_EVENT, "focused");
             }
+            tauri::WindowEvent::Focused(false) => {
+                let _ = window.emit(WINDOW_REFOCUS_EVENT, "blurred");
+            }
             tauri::WindowEvent::Resized(_)
             | tauri::WindowEvent::Moved(_)
             | tauri::WindowEvent::ScaleFactorChanged { .. } => {
