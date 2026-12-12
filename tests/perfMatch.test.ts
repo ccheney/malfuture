@@ -160,6 +160,37 @@ test('delta rows preserve immutable baselines for ordered, repeated and unsorted
   assert.equal(JSON.stringify(base), prior);
 });
 
+test('guest reconciliation retains live references on stable and reordered rosters', () => {
+  const guest = new Simulation({ mapId: 'rustbasin', enableAI: false, isNetClient: true });
+  const snap = guest.packNetSnapshot();
+  const unit = must(guest.units[0]);
+  const building = must(guest.buildings[0]);
+  const unitHp = unit.hp - 1;
+  const buildingHp = building.hp - 1;
+  snap.units[0][7] = unitHp;
+  snap.buildings[0][5] = buildingHp;
+  assert.equal(guest.applyNetSnapshot(snap), true);
+  assert.equal(guest.units[0], unit);
+  assert.equal(guest.buildings[0], building);
+  assert.equal(unit.hp, unitHp);
+  assert.equal(building.hp, buildingHp);
+
+  snap.units.reverse();
+  snap.buildings.reverse();
+  must(snap.units.at(-1))[7] = unitHp - 1;
+  must(snap.buildings.at(-1))[5] = buildingHp - 1;
+  assert.equal(guest.applyNetSnapshot(snap), true);
+  assert.equal(guest.units[0], unit);
+  assert.equal(guest.buildings[0], building);
+  assert.equal(unit.hp, unitHp - 1);
+  assert.equal(building.hp, buildingHp - 1);
+  snap.units.pop();
+  snap.buildings.pop();
+  assert.equal(guest.applyNetSnapshot(snap), true);
+  assert.ok(!guest.units.includes(unit));
+  assert.ok(!guest.buildings.includes(building));
+});
+
 test('exhausted searches preserve partial path choice and invalidate when an obstacle opens', () => {
   const grid = new Uint8Array(MAP_SIZE * MAP_SIZE);
   for (let z = 1; z < 32; z++) grid.fill(1, z * MAP_SIZE + 1, z * MAP_SIZE + 40);

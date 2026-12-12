@@ -36,7 +36,6 @@ import type {
   SimRepairDrone,
   SimScrapField,
   SimUnitRepairDrone,
-  SimUnitState,
   SimWaveSurvivalSystem,
   Simulation,
 } from '../simulation.js';
@@ -52,6 +51,24 @@ import {
   type NetFactionSnapshotFields,
 } from './netCommands.js';
 import type { CraterMineEntry, PhotonicLinkEntry, ScrapCrateEntry, SlagPoolEntry } from './factionMechanics.js';
+
+// For a stable, unique sequence each row already identifies its live
+// object by position. Only allocate reconciliation maps for roster edits.
+function changedRoster<T extends { id: number }>(current: T[], rows: unknown[][]) {
+  if (current.length === rows.length) {
+    let i = 0;
+    let previous = -1;
+    for (; i < current.length; i++) {
+      const id = current[i].id;
+      if (!(id > previous) || id !== rows[i][0]) break;
+      previous = id;
+    }
+    if (i === current.length) return null;
+  }
+  const byId = new Map<number, T>();
+  for (let i = 0; i < current.length; i++) byId.set(current[i].id, current[i]);
+  return { byId, seen: new Set<number>() };
+}
 
 interface FactionNetApplyHost {
   slagPools?: SlagPoolEntry[];
@@ -418,11 +435,7 @@ export const netSnapshotApplyMethods = {
 
     // 2. Reconcile units by ID (updating interpolation targets)
     if (Array.isArray(snap.units)) {
-      const existingById = new Map<number, SimUnitState>();
-      for (let i = 0; i < this.units.length; i++) {
-        existingById.set(this.units[i].id, this.units[i]);
-      }
-      const seenUnitIds = new Set<number>();
+      const roster = changedRoster(this.units, snap.units);
 
       for (let i = 0; i < snap.units.length; i++) {
         const row = snap.units[i];
@@ -475,8 +488,8 @@ export const netSnapshotApplyMethods = {
               ? null
               : undefined;
 
-        seenUnitIds.add(id);
-        let u = existingById.get(id);
+        roster?.seen.add(id);
+        let u = roster ? roster.byId.get(id) : this.units[i];
         if (u) {
           if (hp < u.hp) {
             u.hitFlash = 1.0;
@@ -501,7 +514,7 @@ export const netSnapshotApplyMethods = {
             u.yaw = yaw;
             u.prevYaw = yaw;
             u.turretYaw = turretYaw;
-            existingById.set(id, u);
+            roster?.byId.set(id, u);
           }
         }
         if (u) {
@@ -635,9 +648,11 @@ export const netSnapshotApplyMethods = {
         }
       }
 
-      for (let i = this.units.length - 1; i >= 0; i--) {
-        if (!seenUnitIds.has(this.units[i].id)) {
-          this.units.splice(i, 1);
+      if (roster) {
+        for (let i = this.units.length - 1; i >= 0; i--) {
+          if (!roster.seen.has(this.units[i].id)) {
+            this.units.splice(i, 1);
+          }
         }
       }
     }
@@ -646,11 +661,7 @@ export const netSnapshotApplyMethods = {
     let buildingsChanged = false;
     let localInfluenceChanged = false;
     if (Array.isArray(snap.buildings)) {
-      const existingBld = new Map<number, SimBuildingState>();
-      for (let i = 0; i < this.buildings.length; i++) {
-        existingBld.set(this.buildings[i].id, this.buildings[i]);
-      }
-      const seenBldIds = new Set<number>();
+      const roster = changedRoster(this.buildings, snap.buildings);
 
       for (let i = 0; i < snap.buildings.length; i++) {
         const row = snap.buildings[i];
@@ -696,8 +707,10 @@ export const netSnapshotApplyMethods = {
         const freezeTimer = typeof bfm?.ft === 'number' ? bfm.ft : 0;
         const armorFractureTimer = typeof bfm?.af === 'number' ? bfm.af : 0;
 
-        seenBldIds.add(id);
-        const existing = existingBld.get(id) as (SimBuildingState & NetBuildingInterpFields) | undefined;
+        roster?.seen.add(id);
+        const existing = (roster ? roster.byId.get(id) : this.buildings[i]) as
+          | (SimBuildingState & NetBuildingInterpFields)
+          | undefined;
         if (existing) {
           if (hp < existing.hp) {
             existing.hitFlash = 1.0;
@@ -877,17 +890,19 @@ export const netSnapshotApplyMethods = {
               : {}),
           };
           this.buildings.push(created);
-          existingBld.set(id, created);
+          roster?.byId.set(id, created);
           buildingsChanged = true;
           if (team === this.localTeam && buildProgress >= 1.0) localInfluenceChanged = true;
         }
       }
 
-      for (let i = this.buildings.length - 1; i >= 0; i--) {
-        if (!seenBldIds.has(this.buildings[i].id)) {
-          if (this.buildings[i].team === this.localTeam) localInfluenceChanged = true;
-          this.buildings.splice(i, 1);
-          buildingsChanged = true;
+      if (roster) {
+        for (let i = this.buildings.length - 1; i >= 0; i--) {
+          if (!roster.seen.has(this.buildings[i].id)) {
+            if (this.buildings[i].team === this.localTeam) localInfluenceChanged = true;
+            this.buildings.splice(i, 1);
+            buildingsChanged = true;
+          }
         }
       }
     }
