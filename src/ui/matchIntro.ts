@@ -12,6 +12,7 @@ export interface MatchIntroTitleOptions {
   mapName: string;
   themeLine: string;
   accentColor: string;
+  alignRight?: boolean;
 }
 
 export interface MatchIntroOverlay {
@@ -184,6 +185,7 @@ export function createMatchIntroOverlay(parentEl?: HTMLElement | null): MatchInt
   const applyTitleContent = (opts: MatchIntroTitleOptions) => {
     const accent = sanitizeAccentColor(opts.accentColor);
     root.style.setProperty('--intro-accent', accent);
+    titleCard.classList.toggle('is-right', Boolean(opts.alignRight));
     ruleEl.style.backgroundColor = accent;
     titleEl.textContent =
       String(opts.mapName || '').trim() || t('uiFront.intro.defaultTitle', undefined, 'SECTOR DEPLOYMENT');
@@ -245,6 +247,7 @@ export function createMatchIntroOverlay(parentEl?: HTMLElement | null): MatchInt
 
   const showReducedMotionTitle = (opts: MatchIntroTitleOptions) => {
     root.classList.remove('is-letterbox', 'is-retracting');
+    setMatchIntroHudInert(doc, false);
     curtain.style.opacity = '0';
     curtain.hidden = true;
     doc.body?.classList?.remove('is-match-intro');

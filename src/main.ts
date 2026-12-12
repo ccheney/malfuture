@@ -278,6 +278,7 @@ import {
   advanceHeldSimulation,
   isSimClockHeld,
   loadIntroSettings,
+  matchStingerTiming,
   nextTrackedZoomHeight,
   markMapVisited,
   normalizeMatchIntroMode,
@@ -344,16 +345,6 @@ interface MatchIntroHooks {
   onTitleHit?: (info: MatchIntroSnapshot) => void;
   onComplete?: (info: MatchIntroSnapshot) => void;
   onSkip?: (info: MatchIntroSnapshot) => void;
-}
-
-interface MatchIntroOverlayAdapter {
-  setCurtainOpacity: (opacity: number) => void;
-  showLetterbox: () => void;
-  showTitleCard: (opts: { mapName: string; themeLine: string; accentColor: string }) => void;
-  showReducedMotionTitle: (opts: { mapName: string; themeLine: string; accentColor: string }) => void;
-  retractLetterboxAndShowHud: () => void;
-  skipImmediate: () => void;
-  reset: () => void;
 }
 
 interface MatchOpts extends PartialModeConfigFields {
@@ -1123,6 +1114,7 @@ async function main(): Promise<void> {
 
   let cameraGlide: CameraGlideState | null = null;
   const introSession = new MatchIntroSession();
+  let externalMatchStarted = false;
   let introTargetPose: IntroCameraPose | null = null;
   let cameraTourPath: { path: CameraPath; elapsed: number } | null = null;
   interface ActiveMatchIntroState {
@@ -1140,7 +1132,6 @@ async function main(): Promise<void> {
     waveOriginX: number;
     waveOriginZ: number;
     wavePathLength: number;
-    stingerTriggered: boolean;
     titleTriggered: boolean;
     ambientOpened: boolean;
     letterboxRetracted: boolean;
@@ -1156,13 +1147,14 @@ async function main(): Promise<void> {
   const LOADING_SCREEN_REVEAL_MS = 900;
   /** True while the deploy loading screen covers a match that has just started: its intro waits (#109). */
   let loadingScreenHoldsIntro = false;
+  let onIntroReveal: (() => void) | null = null;
   const flushDeferredIntroToast = () => {
     const show = deferredIntroToast;
     deferredIntroToast = null;
     show?.();
   };
   let externalIntroHooks: MatchIntroHooks | null = null;
-  const introOverlay: MatchIntroOverlayAdapter = createMatchIntroOverlay(document.getElementById('app'));
+  const introOverlay = createMatchIntroOverlay(document.getElementById('app'));
 
   const SIGN_TONE_ACCENTS: Record<string, string> = {
     corporate: '#2cf6ff',
@@ -1232,10 +1224,36 @@ async function main(): Promise<void> {
     camera.updateMatrices();
   };
 
+  const hitIntroTitle = (intro: ActiveMatchIntroState, cutToBase = false) => {
+    if (intro.titleTriggered) return;
+    intro.titleTriggered = true;
+    music.playIntroStinger(intro.mapId, intro.themeMusic);
+    if (cutToBase) {
+      introOverlay.showReducedMotionTitle(intro);
+    } else {
+      // Leave the incoming base unobstructed by placing the title on the opposite side.
+      const dx = intro.defaultPose.x - camera.targetX;
+      const dz = intro.defaultPose.z - camera.targetZ;
+      introOverlay.showTitleCard({
+        mapName: intro.mapName,
+        themeLine: intro.themeLine,
+        accentColor: intro.accentColor,
+        alignRight: dx * Math.cos(camera.yaw) + dz * Math.sin(camera.yaw) < 0,
+      });
+    }
+    const snap = getMatchIntroSnapshot();
+    intro.onTitleHit?.(snap);
+    externalIntroHooks?.onTitleHit?.(snap);
+  };
+
   const finishMatchIntro = (skipped: boolean): boolean => {
     const intro = activeIntro;
     const sessionPlaying = introSession.introPlaying;
     if (!intro && !sessionPlaying) return false;
+    // A slow peer may receive the agreed start before its first title frame. Give it the
+    // static title and cue without holding up play or repeating a cue that already landed.
+    const cutToBase = intro && !skipped && !intro.titleTriggered;
+    if (cutToBase) hitIntroTitle(intro, true);
     activeIntro = null;
     cameraGlide = null;
     const sessionRes = sessionPlaying ? (skipped ? introSession.skip() : introSession.finish()) : null;
@@ -1256,7 +1274,7 @@ async function main(): Promise<void> {
     flushDeferredIntroToast();
     if (skipped) {
       introOverlay.skipImmediate();
-    } else {
+    } else if (!cutToBase) {
       introOverlay.setCurtainOpacity(0);
       introOverlay.retractLetterboxAndShowHud();
     }
@@ -1307,6 +1325,7 @@ async function main(): Promise<void> {
   /** Drop any intro state without hand-over hooks (new match, loaded save). */
   const resetMatchIntro = () => {
     activeIntro = null;
+    onIntroReveal = null;
     cameraGlide = null;
     cameraTourPath = null;
     deferredIntroToast = null;
@@ -1452,6 +1471,10 @@ async function main(): Promise<void> {
     uiState.reducedMotion = effectiveReducedMotion;
     (audio as { setCaptionsEnabled?: (v: boolean) => void }).setCaptionsEnabled?.(settings.captionsEnabled);
     (camera as { setReducedMotion?: (v: boolean) => void }).setReducedMotion?.(effectiveReducedMotion);
+    if (effectiveReducedMotion && activeIntro) {
+      activeIntro.reducedMotion = true;
+      finishMatchIntro(false);
+    }
     // Impact frames, hitstop, hit tilt and the brownout flicker read this through the renderer.
     if (renderer) setImpactFrameReducedMotion(renderer, effectiveReducedMotion);
     // Only a changed map (or a receiver that has not had it yet) is pushed: re-pushing rebuilt the build grid
@@ -3057,7 +3080,9 @@ async function main(): Promise<void> {
     resetMatchIntro();
 
     const introSettingsState = loadIntroSettings();
-    const activeIntroMode = opts.matchIntroMode ?? settings.matchIntroMode;
+    const activeIntroMode = opts.isMultiplayer
+      ? settings.matchIntroMode
+      : (opts.matchIntroMode ?? settings.matchIntroMode);
     const effectiveRm = resolveEffectiveReducedMotion(settings.reducedMotionMode);
     const introDecision = shouldPlayMatchIntro({
       mapId,
@@ -3073,6 +3098,7 @@ async function main(): Promise<void> {
       reducedMotion: effectiveRm,
     });
     // Loaded saves go through restoreSavedPayload (no intro); a P2P transport reconnect never restarts the match.
+    const stingerTiming = matchStingerTiming(introDecision);
     const shouldPlayIntro = introDecision.play;
     const isReducedMotionIntro = introDecision.reason === 'reduced_motion';
     // No intro: the locked opening glide still carries the camera from the map onto the base.
@@ -3107,7 +3133,10 @@ async function main(): Promise<void> {
         if (!sp) continue;
         enemySpawns.push({ x: (sp.tx + 0.5) * TILE_SIZE, z: (sp.tz + 0.5) * TILE_SIZE });
       }
-      const landmark = findNearestDecorationLandmark(mapGeo, startX, startZ, enemySpawns);
+      const localFog = sim.fog;
+      const landmark = findNearestDecorationLandmark(mapGeo, startX, startZ, enemySpawns, (x, z) =>
+        localFog.isWorldExplored(x, z)
+      );
       const introPath = buildMatchIntroPath(mapGeo.worldGraph, { x: startX, z: startZ }, defaultPose, {
         landmark,
         enemySpawns,
@@ -3122,7 +3151,6 @@ async function main(): Promise<void> {
       renderer?.setIntroWavePath?.(packedWavePath.data);
       // A day start is graded dark from the first frame (render only; the sim's time of day is untouched)
       renderer?.setIntroDayGrade?.(introDayGradeAt(0, true));
-      music.preloadIntroStinger(mapId);
       applyCameraPathPose(camera, startPose);
       introOverlay.setCurtainOpacity(1.0);
       introOverlay.showLetterbox();
@@ -3153,7 +3181,6 @@ async function main(): Promise<void> {
           packedWavePath.count > 0
             ? packedWavePath.length
             : Math.max(96, Math.hypot(defaultPose.x - waveOrigin[0], defaultPose.z - waveOrigin[1]) + 72),
-        stingerTriggered: false,
         titleTriggered: false,
         ambientOpened: false,
         letterboxRetracted: false,
@@ -3181,26 +3208,6 @@ async function main(): Promise<void> {
         camera as unknown as RenderCameraLike,
         renderUiStateObj as unknown as RenderUiStateLike
       );
-      introOverlay.showReducedMotionTitle({
-        mapName: mapDisplayName,
-        themeLine,
-        accentColor,
-      });
-      const reducedSnap: MatchIntroSnapshot = {
-        active: false,
-        elapsed: 0,
-        duration: 0,
-        stage: 'reduced',
-        mapId,
-        mapName: mapDisplayName,
-        reducedMotion: true,
-      };
-      opts.onIntroStart?.(reducedSnap);
-      externalIntroHooks?.onStart?.(reducedSnap);
-      opts.onIntroTitleHit?.(reducedSnap);
-      externalIntroHooks?.onTitleHit?.(reducedSnap);
-      opts.onIntroComplete?.(reducedSnap);
-      externalIntroHooks?.onComplete?.(reducedSnap);
     } else if (playOpeningGlide) {
       introSession.start({
         playIntro: false,
@@ -3231,6 +3238,7 @@ async function main(): Promise<void> {
         playIntro: false,
         isMultiplayer: Boolean(opts.isMultiplayer),
         isReplay: Boolean(opts.isReplay),
+        isReconnect: Boolean(opts.isReconnect),
       });
       applyIntroTargetPose(targetPose);
       applyCameraPathPose(camera, defaultPose);
@@ -3297,12 +3305,40 @@ async function main(): Promise<void> {
       mapId,
       factionId: resolvedPlayerFaction,
       mapSeed: map?.seed ?? mapSeed,
-      themeMusic: map?.mapTheme?.music,
+      themeMusic: map?.mapTheme?.music ?? '',
       immediate: Boolean(opts.immediateAudio),
     };
     if (introPadsMusic) {
       // Stripped-back pad from the map's own beatless slot until the music opens at 7.5 s
       music.startIntroPad(matchMusicContext);
+      music.preloadIntroStinger(mapId);
+    } else if (stingerTiming === 'start') {
+      // A short opening still gets the same cue and its paired ambient track. Start the
+      // cue on reveal so none of it plays behind the solo deployment screen.
+      music.openIntroAmbient(matchMusicContext);
+      music.preloadIntroStinger(mapId);
+      const reveal = () => {
+        music.playIntroStinger(mapId, matchMusicContext.themeMusic);
+        if (!isReducedMotionIntro) return;
+        introOverlay.showReducedMotionTitle({ mapName: mapDisplayName, themeLine, accentColor });
+        const reducedSnap: MatchIntroSnapshot = {
+          active: false,
+          elapsed: 0,
+          duration: 0,
+          stage: 'reduced',
+          mapId,
+          mapName: mapDisplayName,
+          reducedMotion: true,
+        };
+        opts.onIntroStart?.(reducedSnap);
+        externalIntroHooks?.onStart?.(reducedSnap);
+        opts.onIntroTitleHit?.(reducedSnap);
+        externalIntroHooks?.onTitleHit?.(reducedSnap);
+        opts.onIntroComplete?.(reducedSnap);
+        externalIntroHooks?.onComplete?.(reducedSnap);
+      };
+      if (loadingScreenHoldsIntro) onIntroReveal = reveal;
+      else reveal();
     } else {
       music.setContext({ ...matchMusicContext, mode: opts.startPaused ? 'menu' : 'ambient' });
     }
@@ -4166,6 +4202,9 @@ async function main(): Promise<void> {
     setTimeout(() => {
       // The intro opens on its black curtain, so it can start under the screen's fade-out
       loadingScreenHoldsIntro = false;
+      const reveal = onIntroReveal;
+      onIntroReveal = null;
+      reveal?.();
       bootSplash.setStage(100, t('uiFront.main.boot.sectorOnline', undefined, 'SECTOR ONLINE'));
       void bootSplash.complete({ waitForStart: false });
     }, LOADING_SCREEN_REVEAL_MS);
@@ -5156,6 +5195,9 @@ async function main(): Promise<void> {
     isReconnect,
     role,
   }: NetMatchStartPayload) => {
+    // A room can launch while the loading screen is fading. Don't let boot reopen the
+    // lobby, pause the new match and mute the intro after the connection is ready.
+    externalMatchStarted = true;
     unlockAudio();
     bootSplash?.skipImmediate();
     clearStaleJoinTimer();
@@ -6729,7 +6771,6 @@ async function main(): Promise<void> {
     }
   }
 
-  let externalMatchStarted = false;
   let loopStarted = false;
 
   // Browser navigation guard & lifecycle auto-save hooks
@@ -7847,7 +7888,8 @@ async function main(): Promise<void> {
       applyCameraPathPose(camera, pose);
 
       // 0..1s: fade from black curtain
-      const curtainOpacity = tSec < 1.0 ? 1.0 - clamp(tSec / 1.0, 0, 1) : 0;
+      const u = clamp(tSec, 0, 1);
+      const curtainOpacity = 1 - u * u * (3 - 2 * u);
       introOverlay.setCurtainOpacity(curtainOpacity);
 
       // 1..4s: render-only power-up wave travelling far -> near along the road the camera follows
@@ -7861,21 +7903,7 @@ async function main(): Promise<void> {
       renderer?.setIntroDayGrade?.(introDayGradeAt(tSec, true));
 
       // 4.0s: decoration landmark pass + title card + intro stinger hit
-      if (tSec >= 4.0 && !activeIntro.stingerTriggered) {
-        activeIntro.stingerTriggered = true;
-        music.playIntroStinger(activeIntro.mapId);
-      }
-      if (tSec >= 4.0 && !activeIntro.titleTriggered) {
-        activeIntro.titleTriggered = true;
-        introOverlay.showTitleCard({
-          mapName: activeIntro.mapName,
-          themeLine: activeIntro.themeLine,
-          accentColor: activeIntro.accentColor,
-        });
-        const snap = getMatchIntroSnapshot();
-        activeIntro.onTitleHit?.(snap);
-        externalIntroHooks?.onTitleHit?.(snap);
-      }
+      if (tSec >= 4.0) hitIntroTitle(activeIntro);
 
       // 7.5s: settle on default Yard pose + open ambient music
       if (tSec >= 7.5 && !activeIntro.ambientOpened) {

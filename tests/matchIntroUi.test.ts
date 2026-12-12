@@ -3,9 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
-import { MAP_CATALOG, getSelectableMapPlayerCounts } from '../src/game/config.js';
+import { MAPS, MAP_CATALOG, getSelectableMapPlayerCounts } from '../src/game/config.js';
+import { PROCEDURAL_MAP_THEMES } from '../src/game/map/mapThemes.js';
 import { generateMap } from '../src/game/mapGen.js';
-import { SOUNDTRACK_CATALOG, MusicEngine, MAP_INTRO_STINGERS, resolveIntroStinger } from '../src/engine/music.js';
+import {
+  SOUNDTRACK_CATALOG,
+  MusicEngine,
+  MAP_INTRO_STINGERS,
+  OPERATION_INTRO_CUES,
+  resolveIntroStinger,
+} from '../src/engine/music.js';
 import { FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { Simulation } from '../src/game/simulation.js';
 
@@ -28,6 +35,7 @@ import {
   INTRO_SETTINGS_STORAGE_KEY,
   loadIntroSettings,
   markMapVisited,
+  matchStingerTiming,
   MatchIntroSession,
   prefersReducedMotion,
   resolveMatchCameraPose,
@@ -36,6 +44,40 @@ import {
 } from '../src/ui/introSettings.js';
 import { createFakeElement, type FakeElement } from './testDom.js';
 import { assertIntroSampleOnPlayerSide, createIntroOverlayDomHost } from './mapRenderBatchHelpers.js';
+
+function assertIntroCoverage(engine: MusicEngine) {
+  const ids = Object.keys(MAPS).filter((id) => id !== 'procedural');
+  assert.deepEqual([...Object.keys(MAP_INTRO_STINGERS), ...Object.keys(OPERATION_INTRO_CUES)].sort(), ids.sort());
+  const check = (id: string, themeMusic?: string) => {
+    const cue = resolveIntroStinger(id, themeMusic);
+    if (id !== 'procedural') assert.equal(cue.mapId, OPERATION_INTRO_CUES[id] ?? id);
+    const expected = SOUNDTRACK_CATALOG.maps[cue.mapId];
+    assert.equal(engine.resolveIntroHandOverTrack(id, themeMusic), expected.ambient);
+    engine.startIntroPad({ mapId: id, themeMusic });
+    assert.equal(engine.getState().trackId, expected.beatless);
+    engine.openIntroAmbient({ mapId: id, themeMusic });
+    assert.equal(engine.getState().trackId, expected.ambient);
+  };
+  for (const id of ids) check(id);
+  for (const theme of Object.values(PROCEDURAL_MAP_THEMES)) check('procedural', theme.music);
+}
+
+test('Only fresh starts get a stinger, independently of visual preferences or having a team', () => {
+  const timing = (opts: Parameters<typeof shouldPlayMatchIntro>[0]) =>
+    matchStingerTiming(shouldPlayMatchIntro({ reducedMotion: false, ...opts }));
+  assert.equal(timing({}), 'title');
+  assert.equal(timing({ isObserver: true }), 'start');
+  assert.equal(timing({ reducedMotion: true }), 'start');
+  assert.equal(timing({ settings: { matchIntroMode: 'never', visitedMapIds: [] } }), 'start');
+  assert.equal(
+    timing({ mapId: 'caldera', settings: { matchIntroMode: 'first_visit', visitedMapIds: ['caldera'] } }),
+    'start'
+  );
+  for (const guard of [{ isReplay: true }, { isReconnect: true }, { isLoadedSave: true }, { startPaused: true }]) {
+    assert.equal(timing(guard), 'none');
+    assert.equal(timing({ ...guard, isObserver: true }), 'none');
+  }
+});
 
 test('Phase 6 (#106): all 27 map intro stingers exist on disk (>50 KB), match each map ambient track BPM, and MusicEngine handles headless playback/stop', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -106,6 +148,7 @@ test('Phase 6 (#106): all 27 map intro stingers exist on disk (>50 KB), match ea
   try {
     const engine = new MusicEngine();
     engine.unlock();
+    assertIntroCoverage(engine);
     assert.equal(engine.playIntroStinger('blackout_megaplex'), true);
     const stingerEl = createdAudio.find((a) => String(a.src).includes('intro-blackout_megaplex.mp3'));
     assert.ok(stingerEl, 'Expected intro stinger element playing intro-blackout_megaplex.mp3');
@@ -113,6 +156,15 @@ test('Phase 6 (#106): all 27 map intro stingers exist on disk (>50 KB), match ea
     engine.stopIntroStinger();
     assert.equal(stingerEl.paused, true);
     assert.equal(stingerEl.currentTime, 0);
+    engine.setMuted(true);
+    assert.equal(engine.playIntroStinger('gauntlet_blackout'), false);
+    engine.setMuted(false);
+    engine.setMasterVolume(0);
+    assert.equal(engine.playIntroStinger('gauntlet_blackout'), false);
+    engine.setMasterVolume(1);
+    assert.equal(engine.playIntroStinger('gauntlet_blackout'), true);
+    assert.equal(stingerEl.paused, false, 'a rematch can play the same cue again');
+    engine.stopIntroStinger();
   } finally {
     g.Audio = prevAudio;
   }

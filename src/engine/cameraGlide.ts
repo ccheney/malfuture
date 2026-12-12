@@ -4,6 +4,8 @@
  * every frame, so pans, zooms and jumps made while it runs are overwritten.
  */
 
+import { introGlideProgress } from './introTimeline.js';
+
 export interface CameraGlideState {
   elapsed: number;
   duration: number;
@@ -93,7 +95,7 @@ export function stepCameraGlide(
     glide.elapsed += safeDt;
   }
   const rawT = Math.min(1, Math.max(0, glide.elapsed / glide.duration));
-  const easeT = easeInOutCubic(rawT);
+  const easeT = glide.locked ? introGlideProgress(rawT) : easeInOutCubic(rawT);
   const curX = glide.fromX + (glide.toX - glide.fromX) * easeT;
   const curZ = glide.fromZ + (glide.toZ - glide.fromZ) * easeT;
   const curH = glide.fromHeight + (glide.toHeight - glide.fromHeight) * easeT;

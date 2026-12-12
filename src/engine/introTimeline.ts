@@ -36,6 +36,13 @@ function smoothstep01(u: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Both the long and short opening moves start and end with zero velocity and acceleration. */
+export function introGlideProgress(t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return t * t * t * (10 + t * (6 * t - 15));
+}
+
 export interface IntroWaveState {
   /** Distance of the wave front along the road from its far end, in world units. */
   front: number;

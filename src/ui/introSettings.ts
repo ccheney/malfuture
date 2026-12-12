@@ -218,10 +218,10 @@ export function prefersReducedMotion(
 
 export function shouldPlayMatchIntro(opts: ShouldPlayMatchIntroOptions = {}): IntroDecision {
   if (opts.isReplay) return { play: false, reason: 'replay' };
-  if (opts.isObserver) return { play: false, reason: 'observer' };
   if (opts.isReconnect) return { play: false, reason: 'reconnect' };
   if (opts.isLoadedSave) return { play: false, reason: 'loaded_save' };
   if (opts.startPaused) return { play: false, reason: 'start_paused' };
+  if (opts.isObserver) return { play: false, reason: 'observer' };
 
   // The mode decides whether an intro is due at all; reduced motion only changes how a due intro is shown.
   const mode = normalizeMatchIntroMode(opts.settings?.matchIntroMode);
@@ -235,6 +235,21 @@ export function shouldPlayMatchIntro(opts: ShouldPlayMatchIntroOptions = {}): In
   if (reduced) return { play: false, reason: 'reduced_motion' };
 
   return { play: true, reason: 'play' };
+}
+
+/** Every fresh match has music, including when this viewer has opted out of the camera sequence. */
+export function matchStingerTiming({ reason }: IntroDecision): 'title' | 'start' | 'none' {
+  switch (reason) {
+    case 'play':
+      return 'title';
+    case 'observer':
+    case 'setting_never':
+    case 'already_visited':
+    case 'reduced_motion':
+      return 'start';
+    default:
+      return 'none';
+  }
 }
 
 /**

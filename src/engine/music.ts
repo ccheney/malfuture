@@ -1225,7 +1225,7 @@ export function resolveDiscoveryStinger(kitId: string): DiscoveryStingerSpec | n
 }
 
 /**
- * Twenty-one Suno Platinum match-intro stingers (4.4 to 8.4 s) at each preset map's ambient BPM (#106).
+ * Twenty-seven match-intro stingers at their paired ambient tracks' tempos (#106).
  * `key` is the strongest key reading measured from the file, not the key asked for. On a short one-shot the
  * mode is approximate, and so is the tonic where the fifth is as loud as the root. Every tonic is one its
  * ambient track reads in. `fourway_overpass`, `grand_causeway`, `slag_delta` and `sunken_harbor` are takes
@@ -1487,24 +1487,47 @@ export function getStingerDisplayLabel(stingerId: string, fallback?: string): st
   return t(`music.stinger.${resolvedId}`, undefined, canonical);
 }
 
+/** Curated companion cues for operations that share an existing soundtrack and its ambient hand-over. */
+export const OPERATION_INTRO_CUES: Readonly<Record<string, string>> = {
+  bastion_caldera: 'vitrix_basin',
+  spire_causeway: 'fourway_overpass',
+  deadlock_precinct: 'neon_undercity',
+  caravan_wastes: 'nomad_badlands',
+  monolith_citadel: 'caldera',
+  iron_bastion: 'quadrant_megaplex',
+  gauntlet_blackout: 'blackout_megaplex',
+  gauntlet_cryo_pass: 'rustbasin',
+  gauntlet_causeway: 'shattered_causeway',
+};
+
 export function resolveIntroStinger(mapId?: string, themeMusic?: string): MapIntroStingerSpec {
+  const cue = mapId && Object.hasOwn(OPERATION_INTRO_CUES, mapId) ? OPERATION_INTRO_CUES[mapId] : mapId;
   let spec: MapIntroStingerSpec;
-  if (mapId && MAP_INTRO_STINGERS[mapId]) {
-    spec = MAP_INTRO_STINGERS[mapId];
+  if (cue && Object.hasOwn(MAP_INTRO_STINGERS, cue)) {
+    spec = MAP_INTRO_STINGERS[cue];
   } else {
     const key = (themeMusic || '').toLowerCase();
-    if (key.includes('solarpunk') || key.includes('helios')) {
+    const pack = THEME_MUSIC_PACKS[key];
+    if (pack === SOLARPUNK_PACK || key.includes('solarpunk') || key.includes('helios')) {
       spec = MAP_INTRO_STINGERS.helios_commons;
     } else if (
+      pack === BLACKOUT_PACK ||
       key.includes('megacity') ||
       key.includes('blackout') ||
       key.includes('neon') ||
       key.includes('ringline')
     ) {
       spec = MAP_INTRO_STINGERS.blackout_megaplex;
-    } else if (key.includes('acid') || key.includes('harbor') || key.includes('sunken') || key.includes('toxic')) {
+    } else if (
+      pack === HARBOR_PACK ||
+      key.includes('acid') ||
+      key.includes('harbor') ||
+      key.includes('sunken') ||
+      key.includes('toxic')
+    ) {
       spec = MAP_INTRO_STINGERS.slag_delta;
     } else if (
+      pack === VOLTAIC_PACK ||
       key.includes('voltaic') ||
       key.includes('reactor') ||
       key.includes('smelter') ||
@@ -2640,7 +2663,7 @@ export class MusicEngine {
     if (this._stingerEl) {
       this._stingerEl.volume = stingerMuted ? 0 : Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.9));
     }
-    if (this._introStingerEl && this._introStingerFadeTimer === null) {
+    if (this._introStingerEl && (this._introStingerFadeTimer === null || stingerMuted)) {
       this._introStingerEl.volume = stingerMuted ? 0 : Math.max(0, Math.min(1, this.volume * this.masterVolume * 0.92));
     }
     const targetVol = this._computeTargetMusicVolume();
@@ -2790,7 +2813,9 @@ export class MusicEngine {
   /** Beatless pad that plays under the intro until the hand-over (the map's own beatless slot). */
   resolveIntroPadTrack(mapId?: string): string | null {
     const id = mapId ?? this.mapId;
-    const slotId = SOUNDTRACK_CATALOG.maps[id]?.beatless;
+    const slotId =
+      SOUNDTRACK_CATALOG.maps[id]?.beatless ??
+      SOUNDTRACK_CATALOG.maps[resolveIntroStinger(id, this.themeMusic).mapId]?.beatless;
     const slotTrack = slotId ? TRACK_MAP[slotId] : undefined;
     if (slotTrack && slotTrack.available !== false) return slotTrack.id;
     const fallback = Object.values(TRACK_MAP).find(
@@ -2805,6 +2830,7 @@ export class MusicEngine {
     if (ctx.factionId) this.factionId = ctx.factionId;
     if (ctx.themeMusic !== undefined) this.themeMusic = ctx.themeMusic || '';
     this._discoveredStingers.clear();
+    this._discoverySeeded = false;
     this.combatHeat = 0;
     this.sustainedCombatSec = 0;
     this.calmSec = 0;
@@ -2888,7 +2914,7 @@ export class MusicEngine {
    */
   playIntroStinger(mapId?: string, themeMusic?: string): boolean {
     const spec = resolveIntroStinger(mapId ?? this.mapId, themeMusic ?? this.themeMusic);
-    if (!this.unlocked || this.isEffectivelyMuted()) return false;
+    if (!this.unlocked || this.isEffectivelyMuted() || !this.volume || !this.masterVolume) return false;
     this._clearIntroStingerFade();
     try {
       const audio = this._ensureIntroStingerEl(spec);
@@ -2937,7 +2963,9 @@ export class MusicEngine {
       this._introStingerFadeTimer = setInterval(() => {
         step++;
         try {
-          audio.volume = Math.max(0, startVol * (1 - step / steps));
+          audio.volume = this.isEffectivelyMuted()
+            ? 0
+            : Math.max(0, Math.min(startVol, this.volume * this.masterVolume * 0.92) * (1 - step / steps));
         } catch {
           // Ignore
         }
