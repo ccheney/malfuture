@@ -184,14 +184,43 @@ interface ExhaustedSearch {
 }
 
 const exhaustedSearches = new WeakMap<Pathfinder, ExhaustedSearch>();
+const nearestSearches = new WeakMap<Pathfinder, { visited: Uint8Array; queue: Int32Array; stamp: number }>();
 
-function closestPossibleDistance(visited: Uint8Array, gx: number, gz: number): number {
+// Blocked starts and destinations are common in group orders. Retain one
+// breadth-first queue per finder, outside the replay and save graphs.
+function nearestSearch(finder: Pathfinder, radius: number) {
+  const width = Math.min(MAP_SIZE, 2 * Math.ceil(Math.max(0, radius)) + 1);
+  const capacity = width * width;
+  let scratch = nearestSearches.get(finder);
+  if (!scratch) {
+    scratch = { visited: new Uint8Array(MAP_SIZE * MAP_SIZE), queue: new Int32Array(capacity), stamp: 0 };
+    nearestSearches.set(finder, scratch);
+  }
+  if (scratch.queue.length < capacity) scratch.queue = new Int32Array(capacity);
+  if (++scratch.stamp > 255) {
+    scratch.visited.fill(0);
+    scratch.stamp = 1;
+  }
+  return scratch;
+}
+
+// A Chebyshev ring of radius r has octile distance at least r. Usually
+// only the first couple of rings matter, even on a very large component.
+function closestPossibleDistance(
+  gx: number,
+  gz: number,
+  possible: (idx: number, x: number, z: number) => boolean
+): number {
   let best = Infinity;
-  for (let i = 0; i < visited.length; i++) {
-    if (!visited[i]) continue;
-    const x = i % MAP_SIZE;
-    const distance = octileHeuristic(x, (i - x) / MAP_SIZE, gx, gz);
-    if (distance < best) best = distance;
+  for (let r = 1; r < best && r < MAP_SIZE; r++) {
+    for (let z = Math.max(0, gz - r); z <= Math.min(MAP_SIZE - 1, gz + r); z++) {
+      const stride = Math.abs(z - gz) === r ? 1 : 2 * r;
+      for (let x = gx - r; x <= gx + r; x += stride) {
+        if (x < 0 || x >= MAP_SIZE) continue;
+        const distance = octileHeuristic(x, z, gx, gz);
+        if (distance < best && possible(z * MAP_SIZE + x, x, z)) best = distance;
+      }
+    }
   }
   return best;
 }
@@ -424,16 +453,19 @@ export class Pathfinder {
       Math.hypot(nx - cx, nz - cz) + Math.hypot(nx - preferTowardsX, nz - preferTowardsZ) * 0.05;
 
     if (moveCode === 0 && heights && biomes && !originBlockedTerrain) {
-      const visited = new Uint8Array(MAP_SIZE * MAP_SIZE);
-      visited[cIdx] = 1;
-      let frontier: number[] = [cIdx];
+      const { visited, queue, stamp } = nearestSearch(this, maxRadius);
+      visited[cIdx] = stamp;
+      queue[0] = cIdx;
+      let head = 0;
+      let tail = 1;
       const maxSteps = maxRadius * 2;
-      for (let step = 1; step <= maxSteps && frontier.length > 0; step++) {
-        const nextFrontier: number[] = [];
-        let best: TileCoord | null = null;
+      for (let step = 1; step <= maxSteps && head < tail; step++) {
+        // Only score this depth, preserving the original tie order.
+        const end = tail;
+        let bestIdx = -1;
         let bestScore = Infinity;
-        for (let fi = 0; fi < frontier.length; fi++) {
-          const pIdx = frontier[fi];
+        while (head < end) {
+          const pIdx = queue[head++];
           const px = pIdx % MAP_SIZE;
           const pz = (pIdx - px) / MAP_SIZE;
           for (let d = 0; d < 8; d++) {
@@ -444,7 +476,7 @@ export class Pathfinder {
             if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
             if (Math.max(Math.abs(nx - cx), Math.abs(nz - cz)) > maxRadius) continue;
             const nIdx = nz * MAP_SIZE + nx;
-            if (visited[nIdx]) continue;
+            if (visited[nIdx] === stamp) continue;
             const nb = biomes[nIdx];
             if (nb === CLIFF || nb === WATER || nb === SEEP) continue;
             if (d >= 4) {
@@ -467,19 +499,18 @@ export class Pathfinder {
             } else if (!this._canStepBetweenFast(px, pz, nx, nz, 0)) {
               continue;
             }
-            visited[nIdx] = 1;
-            nextFrontier.push(nIdx);
+            visited[nIdx] = stamp;
+            queue[tail++] = nIdx;
             if (this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) {
               const score = scoreCandidate(nx, nz);
               if (score < bestScore) {
                 bestScore = score;
-                best = { tx: nx, tz: nz };
+                bestIdx = nIdx;
               }
             }
           }
         }
-        if (best) return best;
-        frontier = nextFrontier;
+        if (bestIdx >= 0) return { tx: bestIdx % MAP_SIZE, tz: Math.floor(bestIdx / MAP_SIZE) };
       }
       return null;
     }
@@ -710,7 +741,7 @@ export class Pathfinder {
       if (prior.stamp === this._stamp && prior.start === startIdx && prior.goal === goalIdx) {
         return this._tracePath(startIdx, prior.closest, smooth, resolvedOpts);
       }
-      partialBound = closestPossibleDistance(prior.visited, gx, gz);
+      partialBound = closestPossibleDistance(gx, gz, (idx) => !!prior.visited[idx]);
     }
 
     if (prior) prior.stamp = 0; // The scratch predecessor buffer is about to be overwritten.
@@ -734,11 +765,27 @@ export class Pathfinder {
     let closestIdx = startIdx;
     let closestH = octileHeuristic(sx, sz, gx, gz);
 
-    let probeAfter = allowPartial ? -1 : 48;
+    let probeAfter = partialBound < 0 ? 48 : -1;
     while (heap.size > 0) {
-      // Avoid extra work on short paths. Partial orders need the exact
-      // closest tile and predecessor chain even when the goal is sealed.
-      if (--probeAfter === 0 && this.sealedGoal(startIdx, goalIdx, teamAlliance, moveCode, teamId)) return [];
+      if (--probeAfter === 0 && this.sealedGoal(startIdx, goalIdx, teamAlliance, moveCode, teamId)) {
+        if (!allowPartial) return [];
+        // Nearby walkable cells can belong to *other* isolated pockets.
+        // Rule out only proven disconnections. Overestimating reachability
+        // just gives a looser bound and A* continues in its original order.
+        partialBound = closestPossibleDistance(gx, gz, (idx, x, z) => {
+          if (this._openStamp[idx] === stamp) return true;
+          return (
+            this._isTileWalkableFast(x, z, teamAlliance, moveCode, teamId) &&
+            // Cap the work on maps filled with many small islands. Further
+            // walkable cells remain candidates until A* rules them out.
+            (Math.max(Math.abs(x - gx), Math.abs(z - gz)) > 6 ||
+              !this.sealedGoal(startIdx, idx, teamAlliance, moveCode, teamId))
+          );
+        });
+        if (closestH === partialBound && this._closedStamp[closestIdx] === stamp) {
+          return this._tracePath(startIdx, closestIdx, smooth, resolvedOpts);
+        }
+      }
       const curIdx = heap.pop();
       if (curIdx === goalIdx) {
         found = true;

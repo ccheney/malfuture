@@ -156,6 +156,42 @@ test('long orders reject enclosed goals early without changing partial paths or 
   assert.deepEqual(pf.findPath(2, 96, 96, 96, order).at(-1), { tx: 96, tz: 96 });
 });
 
+test('partial orders skip adjacent sealed pockets but preserve the original path and gate edits', () => {
+  const walkGrid = new Uint8Array(MAP_SIZE * MAP_SIZE).fill(1);
+  const pf = new Pathfinder({ walkGrid, worldToTile: (tx, tz) => ({ tx, tz }), tileToWorld: (x, z) => ({ x, z }) });
+  pf.setBuildingFootprint(93, 93, 7, 7);
+  pf.setBuildingFootprint(96, 96, 1, 1, false);
+  pf.setBuildingFootprint(94, 96, 1, 1, false);
+  const opts = { allowPartial: true, smooth: false };
+  const route = pf.findPath(5, 96, 96, 96, opts);
+  assert.deepEqual(
+    route,
+    Array.from({ length: 88 }, (_, i) => ({ tx: i + 5, tz: 96 }))
+  );
+  assert.ok(pf._closedStamp.filter((stamp) => stamp === pf._stamp).length < 500);
+  pf.setBuildingFootprint(93, 96, 1, 1, false);
+  assert.deepEqual(pf.findPath(5, 96, 96, 96, opts).at(-1), { tx: 94, tz: 96 });
+  pf.setBuildingFootprint(95, 96, 1, 1, false);
+  assert.deepEqual(pf.findPath(5, 96, 96, 96, opts).at(-1), { tx: 96, tz: 96 });
+});
+
+test('nearest walkable search reuses frontiers across radius changes and stamp wrap', () => {
+  const n = MAP_SIZE * MAP_SIZE;
+  const pf = new Pathfinder({
+    walkGrid: new Uint8Array(n).fill(1),
+    heights: new Float32Array(n),
+    biomes: new Uint8Array(n).fill(BIOME.DIRT),
+    worldToTile: (tx, tz) => ({ tx, tz }),
+    tileToWorld: (x, z) => ({ x, z }),
+  });
+  pf.setBuildingFootprint(95, 95, 3, 3);
+  assert.equal(pf.findNearestWalkable(96, 96, 1), null);
+  for (let i = 0; i < 520; i++) {
+    const side = i % 2 ? 1 : -1;
+    assert.deepEqual(pf.findNearestWalkable(96, 96, 2 + (i % 14), 96 + 4 * side, 96), { tx: 96 + 2 * side, tz: 96 });
+  }
+});
+
 test('fog decay and texture publication match the scalar result on full grids, tails and rewinds', () => {
   for (const size of [7, MAP_SIZE]) {
     const fog = new FogOfWar(size);
