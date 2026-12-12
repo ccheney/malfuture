@@ -1,11 +1,11 @@
 /**
  * Dual-Layer Vitrix Crystal Simulation:
- * - Underground root veins (roots[6400], 0..1)
- * - Surface crystals (amount[6400], 0..100; variant[6400], 0=none, 1=viridian, 2=voltaic)
+ * - Underground root veins (roots, 0..1)
+ * - Surface crystals (amount, 0..100; variant, 0=none, 1=viridian, 2=voltaic)
  * - Moisture acceleration (2.2x), 18s Seep Mother Node spore regrowth pulses
  * - Radiation DPS on unshielded units standing on dense crystal tiles
  * - Voltaic chain-reaction detonations
- * - GPU-ready rootTexData (RGBA8 80x80) and instanced Float32Array (8 floats/crystal)
+ * - GPU-ready rootTexData (RGBA8) and instanced Float32Array (8 floats/crystal)
  */
 
 import { popupText, type SimTextDescriptor } from './simTextKeys.js';
@@ -170,6 +170,56 @@ function applyCrystalBlastDamage(
       unitMeta: { isCrystalBlast: true },
     }
   );
+}
+
+// A bit per tile in row-major order, including underground-only roots. Until
+// publication, retain the previous bits as well so removals clear the texture.
+// The index is derived scratch data and never enters saves or replay keyframes.
+interface CrystalIndex {
+  surface: Uint32Array;
+  tiles: Uint32Array;
+  amounts: Uint32Array;
+  roots: Uint32Array;
+  loose: Uint32Array;
+}
+
+const crystalIndices = new WeakMap<CrystalSim, CrystalIndex>();
+
+function crystalIndex(cs: CrystalSim): CrystalIndex {
+  let index = crystalIndices.get(cs);
+  if (
+    !index ||
+    index.amounts.buffer !== cs.amount.buffer ||
+    index.roots.buffer !== cs.roots.buffer ||
+    index.loose.buffer !== cs.loose.buffer
+  ) {
+    // Replay restores clone the simulation and reuse the live root texture.
+    // The first publication must also clear any colors from the old timeline.
+    index = {
+      surface: new Uint32Array(Math.ceil(cs.amount.length / 32)),
+      tiles: new Uint32Array(Math.ceil(cs.amount.length / 32)).fill(0xffffffff),
+      amounts: new Uint32Array(cs.amount.buffer),
+      roots: new Uint32Array(cs.roots.buffer),
+      loose: new Uint32Array(cs.loose.buffer),
+    };
+    crystalIndices.set(cs, index);
+  }
+  return index;
+}
+
+function indexCrystalTiles(cs: CrystalSim): Uint32Array {
+  // Host-side edits can come from many systems. Test four adjacent cells
+  // at a time for any nonzero bits before inspecting individual values. All
+  // three layers own a contiguous MAP_SIZE² buffer with a multiple of 4 tiles.
+  const { amounts, roots, loose, tiles } = crystalIndex(cs);
+  for (let i = 0; i < loose.length; i++) {
+    const a = i * 2;
+    const r = i * 4;
+    if (loose[i] | amounts[a] | amounts[a + 1] | roots[r] | roots[r + 1] | roots[r + 2] | roots[r + 3]) {
+      tiles[r >>> 5] |= 15 << (r & 31);
+    }
+  }
+  return tiles;
 }
 
 export class CrystalSim {
@@ -586,6 +636,10 @@ export class CrystalSim {
   }
 
   rebuildRenderData(): void {
+    this._publishCrystalTiles(indexCrystalTiles(this));
+  }
+
+  private _publishCrystalTiles(tiles: Uint32Array): void {
     this._lastAppliedNetRef = null;
     const width = MAP_SIZE;
     const { CONCRETE, ASPHALT } = BIOME;
@@ -607,10 +661,11 @@ export class CrystalSim {
     const cwz = this._crystalWorldZ;
     let count = 0;
 
-    for (let tz = 0; tz < width; tz++) {
-      const rowOff = tz * width;
-      for (let tx = 0; tx < width; tx++) {
-        const idx = rowOff + tx;
+    for (let word = 0; word < tiles.length; word++) {
+      let occupied = 0;
+      for (let bits = tiles[word]; bits; bits &= bits - 1) {
+        const bit = bits & -bits;
+        const idx = word * 32 + 31 - Math.clz32(bit);
         const amt = amount[idx];
         const texOff = idx << 2;
         if (!amt && this.loose[idx]) this.loose[idx] = 0;
@@ -621,6 +676,7 @@ export class CrystalSim {
           rootTexData[texOff + 1] = 0;
           continue;
         }
+        occupied |= bit;
         const biome = biomes[idx];
         let root = clamp(roots[idx], 0, 1);
         if (biome === CONCRETE || biome === ASPHALT) {
@@ -644,7 +700,8 @@ export class CrystalSim {
             growthScale[idx] = 0;
             continue;
           }
-          this._ensureTileCrystalWorldPos(idx, tx, tz);
+          const tz = Math.floor(idx / width);
+          this._ensureTileCrystalWorldPos(idx, idx % width, tz);
           const wx = cwx[idx];
           const wy = cwy[idx];
           const wz = cwz[idx];
@@ -677,6 +734,7 @@ export class CrystalSim {
           count++;
         }
       }
+      tiles[word] = occupied;
     }
 
     this.activeCrystalCount = count;
@@ -699,18 +757,21 @@ export class CrystalSim {
       };
     }
     const tiles: number[][] = [];
-    const N = this.amount.length;
-    for (let idx = 0; idx < N; idx++) {
-      const amt = this.amount[idx];
-      if (amt === 0 && this.roots[idx] === 0) continue;
-      const rootByte = clamp(Math.round(this.roots[idx] * 255), 0, 255);
-      if (amt <= 0 && rootByte <= 0) continue;
-      const v = amt > 0 ? this.variant[idx] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
-      const rv = this.rootVariant[idx] || v;
-      const growthByte = amt > 0 ? clamp(Math.round((this.growthScale[idx] || 0) * 255), 0, 255) : 0;
-      const row = [idx, amt, v, rootByte, rv, growthByte];
-      if (this.loose[idx]) row.push(1);
-      tiles.push(row);
+    const occupied = indexCrystalTiles(this);
+    for (let word = 0; word < occupied.length; word++) {
+      for (let bits = occupied[word]; bits; bits &= bits - 1) {
+        const idx = word * 32 + 31 - Math.clz32(bits & -bits);
+        const amt = this.amount[idx];
+        if (amt === 0 && this.roots[idx] === 0) continue;
+        const rootByte = clamp(Math.round(this.roots[idx] * 255), 0, 255);
+        if (amt <= 0 && rootByte <= 0) continue;
+        const v = amt > 0 ? this.variant[idx] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
+        const rv = this.rootVariant[idx] || v;
+        const growthByte = amt > 0 ? clamp(Math.round((this.growthScale[idx] || 0) * 255), 0, 255) : 0;
+        const row = [idx, amt, v, rootByte, rv, growthByte];
+        if (this.loose[idx]) row.push(1);
+        tiles.push(row);
+      }
     }
     this._netPackCache = { version: this.version, tiles };
     return {
@@ -772,7 +833,11 @@ export class CrystalSim {
     }
 
     this._clearCrystalArrays();
+    // The packet already enumerates every incoming tile. Combining it with
+    // the prior index also handles unsorted rows, duplicates and removals.
+    const occupied = crystalIndex(this).tiles;
     this._forEachValidTileRow(data.tiles, (idx, amt, row) => {
+      occupied[idx >>> 5] |= 1 << (idx & 31);
       const v = amt > 0 ? row[2] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
       const rootByte = clamp(Math.round(row[3] || 0), 0, 255);
       const rv = row[4] || v;
@@ -787,7 +852,7 @@ export class CrystalSim {
 
     this._applySeepReserves(data.seepReserves, false);
 
-    this.rebuildRenderData();
+    this._publishCrystalTiles(occupied);
     this._lastAppliedNetRef = data;
     return true;
   }
@@ -1203,7 +1268,7 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
   // Always apply radiation / Chitin regen hazards at full 20 Hz
   applyEnvironmentalHazards(sim, dt);
 
-  // Accumulate dt and throttle 144x144 spread + GPU render buffer rebuilds to 4 Hz (every 5th tick)
+  // Accumulate dt and throttle spread + GPU render buffer rebuilds to 4 Hz (every 5th tick)
   cs._simTick = (cs._simTick || 0) + 1;
   cs._spreadAccum = (cs._spreadAccum || 0) + dt;
   cs.seepTimer += dt;
@@ -1246,16 +1311,23 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
     const baseSpreadRate = 0.14 / (CRYSTAL_CONFIG.spreadInterval * 0.625); // ~0.14 root/sec baseline
     const baseMaturationRate = 0.9; // amount/sec
     const rowCounts = cs._rowActiveCounts;
-    const sproutedThisTick = new Set<number>();
-    const width = MAP_SIZE;
-
-    for (let tz = 0; tz < width; tz++) {
-      if (rowCounts[tz] === 0) continue;
-      const rowOff = tz * width;
-      for (let tx = 0; tx < width; tx++) {
-        const idx = rowOff + tx;
+    // Capture the surface before spreading. A sprout is visible this
+    // tick but only participates in maturation and propagation next tick.
+    const { amounts, surface } = crystalIndex(cs);
+    surface.fill(0);
+    for (let i = 0; i < amounts.length; i++) {
+      if (!amounts[i]) continue;
+      const idx = 2 * i;
+      const pair = (amount[idx] > 0 ? 1 : 0) | (amount[idx + 1] > 0 ? 2 : 0);
+      surface[idx >>> 5] |= pair << (idx & 31);
+    }
+    for (let word = 0; word < surface.length; word++) {
+      for (let bits = surface[word]; bits; bits &= bits - 1) {
+        const idx = word * 32 + 31 - Math.clz32(bits & -bits);
+        const tz = Math.floor(idx / MAP_SIZE);
+        if (rowCounts[tz] === 0) continue;
+        const tx = idx % MAP_SIZE;
         const amt = amount[idx];
-        if (amt <= 0 || sproutedThisTick.has(idx)) continue;
         if ((obstructGrid && obstructGrid[idx]) || (buildingGrid && buildingGrid[idx])) {
           amount[idx] = 0;
           amountFrac[idx] = 0;
@@ -1347,7 +1419,6 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
               variant[nIdx] = sproutVar;
               growthScale[nIdx] = 0.38;
               rowCounts[nz]++;
-              sproutedThisTick.add(nIdx);
               needsRebuild = true;
             }
           }

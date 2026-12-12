@@ -4,6 +4,7 @@ import { Simulation } from '../src/game/simulation.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
 import { MAP_SIZE } from '../src/engine/math.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
+import { BIOME } from '../src/game/mapGen.js';
 import { FogOfWar, decayVisibility } from '../src/game/fogOfWar.js';
 import { encodeBase64 } from '../src/game/storageManager.js';
 import { must } from './simBatchHelpers.js';
@@ -32,6 +33,41 @@ test('crystal patches retain historical rows and remove depleted roots without c
   assert.deepEqual(removed.crystals, sim.packNetSnapshot().crystals);
   assert.deepEqual(tex.slice(idx * 4, idx * 4 + 4), Uint8Array.of(0, 0, ...terrain));
   assert.equal(JSON.stringify(tiles), before);
+});
+
+test('sparse crystal publication handles word boundaries, duplicate rows, raw edits and rewind', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const cs = sim.crystalSim;
+  const end = MAP_SIZE * MAP_SIZE - 1;
+  for (const i of [0, 31, 32, 63, 64, end]) sim.map.biomes[i] = BIOME.DIRT;
+  const tiles = [
+    [end, 9, 1, 120, 1, 252, 1],
+    [32, 0, 0, 42, 2, 0],
+    [31, 15, 1, 80, 1, 200],
+    [0, 2, 1, 5, 1, 128],
+    [31, 4, 2, 50, 2, 230],
+  ];
+  assert.ok(cs.applyNet?.({ version: 1, tiles, seepReserves: [] }));
+  assert.deepEqual(Array.from(must(cs.activeCrystalTiles).subarray(0, cs.activeCrystalCount)), [0, 31, end]);
+  assert.deepEqual(cs.packNet?.().tiles, [tiles[3], tiles[4], tiles[1], tiles[0]]);
+  const tex = cs.rootTexData as Uint8Array;
+  assert.equal(tex[32 * 4 + 1], 42);
+  const frame = sim.captureKeyframe();
+  const expected = tex.slice();
+  assert.ok(cs.applyNet?.({ version: 2, tiles: [[63, 0, 0, 199, 1, 0]], seepReserves: [] }));
+  assert.equal(tex[32 * 4 + 1], 0);
+  assert.equal(tex[63 * 4], 199);
+  assert.equal(cs.loose[end], 0);
+  assert.ok(sim.restoreKeyframe(frame));
+  const restored = sim.crystalSim;
+  assert.deepEqual(restored.rootTexData, expected);
+  restored.loose[63] = 1;
+  restored.roots[64] = 1;
+  restored.rootVariant[64] = 2;
+  restored.rebuildRenderData();
+  assert.equal(restored.loose[63], 0);
+  assert.equal((restored.rootTexData as Uint8Array)[64 * 4 + 1], 255);
+  assert.deepEqual(restored.packNet?.().tiles.at(-2), [64, 0, 0, 255, 2, 0]);
 });
 
 test('entity deltas handle a stable prefix, reordered survivors, removals and spawns', () => {
