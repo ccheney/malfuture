@@ -973,6 +973,8 @@ export interface SimHoverTraffic {
 }
 
 export interface SimGroundTraffic {
+  _hTileIdx?: number;
+  _hVer?: number;
   x: number;
   y: number;
   z: number;
@@ -991,6 +993,8 @@ export interface SimGroundTraffic {
 }
 
 export interface SimCivilian {
+  _hTileIdx?: number;
+  _hVer?: number;
   x: number;
   y: number;
   z: number;

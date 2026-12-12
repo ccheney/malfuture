@@ -561,6 +561,8 @@ export const cityAmbientMethods = {
         alive: true,
         respawnTimer: 0,
         _pauseTimer: 0,
+        _hTileIdx: undefined,
+        _hVer: undefined,
       });
     };
 
@@ -647,6 +649,8 @@ export const cityAmbientMethods = {
         panicTimer: 0,
         _baseSpeed: spd,
         _turnTimer: rng.range(2.5, 6.5),
+        _hTileIdx: undefined,
+        _hVer: undefined,
       });
     }
   },
@@ -720,12 +724,6 @@ export const cityAmbientMethods = {
 
   _updateAmbientCity(this: Simulation, dt: number): void {
     const rng = this._ambientRng;
-    const minBound = 6.0;
-    const maxBound = WORLD_SIZE - 6.0;
-    const biomes = this.map.biomes;
-    const walkGrid = this.map.walkGrid;
-    const buildingGrid = this.pathfinder.buildingGrid;
-    const craterDepth = this.map.craterDepth;
     const unitMask = this._ambientUnitMask;
 
     // Clear only tiles stamped last tick (per Simulation instance, plus fallback full zero if mask instance changed)
@@ -765,351 +763,9 @@ export const cityAmbientMethods = {
       stampMask(base + MAP_SIZE);
     }
 
-    // 1. Multi-plane city-center flying hover-cars + sparse inter-city commuter airways (zero allocations)
-    for (let i = 0; i < this.hoverTraffic.length; i++) {
-      const h = this.hoverTraffic[i];
-      if (h._mode === 'city_ring') {
-        const ringOmega = h._ringOmega ?? 0;
-        const rx = h._rx ?? 10;
-        const rz = h._rz ?? 10;
-        const hx = h._hx ?? WORLD_SIZE * 0.5;
-        const hz = h._hz ?? WORLD_SIZE * 0.5;
-        const ringCos = h._ringCos ?? 1;
-        const ringSin = h._ringSin ?? 0;
-        h._ringAngle = (h._ringAngle ?? 0) + ringOmega * dt;
-        const cosA = Math.cos(h._ringAngle);
-        const sinA = Math.sin(h._ringAngle);
-        const lx = cosA * rx;
-        const lz = sinA * rz;
-        const dlx = -sinA * rx * ringOmega;
-        const dlz = cosA * rz * ringOmega;
-        h.x = clamp(hx + lx * ringCos - lz * ringSin, minBound, maxBound);
-        h.z = clamp(hz + lx * ringSin + lz * ringCos, minBound, maxBound);
-        h.vx = dlx * ringCos - dlz * ringSin;
-        h.vz = dlx * ringSin + dlz * ringCos;
-        h.yaw = Math.atan2(h.vx, h.vz);
-        h.y =
-          h._baseY +
-          Math.sin(h._ringAngle * 2.0 + h._bobSeed) * (h._waveAmp || 0.3) +
-          Math.sin(this.time * 1.4 + h._bobSeed) * (h._bobAmp || 0.12);
-      } else if (h._mode === 'city_shuttle') {
-        const halfSpan = h._halfSpan ?? 20;
-        const pos = (h._pos ?? 0) + (h._speed ?? 10) * dt;
-        h._pos = pos > halfSpan ? pos - halfSpan * 2.0 : pos;
-        h.x = clamp((h._hx ?? 0) + (h._ux ?? 1) * h._pos, minBound, maxBound);
-        h.z = clamp((h._hz ?? 0) + (h._uz ?? 0) * h._pos, minBound, maxBound);
-        h.y = h._baseY + Math.sin(this.time * 1.6 + h._bobSeed) * (h._bobAmp || 0.12);
-      } else if (h._mode === 'commuter') {
-        let tProg = (h._tProg ?? 0) + (h._tRate ?? 0.1) * dt;
-        if (tProg > 1.0) tProg -= 1.0;
-        else if (tProg < 0.0) tProg += 1.0;
-        h._tProg = tProg;
-        h.x = clamp((h._ax ?? 0) + (h._dx ?? 0) * tProg, minBound, maxBound);
-        h.z = clamp((h._az ?? 0) + (h._dz ?? 0) * tProg, minBound, maxBound);
-        h.y = h._baseY + Math.sin(this.time * 1.2 + h._bobSeed) * (h._bobAmp || 0.14);
-      } else {
-        h.x += h.vx * dt;
-        h.z += h.vz * dt;
-        if (h.x > maxBound) h.x = minBound;
-        else if (h.x < minBound) h.x = maxBound;
-        if (h.z > maxBound) h.z = minBound;
-        else if (h.z < minBound) h.z = maxBound;
-        h.y = h._baseY + Math.sin(this.time * 1.4 + h._bobSeed) * (h._bobAmp || 0.12);
-      }
-    }
-
-    // 2. Two-way lane-offset ground cars following BIOME.ASPHALT network (O(1) unit yielding, zero allocations)
-    const ch = this.map.cornerHeights;
-    const stride = MAP_SIZE + 1;
-    const tVer = this.terrainVersion ?? 0;
-    const { roadWeights, roadCdf, occupied } = getOrBuildRoadTrafficCache(this);
-
-    for (let i = 0; i < this.groundTraffic.length; i++) {
-      const car = this.groundTraffic[i];
-      if (!car.alive) {
-        car.respawnTimer -= dt;
-        if (car.respawnTimer <= 0 && this._roadSpawnTiles.length > 0) {
-          const pick = this._roadSpawnTiles[pickWeightedCdfIndex(roadCdf, rng.next())];
-          const rtx = pick[0];
-          const rtz = pick[1];
-          car.tx = rtx;
-          car.tz = rtz;
-          car.nextTx = rtx;
-          car.nextTz = rtz;
-          for (let d = 0; d < 4; d++) {
-            const nx = rtx + CARDINAL_DIRS[d][0];
-            const nz = rtz + CARDINAL_DIRS[d][1];
-            if (isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, nx, nz)) {
-              car.nextTx = nx;
-              car.nextTz = nz;
-              break;
-            }
-          }
-          const dtx = Math.sign(car.nextTx - car.tx);
-          const dtz = Math.sign(car.nextTz - car.tz);
-          const laneOff = car.laneOffset ?? GROUND_LANE_OFFSET;
-          car.x = clamp((rtx + 0.5) * TILE_SIZE - dtz * laneOff, 2.0, WORLD_SIZE - 2.0);
-          car.z = clamp((rtz + 0.5) * TILE_SIZE + dtx * laneOff, 2.0, WORLD_SIZE - 2.0);
-          car.y = this.map.getHeightAtWorld(car.x, car.z);
-          car.yaw = Math.atan2(dtx, dtz);
-          car.alive = true;
-          car._pauseTimer = 0;
-        }
-        continue;
-      }
-
-      // Check for deep crater ahead -> reverse cleanly
-      const nextIdx = car.nextTz * MAP_SIZE + car.nextTx;
-      if (
-        (craterDepth && craterDepth[nextIdx] > 0.35) ||
-        !isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, car.nextTx, car.nextTz)
-      ) {
-        const prevTx = car.tx;
-        const prevTz = car.tz;
-        car.tx = car.nextTx;
-        car.tz = car.nextTz;
-        car.nextTx = prevTx;
-        car.nextTz = prevTz;
-        if (!isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, car.nextTx, car.nextTz)) {
-          car.nextTx = car.tx;
-          car.nextTz = car.tz;
-        }
-      }
-
-      // O(1) tile lookup to smoothly yield for combat units on the tile ahead
-      const curCheckIdx = car.nextTz * MAP_SIZE + car.nextTx;
-      if (unitMask[curCheckIdx] !== 0) {
-        car._pauseTimer = 0.25;
-        continue;
-      }
-      if (car._pauseTimer > 0) {
-        car._pauseTimer = Math.max(0, car._pauseTimer - dt);
-        continue;
-      }
-
-      const dirX = Math.sign(car.nextTx - car.tx);
-      const dirZ = Math.sign(car.nextTz - car.tz);
-      const laneOff = car.laneOffset ?? GROUND_LANE_OFFSET;
-      const targetX = clamp((car.nextTx + 0.5) * TILE_SIZE - dirZ * laneOff, 2.0, WORLD_SIZE - 2.0);
-      const targetZ = clamp((car.nextTz + 0.5) * TILE_SIZE + dirX * laneOff, 2.0, WORLD_SIZE - 2.0);
-      const dx = targetX - car.x;
-      const dz = targetZ - car.z;
-      const dist = Math.hypot(dx, dz);
-
-      if (dist <= 0.34 || (car.nextTx === car.tx && car.nextTz === car.tz)) {
-        const curTx = car.nextTx;
-        const curTz = car.nextTz;
-
-        let straightTx = -1,
-          straightTz = -1;
-        let backTx = -1,
-          backTz = -1;
-        let turn0Tx = -1,
-          turn0Tz = -1;
-        let turn1Tx = -1,
-          turn1Tz = -1;
-        let turnCount = 0;
-
-        for (let d = 0; d < 4; d++) {
-          const ddx = CARDINAL_DIRS[d][0];
-          const ddz = CARDINAL_DIRS[d][1];
-          const ntx = curTx + ddx;
-          const ntz = curTz + ddz;
-          if (!isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, ntx, ntz)) continue;
-          const nIdx = ntz * MAP_SIZE + ntx;
-          if (craterDepth && craterDepth[nIdx] > 0.35) continue;
-          if (ddx === dirX && ddz === dirZ) {
-            straightTx = ntx;
-            straightTz = ntz;
-          } else if (ddx === -dirX && ddz === -dirZ) {
-            backTx = ntx;
-            backTz = ntz;
-          } else {
-            if (turnCount === 0) {
-              turn0Tx = ntx;
-              turn0Tz = ntz;
-            } else {
-              turn1Tx = ntx;
-              turn1Tz = ntz;
-            }
-            turnCount++;
-          }
-        }
-
-        let chosenTx = curTx;
-        let chosenTz = curTz;
-        const straightW = straightTx >= 0 ? Math.max(1, roadWeights[straightTz * MAP_SIZE + straightTx] || 1) : 0;
-        const turn0W = turnCount > 0 ? Math.max(1, roadWeights[turn0Tz * MAP_SIZE + turn0Tx] || 1) : 0;
-        const turn1W = turnCount > 1 ? Math.max(1, roadWeights[turn1Tz * MAP_SIZE + turn1Tx] || 1) : 0;
-        const maxTurnW = Math.max(turn0W, turn1W);
-        const keepStraightChance = straightW >= maxTurnW ? 0.84 : 0.62;
-        if (straightTx >= 0 && (turnCount === 0 || rng.next() < keepStraightChance)) {
-          chosenTx = straightTx;
-          chosenTz = straightTz;
-        } else if (turnCount > 0) {
-          if (turnCount === 1 || rng.next() < turn0W / Math.max(1, turn0W + turn1W)) {
-            chosenTx = turn0Tx;
-            chosenTz = turn0Tz;
-          } else {
-            chosenTx = turn1Tx;
-            chosenTz = turn1Tz;
-          }
-        } else if (straightTx >= 0) {
-          chosenTx = straightTx;
-          chosenTz = straightTz;
-        } else {
-          // Check Sector Edge Blast Portals: wrap dead-end border commuters seamlessly to another portal
-          const edgePortals = (this.map as { edgePortals?: Array<{ tx?: number; tz?: number }> } | undefined)
-            ?.edgePortals;
-          let wrapped = false;
-          if (Array.isArray(edgePortals) && edgePortals.length >= 2) {
-            let curPortalIdx = -1;
-            for (let p = 0; p < edgePortals.length; p++) {
-              const ep = edgePortals[p];
-              if (
-                ep &&
-                typeof ep.tx === 'number' &&
-                typeof ep.tz === 'number' &&
-                (ep.tx - curTx) * (ep.tx - curTx) + (ep.tz - curTz) * (ep.tz - curTz) <= 12.25
-              ) {
-                curPortalIdx = p;
-                break;
-              }
-            }
-            if (curPortalIdx >= 0) {
-              let destIdx = rng.int(0, edgePortals.length - 1);
-              if (destIdx === curPortalIdx) destIdx = (destIdx + 1) % edgePortals.length;
-              const dest = edgePortals[destIdx];
-              if (dest && typeof dest.tx === 'number' && typeof dest.tz === 'number') {
-                let ntx = dest.tx;
-                let ntz = dest.tz;
-                for (let d = 0; d < 4; d++) {
-                  const candX = dest.tx + CARDINAL_DIRS[d][0];
-                  const candZ = dest.tz + CARDINAL_DIRS[d][1];
-                  if (isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, candX, candZ)) {
-                    ntx = candX;
-                    ntz = candZ;
-                    break;
-                  }
-                }
-                car.tx = dest.tx;
-                car.tz = dest.tz;
-                car.nextTx = ntx;
-                car.nextTz = ntz;
-                car.x = clamp((dest.tx + 0.5) * TILE_SIZE, 2.0, WORLD_SIZE - 2.0);
-                car.z = clamp((dest.tz + 0.5) * TILE_SIZE, 2.0, WORLD_SIZE - 2.0);
-                car.y = this.map.getHeightAtWorld(car.x, car.z);
-                car.yaw = Math.atan2(ntx - dest.tx, ntz - dest.tz);
-                wrapped = true;
-              }
-            }
-          }
-          if (!wrapped) {
-            if (backTx >= 0) {
-              chosenTx = backTx;
-              chosenTz = backTz;
-            }
-            car.tx = curTx;
-            car.tz = curTz;
-            car.nextTx = chosenTx;
-            car.nextTz = chosenTz;
-          }
-          continue;
-        }
-
-        car.tx = curTx;
-        car.tz = curTz;
-        car.nextTx = chosenTx;
-        car.nextTz = chosenTz;
-      } else {
-        const step = Math.min(dist, car.speed * dt);
-        car.x = clamp(car.x + (dx / dist) * step, 2.0, WORLD_SIZE - 2.0);
-        car.z = clamp(car.z + (dz / dist) * step, 2.0, WORLD_SIZE - 2.0);
-        const cTx = clamp(Math.floor(car.x / TILE_SIZE), 0, MAP_SIZE - 1);
-        const cTz = clamp(Math.floor(car.z / TILE_SIZE), 0, MAP_SIZE - 1);
-        const cCache = car as { _hTileIdx?: number; _hVer?: number };
-        const tIdx = cTz * MAP_SIZE + cTx;
-        if (ch && cCache._hTileIdx === tIdx && cCache._hVer === tVer) {
-          // Flat tile height cached from same tile & terrain version
-        } else {
-          car.y = this.map.getHeightAtWorld(car.x, car.z);
-          if (ch) {
-            const c0 = cTz * stride + cTx;
-            const y00 = ch[c0];
-            if (y00 === ch[c0 + 1] && y00 === ch[c0 + stride] && y00 === ch[c0 + stride + 1]) {
-              cCache._hTileIdx = tIdx;
-              cCache._hVer = tVer;
-            } else {
-              cCache._hTileIdx = -1;
-            }
-          }
-        }
-        const desiredYaw = Math.atan2(dx, dz);
-        car.yaw = lerpAngle(car.yaw, desiredYaw, clamp(10.0 * dt, 0, 1));
-      }
-    }
-
-    // 3. Pedestrians strolling sidewalks & sprinting away when panicking (zero allocations)
-    for (let i = 0; i < this.civilians.length; i++) {
-      const c = this.civilians[i];
-      if (c.panicking) {
-        c.panicTimer -= dt;
-        c.speed = 4.5;
-        if (c.panicTimer <= 0) {
-          c.panicking = false;
-          c.panicTimer = 0;
-          c.speed = c._baseSpeed;
-          const vLen = Math.hypot(c.vx, c.vz) || 1;
-          c.vx = (c.vx / vLen) * c.speed;
-          c.vz = (c.vz / vLen) * c.speed;
-        }
-      } else {
-        c._turnTimer -= dt;
-        if (c._turnTimer <= 0) {
-          c._turnTimer = rng.range(3.0, 7.0);
-          const ang = c.yaw + rng.range(-1.2, 1.2);
-          c.vx = Math.sin(ang) * c.speed;
-          c.vz = Math.cos(ang) * c.speed;
-        }
-      }
-
-      const nx = clamp(c.x + c.vx * dt, 3.0, WORLD_SIZE - 3.0);
-      const nz = clamp(c.z + c.vz * dt, 3.0, WORLD_SIZE - 3.0);
-      const nTx = clamp(Math.floor(nx / TILE_SIZE), 0, MAP_SIZE - 1);
-      const nTz = clamp(Math.floor(nz / TILE_SIZE), 0, MAP_SIZE - 1);
-      const nIdx = nTz * MAP_SIZE + nTx;
-      const nBiome = biomes[nIdx];
-      const canStep =
-        this.pathfinder._isTileWalkableFast(nTx, nTz, -1, 0) &&
-        nBiome !== BIOME.SEEP &&
-        (c.panicking || nBiome !== BIOME.ASPHALT);
-
-      if (canStep) {
-        c.x = nx;
-        c.z = nz;
-        const pCache = c as { _hTileIdx?: number; _hVer?: number };
-        if (!(ch && pCache._hTileIdx === nIdx && pCache._hVer === tVer)) {
-          c.y = this.map.getHeightAtWorld(c.x, c.z);
-          if (ch) {
-            const c0 = nTz * stride + nTx;
-            const y00 = ch[c0];
-            if (y00 === ch[c0 + 1] && y00 === ch[c0 + stride] && y00 === ch[c0 + stride + 1]) {
-              pCache._hTileIdx = nIdx;
-              pCache._hVer = tVer;
-            } else {
-              pCache._hTileIdx = -1;
-            }
-          }
-        }
-      } else {
-        const turnAng = c.yaw + (rng.next() < 0.5 ? 1.57 : -1.57) + rng.range(-0.4, 0.4);
-        c.vx = Math.sin(turnAng) * c.speed;
-        c.vz = Math.cos(turnAng) * c.speed;
-      }
-
-      c.yaw = Math.atan2(c.vx, c.vz);
-      c.bobPhase += dt * (c.panicking ? 15.0 : 8.5);
-    }
+    stepHoverTraffic(this, dt);
+    stepGroundTraffic(this, dt);
+    stepPedestrians(this, dt);
 
     // 4. Deterministic ambient emitters (steam vents, flare stack embers, waterfall mist, tunnel vent wisps)
     const emitters = (
@@ -1177,3 +833,369 @@ export const cityAmbientMethods = {
     }
   },
 };
+
+function stepHoverTraffic(sim: Simulation, dt: number): void {
+  const minBound = 6.0;
+  const maxBound = WORLD_SIZE - 6.0;
+  // 1. Multi-plane city-center flying hover-cars + sparse inter-city commuter airways (zero allocations)
+  for (let i = 0; i < sim.hoverTraffic.length; i++) {
+    const h = sim.hoverTraffic[i];
+    if (h._mode === 'city_ring') {
+      const ringOmega = h._ringOmega ?? 0;
+      const rx = h._rx ?? 10;
+      const rz = h._rz ?? 10;
+      const hx = h._hx ?? WORLD_SIZE * 0.5;
+      const hz = h._hz ?? WORLD_SIZE * 0.5;
+      const ringCos = h._ringCos ?? 1;
+      const ringSin = h._ringSin ?? 0;
+      h._ringAngle = (h._ringAngle ?? 0) + ringOmega * dt;
+      const cosA = Math.cos(h._ringAngle);
+      const sinA = Math.sin(h._ringAngle);
+      const lx = cosA * rx;
+      const lz = sinA * rz;
+      const dlx = -sinA * rx * ringOmega;
+      const dlz = cosA * rz * ringOmega;
+      h.x = clamp(hx + lx * ringCos - lz * ringSin, minBound, maxBound);
+      h.z = clamp(hz + lx * ringSin + lz * ringCos, minBound, maxBound);
+      h.vx = dlx * ringCos - dlz * ringSin;
+      h.vz = dlx * ringSin + dlz * ringCos;
+      h.yaw = Math.atan2(h.vx, h.vz);
+      h.y =
+        h._baseY +
+        Math.sin(h._ringAngle * 2.0 + h._bobSeed) * (h._waveAmp || 0.3) +
+        Math.sin(sim.time * 1.4 + h._bobSeed) * (h._bobAmp || 0.12);
+    } else if (h._mode === 'city_shuttle') {
+      const halfSpan = h._halfSpan ?? 20;
+      const pos = (h._pos ?? 0) + (h._speed ?? 10) * dt;
+      h._pos = pos > halfSpan ? pos - halfSpan * 2.0 : pos;
+      h.x = clamp((h._hx ?? 0) + (h._ux ?? 1) * h._pos, minBound, maxBound);
+      h.z = clamp((h._hz ?? 0) + (h._uz ?? 0) * h._pos, minBound, maxBound);
+      h.y = h._baseY + Math.sin(sim.time * 1.6 + h._bobSeed) * (h._bobAmp || 0.12);
+    } else if (h._mode === 'commuter') {
+      let tProg = (h._tProg ?? 0) + (h._tRate ?? 0.1) * dt;
+      if (tProg > 1.0) tProg -= 1.0;
+      else if (tProg < 0.0) tProg += 1.0;
+      h._tProg = tProg;
+      h.x = clamp((h._ax ?? 0) + (h._dx ?? 0) * tProg, minBound, maxBound);
+      h.z = clamp((h._az ?? 0) + (h._dz ?? 0) * tProg, minBound, maxBound);
+      h.y = h._baseY + Math.sin(sim.time * 1.2 + h._bobSeed) * (h._bobAmp || 0.14);
+    } else {
+      h.x += h.vx * dt;
+      h.z += h.vz * dt;
+      if (h.x > maxBound) h.x = minBound;
+      else if (h.x < minBound) h.x = maxBound;
+      if (h.z > maxBound) h.z = minBound;
+      else if (h.z < minBound) h.z = maxBound;
+      h.y = h._baseY + Math.sin(sim.time * 1.4 + h._bobSeed) * (h._bobAmp || 0.12);
+    }
+  }
+}
+
+function stepGroundTraffic(sim: Simulation, dt: number): void {
+  const rng = sim._ambientRng;
+  const biomes = sim.map.biomes;
+  const walkGrid = sim.map.walkGrid;
+  const buildingGrid = sim.pathfinder.buildingGrid;
+  const craterDepth = sim.map.craterDepth;
+  const unitMask = sim._ambientUnitMask;
+  // 2. Two-way lane-offset ground cars following BIOME.ASPHALT network (O(1) unit yielding, zero allocations)
+  const ch = sim.map.cornerHeights;
+  const stride = MAP_SIZE + 1;
+  const tVer = sim.terrainVersion ?? 0;
+  const { roadWeights, roadCdf, occupied } = getOrBuildRoadTrafficCache(sim);
+
+  for (let i = 0; i < sim.groundTraffic.length; i++) {
+    const car = sim.groundTraffic[i];
+    if (!car.alive) {
+      car.respawnTimer -= dt;
+      if (car.respawnTimer <= 0 && sim._roadSpawnTiles.length > 0) {
+        const pick = sim._roadSpawnTiles[pickWeightedCdfIndex(roadCdf, rng.next())];
+        const rtx = pick[0];
+        const rtz = pick[1];
+        car.tx = rtx;
+        car.tz = rtz;
+        car.nextTx = rtx;
+        car.nextTz = rtz;
+        for (let d = 0; d < 4; d++) {
+          const nx = rtx + CARDINAL_DIRS[d][0];
+          const nz = rtz + CARDINAL_DIRS[d][1];
+          if (isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, nx, nz)) {
+            car.nextTx = nx;
+            car.nextTz = nz;
+            break;
+          }
+        }
+        const dtx = Math.sign(car.nextTx - car.tx);
+        const dtz = Math.sign(car.nextTz - car.tz);
+        const laneOff = car.laneOffset ?? GROUND_LANE_OFFSET;
+        car.x = clamp((rtx + 0.5) * TILE_SIZE - dtz * laneOff, 2.0, WORLD_SIZE - 2.0);
+        car.z = clamp((rtz + 0.5) * TILE_SIZE + dtx * laneOff, 2.0, WORLD_SIZE - 2.0);
+        car.y = sim.map.getHeightAtWorld(car.x, car.z);
+        car.yaw = Math.atan2(dtx, dtz);
+        car.alive = true;
+        car._pauseTimer = 0;
+      }
+      continue;
+    }
+
+    // Check for deep crater ahead -> reverse cleanly
+    const nextIdx = car.nextTz * MAP_SIZE + car.nextTx;
+    if (
+      (craterDepth && craterDepth[nextIdx] > 0.35) ||
+      !isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, car.nextTx, car.nextTz)
+    ) {
+      const prevTx = car.tx;
+      const prevTz = car.tz;
+      car.tx = car.nextTx;
+      car.tz = car.nextTz;
+      car.nextTx = prevTx;
+      car.nextTz = prevTz;
+      if (!isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, car.nextTx, car.nextTz)) {
+        car.nextTx = car.tx;
+        car.nextTz = car.tz;
+      }
+    }
+
+    // O(1) tile lookup to smoothly yield for combat units on the tile ahead
+    const curCheckIdx = car.nextTz * MAP_SIZE + car.nextTx;
+    if (unitMask[curCheckIdx] !== 0) {
+      car._pauseTimer = 0.25;
+      continue;
+    }
+    if (car._pauseTimer > 0) {
+      car._pauseTimer = Math.max(0, car._pauseTimer - dt);
+      continue;
+    }
+
+    const dirX = Math.sign(car.nextTx - car.tx);
+    const dirZ = Math.sign(car.nextTz - car.tz);
+    const laneOff = car.laneOffset ?? GROUND_LANE_OFFSET;
+    const targetX = clamp((car.nextTx + 0.5) * TILE_SIZE - dirZ * laneOff, 2.0, WORLD_SIZE - 2.0);
+    const targetZ = clamp((car.nextTz + 0.5) * TILE_SIZE + dirX * laneOff, 2.0, WORLD_SIZE - 2.0);
+    const dx = targetX - car.x;
+    const dz = targetZ - car.z;
+    const dist = Math.hypot(dx, dz);
+
+    if (dist <= 0.34 || (car.nextTx === car.tx && car.nextTz === car.tz)) {
+      const curTx = car.nextTx;
+      const curTz = car.nextTz;
+
+      let straightTx = -1,
+        straightTz = -1;
+      let backTx = -1,
+        backTz = -1;
+      let turn0Tx = -1,
+        turn0Tz = -1;
+      let turn1Tx = -1,
+        turn1Tz = -1;
+      let turnCount = 0;
+
+      for (let d = 0; d < 4; d++) {
+        const ddx = CARDINAL_DIRS[d][0];
+        const ddz = CARDINAL_DIRS[d][1];
+        const ntx = curTx + ddx;
+        const ntz = curTz + ddz;
+        if (!isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, ntx, ntz)) continue;
+        const nIdx = ntz * MAP_SIZE + ntx;
+        if (craterDepth && craterDepth[nIdx] > 0.35) continue;
+        if (ddx === dirX && ddz === dirZ) {
+          straightTx = ntx;
+          straightTz = ntz;
+        } else if (ddx === -dirX && ddz === -dirZ) {
+          backTx = ntx;
+          backTz = ntz;
+        } else {
+          if (turnCount === 0) {
+            turn0Tx = ntx;
+            turn0Tz = ntz;
+          } else {
+            turn1Tx = ntx;
+            turn1Tz = ntz;
+          }
+          turnCount++;
+        }
+      }
+
+      let chosenTx = curTx;
+      let chosenTz = curTz;
+      const straightW = straightTx >= 0 ? Math.max(1, roadWeights[straightTz * MAP_SIZE + straightTx] || 1) : 0;
+      const turn0W = turnCount > 0 ? Math.max(1, roadWeights[turn0Tz * MAP_SIZE + turn0Tx] || 1) : 0;
+      const turn1W = turnCount > 1 ? Math.max(1, roadWeights[turn1Tz * MAP_SIZE + turn1Tx] || 1) : 0;
+      const maxTurnW = Math.max(turn0W, turn1W);
+      const keepStraightChance = straightW >= maxTurnW ? 0.84 : 0.62;
+      if (straightTx >= 0 && (turnCount === 0 || rng.next() < keepStraightChance)) {
+        chosenTx = straightTx;
+        chosenTz = straightTz;
+      } else if (turnCount > 0) {
+        if (turnCount === 1 || rng.next() < turn0W / Math.max(1, turn0W + turn1W)) {
+          chosenTx = turn0Tx;
+          chosenTz = turn0Tz;
+        } else {
+          chosenTx = turn1Tx;
+          chosenTz = turn1Tz;
+        }
+      } else if (straightTx >= 0) {
+        chosenTx = straightTx;
+        chosenTz = straightTz;
+      } else {
+        // Check Sector Edge Blast Portals: wrap dead-end border commuters seamlessly to another portal
+        const edgePortals = (sim.map as { edgePortals?: Array<{ tx?: number; tz?: number }> } | undefined)?.edgePortals;
+        let wrapped = false;
+        if (Array.isArray(edgePortals) && edgePortals.length >= 2) {
+          let curPortalIdx = -1;
+          for (let p = 0; p < edgePortals.length; p++) {
+            const ep = edgePortals[p];
+            if (
+              ep &&
+              typeof ep.tx === 'number' &&
+              typeof ep.tz === 'number' &&
+              (ep.tx - curTx) * (ep.tx - curTx) + (ep.tz - curTz) * (ep.tz - curTz) <= 12.25
+            ) {
+              curPortalIdx = p;
+              break;
+            }
+          }
+          if (curPortalIdx >= 0) {
+            let destIdx = rng.int(0, edgePortals.length - 1);
+            if (destIdx === curPortalIdx) destIdx = (destIdx + 1) % edgePortals.length;
+            const dest = edgePortals[destIdx];
+            if (dest && typeof dest.tx === 'number' && typeof dest.tz === 'number') {
+              let ntx = dest.tx;
+              let ntz = dest.tz;
+              for (let d = 0; d < 4; d++) {
+                const candX = dest.tx + CARDINAL_DIRS[d][0];
+                const candZ = dest.tz + CARDINAL_DIRS[d][1];
+                if (isAsphaltTile(biomes, walkGrid, buildingGrid, occupied, candX, candZ)) {
+                  ntx = candX;
+                  ntz = candZ;
+                  break;
+                }
+              }
+              car.tx = dest.tx;
+              car.tz = dest.tz;
+              car.nextTx = ntx;
+              car.nextTz = ntz;
+              car.x = clamp((dest.tx + 0.5) * TILE_SIZE, 2.0, WORLD_SIZE - 2.0);
+              car.z = clamp((dest.tz + 0.5) * TILE_SIZE, 2.0, WORLD_SIZE - 2.0);
+              car.y = sim.map.getHeightAtWorld(car.x, car.z);
+              car.yaw = Math.atan2(ntx - dest.tx, ntz - dest.tz);
+              wrapped = true;
+            }
+          }
+        }
+        if (!wrapped) {
+          if (backTx >= 0) {
+            chosenTx = backTx;
+            chosenTz = backTz;
+          }
+          car.tx = curTx;
+          car.tz = curTz;
+          car.nextTx = chosenTx;
+          car.nextTz = chosenTz;
+        }
+        continue;
+      }
+
+      car.tx = curTx;
+      car.tz = curTz;
+      car.nextTx = chosenTx;
+      car.nextTz = chosenTz;
+    } else {
+      const step = Math.min(dist, car.speed * dt);
+      car.x = clamp(car.x + (dx / dist) * step, 2.0, WORLD_SIZE - 2.0);
+      car.z = clamp(car.z + (dz / dist) * step, 2.0, WORLD_SIZE - 2.0);
+      const cTx = Math.floor(car.x / TILE_SIZE);
+      const cTz = Math.floor(car.z / TILE_SIZE);
+      const tIdx = cTz * MAP_SIZE + cTx;
+      if (!(ch && car._hTileIdx === tIdx && car._hVer === tVer)) {
+        car.y = sim.map.getHeightAtWorld(car.x, car.z);
+        if (ch) {
+          const c0 = cTz * stride + cTx;
+          const y00 = ch[c0];
+          if (y00 === ch[c0 + 1] && y00 === ch[c0 + stride] && y00 === ch[c0 + stride + 1]) {
+            car._hTileIdx = tIdx;
+            car._hVer = tVer;
+          } else {
+            car._hTileIdx = -1;
+          }
+        }
+      }
+      const desiredYaw = Math.atan2(dx, dz);
+      car.yaw = lerpAngle(car.yaw, desiredYaw, clamp(10.0 * dt, 0, 1));
+    }
+  }
+}
+
+function stepPedestrians(sim: Simulation, dt: number): void {
+  const rng = sim._ambientRng;
+  const biomes = sim.map.biomes;
+  const ch = sim.map.cornerHeights;
+  const stride = MAP_SIZE + 1;
+  const tVer = sim.terrainVersion ?? 0;
+  // 3. Pedestrians strolling sidewalks & sprinting away when panicking (zero allocations)
+  for (let i = 0; i < sim.civilians.length; i++) {
+    const c = sim.civilians[i];
+    // Spawn yaw is unwrapped until the first step. After that only a
+    // change in velocity needs a new heading. Alerts set both together.
+    let headingChanged = c._hTileIdx === undefined;
+    if (c.panicking) {
+      c.panicTimer -= dt;
+      c.speed = 4.5;
+      if (c.panicTimer <= 0) {
+        c.panicking = false;
+        c.panicTimer = 0;
+        c.speed = c._baseSpeed;
+        const vLen = Math.hypot(c.vx, c.vz) || 1;
+        c.vx = (c.vx / vLen) * c.speed;
+        c.vz = (c.vz / vLen) * c.speed;
+        headingChanged = true;
+      }
+    } else {
+      c._turnTimer -= dt;
+      if (c._turnTimer <= 0) {
+        c._turnTimer = rng.range(3.0, 7.0);
+        const ang = c.yaw + rng.range(-1.2, 1.2);
+        c.vx = Math.sin(ang) * c.speed;
+        c.vz = Math.cos(ang) * c.speed;
+        headingChanged = true;
+      }
+    }
+
+    const nx = clamp(c.x + c.vx * dt, 3.0, WORLD_SIZE - 3.0);
+    const nz = clamp(c.z + c.vz * dt, 3.0, WORLD_SIZE - 3.0);
+    const nTx = Math.floor(nx / TILE_SIZE);
+    const nTz = Math.floor(nz / TILE_SIZE);
+    const nIdx = nTz * MAP_SIZE + nTx;
+    const nBiome = biomes[nIdx];
+    const canStep =
+      sim.pathfinder._isTileWalkableFast(nTx, nTz, -1, 0) &&
+      nBiome !== BIOME.SEEP &&
+      (c.panicking || nBiome !== BIOME.ASPHALT);
+
+    if (canStep) {
+      c.x = nx;
+      c.z = nz;
+      if (!(ch && c._hTileIdx === nIdx && c._hVer === tVer)) {
+        c.y = sim.map.getHeightAtWorld(c.x, c.z);
+        if (ch) {
+          const c0 = nTz * stride + nTx;
+          const y00 = ch[c0];
+          if (y00 === ch[c0 + 1] && y00 === ch[c0 + stride] && y00 === ch[c0 + stride + 1]) {
+            c._hTileIdx = nIdx;
+            c._hVer = tVer;
+          } else {
+            c._hTileIdx = -1;
+          }
+        }
+      }
+    } else {
+      const turnAng = c.yaw + (rng.next() < 0.5 ? 1.57 : -1.57) + rng.range(-0.4, 0.4);
+      c.vx = Math.sin(turnAng) * c.speed;
+      c.vz = Math.cos(turnAng) * c.speed;
+      headingChanged = true;
+    }
+
+    if (headingChanged) c.yaw = Math.atan2(c.vx, c.vz);
+    c.bobPhase += dt * (c.panicking ? 15.0 : 8.5);
+  }
+}
