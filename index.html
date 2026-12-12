@@ -227,6 +227,16 @@
     <div class="lobby-stage-shade"></div>
   </div>
 
+  <!-- Shared mode symbols for the main menu and setup navigation -->
+  <svg aria-hidden="true" width="0" height="0" class="mode-emblems"><defs>
+    <symbol id="emblem-skirmish" viewBox="0 0 32 32"><path d="M16 3 27 9v13L16 29 5 22V9ZM9 19l7-11 7 11-7-3zM16 20v4"/></symbol>
+    <symbol id="emblem-siege_protocol" viewBox="0 0 32 32"><path d="M16 3 28 7v8c0 6-6 11-12 14C10 26 4 21 4 15V7ZM10 11l6-2 6 2v5l-6 6-6-6zM16 9v13"/></symbol>
+    <symbol id="emblem-monolith_siege" viewBox="0 0 32 32"><path d="M11 25 13 6l5-3 3 22M5 24l2-10 4-2M27 24l-2-10-5-2M3 28h26M17 8l-1 12"/></symbol>
+    <symbol id="emblem-superweapon_race" viewBox="0 0 32 32"><path d="M16 2v7M16 23v7M2 16h7m14 0h7M12 5a12 12 0 0 0-7 7m22 0a12 12 0 0 0-7-7M5 20a12 12 0 0 0 7 7m8 0a12 12 0 0 0 7-7M16 11l5 5-5 5-5-5z"/></symbol>
+    <symbol id="emblem-nomadic_mcv" viewBox="0 0 32 32"><path d="M3 8h12l8 8-8 8H3l8-8ZM22 8l8 8-8 8M3 16h3"/></symbol>
+    <symbol id="emblem-tactical_gauntlet" viewBox="0 0 32 32"><path d="M4 12V5h7m10 0h7v7m0 8v7h-7m-10 0H4v-7M10 16l6-8 6 8-6 8zM13 16h6"/></symbol>
+  </defs></svg>
+
   <div id="app">
     <canvas id="game-canvas" content="drawable"></canvas>
     <canvas id="ui-overlay"></canvas>
@@ -824,14 +834,6 @@
   </div>
 
   <!-- Skirmish & Custom Match Lobby Modal -->
-  <svg aria-hidden="true" width="0" height="0" class="mode-emblems"><defs>
-    <symbol id="emblem-skirmish" viewBox="0 0 32 32"><path d="M16 3 27 9v13L16 29 5 22V9ZM9 19l7-11 7 11-7-3zM16 20v4"/></symbol>
-    <symbol id="emblem-siege_protocol" viewBox="0 0 32 32"><path d="M16 3 28 7v8c0 6-6 11-12 14C10 26 4 21 4 15V7ZM10 11l6-2 6 2v5l-6 6-6-6zM16 9v13"/></symbol>
-    <symbol id="emblem-monolith_siege" viewBox="0 0 32 32"><path d="M11 25 13 6l5-3 3 22M5 24l2-10 4-2M27 24l-2-10-5-2M3 28h26M17 8l-1 12"/></symbol>
-    <symbol id="emblem-superweapon_race" viewBox="0 0 32 32"><path d="M16 2v7M16 23v7M2 16h7m14 0h7M12 5a12 12 0 0 0-7 7m22 0a12 12 0 0 0-7-7M5 20a12 12 0 0 0 7 7m8 0a12 12 0 0 0 7-7M16 11l5 5-5 5-5-5z"/></symbol>
-    <symbol id="emblem-nomadic_mcv" viewBox="0 0 32 32"><path d="M3 8h12l8 8-8 8H3l8-8ZM22 8l8 8-8 8M3 16h3"/></symbol>
-    <symbol id="emblem-tactical_gauntlet" viewBox="0 0 32 32"><path d="M4 12V5h7m10 0h7v7m0 8v7h-7m-10 0H4v-7M10 16l6-8 6 8-6 8zM13 16h6"/></symbol>
-  </defs></svg>
   <dialog id="skirmish-dialog" class="comic-dialog skirmish-dialog" aria-labelledby="skirmish-title" data-front-view="menu">
     <div class="lobby-fx lobby-fx-under" aria-hidden="true"><span class="lobby-fx-fill"></span></div>
     <section id="front-menu" class="front-menu" data-front-view="menu" aria-label="Main Menu" data-i18n-aria="html.front.regionAria">
