@@ -354,6 +354,7 @@ interface SavedSnapshot extends MatchModeAndSystemFields {
   seepReserves?: number[];
   seepMaxReserves?: number[];
   destroyedPropIds?: number[];
+  structuralBreakups?: Simulation['structuralBreakups'];
   rubblePiles?: SimRubblePile[];
   wreckage?: SimWreckage[];
   craters?: SavedCrater[];
@@ -1190,6 +1191,7 @@ export const serializationMethods = {
       seepReserves: (this.map?.seepNodes || []).map((n) => n.reserve ?? 0),
       seepMaxReserves: (this.map?.seepNodes || []).map((n) => n.maxReserve ?? n.reserve ?? 0),
       destroyedPropIds,
+      structuralBreakups: this.structuralBreakups.map((b) => ({ ...b })),
       rubblePiles: this.rubblePiles.map((r) => ({ ...r })),
       wreckage: this.wreckage.map((w) => ({ ...w })),
       craters: (this._craterHistory || []).map((c) => ({ ...c })),
@@ -1819,6 +1821,7 @@ export const serializationMethods = {
     this._influenceVersion = (this._influenceVersion || 0) + 1;
 
     // 8. Restore persistent rubble, wreckage & faction mechanic collections
+    this.structuralBreakups = (snap.structuralBreakups ?? []).map((b) => ({ ...b }));
     this.rubblePiles = Array.isArray(snap.rubblePiles) ? snap.rubblePiles.map((r) => ({ ...r })) : [];
     this.wreckage = Array.isArray(snap.wreckage) ? snap.wreckage.map((w) => ({ ...w })) : [];
     this.rubbleVersion++;

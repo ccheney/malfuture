@@ -10,6 +10,8 @@
  *  7. Collapsible Urban Chokepoints
  */
 
+import { breakWorldStructure } from './sim/structuralDebris.js';
+import { destructionStyle } from './destructionStyle.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
 import { GARRISON_TYPES, TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
 import { clearFogMemory } from './fogMemory.js';
@@ -1241,7 +1243,10 @@ export class WorldMechanics {
 
   // ---- 2. MAGLEV FREIGHT ----
 
-  damageTrain(dmg: number, opts: { isEmp?: boolean; attacker?: { team?: number } | null } = {}): boolean {
+  damageTrain(
+    dmg: number,
+    opts: { isEmp?: boolean; projectile?: string; attacker?: { team?: number } | null } = {}
+  ): boolean {
     const train = this.maglev.train;
     if (!this.maglev.active || train.state === 'derailed') return false;
     const isEmp = Boolean(opts.isEmp);
@@ -1258,6 +1263,7 @@ export class WorldMechanics {
       this._emitAudio('explosion', { x: train.x, z: train.z, radius: 3.5, big: true });
       this.sim?.pushEffect?.({
         type: 'explosion',
+        finish: destructionStyle(opts.projectile),
         blastProfile: isEmp ? 'emp_plasma' : 'kinetic',
         x: train.x,
         y: train.y + 0.5,
@@ -1354,10 +1360,20 @@ export class WorldMechanics {
     });
   }
 
-  destroyBridge(bridgeId: number | string): boolean {
+  destroyBridge(bridgeId: number | string, projectile?: string, attackerTeam?: number): boolean {
     const b = this.bridges.find((item) => item.id === bridgeId);
     if (!b || b.state === 'destroyed') return false;
 
+    const finish = destructionStyle(projectile);
+    breakWorldStructure(
+      this.sim,
+      b,
+      b.state === 'holo' ? 'bridge_span_holo' : 'bridge_span_solid',
+      3,
+      finish,
+      attackerTeam,
+      b.length * TILE_SIZE
+    );
     b.state = 'destroyed';
     b.hp = 0;
     this._netVer++;
@@ -1375,6 +1391,7 @@ export class WorldMechanics {
 
     this.sim?.pushEffect?.({
       type: 'explosion',
+      finish,
       blastProfile: 'kinetic',
       x: b.x,
       y: b.y + 0.6,
@@ -1393,15 +1410,20 @@ export class WorldMechanics {
     return true;
   }
 
-  damageBridge(bridgeId: number | string, dmg: number, meta: { instant?: boolean } = {}): boolean {
+  damageBridge(
+    bridgeId: number | string,
+    dmg: number,
+    meta: { instant?: boolean; projectile?: string; type?: string } = {},
+    attackerTeam?: number
+  ): boolean {
     const b = this.bridges.find((item) => item.id === bridgeId);
     if (!b || b.state === 'destroyed') return false;
-    if (meta.instant) return this.destroyBridge(bridgeId);
+    if (meta?.instant) return this.destroyBridge(bridgeId, meta?.projectile ?? meta?.type, attackerTeam);
     if (!Number.isFinite(dmg) || dmg <= 0) return false;
     b.hp = Math.max(0, b.hp - dmg);
     this._netVer++;
     if (b.hp <= 0) {
-      return this.destroyBridge(bridgeId);
+      return this.destroyBridge(bridgeId, meta?.projectile ?? meta?.type, attackerTeam);
     }
     return true;
   }
@@ -1591,6 +1613,15 @@ export class WorldMechanics {
     sp.hp = Math.max(0, sp.hp - dmg * mult);
     this._netVer++;
     if (sp.hp <= 0) {
+      const finish = destructionStyle(proj);
+      breakWorldStructure(
+        this.sim,
+        sp,
+        'garrison_strongpoint',
+        2,
+        finish,
+        attacker && 'team' in attacker ? attacker.team : undefined
+      );
       sp.destroyed = true;
       if (isClearer) {
         // Flamer/Purge clears garrisoned droids completely
@@ -1604,6 +1635,7 @@ export class WorldMechanics {
       }
       this.sim?.pushEffect?.({
         type: 'explosion',
+        finish,
         blastProfile: isClearer ? 'thermal' : 'kinetic',
         x: sp.x,
         y: sp.y + 0.8,
@@ -1674,12 +1706,22 @@ export class WorldMechanics {
     );
   }
 
-  collapseChoke(chokeId: number | string, attacker: { team?: number } | null = null): boolean {
+  collapseChoke(chokeId: number | string, attacker: { team?: number } | null = null, projectile?: string): boolean {
     if (this._isWaveDirectorAttacker(attacker)) return false;
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state !== 'intact') return false;
     if (this.sim?.mutators?.sceneRules === false && isNewSceneRuleItem('choke', c)) return false;
 
+    const finish = destructionStyle(projectile);
+    if (c.kind !== 'tunnel')
+      breakWorldStructure(
+        this.sim,
+        { ...c, yaw: c.axis === 'z' ? Math.PI / 2 : 0 },
+        'collapsible_gantry',
+        2,
+        finish,
+        attacker?.team
+      );
     c.state = 'collapsed';
     c.hp = 0;
     c.debrisHp = c.debrisMaxHp || 350;
@@ -1698,6 +1740,7 @@ export class WorldMechanics {
 
     this.sim?.pushEffect?.({
       type: 'explosion',
+      finish,
       blastProfile: 'kinetic',
       x: c.x,
       y: c.y + 0.8,
@@ -1743,7 +1786,12 @@ export class WorldMechanics {
     return true;
   }
 
-  damageChoke(chokeId: number | string, dmg: number, attacker: { team?: number } | null = null): boolean {
+  damageChoke(
+    chokeId: number | string,
+    dmg: number,
+    attacker: { team?: number } | null = null,
+    projectile?: string
+  ): boolean {
     if (this._isWaveDirectorAttacker(attacker)) return false;
     const c = this.collapsibleChokes.find((item) => item.id === chokeId);
     if (!c || c.state === 'cleared' || !Number.isFinite(dmg) || dmg <= 0) return false;
@@ -1751,7 +1799,7 @@ export class WorldMechanics {
     if (c.state === 'intact') {
       c.hp = Math.max(0, c.hp - dmg);
       this._netVer++;
-      if (c.hp <= 0) return this.collapseChoke(chokeId, attacker);
+      if (c.hp <= 0) return this.collapseChoke(chokeId, attacker, projectile);
       return true;
     }
     if (c.state === 'collapsed') {

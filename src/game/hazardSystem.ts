@@ -14,6 +14,8 @@
  *     combined with Cryo-Coolant slowdown.
  */
 
+import { breakWorldStructure } from './sim/structuralDebris.js';
+import { destructionStyle } from './destructionStyle.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { isCityBuildingProp } from '../assets/propClassification.js';
 import { BIOME } from './mapGen.js';
@@ -601,7 +603,8 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
   damageTransformer(
     idOrObj: number | StreetTransformer | { id?: number } | null | undefined,
     dmg: number,
-    attacker: { team?: number } | null = null
+    attacker: { team?: number } | null = null,
+    projectile?: string
   ): { destroyed: boolean; transformer: StreetTransformer; hp: number; stunnedCount: number } | null {
     if (!Number.isFinite(dmg) || dmg <= 0) return null;
     if (
@@ -627,6 +630,7 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
     }
 
     t.destroyed = true;
+    breakWorldStructure(this.sim, t, 'street_transformer', 0.82, destructionStyle(projectile), attacker?.team);
     t.arcTimer = 1.5;
     let stunnedCount = 0;
     const sim = this.sim;

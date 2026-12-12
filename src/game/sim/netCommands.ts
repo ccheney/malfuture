@@ -668,6 +668,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     crystals,
     orbitalSats: deltaSnap.orbitalSats !== undefined ? deltaSnap.orbitalSats : baseSnap.orbitalSats,
     orbitalSat: deltaSnap.orbitalSat !== undefined ? deltaSnap.orbitalSat : baseSnap.orbitalSat,
+    structuralBreakups: deltaSnap.structuralBreakups ?? baseSnap.structuralBreakups,
     reconZones: deltaSnap.reconZones !== undefined ? deltaSnap.reconZones : baseSnap.reconZones,
     dayNight: deltaSnap.dayNight !== undefined ? deltaSnap.dayNight : baseSnap.dayNight,
     weather: deltaSnap.weather !== undefined ? deltaSnap.weather : baseSnap.weather,
@@ -1845,6 +1846,7 @@ export const netCommandsMethods = {
             radiusTiles: this.orbitalSat.radiusTiles,
           }
         : null);
+    const structuralBreakups = this.structuralBreakups.map((b) => ({ ...b }));
     const reconZones = this.reconZones.map((rz) => ({
       team: rz.team,
       x: r1(rz.x),
@@ -1945,6 +1947,7 @@ export const netCommandsMethods = {
         crystals,
         orbitalSats,
         orbitalSat,
+        structuralBreakups,
         reconZones,
         dayNight: this.dayNight
           ? {
@@ -2055,6 +2058,8 @@ export const netCommandsMethods = {
 
     if (!deepEqualJson(orbitalSats, baseline.orbitalSats)) deltaSnap.orbitalSats = orbitalSats;
     if (!deepEqualJson(orbitalSat, baseline.orbitalSat)) deltaSnap.orbitalSat = orbitalSat;
+    if (!deepEqualJson(structuralBreakups, baseline.structuralBreakups))
+      deltaSnap.structuralBreakups = structuralBreakups;
     if (!deepEqualJson(reconZones, baseline.reconZones)) deltaSnap.reconZones = reconZones;
     if (!deepEqualJson(dayNightSnap, baseline.dayNight)) deltaSnap.dayNight = dayNightSnap;
     if (!deepEqualJson(weatherSnap, baseline.weather)) deltaSnap.weather = weatherSnap;

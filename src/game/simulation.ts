@@ -27,6 +27,7 @@ import { Pathfinder } from './pathfinding.js';
 import { FogOfWar } from './fogOfWar.js';
 import { AIController } from './ai.js';
 import { MUTATOR_DEFAULTS } from './expansionConfig.js';
+import { stepStructuralDebris } from './sim/structuralDebris.js';
 import { RelicSystem } from './relicSystem.js';
 import { CacheVaultSystem, type CacheEntry, type VaultEntry } from './cacheVaultSystem.js';
 import { WorldMechanics } from './worldMechanics.js';
@@ -51,6 +52,7 @@ import type {
   LeviathanAuraBonuses,
   MapTheme,
   DestructionKind,
+  StructuralBreakup,
   MonolithSiegeConfig,
   NomadicConfig,
   ProductionQueueItem,
@@ -561,6 +563,7 @@ export interface SimEffect {
   type: string;
   blastProfile?: string;
   destruction?: DestructionKind;
+  finish?: import('./destructionStyle.js').Finish;
   loadFraction?: number;
   toxic?: boolean;
   x: number;
@@ -1198,8 +1201,15 @@ export interface SimCacheVaultSystem extends SimSerializableSubsystem {
   caches: CacheEntry[];
   update: (dt: number) => void;
   getNearestNeutralTarget: (x: number, z: number, maxRange: number) => (SimExternalTarget & { id: number }) | null;
-  damageNeutralEntity: (id: number | string, dmg: number, attacker: unknown) => void;
-  damageNeutralEntitiesInRadius?: (wx: number, wz: number, radius: number, dmg: number, attacker: unknown) => void;
+  damageNeutralEntity: (id: number | string, dmg: number, attacker: unknown, projectile?: string) => void;
+  damageNeutralEntitiesInRadius?: (
+    wx: number,
+    wz: number,
+    radius: number,
+    dmg: number,
+    attacker: unknown,
+    projectile?: string
+  ) => void;
 }
 
 export interface SimWorldMechanics extends SimSerializableSubsystem {
@@ -1242,9 +1252,9 @@ export interface SimWorldMechanics extends SimSerializableSubsystem {
   enterGarrison: (unit: SimUnitState, garrisonId: number | string) => boolean;
   ejectGarrison: (team: number, garrisonId: number | string) => unknown[];
   damageGarrison: (id: number | string, dmg: number, attacker: unknown, weaponInfo?: unknown) => void;
-  damageBridge: (id: number | string, dmg: number, weaponInfo?: unknown) => void;
-  damageChoke: (id: number | string, dmg: number, attacker: unknown) => void;
-  damageTrain: (dmg: number, opts?: { isEmp?: boolean }) => void;
+  damageBridge: (id: number | string, dmg: number, weaponInfo?: unknown, attackerTeam?: number) => void;
+  damageChoke: (id: number | string, dmg: number, attacker: unknown, projectile?: string) => void;
+  damageTrain: (dmg: number, opts?: { isEmp?: boolean; projectile?: string }) => void;
   hackBridge: (unit: SimUnitState, bridgeId: number | string) => boolean;
   captureLandmark: (unit: SimUnitState, landmarkId: number | string) => boolean;
   triggerDropPod: (team: number, wx: number, wz: number) => boolean;
@@ -1311,7 +1321,7 @@ export interface SimHazardSystem extends SimSerializableSubsystem {
   getGeoTapPowerBonus?: (team: number) => number;
   getTerrainSpeedMult?: (unit: SimUnitState) => number;
   isUnitConcealed?: (unit: SimUnitState, team: number) => boolean;
-  damageTransformer: (id: number, dmg: number, attacker: unknown) => void;
+  damageTransformer: (id: number, dmg: number, attacker: unknown, projectile?: string) => void;
   getAccuracyMult?: (attacker: unknown) => number;
   triggerFlashBoil?: (wx: number, wz: number, radius: number) => void;
 }
@@ -1522,6 +1532,7 @@ export class Simulation {
   _propById: Map<number, SimProp>;
   craters: SimCrater[];
   _craterHistory?: Array<{ wx: number; wz: number; x?: number; z?: number; radius: number; depth: number }>;
+  structuralBreakups: StructuralBreakup[] = [];
   rubblePiles: SimRubblePile[];
   wreckage: SimWreckage[];
   _debrisSeq: number;
@@ -2467,6 +2478,7 @@ export class Simulation {
           type: fx.type,
           blastProfile: fx.blastProfile,
           destruction: fx.destruction,
+          finish: fx.finish,
           loadFraction: fx.loadFraction,
           variant: fx.destruction === 'harvester' || fx.type === 'voltaic_burst' ? fx.variant : undefined,
           toxic: fx.toxic,
@@ -2687,6 +2699,7 @@ export class Simulation {
       this.worldMechanics?.update(stepDt);
     }
 
+    stepStructuralDebris(this);
     this._updateCollapsingProps(stepDt);
     this._ensureCrystalObstructGrid();
     this.disasters?.update(stepDt);

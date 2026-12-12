@@ -2,6 +2,8 @@
  * Destructible city props, crystal obstruction, terrain craters, rubble/wreckage buffers, and collateral AoE.
  */
 
+import { destructionStyle } from '../destructionStyle.js';
+import { beginBreakup } from './structuralDebris.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, URBAN_BUILDING_SALVAGE_ALLOY } from '../config.js';
 import { BIOME, getSpawnZoneBounds } from '../mapGen.js';
@@ -128,6 +130,7 @@ export const EXPANSION_PROP_SPECS: Record<string, PropSpec> = {
 };
 
 export interface AttackerRef {
+  weapon?: { projectile?: string } | null;
   team?: number;
   kind?: string;
 }
@@ -446,7 +449,13 @@ export const propsAndCratersMethods = {
     return true;
   },
 
-  damageProp(this: Simulation, prop: SimProp, amount: number, attacker: AttackerRef | null = null): void {
+  damageProp(
+    this: Simulation,
+    prop: SimProp,
+    amount: number,
+    attacker: AttackerRef | null = null,
+    projectile = attacker?.weapon?.projectile
+  ): void {
     if (!prop || prop.state !== 'intact' || !Number.isFinite(amount) || amount <= 0) return;
     prop.hp -= amount;
     if (prop.hp > 0) {
@@ -464,7 +473,7 @@ export const propsAndCratersMethods = {
       }
       return;
     }
-    this._collapseProp(prop, attacker);
+    this._collapseProp(prop, attacker, projectile);
   },
 
   _damageNearbyProps(
@@ -473,7 +482,8 @@ export const propsAndCratersMethods = {
     wz: number,
     radius: number,
     dmg: number,
-    attacker: AttackerRef | null = null
+    attacker: AttackerRef | null = null,
+    projectile = attacker?.weapon?.projectile
   ): void {
     if (!Number.isFinite(wx) || !Number.isFinite(wz) || radius <= 0 || dmg <= 0) return;
     if (this.destructibleProps.length === 0) return;
@@ -483,13 +493,21 @@ export const propsAndCratersMethods = {
       const effR = radius + (p.radius || 1.2);
       if (d <= effR) {
         const falloff = 1.0 - 0.45 * clamp(d / effR, 0, 1);
-        this.damageProp(p, dmg * falloff, attacker);
+        this.damageProp(p, dmg * falloff, attacker, projectile);
       }
     });
   },
 
-  _collapseProp(this: Simulation, prop: SimProp, attacker: AttackerRef | null = null): void {
+  _collapseProp(
+    this: Simulation,
+    prop: SimProp,
+    attacker: AttackerRef | null = null,
+    projectile = attacker?.weapon?.projectile
+  ): void {
     if (!prop || prop.state !== 'intact') return;
+    const structural = isUrbanBuildingProp(prop);
+    const finish = destructionStyle(projectile);
+    beginBreakup(this, prop, attacker?.team, finish, structural);
     prop.state = 'collapsing';
     prop.hp = 0;
     prop.collapseProgress = 0;
@@ -533,6 +551,7 @@ export const propsAndCratersMethods = {
     if (prop.explosive) {
       this.pushEffect({
         type: 'explosion',
+        finish,
         blastProfile: 'fuel_thermobaric',
         toxic: false,
         x: prop.x,
@@ -570,6 +589,7 @@ export const propsAndCratersMethods = {
     } else {
       this.pushEffect({
         type: 'building_collapse',
+        finish,
         blastProfile: 'building_collapse',
         toxic: false,
         x: prop.x,

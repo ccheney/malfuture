@@ -164,7 +164,7 @@ export const repairDronesMethods = {
               this._applySplash(s.targetX, s.targetZ, s.splash!, stepDmg * 0.35, attackerRef, tgt.id, s);
             }
           } else if (prop && prop.state === 'intact') {
-            this.damageProp(prop, stepDmg * (s.bonusVsBuilding || 1.0), attackerRef);
+            this.damageProp(prop, stepDmg * (s.bonusVsBuilding || 1.0), attackerRef, 'swarm');
           } else if ((s.splash || 0) > 0) {
             this._applySplash(s.targetX, s.targetZ, s.splash!, stepDmg * 0.55, attackerRef, null, s);
           }

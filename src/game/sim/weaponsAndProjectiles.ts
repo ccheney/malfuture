@@ -738,7 +738,7 @@ export const weaponsAndProjectilesMethods = {
       const prop = this._propById.get(p.targetPropId);
       if (prop && prop.state === 'intact') {
         const mult = p.bonusVsBuilding || 1.0;
-        this.damageProp(prop, p.damage * mult, attacker);
+        this.damageProp(prop, p.damage * mult, attacker, p.type);
       }
     }
 
@@ -793,16 +793,16 @@ export const weaponsAndProjectilesMethods = {
     const isHeavyArtillery = p.type === 'mortar' || p.type === 'artillery';
     if (isHeavyArtillery) {
       this.createCrater(p.tx, p.tz, p.type === 'artillery' ? 2.8 : 2.6, 0.65);
-      this._damageNearbyProps(p.tx, p.tz, Math.max(1.8, p.splash || 3.0), p.damage * 0.55, attacker);
+      this._damageNearbyProps(p.tx, p.tz, Math.max(1.8, p.splash || 3.0), p.damage * 0.55, attacker, p.type);
       this._alertCivilians(p.tx, p.tz, 18);
     } else if (p.type === 'shell') {
       this.createCrater(p.tx, p.tz, 1.8, 0.38);
-      this._damageNearbyProps(p.tx, p.tz, Math.max(1.5, p.splash || 1.2), p.damage * 0.55, attacker);
+      this._damageNearbyProps(p.tx, p.tz, Math.max(1.5, p.splash || 1.2), p.damage * 0.55, attacker, p.type);
     } else if (p.type === 'missile') {
       this.createCrater(p.tx, p.tz, 1.5, 0.38);
-      this._damageNearbyProps(p.tx, p.tz, Math.max(1.4, p.splash || 1.2), p.damage * 0.5, attacker);
+      this._damageNearbyProps(p.tx, p.tz, Math.max(1.4, p.splash || 1.2), p.damage * 0.5, attacker, p.type);
     } else if (p.type === 'flame') {
-      this._damageNearbyProps(p.tx, p.tz, Math.max(1.4, p.splash || 1.2), p.damage * 0.5, attacker);
+      this._damageNearbyProps(p.tx, p.tz, Math.max(1.4, p.splash || 1.2), p.damage * 0.5, attacker, p.type);
     }
 
     if (p.splash > 0) {

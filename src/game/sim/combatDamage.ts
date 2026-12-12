@@ -2,6 +2,8 @@
  * Weapon damage resolution, splash damage, unit/building destruction, crystal bursts, and wreckage scrap drops.
  */
 
+import { destructionStyle } from '../destructionStyle.js';
+import { beginBreakup, beginUnitBreakup } from './structuralDebris.js';
 import { spillCargo } from './cargoSpill.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import {
@@ -84,6 +86,8 @@ function resolveProjectileKind(
   weaponInfo: WeaponLike | DamageMeta | null | undefined,
   attacker: AttackerLike | null | undefined
 ): string | undefined {
+  if (weaponInfo && 'isCrystalBlast' in weaponInfo && weaponInfo.isCrystalBlast) return 'crystal_blast';
+  if (weaponInfo && 'isRadiation' in weaponInfo && weaponInfo.isRadiation) return 'radiation';
   if (weaponInfo) {
     if ('projectile' in weaponInfo && weaponInfo.projectile) return weaponInfo.projectile;
     if ('type' in weaponInfo && weaponInfo.type) return weaponInfo.type;
@@ -160,7 +164,12 @@ export const combatDamageMethods = {
   ): void {
     if (!target) return;
     if (target.kind === 'neutral') {
-      this.caches?.damageNeutralEntity(target._rawId ?? target.id, baseDmg, attacker);
+      this.caches?.damageNeutralEntity(
+        target._rawId ?? target.id,
+        baseDmg,
+        attacker,
+        resolveProjectileKind(weaponInfo, attacker)
+      );
       return;
     }
     if (target.kind === 'garrison') {
@@ -170,17 +179,23 @@ export const combatDamageMethods = {
       return;
     }
     if (target.kind === 'bridge') {
-      this.worldMechanics?.damageBridge(target._rawId ?? target.id, baseDmg, weaponInfo);
+      this.worldMechanics?.damageBridge(target._rawId ?? target.id, baseDmg, weaponInfo, attacker?.team);
       return;
     }
     if (target.kind === 'choke') {
-      this.worldMechanics?.damageChoke(target._rawId ?? target.id, baseDmg, attacker);
+      this.worldMechanics?.damageChoke(
+        target._rawId ?? target.id,
+        baseDmg,
+        attacker,
+        resolveProjectileKind(weaponInfo, attacker)
+      );
       return;
     }
     if (target.kind === 'maglev') {
       const proj = resolveProjectileKind(weaponInfo, attacker);
       this.worldMechanics?.damageTrain(baseDmg, {
         isEmp: proj === 'emp' || proj === 'emp_pulse',
+        projectile: proj,
       });
       return;
     }
@@ -188,7 +203,7 @@ export const combatDamageMethods = {
       const prop = target._propRef || (target.propId != null ? this._propById.get(target.propId) : undefined);
       if (prop && prop.state === 'intact') {
         const mult = weaponInfo?.bonusVsBuilding || 1.0;
-        this.damageProp(prop, baseDmg * mult, attacker);
+        this.damageProp(prop, baseDmg * mult, attacker, resolveProjectileKind(weaponInfo, attacker));
       }
       return;
     }
@@ -317,9 +332,23 @@ export const combatDamageMethods = {
         }
       }
     }
-    this._damageNearbyProps(wx, wz, radius + 0.6, splashDmg * 0.9, attacker);
+    this._damageNearbyProps(
+      wx,
+      wz,
+      radius + 0.6,
+      splashDmg * 0.9,
+      attacker,
+      resolveProjectileKind(weaponInfo, attacker)
+    );
     this._damageGroundTrafficInRadius(wx, wz, radius + 1.0, splashDmg, attackerTeam);
-    this.caches?.damageNeutralEntitiesInRadius?.(wx, wz, radius, splashDmg, attacker);
+    this.caches?.damageNeutralEntitiesInRadius?.(
+      wx,
+      wz,
+      radius,
+      splashDmg,
+      attacker,
+      resolveProjectileKind(weaponInfo, attacker)
+    );
     if (this.worldMechanics) {
       for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {
         const g = this.worldMechanics.garrisons[i];
@@ -344,7 +373,7 @@ export const combatDamageMethods = {
         if (!b || b.state === 'destroyed') continue;
         const d = Math.hypot(b.x - wx, b.z - wz);
         if (d <= radius + 3.2) {
-          this.worldMechanics.damageBridge(b.id, splashDmg * 0.55, weaponInfo);
+          this.worldMechanics.damageBridge(b.id, splashDmg * 0.55, weaponInfo, attacker?.team);
         }
       }
       for (let i = 0; i < this.worldMechanics.collapsibleChokes.length; i++) {
@@ -352,7 +381,12 @@ export const combatDamageMethods = {
         if (!c || c.state !== 'intact') continue;
         const d = Math.hypot(c.x - wx, c.z - wz);
         if (d <= radius + 2.8) {
-          this.worldMechanics.damageChoke(c.id, splashDmg * 0.85, attacker);
+          this.worldMechanics.damageChoke(
+            c.id,
+            splashDmg * 0.85,
+            attacker,
+            resolveProjectileKind(weaponInfo, attacker)
+          );
         }
       }
     }
@@ -361,7 +395,7 @@ export const combatDamageMethods = {
         const st = this.hazards.streetTransformers[i];
         if (!st || st.destroyed || st.hp <= 0) continue;
         if (Math.hypot(st.x - wx, st.z - wz) <= radius + 1.6) {
-          this.hazards.damageTransformer(st.id, splashDmg, attacker);
+          this.hazards.damageTransformer(st.id, splashDmg, attacker, resolveProjectileKind(weaponInfo, attacker));
         }
       }
     }
@@ -540,7 +574,7 @@ export const combatDamageMethods = {
     }
     if (unit.hp <= 0) {
       unit.hp = 0;
-      this.killUnit(unit, attacker);
+      this.killUnit(unit, attacker, resolveProjectileKind(meta, attacker));
     }
   },
 
@@ -654,11 +688,16 @@ export const combatDamageMethods = {
     }
     if (building.hp <= 0) {
       building.hp = 0;
-      this.killBuilding(building, attacker);
+      this.killBuilding(building, attacker, resolveProjectileKind(meta, attacker));
     }
   },
 
-  killUnit(this: Simulation, unit: SimUnitState, attacker: AttackerLike | null = null): void {
+  killUnit(
+    this: Simulation,
+    unit: SimUnitState,
+    attacker: AttackerLike | null = null,
+    projectile = attacker?.weapon?.projectile
+  ): void {
     if (unit._deadHandled) return;
     unit._deadHandled = true;
     this._clearUnitRepairDronesForOwner(unit.id, true);
@@ -690,6 +729,8 @@ export const combatDamageMethods = {
     recordKillCredit(this, attacker, unit.team);
     this.waveSurvival?.onHostileKilled?.(unit, attacker);
 
+    const finish = destructionStyle(projectile);
+    beginUnitBreakup(this, unit, finish);
     const blastProfile = this._getBlastProfile(unit);
     const isVehicle = unit.category === 'vehicle';
     const isHeavyVehicle =
@@ -708,6 +749,7 @@ export const combatDamageMethods = {
       type: 'explosion',
       blastProfile,
       destruction: unitDestruction(unit, big),
+      finish,
       loadFraction: unit.type === 'harvester' ? clamp(unit.cargo / Math.max(1, unit.cargoCapacity), 0, 1) : undefined,
       variant: unit.type === 'harvester' && unit.cargo > 0 ? unit.cargoVariant || CRYSTAL_VIRIDIAN : undefined,
       toxic: unit.type === 'purge',
@@ -839,7 +881,12 @@ export const combatDamageMethods = {
     }
   },
 
-  killBuilding(this: Simulation, building: SimBuildingState, attacker: AttackerLike | null = null): void {
+  killBuilding(
+    this: Simulation,
+    building: SimBuildingState,
+    attacker: AttackerLike | null = null,
+    projectile = attacker?.weapon?.projectile
+  ): void {
     if (building._deadHandled) return;
     building._deadHandled = true;
     this._bldSpatialVer++;
@@ -857,12 +904,15 @@ export const combatDamageMethods = {
     );
     recordKillCredit(this, attacker, building.team);
 
+    const finish = destructionStyle(projectile);
+    beginBreakup(this, building, attacker?.team, finish);
     const blastProfile = this._getBlastProfile(building);
     const expRadius = Math.max(building.w, building.h) * 1.6;
     this.pushEffect({
       type: 'explosion',
       blastProfile,
       destruction: 'building',
+      finish,
       toxic: false,
       x: building.x,
       y: building.y + 1.4,

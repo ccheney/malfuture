@@ -1675,6 +1675,40 @@ export interface SimRelicEntry {
   [key: string]: unknown;
 }
 
+// Retain only the pose and landing schedule after a building leaves the live entity list.
+export interface StructuralBreakup {
+  concealed?: boolean;
+  world?: boolean;
+  deckLength?: number;
+  finish: import('./destructionStyle.js').Finish;
+  unit?: boolean;
+  vetRank?: number;
+  flying?: boolean;
+  id: number;
+  prop: boolean;
+  type: string;
+  team: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  scale: number;
+  span: number;
+  buildProgress: number;
+  yardTier?: number;
+  wallTier?: number;
+  wallMask?: number;
+  gateOpen?: number;
+  wonderStage?: number;
+  turretYaw?: number;
+  animPhase?: number;
+  poweredOff?: boolean;
+  startedAt: number;
+  attackerTeam?: number;
+  impacts: number;
+  nextImpact: number;
+}
+
 export interface NetSnapshot extends MatchModeAndSystemFields {
   mapgenVersion?: number;
   netSeq?: number;
@@ -1700,6 +1734,7 @@ export interface NetSnapshot extends MatchModeAndSystemFields {
   crystals?: NetCrystalSnapshot | null;
   orbitalSats?: Array<Record<string, unknown>>;
   orbitalSat?: Record<string, unknown> | null;
+  structuralBreakups?: StructuralBreakup[];
   reconZones?: Array<Record<string, unknown>>;
   dayNight?: { enabled: boolean; timeOfDay: number; cycleDurationSec?: number; forceNight?: boolean } | null;
   weather?: Record<string, unknown> | null;
@@ -1721,6 +1756,7 @@ export interface MatchMutators {
 }
 
 export interface SimulationLike {
+  structuralBreakups?: StructuralBreakup[];
   tick?: number;
   time?: number;
   localTeam?: number;

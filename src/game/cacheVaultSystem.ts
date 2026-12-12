@@ -4,6 +4,8 @@
  * periodic orbital drop-pods, and neutral team -2 guarded Corporate Vaults.
  */
 
+import { breakWorldStructure } from './sim/structuralDebris.js';
+import { destructionStyle } from './destructionStyle.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, SeededRNG, clamp, lerpAngle } from '../engine/math.js';
 import { RESEARCH, RESEARCH_ORDER, UNITS, VETERANCY, getUnitVetXpThreshold, resolveUnitDef } from './config.js';
 import { detonateCrystal } from './crystalSim.js';
@@ -593,7 +595,12 @@ export class CacheVaultSystem {
     return vault;
   }
 
-  damageNeutralEntity(id: number, dmg: number, attacker: { team?: number } | null = null): boolean {
+  damageNeutralEntity(
+    id: number,
+    dmg: number,
+    attacker: { team?: number } | null = null,
+    projectile?: string
+  ): boolean {
     if (!Number.isFinite(dmg) || dmg <= 0) return false;
     const ent = this.neutralEntities.find((e) => e && e.id === id && e.hp > 0);
     if (!ent) return false;
@@ -602,7 +609,17 @@ export class CacheVaultSystem {
     this._netVer++;
 
     if (ent.hp <= 0) {
+      const finish = destructionStyle(projectile);
+      breakWorldStructure(
+        this.sim,
+        ent,
+        ent.type === 'sentry_mech' ? 'sentry_mech' : 'rogue_turret',
+        ent.type === 'sentry_mech' ? 0.8 : 1.25,
+        finish,
+        attacker?.team
+      );
       this.sim?.pushEffect?.({
+        finish,
         type: 'explosion',
         blastProfile: 'kinetic',
         x: ent.x,
@@ -637,7 +654,8 @@ export class CacheVaultSystem {
     wz: number,
     radius: number,
     dmg: number,
-    attacker: { team?: number } | null = null
+    attacker: { team?: number } | null = null,
+    projectile?: string
   ): number {
     if (!Number.isFinite(dmg) || dmg <= 0 || radius <= 0) return 0;
     let hits = 0;
@@ -645,7 +663,7 @@ export class CacheVaultSystem {
       const hitRadius = radius + (e.radius || 0.8);
       if (d <= hitRadius) {
         const falloff = 1.0 - 0.5 * clamp(d / hitRadius, 0, 1);
-        if (this.damageNeutralEntity(e.id, dmg * falloff, attacker)) hits++;
+        if (this.damageNeutralEntity(e.id, dmg * falloff, attacker, projectile)) hits++;
       }
     });
     return hits;

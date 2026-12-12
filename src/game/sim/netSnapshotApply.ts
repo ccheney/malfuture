@@ -1311,6 +1311,7 @@ export const netSnapshotApplyMethods = {
       }
     }
 
+    this.structuralBreakups = (snap.structuralBreakups ?? []).map((b) => ({ ...b }));
     if (Array.isArray(snap.reconZones)) {
       this.reconZones = snap.reconZones.map((rz) => ({ ...(rz as unknown as SimReconZone) }));
     }
