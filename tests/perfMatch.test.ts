@@ -392,6 +392,44 @@ test('fog decay and texture publication match the scalar result on full grids, t
   assert.deepEqual(grid, Uint8Array.of(2, 0, 1, 1, 1, 0, 1));
 });
 
+test('fog scanlines reveal exactly the circle and advance exploration once per new area', () => {
+  const size = 19;
+  const fog = new FogOfWar(size);
+  for (const offset of [4, 1]) {
+    const bytes = new Uint8Array(offset + size * size + 4).fill(77);
+    fog.grid = bytes.subarray(offset, offset + size * size);
+    fog.grid.fill(0);
+    const expected = fog.grid.slice();
+    for (const [x, z, radius] of [
+      [8.5, 8.5, 6],
+      [8.5, 8.5, 6],
+      [1.25, 9.75, Math.hypot(2.25, 3.25)],
+      [17, 17.5, 4.75],
+      [11.5, 5.5, 1],
+      [-2, 5, 8],
+      [9, 9, 20],
+      [9, 9, 20],
+    ]) {
+      const version = fog.exploredVersion;
+      let foundNew = false;
+      for (let i = 0; i < expected.length; i++) {
+        const dx = (i % size) + 0.5 - x;
+        const dz = Math.floor(i / size) + 0.5 - z;
+        if (dx * dx + dz * dz > radius * radius) continue;
+        if (expected[i] === 0) foundNew = true;
+        expected[i] = 2;
+      }
+      fog.revealCircle(x, z, radius);
+      assert.deepEqual(fog.grid, expected);
+      assert.equal(fog.exploredVersion, version + Number(foundNew));
+      decayVisibility(fog.grid);
+      for (let i = 0; i < expected.length; i++) if (expected[i]) expected[i] = 1;
+    }
+    assert.ok(bytes.subarray(0, offset).every((byte) => byte === 77));
+    assert.ok(bytes.subarray(-4).every((byte) => byte === 77));
+  }
+});
+
 test('shared save and replay encoder respects subarray boundaries and padding', () => {
   const bytes = Uint8Array.from({ length: 65542 }, (_, i) => i & 255);
   for (let i = 0; i < 3; i++) {

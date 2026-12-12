@@ -23,12 +23,24 @@ const PACKED_FOG_UNEXPLORED = 0xff000000 >>> 0;
 const PACKED_FOG_EXPLORED = 0xff737373 >>> 0;
 const PACKED_FOG_VISIBLE = 0xffffffff >>> 0;
 
+// Reuse an aligned word view until a restore or an observer replaces the byte grid.
+const packedGrids = new WeakMap<Uint8Array, Uint32Array>();
+
+function packedGrid(grid: Uint8Array): Uint32Array | undefined {
+  let words = packedGrids.get(grid);
+  if (!words && !(grid.byteOffset & 3)) {
+    words = new Uint32Array(grid.buffer, grid.byteOffset, grid.length >>> 2);
+    packedGrids.set(grid, words);
+  }
+  return words;
+}
+
 // Values are 0 (unexplored), 1 (memory) or 2 (visible). Shift the
 // visibility bit into the memory bit in four independent bytes at once.
 export function decayVisibility(grid: Uint8Array): void {
   let i = 0;
-  if (!(grid.byteOffset & 3)) {
-    const words = new Uint32Array(grid.buffer, grid.byteOffset, grid.length >>> 2);
+  const words = packedGrid(grid);
+  if (words) {
     for (let j = 0; j < words.length; j++) {
       const w = words[j];
       if (w & 0x02020202) words[j] = (w | (w >>> 1)) & 0x01010101;
@@ -79,7 +91,8 @@ export class FogOfWar {
     const minZ = Math.max(0, Math.floor(centerTz - r));
     const maxZ = Math.min(maxCoord, Math.ceil(centerTz + r));
     const grid = this.grid;
-    let newlyExplored = false;
+    const words = packedGrid(grid);
+    let newlyExplored = 0;
 
     for (let tz = minZ; tz <= maxZ; tz++) {
       const dz = tz + 0.5 - centerTz;
@@ -113,15 +126,24 @@ export class FogOfWar {
         const row = tz * size;
         const start = row + sx;
         const end = row + ex + 1;
-        if (!newlyExplored) {
-          for (let i = start; i < end; i++) {
-            if (grid[i] === FOG_UNEXPLORED) {
-              newlyExplored = true;
-              break;
-            }
+        let i = start;
+        if (words) {
+          while (i < end && i & 3) {
+            newlyExplored |= Number(grid[i] === FOG_UNEXPLORED);
+            grid[i++] = FOG_VISIBLE;
+          }
+          // A zero byte means shroud. Detect it before writing all four
+          // visible tiles. Borrow between bytes cannot change the yes/no result.
+          for (; i + 4 <= end; i += 4) {
+            const w = words[i >>> 2];
+            newlyExplored |= (w - 0x01010101) & ~w & 0x80808080;
+            words[i >>> 2] = 0x02020202;
           }
         }
-        grid.fill(FOG_VISIBLE, start, end);
+        for (; i < end; i++) {
+          newlyExplored |= Number(grid[i] === FOG_UNEXPLORED);
+          grid[i] = FOG_VISIBLE;
+        }
       }
     }
     if (newlyExplored) {
@@ -184,8 +206,8 @@ export class FogOfWar {
     const N = this.grid.length;
     const grid = this.grid;
     const tex32 = this.texData32;
-    if (IS_LITTLE_ENDIAN && tex32 && !(grid.byteOffset & 3) && !(N & 3)) {
-      const words = new Uint32Array(grid.buffer, grid.byteOffset, N >>> 2);
+    const words = IS_LITTLE_ENDIAN && !(N & 3) ? packedGrid(grid) : undefined;
+    if (tex32 && words) {
       let cache = packedFog.get(tex32);
       if (!cache) {
         cache = { previous: new Uint32Array(words.length), revision: 0 };
