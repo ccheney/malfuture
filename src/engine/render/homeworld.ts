@@ -1,5 +1,6 @@
 // The parent world is a separate mesh, rendered only at the rim. Its
 // interior, cities and rubble never sample player activity on the slab.
+import { OrbitMesh } from './orbitMesh.js';
 import { MeshBuilder } from '../meshBuilder.js';
 import { SeededRNG } from '../math.js';
 import { valueNoise2D } from '../../game/map/constants.js';
@@ -150,32 +151,35 @@ function strata(m: MeshBuilder, rng: SeededRNG, lip: Point[], width: number) {
   for (let i = 0; i < n; i++) facet(m, prev[i], prev[(i + 1) % n], well, ash);
 }
 
-function surface(m: MeshBuilder, rng: SeededRNG, profile: Float32Array) {
+function surface(m: OrbitMesh, rng: SeededRNG, profile: Float32Array) {
   const n = spokes,
     lip: Point[] = [];
   // Indexed rings move from the precise outline into the main curvature.
   // The first rings retain every notch, then relax into circular latitudes.
   const rows = 65;
+  const angles = Float64Array.from(profile, (d) => Math.asin(d / radius));
   for (let j = 0; j <= rows; j++) {
     const t = j / rows;
     for (let i = 0; i < n; i++) {
       const u = i / n;
-      const theta0 = Math.asin(profile[i] / radius);
+      const theta0 = angles[i];
       const theta = theta0 + (2.09 - theta0) * t;
-      const phi = u * turn + twist(radius * Math.sin(theta));
-      const sx = Math.sin(phi) * Math.sin(theta),
-        sz = -Math.cos(phi) * Math.sin(theta),
+      const st = Math.sin(theta);
+      const phi = u * turn + twist(radius * st);
+      const sx = Math.sin(phi) * st,
+        sz = -Math.cos(phi) * st,
         sy = Math.cos(theta);
       const fault = valueNoise2D(sx * 11, sz * 11, 103),
         rough = valueNoise2D(sx * 50, sz * 50, 73);
       const r = radius + Math.min(1, j * 0.46) * (fault * 12 + rough * 7 + rng.range(-1.48, 1.48) - 7.6);
       const p: Point = [sx * r, sy * r, sz * r];
       if (!j) lip.push(p);
-      m._pushVertex(p, [sx, sy, sz], [t, u], { emissive: -7, color: slate });
+      m.vertex(p, [sx, sy, sz], t, u, slate, -7);
       if (j) {
         const k = j * n + i,
           l = j * n + ((i + 1) % n);
-        m._indices.push(k - n, l - n, k, k, l - n, l);
+        m.triangle(k - n, l - n, k);
+        m.triangle(k, l - n, l);
       }
     }
   }
@@ -184,7 +188,7 @@ function surface(m: MeshBuilder, rng: SeededRNG, profile: Float32Array) {
 // The roof and four walls share eight vertices. Their true flat normals
 // come from the interpolated surface in the fragment shader. Development
 // follows branching streets along the tangent, not lines of latitude.
-function districts(m: MeshBuilder, profile: Float32Array) {
+function districts(m: OrbitMesh, profile: Float32Array) {
   const rng = new SeededRNG(208822);
   const palette: Point[] = [amber, ice, [1, 0.788, 0.494], [0.7, 0.886, 1], [0.809, 0.23, 0.087], [0.21, 0.726, 0.629]];
   const blocks = 1136;
@@ -226,12 +230,8 @@ function districts(m: MeshBuilder, profile: Float32Array) {
       const top = h * rng.range(0.3, 1.06) + 4,
         taper = rng.next() > 0.72 ? 0.57 : 0.96;
       const first = m.vertexCount;
-      const data = {
-        color: lamps,
-        emissive: -11,
-        specHatch: power * (rng.next() > 0.22 ? 1 : 0.11),
-        factionMask: rng.next(),
-      };
+      const light = power * (rng.next() > 0.22 ? 1 : 0.11),
+        style = rng.next();
       const normal: Point = [nx, ny, nz];
       for (let k = 0; k < 8; k++) {
         const row = k >= 4;
@@ -243,20 +243,22 @@ function districts(m: MeshBuilder, profile: Float32Array) {
           py + xAxis[1] * rx + zAxis[1] * rz + ny * lift,
           pz + xAxis[2] * rx + zAxis[2] * rz + nz * lift,
         ];
-        m._pushVertex(pos, normal, [row ? top + 4 : 0, top + 4], data);
+        m.vertex(pos, normal, row ? top + 4 : 0, top + 4, lamps, -11, light, style);
       }
       const roof = first + 4;
-      m._indices.push(roof, roof + 1, roof + 2, roof, roof + 2, roof + 3);
+      m.triangle(roof, roof + 1, roof + 2);
+      m.triangle(roof, roof + 2, roof + 3);
       for (let k = 0; k < 4; k++) {
         const p = first + k,
           q = first + ((k + 1) % 4);
-        m._indices.push(p, q, q + 4, p, q + 4, p + 4);
+        m.triangle(p, q, q + 4);
+        m.triangle(p, q + 4, p + 4);
       }
     }
   }
 }
 
-function spires(m: MeshBuilder, rng: SeededRNG, profile: Float32Array) {
+function spires(m: OrbitMesh, rng: SeededRNG, profile: Float32Array) {
   const tower = (p: Point, h: number, r: number, glow: Point) => {
     const [x, y, z] = p;
     const l = Math.hypot(x, y, z);
@@ -274,21 +276,23 @@ function spires(m: MeshBuilder, rng: SeededRNG, profile: Float32Array) {
     }
     const course = (at: number, top: number, base: number, height: number, tint: Point, power: number) => {
       const start = m.vertexCount;
-      const opts = { color: tint, emissive: -9, specHatch: power };
       for (let k = 0; k < 2; k++) {
         const f = (l + at + (k - 0.5) * height) / l,
           r = k ? top : base;
         for (const q of corners) {
-          m._pushVertex([x * f + q[0] * r, y * f + q[1] * r, z * f + q[2] * r], normal, [0, 0], opts);
+          m.vertex([x * f + q[0] * r, y * f + q[1] * r, z * f + q[2] * r], normal, 0, 0, tint, -9, power);
         }
       }
       for (let i = 0; i < 5; i++) {
         const a = start + i,
           b = start + ((i + 1) % 5);
-        m._indices.push(a, b, b + 5, a, b + 5, a + 5);
+        m.triangle(a, b, b + 5);
+        m.triangle(a, b + 5, a + 5);
       }
       const k = start + 5;
-      m._indices.push(k, k + 1, k + 2, k, k + 2, k + 3, k, k + 3, k + 4);
+      m.triangle(k, k + 1, k + 2);
+      m.triangle(k, k + 2, k + 3);
+      m.triangle(k, k + 3, k + 4);
     };
     course(h * 0.41, r * 0.6, r, h * 1.18, slate, 0);
     course(h * 0.89, r * 0.75, r * 0.86, h * 0.098, ash, 0);
@@ -390,19 +394,30 @@ function wreckage(m: MeshBuilder, rng: SeededRNG) {
 }
 
 export function buildHomeworld(width: number) {
-  const mesh = new MeshBuilder(),
+  const mesh = new OrbitMesh(),
     rng = new SeededRNG(594143);
   const profile = faultProfile(width);
   const lip = surface(mesh, rng, profile);
-  strata(mesh, rng, lip, width);
+  const rock = new MeshBuilder();
+  strata(rock, rng, lip, width);
+  mesh.append(rock);
   districts(mesh, profile);
   spires(mesh, rng, profile);
-  fragments(mesh, lip);
-  wreckage(mesh, rng);
-  return mesh.build();
+  const debris = new MeshBuilder();
+  fragments(debris, lip);
+  mesh.append(debris);
+  const firstParticle = mesh.indexLength;
+  const particles = new MeshBuilder();
+  wreckage(particles, rng);
+  mesh.append(particles);
+  return { ...mesh.build(), firstParticle };
 }
 
+// Bound everything except the high ejecta, including drift and spire tips.
+export const CITY_SPHERE = 1056;
 interface Body {
+  origin: Point;
+  firstParticle: number;
   width: number;
   tint: Point;
   mesh: ReturnType<typeof uploadMesh>;
@@ -426,21 +441,51 @@ export function prepareHomeworld(ctx: RendererContext, width: number, map: Rende
     return;
   }
   if (old) releaseHomeworld(ctx, true);
-  const mesh = uploadMesh(ctx.gl, buildHomeworld(width));
+  const data = buildHomeworld(width);
+  const mesh = uploadMesh(ctx.gl, data);
   delete mesh.vertices;
   delete mesh.indices;
-  worlds.set(ctx, { width, mesh, tint });
+  worlds.set(ctx, {
+    width,
+    mesh,
+    tint,
+    origin: [width * 0.5 + 733, -2116, width * 0.5 - 159],
+    firstParticle: data.firstParticle,
+  });
+}
+// The plane through the eye and a map edge divides the exposed sky from
+// the cone hidden behind terrain. Place the test edge below the deepest
+// rim (-27) and keep the full mesh whenever the eye is outside that edge.
+function clearsEdge(eye: number, center: number, height: number, depth: number) {
+  return eye <= 0 || height * center + eye * depth <= CITY_SPHERE * Math.hypot(eye, height);
 }
 export function drawHomeworld(ctx: RendererContext) {
   const w = worlds.get(ctx);
   if (!w || !ctx._uboSyncedCam) return;
   const bounds = ctx._ambientCullBounds;
   if (bounds && bounds.minX > 0 && bounds.minZ > 0 && bounds.maxX < w.width && bounds.maxZ < w.width) return;
+  const [x, y, z] = ctx._uboSyncedCam.eye;
+  const [cx, cy, cz] = w.origin;
+  const width = w.width,
+    height = y + 32,
+    depth = -cy - 32;
+  const exposed =
+    !bounds ||
+    (bounds.minX <= 0 && clearsEdge(x, cx, height, depth)) ||
+    (bounds.maxX >= width && clearsEdge(width - x, width - cx, height, depth)) ||
+    (bounds.minZ <= 0 && clearsEdge(z, cz, height, depth)) ||
+    (bounds.maxZ >= width && clearsEdge(width - z, width - cz, height, depth));
+  // Ejecta lives at the tail of the same index buffer. It can still be
+  // silhouetted against the stars when the parent planet is fully hidden.
+  const first = exposed ? 0 : w.firstParticle;
+  const count = w.mesh.indexCount - first;
   const gl = ctx.gl;
+  const origin = ctx.programs?.terrainCel?._uniforms.uHomeworldOrigin;
+  if (origin) gl.uniform3fv(origin, w.origin);
   const tint = ctx.programs?.terrainCel?._uniforms.uHomeworldStone;
   if (tint) gl.uniform3fv(tint, w.tint);
   gl.bindVertexArray(w.mesh.vao);
-  gl.drawElements(gl.TRIANGLES, w.mesh.indexCount, gl.UNSIGNED_INT, 0);
+  gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
   ctx._stats.drawCalls++;
-  ctx._stats.triangles += w.mesh.indexCount / 3;
+  ctx._stats.triangles += count / 3;
 }

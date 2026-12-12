@@ -11,6 +11,7 @@ layout(location = 4) in vec3 aFlags;
 
 uniform sampler2D uInfluenceTex;
 uniform vec2 uGrassWind;
+uniform vec3 uHomeworldOrigin;
 uniform float uShowPlacementGrid;
 uniform vec2 uPlacementCenter;
 
@@ -81,7 +82,7 @@ void main() {
   }
   // Homeworld materials use planet-local coordinates before translation.
   vWorldPos = worldPos.xyz;
-  if(aFlags.x <= -7.0)worldPos.xyz+=vec3(uMapWorldSize*.5+733.,-2116.,uMapWorldSize*.5-159.);
+  if (aFlags.x <= -7.0) worldPos.xyz += uHomeworldOrigin;
   vec4 viewPos = uView * worldPos;
   vWorldNormal = safeNormalize(normal);
   vViewPos = viewPos.xyz;

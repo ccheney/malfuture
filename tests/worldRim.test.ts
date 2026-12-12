@@ -1,6 +1,6 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import { buildHomeworld } from '../src/engine/render/homeworld.js';
+import { buildHomeworld, CITY_SPHERE } from '../src/engine/render/homeworld.js';
 import { buildWorldRim } from '../src/engine/render/worldRim.js';
 import { VERTEX_STRIDE_FLOATS } from '../src/engine/gl.js';
 import { BIOME } from '../src/game/map/constants.js';
@@ -51,7 +51,7 @@ test('broken earth: rim shares all perimeter heights, and detached neighborhoods
 
 test('the planet splits along deep branching faults and leaves the interior clear of intact city blocks', () => {
   const width = 384;
-  const { vertices, indices, vertexCount } = buildHomeworld(width);
+  const { vertices, indices, vertexCount, firstParticle } = buildHomeworld(width);
   const stride = VERTEX_STRIDE_FLOATS;
   assert.ok(vertices.every(Number.isFinite));
   assert.ok(indices.every((i) => i < vertexCount));
@@ -69,12 +69,19 @@ test('the planet splits along deep branching faults and leaves the interior clea
     if (reach < 330) deep = false;
   }
   assert.ok(branches >= 3);
+  assert.ok(firstParticle > 0 && firstParticle < indices.length && firstParticle % 3 === 0);
   const slabs = new Set<number>();
   let bottom = Infinity,
     lit = 0,
     dark = 0;
   for (let k = 0; k < vertices.length; k += stride) {
     const kind = vertices[k + 11];
+    // The last index span may be submitted by itself. The moving city
+    // slabs need clearance for the full (15,7,8) orbital drift.
+    if (kind !== -10) {
+      const reach = Math.hypot(vertices[k], vertices[k + 1], vertices[k + 2]);
+      assert.ok(reach + (kind === -12 ? Math.hypot(15, 7, 8) : 0) < CITY_SPHERE);
+    }
     if (kind === -12) slabs.add(vertices[k + 13]);
     if (kind === -8) bottom = Math.min(bottom, vertices[k + 1]);
     if (kind !== -11 || vertices[k + 1] < 0) continue;
@@ -88,6 +95,7 @@ test('the planet splits along deep branching faults and leaves the interior clea
   for (let k = 0; k < indices.length; k += 3) {
     const first = indices[k] * stride;
     const kind = vertices[first + 11];
+    assert.equal(kind === -10, k >= firstParticle);
     if (kind !== -12 && kind !== -10) continue;
     for (let j = 1; j < 3; j++) {
       const vertex = indices[k + j] * stride;
