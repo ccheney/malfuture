@@ -30,7 +30,8 @@ import {
 import { getBonusIconSvg, type BonusIconKind } from './bonusIcons.js';
 import { getLocalizedFactionShort } from '../i18n/catalogFormat.js';
 import { t } from '../i18n/format.js';
-import { formatDisasterLabel } from '../i18n/simFormat.js';
+import { vortex } from '../game/sim/fieldDisasters.js';
+import { formatDisasterLabel, formatDisasterSubtitle } from '../i18n/simFormat.js';
 
 export type CacheMutatorMode = 'off' | 'standard' | 'chaos';
 export type DisasterMutatorMode = 'off' | 'rare' | 'standard' | 'chaos';
@@ -1846,7 +1847,8 @@ export class ExpansionHud extends CachedDomController {
       return;
     }
 
-    const hud = typeof disasters.getHudState === 'function' ? disasters.getHudState() : disasters;
+    const summary = typeof disasters.getHudState === 'function' ? disasters.getHudState() : disasters;
+    const hud = summary.active ?? summary;
     const phase = hud.phase || disasters.phase || 'idle';
     const type = hud.activeType || hud.type || hud.kind || disasters.activeType || '';
     const ionActive = Boolean(hud.ionStormActive ?? disasters.ionStormActive);
@@ -1859,7 +1861,19 @@ export class ExpansionHud extends CachedDomController {
     let pct = 100;
     let target = hud.impactTarget || disasters.impactTarget || null;
 
-    if (phase === 'warning' || (type === 'orbital' && phase === 'impact') || hud.reentryWarning) {
+    if (type === 'meteor_shower' || type === 'gravity_vortex') {
+      const rain = type === 'meteor_shower';
+      mode = rain ? 'kind-reentry' : 'kind-ion';
+      title = formatDisasterLabel(type);
+      sub = formatDisasterSubtitle(type);
+      timerText = Math.ceil(hud.timeLeft) + 's';
+      pct = clamp((100 * hud.timeLeft) / Math.max(1, hud.duration), 0, 100);
+      target = rain ? { x: hud.wx, z: hud.wz } : vortex(hud);
+    } else if (
+      phase === 'warning' ||
+      ((type === 'orbital' || type === 'orbital_crash') && phase === 'impact') ||
+      hud.reentryWarning
+    ) {
       mode = 'kind-reentry';
       const rem = Math.max(0, Number(hud.timeLeft ?? hud.warningTimer ?? disasters.warningTimer ?? 0));
       const total = Math.max(1, Number(hud.duration ?? hud.warningDuration ?? 12));
@@ -1881,7 +1895,7 @@ export class ExpansionHud extends CachedDomController {
       const rem = Math.max(0, Number(hud.ionStormTimer ?? hud.timeLeft ?? disasters.ionStormTimer ?? 0));
       const total = Math.max(1, Number(hud.duration ?? 45));
       title = formatDisasterLabel('ion_storm');
-      sub = t('uiHud.cataclysm.ionSub', undefined, 'GUNSHIPS -45% · DRONE RANGE -35% · VOLTAIC 2×');
+      sub = t('uiHud.cataclysm.ionSub', undefined, 'AIRCRAFT -45% · DRONE RANGE -35% · VOLTAIC 2×');
       timerText = `${Math.ceil(rem)}s`;
       pct = clamp((rem / total) * 100, 0, 100);
       target = null;

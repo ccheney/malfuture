@@ -3,6 +3,7 @@
  * Renders terrain biomes, Vitrix crystal blooms, Fog of War shroud, team units/buildings,
  * alert ping rings, and live white camera frustum trapezoid.
  */
+import { vortex, meteor, METEORS, fieldProgress } from '../game/sim/fieldDisasters.js';
 import type { GauntletCheckpoint, GauntletObjective, SimulationLike, WaveSurvivalSnapshot } from '../game/types.js';
 import { traceOrderTicks } from './unitGlints.js';
 import { satScanField } from '../engine/render/satScan.js';
@@ -2610,12 +2611,46 @@ export class MinimapController {
   _drawOrbitalWarning(ctx: CanvasRenderingContext2D, sim: MinimapSimLike, W: number, H: number, timeSec: number): void {
     const d = sim.disasters || sim.disasterSystem || null;
     if (!d) return;
-    const vis = typeof d.getVisualState === 'function' ? d.getVisualState() : d;
+    const summary = typeof d.getVisualState === 'function' ? d.getVisualState() : d;
+    const vis = summary.activeDisaster ?? summary;
+    if (vis.type === 'meteor_shower' || vis.type === 'gravity_vortex') {
+      const progress = fieldProgress(vis);
+      ctx.save();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = vis.type === 'meteor_shower' ? '#ffbc42' : '#82edff';
+      if (vis.type === 'meteor_shower') {
+        for (let i = 0; i < METEORS; i++) {
+          const p = meteor(vis, i),
+            left = (p.at - progress) * vis.duration;
+          if (left < 0 || left > 3.3) continue;
+          const x = (p.x * W) / WORLD_SIZE,
+            y = (p.z * H) / WORLD_SIZE;
+          ctx.beginPath();
+          ctx.moveTo(x - 3, y - 3);
+          ctx.lineTo(x + 3, y + 3);
+          ctx.moveTo(x + 3, y - 3);
+          ctx.lineTo(x - 3, y + 3);
+          ctx.stroke();
+        }
+      } else {
+        const head = vortex(vis);
+        ctx.beginPath();
+        for (let i = 0; i <= 12; i++) {
+          const p = vortex(vis, progress + ((1 - progress) * i) / 12);
+          ctx.lineTo((p.x * W) / WORLD_SIZE, (p.z * H) / WORLD_SIZE);
+        }
+        ctx.stroke();
+        ctx.fillStyle = '#ae89ff';
+        ctx.fillRect((head.x * W) / WORLD_SIZE - 2.5, (head.z * H) / WORLD_SIZE - 2.5, 5, 5);
+      }
+      ctx.restore();
+      return;
+    }
     const phase = vis.phase || d.phase || 'idle';
     const type = vis.activeType || vis.type || vis.kind || d.activeType || '';
     const isOrbital =
       phase === 'warning' ||
-      (phase === 'impact' && (type === 'orbital' || type === '' || vis.impactTarget)) ||
+      (phase === 'impact' && (type === 'orbital' || type === 'orbital_crash' || type === '' || vis.impactTarget)) ||
       Boolean(vis.reentryWarning);
     if (!isOrbital) return;
 

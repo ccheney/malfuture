@@ -44,6 +44,7 @@ import unitFinish from './shaders/unitFinish.glsl?raw';
 import buildingLight from './shaders/buildingLight.glsl?raw';
 import fracture from './shaders/fracture.glsl?raw';
 import celEffects from './shaders/celEffects.glsl?raw';
+import cataclysm from './shaders/cataclysm.glsl?raw';
 import blast from './shaders/blast.glsl?raw';
 import fxOverlayFs from './shaders/fxOverlay.frag?raw';
 import unitOutlineVs from './shaders/unitOutline.vert?raw';
@@ -98,6 +99,7 @@ export const FX_OVERLAY_FS: string = withCommonLighting(fxOverlayFs)
   .replace('// @include ./groundMarkers.glsl', groundMarkers)
   .replace('// @include ./celEffects.glsl', celEffects)
   .replace('// @include ./blast.glsl', blast)
+  .replace('// @include ./cataclysm.glsl', cataclysm)
   .replace('// @include ./satScan.glsl', satScan)
   .replace('// @include ./unitStatus.glsl', unitStatus)
   .replace('// @include ./combat.glsl', combat);

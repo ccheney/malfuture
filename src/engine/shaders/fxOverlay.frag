@@ -142,6 +142,7 @@ float siteMarkingPaint(int kind, vec2 p, float variant) {
 
 // @include ./celEffects.glsl
 // @include ./blast.glsl
+// @include ./cataclysm.glsl
 // @include ./satScan.glsl
 // @include ./unitStatus.glsl
 // @include ./combat.glsl
@@ -162,7 +163,9 @@ void main() {
   float mode = vFlags.z;
   vec3 col = vColor * (1.0 + emissive * 0.65);
 
-  if(mode>75.5 && mode<76.5) {
+  if(mode>79.5 && mode<85.5) {
+    cataclysm(mode,vUv*2.0-1.0,vRadarParam,col,alpha);
+  } else if(mode>75.5 && mode<76.5) {
     vec2 local=vUv*2.0-1.0;
     vec4 metal=texture(uFxNoise,local*0.63+vRadarParam.y);
     float edge=0.64-length(local)+(metal.r-0.5)*0.68;

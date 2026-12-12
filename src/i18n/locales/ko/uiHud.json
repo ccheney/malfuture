@@ -52,7 +52,7 @@
   "uiHud.cataclysm.defaultSub": "궤도 탄착 고정",
   "uiHud.cataclysm.defaultTitle": "궤도 대기권 돌입",
   "uiHud.cataclysm.impact": "충돌!",
-  "uiHud.cataclysm.ionSub": "건십 -45% · 드론 사거리 -35% · 볼타익 2×",
+  "uiHud.cataclysm.ionSub": "항공기 -45% · 드론 사거리 -35% · 볼타익 2×",
   "uiHud.cataclysm.locate": "위치 추적",
   "uiHud.cataclysm.orbitalImpactSub": "지진 충격파 및 스타파이어 균열",
   "uiHud.cataclysm.orbitalImpactTitle": "궤도 드레드노트 충돌",
@@ -1263,5 +1263,6 @@
   "uiHud.worldGraph.breachFallback": "돌파구 {n}",
   "uiHud.worldGraph.districtFallback": "구역 {n}",
   "uiHud.stats.trait.airOnly": "대공 전용",
-  "uiHud.stats.trait.airOnlyTitle": "공중 표적만 공격합니다"
+  "uiHud.stats.trait.airOnlyTitle": "공중 표적만 공격합니다",
+  "uiHud.sites.hullSalvage": "회수차는 선체를 분해하고 견인차는 한 번에 한 짐씩 운반합니다."
 }

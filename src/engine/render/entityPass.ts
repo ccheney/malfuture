@@ -1281,6 +1281,7 @@ export const entityPassMethods = {
     if (scrapModel && Array.isArray(scrapModel.parts)) {
       for (let i = 0; i < scrapFields.length; i++) {
         const sf = scrapFields[i];
+        if (sf?.hulkPieceId != null) continue;
         if (!sf) continue;
         const wx = sf.x ?? ((sf.tx ?? 0) + 0.5) * TILE_SIZE;
         const wz = sf.z ?? ((sf.tz ?? 0) + 0.5) * TILE_SIZE;

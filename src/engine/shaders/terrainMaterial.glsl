@@ -186,5 +186,15 @@ vec3 seepSurface(vec2 world, vec2 dx, vec2 dy, float shore, float surge, bool so
   color = mix(color, mix(froth, vec3(1.0), 0.72), bubbles.z);
   float light = 0.085 + 0.12 * film + 0.105 * oil + 0.24 * rim + 0.13 * foam + 0.08 * scum;
   glow = (seep * light * (1.0 - 0.83 * bubbles.x) + froth * bubbles.z * 0.47) * (1.0 + 0.24 * surge);
+  if(surge>.001) {
+    // Evaporating tide lines ride the existing warped current, including at distant fords.
+    float front=sin(.44*world.x-.31*world.y+current.x*6.+liquid.r*5.-uTime*2.6);
+    float vein=1.-smoothstep(.03,.13+aa,abs(front+.42*current.y-.29));
+    float boil=smoothstep(.4,.61,liquid.r+current.y*.14+.2*front);
+    vec3 edgeCol=solar?vec3(.59,1.04,.87):vec3(.91,1.08,.23);
+    color=mix(color,well*.54,surge*(1.-boil)*.63);
+    color=mix(color,edgeCol,surge*(.46*vein+.23*boil+.23*foam));
+    glow+=edgeCol*surge*(.23*vein+.071*boil);
+  }
   return color;
 }

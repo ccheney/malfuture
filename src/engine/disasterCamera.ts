@@ -49,7 +49,7 @@ interface ActiveDisasterLike {
   wz?: number;
   corridorStart?: CorridorPointLike | null;
   corridorEnd?: CorridorPointLike | null;
-  freighterPos?: { progress?: number } | null;
+  freighterPos?: { progress?: number; x?: number; y?: number; z?: number } | null;
 }
 
 export interface DisasterSystemCameraLike {
@@ -66,6 +66,7 @@ export interface DisasterCameraTakeover {
   focusX: number;
   focusZ: number;
   targetHeight: number;
+  flight?: ActiveDisasterLike['freighterPos'];
 }
 
 function clampNum(v: number, lo: number, hi: number): number {
@@ -130,6 +131,7 @@ export function resolveDisasterCameraTakeover(
   const cin = disasters.cinematic;
   if (cin && cin.active && (cin.timeLeft ?? 0) > 0) {
     const res = out ?? ({} as DisasterCameraTakeover);
+    res.flight = disasters.activeDisaster?.freighterPos;
     res.mode = 'cinematic';
     res.kind = cin.type || cin.kind || 'orbital_crash';
     res.label = cin.label || cin.title || '';
@@ -154,6 +156,7 @@ export function resolveDisasterCameraTakeover(
   const lo = FOCUS_EDGE_MARGIN;
   const hi = Number.isFinite(worldSize) ? (worldSize as number) - FOCUS_EDGE_MARGIN : Infinity;
   const res = out ?? ({} as DisasterCameraTakeover);
+  res.flight = d.freighterPos;
   res.mode = 'camera';
   res.kind = 'orbital_crash';
   res.label = d.label || 'DREADNOUGHT FALL';
@@ -166,6 +169,7 @@ export function resolveDisasterCameraTakeover(
 
 /** The pose a takeover holds the camera at, smoothed toward the focus. */
 export interface DisasterCameraPose {
+  elevation: number;
   goalX: number;
   goalZ: number;
   goalHeight: number;
@@ -177,6 +181,8 @@ export interface DisasterCameraPose {
 
 /** The camera fields a takeover drives. `RTSCamera` satisfies it. */
 export interface DisasterTakeoverCamera {
+  focusElevation?: number;
+  readonly reducedMotion?: boolean;
   targetX: number;
   targetZ: number;
   goalTargetX: number;
@@ -193,6 +199,7 @@ export interface DisasterTakeoverCamera {
 /** Start a takeover from where the camera is now. */
 export function beginDisasterCameraPose(camera: DisasterTakeoverCamera): DisasterCameraPose {
   return {
+    elevation: camera.focusElevation ?? 0,
     goalX: camera.goalTargetX,
     goalZ: camera.goalTargetZ,
     goalHeight: camera.goalHeight,
@@ -218,9 +225,14 @@ export function stepDisasterCameraPose(
   if (running && dt > 0) {
     const trackBlend = clampNum(1 - Math.exp(-dt * TAKEOVER_TRACK_RATE), 0, 1);
     const followBlend = clampNum(1 - Math.exp(-dt * TAKEOVER_FOLLOW_RATE), 0, 1);
-    const gx = clampNum(takeover.focusX, camera.worldMin, camera.worldMax);
-    const gz = clampNum(takeover.focusZ, camera.worldMin, camera.worldMax);
-    const gh = clampNum(takeover.targetHeight, camera.minHeight, camera.maxHeight);
+    // Follow the actual reentry altitude. A ground-only camera looks under
+    // the hull until the last second, especially when facing up the corridor.
+    const flight = camera.reducedMotion ? null : takeover.flight;
+    const altitude = flight?.y ?? 0;
+    pose.elevation += ((Number.isFinite(altitude) ? altitude : 0) - pose.elevation) * followBlend;
+    const gx = clampNum(flight?.x ?? takeover.focusX, camera.worldMin, camera.worldMax);
+    const gz = clampNum(flight?.z ?? takeover.focusZ, camera.worldMin, camera.worldMax);
+    const gh = clampNum(flight ? 100 : takeover.targetHeight, camera.minHeight, camera.maxHeight);
     pose.goalX += (gx - pose.goalX) * trackBlend;
     pose.goalZ += (gz - pose.goalZ) * trackBlend;
     pose.goalHeight += (gh - pose.goalHeight) * trackBlend;
@@ -228,6 +240,7 @@ export function stepDisasterCameraPose(
     pose.z += (pose.goalZ - pose.z) * followBlend;
     pose.height += (pose.goalHeight - pose.height) * followBlend;
   }
+  camera.focusElevation = pose.elevation;
   snapCameraFocus(camera, pose.x, pose.z, pose.height);
   // Heading is held at the goal it had when the takeover began; the camera eases onto it as usual.
   camera.goalYaw = pose.yaw;

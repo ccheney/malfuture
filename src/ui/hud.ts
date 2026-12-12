@@ -175,6 +175,8 @@ export interface WaveTrackerViewState {
 
 const SIEGE_EVENT_BADGES: Readonly<Record<string, { key: string; label: string; tone: 'warn' | 'danger' | 'ok' }>> =
   Object.freeze({
+    meteor_shower: { key: 'sim.disaster.meteor_shower.label', label: 'METEOR SHOWER', tone: 'danger' },
+    gravity_vortex: { key: 'sim.disaster.gravity_vortex.label', label: 'GRAVITY VORTEX', tone: 'danger' },
     ion_storm: { key: 'uiHud.siege.event.ionStorm', label: 'ION STORM', tone: 'danger' },
     acid_surge: { key: 'uiHud.siege.event.acidSurge', label: 'ACID SURGE', tone: 'danger' },
     orbital_crash: { key: 'uiHud.siege.event.orbitalCrash', label: 'ORBITAL CRASH', tone: 'danger' },
@@ -476,6 +478,20 @@ export class SiegeCueTracker {
         string,
         { title: string; subtitle: string; tone: string; sfx: string; sev: 'normal' | 'alert' | 'critical' }
       > = {
+        meteor_shower: {
+          title: t('sim.disaster.meteor_shower.label'),
+          subtitle: t('sim.disaster.meteor_shower.subtitle'),
+          tone: 'alert',
+          sfx: 'ion_thunder',
+          sev: 'critical',
+        },
+        gravity_vortex: {
+          title: t('sim.disaster.gravity_vortex.label'),
+          subtitle: t('sim.disaster.gravity_vortex.subtitle'),
+          tone: 'alert',
+          sfx: 'ion_thunder',
+          sev: 'critical',
+        },
         ion_storm: {
           title: t('uiHud.siegeCue.event.ionStormTitle', undefined, '⚡ ION STORM SURGE — [B] JUMP'),
           subtitle: t('uiHud.siegeCue.event.ionStormSub', undefined, 'Electromagnetic storm sweeping ingress sector.'),

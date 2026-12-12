@@ -131,6 +131,12 @@ export const SIM_TEXT_TEMPLATES: Readonly<Record<string, string>> = Object.freez
   'doomsday.wonderStage': '{team}: {wonder} STAGE {stage}/3',
 
   // Disasters
+  'disaster.meteor_shower.label': 'METEOR SHOWER',
+  'disaster.meteor_shower.subtitle': 'Nine impacts · Clear the marked ground',
+  'disaster.meteor_shower.alert': 'Meteor shower inbound. Leave the impact zones.',
+  'disaster.gravity_vortex.label': 'GRAVITY VORTEX',
+  'disaster.gravity_vortex.subtitle': 'Moving EMP field · Aircraft vulnerable',
+  'disaster.gravity_vortex.alert': 'Gravity vortex approaching. Pulses disable nearby units.',
   'disaster.orbital_crash.label': 'DREADNOUGHT FALL',
   'disaster.orbital_crash.subtitle': 'ORBITAL DREADNOUGHT ENTERING ATMOSPHERE — ALL COMMANDS LOCKED',
   'disaster.orbital_crash.warning': 'CATACLYSM ALERT: Orbital Dreadnought reentry detected!',
@@ -138,7 +144,7 @@ export const SIM_TEXT_TEMPLATES: Readonly<Record<string, string>> = Object.freez
   'disaster.orbital_crash.relicAlert': 'SINGULARITY CORE EXPOSED IN DREADNOUGHT WRECKAGE!',
   'disaster.ion_storm.label': 'VITRIX ION STORM',
   'disaster.ion_storm.subtitle': 'ELECTROMAGNETIC ION STORM ERUPTING — ALL COMMANDS LOCKED',
-  'disaster.ion_storm.alert': 'ION STORM ACTIVE: Gunships slowed, Drone Sorties disrupted, Voltaic crystals surging!',
+  'disaster.ion_storm.alert': 'ION STORM ACTIVE: Aircraft slowed, Drone Sorties disrupted, Voltaic crystals surging!',
   'disaster.acid_surge.label': 'ACID SEEP SURGE',
   'disaster.acid_surge.subtitle': 'ACID SEEP SURGE RISING — ALL COMMANDS LOCKED',
   'disaster.acid_surge.alert': 'ACID SEEP SURGE: Lowlands flooding! Vitrix crystal fields hyper-blooming!',

@@ -2,6 +2,7 @@
  * Harvester and Salvager state machines, crystal/scrap targeting, and dropoff pathfinding recovery.
  */
 
+import { debitHull } from './hulkSalvage.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../../engine/math.js';
 import { FACILITY_TIERS, UNITS } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE, getCrystalMaxAmount } from '../crystalSim.js';
@@ -1009,10 +1010,12 @@ export const harvesterMethods = {
           u.harvestAccum -= want;
           u.cargo += want;
           field.amount = Math.max(0, field.amount - want);
+          if (field.hulkPieceId != null) debitHull(this, field, want);
           if (field.isWreckagePile) {
             this.waveSurvival?.onWreckageReclaimed?.(u.team, want);
           }
-          if (field.amount <= 0 && field.isWreckagePile) {
+          // Keep depleted hull access points for fog-of-war memory.
+          if (field.amount <= 0 && field.isWreckagePile && field.hulkPieceId == null) {
             const removeIdx = fieldIdx >= 0 ? fieldIdx : this.scrapFields.indexOf(field);
             if (removeIdx >= 0) this.scrapFields.splice(removeIdx, 1);
             this.scrapFieldById.delete(field.id);

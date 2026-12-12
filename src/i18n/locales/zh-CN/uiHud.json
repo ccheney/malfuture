@@ -52,7 +52,7 @@
   "uiHud.cataclysm.defaultSub": "坠落弹道已锁定",
   "uiHud.cataclysm.defaultTitle": "轨道再入警报",
   "uiHud.cataclysm.impact": "撞击！",
-  "uiHud.cataclysm.ionSub": "炮艇 -45% · 无人机射程 -35% · 电弧 2×",
+  "uiHud.cataclysm.ionSub": "飞行器 -45% · 无人机射程 -35% · 电弧 2×",
   "uiHud.cataclysm.locate": "定位",
   "uiHud.cataclysm.orbitalImpactSub": "地震冲击波与星焰裂隙爆发",
   "uiHud.cataclysm.orbitalImpactTitle": "轨道无畏舰撞击",
@@ -1263,5 +1263,6 @@
   "uiHud.worldGraph.breachFallback": "缺口 {n}",
   "uiHud.worldGraph.districtFallback": "街区 {n}",
   "uiHud.stats.trait.airOnly": "仅对空",
-  "uiHud.stats.trait.airOnlyTitle": "仅攻击空中目标"
+  "uiHud.stats.trait.airOnlyTitle": "仅攻击空中目标",
+  "uiHud.sites.hullSalvage": "回收车可拆解舰体，牵引车每次运走一批残骸。"
 }

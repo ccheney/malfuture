@@ -13,7 +13,7 @@
   "sim.disaster.orbital_crash.relicAlert": "드레드노트 잔해에서 특이점 코어가 노출되었습니다!",
   "sim.disaster.ion_storm.label": "비트릭스 이온 폭풍",
   "sim.disaster.ion_storm.subtitle": "전자기 이온 폭풍 발생 — 모든 명령 잠금",
-  "sim.disaster.ion_storm.alert": "이온 폭풍 활성: 건십 감속, 드론 출격 교란, 볼타익 결정 급증!",
+  "sim.disaster.ion_storm.alert": "이온 폭풍 활성: 항공기 감속, 드론 출격 교란, 볼타익 결정 급증!",
   "sim.disaster.acid_surge.label": "산성 침출 범람",
   "sim.disaster.acid_surge.subtitle": "산성 침출 수위 상승 — 모든 명령 잠금",
   "sim.disaster.acid_surge.alert": "산성 침출 범람: 저지대 침수! 비트릭스 결정 지대 급속 증식!",
@@ -164,5 +164,11 @@
   "sim.popup.waystation": "중간역 점령!",
   "sim.popup.cargo": "화물 합금 +{amount}!",
   "sim.popup.supply": "+180 VTX / 합금 +65",
-  "sim.popup.resonator": "공명기 점령!"
+  "sim.popup.resonator": "공명기 점령!",
+  "sim.disaster.meteor_shower.label": "유성우",
+  "sim.disaster.meteor_shower.subtitle": "9회 충돌 · 표시 구역에서 대피",
+  "sim.disaster.meteor_shower.alert": "유성우 접근 중. 충돌 지점에서 대피하십시오.",
+  "sim.disaster.gravity_vortex.label": "중력 소용돌이",
+  "sim.disaster.gravity_vortex.subtitle": "이동 EMP 지대 · 항공기 주의",
+  "sim.disaster.gravity_vortex.alert": "중력 소용돌이 접근 중. 펄스가 주변 유닛을 마비시킵니다."
 }

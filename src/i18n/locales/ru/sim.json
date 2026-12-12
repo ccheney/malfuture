@@ -13,7 +13,7 @@
   "sim.disaster.orbital_crash.relicAlert": "В ОБЛОМКАХ ДРЕДНОУТА ОБНАРУЖЕНО ЯДРО СИНГУЛЯРНОСТИ!",
   "sim.disaster.ion_storm.label": "ИОННАЯ БУРЯ ВИТРИКСА",
   "sim.disaster.ion_storm.subtitle": "ЭЛЕКТРОМАГНИТНАЯ ИОННАЯ БУРЯ — КОМАНДЫ ЗАБЛОКИРОВАНЫ",
-  "sim.disaster.ion_storm.alert": "ИОННАЯ БУРЯ: Ганшипы замедлены, вылеты дронов нарушены, вольтаик-кристаллы растут!",
+  "sim.disaster.ion_storm.alert": "ИОННАЯ БУРЯ: Самолёты замедлены, вылеты дронов нарушены, вольтаик-кристаллы растут!",
   "sim.disaster.acid_surge.label": "КИСЛОТНЫЙ ПАВОДОК",
   "sim.disaster.acid_surge.subtitle": "КИСЛОТНЫЙ ПАВОДОК ПОДНИМАЕТСЯ — КОМАНДЫ ЗАБЛОКИРОВАНЫ",
   "sim.disaster.acid_surge.alert": "КИСЛОТНЫЙ ПАВОДОК: Низины затоплены! Кристаллы витрикса бурно разрастаются!",
@@ -164,5 +164,11 @@
   "sim.popup.waystation": "СТАНЦИЯ ЗАХВАЧЕНА!",
   "sim.popup.cargo": "+{amount} СПЛАВА ИЗ ГРУЗА!",
   "sim.popup.supply": "+180 VTX / +65 СПЛАВА",
-  "sim.popup.resonator": "РЕЗОНАТОР ЗАХВАЧЕН!"
+  "sim.popup.resonator": "РЕЗОНАТОР ЗАХВАЧЕН!",
+  "sim.disaster.meteor_shower.label": "МЕТЕОРИТНЫЙ ДОЖДЬ",
+  "sim.disaster.meteor_shower.subtitle": "Девять ударов · Покиньте отмеченные зоны",
+  "sim.disaster.meteor_shower.alert": "Приближаются метеориты. Покиньте зону ударов.",
+  "sim.disaster.gravity_vortex.label": "ГРАВИТАЦИОННЫЙ ВИХРЬ",
+  "sim.disaster.gravity_vortex.subtitle": "Подвижное поле ЭМИ · Авиация уязвима",
+  "sim.disaster.gravity_vortex.alert": "Приближается вихрь. Импульсы отключают технику поблизости."
 }

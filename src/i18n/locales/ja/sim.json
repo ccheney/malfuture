@@ -13,7 +13,7 @@
   "sim.disaster.orbital_crash.relicAlert": "ドレッドノート残骸からシンギュラリティ・コアが露出！",
   "sim.disaster.ion_storm.label": "ヴィトリクス・イオン嵐",
   "sim.disaster.ion_storm.subtitle": "電磁イオン嵐発生 — 全コマンドロック",
-  "sim.disaster.ion_storm.alert": "イオン嵐発生中：ガンシップ減速、ドローン出撃妨害、ボルタイク結晶が急増殖！",
+  "sim.disaster.ion_storm.alert": "イオン嵐発生中：航空機減速、ドローン出撃妨害、ボルタイク結晶が急増殖！",
   "sim.disaster.acid_surge.label": "酸性浸出氾濫",
   "sim.disaster.acid_surge.subtitle": "酸性浸出の水位上昇中 — 全コマンドロック",
   "sim.disaster.acid_surge.alert": "酸性浸出氾濫：低地が浸水！ヴィトリクス結晶地帯が急速増殖！",
@@ -164,5 +164,11 @@
   "sim.popup.waystation": "中継駅占領！",
   "sim.popup.cargo": "貨物の合金+{amount}！",
   "sim.popup.supply": "+180 VTX / 合金+65",
-  "sim.popup.resonator": "共鳴器占領！"
+  "sim.popup.resonator": "共鳴器占領！",
+  "sim.disaster.meteor_shower.label": "隕石群",
+  "sim.disaster.meteor_shower.subtitle": "着弾9回 · 予告地点から退避",
+  "sim.disaster.meteor_shower.alert": "隕石群が接近中。落下地点から退避。",
+  "sim.disaster.gravity_vortex.label": "重力渦",
+  "sim.disaster.gravity_vortex.subtitle": "移動するEMP圏 · 航空機は特に危険",
+  "sim.disaster.gravity_vortex.alert": "重力渦が接近中。パルスで周囲のユニットが停止。"
 }

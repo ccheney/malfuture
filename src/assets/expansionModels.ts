@@ -3,6 +3,7 @@
  * Uses MeshBuilder 14-float flat-shaded comic vertex layout and PALETTE materials.
  */
 
+import { buildDreadnought } from './environment/dreadnought.js';
 import { relicSites } from './environment/sites/relics.js';
 import { supplyCaches } from './environment/sites/caches.js';
 import { securitySites } from './environment/sites/security.js';
@@ -31,6 +32,17 @@ const M: Record<string, MaterialDef> = {
 
 export const EXPANSION_MODEL_IDS: string[] = [
   'orbital_freighter',
+  'hull_load',
+  'falling_slag',
+  'salvage_bow',
+  'salvage_bow_port',
+  'salvage_bow_starboard',
+  'salvage_mid',
+  'salvage_mid_port',
+  'salvage_mid_starboard',
+  'salvage_stern',
+  'salvage_stern_port',
+  'salvage_stern_starboard',
   'crashed_hulk_bow',
   'crashed_hulk_mid',
   'crashed_hulk_stern',
@@ -111,41 +123,6 @@ function addHazardChevronStrip(
 /* ============================================================================
  * ORBITAL FREIGHTER + 3-PIECE CRASHED HULK
  * ==========================================================================*/
-
-function buildOrbitalFreighter() {
-  const body = new MeshBuilder();
-  // Massive armored dreadnought hull spine aligned along +Z (length ~14u)
-  body.addBeveledBox(0, 0.2, 0, 3.2, 1.8, 10.6, 0.28, M.steel);
-  body.addBeveledBox(0, 0.4, 0.4, 2.4, 1.4, 9.2, 0.22, M.gunmetal);
-  // Sloped armored prow + burning atmospheric entry heat shield
-  body.addPrism(0, 0.0, 6.4, 4, 0.9, 2.2, 3.2, { ...M.gunmetal, axis: 'z', aspectX: 1.25, aspectZ: 0.72 });
-  body.addPrism(0, -0.15, 7.6, 4, 0.5, 1.4, 1.6, { ...M.orangeGlow, axis: 'z', aspectX: 1.2, aspectZ: 0.65 });
-  // Superstructure bridge & dorsal armored ribs
-  body.addBeveledBox(0, 1.55, -1.8, 1.8, 1.1, 3.4, 0.14, M.chalk);
-  body.addBox(0, 1.68, -0.1, 1.4, 0.26, 0.24, M.amberGlow);
-  for (let z = -3.8; z <= 3.6; z += 1.85) {
-    body.addBeveledBox(0, 1.18, z, 2.9, 0.35, 0.62, 0.06, M.rust);
-    body.addBox(0, 0.35, z, 3.35, 0.16, 0.45, M.orangeGlow);
-  }
-  // Swept heavy stabilizer wings + outrigger cargo sponsons
-  for (const sx of [-1, 1]) {
-    body.addBeveledBox(sx * 2.55, 0.05, -0.8, 2.4, 0.42, 5.2, 0.08, {
-      ...M.gunmetal,
-      rot: [0, -sx * 0.18, -sx * 0.12],
-    });
-    body.addBeveledBox(sx * 3.65, -0.05, -1.6, 0.85, 0.85, 3.6, 0.1, M.rust);
-    // Twin rear plasma engine pods
-    body.addCylinder(sx * 1.45, 0.3, -5.6, 0.62, 0.78, 2.2, 10, { ...M.steel, axis: 'z' });
-    body.addCylinder(sx * 1.45, 0.3, -6.7, 0.48, 0.56, 0.45, 10, { ...M.amberGlow, axis: 'z' });
-    body.addCylinder(sx * 2.55, 0.05, -5.1, 0.44, 0.55, 1.8, 8, { ...M.steel, axis: 'z' });
-    body.addCylinder(sx * 2.55, 0.05, -6.0, 0.34, 0.42, 0.35, 8, { ...M.orangeGlow, axis: 'z' });
-  }
-  // Underside cargo bay & glowing re-entry plasma belly plates
-  body.addBeveledBox(0, -0.78, 0.2, 2.3, 0.45, 8.2, 0.08, M.rust);
-  body.addBox(0, -0.95, 1.8, 1.7, 0.16, 4.6, M.orangeGlow);
-
-  return makeModel('orbital_freighter', { body: makePart(body) });
-}
 
 function buildCrashedHulkBow() {
   const body = new MeshBuilder();
@@ -327,7 +304,7 @@ function buildCollapsibleGantry() {
 
 export function buildExpansionModels(): ModelMap<CpuMesh> {
   return {
-    orbital_freighter: buildOrbitalFreighter(),
+    ...buildDreadnought(),
     crashed_hulk_bow: buildCrashedHulkBow(),
     crashed_hulk_mid: buildCrashedHulkMid(),
     crashed_hulk_stern: buildCrashedHulkStern(),

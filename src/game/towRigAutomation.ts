@@ -143,18 +143,6 @@ interface TowAutoBuilding {
   [key: string]: unknown;
 }
 
-interface TowAutoHulk {
-  id: number;
-  x?: number;
-  z?: number;
-  wx?: number;
-  wz?: number;
-  hp?: number;
-  scrapped?: boolean;
-  salvaged?: boolean;
-  [key: string]: unknown;
-}
-
 export interface TowAutoSim {
   tick?: number;
   time?: number;
@@ -166,7 +154,7 @@ export interface TowAutoSim {
   units?: TowAutoUnit[];
   buildings?: TowAutoBuilding[];
   wreckage?: Array<{ id: number; x: number; z: number; [key: string]: unknown }>;
-  disasters?: { crashedHulks?: TowAutoHulk[]; [key: string]: unknown } | null;
+  scrapFields?: Array<{ x: number; z: number; amount?: number; hulkPieceId?: number }>;
   unitById?: Map<number, TowAutoUnit>;
   isAllyTeam?: (a: number, b: number) => boolean;
   isEnemyTeam?: (a: number, b: number) => boolean;
@@ -257,10 +245,6 @@ function buildingEdgeDist(x: number, z: number, b: TowAutoBuilding): number {
   const halfW = (b.w || 2) * TILE_SIZE * 0.5;
   const halfH = (b.h || 2) * TILE_SIZE * 0.5;
   return Math.hypot(Math.max(0, Math.abs(x - b.x) - halfW), Math.max(0, Math.abs(z - b.z) - halfH));
-}
-
-function hulkPos(h: TowAutoHulk): { x: number; z: number } {
-  return { x: finiteOr(h.x, finiteOr(h.wx, 0)), z: finiteOr(h.z, finiteOr(h.wz, 0)) };
 }
 
 function isFiniteNumber(n: unknown): n is number {
@@ -867,12 +851,8 @@ export class TowRigAutomation {
       if (w && seen(w.x, w.z)) return { kind: 'wreck', id, key: towTargetKey('wreck', id), x: w.x, z: w.z };
       if (kind === 'wreck') return null;
     }
-    const h = (sim.disasters?.crashedHulks || []).find(
-      (item) => item && item.id === id && !item.scrapped && !item.salvaged && (item.hp ?? 1) > 0
-    );
-    if (!h) return null;
-    const p = hulkPos(h);
-    if (!seen(p.x, p.z)) return null;
+    const p = sim.scrapFields?.find((sf) => sf.hulkPieceId === id && (sf.amount ?? 0) > 0);
+    if (!p || !seen(p.x, p.z)) return null;
     return { kind: 'hulk', id, key: towTargetKey('hulk', id), x: p.x, z: p.z };
   }
 
@@ -1073,12 +1053,10 @@ export class TowRigAutomation {
       const w = wrecks[i];
       if (w) consider({ kind: 'wreck', id: w.id, key: towTargetKey('wreck', w.id), x: w.x, z: w.z });
     }
-    const hulks = sim.disasters?.crashedHulks || [];
-    for (let i = 0; i < hulks.length; i++) {
-      const h = hulks[i];
-      if (!h || h.scrapped || h.salvaged || (h.hp ?? 1) <= 0) continue;
-      const p = hulkPos(h);
-      consider({ kind: 'hulk', id: h.id, key: towTargetKey('hulk', h.id), x: p.x, z: p.z });
+    for (const p of sim.scrapFields ?? []) {
+      const id = p.hulkPieceId;
+      if (id == null || !(p.amount ?? 0)) continue;
+      consider({ kind: 'hulk', id, key: towTargetKey('hulk', id), x: p.x, z: p.z });
     }
     if (cands.length === 0) return sent;
 

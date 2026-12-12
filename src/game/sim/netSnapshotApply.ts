@@ -1172,6 +1172,7 @@ export const netSnapshotApplyMethods = {
           maxAmount: row[7] as number,
           isStarter: Boolean(row[8]),
           isWreckagePile: Boolean(row[9]),
+          ...(typeof row[10] === 'number' ? { hulkPieceId: row[10] } : {}),
         };
         nextScrap.push(sf);
         if ((sf.id || 0) >= maxScrapId) maxScrapId = sf.id + 1;

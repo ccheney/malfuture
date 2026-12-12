@@ -1,14 +1,18 @@
 /**
  * Cataclysmic Disasters System (Pillar C):
  * - Configurable cadence via sim.mutators?.disasters ('off' | 'rare' | 'standard' | 'chaos')
- * - Disaster 1: Orbital Derelict Crash ("Dreadnought Fall") -> 12s warning + 3s impact,
- *               11.5-radius crater, 3-piece crashed hulk, Starfire ring, Alloy Caches, Singularity Core
- * - Disaster 2: Vitrix Ion Storm (45s) -> forked lightning, -45% gunship speed + hover jitter,
+ * - Dreadnought Fall -> 8s warning, reentry, impact and reactor breach,
+ *               18-radius crater, 3-piece crashed hulk, Starfire ring, Alloy Caches, Singularity Core
+ * - Vitrix Ion Storm (45s) -> forked lightning, -45% gunship speed + hover jitter,
  *               -35% hive/swarmer sortie range, minimap static, 2x Voltaic spread
- * - Disaster 3: Acid Seep Surge (60s) -> +1.0 acidLevelOffset, flood damage on low seep/ford tiles,
+ * - Acid Seep Surge (60s) -> +1.0 acidLevelOffset, flood damage on low seep/ford tiles,
  *               hyper-blooms adjacent Vitrix crystal fields
+ * - Meteor shower and gravity vortex cross a visible corridor while commands stay available.
  */
 
+import { seedHullSalvage } from './sim/hulkSalvage.js';
+import type { SimScrapField } from './simulation.js';
+import { advanceField, fieldProgress, VORTEX_RADIUS } from './sim/fieldDisasters.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, SeededRNG } from '../engine/math.js';
 import { BIOME, getSpawnZoneBounds } from './mapGen.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, detonateCrystalsInRadius } from './crystalSim.js';
@@ -22,6 +26,8 @@ export const DISASTER_TYPES = Object.freeze({
   ORBITAL_CRASH: 'orbital_crash',
   ION_STORM: 'ion_storm',
   ACID_SURGE: 'acid_surge',
+  METEOR_SHOWER: 'meteor_shower',
+  GRAVITY_VORTEX: 'gravity_vortex',
 } as const);
 
 export type DisasterType = (typeof DISASTER_TYPES)[keyof typeof DISASTER_TYPES];
@@ -170,6 +176,7 @@ export interface ActiveDisasterState {
 }
 
 export interface CrashedHulkPiece {
+  towId?: number;
   part: string;
   x: number;
   y: number;
@@ -269,6 +276,8 @@ export interface DisasterHistoryEntry {
 }
 
 export interface DisasterSimLike extends Omit<SimulationLike, 'map' | 'caches' | 'relics'>, WorldAudioAlertHooks {
+  _nextScrapFieldId?: number;
+  scrapFieldById?: Map<number, SimScrapField>;
   seed?: number;
   cameraShake?: number;
   ionStormActive?: boolean;
@@ -294,6 +303,7 @@ export interface DisasterSimLike extends Omit<SimulationLike, 'map' | 'caches' |
   crystalSim?: CrystalSim | null;
   crystalObstructGrid?: Uint8Array | null;
   pathfinder?: {
+    isTileWalkable?: (x: number, z: number) => boolean;
     buildingGrid?: Uint8Array | null;
     propGrid?: Uint8Array | null;
     clearPropTiles?: (tiles: unknown) => void;
@@ -337,6 +347,8 @@ function normalizeDisasterType(raw: unknown): DisasterType | null {
   ) {
     return DISASTER_TYPES.ORBITAL_CRASH;
   }
+  if (k === DISASTER_TYPES.METEOR_SHOWER || k === 'meteors') return DISASTER_TYPES.METEOR_SHOWER;
+  if (k === DISASTER_TYPES.GRAVITY_VORTEX || k === 'vortex') return DISASTER_TYPES.GRAVITY_VORTEX;
   if (k === 'ion_storm' || k === 'ion' || k === 'storm' || k === 'vitrix_ion_storm') {
     return DISASTER_TYPES.ION_STORM;
   }
@@ -804,7 +816,7 @@ export class DisasterSystem {
   }
 
   /**
-   * Explicitly triggers a cataclysmic disaster ('orbital_crash' | 'ion_storm' | 'acid_surge').
+   * Explicitly triggers a cataclysmic disaster.
    * Works even when sim.mutators?.disasters === 'off' for testing/scenarios.
    */
   triggerDisaster(type: string, opts: DisasterTriggerOptions = {}) {
@@ -829,7 +841,22 @@ export class DisasterSystem {
       this._netVer++;
       return this._startAcidSurge(opts);
     }
-    return null;
+    this._netVer++;
+    const rain = resolved === DISASTER_TYPES.METEOR_SHOWER;
+    const d = this._createGlobalDisaster(resolved, getDisasterDefaultLabel(resolved), opts, rain ? 18 : 21, () => {
+      const p = this.pickImpactSpot({ minYardTiles: 23 });
+      return { x: p.wx, z: p.wz };
+    });
+    // Use the same precision as the existing snapshot anchor.
+    d.wx = Math.round(d.wx * 10) / 10;
+    d.wz = Math.round(d.wz * 10) / 10;
+    d.radius = rain ? 35 : VORTEX_RADIUS;
+    this.skyTint = rain ? 'embers' : 'gravity';
+    this.skyTintIntensity = 1;
+    const alert = simText('disaster.' + resolved + '.alert');
+    this._emitAlert(formatSimTextFallback(alert), d.wx, d.wz, 'disaster', null, 7, alert);
+    this._emitAudio(rain ? 'sonic_boom' : 'ion_thunder', { x: d.wx, z: d.wz });
+    return this.getHudState();
   }
 
   _pickAutoDisasterType(): DisasterType {
@@ -846,7 +873,7 @@ export class DisasterSystem {
       this._lastAutoType = chosen;
       return chosen;
     }
-    let pool: DisasterType[] = [DISASTER_TYPES.ORBITAL_CRASH, DISASTER_TYPES.ION_STORM, DISASTER_TYPES.ACID_SURGE];
+    let pool: DisasterType[] = Object.values(DISASTER_TYPES);
     if (this.ionStormBias === 'frequent' || this.ionStormBias === true) {
       pool.push(DISASTER_TYPES.ION_STORM, DISASTER_TYPES.ION_STORM);
     } else if (typeof this.ionStormBias === 'number' && this.ionStormBias > 1) {
@@ -1257,6 +1284,8 @@ export class DisasterSystem {
       sim.nomadic?.recordCataclysm?.(DISASTER_TYPES.ORBITAL_CRASH, tx, tz, wx, wz);
     }
 
+    seedHullSalvage(sim, hulk, () => this._nextHulkId++);
+
     // Spawn 4-6 high-yield Alloy Caches around the crash perimeter
     const cacheCount = this._randInt(4, 6);
     if (sim?.mutators?.caches !== 'off' && typeof sim?.caches?.spawnAlloyCache === 'function') {
@@ -1406,7 +1435,7 @@ export class DisasterSystem {
         const u = sim.units[i];
         if (!u || u.hp <= 0) continue;
 
-        if (u.type === 'gunship') {
+        if (u.flying || u.type === 'gunship') {
           if (!u._ionSpeedApplied) {
             u._preStormSpeed = u.speed;
             u._preStormHoverHeight = u.hoverHeight ?? 3.8;
@@ -2044,10 +2073,15 @@ export class DisasterSystem {
     const d = this.activeDisaster;
     if (d) {
       this._netVer++;
+      const previous = fieldProgress(d);
       d.elapsed += dt;
       d.timeLeft = Math.max(0, d.timeLeft - dt);
 
-      if (d.type === DISASTER_TYPES.ORBITAL_CRASH) {
+      if (d.type === DISASTER_TYPES.METEOR_SHOWER || d.type === DISASTER_TYPES.GRAVITY_VORTEX) {
+        this.skyTintIntensity = Math.min(1, d.timeLeft / 1.6);
+        advanceField(this.sim, d, previous, (kind, x, z) => this._emitAudio(kind, { x, z, big: true }));
+        if (d.timeLeft <= 0) this._endActiveDisaster();
+      } else if (d.type === DISASTER_TYPES.ORBITAL_CRASH) {
         if (d.phase === 'warning') {
           const warnFrac = 1.0 - d.timeLeft / Math.max(0.01, d.warningDuration || ORBITAL_WARNING_DURATION);
           this.skyTint = 'reentry';
@@ -2247,7 +2281,7 @@ export class DisasterSystem {
   }
 
   getUnitSpeedMult(unit: UnitState | null | undefined): number {
-    if (this.ionStormActive && unit?.type === 'gunship' && !unit._ionSpeedApplied) {
+    if (this.ionStormActive && unit && (unit.flying || unit.type === 'gunship') && !unit._ionSpeedApplied) {
       return 0.55;
     }
     return 1.0;
@@ -2419,6 +2453,7 @@ export class DisasterSystem {
     this.history = Array.isArray(data.history) ? data.history.map((h) => ({ ...h })) : [];
     this._nextDisasterId = data.nextDisasterId || (this.activeDisaster?.id ? this.activeDisaster.id + 1 : 1);
     this._nextHulkId = data.nextHulkId || this.crashedHulks.length + 1;
+    for (const h of this.crashedHulks) seedHullSalvage(this.sim, h, () => this._nextHulkId++);
     this._lastAutoType = data.lastAutoType || null;
     this._stormStrikeTimer =
       typeof data.stormStrikeTimer === 'number' && Number.isFinite(data.stormStrikeTimer) ? data.stormStrikeTimer : 1.0;

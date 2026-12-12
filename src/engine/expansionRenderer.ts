@@ -1,3 +1,7 @@
+import { drawCataclysm } from './render/cataclysmFx.js';
+import { drawDisasterMeshes, drawWreckPiece } from './render/cataclysmMeshes.js';
+import { towPosition, HULL_LOAD, SECTION_SCRAP } from '../game/sim/hulkSalvage.js';
+import { isEnemyUnitConcealedToViewer } from '../game/visibilityHelpers.js';
 import { entranceYaw } from './render/siteContext.js';
 /**
  * ExpansionRenderer — WebGL2 MRT + FX Overlay Renderer for MALFUTURE Expansion.
@@ -24,6 +28,8 @@ import { isNewSceneRuleItem } from '../game/expansionConfig.js';
 import { forEachActiveTechLandmark } from '../game/worldSystemHelpers.js';
 import {
   getRememberedBridge,
+  getRememberedScrapField,
+  getRememberedCrashedHulk,
   getRememberedCache,
   getRememberedChoke,
   getRememberedCryoLeak,
@@ -437,9 +443,25 @@ function resolveRelicPosition(sim: any, r: any, alpha: number): { wx: number; wz
   return { wx, wz, carrier };
 }
 
-function hash01(n: number): number {
-  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
-  return s - Math.floor(s);
+// Lighting, mesh passes and particles read the same immutable snapshot.
+// Without a renderer frame counter (e.g. previews), read directly.
+const disasterViews = new WeakMap<object, { frame: number; source: object; view: unknown }>();
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function disasterView(renderer: ExpansionRendererHost | null | undefined, sim: any) {
+  const source = sim?.disasters;
+  if (!source?.getVisualState) return source;
+  const frame = renderer?._frameRenderSeq;
+  if (!renderer || !frame) return source.getVisualState();
+  let cache = disasterViews.get(renderer);
+  if (!cache) {
+    cache = { frame, source, view: source.getVisualState() };
+    disasterViews.set(renderer, cache);
+  } else if (cache.frame !== frame || cache.source !== source) {
+    cache.frame = frame;
+    cache.source = source;
+    cache.view = source.getVisualState();
+  }
+  return cache.view;
 }
 
 export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, ExpansionDrawItem, ExpansionParticle> {
@@ -787,7 +809,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   getEnvironmentOverrides(sim: any): ExpansionEnvironmentOverrides {
-    const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
+    const dVis = disasterView(this.renderer, sim);
     if (!dVis) {
       return { disasterReentry: 0.0, ionStorm: 0.0, acidLevelOffset: 0.0 };
     }
@@ -799,6 +821,8 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     if (dVis.ionStormActive || dVis.skyTint === 'ion') {
       ionStorm = clamp(dVis.ionIntensity ?? 0.9, 0, 1.5);
     }
+    if (dVis.skyTint === 'embers') reentry = 0.39 * dVis.skyTintIntensity;
+    if (dVis.skyTint === 'gravity') ionStorm = 0.56 * dVis.skyTintIntensity;
     const acidLevelOffset = clamp(dVis.acidLevelOffset || 0.0, 0, 2.0);
     return { disasterReentry: reentry, ionStorm, acidLevelOffset };
   }
@@ -921,7 +945,14 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
         wx,
         wy,
         wz,
-        pad: 12.0,
+        pad:
+          modelKey === 'orbital_freighter'
+            ? 120
+            : modelKey === 'falling_slag'
+              ? 58
+              : modelKey.startsWith('salvage_')
+                ? 20
+                : 12,
         castShadow: opts.castShadow !== false,
         camBounds,
         shadowBounds,
@@ -1356,72 +1387,45 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       }
     }
 
-    // 10. Cataclysm: Descending Orbital Freighter & Persistent 3-Piece Crashed Hulks
-    const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
+    // 10. The wreck stays at the impact site. A tow carries just one cut of armor.
+    const dVis = disasterView(this.renderer, sim);
     if (dVis) {
-      const fp = dVis.freighterPos || dVis.orbitalFreighter || null;
-      if (fp && fp.x !== undefined && fp.z !== undefined) {
-        const fy = fp.y ?? this._sampleHeight(sim, fp.x, fp.z) + 12.0;
-        pushMesh('orbital_freighter', fp.x, fy, fp.z, {
-          rx: fp.pitch ?? 0.65,
-          yaw: fp.yaw ?? 0.65,
-          rz: fp.roll ?? 0.14,
-          scale: fp.scale ?? 5.5,
-          emissiveBoost: 2.4,
-        });
-      }
-
-      const rawHulks =
-        dVis.crashedHulks ||
-        dVis.hulks ||
-        (dVis.crashedHulk ? (Array.isArray(dVis.crashedHulk) ? dVis.crashedHulk : [dVis.crashedHulk]) : []);
-      for (let i = 0; i < rawHulks.length; i++) {
-        const h = rawHulks[i];
-        if (!h || h.scrapped || h.salvaged) continue;
-        if (Array.isArray(h.pieces) && h.pieces.length > 0) {
-          for (let pIdx = 0; pIdx < h.pieces.length; pIdx++) {
-            const pc = h.pieces[pIdx];
-            if (!pc) continue;
-            const px = pc.x ?? pc.wx ?? h.x ?? 0;
-            const pz = pc.z ?? pc.wz ?? h.z ?? 0;
-            if (!inBounds(px, pz, 16.0)) continue;
-            const mKey = this.models[pc.model || pc.type]
-              ? pc.model || pc.type
-              : pIdx === 0
-                ? 'crashed_hulk_bow'
-                : pIdx === 1
-                  ? 'crashed_hulk_mid'
-                  : 'crashed_hulk_stern';
-            pushMesh(mKey, px, (pc.y ?? this._sampleHeight(sim, px, pz)) - 0.16, pz, {
-              yaw: pc.yaw ?? h.yaw ?? 0,
-              emissiveBoost: 1.4,
-            });
-          }
-          continue;
+      const ground = (x: number, z: number) => this._sampleHeight(sim, x, z);
+      const still = isRenderReducedMotion(this.renderer);
+      drawDisasterMeshes(dVis, pushMesh, ground, still, still ? 0 : time);
+      const hulks = dVis.crashedHulks ?? [];
+      for (const h of hulks) {
+        if (!inBounds(h.x, h.z, 42)) continue;
+        const memory = getRememberedCrashedHulk(sim, h, localTeam, ignoreFog);
+        if (memory.scrapped || memory.salvaged) continue;
+        for (const pc of h.pieces ?? []) {
+          if (!this._isExplored(sim, pc.x, pc.z)) continue;
+          const sf =
+            pc.towId == null
+              ? null
+              : sim.scrapFields?.find((f: { hulkPieceId?: number }) => f.hulkPieceId === pc.towId);
+          const remaining = sf
+            ? getRememberedScrapField(sim, sf, localTeam, ignoreFog).amount
+            : pc.towId == null
+              ? SECTION_SCRAP
+              : 0;
+          drawWreckPiece(pc, remaining, pushMesh, ground, Math.max(0, (sim.time ?? time) - (h.createdAt ?? -1)), still);
         }
-        const hx = h.x ?? h.wx ?? 0;
-        const hz = h.z ?? h.wz ?? 0;
-        if (!inBounds(hx, hz, 16.0)) continue;
-        const yaw = h.yaw ?? 0.55 + i * 0.8;
-        const fx = Math.sin(yaw);
-        const fz = Math.cos(yaw);
-        const hyMid = h.y ?? this._sampleHeight(sim, hx, hz);
-        const bowX = hx + fx * 4.4,
-          bowZ = hz + fz * 4.4;
-        const sternX = hx - fx * 4.5,
-          sternZ = hz - fz * 4.5;
-
-        pushMesh('crashed_hulk_stern', sternX, this._sampleHeight(sim, sternX, sternZ) - 0.15, sternZ, {
-          yaw: yaw - 0.12,
-          emissiveBoost: 1.35,
-        });
-        pushMesh('crashed_hulk_mid', hx, hyMid - 0.22, hz, {
-          yaw: yaw + 0.08,
-          emissiveBoost: 1.45,
-        });
-        pushMesh('crashed_hulk_bow', bowX, this._sampleHeight(sim, bowX, bowZ) - 0.12, bowZ, {
-          yaw: yaw - 0.06,
-          emissiveBoost: 1.35,
+      }
+      for (const tow of sim?.strategy?.activeTows ?? []) {
+        if (tow.targetKind !== 'hulk' || !tow.hullScrap) continue;
+        const rig = sim.unitById?.get(tow.rigId);
+        if (!rig || rig.hp <= 0 || !inBounds(rig.x, rig.z, 4)) continue;
+        if (
+          !ignoreFog &&
+          rig.team !== localTeam &&
+          (!this._isVisible(sim, rig.x, rig.z) || isEnemyUnitConcealedToViewer(rig, sim, localTeam, false))
+        )
+          continue;
+        const pos = towPosition(rig);
+        pushMesh('hull_load', pos.x, ground(pos.x, pos.z) + 0.055, pos.z, {
+          yaw: rig.yaw,
+          scale: 0.43 + (0.24 * tow.hullScrap) / HULL_LOAD,
         });
       }
     }
@@ -1672,8 +1676,8 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     }
     const emitInterval = 0.06 / Math.max(0.25, pScale);
 
-    const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
-    if (dt > 0 && dVis) {
+    const dVis = disasterView(this.renderer, sim);
+    if (dt > 0 && dVis && !isRenderReducedMotion(this.renderer)) {
       this._emitAccum += dt;
       if (this._emitAccum >= emitInterval) {
         this._emitAccum = 0;
@@ -1693,7 +1697,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
           const wakeCount = Math.max(2, Math.round(10 * pScale));
           for (let ex = 0; ex < wakeCount; ex++) {
             const smoke = ex < Math.max(1, Math.round(wakeCount * 0.4));
-            const distBack = (0.8 + this._rand() * 11.0) * sc * 0.72;
+            const distBack = (6.4 + this._rand() * 4.9) * sc;
             const lat = (this._rand() - 0.5) * 20.0;
             this._emitPooledParticle(
               fp.x + bx * distBack + wingX * lat + (this._rand() - 0.5) * 3.5,
@@ -1754,7 +1758,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
           (dVis.crashedHulk ? (Array.isArray(dVis.crashedHulk) ? dVis.crashedHulk : [dVis.crashedHulk]) : []);
         for (let i = 0; i < hulks.length; i++) {
           const h = hulks[i];
-          if (!h || h.scrapped || h.salvaged) continue;
+          if (!h || h.scrapped || h.salvaged || !this._isVisible(sim, h.x, h.z)) continue;
           const hx = h.x ?? h.wx ?? 0;
           const hz = h.z ?? h.wz ?? 0;
           const hy = h.y ?? this._sampleHeight(sim, hx, hz);
@@ -2793,376 +2797,28 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     }
 
     // 6. Cataclysm VFX: Warning Reticle/Corridor, Reentry Envelope, Shockwave Dome, Forked 3D Cel-Lightning, Acid Seeps
-    const dVis = sim?.disasters?.getVisualState?.() || sim?.disasters || null;
+    const dVis = disasterView(this.renderer, sim);
     if (dVis) {
-      // Ballistic warning reticle & atmospheric corridor
-      const warn =
+      const acidFocus = dVis.acidSurgeActive ? getAcidSurgeFocus(dVis) : null;
+      if (
+        dVis.activeDisaster ||
+        dVis.freighterPos ||
         dVis.warningReticle ||
-        dVis.warning ||
-        (dVis.activeKind === 'dreadnought' && dVis.phase === 'warning' ? dVis : null);
-      const wx = warn ? (warn.wx ?? warn.x) : undefined;
-      const wz = warn ? (warn.wz ?? warn.z) : undefined;
-      if (warn && wx !== undefined && wz !== undefined) {
-        const wy = this._sampleHeight(sim, wx, wz) + 0.18;
-        const rad = warn.radius || 12.0;
-        const urgency = 0.65 + 0.35 * Math.sin(time * 12.0);
-        const warnCol: RgbColor = [1.0, 0.28, 0.14];
-        const amberCol: RgbColor = [1.0, 0.72, 0.18];
-
-        this._pushRing(wx, wy, wz, rad, warnCol, 2.0, 0.94 * urgency, 1);
-        this._pushRing(wx, wy + 0.02, wz, rad * 0.62, amberCol, 2.0, 0.78 * urgency, 1);
-        const innerPhase = (time * 0.9) % 1.0;
-        this._pushRing(wx, wy + 0.04, wz, rad * (0.2 + 0.8 * innerPhase), amberCol, 2.3, (1.0 - innerPhase) * 0.95, 1);
-
-        // Rotating crosshair spokes
-        for (let k = 0; k < 4; k++) {
-          const a = (k / 4) * Math.PI * 2 + time * 0.65;
-          this._pushGroundLine(
-            wx + Math.cos(a) * (rad * 0.25),
-            wy + 0.05,
-            wz + Math.sin(a) * (rad * 0.25),
-            wx + Math.cos(a) * rad,
-            wy + 0.05,
-            wz + Math.sin(a) * rad,
-            0.26,
-            warnCol,
-            1.9,
-            0.88 * urgency,
-            1
-          );
-        }
-
-        // Angled ballistic atmospheric corridor streak (prefer authored start/end corridor)
-        const cs = warn.corridorStart;
-        const ce = warn.corridorEnd;
-        const cx0 = cs?.x ?? wx - 28.0;
-        const cy0 = cs?.y ?? wy + 52.0;
-        const cz0 = cs?.z ?? wz - 22.0;
-        const cx1 = ce?.x ?? wx;
-        const cy1 = ce?.y ?? wy;
-        const cz1 = ce?.z ?? wz;
-        this._pushBeamRibbon(cx0, cy0, cz0, cx1, cy1, cz1, 0.95 * urgency, camera, warnCol, 1.9, 0.42, 1);
-        this._pushBeamRibbon(cx0, cy0, cz0, cx1, cy1, cz1, 0.34, camera, amberCol, 2.4, 0.78, 1);
-      }
-
-      // Descending Dreadnought reentry bow-shock plasma envelope, 92u wake ribbons & tumbling debris shards
-      const fp = dVis.freighterPos || dVis.orbitalFreighter || null;
-      if (fp && fp.x !== undefined && fp.z !== undefined) {
-        const fx = fp.x;
-        const fz = fp.z;
-        const fy = fp.y ?? this._sampleHeight(sim, fx, fz) + 12.0;
-        const sc = fp.scale ?? 5.5;
-        const yaw = fp.yaw ?? 0.65;
-        const pitch = fp.pitch ?? 0.65;
-        const fwdX = Math.sin(yaw) * Math.cos(pitch);
-        const fwdY = -Math.sin(pitch);
-        const fwdZ = Math.cos(yaw) * Math.cos(pitch);
-        const backX = -fwdX;
-        const backY = -fwdY;
-        const backZ = -fwdZ;
-
-        // Scaled bow-shock plasma fireball halo around colossal prow & hull
-        const noseDist = 6.6 * sc * 0.55;
-        const noseX = fx + fwdX * noseDist;
-        const noseY = fy + fwdY * noseDist;
-        const noseZ = fz + fwdZ * noseDist;
-        const plasmaPulse = 0.88 + 0.12 * Math.sin(time * 28.0);
-        this._pushBillboard(
-          noseX,
-          noseY,
-          noseZ,
-          2.8 * sc * plasmaPulse,
-          2.8 * sc * plasmaPulse,
+        dVis.shockwaves?.length ||
+        dVis.lightningBolts?.length ||
+        acidFocus
+      ) {
+        drawCataclysm(
+          signal,
           camera,
-          [1.0, 0.38, 0.1],
-          2.1,
-          0.48,
-          1.0,
-          0
-        );
-        this._pushBillboard(
-          noseX,
-          noseY,
-          noseZ,
-          1.8 * sc * plasmaPulse,
-          1.8 * sc * plasmaPulse,
-          camera,
-          [1.0, 0.72, 0.26],
-          2.4,
-          0.68,
-          1.0,
-          0
-        );
-        this._pushBillboard(
-          noseX,
-          noseY,
-          noseZ,
-          1.0 * sc * plasmaPulse,
-          1.0 * sc * plasmaPulse,
-          camera,
-          [1.0, 0.96, 0.82],
-          2.8,
-          0.9,
-          1.0,
-          0
-        );
-
-        // 92u layered plasma reentry wake ribbons
-        const wakeLen = 92.0;
-        const tx = fx + backX * wakeLen;
-        const ty = fy + backY * wakeLen;
-        const tz = fz + backZ * wakeLen;
-        this._pushBeamRibbon(noseX, noseY, noseZ, tx, ty, tz, 1.6 * sc, camera, [1.0, 0.34, 0.12], 1.9, 0.4, 0);
-        this._pushBeamRibbon(fx, fy, fz, tx, ty, tz, 0.8 * sc, camera, [1.0, 0.72, 0.24], 2.35, 0.74, 0);
-        this._pushBeamRibbon(
-          fx,
-          fy,
-          fz,
-          fx + backX * 56.0,
-          fy + backY * 56.0,
-          fz + backZ * 56.0,
-          0.36 * sc,
-          camera,
-          [1.0, 0.97, 0.86],
-          2.8,
-          0.94,
-          0
-        );
-
-        // 12 tumbling glowing hull-plate & heat-shield debris shards across wingspan
-        const perpX = Math.cos(yaw);
-        const perpZ = -Math.sin(yaw);
-        for (let sh = 0; sh < 12; sh++) {
-          const phase = (time * 2.1 + sh * 0.13) % 1.0;
-          const dist = 6.0 + phase * 68.0;
-          const lat = Math.sin(time * 5.2 + sh * 1.9) * (4.5 + phase * 12.0);
-          const sx = fx + backX * dist + perpX * lat;
-          const sy = fy + backY * dist + Math.cos(time * 4.5 + sh * 1.6) * (3.2 + phase * 3.0);
-          const sz = fz + backZ * dist + perpZ * lat;
-          this._pushBeamRibbon(
-            sx,
-            sy,
-            sz,
-            sx + backX * 3.6,
-            sy + backY * 3.6,
-            sz + backZ * 3.6,
-            0.42,
-            camera,
-            sh % 3 === 0 ? [1.0, 0.86, 0.45] : [1.0, 0.56, 0.18],
-            2.4,
-            (1.0 - phase) * 0.9,
-            0
-          );
-        }
-      }
-
-      // Expanding orbital impact shockwave dome(s)
-      const shockList = Array.isArray(dVis.shockwaves) ? dVis.shockwaves : dVis.shockwave ? [dVis.shockwave] : [];
-      for (let shIdx = 0; shIdx < shockList.length; shIdx++) {
-        const shock = shockList[shIdx];
-        if (!shock || shock.x === undefined || shock.z === undefined) continue;
-        const sx = shock.x;
-        const sz = shock.z;
-        const sy = this._sampleHeight(sim, sx, sz) + 0.2;
-        const t = clamp(shock.progress ?? 1.0 - (shock.life || 0) / Math.max(0.01, shock.maxLife || 1.5), 0, 1);
-        const fade = 1.0 - t;
-        const maxR = shock.maxRadius || shock.radius || 38.0;
-        const r = maxR * (0.15 + 0.85 * Math.sqrt(t));
-        this._pushRing(sx, sy, sz, r, [1.0, 0.56, 0.14], 2.3, fade * 0.96, 1);
-        this._pushRing(sx, sy + 0.18, sz, r * 1.18, [1.0, 0.34, 0.12], 2.0, fade * 0.65, 1);
-        this._pushRing(sx, sy + 0.35, sz, r * 0.72, [1.0, 0.94, 0.74], 2.7, fade * 0.92, 1);
-        // 5 Volumetric shockwave dome ribs
-        for (let h = 1; h <= 5; h++) {
-          const elev = (h / 6) * (r * 0.62);
-          const ringR = Math.sqrt(Math.max(0.1, r * r - elev * elev * 2.1));
-          this._pushRing(sx, sy + elev, sz, ringR, [1.0, 0.44, 0.14], 2.0, fade * (0.62 - h * 0.08), 1);
-        }
-        if (t < 0.5) {
-          const flashFade = (1.0 - t * 2.0) * fade;
-          this._pushBillboard(
-            sx,
-            sy + 4.5,
-            sz,
-            34.0 * flashFade,
-            34.0 * flashFade,
-            camera,
-            [1.0, 0.96, 0.84],
-            3.0,
-            flashFade * 0.9,
-            62,
-            1
-          );
-        }
-        this._pushVerticalColumn(sx, sy, sz, 85.0, 6.4 * fade, camera, [1.0, 0.76, 0.32], 2.6, fade * 0.78, 1);
-      }
-
-      // Forked 3D cel-lightning bolts during Ion Storms + pre-strike / strike ground warning rings
-      const bolts = dVis.lightningBolts || [];
-      for (let i = 0; i < bolts.length; i++) {
-        const b = bolts[i];
-        if (!b) continue;
-        const maxLife = Math.max(0.01, b.maxLife || 0.35);
-        const fade = b.life !== undefined ? clamp(b.life / maxLife, 0, 1) : 1.0;
-        if (fade <= 0.02) continue;
-        const tBolt = 1.0 - fade;
-        const easeBolt = 1.0 - Math.pow(1.0 - tBolt, 2.2);
-        const boltRadius = b.radius || 3.5;
-
-        if (Array.isArray(b.trunk) && b.trunk.length >= 2) {
-          for (let s = 1; s < b.trunk.length; s++) {
-            const p0 = b.trunk[s - 1];
-            const p1 = b.trunk[s];
-            if (!p0 || !p1) continue;
-            this._pushBeamRibbon(
-              p0[0],
-              p0[1],
-              p0[2],
-              p1[0],
-              p1[1],
-              p1[2],
-              0.42 * fade,
-              camera,
-              PALETTE.ink,
-              0.0,
-              0.88 * fade,
-              0
-            );
-            this._pushBeamRibbon(
-              p0[0],
-              p0[1],
-              p0[2],
-              p1[0],
-              p1[1],
-              p1[2],
-              0.28 * fade,
-              camera,
-              [0.58, 0.32, 1.0],
-              2.1,
-              0.85 * fade,
-              0
-            );
-            this._pushBeamRibbon(
-              p0[0],
-              p0[1],
-              p0[2],
-              p1[0],
-              p1[1],
-              p1[2],
-              0.13 * fade,
-              camera,
-              [0.86, 0.99, 1.0],
-              2.6,
-              0.99 * fade,
-              0
-            );
-          }
-          if (Array.isArray(b.branches)) {
-            for (let bi = 0; bi < b.branches.length; bi++) {
-              const br = b.branches[bi];
-              if (Array.isArray(br) && br.length >= 2 && typeof br[0] === 'object') {
-                for (let bs = 1; bs < br.length; bs++) {
-                  const bp0 = br[bs - 1];
-                  const bp1 = br[bs];
-                  if (!bp0 || !bp1) continue;
-                  this._pushBeamRibbon(
-                    bp0[0],
-                    bp0[1],
-                    bp0[2],
-                    bp1[0],
-                    bp1[1],
-                    bp1[2],
-                    0.16 * fade,
-                    camera,
-                    [0.68, 0.48, 1.0],
-                    2.2,
-                    0.85 * fade,
-                    0
-                  );
-                  this._pushBeamRibbon(
-                    bp0[0],
-                    bp0[1],
-                    bp0[2],
-                    bp1[0],
-                    bp1[1],
-                    bp1[2],
-                    0.08 * fade,
-                    camera,
-                    [0.88, 0.99, 1.0],
-                    2.5,
-                    0.8 * fade,
-                    0
-                  );
-                }
-              }
-            }
-          }
-          const lastPt = b.trunk[b.trunk.length - 1];
-          const gx = lastPt?.[0] ?? b.x ?? 0;
-          const gz = lastPt?.[2] ?? b.z ?? 0;
-          const gy = lastPt?.[1] ?? this._sampleHeight(sim, gx, gz);
-          this._pushRing(gx, gy + 0.16, gz, boltRadius, [0.76, 0.48, 1.0], 2.1, fade * 0.85, 1);
-          this._pushRing(
-            gx,
-            gy + 0.18,
-            gz,
-            boltRadius * lerp(1.3, 0.25, easeBolt),
-            [0.58, 0.92, 1.0],
-            2.4,
-            fade * 0.94,
-            1
-          );
-          continue;
-        }
-
-        const tx = b.x1 ?? b.targetX ?? b.x ?? 0;
-        const tz = b.z1 ?? b.targetZ ?? b.z ?? 0;
-        const ty = b.y1 ?? this._sampleHeight(sim, tx, tz);
-        const sx = b.x0 ?? tx + (hash01(i * 7.1 + 3.0) - 0.5) * 9.0;
-        const sz = b.z0 ?? tz + (hash01(i * 11.3 + 5.0) - 0.5) * 9.0;
-        const sy = b.y0 ?? ty + 34.0;
-        const seed = b.seed ?? i * 13.7 + Math.floor(time * 24);
-
-        const segs = 8;
-        let px = sx,
-          py = sy,
-          pz = sz;
-        for (let s = 1; s <= segs; s++) {
-          const f = s / segs;
-          const jAmp = s === segs ? 0 : 2.1 * (1.0 - f * 0.4);
-          const nx = lerp(sx, tx, f) + (hash01(seed + s * 3.1) - 0.5) * jAmp;
-          const ny = lerp(sy, ty, f);
-          const nz = lerp(sz, tz, f) + (hash01(seed + s * 5.7) - 0.5) * jAmp;
-
-          // Dark cel-ink sheath + electric violet aura + blinding white-cyan core
-          this._pushBeamRibbon(px, py, pz, nx, ny, nz, 0.34 * fade, camera, PALETTE.ink, 0.0, 0.85 * fade, 0);
-          this._pushBeamRibbon(px, py, pz, nx, ny, nz, 0.24 * fade, camera, [0.58, 0.32, 1.0], 2.0, 0.82 * fade, 0);
-          this._pushBeamRibbon(px, py, pz, nx, ny, nz, 0.11 * fade, camera, [0.82, 0.98, 1.0], 2.5, 0.98 * fade, 0);
-
-          // Forked secondary branch every 2nd segment
-          if (s >= 2 && s <= 6 && s % 2 === 0) {
-            const bx = nx + (hash01(seed + s * 9.3) - 0.5) * 6.5;
-            const by = ny - 3.5 - hash01(seed + s * 11.1) * 4.5;
-            const bz = nz + (hash01(seed + s * 13.7) - 0.5) * 6.5;
-            const mx = (nx + bx) * 0.5 + (hash01(seed + s * 17.1) - 0.5) * 1.4;
-            const my = (ny + by) * 0.5;
-            const mz = (nz + bz) * 0.5 + (hash01(seed + s * 19.3) - 0.5) * 1.4;
-            this._pushBeamRibbon(nx, ny, nz, mx, my, mz, 0.12 * fade, camera, [0.68, 0.48, 1.0], 2.2, 0.85 * fade, 0);
-            this._pushBeamRibbon(mx, my, mz, bx, by, bz, 0.07 * fade, camera, [0.85, 0.98, 1.0], 2.3, 0.72 * fade, 0);
-          }
-          px = nx;
-          py = ny;
-          pz = nz;
-        }
-        this._pushRing(tx, ty + 0.14, tz, boltRadius, [0.76, 0.48, 1.0], 2.0, fade * 0.82, 1);
-        this._pushRing(
-          tx,
-          ty + 0.16,
-          tz,
-          boltRadius * lerp(1.3, 0.25, easeBolt),
-          [0.58, 0.92, 1.0],
-          2.2,
-          fade * 0.9,
-          1
+          dVis,
+          (x, z) => this._sampleHeight(sim, x, z),
+          inBounds,
+          (x, z) => this._isVisible(sim, x, z),
+          acidFocus,
+          clock,
+          still,
+          isSolarpunkMap(sim?.map)
         );
       }
 
@@ -3208,36 +2864,6 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
             [1.0, 0.76, 0.24],
             2.0,
             (1.0 - warnPulse) * 0.85,
-            1
-          );
-        }
-      }
-
-      // Acid Surge luminous geyser rings & rising corrosive mist, fixed on the surge's focal spot
-      const acidFocus = dVis.acidSurgeActive ? getAcidSurgeFocus(dVis) : null;
-      if (acidFocus) {
-        const fx = acidFocus.x;
-        const fz = acidFocus.z;
-        for (let g = 0; g < 6; g++) {
-          const ang = (g / 6) * Math.PI * 2 + 0.35;
-          const dist = g === 0 ? 0.5 : 4.5 + (g % 3) * 3.8;
-          const gx = fx + Math.cos(ang) * dist;
-          const gz = fz + Math.sin(ang) * dist;
-          const gy = this._sampleHeight(sim, gx, gz) + 0.22;
-          const pulse = (time * 0.75 + g * 0.19) % 1.0;
-          const gCol: RgbColor = [0.48, 0.98, 0.24];
-          this._pushRing(gx, gy, gz, 1.4 + pulse * 3.6, gCol, 2.1, (1.0 - pulse) * 0.88, 1);
-          this._pushGroundGlyph(gx, gy + 0.02, gz, 1.9, [0.72, 1.0, 0.38], 1.85, 0.72, 10.0, 1, 0.5, g);
-          this._pushVerticalColumn(
-            gx,
-            gy,
-            gz,
-            4.5 + pulse * 3.2,
-            0.45 * (1.0 - pulse * 0.5),
-            camera,
-            gCol,
-            1.9,
-            (1.0 - pulse) * 0.52,
             1
           );
         }

@@ -13,7 +13,7 @@
   "sim.disaster.orbital_crash.relicAlert": "СЕРЕД УЛАМКІВ ДРЕДНОУТА ОГОЛЕНО ЯДРО СИНГУЛЯРНОСТІ!",
   "sim.disaster.ion_storm.label": "ІОННИЙ ШТОРМ ВІТРІКСУ",
   "sim.disaster.ion_storm.subtitle": "СПАЛАХ ЕЛЕКТРОМАГНІТНОГО ІОННОГО ШТОРМУ — УСІ КОМАНДИ ЗАБЛОКОВАНО",
-  "sim.disaster.ion_storm.alert": "ІОННИЙ ШТОРМ АКТИВНИЙ: штурмовики сповільнені, вильоти дронів зірвані, Вольтаїчні кристали пульсують!",
+  "sim.disaster.ion_storm.alert": "ІОННИЙ ШТОРМ АКТИВНИЙ: літаки сповільнені, вильоти дронів зірвані, Вольтаїчні кристали пульсують!",
   "sim.disaster.acid_surge.label": "КИСЛОТНИЙ ПАВОДОК",
   "sim.disaster.acid_surge.subtitle": "РІВЕНЬ КИСЛОТНИХ СТОКІВ ПІДНІМАЄТЬСЯ — УСІ КОМАНДИ ЗАБЛОКОВАНО",
   "sim.disaster.acid_surge.alert": "КИСЛОТНИЙ ПАВОДОК: низини затоплює! Поля кристалів Вітріксу стрімко розростаються!",
@@ -164,5 +164,11 @@
   "sim.popup.waystation": "СТАНЦІЮ ЗАХОПЛЕНО!",
   "sim.popup.cargo": "+{amount} СПЛАВУ З ВАНТАЖУ!",
   "sim.popup.supply": "+180 VTX / +65 СПЛАВУ",
-  "sim.popup.resonator": "РЕЗОНАТОР ЗАХОПЛЕНО!"
+  "sim.popup.resonator": "РЕЗОНАТОР ЗАХОПЛЕНО!",
+  "sim.disaster.meteor_shower.label": "МЕТЕОРИТНИЙ ДОЩ",
+  "sim.disaster.meteor_shower.subtitle": "Дев’ять ударів · Залиште позначені зони",
+  "sim.disaster.meteor_shower.alert": "Наближаються метеорити. Залиште зону ударів.",
+  "sim.disaster.gravity_vortex.label": "ГРАВІТАЦІЙНИЙ ВИХОР",
+  "sim.disaster.gravity_vortex.subtitle": "Рухоме поле ЕМІ · Авіація вразлива",
+  "sim.disaster.gravity_vortex.alert": "Наближається вихор. Імпульси знерухомлюють техніку поблизу."
 }

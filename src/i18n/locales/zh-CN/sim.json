@@ -13,7 +13,7 @@
   "sim.disaster.orbital_crash.relicAlert": "无畏舰残骸中暴露出奇点核心！",
   "sim.disaster.ion_storm.label": "维特里克斯离子风暴",
   "sim.disaster.ion_storm.subtitle": "电磁离子风暴爆发 — 全部指令已锁定",
-  "sim.disaster.ion_storm.alert": "离子风暴激活：炮艇减速、无人机出击受扰、伏特晶体剧烈扩散！",
+  "sim.disaster.ion_storm.alert": "离子风暴激活：飞行器减速、无人机出击受扰、伏特晶体剧烈扩散！",
   "sim.disaster.acid_surge.label": "酸液渗涌",
   "sim.disaster.acid_surge.subtitle": "酸液渗涌正在上涨 — 全部指令已锁定",
   "sim.disaster.acid_surge.alert": "酸液渗涌：低地淹没！维特里克斯晶矿高速增生！",
@@ -164,5 +164,11 @@
   "sim.popup.waystation": "中转站已占领！",
   "sim.popup.cargo": "货运合金+{amount}！",
   "sim.popup.supply": "+180 VTX / +65 合金",
-  "sim.popup.resonator": "谐振器已占领！"
+  "sim.popup.resonator": "谐振器已占领！",
+  "sim.disaster.meteor_shower.label": "陨石雨",
+  "sim.disaster.meteor_shower.subtitle": "九次撞击 · 请撤离标记区域",
+  "sim.disaster.meteor_shower.alert": "陨石雨来袭，请撤离撞击区。",
+  "sim.disaster.gravity_vortex.label": "重力涡旋",
+  "sim.disaster.gravity_vortex.subtitle": "移动电磁脉冲区 · 飞机易受干扰",
+  "sim.disaster.gravity_vortex.alert": "重力涡旋来袭，脉冲会瘫痪附近单位。"
 }

@@ -13,7 +13,7 @@
   "sim.disaster.orbital_crash.relicAlert": "¡NÚCLEO DE SINGULARIDAD EXPUESTO EN LOS RESTOS!",
   "sim.disaster.ion_storm.label": "TORMENTA IÓNICA DE VITRIX",
   "sim.disaster.ion_storm.subtitle": "TORMENTA IÓNICA ELECTROMAGNÉTICA — ÓRDENES BLOQUEADAS",
-  "sim.disaster.ion_storm.alert": "TORMENTA IÓNICA ACTIVA: Cañoneras ralentizadas, drones alterados, cristales voltaicos en auge.",
+  "sim.disaster.ion_storm.alert": "TORMENTA IÓNICA ACTIVA: Aeronaves ralentizadas, drones alterados, cristales voltaicos en auge.",
   "sim.disaster.acid_surge.label": "OLEADA ÁCIDA",
   "sim.disaster.acid_surge.subtitle": "OLEADA ÁCIDA EN ASCENSO — ÓRDENES BLOQUEADAS",
   "sim.disaster.acid_surge.alert": "OLEADA ÁCIDA: ¡Tierras bajas inundadas! ¡Los campos de vitrix florecen rápidamente!",
@@ -164,5 +164,11 @@
   "sim.popup.waystation": "¡ESTACIÓN CAPTURADA!",
   "sim.popup.cargo": "¡+{amount} ALEACIÓN DEL CARGAMENTO!",
   "sim.popup.supply": "+180 VTX / +65 ALEACIÓN",
-  "sim.popup.resonator": "¡RESONADOR CAPTURADO!"
+  "sim.popup.resonator": "¡RESONADOR CAPTURADO!",
+  "sim.disaster.meteor_shower.label": "LLUVIA DE METEORITOS",
+  "sim.disaster.meteor_shower.subtitle": "Nueve impactos · Evacúa las zonas marcadas",
+  "sim.disaster.meteor_shower.alert": "Se acercan meteoritos. Sal de las zonas de impacto.",
+  "sim.disaster.gravity_vortex.label": "VÓRTICE GRAVITATORIO",
+  "sim.disaster.gravity_vortex.subtitle": "Campo PEM móvil · Aeronaves vulnerables",
+  "sim.disaster.gravity_vortex.alert": "Se acerca un vórtice gravitatorio. Sus pulsos inutilizan las unidades cercanas."
 }

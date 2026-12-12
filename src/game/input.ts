@@ -23,7 +23,6 @@ import { canBoardDropship, DROPSHIP_RANGE, inDropshipRange } from './sim/airlift
 import { canAttackLayer } from './sim/airCombat.js';
 import {
   getRememberedBridge,
-  getRememberedCrashedHulk,
   getRememberedGarrison,
   getRememberedScrapField,
   getRememberedTechLandmark,
@@ -234,6 +233,7 @@ export interface InputSimLike extends Omit<
     [key: string]: unknown;
   } | null;
   scrapFields?: Array<{
+    hulkPieceId?: number;
     id: number;
     x: number;
     z: number;
@@ -3210,18 +3210,18 @@ export class InputController {
         const nearWreck = (sim.wreckage || []).find(
           (w) => w && this._isWorldVisible(sim, w.x, w.z) && Math.hypot(w.x - clickWorld.wx, w.z - clickWorld.wz) <= 2.4
         );
-        const nearHulk = nearWreck
+        const section = nearWreck
           ? null
-          : (sim.disasters?.crashedHulks || []).find((h) => {
-              if (!h) return false;
-              const mem = getRememberedCrashedHulk(sim, h, playerTeam, false);
-              if (mem.scrapped || mem.salvaged || mem.hp <= 0) return false;
-              return (
-                this._isWorldExplored(sim, mem.x, mem.z) &&
-                Math.hypot(mem.x - clickWorld.wx, mem.z - clickWorld.wz) <= 5.5
-              );
-            });
-        const towObj = nearWreck || nearHulk;
+          : sim.scrapFields?.find(
+              (sf) =>
+                sf.hulkPieceId != null &&
+                this._isWorldVisible(sim, sf.x, sf.z) &&
+                (sf.amount ?? 0) > 0 &&
+                Math.hypot(sf.x - clickWorld.wx, sf.z - clickWorld.wz) <= 5.5
+            );
+        const towObj =
+          nearWreck ||
+          (section && section.hulkPieceId != null ? { id: section.hulkPieceId, x: section.x, z: section.z } : null);
         if (towObj) {
           const tx = (towObj.x ?? (towObj as { wx?: number }).wx ?? 0) as number;
           const tz = (towObj.z ?? (towObj as { wz?: number }).wz ?? 0) as number;
@@ -3639,7 +3639,11 @@ export class InputController {
       sim.scrapFields.find((sf) => {
         if (!sf || !this._isWorldExplored(sim, sf.x, sf.z)) return false;
         const mem = getRememberedScrapField(sim, sf, team, false);
-        return !mem.depleted && mem.amount > 0 && Math.hypot(sf.x - wx, sf.z - wz) <= (sf.radius || 2.8) + 1.5;
+        return (
+          !mem.depleted &&
+          mem.amount > 0 &&
+          Math.hypot(sf.x - wx, sf.z - wz) <= (sf.hulkPieceId != null ? 4 : sf.radius || 2.8) + 1.5
+        );
       }) ?? null
     );
   }

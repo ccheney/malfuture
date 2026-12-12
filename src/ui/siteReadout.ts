@@ -299,15 +299,21 @@ export function siteReadout(
     }
     case 'scrap_field': {
       const field = sim.scrapFields?.find((f) => f.id === id);
-      title = field?.isStarter
-        ? text('salvageSite', info.title)
-        : field?.isWreckagePile
-          ? text('debris', info.title)
-          : text('salvageYard', info.title);
+      title =
+        field?.hulkPieceId != null
+          ? t('maps.scene.crashed_ship', undefined, info.title)
+          : field?.isStarter
+            ? text('salvageSite', info.title)
+            : field?.isWreckagePile
+              ? text('debris', info.title)
+              : text('salvageYard', info.title);
       barLabel = t('uiHud.econ.scrapBadge', undefined, 'SCRAP');
       barText = info.capacity ?? '';
       subtitle = text('fixed', 'Finite deposit');
-      howToUse = text('haul', 'Collect with a salvage crawler');
+      howToUse =
+        field?.hulkPieceId != null
+          ? text('hullSalvage', 'Salvagers strip the hull. Tow rigs carry one load per trip.')
+          : text('haul', 'Collect with a salvage crawler');
       detail = barText + '   ' + howToUse;
       progress = info.barRatio;
       benefit = text('deposit', 'A crawler hauls up to {n} Scrap per trip to an extractor or yard for processing.', {
@@ -343,7 +349,9 @@ export function siteReadout(
     case 'crashed_hulk':
       title = t('maps.scene.crashed_ship', undefined, text('wreck', info.title));
       subtitle = t('uiHud.stats.label.salvage', undefined, 'Salvage');
-      detail = howToUse = text('tow', info.howToUse);
+      detail = howToUse = text('hullSalvage', info.howToUse);
+      progress = info.barRatio;
+      barText = info.barText;
       benefit = t('uiHud.info.stat.damage', undefined, 'Damage') + ' +10% · ' + seconds(60);
       ringBadge = alloy;
       break;

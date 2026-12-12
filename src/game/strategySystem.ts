@@ -15,6 +15,7 @@
  *     and only while the `diplomacy` match rule is on (`canUseDiplomacy`)
  */
 
+import { hullField, debitHull, HULL_LOAD, towPosition } from './sim/hulkSalvage.js';
 import { popupText, type PopupText } from './simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
 import { BUILDINGS, FACTIONS, UNITS, getDefName, getDefShort, getDirectiveText, resolveBuildingDef } from './config.js';
@@ -195,6 +196,7 @@ export interface DirectiveTeamState {
 }
 
 export interface TowEntry {
+  hullScrap?: number;
   rigId: number;
   team: number;
   targetKind: TowTargetKind;
@@ -330,7 +332,7 @@ export interface StrategyHulkLike {
   scrapped?: boolean;
   salvaged?: boolean;
   hp?: number;
-  pieces?: Array<{ x: number; y: number; z: number; [key: string]: unknown }>;
+  pieces?: Array<{ towId?: number; x: number; y: number; z: number; [key: string]: unknown }>;
   bridgePos?: { x: number; y: number; z: number };
   [key: string]: unknown;
 }
@@ -341,6 +343,8 @@ export interface StrategySimLike extends Omit<SimulationLike, 'teams' | 'buildin
   units?: StrategyUnitLike[];
   wreckage?: StrategyWreckLike[];
   wreckageVersion?: number;
+  _dropWreckageScrap?: (wx: number, wz: number, amount: number) => unknown;
+
   disasters?: { crashedHulks?: StrategyHulkLike[]; [key: string]: unknown };
   map?: { getHeightAtWorld?: (x: number, z: number) => number; [key: string]: unknown };
   popups?: Array<Record<string, unknown>>;
@@ -410,7 +414,7 @@ export interface StrategyNetData {
   lockdowns?: Array<[number, number, number, number, number]>;
   sabotages?: Array<[number, number, number, number]>;
   blueprintBuffs?: Array<[number, number, number]>;
-  activeTows?: Array<[number, number, TowTargetKind, number, number, number]>;
+  activeTows?: Array<[number, number, TowTargetKind, number, number, number, number?]>;
   towAuto?: TowAutoNetRow[];
   towAutoFailed?: TowAutoFailRow[];
   towAutoHot?: TowAutoHotRow[];
@@ -1864,12 +1868,10 @@ export class StrategySystem {
     }
 
     if (!foundObj && kindHint !== 'unit' && kindHint !== 'wreck' && Array.isArray(sim?.disasters?.crashedHulks)) {
-      const h = sim.disasters.crashedHulks.find(
-        (item) => item && item.id === rawId && !item.scrapped && !item.salvaged
-      );
-      if (h) {
+      const piece = hullField(sim, rawId);
+      if (piece) {
         foundKind = 'hulk';
-        foundObj = h;
+        foundObj = { id: rawId, x: piece.x, z: piece.z };
       }
     }
 
@@ -1880,14 +1882,34 @@ export class StrategySystem {
     const rigDef = UNITS[rigUnit.type] as (typeof UNITS)[string] & { towRange?: number };
     const maxTowDist = rigDef?.towRange ?? 6.5;
     const dist = Math.hypot(fx - rigUnit.x, fz - rigUnit.z);
-    if (dist > maxTowDist) return false;
+    if (dist > maxTowDist) {
+      // Ground access may be at the far side of a collapsed or flooded tile.
+      // A rig already beside the physical section can still latch directly.
+      if (
+        foundKind !== 'hulk' ||
+        !sim?.disasters?.crashedHulks?.some((h) =>
+          h.pieces?.some((p) => p.towId === rawId && Math.hypot(p.x - rigUnit.x, p.z - rigUnit.z) <= maxTowDist)
+        )
+      )
+        return false;
+    }
 
+    let hullScrap: number | undefined;
+    if (foundKind === 'hulk') {
+      if (!sim) return false;
+      const piece = hullField(sim, foundObj.id);
+      if (!piece?.amount) return false;
+      hullScrap = Math.min(HULL_LOAD, piece.amount);
+      piece.amount -= hullScrap;
+      debitHull(sim, piece, hullScrap);
+    }
     rigUnit.towingTargetId = foundObj.id;
     rigUnit.towingTargetKind = foundKind;
     this.activeTows.push({
       rigId: rigUnit.id,
       team: rigUnit.team,
       targetKind: foundKind,
+      ...(hullScrap != null ? { hullScrap } : {}),
       targetId: foundObj.id,
       x: fx,
       z: fz,
@@ -1979,6 +2001,7 @@ export class StrategySystem {
       const rigCand = uMap ? uMap.get(tow.rigId) : units.find((u) => u && u.id === tow.rigId);
       const rig = rigCand && rigCand.hp > 0 ? rigCand : undefined;
       if (!rig) {
+        if (tow.hullScrap) sim?._dropWreckageScrap?.(tow.x, tow.z, tow.hullScrap);
         this.activeTows.splice(i, 1);
         continue;
       }
@@ -1989,53 +2012,21 @@ export class StrategySystem {
         targetObj = tCand && tCand.hp > 0 ? tCand : null;
       } else if (tow.targetKind === 'wreck') {
         targetObj = (sim?.wreckage || []).find((w) => w && w.id === tow.targetId) || null;
-      } else if (tow.targetKind === 'hulk') {
-        targetObj =
-          (sim?.disasters?.crashedHulks || []).find((h) => h && h.id === tow.targetId && !h.scrapped && !h.salvaged) ||
-          null;
+      } else if (tow.targetKind === 'hulk' && tow.hullScrap) {
+        // Only the extracted load follows the truck. Never write to the crash site here.
+        targetObj = { id: tow.targetId };
       }
-
       if (!targetObj) {
         rig.towingTargetId = null;
         rig.towingTargetKind = null;
         this.activeTows.splice(i, 1);
         continue;
       }
-
-      // Drag towed target 1.8 units behind rig
-      const yaw = rig.yaw || 0;
-      const oldX = (targetObj.x ?? (targetObj as StrategyHulkLike).wx ?? rig.x) as number;
-      const oldZ = (targetObj.z ?? (targetObj as StrategyHulkLike).wz ?? rig.z) as number;
-      const newX = clamp(rig.x - Math.sin(yaw) * 1.8, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
-      const newZ = clamp(rig.z - Math.cos(yaw) * 1.8, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
-      const newY = getGroundY(sim, newX, newZ);
-      const dx = newX - oldX;
-      const dz = newZ - oldZ;
-      targetObj.x = newX;
-      targetObj.z = newZ;
-      targetObj.y = newY;
-      if (tow.targetKind === 'hulk') {
-        const hulk = targetObj as StrategyHulkLike;
-        hulk.wx = newX;
-        hulk.wy = newY;
-        hulk.wz = newZ;
-        if (Array.isArray(hulk.pieces)) {
-          for (let pi = 0; pi < hulk.pieces.length; pi++) {
-            const p = hulk.pieces[pi];
-            if (!p) continue;
-            p.x += dx;
-            p.z += dz;
-            p.y = getGroundY(sim, p.x, p.z);
-          }
-        }
-        if (hulk.bridgePos) {
-          hulk.bridgePos.x += dx;
-          hulk.bridgePos.z += dz;
-          hulk.bridgePos.y = getGroundY(sim, hulk.bridgePos.x, hulk.bridgePos.z) + 0.6;
-        }
-        if (dx !== 0 || dz !== 0) {
-          (sim?.disasters as { markNetDirty?: () => void } | undefined)?.markNetDirty?.();
-        }
+      const { x: newX, z: newZ } = towPosition(rig);
+      if (tow.targetKind !== 'hulk') {
+        targetObj.x = newX;
+        targetObj.z = newZ;
+        targetObj.y = getGroundY(sim, newX, newZ);
       }
       tow.x = newX;
       tow.z = newZ;
@@ -2070,7 +2061,7 @@ export class StrategySystem {
         const factionSalvage = facObj?.wreckRecoveryMult ?? facObj?.salvageMult ?? (facId === 'rustborn' ? 1.25 : 1.0);
         const rigDef = UNITS[rig.type] as (typeof UNITS)[string] & { salvageBonus?: number };
         const rigBonus = 1 + (rigDef?.salvageBonus ?? 0);
-        const baseScrap = tow.targetKind === 'unit' ? 100 : tow.targetKind === 'hulk' ? 85 : 60;
+        const baseScrap = tow.targetKind === 'unit' ? 100 : (tow.hullScrap ?? 60);
         const doomsdayMult = sim?.doomsday?.getEconomyYieldMult?.() ?? 1.0;
         const awardScrap = Math.round(baseScrap * doc.salvageMult * factionSalvage * rigBonus * doomsdayMult);
 
@@ -2108,11 +2099,6 @@ export class StrategySystem {
             if (sim.wreckageVersion !== undefined) sim.wreckageVersion++;
             sim._recordNetEvent?.({ k: 'removeWreck', id: targetObj.id });
           }
-        } else if (tow.targetKind === 'hulk') {
-          targetObj.scrapped = true;
-          targetObj.salvaged = true;
-          targetObj.hp = 0;
-          (sim?.disasters as { markNetDirty?: () => void } | undefined)?.markNetDirty?.();
         }
 
         this.blueprintBuffs[rig.team] = {
@@ -3115,7 +3101,18 @@ export class StrategySystem {
         r1(buff.timer),
         r2(buff.damageMult),
       ]),
-      activeTows: this.activeTows.map((t) => [t.rigId, t.team, t.targetKind, t.targetId, r1(t.x), r1(t.z)]),
+      activeTows: this.activeTows.map((t) => {
+        const row: NonNullable<StrategyNetData['activeTows']>[number] = [
+          t.rigId,
+          t.team,
+          t.targetKind,
+          t.targetId,
+          r1(t.x),
+          r1(t.z),
+        ];
+        if (t.hullScrap != null) row.push(t.hullScrap);
+        return row;
+      }),
       towAuto: this.towAuto.packNet(),
       towAutoFailed: this.towAuto.serializeFailed(),
       towAutoHot: this.towAuto.serializeHotZones(),
@@ -3259,6 +3256,7 @@ export class StrategySystem {
         targetId: row[3],
         x: row[4] || 0,
         z: row[5] || 0,
+        ...(row[6] != null ? { hullScrap: row[6] } : {}),
       }));
     }
     if (Array.isArray(d.towAuto)) this.towAuto.applyNet(d.towAuto);

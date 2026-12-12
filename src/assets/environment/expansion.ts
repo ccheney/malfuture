@@ -34,45 +34,6 @@ function stripe(m: Workshop, x: number, z: number, ex: number, ez: number, y: nu
 }
 
 function flightHardware(detail: Detail) {
-  detail('orbital_freighter', (m) => {
-    // Across the dorsal hull, bundles of freight pods are held by a pair
-    // of curved rails. The outer engines now saddle the trailing wing roots.
-    for (const s of sides) {
-      m.beam([s * 2.51, 0.075, -4.975], [s * 2.813, 0.07, -2.741], 0.523, iron);
-      m.beam([s * 1.524, 0.436, -4.929], [s * 2.513, 0.467, -3.155], 0.292, steel);
-      m.box(s * 2.546, 0.406, -3.827, 0.196, 0.084, 1.64, amber);
-      for (const z of [-2.063, -0.43, 1.124]) {
-        m.course(s * 2.512, 0.286, z, 0.942, 0.509, 1.313, 0.144, z < 0 ? blue : porcelain);
-        for (const a of sides) m.box(s * 2.512, 0.579, z + a * 0.379, 1.016, 0.491, 0.127, steel);
-        m.plate(s * 2.513, 0.799, z, 0.561, 0.313, ink, true);
-        m.plate(s * 2.513, 0.803, z, 0.371, 0.076, ice, true);
-      }
-      m.box(s * 3.662, 0.417, -1.663, 0.56, 0.134, 3.051, ink);
-      for (let i = 0; i < 8; i++)
-        m.plate(s * 3.662, 0.488, -2.884 + i * 0.349, 0.472, 0.167, i % 3 ? steel : amber, true);
-      m.addPipe(
-        [
-          [s * 0.947, 1.092, 0.206],
-          [s * 0.947, 1.523, 0.933],
-          [s * 0.947, 1.523, 3.707],
-          [s * 0.742, 1.027, 4.611],
-        ],
-        0.103,
-        6,
-        brass
-      );
-      m.addPrism(s * 1.45, 0.3, -5.789, 10, 0.756, 0.812, 0.342, { ...copper, axis: 'z' });
-      m.addPrism(s * 2.55, 0.05, -5.428, 8, 0.531, 0.553, 0.18, { ...porcelain, axis: 'z' });
-      m.box(s * 0.911, 1.674, -1.754, 0.104, 0.351, 2.87, glass);
-      for (let j = 0; j < 6; j++) m.box(s * 0.972, 1.714, -2.921 + j * 0.454, 0.041, 0.157, 0.319, j % 3 ? ice : amber);
-    }
-    m.plate(0, 1.107, -4.531, 1.419, 0.691, ink, true);
-    for (let j = 0; j < 7; j++) m.plate(-0.574 + j * 0.191, 1.112, -4.531, 0.108, 0.496, j === 5 ? brass : steel, true);
-    m.box(0, 1.312, 2.666, 1.303, 0.406, 3.486, ink);
-    for (let j = 0; j < 5; j++) m.box(0, 1.518, 1.411 + j * 0.589, 1.124, 0.105, 0.348, j % 2 ? steel : copper);
-    for (const s of sides) m.beam([s * 1.219, 1.139, 4.827], [s * 0.352, 0.372, 7.597], 0.14, brass);
-  });
-
   detail('crashed_hulk_bow', (m) => {
     // The same rail and rib pattern, local to the canted wreck.
     // The prow is a tapered prism, pitched separately from the hull.

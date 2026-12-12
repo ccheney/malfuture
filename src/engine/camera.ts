@@ -98,6 +98,8 @@ export class RTSCamera {
   targetX: number;
   targetZ: number;
   height: number;
+  /** Render-only altitude of a cinematic focal point. RTS controls normally target ground level. */
+  focusElevation = 0;
   yaw: number;
   goalTargetX: number;
   goalTargetZ: number;
@@ -353,11 +355,11 @@ export class RTSCamera {
 
     // At yaw=45 deg, eye sits SW of target looking NE (+X East, -Z North)
     this.target[0] = this.targetX + sx;
-    this.target[1] = sy;
+    this.target[1] = this.focusElevation + sy;
     this.target[2] = this.targetZ + sz;
 
     this.eye[0] = this.targetX - sinY * horizDist + sx;
-    this.eye[1] = eyeY + sy;
+    this.eye[1] = this.focusElevation + eyeY + sy;
     this.eye[2] = this.targetZ + cosY * horizDist + sz;
 
     Mat4.lookAt(this.view, this.eye, this.target, this.up);
@@ -370,10 +372,10 @@ export class RTSCamera {
     } else {
       const steadyHoriz = this.height / Math.tan(this.pitch);
       this._steadyTarget[0] = this.targetX;
-      this._steadyTarget[1] = 0;
+      this._steadyTarget[1] = this.focusElevation;
       this._steadyTarget[2] = this.targetZ;
       this._steadyEye[0] = this.targetX - sinY * steadyHoriz;
-      this._steadyEye[1] = this.height;
+      this._steadyEye[1] = this.focusElevation + this.height;
       this._steadyEye[2] = this.targetZ + cosY * steadyHoriz;
       Mat4.lookAt(this._steadyView, this._steadyEye, this._steadyTarget, this._steadyUp);
       Mat4.multiply(this._steadyViewProj, this.proj, this._steadyView);

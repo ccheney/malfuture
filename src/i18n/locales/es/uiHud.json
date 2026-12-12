@@ -52,7 +52,7 @@
   "uiHud.cataclysm.defaultSub": "TRAYECTORIA FIJADA",
   "uiHud.cataclysm.defaultTitle": "REENTRADA ORBITAL",
   "uiHud.cataclysm.impact": "¡IMPACTO!",
-  "uiHud.cataclysm.ionSub": "CAÑONERAS -45% · ALCANCE DRONES -35% · VOLTAICO 2×",
+  "uiHud.cataclysm.ionSub": "AERONAVES -45% · ALCANCE DRONES -35% · VOLTAICO 2×",
   "uiHud.cataclysm.locate": "UBICAR",
   "uiHud.cataclysm.orbitalImpactSub": "ONDA SÍSMICA Y BRECHA DE FUEGO ESTELAR",
   "uiHud.cataclysm.orbitalImpactTitle": "IMPACTO DE ACORAZADO ORBITAL",
@@ -1263,5 +1263,6 @@
   "uiHud.worldGraph.breachFallback": "Brecha {n}",
   "uiHud.worldGraph.districtFallback": "Distrito {n}",
   "uiHud.stats.trait.airOnly": "Solo aire",
-  "uiHud.stats.trait.airOnlyTitle": "Solo ataca aeronaves"
+  "uiHud.stats.trait.airOnlyTitle": "Solo ataca aeronaves",
+  "uiHud.sites.hullSalvage": "Los recuperadores desmontan el casco. Cada grúa transporta una carga por viaje."
 }

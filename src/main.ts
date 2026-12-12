@@ -2714,6 +2714,7 @@ async function main(): Promise<void> {
     cinematicReturnCam = null;
     wasCinematicActive = false;
     disasterCameraPose = null;
+    camera.focusElevation = 0;
     lastCinKind = '';
     lastCinTitle = '';
     lastCinSubtitle = '';
@@ -7824,6 +7825,7 @@ async function main(): Promise<void> {
       }
     } else if (wasCinematicActive && !activeCin) {
       disasterCameraPose = null;
+      camera.focusElevation = 0;
       if (cataclysmOverlayEl) {
         cataclysmOverlayEl.classList.remove('is-active');
         cataclysmOverlayEl.hidden = true;

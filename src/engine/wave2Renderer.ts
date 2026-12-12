@@ -1,3 +1,4 @@
+import { towPosition } from '../game/sim/hulkSalvage.js';
 import { entranceYaw } from './render/siteContext.js';
 /**
  * Wave2Renderer — Wave 2 Visual Graphics & Shader Overhaul for MALFUTURE.
@@ -3007,21 +3008,7 @@ export class Wave2Renderer extends SubRendererBase<
                 (w) => w && w.id === u.towingTargetId
               ) || null;
           } else if (u.towingTargetKind === 'hulk') {
-            target =
-              (
-                (sim.disasters?.crashedHulks as
-                  | Array<{
-                      id: number;
-                      x?: number;
-                      wx?: number;
-                      y?: number;
-                      wy?: number;
-                      z?: number;
-                      wz?: number;
-                      scrapped?: boolean;
-                    }>
-                  | undefined) || []
-              ).find((h) => h && h.id === u.towingTargetId && !h.scrapped) || null;
+            target = towPosition({ x: ux, z: uz, yaw: u.yaw });
           } else {
             target = unitById.get(u.towingTargetId) || null;
           }

@@ -233,3 +233,25 @@ test('main.ts drives the takeover after input and keeps player locks in a camera
     'the frame loop reads the takeover, not the raw cinematic'
   );
 });
+
+test('the cinematic follows the hull above the terrain and settles on the crater after touchdown', () => {
+  const camera = { ...makeCamera(), focusElevation: 0, reducedMotion: false };
+  const pose = beginDisasterCameraPose(camera);
+  const flight = { progress: 0.4, x: 133, y: 74, z: 127 };
+  const takeover = resolveDisasterCameraTakeover({
+    activeDisaster: { type: 'orbital_crash', phase: 'impact', wx: 200, wz: 210, timeLeft: 5, freighterPos: flight },
+  });
+  assert.ok(takeover);
+  for (let i = 0; i < 100; i++) stepDisasterCameraPose(pose, takeover, camera, 1 / 60, true);
+  assert.ok(Math.abs(camera.focusElevation - flight.y) < 0.01);
+  assert.ok(Math.abs(camera.targetX - flight.x) < 0.02);
+  const frozen = camera.focusElevation;
+  const landing = { ...takeover, flight: null };
+  stepDisasterCameraPose(pose, landing, camera, 1 / 60, false);
+  assert.equal(camera.focusElevation, frozen);
+  for (let i = 0; i < 100; i++) stepDisasterCameraPose(pose, landing, camera, 1 / 60, true);
+  assert.ok(camera.focusElevation < 0.01);
+  const reduced = { ...camera, reducedMotion: true, focusElevation: 0 };
+  stepDisasterCameraPose(beginDisasterCameraPose(reduced), takeover, reduced, 0.1, true);
+  assert.equal(reduced.focusElevation, 0);
+});

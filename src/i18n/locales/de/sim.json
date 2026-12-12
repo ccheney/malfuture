@@ -13,7 +13,7 @@
   "sim.disaster.orbital_crash.relicAlert": "SINGULARITÄTSKERN IM DREADNOUGHT-WRACK FREIGELEGT!",
   "sim.disaster.ion_storm.label": "VITRIX-IONENSTURM",
   "sim.disaster.ion_storm.subtitle": "ELEKTROMAGNETISCHER IONENSTURM BRICHT AUS — BEFEHLE GESPERRT",
-  "sim.disaster.ion_storm.alert": "IONENSTURM AKTIV: Gunships verlangsamt, Drohnen gestört, Voltaik-Kristalle wuchern!",
+  "sim.disaster.ion_storm.alert": "IONENSTURM AKTIV: Fluggeräte verlangsamt, Drohnen gestört, Voltaik-Kristalle wuchern!",
   "sim.disaster.acid_surge.label": "SÄUREFLUT",
   "sim.disaster.acid_surge.subtitle": "SÄUREFLUT STEIGT AN — BEFEHLE GESPERRT",
   "sim.disaster.acid_surge.alert": "SÄUREFLUT: Tiefland überflutet! Vitrix-Kristallfelder wuchern rapide!",
@@ -164,5 +164,11 @@
   "sim.popup.waystation": "HALTESTELLE EROBERT!",
   "sim.popup.cargo": "+{amount} LEGIERUNG AUS FRACHT!",
   "sim.popup.supply": "+180 VTX / +65 LEGIERUNG",
-  "sim.popup.resonator": "RESONATOR EROBERT!"
+  "sim.popup.resonator": "RESONATOR EROBERT!",
+  "sim.disaster.meteor_shower.label": "METEORITENSCHAUER",
+  "sim.disaster.meteor_shower.subtitle": "Neun Einschläge · Markierte Flächen räumen",
+  "sim.disaster.meteor_shower.alert": "Meteoriten im Anflug. Einschlagzonen räumen.",
+  "sim.disaster.gravity_vortex.label": "GRAVITATIONSWIRBEL",
+  "sim.disaster.gravity_vortex.subtitle": "Mobiles EMP-Feld · Fluggeräte gefährdet",
+  "sim.disaster.gravity_vortex.alert": "Gravitationswirbel im Anzug. Impulse lähmen Einheiten in der Nähe."
 }

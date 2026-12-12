@@ -1017,7 +1017,7 @@ export const combatDamageMethods = {
     if (amt <= 0) return null;
     for (let i = 0; i < (this.scrapFields || []).length; i++) {
       const sf = this.scrapFields[i];
-      if (!sf || sf.amount <= 0) continue;
+      if (!sf || sf.amount <= 0 || sf.hulkPieceId != null) continue;
       if (Math.hypot(sf.x - wx, sf.z - wz) <= 4.5) {
         sf.amount += amt;
         sf.maxAmount = Math.max(sf.maxAmount || sf.amount, sf.amount);
@@ -1025,7 +1025,8 @@ export const combatDamageMethods = {
       }
     }
     if (!this.scrapFields) this.scrapFields = [];
-    if (this.scrapFields.length >= 64) return null;
+    if (this.scrapFields.length >= 64 && this.scrapFields.filter((sf) => sf.hulkPieceId == null).length >= 64)
+      return null;
     const { tx, tz } = this.map.worldToTile(wx, wz);
     if (!this.pathfinder.isTileWalkable(tx, tz)) return null;
     const x = clamp(wx, 2.0, WORLD_SIZE - 2.0);

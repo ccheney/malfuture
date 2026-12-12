@@ -220,7 +220,13 @@ const VANGUARD_UNITS = new Set(['scout', 'skimmer', 'droid', 'swarmer']);
 const TAIL_UNITS = new Set(['siege', 'railgun', 'gunship', 'leviathan']);
 const ROAD_LINK_CLASSES = new Set(['highway', 'arterial', 'track']);
 const PRIMARY_TECH_LANDMARKS = new Set(['overwatch_spire', 'geo_reactor', 'nano_gantry', 'skydrop_pad']);
-const DISASTER_EVENT_POOL: readonly SiegeEventType[] = ['ion_storm', 'acid_surge', 'orbital_crash'];
+const DISASTER_EVENT_POOL: readonly SiegeEventType[] = [
+  'ion_storm',
+  'acid_surge',
+  'orbital_crash',
+  'meteor_shower',
+  'gravity_vortex',
+];
 const LULL_SUPPLY_KINDS = ['alloy_pallet', 'combat_chip', 'nano_kit'] as const;
 
 function sectorLabelFromTile(tx: number, tz: number): string {
@@ -1139,7 +1145,7 @@ export class WaveSurvivalSystem {
     opts: { wx?: number; wz?: number; kind?: string; force?: boolean } = {}
   ): boolean {
     const force = Boolean(opts.force);
-    const isDisaster = eventType === 'ion_storm' || eventType === 'acid_surge' || eventType === 'orbital_crash';
+    const isDisaster = DISASTER_EVENT_POOL.includes(eventType);
     if (isDisaster && !force && !this._isMutatorDisastersEnabled()) return false;
     if (!isDisaster && !force && !this._isMutatorCachesEnabled()) return false;
 
@@ -1147,7 +1153,7 @@ export class WaveSurvivalSystem {
     let firedZ = WORLD_SIZE * 0.5;
     let success = false;
 
-    if (eventType === 'orbital_crash' || eventType === 'ion_storm' || eventType === 'acid_surge') {
+    if (isDisaster) {
       if (!this.sim.disasters?.triggerDisaster) return false;
       const portal = this.activePortals[0];
       const spot = this._resolveEventSpot(opts, () => {
@@ -1812,7 +1818,8 @@ export class WaveSurvivalSystem {
     }
 
     if (
-      (this.activeEvent === 'ion_storm' || this.activeEvent === 'acid_surge' || this.activeEvent === 'orbital_crash') &&
+      this.activeEvent &&
+      DISASTER_EVENT_POOL.includes(this.activeEvent as SiegeEventType) &&
       !this.sim.disasters?.activeDisaster
     ) {
       this.activeEvent = null;

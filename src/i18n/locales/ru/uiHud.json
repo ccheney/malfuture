@@ -52,7 +52,7 @@
   "uiHud.cataclysm.defaultSub": "ТРАЕКТОРИЯ ЗАФИКСИРОВАНА",
   "uiHud.cataclysm.defaultTitle": "ВХОД В АТМОСФЕРУ",
   "uiHud.cataclysm.impact": "УДАР!",
-  "uiHud.cataclysm.ionSub": "ГАНШИПЫ -45% · ДАЛ. ДРОНОВ -35% · ВОЛЬТАИК ×2",
+  "uiHud.cataclysm.ionSub": "АВИАЦИЯ -45% · ДАЛ. ДРОНОВ -35% · ВОЛЬТАИК ×2",
   "uiHud.cataclysm.locate": "НАЙТИ",
   "uiHud.cataclysm.orbitalImpactSub": "СЕЙСМИЧЕСКИЙ УДАР И РАЗЛОМ ЗВЁЗДНОГО ОГНЯ",
   "uiHud.cataclysm.orbitalImpactTitle": "ПАДЕНИЕ ОРБИТАЛЬНОГО ДРЕДНОУТА",
@@ -1263,5 +1263,6 @@
   "uiHud.worldGraph.breachFallback": "Прорыв {n}",
   "uiHud.worldGraph.districtFallback": "Район {n}",
   "uiHud.stats.trait.airOnly": "Только воздух",
-  "uiHud.stats.trait.airOnlyTitle": "Атакует только воздушные цели"
+  "uiHud.stats.trait.airOnlyTitle": "Атакует только воздушные цели",
+  "uiHud.sites.hullSalvage": "Сборщики разбирают корпус. Тягачи вывозят по одной секции."
 }

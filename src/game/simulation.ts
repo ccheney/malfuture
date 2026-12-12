@@ -693,6 +693,7 @@ export interface SimScrapField {
   maxAmount: number;
   isStarter: boolean;
   isWreckagePile: boolean;
+  hulkPieceId?: number;
 }
 
 // The stage-pose and mission-phase contracts live in types.ts; these names are kept for sim callers.

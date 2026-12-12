@@ -949,6 +949,7 @@ export interface RenderSimulationLike {
     maxAmount?: number;
     isStarter?: boolean;
     isWreckagePile?: boolean;
+    hulkPieceId?: number;
   }>;
   seeps?: Array<Record<string, any>>;
   previewProp?: PropInstanceLike | null;

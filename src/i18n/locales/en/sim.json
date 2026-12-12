@@ -13,7 +13,7 @@
   "sim.disaster.orbital_crash.relicAlert": "SINGULARITY CORE EXPOSED IN DREADNOUGHT WRECKAGE!",
   "sim.disaster.ion_storm.label": "VITRIX ION STORM",
   "sim.disaster.ion_storm.subtitle": "ELECTROMAGNETIC ION STORM ERUPTING — ALL COMMANDS LOCKED",
-  "sim.disaster.ion_storm.alert": "ION STORM ACTIVE: Gunships slowed, Drone Sorties disrupted, Voltaic crystals surging!",
+  "sim.disaster.ion_storm.alert": "ION STORM ACTIVE: Aircraft slowed, Drone Sorties disrupted, Voltaic crystals surging!",
   "sim.disaster.acid_surge.label": "ACID SEEP SURGE",
   "sim.disaster.acid_surge.subtitle": "ACID SEEP SURGE RISING — ALL COMMANDS LOCKED",
   "sim.disaster.acid_surge.alert": "ACID SEEP SURGE: Lowlands flooding! Vitrix crystal fields hyper-blooming!",
@@ -164,5 +164,11 @@
   "sim.popup.waystation": "WAYSTATION CAPTURED!",
   "sim.popup.cargo": "+{amount} CARGO ALLOY!",
   "sim.popup.supply": "+180 VTX / +65 ALLOY",
-  "sim.popup.resonator": "RESONATOR CLAIMED!"
+  "sim.popup.resonator": "RESONATOR CLAIMED!",
+  "sim.disaster.meteor_shower.label": "METEOR SHOWER",
+  "sim.disaster.meteor_shower.subtitle": "Nine impacts · Clear the marked ground",
+  "sim.disaster.meteor_shower.alert": "Meteor shower inbound. Leave the impact zones.",
+  "sim.disaster.gravity_vortex.label": "GRAVITY VORTEX",
+  "sim.disaster.gravity_vortex.subtitle": "Moving EMP field · Aircraft vulnerable",
+  "sim.disaster.gravity_vortex.alert": "Gravity vortex approaching. Pulses disable nearby units."
 }

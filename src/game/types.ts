@@ -805,7 +805,14 @@ export interface WaveScoreLedger {
   perTeam: Record<number, WavePlayerScoreEntry>;
 }
 
-export type SiegeEventType = 'ion_storm' | 'acid_surge' | 'orbital_crash' | 'orbital_supply_drop' | 'guarded_vault';
+export type SiegeEventType =
+  | 'meteor_shower'
+  | 'gravity_vortex'
+  | 'ion_storm'
+  | 'acid_surge'
+  | 'orbital_crash'
+  | 'orbital_supply_drop'
+  | 'guarded_vault';
 
 export interface WaveEventRecord {
   wave: number;
@@ -1887,6 +1894,7 @@ export interface SimulationLike {
     maxAmount?: number;
     isStarter?: boolean;
     isWreckagePile?: boolean;
+    hulkPieceId?: number;
   }>;
   getTeamFog?: (team: number) => {
     isWorldExplored?: (wx: number, wz: number) => boolean;

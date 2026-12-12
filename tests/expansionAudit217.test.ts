@@ -300,7 +300,7 @@ test('#217 Unified crashedHulks schema, Tow-Rig tow/salvage/repair & Acid Surge 
   assert.ok(hulk.hp > 0 && hulk.maxHp > 0);
   assert.ok(describeMapObject(asSimLike(sim), { kind: 'crashed_hulk', id: hulk.id }));
 
-  // Tow-Rig latches, moves hulk+pieces, and scraps at Yard/Refinery with salvageBonus + wreckRecoveryMult
+  // A tow removes one parcel. The silhouette and the remaining stock stay at the impact site.
   const rig = must(sim.spawnUnit(2, 'towrig', hulk.x + 2, hulk.z));
   assert.ok(s.towTarget(rig, hulk.id));
   const ruYard = must(sim.buildings.find((b) => b.team === 2 && b.type === 'yard'));
@@ -311,15 +311,11 @@ test('#217 Unified crashedHulks schema, Tow-Rig tow/salvage/repair & Acid Surge 
   sim.recalculateEconomy();
   sim.teams[2].rawScrap = 0;
   s.update(0.1);
-  assert.notEqual(hulk.pieces[0].x, piece0Before, 'Tow-Rig drag updates hulk pieces');
-  assert.equal(hulk.scrapped, true);
-  assert.equal(hulk.salvaged, true);
-  assert.equal(hulk.hp, 0);
-  assert.equal(
-    describeMapObject(asSimLike(sim), { kind: 'crashed_hulk', id: hulk.id }),
-    null,
-    'Scrapped hulk hidden from map object inspection'
-  );
+  assert.equal(hulk.pieces[0].x, piece0Before);
+  assert.equal(hulk.scrapped, false);
+  assert.equal(hulk.salvaged, false);
+  assert.equal(hulk.hp, hulk.maxHp - 85);
+  assert.ok(describeMapObject(asSimLike(sim), { kind: 'crashed_hulk', id: hulk.id }));
   // 85 * 1.25 (Rustborn) * 1.35 (salvageBonus 0.35) = 143 Raw Scrap
   assert.equal(sim.teams[2].rawScrap, Math.round(85 * 1.25 * 1.35));
 

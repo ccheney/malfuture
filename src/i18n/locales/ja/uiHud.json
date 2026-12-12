@@ -52,7 +52,7 @@
   "uiHud.cataclysm.defaultSub": "軌道ロック完了",
   "uiHud.cataclysm.defaultTitle": "大気圏突入",
   "uiHud.cataclysm.impact": "衝突！",
-  "uiHud.cataclysm.ionSub": "ガンシップ -45% · ドローン射程 -35% · 電弧 2×",
+  "uiHud.cataclysm.ionSub": "航空機 -45% · ドローン射程 -35% · 電弧 2×",
   "uiHud.cataclysm.locate": "地点確認",
   "uiHud.cataclysm.orbitalImpactSub": "地震衝撃波＆星炎亀裂",
   "uiHud.cataclysm.orbitalImpactTitle": "軌道ドレッドノート衝突",
@@ -1263,5 +1263,6 @@
   "uiHud.worldGraph.breachFallback": "突破口 {n}",
   "uiHud.worldGraph.districtFallback": "街区 {n}",
   "uiHud.stats.trait.airOnly": "対空専用",
-  "uiHud.stats.trait.airOnlyTitle": "空中の敵のみ攻撃"
+  "uiHud.stats.trait.airOnlyTitle": "空中の敵のみ攻撃",
+  "uiHud.sites.hullSalvage": "回収車は船体を解体。牽引車は1回に1つずつ運搬。"
 }

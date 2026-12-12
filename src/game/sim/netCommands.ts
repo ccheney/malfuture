@@ -1802,6 +1802,7 @@ export const netCommandsMethods = {
       Math.round(sf.maxAmount || 0),
       sf.isStarter ? 1 : 0,
       sf.isWreckagePile ? 1 : 0,
+      ...(sf.hulkPieceId != null ? [sf.hulkPieceId] : []),
     ]);
     const orbitalSats = (this.orbitalSats || []).map((sat, ti) => ({
       team: sat.team ?? ti,
