@@ -177,3 +177,42 @@ test('Carrier actually recovers the returning drones and transmits their flight 
   assert.equal(carrier.droneReserve, ready - 24 + survivors);
   assert.equal(carrier.droneDeployed, 0);
 });
+
+test('Drone positions stay in motion through the start and end of the firing window', () => {
+  const { ctx } = capture();
+  const scene = new Simulation({ mapId: 'rustbasin', seed: 1337, enableAI: false });
+  const source = scene.spawnUnit(0, 'swarmer', 52, 343, Math.PI / 4)!;
+  const target = scene.spawnUnit(1, 'tank', 60.77, 351.77)!;
+  source.turretYaw = Math.PI / 4;
+  scene._fireWeapon(source, source.weapon!, target);
+  const hz = 120;
+  const samples = hz * SIM_DT;
+  const frames: Array<{ phase: string; points: number[][] }> = [];
+  for (let frame = 0; frame < 240; frame++) {
+    if (frame > 0 && frame % samples === 0) {
+      scene._updateActiveSwarms(SIM_DT);
+      scene.time += SIM_DT;
+    }
+    if (!scene.activeSwarms.length) break;
+    const poses = prepareSwarmFlight(ctx, scene as unknown as RenderSimulationLike, (frame % samples) / samples, null)!;
+    frames.push({
+      phase: scene.activeSwarms[0].phase,
+      points: poses.pool.slice(0, poses.count).map((p) => [p.x, p.y, p.z]),
+    });
+  }
+  for (const phase of ['attacking', 'returning']) {
+    const at = frames.findIndex((f) => f.phase === phase);
+    assert.ok(at > samples);
+    for (let i = at - 2; i <= at + samples + 3; i++) {
+      const current = frames[i].points;
+      const previous = frames[i - 1].points;
+      assert.ok(current.length >= 16);
+      for (let k = 0; k < current.length; k++) {
+        const [x, y, z] = current[k];
+        const [px, py, pz] = previous[k];
+        const speed = hz * Math.hypot(x - px, y - py, z - pz);
+        assert.ok(speed > 1 && speed < 30, `Drone ${k} stopped or jumped at ${phase}, sample ${i}, speed ${speed}`);
+      }
+    }
+  }
+});

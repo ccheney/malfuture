@@ -56,8 +56,8 @@ interface FlightPath {
   z: number;
   sideX: number;
   sideZ: number;
-  timer: number;
-  duration: number;
+  clock: number;
+  progressRate: number;
   progress: number;
   phase: string;
   reduced: boolean;
@@ -80,13 +80,9 @@ function samplePath(out: Point, path: FlightPath, index: number, count: number, 
   const lane = ((seat + 0.5) / n - 0.5) * 2;
   const returning = path.phase === 'returning';
   const attack = path.phase === 'attacking';
-  // Continue circling during the staggered departure. The trailing group
-  // stays airborne until it turns home, including at the phase boundary.
-  const orbitTime = attack
-    ? path.timer + offset
-    : returning
-      ? path.duration + (path.progress + offset) * 0.47
-      : (path.progress + offset - 1) * 0.42;
+  // The orbit never waits for a phase timer to advance. The sortie's
+  // longitudinal progress can saturate while these angular tracks keep turning.
+  const orbitTime = path.clock + offset;
   const speed = path.reduced ? 1.1 : group === 1 ? -5.6 : 4.8 + group * 0.55;
   const theta = (TAU * seat) / n + seed + group * 0.69 + speed * orbitTime;
   const plane = group * 2.094 + seed * 0.33;
@@ -111,7 +107,7 @@ function samplePath(out: Point, path: FlightPath, index: number, count: number, 
   // folding in one row at a time until each craft reaches the moving deck.
   const lag = (0.22 * row) / Math.max(1, n - 1) + 0.054 * group;
   const arrival = returning ? 0.84 + (0.16 * index) / Math.max(1, count - 1) : 1;
-  const p = clamp((path.progress + offset - lag) / (arrival - lag), 0, 1);
+  const p = clamp((path.progress + offset * path.progressRate - lag) / (arrival - lag), 0, 1);
   const u = returning ? 1 - p : p;
   const lift = Math.sin(u * Math.PI);
   const fan = lift * (1.82 * lane + 1.46 * (group - 1)) * (path.reduced ? 0.58 : 1);
@@ -155,10 +151,14 @@ function fillPath(ctx: RendererContext, sim: Scene, sw: Sortie, alpha: number, r
   const flightDistance = returning
     ? length
     : Math.max(0.001, Math.hypot(x - (sw.launchX ?? baseX), z - (sw.launchZ ?? baseZ)));
-  const progress = clamp(
-    (flightDistance - distance) / (flightDistance - Math.min(endRadius, flightDistance * 0.35)),
+  const travel = flightDistance - Math.min(endRadius, flightDistance * 0.35);
+  const progress = clamp((flightDistance - distance) / travel, 0, 1);
+  // Blend direction and bank with the same clock as position. For a moving
+  // launcher the current carrier, not the original launch site, is home.
+  const progressRate = clamp(
+    Math.hypot((sw.x ?? sx) - (sw.prevX ?? sx), (sw.z ?? sz) - (sw.prevZ ?? sz)) / (SIM_DT * travel),
     0,
-    1
+    8
   );
   return {
     x,
@@ -171,8 +171,8 @@ function fillPath(ctx: RendererContext, sim: Scene, sw: Sortie, alpha: number, r
     progress,
     sideX: (baseZ - z) / length,
     sideZ: (x - baseX) / length,
-    timer: Math.max(0, (sw.timer ?? 0) - (1 - alpha) * SIM_DT),
-    duration: sw.attackDuration ?? 0.65,
+    clock: (sim?.time ?? sw.timer ?? 0) + alpha * SIM_DT,
+    progressRate,
     reduced,
   };
 }
@@ -203,6 +203,9 @@ export function prepareSwarmFlight(
     const attack = path.phase === 'attacking';
     const returning = path.phase === 'returning';
     // Keep the roster stable while the three flights split from the deck.
+    const orbitWeight = attack
+      ? 1
+      : smooth(clamp(((returning ? 1 - path.progress : path.progress) - 0.72) / 0.28, 0, 1));
     const faction = sw.faction ?? sim.teams?.[sw.team]?.faction ?? 'ironbloom';
     for (let k = 0; k < count; k++) {
       const slot = frame.count;
@@ -215,7 +218,7 @@ export function prepareSwarmFlight(
       )
         continue;
       if (!friendly && !ctx._isWorldVisible(sim, d.x, d.z)) continue;
-      samplePath(past, path, k, total, seed, attack ? -0.022 : -0.035);
+      samplePath(past, path, k, total, seed, -0.022);
       const dx = d.x - past.x,
         dy = d.y - past.y,
         dz = d.z - past.z;
@@ -232,12 +235,9 @@ export function prepareSwarmFlight(
       d.vz = dz / Math.max(0.001, speed);
       d.yaw = Math.atan2(dx, dz);
       d.pitch = clamp(-d.vy, -0.47, 0.47);
-      d.roll = reduced
-        ? 0
-        : attack
-          ? (k % 3 === 1 ? -0.67 : 0.62) + 0.18 * Math.sin(k + path.timer * 7)
-          : 0.36 * Math.sin(k + path.progress * TAU);
-      d.orbiting = attack && !reduced;
+      const bank = (k % 3 === 1 ? -0.67 : 0.62) + 0.18 * Math.sin(k + path.clock * 7);
+      d.roll = reduced ? 0 : lerp(0.36 * Math.sin(k + path.progress * TAU), bank, orbitWeight);
+      d.orbiting = orbitWeight > 0.5 && !reduced;
       if (d.orbiting) {
         samplePath(past, path, k, total, seed, -0.102 * DRONE_SCALE);
         d.tailX = past.x;
@@ -248,7 +248,7 @@ export function prepareSwarmFlight(
       d.ty = path.y;
       d.tz = path.z;
       d.returning = returning;
-      d.active = attack && !reduced && (path.timer * 3.4 + k * 0.618 + seed) % 1 < 0.095;
+      d.active = attack && !reduced && (path.clock * 3.4 + k * 0.618 + seed) % 1 < 0.095;
       frame.count++;
     }
   }
