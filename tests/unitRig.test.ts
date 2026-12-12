@@ -4,6 +4,7 @@ import { buildCpuModels, createModelLibrary, type CpuMesh } from '../src/assets/
 import { packUnitMesh } from '../src/assets/units/meshPacking.js';
 import { contactLift, MAX_SWING } from '../src/assets/units/footContact.js';
 import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
+import { entityPassMethods } from '../src/engine/render/entityPass.js';
 import { Mat4 } from '../src/engine/math.js';
 import {
   cargoFraction,
@@ -14,7 +15,12 @@ import {
   sampleUnitPose,
 } from '../src/engine/render/unitAnim.js';
 import { getUnitSecondaryMotion } from '../src/engine/wave2Renderer.js';
-import type { ModelPartLike, RenderEntityData } from '../src/engine/render/programsAndBuffers.js';
+import type {
+  ModelPartLike,
+  RenderEntityData,
+  RendererContext,
+  RenderableItem,
+} from '../src/engine/render/programsAndBuffers.js';
 import { FACTION_ORDER, UNITS } from '../src/game/config.js';
 
 const catalog = buildCpuModels().unitsByFaction;
@@ -208,4 +214,100 @@ test('identical axle meshes share a GPU upload while their poses and distinct su
     cargo.chitin.harvester.parts.feedStone.feedPath,
     cargo.rustborn.harvester.parts.feedStone.feedPath
   );
+});
+
+test('a single slope runs from the roof crest through the windshield and hood to the front light bar', () => {
+  const v = catalog.ironbloom.scout.parts.body.mesh.vertices;
+  function elevation(z: number) {
+    const levels: number[] = [];
+    for (let j = 0; j < v.length; j += VERTEX_STRIDE) {
+      if (Math.abs(v[j + 2] - z) < 1e-5) levels.push(v[j + 1]);
+    }
+    assert.ok(levels.length);
+    return Math.max(...levels);
+  }
+  const ridge = elevation(0.13),
+    cowl = elevation(0.788),
+    nose = elevation(1.235);
+  assert.ok(ridge > cowl && cowl > nose);
+  assert.ok(Math.abs((ridge - cowl) / (0.788 - 0.13) - (cowl - nose) / (1.235 - 0.788)) < 1e-5);
+});
+
+test('the brake strip opens from the center when stopped and collapses inward at launch', () => {
+  const b = { type: 'scout', id: 9 };
+  const view = {};
+  const sm = getUnitSecondaryMotion(b);
+  let time = 0;
+  function lights(speed: number, dt: number, reduced = false) {
+    time += dt;
+    const pose = sampleUnitPose(view, b, time, 0, 0, 1, speed, '', reduced);
+    const bar = catalog.ironbloom.scout.parts.tailBar;
+    composeUnitPart(
+      world,
+      identity,
+      local,
+      { role: 'tailBar', pivot: bar.pivot, vao: null, indexCount: 1 },
+      b,
+      pose,
+      sm
+    );
+    assert.equal(world[12], 0);
+    return { width: world[0], stop: pose.lights!.brake, bar: pose.lights!.bar };
+  }
+  assert.equal(lights(4, 0).bar, 0);
+  for (const speed of [4, 3, 2, 1, 0.5, 0.25])
+    assert.deepEqual(lights(speed, 0.07), { width: Math.fround(0.001), stop: 0, bar: 0 });
+  const start = lights(0, 0.14);
+  assert.ok(start.width > 0 && start.width < 0.5 && start.stop === 1);
+  assert.ok(lights(0.04, 0.2).width > start.width);
+  assert.deepEqual(lights(0, 0.25), { width: 1, stop: 1, bar: 1 });
+  const closing = lights(2, 0.1);
+  assert.ok(closing.width < 1 && closing.width > 0.5 && closing.stop === 0);
+  assert.ok(lights(3, 0.16).width < closing.width);
+  assert.equal(lights(4, 0.25).bar, 0);
+  assert.equal(lights(0, 0.1, true).bar, 1);
+  assert.equal(lights(3, 0.1, true).bar, 0);
+});
+
+test('the lifted scout keeps both axle centers fixed to the road throughout a turn and stop', () => {
+  const { body, axle0, axle1 } = catalog.ironbloom.scout.parts;
+  const parts = [body, axle0, axle1].map((p, i) => ({
+    role: ['body', 'axle0', 'axle1'][i],
+    wheelRadius: p.wheelRadius,
+    pivot: p.pivot,
+    vao: {} as WebGLVertexArrayObject,
+    indexCount: 3,
+  }));
+  const ctx = {
+    ...entityPassMethods,
+    _modelMat: Mat4.create(),
+    _localPartMat: Mat4.create(),
+  } as unknown as RendererContext;
+  const item = {
+    isBuilding: false,
+    model: { parts, independentSuspension: true },
+    entity: { type: 'scout', id: 7, yaw: 0 },
+    wx: 35,
+    wy: 2.1,
+    wz: 12,
+    yaw: 0,
+    sx: 0.62,
+    sy: 0.62,
+    sz: 0.62,
+  } as RenderableItem;
+  for (let n = 0; n < 80; n++) {
+    const moving = n < 52;
+    item._matsReady = false;
+    item.entity.vz = moving ? 5 : 0;
+    item.entity.prevVz = n === 52 ? 5 : item.entity.vz;
+    item.entity.angularVel = moving ? 1.2 : 0;
+    item.wz += item.entity.vz / 40;
+    entityPassMethods._ensurePartMats.call(ctx, item, n / 40, null);
+    for (let i = 1; i < 3; i++) {
+      const m = item._partMats![i]!;
+      assert.ok(Math.abs(m[13] - parts[i].wheelRadius! * item.sy - item.wy) < 1e-5);
+    }
+    const chassis = item._partMats![0]!;
+    assert.ok(Math.abs(chassis[13] - (item.wy + item.sy * body.pivot[1])) < 0.001);
+  }
 });

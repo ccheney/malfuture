@@ -179,6 +179,7 @@ const GRANDPARENT_TF_SCRATCH: BuildingPartTransform = {
 };
 
 const _gpTmpMat = Mat4.create();
+const groundedAxles = Mat4.create();
 
 function computeUnitBodyMotion(
   entity: RenderEntityData,
@@ -708,10 +709,20 @@ export const entityPassMethods = {
         stateLower,
         isRenderReducedMotion(this)
       );
-      const bm = computeUnitBodyMotion(item.entity, time, sm, moving, walkPhase, BODY_MOTION_SCRATCH);
-      bodyRx += bm.rx;
-      bodyRz += bm.rz;
-      bodyTy += bm.ty;
+      if (item.model.independentSuspension) {
+        // Axle centers stay on the road. Transfer just a small fraction of the
+        // acceleration and turn response to the body, without the generic gait bob.
+        Mat4.fromTRS(groundedAxles, item.wx, item.wy, item.wz, 0, item.yaw, 0, item.sx, item.sy, item.sz);
+        if (!unitPose.reduced) {
+          bodyRx += sm.chassisPitch * 0.09;
+          bodyRz += sm.chassisRoll * 0.085;
+        }
+      } else {
+        const bm = computeUnitBodyMotion(item.entity, time, sm, moving, walkPhase, BODY_MOTION_SCRATCH);
+        bodyRx += bm.rx;
+        bodyRz += bm.rz;
+        bodyTy += bm.ty;
+      }
     }
 
     Mat4.fromTRS(this._modelMat, item.wx, bodyTy, item.wz, bodyRx, item.yaw, bodyRz, item.sx, item.sy, item.sz);
@@ -738,7 +749,9 @@ export const entityPassMethods = {
       cursor++;
       this._computePartMatrix(
         out,
-        this._modelMat,
+        !item.isBuilding && item.model.independentSuspension && part.role?.startsWith('axle')
+          ? groundedAxles
+          : this._modelMat,
         part,
         item.entity,
         item.isBuilding,

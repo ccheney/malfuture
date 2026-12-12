@@ -12,6 +12,8 @@ const noseAxle = halfLength - 878.3 * scale;
 const tailAxle = -halfLength + 1169.6 * scale;
 const tire = 0.219;
 const lift = 0.128;
+// A single plane from the roof peak through the base of the windshield to the light bar.
+const frontSlope = (z: number) => 0.79 - (z - 0.13) * 0.3025;
 const shoulder = (z: number) => 0.535 - z * 0.045;
 const up: V = [0, 1, 0];
 const back: V = [0, 0, -1];
@@ -31,7 +33,9 @@ const flare = finish('#414954');
 const rim = finish('#808d97');
 const led = finish('#c1f1ff', 1.48);
 const tail = finish('#ff2519', 1.35);
-const amber = finish('#ff9c22', 0.9);
+const brake = finish('#ff1323', 1.64);
+const ion = finish('#59edff', 1.35);
+const emitter = finish('#2d798f', 0.54);
 
 function aeroWheel(mesh: MeshBuilder, s: number) {
   const out: V = [s, 0, 0];
@@ -106,7 +110,7 @@ function aeroWheel(mesh: MeshBuilder, s: number) {
   }
 }
 
-function flank(body: MeshBuilder, s: number, team: MaterialDef) {
+function flank(body: MeshBuilder, s: number) {
   const normal: V = [s, 0, 0];
   // The rocker, the continuous door plane and both polygonal wheel openings
   // share the same boundary. There is no body panel through either tire.
@@ -157,7 +161,6 @@ function flank(body: MeshBuilder, s: number, team: MaterialDef) {
     }
   }
   body.addBox(s * 0.397, 0.136, 0.064, 0.053, 0.069, 1.105, rubber);
-  body.addBox(s * 0.425, 0.146, 0.046, 0.008, 0.012, 0.94, team);
   body.addBox(s * 0.402, 0.227, -1.101, 0.045, 0.082, 0.232, flare);
   const seam = (z: number, y: number): V => [s * (0.395 + y * 0.073), y, z];
   for (const z of [-0.476, 0.024, 0.601]) {
@@ -182,7 +185,7 @@ function flank(body: MeshBuilder, s: number, team: MaterialDef) {
   body.addQuad(a, b, c, d, glass, normal);
   body.addQuad(a, d, steel(0.724, shoulder(0.724)), steel(-0.48, shoulder(-0.48)), polished, [s, 1, 0]);
   body.addQuad(window(0.013, 0.55), window(0.01, 0.761), window(0.053, 0.768), window(0.055, 0.55), onyx, normal);
-  body.addQuad(c, d, [s * 0.392, 0.557, 0.788], [s * 0.311, 0.79, 0.13], polished, normal);
+  body.addQuad(c, d, [s * 0.392, frontSlope(0.788), 0.788], [s * 0.311, 0.79, 0.13], polished, normal);
   body.addQuad(b, c, [s * 0.311, 0.79, 0.13], [s * 0.322, 0.711, -0.482], brushed, normal);
   body.addQuad(
     steel(-1.217, shoulder(-1.217)),
@@ -220,8 +223,8 @@ function flank(body: MeshBuilder, s: number, team: MaterialDef) {
     [s, 1, 0]
   );
   // The cut corner folds into the front fender, with a separate bonnet seam.
-  const corner: V = [s * 0.424, 0.483, 1.144];
-  const cowl: V = [s * 0.392, 0.557, 0.788];
+  const corner: V = [s * 0.424, frontSlope(1.144), 1.144];
+  const cowl: V = [s * 0.392, frontSlope(0.788), 0.788];
   body.addQuad(cowl, corner, steel(1.144, shoulder(1.144)), steel(0.724, shoulder(0.724)), brushed, [s, 1, 0]);
   body.addTriangle(d, cowl, steel(0.724, shoulder(0.724)), null, null, null, brushed, normal);
   body.addQuad(corner, [s * 0.408, 0.246, 1.144], steel(1.144, 0.242), steel(1.144, shoulder(1.144)), silver, normal);
@@ -231,13 +234,13 @@ function flank(body: MeshBuilder, s: number, team: MaterialDef) {
 // follow that same crease so the lamp wraps across the clipped corners.
 function frunk(body: MeshBuilder) {
   const profile: V[] = [
-    [-0.424, 0.483, 1.144],
-    [-0.292, 0.489, 1.235],
-    [0.292, 0.489, 1.235],
-    [0.424, 0.483, 1.144],
+    [-0.424, frontSlope(1.144), 1.144],
+    [-0.292, frontSlope(1.235), 1.235],
+    [0.292, frontSlope(1.235), 1.235],
+    [0.424, frontSlope(1.144), 1.144],
   ];
-  const left: V = [-0.392, 0.557, 0.788],
-    right: V = [0.392, 0.557, 0.788];
+  const left: V = [-0.392, frontSlope(0.788), 0.788],
+    right: V = [0.392, frontSlope(0.788), 0.788];
   body.addQuad(left, right, profile[2], profile[1], bonnet, up);
   body.addTriangle(left, profile[0], profile[1], null, null, null, brushed, up);
   body.addTriangle(right, profile[2], profile[3], null, null, null, brushed, up);
@@ -286,7 +289,6 @@ function frunk(body: MeshBuilder) {
   }
   for (const s of sides) {
     body.addBox(s * 0.34, 0.239, 1.201, 0.121, 0.015, 0.018, { ...polished, rot: [0, s * 0.57, 0] });
-    body.addBox(s * 0.42, 0.27, 1.123, 0.019, 0.019, 0.072, amber);
   }
   body.addBox(0, 0.187, 1.221, 0.522, 0.083, 0.05, onyx);
   for (let j = 0; j < 3; j++) body.addBox(0, 0.158 + 0.028 * j, 1.247, 0.515, 0.006, 0.008, flare);
@@ -319,7 +321,7 @@ export function buildCybertruck(ctx: ModelFactoryHelpers) {
   body.addBox(0, 0.196, 0, 0.625, 0.164, 2.14, onyx);
   body.addBox(0, 0.296, 0.078, 0.777, 0.259, 1.067, brushed);
   body.addBox(0, 0.434, 0.024, 0.648, 0.09, 2.15, rubber);
-  for (const s of sides) flank(body, s, M.faction1);
+  for (const s of sides) flank(body, s);
   suspension(body, noseAxle, M.faction1);
   suspension(body, tailAxle, M.faction1);
 
@@ -329,12 +331,12 @@ export function buildCybertruck(ctx: ModelFactoryHelpers) {
     body.addQuad([-w, y, z], [w, y, z], [w2, y2, z2], [-w2, y2, z2], mat, up);
   panel(-0.482, 0.711, 0.322, 0.13, 0.79, 0.311, onyx);
   panel(-0.437, 0.721, 0.293, 0.108, 0.79, 0.289, canopy);
-  panel(0.13, 0.79, 0.311, 0.788, 0.557, 0.392, glass);
-  panel(0.15, 0.787, 0.291, 0.774, 0.565, 0.369, canopy);
+  panel(0.13, frontSlope(0.13), 0.311, 0.788, frontSlope(0.788), 0.392, glass);
+  panel(0.15, frontSlope(0.15) + 0.004, 0.291, 0.774, frontSlope(0.774) + 0.004, 0.369, canopy);
   body.addPipe(
     [
-      [-0.35, 0.583, 0.744],
-      [-0.3, 0.781, 0.191],
+      [-0.35, frontSlope(0.744) + 0.013, 0.744],
+      [-0.3, frontSlope(0.191) + 0.013, 0.191],
     ],
     0.009,
     4,
@@ -352,10 +354,19 @@ export function buildCybertruck(ctx: ModelFactoryHelpers) {
     brushed,
     back
   );
-  body.addBox(0, 0.566, -1.224, 0.817, 0.024, 0.012, tail);
+  const tailBar = new MeshBuilder(),
+    stopLamps = new MeshBuilder();
+  body.addBox(0, 0.566, -1.225, 0.829, 0.043, 0.012, onyx);
+  tailBar.addBox(0, 0, 0, 0.814, 0.024, 0.006, tail);
+  // The twin brighter tips travel together with the expanding center strip.
+  for (const s of sides) {
+    tailBar.addBox(s * 0.387, 0, -0.004, 0.033, 0.027, 0.004, brake);
+    body.addBox(s * 0.323, 0.216, -1.24, 0.165, 0.049, 0.012, rubber);
+    stopLamps.addBox(s * 0.324, 0, 0, 0.143, 0.031, 0.006, brake);
+    stopLamps.addBox(s * 0.387, 0.015, 0, 0.018, 0.026, 0.006, tail);
+  }
   body.addBeveledBox(0, 0.21, -1.145, 0.866, 0.157, 0.186, 0.022, onyx);
   body.addBox(0, 0.269, -1.232, 0.251, 0.065, 0.018, rim);
-  for (const s of sides) body.addBox(s * 0.347, 0.222, -1.237, 0.086, 0.023, 0.013, tail);
   const tonneau = new MeshBuilder();
   tonneau.addQuad([-0.31, 0, 0], [0.31, 0, 0], [0.342, -0.104, -0.728], [-0.342, -0.104, -0.728], flare, up);
   for (let i = 1; i < 11; i++)
@@ -363,16 +374,32 @@ export function buildCybertruck(ctx: ModelFactoryHelpers) {
   const wheels = [new MeshBuilder(), new MeshBuilder()];
   for (const axle of wheels) for (const s of sides) aeroWheel(axle, s);
 
-  // The scout's existing twin emitter retracts below the cover between engagements.
+  // The Ironbloom turret rises out of the bed in a folded posture. A swept
+  // steel shell protects the two light channels while they extend.
   const turret = new MeshBuilder(),
     barrel = new MeshBuilder();
-  turret.addPrism(0, -0.104, 0, 8, 0.105, 0.125, 0.218, rubber);
-  turret.addBeveledBox(0, 0.014, 0, 0.32, 0.136, 0.315, 0.026, flare);
-  turret.addBox(0, 0.074, -0.039, 0.23, 0.035, 0.203, M.faction1);
-  turret.addBox(0, 0.024, 0.155, 0.122, 0.035, 0.016, amber);
+  turret.addPrism(0, -0.091, 0, 10, 0.129, 0.156, 0.2, rubber);
+  turret.addPrism(0, -0.055, 0, 10, 0.154, 0.15, 0.022, ion);
+  turret.addPrism(0, -0.021, 0, 8, 0.185, 0.2, 0.053, brushed);
+  turret.addBeveledBox(0, 0.033, -0.037, 0.305, 0.129, 0.272, 0.028, onyx);
+  turret.addPrism(0, 0.1, -0.072, 6, 0.094, 0.139, 0.061, { ...silver, aspectZ: 1.21 });
+  turret.addBox(0, 0.117, -0.067, 0.086, 0.035, 0.194, flare);
+  turret.addBox(0, 0.139, -0.081, 0.031, 0.011, 0.118, ion);
   for (const s of sides) {
-    barrel.addPrism(s * 0.094, 0, 0.132, 6, 0.026, 0.034, 0.29, { ...onyx, axis: 'z' });
-    barrel.addPrism(s * 0.094, 0, 0.256, 6, 0.032, 0.038, 0.067, { ...brushed, axis: 'z' });
+    const x = s * 0.118;
+    turret.addPrism(s * 0.173, 0.046, -0.045, 8, 0.088, 0.104, 0.113, { ...flare, axis: 'x' });
+    turret.addPrism(s * 0.232, 0.046, -0.045, 8, 0.066, 0.081, 0.021, { ...M.faction1, axis: 'x' });
+    turret.addPrism(s * 0.247, 0.046, -0.045, 6, 0.035, 0.04, 0.013, { ...ion, axis: 'x' });
+    turret.addBox(s * 0.134, 0.075, -0.108, 0.088, 0.098, 0.26, { ...brushed, rot: [-0.17, -s * 0.17, 0] });
+    for (let j = 0; j < 3; j++)
+      turret.addBox(s * 0.137, 0.132 - j * 0.009, -0.185 + j * 0.05, 0.069, 0.012, 0.018, onyx);
+    barrel.addPrism(x, 0, 0.18, 6, 0.04, 0.066, 0.41, { ...rubber, axis: 'z' });
+    barrel.addBox(x, 0.042, 0.196, 0.017, 0.009, 0.28, ion);
+    barrel.addBox(x + s * 0.045, 0, 0.17, 0.015, 0.027, 0.269, emitter);
+    barrel.addPrism(x, 0, 0.028, 8, 0.073, 0.084, 0.123, { ...brushed, axis: 'z' });
+    barrel.addPrism(x, 0, 0.309, 6, 0.055, 0.072, 0.114, { ...flare, axis: 'z' });
+    barrel.addPrism(x, 0, 0.38, 6, 0.059, 0.054, 0.035, { ...polished, axis: 'z' });
+    barrel.addPrism(x, 0, 0.401, 6, 0.035, 0.041, 0.013, { ...ion, axis: 'z' });
   }
   return makeModel(
     'scout',
@@ -380,10 +407,12 @@ export function buildCybertruck(ctx: ModelFactoryHelpers) {
       body: makePart(body, [0, lift, 0]),
       axle0: { ...makePart(wheels[0], [0, tire, noseAxle]), wheelRadius: tire },
       axle1: { ...makePart(wheels[1], [0, tire, tailAxle]), wheelRadius: tire },
+      tailBar: makePart(tailBar, [0, 0.566 + lift, -1.242]),
+      stopLamps: makePart(stopLamps, [0, 0.216 + lift, -1.257]),
       tonneau: makePart(tonneau, [0, 0.71 + lift, -0.478]),
-      turret: { ...makePart(turret, [0, 0.832 + lift, -0.815]), retract: 0.352 },
-      barrel: makePart(barrel, [0, 0.01, 0.077], 'turret'),
+      turret: { ...makePart(turret, [0, 0.85 + lift, -0.815]), retract: 0.425 },
+      barrel: makePart(barrel, [0, 0.039, 0.054], 'turret'),
     },
-    { radius: 0.65, faction: 'ironbloom' }
+    { radius: 0.65, faction: 'ironbloom', independentSuspension: true }
   );
 }

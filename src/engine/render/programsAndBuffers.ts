@@ -184,6 +184,7 @@ export interface ModelPartLike {
 
 export interface ModelEntryLike {
   hasDrive?: boolean;
+  independentSuspension?: boolean;
   parts?: ModelPartLike[] | Record<string, ModelPartLike>;
   bounds?: MeshBounds | null;
   vao?: WebGLVertexArrayObject | null;
@@ -739,7 +740,7 @@ export interface RenderableItem {
   finish?: number;
   fractureAge?: number;
   entity: RenderEntityData;
-  model: { parts: ModelPartLike[]; hasDrive?: boolean };
+  model: { parts: ModelPartLike[]; hasDrive?: boolean; independentSuspension?: boolean };
   isBuilding: boolean;
   inCamera: boolean;
   inShadow: boolean;

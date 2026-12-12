@@ -1,6 +1,7 @@
 /** Pose a mobile rig once per visible unit, then compose its tools in parent space.
  * All timing and wheel odometry are presentation state and never touch the simulation. */
 import { contactLift, MAX_SWING } from '../../assets/units/footContact.js';
+import { advanceLights, vehicleLights, type VehicleLights } from './vehicleLights.js';
 import { PALETTE } from '../../assets/palette.js';
 import { UNITS } from '../../game/config.js';
 import { clamp, lerp, smoothstep } from '../math.js';
@@ -50,6 +51,7 @@ export interface UnitPose {
   handling: boolean;
   reduced: boolean;
   seed: number;
+  lights?: VehicleLights;
 }
 
 const views = new WeakMap<object, WeakMap<object, UnitPose>>();
@@ -102,6 +104,7 @@ export function sampleUnitPose(
       handling: working,
       reduced,
       seed,
+      lights: u.type === 'scout' ? vehicleLights(speed) : undefined,
     };
     states.set(u, pose);
   }
@@ -134,6 +137,7 @@ export function sampleUnitPose(
     pose.throttle = drive;
     pose.time = time;
   }
+  if (pose.lights) advanceLights(pose.lights, speed, dt, reduced);
   pose.stamp = time;
   pose.x = x;
   pose.z = z;
@@ -224,12 +228,29 @@ export function composeUnitPart(
     case 'torso':
       ry = (u.turretYaw ?? u.yaw ?? 0) - (u.yaw ?? 0);
       if (r === 'torso') ty = pose.reduced ? 0 : Math.abs(Math.sin(pose.gait)) * 0.044 * pose.stride;
-      if (part.retract) ty = -part.retract * (1 - smoothstep(0.45, 0.97, busy));
+      if (part.retract) {
+        const deployment = smoothstep(0.45, 0.97, busy);
+        ty = -part.retract * (1 - deployment);
+        ry = Math.atan2(Math.sin(ry), Math.cos(ry)) * smoothstep(0.6, 1, deployment);
+      }
       break;
+    case 'tailBar': {
+      const lit = pose.lights?.bar ?? 0;
+      sx = Math.max(0.001, smoothstep(0, 1, lit));
+      if (!lit) tz = 0.03;
+      break;
+    }
+    case 'stopLamps': {
+      const lit = pose.lights?.brake ?? 1;
+      sy = Math.max(0.001, lit);
+      if (!lit) tz = 0.03;
+      break;
+    }
     case 'tonneau':
       sz = sy = 1 - 0.95 * smoothstep(0.01, 0.48, busy);
       break;
     case 'barrel':
+      if (part._parentPart?.retract) sz = 0.31 + 0.69 * smoothstep(0.65, 0.99, busy);
       if (!part.parent) ry = (u.turretYaw ?? u.yaw ?? 0) - (u.yaw ?? 0);
       if (!pose.reduced) {
         tz = Math.max(-0.23, sm.barrelOffsetZ * 0.65);
