@@ -87,6 +87,14 @@ function initializeUnitStatus(unit: SimUnitState): void {
   unit.harpoonCooldown = undefined;
   unit.harpoonedTimer = undefined;
   unit.harpoonedById = undefined;
+  unit.xp = undefined;
+  unit.preyHuntTimer = undefined;
+  unit.preySpeedMult = undefined;
+  unit.orbitalMirrorTimer = undefined;
+  unit.orbitalMirrorDmgMult = undefined;
+  unit.orbitalMirrorRangeMult = undefined;
+  unit.thermalMarkMult = undefined;
+  unit.bountyMarkTeam = undefined;
   unit.bountyTimer = undefined;
   unit.thermalMarkTimer = undefined;
   unit.preyMarkTimer = undefined;
