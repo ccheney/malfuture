@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Simulation } from '../src/game/simulation.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
 import { MAP_SIZE } from '../src/engine/math.js';
-import { Pathfinder } from '../src/game/pathfinding.js';
+import { computeSeparation, Pathfinder } from '../src/game/pathfinding.js';
 import { BIOME } from '../src/game/mapGen.js';
 import { FogOfWar, decayVisibility } from '../src/game/fogOfWar.js';
 import { encodeBase64 } from '../src/game/storageManager.js';
@@ -190,6 +190,21 @@ test('nearest walkable search reuses frontiers across radius changes and stamp w
     const side = i % 2 ? 1 : -1;
     assert.deepEqual(pf.findNearestWalkable(96, 96, 2 + (i % 14), 96 + 4 * side, 96), { tx: 96 + 2 * side, tz: 96 });
   }
+});
+
+test('spatial combat preserves cross-cell ties and uses current positions for separation', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const first = must(sim.spawnUnit(1, 'droid', 105, 100));
+  const second = must(sim.spawnUnit(1, 'droid', 95, 100));
+  const near = must(sim.spawnUnit(0, 'scout', 99.9, 100));
+  sim._rebuildUnitSpatialGrid();
+  assert.equal(sim._findBestTarget(100, 100, 0, 6), first);
+  // The separation pass moves units sequentially, after the grid was built.
+  first.x = 100.1;
+  second.x = near.x;
+  sim._computeSeparationFast(near, false);
+  const expected = computeSeparation(near, [second, first], 2.4);
+  assert.deepEqual({ sx: sim._sepX, sz: sim._sepZ }, expected);
 });
 
 test('fog decay and texture publication match the scalar result on full grids, tails and rewinds', () => {

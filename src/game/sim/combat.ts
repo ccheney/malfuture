@@ -330,13 +330,32 @@ export const combatMethods = {
     const acc = { sx: 0, sz: 0 };
     const rA = unit.radius || 0.5;
     const grid = isFlying ? this._unitGridAirCells : this._unitGridGroundCells;
-    forEachCell3x3(this, unit.x, unit.z, grid, (other) => {
-      if (other === unit || other.hp <= 0) return;
-      const dx = unit.x - other.x;
-      const dz = unit.z - other.z;
-      const minDist = rA + (other.radius || 0.5) + 0.35 + extraPad;
-      accumulateSeparationPush(acc, unit.id, dx, dz, dx * dx + dz * dz, minDist, strength);
-    });
+    // A unit can move during the separation sweep. Keep the 3x3
+    // membership and accumulation order, but reject distant pairs before
+    // calculating the exact push. No visitor closure per unit.
+    const x = unit.x;
+    const z = unit.z;
+    const invCell = 1 / this._unitGridCellSize;
+    const dim = this._unitGridDim;
+    const cx = clamp(Math.floor(x * invCell), 0, dim - 1);
+    const cz = clamp(Math.floor(z * invCell), 0, dim - 1);
+    const first = Math.max(0, cx - 1);
+    const last = Math.min(dim - 1, cx + 1);
+    const endRow = Math.min(dim - 1, cz + 1);
+    for (let row = Math.max(0, cz - 1); row <= endRow; row++) {
+      for (let col = first; col <= last; col++) {
+        const cell = grid[row * dim + col];
+        for (let i = 0; i < cell.length; i++) {
+          const other = cell[i];
+          if (other === unit || other.hp <= 0) continue;
+          const dx = x - other.x;
+          const minDist = rA + (other.radius || 0.5) + 0.35 + extraPad;
+          if (Math.abs(dx) >= minDist) continue;
+          const dz = z - other.z;
+          accumulateSeparationPush(acc, unit.id, dx, dz, dx * dx + dz * dz, minDist, strength);
+        }
+      }
+    }
     this._sepX = acc.sx;
     this._sepZ = acc.sz;
   },
@@ -409,15 +428,15 @@ export const combatMethods = {
       }
       u.selfRepairCooldown = Math.max(0, (u.selfRepairCooldown || 0) - dt);
 
-      const unitRegenMult =
-        (this.relics?.getTeamBonuses?.(u.team)?.vitrixRegenMult ?? 1.0) *
-        (this.strategy?.getDoctrineBonuses?.(u.team)?.regenMult ?? 1.0);
-      if (u.selfRepair > 0 && u.hp < u.maxHp) {
-        u.hp = Math.min(u.maxHp, u.hp + u.selfRepair * unitRegenMult * dt);
-      }
-      const vetRegen = VETERANCY[u.vetRank || 0]?.regen || 0;
-      if (vetRegen > 0 && u.hp < u.maxHp) {
-        u.hp = Math.min(u.maxHp, u.hp + vetRegen * unitRegenMult * dt);
+      if (u.hp < u.maxHp) {
+        const vetRegen = VETERANCY[u.vetRank || 0]?.regen || 0;
+        if (u.selfRepair > 0 || vetRegen > 0) {
+          const mult =
+            (this.relics?.getTeamBonuses?.(u.team)?.vitrixRegenMult ?? 1.0) *
+            (this.strategy?.getDoctrineBonuses?.(u.team)?.regenMult ?? 1.0);
+          if (u.selfRepair > 0) u.hp = Math.min(u.maxHp, u.hp + u.selfRepair * mult * dt);
+          if (vetRegen > 0 && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + vetRegen * mult * dt);
+        }
       }
 
       // Built-in vehicle self-repair micro-drones (slow trickle out of combat, drains Alloy)
@@ -457,13 +476,10 @@ export const combatMethods = {
 
       // Update per-unit snow accumulation & carve ground tracks in snow
       if (u.hp > 0) {
-        const w = this.weather;
-        const snowDepth = w?.snowDepth || 0;
-        const movedDist = Math.hypot(u.x - (u.prevX ?? u.x), u.z - (u.prevZ ?? u.z));
-        if (!u.flying && snowDepth > 0.08 && movedDist > 0.14) {
-          this._stampSnowTrack(u);
-        }
+        const snowDepth = this.weather?.snowDepth || 0;
         if (snowDepth > 0.01 && !u.flying) {
+          const movedDist = Math.hypot(u.x - (u.prevX ?? u.x), u.z - (u.prevZ ?? u.z));
+          if (snowDepth > 0.08 && movedDist > 0.14) this._stampSnowTrack(u);
           const moving = movedDist > 0.04;
           const targetSnow = moving ? snowDepth * 0.34 : snowDepth;
           const accel = moving ? 0.35 : 0.06;
@@ -471,9 +487,6 @@ export const combatMethods = {
         } else {
           u.snowCover = Math.max(0, (u.snowCover || 0) - dt * (u.flying ? 0.45 : 0.15));
         }
-      }
-
-      if (u.hp > 0) {
         if (u.flying) flyingUnits.push(u);
         else groundUnits.push(u);
       }
@@ -819,8 +832,7 @@ export const combatMethods = {
 
     const weapon = u.weapon;
     const stance = u.stance || 'aggressive';
-    const anchorMods = getSiegeAnchorModifiers(u);
-    const isAnchored = anchorMods.speedMult <= 0;
+    const isAnchored = u.type === 'siege' && getSiegeAnchorModifiers(u).speedMult <= 0;
     const canFireOnMove = Boolean(weapon?.fireOnMove);
 
     // 0. Explicit force-fire order against a destructible city building/prop
@@ -938,7 +950,7 @@ export const combatMethods = {
 
     // 4. Stance target leash enforcement (anchored units also hold position)
     const minWeaponRange = weapon?.minRange ?? 0;
-    if (target && weapon) {
+    if (target && weapon && (isAnchored || stance === 'hold' || (stance === 'guard' && u.guardAnchor))) {
       const { dist, targetRadius, effectiveRange } = getTargetEngagementRange(u, target, effWeaponRange);
 
       if (
@@ -1113,7 +1125,7 @@ export const combatMethods = {
   },
 
   _followPath(this: Simulation, u: SimUnitState, dt: number): boolean {
-    if (getSiegeAnchorModifiers(u).speedMult <= 0 || u.morphing || (u.morphProgress ?? 0) > 0) {
+    if ((u.type === 'siege' && getSiegeAnchorModifiers(u).speedMult <= 0) || u.morphing || (u.morphProgress ?? 0) > 0) {
       u.vx = 0;
       u.vz = 0;
       u.roll *= Math.exp(-dt * 8);
@@ -1286,27 +1298,41 @@ export const combatMethods = {
     // Use pre-allocated O(1) unit spatial hash when populated this tick
     ensureUnitSpatialGrid(this);
     let bestUnitIdx = Infinity;
-    const cells = airOnly ? this._unitGridAirCells : this._unitGridCells;
-    forEachSpatialUnitInRadius(this, x, z, maxRange + 1.5, cells, (u, i) => {
-      if (!u || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) return;
-      if (u.flying ? !canHitAir : airOnly) return;
-      const dx = u.x - x;
-      const dz = u.z - z;
-      const lim = maxRange + (u.radius || 0.5);
-      const d2 = dx * dx + dz * dz;
-      if (d2 >= minRange2 && d2 <= lim * lim) {
-        const d = Math.sqrt(d2);
-        const airBonus = u.flying && weapon?.bonusVsAir ? -2.0 : 0;
-        const score = d + (u.type === 'harvester' ? 2.0 : 0) + airBonus;
-        const uIdx = u._simIdx ?? i;
-        if (score < bestScore || (score === bestScore && uIdx < bestUnitIdx)) {
-          if (airOnly ? isEnemyUnitConcealedToViewer(u, this, team) : this.hazards?.isUnitConcealed?.(u, team)) return;
-          bestScore = score;
-          bestUnitIdx = uIdx;
-          best = u;
+    // Only visit the movement layers this weapon can hit. Preserve the
+    // simulation-index tie break even when units span multiple grid cells.
+    const cells = airOnly ? this._unitGridAirCells : canHitAir ? this._unitGridCells : this._unitGridGroundCells;
+    const invCell = 1 / this._unitGridCellSize;
+    const dim = this._unitGridDim;
+    const radius = maxRange + 1.5;
+    const x0 = clamp(Math.floor((x - radius) * invCell), 0, dim - 1);
+    const x1 = clamp(Math.floor((x + radius) * invCell), 0, dim - 1);
+    const z0 = clamp(Math.floor((z - radius) * invCell), 0, dim - 1);
+    const z1 = clamp(Math.floor((z + radius) * invCell), 0, dim - 1);
+    for (let cz = z0; cz <= z1; cz++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        const cell = cells[cz * dim + cx];
+        for (let i = 0; i < cell.length; i++) {
+          const u = cell[i];
+          if (!u || u.team === team || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
+          if (u.flying ? !canHitAir : airOnly) continue;
+          const dx = u.x - x;
+          const dz = u.z - z;
+          const lim = maxRange + (u.radius || 0.5);
+          const d2 = dx * dx + dz * dz;
+          if (d2 < minRange2 || d2 > lim * lim) continue;
+          const airBonus = u.flying && weapon?.bonusVsAir ? -2.0 : 0;
+          const score = Math.sqrt(d2) + (u.type === 'harvester' ? 2.0 : 0) + airBonus;
+          const uIdx = u._simIdx ?? i;
+          if (score < bestScore || (score === bestScore && uIdx < bestUnitIdx)) {
+            if (airOnly ? isEnemyUnitConcealedToViewer(u, this, team) : this.hazards?.isUnitConcealed?.(u, team))
+              continue;
+            bestScore = score;
+            bestUnitIdx = uIdx;
+            best = u;
+          }
         }
       }
-    });
+    }
 
     if (best) return best;
 
@@ -1461,7 +1487,7 @@ export const combatMethods = {
     const docRangeMult = this.strategy?.getDoctrineBonuses?.(team)?.rangeMult ?? 1.0;
     let r = weapon.range * (ts?.research?.has('upg_sat_optics') ? 1.2 : 1.0) * docRangeMult;
     if (attacker && attacker.kind === 'unit') {
-      r *= getSiegeAnchorModifiers(attacker).rangeMult;
+      if (attacker.type === 'siege') r *= getSiegeAnchorModifiers(attacker).rangeMult;
       if (this.isUnitBehindFriendlyWall(attacker)) {
         r *= 1.15;
       }
