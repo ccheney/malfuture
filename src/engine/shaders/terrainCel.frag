@@ -25,6 +25,7 @@ uniform vec2 uPlacementCenter;
 uniform float uShowInfluence;
 uniform vec3 uInfluenceColor;
 uniform vec4 uIntroPowerWave;
+uniform vec3 uHomeworldStone;
 
 #define GROUND_RECEIVER
 // @include ./commonLighting.glsl
@@ -55,6 +56,8 @@ float decalLocalY(float relX, float relZ, float yaw) {
   return -(relX * sin(yaw) + relZ * cos(yaw));
 }
 
+// @include ./worldRim.glsl
+
 void main() {
   // Screen derivatives of the continuous world position, taken in uniform control flow. Decal atlas lookups
   // build their gradients from these, so the fract() wrap and the per-cell decal centres never pick a coarse mip.
@@ -62,6 +65,28 @@ void main() {
   vec2 worldDy = dFdy(vWorldPos.xz);
   vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+  if(vFlags.x<=-7.0){
+    shadeHomeworld(viewN);
+    return;
+  }
+  if(vFlags.x == -5.0){
+    // Fictional derelict districts tumble together around a common pivot.
+    // No light or map samples from the match reach these detached islands.
+    vec3 n=safeNormalize(vWorldNormal);
+    float light=dot(n,vec3(-.31,.68,.62));
+    float rim=1.0-abs(dot(viewN,safeNormalize(-vViewPos)));
+    vec3 glow=vColor*vUv.x*(.83+.15*sin(uTime*1.31+vFlags.y));
+    vec3 color=vColor*(.48+.24*step(-.11,light)+.35*step(.54,light))
+              +vec3(.024,.055,.115)*(.56+1.43*rim)+glow*.74;
+    outColor=vec4(clamp(color,0.,1.),1.);
+    outNormalDepthId=vec4(viewN.xy*.5+.5,linDepth,.0);
+    outEmissive=vec4(glow*.51,.0);
+    return;
+  }
+  if (vFlags.x < -0.5) {
+    shadeWorldRim(viewN, linDepth);
+    return;
+  }
   vec2 mapUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
   vec3 bakedLight = texture(uBakedLightTex, mapUv).rgb;
   vec2 fogMasks = sampleFogMasks(vWorldPos);
@@ -83,6 +108,10 @@ void main() {
     bool foliage = vFlags.x > 2.5;
     vec3 rock = foliage ? mix(vColor, vec3(.76,.82,.83),uWeatherSnow*.77)
                         : rockSurface(vWorldPos,vWorldNormal,vColor);
+    if (foliage) {
+      float edge = smoothstep(0.60, 0.68, vUv.y);
+      rock *= (0.82 + edge * 0.27) * (1.0 - 0.11 * uWeatherWetness);
+    }
     float shade;
     vec3 lit = computeComicLighting(rock,vWorldPos,vWorldNormal,vViewPos,vFlags.y,fogMasks,shade);
     // Low, warm bounce from the scree under a shadowed overhang.
@@ -166,6 +195,14 @@ void main() {
   landAlbedo = mix(landAlbedo, mossTint * mix(0.45, 1.0, craterDarken), marshMask * brushHigh * 0.34);
 
   landAlbedo = paintGround(landAlbedo,wash,scatter,grit,rootSample.b,marshMask,isNatural,craterDarken);
+  // Regular ground encodes 3 + cover in UV.x and toxicity in flags.x.
+  // Unplanned meshes keep their original 0..1 UV and their native palette.
+  if (vUv.x > 1.5 && urbanSurfaceMask < 0.99) {
+    float decay = max(vFlags.x, smoothstep(0.01, 0.44, seepMask));
+    float soilMask = smoothstep(0.77, 0.95, vWorldNormal.y) * (1.0 - urbanSurfaceMask);
+    vec3 growth = paintUnderstory(landAlbedo, wash, scatter, grit, vUv.x - 3.0, decay, marshMask);
+    landAlbedo = mix(landAlbedo, growth, soilMask * craterDarken * (1.0 - waterMask));
+  }
 
   // Positive alpha holds the littoral shelf, negative holds worn switchbacks.
   // Both fade across the road edge so neither can cut into an asphalt lane.

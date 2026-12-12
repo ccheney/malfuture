@@ -18,6 +18,8 @@ uniform float uImpactLightning;
 uniform float uRayTraceStrength;
 uniform float uHdrPeak;
 
+// @include ./spaceSky.glsl
+
 out vec4 outColor;
 
 // Linear Rec.709 (sRGB) -> Linear Display P3 (D65)
@@ -53,10 +55,12 @@ void main() {
   vec4 center = texture(uNormalDepthIdTex, vUv);
   float centerDepth = center.z;
   float centerId = center.w;
+  // Only the G-buffer clear can have both encoded normal components this low.
+  bool space = center.x + center.y < 0.125;
 
   // Responsive 1.0-1.25px Sobel ink line thickness: crisp foreground silhouettes, clean distant detail
   float edge = 0.0;
-  if (uOutlineStrength > 0.001) {
+  if (!space && uOutlineStrength > 0.001) {
     float resScale = clamp(min(uResolution.x, uResolution.y) / 900.0, 1.0, 1.25);
     float depthThick = mix(1.22, 1.0, smoothstep(0.18, 0.58, centerDepth));
     vec2 texel = (1.0 / uResolution) * max(resScale, depthThick);
@@ -118,13 +122,14 @@ void main() {
   // Subtle theme sky/horizon haze on inked base BEFORE emissive/bloom/RTGI so night neon stays crisp
   float zoomFade = 1.0 - smoothstep(54.0, 102.0, max(uCameraHeight, 18.0)) * 0.68;
   float nightFade = mix(1.0, 0.42, uWeatherNight);
-  // Sky is what nothing drew: the G-buffer clear (normal xy 0.5, depth 1). Depth saturates at
-  // 160 units, so at full zoom-out distant ground also reads depth 1; its normal tells it apart.
-  float undrawn = 1.0 - step(0.004, max(abs(center.x - 0.5), abs(center.y - 0.5)));
-  float skyMask = smoothstep(0.975, 0.995, centerDepth) * undrawn;
   float aerialMist = smoothstep(0.56, 0.96, centerDepth) * 0.12 * zoomFade * nightFade;
   vec3 themeSkyCol = uHazeColor * mix(0.88, 0.50, uWeatherNight);
-  inked = mix(inked, themeSkyCol, max(aerialMist, skyMask * 0.65));
+  if (space) {
+    // Retain light and smoke already blended over the ink clear in RT0.
+    inked = spaceSky(vUv) + max(baseColor - uInkColor, vec3(0.0));
+  } else {
+    inked = mix(inked, themeSkyCol, aerialMist);
+  }
 
   // Selective bloom + Screen-Space Ray-Traced Neon GI & Reflections over inked cel scene
   vec3 bloom = uBloomStrength > 0.001 ? texture(uBloomTex, vUv).rgb * uBloomStrength : vec3(0.0);

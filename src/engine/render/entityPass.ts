@@ -72,7 +72,9 @@ import {
 } from './programsAndBuffers.js';
 
 const CLEAR_COLOR_0 = new Float32Array([PALETTE.ink[0], PALETTE.ink[1], PALETTE.ink[2], 1.0]);
-const CLEAR_COLOR_1 = new Float32Array([0.5, 0.5, 1.0, 0.0]);
+// Encoded (-1,-1) is outside the unit normal disk, even after RGBA8 rounding.
+// The composite can distinguish space from distant surfaces with saturated depth.
+const CLEAR_COLOR_1 = new Float32Array([0.0, 0.0, 1.0, 0.0]);
 const CLEAR_COLOR_2 = new Float32Array([0.0, 0.0, 0.0, 0.0]);
 const CLEAR_DEPTH_1 = new Float32Array([1.0]);
 

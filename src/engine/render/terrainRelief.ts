@@ -1,7 +1,11 @@
+import { releaseHomeworld } from './homeworld.js';
 import { maglevClearance } from '../../game/map/maglevClearance.js';
 import { BIOME, fbm2D, hash2D } from '../../game/map/constants.js';
 import { bindVertexLayout, destroyMesh, VERTEX_STRIDE_FLOATS } from '../gl.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
+import { getLandscapePlan } from './landscapePlan.js';
+import { waterWind } from './shoreline.js';
+import { drawWorldRim, initWorldRim, releaseWorldRim } from './worldRim.js';
 import type { RenderMapLike, RendererContext } from './programsAndBuffers.js';
 
 type Point = [number, number, number];
@@ -16,6 +20,48 @@ const stone: Record<string, Point> = {
   solarpunk_garden: [0.69, 0.645, 0.5],
 };
 const CHUNK = 16;
+const BLADES = 6;
+const MAX_TUFTS = 8200;
+
+// New shoots, old straw and shaded undergrowth. A whole drift shares its
+// species, with small differences between tips and their neighbouring clumps.
+const grasses: Record<string, [Point, Point, Point]> = {
+  arid: [
+    [0.54, 0.56, 0.25],
+    [0.84, 0.58, 0.24],
+    [0.35, 0.45, 0.21],
+  ],
+  volcanic: [
+    [0.53, 0.38, 0.26],
+    [0.81, 0.42, 0.19],
+    [0.34, 0.34, 0.23],
+  ],
+  coastal: [
+    [0.38, 0.62, 0.34],
+    [0.8, 0.73, 0.37],
+    [0.19, 0.48, 0.31],
+  ],
+  highland: [
+    [0.42, 0.64, 0.28],
+    [0.76, 0.63, 0.34],
+    [0.21, 0.44, 0.3],
+  ],
+  marsh: [
+    [0.38, 0.57, 0.23],
+    [0.67, 0.58, 0.22],
+    [0.21, 0.43, 0.26],
+  ],
+  urban_scrub: [
+    [0.47, 0.55, 0.3],
+    [0.72, 0.56, 0.29],
+    [0.28, 0.43, 0.25],
+  ],
+  solarpunk_garden: [
+    [0.47, 0.72, 0.22],
+    [0.83, 0.77, 0.33],
+    [0.2, 0.52, 0.28],
+  ],
+};
 
 // Flat normals are intentional. Each cut and ledge has its own inked face.
 // Stream directly into the terrain vertex format without retaining CPU copies.
@@ -54,36 +100,40 @@ class Facets {
       data[offset++] = blade ? 0.83 : ny / len;
       data[offset++] = blade ? (nz / len) * 0.39 : nz / len;
       const tip = blade && i === 2;
-      data[offset++] = 0;
+      data[offset++] = blade ? (a[0] + b[0]) * 0.5 : 0;
       data[offset++] = tip ? 1 : 0;
       const pigment = blade ?? this.color;
-      const intensity = shade * (blade ? (tip ? 1.42 : 0.44) : 1);
+      const intensity = shade * (blade ? (tip ? 1.51 : 0.58) : 1);
       data[offset++] = pigment[0] * intensity;
       data[offset++] = pigment[1] * intensity;
       data[offset++] = pigment[2] * intensity;
       data[offset++] = blade ? 3 : 2;
-      data[offset++] = 0.04;
+      // Blades carry height here for wind and placement. Rocks carry specular weight.
+      data[offset++] = blade ? c[1] - (a[1] + b[1]) * 0.5 : 0.04;
       data[offset++] = blade ? (a[2] + b[2]) * 0.5 : 0;
     }
     this.count += 3;
   }
-  // Radial blades lean away from their clump. The tips share one wind
-  // field in the vertex shader, leaving the darker stems rooted in place.
-  tuft(x: number, y: number, z: number, h: number, phase: number, leaf: Point) {
-    for (let i = 0; i < 9; i++) {
+  // A few broad, low leaves frame a taller core. On reed beds the tall
+  // spikes stay upright. The two ends of each foot follow the terrain plane.
+  tuft(x: number, y: number, z: number, h: number, phase: number, leaf: Point, sx = 0, sz = 0, reed = false) {
+    for (let i = 0; i < BLADES; i++) {
       const angle = phase * 6.28 + i * 2.4,
         dx = Math.sin(angle),
         dz = Math.cos(angle);
-      const fraction = (phase * 8 + i * 0.72) % 1;
-      const spread = h * (0.12 + fraction * 0.46);
-      const width = h * (0.11 + fraction * 0.16);
+      const fraction = (phase * 6.13 + i * 0.72) % 1;
+      const spread = h * (0.09 + fraction * (reed ? 0.27 : 0.45));
+      const width = h * (reed ? 0.108 : 0.167) * (1 + fraction * 0.6);
       const ax = x + dx * spread,
         az = z + dz * spread;
+      const foot = y - 0.045 + (dx * sx + dz * sz) * spread;
+      const tilt = width * (dz * sx - dx * sz);
+      const lean = spread * (reed ? 0.49 : 1.07);
       this.triangle(
-        [ax + dz * width, y - 0.082, az - dx * width],
-        [ax - dz * width, y - 0.082, az + dx * width],
-        [ax + dx * spread + h * 0.19, y + h * (1.08 - 0.51 * fraction), az + dz * spread],
-        0.75 + fraction * 0.38,
+        [ax + dz * width, foot + tilt, az - dx * width],
+        [ax - dz * width, foot - tilt, az + dx * width],
+        [ax + dx * lean, foot + h * (1.12 - 0.55 * fraction), az + dz * lean],
+        0.76 + fraction * 0.31,
         leaf
       );
     }
@@ -134,34 +184,89 @@ export function buildTerrainRelief(map: RenderMapLike) {
   const span = Math.ceil((size + 1) / CHUNK);
   const offsets = new Uint32Array(span * span + 1);
   const dry = theme === 'arid' || theme === 'volcanic' || theme === 'urban_scrub';
-  const reed: Point = [0.45, 0.59, 0.22];
-  const leaf: Point = dry ? [0.69, 0.49, 0.21] : theme === 'solarpunk_garden' ? [0.51, 0.69, 0.19] : [0.54, 0.62, 0.3];
+  const plan = map.moisture && getLandscapePlan(map);
+  const [leaf, straw, shadeLeaf] = grasses[theme] ?? grasses.urban_scrub;
+  const rush: Point = [0.48, 0.61, 0.215];
+  const sedge: Point = [0.68, 0.54, 0.23];
+  const bleached: Point = [0.72, 0.63, 0.4];
+  const drift = new Uint8Array(count);
+  let requested = 0;
+  // Reserve clumps before emitting chunks. Thin proportionally across the
+  // whole map so a marsh at one end cannot leave the opposite bank bare.
+  if (map.moisture) {
+    for (let i = 0; i < count; i++) {
+      const x = i % size,
+        z = Math.floor(i / size);
+      const wet = biomes[i] === BIOME.MARSH;
+      if (!wet && biomes[i] !== BIOME.DIRT) {
+        if (biomes[i] === BIOME.CLIFF && !dry && !walkGrid[i] && hash2D(x, z, seed + 318) > 0.71) {
+          drift[i] = 1;
+          requested++;
+        }
+        continue;
+      }
+      const cover = plan?.cover[i] ?? 0;
+      if (cover < -0.7) continue;
+      const patch = fbm2D(x * 0.09 + z * 0.06, z * 0.23 - x * 0.16, seed + 99, 2);
+      const bank = (plan?.wet[i] ?? 255) <= 2;
+      const vigor = patch + map.moisture[i] * 0.16 + cover * 0.18 + (wet || bank ? 0.14 : 0);
+      const chance = clamp((vigor - (dry && !wet ? 0.48 : 0.425)) * 1.38, 0, 0.84);
+      if (hash2D(x, z, seed + 287) > chance) continue;
+      const n = vigor > 0.8 ? 3 : vigor > 0.67 ? 2 : 1;
+      drift[i] = n;
+      requested += n;
+    }
+  }
+  let remainder = 0;
+  function keepTuft() {
+    if (requested <= MAX_TUFTS) return true;
+    remainder += MAX_TUFTS;
+    if (remainder < requested) return false;
+    remainder -= requested;
+    return true;
+  }
   function scatterGrass(x: number, z: number) {
-    if (!map.moisture || x < 0 || z < 0) return;
+    if (x < 0 || z < 0) return;
     const i = x + z * size;
+    const n = drift[i];
+    if (!n || biomes![i] === BIOME.CLIFF) return;
     const wet = biomes![i] === BIOME.MARSH;
-    if (!wet && biomes![i] !== BIOME.DIRT) return;
-    const p = hash2D(x, z, seed + 287);
-    if (p > (wet ? 0.39 : dry ? 0.099 : 0.226)) return;
-    const patch = fbm2D(x * 0.24, z * 0.24, seed + 99);
-    if (patch < 0.575 - 0.15 * map.moisture[i]) return;
+    const cover = plan?.cover[i] ?? 0;
+    const poison = plan?.toxicity[i] ?? 0;
+    const tint = hash2D(x, z, seed + 372);
+    const dead = poison > 0.24 + tint * 0.61;
+    const reed = (wet || (plan?.wet[i] ?? 255) <= 2) && !dead;
+    const green = cover > 0.42 + tint * 0.38 ? shadeLeaf : leaf;
+    let pigment = tint < (dry ? 0.58 : 0.22) ? straw : green;
+    if (dead) pigment = tint < 0.34 ? bleached : sedge;
+    else if (reed) pigment = tint > 0.67 ? sedge : rush;
     const base = z * (size + 1) + x;
+    const a = cornerHeights![base],
+      b = cornerHeights![base + 1];
+    const c = cornerHeights![base + size + 1],
+      d = cornerHeights![base + size + 2];
     const cx = hash2D(x, z, seed + 45),
       cz = hash2D(x, z, seed + 49);
-    const length = (wet ? 0.56 : dry ? 0.29 : 0.4) * (0.63 + cx * 0.57);
-    const n = patch > 0.61 ? 3 : 1;
+    const length = (reed ? 0.91 : dead ? 0.7 : dry ? 0.6 : 0.74) * (0.77 + 0.47 * tint);
     for (let j = 0; j < n; j++) {
-      const u = clamp(0.14 + cx * 0.72 + (j === 1 ? 0.21 : j === 2 ? -0.26 : 0), 0.07, 0.93);
-      const v = clamp(0.14 + cz * 0.72 + (j === 1 ? -0.17 : j === 2 ? 0.13 : 0), 0.07, 0.93);
-      const top = lerp(cornerHeights![base], cornerHeights![base + 1], u);
-      const bottom = lerp(cornerHeights![base + size + 1], cornerHeights![base + size + 2], u);
+      if (!keepTuft()) continue;
+      const u = clamp(0.17 + cx * 0.66 + (j === 1 ? 0.27 : j === 2 ? -0.26 : 0), 0.13, 0.87);
+      const v = clamp(0.17 + cz * 0.66 + (j === 1 ? -0.18 : j === 2 ? 0.17 : 0), 0.13, 0.87);
+      // Match the two actual triangles on either side of the tile diagonal.
+      const upper = u + v <= 1;
+      const du = upper ? b - a : d - c;
+      const dv = upper ? c - a : d - b;
+      const y = upper ? a + du * u + dv * v : d + du * (u - 1) + dv * (v - 1);
       mesh.tuft(
         (x + u) * TILE_SIZE,
-        lerp(top, bottom, v),
+        y,
         (z + v) * TILE_SIZE,
-        length * (j ? 0.71 : 1),
+        length * (j ? 0.74 : 1),
         cz + j * 0.39,
-        wet ? reed : leaf
+        pigment,
+        du / TILE_SIZE,
+        dv / TILE_SIZE,
+        reed
       );
     }
   }
@@ -256,7 +361,7 @@ export function buildTerrainRelief(map: RenderMapLike) {
       c = cap(x + 1, z + 1),
       d = cap(x, z + 1);
     if (!a && !b && !c && !d) return;
-    if (a && !dry && hash2D(x, z, seed + 318) > 0.71) mesh.tuft(a[0], a[1], a[2], 0.49, hash2D(x, z, seed + 47), leaf);
+    if (a && drift[x + z * size] && keepTuft()) mesh.tuft(a[0], a[1], a[2], 0.49, hash2D(x, z, seed + 47), leaf);
     const inside = [a, b, c, d];
     const light = 0.83 + 0.25 * hash2D(x, z, seed + 3);
     const split = (a && c && !b && !d) || (b && d && !a && !c);
@@ -303,17 +408,24 @@ export function buildTerrainRelief(map: RenderMapLike) {
 }
 
 interface Relief extends ChunkTable {
+  wind: ReturnType<typeof waterWind>;
   vao: WebGLVertexArrayObject | null;
   vbo: WebGLBuffer | null;
 }
 const uploaded = new WeakMap<object, Relief>();
 export function releaseTerrainRelief(ctx: RendererContext, dispose = true) {
+  releaseHomeworld(ctx, dispose);
+  releaseMapGeometry(ctx, dispose);
+}
+function releaseMapGeometry(ctx: RendererContext, dispose: boolean) {
+  releaseWorldRim(ctx, dispose);
   const old = uploaded.get(ctx);
   if (old && dispose) destroyMesh(ctx.gl, old);
   uploaded.delete(ctx);
 }
 export function initTerrainRelief(ctx: RendererContext, map: RenderMapLike | null) {
-  releaseTerrainRelief(ctx);
+  releaseMapGeometry(ctx, true);
+  if (map) initWorldRim(ctx, map, stone[map.mapTheme?.naturalSet ?? ''] ?? stone.urban_scrub);
   const data = map && buildTerrainRelief(map);
   if (!data) return;
   const { vertices, span, offsets } = data,
@@ -326,10 +438,11 @@ export function initTerrainRelief(ctx: RendererContext, map: RenderMapLike | nul
   bindVertexLayout(gl);
   gl.bindVertexArray(null);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  uploaded.set(ctx, { span, offsets, vao, vbo });
+  uploaded.set(ctx, { span, offsets, vao, vbo, wind: waterWind(map?.seed ?? 0) });
 }
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 export function drawTerrainRelief(ctx: RendererContext, shadow = false) {
+  if (!shadow) drawWorldRim(ctx);
   const data = uploaded.get(ctx);
   if (!data) return;
   const { span, offsets, vao } = data;
@@ -352,6 +465,10 @@ export function drawTerrainRelief(ctx: RendererContext, shadow = false) {
         gl.useProgram(prog);
         gl.uniformMatrix4fv(prog._uniforms.uLightViewProj, false, ctx._lightViewProj);
         gl.uniformMatrix4fv(prog._uniforms.uModel, false, identity);
+      }
+      if (!shadow) {
+        const wind = ctx.programs?.terrainCel?._uniforms.uGrassWind;
+        if (wind) gl.uniform2f(wind, data.wind.x, data.wind.z);
       }
       gl.bindVertexArray(vao);
       bound = true;
