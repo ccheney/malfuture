@@ -94,6 +94,72 @@ test('entity deltas handle a stable prefix, reordered survivors, removals and sp
   for (const row of must(rebuilt.units)) assert.deepEqual(row, expected.get(row[0]));
 });
 
+test('delta rows preserve immutable baselines for ordered, repeated and unsorted IDs', () => {
+  const base = new Simulation({ mapId: 'rustbasin', enableAI: false }).packNetSnapshot();
+  base.units = [
+    [1, 'scout', 0],
+    [4, 'droid', 0],
+    [15, 'scout', 1],
+  ];
+  base.crystals = {
+    version: 1,
+    tiles: [
+      [4, 2],
+      [15, 3],
+    ],
+    seepReserves: [],
+  };
+  const prior = JSON.stringify(base);
+  const delta = { ...base, delta: true, crystals: undefined, buildings: [] };
+  const patched = reconstructFullNetSnapshot(base, { ...delta, units: [[4, [2, 1]]] });
+  assert.notEqual(patched.units, base.units);
+  assert.equal(patched.units[0], base.units[0]);
+  assert.equal(patched.units[2], base.units[2]);
+  assert.deepEqual(patched.units[1], [4, 'droid', 1]);
+
+  const edited = reconstructFullNetSnapshot(base, {
+    ...delta,
+    units: [
+      [15, [2, 2]],
+      [4, [1, 'tank']],
+      [15, [1, 'droid']],
+      [2, 'scout', 3],
+    ],
+    crystals: {
+      version: 2,
+      tiles: [
+        [15, [1, 7]],
+        [6, 9],
+        [4, [1, 3]],
+      ],
+    },
+  });
+  assert.deepEqual(edited.units, [
+    [1, 'scout', 0],
+    [4, 'tank', 0],
+    [15, 'droid', 2],
+    [2, 'scout', 3],
+  ]);
+  assert.deepEqual(edited.crystals?.tiles, [
+    [4, 3],
+    [6, 9],
+    [15, 7],
+  ]);
+  const repeated = {
+    ...base,
+    units: [
+      [4, 'droid', 0],
+      [1, 'tank', 0],
+      [4, 'scout', 1],
+    ],
+  };
+  assert.deepEqual(reconstructFullNetSnapshot(repeated, { ...delta, units: [[4, [2, 2]]] }).units, [
+    [4, 'scout', 2],
+    [1, 'tank', 0],
+  ]);
+  assert.equal(JSON.stringify(base), prior);
+});
+
 test('exhausted searches preserve partial path choice and invalidate when an obstacle opens', () => {
   const grid = new Uint8Array(MAP_SIZE * MAP_SIZE);
   for (let z = 1; z < 32; z++) grid.fill(1, z * MAP_SIZE + 1, z * MAP_SIZE + 40);

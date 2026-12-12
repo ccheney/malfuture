@@ -387,16 +387,15 @@ function diffEntityRows(
       unmatched.delete(id);
       base = match;
     }
+    if (row === base) continue;
     let patch: unknown[] | undefined;
     const maxLen = Math.max(row.length, base.length);
     for (let col = 1; col < maxLen; col++) {
       const curVal = row[col];
       const baseVal = base[col];
-      const equal =
-        typeof curVal === 'object' || typeof baseVal === 'object' ? deepEqualJson(curVal, baseVal) : curVal === baseVal;
-      if (!equal) {
-        (patch ??= []).push(col, curVal);
-      }
+      if (curVal === baseVal) continue;
+      if (curVal !== null && typeof curVal === 'object' && deepEqualJson(curVal, baseVal)) continue;
+      (patch ??= []).push(col, curVal);
     }
     if (patch) {
       entries.push([id, patch]);
@@ -517,12 +516,42 @@ function patchRow(base: unknown[], patch: unknown[], trimTail?: (row: unknown[])
   return next;
 }
 
+// Stable entity IDs and crystal tile indices are usually increasing.
+// Walk those patches alongside their baseline without building an ID map.
+// Fall back for spawns, reorders, repeated IDs and noncanonical input.
+function patchOrderedRows(
+  base: unknown[][],
+  changes: unknown[][],
+  trimTail?: (row: unknown[]) => void,
+  shareUnchanged = false
+): unknown[][] | undefined {
+  const out = shareUnchanged && !changes.length ? base : base.slice();
+  let cursor = 0;
+  let prev = -1;
+  for (let i = 0; i < base.length; i++) {
+    const row = base[i];
+    if (!Array.isArray(row) || typeof row[0] !== 'number' || !(row[0] > prev)) return;
+    prev = row[0];
+    const change = changes[cursor];
+    if (change?.[0] !== prev) continue;
+    if (!Array.isArray(change) || !Array.isArray(change[1])) return;
+    out[i] = patchRow(row, change[1], trimTail);
+    cursor++;
+  }
+  if (cursor === changes.length) return out;
+}
+
 function reconstructEntityRows(
   baseRows: unknown[][] | undefined,
   deltaRows: unknown[][] | undefined,
   removedIds: number[] | undefined,
-  trimTail?: (row: unknown[]) => void
+  trimTail?: (row: unknown[]) => void,
+  tileOrder = false
 ): unknown[][] {
+  if (!removedIds?.length && Array.isArray(baseRows) && Array.isArray(deltaRows)) {
+    const patched = patchOrderedRows(baseRows, deltaRows, trimTail, tileOrder);
+    if (patched) return patched;
+  }
   const byId = new Map<number, unknown[]>();
   if (Array.isArray(baseRows)) {
     for (let i = 0; i < baseRows.length; i++) {
@@ -551,32 +580,11 @@ function reconstructEntityRows(
       }
     }
   }
-  return Array.from(byId.values());
-}
-
-// Tile IDs are strictly increasing on the wire. A harvest usually changes only
-// a few values. Copy the outer array once and share untouched immutable rows.
-// Use the general merge for structural changes or noncanonical inputs.
-function rebuildCrystalTiles(base: number[][], delta: NetCrystalDelta): number[][] {
-  const changes = delta.tiles;
-  if (!delta.removedTiles?.length && Array.isArray(changes)) {
-    let prev = -1;
-    let cursor = 0;
-    const out = changes.length ? base.slice() : base;
-    for (let i = 0; i < base.length; i++) {
-      const row = base[i];
-      if (!Array.isArray(row) || typeof row[0] !== 'number' || !(row[0] > prev)) break;
-      prev = row[0];
-      const change = changes[cursor];
-      if (change?.[0] === prev && Array.isArray(change[1])) {
-        out[i] = patchRow(row, change[1]) as number[];
-        cursor++;
-      }
-      if (i === base.length - 1 && cursor === changes.length) return out;
-    }
-  }
-  const tiles = reconstructEntityRows(base, changes, delta.removedTiles) as number[][];
-  return tiles.sort((a, b) => a[0] - b[0]);
+  // Crystal tiles use numeric order even after insertions. Entity lists
+  // instead preserve survivor order and append new IDs.
+  const rows = Array.from(byId.values());
+  if (tileOrder) rows.sort((a, b) => (a[0] as number) - (b[0] as number));
+  return rows;
 }
 
 function trimUnitOptionalTail(row: unknown[]): void {
@@ -636,7 +644,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     if (!dc || !bc || !Array.isArray(bc.tiles)) {
       crystals = deltaSnap.crystals as NetCrystalSnapshot | null;
     } else {
-      const tiles = rebuildCrystalTiles(bc.tiles, dc);
+      const tiles = reconstructEntityRows(bc.tiles, dc.tiles, dc.removedTiles, undefined, true) as number[][];
       crystals = {
         version: dc.version ?? bc.version,
         tiles,
