@@ -221,6 +221,7 @@ float siteMarkingPaint(int kind, vec2 p, float variant) {
   return clamp(s, 0.0, 1.0);
 }
 
+// @include ./celEffects.glsl
 // @include ./blast.glsl
 // @include ./satScan.glsl
 // @include ./unitStatus.glsl
@@ -242,7 +243,13 @@ void main() {
   float mode = vFlags.z;
   vec3 col = vColor * (1.0 + emissive * 0.65);
 
-  if (mode > 73.5 && mode < 74.5) {
+  if (mode > 74.5 && mode < 75.5) {
+    float h = vUv.y;
+    float d = abs(2.0*vUv.x-1.0) / (0.53 + 0.095*sin(21.0*h+vRadarParam.x*9.0));
+    col = vec3(0.14,0.97,0.86);
+    celStroke(d, vec3(0.88,1.16,1.08),col,alpha);
+    alpha *= smoothstep(0.0,0.025,h)*(1.0-smoothstep(0.72,1.0,h));
+  } else if (mode > 73.5 && mode < 74.5) {
     // The dedicated Starshield contact echo belongs to the orbital swath.
     float d = length(vUv - vec2(0.5)) * 2.0;
     alpha *= smoothstep(0.68, 0.78, d) * (1.0 - smoothstep(0.90, 1.0, d));

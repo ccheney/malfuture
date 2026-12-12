@@ -989,20 +989,22 @@ export const particlePoolMethods = {
       _colScratch[1] = p.g;
       _colScratch[2] = p.b;
 
-      if (p.kind === 'smoke' && p.fxMode === 2) {
+      if (p.kind === 'smoke' || p.kind === 'fire') {
+        const fire = p.kind === 'fire';
+        const extent = sz * (fire ? 1.06 : 1.37);
         this._pushBillboardQuad(
           p.x,
           p.y,
           p.z,
-          sz * 1.37,
-          sz * 1.37,
+          extent,
+          extent,
           camera,
           _colScratch,
-          p.emissive,
-          alpha,
-          BLAST_MODE.dust,
           0,
-          prog,
+          alpha,
+          fire ? BLAST_MODE.billow : BLAST_MODE.dust,
+          0,
+          fire ? 0.06 + prog * 0.61 : prog,
           p.rot - p.vrot * (p.maxLife - p.life) + p.x * 0.021
         );
       } else if (p.kind === 'spark' || p.kind === 'arc' || p.kind === 'streamer') {

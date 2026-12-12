@@ -29,6 +29,7 @@ export const COMBAT_FX = {
   impact: 70,
   drone: 71,
   warning: 72,
+  column: 75,
 } as const;
 
 const COPPER: RgbTuple = [1, 0.49, 0.055];

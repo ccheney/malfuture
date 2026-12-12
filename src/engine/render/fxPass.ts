@@ -7,7 +7,7 @@ import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
 import { PALETTE, getPalette, hexToRgb } from '../../assets/palette.js';
 import { getEffectiveBuildingTier } from './buildingAnim.js';
-import { drawProjectiles, drawBeams, drawBeam, drawCombatFlash, drawEmpPulse } from './combatFx.js';
+import { COMBAT_FX, drawProjectiles, drawBeams, drawBeam, drawCombatFlash, drawEmpPulse } from './combatFx.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import { BLAST_MODE, destructionColor } from './destruction.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
@@ -995,7 +995,9 @@ export const fxPassMethods = {
             camera,
             PALETTE.vitrix.voltaicCore,
             2.4,
-            0.98 * beamFade
+            0.98 * beamFade,
+            COMBAT_FX.column,
+            t
           );
           // Ground impact flash + crisp AoE boundary telegraph + eased comic starburst ring
           const easeOut = 1 - Math.pow(1 - t, 2.4);
@@ -1012,10 +1014,13 @@ export const fxPassMethods = {
             3.2 * beamFade,
             3.2 * beamFade,
             camera,
-            vc,
-            2.2,
+            PALETTE.vitrix.voltaicMid,
+            0,
             beamFade,
-            1.0
+            BLAST_MODE.billow,
+            0,
+            t * 0.58,
+            fxX * 0.37 + fxZ
           );
           // Outer exact-radius boundary telegraph ring
           this._pushFxQuadRaw(
@@ -1109,7 +1114,18 @@ export const fxPassMethods = {
           pushAlignedGroundQuad(this, fxX, y, fxZ, r, r, PALETTE.vitrix.voltaicCore, 1.9, fade * 0.9, 3.0, 1);
         } else if (fxKind === 'emp_zap') {
           const r = (fx.radius || 1.0) * (0.6 + 0.6 * t);
-          this._pushBillboardQuad(fxX, fx.y ?? 1.5, fxZ, r, r, camera, PALETTE.vitrix.voltaicCore, 2.2, fade, 1.0);
+          this._pushBillboardQuad(
+            fxX,
+            fx.y ?? 1.5,
+            fxZ,
+            r,
+            r,
+            camera,
+            PALETTE.vitrix.voltaicMid,
+            0,
+            fade,
+            COMBAT_FX.flash
+          );
         } else if (fxKind === 'recon_ring') {
           // Only the viewer's live zone owns the acquisition animation.
           continue;
@@ -1244,7 +1260,10 @@ export const fxPassMethods = {
             dustCol,
             0.1,
             fade * 0.55,
-            2.0
+            BLAST_MODE.dust,
+            0,
+            t,
+            fxX * 0.61 + fxZ
           );
         } else if (fxKind === 'smoke' || fxKind === 'spore') {
           const col = fxKind === 'spore' ? PALETTE.vitrix.viridianMid : PALETTE.fx.smoke;
@@ -1259,7 +1278,10 @@ export const fxPassMethods = {
             col,
             fxKind === 'spore' ? 0.5 : 0.0,
             fade * 0.85,
-            2.0
+            fxKind === 'smoke' ? BLAST_MODE.dust : 2,
+            0,
+            t,
+            fxZ * 0.37 + fxX
           );
         } else if (
           fxKind === 'explosion' ||

@@ -36,6 +36,7 @@ import groundMarkers from './shaders/groundMarkers.glsl?raw';
 import combat from './shaders/combat.glsl?raw';
 import unitStatus from './shaders/unitStatus.glsl?raw';
 import satScan from './shaders/satScan.glsl?raw';
+import celEffects from './shaders/celEffects.glsl?raw';
 import blast from './shaders/blast.glsl?raw';
 import fxOverlayFs from './shaders/fxOverlay.frag?raw';
 import unitOutlineVs from './shaders/unitOutline.vert?raw';
@@ -80,6 +81,7 @@ export const COMPOSITE_FS: string = withCommonLighting(compositeFs);
 export const FX_OVERLAY_VS: string = withCommonLighting(fxOverlayVs);
 export const FX_OVERLAY_FS: string = withCommonLighting(fxOverlayFs)
   .replace('// @include ./groundMarkers.glsl', groundMarkers)
+  .replace('// @include ./celEffects.glsl', celEffects)
   .replace('// @include ./blast.glsl', blast)
   .replace('// @include ./satScan.glsl', satScan)
   .replace('// @include ./unitStatus.glsl', unitStatus)
@@ -98,9 +100,8 @@ export const WAVE2_WATER_FS: string = withCommonLighting(wave2WaterFs);
 export const WAVE2_HEX_DOME_VS: string = withCommonLighting(wave2HexDomeVs);
 export const WAVE2_HEX_DOME_FS: string = withCommonLighting(wave2HexDomeFs);
 export const WAVE2_FX_VS: string = FX_OVERLAY_VS;
-export const WAVE2_FX_FS: string = withCommonLighting(wave2FxFs).replace(
-  '// @include ./groundMarkers.glsl',
-  groundMarkers
-);
+export const WAVE2_FX_FS: string = withCommonLighting(wave2FxFs)
+  .replace('// @include ./groundMarkers.glsl', groundMarkers)
+  .replace('// @include ./celEffects.glsl', celEffects);
 export const SIGNAGE_VS: string = withCommonLighting(signageVs);
 export const SIGNAGE_FS: string = withCommonLighting(signageFs);

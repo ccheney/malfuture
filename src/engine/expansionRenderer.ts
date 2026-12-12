@@ -2041,7 +2041,19 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
         const a = (s / 4) * Math.PI * 2;
         const sx = wx + Math.sin(a) * 1.76;
         const sz = wz + Math.cos(a) * 1.76;
-        this._pushBillboard(sx, wy + 1.12, sz, 0.48, 0.16, camera, slitCol, slitGlow, 0.88, 1.0, 0);
+        this._pushBillboard(
+          sx,
+          wy + 1.12,
+          sz,
+          0.48,
+          0.16,
+          camera,
+          slitCol,
+          slitGlow,
+          0.88,
+          gs.firing || gs.fireFlash > 0 ? 62 : 1,
+          0
+        );
       }
     });
 
@@ -2985,7 +2997,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
             [1.0, 0.96, 0.84],
             3.0,
             flashFade * 0.9,
-            1.0,
+            62,
             1
           );
         }

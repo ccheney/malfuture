@@ -9,21 +9,20 @@ void shadeBillow(vec2 p, float age, float seed, inout vec3 col, inout float alph
   vec2 curl = vec2(flow.r - 0.5, flow.g - 0.4);
   vec4 rolls = texture(uFxNoise, uv.yx * 1.57 + curl * vec2(0.21, 0.06) + vec2(age * 0.39, seed));
   vec4 grit = texture(uFxNoise, uv * 2.8 + curl * 0.21 - vec2(age * 0.13, age * 0.52));
-  float cloud = (flow.r - 0.5) * 0.67 + (rolls.r - 0.5) * 0.54 + (grit.r - 0.5) * 0.26;
-  float edge = 0.72 - r + cloud - age * 0.21;
-  float density = smoothstep(-0.045 - age * 0.15, 0.055 + age * 0.14, edge);
-  alpha *= density * (1.0 - smoothstep(0.85, 1.0, r));
-  if (alpha < 0.01) discard;
-
-  // Warm underside, cold rim lit from above. Retain black pockets between the rolling lobes.
-  float fissure = rolls.g * 0.105 + grit.b * 0.048;
-  float light = clamp(0.4 + cloud * 1.85 + p.y * 0.38 - p.x * 0.19 - fissure, 0.0, 1.0);
-  vec3 soot = mix(vec3(0.055, 0.048, 0.079), vec3(0.405, 0.42, 0.455), light * light);
-  float heat = 1.04 - r * 0.91 + cloud * 1.28 + fissure - p.y * 0.18 - age * 1.68;
-  vec3 flame = mix(col * col * 0.49, col, smoothstep(0.03, 0.245, heat));
-  flame = mix(flame, sqrt(col) + vec3(0.12, 0.26, 0.03), smoothstep(0.29, 0.55, heat));
-  flame = mix(flame, vec3(1.16, 1.11, 0.95), smoothstep(0.57, 0.83, heat));
-  col = mix(soot, flame, smoothstep(-0.095, 0.12, heat));
+  // Mid-scale rolls get distinct planes of light. Keep grain inside the
+  // shadow masses, and break the line where hot gas meets the sky.
+  float cloud = (flow.r-0.5)*0.63+(rolls.r-0.5)*0.46+(grit.r-0.5)*0.105;
+  float edge = 0.72-r+cloud-age*0.21;
+  float w = clamp(fwidth(edge),0.006,0.051);
+  float ink = 1.0-smoothstep(w*0.65,w*2.7,abs(edge));
+  float heat = 1.08-r*0.93+cloud*1.21+rolls.g*0.083-p.y*0.17-age*1.7;
+  float v = clamp(fwidth(heat),0.016,0.064);
+  float fade = smoothstep(0.4,0.95,age);
+  float cover = smoothstep(-w-0.075*fade,w+0.15*fade,edge);
+  alpha *= (0.83*cover + 0.17*smoothstep(-0.11,0.1,edge))*(1.0-smoothstep(0.86,1.0,r));
+  float light=0.43+cloud*1.77+p.y*0.37-p.x*0.19;
+  col = celFlame(col, heat, v, celSoot(light, w) + 0.013*grit.a);
+  col = mix(col, FX_INK, 0.86*ink*(1.0-fade)*(1.0-smoothstep(0.16,0.47,heat)));
 }
 
 void shadeBlast(float mode, vec2 p, vec2 data, inout vec3 col, inout float alpha) {
@@ -90,7 +89,10 @@ void shadeBlast(float mode, vec2 p, vec2 data, inout vec3 col, inout float alpha
     if (r > 1.0) discard;
     vec4 n = texture(uFxNoise, p * 0.5 + vec2(seed, -age * 0.41));
     float density = 0.42 - r + (n.r * 0.54 + n.g * 0.12) - age * 0.16;
-    alpha *= smoothstep(-0.12, 0.24, density) * (1.0 - smoothstep(0.8, 1.0, r));
-    col *= 0.58 + n.r * 0.78 + p.y * 0.26;
+    float w = clamp(fwidth(density), 0.012, 0.085);
+    float light = n.r + p.y*0.2 - 0.14*p.x;
+    col *= 0.58 + 0.34*smoothstep(0.35-w,0.35+w,light) + 0.44*smoothstep(0.63-w,0.63+w,light);
+    col = mix(FX_INK, col, smoothstep(-w, 2.0*w, density));
+    alpha *= smoothstep(-w-0.14*age,w+0.18*age,density) * (1.0-smoothstep(0.78,1.0,r));
   }
 }
