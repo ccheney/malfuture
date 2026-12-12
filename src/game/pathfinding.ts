@@ -789,6 +789,10 @@ export class Pathfinder {
     let closestIdx = startIdx;
     let closestH = octileHeuristic(sx, sz, gx, gz);
 
+    // Only ground routes pay ford costs or test elevation. A ramp at
+    // either end bypasses the limit, as in _canStepBetweenFast.
+    const biomes = moveCode === 0 ? this.map.biomes : undefined;
+    const heights = biomes ? this.map.heights : undefined;
     let probeAfter = partialBound < 0 ? 48 : -1;
     while (heap.size > 0) {
       if (--probeAfter === 0 && this.sealedGoal(startIdx, goalIdx, teamAlliance, moveCode, teamId)) {
@@ -826,6 +830,8 @@ export class Pathfinder {
       const cx = curIdx % MAP_SIZE;
       const cz = (curIdx - cx) / MAP_SIZE;
       const curG = this._gScore[curIdx];
+      const checkHeight = heights && biomes && biomes[curIdx] !== RAMP;
+      const height = checkHeight ? heights[curIdx] : 0;
       let cardinalOk = 0;
 
       for (let i = 0; i < 8; i++) {
@@ -844,14 +850,16 @@ export class Pathfinder {
         // same team and movement class. Height clearance still depends on the edge.
         const opened = this._openStamp[nIdx] === stamp;
         if (!opened && !this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
-        if (!this._canStepBetweenFast(cx, cz, nx, nz, moveCode)) continue;
+        // A non-finite height fails the same positive step test as line of sight.
+        if (checkHeight && biomes[nIdx] !== RAMP && !(Math.abs(heights[nIdx] - height) <= GROUND_STEP_THRESHOLD))
+          continue;
         if (i < 4) {
           cardinalOk |= 1 << i;
           if (this._closedStamp[nIdx] === stamp) continue;
         }
 
         const cost = NB_COST[i];
-        const stepCost = moveCode === 0 && this.map.biomes && this.map.biomes[nIdx] === FORD ? cost * 1.25 : cost;
+        const stepCost = biomes && biomes[nIdx] === FORD ? cost * 1.25 : cost;
         const tentativeG = curG + stepCost;
         if (!opened || tentativeG < this._gScore[nIdx]) {
           this._cameFrom[nIdx] = curIdx;
