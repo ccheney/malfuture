@@ -1,5 +1,8 @@
 import { buildFilletedMaglevPath, type FilletedPathPoint } from '../../game/map/maglevPath.js';
 import { maglevClearance } from '../../game/map/maglevClearance.js';
+import { getLandscapePlan, type LandscapePlan } from './landscapePlan.js';
+import { dressHinterland, frontierLot } from './hinterland.js';
+import { STREET_STAGE } from '../../game/map/cityGrowth.js';
 import { placeMarinas } from './marinas.js';
 import { BIOME, hash2D, normalizeSeed, valueNoise2D } from '../../game/map/constants.js';
 import { TILE_SIZE, clamp } from '../math.js';
@@ -57,7 +60,14 @@ const curbStyles: Record<string, number> = {
   reef: 4,
   foundry: 3,
 };
-const parcelStages = new Set(['district_lot', 'district_infill', 'district_core', 'district_skirt', 'district_curb']);
+const parcelStages = new Set([
+  STREET_STAGE,
+  'district_lot',
+  'district_infill',
+  'district_core',
+  'district_skirt',
+  'district_curb',
+]);
 const pick = (types: readonly string[], r: number) => types[Math.floor(r * types.length) % types.length];
 
 // The game continues to address the very same destructible prop. Read dynamic
@@ -188,11 +198,13 @@ function neighborhoodLot(
   z: number,
   seed: number,
   water: number,
-  solar: boolean,
+  theme: string,
+  plan: LandscapePlan | undefined,
   r: number,
   b: ArrayLike<number>,
   size: number
 ) {
+  const solar = theme === 'solarpunk_garden';
   const u = (x - d.cx) / d.radius,
     v = (z - d.cz) / d.radius;
   const along = u * d.cos + v * d.sin,
@@ -234,14 +246,26 @@ function neighborhoodLot(
   }
   // Stagger business spines and give each district a secondary peak. A
   // boulevard pulls shop houses and offices farther into the residential belt.
-  const ridge = Math.min(Math.hypot(along * 0.83, across * 1.18), 0.34 + Math.hypot(along - 0.52, across + 0.22));
-  const grade = ridge + field * 0.225 + (hash2D(x, z, seed + 39) - 0.5) * 0.116 - (street.near ? 0.049 : 0);
+  const spur = Math.hypot(along - 1.37, across + 0.345);
+  const satellite = Math.hypot(along + 0.73, across - 0.63);
   const edge = p.stage === 'district_skirt';
+  const outward = p.stage === STREET_STAGE;
+  const main = Math.hypot(along * 0.939, across * 1.08);
+  const ridge = Math.min(main, 0.375 + spur * 1.28, 0.68 + satellite * 0.942);
+  const grade =
+    ridge * (d.core ? 0.612 : 0.71) +
+    field * 0.254 +
+    (hash2D(x, z, seed + 39) - 0.5) * 0.142 -
+    (street.near ? 0.042 : 0);
+  if (plan && outward && (grade > 1.215 || (!d.core && grade > 0.99) || plan.toxicity[x + z * size] > 0.581)) {
+    const type = frontierLot(plan, x, z, theme, street.near || grade < 1.13);
+    return new ScenicLot(p, type.type, type.name, factor(type.scale), 0);
+  }
   const roll = hash2D(x, z, seed + 98);
   const wide = large.has(original);
   const sc = (0.853 + 0.122 * roll) * (wide ? 1.19 : 1);
   if (solar) {
-    if (!edge && grade < 0.62) {
+    if (!edge && grade < 0.71) {
       const key = d.core && grade < 0.29 ? (r > 0.48 ? 'spSupertreeTower' : 'spVerticalForestTower') : original;
       return visual(key, clamp(scaled * (1.23 - 0.4 * grade), 0.9, 1.57));
     }
@@ -264,20 +288,23 @@ function neighborhoodLot(
           : roll > 0.48;
     return visual(decorated && fresh ? decorated : original, sc * (wide ? 0.84 : 1.07));
   }
-  if (d.core && !edge && grade < 0.445) {
+  if (d.core && !edge && grade < 0.407) {
     const type =
-      grade < 0.196
+      grade < 0.174
         ? pick(peaks, r)
         : wide
           ? original
           : towerNames.has(original) && r < 0.51
             ? original
             : pick(high, r);
-    return visual(type, (1.36 - 0.59 * grade) * (0.95 + 0.17 * roll) * (large.has(type) ? 0.84 : 1));
+    return visual(type, (1.297 - 0.61 * grade) * (0.97 + 0.17 * roll) * (large.has(type) ? 0.84 : 1));
   }
   if (!d.core && grade < 0.47 && !edge && r > 0.42)
     return visual(original, Math.min(scaled * (1.18 - grade * 0.3), 1.42));
-  const apron = edge || grade > 0.93;
+  if (d.core && grade < 0.89 && (outward || edge) && roll > 0.44) {
+    return visual(pick(apartments, r), 0.876 + 0.132 * r);
+  }
+  const apron = grade > 1.107 || (edge && grade > 0.97);
   const local = role && (r < 0.79 || water < 5 || Math.abs(cross) < 0.121);
   const signature = hash2D(z, x, seed + 573);
   let lot =
@@ -289,7 +316,7 @@ function neighborhoodLot(
           : 4
       : grade < 0.55 && signature < 0.41
         ? 0
-        : grade < 0.727
+        : grade < 0.847
           ? roll > 0.51
             ? 1
             : 2
@@ -315,7 +342,7 @@ function neighborhoodLot(
   }
   if (apron) return visual(pick(fringe, roll), sc * 0.865);
   if (grade < 0.535 && d.core) return visual(pick(high, roll), sc * 0.87);
-  if (grade < 0.725) return visual(pick(apartments, roll), sc * (1.38 - grade * 0.58));
+  if (grade < 0.86) return visual(pick(apartments, roll), sc * (1.38 - grade * 0.58));
   return visual(pick(street.near || r > 0.36 ? shops : fringe, roll), sc);
 }
 
@@ -364,6 +391,7 @@ export function composeNeighborhoods(
   if (!map?.urbanDistricts?.length || !size || !b || !props.length) return props;
   const seed = (map.seed ?? 0) ^ normalizeSeed(map.id),
     theme = map.mapTheme?.naturalSet;
+  const landscape = getLandscapePlan(map);
   const plans = map.urbanDistricts.map((d, i) => planDistrict(d, i, seed));
   const wet = waterDistance(b, size);
   const scenery: PropInstanceLike[] = props.map((p) => {
@@ -379,7 +407,8 @@ export function composeNeighborhoods(
         z,
         seed,
         water,
-        theme === 'solarpunk_garden',
+        theme ?? '',
+        landscape,
         r,
         b,
         size
@@ -423,5 +452,6 @@ export function composeNeighborhoods(
       else scenery[i] = new ScenicLot(lot, lot.type, '', scale, 0);
     }
   }
+  dressHinterland(map, scenery);
   return scenery;
 }

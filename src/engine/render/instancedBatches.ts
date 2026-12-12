@@ -4,7 +4,8 @@
  * Vitrix crystal clusters, and their G-Buffer draw pass.
  */
 
-import { variantSource } from '../../assets/environment/catalog.js';
+import { indexGroundCover, releaseGroundCover } from './groundCover.js';
+import { variantSource, softScenery } from '../../assets/environment/catalog.js';
 import { ClipPlanes, packVisibleProps, propRadius, type PropViews } from './propCulling.js';
 import { TILE_SIZE, clamp } from '../math.js';
 import { isSolarpunkMap } from '../../assets/palette.js';
@@ -430,6 +431,7 @@ export const instancedBatchesMethods = {
         deleteBatchGpuResources(gl, this._propBatches[i]);
       }
     }
+    releaseGroundCover(this);
     this._propBatches = [];
   },
 
@@ -497,7 +499,7 @@ export const instancedBatchesMethods = {
       const chunks: PropChunk[] = [];
       let totalIndex = 0;
       const instData = new Float32Array(list.length * 8);
-      const building = isCityBuildingProp(variantSource[type] ?? type);
+      const building = !softScenery.has(type) && isCityBuildingProp(variantSource[type] ?? type);
       const propScaleMult = building ? 1.2 : 1.0;
       const heightScale = building ? 1.18 : 1.0;
       for (const bucket of chunkMap.values()) {
@@ -552,6 +554,7 @@ export const instancedBatchesMethods = {
         });
       }
     }
+    indexGroundCover(this);
   },
 
   _syncDynamicProps(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
@@ -563,6 +566,7 @@ export const instancedBatchesMethods = {
 
     for (let b = 0; b < this._propBatches.length; b++) {
       const batch = this._propBatches[b];
+      if (softScenery.has(batch.type)) continue;
       const chunks = batch.chunks;
       if (!chunks) continue;
       const scaleMult = batch.scaleMult ?? 1.0;

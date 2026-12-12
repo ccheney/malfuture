@@ -32,6 +32,12 @@ void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   if (fogMasks.x < 0.008) discard;
 
+  if (vStyleIdx < -1.01) {
+    // Screen-door canopy cutaway. Keep a few brush strokes of the tree
+    // and its shadow when a visible unit passes under the branches.
+    float ink = fract(dot(floor(gl_FragCoord.xy), vec2(0.4375, 0.8125)));
+    if (ink > 2.0 + vStyleIdx) discard;
+  }
   float seedRand = vSeedRand;
   bool isDead = abs(vStyleIdx - 10.0) < 0.5;
   vec3 baseColor = vColor;

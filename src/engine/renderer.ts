@@ -74,6 +74,8 @@ import {
   type ProceduralTexturesLike,
 } from './render/programsAndBuffers.js';
 import { lightingMethods } from './render/lighting.js';
+import { updateGroundCover } from './render/groundCover.js';
+import { paintLandscape, paintStreetAprons } from './render/landscapePlan.js';
 import { composeNeighborhoods } from './render/neighborhoods.js';
 import { initTerrainRelief, releaseTerrainRelief } from './render/terrainRelief.js';
 import { bakeBiomeWeights, terrainPassMethods } from './render/terrainPass.js';
@@ -1116,6 +1118,7 @@ export class ComicRenderer {
     if (map?.biomes && bPix && map.biomes.length >= size * size) {
       const biomes = map.biomes;
       bakeBiomeWeights(bPix, biomes, size);
+      paintStreetAprons(map, bPix);
       this._uploadMapTex(this.biomeTex, bPix, size, size);
       this._buildAndUploadRoadTex(biomes, size);
     } else if (bPix) {
@@ -1152,7 +1155,8 @@ export class ComicRenderer {
         this._terrainVerts = verts;
         this._ownsTerrainMesh = false;
       } else {
-        const safeVerts = verts ?? new Float32Array(0);
+        const safeVerts = verts?.slice() ?? new Float32Array(0);
+        paintLandscape(map, safeVerts);
         const safeIndices =
           tm.indices instanceof Uint32Array
             ? tm.indices
@@ -1165,11 +1169,13 @@ export class ComicRenderer {
       }
     } else if (map?.cornerHeights && map?.biomes && size === MAP_SIZE) {
       const built = buildTerrainMesh(map as Parameters<typeof buildTerrainMesh>[0]);
+      paintLandscape(map, built.vertices);
       this._terrainVerts = built.vertices;
       this.terrainMesh = uploadMesh(gl, built, { dynamic: true });
       this._ownsTerrainMesh = true;
     } else {
       const built = this._buildTerrainMesh(map, size);
+      paintLandscape(map, built.vertices);
       this._terrainVerts = built.vertices;
       this.terrainMesh = uploadMesh(gl, built, { dynamic: true });
       this._ownsTerrainMesh = true;
@@ -1524,6 +1530,7 @@ export class ComicRenderer {
         this._lastShadowSunZ = this.sunDir[2];
       }
     }
+    updateGroundCover(this, drawList, uiState, sim?.terrainVersion);
     this._prepareVisiblePropBatches(camBounds, shadowBounds, camera);
     if (drawShadows) this._drawShadowPass(drawList, sim, time);
     this._drawGBufferPass(drawList, sim, camera, time, uiState);

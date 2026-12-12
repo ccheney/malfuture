@@ -1867,7 +1867,16 @@ const STATIC_CITY_GLOW_SPECS: Record<string, CityGlowSpec> = {
  * emits no glow (non-glowing prop types, destroyed props, or DEAD_COLOR_STYLE === 10).
  */
 export function resolvePropCityGlow(prop: PropInstanceLike | null | undefined): PropCityGlow | null {
-  if (!prop || prop.state === 'destroyed' || isDeadPropColorStyle(prop.colorStyle)) return null;
+  if (
+    !prop ||
+    prop.state === 'destroyed' ||
+    isDeadPropColorStyle(prop.colorStyle) ||
+    prop.stage === 'woodland' ||
+    prop.stage === 'brush' ||
+    prop.stage === 'crop' ||
+    prop.stage === 'trace'
+  )
+    return null;
   const spec = STATIC_CITY_GLOW_SPECS[prop.type];
   let r: number;
   let g: number;

@@ -42,6 +42,47 @@ vec3 paintGround(vec3 ground, vec4 wash, vec4 scatter, vec4 fine, float wet, flo
   return mix(ground,loam,soil*shadow);
 }
 
+// Split the vegetation into broad meadows and a cooler, broken understory.
+// The same tapered strokes read as straw in sunlight and litter in a wood.
+vec3 paintUnderstory(vec3 ground, vec4 wash, vec4 scatter, vec4 fine, float cover, float decay, float marsh) {
+  float kind = uGroundCover.w;
+  bool ash = kind == 1.0;
+  bool dry = kind < 1.5 || kind == 5.0;
+  float woods = smoothstep(0.16, 0.72, cover + (scatter.r - 0.50) * 0.28);
+  float damp = max(marsh, float(kind == 4.0) * 0.56);
+  float toxin = smoothstep(0.11, 0.82, decay + (wash.r - 0.5) * 0.29);
+  float drift = wash.r * 0.47 + scatter.r * 0.39 + fine.r * 0.14;
+  float lush = drift + 0.19 * woods + 0.11 * damp + (dry ? -0.085 : 0.044);
+  float turf = smoothstep(0.398, 0.52, lush);
+  float shoots = smoothstep(0.535, 0.563, lush);
+  float straw = smoothstep(0.535, 0.592, wash.r * 0.78 + fine.r * 0.22);
+  vec3 rye = dry ? mix(uGroundCover.rgb, vec3(0.66, 0.49, 0.19), 0.48)
+                 : mix(vec3(0.34, 0.54, 0.23), uGroundCover.rgb, 0.51);
+  vec3 prairie = mix(rye, vec3(0.75, 0.61, 0.30), straw * (dry ? 0.55 : 0.40));
+  if (ash) prairie = mix(prairie, vec3(0.38, 0.265, 0.15), 0.56);
+  vec3 moss = mix(vec3(0.15, 0.31, 0.23), vec3(0.295, 0.465, 0.21), shoots);
+  vec3 shade = mix(vec3(0.125, 0.22, 0.18), moss, 0.46 + 0.53 * smoothstep(0.41, 0.52, drift));
+  if (dry) shade = mix(shade, ground * vec3(0.96, 0.89, 0.66), 0.42);
+  vec3 field = mix(prairie, moss, damp * 0.81);
+  vec3 color = mix(field, shade, woods);
+
+  // Dark peat, dry reed mats and sulfurous flecks along the poisoned banks.
+  float mat = smoothstep(0.46, 0.49, scatter.r * 0.67 + fine.r * 0.33);
+  vec3 peat = mix(vec3(0.17, 0.155, 0.125), vec3(0.36, 0.385, 0.165), mat);
+  peat = mix(peat, vec3(0.525, 0.41, 0.21), straw * 0.73);
+  color = mix(color, peat, toxin * 0.91);
+  float stroke = scatter.a - 0.5 + (fine.a - 0.5) * 0.42;
+  float leaf = wash.a - 0.50;
+  float drifts = smoothstep(0.453, 0.475, scatter.r * 0.77 + 0.23 * fine.r);
+  float light = 0.75 + 0.20 * shoots + 0.095 * drifts + 0.39 * (fine.r - 0.5) + 0.31 * (scatter.r - 0.5);
+  color *= light + stroke * 1.19 + 0.61 * leaf + 0.53 * (fine.b - 0.50);
+  vec3 highlight = mix(vec3(0.25, 0.30, 0.12), vec3(0.64, 0.39, 0.086), woods);
+  highlight = mix(highlight, vec3(0.57, 0.64, 0.12), toxin);
+  color += highlight * (max(0.0, leaf) * 1.34 + max(0.0, stroke) * 0.82);
+  float layer = max(0.71 * turf, max(woods * 0.88, toxin * 0.78));
+  return mix(ground, color, layer * smoothstep(-0.76, -0.11, cover));
+}
+
 vec3 weatherPavement(vec3 cement, vec4 wash, vec4 aggregate, vec4 grit, float sol) {
   // Broad bands of worn cement and irregular fracture lines, never tiled joints.
   float exposed = smoothstep(0.38,0.68,wash.r*0.65+aggregate.r*0.35);
