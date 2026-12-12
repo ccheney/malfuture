@@ -2,7 +2,7 @@ import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { Simulation } from '../src/game/simulation.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
-import { MAP_SIZE } from '../src/engine/math.js';
+import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
 import { computeSeparation, Pathfinder } from '../src/game/pathfinding.js';
 import { BIOME } from '../src/game/mapGen.js';
 import { FogOfWar, decayVisibility } from '../src/game/fogOfWar.js';
@@ -255,6 +255,40 @@ test('smoothing skips clear routes but still finds a cheaper detour around a for
   assert.ok(detour.length > 2);
   assert.deepEqual(detour, pf.smoothTilePath(raw));
   assert.deepEqual(pf.findPath(10, 10, 20, 10, { movementClass: 'hover' }), direct);
+});
+
+test('world routes reuse detours without sharing waypoints or crossing gate permissions', () => {
+  const walkGrid = new Uint8Array(MAP_SIZE * MAP_SIZE).fill(1);
+  const pf = new Pathfinder({
+    walkGrid,
+    worldToTile: (x, z) => ({ tx: Math.floor(x / TILE_SIZE), tz: Math.floor(z / TILE_SIZE) }),
+    tileToWorld: (tx, tz) => ({ x: (tx + 0.5) * TILE_SIZE, z: (tz + 0.5) * TILE_SIZE }),
+  });
+  const gate = 10 * MAP_SIZE + 12;
+  pf.gateOwnerGrid[gate] = 0;
+  pf.allyMatrix = new Uint8Array(64);
+  const enemy = { teamAlliance: 2, teamId: 1 };
+  const order = (options = enemy, offset = 0) =>
+    pf.findPathWorld(6 * TILE_SIZE, 10 * TILE_SIZE, 20 * TILE_SIZE + offset, 10 * TILE_SIZE, options);
+  const path = order();
+  assert.ok(path.length > 1);
+  const stamp = pf._stamp;
+  const original = structuredClone(path);
+  path[0].x = -999;
+  path.pop();
+  const next = order(enemy, 0.25);
+  assert.equal(pf._stamp, stamp);
+  assert.deepEqual(next.slice(0, -1), original.slice(0, -1));
+  assert.equal(next.at(-1)?.x, 20 * TILE_SIZE + 0.25);
+  assert.equal(order({ teamAlliance: 2, teamId: 0 }).length, 1);
+  assert.deepEqual(order(), original);
+  pf.allyMatrix[1 << 3] = 1;
+  pf.invalidateReachabilityCache();
+  assert.equal(order().length, 1);
+  pf.setBuildingFootprint(12, 10, 1, 1);
+  assert.ok(order().length > 1);
+  pf.setBuildingFootprint(12, 10, 1, 1, false);
+  assert.equal(order().length, 1);
 });
 
 test('long orders reject enclosed goals early without changing partial paths or allied gate access', () => {

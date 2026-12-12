@@ -183,7 +183,20 @@ interface ExhaustedSearch {
   closest: number;
 }
 
+interface WorldRoute {
+  teamAlliance?: number;
+  teamId?: number;
+  movementClass?: string;
+  tiles: TileCoord[];
+}
+
+function routeTileIndex({ tx, tz }: TileCoord): number {
+  // Match findPath's normalization even for maps that return unclamped tiles.
+  return clamp(Math.round(tz), 0, MAP_SIZE - 1) * MAP_SIZE + clamp(Math.round(tx), 0, MAP_SIZE - 1);
+}
+
 const exhaustedSearches = new WeakMap<Pathfinder, ExhaustedSearch>();
+const worldRoutes = new WeakMap<Pathfinder, Map<number, WorldRoute>>();
 const nearestSearches = new WeakMap<Pathfinder, { visited: Uint8Array; queue: Int32Array; stamp: number }>();
 
 // Blocked starts and destinations are common in group orders. Retain one
@@ -262,10 +275,12 @@ export class Pathfinder {
     this._gridVersion = 1;
   }
 
+  /** Call after changing terrain, obstacles or gate permissions in place. */
   invalidateReachabilityCache(): void {
     this._gridVersion = (this._gridVersion + 1) >>> 0;
     if (this._gridVersion === 0) this._gridVersion = 1;
     exhaustedSearches.delete(this);
+    worldRoutes.delete(this);
   }
 
   updateBuildingObstacles(buildings: BuildingState[] | null | undefined, teams: TeamState[] | null = null): void {
@@ -892,7 +907,7 @@ export class Pathfinder {
   findPathWorld(wx0: number, wz0: number, wx1: number, wz1: number, options: PathOptions = {}): WorldCoord[] {
     const start = this.map.worldToTile(wx0, wz0);
     const goal = this.map.worldToTile(wx1, wz1);
-    const tilePath = this.findPath(start.tx, start.tz, goal.tx, goal.tz, options);
+    const tilePath = this.worldRoute(start, goal, options);
     if (tilePath.length === 0) return [];
 
     const waypoints: WorldCoord[] = [];
@@ -909,6 +924,39 @@ export class Pathfinder {
       waypoints.push(this.map.tileToWorld(last.tx, last.tz));
     }
     return waypoints;
+  }
+
+  // Only the world API owns its tile arrays. Units consume and mutate
+  // their own waypoints, including the exact destination within a tile.
+  private worldRoute(start: TileCoord, goal: TileCoord, options: PathOptions): TileCoord[] {
+    if (typeof options !== 'object' || options.allowPartial || options.smooth === false) {
+      return this.findPath(start.tx, start.tz, goal.tx, goal.tz, options);
+    }
+    const key = routeTileIndex(start) * (MAP_SIZE * MAP_SIZE) + routeTileIndex(goal);
+    let routes = worldRoutes.get(this);
+    const cached = routes?.get(key);
+    const { teamId, teamAlliance, movementClass } = options;
+    if (
+      cached &&
+      cached.teamId === teamId &&
+      cached.teamAlliance === teamAlliance &&
+      cached.movementClass === movementClass
+    ) {
+      return cached.tiles;
+    }
+    const search = this._stamp;
+    const tiles = this.findPath(start.tx, start.tz, goal.tx, goal.tz, options);
+    // Only successful A* searches merit an entry. Keep direct segments
+    // out of the cache and bound retained waypoint storage on winding maps.
+    if (this._stamp !== search && tiles.length > 0 && tiles.length <= 64) {
+      if (!routes) {
+        routes = new Map();
+        worldRoutes.set(this, routes);
+      }
+      if (routes.size >= 128) routes.clear();
+      routes.set(key, { teamId, teamAlliance, movementClass, tiles });
+    }
+    return tiles;
   }
 }
 
