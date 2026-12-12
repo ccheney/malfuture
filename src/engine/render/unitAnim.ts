@@ -3,7 +3,7 @@
 import { contactLift, MAX_SWING } from '../../assets/units/footContact.js';
 import { advanceLights, vehicleLights, type VehicleLights } from './vehicleLights.js';
 import { PALETTE } from '../../assets/palette.js';
-import { UNITS } from '../../game/config.js';
+import { EMP_FIRE_THRESHOLD, UNITS } from '../../game/config.js';
 import { clamp, lerp, smoothstep } from '../math.js';
 import type { UnitSecondaryMotion } from '../wave2Renderer.js';
 import type { ModelPartLike, RenderEntityData } from './programsAndBuffers.js';
@@ -72,18 +72,19 @@ export function sampleUnitPose(
     states = new WeakMap();
     views.set(view, states);
   }
-  const disabled = (u.empTimer ?? 0) > 0;
+  const emp = u.empTimer ?? 0;
+  const disabled = emp > 0;
   const working = (u.type === 'harvester' || u.type === 'salvager') && isCollecting(u);
   const rate = u.type === 'salvager' ? 0.76 : 1.12;
+  // Auto-acquisition keeps the current order. A move order may fire without
+  // retaining a target, so use the shooter's own shot timer between volleys.
+  const tracking = (state === 'idle' || state === 'attack_move') && u._engagedTargetId != null;
+  const fired = Math.abs(u.recoil ?? 0) > 0.015 || (u.fireFlash ?? 0) > 0 || (u.firingRevealTimer ?? 0) > 0;
+  const inCombat = emp <= EMP_FIRE_THRESHOLD && (fired || tracking || state === 'attacking' || state === 'attack_prop');
   const engaged =
-    !disabled &&
-    (state === 'attacking' ||
-      state === 'attack_prop' ||
-      state === 'engineer_action' ||
-      u.towingTargetId != null ||
-      (u.recoil ?? 0) > 0.015 ||
-      Number(u.fireFlash) > 0 ||
-      u.selfRepairActive === true);
+    inCombat ||
+    (!disabled &&
+      (state === 'engineer_action' || u.towingTargetId != null || (u.selfRepairActive === true && u.type !== 'scout')));
   const drive = disabled ? 0 : clamp(speed / 5.4, 0, 1);
   let pose = states.get(u);
   if (!pose) {
@@ -137,6 +138,9 @@ export function sampleUnitPose(
     pose.throttle = drive;
     pose.time = time;
   }
+  // Normally the cover and lift animate while aiming. A target already in
+  // line can be fired on immediately, even on the first frame after a seek.
+  if (reduced || (u.type === 'scout' && fired && inCombat)) pose.active = engaged ? 1 : 0;
   if (pose.lights) advanceLights(pose.lights, speed, dt, reduced);
   pose.stamp = time;
   pose.x = x;
@@ -224,10 +228,17 @@ export function composeUnitPart(
       out.set(base);
       if (p[0] || p[1] || p[2]) applyDefaultPartTransform(out, base, local, p[0], p[1], p[2], 0, 0, 0, 0, 0, 0);
       return;
-    case 'turret':
     case 'torso':
+      // Engineers face their work with the whole chassis. Their turret yaw
+      // can still point at the previous job while walking to the next one.
+      if (!pose.reduced) {
+        ty = Math.abs(Math.sin(pose.gait)) * 0.044 * pose.stride;
+        ry = 0.075 * Math.sin(pose.gait) * pose.stride;
+        rx = busy * (0.12 + 0.025 * Math.sin(t * 7.1 + id));
+      }
+      break;
+    case 'turret':
       ry = (u.turretYaw ?? u.yaw ?? 0) - (u.yaw ?? 0);
-      if (r === 'torso') ty = pose.reduced ? 0 : Math.abs(Math.sin(pose.gait)) * 0.044 * pose.stride;
       if (part.retract) {
         const deployment = smoothstep(0.45, 0.97, busy);
         ty = -part.retract * (1 - deployment);

@@ -374,7 +374,8 @@ export function drawCombatFlash(
   x: number,
   y: number,
   z: number,
-  t: number
+  t: number,
+  tip?: Float32Array
 ): void {
   const kind = fx.kind || fx.type;
   const launch = kind === 'muzzle';
@@ -387,16 +388,25 @@ export function drawCombatFlash(
   const color = acid ? ACID : fire ? FLAME : style.color;
   const reduced = isRenderReducedMotion(ctx);
   const fade = (1 - t) * (reduced ? 0.52 : 1);
-  const r = launch ? style.flare * 1.63 : acid || fire ? 1.24 : (fx.size ?? 0.62);
+  // A flash on the animated mount needs less spread than a free-standing
+  // flash. Keep the emission point on the barrel and the burst just ahead.
+  const r = launch ? style.flare * (tip ? 1 : 1.63) : acid || fire ? 1.24 : (fx.size ?? 0.62);
+  if (tip) {
+    x = tip[0];
+    y = tip[1];
+    z = tip[2];
+  }
   if (launch && fx.yaw !== undefined) {
     const len = r * (1.1 + 0.92 * t);
+    const dx = Math.sin(fx.yaw);
+    const dz = Math.cos(fx.yaw);
     ctx._pushTaperedBeam(
       x,
       y,
       z,
-      x + Math.sin(fx.yaw) * len,
+      x + dx * len,
       y,
-      z + Math.cos(fx.yaw) * len,
+      z + dz * len,
       r * 0.39,
       0.015,
       cam,
@@ -405,6 +415,10 @@ export function drawCombatFlash(
       fade,
       COMBAT_FX.tracer
     );
+    if (tip) {
+      x += dx * r * 0.45;
+      z += dz * r * 0.45;
+    }
   }
   if (acid || fire) ctx._pushBillboardQuad(x, y, z, r, r, cam, color, 0, fade * 0.91, 40, 0, t * 0.61 + 0.14, x + z);
   flash(ctx, cam, x, y, z, r, color, fade);

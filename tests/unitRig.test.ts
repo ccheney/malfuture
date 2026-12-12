@@ -21,7 +21,9 @@ import type {
   RendererContext,
   RenderableItem,
 } from '../src/engine/render/programsAndBuffers.js';
-import { FACTION_ORDER, UNITS } from '../src/game/config.js';
+import { FACTION_ORDER, RECOIL_KICK, SIM_DT, UNITS } from '../src/game/config.js';
+import { Simulation } from '../src/game/simulation.js';
+import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 
 const catalog = buildCpuModels().unitsByFaction;
 const identity = Mat4.create();
@@ -158,6 +160,144 @@ test('scout axle follows distance and the cover clears the bed before the turret
   sampleUnitPose(view, u, 1.38, 0, (0.62 * radius * Math.PI) / 2, 0.62, 0, 'attacking', false);
   assert.ok(posePart('turret')[13] > closed + 0.33);
   assert.ok(posePart('tonneau')[10] < 0.1);
+});
+
+test('every articulated part moves relative to its parent over a drive, work and fire cycle', () => {
+  const workStates: Record<string, string> = {
+    harvester: 'HARVESTING',
+    salvager: 'GATHER_SCRAP',
+    engineer: 'ENGINEER_ACTION',
+  };
+  for (const faction of FACTION_ORDER) {
+    for (const [type, model] of Object.entries(catalog[faction])) {
+      const u = { type, faction, id: 9, state: 'IDLE', yaw: 0, turretYaw: 0, cargo: 0, recoil: 0, vz: 0 };
+      const view = {};
+      const rest = new Map<string, Float32Array>();
+      const moved = new Set<string>();
+      for (let frame = 0; frame <= 30; frame++) {
+        const t = frame * SIM_DT;
+        if (frame === 1) u.state = 'MOVING';
+        if (frame === 9) u.state = workStates[type] ?? 'IDLE';
+        u.vz = u.state === 'MOVING' ? 3 : 0;
+        if (frame >= 9 && UNITS[type].weapon) {
+          u.recoil = frame === 9 ? RECOIL_KICK : 0;
+          u.turretYaw = 0.7;
+        }
+        if (frame >= 9 && (type === 'harvester' || type === 'salvager')) u.cargo = frame - 8;
+        const pose = sampleUnitPose(view, u, t, 0, Math.min(t, 0.4) * 3, 1, u.vz, u.state.toLowerCase(), false);
+        const sm = getUnitSecondaryMotion(u, t);
+        for (const [role, part] of Object.entries(model.parts)) {
+          if (role === 'body' || moved.has(role)) continue;
+          // Hold the root fixed and omit ancestors so a moving parent cannot mask a frozen child.
+          composeUnitPart(
+            world,
+            identity,
+            local,
+            { ...part, mesh: undefined, role, vao: null, indexCount: 1 },
+            u,
+            pose,
+            sm
+          );
+          const before = rest.get(role);
+          if (!before) rest.set(role, world.slice());
+          else if (world.some((v, j) => Math.abs(v - before[j]) > 1e-5)) moved.add(role);
+        }
+      }
+      for (const role of rest.keys()) assert.ok(moved.has(role), `${faction}.${type}.${role} never moved`);
+    }
+  }
+});
+
+test('automatic fire opens the Cybertruck on the first shot and holds it between shots on host and guest', () => {
+  const opts = { mapId: 'rustbasin', seed: 1337, enableAI: false, playerFaction: 'ironbloom', aiFaction: 'glassbone' };
+  const host = new Simulation(opts);
+  const guest = new Simulation({ ...opts, localTeam: 1, isNetClient: true });
+  const scout = host.spawnUnit(0, 'scout', 60, 320);
+  assert.ok(scout);
+  const sync = () => {
+    const wire = encodeBinarySnapshot(host.packNetSnapshot(host._netEventSeq));
+    assert.ok(wire);
+    const snap = decodeBinarySnapshot(wire);
+    assert.ok(snap);
+    guest.applyNetSnapshot(snap, host.time * 1000);
+    const remote = guest.unitById.get(scout.id);
+    assert.ok(remote);
+    return remote;
+  };
+  const inspect = (view: Simulation, unit: typeof scout) => {
+    const pose = sampleUnitPose(view, unit, host.time, unit.x, unit.z, 0.62, 0, unit.state.toLowerCase(), false);
+    const sm = getUnitSecondaryMotion(unit, host.time);
+    const part = (role: string) => {
+      const mesh = catalog.ironbloom.scout.parts[role];
+      composeUnitPart(
+        world,
+        identity,
+        local,
+        { ...mesh, mesh: undefined, role, vao: null, indexCount: 1 },
+        unit,
+        pose,
+        sm
+      );
+      return world.slice();
+    };
+    return { cover: part('tonneau')[10], height: part('turret')[13], kick: sm.barrelRecoil };
+  };
+  const closed = inspect(host, scout);
+  assert.equal(closed.cover, 1);
+  assert.deepEqual(inspect(guest, sync()), closed);
+  const enemy = host.spawnUnit(1, 'tank', 60, 326, Math.PI);
+  assert.ok(enemy);
+  let shots = 0;
+  for (let tick = 0; tick < 18; tick++) {
+    host.step(SIM_DT);
+    const remote = sync();
+    assert.equal(scout.state, 'IDLE');
+    assert.equal(scout._engagedTargetId, enemy.id);
+    const firing = scout.recoil === RECOIL_KICK;
+    if (firing) shots++;
+    for (const frame of [inspect(host, scout), inspect(guest, remote)]) {
+      assert.ok(frame.cover < 0.1 && frame.height > closed.height + 0.4);
+      if (firing) assert.ok(frame.kick > 0.3);
+    }
+    guest.stepNetClient(SIM_DT);
+    if (firing) {
+      const decayed = remote.recoil;
+      assert.ok(decayed < 0 && decayed > scout.recoil);
+      assert.equal(sync().recoil, decayed, 'duplicate snapshot must not replay the kick');
+    }
+  }
+  assert.ok(shots >= 2);
+  host.damageUnit(enemy, 1e6);
+  for (let i = 0; i < 55; i++) {
+    host.step(SIM_DT);
+    guest.stepNetClient(SIM_DT);
+  }
+  assert.equal(inspect(host, scout).cover, 1);
+  assert.equal(inspect(guest, sync()).cover, 1);
+});
+
+test('the scout distinguishes firing on the move from traversing, self-repair and target tracking', () => {
+  const u: RenderEntityData = { type: 'scout', recoil: 0, selfRepairActive: true };
+  const view = {};
+  const pose = (time: number, state: string, reduced = false) =>
+    sampleUnitPose(view, u, time, 0, time * 3, 1, 3, state, reduced).active;
+  assert.equal(pose(0, 'idle'), 0);
+  assert.equal(pose(0.1, 'attack_move'), 0);
+  u._engagedTargetId = 3;
+  assert.ok(pose(0.2, 'attack_move') > 0.5);
+  u._engagedTargetId = null;
+  assert.equal(pose(1, 'moving'), 0);
+  u.recoil = RECOIL_KICK;
+  assert.equal(pose(1.01, 'moving'), 1);
+  u.recoil = 0;
+  u.firingRevealTimer = 1.4;
+  assert.equal(pose(1.3, 'moving'), 1);
+  u.empTimer = 3;
+  assert.equal(pose(2, 'attack_prop'), 0);
+  u.empTimer = 0;
+  u.firingRevealTimer = 0;
+  assert.equal(pose(2.01, 'attack_prop', true), 1);
+  assert.equal(pose(2.02, 'idle', true), 0);
 });
 
 test('vertex packing preserves the exact indexed attribute stream, including hard edges and mirrored parts', () => {

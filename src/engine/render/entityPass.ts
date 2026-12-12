@@ -831,6 +831,26 @@ export const entityPassMethods = {
         unitPose
       );
       pMats[p] = out;
+      // Cache only live, visible firing poses. The final matrix includes the
+      // mount, extension, aim, suspension and recoil seen in this frame.
+      if (
+        part.role === 'barrel' &&
+        !item.isBuilding &&
+        item.inCamera &&
+        item.entity.id != null &&
+        part.bounds &&
+        sm &&
+        sm.barrelRecoil > 0.001
+      ) {
+        const tip = (item._barrelTip ??= new Float32Array(3));
+        const b = part.bounds;
+        const x = (b.minX + b.maxX) * 0.5;
+        const y = (b.minY + b.maxY) * 0.5;
+        for (let axis = 0; axis < 3; axis++) {
+          tip[axis] = out[12 + axis] + out[axis] * x + out[4 + axis] * y + out[8 + axis] * b.maxZ;
+        }
+        (this._visibleBarrelTips ??= new Map()).set(item.entity.id, tip);
+      }
     }
     if (item.isBuilding && liveTelemetry) cursor = fitBuildingFoundation(this, item, sim, pool, cursor);
     holder._partMatCursor = cursor;
@@ -855,6 +875,7 @@ export const entityPassMethods = {
     const reducedMotion = isRenderReducedMotion(this);
     // Read the last visible pose before the renderable pool is reused.
     const breakups = prepareBreakups(this, sim, drawList, time, alpha, camBounds, reducedMotion);
+    this._visibleBarrelTips?.clear();
     let itemCount = 0;
     const pushItem = (
       entity: RenderEntityData,

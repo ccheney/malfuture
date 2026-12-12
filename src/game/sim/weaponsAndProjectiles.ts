@@ -5,7 +5,15 @@
 import { popupText } from '../simTextKeys.js';
 import { withDeferredCargoSpills } from './cargoSpill.js';
 import { TILE_SIZE, clamp } from '../../engine/math.js';
-import { BUILDINGS, UNITS, VETERANCY, resolveBuildingDef, resolveUnitDef } from '../config.js';
+import {
+  BUILDINGS,
+  RECOIL_KICK,
+  UNIT_FIRE_REVEAL_SEC,
+  UNITS,
+  VETERANCY,
+  resolveBuildingDef,
+  resolveUnitDef,
+} from '../config.js';
 import { detonateCrystal, CRYSTAL_VOLTAIC, type CrystalSimLike } from '../crystalSim.js';
 import type { WeaponDef } from '../types.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
@@ -253,8 +261,8 @@ export const weaponsAndProjectilesMethods = {
     }
     const stratRateMult = (stratDir?.rofMult ?? 1.0) * bastionRateMult * scrapRateMult;
     attacker.cooldown = weapon.cooldown / (obeliskRateMult * aiRateMult * relicDefRateMult * stratRateMult);
-    attacker.recoil = -0.35;
-    if (attacker.kind === 'unit') attacker.firingRevealTimer = 2.0;
+    attacker.recoil = RECOIL_KICK;
+    if (attacker.kind === 'unit') attacker.firingRevealTimer = UNIT_FIRE_REVEAL_SEC;
 
     // Ironbloom Redline Turrets (furnaceStacks >= 2) gain incendiary burn on shots.
     const redlineBurn =
@@ -331,6 +339,7 @@ export const weaponsAndProjectilesMethods = {
 
     this.pushEffect({
       type: 'muzzle',
+      sourceUnitId: attacker.kind === 'unit' ? attacker.id : undefined,
       x: mx,
       y: muzzleY,
       z: mz,
@@ -697,6 +706,8 @@ export const weaponsAndProjectilesMethods = {
       const r2 = (n: number): number => Math.round(n * 100) / 100;
       this._recordNetEvent({
         k: 'proj',
+        // The guest draws the flash on the visible shooter's animated barrel.
+        id: attacker.kind === 'unit' ? attacker.id : undefined,
         kind: projEntry.type,
         team: projEntry.team,
         x0: r1(projEntry.startX),

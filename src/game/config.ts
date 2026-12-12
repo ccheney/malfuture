@@ -180,6 +180,10 @@ export {
 
 export const SIM_TICK_HZ = 20;
 export const SIM_DT = 1 / SIM_TICK_HZ;
+export const EMP_FIRE_THRESHOLD = 1.5;
+export const UNIT_FIRE_REVEAL_SEC = 2;
+export const RECOIL_KICK = -0.35;
+export const RECOIL_DECAY = 12;
 export const STARTING_CREDITS = 1500;
 export const STARTING_ALLOY = 200;
 export const BASE_STORAGE = 2000;

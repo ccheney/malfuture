@@ -160,7 +160,7 @@ function crew(shop: Shop, type: Crew) {
     sealed = type === 'purge',
     heavy = type === 'rocket';
   const belt = boots(g, tech);
-  const m = part('turret', [0, belt, 0]);
+  const m = part(tech ? 'torso' : 'turret', [0, belt, 0]);
   hull(m, 0, 0.14, 0.002, sealed ? 0.3 : 0.25, 0.231, 0.202, 0.049, p.scrapIron, 1.21, 0.02);
   hull(m, 0, 0.172, 0.074, 0.241, 0.16, 0.138, 0.032, tech ? p.oxidizedCopper : p.rustOrangeMatte, 1.17, 0.007);
   m.addBox(-0.033, 0.159, 0.155, 0.034, 0.193, 0.024, { ...p.chalkStencil, rot: [-0.11, 0, 0.46] });
@@ -181,7 +181,7 @@ function crew(shop: Shop, type: Crew) {
     const x = s * 0.166;
     hull(m, x, 0.206, 0.033, 0.123, 0.133, 0.198, 0.023, s === 1 ? p.rustOrange : p.rustPlate, 0.83, -0.013);
     if (tech) {
-      const arm = part('tool' + hand(s), [x, 0.194, 0.037], 'turret');
+      const arm = part('tool' + hand(s), [x, 0.194, 0.037], 'torso');
       bar(arm, [0, 0, 0], [s * 0.035, -0.139, 0.041], 0.084, p.scrapIron);
       bar(arm, [s * 0.035, -0.139, 0.041], [0, -0.081, 0.177], 0.084, p.burntIron, 0.093);
       tool(arm, p, s);

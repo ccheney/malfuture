@@ -4,6 +4,7 @@ import { Simulation } from '../src/game/simulation.js';
 import { SIM_DT } from '../src/game/config.js';
 import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 import { COMBAT_FX, drawProjectiles, drawBeams } from '../src/engine/render/combatFx.js';
+import { fxPassMethods } from '../src/engine/render/fxPass.js';
 import { prepareSwarmFlight } from '../src/engine/render/swarmFlight.js';
 import type { RendererContext, RenderSimulationLike, CameraLike } from '../src/engine/render/programsAndBuffers.js';
 
@@ -42,6 +43,22 @@ function capture() {
 
 const bounds = { minX: 0, maxX: 200, minZ: 0, maxZ: 200 };
 const camera = { view: new Float32Array([1, 0, 0, 0, 0, 0.8, 0.6, 0, 0, -0.6, 0.8, 0, 0, 0, 0, 1]) } as CameraLike;
+
+test('flashes use the visible animated barrel, respect fog and leave launch coordinates intact', () => {
+  const { ctx, beams } = capture();
+  const fx = Object.freeze({ type: 'muzzle', projectile: 'tracer', sourceUnitId: 8, x: 21, y: 1, z: 10, yaw: 0 });
+  const tip = new Float32Array([20, 0.65, 9]);
+  ctx._visibleBarrelTips = new Map([[8, tip]]);
+  const draw = () => fxPassMethods._pushEffectsFx.call(ctx, { effects: [fx] }, camera, 0, bounds);
+  draw();
+  assert.deepEqual(beams[0].slice(0, 3), Array.from(tip));
+  ctx._isWorldVisible = (_scene, x) => x > 20;
+  draw();
+  assert.equal(beams.length, 1);
+  ctx._visibleBarrelTips.clear();
+  draw();
+  assert.deepEqual(beams[1].slice(0, 3), [fx.x, fx.y, fx.z]);
+});
 test('Combat wakes meet the interpolated projectile, stop at the muzzle and preserve the input', () => {
   const cases = { tracer: 60, missile: 61, flame: 63, chem: 64, emp: 65, shell: 68, mortar: 68, artillery: 68 };
   for (const [type, mode] of Object.entries(cases)) {

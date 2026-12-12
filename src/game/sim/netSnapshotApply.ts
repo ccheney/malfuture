@@ -6,7 +6,10 @@ import { TILE_SIZE, clamp } from '../../engine/math.js';
 import {
   BASE_ALLOY_STORAGE,
   BUILDINGS,
+  RECOIL_DECAY,
+  RECOIL_KICK,
   REPAIR_CONFIG,
+  UNIT_FIRE_REVEAL_SEC,
   resolveBuildingDef,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
@@ -552,7 +555,13 @@ export const netSnapshotApplyMethods = {
             u.cloaked = Boolean(ufm.cl);
             u.stealthed = Boolean(ufm.sl);
             u.cloakTimer = typeof ufm.clk === 'number' ? ufm.clk : 0;
-            u.firingRevealTimer = typeof ufm.fr === 'number' ? ufm.fr : 0;
+            // Shots reset the replicated reveal countdown. Reconstruct a kick
+            // on its rising edge only, so repeated snapshots cannot replay it.
+            const reveal = typeof ufm.fr === 'number' ? ufm.fr : 0;
+            if (reveal > (u.firingRevealTimer ?? 0) && reveal <= UNIT_FIRE_REVEAL_SEC) {
+              u.recoil = RECOIL_KICK * Math.exp((reveal - UNIT_FIRE_REVEAL_SEC) * RECOIL_DECAY);
+            }
+            u.firingRevealTimer = reveal;
             u.exposedTimer = typeof ufm.ex === 'number' ? ufm.ex : 0;
             u.leapCooldown = typeof ufm.lc === 'number' ? ufm.lc : 0;
             u.harpoonCooldown = typeof ufm.hc === 'number' ? ufm.hc : 0;
@@ -1468,6 +1477,7 @@ export const netSnapshotApplyMethods = {
           if (this.projectiles.length > 256) this.projectiles.shift();
           this.pushEffect({
             type: 'muzzle',
+            sourceUnitId: ev.id,
             x: x0,
             y: y0,
             z: z0,

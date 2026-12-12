@@ -4,7 +4,7 @@
 
 import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
-import { REPAIR_CONFIG, BUILDINGS, UNITS, VETERANCY } from '../config.js';
+import { EMP_FIRE_THRESHOLD, RECOIL_DECAY, REPAIR_CONFIG, BUILDINGS, UNITS, VETERANCY } from '../config.js';
 import type { CoverField, WeaponDef } from '../types.js';
 import type { SimBuildingState, SimTarget, SimUnitState, Simulation } from '../simulation.js';
 import type { ExtendedWaypoint } from './commands.js';
@@ -344,13 +344,14 @@ export const combatMethods = {
     const flyingUnits = this._flyingUnitsBuf;
     groundUnits.length = 0;
     flyingUnits.length = 0;
+    const recoilDecay = Math.exp(-dt * RECOIL_DECAY);
 
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u || u.hp <= 0) continue;
 
       u.cooldown = Math.max(0, u.cooldown - dt * ((u.empTimer || 0) > 0 ? 0.35 : 1.0));
-      u.recoil *= Math.exp(-dt * 12);
+      u.recoil *= recoilDecay;
       if ((u.blindFlashTimer ?? 0) > 0) {
         u.blindFlashTimer = Math.max(0, u.blindFlashTimer! - dt);
       }
@@ -859,7 +860,11 @@ export const combatMethods = {
         u.vz = 0;
         u.turretYaw = lerpAngle(u.turretYaw, targetYaw, clamp(u.turnRate * 2.2 * dt, 0, 1));
         u.yaw = lerpAngle(u.yaw, targetYaw, clamp(u.turnRate * dt, 0, 1));
-        if ((u.empTimer || 0) <= 1.5 && u.cooldown <= 0 && Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.45) {
+        if (
+          (u.empTimer || 0) <= EMP_FIRE_THRESHOLD &&
+          u.cooldown <= 0 &&
+          Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.45
+        ) {
           const propTarget: SimTarget = {
             id: null as unknown as number,
             kind: 'prop',
@@ -1089,7 +1094,7 @@ export const combatMethods = {
       u.yaw = lerpAngle(u.yaw, targetYaw, clamp(u.turnRate * dt, 0, 1));
     }
 
-    if (!canFire || (u.empTimer || 0) > 1.5) return;
+    if (!canFire || (u.empTimer || 0) > EMP_FIRE_THRESHOLD) return;
     const dist = Math.hypot(target.x - u.x, target.z - u.z);
     const minRange = u.weapon.minRange ?? 0;
     const targetRadius =

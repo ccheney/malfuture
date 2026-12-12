@@ -560,6 +560,7 @@ export type SimTarget = SimUnitState | SimBuildingState | SimRepairDrone | SimUn
 
 export interface SimEffect {
   id?: number;
+  sourceUnitId?: number;
   type: string;
   blastProfile?: string;
   destruction?: DestructionKind;

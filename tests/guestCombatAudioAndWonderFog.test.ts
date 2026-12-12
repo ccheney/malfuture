@@ -114,8 +114,8 @@ test('Multiplayer guest receives Cybertruck (scout) projectile visuals, muzzle/i
     'guest spawned visual tracer projectile'
   );
   assert.ok(
-    guest.effects.some((fx) => fx.type === 'muzzle' && fx.projectile === 'tracer'),
-    'guest spawned muzzle flash effect for tracer'
+    guest.effects.some((fx) => fx.type === 'muzzle' && fx.projectile === 'tracer' && fx.sourceUnitId === scout.id),
+    'guest attached the tracer flash to the firing scout'
   );
 
   // Guest audio bus should have both weapon and explosion SFX

@@ -3,7 +3,15 @@
  */
 
 import { clamp, lerp, lerpAngle } from '../../engine/math.js';
-import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, FACILITY_TIERS, UNITS, normalizeGauntletConfig } from '../config.js';
+import {
+  SIM_DT,
+  BASE_ALLOY_STORAGE,
+  BUILDINGS,
+  FACILITY_TIERS,
+  RECOIL_DECAY,
+  UNITS,
+  normalizeGauntletConfig,
+} from '../config.js';
 import {
   MAPGEN_VERSION,
   type CommandFailure,
@@ -2200,6 +2208,7 @@ export const netCommandsMethods = {
     }
 
     const alpha = Math.min(1.0, stepDt * (hasJitterPair ? 24.0 : 14.0));
+    const recoilDecay = Math.exp(-stepDt * RECOIL_DECAY);
 
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
@@ -2258,6 +2267,7 @@ export const netCommandsMethods = {
           u.walkPhase += moved * 2.2;
         }
       }
+      u.recoil *= recoilDecay;
       u.hitFlash = Math.max(0, (u.hitFlash || 0) - stepDt * 6);
     }
 

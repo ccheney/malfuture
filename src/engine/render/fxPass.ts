@@ -955,7 +955,10 @@ export const fxPassMethods = {
           fxKind === 'flame_burst' ||
           (fxKind === 'impact' && !fx.blastProfile && !fx.color)
         ) {
-          drawCombatFlash(this, camera, fx, fxX, fx.y ?? this.sampleTerrainHeight(fxX, fxZ) + 0.6, fxZ, t);
+          const tip =
+            fxKind === 'muzzle' && fx.sourceUnitId != null ? this._visibleBarrelTips?.get(fx.sourceUnitId) : undefined;
+          if (tip && !this._isWorldVisible(sim, tip[0], tip[2])) continue;
+          drawCombatFlash(this, camera, fx, fxX, fx.y ?? this.sampleTerrainHeight(fxX, fxZ) + 0.6, fxZ, t, tip);
         } else if (fxKind === 'catalyst_beam') {
           const baseY = fx.y ?? this.sampleTerrainHeight(fxX, fxZ);
           const radius = fx.radius || 7.5;

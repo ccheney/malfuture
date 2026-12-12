@@ -611,6 +611,7 @@ export interface PooledParticle {
 }
 
 export interface BlastEffectLike {
+  sourceUnitId?: number;
   yaw?: number;
   projectile?: string;
   id?: string | number | null;
@@ -677,6 +678,9 @@ export interface RenderEntityData {
   windRoll?: number;
   walkPhase?: number;
   recoil?: number;
+  fireFlash?: number;
+  firingRevealTimer?: number;
+  _engagedTargetId?: number | string | null;
   hitFlash?: number;
   unloading?: boolean;
   processingActive?: boolean;
@@ -767,6 +771,7 @@ export interface RenderableItem {
   hitFlash: number;
   liveTelemetryAllowed?: boolean;
   _partMats?: Array<Float32Array | null>;
+  _barrelTip?: Float32Array;
   _matsReady?: boolean;
 }
 
@@ -1287,6 +1292,7 @@ export interface RendererContext
   _debrisBatches: DebrisBatches;
   _ambientCullBounds: CullBounds | null;
   _drawListBuf?: RenderableItem[];
+  _visibleBarrelTips?: Map<number, Float32Array>;
   _shadowCullBounds: CullBounds | null;
   rootTex: WebGLTexture | null;
   fogTex: WebGLTexture | null;
