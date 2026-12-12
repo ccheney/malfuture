@@ -479,6 +479,8 @@ interface PlanContext {
   maxSiteHalf: number;
   /** Objective sites recorded so far: a cover field keeps clear of them (#112). */
   coverBlockers: SceneSite[];
+  /** Per-candidate cover clearance for the current set of objective sites. */
+  coverChecks: Uint8Array | null;
   reserved: number[];
   tapLinks: Set<Link>;
   /** Network utility links a tap split at its junction: replanned with the taps, never dropped. */
@@ -617,6 +619,7 @@ function buildPlanContext(map: GameMapLike, fields: MapFields): PlanContext {
     sitesByKit: new Map(),
     maxSiteHalf: 1,
     coverBlockers: [],
+    coverChecks: null,
     reserved: [],
     tapLinks: new Set<Link>(),
     tapHosts: new Set<Link>(),
@@ -655,7 +658,10 @@ function recordSite(ctx: PlanContext, site: SceneSite): void {
   else ctx.sitesByKit.set(site.kitId, [site]);
   const half = Math.ceil((site.footprint[0] || 2) * 0.5);
   if (half > ctx.maxSiteHalf) ctx.maxSiteHalf = half;
-  if (isCoverBlocker(site)) ctx.coverBlockers.push(site);
+  if (isCoverBlocker(site)) {
+    ctx.coverBlockers.push(site);
+    ctx.coverChecks = null;
+  }
 }
 
 /** Cover field rules (#112): at least 18 tiles from every spawn, 8 from objective sites and hazards, 7 from salvage. */
@@ -2096,13 +2102,18 @@ function isClearOfSites(ctx: PlanContext, kit: SceneKit, tx: number, tz: number)
   return true;
 }
 
-/** `evaluateField` at a base candidate, cached for the plan. */
-function candidateField(ctx: PlanContext, base: readonly Candidate[], fieldId: FieldId, c: Candidate): number {
+function fieldSamples(ctx: PlanContext, count: number, fieldId: FieldId): Float32Array {
   let cache = ctx.fieldCache.get(fieldId);
   if (!cache) {
-    cache = new Float32Array(base.length).fill(Number.NaN);
+    cache = new Float32Array(count).fill(Number.NaN);
     ctx.fieldCache.set(fieldId, cache);
   }
+  return cache;
+}
+
+// The first read uses the original double, subsequent reads the cached
+// float. Keep the same lazy evaluation order for seed-stable ranking.
+function candidateField(ctx: PlanContext, cache: Float32Array, fieldId: FieldId, c: Candidate): number {
   let v = cache[c.bi];
   if (Number.isNaN(v)) {
     v = evaluateField(ctx, fieldId, c.tx, c.tz, c.idx);
@@ -2135,7 +2146,13 @@ function rankCandidates(
   const spurServed =
     (kit.access === 'highway' || kit.access === 'arterial' || kit.access === 'track') &&
     kit.nucleus.surface !== 'asphalt_overhead';
-  const coverHost = isCoverHostKit(kit);
+  const coverChecks = isCoverHostKit(kit) ? (ctx.coverChecks ??= new Uint8Array(base.length)) : null;
+  const veto = kit.site.veto;
+  const want = kit.site.want;
+  const vetoFields = veto.map((id) => fieldSamples(ctx, base.length, id));
+  const wantedFields = want.map(([id]) => fieldSamples(ctx, base.length, id));
+  const needs = kit.needs ?? [];
+  const distances: Uint16Array[] = [];
   const offLaneKit = kit.blocking === 'offLane';
   const baseMeta = ctx.baseMeta;
   let baseSpurOk = ctx.baseSpurOk;
@@ -2164,11 +2181,16 @@ function rankCandidates(
       if (offLaneKit && (ctx.fields.lanes[c.idx] || ctx.resourceKeepout[c.idx])) continue;
     }
     if (ctx.occupied[c.idx]) continue;
-    if (coverHost && !isCoverFieldSpotClear(ctx.map, c.tx, c.tz, ctx.coverBlockers)) continue;
+    if (coverChecks) {
+      // Spawn, salvage and hazard locations are fixed throughout a plan.
+      // A newly committed objective invalidates both hits and misses.
+      if (!coverChecks[bi]) coverChecks[bi] = isCoverFieldSpotClear(ctx.map, c.tx, c.tz, ctx.coverBlockers) ? 1 : 2;
+      if (coverChecks[bi] === 2) continue;
+    }
     if (!nucleusPassable && ctx.linkCore[c.idx]) continue;
     let vetoed = false;
-    for (const v of kit.site.veto) {
-      if (candidateField(ctx, base, v, c) > 0) {
+    for (let i = 0; i < veto.length; i++) {
+      if (candidateField(ctx, vetoFields[i], veto[i], c) > 0) {
         vetoed = true;
         break;
       }
@@ -2176,8 +2198,9 @@ function rankCandidates(
     if (vetoed) continue;
     // A kit that needs power or a pipeline stands within tap reach of one, or it would open abandoned.
     let unfed = false;
-    for (const need of kit.needs || []) {
-      if (utilityDistance(ctx, need)[c.idx] > SCENE_TAP_MAX_DISTANCE - 2) {
+    for (let i = 0; i < needs.length; i++) {
+      const distance = (distances[i] ??= utilityDistance(ctx, needs[i]));
+      if (distance[c.idx] > SCENE_TAP_MAX_DISTANCE - 2) {
         unfed = true;
         break;
       }
@@ -2185,7 +2208,7 @@ function rankCandidates(
     if (unfed) continue;
     if (spurServed && !(baseSpurOk ? baseSpurOk[bi] : spurMayReach(ctx, c.tx, c.tz))) continue;
     let score = 1;
-    for (const [f, w] of kit.site.want) score += w * candidateField(ctx, base, f, c);
+    for (let i = 0; i < want.length; i++) score += want[i][1] * candidateField(ctx, wantedFields[i], want[i][0], c);
     // Populate field caches in the original order, but sort only the tiles
     // actually in this spawn's frame when selecting its opening scene.
     if (startView && !isTileInStartViewport(startView.tx, startView.tz, c.tx, c.tz)) continue;
