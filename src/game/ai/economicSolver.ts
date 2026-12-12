@@ -145,6 +145,7 @@ const IRONBLOOM_OVERPRESSURE_EXTRA = new Set([
 const GLASSBONE_PHOTONIC_NODES = new Set(['yard', 'power', 'relay_pylon', 'obelisk']);
 const DEFENSE_BASTION_TYPES = new Set(['turret', 'sam', 'obelisk', 'artillery', 'hive', 'emptower']);
 const WALL_TYPES = new Set(['wall', 'wallgate', 'wallturret']);
+const RAW_VITRIX_SATURATION = 0.8;
 const MACRO_SAVING_TYPES = new Set([
   'power',
   'droidbay',
@@ -1952,6 +1953,9 @@ export class AIEconomicSolver {
     };
     const preferUpgradeRefinery = refCount >= 2 && hasUpgradableFacility('refinery');
     const preferUpgradeExtractor = extractorCount >= 2 && hasUpgradableFacility('extractor');
+    // A brief attack shouldn't divert refinery savings to radar when the
+    // hopper is close to capacity. Urgent defenses still go first.
+    const keepRefineryPlan = this._savingForBuilding?.type === 'refinery' && rates.rawVtxPct > RAW_VITRIX_SATURATION;
     const activeScrap = this._getActiveScrapFields(perceptionSnap);
     const uncoveredScrap = this._getUncoveredScrapFields(myBuildings, perceptionSnap);
     const baseMaxExtractors =
@@ -2291,8 +2295,7 @@ export class AIEconomicSolver {
       reason = 'early_base_defense';
     } else if (
       !easy &&
-      !brainState?.shouldDefend &&
-      !perceptionSnap?.underAttack &&
+      (keepRefineryPlan || (!brainState?.shouldDefend && !perceptionSnap?.underAttack)) &&
       this.sim?.gameMode !== 'siege_protocol' &&
       hasFactory &&
       refCount < Math.min(2, desiredRefineries) &&
@@ -2858,7 +2861,7 @@ export class AIEconomicSolver {
     const baseDesiredHarvs = chitin
       ? Math.min(easy ? 2 : isElite ? 6 : isHard ? 5 : 4, scaledHarvTarget + 1)
       : scaledHarvTarget;
-    const rawVtxSaturated = (ts.rawVtxCap || 0) > 0 && (ts.rawVtx || 0) > (ts.rawVtxCap || 0) * 0.8;
+    const rawVtxSaturated = (ts.rawVtxCap || 0) > 0 && (ts.rawVtx || 0) > (ts.rawVtxCap || 0) * RAW_VITRIX_SATURATION;
     const uncappedDesiredHarvs = isAtk
       ? Math.max(baseDesiredHarvs, easy ? 2 : this.difficulty === 'normal' ? 3 : 4)
       : isDef

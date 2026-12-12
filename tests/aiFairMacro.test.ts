@@ -93,6 +93,26 @@ test('Brutal AI scales fairly at 1.0x economy to >= 2 War Foundries within a 6-m
   );
 });
 
+test('A defended base keeps refinery savings through an attack when raw Vitrix backs up', () => {
+  const difficulty = AI_DIFFICULTIES.brutal;
+  const solver = new AIEconomicSolver({ time: 270 }, 1, { ...difficulty, maxWalls: 0 });
+  solver.findBuildSpot = () => ({ tx: 14, tz: 15 });
+  const brain = new AIUtilityBrain(1, 'glassbone', difficulty).lastGoal;
+  brain.shouldDefend = true;
+  const types = ['yard', 'power', 'refinery', 'extractor', 'droidbay', 'factory', 'turret', 'turret'];
+  const buildings = types.map((type, i) => mockBld(i, type, i * 4, 20));
+  const team = { faction: 'glassbone', powerProduced: 200, credits: 1500, rawVtx: 720, rawVtxCap: 800 };
+  const choose = () => solver.chooseNextBuilding(team, buildings, [], { underAttack: true }, null, brain)?.type;
+  assert.equal(choose(), 'radar', 'No refinery commitment yet');
+  solver._savingForBuilding = { type: 'refinery', credits: BUILDINGS.refinery.cost, alloy: 0 };
+  assert.equal(choose(), 'refinery');
+  team.rawVtx = 100;
+  assert.equal(choose(), 'radar', 'Processing has caught up');
+  team.rawVtx = 720;
+  buildings.pop();
+  assert.equal(choose(), 'turret', 'An exposed base still gets urgent defenses');
+});
+
 test('Same-tick building placement places a newly queued structure in the same update() tick without 1-tick lag', () => {
   const sim = new Simulation({
     mapId: 'rustbasin',
