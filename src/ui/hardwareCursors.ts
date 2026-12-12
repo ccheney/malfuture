@@ -34,8 +34,37 @@ const CURSOR_PALETTE: Record<HardwareCursorMode, { ring: string; core: string; f
 };
 
 const HW_CURSOR_STYLE_ID = 'malfuture-hw-cursors';
+const HW_CURSOR_ALT_CLASS = 'hw-cursor-alt';
 
-function renderReticlePngDataUrl(ringColor: string, coreColor: string, scale: 1 | 2): string | null {
+const TAURI_CURSOR_SURFACES = [
+  'body',
+  '.boot-splash',
+  '#app',
+  '#front-menu',
+  '#skirmish-dialog',
+  '#match-setup',
+  '#front-multiplayer',
+  '#front-maps',
+  'dialog',
+] as const;
+
+const ATTACK_CURSOR_MODES = ['attack', 'recon', 'catalyst', 'emp_shockwave'] as const;
+const SINGLE_CURSOR_MODES: readonly HardwareCursorMode[] = [
+  'attackMove',
+  'patrol',
+  'harvest',
+  'rally',
+  'repair',
+  'sell',
+  'place',
+];
+
+function renderReticlePngDataUrl(
+  ringColor: string,
+  coreColor: string,
+  scale: 1 | 2,
+  variant: 0 | 1 = 0
+): string | null {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
   const canvas = document.createElement('canvas');
   const size = 24 * scale;
@@ -94,6 +123,13 @@ function renderReticlePngDataUrl(ringColor: string, coreColor: string, scale: 1 
   ctx.fill();
 
   ctx.restore();
+  // Variant 1 writes a single imperceptible (alpha ~2/255) corner pixel so WebKit sees two
+  // distinct CachedImage / WebCore::Cursor identities when toggling `html.hw-cursor-alt`,
+  // forcing `[NSCursor set]` without ever flashing an OS crosshair cursor.
+  if (variant === 1) {
+    ctx.fillStyle = 'rgba(1, 1, 1, 0.008)';
+    ctx.fillRect(0, 0, 1, 1);
+  }
   try {
     const url = canvas.toDataURL('image/png');
     return url.startsWith('data:image/png;base64,') ? url : null;
@@ -130,33 +166,70 @@ export function buildHardwareCursorCssValue(
   return `url("${url1x}") 12 12, ${fallback}`;
 }
 
-function buildDirectCursorStylesheet(values: Partial<Record<HardwareCursorMode, string>>): string {
-  const rules: string[] = [];
+function appendCursorRules(
+  rules: string[],
+  values: Partial<Record<HardwareCursorMode, string>>,
+  prefix: string,
+  tauriPrefix: string
+): void {
   if (values.normal) {
     rules.push(
-      `#game-canvas { cursor: ${values.normal}; }`,
-      `html.is-tauri body, html.is-tauri .boot-splash, html.is-tauri #app, html.is-tauri #front-menu { cursor: ${values.normal}; }`
+      `${prefix}#game-canvas { cursor: ${values.normal}; }`,
+      `${TAURI_CURSOR_SURFACES.map((sel) => `${tauriPrefix} ${sel}`).join(', ')} { cursor: ${values.normal}; }`
     );
   }
   if (values.attack) {
     rules.push(
-      `#app[data-cursor='attack'] #game-canvas, #app[data-cursor='recon'] #game-canvas, #app[data-cursor='catalyst'] #game-canvas { cursor: ${values.attack}; }`
+      `${ATTACK_CURSOR_MODES.map((m) => `${prefix}#app[data-cursor='${m}'] #game-canvas`).join(', ')} { cursor: ${values.attack}; }`
     );
   }
-  const singleModes: HardwareCursorMode[] = ['attackMove', 'patrol', 'harvest', 'rally', 'repair', 'sell', 'place'];
-  for (const mode of singleModes) {
+  for (const mode of SINGLE_CURSOR_MODES) {
     const val = values[mode];
     if (val) {
-      rules.push(`#app[data-cursor='${mode}'] #game-canvas { cursor: ${val}; }`);
+      rules.push(`${prefix}#app[data-cursor='${mode}'] #game-canvas { cursor: ${val}; }`);
     }
   }
+}
+
+function buildDirectCursorStylesheet(
+  primaryValues: Partial<Record<HardwareCursorMode, string>>,
+  altValues: Partial<Record<HardwareCursorMode, string>>
+): string {
+  const rules: string[] = [];
+  appendCursorRules(rules, primaryValues, '', 'html.is-tauri');
+  appendCursorRules(rules, altValues, `html.${HW_CURSOR_ALT_CLASS} `, `html.is-tauri.${HW_CURSOR_ALT_CLASS}`);
   return rules.join('\n');
+}
+
+const retainedCursorImages: HTMLImageElement[] = [];
+
+function preloadAndRetainCursorUrls(urls: readonly string[]): void {
+  if (typeof Image !== 'function' || urls.length === 0) return;
+  let pending = urls.length;
+  const onOneDecoded = () => {
+    pending--;
+    if (pending === 0) {
+      scheduleHardwareCursorRefresh();
+    }
+  };
+  for (const url of urls) {
+    const img = new Image();
+    img.src = url;
+    retainedCursorImages.push(img);
+    if (typeof img.decode === 'function') {
+      void img.decode().then(onOneDecoded, onOneDecoded);
+    } else {
+      onOneDecoded();
+    }
+  }
 }
 
 /**
  * Generates and installs hardware-composited RTS tactical reticle cursors on `:root`
  * and a direct `<style id="malfuture-hw-cursors">` sheet (avoiding CSS `var()` cursor
- * indirection quirks in macOS WKWebView). Safe no-op in headless/Node environments.
+ * indirection quirks in macOS WKWebView). Preloads and retains decoded cursor images
+ * and pairs each mode with a visually-identical alternate bitmap so cursor refreshes
+ * force WebKit/AppKit `[NSCursor set]` with zero OS crosshair flicker.
  */
 export function installHardwareRtsCursors(): boolean {
   if (typeof document === 'undefined' || !document.documentElement) return false;
@@ -169,13 +242,16 @@ export function installHardwareRtsCursors(): boolean {
     typeof CSS.supports === 'function' &&
     CSS.supports('cursor', '-webkit-image-set(url("data:image/png;base64,iVBORw0KGgo=") 1x) 0 0, auto');
 
-  const resolvedValues: Partial<Record<HardwareCursorMode, string>> = {};
+  const resolvedPrimary: Partial<Record<HardwareCursorMode, string>> = {};
+  const resolvedAlt: Partial<Record<HardwareCursorMode, string>> = {};
+  const urlsToPreload: string[] = [];
   let installed = false;
-  for (const mode of Object.keys(CURSOR_PALETTE) as HardwareCursorMode[]) {
-    const spec = CURSOR_PALETTE[mode];
-    const url1x = renderReticlePngDataUrl(spec.ring, spec.core, 1);
-    if (!url1x) continue;
-    const url2x = allowImageSet ? renderReticlePngDataUrl(spec.ring, spec.core, 2) : null;
+
+  const buildVariantValue = (spec: { ring: string; core: string; fallback: string }, variant: 0 | 1): string | null => {
+    const url1x = renderReticlePngDataUrl(spec.ring, spec.core, 1, variant);
+    if (!url1x) return null;
+    urlsToPreload.push(url1x);
+    const url2x = allowImageSet ? renderReticlePngDataUrl(spec.ring, spec.core, 2, variant) : null;
     const retinaCandidate = buildHardwareCursorCssValue(url1x, url2x, spec.fallback, allowImageSet);
     const useRetina =
       allowImageSet &&
@@ -183,9 +259,18 @@ export function installHardwareRtsCursors(): boolean {
       typeof CSS !== 'undefined' &&
       typeof CSS.supports === 'function' &&
       CSS.supports('cursor', retinaCandidate);
-    const finalValue = useRetina ? retinaCandidate : buildHardwareCursorCssValue(url1x, null, spec.fallback, false);
-    rootStyle.setProperty(`--rts-cursor-${mode}`, finalValue);
-    resolvedValues[mode] = finalValue;
+    if (useRetina && url2x) urlsToPreload.push(url2x);
+    return useRetina ? retinaCandidate : buildHardwareCursorCssValue(url1x, null, spec.fallback, false);
+  };
+
+  for (const mode of Object.keys(CURSOR_PALETTE) as HardwareCursorMode[]) {
+    const spec = CURSOR_PALETTE[mode];
+    const primaryValue = buildVariantValue(spec, 0);
+    if (!primaryValue) continue;
+    const altValue = buildVariantValue(spec, 1) || primaryValue;
+    rootStyle.setProperty(`--rts-cursor-${mode}`, primaryValue);
+    resolvedPrimary[mode] = primaryValue;
+    resolvedAlt[mode] = altValue;
     installed = true;
   }
 
@@ -196,45 +281,43 @@ export function installHardwareRtsCursors(): boolean {
       styleEl.id = HW_CURSOR_STYLE_ID;
       document.head.appendChild(styleEl);
     }
-    styleEl.textContent = buildDirectCursorStylesheet(resolvedValues);
+    styleEl.textContent = buildDirectCursorStylesheet(resolvedPrimary, resolvedAlt);
+  }
+
+  if (installed) {
+    preloadAndRetainCursorUrls(urlsToPreload);
   }
 
   return installed;
 }
 
-let refreshRafA: number | null = null;
-let refreshRafB: number | null = null;
 let refreshTimers: ReturnType<typeof setTimeout>[] = [];
 let pendingPointerRefresh = false;
 let refreshListenersInstalled = false;
+let lastRefreshFlipAt = 0;
+let lastPointerMoveAt = 0;
+
+const MIN_REFRESH_FLIP_INTERVAL_MS = 60;
+const IDLE_POINTER_REFRESH_MS = 1500;
 
 /**
- * Forces macOS WKWebView / AppKit to re-bind the active custom hardware cursor by toggling
- * `html.hw-cursor-refresh` for a single animation frame so WebKit invalidates its cached
- * `m_lastSetCursor` state and re-invokes `[NSCursor set]`.
+ * Forces macOS WKWebView / AppKit (and desktop browsers) to re-bind the active custom
+ * hardware cursor by flipping `html.hw-cursor-alt` between two visually-identical
+ * reticle PNG bitmaps so WebKit invalidates `m_lastSetCursor` and invokes `[NSCursor set]`
+ * immediately with zero OS cursor flicker.
  */
-export function refreshHardwareRtsCursor(): void {
+export function refreshHardwareRtsCursor(force = false): void {
   if (typeof document === 'undefined' || !document.documentElement) return;
-  const root = document.documentElement;
-  if (typeof requestAnimationFrame !== 'function') {
-    root.classList.remove('hw-cursor-refresh');
-    return;
-  }
-  if (refreshRafA !== null) cancelAnimationFrame(refreshRafA);
-  if (refreshRafB !== null) cancelAnimationFrame(refreshRafB);
-  root.classList.add('hw-cursor-refresh');
-  refreshRafA = requestAnimationFrame(() => {
-    refreshRafA = null;
-    refreshRafB = requestAnimationFrame(() => {
-      refreshRafB = null;
-      root.classList.remove('hw-cursor-refresh');
-    });
-  });
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (!force && now - lastRefreshFlipAt < MIN_REFRESH_FLIP_INTERVAL_MS) return;
+  lastRefreshFlipAt = now;
+  document.documentElement.classList.toggle(HW_CURSOR_ALT_CLASS);
 }
 
 /**
  * Schedules immediate + delayed cursor refreshes (180ms & 650ms) to outlast macOS's ~500ms
- * native fullscreen / Spaces swipe animation, and arms a one-shot pointer re-entry pulse.
+ * native fullscreen / Spaces swipe animation, and keeps a one-shot pointer re-entry pulse
+ * armed so the first pointer event after the transition rebinds on a live hit-test.
  */
 export function scheduleHardwareCursorRefresh(): void {
   pendingPointerRefresh = true;
@@ -242,37 +325,102 @@ export function scheduleHardwareCursorRefresh(): void {
     clearTimeout(timer);
   }
   refreshTimers = [];
-  refreshHardwareRtsCursor();
+  refreshHardwareRtsCursor(true);
   if (typeof setTimeout === 'function') {
     refreshTimers.push(
-      setTimeout(() => refreshHardwareRtsCursor(), 180),
-      setTimeout(() => refreshHardwareRtsCursor(), 650)
+      setTimeout(() => {
+        pendingPointerRefresh = true;
+        refreshHardwareRtsCursor(true);
+      }, 180),
+      setTimeout(() => {
+        pendingPointerRefresh = true;
+        refreshHardwareRtsCursor(true);
+      }, 650)
     );
   }
 }
 
 /**
- * Binds window focus/resize/visibility/fullscreen and pointer re-entry listeners so the
- * custom hardware RTS reticle never stays stuck as the default macOS arrow cursor.
+ * Binds window focus/blur/resize/visibility/fullscreen, viewport leave/re-entry,
+ * drag/contextmenu completion, dialog close, and canvas re-entry listeners so the
+ * custom hardware RTS reticle never stays stuck as the default OS cursor.
  */
 export function installHardwareRtsCursorRefresh(): void {
   if (refreshListenersInstalled || typeof window === 'undefined' || typeof document === 'undefined') return;
   refreshListenersInstalled = true;
 
   const trigger = () => scheduleHardwareCursorRefresh();
+  const armPointerRefresh = () => {
+    pendingPointerRefresh = true;
+  };
+  const onViewportEnter = () => {
+    pendingPointerRefresh = true;
+    refreshHardwareRtsCursor();
+  };
+
   window.addEventListener('focus', trigger);
+  window.addEventListener('blur', armPointerRefresh);
   window.addEventListener('resize', trigger);
   window.addEventListener('pageshow', trigger);
   document.addEventListener('fullscreenchange', trigger);
+  document.addEventListener('pointerlockchange', trigger);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) trigger();
+    else armPointerRefresh();
   });
+  document.addEventListener(
+    'close',
+    (ev) => {
+      const target = ev.target as { tagName?: string } | null;
+      if (target?.tagName === 'DIALOG') trigger();
+    },
+    true
+  );
 
-  const onPointerReenter = () => {
-    if (!pendingPointerRefresh) return;
+  // macOS fullscreen menu bar / Dock / second-display crossings trigger pointerleave/enter
+  // on the root document without firing focus or resize.
+  const rootEl = document.documentElement;
+  rootEl?.addEventListener('pointerleave', armPointerRefresh, { passive: true });
+  rootEl?.addEventListener('mouseleave', armPointerRefresh, { passive: true });
+  rootEl?.addEventListener('pointerenter', onViewportEnter, { passive: true });
+  rootEl?.addEventListener('mouseenter', onViewportEnter, { passive: true });
+
+  // Box-select drag completion, right-click contextmenu, and keyboard activity can all
+  // prompt macOS AppKit to reset NSCursor behind WebKit's cache.
+  window.addEventListener('pointerup', armPointerRefresh, { capture: true, passive: true });
+  window.addEventListener('contextmenu', armPointerRefresh, { passive: true });
+  window.addEventListener('keydown', armPointerRefresh, { passive: true });
+
+  // Moving off HUD buttons/minimap back onto the battlefield canvas — or off interactive
+  // controls back onto Tauri lobby/dialog surfaces — rebinds immediately.
+  const canvasEl = document.getElementById('game-canvas');
+  canvasEl?.addEventListener('pointerenter', () => refreshHardwareRtsCursor(), { passive: true });
+  const INTERACTIVE_CURSOR_SELECTOR =
+    'button, a, input, select, textarea, [role="button"], [role="tab"], .minimap-wrap';
+  let wasOverInteractive = false;
+  document.addEventListener(
+    'pointerover',
+    (ev) => {
+      const target = ev.target as Element | null;
+      const isInteractive = Boolean(
+        target && typeof target.closest === 'function' && target.closest(INTERACTIVE_CURSOR_SELECTOR)
+      );
+      if (wasOverInteractive && !isInteractive) {
+        refreshHardwareRtsCursor();
+      }
+      wasOverInteractive = isInteractive;
+    },
+    { passive: true }
+  );
+
+  const onPointerMove = () => {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const wasIdle = lastPointerMoveAt > 0 && now - lastPointerMoveAt >= IDLE_POINTER_REFRESH_MS;
+    lastPointerMoveAt = now;
+    if (!pendingPointerRefresh && !wasIdle) return;
     pendingPointerRefresh = false;
     refreshHardwareRtsCursor();
   };
-  window.addEventListener('pointerenter', onPointerReenter, { passive: true });
-  window.addEventListener('pointermove', onPointerReenter, { passive: true });
+  window.addEventListener('pointerenter', onViewportEnter, { passive: true });
+  window.addEventListener('pointermove', onPointerMove, { passive: true });
 }

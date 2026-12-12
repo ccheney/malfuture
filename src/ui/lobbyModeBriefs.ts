@@ -155,12 +155,12 @@ export function getBriefOrLabel(): string {
 
 function secs(value: number): string {
   const n = Math.round(value);
-  return t('uiFront.briefs.secs', { n: formatNumber(n) }, `${n}s`);
+  return t('uiFront.briefs.secs', { secs: formatNumber(n) }, `${n}s`);
 }
 
 function pct(fraction: number): string {
   const n = Math.round(fraction * 100);
-  return t('uiFront.briefs.pct', { n: formatNumber(n) }, `${n}%`);
+  return t('uiFront.briefs.pct', { pct: formatNumber(n) }, `${n}%`);
 }
 
 function wonderRoute(seconds: number): BriefRoute {
@@ -230,7 +230,7 @@ function count(n: number): string {
 
 function minutes(seconds: number): string {
   const m = Math.round(seconds / 60);
-  return t('uiFront.briefs.minShort', { n: formatNumber(m) }, `${m} min`);
+  return t('uiFront.briefs.minShort', { mins: formatNumber(m) }, `${m} min`);
 }
 
 export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): ModeBrief {
@@ -468,13 +468,13 @@ function describeSiegeVariant(variant: SiegeVariant): string {
     const bossList = formatBriefList(bosses);
     return t(
       'uiFront.briefs.setting.siegeVariant.holdoutWithBosses',
-      { target: formatNumber(target), bosses: bossList },
+      { waves: formatNumber(target), bosses: bossList },
       `Clear ${target} waves to win. Leviathan bosses on waves ${bossList}. A Stage 3 Wonder wins at once.`
     );
   }
   return t(
     'uiFront.briefs.setting.siegeVariant.holdout',
-    { target: formatNumber(target) },
+    { waves: formatNumber(target) },
     `Clear ${target} waves to win. A Stage 3 Wonder wins at once.`
   );
 }
@@ -595,7 +595,7 @@ function describeGauntletLoadout(id: GauntletLoadoutId): string {
   const list = formatBriefList(parts);
   return t(
     'uiFront.briefs.setting.gauntletLoadout',
-    { total: formatNumber(spec.totalUnits), units: list },
+    { count: formatNumber(spec.totalUnits), units: list },
     `Squad of ${spec.totalUnits}: ${list}.`
   );
 }

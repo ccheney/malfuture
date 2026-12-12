@@ -27,7 +27,12 @@ import { buildRoomInviteUrl } from '../src/ui/dialogs.js';
 import { P2PRoom } from '../src/net/p2p.js';
 import { MatchmakerClient } from '../src/net/matchmaker.js';
 import { InputController } from '../src/game/input.js';
-import { buildHardwareCursorCssValue, shouldUseWebkitImageSetCursor } from '../src/ui/hardwareCursors.js';
+import {
+  buildHardwareCursorCssValue,
+  installHardwareRtsCursors,
+  refreshHardwareRtsCursor,
+  shouldUseWebkitImageSetCursor,
+} from '../src/ui/hardwareCursors.js';
 
 function makeMockTauriScope(
   handler: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> | unknown,
@@ -374,6 +379,94 @@ test('buildHardwareCursorCssValue formats Retina image-set and fallback hardware
   );
   const standard = buildHardwareCursorCssValue('data:image/png;base64,AAA', null, 'copy', false);
   assert.equal(standard, 'url("data:image/png;base64,AAA") 12 12, copy');
+});
+
+test('installHardwareRtsCursors emits distinct primary/alt reticle bitmaps and refresh toggles without OS crosshair flash', () => {
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  const props = new Map<string, string>();
+  const classSet = new Set<string>();
+  const styleNodes = new Map<string, { id: string; textContent: string }>();
+  let variantDrawCount = 0;
+
+  (globalThis as { document?: unknown }).document = {
+    documentElement: {
+      style: {
+        setProperty: (k: string, v: string) => props.set(k, v),
+      },
+      classList: {
+        toggle: (cls: string) => {
+          if (classSet.has(cls)) {
+            classSet.delete(cls);
+            return false;
+          }
+          classSet.add(cls);
+          return true;
+        },
+        contains: (cls: string) => classSet.has(cls),
+      },
+    },
+    head: {
+      appendChild: (node: { id: string; textContent: string }) => {
+        styleNodes.set(node.id, node);
+      },
+    },
+    getElementById: (id: string) => styleNodes.get(id) ?? null,
+    createElement: (tag: string) => {
+      if (tag === 'style') return { id: '', textContent: '' };
+      if (tag === 'canvas') {
+        let hadVariantPixel = false;
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            save: () => {},
+            restore: () => {},
+            scale: () => {},
+            beginPath: () => {},
+            arc: () => {},
+            stroke: () => {},
+            fill: () => {},
+            moveTo: () => {},
+            lineTo: () => {},
+            fillRect: () => {
+              hadVariantPixel = true;
+            },
+          }),
+          toDataURL: () => {
+            variantDrawCount++;
+            return `data:image/png;base64,${hadVariantPixel ? 'ALT' : 'PRI'}${variantDrawCount}`;
+          },
+        };
+      }
+      return {};
+    },
+  };
+
+  try {
+    assert.equal(installHardwareRtsCursors(), true);
+    const sheet = styleNodes.get('malfuture-hw-cursors')?.textContent || '';
+    assert.match(sheet, /#game-canvas \{ cursor: url\("data:image\/png;base64,PRI\d+"\) 12 12, crosshair; \}/);
+    assert.match(
+      sheet,
+      /html\.hw-cursor-alt #game-canvas \{ cursor: url\("data:image\/png;base64,ALT\d+"\) 12 12, crosshair; \}/
+    );
+    assert.match(sheet, /#app\[data-cursor='emp_shockwave'\] #game-canvas/);
+    assert.match(sheet, /html\.is-tauri #skirmish-dialog/);
+    assert.match(sheet, /html\.is-tauri\.hw-cursor-alt #match-setup/);
+    assert.doesNotMatch(sheet, /crosshair\s*!important/);
+
+    const before = classSet.has('hw-cursor-alt');
+    refreshHardwareRtsCursor(true);
+    assert.equal(classSet.has('hw-cursor-alt'), !before);
+    refreshHardwareRtsCursor(true);
+    assert.equal(classSet.has('hw-cursor-alt'), before);
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
 });
 
 test('quitTauriApp invokes quit_app in Tauri desktop and returns false on web', async () => {

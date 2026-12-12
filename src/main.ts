@@ -736,13 +736,11 @@ async function main(): Promise<void> {
   };
   let lastVcActive: boolean | null = null;
   let lastVcMode = '';
-  let lastHwCursorMode = '';
   let lastVcX = NaN;
   let lastVcY = NaN;
   const updateVirtualCursorEl = (vc?: { active?: boolean; x?: number; y?: number; mode?: string } | null) => {
     const active = Boolean(vc?.active);
-    if (vc?.mode && appElForCursor && vc.mode !== lastHwCursorMode) {
-      lastHwCursorMode = vc.mode;
+    if (vc?.mode && appElForCursor && appElForCursor.dataset.cursor !== vc.mode) {
       appElForCursor.dataset.cursor = vc.mode;
     }
     if (active !== lastVcActive) {

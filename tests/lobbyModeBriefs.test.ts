@@ -15,6 +15,7 @@ import {
 import { ASCENDANCE_DURATION } from '../src/game/relicSystem.js';
 import { WONDER_ASCENDANCE_DURATION } from '../src/game/strategySystem.js';
 import { SACRED_VICTORY_DURATION } from '../src/game/worldMechanics.js';
+import { initI18n, t } from '../src/i18n/index.js';
 import {
   MODE_SETTING_DATASET_KEYS,
   MODE_SETTING_FIELDS,
@@ -48,6 +49,13 @@ function optionValuesInHtml(field: ModeSettingField): string[] {
 }
 
 const texts = (routes: readonly BriefRoute[]): string[] => routes.map((r) => r.text);
+const ALL_VICTORY_MUTATORS = { relics: true, relicVictory: true, sacredVictory: true } as const;
+const EXPECTED_SKIRMISH_WIN = [
+  'Last team standing',
+  `Stage 3 Wonder for ${WONDER_ASCENDANCE_DURATION}s`,
+  `Relics for ${ASCENDANCE_DURATION}s`,
+  `3 Resonators for ${SACRED_VICTORY_DURATION}s`,
+] as const;
 
 test('every mode has a kind, a one-line tagline, at least one win route and one lose line', () => {
   const briefs: Array<[LobbyGameMode, ModeBrief]> = [
@@ -70,14 +78,9 @@ test('every mode has a kind, a one-line tagline, at least one win route and one 
 });
 
 test('win routes follow the mode config and the victory mutators', () => {
-  const allOn = { relics: true, relicVictory: true, sacredVictory: true };
+  const allOn = ALL_VICTORY_MUTATORS;
   const skirmish = getModeBrief('skirmish', { mutators: allOn });
-  assert.deepEqual(texts(skirmish.win), [
-    'Last team standing',
-    `Stage 3 Wonder for ${WONDER_ASCENDANCE_DURATION}s`,
-    `Relics for ${ASCENDANCE_DURATION}s`,
-    `3 Resonators for ${SACRED_VICTORY_DURATION}s`,
-  ]);
+  assert.deepEqual(texts(skirmish.win), EXPECTED_SKIRMISH_WIN);
   const skirmishLine = texts(skirmish.win).join(' or ');
   assert.ok(skirmishLine.length <= 92, `Skirmish win line fits one row: ${skirmishLine}`);
 
@@ -306,4 +309,41 @@ test('the selected value of each setting reads back as its button value', () => 
     }
   }
   assert.equal(getModeSettingValue('doomsday-cap', {}), String(SUPERWEAPON_RACE_CONFIG.defaults.catalystCap));
+});
+
+test('mode briefs and setting descriptions interpolate every placeholder with the English catalog loaded', async () => {
+  await initI18n({ locale: 'en', applyDom: false });
+  const uninterpolated = /\{[a-zA-Z0-9_]+\}/;
+
+  assert.deepEqual(texts(getModeBrief('skirmish', { mutators: ALL_VICTORY_MUTATORS }).win), EXPECTED_SKIRMISH_WIN);
+  assert.deepEqual(texts(getModeBrief('monolith_siege', { monolithConfig: { siegeDurationSec: 900 } }).win), [
+    'Hold out for 15 min',
+    'Every Attacker out',
+  ]);
+
+  for (const mode of MODES) {
+    const brief = getModeBrief(mode, { mutators: ALL_VICTORY_MUTATORS });
+    for (const str of [
+      brief.name,
+      brief.kind,
+      brief.tagline,
+      ...brief.win.flatMap((r) => [r.text, r.detail]),
+      ...brief.lose.flatMap((r) => [r.text, r.detail]),
+    ]) {
+      assert.doesNotMatch(str, uninterpolated, `${mode} brief left placeholder in "${str}"`);
+    }
+    for (const field of MODE_SETTING_FIELDS[mode]) {
+      for (const value of optionValuesInHtml(field)) {
+        const line = describeModeSetting(field, value);
+        assert.doesNotMatch(line, uninterpolated, `${field}=${value} left placeholder in "${line}"`);
+      }
+    }
+  }
+
+  assert.match(describeModeSetting('siege-variant', 'holdout_20'), /^Clear 20 waves/);
+  assert.match(describeModeSetting('gauntlet-loadout', 'combined_arms'), /^Squad of \d+:/);
+  assert.equal(
+    t('uiFront.tech.tooltipMeta', { cost: '$500', power: ' · -15 PWR', reqs: 'Barracks' }),
+    '$500 · -15 PWR · Req: Barracks'
+  );
 });

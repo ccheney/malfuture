@@ -4151,6 +4151,9 @@ export class DialogsController {
             monolithSiegeConfig: normalizeMonolithSiegeConfig(
               this.lobbyState.monolithSiegeConfig || MONOLITH_SIEGE_CONFIG.defaults
             ),
+            monolithSlotRoles: this.lobbyState.slots
+              .slice(0, playerCount)
+              .map((s): SiegeRole => (s.siegeRole === 'defender' ? 'defender' : 'attacker')),
           }
         : {}),
       ...(isDoomsday
@@ -4932,6 +4935,7 @@ export class DialogsController {
       }
     }
 
+    let restoredMpAlliances: number[] | null = null;
     if (nextMode === 'siege_protocol') {
       this.lobbyState.gameMode = 'siege_protocol';
       this.lobbyState.siegeConfig = normalizeSiegeConfig(this.lobbyState.siegeConfig);
@@ -4963,12 +4967,6 @@ export class DialogsController {
         this.lobbyState.category === 'procedural'
       ) {
         this.lobbyState.procedural.players = Math.max(2, Math.min(4, Number(this.lobbyState.procedural.players) || 2));
-      }
-      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
-        const mpCount = Math.max(2, Math.min(4, this.mpState.slots.length || this.lobbyState.siegePlayers));
-        for (let i = 0; i < mpCount; i++) {
-          this.onMultiplayerHostSlotChange(i, { allianceTeam: 1 });
-        }
       }
     } else {
       this.lobbyState.gameMode = nextMode;
@@ -5003,7 +5001,8 @@ export class DialogsController {
       }
       if (
         (curMode === 'siege_protocol' || curMode === 'tactical_gauntlet' || curMode === 'monolith_siege') &&
-        nextMode !== 'monolith_siege'
+        nextMode !== 'monolith_siege' &&
+        nextMode !== 'tactical_gauntlet'
       ) {
         if (Array.isArray(this.lobbyState.skirmishAlliances) && this.lobbyState.skirmishAlliances.length >= 2) {
           for (let i = 0; i < Math.min(6, this.lobbyState.slots.length); i++) {
@@ -5013,12 +5012,7 @@ export class DialogsController {
         } else {
           this._resetTeamsToFFA(6);
         }
-        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
-          const mpCount = Math.max(2, Math.min(6, this.mpState.slots.length || 2));
-          for (let i = 0; i < mpCount; i++) {
-            this.onMultiplayerHostSlotChange(i, { allianceTeam: this.lobbyState.slots[i]?.allianceTeam ?? i + 1 });
-          }
-        }
+        restoredMpAlliances = this.lobbyState.slots.map((s, idx) => s.allianceTeam ?? idx + 1);
       }
       const prevCat = this.lobbyState.skirmishCategory;
       const prevMap = this.lobbyState.skirmishMapId;
@@ -5135,6 +5129,20 @@ export class DialogsController {
     }
     this._renderLobbyAll();
     this._notifyMpHostConfig();
+    if (
+      restoredMpAlliances &&
+      this._lobbyMode === 'multiplayer' &&
+      this.mpState.role === 'host' &&
+      this._getLobbyGameMode() === nextMode
+    ) {
+      const mpCount = Math.max(2, Math.min(6, this.mpState.slots.length || 2));
+      for (let i = 0; i < mpCount; i++) {
+        const desired = restoredMpAlliances[i] ?? i + 1;
+        if ((this.mpState.slots[i]?.allianceTeam ?? i + 1) !== desired) {
+          this.onMultiplayerHostSlotChange(i, { allianceTeam: desired });
+        }
+      }
+    }
   }
 
   _setGauntletPlayerCount(_count: number): void {
@@ -9234,7 +9242,7 @@ export class DialogsController {
             metaEl.className = 'tech-tooltip-meta';
             metaEl.textContent = t(
               'uiFront.tech.tooltipMeta',
-              { cost: `${costStr}${pwrStr}`, reqs: reqNames },
+              { cost: costStr, power: pwrStr, reqs: reqNames },
               `${costStr}${pwrStr} · Req: ${reqNames}`
             );
 

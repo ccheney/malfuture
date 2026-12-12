@@ -278,7 +278,8 @@ body {
 /* Cursor Mode Overrides (hardware-composited RTS reticle with native OS fallbacks) */
 #app[data-cursor='attack'] #game-canvas,
 #app[data-cursor='recon'] #game-canvas,
-#app[data-cursor='catalyst'] #game-canvas {
+#app[data-cursor='catalyst'] #game-canvas,
+#app[data-cursor='emp_shockwave'] #game-canvas {
   cursor: var(--rts-cursor-attack, crosshair);
 }
 #app[data-cursor='attackMove'] #game-canvas {
@@ -308,7 +309,12 @@ body {
 html.is-tauri body,
 html.is-tauri .boot-splash,
 html.is-tauri #app,
-html.is-tauri #front-menu {
+html.is-tauri #front-menu,
+html.is-tauri #skirmish-dialog,
+html.is-tauri #match-setup,
+html.is-tauri #front-multiplayer,
+html.is-tauri #front-maps,
+html.is-tauri dialog {
   cursor: var(--rts-cursor-normal, crosshair);
 }
 
@@ -316,16 +322,6 @@ html.is-tauri #front-menu {
 html.is-tauri #btn-fullscreen,
 html.is-tauri #btn-fullscreen-rts {
   display: none !important;
-}
-
-/* One-frame cursor pulse used to force macOS WKWebView / AppKit NSCursor rebinding
-   after fullscreen transitions, window resizes, or 3-finger Spaces swipes. */
-html.hw-cursor-refresh #game-canvas,
-html.is-tauri.hw-cursor-refresh body,
-html.is-tauri.hw-cursor-refresh .boot-splash,
-html.is-tauri.hw-cursor-refresh #app,
-html.is-tauri.hw-cursor-refresh #front-menu {
-  cursor: crosshair !important;
 }
 
 /* =========================================================

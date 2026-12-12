@@ -7305,8 +7305,16 @@ export class HUDController {
     const placing = Boolean(uiState.placement?.active);
     const cursorMode = placing ? 'place' : mode;
     if (this.appEl && this._domCache.cursorMode !== cursorMode) {
+      const prevCursorMode = this._domCache.cursorMode;
       this._domCache.cursorMode = cursorMode;
-      this.appEl.dataset.cursor = cursorMode;
+      const curDomCursor = this.appEl.dataset.cursor;
+      const isHoverOverride =
+        cursorMode === 'normal' &&
+        (prevCursorMode === undefined || prevCursorMode === 'normal') &&
+        (curDomCursor === 'harvest' || curDomCursor === 'attack');
+      if (!isHoverOverride && curDomCursor !== cursorMode) {
+        this.appEl.dataset.cursor = cursorMode;
+      }
     }
 
     const repPressed = String(mode === 'repair');

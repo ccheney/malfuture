@@ -1,5 +1,12 @@
 import { describe, test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
+import {
+  NetSession,
+  type HostSlotPatch,
+  type LobbyConfigPatch,
+  type LobbyInitInput,
+  type NetRoomLike,
+} from '../src/net/netSync.js';
 import { DialogsController } from '../src/ui/dialogs.js';
 import { EXPANSION_MUTATOR_DEFAULTS } from '../src/ui/expansionHud.js';
 import {
@@ -331,6 +338,104 @@ describe('Issue #282: Match setup frame, mode tabs, header and Rules column', ()
       dialog.dispatchEvent({ type: 'cancel', target: dialog });
       assert.equal(dialog.open, true);
       assert.equal(dialogs.frontViewHost.currentView, 'menu');
+    } finally {
+      dom.restore();
+    }
+  });
+
+  test('multiplayer host can switch cleanly across all 6 modes without sync stomping the selection', async () => {
+    const dom = installSetupHarness();
+    try {
+      const hostRoom: NetRoomLike = {
+        roomCode: 'MALF-HOST',
+        localPeerId: 'host-1',
+        hostRoom: async () => ({ roomCode: 'MALF-HOST', peerId: 'host-1' }),
+        broadcast: () => 0,
+        send: () => true,
+        sendToHost: () => false,
+        getPeers: () => [],
+        getRttMs: () => null,
+        close: () => {},
+        getStatus: () => ({ role: 'host', state: 'hosting', peerCount: 0, roomCode: 'MALF-HOST' }),
+      };
+      const hostNet = new NetSession({ room: hostRoom, callsign: 'HostCmd' });
+
+      const dialogs = new DialogsController({
+        onMultiplayerLobbyConfigChange: (patch) => {
+          hostNet.updateLobbyConfig((patch as LobbyConfigPatch) || {});
+        },
+        onMultiplayerHostSlotChange: (slotIndex, patch) => {
+          hostNet.updateHostSlot(slotIndex, (patch as HostSlotPatch) || {});
+        },
+      });
+      hostNet.onLobbyState = (lobby) => {
+        dialogs.syncMultiplayerState({
+          role: hostNet.role,
+          roomCode: hostNet.roomCode,
+          localTeam: hostNet.localTeam,
+          localPeerId: hostNet.localPeerId,
+          lobbyState: lobby,
+          slots: lobby?.slots || [],
+        });
+      };
+
+      dialogs.setLobbyMode('multiplayer');
+      dialogs.setFrontView('setup');
+      await hostNet.host('HostCmd', dialogs._buildMpLobbyConfig() as LobbyInitInput);
+
+      assert.equal(dialogs.lobbyState.gameMode, 'skirmish');
+      assert.equal(hostNet.lobbyState?.gameMode, 'skirmish');
+
+      // Customize 4P 2v2 skirmish alliances before entering co-op/asymmetric modes
+      dialogs.lobbyState.category = '4';
+      dialogs.lobbyState.mapId = 'quadrant_megaplex';
+      dialogs.lobbyState.slots[0].allianceTeam = 1;
+      dialogs.lobbyState.slots[1].allianceTeam = 1;
+      dialogs.lobbyState.slots[2].allianceTeam = 2;
+      dialogs.lobbyState.slots[3].allianceTeam = 2;
+      dialogs._notifyMpHostConfig();
+      for (let i = 0; i < 4; i++) {
+        hostNet.updateHostSlot(i, { allianceTeam: dialogs.lobbyState.slots[i].allianceTeam });
+      }
+
+      const modeButtons: Array<[string, LobbyGameMode]> = [
+        ['btn-gamemode-siege', 'siege_protocol'],
+        ['btn-gamemode-skirmish', 'skirmish'],
+        ['btn-gamemode-monolith', 'monolith_siege'],
+        ['btn-gamemode-siege', 'siege_protocol'],
+        ['btn-gamemode-doomsday', 'superweapon_race'],
+        ['btn-gamemode-nomadic', 'nomadic_mcv'],
+        ['btn-gamemode-gauntlet', 'tactical_gauntlet'],
+        ['btn-gamemode-skirmish', 'skirmish'],
+        ['btn-gamemode-monolith', 'monolith_siege'],
+        ['btn-gamemode-gauntlet', 'tactical_gauntlet'],
+        ['btn-gamemode-nomadic', 'nomadic_mcv'],
+        ['btn-gamemode-monolith', 'monolith_siege'],
+        ['btn-gamemode-doomsday', 'superweapon_race'],
+      ];
+
+      for (const [btnId, expectedMode] of modeButtons) {
+        dom.get(btnId).click();
+        assert.equal(dialogs.lobbyState.gameMode, expectedMode, `UI mode after clicking ${btnId}`);
+        assert.equal(hostNet.lobbyState?.gameMode, expectedMode, `NetSession mode after clicking ${btnId}`);
+        assert.equal(dom.get(btnId).getAttribute('aria-selected'), 'true', `${btnId} selected`);
+        if (expectedMode === 'siege_protocol' || expectedMode === 'tactical_gauntlet') {
+          assert.ok(
+            (hostNet.lobbyState?.slots || []).every((s) => s.allianceTeam === 1),
+            `${expectedMode} places all slots on co-op team 1`
+          );
+        }
+      }
+
+      // Returning from Siege Protocol restores the host's saved 2v2 alliances on Skirmish
+      dom.get('btn-gamemode-siege').click();
+      assert.equal(hostNet.lobbyState?.gameMode, 'siege_protocol');
+      dom.get('btn-gamemode-skirmish').click();
+      assert.equal(hostNet.lobbyState?.gameMode, 'skirmish');
+      assert.deepEqual(
+        (hostNet.lobbyState?.slots || []).map((s) => s.allianceTeam),
+        [1, 1, 2, 2]
+      );
     } finally {
       dom.restore();
     }

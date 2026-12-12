@@ -48,9 +48,6 @@ export const LOCKED_CLICK_FORWARD_SELECTOR =
 
 export type CursorMode = 'normal' | 'attack' | 'attackMove' | 'patrol' | 'place' | 'harvest' | string;
 
-const ATTACK_PROP_CURSOR =
-  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7' fill='none' stroke='%23ff4757' stroke-width='2'/%3E%3Cpath d='M12 2v5M12 17v5M2 12h5M17 12h5' stroke='%23ff4757' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='12' r='1.6' fill='%23ffbe2e'/%3E%3C/svg%3E\") 12 12, crosshair";
-
 export interface VirtualCursorState {
   active: boolean;
   x: number;
@@ -2602,9 +2599,13 @@ export class InputController {
   }
 
   _clearPropHover() {
+    const hadHover = this.uiState.hoverPropId != null;
     this.uiState.hoverPropId = null;
     if (this.canvas.style.cursor) {
       this.canvas.style.cursor = '';
+    }
+    if (hadHover) {
+      this._syncVirtualCursorState(true);
     }
   }
 
@@ -2619,9 +2620,13 @@ export class InputController {
     const prop =
       rawProp && world && this._isWorldExplored(sim, rawProp.x ?? world.wx, rawProp.z ?? world.wz) ? rawProp : null;
     if (prop) {
+      const changed = this.uiState.hoverPropId !== prop.propId;
       this.uiState.hoverPropId = prop.propId;
-      if (this.canvas.style.cursor !== ATTACK_PROP_CURSOR) {
-        this.canvas.style.cursor = ATTACK_PROP_CURSOR;
+      if (this.canvas.style.cursor) {
+        this.canvas.style.cursor = '';
+      }
+      if (changed) {
+        this._syncVirtualCursorState(true);
       }
     } else {
       this._clearPropHover();
