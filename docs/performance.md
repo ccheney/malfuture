@@ -1,5 +1,7 @@
 # MALFUTURE performance study
 
+The [follow-up experiments](performance-hill-climb.md) use a newer baseline, the shipped binary codec and additional seeds. The results below describe the original study.
+
 The largest gain was in group orders. Spawning and ordering 480 reinforcements took 223 ms instead of 1.65 s. Offline simulation time fell by 35%, and six-player simulation time fell by 50%. These results fall short of a 1,000× overall speedup.
 
 The CPU comparison covers `0d708e6` through `5c2ed95`. The [WebRTC measurements](multiplayer-performance.md) cover the subsequent binary transport change through `dd1cbd9`. The binary format reduced application bytes by about 60% in those tests.
