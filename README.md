@@ -6,7 +6,7 @@
 
 [Play instantly in your browser at malfuture.com](https://malfuture.com)
 
-https://github.com/user-attachments/assets/8aa38206-3a27-420e-9061-362b2aaac43f
+https://github.com/user-attachments/assets/015fab3d-85f7-478f-bc52-3c3c10993d40
 
 ## Download the Desktop App
 
