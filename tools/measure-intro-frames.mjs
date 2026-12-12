@@ -7,7 +7,8 @@
  *   - GPU time: an `EXT_disjoint_timer_query_webgl2` `TIME_ELAPSED` query around each frame callback, summed per
  *     frame. Frames with a disjoint result are dropped.
  *   - CPU time spent in the frame callbacks.
- *   - The gap to the previous delivered frame. Headless Chrome paces frames itself, so this gap is reported but
+ *   - The gap between callbacks and between RAF timestamps. Synchronous match setup can leave the first
+ *     callback with a stale timestamp. Headless Chrome paces frames itself, so this gap is reported but
  *     does not decide the row.
  *   - The PerfGovernor level, read back every frame (the governor is switched off, so it must stay 0).
  *
@@ -67,6 +68,13 @@ const PAGE_INSTRUMENT = `(() => {
     const ctx = origGetContext.call(this, type, attrs);
     if (type === 'webgl2' && ctx && !st.gl && this.id === 'game-canvas') {
       st.gl = ctx;
+      for (const name of ['compileShader', 'linkProgram']) {
+        const original = ctx[name].bind(ctx);
+        ctx[name] = (...args) => {
+          if (st.recording) st.shaders[st.returned ? 'intro' : 'setup'][name]++;
+          return original(...args);
+        };
+      }
       st.ext = ctx.getExtension('EXT_disjoint_timer_query_webgl2');
       const dbg = ctx.getExtension('WEBGL_debug_renderer_info');
       st.renderer = dbg ? ctx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ctx.getParameter(ctx.RENDERER);
@@ -126,7 +134,7 @@ const PAGE_INSTRUMENT = `(() => {
           let f = st.byTs.get(ts);
           if (!f) {
             const m = api.getMetrics ? api.getMetrics() : {};
-            f = { ts, cpuMs: 0, queries: [], stage: intro.stage, level: m.perfGovernor ? m.perfGovernor.level : null };
+            f = { ts, entered: t0, cpuMs: 0, queries: [], stage: intro.stage, level: m.perfGovernor ? m.perfGovernor.level : null };
             st.byTs.set(ts, f);
             st.frames.push(f);
           }
@@ -142,7 +150,7 @@ const PAGE_INSTRUMENT = `(() => {
 function stats(values, labels = []) {
   const v = [...values].sort((a, b) => a - b);
   if (v.length === 0) return null;
-  const at = (p) => v[Math.min(v.length - 1, Math.floor(p * (v.length - 1)))];
+  const at = (p) => v[Math.ceil(p * v.length) - 1];
   const maxIdx = values.indexOf(v[v.length - 1]);
   return {
     n: v.length,
@@ -191,8 +199,13 @@ async function measureMap(cdp, mapId) {
   })()`);
   await cdp.eval(`(() => {
     window.__MALFUTURE__.applySettings({ quality: 'high', perfGovernorEnabled: false });
-    window.__introFrames.recording = true;
+    const st = window.__introFrames;
+    st.shaders = { setup: { compileShader: 0, linkProgram: 0 }, intro: { compileShader: 0, linkProgram: 0 } };
+    st.recording = true;
+    st.returned = null;
+    st.started = performance.now();
     window.__MALFUTURE__.startSkirmish({ mapId: ${JSON.stringify(mapId)} });
+    st.returned = performance.now();
     return true;
   })()`);
   await waitFor(cdp, `window.__MALFUTURE__.getIntroState().active`, 15000, `${mapId} intro start`);
@@ -213,7 +226,13 @@ async function measureMap(cdp, mapId) {
       mapSeed: s ? s.mapSeed : null,
       timerQuery: Boolean(st.ext),
       glRenderer: st.renderer,
-      frames: st.frames.map((f) => ({ ts: f.ts, cpuMs: f.cpuMs, gpuMs: f.gpuDone && !f.disjoint ? f.gpuMs : null, disjoint: Boolean(f.disjoint), stage: f.stage, level: f.level })),
+      shaders: st.shaders,
+      setupMs: st.returned - st.started,
+      firstCallbackMs: st.frames.length ? st.frames[0].entered - st.started : null,
+      firstTimestampAgeMs: st.frames.length ? st.frames[0].entered - st.frames[0].ts : null,
+      frames: st.frames.map((f) => ({ ts: f.ts, entered: f.entered, cpuMs: f.cpuMs,
+        gpuMs: f.gpuDone && !f.disjoint ? f.gpuMs : null, disjoint: Boolean(f.disjoint),
+        stage: f.stage, level: f.level })),
     };
   })()`);
 }
@@ -222,9 +241,11 @@ function summarize(mapId, raw) {
   const frames = raw.frames;
   const label = (f, i) => `frame ${i} (${f.stage})`;
   const gaps = [];
+  const callbackGaps = [];
   const gapLabels = [];
   for (let i = 1; i < frames.length; i++) {
     gaps.push(frames[i].ts - frames[i - 1].ts);
+    callbackGaps.push(frames[i].entered - frames[i - 1].entered);
     gapLabels.push(label(frames[i], i));
   }
   const gpuFrames = frames.map((f, i) => ({ f, i })).filter(({ f }) => f.gpuMs !== null);
@@ -232,6 +253,10 @@ function summarize(mapId, raw) {
   return {
     mapId,
     mapSeed: raw.mapSeed,
+    shaders: raw.shaders,
+    setupMs: raw.setupMs,
+    firstCallbackMs: raw.firstCallbackMs,
+    firstTimestampAgeMs: raw.firstTimestampAgeMs,
     frames: frames.length,
     stages: [...new Set(frames.map((f) => f.stage))],
     durationMs: frames.length > 1 ? frames[frames.length - 1].ts - frames[0].ts : 0,
@@ -245,6 +270,7 @@ function summarize(mapId, raw) {
       frames.map(label)
     ),
     gap: stats(gaps, gapLabels),
+    callbackGap: stats(callbackGaps, gapLabels),
     perfLevel: { min: Math.min(...levels), max: Math.max(...levels) },
   };
 }
@@ -294,7 +320,9 @@ async function main() {
       glRenderer = raw.glRenderer;
       const sum = summarize(mapId, raw);
       results.push(sum);
-      console.error(`${mapId}: ${sum.frames} frames, GPU median ${sum.gpu?.median.toFixed(2)} ms`);
+      console.error(`${mapId}: ${sum.frames} frames, setup ${sum.setupMs.toFixed(1)} ms, ` +
+        `first callback ${sum.firstCallbackMs?.toFixed(1)} ms (timestamp age ${sum.firstTimestampAgeMs?.toFixed(1)} ms), ` +
+        `shader compilations during setup/intro ${sum.shaders.setup.compileShader}/${sum.shaders.intro.compileShader}`);
     }
 
     console.log(`Browser: ${userAgent}`);
@@ -308,7 +336,8 @@ async function main() {
       const lvl = `${r.perfLevel.min}..${r.perfLevel.max}`;
       console.log(`| ${r.mapId} | ${r.mapSeed} | ${r.frames} | ${lvl} | GPU | ${fmt(r.gpu)} |`);
       console.log(`| | | | | CPU | ${fmt(r.cpu)} |`);
-      console.log(`| | | | | frame gap | ${fmt(r.gap)} |`);
+      console.log(`| | | | | callback gap | ${fmt(r.callbackGap)} |`);
+      console.log(`| | | | | RAF timestamp gap | ${fmt(r.gap)} |`);
     }
     if (opts.json) {
       await fs.writeFile(opts.json, JSON.stringify({ userAgent, glRenderer, results }, null, 2) + '\n');
