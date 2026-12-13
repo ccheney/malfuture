@@ -120,7 +120,27 @@ export interface FrameViews extends PropViews {
 // Shared by the main instance passes, including frames with no static props.
 export const frameViews = new WeakMap<RendererContext, FrameViews>();
 
-// Reclassify after camera/sun motion but upload only if membership changed.
+export class PropVisibility {
+  readonly selection: Uint32Array;
+  readonly resident: Uint32Array;
+  maskLo = 0;
+  maskHi = 0;
+  uploadStart = 0;
+  uploadEnd = 0;
+
+  constructor(batch: PropBatch) {
+    const capacity = batch.instData.length / 8;
+    this.selection = new Uint32Array(capacity);
+    this.resident = new Uint32Array(capacity);
+    for (const chunk of batch.chunks) {
+      this.maskLo |= chunk.bitLo;
+      this.maskHi |= chunk.bitHi;
+    }
+  }
+}
+
+// Return whether the instance buffer needs an upload. Draw counts can change
+// on their own when a prefix of the resident rows becomes visible.
 // Camera instances occupy the prefix shared by both passes. Anything else
 // inside the light frustum still casts a shadow, even behind the camera.
 export function packVisibleProps(
@@ -132,53 +152,52 @@ export function packVisibleProps(
   unionHi: number,
   shadows: boolean
 ): boolean {
-  const labels = (batch.visibility ??= new Uint8Array(batch.instData.length / 8));
+  const state = (batch.visibility ??= new PropVisibility(batch));
+  if (!batch._dirty && !batch.visibleCount && !(state.maskLo & unionLo) && !(state.maskHi & unionHi)) return false;
+  const { selection, resident } = state;
+  const chunks = batch.chunks;
+  const stride = chunks.length;
   const radius = batch.radius ?? Infinity;
-  let index = 0;
   let cameraCount = 0;
-  let changed = batch._dirty;
-  for (const chunk of batch.chunks) {
+  let tail = selection.length;
+  for (let j = 0; j < stride; j++) {
+    const chunk = chunks[j];
+    if (!(chunk.bitLo & unionLo) && !(chunk.bitHi & unionHi)) continue;
     const inCam = (chunk.bitLo & camLo) !== 0 || (chunk.bitHi & camHi) !== 0;
-    const inLight = shadows && ((chunk.bitLo & unionLo) !== 0 || (chunk.bitHi & unionHi) !== 0);
     const src = chunk.data;
     for (let i = 0; i < src.length; i += 8) {
-      let label = 0;
-      if ((inCam || inLight) && src[i + 3] !== 0) {
-        const x = src[i],
-          y = src[i + 1],
-          z = src[i + 2];
-        const r = Math.abs(src[i + 3]) * radius + 0.05;
-        if (inCam && (!views || views.camera.intersects(x, y, z, r))) {
-          label = 1;
-          cameraCount++;
-        } else if (inLight && (!views || views.light.intersects(x, y, z, r))) {
-          label = 2;
-        }
-      }
-      if (labels[index] !== label) {
-        labels[index] = label;
-        changed = true;
-      }
-      index++;
+      if (src[i + 3] === 0) continue;
+      const x = src[i],
+        y = src[i + 1],
+        z = src[i + 2];
+      const r = Math.abs(src[i + 3]) * radius + 0.05;
+      // A stable key for (row in chunk, chunk index). Zero marks an empty
+      // GPU slot. Grow the two selections from opposite ends of one array.
+      const key = (i / 8) * stride + j + 1;
+      if (inCam && (!views || views.camera.intersects(x, y, z, r))) selection[cameraCount++] = key;
+      else if (shadows && (!views || views.light.intersects(x, y, z, r))) selection[--tail] = key;
     }
   }
-  if (!changed) return false;
+  // A dynamic edit can affect rows beyond the current draw count too.
+  if (batch._dirty) resident.fill(0);
   const dst = batch.instData;
-  let cameraOffset = 0;
-  let shadowOffset = cameraCount * 8;
-  index = 0;
-  for (const chunk of batch.chunks) {
-    const src = chunk.data;
-    for (let i = 0; i < src.length; i += 8) {
-      const label = labels[index++];
-      if (label === 0) continue;
-      const offset = label === 1 ? cameraOffset : shadowOffset;
-      for (let k = 0; k < 8; k++) dst[offset + k] = src[i + k];
-      if (label === 1) cameraOffset += 8;
-      else shadowOffset += 8;
-    }
+  const count = cameraCount + selection.length - tail;
+  let first = count;
+  let end = 0;
+  for (let row = 0; row < count; row++) {
+    // Walk the tail backwards to preserve the original caster order.
+    const key = selection[row < cameraCount ? row : selection.length - 1 - (row - cameraCount)];
+    if (resident[row] === key) continue;
+    resident[row] = key;
+    const src = chunks[(key - 1) % stride].data;
+    const from = Math.floor((key - 1) / stride) * 8;
+    if (row < first) first = row;
+    end = row + 1;
+    for (let k = 0; k < 8; k++) dst[row * 8 + k] = src[from + k];
   }
   batch.camVisibleCount = cameraCount;
-  batch.visibleCount = shadowOffset / 8;
-  return true;
+  batch.visibleCount = count;
+  state.uploadStart = end ? first * 8 : 0;
+  state.uploadEnd = end * 8;
+  return end > 0;
 }

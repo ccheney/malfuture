@@ -32,6 +32,50 @@ test('camera clipping retains shadow casters, overlaps and instance order, inclu
   assert.deepEqual(ids(), [0, 1, 2, 3, 4, 5]);
 });
 
+test('prop uploads reuse a resident tail, bound changed rows and invalidate hidden edits', () => {
+  const chunk = (bitLo: number, bitHi: number, ...ids: number[]) => ({
+    bitLo,
+    bitHi,
+    data: new Float32Array(ids.flatMap((id) => [id, -0, 0, 1, 0, 0, 0, id])),
+  });
+  const high = 0x80000000;
+  const chunks = [chunk(high, 0, 11, 12, 13), chunk(0, 1, 21), chunk(0, high, 31)];
+  const batch = { chunks, instData: new Float32Array(40), visibleCount: 0, _dirty: true } as unknown as PropBatch;
+  const gpu = new Float32Array(40);
+  const pack = (lo: number, hi: number, shadowHi: number, expected: number[], camera: number) => {
+    const upload = packVisibleProps(batch, undefined, lo, hi, high, shadowHi | hi, true);
+    batch._dirty = false;
+    const { uploadStart, uploadEnd } = batch.visibility!;
+    if (upload) gpu.set(batch.instData.subarray(uploadStart, uploadEnd), uploadStart);
+    assert.equal(batch.camVisibleCount, camera);
+    assert.equal(batch.visibleCount, expected.length);
+    assert.deepEqual(
+      Array.from({ length: expected.length }, (_, i) => gpu[i * 8 + 7]),
+      expected
+    );
+    assert.deepEqual(gpu.slice(0, expected.length * 8), batch.instData.slice(0, expected.length * 8));
+    return upload ? [uploadStart, uploadEnd] : null;
+  };
+  assert.deepEqual(pack(high, 0, 1, [11, 12, 13, 21], 3), [0, 32]);
+  assert.deepEqual(pack(high, 0, high | 1, [11, 12, 13, 21, 31], 3), [32, 40]);
+  assert.equal(pack(high, 0, 1, [11, 12, 13, 21], 3), null);
+  assert.equal(pack(high, 0, high | 1, [11, 12, 13, 21, 31], 3), null);
+  assert.deepEqual(pack(0, 1, high, [21, 11, 12, 13, 31], 1), [0, 32]);
+  assert.equal(pack(0, 1, 0, [21, 11, 12, 13], 1), null);
+  chunks[2].data[1] = 9;
+  batch._dirty = true;
+  pack(0, 1, 0, [21, 11, 12, 13], 1);
+  assert.deepEqual(pack(0, 1, high, [21, 11, 12, 13, 31], 1), [32, 40]);
+  assert.equal(gpu[33], 9);
+  chunks[0].data[11] = 0;
+  batch._dirty = true;
+  pack(0, 1, high, [21, 11, 13, 31], 1);
+  assert.equal(packVisibleProps(batch, undefined, 0, 0, 0, 0, false), false);
+  assert.equal(batch.visibleCount, 0);
+  assert.equal(packVisibleProps(batch, undefined, 0, 0, 0, 0, false), false);
+  assert.equal(pack(0, 1, high, [21, 11, 13, 31], 1), null);
+});
+
 test('prop bounds enclose rotating geometry at full building height and fail open without vertex data', () => {
   const vertex = new Float32Array(14);
   vertex[0] = 1;

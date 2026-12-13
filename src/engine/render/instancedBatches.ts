@@ -681,8 +681,9 @@ export const instancedBatchesMethods = {
       batch._lastMaskHi = targetHi;
       batch._dirty = false;
       if (changed && batch.visibleCount > 0) {
+        const { uploadStart, uploadEnd } = batch.visibility!;
         gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
-        uploadBufferSlice(gl, batch.instData, batch.visibleCount * 8);
+        uploadBufferSlice(gl, batch.instData, uploadEnd - uploadStart, uploadStart);
         boundAny = true;
       }
     }

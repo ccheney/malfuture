@@ -14,6 +14,7 @@ import type {
 } from '../../game/types.js';
 import type { GroundLayersState } from './groundLayers.js';
 import type { EntityPartBatch, EntityFrame } from './entityInstances.js';
+import type { PropVisibility } from './propCulling.js';
 import type { FxQuadBatch, FxQuads } from './fxInstances.js';
 import type { FxQuadFn, FxQuadRawFn } from './subRendererCommon.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
@@ -530,7 +531,7 @@ export interface RendererSharedIconFields {
 
 export interface PropBatch {
   radius?: number;
-  visibility?: Uint8Array;
+  visibility?: PropVisibility;
   type: string;
   scaleMult: number;
   heightScale: number;
