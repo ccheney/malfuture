@@ -73,6 +73,8 @@ The following experiments used temporary instrumented builds on an Apple M5 Max.
 | Operation | What changed | Workload | Node | Bun |
 | --- | --- | --- | ---: | ---: |
 | Target selection | Reject grid cells containing only teammates before the ordered target scan | 735,910 probes on received formations | 18% | 26% |
+| Target selection | Avoid a callback and reject distant vault guards on either axis before taking the exact distance | 735,910 probes, five pairs | 16% | 18% |
+| Target selection | Index the next occupied building cell on each grid rebuild | Same probes, six pairs | 12% | 15% |
 | Separation | Bound the search with the largest live radius and motion since grid rebuild | Same formations with sequential movement and grid rebuilds | 26% | 40% |
 | Placement failure reason | Share the footprint check and preserve the priority of failure reasons | 1,104,000 checks near buildings | 17% | 40% |
 | Vent search | Reject known vents whose candidate area cannot reach a friendly building's influence | 34,560 searches with ordinary and enriched test inputs | 51% | 54% |
@@ -86,6 +88,24 @@ The following experiments used temporary instrumented builds on an Apple M5 Max.
 **When to use a summed-area table.** Map generation already [builds one lazily per queried biome](../src/game/map/constants.ts). The same technique looked promising for building margins. With 180 repeated searches per team on fixed boards, the table beat the edge scan by 8 ms in Node and 17 ms in Bun. During 7,200 ordinary ticks, 4,826 searches involved 121,249 margin checks but 535 changes of grid revision across the AI controllers. In this instrumented run, rebuilding the tables took total search time from 86 to 111 ms in Node and from 84 to 113 ms in Bun. Keep the edge scan. Revisit shared tables if the ratio of queries to grid changes rises substantially.
 
 **Scope of the results.** The definition cache saved about 1% of total simulation time in the six-player and late matches and was close to neutral in Ring. Cultivation cut total tick cost by about 1–2% in these games. The facility inspector now computes just the requested row. It took 19% less time in Node and 14% less in Bun. The separate diagnostic that returns every row took 6% longer in Bun. The game loop and inspector no longer call that diagnostic. A differential test across 30,000 randomized team setups checked the ranking, output and inspection results for 507,759 buildings, including unpowered, packing and unfinished structures.
+
+### Sparse target searches
+
+Of the 735,910 searches, 627,340 looked beyond the unit grid. A cheap axis check can reject a distant vault guard or drone. Keep `Math.hypot` for the final decision. Squaring both distances can change ties through rounding or overflow. Vault guards prefer the last equally close candidate. Units and buildings use the lower simulation index.
+
+The 39 × 39 building grid changes much less often than it is searched. On rebuild, scan it backwards and store the next occupied cell at or after each position, including a sentinel past the end. Each query walks only those cells within its row bounds. This costs 6,088 bytes per grid and keeps the original visit order for multi-cell structures and effects that stop early.
+
+The two received formations provided 1,290,807 correctness probes per engine, but none chose an enemy building. A second test generated 1,450 boards with 51,620 buildings and 52,351 units, including large footprints, empty grids and positions on map boundaries. It checked 464,000 selections, including 72,130 building results, and 793,259 ordered visits in 116,000 building queries. Both engines matched the original selections, misses, visits and early exits.
+
+### First tick and shared terrain
+
+The crowded scenarios exposed a cost that p95 missed. [V8 documents how a field can change representation](https://v8.dev/blog/react-cliff) when its first fractional value arrives. Even units created with identical keys in identical order can then need migration. A Node trace from deployment through tick two in Helios with 80 extra units per team reported 4,911 migrations. Initializing eight continuous fields and the two health fields from double precision storage brought that to 855. The game still starts each timer at positive zero and uses the exact health calculated for each spawn.
+
+In separate uninstrumented runs, the first tick was faster in all 18 Node comparisons across the three reinforced scenarios. The medians for the two Helios seeds went from 46.2 to 39.1 ms and 42.7 to 38.0 ms. Ring went from 46.9 to 39.3 ms. The benefit depends on the runtime and army size. An ordinary six-player start was 2% slower in Node. Bun saw little first-tick change on Helios and a 7% increase in Ring, but total simulation time fell in all 20 Bun pairs across five scenarios, including 3–5% in the reinforced games.
+
+The first AI controller computes the initial ground, hover, shoreline and high-ground layers. Subsequent controllers with matching inputs can copy these layers while keeping their own crossing overlays and visibility. Check the biome and walkability bytes before copying, resample elevation and compare it before reusing the high-ground result. Release the temporary copy when the last controller consumes it. A comparison on 7,488 generated inputs per engine checked all six arrays, including changed grids and views at nonzero offsets.
+
+In six alternating pairs, the median sum of all controllers' terrain refresh times in the first tick fell from 5.02 to 2.71 ms on Node and 4.83 to 2.92 ms on Bun for the reinforced Helios match. With six ordinary starts on Ring it fell from 4.64 to 2.95 ms and 4.45 to 2.35 ms respectively. The benefit was smaller with two controllers on Rustbasin, from 2.95 to 2.51 ms and 2.87 to 2.04 ms. These timings isolate the refresh routine inside an instrumented first tick.
 
 ### Traffic and steering
 
