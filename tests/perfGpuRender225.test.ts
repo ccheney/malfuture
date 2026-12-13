@@ -1102,14 +1102,16 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single 
     _lightViewProj: new Float32Array(16),
     _updateMapDataTextures: () => {},
     _updateGroundLayers: () => {},
-    // The last rendered frame completed its G-buffer and overlay passes.
     _frameRenderSeq: 7,
-    _commonTexturesBoundSeq: 7,
+    _commonTexturesBoundSeq: 0,
     shadowDepthTex: { id: 'depth' },
     procTex: { hatchTex: { id: 'hatch' }, panelInkTex: { id: 'ink' } },
     _bindCommonLightingUniforms: lightingMethods._bindCommonLightingUniforms,
     _syncCommonLightingUbo: () => true,
-    render: () => {},
+    render() {
+      assert.equal(draws.length, 0, 'the scene goes first');
+      this._commonTexturesBoundSeq = ++this._frameRenderSeq;
+    },
   };
 
   const quadIndices = Array.from(indices.values()).find(Boolean);
@@ -1121,6 +1123,7 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single 
       typeof warmUpMatchRenderer
     >[2]
   );
+  assert.equal(fakeRenderer._frameRenderSeq, 8);
   assert.deepEqual(calls.boundTextures.slice(0, 4), [
     fakeRenderer.shadowDepthTex,
     fakeRenderer.procTex.hatchTex,

@@ -104,8 +104,8 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
       gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.gbuffer.fbo);
       gl.viewport(0, 0, renderer.gbuffer.width, renderer.gbuffer.height);
       gl.useProgram(crystalProg);
-      // A preceding match can leave G-buffer attachments on the sampler
-      // units. Warmup runs before the next frame increments its sequence.
+      // The hidden frame's overlays leave G-buffer attachments on the
+      // sampler units. The sequence still belongs to that same frame.
       renderer._commonTexturesBoundSeq = 0;
       renderer._bindCommonLightingUniforms?.(crystalProg, camera, 0);
       if (typeof gl.drawElementsInstanced === 'function') {
@@ -249,8 +249,10 @@ export function warmUpMatchRenderer(
       renderer.perfRelief?.level ?? 0
     );
   }
-  warmUpDeferredPsos(renderer, camera);
   renderer._shadowDirty = true;
+  // Submit the actual scene first. The driver can start on its shadow
+  // and surface passes while we set up the remaining layouts.
   renderer.render(sim, camera, uiState, 0, 1);
+  warmUpDeferredPsos(renderer, camera);
   gl.flush?.();
 }
