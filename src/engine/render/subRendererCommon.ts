@@ -34,7 +34,10 @@ import {
   flushGbufPartBatches,
   flushShadowPartBatches,
   getOrCreateSharedPartBatch,
-  packPartGbufInstance,
+  ENTITY_GBUF_STRIDE_FLOATS,
+  ENTITY_SHADOW_STRIDE_FLOATS,
+  packMat4Rows3x4,
+  packPartMaterial,
   packPartShadowInstance,
 } from './partBatchPool.js';
 
@@ -846,10 +849,11 @@ export function runSubRendererGBufferPass<
       const stealthFade = useItemVetStealth ? (item.stealthFade ?? 0.0) : 0.0;
       const idx = batch.gbufCount;
       const data = ensurePartGbufStorage(gl, batch, idx + 1);
-      packPartGbufInstance(
+      const offset = idx * ENTITY_GBUF_STRIDE_FLOATS;
+      packMat4Rows3x4(data, offset, worldPartMat);
+      packPartMaterial(
         data,
-        idx,
-        worldPartMat,
+        offset + ENTITY_SHADOW_STRIDE_FLOATS,
         fc.primary,
         item.objectId,
         fc.secondary,

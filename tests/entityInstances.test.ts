@@ -297,6 +297,27 @@ test('one upload supplies all three passes with exact transforms, surface attrib
   assert.deepEqual(ctx._stats, { drawCalls: 3, triangles: 40 });
 });
 
+test('only cargo gets the load tint, and reusing material storage clears the previous team outline', () => {
+  const { frame, uploads } = renderer();
+  const body = mesh();
+  const harvester = item(1, body);
+  harvester.entity.type = 'harvester';
+  harvester.entity.cargoVariant = 3;
+  harvester.model.parts = [{ ...body, role: 'cargo', _batchGeometry: body }, body];
+  const structure = item(2, body);
+  structure.isBuilding = true;
+  structure.factionColors = { ...colors, primary: [1, 0, 0] };
+  frame([harvester, structure]);
+  const rows = uploads[0];
+  assert.deepEqual(rows.slice(24, 27), new Float32Array([1, 0.41, 0.19]));
+  assert.deepEqual(rows.slice(40 + 24, 40 + 27), new Float32Array([1, 1, 1]));
+  assert.deepEqual(rows.slice(80 + 12, 80 + 15), new Float32Array([1, 0, 0]));
+  assert.deepEqual(rows.slice(80 + 36, 80 + 40), new Float32Array([0, 0, 0, structure.objectId]));
+  harvester.entity.type = 'salvager';
+  frame([harvester, structure]);
+  assert.deepEqual(uploads[0].slice(24, 27), new Float32Array([1, 1, 1]));
+});
+
 test('mixed visibility preserves the first geometry and row order independently in each pass', () => {
   const { frame, draws, ensured, uploads } = renderer();
   const a = mesh(6),

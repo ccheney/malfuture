@@ -22,7 +22,8 @@ import { setStaticSampler } from '../gl.js';
 import {
   canUseHardwareInstancing,
   drawSinglePartMesh,
-  packPartGbufInstance,
+  ENTITY_SHADOW_STRIDE_FLOATS,
+  packPartMaterial,
   packMat4Rows3x4,
   setStandardAlphaBlend,
 } from './partBatchPool.js';
@@ -326,15 +327,18 @@ function drawMeshCelPart(
   drawSinglePartMesh(gl, part, ctx._stats);
 }
 
-function computeOutlineLiftColor(col: readonly [number, number, number] | number[]): [number, number, number] {
+const outlineScratch = [0, 0, 0];
+function writeOutlineColor(
+  col: readonly [number, number, number] | number[],
+  out: Float32Array | number[],
+  offset: number
+): void {
   // Lift very dark faction primaries slightly so comic outlines pop against dark asphalt
   const maxC = Math.max(col[0] ?? 0, col[1] ?? 0, col[2] ?? 0, 0.001);
   const lift = maxC < 0.72 ? 0.78 / maxC : 1.05;
-  return [
-    clamp((col[0] ?? 1) * lift, 0, 1.2),
-    clamp((col[1] ?? 1) * lift, 0, 1.2),
-    clamp((col[2] ?? 1) * lift, 0, 1.2),
-  ];
+  out[offset] = clamp((col[0] ?? 1) * lift, 0, 1.2);
+  out[offset + 1] = clamp((col[1] ?? 1) * lift, 0, 1.2);
+  out[offset + 2] = clamp((col[2] ?? 1) * lift, 0, 1.2);
 }
 
 function forEachOutlineUnit(
@@ -344,8 +348,8 @@ function forEachOutlineUnit(
   for (let i = 0; i < drawList.length; i++) {
     const item = drawList[i];
     if (!item.inCamera || item.isBuilding || typeof item.entity?.team !== 'number') continue;
-    const [r, g, b] = computeOutlineLiftColor(item.factionColors.primary);
-    visit(item, r, g, b);
+    writeOutlineColor(item.factionColors.primary, outlineScratch, 0);
+    visit(item, outlineScratch[0], outlineScratch[1], outlineScratch[2]);
   }
 }
 
@@ -381,7 +385,38 @@ function prepareEntityFrame(
           : 0;
     const snow = item.inCamera ? computeEntitySnowCover(ctx, item) : 0;
     const fc = item.factionColors;
-    const colour = outlined ? computeOutlineLiftColor(fc.primary) : null;
+    // All the parts share these attributes. Only the cargo tint can vary within a rig.
+    const material = frame.material;
+    if (item.inCamera) {
+      const tint = vet?.tint;
+      const trim = vet?.trimColor;
+      packPartMaterial(
+        material,
+        0,
+        fc.primary,
+        item.objectId,
+        fc.secondary,
+        item.hitFlash,
+        fc.accent,
+        item.emissiveBoost,
+        tint?.[0] ?? 1,
+        tint?.[1] ?? 1,
+        tint?.[2] ?? 1,
+        item.buildProgress,
+        trim?.[0] ?? 1,
+        trim?.[1] ?? 0.84,
+        trim?.[2] ?? 0.25,
+        rank,
+        snow,
+        stealth,
+        item.finish,
+        item.fractureAge
+      );
+      const outline = material.length - 4;
+      if (outlined) writeOutlineColor(fc.primary, material, outline);
+      else material[outline] = material[outline + 1] = material[outline + 2] = 0;
+      material[outline + 3] = item.objectId;
+    }
     const parts = item.model.parts;
     for (let j = 0; j < parts.length; j++) {
       const m = matrices[j];
@@ -404,45 +439,16 @@ function prepareEntityFrame(
       const row = frame.append(batch, flags, visible);
       if (row < 0) continue;
       const data = batch.data;
-      if (!(visible & SURFACE)) {
-        const offset = row * ENTITY_INSTANCE_FLOATS;
-        packMat4Rows3x4(data, offset, m);
-        continue;
+      const offset = row * ENTITY_INSTANCE_FLOATS;
+      packMat4Rows3x4(data, offset, m);
+      if (!(visible & SURFACE)) continue;
+      data.set(material, offset + ENTITY_SHADOW_STRIDE_FLOATS);
+      if (!item.isBuilding && (part.role === 'cargo' || part.feedPath) && item.entity.type !== 'salvager') {
+        const tint = cargoTint(item.entity);
+        data[offset + 24] = tint[0];
+        data[offset + 25] = tint[1];
+        data[offset + 26] = tint[2];
       }
-      const tint =
-        !item.isBuilding && (part.role === 'cargo' || part.feedPath) && item.entity.type !== 'salvager'
-          ? cargoTint(item.entity)
-          : vet?.tint;
-      const trim = vet?.trimColor;
-      packPartGbufInstance(
-        data,
-        row,
-        m,
-        fc.primary,
-        item.objectId,
-        fc.secondary,
-        item.hitFlash,
-        fc.accent,
-        item.emissiveBoost,
-        tint?.[0] ?? 1,
-        tint?.[1] ?? 1,
-        tint?.[2] ?? 1,
-        item.buildProgress,
-        trim?.[0] ?? 1,
-        trim?.[1] ?? 0.84,
-        trim?.[2] ?? 0.25,
-        rank,
-        snow,
-        stealth,
-        item.finish,
-        item.fractureAge,
-        ENTITY_INSTANCE_FLOATS
-      );
-      const o = (row + 1) * ENTITY_INSTANCE_FLOATS - 4;
-      data[o] = colour?.[0] ?? 0;
-      data[o + 1] = colour?.[1] ?? 0;
-      data[o + 2] = colour?.[2] ?? 0;
-      data[o + 3] = item.objectId;
     }
   }
   return frame;
@@ -1766,8 +1772,8 @@ export const entityPassMethods = {
         for (let f = 0; f < frame.outlineFallback.length; f++) {
           const entry = frame.outlineFallback[f];
           if (u.uOutlineColor) {
-            const [r, g, b] = computeOutlineLiftColor(entry.item.factionColors.primary);
-            gl.uniform3f(u.uOutlineColor, r, g, b);
+            writeOutlineColor(entry.item.factionColors.primary, outlineScratch, 0);
+            gl.uniform3f(u.uOutlineColor, outlineScratch[0], outlineScratch[1], outlineScratch[2]);
           }
           if (u.uObjectId) gl.uniform1f(u.uObjectId, entry.item.objectId);
           if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, entry.worldMat);

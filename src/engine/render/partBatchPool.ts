@@ -227,10 +227,9 @@ export function packPartShadowInstance(data: Float32Array, idx: number, m: Float
   packMat4Rows3x4(data, idx * ENTITY_SHADOW_STRIDE_FLOATS, m);
 }
 
-export function packPartGbufInstance(
+export function packPartMaterial(
   data: Float32Array,
-  idx: number,
-  m: Float32Array,
+  o: number,
   pCol: RgbColorLike,
   objectId: number,
   sCol: RgbColorLike,
@@ -248,35 +247,32 @@ export function packPartGbufInstance(
   snowAmt: number,
   stealthFade: number,
   finish = 0,
-  fractureAge = 0,
-  stride = ENTITY_GBUF_STRIDE_FLOATS
+  fractureAge = 0
 ): void {
-  const o = idx * stride;
-  packMat4Rows3x4(data, o, m);
-  data[o + 12] = pCol[0] ?? 1.0;
-  data[o + 13] = pCol[1] ?? 1.0;
-  data[o + 14] = pCol[2] ?? 1.0;
-  data[o + 15] = objectId;
-  data[o + 16] = sCol[0] ?? 1.0;
-  data[o + 17] = sCol[1] ?? 1.0;
-  data[o + 18] = sCol[2] ?? 1.0;
-  data[o + 19] = hitFlash;
-  data[o + 20] = aCol[0] ?? 1.0;
-  data[o + 21] = aCol[1] ?? 1.0;
-  data[o + 22] = aCol[2] ?? 1.0;
-  data[o + 23] = emissiveBoost;
-  data[o + 24] = tintR;
-  data[o + 25] = tintG;
-  data[o + 26] = tintB;
-  data[o + 27] = buildProgress;
-  data[o + 28] = trimR;
-  data[o + 29] = trimG;
-  data[o + 30] = trimB;
-  data[o + 31] = vetRank;
-  data[o + 32] = snowAmt;
-  data[o + 33] = stealthFade;
-  data[o + 34] = finish;
-  data[o + 35] = fractureAge;
+  data[o] = pCol[0] ?? 1.0;
+  data[o + 1] = pCol[1] ?? 1.0;
+  data[o + 2] = pCol[2] ?? 1.0;
+  data[o + 3] = objectId;
+  data[o + 4] = sCol[0] ?? 1.0;
+  data[o + 5] = sCol[1] ?? 1.0;
+  data[o + 6] = sCol[2] ?? 1.0;
+  data[o + 7] = hitFlash;
+  data[o + 8] = aCol[0] ?? 1.0;
+  data[o + 9] = aCol[1] ?? 1.0;
+  data[o + 10] = aCol[2] ?? 1.0;
+  data[o + 11] = emissiveBoost;
+  data[o + 12] = tintR;
+  data[o + 13] = tintG;
+  data[o + 14] = tintB;
+  data[o + 15] = buildProgress;
+  data[o + 16] = trimR;
+  data[o + 17] = trimG;
+  data[o + 18] = trimB;
+  data[o + 19] = vetRank;
+  data[o + 20] = snowAmt;
+  data[o + 21] = stealthFade;
+  data[o + 22] = finish;
+  data[o + 23] = fractureAge;
 }
 
 function flushPartSlotBatches<P extends BatchablePart>(
