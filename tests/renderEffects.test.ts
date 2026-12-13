@@ -1382,6 +1382,36 @@ test('Decal atlas: every lookup uses textureGrad with gradients from the continu
 // Impact feel: impact frames, hitstop, shake reach, seek and fog gates (render-only; inputs come from a real sim)
 // ---------------------------------------------------------------------------------------------------------------
 
+test('the particle cap protects a core and fully resets a recycled slot on replacement', async () => {
+  const { particlePoolMethods } = await import('../src/engine/render/particlePool.js');
+  const ctx = {
+    ...particlePoolMethods,
+    _particles: [],
+    _particleCursor: 0,
+    perfRelief: { maxParticles: 1 },
+  } as unknown as RendererContext;
+  const motion = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+  const appearance = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] as const;
+  const emit = (kind: string, life: number, core = false) =>
+    ctx._emitPooledParticle(kind, ...motion, life, ...appearance, core ? 'vehicle' : undefined, core ? 3 : undefined);
+  emit('detonation', 0.7, true);
+  const slot = ctx._particles[0];
+  emit('smoke', 1.2);
+  assert.equal(slot.life, 0.7);
+  assert.equal(slot.finish, 3);
+  emit('detonation', 0.25);
+  assert.equal(ctx._particles[0], slot);
+  assert.equal(slot.destruction, undefined);
+  assert.equal(slot.finish, undefined);
+  emit('smoke', 1.2);
+  assert.equal(ctx._particles.length, 1);
+  assert.equal(ctx._particles[0], slot);
+  assert.equal(slot.kind, 'smoke');
+  assert.equal(slot.life, 1.2);
+  assert.equal(slot.life, slot.maxLife);
+  assert.equal(slot.fxMode, 20);
+});
+
 async function makeFeelCtx() {
   const { particlePoolMethods } = await import('../src/engine/render/particlePool.js');
   const { blastParticleMethods } = await import('../src/engine/render/blastParticles.js');

@@ -305,60 +305,6 @@ function emitVelocityStreakQuad(
   );
 }
 
-function assignParticle(target: PooledParticle, ...args: Parameters<EmitPooledParticleFn>): PooledParticle {
-  const [
-    kind,
-    x,
-    y,
-    z,
-    vx,
-    vy,
-    vz,
-    size,
-    endSize,
-    maxLife,
-    gravity,
-    drag,
-    bounce,
-    rot,
-    vrot,
-    r,
-    g,
-    b,
-    emissive,
-    alpha,
-    fxMode,
-    destruction,
-    finish,
-  ] = args;
-  target.kind = kind;
-  target.x = x;
-  target.y = y;
-  target.z = z;
-  target.vx = vx;
-  target.vy = vy;
-  target.vz = vz;
-  target.size = size;
-  target.endSize = endSize;
-  target.life = maxLife;
-  target.maxLife = maxLife;
-  target.gravity = gravity;
-  target.drag = drag;
-  target.bounce = bounce;
-  target.rot = rot;
-  target.vrot = vrot;
-  target.r = r;
-  target.g = g;
-  target.b = b;
-  target.emissive = emissive;
-  target.alpha = alpha;
-  target.fxMode = fxMode;
-  target.destruction = destruction;
-  target.finish = finish;
-  (target as HitstopPooledParticle).hitstopTime = _armedHitstopSeconds;
-  return target;
-}
-
 export const particlePoolMethods = {
   _randP(this: RendererContext): number {
     let x = this._particleRng | 0;
@@ -386,20 +332,65 @@ export const particlePoolMethods = {
     }
   },
 
-  _emitPooledParticle(this: RendererContext, ...args: Parameters<EmitPooledParticleFn>): void {
+  _emitPooledParticle: function (
+    this: RendererContext,
+    kind,
+    x,
+    y,
+    z,
+    vx,
+    vy,
+    vz,
+    size,
+    endSize,
+    maxLife,
+    gravity,
+    drag,
+    bounce,
+    rot,
+    vrot,
+    r,
+    g,
+    b,
+    emissive,
+    alpha,
+    fxMode,
+    destruction = undefined,
+    finish = undefined
+  ): void {
+    const length = this._particles.length;
     const cap = resolveParticleCap(this);
-    if (this._particles.length < cap) {
-      const slot = _freeParticleSlots.pop() || ({} as PooledParticle);
-      assignParticle(slot, ...args);
-      this._particles.push(slot);
-    } else {
-      const idx = replacementSlot(this, cap, args[0] === 'detonation');
-      if (idx < 0) return;
-      const slot = this._particles[idx] || _freeParticleSlots.pop() || ({} as PooledParticle);
-      assignParticle(slot, ...args);
-      this._particles[idx] = slot;
-    }
-  },
+    const index = length < cap ? length : replacementSlot(this, cap, kind === 'detonation');
+    if (index < 0) return;
+    const current = index < length ? this._particles[index] : undefined;
+    const target = current || _freeParticleSlots.pop() || ({} as PooledParticle);
+    target.kind = kind;
+    target.x = x;
+    target.y = y;
+    target.z = z;
+    target.vx = vx;
+    target.vy = vy;
+    target.vz = vz;
+    target.size = size;
+    target.endSize = endSize;
+    target.life = maxLife;
+    target.maxLife = maxLife;
+    target.gravity = gravity;
+    target.drag = drag;
+    target.bounce = bounce;
+    target.rot = rot;
+    target.vrot = vrot;
+    target.r = r;
+    target.g = g;
+    target.b = b;
+    target.emissive = emissive;
+    target.alpha = alpha;
+    target.fxMode = fxMode;
+    target.destruction = destruction;
+    target.finish = finish;
+    (target as HitstopPooledParticle).hitstopTime = _armedHitstopSeconds;
+    if (!current) this._particles[index] = target;
+  } satisfies EmitPooledParticleFn,
 
   _ingestAndStepParticles(
     this: RendererContext,
