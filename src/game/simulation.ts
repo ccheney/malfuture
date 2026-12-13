@@ -1089,7 +1089,7 @@ export interface SimMap {
 export interface SimCrystalSim {
   loose: Uint8Array;
   roots: Float32Array;
-  amount: Uint8Array;
+  amount: Uint16Array;
   variant: Uint8Array;
   amountFrac: Float32Array;
   growthScale: Float32Array;

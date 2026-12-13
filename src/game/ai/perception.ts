@@ -476,7 +476,7 @@ export interface AISimulationLike {
     };
   } | null;
   crystalSim?: {
-    amount?: Uint8Array;
+    amount?: Uint16Array | Uint8Array;
     variant?: Uint8Array;
     activeCrystalTiles?: Int32Array;
     activeCrystalCount?: number;
