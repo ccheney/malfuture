@@ -170,6 +170,26 @@ The five GPU replay matches peaked at 757 active surface tiles. Reserve 1,024 ro
 
 Run `node tools/measure-map-updates.mjs --initial-rows 16 --check-every 1` to force both meshes to grow, or start at 350 rows to exercise independent growth. The test defaults to full-map buffers for comparison with older builds. Growth [replaces storage on the same buffer](https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/bufferData) and uploads a fresh active prefix. The driver checks the resulting [WebGL buffer sizes](https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/getBufferParameter) against their CPU arrays. All 18,355 forced-growth draws and 3,675 stride-five draws with the normal start size matched the earlier full-capacity hashes.
 
+### Snapshot production and playback
+
+The host keeps its own full history and a guest reconstructs another copy. A change to packing can move work into either reconstruction or the codec. The timings below come from separate experiments. Each compares against the previous version of that operation, with the same game data and existing packet format.
+
+- **Binary encoding.** On 375 recorded battle packets totaling 6.692 MB, the short ASCII path and small cache for escaped field names brought encoding from 35.9 to 24.6 ms in Node and 83.3 to 66.1 ms in Bun. Decoding went from 37.9 to 23.1 ms and 31.3 to 22.3 ms respectively. These are the fifth ordered samples of eight passes after two warmups. Node read the recorded objects through V8 serialization and Bun used their JSON form. Each engine checked its encoded bytes and decoded values against its own control. A second set contained 750 duel packets totaling 1.255 MB.
+- **Reconstruction.** In the common case, a cursor can walk entity IDs in order and apply removals and appends. Retain the general merge for reordered IDs, duplicate patches and tile insertions. On 162 recorded sets replayed repeatedly, the ordered unit merge took 32% less time in Node and 15% less in Bun. A differential test compared 80,000 randomized inputs per engine.
+- **Event history.** The host retains up to 1,000 events. Across 7,625 sends, the median number of new events in the battle was ten. In both ordinary games it was zero. Walk backward from the newest event, or copy everything if the first sequence already exceeds the acknowledgement. In a replay of the retained lengths and requested suffixes, five passes took 71.3 → 1.6 ms in Node and 60.3 → 1.9 ms in Bun, using medians of five trials. Scripted setup can leave gaps in the sequence numbers, so subtracting them to get an array index would be incorrect.
+
+Packing crystal tiles now skips empty eight-cell blocks in the live arrays. The host compares quantized rows against the acknowledged baseline and copies the outer array only when a row changes. Tests include frozen history, removals at the end, cargo flags, rounding, older acknowledgements and invalid numbers. In 1,300 randomized updates per engine, all 1,955,906 packed rows and their patches agreed with the scalar reference.
+
+| Recorded crystal packing and delta comparison | Node ms | Bun ms |
+| --- | ---: | ---: |
+| Before the direct scan | 345.9 | 297.2 |
+| Scan live cells | 304.9 | 257.7 |
+| Also share unchanged rows | 266.3 | 199.0 |
+
+The isolated test sampled 311 updates from a duel, a reinforced battle and late play, then forced 42 fresh packs and comparisons per sample. The table shows medians across five alternating trials. In a separate 3,600-tick six-player game, the host reused 2,446,021 of 2,504,025 tile rows and all rows on 1,020 of 2,250 fresh packs.
+
+An extra shortcut for identical arrays was faster in isolation. It made the full six-player run slower, primarily in reconstruction. With the existing row comparison and shared arrays, four Node trials gave median packing time of 313 → 290 ms and total measured networking time of 770 → 755 ms. This includes an encoding increase of 55 → 60 ms. Three Bun trials per scenario showed a 6% networking improvement with a crowded buffered guest, a 1% increase in the ordinary six-player match and a 2% increase in the duel. These small differences are sensitive to compiler and garbage collection timing.
+
 ## Research and application
 
 ### Navigation and spatial queries
