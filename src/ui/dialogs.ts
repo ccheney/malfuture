@@ -2677,7 +2677,7 @@ export class DialogsController {
         this.setFrontView('multiplayer');
         this._syncOpenLobbiesPolling();
       },
-      onGuidedSkirmish: () => {
+      onGuidedSkirmish: (faction) => {
         this.onUiClick();
         if (this.mpState.role === 'offline') this.setLobbyMode('solo');
         const saved = loadSkirmishSetup();
@@ -2686,6 +2686,7 @@ export class DialogsController {
         } else if (this._getLobbyGameMode() !== 'skirmish') {
           this._selectGameMode('skirmish');
         }
+        this.lobbyState.slots[0].faction = faction;
         this.skirmishDialog?.close('guided');
       },
       onOpenSettings: () => {
@@ -8086,7 +8087,7 @@ export class DialogsController {
     }
     this.frontViewHost?.showView(view);
     if (view === 'menu') {
-      this.frontMenu?.setSelectedMode(this._getLobbyGameMode?.() ?? 'skirmish');
+      this.frontMenu?.selectOpeningMode(this._getLobbyGameMode?.() ?? 'skirmish', this.lobbyState.slots[0]?.faction);
     }
     this._syncContinueSlot?.();
     this._renderLobbyAll();
