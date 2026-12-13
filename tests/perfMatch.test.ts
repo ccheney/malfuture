@@ -2,7 +2,7 @@ import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { Simulation } from '../src/game/simulation.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
-import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
+import { angleDiff, MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
 import { computeSeparation, Pathfinder } from '../src/game/pathfinding.js';
 import { BIOME } from '../src/game/mapGen.js';
 import { FogOfWar, decayVisibility } from '../src/game/fogOfWar.js';
@@ -27,6 +27,28 @@ test('match comparisons keep run pairs intact across outliers, ties and zero bas
   assert.equal(counts.tied, 1);
   assert.throws(() => summarizePairs([1], [1, 2]));
   assert.throws(() => summarizePairs([1], [NaN]));
+});
+
+test('heading differences preserve remainder rounding at both sides of each wrap boundary', () => {
+  const turn = 2 * Math.PI;
+  const value = new Float64Array(1);
+  const bits = new BigUint64Array(value.buffer);
+  const compare = (a: number, b: number) => {
+    let d = (b - a + Math.PI) % turn;
+    if (d < 0) d += turn;
+    assert.equal(angleDiff(a, b), d - Math.PI);
+  };
+  for (let k = -12; k <= 12; k++) {
+    value[0] = turn * k;
+    const center = bits[0];
+    for (let i = -8; i <= 8; i++) {
+      bits[0] = center + BigInt(i);
+      compare(Math.PI, value[0]);
+      compare(0, value[0] - Math.PI);
+      compare(Math.PI - value[0], 0);
+    }
+  }
+  for (const d of [0, -0, Math.PI, -Math.PI, 1e24, -1e24, Infinity, -Infinity, NaN]) compare(d, 0);
 });
 
 test('traffic footprints clear overlaps, replacement masks and oversized formations', () => {

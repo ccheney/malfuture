@@ -34,8 +34,14 @@ export const smoothstep = (e0: number, e1: number, x: number): number => {
 };
 
 export function angleDiff(a: number, b: number): number {
-  let d = (b - a + Math.PI) % (Math.PI * 2);
-  if (d < 0) d += Math.PI * 2;
+  const turn = Math.PI * 2;
+  let d = b - a + Math.PI;
+  // Two pi has three trailing zero bits in its binary64 significand.
+  // The first eight multiples are exact, so subtracting a truncated
+  // number of turns reproduces the remainder even at the wrap boundary.
+  if (Math.abs(d) < 8 * turn) d -= Math.trunc(d / turn) * turn;
+  else d %= turn;
+  if (d < 0) d += turn;
   return d - Math.PI;
 }
 
