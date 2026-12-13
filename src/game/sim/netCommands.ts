@@ -1975,8 +1975,6 @@ export const netCommandsMethods = {
 
     const events = unacknowledgedEvents(this._netEvents, minEventSeq);
 
-    const crystals = this.crystalSim?.packNet?.() || null;
-
     const fSim = this as unknown as FactionNetSimHost;
     const slagPools: unknown[][] = Array.isArray(fSim.slagPools)
       ? fSim.slagPools.map((sp) => [
@@ -2035,6 +2033,7 @@ export const netCommandsMethods = {
       typeof baseline === 'object' &&
       !(baseline as NetDeltaSnapshot).delta &&
       baseline.mapgenVersion === mapgenVersion;
+    const crystals = this.crystalSim?.packNet?.(validBaseline ? baseline.crystals?.tiles : undefined) || null;
 
     if (!validBaseline) {
       const fullSnap: NetSnapshot & NetFactionSnapshotFields = {

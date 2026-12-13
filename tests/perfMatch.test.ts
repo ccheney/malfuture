@@ -82,6 +82,59 @@ test('crystal patches retain historical rows and remove depleted roots without c
   assert.equal(JSON.stringify(tiles), before);
 });
 
+test('host reuses only byte-identical crystal rows from the acknowledged baseline', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const cs = sim.crystalSim;
+  const ids = [1, 9, 31, 32];
+  for (const i of ids) sim.map.biomes[i] = BIOME.DIRT;
+  const rows = ids.map((i) => [i, 22, 1, 120, 2, 201]);
+  assert.ok(cs.applyNet?.({ version: 1, tiles: rows, seepReserves: [18] }));
+  const base = sim.packNetSnapshot();
+  const tiles = must(base.crystals).tiles;
+  for (const row of tiles) Object.freeze(row);
+  Object.freeze(tiles);
+
+  cs.roots[9] += 0.0001;
+  cs.growthScale[9] -= 0.0001;
+  must(cs.seepReserves)[0] = 17;
+  cs.rebuildRenderData();
+  const meta = sim.packNetSnapshot(0, base);
+  assert.deepEqual(meta.crystals?.tiles, []);
+  const same = must(cs.packNet?.());
+  assert.equal(same.tiles, tiles);
+  assert.deepEqual(reconstructFullNetSnapshot(base, meta).crystals, same);
+
+  cs.loose[9] = 1;
+  cs.rebuildRenderData();
+  const patch = sim.packNetSnapshot(0, base);
+  const edited = must(cs.packNet?.());
+  assert.notEqual(edited.tiles, tiles);
+  assert.equal(edited.tiles[0], tiles[0]);
+  assert.deepEqual(edited.tiles[1], [...tiles[1], 1]);
+  assert.equal(edited.tiles[2], tiles[2]);
+  assert.deepEqual(reconstructFullNetSnapshot(base, patch).crystals, edited);
+
+  // Go back to the older baseline. Only its last row should disappear.
+  cs.loose[9] = 0;
+  cs.amount[32] = 0;
+  cs.roots[32] = 0;
+  cs.rebuildRenderData();
+  const drop = sim.packNetSnapshot(0, base);
+  assert.deepEqual(drop.crystals?.tiles, []);
+  const shorter = must(cs.packNet?.());
+  assert.deepEqual(shorter.tiles, rows.slice(0, 3));
+  assert.deepEqual(reconstructFullNetSnapshot(base, drop).crystals, shorter);
+  assert.deepEqual(tiles, rows);
+
+  // A malformed root must retain the same strict-equality delta behavior.
+  cs.roots[1] = NaN;
+  cs.rebuildRenderData();
+  const invalid = sim.packNetSnapshot();
+  cs.rebuildRenderData();
+  const resent = sim.packNetSnapshot(0, invalid);
+  assert.deepEqual(resent.crystals?.tiles, [[1, [3, NaN]]]);
+});
+
 test('each root and loose cargo lane can independently invalidate an empty crystal block', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   const cs = sim.crystalSim;

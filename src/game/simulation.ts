@@ -1101,7 +1101,7 @@ export interface SimCrystalSim {
   activeCrystalTiles?: Int32Array;
   activeCrystalCount?: number;
   getTotalCrystalAmount?: () => number;
-  packNet?: () => import('./types.js').NetCrystalSnapshot;
+  packNet?: (baseline?: number[][]) => import('./types.js').NetCrystalSnapshot;
   applyNet?: (data: import('./types.js').NetCrystalSnapshot | null | undefined) => boolean;
   serialize?: () => Record<string, unknown>;
   restore?: (data: Record<string, unknown> | null | undefined) => boolean;

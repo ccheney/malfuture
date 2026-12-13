@@ -807,7 +807,7 @@ export class CrystalSim {
     this.renderVersion++;
   }
 
-  packNet(): NetCrystalSnapshot {
+  packNet(baseline?: number[][]): NetCrystalSnapshot {
     const seepReserves = (this.seepReserves || []).map((r) => Math.max(0, Math.round(r || 0)));
     if (this._netPackCache && this._netPackCache.version === this.version) {
       return {
@@ -816,7 +816,11 @@ export class CrystalSim {
         seepReserves,
       };
     }
-    const tiles: number[][] = [];
+    // Keep the immutable baseline until the first wire value changes. A
+    // shallow copy then lets the delta writer skip every unchanged row.
+    const previous = Array.isArray(baseline) ? baseline : undefined;
+    let tiles: number[][] = previous ?? [];
+    let count = 0;
     // Pack directly from the live arrays, including edits since publication.
     // A full snapshot needs only current cells. The renderer's index also
     // includes previous cells to erase, and packing must leave it intact.
@@ -839,11 +843,30 @@ export class CrystalSim {
         const v = amt > 0 ? variant[idx] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
         const rv = rootVariant[idx] || v;
         const growthByte = amt > 0 ? clamp(Math.round((growthScale[idx] || 0) * 255), 0, 255) : 0;
+        const old = count < tiles.length ? tiles[count] : undefined;
+        if (
+          Array.isArray(old) &&
+          old[0] === idx &&
+          old[1] === amt &&
+          old[2] === v &&
+          // NaN must still produce a patch under the delta writer's strict equality.
+          Number.isFinite(rootByte) &&
+          Object.is(old[3], rootByte) &&
+          old[4] === rv &&
+          Object.is(old[5], growthByte) &&
+          (loose[idx] ? old.length === 7 && old[6] === 1 : old.length === 6)
+        ) {
+          count++;
+          continue;
+        }
+        if (tiles === previous) tiles = tiles.slice();
         const row = [idx, amt, v, rootByte, rv, growthByte];
         if (loose[idx]) row.push(1);
-        tiles.push(row);
+        tiles[count++] = row;
       }
     }
+    // A deletion at the end can leave the entire surviving prefix intact.
+    if (tiles.length > count) tiles = tiles.slice(0, count);
     this._netPackCache = { version: this.version, tiles };
     return {
       version: this.version,
