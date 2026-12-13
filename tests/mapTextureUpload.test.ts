@@ -165,3 +165,36 @@ test('root patches follow quantized colors through harvests, guest removals and 
   cs.rebuildRenderData();
   assert.deepEqual(draw(), [full]);
 });
+
+test('snow uploads leave aligned rows alone and restore unpack state on odd custom widths', () => {
+  const update = programsAndBuffersMethods._updateSnowTrackTexture;
+  const calls: number[] = [];
+  let alignment = 8;
+  const ctx = {
+    snowTrackTex: {},
+    gl: {
+      getParameter() {
+        calls.push(-1);
+        return alignment;
+      },
+      bindTexture() {},
+      pixelStorei(_key: number, value: number) {
+        alignment = value;
+        calls.push(value);
+      },
+      texSubImage2D(_t: number, _l: number, _x: number, _z: number, width: number) {
+        assert.equal(width % alignment, 0);
+        calls.push(width);
+      },
+    },
+  };
+  for (const size of [256, 256, 7, 7]) {
+    update.call(ctx as unknown as ThisParameterType<typeof update>, {
+      snowTrackGrid: new Uint8Array(size * size),
+      snowTrackSize: size,
+      snowTrackVersion: size,
+    });
+    assert.equal(alignment, 8);
+  }
+  assert.deepEqual(calls, [256, -1, 1, 7, 8]);
+});

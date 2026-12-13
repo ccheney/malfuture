@@ -2653,14 +2653,21 @@ export const programsAndBuffersMethods = {
     if (!grid || !this.snowTrackTex) return;
     const ver = sim.snowTrackVersion ?? 0;
     if (ver === this._lastSnowTrackVersion) return;
-    this._lastSnowTrackVersion = ver;
     const sz = sim.snowTrackSize || this.snowTrackSize || 256;
     const gl = this.gl;
-    const prevAlign = typeof gl.getParameter === 'function' ? Number(gl.getParameter(gl.UNPACK_ALIGNMENT) || 4) : 4;
+    // A 256-byte R8 row is compatible with every legal unpack alignment.
+    // Only custom widths can require a synchronous state query.
+    const adjust = sz % 8 !== 0;
+    const prevAlign =
+      adjust && typeof gl.getParameter === 'function' ? Number(gl.getParameter(gl.UNPACK_ALIGNMENT) || 4) : 4;
     gl.bindTexture(gl.TEXTURE_2D, this.snowTrackTex);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sz, sz, gl.RED, gl.UNSIGNED_BYTE, grid);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, prevAlign);
-    gl.bindTexture(gl.TEXTURE_2D, null);
+    if (adjust) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    try {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sz, sz, gl.RED, gl.UNSIGNED_BYTE, grid);
+      this._lastSnowTrackVersion = ver;
+    } finally {
+      if (adjust) gl.pixelStorei(gl.UNPACK_ALIGNMENT, prevAlign);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
   },
 };
