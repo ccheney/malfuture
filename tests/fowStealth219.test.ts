@@ -294,6 +294,7 @@ test('Issue #219 (3): 3D renderer, shaders, Wave2 tracks/wakes, ambient/debris b
     maxLife: 10,
   });
   const trackCamera = { targetX: 150, targetZ: 150, height: 40 };
+  w2._stampTrack(150.5, 0, 150.5, 152.5, 0.2, 150.5, 0.2, 0.1, [0.3, 0.2, 0.1]);
   w2._fxBuf.count = 0;
   w2._buildCompositeFxGeometry(fogHiddenSim, trackCamera, 1.2);
   assert.equal(w2._fxBuf.count, 0);
@@ -302,6 +303,13 @@ test('Issue #219 (3): 3D renderer, shaders, Wave2 tracks/wakes, ambient/debris b
   w2._buildCompositeFxGeometry(fogHiddenSim, trackCamera, 1.2);
   assert.ok(w2._fxBuf.count > 0);
   assert.equal(w2._fxBuf.data[17], 8, 'the first FX instance is the revealed tread track');
+  assert.equal(w2._fxBuf.data[21 + 17], 8);
+  assert.equal(w2._fxBuf.data[21 + 2], Math.fround(150.2));
+  assert.equal(w2._fxBuf.data[42 + 2], Math.fround(150.6));
+  w2._fxBuf.begin();
+  fogHiddenSim.fog.isExplored = () => false;
+  w2._buildCompositeFxGeometry(fogHiddenSim, trackCamera, 1.3);
+  assert.equal(w2._fxBuf.count, 0, 'cached tread dimensions never bypass shroud checks');
 
   // fxPrimitives: _pushRadarContactPings, _pushOrbitalSatSwath, ion_storm reconZones, burnupSats
   const pushedQuads: unknown[][] = [];

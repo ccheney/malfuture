@@ -249,6 +249,8 @@ export interface Wave2TrackMark {
   by: number;
   bz: number;
   hw: number;
+  sideX?: number;
+  sideZ?: number;
   col: Wave2RgbColor;
   life: number;
   maxLife: number;
@@ -291,6 +293,9 @@ const BIOME_ID = {
 
 const MAX_WAVE2_PARTICLES = 520;
 const MAX_TRACK_MARKS = 900;
+const PAVED_TRACK: Wave2RgbColor = [0.09, 0.1, 0.12];
+const WET_TRACK: Wave2RgbColor = [0.1, 0.17, 0.15];
+const DIRT_TRACK: Wave2RgbColor = [0.16, 0.12, 0.1];
 const MAX_WATER_WAKES = 24;
 
 const HEAVY_TRACKED_TYPES = new Set([
@@ -1467,27 +1472,29 @@ export class Wave2Renderer extends SubRendererBase<
     const nx = -dz / len;
     const nz = dx / len;
 
-    for (const side of [-1, 1]) {
+    for (let side = -1; side <= 1; side += 2) {
       const ox = nx * halfGauge * side;
       const oz = nz * halfGauge * side;
-      const mark: Wave2TrackMark = {
-        ax: ax + ox,
-        ay: ay + 0.035,
-        az: az + oz,
-        bx: bx + ox,
-        by: by + 0.035,
-        bz: bz + oz,
-        hw: treadWidth,
-        col,
-        life: 18.0,
-        maxLife: 18.0,
-      };
-      if (this._tracks.length < MAX_TRACK_MARKS) {
-        this._tracks.push(mark);
-      } else {
-        this._tracks[this._trackCursor] = mark;
-        this._trackCursor = (this._trackCursor + 1) % MAX_TRACK_MARKS;
-      }
+      const full = this._tracks.length === MAX_TRACK_MARKS;
+      const mark = full ? this._tracks[this._trackCursor] : ({} as Wave2TrackMark);
+      mark.ax = ax + ox;
+      mark.ay = ay + 0.035;
+      mark.az = az + oz;
+      mark.bx = bx + ox;
+      mark.by = by + 0.035;
+      mark.bz = bz + oz;
+      mark.hw = treadWidth;
+      mark.col = col;
+      mark.life = mark.maxLife = 18;
+      // Derive the perpendicular from the final endpoints, including their
+      // rounding. Only the opacity changes while a mark is on the ground.
+      const mx = mark.bx - mark.ax;
+      const mz = mark.bz - mark.az;
+      const distance = Math.hypot(mx, mz) || 1;
+      mark.sideX = (-mz / distance) * treadWidth;
+      mark.sideZ = (mx / distance) * treadWidth;
+      if (full) this._trackCursor = (this._trackCursor + 1) % MAX_TRACK_MARKS;
+      else this._tracks.push(mark);
     }
   }
 
@@ -1715,10 +1722,10 @@ export class Wave2Renderer extends SubRendererBase<
               const treadW = isTracked ? (u.type === 'leviathan' || u.type === 'mcv' ? 0.24 : 0.16) : 0.1;
               const trackCol =
                 biome === BIOME_ID.ASPHALT || biome === BIOME_ID.CONCRETE
-                  ? [0.09, 0.1, 0.12]
+                  ? PAVED_TRACK
                   : biome === BIOME_ID.FORD || biome === BIOME_ID.MARSH
-                    ? [0.1, 0.17, 0.15]
-                    : [0.16, 0.12, 0.1];
+                    ? WET_TRACK
+                    : DIRT_TRACK;
               this._stampTrack(st.trackX, prevY, st.trackZ, ux, uy, uz, gauge, treadW, trackCol);
               st.trackX = ux;
               st.trackZ = uz;
@@ -2578,7 +2585,32 @@ export class Wave2Renderer extends SubRendererBase<
       if (!inBounds(tr.ax, tr.az, 4.0)) continue;
       if (!this._isExplored(sim, tr.ax, tr.az) && !this._isExplored(sim, tr.bx, tr.bz)) continue;
       const fade = clamp(tr.life / 4.0, 0, 1);
-      this._pushGroundLine(tr.ax, tr.ay, tr.az, tr.bx, tr.by, tr.bz, tr.hw, tr.col, 0.0, 0.56 * fade, 8.0, 0);
+      const px = tr.sideX;
+      const pz = tr.sideZ;
+      if (px === undefined || pz === undefined) {
+        this._pushGroundLine(tr.ax, tr.ay, tr.az, tr.bx, tr.by, tr.bz, tr.hw, tr.col, 0.0, 0.56 * fade, 8.0, 0);
+      } else {
+        this._fxBuf.emit(
+          tr.ax - px,
+          tr.ay,
+          tr.az - pz,
+          tr.ax + px,
+          tr.ay,
+          tr.az + pz,
+          tr.bx + px,
+          tr.by,
+          tr.bz + pz,
+          tr.bx - px,
+          tr.by,
+          tr.bz - pz,
+          tr.col[0],
+          tr.col[1],
+          tr.col[2],
+          0,
+          0.56 * fade,
+          8
+        );
+      }
     }
 
     // Show the exact extent only on request or while a hazard is firing.
