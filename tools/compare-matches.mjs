@@ -1,6 +1,6 @@
 /**
  * Compare two builds of measure-match.mjs in fresh, alternating processes.
- * node tools/compare-matches.mjs before.mjs after.mjs [--runs 5] [--scenarios offline,battle] [--json]
+ * node tools/compare-matches.mjs before.mjs after.mjs [--runs 5] [--scenarios offline,battle] [--hash-every N] [--json]
  * See docs/performance-hill-climb.md for building identical benchmark drivers.
  */
 import { deepStrictEqual } from 'node:assert';
@@ -24,11 +24,14 @@ const { values, positionals } = parseArgs({
   options: {
     runs: { type: 'string', default: '5' },
     scenarios: { type: 'string', default: 'offline,duel,six,battle' },
+    'hash-every': { type: 'string', default: '0' },
     json: { type: 'boolean' },
   },
 });
 const runs = Number(values.runs);
 const selected = values.scenarios.split(',');
+const interval = Number(values['hash-every']);
+if (!Number.isSafeInteger(interval) || interval < 0) throw new Error('Expected a nonnegative hash interval');
 if (positionals.length !== 2 || !Number.isSafeInteger(runs) || runs <= 0)
   throw new Error('Provide before and after bundles and a positive run count');
 if (selected.some((name) => !Object.hasOwn(scenarios, name)) || new Set(selected).size !== selected.length)
@@ -55,6 +58,7 @@ const bundles = { before: resolve(positionals[0]), after: resolve(positionals[1]
 const results = {};
 for (const name of selected) {
   const args = scenarios[name].map(String);
+  if (interval) args.push('--hash-every', String(interval));
   const measurements = { before: [], after: [] };
   let reference;
   for (let run = 0; run < runs; run++) {
@@ -62,12 +66,18 @@ for (const name of selected) {
       console.error(`${name} ${run + 1}/${runs} ${side}`);
       const raw = execFileSync(process.execPath, [bundles[side], ...args], { encoding: 'utf8' });
       const { milliseconds, ...outcome } = JSON.parse(raw);
-      if (!outcome.save || !outcome.crystals || !outcome.ambient ||
+      if (!outcome.save || !outcome.crystals || !outcome.ambient || !outcome.fog || !outcome.replay ||
+          (interval && outcome.checkpoints?.length !== Math.floor(outcome.ticks / interval)) ||
           (args.includes('--playback') && (!outcome.guestVisuals || !outcome.clientFrames || !milliseconds.client)) ||
-          (!outcome.offline && (!outcome.binary || !outcome.guestSave || !outcome.guestCrystals || !outcome.wire))) {
+          (!outcome.offline && (!outcome.binary || !outcome.guestSave || !outcome.guestCrystals || !outcome.guestFog || !outcome.wire))) {
         throw new Error('Both bundles must use the same current benchmark driver');
       }
       reference ??= outcome;
+      if (interval) {
+        for (const [index, checkpoint] of reference.checkpoints.entries()) {
+          deepStrictEqual(outcome.checkpoints[index], checkpoint, `${name} diverged by tick ${checkpoint.tick}`);
+        }
+      }
       deepStrictEqual(outcome, reference);
       measurements[side].push(metrics(milliseconds));
     }

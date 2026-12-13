@@ -13,6 +13,7 @@ import { parseArgs } from 'node:util';
 import { matchConfig, deployArmies } from './bench/scenarios.mjs';
 import { Simulation } from '../src/game/simulation.js';
 import { SIM_DT } from '../src/game/config.js';
+import { computeSimCheckpointHash } from '../src/game/replayManager.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
 import { NetSession, SNAPSHOT_HISTORY_SIZE, SNAPSHOT_INTERVAL_MS } from '../src/net/netSync.js';
 import { encodeBinarySnapshot, decodeBinarySnapshot } from '../src/net/snapshotBinary.js';
@@ -83,7 +84,6 @@ for (let i = 0; i < ticks && !host.gameOver; i++) {
   host.step(SIM_DT);
   record('step', t);
   maxUnits = Math.max(maxUnits, host.units.length);
-  if (interval && host.tick % interval === 0) checkpoints.push([host.tick, stateHash(host.serializeState())]);
   if (session) {
     // Poll the host throttle once per frame. Let effects expire and
     // advance interpolation even on frames with no new packets.
@@ -96,6 +96,13 @@ for (let i = 0; i < ticks && !host.gameOver; i++) {
     }
   } else if (guest && i * SIM_DT * 1000 >= nextSend) {
     sendSnapshot();
+  }
+  if (interval && host.tick % interval === 0) {
+    checkpoints.push({
+      tick: host.tick,
+      save: stateHash(host.serializeState()),
+      ...worldHashes(),
+    });
   }
 }
 function sendSnapshot(arrivalMs) {
@@ -144,9 +151,44 @@ const saveStart = performance.now();
 const save = JSON.stringify(host.serializeState());
 record('save', saveStart);
 function crystalHash({ crystalSim }) {
-  const { rootTexData, instanceData } = crystalSim;
-  const bytes = new Uint8Array(instanceData.buffer, instanceData.byteOffset, instanceData.byteLength);
-  return createHash('sha256').update(rootTexData).update(bytes).digest('hex');
+  const { amount, amountFrac, roots, variant, rootVariant, loose, growthScale, rootTexData, instanceData } = crystalSim;
+  const hash = createHash('sha256');
+  for (const layer of [amount, amountFrac, roots, variant, rootVariant, loose, growthScale, rootTexData, instanceData]) {
+    hash.update(new Uint8Array(layer.buffer, layer.byteOffset, layer.byteLength));
+  }
+  return hash.digest('hex');
+}
+
+function fogHash(sim) {
+  // Save data only distinguishes explored and unexplored terrain. Preserve
+  // the current visibility and published texture for each viewpoint too.
+  const hash = createHash('sha256');
+  for (const fog of [sim.fog, ...sim.teamFogs]) {
+    hash.update(fog.grid);
+    if (fog.texData) hash.update(fog.texData);
+  }
+  return hash.digest('hex');
+}
+
+function worldHashes() {
+  return {
+    replay: computeSimCheckpointHash(host),
+    crystals: crystalHash(host),
+    fog: fogHash(host),
+    ambient: stateHash([host.hoverTraffic, host.groundTraffic, host.civilians]),
+    guestCrystals: guest ? crystalHash(guest) : null,
+    guestFog: guest ? fogHash(guest) : null,
+    guestSave: guest ? stateHash(guest.serializeState()) : null,
+    ...(playback && {
+      clientFrames: samples.get('client').length,
+      guestVisuals: stateHash([
+        guest.time, guest.hoverTraffic, guest.groundTraffic, guest.civilians,
+        guest.effects, guest.beams, guest.projectiles, guest.lights,
+        guest.units.map((u) => [u.id, u.x, u.y, u.z, u.yaw, u.turretYaw, u.walkPhase, u.prevX, u.prevZ]),
+        guest.buildings.map((b) => [b.id, b.turretYaw, b.gateOpen, b.hitFlash]),
+      ]),
+    }),
+  };
 }
 
 const milliseconds = {};
@@ -176,18 +218,8 @@ const result = {
   wireBytes,
   checkpoints,
   wire: guest ? wireHash.digest('hex') : null,
-  crystals: crystalHash(host),
-  guestCrystals: guest ? crystalHash(guest) : null,
   save: createHash('sha256').update(save).digest('hex'),
-  guestSave: guest ? stateHash(guest.serializeState()) : null,
-  ...(playback && {
-    clientFrames: samples.get('client').length,
-    guestVisuals: stateHash([
-      guest.time, guest.hoverTraffic, guest.groundTraffic, guest.civilians,
-      guest.effects, guest.beams, guest.projectiles, guest.lights,
-    ]),
-  }),
-  ambient: stateHash([host.hoverTraffic, host.groundTraffic, host.civilians]),
+  ...worldHashes(),
   milliseconds,
 };
 // Allow the runtime to flush piped JSON before closing a headless run.

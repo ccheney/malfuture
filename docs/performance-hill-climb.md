@@ -29,7 +29,7 @@ The comparison alternates process order and checks all untimed results on every 
 
 The packet-only scenarios feed snapshots to the guest without running its frame loop. This stresses receipt and can fill the effect queues. The `playback` scenario uses the same army and seed as `battle2` and polls the send throttle at 60 Hz. It retains snapshot history, runs the real guest buffer and interpolation, ages visual effects and checks guest visuals. All arrivals are immediate and acknowledgments are assumed to succeed. The `client` and `clientP95` metrics measure total and p95 guest update time excluding rendering and receipt. The fixed frame clock changes the packet schedule, so compare each scenario with itself.
 
-For a separate correctness pass, run each bundle with matching inputs such as `node "$trial/after.mjs" 6 1200 helios_commons 80 --seed 31781 --binary --hash-every 100`. Checkpoints serialize the host between timed steps and can affect GC, so leave them out of timing runs.
+For a separate correctness pass, use `node tools/compare-matches.mjs "$trial/before.mjs" "$trial/after.mjs" --runs 1 --scenarios offline,playback,late --hash-every 100`. At each checkpoint the driver compares saves, replay checksums, raw crystal layers, crystal textures and instances, current fog grids and textures, traffic and buffered guest poses. Saves alone lose the distinction between currently visible and previously explored terrain. Checkpoints can affect garbage collection, so leave them out of timing runs.
 
 ### Separating CPU, GPU and allocation costs
 
