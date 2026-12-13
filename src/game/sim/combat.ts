@@ -179,8 +179,14 @@ function attackerFallbackPos(sim: Simulation, team: number): { x: number; z: num
   return b || { x: WORLD_SIZE * 0.5, z: WORLD_SIZE * 0.5 };
 }
 
+// Grid membership stays fixed during the sweep. A unit already pushed
+// past a cell edge can still overlap a later unit in the adjacent cell.
+function movedUnitReach(unit: SimUnitState, nextX: number, nextZ: number): number {
+  return (unit.radius || 0.5) + Math.max(Math.abs(nextX - unit.x), Math.abs(nextZ - unit.z));
+}
+
 export const combatMethods = {
-  _rebuildUnitSpatialGrid(this: Simulation): void {
+  _rebuildUnitSpatialGrid(this: Simulation): number {
     const dirty = this._unitGridDirtyCells;
     const allCells = this._unitGridCells;
     let teams = unitGridTeamMasks.get(allCells);
@@ -204,10 +210,12 @@ export const combatMethods = {
     const dim = this._unitGridDim;
     const maxC = dim - 1;
     const units = this.units;
+    let maxRadius = 0;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u || u.hp <= 0) continue;
       u._simIdx = i;
+      maxRadius = Math.max(maxRadius, u.radius || 0.5);
       const cx = clamp(Math.floor(u.x * invCell) || 0, 0, maxC);
       const cz = clamp(Math.floor(u.z * invCell) || 0, 0, maxC);
       const cIdx = cz * dim + cx;
@@ -219,6 +227,7 @@ export const combatMethods = {
       else gCells[cIdx].push(u);
     }
     this._unitGridBuiltTick = this.tick;
+    return maxRadius;
   },
 
   _ensureBuildingSpatialGrid(this: Simulation): void {
@@ -336,23 +345,32 @@ export const combatMethods = {
     return out;
   },
 
-  _computeSeparationFast(this: Simulation, unit: SimUnitState, isFlying: boolean, strength = 2.4, extraPad = 0): void {
+  _computeSeparationFast(
+    this: Simulation,
+    unit: SimUnitState,
+    isFlying: boolean,
+    strength = 2.4,
+    extraPad = 0,
+    neighborReach = Infinity
+  ): void {
     const acc = { sx: 0, sz: 0 };
     const rA = unit.radius || 0.5;
     const grid = isFlying ? this._unitGridAirCells : this._unitGridGroundCells;
-    // A unit can move during the separation sweep. Keep the 3x3
-    // membership and accumulation order, but reject distant pairs before
-    // calculating the exact push. No visitor closure per unit.
+    // Keep the 3x3 traversal order. Outside the sweep there is no bound
+    // on how far units have moved since indexing, so visit every neighbor.
     const x = unit.x;
     const z = unit.z;
     const invCell = 1 / this._unitGridCellSize;
     const dim = this._unitGridDim;
     const cx = clamp(Math.floor(x * invCell), 0, dim - 1);
     const cz = clamp(Math.floor(z * invCell), 0, dim - 1);
-    const first = Math.max(0, cx - 1);
-    const last = Math.min(dim - 1, cx + 1);
-    const endRow = Math.min(dim - 1, cz + 1);
-    for (let row = Math.max(0, cz - 1); row <= endRow; row++) {
+    const size = this._unitGridCellSize;
+    const reach = rA + neighborReach + 0.35 + extraPad + 1e-6;
+    const first = cx > 0 && x - cx * size <= reach ? cx - 1 : cx;
+    const last = cx < dim - 1 && (cx + 1) * size - x <= reach ? cx + 1 : cx;
+    const startRow = cz > 0 && z - cz * size <= reach ? cz - 1 : cz;
+    const endRow = cz < dim - 1 && (cz + 1) * size - z <= reach ? cz + 1 : cz;
+    for (let row = startRow; row <= endRow; row++) {
       for (let col = first; col <= last; col++) {
         const cell = grid[row * dim + col];
         for (let i = 0; i < cell.length; i++) {
@@ -503,7 +521,7 @@ export const combatMethods = {
     }
 
     // Refresh spatial hash with post-movement positions for O(1) separation queries
-    this._rebuildUnitSpatialGrid();
+    let neighborReach = this._rebuildUnitSpatialGrid();
 
     // Apply gentle separation steering separately for ground and air units
     for (let i = 0; i < groundUnits.length; i++) {
@@ -519,7 +537,7 @@ export const combatMethods = {
       )
         continue;
       const isAnchoring = Boolean((u as { anchorTarget?: boolean }).anchorTarget && !u.anchored);
-      this._computeSeparationFast(u, false, isAnchoring ? 6.2 : 2.4, isAnchoring ? 0.95 : 0);
+      this._computeSeparationFast(u, false, isAnchoring ? 6.2 : 2.4, isAnchoring ? 0.95 : 0, neighborReach);
       let sx = this._sepX;
       let sz = this._sepZ;
       if (
@@ -543,6 +561,7 @@ export const combatMethods = {
         const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
         const moveCode = u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
         if (this.pathfinder.isWorldWalkableFast(nextX, nextZ, this._getAlliance(u.team), moveCode, u.team)) {
+          neighborReach = Math.max(neighborReach, movedUnitReach(u, nextX, nextZ));
           u.x = nextX;
           u.z = nextZ;
           u.y = this.map.getHeightAtWorld(u.x, u.z) + (moveCode === 1 ? u.hoverOffset || 0.35 : 0);
@@ -552,12 +571,15 @@ export const combatMethods = {
 
     for (let i = 0; i < flyingUnits.length; i++) {
       const u = flyingUnits[i];
-      this._computeSeparationFast(u, true, 2.4);
+      this._computeSeparationFast(u, true, 2.4, 0, neighborReach);
       const sx = this._sepX;
       const sz = this._sepZ;
       if (sx !== 0 || sz !== 0) {
-        u.x = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
-        u.z = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
+        const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
+        const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
+        neighborReach = Math.max(neighborReach, movedUnitReach(u, nextX, nextZ));
+        u.x = nextX;
+        u.z = nextZ;
         u.y = this.map.getHeightAtWorld(u.x, u.z) + u.hoverHeight;
       }
     }

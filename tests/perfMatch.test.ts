@@ -434,6 +434,29 @@ test('spatial combat preserves cross-cell ties and uses current positions for se
   assert.deepEqual({ sx: sim._sepX, sz: sim._sepZ }, expected);
 });
 
+test('a unit pushed across a cell edge affects later units outside its original radius', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  // Isolate the sequential separation sweep from terrain and combat orders.
+  sim.units.length = 0;
+  sim._updateCombatUnit = () => {};
+  sim.pathfinder.isWorldWalkableFast = () => true;
+  const add = (x: number) => {
+    const unit = must(sim.spawnUnit(0, 'droid', 105, 105));
+    unit.x = x;
+    unit.z = 105;
+    unit.radius = 0.5;
+    return unit;
+  };
+  const first = add(99.99);
+  for (let i = 0; i < 20; i++) add(99.8).anchored = true;
+  const later = add(102.5);
+  sim._updateUnits(0.05);
+  assert.ok(first.x > 102 && first.x < 102.5);
+  const force = computeSeparation({ ...later, x: 102.5 }, [first], 2.4);
+  assert.ok(force.sx > 0);
+  assert.equal(later.x, 102.5 + force.sx * 0.05);
+});
+
 test('fog decay and texture publication match the scalar result on full grids, tails and rewinds', () => {
   for (const size of [7, MAP_SIZE]) {
     const fog = new FogOfWar(size);
