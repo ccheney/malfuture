@@ -10361,12 +10361,9 @@ export class HUDController {
     w: number,
     h: number
   ): void {
-    const popups = sim.popups || sim.floatingTexts || [];
-    ctx.save();
-    ctx.font = '900 15px "Arial Black", "Trebuchet MS", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
+    const popups = sim.popups || sim.floatingTexts;
+    if (!popups?.length) return;
+    let drawing = false;
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     for (const p of popups) {
       const wx = p.wx ?? p.x ?? 0;
@@ -10386,16 +10383,25 @@ export class HUDController {
       const scr = projectToScreen(wx, wy, wz, viewProj, w, h, this._projScratch);
       if (!scr || !scr.visible) continue;
 
+      // Resolving a canvas font can flush pending HUD styles. Defer it
+      // until a popup has passed both fog and depth checks.
+      if (!drawing) {
+        drawing = true;
+        ctx.save();
+        ctx.font = '900 15px "Arial Black", "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#111318';
+      }
       ctx.globalAlpha = clamp(1 - Math.pow(frac, 2), 0, 1);
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#111318';
       const text = formatPopupText(formatSimPopup(p));
       ctx.strokeText(text, scr.x, scr.y);
       ctx.fillStyle = p.color || '#f5c438';
       ctx.fillText(text, scr.x, scr.y);
     }
-    ctx.restore();
+    if (drawing) ctx.restore();
   }
 
   _drawCoverFieldPerimeter(

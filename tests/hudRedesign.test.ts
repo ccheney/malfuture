@@ -2427,6 +2427,34 @@ test('minimap own units follow the colour-vision mode and keep their Standard ti
   assert.doesNotMatch(src, /\? '#ff9f43' : '#f5c438'\) :/, 'own harvester colour is not hard-coded');
 });
 
+test('floating text sets up the canvas once and only for visible popups', () => {
+  const hud = Object.create(HUDController.prototype);
+  hud._projScratch = { x: 0, y: 0, ndcZ: 0, visible: true };
+  const ctx = makeRecordingCtx();
+  const calls: string[] = [];
+  ctx.save = () => calls.push('save');
+  ctx.restore = () => calls.push('restore');
+  Object.defineProperty(ctx, 'font', {
+    set() {
+      calls.push('font');
+    },
+  });
+  const hidden = { x: 5, z: 5, text: 'hidden', team: 1 };
+  const outside = { x: 1000, z: 5, text: 'outside', team: 0 };
+  const vp = flatViewProj();
+  vp[2] = 0.01; // Put the second popup beyond the far plane.
+  const sim = { localTeam: 0, fog: { isWorldVisible: () => false }, popups: [hidden, outside] };
+  hud._drawFloatingPopups(ctx, sim, vp, 800, 600);
+  assert.deepEqual(calls, []);
+  sim.popups.push({ ...hidden, team: 0, text: '+12' }, { ...hidden, team: 0, text: '+23' });
+  hud._drawFloatingPopups(ctx, sim, vp, 800, 600);
+  assert.deepEqual(calls, ['save', 'font', 'restore']);
+  assert.deepEqual(
+    ctx.ops.map((op) => op.text),
+    ['+12', '+23']
+  );
+});
+
 test('Standard mode draws the HUD overlay colours from before the colour-vision work', () => {
   const hud = Object.create(HUDController.prototype);
   hud._projScratch = { x: 0, y: 0, ndcZ: 0, visible: true };
