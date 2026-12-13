@@ -179,7 +179,7 @@ interface CrystalIndex {
   surface: Uint32Array;
   tiles: Uint32Array;
   amounts: Uint32Array;
-  roots: Uint32Array;
+  rootPairs: Float64Array;
   loose: Uint32Array;
 }
 
@@ -190,7 +190,7 @@ function crystalIndex(cs: CrystalSim): CrystalIndex {
   if (
     !index ||
     index.amounts.buffer !== cs.amount.buffer ||
-    index.roots.buffer !== cs.roots.buffer ||
+    index.rootPairs.buffer !== cs.roots.buffer ||
     index.loose.buffer !== cs.loose.buffer
   ) {
     // Replay restores clone the simulation and reuse the live root texture.
@@ -199,7 +199,9 @@ function crystalIndex(cs: CrystalSim): CrystalIndex {
       surface: new Uint32Array(Math.ceil(cs.amount.length / 32)),
       tiles: new Uint32Array(Math.ceil(cs.amount.length / 32)).fill(0xffffffff),
       amounts: new Uint32Array(cs.amount.buffer),
-      roots: new Uint32Array(cs.roots.buffer),
+      // A zero Float64 word can only contain two zero Float32 roots
+      // (including signed zero). Use this view for rejection alone.
+      rootPairs: new Float64Array(cs.roots.buffer),
       loose: new Uint32Array(cs.loose.buffer),
     };
     crystalIndices.set(cs, index);
@@ -208,15 +210,17 @@ function crystalIndex(cs: CrystalSim): CrystalIndex {
 }
 
 function indexCrystalTiles(cs: CrystalSim): Uint32Array {
-  // Host-side edits can come from many systems. Test four adjacent cells
-  // at a time for any nonzero bits before inspecting individual values. All
-  // three layers own a contiguous MAP_SIZE² buffer with a multiple of 4 tiles.
-  const { amounts, roots, loose, tiles } = crystalIndex(cs);
-  for (let i = 0; i < loose.length; i++) {
+  // Host-side edits can come from many systems. Check two groups of four
+  // adjacent cells per pass. Each MAP_SIZE² layer is a multiple of eight.
+  const { amounts, rootPairs, loose, tiles } = crystalIndex(cs);
+  for (let i = 0; i < loose.length; i += 2) {
     const a = i * 2;
     const r = i * 4;
-    if (loose[i] | amounts[a] | amounts[a + 1] | roots[r] | roots[r + 1] | roots[r + 2] | roots[r + 3]) {
-      tiles[r >>> 5] |= 15 << (r & 31);
+    if (loose[i] | amounts[a] | amounts[a + 1] || rootPairs[a] !== 0 || rootPairs[a + 1] !== 0) {
+      tiles[r >>> 5] |= 0x0f << (r & 31);
+    }
+    if (loose[i + 1] | amounts[a + 2] | amounts[a + 3] || rootPairs[a + 2] !== 0 || rootPairs[a + 3] !== 0) {
+      tiles[r >>> 5] |= 0xf0 << (r & 31);
     }
   }
   return tiles;

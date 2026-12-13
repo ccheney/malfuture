@@ -35,6 +35,28 @@ test('crystal patches retain historical rows and remove depleted roots without c
   assert.equal(JSON.stringify(tiles), before);
 });
 
+test('each root and loose cargo lane can independently invalidate an empty crystal block', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const cs = sim.crystalSim;
+  const end = MAP_SIZE * MAP_SIZE;
+  assert.ok(cs.applyNet?.({ version: 1, tiles: [], seepReserves: [] }));
+  const texture = cs.rootTexData as Uint8Array;
+  for (let i = end - 8; i < end; i++) {
+    sim.map.biomes[i] = BIOME.DIRT;
+    cs.roots[i] = 1;
+    cs.rootVariant[i] = 2;
+    cs.rebuildRenderData();
+    assert.deepEqual(cs.packNet?.().tiles, [[i, 0, 0, 255, 2, 0]]);
+    assert.equal(texture[i * 4 + 1], 255);
+    cs.roots[i] = 0;
+    cs.rebuildRenderData();
+    assert.equal(texture[i * 4 + 1], 0);
+    cs.loose[i] = 1;
+    cs.rebuildRenderData();
+    assert.equal(cs.loose[i], 0);
+  }
+});
+
 test('sparse crystal publication handles word boundaries, duplicate rows, raw edits and rewind', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   const cs = sim.crystalSim;
