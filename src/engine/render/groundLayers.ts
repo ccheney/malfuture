@@ -2738,12 +2738,13 @@ export function syncGroundHeightFieldBuildings(
   state.lastHfFogVersion = fogVersion;
   state.lastHfIgnoreFog = ignoreFog;
   state.lastHfBldgLen = bldgLen;
-
-  if (!state.needsHeightUpload && sig === state.lastBuildingSig && terrainVer === state.lastHeightTerrainVer) {
-    return false;
-  }
-  state.lastBuildingSig = sig;
   state.lastHeightTerrainVer = terrainVer;
+
+  // A crater can change the sampled elevation of a building. Its encoded
+  // top is already in the signature. The static base only changes on bake,
+  // so an impact elsewhere needs no new height texture.
+  if (!state.needsHeightUpload && sig === state.lastBuildingSig) return false;
+  state.lastBuildingSig = sig;
   state.needsHeightUpload = false;
 
   const texelCount = texSize * texSize;

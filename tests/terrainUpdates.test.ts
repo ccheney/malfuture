@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { MAP_SIZE } from '../src/engine/math.js';
+import {
+  bakeGroundHeightField,
+  createGroundLayersState,
+  syncGroundHeightFieldBuildings,
+} from '../src/engine/render/groundLayers.js';
 import { terrainPassMethods } from '../src/engine/render/terrainPass.js';
 import { buildTerrainMesh } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
@@ -131,4 +136,29 @@ test('collapse motion leaves static scenery cached until the prop and its lights
   sim._updateCollapsingProps(1);
   assert.equal(prop.state, 'destroyed');
   assert.ok(sim.propsVersion > started);
+});
+
+test('craters skip unchanged height textures but resample the ground under buildings', () => {
+  let height = 0;
+  const map = { size: MAP_SIZE, getHeightAt: () => height };
+  const state = createGroundLayersState();
+  const sim = {
+    tick: 10,
+    fog: { version: 1 },
+    terrainVersion: 0,
+    buildings: [{ id: 1, team: 0, type: 'yard', tx: 25, tz: 60, hp: 100 }],
+  };
+  const syncHeight = () => syncGroundHeightFieldBuildings(state, sim, map);
+  bakeGroundHeightField(state, map);
+  assert.equal(syncHeight(), true);
+  const prior = state.heightFieldPixels.slice();
+  sim.terrainVersion++;
+  assert.equal(syncHeight(), false);
+  assert.deepEqual(state.heightFieldPixels, prior);
+  height = -1;
+  sim.terrainVersion++;
+  assert.equal(syncHeight(), true);
+  assert.notDeepEqual(state.heightFieldPixels, prior);
+  bakeGroundHeightField(state, map);
+  assert.equal(syncHeight(), true);
 });
