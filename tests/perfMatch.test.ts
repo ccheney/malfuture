@@ -1,6 +1,7 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { Simulation } from '../src/game/simulation.js';
+import { CacheVaultSystem, NEUTRAL_TEAM } from '../src/game/cacheVaultSystem.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
 import { angleDiff, MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
 import { computeSeparation, Pathfinder } from '../src/game/pathfinding.js';
@@ -658,6 +659,38 @@ test('continuous unit fields start at positive zero and retain each spawn’s ow
       [0, 0, 0, 0, 0, 0, 0, 0]
     );
   }
+});
+
+test('nearest neutral lookup keeps the inclusive radius and last equal candidate', () => {
+  const vaults = new CacheVaultSystem({ mutators: { caches: 'off' } });
+  const spawn = (id: number, x: number, z: number) => ({
+    id,
+    x,
+    z,
+    vaultId: 1,
+    type: 'guard',
+    kind: 'neutral',
+    team: NEUTRAL_TEAM,
+    y: 0,
+    turretYaw: 0,
+    hp: 10,
+    maxHp: 10,
+  });
+  const edge = spawn(1, 3, 4);
+  const tie = spawn(2, 0, -5);
+  const far = spawn(3, 5, 5);
+  const dead = spawn(4, 1, 0);
+  dead.hp = 0;
+  vaults.neutralEntities.push(edge, tie, far, dead);
+  assert.equal(vaults.getNearestNeutralTarget(0, 0, 4.999), null);
+  assert.equal(vaults.getNearestNeutralTarget(0, 0, 5), tie);
+  tie.z = -5.001;
+  assert.equal(vaults.getNearestNeutralTarget(0, 0, 8), edge);
+  // A squared-distance comparison would overflow for both candidates.
+  edge.x = 1e200;
+  tie.z = 2e200;
+  far.hp = 0;
+  assert.equal(vaults.getNearestNeutralTarget(0, 0, Infinity), edge);
 });
 
 test('target searches see mid-tick reinforcements, live alliances and restored cells', () => {

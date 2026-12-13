@@ -673,12 +673,22 @@ export class CacheVaultSystem {
   getNearestNeutralTarget(wx: number, wz: number, maxRange = 16): NeutralEntity | null {
     let best: NeutralEntity | null = null;
     let bestDist = maxRange;
-    this._forEachAliveNeutral(wx, wz, (e, d) => {
+    const entities = this.neutralEntities;
+    for (let i = 0; i < entities.length; i++) {
+      const e = entities[i];
+      if (!e || e.hp <= 0) continue;
+      // Keep the inclusive boundary and last-in-list tie, including the
+      // rounding of Math.hypot for nearly coincident distances.
+      const dx = e.x - wx;
+      if (Math.abs(dx) > bestDist) continue;
+      const dz = e.z - wz;
+      if (Math.abs(dz) > bestDist) continue;
+      const d = Math.hypot(dx, dz);
       if (d <= bestDist) {
         bestDist = d;
         best = e;
       }
-    });
+    }
     return best;
   }
 
