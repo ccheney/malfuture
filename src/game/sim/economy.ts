@@ -3,6 +3,7 @@
  */
 
 import { clamp } from '../../engine/math.js';
+import { enqueueLocalSound } from './effectAudio.js';
 import { simText, type SimTextDescriptor } from '../simTextKeys.js';
 import {
   STARTING_CREDITS,
@@ -1351,10 +1352,7 @@ export const economyMethods = {
 
   _queueAudioEvent(this: Simulation, ev: SimBusAudioEvent): void {
     if (!this._audioEvents) return;
-    if (this._audioEvents.length >= 64) {
-      this._audioEvents.shift();
-    }
-    this._audioEvents.push(ev);
+    enqueueLocalSound(this._audioEvents, ev);
   },
 
   _emitAudioEvent(this: Simulation, ev: SimBusAudioEvent | null | undefined): void {

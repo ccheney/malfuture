@@ -9,6 +9,7 @@ import {
 } from '../src/engine/acoustics/battle.js';
 import { measureTake } from '../src/engine/acoustics/transients.js';
 import { Flybys } from '../src/engine/acoustics/flyby.js';
+import { enqueueLocalSound } from '../src/game/sim/effectAudio.js';
 import type { SimBusAudioEvent } from '../src/game/simulation.js';
 
 const ear = { x: 150, z: 150, yaw: 0, height: 30 };
@@ -172,4 +173,26 @@ test('a close pass uses two visible observations, a single group sound, and no h
     flight.collect([other], 3, { ...ear, height: 90 }, yes, () => 0),
     undefined
   );
+});
+
+test('background effects cannot crowd an alert, major hit or fresh combat out of the local bus', () => {
+  const events: SimBusAudioEvent[] = [];
+  const alert = { kind: 'announce', cue: 'under_attack' };
+  const loss = { kind: 'explosion', size: 'large', blastKind: 'heavy_armor' };
+  enqueueLocalSound(events, alert);
+  for (let i = 0; i < 270; i++) {
+    enqueueLocalSound(events, { kind: 'repair_weld' });
+    enqueueLocalSound(events, shot(i));
+    if (i === 4) enqueueLocalSound(events, loss);
+    enqueueLocalSound(events, { kind: 'scrap_sift' });
+  }
+  assert.equal(events.length, 64);
+  assert.equal(events[0], alert);
+  assert.equal(events[1], loss);
+  assert.equal(events.filter((e) => e.kind === 'weapon').length, 62);
+  assert.equal(events.at(-1)?.wx, ear.x + 269);
+  enqueueLocalSound(events, { kind: 'orbital_impact' });
+  assert.equal(events.length, 64);
+  assert.equal(events[2].wx, ear.x + 209);
+  assert.equal(events.at(-1)?.kind, 'orbital_impact');
 });

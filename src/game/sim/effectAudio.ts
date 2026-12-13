@@ -40,3 +40,55 @@ export function effectAudio(fx: SimEffect): SimBusAudioEvent | null {
   }
   return { kind, wx: fx.x, wz: fx.z, team: fx.team };
 }
+
+/** Priority before the client has a listener or fog POV. This affects only the local playback queue. */
+function queueRank(cue: SimBusAudioEvent): number {
+  switch (cue.kind) {
+    case 'announce':
+    case 'radar_ping':
+    case 'orbital_warning':
+    case 'orbital_reentry':
+    case 'orbital_impact':
+    case 'ion_storm':
+    case 'superweapon_ready':
+      return 3;
+    case 'repair_weld':
+    case 'harvest_spark':
+    case 'scrap_sift':
+    case 'scrap_bolt':
+    case 'impact_metal':
+    case 'crater_impact':
+    case 'unload':
+    case 'refinery_cracker_pulse':
+    case 'smelter_arc_pour':
+    case 'wreckage_fire':
+      return 0;
+    case 'weapon':
+    case 'droid_break':
+    case 'drone_launch':
+    case 'drone_return':
+      return 1;
+    case 'explosion':
+      return cue.size === 'small' || cue.blastKind === 'debris_puff' ? 1 : 2;
+    default:
+      return 2;
+  }
+}
+
+/** On overflow, replace the oldest cue at the lowest eligible rank, preserving the other cues' order. */
+export function enqueueLocalSound(queue: SimBusAudioEvent[], event: SimBusAudioEvent): void {
+  if (queue.length >= 64) {
+    let chosen = -1;
+    let rank = queueRank(event) + 1;
+    for (let i = 0; i < queue.length; i++) {
+      const other = queueRank(queue[i]);
+      if (other >= rank) continue;
+      chosen = i;
+      rank = other;
+      if (!rank) break;
+    }
+    if (chosen < 0) return;
+    queue.splice(chosen, 1);
+  }
+  queue.push(event);
+}
