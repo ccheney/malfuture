@@ -5,7 +5,7 @@ import { advanceLights, vehicleLights, type VehicleLights } from './vehicleLight
 import { PALETTE } from '../../assets/palette.js';
 import { EMP_FIRE_THRESHOLD, UNITS } from '../../game/config.js';
 import { DROPSHIP_CAPACITY } from '../../game/sim/airliftRules.js';
-import { angleDiff, clamp, lerp, smoothstep } from '../math.js';
+import { angleDiff, clamp, lerp, Mat4, smoothstep } from '../math.js';
 import type { UnitSecondaryMotion } from '../wave2Renderer.js';
 import type { ModelPartLike, RenderEntityData } from './programsAndBuffers.js';
 import { applyDefaultPartTransform } from './subRendererCommon.js';
@@ -266,8 +266,8 @@ export function applyUnitJoint(
   switch (r) {
     case 'body':
     case 'chassis':
-      out.set(base);
       if (p[0] || p[1] || p[2]) applyDefaultPartTransform(out, base, local, p[0], p[1], p[2], 0, 0, 0, 0, 0, 0);
+      else out.set(base);
       return;
     case 'torso':
       // Engineers face their work with the whole chassis. Their turret yaw
@@ -463,5 +463,12 @@ export function applyUnitJoint(
       if (r.startsWith('rotor')) ry = t * 18 * (r === 'rotorR' || r === 'rotor1' || r === 'rotor2' ? -1 : 1);
       else if (r.startsWith('axle')) rx = pose.travel / (part.wheelRadius || p[1] || 0.23);
   }
-  applyDefaultPartTransform(out, base, local, p[0], p[1], p[2], rx, ry, rz, tx, ty, tz, sx, sy, sz);
+  // Only joints at the origin can take the identity shortcut. Compose the
+  // other joints here to avoid forwarding all 12 scalars across a call.
+  if (p[0] === 0 && p[1] === 0 && p[2] === 0) {
+    applyDefaultPartTransform(out, base, local, p[0], p[1], p[2], rx, ry, rz, tx, ty, tz, sx, sy, sz);
+    return;
+  }
+  Mat4.fromTRS(local, p[0] + tx, p[1] + ty, p[2] + tz, rx, ry, rz, sx, sy, sz);
+  Mat4.multiply(out, base, local);
 }
