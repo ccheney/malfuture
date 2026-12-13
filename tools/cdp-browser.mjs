@@ -229,6 +229,11 @@ export async function runInLocalPage(fn, ...args) {
     for (let i = 0; i < 100; i++) {
       await new Promise((resolve) => setTimeout(resolve, 50));
       if (await cdp.eval("location.pathname === '/robots.txt' && document.readyState === 'complete'")) {
+        // A partial checkout can hit Vite's HTML fallback at the same URL.
+        // That starts a second simulation and renderer behind the benchmark.
+        if (await cdp.eval("document.contentType !== 'text/plain'")) {
+          throw new Error('Expected a plain text test page. Include robots.txt in the benchmark checkout.');
+        }
         return await cdp.eval('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')');
       }
     }
