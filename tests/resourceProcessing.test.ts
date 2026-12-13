@@ -225,6 +225,63 @@ test('diminishing returns applies exact weights (1.00..0.15) highest-tier-first 
   assert.ok(fwdInfo.slotWeight < 1.0, 'Forward T1 takes the diminished slot, never displacing T3');
 });
 
+test('single-facility inspection agrees with the full ranking for small and large rosters', () => {
+  const sim = makeSim();
+  const ref = must(sim.buildings.find((b) => b.team === 0 && b.type === 'refinery'));
+  const refs = [ref];
+  for (let i = 1; i <= 16; i++) {
+    const next = { ...ref, id: 5000 - i, yardTier: (i % 3) + 1 };
+    sim.buildings.push(next);
+    refs.push(next);
+    if (i !== 6 && i !== 16) continue;
+    const order = [...refs].sort((a, b) => (b.yardTier || 1) - (a.yardTier || 1) || a.id - b.id);
+    const { slots } = computeTeamFacilityCaps(sim, 0, 'refinery');
+    assert.deepEqual(
+      slots.map((s) => s.buildingId),
+      order.map((b) => b.id)
+    );
+    for (const [rank, b] of order.entries()) {
+      assert.deepEqual(getFacilitySlotInfo(sim, b), slots[rank]);
+    }
+  }
+  ref.poweredOff = true;
+  assert.equal(getFacilitySlotInfo(sim, ref)?.online, false);
+});
+
+test('tick capacities retain powered-off storage and purity while respecting packing and construction', () => {
+  const sim = makeSim('glassbone');
+  const ts = sim.teams[0];
+  const yard = must(sim.buildings.find((b) => b.team === 0 && b.type === 'yard'));
+  const refinery = must(sim.buildings.find((b) => b.team === 0 && b.type === 'refinery'));
+  const smelter = placeSpacedBuilding(sim, 0, 'extractor');
+  yard.poweredOff = true;
+  yard.harmonicTier = 0;
+  refinery.poweredOff = true;
+  refinery.harmonicTier = 2;
+  smelter.buildProgress = 0.9;
+  const check = () => {
+    sim._updateSalvageAndAlloy(SIM_DT);
+    const vtx = computeTeamFacilityCaps(sim, 0, 'refinery');
+    const scrap = computeTeamFacilityCaps(sim, 0, 'extractor');
+    assert.deepEqual(
+      [ts.rawVtxCap, ts.vtxProcessCap, ts.vtxPurityMult, ts.rawScrapCap, ts.scrapProcessCap, ts.scrapPurityMult],
+      [vtx.rawCap, vtx.processCap, vtx.purityMult, scrap.rawCap, scrap.processCap, scrap.purityMult]
+    );
+  };
+  check();
+  approx(ts.vtxPurityMult!, 1.3, 1e-6);
+  assert.equal(ts.vtxProcessCap, 0);
+  assert.equal(ts.rawScrapCap, BASE_RAW_SCRAP_BUFFER);
+  yard.packing = true;
+  refinery.packing = true;
+  check();
+  approx(ts.vtxPurityMult!, 1.2, 1e-6);
+  assert.equal(ts.rawScrapCap, 0);
+  smelter.buildProgress = 1;
+  check();
+  assert.ok(ts.scrapProcessCap! > 0);
+});
+
 test('upgrading beats spamming: 2x T3 researched facilities outperform 5x T1 facilities for both VTX/s and Alloy/s', () => {
   // Sim A: 5x T1 Refineries + 5x T1 Scrap Smelters (no research)
   const simSpam = makeSim('chitin');

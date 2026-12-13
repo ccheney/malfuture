@@ -263,40 +263,94 @@ function findTeamEconomyAnchor(
   return fallback ? { x: fallback.x, z: fallback.z } : null;
 }
 
-export function computeTeamFacilityCaps(sim: Simulation, team: number, type: FacilityType): TeamFacilityCaps {
-  const ts = sim.teams?.[team];
-  if (!ts) {
-    return { type, processCap: 0, rawCap: 0, purityMult: 1.0, slots: [] };
-  }
+function getEconomyYield(sim: Simulation, team: number): number {
+  const logBoost = sim.strategy?.getLogisticsBoost?.(team) ?? 1.0;
+  return (
+    (sim.relics?.getTeamBonuses?.(team)?.yieldMult ?? 1.0) *
+    logBoost *
+    (sim.doomsday?.getEconomyYieldMult?.() ?? 1.0) *
+    (typeof sim._getUnfairAiMult === 'function' ? sim._getUnfairAiMult(team, 'incomeMult') : 1.0)
+  );
+}
 
-  const online: SimBuildingState[] = [];
-  let hasYard = false;
-  let maxHarmonicTier = 0;
+interface FacilityRoster {
+  refinery: SimBuildingState[];
+  extractor: SimBuildingState[];
+  hasYard: boolean;
+  maxHarmonicTier: number;
+}
+
+function createFacilityRoster(): FacilityRoster {
+  return { refinery: [], extractor: [], hasYard: false, maxHarmonicTier: 0 };
+}
+
+// Called for completed, living structures. Powered-off refineries still
+// affect Glassbone purity and a powered-off yard still provides storage.
+function collectFacility(roster: FacilityRoster, b: SimBuildingState): void {
+  if (b.packing) return;
+  if (b.type === 'yard' || b.type === 'refinery') {
+    if ((b.harmonicTier ?? 0) > roster.maxHarmonicTier) roster.maxHarmonicTier = b.harmonicTier ?? 0;
+    if (b.type === 'yard') roster.hasYard = true;
+    else if (!b.poweredOff) roster.refinery.push(b);
+  } else if (b.type === 'extractor' && !b.poweredOff) {
+    roster.extractor.push(b);
+  }
+}
+
+function collectFacilities(sim: Simulation, team: number, type?: FacilityType): FacilityRoster {
+  const roster = createFacilityRoster();
   const buildings = sim.buildings || [];
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    if (!b || b.team !== team || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0 || b.packing) continue;
-    if (b.type === 'yard') {
-      hasYard = true;
-      if ((b.harmonicTier ?? 0) > maxHarmonicTier) maxHarmonicTier = b.harmonicTier ?? 0;
-    } else if (b.type === type) {
-      if (type === 'refinery' && (b.harmonicTier ?? 0) > maxHarmonicTier) {
-        maxHarmonicTier = b.harmonicTier ?? 0;
-      }
-      if (!b.poweredOff) {
-        online.push(b);
-      }
-    }
+    if (!b || b.team !== team || (type && b.type !== type && b.type !== 'yard')) continue;
+    if (b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+    collectFacility(roster, b);
   }
+  return roster;
+}
 
-  online.sort((a, b) => (b.yardTier || 1) - (a.yardTier || 1) || a.id - b.id);
+function compareFacilityRank(a: SimBuildingState, b: SimBuildingState): number {
+  return (b.yardTier || 1) - (a.yardTier || 1) || a.id - b.id;
+}
 
-  const hasCracking = Boolean(ts.research?.has('upg_crystal_cracking'));
-  const hasSmelting = Boolean(ts.research?.has('upg_scrap_smelting'));
+function rankFacilities(online: SimBuildingState[]): void {
+  // The usual one or two facilities are already in order. Insertion sort
+  // keeps short lists in place, with a bounded cost for larger bases.
+  if (online.length > 12) {
+    online.sort(compareFacilityRank);
+    return;
+  }
+  for (let i = 1; i < online.length; i++) {
+    const b = online[i];
+    let j = i;
+    while (j > 0 && compareFacilityRank(b, online[j - 1]) < 0) {
+      online[j] = online[j - 1];
+      j--;
+    }
+    online[j] = b;
+  }
+}
+
+function tallyFacilities(
+  sim: Simulation,
+  team: number,
+  type: FacilityType,
+  facilities: FacilityRoster,
+  econSpeedMult: number,
+  slots?: FacilitySlotInfo[],
+  inspectedId?: number
+) {
+  const ts = sim.teams[team];
+  const online = facilities[type];
+  const researched = ts.research?.has(type === 'refinery' ? 'upg_crystal_cracking' : 'upg_scrap_smelting');
+  const glassbonePurityAdd =
+    type === 'refinery' && ts.faction === 'glassbone' ? 0.2 + Math.min(2, facilities.maxHarmonicTier) * 0.05 : 0;
+  const purityMult = 1.0 + (researched ? 0.15 : 0) + glassbonePurityAdd;
+  let rawCap = type === 'extractor' && facilities.hasYard ? BASE_RAW_SCRAP_BUFFER : 0;
+  if (!online.length) return { processCap: 0, rawCap, purityMult };
+  rankFacilities(online);
   const hasLogistics = Boolean(ts.research?.has('upg_logistics_net'));
-  const researchRateMult = type === 'refinery' ? (hasCracking ? 1.25 : 1.0) : hasSmelting ? 1.25 : 1.0;
-  const researchPurityAdd = type === 'refinery' ? (hasCracking ? 0.15 : 0) : hasSmelting ? 0.15 : 0;
-
+  const researchRateMult = researched ? 1.25 : 1.0;
   const excessPower = (ts.powerProduced || 0) - (ts.powerConsumed || 0);
   const heliosTier =
     ts.faction === 'aurelia'
@@ -308,26 +362,16 @@ export function computeTeamFacilityCaps(sim: Simulation, team: number, type: Fac
       : 0;
   const heliosRateMult = heliosTier >= 2 ? 1.2 : heliosTier === 1 ? 1.1 : 1.0;
   const rustbornRateMult = type === 'extractor' && ts.faction === 'rustborn' ? 1.15 : 1.0;
-  const glassbonePurityAdd =
-    type === 'refinery' && ts.faction === 'glassbone' ? 0.2 + Math.min(2, maxHarmonicTier) * 0.05 : 0;
-  const purityMult = 1.0 + researchPurityAdd + glassbonePurityAdd;
-
-  const logBoost = sim.strategy?.getLogisticsBoost?.(team) ?? 1.0;
-  const econSpeedMult =
-    (sim.relics?.getTeamBonuses?.(team)?.yieldMult ?? 1.0) *
-    logBoost *
-    (sim.doomsday?.getEconomyYieldMult?.() ?? 1.0) *
-    (typeof sim._getUnfairAiMult === 'function' ? sim._getUnfairAiMult(team, 'incomeMult') : 1.0);
   const powerFactor = ts.powerFactor ?? (ts.lowPower ? (ts.faction === 'rustborn' ? 0.8 : 0.5) : 1.0);
 
   const hopperMult = hasLogistics ? 1.5 : 1.0;
   const unloadMult = hasLogistics ? 0.65 : 1.0;
   let processCap = 0;
-  let rawCap = type === 'extractor' && hasYard ? BASE_RAW_SCRAP_BUFFER : 0;
-  const slots: FacilitySlotInfo[] = [];
 
   for (let rank = 0; rank < online.length; rank++) {
     const b = online[rank];
+    // The inspector needs the same rank as the full list but only one rate.
+    if (inspectedId !== undefined && b.id !== inspectedId) continue;
     const tier = clamp(b.yardTier || 1, 1, 3);
     const spec = FACILITY_TIERS[type][tier] || FACILITY_TIERS[type][1];
     const baseWeight = rank < FACILITY_DR_WEIGHTS.length ? FACILITY_DR_WEIGHTS[rank] : FACILITY_DR_FLOOR;
@@ -353,11 +397,10 @@ export function computeTeamFacilityCaps(sim: Simulation, team: number, type: Fac
       econSpeedMult *
       powerFactor;
     const slotRawCap = Math.round(spec.rawCap * hopperMult);
-    const slotUnloadTime = Math.round(spec.unloadTime * unloadMult * 100) / 100;
 
     processCap += effectiveRate;
     rawCap += slotRawCap;
-    slots.push({
+    slots?.push({
       buildingId: b.id,
       type,
       tier,
@@ -366,12 +409,20 @@ export function computeTeamFacilityCaps(sim: Simulation, team: number, type: Fac
       baseRate: spec.processRate,
       effectiveRate,
       rawCap: slotRawCap,
-      unloadTime: slotUnloadTime,
+      unloadTime: Math.round(spec.unloadTime * unloadMult * 100) / 100,
       online: true,
     });
   }
 
-  return { type, processCap, rawCap, purityMult, slots };
+  return { processCap, rawCap, purityMult };
+}
+
+export function computeTeamFacilityCaps(sim: Simulation, team: number, type: FacilityType): TeamFacilityCaps {
+  const slots: FacilitySlotInfo[] = [];
+  if (!sim.teams?.[team]) return { type, processCap: 0, rawCap: 0, purityMult: 1.0, slots };
+  const facilities = collectFacilities(sim, team, type);
+  const totals = tallyFacilities(sim, team, type, facilities, getEconomyYield(sim, team), slots);
+  return { type, processCap: totals.processCap, rawCap: totals.rawCap, purityMult: totals.purityMult, slots };
 }
 
 export function getFacilitySlotInfo(
@@ -379,12 +430,14 @@ export function getFacilitySlotInfo(
   building: SimBuildingState | null | undefined
 ): FacilitySlotInfo | null {
   if (!building || (building.type !== 'refinery' && building.type !== 'extractor')) return null;
-  const type = building.type;
-  const caps = computeTeamFacilityCaps(sim, building.team, type);
-  const found = caps.slots.find((s) => s.buildingId === building.id);
-  if (found) return found;
-
-  const ts = sim.teams?.[building.team];
+  const { team, type } = building;
+  const ts = sim.teams?.[team];
+  if (ts) {
+    const slots: FacilitySlotInfo[] = [];
+    const facilities = collectFacilities(sim, team, type);
+    tallyFacilities(sim, team, type, facilities, getEconomyYield(sim, team), slots, building.id);
+    if (slots.length) return slots[0];
+  }
   const hasLogistics = Boolean(ts?.research?.has('upg_logistics_net'));
   const tier = clamp(building.yardTier || 1, 1, 3);
   const spec = FACILITY_TIERS[type][tier] || FACILITY_TIERS[type][1];
@@ -402,11 +455,16 @@ export function getFacilitySlotInfo(
   };
 }
 
-function syncTeamFacilityCaps(sim: Simulation, team: number): void {
+function syncTeamFacilityCaps(
+  sim: Simulation,
+  team: number,
+  yieldMult = getEconomyYield(sim, team),
+  facilities = collectFacilities(sim, team)
+): void {
   const ts = sim.teams[team];
   if (!ts) return;
-  const vtxCaps = computeTeamFacilityCaps(sim, team, 'refinery');
-  const scrapCaps = computeTeamFacilityCaps(sim, team, 'extractor');
+  const vtxCaps = tallyFacilities(sim, team, 'refinery', facilities, yieldMult);
+  const scrapCaps = tallyFacilities(sim, team, 'extractor', facilities, yieldMult);
   ts.rawVtxCap = vtxCaps.rawCap;
   ts.vtxProcessCap = vtxCaps.processCap;
   ts.vtxPurityMult = vtxCaps.purityMult;
@@ -1108,9 +1166,12 @@ export const economyMethods = {
       let normalSmelters = 0;
       let overpressureSmelters = 0;
       let siphonPowerSum = 0;
+      const facilities = createFacilityRoster();
       for (let i = 0; i < this.buildings.length; i++) {
         const b = this.buildings[i];
-        if (!b || b.hp <= 0 || b.team !== t || b.poweredOff || (b.buildProgress ?? 1.0) < 1.0) continue;
+        if (!b || b.hp <= 0 || b.team !== t || (b.buildProgress ?? 1.0) < 1.0) continue;
+        collectFacility(facilities, b);
+        if (b.poweredOff) continue;
         if (b.type === 'yard') {
           hasYard = true;
         } else if (b.type === 'extractor') {
@@ -1153,13 +1214,8 @@ export const economyMethods = {
         }
       }
       const docSalMult = this.strategy?.getDoctrineBonuses?.(t)?.salvageMult ?? 1.0;
-      const logBoost = this.strategy?.getLogisticsBoost?.(t) ?? 1.0;
-      const yieldMult =
-        (this.relics?.getTeamBonuses?.(t)?.yieldMult ?? 1.0) *
-        logBoost *
-        (this.doomsday?.getEconomyYieldMult?.() ?? 1.0) *
-        this._getUnfairAiMult(t, 'incomeMult');
-      syncTeamFacilityCaps(this, t);
+      const yieldMult = getEconomyYield(this, t);
+      syncTeamFacilityCaps(this, t, yieldMult, facilities);
 
       ts.alloyIncome = rate * yieldMult * docSalMult;
       const gained = ts.alloyIncome * dt;
