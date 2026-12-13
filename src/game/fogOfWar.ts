@@ -23,6 +23,7 @@ const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x04030201]).buffer)[0]
 const PACKED_FOG_UNEXPLORED = 0xff000000 >>> 0;
 const PACKED_FOG_EXPLORED = 0xff737373 >>> 0;
 const PACKED_FOG_VISIBLE = 0xffffffff >>> 0;
+const VISIBLE_BYTES = 0x02020202;
 
 // Reuse an aligned word view until a restore or an observer replaces the byte grid.
 const packedGrids = new WeakMap<Uint8Array, Uint32Array>();
@@ -42,11 +43,26 @@ export function decayVisibility(grid: Uint8Array): void {
   let i = 0;
   const words = packedGrid(grid);
   if (words) {
-    for (let j = 0; j < words.length; j++) {
-      const w = words[j];
-      if (w & 0x02020202) words[j] = (w | (w >>> 1)) & 0x01010101;
+    // A team sees only a fraction of the board. Skip 32 tiles at once
+    // where only memory and shroud remain. Handle the tail as bytes.
+    let j = 0;
+    for (; j + 8 <= words.length; j += 8) {
+      const combined =
+        words[j] |
+        words[j + 1] |
+        words[j + 2] |
+        words[j + 3] |
+        words[j + 4] |
+        words[j + 5] |
+        words[j + 6] |
+        words[j + 7];
+      if (!(combined & VISIBLE_BYTES)) continue;
+      for (let k = j; k < j + 8; k++) {
+        const w = words[k];
+        if (w & VISIBLE_BYTES) words[k] = (w | (w >>> 1)) & 0x01010101;
+      }
     }
-    i = words.length * 4;
+    i = j * 4;
   }
   for (; i < grid.length; i++) if (grid[i] === FOG_VISIBLE) grid[i] = FOG_EXPLORED;
 }
@@ -138,7 +154,7 @@ export class FogOfWar {
           for (; i + 4 <= end; i += 4) {
             const w = words[i >>> 2];
             newlyExplored |= (w - 0x01010101) & ~w & 0x80808080;
-            words[i >>> 2] = 0x02020202;
+            words[i >>> 2] = VISIBLE_BYTES;
           }
         }
         for (; i < end; i++) {

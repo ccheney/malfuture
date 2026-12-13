@@ -671,6 +671,22 @@ test('fog decay and texture publication match the scalar result on full grids, t
   assert.deepEqual(grid, Uint8Array.of(2, 0, 1, 1, 1, 0, 1));
 });
 
+test('fog decay catches an isolated visible tile in every byte of a block and its tail', () => {
+  const storage = new Uint8Array(4 + 75 + 4).fill(77);
+  const grid = storage.subarray(4, -4);
+  for (let i = 0; i < grid.length; i++) {
+    grid.fill(1);
+    grid[i] = 2;
+    grid[(i + 3) % grid.length] = 0;
+    const expected = grid.slice();
+    expected[i] = 1;
+    decayVisibility(grid);
+    assert.deepEqual(grid, expected);
+  }
+  assert.equal(storage[3], 77);
+  assert.equal(storage[storage.length - 4], 77);
+});
+
 test('fog scanlines reveal exactly the circle and advance exploration once per new area', () => {
   const size = 19;
   const fog = new FogOfWar(size);
