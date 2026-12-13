@@ -23,6 +23,7 @@ import {
   type SignageState,
 } from '../htmlSignageAtlas.js';
 import { sampleTileFogState } from './groundLayers.js';
+import { ClipPlanes } from './propCulling.js';
 import { writeFxVertex } from './subRendererCommon.js';
 import {
   HAZARD_BOARD_RADIUS,
@@ -1430,6 +1431,7 @@ export class SignagePass {
   _quadsScratch: SignageQuad[];
   _quadsPool: SignageQuad[];
   _visibleLiveSlots: Set<number>;
+  private readonly clip = new ClipPlanes();
   lastQuadCount: number;
 
   constructor(gl: GLContextLike) {
@@ -1552,9 +1554,12 @@ export class SignagePass {
       atlas.setVisibleSlots(visibleLiveSlots);
     }
 
-    this.lastQuadCount = quads.length;
+    this.lastQuadCount = 0;
     if (quads.length === 0) return;
 
+    // Keep the selection budget, fog memories and atlas refreshes independent of the clip test.
+    const clip = camera?.viewProj ? this.clip : null;
+    if (clip && camera) clip.update(camera.viewProj);
     const verts = this._verts;
     const indices = this._indices;
     let vBase = 0;
@@ -1565,6 +1570,13 @@ export class SignagePass {
       const q = quads[i];
       const dx = q.rx * q.hw;
       const dz = q.rz * q.hw;
+      const xL = q.cx - dx;
+      const xR = q.cx + dx;
+      const zL = q.cz - dz;
+      const zR = q.cz + dz;
+      const yT = q.cy + q.hh;
+      const yB = q.cy - q.hh;
+      if (clip && !clip.intersectsQuad(xL, yT, zL, xR, yT, zR, xR, yB, zR, xL, yB, zL)) continue;
       const [u0, v0, u1, v1] = q.uv;
       const tr = q.tint[0];
       const tg = q.tint[1];
@@ -1578,12 +1590,6 @@ export class SignagePass {
         Math.max(0, Math.floor(q.animMode ?? 0)) * 100;
       const emissive = q.emissive;
       const seed = q.seed;
-      const xL = q.cx - dx;
-      const xR = q.cx + dx;
-      const zL = q.cz - dz;
-      const zR = q.cz + dz;
-      const yT = q.cy + q.hh;
-      const yB = q.cy - q.hh;
 
       // TL (u0, v0), TR (u1, v0), BR (u1, v1), BL (u0, v1)
       writeFxVertex(verts, vFloat, xL, yT, zL, u0, v0, tr, tg, tb, packedFlagsX, emissive, seed, nx, 0, nz);
@@ -1605,6 +1611,8 @@ export class SignagePass {
       vBase += 4;
     }
 
+    if (!iIdx) return;
+    this.lastQuadCount = iIdx / 6;
     this.batch.update(verts, vBase, indices, iIdx);
 
     gl.useProgram(program);

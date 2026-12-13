@@ -750,6 +750,43 @@ test('WebMCP geography: no numeric ids, no vignettes that mirror sites, bounded 
 // ============================================================================
 // #96 Reactive signs: one writer, real update() then draw() order
 // ============================================================================
+test('a sign crossing the screen edge stays visible and clipped signs keep their atlas slots', async () => {
+  const { SignagePass } = await import('../src/engine/render/signagePass.js');
+  const gl = createProxySignageGl({ omitCreateTexture: true });
+  const pass = new SignagePass(gl);
+  const viewProj = Float32Array.of(1, 0, 0, 0, 0, 0.1, 0, 0, 0, 0, 0.1, 0, 0, 0, 0, 1);
+  let slots: number[] = [];
+  const opts = {
+    program: { _uniforms: {} },
+    atlas: {
+      enabled: true,
+      texture: {},
+      setVisibleSlots: (live: Set<number>) => {
+        slots = [...live];
+      },
+    },
+    staticProps: [
+      { type: 'monorailStation', x: 2, y: 0, z: 0 },
+      { type: 'substationRelayTower', x: 8, y: 0, z: 0 },
+    ],
+    camera: { viewProj },
+    ignoreFog: true,
+  } as unknown as Parameters<typeof pass.draw>[0];
+  pass.draw(opts);
+  assert.equal(pass.lastQuadCount, 1);
+  assert.equal(slots.length, 2);
+  const firstSlots = slots;
+  viewProj[12] = 20;
+  pass.draw(opts);
+  assert.equal(pass.lastQuadCount, 0);
+  assert.deepEqual(slots, firstSlots);
+  viewProj[12] = 0;
+  viewProj[0] = 0.1;
+  pass.draw(opts);
+  assert.equal(pass.lastQuadCount, 2);
+  pass.dispose();
+});
+
 test('reactive signs: a landmark captured in fog paints nothing new; once seen, POWER LOST is painted; own brownout is LOW PWR (#96)', async () => {
   const { HtmlSignageAtlas, extractSignageStateFromSim } = await import('../src/engine/htmlSignageAtlas.js');
   const { SignagePass } = await import('../src/engine/render/signagePass.js');
