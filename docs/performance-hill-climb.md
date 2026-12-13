@@ -91,8 +91,35 @@ The following experiments used temporary instrumented builds on an Apple M5 Max.
 - The gameplay driver uses the local development build's named `frame` callback. It advances its timestamps at 60 Hz, skips the intro and warms 65 frames. Chrome controls delivery. The full callback duration includes any 20 Hz simulation ticks that fell on that frame. The render interval includes the HUD and minimap. Chrome's page task, style and layout counters span the sampling window and overlap these timings. None of them measure GPU completion or displayed FPS.
 - Use `node tools/measure-geometry.mjs --all` on each build to compare generated data before upload. Compare hashes within each engine. Even [ECMAScript's definition of Math.hypot](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.hypot) allows different approximations, so replacing a distance calculation with an algebraic equivalent can change a route, a turn or the last bit of a vertex.
 - Use `node tools/measure-render.mjs helios_commons --stress --advance --images` for a moving crowd. Hash all three G-buffer attachments and the final composited frames. Repeat on `six_sector_ring`, then omit `--stress` for ordinary matches. Remove `--images` for timing to avoid the additional composited-frame readbacks. Run against a complete checkout with `robots.txt`. If the dev server serves the main page instead, the extra game loop invalidates the timing.
+- Add `--signage` to include live street signs, their buffer traffic and an extra set of hashes after the overlays. The sign atlas uses the Canvas2D path and a fixed 60 Hz update clock for repeatability. The gameplay benchmark exercises the browser's normal atlas selection. Upload counts and bytes cover `bufferSubData` calls. Texture transfers and driver-internal copies are outside these counters.
 - Use `node tools/measure-intro-frames.mjs --maps rustbasin,blackout_megaplex` to distinguish synchronous launch work, animation callback gaps, shader compilation and GPU time. Keep the browser, resolution, quality settings and graphics backend fixed across comparisons.
 - Look for transient allocations with [Chrome's sampling heap profiler](https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/js_protocol.pdl). Include objects collected by minor and major GC, warm the same camera first and compare equal frame counts. These are statistical estimates of allocated bytes. They cannot measure a memory leak or a frame rate improvement by themselves. Disable profiling when collecting timings.
+
+### What changed in the renderer
+
+Each comparison isolates a change or group of related changes. Times are in milliseconds per workload, rounded to a tenth. Node and Bun each ran the same inputs against their own reference. The drawing tests here stop before the graphics driver. Costs overlap, so these differences cannot be added or interpreted as frame times.
+
+| Work timed | Workload | Node before → after | Bun before → after |
+| --- | --- | ---: | ---: |
+| Build CPU models | Full library, six fresh builds | 456.8 → 290.7 | 342.5 → 309.6 |
+| Build map rims | Three maps, same geometry runs | 117.3 → 69.6 | 106.5 → 83.0 |
+| Find visible scenery and stage changed rows | 432 camera positions per map on Helios, Blackout and Rustbasin | 66.7 → 48.2 | 38.6 → 30.0 |
+| Pose model parts with shared parent transforms | 600 animated units over 700 frames | 317.3 → 287.1 | 281.9 → 262.4 |
+| Pack entity instances | 600 units, 6.68 million parts | 143.9 → 102.8 | 164.9 → 98.3 |
+| Select and stage instance rows | Same run, 190,762 simulated uploads | 117.0 → 66.7 | 77.8 → 41.7 |
+| Place weather particles | 13,000 frames, deterministic wind and wrapping | 151.7 → 100.2 | 107.7 → 77.4 |
+| Populate the particle pool | Same run, direct writes into recycled slots | 50.2 → 38.1 | 52.4 → 33.7 |
+| Build vehicle tracks | 5,200 frames with a 900-mark pool | 213.6 → 143.6 | 267.9 → 162.7 |
+| Gather lights | 10,500 views on Blackout, Helios and Rustbasin, half with fog | 207.5 → 113.3 | 181.4 → 128.9 |
+| Collect sign quads | Same views, including changing exploration | 402.3 → 221.6 | 330.1 → 210.1 |
+
+**Geometry and shadows.** Reusable double-precision storage keeps coordinates intact until vertex packing. Model primitives and mesh merges reuse rotations. The comparison checks the resulting bytes before upload. An outline mesh now shares vertices with identical position bits across material seams. The eight outline copies benefited most at wide angles, with median GPU time down 2.3–3.7% in four interleaved Helios and Ring comparisons. Gains at other distances were less consistent. Keeping a compact mesh for the shadow pass as well cost over 700 KiB in the tested matches for little extra benefit. The outline-only variant used about 223 KiB.
+
+**Buffer lifetime.** Entity submissions retain a copy of uploaded rows. Matching camera and shadow lists share a transform stream. If the lists differ, the shadow buffer needs only 12 floats per transform. A separate 2,400-unit replay compared the exact resident data through 249,820 uploads. In a moving 1080p Helios view with 480 extra units, Chrome's allocation sampler attributed about 423 MiB to rendering over 220 frames before material and instance reuse and 372 MiB after it. The corresponding earlier sample, before the work on emitter callbacks and animation transforms, was about 448 MiB. These are cumulative transient allocations.
+
+**Visibility and memory.** The camera and the light have different visibility tests. Moving a rejected part ahead of another can also change tie order, so keep per-pass draw order stable. A light beyond the distance limit now skips appearance lookup. Sign mounts reuse their atlas keys and read the current slot. Each sign samples power and district influence only while its own tile is visible. The GPU clip test runs after updating sign memories and visible atlas slots. A four-map replay checked the light buffers, sign descriptors and memories at all 2,160 frames while changing fog, damage, mount transforms and atlas availability.
+
+**Browser work.** Reading [layout-dependent dimensions](https://developer.mozilla.org/en-US/docs/Web/API/Element/clientWidth) after HUD changes can [force a synchronous layout](https://web.dev/articles/avoid-large-complex-layouts-and-layout-thrashing). The outline pass uses the [observed canvas size](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/contentRect). The HUD defers font setup until a visible popup needs it. Removing only the width read shifted the work to the HUD. With both changes, a 390-frame high-quality trial after 65 warm-up frames saw style recalculations fall from 791 to 401 in Blackout and 802 to 412 on Helios. For each run, average the render times and take the median across four pairs per scene. That measure fell from 2.49 to 2.07 ms in Blackout and from 2.85 to 2.72 ms on Helios. Total page task time fell about 4% and 2%. A separate guard against repeated HUD attribute writes cut style calculation time by 18–23% in two trials with little change to whole-frame timing.
 
 ## Research and application
 
