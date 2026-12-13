@@ -85,6 +85,8 @@ function hash01(n: number): number {
   return s - Math.floor(s);
 }
 
+const WEATHER_SPAN = 64;
+
 // The offsets are a function of the particle index alone. Keep the original
 // double precision so a cache hit cannot change a wrap or splash threshold.
 function weatherSamples(
@@ -95,8 +97,8 @@ function weatherSamples(
 ): Float64Array {
   const samples = new Float64Array(count * 3);
   for (let i = 0; i < count; i++) {
-    samples[i * 3] = hash01(i * x[0] + x[1]);
-    samples[i * 3 + 1] = hash01(i * z[0] + z[1]);
+    samples[i * 3] = hash01(i * x[0] + x[1]) * WEATHER_SPAN;
+    samples[i * 3 + 1] = hash01(i * z[0] + z[1]) * WEATHER_SPAN;
     samples[i * 3 + 2] = hash01(i * phase[0] + phase[1]);
   }
   return samples;
@@ -256,7 +258,9 @@ function resolveAmbientBoundsLimits(bounds: CullBounds | null | undefined): [num
   return bounds ? [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ] : [-1e9, 1e9, -1e9, 1e9];
 }
 
-function wrapWeatherAxis(drift: number, center: number, span: number, halfSpan: number): number {
+function wrapWeatherAxis(drift: number, center: number): number {
+  const span = WEATHER_SPAN,
+    halfSpan = span * 0.5;
   return center + ((((drift - center + halfSpan) % span) + span) % span) - halfSpan;
 }
 
@@ -1137,8 +1141,6 @@ export const particlePoolMethods = {
 
     const cx = camera.targetX ?? 80;
     const cz = camera.targetZ ?? 80;
-    const span = 64.0;
-    const halfSpan = span * 0.5;
     const baseY = this.sampleTerrainHeight(cx, cz);
 
     const isRain = type === 'rain' || type === 'downpour';
@@ -1166,12 +1168,10 @@ export const particlePoolMethods = {
       const slantZ = wz * 0.085 || 0.08;
 
       for (let i = 0; i < count; i++) {
-        const h1 = samples[i * 3];
-        const h2 = samples[i * 3 + 1];
-        const h3 = samples[i * 3 + 2];
-        const px = wrapWeatherAxis(h1 * span + wx * 0.55 * time, cx, span, halfSpan);
-        const pz = wrapWeatherAxis(h2 * span + wz * 0.55 * time, cz, span, halfSpan);
-        const phase = (time * (fallSpd / skyH) + h3) % 1.0;
+        const offset = i * 3;
+        const px = wrapWeatherAxis(samples[offset] + wx * 0.55 * time, cx);
+        const pz = wrapWeatherAxis(samples[offset + 1] + wz * 0.55 * time, cz);
+        const phase = (time * (fallSpd / skyH) + samples[offset + 2]) % 1.0;
         const py = baseY + (1.0 - phase) * skyH;
 
         this._pushGroundLine(
@@ -1224,18 +1224,11 @@ export const particlePoolMethods = {
       const windPush = type === 'blizzard' ? 0.95 : 0.42;
 
       for (let i = 0; i < count; i++) {
-        const h1 = samples[i * 3];
-        const h2 = samples[i * 3 + 1];
-        const h3 = samples[i * 3 + 2];
+        const offset = i * 3;
         const swirl = Math.sin(time * 2.2 + i * 1.7) * (type === 'blizzard' ? 1.4 : 0.7);
-        const px = wrapWeatherAxis(h1 * span + wx * windPush * time + swirl, cx, span, halfSpan);
-        const pz = wrapWeatherAxis(
-          h2 * span + wz * windPush * time + Math.cos(time * 1.9 + i) * 0.6,
-          cz,
-          span,
-          halfSpan
-        );
-        const phase = (time * (fallSpd / skyH) + h3) % 1.0;
+        const px = wrapWeatherAxis(samples[offset] + wx * windPush * time + swirl, cx);
+        const pz = wrapWeatherAxis(samples[offset + 1] + wz * windPush * time + Math.cos(time * 1.9 + i) * 0.6, cz);
+        const phase = (time * (fallSpd / skyH) + samples[offset + 2]) % 1.0;
         const py = baseY + (1.0 - phase) * skyH;
         const sz = (0.09 + (i % 4) * 0.032) * (type === 'blizzard' ? 1.2 : 1.0);
 
@@ -1265,14 +1258,12 @@ export const particlePoolMethods = {
       const dirZ = (wz / wLen) * lenScale;
 
       for (let i = 0; i < count; i++) {
-        const h1 = samples[i * 3];
-        const h2 = samples[i * 3 + 1];
-        const h3 = samples[i * 3 + 2];
-        const driftX = h1 * span + wx * 1.35 * time;
-        const driftZ = h2 * span + wz * 1.35 * time;
-        const px = cx + ((((driftX - cx + halfSpan) % span) + span) % span) - halfSpan;
-        const pz = cz + ((((driftZ - cz + halfSpan) % span) + span) % span) - halfSpan;
-        const py = this.sampleTerrainHeight(px, pz) + 0.6 + h3 * 7.5;
+        const offset = i * 3;
+        const driftX = samples[offset] + wx * 1.35 * time;
+        const driftZ = samples[offset + 1] + wz * 1.35 * time;
+        const px = wrapWeatherAxis(driftX, cx);
+        const pz = wrapWeatherAxis(driftZ, cz);
+        const py = this.sampleTerrainHeight(px, pz) + 0.6 + samples[offset + 2] * 7.5;
         this._pushGroundLine(
           px,
           py,
