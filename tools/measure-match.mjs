@@ -193,6 +193,12 @@ function worldHashes() {
 
 const milliseconds = {};
 for (const [key, times] of samples) {
+  // Keep the first-use spike visible without trimming it out of the distribution.
+  const firstTick = times[0];
+  let maxAfterFirst = 0;
+  if (key === 'step') {
+    for (let i = 1; i < times.length; i++) maxAfterFirst = Math.max(maxAfterFirst, times[i]);
+  }
   times.sort((a, b) => a - b);
   const at = (p) => times[Math.ceil(times.length * p) - 1];
   milliseconds[key] = {
@@ -202,7 +208,11 @@ for (const [key, times] of samples) {
     p95: at(0.95),
     p99: at(0.99),
     max: at(1),
-    ...(key === 'step' && { overBudget: times.filter((time) => time > SIM_DT * 1000).length }),
+    ...(key === 'step' && {
+      firstTick,
+      ...(times.length > 1 && { maxAfterFirst }),
+      overBudget: times.filter((time) => time > SIM_DT * 1000).length,
+    }),
   };
 }
 const result = {

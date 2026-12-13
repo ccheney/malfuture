@@ -42,6 +42,9 @@ if (selected.some((name) => !Object.hasOwn(scenarios, name)) || new Set(selected
 function metrics(times) {
   const result = Object.fromEntries(Object.entries(times).map(([name, entry]) => [name, entry.total]));
   for (const key of ['median', 'p95', 'p99', 'max', 'overBudget']) result[key] = times.step[key];
+  for (const key of ['firstTick', 'maxAfterFirst']) {
+    if (Object.hasOwn(times.step, key)) result[key] = times.step[key];
+  }
   if (times.client) result.clientP95 = times.client.p95;
   if (times.pack) result.network = result.pack + result.rebuild + result.encode + result.decode + result.receive;
   for (const [key, value] of Object.entries(result)) {
@@ -80,6 +83,8 @@ for (const name of selected) {
     }
   }
   const summary = {};
+  deepStrictEqual(Object.keys(measurements.before[0]), Object.keys(measurements.after[0]),
+    'Use the same benchmark driver for both builds');
   for (const key of Object.keys(measurements.before[0])) {
     summary[key] = summarizePairs(measurements.before.map((m) => m[key]), measurements.after.map((m) => m[key]));
   }
