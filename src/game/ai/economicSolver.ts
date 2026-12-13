@@ -921,6 +921,8 @@ export class AIEconomicSolver {
     const gh = geoDef?.h || 3;
     const halfW = gw * TILE_SIZE * 0.5;
     const halfH = gh * TILE_SIZE * 0.5;
+    const sources = this.sim.getInfluenceSources?.(this.team);
+    const footprint = resolveBuildingDef('geotap', this._getFactionId()) || geoDef;
     let bestSpot: { tx: number; tz: number } | null = null;
     let bestDist = Infinity;
 
@@ -929,6 +931,26 @@ export class AIEconomicSolver {
       if (this._isVentTapped(v, myBuildings, perceptionSnap)) continue;
       const centerTx = Math.floor(v.x / TILE_SIZE);
       const centerTz = Math.floor(v.z / TILE_SIZE);
+
+      // Reject the whole search only when every possible placement center
+      // misses all influence disks. With no sources placement is unrestricted.
+      if (sources?.length) {
+        const minX = centerTx - gw + footprint.w * 0.5;
+        const minZ = centerTz - gh + footprint.h * 0.5;
+        const maxX = centerTx + 1 + footprint.w * 0.5;
+        const maxZ = centerTz + 1 + footprint.h * 0.5;
+        let reachable = false;
+        for (let k = 0; k < sources.length; k++) {
+          const { tx, tz, radiusTiles } = sources[k];
+          const dx = Math.max(0, minX - tx, tx - maxX);
+          const dz = Math.max(0, minZ - tz, tz - maxZ);
+          if (radiusTiles == null || dx * dx + dz * dz <= radiusTiles * radiusTiles) {
+            reachable = true;
+            break;
+          }
+        }
+        if (!reachable) continue;
+      }
 
       for (let dz = -gh; dz <= 1; dz++) {
         for (let dx = -gw; dx <= 1; dx++) {

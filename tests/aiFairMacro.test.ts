@@ -33,6 +33,42 @@ function placeValid(sim: Simulation, solver: AIEconomicSolver, team: number, typ
   return b;
 }
 
+test('geotap search skips unreachable vents but keeps tangent centers and unrestricted placement', () => {
+  const sources = [
+    { tx: 1, tz: 1, radiusTiles: 12 },
+    { tx: 46.49, tz: 48.5, radiusTiles: 2 },
+  ];
+  let checks = 0;
+  const solver = new AIEconomicSolver(
+    {
+      getInfluenceSources: () => sources,
+      canPlaceBuilding: (_team, _type, x, z) => {
+        checks++;
+        return x === 47 && z === 47;
+      },
+    },
+    1
+  );
+  const vent = {
+    id: 1,
+    x: 50 * TILE_SIZE,
+    z: 50 * TILE_SIZE,
+    tx: 50,
+    tz: 50,
+    radius: 5,
+    suppressed: false,
+    tappedByTeam: -1,
+    lastSeen: 0,
+  };
+  const search = () => solver._findUntappedGeoVentSpot([], { knownGeoVents: [vent] });
+  assert.equal(search(), null);
+  assert.equal(checks, 0);
+  sources[1].tx = 46.5;
+  assert.deepEqual(search(), { tx: 47, tz: 47 });
+  sources.length = 0;
+  assert.deepEqual(search(), { tx: 47, tz: 47 });
+});
+
 test('AI_DIFFICULTIES keeps fair tiers strictly 1.0x with tuned Hard/Brutal trainer caps and harass timers', () => {
   for (const diff of ['easy', 'normal', 'hard', 'brutal'] as const) {
     const cfg = AI_DIFFICULTIES[diff];
