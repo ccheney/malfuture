@@ -253,6 +253,8 @@ export interface Wave2TrackMark {
   hw: number;
   sideX?: number;
   sideZ?: number;
+  packedFrame?: number;
+  packedRow?: number;
   col: Wave2RgbColor;
   life: number;
   maxLife: number;
@@ -1495,6 +1497,7 @@ export class Wave2Renderer extends SubRendererBase<
       const distance = Math.hypot(mx, mz) || 1;
       mark.sideX = (-mz / distance) * treadWidth;
       mark.sideZ = (mx / distance) * treadWidth;
+      mark.packedFrame = mark.packedRow = -1;
       if (full) this._trackCursor = (this._trackCursor + 1) % MAX_TRACK_MARKS;
       else this._tracks.push(mark);
     }

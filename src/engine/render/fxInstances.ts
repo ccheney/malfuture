@@ -49,14 +49,39 @@ export abstract class InstancedQuadBatch {
 export class FxQuads {
   count = 0;
   data = new Float32Array(FX_QUAD_FLOATS * 256);
+  frame = 0;
+  sameView = false;
+  retained = 0;
   private readonly clip = new ClipPlanes();
   private culling = false;
   private rejected = 0;
 
   begin(viewProj?: Float32Array | null): void {
-    this.count = this.rejected = 0;
+    this.frame++;
+    this.count = this.rejected = this.retained = 0;
+    const changed = viewProj ? this.clip.update(viewProj) : false;
+    this.sameView = !!viewProj === this.culling && !changed;
     this.culling = !!viewProj;
-    if (viewProj) this.clip.update(viewProj);
+  }
+
+  // The caller verified the same geometry, view and material in this slot
+  // last frame. A shared colour array can still have changed in place.
+  retain(row: number, rgb: ArrayLike<number>): boolean {
+    if (row < 0) {
+      this.rejected++;
+      return true;
+    }
+    if (row !== this.count) return false;
+    const o = row * FX_QUAD_FLOATS + 12;
+    if (
+      !Object.is(this.data[o], Math.fround(rgb[0])) ||
+      !Object.is(this.data[o + 1], Math.fround(rgb[1])) ||
+      !Object.is(this.data[o + 2], Math.fround(rgb[2]))
+    )
+      return false;
+    if (this.retained === row) this.retained++;
+    this.count++;
+    return true;
   }
 
   // Offscreen lines still consume their share of marker and catenary budgets.
@@ -152,6 +177,9 @@ export class FxQuads {
 export class FxQuadBatch extends InstancedQuadBatch {
   private readonly instances: WebGLBuffer | null;
   private capacity = STRIDE;
+  private lastData: Float32Array | null = null;
+  private lastFrame = -1;
+  private lastCount = 0;
 
   constructor(gl: WebGL2RenderingContext) {
     super(gl, 0);
@@ -176,7 +204,13 @@ export class FxQuadBatch extends InstancedQuadBatch {
       this.capacity = quads.data.byteLength;
       gl.bufferData(gl.ARRAY_BUFFER, this.capacity, gl.DYNAMIC_DRAW);
     }
-    uploadBufferSlice(gl, quads.data, quads.count * FX_QUAD_FLOATS);
+    // A missed draw, different stream or buffer growth breaks residency.
+    const first =
+      this.lastData === quads.data && this.lastFrame === quads.frame - 1 ? Math.min(this.lastCount, quads.retained) : 0;
+    uploadBufferSlice(gl, quads.data, (quads.count - first) * FX_QUAD_FLOATS, first * FX_QUAD_FLOATS);
+    this.lastData = quads.data;
+    this.lastFrame = quads.frame;
+    this.lastCount = quads.count;
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     this.drawInstances(quads.count);
     if (stats) {
@@ -188,6 +222,7 @@ export class FxQuadBatch extends InstancedQuadBatch {
 
   override dispose(): void {
     super.dispose();
+    this.lastData = null;
     this.gl.deleteBuffer(this.instances);
   }
 }

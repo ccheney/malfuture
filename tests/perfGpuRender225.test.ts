@@ -936,6 +936,53 @@ test('FX clipping keeps crossing and edge quads in blend order and preserves mar
   assert.equal(quads.count, 1);
 });
 
+test('FX uploads reuse only the contiguous prefix resident in this batch on the previous draw', () => {
+  const uploads: number[][] = [];
+  const { gl, calls } = createMockGl({
+    bufferSubData(_target: number, offset: number, _data: Float32Array, first: number, length: number) {
+      uploads.push([offset, first, length]);
+    },
+  });
+  const batch = new FxQuadBatch(gl);
+  const quads = new FxQuads();
+  const row = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 8] as const;
+  const reuse = () => {
+    quads.begin();
+    assert.equal(quads.retain(0, [1, 0, 0]), true);
+  };
+  const stride = FX_QUAD_FLOATS;
+  quads.begin();
+  quads.emit(...row);
+  batch.draw(quads);
+  assert.deepEqual(uploads.pop(), [0, 0, stride]);
+  reuse();
+  batch.draw(quads);
+  assert.equal(uploads.length, 0);
+  reuse();
+  quads.emit(...row);
+  batch.draw(quads);
+  assert.deepEqual(uploads.pop(), [4 * stride, stride, stride]);
+  reuse();
+  reuse();
+  batch.draw(quads);
+  assert.deepEqual(uploads.pop(), [0, 0, stride]);
+  reuse();
+  for (let i = 0; i < 256; i++) quads.emit(...row);
+  batch.draw(quads);
+  assert.deepEqual(uploads.pop(), [0, 0, 257 * stride]);
+  const other = new FxQuads();
+  other.begin();
+  other.emit(...row);
+  batch.draw(other);
+  reuse();
+  batch.draw(quads);
+  assert.deepEqual(uploads, [
+    [0, 0, stride],
+    [0, 0, stride],
+  ]);
+  assert.equal(calls.drawInstanced.length, 7);
+});
+
 test('FX quad growth, draw order and live instance ranges preserve corner and material data', () => {
   const uploads: Float32Array[] = [];
   const divisors: number[] = [];
