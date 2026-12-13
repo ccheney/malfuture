@@ -1457,6 +1457,17 @@ export const combatMethods = {
   },
 };
 
+// Distant secondary targets usually miss on one axis. Returning infinity
+// makes an out-of-range score lose even when no candidate has won yet.
+function distanceInRange(target: { x: number; z: number }, x: number, z: number, min: number, max: number): number {
+  const dx = target.x - x;
+  if (Math.abs(dx) > max) return Infinity;
+  const dz = target.z - z;
+  if (Math.abs(dz) > max) return Infinity;
+  const d = Math.hypot(dx, dz);
+  return d >= min && d <= max ? d : Infinity;
+}
+
 // Keep the building visitor's captured scores out of the unit scan. Units
 // always win. Structures and drones compete before garrisons and guards.
 function findSecondaryTarget(
@@ -1500,13 +1511,10 @@ function findSecondaryTarget(
     for (let i = 0; i < sim.repairDrones.length; i++) {
       const d = sim.repairDrones[i];
       if (!d || d.hp <= 0 || !sim.isEnemyTeam(team, d.team)) continue;
-      const dist = Math.hypot(d.x - x, d.z - z);
-      if (dist >= minRange && dist <= maxRange + (d.radius || 0.45)) {
-        const score = dist + 3.0;
-        if (score < bestScore) {
-          bestScore = score;
-          best = d;
-        }
+      const score = distanceInRange(d, x, z, minRange, maxRange + (d.radius || 0.45)) + 3.0;
+      if (score < bestScore) {
+        bestScore = score;
+        best = d;
       }
     }
   }
@@ -1515,13 +1523,10 @@ function findSecondaryTarget(
     for (let i = 0; i < sim.unitRepairDrones.length; i++) {
       const d = sim.unitRepairDrones[i];
       if (!d || d.hp <= 0 || !sim.isEnemyTeam(team, d.team)) continue;
-      const dist = Math.hypot(d.x - x, d.z - z);
-      if (dist >= minRange && dist <= maxRange + (d.radius || 0.22)) {
-        const score = dist + 2.6;
-        if (score < bestScore) {
-          bestScore = score;
-          best = d;
-        }
+      const score = distanceInRange(d, x, z, minRange, maxRange + (d.radius || 0.22)) + 2.6;
+      if (score < bestScore) {
+        bestScore = score;
+        best = d;
       }
     }
   }
@@ -1533,8 +1538,8 @@ function findSecondaryTarget(
     for (let i = 0; i < sim.worldMechanics.garrisons.length; i++) {
       const g = sim.worldMechanics.garrisons[i];
       if (!g || g.destroyed || !g.occupants?.length || g.owner < 0 || !sim.isEnemyTeam(team, g.owner)) continue;
-      const dist = Math.hypot(g.x - x, g.z - z);
-      if (dist >= minRange && dist <= maxRange + (g.radius || 2.2) && dist < bestScore) {
+      const dist = distanceInRange(g, x, z, minRange, maxRange + (g.radius || 2.2));
+      if (dist < bestScore) {
         bestScore = dist;
         best = sim._getPooledStringTarget(
           'garrison:' + g.id,

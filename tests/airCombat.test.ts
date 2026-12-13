@@ -99,6 +99,31 @@ test('Aerial splash after save and launcher loss only affects opposing flyers, n
   assert.equal(sim.terrainVersion, terrain);
 });
 
+test('Interceptor searches include a drone touching either range boundary and retain the first tie', () => {
+  const sim = battle();
+  const tank = sim.spawnUnit(0, 'tank', 80, 90)!;
+  sim._ensureUnitRepairDronesDeployed(tank);
+  const first = sim.unitRepairDrones[0];
+  assert.ok(first);
+  first.x = 83;
+  first.z = 94;
+  first.radius = 0.5;
+  const other = { ...first, x: 80, z: 85, id: first.id + 100 };
+  sim.unitRepairDrones.splice(1, sim.unitRepairDrones.length, other);
+  const weapon = { ...resolveUnitDef('interceptor', 'chitin')!.weapon!, minRange: 5 };
+  const search = (max = 4.5) => sim._findBestTarget(80, 90, 1, max, weapon);
+  assert.equal(search(4.499), null);
+  assert.equal(search(), first);
+  first.x = 85.001;
+  assert.equal(search(), other);
+  other.z = 84.999;
+  assert.equal(search(), null);
+  first.x = 80;
+  assert.equal(search(10), other);
+  weapon.minRange = 4;
+  assert.equal(search(), first);
+});
+
 test('A fighter refuses direct, queued and prop attacks on the ground, but can intercept a repair drone', () => {
   const sim = battle();
   const fighter = sim.spawnUnit(1, 'interceptor', 74, 90)!;
