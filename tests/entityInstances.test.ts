@@ -3,6 +3,7 @@ import { test } from 'vite-plus/test';
 import { entityPassMethods } from '../src/engine/render/entityPass.js';
 import { ClipPlanes, frameViews } from '../src/engine/render/propCulling.js';
 import { visiblePartPasses, OUTLINE, SHADOW, SURFACE } from '../src/engine/render/entityInstances.js';
+import { packPartPositions } from '../src/engine/render/positionMesh.js';
 import type {
   CameraLike,
   ModelPartLike,
@@ -63,9 +64,10 @@ interface Draw {
 
 // Read back the values the shader would fetch from the bound VAO. Uploads
 // alone cannot detect reusing a buffer with a stale divisor or wrong offset.
-function renderer() {
+function renderer(sourceIndexType = 5123) {
   const uploads: Float32Array[] = [];
   const allocations: number[] = [];
+  const geometryUploads: Array<Float32Array | Uint16Array> = [];
   const deleted = new Set<object>();
   const draws: Draw[] = [];
   const ensured: number[] = [];
@@ -82,7 +84,9 @@ function renderer() {
       draws.push({ pass: program, indices, count, positions: [modelX], ids: [objectId] });
       return;
     }
-    assert.equal(type, 5123);
+    const packed = program === 'outline' && geometryUploads.length > 0;
+    assert.equal(type, packed ? 5123 : sourceIndexType);
+    assert.equal(attrs[0].stride, packed ? 3 : 14);
     const divisor = program === 'outline' ? 8 : 1;
     const positions: number[] = [];
     const ids: number[] = [];
@@ -111,6 +115,7 @@ function renderer() {
   const gl = {
     ARRAY_BUFFER: 34962,
     ELEMENT_ARRAY_BUFFER: 34963,
+    UNSIGNED_SHORT: 5123,
     createBuffer: () => ({ used: 0 }),
     createVertexArray: () => ({ attributes: [] }),
     bindVertexArray(v: typeof vao) {
@@ -119,7 +124,11 @@ function renderer() {
     bindBuffer(target: number, b: InstanceBuffer) {
       if (target === gl.ARRAY_BUFFER) buffer = b;
     },
-    bufferData(_target: number, size: number) {
+    bufferData(_target: number, size: number | Float32Array | Uint16Array) {
+      if (typeof size !== 'number') {
+        geometryUploads.push(size);
+        return;
+      }
       allocations.push(size);
       buffer.data = new Float32Array(size / 4);
       buffer.used = 0;
@@ -213,12 +222,44 @@ function renderer() {
     draws,
     ensured,
     allocations,
+    geometryUploads,
     deleted,
     loseContext() {
       lost = true;
     },
   };
 }
+
+test('outline indices preserve position bits across seams and allocate only on first outline use', () => {
+  const vertices = new Float32Array(4 * 14 + 3).subarray(3);
+  vertices.set([1, 0, 2, 1], 0);
+  vertices.set([1, 0, 2, -1], 14);
+  vertices.set([1, -0, 2, 1], 28);
+  vertices.set([3, 4, 5, 1], 42);
+  const indices = Uint32Array.of(3, 2, 1, 3, 0, 2);
+  const part = { ...mesh(), indexType: 5125, vertices, indices };
+  const packed = packPartPositions(part);
+  assert.ok(packed);
+  assert.deepEqual(packed.indices, Uint16Array.of(0, 1, 2, 0, 2, 1));
+  assert.deepEqual(packed.vertices, Float32Array.of(3, 4, 5, 1, -0, 2, 1, 0, 2));
+  assert.equal(packPartPositions({ ...part, indexCount: 3 }), null);
+  assert.equal(packPartPositions({ ...part, indices: Uint32Array.of(0, 1, 2, 3, 4, 5) }), null);
+  assert.equal(packPartPositions({ ...part, vertices: new Float32Array(65536 * 14) }), null);
+
+  const { frame, ctx, geometryUploads, deleted, draws } = renderer(part.indexType);
+  frame([item(1, part)], true, 12);
+  assert.deepEqual(geometryUploads, []);
+  frame([item(1, part)]);
+  frame([item(2, part), item(3, part, false)]);
+  assert.deepEqual(geometryUploads, [packed.vertices, packed.indices]);
+  assert.deepEqual(
+    draws.map((d) => d.positions),
+    [[2, 3], [2], [2]]
+  );
+  entityPassMethods._disposeEntityPartBatches.call(ctx);
+  assert.equal(deleted.size, 7, 'two position buffers, two instance buffers and three VAOs');
+  for (const handle of [part.vao, part.vbo, part.ebo]) assert.ok(handle && !deleted.has(handle));
+});
 
 test('one upload supplies all three passes with exact transforms, surface attributes and outline IDs', () => {
   const { frame, uploads, draws, ensured, ctx } = renderer();

@@ -913,6 +913,8 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single 
   );
   // The two FX programs now warm the same indexed, instanced quad layout they draw.
   assert.equal(calls.drawInstanced.length, 6);
+  const outline = calls.drawInstanced[3];
+  assert.deepEqual([outline.count, outline.type, outline.instances], [3, gl.UNSIGNED_SHORT, 8]);
   assert.equal(calls.drawElements.length, 2);
   fakeRenderer.fxBatch.dispose();
 

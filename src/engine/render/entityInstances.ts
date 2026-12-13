@@ -9,6 +9,7 @@ import {
 } from './partBatchPool.js';
 import type { MeshBounds, ModelPartLike, RenderableItem, RendererContext } from './programsAndBuffers.js';
 import type { FrameViews } from './propCulling.js';
+import { uploadPartPositions } from './positionMesh.js';
 
 export const SHADOW = 1;
 export const SURFACE = 2;
@@ -99,6 +100,7 @@ export class EntityPartBatch {
   private shadow: WebGLVertexArrayObject | null = null;
   private surface: WebGLVertexArrayObject | null = null;
   private outline: WebGLVertexArrayObject | null = null;
+  private outlineMesh?: ReturnType<typeof uploadPartPositions>;
 
   constructor(part: ModelPartLike) {
     this.part = part;
@@ -155,10 +157,13 @@ export class EntityPartBatch {
     const compactShadow = pass === SHADOW && (this.common & (SHADOW | SURFACE)) !== (SHADOW | SURFACE);
     if (!(this.residentPasses & pass)) this.upload(gl, pass, frame, compactShadow);
     let count = this.residentCount;
+    let type = this.part.indexType || gl.UNSIGNED_INT;
     if (pass === OUTLINE) {
-      if (!this.outline)
-        this.outline = createPartInstanceVao(gl, this.part, this.shared.buffer, STRIDE_BYTES, 'outline');
+      if (this.outlineMesh === undefined) this.outlineMesh = uploadPartPositions(gl, this.part);
+      const mesh = this.outlineMesh ?? this.part;
+      if (!this.outline) this.outline = createPartInstanceVao(gl, mesh, this.shared.buffer, STRIDE_BYTES, 'outline');
       else gl.bindVertexArray(this.outline);
+      type = mesh.indexType || gl.UNSIGNED_INT;
       count *= 8;
     } else if (compactShadow) {
       if (!this.shadow)
@@ -175,13 +180,17 @@ export class EntityPartBatch {
         this.surface = createPartInstanceVao(gl, this.part, this.shared.buffer, STRIDE_BYTES, 'surface');
       else gl.bindVertexArray(this.surface);
     }
-    gl.drawElementsInstanced(gl.TRIANGLES, this.part.indexCount, this.part.indexType || gl.UNSIGNED_INT, 0, count);
+    gl.drawElementsInstanced(gl.TRIANGLES, this.part.indexCount, type, 0, count);
     return (this.part.indexCount / 3) * count;
   }
 
   dispose(gl: WebGL2RenderingContext): void {
     if (this.surface) gl.deleteVertexArray(this.surface);
     if (this.outline) gl.deleteVertexArray(this.outline);
+    if (this.outlineMesh) {
+      gl.deleteBuffer(this.outlineMesh.vbo);
+      gl.deleteBuffer(this.outlineMesh.ebo);
+    }
     if (this.shadow) gl.deleteVertexArray(this.shadow);
     if (this.shared.buffer) gl.deleteBuffer(this.shared.buffer);
     if (this.transforms?.buffer) gl.deleteBuffer(this.transforms.buffer);

@@ -20,6 +20,7 @@ export interface BatchablePart {
   ebo?: WebGLBuffer | null;
   indexCount: number;
   indexType?: number;
+  positionStrideBytes?: number;
 }
 
 export interface SharedPartBatch<P extends BatchablePart = BatchablePart> {
@@ -133,7 +134,7 @@ export function createPartInstanceVao(
     bindVertexLayout(gl);
   } else {
     gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE_BYTES, 0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, part.positionStrideBytes ?? VERTEX_STRIDE_BYTES, 0);
   }
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.ebo ?? null);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);

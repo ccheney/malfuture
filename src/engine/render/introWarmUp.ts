@@ -5,7 +5,9 @@
 
 import type { ComicRenderer, RenderCameraLike } from '../renderer.js';
 import { VERTEX_STRIDE_FLOATS, bindVertexLayout, setStaticSampler } from '../gl.js';
-import { setStandardAlphaBlend } from './partBatchPool.js';
+import { createPartInstanceVao, setStandardAlphaBlend } from './partBatchPool.js';
+import { ENTITY_INSTANCE_FLOATS } from './entityInstances.js';
+import { POSITION_STRIDE_BYTES } from './positionMesh.js';
 import {
   SHADOW_RES,
   createRendererPrograms,
@@ -16,7 +18,7 @@ import {
 
 const WARMUP_VERT_ZERO = new Float32Array(VERTEX_STRIDE_FLOATS);
 const WARMUP_IDX_ZERO = new Uint32Array([0, 0, 0]);
-const WARMUP_INST_ZERO = new Float32Array(16);
+const WARMUP_INST_ZERO = new Float32Array(ENTITY_INSTANCE_FLOATS);
 
 function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): void {
   const gl = renderer.gl;
@@ -36,6 +38,7 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
     return;
   }
 
+  let outlineVao: WebGLVertexArrayObject | null = null;
   try {
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -128,7 +131,15 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
       setStaticSampler(gl, outlineProg, 'uNormalDepthIdTex', ou.uNormalDepthIdTex, 0);
       if (ou.uOutlineAlpha) gl.uniform1f(ou.uOutlineAlpha, 0.0);
       if (ou.uOutlineRadiusNdc) gl.uniform2f(ou.uOutlineRadiusNdc, 0.0, 0.0);
-      gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0, 1);
+      // Reuse the zero-filled buffers with the live outline stride and divisors.
+      outlineVao = createPartInstanceVao(
+        gl,
+        { vbo, ebo, indexCount: 3, positionStrideBytes: POSITION_STRIDE_BYTES },
+        instVbo,
+        WARMUP_INST_ZERO.byteLength,
+        'outline'
+      );
+      if (outlineVao) gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0, 8);
     }
 
     const fxProg = progs.fxOverlay;
@@ -189,6 +200,7 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (outlineVao) gl.deleteVertexArray(outlineVao);
     gl.deleteVertexArray(vao);
     gl.deleteBuffer(vbo);
     gl.deleteBuffer(ebo);
