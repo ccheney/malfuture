@@ -6,6 +6,14 @@
 
 [Play instantly in your browser at malfuture.com](https://malfuture.com)
 
+## Gameplay Trailer — Break the Line
+
+https://github.com/user-attachments/assets/3d877060-8c3f-4485-aea8-4bd634417a6e
+
+[Watch the full match in-game](docs/trailers/README.md)
+
+## Cinematic Trailer — The Last District
+
 https://github.com/user-attachments/assets/ee32fac2-d61b-40af-9cb3-5a8ad30ccce4
 
 ## Download the Desktop App
