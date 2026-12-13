@@ -178,7 +178,7 @@ function applyCrystalBlastDamage(
 // The index is derived scratch data and never enters saves or replay keyframes.
 interface CrystalIndex {
   rootChanges: TextureChanges;
-  surface: Uint32Array;
+  surface: number[];
   tiles: Uint32Array;
   amounts: Uint32Array;
   rootPairs: Float64Array;
@@ -200,7 +200,7 @@ function crystalIndex(cs: CrystalSim): CrystalIndex {
     // The first publication must also clear any colors from the old timeline.
     index = {
       rootChanges: new TextureChanges(cs.rootTexData),
-      surface: new Uint32Array(Math.ceil(cs.amount.length / 32)),
+      surface: [],
       tiles: new Uint32Array(Math.ceil(cs.amount.length / 32)).fill(0xffffffff),
       amounts: new Uint32Array(cs.amount.buffer),
       // A zero Float64 word can only contain two zero Float32 roots
@@ -228,6 +228,24 @@ function indexCrystalTiles(cs: CrystalSim): Uint32Array {
     }
   }
   return tiles;
+}
+
+/**
+ * Snapshot live sources before the first sprout, including unpublished edits.
+ * The map has a multiple of 16 cells. Reject empty blocks with eight packed
+ * reads, then append occupied tile indices in the original scan order.
+ */
+function captureCrystalSurface(amount: Uint16Array, pairs: Uint32Array, surface: number[]): number {
+  let count = 0;
+  for (let i = 0; i < pairs.length; i += 8) {
+    const first = pairs[i] | pairs[i + 1] | pairs[i + 2] | pairs[i + 3];
+    const second = pairs[i + 4] | pairs[i + 5] | pairs[i + 6] | pairs[i + 7];
+    if (!(first | second)) continue;
+    for (let idx = i * 2; idx < i * 2 + 16; idx++) {
+      if (amount[idx]) surface[count++] = idx;
+    }
+  }
+  return count;
 }
 
 export class CrystalSim {
@@ -1336,119 +1354,109 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
     const baseSpreadRate = 0.14 / (CRYSTAL_CONFIG.spreadInterval * 0.625); // ~0.14 root/sec baseline
     const baseMaturationRate = 0.9; // amount/sec
     const rowCounts = cs._rowActiveCounts;
-    // Capture the surface before spreading. A sprout is visible this
-    // tick but only participates in maturation and propagation next tick.
     const { amounts, surface } = crystalIndex(cs);
-    surface.fill(0);
-    for (let i = 0; i < amounts.length; i++) {
-      if (!amounts[i]) continue;
-      const idx = 2 * i;
-      const pair = (amount[idx] > 0 ? 1 : 0) | (amount[idx + 1] > 0 ? 2 : 0);
-      surface[idx >>> 5] |= pair << (idx & 31);
-    }
-    for (let word = 0; word < surface.length; word++) {
-      for (let bits = surface[word]; bits; bits &= bits - 1) {
-        const idx = word * 32 + 31 - Math.clz32(bits & -bits);
-        const tz = Math.floor(idx / MAP_SIZE);
-        if (rowCounts[tz] === 0) continue;
-        const tx = idx % MAP_SIZE;
-        const amt = amount[idx];
-        if ((obstructGrid && obstructGrid[idx]) || (buildingGrid && buildingGrid[idx])) {
-          amount[idx] = 0;
-          amountFrac[idx] = 0;
-          variant[idx] = CRYSTAL_NONE;
-          growthScale[idx] = 0;
-          roots[idx] = 0;
-          needsRebuild = true;
-          continue;
-        }
+    const sourceCount = captureCrystalSurface(amount, amounts, surface);
+    for (let i = 0; i < sourceCount; i++) {
+      const idx = surface[i];
+      const tz = Math.floor(idx / MAP_SIZE);
+      if (rowCounts[tz] === 0) continue;
+      const tx = idx % MAP_SIZE;
+      const amt = amount[idx];
+      if ((obstructGrid && obstructGrid[idx]) || (buildingGrid && buildingGrid[idx])) {
+        amount[idx] = 0;
+        amountFrac[idx] = 0;
+        variant[idx] = CRYSTAL_NONE;
+        growthScale[idx] = 0;
+        roots[idx] = 0;
+        needsRebuild = true;
+        continue;
+      }
 
-        const v = variant[idx];
-        // Viridian (green) crystals are strictly finite: zero maturation, root spread, or sprouting.
-        if (v === CRYSTAL_VIRIDIAN || cs.loose[idx]) continue;
-        const ionVoltaicMult =
-          v === CRYSTAL_VOLTAIC
-            ? Math.max(
-                sim.ionStormActive || sim.disasters?.ionStormActive ? 2.0 : 1.0,
-                cs.voltaicSpreadMult > 1 ? cs.voltaicSpreadMult : 1.0
-              )
-            : 1.0;
-        const surgeBloomMult =
-          (sim.acidSurgeActive || cs.hyperBloomMult > 1) && (moisture[idx] || 0) >= 0.45
-            ? Math.max(2.2, cs.hyperBloomMult || 1.0)
-            : 1.0;
-        const baseVariantMult = v === CRYSTAL_VOLTAIC ? 0.65 * ionVoltaicMult : v === CRYSTAL_STARFIRE ? 0.85 : 1.0;
-        const variantMult = baseVariantMult * surgeBloomMult;
+      const v = variant[idx];
+      // Viridian (green) crystals are strictly finite: zero maturation, root spread, or sprouting.
+      if (v === CRYSTAL_VIRIDIAN || cs.loose[idx]) continue;
+      const ionVoltaicMult =
+        v === CRYSTAL_VOLTAIC
+          ? Math.max(
+              sim.ionStormActive || sim.disasters?.ionStormActive ? 2.0 : 1.0,
+              cs.voltaicSpreadMult > 1 ? cs.voltaicSpreadMult : 1.0
+            )
+          : 1.0;
+      const surgeBloomMult =
+        (sim.acidSurgeActive || cs.hyperBloomMult > 1) && (moisture[idx] || 0) >= 0.45
+          ? Math.max(2.2, cs.hyperBloomMult || 1.0)
+          : 1.0;
+      const baseVariantMult = v === CRYSTAL_VOLTAIC ? 0.65 * ionVoltaicMult : v === CRYSTAL_STARFIRE ? 0.85 : 1.0;
+      const variantMult = baseVariantMult * surgeBloomMult;
 
-        // Grow existing surface crystal up to maxAmount (suppressed in Nomadic Protocol so deposits remain strictly finite)
-        if (!suppressRegrowth && amt < CRYSTAL_CONFIG.maxAmount) {
-          const selfMoistMult = getMoistureFactor(moisture[idx]);
-          amountFrac[idx] += baseMaturationRate * selfMoistMult * variantMult * stepDt;
-          if (amountFrac[idx] >= 1.0) {
-            const add = Math.floor(amountFrac[idx]);
-            amountFrac[idx] -= add;
-            amount[idx] = Math.min(CRYSTAL_CONFIG.maxAmount, amt + add);
-            needsRebuild = true;
-          }
-        }
-
-        // Maintain own root saturation
-        if (!suppressRegrowth && roots[idx] < 1.0) {
-          roots[idx] = Math.min(1.0, roots[idx] + 0.2 * stepDt);
+      // Grow existing surface crystal up to maxAmount (suppressed in Nomadic Protocol so deposits remain strictly finite)
+      if (!suppressRegrowth && amt < CRYSTAL_CONFIG.maxAmount) {
+        const selfMoistMult = getMoistureFactor(moisture[idx]);
+        amountFrac[idx] += baseMaturationRate * selfMoistMult * variantMult * stepDt;
+        if (amountFrac[idx] >= 1.0) {
+          const add = Math.floor(amountFrac[idx]);
+          amountFrac[idx] -= add;
+          amount[idx] = Math.min(CRYSTAL_CONFIG.maxAmount, amt + add);
           needsRebuild = true;
         }
+      }
 
-        // Spread roots into neighboring tiles (proportional to density)
-        if (suppressRegrowth) continue;
-        const densityFactor = 0.45 + 0.55 * (amt / CRYSTAL_CONFIG.maxAmount);
-        const emitStrength = baseSpreadRate * variantMult * densityFactor * stepDt;
+      // Maintain own root saturation
+      if (!suppressRegrowth && roots[idx] < 1.0) {
+        roots[idx] = Math.min(1.0, roots[idx] + 0.2 * stepDt);
+        needsRebuild = true;
+      }
 
-        for (let d = 0; d < DIRS_8.length; d++) {
-          const dir = DIRS_8[d];
-          const dx = dir[0];
-          const dz = dir[1];
-          const weight = dir[2];
-          const nx = tx + dx;
-          const nz = tz + dz;
-          if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
-          const nIdx = nz * MAP_SIZE + nx;
-          // A saturated, occupied neighbor can neither absorb roots nor sprout.
-          // An empty one still needs the normal eligibility and reserve checks.
-          if (roots[nIdx] >= 1 && amount[nIdx] !== 0) continue;
-          if (!cs.canTileGrowCrystal(nx, nz, buildingGrid, obstructGrid)) continue;
+      // Spread roots into neighboring tiles (proportional to density)
+      if (suppressRegrowth) continue;
+      const densityFactor = 0.45 + 0.55 * (amt / CRYSTAL_CONFIG.maxAmount);
+      const emitStrength = baseSpreadRate * variantMult * densityFactor * stepDt;
 
-          if (roots[nIdx] < 1.0) {
-            const nMoistMult = getMoistureFactor(moisture[nIdx]);
-            const deltaRoot = emitStrength * weight * nMoistMult;
-            roots[nIdx] = Math.min(1.0, roots[nIdx] + deltaRoot);
-            if (!rootVariant[nIdx]) rootVariant[nIdx] = v;
-            needsRebuild = true;
-          }
+      for (let d = 0; d < DIRS_8.length; d++) {
+        const dir = DIRS_8[d];
+        const dx = dir[0];
+        const dz = dir[1];
+        const weight = dir[2];
+        const nx = tx + dx;
+        const nz = tz + dz;
+        if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
+        const nIdx = nz * MAP_SIZE + nx;
+        // A saturated, occupied neighbor can neither absorb roots nor sprout.
+        // An empty one still needs the normal eligibility and reserve checks.
+        if (roots[nIdx] >= 1 && amount[nIdx] !== 0) continue;
+        if (!cs.canTileGrowCrystal(nx, nz, buildingGrid, obstructGrid)) continue;
 
-          // Sprout new surface crystal once root > 0.45 (bounded by nearby Seep reserve when seepNodes exist)
-          if (amount[nIdx] === 0 && roots[nIdx] > 0.45) {
-            let sproutAmt = 8;
-            if (map.seepNodes.length > 0) {
-              sproutAmt = 0;
-              for (let ni = 0; ni < map.seepNodes.length; ni++) {
-                const node = map.seepNodes[ni];
-                if (node.reserve === undefined) node.reserve = node.starter ? 0 : 850;
-                if (node.reserve > 0 && Math.hypot(nx - node.tx, nz - node.tz) <= 4.5) {
-                  sproutAmt = Math.min(8, node.reserve);
-                  node.reserve -= sproutAmt;
-                  if (cs.seepReserves) cs.seepReserves[ni] = node.reserve;
-                  break;
-                }
+        if (roots[nIdx] < 1.0) {
+          const nMoistMult = getMoistureFactor(moisture[nIdx]);
+          const deltaRoot = emitStrength * weight * nMoistMult;
+          roots[nIdx] = Math.min(1.0, roots[nIdx] + deltaRoot);
+          if (!rootVariant[nIdx]) rootVariant[nIdx] = v;
+          needsRebuild = true;
+        }
+
+        // Sprout new surface crystal once root > 0.45 (bounded by nearby Seep reserve when seepNodes exist)
+        if (amount[nIdx] === 0 && roots[nIdx] > 0.45) {
+          let sproutAmt = 8;
+          if (map.seepNodes.length > 0) {
+            sproutAmt = 0;
+            for (let ni = 0; ni < map.seepNodes.length; ni++) {
+              const node = map.seepNodes[ni];
+              if (node.reserve === undefined) node.reserve = node.starter ? 0 : 850;
+              if (node.reserve > 0 && Math.hypot(nx - node.tx, nz - node.tz) <= 4.5) {
+                sproutAmt = Math.min(8, node.reserve);
+                node.reserve -= sproutAmt;
+                if (cs.seepReserves) cs.seepReserves[ni] = node.reserve;
+                break;
               }
             }
-            if (sproutAmt > 0) {
-              const sproutVar = rootVariant[nIdx] && rootVariant[nIdx] !== CRYSTAL_VIRIDIAN ? rootVariant[nIdx] : v;
-              amount[nIdx] = sproutAmt;
-              variant[nIdx] = sproutVar;
-              growthScale[nIdx] = 0.38;
-              rowCounts[nz]++;
-              needsRebuild = true;
-            }
+          }
+          if (sproutAmt > 0) {
+            const sproutVar = rootVariant[nIdx] && rootVariant[nIdx] !== CRYSTAL_VIRIDIAN ? rootVariant[nIdx] : v;
+            amount[nIdx] = sproutAmt;
+            variant[nIdx] = sproutVar;
+            growthScale[nIdx] = 0.38;
+            rowCounts[nz]++;
+            needsRebuild = true;
           }
         }
       }
