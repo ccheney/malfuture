@@ -543,12 +543,22 @@ function runGlassboneTactics(
         nearestPylon = onlinePylons[pi];
       }
     }
-    if (!nearestPylon) continue;
+    const startedAt = st.cloakStageStartedAt.get(u.id);
+    const nearEnemy = nearestPylon && findNearestEnemy(u.x, u.z, visAll, 24.0);
+    // A permanent hold at a quiet pylon can pin every new patrol droid.
+    // Release only a hold this tactic owns, leaving guard posts alone.
+    if (!nearestPylon || (u.type === 'droid' && !nearEnemy)) {
+      if (startedAt !== undefined) {
+        st.cloakStageStartedAt.delete(u.id);
+        if (u.stance === 'hold') {
+          sim.executeNetCommand?.(team, 'setStance', { unitIds: [u.id], stance: 'aggressive' });
+          actions.push(`glassbone:veil_release:${u.id}`);
+        }
+      }
+      continue;
+    }
 
     const inVeil = nearestPylonDist <= veilRadius;
-    const nearEnemy = findNearestEnemy(u.x, u.z, visAll, 24.0);
-    const startedAt = st.cloakStageStartedAt.get(u.id);
-
     if (inVeil) {
       if (u.stealthed) {
         // Cloaked and enemy in ambush range: release into aggressive ambush burst (+35%/+50%)
@@ -568,9 +578,9 @@ function runGlassboneTactics(
           heldElapsed < stageHoldSec + 0.5 &&
           (u.state === 'IDLE' || u.stance === 'hold' || !u.state)
         ) {
-          if (startedAt === undefined) st.cloakStageStartedAt.set(u.id, now);
           if (u.stance !== 'hold') {
             if (sim.executeNetCommand?.(team, 'setStance', { unitIds: [u.id], stance: 'hold' })) {
+              st.cloakStageStartedAt.set(u.id, now);
               actions.push(`glassbone:veil_hold:${u.id}`);
             }
           }
@@ -592,10 +602,9 @@ function runGlassboneTactics(
         const sz = clamp(nearestPylon.z + (dz / dLen) * 5.0, 4, WORLD_SIZE - 4);
         st.kitingCooldowns.set(u.id, now + 4.0);
         sim.issueMove?.([u.id], sx, sz, { attackMove: false });
-        if (u.stance !== 'hold') {
-          sim.executeNetCommand?.(team, 'setStance', { unitIds: [u.id], stance: 'hold' });
+        if (u.stance !== 'hold' && sim.executeNetCommand?.(team, 'setStance', { unitIds: [u.id], stance: 'hold' })) {
+          st.cloakStageStartedAt.set(u.id, now);
         }
-        st.cloakStageStartedAt.set(u.id, now);
         actions.push(`glassbone:veil_stage:${u.id}`);
       }
     }
