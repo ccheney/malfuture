@@ -2497,7 +2497,10 @@ export class Simulation {
           finish: fx.finish,
           loadFraction: fx.loadFraction,
           variant:
-            fx.destruction === 'harvester' || fx.type === 'voltaic_burst' || fx.type === 'airlift'
+            fx.destruction === 'harvester' ||
+            fx.type === 'voltaic_burst' ||
+            fx.type === 'airlift' ||
+            fx.type === 'repair_spark'
               ? fx.variant
               : undefined,
           ...(fx.type === 'airlift' ? { tx: fx.tx, ty: fx.ty, tz: fx.tz } : {}),

@@ -119,7 +119,7 @@ export const WAVE2_SFX_MANIFEST: Record<string, Wave2SfxManifestEntry> = {
   },
   tow_hook: {
     urls: ['./assets/sfx/tow_hook.mp3'],
-    gain: 0.64,
+    gain: 0.32,
     jitter: 0.04,
     maxConcurrent: 2,
   },
@@ -149,7 +149,7 @@ export const WAVE2_SFX_MANIFEST: Record<string, Wave2SfxManifestEntry> = {
   },
   scrap_bolt: {
     urls: ['./assets/sfx/scrap_bolt.mp3'],
-    gain: 0.7,
+    gain: 0.095,
     jitter: 0.04,
     maxConcurrent: 2,
   },
@@ -161,19 +161,19 @@ export const WAVE2_SFX_MANIFEST: Record<string, Wave2SfxManifestEntry> = {
   },
   factory_bay_rollout: {
     urls: ['./assets/sfx/factory_bay_rollout.mp3'],
-    gain: 0.64,
+    gain: 0.19,
     jitter: 0.04,
     maxConcurrent: 2,
   },
   refinery_cracker_pulse: {
     urls: ['./assets/sfx/refinery_cracker_pulse.mp3'],
-    gain: 0.56,
+    gain: 0.17,
     jitter: 0.05,
     maxConcurrent: 1,
   },
   smelter_arc_pour: {
     urls: ['./assets/sfx/smelter_arc_pour.mp3'],
-    gain: 0.58,
+    gain: 0.145,
     jitter: 0.05,
     maxConcurrent: 1,
   },

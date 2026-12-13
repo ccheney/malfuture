@@ -7259,6 +7259,7 @@ async function main(): Promise<void> {
           case 'bridge_holo':
           case 'sacred_pulse':
           case 'wall_upgrade':
+          case 'scrap_sift':
           case 'repair_weld':
           case 'shield_break':
           case 'relay_capture':

@@ -165,3 +165,31 @@ test('moving groups interpolate pitch through a flyby, virtualize under fog and 
   tick();
   assert.equal(motors.length, 0, 'standing still does not allocate a loop');
 });
+
+test('worker starts and stops never sound a vehicle acceleration and recede with zoom', () => {
+  const motion = new MovementAudio();
+  const units = ['harvester', 'salvager'].map((type, i) => ({
+    type,
+    category: 'vehicle',
+    x: 154 + i * 3,
+    z: 150,
+    id: i + 1,
+    team: 0,
+    hp: 10,
+    speed: 4,
+  }));
+  const view = { localTeam: 0, units, teams: [], time: 0 } as unknown as Simulation;
+  const motors: Motor[] = [];
+  for (let i = 0; i < 160; i++) {
+    view.time += 0.15;
+    if (i % 20 < 5) for (const u of units) u.x += i % 40 < 5 ? 0.6 : -0.6;
+    motion.update(view, false, () => true, 150, 150, {
+      playExpansionSfx: (cue) => assert.fail('unexpected worker cue ' + cue),
+      setMotors: (targets) => motors.push(...targets),
+    });
+  }
+  assert.ok(motors.length > 0 && motors.every((m) => m.worker && m.level < 0.33));
+  const path = { transmission: 1, cutoff: 18000, detour: 0, hardness: 0.5 };
+  const worker = { x: ear.x + 4, z: ear.z, range: 28, work: true };
+  assert.ok(propagation({ ...ear, height: 95 }, worker, path).gain < 0.12 * propagation(ear, worker, path).gain);
+});

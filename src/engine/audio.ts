@@ -1,7 +1,7 @@
 /**
  * Hybrid Studio Sample + Procedural Web Audio Synthesizer & 3-Level Robotic
  * Vocoder Announcer for MALFUTURE.
- * - Preloads 72 ElevenLabs SFX v3 studio samples (assets/sfx/*.mp3) with
+ * - Preloads the studio effects and environmental textures (assets/sfx/*.mp3) with
  *   automatic procedural synthesis fallback and 3D camera-relative spatialization.
  * - Preloads/lazy-loads ElevenLabs faction voice lines
  *   (assets/sfx/voices/<locale>/<faction>/<cue>.mp3) routed through 3 distinct Web Audio
@@ -410,17 +410,19 @@ const SFX_PRIORITY: Record<string, number> = {
   market_trade: 3,
   maglev_horn: 3,
   sacred_pulse: 3,
-  factory_bay_rollout: 3,
+  factory_bay_rollout: 2,
   // Tier 2: Light rapid weapons, drones & maintenance
   shot_tracer: 2,
   shot_flame: 2,
   drone_launch: 2,
   drone_return: 2,
-  unload: 2,
-  repair_weld: 2,
-  refinery_cracker_pulse: 2,
-  smelter_arc_pour: 2,
-  // Tier 1: Background harvesting & ambient fire
+  // Tier 1: Automatic work and movement yield to all foreground effects.
+  unload: 1,
+  repair_weld: 1,
+  scrap_sift: 1,
+  scrap_bolt: 1,
+  refinery_cracker_pulse: 1,
+  smelter_arc_pour: 1,
   air_move: 1,
   vehicle_move: 1,
   convoy: 1,
@@ -457,8 +459,8 @@ const AIR_SHOTS: Record<string, { sample: string; rate: number }> = {
 
 export const SFX_MANIFEST: Record<string, SfxManifestEntry> = {
   horizon: { urls: ['./assets/sfx/horizon.mp3'], gain: 0.68, jitter: 0.1, maxConcurrent: 2 },
-  convoy: { urls: ['./assets/sfx/convoy.mp3'], gain: 0.18, jitter: 0.04, maxConcurrent: 2 },
-  turbine: { urls: ['./assets/sfx/turbine.mp3'], gain: 0.2, jitter: 0.04, maxConcurrent: 2 },
+  convoy: { urls: ['./assets/sfx/convoy.mp3'], gain: 0.115, jitter: 0.04, maxConcurrent: 2 },
+  turbine: { urls: ['./assets/sfx/turbine.mp3'], gain: 0.13, jitter: 0.04, maxConcurrent: 2 },
   click: { urls: variantUrls('click'), gain: 0.48, jitter: 0.04, maxConcurrent: 1 },
   select: { urls: variantUrls('select'), gain: 0.45, jitter: 0.03, maxConcurrent: 1 },
   order_move: { urls: variantUrls('order_move'), gain: 0.5, jitter: 0.03, maxConcurrent: 1 },
@@ -491,16 +493,27 @@ export const SFX_MANIFEST: Record<string, SfxManifestEntry> = {
     maxConcurrent: 1,
   },
   recon_sweep: { urls: ['./assets/sfx/recon_sweep.mp3'], gain: 0.62, jitter: 0.03, maxConcurrent: 1 },
-  harvest: { urls: variantUrls('harvest'), gain: 0.36, jitter: 0.05, maxConcurrent: 1, postEndGapSec: 0.35 },
-  unload: { urls: variantUrls('unload'), gain: 0.52, jitter: 0.05, maxConcurrent: 1 },
+  harvest: { urls: variantUrls('harvest'), gain: 0.25, jitter: 0.05, maxConcurrent: 1, postEndGapSec: 0.35 },
+  unload: { urls: variantUrls('unload'), gain: 0.18, jitter: 0.05, maxConcurrent: 1 },
   shot_tracer: { urls: variantUrls('shot_tracer'), gain: 0.46, jitter: 0.08, maxConcurrent: 2 },
   shot_shell: { urls: variantUrls('shot_shell'), gain: 0.68, jitter: 0.06, maxConcurrent: 2 },
   shot_mortar: { urls: variantUrls('shot_mortar'), gain: 0.72, jitter: 0.06, maxConcurrent: 2 },
   shot_missile: { urls: variantUrls('shot_missile'), gain: 0.62, jitter: 0.06, maxConcurrent: 2 },
   shot_swarm: { urls: variantUrls('shot_swarm'), gain: 0.64, jitter: 0.06, maxConcurrent: 2 },
   shot_flame: { urls: variantUrls('shot_flame'), gain: 0.58, jitter: 0.07, maxConcurrent: 2 },
-  vehicle_move: { urls: ['./assets/sfx/vehicle_move.mp3'], gain: 0.35, jitter: 0.085, maxConcurrent: 1 },
-  air_move: { urls: ['./assets/sfx/air_move.mp3'], gain: 0.32, jitter: 0.08, maxConcurrent: 1 },
+  vehicle_move: {
+    urls: ['./assets/sfx/vehicle_move.mp3', './assets/sfx/vehicle_move_v2.mp3'],
+    gain: 0.18,
+    jitter: 0.045,
+    maxConcurrent: 1,
+  },
+  scrap_sift: {
+    urls: ['./assets/sfx/scrap_sift.mp3', './assets/sfx/scrap_sift_v2.mp3'],
+    gain: 0.14,
+    jitter: 0.07,
+    maxConcurrent: 1,
+  },
+  air_move: { urls: ['./assets/sfx/air_move.mp3'], gain: 0.125, jitter: 0.08, maxConcurrent: 1 },
   airlift: { urls: ['./assets/sfx/airlift.mp3'], gain: 0.52, jitter: 0.04, maxConcurrent: 1 },
   pounce: { urls: ['./assets/sfx/pounce.mp3'], gain: 0.58, jitter: 0.07, maxConcurrent: 2 },
   impact_metal: { urls: ['./assets/sfx/impact_metal.mp3'], gain: 0.38, jitter: 0.1, maxConcurrent: 2 },
@@ -552,10 +565,10 @@ export const SFX_MANIFEST: Record<string, SfxManifestEntry> = {
   },
   repair_weld: {
     urls: ['./assets/sfx/repair_weld.mp3', './assets/sfx/repair_weld_v2.mp3'],
-    gain: 0.5,
+    gain: 0.115,
     jitter: 0.04,
     maxConcurrent: 1,
-    postEndGapSec: 0.45,
+    postEndGapSec: 3.5,
   },
   shield_break: {
     urls: ['./assets/sfx/shield_break.mp3', './assets/sfx/shield_break_v2.mp3'],
@@ -841,6 +854,8 @@ const NON_CRITICAL_RAPID_CUES = new Set([
   'harvest',
   'unload',
   'repair_weld',
+  'scrap_sift',
+  'scrap_bolt',
   'vehicle_move',
   'air_move',
   'airlift',
@@ -865,29 +880,44 @@ const LOCAL_ONLY_EXPANSION_CUES = new Set([
 
 /** Per-cue minimum cooldowns (seconds) for rate-limited active-work & milestone expansion cues. */
 const EXPANSION_CUE_COOLDOWNS: Readonly<Record<string, number>> = {
-  vehicle_move: 1.4,
-  air_move: 2.5,
+  vehicle_move: 6.5,
+  air_move: 7.0,
+  scrap_sift: 6.0,
+  scrap_bolt: 5.5,
   airlift: 0.55,
   aegis_pulse: 0.23,
   impact_metal: 0.11,
   refinery_cracker_pulse: 3.5,
   smelter_arc_pour: 3.5,
-  factory_bay_rollout: 0.65,
+  factory_bay_rollout: 1.8,
   facility_upgrade_complete: 0.25,
   launchpad_payload_lock: 0.35,
 };
 
 /** Tighter spatial falloff radius for local industrial/production work cues so they stay grounded near camera. */
 const LOCAL_WORK_MAX_DIST: Readonly<Record<string, number>> = {
-  repair_weld: 48,
+  repair_weld: 28,
+  scrap_sift: 24,
+  scrap_bolt: 28,
   vehicle_move: 36,
   air_move: 44,
   impact_metal: 52,
   pounce: 60,
-  refinery_cracker_pulse: 64,
-  smelter_arc_pour: 64,
-  factory_bay_rollout: 78,
+  refinery_cracker_pulse: 36,
+  smelter_arc_pour: 36,
+  factory_bay_rollout: 44,
 };
+
+const WORK_CUES = new Set([
+  'harvest',
+  'unload',
+  'repair_weld',
+  'scrap_sift',
+  'scrap_bolt',
+  'refinery_cracker_pulse',
+  'smelter_arc_pour',
+  'factory_bay_rollout',
+]);
 
 const PRESERVED_CRITICAL_CUES = new Set([
   'click',
@@ -1800,7 +1830,13 @@ export class AudioEngine {
       const { key, id, x, z, elevation } = motor;
       const buffer = this.samples.get(key)?.[0];
       if (!buffer || this._totalActiveVoices >= this.getEffectiveMaxGlobalVoices() - 2) continue;
-      const world = this._world.locate(this.listener, { x, z, range: 55, elevation });
+      const world = this._world.locate(this.listener, {
+        x,
+        z,
+        range: motor.worker ? 28 : 55,
+        elevation,
+        work: motor.worker,
+      });
       if (!world.initial.audible) continue;
       const cfg = SFX_MANIFEST[key];
       const level = cfg.gain * world.initial.gain;
@@ -1821,7 +1857,7 @@ export class AudioEngine {
         world.source.z = m.z;
         world.source.elevation = m.elevation;
         src.playbackRate.setTargetAtTime(pitch * m.rate, ctx.currentTime, 0.06);
-        env.gain.setTargetAtTime(level * m.level, ctx.currentTime, 0.065);
+        env.gain.setTargetAtTime(level * m.level, ctx.currentTime, m.worker ? 0.22 : 0.095);
       };
       const stopFn = () => {
         this._motors.delete(id);
@@ -2529,8 +2565,9 @@ export class AudioEngine {
       minGain = 0,
       nonCritical = false,
       heavy = false,
+      work = false,
       elevation = 0,
-    }: SpatialArgsOpts & { heavy?: boolean; elevation?: number }
+    }: SpatialArgsOpts & { heavy?: boolean; work?: boolean; elevation?: number }
   ): SpatialParams {
     const range = maxDist * (nonCritical ? [1, 0.8, 0.62][this._shedLevel] : 1);
     if (
@@ -2543,7 +2580,7 @@ export class AudioEngine {
     ) {
       return this._spatialParams(x, z, { maxDist, minGain, nonCritical });
     }
-    const world = this._world.locate(this.listener, { x, z, range, floor: minGain, elevation, heavy });
+    const world = this._world.locate(this.listener, { x, z, range, floor: minGain, elevation, heavy, work });
     const { gain, pan, airFreq, dist, audible } = world.initial;
     return { gain, pan, airFreq, dist, audible, world };
   }
@@ -2575,7 +2612,7 @@ export class AudioEngine {
 
   setMuted(muted: boolean): void {
     this.muted = Boolean(muted);
-    if (this.muted) this.setMotors([]);
+
     this._syncGains();
   }
 
@@ -2611,6 +2648,9 @@ export class AudioEngine {
 
   private _syncGains(): void {
     if (!this.ctx) return;
+    if (!this._effectsAudible()) {
+      this.setMotors([]);
+    }
     const now = this.ctx.currentTime;
     if (this.sfxGain) {
       this.sfxGain.gain.cancelScheduledValues?.(now);
@@ -2661,7 +2701,7 @@ export class AudioEngine {
     return Date.now() * 0.001;
   }
 
-  private _isVoiceAudible(): boolean {
+  private _effectsAudible(): boolean {
     return !this.muted && this.volume > 0.005 && this.masterVolume > 0.005;
   }
 
@@ -3572,7 +3612,7 @@ export class AudioEngine {
     if (!cue || typeof cue !== 'string') return false;
     const normalizedCue = cue.toLowerCase();
     if (!VOICE_CUES_SET.has(normalizedCue)) return false;
-    const audioAudible = this._isVoiceAudible();
+    const audioAudible = this._effectsAudible();
     // Nothing to hear and nothing to read: refuse. An audible line always gets its card.
     if ((!audioAudible || !this.ctx) && !this.captionsEnabled) return false;
 
@@ -3728,7 +3768,7 @@ export class AudioEngine {
       }
     }
 
-    const audioAudible = this._isVoiceAudible();
+    const audioAudible = this._effectsAudible();
     const ctxRunning = Boolean(this.ctx && this.ctx.state === 'running');
     if (ctxRunning) this._resumeWaitSince = null;
 
@@ -3785,7 +3825,7 @@ export class AudioEngine {
       this._lastVoiceEndedAt = doneAt;
       this._pruneExpiredAnnouncements(doneAt);
 
-      const canContinueAudio = this._isVoiceAudible();
+      const canContinueAudio = this._effectsAudible();
       if (this._voiceQueue.length > 0 && (canContinueAudio || this.captionsEnabled)) {
         if (
           (!this.ctx || this.ctx.state !== 'running' || !canContinueAudio) &&
@@ -3833,7 +3873,7 @@ export class AudioEngine {
     this._loadVoiceBuffer(next.faction, next.cue, activeLocale)
       .then((buf) => {
         if (this._voiceGeneration !== gen || this._activeAnnouncement !== next) return;
-        const stillPlayable = Boolean(this.ctx && this.ctx.state === 'running') && this._isVoiceAudible();
+        const stillPlayable = Boolean(this.ctx && this.ctx.state === 'running') && this._effectsAudible();
         if (!stillPlayable) {
           captionOnly();
           return;
@@ -4310,16 +4350,16 @@ export class AudioEngine {
   }
 
   playHarvestCrunch(x?: number, z?: number, faction: string | null = null): void {
-    const sp = this._worldParams(x, z, { maxDist: 36, minGain: 0, nonCritical: true });
+    const sp = this._worldParams(x, z, { maxDist: 24, nonCritical: true, work: true });
     if (!sp.audible) return;
-    if (!this._ready('harvestCrunch', 0.45)) return;
+    if (!this._ready('harvestCrunch', 4.5)) return;
 
     const res = this._playSample('harvest', { ...sp, faction });
     if (res !== 'missing') return;
     if (!this._reserveSynthVoice('harvest', 0.14, false, sp.gain, sp.world)) return;
 
     const jit = 0.88 + Math.random() * 0.24;
-    const g = sp.gain;
+    const g = 0.32 * sp.gain;
     const optsBrown: RouteGainOpts = { brown: true, ...sp, faction };
     const optsWarm: RouteGainOpts = { warm: true, ...sp, faction };
 
@@ -4335,15 +4375,15 @@ export class AudioEngine {
   }
 
   playUnload(x?: number, z?: number, faction: string | null = null): void {
-    const sp = this._worldParams(x, z, { maxDist: 52, minGain: 0.0 });
+    const sp = this._worldParams(x, z, { maxDist: 28, work: true, nonCritical: true });
     if (!sp.audible) return;
-    if (!this._ready('unload', 0.3)) return;
+    if (!this._ready('unload', 3.25)) return;
 
     const res = this._playSample('unload', { ...sp, faction });
     if (res !== 'missing') return;
     if (!this._reserveSynthVoice('unload', 0.36, false, sp.gain, sp.world)) return;
 
-    const g = sp.gain;
+    const g = 0.32 * sp.gain;
     this._playFilteredNoise('lowpass', 520, 150, 0.9, 0.36, 0.11 * g, 0, {
       brown: true,
       ...sp,
@@ -4966,6 +5006,7 @@ export class AudioEngine {
             minGain: isCataclysmCue ? 1 : 0,
             nonCritical: isNonCritical,
             heavy: physical,
+            work: WORK_CUES.has(cue),
             elevation: cue === 'air_move' || cue === 'orbital_reentry' ? 7 : 0,
           })
         : this._spatialParams(wx, wz, { maxDist: 120, minGain: 0.12, panScale: 0.72 });
@@ -5012,7 +5053,8 @@ export class AudioEngine {
     const admission = this._admitVoice(cue, isCritical, effectiveGain);
     if (!admission) return false;
     const synthBus = this.ctx.createGain();
-    synthBus.gain.value = 1;
+    // Keep synthesized work in the same quiet tier while its recording is loading.
+    synthBus.gain.value = WORK_CUES.has(cue) || cue === 'air_move' ? 0.3 : 1;
     const busCleanup: Connection[] = [];
     this._routeGain(synthBus, { ...sp, faction }, busCleanup);
     const disconnectBus = (): void => {

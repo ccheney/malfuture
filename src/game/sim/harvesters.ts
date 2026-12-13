@@ -2,6 +2,7 @@
  * Harvester and Salvager state machines, crystal/scrap targeting, and dropoff pathfinding recovery.
  */
 
+import { SCRAP_SPARK } from './effectAudio.js';
 import { debitHull } from './hulkSalvage.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../../engine/math.js';
 import { FACILITY_TIERS, UNITS } from '../config.js';
@@ -1029,6 +1030,7 @@ export const harvesterMethods = {
         u.sparkTimer = 0;
         this.pushEffect({
           type: 'repair_spark',
+          variant: SCRAP_SPARK,
           x: field.x,
           y: (field.y ?? this.map.getHeightAtWorld(field.x, field.z)) + 0.5,
           z: field.z,

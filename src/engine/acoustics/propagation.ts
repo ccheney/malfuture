@@ -11,6 +11,8 @@ export interface Emitter {
   floor?: number;
   /** Broad, high-energy events carry farther than machinery. */
   heavy?: boolean;
+  /** Routine work recedes quickly on the way to the strategic view. */
+  work?: boolean;
 }
 
 const SOUND_SPEED = 343;
@@ -36,8 +38,9 @@ export function propagation(ear: SpatialListener, source: Emitter, path: PathLos
   const fade = floor + (1 - floor) * edge * edge * (3 - 2 * edge);
   const far = d / (d + 32);
   // A finite source radius approaches 1/r pressure (1/r² intensity) outside the near field.
-  const radius = source.heavy ? 21 : 14;
-  const focus = (1.12 - zoom * 0.43) * fade;
+  const radius = source.work ? 10 : source.heavy ? 21 : 14;
+  const detail = source.work ? 1 - 0.84 * clamp((ear.height - 26) / 56, 0, 1) : 1;
+  const focus = (1.12 - zoom * 0.43) * fade * detail;
   const direct = (focus * path.transmission) / Math.hypot(1, d / radius);
   // Independently excited diffuse field. Only part of the obstruction shadows the indirect paths.
   const wet =
@@ -48,7 +51,7 @@ export function propagation(ear: SpatialListener, source: Emitter, path: PathLos
     Math.sqrt(1 + d / 85);
   const gain = Math.hypot(direct, wet);
   const delay = Math.min(0.48, (Math.max(0, d - 5 + path.detour) * METRES_PER_UNIT) / SOUND_SPEED);
-  const airFreq = 720 + 14200 / (1 + (d / 34) ** 1.85);
+  const airFreq = 720 + (source.work ? 5900 : 14200) / (1 + (d / 34) ** 1.85);
   const pan = clamp(right / Math.max(13, ear.height * 0.54, dist * 1.08), -0.9, 0.9);
   // Stabilize the image when an emitter crosses the focus point.
   const depth = back - 5 * Math.exp(-dist / 5);

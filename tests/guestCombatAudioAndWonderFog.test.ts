@@ -400,3 +400,34 @@ test('incoming beam audio can follow a visible hit but never a hidden endpoint',
     null
   );
 });
+
+test('a salvage spark sounds like gathering on host and guest, with one replicated effect', () => {
+  const { host, guest } = createHostAndGuest(435);
+  const field = host.scrapFields.find((f) => f.amount > 0);
+  assert.ok(field);
+  const worker = host.spawnUnit(0, 'salvager', field.x, field.z);
+  assert.ok(worker);
+  worker.state = 'GATHER_SCRAP';
+  worker.x = field.x;
+  worker.z = field.z;
+  worker.targetScrapId = field.id;
+  const seq = host._netEventSeq;
+  host._updateSalvager(worker, 0.45);
+  const snap = host.packNetSnapshot(seq);
+  const events = (snap.events ?? []) as SimNetEvent[];
+  assert.equal(events.filter((e) => e.k === 'fx' && e.fx?.type === 'repair_spark').length, 1);
+  assert.ok(!events.some((e) => e.k === 'aud' && e.aud?.kind === 'scrap_sift'));
+  const bytes = encodeBinarySnapshot(snap);
+  assert.ok(bytes);
+  const decoded = decodeBinarySnapshot(bytes);
+  assert.ok(decoded);
+  guest.applyNetSnapshot(decoded, 80);
+  guest.applyNetSnapshot(decoded, 100);
+  for (const view of [host, guest]) {
+    const work = view
+      .drainAudioEvents()
+      .map((e) => e.kind)
+      .filter((k) => k === 'repair_weld' || k === 'scrap_sift');
+    assert.deepEqual(work, ['scrap_sift']);
+  }
+});

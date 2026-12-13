@@ -1,5 +1,8 @@
 import type { SimEffect, SimBusAudioEvent } from '../simulation.js';
 
+// Salvagers share the repair spark visual. Keep the sound distinct on both host and guest.
+export const SCRAP_SPARK = 1;
+
 // These effects already arrive via snapshot FX or the guest's projectile simulation.
 // Queue their sounds locally so a repair spark or a hit doesn't need another network event.
 export function effectAudio(fx: SimEffect): SimBusAudioEvent | null {
@@ -9,7 +12,7 @@ export function effectAudio(fx: SimEffect): SimBusAudioEvent | null {
       kind = 'impact_metal';
       break;
     case 'repair_spark':
-      kind = 'repair_weld';
+      kind = fx.variant === SCRAP_SPARK ? 'scrap_sift' : 'repair_weld';
       break;
     case 'airlift':
       kind = 'airlift';

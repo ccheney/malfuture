@@ -4052,3 +4052,40 @@ test('changing viewpoint drops pending spatial voices while preserving immediate
     assert.equal(audio.getAudioTelemetry().spatial?.objects, 0);
   });
 });
+
+test('crew work is local and sparse during a full minute of gathering', async () => {
+  await withVoiceTestAudio(async ({ audio, ai, ctx, tick }) => {
+    audio.setListener(50, 50, 25, 0);
+    const buf = ctx.createBuffer(1, 24000, 48000) as unknown as AudioBuffer;
+    const samples = ['harvest', 'unload', 'repair_weld', 'scrap_sift', 'vehicle_move'];
+    for (const key of samples) ai.samples.set(key, [buf]);
+    const played: Record<string, number> = {};
+    const raw = ai._playSample.bind(ai);
+    ai._playSample = (key, opts) => {
+      const result = raw(key, opts);
+      if (result === 'played') played[key] = (played[key] ?? 0) + 1;
+      return result;
+    };
+    const work = (wx: number) => {
+      audio.playHarvestCrunch(wx, 50);
+      audio.playUnload(wx, 50);
+      for (const cue of samples.slice(2)) audio.playExpansionSfx(cue, { wx, wz: 50 });
+    };
+    work(95);
+    assert.deepEqual(played, {});
+    for (let i = 0; i < 150; i++) {
+      work(52);
+      work(54);
+      await tick(0.4, 0.1);
+    }
+    for (const [k, max] of Object.entries({
+      harvest: 14,
+      unload: 19,
+      repair_weld: 16,
+      scrap_sift: 10,
+      vehicle_move: 10,
+    })) {
+      assert.ok(played[k] > 1 && played[k] <= max, k + ' played ' + played[k] + ' times');
+    }
+  });
+});
