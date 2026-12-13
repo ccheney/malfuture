@@ -1,3 +1,4 @@
+import { emitTireTracks } from './render/tireTracks.js';
 import { emitCatenaries } from './render/catenaries.js';
 import { FxQuadBatch } from './render/fxInstances.js';
 import { towPosition } from '../game/sim/hulkSalvage.js';
@@ -2581,38 +2582,7 @@ export class Wave2Renderer extends SubRendererBase<
     const isVisibleAt = (wx: number, wz: number): boolean => this._isVisible(sim, wx, wz);
 
     // 1. Persistent terrain tire/tread tracks (Mode 8 — shroud-gated)
-    for (let i = 0; i < this._tracks.length; i++) {
-      const tr = this._tracks[i];
-      if (!inBounds(tr.ax, tr.az, 4.0)) continue;
-      if (!this._isExplored(sim, tr.ax, tr.az) && !this._isExplored(sim, tr.bx, tr.bz)) continue;
-      const fade = clamp(tr.life / 4.0, 0, 1);
-      const px = tr.sideX;
-      const pz = tr.sideZ;
-      if (px === undefined || pz === undefined) {
-        this._pushGroundLine(tr.ax, tr.ay, tr.az, tr.bx, tr.by, tr.bz, tr.hw, tr.col, 0.0, 0.56 * fade, 8.0, 0);
-      } else {
-        this._fxBuf.emit(
-          tr.ax - px,
-          tr.ay,
-          tr.az - pz,
-          tr.ax + px,
-          tr.ay,
-          tr.az + pz,
-          tr.bx + px,
-          tr.by,
-          tr.bz + pz,
-          tr.bx - px,
-          tr.by,
-          tr.bz - pz,
-          tr.col[0],
-          tr.col[1],
-          tr.col[2],
-          0,
-          0.56 * fade,
-          8
-        );
-      }
-    }
+    emitTireTracks(this, sim, bounds);
 
     // Show the exact extent only on request or while a hazard is firing.
     // All reads of timers are visibility-gated. In remembered territory the

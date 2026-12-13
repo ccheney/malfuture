@@ -87,6 +87,14 @@ export class FxQuads {
     return true;
   }
 
+  private grow(): void {
+    const larger = new Float32Array(this.data.length * 2);
+    larger.set(this.data);
+    this.data = larger;
+  }
+
+  // Keep the writer small enough to inline at high-volume call sites.
+  // Apply optional defaults at the stores and grow only on overflow.
   readonly emit: FxQuadRawFn = (
     x0,
     y0,
@@ -106,20 +114,16 @@ export class FxQuads {
     emissive,
     alpha,
     mode,
-    skipDepth = 0,
-    paramY = 1,
-    paramZ = 0
+    skipDepth,
+    paramY,
+    paramZ
   ) => {
     if (this.culling && !this.clip.intersectsQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3)) {
       this.rejected++;
       return;
     }
     const o = this.count++ * FX_QUAD_FLOATS;
-    if (o === this.data.length) {
-      const larger = new Float32Array(this.data.length * 2);
-      larger.set(this.data);
-      this.data = larger;
-    }
+    if (o === this.data.length) this.grow();
     const d = this.data;
     d[o] = x0;
     d[o + 1] = y0;
@@ -139,9 +143,9 @@ export class FxQuads {
     d[o + 15] = emissive;
     d[o + 16] = alpha;
     d[o + 17] = mode;
-    d[o + 18] = skipDepth;
-    d[o + 19] = paramY;
-    d[o + 20] = paramZ;
+    d[o + 18] = skipDepth === undefined ? 0 : skipDepth;
+    d[o + 19] = paramY === undefined ? 1 : paramY;
+    d[o + 20] = paramZ === undefined ? 0 : paramZ;
   };
 }
 

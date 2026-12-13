@@ -975,6 +975,9 @@ test('FX quad growth, draw order and live instance ranges preserve corner and ma
       [6, 1, gl.UNSIGNED_SHORT],
     ]
   );
+  quads.begin();
+  quads.emit(...first, undefined, 0, -0);
+  assert.deepEqual(Array.from(quads.data.subarray(0, FX_QUAD_FLOATS)), [...first, 0, 0, -0]);
   batch.dispose();
   assert.equal(released.size, 4);
 });
