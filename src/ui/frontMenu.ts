@@ -220,7 +220,7 @@ export function formatContinueState(input: ContinueCardInput): ContinueCardState
       subline: t(
         'uiFront.menu.pausedSubline',
         { map: mapLabel, players: playersLabel, mode: modeName },
-        `PAUSED MATCH · ${mapLabel} · ${playersLabel}${modeName}`
+        `PAUSED MATCH · ${mapLabel}\n${playersLabel}${modeName}`
       ),
       clock: t('uiFront.menu.live', undefined, 'LIVE'),
       canResume: true,
@@ -243,7 +243,7 @@ export function formatContinueState(input: ContinueCardInput): ContinueCardState
       subline: t(
         'uiFront.menu.autosaveSubline',
         { map: mapLabel, bldgs, units },
-        `SAVED MATCH · ${mapLabel} · ${bldgs} BLDG · ${units} UNITS`
+        `SAVED MATCH · ${mapLabel}\nBUILDINGS ${bldgs} · UNITS ${units}`
       ),
       clock: formatDurationClock(input.autosaveSummary.elapsedSec ?? input.autosaveSummary.duration ?? 0),
       canResume: true,

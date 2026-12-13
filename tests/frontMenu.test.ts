@@ -477,6 +477,15 @@ describe('Issue #288: View host, entry points and main menu', () => {
     });
     assert.equal(pause.kind, 'resume_battle');
     assert.equal(pause.title, 'RESUME BATTLE');
+    assert.equal(pause.subline, 'PAUSED MATCH · MONOLITH CITADEL\n4P MONOLITH SIEGE');
+    const saved = formatContinueState({
+      isPauseMenu: false,
+      hasActiveMatch: false,
+      autosaveNotice: null,
+      autosaveSummary: { mapName: 'Quadrant Megaplex', buildings: 120, units: 247, elapsedSec: 80 },
+    });
+    assert.equal(saved.subline, 'SAVED MATCH · QUADRANT MEGAPLEX\nBUILDINGS 120 · UNITS 247');
+    assert.equal(saved.clock, '01:20');
     assert.equal(pause.canDiscard, false);
 
     const dialogsSrc = readRepoFile('src', 'ui', 'dialogs.ts');
