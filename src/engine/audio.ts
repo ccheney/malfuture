@@ -16,6 +16,8 @@ import { resolveAssetUrl } from './assetUrl.js';
 import { getContentLocale } from '../i18n/format.js';
 import { CJK_LOCALES, DEFAULT_LOCALE, SUPPORTED_LOCALES, type SupportedLocale } from '../i18n/types.js';
 import type { Motor } from './movementAudio.js';
+import type { BattleActivity } from './acoustics/battle.js';
+import { BattleBeds } from './acoustics/battleBeds.js';
 import { groupGain } from './acoustics/clusters.js';
 import { WorldMixer, type Connection, type WorldSound } from './acoustics/mixer.js';
 import type { AcousticView } from './acoustics/field.js';
@@ -458,6 +460,8 @@ const AIR_SHOTS: Record<string, { sample: string; rate: number }> = {
 };
 
 export const SFX_MANIFEST: Record<string, SfxManifestEntry> = {
+  battle_reports: { urls: ['./assets/sfx/battle_reports.mp3'], gain: 1, jitter: 0, maxConcurrent: 1 },
+  battle_rumble: { urls: ['./assets/sfx/battle_rumble.mp3'], gain: 1, jitter: 0, maxConcurrent: 1 },
   horizon: { urls: ['./assets/sfx/horizon.mp3'], gain: 0.68, jitter: 0.1, maxConcurrent: 2 },
   convoy: { urls: ['./assets/sfx/convoy.mp3'], gain: 0.115, jitter: 0.04, maxConcurrent: 2 },
   turbine: { urls: ['./assets/sfx/turbine.mp3'], gain: 0.13, jitter: 0.04, maxConcurrent: 2 },
@@ -1079,6 +1083,7 @@ function normalizeFaction(faction: unknown, fallback = 'ironbloom'): string {
 
 export class AudioEngine {
   private _world?: WorldMixer;
+  private _battle?: BattleBeds;
   private readonly _motors = new Map<number, { token: object; steer: (m: Motor) => void }>();
   private _motorsUpdatedAt = -Infinity;
   ctx: ExtendedAudioContext | null;
@@ -1493,6 +1498,7 @@ export class AudioEngine {
       this.noiseBuffer = this._createNoiseBuffer(1.8, 'white');
       this.warmNoiseBuffer = this._createNoiseBuffer(1.8, 'pink');
       this.brownNoiseBuffer = this._createNoiseBuffer(1.8, 'brown');
+      this._battle = new BattleBeds(this.ctx, this.sfxGain, this.samples, this.brownNoiseBuffer);
 
       (this.ctx as ExtendedAudioContext & { __mfSharedAudioRes?: unknown }).__mfSharedAudioRes = {
         whiteNoise: this.noiseBuffer,
@@ -1792,14 +1798,22 @@ export class AudioEngine {
     return this._audioStats;
   }
 
-  update(_dt = 0, view: AcousticView | null = null, fullVision = false): void {
+  observeBattle(activity: BattleActivity): void {
+    if (this._effectsAudible() && !this._defeatMixActive && this.ctx?.state === 'running')
+      this._battle?.add(activity, this.listener);
+  }
+
+  update(_dt = 0, view: AcousticView | null = null, fullVision = false, paused = false): void {
     this.pollPlaybackStats(false);
     const changed = this._world?.update(view, fullVision, this.listener, this._shedLevel);
     if (changed) {
       // A pending event from another POV must neither play nor occupy a voice in this one.
       for (const voice of this._activeVoiceMeta.values()) if (voice.world) this._evictVoice(voice);
     }
-    if (this._motors.size && (changed || !view || !this.ctx || this.ctx.currentTime - this._motorsUpdatedAt > 0.55))
+    const quiet = paused || !view || !this._effectsAudible() || this._defeatMixActive || this.ctx?.state !== 'running';
+    if (changed || quiet) this._battle?.reset();
+    if (!quiet) this._battle?.update(this.listener, this._shedLevel);
+    if (this._motors.size && (changed || quiet || !this.ctx || this.ctx.currentTime - this._motorsUpdatedAt > 0.55))
       this.setMotors([]);
   }
 
@@ -2650,6 +2664,7 @@ export class AudioEngine {
     if (!this.ctx) return;
     if (!this._effectsAudible()) {
       this.setMotors([]);
+      this._battle?.reset();
     }
     const now = this.ctx.currentTime;
     if (this.sfxGain) {

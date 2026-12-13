@@ -17,6 +17,7 @@ import {
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { WakeLockManager } from './engine/wakeLock.js';
+import { collectBattleActivity } from './engine/acoustics/battle.js';
 import { CombatClusters } from './engine/acoustics/clusters.js';
 import { MovementAudio } from './engine/movementAudio.js';
 import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
@@ -6986,6 +6987,9 @@ async function main(): Promise<void> {
     // 1. Drain structured faction-tagged audio & announcer event bus (sim.drainAudioEvents)
     const drained = typeof sim.drainAudioEvents === 'function' ? sim.drainAudioEvents() : null;
     if (Array.isArray(drained) && drained.length > 0) {
+      audio.observeBattle(
+        collectBattleActivity(drained, audio.listener, cueVisible, (x, z) => cueView.fog.isWorldExplored(x, z))
+      );
       for (let i = 0; i < drained.length; i++) {
         const ev = drained[i];
         if (!ev) continue;
@@ -8139,8 +8143,12 @@ async function main(): Promise<void> {
     }
     audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
     const activeSimForAmbience = dialogs.hasActiveMatch && sim && !sim.gameOver ? getRenderSim() : null;
-    audio.update(rawDt, activeSeekToken ? null : activeSimForAmbience, Boolean(renderer?.ignoreFog));
-    if (uiState.paused || replayManager.playback?.paused) audio.setMotors([]);
+    audio.update(
+      rawDt,
+      activeSeekToken ? null : activeSimForAmbience,
+      Boolean(renderer?.ignoreFog),
+      uiState.paused || Boolean(replayManager.playback?.paused)
+    );
     const ambienceFog = activeSimForAmbience?.fog;
     ambience.update(rawDt, {
       sim: activeSimForAmbience,

@@ -4089,3 +4089,50 @@ test('crew work is local and sparse during a full minute of gathering', async ()
     }
   });
 });
+
+test('battle ambience has one centered shroud channel, no point emitters, and resets on pause or viewpoint change', async () => {
+  await withVoiceTestAudio(async ({ ctx, audio, ai, tick }) => {
+    const sources: MockBufferSourceNode[] = [];
+    let panners = 0;
+    const create = ctx.createBufferSource.bind(ctx);
+    ctx.createBufferSource = () => {
+      const source = create();
+      sources.push(source);
+      return source;
+    };
+    const stereo = ctx.createStereoPanner.bind(ctx);
+    ctx.createStereoPanner = () => {
+      panners++;
+      return stereo();
+    };
+    for (const key of ['battle_rumble', 'battle_reports'])
+      ai.samples.set(key, [ctx.createBuffer(1, 48000 * 4, 48000) as unknown as AudioBuffer]);
+    const view = { localTeam: 0, map: { size: 192 }, fog: { isWorldVisible: () => false } } as unknown as Simulation;
+    audio.update(0.05, view);
+    for (let i = 0; i < 30; i++) {
+      audio.observeBattle({ shroud: 2, visible: 0, fog: 0, direction: 0 });
+      await tick(0.05);
+      audio.update(0.05, view);
+    }
+    assert.equal(sources.length, 1);
+    assert.ok(sources[0].loop);
+    assert.equal(panners, 0);
+    assert.equal(audio.getAudioTelemetry().spatial?.objects, 0);
+    assert.equal(audio.getAudioTelemetry().spatial?.probes, 0);
+    audio.update(0.05, view, false, true);
+    assert.ok((sources[0].stopAt ?? Infinity) < ctx.currentTime + 0.1);
+    await tick(0.25);
+    audio.update(0.05, view);
+    assert.equal(sources.length, 1);
+    audio.observeBattle({ shroud: 0, visible: 0, fog: 3, direction: 3 });
+    await tick(0.25);
+    audio.update(0.05, view);
+    assert.equal(panners, 1);
+    assert.equal(sources.length, 3);
+    audio.update(0.05, { ...view, localTeam: 1 });
+    assert.ok(sources.every((s) => (s.stopAt ?? Infinity) < ctx.currentTime + 0.1));
+    await tick(1);
+    audio.update(0.05, view);
+    assert.equal(sources.length, 3);
+  });
+});
