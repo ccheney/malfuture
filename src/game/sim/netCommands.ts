@@ -1787,20 +1787,18 @@ export const netCommandsMethods = {
         r2(b.upgradeProgress || 0),
         b.rocketStage || '',
         r2(b.rocketProgress || 0),
-        // Launchpad-only tail: flight count, Mechazilla carriage & arms, mission phase
-        ...(b.type === 'launchpad'
-          ? [b.flightCount || 0, r2(b.catchCarriageY ?? 2.2), r2(b.catchArmClose ?? 0.25), b.missionPhase || '']
-          : []),
       ];
-      const bfm: Record<string, unknown> = {};
-      if ((b.furnaceStacks ?? 0) > 0) bfm.fs = b.furnaceStacks;
-      if ((b.harmonicTier ?? 0) > 0) bfm.ht = b.harmonicTier;
-      if ((b.siphonPower ?? 0) > 0) bfm.sp = Math.round(b.siphonPower ?? 0);
-      if ((b.freezeTimer ?? 0) > 0) bfm.ft = r1(b.freezeTimer);
-      if ((b.armorFractureTimer ?? 0) > 0) bfm.af = r1(b.armorFractureTimer);
-      if (Object.keys(bfm).length > 0) {
-        bRow.push(bfm);
+      if (b.type === 'launchpad') {
+        bRow.push(b.flightCount || 0, r2(b.catchCarriageY ?? 2.2), r2(b.catchArmClose ?? 0.25), b.missionPhase || '');
       }
+      // Faction status follows the optional launchpad columns at index 28 or 32.
+      let bfm: Record<string, unknown> | undefined;
+      if ((b.furnaceStacks ?? 0) > 0) (bfm ??= {}).fs = b.furnaceStacks;
+      if ((b.harmonicTier ?? 0) > 0) (bfm ??= {}).ht = b.harmonicTier;
+      if ((b.siphonPower ?? 0) > 0) (bfm ??= {}).sp = Math.round(b.siphonPower ?? 0);
+      if ((b.freezeTimer ?? 0) > 0) (bfm ??= {}).ft = r1(b.freezeTimer);
+      if ((b.armorFractureTimer ?? 0) > 0) (bfm ??= {}).af = r1(b.armorFractureTimer);
+      if (bfm) bRow.push(bfm);
       buildings.push(bRow);
     }
 
