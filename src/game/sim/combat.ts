@@ -1345,13 +1345,14 @@ export const combatMethods = {
     const z0 = clamp(Math.floor((z - radius) * invCell), 0, dim - 1);
     const z1 = clamp(Math.floor((z + radius) * invCell), 0, dim - 1);
     for (let cz = z0; cz <= z1; cz++) {
-      for (let cx = x0; cx <= x1; cx++) {
-        const cellIdx = cz * dim + cx;
+      const row = cz * dim;
+      const end = row + x1;
+      for (let cellIdx = row + x0; cellIdx <= end; cellIdx++) {
         if (teams && !(teams[cellIdx] & otherTeams)) continue;
         const cell = cells[cellIdx];
         for (let i = 0; i < cell.length; i++) {
           const u = cell[i];
-          if (!u || u.team === team || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;
+          if (!u || u.team === team || u.hp <= 0) continue;
           if (u.flying ? !canHitAir : airOnly) continue;
           const dx = u.x - x;
           const dz = u.z - z;
@@ -1362,6 +1363,8 @@ export const combatMethods = {
           const score = Math.sqrt(d2) + (u.type === 'harvester' ? 2.0 : 0) + airBonus;
           const uIdx = u._simIdx ?? i;
           if (score < bestScore || (score === bestScore && uIdx < bestUnitIdx)) {
+            // Only candidates that can win need a live diplomacy and concealment check.
+            if (!this.isEnemyTeam(team, u.team)) continue;
             if (airOnly ? isEnemyUnitConcealedToViewer(u, this, team) : this.hazards?.isUnitConcealed?.(u, team))
               continue;
             bestScore = score;
