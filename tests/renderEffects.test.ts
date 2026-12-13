@@ -593,14 +593,16 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
   );
   assert.ok(gantry);
   const expectedSlot = resolveWayfindingSlotForProp(gantry, planB, 'highway', 0);
-  const quads = collectVisibleSignageQuads({
-    staticProps: [gantry, { type: 'holoBillboard', x: 10, y: 0, z: 10, yaw: 0, colorStyle: 0 }],
-    wayfindingPlan: planB,
+  const indexedGantry = { ...gantry };
+  const options = {
+    staticProps: [indexedGantry, { type: 'holoBillboard', x: 10, y: 0, z: 10, yaw: 0, colorStyle: 0 }],
+    wayfindingPlan: { ...planB, slotBySignKey: new Map(planB.slotBySignKey) },
     camTargetX: gantry.x,
     camTargetZ: gantry.z,
     maxDist: 500,
     ignoreFog: true,
-  });
+  };
+  const quads = collectVisibleSignageQuads(options);
   assert.ok(expectedSlot >= 0);
   assert.ok(
     quads.some((q) => q.atlas === 'wayfinding' && q.slotIndex === expectedSlot),
@@ -610,6 +612,13 @@ test('#94: WayfindingAtlas packs 2048x2048 worldGraph plates once per match, hal
     quads.some((q) => q.atlas === 'live'),
     'Expected non-wayfinding billboard to remain on live atlas'
   );
+  // Reuse the spatial index across rebakes. The slots and the prop's position can change.
+  options.wayfindingPlan.slotBySignKey.clear();
+  assert.ok(collectVisibleSignageQuads(options).every((q) => q.atlas === 'live'));
+  options.wayfindingPlan.slotBySignKey.set(`${destSign.propKey}#*`, expectedSlot);
+  assert.ok(collectVisibleSignageQuads(options).some((q) => q.atlas === 'wayfinding'));
+  indexedGantry.x += 1;
+  assert.ok(collectVisibleSignageQuads(options).every((q) => q.atlas === 'live'));
 });
 
 test('#95: Street (<=1024, within 70u) and Ground (decals 10..15, zero quads) sign tiers', async () => {

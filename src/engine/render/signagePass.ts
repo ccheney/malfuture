@@ -24,12 +24,18 @@ import {
 } from '../htmlSignageAtlas.js';
 import { sampleTileFogState } from './groundLayers.js';
 import { writeFxVertex } from './subRendererCommon.js';
-import { HAZARD_BOARD_RADIUS, collectMapHazards, type WayfindingSignMapInput } from '../../game/map/wayfindingSigns.js';
+import {
+  HAZARD_BOARD_RADIUS,
+  collectMapHazards,
+  wayfindingPropKey,
+  type WayfindingSignMapInput,
+} from '../../game/map/wayfindingSigns.js';
 import {
   WayfindingAtlas,
   getWayfindingSlotUv,
   isWayfindingMountCompatible,
   resolveWayfindingSlotForProp,
+  wayfindingMountKeys,
   type WayfindingMapInput,
   type WayfindingPlan,
 } from '../wayfindingAtlas.js';
@@ -476,8 +482,12 @@ export const HAZARD_SIGN_RADIUS_TILES = HAZARD_BOARD_RADIUS;
 interface SignageIndexEntry {
   prop: PropInstanceLike;
   idx: number;
+  wx: number;
+  wz: number;
+  type: string;
   mounts: SignageMount[];
   signKeys: string[];
+  wayfindingKeys: ReturnType<typeof wayfindingMountKeys>[];
 }
 
 interface SignageSpatialIndex {
@@ -565,10 +575,10 @@ function getSignageSpatialIndex(
       const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
       const mounts = resolvePropSignageMounts(p.type, wx, wz, hazardAnchors);
       if (mounts.length === 0) continue;
-      const rxKey = Math.round(wx * 100);
-      const rzKey = Math.round(wz * 100);
-      const signKeys = mounts.map((_mt, m) => `${p.type}@${rxKey},${rzKey}#${m}`);
-      const entry = { prop: p, idx: i, mounts, signKeys };
+      const propKey = wayfindingPropKey({ type: p.type, x: wx, z: wz });
+      const signKeys = mounts.map((_mt, m) => `${propKey}#${m}`);
+      const wayfindingKeys = mounts.map((mt) => wayfindingMountKeys(propKey, p.type, mt.yaw || 0));
+      const entry = { prop: p, idx: i, wx, wz, type: p.type, mounts, signKeys, wayfindingKeys };
       flat.push(entry);
       const cx = clamp(Math.floor(wx / chunkSize), 0, SIGNAGE_CHUNK_GRID - 1);
       const cz = clamp(Math.floor(wz / chunkSize), 0, SIGNAGE_CHUNK_GRID - 1);
@@ -1090,7 +1100,7 @@ export function collectVisibleSignageQuads({
     isExpansionEntity: boolean,
     isDeadSign: boolean,
     infCache: Map<PropInstanceLike, RgbTuple | null> | null,
-    precomputedKey?: string
+    entry?: SignageIndexEntry
   ): SignageQuad => {
     const type = isExpansionEntity ? 'rail_waystation' : p.type;
     const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
@@ -1115,8 +1125,10 @@ export function collectVisibleSignageQuads({
     let tint = resolveTint(p, wx, wz, infCache);
     const seedBase = Math.round((p.seed ?? i * 7 + wx * 0.3 + wz * 0.5) * 10);
 
+    const keys =
+      entry && entry.type === type && entry.wx === wx && entry.wz === wz ? entry.wayfindingKeys[m] : undefined;
     const wfResolved = !isExpansionEntity
-      ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType, mt.yaw || 0)
+      ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType, mt.yaw || 0, keys)
       : -1;
     // A plate shows only on a mount whose shape is close to the plate's, so it is never stretched.
     const wfSlot = wfResolved >= 0 && isWayfindingMountCompatible(wfResolved, mt.w, mt.h) ? wfResolved : -1;
@@ -1128,7 +1140,7 @@ export function collectVisibleSignageQuads({
     if (!isDeadSign && reactiveState) {
       const tx = wx / TILE_SIZE;
       const tz = wz / TILE_SIZE;
-      const signKey = precomputedKey ?? `${type}@${Math.round(wx * 100)},${Math.round(wz * 100)}#${m}`;
+      const signKey = entry?.signKeys[m] ?? `${type}@${Math.round(wx * 100)},${Math.round(wz * 100)}#${m}`;
       const mapTiles = sim?.map?.size ?? sim?.map?.width ?? 192;
       const signTx = clamp(Math.floor(tx), 0, mapTiles - 1);
       const signTz = clamp(Math.floor(tz), 0, mapTiles - 1);
@@ -1225,14 +1237,13 @@ export function collectVisibleSignageQuads({
     i: number,
     isExpansionEntity: boolean,
     infCache: Map<PropInstanceLike, RgbTuple | null> | null,
-    indexedMounts: SignageMount[] | null = null,
-    indexedKeys: string[] | null = null
+    entry?: SignageIndexEntry
   ): void => {
     if (!p || p.state === 'destroyed') return;
     if (p.hp !== undefined && p.hp <= 0) return;
 
     const type = isExpansionEntity ? 'rail_waystation' : p.type;
-    const mounts = indexedMounts ?? PROP_SIGNAGE_MOUNTS[type];
+    const mounts = entry?.mounts ?? PROP_SIGNAGE_MOUNTS[type];
     if (!mounts || mounts.length === 0) return;
 
     const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
@@ -1253,9 +1264,7 @@ export function collectVisibleSignageQuads({
 
     for (let m = 0; m < mounts.length && streetQuads.length < MAX_STREET_QUADS; m++) {
       const isDeadSign = abandonedProp || Boolean(mounts[m].dead);
-      streetQuads.push(
-        buildPropMountQuad(p, i, mounts[m], m, isExpansionEntity, isDeadSign, infCache, indexedKeys?.[m])
-      );
+      streetQuads.push(buildPropMountQuad(p, i, mounts[m], m, isExpansionEntity, isDeadSign, infCache, entry));
     }
   };
 
@@ -1271,7 +1280,7 @@ export function collectVisibleSignageQuads({
           const bucket = staticIndex.chunks[cz * SIGNAGE_CHUNK_GRID + cx];
           for (let i = 0; i < bucket.length && streetQuads.length < MAX_STREET_QUADS; i++) {
             const entry = bucket[i];
-            emitProp(entry.prop, entry.idx, false, staticIndex.tintCache, entry.mounts, entry.signKeys);
+            emitProp(entry.prop, entry.idx, false, staticIndex.tintCache, entry);
           }
         }
       }
@@ -1279,7 +1288,7 @@ export function collectVisibleSignageQuads({
       const flat = staticIndex.flat;
       for (let i = 0; i < flat.length && streetQuads.length < MAX_STREET_QUADS; i++) {
         const entry = flat[i];
-        emitProp(entry.prop, entry.idx, false, staticIndex.tintCache, entry.mounts, entry.signKeys);
+        emitProp(entry.prop, entry.idx, false, staticIndex.tintCache, entry);
       }
     }
   }

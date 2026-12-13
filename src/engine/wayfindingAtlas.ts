@@ -561,6 +561,14 @@ export function isWayfindingMountCompatible(slotIndex: number, w: number, h: num
   return Math.max(plateAspect / mountAspect, mountAspect / plateAspect) <= WAYFINDING_MOUNT_ASPECT_TOLERANCE;
 }
 
+/** A mount's lookup keys are fixed even when its atlas is rebaked or reassigned. */
+export function wayfindingMountKeys(propKey: string, type: string, mountYaw: number) {
+  return {
+    anyFace: signFaceKey(propKey, undefined),
+    face: signFaceKey(propKey, destinationFaceForMountYaw(type, mountYaw)),
+  };
+}
+
 /**
  * The plate a prop's sign mount shows, or `-1` to keep the live `HtmlSignageAtlas` tile. A prop
  * shows a plate only when its own sign list entry put one there.
@@ -569,14 +577,12 @@ export function resolveWayfindingSlotForProp(
   prop: WayfindingPropRef,
   plan: WayfindingPlan | null | undefined,
   _slotType?: string,
-  mountYaw = 0
+  mountYaw = 0,
+  keys?: ReturnType<typeof wayfindingMountKeys>
 ): number {
   if (!plan || plan.plates.length === 0 || !prop || typeof prop.type !== 'string') return -1;
-  const key = wayfindingPropKey(prop);
-  const anyFace = plan.slotBySignKey.get(signFaceKey(key, undefined));
-  if (anyFace !== undefined) return anyFace;
-  const face = destinationFaceForMountYaw(prop.type, mountYaw);
-  return plan.slotBySignKey.get(signFaceKey(key, face)) ?? -1;
+  const { anyFace, face } = keys ?? wayfindingMountKeys(wayfindingPropKey(prop), prop.type, mountYaw);
+  return plan.slotBySignKey.get(anyFace) ?? plan.slotBySignKey.get(face) ?? -1;
 }
 
 /** The sign list entry painted on a plate (the first sign that claimed it). */
