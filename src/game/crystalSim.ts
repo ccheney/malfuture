@@ -14,6 +14,7 @@ import { CRYSTAL_CONFIG, FACTIONS } from './config.js';
 import { BIOME, getSpawnZoneBounds } from './mapGen.js';
 import type { BuildingState, NetCrystalSnapshot, SimulationLike, TeamState, UnitState } from './types.js';
 import { applyRadialBlastDamage, isTileInSpawnBounds } from './worldSystemHelpers.js';
+import { TextureChanges } from './sim/textureChanges.js';
 
 export const CRYSTAL_NONE = 0;
 export const CRYSTAL_VIRIDIAN = 1;
@@ -176,6 +177,7 @@ function applyCrystalBlastDamage(
 // publication, retain the previous bits as well so removals clear the texture.
 // The index is derived scratch data and never enters saves or replay keyframes.
 interface CrystalIndex {
+  rootChanges: TextureChanges;
   surface: Uint32Array;
   tiles: Uint32Array;
   amounts: Uint32Array;
@@ -189,6 +191,7 @@ function crystalIndex(cs: CrystalSim): CrystalIndex {
   let index = crystalIndices.get(cs);
   if (
     !index ||
+    index.rootChanges.pixels !== cs.rootTexData ||
     index.amounts.buffer !== cs.amount.buffer ||
     index.rootPairs.buffer !== cs.roots.buffer ||
     index.loose.buffer !== cs.loose.buffer
@@ -196,6 +199,7 @@ function crystalIndex(cs: CrystalSim): CrystalIndex {
     // Replay restores clone the simulation and reuse the live root texture.
     // The first publication must also clear any colors from the old timeline.
     index = {
+      rootChanges: new TextureChanges(cs.rootTexData),
       surface: new Uint32Array(Math.ceil(cs.amount.length / 32)),
       tiles: new Uint32Array(Math.ceil(cs.amount.length / 32)).fill(0xffffffff),
       amounts: new Uint32Array(cs.amount.buffer),
@@ -643,6 +647,12 @@ export class CrystalSim {
     this._publishCrystalTiles(indexCrystalTiles(this));
   }
 
+  /** A harvest can change the instance sizes without changing any visible root bytes. */
+  get rootTextureChanges(): Readonly<TextureChanges> | undefined {
+    const changes = crystalIndices.get(this)?.rootChanges;
+    return changes?.pixels === this.rootTexData ? changes : undefined;
+  }
+
   private _publishCrystalTiles(tiles: Uint32Array): void {
     this._lastAppliedNetRef = null;
     const width = MAP_SIZE;
@@ -664,6 +674,10 @@ export class CrystalSim {
     const cwy = this._crystalWorldY;
     const cwz = this._crystalWorldZ;
     let count = 0;
+    let x0 = width,
+      z0 = width,
+      x1 = -1,
+      z1 = -1;
 
     for (let word = 0; word < tiles.length; word++) {
       let occupied = 0;
@@ -673,28 +687,34 @@ export class CrystalSim {
         const amt = amount[idx];
         const texOff = idx << 2;
         if (!amt && this.loose[idx]) this.loose[idx] = 0;
-        // Most of the board has neither an underground vein nor a surface crystal.
-        // Clear stale colors too, e.g. after a blast, a restore or a guest removal.
-        if (amt === 0 && roots[idx] === 0) {
-          rootTexData[texOff] = 0;
-          rootTexData[texOff + 1] = 0;
-          continue;
-        }
-        occupied |= bit;
         const biome = biomes[idx];
-        let root = clamp(roots[idx], 0, 1);
-        if (biome === CONCRETE || biome === ASPHALT) {
-          root = 0;
-          roots[idx] = 0;
-        }
         const v = variant[idx];
-        const rv = v || rootVariant[idx] || CRYSTAL_VIRIDIAN;
-
-        // Root texture RGBA matching TERRAIN_CEL_FS:
-        // R=Viridian, G=Voltaic, B=Moisture, A=255 (Starfire sets both R & G)
-        const rootByte = root > 0 ? clamp(Math.round(root * 255), 0, 255) : 0;
-        rootTexData[texOff] = rv === CRYSTAL_VIRIDIAN || rv === CRYSTAL_STARFIRE ? rootByte : 0;
-        rootTexData[texOff + 1] = rv === CRYSTAL_VOLTAIC || rv === CRYSTAL_STARFIRE ? rootByte : 0;
+        let red = 0,
+          green = 0;
+        if (amt || roots[idx] !== 0) {
+          occupied |= bit;
+          let root = clamp(roots[idx], 0, 1);
+          if (biome === CONCRETE || biome === ASPHALT) {
+            root = 0;
+            roots[idx] = 0;
+          }
+          const rv = v || rootVariant[idx] || CRYSTAL_VIRIDIAN;
+          // Blue holds moisture and alpha stays opaque. Starfire sets both root channels.
+          const rootByte = root > 0 ? clamp(Math.round(root * 255), 0, 255) : 0;
+          if (rv === CRYSTAL_VIRIDIAN || rv === CRYSTAL_STARFIRE) red = rootByte;
+          if (rv === CRYSTAL_VOLTAIC || rv === CRYSTAL_STARFIRE) green = rootByte;
+        }
+        // Removed tiles also pass through here to clear the previous image.
+        if (rootTexData[texOff] !== red || rootTexData[texOff + 1] !== green) {
+          rootTexData[texOff] = red;
+          rootTexData[texOff + 1] = green;
+          const x = idx % width;
+          const z = Math.floor(idx / width);
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x);
+          z0 = Math.min(z0, z);
+          z1 = z;
+        }
 
         if (amt > 0 && v !== CRYSTAL_NONE && count < MAX_CRYSTAL_INSTANCES) {
           if (!this.loose[idx] && (biome === CONCRETE || biome === ASPHALT)) {
@@ -741,6 +761,7 @@ export class CrystalSim {
       tiles[word] = occupied;
     }
 
+    crystalIndex(this).rootChanges.publish(x0, z0, x1, z1);
     this.activeCrystalCount = count;
     this.instanceCount = count;
     if (this.instanceData.buffer !== instBuf.buffer || this.instanceData.length !== count * CRYSTAL_INSTANCE_STRIDE) {

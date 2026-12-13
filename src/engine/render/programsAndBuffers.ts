@@ -811,6 +811,7 @@ export interface RenderCrystalNode {
 }
 
 export interface RenderCrystalSystem {
+  rootTextureChanges?: Readonly<TextureChanges>;
   renderVersion?: number;
   version?: number;
   rootTexData?: Uint8Array;
@@ -2588,23 +2589,27 @@ export const programsAndBuffersMethods = {
       }
     }
 
-    // Update Vitrix root veins & moisture texture only when crystalSim.renderVersion/version changes
+    // Surface crystals and quantized underground veins can change independently.
     const cSysRaw = sim?.crystalSim || sim?.crystals || sim?.map || this.map || null;
     const cSys = (Array.isArray(cSysRaw) ? null : cSysRaw) as RenderCrystalSystem | null;
-    const rootVersion = cSys?.renderVersion !== undefined ? cSys.renderVersion : cSys?.version;
-    const rootDirty = cSys !== this._lastRootRef || rootVersion === undefined || rootVersion !== this._lastRootVersion;
+    const rootChanges = cSys?.rootTextureChanges;
+    const rootRef = rootChanges ?? cSys;
+    const rootVersion = rootChanges?.revision ?? cSys?.renderVersion ?? cSys?.version;
+    const rootDirty =
+      rootRef !== this._lastRootRef || rootVersion === undefined || rootVersion !== this._lastRootVersion;
     if (!rootDirty) {
       this._updateSnowTrackTexture(sim);
       return;
     }
 
-    this._lastRootRef = cSys;
+    const rect = nextMapRect(rootChanges, this._lastRootRef, this._lastRootVersion);
+    this._lastRootRef = rootRef;
     if (rootVersion !== undefined) {
       this._lastRootVersion = rootVersion;
     }
 
     if (cSys?.rootTexData && cSys.rootTexData.length >= total * 4) {
-      this._uploadMapTex(this.rootTex, cSys.rootTexData, size, size);
+      uploadMapRect(this, this.rootTex, cSys.rootTexData, size, rect);
       this._updateSnowTrackTexture(sim);
       return;
     }

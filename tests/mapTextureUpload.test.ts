@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
+import { CRYSTAL_STARFIRE, CRYSTAL_VOLTAIC, CrystalSim } from '../src/game/crystalSim.js';
 import { FogOfWar } from '../src/game/fogOfWar.js';
 import { programsAndBuffersMethods } from '../src/engine/render/programsAndBuffers.js';
 
@@ -97,4 +99,56 @@ test('a packed fog word spanning rows refreshes the whole custom map', () => {
   fog.grid[6] = 2;
   fog.syncTexData();
   assert.deepEqual(renderer.draw(fog), [[0, 0, 6, 6]]);
+});
+
+test('root patches follow quantized colors through harvests, guest removals and skipped draws', () => {
+  const size = MAP_SIZE;
+  const count = size * size;
+  const cs = new CrystalSim({
+    walkGrid: new Uint8Array(count).fill(1),
+    biomes: new Uint8Array(count),
+    moisture: new Float32Array(count).fill(0.4),
+    initialCrystals: [{ tx: 31, tz: 7, amount: 50 }],
+    seepNodes: [],
+    inBounds: (x, z) => x >= 0 && x < size && z >= 0 && z < size,
+    getHeightAtWorld: () => 0,
+    tileToWorld: (tx, tz) => ({ x: (tx + 0.5) * TILE_SIZE, z: (tz + 0.5) * TILE_SIZE }),
+    worldToTile: (x, z) => ({ tx: Math.floor(x / TILE_SIZE), tz: Math.floor(z / TILE_SIZE) }),
+  });
+  const fog = new FogOfWar(size);
+  fog.syncTexData();
+  const renderer = textureRecorder(size);
+  const draw = () => {
+    const patches = renderer.draw(fog, cs);
+    assert.deepEqual(renderer.roots, cs.rootTexData);
+    return patches;
+  };
+  const full = [0, 0, size, size];
+  assert.deepEqual(draw(), [full, full]);
+  const initial = cs.renderVersion;
+  assert.equal(cs.harvestTile(31, 7, 1).harvested, 1);
+  cs.rebuildRenderData();
+  assert.ok(cs.renderVersion > initial);
+  assert.deepEqual(draw(), []);
+  const index = size * 7 + 31;
+  cs.roots[index] = 0.5;
+  cs.variant[index] = CRYSTAL_STARFIRE;
+  cs.rebuildRenderData();
+  assert.deepEqual(draw(), [[31, 7, 1, 1]]);
+  assert.deepEqual(Array.from(renderer.roots.subarray(index * 4, index * 4 + 4)), [128, 128, 102, 255]);
+  cs.roots[index] = 0.50001;
+  cs.rebuildRenderData();
+  assert.deepEqual(draw(), []);
+
+  const next = [size * 9 + 29, 12, CRYSTAL_VOLTAIC, 64];
+  cs.applyNet({ version: 1, tiles: [next], seepReserves: [] });
+  assert.deepEqual(draw(), [[29, 7, 3, 3]]);
+  cs.applyNet({ version: 2, tiles: [], seepReserves: [] });
+  assert.deepEqual(draw(), [[29, 9, 1, 1]]);
+  cs.applyNet({ version: 3, tiles: [next], seepReserves: [] });
+  cs.applyNet({ version: 4, tiles: [[index, 1, CRYSTAL_STARFIRE, 90]], seepReserves: [] });
+  assert.deepEqual(draw(), [full]);
+  cs.rootTexData = cs.rootTexData.slice();
+  cs.rebuildRenderData();
+  assert.deepEqual(draw(), [full]);
 });
