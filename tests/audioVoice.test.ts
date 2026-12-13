@@ -4136,3 +4136,22 @@ test('battle ambience has one centered shroud channel, no point emitters, and re
     assert.equal(sources.length, 3);
   });
 });
+
+test('a motor stays alive across a fresh position and fades on the audio clock if game frames stop', async () => {
+  await withVoiceTestAudio(async ({ ctx, audio, ai, tick }) => {
+    const sample = ctx.createBuffer(1, 48000 * 4, 48000);
+    ai.samples.set('turbine', [sample as unknown as AudioBuffer]);
+    const motor = { key: 'turbine' as const, id: 11, x: 90, z: 91, rate: 1, level: 1, elevation: 6 };
+    audio.setListener(90, 90, 22, 0);
+    audio.setMotors([motor]);
+    const voices = () => audio.getAudioTelemetry().activeVoices;
+    assert.equal(voices(), 1);
+    await tick(0.45);
+    audio.setMotors([{ ...motor, x: 95 }]);
+    await tick(0.95);
+    assert.equal(voices(), 1, 'new position extended the active loop');
+    await tick(0.45);
+    assert.equal(voices(), 0);
+    assert.equal(audio.getAudioTelemetry().spatial?.objects, 0);
+  });
+});

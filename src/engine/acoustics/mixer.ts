@@ -8,6 +8,7 @@ export interface WorldSound {
   initial: Propagation;
   relativeGain: number;
   path: PathLoss;
+  motion?: { x: number; z: number; vx: number; vz: number; start: number; duration: number };
 }
 
 export interface Connection {
@@ -68,7 +69,11 @@ interface Route {
   next: number;
 }
 
+// Do not accumulate identical automation events while sources and the camera are stationary.
+const lastTarget = new WeakMap<AudioParam, number>();
 function steer(param: AudioParam, value: number, now: number, snap: boolean) {
+  if (!snap && lastTarget.get(param) === value) return;
+  lastTarget.set(param, value);
   if (snap) {
     param.cancelScheduledValues(0);
     param.setValueAtTime(value, now);
@@ -125,12 +130,18 @@ export class WorldMixer {
       if (reset) {
         this.close(sound, route);
       } else if (route.next <= now) {
-        const { source } = sound;
+        const { source, motion } = sound;
+        if (motion) {
+          const elapsed = Math.min(motion.duration, Math.max(0, now - motion.start));
+          source.x = motion.x + elapsed * motion.vx;
+          source.z = motion.z + elapsed * motion.vz;
+          if (elapsed >= motion.duration) sound.motion = undefined;
+        }
         sound.path = this.field.trace(ear, source.x, source.z, source.elevation ?? 0, sound.path);
         const current = propagation(ear, source, sound.path, this.pressure, this.weather);
         sound.relativeGain = current.gain / Math.max(0.025, sound.initial.gain);
         this.mix(route, current, sound.initial.gain, false);
-        route.next = now + (shed ? 0.12 : 0.06);
+        route.next = now + (shed ? 0.12 : motion ? 0.024 : 0.06);
       }
     }
     return reset;
@@ -138,7 +149,28 @@ export class WorldMixer {
 
   locate(ear: SpatialListener, source: Emitter): WorldSound {
     const path = this.field.trace(ear, source.x, source.z, source.elevation ?? 0);
-    return { source, initial: propagation(ear, source, path, this.pressure, this.weather), path, relativeGain: 1 };
+    return {
+      source: { ...source },
+      initial: propagation(ear, source, path, this.pressure, this.weather),
+      path,
+      relativeGain: 1,
+    };
+  }
+
+  /** Interpolate between measured positions on the audio clock, independently of simulation tick rate. */
+  move(sound: WorldSound, x: number, z: number, duration: number) {
+    const source = sound.source;
+    const now = this.ctx.currentTime;
+    sound.motion = {
+      x: source.x,
+      z: source.z,
+      vx: (x - source.x) / duration,
+      vz: (z - source.z) / duration,
+      start: now,
+      duration,
+    };
+    const route = this.routes.get(sound);
+    if (route) route.next = now;
   }
 
   private mix(r: Route, p: Propagation, gain: number, snap: boolean) {

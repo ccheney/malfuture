@@ -30,6 +30,9 @@ const loudBlasts = new Set([
 export class CombatClusters {
   private readonly groups = new Map<string, CombatGroup>();
   private readonly ear: SpatialListener;
+  private cos = 1;
+  private sin = 0;
+  private center = 0;
 
   constructor(ear: SpatialListener) {
     this.ear = ear;
@@ -43,13 +46,20 @@ export class CombatClusters {
     const heavy = cue === true || (blast ? loudBlasts : loudShots).has(String(cue));
     const range = blast ? (heavy ? 196 : 88) : heavy ? 164 : 70;
     if (!(d2 < range * range)) return;
-    const cell = d2 > 42 * 42 ? 22 : 10;
-    const side = dx * Math.cos(this.ear.yaw) + dz * Math.sin(this.ear.yaw);
-    const key = [kind, cue, cell, Math.trunc(dx / cell), Math.trunc(dz / cell), side < 0].join('/');
+    if (!this.groups.size) {
+      this.cos = Math.cos(this.ear.yaw);
+      this.sin = Math.sin(this.ear.yaw);
+      this.center = Math.max(2.4, this.ear.height * 0.095);
+    }
+    // Equal cues compete for the same range and screen sector. Use one candidate per bin
+    // before sorting, even when many distant cells all project onto the same side.
+    const side = dx * this.cos + dz * this.sin;
+    const sector = Math.abs(side) < this.center ? 0 : Math.sign(side);
+    const ring = d2 < 14 ** 2 ? 0 : d2 < 32 ** 2 ? 1 : d2 < 62 ** 2 ? 2 : d2 < 110 ** 2 ? 3 : 4;
+    const key = ring * 6 + (sector + 1) * 2 + Number(blast) + '/' + cue;
     const score = ((blast ? 1.35 : 1) * (heavy ? 1.45 : 1)) / Math.sqrt(1 + d2 / 576);
     const old = this.groups.get(key);
     if (!old) {
-      const sector = Math.abs(side) < Math.max(2.4, this.ear.height * 0.095) ? 0 : Math.sign(side);
       this.groups.set(key, { kind, cue, x, z, faction, count: 1, score, sector });
       return;
     }

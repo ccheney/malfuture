@@ -244,7 +244,15 @@ export async function openGame(cdp, baseUrl) {
 
 // A same-origin page with no game loop, so the benchmark owns the simulation,
 // renderer and teardown. Only load source modules from our own local dev server.
-export async function runInLocalPage(fn, ...args) {
+export function runInLocalPage(fn, ...args) {
+  return runIsolatedPage(fn, args, false);
+}
+
+export function runInLocalAudioPage(fn, ...args) {
+  return runIsolatedPage(fn, args, true);
+}
+
+async function runIsolatedPage(fn, args, unlockAudio) {
   const binary = findChromeBinary();
   if (!binary) throw new Error('Chrome or Chromium is required. Set CHROME_BIN to its path.');
   const server = await startViteDevServer(await getFreePort());
@@ -261,6 +269,7 @@ export async function runInLocalPage(fn, ...args) {
         if (await cdp.eval("document.contentType !== 'text/plain'")) {
           throw new Error('Expected a plain text test page. Include robots.txt in the benchmark checkout.');
         }
+        if (unlockAudio) await pressKey(cdp, 'Enter', 'Enter', 13);
         return await cdp.eval('(' + fn.toString() + ')(...' + JSON.stringify(args) + ')');
       }
     }

@@ -18,6 +18,8 @@ import { CJK_LOCALES, DEFAULT_LOCALE, SUPPORTED_LOCALES, type SupportedLocale } 
 import type { Motor } from './movementAudio.js';
 import type { BattleActivity } from './acoustics/battle.js';
 import { BattleBeds } from './acoustics/battleBeds.js';
+import type { Flyby } from './acoustics/flyby.js';
+import { doppler } from './acoustics/propagation.js';
 import { groupGain, groupWidth } from './acoustics/clusters.js';
 import { measureTake, type Take } from './acoustics/transients.js';
 import { WorldMixer, type Connection, type WorldSound } from './acoustics/mixer.js';
@@ -279,6 +281,7 @@ export function computeSpatialParams(
 }
 
 interface PlaySampleOpts {
+  flyby?: Flyby;
   world?: WorldSound;
   gain?: number;
   pan?: number;
@@ -428,6 +431,7 @@ const SFX_PRIORITY: Record<string, number> = {
   refinery_cracker_pulse: 1,
   smelter_arc_pour: 1,
   air_move: 1,
+  air_rush: 2,
   vehicle_move: 1,
   convoy: 1,
   turbine: 1,
@@ -520,6 +524,7 @@ export const SFX_MANIFEST: Record<string, SfxManifestEntry> = {
     jitter: 0.07,
     maxConcurrent: 1,
   },
+  air_rush: { urls: ['./assets/sfx/air_rush.mp3'], gain: 0.24, jitter: 0.1, maxConcurrent: 1 },
   air_move: { urls: ['./assets/sfx/air_move.mp3'], gain: 0.125, jitter: 0.08, maxConcurrent: 1 },
   airlift: { urls: ['./assets/sfx/airlift.mp3'], gain: 0.52, jitter: 0.04, maxConcurrent: 1 },
   pounce: { urls: ['./assets/sfx/pounce.mp3'], gain: 0.58, jitter: 0.07, maxConcurrent: 2 },
@@ -1861,6 +1866,19 @@ export class AudioEngine {
       this.setMotors([]);
   }
 
+  playFlyby(pass: Flyby): void {
+    if (
+      this._shedLevel ||
+      !this._world ||
+      this._totalActiveVoices >= this.getEffectiveMaxGlobalVoices() - 1 ||
+      !this._ready('airRush', 2.7)
+    )
+      return;
+    const world = this._world.locate(this.listener, { x: pass.x, z: pass.z, elevation: pass.elevation, range: 23 });
+    if (!world.initial.audible) return;
+    this._playSample('air_rush', { world, gain: pass.level * world.initial.gain, flyby: pass });
+  }
+
   /** Loops share the same cap and eviction path as transients. Restore their phase when promoted again. */
   setMotors(targets: readonly Motor[]): void {
     const ctx = this.ctx;
@@ -1911,18 +1929,23 @@ export class AudioEngine {
       const pitch = 1 + cfg.jitter * Math.sin(id * 31);
       src.playbackRate.value = pitch * motor.rate;
       const steer = (m: Motor) => {
-        world.source.x = m.x;
-        world.source.z = m.z;
+        this._world?.move(world, m.x, m.z, 0.09);
         world.source.elevation = m.elevation;
         src.playbackRate.setTargetAtTime(pitch * m.rate, ctx.currentTime, 0.06);
-        env.gain.setTargetAtTime(level * m.level, ctx.currentTime, m.worker ? 0.22 : 0.095);
+        // If animation frames stop (background tab, suspended renderer), a stale engine must fade on its own.
+        const t = ctx.currentTime;
+        env.gain.cancelScheduledValues(t);
+        env.gain.setTargetAtTime(level * m.level, t, m.worker ? 0.22 : 0.095);
+        env.gain.setTargetAtTime(0, t + 0.55, 0.08);
+        src.stop(t + 1.25);
       };
       const stopFn = () => {
         this._motors.delete(id);
+        env.gain.cancelScheduledValues(ctx.currentTime);
         env.gain.setTargetAtTime(0, ctx.currentTime, 0.022);
         src.stop(ctx.currentTime + 0.12);
       };
-      const token = this._trackSynthVoice(key, Infinity, { effectiveGain: level * motor.level, stopFn });
+      const token = this._trackSynthVoice(key, Infinity, { world, effectiveGain: level * motor.level, stopFn });
       this._motors.set(id, { token, steer });
       src.onended = () => {
         if (this._motors.get(id)?.token === token) this._motors.delete(id);
@@ -1931,8 +1954,8 @@ export class AudioEngine {
         env.disconnect();
         route.disconnect();
       };
+      src.start(now, (now + Math.abs(id) * 0.317) % buffer.duration);
       steer(motor);
-      src.start(now, (now + id * 0.317) % buffer.duration);
     }
   }
 
@@ -2453,6 +2476,7 @@ export class AudioEngine {
     key: string,
     {
       gain = 1.0,
+      flyby,
       world,
       pan = 0,
       airFreq = 14500,
@@ -2491,6 +2515,13 @@ export class AudioEngine {
 
     const gNode = this.ctx.createGain();
     const startTime = this.ctx.currentTime + (world?.initial.delay ?? 0);
+    if (flyby && world) {
+      const { x, z, vx, vz } = flyby;
+      const speed = Math.hypot(vx, vz);
+      world.motion = { x, z, vx, vz, start: startTime, duration: 0.42 };
+      src.playbackRate.setValueAtTime(detuneFactor * doppler(-speed * 0.8), startTime);
+      src.playbackRate.linearRampToValueAtTime(detuneFactor * doppler(speed), startTime + 0.27);
+    }
     const take = this._takes.get(buf);
     const level = peak * (take?.gain ?? 1);
     gNode.gain.setValueAtTime(take?.offset ? 0 : level, startTime);
@@ -3083,11 +3114,11 @@ export class AudioEngine {
     sp: Pick<SpatialParams, 'gain' | 'pan' | 'airFreq' | 'world'> = { gain: 1, pan: 0, airFreq: 14500 }
   ): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
-    if (
-      (this._shedLevel >= 2 || (sp.world?.initial.dist ?? 0) > 48) &&
-      (category === 'weapon' || category === 'explosion')
-    )
-      return;
+    if (category === 'weapon' || category === 'explosion') {
+      // Under sustained fire the faction EQ stays, but masked secondary accents cost no voices.
+      if (this._shedLevel >= 2 || (sp.world?.initial.dist ?? 0) > 48) return;
+      if ((this._world?.pressure ?? 0) > 0.65 && (category === 'weapon' || !sp.world?.source.heavy)) return;
+    }
     const fac = normalizeFaction(faction, this.localFaction);
     const g = sp.gain ?? 1;
     const pan = sp.pan ?? 0;

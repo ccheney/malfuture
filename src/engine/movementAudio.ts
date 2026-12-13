@@ -1,6 +1,7 @@
 import type { Simulation, SimUnitState } from '../game/simulation.js';
 import { isEnemyUnitConcealedToViewer } from '../game/visibilityHelpers.js';
 import { clamp } from './math.js';
+import { Flybys } from './acoustics/flyby.js';
 import { doppler } from './acoustics/propagation.js';
 import { groupGain } from './acoustics/clusters.js';
 import type { AudioEngine } from './audio.js';
@@ -30,6 +31,9 @@ export class MovementAudio {
   private readonly playing = new Set<number>();
   private lastCheck = -Infinity;
   private team = -1;
+  private fullVision = false;
+  private flybys = new Flybys();
+  private map?: Simulation['map'];
   private previousX = 0;
   private previousZ = 0;
 
@@ -39,14 +43,28 @@ export class MovementAudio {
     visible: (x: number, z: number) => boolean,
     cx: number,
     cz: number,
-    audio: Pick<AudioEngine, 'playExpansionSfx'> & Partial<Pick<AudioEngine, 'setMotors'>>
+    audio: Pick<AudioEngine, 'playExpansionSfx'> & Partial<Pick<AudioEngine, 'setMotors' | 'playFlyby' | 'listener'>>
   ): void {
     const now = view.time;
-    if (view.localTeam !== this.team || now < this.lastCheck) {
+    if (
+      view.localTeam !== this.team ||
+      now < this.lastCheck ||
+      ignoreFog !== this.fullVision ||
+      view.map !== this.map
+    ) {
+      this.flybys = new Flybys();
+      this.fullVision = ignoreFog;
+      this.map = view.map;
       this.motion = new WeakMap();
       this.playing.clear();
       this.lastCheck = -Infinity;
       this.team = view.localTeam;
+    }
+    if (view.projectiles?.length && audio.listener && audio.playFlyby) {
+      const pass = this.flybys.collect(view.projectiles, now, audio.listener, visible, (x, z) =>
+        view.map.getHeightAtWorld(x, z)
+      );
+      if (pass) audio.playFlyby(pass);
     }
     if (now - this.lastCheck < 0.12) return;
     this.cells.clear();
@@ -104,7 +122,7 @@ export class MovementAudio {
         key: u.flying ? 'turbine' : 'convoy',
         x: u.x,
         z: u.z,
-        elevation: u.flying ? Math.max(5, u.hoverHeight) : 0,
+        elevation: u.flying ? Math.max(5, u.hoverHeight || 0) : 0,
         rate: (0.86 + load * 0.16) * doppler(relative),
         level: (0.55 + 0.45 * load) * directivity * (worker ? 0.29 : 1),
       };
@@ -123,7 +141,7 @@ export class MovementAudio {
         return motor;
       });
     audio.setMotors?.(motors);
-    if (nearest)
+    if (nearest && (audio.listener?.height ?? 0) < 64)
       audio.playExpansionSfx(nearest.flying ? 'air_move' : 'vehicle_move', {
         wx: nearest.x,
         wz: nearest.z,

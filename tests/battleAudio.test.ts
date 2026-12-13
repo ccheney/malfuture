@@ -8,6 +8,7 @@ import {
   SHROUD_HEARING_RANGE,
 } from '../src/engine/acoustics/battle.js';
 import { measureTake } from '../src/engine/acoustics/transients.js';
+import { Flybys } from '../src/engine/acoustics/flyby.js';
 import type { SimBusAudioEvent } from '../src/game/simulation.js';
 
 const ear = { x: 150, z: 150, yaw: 0, height: 30 };
@@ -127,4 +128,48 @@ test('transient matching ignores silence, preserves attack detail, and does not 
   assert.ok(Math.abs(loud.gain * 2 - quiet.gain) < 1e-4);
   for (const key of ['harvest', 'scrap_sift', 'convoy', 'battle_rumble', 'order_move'])
     assert.equal(measureTake(key, buffer), undefined);
+});
+
+test('a close pass uses two visible observations, a single group sound, and no hidden endpoints', () => {
+  const flight = new Flybys();
+  const passes = Array.from({ length: 150 }, (_, i) => ({
+    x: 144,
+    z: 150 + i * 0.025,
+    y: 5,
+    type: 'missile',
+    get tx(): never {
+      throw new Error('read target');
+    },
+    get startZ(): never {
+      throw new Error('read launch point');
+    },
+  }));
+  const step = (t: number, x: number, canSee: boolean, zoom = 22) => {
+    for (const p of passes) p.x = x;
+    return flight.collect(
+      passes,
+      t,
+      { ...ear, height: zoom },
+      () => canSee,
+      () => 1
+    );
+  };
+  assert.equal(step(0, 144, false), undefined);
+  assert.equal(step(0.05, 145.5, true), undefined);
+  assert.equal(step(0.1, 147, false), undefined);
+  assert.equal(step(0.15, 148.5, true), undefined);
+  assert.equal(step(0.2, 150, true), undefined);
+  assert.equal(step(1, 144, true), undefined);
+  const pass = step(1.05, 145.5, true);
+  assert.ok(pass && pass.vx > 29 && pass.vz === 0 && pass.level === 1 && pass.elevation === 4);
+  assert.equal(step(1.1, 147, true), undefined);
+  const other = { type: 'shell', x: 149, y: 6, z: 150 };
+  assert.equal(
+    flight.collect([other], 2, { ...ear, height: 90 }, yes, () => 0),
+    undefined
+  );
+  assert.equal(
+    flight.collect([other], 3, { ...ear, height: 90 }, yes, () => 0),
+    undefined
+  );
 });
