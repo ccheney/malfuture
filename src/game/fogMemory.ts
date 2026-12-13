@@ -827,48 +827,51 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
   const grid = getEffectiveFog(sim, team, fogOverride);
   if (!grid) return;
 
+  // Only call a reader after its complete visibility test passes. The
+  // reader can then record live state without resolving the grid again.
+  const alreadyVisible = true;
   const wm = s.worldMechanics;
   if (wm) {
     const lms = wm.techLandmarks || [];
     for (let i = 0; i < lms.length; i++) {
       const lm = lms[i];
       if (lm && tileFogAt(grid, lm.x ?? 0, lm.z ?? 0) >= FOG_VISIBLE) {
-        getRememberedTechLandmark(sim, lm, team, false, grid);
+        getRememberedTechLandmark(sim, lm, team, alreadyVisible);
       }
     }
     const gs = wm.garrisons || [];
     for (let i = 0; i < gs.length; i++) {
       const g = gs[i];
       if (g && tileFogAt(grid, g.x ?? 0, g.z ?? 0) >= FOG_VISIBLE) {
-        getRememberedGarrison(sim, g, team, false, grid);
+        getRememberedGarrison(sim, g, team, alreadyVisible);
       }
     }
     const wss = wm.maglev?.waystations || [];
     for (let i = 0; i < wss.length; i++) {
       const ws = wss[i];
       if (ws && tileFogAt(grid, ws.x ?? 0, ws.z ?? 0) >= FOG_VISIBLE) {
-        getRememberedWaystation(sim, ws, team, false, grid);
+        getRememberedWaystation(sim, ws, team, alreadyVisible);
       }
     }
     const srs = wm.sacredSites || [];
     for (let i = 0; i < srs.length; i++) {
       const sr = srs[i];
       if (sr && tileFogAt(grid, sr.x ?? 0, sr.z ?? 0) >= FOG_VISIBLE) {
-        getRememberedSacredSite(sim, sr, team, false, grid);
+        getRememberedSacredSite(sim, sr, team, alreadyVisible);
       }
     }
     const brs = wm.bridges || [];
     for (let i = 0; i < brs.length; i++) {
       const br = brs[i];
       if (br && bridgeVisible(grid, br)) {
-        getRememberedBridge(sim, br, team, false, grid);
+        getRememberedBridge(sim, br, team, alreadyVisible);
       }
     }
     const chs = wm.collapsibleChokes || [];
     for (let i = 0; i < chs.length; i++) {
       const ch = chs[i];
       if (ch && segmentVisible(grid, ch)) {
-        getRememberedChoke(sim, ch, team, false, grid);
+        getRememberedChoke(sim, ch, team, alreadyVisible);
       }
     }
   }
@@ -877,7 +880,7 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
   for (let i = 0; i < relays.length; i++) {
     const sn = relays[i];
     if (sn && tileFogAt(grid, sn.x ?? 0, sn.z ?? 0) >= FOG_VISIBLE) {
-      getRememberedSalvageNode(sim, sn, team, false, grid);
+      getRememberedSalvageNode(sim, sn, team, alreadyVisible);
     }
   }
 
@@ -885,21 +888,21 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
   for (let i = 0; i < leaks.length; i++) {
     const cl = leaks[i];
     if (cl && leakVisible(grid, cl)) {
-      getRememberedCryoLeak(sim, cl, team, false, grid);
+      getRememberedCryoLeak(sim, cl, team, alreadyVisible);
     }
   }
 
   const vents = s.hazards?.geoVents || [];
   for (let i = 0; i < vents.length; i++) {
     const gv = vents[i];
-    if (gv && tileFogAt(grid, gv.x ?? 0, gv.z ?? 0) >= FOG_VISIBLE) getRememberedGeoVent(sim, gv, team, false, grid);
+    if (gv && tileFogAt(grid, gv.x ?? 0, gv.z ?? 0) >= FOG_VISIBLE) getRememberedGeoVent(sim, gv, team, alreadyVisible);
   }
 
   const transformers = s.hazards?.streetTransformers || [];
   for (let i = 0; i < transformers.length; i++) {
     const st = transformers[i];
     if (st && tileFogAt(grid, st.x ?? 0, st.z ?? 0) >= FOG_VISIBLE) {
-      getRememberedTransformer(sim, st, team, false, grid);
+      getRememberedTransformer(sim, st, team, alreadyVisible);
     }
   }
 
@@ -907,7 +910,7 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
   for (let i = 0; i < vaults.length; i++) {
     const v = vaults[i];
     if (v && tileFogAt(grid, v.x ?? 0, v.z ?? 0) >= FOG_VISIBLE) {
-      getRememberedVault(sim, v, team, false, grid);
+      getRememberedVault(sim, v, team, alreadyVisible);
     }
   }
 
@@ -915,7 +918,7 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
   for (let i = 0; i < caches.length; i++) {
     const c = caches[i];
     if (c && tileFogAt(grid, c.x ?? 0, c.z ?? 0) >= FOG_VISIBLE) {
-      getRememberedCache(sim, c, team, false, grid);
+      getRememberedCache(sim, c, team, alreadyVisible);
     }
   }
 
@@ -923,7 +926,7 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
   for (let i = 0; i < scraps.length; i++) {
     const sf = scraps[i];
     if (sf && tileFogAt(grid, sf.x ?? 0, sf.z ?? 0) >= FOG_VISIBLE) {
-      getRememberedScrapField(sim, sf, team, false, grid);
+      getRememberedScrapField(sim, sf, team, alreadyVisible);
     }
   }
 
@@ -934,7 +937,7 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
     const hx = h.x ?? h.wx ?? 0;
     const hz = h.z ?? h.wz ?? 0;
     if (tileFogAt(grid, hx, hz) >= FOG_VISIBLE) {
-      getRememberedCrashedHulk(sim, h, team, false, grid);
+      getRememberedCrashedHulk(sim, h, team, alreadyVisible);
     }
   }
 }
