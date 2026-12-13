@@ -94,6 +94,9 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
       gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.gbuffer.fbo);
       gl.viewport(0, 0, renderer.gbuffer.width, renderer.gbuffer.height);
       gl.useProgram(crystalProg);
+      // A preceding match can leave G-buffer attachments on the sampler
+      // units. Warmup runs before the next frame increments its sequence.
+      renderer._commonTexturesBoundSeq = 0;
       renderer._bindCommonLightingUniforms?.(crystalProg, camera, 0);
       if (typeof gl.drawElementsInstanced === 'function') {
         gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0, 1);

@@ -1076,7 +1076,12 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single 
     _lightViewProj: new Float32Array(16),
     _updateMapDataTextures: () => {},
     _updateGroundLayers: () => {},
-    _bindCommonLightingUniforms: () => {},
+    // The last rendered frame completed its G-buffer and overlay passes.
+    _frameRenderSeq: 7,
+    _commonTexturesBoundSeq: 7,
+    shadowDepthTex: { id: 'depth' },
+    procTex: { hatchTex: { id: 'hatch' }, panelInkTex: { id: 'ink' } },
+    _bindCommonLightingUniforms: lightingMethods._bindCommonLightingUniforms,
     _syncCommonLightingUbo: () => true,
     render: () => {},
   };
@@ -1088,6 +1093,12 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single 
       typeof warmUpMatchRenderer
     >[2]
   );
+  assert.deepEqual(calls.boundTextures.slice(0, 4), [
+    fakeRenderer.shadowDepthTex,
+    fakeRenderer.procTex.hatchTex,
+    fakeRenderer.fogTex,
+    fakeRenderer.procTex.panelInkTex,
+  ]);
   // The two FX programs now warm the same indexed, instanced quad layout they draw.
   assert.equal(calls.drawInstanced.length, 6);
   const outline = calls.drawInstanced[3];

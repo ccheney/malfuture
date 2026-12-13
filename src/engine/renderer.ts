@@ -272,6 +272,7 @@ export class ComicRenderer {
   _commonLightingUbo: WebGLBuffer | null;
   _commonLightingData: Float32Array;
   _frameRenderSeq: number;
+  _commonTexturesBoundSeq: number;
   _uboSyncedSeq: number;
   _uboSyncedTime: number;
   _uboSyncedCam: CameraLike | null;
@@ -477,6 +478,7 @@ export class ComicRenderer {
     this._commonLightingUbo = null;
     this._commonLightingData = new Float32Array(COMMON_LIGHTING_UBO_FLOATS);
     this._frameRenderSeq = 0;
+    this._commonTexturesBoundSeq = 0;
     this._uboSyncedSeq = -1;
     this._uboSyncedTime = Number.NaN;
     this._uboSyncedCam = null;

@@ -1698,7 +1698,7 @@ export const entityPassMethods = {
   ): void {
     const gl = this.gl;
     if (!this.gbuffer) return;
-    this._commonTexturesBoundSeq = -1;
+    this._commonTexturesBoundSeq = 0;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
     gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);
 
