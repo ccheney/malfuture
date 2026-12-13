@@ -145,6 +145,25 @@ Each comparison isolates a change or group of related changes. Times are in mill
 
 **Browser work.** Reading [layout-dependent dimensions](https://developer.mozilla.org/en-US/docs/Web/API/Element/clientWidth) after HUD changes can [force a synchronous layout](https://web.dev/articles/avoid-large-complex-layouts-and-layout-thrashing). The outline pass uses the [observed canvas size](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/contentRect). The HUD defers font setup until a visible popup needs it. Removing only the width read shifted the work to the HUD. With both changes, a 390-frame high-quality trial after 65 warm-up frames saw style recalculations fall from 791 to 401 in Blackout and 802 to 412 on Helios. For each run, average the render times and take the median across four pairs per scene. That measure fell from 2.49 to 2.07 ms in Blackout and from 2.85 to 2.72 ms on Helios. Total page task time fell about 4% and 2%. A separate guard against repeated HUD attribute writes cut style calculation time by 18–23% in two trials with little change to whole-frame timing.
 
+### Cables, posts and tire tracks
+
+A cable's centerline lies between its straight chord and that chord lowered by the maximum sag. Test the four corners of this region against each clip plane. Pad for the sway, ribbon width and the extent of the two lights. An entirely hidden cable can skip all six segment calculations. Partially visible spans still use the ordinary per-quad test. A rejected span counts toward the original drawing budget. Map links and posts use the destination buffer's view, since the game may send these quads directly to the main renderer.
+
+These isolated comparisons replayed five sets of map data from Helios, Ring, Rustbasin and two Blackout seeds. Wide and close cameras used heights 102 and 22. Each span trial used a moving, rotating camera. The mixed trials also moved the camera across the map and varied the zoom. The table gives median total milliseconds after 241 warmup frames, with five paired runs for the spans and six for the tracks.
+
+| Work and total frames including warmup | Node before → after | Bun before → after |
+| --- | ---: | ---: |
+| Tower cables and lights, 12,000 wide | 294.7 → 156.0 | 324.8 → 132.8 |
+| Tower cables and lights, 12,000 mixed | 124.1 → 56.5 | 141.2 → 47.9 |
+| Tower cables and lights, 12,000 close | 75.7 → 24.7 | 87.5 → 21.6 |
+| Overhead power, pipes and marker posts, 11,200 wide | 169.0 → 57.2 | 197.6 → 50.5 |
+| Overhead power, pipes and marker posts, 11,200 mixed | 73.3 → 41.4 | 76.6 → 39.2 |
+| Prepare tire tracks, 8,200 with a 900-mark pool | 228.1 → 123.0 | 209.9 → 162.6 |
+
+The tower runs compared `b0bb9097` with `95349085`. Separating the loop and tabulating only the fixed sine samples accounted for 45 ms of the wide-view improvement in Node. Storing every interpolated coordinate brought little further benefit. Skipping individual clip checks for fully visible cables helped in wide views but cost more in close views. Separate comparisons checked the complete instance stream over 48,000 frames per engine for tower cables and 23,800 for map links and posts. These included missing cameras, modified coordinates, fog changes and over-budget maps.
+
+The track timing compares `95349085` with `a5fbb8d3`. [V8's representation selection](https://v8.dev/blog/maglev) can keep floating-point values in registers when the compiler can see through the calculations. [JavaScriptCore](https://docs.webkit.org/Deep%20Dive/JSC/JavaScriptCore.html) makes its own inlining decisions. In Node the original writer was too large to inline at the track call site. Moving buffer growth into a separate function and applying defaults at the stores helped only when paired with a small per-mark function. The trace then showed both the writer and clip test inlined. Chrome's estimated allocations for the entire renderer fell from 358 to 318 MiB over 220 wide frames. All 3,454,899 quads in a 6,300-frame track check matched by hash on both engines.
+
 ### Live signs and map updates
 
 The live-sign pass now submits one 76-byte record per rectangle. It shares a static quad and suppresses uploads of unchanged rows. On Blackout with a moving camera, clipping and then instancing took average sign traffic from 89,855 to 79,950 to 17,948 bytes per wide frame. At the closer pose the sequence was 48,271 to 4,042 to 527 bytes. The 54 matched image checks covered the G-buffer, overlays and final composites on Blackout and Helios.
