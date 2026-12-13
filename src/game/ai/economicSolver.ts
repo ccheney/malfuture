@@ -341,6 +341,21 @@ const DOOMSDAY_RESEARCH_PRIORITY = [
   'upg_wall_t3',
 ];
 
+// Adjacent anchors repeatedly score the same offsets. Keep the original
+// double-precision hypot values because the last bit can break a score tie.
+const DISTANCE_SIDE = 32;
+const tileDistances = new Float64Array(DISTANCE_SIDE * DISTANCE_SIDE);
+
+function placementDistance(dx: number, dz: number): number {
+  const x = Math.abs(dx);
+  const z = Math.abs(dz);
+  if (x >= DISTANCE_SIDE || z >= DISTANCE_SIDE || !Number.isInteger(x) || !Number.isInteger(z)) {
+    return Math.hypot(dx, dz);
+  }
+  const index = x * DISTANCE_SIDE + z;
+  return tileDistances[index] || (tileDistances[index] = Math.hypot(dx, dz));
+}
+
 function getBuildingGapTiles(
   ax: number,
   az: number,
@@ -1474,13 +1489,17 @@ export class AIEconomicSolver {
       const maxDz = Math.min(rad, MAP_SIZE - def.h - acz);
       const minDx = Math.max(-rad, -acx);
       const maxDx = Math.min(rad, MAP_SIZE - def.w - acx);
+      const integerOffsets = Number.isInteger(minDx) && Number.isInteger(minDz);
 
       for (let dz = minDz; dz <= maxDz; dz++) {
         const tz = acz + dz;
         const rowOff = tz * MAP_SIZE;
         const dzSq = dz * dz;
-        for (let dx = minDx; dx <= maxDx; dx++) {
-          if (dx * dx + dzSq > radSq) continue;
+        // Keep the same left-to-right tie order while skipping both corners.
+        const extent = integerOffsets ? Math.floor(Math.sqrt(radSq - dzSq)) : rad;
+        const endDx = Math.min(maxDx, extent);
+        for (let dx = Math.max(minDx, -extent); dx <= endDx; dx++) {
+          if (!integerOffsets && dx * dx + dzSq > radSq) continue;
           const tx = acx + dx;
           const idx = rowOff + tx;
           if (this._scanStamp[idx] === stamp) continue;
@@ -1495,8 +1514,8 @@ export class AIEconomicSolver {
           const ringDist = isWall ? Math.max(Math.abs(tx - homeCx), Math.abs(tz - homeCz)) : 0;
           if (isWall && (ringDist < 9 || ringDist > maxWallRing)) continue;
 
-          const distHome = Math.hypot(tx - homeCx, tz - homeCz);
-          const distAnchor = Math.hypot(dx, dz);
+          const distHome = placementDistance(tx - homeCx, tz - homeCz);
+          const distAnchor = placementDistance(dx, dz);
           const forwardDotHome = (tx - homeCx) * dirX + (tz - homeCz) * dirZ;
           const forwardDotLocal = dx * dirX + dz * dirZ;
 

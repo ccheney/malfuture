@@ -1,6 +1,6 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import { TILE_SIZE } from '../src/engine/math.js';
+import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
 import { AI_DIFFICULTIES, BUILDINGS, SIM_DT } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
 import { AIEconomicSolver } from '../src/game/ai/economicSolver.js';
@@ -67,6 +67,38 @@ test('geotap search skips unreachable vents but keeps tangent centers and unrest
   assert.deepEqual(search(), { tx: 47, tz: 47 });
   sources.length = 0;
   assert.deepEqual(search(), { tx: 47, tz: 47 });
+});
+
+test('AI scans overlapping influence disks once in row order at the map edge', () => {
+  const yard = mockBld(1, 'yard', 0, MAP_SIZE - 4);
+  const sources = [
+    { tx: 2, tz: MAP_SIZE - 2, radiusTiles: 4 },
+    { tx: 6, tz: MAP_SIZE - 4, radiusTiles: 3.5 },
+  ];
+  const visits: number[] = [];
+  const solver = new AIEconomicSolver(
+    {
+      getInfluenceSources: () => sources,
+      canPlaceBuilding: (_team, _type, x, z) => {
+        visits.push(z * MAP_SIZE + x);
+        return false;
+      },
+    },
+    1
+  );
+  const expected = new Set<number>();
+  const { w, h } = BUILDINGS.power;
+  for (const { tx, tz, radiusTiles } of sources) {
+    const radius = Math.ceil(radiusTiles);
+    for (let z = tz - radius; z <= tz + radius; z++) {
+      for (let x = tx - radius; x <= tx + radius; x++) {
+        if (x < 0 || z < 0 || x + w > MAP_SIZE || z + h > MAP_SIZE) continue;
+        if (Math.hypot(x - tx, z - tz) <= radius + 0.5) expected.add(z * MAP_SIZE + x);
+      }
+    }
+  }
+  assert.equal(solver.findBuildSpot('power', [yard]), null);
+  assert.deepEqual(visits, [...expected]);
 });
 
 test('AI_DIFFICULTIES keeps fair tiers strictly 1.0x with tuned Hard/Brutal trainer caps and harass timers', () => {
