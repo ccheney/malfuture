@@ -792,6 +792,107 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
   return fullRebuilt;
 }
 
+const r1 = (n: number | undefined): number => Math.round((n || 0) * 10) / 10;
+const r2 = (n: number | undefined): number => Math.round((n || 0) * 100) / 100;
+
+function packUnitStatus(u: SimUnitState, defaultPopCost: number | undefined): Record<string, unknown> | null {
+  let fields: Record<string, unknown> | null = null;
+  if ((u.maxShieldHp ?? 0) > 0) {
+    (fields ??= {}).sh = r1(u.shieldHp ?? 0);
+    fields.msh = r1(u.maxShieldHp);
+  }
+  if ((u.shieldRegenDelay ?? 0) > 0) (fields ??= {}).srd = r1(u.shieldRegenDelay);
+  if (u.takingRad) (fields ??= {}).rad = 1;
+  if ((u.scrapTier ?? 0) > 0) (fields ??= {}).st = u.scrapTier;
+  if ((u.corrosionStacks ?? 0) > 0) (fields ??= {}).cs = u.corrosionStacks;
+  if ((u.corrosionTimer ?? 0) > 0) (fields ??= {}).ct = r1(u.corrosionTimer);
+  if (u.anchored) (fields ??= {}).an = 1;
+  if (u.anchorTarget) (fields ??= {}).at = 1;
+  if ((u.anchorProgress ?? 0) > 0) (fields ??= {}).ap = r2(u.anchorProgress);
+  if (u.cloaked) (fields ??= {}).cl = 1;
+  if (u.stealthed) (fields ??= {}).sl = 1;
+  if ((u.cloakTimer ?? 0) > 0) (fields ??= {}).clk = r1(u.cloakTimer);
+  if ((u.firingRevealTimer ?? 0) > 0) (fields ??= {}).fr = r1(u.firingRevealTimer);
+  if ((u.exposedTimer ?? 0) > 0) (fields ??= {}).ex = r1(u.exposedTimer);
+  if ((u.leapCooldown ?? 0) > 0) (fields ??= {}).lc = r1(u.leapCooldown);
+  if ((u.harpoonCooldown ?? 0) > 0) (fields ??= {}).hc = r1(u.harpoonCooldown);
+  if ((u.harpoonedTimer ?? 0) > 0) (fields ??= {}).ht = r1(u.harpoonedTimer);
+  if (typeof u.harpoonedById === 'number' && Number.isFinite(u.harpoonedById)) (fields ??= {}).hb = u.harpoonedById;
+  if ((u.bountyTimer ?? 0) > 0) (fields ??= {}).bt = r1(u.bountyTimer);
+  if ((u.thermalMarkTimer ?? 0) > 0) (fields ??= {}).tm = r1(u.thermalMarkTimer);
+  if ((u.preyMarkTimer ?? 0) > 0) (fields ??= {}).pm = r1(u.preyMarkTimer);
+  if ((u.burnTimer ?? 0) > 0) (fields ??= {}).br = r1(u.burnTimer);
+  if ((u.burnDps ?? 0) > 0) (fields ??= {}).bd = r1(u.burnDps);
+  if (typeof u.morphTargetType === 'string' && u.morphTargetType) (fields ??= {}).mt = u.morphTargetType;
+  if ((u.morphProgress ?? 0) > 0) (fields ??= {}).mp = r2(u.morphProgress);
+  if (typeof u.packedBuildingType === 'string' && u.packedBuildingType) (fields ??= {}).pb = u.packedBuildingType;
+  if ((u.mirageDecoyCooldown ?? 0) > 0) (fields ??= {}).mdc = r1(u.mirageDecoyCooldown);
+  if (u.isDecoy) (fields ??= {}).dc = 1;
+  if ((u.decoyTimer ?? 0) > 0) (fields ??= {}).dt = r1(u.decoyTimer);
+  if (typeof u.decoyOwnerId === 'number' && Number.isFinite(u.decoyOwnerId)) (fields ??= {}).do = u.decoyOwnerId;
+  if (u.isBroodling) (fields ??= {}).brdl = 1;
+  if ((u.broodlingTimer ?? 0) > 0) (fields ??= {}).brdt = r1(u.broodlingTimer);
+  if (u.canCrossWater) (fields ??= {}).cw = 1;
+  if ((u.vetXp ?? 0) > 0) (fields ??= {}).vxp = Math.round(u.vetXp ?? 0);
+  if (u.popCost != null && u.popCost !== defaultPopCost) (fields ??= {}).pc = u.popCost;
+  return fields;
+}
+
+function packUnitRows(live: SimUnitState[]): unknown[][] {
+  const units: unknown[][] = [];
+  for (let i = 0; i < live.length; i++) {
+    const u = live[i];
+    if (!u || u.hp <= 0) continue;
+    const wps = serializeWaypoints(u.waypoints, true);
+    const def = UNITS[u.type];
+    const fields = packUnitStatus(u, def?.popCost);
+    const row: unknown[] = [
+      u.id,
+      u.type,
+      u.team,
+      r2(u.x),
+      r2(u.y),
+      r2(u.z),
+      r2(u.yaw),
+      Math.round(u.hp),
+      Math.round(u.maxHp),
+      u.state,
+      Math.round(u.cargo || 0),
+      u.kills || 0,
+      r2(u.turretYaw ?? u.yaw),
+      u.vetRank || 0,
+      r1(u.empTimer || 0),
+      Math.round(u.droneReserve || 0),
+      u.droneMax || 0,
+      u.selfRepairActive ? 1 : 0,
+      wps || null,
+      u.selfRepairDrones ?? 0,
+      u.selfRepairDronesMax ?? 0,
+      Math.round((u.overshield as number) || 0),
+      r1((u.overshieldTimer as number) || 0),
+      u.towingTargetId ?? null,
+      u.towingTargetKind ?? null,
+      u.type === 'mcv' || def?.isMcv ? u.yardTier || 1 : null,
+      u.stance || 'aggressive',
+      u.moveGoal ? [r1(u.moveGoal.x), r1(u.moveGoal.z)] : null,
+      typeof u.attackTargetId === 'number' ? u.attackTargetId : null,
+      typeof u._engagedTargetId === 'number' ? u._engagedTargetId : null,
+      u.pathBlocked ? (u.pathBlockedReason === 'no_path' ? 2 : 1) : (u.stuckTimer || 0) >= 1.5 ? 1 : 0,
+      u._lastArrivedTick ?? -1,
+      u.harvestAnchor ? [u.harvestAnchor.tx, u.harvestAnchor.tz] : null,
+      // Reserve column 33 in the literal. Airlift always occupies 34,
+      // including the case with a null status between the two.
+      fields,
+    ];
+    const airlift = u.type === 'dropship' || u.boardTargetId != null ? packAirlift(u) : undefined;
+    if (airlift) row.push(airlift);
+    else if (!fields) row.pop();
+    units.push(row);
+  }
+
+  return units;
+}
+
 export const netCommandsMethods = {
   /**
    * Why `executeNetCommand(team, cmd, payload)` would refuse (or just refused), from read-only checks on
@@ -1573,9 +1674,6 @@ export const netCommandsMethods = {
 
   packNetSnapshot(this: Simulation, lastEventSeq: number | boolean = 0, baseline?: NetSnapshot | null): NetSnapshot {
     const minEventSeq = typeof lastEventSeq === 'number' && Number.isFinite(lastEventSeq) ? lastEventSeq : 0;
-    const r1 = (n: number | undefined): number => Math.round((n || 0) * 10) / 10;
-    const r2 = (n: number | undefined): number => Math.round((n || 0) * 100) / 100;
-
     const teams = this.teams.map((t, idx) => ({
       id: t.id,
       ...(t.name ? { name: t.name } : {}),
@@ -1636,99 +1734,7 @@ export const netCommandsMethods = {
       stats: { ...(this.stats[idx] || {}) },
     }));
 
-    const units: unknown[][] = [];
-    for (let i = 0; i < this.units.length; i++) {
-      const u = this.units[i];
-      if (!u || u.hp <= 0) continue;
-      const wps = serializeWaypoints(u.waypoints, true);
-      const row: unknown[] = [
-        u.id,
-        u.type,
-        u.team,
-        r2(u.x),
-        r2(u.y),
-        r2(u.z),
-        r2(u.yaw),
-        Math.round(u.hp),
-        Math.round(u.maxHp),
-        u.state,
-        Math.round(u.cargo || 0),
-        u.kills || 0,
-        r2(u.turretYaw ?? u.yaw),
-        u.vetRank || 0,
-        r1(u.empTimer || 0),
-        Math.round(u.droneReserve || 0),
-        u.droneMax || 0,
-        u.selfRepairActive ? 1 : 0,
-        wps || null,
-        u.selfRepairDrones ?? 0,
-        u.selfRepairDronesMax ?? 0,
-        Math.round((u.overshield as number) || 0),
-        r1((u.overshieldTimer as number) || 0),
-        u.towingTargetId ?? null,
-        u.towingTargetKind ?? null,
-        u.type === 'mcv' || UNITS[u.type]?.isMcv ? u.yardTier || 1 : null,
-        u.stance || 'aggressive',
-        u.moveGoal ? [r1(u.moveGoal.x), r1(u.moveGoal.z)] : null,
-        typeof u.attackTargetId === 'number' ? u.attackTargetId : null,
-        typeof u._engagedTargetId === 'number' ? u._engagedTargetId : null,
-        u.pathBlocked ? (u.pathBlockedReason === 'no_path' ? 2 : 1) : (u.stuckTimer || 0) >= 1.5 ? 1 : 0,
-        u._lastArrivedTick ?? -1,
-        u.harvestAnchor ? [u.harvestAnchor.tx, u.harvestAnchor.tz] : null,
-      ];
-      const ufm: Record<string, unknown> = {};
-      if ((u.maxShieldHp ?? 0) > 0) {
-        ufm.sh = r1(u.shieldHp ?? 0);
-        ufm.msh = r1(u.maxShieldHp);
-      }
-      if ((u.shieldRegenDelay ?? 0) > 0) ufm.srd = r1(u.shieldRegenDelay);
-      if (u.takingRad) ufm.rad = 1;
-      if ((u.scrapTier ?? 0) > 0) ufm.st = u.scrapTier;
-      if ((u.corrosionStacks ?? 0) > 0) ufm.cs = u.corrosionStacks;
-      if ((u.corrosionTimer ?? 0) > 0) ufm.ct = r1(u.corrosionTimer);
-      if (u.anchored) ufm.an = 1;
-      if (u.anchorTarget) ufm.at = 1;
-      if ((u.anchorProgress ?? 0) > 0) ufm.ap = r2(u.anchorProgress);
-      if (u.cloaked) ufm.cl = 1;
-      if (u.stealthed) ufm.sl = 1;
-      if ((u.cloakTimer ?? 0) > 0) ufm.clk = r1(u.cloakTimer);
-      if ((u.firingRevealTimer ?? 0) > 0) ufm.fr = r1(u.firingRevealTimer);
-      if ((u.exposedTimer ?? 0) > 0) ufm.ex = r1(u.exposedTimer);
-      if ((u.leapCooldown ?? 0) > 0) ufm.lc = r1(u.leapCooldown);
-      if ((u.harpoonCooldown ?? 0) > 0) ufm.hc = r1(u.harpoonCooldown);
-      if ((u.harpoonedTimer ?? 0) > 0) ufm.ht = r1(u.harpoonedTimer);
-      if (typeof u.harpoonedById === 'number' && Number.isFinite(u.harpoonedById)) ufm.hb = u.harpoonedById;
-      if ((u.bountyTimer ?? 0) > 0) ufm.bt = r1(u.bountyTimer);
-      if ((u.thermalMarkTimer ?? 0) > 0) ufm.tm = r1(u.thermalMarkTimer);
-      if ((u.preyMarkTimer ?? 0) > 0) ufm.pm = r1(u.preyMarkTimer);
-      if ((u.burnTimer ?? 0) > 0) ufm.br = r1(u.burnTimer);
-      if ((u.burnDps ?? 0) > 0) ufm.bd = r1(u.burnDps);
-      if (typeof u.morphTargetType === 'string' && u.morphTargetType) ufm.mt = u.morphTargetType;
-      if ((u.morphProgress ?? 0) > 0) ufm.mp = r2(u.morphProgress);
-      if (typeof u.packedBuildingType === 'string' && u.packedBuildingType) ufm.pb = u.packedBuildingType;
-      if ((u.mirageDecoyCooldown ?? 0) > 0) ufm.mdc = r1(u.mirageDecoyCooldown);
-      if (u.isDecoy) ufm.dc = 1;
-      if ((u.decoyTimer ?? 0) > 0) ufm.dt = r1(u.decoyTimer);
-      if (typeof u.decoyOwnerId === 'number' && Number.isFinite(u.decoyOwnerId)) ufm.do = u.decoyOwnerId;
-      if (u.isBroodling) ufm.brdl = 1;
-      if ((u.broodlingTimer ?? 0) > 0) ufm.brdt = r1(u.broodlingTimer);
-      if (u.canCrossWater) ufm.cw = 1;
-      if ((u.vetXp ?? 0) > 0) ufm.vxp = Math.round(u.vetXp ?? 0);
-      if (u.popCost != null && u.popCost !== UNITS[u.type]?.popCost) ufm.pc = u.popCost;
-      if (Object.keys(ufm).length > 0) {
-        row.push(ufm);
-      }
-      // A separate optional column avoids resending the squad on every shield or EMP change.
-      if (u.type === 'dropship' || u.boardTargetId != null) {
-        const airlift = packAirlift(u);
-        if (airlift) {
-          if (row.length === 33) row.push(null);
-          row.push(airlift);
-        }
-      }
-      units.push(row);
-    }
-
+    const units = packUnitRows(this.units);
     const buildings: unknown[][] = [];
     for (let i = 0; i < this.buildings.length; i++) {
       const b = this.buildings[i];
