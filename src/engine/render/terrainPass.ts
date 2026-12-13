@@ -762,11 +762,10 @@ export const terrainPassMethods = {
 
   _updateGroundLayers(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
     if (!this.groundLayers) return;
-    const gl = this.gl;
     const size = this.groundLayers.size;
     const ignoreFog = Boolean(this.ignoreFog);
     rewindGroundLayersIfTickWentBack(this.groundLayers, sim, sim?.map || this.map);
-    // Buildings run on their own signature, so a building placed or destroyed reaches the
+    // Buildings have their own stamps, so a building placed or destroyed reaches the
     // occluder channel on the next frame whether or not the light map changed.
     if (
       this.heightFieldTex &&
@@ -778,19 +777,14 @@ export const terrainPassMethods = {
         getHeightFieldSyncOpts(this, sim, ignoreFog)
       )
     ) {
-      gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        0,
-        0,
+      uploadMapRect(
+        this,
+        this.heightFieldTex,
+        this.groundLayers.heightFieldPixels,
         size,
-        size,
-        gl.RG,
-        gl.UNSIGNED_BYTE,
-        this.groundLayers.heightFieldPixels
+        this.groundLayers.heightDirtyRect ?? null,
+        2
       );
-      gl.bindTexture(gl.TEXTURE_2D, null);
     }
 
     if (this.decalMapTex) {

@@ -121,7 +121,6 @@ export interface GroundLayersState {
   lastPropsVersion: number;
   lastIgnoreFog: boolean;
   lastHazardSig: number;
-  lastBuildingSig: number;
   lastDecalFogVersion?: number;
   lastDecalFogRef?: unknown;
   lastDecalIgnoreFog?: boolean;
@@ -136,6 +135,8 @@ export interface GroundLayersState {
   /** Enemy building footprints as last seen by the local player, keyed by building id. */
   rememberedBuildings: Map<string | number, StampedFootprint>;
   lastHeightTerrainVer: number;
+  heightStamps?: StampedFootprint[];
+  heightDirtyRect?: GroundDirtyRect | null;
   needsFullLightUpload: boolean;
   needsFullDecalUpload: boolean;
   needsHeightUpload: boolean;
@@ -854,7 +855,6 @@ export function createGroundLayersState(size = GROUND_LAYER_SIZE, atlasSize = DE
     lastPropsVersion: -1,
     lastIgnoreFog: false,
     lastHazardSig: 0,
-    lastBuildingSig: -1,
     lastDecalFogVersion: -1,
     lastDecalFogRef: null,
     lastDecalIgnoreFog: false,
@@ -895,7 +895,6 @@ export function rewindGroundLayersIfTickWentBack(
   if (!wentBack) return false;
   bakeGroundLightMap(state, map);
   state.rememberedBuildings.clear();
-  state.lastBuildingSig = -1;
   state.needsHeightUpload = true;
   return true;
 }
@@ -2446,7 +2445,6 @@ export function bakeGroundHeightField(
   modelLibrary?: ModelLibraryLike | null
 ): void {
   const { texSize, mapTiles, worldSize } = initBakeGridMetrics(state, map);
-  state.lastBuildingSig = -1;
   state.rememberedBuildings.clear();
   state.needsHeightUpload = true;
 
@@ -2571,14 +2569,6 @@ function copyFootprint(dst: StampedFootprint, src: StampedFootprint): void {
   dst.tz1 = src.tz1;
 }
 
-function hashFootprint(sig: number, fp: StampedFootprint): number {
-  let s = (sig * 31 + fp.x0) | 0;
-  s = (s * 31 + fp.z0) | 0;
-  s = (s * 31 + fp.x1) | 0;
-  s = (s * 31 + fp.z1) | 0;
-  return (s * 31 + fp.topByte) | 0;
-}
-
 function stampFootprint(pixels: Uint8Array, texSize: number, fp: StampedFootprint): void {
   for (let pz = fp.z0; pz <= fp.z1; pz++) {
     const row = pz * texSize;
@@ -2587,6 +2577,53 @@ function stampFootprint(pixels: Uint8Array, texSize: number, fp: StampedFootprin
       if (fp.topByte > pixels[o]) pixels[o] = fp.topByte;
     }
   }
+}
+
+// The live and remembered lists are mutable. Keep copies of the footprints
+// actually stamped on the previous texture, independent of either list.
+function updateHeightStamps(state: GroundLayersState, live: StampedFootprint[], liveCount: number): boolean {
+  const { heightFieldPixels: pixels, baseHeightTop: base, size, needsHeightUpload: full } = state;
+  const stamps = (state.heightStamps ??= []);
+  let count = 0;
+  let dirty: GroundDirtyRect | null = null;
+  if (full) {
+    for (let i = 0; i < base.length; i++) pixels[i * 2 + 1] = base[i];
+  }
+  const restoreBase = (fp: StampedFootprint) => {
+    if (full) return;
+    dirty = mergeDirtyRect(dirty, fp.x0, fp.z0, fp.x1, fp.z1);
+    for (let z = fp.z0; z <= fp.z1; z++) {
+      const row = z * size;
+      for (let x = fp.x0; x <= fp.x1; x++) pixels[(row + x) * 2 + 1] = base[row + x];
+    }
+  };
+  const record = (fp: StampedFootprint) => {
+    const prior = stamps[count++];
+    if (prior) {
+      if (
+        prior.x0 === fp.x0 &&
+        prior.z0 === fp.z0 &&
+        prior.x1 === fp.x1 &&
+        prior.z1 === fp.z1 &&
+        prior.topByte === fp.topByte
+      ) {
+        return;
+      }
+      restoreBase(prior);
+      copyFootprint(prior, fp);
+    } else stamps.push({ ...fp });
+    if (!full) dirty = mergeDirtyRect(dirty, fp.x0, fp.z0, fp.x1, fp.z1);
+  };
+  for (let i = 0; i < liveCount; i++) record(live[i]);
+  for (const fp of state.rememberedBuildings.values()) record(fp);
+  for (let i = count; i < stamps.length; i++) restoreBase(stamps[i]);
+  stamps.length = count;
+  if (!full && !dirty) return false;
+  // Restamp after all removals so a lower, overlapping building is revealed.
+  for (const fp of stamps) stampFootprint(pixels, size, fp);
+  state.heightDirtyRect = dirty;
+  state.needsHeightUpload = false;
+  return true;
 }
 
 /**
@@ -2725,13 +2762,6 @@ export function syncGroundHeightFieldBuildings(
     }
   }
 
-  let sig = 17;
-  for (let i = 0; i < liveCount; i++) sig = hashFootprint(sig, live[i]);
-  if (memory.size > 0) {
-    for (const fp of memory.values()) sig = hashFootprint(sig, fp);
-  }
-  sig = (sig * 31 + liveCount + memory.size * 977) | 0;
-
   state.lastHfSimRef = sim ?? null;
   state.lastHfTick = simTick;
   state.lastHfFogRef = fogRef;
@@ -2740,22 +2770,7 @@ export function syncGroundHeightFieldBuildings(
   state.lastHfBldgLen = bldgLen;
   state.lastHeightTerrainVer = terrainVer;
 
-  // A crater can change the sampled elevation of a building. Its encoded
-  // top is already in the signature. The static base only changes on bake,
-  // so an impact elsewhere needs no new height texture.
-  if (!state.needsHeightUpload && sig === state.lastBuildingSig) return false;
-  state.lastBuildingSig = sig;
-  state.needsHeightUpload = false;
-
-  const texelCount = texSize * texSize;
-  const pixels = state.heightFieldPixels;
-  const baseTop = state.baseHeightTop;
-  for (let i = 0; i < texelCount; i++) {
-    pixels[i * 2 + 1] = baseTop[i];
-  }
-  for (let i = 0; i < liveCount; i++) stampFootprint(pixels, texSize, live[i]);
-  if (memory.size > 0) {
-    for (const fp of memory.values()) stampFootprint(pixels, texSize, fp);
-  }
-  return true;
+  // Ground changes can affect a sampled building top. A distant impact
+  // leaves every stamp unchanged, so it needs no new height texture.
+  return updateHeightStamps(state, live, liveCount);
 }

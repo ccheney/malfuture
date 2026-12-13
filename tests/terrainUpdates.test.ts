@@ -162,3 +162,69 @@ test('craters skip unchanged height textures but resample the ground under build
   bakeGroundHeightField(state, map);
   assert.equal(syncHeight(), true);
 });
+
+test('height patches restore both footprints after movement and reveal lower overlapping structures', () => {
+  const groundLayers = createGroundLayersState();
+  const size = groundLayers.size;
+  const map = { size: MAP_SIZE, props: [] };
+  bakeGroundHeightField(groundLayers, map);
+  const base = groundLayers.heightFieldPixels.slice();
+  const gpu = new Uint8Array(base.length);
+  const low = { id: 7, team: 0, type: 'yard', hp: 100, tx: 11, tz: 20, w: 2, h: 3, y: 1 };
+  const sim = { map, buildings: [low] };
+  const writes: number[][] = [];
+  let rowLength = 0;
+  const gl = {
+    UNPACK_ROW_LENGTH: 0xcf2,
+    RG: 0x8227,
+    bindTexture() {},
+    pixelStorei(key: number, value: number) {
+      assert.equal(key, gl.UNPACK_ROW_LENGTH);
+      rowLength = value;
+    },
+    texSubImage2D(
+      _target: number,
+      _level: number,
+      x: number,
+      z: number,
+      w: number,
+      h: number,
+      format: number,
+      _type: number,
+      data: Uint8Array,
+      offset = 0
+    ) {
+      assert.equal(format, gl.RG);
+      writes.push([x, z, w, h]);
+      for (let row = 0; row < h; row++) {
+        const src = offset + row * (rowLength || w) * 2;
+        gpu.set(data.subarray(src, src + w * 2), ((z + row) * size + x) * 2);
+      }
+    },
+  };
+  const ctx = { gl, map, groundLayers, heightFieldTex: {}, _isFriendlyTeam: () => true };
+  const update = terrainPassMethods._updateGroundLayers;
+  const draw = () => {
+    writes.length = 0;
+    update.call(ctx as unknown as ThisParameterType<typeof update>, sim);
+    assert.equal(rowLength, 0);
+    assert.deepEqual(gpu, groundLayers.heightFieldPixels);
+    return writes;
+  };
+  assert.deepEqual(draw(), [[0, 0, size, size]]);
+  const onlyLow = gpu.slice();
+  sim.buildings.push({ ...low, id: 8, y: 8 });
+  assert.deepEqual(draw(), [[22, 40, 4, 6]]);
+  assert.notDeepEqual(gpu, onlyLow);
+  sim.buildings.pop();
+  assert.deepEqual(draw(), [[22, 40, 4, 6]]);
+  assert.deepEqual(gpu, onlyLow);
+  // This move collides under the old base-31 footprint hash.
+  low.tx -= 1;
+  low.tz += 31;
+  assert.deepEqual(draw(), [[20, 40, 6, 68]]);
+  sim.buildings.pop();
+  assert.deepEqual(draw(), [[20, 102, 4, 6]]);
+  assert.deepEqual(gpu, base);
+  assert.deepEqual(draw(), []);
+});
