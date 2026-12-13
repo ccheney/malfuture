@@ -14,7 +14,7 @@
  */
 
 import { MAP_SIZE, TILE_SIZE, clamp } from '../engine/math.js';
-import { AI_DIFFICULTIES, BUILDINGS } from './config.js';
+import { AI_DIFFICULTIES, BUILDINGS, SIM_DT } from './config.js';
 import {
   AIPerception,
   getMonolithSiegeContext,
@@ -123,7 +123,12 @@ export class AICommander implements AIControllerState {
     this.openingDelaySec = this.diffConfig.openingDelaySec ?? 0;
     this.thinkTimer = this.thinkInterval;
     this._strategicTimer = 1.5;
-    this._elapsed = 0;
+    // Otherwise every commander on a large map refreshes vision, scores sites and
+    // orders paths on the same tick. Offset their clocks once, retaining each
+    // layer's cadence. Rotate the first seat by seed and leave duels unchanged.
+    const seats = sim.teams?.length ?? 0;
+    const offset = seats > 2 ? (teamId + ((sim.seed ?? 0) >>> 0)) % seats : 0;
+    this._elapsed = -offset * SIM_DT;
 
     const ts = sim?.teams?.[teamId];
     const factionId = ts?.faction || ts?.factionId || 'ironbloom';
@@ -166,6 +171,7 @@ export class AICommander implements AIControllerState {
     if (!ts || ts.defeated) return;
 
     this._elapsed += dt;
+    if (this._elapsed <= 1e-9) return;
 
     // Layer 1 (0.5s): Strict Fog-of-War & decaying belief snapshot (cached between 0.5s updates)
     const refreshed = this.perception.update(dt);
