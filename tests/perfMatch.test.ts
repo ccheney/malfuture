@@ -204,6 +204,34 @@ test('delta rows preserve immutable baselines for ordered, repeated and unsorted
   assert.equal(JSON.stringify(base), prior);
 });
 
+test('guest interpolation resolves repeated, compact and sparse IDs across reordered snapshots', () => {
+  const guest = new Simulation({ mapId: 'rustbasin', enableAI: false, isNetClient: true });
+  const base = guest.packNetSnapshot();
+  const ids = [0, 7, 1_000_000, -1];
+  const units = ids.map((id) => {
+    const u = must(guest.spawnUnit(0, 'droid', 100, 100));
+    u.id = id;
+    return u;
+  });
+  const frame = (offset: number) => {
+    const rows = ids.map((id, i) => [id, 'droid', 0, 100 + offset + i, 0, 100, 0]);
+    if (offset) rows.reverse();
+    return {
+      snap: { ...base, units: [[7, 'droid', 0, 40, 0, 100, 0], ...rows, [0, [3, 20]]] },
+      simTime: offset / 20,
+      serverTime: offset * 50,
+      arrivalMs: offset * 50,
+      netSeq: offset + 1,
+    };
+  };
+  guest.time = 0;
+  guest.stepNetClient(0.05, [frame(0), frame(2)]);
+  assert.deepEqual(
+    units.map((u) => u.x),
+    [101, 102, 103, 104]
+  );
+});
+
 test('guest reconciliation retains live references on stable and reordered rosters', () => {
   const guest = new Simulation({ mapId: 'rustbasin', enableAI: false, isNetClient: true });
   const snap = guest.packNetSnapshot();

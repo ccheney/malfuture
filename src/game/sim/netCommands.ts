@@ -279,8 +279,32 @@ export function getSimNetInterpState(sim: Simulation): SimNetInterpState {
   return state;
 }
 
+// Interpolation visits each unit in two snapshots on every guest frame.
+// Common IDs are dense. Keep the array bounded by the actual roster and
+// preserve Map semantics for sparse or noncanonical numeric IDs.
+class SnapshotUnitIndex {
+  private readonly rows: unknown[][] = [];
+  private readonly overflow?: Map<number, unknown[]>;
+
+  constructor(units: unknown[][] | undefined) {
+    if (!Array.isArray(units)) return;
+    const limit = units.length * 4 + 64;
+    for (let i = 0; i < units.length; i++) {
+      const row = units[i];
+      if (!Array.isArray(row) || typeof row[0] !== 'number' || Array.isArray(row[1])) continue;
+      const id = row[0];
+      if (Number.isInteger(id) && id >= 0 && id < limit) this.rows[id] = row;
+      else (this.overflow ??= new Map()).set(id, row);
+    }
+  }
+
+  get(id: number): unknown[] | undefined {
+    return this.rows[id] ?? this.overflow?.get(id);
+  }
+}
+
 interface SnapshotEntityIndex {
-  units: Map<number, unknown[]>;
+  units: SnapshotUnitIndex;
   buildings: Map<number, unknown[]>;
   activeSwarms: Map<number, unknown[]>;
   repairDrones: Map<number, unknown[]>;
@@ -320,7 +344,7 @@ function getSnapshotIndex(snap: NetSnapshot): SnapshotEntityIndex {
   let idx = snapshotIndexCache.get(snap);
   if (!idx) {
     idx = {
-      units: indexRowsById(snap.units),
+      units: new SnapshotUnitIndex(snap.units),
       buildings: indexRowsById(snap.buildings),
       activeSwarms: indexRowsById(snap.activeSwarms),
       repairDrones: indexRowsById(snap.repairDrones),
