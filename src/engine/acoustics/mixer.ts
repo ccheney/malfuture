@@ -5,6 +5,7 @@ import { propagation, type Emitter, type Propagation } from './propagation.js';
 export interface WorldSound {
   source: Emitter;
   initial: Propagation;
+  relativeGain: number;
 }
 
 export interface Connection {
@@ -53,6 +54,7 @@ function reflectionBus(ctx: BaseAudioContext, output: AudioNode, hard: boolean):
 
 interface Route {
   refs: number;
+  horizon?: AudioBufferSourceNode;
   input: BiquadFilterNode;
   filter: BiquadFilterNode;
   dry: GainNode;
@@ -64,8 +66,10 @@ interface Route {
 }
 
 function steer(param: AudioParam, value: number, now: number, snap: boolean) {
-  if (snap) param.value = value;
-  else param.setTargetAtTime(value, now, 0.035);
+  if (snap) {
+    param.cancelScheduledValues(0);
+    param.setValueAtTime(value, now);
+  } else param.setTargetAtTime(value, now, 0.035);
 }
 
 /** One object per admitted event, shared by its recording and all procedural layers. */
@@ -73,6 +77,9 @@ export class WorldMixer {
   readonly field = new AcousticField();
   private readonly ctx: BaseAudioContext;
   private readonly routes = new Map<WorldSound, Route>();
+  // Gain and pan are memoryless. Recycle them, but never reuse a started source or a filter with history.
+  private readonly gains: GainNode[] = [];
+  private readonly panners: StereoPannerNode[] = [];
   private readonly open: AudioNode;
   private readonly city: AudioNode;
   private shed = 0;
@@ -100,11 +107,14 @@ export class WorldMixer {
     const now = this.ctx.currentTime;
     this.shed = shed;
     const reset = this.field.begin(view, fullVision, ear, now, shed);
+    if (reset) this.lastHorizon = -Infinity;
     for (const [sound, route] of this.routes) {
       if (reset) {
         this.close(sound, route);
       } else if (route.next <= now) {
-        this.mix(route, this.measure(ear, sound.source), sound.initial.gain, false);
+        const current = this.measure(ear, sound.source);
+        sound.relativeGain = current.gain / Math.max(0.025, sound.initial.gain);
+        this.mix(route, current, sound.initial.gain, false);
         route.next = now + (shed ? 0.12 : 0.06);
       }
     }
@@ -117,7 +127,7 @@ export class WorldMixer {
   }
 
   locate(ear: SpatialListener, source: Emitter): WorldSound {
-    return { source, initial: this.measure(ear, source) };
+    return { source, initial: this.measure(ear, source), relativeGain: 1 };
   }
 
   private mix(r: Route, p: Propagation, gain: number, snap: boolean) {
@@ -137,6 +147,16 @@ export class WorldMixer {
     }
   }
 
+  /** Fade every layer of a stolen event, including any accent scheduled for a later arrival. */
+  retire(sound: WorldSound) {
+    const route = this.routes.get(sound);
+    if (!route) return;
+    const now = this.ctx.currentTime;
+    route.next = Infinity;
+    for (const node of [route.dry, route.soft, route.hard]) node?.gain.setTargetAtTime(0, now, 0.005);
+    route.horizon?.stop(now + 0.025);
+  }
+
   private create(sound: WorldSound, destination: AudioNode): Route {
     const ctx = this.ctx;
     const input = ctx.createBiquadFilter();
@@ -147,7 +167,7 @@ export class WorldMixer {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.Q.value = -3;
-    const dry = ctx.createGain();
+    const dry = this.gains.pop() ?? ctx.createGain();
     input.connect(filter);
     filter.connect(dry);
     const r: Route = { refs: 0, input, filter, dry, next: ctx.currentTime + 0.04 + (this.cursor++ % 4) * 0.012 };
@@ -160,18 +180,18 @@ export class WorldMixer {
         this.heads++;
       }
     }
-    if (!r.head && typeof ctx.createStereoPanner === 'function') r.pan = ctx.createStereoPanner();
+    if (!r.head && typeof ctx.createStereoPanner === 'function') r.pan = this.panners.pop() ?? ctx.createStereoPanner();
     const panner = r.head ?? r.pan;
     if (panner) {
       dry.connect(panner);
       panner.connect(destination);
     } else dry.connect(destination);
     if (this.shed < 2) {
-      r.soft = ctx.createGain();
+      r.soft = this.gains.pop() ?? ctx.createGain();
       input.connect(r.soft);
       r.soft.connect(this.open);
       if (!this.shed) {
-        r.hard = ctx.createGain();
+        r.hard = this.gains.pop() ?? ctx.createGain();
         input.connect(r.hard);
         r.hard.connect(this.city);
       }
@@ -195,6 +215,9 @@ export class WorldMixer {
   private close(sound: WorldSound, route: Route) {
     this.routes.delete(sound);
     if (route.head) this.heads--;
+    if (route.horizon) route.horizon.stop();
+    if (route.pan && this.panners.length < 12) this.panners.push(route.pan);
+    for (const node of [route.dry, route.soft, route.hard]) if (node && this.gains.length < 36) this.gains.push(node);
     for (const node of [route.input, route.filter, route.dry, route.head, route.pan, route.soft, route.hard])
       node?.disconnect();
   }
@@ -215,6 +238,7 @@ export class WorldMixer {
     this.lastHorizon = ctx.currentTime;
     this.horizonCount++;
     const tail = ctx.createBufferSource();
+    route.horizon = tail;
     tail.buffer = buffer;
     tail.playbackRate.value = 0.94 + (Math.random() * 2 - 1) * profile.jitter;
     const level = ctx.createGain();
@@ -223,6 +247,7 @@ export class WorldMixer {
     level.connect(route.input);
     route.refs++;
     tail.onended = () => {
+      route.horizon = undefined;
       tail.disconnect();
       level.disconnect();
       this.horizonCount--;

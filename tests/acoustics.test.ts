@@ -105,15 +105,19 @@ test('500 simultaneous events collapse into directional groups and retain close 
   assert.deepEqual(volley.drain(6), []);
 });
 
-test('a district spans its tile footprint, stays centered within it and is silent until explored', () => {
-  const map = { urbanDistricts: [{ id: 'port', kind: 'harbor', cx: 100, cz: 90, radius: 10 }] };
+test('a district spans its tile footprint, stays centered within it and only localizes once explored', () => {
+  const map = { tileSize: 2, urbanDistricts: [{ id: 'port', kind: 'harbor', cx: 100, cz: 90, radius: 10 }] };
   const district = (x: number, seen = true) =>
     selectAmbienceSlotAssignments({
       map,
       camera: { targetX: x, targetZ: 181, height: 30, yaw: 0 },
       isExplored: () => seen,
     }).find((d) => d.sourceType === 'district');
-  assert.equal(district(201, false), undefined);
+  const hidden = district(201, false);
+  assert.ok(hidden);
+  assert.equal(hidden.x, null);
+  assert.equal(hidden.oneShotKind, null);
+  assert.deepEqual(hidden, district(22, false));
   assert.equal(district(190)?.spatial.pan, 0);
   assert.equal(district(217)?.spatial.dist, 0);
   assert.equal(district(175)?.spatial.dist, 6);

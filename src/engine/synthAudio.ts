@@ -137,12 +137,12 @@ function getContextResources(ctx: BaseAudioContext): SynthContextResources {
   const makeNoise = (mode: 'white' | 'warm' | 'brown'): AudioBuffer | null =>
     canBuffer ? createProceduralNoiseBuffer(ctx, 1.6, mode) : null;
 
-  const curveLen = 256;
+  const curveLen = 257;
   const driveCurve = new Float32Array(curveLen);
   const amount = 1.85;
   const norm = Math.tanh(amount);
   for (let i = 0; i < curveLen; i++) {
-    const x = (i * 2) / curveLen - 1;
+    const x = (i * 2) / (curveLen - 1) - 1;
     driveCurve[i] = Math.tanh(x * amount) / norm;
   }
 

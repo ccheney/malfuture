@@ -319,6 +319,7 @@ interface SynthVoiceExpiry {
 }
 
 interface ActiveSfxVoice {
+  world?: WorldSound;
   key: string;
   token: object;
   priority: number;
@@ -1764,6 +1765,10 @@ export class AudioEngine {
   update(_dt = 0, view: AcousticView | null = null, fullVision = false): void {
     this.pollPlaybackStats(false);
     const changed = this._world?.update(view, fullVision, this.listener, this._shedLevel);
+    if (changed) {
+      // A pending event from another POV must neither play nor occupy a voice in this one.
+      for (const voice of this._activeVoiceMeta.values()) if (voice.world) this._evictVoice(voice);
+    }
     if (this._motors.size && (changed || !view || !this.ctx || this.ctx.currentTime - this._motorsUpdatedAt > 0.55))
       this.setMotors([]);
   }
@@ -2160,6 +2165,7 @@ export class AudioEngine {
   }
 
   private _evictVoice(victim: ActiveSfxVoice): void {
+    if (victim.world) this._world?.retire(victim.world);
     this._activeVoiceMeta.delete(victim.token);
     const expiry = this._synthExpiries.get(victim.token);
     if (expiry) {
@@ -2179,11 +2185,15 @@ export class AudioEngine {
     }
   }
 
+  private _audibility(voice: ActiveSfxVoice): number {
+    return voice.effectiveGain * (voice.world?.relativeGain ?? 1);
+  }
+
   private _findStealableVoice(incomingPriority: number, incomingGain: number): ActiveSfxVoice | null {
     let best: ActiveSfxVoice | null = null;
     for (const v of this._activeVoiceMeta.values()) {
       const canSteal =
-        v.priority < incomingPriority || (v.priority === incomingPriority && incomingGain > v.effectiveGain + 0.05);
+        v.priority < incomingPriority || (v.priority === incomingPriority && incomingGain > this._audibility(v) + 0.05);
       if (!canSteal) continue;
       if (!best) {
         best = v;
@@ -2191,8 +2201,8 @@ export class AudioEngine {
       }
       if (v.priority !== best.priority) {
         if (v.priority < best.priority) best = v;
-      } else if (Math.abs(v.effectiveGain - best.effectiveGain) > 0.001) {
-        if (v.effectiveGain < best.effectiveGain) best = v;
+      } else if (Math.abs(this._audibility(v) - this._audibility(best)) > 0.001) {
+        if (this._audibility(v) < this._audibility(best)) best = v;
       } else if (v.startTime < best.startTime) {
         best = v;
       }
@@ -2203,7 +2213,7 @@ export class AudioEngine {
   private _trackSynthVoice(
     key: string,
     durationSec: number,
-    meta: { priority?: number; effectiveGain?: number; stopFn?: (() => void) | null } = {}
+    meta: Partial<Pick<ActiveSfxVoice, 'priority' | 'effectiveGain' | 'stopFn' | 'world'>> = {}
   ): object {
     const dur = Math.max(0.03, durationSec);
     const token = {};
@@ -2220,6 +2230,7 @@ export class AudioEngine {
     this._activeVoiceMeta.set(token, {
       key,
       token,
+      world: meta.world,
       priority: meta.priority ?? this._getSfxPriority(key, false),
       effectiveGain: meta.effectiveGain ?? this._effectiveGain(key),
       startTime: now,
@@ -2272,6 +2283,7 @@ export class AudioEngine {
     };
     this._trackSynthVoice(key, durationSec + (world?.initial.delay ?? 0), {
       priority: this._getSfxPriority(key, ignoreGlobalCap),
+      world,
       effectiveGain,
       stopFn,
     });
@@ -2311,7 +2323,11 @@ export class AudioEngine {
       let victim: ActiveSfxVoice | null = null;
       for (const token of this._activeVoices.get(key) ?? []) {
         const v = this._activeVoiceMeta.get(token);
-        if (v && effectiveGain > v.effectiveGain * 1.55 + 0.04 && (!victim || v.effectiveGain < victim.effectiveGain))
+        if (
+          v &&
+          effectiveGain > this._audibility(v) * 1.55 + 0.04 &&
+          (!victim || this._audibility(v) < this._audibility(victim))
+        )
           victim = v;
       }
       return victim ? { victim } : null;
@@ -2413,6 +2429,7 @@ export class AudioEngine {
     this._activeVoiceMeta.set(src, {
       key,
       token: src,
+      world,
       priority: this._getSfxPriority(key, ignoreGlobalCap),
       effectiveGain: peak,
       startTime,
@@ -2462,11 +2479,11 @@ export class AudioEngine {
   private _createDriveCurve(amount = 1.45): Float32Array<ArrayBuffer> {
     const cached = this._driveCurveCache.get(amount);
     if (cached) return cached;
-    const n = 256;
+    const n = 257;
     const curve = new Float32Array(n);
     const norm = Math.tanh(amount);
     for (let i = 0; i < n; i++) {
-      const x = (i * 2) / n - 1;
+      const x = (i * 2) / (n - 1) - 1;
       curve[i] = Math.tanh(x * amount) / norm;
     }
     this._driveCurveCache.set(amount, curve);
@@ -5035,6 +5052,7 @@ export class AudioEngine {
       } catch {}
     };
     this._trackSynthVoice(cue, synthMeta.durationSec, {
+      world: sp.world,
       priority: this._getSfxPriority(cue, isCritical),
       effectiveGain,
       stopFn,

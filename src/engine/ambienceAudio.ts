@@ -14,7 +14,7 @@
  */
 
 import { resolveAssetUrl } from './assetUrl.js';
-import { TILE_SIZE, WORLD_SIZE, clamp } from './math.js';
+import { WORLD_SIZE, clamp } from './math.js';
 import { computeSpatialParams, type SpatialListener, type SpatialParams } from './audio.js';
 import { getWindowAudioContextCtor } from './synthAudio.js';
 
@@ -360,6 +360,8 @@ export interface AmbienceDistrictLike {
 }
 
 export interface AmbienceMapLike {
+  /** Generated maps store districts in tiles. Standalone ambience scenes use world coordinates. */
+  readonly tileSize?: number;
   readonly seed?: number | string;
   readonly ambientEmitters?: readonly AmbienceEmitterLike[];
   readonly sceneSites?: readonly AmbienceSceneSiteLike[];
@@ -395,7 +397,7 @@ export interface AmbienceUpdateInput {
   readonly camera?: AmbienceCameraLike | null;
   /**
    * Local fog: true once the world point is explored. Emitter and scene-site beds play only once
-   * explored, the rule scene lights follow. Districts use their explored center. Theme and weather are global.
+   * explored, the rule scene lights follow. Unexplored districts share a diffuse bed. Theme and weather are global.
    * Leave it out (or null) when fog is off.
    */
   readonly isExplored?: ((wx: number, wz: number) => boolean) | null;
@@ -848,12 +850,31 @@ export function selectAmbienceSlotAssignments(
         ? 'solarpunk_commons'
         : rawDistrictBed;
     if (!bedKind) continue;
-    // Districts are tile disks, unlike emitters and sites which already use world positions.
-    const cx = (d.cx + 0.5) * TILE_SIZE;
-    const cz = (d.cz + 0.5) * TILE_SIZE;
+    const scale = map?.tileSize ?? 1;
+    const center = map?.tileSize ? scale * 0.5 : 0;
+    const cx = d.cx * scale + center;
+    const cz = d.cz * scale + center;
     const fog = computeFogEdgeExposure(isExplored, cx, cz);
-    if (!fog.visible) continue;
-    const radius = Math.max(0, Number.isFinite(d.radius) ? Number(d.radius) : 18) * TILE_SIZE;
+    if (!fog.visible) {
+      // Preserve the public district atmosphere without encoding location, count or activity under fog.
+      const key = `district:diffuse:${bedKind}`;
+      if (!positional.some((p) => p.key === key))
+        positional.push({
+          key,
+          sourceType: 'district',
+          bedKind,
+          oneShotKind: null,
+          x: null,
+          z: null,
+          intensity: 0.15,
+          onScreen: false,
+          spatial: { gain: 0.15, pan: 0, airFreq: 1400, dist: 0, audible: true },
+          targetGain: 0.075 * BED_BASE_GAIN[bedKind],
+          priority: 200000,
+        });
+      continue;
+    }
+    const radius = Math.max(0, Number.isFinite(d.radius) ? Number(d.radius) : 18) * scale;
     const dx = cx - listener.x,
       dz = cz - listener.z;
     const outside = Math.min(1, radius / Math.max(0.001, Math.hypot(dx, dz)));

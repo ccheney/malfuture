@@ -4031,3 +4031,24 @@ test('positional audio schedules the entire sound later, releases loops, and lea
     assert.equal(audio.presenceDip?.gain.value, -1.5);
   });
 });
+
+test('changing viewpoint drops pending spatial voices while preserving immediate feedback', async () => {
+  await withVoiceTestAudio(async ({ audio, ai, ctx, tick }) => {
+    audio.setListener(10, 10, 28, 0);
+    const clip = ctx.createBuffer(1, 48000, 48000) as unknown as AudioBuffer;
+    for (const key of ['shot_shell', 'click', 'explosion_big', 'horizon']) ai.samples.set(key, [clip]);
+    audio.playShot('shell', 100, 10);
+    audio.playExplosion(true, 120, 10);
+    audio.playClick();
+    const active = () => [...ai._activeVoiceMeta.values()].map((v) => v.key);
+    assert.deepEqual(active(), ['shot_shell', 'explosion_big', 'click']);
+    audio.update(0.016, null, true);
+    assert.deepEqual(active(), ['click']);
+    assert.equal(audio.getAudioTelemetry().spatial?.objects, 0);
+    await tick(0.2);
+    audio.playShot('shell', 9, 10);
+    assert.equal(audio.getAudioTelemetry().spatial?.objects, 1);
+    await tick(2);
+    assert.equal(audio.getAudioTelemetry().spatial?.objects, 0);
+  });
+});
