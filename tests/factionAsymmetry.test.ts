@@ -29,6 +29,31 @@ import { aiOf, must, relicsOf, strat } from './simBatchHelpers.js';
 
 const ALL_FACTIONS: readonly FactionId[] = ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'];
 
+test('Definition caches share base records and canonicalize mixed-case overrides independently', () => {
+  for (const [table, resolve] of [
+    [BUILDINGS, resolveBuildingDef],
+    [UNITS, resolveUnitDef],
+    [RESEARCH, resolveResearchDef],
+  ] as const) {
+    for (const [id, base] of Object.entries(table)) {
+      assert.equal(resolve(id), base);
+      assert.equal(resolve(id, 'constructor'), base);
+      assert.equal(resolve(id, '__proto__'), base);
+      for (const faction of ALL_FACTIONS) {
+        const mixed = resolve(id, faction.toUpperCase());
+        assert.equal(resolve(id, faction), mixed);
+        if (base.factionOverrides?.[faction]) {
+          assert.notEqual(mixed, base);
+          assert.ok(Object.isFrozen(mixed));
+        } else {
+          assert.equal(mixed, base);
+        }
+      }
+    }
+    assert.equal(resolve('missing', 'ironbloom'), undefined);
+  }
+});
+
 test('Registry gating (isAllowedForFaction) and faction orders across all 5 factions', () => {
   assert.deepEqual([...FACTION_ORDER], [...ALL_FACTIONS]);
 

@@ -2659,9 +2659,6 @@ export function getDefDesc(
   return resolveFactionDefField(def, factionId, 'desc') || def.desc || '';
 }
 
-const _resolvedBuildingCache = new Map<string, Map<string, BuildingDef>>();
-const _resolvedUnitCache = new Map<string, Map<string, UnitDef>>();
-const _resolvedResearchCache = new Map<string, Map<string, ResearchDef>>();
 const _factionBuildingOrderCache = new Map<string, string[]>();
 const _factionUnitOrderCache = new Map<string, string[]>();
 const _factionResearchOrderCache = new Map<string, string[]>();
@@ -2704,30 +2701,35 @@ export function isAllowedForFaction(
   return allowed.includes(key);
 }
 
-function resolveCachedFactionDef<TBase extends { factionOverrides?: Partial<Record<FactionId, object>> }>(
+function createFactionResolver<TBase extends { factionOverrides?: Partial<Record<FactionId, object>> }>(
   table: Record<string, TBase>,
-  cache: Map<string, Map<string, TBase>>,
-  id: string,
-  factionId: FactionId | string | null | undefined,
   merge: (base: TBase, over: NonNullable<NonNullable<TBase['factionOverrides']>[FactionId]>) => TBase
-): TBase | undefined {
-  const base = table[id];
-  if (!base) return undefined;
-  const facKey = normalizeOptionalFactionKey(factionId);
-  if (!facKey) return base;
-  let facMap = cache.get(facKey);
-  if (!facMap) {
-    facMap = new Map();
-    cache.set(facKey, facMap);
-  }
-  const cached = facMap.get(id);
-  if (cached) return cached;
-  const over = base.factionOverrides?.[facKey] as
-    | NonNullable<NonNullable<TBase['factionOverrides']>[FactionId]>
-    | undefined;
-  const resolved = over ? Object.freeze(merge(base, over)) : base;
-  facMap.set(id, resolved);
-  return resolved;
+) {
+  // Only canonical keys enter the cache. Hot lookups skip both normalization and
+  // the base table. Resolve mixed-case input through the very same row.
+  const cache = new Map<string, Record<string, TBase>>();
+  return (id: string, factionId?: FactionId | string | null): TBase | undefined => {
+    if (!factionId) return table[id];
+    const cached = cache.get(factionId)?.[id];
+    if (cached) return cached;
+    const base = table[id];
+    if (!base) return undefined;
+    const key = normalizeOptionalFactionKey(factionId);
+    if (!key) return base;
+    let row = cache.get(key);
+    if (!row) {
+      row = Object.create(null) as Record<string, TBase>;
+      cache.set(key, row);
+    } else if (row[id]) {
+      return row[id];
+    }
+    const over = base.factionOverrides?.[key] as
+      | NonNullable<NonNullable<TBase['factionOverrides']>[FactionId]>
+      | undefined;
+    const resolved = over ? Object.freeze(merge(base, over)) : base;
+    row[id] = resolved;
+    return resolved;
+  };
 }
 
 function getCachedFactionOrder(
@@ -2750,36 +2752,30 @@ function getCachedFactionOrder(
  * Resolves a faction-specific BuildingDef (merging `factionOverrides` and weapon overrides)
  * using an immutable per-faction cache for zero per-tick allocations.
  */
-export function resolveBuildingDef(type: string, factionId?: FactionId | string | null): BuildingDef | undefined {
-  return resolveCachedFactionDef(BUILDINGS, _resolvedBuildingCache, type, factionId, (base, over) => ({
-    ...base,
-    ...over,
-    weapon: mergeWeaponOverride(base.weapon, over.weapon),
-  }));
-}
+export const resolveBuildingDef = createFactionResolver(BUILDINGS, (base, over) => ({
+  ...base,
+  ...over,
+  weapon: mergeWeaponOverride(base.weapon, over.weapon),
+}));
 
 /**
  * Resolves a faction-specific UnitDef (merging `factionOverrides` and weapon overrides)
  * using an immutable per-faction cache for zero per-tick allocations.
  */
-export function resolveUnitDef(type: string, factionId?: FactionId | string | null): UnitDef | undefined {
-  return resolveCachedFactionDef(UNITS, _resolvedUnitCache, type, factionId, (base, over) => ({
-    ...base,
-    ...over,
-    weapon: mergeWeaponOverride(base.weapon, over.weapon) ?? null,
-  }));
-}
+export const resolveUnitDef = createFactionResolver(UNITS, (base, over) => ({
+  ...base,
+  ...over,
+  weapon: mergeWeaponOverride(base.weapon, over.weapon) ?? null,
+}));
 
 /**
  * Resolves a faction-specific ResearchDef (merging `factionOverrides`)
  * using an immutable per-faction cache for zero per-tick allocations.
  */
-export function resolveResearchDef(id: string, factionId?: FactionId | string | null): ResearchDef | undefined {
-  return resolveCachedFactionDef(RESEARCH, _resolvedResearchCache, id, factionId, (base, over) => ({
-    ...base,
-    ...over,
-  }));
-}
+export const resolveResearchDef = createFactionResolver(RESEARCH, (base, over) => ({
+  ...base,
+  ...over,
+}));
 
 /** Returns the ordered list of buildable building IDs available to `factionId`. */
 export function getFactionBuildingOrder(factionId?: FactionId | string | null): string[] {
