@@ -759,12 +759,23 @@ export class AIEconomicSolver {
   hasOneTileMargin(tx: number, tz: number, w: number, h: number): boolean {
     const grid = this.sim?.pathfinder?.buildingGrid;
     if (!grid) return true;
-    for (let z = tz - 1; z <= tz + h; z++) {
-      for (let x = tx - 1; x <= tx + w; x++) {
-        if (x < 0 || x >= MAP_SIZE || z < 0 || z >= MAP_SIZE) continue;
-        if (x >= tx && x < tx + w && z >= tz && z < tz + h) continue;
-        if (grid[z * MAP_SIZE + x]) return false;
-      }
+    const left = tx - 1;
+    const right = tx + w;
+    const top = tz - 1;
+    const bottom = tz + h;
+    // Check corners with the horizontal edges. A clipped edge must not
+    // wrap into the previous or next row of the map.
+    const start = Math.max(0, left);
+    const end = Math.min(MAP_SIZE - 1, right);
+    if (top >= 0) {
+      for (let x = start; x <= end; x++) if (grid[top * MAP_SIZE + x]) return false;
+    }
+    if (bottom < MAP_SIZE) {
+      for (let x = start; x <= end; x++) if (grid[bottom * MAP_SIZE + x]) return false;
+    }
+    for (let z = Math.max(0, tz); z < Math.min(MAP_SIZE, bottom); z++) {
+      const row = z * MAP_SIZE;
+      if ((left >= 0 && grid[row + left]) || (right < MAP_SIZE && grid[row + right])) return false;
     }
     return true;
   }

@@ -101,6 +101,25 @@ test('AI scans overlapping influence disks once in row order at the map edge', (
   assert.deepEqual(visits, [...expected]);
 });
 
+test('AI building margin excludes the footprint, includes corners and never wraps at map edges', () => {
+  const grid = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  const solver = new AIEconomicSolver({ pathfinder: { buildingGrid: grid } });
+  for (const x of [0, 23, MAP_SIZE - 3]) {
+    for (const z of [0, 16, MAP_SIZE - 2]) {
+      for (let dz = -1; dz <= 2; dz++) {
+        for (let dx = -1; dx <= 3; dx++) {
+          const idx = (z + dz) * MAP_SIZE + x + dx;
+          grid[idx] = 1;
+          const inBounds = x + dx >= 0 && x + dx < MAP_SIZE && z + dz >= 0 && z + dz < MAP_SIZE;
+          const margin = dx === -1 || dx === 3 || dz === -1 || dz === 2;
+          assert.equal(solver.hasOneTileMargin(x, z, 3, 2), !(inBounds && margin));
+          grid[idx] = 0;
+        }
+      }
+    }
+  }
+});
+
 test('AI_DIFFICULTIES keeps fair tiers strictly 1.0x with tuned Hard/Brutal trainer caps and harass timers', () => {
   for (const diff of ['easy', 'normal', 'hard', 'brutal'] as const) {
     const cfg = AI_DIFFICULTIES[diff];
