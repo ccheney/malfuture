@@ -6850,7 +6850,7 @@ export class HUDController {
         const sign = alloyPerMin >= 0 ? '+' : '';
         this._setText('alloyRate', this.alloyRateEl, `${sign}${alloyPerMin}/m`);
       }
-      this.alloyRateEl.title =
+      const title =
         alloyDrain > 0.05
           ? t(
               'uiHud.econ.alloyDrainTip',
@@ -6868,6 +6868,7 @@ export class HUDController {
               },
               `Alloy Income +${alloyRate.toFixed(1)}/s (+${SALVAGE_RELAY_RATE} Alloy/s + ${SALVAGE_RELAY_RAW_SCRAP_RATE} Scrap/s & +${SALVAGE_RELAY_VTX_RATE} VTX/s + ${SALVAGE_RELAY_RAW_VTX_RATE} Raw VTX/s per Salvage Relay)`
             );
+      if (this.alloyRateEl.title !== title) this.alloyRateEl.title = title;
     }
     this._updateRawBadge(
       'alloyRaw',
@@ -7474,6 +7475,7 @@ export class HUDController {
     }
 
     if (this.placementTagEl) {
+      this._setHidden('placementTag', this.placementTagEl, !placing);
       if (placing) {
         const isValid = Boolean(uiState.placement?.valid);
         // The check and cross glyphs back up the green and red in the colour-vision modes only.
@@ -7487,8 +7489,7 @@ export class HUDController {
           : glyphs
             ? `✕ ${blockedText}`
             : blockedText;
-        this.placementTagEl.hidden = false;
-        this.placementTagEl.dataset.valid = String(isValid);
+        if (this.placementTagEl.dataset.valid !== String(isValid)) this.placementTagEl.dataset.valid = String(isValid);
         this._setText('placeTagText', this.placementTagEl, tagText);
         const px = uiState.virtualCursor?.active ? Number(uiState.virtualCursor.x || 0) : this._pointerX;
         const py = uiState.virtualCursor?.active ? Number(uiState.virtualCursor.y || 0) : this._pointerY;
@@ -7501,8 +7502,6 @@ export class HUDController {
         const tx = clamp(Math.round(px + 18), 16, Math.max(16, vw - Math.round(190 * tagZoom)));
         const ty = clamp(Math.round(py + 18), Math.round(68 * tagZoom), Math.max(68, vh - Math.round(40 * tagZoom)));
         this.placementTagEl.style.transform = `translate3d(${Math.round(tx / tagZoom)}px, ${Math.round(ty / tagZoom)}px, 0)`;
-      } else {
-        this.placementTagEl.hidden = true;
       }
     }
   }
@@ -9506,7 +9505,7 @@ export class HUDController {
 
   _updateDebugPanel(sim: HudSimLike, uiState: Record<string, any>, metrics: Record<string, any>): void {
     if (!this.debugPanel || !this.debugText) return;
-    this.debugPanel.hidden = !uiState.showDebug;
+    this._setHidden('debugPanel', this.debugPanel, !uiState.showDebug);
     if (!uiState.showDebug) return;
 
     const units = sim.units?.length || 0;

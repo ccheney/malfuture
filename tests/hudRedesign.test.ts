@@ -2427,6 +2427,39 @@ test('minimap own units follow the colour-vision mode and keep their Standard ti
   assert.doesNotMatch(src, /\? '#ff9f43' : '#f5c438'\) :/, 'own harvester colour is not hard-coded');
 });
 
+test('placement label follows the pointer without rewriting unchanged attributes', () => {
+  const hidden: boolean[] = [];
+  const validity: string[] = [];
+  const placementTagEl = {
+    style: { transform: '' },
+    set hidden(value: boolean) {
+      hidden.push(value);
+    },
+    dataset: {
+      set valid(value: string) {
+        validity.push(value);
+      },
+      get valid() {
+        return validity.at(-1) ?? '';
+      },
+    },
+  };
+  const hud = bareHud({ placementTagEl, _pointerX: 50, _pointerY: 80 });
+  hud._updateCursorAndModeBanner({});
+  hud._updateCursorAndModeBanner({});
+  const placement = { active: true, valid: true };
+  hud._updateCursorAndModeBanner({ placement });
+  const first = placementTagEl.style.transform;
+  hud._pointerX += 50;
+  hud._updateCursorAndModeBanner({ placement });
+  assert.notEqual(placementTagEl.style.transform, first);
+  placement.valid = false;
+  hud._updateCursorAndModeBanner({ placement });
+  hud._updateCursorAndModeBanner({});
+  assert.deepEqual(hidden, [true, false, true]);
+  assert.deepEqual(validity, ['true', 'false']);
+});
+
 test('floating text sets up the canvas once and only for visible popups', () => {
   const hud = Object.create(HUDController.prototype);
   hud._projScratch = { x: 0, y: 0, ndcZ: 0, visible: true };
