@@ -142,6 +142,25 @@ test('sparse crystal publication handles word boundaries, duplicate rows, raw ed
   assert.deepEqual(restored.packNet?.().tiles.at(-2), [64, 0, 0, 255, 2, 0]);
 });
 
+test('snapshot events honor older acknowledgements, history overflow and sequence gaps', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  assert.deepEqual(sim.packNetSnapshot().events, []);
+  for (let i = 0; i < 1100; i++) {
+    if (i === 700) sim._netEvents.length -= 7;
+    sim._recordNetEvent({ k: 'prop', propId: i });
+  }
+  const snapshots = sim._netEvents.slice();
+  assert.equal(snapshots.length, 1000);
+  const full = sim.packNetSnapshot();
+  assert.notEqual(full.events, sim._netEvents);
+  for (const ack of [0, 93, 94, 240.5, 693, 695, 700, 701, 1099, 1100, 1101, NaN]) {
+    const expected = snapshots.filter((ev) => (ev.seq ?? 0) > (ack || 0));
+    assert.deepEqual(sim.packNetSnapshot(ack, full).events, expected);
+  }
+  sim._recordNetEvent({ k: 'prop', propId: 1100 });
+  assert.deepEqual(full.events, snapshots);
+});
+
 test('entity deltas handle a stable prefix, reordered survivors, removals and spawns', () => {
   const sim = new Simulation({ mapId: 'caldera', enableAI: false });
   const base = sim.packNetSnapshot();

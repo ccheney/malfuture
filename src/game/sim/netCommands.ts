@@ -381,6 +381,15 @@ export function deepEqualJson(a: unknown, b: unknown): boolean {
   return true;
 }
 
+function unacknowledgedEvents(history: SimNetEvent[], after: number): SimNetEvent[] {
+  // Events are appended in sequence order. Script setup can discard events
+  // without rewinding the sequence, so count actual entries across gaps.
+  let start = history.length;
+  if (start && (history[0].seq ?? 0) > after) return history.slice();
+  while (start > 0 && (history[start - 1].seq ?? 0) > after) start--;
+  return history.slice(start);
+}
+
 function diffEntityRows(
   rows: unknown[][],
   baseRows: unknown[][] | undefined
@@ -1964,11 +1973,7 @@ export const netCommandsMethods = {
       maxLife: rz.maxLife,
     }));
 
-    const events: SimNetEvent[] = [];
-    for (let i = 0; i < this._netEvents.length; i++) {
-      const ev = this._netEvents[i];
-      if ((ev.seq ?? 0) > minEventSeq) events.push(ev);
-    }
+    const events = unacknowledgedEvents(this._netEvents, minEventSeq);
 
     const crystals = this.crystalSim?.packNet?.() || null;
 
