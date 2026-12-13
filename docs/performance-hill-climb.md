@@ -121,6 +121,36 @@ Each comparison isolates a change or group of related changes. Times are in mill
 
 **Browser work.** Reading [layout-dependent dimensions](https://developer.mozilla.org/en-US/docs/Web/API/Element/clientWidth) after HUD changes can [force a synchronous layout](https://web.dev/articles/avoid-large-complex-layouts-and-layout-thrashing). The outline pass uses the [observed canvas size](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/contentRect). The HUD defers font setup until a visible popup needs it. Removing only the width read shifted the work to the HUD. With both changes, a 390-frame high-quality trial after 65 warm-up frames saw style recalculations fall from 791 to 401 in Blackout and 802 to 412 on Helios. For each run, average the render times and take the median across four pairs per scene. That measure fell from 2.49 to 2.07 ms in Blackout and from 2.85 to 2.72 ms on Helios. Total page task time fell about 4% and 2%. A separate guard against repeated HUD attribute writes cut style calculation time by 18–23% in two trials with little change to whole-frame timing.
 
+### Live signs and map updates
+
+The live-sign pass now submits one 76-byte record per rectangle. It shares a static quad and suppresses uploads of unchanged rows. On Blackout with a moving camera, clipping and then instancing took average sign traffic from 89,855 to 79,950 to 17,948 bytes per wide frame. At the closer pose the sequence was 48,271 to 4,042 to 527 bytes. The 54 matched image checks covered the G-buffer, overlays and final composites on Blackout and Helios.
+
+To isolate the sign draw, replay the same collected signs at the same atlas revision. Two Chrome trials per scene used 97 panning poses and 100 paired blocks of 10 draws, alternating order. After clipping, changing the drawing method lowered median GPU time per sign pass from 0.130 to 0.070 ms and 0.116 to 0.067 ms on Blackout. On Helios the two pairs were 0.098 to 0.050 ms and 0.101 to 0.052 ms. With 324 stationary signs, the buffer went from 80,352 bytes per frame to zero after the first upload. Whole-frame GPU timings were too variable to infer the same percentage improvement for gameplay.
+
+The [map update driver](../tools/measure-map-updates.mjs) exercises the game's actual WebGL 2 uploads in a local Chrome page with no other game loop. For the earlier build, copy the driver into the same location in a complete checkout of `0b3d75d0`. These measurements compare that revision with `a70010bb`.
+
+```sh
+node tools/measure-map-updates.mjs --check-every 1
+node tools/measure-map-updates.mjs --stride 5 --check-every 1
+node tools/measure-map-updates.mjs --stride 40 --check-every 5
+```
+
+In each run the camera follows a fixed path. Five offline matches cover Rustbasin (2,400 ticks), Blackout (1,300), a reinforced Helios battle (1,450), Six Sector Ring (4,800) and a longer Helios match (8,400). The driver includes the initial draw and each final state. It checks [texture pixels](https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/readPixels) and [active buffer ranges](https://developer.mozilla.org/en-US/docs/Web/API/WebGL2RenderingContext/getBufferSubData) byte for byte against the CPU and hashes the checked output in order. Readbacks [can block](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices#avoid_blocking_api_calls_in_production), so use this run for transfer volume and correctness only.
+
+| One draw per tick | MB before → after | Upload calls before → after |
+| --- | ---: | ---: |
+| Fog | 680.51 → 23.91 | 4,615 → 4,615 |
+| Underground roots | 2,309.01 → 17.62 | 15,659 → 816 |
+| Snow tracks | 31.06 → 31.06 | 474 → 474 |
+| Both crystal meshes | 137.48 → 20.14 | 31,520 → 5,934 |
+| **Total** | **3,158.07 → 92.73** | **52,268 → 11,839** |
+
+Volumes use decimal MB of application submissions. Each of 18,355 draws and all 3,675 draws at stride five passed comparison. At stride five, total traffic fell from 897.65 MB to 74.28 MB. At stride forty, 98 readbacks matched and traffic fell from 123.27 MB to 14.07 MB.
+
+- Fog and roots track the pixels that actually changed. Surface harvests can leave every underground byte intact. Each renderer has its own last revision. A 640-byte history per texture covers 40 changes, enough for a 250 ms frame at 8× replay speed and 20 ticks per second. The union of missed edits costs one upload. Older revisions or different sources get a complete image. Retaining just one edit cost 266.88 MB of fog traffic at stride five, compared with 14.06 MB for the longer history.
+- A [source offset](https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/texSubImage2D) and [row length](https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/pixelStorei) address a rectangle in the original array. The renderer restores the row length after use. A 256-byte snow row fits every valid unpack alignment, saving a graphics state query per snow upload.
+- The crystal renderer indexes source positions and variants. It reads live transforms and compares packed words against the lighting arrays, preserving signed zeros, order and the prefix already on the GPU. A separate CPU replay of the 4,653,161 visible records took 85.8 → 34.2 ms in Node and 108.4 → 35.3 ms in Bun. These are medians of five paired runs, each normalized to one replay after timing six passes. The driver was stubbed in the CPU test.
+
 ## Research and application
 
 ### Navigation and spatial queries
