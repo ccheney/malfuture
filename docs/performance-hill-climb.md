@@ -33,6 +33,37 @@ The packet-only scenarios feed snapshots to the guest without running its frame 
 
 For a separate correctness pass, use `node tools/compare-matches.mjs "$trial/before.mjs" "$trial/after.mjs" --runs 1 --scenarios offline,playback,late --hash-every 100`. At each checkpoint the driver compares saves, replay checksums, raw crystal layers, crystal textures and instances, current fog grids and textures, traffic and buffered guest poses. Saves alone lose the distinction between currently visible and previously explored terrain. Checkpoints can affect garbage collection, so leave them out of timing runs.
 
+### Isolating pathfinding
+
+The route driver records world orders in a seeded, offline game. It saves terrain, blockers, gates and alliances by revision. It copies waypoints before units consume them. An untimed replay must reproduce each waypoint. The following passes time only the requests within each revision. The counts distinguish orders from searches that entered A*. The SHA-256 digest includes inputs and outputs in order. Compare the digest, order count and waypoint count within the same engine. A faster algorithm can change the number of searches.
+
+Use the same temporary checkout as above. Each command captures the scenario once and replays it three times after verification. Alternate process order across repetitions.
+
+```sh
+cp tools/measure-routes.mjs "$trial/tools/"
+cp tools/bench/pairs.mjs "$trial/tools/bench/"
+bun build "$trial/tools/measure-routes.mjs" --target=node --outfile="$trial/routes-before.mjs"
+bun build tools/measure-routes.mjs --target=node --outfile="$trial/routes-after.mjs"
+for scenario in duel battle ring late
+do
+  node "$trial/routes-before.mjs" "$scenario" 3
+  node "$trial/routes-after.mjs" "$scenario" 3
+done
+```
+
+The route workloads have their own durations. The duel captures 5,000 ticks on Rustbasin. Battle captures 2,000 ticks on Helios Commons with seed 31781. Ring captures 1,600 ticks on Six Sector Ring with seed 8675309. Both battles add 80 units per team. Late captures 12,000 Helios ticks without reinforcements. The duel and late game use seed 1337.
+
+With the pathfinder changes through `749c2738`, every order and waypoint matched `67e502ac` within its engine. Each time below is the median of three fresh processes, each reporting the median of three warmed replays. Capture, validation and loading a new obstacle revision are outside the timed sections. The small duel was noisy, with two of three Node pairs improving.
+
+| Workload | Node orders | Node A* searches | Node replay, ms | Bun orders | Bun A* searches | Bun replay, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Duel | 227 | 134 → 65 | 8.0 → 7.4 | 227 | 134 → 65 | 9.4 → 7.8 |
+| Battle | 26,276 | 26,049 → 6,394 | 373.8 → 159.3 | 25,032 | 24,814 → 5,685 | 277.4 → 113.7 |
+| Ring | 20,555 | 20,499 → 6,815 | 156.8 → 101.9 | 19,441 | 19,355 → 6,167 | 85.2 → 56.0 |
+| Late | 26,064 | 25,434 → 13,441 | 812.8 → 598.0 | 25,938 | 25,308 → 13,428 | 623.9 → 457.8 |
+
+The largest savings came from avoiding searches for strict, clear segments and reusing detours while the board and gate permissions matched. The last two changes affected the heap and search markers. In a separate five-pair comparison on the same recorded Node orders, these reduced combined replay time another 2.2% in Node and 9.9% in Bun. The marker grid shrank from 288 KiB to 72 KiB per pathfinder. A separate differential test compared 108,000 paths per engine with frequent marker rollover, mixing ground and hover movement, gate permissions, blocked goals, partial paths, slopes and raw or smoothed routes.
+
 ### Separating CPU, GPU and allocation costs
 
 - Use `node tools/measure-geometry.mjs --all` on each build to compare generated data before upload. Compare hashes within each engine. Even [ECMAScript's definition of Math.hypot](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.hypot) allows different approximations, so replacing a distance calculation with an algebraic equivalent can change a route, a turn or the last bit of a vertex.
@@ -51,6 +82,10 @@ For a separate correctness pass, use `node tools/compare-matches.mjs "$trial/bef
 | Spatial partitioning | [Nystrom's spatial partition](https://github.com/munificent/game-programming-patterns/blob/master/book/spatial-partition.markdown) trades maintenance for fewer neighbors per query. MALFUTURE already buckets units by location and movement layer. Account for inserts during a tick, stale membership while units move, and grid rebuilds after replay seeks. |
 | Broad-phase rejection | A coarse test may admit extra work. It must admit every valid interaction. [GPU Gems 3, chapter 32](https://developer.nvidia.com/gpugems/gpugems3/part-v-physics-simulation/chapter-32-broad-phase-collision-detection-cuda) describes this split and cell-size tradeoffs. Preserve the exact distance test, per-unit radii, target concealment and accumulation order after rejection. |
 | Summed-area tables | Four corner reads give the sum of an axis-aligned rectangle after a linear pass over a grid, as shown in [UW's texture mapping notes](https://courses.cs.washington.edu/courses/csep557/24au/assets/lectures/texture-mapping.pdf#page=17). Use a table for repeated occupancy tests on a fixed map layer. Rebuild after writes, and keep exact circle, height and slope tests for candidates that pass. |
+
+The game must preserve the exact path through equal-cost alternatives. [Research on A* tie breaking](https://www.ijcai.org/proceedings/2018/0655.pdf) explains how a tie rule affects expansion order. The heap keeps the left child first on equal scores, with an equal replacement ahead of either child. [Classic Jump Point Search](https://www.harabor.net/data/papers/harabor-grastien-aaai11.pdf) assumes uniform terrain cost. The [weighted variant](https://people.eng.unimelb.edu.au/pstuckey/papers/wjps.pdf) uses a different cost model from MALFUTURE's 1.25× ground cost on entry to a ford. Neither gives a drop-in guarantee for partial routes, slope clearance, smoothing or tie order.
+
+Like [PathHandler's search IDs](https://www.arongranberg.com/astar/documentation/3_6_8_eaccccc/class_pathfinding_1_1_path_handler.php), the search grid avoids clearing a board on every query. Here each search owns two consecutive values in a 16-bit grid. The odd value marks an open tile, the following even value marks a closed tile, and smaller values are stale. Both marks count as walkable for the current search. Only a closed tile is final. Clear the grid before reusing the first pair, once every 32,767 searches. A failed search keeps a separate copy of its closed set.
 
 ### Simulation data and allocation
 
