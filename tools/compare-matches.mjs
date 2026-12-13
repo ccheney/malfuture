@@ -7,9 +7,11 @@ import { deepStrictEqual } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { summarizePairs } from './bench/pairs.mjs';
 
 const scenarios = {
   offline: [2, 3600, 'rustbasin', 0, '--offline'],
+  offlineSix: [6, 3600, 'helios_commons', 0, '--offline'],
   duel: [2, 3600, 'rustbasin', 0, '--binary'],
   six: [6, 3600, 'helios_commons', 0, '--binary'],
   city: [2, 3600, 'blackout_megaplex', 0, '--binary', '--seed', 31781],
@@ -37,12 +39,6 @@ if (positionals.length !== 2 || !Number.isSafeInteger(runs) || runs <= 0)
 if (selected.some((name) => !Object.hasOwn(scenarios, name)) || new Set(selected).size !== selected.length)
   throw new Error('Choose distinct scenarios from ' + Object.keys(scenarios).join(', '));
 
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
 function metrics(times) {
   const result = Object.fromEntries(Object.entries(times).map(([name, entry]) => [name, entry.total]));
   for (const key of ['median', 'p95', 'p99', 'max', 'overBudget']) result[key] = times.step[key];
@@ -64,7 +60,8 @@ for (const name of selected) {
   for (let run = 0; run < runs; run++) {
     for (const side of run % 2 ? ['after', 'before'] : ['before', 'after']) {
       console.error(`${name} ${run + 1}/${runs} ${side}`);
-      const raw = execFileSync(process.execPath, [bundles[side], ...args], { encoding: 'utf8' });
+      // Frequent intermediate hashes in the long match exceed the default pipe limit.
+      const raw = execFileSync(process.execPath, [bundles[side], ...args], { encoding: 'utf8', maxBuffer: 32 * 1024 ** 2 });
       const { milliseconds, ...outcome } = JSON.parse(raw);
       if (!outcome.save || !outcome.crystals || !outcome.ambient || !outcome.fog || !outcome.replay ||
           (interval && outcome.checkpoints?.length !== Math.floor(outcome.ticks / interval)) ||
@@ -84,18 +81,15 @@ for (const name of selected) {
   }
   const summary = {};
   for (const key of Object.keys(measurements.before[0])) {
-    const before = median(measurements.before.map((m) => m[key]));
-    const after = median(measurements.after.map((m) => m[key]));
-    const change = before === 0 ? null : 100 * (after / before - 1);
-    summary[key] = { before, after, changePercent: change };
+    summary[key] = summarizePairs(measurements.before.map((m) => m[key]), measurements.after.map((m) => m[key]));
   }
   results[name] = { args, outcome: reference, summary, measurements };
   if (!values.json) {
     console.log(`\n${name}  ${reference.ticks} ticks  ${reference.maxUnits} peak units  ${reference.wireBytes} bytes  hashes matched`);
-    for (const [key, { before, after, changePercent }] of Object.entries(summary)) {
+    for (const [key, { before, after, changePercent, lower, tied }] of Object.entries(summary)) {
       const change = changePercent === null ? '' : ` (${changePercent.toFixed(1)}%)`;
       const unit = key === 'overBudget' ? 'ticks' : 'ms';
-      console.log(`${key.padEnd(12)} ${before.toFixed(3)} → ${after.toFixed(3)} ${unit}${change}`);
+      console.log(`${key.padEnd(12)} ${before.toFixed(3)} → ${after.toFixed(3)} ${unit}${change}  lower in ${lower}/${runs}, tied in ${tied}`);
     }
   }
 }

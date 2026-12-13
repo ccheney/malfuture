@@ -22,10 +22,12 @@ cp tools/measure-match.mjs "$trial/tools/"
 bun build "$trial/tools/measure-match.mjs" --target=node --outfile="$trial/before.mjs"
 bun build tools/measure-match.mjs --target=node --outfile="$trial/after.mjs"
 node tools/compare-matches.mjs "$trial/before.mjs" "$trial/after.mjs" \
-  --runs 6 --scenarios offline,duel,six,city,battle,battle2,playback,ring,late --json > "$trial/results.json"
+  --runs 6 --scenarios offline,offlineSix,duel,six,city,battle,battle2,playback,ring,late --json > "$trial/results.json"
 ```
 
 The comparison alternates process order and checks all untimed results on every run. It stops at the first divergence. Compare each engine against its own baseline. Replace `node` with `bun` to exercise JavaScriptCore. The binary run includes application framing, reconstruction and guest application on one computer. It does not measure WebRTC latency. `--offline` omits replication. A direct run without either mode retains the historical JSON path.
+
+Each run pairs one baseline with one candidate on the same scenario. `changePercent` compares the two medians. `pairedMedianPercent` takes the median percentage change within pairs and is `null` when any baseline is zero. `lower` counts the pairs in which the candidate took less time or missed fewer tick budgets. `tied` counts exact ties. Inspect the raw measurements when the two percentages disagree.
 
 The packet-only scenarios feed snapshots to the guest without running its frame loop. This stresses receipt and can fill the effect queues. The `playback` scenario uses the same army and seed as `battle2` and polls the send throttle at 60 Hz. It retains snapshot history, runs the real guest buffer and interpolation, ages visual effects and checks guest visuals. All arrivals are immediate and acknowledgments are assumed to succeed. The `client` and `clientP95` metrics measure total and p95 guest update time excluding rendering and receipt. The fixed frame clock changes the packet schedule, so compare each scenario with itself.
 

@@ -8,6 +8,26 @@ import { BIOME } from '../src/game/mapGen.js';
 import { FogOfWar, decayVisibility } from '../src/game/fogOfWar.js';
 import { encodeBase64 } from '../src/game/storageManager.js';
 import { must } from './simBatchHelpers.js';
+// @ts-expect-error untyped mjs tool
+import { summarizePairs } from '../tools/bench/pairs.mjs';
+
+test('match comparisons keep run pairs intact across outliers, ties and zero baselines', () => {
+  const runs = [8, 4, 1000, 2];
+  const summary = summarizePairs(runs, [4, 4, 500, 4]);
+  assert.deepEqual(runs, [8, 4, 1000, 2]);
+  assert.equal(summary.before, 6);
+  assert.equal(summary.after, 4);
+  assert.equal(summary.lower, 2);
+  assert.equal(summary.tied, 1);
+  assert.equal(summary.pairedMedianPercent, -25);
+  const counts = summarizePairs([0, 0, 2], [0, 1, 1]);
+  assert.equal(counts.changePercent, null);
+  assert.equal(counts.pairedMedianPercent, null);
+  assert.equal(counts.lower, 1);
+  assert.equal(counts.tied, 1);
+  assert.throws(() => summarizePairs([1], [1, 2]));
+  assert.throws(() => summarizePairs([1], [NaN]));
+});
 
 test('crystal patches retain historical rows and remove depleted roots without changing the terrain channels', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
