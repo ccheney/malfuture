@@ -29,6 +29,13 @@ The comparison alternates process order and checks all untimed results on every 
 
 For a separate correctness pass, run each bundle with matching inputs such as `node "$trial/after.mjs" 6 1200 helios_commons 80 --seed 31781 --binary --hash-every 100`. Checkpoints serialize the host between timed steps and can affect GC, so leave them out of timing runs.
 
+### Separating CPU, GPU and allocation costs
+
+- Use `node tools/measure-geometry.mjs --all` on each build to compare generated data before upload. Compare hashes within each engine. Even [ECMAScript's definition of Math.hypot](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.hypot) allows different approximations, so replacing a distance calculation with an algebraic equivalent can change a route, a turn or the last bit of a vertex.
+- Use `node tools/measure-render.mjs helios_commons --stress --advance --images` for a moving crowd. Hash all three G-buffer attachments and the final composited frames. Repeat on `six_sector_ring`, then omit `--stress` for ordinary matches. Remove `--images` for timing to avoid the additional composited-frame readbacks. Run against a complete checkout with `robots.txt`. If the dev server serves the main page instead, the extra game loop invalidates the timing.
+- Use `node tools/measure-intro-frames.mjs --maps rustbasin,blackout_megaplex` to distinguish synchronous launch work, animation callback gaps, shader compilation and GPU time. Keep the browser, resolution, quality settings and graphics backend fixed across comparisons.
+- Look for transient allocations with [Chrome's sampling heap profiler](https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/js_protocol.pdl). Include objects collected by minor and major GC, warm the same camera first and compare equal frame counts. These are statistical estimates of allocated bytes. They cannot measure a memory leak or a frame rate improvement by themselves. Disable profiling when collecting timings.
+
 ## Research and application
 
 ### Navigation and spatial queries
@@ -50,6 +57,8 @@ For a separate correctness pass, run each bundle with matching inputs such as `n
 | Zero-allocation hot loops | [Red Blob's queue and search notes](https://www.redblobgames.com/pathfinding/a-star/implementation.html) cover reusable search storage. [Chrome's memory guide](https://developer.chrome.com/docs/devtools/memory-problems) describes allocation churn and GC. Reuse typed scratch buffers, expire visited stamps safely on wrap, and avoid creating a collection for each frontier depth. Returned routes, saves and sent packets still need ownership independent of reused scratch. |
 | Particle pooling | [Object Pool](https://github.com/munificent/game-programming-patterns/blob/master/book/object-pool.markdown) discusses capacity, reset and reference lifetime. Reuse renderer-owned slots only while preserving effect budgets, spawn order and per-particle fields. Stale color, life, size or motion can cause visible errors even when the pool length looks correct. |
 
+The fog reveal path applies [Anderson's zero-byte test](https://graphics.stanford.edu/~seander/bithacks.html#ZeroInWord) to four adjacent tiles. Only the existence of a zero byte matters. Subtraction can propagate a borrow between lanes, so a set bit in the test result alone would be unsafe evidence about an individual tile. The scalar edges of a span also keep a reveal within its assigned row.
+
 ### WebGL 2 rendering
 
 | Technique | What matters in this game |
@@ -59,6 +68,10 @@ For a separate correctness pass, run each bundle with matching inputs such as `n
 | Shadow caster culling | Shadows are rendered from the light's point of view. [Microsoft's depth map walkthrough](https://learn.microsoft.com/en-us/windows/win32/dxtecharts/common-techniques-to-improve-shadow-depth-maps) and [GPU Gems, chapter 15](https://developer.nvidia.com/gpugems/gpugems/part-ii-lighting-and-shadows/chapter-15-managing-visibility-pixel-lighting) explain why a caster outside the camera can affect a visible surface. Test the light volume separately. Preserve fog visibility before either pass. |
 | Partial buffer uploads | [WebGL 2](https://registry.khronos.org/webgl/specs/2.0/) and [MDN's bufferSubData reference](https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/bufferSubData) distinguish the destination byte offset from typed source elements. Skip zero-length writes because a zero length can mean the remaining source. Count total bytes and calls, including extra draws or transfers caused by sharing a buffer between passes. |
 | Shader warmup | [KHR_parallel_shader_compile](https://developer.mozilla.org/en-US/docs/Web/API/KHR_parallel_shader_compile) allows nonblocking completion checks. [Unity's warmup documentation](https://docs.unity.com/en-us/engine/7000.0/script-reference/unityengine/shadervariantcollection/warmup) describes how the real vertex layout and target can matter on first draw. Check MALFUTURE's async compile path and actual intro draws independently. Keep blocking queries out of live rendering as recommended in [WebGL best practices](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices). |
+
+The outline pass uses only positions. [Meshoptimizer's shadow indexing](https://github.com/zeux/meshoptimizer#shadow-indexing) explains why material seams can be ignored in a position-only pass. Preserve exact position bits and triangle order. [WebGL 2 reserves the maximum index for fixed primitive restart](https://registry.khronos.org/webgl/specs/2.0/), so the compact 16-bit path must exclude index 65,535. Keep the original mesh available as a fallback.
+
+For larger changed instance ranges, [typed array set](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/TypedArray/set) copies the exact source window in bulk. Match the backing buffer, byte offset and length before reusing a view. A shared staging buffer can replace the source even when the row count stays the same. The CPU mirror of a GPU buffer must keep its previous tail when a shorter prefix is drawn.
 
 ### Replication and measurement
 
