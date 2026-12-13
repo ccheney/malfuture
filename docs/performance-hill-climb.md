@@ -151,6 +151,25 @@ Volumes use decimal MB of application submissions. Each of 18,355 draws and all 
 - A [source offset](https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/texSubImage2D) and [row length](https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/pixelStorei) address a rectangle in the original array. The renderer restores the row length after use. A 256-byte snow row fits every valid unpack alignment, saving a graphics state query per snow upload.
 - The crystal renderer indexes source positions and variants. It reads live transforms and compares packed words against the lighting arrays, preserving signed zeros, order and the prefix already on the GPU. A separate CPU replay of the 4,653,161 visible records took 85.8 → 34.2 ms in Node and 108.4 → 35.3 ms in Bun. These are medians of five paired runs, each normalized to one replay after timing six passes. The driver was stubbed in the CPU test.
 
+### Crystal growth and reserved space
+
+The first growth change skips saturated neighbors that already have a surface crystal. Empty neighbors can still sprout. The second captures the sources in tile order before spreading, so newly sprouted crystals still wait for the next pass. The scratch list is independent of the published render data. Other systems can edit the raw arrays between publications.
+
+The test restored 20 fields from four maps and ran 8,000 timed updates per workload with fixed terrain, flat height queries and no units. Times are median milliseconds over four interleaved trials, starting at `c0b62056`. The 250 ms case exercises more spread work per update than ordinary 50 ms ticks.
+
+| Workload | Engine | Original | Skip saturated neighbors | Also reuse the source list |
+| --- | --- | ---: | ---: | ---: |
+| 50 ms, force publication | Node | 267 | 226 | 221 |
+| 50 ms, force publication | Bun | 261 | 217 | 190 |
+| 250 ms | Node | 544 | 344 | 305 |
+| 250 ms | Bun | 506 | 275 | 244 |
+
+Separate differential runs mixed raw edits, guest packets, terrain changes and a fully occupied board. Both engines agreed with their own reference on 1,500 updates and 20,526,616 published rows each. Reusing cached positions and avoiding redundant clamps in a subsequent test saved about 10% of publication time in Bun and was close to neutral in Node.
+
+The five GPU replay matches peaked at 757 active surface tiles. Reserve 1,024 rows up front and grow geometrically up to the original 36,864 limit. The simulation's instance array and active list now start at 36 KiB combined instead of 1,296 KiB. The two renderer arrays and two GPU buffers start at 128 KiB combined instead of 4,608 KiB. Together this saves 5.61 MiB of requested storage. Resident memory and driver overhead can differ.
+
+Run `node tools/measure-map-updates.mjs --initial-rows 16 --check-every 1` to force both meshes to grow, or start at 350 rows to exercise independent growth. The test defaults to full-map buffers for comparison with older builds. Growth [replaces storage on the same buffer](https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/bufferData) and uploads a fresh active prefix. The driver checks the resulting [WebGL buffer sizes](https://developer.mozilla.org/en-US/docs/Web/API/WebGLRenderingContext/getBufferParameter) against their CPU arrays. All 18,355 forced-growth draws and 3,675 stride-five draws with the normal start size matched the earlier full-capacity hashes.
+
 ## Research and application
 
 ### Navigation and spatial queries
