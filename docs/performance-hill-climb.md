@@ -164,6 +164,20 @@ The tower runs compared `b0bb9097` with `95349085`. Separating the loop and tabu
 
 The track timing compares `95349085` with `a5fbb8d3`. [V8's representation selection](https://v8.dev/blog/maglev) can keep floating-point values in registers when the compiler can see through the calculations. [JavaScriptCore](https://docs.webkit.org/Deep%20Dive/JSC/JavaScriptCore.html) makes its own inlining decisions. In Node the original writer was too large to inline at the track call site. Moving buffer growth into a separate function and applying defaults at the stores helped only when paired with a small per-mark function. The trace then showed both the writer and clip test inlined. Chrome's estimated allocations for the entire renderer fell from 358 to 318 MiB over 220 wide frames. All 3,454,899 quads in a 6,300-frame track check matched by hash on both engines.
 
+**When to reuse a row.** Comparing the entire effects buffer with a CPU copy saved bandwidth but cost more CPU time. In two Chrome sessions per map, a Helios pan went from 80.0 to 30.9 kB per draw, but median CPU time rose from 3.6 to 9.1 µs and median GPU time barely changed (453 to 454 µs). A Ring pan showed the same pattern. [ANGLE's Metal buffer code](https://raw.githubusercontent.com/google/angle/main/src/libANGLE/renderer/metal/BufferMtl.mm) illustrates why API bytes alone are incomplete. An in-use buffer may require additional copies to preserve the unmodified regions.
+
+Instead, `5488e4db` reuses the clip result for a stationary tread mark. Bounds and exploration remain live. The row must still be in the same slot with unchanged color and full opacity. Changing the view, fading a mark, recycling its slot or skipping a frame invalidates reuse. Only contiguous, already uploaded rows at the start of the stream can bypass WebGL submission. Subsequent rows can still save CPU work.
+
+In six paired runs over 7,300 frames with five new track pairs per frame, a fixed projection reduced geometry preparation from 109 to 86 ms in Node and 146 to 95 ms in Bun after 201 warmup frames. With a moving projection, the same work cost an extra 0.47 and 0.29 µs per frame respectively. Across 24,300 frames per engine, the full geometry hashes matched through fog changes, expiration, camera jumps and recoloring.
+
+The following Chrome checks used four poses per map, 100 frames per motion after 12 warmup frames, one simulation tick every third frame. Every [GPU buffer readback](https://developer.mozilla.org/en-US/docs/Web/API/WebGL2RenderingContext/getBufferSubData) matched the active CPU rows. Uncached track emission was also checked in the same frame. The totals below exclude warmup. All 5,265 readbacks including warmup were checked.
+
+| Map | Wave 2 uploads, MB | Bytes saved while stationary | Saved with a camera move every 14 frames | Saved while panning or rotating |
+| --- | ---: | ---: | ---: | ---: |
+| Helios Commons | 57.30 → 38.92 | 66.5% | 60.2% | 0% |
+| Six Sector Ring | 76.54 → 54.86 | 60.3% | 51.9% | 0% |
+| Blackout Megaplex | 12.83 → 12.53 | 0% | 8.8% | 0% |
+
 ### Live signs and map updates
 
 The live-sign pass now submits one 76-byte record per rectangle. It shares a static quad and suppresses uploads of unchanged rows. On Blackout with a moving camera, clipping and then instancing took average sign traffic from 89,855 to 79,950 to 17,948 bytes per wide frame. At the closer pose the sequence was 48,271 to 4,042 to 527 bytes. The 54 matched image checks covered the G-buffer, overlays and final composites on Blackout and Helios.
