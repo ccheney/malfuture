@@ -73,6 +73,39 @@ export class ClipPlanes {
     }
     return true;
   }
+
+  // Reject both triangles only when all four corners fail the same plane.
+  // Use a small world-space margin for float rounding in the vertex shader.
+  intersectsQuad(
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+    x3: number,
+    y3: number,
+    z3: number
+  ): boolean {
+    const p = this.planes;
+    for (let i = 0; i < 24; i += 4) {
+      const x = p[i],
+        y = p[i + 1],
+        z = p[i + 2],
+        d = -p[i + 3] - 0.05;
+      if (
+        x0 * x + y0 * y + z0 * z < d &&
+        x1 * x + y1 * y + z1 * z < d &&
+        x2 * x + y2 * y + z2 * z < d &&
+        x3 * x + y3 * y + z3 * z < d
+      )
+        return false;
+    }
+    return true;
+  }
 }
 
 export interface PropViews {

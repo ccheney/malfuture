@@ -3616,7 +3616,7 @@ export class Wave2Renderer extends SubRendererBase<
     timeSec = 0
   ): void {
     this._runSimPass(viewProj, sim, timeSec, ({ gl, viewProj: vp, view, camera, ctxObj, time }) => {
-      this._fxBuf.count = 0;
+      this._fxBuf.begin(vp);
       this._buildCompositeFxGeometry(sim, camera, time, ctxObj?.uiState);
 
       const width = this.renderer?.width || ctxObj?.width || 1280;

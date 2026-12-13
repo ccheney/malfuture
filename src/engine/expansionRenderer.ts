@@ -2897,7 +2897,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
 
     // Option B: draw standalone via own dynamic FX buffer & fxOverlay program
     this._useRendererFx = false;
-    this._fxBuf.count = 0;
+    this._fxBuf.begin(camera?.viewProj);
     this._buildFxGeometry(sim, ctx);
 
     if (this._fxBuf.count === 0 || !gl || !this.fxBatch || !this.programs.fxOverlay) return;

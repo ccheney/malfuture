@@ -2,6 +2,7 @@
  * depth parameters are constant across its triangles. Keep their order for
  * alpha blending and send them once per quad. */
 import { uploadBufferSlice } from './partBatchPool.js';
+import { ClipPlanes } from './propCulling.js';
 import type { FxQuadRawFn, SubRendererStatsLike } from './subRendererCommon.js';
 
 export const FX_QUAD_FLOATS = 21;
@@ -12,9 +13,19 @@ const INDICES = Uint16Array.of(0, 1, 2, 0, 2, 3);
 export class FxQuads {
   count = 0;
   data = new Float32Array(FX_QUAD_FLOATS * 256);
+  private readonly clip = new ClipPlanes();
+  private culling = false;
+  private rejected = 0;
 
+  begin(viewProj?: Float32Array | null): void {
+    this.count = this.rejected = 0;
+    this.culling = !!viewProj;
+    if (viewProj) this.clip.update(viewProj);
+  }
+
+  // Offscreen lines still consume their share of marker and catenary budgets.
   get vertCount(): number {
-    return this.count * 4;
+    return (this.count + this.rejected) * 4;
   }
 
   readonly emit: FxQuadRawFn = (
@@ -40,6 +51,10 @@ export class FxQuads {
     paramY = 1,
     paramZ = 0
   ) => {
+    if (this.culling && !this.clip.intersectsQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3)) {
+      this.rejected++;
+      return;
+    }
     const o = this.count++ * FX_QUAD_FLOATS;
     if (o === this.data.length) {
       const larger = new Float32Array(this.data.length * 2);
@@ -118,7 +133,7 @@ export class FxQuadBatch {
     if (stats) {
       stats.drawCalls++;
       stats.triangles += quads.count * 2;
-      if (typeof stats.fxVertices === 'number') stats.fxVertices += quads.vertCount;
+      if (typeof stats.fxVertices === 'number') stats.fxVertices += quads.count * 4;
     }
   }
 

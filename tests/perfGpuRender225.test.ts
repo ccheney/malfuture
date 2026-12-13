@@ -773,6 +773,42 @@ test('Item 4: PerfGovernor.particleScale & allowExtraShadows control blasts, Exp
   assert.equal(w2ShadowCalled, 0);
 });
 
+test('FX clipping keeps crossing and edge quads in blend order and preserves marker budgets', () => {
+  const quads = new FxQuads();
+  const matrix = new Float32Array(16);
+  matrix[0] = matrix[5] = matrix[10] = matrix[15] = 1;
+  const emit = (minX: number, maxX: number, z: number, mode: number) => {
+    quads.emit(minX, -2, z, maxX, -2, z, maxX, 2, z, minX, 2, z, 0, 0, 1, 1, 0.5, mode);
+  };
+  quads.begin(matrix);
+  emit(2, 3, 0, 1);
+  emit(-2, 2, 0, 2);
+  emit(-3, -2, 0, 3);
+  emit(-2, -1.001, 0, 4);
+  emit(0, 2, 3, 5);
+  emit(0, 2, -3, 6);
+  emit(0, 2, 0, 7);
+  assert.equal(quads.vertCount, 28);
+  assert.equal(quads.count, 3);
+  assert.deepEqual(
+    [0, 1, 2].map((i) => quads.data[i * FX_QUAD_FLOATS + 17]),
+    [2, 4, 7]
+  );
+  const { gl } = createMockGl();
+  const stats = { drawCalls: 0, triangles: 0, fxVertices: 0 };
+  new FxQuadBatch(gl).draw(quads, stats);
+  assert.deepEqual(stats, { drawCalls: 1, triangles: 6, fxVertices: 12 });
+
+  matrix[12] = -3;
+  quads.begin(matrix);
+  emit(2, 3, 0, 1);
+  assert.equal(quads.vertCount, 4);
+  assert.equal(quads.count, 1);
+  quads.begin(null);
+  emit(0, 2, 3, 5);
+  assert.equal(quads.count, 1);
+});
+
 test('FX quad growth, draw order and live instance ranges preserve corner and material data', () => {
   const uploads: Float32Array[] = [];
   const divisors: number[] = [];
