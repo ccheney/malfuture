@@ -64,6 +64,27 @@ With the pathfinder changes through `749c2738`, every order and waypoint matched
 
 The largest savings came from avoiding searches for strict, clear segments and reusing detours while the board and gate permissions matched. The last two changes affected the heap and search markers. In a separate five-pair comparison on the same recorded Node orders, these reduced combined replay time another 2.2% in Node and 9.9% in Bun. The marker grid shrank from 288 KiB to 72 KiB per pathfinder. A separate differential test compared 108,000 paths per engine with frequent marker rollover, mixing ground and hover movement, gate permissions, blocked goals, partial paths, slopes and raw or smoothed routes.
 
+### How the simulation changes were selected
+
+The following experiments used temporary instrumented builds on an Apple M5 Max. Each row measures one operation against the preceding version of that operation. Percentages report the reduction in its elapsed time, rounded to the nearest percent. The counts include any warm-up queries used for correctness checks. These workloads repeat operations from fixed game states much more often than a normal match does. Their improvements overlap and cannot be added together.
+
+| Operation | What changed | Workload | Node | Bun |
+| --- | --- | --- | ---: | ---: |
+| Target selection | Reject grid cells containing only teammates before the ordered target scan | 735,910 probes on received formations | 18% | 26% |
+| Separation | Bound the search with the largest live radius and motion since grid rebuild | Same formations with sequential movement and grid rebuilds | 26% | 40% |
+| Placement failure reason | Share the footprint check and preserve the priority of failure reasons | 1,104,000 checks near buildings | 17% | 40% |
+| Vent search | Reject known vents whose candidate area cannot reach a friendly building's influence | 34,560 searches with ordinary and enriched test inputs | 51% | 54% |
+| Build candidate search | Clip rows to the search disk and reuse exact distances for common offsets | 2,880 searches | 11% | 25% |
+| Build candidate search | Visit just the edges of the one-tile margin | 4,320 searches | 18% | 13% |
+| Wall scoring | Bound perimeter checks and reject impossible two-by-two blocks early | Full wall searches among 3,738 build queries, each repeated 12 times | 27% | 41% |
+| Chitin cultivation | Clip disks to the board and skip tiles already at their root target | 280,000 calls including edge and saturated cases | 82% | 81% |
+| Income and storage | Reuse the income scan to collect facilities, rank them and calculate capacity | 22,400 updates each with 19 and 109 buildings | 28% | 24% |
+| Definition resolution | Share merge functions and try the canonical faction row first | 2.2 million lookups each for buildings, units and research | 48% | 52% |
+
+**When to use a summed-area table.** Map generation already [builds one lazily per queried biome](../src/game/map/constants.ts). The same technique looked promising for building margins. With 180 repeated searches per team on fixed boards, the table beat the edge scan by 8 ms in Node and 17 ms in Bun. During 7,200 ordinary ticks, 4,826 searches involved 121,249 margin checks but 535 changes of grid revision across the AI controllers. In this instrumented run, rebuilding the tables took total search time from 86 to 111 ms in Node and from 84 to 113 ms in Bun. Keep the edge scan. Revisit shared tables if the ratio of queries to grid changes rises substantially.
+
+**Scope of the results.** The definition cache saved about 1% of total simulation time in the six-player and late matches and was close to neutral in Ring. Cultivation cut total tick cost by about 1–2% in these games. The facility inspector now computes just the requested row. It took 19% less time in Node and 14% less in Bun. The separate diagnostic that returns every row took 6% longer in Bun. The game loop and inspector no longer call that diagnostic. A differential test across 30,000 randomized team setups checked the ranking, output and inspection results for 507,759 buildings, including unpowered, packing and unfinished structures.
+
 ### Separating CPU, GPU and allocation costs
 
 - Use `node tools/measure-geometry.mjs --all` on each build to compare generated data before upload. Compare hashes within each engine. Even [ECMAScript's definition of Math.hypot](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.hypot) allows different approximations, so replacing a distance calculation with an algebraic equivalent can change a route, a turn or the last bit of a vertex.
