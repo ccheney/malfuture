@@ -17,6 +17,7 @@ import {
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { WakeLockManager } from './engine/wakeLock.js';
+import { CombatClusters } from './engine/acoustics/clusters.js';
 import { MovementAudio } from './engine/movementAudio.js';
 import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
 import {
@@ -6945,6 +6946,7 @@ async function main(): Promise<void> {
   };
 
   const movementAudio = new MovementAudio();
+  const volley = new CombatClusters(audio.listener);
   const dispatchAudioCues = () => {
     if (!sim) return;
     const cueView = getRenderSim() || sim;
@@ -7053,7 +7055,8 @@ async function main(): Promise<void> {
               break;
             }
             if (!cueVisible(wx, wz)) break;
-            audio.playWeapon?.(ev.weaponType || ev.projectile || 'tracer', wx, wz, fac);
+            if (wx != null && wz != null) volley.add('weapon', ev.weaponType || ev.projectile || 'tracer', wx, wz, fac);
+            else audio.playWeapon(ev.weaponType || ev.projectile || 'tracer', wx, wz, fac);
             break;
           case 'explosion': {
             if (!cueVisible(wx, wz)) break;
@@ -7064,7 +7067,9 @@ async function main(): Promise<void> {
               ev.blastKind === 'heavy_armor' ||
               ev.blastKind === 'fuel_thermobaric'
             );
-            audio.playExplosion?.(ev.blastKind || ev.size || big, wx, wz, fac);
+            const cue = ev.blastKind || ev.size || big;
+            if (wx != null && wz != null) volley.add('explosion', cue, wx, wz, fac);
+            else audio.playExplosion(cue, wx, wz, fac);
             heatCombat(big ? 3.2 : 1.4, big, combatCue(ev, wx, wz));
             break;
           }
@@ -7223,14 +7228,10 @@ async function main(): Promise<void> {
           case 'orbital_reentry':
           case 'orbital_impact':
           case 'orbital_aftershock':
-          case 'wreckage_fire':
           case 'relic_pickup':
           case 'relic_alert':
           case 'relic_dropped':
           case 'ion_thunder':
-          case 'maglev_horn':
-          case 'bridge_collapse':
-          case 'bridge_holo':
             audio.playExpansionSfx?.(ev.kind, {
               wx,
               wz,
@@ -7246,6 +7247,10 @@ async function main(): Promise<void> {
               heatCombat(3.5, true, { wx, wz });
             }
             break;
+          case 'wreckage_fire':
+          case 'maglev_horn':
+          case 'bridge_collapse':
+          case 'bridge_holo':
           case 'sacred_pulse':
           case 'wall_upgrade':
           case 'repair_weld':
@@ -7369,6 +7374,12 @@ async function main(): Promise<void> {
       }
     }
 
+    for (const group of volley.drain(audio.getEffectiveMaxGlobalVoices())) {
+      const { cue, x, z, faction, count } = group;
+      if (group.kind === 'weapon') audio.playWeapon(String(cue), x, z, faction, count);
+      else audio.playExplosion(cue, x, z, faction, count);
+    }
+
     // 2. Legacy sim.audioEvents stream (skipped for weapon/explosion/build if already drained above)
     const hasEventBus = typeof sim.drainAudioEvents === 'function';
     if (Array.isArray(sim.audioEvents)) {
@@ -7403,6 +7414,7 @@ async function main(): Promise<void> {
         const evFaction = typeof ev.faction === 'string' && ev.faction ? ev.faction : localFaction;
         switch (ev.type) {
           case 'explosion': {
+            if (!cueVisible(evX, evZ)) break;
             const big = Boolean(ev.big || (typeof ev.radius === 'number' ? ev.radius : 0) >= 2.5);
             audio.playExplosion(big, evX, evZ, evFaction);
             heatCombat(big ? 3.2 : 1.4, big, combatCue(ev, evX, evZ));
@@ -7413,6 +7425,7 @@ async function main(): Promise<void> {
           case 'crystalDetonate':
           case 'catalyst':
           case 'catalyst_strike':
+            if (!cueVisible(evX, evZ)) break;
             audio.playCrystalDetonate(evX, evZ);
             heatCombat(4.5, true, combatCue(ev, evX, evZ));
             break;
@@ -7441,11 +7454,13 @@ async function main(): Promise<void> {
             heatCombat(1.2, false, combatCue(ev, evX, evZ));
             break;
           case 'swarm':
+            if (!cueVisible(evX, evZ)) break;
             audio.playShot('swarm', evX, evZ);
             heatCombat(0.7, false, combatCue(ev, evX, evZ));
             break;
           case 'emp_shockwave':
           case 'emp_pulse':
+            if (!cueVisible(evX, evZ)) break;
             audio.playEmpShockwave(Boolean(ev.big), evX, evZ);
             heatCombat(ev.big ? 3.5 : 1.5, Boolean(ev.big), combatCue(ev, evX, evZ));
             break;
@@ -8117,7 +8132,8 @@ async function main(): Promise<void> {
     }
     audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
     const activeSimForAmbience = dialogs.hasActiveMatch && sim && !sim.gameOver ? getRenderSim() : null;
-    audio.update(rawDt, activeSimForAmbience, Boolean(renderer?.ignoreFog));
+    audio.update(rawDt, activeSeekToken ? null : activeSimForAmbience, Boolean(renderer?.ignoreFog));
+    if (uiState.paused || replayManager.playback?.paused) audio.setMotors([]);
     const ambienceFog = activeSimForAmbience?.fog;
     ambience.update(rawDt, {
       sim: activeSimForAmbience,

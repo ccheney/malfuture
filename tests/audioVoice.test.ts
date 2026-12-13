@@ -3992,3 +3992,42 @@ test('i18n voices: setLocale updates cache keys and follows 3-step URL fallback 
     setAssetRoot(null);
   }
 });
+
+test('positional audio schedules the entire sound later, releases loops, and leaves UI immediate', async () => {
+  await withVoiceTestAudio(async ({ audio, ai, ctx, tick }) => {
+    const nodes: MockBufferSourceNode[] = [];
+    const create = ctx.createBufferSource.bind(ctx);
+    ctx.createBufferSource = () => {
+      const src = create();
+      nodes.push(src);
+      return src;
+    };
+    const clip = ctx.createBuffer(1, 48000, 48000) as unknown as AudioBuffer;
+    for (const key of ['explosion_big', 'horizon', 'click', 'convoy']) ai.samples.set(key, [clip]);
+    audio.setListener(10, 10, 30, 0);
+    const now = ctx.currentTime;
+    audio.playExplosion(true, 110, 10);
+    assert.equal(nodes.length, 2);
+    assert.ok((nodes[0].startAt ?? 0) > now + 0.3);
+    assert.ok((nodes[1].startAt ?? 0) > (nodes[0].startAt ?? 0));
+    audio.playClick();
+    assert.equal(nodes[2].startAt, now);
+    const motor = { id: 1, key: 'convoy' as const, x: 15, z: 10, elevation: 0, level: 1, rate: 1.04 };
+    audio.setMotors([motor]);
+    const loop = nodes.find((n) => n.loop);
+    assert.ok(loop);
+    const before = loop.playbackRate.value;
+    audio.setMotors([{ ...motor, x: 17, rate: 0.96 }]);
+    assert.ok(loop.playbackRate.value < before);
+    assert.equal(nodes.filter((n) => n.loop).length, 1);
+    audio.setMotors([]);
+    assert.ok(loop.stopAt && loop.stopAt > now);
+    await tick(2);
+    assert.equal(audio.getAudioTelemetry().spatial?.objects, 0);
+    assert.equal(audio.getAudioTelemetry().activeVoices, 0);
+    audio.setVoiceDucking(true);
+    assert.equal(audio.presenceDip?.gain.value, -5.5);
+    audio.setVoiceDucking(false);
+    assert.equal(audio.presenceDip?.gain.value, -1.5);
+  });
+});

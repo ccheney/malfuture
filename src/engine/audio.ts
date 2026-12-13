@@ -15,6 +15,8 @@
 import { resolveAssetUrl } from './assetUrl.js';
 import { getContentLocale } from '../i18n/format.js';
 import { CJK_LOCALES, DEFAULT_LOCALE, SUPPORTED_LOCALES, type SupportedLocale } from '../i18n/types.js';
+import type { Motor } from './movementAudio.js';
+import { groupGain } from './acoustics/clusters.js';
 import { WorldMixer, type Connection, type WorldSound } from './acoustics/mixer.js';
 import type { AcousticView } from './acoustics/field.js';
 import { WORLD_SIZE } from './math.js';
@@ -420,6 +422,8 @@ const SFX_PRIORITY: Record<string, number> = {
   // Tier 1: Background harvesting & ambient fire
   air_move: 1,
   vehicle_move: 1,
+  convoy: 1,
+  turbine: 1,
   harvest: 1,
   wreckage_fire: 1,
 };
@@ -1044,6 +1048,8 @@ function normalizeFaction(faction: unknown, fallback = 'ironbloom'): string {
 
 export class AudioEngine {
   private _world?: WorldMixer;
+  private readonly _motors = new Map<number, { token: object; steer: (m: Motor) => void }>();
+  private _motorsUpdatedAt = -Infinity;
   ctx: ExtendedAudioContext | null;
   master: GainNode | null;
   sfxGain: GainNode | null;
@@ -1669,10 +1675,8 @@ export class AudioEngine {
   private _pickVariant<T>(key: string, list: readonly T[] | null | undefined): number {
     if (!list || list.length <= 1) return 0;
     const prev = this._lastVariantIdx.get(key);
-    let idx = Math.floor(Math.random() * list.length);
-    if (idx === prev) {
-      idx = (idx + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
-    }
+    // Random starting take, then exhaust all variants before repeating.
+    const idx = prev == null ? Math.floor(Math.random() * list.length) : (prev + 1) % list.length;
     this._lastVariantIdx.set(key, idx);
     return idx;
   }
@@ -1759,7 +1763,78 @@ export class AudioEngine {
 
   update(_dt = 0, view: AcousticView | null = null, fullVision = false): void {
     this.pollPlaybackStats(false);
-    this._world?.update(view, fullVision, this.listener, this._shedLevel);
+    const changed = this._world?.update(view, fullVision, this.listener, this._shedLevel);
+    if (this._motors.size && (changed || !view || !this.ctx || this.ctx.currentTime - this._motorsUpdatedAt > 0.55))
+      this.setMotors([]);
+  }
+
+  /** Loops share the same cap and eviction path as transients. Restore their phase when promoted again. */
+  setMotors(targets: readonly Motor[]): void {
+    const ctx = this.ctx;
+    if (!ctx || !this._world || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    this._motorsUpdatedAt = now;
+    const limit =
+      this.muted || !this.volume || !this.masterVolume || this._shedLevel >= 2 || ctx.state !== 'running'
+        ? 0
+        : this._shedLevel
+          ? 1
+          : 3;
+    const audible = targets.slice(0, limit);
+    for (const [id, loop] of this._motors) {
+      if (audible.some((m) => m.id === id)) continue;
+      const voice = this._activeVoiceMeta.get(loop.token);
+      if (voice) this._evictVoice(voice);
+    }
+    for (const motor of audible) {
+      const existing = this._motors.get(motor.id);
+      if (existing) {
+        existing.steer(motor);
+        continue;
+      }
+      const { key, id, x, z, elevation } = motor;
+      const buffer = this.samples.get(key)?.[0];
+      if (!buffer || this._totalActiveVoices >= this.getEffectiveMaxGlobalVoices() - 2) continue;
+      const world = this._world.locate(this.listener, { x, z, range: 55, elevation });
+      if (!world.initial.audible) continue;
+      const cfg = SFX_MANIFEST[key];
+      const level = cfg.gain * world.initial.gain;
+      const admission = this._admitVoice(key, false, level * motor.level);
+      if (!admission) continue;
+      this._commitAdmission(admission);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      const env = ctx.createGain();
+      env.gain.value = 0;
+      src.connect(env);
+      const route = this._world.connect(world, env, this.sfxGain);
+      const pitch = 1 + cfg.jitter * Math.sin(id * 31);
+      src.playbackRate.value = pitch * motor.rate;
+      const steer = (m: Motor) => {
+        world.source.x = m.x;
+        world.source.z = m.z;
+        world.source.elevation = m.elevation;
+        src.playbackRate.setTargetAtTime(pitch * m.rate, ctx.currentTime, 0.06);
+        env.gain.setTargetAtTime(level * m.level, ctx.currentTime, 0.065);
+      };
+      const stopFn = () => {
+        this._motors.delete(id);
+        env.gain.setTargetAtTime(0, ctx.currentTime, 0.022);
+        src.stop(ctx.currentTime + 0.12);
+      };
+      const token = this._trackSynthVoice(key, Infinity, { effectiveGain: level * motor.level, stopFn });
+      this._motors.set(id, { token, steer });
+      src.onended = () => {
+        if (this._motors.get(id)?.token === token) this._motors.delete(id);
+        this._releaseSynthVoice(token);
+        src.disconnect();
+        env.disconnect();
+        route.disconnect();
+      };
+      steer(motor);
+      src.start(now, (now + id * 0.317) % buffer.duration);
+    }
   }
 
   getVoiceAnalyser(): AnalyserNode | null {
@@ -2230,7 +2305,17 @@ export class AudioEngine {
     const active = this._activeVoices.get(key)?.size ?? 0;
     const baseMaxConc = SFX_MANIFEST[key]?.maxConcurrent ?? 2;
     const maxConc = this._shedLevel >= 1 && isRapidNonCritical ? 1 : baseMaxConc;
-    if (active >= maxConc) return null;
+    if (active >= maxConc) {
+      // A pair of distant tails mustn't block the next close transient of that same family.
+      if (active > maxConc || (!key.startsWith('shot_') && !key.startsWith('explosion_'))) return null;
+      let victim: ActiveSfxVoice | null = null;
+      for (const token of this._activeVoices.get(key) ?? []) {
+        const v = this._activeVoiceMeta.get(token);
+        if (v && effectiveGain > v.effectiveGain * 1.55 + 0.04 && (!victim || v.effectiveGain < victim.effectiveGain))
+          victim = v;
+      }
+      return victim ? { victim } : null;
+    }
 
     if (this._totalActiveVoices >= effectiveCap) {
       // UI and command feedback (clicks, selects, orders) goes over the cap and steals nothing:
@@ -2473,6 +2558,7 @@ export class AudioEngine {
 
   setMuted(muted: boolean): void {
     this.muted = Boolean(muted);
+    if (this.muted) this.setMotors([]);
     this._syncGains();
   }
 
@@ -2867,7 +2953,11 @@ export class AudioEngine {
     sp: Pick<SpatialParams, 'gain' | 'pan' | 'airFreq' | 'world'> = { gain: 1, pan: 0, airFreq: 14500 }
   ): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
-    if (this._shedLevel >= 2 && (category === 'weapon' || category === 'explosion')) return;
+    if (
+      (this._shedLevel >= 2 || (sp.world?.initial.dist ?? 0) > 48) &&
+      (category === 'weapon' || category === 'explosion')
+    )
+      return;
     const fac = normalizeFaction(faction, this.localFaction);
     const g = sp.gain ?? 1;
     const pan = sp.pan ?? 0;
@@ -4261,11 +4351,11 @@ export class AudioEngine {
    * Spatialized Combat Weapons, Drone Swarms, EMP, Collapses & Craters
    * ========================================================================*/
 
-  playWeapon(kind = 'tracer', x?: number, z?: number, faction: string | null = this.localFaction): void {
-    this.playShot(kind, x, z, faction);
+  playWeapon(kind = 'tracer', x?: number, z?: number, faction: string | null = this.localFaction, count = 1): void {
+    this.playShot(kind, x, z, faction, count);
   }
 
-  playShot(kind = 'tracer', x?: number, z?: number, faction: string | null = null): void {
+  playShot(kind = 'tracer', x?: number, z?: number, faction: string | null = null, count = 1): void {
     if (kind === 'artillery') kind = 'mortar';
     if (kind === 'emp' || kind === 'emp_pulse') {
       this.playEmpShockwave(kind === 'emp_pulse', x, z, faction);
@@ -4284,14 +4374,15 @@ export class AudioEngine {
       nonCritical: true,
     });
     if (!sp.audible) return;
-    if (!this._ready(`shot_${kind}_${fac || 'n'}`, kind === 'tracer' ? 0.045 : 0.06)) return;
+    const side = sp.pan < -0.18 ? -1 : sp.pan > 0.18 ? 1 : 0;
+    if (!this._ready(`shot_${side}_${kind}_${fac || 'n'}`, kind === 'tracer' ? 0.045 : 0.06)) return;
 
     const air = Object.hasOwn(AIR_SHOTS, kind) ? AIR_SHOTS[kind] : undefined;
     const bio = kind === 'chem' || kind === 'acid' || kind === 'bio';
     const sampleKey =
       air?.sample ?? (bio ? 'shot_flame' : SFX_MANIFEST[`shot_${kind}`] ? `shot_${kind}` : 'shot_tracer');
     const rate = air?.rate ?? (bio ? 1.25 : 1);
-    const g = sp.gain * (airburst ? 0.77 : 1);
+    const g = sp.gain * (airburst ? 0.77 : 1) * groupGain(count);
     const res = this._playSample(sampleKey, {
       ...sp,
       gain: g,
@@ -4457,7 +4548,8 @@ export class AudioEngine {
     bigOrKind: boolean | number | string = false,
     x?: number,
     z?: number,
-    faction: string | null = null
+    faction: string | null = null,
+    count = 1
   ): void {
     let big = false;
     let blastKind = 'default';
@@ -4481,6 +4573,7 @@ export class AudioEngine {
       }
       big =
         blastKind === 'big' ||
+        blastKind === 'massive' ||
         blastKind === 'heavy_armor' ||
         blastKind === 'fuel_thermobaric' ||
         blastKind === 'air_impact' ||
@@ -4494,7 +4587,8 @@ export class AudioEngine {
       elevation: blastKind === 'air_crash' ? 8 : 0,
     });
     if (!sp.audible) return;
-    if (!this._ready(big ? 'explosionBig' : 'explosionSmall', 0.055)) return;
+    if (!this._ready((big ? 'explosionBig' : 'explosionSmall') + (sp.pan < 0 ? 'L' : 'R'), 0.055)) return;
+    sp.gain *= groupGain(count);
 
     const expKey = big ? 'explosion_big' : 'explosion_small';
     const res = this._playSample(expKey, {

@@ -133,7 +133,9 @@ export class AcousticField {
         return n >= 0 && heights[n] < y && !v.pathfinder.buildingGrid[n] && !v.pathfinder.propGrid[n];
       };
       const edge = open(-1) || open(1);
-      loss = strength * (edge ? 0.65 : 1);
+      const attenuation = strength * (edge ? 0.65 : 1);
+      if (attenuation <= loss) continue;
+      loss = attenuation;
       cutoff = (ridge ? 820 : wall ? 1450 : 3300) * (edge ? 1.5 : 1);
       detour = edge ? 1.2 : 3.6;
       hard = Math.max(hard, this.surface(i) * 0.85);

@@ -108,6 +108,7 @@ export class WorldMixer {
         route.next = now + (shed ? 0.12 : 0.06);
       }
     }
+    return reset;
   }
 
   private measure(ear: SpatialListener, source: Emitter) {

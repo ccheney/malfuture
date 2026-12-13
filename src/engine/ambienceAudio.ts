@@ -14,7 +14,7 @@
  */
 
 import { resolveAssetUrl } from './assetUrl.js';
-import { WORLD_SIZE, clamp } from './math.js';
+import { TILE_SIZE, WORLD_SIZE, clamp } from './math.js';
 import { computeSpatialParams, type SpatialListener, type SpatialParams } from './audio.js';
 import { getWindowAudioContextCtor } from './synthAudio.js';
 
@@ -395,7 +395,7 @@ export interface AmbienceUpdateInput {
   readonly camera?: AmbienceCameraLike | null;
   /**
    * Local fog: true once the world point is explored. Emitter and scene-site beds play only once
-   * explored, the rule scene lights follow. Districts and the theme and weather beds are not gated.
+   * explored, the rule scene lights follow. Districts use their explored center. Theme and weather are global.
    * Leave it out (or null) when fog is off.
    */
   readonly isExplored?: ((wx: number, wz: number) => boolean) | null;
@@ -848,9 +848,20 @@ export function selectAmbienceSlotAssignments(
         ? 'solarpunk_commons'
         : rawDistrictBed;
     if (!bedKind) continue;
-    const radius = Number.isFinite(d.radius) ? Number(d.radius) : 18;
+    // Districts are tile disks, unlike emitters and sites which already use world positions.
+    const cx = (d.cx + 0.5) * TILE_SIZE;
+    const cz = (d.cz + 0.5) * TILE_SIZE;
+    const fog = computeFogEdgeExposure(isExplored, cx, cz);
+    if (!fog.visible) continue;
+    const radius = Math.max(0, Number.isFinite(d.radius) ? Number(d.radius) : 18) * TILE_SIZE;
+    const dx = cx - listener.x,
+      dz = cz - listener.z;
+    const outside = Math.min(1, radius / Math.max(0.001, Math.hypot(dx, dz)));
+    // The closest point is under the listener inside a district. Its stereo bed then fills both ears.
+    const x = cx - outside * dx,
+      z = cz - outside * dz;
     const maxDist = Math.max(82, radius + 42);
-    const spatial = computeSpatialParams(listener, d.cx, d.cz, {
+    const spatial = computeSpatialParams(listener, x, z, {
       maxDist,
       minGain: 0.04,
       panScale: 0.55,
@@ -858,8 +869,9 @@ export function selectAmbienceSlotAssignments(
     });
     if (!spatial.audible || spatial.dist > maxDist) continue;
 
-    const onScreen = isPointInCameraFrustum(d.cx, d.cz, camera, radius);
-    const targetGain = clamp(spatial.gain * 0.52 * BED_BASE_GAIN[bedKind], 0, 0.75);
+    const onScreen = isPointInCameraFrustum(cx, cz, camera, radius);
+    spatial.airFreq = Math.min(fog.maxAirFreq, spatial.airFreq);
+    const targetGain = clamp(spatial.gain * fog.gainScale * 0.52 * BED_BASE_GAIN[bedKind], 0, 0.75);
     if (targetGain <= 0.015) continue;
 
     positional.push({
@@ -867,8 +879,8 @@ export function selectAmbienceSlotAssignments(
       sourceType: 'district',
       bedKind,
       oneShotKind: resolveOneShotForBed(bedKind, d.kind),
-      x: d.cx,
-      z: d.cz,
+      x: cx,
+      z: cz,
       intensity: 0.65,
       onScreen,
       spatial,

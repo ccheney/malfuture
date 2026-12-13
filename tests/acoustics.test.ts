@@ -2,6 +2,10 @@ import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { AcousticField, type AcousticView } from '../src/engine/acoustics/field.js';
 import { propagation, doppler } from '../src/engine/acoustics/propagation.js';
+import { CombatClusters, groupGain } from '../src/engine/acoustics/clusters.js';
+import { selectAmbienceSlotAssignments } from '../src/engine/ambienceAudio.js';
+import { MovementAudio, type Motor } from '../src/engine/movementAudio.js';
+import type { Simulation } from '../src/game/simulation.js';
 import { BIOME } from '../src/game/map/constants.js';
 
 const ear = { x: 5, z: 5, height: 22, yaw: 0 };
@@ -82,4 +86,78 @@ test('visible ridges, structures and props have distinct losses, edges and probe
     for (let n = 0; n < 500; n++) field.trace(ear, 20 + (n % 50), 5 + (n % 70), 0);
     assert.equal(field.queries, limit);
   }
+});
+
+test('500 simultaneous events collapse into directional groups and retain close transients', () => {
+  const volley = new CombatClusters(ear);
+  for (let i = 0; i < 500; i++)
+    volley.add('weapon', 'shell', ear.x + (i % 2 ? -1 : 1) * (20 + (i % 5)), ear.z, 'ironbloom');
+  volley.add('weapon', 'tracer', ear.x + 99, ear.z, 'chitin');
+  volley.add('explosion', true, ear.x + 2, ear.z, 'chitin');
+  const loudest = volley.drain(12);
+  assert.equal(loudest.length, 3);
+  assert.equal(loudest[0].kind, 'explosion');
+  const [left, right] = loudest.slice(1).sort((a, b) => a.x - b.x);
+  assert.equal(left.count, 250);
+  assert.equal(right.count, 250);
+  assert.ok(left.x < ear.x && right.x > ear.x);
+  assert.ok(groupGain(250) < 1.4 && groupGain(250) > groupGain(1));
+  assert.deepEqual(volley.drain(6), []);
+});
+
+test('a district spans its tile footprint, stays centered within it and is silent until explored', () => {
+  const map = { urbanDistricts: [{ id: 'port', kind: 'harbor', cx: 100, cz: 90, radius: 10 }] };
+  const district = (x: number, seen = true) =>
+    selectAmbienceSlotAssignments({
+      map,
+      camera: { targetX: x, targetZ: 181, height: 30, yaw: 0 },
+      isExplored: () => seen,
+    }).find((d) => d.sourceType === 'district');
+  assert.equal(district(201, false), undefined);
+  assert.equal(district(190)?.spatial.pan, 0);
+  assert.equal(district(217)?.spatial.dist, 0);
+  assert.equal(district(175)?.spatial.dist, 6);
+  assert.ok((district(175)?.spatial.pan ?? 0) > 0);
+  assert.ok((district(228)?.spatial.pan ?? 0) < 0);
+});
+
+test('moving groups interpolate pitch through a flyby, virtualize under fog and never edit units', () => {
+  const motion = new MovementAudio();
+  const units = Array.from({ length: 400 }, (_, i) => ({
+    id: i,
+    team: 1,
+    x: 72 + (i % 7),
+    z: 80 + (i % 3),
+    speed: 10,
+    category: 'vehicle',
+    flying: false,
+    hp: 10,
+  }));
+  const view = { units, localTeam: 0, time: 0, teams: [] } as unknown as Simulation;
+  let motors: readonly Motor[] = [];
+  function tick(visible = true) {
+    view.time += 0.2;
+    const before = JSON.stringify(units);
+    motion.update(view, false, () => visible, 90, 80, {
+      playExpansionSfx: () => true,
+      setMotors: (ms) => {
+        motors = ms;
+      },
+    });
+    assert.equal(JSON.stringify(units), before);
+  }
+  tick();
+  for (const u of units) u.x += 2;
+  tick();
+  const approach = motors[0].rate;
+  assert.ok(motors.length <= 3 && approach > 1);
+  for (let step = 0; step < 12; step++) {
+    for (const u of units) u.x += 2;
+    tick();
+  }
+  assert.ok(motors[0].rate < approach);
+  tick(false);
+  assert.equal(motors.length, 0);
+  tick();
+  assert.equal(motors.length, 0, 'standing still does not allocate a loop');
 });
