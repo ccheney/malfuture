@@ -13,9 +13,8 @@ import { inDropshipRange } from './airliftRules.js';
 import { canAttackLayer } from './airCombat.js';
 import {
   assignHarvesterCrystalPath,
-  forEachFootprintTile,
+  getFootprintBlocker,
   getYardDeployBaseTile,
-  isBuildingTileFootprintBlocked,
   resetUnitCombatOrders,
   startUnitMove,
 } from './simHelpers.js';
@@ -675,13 +674,7 @@ export const commandsMethods = {
     ) {
       return false;
     }
-    const apronGrid = this._ensureExitApronGrid();
-    const salvageNodes = this.map.salvageNodes || [];
-    const blocked = forEachFootprintTile(this.map, tx, tz, def.w, def.h, (cx, cz, idx) => {
-      const check = isBuildingTileFootprintBlocked(this, cx, cz, idx, apronGrid, salvageNodes, {});
-      return check.blockedByEntity || check.blockedByExit || check.blockedByTerrain;
-    });
-    if (blocked) return false;
+    if (getFootprintBlocker(this, tx, tz, def)) return false;
     const minX = tx * TILE_SIZE;
     const maxX = (tx + def.w) * TILE_SIZE;
     const minZ = tz * TILE_SIZE;

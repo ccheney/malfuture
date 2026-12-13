@@ -1875,6 +1875,40 @@ test('No yard + War Foundry at 0 POP cap: one MCV trains past the cap, every oth
   assert.equal(train('tank')?.code, 'POP_CAP');
 });
 
+test('yard placement and MCV deployment share salvage margins and obstruction priorities', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const { w, h } = BUILDINGS.yard;
+  const tx = 70;
+  const tz = 72;
+  const apron = sim._ensureExitApronGrid();
+  for (let z = tz; z < tz + h; z++) {
+    for (let x = tx; x < tx + w; x++) {
+      const i = z * MAP_SIZE + x;
+      sim.map.biomes[i] = BIOME.DIRT;
+      sim.pathfinder.buildingGrid[i] = 0;
+      apron[i] = 0;
+    }
+  }
+  const reason = () => sim.getPlacementFailureReason(0, 'yard', tx, tz, { free: true, ignoreInfluence: true });
+  const node = { tx: tx + w + 1, tz: tz + h };
+  sim.map.salvageNodes = [node];
+  assert.equal(reason(), null);
+  assert.equal(sim.canDeployMcvAt(0, tx, tz), true);
+  node.tx--;
+  assert.equal(reason(), 'BLOCKED_ENTITY');
+  assert.equal(sim.canDeployMcvAt(0, tx, tz), false);
+  node.tx = tx - 1;
+  node.tz = tz - 1;
+  assert.equal(reason(), 'BLOCKED_ENTITY');
+  node.tz--;
+  sim.map.biomes[tz * MAP_SIZE + tx] = BIOME.WATER;
+  assert.equal(reason(), 'BLOCKED_TERRAIN');
+  apron[tz * MAP_SIZE + tx + 1] = 1;
+  assert.equal(reason(), 'BLOCKED_EXIT_ZONE');
+  sim.pathfinder.buildingGrid[(tz + h - 1) * MAP_SIZE + tx + w - 1] = 1;
+  assert.equal(reason(), 'BLOCKED_ENTITY');
+});
+
 // 101. Boot Start Button, Exit/Dock Clearance Aprons & Worker Path-Blocked Alerts
 test('Boot screen START COMMAND button, reserved building exit aprons & Harvester/Salvager path-blocked alert', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');

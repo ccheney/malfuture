@@ -8,6 +8,7 @@ import { BUILDINGS, normalizeGauntletConfig } from '../config.js';
 import { BIOME } from '../mapGen.js';
 import { maglevBlocksTile } from '../map/maglevClearance.js';
 import { AIController } from '../ai.js';
+import type { BuildingDef } from '../types.js';
 import type { SimAIController, SimBuildingState, SimProp, SimUnitState, Simulation } from '../simulation.js';
 
 export const PROP_HASH_CELL = 8;
@@ -351,47 +352,49 @@ export function createAiControllersForSim(
   return controllers;
 }
 
-export function isBuildingTileFootprintBlocked(
+// Both placement and MCV deployment validate the outer bounds first.
+// Entity collisions have priority over blocked exits, then terrain.
+export function getFootprintBlocker(
   sim: Simulation,
-  cx: number,
-  cz: number,
-  idx: number,
-  apronGrid: Uint8Array,
-  salvageNodes: ReadonlyArray<{ tx: number; tz: number }>,
-  opts: { isWall?: boolean; isWallUpgrade?: boolean }
-): { blockedByEntity: boolean; blockedByExit: boolean; blockedByTerrain: boolean } {
-  const biome = sim.map.biomes[idx];
-  const hasGate = sim.pathfinder.gateTeamGrid ? sim.pathfinder.gateTeamGrid[idx] >= 0 : false;
-  const hasBuilding = sim.pathfinder.buildingGrid[idx] !== 0 || hasGate;
-  let blockedByEntity = false;
+  tx: number,
+  tz: number,
+  def: BuildingDef,
+  wallUpgrade = false
+): 'BLOCKED_ENTITY' | 'BLOCKED_EXIT_ZONE' | 'BLOCKED_TERRAIN' | null {
+  const { biomes, walkGrid, maglevRoute, salvageNodes } = sim.map;
+  const { buildingGrid, gateTeamGrid, propGrid } = sim.pathfinder;
+  const apronGrid = sim._ensureExitApronGrid();
+  const endX = tx + def.w;
+  const endZ = tz + def.h;
   let blockedByExit = false;
   let blockedByTerrain = false;
-
-  if (hasBuilding && (!opts.isWallUpgrade || hasGate)) {
-    blockedByEntity = true;
-  } else if (!opts.isWallUpgrade && apronGrid[idx] !== 0) {
-    blockedByExit = true;
-  }
-  if (biome === BIOME.SEEP || biome === BIOME.WATER || maglevBlocksTile(sim.map.maglevRoute, idx)) {
-    blockedByTerrain = true;
-  } else if (
-    !opts.isWall &&
-    biome === BIOME.CLIFF &&
-    sim.map.walkGrid[idx] === 0 &&
-    sim.pathfinder.propGrid[idx] === 0
-  ) {
-    blockedByTerrain = true;
-  }
-  if (!opts.isWall) {
-    for (let s = 0; s < salvageNodes.length; s++) {
-      const sn = salvageNodes[s];
-      if (Math.abs(cx - sn.tx) <= 1 && Math.abs(cz - sn.tz) <= 1) {
-        blockedByEntity = true;
-        break;
+  for (let z = tz; z < endZ; z++) {
+    const offset = z * MAP_SIZE;
+    for (let x = tx; x < endX; x++) {
+      const idx = offset + x;
+      if ((gateTeamGrid && gateTeamGrid[idx] >= 0) || (!wallUpgrade && buildingGrid[idx] !== 0)) {
+        return 'BLOCKED_ENTITY';
       }
+      if (!wallUpgrade && apronGrid[idx] !== 0) blockedByExit = true;
+      const biome = biomes[idx];
+      if (
+        biome === BIOME.SEEP ||
+        biome === BIOME.WATER ||
+        maglevBlocksTile(maglevRoute, idx) ||
+        (!def.isWall && biome === BIOME.CLIFF && walkGrid[idx] === 0 && propGrid[idx] === 0)
+      )
+        blockedByTerrain = true;
     }
   }
-  return { blockedByEntity, blockedByExit, blockedByTerrain };
+  // A one-tile margin around every tile is the expanded rectangle.
+  if (!def.isWall && salvageNodes) {
+    for (let i = 0; i < salvageNodes.length; i++) {
+      const sn = salvageNodes[i];
+      if (sn.tx >= tx - 1 && sn.tx <= endX && sn.tz >= tz - 1 && sn.tz <= endZ) return 'BLOCKED_ENTITY';
+    }
+  }
+  if (blockedByExit) return 'BLOCKED_EXIT_ZONE';
+  return blockedByTerrain ? 'BLOCKED_TERRAIN' : null;
 }
 
 export function assignHarvesterCrystalPath(

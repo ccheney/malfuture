@@ -23,7 +23,7 @@ import {
   forEachFootprintTile,
   forEachIntactPropInCellRange,
   forEachSpatialUnitInBox,
-  isBuildingTileFootprintBlocked,
+  getFootprintBlocker,
 } from './simHelpers.js';
 
 export interface PlaceBuildingOptions {
@@ -385,21 +385,12 @@ export const placementMethods = {
     if (capFail) {
       return capFail.code as PlacementFailureReason;
     }
-    const salvageNodes = this.map.salvageNodes || [];
-    let blockedByEntity = false;
-    let blockedByExit = false;
-    let blockedByTerrain = false;
+    const blocker = getFootprintBlocker(this, tx, tz, def, Boolean(wallUpgradeTarget));
+    if (blocker === 'BLOCKED_ENTITY') return blocker;
+    let blockedByExit = blocker === 'BLOCKED_EXIT_ZONE';
+    let blockedByTerrain = blocker === 'BLOCKED_TERRAIN';
 
-    const apronGrid = this._ensureExitApronGrid();
-    const fpOpts = { isWall: Boolean(def.isWall), isWallUpgrade: Boolean(wallUpgradeTarget) };
-    forEachFootprintTile(this.map, tx, tz, def.w, def.h, (cx, cz, idx) => {
-      const check = isBuildingTileFootprintBlocked(this, cx, cz, idx, apronGrid, salvageNodes, fpOpts);
-      if (check.blockedByEntity) blockedByEntity = true;
-      if (check.blockedByExit) blockedByExit = true;
-      if (check.blockedByTerrain) blockedByTerrain = true;
-    });
-
-    if (!blockedByEntity && !blockedByExit && this.hasExitApron(type)) {
+    if (!blockedByExit && this.hasExitApron(type)) {
       const ownApron = this.getBuildingExitApron(type, tx, tz);
       if (ownApron.length === 0) {
         blockedByExit = true;
@@ -441,12 +432,11 @@ export const placementMethods = {
               b.type === 'geotap' &&
               Math.hypot(b.x - matchingVent.x, b.z - matchingVent.z) <= ventTapDist
           );
-          if (alreadyTapped) blockedByEntity = true;
+          if (alreadyTapped) return 'BLOCKED_ENTITY';
         }
       }
     }
 
-    if (blockedByEntity) return 'BLOCKED_ENTITY';
     if (blockedByExit) return 'BLOCKED_EXIT_ZONE';
     if (blockedByTerrain) return 'BLOCKED_TERRAIN';
 
