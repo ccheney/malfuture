@@ -872,7 +872,7 @@ test('Item 5: sprites add to colour and emissive; smoke covers the glow behind i
   );
 
   const names = calls.map((c) => c[0]);
-  const firstDraw = names.indexOf('drawElements');
+  const firstDraw = names.indexOf('drawElementsInstanced');
   assert.ok(firstDraw > 0, 'the pass draws');
   const bind = calls.findIndex((c) => c[0] === 'bindFramebuffer' && c[2] === ctx.gbuffer.fbo);
   assert.ok(
@@ -890,7 +890,11 @@ test('Item 5: sprites add to colour and emissive; smoke covers the glow behind i
   for (const c of calls) {
     if (c[0] === 'blendFuncSeparate') blend = c.slice(1, 5) as [string, string, string, string];
     if (c[0] === 'blendFunc') blend = [c[1] as string, c[2] as string, c[1] as string, c[2] as string];
-    if (c[0] === 'drawElements' && blend) draws.push(blend);
+    if (c[0] === 'drawElementsInstanced' && blend) {
+      assert.equal(c[2], 6);
+      assert.ok(Number(c[5]) > 0);
+      draws.push(blend);
+    }
   }
   assert.deepEqual(draws, [
     ['ONE', 'ONE_MINUS_SRC_ALPHA', 'ZERO', 'ONE'], // smoke: premultiplied "over"

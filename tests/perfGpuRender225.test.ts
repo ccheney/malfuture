@@ -17,7 +17,7 @@ import { blastParticleMethods } from '../src/engine/render/blastParticles.js';
 import { iconBakerMethods } from '../src/engine/render/iconBaker.js';
 import { warmUpMatchRenderer } from '../src/engine/render/introWarmUp.js';
 import { FxQuadBatch, FxQuads, FX_QUAD_FLOATS } from '../src/engine/render/fxInstances.js';
-import { SignageBatch } from '../src/engine/render/signageInstances.js';
+import { BillboardBatch, SignageBatch } from '../src/engine/render/signageInstances.js';
 import type { SignageQuad } from '../src/engine/render/signagePass.js';
 import { SearchlightController } from '../src/engine/render/searchlights.js';
 import {
@@ -775,13 +775,13 @@ test('Item 4: PerfGovernor.particleScale & allowExtraShadows control blasts, Exp
   assert.equal(w2ShadowCalled, 0);
 });
 
-test('signs keep the original corners and winding, and upload only the changed instance rows', () => {
+function recordQuadUploads() {
   const uploads: { offset: number; data: number[] }[] = [];
   const divisors = new Map<number, number>();
-  let indices: number[] = [];
+  const indices: number[] = [];
   const { gl, calls } = createMockGl({
     bufferData(target: number, data: Uint16Array | number) {
-      if (target === gl.ELEMENT_ARRAY_BUFFER && typeof data !== 'number') indices = Array.from(data);
+      if (target === gl.ELEMENT_ARRAY_BUFFER && typeof data !== 'number') indices.push(...data);
     },
     vertexAttribDivisor(location: number, divisor: number) {
       divisors.set(location, divisor);
@@ -790,6 +790,68 @@ test('signs keep the original corners and winding, and upload only the changed i
       uploads.push({ offset, data: Array.from(data.subarray(first, first + length)) });
     },
   });
+  return { gl, calls, divisors, uploads, indices };
+}
+
+test('pre-bloom batches retain crossing quads, four independent corners and exact dirty rows', () => {
+  const { gl, calls, divisors, uploads, indices } = recordQuadUploads();
+  const batch = new BillboardBatch(gl, 4);
+  assert.deepEqual(indices, [0, 1, 2, 0, 2, 3]);
+  assert.deepEqual(
+    [...divisors],
+    [0, 7, 3, 4, 5, 8].map((i) => [i, 1])
+  );
+  const matrix = new Float32Array(16);
+  matrix[0] = matrix[5] = matrix[10] = matrix[15] = 1;
+  const push = (x: number, intensity: number) =>
+    batch.push(
+      x - 2,
+      -1,
+      -0.75,
+      x + 2,
+      -1,
+      -0.25,
+      x + 2,
+      1,
+      0.75,
+      x - 2,
+      1,
+      0.25,
+      [1, 0.25, 0.5],
+      -2,
+      intensity,
+      0.125
+    );
+  const draw = (intensity: number) => {
+    batch.begin(matrix);
+    push(-4, 1);
+    push(0, 1.5);
+    push(4, 2);
+    push(0.25, intensity);
+    batch.draw();
+  };
+  draw(0.25);
+  const row = [-2, -1, -0.75, 2, -1, -0.25, 1, 0.25, 0.5, -2, 1.5, 0.125, 2, 1, 0.75, -2, 1, 0.25];
+  assert.deepEqual(uploads[0].data.slice(0, row.length), row);
+  draw(0.25);
+  assert.equal(uploads.length, 1);
+  draw(0.75);
+  assert.equal(uploads[1].offset, row.length * 4);
+  assert.equal(uploads[1].data.length, row.length);
+  assert.equal(uploads[1].data[10], 0.75);
+  batch.begin(matrix);
+  push(4, 1);
+  batch.draw();
+  assert.equal(uploads.length, 2);
+  assert.deepEqual(
+    calls.drawInstanced.map(({ instances }) => instances),
+    [2, 2, 2]
+  );
+  batch.dispose();
+});
+
+test('signs keep the original corners and winding, and upload only the changed instance rows', () => {
+  const { gl, calls, divisors, uploads, indices } = recordQuadUploads();
   const sign: SignageQuad = {
     cx: 2,
     cy: 3,

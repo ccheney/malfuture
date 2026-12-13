@@ -1462,19 +1462,22 @@ test('sprite and smoke batch: a restored context builds a new one, dispose frees
 
   // Lost and restored: the old buffers belong to the dead context, so they are dropped, not deleted.
   const deletesBefore = gl.counts.deleteBuffer;
+  const vaoDeletesBefore = gl.counts.deleteVertexArray;
   ctx._disposePreBloomBatch.call(
     ctx as unknown as ThisParameterType<typeof fxPassMethods._disposePreBloomBatch>,
     false
   );
   assert.equal(hasPreBloomBatch(ctx as unknown as BatchCtx), false);
   assert.equal(gl.counts.deleteBuffer, deletesBefore);
+  assert.equal(gl.counts.deleteVertexArray, vaoDeletesBefore);
   const second = getPreBloomBatch(ctx as unknown as BatchCtx, gl);
   assert.notEqual(second, first, 'the next draw builds a batch on the new context');
 
-  // dispose deletes its vertex and index buffers.
+  // Both blend modes own a VAO plus UV, index and instance buffers.
   ctx._disposePreBloomBatch.call(ctx as unknown as ThisParameterType<typeof fxPassMethods._disposePreBloomBatch>, true);
   assert.equal(hasPreBloomBatch(ctx as unknown as BatchCtx), false);
-  assert.equal(gl.counts.deleteBuffer - deletesBefore, 2);
+  assert.equal(gl.counts.deleteBuffer - deletesBefore, 6);
+  assert.equal(gl.counts.deleteVertexArray - vaoDeletesBefore, 2);
 
   // The renderer calls it from both paths.
   const calls: boolean[] = [];

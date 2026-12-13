@@ -7,7 +7,7 @@ import { drawBurningSections } from './structuralDebris.js';
 import { drawBuildingWork } from './buildingWorkFx.js';
 import { drawAirlift } from './airliftFx.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
-import { VERTEX_STRIDE_FLOATS, createDynamicBuffer } from '../gl.js';
+import { BillboardBatch } from './signageInstances.js';
 import { PALETTE, getPalette, hexToRgb } from '../../assets/palette.js';
 import { getBuildingTrainProgress, getEffectiveBuildingTier } from './buildingAnim.js';
 import {
@@ -22,13 +22,11 @@ import {
 import { isRenderReducedMotion } from './postProcess.js';
 import { BLAST_MODE, destructionColor } from './destruction.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
-import { emitFxQuadPoints, writeFxQuadToArrays } from './subRendererCommon.js';
 import {
   isCityBuildingProp,
   isDeadPropColorStyle,
   type CameraLike,
   type CullBounds,
-  type DynamicBufferLike,
   type PropInstanceLike,
   type RenderSimulationLike,
   type RenderUiStateLike,
@@ -779,9 +777,8 @@ export function collectHeroSmokeColumns(
 }
 
 interface PreBloomBatchState {
-  batch: DynamicBufferLike;
-  verts: Float32Array;
-  indices: Uint32Array;
+  smoke: BillboardBatch;
+  sprites: BillboardBatch;
 }
 
 interface PreBloomCallbackCache {
@@ -840,44 +837,13 @@ function getPreBloomCallbacks(
   return cache;
 }
 
-function writePreBloomQuadCorners(
-  state: PreBloomBatchState,
-  vBase: number,
-  iIdx: number,
-  p0: readonly [number, number, number],
-  p1: readonly [number, number, number],
-  p2: readonly [number, number, number],
-  p3: readonly [number, number, number],
-  col: readonly [number, number, number],
-  flagX: number,
-  flagY: number,
-  flagZ: number
-): void {
-  emitFxQuadPoints(
-    (...args) => writeFxQuadToArrays(state.verts, state.indices, vBase, iIdx, ...args),
-    p0,
-    p1,
-    p2,
-    p3,
-    col,
-    flagX,
-    flagY,
-    flagZ,
-    0,
-    1,
-    0
-  );
-}
-
 /** The renderer's sprite and smoke batch, built on first use for the current context. */
 export function getPreBloomBatch(ctx: object, gl: WebGL2RenderingContext): PreBloomBatchState {
   let state = _preBloomBatchByCtx.get(ctx);
   if (!state) {
-    const maxQuads = MAX_SMOKE_COLUMNS + MAX_PREBLOOM_SPRITES;
     state = {
-      batch: createDynamicBuffer(gl, maxQuads * 4, maxQuads * 6) as DynamicBufferLike,
-      verts: new Float32Array(maxQuads * 4 * VERTEX_STRIDE_FLOATS),
-      indices: new Uint32Array(maxQuads * 6),
+      smoke: new BillboardBatch(gl, MAX_SMOKE_COLUMNS),
+      sprites: new BillboardBatch(gl, MAX_PREBLOOM_SPRITES),
     };
     _preBloomBatchByCtx.set(ctx, state);
   }
@@ -898,7 +864,10 @@ export const fxPassMethods = {
   _disposePreBloomBatch(this: RendererContext, freeGpu: boolean): void {
     const state = _preBloomBatchByCtx.get(this);
     if (!state) return;
-    if (freeGpu) state.batch.dispose();
+    if (freeGpu) {
+      state.smoke.dispose();
+      state.sprites.dispose();
+    }
     _preBloomBatchByCtx.delete(this);
   },
 
@@ -1446,11 +1415,8 @@ export const fxPassMethods = {
 
     const state = getPreBloomBatch(this, gl);
 
-    const verts = state.verts;
-    const indices = state.indices;
-    let vBase = 0;
-    let iIdx = 0;
-
+    state.smoke.begin(camera.viewProj);
+    state.sprites.begin(camera.viewProj);
     const view = camera.view;
     const camRx = view[0] ?? 1;
     const camRy = view[4] ?? 0;
@@ -1468,23 +1434,25 @@ export const fxPassMethods = {
       const hw = sc.width * 0.5;
       const dx = hRx * hw;
       const dz = hRz * hw;
-      writePreBloomQuadCorners(
-        state,
-        vBase,
-        iIdx,
-        [sc.x - dx, sc.y, sc.z - dz],
-        [sc.x + dx, sc.y, sc.z + dz],
-        [sc.x + dx, sc.y + sc.height, sc.z + dz],
-        [sc.x - dx, sc.y + sc.height, sc.z - dz],
+      state.smoke.push(
+        sc.x - dx,
+        sc.y,
+        sc.z - dz,
+        sc.x + dx,
+        sc.y,
+        sc.z + dz,
+        sc.x + dx,
+        sc.y + sc.height,
+        sc.z + dz,
+        sc.x - dx,
+        sc.y + sc.height,
+        sc.z - dz,
         sc.color,
         sc.kind === 'stack' ? -2.5 : -2.0,
         sc.emberIntensity,
         sc.seed
       );
-      vBase += 4;
-      iIdx += 6;
     }
-    const smokeIndexCount = iIdx;
 
     // 2. Pre-bloom emissive billboard sprites (additive bloom glow)
     for (let i = 0; i < sprites.length; i++) {
@@ -1496,25 +1464,26 @@ export const fxPassMethods = {
       const ux = camUx * hw;
       const uy = camUy * hw;
       const uz = camUz * hw;
-      writePreBloomQuadCorners(
-        state,
-        vBase,
-        iIdx,
-        [sp.x - rx - ux, sp.y - ry - uy, sp.z - rz - uz],
-        [sp.x + rx - ux, sp.y + ry - uy, sp.z + rz - uz],
-        [sp.x + rx + ux, sp.y + ry + uy, sp.z + rz + uz],
-        [sp.x - rx + ux, sp.y - ry + uy, sp.z - rz + uz],
+      state.sprites.push(
+        sp.x - rx - ux,
+        sp.y - ry - uy,
+        sp.z - rz - uz,
+        sp.x + rx - ux,
+        sp.y + ry - uy,
+        sp.z + rz - uz,
+        sp.x + rx + ux,
+        sp.y + ry + uy,
+        sp.z + rz + uz,
+        sp.x - rx + ux,
+        sp.y - ry + uy,
+        sp.z - rz + uz,
         sp.color,
         SPRITE_SUBTYPE_FLAG[sp.kind],
         sp.emissive,
         sp.seed
       );
-      vBase += 4;
-      iIdx += 6;
     }
-    const spriteIndexCount = iIdx - smokeIndexCount;
-
-    state.batch.update(verts, vBase, indices, iIdx);
+    if (!state.smoke.count && !state.sprites.count) return;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
     gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);
@@ -1529,24 +1498,23 @@ export const fxPassMethods = {
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
-    gl.bindVertexArray(state.batch.vao);
 
     // The shader writes premultiplied colour on both attachments. Each attachment blends with its
     // own output alpha, and the alpha channel is kept (ZERO, ONE) because emissive alpha holds the
     // reflect mask. Smoke is "over": its emissive alpha is its coverage, so it hides glow behind it.
-    if (smokeIndexCount > 0) {
+    if (state.smoke.count > 0) {
       gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-      gl.drawElements(gl.TRIANGLES, smokeIndexCount, gl.UNSIGNED_INT, 0);
+      state.smoke.draw();
       this._stats.drawCalls++;
-      this._stats.triangles += smokeIndexCount / 3;
+      this._stats.triangles += state.smoke.count * 2;
     }
 
     // Sprites are additive light on both attachments.
-    if (spriteIndexCount > 0) {
+    if (state.sprites.count > 0) {
       gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
-      gl.drawElements(gl.TRIANGLES, spriteIndexCount, gl.UNSIGNED_INT, smokeIndexCount * 4);
+      state.sprites.draw();
       this._stats.drawCalls++;
-      this._stats.triangles += spriteIndexCount / 3;
+      this._stats.triangles += state.sprites.count * 2;
     }
 
     gl.bindVertexArray(null);
