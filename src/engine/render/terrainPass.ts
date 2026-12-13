@@ -3,6 +3,8 @@
  * influence/crater texture upload, and terrain G-Buffer draw pass.
  */
 
+import { visitTerrainChanges } from '../../game/sim/terrainChanges.js';
+import { uploadBufferSlice } from './partBatchPool.js';
 import { uploadMapRect } from './mapTextureUpload.js';
 import { drawTerrainRelief } from './terrainRelief.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
@@ -359,38 +361,45 @@ export const terrainPassMethods = {
 
   _syncDynamicTerrain(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
     if (!sim || !this.map || !this._terrainVerts || !this.terrainMesh?.vbo) return;
-    const fullDirty = Boolean(sim.terrainFullDirty);
-    if (!fullDirty && (sim.terrainVersion === undefined || sim.terrainVersion === this._lastTerrainVersion)) return;
+    const version = sim.terrainVersion;
+    if (version === undefined ? !sim.terrainFullDirty : version === this._lastTerrainVersion) return;
 
-    const bounds = fullDirty
-      ? { minTx: 0, maxTx: this.mapSize - 1, minTz: 0, maxTz: this.mapSize - 1 }
-      : sim.terrainDirtyBounds;
-    if (bounds) {
-      const res = deformTerrainVertices(
-        this.map as Parameters<typeof deformTerrainVertices>[0],
-        this._terrainVerts,
-        bounds.minTx,
-        bounds.maxTx,
-        bounds.minTz,
-        bounds.maxTz
-      );
-      if (res && res.maxTileIdx >= res.minTileIdx) {
-        const floatsPerTile = 4 * VERTEX_STRIDE_FLOATS; // 56 floats per tile
-        const startFloat = Math.max(0, res.minTileIdx * floatsPerTile);
-        const endFloat = Math.min(this._terrainVerts.length, (res.maxTileIdx + 1) * floatsPerTile);
-        if (endFloat > startFloat) {
-          const gl = this.gl;
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.terrainMesh.vbo);
-          gl.bufferSubData(gl.ARRAY_BUFFER, startFloat * 4, this._terrainVerts.subarray(startFloat, endFloat));
-          gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    const gl = this.gl;
+    const map = this.map as Parameters<typeof deformTerrainVertices>[0];
+    const vertices = this._terrainVerts;
+    const vbo = this.terrainMesh.vbo;
+    const size = this.mapSize;
+    const spans: ReturnType<typeof deformTerrainVertices>[] = [];
+    const patch = (minTx: number, maxTx: number, minTz: number, maxTz: number) => {
+      spans.push(deformTerrainVertices(map, vertices, minTx, maxTx, minTz, maxTz));
+    };
+    const from = Math.max(0, this._lastTerrainVersion ?? 0);
+    if (version === undefined || !visitTerrainChanges(map, from, version, patch)) {
+      const bounds = sim.terrainDirtyBounds;
+      if (sim.terrainFullDirty) patch(0, size - 1, 0, size - 1);
+      else if (bounds) patch(bounds.minTx, bounds.maxTx, bounds.minTz, bounds.maxTz);
+    }
+    if (spans.length) {
+      // Submitting every row separately can stall the GPU on a live mesh.
+      // Group nearby edits, skipping gaps larger than eight full tile rows.
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      const stride = 4 * VERTEX_STRIDE_FLOATS;
+      spans.sort((a, b) => a.minTileIdx - b.minTileIdx);
+      let { minTileIdx, maxTileIdx } = spans[0];
+      for (let i = 1; i <= spans.length; i++) {
+        const next = spans[i];
+        if (next && next.minTileIdx - maxTileIdx <= size * 8) {
+          maxTileIdx = Math.max(maxTileIdx, next.maxTileIdx);
+          continue;
         }
+        const start = minTileIdx * stride;
+        const end = Math.min(vertices.length, (maxTileIdx + 1) * stride);
+        if (end > start) uploadBufferSlice(gl, vertices, end - start, start);
+        if (next) ({ minTileIdx, maxTileIdx } = next);
       }
-      sim.terrainDirtyBounds = null;
-      if (fullDirty) sim.terrainFullDirty = false;
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
     }
-    if (sim.terrainVersion !== undefined) {
-      this._lastTerrainVersion = sim.terrainVersion;
-    }
+    if (version !== undefined) this._lastTerrainVersion = version;
     this._lastCraterTexVersion = -1;
   },
 

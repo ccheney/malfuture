@@ -3,6 +3,7 @@
  */
 
 import { destructionStyle } from '../destructionStyle.js';
+import { publishTerrainChange } from './terrainChanges.js';
 import { beginBreakup } from './structuralDebris.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, URBAN_BUILDING_SALVAGE_ALLOY } from '../config.js';
@@ -150,6 +151,7 @@ export const propsAndCratersMethods = {
       this.terrainDirtyBounds.maxTz = Math.max(this.terrainDirtyBounds.maxTz, dMaxTz);
     }
     this.terrainVersion++;
+    publishTerrainChange(this.map, this.terrainVersion, dMinTx, dMaxTx, dMinTz, dMaxTz);
   },
 
   _pushRubble(this: Simulation, x: number, z: number, scale = 1.0, yaw: number | null = null): void {
@@ -627,7 +629,6 @@ export const propsAndCratersMethods = {
       prop.y = prop.baseY - p * p * (6.2 * scale);
       prop.yaw =
         (prop.baseYaw ?? prop.yaw) + Math.sin(p * Math.PI * 14.0 + (prop.propId || 0)) * 0.045 * (1.0 - p * 0.4);
-      dirty = true;
 
       if (p >= 0.6 && prop.blocksPath) {
         prop.blocksPath = false;
@@ -636,6 +637,9 @@ export const propsAndCratersMethods = {
       }
 
       if (p >= 1.0) {
+        // Static batches already hid the prop when it started collapsing.
+        // Motion reads the live pose. Refresh baked lights on destruction.
+        dirty = true;
         prop.state = 'destroyed';
         prop.scale = 0.0;
         prop.blocksPath = false;
