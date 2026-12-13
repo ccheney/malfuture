@@ -1,11 +1,13 @@
 import type { SpatialListener, SfxManifestEntry } from '../audio.js';
-import { AcousticField, type AcousticView } from './field.js';
+import { AcousticField, type AcousticView, type PathLoss, type AcousticWeather } from './field.js';
+import { EchoBank, MAX_EARLY_RETURNS } from './reflections.js';
 import { propagation, type Emitter, type Propagation } from './propagation.js';
 
 export interface WorldSound {
   source: Emitter;
   initial: Propagation;
   relativeGain: number;
+  path: PathLoss;
 }
 
 export interface Connection {
@@ -54,7 +56,8 @@ function reflectionBus(ctx: BaseAudioContext, output: AudioNode, hard: boolean):
 
 interface Route {
   refs: number;
-  horizon?: AudioBufferSourceNode;
+  echoes?: ReturnType<EchoBank['connect']>;
+  layers?: Set<{ src: AudioBufferSourceNode; level: GainNode; kind: 'horizon' | 'canyon'; base: number }>;
   input: BiquadFilterNode;
   filter: BiquadFilterNode;
   dry: GainNode;
@@ -80,17 +83,20 @@ export class WorldMixer {
   // Gain and pan are memoryless. Recycle them, but never reuse a started source or a filter with history.
   private readonly gains: GainNode[] = [];
   private readonly panners: StereoPannerNode[] = [];
+  private readonly early: EchoBank;
+  private listener?: SpatialListener;
+  private weather?: AcousticWeather;
   private readonly open: AudioNode;
   private readonly city: AudioNode;
   pressure = 0;
   private shed = 0;
   private heads = 0;
-  private horizonCount = 0;
-  private lastHorizon = -Infinity;
+  private readonly layers = { canyon: { active: 0, last: -Infinity }, horizon: { active: 0, last: -Infinity } };
   private cursor = 0;
 
   constructor(ctx: BaseAudioContext, output: AudioNode) {
     this.ctx = ctx;
+    this.early = new EchoBank(ctx, output);
     this.open = reflectionBus(ctx, output, false);
     this.city = reflectionBus(ctx, output, true);
   }
@@ -100,20 +106,28 @@ export class WorldMixer {
       objects: this.routes.size,
       binaural: this.heads,
       probes: this.field.queries,
-      distantLayers: this.horizonCount,
+      earlyReturns: this.early.count,
+      distantLayers: this.layers.horizon.active + this.layers.canyon.active,
     };
   }
 
   update(view: AcousticView | null, fullVision: boolean, ear: SpatialListener, shed: number) {
     const now = this.ctx.currentTime;
     this.shed = shed;
+    this.listener = ear;
+    this.weather = view?.weather;
     const reset = this.field.begin(view, fullVision, ear, now, shed);
-    if (reset) this.lastHorizon = -Infinity;
+    if (reset) {
+      this.layers.canyon.last = this.layers.horizon.last = -Infinity;
+      this.early.reset();
+    }
     for (const [sound, route] of this.routes) {
       if (reset) {
         this.close(sound, route);
       } else if (route.next <= now) {
-        const current = this.measure(ear, sound.source);
+        const { source } = sound;
+        sound.path = this.field.trace(ear, source.x, source.z, source.elevation ?? 0, sound.path);
+        const current = propagation(ear, source, sound.path, this.pressure, this.weather);
         sound.relativeGain = current.gain / Math.max(0.025, sound.initial.gain);
         this.mix(route, current, sound.initial.gain, false);
         route.next = now + (shed ? 0.12 : 0.06);
@@ -122,13 +136,9 @@ export class WorldMixer {
     return reset;
   }
 
-  private measure(ear: SpatialListener, source: Emitter) {
-    const path = this.field.trace(ear, source.x, source.z, source.elevation ?? 0);
-    return propagation(ear, source, path, this.pressure);
-  }
-
   locate(ear: SpatialListener, source: Emitter): WorldSound {
-    return { source, initial: this.measure(ear, source), relativeGain: 1 };
+    const path = this.field.trace(ear, source.x, source.z, source.elevation ?? 0);
+    return { source, initial: propagation(ear, source, path, this.pressure, this.weather), path, relativeGain: 1 };
   }
 
   private mix(r: Route, p: Propagation, gain: number, snap: boolean) {
@@ -136,6 +146,8 @@ export class WorldMixer {
     // Upstream gain already includes the initial loudness for voice arbitration.
     const scale = 1 / Math.max(0.025, gain);
     steer(r.input.frequency, p.airFreq, now, snap);
+    if (r.echoes) this.early.steer(r.echoes, p.gain * scale * (0.7 + p.stone * 0.4), snap);
+    if (r.layers) for (const layer of r.layers) steer(layer.level.gain, layer.base * p[layer.kind], now, snap);
     steer(r.dry.gain, (r.soft ? p.direct : p.gain) * scale, now, snap);
     steer(r.filter.frequency, p.cutoff, now, snap);
     if (r.soft) steer(r.soft.gain, p.wet * scale * (r.hard ? Math.sqrt(1 - p.stone) : 1), now, snap);
@@ -154,8 +166,9 @@ export class WorldMixer {
     if (!route) return;
     const now = this.ctx.currentTime;
     route.next = Infinity;
+    if (route.echoes) this.early.steer(route.echoes, 0, false);
     for (const node of [route.dry, route.soft, route.hard]) node?.gain.setTargetAtTime(0, now, 0.005);
-    route.horizon?.stop(now + 0.025);
+    if (route.layers) for (const layer of route.layers) layer.src.stop(now + 0.025);
   }
 
   private create(sound: WorldSound, destination: AudioNode): Route {
@@ -203,6 +216,17 @@ export class WorldMixer {
         r.hard.connect(this.city);
       }
     }
+    if (
+      this.listener &&
+      !this.shed &&
+      sound.source.heavy &&
+      sound.initial.dist <= 54 &&
+      (sound.source.elevation ?? 0) < 3 &&
+      this.early.count < MAX_EARLY_RETURNS
+    ) {
+      const paths = this.field.reflections(this.listener, sound.source.x, sound.source.z);
+      if (paths.length) r.echoes = this.early.connect(input, paths);
+    }
     this.mix(r, sound.initial, sound.initial.gain, true);
     this.routes.set(sound, r);
     return r;
@@ -221,45 +245,54 @@ export class WorldMixer {
 
   private close(sound: WorldSound, route: Route) {
     this.routes.delete(sound);
+    if (route.echoes) this.early.release(route.echoes);
     if (route.head) this.heads--;
-    if (route.horizon) route.horizon.stop();
+    if (route.layers) for (const layer of route.layers) layer.src.stop();
     if (route.pan && this.panners.length < 12) this.panners.push(route.pan);
     for (const node of [route.dry, route.soft, route.hard]) if (node && this.gains.length < 36) this.gains.push(node);
     for (const node of [route.input, route.filter, route.dry, route.head, route.pan, route.soft, route.hard])
       node?.disconnect();
   }
 
-  addHorizon(sound: WorldSound, buffer: AudioBuffer | undefined, start: number, profile: SfxManifestEntry) {
-    const { horizon, gain } = sound.initial;
+  addPerspective(
+    kind: 'horizon' | 'canyon',
+    sound: WorldSound,
+    buffer: AudioBuffer | undefined,
+    start: number,
+    profile: SfxManifestEntry
+  ) {
     const route = this.routes.get(sound);
     const ctx = this.ctx;
+    const pool = this.layers[kind];
+    const weight = sound.initial[kind];
     if (
       !route ||
       !buffer ||
-      horizon < 0.05 ||
+      weight < 0.05 ||
       this.shed ||
-      this.horizonCount >= profile.maxConcurrent ||
-      ctx.currentTime - this.lastHorizon < 0.42
+      pool.active >= profile.maxConcurrent ||
+      ctx.currentTime - pool.last < (kind === 'horizon' ? 0.42 : 0.85)
     )
       return;
-    this.lastHorizon = ctx.currentTime;
-    this.horizonCount++;
-    const tail = ctx.createBufferSource();
-    route.horizon = tail;
-    tail.buffer = buffer;
-    tail.playbackRate.value = 0.94 + (Math.random() * 2 - 1) * profile.jitter;
+    pool.last = ctx.currentTime;
+    pool.active++;
+    const src = ctx.createBufferSource();
     const level = ctx.createGain();
-    level.gain.value = profile.gain * horizon * gain;
-    tail.connect(level);
+    const layer = { src, level, kind, base: profile.gain * sound.initial.gain };
+    (route.layers ??= new Set()).add(layer);
+    src.buffer = buffer;
+    src.playbackRate.value = (kind === 'canyon' ? 0.78 : 0.94) + (Math.random() * 2 - 1) * profile.jitter;
+    level.gain.value = layer.base * weight;
+    src.connect(level);
     level.connect(route.input);
     route.refs++;
-    tail.onended = () => {
-      route.horizon = undefined;
-      tail.disconnect();
+    src.onended = () => {
+      route.layers?.delete(layer);
+      src.disconnect();
       level.disconnect();
-      this.horizonCount--;
+      pool.active--;
       if (--route.refs === 0 && this.routes.get(sound) === route) this.close(sound, route);
     };
-    tail.start(start + 0.035);
+    src.start(start + (kind === 'horizon' ? 0.035 : 0.018));
   }
 }

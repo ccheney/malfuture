@@ -13,7 +13,9 @@ const result = await runInLocalPage(
     const decode = new OfflineAudioContext(2, 1, sr);
     const load = async (key) =>
       decode.decodeAudioData(await (await fetch("/assets/sfx/" + key + ".mp3")).arrayBuffer());
-    const [blast, tail] = await Promise.all(["explosion_big", "horizon"].map(load));
+    const [blast, tail, middle] = await Promise.all(
+      ["explosion_big", "horizon", "canyon"].map(load),
+    );
     const rows = [];
     const clips = [];
     for (const x of [7, -42, 110]) {
@@ -36,7 +38,8 @@ const result = await runInLocalPage(
       src.buffer = blast;
       src.connect(input);
       src.start(sound.initial.delay);
-      mixer.addHorizon(sound, tail, sound.initial.delay, SFX_MANIFEST.horizon);
+      mixer.addPerspective("horizon", sound, tail, sound.initial.delay, SFX_MANIFEST.horizon);
+      mixer.addPerspective("canyon", sound, middle, sound.initial.delay, SFX_MANIFEST.canyon);
       const buf = await ctx.startRendering();
       const [left, right, wetL, wetR] = Array.from({ length: 4 }, (_, i) => buf.getChannelData(i));
       let dry = 0,

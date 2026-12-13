@@ -464,6 +464,7 @@ const AIR_SHOTS: Record<string, { sample: string; rate: number }> = {
 export const SFX_MANIFEST: Record<string, SfxManifestEntry> = {
   battle_reports: { urls: ['./assets/sfx/battle_reports.mp3'], gain: 1, jitter: 0, maxConcurrent: 1 },
   battle_rumble: { urls: ['./assets/sfx/battle_rumble.mp3'], gain: 1, jitter: 0, maxConcurrent: 1 },
+  canyon: { urls: ['./assets/sfx/canyon.mp3'], gain: 0.32, jitter: 0.14, maxConcurrent: 1 },
   horizon: { urls: ['./assets/sfx/horizon.mp3'], gain: 0.68, jitter: 0.1, maxConcurrent: 2 },
   convoy: { urls: ['./assets/sfx/convoy.mp3'], gain: 0.115, jitter: 0.04, maxConcurrent: 2 },
   turbine: { urls: ['./assets/sfx/turbine.mp3'], gain: 0.13, jitter: 0.04, maxConcurrent: 2 },
@@ -2574,7 +2575,10 @@ export class AudioEngine {
       world &&
       (key === 'explosion_big' || key === 'crystal_detonate' || key === 'orbital_impact' || key === 'bridge_collapse')
     ) {
-      this._world?.addHorizon(world, this.samples.get('horizon')?.[0], startTime, SFX_MANIFEST.horizon);
+      this._world?.addPerspective('horizon', world, this.samples.get('horizon')?.[0], startTime, SFX_MANIFEST.horizon);
+    }
+    if (world && (key === 'shot_shell' || key === 'shot_mortar' || key === 'explosion_big')) {
+      this._world?.addPerspective('canyon', world, this.samples.get('canyon')?.[0], startTime, SFX_MANIFEST.canyon);
     }
     return 'played';
   }

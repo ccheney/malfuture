@@ -1,6 +1,7 @@
 import { clamp, TILE_SIZE } from '../math.js';
+import { Reflectors, type EchoPath } from './reflections.js';
 import { BIOME } from '../../game/map/constants.js';
-import type { Simulation } from '../../game/simulation.js';
+import type { Simulation, SimWeather } from '../../game/simulation.js';
 import type { SpatialListener } from '../audio.js';
 
 export interface PathLoss {
@@ -8,11 +9,14 @@ export interface PathLoss {
   cutoff: number;
   detour: number;
   hardness: number;
+  edgeX?: number;
+  edgeZ?: number;
 }
 
 const CLEAR: PathLoss = { transmission: 1, cutoff: 18000, detour: 0, hardness: 0.2 };
 
-export type AcousticView = Pick<Simulation, 'map' | 'fog' | 'pathfinder' | 'localTeam'>;
+export type AcousticWeather = Pick<SimWeather, 'enabled' | 'windX' | 'windZ' | 'snowDepth' | 'wetness'>;
+export type AcousticView = Pick<Simulation, 'map' | 'fog' | 'pathfinder' | 'localTeam'> & { weather?: AcousticWeather };
 
 function reflectivity(biome: number): number {
   switch (biome) {
@@ -34,18 +38,21 @@ function reflectivity(biome: number): number {
 export class AcousticField {
   private view: AcousticView | null = null;
   private fullVision = false;
+  private map?: AcousticView['map'];
   private team = -1;
   private nextRefresh = 0;
   private listenerTile = -1;
+  private readonly faces = new Reflectors();
+  private scanned = false;
   private readonly paths = new Map<number, PathLoss>();
   private remaining = 0;
   queries = 0;
   hardness = CLEAR.hardness;
 
   begin(view: AcousticView | null, fullVision: boolean, ear: SpatialListener, now: number, shed: number): boolean {
-    const changed =
-      view?.map !== this.view?.map || this.team !== (view?.localTeam ?? -1) || fullVision !== this.fullVision;
+    const changed = view?.map !== this.map || this.team !== (view?.localTeam ?? -1) || fullVision !== this.fullVision;
     this.view = view;
+    this.map = view?.map;
     this.fullVision = fullVision;
     this.team = view?.localTeam ?? -1;
     this.remaining = shed >= 2 ? 0 : shed ? 3 : 8;
@@ -53,6 +60,7 @@ export class AcousticField {
     const tile = this.index(ear.x, ear.z);
     if (changed || tile !== this.listenerTile || now >= this.nextRefresh) {
       this.paths.clear();
+      this.scanned = false;
       this.listenerTile = tile;
       this.nextRefresh = now + 0.12;
       this.hardness = this.probe(ear.x, ear.z);
@@ -68,6 +76,25 @@ export class AcousticField {
     if (tx < 0 || tz < 0 || tx >= v.map.size || tz >= v.map.size) return -1;
     if (!this.fullVision && !v.fog?.isWorldVisible?.(x, z)) return -1;
     return tz * v.map.size + tx;
+  }
+
+  // A negative value terminates a probe at the fog boundary.
+  private readonly faceAt = (x: number, z: number): number => {
+    const i = this.index(x, z);
+    const v = this.view;
+    if (!v || i < 0 || this.listenerTile < 0) return -1;
+    if (v.pathfinder.buildingGrid[i]) return 0.94;
+    if (v.map.heights[i] > v.map.heights[this.listenerTile] + 1.8) return 0.78;
+    return v.pathfinder.propGrid[i] ? 0.51 : 0;
+  };
+
+  reflections(ear: SpatialListener, x: number, z: number): EchoPath[] {
+    if (this.listenerTile < 0 || this.index(x, z) < 0) return [];
+    if (!this.scanned) {
+      this.faces.scan(ear, this.faceAt);
+      this.scanned = true;
+    }
+    return this.faces.paths(ear, x, z, this.faceAt);
   }
 
   private surface(i: number): number {
@@ -90,7 +117,7 @@ export class AcousticField {
   }
 
   /** Trace one direct ray and test the shoulders of its strongest blocker for a shorter edge path. */
-  trace(ear: SpatialListener, x: number, z: number, elevation: number): PathLoss {
+  trace(ear: SpatialListener, x: number, z: number, elevation: number, previous: PathLoss = CLEAR): PathLoss {
     const v = this.view;
     const start = this.listenerTile;
     if (!v || start < 0) return CLEAR;
@@ -99,7 +126,7 @@ export class AcousticField {
     const key = end * 2 + Number(elevation > 2);
     const cached = this.paths.get(key);
     if (cached) return cached;
-    if (this.remaining <= 0) return CLEAR;
+    if (this.remaining <= 0) return previous;
     this.remaining--;
     this.queries++;
 
@@ -110,6 +137,8 @@ export class AcousticField {
     const heights = v.map.heights;
     const from = heights[start] + 1.8;
     const to = heights[end] + 1.2 + elevation;
+    let edgeX = 0,
+      edgeZ = 0;
     let loss = 0;
     let detour = 0;
     let cutoff = CLEAR.cutoff;
@@ -132,15 +161,22 @@ export class AcousticField {
         const n = this.index(px + dz * shoulder * side, pz - dx * shoulder * side);
         return n >= 0 && heights[n] < y && !v.pathfinder.buildingGrid[n] && !v.pathfinder.propGrid[n];
       };
-      const edge = open(-1) || open(1);
+      const left = open(-1),
+        right = open(1);
+      const edge = left || right;
       const attenuation = strength * (edge ? 0.65 : 1);
       if (attenuation <= loss) continue;
       loss = attenuation;
       cutoff = (ridge ? 820 : wall ? 1450 : 3300) * (edge ? 1.5 : 1);
-      detour = edge ? 1.2 : 3.6;
+      // A one-sided gap pulls the residual direct image toward its visible edge.
+      const bias = Number(right) - Number(left);
+      edgeX = bias * dz * shoulder;
+      edgeZ = -bias * dx * shoulder;
+      const halfWidth = shoulder * d;
+      detour = edge ? Math.hypot(d * t, halfWidth) + Math.hypot(d * (1 - t), halfWidth) - d : 3.6;
       hard = Math.max(hard, this.surface(i) * 0.85);
     }
-    const result = { transmission: 1 - loss, cutoff, detour, hardness: clamp(hard, 0, 1) };
+    const result = { transmission: 1 - loss, cutoff, detour, edgeX, edgeZ, hardness: clamp(hard, 0, 1) };
     this.paths.set(key, result);
     return result;
   }

@@ -210,3 +210,56 @@ test('volley width follows apparent size and a full mix makes room for nearby im
     ['shell', 'tracer']
   );
 });
+
+test('wind shifts arrival while wet streets and accumulated snow change reflected energy', () => {
+  const weather = { enabled: true, windX: 0, windZ: 0, snowDepth: 0, wetness: 0 };
+  const hear = (change: Partial<typeof weather>) => propagation(ear, source, air, 0, { ...weather, ...change });
+  const calm = hear({});
+  const toward = hear({ windX: -14 });
+  const against = hear({ windX: 14 });
+  assert.ok(toward.delay < calm.delay && calm.delay < against.delay);
+  assert.equal(hear({ windX: 14, enabled: false }).delay, calm.delay);
+  const wet = hear({ wetness: 1 }),
+    snow = hear({ snowDepth: 1 });
+  assert.ok(snow.wet < calm.wet && calm.wet < wet.wet);
+  assert.ok(snow.airFreq < calm.airFreq && wet.stone > calm.stone);
+  assert.ok(calm.canyon > 0 && propagation(ear, { ...source, x: 120 }, air).canyon === 0);
+});
+
+test('a pair of hard walls provides opposing echoes and one second return, subject to visibility and openings', () => {
+  const size = 32;
+  const grid = new Uint8Array(size * size);
+  for (let i = 0; i < size; i++) {
+    grid[i * size + 6] = 1;
+    grid[i * size + 16] = 1;
+  }
+  let visibleTo = 64;
+  const view = {
+    localTeam: 0,
+    fog: { isWorldVisible: (x: number) => x < visibleTo },
+    map: { size, heights: new Float32Array(grid.length), biomes: new Uint8Array(grid.length) },
+    pathfinder: { buildingGrid: grid, propGrid: new Uint8Array(grid.length) },
+  } as unknown as AcousticView;
+  const field = new AcousticField();
+  const listener = { ...ear, x: 23, z: 23 };
+  const listen = (time: number, yaw = 0) => {
+    const here = { ...listener, yaw };
+    field.begin(view, false, here, time, 0);
+    return field.reflections(here, 23, 33);
+  };
+  const [first, second, cross] = listen(0);
+  assert.ok(first.pan * second.pan < 0);
+  assert.equal(cross.order, 2);
+  assert.ok(cross.delay > first.delay && cross.cutoff < second.cutoff && cross.gain < second.gain);
+  assert.ok(Math.abs(listen(0.1, Math.PI)[0].pan + first.pan) < 0.00001);
+  grid[14 * size + 16] = 0;
+  const throughOpening = listen(0.3);
+  assert.equal(throughOpening.filter((e) => e.order === 1).length, 1);
+  grid[14 * size + 16] = 1;
+  visibleTo = 30;
+  const obscured = listen(0.6);
+  assert.equal(obscured.length, 1);
+  assert.ok(obscured[0].pan < 0);
+  grid.fill(0);
+  assert.deepEqual(listen(0.9), []);
+});
