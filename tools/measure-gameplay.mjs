@@ -1,0 +1,144 @@
+/**
+ * node tools/measure-gameplay.mjs [duel|city|battle|ring] [--frames 390] [--seed 31781]
+ * Run the actual skirmish loop including live signage, the HUD, minimap and effects.
+ * Give the main callback 60 Hz timestamps, leaving the browser in charge of pacing.
+ * Results measure main-thread work. Use measure-render.mjs for GPU timings.
+ */
+import { parseArgs } from 'node:util';
+import {
+  cleanupSessionResources, findChromeBinary, getFreePort, launchChromeCdp,
+  openGame, runToolMain, startViteDevServer,
+} from './cdp-browser.mjs';
+
+const scenarios = {
+  duel: ['rustbasin', 2, 0],
+  city: ['blackout_megaplex', 2, 80],
+  battle: ['helios_commons', 6, 80],
+  ring: ['six_sector_ring', 6, 80],
+};
+
+// Only the local dev build is used here. Keep other RAF users on the browser
+// clock. Hold the next game callback at the boundaries so CDP round trips and
+// the end-of-run checksum cannot advance the simulated match.
+function installClock() {
+  localStorage.setItem('malfuture.introSettings.v1', JSON.stringify({ matchIntroMode: 'never' }));
+  const raf = window.requestAnimationFrame.bind(window);
+  let timestamp, remaining, done;
+  const rows = [];
+  window.playTest = {
+    run(count) {
+      rows.length = 0;
+      remaining = count;
+      return new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Game frame callback stalled or missing')), 30000 + 150 * count);
+        done = () => {
+          clearTimeout(timeout);
+          resolve(rows);
+        };
+      });
+    },
+  };
+  window.requestAnimationFrame = (callback) => {
+    if (callback.name !== 'frame') return raf(callback);
+    return raf((now) => {
+      if (remaining === undefined) {
+        timestamp = now;
+        return callback(now);
+      }
+      if (!remaining) return requestAnimationFrame(callback);
+      timestamp = (timestamp ?? now) + 1000 / 60;
+      const t = performance.now();
+      callback(timestamp);
+      const duration = performance.now() - t;
+      const metrics = window.__MALFUTURE__.getMetrics();
+      rows.push([duration, metrics.simMs, metrics.renderMs, metrics.perfGovernor?.level]);
+      if (--remaining === 0) done();
+    });
+  };
+}
+
+async function startMatch([mapId, players, extra], seed) {
+  const { matchConfig, deployArmies } = await import('/tools/bench/scenarios.mjs');
+  const api = window.__MALFUTURE__;
+  api.applySettings({ quality: 'high', perfGovernorEnabled: false });
+  api.startSkirmish({ ...matchConfig(players, mapId, true), seed });
+  api.skipIntro();
+  const sim = api.getSim();
+  if (sim.teams.length !== players || sim.map.seed !== seed) throw new Error('Unexpected match configuration');
+  deployArmies(sim, players, extra);
+  if (extra) api.jumpCamera(192, 192);
+  const units = sim.units.length;
+  await window.playTest.run(65);
+  if (api.getStateSummary().paused || sim.gameOver || api.getIntroState().active) throw new Error('Inactive match');
+  return { tick: sim.tick, units };
+}
+
+function distribution(values) {
+  if (!values.every(Number.isFinite)) throw new Error('Missing frame measurements');
+  values.sort((a, b) => a - b);
+  return {
+    mean: values.reduce((a, b) => a + b, 0) / values.length,
+    median: values[Math.ceil(values.length * 0.5) - 1],
+    p95: values[Math.ceil(values.length * 0.95) - 1],
+    p99: values[Math.ceil(values.length * 0.99) - 1],
+    max: values.at(-1),
+  };
+}
+
+async function browserMetrics(cdp) {
+  const { metrics } = await cdp.send('Performance.getMetrics');
+  return Object.fromEntries(metrics.map(({ name, value }) => [name, value]));
+}
+
+async function main() {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: { frames: { type: 'string', default: '390' }, seed: { type: 'string', default: '31781' } },
+  });
+  const [scenario = 'battle'] = positionals;
+  if (positionals.length > 1 || !Object.hasOwn(scenarios, scenario)) throw new Error('Choose duel, city, battle or ring');
+  const frames = Number(values.frames);
+  const seed = Number(values.seed);
+  if (!Number.isSafeInteger(frames) || frames <= 0 || frames % 3) throw new Error('Frame count must be a positive multiple of three');
+  if (!Number.isInteger(seed) || seed < 1 || seed > 0xffffffff) throw new Error('Use a positive 32-bit seed');
+  const chromePath = findChromeBinary();
+  if (!chromePath) throw new Error('Chrome or Chromium is required. Set CHROME_BIN to its path.');
+  const vite = await startViteDevServer(await getFreePort());
+  let chrome;
+  try {
+    chrome = await launchChromeCdp(chromePath, 1920, 1080, 'malfuture-gameplay-');
+    const { cdp } = chrome;
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + installClock.toString() + ')()' });
+    await openGame(cdp, vite.url);
+    const start = await cdp.eval('(' + startMatch.toString() + ')(' + JSON.stringify(scenarios[scenario]) + ',' + seed + ')');
+    await cdp.send('Performance.enable');
+    const before = await browserMetrics(cdp);
+    const rows = await cdp.eval('window.playTest.run(' + frames + ')');
+    const after = await browserMetrics(cdp);
+    const end = await cdp.eval(`(async () => {
+      const { computeSimCheckpointHash } = await import('/src/game/replayManager.ts');
+      const sim = window.__MALFUTURE__.getSim();
+      return { tick: sim.tick, units: sim.units.length, replay: computeSimCheckpointHash(sim) };
+    })()`);
+    if (end.tick !== start.tick + frames / 3 || rows.length !== frames || rows.some((row) => row[3] !== 0)) {
+      throw new Error('Unexpected simulation progress or graphics relief');
+    }
+    console.log(JSON.stringify({
+      scenario, seed, frames, start, end, userAgent: chrome.userAgent,
+      milliseconds: {
+        frameCallback: distribution(rows.map((row) => row[0])),
+        simulation: distribution(rows.map((row) => row[1])),
+        render: distribution(rows.map((row) => row[2])),
+        totalLayout: 1000 * (after.LayoutDuration - before.LayoutDuration),
+        totalStyle: 1000 * (after.RecalcStyleDuration - before.RecalcStyleDuration),
+        totalTasks: 1000 * (after.TaskDuration - before.TaskDuration),
+      },
+      layouts: after.LayoutCount - before.LayoutCount,
+      styleRecalculations: after.RecalcStyleCount - before.RecalcStyleCount,
+    }, null, 2));
+  } finally {
+    await cleanupSessionResources(chrome, vite);
+  }
+}
+
+runToolMain(main);

@@ -215,6 +215,33 @@ export async function cleanupSessionResources(chromeSession, viteServer) {
   if (viteServer) viteServer.proc.kill('SIGTERM');
 }
 
+export async function waitFor(cdp, expression, timeoutMs, label) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await cdp.eval(expression)) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+async function pressKey(cdp, key, code, keyCode) {
+  for (const type of ['keyDown', 'keyUp']) {
+    await cdp.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: keyCode });
+  }
+}
+
+export async function openGame(cdp, baseUrl) {
+  await cdp.send('Page.navigate', { url: `${baseUrl}/` });
+  await waitFor(cdp, `document.readyState === 'complete'`, 30000, 'page load');
+  // Dismiss the boot splash with a real key press, as a player does
+  const deadline = Date.now() + 30000;
+  while (!(await cdp.eval(`Boolean(window.__MALFUTURE__ && window.__MALFUTURE__.startSkirmish)`))) {
+    if (Date.now() > deadline) throw new Error('Timed out waiting for the game hooks');
+    await pressKey(cdp, 'Enter', 'Enter', 13);
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+
 // A same-origin page with no game loop, so the benchmark owns the simulation,
 // renderer and teardown. Only load source modules from our own local dev server.
 export async function runInLocalPage(fn, ...args) {
