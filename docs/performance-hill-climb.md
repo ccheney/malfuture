@@ -2,6 +2,52 @@
 
 This study starts at `67e502ac`. The [earlier performance study](performance.md) and [WebRTC codec comparison](multiplayer-performance.md) describe improvements already present in that revision. Their hardware and workloads differ from this run.
 
+## Release comparison
+
+The game code at `67e502ac` matches v1.5.0. Revision `fd98de3c` contains the performance changes in v1.5.1. On an Apple M5 Max, the same driver ran each match four times per build and engine, alternating which build ran first. Simulation time and p95 tick time both fell in all 80 pairs. Median total simulation time fell by 35.3–58.7% across the twenty comparisons. The 95th percentile tick took 33.8–48.5% less time. Processing multiplayer snapshots took 30.0–55.8% less time.
+
+In the Helios match with a buffered guest, six teams fielded up to 504 units. The p95 tick fell from 4.815 to 2.871 ms in Node and 3.931 to 2.380 ms in Bun. The guest ran at 60 Hz. Its own p95 update time fell from 0.364 to 0.240 ms in Node and 0.375 to 0.236 ms in Bun. These measurements cover CPU work without drawing or network delay. They do not estimate displayed FPS.
+
+The tables report medians for each build. Each total covers the full match. Each p95 is the median of four per-run percentiles. Compare a row with its own baseline because durations, seeds and player counts differ. Both offline matches have one idle human slot. The multiplayer scenarios use AI teams. Snapshot processing includes the host and guest work through receipt. Guest interpolation is timed separately.
+
+**Node v24.22.1**
+
+| Match | Simulation, ms | Change | p95 tick, ms | Change | Snapshot processing, ms | Change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rustbasin offline | 898 → 581 | −35.3% | 0.529 → 0.303 | −42.7% | — | — |
+| Helios offline | 2319 → 1218 | −47.5% | 1.327 → 0.827 | −37.7% | — | — |
+| Rustbasin duel | 1191 → 754 | −36.7% | 0.679 → 0.433 | −36.2% | 597 → 338 | −43.4% |
+| Helios, six teams | 2869 → 1390 | −51.5% | 1.674 → 1.011 | −39.6% | 1385 → 688 | −50.3% |
+| Blackout duel | 1224 → 719 | −41.3% | 0.694 → 0.423 | −39.1% | 591 → 311 | −47.4% |
+| Helios battle | 1830 → 854 | −53.4% | 5.345 → 3.284 | −38.6% | 790 → 485 | −38.6% |
+| Helios second seed | 2614 → 1243 | −52.4% | 4.810 → 2.760 | −42.6% | 1169 → 673 | −42.4% |
+| Helios with guest playback | 2681 → 1293 | −51.8% | 4.815 → 2.871 | −40.4% | 1135 → 642 | −43.4% |
+| Six Sector Ring | 2786 → 1266 | −54.6% | 5.210 → 2.829 | −45.7% | 1211 → 679 | −44.0% |
+| Helios, 12,000 ticks | 14675 → 6066 | −58.7% | 2.814 → 1.450 | −48.5% | 6856 → 3027 | −55.8% |
+
+**Bun 1.4.5**
+
+| Match | Simulation, ms | Change | p95 tick, ms | Change | Snapshot processing, ms | Change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rustbasin offline | 926 → 559 | −39.7% | 0.483 → 0.320 | −33.8% | — | — |
+| Helios offline | 2081 → 1103 | −47.0% | 1.237 → 0.752 | −39.2% | — | — |
+| Rustbasin duel | 1313 → 693 | −47.2% | 0.714 → 0.438 | −38.7% | 433 → 267 | −38.4% |
+| Helios, six teams | 2427 → 1278 | −47.4% | 1.513 → 0.899 | −40.6% | 972 → 577 | −40.6% |
+| Blackout duel | 1331 → 712 | −46.5% | 0.695 → 0.428 | −38.4% | 411 → 249 | −39.4% |
+| Helios battle | 1405 → 749 | −46.7% | 4.098 → 2.684 | −34.5% | 567 → 397 | −30.0% |
+| Helios second seed | 2120 → 1140 | −46.2% | 3.891 → 2.372 | −39.0% | 886 → 578 | −34.8% |
+| Helios with guest playback | 2192 → 1148 | −47.6% | 3.931 → 2.380 | −39.5% | 828 → 522 | −37.0% |
+| Six Sector Ring | 2279 → 1110 | −51.3% | 4.151 → 2.401 | −42.1% | 857 → 555 | −35.3% |
+| Helios, 12,000 ticks | 11488 → 5396 | −53.0% | 2.274 → 1.288 | −43.4% | 4863 → 2575 | −47.0% |
+
+Some pauses were too rare to affect p95. In the ordinary six-team Helios match in Node, the median of the slowest ticks after the first fell from 30.97 to 5.23 ms. The four original runs peaked between 30.6 and 31.4 ms after the first tick. All four updated runs stayed below 6 ms after that tick. The opening tick still cost 30.34 ms on this workload. In the smaller Rustbasin duel the opening tick went from 25.43 to 25.54 ms. In Bun, the slowest tick after startup in the offline duel rose from 2.41 to 2.97 ms by the same measure. The median time to save at the end of the ordinary six-team match rose from 4.07 to 6.14 ms in Bun. The driver takes only one save timing per game, outside the simulation and snapshot totals.
+
+State checks ran separately every 100 ticks. On each engine all 342 checkpoints over 34,200 ticks matched its own baseline, including saves, replay checksums, visibility, crystals, city traffic and the applicable guest state. The framed streams matched byte for byte across 16,845 snapshots per engine. The Node stream totaled 78,264,960 bytes and the Bun stream 78,038,415 bytes. Each engine is compared to its own reference. The simulation rate stays at 20 ticks per second.
+
+A separate test over an ordered WebRTC channel in Chrome received all 60 snapshots in each of two games, with one keyframe and 59 deltas per game. Both guest commands were acknowledged, no packets were rejected and the crystal amounts matched. The larger game started with 504 units. At tick 120 the host and guest each had 481. Reproduce with `node tools/smoke-webrtc.mjs` and `node tools/smoke-webrtc.mjs --stress`.
+
+The component studies below explain the changes. Their timings overlap. For example, skipping an unreachable order can save both a heap search and many terrain reads. Adding those savings would count some of the same work twice.
+
 ## What counts as a win
 
 Keep the fixed 20 Hz simulation, update order, complete AI and traffic, replay behavior, fog of war, visual quality and multiplayer protocol. Measure the expensive work in a real match, try a change, compare against the last accepted version and then check the combined result against the untouched game. A faster local operation can make the whole match slower.
@@ -22,7 +68,7 @@ cp tools/measure-match.mjs "$trial/tools/"
 bun build "$trial/tools/measure-match.mjs" --target=node --outfile="$trial/before.mjs"
 bun build tools/measure-match.mjs --target=node --outfile="$trial/after.mjs"
 node tools/compare-matches.mjs "$trial/before.mjs" "$trial/after.mjs" \
-  --runs 6 --scenarios offline,offlineSix,duel,six,city,battle,battle2,playback,ring,late --json > "$trial/results.json"
+  --runs 4 --scenarios offline,offlineSix,duel,six,city,battle,battle2,playback,ring,late --json > "$trial/results.json"
 ```
 
 The comparison alternates process order and checks all untimed results on every run. It stops at the first divergence. Compare each engine against its own baseline. Replace `node` with `bun` to exercise JavaScriptCore. The binary run includes application framing, reconstruction and guest application on one computer. It does not measure WebRTC latency. `--offline` omits replication. A direct run without either mode retains the historical JSON path.
@@ -33,7 +79,7 @@ The simulation measurements include the first step in all totals and percentiles
 
 The packet-only scenarios feed snapshots to the guest without running its frame loop. This stresses receipt and can fill the effect queues. The `playback` scenario uses the same army and seed as `battle2` and polls the send throttle at 60 Hz. It retains snapshot history, runs the real guest buffer and interpolation, ages visual effects and checks guest visuals. All arrivals are immediate and acknowledgments are assumed to succeed. The `client` and `clientP95` metrics measure total and p95 guest update time excluding rendering and receipt. The fixed frame clock changes the packet schedule, so compare each scenario with itself.
 
-For a separate correctness pass, use `node tools/compare-matches.mjs "$trial/before.mjs" "$trial/after.mjs" --runs 1 --scenarios offline,playback,late --hash-every 100`. At each checkpoint the driver compares saves, replay checksums, raw crystal layers, crystal textures and instances, current fog grids and textures, traffic and buffered guest poses. Saves alone lose the distinction between currently visible and previously explored terrain. Checkpoints can affect garbage collection, so leave them out of timing runs.
+For a separate correctness pass, repeat the comparison with `--runs 1 --hash-every 100` and a different output file. Keep the same ten scenarios. At each checkpoint the driver compares saves, replay checksums, raw crystal layers, crystal textures and instances, current fog grids and textures, traffic and buffered guest poses. Saves alone lose the distinction between currently visible and previously explored terrain. Checkpoints can affect garbage collection, so leave them out of timing runs.
 
 ### Isolating pathfinding
 
