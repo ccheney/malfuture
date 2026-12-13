@@ -1,0 +1,320 @@
+import assert from 'node:assert/strict';
+import { test } from 'vite-plus/test';
+import { AI_DIFFICULTIES, SIM_DT, UNITS } from '../src/game/config.js';
+import { assaultPower, chooseBaseAssault } from '../src/game/ai/baseAssault.js';
+import {
+  AIPerception,
+  type AIBuildingState,
+  type AISimulationLike,
+  type AIUnitState,
+  type KnownGarrison,
+} from '../src/game/ai/perception.js';
+import type { AICommander } from '../src/game/ai.js';
+import { Simulation } from '../src/game/simulation.js';
+import { handleInteractiveMapPlays } from '../src/game/ai/mapTactics.js';
+import { AISquadCommander } from '../src/game/ai/squadCommander.js';
+import { AIUtilityBrain } from '../src/game/ai/utilityBrain.js';
+
+function building(id: number, team: number, x: number, type = 'yard'): AIBuildingState {
+  return { id, type, team, x, z: 40, tx: x / 2, tz: 20, w: 4, h: 4, hp: 900, maxHp: 900 };
+}
+
+function squad(team: number, type: string, count: number, x: number): AIUnitState[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: team * 10_000 + x * 20 + i,
+    team,
+    type,
+    hp: 300,
+    maxHp: 300,
+    x: x + (i % 3),
+    z: 40 + Math.floor(i / 3),
+    weapon: UNITS[type].weapon,
+    state: 'IDLE',
+  }));
+}
+
+function battlefield() {
+  const home = building(1, 0, 40);
+  const fortified = building(2, 1, 126);
+  const exposed = building(3, 2, 212);
+  const army = squad(0, 'tank', 6, 53);
+  const moves: Array<{ ids: number[]; x: number; attackMove?: boolean; queue?: boolean }> = [];
+  const attacks: Array<{ ids: number[]; target: number | string }> = [];
+  const sim: AISimulationLike = {
+    time: 700,
+    gameMode: 'skirmish',
+    teams: [1, 2, 3, 4, 5, 6].map((allianceTeam) => ({ allianceTeam })),
+    // Team 4's closer yard and the extra defenders at x=215 are hidden.
+    fog: { isWorldVisible: (x) => x > 35 && x < 215 },
+    buildings: [home, fortified, exposed, building(4, 4, 34), building(5, 1, 130, 'artillery')],
+    units: [
+      ...army,
+      ...squad(1, 'tank', 10, 123),
+      ...squad(2, 'tank', 7, 209),
+      ...squad(2, 'siege', 12, 215),
+      ...squad(3, 'tank', 12, 189),
+      ...squad(5, 'harvester', 1, 94),
+    ],
+    issueMove: (ids, x, _z, opts) => moves.push({ ids, x, ...opts }),
+    issueAttack: (ids, target) => attacks.push({ ids, target }),
+  };
+  const perception = new AIPerception(sim, 0, AI_DIFFICULTIES.hard);
+  const cmd = new AISquadCommander(sim, 0, AI_DIFFICULTIES.hard);
+  const brain = new AIUtilityBrain(0, 'ironbloom', AI_DIFFICULTIES.hard, 743);
+  return { sim, home, exposed, army, perception, cmd, brain, moves, attacks };
+}
+
+test('a six-player assault compares forces at one known base, including its allies', () => {
+  const { sim, home, exposed, army, perception, brain } = battlefield();
+  const snap = perception.perceive();
+  assert.ok(snap);
+  const power = assaultPower(army);
+  const plan = (difficulty: string) => chooseBaseAssault(sim, 0, snap, home, power, difficulty);
+  assert.equal(plan('hard')?.target.id, exposed.id);
+  assert.equal(plan('hard')?.canContest, true, 'six tanks can risk facing seven on Hard');
+  assert.equal(plan('normal')?.canContest, false);
+  assert.equal(brain.evaluate(sim, snap).shouldAttackWave, true);
+  assert.equal(assaultPower([...army, ...squad(0, 'dropship', 4, 16), ...squad(0, 'interceptor', 3, 66)]), power);
+  // Team 3's nearby armor only counts once it actually defends team 2.
+  assert.ok(sim.teams);
+  sim.teams[3].allianceTeam = sim.teams[2].allianceTeam;
+  assert.equal(plan('hard')?.canContest, false);
+});
+
+test('a small incursion draws a local response while the armored column continues to a remembered yard', () => {
+  const { sim, home, exposed, army, perception, cmd, brain, attacks, moves } = battlefield();
+  const reserve = squad(0, 'droid', AI_DIFFICULTIES.hard.garrisonReserve, 40);
+  const [raider] = squad(1, 'droid', 1, 44);
+  sim.units?.push(...reserve, raider);
+  perception.perceive();
+  sim.fog = { isWorldVisible: (x) => x > 35 && x < 60 };
+  const snap = perception.perceive(true);
+  assert.ok(snap?.underAttack);
+  const goal = brain.evaluate(sim, snap);
+  cmd.waveTimer = 90;
+  cmd._handleDefense([home], snap.myUnits, [raider], snap, null, home);
+  assert.equal(attacks[0].target, raider.id);
+  assert.equal(attacks[0].ids.length, 2);
+  cmd._handleAttackWaves({}, snap.myUnits, sim.fog, snap, null, goal, home);
+  assert.equal(moves[0]?.attackMove, false, 'move through incidental opposition on the approach');
+  assert.equal(moves[1]?.x, exposed.x);
+  assert.equal(moves[1].attackMove, true);
+  assert.equal(moves[1].queue, true);
+  assert.deepEqual(new Set(moves[0].ids), new Set(army.map((u) => u.id)));
+  assert.equal(attacks.length, 1, 'only the live raider can receive a direct attack');
+  cmd._handleAttackWaves({}, snap.myUnits, sim.fog, snap, null, goal, home);
+  assert.equal(moves.length, 2, 'respect wave cooldown');
+});
+
+test('a smaller Hard group can break a long pause against an unguarded base, but not against a defended one', () => {
+  const { sim, home, exposed, cmd, perception, moves } = battlefield();
+  const troops = [...squad(0, 'tank', 2, 55), ...squad(0, 'droid', 5, 44)];
+  sim.buildings = [home, exposed];
+  sim.units = [...troops, ...squad(2, 'tank', 2, 211)];
+  const launch = (cooldowns: number) => {
+    cmd.waveTimer = cooldowns * cmd.waveCooldownSec;
+    cmd._handleAttackWaves({}, troops, null, perception.perceive(true), null, null, home);
+  };
+  launch(3);
+  assert.equal(moves.length, 0);
+  sim.units = troops;
+  sim.time = 720;
+  launch(2);
+  assert.equal(moves.length, 0);
+  launch(3);
+  assert.equal(moves.at(-1)?.x, exposed.x);
+  assert.equal(moves.at(-1)?.ids.length, 5);
+});
+
+test('Easy waits through its grace period and can then send a modest group at a soft target', () => {
+  const { sim, home, exposed, perception, moves } = battlefield();
+  const easy = new AISquadCommander(sim, 0, AI_DIFFICULTIES.easy);
+  const troops = squad(0, 'droid', 7, 52);
+  sim.units = troops;
+  sim.buildings = [home, exposed];
+  const snap = perception.perceive();
+  assert.ok(snap);
+  const update = () => {
+    easy.waveTimer = 180;
+    easy._handleAttackWaves({}, troops, null, snap, null, null, home);
+  };
+  sim.time = AI_DIFFICULTIES.easy.attackGraceSec - 1;
+  update();
+  assert.equal(moves.length, 0);
+  sim.time = 500;
+  update();
+  assert.equal(moves.at(-1)?.x, exposed.x);
+  assert.equal(moves.at(-1)?.ids.length, 5);
+});
+
+test('a large attack can recall nearby reinforcements while the base is threatened', () => {
+  const { sim, home, army, perception, cmd, brain, moves } = battlefield();
+  const incoming = squad(1, 'tank', 10, 44);
+  sim.units?.push(...incoming);
+  army[0].state = 'ATTACK_MOVE';
+  cmd.lastWaveIds.add(army[0].id);
+  const snap = perception.perceive();
+  assert.ok(snap);
+  cmd.waveTimer = 90;
+  cmd._handleDefense([home], army, incoming, snap, null, home);
+  assert.equal(cmd.activeDefendingIds.size, army.length);
+  assert.equal(cmd.lastWaveIds.size, 0);
+  cmd._handleAttackWaves({}, army, null, snap, null, brain.evaluate(sim, snap), home);
+  assert.equal(moves.length, 0);
+});
+
+test('focus fire stays on each front and leaves marching attack orders intact', () => {
+  const { cmd, home, attacks } = battlefield();
+  const left = squad(0, 'tank', 3, 58);
+  const right = squad(0, 'tank', 3, 198);
+  const marching = squad(0, 'tank', 3, 64);
+  for (const u of marching) {
+    cmd.lastWaveIds.add(u.id);
+    u.state = 'ATTACK_MOVE';
+    u.moveGoal = { x: 210, z: 40 };
+  }
+  const [a] = squad(2, 'droid', 1, 66);
+  const [b] = squad(1, 'tank', 1, 208);
+  cmd._handleFocusFireAndKiting([...left, ...right, ...marching], { units: [a, b], buildings: [] }, null, home);
+  assert.deepEqual(attacks, [
+    { ids: left.map((u) => u.id), target: a.id },
+    { ids: right.map((u) => u.id), target: b.id },
+  ]);
+});
+
+test('infantry stay out of an evacuated ruin until repairs and the nearby threat have cleared', () => {
+  const { sim, cmd, home, perception } = battlefield();
+  const ruin: KnownGarrison = {
+    id: 12,
+    type: 'fortified_ruin',
+    x: 46,
+    z: 40,
+    owner: 0,
+    occupantCount: 1,
+    maxOccupants: 4,
+    hp: 10,
+    maxHp: 100,
+    destroyed: false,
+    lastSeen: 700,
+  };
+  const orders: string[] = [];
+  sim.executeNetCommand = (_team, command) => {
+    orders.push(command);
+    return true;
+  };
+  const reserve = squad(0, 'droid', 1, 46);
+  const update = () =>
+    cmd._handleGarrisons(reserve, { ...perception.perceive(true), knownGarrisons: [ruin] }, null, home);
+  update();
+  ruin.occupantCount = 0;
+  ruin.owner = -1;
+  update();
+  const [flamer] = squad(2, 'flamer', 1, 50);
+  sim.units?.push(flamer);
+  ruin.hp = 100;
+  update();
+  assert.deepEqual(orders, ['ungarrison']);
+  sim.units?.pop();
+  sim.time = 706;
+  update();
+  assert.deepEqual(orders, ['ungarrison', 'garrison']);
+});
+
+test('an exposed carrier attracts nearby interceptors and loses them on escape', () => {
+  const { cmd, sim, home, army, attacks, perception } = battlefield();
+  const [carrier] = squad(2, 'scout', 1, 197);
+  sim.relics = { relics: [{ id: 7, x: 197, z: 40, carrierId: carrier.id, carrierTeam: 2, exposed: true }] };
+  const snap = perception.perceive();
+  assert.ok(snap);
+  cmd._handleRelicReturnAndIntercept([home], army, [carrier], snap);
+  assert.equal(attacks.length, 0, 'slow vehicles cannot catch a scout across the map');
+  const local = squad(0, 'tank', 4, 191);
+  const combined = [...army, ...local];
+  cmd._handleRelicReturnAndIntercept([home], combined, [carrier], snap);
+  assert.deepEqual(new Set(attacks[0].ids), new Set(local.map((u) => u.id)));
+  for (const u of local) u.attackTargetId = carrier.id;
+  local[0].attackTargetId = 99;
+  const stopped: number[] = [];
+  sim.executeNetCommand = (_team, order, payload) => {
+    if (order === 'stop') stopped.push(...(payload?.unitIds as number[]));
+    return true;
+  };
+  carrier.x += 60;
+  cmd._pruneState(combined, [home], [carrier], snap);
+  assert.deepEqual(new Set(stopped), new Set(local.slice(1).map((u) => u.id)));
+  assert.equal(cmd.relicAssignments.size, 0);
+});
+
+test('a passing train draws local idle fire without pulling a marching army off course', () => {
+  const { sim, home, army, perception } = battlefield();
+  const train = { x: 58, z: 40, hp: 500 };
+  sim.worldMechanics = { maglev: { active: true, train, waystations: [{ id: 34, x: 126, z: 40, owner: 1 }] } };
+  const snap = perception.perceive();
+  assert.ok(snap);
+  const commands: { order: string; ids: number[] }[] = [];
+  sim.executeNetCommand = (_team, order, payload) => {
+    commands.push({ order, ids: payload?.unitIds as number[] });
+    return true;
+  };
+  army[0].state = 'ATTACK_MOVE';
+  const update = () => handleInteractiveMapPlays(sim, 0, army, snap, home, (t) => t > 0);
+  const ids = update().maglevAttackUnitIds;
+  assert.equal(ids.length, 3);
+  assert.ok(!ids.includes(army[0].id));
+  for (const u of army) if (ids.includes(u.id)) u.attackTargetId = 'maglev:train';
+  update();
+  train.x += 60;
+  update();
+  assert.deepEqual(commands, [
+    { order: 'attackTarget', ids },
+    { order: 'stop', ids },
+  ]);
+});
+
+test('a Hard mixed column reaches and destroys an unprotected scouted base after meeting its scouts', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', difficulty: 'hard', seed: 90210, aiFaction: 'ironbloom' });
+  const target = sim.buildings.find((b) => b.team === 0 && b.type === 'yard')!;
+  const home = sim.buildings.find((b) => b.team === 1 && b.type === 'yard')!;
+  const commander = sim.aiControllers[0] as AICommander;
+  // A deployed column 60 world units outside the target, with the enemy
+  // yard observed by a scout who immediately withdraws.
+  const a = Math.atan2(target.z - home.z, target.x - home.x);
+  const types = [
+    'tank',
+    'tank',
+    'rocket',
+    'siege',
+    'railgun',
+    'tank',
+    'rocket',
+    'siege',
+    'tank',
+    'gunship',
+    'tank',
+    'tank',
+  ];
+  const column = types.map((type, i) =>
+    sim.spawnUnit(
+      1,
+      type,
+      target.x - 60 * Math.cos(a) + (i % 4) * 2,
+      target.z - 60 * Math.sin(a) + Math.floor(i / 4) * 2
+    )!
+  );
+  const scout = sim.spawnUnit(1, 'scout', target.x + 8, target.z - 3)!;
+  sim.time = 660;
+  sim._updateFog();
+  commander.perception.perceive(true);
+  commander.squads.waveTimer = 90;
+  sim.issueMove(scout.id, home.x, home.z);
+  let peak = 0;
+  for (let i = 0; i < 100 / SIM_DT && !sim.gameOver; i++) {
+    sim.step(SIM_DT);
+    if (i % 20 === 0) {
+      const close = column.filter((u) => u.hp > 0 && Math.hypot(u.x - target.x, u.z - target.z) <= 40);
+      peak = Math.max(peak, close.length);
+    }
+  }
+  assert.ok(peak >= 5, 'the actual troops arrive together');
+  assert.equal(sim.winner, 1);
+});

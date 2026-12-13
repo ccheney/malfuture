@@ -578,18 +578,20 @@ test('AI full-feature coverage & 5-faction strategic variety: silo T2 upgrades, 
     `garrison:${garrison.id}`,
     'Purge Trooper actively targets enemy-occupied garrison to flush it'
   );
+  // Isolate the visible refinery from competing objectives. Depending on the terrain,
+  // the same sight radius can include a higher-priority yard or a neutral substation.
+  const knownRefinery = must(tacSnap?.knownEnemyBuildings.get(enemyRef.id));
   squad._handleSappers(
     tacSim.teams[1] as any,
     tacSim.buildings.filter((b) => b.team === 1) as any,
     [sapper] as any,
-    tacSnap,
+    { ...tacSnap, knownEnemyBuildings: new Map([[enemyRef.id, knownRefinery]]), knownLandmarks: [] },
     null,
     { x: home1.x, z: home1.z }
   );
-  assert.ok(
-    sapper.state === 'CAPTURING' || sapper.state === 'MOVING' || sapper.captureTargetId === enemyRef.id,
-    `Sapper engages exposed enemy refinery for capture (state=${sapper.state}, target=${sapper.captureTargetId})`
-  );
+  assert.equal(sapper.engineerTargetId, enemyRef.id);
+  for (let i = 0; i < 5 / SIM_DT && enemyRef.team === 0; i++) tacSim.step(SIM_DT);
+  assert.equal(enemyRef.team, 1, 'the sapper must actually capture the exposed refinery');
 });
 
 test('3-zone gradient VTX crystal distribution: base accent pockets, mid-map contested pockets, and richest central fields', () => {

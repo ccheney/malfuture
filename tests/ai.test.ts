@@ -68,11 +68,15 @@ test('AI skirmish on the played rustbasin map: sixth AI unit by tick 3800, econo
       const homeLandmarks = worldMech(sim).techLandmarks.filter(
         (lm) => Math.hypot(lm.x - neWorld.x, lm.z - neWorld.z) <= 48
       );
+      const home = sim.getInfluenceSources(1);
+      const patrol = strat(sim).ugvPatrol;
       const earlyRushers = sim.units.filter(
         (u) =>
           u.team === 1 &&
           u.type !== 'harvester' &&
+          u.type !== 'salvager' &&
           Math.hypot(u.x - neWorld.x, u.z - neWorld.z) > 28 &&
+          !(patrol.isOnPatrol(u.id) && home.some((s) => Math.hypot(u.x - s.x, u.z - s.z) <= s.radiusWorld)) &&
           !homeLandmarks.some((lm) => Math.hypot(u.x - lm.x, u.z - lm.z) <= 8)
       );
       assert.equal(earlyRushers.length, 0, 'AI must respect opening grace period before rushing');

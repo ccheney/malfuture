@@ -11,7 +11,8 @@
  *    The AI never changes a diplomatic stance or posts a bounty: diplomacy is between humans only.
  */
 
-import { FACTIONS, resolveUnitDef } from '../config.js';
+import { FACTIONS } from '../config.js';
+import { assaultPower, chooseBaseAssault, hasAssaultForce, rampedWaveSize } from './baseAssault.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { DOCTRINES, DIRECTIVES, MARKET_BASE_PRICE, getWonderStageCost } from '../strategySystem.js';
 import { vitrixRecovery } from './workforce.js';
@@ -526,30 +527,7 @@ export class AIUtilityBrain {
   }
 
   _estimateArmyPower(units: AIUnitState[]): number {
-    let power = 0;
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u || u.hp <= 0 || u.isDecoy || u.type === 'harvester' || u.type === 'mcv') continue;
-      const def = resolveUnitDef(u.type, this.factionId);
-      const effMaxHp = Math.max(1, u.maxHp || def?.hp || 100);
-      const hpRatio = clamp(u.hp / effMaxHp, 0.2, 1.0);
-      const shieldBonus = u.shieldHp && u.shieldHp > 0 ? 1 + 0.25 * clamp(u.shieldHp / effMaxHp, 0, 0.5) : 1.0;
-      const scrapBonus = u.scrapTier && u.scrapTier > 0 ? 1 + Math.min(2, u.scrapTier) * 0.12 : 1.0;
-      const tierWeight =
-        u.type === 'leviathan'
-          ? 5.5
-          : u.type === 'railgun' || u.type === 'siege' || u.type === 'gunship'
-            ? 2.4
-            : u.type === 'tank' || u.type === 'skimmer' || u.type === 'swarmer' || u.type === 'empwalker'
-              ? 1.6
-              : u.type === 'scout'
-                ? (def?.hp || 265) >= 300
-                  ? 0.9
-                  : 0.75
-                : 1.0;
-      power += tierWeight * hpRatio * shieldBonus * scrapBonus;
-    }
-    return power;
+    return assaultPower(units);
   }
 
   _estimateObservedThreatPower(snap: Partial<AIPerceptionSnapshot> | null | undefined): number {
@@ -1089,21 +1067,9 @@ export class AIUtilityBrain {
     const captureObjectives = clamp((0.12 + objPressure) * objReadiness * w.captureObjectives, 0, 1.45);
 
     const openerMod = OPENER_MODIFIERS[this.openerId] || OPENER_MODIFIERS.balanced;
-    // 5. Launch Attack (STRICT anti-trickle: requires full wave readiness & grace elapsed, unless enemy victory countdown or Siege Clock emergency triggers allInPush)
+    // 5. Production targets grow over time. Armored columns can meet them with fewer troops.
     const baseMinWave = Math.max(6, this.diffConfig.minWaveSize ?? 8);
-    // Ramp wave size purely by match time (never prematurely jumping when total army includes defenders/escorts).
-    const isHighAggroDiff = this.difficulty === 'hard' || this.difficulty === 'brutal' || this.difficulty === 'unfair';
-    let rampedBaseWave: number;
-    if (isHighAggroDiff) {
-      const lateCap = this.difficulty === 'hard' ? 16 : this.difficulty === 'brutal' ? 20 : 22;
-      const waveRampFrac = time < 210 ? 1.0 : time < 360 ? 1.32 : 1.66;
-      rampedBaseWave = Math.min(lateCap, Math.max(baseMinWave, Math.round(baseMinWave * waveRampFrac)));
-    } else if (baseMinWave > 10) {
-      const waveRampFrac = time < 210 ? 0.85 : time < 360 ? 1.0 : 1.25;
-      rampedBaseWave = Math.min(16, Math.max(8, Math.round(baseMinWave * waveRampFrac)));
-    } else {
-      rampedBaseWave = baseMinWave;
-    }
+    const rampedBaseWave = rampedWaveSize(baseMinWave, this.difficulty, time);
     let targetWaveSize = Math.max(
       6,
       Math.round(rampedBaseWave + (this.personality.waveSizeDelta || 0) + (openerMod.waveDelta || 0))
@@ -1122,7 +1088,21 @@ export class AIUtilityBrain {
           )
         : baseAttackGrace;
     const myPower = this._estimateArmyPower(combatUnits);
-    const enemyPower = Math.max(4, this._estimateObservedThreatPower(snap));
+    const canAttackBase =
+      (!sim?.gameMode || sim.gameMode === 'skirmish') &&
+      !siegeCtx &&
+      !allInPush &&
+      !nom?.active &&
+      !doomsdayActive &&
+      time >= attackGraceSec &&
+      hasAssaultForce(readyCombatCount, myPower, targetWaveSize, this.difficulty);
+    const home = myBuildings.find((b) => b.type === 'yard') || myBuildings[0] || combatUnits[0];
+    const objective =
+      canAttackBase && home
+        ? chooseBaseAssault(sim, this.teamId, snap, home, myPower, this.difficulty, crisisState.enemyTeam)
+        : null;
+    const assaultReady = objective ? objective.canContest : readyCombatCount >= targetWaveSize;
+    const enemyPower = Math.max(4, objective?.opposition ?? this._estimateObservedThreatPower(snap));
     const powerRatio = myPower / enemyPower;
 
     let launchRaw = 0.04;
@@ -1130,7 +1110,7 @@ export class AIUtilityBrain {
       launchRaw = 0.02;
     } else if (allInPush) {
       launchRaw = readyCombatCount >= 4 ? 1.28 : 0.78;
-    } else if (readyCombatCount >= targetWaveSize && time >= attackGraceSec) {
+    } else if (assaultReady && time >= attackGraceSec) {
       const sizeBonus = clamp((readyCombatCount - targetWaveSize) / Math.max(4, targetWaveSize), 0, 0.4);
       const ratioScore = clamp((powerRatio - 0.55) * 0.65, 0.12, 0.72);
       const clockUrgencyBoost = siegeRole === 'attacker' && siegeCtx ? 0.16 + siegeCtx.urgency * 0.36 : 0;
@@ -1208,7 +1188,9 @@ export class AIUtilityBrain {
       defendHome: clamp(defendHome * openerMod.defend, 0, 1.5),
       expandEconomy: clamp(expandEconomy * openerMod.expand, 0, 1.45),
       techUp: clamp(techUp * openerMod.tech, 0, 1.35),
-      captureObjectives,
+      // A crowded map can saturate the generic objective score permanently.
+      // Give a scouted, viable push priority over routine pickups.
+      captureObjectives: objective?.canContest && !powerShortage ? captureObjectives * 0.6 : captureObjectives,
       launchAttack,
       harassHarvesters,
       advanceWonder,
@@ -1232,7 +1214,7 @@ export class AIUtilityBrain {
         ? false
         : allInPush
           ? readyCombatCount >= Math.min(4, targetWaveSize)
-          : readyCombatCount >= targetWaveSize && time >= attackGraceSec && !shouldDefend && launchAttack >= 0.45;
+          : assaultReady && time >= attackGraceSec && !shouldDefend && (objective?.canContest || launchAttack >= 0.45);
 
     this.lastGoal = {
       topGoal,

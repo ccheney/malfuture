@@ -1317,7 +1317,7 @@ function getMovementClass(u: AIUnitState, def: UnitDef | undefined): string {
   return 'ground';
 }
 
-function computeUnitThreatValue(u: AIUnitState, def: UnitDef | undefined): number {
+export function computeUnitThreatValue(u: AIUnitState, def: UnitDef | undefined): number {
   const base = UNIT_THREAT_WEIGHTS[u.type] ?? Math.max(0.6, ((def?.cost || 300) + (def?.alloyCost || 0) * 1.5) / 260);
   const maxHp = Math.max(1, u.maxHp || def?.hp || 100);
   const hpFrac = clamp((u.hp ?? maxHp) / maxHp, 0, 1);

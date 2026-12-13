@@ -124,7 +124,6 @@ function observeSecond() {
     for (const role of ['harvester', 'salvager']) {
       tr.peakWorkers[role] = Math.max(tr.peakWorkers[role], workers[tr.id][role]);
     }
-    if (homes[tr.id].hp <= 0 || homes[tr.id].team !== tr.id) tr.yardLostSec ??= seconds();
     // Count bodies actually present around a live enemy yard, not issued orders.
     const count = Math.max(...visitors[tr.id]);
     tr.biggestPush = Math.max(tr.biggestPush, count);
@@ -153,6 +152,11 @@ while (sim.tick < ticks && !sim.gameOver) {
   timing.push(performance.now() - start);
   peakUnits = Math.max(peakUnits, sim.units.length);
   peakProjectiles = Math.max(peakProjectiles, sim.projectiles.length);
+  // Losing the local yard can end the game between whole-second observations.
+  for (const tr of teams) {
+    const yard = homes[tr.id];
+    if (yard.hp <= 0 || yard.team !== tr.id) tr.yardLostSec ??= seconds();
+  }
   if (sim.tick % SIM_TICK_HZ === 0) observeSecond();
   if (sim.tick % (300 * SIM_TICK_HZ) === 0 && !sim.gameOver && sim.tick < ticks) {
     checkpoints.push({ seconds: seconds(), teams: report() });
