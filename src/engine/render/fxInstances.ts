@@ -10,6 +10,21 @@ const STRIDE = FX_QUAD_FLOATS * Float32Array.BYTES_PER_ELEMENT;
 const UVS = Float32Array.of(0, 0, 1, 0, 1, 1, 0, 1);
 const INDICES = Uint16Array.of(0, 1, 2, 0, 2, 3);
 
+const REVERSED_INDICES = Uint16Array.of(0, 3, 2, 0, 2, 1);
+
+/** Bind the four unit corners and two triangles to the current VAO. */
+export function bindQuadCorners(gl: WebGL2RenderingContext, location: number, reversed = false) {
+  const uv = gl.createBuffer();
+  const indices = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, uv);
+  gl.bufferData(gl.ARRAY_BUFFER, UVS, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(location);
+  gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, reversed ? REVERSED_INDICES : INDICES, gl.STATIC_DRAW);
+  return { uv, indices };
+}
+
 export class FxQuads {
   count = 0;
   data = new Float32Array(FX_QUAD_FLOATS * 256);
@@ -97,16 +112,11 @@ export class FxQuadBatch {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.vao = gl.createVertexArray();
-    this.uv = gl.createBuffer();
-    this.indices = gl.createBuffer();
-    this.instances = gl.createBuffer();
     gl.bindVertexArray(this.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.uv);
-    gl.bufferData(gl.ARRAY_BUFFER, UVS, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, INDICES, gl.STATIC_DRAW);
+    const corners = bindQuadCorners(gl, 0);
+    this.uv = corners.uv;
+    this.indices = corners.indices;
+    this.instances = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
     // A zeroed row allows warmup with the live vertex layout before emission.
     gl.bufferData(gl.ARRAY_BUFFER, this.capacity, gl.DYNAMIC_DRAW);

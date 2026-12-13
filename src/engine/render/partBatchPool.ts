@@ -51,6 +51,66 @@ export function uploadBufferSlice(gl: WebGL2RenderingContext, data: Float32Array
   }
 }
 
+/** Compare packed rows against the last GPU upload, including signed zero. */
+export class InstanceBuffer {
+  buffer: WebGLBuffer | null = null;
+  private resident?: Uint32Array;
+  private sourceRange?: Uint32Array;
+  private written = 0;
+
+  upload(
+    gl: WebGL2RenderingContext,
+    data: Float32Array,
+    bits: Uint32Array,
+    floats: number,
+    stride: number,
+    capacity: number
+  ): void {
+    let previous = this.resident;
+    let start = 0;
+    let end = floats;
+    if (!previous || previous.length < capacity) {
+      if (!this.buffer) this.buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+      previous = this.resident = new Uint32Array(capacity);
+      this.written = 0;
+      gl.bufferData(gl.ARRAY_BUFFER, previous.byteLength, gl.DYNAMIC_DRAW);
+    } else {
+      // Compare packed bits, including signed zero. A shortened list needs
+      // only a different draw count if its entire prefix is still resident.
+      const limit = Math.min(this.written, floats);
+      while (start < limit && previous[start] === bits[start]) start++;
+      if (start === floats) return;
+      if (floats <= this.written) {
+        while (end > start && previous[end - 1] === bits[end - 1]) end--;
+      }
+      start -= start % stride;
+      end = Math.ceil(end / stride) * stride;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    }
+    // Native copies pay off above a few rows. Reuse the view while the span
+    // and backing storage match, including when packing from shared scratch.
+    if (start === 0 && end === bits.length) {
+      previous.set(bits);
+    } else if (end - start >= 64) {
+      let range = this.sourceRange;
+      if (
+        !range ||
+        range.buffer !== bits.buffer ||
+        range.byteOffset !== bits.byteOffset + start * Uint32Array.BYTES_PER_ELEMENT ||
+        range.length !== end - start
+      ) {
+        this.sourceRange = range = bits.subarray(start, end);
+      }
+      previous.set(range, start);
+    } else {
+      for (let i = start; i < end; i++) previous[i] = bits[i];
+    }
+    this.written = Math.max(this.written, floats);
+    uploadBufferSlice(gl, data, end - start, start);
+  }
+}
+
 export function canUseHardwareInstancing(gl: WebGL2RenderingContext | null | undefined): boolean {
   return Boolean(
     gl &&
