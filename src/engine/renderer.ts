@@ -315,7 +315,8 @@ export class ComicRenderer {
   _influencePixels: Uint8Array;
   quad: FullscreenQuadLike;
   fxBatch: FxQuadBatch;
-  _fxBuf: FxQuads;
+  readonly _fxBuf = new FxQuads();
+  readonly _pushFxQuadRaw = this._fxBuf.emit;
   shadowDepthTex: WebGLTexture | null = null;
   shadowFbo: WebGLFramebuffer | null = null;
   gbuffer: GBufferTargets | null;
@@ -546,7 +547,6 @@ export class ComicRenderer {
     // Fullscreen quad & dynamic FX batch (65k verts supports huge buzzing drone swarm clouds)
     this.quad = createFullscreenQuad(gl);
     this.fxBatch = new FxQuadBatch(gl);
-    this._fxBuf = new FxQuads();
 
     // Shadow FBO (2048x2048)
     this._initShadowMap();

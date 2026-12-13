@@ -2365,7 +2365,7 @@ export class Wave2Renderer extends SubRendererBase<
     skipDepth = 0
   ): void {
     SubRender.emitFxGroundLine(
-      this._pushFxQuadRaw.bind(this),
+      this._pushFxQuadRaw,
       ax,
       ay,
       az,
@@ -2397,7 +2397,7 @@ export class Wave2Renderer extends SubRendererBase<
     skipDepth = 0
   ): void {
     SubRender.emitFxBeamRibbon(
-      this._pushFxQuadRaw.bind(this),
+      this._pushFxQuadRaw,
       ax,
       ay,
       az,

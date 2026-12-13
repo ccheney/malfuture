@@ -1528,7 +1528,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     mode = 0.0
   ): void {
     SubRender.emitFxGroundLine(
-      this._pushFxQuadRaw.bind(this),
+      this._pushFxQuadRaw,
       ax,
       ay,
       az,
@@ -1559,7 +1559,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     skipDepth = 0
   ): void {
     SubRender.emitFxBeamRibbon(
-      this._pushFxQuadRaw.bind(this),
+      this._pushFxQuadRaw,
       ax,
       ay,
       az,
@@ -1825,7 +1825,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     const relics = getSimRelics(sim);
     const still = isRenderReducedMotion(this.renderer);
     const clock = still ? 0 : time;
-    const signal = this._pushFxQuadRaw.bind(this);
+    const signal = this._pushFxQuadRaw;
     for (let i = 0; i < relics.length; i++) {
       const r = relics[i];
       if (!r) continue;

@@ -32,7 +32,6 @@ import {
   optNum,
   strVal,
   type FxQuadFn,
-  type FxQuadRawFn,
 } from './subRendererCommon.js';
 import type {
   CameraLike,
@@ -146,12 +145,8 @@ export const fxPrimitivesMethods = {
     return FACTION_FX_IRONBLOOM;
   },
 
-  _pushFxQuadRaw(this: RendererContext, ...args: Parameters<FxQuadRawFn>): void {
-    this._fxBuf.emit(...args);
-  },
-
   _pushFxQuad(this: RendererContext, ...args: Parameters<FxQuadFn>): void {
-    emitFxQuadPoints((...rawArgs) => this._pushFxQuadRaw(...rawArgs), ...args);
+    emitFxQuadPoints(this._pushFxQuadRaw, ...args);
   },
 
   _pushRadarDisc(
@@ -242,25 +237,25 @@ export const fxPrimitivesMethods = {
     );
   },
 
-  _pushTaperedBeam(this: RendererContext, ...args: Parameters<TaperedBeamFn>): void {
-    const [
-      ax,
-      ay,
-      az,
-      bx,
-      by,
-      bz,
-      widthA,
-      widthB,
-      camera,
-      col,
-      emissive,
-      alpha,
-      mode,
-      skipDepth = 0,
-      phaseSeed = 0,
-      detail = 0,
-    ] = args;
+  _pushTaperedBeam: function (
+    this: RendererContext,
+    ax,
+    ay,
+    az,
+    bx,
+    by,
+    bz,
+    widthA,
+    widthB,
+    camera,
+    col,
+    emissive,
+    alpha,
+    mode,
+    skipDepth = 0,
+    phaseSeed = 0,
+    detail = 0
+  ): void {
     const dx = bx - ax;
     const dy = by - ay;
     const dz = bz - az;
@@ -313,7 +308,7 @@ export const fxPrimitivesMethods = {
       phaseSeed,
       detail
     );
-  },
+  } satisfies TaperedBeamFn,
 
   _pushOrbitalContactPings(
     this: RendererContext,
@@ -1169,8 +1164,8 @@ export const fxPrimitivesMethods = {
     paramZ = 0
   ): void {
     emitFxBillboard(
-      (x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, c, em, al, mo, sd, py, pz) =>
-        this._pushFxQuadRaw(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, c[0], c[1], c[2], em, al, mo, sd, py, pz),
+      (this._billboardSink ??= (x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, c, em, al, mo, sd, py, pz) =>
+        this._pushFxQuadRaw(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, c[0], c[1], c[2], em, al, mo, sd, py, pz)),
       cx,
       cy,
       cz,

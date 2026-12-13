@@ -16,7 +16,7 @@ import type { GroundLayersState } from './groundLayers.js';
 import type { EntityPartBatch, EntityFrame } from './entityInstances.js';
 import type { PropVisibility } from './propCulling.js';
 import type { FxQuadBatch, FxQuads } from './fxInstances.js';
-import type { FxQuadFn, FxQuadRawFn } from './subRendererCommon.js';
+import type { FxQuadFn, FxQuadRawFn, FxQuadColorRawFn } from './subRendererCommon.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
 import { DISTRICT_STYLE_NEONS, PALETTE } from '../../assets/palette.js';
 import { WAVE5_LIGHT_EMITTERS } from '../../assets/cityPropsWave5.js';
@@ -1492,6 +1492,7 @@ export interface RendererContext
   _getFactionFxPalette: (faction?: string) => { primary: RgbTuple; core: RgbTuple; trail: RgbTuple };
   _pushFxQuad: FxQuadFn;
   _pushFxQuadRaw: FxQuadRawFn;
+  _billboardSink?: FxQuadColorRawFn;
   _pushRadarDisc: (
     cx: number,
     cy: number,

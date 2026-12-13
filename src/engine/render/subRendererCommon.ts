@@ -1674,27 +1674,27 @@ export abstract class SubRendererBase<
     return null;
   }
 
-  _pushFxQuadRaw(
-    x0: number,
-    y0: number,
-    z0: number,
-    x1: number,
-    y1: number,
-    z1: number,
-    x2: number,
-    y2: number,
-    z2: number,
-    x3: number,
-    y3: number,
-    z3: number,
-    col: SubRgbColor,
-    emissive: number,
-    alpha: number,
-    mode: number,
+  _pushFxQuadRaw: FxQuadColorRawFn = (
+    x0,
+    y0,
+    z0,
+    x1,
+    y1,
+    z1,
+    x2,
+    y2,
+    z2,
+    x3,
+    y3,
+    z3,
+    col,
+    emissive,
+    alpha,
+    mode,
     skipDepth = 0,
     paramY = 1,
     paramZ = 0
-  ): void {
+  ) => {
     const target = this._getFxForwardTarget();
     if (target?._pushFxQuad && !target._pushFxQuadRaw) {
       target._pushFxQuad(
@@ -1737,7 +1737,7 @@ export abstract class SubRendererBase<
       paramY,
       paramZ
     );
-  }
+  };
 
   _pushFxQuad: FxQuadFn = (p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0): void => {
     emitFxQuadPoints(this._fxBuf.emit, p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth, paramY, paramZ);
@@ -1765,20 +1765,7 @@ export abstract class SubRendererBase<
     paramY = 1,
     paramZ = 0
   ): void {
-    emitFxGroundSquare(
-      this._pushFxQuadRaw.bind(this),
-      cx,
-      cy,
-      cz,
-      radius,
-      col,
-      emissive,
-      alpha,
-      mode,
-      skipDepth,
-      paramY,
-      paramZ
-    );
+    emitFxGroundSquare(this._pushFxQuadRaw, cx, cy, cz, radius, col, emissive, alpha, mode, skipDepth, paramY, paramZ);
   }
 
   _pushBillboard(
@@ -1794,7 +1781,7 @@ export abstract class SubRendererBase<
     mode: number,
     skipDepth = 0
   ): void {
-    emitFxBillboard(this._pushFxQuadRaw.bind(this), cx, cy, cz, hw, hh, camera, col, emissive, alpha, mode, skipDepth);
+    emitFxBillboard(this._pushFxQuadRaw, cx, cy, cz, hw, hh, camera, col, emissive, alpha, mode, skipDepth);
   }
 
   _pushVerticalColumn(
@@ -1809,19 +1796,7 @@ export abstract class SubRendererBase<
     alpha: number,
     skipDepth = 0
   ): void {
-    emitFxVerticalColumn(
-      this._pushFxQuadRaw.bind(this),
-      cx,
-      baseY,
-      cz,
-      height,
-      halfW,
-      camera,
-      col,
-      emissive,
-      alpha,
-      skipDepth
-    );
+    emitFxVerticalColumn(this._pushFxQuadRaw, cx, baseY, cz, height, halfW, camera, col, emissive, alpha, skipDepth);
   }
 
   protected _runBaseShadowPass(
