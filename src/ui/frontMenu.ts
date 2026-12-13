@@ -2,16 +2,31 @@
  * Main Menu view (`src/ui/frontMenu.ts`).
  *
  * Drives `#front-menu`: Continue slot (autosave resume/discard or Resume Battle when
- * paused mid-match), the six game mode rows with live hover/focus Brief preview,
+ * paused mid-match), the tutorial and six game mode rows with live hover/focus Brief preview,
  * Multiplayer entry, and the bottom utility bar. All mode text comes from
  * `lobbyModeBriefs.ts` and map facts from `getMapsForMode` (`config.ts`).
  */
 
 import { resolveAssetUrl } from '../engine/assetUrl.js';
-import { MAPS, getMapsForMode } from '../game/config.js';
+import { MAPS, getMapsForMode, type FactionId } from '../game/config.js';
 import { getLocalizedMapName } from '../i18n/catalogFormat.js';
 import { formatDurationClock, formatNumber, t, tPlural } from '../i18n/format.js';
+import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
 import { getModeBrief, type LobbyBriefContext, type LobbyGameMode } from './lobbyModeBriefs.js';
+import { TutorialFactionPicker } from './tutorialFaction.js';
+
+// The tutorial is a shortcut to a coached skirmish, never a lobby or network game mode.
+type MenuChoice = LobbyGameMode | 'guided';
+export const TUTORIAL_SPOTLIGHT_KEY = 'malfuture.tutorialSpotlight.v1';
+const memory = createMemoryStorage();
+
+function shouldFeatureTutorial(): boolean {
+  try {
+    return resolveLocalStorage(null, memory.storage).getItem(TUTORIAL_SPOTLIGHT_KEY) !== 'played';
+  } catch {
+    return memory.storage.getItem(TUTORIAL_SPOTLIGHT_KEY) !== 'played';
+  }
+}
 
 export const FRONT_MENU_MODES: readonly LobbyGameMode[] = Object.freeze([
   'skirmish',
@@ -40,6 +55,14 @@ const MODE_PROJECTIONS: Readonly<Record<LobbyGameMode, string>> = {
   superweapon_race: 'chitin-superweapon',
   nomadic_mcv: 'rustborn-mcv',
   tactical_gauntlet: 'glassbone-empwalker',
+};
+
+const TUTORIAL_PROJECTIONS: Record<FactionId, string> = {
+  ironbloom: MODE_PROJECTIONS.siege_protocol,
+  glassbone: MODE_PROJECTIONS.skirmish,
+  chitin: MODE_PROJECTIONS.superweapon_race,
+  aurelia: MODE_PROJECTIONS.monolith_siege,
+  rustborn: MODE_PROJECTIONS.nomadic_mcv,
 };
 
 export const FRONT_MENU_STRIP_MAP_IDS: Readonly<Record<LobbyGameMode, readonly string[]>> = Object.freeze({
@@ -92,7 +115,7 @@ export interface FrontMenuCallbacks {
   onOpenSetup: (mode: LobbyGameMode) => void;
   onHostOnline: (mode: LobbyGameMode) => void;
   onOpenMultiplayer: () => void;
-  onGuidedSkirmish: () => void;
+  onGuidedSkirmish: (faction: FactionId) => void;
   onOpenSettings: () => void;
   getBriefContext?: (mode: LobbyGameMode) => LobbyBriefContext;
   renderMapThumbnail?: (mapId: string, canvas: HTMLCanvasElement, mode: LobbyGameMode) => void;
@@ -197,7 +220,7 @@ export function formatContinueState(input: ContinueCardInput): ContinueCardState
       subline: t(
         'uiFront.menu.pausedSubline',
         { map: mapLabel, players: playersLabel, mode: modeName },
-        `PAUSED MATCH · ${mapLabel} · ${playersLabel}${modeName}`
+        `PAUSED MATCH · ${mapLabel}\n${playersLabel}${modeName}`
       ),
       clock: t('uiFront.menu.live', undefined, 'LIVE'),
       canResume: true,
@@ -220,7 +243,7 @@ export function formatContinueState(input: ContinueCardInput): ContinueCardState
       subline: t(
         'uiFront.menu.autosaveSubline',
         { map: mapLabel, bldgs, units },
-        `SAVED MATCH · ${mapLabel} · ${bldgs} BLDG · ${units} UNITS`
+        `SAVED MATCH · ${mapLabel}\nBUILDINGS ${bldgs} · UNITS ${units}`
       ),
       clock: formatDurationClock(input.autosaveSummary.elapsedSec ?? input.autosaveSummary.duration ?? 0),
       canResume: true,
@@ -273,7 +296,10 @@ export class FrontMenuController {
   btnGuidedSkirmish: HTMLButtonElement | null;
   btnSettings: HTMLButtonElement | null;
 
-  private _selectedMode: LobbyGameMode = 'skirmish';
+  private readonly _picker: TutorialFactionPicker | null;
+  private _choosingFaction = false;
+  private readonly _tutorialRow: HTMLButtonElement | null;
+  private _selectedMode: MenuChoice = 'skirmish';
   private _cb: FrontMenuCallbacks;
   private _bound = false;
 
@@ -305,18 +331,56 @@ export class FrontMenuController {
     this.btnGuidedSkirmish = byId('btn-front-guided-skirmish') as HTMLButtonElement | null;
     this.btnSettings = byId('btn-front-settings') as HTMLButtonElement | null;
 
+    const picker = byId('front-tutorial-picker');
+    this._picker = picker ? new TutorialFactionPicker(picker) : null;
+    picker?.addEventListener('change', () => this.renderBrief());
+    this._tutorialRow = byId('btn-front-tutorial') as HTMLButtonElement | null;
+    if (this._tutorialRow) {
+      const featured = shouldFeatureTutorial();
+      this._tutorialRow.hidden = !featured;
+      if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = featured;
+      if (featured) this._selectedMode = 'guided';
+    }
     this._renderModeRows();
     this._bindEvents();
     this.renderBrief();
   }
 
-  get selectedMode(): LobbyGameMode {
+  get selectedMode(): MenuChoice {
     return this._selectedMode;
   }
 
-  setSelectedMode(mode: LobbyGameMode): void {
-    const next: LobbyGameMode = FRONT_MENU_MODES.includes(mode) ? mode : 'skirmish';
-    if (next === this._selectedMode && this.briefName?.textContent) {
+  selectOpeningMode(mode: LobbyGameMode, faction?: string): void {
+    this._picker?.select(faction);
+    this._choosingFaction = false;
+    this.setSelectedMode(this._tutorialRow && !this._tutorialRow.hidden ? 'guided' : mode);
+  }
+
+  // The paused battlefield behind the menu, replay playback and spectators aren't games played.
+  recordMatchStart({
+    startPaused,
+    isReplay,
+    localTeam,
+  }: {
+    startPaused?: boolean;
+    isReplay?: boolean;
+    localTeam: number;
+  }): void {
+    if (startPaused || isReplay || localTeam < 0 || !this._tutorialRow || this._tutorialRow.hidden) return;
+    try {
+      resolveLocalStorage(null, memory.storage).setItem(TUTORIAL_SPOTLIGHT_KEY, 'played');
+    } catch {
+      memory.storage.setItem(TUTORIAL_SPOTLIGHT_KEY, 'played');
+    }
+    this._tutorialRow.hidden = true;
+    if (this.btnGuidedSkirmish) this.btnGuidedSkirmish.hidden = false;
+    if (this._selectedMode === 'guided') this.setSelectedMode('skirmish');
+  }
+
+  setSelectedMode(next: MenuChoice): void {
+    if (next !== 'guided') this._choosingFaction = false;
+    this.btnGuidedSkirmish?.setAttribute('aria-pressed', String(next === 'guided' && !this.btnGuidedSkirmish.hidden));
+    if (next === this._selectedMode && this.briefName?.textContent && next !== 'guided') {
       this._syncRowStates();
       return;
     }
@@ -357,22 +421,39 @@ export class FrontMenuController {
   }
 
   renderBrief(): void {
-    const mode = this._selectedMode;
-    const meta = getModeMenuMeta(mode);
-    const ctx = this._cb.getBriefContext ? this._cb.getBriefContext(mode) : {};
-    const brief = getModeBrief(mode, ctx);
+    const choice = this._selectedMode;
+    const mode = choice === 'guided' ? 'skirmish' : choice;
+    const accent = choice === 'guided' ? 'var(--acid-lime)' : FRONT_MENU_ACCENTS[mode];
 
     const projection = this.root?.querySelector<HTMLElement>('#front-projection');
     const model = projection?.querySelector<HTMLImageElement>('img');
-    if (projection && model && projection.dataset.mode !== mode) {
-      projection.dataset.mode = mode;
-      projection.style.setProperty('--a', meta.accent);
-      model.src = resolveAssetUrl('./assets/lobby-bg/briefs/' + MODE_PROJECTIONS[mode] + '.webp');
+    const artwork =
+      choice === 'guided' && this._picker ? TUTORIAL_PROJECTIONS[this._picker.faction] : MODE_PROJECTIONS[mode];
+    if (projection && model) {
+      projection.dataset.mode = choice;
+      projection.style.setProperty('--a', accent);
+      if (projection.dataset.artwork !== artwork) {
+        projection.dataset.artwork = artwork;
+        model.src = resolveAssetUrl('./assets/lobby-bg/briefs/' + artwork + '.webp');
+      }
       projection.hidden = false;
     }
-    if (this.briefPanel?.style) {
-      this.briefPanel.style.setProperty('--a', meta.accent);
+    this.briefPanel?.style.setProperty('--a', accent);
+    this.briefPanel?.classList.toggle('is-tutorial', choice === 'guided');
+    if (choice === 'guided') {
+      if (this.briefKind) this.briefKind.textContent = t('html.front.tutorialKind', undefined, 'INTERACTIVE TUTORIAL');
+      if (this.briefName) this.briefName.textContent = t('html.front.guidedSkirmish', undefined, 'GUIDED SKIRMISH');
+      if (this.briefTag)
+        this.briefTag.textContent = t(
+          'html.front.tutorialIntro',
+          undefined,
+          'New to MALFUTURE? A tactical coach guides you through a live match, from powering your base to fielding your first tank.'
+        );
+      return;
     }
+    const meta = getModeMenuMeta(mode);
+    const ctx = this._cb.getBriefContext ? this._cb.getBriefContext(mode) : {};
+    const brief = getModeBrief(mode, ctx);
     if (this.briefKind) this.briefKind.textContent = brief.kind.toUpperCase();
     if (this.briefName) this.briefName.textContent = brief.name.toUpperCase();
     if (this.briefTag) this.briefTag.textContent = brief.tagline;
@@ -424,7 +505,7 @@ export class FrontMenuController {
   private _renderModeRows(): void {
     if (!this.modeList || typeof document === 'undefined') return;
     const rows = [...this.modeList.querySelectorAll<HTMLButtonElement>('[data-front-mode]')];
-    if (rows.length === 0) {
+    if (!rows.some((row) => row.dataset.frontMode !== 'guided')) {
       for (const mode of FRONT_MENU_MODES) {
         const meta = getModeMenuMeta(mode);
         const brief = getModeBrief(mode);
@@ -493,29 +574,43 @@ export class FrontMenuController {
     return target;
   }
 
+  private _chooseFaction(): void {
+    this.setSelectedMode('guided');
+    // Avoid changing the brief as the pointer crosses other rows on its way to the picker.
+    this._choosingFaction = true;
+    this._picker?.focus();
+  }
+
   private _bindEvents(): void {
     if (this._bound) return;
     this._bound = true;
 
     if (this.modeList) {
-      const pickFromEvent = (e: Event): LobbyGameMode | null => {
+      const pickFromEvent = (e: Event): MenuChoice | null => {
         const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-front-mode]');
-        const mode = btn?.dataset?.frontMode as LobbyGameMode | undefined;
-        return mode && FRONT_MENU_MODES.includes(mode) ? mode : null;
+        if (!btn || btn.hidden) return null;
+        const mode = btn.dataset.frontMode as MenuChoice | undefined;
+        return mode && (mode === 'guided' || FRONT_MENU_MODES.includes(mode)) ? mode : null;
       };
-      this.modeList.addEventListener('pointerover', (e: Event) => {
+      const preview = (e: Event) => {
         const mode = pickFromEvent(e);
         if (mode) this.setSelectedMode(mode);
+      };
+      this.modeList.addEventListener('pointerover', (e) => {
+        if (!this._choosingFaction) preview(e);
       });
-      this.modeList.addEventListener('focusin', (e: Event) => {
-        const mode = pickFromEvent(e);
-        if (mode) this.setSelectedMode(mode);
+      this.briefPanel?.addEventListener('pointerenter', () => {
+        this._choosingFaction = false;
       });
+      this.modeList.addEventListener('focusin', preview);
       this.modeList.addEventListener('click', (e: Event) => {
         const mode = pickFromEvent(e);
         if (!mode) return;
-        this.setSelectedMode(mode);
-        this._cb.onOpenSetup(mode);
+        if (mode === 'guided') this._chooseFaction();
+        else {
+          this.setSelectedMode(mode);
+          this._cb.onOpenSetup(mode);
+        }
       });
     }
 
@@ -525,18 +620,9 @@ export class FrontMenuController {
       const active = typeof document !== 'undefined' ? (document.activeElement as HTMLButtonElement | null) : null;
       const idx = items.indexOf(active as HTMLButtonElement);
       if (e.key === 'Enter' && active && items.includes(active)) {
-        const mode = active.dataset?.frontMode as LobbyGameMode | undefined;
-        if (mode && FRONT_MENU_MODES.includes(mode)) {
-          e.preventDefault();
-          this.setSelectedMode(mode);
-          this._cb.onOpenSetup(mode);
-          return;
-        }
-        if (active === this.btnMultiplayer) {
-          e.preventDefault();
-          this._cb.onOpenMultiplayer();
-          return;
-        }
+        e.preventDefault();
+        active.click();
+        return;
       }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
       if (items.length === 0) return;
@@ -552,27 +638,28 @@ export class FrontMenuController {
       const next = items[nextIdx];
       if (!next) return;
       next.focus?.();
-      const nextMode = next.dataset?.frontMode as LobbyGameMode | undefined;
-      if (nextMode && FRONT_MENU_MODES.includes(nextMode)) {
+      const nextMode = next.dataset?.frontMode as MenuChoice | undefined;
+      if (nextMode && (nextMode === 'guided' || FRONT_MENU_MODES.includes(nextMode))) {
         this.setSelectedMode(nextMode);
       }
     });
 
     this.btnMatchSetup?.addEventListener('click', () => {
-      this._cb.onOpenSetup(this._selectedMode);
+      if (this._selectedMode !== 'guided') this._cb.onOpenSetup(this._selectedMode);
+    });
+    this.root?.querySelector('#btn-front-start-tutorial')?.addEventListener('click', () => {
+      if (this._picker && this._selectedMode === 'guided') this._cb.onGuidedSkirmish(this._picker.faction);
     });
 
     this.btnHostOnline?.addEventListener('click', () => {
-      this._cb.onHostOnline(this._selectedMode);
+      if (this._selectedMode !== 'guided') this._cb.onHostOnline(this._selectedMode);
     });
 
     this.btnMultiplayer?.addEventListener('click', () => {
       this._cb.onOpenMultiplayer();
     });
 
-    this.btnGuidedSkirmish?.addEventListener('click', () => {
-      this._cb.onGuidedSkirmish();
-    });
+    this.btnGuidedSkirmish?.addEventListener('click', () => this._chooseFaction());
 
     this.btnSettings?.addEventListener('click', () => {
       this._cb.onOpenSettings();

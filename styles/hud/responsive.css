@@ -254,11 +254,6 @@
     gap: 4px;
   }
 
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-cont,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-cont {
-    height: 52px;
-  }
-
   :where(:root:not([data-ui-auto-scale])) #front-menu .fm-mlb,
   :where(:root[data-ui-compact-h='true']) #front-menu .fm-mlb {
     margin: 6px 0 2px;

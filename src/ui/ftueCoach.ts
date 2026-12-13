@@ -21,6 +21,7 @@ import { getRememberedSalvageNode } from '../game/fogMemory.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
 import type { FactionId } from '../game/types.js';
 import { t } from '../i18n/format.js';
+import { economyTactic, fieldTactic, openingTactic } from './tutorialAdvice.js';
 import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
 
 export const FTUE_STORAGE_KEY = 'malfuture.ftue.v1';
@@ -583,7 +584,7 @@ export function evaluateFtueMilestones(
     return { saving, cost: saving ? t('uiHud.ftue.saving', { cost }, 'Saving · {cost}') : cost };
   }
 
-  function production(kind: FtueCard['kind'], type: string, advice: string) {
+  function production(kind: FtueCard['kind'], type: string, advice: string, progressAdvice?: string) {
     const structure = kind === 'building';
     const def = structure ? BUILDINGS[type] : UNITS[type];
     const name = getDefName(def, faction);
@@ -604,7 +605,7 @@ export function evaluateFtueMilestones(
           ? t('uiHud.ftue.hint.building', { name }, 'BUILDING · {name}')
           : t('uiHud.ftue.hint.queued', { name }, 'QUEUED · {name}'),
       keyCap: null,
-      advice,
+      advice: inProgress && progressAdvice ? progressAdvice : advice,
       inProgress,
       ...(!inProgress && {
         card,
@@ -634,11 +635,12 @@ export function evaluateFtueMilestones(
             undefined,
             'Low power slows production. Another generator brings the grid back toward surplus.'
           )
-        : t(
-            'uiHud.ftue.advice.power',
-            { worker: unitName('harvester'), refinery: buildingName('refinery') },
-            'Your {worker} brings Vitrix to the {refinery} for credits. Power keeps production at full speed.'
-          )
+        : openingTactic(faction),
+      t(
+        'uiHud.ftue.advice.power',
+        { worker: unitName('harvester'), refinery: buildingName('refinery') },
+        'Your {worker} brings Vitrix to the {refinery} for credits. Power keeps production at full speed.'
+      )
     );
   const barracks = () =>
     production(
@@ -658,7 +660,8 @@ export function evaluateFtueMilestones(
         'uiHud.ftue.advice.factory',
         { worker: unitName('harvester'), tank: unitName('tank') },
         'Unlocks {worker} and {tank}. A refinery includes one free harvester. Extra vehicles come from here.'
-      )
+      ),
+      economyTactic(faction)
     );
   const home = { home: true, focusLabel: t('uiHud.dock.home.name', undefined, 'Jump to Headquarters') };
   const tier = YARD_TIERS[2];
@@ -736,7 +739,8 @@ export function evaluateFtueMilestones(
         'uiHud.ftue.advice.defend',
         undefined,
         'A turret covering the refinery approach can hit ground and air raiders while your army is away.'
-      )
+      ),
+      fieldTactic(faction)
     )
   );
   add('build_factory', built('factory'), factory());
