@@ -29,6 +29,29 @@ export const SALVAGER_STATE = {
   UNLOAD_SCRAP: 'UNLOAD_SCRAP',
 } as const;
 
+// A mixed selection can give a worker an attack-move, directly or from a
+// queued waypoint. It has no weapon, so finish the move and resume its job.
+// Handle the order here so workers already in that state in a save recover too.
+function followWorkerOrder(sim: Simulation, u: SimUnitState, dt: number, capacity: number): boolean {
+  if (u.state !== 'MOVING' && u.state !== 'ATTACK_MOVE' && u.state !== 'IDLE') return false;
+  u.attackMove = false;
+  if (u.state !== 'IDLE') {
+    u.state = 'MOVING';
+    if (!sim._followPath(u, dt)) return true;
+  }
+  u.moveGoal = null;
+  if (sim._advanceWaypointOrPatrol(u)) return true;
+
+  if (u.type === 'harvester') {
+    u.targetRefineryId = null;
+    u.state = u.cargo >= capacity ? HARV_STATE.RETURN_REFINERY : HARV_STATE.SEEK_CRYSTAL;
+  } else {
+    u.targetSmelterId = null;
+    u.state = u.cargo >= capacity ? SALVAGER_STATE.RETURN_SMELTER : SALVAGER_STATE.SEEK_SCRAP;
+  }
+  return true;
+}
+
 function isWorkerInBlockedCooldown(
   sim: Simulation,
   u: SimUnitState,
@@ -343,6 +366,14 @@ export const harvesterMethods = {
     for (let dz = 0; dz < building.h; dz++) candidates.push([building.tx + building.w, building.tz + dz]);
     for (let dz = 0; dz < building.h; dz++) candidates.push([building.tx - 1, building.tz + dz]);
 
+    // Crawlers unload on any edge. Approaching the south exit first can
+    // send one around a whole ridge, even with the north edge in reach.
+    if (u.isSalvager || u.type === 'salvager') {
+      const dx = u.x / TILE_SIZE - 0.5;
+      const dz = u.z / TILE_SIZE - 0.5;
+      const distance = ([x, z]: [number, number]) => (x - dx) ** 2 + (z - dz) ** 2;
+      candidates.sort((a, b) => distance(a) - distance(b));
+    }
     for (let i = 0; i < candidates.length; i++) {
       const [cx, cz] = candidates[i];
       if (!this.map.inBounds(cx, cz)) continue;
@@ -360,20 +391,7 @@ export const harvesterMethods = {
       }
     }
 
-    if (u.state === 'MOVING') {
-      const arrived = this._followPath(u, dt);
-      if (arrived) {
-        if (!this._advanceWaypointOrPatrol(u)) {
-          if (u.cargo >= u.cargoCapacity) {
-            u.targetRefineryId = null;
-            u.state = HARV_STATE.RETURN_REFINERY;
-          } else {
-            u.state = HARV_STATE.SEEK_CRYSTAL;
-          }
-        }
-      }
-      return;
-    }
+    if (followWorkerOrder(this, u, dt, u.cargoCapacity)) return;
 
     if (u.state === HARV_STATE.SEEK_CRYSTAL) {
       if (u.cargo >= u.cargoCapacity) {
@@ -856,7 +874,8 @@ export const harvesterMethods = {
     const fTile = this.map.worldToTile(field.x, field.z);
     return this.pathfinder.hasLineOfSight(uTile.tx, uTile.tz, fTile.tx, fTile.tz, {
       teamAlliance: this._getAlliance(u.team),
-      movementClass: u.movementClass || 'ground',
+      teamId: u.team,
+      movementClass: getHarvesterMoveClass(u),
     });
   },
 
@@ -871,20 +890,7 @@ export const harvesterMethods = {
     u.cargoCap = cap;
     u.cargoCapacity = cap;
 
-    if (u.state === 'MOVING') {
-      const arrived = this._followPath(u, dt);
-      if (arrived) {
-        if (!this._advanceWaypointOrPatrol(u)) {
-          if (u.cargo >= cap) {
-            u.targetSmelterId = null;
-            u.state = SALVAGER_STATE.RETURN_SMELTER;
-          } else {
-            u.state = SALVAGER_STATE.SEEK_SCRAP;
-          }
-        }
-      }
-      return;
-    }
+    if (followWorkerOrder(this, u, dt, cap)) return;
 
     if (u.state === SALVAGER_STATE.SEEK_SCRAP) {
       if (u.cargo >= cap) {
@@ -902,7 +908,7 @@ export const harvesterMethods = {
         const path = this.pathfinder.findPathWorld(u.x, u.z, target.x, target.z, {
           teamAlliance: this._getAlliance(u.team),
           teamId: u.team,
-          movementClass: u.movementClass || 'ground',
+          movementClass: getHarvesterMoveClass(u),
           allowPartial: false,
         });
         if (
@@ -979,13 +985,13 @@ export const harvesterMethods = {
       }
       const candField = u.targetScrapId != null ? this.scrapFieldById.get(u.targetScrapId) : undefined;
       const field = candField && candField.amount > 0 ? candField : null;
-      const fieldIdx = field ? -2 : -1;
       if (!field) {
         u.targetScrapId = null;
         if (u.waypoints && u.waypoints.length > 0 && this._advanceWaypointOrPatrol(u)) {
           return;
         }
-        if (u.cargo >= cap * 0.5) {
+        // Bank the last partial load before leaving a depleted field.
+        if (u.cargo > 0) {
           u.targetSmelterId = null;
           u.state = SALVAGER_STATE.RETURN_SMELTER;
         } else {
@@ -1017,7 +1023,7 @@ export const harvesterMethods = {
           }
           // Keep depleted hull access points for fog-of-war memory.
           if (field.amount <= 0 && field.isWreckagePile && field.hulkPieceId == null) {
-            const removeIdx = fieldIdx >= 0 ? fieldIdx : this.scrapFields.indexOf(field);
+            const removeIdx = this.scrapFields.indexOf(field);
             if (removeIdx >= 0) this.scrapFields.splice(removeIdx, 1);
             this.scrapFieldById.delete(field.id);
             u.targetScrapId = null;
@@ -1057,6 +1063,7 @@ export const harvesterMethods = {
         (candDrop.type === 'extractor' || candDrop.type === 'yard')
           ? candDrop
           : null) || this._findNearestAlloyDropoff(u);
+      if (u.path.length && drop?.id !== u.targetSmelterId) u.path = [];
       if (!drop) return;
       u.targetSmelterId = drop.id;
 
@@ -1174,6 +1181,8 @@ export const harvesterMethods = {
     let best: SimScrapField | null = null;
     let bestScore = Infinity;
     const fields = this.scrapFields || [];
+    const alliance = this._getAlliance(u.team);
+    const moveCode = getHarvesterMoveClass(u) === 'hover' ? 1 : 0;
     for (let i = 0; i < fields.length; i++) {
       const sf = fields[i];
       if (!sf || sf.amount <= 0) continue;
@@ -1181,7 +1190,9 @@ export const harvesterMethods = {
       const dUnit = Math.hypot(sf.x - u.x, sf.z - u.z);
       const dDrop = Math.hypot(sf.x - rx, sf.z - rz);
       const score = dUnit * 0.7 + dDrop * 0.65 - (sf.isWreckagePile ? 4.0 : 0);
-      if (score < bestScore) {
+      // Routes to blocked goals can end on a nearby tile. Gathering also
+      // requires a clear line to the pile itself, so skip a covered deposit.
+      if (score < bestScore && this.pathfinder.isWorldWalkableFast(sf.x, sf.z, alliance, moveCode, u.team)) {
         bestScore = score;
         best = sf;
       }

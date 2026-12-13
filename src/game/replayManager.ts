@@ -54,9 +54,10 @@ export const REPLAY_VERSION = 2;
  * across multiple refineries and crystal tiles, preserve partial harvest progress, and unload
  * faster at power-adjacent refineries. 2.8.0: two-stage raw Vitrix/Scrap processing pipeline
  * with diminishing-returns facility slots, T1-T3 Refinery & Scrap Smelter upgrades, and economy
- * processing research.
+ * processing research. 2.9.0: field disasters, sectional salvage, air transport and aircraft
+ * crashes. 2.10.0: commander scheduling, base patrols, automatic worker recovery and AI strategy.
  */
-export const REPLAY_SIM_VERSION = '2.9.0';
+export const REPLAY_SIM_VERSION = '2.10.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
