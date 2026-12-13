@@ -85,6 +85,26 @@ function hash01(n: number): number {
   return s - Math.floor(s);
 }
 
+// The offsets are a function of the particle index alone. Keep the original
+// double precision so a cache hit cannot change a wrap or splash threshold.
+function weatherSamples(
+  count: number,
+  x: [number, number],
+  z: [number, number],
+  phase: [number, number]
+): Float64Array {
+  const samples = new Float64Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    samples[i * 3] = hash01(i * x[0] + x[1]);
+    samples[i * 3 + 1] = hash01(i * z[0] + z[1]);
+    samples[i * 3 + 2] = hash01(i * phase[0] + phase[1]);
+  }
+  return samples;
+}
+let rainSamples: Float64Array | undefined;
+let snowSamples: Float64Array | undefined;
+let windSamples: Float64Array | undefined;
+
 function emitRuinSmokeWisps(
   ctx: RendererContext,
   sim: RenderSimulationLike | null | undefined,
@@ -1129,7 +1149,8 @@ export const particlePoolMethods = {
     const wz = w.windZ || 0.15;
 
     if (isRain) {
-      const count = type === 'downpour' ? 240 : 115;
+      const samples = (rainSamples ??= weatherSamples(240, [3.1, 1], [5.7, 2], [9.3, 4]));
+      const count = type === 'downpour' ? samples.length / 3 : 115;
       const fallSpd = type === 'downpour' ? 28.0 : 21.0;
       const skyH = 22.0;
       const streakH = type === 'downpour' ? 1.55 : 1.05;
@@ -1145,9 +1166,9 @@ export const particlePoolMethods = {
       const slantZ = wz * 0.085 || 0.08;
 
       for (let i = 0; i < count; i++) {
-        const h1 = hash01(i * 3.1 + 1.0);
-        const h2 = hash01(i * 5.7 + 2.0);
-        const h3 = hash01(i * 9.3 + 4.0);
+        const h1 = samples[i * 3];
+        const h2 = samples[i * 3 + 1];
+        const h3 = samples[i * 3 + 2];
         const px = wrapWeatherAxis(h1 * span + wx * 0.55 * time, cx, span, halfSpan);
         const pz = wrapWeatherAxis(h2 * span + wz * 0.55 * time, cz, span, halfSpan);
         const phase = (time * (fallSpd / skyH) + h3) % 1.0;
@@ -1195,16 +1216,17 @@ export const particlePoolMethods = {
         }
       }
     } else if (isSnow) {
-      const count = type === 'blizzard' ? 260 : 135;
+      const samples = (snowSamples ??= weatherSamples(260, [2.9, 7], [4.3, 11], [7.1, 19]));
+      const count = type === 'blizzard' ? samples.length / 3 : 135;
       const fallSpd = type === 'blizzard' ? 6.8 : 2.9;
       const skyH = 19.0;
       const col: RgbTuple = [0.92, 0.96, 1.0];
       const windPush = type === 'blizzard' ? 0.95 : 0.42;
 
       for (let i = 0; i < count; i++) {
-        const h1 = hash01(i * 2.9 + 7.0);
-        const h2 = hash01(i * 4.3 + 11.0);
-        const h3 = hash01(i * 7.1 + 19.0);
+        const h1 = samples[i * 3];
+        const h2 = samples[i * 3 + 1];
+        const h3 = samples[i * 3 + 2];
         const swirl = Math.sin(time * 2.2 + i * 1.7) * (type === 'blizzard' ? 1.4 : 0.7);
         const px = wrapWeatherAxis(h1 * span + wx * windPush * time + swirl, cx, span, halfSpan);
         const pz = wrapWeatherAxis(
@@ -1234,7 +1256,8 @@ export const particlePoolMethods = {
 
     // Wind shear ribbons for windstorms & blizzards
     if (isWind || type === 'blizzard') {
-      const count = isWind ? 90 : 48;
+      const samples = (windSamples ??= weatherSamples(90, [6.1, 31], [8.3, 37], [3.7, 41]));
+      const count = isWind ? samples.length / 3 : 48;
       const col: RgbTuple = isWind ? [0.78, 0.72, 0.62] : [0.88, 0.93, 0.98];
       const lenScale = clamp(windSpeed * 0.22, 1.4, 4.2);
       const wLen = Math.hypot(wx, wz) || 1;
@@ -1242,9 +1265,9 @@ export const particlePoolMethods = {
       const dirZ = (wz / wLen) * lenScale;
 
       for (let i = 0; i < count; i++) {
-        const h1 = hash01(i * 6.1 + 31.0);
-        const h2 = hash01(i * 8.3 + 37.0);
-        const h3 = hash01(i * 3.7 + 41.0);
+        const h1 = samples[i * 3];
+        const h2 = samples[i * 3 + 1];
+        const h3 = samples[i * 3 + 2];
         const driftX = h1 * span + wx * 1.35 * time;
         const driftZ = h2 * span + wz * 1.35 * time;
         const px = cx + ((((driftX - cx + halfSpan) % span) + span) % span) - halfSpan;
