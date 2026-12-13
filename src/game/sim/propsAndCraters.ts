@@ -743,7 +743,9 @@ export const propsAndCratersMethods = {
       radius: Math.round(radius * 10) / 10,
       depth: Math.round(depth * 100) / 100,
     });
-    if (this._simInitialized && depth >= 0.45) {
+    // The host already sends the impact cue alongside the crater. Rebuilding
+    // terrain on the guest must not crowd the original alert out of its queue.
+    if (!this.isNetClient && this._simInitialized && depth >= 0.45) {
       this._emitAudioEvent({
         kind: 'crater_impact',
         size: radius >= 3.5 ? 'large' : 'small',

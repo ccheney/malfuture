@@ -181,6 +181,11 @@ test('Dreadnought crash and Ion Storm emit voice clips and SFX on both host and 
   seq = host._netEventSeq;
   guest.applyNetSnapshot(snap, 300);
   const guestImpactAud = guest.drainAudioEvents();
+  assert.equal(
+    guestImpactAud.filter((ev) => ev.kind === 'crater_impact').length,
+    hostImpactAud.filter((ev) => ev.kind === 'crater_impact').length,
+    'rebuilding guest terrain must not replay each crater sound twice'
+  );
   assert.ok(
     guestImpactAud.some((ev) => ev.kind === 'orbital_reentry'),
     'guest receives orbital_reentry SFX'
