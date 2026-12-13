@@ -198,17 +198,42 @@ function tileFogAt(grid: ResolvedGrid | null, worldX: number, worldZ: number): n
   return grid.data[tz * grid.size + tx] ?? 0;
 }
 
-function maxFogAcrossPoints(grid: ResolvedGrid | null, points: ReadonlyArray<{ x?: number; z?: number }>): number {
-  if (!grid) return FOG_VISIBLE;
-  let best = 0;
-  for (let i = 0; i < points.length; i++) {
-    const pt = points[i];
-    if (typeof pt?.x !== 'number' || typeof pt?.z !== 'number') continue;
-    const v = tileFogAt(grid, pt.x, pt.z);
-    if (v > best) best = v;
-    if (best >= FOG_VISIBLE) return best;
+// Missing endpoints do not grant vision at the map origin.
+function pointVisible(grid: ResolvedGrid, x?: number, z?: number): boolean {
+  return typeof x === 'number' && typeof z === 'number' && tileFogAt(grid, x, z) >= FOG_VISIBLE;
+}
+
+interface Segment {
+  x?: number;
+  z?: number;
+  x1?: number;
+  z1?: number;
+  x2?: number;
+  z2?: number;
+}
+
+function segmentVisible(grid: ResolvedGrid, obj: Segment, wx?: number, wz?: number): boolean {
+  return (
+    pointVisible(grid, wx ?? obj.x, wz ?? obj.z) ||
+    pointVisible(grid, obj.x1, obj.z1) ||
+    pointVisible(grid, obj.x2, obj.z2)
+  );
+}
+
+function bridgeVisible(grid: ResolvedGrid, br: Segment & { span?: ReadonlyArray<{ x: number; z: number }> }): boolean {
+  if (segmentVisible(grid, br)) return true;
+  const span = br.span;
+  if (Array.isArray(span)) {
+    for (let i = 0; i < span.length; i++) {
+      const p = span[i];
+      if (pointVisible(grid, p?.x, p?.z)) return true;
+    }
   }
-  return best;
+  return false;
+}
+
+function leakVisible(grid: ResolvedGrid, cl: { x?: number; z?: number; pumpX?: number; pumpZ?: number }): boolean {
+  return pointVisible(grid, cl.x, cl.z) || pointVisible(grid, cl.pumpX, cl.pumpZ);
 }
 
 function entityKey(
@@ -239,8 +264,8 @@ function readRememberedAt<T, E extends { id?: string | number; x?: number; z?: n
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
   const vis = ignoreFog || !grid ? FOG_VISIBLE : tileFogAt(grid, wx ?? entity.x ?? 0, wz ?? entity.z ?? 0);
-  const live = readLive(entity);
   if (vis >= FOG_VISIBLE) {
+    const live = readLive(entity);
     bucket?.set(key, live);
     return live;
   }
@@ -456,40 +481,10 @@ export function getRememberedSalvageNode(
   return readRememberedAt(sim, 'relay', sn, readWaystationLive, defaultOwnerState, team, ignoreFog, fogOverride);
 }
 
-function bridgeVisibility(
-  grid: ResolvedGrid | null,
-  br: {
-    x?: number;
-    z?: number;
-    x1?: number;
-    z1?: number;
-    x2?: number;
-    z2?: number;
-    span?: ReadonlyArray<{ x: number; z: number }>;
-  }
-): number {
-  if (!grid) return FOG_VISIBLE;
-  const pts: Array<{ x?: number; z?: number }> = [
-    { x: br.x, z: br.z },
-    { x: br.x1, z: br.z1 },
-    { x: br.x2, z: br.z2 },
-  ];
-  if (Array.isArray(br.span)) {
-    for (let i = 0; i < br.span.length; i++) pts.push(br.span[i]);
-  }
-  return maxFogAcrossPoints(grid, pts);
-}
-
 export function getRememberedBridge(
   sim: unknown,
-  br: {
+  br: Segment & {
     id?: string | number;
-    x?: number;
-    z?: number;
-    x1?: number;
-    z1?: number;
-    x2?: number;
-    z2?: number;
     span?: ReadonlyArray<{ x: number; z: number }>;
     state?: string;
     holoTeam?: number;
@@ -504,14 +499,13 @@ export function getRememberedBridge(
   const key = entityKey('bridge', br);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis = ignoreFog || !grid ? FOG_VISIBLE : bridgeVisibility(grid, br);
-  const live: RememberedBridgeState = {
-    state: br.state ?? 'intact',
-    holoTeam: br.holoTeam ?? -1,
-    hp: br.hp ?? br.maxHp ?? 0,
-    holoTimer: br.holoTimer ?? 0,
-  };
-  if (vis >= FOG_VISIBLE) {
+  if (!grid || bridgeVisible(grid, br)) {
+    const live: RememberedBridgeState = {
+      state: br.state ?? 'intact',
+      holoTeam: br.holoTeam ?? -1,
+      hp: br.hp ?? br.maxHp ?? 0,
+      holoTimer: br.holoTimer ?? 0,
+    };
     bucket?.set(key, live);
     return live;
   }
@@ -522,14 +516,8 @@ export function getRememberedBridge(
 
 export function getRememberedChoke(
   sim: unknown,
-  ch: {
+  ch: Segment & {
     id?: string | number;
-    x?: number;
-    z?: number;
-    x1?: number;
-    z1?: number;
-    x2?: number;
-    z2?: number;
     state?: string;
     hp?: number;
     maxHp?: number;
@@ -546,21 +534,13 @@ export function getRememberedChoke(
   const key = entityKey('choke', ch, wx, wz);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis =
-    ignoreFog || !grid
-      ? FOG_VISIBLE
-      : maxFogAcrossPoints(grid, [
-          { x: wx ?? ch.x, z: wz ?? ch.z },
-          { x: ch.x1, z: ch.z1 },
-          { x: ch.x2, z: ch.z2 },
-        ]);
-  const live: RememberedChokeState = {
-    state: ch.state ?? 'intact',
-    hp: ch.hp ?? ch.maxHp ?? 0,
-    debrisHp: ch.debrisHp ?? ch.debrisMaxHp ?? 350,
-    clearTimer: ch.clearTimer ?? 0,
-  };
-  if (vis >= FOG_VISIBLE) {
+  if (!grid || segmentVisible(grid, ch, wx, wz)) {
+    const live: RememberedChokeState = {
+      state: ch.state ?? 'intact',
+      hp: ch.hp ?? ch.maxHp ?? 0,
+      debrisHp: ch.debrisHp ?? ch.debrisMaxHp ?? 350,
+      clearTimer: ch.clearTimer ?? 0,
+    };
     bucket?.set(key, live);
     return live;
   }
@@ -587,18 +567,11 @@ export function getRememberedCryoLeak(
   const key = entityKey('cryo', cl);
   const bucket = getBucket(sim, team, true);
   const grid = ignoreFog ? null : getEffectiveFog(sim, team, fogOverride);
-  const vis =
-    ignoreFog || !grid
-      ? FOG_VISIBLE
-      : maxFogAcrossPoints(grid, [
-          { x: cl.x, z: cl.z },
-          { x: cl.pumpX, z: cl.pumpZ },
-        ]);
-  const live: RememberedCryoLeakState = {
-    sealed: Boolean(cl.sealed),
-    sealProgress: cl.sealProgress ?? 0,
-  };
-  if (vis >= FOG_VISIBLE) {
+  if (!grid || leakVisible(grid, cl)) {
+    const live: RememberedCryoLeakState = {
+      sealed: Boolean(cl.sealed),
+      sealProgress: cl.sealProgress ?? 0,
+    };
     bucket?.set(key, live);
     return live;
   }
@@ -887,21 +860,14 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
     const brs = wm.bridges || [];
     for (let i = 0; i < brs.length; i++) {
       const br = brs[i];
-      if (br && bridgeVisibility(grid, br) >= FOG_VISIBLE) {
+      if (br && bridgeVisible(grid, br)) {
         getRememberedBridge(sim, br, team, false, grid);
       }
     }
     const chs = wm.collapsibleChokes || [];
     for (let i = 0; i < chs.length; i++) {
       const ch = chs[i];
-      if (
-        ch &&
-        maxFogAcrossPoints(grid, [
-          { x: ch.x, z: ch.z },
-          { x: ch.x1, z: ch.z1 },
-          { x: ch.x2, z: ch.z2 },
-        ]) >= FOG_VISIBLE
-      ) {
+      if (ch && segmentVisible(grid, ch)) {
         getRememberedChoke(sim, ch, team, false, grid);
       }
     }
@@ -918,13 +884,7 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
   const leaks = s.hazards?.cryoLeaks || [];
   for (let i = 0; i < leaks.length; i++) {
     const cl = leaks[i];
-    if (
-      cl &&
-      maxFogAcrossPoints(grid, [
-        { x: cl.x, z: cl.z },
-        { x: cl.pumpX, z: cl.pumpZ },
-      ]) >= FOG_VISIBLE
-    ) {
+    if (cl && leakVisible(grid, cl)) {
       getRememberedCryoLeak(sim, cl, team, false, grid);
     }
   }

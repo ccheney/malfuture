@@ -6,6 +6,7 @@ import { Simulation } from '../src/game/simulation.js';
 import { FOG_UNEXPLORED, FOG_EXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 import { MAP_SIZE, TILE_SIZE, Mat4 } from '../src/engine/math.js';
 import {
+  exportFogMemory,
   getRememberedBridge,
   getRememberedChoke,
   getRememberedCryoLeak,
@@ -13,6 +14,7 @@ import {
   getRememberedGeoVent,
   getRememberedScrapField,
   getRememberedTransformer,
+  syncFogMemory,
 } from '../src/game/fogMemory.js';
 import {
   isEnemySleeperHiddenToViewer,
@@ -86,6 +88,46 @@ function makeCanvas2dMock() {
   }) as unknown as CanvasRenderingContext2D;
   return { ctx, calls };
 }
+
+test('only visible segments, bridge spans and pumps refresh team fog memory', () => {
+  const fog = { size: 8, grid: new Uint8Array(64) };
+  const bridge = {
+    id: 3,
+    hp: 50,
+    span: [
+      { x: 2, z: 8 },
+      { x: 6, z: 4 },
+    ],
+  };
+  const choke = { id: 4, hp: 80, x: 4, z: 10, x2: 6, z2: 4 };
+  const leak = { id: 5, sealed: true, pumpX: 6, pumpZ: 4 };
+  const sim = {
+    worldMechanics: { bridges: [bridge], collapsibleChokes: [choke] },
+    hazards: { cryoLeaks: [leak] },
+  };
+  fog.grid[0] = FOG_VISIBLE;
+  syncFogMemory(sim, 1, fog);
+  assert.deepEqual(exportFogMemory(sim), []);
+  const tile = 2 * fog.size + 3;
+  fog.grid[tile] = FOG_VISIBLE;
+  syncFogMemory(sim, 1, fog);
+  const memory = exportFogMemory(sim);
+  assert.equal(memory[0][1].length, 3);
+  fog.grid[tile] = FOG_EXPLORED;
+  bridge.hp = 21;
+  choke.hp = 34;
+  leak.sealed = false;
+  syncFogMemory(sim, 1, fog);
+  syncFogMemory(sim, 2, fog);
+  assert.deepEqual(exportFogMemory(sim), memory);
+  assert.equal(getRememberedBridge(sim, bridge, 1, false, fog).hp, 50);
+  assert.equal(getRememberedChoke(sim, choke, 1, false, fog).hp, 80);
+  assert.equal(getRememberedCryoLeak(sim, leak, 1, false, fog).sealed, true);
+  assert.equal(getRememberedChoke(sim, choke, 1, false, fog, 0, 0).hp, 34);
+  fog.grid[tile] = FOG_VISIBLE;
+  assert.equal(getRememberedBridge(sim, bridge, 1, false, fog).hp, 21);
+  assert.equal(getRememberedCryoLeak(sim, leak, 1, false, fog).sealed, false);
+});
 
 test('Issue #219 (1): fogMemory resolveGrid honors { data, size } overrides & remembers extended fields', () => {
   const sim = new Simulation();
