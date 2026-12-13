@@ -511,6 +511,15 @@ test('instance transfers skip identical rows, replace a middle range and survive
     [2 * 40]
   );
   for (const draw of draws) assert.deepEqual(draw.positions, [1, 21, 22, 4]);
+  list[1].wx = 31;
+  list[2].wx = 32;
+  frame(list);
+  for (const draw of draws) assert.deepEqual(draw.positions, [1, 31, 32, 4]);
+  frame(list);
+  assert.equal(uploads.length, 0, 'a reused copy range contains the latest rows');
+  list[1].wx = 21;
+  list[2].wx = 22;
+  frame(list);
   frame(list.slice(0, 2), false);
   assert.equal(uploads.length, 0);
   assert.deepEqual(draws[0].positions, [1, 21]);

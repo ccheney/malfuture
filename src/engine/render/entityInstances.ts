@@ -46,6 +46,7 @@ export function visiblePartPasses(views: FrameViews, bounds: MeshBounds, m: Floa
 class InstanceBuffer {
   buffer: WebGLBuffer | null = null;
   private resident?: Uint32Array;
+  private sourceRange?: Uint32Array;
   private written = 0;
 
   upload(
@@ -78,7 +79,24 @@ class InstanceBuffer {
       end = Math.ceil(end / stride) * stride;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     }
-    for (let i = start; i < end; i++) previous[i] = bits[i];
+    // Native copies pay off above a few rows. Reuse the view while the span
+    // and backing storage match, including when packing from shared scratch.
+    if (start === 0 && end === bits.length) {
+      previous.set(bits);
+    } else if (end - start >= 64) {
+      let range = this.sourceRange;
+      if (
+        !range ||
+        range.buffer !== bits.buffer ||
+        range.byteOffset !== bits.byteOffset + start * Uint32Array.BYTES_PER_ELEMENT ||
+        range.length !== end - start
+      ) {
+        this.sourceRange = range = bits.subarray(start, end);
+      }
+      previous.set(range, start);
+    } else {
+      for (let i = start; i < end; i++) previous[i] = bits[i];
+    }
     this.written = Math.max(this.written, floats);
     uploadBufferSlice(gl, data, end - start, start);
   }
@@ -142,7 +160,13 @@ export class EntityPartBatch {
         matching &= flags;
         const from = i * ENTITY_INSTANCE_FLOATS;
         const to = count++ * stride;
-        for (let j = 0; j < stride; j++) data[to + j] = this.data[from + j];
+        // Both layouts consist of complete vec4 attributes.
+        for (let j = 0; j < stride; j += 4) {
+          data[to + j] = this.data[from + j];
+          data[to + j + 1] = this.data[from + j + 1];
+          data[to + j + 2] = this.data[from + j + 2];
+          data[to + j + 3] = this.data[from + j + 3];
+        }
       }
       this.residentPasses = compactShadow ? SHADOW : matching;
     }
