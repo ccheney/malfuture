@@ -1861,6 +1861,72 @@ export function getCorrosionDamageTakenMult(
   return 1 + C.corrosionDamageTakenPerStack * stacks;
 }
 
+// Combat's spatial grid predates separation, airlifts, and deaths. Re-index
+// ground targets lazily after corrosion. Include one full leap in each cell
+// so later droids still see earlier leapers in the adjacent nine cells.
+const CHITIN = FACTION_MECHANICS_CONSTANTS.chitin;
+const POUNCE_CELL_SIZE = (CHITIN.pounceRangeTiles + CHITIN.pounceLungeTiles) * TILE_SIZE + 1e-6;
+const POUNCE_DIM = Math.ceil(WORLD_SIZE / POUNCE_CELL_SIZE);
+interface PounceIndex {
+  heads: Int32Array;
+  next: Int32Array;
+}
+const pounceIndices = new WeakMap<FactionUnitLike[], PounceIndex>();
+
+function pounceCell(coord: number): number {
+  return clamp(Math.floor(coord / POUNCE_CELL_SIZE), 0, POUNCE_DIM - 1);
+}
+
+function indexPounceTargets(units: FactionUnitLike[]): PounceIndex {
+  let index = pounceIndices.get(units);
+  if (!index) {
+    index = { heads: new Int32Array(POUNCE_DIM * POUNCE_DIM), next: new Int32Array(units.length) };
+    pounceIndices.set(units, index);
+  }
+  if (index.next.length < units.length) index.next = new Int32Array(units.length * 2);
+  const { heads, next } = index;
+  heads.fill(-1);
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || u.hp <= 0 || u.flying) continue;
+    const cell = pounceCell(u.z) * POUNCE_DIM + pounceCell(u.x);
+    next[i] = heads[cell];
+    heads[cell] = i;
+  }
+  return index;
+}
+
+function findPounceTarget(
+  sim: FactionMechanicsSimLike,
+  u: FactionUnitLike,
+  index: PounceIndex
+): FactionUnitLike | null {
+  const { heads, next } = index;
+  const cx = pounceCell(u.x);
+  const cz = pounceCell(u.z);
+  let bestIdx = -1;
+  let bestDist = CHITIN.pounceRangeTiles * TILE_SIZE;
+  for (let z = Math.max(0, cz - 1); z <= Math.min(POUNCE_DIM - 1, cz + 1); z++) {
+    for (let x = Math.max(0, cx - 1); x <= Math.min(POUNCE_DIM - 1, cx + 1); x++) {
+      for (let j = heads[z * POUNCE_DIM + x]; j >= 0; j = next[j]) {
+        const other = sim.units[j];
+        if (other.team === u.team) continue;
+        const dx = other.x - u.x;
+        const dz = other.z - u.z;
+        if (Math.abs(dx) > bestDist || Math.abs(dz) > bestDist) continue;
+        if (!isEnemy(sim, u.team, other.team)) continue;
+        const d = Math.hypot(dx, dz);
+        // The ordered scan picks the last unit on an exact tie.
+        if (d > 1.8 && (d < bestDist || (d === bestDist && j > bestIdx))) {
+          bestDist = d;
+          bestIdx = j;
+        }
+      }
+    }
+  }
+  return bestIdx < 0 ? null : sim.units[bestIdx];
+}
+
 /**
  * Ticks Corrosive Bile (6 DPS per stack), runs Chitin Mantis Stalker (`droid`) auto
  * Pounce Leap (6.0-tile lunge onto targets within 7.0 range, 8.0s CD), and ticks
@@ -1876,7 +1942,7 @@ export function stepChitinCombatPassives(sim: FactionMechanicsSimLike, dt: numbe
   forEachAliveBuilding(sim, {}, (b) => tickEntityCorrosion(sim, b, true, dt));
 
   // 2. Mantis Stalker Pounce Leap & Cocoon Morphing
-  const pounceMaxRange = C.pounceRangeTiles * TILE_SIZE;
+  let pounceIndex: PounceIndex | undefined;
   const pounceMaxLunge = C.pounceLungeTiles * TILE_SIZE;
 
   for (let i = 0; i < units.length; i++) {
@@ -1937,21 +2003,8 @@ export function stepChitinCombatPassives(sim: FactionMechanicsSimLike, dt: numbe
       u.leapCooldown = nextLeapCd;
       u.pounceCooldown = nextLeapCd;
       if (nextLeapCd <= 0) {
-        let bestTarget: FactionUnitLike | null = null;
-        let bestDist = pounceMaxRange;
-        for (let j = 0; j < units.length; j++) {
-          const other = units[j];
-          if (!other || other.hp <= 0 || other.flying) continue;
-          const dx = other.x - u.x;
-          const dz = other.z - u.z;
-          if (Math.abs(dx) > bestDist || Math.abs(dz) > bestDist) continue;
-          if (!isEnemy(sim, u.team, other.team)) continue;
-          const d = Math.hypot(dx, dz);
-          if (d > 1.8 && d <= bestDist) {
-            bestDist = d;
-            bestTarget = other;
-          }
-        }
+        pounceIndex ??= indexPounceTargets(units);
+        const bestTarget = findPounceTarget(sim, u, pounceIndex);
         if (bestTarget) {
           const dx = bestTarget.x - u.x;
           const dz = bestTarget.z - u.z;

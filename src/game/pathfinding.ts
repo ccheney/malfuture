@@ -81,6 +81,16 @@ function resolvePathOptions(
   return { teamAlliance, teamId, movementClass, moveCode };
 }
 
+type ResolvedPathOptions = ReturnType<typeof resolvePathOptions>;
+
+// A* uses pairs of consecutive 16-bit open/closed stamps. A stand-alone
+// visibility query cannot borrow the marks from an unrelated search.
+const NO_SEARCH = 0x10000;
+
+function canClimb(biomes: Uint8Array, heights: Float32Array, a: number, b: number): boolean {
+  return biomes[a] === RAMP || biomes[b] === RAMP || Math.abs(heights[a] - heights[b]) <= GROUND_STEP_THRESHOLD;
+}
+
 const SQRT2 = Math.SQRT2;
 const OCTILE_D = SQRT2 - 2.0;
 
@@ -397,10 +407,7 @@ export class Pathfinder {
     if (!heights || !biomes) return true;
     const idxA = az * MAP_SIZE + ax;
     const idxB = bz * MAP_SIZE + bx;
-    const bA = biomes[idxA];
-    const bB = biomes[idxB];
-    if (bA === RAMP || bB === RAMP) return true;
-    return Math.abs(heights[idxA] - heights[idxB]) <= GROUND_STEP_THRESHOLD;
+    return canClimb(biomes, heights, idxA, idxB);
   }
 
   canStepBetweenTiles(ax: number, az: number, bx: number, bz: number, movementClass: string = 'ground'): boolean {
@@ -557,63 +564,85 @@ export class Pathfinder {
     movementClassArg: string = 'ground',
     avoidFord = false
   ): boolean {
-    const { teamAlliance, teamId, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
-    const moveCode = movementClass === 'air' ? 2 : movementClass === 'hover' ? 1 : 0;
-    if (moveCode === 2) {
-      return (
-        x0 >= 0 && x0 < MAP_SIZE && z0 >= 0 && z0 < MAP_SIZE && x1 >= 0 && x1 < MAP_SIZE && z1 >= 0 && z1 < MAP_SIZE
-      );
-    }
+    return this._lineOfSight(
+      x0,
+      z0,
+      x1,
+      z1,
+      resolvePathOptions(teamAllianceOrOptions, movementClassArg),
+      avoidFord,
+      NO_SEARCH
+    );
+  }
 
-    const biomes = avoidFord && moveCode === 0 ? this.map?.biomes : undefined;
+  private _lineOfSight(
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    options: ResolvedPathOptions,
+    avoidFord: boolean,
+    open: number
+  ): boolean {
+    if (!(x0 >= 0 && x0 < MAP_SIZE && z0 >= 0 && z0 < MAP_SIZE && x1 >= 0 && x1 < MAP_SIZE && z1 >= 0 && z1 < MAP_SIZE))
+      return false;
+    const { teamAlliance, teamId, moveCode } = options;
+    if (moveCode === 2) return true;
+
+    const biomes = moveCode === 0 ? this.map.biomes : undefined;
+    const heights = biomes ? this.map.heights : undefined;
+    const noFords = avoidFord ? biomes : undefined;
+    const visited = this._visitStamp;
     let cx = x0;
     let cz = z0;
+    let current = z0 * MAP_SIZE + x0;
     const dx = Math.abs(x1 - x0);
     const dz = Math.abs(z1 - z0);
     const sx = x0 < x1 ? 1 : -1;
     const sz = z0 < z1 ? 1 : -1;
     let err = dx - dz;
 
-    if (!this._isTileWalkableFast(cx, cz, teamAlliance, moveCode, teamId)) return false;
-    while (true) {
-      if (biomes && biomes[cz * MAP_SIZE + cx] === FORD) return false;
-      if (cx === x1 && cz === z1) return true;
+    // Smoothing probes overlap the just-finished search. Every tile it
+    // opened is walkable, but heights, fords and corners still need checks.
+    if (!(visited[current] >= open) && !this._isTileWalkableFast(cx, cz, teamAlliance, moveCode, teamId)) return false;
+    if (noFords && noFords[current] === FORD) return false;
+    while (cx !== x1 || cz !== z1) {
       const e2 = 2 * err;
-      let steppedX = false;
-      let steppedZ = false;
-      let nx = cx;
-      let nz = cz;
-      if (e2 > -dz) {
-        err -= dz;
-        nx += sx;
-        steppedX = true;
-      }
-      if (e2 < dx) {
-        err += dx;
-        nz += sz;
-        steppedZ = true;
-      }
-      // Validate each destination once. It becomes the next origin.
-      if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) return false;
-      // Check both orthogonal corners on diagonal or simultaneous steps
-      if (steppedX && steppedZ) {
+      const stepX = e2 > -dz;
+      const stepZ = e2 < dx;
+      if (stepX) err -= dz;
+      if (stepZ) err += dx;
+      const nx = stepX ? cx + sx : cx;
+      const nz = stepZ ? cz + sz : cz;
+      const next = nz * MAP_SIZE + nx;
+
+      if (!(visited[next] >= open) && !this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) return false;
+      if (noFords && noFords[next] === FORD) return false;
+      if (stepX && stepZ) {
+        const a = cz * MAP_SIZE + nx;
+        const b = nz * MAP_SIZE + cx;
         if (
-          !this._isTileWalkableFast(cx + sx, cz, teamAlliance, moveCode, teamId) ||
-          !this._isTileWalkableFast(cx, cz + sz, teamAlliance, moveCode, teamId) ||
-          (biomes && (biomes[cz * MAP_SIZE + (cx + sx)] === FORD || biomes[(cz + sz) * MAP_SIZE + cx] === FORD)) ||
-          !this._canStepBetweenFast(cx, cz, cx + sx, cz, moveCode) ||
-          !this._canStepBetweenFast(cx, cz, cx, cz + sz, moveCode) ||
-          !this._canStepBetweenFast(cx + sx, cz, nx, nz, moveCode) ||
-          !this._canStepBetweenFast(cx, cz + sz, nx, nz, moveCode)
-        ) {
+          (!(visited[a] >= open) && !this._isTileWalkableFast(nx, cz, teamAlliance, moveCode, teamId)) ||
+          (!(visited[b] >= open) && !this._isTileWalkableFast(cx, nz, teamAlliance, moveCode, teamId)) ||
+          (noFords && (noFords[a] === FORD || noFords[b] === FORD))
+        )
           return false;
-        }
-      } else if (!this._canStepBetweenFast(cx, cz, nx, nz, moveCode)) {
-        return false;
-      }
+        if (
+          heights &&
+          biomes &&
+          (!canClimb(biomes, heights, current, a) ||
+            !canClimb(biomes, heights, current, b) ||
+            !canClimb(biomes, heights, a, next) ||
+            !canClimb(biomes, heights, b, next))
+        )
+          return false;
+      } else if (heights && biomes && !canClimb(biomes, heights, current, next)) return false;
+
       cx = nx;
       cz = nz;
+      current = next;
     }
+    return true;
   }
 
   smoothTilePath(
@@ -621,8 +650,11 @@ export class Pathfinder {
     teamAllianceOrOptions: PathOptionInput = -1,
     movementClassArg: string = 'ground'
   ): TileCoord[] {
+    return this._smoothTilePath(tilePath, resolvePathOptions(teamAllianceOrOptions, movementClassArg), NO_SEARCH);
+  }
+
+  private _smoothTilePath(tilePath: TileCoord[], opts: ResolvedPathOptions, open: number): TileCoord[] {
     if (!tilePath || tilePath.length <= 2) return tilePath;
-    const opts = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
     if (opts.movementClass === 'air') return [tilePath[0], tilePath[tilePath.length - 1]];
     const biomes = opts.movementClass === 'ground' ? this.map?.biomes : undefined;
     const out: TileCoord[] = [tilePath[0]];
@@ -642,14 +674,14 @@ export class Pathfinder {
       }
       for (let probe = tilePath.length - 1; probe > anchor + 1; probe--) {
         if (
-          this.hasLineOfSight(
+          this._lineOfSight(
             tilePath[anchor].tx,
             tilePath[anchor].tz,
             tilePath[probe].tx,
             tilePath[probe].tz,
             opts,
-            opts.movementClass,
-            probe < firstFord
+            probe < firstFord,
+            open
           )
         ) {
           farthest = probe;
@@ -736,7 +768,7 @@ export class Pathfinder {
     // Smoothing probes the whole segment first. If it passes even the
     // stricter no-ford test, that probe always returns just the endpoints.
     // Each diagonal also has a legal two-cardinal route through its corners.
-    if (smooth && this.hasLineOfSight(sx, sz, gx, gz, resolvedOpts, movementClass, true)) {
+    if (smooth && this._lineOfSight(sx, sz, gx, gz, resolvedOpts, true, NO_SEARCH)) {
       return [
         { tx: sx, tz: sz },
         { tx: gx, tz: gz },
@@ -889,7 +921,12 @@ export class Pathfinder {
     return this._tracePath(startIdx, found ? goalIdx : closestIdx, smooth, resolvedOpts);
   }
 
-  private _tracePath(startIdx: number, endIdx: number, smooth: boolean, resolvedOpts: PathOptions): TileCoord[] {
+  private _tracePath(
+    startIdx: number,
+    endIdx: number,
+    smooth: boolean,
+    resolvedOpts: ResolvedPathOptions
+  ): TileCoord[] {
     if (endIdx === startIdx) return [];
     const reversed: TileCoord[] = [];
     let trace = endIdx;
@@ -902,7 +939,7 @@ export class Pathfinder {
     reversed.push({ tx: startIdx % MAP_SIZE, tz: Math.floor(startIdx / MAP_SIZE) });
     reversed.reverse();
 
-    return smooth ? this.smoothTilePath(reversed, resolvedOpts) : reversed;
+    return smooth ? this._smoothTilePath(reversed, resolvedOpts, this._stamp - 1) : reversed;
   }
 
   /**

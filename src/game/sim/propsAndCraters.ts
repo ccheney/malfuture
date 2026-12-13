@@ -11,6 +11,7 @@ import { BIOME, getSpawnZoneBounds } from '../mapGen.js';
 import { deriveStablePropId } from '../map/constants.js';
 import { computeCraterBounds, forEachCraterCorner } from '../map/terrainMesh.js';
 import { CRYSTAL_NONE } from '../crystalSim.js';
+import { refreshCrystalObstructions } from './crystalObstructions.js';
 import { WAVE4_CITY_PROP_STATS } from '../../assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
@@ -354,57 +355,11 @@ export const propsAndCratersMethods = {
   },
 
   _rebuildCrystalObstructGrid(this: Simulation): void {
-    const N = MAP_SIZE * MAP_SIZE;
-    if (!this.crystalObstructGrid || this.crystalObstructGrid.length !== N) {
-      this.crystalObstructGrid = new Uint8Array(N);
-    } else {
-      this.crystalObstructGrid.fill(0);
-    }
-    const propGrid = this.pathfinder?.propGrid;
-    if (propGrid) {
-      for (let i = 0; i < N; i++) {
-        if (propGrid[i]) this.crystalObstructGrid[i] = 1;
-      }
-    }
-    const props = this.map?.props || [];
-    for (let i = 0; i < props.length; i++) {
-      const p = props[i];
-      if (!p || p.state === 'collapsing' || p.state === 'destroyed') continue;
-      if (p.type === 'skyDrone' || p.type === 'acidIslet') continue;
-      const scale = Number.isFinite(p.baseScale) ? p.baseScale : Number.isFinite(p.scale) ? p.scale : 1.0;
-      let visR = 0.85 * scale;
-      if (p.propId) {
-        visR = Math.max(1.25, (p.radius || 1.5) * 0.92);
-      } else if (p.type === 'rockCrag') {
-        visR = 1.55 * scale;
-      } else if (p.type === 'treeCluster') {
-        visR = 1.35 * scale;
-      }
-      const visR2 = visR * visR;
-      const minTx = clamp(Math.floor((p.x - visR) / TILE_SIZE), 0, MAP_SIZE - 1);
-      const maxTx = clamp(Math.floor((p.x + visR) / TILE_SIZE), 0, MAP_SIZE - 1);
-      const minTz = clamp(Math.floor((p.z - visR) / TILE_SIZE), 0, MAP_SIZE - 1);
-      const maxTz = clamp(Math.floor((p.z + visR) / TILE_SIZE), 0, MAP_SIZE - 1);
-      for (let tz = minTz; tz <= maxTz; tz++) {
-        const wz = (tz + 0.5) * TILE_SIZE;
-        const dz = wz - p.z;
-        const rowOff = tz * MAP_SIZE;
-        for (let tx = minTx; tx <= maxTx; tx++) {
-          const wx = (tx + 0.5) * TILE_SIZE;
-          const dx = wx - p.x;
-          if (dx * dx + dz * dz <= visR2) {
-            this.crystalObstructGrid[rowOff + tx] = 1;
-          }
-        }
-      }
-    }
-    this._crystalObstructDirty = false;
+    refreshCrystalObstructions(this, true);
   },
 
   _ensureCrystalObstructGrid(this: Simulation): void {
-    if (this._crystalObstructDirty) {
-      this._rebuildCrystalObstructGrid();
-    }
+    if (this._crystalObstructDirty) refreshCrystalObstructions(this, false);
   },
 
   _scrubObstructedCrystals(this: Simulation): void {
