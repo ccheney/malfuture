@@ -38,6 +38,19 @@ export abstract class InstancedQuadBatch {
     gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, count);
   }
 
+  // On a second match the first row may still hold a visible effect. Sample
+  // one corner three times so warmup cannot write a pixel or disturb the row.
+  drawWarmupTriangle(zeroIndices: WebGLBuffer): void {
+    const gl = this.gl;
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, zeroIndices);
+    try {
+      gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0, 1);
+    } finally {
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
+    }
+  }
+
   dispose(): void {
     const gl = this.gl;
     gl.deleteVertexArray(this.vao);

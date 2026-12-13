@@ -5,7 +5,13 @@
 
 import type { ComicRenderer, RenderCameraLike } from '../renderer.js';
 import { VERTEX_STRIDE_FLOATS, bindVertexLayout, setStaticSampler } from '../gl.js';
-import { createPartInstanceVao, setStandardAlphaBlend } from './partBatchPool.js';
+import {
+  ENTITY_SHADOW_STRIDE_BYTES,
+  PROP_INSTANCE_STRIDE_BYTES,
+  bindInstanceColumns,
+  createPartInstanceVao,
+  setStandardAlphaBlend,
+} from './partBatchPool.js';
 import { ENTITY_INSTANCE_FLOATS } from './entityInstances.js';
 import { POSITION_STRIDE_BYTES } from './positionMesh.js';
 import {
@@ -50,15 +56,10 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
 
     gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
     gl.bufferData(gl.ARRAY_BUFFER, WARMUP_INST_ZERO, gl.STATIC_DRAW);
-    for (let k = 0; k < 4; k++) {
-      const loc = 5 + k;
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 64, k * 16);
-      gl.vertexAttribDivisor?.(loc, 1);
-    }
-
-    gl.colorMask?.(false, false, false, false);
-    gl.depthMask(false);
+    // Drivers may key the compiled pipeline on the write mask and vertex
+    // layout. Use the live state and degenerate triangles for every draw.
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(true);
 
     // 1. Depth-only shadow PSOs (matching _drawShadowPass state)
     gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.shadowFbo ?? null);
@@ -85,12 +86,21 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
       }
     };
     drawShadowProg(progs.shadowDepth, false);
+    bindInstanceColumns(gl, 'prop', PROP_INSTANCE_STRIDE_BYTES);
     drawShadowProg(progs.shadowInstanced, true);
-    drawShadowProg(progs.shadowMatrixInstanced, true);
+    // A shadow-only instance carries just its transform. Visible casters
+    // can share the wider surface and outline record instead.
+    if (progs.shadowMatrixInstanced) {
+      bindInstanceColumns(gl, 'shadow', ENTITY_SHADOW_STRIDE_BYTES);
+      drawShadowProg(progs.shadowMatrixInstanced, true);
+      bindInstanceColumns(gl, 'shadow', WARMUP_INST_ZERO.byteLength);
+      drawShadowProg(progs.shadowMatrixInstanced, true);
+    }
 
     // 2. MRT G-Buffer crystal PSO (matching _drawGBufferPass state)
     const crystalProg = progs.crystalInstanced;
     if (crystalProg && renderer.gbuffer?.fbo) {
+      bindInstanceColumns(gl, 'prop', PROP_INSTANCE_STRIDE_BYTES);
       gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.gbuffer.fbo);
       gl.viewport(0, 0, renderer.gbuffer.width, renderer.gbuffer.height);
       gl.useProgram(crystalProg);
@@ -107,6 +117,7 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, renderer.width, renderer.height);
     gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     setStandardAlphaBlend(gl);
 
@@ -155,7 +166,7 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
         gl.bindTexture(gl.TEXTURE_2D, renderer.gbuffer.rt1);
         setStaticSampler(gl, fxProg, 'uDepthTex', fu.uDepthTex, 0);
       }
-      renderer.fxBatch.drawInstances(1);
+      renderer.fxBatch.drawWarmupTriangle(ebo);
     }
 
     const w2FxProg = progs.wave2Fx;
@@ -174,7 +185,7 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
         gl.bindTexture(gl.TEXTURE_2D, renderer.fogTex);
         setStaticSampler(gl, w2FxProg, 'uFogTex', wu.uFogTex, 1);
       }
-      renderer.fxBatch.drawInstances(1);
+      renderer.fxBatch.drawWarmupTriangle(ebo);
     }
 
     gl.bindVertexArray(vao);
@@ -194,7 +205,6 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
       gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0);
     }
   } finally {
-    gl.colorMask?.(true, true, true, true);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);

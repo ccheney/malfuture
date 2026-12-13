@@ -1031,6 +1031,32 @@ test('FX quad growth, draw order and live instance ranges preserve corner and ma
 
 test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single atlas with 1 readPixels + WeakMap cache', () => {
   const { gl, calls } = createMockGl();
+  let vao: WebGLVertexArrayObject | null = null;
+  const strides = new Map<WebGLVertexArrayObject | null, number>();
+  const indices = new Map<WebGLVertexArrayObject | null, WebGLBuffer | null>();
+  const draws: Array<[number | undefined, boolean, boolean, WebGLBuffer | null | undefined]> = [];
+  let color = false;
+  let depth = false;
+  gl.bindVertexArray = (v) => {
+    vao = v;
+  };
+  gl.bindBuffer = (target, buffer) => {
+    if (target === gl.ELEMENT_ARRAY_BUFFER) indices.set(vao, buffer);
+  };
+  gl.vertexAttribPointer = (location, _size, _type, _normalize, stride) => {
+    if (location === 5) strides.set(vao, stride);
+  };
+  gl.colorMask = (r, g, b, a) => {
+    color = r && g && b && a;
+  };
+  gl.depthMask = (enabled) => {
+    depth = enabled;
+  };
+  const draw = gl.drawElementsInstanced;
+  gl.drawElementsInstanced = (...args) => {
+    draws.push([strides.get(vao), color, depth, indices.get(vao)]);
+    draw(...args);
+  };
   const progs = {
     shadowDepth: { _uniforms: { uLightViewProj: 'lvp', uModel: 'm' } },
     shadowInstanced: { _uniforms: { uLightViewProj: 'lvp' } },
@@ -1086,6 +1112,8 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single 
     render: () => {},
   };
 
+  const quadIndices = Array.from(indices.values()).find(Boolean);
+  assert.ok(quadIndices);
   warmUpMatchRenderer(
     fakeRenderer as unknown as Parameters<typeof warmUpMatchRenderer>[0],
     {} as unknown as Parameters<typeof warmUpMatchRenderer>[1],
@@ -1099,11 +1127,26 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single 
     fakeRenderer.fogTex,
     fakeRenderer.procTex.panelInkTex,
   ]);
-  // The two FX programs now warm the same indexed, instanced quad layout they draw.
-  assert.equal(calls.drawInstanced.length, 6);
-  const outline = calls.drawInstanced[3];
+  assert.equal(calls.drawInstanced.length, 7);
+  const outline = calls.drawInstanced[4];
   assert.deepEqual([outline.count, outline.type, outline.instances], [3, gl.UNSIGNED_SHORT, 8]);
   assert.equal(calls.drawElements.length, 2);
+  // Props, compact and shared transforms, crystals, outlines, then the two FX passes.
+  assert.deepEqual(
+    draws.map(([stride]) => stride),
+    [32, 48, 160, 32, 160, 84, 84]
+  );
+  assert.ok(draws.every(([, write]) => write));
+  assert.deepEqual(
+    draws.map(([, , write]) => write),
+    [true, true, true, true, false, false, false]
+  );
+  assert.equal(depth, true);
+  const zeroIndices = draws[0][3];
+  assert.ok(zeroIndices && zeroIndices !== quadIndices);
+  assert.ok(draws.every(([, , , buffer]) => buffer === zeroIndices));
+  fakeRenderer.fxBatch.drawInstances(1);
+  assert.equal(draws.at(-1)?.[3], quadIndices);
   fakeRenderer.fxBatch.dispose();
 
   // Single-atlas iconBaker test with lightweight document stub

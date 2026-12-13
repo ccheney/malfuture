@@ -16,6 +16,7 @@ import type { GroundLayersState } from './groundLayers.js';
 import type { EntityPartBatch, EntityFrame } from './entityInstances.js';
 import type { PropVisibility } from './propCulling.js';
 import type { FxQuadBatch, FxQuads } from './fxInstances.js';
+import { PROP_INSTANCE_STRIDE_BYTES, bindInstanceColumns } from './partBatchPool.js';
 import type { FxQuadFn, FxQuadRawFn, FxQuadColorRawFn } from './subRendererCommon.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../math.js';
 import { DISTRICT_STYLE_NEONS, PALETTE } from '../../assets/palette.js';
@@ -2184,13 +2185,7 @@ export const programsAndBuffersMethods = {
     }
 
     gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
-    gl.enableVertexAttribArray(5);
-    gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 32, 0);
-    gl.vertexAttribDivisor(5, 1);
-
-    gl.enableVertexAttribArray(6);
-    gl.vertexAttribPointer(6, 4, gl.FLOAT, false, 32, 16);
-    gl.vertexAttribDivisor(6, 1);
+    bindInstanceColumns(gl, 'prop', PROP_INSTANCE_STRIDE_BYTES);
 
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);

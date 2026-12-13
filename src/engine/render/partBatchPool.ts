@@ -8,6 +8,7 @@
 
 import { VERTEX_STRIDE_BYTES, bindVertexLayout } from '../gl.js';
 
+export const PROP_INSTANCE_STRIDE_BYTES = 8 * Float32Array.BYTES_PER_ELEMENT;
 export const ENTITY_GBUF_STRIDE_FLOATS = 36;
 export const ENTITY_GBUF_STRIDE_BYTES = ENTITY_GBUF_STRIDE_FLOATS * 4;
 export const ENTITY_SHADOW_STRIDE_FLOATS = 12;
@@ -178,8 +179,26 @@ const SHADOW_SLOT_SPEC: PartSlotSpec = {
   layout: 'shadow',
 };
 
-/** Bind a new VAO to a mesh and an instance buffer. Outline rows end with
- * the lifted team colour and ID, after the regular surface attributes. */
+const INSTANCE_COLUMNS = { prop: 2, shadow: 3, outline: 4, surface: 9 };
+
+/** Set the columns of the bound instance buffer for both live and warmup draws.
+ * Outline rows end with the lifted team colour and ID after the surface data. */
+export function bindInstanceColumns(
+  gl: WebGL2RenderingContext,
+  layout: keyof typeof INSTANCE_COLUMNS,
+  strideBytes: number
+): void {
+  const outline = layout === 'outline';
+  const columns = INSTANCE_COLUMNS[layout];
+  for (let i = 0; i < columns; i++) {
+    const offset = outline && i === 3 ? ENTITY_GBUF_STRIDE_BYTES : i * 16;
+    gl.enableVertexAttribArray(5 + i);
+    gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, strideBytes, offset);
+    gl.vertexAttribDivisor(5 + i, outline ? 8 : 1);
+  }
+}
+
+/** Bind a new VAO to a mesh and an instance buffer. */
 export function createPartInstanceVao(
   gl: WebGL2RenderingContext,
   part: BatchablePart,
@@ -198,14 +217,7 @@ export function createPartInstanceVao(
   }
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.ebo ?? null);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  const outline = layout === 'outline';
-  const columns = outline ? 4 : layout === 'surface' ? 9 : 3;
-  for (let i = 0; i < columns; i++) {
-    const offset = outline && i === 3 ? ENTITY_GBUF_STRIDE_BYTES : i * 16;
-    gl.enableVertexAttribArray(5 + i);
-    gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, strideBytes, offset);
-    gl.vertexAttribDivisor(5 + i, outline ? 8 : 1);
-  }
+  bindInstanceColumns(gl, layout, strideBytes);
   return vao;
 }
 
