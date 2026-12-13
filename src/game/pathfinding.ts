@@ -139,23 +139,18 @@ class MinHeap {
       const lastNode = nodes[len];
       const lastScore = scores[len];
       let idx = 0;
-      while (true) {
+      const firstLeaf = len >> 1;
+      while (idx < firstLeaf) {
         const left = (idx << 1) + 1;
-        if (left >= len) break;
         const right = left + 1;
-        let smallest = idx;
-        let smallestScore = lastScore;
-        if (scores[left] < smallestScore) {
-          smallest = left;
-          smallestScore = scores[left];
-        }
-        if (right < len && scores[right] < smallestScore) {
-          smallest = right;
-        }
-        if (smallest === idx) break;
-        nodes[idx] = nodes[smallest];
-        scores[idx] = scores[smallest];
-        idx = smallest;
+        // Keep the left child on a tie and the replacement ahead of either
+        // equal child. Changing either tie break can change a unit's route.
+        let child = left;
+        if (right < len) child += Number(scores[right] < scores[left]);
+        if (scores[child] >= lastScore) break;
+        nodes[idx] = nodes[child];
+        scores[idx] = scores[child];
+        idx = child;
       }
       nodes[idx] = lastNode;
       scores[idx] = lastScore;

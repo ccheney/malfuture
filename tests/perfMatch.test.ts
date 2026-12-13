@@ -283,6 +283,21 @@ test('guest reconciliation retains live references on stable and reordered roste
   assert.ok(!guest.buildings.includes(building));
 });
 
+test('A* heap preserves tie order for siblings and replacement nodes at float precision', () => {
+  const { _heap: heap } = new Pathfinder({
+    walkGrid: new Uint8Array(MAP_SIZE * MAP_SIZE),
+    worldToTile: (tx, tz) => ({ tx, tz }),
+    tileToWorld: (x, z) => ({ x, z }),
+  });
+  const popOrder = (scores: number[]) => {
+    scores.forEach((score, index) => heap.push(index, score));
+    return scores.map(() => heap.pop());
+  };
+  assert.deepEqual(popOrder([0, 2, 2, 3, 4, 2, 4, 2, 5]), [0, 1, 7, 2, 5, 3, 4, 6, 8]);
+  assert.deepEqual(popOrder([1, 1, 1, 1, 1]), [0, 4, 3, 2, 1]);
+  assert.deepEqual(popOrder([0, 1.00000001, 1, 0.2, 4, 2, -1, 1, 1.0000000001]), [6, 0, 3, 2, 7, 1, 8, 5, 4]);
+});
+
 test('exhausted searches preserve partial path choice and invalidate when an obstacle opens', () => {
   const grid = new Uint8Array(MAP_SIZE * MAP_SIZE);
   for (let z = 1; z < 32; z++) grid.fill(1, z * MAP_SIZE + 1, z * MAP_SIZE + 40);
