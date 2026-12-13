@@ -895,6 +895,10 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
   // Sign tile visible: it copies the owner tint.
   fogGrid[20 * mapSize + 16] = 2;
   assert.deepEqual(signTintFogged(), team1Tint);
+  const seenSign = [...reactive.signs.values()][0];
+  assert.ok(seenSign);
+  assert.deepEqual(signTintFogged(), team1Tint);
+  assert.equal([...reactive.signs.values()][0], seenSign, 'an unchanged visible tile reuses its sign memory');
 
   // Owner changes to team 2 while the sign tile is back in fog: the sign keeps team 1.
   fogGrid[20 * mapSize + 16] = 1;
@@ -930,6 +934,17 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     ignoreFog: true,
   });
   assert.equal(zoneQuads.length, 1);
+  const atRadius = (x: number) =>
+    collectVisibleSignageQuads({
+      staticProps: [{ type: 'substationRelayTower', x, z: 80 }],
+      sim: sim as unknown as SignageSim,
+      reactiveState: reactive,
+      camTargetX: x,
+      camTargetZ: 80,
+      ignoreFog: true,
+    })[0];
+  assert.equal(atRadius(132).slotIndex, 9, 'a sign exactly 26 tiles from the substation is in range');
+  assert.notEqual(atRadius(132.02).slotIndex, 9, 'a sign beyond the substation radius keeps its own slot');
   assert.equal(
     zoneQuads[0].slotIndex,
     9,

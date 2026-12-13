@@ -659,6 +659,11 @@ function isPropInAbandonedZone(
   return false;
 }
 
+function withinSignRadius(dx: number, dz: number, radius: number): boolean {
+  // Reject distant zones cheaply. Keep the original inclusive distance test near the edge.
+  return Math.abs(dx) <= radius && Math.abs(dz) <= radius && Math.hypot(dx, dz) <= radius;
+}
+
 /**
  * Reactive sign state updater (#96). Strictly read-only on `sim` and `sim.map`.
  * District owners count only buildings the local team sees now (or owns). Each sign copies
@@ -758,16 +763,15 @@ export function updateReactiveSigns(
         if (typeof b.team !== 'number' || b.team < 0) continue;
         const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;
         const bz = b.z ?? ((b.tz ?? 0) + (b.h ?? 2) * 0.5) * TILE_SIZE;
+        const d2 = (bx - dWx) * (bx - dWx) + (bz - dWz) * (bz - dWz);
+        if (!(d2 <= radSq && d2 < bestDistSq)) continue;
         if (b.team !== localTeam) {
           const btx = clamp(Math.floor(bx / TILE_SIZE), 0, mapSize - 1);
           const btz = clamp(Math.floor(bz / TILE_SIZE), 0, mapSize - 1);
           if (sampleTileFogState(sim, ignoreFog, btx, btz, mapSize) < 2) continue;
         }
-        const d2 = (bx - dWx) * (bx - dWx) + (bz - dWz) * (bz - dWz);
-        if (d2 <= radSq && d2 < bestDistSq) {
-          bestDistSq = d2;
-          owner = b.team;
-        }
+        bestDistSq = d2;
+        owner = b.team;
       }
       mem.lastSeenOwner = owner;
       mem.lastSeenTint = owner >= 0 ? resolveTeamInfluenceTint(sim, owner) : null;
@@ -1149,20 +1153,22 @@ export function collectVisibleSignageQuads({
         let seenTint: RgbTuple | null = null;
         let seenPowerLost = false;
         for (const distMem of reactiveState.districts.values()) {
-          if (distMem.lastSeenTint && Math.hypot(tx - distMem.cx, tz - distMem.cz) <= distMem.radius + 6) {
+          if (distMem.lastSeenTint && withinSignRadius(tx - distMem.cx, tz - distMem.cz, distMem.radius + 6)) {
             seenTint = distMem.lastSeenTint;
             break;
           }
         }
         for (const subMem of reactiveState.substations.values()) {
-          if (Math.hypot(tx - subMem.tx, tz - subMem.tz) <= subMem.radius) {
+          if (withinSignRadius(tx - subMem.tx, tz - subMem.tz, subMem.radius)) {
             if (subMem.tint) seenTint = subMem.tint;
             seenPowerLost = subMem.powerLost;
             break;
           }
         }
-        mem = { tint: seenTint, powerLost: seenPowerLost };
-        reactiveState.signs.set(signKey, mem);
+        if (!mem || mem.tint !== seenTint || mem.powerLost !== seenPowerLost) {
+          mem = { tint: seenTint, powerLost: seenPowerLost };
+          reactiveState.signs.set(signKey, mem);
+        }
       }
       if (mem) {
         if (mem.tint) tint = mem.tint;
@@ -1249,9 +1255,6 @@ export function collectVisibleSignageQuads({
     const wx = p.x ?? p.wx ?? ((p.tx ?? 0) + 0.5) * TILE_SIZE;
     const wz = p.z ?? p.wz ?? ((p.tz ?? 0) + 0.5) * TILE_SIZE;
 
-    const abandonedProp = !isExpansionEntity && isPropInAbandonedZone(p, wx, wz, abandonedAreas);
-    if (isDeadPropColorStyle(p.colorStyle) && !abandonedProp) return;
-
     if (camBounds) {
       if (wx + 6 < camBounds.minX || wx - 6 > camBounds.maxX || wz + 6 < camBounds.minZ || wz - 6 > camBounds.maxZ) {
         return;
@@ -1261,6 +1264,9 @@ export function collectVisibleSignageQuads({
     const dz = wz - camTargetZ;
     if (dx * dx + dz * dz > maxD2) return;
     if (!isExplored(wx, wz)) return;
+
+    const abandonedProp = !isExpansionEntity && isPropInAbandonedZone(p, wx, wz, abandonedAreas);
+    if (isDeadPropColorStyle(p.colorStyle) && !abandonedProp) return;
 
     for (let m = 0; m < mounts.length && streetQuads.length < MAX_STREET_QUADS; m++) {
       const isDeadSign = abandonedProp || Boolean(mounts[m].dead);
