@@ -13,6 +13,17 @@ import type { SimAIController, SimBuildingState, SimProp, SimUnitState, Simulati
 
 export const PROP_HASH_CELL = 8;
 
+// V8 can store an initial integer in a small-integer field. The first
+// fractional write then migrates every instance sharing that layout. Load
+// continuous values as doubles at construction, preserving the exact number.
+const spawnValue = new Float64Array(1);
+export const DOUBLE_ZERO = spawnValue[0];
+
+export function initialDouble(value: number): number {
+  spawnValue[0] = value;
+  return spawnValue[0];
+}
+
 export function propBucketKey(cx: number, cz: number): number {
   return ((cx + 256) << 12) | (cz + 256);
 }

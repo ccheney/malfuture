@@ -636,6 +636,30 @@ test('nearest walkable search reuses frontiers across radius changes and stamp w
   }
 });
 
+test('continuous unit fields start at positive zero and retain each spawn’s own health', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const scout = must(sim.spawnUnit(0, 'scout', 105, 105));
+  const tank = must(sim.spawnUnit(0, 'tank', 115, 105));
+  assert.notEqual(scout.maxHp, tank.maxHp);
+  for (const unit of [scout, tank]) {
+    assert.equal(unit.hp, unit.maxHp);
+    assert.equal(unit._prevHp, unit.maxHp);
+    assert.deepEqual(
+      [
+        unit.vx,
+        unit.vz,
+        unit.roll,
+        unit.hitFlash,
+        unit.cooldown,
+        unit.recoil,
+        unit.stuckTimer,
+        unit.selfRepairCooldown,
+      ],
+      [0, 0, 0, 0, 0, 0, 0, 0]
+    );
+  }
+});
+
 test('target searches see mid-tick reinforcements, live alliances and restored cells', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   const scout = must(sim.spawnUnit(0, 'scout', 105, 105));

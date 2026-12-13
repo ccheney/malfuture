@@ -28,7 +28,7 @@ import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import type { AirPassenger, CommandFailure } from '../types.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
-import { unitGridTeamMasks, unitTeamBit } from './simHelpers.js';
+import { DOUBLE_ZERO, initialDouble, unitGridTeamMasks, unitTeamBit } from './simHelpers.js';
 
 function initializeUnitStatus(unit: SimUnitState): void {
   // Reserve the existing optional properties in a consistent order. Otherwise
@@ -1002,6 +1002,7 @@ export const productionMethods = {
     const hasDrones = type === 'swarmer' || (def.droneMax ?? 0) > 0;
     const droneMax = hasDrones ? (def.droneMax ?? 120) : 0;
     const selfRepairDronesMax = getUnitSelfRepairDroneCount(def);
+    const hp = initialDouble(maxHp);
 
     const unit: SimUnitState = {
       id: returning?.id ?? this.nextEntityId++,
@@ -1022,20 +1023,20 @@ export const productionMethods = {
       z: sz,
       prevX: sx,
       prevZ: sz,
-      vx: 0,
-      vz: 0,
+      vx: DOUBLE_ZERO,
+      vz: DOUBLE_ZERO,
       yaw,
       prevYaw: yaw,
       turretYaw: yaw,
-      roll: 0,
+      roll: DOUBLE_ZERO,
       windRoll: 0,
       snowCover: 0,
-      hitFlash: 0,
+      hitFlash: DOUBLE_ZERO,
       empTimer: 0,
       kills: 0,
       vetRank: 0,
       vetXp: 0,
-      hp: maxHp,
+      hp,
       maxHp,
       speed: def.speed * faction.speedMult,
       turnRate: def.turnRate,
@@ -1043,8 +1044,8 @@ export const productionMethods = {
       sight: def.sight + sightBonus,
       radResist,
       weapon: def.weapon ? { ...def.weapon } : null,
-      cooldown: 0,
-      recoil: 0,
+      cooldown: DOUBLE_ZERO,
+      recoil: DOUBLE_ZERO,
       walkPhase: returning?.walkPhase ?? this.rng.range(0, Math.PI * 2),
       takingRad: false,
       droneMax,
@@ -1068,7 +1069,7 @@ export const productionMethods = {
       attackPropId: null,
       engineerTargetId: null,
       moveGoal: null,
-      stuckTimer: 0,
+      stuckTimer: DOUBLE_ZERO,
       lastDistToWaypoint: Infinity,
 
       // Harvester & Salvager fields
@@ -1087,11 +1088,11 @@ export const productionMethods = {
       gatherRate: def.gatherRate ? def.gatherRate * (harvBoost ? 1.35 : 1.0) : 0,
       unloadTime: def.unloadTime || (isSalvager ? 2.6 : 3.0),
       selfRepair: def.selfRepair || 0,
-      selfRepairCooldown: 0,
+      selfRepairCooldown: DOUBLE_ZERO,
       selfRepairActive: false,
       selfRepairDrones: selfRepairDronesMax,
       selfRepairDronesMax,
-      _prevHp: maxHp,
+      _prevHp: hp,
       cargo: 0,
       cargoValue: 0,
       cargoViridian: 0,
