@@ -1375,96 +1375,7 @@ export const combatMethods = {
       }
     }
 
-    if (best) return best;
-
-    if (!airOnly) {
-      let bestBldIdx = Infinity;
-      forEachSpatialBuildingInRadius(this, x, z, maxRange + 5.5, (b, i) => {
-        if (b.hp <= 0 || b._deadHandled || !this.isEnemyTeam(team, b.team)) return;
-        const bRadius = Math.max(b.w, b.h) * 0.8;
-        const lim = maxRange + bRadius;
-        const dx = b.x - x;
-        const dz = b.z - z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 >= minRange2 && d2 <= lim * lim) {
-          if (b.type === 'sleeper' && this.sleepers && !this.sleepers.isVisibleToTeam(b, team)) return;
-          const d = Math.sqrt(d2);
-          const score = d + (b.weapon ? -1.5 : 3.0);
-          const bIdx = b._simIdx ?? i;
-          if (score < bestScore || (score === bestScore && bIdx < bestBldIdx)) {
-            bestScore = score;
-            bestBldIdx = bIdx;
-            best = b;
-          }
-        }
-      });
-    }
-
-    if (canHitAir && this.repairDrones && this.repairDrones.length > 0) {
-      for (let i = 0; i < this.repairDrones.length; i++) {
-        const d = this.repairDrones[i];
-        if (!d || d.hp <= 0 || !this.isEnemyTeam(team, d.team)) continue;
-        const dist = Math.hypot(d.x - x, d.z - z);
-        if (dist >= minRange && dist <= maxRange + (d.radius || 0.45)) {
-          const score = dist + 3.0;
-          if (score < bestScore) {
-            bestScore = score;
-            best = d;
-          }
-        }
-      }
-    }
-
-    if ((canHitAir || !weapon?.splash) && this.unitRepairDrones && this.unitRepairDrones.length > 0) {
-      for (let i = 0; i < this.unitRepairDrones.length; i++) {
-        const d = this.unitRepairDrones[i];
-        if (!d || d.hp <= 0 || !this.isEnemyTeam(team, d.team)) continue;
-        const dist = Math.hypot(d.x - x, d.z - z);
-        if (dist >= minRange && dist <= maxRange + (d.radius || 0.22)) {
-          const score = dist + 2.6;
-          if (score < bestScore) {
-            bestScore = score;
-            best = d;
-          }
-        }
-      }
-    }
-
-    // Both repair drone classes fly. Garrisons, structures and vault guards do not.
-    if (airOnly) return best;
-
-    if (!best && this.worldMechanics?.garrisons) {
-      for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {
-        const g = this.worldMechanics.garrisons[i];
-        if (!g || g.destroyed || !g.occupants?.length || g.owner < 0 || !this.isEnemyTeam(team, g.owner)) continue;
-        const dist = Math.hypot(g.x - x, g.z - z);
-        if (dist >= minRange && dist <= maxRange + (g.radius || 2.2) && dist < bestScore) {
-          bestScore = dist;
-          best = this._getPooledStringTarget(
-            'garrison:' + g.id,
-            'garrison',
-            g.id,
-            g as unknown as Record<string, unknown>,
-            (g.hp as number) ?? 1
-          );
-        }
-      }
-    }
-
-    if (!best && this.caches) {
-      const nt = this.caches.getNearestNeutralTarget(x, z, maxRange);
-      if (nt && (!nt.flying || canHitAir) && Math.hypot(nt.x - x, nt.z - z) >= minRange) {
-        best = this._getPooledStringTarget(
-          'neutral:' + nt.id,
-          'neutral',
-          nt.id,
-          nt as unknown as Record<string, unknown>,
-          nt.hp
-        );
-      }
-    }
-
-    return best;
+    return best ?? findSecondaryTarget(this, x, z, team, maxRange, weapon, minRange);
   },
 
   isUnitBehindFriendlyWall(
@@ -1545,3 +1456,109 @@ export const combatMethods = {
     return r;
   },
 };
+
+// Keep the building visitor's captured scores out of the unit scan. Units
+// always win. Structures and drones compete before garrisons and guards.
+function findSecondaryTarget(
+  sim: Simulation,
+  x: number,
+  z: number,
+  team: number,
+  maxRange: number,
+  weapon: WeaponDef | null,
+  minRange: number
+): SimTarget | null {
+  const canHitAir = weapon?.canHitAir;
+  const airOnly = weapon?.airOnly;
+  let best: SimTarget | null = null;
+  let bestScore = Infinity;
+  if (!airOnly) {
+    const minRange2 = minRange * minRange;
+    let bestBldIdx = Infinity;
+    forEachSpatialBuildingInRadius(sim, x, z, maxRange + 5.5, (b, i) => {
+      if (b.hp <= 0 || b._deadHandled || !sim.isEnemyTeam(team, b.team)) return;
+      const bRadius = Math.max(b.w, b.h) * 0.8;
+      const lim = maxRange + bRadius;
+      const dx = b.x - x;
+      const dz = b.z - z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= minRange2 && d2 <= lim * lim) {
+        if (b.type === 'sleeper' && sim.sleepers && !sim.sleepers.isVisibleToTeam(b, team)) return;
+        const d = Math.sqrt(d2);
+        const score = d + (b.weapon ? -1.5 : 3.0);
+        const bIdx = b._simIdx ?? i;
+        if (score < bestScore || (score === bestScore && bIdx < bestBldIdx)) {
+          bestScore = score;
+          bestBldIdx = bIdx;
+          best = b;
+        }
+      }
+    });
+  }
+
+  if (canHitAir && sim.repairDrones && sim.repairDrones.length > 0) {
+    for (let i = 0; i < sim.repairDrones.length; i++) {
+      const d = sim.repairDrones[i];
+      if (!d || d.hp <= 0 || !sim.isEnemyTeam(team, d.team)) continue;
+      const dist = Math.hypot(d.x - x, d.z - z);
+      if (dist >= minRange && dist <= maxRange + (d.radius || 0.45)) {
+        const score = dist + 3.0;
+        if (score < bestScore) {
+          bestScore = score;
+          best = d;
+        }
+      }
+    }
+  }
+
+  if ((canHitAir || !weapon?.splash) && sim.unitRepairDrones && sim.unitRepairDrones.length > 0) {
+    for (let i = 0; i < sim.unitRepairDrones.length; i++) {
+      const d = sim.unitRepairDrones[i];
+      if (!d || d.hp <= 0 || !sim.isEnemyTeam(team, d.team)) continue;
+      const dist = Math.hypot(d.x - x, d.z - z);
+      if (dist >= minRange && dist <= maxRange + (d.radius || 0.22)) {
+        const score = dist + 2.6;
+        if (score < bestScore) {
+          bestScore = score;
+          best = d;
+        }
+      }
+    }
+  }
+
+  // Both repair drone classes fly. Garrisons, structures and vault guards do not.
+  if (airOnly) return best;
+
+  if (!best && sim.worldMechanics?.garrisons) {
+    for (let i = 0; i < sim.worldMechanics.garrisons.length; i++) {
+      const g = sim.worldMechanics.garrisons[i];
+      if (!g || g.destroyed || !g.occupants?.length || g.owner < 0 || !sim.isEnemyTeam(team, g.owner)) continue;
+      const dist = Math.hypot(g.x - x, g.z - z);
+      if (dist >= minRange && dist <= maxRange + (g.radius || 2.2) && dist < bestScore) {
+        bestScore = dist;
+        best = sim._getPooledStringTarget(
+          'garrison:' + g.id,
+          'garrison',
+          g.id,
+          g as unknown as Record<string, unknown>,
+          (g.hp as number) ?? 1
+        );
+      }
+    }
+  }
+
+  if (!best && sim.caches) {
+    const nt = sim.caches.getNearestNeutralTarget(x, z, maxRange);
+    if (nt && (!nt.flying || canHitAir) && Math.hypot(nt.x - x, nt.z - z) >= minRange) {
+      best = sim._getPooledStringTarget(
+        'neutral:' + nt.id,
+        'neutral',
+        nt.id,
+        nt as unknown as Record<string, unknown>,
+        nt.hp
+      );
+    }
+  }
+
+  return best;
+}
