@@ -2,6 +2,12 @@ import type { SimBusAudioEvent } from '../../game/simulation.js';
 import { clamp, WORLD_SIZE } from '../math.js';
 import type { SpatialListener } from '../audio.js';
 
+// Surface and magnitude are independent. A routine armor hit and a vehicle loss can both use heavy_armor.
+export function blastCue(event: Pick<SimBusAudioEvent, 'size' | 'blastKind' | 'big'>): string | boolean {
+  if (event.blastKind === 'heavy_armor' && event.size === 'small' && !event.big) return 'armor_hit';
+  return event.blastKind || event.size || !!event.big;
+}
+
 export const SHROUD_HEARING_RANGE = 56;
 export const FOG_HEARING_RANGE = 92;
 

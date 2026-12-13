@@ -17,7 +17,7 @@ import {
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { WakeLockManager } from './engine/wakeLock.js';
-import { collectBattleActivity } from './engine/acoustics/battle.js';
+import { blastCue, collectBattleActivity } from './engine/acoustics/battle.js';
 import { CombatClusters } from './engine/acoustics/clusters.js';
 import { MovementAudio } from './engine/movementAudio.js';
 import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
@@ -7077,7 +7077,7 @@ async function main(): Promise<void> {
               ev.blastKind === 'heavy_armor' ||
               ev.blastKind === 'fuel_thermobaric'
             );
-            const cue = ev.blastKind || ev.size || big;
+            const cue = blastCue(ev);
             if (wx != null && wz != null) volley.add('explosion', cue, wx, wz, fac);
             else audio.playExplosion(cue, wx, wz, fac);
             heatCombat(big ? 3.2 : 1.4, big, combatCue(ev, wx, wz));

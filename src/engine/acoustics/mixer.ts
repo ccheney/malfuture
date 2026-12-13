@@ -82,6 +82,7 @@ export class WorldMixer {
   private readonly panners: StereoPannerNode[] = [];
   private readonly open: AudioNode;
   private readonly city: AudioNode;
+  pressure = 0;
   private shed = 0;
   private heads = 0;
   private horizonCount = 0;
@@ -123,7 +124,7 @@ export class WorldMixer {
 
   private measure(ear: SpatialListener, source: Emitter) {
     const path = this.field.trace(ear, source.x, source.z, source.elevation ?? 0);
-    return propagation(ear, source, path);
+    return propagation(ear, source, path, this.pressure);
   }
 
   locate(ear: SpatialListener, source: Emitter): WorldSound {
@@ -171,7 +172,13 @@ export class WorldMixer {
     input.connect(filter);
     filter.connect(dry);
     const r: Route = { refs: 0, input, filter, dry, next: ctx.currentTime + 0.04 + (this.cursor++ % 4) * 0.012 };
-    if (!this.shed && this.heads < 4 && sound.initial.dist < 36 && typeof ctx.createPanner === 'function') {
+    if (
+      !this.shed &&
+      !sound.source.work &&
+      this.heads < 4 &&
+      sound.initial.dist < 36 &&
+      typeof ctx.createPanner === 'function'
+    ) {
       const head = ctx.createPanner();
       if (head.positionX) {
         head.panningModel = 'HRTF';

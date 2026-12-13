@@ -13,6 +13,7 @@ export interface Emitter {
   heavy?: boolean;
   /** Routine work recedes quickly on the way to the strategic view. */
   work?: boolean;
+  width?: number;
 }
 
 const SOUND_SPEED = 343;
@@ -23,7 +24,7 @@ export function doppler(radialSpeed: number): number {
   return SOUND_SPEED / (SOUND_SPEED + clamp(radialSpeed * METRES_PER_UNIT, -28, 28));
 }
 
-export function propagation(ear: SpatialListener, source: Emitter, path: PathLoss) {
+export function propagation(ear: SpatialListener, source: Emitter, path: PathLoss, pressure = 0) {
   const dx = source.x - ear.x;
   const dz = source.z - ear.z;
   const right = dx * Math.cos(ear.yaw) + dz * Math.sin(ear.yaw);
@@ -40,19 +41,24 @@ export function propagation(ear: SpatialListener, source: Emitter, path: PathLos
   // A finite source radius approaches 1/r pressure (1/r² intensity) outside the near field.
   const radius = source.work ? 10 : source.heavy ? 21 : 14;
   const detail = source.work ? 1 - 0.84 * clamp((ear.height - 26) / 56, 0, 1) : 1;
-  const focus = (1.12 - zoom * 0.43) * fade * detail;
-  const direct = (focus * path.transmission) / Math.hypot(1, d / radius);
+  // As the visible battle fills up, leave headroom for a close impact and the player's commands.
+  const masking = source.work ? 0.74 : source.heavy ? 0.29 : 0.48;
+  const scene = 1 - clamp(pressure, 0, 1) * masking;
+  const focus = (1.12 - zoom * 0.43) * fade * detail * scene;
+  // A nearby group spans more of the sound field than the same group on the horizon.
+  const spread = Math.min(0.6, (source.width ?? 0) / (d + 6));
+  const direct = (focus * path.transmission * (1 - 0.24 * spread)) / Math.hypot(1, d / radius);
   // Independently excited diffuse field. Only part of the obstruction shadows the indirect paths.
   const wet =
     (focus *
-      (0.075 + far * (source.heavy ? 0.45 : 0.22)) *
+      (0.075 + far * (source.heavy ? 0.45 : 0.22) + spread * 0.29) *
       (0.8 + 0.45 * path.hardness) *
       (0.75 + path.transmission * 0.25)) /
     Math.sqrt(1 + d / 85);
   const gain = Math.hypot(direct, wet);
   const delay = Math.min(0.48, (Math.max(0, d - 5 + path.detour) * METRES_PER_UNIT) / SOUND_SPEED);
   const airFreq = 720 + (source.work ? 5900 : 14200) / (1 + (d / 34) ** 1.85);
-  const pan = clamp(right / Math.max(13, ear.height * 0.54, dist * 1.08), -0.9, 0.9);
+  const pan = (1 - spread) * clamp(right / Math.max(13, ear.height * 0.54, dist * 1.08), -0.9, 0.9);
   // Stabilize the image when an emitter crosses the focus point.
   const depth = back - 5 * Math.exp(-dist / 5);
   return {
@@ -63,7 +69,7 @@ export function propagation(ear: SpatialListener, source: Emitter, path: PathLos
     delay,
     airFreq,
     pan,
-    right,
+    right: right * (1 - spread),
     back: depth,
     y,
     cutoff: Math.min(path.cutoff, airFreq),

@@ -18,7 +18,8 @@ import { CJK_LOCALES, DEFAULT_LOCALE, SUPPORTED_LOCALES, type SupportedLocale } 
 import type { Motor } from './movementAudio.js';
 import type { BattleActivity } from './acoustics/battle.js';
 import { BattleBeds } from './acoustics/battleBeds.js';
-import { groupGain } from './acoustics/clusters.js';
+import { groupGain, groupWidth } from './acoustics/clusters.js';
+import { measureTake, type Take } from './acoustics/transients.js';
 import { WorldMixer, type Connection, type WorldSound } from './acoustics/mixer.js';
 import type { AcousticView } from './acoustics/field.js';
 import { WORLD_SIZE } from './math.js';
@@ -398,6 +399,7 @@ const SFX_PRIORITY: Record<string, number> = {
   airlift: 3,
   pounce: 2,
   impact_metal: 2,
+  impact_armor: 3,
   acid_surge: 4,
   shot_mortar: 3,
   shot_shell: 3,
@@ -520,6 +522,12 @@ export const SFX_MANIFEST: Record<string, SfxManifestEntry> = {
   air_move: { urls: ['./assets/sfx/air_move.mp3'], gain: 0.125, jitter: 0.08, maxConcurrent: 1 },
   airlift: { urls: ['./assets/sfx/airlift.mp3'], gain: 0.52, jitter: 0.04, maxConcurrent: 1 },
   pounce: { urls: ['./assets/sfx/pounce.mp3'], gain: 0.58, jitter: 0.07, maxConcurrent: 2 },
+  impact_armor: {
+    urls: ['./assets/sfx/impact_armor.mp3', './assets/sfx/impact_armor_v2.mp3', './assets/sfx/impact_armor_v3.mp3'],
+    gain: 0.61,
+    jitter: 0.075,
+    maxConcurrent: 3,
+  },
   impact_metal: { urls: ['./assets/sfx/impact_metal.mp3'], gain: 0.38, jitter: 0.1, maxConcurrent: 2 },
   acid_surge: { urls: ['./assets/sfx/acid_surge.mp3'], gain: 0.72, jitter: 0.05, maxConcurrent: 2 },
   shot_city_beam: { urls: ['./assets/sfx/shot_city_beam.mp3'], gain: 0.76, jitter: 0.055, maxConcurrent: 3 },
@@ -649,6 +657,7 @@ export const CORE_PRELOAD_KEYS = new Set<string>([
   'shot_tracer',
   'alert',
   'explosion_small',
+  'impact_armor',
   'explosion_big',
   'build_start',
   'build_complete',
@@ -865,6 +874,7 @@ const NON_CRITICAL_RAPID_CUES = new Set([
   'airlift',
   'pounce',
   'impact_metal',
+  'impact_armor',
   'aegis_pulse',
   'prism_refract',
   'explosion_small',
@@ -1083,7 +1093,10 @@ function normalizeFaction(faction: unknown, fallback = 'ironbloom'): string {
 
 export class AudioEngine {
   private _world?: WorldMixer;
+  private readonly _takes = new WeakMap<AudioBuffer, Take>();
   private _battle?: BattleBeds;
+  private _ambienceInput?: BiquadFilterNode;
+  private _musicPresence?: BiquadFilterNode;
   private readonly _motors = new Map<number, { token: object; steer: (m: Motor) => void }>();
   private _motorsUpdatedAt = -Infinity;
   ctx: ExtendedAudioContext | null;
@@ -1454,7 +1467,13 @@ export class AudioEngine {
         this.musicLowpass.frequency.value = 20000;
         this.musicLowpass.Q.value = 0.7;
         this.musicGain.connect(this.musicLowpass);
-        this.musicLowpass.connect(this.ctx.destination);
+        this._musicPresence = this.ctx.createBiquadFilter();
+        this._musicPresence.type = 'peaking';
+        this._musicPresence.frequency.value = 2350;
+        this._musicPresence.Q.value = 0.88;
+        this._musicPresence.gain.value = 0;
+        this.musicLowpass.connect(this._musicPresence);
+        this._musicPresence.connect(this.ctx.destination);
       } else {
         this.musicLowpass = null;
         this.musicGain.connect(this.ctx.destination);
@@ -1482,7 +1501,18 @@ export class AudioEngine {
       this.reverbNode.connect(this.reverbLowpass);
       this.reverbLowpass.connect(this.sfxGain);
 
-      this.sfxGain.connect(this.warmShelf);
+      // Keep subsonic wind and stacked impacts out of the compressor's detector.
+      this._ambienceInput = this.ctx.createBiquadFilter();
+      this._ambienceInput.type = 'highpass';
+      this._ambienceInput.frequency.value = 38;
+      this._ambienceInput.Q.value = -3;
+      this._ambienceInput.connect(this.compressor);
+      const subsonic = this.ctx.createBiquadFilter();
+      subsonic.type = 'highpass';
+      subsonic.frequency.value = 29;
+      subsonic.Q.value = -3;
+      this.sfxGain.connect(subsonic);
+      subsonic.connect(this.warmShelf);
       this.warmShelf.connect(this.presenceDip);
       this.presenceDip.connect(this.airLowpass);
       this.airLowpass.connect(this.compressor);
@@ -1602,7 +1632,11 @@ export class AudioEngine {
             .then((res) => (res.ok ? res.arrayBuffer() : null))
             .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
             .then((buf) => {
-              if (buf) list.push(buf);
+              if (buf) {
+                const take = measureTake(key, buf);
+                if (take) this._takes.set(buf, take);
+                list.push(buf);
+              }
             })
             .catch(() => {
               // Keep procedural synthesis fallback silently active if sample fails
@@ -1799,8 +1833,16 @@ export class AudioEngine {
   }
 
   observeBattle(activity: BattleActivity): void {
-    if (this._effectsAudible() && !this._defeatMixActive && this.ctx?.state === 'running')
-      this._battle?.add(activity, this.listener);
+    if (
+      !this._battle ||
+      !this._world ||
+      !this._effectsAudible() ||
+      this._defeatMixActive ||
+      this.ctx?.state !== 'running'
+    )
+      return;
+    this._battle.add(activity, this.listener);
+    this._world.pressure = this._battle.pressure;
   }
 
   update(_dt = 0, view: AcousticView | null = null, fullVision = false, paused = false): void {
@@ -1813,6 +1855,7 @@ export class AudioEngine {
     const quiet = paused || !view || !this._effectsAudible() || this._defeatMixActive || this.ctx?.state !== 'running';
     if (changed || quiet) this._battle?.reset();
     if (!quiet) this._battle?.update(this.listener, this._shedLevel);
+    if (this._world) this._world.pressure = this._battle?.pressure ?? 0;
     if (this._motors.size && (changed || quiet || !this.ctx || this.ctx.currentTime - this._motorsUpdatedAt > 0.55))
       this.setMotors([]);
   }
@@ -1991,6 +2034,7 @@ export class AudioEngine {
       const target = this.muted ? 0 : this.volume * this._sfxDuckFactor;
       const tau = Math.max(0.01, tauSec);
       // Clear the consonant band under dialogue without losing the weight of low impacts.
+      this._musicPresence?.gain.setTargetAtTime(this._voiceDuckActive ? -3 : 0, now, tau);
       this.presenceDip?.gain.setTargetAtTime(this._voiceDuckActive ? -5.5 : -1.5, now, tau);
       this.sfxGain.gain.cancelScheduledValues?.(now);
       if (typeof this.sfxGain.gain.setTargetAtTime === 'function') {
@@ -2446,7 +2490,15 @@ export class AudioEngine {
 
     const gNode = this.ctx.createGain();
     const startTime = this.ctx.currentTime + (world?.initial.delay ?? 0);
-    gNode.gain.setValueAtTime(peak, startTime);
+    const take = this._takes.get(buf);
+    const level = peak * (take?.gain ?? 1);
+    gNode.gain.setValueAtTime(take?.offset ? 0 : level, startTime);
+    if (take) {
+      if (take.offset) gNode.gain.linearRampToValueAtTime(level, startTime + 0.0015);
+      const finish = startTime + take.duration / src.playbackRate.value;
+      gNode.gain.setValueAtTime(level, finish - 0.028);
+      gNode.gain.linearRampToValueAtTime(0, finish);
+    }
 
     let activeSet = this._activeVoices.get(key);
     if (!activeSet) {
@@ -2516,7 +2568,8 @@ export class AudioEngine {
       },
       cleanup
     );
-    src.start(startTime);
+    if (take) src.start(startTime, take.offset, take.duration);
+    else src.start(startTime);
     if (
       world &&
       (key === 'explosion_big' || key === 'crystal_detonate' || key === 'orbital_impact' || key === 'bridge_collapse')
@@ -2580,8 +2633,9 @@ export class AudioEngine {
       nonCritical = false,
       heavy = false,
       work = false,
+      width = 0,
       elevation = 0,
-    }: SpatialArgsOpts & { heavy?: boolean; work?: boolean; elevation?: number }
+    }: SpatialArgsOpts & { heavy?: boolean; work?: boolean; width?: number; elevation?: number }
   ): SpatialParams {
     const range = maxDist * (nonCritical ? [1, 0.8, 0.62][this._shedLevel] : 1);
     if (
@@ -2594,7 +2648,7 @@ export class AudioEngine {
     ) {
       return this._spatialParams(x, z, { maxDist, minGain, nonCritical });
     }
-    const world = this._world.locate(this.listener, { x, z, range, floor: minGain, elevation, heavy, work });
+    const world = this._world.locate(this.listener, { x, z, range, floor: minGain, elevation, heavy, work, width });
     const { gain, pan, airFreq, dist, audible } = world.initial;
     return { gain, pan, airFreq, dist, audible, world };
   }
@@ -2619,7 +2673,7 @@ export class AudioEngine {
     enqueueLoad: (priority: number, task: () => Promise<void>) => void;
   } {
     return {
-      destination: this.compressor ?? this.master ?? null,
+      destination: this._ambienceInput ?? this.compressor ?? this.master ?? null,
       enqueueLoad: (priority, task) => this._enqueuePreload(priority, task),
     };
   }
@@ -4442,6 +4496,7 @@ export class AudioEngine {
     const sp = this._worldParams(x, z, {
       maxDist,
       heavy: isHeavy,
+      width: groupWidth(count),
       elevation: airburst || kind === 'gunship' ? 7 : 0,
       nonCritical: true,
     });
@@ -4656,13 +4711,15 @@ export class AudioEngine {
     const sp = this._worldParams(x, z, {
       maxDist: big ? 196 : 88,
       heavy: big,
+      width: groupWidth(count),
       elevation: blastKind === 'air_crash' ? 8 : 0,
     });
     if (!sp.audible) return;
-    if (!this._ready((big ? 'explosionBig' : 'explosionSmall') + (sp.pan < 0 ? 'L' : 'R'), 0.055)) return;
+    const hit = blastKind === 'armor_hit';
+    const expKey = hit ? 'impact_armor' : big ? 'explosion_big' : 'explosion_small';
+    if (!this._ready(expKey + (sp.pan < 0 ? 'L' : 'R'), hit ? 0.082 : 0.055)) return;
     sp.gain *= groupGain(count);
 
-    const expKey = big ? 'explosion_big' : 'explosion_small';
     const res = this._playSample(expKey, {
       ...sp,
       reverb: big ? 0.25 : 0.14,
@@ -4681,15 +4738,15 @@ export class AudioEngine {
       });
       this._playFilteredNoise('bandpass', 2700, 310, 2.4, 1.08, 0.095 * sp.gain, 0.04, options);
     }
-    if (fac) {
+    if (fac && !hit) {
       this._playFactionAccent('explosion', fac, { ...sp, gain: sp.gain * (big ? 0.85 : 0.55) });
     }
     if (res !== 'missing') return;
 
     const pm = fac ? this._factionPitch(fac) : 1.0;
     const jit = (0.9 + Math.random() * 0.2) * pm;
-    const dur = big ? 0.72 : 0.38;
-    const g = (big ? 0.34 : 0.24) * sp.gain;
+    const dur = hit ? 0.25 : big ? 0.72 : 0.38;
+    const g = (hit ? 0.14 : big ? 0.34 : 0.24) * sp.gain;
 
     this._playTone('sine', (big ? 92 : 110) * jit, 18, dur * 0.85, g, 0, { drive: true, ...sp, faction: fac });
     this._playFilteredNoise('lowpass', (big ? 740 : 940) * jit, 85, 0.85, dur, g * 0.92, 0, {

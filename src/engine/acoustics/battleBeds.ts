@@ -12,6 +12,7 @@ interface Loop {
 
 /** Two pooled background channels separate from individually positioned objects. No shroud signal can reach the pan node. */
 export class BattleBeds {
+  pressure = 0;
   private readonly ctx: BaseAudioContext;
   private readonly output: AudioNode;
   private readonly samples: Map<string, AudioBuffer[]>;
@@ -36,6 +37,7 @@ export class BattleBeds {
     this.x = listener.x;
     this.z = listener.z;
     this.envelope.add(now, frame);
+    this.pressure = this.envelope.mix(now, listener.height).pressure;
     this.until = now + 4;
   }
 
@@ -49,6 +51,7 @@ export class BattleBeds {
     if (now < this.next) return;
     this.next = now + 0.055;
     const mix = this.envelope.mix(now, listener.height);
+    this.pressure = mix.pressure;
     this.steer('battle_rumble', mix.rumble, 0, 385);
     this.steer('battle_reports', shed >= 2 ? 0 : mix.reports, mix.pan, 1160 + mix.pressure * 850);
   }
@@ -57,6 +60,7 @@ export class BattleBeds {
     if (this.until === -Infinity) return;
     this.until = -Infinity;
     this.next = 0;
+    this.pressure = 0;
     this.envelope = new BattleEnvelope();
     const now = this.ctx.currentTime;
     for (const loop of this.loops.values()) {

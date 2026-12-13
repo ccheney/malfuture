@@ -2,7 +2,7 @@ import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { AcousticField, type AcousticView } from '../src/engine/acoustics/field.js';
 import { propagation, doppler } from '../src/engine/acoustics/propagation.js';
-import { CombatClusters, groupGain } from '../src/engine/acoustics/clusters.js';
+import { CombatClusters, groupGain, groupWidth } from '../src/engine/acoustics/clusters.js';
 import { selectAmbienceSlotAssignments } from '../src/engine/ambienceAudio.js';
 import { MovementAudio, type Motor } from '../src/engine/movementAudio.js';
 import type { Simulation } from '../src/game/simulation.js';
@@ -192,4 +192,21 @@ test('worker starts and stops never sound a vehicle acceleration and recede with
   const path = { transmission: 1, cutoff: 18000, detour: 0, hardness: 0.5 };
   const worker = { x: ear.x + 4, z: ear.z, range: 28, work: true };
   assert.ok(propagation({ ...ear, height: 95 }, worker, path).gain < 0.12 * propagation(ear, worker, path).gain);
+});
+
+test('volley width follows apparent size and a full mix makes room for nearby impacts', () => {
+  const near = { ...source, x: ear.x + 11, heavy: false };
+  const clean = propagation(ear, near, air);
+  const wide = propagation(ear, { ...near, width: groupWidth(16) }, air);
+  assert.ok(wide.pan < clean.pan && wide.wet > clean.wet);
+  const crowd = (extra: Partial<typeof source>) =>
+    propagation(ear, { ...near, ...extra }, air, 1).gain / propagation(ear, { ...near, ...extra }, air).gain;
+  assert.ok(crowd({ heavy: true }) > crowd({ heavy: false }));
+  const volley = new CombatClusters(ear);
+  for (let i = 0; i < 8; i++) volley.add('weapon', 'shell', ear.x + 8 + i * 5, ear.z, 'ironbloom');
+  volley.add('weapon', 'tracer', ear.x + 48, ear.z, 'glassbone');
+  assert.deepEqual(
+    volley.drain(2).map((g) => g.cue),
+    ['shell', 'tracer']
+  );
 });

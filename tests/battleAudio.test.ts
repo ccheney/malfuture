@@ -2,10 +2,12 @@ import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {
   BattleEnvelope,
+  blastCue,
   collectBattleActivity,
   FOG_HEARING_RANGE,
   SHROUD_HEARING_RANGE,
 } from '../src/engine/acoustics/battle.js';
+import { measureTake } from '../src/engine/acoustics/transients.js';
 import type { SimBusAudioEvent } from '../src/game/simulation.js';
 
 const ear = { x: 150, z: 150, yaw: 0, height: 30 };
@@ -93,4 +95,36 @@ test('explored fog has coarse direction and reach, without an exact emitter or t
   });
   assert.equal(visible.fog + visible.shroud, 0);
   assert.ok(visible.visible > 0);
+});
+
+test('small armor hits get a separate sound and simultaneous destruction keeps its full impact', () => {
+  assert.equal(blastCue({ size: 'small', blastKind: 'heavy_armor' }), 'armor_hit');
+  assert.equal(blastCue({ size: 'large', blastKind: 'heavy_armor' }), 'heavy_armor');
+  assert.equal(blastCue({ size: 'small', blastKind: 'air_crash' }), 'air_crash');
+  assert.equal(blastCue({ big: true }), true);
+});
+
+test('transient matching ignores silence, preserves attack detail, and does not level up ambient work', () => {
+  const data = new Float32Array(48000);
+  const buffer = {
+    sampleRate: 48000,
+    numberOfChannels: 1,
+    getChannelData: () => data,
+    length: data.length,
+    duration: 1,
+  };
+  assert.equal(measureTake('shot_shell', buffer), undefined);
+  for (let k = 9600; k < 14400; k++) data[k] = 0.12 * Math.sin(k * 0.13);
+  const original = data.slice();
+  const quiet = measureTake('shot_shell', buffer);
+  assert.ok(quiet);
+  assert.deepEqual(data, original);
+  assert.ok(quiet.offset > 0.18 && quiet.offset < 0.2);
+  assert.ok(quiet.duration > 0.2 && quiet.duration < 0.26);
+  for (let k = 0; k < data.length; k++) data[k] *= 2;
+  const loud = measureTake('shot_shell', buffer);
+  assert.ok(loud);
+  assert.ok(Math.abs(loud.gain * 2 - quiet.gain) < 1e-4);
+  for (const key of ['harvest', 'scrap_sift', 'convoy', 'battle_rumble', 'order_move'])
+    assert.equal(measureTake(key, buffer), undefined);
 });
