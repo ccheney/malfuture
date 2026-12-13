@@ -911,7 +911,6 @@ export const netSnapshotApplyMethods = {
       this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
       this._updateWallConnections();
     }
-    this._rebuildEntityIndexMaps();
 
     // 3b. Reconcile live returning drone swarms by ID
     if (Array.isArray(snap.activeSwarms)) {
@@ -1194,14 +1193,11 @@ export const netSnapshotApplyMethods = {
       }
       this.scrapFields = nextScrap;
       this._nextScrapFieldId = maxScrapId;
-      if (this.scrapFieldById) {
-        this.scrapFieldById.clear();
-        for (let i = 0; i < nextScrap.length; i++) {
-          this.scrapFieldById.set(nextScrap[i].id, nextScrap[i]);
-        }
-      }
     }
 
+    // All five rosters are current. Build the ID maps and count drones on
+    // their new owners before influence, sleepers and strategy read them.
+    this._rebuildEntityIndexMaps();
     if (localInfluenceChanged) {
       this._rebuildInfluenceField();
     }
@@ -1704,7 +1700,6 @@ export const netSnapshotApplyMethods = {
     }
 
     this._ensureCrystalObstructGrid();
-    this._rebuildEntityIndexMaps();
     this._rebuildDiplomacyMatrices();
     this._rebuildUnitSpatialGrid();
     this._updateFog();
