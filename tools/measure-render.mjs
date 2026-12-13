@@ -1,5 +1,5 @@
 /**
- * node tools/measure-render.mjs [map ID] [--stress] [--advance] [--profile] [--images]
+ * node tools/measure-render.mjs [map ID] [--stress] [--advance] [--profile] [--images] [--signage]
  * Compare coarse chunks vs. per-instance clipping in the same high-quality scene.
  * Interleave blocks to limit thermal drift. Exclude warm-up and switch frames.
  * Compare G-buffer bytes against both the reference and a repeated draw.
@@ -7,12 +7,14 @@
  * camera. Compare that mode across revisions at the same frame sequence.
  * --profile samples upload and draw call sites on two untimed warm-up frames.
  * --images hashes the final composited pixels on three unsampled clipped frames.
+ * --signage draws live signs with repeatable Canvas2D atlas updates. Count buffer
+ * submissions for signage and pre-bloom effects separately from texture uploads.
  * Use separate runs for timings so readback stalls cannot disturb the pipeline.
  */
 import { parseArgs } from 'node:util';
 import { runInLocalPage, runToolMain } from './cdp-browser.mjs';
 
-async function runInPage(mapId, { stress, advance, profile, images }) {
+async function runInPage(mapId, { stress, advance, profile, images, signage }) {
   const { SeededRNG } = await import('/src/engine/math.ts');
   const rng = new SeededRNG(137);
   Math.random = () => rng.next();
@@ -27,12 +29,13 @@ async function runInPage(mapId, { stress, advance, profile, images }) {
   canvas.height = 1080;
   document.body.replaceChildren(canvas);
   const gl = createGL(canvas);
+  if (signage) gl.texElementSubImage2D = undefined; // Avoid asynchronous HTML paints in pixel comparisons.
   const models = createModelLibrary(gl, (ctx, mesh) => {
     const uploaded = uploadMesh(ctx, mesh);
     uploaded.bounds = computeVertexBounds(mesh.vertices, 14);
     return uploaded;
   });
-  const renderer = await ComicRenderer.createAsync(canvas, models, { liveSignageEnabled: false });
+  const renderer = await ComicRenderer.createAsync(canvas, models, { liveSignageEnabled: signage });
   const { matchConfig, deployArmies } = await import('/tools/bench/scenarios.mjs');
   const sim = new Simulation(stress ? matchConfig(6, mapId) : { mapId, seed: 1337 });
   if (stress) {
@@ -44,7 +47,27 @@ async function runInPage(mapId, { stress, advance, profile, images }) {
   const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const prepare = renderer._prepareVisiblePropBatches;
   const coarse = (cam, light) => prepare.call(renderer, cam, light);
-  const counts = { uploads: 0, bytes: 0, instances: 0 };
+  const counters = () => ({ uploads: 0, bytes: 0, instances: 0, signageBytes: 0, preBloomBytes: 0, signs: 0 });
+  const counts = counters();
+  if (signage) {
+    const atlas = renderer.signageAtlas;
+    const update = atlas.update.bind(atlas);
+    let tick = 0;
+    atlas.update = (state, env, time) => update(state, env, time, ++tick * (1000 / 60));
+    const signs = renderer._drawSignagePass.bind(renderer);
+    renderer._drawSignagePass = (state, camera, time, bounds) => {
+      const before = counts.bytes;
+      signs(state, camera, time, bounds);
+      counts.signageBytes += counts.bytes - before;
+      counts.signs += renderer.signagePass.lastQuadCount;
+    };
+    const effects = renderer._drawEmissiveSpritesAndSmokePass.bind(renderer);
+    renderer._drawEmissiveSpritesAndSmokePass = (state, camera, time) => {
+      const before = counts.bytes;
+      effects(state, camera, time);
+      counts.preBloomBytes += counts.bytes - before;
+    };
+  }
   let sites;
   function attribute(key, amount) {
     const callers = new Error().stack.split('\n').filter((line) => line.includes('/src/'));
@@ -86,7 +109,7 @@ async function runInPage(mapId, { stress, advance, profile, images }) {
     renderer.ignoreFog = pose !== poses[0];
     const camera = new Camera({ ...pose, aspect: canvas.width / canvas.height });
     const times = [[], []];
-    const totals = [{ uploads: 0, bytes: 0, instances: 0 }, { uploads: 0, bytes: 0, instances: 0 }];
+    const totals = [counters(), counters()];
     const stats = [];
     const profileSites = profile ? {} : undefined;
     const finalFrames = [];
@@ -103,6 +126,7 @@ async function runInPage(mapId, { stress, advance, profile, images }) {
       renderer._prepareVisiblePropBatches = mode ? prepare : coarse;
       const q = timer && sample ? gl.createQuery() : null;
       counts.uploads = counts.bytes = counts.instances = 0;
+      counts.signageBytes = counts.preBloomBytes = counts.signs = 0;
       if (q) gl.beginQuery(timer.TIME_ELAPSED_EXT, q);
       const start = performance.now();
       renderer.render(sim, camera, null, 3 + i / 60, advance ? (i % 3) / 3 : 1);
@@ -162,6 +186,7 @@ async function runInPage(mapId, { stress, advance, profile, images }) {
     };
     renderer.render(sim, camera, null, 3 + 144 / 60, 1);
     renderer._drawGBufferPass = draw;
+    const overlayHashes = signage && images ? await Promise.all(readScene().map(digest)) : undefined;
     const error = gl.getError();
     if (error) throw new Error('WebGL error ' + error);
 
@@ -180,6 +205,9 @@ async function runInPage(mapId, { stress, advance, profile, images }) {
       meanUploads: totals[i].uploads / times[i].length,
       meanBytes: totals[i].bytes / times[i].length,
       meanInstances: totals[i].instances / times[i].length,
+      meanSignageQuads: totals[i].signs / times[i].length,
+      meanSignageBytes: totals[i].signageBytes / times[i].length,
+      meanPreBloomBytes: totals[i].preBloomBytes / times[i].length,
       medianCpuMs: percentile(times[i], 0.5),
       p95CpuMs: percentile(times[i], 0.95),
       medianGpuMs: percentile(gpu[i], 0.5),
@@ -187,10 +215,10 @@ async function runInPage(mapId, { stress, advance, profile, images }) {
       gpuSamples: gpu[i].length,
     });
     results.push({ pose, tick: sim.tick, units: sim.units.length, coarse: summary(0), clipped: summary(1),
-      control, differences, hashes: await hashes, finalFrames: images ? await Promise.all(finalFrames) : undefined, profileSites });
+      control, differences, hashes: await hashes, overlayHashes, finalFrames: images ? await Promise.all(finalFrames) : undefined, profileSites });
   }
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
-  return { mapId, stress, advance, browser: navigator.userAgent, renderer: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
+  return { mapId, stress, advance, signage, browser: navigator.userAgent, renderer: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
     graphics: renderer.graphics, results };
 }
 
@@ -202,6 +230,7 @@ runToolMain(async () => {
       advance: { type: 'boolean', default: false },
       profile: { type: 'boolean', default: false },
       images: { type: 'boolean', default: false },
+      signage: { type: 'boolean', default: false },
     },
   });
   if (positionals.length > 1) throw new Error('Expected a single map ID');
