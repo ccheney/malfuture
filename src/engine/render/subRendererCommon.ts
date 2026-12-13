@@ -1049,8 +1049,20 @@ export function writeFxQuadToArrays(
   indices[iIdx + 5] = vBase + 3;
 }
 
-export function emitFxQuadPoints(pushRaw: FxQuadRawFn, ...args: Parameters<FxQuadFn>): void {
-  const [p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth = 0, paramY = 1, paramZ = 0] = args;
+export const emitFxQuadPoints: (pushRaw: FxQuadRawFn, ...args: Parameters<FxQuadFn>) => void = (
+  pushRaw,
+  p0,
+  p1,
+  p2,
+  p3,
+  col,
+  emissive,
+  alpha,
+  mode,
+  skipDepth = 0,
+  paramY = 1,
+  paramZ = 0
+) => {
   pushRaw(
     p0[0],
     p0[1],
@@ -1074,7 +1086,7 @@ export function emitFxQuadPoints(pushRaw: FxQuadRawFn, ...args: Parameters<FxQua
     paramY,
     paramZ
   );
-}
+};
 
 export function emitFxGroundSquare(
   pushRaw: FxQuadColorRawFn,

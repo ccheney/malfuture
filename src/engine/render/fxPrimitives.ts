@@ -145,9 +145,22 @@ export const fxPrimitivesMethods = {
     return FACTION_FX_IRONBLOOM;
   },
 
-  _pushFxQuad(this: RendererContext, ...args: Parameters<FxQuadFn>): void {
-    emitFxQuadPoints(this._pushFxQuadRaw, ...args);
-  },
+  _pushFxQuad: function (
+    this: RendererContext,
+    p0,
+    p1,
+    p2,
+    p3,
+    col,
+    emissive,
+    alpha,
+    mode,
+    skipDepth = 0,
+    paramY = 1,
+    paramZ = 0
+  ): void {
+    emitFxQuadPoints(this._pushFxQuadRaw, p0, p1, p2, p3, col, emissive, alpha, mode, skipDepth, paramY, paramZ);
+  } satisfies FxQuadFn,
 
   _pushRadarDisc(
     this: RendererContext,
