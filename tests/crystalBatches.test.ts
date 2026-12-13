@@ -5,6 +5,8 @@ import { encodeObjectId } from '../src/engine/render/programsAndBuffers.js';
 
 function crystalRenderer() {
   const storage = () => new Float32Array(512 * 8);
+  const resized = new WeakMap<Float32Array, Float32Array>();
+  const resident = (handle: Float32Array) => resized.get(handle) ?? handle;
   let target: Float32Array | null = null;
   const uploads: number[][] = [];
   const ctx = {
@@ -25,9 +27,13 @@ function crystalRenderer() {
         target = b;
       },
       getBufferSubData() {},
+      bufferData(_type: number, bytes: number) {
+        assert.ok(target);
+        resized.set(target, new Float32Array(bytes / 4));
+      },
       bufferSubData(_type: number, offset: number, src: Float32Array, start: number, length: number) {
         assert.ok(target);
-        target.set(src.subarray(start, start + length), offset / 4);
+        resident(target).set(src.subarray(start, start + length), offset / 4);
         uploads.push([offset, length * 4]);
       },
     },
@@ -38,8 +44,8 @@ function crystalRenderer() {
     assert.equal(target, null);
     const va = ctx.viridianInstCount * 8;
     const vb = ctx.voltaicInstCount * 8;
-    assert.deepEqual(ctx._crystalInstVbo.subarray(0, va), ctx.crystalInstData.subarray(0, va));
-    assert.deepEqual(ctx._voltaicInstVbo.subarray(0, vb), ctx._voltaicInstData.subarray(0, vb));
+    assert.deepEqual(resident(ctx._crystalInstVbo).subarray(0, va), ctx.crystalInstData.subarray(0, va));
+    assert.deepEqual(resident(ctx._voltaicInstVbo).subarray(0, vb), ctx._voltaicInstData.subarray(0, vb));
     return uploads;
   };
   return { ctx, draw };
@@ -91,6 +97,32 @@ test('crystal uploads preserve cell order, signed zeros and the resident prefix 
   assert.equal(ctx.viridianInstCount, 5);
   assert.equal(ctx.voltaicInstCount, 0);
   assert.deepEqual(vir.slice(24, 27), new Float32Array([114, 8, 7]));
+});
+
+test('each mesh grows its own storage without replacing the buffer referenced by the VAO', () => {
+  const { ctx, draw } = crystalRenderer();
+  const vir = ctx._crystalInstVbo;
+  const vol = ctx._voltaicInstVbo;
+  const n = 1100;
+  const data = new Float32Array(n * 8);
+  for (let i = 0; i < n; i++) data.set([i % 127, 2, 5, 1, i, 0, 1, 0], i * 8);
+  const cs = { instanceData: data, instanceCount: 16, renderVersion: 1 };
+  const sim = { crystalSim: cs };
+  draw(sim);
+  cs.instanceCount = n;
+  cs.renderVersion++;
+  assert.deepEqual(draw(sim), [[0, n * 32]]);
+  assert.equal(ctx.viridianInstCount, n);
+  assert.equal(ctx._crystalInstVbo, vir);
+  assert.equal(ctx._voltaicInstData.length, 512 * 8);
+  const large = ctx.crystalInstData;
+  for (let i = 0; i < n; i++) data[i * 8 + 6] = 2;
+  cs.renderVersion++;
+  assert.deepEqual(draw(sim), [[0, n * 32]]);
+  assert.equal(ctx.voltaicInstCount, n);
+  assert.equal(ctx._voltaicInstVbo, vol);
+  assert.equal(ctx.crystalInstData, large);
+  assert.deepEqual(draw(sim), []);
 });
 
 test('replacement sources and preview lists can grow beyond the initial crystal capacity', () => {

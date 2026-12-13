@@ -10,6 +10,7 @@
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, Mat4, Vec3 } from './math.js';
 import { PALETTE } from '../assets/palette.js';
 import { BUILDINGS, UNITS } from '../game/config.js';
+import { createCrystalStream } from '../game/sim/crystalInstances.js';
 import { buildTerrainMesh } from '../game/mapGen.js';
 import {
   createGL,
@@ -180,7 +181,6 @@ type ComicRendererMixins = typeof programsAndBuffersMethods &
   typeof postProcessMethods &
   typeof iconBakerMethods;
 
-const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
 const MAX_POINT_LIGHTS = 24;
 
 export interface ComicRenderer
@@ -557,13 +557,13 @@ export class ComicRenderer {
     this._initRenderTargets(this.width, this.height);
 
     // Crystal instancing data
-    this.crystalInstData = new Float32Array(MAX_CRYSTAL_INSTANCES * 8);
+    this.crystalInstData = createCrystalStream();
     this.crystalInstCount = 0;
     this._viridianMesh = null;
     this._voltaicMesh = null;
     this.viridianInstCount = 0;
     this.voltaicInstCount = 0;
-    this._voltaicInstData = new Float32Array(MAX_CRYSTAL_INSTANCES * 8);
+    this._voltaicInstData = createCrystalStream();
     initCrystalInstVbosFor(this);
     this._crystalVaos = new Map();
 

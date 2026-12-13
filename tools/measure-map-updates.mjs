@@ -1,5 +1,6 @@
 /**
  * node tools/measure-map-updates.mjs [duel city battle ring late] [--stride 5] [--check-every 128]
+ * Use --initial-rows 16 to force the current renderer through buffer growth.
  * Count actual WebGL submissions. Readbacks are deliberately synchronous, so
  * this is a correctness and bandwidth check, never a frame-time benchmark.
  */
@@ -14,12 +15,13 @@ const scenarios = {
   late: [6, 'helios_commons', 31781, 0, 8400],
 };
 
-async function measure(jobs, stride, checkEvery) {
+async function measure(jobs, stride, checkEvery, initialRows) {
   const { TILE_SIZE } = await import('/src/engine/math.ts');
   const { Simulation } = await import('/src/game/simulation.ts');
   const { matchConfig, deployArmies } = await import('/tools/bench/scenarios.mjs');
   const { programsAndBuffersMethods, MAX_CRYSTAL_INSTANCES } = await import('/src/engine/render/programsAndBuffers.ts');
   const { instancedBatchesMethods } = await import('/src/engine/render/instancedBatches.ts');
+  if (initialRows > MAX_CRYSTAL_INSTANCES) throw new Error('Initial capacity exceeds the map');
   const gl = document.createElement('canvas').getContext('webgl2');
   if (!gl) throw new Error('WebGL 2 is required');
   const fb = gl.createFramebuffer();
@@ -37,9 +39,15 @@ async function measure(jobs, stride, checkEvery) {
     texUpload(...args);
   };
   const bufferUpload = gl.bufferSubData.bind(gl);
+  const bind = gl.bindBuffer.bind(gl);
+  let activeBuffer;
+  gl.bindBuffer = (target, buffer) => {
+    activeBuffer = buffer;
+    bind(target, buffer);
+  };
   gl.bufferSubData = (target, offset, data, ...range) => {
     const size = data.BYTES_PER_ELEMENT;
-    sources.get(data.buffer).add((range[1] || data.length - (range[0] || 0)) * size);
+    sources.get(activeBuffer).add((range[1] || data.length - (range[0] || 0)) * size);
     bufferUpload(target, offset, data, ...range);
   };
 
@@ -68,13 +76,13 @@ async function measure(jobs, stride, checkEvery) {
       return tex;
     }
     function buffer(key, data) {
-      track(key, data.buffer);
       const vbo = gl.createBuffer();
+      track(key, vbo);
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
       gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
       return vbo;
     }
-    const vir = new Float32Array(MAX_CRYSTAL_INSTANCES * 8);
+    const vir = new Float32Array((initialRows ?? MAX_CRYSTAL_INSTANCES) * 8);
     const vol = new Float32Array(vir.length);
     const ctx = {
       ...programsAndBuffersMethods, ...instancedBatchesMethods, gl, mapSize: size, mapWorldSize: size * TILE_SIZE,
@@ -129,8 +137,8 @@ async function measure(jobs, stride, checkEvery) {
         gl.getBufferSubData(gl.ARRAY_BUFFER, 0, bytes);
         check(key, new Uint8Array(src.buffer, src.byteOffset, bytes.length), bytes);
       }
-      readInstances('viridian', ctx._crystalInstVbo, vir, ctx.viridianInstCount);
-      readInstances('voltaic', ctx._voltaicInstVbo, vol, ctx.voltaicInstCount);
+      readInstances('viridian', ctx._crystalInstVbo, ctx.crystalInstData, ctx.viridianInstCount);
+      readInstances('voltaic', ctx._voltaicInstVbo, ctx._voltaicInstData, ctx.voltaicInstCount);
       const error = gl.getError();
       if (error || gl.isContextLost()) throw new Error(name + ' WebGL error ' + error);
       const bytes = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
@@ -142,24 +150,36 @@ async function measure(jobs, stride, checkEvery) {
       hashes.push(...await digest(bytes));
     }
     const hash = Array.from(await digest(new Uint8Array(hashes)), (b) => b.toString(16).padStart(2, '0')).join('');
-    results.push({ name, ticks, draws, checks: hashes.length / 32, hash, traffic });
+    function capacity(vbo, data) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      const bytes = gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE);
+      if (bytes !== data.byteLength) throw new Error(name + ' buffer capacity mismatch');
+      return bytes / 32;
+    }
+    const rows = [capacity(ctx._crystalInstVbo, ctx.crystalInstData), capacity(ctx._voltaicInstVbo, ctx._voltaicInstData)];
+    results.push({ name, ticks, draws, checks: hashes.length / 32, hash, traffic, rows });
     for (const tex of [ctx.fogTex, ctx.rootTex, ctx.snowTrackTex]) gl.deleteTexture(tex);
     gl.deleteBuffer(ctx._crystalInstVbo);
     gl.deleteBuffer(ctx._voltaicInstVbo);
   }
   gl.deleteFramebuffer(fb);
-  return { browser: navigator.userAgent, stride, checkEvery, totals, results };
+  return { browser: navigator.userAgent, stride, checkEvery, initialRows: initialRows ?? MAX_CRYSTAL_INSTANCES, totals, results };
 }
 
 runToolMain(async () => {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { stride: { type: 'string', default: '1' }, 'check-every': { type: 'string', default: '128' } },
+    options: {
+      stride: { type: 'string', default: '1' },
+      'check-every': { type: 'string', default: '128' },
+      'initial-rows': { type: 'string' },
+    },
   });
   const names = positionals.length ? positionals : Object.keys(scenarios);
   const options = [Number(values.stride), Number(values['check-every'])];
+  if (values['initial-rows'] !== undefined) options.push(Number(values['initial-rows']));
   if (names.some((key) => !Object.hasOwn(scenarios, key))) throw new Error('Expected ' + Object.keys(scenarios).join(', '));
-  if (options.some((n) => !Number.isSafeInteger(n) || n < 1)) throw new Error('Expected positive integer intervals');
+  if (options.some((n) => !Number.isSafeInteger(n) || n < 1)) throw new Error('Expected positive integers');
   const data = await runInLocalPage(measure, names.map((key) => [key, scenarios[key]]), ...options);
   console.log(JSON.stringify(data, null, 2));
 });

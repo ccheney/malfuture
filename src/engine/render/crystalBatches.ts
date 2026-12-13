@@ -1,4 +1,5 @@
 import { TILE_SIZE, clamp } from '../math.js';
+import { CRYSTAL_INSTANCE_STRIDE as STRIDE, createCrystalStream } from '../../game/sim/crystalInstances.js';
 import { CHUNK_GRID, ChunkMask } from './chunkMask.js';
 import { uploadBufferSlice } from './partBatchPool.js';
 import {
@@ -10,10 +11,10 @@ import {
 } from './programsAndBuffers.js';
 
 const CELLS = CHUNK_GRID * CHUNK_GRID;
-const STRIDE = 8;
 
 /** The lighting array doubles as an exact copy of this VBO's uploaded prefix. */
 class CrystalStream {
+  requiredRows = 0;
   private data?: Float32Array;
   private bits!: Uint32Array;
   private buffer?: WebGLBuffer | null;
@@ -21,6 +22,16 @@ class CrystalStream {
 
   bound(data: Float32Array, buffer: WebGLBuffer | null): boolean {
     return data === this.data && buffer === this.buffer;
+  }
+
+  grow(gl: WebGL2RenderingContext, buffer: WebGLBuffer | null, data: Float32Array): Float32Array {
+    if (this.requiredRows * STRIDE <= data.length) return data;
+    // Retain the handle referenced by the mesh VAO. The new CPU array makes
+    // pack() invalidate the old prefix and upload all currently visible rows.
+    const next = createCrystalStream(this.requiredRows);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, next.byteLength, gl.DYNAMIC_DRAW);
+    return next;
   }
 
   pack(
@@ -46,7 +57,6 @@ class CrystalStream {
       const mask = cell < 32 ? grid.mask.lo : grid.mask.hi;
       if (!(mask & (1 << (cell & 31)))) continue;
       const bucket = grid.buckets[mesh + cell];
-      if (count + bucket.length * STRIDE > dst.length) continue;
       for (let j = 0; j < bucket.length; j++) {
         const i = bucket[j];
         if (
@@ -104,6 +114,7 @@ class CrystalGrid {
     this.span = span;
     this.split = split;
     this.used = 0;
+    this.viridian.requiredRows = this.voltaic.requiredRows = 0;
     for (const bucket of this.buckets) bucket.length = 0;
   }
 
@@ -118,6 +129,8 @@ class CrystalGrid {
     const cx = clamp(Math.floor(x / this.span), 0, CHUNK_GRID - 1);
     const cz = clamp(Math.floor(z / this.span), 0, CHUNK_GRID - 1);
     const mesh = this.split && type > 0.5 ? CELLS : 0;
+    if (mesh) this.voltaic.requiredRows++;
+    else this.viridian.requiredRows++;
     this.buckets[mesh + cz * CHUNK_GRID + cx].push(off);
     this.rows[off] = x;
     this.rows[off + 2] = z;
@@ -272,6 +285,8 @@ export function gatherCrystalInstances(
   )
     return;
   const gl = this.gl;
+  this.crystalInstData = grid.viridian.grow(gl, this._crystalInstVbo, this.crystalInstData);
+  if (split) this._voltaicInstData = grid.voltaic.grow(gl, this._voltaicInstVbo, this._voltaicInstData);
   this.viridianInstCount = grid.viridian.pack(grid, 0, this.crystalInstData, this._crystalInstVbo, gl);
   this.voltaicInstCount = split ? grid.voltaic.pack(grid, CELLS, this._voltaicInstData, this._voltaicInstVbo, gl) : 0;
   this.crystalInstCount = this.viridianInstCount + this.voltaicInstCount;

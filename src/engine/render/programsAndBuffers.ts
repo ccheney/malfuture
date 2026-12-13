@@ -1657,7 +1657,7 @@ export interface RendererContext
 }
 
 export const SHADOW_RES = 2048;
-export const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
+export { MAX_CRYSTAL_INSTANCES } from '../../game/sim/crystalInstances.js';
 export const MAX_POINT_LIGHTS = 24;
 export const MAX_PARTICLES = 900;
 
