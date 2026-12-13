@@ -64,6 +64,29 @@ export class FxQuads {
     return (this.count + this.rejected) * 4;
   }
 
+  // A sagging span stays between its straight chord and a copy shifted down
+  // by the maximum drop. Charge the full group to the original quad budget.
+  rejectSpan(
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    drop: number,
+    padding: number,
+    count: number
+  ): boolean {
+    if (
+      !this.culling ||
+      this.clip.intersectsQuad(ax, ay, az, bx, by, bz, bx, by - drop, bz, ax, ay - drop, az, padding)
+    ) {
+      return false;
+    }
+    this.rejected += count;
+    return true;
+  }
+
   readonly emit: FxQuadRawFn = (
     x0,
     y0,
