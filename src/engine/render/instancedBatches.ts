@@ -4,16 +4,16 @@
  * Vitrix crystal clusters, and their G-Buffer draw pass.
  */
 
+import { gatherCrystalInstances } from './crystalBatches.js';
 import { CHUNK_GRID, ChunkMask } from './chunkMask.js';
 import { indexGroundCover, releaseGroundCover } from './groundCover.js';
 import { variantSource, softScenery } from '../../assets/environment/catalog.js';
 import { ClipPlanes, frameViews, packVisibleProps, propRadius } from './propCulling.js';
-import { TILE_SIZE, clamp } from '../math.js';
+import { clamp } from '../math.js';
 import { isSolarpunkMap } from '../../assets/palette.js';
 import { drawInstancedPartList, uploadBufferSlice } from './partBatchPool.js';
 import {
   DEAD_COLOR_STYLE,
-  MAX_CRYSTAL_INSTANCES,
   isCityBuildingProp,
   isDeadPropColorStyle,
   isShadowCastingProp,
@@ -25,8 +25,6 @@ import {
   type ModelPartLike,
   type PropChunk,
   type PropInstanceLike,
-  type RenderCrystalNode,
-  type RenderCrystalSystem,
   type RenderSimulationLike,
   type RendererContext,
   type UploadedMeshLike,
@@ -164,15 +162,6 @@ function packVisibleInstancedList<T extends { x?: number; y?: number; z?: number
   return false;
 }
 
-interface CrystalSpatialChunk {
-  bitLo: number;
-  bitHi: number;
-  vir: Float32Array;
-  virFloats: number;
-  vol: Float32Array;
-  volFloats: number;
-}
-
 interface DebrisCacheState {
   forming?: boolean;
   rubbleArr: unknown;
@@ -211,200 +200,7 @@ export const instancedBatchesMethods = {
     this._voltaicMesh = vol;
   },
 
-  _gatherCrystalInstances(this: RendererContext, sim: RenderSimulationLike | null | undefined, time: number): void {
-    const cSysRaw = sim?.crystalSim || sim?.crystals || sim?.crystalGrid || this.map?.crystals || null;
-    const cSysMeta = Array.isArray(cSysRaw) ? null : (cSysRaw as RenderCrystalSystem | null);
-    const crystalVersion = cSysMeta?.renderVersion !== undefined ? cSysMeta.renderVersion : cSysMeta?.version;
-    const sameRef = Boolean(cSysRaw && cSysRaw === this._lastCrystalRef);
-    const verKnown = crystalVersion !== undefined;
-    const needsRebuild = !(sameRef && verKnown && crystalVersion === this._lastCrystalVersion);
-
-    let chunks = (this as { _crystalChunks?: CrystalSpatialChunk[] })._crystalChunks;
-    if (!chunks) {
-      chunks = [];
-      for (let cz = 0; cz < CHUNK_GRID; cz++) {
-        for (let cx = 0; cx < CHUNK_GRID; cx++) {
-          const cid = cz * CHUNK_GRID + cx;
-          chunks.push({
-            bitLo: cid < 32 ? (1 << cid) >>> 0 : 0,
-            bitHi: cid >= 32 ? (1 << (cid - 32)) >>> 0 : 0,
-            vir: new Float32Array(256 * 8),
-            virFloats: 0,
-            vol: new Float32Array(128 * 8),
-            volFloats: 0,
-          });
-        }
-      }
-      (this as { _crystalChunks?: CrystalSpatialChunk[] })._crystalChunks = chunks;
-    }
-
-    const splitVoltaicMesh = Boolean(this._voltaicMesh && this._voltaicMesh !== this._viridianMesh);
-    const size = this.mapSize;
-    const worldSpan = Math.max(1, this.mapWorldSize || size * TILE_SIZE);
-    const chunkSize = Math.max(1, worldSpan / CHUNK_GRID);
-
-    if (needsRebuild) {
-      for (let c = 0; c < chunks.length; c++) {
-        chunks[c].virFloats = 0;
-        chunks[c].volFloats = 0;
-      }
-      let totalCollected = 0;
-
-      const pushCrystal = (
-        wx: number,
-        wy: number,
-        wz: number,
-        scale: number,
-        yaw: number,
-        phase: number,
-        typeFloat: number,
-        objSlot: number
-      ): void => {
-        if (totalCollected >= MAX_CRYSTAL_INSTANCES) return;
-        totalCollected++;
-        const cx = clamp(Math.floor(wx / chunkSize), 0, CHUNK_GRID - 1);
-        const cz = clamp(Math.floor(wz / chunkSize), 0, CHUNK_GRID - 1);
-        const chunk = chunks[cz * CHUNK_GRID + cx];
-        const targetVol = splitVoltaicMesh && typeFloat > 0.5;
-        let buf = targetVol ? chunk.vol : chunk.vir;
-        const o = targetVol ? chunk.volFloats : chunk.virFloats;
-        if (o + 8 > buf.length) {
-          const grown = new Float32Array(buf.length * 2);
-          grown.set(buf);
-          buf = grown;
-          if (targetVol) chunk.vol = grown;
-          else chunk.vir = grown;
-        }
-        buf[o] = wx;
-        buf[o + 1] = wy;
-        buf[o + 2] = wz;
-        buf[o + 3] = scale;
-        buf[o + 4] = yaw;
-        buf[o + 5] = phase;
-        buf[o + 6] = typeFloat;
-        buf[o + 7] = encodeObjectId(objSlot);
-        if (targetVol) chunk.volFloats = o + 8;
-        else chunk.virFloats = o + 8;
-      };
-
-      if (cSysMeta && cSysMeta.instanceData && typeof cSysMeta.instanceCount === 'number') {
-        const src = cSysMeta.instanceData;
-        const n = Math.min(cSysMeta.instanceCount, MAX_CRYSTAL_INSTANCES);
-        for (let i = 0; i < n; i++) {
-          const s = i * 8;
-          const rawV = src[s + 6];
-          const typeFloat = rawV >= 2.5 ? 2.0 : rawV >= 1.5 ? 1.0 : 0.0;
-          pushCrystal(src[s], src[s + 1], src[s + 2], src[s + 3], src[s + 4], src[s + 5], typeFloat, 180 + i);
-        }
-      } else if (Array.isArray(cSysRaw)) {
-        const cList = cSysRaw as RenderCrystalNode[];
-        for (let i = 0; i < cList.length; i++) {
-          const c = cList[i];
-          if (!c || (c.amount !== undefined && c.amount <= 0)) continue;
-          const wx = c.x ?? ((c.tx ?? 0) + 0.5) * TILE_SIZE;
-          const wz = c.z ?? ((c.tz ?? 0) + 0.5) * TILE_SIZE;
-          const wy = c.y ?? this.sampleTerrainHeight(wx, wz);
-          const amtNorm = c.amount !== undefined ? clamp(c.amount / 100, 0.15, 1.0) : 0.8;
-          const sprout = c.sproutScale ?? 1.0;
-          const scale = (c.scale ?? 0.42 + amtNorm * 0.78) * sprout;
-          const yaw = c.yaw ?? (i * 2.39996) % (Math.PI * 2);
-          const phase = c.phase ?? i * 0.73;
-          const typeFloat = c.type === 'voltaic' || c.type === 2 ? 1.0 : 0.0;
-          pushCrystal(wx, wy, wz, scale, yaw, phase, typeFloat, 180 + i);
-        }
-      } else if (cSysMeta && (cSysMeta.amount || cSysMeta.amounts)) {
-        const amounts = cSysMeta.amount || cSysMeta.amounts;
-        if (amounts) {
-          const types = cSysMeta.variant || cSysMeta.type || cSysMeta.types || cSysMeta.crystalType;
-          const sproutTime = cSysMeta.sproutTime;
-          for (let tz = 0; tz < size; tz++) {
-            for (let tx = 0; tx < size; tx++) {
-              const idx = tz * size + tx;
-              const amt = amounts[idx];
-              if (!amt || amt <= 0) continue;
-              const tVal = types ? types[idx] : 1;
-              const isVoltaic = tVal === 3 || tVal === 'starfire' ? 2.0 : tVal === 2 || tVal === 'voltaic' ? 1.0 : 0.0;
-
-              const hash = Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453;
-              const fractH = hash - Math.floor(hash);
-              const wx = (tx + 0.35 + fractH * 0.3) * TILE_SIZE;
-              const wz = (tz + 0.35 + ((fractH * 7.13) % 1) * 0.3) * TILE_SIZE;
-              const wy = this.sampleTerrainHeight(wx, wz);
-
-              const stage = amt >= 75 ? 1.0 : amt >= 50 ? 0.82 : amt >= 25 ? 0.64 : 0.44;
-              let sprout = 1.0;
-              if (sproutTime && sproutTime[idx] > 0) {
-                const age = Math.max(0, time - sproutTime[idx]);
-                if (age < 1.2) {
-                  const p = age / 1.2;
-                  sprout = 0.1 + 0.9 * (1 + Math.sin(p * Math.PI) * 0.18) * p;
-                }
-              }
-
-              const yaw = fractH * Math.PI * 2;
-              const phase = fractH * 6.283;
-              pushCrystal(wx, wy, wz, stage * sprout, yaw, phase, isVoltaic, 180 + idx);
-            }
-          }
-        }
-      }
-
-      this._lastCrystalRef = cSysRaw;
-      if (crystalVersion !== undefined) {
-        this._lastCrystalVersion = crystalVersion;
-      }
-    }
-
-    const { lo: maskLo, hi: maskHi } = chunkMask.set(this._ambientCullBounds, chunkSize, 0xffffffff);
-    const lastMask = this as { _crystalMaskLo?: number; _crystalMaskHi?: number };
-    if (!needsRebuild && lastMask._crystalMaskLo === maskLo && lastMask._crystalMaskHi === maskHi) {
-      return;
-    }
-    lastMask._crystalMaskLo = maskLo;
-    lastMask._crystalMaskHi = maskHi;
-
-    const virData = this.crystalInstData;
-    const volData = this._voltaicInstData;
-    let virFloats = 0;
-    let volFloats = 0;
-    const maxVirFloats = virData.length;
-    const maxVolFloats = volData.length;
-
-    for (let c = 0; c < chunks.length; c++) {
-      const chunk = chunks[c];
-      if ((chunk.bitLo & maskLo) === 0 && (chunk.bitHi & maskHi) === 0) continue;
-      const vf = chunk.virFloats;
-      if (vf > 0 && virFloats + vf <= maxVirFloats) {
-        const src = chunk.vir;
-        for (let f = 0; f < vf; f++) virData[virFloats + f] = src[f];
-        virFloats += vf;
-      }
-      if (splitVoltaicMesh) {
-        const lf = chunk.volFloats;
-        if (lf > 0 && volFloats + lf <= maxVolFloats) {
-          const src = chunk.vol;
-          for (let f = 0; f < lf; f++) volData[volFloats + f] = src[f];
-          volFloats += lf;
-        }
-      }
-    }
-
-    const virCount = virFloats >> 3;
-    const volCount = volFloats >> 3;
-    this.viridianInstCount = virCount;
-    this.voltaicInstCount = volCount;
-    this.crystalInstCount = virCount + volCount;
-    const gl = this.gl;
-    if (virFloats > 0) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, this._crystalInstVbo);
-      uploadBufferSlice(gl, virData, virFloats);
-    }
-    if (volFloats > 0 && splitVoltaicMesh) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, this._voltaicInstVbo);
-      uploadBufferSlice(gl, volData, volFloats);
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  },
+  _gatherCrystalInstances: gatherCrystalInstances,
 
   _disposePropBatches(this: RendererContext, freeGpu = true): void {
     const gl = this.gl;
