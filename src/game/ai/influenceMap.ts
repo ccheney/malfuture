@@ -111,6 +111,34 @@ interface MapElevationLike {
   getHeightAtWorld?: (wx: number, wz: number) => number;
 }
 
+// Controllers initialize in sequence. Keep only the terrain analysis here.
+// Known crossings, fog, threat and all other observations belong to each team.
+interface TerrainAnalysis {
+  remaining: number;
+  mapSize: number;
+  worldSize: number;
+  biomes: Uint8Array;
+  walkGrid: Uint8Array;
+  ground: Float32Array;
+  hover: Float32Array;
+  edge: Float32Array;
+  elevation: Float32Array;
+  highGround: Float32Array;
+}
+const terrainAnalyses = new WeakMap<NonNullable<AISimulationLike['map']>, TerrainAnalysis>();
+
+// In-place edits are possible between controllers or on a restored map.
+// Compare whole words on the regular grids and rebuild for unaligned inputs.
+function matchesGrid(copy: Uint8Array | Float32Array, current: Uint8Array | Float32Array): boolean {
+  if (copy.byteLength !== current.byteLength || ((current.byteOffset | current.byteLength) & 3) !== 0) return false;
+  const a = new Uint32Array(copy.buffer);
+  const b = new Uint32Array(current.buffer, current.byteOffset, current.byteLength / 4);
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 const ENEMY_BUILDING_THREAT: Record<string, number> = {
   obelisk: 14.0,
   hive: 11.0,
@@ -451,6 +479,25 @@ export class AIInfluenceMap {
     const cs = this.cellSize;
     const biomes = map.biomes;
     const walkGrid = map.walkGrid;
+    const controllers = sim?.aiControllers?.length ?? 0;
+    const prior = controllers > 1 ? terrainAnalyses.get(map) : undefined;
+    if (
+      prior &&
+      prior.worldSize === this.worldSize &&
+      prior.mapSize === mapSize &&
+      matchesGrid(prior.biomes, biomes) &&
+      walkGrid &&
+      matchesGrid(prior.walkGrid, walkGrid)
+    ) {
+      this._baseWalkable.set(prior.ground);
+      this._walkable.set(prior.ground);
+      this._hoverWalkable.set(prior.hover);
+      this._waterEdge.set(prior.edge);
+      this._computeHighGroundLayer(map as MapElevationLike, prior);
+      // Release the extra copy after the other controllers have initialized.
+      if (--prior.remaining === 0) terrainAnalyses.delete(map);
+      return;
+    }
 
     for (let gz = 0; gz < GRID_SIZE; gz++) {
       const wz0 = gz * cs;
@@ -516,9 +563,23 @@ export class AIInfluenceMap {
     }
     this._baseWalkable.set(this._walkable);
     this._computeHighGroundLayer(map as MapElevationLike);
+    if (walkGrid && controllers > 1) {
+      terrainAnalyses.set(map, {
+        remaining: controllers - 1,
+        mapSize,
+        worldSize: this.worldSize,
+        biomes: new Uint8Array(biomes),
+        walkGrid: new Uint8Array(walkGrid),
+        ground: this._baseWalkable.slice(),
+        hover: this._hoverWalkable.slice(),
+        edge: this._waterEdge.slice(),
+        elevation: this._cellElev.slice(),
+        highGround: this.highGround.slice(),
+      });
+    }
   }
 
-  _computeHighGroundLayer(map: MapElevationLike | null | undefined): void {
+  _computeHighGroundLayer(map: MapElevationLike | null | undefined, prior?: TerrainAnalysis): void {
     this._cellElev.fill(0);
     this.highGround.fill(0);
     if (!map) return;
@@ -540,6 +601,13 @@ export class AIInfluenceMap {
       }
       this._cellElev[idx] = elev;
     });
+
+    // The sampling function can reflect elevation changes independently of
+    // the walk grid. Only skip the neighborhood pass for identical samples.
+    if (prior && matchesGrid(prior.elevation, this._cellElev)) {
+      this.highGround.set(prior.highGround);
+      return;
+    }
 
     this._forEachGridCell((gx, gz, idx) => {
       if (this._baseWalkable[idx] < 0.25) {

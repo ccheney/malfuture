@@ -317,6 +317,7 @@ export interface AINomadicOasisLike {
 }
 
 export interface AISimulationLike {
+  aiControllers?: readonly unknown[];
   seed?: number;
   time?: number;
   gameOver?: boolean;
