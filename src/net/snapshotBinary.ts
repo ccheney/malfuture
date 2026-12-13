@@ -82,34 +82,43 @@ class Writer {
   value(v: unknown, depth: number): void {
     if (depth > MAX_DEPTH) throw new RangeError('Snapshot too deep');
     if (this.pos + 9 > this.bytes.length) this.reserve(9);
-    if (typeof v === 'number') {
-      if (v === (v | 0)) {
-        if (v >= 0 && v < ARRAY) this.bytes[this.pos++] = v;
-        else if (v === -1) this.bytes[this.pos++] = MINUS_ONE;
-        else if (v >= -32768 && v <= 32767) {
-          this.bytes[this.pos++] = SHORT;
-          this.view.setInt16(this.pos, v, true);
-          this.pos += 2;
-        } else {
-          this.bytes[this.pos++] = INTEGER;
-          this.view.setInt32(this.pos, v, true);
-          this.pos += 4;
-        }
+    // Numeric columns dominate both full rows and patches. Keep this
+    // recursive entry point small, with one depth and size check per value.
+    if (typeof v === 'number') this.writeNumber(v);
+    else this.writeOther(v, depth);
+  }
+
+  private writeNumber(v: number): void {
+    if (v === (v | 0)) {
+      if (v >= 0 && v < ARRAY) this.bytes[this.pos++] = v;
+      else if (v === -1) this.bytes[this.pos++] = MINUS_ONE;
+      else if (v >= -32768 && v <= 32767) {
+        this.bytes[this.pos++] = SHORT;
+        this.view.setInt16(this.pos, v, true);
+        this.pos += 2;
       } else {
-        const cents = Math.round(v * 100);
-        // Require an exact round trip. Weather timers, resources, large IDs etc.
-        // use float64 whenever a compact decimal would change even one bit.
-        if (cents >= -16384 && cents <= 49151 && cents / 100 === v) {
-          this.bytes[this.pos++] = HUNDREDTHS;
-          this.view.setUint16(this.pos, cents + 16384, true);
-          this.pos += 2;
-        } else if (Number.isFinite(v)) {
-          this.bytes[this.pos++] = DOUBLE;
-          this.view.setFloat64(this.pos, v, true);
-          this.pos += 8;
-        } else this.bytes[this.pos++] = NIL;
+        this.bytes[this.pos++] = INTEGER;
+        this.view.setInt32(this.pos, v, true);
+        this.pos += 4;
       }
-    } else if (v == null) this.bytes[this.pos++] = NIL;
+    } else {
+      const cents = Math.round(v * 100);
+      // Require an exact round trip. Weather timers, resources, large IDs etc.
+      // use float64 whenever a compact decimal would change even one bit.
+      if (cents >= -16384 && cents <= 49151 && cents / 100 === v) {
+        this.bytes[this.pos++] = HUNDREDTHS;
+        this.view.setUint16(this.pos, cents + 16384, true);
+        this.pos += 2;
+      } else if (Number.isFinite(v)) {
+        this.bytes[this.pos++] = DOUBLE;
+        this.view.setFloat64(this.pos, v, true);
+        this.pos += 8;
+      } else this.bytes[this.pos++] = NIL;
+    }
+  }
+
+  private writeOther(v: unknown, depth: number): void {
+    if (v == null) this.bytes[this.pos++] = NIL;
     else if (typeof v === 'boolean') this.bytes[this.pos++] = v ? TRUE : FALSE;
     else if (typeof v === 'string') {
       const id = stringIds.get(v);

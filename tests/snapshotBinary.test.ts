@@ -86,6 +86,31 @@ test('v1 snapshot symbols stay stable and encode exact JSON numeric and string s
   assert.equal(encodeBinarySnapshot({ ...input, units: [cycle] }), null);
 });
 
+test('mixed numeric rows retain their V1 tags, widths and little-endian bytes', () => {
+  const snapshot: NetSnapshot = {
+    tick: 1,
+    time: 0,
+    winner: null,
+    gameOver: false,
+    teams: [],
+    buildings: [],
+    units: [[127, -1, -2, 128, 32768, -163.84, 0.25, 491.51, 0.125]],
+  };
+  const bytes = must(encodeBinarySnapshot(snapshot));
+  const tail = new Uint8Array(
+    [
+      [129, 137], // one row, nine columns
+      [127, 203], // small integer, minus one
+      [200, 254, 255, 200, 128, 0], // two signed shorts
+      [199, 0, 128, 0, 0], // signed integer
+      [201, 0, 0, 201, 25, 64, 201, 255, 255], // biased hundredths
+      [202, 0, 0, 0, 0, 0, 0, 192, 63], // float64
+    ].flat()
+  );
+  assert.deepEqual(bytes.slice(-tail.length), tail);
+  assert.deepEqual(decodeBinarySnapshot(bytes), snapshot);
+});
+
 test('short escaped keys handle collisions and fall back to Unicode without aliasing earlier packets', () => {
   const snap = fixture();
   const first = 'a-01-z';
