@@ -711,14 +711,14 @@ export class CrystalSim {
           green = 0;
         if (amt || roots[idx] !== 0) {
           occupied |= bit;
-          let root = clamp(roots[idx], 0, 1);
+          let root = roots[idx];
           if (biome === CONCRETE || biome === ASPHALT) {
             root = 0;
             roots[idx] = 0;
           }
           const rv = v || rootVariant[idx] || CRYSTAL_VIRIDIAN;
           // Blue holds moisture and alpha stays opaque. Starfire sets both root channels.
-          const rootByte = root > 0 ? clamp(Math.round(root * 255), 0, 255) : 0;
+          const rootByte = root >= 1 ? 255 : root > 0 ? Math.round(root * 255) : 0;
           if (rv === CRYSTAL_VIRIDIAN || rv === CRYSTAL_STARFIRE) red = rootByte;
           if (rv === CRYSTAL_VOLTAIC || rv === CRYSTAL_STARFIRE) green = rootByte;
         }
@@ -743,7 +743,10 @@ export class CrystalSim {
             continue;
           }
           const tz = Math.floor(idx / width);
-          this._ensureTileCrystalWorldPos(idx, idx % width, tz);
+          // Only first publication or terrain edits invalidate the cached position.
+          if (Number.isNaN(cwx[idx]) || Number.isNaN(cwy[idx])) {
+            this._ensureTileCrystalWorldPos(idx, idx % width, tz);
+          }
           const wx = cwx[idx];
           const wy = cwy[idx];
           const wz = cwz[idx];
