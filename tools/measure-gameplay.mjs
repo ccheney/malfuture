@@ -1,7 +1,8 @@
 /**
- * node tools/measure-gameplay.mjs [duel|city|battle|ring] [--frames 390] [--seed 31781]
+ * node tools/measure-gameplay.mjs [duel|city|battle|ring|fronts] [--frames 390] [--seed 31781] [--live]
  * Run the actual skirmish loop including live signage, the HUD, minimap and effects.
- * Give the main callback 60 Hz timestamps, leaving the browser in charge of pacing.
+ * By default, give the main callback 60 Hz timestamps for repeatable simulation progress.
+ * --live keeps native RAF timing and automatic graphics relief. Match outcomes may vary.
  * Results measure main-thread work. Use measure-render.mjs for GPU timings.
  */
 import { parseArgs } from 'node:util';
@@ -15,17 +16,19 @@ const scenarios = {
   city: ['blackout_megaplex', 2, 80],
   battle: ['helios_commons', 6, 80],
   ring: ['six_sector_ring', 6, 80],
+  fronts: ['helios_commons', 6, 0, true],
 };
 
 // Only the local dev build is used here. Keep other RAF users on the browser
 // clock. Hold the next game callback at the boundaries so CDP round trips and
 // the end-of-run checksum cannot advance the simulated match.
-function installClock() {
+function installClock(live) {
   localStorage.setItem('malfuture.introSettings.v1', JSON.stringify({ matchIntroMode: 'never' }));
   const raf = window.requestAnimationFrame.bind(window);
   let timestamp, remaining, done;
   const rows = [];
   window.playTest = {
+    live,
     run(count) {
       rows.length = 0;
       remaining = count;
@@ -46,26 +49,32 @@ function installClock() {
         return callback(now);
       }
       if (!remaining) return requestAnimationFrame(callback);
-      timestamp = (timestamp ?? now) + 1000 / 60;
+      const previous = timestamp ?? now;
+      timestamp = live ? now : previous + 1000 / 60;
+      if (window.playTest.watchCenter && rows.length % 30 === 0) window.__MALFUTURE__.jumpCamera(192, 192);
       const t = performance.now();
       callback(timestamp);
       const duration = performance.now() - t;
       const metrics = window.__MALFUTURE__.getMetrics();
-      rows.push([duration, metrics.simMs, metrics.renderMs, metrics.perfGovernor?.level]);
+      rows.push([duration, metrics.simMs, metrics.renderMs, metrics.perfGovernor?.level, timestamp - previous]);
       if (--remaining === 0) done();
     });
   };
 }
 
-async function startMatch([mapId, players, extra], seed) {
-  const { matchConfig, deployArmies } = await import('/tools/bench/scenarios.mjs');
+async function startMatch([mapId, players, extra, fronts], seed) {
+  const { matchConfig, deployArmies, deployBattlefronts } = await import('/tools/bench/scenarios.mjs');
   const api = window.__MALFUTURE__;
-  api.applySettings({ quality: 'high', perfGovernorEnabled: false });
-  api.startSkirmish({ ...matchConfig(players, mapId, true), seed });
+  api.applySettings({ quality: 'high', perfGovernorEnabled: window.playTest.live });
+  api.startSkirmish({ ...matchConfig(players, mapId, !fronts), seed, localTeam: fronts ? 2 : 0 });
   api.skipIntro();
   const sim = api.getSim();
   if (sim.teams.length !== players || sim.map.seed !== seed) throw new Error('Unexpected match configuration');
-  deployArmies(sim, players, extra);
+  if (fronts) {
+    if (sim.aiControllers.length !== 6) throw new Error('Expected all six commanders');
+    deployBattlefronts(sim);
+    window.playTest.watchCenter = true;
+  } else deployArmies(sim, players, extra);
   if (extra) api.jumpCamera(192, 192);
   const units = sim.units.length;
   await window.playTest.run(65);
@@ -93,10 +102,14 @@ async function browserMetrics(cdp) {
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { frames: { type: 'string', default: '390' }, seed: { type: 'string', default: '31781' } },
+    options: {
+      frames: { type: 'string', default: '390' },
+      seed: { type: 'string', default: '31781' },
+      live: { type: 'boolean', default: false },
+    },
   });
   const [scenario = 'battle'] = positionals;
-  if (positionals.length > 1 || !Object.hasOwn(scenarios, scenario)) throw new Error('Choose duel, city, battle or ring');
+  if (positionals.length > 1 || !Object.hasOwn(scenarios, scenario)) throw new Error('Choose duel, city, battle, ring or fronts');
   const frames = Number(values.frames);
   const seed = Number(values.seed);
   if (!Number.isSafeInteger(frames) || frames <= 0 || frames % 3) throw new Error('Frame count must be a positive multiple of three');
@@ -108,7 +121,7 @@ async function main() {
   try {
     chrome = await launchChromeCdp(chromePath, 1920, 1080, 'malfuture-gameplay-');
     const { cdp } = chrome;
-    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + installClock.toString() + ')()' });
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + installClock.toString() + ')(' + values.live + ')' });
     await openGame(cdp, vite.url);
     const start = await cdp.eval('(' + startMatch.toString() + ')(' + JSON.stringify(scenarios[scenario]) + ',' + seed + ')');
     await cdp.send('Performance.enable');
@@ -120,12 +133,16 @@ async function main() {
       const sim = window.__MALFUTURE__.getSim();
       return { tick: sim.tick, units: sim.units.length, replay: computeSimCheckpointHash(sim) };
     })()`);
-    if (end.tick !== start.tick + frames / 3 || rows.length !== frames || rows.some((row) => row[3] !== 0)) {
+    const fixedMismatch = !values.live && (end.tick !== start.tick + frames / 3 || rows.some((row) => row[3] !== 0));
+    if (fixedMismatch || rows.length !== frames || end.tick <= start.tick) {
       throw new Error('Unexpected simulation progress or graphics relief');
     }
     console.log(JSON.stringify({
       scenario, seed, frames, start, end, userAgent: chrome.userAgent,
+      ...(values.live && { framesByReliefLevel: [0, 1, 2, 3, 4].map((level) => rows.filter((r) => r[3] === level).length) }),
       milliseconds: {
+        // Exclude the first interval, which includes the CDP round trip between blocks.
+        ...(values.live && { frameInterval: distribution(rows.slice(1).map((row) => row[4])) }),
         frameCallback: distribution(rows.map((row) => row[0])),
         simulation: distribution(rows.map((row) => row[1])),
         render: distribution(rows.map((row) => row[2])),

@@ -29,3 +29,27 @@ export function deployArmies(host, players, reinforcements) {
     host.issueMove(ids, center, center, { attackMove: true });
   }
 }
+
+// Three simultaneous fights, with the middle one in view for the browser run.
+// Keep this separate from normal starts so the troops here never count as AI production.
+export function deployBattlefronts(sim) {
+  if (sim.teams.length !== 6) throw new Error('Battlefronts require six teams');
+  const lineup = ['tank', 'tank', 'rocket', 'flamer', 'siege', 'swarmer', 'railgun', 'gunship', 'empwalker', 'tank'];
+  const center = WORLD_SIZE / 2;
+  for (let team = 0; team < 6; team++) {
+    const offset = Math.floor(team / 2) - 1;
+    const x = center + offset * WORLD_SIZE / 4;
+    const z = center + offset * WORLD_SIZE / 3;
+    const side = team % 2 ? 1 : -1;
+    const ids = [];
+    for (let rank = 0; rank < 8; rank++) {
+      for (let col = 0; col < lineup.length; col++) {
+        const type = lineup[(col + rank) % lineup.length];
+        const u = sim.spawnUnit(team, type, x + (col - 4.5) * 2.8, z + side * (13 + rank * 2.8));
+        if (!u) throw new Error('Could not deploy ' + type);
+        ids.push(u.id);
+      }
+    }
+    sim.issueMove(ids, x, z - side * 12, { attackMove: true });
+  }
+}
