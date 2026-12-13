@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Simulation } from '../src/game/simulation.js';
 import { CacheVaultSystem, NEUTRAL_TEAM } from '../src/game/cacheVaultSystem.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
+import { forEachSpatialBuildingInRadius } from '../src/game/sim/simHelpers.js';
 import { angleDiff, MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
 import { computeSeparation, Pathfinder } from '../src/game/pathfinding.js';
 import { BIOME } from '../src/game/mapGen.js';
@@ -716,6 +717,49 @@ test('target searches see mid-tick reinforcements, live alliances and restored c
   assert.equal(query(), null);
   const replacement = must(sim.spawnUnit(1, 'scout', 107, 105));
   assert.equal(query(), replacement);
+});
+
+test('building scans skip gaps and retain traversal, tie order and early exit after rebuilds', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const original = must(sim.buildings.find((b) => b.team === 1));
+  const frame = sim.captureKeyframe();
+  const all = () => sim._querySpatialBuildings(0, 0, Infinity, []);
+  sim.buildings.length = 0;
+  sim.units.length = 0;
+  sim._rebuildUnitSpatialGrid();
+  assert.equal(
+    forEachSpatialBuildingInRadius(sim, 0, 0, Infinity, () => true),
+    false
+  );
+  const east = { ...original, id: 501, x: 114, z: 100, w: 8, h: 8 };
+  const west = { ...east, id: 502, x: 86 };
+  const corner = { ...east, id: 503, x: 383, z: 383, w: 1, h: 1 };
+  sim.buildings.push(east, west, corner);
+  const visits: number[] = [];
+  const scan = (stop: boolean) =>
+    forEachSpatialBuildingInRadius(sim, 100, 100, 25, (b) => {
+      visits.push(b.id);
+      return stop;
+    });
+  assert.equal(scan(true), true);
+  assert.deepEqual(visits, [west.id]);
+  visits.length = 0;
+  assert.equal(scan(false), false);
+  assert.deepEqual(visits, [west.id, east.id]);
+  assert.equal(sim._findBestTarget(100, 100, 0, 15), east);
+  assert.deepEqual(all(), [east, west, corner]);
+  assert.deepEqual(sim._querySpatialBuildings(383, 383, 0, []), [corner]);
+  corner.x = 0;
+  corner.z = 0;
+  sim._bldSpatialVer++;
+  assert.deepEqual(sim._querySpatialBuildings(383, 383, 0, []), []);
+  assert.deepEqual(sim._querySpatialBuildings(0, 0, 0, []), [corner]);
+  assert.ok(sim.restoreKeyframe(frame));
+  assert.deepEqual(all(), sim.buildings);
+  assert.equal(
+    all().some((b) => b.id === original.id),
+    true
+  );
 });
 
 test('spatial combat preserves cross-cell ties and uses current positions for separation', () => {

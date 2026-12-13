@@ -147,6 +147,24 @@ export function forEachSpatialUnitInRadius(
   return forEachSpatialUnitInBox(sim, wx - searchR, wx + searchR, wz - searchR, wz + searchR, grid, visitor);
 }
 
+// Each slot points to the first occupied cell at or after it in row order.
+// Rebuild with the building grid, including on keyframe restore. The sentinel
+// lets a query finish a row without touching any of its trailing empty cells.
+const occupiedBuildingCells = new WeakMap<SimBuildingState[][], Uint32Array>();
+
+export function indexBuildingCells(cells: SimBuildingState[][]): void {
+  const count = cells.length;
+  let next = occupiedBuildingCells.get(cells);
+  if (!next || next.length !== count + 1) {
+    next = new Uint32Array(count + 1);
+    occupiedBuildingCells.set(cells, next);
+  }
+  next[count] = count;
+  for (let i = count - 1; i >= 0; i--) {
+    next[i] = cells[i].length ? i : next[i + 1];
+  }
+}
+
 export function forEachSpatialBuildingInRadius(
   sim: Simulation,
   wx: number,
@@ -163,11 +181,13 @@ export function forEachSpatialBuildingInRadius(
   const minCz = clamp(Math.floor((wz - searchR) * invCell), 0, maxC);
   const maxCz = clamp(Math.floor((wz + searchR) * invCell), 0, maxC);
   const bCells = sim._bldGridCells;
+  const next = occupiedBuildingCells.get(bCells)!;
   const visitSeq = ++sim._bldVisitSeq;
   for (let cz = minCz; cz <= maxCz; cz++) {
     const rowOff = cz * dim;
-    for (let cx = minCx; cx <= maxCx; cx++) {
-      const cell = bCells[rowOff + cx];
+    const end = rowOff + maxCx;
+    for (let ci = next[rowOff + minCx]; ci <= end; ci = next[ci + 1]) {
+      const cell = bCells[ci];
       for (let i = 0; i < cell.length; i++) {
         const b = cell[i];
         if (b._visitSeq === visitSeq) continue;

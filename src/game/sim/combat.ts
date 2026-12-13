@@ -20,6 +20,7 @@ import {
   forEachGridCellRange,
   forEachSpatialBuildingInRadius,
   forEachSpatialUnitInRadius,
+  indexBuildingCells,
   unitGridTeamMasks,
   unitTeamBit,
 } from './simHelpers.js';
@@ -269,6 +270,7 @@ export const combatMethods = {
         }
       }
     }
+    indexBuildingCells(cells);
     this._bldSpatialBuiltVer = this._bldSpatialVer;
     this._bldSpatialBuiltLen = bLen;
   },
