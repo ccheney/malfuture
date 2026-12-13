@@ -190,6 +190,21 @@ The isolated test sampled 311 updates from a duel, a reinforced battle and late 
 
 An extra shortcut for identical arrays was faster in isolation. It made the full six-player run slower, primarily in reconstruction. With the existing row comparison and shared arrays, four Node trials gave median packing time of 313 → 290 ms and total measured networking time of 770 → 755 ms. This includes an encoding increase of 55 → 60 ms. Three Bun trials per scenario showed a 6% networking improvement with a crowded buffered guest, a 1% increase in the ordinary six-player match and a 2% increase in the duel. These small differences are sensitive to compiler and garbage collection timing.
 
+### Unit and building records
+
+In a sample of 8,741 battle unit records, 6,746 had optional data. The [unit packer](../src/game/sim/netCommands.ts) builds a dense array with room for status at index 33. It removes the last slot when unused, keeping the explicit null if airlift data follows at index 34. Building and unit status objects are created on their first field. [V8's explanation of element storage](https://v8.dev/blog/elements-kinds) motivated testing several array layouts. The timings include moving the unit loop out of the general snapshot routine, so they cannot isolate the effect of array growth.
+
+The [guest](../src/game/sim/netEntityApply.ts) now reconciles units and buildings in dedicated loops, then rebuilds entity indexes once all rosters have arrived. The same IDs must retain their objects for interpolation. A restored dropship passenger must also keep the host's production count. Tests cover these cases and optional fields disappearing. Randomized comparisons on each engine checked 82,273 host unit records, 82,261 guest unit records and 37,200 building records in each direction. The packet streams, reconstructed rows and resulting guest fields matched, including short rows and repeated IDs.
+
+| Buffered Helios Commons game | Node ms | Bun ms |
+| --- | ---: | ---: |
+| Pack, reinforced | 275 → 225 | 187 → 162 |
+| Pack, ordinary | 208 → 190 | 136 → 133 |
+| Receive, reinforced | 298 → 255 | 237 → 228 |
+| Receive, ordinary | 231 → 208 | 185 → 181 |
+
+The reinforced game uses the `playback` scenario. The ordinary one uses six players, 2,400 ticks and seed 1337 with `--binary --playback`. The table shows median total time per match. Packing compares `5165bbb9` with `f7a2657b` in three pairs. Receipt compares `f7a2657b` with `23c4ac31` in four pairs. Each experiment alternates fresh processes. The guest changes reduced total networking time in the reinforced game by 6% in Node and 1% in Bun. A separate Rustbasin duel took 6% less networking time in Node and 1% more in Bun. A one-percent change is hard to separate from run-to-run variation.
+
 ## Research and application
 
 ### Navigation and spatial queries
