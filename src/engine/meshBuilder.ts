@@ -91,8 +91,12 @@ const X_UV: MeshVec2 = [1, 0];
 const Y_UV: MeshVec2 = [0, 1];
 const DEFAULT_COLOR: readonly [number, number, number] = [0.6, 0.6, 0.6];
 
-function rotateYXZ(x: number, y: number, z: number, rx: number, ry: number, rz: number): [number, number, number] {
-  if (rx === 0 && ry === 0 && rz === 0) return [x, y, z];
+type Transform = (x: number, y: number, z: number) => [number, number, number];
+const identity: Transform = (x, y, z) => [x, y, z];
+
+// Reuse one set of coefficients for every vertex and normal in the primitive.
+function rotationYXZ(rx: number, ry: number, rz: number): Transform | null {
+  if (rx === 0 && ry === 0 && rz === 0) return null;
   const cy = Math.cos(ry),
     sy = Math.sin(ry);
   const cx = Math.cos(rx),
@@ -112,37 +116,34 @@ function rotateYXZ(x: number, y: number, z: number, rx: number, ry: number, rz: 
   const m21 = -sx;
   const m22 = cy * cx;
 
-  return [m00 * x + m10 * y + m20 * z, m01 * x + m11 * y + m21 * z, m02 * x + m12 * y + m22 * z];
+  return (x, y, z) => [m00 * x + m10 * y + m20 * z, m01 * x + m11 * y + m21 * z, m02 * x + m12 * y + m22 * z];
 }
 
-function makeTransformFn(
-  cx: number,
-  cy: number,
-  cz: number,
-  opts: MeshBuildOpts
-): (lx: number, ly: number, lz: number) => [number, number, number] {
-  const rot = opts.rot || [0, 0, 0];
-  const rx = rot[0] || 0;
-  const ry = rot[1] || 0;
-  const rz = rot[2] || 0;
+function primitiveTransforms(cx: number, cy: number, cz: number, opts: MeshBuildOpts, prism = false) {
+  let rx = opts.rot?.[0] || 0;
+  const ry = opts.rot?.[1] || 0;
+  let rz = opts.rot?.[2] || 0;
+  if (prism && opts.axis === 'z') rx += Math.PI * 0.5;
+  if (prism && opts.axis === 'x') rz -= Math.PI * 0.5;
   const sc = opts.scale;
   const sx = Array.isArray(sc) ? sc[0] : sc !== undefined ? sc : 1;
   const sy = Array.isArray(sc) ? sc[1] : sc !== undefined ? sc : 1;
   const sz = Array.isArray(sc) ? sc[2] : sc !== undefined ? sc : 1;
-  const hasRot = rx !== 0 || ry !== 0 || rz !== 0;
+  const rotate = rotationYXZ(rx, ry, rz);
 
-  return (lx: number, ly: number, lz: number): [number, number, number] => {
+  const xf: Transform = (lx, ly, lz) => {
     let x = lx * sx;
     let y = ly * sy;
     let z = lz * sz;
-    if (hasRot) {
-      const r = rotateYXZ(x, y, z, rx, ry, rz);
+    if (rotate) {
+      const r = rotate(x, y, z);
       x = r[0];
       y = r[1];
       z = r[2];
     }
     return [cx + x, cy + y, cz + z];
   };
+  return { xf, xformDir: rotate ?? identity };
 }
 
 export class MeshBuilder {
@@ -310,28 +311,12 @@ export class MeshBuilder {
     this.addTriangle(p0, p2, q3, uv0, uv2, u3, opts, null);
   }
 
-  private _makeBoxTransforms(
-    cx: number,
-    cy: number,
-    cz: number,
-    opts: MeshBuildOpts
-  ): {
-    xf: (x: number, y: number, z: number) => [number, number, number];
-    xformDir: (dx: number, dy: number, dz: number) => [number, number, number];
-  } {
-    const xf = makeTransformFn(cx, cy, cz, opts);
-    const r = opts.rot || [0, 0, 0];
-    const xformDir = (dx: number, dy: number, dz: number): [number, number, number] =>
-      rotateYXZ(dx, dy, dz, r[0] || 0, r[1] || 0, r[2] || 0);
-    return { xf, xformDir };
-  }
-
   addBox(cx: number, cy: number, cz: number, w: number, h: number, d: number, opts: MeshBuildOpts = {}): this {
     const hx = w * 0.5,
       hy = h * 0.5,
       hz = d * 0.5;
     if (hx <= 1e-6 || hy <= 1e-6 || hz <= 1e-6) return this;
-    const { xf, xformDir } = this._makeBoxTransforms(cx, cy, cz, opts);
+    const { xf, xformDir } = primitiveTransforms(cx, cy, cz, opts);
 
     const p000 = xf(-hx, -hy, -hz);
     const p100 = xf(hx, -hy, -hz);
@@ -370,7 +355,7 @@ export class MeshBuilder {
     const ix = hx - b,
       iy = hy - b,
       iz = hz - b;
-    const { xf, xformDir } = this._makeBoxTransforms(cx, cy, cz, opts);
+    const { xf, xformDir } = primitiveTransforms(cx, cy, cz, opts);
 
     const vx = (sx: number, sy: number, sz: number): [number, number, number] => xf(sx * hx, sy * iy, sz * iz);
     const vy = (sx: number, sy: number, sz: number): [number, number, number] => xf(sx * ix, sy * hy, sz * iz);
@@ -451,17 +436,7 @@ export class MeshBuilder {
     const capTop = opts.capTop !== false;
     const capBottom = opts.capBottom !== false;
 
-    let baseRot: [number, number, number] = opts.rot ? [opts.rot[0], opts.rot[1], opts.rot[2]] : [0, 0, 0];
-    if (opts.axis === 'z') {
-      baseRot = [baseRot[0] + Math.PI * 0.5, baseRot[1], baseRot[2]];
-    } else if (opts.axis === 'x') {
-      baseRot = [baseRot[0], baseRot[1], baseRot[2] - Math.PI * 0.5];
-    }
-
-    const localOpts: MeshBuildOpts = { ...opts, rot: baseRot };
-    const xf = makeTransformFn(cx, cy, cz, localOpts);
-    const xformDir = (dx: number, dy: number, dz: number): [number, number, number] =>
-      rotateYXZ(dx, dy, dz, baseRot[0], baseRot[1], baseRot[2]);
+    const { xf, xformDir } = primitiveTransforms(cx, cy, cz, opts, true);
 
     const botRing: Array<[number, number, number]> = [];
     const topRing: Array<[number, number, number]> = [];
@@ -482,11 +457,11 @@ export class MeshBuilder {
       const outSide = xformDir(Math.cos(aMid), 0, Math.sin(aMid));
 
       if (rTop > 1e-5 && rBot > 1e-5) {
-        this.addQuad(botRing[i], botRing[j], topRing[j], topRing[i], localOpts, outSide);
+        this.addQuad(botRing[i], botRing[j], topRing[j], topRing[i], opts, outSide);
       } else if (rBot > 1e-5) {
-        this.addTriangle(botRing[i], botRing[j], topCenter, [0, 0], [1, 0], [0.5, 1], localOpts, outSide);
+        this.addTriangle(botRing[i], botRing[j], topCenter, [0, 0], [1, 0], [0.5, 1], opts, outSide);
       } else if (rTop > 1e-5) {
-        this.addTriangle(botCenter, topRing[j], topRing[i], [0.5, 0], [1, 1], [0, 1], localOpts, outSide);
+        this.addTriangle(botCenter, topRing[j], topRing[i], [0.5, 0], [1, 1], [0, 1], opts, outSide);
       }
     }
 
@@ -494,14 +469,14 @@ export class MeshBuilder {
       const outUp = xformDir(0, 1, 0);
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
-        this.addTriangle(topCenter, topRing[j], topRing[i], [0.5, 0.5], [1, 0.5], [0.5, 1], localOpts, outUp);
+        this.addTriangle(topCenter, topRing[j], topRing[i], [0.5, 0.5], [1, 0.5], [0.5, 1], opts, outUp);
       }
     }
     if (capBottom && rBot > 1e-5) {
       const outDown = xformDir(0, -1, 0);
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
-        this.addTriangle(botCenter, botRing[i], botRing[j], [0.5, 0.5], [1, 0.5], [0.5, 1], localOpts, outDown);
+        this.addTriangle(botCenter, botRing[i], botRing[j], [0.5, 0.5], [1, 0.5], [0.5, 1], opts, outDown);
       }
     }
     return this;
@@ -871,7 +846,7 @@ export class MeshBuilder {
 
     const baseVertex = this._vertexCount;
     const vertCount = (srcVerts.length / VERTEX_STRIDE) | 0;
-    const hasRot = rotX !== 0 || rotY !== 0 || rotZ !== 0;
+    const rotate = rotationYXZ(rotX, rotY, rotZ);
     const hasScale = scaleX !== 1 || scaleY !== 1 || scaleZ !== 1;
     const invSx = scaleX !== 0 ? 1 / scaleX : 1;
     const invSy = scaleY !== 0 ? 1 / scaleY : 1;
@@ -888,17 +863,17 @@ export class MeshBuilder {
       let ny = srcVerts[o + 4] * invSy;
       let nz = srcVerts[o + 5] * invSz;
 
-      if (hasRot) {
-        const rp = rotateYXZ(px, py, pz, rotX, rotY, rotZ);
+      if (rotate) {
+        const rp = rotate(px, py, pz);
         px = rp[0];
         py = rp[1];
         pz = rp[2];
-        const rn = rotateYXZ(nx, ny, nz, rotX, rotY, rotZ);
+        const rn = rotate(nx, ny, nz);
         nx = rn[0];
         ny = rn[1];
         nz = rn[2];
       }
-      if (hasScale || hasRot) {
+      if (hasScale || rotate) {
         const nl = Math.hypot(nx, ny, nz) || 1;
         nx /= nl;
         ny /= nl;
