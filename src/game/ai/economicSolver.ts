@@ -1398,10 +1398,10 @@ export class AIEconomicSolver {
         ? getSiegeProtocolDirective(this.sim, this.team, perceptionSnap).defenseAnchors
         : [];
     const approach = perimeter.length ? perimeter[this._countBuildings(myBuildings, type) % perimeter.length] : null;
-    const wallSet = isWall || isDefense ? this._buildWallSet(myBuildings) : new Set<number>();
+    const wallSet = isWall ? this._buildWallSet(myBuildings) : null;
 
     // 2. Convert existing plain 1-tile perimeter walls into gates or bastion wall-turrets in-place
-    if (type === 'wallgate') {
+    if (type === 'wallgate' && wallSet) {
       const biomes = this.sim.map?.biomes;
       return this._findWallUpgradeSpot('wallgate', myBuildings, wallSet, (b, { hasN, hasS, hasW, hasE }) => {
         for (let j = 0; j < myBuildings.length; j++) {
@@ -1417,7 +1417,7 @@ export class AIEconomicSolver {
       });
     }
 
-    if (type === 'wallturret') {
+    if (type === 'wallturret' && wallSet) {
       return this._findWallUpgradeSpot('wallturret', myBuildings, wallSet, (b, { hasN, hasS, hasW, hasE }) => {
         for (let j = 0; j < myBuildings.length; j++) {
           const o = myBuildings[j];
@@ -1496,10 +1496,24 @@ export class AIEconomicSolver {
       const rad = Math.ceil(anchor.radiusTiles || BUILD_RADIUS_TILES);
       const radSq = (rad + 0.5) * (rad + 0.5);
 
-      const minDz = Math.max(-rad, -acz);
-      const maxDz = Math.min(rad, MAP_SIZE - def.h - acz);
-      const minDx = Math.max(-rad, -acx);
-      const maxDx = Math.min(rad, MAP_SIZE - def.w - acx);
+      let minDz = Math.max(-rad, -acz);
+      let maxDz = Math.min(rad, MAP_SIZE - def.h - acz);
+      let minDx = Math.max(-rad, -acx);
+      let maxDx = Math.min(rad, MAP_SIZE - def.w - acx);
+      // A wall must lie inside the yard's outer square even when its
+      // influence comes from another building or a distant salvage node.
+      if (
+        isWall &&
+        Number.isInteger(acx) &&
+        Number.isInteger(acz) &&
+        Number.isInteger(homeCx) &&
+        Number.isInteger(homeCz)
+      ) {
+        minDz = Math.max(minDz, homeCz - maxWallRing - acz);
+        maxDz = Math.min(maxDz, homeCz + maxWallRing - acz);
+        minDx = Math.max(minDx, homeCx - maxWallRing - acx);
+        maxDx = Math.min(maxDx, homeCx + maxWallRing - acx);
+      }
       const integerOffsets = Number.isInteger(minDx) && Number.isInteger(minDz);
 
       for (let dz = minDz; dz <= maxDz; dz++) {
@@ -1525,8 +1539,8 @@ export class AIEconomicSolver {
           const ringDist = isWall ? Math.max(Math.abs(tx - homeCx), Math.abs(tz - homeCz)) : 0;
           if (isWall && (ringDist < 9 || ringDist > maxWallRing)) continue;
 
-          const distHome = placementDistance(tx - homeCx, tz - homeCz);
-          const distAnchor = placementDistance(dx, dz);
+          const distHome = isWall ? 0 : placementDistance(tx - homeCx, tz - homeCz);
+          const distAnchor = isWall ? 0 : placementDistance(dx, dz);
           const forwardDotHome = (tx - homeCx) * dirX + (tz - homeCz) * dirZ;
           const forwardDotLocal = dx * dirX + dz * dirZ;
 
@@ -1536,18 +1550,17 @@ export class AIEconomicSolver {
             if (this._footprintHasCrystals(tx, tz, def.w, def.h)) score += 11.0;
           }
 
-          if (isWall) {
+          if (wallSet) {
             const hasN = tz > 0 && wallSet.has((tz - 1) * MAP_SIZE + tx);
             const hasS = tz + 1 < MAP_SIZE && wallSet.has((tz + 1) * MAP_SIZE + tx);
             const hasW = tx > 0 && wallSet.has(tz * MAP_SIZE + tx - 1);
             const hasE = tx + 1 < MAP_SIZE && wallSet.has(tz * MAP_SIZE + tx + 1);
             const adj = (hasN ? 1 : 0) + (hasS ? 1 : 0) + (hasW ? 1 : 0) + (hasE ? 1 : 0);
-            // Strictly crisp 1-tile perimeter walls: zero 2x2 blobs or >=3 junctions
-            if (adj >= 3 || this.wouldCreateWall2x2(wallSet, tx, tz)) continue;
+            if (adj >= 3) continue;
             if (adj === 2) {
               const isStraight = (hasW && hasE) || (hasN && hasS);
-              const isRingCorner = ringDist === 11 && (hasW || hasE) && (hasN || hasS);
-              if (!isStraight && !isRingCorner) continue;
+              // Only perpendicular neighbors can complete a 2x2 block.
+              if (!isStraight && (ringDist !== 11 || this.wouldCreateWall2x2(wallSet, tx, tz))) continue;
             }
             const onThreatArc = forwardDotHome > -1.5;
             const adjBonus = adj === 1 ? -7.5 : adj === 2 ? -5.0 : 0.0;

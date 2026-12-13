@@ -120,6 +120,29 @@ test('AI building margin excludes the footprint, includes corners and never wrap
   }
 });
 
+test('wall placement allows straight lines and perimeter corners but rejects blocks and junctions', () => {
+  const yard = mockBld(1, 'yard', 40, 40);
+  const solver = new AIEconomicSolver({
+    getInfluenceSources: () => [
+      { tx: 100, tz: 100, radiusTiles: 10, kind: 'salvage' },
+      { tx: 42, tz: 42, radiusTiles: 20 },
+    ],
+    canPlaceBuilding: (_team, _type, x, z) => x === 53 && z === 53,
+  });
+  const walls = [
+    [53, 52],
+    [52, 53],
+    [52, 52],
+    [54, 53],
+  ].map(([x, z], i) => mockBld(i + 2, 'wall', x, z, { w: 1, h: 1 }));
+  const [north, west, diagonal, east] = walls;
+  const spot = { tx: 53, tz: 53 };
+  assert.deepEqual(solver.findBuildSpot('wall', [yard, north, west]), spot);
+  assert.deepEqual(solver.findBuildSpot('wall', [yard, west, east]), spot);
+  assert.equal(solver.findBuildSpot('wall', [yard, north, west, diagonal]), null);
+  assert.equal(solver.findBuildSpot('wall', [yard, north, west, east]), null);
+});
+
 test('AI_DIFFICULTIES keeps fair tiers strictly 1.0x with tuned Hard/Brutal trainer caps and harass timers', () => {
   for (const diff of ['easy', 'normal', 'hard', 'brutal'] as const) {
     const cfg = AI_DIFFICULTIES[diff];
