@@ -85,6 +85,22 @@ The following experiments used temporary instrumented builds on an Apple M5 Max.
 
 **Scope of the results.** The definition cache saved about 1% of total simulation time in the six-player and late matches and was close to neutral in Ring. Cultivation cut total tick cost by about 1–2% in these games. The facility inspector now computes just the requested row. It took 19% less time in Node and 14% less in Bun. The separate diagnostic that returns every row took 6% longer in Bun. The game loop and inspector no longer call that diagnostic. A differential test across 30,000 randomized team setups checked the ranking, output and inspection results for 507,759 buildings, including unpowered, packing and unfinished structures.
 
+### Fog of war and remembered objects
+
+Decay and texture publication both scan the live grid. In 21 recorded team views, most groups of 32 tiles either had no live sight to decay or matched the preceding texture. A bitwise OR detects any visibility bit in eight words. For texture changes, OR the eight word differences. Two identical edits must both survive the check. Continue testing each word of a changed group so the uploaded rectangle stays tight. The comparisons work with direct grid edits, replacements on replay seeks and unaligned grids.
+
+| Replay of fog operations | Node ms | Bun ms |
+| --- | ---: | ---: |
+| Original scan at `23c4ac31` | 289.3 | 186.1 |
+| Skip groups without current sight | 234.2 | 173.3 |
+| Also skip unchanged texture groups | 181.6 | 154.0 |
+
+These are medians of five fresh processes per variant after two passes in each process. The trace includes a Rustbasin duel, reinforced Helios playback, a reinforced Ring battle and late Helios play. Across 15,979 decays and 393,024 reveals, all 16,005 grid checks matched on each engine. Of these, 9,910 also checked texture bytes. Most sight sources in the reinforced host moved between updates. Just 21% repeated at the same list position, compared with 82% in late play. A stationary-source cache would cover very different fractions of the work.
+
+The end-to-end gain was smaller. In four alternating pairs the Node offline duel took 601 → 589 ms in simulation and p95 fell from 0.30 to 0.29 ms. Six-player playback without reinforcements took 973 → 965 ms in simulation and 207 → 199 ms for guest receipt. Both reinforced simulation times were within 1% of the prior version on both engines.
+
+Last-seen memory checks bridge spans, choke endpoints and pumps without constructing point arrays. After a visibility check succeeds, the record can be updated without another grid lookup. Repeating 283 captured states 140 times took 61.7 → 57.7 ms in Node and 52.3 → 46.1 ms in Bun, using medians of five trials. Separate checks randomized 12,000 worlds per engine with six visibility updates each, including missing coordinates, team changes and save restores. The records and their saved order matched.
+
 ### Separating CPU, GPU and allocation costs
 
 - Use `node tools/measure-gameplay.mjs city --frames 390 --seed 31781` to include the normal browser interface, live signs, audio updates, minimap and render submission. Run `duel` for the ordinary two-player game, `city` for two reinforced teams, or `battle` and `ring` for six reinforced teams. Each launch starts a fresh 1920 × 1080 profile at high quality with graphics relief disabled. Compare the same scenario, seed, initial and final ticks, unit counts and replay checksum.
