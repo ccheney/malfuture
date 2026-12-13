@@ -831,7 +831,11 @@ export const repairDronesMethods = {
         if (healed > 0) {
           owner.hp = Math.min(owner.maxHp, owner.hp + healed);
           owner.selfRepairActive = true;
-          d.beamActive = d.phase === 'welding' || d.phase === 'deploying';
+          const welding = d.phase === 'welding' || d.phase === 'deploying';
+          if (welding && !d.beamActive && d.slotIndex === 0) {
+            this._emitAudioEvent({ kind: 'repair_weld', team: owner.team, wx: owner.x, wz: owner.z });
+          }
+          d.beamActive = welding;
           d.beamX = owner.x + d.weldOffX + Math.sin(weaveT * 2.4) * 0.04;
           d.beamY = ownerY + d.weldOffY;
           d.beamZ = owner.z + d.weldOffZ + Math.cos(weaveT * 2.1) * 0.04;

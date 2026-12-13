@@ -1301,6 +1301,7 @@ export class WorldMechanics {
       this.sim?.unitById?.delete?.(unit.id);
     }
 
+    this._emitAudio('garrison_enter', { team: unit.team, x: sp.x, z: sp.z });
     const spMaxOcc = sp.maxOccupants ?? MAX_GARRISON_OCCUPANTS;
     this._emitPopup(
       popupText('popup.garrison', { count: sp.occupants.length, cap: spMaxOcc }),
@@ -1354,6 +1355,7 @@ export class WorldMechanics {
     sp.occupants.length = 0;
     sp.owner = -1;
     this._netVer++;
+    if (ejected.length) this._emitAudio('garrison_exit', { team, x: sp.x, z: sp.z });
     this._emitPopup(popupText('popup.evacuated'), sp.x, sp.z, team, '#f5c438');
     return ejected;
   }
@@ -1925,7 +1927,7 @@ export class WorldMechanics {
       const res = this._updateCapturePoint(s, 5.2, 4.0, dt);
       if (res.captured) {
         this._emitPopup(popupText('popup.resonator'), s.x, s.z, s.owner, '#c842ff');
-        this._emitAudio('capture', { x: s.x, z: s.z, team: s.owner });
+        this._emitAudio('sacred_pulse', { x: s.x, z: s.z, team: s.owner });
       }
     }
 

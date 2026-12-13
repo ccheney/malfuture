@@ -884,8 +884,8 @@ export class CacheVaultSystem {
       }
     }
 
-    this._emitAudio('cache_pickup', { x: cache.x, z: cache.z, team, kind: cache.kind });
-    this._emitAudio('cache_recovered', { x: cache.x, z: cache.z, team, kind: cache.kind });
+    this._emitAudio('cache_pickup', { x: cache.x, z: cache.z, team, cacheKind: cache.kind });
+    this._emitAudio('cache_recovered', { x: cache.x, z: cache.z, team, cacheKind: cache.kind });
   }
 
   _detonateVoltaicDecoy(cache: CacheEntry): void {

@@ -393,7 +393,7 @@ export function emitWorldAudio(
     sim.pushAudioEvent(kind, data);
   }
   if (emitLegacy && typeof sim?._emitAudioEvent === 'function') {
-    sim._emitAudioEvent({ kind, ...data });
+    sim._emitAudioEvent({ ...data, kind });
   }
 }
 

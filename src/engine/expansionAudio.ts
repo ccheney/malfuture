@@ -538,6 +538,29 @@ function _playExpansionCue(ctx: BaseAudioContext, dest: AudioNode, key: string, 
       return true;
     }
 
+    case 'impact_metal':
+      _noise(ctx, dest, { mode: 'white', filterType: 'bandpass', f0: 3200, f1: 850, q: 1.3, dur: 0.07, peak: 0.1 * g });
+      _tone(ctx, dest, { type: 'triangle', f0: 1520, f1: 920, dur: 0.095, peak: 0.065 * g });
+      return true;
+    case 'acid_surge':
+    case 'air_move':
+    case 'vehicle_move':
+    case 'airlift':
+    case 'pounce': {
+      const lift = key === 'airlift' || key === 'air_move' || key === 'vehicle_move';
+      const dur = lift ? 0.8 : key === 'pounce' ? 0.22 : 1.1;
+      _noise(ctx, dest, {
+        mode: lift ? 'brown' : 'white',
+        filterType: 'bandpass',
+        f0: lift ? 220 : 3800,
+        f1: lift ? 1200 : 650,
+        q: 1.2,
+        dur,
+        peak: 0.16 * g,
+      });
+      if (lift) _tone(ctx, dest, { type: 'triangle', f0: 110, f1: 380, dur, peak: 0.1 * g });
+      return true;
+    }
     case 'wreckage_fire': {
       // Smoldering industrial blaze + staggered metallic crackles
       _noise(ctx, dest, {

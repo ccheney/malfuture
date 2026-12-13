@@ -227,7 +227,7 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
   _geoTapByVent: Array<BuildingState | null>;
 
   constructor(sim: HazardSimLike) {
-    super(sim, '#6ef7ff', false);
+    super(sim, '#6ef7ff', true);
     this.stealthParks = [];
     this.geoVents = [];
     this.cryoLeaks = [];

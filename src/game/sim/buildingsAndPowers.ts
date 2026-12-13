@@ -1357,6 +1357,7 @@ export const buildingsAndPowersMethods = {
                 '#a8ff4a'
               );
             } else if (ev === 'booster_crash') {
+              this._emitAudioEvent({ kind: 'explosion', wx: r.booster.x, wz: r.booster.z, blastKind: 'emp_plasma' });
               this.pushEffect({
                 type: 'explosion',
                 blastProfile: 'emp_plasma',
@@ -1368,6 +1369,7 @@ export const buildingsAndPowersMethods = {
                 maxLife: 0.85,
               });
             } else if (ev === 'ship_crash') {
+              this._emitAudioEvent({ kind: 'explosion', wx: r.ship.x, wz: r.ship.z, blastKind: 'emp_plasma' });
               this.pushEffect({
                 type: 'explosion',
                 blastProfile: 'emp_plasma',
@@ -1561,6 +1563,7 @@ export const buildingsAndPowersMethods = {
             b.z <= 4 ||
             b.z >= WORLD_SIZE - 4
           ) {
+            this._emitAudioEvent({ kind: 'explosion', wx: b.x, wz: b.z, blastKind: 'emp_plasma' });
             this.pushEffect({
               type: 'explosion',
               blastProfile: 'emp_plasma',
@@ -1635,6 +1638,7 @@ export const buildingsAndPowersMethods = {
             this._selectionSwaps.push({ team: teamId, oldId, newId: mcv.id });
             this._recordNetEvent({ k: 'selSwap', team: teamId, oldId, newId: mcv.id });
             this.nomadic?.recordRelocation?.(teamId);
+            this._emitAudioEvent({ kind: 'siege_anchor', team: teamId, wx: bx, wz: bz });
           }
           this.pushEffect({
             type: 'build_slam',
@@ -1713,6 +1717,7 @@ export const buildingsAndPowersMethods = {
           const bFaction = this._getTeamFactionId(b.team);
           this._emitAudioEvent({
             kind: 'build_complete',
+            team: b.team,
             faction: bFaction,
             wx: b.x,
             wz: b.z,

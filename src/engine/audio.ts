@@ -384,6 +384,10 @@ const SFX_PRIORITY: Record<string, number> = {
   shot_rail: 3,
   shot_prism: 3,
   shot_city_beam: 3,
+  airlift: 3,
+  pounce: 2,
+  impact_metal: 2,
+  acid_surge: 4,
   shot_mortar: 3,
   shot_shell: 3,
   shot_missile: 3,
@@ -408,6 +412,8 @@ const SFX_PRIORITY: Record<string, number> = {
   refinery_cracker_pulse: 2,
   smelter_arc_pour: 2,
   // Tier 1: Background harvesting & ambient fire
+  air_move: 1,
+  vehicle_move: 1,
   harvest: 1,
   wreckage_fire: 1,
 };
@@ -479,6 +485,12 @@ export const SFX_MANIFEST: Record<string, SfxManifestEntry> = {
   shot_missile: { urls: variantUrls('shot_missile'), gain: 0.62, jitter: 0.06, maxConcurrent: 2 },
   shot_swarm: { urls: variantUrls('shot_swarm'), gain: 0.64, jitter: 0.06, maxConcurrent: 2 },
   shot_flame: { urls: variantUrls('shot_flame'), gain: 0.58, jitter: 0.07, maxConcurrent: 2 },
+  vehicle_move: { urls: ['./assets/sfx/vehicle_move.mp3'], gain: 0.35, jitter: 0.085, maxConcurrent: 1 },
+  air_move: { urls: ['./assets/sfx/air_move.mp3'], gain: 0.32, jitter: 0.08, maxConcurrent: 1 },
+  airlift: { urls: ['./assets/sfx/airlift.mp3'], gain: 0.52, jitter: 0.04, maxConcurrent: 1 },
+  pounce: { urls: ['./assets/sfx/pounce.mp3'], gain: 0.58, jitter: 0.07, maxConcurrent: 2 },
+  impact_metal: { urls: ['./assets/sfx/impact_metal.mp3'], gain: 0.38, jitter: 0.1, maxConcurrent: 2 },
+  acid_surge: { urls: ['./assets/sfx/acid_surge.mp3'], gain: 0.72, jitter: 0.05, maxConcurrent: 2 },
   shot_city_beam: { urls: ['./assets/sfx/shot_city_beam.mp3'], gain: 0.76, jitter: 0.055, maxConcurrent: 3 },
   shot_prism: { urls: variantUrls('shot_prism'), gain: 0.68, jitter: 0.05, maxConcurrent: 2 },
   shot_rail: { urls: variantUrls('shot_rail'), gain: 0.78, jitter: 0.04, maxConcurrent: 2 },
@@ -526,9 +538,10 @@ export const SFX_MANIFEST: Record<string, SfxManifestEntry> = {
   },
   repair_weld: {
     urls: ['./assets/sfx/repair_weld.mp3', './assets/sfx/repair_weld_v2.mp3'],
-    gain: 0.56,
+    gain: 0.5,
     jitter: 0.04,
-    maxConcurrent: 2,
+    maxConcurrent: 1,
+    postEndGapSec: 0.45,
   },
   shield_break: {
     urls: ['./assets/sfx/shield_break.mp3', './assets/sfx/shield_break_v2.mp3'],
@@ -814,6 +827,13 @@ const NON_CRITICAL_RAPID_CUES = new Set([
   'harvest',
   'unload',
   'repair_weld',
+  'vehicle_move',
+  'air_move',
+  'airlift',
+  'pounce',
+  'impact_metal',
+  'aegis_pulse',
+  'prism_refract',
   'explosion_small',
   'wreckage_fire',
   'sacred_pulse',
@@ -831,6 +851,11 @@ const LOCAL_ONLY_EXPANSION_CUES = new Set([
 
 /** Per-cue minimum cooldowns (seconds) for rate-limited active-work & milestone expansion cues. */
 const EXPANSION_CUE_COOLDOWNS: Readonly<Record<string, number>> = {
+  vehicle_move: 1.4,
+  air_move: 2.5,
+  airlift: 0.55,
+  aegis_pulse: 0.23,
+  impact_metal: 0.11,
   refinery_cracker_pulse: 3.5,
   smelter_arc_pour: 3.5,
   factory_bay_rollout: 0.65,
@@ -840,6 +865,11 @@ const EXPANSION_CUE_COOLDOWNS: Readonly<Record<string, number>> = {
 
 /** Tighter spatial falloff radius for local industrial/production work cues so they stay grounded near camera. */
 const LOCAL_WORK_MAX_DIST: Readonly<Record<string, number>> = {
+  repair_weld: 48,
+  vehicle_move: 36,
+  air_move: 44,
+  impact_metal: 52,
+  pounce: 60,
   refinery_cracker_pulse: 64,
   smelter_arc_pour: 64,
   factory_bay_rollout: 78,
@@ -4181,6 +4211,7 @@ export class AudioEngine {
   }
 
   playShot(kind = 'tracer', x?: number, z?: number, faction: string | null = null): void {
+    if (kind === 'artillery') kind = 'mortar';
     if (kind === 'emp' || kind === 'emp_pulse') {
       this.playEmpShockwave(kind === 'emp_pulse', x, z, faction);
       return;

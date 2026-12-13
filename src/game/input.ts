@@ -3195,11 +3195,7 @@ export class InputController {
           sim.executeNetCommand?.(playerTeam, 'towTarget', towPayload);
         }
         this._pushMarker(stunnedEnemy.x ?? 0, stunnedEnemy.z ?? 0, 'harvest');
-        this.audio?.playExpansionSfx?.('tow_hook', {
-          wx: stunnedEnemy.x,
-          wz: stunnedEnemy.z,
-          faction: localFac,
-        });
+        this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
         return;
       }
       if (localFac === 'rustborn' && this._tryHarpoonEnemyVehicleAtPointer(sim, playerTeam, towIds)) {
@@ -3230,11 +3226,7 @@ export class InputController {
             sim.executeNetCommand?.(playerTeam, 'towTarget', towPayload);
           }
           this._pushMarker(tx, tz, 'harvest');
-          this.audio?.playExpansionSfx?.('tow_hook', {
-            wx: tx,
-            wz: tz,
-            faction: this._getLocalFaction(sim),
-          });
+          this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
           return;
         }
       }
@@ -4193,11 +4185,7 @@ export class InputController {
       sim.executeNetCommand?.(playerTeam, 'harpoonTarget', payload);
     }
     this._pushMarker(target.x ?? 0, target.z ?? 0, 'attack');
-    this.audio?.playExpansionSfx?.('tow_hook', {
-      wx: target.x,
-      wz: target.z,
-      faction: this._getLocalFaction(sim),
-    });
+    this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
     return true;
   }
 

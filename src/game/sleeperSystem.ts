@@ -158,7 +158,7 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
   nextSleeperId: number;
 
   constructor(sim: SleeperSimLike) {
-    super(sim, '#ff6b4a', false);
+    super(sim, '#ff6b4a', true);
     this.sleepers = [];
     this.nextSleeperId = 1;
     this._initExistingBuildings();

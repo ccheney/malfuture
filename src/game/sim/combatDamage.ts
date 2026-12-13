@@ -450,6 +450,7 @@ export const combatDamageMethods = {
       if (unit.overshield <= 0) {
         unit.overshield = 0;
         unit.overshieldTimer = 0;
+        this._emitAudioEvent({ kind: 'shield_break', wx: unit.x, wz: unit.z, team: unit.team });
       }
       if (finalAmount <= 0) return;
     }
@@ -459,7 +460,12 @@ export const combatDamageMethods = {
       finalAmount = absorbPersonalShield(unit, finalAmount, meta);
       shieldAbsorbed = Math.max(0, prevShield - (unit.shieldHp ?? 0));
       if (shieldAbsorbed > 0) {
-        this.pushAudioEvent('aegis_pulse', { x: unit.x, z: unit.z, team: unit.team });
+        this._emitAudioEvent({
+          kind: unit.shieldHp ? 'aegis_pulse' : 'shield_break',
+          wx: unit.x,
+          wz: unit.z,
+          team: unit.team,
+        });
       }
       if (finalAmount <= 0) {
         if (shieldAbsorbed > 0 && !unit.isDecoy) {
@@ -627,7 +633,12 @@ export const combatDamageMethods = {
       finalAmount = absorbPersonalShield(building, finalAmount, meta);
       shieldAbsorbed = Math.max(0, prevShield - (building.shieldHp ?? 0));
       if (shieldAbsorbed > 0) {
-        this.pushAudioEvent('aegis_pulse', { x: building.x, z: building.z, team: building.team });
+        this._emitAudioEvent({
+          kind: building.shieldHp ? 'aegis_pulse' : 'shield_break',
+          wx: building.x,
+          wz: building.z,
+          team: building.team,
+        });
       }
       if (finalAmount <= 0) {
         if (shieldAbsorbed > 0) {

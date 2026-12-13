@@ -84,6 +84,7 @@ export {
   isUnitInCover,
 } from './sim/combat.js';
 import { MAX_EFFECTS, propsAndCratersMethods } from './sim/propsAndCraters.js';
+import { effectAudio } from './sim/effectAudio.js';
 import { cityAmbientMethods } from './sim/cityAmbient.js';
 import { environmentAndFogMethods } from './sim/environmentAndFog.js';
 import {
@@ -2483,6 +2484,8 @@ export class Simulation {
       this.effects.splice(dropIdx >= 0 ? dropIdx : 0, 1);
     }
     this.effects.push(fx);
+    const sound = effectAudio(fx);
+    if (sound) this._queueAudioEvent(sound);
     if (!this.isNetClient && fx.type !== 'muzzle' && fx.type !== 'harvest_spark' && fx.type !== 'impact') {
       this._recordNetEvent({
         k: 'fx',

@@ -537,7 +537,9 @@ export const propsAndCratersMethods = {
         wx: prop.x,
         wz: prop.z,
       });
-    } else if (!isTinyProp) {
+    } else if (isTinyProp) {
+      this._emitAudioEvent({ kind: 'impact_metal', wx: prop.x, wz: prop.z });
+    } else {
       this._emitAudioEvent({
         kind: 'building_collapse',
         faction: this._getTeamFactionId(attacker?.team ?? this.localTeam ?? 0),

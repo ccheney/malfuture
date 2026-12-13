@@ -87,7 +87,8 @@ function resolveGlassboneBeamHit(
     baseDmg
   );
   if (refr.feederCount > 0 || refr.splitTargetIds.length > 0) {
-    sim.pushAudioEvent('prism_refract', {
+    sim._emitAudioEvent({
+      kind: 'prism_refract',
       x: target.x,
       z: target.z,
       team: attacker.team,
@@ -833,7 +834,7 @@ export const weaponsAndProjectilesMethods = {
         life: 0.48,
         maxLife: 0.48,
       });
-      this.pushAudioEvent('emp_pulse', { x: p.tx, z: p.tz, team: p.team, big: false });
+      this._emitAudioEvent({ kind: 'emp_pulse', wx: p.tx, wz: p.tz, team: p.team });
     }
 
     // Heavy direct ordnance damages nearby destructible city props & craters ground
@@ -971,6 +972,9 @@ export const weaponsAndProjectilesMethods = {
       life: isExplosion ? 0.5 : 0.25,
       maxLife: isExplosion ? 0.5 : 0.25,
     });
+    if (p.type === 'chem' || p.type === 'flame') {
+      this._emitAudioEvent({ kind: p.type === 'chem' ? 'chem_splash' : 'flame_burst', wx: p.tx, wz: p.tz });
+    }
     if (isExplosion) {
       this.pushAudioEvent('explosion', {
         x: p.tx,

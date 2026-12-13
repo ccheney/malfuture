@@ -539,7 +539,22 @@ const NET_GLOBAL_ANNOUNCE_CUES = new Set([
   'wave_cleared',
 ]);
 
-const NET_LOCAL_ONLY_AUDIO_KINDS = new Set(['build_complete', 'unit_ready', 'research_complete', 'radar_ping']);
+// Producers that only write to the legacy log. Mirror these once onto the
+// structured bus for normal playback and network delivery.
+export const LEGACY_BUS_CUES = new Set([
+  'crystal_detonate',
+  'voltaic_burst',
+  'catalyst_strike',
+  'catalyst_launch',
+  'emp_shockwave',
+  'recon_sweep',
+  'promote',
+  'unload',
+  'harvest_spark',
+  'crystal_bloom',
+]);
+
+const NET_LOCAL_ONLY_AUDIO_KINDS = new Set(['build_complete', 'radar_ping']);
 
 function shouldForwardAudioEventToNet(ev: SimBusAudioEvent): boolean {
   if (!ev || typeof ev.kind !== 'string' || !ev.kind) return false;
@@ -1096,6 +1111,7 @@ export const economyMethods = {
         if (node.captureProgress >= 1) {
           const prevOwner = node.owner;
           node.owner = soleTeam;
+          this._emitAudioEvent({ kind: 'relay_capture', wx: node.x, wz: node.z, team: soleTeam });
           node.captureProgress = 0;
           node.captureTeam = -1;
           if (soleTeam === this.localTeam || prevOwner === this.localTeam) {
@@ -1127,7 +1143,6 @@ export const economyMethods = {
                 raw: SALVAGE_RELAY_RAW_VTX_RATE,
               })
             );
-            this.pushAudioEvent('relay_capture', { x: node.x, z: node.z, team: soleTeam });
             if (this._simInitialized) {
               this.pushAlertPing('capture', node.x, node.z, 'SALVAGE RELAY CAPTURED', 'relay_captured', 5.5, {
                 textKey: 'economy.relayCapturedPing',
@@ -1334,12 +1349,17 @@ export const economyMethods = {
     return this.teams[team]?.faction || 'ironbloom';
   },
 
-  _emitAudioEvent(this: Simulation, ev: SimBusAudioEvent | null | undefined): void {
-    if (!ev || !this._audioEvents) return;
+  _queueAudioEvent(this: Simulation, ev: SimBusAudioEvent): void {
+    if (!this._audioEvents) return;
     if (this._audioEvents.length >= 64) {
       this._audioEvents.shift();
     }
     this._audioEvents.push(ev);
+  },
+
+  _emitAudioEvent(this: Simulation, ev: SimBusAudioEvent | null | undefined): void {
+    if (!ev) return;
+    this._queueAudioEvent(ev);
     if (!this.isNetClient && this._simInitialized && shouldForwardAudioEventToNet(ev)) {
       this._recordNetEvent({ k: 'aud', aud: compactNetAudioEvent(ev) });
     }
@@ -1523,6 +1543,7 @@ export const economyMethods = {
   },
 
   pushAudioEvent(this: Simulation, type: string, data: Record<string, unknown> = {}): void {
+    if (LEGACY_BUS_CUES.has(type)) this._emitAudioEvent({ ...data, kind: type });
     this.audioEvents.push({
       seq: this.nextAudioSeq++,
       type,
@@ -1606,6 +1627,7 @@ export const economyMethods = {
       maxLife: 1.4,
     });
 
+    this._emitAudioEvent({ kind: 'market_trade', team });
     removeBuildingAndRefresh(this, idx, b, team);
     return true;
   },
@@ -1614,6 +1636,7 @@ export const economyMethods = {
     const b = this.buildingById.get(buildingId);
     if (!b || b.team !== team || b.hp <= 0) return false;
     b.repairing = !b.repairing;
+    if (b.repairing && b.hp < b.maxHp) this._emitAudioEvent({ kind: 'repair_weld', team, wx: b.x, wz: b.z });
     return b.repairing;
   },
 };

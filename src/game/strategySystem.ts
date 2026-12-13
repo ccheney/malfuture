@@ -1452,6 +1452,11 @@ export class StrategySystem {
     bestDome.shieldHp -= absorbed;
     bestDome.rechargeDelay = AEGIS_RECHARGE_DELAY;
     bestBuilding.shieldHp = bestDome.shieldHp;
+    this._emitAudio(bestDome.shieldHp > 0 ? 'aegis_pulse' : 'shield_break', {
+      team: bestDome.team,
+      x: buildingOrUnit.x ?? bestBuilding.x,
+      z: buildingOrUnit.z ?? bestBuilding.z,
+    });
     this._netVer++;
 
     return {
@@ -1916,6 +1921,7 @@ export class StrategySystem {
     });
     this._netVer++;
     this.towAuto.noteLatched(rigUnit.id);
+    this._emitAudio('tow_hook', { team: rigUnit.team, x: fx, z: fz });
     this._emitPopup(popupText('popup.tow'), rigUnit.x, rigUnit.z, rigUnit.team, '#ffc14d');
     return { ok: true, rigId: rigUnit.id, targetKind: foundKind, targetId: foundObj.id };
   }

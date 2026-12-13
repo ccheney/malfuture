@@ -507,7 +507,7 @@ export class SiegeCueTracker {
             'Corrosive fissure erupting across perimeter lanes.'
           ),
           tone: 'alert',
-          sfx: 'relic_alert',
+          sfx: 'acid_surge',
           sev: 'critical',
         },
         orbital_crash: {

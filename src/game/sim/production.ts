@@ -798,7 +798,7 @@ export const productionMethods = {
             const resId = item.id ?? item.type;
             ts.research.add(resId);
             this._applyResearchBonuses(t, resId);
-            this.pushAudioEvent('research_complete', { id: resId, team: t });
+            this._emitAudioEvent({ kind: 'research_complete', team: t });
             if (t === (this.localTeam ?? 0)) {
               const yard = this.buildings.find((b) => b.team === t && b.hp > 0);
               const rDef = resolveResearchDef(resId, ts.faction) || RESEARCH[resId];
@@ -933,6 +933,7 @@ export const productionMethods = {
               wz: activeTrainer.z,
             });
           }
+          if (unit) this._emitAudioEvent({ kind: 'unit_ready', team: t, wx: unit.x, wz: unit.z });
           if (t === (this.localTeam ?? 0)) {
             this._emitAudioEvent({
               kind: 'announce',

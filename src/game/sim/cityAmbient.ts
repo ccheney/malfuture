@@ -722,7 +722,8 @@ export const cityAmbientMethods = {
           life: 0.65,
           maxLife: 0.65,
         });
-        this.pushAudioEvent('explosion', {
+        this._emitAudioEvent({
+          kind: 'explosion',
           x: car.x,
           z: car.z,
           radius: 2.6,

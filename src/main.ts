@@ -17,6 +17,7 @@ import {
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { WakeLockManager } from './engine/wakeLock.js';
+import { MovementAudio } from './engine/movementAudio.js';
 import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
 import {
   isAlertForViewer,
@@ -94,6 +95,7 @@ import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
 import { getSceneKitLore } from './game/mapObjects.js';
 import { resolveSkirmishSeed } from './game/map/constants.js';
+import { LEGACY_BUS_CUES } from './game/sim/economy.js';
 import { Simulation, validateSavedMatchPayload, type SimBuildingState, type SimUnitState } from './game/simulation.js';
 import {
   dropOptimisticQueueEntry,
@@ -6942,17 +6944,19 @@ async function main(): Promise<void> {
     return proj.x >= vw * 0.1 && proj.x <= vw * 0.9 && proj.y >= vh * 0.1 && proj.y <= vh * 0.9;
   };
 
+  const movementAudio = new MovementAudio();
   const dispatchAudioCues = () => {
     if (!sim) return;
-    const localTeam = getLocalTeam();
+    const cueView = getRenderSim() || sim;
+    const localTeam = cueView.localTeam ?? getLocalTeam();
     const localFaction = sim.teams?.[localTeam]?.faction || 'ironbloom';
     let handledBuildComplete = false;
     let handledAlert = false;
     // Fog is read from the view the renderer draws: the local team, or the replay POV team.
-    const cueView = getRenderSim() || sim;
     const cueIgnoreFog = Boolean(renderer?.ignoreFog);
     const cueVisible = (x: number | undefined, z: number | undefined): boolean =>
       isPositionalCueVisible(cueView, cueIgnoreFog, x, z);
+    movementAudio.update(cueView, cueIgnoreFog, cueVisible, camera.targetX, camera.targetZ, audio);
     // Battle music follows fights the viewer's team or an ally is in; a cue that names no team must be in sight.
     const musicView: CombatMusicContext = {
       localTeam,
@@ -7052,7 +7056,7 @@ async function main(): Promise<void> {
             audio.playWeapon?.(ev.weaponType || ev.projectile || 'tracer', wx, wz, fac);
             break;
           case 'explosion': {
-            if ((ev.blastKind === 'air_crash' || ev.blastKind === 'air_impact') && !cueVisible(wx, wz)) break;
+            if (!cueVisible(wx, wz)) break;
             const big = Boolean(
               ev.big ||
               ev.size === 'large' ||
@@ -7065,30 +7069,39 @@ async function main(): Promise<void> {
             break;
           }
           case 'build_start':
+            if (!cueVisible(wx, wz) && evTeamIdx !== localTeam) break;
             audio.playBuildStart?.(fac, wx, wz);
             break;
           case 'build_complete':
+            if (evTeamIdx != null && evTeamIdx !== localTeam) break;
             audio.playBuildComplete?.(fac, wx, wz);
             handledBuildComplete = true;
             break;
           case 'unit_ready':
+            if (evTeamIdx !== localTeam) break;
             audio.playUnitReady?.(fac, wx, wz);
             break;
           case 'research_complete':
+            if (evTeamIdx !== localTeam) break;
             audio.playResearchComplete?.(fac);
             break;
           case 'drone_launch':
+            if (!cueVisible(wx, wz)) break;
+            audio.playWeapon('swarm', wx, wz, fac);
             audio.playDroneLaunch?.(fac, wx, wz);
             heatCombat(0.7, false, combatCue(ev, wx, wz));
             break;
           case 'drone_return':
+            if (!cueVisible(wx, wz)) break;
             audio.playDroneReturn?.(fac, wx, wz);
             break;
           case 'building_collapse':
+            if (!cueVisible(wx, wz)) break;
             audio.playBuildingCollapse?.(wx, wz, fac);
             heatCombat(3.6, true, combatCue(ev, wx, wz));
             break;
           case 'crater_impact':
+            if (!cueVisible(wx, wz)) break;
             // No music heat: a shell's crater comes with its explosion cue, and an orbital strike with its own.
             audio.playCraterImpact?.(wx, wz, typeof ev.size === 'number' ? ev.size : Number(ev.size) || 1.0, fac);
             break;
@@ -7107,11 +7120,87 @@ async function main(): Promise<void> {
             heatCombat(2.2, true, combatCue(ev, wx, wz));
             triggerAiBanter(fac, 'relic');
             break;
+          case 'recon_sweep':
+            if (evTeamIdx === localTeam) audio.playReconSweep(fac);
+            break;
+          case 'harvest_spark':
+            if (evTeamIdx === localTeam) audio.playHarvestCrunch(wx, wz, fac);
+            break;
+          case 'unload':
+            if (evTeamIdx === localTeam) audio.playUnload(wx, wz, fac);
+            break;
+          case 'promote':
+            if (evTeamIdx === localTeam) audio.playPromote(fac);
+            break;
+          case 'emp_shockwave':
+          case 'emp_pulse':
+            if (!cueVisible(wx, wz)) break;
+            audio.playEmpShockwave(Boolean(ev.big), wx, wz, fac);
+            heatCombat(ev.big ? 3.5 : 1.5, Boolean(ev.big), combatCue(ev, wx, wz));
+            break;
+          case 'crystal_detonate':
+          case 'voltaic_burst':
+          case 'catalyst_strike':
+            if (!cueVisible(wx, wz)) break;
+            audio.playCrystalDetonate(wx, wz, fac);
+            heatCombat(4.5, true, combatCue(ev, wx, wz));
+            break;
+          case 'crystal_bloom':
+          case 'relic_detected':
+            if (cueVisible(wx, wz)) audio.playExpansionSfx('relic_detected', { wx, wz, faction: fac, gain: 0.72 });
+            break;
+          case 'droid_break':
+          case 'slag_breach':
+            if (cueVisible(wx, wz)) audio.playExplosion(ev.kind === 'slag_breach', wx, wz, fac);
+            break;
+          case 'chem_splash':
+          case 'flame_burst':
+            if (cueVisible(wx, wz))
+              audio.playExpansionSfx(ev.kind === 'chem_splash' ? 'acid_surge' : 'shot_flame', {
+                wx,
+                wz,
+                faction: fac,
+                gain: 0.42,
+              });
+            break;
+          case 'garrison_enter':
+          case 'garrison_exit':
+            if (cueVisible(wx, wz))
+              audio.playExpansionSfx(ev.kind === 'garrison_enter' ? 'siege_anchor' : 'unload', {
+                wx,
+                wz,
+                faction: fac,
+                gain: 0.75,
+              });
+            break;
+          case 'capture':
+          case 'tech_captured':
+          case 'relic_secured':
+            if (evTeamIdx === localTeam || cueVisible(wx, wz))
+              audio.playExpansionSfx(ev.kind === 'capture' ? 'relay_capture' : ev.kind, { wx, wz, faction: fac });
+            break;
+          case 'cache_recovered':
+            // Ordinary pickups already emit cache_pickup. Vaults only emit cache_recovered.
+            if (ev.vaultId != null && cueVisible(wx, wz))
+              audio.playExpansionSfx('cache_pickup', { wx, wz, faction: fac });
+            break;
+          case 'catalyst_launch':
+          case 'orbital_warning':
+          case 'ion_storm':
+            if (cueVisible(wx, wz))
+              audio.playExpansionSfx(ev.kind === 'catalyst_launch' ? 'orbital_warning' : ev.kind, {
+                wx,
+                wz,
+                faction: fac,
+              });
+            break;
           case 'acid_surge':
+            audio.playExpansionSfx('acid_surge', { faction: fac });
             triggerAiBanter(fac, 'disaster', { eventName: 'Acid Seep Surge' });
             heatCombat(1.8, false, { wx, wz });
             break;
           case 'rocket_launch':
+            if (!cueVisible(wx, wz)) break;
             audio.playRocketLaunch?.(wx, wz, fac);
             heatCombat(2.2, true, { wx, wz });
             break;
@@ -7125,6 +7214,7 @@ async function main(): Promise<void> {
             audio.playSatDeploy?.(wx, wz, fac);
             break;
           case 'mechazilla_catch':
+            if (!cueVisible(wx, wz)) break;
             audio.playMechazillaCatch?.(wx, wz, fac);
             break;
           case 'sat_burnup':
@@ -7137,13 +7227,6 @@ async function main(): Promise<void> {
           case 'relic_pickup':
           case 'relic_alert':
           case 'relic_dropped':
-          case 'sacred_pulse':
-          case 'wall_upgrade':
-          case 'repair_weld':
-          case 'shield_break':
-          case 'relay_capture':
-          case 'cache_pickup':
-          case 'crate_alarm':
           case 'ion_thunder':
           case 'maglev_horn':
           case 'bridge_collapse':
@@ -7163,12 +7246,30 @@ async function main(): Promise<void> {
               heatCombat(3.5, true, { wx, wz });
             }
             break;
+          case 'sacred_pulse':
+          case 'wall_upgrade':
+          case 'repair_weld':
+          case 'shield_break':
+          case 'relay_capture':
+          case 'cache_pickup':
+          case 'crate_alarm':
+          case 'impact_metal':
+          case 'pounce':
+          case 'airlift':
+          case 'siege_anchor':
+          case 'prism_refract':
+          case 'cocoon_morph':
+          case 'aegis_pulse':
+          case 'scrap_bolt':
+            if (cueVisible(wx, wz)) audio.playExpansionSfx(ev.kind, { wx, wz, faction: fac });
+            break;
           case 'sleeper_spring':
           case 'sleeper_sprung':
           case 'aegis_shield':
           case 'market_trade':
           case 'edict_activate':
           case 'wonder_stage':
+          case 'tow_harpoon':
           case 'tow_hook':
           case 'facility_upgrade_complete':
           case 'launchpad_payload_lock':
@@ -7189,13 +7290,15 @@ async function main(): Promise<void> {
             });
             if (!stratOk) break;
             const sfxName =
-              ev.kind === 'sleeper_sprung'
-                ? 'sleeper_spring'
-                : ev.kind === 'directive_activated' || ev.kind === 'doctrine_chosen'
-                  ? 'edict_activate'
-                  : ev.kind === 'building_lockdown'
-                    ? 'aegis_shield'
-                    : ev.kind;
+              ev.kind === 'tow_harpoon'
+                ? 'tow_hook'
+                : ev.kind === 'sleeper_sprung'
+                  ? 'sleeper_spring'
+                  : ev.kind === 'directive_activated' || ev.kind === 'doctrine_chosen'
+                    ? 'edict_activate'
+                    : ev.kind === 'building_lockdown'
+                      ? 'aegis_shield'
+                      : ev.kind;
             audio.playExpansionSfx?.(sfxName, { wx, wz, faction: fac });
             break;
           }
@@ -7204,21 +7307,25 @@ async function main(): Promise<void> {
             audio.playExpansionSfx?.(ev.kind, { wx, wz, faction: fac });
             break;
           case 'geovent_eruption':
+            if (!cueVisible(wx, wz)) break;
             audio.playExpansionSfx?.('geotap_vent', { wx, wz, faction: fac });
             heatCombat(1.5, false, { wx, wz });
             break;
           case 'cryo_boil':
           case 'cryo_flash_boil':
           case 'cryo_sealed':
+            if (!cueVisible(wx, wz)) break;
             audio.playExpansionSfx?.('cryo_hiss', { wx, wz, faction: fac });
             break;
           case 'cache_drop':
             audio.playExpansionSfx?.('crate_alarm', { wx, wz, faction: fac });
             break;
           case 'salvage_scrapped':
+            if (evTeamIdx !== localTeam && !cueVisible(wx, wz)) break;
             audio.playExpansionSfx?.('market_trade', { wx, wz, faction: fac });
             break;
           case 'transformer_emp':
+            if (!cueVisible(wx, wz)) break;
             audio.playEmpShockwave?.(true, wx, wz, fac);
             heatCombat(2.2, true, { wx, wz });
             break;
@@ -7273,7 +7380,11 @@ async function main(): Promise<void> {
         lastAudioSeq = seq;
         if (
           hasEventBus &&
-          (ev.type === 'explosion' ||
+          (LEGACY_BUS_CUES.has(ev.type) ||
+            ev.type === 'capture' ||
+            ev.type === 'swarm' ||
+            ev.type === 'emp_pulse' ||
+            ev.type === 'explosion' ||
             ev.type === 'shot' ||
             ev.type === 'muzzle' ||
             ev.type === 'prism' ||

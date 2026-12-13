@@ -422,20 +422,20 @@ export const combatMethods = {
           u._prevAnchorTarget !== undefined &&
           (curAnchorTarget !== u._prevAnchorTarget || (curAnchored && !u._prevAnchored))
         ) {
-          this.pushAudioEvent('siege_anchor', { x: u.x, z: u.z, team: u.team, anchored: curAnchored });
+          this._emitAudioEvent({ kind: 'siege_anchor', x: u.x, z: u.z, team: u.team, anchored: curAnchored });
         }
         u._prevAnchorTarget = curAnchorTarget;
         u._prevAnchored = curAnchored;
 
         const curMorphing = Boolean(u.morphing);
         if (u._prevMorphing !== undefined && curMorphing && !u._prevMorphing) {
-          this.pushAudioEvent('cocoon_morph', { x: u.x, z: u.z, team: u.team });
+          this._emitAudioEvent({ kind: 'cocoon_morph', x: u.x, z: u.z, team: u.team });
         }
         u._prevMorphing = curMorphing;
 
         const curScrapTier = u.scrapTier ?? 0;
         if (u._prevScrapTier !== undefined && curScrapTier > u._prevScrapTier) {
-          this.pushAudioEvent('scrap_bolt', { x: u.x, z: u.z, team: u.team, scrapTier: curScrapTier });
+          this._emitAudioEvent({ kind: 'scrap_bolt', x: u.x, z: u.z, team: u.team, scrapTier: curScrapTier });
         }
         u._prevScrapTier = curScrapTier;
       }
@@ -832,7 +832,7 @@ export const combatMethods = {
         this.pushAlert('capture', 'STRUCTURE CAPTURED!', target.x, target.z, u.team, {
           key: 'alert.structureCaptured',
         });
-        this.pushAudioEvent('capture', { x: target.x, z: target.z, team: u.team });
+        this._emitAudioEvent({ kind: 'capture', x: target.x, z: target.z, team: u.team });
         const lt = this.localTeam ?? 0;
         if (lt < 0 || this.isAllyTeam(lt, u.team) || this.isAllyTeam(lt, prevTeam)) {
           this._updateFog();

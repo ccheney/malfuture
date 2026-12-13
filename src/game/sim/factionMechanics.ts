@@ -498,6 +498,7 @@ export interface FactionMechanicsSimLike {
   createCrater?: (wx: number, wz: number, radius: number, depth: number) => void;
   pushEffect?: (effect: Record<string, unknown>) => void;
   _recordNetEvent?: (ev: Record<string, unknown>) => void;
+  _emitAudioEvent?: (ev: Record<string, unknown>) => void;
 }
 
 export interface PrismRefractionResult {
@@ -2808,6 +2809,7 @@ export function stepRustbornCraterMines(sim: FactionMechanicsSimLike, dt: number
         life: 0.45,
         maxLife: 0.45,
       });
+      sim._emitAudioEvent?.({ kind: 'explosion', wx: mine.x, wz: mine.z, team: mine.team });
       sim.craterMines.splice(i, 1);
     }
   }
