@@ -86,16 +86,20 @@ test('v1 snapshot symbols stay stable and encode exact JSON numeric and string s
   assert.equal(encodeBinarySnapshot({ ...input, units: [cycle] }), null);
 });
 
-test('mixed numeric rows retain their V1 tags, widths and little-endian bytes', () => {
-  const snapshot: NetSnapshot = {
+function numericSnapshot(row: unknown[]): NetSnapshot {
+  return {
     tick: 1,
     time: 0,
     winner: null,
     gameOver: false,
     teams: [],
     buildings: [],
-    units: [[127, -1, -2, 128, 32768, -163.84, 0.25, 491.51, 0.125]],
+    units: [row],
   };
+}
+
+test('mixed numeric rows retain their V1 tags, widths and little-endian bytes', () => {
+  const snapshot = numericSnapshot([127, -1, -2, 128, 32768, -163.84, 0.25, 491.51, 0.125]);
   const bytes = must(encodeBinarySnapshot(snapshot));
   const tail = new Uint8Array(
     [
@@ -109,6 +113,31 @@ test('mixed numeric rows retain their V1 tags, widths and little-endian bytes', 
   );
   assert.deepEqual(bytes.slice(-tail.length), tail);
   assert.deepEqual(decodeBinarySnapshot(bytes), snapshot);
+});
+
+test('compact numeric tags respect the depth limit and the packet view', () => {
+  for (const [value, width] of [
+    [1, 1],
+    [-2, 3],
+    [1.25, 3],
+  ]) {
+    // Root, unit list and row place the first number at depth three.
+    let row: unknown[] = [value];
+    for (let depth = 3; depth < 48; depth++) row = [row];
+    const snapshot = numericSnapshot(row);
+    const bytes = must(encodeBinarySnapshot(snapshot));
+    const storage = new Uint8Array(bytes.length + 5);
+    storage.set(bytes, 3);
+    assert.deepEqual(decodeBinarySnapshot(storage.subarray(3, 3 + bytes.length)), snapshot);
+    assert.equal(decodeBinarySnapshot(storage.subarray(3, 3 + bytes.length - 1)), null);
+
+    // Add a one-element list just before the last value on the wire.
+    const start = bytes.length - width;
+    storage.set(bytes.subarray(start), 4 + start);
+    storage[3 + start] = 129;
+    assert.equal(decodeBinarySnapshot(storage.subarray(3, 4 + bytes.length)), null);
+    assert.equal(encodeBinarySnapshot(numericSnapshot([row])), null);
+  }
 });
 
 test('short escaped keys handle collisions and fall back to Unicode without aliasing earlier packets', () => {

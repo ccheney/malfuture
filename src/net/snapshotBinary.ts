@@ -253,6 +253,17 @@ class Reader {
     if (depth > MAX_DEPTH) throw new RangeError('Snapshot too deep');
     const tag = this.view.getUint8(this.pos++);
     if (tag < ARRAY) return tag;
+    // Small integers and the two compact 16-bit forms dominate movement
+    // patches. Keep them together on the recursive read path.
+    if (tag === HUNDREDTHS || tag === SHORT) {
+      const offset = this.pos;
+      this.pos += 2;
+      return tag === SHORT ? this.view.getInt16(offset, true) : (this.view.getUint16(offset, true) - 16384) / 100;
+    }
+    return this.readOther(tag, depth);
+  }
+
+  private readOther(tag: number, depth: number): unknown {
     if (tag < RECORD || tag === LONG_LIST) {
       let length = tag - ARRAY;
       if (tag === LONG_LIST) {
@@ -293,12 +304,6 @@ class Reader {
         const symbol = STRING_VALUES[this.view.getUint8(this.pos++)];
         if (symbol === undefined) throw new TypeError('Unknown symbol');
         return symbol;
-      }
-      case SHORT:
-      case HUNDREDTHS: {
-        const offset = this.pos;
-        this.pos += 2;
-        return tag === SHORT ? this.view.getInt16(offset, true) : (this.view.getUint16(offset, true) - 16384) / 100;
       }
       case INTEGER: {
         this.pos += 4;
