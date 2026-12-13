@@ -8,6 +8,7 @@
 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../engine/math.js';
 import { BUILDINGS, UNITS } from './config.js';
+import { TextureChanges } from './sim/textureChanges.js';
 import type { BuildingState, SimulationLike, UnitState } from './types.js';
 
 export const FOG_UNEXPLORED = 0;
@@ -52,7 +53,7 @@ export function decayVisibility(grid: Uint8Array): void {
 
 // Derived texture data, scoped to the destination buffer so replay rewinds,
 // replaced fog grids and observer views all compare against the right pixels.
-const packedFog = new WeakMap<Uint32Array, { previous: Uint32Array; revision: number }>();
+const packedFog = new WeakMap<Uint32Array, { previous: Uint32Array; changes: TextureChanges }>();
 const fogColors = Uint32Array.of(PACKED_FOG_UNEXPLORED, PACKED_FOG_EXPLORED, PACKED_FOG_VISIBLE);
 
 export class FogOfWar {
@@ -198,7 +199,12 @@ export class FogOfWar {
 
   /** Logical vision updates still advance version even if no pixels changed. */
   get textureVersion(): number {
-    return (this.texData32 && packedFog.get(this.texData32)?.revision) ?? this.version;
+    return this.textureChanges?.revision ?? this.version;
+  }
+
+  get textureChanges(): Readonly<TextureChanges> | undefined {
+    const changes = this.texData32 ? packedFog.get(this.texData32)?.changes : undefined;
+    return changes?.pixels === this.texData ? changes : undefined;
   }
 
   syncTexData(): void {
@@ -210,20 +216,31 @@ export class FogOfWar {
     if (tex32 && words) {
       let cache = packedFog.get(tex32);
       if (!cache) {
-        cache = { previous: new Uint32Array(words.length), revision: 0 };
+        cache = { previous: new Uint32Array(words.length), changes: new TextureChanges(this.texData) };
         packedFog.set(tex32, cache);
         tex32.fill(PACKED_FOG_UNEXPLORED);
       }
       const previous = cache.previous;
-      let changed = false;
+      const size = this.size;
+      let x0 = size,
+        z0 = size,
+        x1 = -1,
+        z1 = -1;
       for (let j = 0; j < words.length; j++) {
         if (previous[j] === words[j]) continue;
         previous[j] = words[j];
-        changed = true;
         const i = j * 4;
+        const z = Math.floor(i / size);
+        const x = i - z * size;
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x + 3);
+        z0 = Math.min(z0, z);
+        z1 = z;
         for (let k = i; k < i + 4; k++) tex32[k] = fogColors[grid[k]] ?? PACKED_FOG_UNEXPLORED;
       }
-      if (changed) cache.revision++;
+      // Small custom grids can have a four-tile word spanning two rows.
+      if (x1 >= size) cache.changes.publish(0, 0, size - 1, size - 1);
+      else cache.changes.publish(x0, z0, x1, z1);
       return;
     }
     if (tex32) packedFog.delete(tex32);

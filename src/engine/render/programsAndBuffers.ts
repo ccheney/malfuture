@@ -91,6 +91,8 @@ import {
 } from '../shaders.js';
 import { ICON_STUDIO_VS, ICON_STUDIO_FS } from './iconBaker.js';
 import { DEAD_COLOR_STYLE } from '../../game/map/constants.js';
+import type { TextureChanges } from '../../game/sim/textureChanges.js';
+import { nextMapRect, uploadMapRect } from './mapTextureUpload.js';
 
 export type GLContextLike = WebGL2RenderingContext;
 
@@ -885,8 +887,9 @@ export interface RenderMapLike {
 
 export interface RenderFogLike {
   textureVersion?: number;
+  textureChanges?: Readonly<TextureChanges>;
   version?: number;
-  texData?: Uint8Array;
+  texData?: Uint8Array | null;
   grid?: ArrayLike<number>;
   isWorldVisible?: (wx: number, wz: number) => boolean;
   isWorldExplored?: (wx: number, wz: number) => boolean;
@@ -2551,11 +2554,14 @@ export const programsAndBuffersMethods = {
     // Update Fog of War texture only when sim.fog.version changes (or version is undefined)
     const fogObj = (sim?.fog || null) as RenderFogLike | ArrayLike<number> | null;
     const fogMeta = fogObj && !Array.isArray(fogObj) && !ArrayBuffer.isView(fogObj) ? (fogObj as RenderFogLike) : null;
-    const fogVersion = fogMeta?.textureVersion ?? fogMeta?.version;
-    const fogDirty = fogObj !== this._lastFogRef || fogVersion === undefined || fogVersion !== this._lastFogVersion;
+    const fogChanges = fogMeta?.textureChanges;
+    const fogRef = fogChanges ?? fogObj;
+    const fogVersion = fogChanges?.revision ?? fogMeta?.textureVersion ?? fogMeta?.version;
+    const fogDirty = fogRef !== this._lastFogRef || fogVersion === undefined || fogVersion !== this._lastFogVersion;
     if (fogDirty) {
       if (fogMeta?.texData && fogMeta.texData.length >= total * 4) {
-        this._uploadMapTex(this.fogTex, fogMeta.texData, size, size);
+        const rect = nextMapRect(fogChanges, this._lastFogRef, this._lastFogVersion);
+        uploadMapRect(this, this.fogTex, fogMeta.texData, size, rect);
       } else {
         const fogArr =
           fogMeta?.grid ||
@@ -2576,7 +2582,7 @@ export const programsAndBuffersMethods = {
           this._uploadMapTex(this.fogTex, pix, size, size);
         }
       }
-      this._lastFogRef = fogObj;
+      this._lastFogRef = fogRef;
       if (fogVersion !== undefined) {
         this._lastFogVersion = fogVersion;
       }
