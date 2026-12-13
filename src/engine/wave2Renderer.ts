@@ -1,3 +1,4 @@
+import { emitCatenaries } from './render/catenaries.js';
 import { FxQuadBatch } from './render/fxInstances.js';
 import { towPosition } from '../game/sim/hulkSalvage.js';
 import { entranceYaw } from './render/siteContext.js';
@@ -3102,58 +3103,7 @@ export class Wave2Renderer extends SubRendererBase<
     );
     const precipAmt = clamp(sim.weather?.precipIntensity ?? 0, 0, 1);
     const snowAmt = clamp(this.renderer?._envUniforms?.snow ?? sim.weather?.snowDepth ?? 0, 0, 1);
-    for (let i = 0; i < this._catenaries.length; i++) {
-      const cat = this._catenaries[i];
-      const mx = (cat.ax + cat.bx) * 0.5;
-      const mz = (cat.az + cat.bz) * 0.5;
-      if (!inBounds(mx, mz, 12.0) || !this._isExplored(sim, mx, mz)) continue;
-
-      const segs = 6;
-      const sway = Math.sin(time * 1.8 + cat.seed) * 0.08;
-      let px = cat.ax,
-        py = cat.ay,
-        pz = cat.az;
-      for (let s = 1; s <= segs; s++) {
-        const f = s / segs;
-        const drop = cat.sag * 4.0 * f * (1.0 - f);
-        const nx = lerp(cat.ax, cat.bx, f) + sway * Math.sin(f * Math.PI);
-        const ny = lerp(cat.ay, cat.by, f) - drop;
-        const nz = lerp(cat.az, cat.bz, f);
-        this._pushBeamRibbon(
-          px,
-          py,
-          pz,
-          nx,
-          ny,
-          nz,
-          0.045,
-          camera,
-          this.renderer?.inkColor || PALETTE.ink,
-          0.0,
-          0.78,
-          0.0,
-          0
-        );
-        if (s === 2 || s === 4) {
-          this._pushBillboard(
-            nx,
-            ny - 0.08,
-            nz,
-            0.16,
-            0.16,
-            camera,
-            cat.color,
-            1.4 + nightAmt * 1.1,
-            0.65 + nightAmt * 0.32,
-            1.0,
-            0
-          );
-        }
-        px = nx;
-        py = ny;
-        pz = nz;
-      }
-    }
+    emitCatenaries(this, sim, camera, bounds, time, nightAmt);
 
     // 10. Clear-Daytime World-Grid Sunbeam Shafts aligned with actual sunDir (suppressed at night / rain / snow / storms)
     const disasterEnv = this.renderer?._envUniforms;
