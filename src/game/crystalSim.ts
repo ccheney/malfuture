@@ -15,6 +15,7 @@ import { BIOME, getSpawnZoneBounds } from './mapGen.js';
 import type { BuildingState, NetCrystalSnapshot, SimulationLike, TeamState, UnitState } from './types.js';
 import { applyRadialBlastDamage, isTileInSpawnBounds } from './worldSystemHelpers.js';
 import { TextureChanges } from './sim/textureChanges.js';
+import { CRYSTAL_INSTANCE_STRIDE, MAX_CRYSTAL_INSTANCES, createCrystalStream } from './sim/crystalInstances.js';
 
 export const CRYSTAL_NONE = 0;
 export const CRYSTAL_VIRIDIAN = 1;
@@ -95,8 +96,7 @@ export function normalizeNomadicCrystalAmount(amount: number, variant: number): 
   return amount;
 }
 
-export const MAX_CRYSTAL_INSTANCES = MAP_SIZE * MAP_SIZE;
-export const CRYSTAL_INSTANCE_STRIDE = 8; // wx, wy, wz, scale, yaw, phase, variant, objectId
+export { CRYSTAL_INSTANCE_STRIDE, MAX_CRYSTAL_INSTANCES };
 
 const DIRS_8: ReadonlyArray<readonly [number, number, number]> = [
   [-1, 0, 1.0],
@@ -319,10 +319,10 @@ export class CrystalSim {
     this.corrosionAlertCooldown = 0;
 
     this.rootTexData = new Uint8Array(N * 4);
-    this._instanceBuffer = new Float32Array(MAX_CRYSTAL_INSTANCES * CRYSTAL_INSTANCE_STRIDE);
+    this._instanceBuffer = createCrystalStream();
     this.instanceCount = 0;
     this.instanceData = this._instanceBuffer.subarray(0, 0);
-    this.activeCrystalTiles = new Int32Array(N);
+    this.activeCrystalTiles = new Int32Array(this._instanceBuffer.length / CRYSTAL_INSTANCE_STRIDE);
     this.activeCrystalCount = 0;
     this._rowActiveCounts = new Uint16Array(MAP_SIZE);
     this._crystalWorldX = new Float32Array(N);
@@ -671,6 +671,15 @@ export class CrystalSim {
     return changes?.pixels === this.rootTexData ? changes : undefined;
   }
 
+  private _growCrystalStreams(): void {
+    const instances = createCrystalStream(this.activeCrystalTiles.length + 1);
+    const indices = new Int32Array(instances.length / CRYSTAL_INSTANCE_STRIDE);
+    instances.set(this._instanceBuffer);
+    indices.set(this.activeCrystalTiles);
+    this._instanceBuffer = instances;
+    this.activeCrystalTiles = indices;
+  }
+
   private _publishCrystalTiles(tiles: Uint32Array): void {
     this._lastAppliedNetRef = null;
     const width = MAP_SIZE;
@@ -684,8 +693,8 @@ export class CrystalSim {
     const phaseArr = this.phase;
     const biomes = this.map.biomes;
     const rootTexData = this.rootTexData;
-    const instBuf = this._instanceBuffer;
-    const activeTiles = this.activeCrystalTiles;
+    let instBuf = this._instanceBuffer;
+    let activeTiles = this.activeCrystalTiles;
     const rowCounts = this._rowActiveCounts;
     rowCounts.fill(0);
     const cwx = this._crystalWorldX;
@@ -765,6 +774,11 @@ export class CrystalSim {
           const ease = growthScale[idx] > 0 ? growthScale[idx] : 1.0;
           const scale = stageScale * ease;
 
+          if (count === activeTiles.length) {
+            this._growCrystalStreams();
+            instBuf = this._instanceBuffer;
+            activeTiles = this.activeCrystalTiles;
+          }
           const out = count * CRYSTAL_INSTANCE_STRIDE;
           instBuf[out] = wx;
           instBuf[out + 1] = wy;

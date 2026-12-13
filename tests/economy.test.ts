@@ -61,6 +61,36 @@ function createRustbasinBaseSim(credits = 8000, alloy?: number) {
 }
 
 // 2. Crystal Spread, 2.2x Moisture Boost (Voltaic) & Zero Viridian Regrowth
+test('crystal publication grows to a full board and retains a valid active view after shrinking', () => {
+  const map = generateMap('caldera');
+  map.initialCrystals.length = 0;
+  map.seepNodes.length = 0;
+  map.biomes.fill(BIOME.DIRT);
+  const cs = createCrystalSim(map as unknown as CrystalMapLike);
+  const capacity = cs.activeCrystalTiles.length;
+  const n = MAP_SIZE * MAP_SIZE;
+  assert.ok(capacity > 0 && capacity < n);
+  cs.amount.fill(4);
+  cs.variant.fill(CRYSTAL_VOLTAIC);
+  cs.rebuildRenderData();
+  const full = cs.instanceData;
+  assert.equal(cs.instanceCount, n);
+  assert.equal(cs.activeCrystalCount, n);
+  assert.equal(full.length, n * CRYSTAL_INSTANCE_STRIDE);
+  for (const index of [0, capacity - 1, capacity, n - 1]) {
+    assert.equal(cs.activeCrystalTiles[index], index);
+    const pos = cs.getTileCrystalWorldPos(index % MAP_SIZE, Math.floor(index / MAP_SIZE));
+    const off = index * CRYSTAL_INSTANCE_STRIDE;
+    assert.deepEqual([...full.subarray(off, off + 3)], [pos.x, pos.y, pos.z]);
+  }
+  cs.amount.fill(0, 3);
+  cs.rebuildRenderData();
+  assert.equal(cs.activeCrystalCount, 3);
+  assert.equal(cs.instanceData.length, 3 * CRYSTAL_INSTANCE_STRIDE);
+  assert.equal(cs.instanceData.buffer, full.buffer);
+  assert.equal(cs.getTotalCrystalAmount(), 12);
+});
+
 test('saturated empty roots can sprout and occupied neighbors still absorb growth below saturation', () => {
   const map = generateMap('caldera');
   map.biomes.fill(BIOME.DIRT);
