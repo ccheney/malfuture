@@ -40,6 +40,7 @@ import {
   declareAllianceVictory,
   emitKineticImpactEffect,
   emitWorldAudio,
+  emitWorldBeam,
   emitWorldPopup,
   findFirstUnitInRadius,
   findNearestUnitInRange,
@@ -1910,26 +1911,7 @@ export class WorldMechanics {
         if (g.cooldown <= 0) {
           g.cooldown = cooldownBase;
           const totalDmg = droidCount * 14 + rocketCount * 24;
-          sim?.pushEffect?.({
-            type: 'muzzle',
-            x: g.x,
-            y: g.y + 1.4,
-            z: g.z,
-            yaw: g.turretYaw,
-            life: 0.12,
-            maxLife: 0.12,
-          });
-          sim?.beams?.push?.({
-            x0: g.x,
-            y0: g.y + 1.4,
-            z0: g.z,
-            x1: target.x,
-            y1: (target.y || 0) + 0.6,
-            z1: target.z,
-            color: '#f5c438',
-            life: 0.12,
-            maxLife: 0.12,
-          });
+          emitWorldBeam(sim, g, target, g.owner, 1.4, 0.12);
           sim?.damageUnit?.(target, totalDmg, { team: g.owner, kind: 'garrison' });
         }
       }

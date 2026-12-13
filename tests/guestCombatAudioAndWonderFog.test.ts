@@ -1,3 +1,6 @@
+import { WorldMechanics } from '../src/game/worldMechanics.js';
+import { CacheVaultSystem } from '../src/game/cacheVaultSystem.js';
+import { visibleBeamImpact } from '../src/game/observerGate.js';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { Simulation, type SimNetEvent } from '../src/game/simulation.js';
@@ -310,4 +313,85 @@ test('Radiation exposure survives a save and clears on the guest when the hazard
   assert.equal(deliver(), false);
   assert.equal(host.restoreState(saved), true);
   assert.equal(host.units.find((u) => u.id === unit.id)?.takingRad, true);
+});
+
+test('garrisons and vault guards emit one positional beam per volley for host and guest', () => {
+  const { host, guest } = createHostAndGuest(871);
+  const target = host.spawnUnit(1, 'scout', 60, 60);
+  assert.ok(target);
+  assert.ok(host.worldMechanics instanceof WorldMechanics);
+  assert.ok(host.caches instanceof CacheVaultSystem);
+  target.x = target.z = 60;
+  host.worldMechanics.garrisons = [
+    {
+      id: 801,
+      tx: 28,
+      tz: 30,
+      x: 56,
+      y: 0,
+      z: 60,
+      owner: 0,
+      hp: 100,
+      maxHp: 100,
+      destroyed: false,
+      cooldown: 0,
+      turretYaw: 0,
+      radius: 1,
+      occupants: [{ id: 802, type: 'droid', team: 0, hp: 10, maxHp: 10, kills: 0, vetRank: 0, yaw: 0 }],
+    },
+  ];
+  host.caches.neutralEntities = ['rogue_turret', 'sentry_mech'].map((type, i) => ({
+    id: 803 + i,
+    kind: 'neutral' as const,
+    type,
+    vaultId: 888,
+    team: -2,
+    x: 64 + i,
+    y: 0,
+    z: 60,
+    turretYaw: 0,
+    hp: 100,
+    maxHp: 100,
+    range: 10,
+    damage: 1,
+  }));
+  const seq = host._netEventSeq;
+  for (let i = 0; i < 2; i++) {
+    host.worldMechanics._updateGarrisons(SIM_DT);
+    host.caches._updateNeutralEntities(SIM_DT);
+  }
+  const bytes = encodeBinarySnapshot(host.packNetSnapshot(seq));
+  assert.ok(bytes);
+  const snap = decodeBinarySnapshot(bytes);
+  assert.ok(snap);
+  guest.applyNetSnapshot(snap, 110);
+  guest.applyNetSnapshot(snap, 130);
+  for (const sim of [host, guest]) {
+    const cues = sim.drainAudioEvents().filter((e) => e.kind === 'weapon' && e.weaponType === 'city_beam');
+    assert.deepEqual(
+      cues.map((e) => [e.wx, e.wz, e.team, e.victimTeam, e.tx, e.tz]),
+      [
+        [56, 60, 0, 1, 60, 60],
+        [64, 60, -2, 1, 60, 60],
+        [65, 60, -2, 1, 60, 60],
+      ]
+    );
+    assert.equal(sim.beams.filter((b) => b.kind === 'prism' && b.x1 === 60).length, 3);
+  }
+});
+
+test('incoming beam audio can follow a visible hit but never a hidden endpoint', () => {
+  const beam = { tx: 20, tz: 45 };
+  assert.deepEqual(
+    visibleBeamImpact(beam, (x, z) => x === 20 && z === 45),
+    { x: 20, z: 45 }
+  );
+  assert.equal(
+    visibleBeamImpact(beam, () => false),
+    null
+  );
+  assert.equal(
+    visibleBeamImpact({}, () => true),
+    null
+  );
 });

@@ -345,6 +345,44 @@ export function emitWorldPopup(
   });
 }
 
+/** City defenses use a short prism beam outside the regular projectile system. */
+export function emitWorldBeam(
+  sim: WorldAudioAlertHooks & { beams?: Record<string, unknown>[]; _recordNetEvent?: (event: { k: string }) => void },
+  source: { x: number; y: number; z: number; turretYaw: number },
+  target: UnitState,
+  team: number,
+  height: number,
+  life: number
+): void {
+  const { x, z } = source;
+  const y = source.y + height;
+  const beam = {
+    kind: 'prism',
+    team,
+    x0: x,
+    y0: y,
+    z0: z,
+    x1: target.x,
+    y1: (target.y ?? 0) + 0.6,
+    z1: target.z,
+    life,
+    maxLife: life,
+  };
+  sim.pushEffect?.({ type: 'muzzle', x, y, z, yaw: source.turretYaw, life: 0.12, maxLife: 0.12 });
+  sim.beams?.push(beam);
+  sim._recordNetEvent?.({ k: 'beam', ...beam });
+  sim._emitAudioEvent?.({
+    kind: 'weapon',
+    weaponType: 'city_beam',
+    team,
+    victimTeam: target.team,
+    wx: x,
+    wz: z,
+    tx: target.x,
+    tz: target.z,
+  });
+}
+
 export function emitWorldAudio(
   sim: WorldAudioAlertHooks | null | undefined,
   kind: string,

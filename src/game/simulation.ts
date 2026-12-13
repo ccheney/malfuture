@@ -792,6 +792,8 @@ export interface SimBusAudioEvent {
   pingKind?: string;
   blastKind?: string;
   weaponType?: string;
+  tx?: number;
+  tz?: number;
   projectile?: string;
   size?: string;
   big?: boolean;

@@ -384,3 +384,18 @@ export function isPositionalCueVisible(
   if (!fog || typeof fog.isWorldVisible !== 'function') return true;
   return Boolean(fog.isWorldVisible(wx, wz));
 }
+
+/** If only the end of a beam is visible, place the sound there without revealing its origin. */
+export function visibleBeamImpact(
+  cue: { tx?: unknown; tz?: unknown },
+  visible: (x: number, z: number) => boolean
+): { x: number; z: number } | null {
+  const { tx, tz } = cue;
+  return typeof tx === 'number' &&
+    typeof tz === 'number' &&
+    Number.isFinite(tx) &&
+    Number.isFinite(tz) &&
+    visible(tx, tz)
+    ? { x: tx, z: tz }
+    : null;
+}

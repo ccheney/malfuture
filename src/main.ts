@@ -244,6 +244,7 @@ import {
   SpectatorBypass,
   isVoiceActionAllowedWhileObserving,
   isPositionalCueVisible,
+  visibleBeamImpact,
 } from './game/observerGate.js';
 import { LocalAiManager, FACTION_AI_PERSONAS, buildDeterministicOrbitalDebrief } from './ai/localAi.js';
 import {
@@ -7042,7 +7043,11 @@ async function main(): Promise<void> {
           }
           case 'weapon':
             heatCombat(ev.weaponType === 'rail' ? 1.2 : 0.45, false, combatCue(ev, wx, wz));
-            // Gunfire inside the fog stays silent (zero-cheat fog); observers with full vision hear it all.
+            if (ev.tx != null && !cueVisible(wx, wz)) {
+              const impact = visibleBeamImpact(ev, cueVisible);
+              if (impact) audio.playWeapon?.(ev.weaponType, impact.x, impact.z, localFaction);
+              break;
+            }
             if (!cueVisible(wx, wz)) break;
             audio.playWeapon?.(ev.weaponType || ev.projectile || 'tracer', wx, wz, fac);
             break;
@@ -7271,6 +7276,8 @@ async function main(): Promise<void> {
           (ev.type === 'explosion' ||
             ev.type === 'shot' ||
             ev.type === 'muzzle' ||
+            ev.type === 'prism' ||
+            ev.type === 'rail' ||
             ev.type === 'build_complete' ||
             ev.type === 'buildComplete' ||
             ev.type === 'buildStart' ||
@@ -7313,10 +7320,12 @@ async function main(): Promise<void> {
           }
           case 'prism':
           case 'beam':
+            if (!cueVisible(evX, evZ)) break;
             audio.playShot('prism', evX, evZ);
             heatCombat(0.45, false, combatCue(ev, evX, evZ));
             break;
           case 'rail':
+            if (!cueVisible(evX, evZ)) break;
             audio.playShot('rail', evX, evZ);
             heatCombat(1.2, false, combatCue(ev, evX, evZ));
             break;

@@ -14,6 +14,7 @@ import type { CrystalSimLike } from './crystalSim.js';
 import type { SimulationLike, TeamState, UnitState } from './types.js';
 import {
   emitWorldAudio,
+  emitWorldBeam,
   emitWorldPopup,
   findFirstUnitInRadius,
   findNearestUnitInRange,
@@ -1031,26 +1032,7 @@ export class CacheVaultSystem {
         }
         if ((e.cooldown || 0) <= 0) {
           e.cooldown = e.fireCooldown || 1.0;
-          sim?.pushEffect?.({
-            type: 'muzzle',
-            x: e.x,
-            y: e.y + 1.0,
-            z: e.z,
-            yaw: e.turretYaw,
-            life: 0.12,
-            maxLife: 0.12,
-          });
-          sim?.beams?.push?.({
-            x0: e.x,
-            y0: e.y + 1.0,
-            z0: e.z,
-            x1: target.x,
-            y1: (target.y || 0) + 0.6,
-            z1: target.z,
-            color: e.type === 'rogue_turret' ? '#ff6a33' : '#ffaa2b',
-            life: 0.14,
-            maxLife: 0.14,
-          });
+          emitWorldBeam(sim, e, target, e.team, 1.0, 0.14);
           sim?.damageUnit?.(target, e.damage || 0, e, { projectile: e.projectile });
         }
       }

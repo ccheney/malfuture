@@ -357,6 +357,7 @@ export const weaponsAndProjectilesMethods = {
       this._emitAudioEvent({
         kind: 'weapon',
         weaponType: airSource ?? weapon.projectile,
+        ...(weapon.projectile === 'rail' || weapon.projectile === 'prism' ? { tx: target.x, tz: target.z } : {}),
         faction: this._getTeamFactionId(attacker.team),
         team: attacker.team,
         victimTeam: combatCueTeam(target),

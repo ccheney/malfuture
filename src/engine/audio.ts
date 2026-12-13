@@ -383,6 +383,7 @@ const SFX_PRIORITY: Record<string, number> = {
   // Tier 3: Medium weapons & impacts
   shot_rail: 3,
   shot_prism: 3,
+  shot_city_beam: 3,
   shot_mortar: 3,
   shot_shell: 3,
   shot_missile: 3,
@@ -478,6 +479,7 @@ export const SFX_MANIFEST: Record<string, SfxManifestEntry> = {
   shot_missile: { urls: variantUrls('shot_missile'), gain: 0.62, jitter: 0.06, maxConcurrent: 2 },
   shot_swarm: { urls: variantUrls('shot_swarm'), gain: 0.64, jitter: 0.06, maxConcurrent: 2 },
   shot_flame: { urls: variantUrls('shot_flame'), gain: 0.58, jitter: 0.07, maxConcurrent: 2 },
+  shot_city_beam: { urls: ['./assets/sfx/shot_city_beam.mp3'], gain: 0.76, jitter: 0.055, maxConcurrent: 3 },
   shot_prism: { urls: variantUrls('shot_prism'), gain: 0.68, jitter: 0.05, maxConcurrent: 2 },
   shot_rail: { urls: variantUrls('shot_rail'), gain: 0.78, jitter: 0.04, maxConcurrent: 2 },
   emp_shockwave: {
@@ -597,6 +599,7 @@ export const CORE_PRELOAD_KEYS = new Set<string>([
   'order_attack',
   'click',
   'shot_prism',
+  'shot_city_beam',
   'shot_shell',
   'shot_missile',
   'shot_tracer',
@@ -806,6 +809,7 @@ const NON_CRITICAL_RAPID_CUES = new Set([
   'shot_swarm',
   'shot_flame',
   'shot_prism',
+  'shot_city_beam',
   'shot_rail',
   'harvest',
   'unload',
@@ -4217,7 +4221,7 @@ export class AudioEngine {
     const pan = sp.pan;
     const airFreq = sp.airFreq;
 
-    if (kind === 'prism') {
+    if (kind === 'prism' || kind === 'city_beam') {
       this._playTone('triangle', 160 * pm, 480 * pm, 0.075, 0.09 * g, 0, {
         filterFreq: 1400,
         pan,
