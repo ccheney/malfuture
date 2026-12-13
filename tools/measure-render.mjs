@@ -9,12 +9,13 @@
  * --images hashes the final composited pixels on three unsampled clipped frames.
  * --signage draws live signs with repeatable Canvas2D atlas updates. Count buffer
  * submissions for signage and pre-bloom effects separately from texture uploads.
+ * --warmup checks pipeline coverage and pixels on repeated match starts in an untimed run.
  * Use separate runs for timings so readback stalls cannot disturb the pipeline.
  */
 import { parseArgs } from 'node:util';
 import { runInLocalPage, runToolMain } from './cdp-browser.mjs';
 
-async function runInPage(mapId, { stress, advance, profile, images, signage }) {
+async function runInPage(mapId, { stress, advance, profile, images, signage, warmup }) {
   const { SeededRNG } = await import('/src/engine/math.ts');
   const rng = new SeededRNG(137);
   Math.random = () => rng.next();
@@ -103,6 +104,11 @@ async function runInPage(mapId, { stress, advance, profile, images, signage }) {
   async function digest(image) {
     const hash = await crypto.subtle.digest('SHA-256', image);
     return Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('');
+  }
+  if (warmup) {
+    const { auditWarmup } = await import('/tools/bench/warmup.mjs');
+    const cameras = poses.map((pose) => new Camera({ ...pose, aspect: canvas.width / canvas.height }));
+    return { mapId, stress, signage, ...await auditWarmup(renderer, sim, cameras, digest) };
   }
   const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
   for (const pose of poses) {
@@ -231,11 +237,16 @@ runToolMain(async () => {
       profile: { type: 'boolean', default: false },
       images: { type: 'boolean', default: false },
       signage: { type: 'boolean', default: false },
+      warmup: { type: 'boolean', default: false },
     },
   });
   if (positionals.length > 1) throw new Error('Expected a single map ID');
+  if (values.warmup && (values.images || values.profile || values.advance)) {
+    throw new Error('Warmup runs its own camera and image checks. Use only --stress or --signage with it.');
+  }
   const data = await runInLocalPage(runInPage, positionals[0] || (values.stress ? 'helios_commons' : 'rustbasin'), values);
   console.log(JSON.stringify(data, null, 2));
+  if (values.warmup) return;
   if (data.results.some((row) => row.differences[1] !== 0)) {
     throw new Error('Clipping changed the normal/depth/object ID attachment');
   }
