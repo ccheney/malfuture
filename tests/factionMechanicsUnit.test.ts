@@ -512,6 +512,40 @@ describe('2. Glassbone Collective mechanics', () => {
 });
 
 describe('3. Chitin Covenant mechanics', () => {
+  test('cultivation clips the disk, respects occupied cells and only marks changed roots dirty', () => {
+    const sim = createMockSim(['chitin']);
+    addBuilding(sim, { id: 1, type: 'yard', team: 0, x: 0, z: 0 });
+    const cs = sim.crystalSim!;
+    const {
+      rootSeedFloor,
+      cultivationRadiiTiles: { yard: radius },
+    } = FACTION_MECHANICS_CONSTANTS.chitin;
+    cs.rootVariant![0] = CRYSTAL_VOLTAIC;
+    cs.roots[1] = 1;
+    const buildingGrid = new Uint8Array(MAP_SIZE * MAP_SIZE);
+    sim.pathfinder = { buildingGrid };
+    buildingGrid[2] = 1;
+    sim.map!.walkGrid![3] = 0;
+    sim.map!.inBounds = (x, z) => !(x === 4 && z === 0);
+
+    stepChitinMycelialCultivation(sim, 0.05);
+    assert.equal(cs._dirty, true);
+    assert.equal(cs.rootVariant![0], CRYSTAL_VOLTAIC);
+    assert.equal(cs.roots[1], 1);
+    assert.deepEqual(Array.from(cs.roots.slice(2, 5)), [0, 0, 0]);
+    assert.ok(cs.roots[radius] >= rootSeedFloor);
+    assert.equal(cs.rootVariant![radius], CRYSTAL_VIRIDIAN);
+    assert.equal(cs.roots[MAP_SIZE + radius], 0);
+    assert.equal(cs.roots[MAP_SIZE - 1], 0);
+    cs._dirty = false;
+    stepChitinMycelialCultivation(sim, 0.05);
+    assert.equal(cs._dirty, false);
+    buildingGrid[2] = 0;
+    stepChitinMycelialCultivation(sim, 0.05);
+    assert.ok(cs.roots[2] >= rootSeedFloor);
+    assert.equal(cs._dirty, true);
+  });
+
   test('stepChitinMycelialCultivation seeds roots, germinates Viridian crystals, and regenerates structures', () => {
     const sim = createMockSim(['chitin', 'ironbloom'], { doctrines: { 0: { voltaicImmune: true } } });
     const ref = addBuilding(sim, { id: 1, type: 'refinery', team: 0, tx: 30, tz: 30, hp: 800, maxHp: 1000 });

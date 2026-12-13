@@ -1706,16 +1706,27 @@ function seedRootsInRadius(sim: FactionMechanicsSimLike, cx: number, cz: number,
   const f32Floor = Math.fround(floor) < floor ? Math.fround(floor + 1e-6) : floor;
   const walkGrid = sim.map?.walkGrid;
   const bldGrid = sim.pathfinder?.buildingGrid;
+  const { roots, rootVariant } = cs;
+  const radiusSq = rTiles * rTiles;
   let dirty = false;
-  forEachDiscTile(sim, cx, cz, rTiles, true, (_tx, _tz, idx) => {
-    if (walkGrid && walkGrid[idx] === 0) return;
-    if (bldGrid && bldGrid[idx] !== 0) return;
-    if (cs.roots[idx] < f32Floor) {
-      cs.roots[idx] = f32Floor;
-      if (cs.rootVariant && cs.rootVariant[idx] === 0) cs.rootVariant[idx] = CRYSTAL_VIRIDIAN;
+  // Most of the disk is already seeded on later ticks. Only inspect
+  // terrain and structures when a root could actually change.
+  for (let dz = -rTiles; dz <= rTiles; dz++) {
+    const z = cz + dz;
+    if (z < 0 || z >= MAP_SIZE) continue;
+    const row = z * MAP_SIZE;
+    const extent = Math.floor(Math.sqrt(radiusSq - dz * dz));
+    const end = Math.min(MAP_SIZE - 1, cx + extent);
+    for (let x = Math.max(0, cx - extent); x <= end; x++) {
+      const idx = row + x;
+      if (!(roots[idx] < f32Floor)) continue;
+      if ((walkGrid && walkGrid[idx] === 0) || (bldGrid && bldGrid[idx] !== 0)) continue;
+      if (!inBoundsSafe(sim, x, z)) continue;
+      roots[idx] = f32Floor;
+      if (rootVariant && rootVariant[idx] === 0) rootVariant[idx] = CRYSTAL_VIRIDIAN;
       dirty = true;
     }
-  });
+  }
   if (dirty) cs._dirty = true;
 }
 
