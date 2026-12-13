@@ -170,8 +170,8 @@ export function addOrbitalIslands(mesh: MeshBuilder, spans: OrbitSpan[], world: 
   const append = (m: Workshop, at: Point, scale: number) => {
     const start = mesh.vertexCount;
     mesh.merge(m, { pos: at, scale, rot: [rng.range(-0.46, 0.46), rng.range(-3.14, 3.14), rng.range(-0.49, 0.49)] });
-    for (let i = start * VERTEX_STRIDE; i < mesh._verts.length; i += VERTEX_STRIDE) {
-      const v = mesh._verts;
+    const v = mesh._verts;
+    for (let i = start * VERTEX_STRIDE; i < v.length; i += VERTEX_STRIDE) {
       v[i + 6] = v[i + 11];
       v[i + 7] = at[1];
       v[i + 11] = -5;

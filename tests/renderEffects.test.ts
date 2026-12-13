@@ -63,6 +63,37 @@ function withSignageDomGlobals<T>(fn: (host: ReturnType<typeof createSignageDomH
   }
 }
 
+test('mesh growth and merges preserve double precision, winding and independent GPU snapshots', async () => {
+  const { MeshBuilder, VERTEX_STRIDE } = await import('../src/engine/meshBuilder.js');
+  const part = new MeshBuilder();
+  assert.equal(part._verts.length, 0);
+  // Rounding this local X to float32 before translation would lose its low bit.
+  const x = 2 ** 24;
+  part.addTriangle([x, 0, 0], [x + 1, 0, 0], [x, 1, 0]);
+  const saved = part.build();
+  part.markSpinRange(0, 2, 3, 4);
+  for (let i = 0; i < 13; i++) part.addBox(i, 2, 3, 1, 1, 1);
+  assert.equal(part.vertexCount, 3 + 13 * 36);
+  assert.equal(part._verts.length, part.vertexCount * VERTEX_STRIDE);
+  assert.equal(saved.vertices.length, 3 * VERTEX_STRIDE);
+  assert.equal(saved.vertices[12], 0);
+  assert.deepEqual(Array.from(saved.indices), [0, 1, 2]);
+
+  const combined = new MeshBuilder();
+  combined.merge(part, -x);
+  combined.merge(part, { pos: [x, 0, 0], scale: [-1, 1, 1] });
+  const { vertices, indices } = combined.build();
+  const base = part.vertexCount;
+  assert.equal(vertices.length, base * 2 * VERTEX_STRIDE);
+  assert.equal(vertices[VERTEX_STRIDE], 1);
+  assert.equal(vertices[(base + 1) * VERTEX_STRIDE], -1);
+  assert.deepEqual(Array.from(indices.slice(base, base + 3)), [base, base + 2, base + 1]);
+  assert.equal(vertices[12], 20);
+  assert.equal(vertices[6], 3);
+  assert.equal(vertices[7], 4);
+  assert.equal(vertices[3 * VERTEX_STRIDE + 12], 0);
+});
+
 test('#85: propInstanced shaders implement all 5 blink cadences, preserve commonLighting, and suppress dead props', async () => {
   const { PROP_INSTANCED_VS, PROP_INSTANCED_FS } = await import('../src/engine/shaders.js');
   const { BLINK_MODE, MeshBuilder, VERTEX_STRIDE } = await import('../src/engine/meshBuilder.js');

@@ -85,6 +85,10 @@ export interface MergeSourceLike {
   indices?: ArrayLike<number>;
 }
 
+const EMPTY_VERTICES = new Float64Array(0);
+const ORIGIN_UV: MeshVec2 = [0, 0];
+const X_UV: MeshVec2 = [1, 0];
+const Y_UV: MeshVec2 = [0, 1];
 const DEFAULT_COLOR: readonly [number, number, number] = [0.6, 0.6, 0.6];
 
 function rotateYXZ(x: number, y: number, z: number, rx: number, ry: number, rz: number): [number, number, number] {
@@ -142,14 +146,20 @@ function makeTransformFn(
 }
 
 export class MeshBuilder {
-  _verts: number[];
-  _indices: number[];
-  _vertexCount: number;
+  private storage = EMPTY_VERTICES;
+  _indices: number[] = [];
+  _vertexCount = 0;
 
-  constructor() {
-    this._verts = [];
-    this._indices = [];
-    this._vertexCount = 0;
+  // Transforms can consume completed builders before GPU conversion. Keep
+  // double precision until build() and expose only initialized vertices.
+  get _verts(): Float64Array {
+    return this.storage.subarray(0, this._vertexCount * VERTEX_STRIDE);
+  }
+
+  private reserve(count: number): void {
+    const next = new Float64Array(Math.max(72 * VERTEX_STRIDE, this.storage.length * 2, count * VERTEX_STRIDE));
+    next.set(this.storage);
+    this.storage = next;
   }
 
   get vertexCount(): number {
@@ -160,32 +170,33 @@ export class MeshBuilder {
     return (this._indices.length / 3) | 0;
   }
 
-  _pushVertex(p: MeshVec3, n: MeshVec3, uv: MeshVec2, opts: MeshBuildOpts): number {
-    const c = opts.color || DEFAULT_COLOR;
-    const rawEmissive = opts.emissive !== undefined ? opts.emissive : 0.0;
-    const specHatch = opts.specHatch !== undefined ? opts.specHatch : 0.0;
-    const factionMask = opts.factionMask !== undefined ? opts.factionMask : 0.0;
-    const blinkMode = opts.blinkMode !== undefined ? Math.max(0, Math.min(9, Math.round(opts.blinkMode))) : 0;
-    const emissive = rawEmissive + blinkMode * 10.0;
-    this._verts.push(
-      p[0],
-      p[1],
-      p[2],
-      n[0],
-      n[1],
-      n[2],
-      uv[0],
-      uv[1],
-      c[0],
-      c[1],
-      c[2],
-      emissive,
-      specHatch,
-      factionMask
-    );
-    const idx = this._vertexCount;
-    this._vertexCount++;
-    return idx;
+  private writeVertex(
+    verts: Float64Array,
+    off: number,
+    p: MeshVec3,
+    uv: MeshVec2,
+    nx: number,
+    ny: number,
+    nz: number,
+    color: MeshVec3,
+    emissive: number,
+    specHatch: number,
+    factionMask: number
+  ): void {
+    verts[off] = p[0];
+    verts[off + 1] = p[1];
+    verts[off + 2] = p[2];
+    verts[off + 3] = nx;
+    verts[off + 4] = ny;
+    verts[off + 5] = nz;
+    verts[off + 6] = uv[0];
+    verts[off + 7] = uv[1];
+    verts[off + 8] = color[0];
+    verts[off + 9] = color[1];
+    verts[off + 10] = color[2];
+    verts[off + 11] = emissive;
+    verts[off + 12] = specHatch;
+    verts[off + 13] = factionMask;
   }
 
   /**
@@ -204,9 +215,9 @@ export class MeshBuilder {
     const a = p0;
     let b = p1,
       c = p2;
-    const ta: MeshVec2 = uv0 || [0, 0];
-    let tb: MeshVec2 = uv1 || [1, 0],
-      tc: MeshVec2 = uv2 || [0, 1];
+    const ta: MeshVec2 = uv0 || ORIGIN_UV;
+    let tb: MeshVec2 = uv1 || X_UV,
+      tc: MeshVec2 = uv2 || Y_UV;
 
     const e1x = b[0] - a[0],
       e1y = b[1] - a[1],
@@ -238,11 +249,20 @@ export class MeshBuilder {
       }
     }
 
-    const n: MeshVec3 = [nx, ny, nz];
-    const i0 = this._pushVertex(a, n, ta, opts);
-    const i1 = this._pushVertex(b, n, tb, opts);
-    const i2 = this._pushVertex(c, n, tc, opts);
-    this._indices.push(i0, i1, i2);
+    const first = this._vertexCount;
+    this._vertexCount += 3;
+    if (this._vertexCount * VERTEX_STRIDE > this.storage.length) this.reserve(this._vertexCount);
+    const verts = this.storage;
+    const color = opts.color || DEFAULT_COLOR;
+    const rawEmissive = opts.emissive !== undefined ? opts.emissive : 0.0;
+    const specHatch = opts.specHatch !== undefined ? opts.specHatch : 0.0;
+    const factionMask = opts.factionMask !== undefined ? opts.factionMask : 0.0;
+    const blinkMode = opts.blinkMode !== undefined ? Math.max(0, Math.min(9, Math.round(opts.blinkMode))) : 0;
+    const emissive = rawEmissive + blinkMode * 10.0;
+    this.writeVertex(verts, first * VERTEX_STRIDE, a, ta, nx, ny, nz, color, emissive, specHatch, factionMask);
+    this.writeVertex(verts, (first + 1) * VERTEX_STRIDE, b, tb, nx, ny, nz, color, emissive, specHatch, factionMask);
+    this.writeVertex(verts, (first + 2) * VERTEX_STRIDE, c, tc, nx, ny, nz, color, emissive, specHatch, factionMask);
+    this._indices.push(first, first + 1, first + 2);
   }
 
   /**
@@ -259,7 +279,7 @@ export class MeshBuilder {
     const uvScale = opts.uvScale !== undefined ? opts.uvScale : 1.0;
     const uLen = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]) * uvScale;
     const vLen = Math.hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]) * uvScale;
-    const uv0: MeshVec2 = [0, 0];
+    const uv0 = ORIGIN_UV;
     const uv1: MeshVec2 = [uLen, 0];
     const uv2: MeshVec2 = [uLen, vLen];
     const uv3: MeshVec2 = [0, vLen];
@@ -857,6 +877,8 @@ export class MeshBuilder {
     const invSy = scaleY !== 0 ? 1 / scaleY : 1;
     const invSz = scaleZ !== 0 ? 1 / scaleZ : 1;
 
+    if ((baseVertex + vertCount) * VERTEX_STRIDE > this.storage.length) this.reserve(baseVertex + vertCount);
+    const verts = this.storage;
     for (let i = 0; i < vertCount; i++) {
       const o = i * VERTEX_STRIDE;
       let px = srcVerts[o] * scaleX;
@@ -883,22 +905,21 @@ export class MeshBuilder {
         nz /= nl;
       }
 
-      this._verts.push(
-        px + posX,
-        py + posY,
-        pz + posZ,
-        nx,
-        ny,
-        nz,
-        srcVerts[o + 6],
-        srcVerts[o + 7],
-        srcVerts[o + 8],
-        srcVerts[o + 9],
-        srcVerts[o + 10],
-        srcVerts[o + 11],
-        srcVerts[o + 12],
-        srcVerts[o + 13]
-      );
+      const off = baseVertex * VERTEX_STRIDE + o;
+      verts[off] = px + posX;
+      verts[off + 1] = py + posY;
+      verts[off + 2] = pz + posZ;
+      verts[off + 3] = nx;
+      verts[off + 4] = ny;
+      verts[off + 5] = nz;
+      verts[off + 6] = srcVerts[o + 6];
+      verts[off + 7] = srcVerts[o + 7];
+      verts[off + 8] = srcVerts[o + 8];
+      verts[off + 9] = srcVerts[o + 9];
+      verts[off + 10] = srcVerts[o + 10];
+      verts[off + 11] = srcVerts[o + 11];
+      verts[off + 12] = srcVerts[o + 12];
+      verts[off + 13] = srcVerts[o + 13];
     }
 
     const flipWinding = scaleX * scaleY * scaleZ < 0;
@@ -923,10 +944,10 @@ export class MeshBuilder {
     const from = Math.max(0, Math.floor(startVertex));
     for (let v = from; v < this._vertexCount; v++) {
       const o = v * VERTEX_STRIDE;
-      const rawSpec = this._verts[o + 12] % 10;
-      this._verts[o + 12] = rawSpec + mode * 10;
-      this._verts[o + 6] = pivotA;
-      this._verts[o + 7] = pivotB;
+      const rawSpec = this.storage[o + 12] % 10;
+      this.storage[o + 12] = rawSpec + mode * 10;
+      this.storage[o + 6] = pivotA;
+      this.storage[o + 7] = pivotB;
     }
     return this;
   }
