@@ -1096,13 +1096,13 @@ export const lightingMethods = {
     const litIndices = litIndex.indices;
     for (let k = 0; k < litIndices.length; k++) {
       const p = sProps[litIndices[k]];
-      const spec = resolveStaticPropPointLight(p);
-      if (!spec) continue;
+      if (!p) continue;
       const px = p.x ?? 0;
       const pz = p.z ?? 0;
       const d2 = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
       if (d2 > 46 * 46) continue;
-      if (!this._isWorldVisible(sim, px, pz)) continue;
+      const spec = resolveStaticPropPointLight(p);
+      if (!spec || !this._isWorldVisible(sim, px, pz)) continue;
       pushCityLight(
         px,
         (p.y ?? 0) + spec.y,

@@ -150,6 +150,31 @@ test('#84: the lit-prop index lists lamp types only and is rebuilt when propsVer
   assert.equal(renderer._pointLightCount, 0, 'A destroyed lamp must go out');
 });
 
+test('lamp rejection precedes appearance lookup and keeps the exact boundary and fog live', () => {
+  let reads = 0;
+  const lamp = {
+    type: 'streetLamp',
+    x: 56.01,
+    z: 10,
+    get colorStyle() {
+      reads++;
+      return 0;
+    },
+  };
+  const renderer = makeFakeLightingRenderer({ staticProps: [lamp] });
+  const sim = { map: {}, propsVersion: 1 };
+  const camera = { targetX: 10, targetZ: 10 };
+  gatherPointLights(renderer, sim, camera);
+  assert.equal(reads, 0);
+  assert.equal(renderer._pointLightCount, 0);
+  lamp.x = 56;
+  gatherPointLights(renderer, sim, camera);
+  assert.equal(renderer._pointLightCount, 1);
+  renderer._isWorldVisible = () => false;
+  gatherPointLights(renderer, sim, camera);
+  assert.equal(renderer._pointLightCount, 0);
+});
+
 test('#84: kit hero lights outrank closer lamps; emitters, tunnels and portals do not', () => {
   const lamps: FakeProp[] = Array.from({ length: 8 }, (_, i) => ({
     type: 'streetLamp',
