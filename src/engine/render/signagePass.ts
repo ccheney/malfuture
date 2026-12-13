@@ -14,7 +14,7 @@ import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
 import { infrastructureScreens } from '../../assets/environment/infrastructure.js';
 import { cityScreens } from '../../assets/environment/skyline.js';
 import { variantSource } from '../../assets/environment/catalog.js';
-import { VERTEX_STRIDE_FLOATS, createDynamicBuffer, setStaticSampler } from '../gl.js';
+import { setStaticSampler } from '../gl.js';
 import {
   HERO_ANIM_SLOT_INDICES,
   getAtlasSlotUv,
@@ -23,8 +23,7 @@ import {
   type SignageState,
 } from '../htmlSignageAtlas.js';
 import { sampleTileFogState } from './groundLayers.js';
-import { ClipPlanes } from './propCulling.js';
-import { writeFxVertex } from './subRendererCommon.js';
+import { SignageBatch } from './signageInstances.js';
 import {
   HAZARD_BOARD_RADIUS,
   collectMapHazards,
@@ -46,7 +45,6 @@ import {
   isDeadPropColorStyle,
   type CameraLike,
   type CullBounds,
-  type DynamicBufferLike,
   type GLContextLike,
   type ProgramLike,
   type PropInstanceLike,
@@ -57,9 +55,6 @@ import {
 } from './programsAndBuffers.js';
 
 export const MAX_STREET_QUADS = 1024;
-const MAX_SIGNAGE_QUADS = MAX_STREET_QUADS;
-const MAX_SIGNAGE_VERTS = MAX_SIGNAGE_QUADS * 4;
-const MAX_SIGNAGE_INDICES = MAX_SIGNAGE_QUADS * 6;
 const MAX_SIGNAGE_DIST = 70.0;
 
 export interface SignageMount {
@@ -1423,24 +1418,19 @@ export function collectVisibleSignageQuads({
  */
 export class SignagePass {
   gl: GLContextLike;
-  batch: DynamicBufferLike | null;
+  batch: SignageBatch | null;
   wayfindingAtlas: WayfindingAtlas | null;
   reactiveState: ReactiveSignState;
-  _verts: Float32Array;
-  _indices: Uint32Array;
   _quadsScratch: SignageQuad[];
   _quadsPool: SignageQuad[];
   _visibleLiveSlots: Set<number>;
-  private readonly clip = new ClipPlanes();
   lastQuadCount: number;
 
   constructor(gl: GLContextLike) {
     this.gl = gl;
-    this.batch = createDynamicBuffer(gl, MAX_SIGNAGE_VERTS, MAX_SIGNAGE_INDICES) as DynamicBufferLike;
+    this.batch = new SignageBatch(gl, MAX_STREET_QUADS);
     this.wayfindingAtlas = null;
     this.reactiveState = createReactiveSignState();
-    this._verts = new Float32Array(MAX_SIGNAGE_VERTS * VERTEX_STRIDE_FLOATS);
-    this._indices = new Uint32Array(MAX_SIGNAGE_INDICES);
     this._quadsScratch = [];
     this._quadsPool = [];
     this._visibleLiveSlots = new Set();
@@ -1554,66 +1544,9 @@ export class SignagePass {
       atlas.setVisibleSlots(visibleLiveSlots);
     }
 
-    this.lastQuadCount = 0;
-    if (quads.length === 0) return;
-
-    // Keep the selection budget, fog memories and atlas refreshes independent of the clip test.
-    const clip = camera?.viewProj ? this.clip : null;
-    if (clip && camera) clip.update(camera.viewProj);
-    const verts = this._verts;
-    const indices = this._indices;
-    let vBase = 0;
-    let vFloat = 0;
-    let iIdx = 0;
-
-    for (let i = 0; i < quads.length; i++) {
-      const q = quads[i];
-      const dx = q.rx * q.hw;
-      const dz = q.rz * q.hw;
-      const xL = q.cx - dx;
-      const xR = q.cx + dx;
-      const zL = q.cz - dz;
-      const zR = q.cz + dz;
-      const yT = q.cy + q.hh;
-      const yB = q.cy - q.hh;
-      if (clip && !clip.intersectsQuad(xL, yT, zL, xR, yT, zR, xR, yB, zR, xL, yB, zL)) continue;
-      const [u0, v0, u1, v1] = q.uv;
-      const tr = q.tint[0];
-      const tg = q.tint[1];
-      const tb = q.tint[2];
-      const nx = q.nx;
-      const nz = q.nz;
-      const packedFlagsX =
-        clamp(q.glitchAmt, 0, 1) +
-        (q.atlas === 'wayfinding' ? 10 : 0) +
-        (q.dead ? 20 : 0) +
-        Math.max(0, Math.floor(q.animMode ?? 0)) * 100;
-      const emissive = q.emissive;
-      const seed = q.seed;
-
-      // TL (u0, v0), TR (u1, v0), BR (u1, v1), BL (u0, v1)
-      writeFxVertex(verts, vFloat, xL, yT, zL, u0, v0, tr, tg, tb, packedFlagsX, emissive, seed, nx, 0, nz);
-      vFloat += VERTEX_STRIDE_FLOATS;
-      writeFxVertex(verts, vFloat, xR, yT, zR, u1, v0, tr, tg, tb, packedFlagsX, emissive, seed, nx, 0, nz);
-      vFloat += VERTEX_STRIDE_FLOATS;
-      writeFxVertex(verts, vFloat, xR, yB, zR, u1, v1, tr, tg, tb, packedFlagsX, emissive, seed, nx, 0, nz);
-      vFloat += VERTEX_STRIDE_FLOATS;
-      writeFxVertex(verts, vFloat, xL, yB, zL, u0, v1, tr, tg, tb, packedFlagsX, emissive, seed, nx, 0, nz);
-      vFloat += VERTEX_STRIDE_FLOATS;
-
-      // Double-triangle CCW winding facing outward (+normal)
-      indices[iIdx++] = vBase;
-      indices[iIdx++] = vBase + 3;
-      indices[iIdx++] = vBase + 2;
-      indices[iIdx++] = vBase;
-      indices[iIdx++] = vBase + 2;
-      indices[iIdx++] = vBase + 1;
-      vBase += 4;
-    }
-
-    if (!iIdx) return;
-    this.lastQuadCount = iIdx / 6;
-    this.batch.update(verts, vBase, indices, iIdx);
+    // Keep the selection budget, fog memories and atlas refreshes independent of clipping.
+    this.lastQuadCount = this.batch.pack(quads, camera?.viewProj);
+    if (!this.lastQuadCount) return;
 
     gl.useProgram(program);
     if (typeof bindCommonLightingUniforms === 'function' && camera) {
@@ -1639,8 +1572,7 @@ export class SignagePass {
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(-1.0, -1.0);
 
-    gl.bindVertexArray(this.batch.vao);
-    gl.drawElements(gl.TRIANGLES, iIdx, gl.UNSIGNED_INT, 0);
+    this.batch.draw(this.lastQuadCount);
 
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.enable(gl.CULL_FACE);
@@ -1650,7 +1582,7 @@ export class SignagePass {
 
     if (stats) {
       stats.drawCalls++;
-      stats.triangles += iIdx / 3;
+      stats.triangles += this.lastQuadCount * 2;
     }
   }
 

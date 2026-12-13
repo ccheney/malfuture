@@ -17,6 +17,8 @@ import { blastParticleMethods } from '../src/engine/render/blastParticles.js';
 import { iconBakerMethods } from '../src/engine/render/iconBaker.js';
 import { warmUpMatchRenderer } from '../src/engine/render/introWarmUp.js';
 import { FxQuadBatch, FxQuads, FX_QUAD_FLOATS } from '../src/engine/render/fxInstances.js';
+import { SignageBatch } from '../src/engine/render/signageInstances.js';
+import type { SignageQuad } from '../src/engine/render/signagePass.js';
 import { SearchlightController } from '../src/engine/render/searchlights.js';
 import {
   createGroundLayersState,
@@ -771,6 +773,69 @@ test('Item 4: PerfGovernor.particleScale & allowExtraShadows control blasts, Exp
   assert.equal(calls.drawInstanced[0].instances, 2);
   assert.equal(expShadowCalled, 0);
   assert.equal(w2ShadowCalled, 0);
+});
+
+test('signs keep the original corners and winding, and upload only the changed instance rows', () => {
+  const uploads: { offset: number; data: number[] }[] = [];
+  const divisors = new Map<number, number>();
+  let indices: number[] = [];
+  const { gl, calls } = createMockGl({
+    bufferData(target: number, data: Uint16Array | number) {
+      if (target === gl.ELEMENT_ARRAY_BUFFER && typeof data !== 'number') indices = Array.from(data);
+    },
+    vertexAttribDivisor(location: number, divisor: number) {
+      divisors.set(location, divisor);
+    },
+    bufferSubData(_target: number, offset: number, data: Float32Array, first: number, length: number) {
+      uploads.push({ offset, data: Array.from(data.subarray(first, first + length)) });
+    },
+  });
+  const sign: SignageQuad = {
+    cx: 2,
+    cy: 3,
+    cz: 4,
+    rx: -0.5,
+    rz: 0.5,
+    nx: 0.5,
+    nz: 0.5,
+    hw: 2,
+    hh: 3,
+    uv: [0.25, 0.375, 0.5, 0.625],
+    tint: [1, 0.75, 0],
+    glitchAmt: 0.25,
+    emissive: 1.25,
+    seed: 0.125,
+    animMode: 2,
+    atlas: 'wayfinding',
+  };
+  const batch = new SignageBatch(gl, 4);
+  assert.deepEqual(indices, [0, 3, 2, 0, 2, 1]);
+  assert.deepEqual(
+    [...divisors],
+    [0, 1, 3, 4, 5, 6].map((i) => [i, 1])
+  );
+  const signs = [sign, { ...sign, cx: 4 }, { ...sign, cx: 6 }];
+  const draw = () => batch.draw(batch.pack(signs));
+  draw();
+  const row = [3, 6, 3, 0.5, 0, 0.5, 1, 0.75, 0, 210.25, 1.25, 0.125, 1, 0, 5, ...sign.uv];
+  assert.deepEqual(uploads[0].data.slice(0, row.length), row);
+  draw();
+  assert.equal(uploads.length, 1);
+  signs[1].dead = true;
+  draw();
+  assert.equal(uploads[1].offset, row.length * 4);
+  assert.equal(uploads[1].data.length, row.length);
+  assert.equal(uploads[1].data[9], 230.25);
+  const last = signs.pop()!;
+  draw();
+  signs.push(last);
+  draw();
+  assert.equal(uploads.length, 2);
+  assert.deepEqual(
+    calls.drawInstanced.map(({ instances }) => instances),
+    [3, 3, 3, 2, 3]
+  );
+  batch.dispose();
 });
 
 test('FX clipping keeps crossing and edge quads in blend order and preserves marker budgets', () => {
