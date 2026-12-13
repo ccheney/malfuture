@@ -1,4 +1,4 @@
-import { FxQuadBatch } from './render/fxInstances.js';
+import { FxQuadBatch, type FxQuads } from './render/fxInstances.js';
 import { drawCataclysm } from './render/cataclysmFx.js';
 import { drawDisasterMeshes, drawWreckPiece } from './render/cataclysmMeshes.js';
 import { towPosition, HULL_LOAD, SECTION_SCRAP } from '../game/sim/hulkSalvage.js';
@@ -43,6 +43,7 @@ import {
 import { uploadMesh, destroyMesh, type GpuMesh } from './gl.js';
 import * as SubRender from './render/subRendererCommon.js';
 import { SubRendererBase, type SubRendererProgramSpec } from './render/subRendererCommon.js';
+import type { CatenaryLink, TrackMarkerPost } from '../game/map/constants.js';
 import { CATENARY_LINK_CAP } from '../game/map/propPlacement.js';
 import {
   emitSiteMarking,
@@ -77,6 +78,7 @@ export interface ExpansionTeamColors {
 }
 
 export interface ExpansionRendererHost extends SubRender.FxQuadForwardTarget {
+  readonly _fxBuf?: FxQuads;
   programs?: Record<string, WebGLProgram | undefined>;
   ignoreFog?: boolean;
   width?: number;
@@ -226,6 +228,8 @@ interface ExpansionParticle {
 }
 
 const MAX_EXP_PARTICLES = 2400;
+const POWER_LINE_COLOR: RgbColor = [0.22, 0.28, 0.34];
+const TRACK_MARKER_COLOR: RgbColor = [0.36, 0.4, 0.46];
 const EXP_DEFAULT_TINT: RgbColor = [1, 1, 1];
 const EXP_COL_SMOKE_WARM: RgbColor = [0.16, 0.15, 0.19];
 const EXP_COL_FLAME: RgbColor = [1.0, 0.62, 0.18];
@@ -1808,6 +1812,66 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     SubRender.stepPooledSubParticles(this._particles, this._particleFree, this, dt);
   }
 
+  private _emitMapCables(
+    sim: unknown,
+    camera: ExpansionCameraLike | null,
+    bounds: SubRender.SubRendererBounds,
+    catenaryLinks: readonly CatenaryLink[],
+    batch: FxQuads | undefined
+  ): void {
+    // Even the largest map fits the separate cable budget at four segments per span.
+    const segs = catenaryLinks.length > 220 ? 4 : 6;
+    const catenaryVertEnd = this._fxBuf.vertCount + CATENARY_VERT_BUDGET;
+    for (let i = 0; i < catenaryLinks.length; i++) {
+      if (this._fxBuf.vertCount + segs * 4 > catenaryVertEnd) break;
+      const lk = catenaryLinks[i];
+      if (
+        !lk ||
+        !Number.isFinite(lk.x0) ||
+        !Number.isFinite(lk.y0) ||
+        !Number.isFinite(lk.z0) ||
+        !Number.isFinite(lk.x1) ||
+        !Number.isFinite(lk.y1) ||
+        !Number.isFinite(lk.z1)
+      ) {
+        continue;
+      }
+      const mx = (lk.x0 + lk.x1) * 0.5;
+      const mz = (lk.z0 + lk.z1) * 0.5;
+      const span = Math.hypot(lk.x1 - lk.x0, lk.z1 - lk.z0);
+      if (!SubRender.isPointInBounds(bounds, mx, mz, span * 0.5 + 4)) continue;
+      if (!this._isExplored(sim, lk.x0, lk.z0) && !this._isExplored(sim, lk.x1, lk.z1)) continue;
+
+      const sag = Number.isFinite(lk.sag) ? (lk.sag as number) : Math.min(2.2, span * 0.11);
+      // Include the widest pipe before resolving material and emitting segments.
+      if (batch?.rejectSpan(lk.x0, lk.y0, lk.z0, lk.x1, lk.y1, lk.z1, sag, 0.095, segs)) continue;
+      const kind = String(lk.kind || 'power').toLowerCase();
+      const isPipe = kind === 'pipe' || kind === 'pipeline' || kind === 'steam';
+      const halfW = isPipe ? 0.095 : 0.045;
+      const col: RgbColor = isPipe
+        ? PALETTE.metal.rust
+        : kind === 'neon'
+          ? PALETTE.vitrix.voltaicMid
+          : POWER_LINE_COLOR;
+      const emissive = isPipe ? 0.12 : kind === 'neon' ? 1.45 : 0.35;
+      const alpha = isPipe ? 0.88 : 0.78;
+
+      let prevX = lk.x0;
+      let prevY = lk.y0;
+      let prevZ = lk.z0;
+      for (let s = 1; s <= segs; s++) {
+        const f = s / segs;
+        const nx = lerp(lk.x0, lk.x1, f);
+        const nz = lerp(lk.z0, lk.z1, f);
+        const ny = lerp(lk.y0, lk.y1, f) - 4.0 * sag * f * (1.0 - f);
+        this._pushBeamRibbon(prevX, prevY, prevZ, nx, ny, nz, halfW, camera, col, emissive, alpha, 0);
+        prevX = nx;
+        prevY = ny;
+        prevZ = nz;
+      }
+    }
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private _buildFxGeometry(sim: any, ctx: ExpansionRenderContext): void {
     const time = ctx?.time ?? sim?.time ?? 0;
@@ -2300,84 +2364,17 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       }
     }
 
-    // 5b. Overhead Catenary Power & Pipe Ribbons
-    const catenaryLinks = (
-      sim?.map as
-        | {
-            catenaryLinks?: Array<{
-              x0: number;
-              y0: number;
-              z0: number;
-              x1: number;
-              y1: number;
-              z1: number;
-              sag?: number;
-              kind?: string;
-            }>;
-          }
-        | undefined
-    )?.catenaryLinks;
-    if (Array.isArray(catenaryLinks)) {
-      // Catenary has its own vertex budget, sized from the map-side cap, so every span the map
-      // holds is drawn; the shared fx buffers grow on demand.
-      const segs = catenaryLinks.length > 220 ? 4 : 6;
-      const catenaryVertEnd = this._fxBuf.vertCount + CATENARY_VERT_BUDGET;
-      for (let i = 0; i < catenaryLinks.length; i++) {
-        if (this._fxBuf.vertCount + segs * 4 > catenaryVertEnd) break;
-        const lk = catenaryLinks[i];
-        if (
-          !lk ||
-          !Number.isFinite(lk.x0) ||
-          !Number.isFinite(lk.y0) ||
-          !Number.isFinite(lk.z0) ||
-          !Number.isFinite(lk.x1) ||
-          !Number.isFinite(lk.y1) ||
-          !Number.isFinite(lk.z1)
-        ) {
-          continue;
-        }
-        const mx = (lk.x0 + lk.x1) * 0.5;
-        const mz = (lk.z0 + lk.z1) * 0.5;
-        const span = Math.hypot(lk.x1 - lk.x0, lk.z1 - lk.z0);
-        if (!inBounds(mx, mz, span * 0.5 + 4.0)) continue;
-        if (!this._isExplored(sim, lk.x0, lk.z0) && !this._isExplored(sim, lk.x1, lk.z1)) continue;
+    // Forwarded effects use the host's clip planes. Custom sinks can own
+    // an unrelated view, so only cull on behalf of a known destination.
+    const stream = this._useRendererFx ? this.renderer?._fxBuf : this._fxBuf;
+    const batch = this._useRendererFx && stream?.emit !== this.renderer?._pushFxQuadRaw ? undefined : stream;
 
-        const sag = Number.isFinite(lk.sag) ? (lk.sag as number) : Math.min(2.2, span * 0.11);
-        const kind = String(lk.kind || 'power').toLowerCase();
-        const isPipe = kind === 'pipe' || kind === 'pipeline' || kind === 'steam';
-        const halfW = isPipe ? 0.095 : 0.045;
-        const col: RgbColor = isPipe
-          ? PALETTE.metal.rust
-          : kind === 'neon'
-            ? PALETTE.vitrix.voltaicMid
-            : [0.22, 0.28, 0.34];
-        const emissive = isPipe ? 0.12 : kind === 'neon' ? 1.45 : 0.35;
-        const alpha = isPipe ? 0.88 : 0.78;
+    // 5b. Overhead cables and pipe spans
+    const links = sim?.map?.catenaryLinks as readonly CatenaryLink[] | undefined;
+    if (Array.isArray(links) && links.length) this._emitMapCables(sim, camera, bounds, links, batch);
 
-        let prevX = lk.x0;
-        let prevY = lk.y0;
-        let prevZ = lk.z0;
-        for (let s = 1; s <= segs; s++) {
-          const f = s / segs;
-          const nx = lerp(lk.x0, lk.x1, f);
-          const nz = lerp(lk.z0, lk.z1, f);
-          const ny = lerp(lk.y0, lk.y1, f) - 4.0 * sag * f * (1.0 - f);
-          this._pushBeamRibbon(prevX, prevY, prevZ, nx, ny, nz, halfW, camera, col, emissive, alpha, 0);
-          prevX = nx;
-          prevY = ny;
-          prevZ = nz;
-        }
-      }
-    }
-
-    // 5b-2. Passable Track Marker Posts along non-paving dirt spurs (FoW-gated, render-only)
-    const trackMarkers = (
-      sim?.map as
-        | {
-            trackMarkers?: Array<{ x: number; y: number; z: number; yaw: number }>;
-          }
-        | undefined
-    )?.trackMarkers;
+    // 5b-2. Track marker posts along unpaved spurs
+    const trackMarkers = sim?.map?.trackMarkers as readonly TrackMarkerPost[] | undefined;
     if (Array.isArray(trackMarkers)) {
       const markerVertEnd = this._fxBuf.vertCount + TRACK_MARKER_VERT_BUDGET;
       for (let i = 0; i < trackMarkers.length; i++) {
@@ -2386,6 +2383,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
         if (!mk || !inBounds(mk.x, mk.z, 2.0)) continue;
         if (!this._isExplored(sim, mk.x, mk.z)) continue;
         const baseY = Number.isFinite(mk.y) ? mk.y : this._sampleHeight(sim, mk.x, mk.z);
+        if (batch?.rejectSpan(mk.x, baseY, mk.z, mk.x, baseY + 0.92, mk.z, 0, 0.055, 2)) continue;
         this._pushBeamRibbon(
           mk.x,
           baseY,
@@ -2395,7 +2393,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
           mk.z,
           0.04,
           camera,
-          [0.36, 0.4, 0.46],
+          TRACK_MARKER_COLOR,
           0.12,
           0.9,
           0

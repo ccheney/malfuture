@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { emitCatenaries } from '../src/engine/render/catenaries.js';
-import { FX_QUAD_FLOATS } from '../src/engine/render/fxInstances.js';
+import { FX_QUAD_FLOATS, FxQuads } from '../src/engine/render/fxInstances.js';
+import { ExpansionRenderer } from '../src/engine/expansionRenderer.js';
+import { CATENARY_LINK_CAP } from '../src/game/map/propPlacement.js';
 import { Wave2Renderer, type Wave2Catenary } from '../src/engine/wave2Renderer.js';
 
 const cable: Wave2Catenary = {
@@ -75,4 +77,57 @@ test('span rejection skips work only if the sag, sway and both lights miss the v
   assert.deepEqual(draw(edge, -Math.PI / 3.6), [1, 1]);
   view[0] = 9;
   assert.deepEqual(draw({ ...edge, ax: 2.3, bx: 2.3 }), [1, 1]);
+});
+
+const identity = () => {
+  const matrix = new Float32Array(16);
+  matrix[0] = matrix[5] = matrix[10] = matrix[15] = 1;
+  return matrix;
+};
+const pipe = { x0: -0.4, y0: 1.13, z0: 0, x1: 0.4, y1: 1.13, z1: 0, sag: 0, kind: 'pipe' };
+const post = { x: 0, y: 0, z: 0 };
+const camera = { targetX: 0, targetZ: 0, viewProj: identity(), view: identity() };
+
+test('power spans and posts use their destination view and respect custom draw callbacks and fog', () => {
+  const buf = new FxQuads();
+  const host = { _fxBuf: buf, _pushFxQuadRaw: buf.emit };
+  const er = new ExpansionRenderer(null as unknown as WebGL2RenderingContext, host);
+  er.initialized = true;
+  let visible = false;
+  const sim = {
+    map: { size: 192, catenaryLinks: [pipe], trackMarkers: [post] },
+    fog: { isExplored: () => visible },
+  };
+  const away = identity();
+  away[12] = 9;
+  er._fxBuf.begin(away);
+  buf.begin(camera.viewProj);
+  const draw = () => er.renderFx(sim, { camera, time: 0, useRendererFx: true });
+  draw();
+  assert.equal(buf.vertCount, 0);
+  visible = true;
+  draw();
+  assert.equal(buf.count, 8, 'the outer edge of the pipe intersects the padded clip plane');
+  assert.equal(er._fxBuf.vertCount, 0);
+  buf.begin(away);
+  draw();
+  assert.equal(buf.count, 0);
+  assert.equal(buf.vertCount, 32);
+  const custom = new FxQuads();
+  host._pushFxQuadRaw = custom.emit;
+  draw();
+  assert.equal(custom.count, 8);
+  assert.equal(buf.vertCount, 32);
+});
+
+test('offscreen groups consume the standalone cable and marker budgets before later visible spans', () => {
+  const er = new ExpansionRenderer(null as unknown as WebGL2RenderingContext);
+  er.initialized = true;
+  const catenaryLinks = Array.from({ length: CATENARY_LINK_CAP }, () => ({ ...pipe, z0: 5, z1: 5 }));
+  const trackMarkers = Array.from({ length: 256 }, () => ({ ...post, z: 5 }));
+  catenaryLinks.push(pipe);
+  trackMarkers.push(post);
+  er.renderFx({ map: { catenaryLinks, trackMarkers } }, { camera, time: 0 });
+  assert.equal(er._fxBuf.count, 0);
+  assert.equal(er._fxBuf.vertCount, CATENARY_LINK_CAP * 16 + 256 * 8);
 });
