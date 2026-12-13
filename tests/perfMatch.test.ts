@@ -92,14 +92,17 @@ test('each root and loose cargo lane can independently invalidate an empty cryst
     sim.map.biomes[i] = BIOME.DIRT;
     cs.roots[i] = 1;
     cs.rootVariant[i] = 2;
-    cs.rebuildRenderData();
     assert.deepEqual(cs.packNet?.().tiles, [[i, 0, 0, 255, 2, 0]]);
+    cs.rebuildRenderData();
     assert.equal(texture[i * 4 + 1], 255);
     cs.roots[i] = 0;
+    cs.amount[i] = 256;
+    cs.variant[i] = 2;
+    cs.loose[i] = 1;
+    assert.deepEqual(cs.packNet?.().tiles, [[i, 256, 2, 0, 2, 0, 1]]);
+    cs.amount[i] = 0;
     cs.rebuildRenderData();
     assert.equal(texture[i * 4 + 1], 0);
-    cs.loose[i] = 1;
-    cs.rebuildRenderData();
     assert.equal(cs.loose[i], 0);
   }
 });

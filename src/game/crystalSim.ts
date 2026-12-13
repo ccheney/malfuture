@@ -817,19 +817,30 @@ export class CrystalSim {
       };
     }
     const tiles: number[][] = [];
-    const occupied = indexCrystalTiles(this);
-    for (let word = 0; word < occupied.length; word++) {
-      for (let bits = occupied[word]; bits; bits &= bits - 1) {
-        const idx = word * 32 + 31 - Math.clz32(bits & -bits);
-        const amt = this.amount[idx];
-        if (amt === 0 && this.roots[idx] === 0) continue;
-        const rootByte = clamp(Math.round(this.roots[idx] * 255), 0, 255);
+    // Pack directly from the live arrays, including edits since publication.
+    // A full snapshot needs only current cells. The renderer's index also
+    // includes previous cells to erase, and packing must leave it intact.
+    const { amounts, rootPairs } = crystalIndex(this);
+    const { amount, roots, growthScale, variant, rootVariant, loose } = this;
+    for (let i = 0; i < amounts.length; i += 4) {
+      if (
+        !(amounts[i] | amounts[i + 1] | amounts[i + 2] | amounts[i + 3]) &&
+        rootPairs[i] === 0 &&
+        rootPairs[i + 1] === 0 &&
+        rootPairs[i + 2] === 0 &&
+        rootPairs[i + 3] === 0
+      )
+        continue;
+      for (let idx = i * 2; idx < i * 2 + 8; idx++) {
+        const amt = amount[idx];
+        if (amt === 0 && roots[idx] === 0) continue;
+        const rootByte = clamp(Math.round(roots[idx] * 255), 0, 255);
         if (amt <= 0 && rootByte <= 0) continue;
-        const v = amt > 0 ? this.variant[idx] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
-        const rv = this.rootVariant[idx] || v;
-        const growthByte = amt > 0 ? clamp(Math.round((this.growthScale[idx] || 0) * 255), 0, 255) : 0;
+        const v = amt > 0 ? variant[idx] || CRYSTAL_VIRIDIAN : CRYSTAL_NONE;
+        const rv = rootVariant[idx] || v;
+        const growthByte = amt > 0 ? clamp(Math.round((growthScale[idx] || 0) * 255), 0, 255) : 0;
         const row = [idx, amt, v, rootByte, rv, growthByte];
-        if (this.loose[idx]) row.push(1);
+        if (loose[idx]) row.push(1);
         tiles.push(row);
       }
     }
