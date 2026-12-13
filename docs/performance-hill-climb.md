@@ -75,6 +75,8 @@ The following experiments used temporary instrumented builds on an Apple M5 Max.
 | Target selection | Reject grid cells containing only teammates before the ordered target scan | 735,910 probes on received formations | 18% | 26% |
 | Target selection | Avoid a callback and reject distant vault guards on either axis before taking the exact distance | 735,910 probes, five pairs | 16% | 18% |
 | Target selection | Index the next occupied building cell on each grid rebuild | Same probes, six pairs | 12% | 15% |
+| Target selection | Walk each row directly and check diplomacy for candidates that can win | Same probes, six pairs | 12% | 5% |
+| Target selection | Separate secondary scoring and reject distant drones and garrisons before computing distance | Same probes, six pairs | 12% | 9% |
 | Separation | Bound the search with the largest live radius and motion since grid rebuild | Same formations with sequential movement and grid rebuilds | 26% | 40% |
 | Placement failure reason | Share the footprint check and preserve the priority of failure reasons | 1,104,000 checks near buildings | 17% | 40% |
 | Vent search | Reject known vents whose candidate area cannot reach a friendly building's influence | 34,560 searches with ordinary and enriched test inputs | 51% | 54% |
@@ -95,7 +97,9 @@ Of the 735,910 searches, 627,340 looked beyond the unit grid. A cheap axis check
 
 The 39 × 39 building grid changes much less often than it is searched. On rebuild, scan it backwards and store the next occupied cell at or after each position, including a sentinel past the end. Each query walks only those cells within its row bounds. This costs 6,088 bytes per grid and keeps the original visit order for multi-cell structures and effects that stop early.
 
-The two received formations provided 1,290,807 correctness probes per engine, but none chose an enemy building. A second test generated 1,450 boards with 51,620 buildings and 52,351 units, including large footprints, empty grids and positions on map boundaries. It checked 464,000 selections, including 72,130 building results, and 793,259 ordered visits in 116,000 building queries. Both engines matched the original selections, misses, visits and early exits.
+The two received formations provided 1,290,807 correctness probes per engine, but none chose an enemy building. A second test generated 1,450 boards with 51,620 buildings and 52,351 units, including large footprints, empty grids and positions on map boundaries. It checked 464,000 selections, including 72,130 building results, and 793,259 ordered visits in 116,000 building queries. Another 804 boards exercised occupied garrisons, which won 2,918 of 257,280 searches. Both engines matched the original selections, misses, visits and early exits.
+
+The changes from `85ec4cbb` through `09b388a8` reduced median total simulation time by 2.8–4.6% in Node and 3.3–5.1% in Bun across the three reinforced matches. The p95 tick time fell by 1.6–3.5% and 1.8–2.7% respectively. The first six Node pairs on Blackout showed a 0.009 ms p95 increase. In a repeat with 14 pairs the two medians rounded to 0.420 ms each. The first tick there still went from 23.18 to 23.50 ms. In eight further Bun pairs, total time and p95 on Blackout were within 0.5%.
 
 ### First tick and shared terrain
 
