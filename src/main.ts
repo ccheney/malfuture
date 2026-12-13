@@ -3359,6 +3359,11 @@ async function main(): Promise<void> {
       localTeam: resolvedLocalTeam,
       factionId: resolvedPlayerFaction,
     });
+    dialogs.frontMenu.recordMatchStart({
+      startPaused: opts.startPaused,
+      isReplay: opts.isReplay,
+      localTeam: resolvedLocalTeam,
+    });
   };
 
   pushMatchHistoryGuard = () => {
@@ -3539,6 +3544,7 @@ async function main(): Promise<void> {
       mapSeed: map?.seed ?? mapSeed,
       themeMusic: map?.mapTheme?.music,
     });
+    if (!sim.gameOver) dialogs.frontMenu.recordMatchStart({ localTeam: sim.localTeam ?? 0 });
     return true;
   };
 

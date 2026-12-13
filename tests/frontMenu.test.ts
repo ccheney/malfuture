@@ -1,9 +1,9 @@
 import { describe, test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import { getMapsForMode } from '../src/game/config.js';
+import { PLAYABLE_FACTIONS, getMapsForMode } from '../src/game/config.js';
 import { DialogsController } from '../src/ui/dialogs.js';
 import { FRONT_VIEWS, FrontViewHost, normalizeFrontView } from '../src/ui/frontViewHost.js';
-import { FRONT_MENU_MODES, formatContinueState, getModeMenuMeta } from '../src/ui/frontMenu.js';
+import { TUTORIAL_SPOTLIGHT_KEY, FRONT_MENU_MODES, formatContinueState, getModeMenuMeta } from '../src/ui/frontMenu.js';
 import { getModeBrief } from '../src/ui/lobbyModeBriefs.js';
 import { saveSkirmishSetup } from '../src/ui/skirmishSetupStore.js';
 import { buildFrontBriefSection, installFrontHarness, readRepoFile, type FrontFakeElement } from './uiBatchHelpers.js';
@@ -13,6 +13,7 @@ interface CapturedDeployConfig {
   mapId?: string;
   startingCredits?: number;
   playerFaction?: string;
+  slots?: Array<{ faction: string }>;
   forceFtue?: boolean;
 }
 
@@ -39,12 +40,22 @@ function installMenuHarness() {
   continueBox.append(btnResumeAutosave, reg('btn-discard-autosave', 'button'));
 
   const frontMenu = reg('front-menu', 'section');
+  const list = reg('front-mode-list');
+  list.append(reg('btn-front-tutorial', 'button', 'fm-mr', { 'data-front-mode': 'guided' }));
+  const brief = buildFrontBriefSection(reg);
+  const picker = reg('front-tutorial-picker');
+  picker.append(
+    reg('choices', 'div', 'fm-commanders'),
+    reg('faction-name', 'h3', 'fm-faction-name'),
+    reg('faction-tip', 'p', 'fm-faction-tip')
+  );
+  brief.append(picker, reg('btn-front-start-tutorial', 'button'));
   frontMenu.append(
     menuChrome,
     continueBox,
-    reg('front-mode-list'),
+    list,
     reg('btn-front-multiplayer', 'button', 'fm-mr'),
-    buildFrontBriefSection(reg),
+    brief,
     ...['btn-front-guided-skirmish', 'btn-lobby-saves', 'btn-lobby-help', 'btn-front-settings'].map((id) =>
       reg(id, 'button')
     )
@@ -181,6 +192,79 @@ describe('Issue #288: View host, entry points and main menu', () => {
     }
   });
 
+  test('The tutorial stays featured across menu visits until a playable match begins, regardless of old coach history', () => {
+    const dom = installMenuHarness();
+    try {
+      const store = dom.mockLocalStorage;
+      store.setItem('malfuture.ftue.v1', JSON.stringify({ version: 1, dismissed: true, completed: true }));
+      const dialogs = new DialogsController({});
+      dialogs.openSkirmish();
+      const row = dom.get('btn-front-tutorial');
+      const footer = dom.get('btn-front-guided-skirmish');
+      assert.equal(row.hidden, false);
+      assert.equal(footer.hidden, true);
+      assert.equal(dom.get('front-mode-list').children[0], row);
+      assert.equal(dialogs.frontMenu.selectedMode, 'guided');
+      assert.equal(dom.get('front-brief-kind').textContent, 'INTERACTIVE TUTORIAL');
+      const normal = dom.get('front-mode-list').children.find((el) => el.dataset.frontMode === 'skirmish')!;
+      normal.click();
+      dom.get('btn-setup-back').click();
+      assert.equal(dialogs.frontMenu.selectedMode, 'skirmish');
+      dialogs.frontMenu.recordMatchStart({ localTeam: 0, startPaused: true });
+      dialogs.frontMenu.recordMatchStart({ localTeam: 0, isReplay: true });
+      dialogs.frontMenu.recordMatchStart({ localTeam: -1 });
+      assert.equal(store.getItem(TUTORIAL_SPOTLIGHT_KEY), null);
+      assert.equal(row.hidden, false);
+      dialogs.frontMenu.recordMatchStart({ localTeam: 1 });
+      assert.equal(store.getItem(TUTORIAL_SPOTLIGHT_KEY), 'played');
+      assert.equal(row.hidden, true);
+      assert.equal(footer.hidden, false);
+    } finally {
+      dom.restore();
+    }
+    const returning = installMenuHarness();
+    try {
+      returning.mockLocalStorage.setItem(TUTORIAL_SPOTLIGHT_KEY, 'played');
+      const dialogs = new DialogsController({});
+      dialogs.openSkirmish();
+      assert.equal(returning.get('btn-front-tutorial').hidden, true);
+      assert.equal(returning.get('btn-front-guided-skirmish').hidden, false);
+      assert.equal(dialogs.frontMenu.selectedMode, 'skirmish');
+    } finally {
+      returning.restore();
+    }
+  });
+
+  test('Every portrait previews a distinct opening and starts the coached match as that faction', () => {
+    const tips = new Set<string>();
+    for (const faction of PLAYABLE_FACTIONS) {
+      const dom = installMenuHarness();
+      try {
+        const launched: CapturedDeployConfig[] = [];
+        const dialogs = new DialogsController({
+          onGuidedSkirmish: (cfg) => launched.push(cfg as CapturedDeployConfig),
+        });
+        dialogs.openSkirmish();
+        const choice = dom
+          .get('choices')
+          .querySelectorAll('input')
+          .find((input) => input.value === faction)!;
+        choice.checked = true;
+        choice.dispatchEvent({ type: 'change', target: choice });
+        tips.add(dom.get('faction-tip').textContent);
+        assert.equal(dom.mockLocalStorage.getItem(TUTORIAL_SPOTLIGHT_KEY), null);
+        dom.get('btn-front-start-tutorial').click();
+        assert.equal(launched.length, 1);
+        assert.equal(launched[0].forceFtue, true);
+        assert.equal(launched[0].playerFaction, faction);
+        assert.equal(launched[0].slots?.[0].faction, faction);
+      } finally {
+        dom.restore();
+      }
+    }
+    assert.equal(tips.size, PLAYABLE_FACTIONS.length);
+  });
+
   test('Main menu hover previews Brief, click opens Setup, Host Online hosts mode, Multiplayer opens MP view', () => {
     const dom = installMenuHarness();
     try {
@@ -278,8 +362,11 @@ describe('Issue #288: View host, entry points and main menu', () => {
 
       // Guided Skirmish on menu switches back to Skirmish & closes with guided (forceFtue)
       dialogs._selectGameMode('siege_protocol');
-      dom.get('btn-front-guided-skirmish').click();
+      dom.get('btn-front-tutorial').click();
+      assert.equal(guided.length, 0, 'opens the faction picker first');
+      dom.get('btn-front-start-tutorial').click();
       assert.equal(guided.length, 1);
+      dialogs.frontMenu.recordMatchStart({ localTeam: 0 });
       assert.equal(guided[0].gameMode, 'skirmish');
       assert.equal(guided[0].forceFtue, true);
 
@@ -303,11 +390,22 @@ describe('Issue #288: View host, entry points and main menu', () => {
       dialogs._selectGameMode('nomadic_mcv');
       dom.get('btn-setup-back').click();
       dom.get('btn-front-guided-skirmish').click();
+      assert.equal(guided.length, 1);
+      const glassbone = dom
+        .get('choices')
+        .querySelectorAll('input')
+        .find((input) => input.value === 'glassbone')!;
+      glassbone.checked = true;
+      glassbone.dispatchEvent({ type: 'change', target: glassbone });
+      assert.match(dom.get('faction-tip').textContent, /Prism-Cell/);
+      dom.get('btn-front-start-tutorial').click();
       assert.equal(guided.length, 2);
       assert.equal(guided[1].gameMode, 'skirmish');
       assert.equal(guided[1].mapId, 'quadrant_megaplex');
       assert.equal(guided[1].startingCredits, 3000);
-      assert.equal(guided[1].playerFaction, 'chitin');
+      assert.equal(guided[1].playerFaction, 'glassbone');
+      assert.equal(guided[1].slots?.[0].faction, 'glassbone');
+      assert.equal(guided[1].slots?.[2].faction, 'aurelia');
       assert.equal(guided[1].forceFtue, true);
 
       // Returning to 'menu' refreshes Brief win routes (after mutator edits) and Continue card

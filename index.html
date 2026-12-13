@@ -890,6 +890,12 @@
         </div>
         <div class="lb fm-mlb" data-i18n="html.front.gameModesLabel">GAME MODES</div>
         <div id="front-mode-list" class="fm-modes">
+          <button type="button" id="btn-front-tutorial" class="fm-mr fm-tutorial" data-front-mode="guided" aria-current="false" hidden>
+            <svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><path d="M16 2 29 9 16 16 3 9ZM8 12v7l8 5 8-5v-7M28 10v9M11 26l5 3 5-3"/></svg>
+            <span><span class="fm-mn" data-i18n="html.front.guidedSkirmish">GUIDED SKIRMISH</span><span class="fm-kd" data-i18n="html.front.tutorialFor">Recommended for new players</span></span>
+            <span class="fm-tutorial-badge" data-i18n="html.front.tutorialBadge">TUTORIAL</span>
+            <span class="fm-go" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></svg></span>
+          </button>
           <button type="button" class="fm-mr on" data-front-mode="skirmish" style="--a: var(--voltaic)" aria-current="true">
             <svg aria-hidden="true" class="mode-emblem" viewBox="0 0 32 32"><use href="#emblem-skirmish"/></svg>
             <span><span class="fm-mn" data-i18n="html.front.modeSkirmish">Skirmish</span><span class="fm-kd" data-i18n="html.front.modeSkirmishKind">Base Conquest</span></span>
@@ -956,6 +962,23 @@
         <span id="front-brief-kind" class="fm-bkd" data-i18n="html.front.briefKindDefault">BASE CONQUEST</span>
         <h2 id="front-brief-name" data-i18n="html.front.briefNameDefault">SKIRMISH</h2>
         <p id="front-brief-tag" class="fm-tg" data-i18n="html.front.briefTagDefault">Build a base, mine Vitrix and Alloy, and break every rival commander.</p>
+        <div class="fm-lessons" id="front-tutorial-picker">
+          <fieldset>
+            <legend class="lb" data-i18n="html.front.tutorialChoose">CHOOSE YOUR FACTION</legend>
+            <div class="fm-commanders"></div>
+          </fieldset>
+          <div class="fm-faction-info" aria-live="polite" aria-atomic="true">
+            <h3 class="fm-faction-name"></h3>
+            <p class="fm-faction-desc"></p>
+            <div class="fm-opening">
+              <svg viewBox="0 0 32 32" aria-hidden="true"><use href="#emblem-skirmish"/></svg>
+              <div>
+                <b class="lb" data-i18n="html.front.tutorialTactic">OPENING TACTIC</b>
+                <p class="fm-faction-tip"></p>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="fm-meta">
           <span id="front-brief-players" class="ch" data-i18n="html.front.players2to6">2-6P</span>
           <span id="front-brief-maps" class="ch" data-i18n="html.front.briefMapsDefault">21 MAPS + CUSTOM SEED</span>
@@ -968,6 +991,10 @@
           <ul id="front-brief-lose" class="lose"></ul>
         </div>
         <div class="fm-bact">
+          <button type="button" class="bt pr dep" id="btn-front-start-tutorial">
+            <span data-i18n="html.front.tutorialStart">START TUTORIAL</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12M9 3l5 5-5 5"/></svg>
+          </button>
           <button type="button" id="btn-front-match-setup" class="bt pr dep" data-i18n="html.front.matchSetupBtn">
             MATCH SETUP <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>
           </button>

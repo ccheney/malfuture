@@ -112,6 +112,9 @@ test('FTUE activation rules gate out observers, replays, multiplayer, loaded sav
 });
 
 test('The guided opening uses unlocked cards in every faction, with real production and automatic patrols', () => {
+  const baseTips = new Set<string>();
+  const defenseTips = new Set<string>();
+  const factoryTips = new Set<string>();
   const earlyTips = new Set<string>();
   const armorTips = new Set<string>();
   for (const faction of PLAYABLE_FACTIONS) {
@@ -126,7 +129,7 @@ test('The guided opening uses unlocked cards in every faction, with real product
     const ctx = { baseline, attackMoveIssued: false, keybinds: { attackMove: 'KeyJ', selectAllArmy: 'KeyO' } };
     const read = () => evaluateFtueMilestones(sim, 0, ctx);
     assert.equal(read().completedCount, 0);
-    assert.ok(read().activeStep?.advice.includes(getDefName(UNITS.harvester, faction)));
+    baseTips.add(read().activeStep!.advice);
     const team = sim.teams[0];
     team.alloy = 1000;
     const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard')!;
@@ -141,11 +144,16 @@ test('The guided opening uses unlocked cards in every faction, with real product
             const tx = yard.tx + dx,
               tz = yard.tz + dz;
             if (sim.canPlaceBuilding(0, type, tx, tz)) {
-              const b = sim.placeBuilding(0, type, tx, tz, { instant: type !== 'power' });
+              const observeBuild = type === 'power' || type === 'turret' || type === 'factory';
+              const b = sim.placeBuilding(0, type, tx, tz, { instant: !observeBuild });
               assert.ok(b);
-              if (type === 'power') {
-                assert.equal(read().activeStep?.inProgress, true);
-                for (let n = 0; n < 200 && b.buildProgress < 1; n++) sim.step();
+              if (observeBuild) {
+                const progress = read().activeStep!;
+                assert.equal(progress.inProgress, true);
+                if (type === 'power') assert.ok(progress.advice.includes(getDefName(UNITS.harvester, faction)));
+                if (type === 'turret') defenseTips.add(progress.advice);
+                if (type === 'factory') factoryTips.add(progress.advice);
+                for (let n = 0; n < 480 && b.buildProgress < 1; n++) sim.step();
               }
               return;
             }
@@ -187,8 +195,10 @@ test('The guided opening uses unlocked cards in every faction, with real product
     assert.equal(read().allComplete, true);
     assert.equal(read().completedCount, FTUE_MILESTONE_IDS.length);
   }
-  assert.equal(earlyTips.size, PLAYABLE_FACTIONS.length);
-  assert.equal(armorTips.size, PLAYABLE_FACTIONS.length);
+  for (const lessons of [baseTips, earlyTips, defenseTips, factoryTips, armorTips]) {
+    assert.equal(lessons.size, PLAYABLE_FACTIONS.length);
+    for (const lesson of lessons) assert.doesNotMatch(lesson, /\{\w+\}|uiHud\./);
+  }
 });
 
 test('Caravans, low power, destroyed prerequisites and early expansion adapt the current task without changing the sim', () => {
