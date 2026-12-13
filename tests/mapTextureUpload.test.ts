@@ -104,6 +104,27 @@ test('fog patches merge skipped revisions independently per renderer until histo
   assert.deepEqual(first.draw(fog), [full]);
 });
 
+test('fog publication detects equal edits in different words and updates the last partial block', () => {
+  const size = 20;
+  const renderer = textureRecorder(size);
+  const fog = new FogOfWar(size);
+  renderer.draw(fog);
+  // Matching changes to the same byte in the first and last word of a block.
+  fog.grid[3] = fog.grid[31] = 2;
+  fog.syncTexData();
+  assert.deepEqual(renderer.draw(fog), [[0, 0, 12, 2]]);
+  const next = fog.grid.slice();
+  next[next.length - 1] = 1;
+  fog.grid = next;
+  fog.syncTexData();
+  assert.deepEqual(renderer.draw(fog), [[16, 19, 4, 1]]);
+  fog.grid[31] = fog.grid[3] = 0;
+  fog.syncTexData();
+  assert.deepEqual(renderer.draw(fog), [[0, 0, 12, 2]]);
+  fog.syncTexData();
+  assert.deepEqual(renderer.draw(fog), []);
+});
+
 test('a packed fog word spanning rows refreshes the whole custom map', () => {
   const renderer = textureRecorder(6);
   const fog = new FogOfWar(6);

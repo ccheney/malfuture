@@ -242,17 +242,34 @@ export class FogOfWar {
         z0 = size,
         x1 = -1,
         z1 = -1;
-      for (let j = 0; j < words.length; j++) {
-        if (previous[j] === words[j]) continue;
-        previous[j] = words[j];
-        const i = j * 4;
-        const z = Math.floor(i / size);
-        const x = i - z * size;
-        x0 = Math.min(x0, x);
-        x1 = Math.max(x1, x + 3);
-        z0 = Math.min(z0, z);
-        z1 = z;
-        for (let k = i; k < i + 4; k++) tex32[k] = fogColors[grid[k]] ?? PACKED_FOG_UNEXPLORED;
+      for (let block = 0; block < words.length; block += 8) {
+        // Compare all 32 tiles, including direct edits and replaced grids.
+        // OR the differences so identical changes cannot cancel each other.
+        if (block + 8 <= words.length && block + 8 <= previous.length) {
+          const changed =
+            (previous[block] ^ words[block]) |
+            (previous[block + 1] ^ words[block + 1]) |
+            (previous[block + 2] ^ words[block + 2]) |
+            (previous[block + 3] ^ words[block + 3]) |
+            (previous[block + 4] ^ words[block + 4]) |
+            (previous[block + 5] ^ words[block + 5]) |
+            (previous[block + 6] ^ words[block + 6]) |
+            (previous[block + 7] ^ words[block + 7]);
+          if (!changed) continue;
+        }
+        const end = Math.min(block + 8, words.length);
+        for (let j = block; j < end; j++) {
+          if (previous[j] === words[j]) continue;
+          previous[j] = words[j];
+          const i = j * 4;
+          const z = Math.floor(i / size);
+          const x = i - z * size;
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x + 3);
+          z0 = Math.min(z0, z);
+          z1 = z;
+          for (let k = i; k < i + 4; k++) tex32[k] = fogColors[grid[k]] ?? PACKED_FOG_UNEXPLORED;
+        }
       }
       // Small custom grids can have a four-tile word spanning two rows.
       if (x1 >= size) cache.changes.publish(0, 0, size - 1, size - 1);
