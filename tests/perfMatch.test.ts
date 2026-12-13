@@ -117,6 +117,28 @@ test('delta rows preserve immutable baselines for ordered, repeated and unsorted
   assert.equal(patched.units[2], base.units[2]);
   assert.deepEqual(patched.units[1], [4, 'droid', 1]);
 
+  const spawned = [21, 'tank', 1];
+  const changed = reconstructFullNetSnapshot(base, {
+    ...delta,
+    removedUnits: [1, 15],
+    units: [[4, [2, 2]], spawned, [23, 'scout', 2]],
+  });
+  assert.deepEqual(changed.units, [[4, 'droid', 2], spawned, [23, 'scout', 2]]);
+  assert.equal(changed.units[1], spawned);
+  const compacted = reconstructFullNetSnapshot(base, { ...delta, removedUnits: [1], units: [] });
+  assert.equal(compacted.units[0], base.units[1]);
+  assert.equal(compacted.units[1], base.units[2]);
+  const reinserted = reconstructFullNetSnapshot(base, {
+    ...delta,
+    removedUnits: [15, 1, 15],
+    units: [[1, [2, 2]], spawned, [1, 'scout', 1], [21, [2, 3]]],
+  });
+  assert.deepEqual(reinserted.units, [
+    [4, 'droid', 0],
+    [21, 'tank', 3],
+    [1, 'scout', 1],
+  ]);
+
   const edited = reconstructFullNetSnapshot(base, {
     ...delta,
     units: [

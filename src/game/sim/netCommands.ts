@@ -518,27 +518,49 @@ function patchRow(base: unknown[], patch: unknown[], trimTail?: (row: unknown[])
 
 // Stable entity IDs and crystal tile indices are usually increasing.
 // Walk those patches alongside their baseline without building an ID map.
-// Fall back for spawns, reorders, repeated IDs and noncanonical input.
+// Entity spawns normally follow the last ID. Crystal insertions instead
+// need numeric sorting, so keep the general path for tile roster changes.
 function patchOrderedRows(
   base: unknown[][],
   changes: unknown[][],
+  removed: number[] | undefined,
   trimTail?: (row: unknown[]) => void,
-  shareUnchanged = false
+  tileOrder = false
 ): unknown[][] | undefined {
-  const out = shareUnchanged && !changes.length ? base : base.slice();
+  const dropping = removed?.length ?? 0;
+  if (dropping && (tileOrder || !Array.isArray(removed))) return;
+  const out = tileOrder && !changes.length ? base : base.slice();
   let cursor = 0;
+  let nextId = changes[0]?.[0];
+  let dropped = 0;
   let prev = -1;
   for (let i = 0; i < base.length; i++) {
     const row = base[i];
     if (!Array.isArray(row) || typeof row[0] !== 'number' || !(row[0] > prev)) return;
     prev = row[0];
+    if (dropped < dropping && removed![dropped] === prev) {
+      dropped++;
+      continue;
+    }
+    if (nextId !== prev) {
+      if (dropped) out[i - dropped] = row;
+      continue;
+    }
     const change = changes[cursor];
-    if (change?.[0] !== prev) continue;
     if (!Array.isArray(change) || !Array.isArray(change[1])) return;
-    out[i] = patchRow(row, change[1], trimTail);
-    cursor++;
+    out[i - dropped] = patchRow(row, change[1], trimTail);
+    nextId = changes[++cursor]?.[0];
   }
-  if (cursor === changes.length) return out;
+  if (dropped !== dropping || (tileOrder && cursor < changes.length)) return;
+  if (dropped) out.length -= dropped;
+  for (; cursor < changes.length; cursor++) {
+    const change = changes[cursor];
+    if (!Array.isArray(change) || Array.isArray(change[1]) || typeof change[0] !== 'number' || !(change[0] > prev))
+      return;
+    prev = change[0];
+    out.push(change);
+  }
+  return out;
 }
 
 function reconstructEntityRows(
@@ -548,8 +570,8 @@ function reconstructEntityRows(
   trimTail?: (row: unknown[]) => void,
   tileOrder = false
 ): unknown[][] {
-  if (!removedIds?.length && Array.isArray(baseRows) && Array.isArray(deltaRows)) {
-    const patched = patchOrderedRows(baseRows, deltaRows, trimTail, tileOrder);
+  if (Array.isArray(baseRows) && Array.isArray(deltaRows)) {
+    const patched = patchOrderedRows(baseRows, deltaRows, removedIds, trimTail, tileOrder);
     if (patched) return patched;
   }
   const byId = new Map<number, unknown[]>();
