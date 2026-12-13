@@ -58,11 +58,13 @@ export interface NoiseOpts {
 }
 
 export interface SynthFallbackOpts {
+  delay?: number;
   onComplete?: () => void;
   outMeta?: { durationSec: number; stopFn: () => void };
 }
 
 interface SynthCallTracker {
+  delay: number;
   dest: AudioNode;
   ctx: BaseAudioContext;
   pending: number;
@@ -278,7 +280,7 @@ export function synthTone(
     drive = false,
   }: ToneOpts = {}
 ): void {
-  const t0 = (ctx.currentTime || 0) + delay;
+  const t0 = (ctx.currentTime || 0) + (_activeTracker?.delay ?? 0) + delay;
   const d = Math.max(0.02, dur);
   const osc = ctx.createOscillator();
   const gainNode = ctx.createGain();
@@ -319,7 +321,7 @@ export function synthFm(
     drive = false,
   }: FmOpts = {}
 ): void {
-  const t0 = (ctx.currentTime || 0) + delay;
+  const t0 = (ctx.currentTime || 0) + (_activeTracker?.delay ?? 0) + delay;
   const d = Math.max(0.02, dur);
   const carrier = ctx.createOscillator();
   const mod = ctx.createOscillator();
@@ -375,7 +377,7 @@ export function synthNoise(
   const buf = mode === 'brown' ? res.brownNoise : mode === 'white' ? res.whiteNoise : res.warmNoise;
   if (!buf) return;
 
-  const t0 = (ctx.currentTime || 0) + delay;
+  const t0 = (ctx.currentTime || 0) + (_activeTracker?.delay ?? 0) + delay;
   const d = Math.max(0.02, dur);
   const src = ctx.createBufferSource();
   src.buffer = buf;
@@ -414,6 +416,7 @@ export function runSynthFallback(
     ctx,
     pending: 0,
     maxDur: 0.35,
+    delay: opts?.delay ?? 0,
     sources: [],
     onComplete: opts?.onComplete,
     completed: false,
@@ -424,7 +427,7 @@ export function runSynthFallback(
     const ok = playCue(ctx, dest, key, g);
     if (!ok) return false;
     if (opts?.outMeta) {
-      opts.outMeta.durationSec = tracker.maxDur;
+      opts.outMeta.durationSec = tracker.maxDur + tracker.delay;
       opts.outMeta.stopFn = () => {
         const stopAt = (ctx.currentTime || 0) + 0.02;
         for (let i = 0; i < tracker.sources.length; i++) {

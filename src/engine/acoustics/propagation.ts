@@ -1,0 +1,73 @@
+import { clamp } from '../math.js';
+import type { SpatialListener } from '../audio.js';
+import type { PathLoss } from './field.js';
+
+export interface Emitter {
+  x: number;
+  z: number;
+  range: number;
+  elevation?: number;
+  /** Keep strategic events audible across the map. */
+  floor?: number;
+  /** Broad, high-energy events carry farther than machinery. */
+  heavy?: boolean;
+}
+
+const SOUND_SPEED = 343;
+const METRES_PER_UNIT = 1.35;
+
+export function doppler(radialSpeed: number): number {
+  // Positive is receding. Bound camera movement and snapshot corrections.
+  return SOUND_SPEED / (SOUND_SPEED + clamp(radialSpeed * METRES_PER_UNIT, -28, 28));
+}
+
+export function propagation(ear: SpatialListener, source: Emitter, path: PathLoss) {
+  const dx = source.x - ear.x;
+  const dz = source.z - ear.z;
+  const right = dx * Math.cos(ear.yaw) + dz * Math.sin(ear.yaw);
+  const back = dz * Math.cos(ear.yaw) - dx * Math.sin(ear.yaw);
+  const zoom = clamp((ear.height - 20) / 82, 0, 1);
+  const y = (source.elevation ?? 0) - (2 + zoom * 17);
+  const dist = Math.hypot(dx, dz);
+  const d = Math.hypot(dist, y);
+  const range = source.range;
+  const floor = source.floor ?? 0;
+  const edge = clamp((1 - dist / range) * 3.5, 0, 1);
+  const fade = floor + (1 - floor) * edge * edge * (3 - 2 * edge);
+  const far = d / (d + 32);
+  // A finite source radius approaches 1/r pressure (1/r² intensity) outside the near field.
+  const radius = source.heavy ? 21 : 14;
+  const focus = (1.12 - zoom * 0.43) * fade;
+  const direct = (focus * path.transmission) / Math.hypot(1, d / radius);
+  // Independently excited diffuse field. Only part of the obstruction shadows the indirect paths.
+  const wet =
+    (focus *
+      (0.075 + far * (source.heavy ? 0.45 : 0.22)) *
+      (0.8 + 0.45 * path.hardness) *
+      (0.75 + path.transmission * 0.25)) /
+    Math.sqrt(1 + d / 85);
+  const gain = Math.hypot(direct, wet);
+  const delay = Math.min(0.48, (Math.max(0, d - 5 + path.detour) * METRES_PER_UNIT) / SOUND_SPEED);
+  const airFreq = 720 + 14200 / (1 + (d / 34) ** 1.85);
+  const pan = clamp(right / Math.max(13, ear.height * 0.54, dist * 1.08), -0.9, 0.9);
+  // Stabilize the image when an emitter crosses the focus point.
+  const depth = back - 5 * Math.exp(-dist / 5);
+  return {
+    gain,
+    direct,
+    wet,
+    dist,
+    delay,
+    airFreq,
+    pan,
+    right,
+    back: depth,
+    y,
+    cutoff: Math.min(path.cutoff, airFreq),
+    stone: path.hardness,
+    audible: gain > 0.025,
+    horizon: source.heavy ? clamp((d - 22) / 48, 0, 1) * fade * (1 - 0.4 * zoom) : 0,
+  };
+}
+
+export type Propagation = ReturnType<typeof propagation>;

@@ -8116,8 +8116,8 @@ async function main(): Promise<void> {
       }
     }
     audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
-    audio.update(rawDt);
-    const activeSimForAmbience = dialogs.hasActiveMatch && sim && !sim.gameOver ? sim : null;
+    const activeSimForAmbience = dialogs.hasActiveMatch && sim && !sim.gameOver ? getRenderSim() : null;
+    audio.update(rawDt, activeSimForAmbience, Boolean(renderer?.ignoreFog));
     const ambienceFog = activeSimForAmbience?.fog;
     ambience.update(rawDt, {
       sim: activeSimForAmbience,
