@@ -677,6 +677,9 @@ async function main(): Promise<void> {
     });
   }
   const ftueCoach = new FtueCoachController({
+    onShowCard: ({ kind, type, tab }) => hudRef?.revealProductionCard(kind, type, tab),
+    onHome: () => hudRef?.cb.onJumpHome?.(),
+    onArmy: () => hudRef?.cb.onSelectAllArmy?.(),
     onFocusWorld: (wx, wz) => {
       camera.jumpTo(wx, wz, true);
     },
@@ -833,8 +836,8 @@ async function main(): Promise<void> {
     if (replayManager.isRecording() && sim && !sim.gameOver) {
       replayManager.recordCommand(sim.tick, getLocalTeam(), cmd, payload);
     }
-    if (cmd === 'move' && payload.attackMove) {
-      ftueCoach.notifyAttackMove();
+    if (cmd === 'move' && payload.attackMove && sim && Array.isArray(payload.unitIds)) {
+      ftueCoach.notifyAttackMove(sim, payload.unitIds);
     }
     return false;
   };

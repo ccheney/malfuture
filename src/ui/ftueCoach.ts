@@ -7,7 +7,16 @@
  */
 
 import { TILE_SIZE } from '../engine/math.js';
-import { BUILDINGS, UNITS, getDefName, getYardTierName } from '../game/config.js';
+import {
+  BUILDINGS,
+  UNITS,
+  getDefName,
+  getYardTierName,
+  getUiTabLabel,
+  getUiCategoryLabel,
+  normalizeFactionId,
+  YARD_TIERS,
+} from '../game/config.js';
 import { getRememberedSalvageNode } from '../game/fogMemory.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type KeybindMap } from '../game/input.js';
 import type { FactionId } from '../game/types.js';
@@ -16,12 +25,25 @@ import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
 
 export const FTUE_STORAGE_KEY = 'malfuture.ftue.v1';
 
-export type FtueMilestoneId =
-  | 'build_power'
-  | 'build_refinery'
-  | 'build_producer_train'
-  | 'attack_move_or_contest'
-  | 'upgrade_yard';
+export const FTUE_MILESTONE_IDS = [
+  'build_power',
+  'attack_move_or_contest',
+  'build_barracks',
+  'train_combat',
+  'build_smelter',
+  'defend_base',
+  'build_factory',
+  'expand_harvest',
+  'train_armor',
+  'upgrade_yard',
+] as const;
+export type FtueMilestoneId = (typeof FTUE_MILESTONE_IDS)[number];
+
+export interface FtueCard {
+  kind: 'building' | 'unit';
+  type: string;
+  tab: 'structures' | 'droids' | 'vehicles';
+}
 
 export interface FtueStorageLike {
   getItem: (key: string) => string | null;
@@ -75,9 +97,6 @@ export interface FtueSimUnitLike {
   wz?: number;
   hp?: number;
   dead?: boolean;
-  state?: string;
-  attackMove?: boolean;
-  waypoints?: ReadonlyArray<{ attackMove?: boolean }>;
 }
 
 export interface FtueSalvageNodeLike {
@@ -103,7 +122,20 @@ export interface FtueSimLike {
   localTeam?: number;
   playerTeam?: number;
   gameOver?: boolean;
-  teams?: ReadonlyArray<{ faction?: string } | null | undefined>;
+  gameMode?: string;
+  mutators?: { sceneRules?: boolean };
+  teams?: ReadonlyArray<
+    | {
+        faction?: string;
+        credits?: number;
+        alloy?: number;
+        lowPower?: boolean;
+        queues?: Partial<Record<'droid' | 'vehicle', ReadonlyArray<{ type: string }>>>;
+      }
+    | null
+    | undefined
+  >;
+  getEffectiveCost?(team: number, cost: number, kind: 'building' | 'unit'): number;
   buildings?: ReadonlyArray<FtueSimBuildingLike | null | undefined>;
   units?: ReadonlyArray<FtueSimUnitLike | null | undefined>;
   salvageNodes?: ReadonlyArray<FtueSalvageNodeLike | null | undefined>;
@@ -116,9 +148,7 @@ export interface FtueSimLike {
 }
 
 export interface FtueBaseline {
-  buildingIds: Set<number>;
   unitIds: Set<number>;
-  ownedRelayIds: Set<number>;
 }
 
 export interface FtueEvaluationContext {
@@ -143,6 +173,13 @@ export interface FtueStepResult {
   index: number;
   title: string;
   hint: string;
+  advice: string;
+  focusLabel?: string;
+  card?: FtueCard;
+  home?: boolean;
+  army?: string;
+  cost?: string;
+  saving?: boolean;
   keyCap: string | null;
   done: boolean;
   inProgress: boolean;
@@ -176,23 +213,17 @@ export interface FtueCoachControllerOptions {
   storage?: FtueStorageLike | null;
   keybinds?: Partial<KeybindMap> | null;
   reducedMotion?: boolean;
+  onShowCard?: (card: FtueCard) => void;
+  onHome?: () => void;
+  onArmy?: () => void;
   onFocusWorld?: ((wx: number, wz: number) => void) | null;
   onStatusChange?: ((snapshot: FtueCoachSnapshot) => void) | null;
 }
 
-export const FTUE_MILESTONE_IDS: readonly FtueMilestoneId[] = Object.freeze([
-  'build_power',
-  'build_refinery',
-  'build_producer_train',
-  'attack_move_or_contest',
-  'upgrade_yard',
-]);
-
 const NON_COMBAT_UNIT_TYPES = new Set(['harvester', 'salvager', 'mcv', 'engineer', 'towrig', 'dropship']);
-const PRODUCER_BUILDING_TYPES = new Set(['droidbay', 'factory', 'helipad']);
 const RELAY_CAPTURE_RADIUS_WORLD = 7.5;
 const DEFAULT_COVER_RADIUS_WORLD = 6.5;
-const COMPLETION_AUTO_HIDE_SEC = 5.0;
+const COMPLETION_AUTO_HIDE_SEC = 10;
 
 const ftueMemory = createMemoryStorage();
 
@@ -295,13 +326,6 @@ function isBuildingComplete(b: FtueSimBuildingLike | null | undefined): boolean 
   return Boolean(b && isEntityAlive(b) && (b.buildProgress === undefined || b.buildProgress >= 1));
 }
 
-export function isFtueProducerBuilding(type: string | null | undefined): boolean {
-  if (!type) return false;
-  if (PRODUCER_BUILDING_TYPES.has(type)) return true;
-  const def = BUILDINGS[type];
-  return Boolean(def && (def.uiCategory === 'production' || def.trains));
-}
-
 export function isFtueCombatUnit(type: string | null | undefined): boolean {
   if (!type || NON_COMBAT_UNIT_TYPES.has(type)) return false;
   const def = UNITS[type];
@@ -323,29 +347,11 @@ function entityZ(e: { z?: number; wz?: number; tz?: number }): number {
 }
 
 export function captureFtueBaseline(sim: FtueSimLike | null | undefined, localTeam = 0): FtueBaseline {
-  const buildingIds = new Set<number>();
   const unitIds = new Set<number>();
-  const ownedRelayIds = new Set<number>();
-
-  if (sim) {
-    for (const b of sim.buildings || []) {
-      if (b && isEntityAlive(b) && b.team === localTeam && typeof b.id === 'number') {
-        buildingIds.add(b.id);
-      }
-    }
-    for (const u of sim.units || []) {
-      if (u && isEntityAlive(u) && u.team === localTeam && typeof u.id === 'number') {
-        unitIds.add(u.id);
-      }
-    }
-    for (const node of sim.salvageNodes || []) {
-      if (node && node.owner === localTeam && typeof node.id === 'number') {
-        ownedRelayIds.add(node.id);
-      }
-    }
+  for (const unit of sim?.units || []) {
+    if (unit && unit.team === localTeam && isEntityAlive(unit)) unitIds.add(unit.id);
   }
-
-  return { buildingIds, unitIds, ownedRelayIds };
+  return { unitIds };
 }
 
 function getTeamOrigin(sim: FtueSimLike, localTeam: number): { x: number; z: number } {
@@ -402,7 +408,7 @@ export function isFtueWorldExplored(sim: FtueSimLike | null | undefined, wx: num
 }
 
 /**
- * Nearest Step 4 objective the local team can know about: only relays and cover fields on explored
+ * Nearest field objective the local team can know about: only relays and cover fields on explored
  * tiles count, and a relay's owner is the fog-remembered one. Null when nothing explored qualifies.
  */
 export function findNearestFtueObjective(
@@ -430,7 +436,7 @@ export function findNearestFtueObjective(
   }
 
   let bestCover: { x: number; z: number; dist: number; label: string } | null = null;
-  for (const cf of sim.map?.coverFields || []) {
+  for (const cf of sim.mutators?.sceneRules === false ? [] : sim.map?.coverFields || []) {
     if (!cf || !isFtueWorldExplored(sim, cf.x, cf.z)) continue;
     const dist = Math.hypot(cf.x - origin.x, cf.z - origin.z);
     if (!bestCover || dist < bestCover.dist) {
@@ -443,8 +449,8 @@ export function findNearestFtueObjective(
     }
   }
 
-  // Prefer a nearby neutral Salvage Relay (feeds Alloy for Yard upgrade) unless Cover Field is much closer
-  if (bestRelay && (!bestCover || bestRelay.dist <= bestCover.dist * 1.35)) {
+  // A relay funds the opening even before the smelter comes online.
+  if (bestRelay) {
     return {
       kind: 'salvage_relay',
       x: bestRelay.x,
@@ -467,195 +473,331 @@ export function findNearestFtueObjective(
   return null;
 }
 
+function factionAdvice(faction: FactionId, armor: boolean): string {
+  switch (faction) {
+    case 'ironbloom':
+      return armor
+        ? t(
+            'uiHud.ftue.advice.ironbloomArmor',
+            undefined,
+            'Your tougher tanks can lead the push. A screen of hounds keeps light units off their flanks.'
+          )
+        : t(
+            'uiHud.ftue.advice.ironbloom',
+            undefined,
+            'Ironbloom hounds are tough for their cost. A pair guarding the haul route can stop an early raid.'
+          );
+    case 'glassbone':
+      return armor
+        ? t(
+            'uiHud.ftue.advice.glassboneArmor',
+            undefined,
+            'Prism shots split into nearby targets. A quick flank attack punishes tightly packed groups.'
+          )
+        : t(
+            'uiHud.ftue.advice.glassbone',
+            undefined,
+            'Glassbone skimmers cross water. A short raid on exposed workers suits their speed and light armor.'
+          );
+    case 'chitin':
+      return armor
+        ? t(
+            'uiHud.ftue.advice.chitinArmor',
+            undefined,
+            'A heavy shell holds the front while fast swarms wrap around the sides. Vitrix makes a good retreat route.'
+          )
+        : t(
+            'uiHud.ftue.advice.chitin',
+            undefined,
+            'Chitin troops heal on Vitrix. Wounded fighters can recover among the crystals while fresh ones take their place.'
+          );
+    case 'aurelia':
+      return armor
+        ? t(
+            'uiHud.ftue.advice.aureliaArmor',
+            undefined,
+            'Hover tanks fire on the move and cross water. A river can be a flanking route or an escape.'
+          )
+        : t(
+            'uiHud.ftue.advice.aurelia',
+            undefined,
+            'Aurelia troops cost more to replace. Fighting near shielded buildings gives them a safer retreat.'
+          );
+    case 'rustborn':
+      return armor
+        ? t(
+            'uiHud.ftue.advice.rustbornArmor',
+            undefined,
+            'Rustborn recover more from wrecks. Holding the ground after a fight helps pay for the next convoy.'
+          )
+        : t(
+            'uiHud.ftue.advice.rustborn',
+            undefined,
+            'Cheap Rustborn crews can guard two routes at once. Salvage workers are worth an escort far from home.'
+          );
+  }
+}
+
 export function evaluateFtueMilestones(
   sim: FtueSimLike | null | undefined,
   localTeam = 0,
   context: FtueEvaluationContext = {}
 ): FtueEvaluationResult {
-  const factionId = (context.factionId || sim?.teams?.[localTeam]?.faction || 'ironbloom') as FactionId;
+  const team = sim?.teams?.[localTeam];
+  const faction = normalizeFactionId(context.factionId || team?.faction);
   const kb = normalizeKeybindMap(context.keybinds);
-  const attackMoveKey = formatKeyCodeLabel(kb.attackMove || DEFAULT_KEYBINDS.attackMove);
-  const homeKey = formatKeyCodeLabel(kb.homeYard || DEFAULT_KEYBINDS.homeYard);
-
-  const powerName = getDefName(BUILDINGS.power, factionId);
-  const refineryName = getDefName(BUILDINGS.refinery, factionId);
-  const harvesterName = getDefName(UNITS.harvester, factionId);
-  const droidBayName = getDefName(BUILDINGS.droidbay, factionId);
-  const factoryName = getDefName(BUILDINGS.factory, factionId);
-  const droidUnitName = getDefName(UNITS.droid, factionId);
-  const tier2YardName = getYardTierName(2, factionId);
-
+  const buildingName = (type: string) => getDefName(BUILDINGS[type], faction);
+  const unitName = (type: string) => getDefName(UNITS[type], faction);
   const buildings = (sim?.buildings || []).filter((b): b is FtueSimBuildingLike =>
     Boolean(b && isEntityAlive(b) && b.team === localTeam)
   );
   const units = (sim?.units || []).filter((u): u is FtueSimUnitLike =>
     Boolean(u && isEntityAlive(u) && u.team === localTeam)
   );
+  const built = (type: string) => buildings.some((b) => b.type === type && isBuildingComplete(b));
+  const newUnit = (u: FtueSimUnitLike) => !context.baseline?.unitIds.has(u.id);
+  const fighters = units.filter((u) => isFtueCombatUnit(u.type));
+  const near = (x: number, z: number, radius: number) =>
+    isFtueWorldExplored(sim, x, z) && fighters.some((u) => Math.hypot(entityX(u) - x, entityZ(u) - z) <= radius);
+  // Automatic patrols and factory rallies also set ATTACK_MOVE. Only player orders
+  // from the command dispatcher or actual presence at an explored objective count.
+  const moved =
+    context.attackMoveIssued ||
+    sim?.salvageNodes?.some((n) => n && near(entityX(n), entityZ(n), RELAY_CAPTURE_RADIUS_WORLD)) ||
+    (sim?.mutators?.sceneRules !== false &&
+      sim?.map?.coverFields?.some((c) => c && near(c.x, c.z, c.radius || DEFAULT_COVER_RADIUS_WORLD)));
+  const yard = buildings.find((b) => b.type === 'yard' && isBuildingComplete(b));
+  const upgraded = buildings.some((b) => b.type === 'yard' && (b.yardTier ?? 1) >= 2);
+  const harvesterCount = units.filter((u) => u.type === 'harvester').length;
+  const steps: FtueStepResult[] = [];
 
-  const baseline = context.baseline ?? null;
-  const stickyDone = context.completedIds ?? null;
+  function add(id: FtueMilestoneId, done: boolean, details: Omit<FtueStepResult, 'id' | 'index' | 'done'>) {
+    steps.push({ id, index: steps.length, done: done || Boolean(context.completedIds?.has(id)), ...details });
+  }
 
-  // 1. Build Power
-  const powerComplete =
-    Boolean(stickyDone?.has('build_power')) ||
-    buildings.some((b) => isBuildingComplete(b) && (b.type === 'power' || b.type === 'geotap'));
-  const powerBuilding =
-    !powerComplete && buildings.some((b) => (b.type === 'power' || b.type === 'geotap') && (b.buildProgress ?? 1) < 1);
+  function price(credits: number, alloy: number) {
+    const saving = (team?.credits ?? Infinity) < credits || (team?.alloy ?? Infinity) < alloy;
+    const cost = alloy
+      ? t('uiHud.launchpad.costVtxAlloy', { vtx: credits, alloy }, '$' + credits + ' · ' + alloy + ' ALY')
+      : '$' + credits;
+    return { saving, cost: saving ? t('uiHud.ftue.saving', { cost }, 'Saving · {cost}') : cost };
+  }
 
-  // 2. Build Refinery / Deploy Harvester
-  const hasNewRefinery = buildings.some(
-    (b) => isBuildingComplete(b) && b.type === 'refinery' && (!baseline || !baseline.buildingIds.has(b.id))
-  );
-  const hasNewHarvester = units.some((u) => u.type === 'harvester' && (!baseline || !baseline.unitIds.has(u.id)));
-  const refineryComplete = Boolean(stickyDone?.has('build_refinery')) || hasNewRefinery || hasNewHarvester;
-  const refineryConstructing =
-    !refineryComplete &&
-    buildings.some(
-      (b) => b.type === 'refinery' && (b.buildProgress ?? 1) < 1 && (!baseline || !baseline.buildingIds.has(b.id))
+  function production(kind: FtueCard['kind'], type: string, advice: string) {
+    const structure = kind === 'building';
+    const def = structure ? BUILDINGS[type] : UNITS[type];
+    const name = getDefName(def, faction);
+    const category = UNITS[type]?.category === 'droid' ? 'droid' : 'vehicle';
+    const tab = structure ? 'structures' : category === 'droid' ? 'droids' : 'vehicles';
+    const card: FtueCard = { kind, type, tab };
+    const inProgress = structure
+      ? buildings.some((b) => b.type === type && !isBuildingComplete(b))
+      : Boolean(team?.queues?.[category]?.some((q) => q.type === type));
+    const cost = (amount: number) => sim?.getEffectiveCost?.(localTeam, amount, kind) ?? amount;
+    return {
+      title: structure
+        ? t('uiHud.ftue.step.buildPower', { name }, 'Build {name}')
+        : t('uiHud.ftue.step.train', { name }, 'Train {name}'),
+      hint: !inProgress
+        ? ''
+        : structure
+          ? t('uiHud.ftue.hint.building', { name }, 'BUILDING · {name}')
+          : t('uiHud.ftue.hint.queued', { name }, 'QUEUED · {name}'),
+      keyCap: null,
+      advice,
+      inProgress,
+      ...(!inProgress && {
+        card,
+        focusLabel: getUiTabLabel(tab, faction) + ' › ' + getUiCategoryLabel(tab, def.uiCategory || 'other', faction),
+        ...price(cost(def.cost), cost(def.alloyCost || 0)),
+      }),
+    };
+  }
+
+  const refinery = () =>
+    production(
+      'building',
+      'refinery',
+      t(
+        'uiHud.ftue.advice.refinery',
+        { worker: unitName('harvester') },
+        'Includes a free {worker}. Short trips from Vitrix crystals mean faster credit income.'
+      )
     );
-
-  // 3. Build a producer & train combat units
-  const hasCompletedProducer = buildings.some((b) => isBuildingComplete(b) && isFtueProducerBuilding(b.type));
-  const producerConstructing =
-    !hasCompletedProducer && buildings.some((b) => isFtueProducerBuilding(b.type) && (b.buildProgress ?? 1) < 1);
-  const hasTrainedCombatUnit = units.some(
-    (u) => isFtueCombatUnit(u.type) && (!baseline || !baseline.unitIds.has(u.id))
-  );
-  const producerTrainComplete =
-    Boolean(stickyDone?.has('build_producer_train')) || (hasCompletedProducer && hasTrainedCombatUnit);
-
-  // 4. Issue Attack-Move or contest Salvage Relay / Cover Field
-  const unitHasAttackMove = units.some(
-    (u) =>
-      u.state === 'ATTACK_MOVE' ||
-      u.attackMove === true ||
-      (Array.isArray(u.waypoints) && u.waypoints.some((w) => Boolean(w?.attackMove)))
-  );
-  // Only armed combat units count: the sim lets any unit (a harvester, scout or engineer) start a
-  // relay capture, so captureTeam and a fresh owner alone would complete the step by accident.
-  const combatUnits = units.filter((u) => isFtueCombatUnit(u.type));
-  const salvageNodes = sim?.salvageNodes || [];
-  const relayContested = salvageNodes.some((node) => {
-    if (!node) return false;
-    const nx = entityX(node);
-    const nz = entityZ(node);
-    return combatUnits.some((u) => Math.hypot(entityX(u) - nx, entityZ(u) - nz) <= RELAY_CAPTURE_RADIUS_WORLD);
-  });
-  const coverFields = sim?.map?.coverFields || [];
-  const coverContested = coverFields.some((cf) => {
-    if (!cf) return false;
-    const r = cf.radius || DEFAULT_COVER_RADIUS_WORLD;
-    return combatUnits.some((u) => Math.hypot(entityX(u) - cf.x, entityZ(u) - cf.z) <= r);
-  });
-  const attackMoveOrContestComplete =
-    Boolean(stickyDone?.has('attack_move_or_contest')) ||
-    Boolean(context.attackMoveIssued) ||
-    unitHasAttackMove ||
-    relayContested ||
-    coverContested;
-
-  // 5. Upgrade Construction Yard (yardTier >= 2)
-  const yardComplete =
-    Boolean(stickyDone?.has('upgrade_yard')) || buildings.some((b) => b.type === 'yard' && (b.yardTier ?? 1) >= 2);
-  const yardUpgrading =
-    !yardComplete &&
-    buildings.some((b) => b.type === 'yard' && ((b.upgradeProgress ?? 0) > 0 || (b.upgradingTier ?? 0) >= 2));
-
-  const target = !attackMoveOrContestComplete ? findNearestFtueObjective(sim, localTeam, context.keybinds) : null;
-
-  // Status lines, never instructions: a verb and a name, and empty when it would only repeat the title.
-  // The key cap and the highlighted build card or yard do the showing; nothing here tells the player
-  // which panel to open or which key to press.
-  const steps: FtueStepResult[] = [
-    {
-      id: 'build_power',
-      index: 0,
-      title: t('uiHud.ftue.step.buildPower', { name: powerName }, `Build ${powerName}`),
-      hint: powerBuilding ? t('uiHud.ftue.hint.building', { name: powerName }, `BUILDING · ${powerName}`) : '',
-      keyCap: null,
-      done: powerComplete,
-      inProgress: Boolean(powerBuilding),
-    },
-    {
-      id: 'build_refinery',
-      index: 1,
-      title: t('uiHud.ftue.step.expandRefinery', { name: refineryName }, `Expand ${refineryName}`),
-      hint: refineryConstructing
-        ? t('uiHud.ftue.hint.building', { name: refineryName }, `BUILDING · ${refineryName}`)
+  const power = () =>
+    production(
+      'building',
+      'power',
+      team?.lowPower
+        ? t(
+            'uiHud.ftue.advice.lowPower',
+            undefined,
+            'Low power slows production. Another generator brings the grid back toward surplus.'
+          )
         : t(
-            'uiHud.ftue.hint.buildPair',
-            { first: refineryName, second: harvesterName },
-            `BUILD · ${refineryName} / ${harvesterName}`
-          ),
-      keyCap: null,
-      done: refineryComplete,
-      inProgress: Boolean(refineryConstructing),
-    },
-    {
-      id: 'build_producer_train',
-      index: 2,
-      title: t('uiHud.ftue.step.raiseCombat', undefined, 'Raise Combat Forces'),
-      hint: hasCompletedProducer
-        ? t('uiHud.ftue.hint.train', { name: droidUnitName }, `TRAIN · ${droidUnitName}`)
-        : producerConstructing
+            'uiHud.ftue.advice.power',
+            { worker: unitName('harvester'), refinery: buildingName('refinery') },
+            'Your {worker} brings Vitrix to the {refinery} for credits. Power keeps production at full speed.'
+          )
+    );
+  const barracks = () =>
+    production(
+      'building',
+      'droidbay',
+      t(
+        'uiHud.ftue.advice.barracks',
+        { unit: unitName('droid') },
+        'Unlocks {unit}. A clear exit facing the front gets reinforcements into the fight faster.'
+      )
+    );
+  const factory = () =>
+    production(
+      'building',
+      'factory',
+      t(
+        'uiHud.ftue.advice.factory',
+        { worker: unitName('harvester'), tank: unitName('tank') },
+        'Unlocks {worker} and {tank}. A refinery includes one free harvester. Extra vehicles come from here.'
+      )
+    );
+  const home = { home: true, focusLabel: t('uiHud.dock.home.name', undefined, 'Jump to Headquarters') };
+  const tier = YARD_TIERS[2];
+  const name = getYardTierName(2, faction);
+  const upgrading = buildings.some(
+    (b) => b.type === 'yard' && ((b.upgradingTier ?? 0) >= 2 || (b.upgradeProgress ?? 0) > 0)
+  );
+  const upgrade = {
+    title: t('uiHud.ftue.step.upgradeYard', { name }, 'Upgrade to {name}'),
+    advice: t(
+      'uiHud.ftue.advice.yard',
+      { yard: buildingName('yard'), cap: tier.popCap, power: tier.powerBonus },
+      '{yard} gains +{power} power and raises the population limit to {cap}. Base defense comes first.'
+    ),
+    hint: upgrading ? t('uiHud.ftue.hint.upgrading', { name }, 'UPGRADING · {name}') : '',
+    keyCap: formatKeyCodeLabel(kb.homeYard),
+    inProgress: upgrading,
+    ...(!upgrading && { ...home, ...price(tier.cost, tier.alloyCost) }),
+  };
+
+  add('build_power', built('power'), power());
+  const target =
+    !moved && !context.completedIds?.has('attack_move_or_contest')
+      ? findNearestFtueObjective(sim, localTeam, kb)
+      : null;
+  add('attack_move_or_contest', Boolean(moved), {
+    title: target
+      ? t('uiHud.ftue.step.attackMoveTarget', { target: target.label }, 'Attack-Move or Contest {target}')
+      : t('uiHud.ftue.step.attackMoveSector', undefined, 'Attack-Move or Contest Sector'),
+    hint: '',
+    army: t('uiHud.dock.army.name', undefined, 'Select Combat Army') + ' · ' + formatKeyCodeLabel(kb.selectAllArmy),
+    keyCap: formatKeyCodeLabel(kb.attackMove) + ' → ' + t('uiHud.ftue.click', undefined, 'Left click'),
+    advice:
+      target?.kind === 'salvage_relay'
+        ? t(
+            'uiHud.ftue.advice.relay',
+            undefined,
+            'Your escorts fight along the way. Holding the ring uncontested for 3.5 seconds secures steady credits, scrap and Alloy.'
+          )
+        : target
           ? t(
-              'uiHud.ftue.hint.buildingPair',
-              { first: droidBayName, second: factoryName },
-              `BUILDING · ${droidBayName} / ${factoryName}`
+              'uiHud.ftue.advice.cover',
+              undefined,
+              'Infantry take less damage in cover. An attack-move lets them fight on the way in.'
             )
           : t(
-              'uiHud.ftue.hint.buildPair',
-              { first: droidBayName, second: factoryName },
-              `BUILD · ${droidBayName} / ${factoryName}`
+              'uiHud.ftue.advice.scout',
+              undefined,
+              'An attack-move scouts ahead and engages enemies along the way. Relays provide steady income.'
             ),
-      keyCap: null,
-      done: producerTrainComplete,
-      inProgress: Boolean(hasCompletedProducer || producerConstructing),
-    },
-    {
-      id: 'attack_move_or_contest',
-      index: 3,
-      title: target
-        ? t('uiHud.ftue.step.attackMoveTarget', { target: target.label }, `Attack-Move or Contest ${target.label}`)
-        : t('uiHud.ftue.step.attackMoveSector', undefined, 'Attack-Move or Contest Sector'),
-      hint: '',
-      keyCap: attackMoveKey,
-      done: attackMoveOrContestComplete,
-      inProgress: false,
-    },
-    {
-      id: 'upgrade_yard',
-      index: 4,
-      title: t('uiHud.ftue.step.upgradeYard', { name: tier2YardName }, `Upgrade to ${tier2YardName}`),
-      hint: yardUpgrading
-        ? t('uiHud.ftue.hint.upgrading', { name: tier2YardName }, `UPGRADING · ${tier2YardName}`)
-        : '',
-      keyCap: homeKey,
-      done: yardComplete,
-      inProgress: Boolean(yardUpgrading),
-    },
-  ];
+    inProgress: false,
+  });
+  add('build_barracks', built('droidbay'), barracks());
+  add('train_combat', fighters.some(newUnit), production('unit', 'droid', factionAdvice(faction, false)));
+  add(
+    'build_smelter',
+    built('extractor'),
+    production(
+      'building',
+      'extractor',
+      t(
+        'uiHud.ftue.advice.scrap',
+        { worker: unitName('salvager') },
+        'A free {worker} gathers scrap from scrapyards and wrecks. The smelter turns it into Alloy for armor and upgrades.'
+      )
+    )
+  );
+  add(
+    'defend_base',
+    built('turret'),
+    production(
+      'building',
+      'turret',
+      t(
+        'uiHud.ftue.advice.defend',
+        undefined,
+        'A turret covering the refinery approach can hit ground and air raiders while your army is away.'
+      )
+    )
+  );
+  add('build_factory', built('factory'), factory());
+  add(
+    'expand_harvest',
+    harvesterCount >= 2,
+    production(
+      'unit',
+      'harvester',
+      t(
+        'uiHud.ftue.advice.harvest',
+        { factory: buildingName('factory') },
+        'Extra harvesters come from the {factory}. Staggered deliveries keep the refinery busy between trips.'
+      )
+    )
+  );
+  add(
+    'train_armor',
+    units.some((u) => u.type === 'tank'),
+    production('unit', 'tank', factionAdvice(faction, true))
+  );
+  add('upgrade_yard', upgraded, upgrade);
 
-  let completedCount = 0;
-  let activeIndex = -1;
-  for (let i = 0; i < steps.length; i++) {
-    if (steps[i].done) {
-      completedCount++;
-    } else if (activeIndex === -1) {
-      activeIndex = i;
-    }
+  const activeIndex = steps.findIndex((step) => !step.done);
+  const activeStep = steps[activeIndex] ?? null;
+  // A prerequisite lost to a raid (or missing on a caravan start) temporarily replaces
+  // the current task. Completed milestones remain earned and the task resumes automatically.
+  if (activeStep && !(activeStep.id === 'upgrade_yard' && upgrading)) {
+    let repair;
+    if (!yard && units.some((u) => u.type === 'mcv')) {
+      repair = {
+        ...home,
+        title: t('uiHud.cmd.deployTarget', { target: buildingName('yard') }, 'DEPLOY {target}'),
+        advice: t(
+          'uiHud.ftue.advice.deploy',
+          { mcv: unitName('mcv') },
+          'The {mcv} needs clear ground near Vitrix. Deployment opens the base construction area.'
+        ),
+        keyCap: formatKeyCodeLabel(kb.packDeploy),
+        hint: '',
+        inProgress: false,
+      };
+    } else if (!built('refinery')) repair = refinery();
+    else if (activeStep.id !== 'build_power' && (team?.lowPower || !built('power'))) repair = power();
+    else if (activeStep.id === 'attack_move_or_contest' && !fighters.length) {
+      repair = built('droidbay') ? production('unit', 'droid', factionAdvice(faction, false)) : barracks();
+    } else if ((activeStep.id === 'train_combat' || activeStep.id === 'defend_base') && !built('droidbay'))
+      repair = barracks();
+    else if ((activeStep.id === 'expand_harvest' || activeStep.id === 'train_armor') && !built('factory'))
+      repair = factory();
+    if (repair) steps[activeIndex] = { ...repair, id: activeStep.id, index: activeIndex, done: false };
   }
-  const allComplete = completedCount === steps.length;
-  const activeStep = activeIndex >= 0 ? steps[activeIndex] : null;
 
   return {
     steps,
-    completedCount,
-    totalCount: steps.length,
-    allComplete,
     activeIndex,
-    activeStep,
-    target: activeStep?.id === 'attack_move_or_contest' ? target : null,
+    activeStep: steps[activeIndex] ?? null,
+    completedCount: steps.filter((s) => s.done).length,
+    totalCount: steps.length,
+    allComplete: activeIndex < 0,
+    target: steps[activeIndex]?.army ? target : null,
   };
 }
 
@@ -663,6 +805,9 @@ export class FtueCoachController {
   private _storage: FtueStorageLike | null;
   private _keybinds: KeybindMap;
   private _reducedMotion: boolean;
+  private _onShowCard?: FtueCoachControllerOptions['onShowCard'];
+  private _onArmy?: FtueCoachControllerOptions['onArmy'];
+  private _onHome?: FtueCoachControllerOptions['onHome'];
   private _onFocusWorld: ((wx: number, wz: number) => void) | null;
   private _onStatusChange: ((snapshot: FtueCoachSnapshot) => void) | null;
 
@@ -670,8 +815,10 @@ export class FtueCoachController {
   private _ownsRootEl = false;
   private _stepBadgeEl: HTMLElement | null = null;
   private _titleEl: HTMLElement | null = null;
-  private _hintEl: HTMLElement | null = null;
+  private _adviceEl: HTMLElement | null = null;
+  private _costEl: HTMLElement | null = null;
   private _keyCapEl: HTMLElement | null = null;
+  private _armyBtnEl: HTMLButtonElement | null = null;
   private _focusBtnEl: HTMLButtonElement | null = null;
   private _skipBtnEl: HTMLButtonElement | null = null;
   private _pipsEl: HTMLElement | null = null;
@@ -696,6 +843,9 @@ export class FtueCoachController {
     this._storage = opts.storage ?? null;
     this._keybinds = normalizeKeybindMap(opts.keybinds);
     this._reducedMotion = Boolean(opts.reducedMotion);
+    this._onShowCard = opts.onShowCard;
+    this._onHome = opts.onHome;
+    this._onArmy = opts.onArmy;
     this._onFocusWorld = opts.onFocusWorld ?? null;
     this._onStatusChange = opts.onStatusChange ?? null;
     if (opts.rootEl) {
@@ -740,7 +890,7 @@ export class FtueCoachController {
 
     const badge = el.ownerDocument.createElement('span');
     badge.className = 'nm ftue-step-badge';
-    badge.textContent = '1 / 5';
+    badge.textContent = `1 / ${FTUE_MILESTONE_IDS.length}`;
     this._stepBadgeEl = badge;
 
     kickerWrap.append(kicker, badge);
@@ -778,9 +928,15 @@ export class FtueCoachController {
 
     titleRow.append(titleEl, keyCapEl);
 
-    const hintEl = el.ownerDocument.createElement('p');
-    hintEl.className = 'ftue-hint';
-    this._hintEl = hintEl;
+    const advice = el.ownerDocument.createElement('p');
+    advice.className = 'ftue-advice';
+    this._adviceEl = advice;
+
+    const actions = el.ownerDocument.createElement('div');
+    actions.className = 'ftue-actions';
+    const cost = el.ownerDocument.createElement('span');
+    cost.className = 'nm ftue-cost';
+    this._costEl = cost;
 
     const focusBtn = el.ownerDocument.createElement('button');
     focusBtn.type = 'button';
@@ -788,6 +944,9 @@ export class FtueCoachController {
     focusBtn.className = 'bt ftue-focus-btn';
     focusBtn.hidden = true;
     focusBtn.addEventListener('click', () => {
+      const step = this._lastEvaluation?.activeStep;
+      if (step?.card) return this._onShowCard?.(step.card);
+      if (step?.home) return this._onHome?.();
       const target = this.getActiveObjectiveTarget();
       if (target) {
         this._onFocusWorld?.(target.x, target.z);
@@ -795,7 +954,14 @@ export class FtueCoachController {
     });
     this._focusBtnEl = focusBtn;
 
-    body.append(titleRow, hintEl, focusBtn);
+    const army = el.ownerDocument.createElement('button');
+    army.type = 'button';
+    army.className = 'bt ftue-focus-btn';
+    army.hidden = true;
+    army.addEventListener('click', () => this._onArmy?.());
+    this._armyBtnEl = army;
+    actions.append(army, focusBtn, cost);
+    body.append(titleRow, advice, actions);
 
     const pips = el.ownerDocument.createElement('div');
     pips.className = 'ftue-pips';
@@ -879,8 +1045,14 @@ export class FtueCoachController {
     this._emitStatus();
   }
 
-  notifyAttackMove(): void {
-    if (!this._active) return;
+  notifyAttackMove(sim: FtueSimLike, ids: readonly number[]): void {
+    if (
+      !this._active ||
+      !sim.units?.some(
+        (u) => u && u.team === this._localTeam && isEntityAlive(u) && isFtueCombatUnit(u.type) && ids.includes(u.id)
+      )
+    )
+      return;
     this._attackMoveObserved = true;
     this._lastEvalTick = -1;
   }
@@ -1003,7 +1175,7 @@ export class FtueCoachController {
       this._celebrating = true;
       this._celebrateTimerSec = 0;
       saveFtueState({ completed: true, completedAt: Date.now() }, this._storage);
-      this._renderCompletion();
+      this._renderCompletion(sim.gameMode);
       this._emitStatus();
       return;
     }
@@ -1019,8 +1191,9 @@ export class FtueCoachController {
     const step = evalRes.activeStep;
     const stepNum = step ? step.index + 1 : evalRes.totalCount;
     const badgeText = `${stepNum} / ${evalRes.totalCount}`;
-    const titleText = step ? step.title : t('uiHud.ftue.fieldBriefingComplete', undefined, 'FIELD BRIEFING COMPLETE');
-    const hintText = step ? step.hint : '';
+    const titleText = step
+      ? step.hint || step.title
+      : t('uiHud.ftue.fieldBriefingComplete', undefined, 'FIELD BRIEFING COMPLETE');
     const keyCapText = step?.keyCap || '';
     const targetText = evalRes.target
       ? t(
@@ -1028,22 +1201,30 @@ export class FtueCoachController {
           { target: evalRes.target.label, dist: evalRes.target.distanceTiles },
           `PING ${evalRes.target.label} · ${evalRes.target.distanceTiles}T`
         )
-      : '';
+      : step?.focusLabel || '';
     const pipsSig = evalRes.steps.map((s) => (s.done ? '2' : s.index === evalRes.activeIndex ? '1' : '0')).join('');
-    const sig = `active|${badgeText}|${titleText}|${hintText}|${keyCapText}|${targetText}|${pipsSig}`;
+    const sig = `active|${badgeText}|${titleText}|${keyCapText}|${targetText}|${step?.army}|${step?.advice}|${step?.cost}|${step?.saving}|${pipsSig}`;
     if (sig === this._lastRenderSig) return;
     this._lastRenderSig = sig;
 
     this._rootEl.classList.remove('is-complete');
     if (this._stepBadgeEl) this._stepBadgeEl.textContent = badgeText;
     if (this._titleEl) this._titleEl.textContent = titleText;
-    if (this._hintEl) this._hintEl.textContent = hintText;
+    if (this._armyBtnEl) {
+      this._armyBtnEl.hidden = !step?.army;
+      this._armyBtnEl.textContent = step?.army || '';
+    }
+    if (this._adviceEl) this._adviceEl.textContent = step?.advice || '';
+    if (this._costEl) {
+      this._costEl.textContent = step?.cost || '';
+      this._costEl.classList.toggle('is-saving', Boolean(step?.saving));
+    }
     if (this._keyCapEl) {
       this._keyCapEl.hidden = !keyCapText;
       this._keyCapEl.textContent = keyCapText;
     }
     if (this._focusBtnEl) {
-      this._focusBtnEl.hidden = !evalRes.target;
+      this._focusBtnEl.hidden = !targetText;
       this._focusBtnEl.textContent = targetText;
     }
     if (this._skipBtnEl) {
@@ -1060,19 +1241,27 @@ export class FtueCoachController {
     }
   }
 
-  private _renderCompletion(): void {
+  private _renderCompletion(mode?: string): void {
     if (!this._rootEl) return;
     const sig = 'complete';
     if (sig === this._lastRenderSig) return;
     this._lastRenderSig = sig;
 
     this._rootEl.classList.add('is-complete');
-    if (this._stepBadgeEl) this._stepBadgeEl.textContent = '5 / 5';
+    if (this._stepBadgeEl)
+      this._stepBadgeEl.textContent = `${FTUE_MILESTONE_IDS.length} / ${FTUE_MILESTONE_IDS.length}`;
     if (this._titleEl) {
       this._titleEl.textContent = t('uiHud.ftue.briefingComplete', undefined, 'FIRST-MATCH BRIEFING COMPLETE');
     }
-    if (this._hintEl) {
-      this._hintEl.textContent = '';
+    if (this._armyBtnEl) this._armyBtnEl.hidden = true;
+    if (this._costEl) this._costEl.textContent = '';
+    if (this._adviceEl) {
+      const finish = t(
+        'uiHud.ftue.advice.finish',
+        undefined,
+        'Steady reinforcements keep up the pressure. Raids on enemy harvesters weaken their base before the final push.'
+      );
+      this._adviceEl.textContent = mode && mode !== 'skirmish' ? t(`modes.${mode}.desc`, undefined, finish) : finish;
     }
     if (this._keyCapEl) this._keyCapEl.hidden = true;
     if (this._focusBtnEl) this._focusBtnEl.hidden = true;

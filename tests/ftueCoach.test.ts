@@ -34,7 +34,7 @@ import {
 } from '../src/ui/dialogs.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
-import { PLAYABLE_FACTIONS } from '../src/game/config.js';
+import { BUILDINGS, UNITS, getDefName, PLAYABLE_FACTIONS } from '../src/game/config.js';
 import { createFakeElement, createMockStorage, type FakeElement } from './testDom.js';
 import { createMinimalFtueSim, readRepoFile } from './uiBatchHelpers.js';
 
@@ -111,119 +111,122 @@ test('FTUE activation rules gate out observers, replays, multiplayer, loaded sav
   assert.equal(shouldActivateFtue({ state: fresh, force: true, isObserver: true }), false);
 });
 
-test('FTUE 5-milestone progression on real Simulation without mutating sim state (#179)', () => {
-  const map = generateMap('rustbasin', 1337);
-  const sim = new Simulation(map, {
-    mapId: 'rustbasin',
-    playerFaction: 'ironbloom',
-    aiFaction: 'glassbone',
-    difficulty: 'easy',
-    enableAI: false,
-  });
-
-  const baseline = captureFtueBaseline(sim, 0);
-  assert.ok(baseline.buildingIds.size >= 2, 'starting yard + refinery recorded in baseline');
-  assert.ok(baseline.unitIds.size >= 4, 'starting harvester + escorts recorded in baseline');
-
-  // Tick 0: starting refinery, harvester, and escorts must NOT auto-complete milestones 1-5
-  let res = evaluateFtueMilestones(sim, 0, { baseline });
-  assert.equal(res.completedCount, 0);
-  assert.equal(res.activeStep?.id, 'build_power');
-
-  const pushBuilding = (b: FtueSimBuildingLike) => {
-    sim.buildings.push(b as unknown as (typeof sim.buildings)[number]);
-  };
-  const pushUnit = (u: FtueSimUnitLike) => {
-    sim.units.push(u as unknown as (typeof sim.units)[number]);
-  };
-
-  // 1. Build Power
-  pushBuilding({
-    id: 9001,
-    team: 0,
-    type: 'power',
-    x: 30,
-    z: 30,
-    hp: 650,
-    dead: false,
-    buildProgress: 1,
-  });
-  res = evaluateFtueMilestones(sim, 0, { baseline });
-  assert.equal(res.steps[0].done, true);
-  assert.equal(res.steps[1].done, false);
-  assert.equal(res.activeStep?.id, 'build_refinery');
-
-  // 2. Build second Refinery (or deploy new Harvester)
-  pushBuilding({
-    id: 9002,
-    team: 0,
-    type: 'refinery',
-    x: 40,
-    z: 30,
-    hp: 1100,
-    dead: false,
-    buildProgress: 1,
-  });
-  res = evaluateFtueMilestones(sim, 0, { baseline });
-  assert.equal(res.steps[1].done, true);
-  assert.equal(res.steps[2].done, false);
-  assert.equal(res.activeStep?.id, 'build_producer_train');
-
-  // 3a. Build producer only -> still in progress until a combat unit is trained
-  pushBuilding({
-    id: 9003,
-    team: 0,
-    type: 'droidbay',
-    x: 48,
-    z: 30,
-    hp: 800,
-    dead: false,
-    buildProgress: 1,
-  });
-  res = evaluateFtueMilestones(sim, 0, { baseline });
-  assert.equal(res.steps[2].done, false);
-  assert.equal(res.steps[2].inProgress, true);
-
-  // 3b. Train a combat unit (non-combat units like harvester/engineer do not satisfy step 3)
-  pushUnit({ id: 9101, team: 0, type: 'engineer', x: 48, z: 34, hp: 180, dead: false });
-  res = evaluateFtueMilestones(sim, 0, { baseline });
-  assert.equal(res.steps[2].done, false);
-
-  pushUnit({ id: 9102, team: 0, type: 'droid', x: 50, z: 34, hp: 145, dead: false });
-  res = evaluateFtueMilestones(sim, 0, { baseline });
-  assert.equal(res.steps[2].done, true);
-  assert.equal(res.activeStep?.id, 'attack_move_or_contest');
-
-  // Step 4 surfaces a nearest objective target + remapped Attack-Move keybind
-  assert.ok(res.target, 'Step 4 exposes nearest Salvage Relay or Cover Field target');
-  const remapped = evaluateFtueMilestones(sim, 0, {
-    baseline,
-    keybinds: { attackMove: 'KeyJ' },
-  });
-  assert.equal(remapped.activeStep?.keyCap, 'J');
-  // The key lives in the key cap only; the status line names no key and no panel
-  assert.doesNotMatch(remapped.activeStep?.hint || '', /\[J\]|\bpress\b|\bopen\b/i);
-
-  // 4. Issue Attack-Move (or contest relay/cover field)
-  const combatUnit = sim.units.find((u) => u.id === 9102);
-  assert.ok(combatUnit);
-  combatUnit.state = 'ATTACK_MOVE';
-  res = evaluateFtueMilestones(sim, 0, { baseline });
-  assert.equal(res.steps[3].done, true);
-  assert.equal(res.target, null);
-  assert.equal(res.activeStep?.id, 'upgrade_yard');
-
-  // 5. Upgrade Construction Yard to Tier 2
-  const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard');
-  assert.ok(yard);
-  yard.yardTier = 2;
-  res = evaluateFtueMilestones(sim, 0, { baseline });
-  assert.equal(res.steps[4].done, true);
-  assert.equal(res.completedCount, 5);
-  assert.equal(res.allComplete, true);
+test('The guided opening uses unlocked cards in every faction, with real production and automatic patrols', () => {
+  const earlyTips = new Set<string>();
+  const armorTips = new Set<string>();
+  for (const faction of PLAYABLE_FACTIONS) {
+    const sim = new Simulation(generateMap('rustbasin', 1337), {
+      mapId: 'rustbasin',
+      playerFaction: faction,
+      difficulty: 'easy',
+      enableAI: false,
+      startingCredits: 8000,
+    });
+    const baseline = captureFtueBaseline(sim);
+    const ctx = { baseline, attackMoveIssued: false, keybinds: { attackMove: 'KeyJ', selectAllArmy: 'KeyO' } };
+    const read = () => evaluateFtueMilestones(sim, 0, ctx);
+    assert.equal(read().completedCount, 0);
+    assert.ok(read().activeStep?.advice.includes(getDefName(UNITS.harvester, faction)));
+    const team = sim.teams[0];
+    team.alloy = 1000;
+    const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard')!;
+    const place = (type: string) => {
+      const step = read().activeStep;
+      assert.deepEqual(step?.card, { type, kind: 'building', tab: 'structures' });
+      assert.equal(sim.getBuildCostFailureReason(0, type), null);
+      for (let r = 5; r <= 16; r++)
+        for (let dx = -r; dx <= r; dx++)
+          for (let dz = -r; dz <= r; dz++) {
+            if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+            const tx = yard.tx + dx,
+              tz = yard.tz + dz;
+            if (sim.canPlaceBuilding(0, type, tx, tz)) {
+              const b = sim.placeBuilding(0, type, tx, tz, { instant: type !== 'power' });
+              assert.ok(b);
+              if (type === 'power') {
+                assert.equal(read().activeStep?.inProgress, true);
+                for (let n = 0; n < 200 && b.buildProgress < 1; n++) sim.step();
+              }
+              return;
+            }
+          }
+      assert.fail('No site for ' + type);
+    };
+    const train = (type: string) => {
+      const step = read().activeStep;
+      const cat = UNITS[type].category;
+      assert.deepEqual(step?.card, { type, kind: 'unit', tab: cat === 'droid' ? 'droids' : 'vehicles' });
+      assert.ok(step?.title.includes(getDefName(UNITS[type], faction)));
+      assert.ok(sim.queueProduction(0, cat, type));
+      assert.match(read().activeStep!.hint, /^QUEUED/);
+      assert.equal(read().activeStep?.card, undefined);
+      for (let i = 0; i < 340 && team.queues[cat as 'droid' | 'vehicle'].length; i++) sim.step();
+    };
+    place('power');
+    const patrol = read();
+    assert.equal(patrol.activeStep?.id, 'attack_move_or_contest');
+    assert.equal(patrol.target?.kind, 'salvage_relay');
+    assert.match(patrol.activeStep!.keyCap!, /^J → /);
+    assert.match(patrol.activeStep!.army!, /O$/);
+    ctx.attackMoveIssued = true;
+    place('droidbay');
+    earlyTips.add(read().activeStep!.advice);
+    train('droid');
+    assert.ok(read().activeStep!.advice.includes(getDefName(UNITS.salvager, faction)));
+    place('extractor');
+    place('turret');
+    assert.ok(read().activeStep!.advice.includes(getDefName(UNITS.harvester, faction)));
+    place('factory');
+    assert.ok(read().activeStep!.advice.includes(getDefName(BUILDINGS.factory, faction)));
+    train('harvester');
+    armorTips.add(read().activeStep!.advice);
+    train('tank');
+    assert.equal(read().activeStep?.id, 'upgrade_yard');
+    assert.match(read().activeStep!.advice, /130/);
+    yard.yardTier = 2;
+    assert.equal(read().allComplete, true);
+    assert.equal(read().completedCount, FTUE_MILESTONE_IDS.length);
+  }
+  assert.equal(earlyTips.size, PLAYABLE_FACTIONS.length);
+  assert.equal(armorTips.size, PLAYABLE_FACTIONS.length);
 });
 
-test('FTUE step 4 detects Salvage Relay capture and Cover Field entry, and adapts copy for all 5 factions (#179)', () => {
+test('Caravans, low power, destroyed prerequisites and early expansion adapt the current task without changing the sim', () => {
+  const buildings: FtueSimBuildingLike[] = [];
+  const units: FtueSimUnitLike[] = [{ id: 1, type: 'mcv', team: 0 }];
+  const team = { faction: 'ironbloom', credits: 100, alloy: 50, lowPower: false };
+  const sim = { buildings, units, teams: [team] };
+  const baseline = captureFtueBaseline(sim);
+  const completedIds = new Set<FtueMilestoneId>();
+  const active = () => evaluateFtueMilestones(sim, 0, { baseline, completedIds }).activeStep!;
+  assert.match(active().title, /DEPLOY/);
+  const add = (type: string) => buildings.push({ id: buildings.length + 10, type, team: 0 });
+  add('yard');
+  assert.equal(active().card?.type, 'refinery');
+  assert.equal(active().saving, true);
+  add('refinery');
+  add('power');
+  add('droidbay');
+  units.push({ id: 2, type: 'engineer', team: 0 }, { id: 3, type: 'droid', team: 1 });
+  completedIds.add('attack_move_or_contest');
+  assert.equal(active().card?.type, 'droid');
+  team.lowPower = true;
+  assert.equal(active().card?.type, 'power');
+  team.lowPower = false;
+  units.push({ id: 4, type: 'droid', team: 0 }, { id: 5, type: 'harvester', team: 0 });
+  add('extractor');
+  add('turret');
+  completedIds.add('build_factory');
+  assert.equal(active().card?.type, 'factory', 'a lost factory must be replaced before the hauler');
+  add('factory');
+  assert.equal(active().card?.type, 'harvester');
+  units.push({ id: 6, type: 'harvester', team: 0 });
+  const before = JSON.stringify(sim);
+  assert.equal(active().card?.type, 'tank', 'a second refinery already supplied the additional worker');
+  assert.equal(JSON.stringify(sim), before);
+});
+
+test('Combat units contest explored relays and cover fields (#179)', () => {
   const relaySim: FtueSimLike = {
     buildings: [
       { id: 1, team: 0, type: 'yard', x: 20, z: 20, hp: 2000, yardTier: 1 },
@@ -236,8 +239,8 @@ test('FTUE step 4 detects Salvage Relay capture and Cover Field entry, and adapt
     map: { coverFields: [{ id: 'cf1', label: 'Plaza Ruins', x: 140, z: 140, radius: 6.5 }] },
   };
   const relayRes = evaluateFtueMilestones(relaySim, 0);
-  assert.equal(relayRes.steps[3].done, true);
-  assert.equal(relayRes.activeStep?.id, 'upgrade_yard');
+  assert.equal(relayRes.steps[1].done, true);
+  assert.equal(relayRes.activeStep?.id, 'build_barracks');
 
   const coverSim: FtueSimLike = {
     buildings: relaySim.buildings,
@@ -246,7 +249,7 @@ test('FTUE step 4 detects Salvage Relay capture and Cover Field entry, and adapt
     map: { coverFields: [{ id: 'cf1', label: 'Plaza Ruins', x: 140, z: 140, radius: 6.5 }] },
   };
   const coverRes = evaluateFtueMilestones(coverSim, 0);
-  assert.equal(coverRes.steps[3].done, true);
+  assert.equal(coverRes.steps[1].done, true);
 
   const nearObj = findNearestFtueObjective(
     {
@@ -320,7 +323,12 @@ test('FtueCoachController lifecycle: intro handover, skip dismissal, completion 
   });
   sim.buildings.push({ id: 4, team: 0, type: 'droidbay', x: 34, z: 20, hp: 800, buildProgress: 1 });
   sim.units.push({ id: 10, team: 0, type: 'droid', x: 34, z: 24, hp: 145 });
-  coach.notifyAttackMove();
+  sim.buildings.push(...['extractor', 'factory', 'turret'].map((type, i) => ({ id: 5 + i, type, team: 0 })));
+  sim.units.push(...['harvester', 'harvester', 'tank'].map((type, i) => ({ id: 11 + i, type, team: 0 })));
+  coach.notifyAttackMove(sim, [11]);
+  coach.update(sim);
+  assert.equal(coach.getSnapshot().activeStepId, 'attack_move_or_contest');
+  coach.notifyAttackMove(sim, [10]);
   sim.buildings[0].yardTier = 2;
 
   coach.update(sim, { paused: false, modalOpen: false, introHeld: false, dt: 0.1 });
@@ -481,7 +489,7 @@ test('Guided Skirmish launches the lobby setup unchanged with the coach forced o
   assert.doesNotMatch(html, /Rustbasin Gulch vs Easy AI/);
 });
 
-test('Step 4 target is fog-gated and uses the remembered relay owner (#179 review)', () => {
+test('The field objective target is fog-gated and uses the remembered relay owner (#179 review)', () => {
   const yard = { id: 1, team: 0, type: 'yard', x: 20, z: 20, hp: 2000 };
   const fog = makeFogGrid();
   const sim = {
@@ -525,19 +533,19 @@ test('Step 4 target is fog-gated and uses the remembered relay owner (#179 revie
   // Without a target the step still completes on an Attack-Move
   const blind = { ...sim, fog: makeFogGrid() };
   const res = evaluateFtueMilestones(blind, 0, {
-    completedIds: new Set(['build_power', 'build_refinery', 'build_producer_train']),
+    completedIds: new Set(['build_power']),
     attackMoveIssued: false,
   });
   assert.equal(res.activeStep?.id, 'attack_move_or_contest');
   assert.equal(res.target, null);
   const done = evaluateFtueMilestones(blind, 0, {
-    completedIds: new Set(['build_power', 'build_refinery', 'build_producer_train']),
+    completedIds: new Set(['build_power']),
     attackMoveIssued: true,
   });
-  assert.equal(done.steps[3].done, true);
+  assert.equal(done.steps[1].done, true);
 });
 
-test('Step 4 targets only explored tiles on real presets at tick 0 (#179 review)', () => {
+test('The field objective targets only explored tiles on real presets at tick 0 (#179 review)', () => {
   for (const mapId of ['triad_foundry', 'hex_crossing', 'quadrant_megaplex', 'fourway_overpass']) {
     const map = generateMap(mapId);
     const sim = new Simulation(map, {
@@ -554,14 +562,14 @@ test('Step 4 targets only explored tiles on real presets at tick 0 (#179 review)
   }
 });
 
-test('Step 4 ignores harvesters, scouts and engineers near a relay; armed units count (#179 review)', () => {
+test('The field objective ignores harvesters, scouts and engineers near a relay; armed units count (#179 review)', () => {
   const base: FtueSimBuildingLike[] = [
     { id: 1, team: 0, type: 'yard', x: 20, z: 20, hp: 2000 },
     { id: 2, team: 0, type: 'power', x: 24, z: 20, hp: 650 },
     { id: 3, team: 0, type: 'refinery', x: 30, z: 20, hp: 1100 },
     { id: 4, team: 0, type: 'factory', x: 36, z: 20, hp: 1250 },
   ];
-  const sticky = new Set<FtueMilestoneId>(['build_power', 'build_refinery', 'build_producer_train']);
+  const sticky = new Set<FtueMilestoneId>(['build_power']);
   for (const type of ['harvester', 'engineer', 'salvager']) {
     const sim: FtueSimLike = {
       buildings: base,
@@ -571,7 +579,7 @@ test('Step 4 ignores harvesters, scouts and engineers near a relay; armed units 
       map: { coverFields: [] },
     };
     const res = evaluateFtueMilestones(sim, 0, { completedIds: sticky });
-    assert.equal(res.steps[3].done, false, `${type} beside a relay does not complete step 4`);
+    assert.equal(res.steps[1].done, false, `${type} beside a relay does not complete the field objective`);
   }
   const armed: FtueSimLike = {
     buildings: base,
@@ -579,10 +587,10 @@ test('Step 4 ignores harvesters, scouts and engineers near a relay; armed units 
     salvageNodes: [{ id: 1, x: 60, z: 20, owner: -1, captureTeam: -1 }],
     map: { coverFields: [] },
   };
-  assert.equal(evaluateFtueMilestones(armed, 0, { completedIds: sticky }).steps[3].done, true);
+  assert.equal(evaluateFtueMilestones(armed, 0, { completedIds: sticky }).steps[1].done, true);
 });
 
-test('Step 5 shows UPGRADING during a real sim yard upgrade (#179 review)', () => {
+test('The final step shows UPGRADING during a real sim yard upgrade (#179 review)', () => {
   const map = generateMap('rustbasin', 1337);
   const sim = new Simulation(map, {
     mapId: 'rustbasin',
@@ -590,12 +598,7 @@ test('Step 5 shows UPGRADING during a real sim yard upgrade (#179 review)', () =
     difficulty: 'easy',
     enableAI: false,
   });
-  const sticky = new Set<FtueMilestoneId>([
-    'build_power',
-    'build_refinery',
-    'build_producer_train',
-    'attack_move_or_contest',
-  ]);
+  const sticky = new Set<FtueMilestoneId>([...FTUE_MILESTONE_IDS.slice(0, -1)]);
   sim.teams[0].credits = 100000;
   sim.teams[0].alloy = 100000;
   assert.equal(sim.upgradeYard(0), true, 'sim accepts the yard upgrade');
@@ -605,8 +608,8 @@ test('Step 5 shows UPGRADING during a real sim yard upgrade (#179 review)', () =
   assert.ok(yard.upgradingTier >= 2 && yard.upgradeProgress > 0, 'sim fields are upgradingTier/upgradeProgress');
   const res = evaluateFtueMilestones(sim, 0, { completedIds: sticky, factionId: 'ironbloom' });
   assert.equal(res.activeStep?.id, 'upgrade_yard');
-  assert.equal(res.steps[4].inProgress, true);
-  assert.match(res.steps[4].hint, /^UPGRADING · /);
+  assert.equal(res.activeStep.inProgress, true);
+  assert.match(res.activeStep.hint, /^UPGRADING · /);
 });
 
 test('Coach status lines are terse verb + name, never panel or key instructions (#179 review)', () => {

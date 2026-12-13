@@ -4457,14 +4457,18 @@ export class HUDController {
   }
 
   private _highlightDockCard(kind: 'building' | 'research', id: string, toastMsg: string): void {
-    const targetTab = kind === 'research' ? 'research' : 'structures';
+    this.revealProductionCard(kind, id, kind === 'research' ? 'research' : 'structures', true);
+    this.showToast(toastMsg, 2400);
+  }
+
+  revealProductionCard(kind: 'building' | 'unit' | 'research', id: string, targetTab: string, focus = false): void {
     if (this.activeTab !== targetTab) {
       this.setTab(targetTab);
     }
     const entry = this._cards.get(`${kind}:${id}`);
     if (entry?.btn) {
       const catKey = entry.btn.dataset.catKey;
-      if (catKey && this._collapsedCats.has(catKey)) {
+      if (catKey && entry.btn.classList.contains('is-cat-collapsed')) {
         this._collapsedCats.delete(catKey);
         this._expandedLockedCats.add(catKey);
         const hdr = this.productionGrid?.querySelector<HTMLElement>(`.prod-cat-header[data-cat-key="${catKey}"]`);
@@ -4479,14 +4483,14 @@ export class HUDController {
       }
       entry.btn.classList.add('is-prereq-highlight');
       entry.btn.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-      entry.btn.focus?.({ preventScroll: true });
+      // Pointer focus opens the card tooltip over the coach. Keep keyboard navigation intact.
+      if (focus || document.activeElement?.matches?.(':focus-visible')) entry.btn.focus?.({ preventScroll: true });
       if (this._prereqHighlightTimer) clearTimeout(this._prereqHighlightTimer);
       this._prereqHighlightTimer = setTimeout(() => {
         entry.btn.classList.remove('is-prereq-highlight');
         this._prereqHighlightTimer = null;
       }, 2400);
     }
-    this.showToast(toastMsg, 2400);
   }
 
   /** Updates the tooltip of each built inspector action button in place, so a hovered button keeps its node. */
