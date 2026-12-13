@@ -598,6 +598,7 @@ export interface AISimulationLike {
     skydropCooldowns?: Record<number, number>;
   } | null;
   strategy?: {
+    ugvPatrol?: { isOnPatrol: (unitId: number) => boolean };
     doctrines?: Record<number, unknown>;
     directives?: Record<number, { activeTimer: number; cooldownTimer: number } | undefined>;
     shieldDomes?: Map<number, { buildingId: number; team: number; shieldHp: number; maxShieldHp: number }>;
@@ -1254,6 +1255,7 @@ const INFANTRY_UNIT_TYPES = new Set(['droid', 'rocket', 'purge', 'engineer']);
 
 const UNIT_THREAT_WEIGHTS: Record<string, number> = {
   harvester: 0.5,
+  salvager: 0.5,
   engineer: 0.5,
   mcv: 0.8,
   towrig: 1.2,
@@ -1651,7 +1653,7 @@ export class AIPerception {
 
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
-      if (u.type !== 'harvester' && u.type !== 'mcv') continue;
+      if (u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv') continue;
       const key = u.id * 2 + 1;
       const prevHp = prevMap.get(key);
       nextHp.set(key, u.hp);
@@ -2085,7 +2087,6 @@ export class AIPerception {
 
     // Build confirmed enemy base anchors strictly from knownEnemyBuildings
     const confirmedBases: InferredBase[] = [];
-    const seenClusters: InferredBase[] = [];
     const prioritized = Array.from(this.knownEnemyBuildings.values()).sort((a, b) => {
       const aRank = a.isYard ? 3 : a.isProduction ? 2 : 1;
       const bRank = b.isYard ? 3 : b.isProduction ? 2 : 1;
@@ -2095,9 +2096,11 @@ export class AIPerception {
     for (let i = 0; i < prioritized.length; i++) {
       const b = prioritized[i];
       let cluster: InferredBase | null = null;
-      for (let c = 0; c < seenClusters.length; c++) {
-        if (Math.hypot(b.x - seenClusters[c].x, b.z - seenClusters[c].z) <= 28) {
-          cluster = seenClusters[c];
+      // Competing expansions can be adjacent. Never credit one opponent
+      // with another's yard, even if their structures share a relay.
+      for (const base of confirmedBases) {
+        if (base.team === b.team && Math.hypot(b.x - base.x, b.z - base.z) <= 28) {
+          cluster = base;
           break;
         }
       }
@@ -2115,7 +2118,6 @@ export class AIPerception {
           confirmed: true,
           kind: 'confirmed_base',
         };
-        seenClusters.push(cluster);
         confirmedBases.push(cluster);
       } else {
         cluster.buildingCount = (cluster.buildingCount || 0) + 1;
@@ -2758,6 +2760,8 @@ export class AIPerception {
     let bestDist = Infinity;
 
     for (const e of this.knownEnemyUnits.values()) {
+      // Passing workers are economic targets, not an attack on the base.
+      if (e.isHarvester || e.type === 'salvager' || e.isDecoy) continue;
       // Prioritize enemies currently visible or very recently spotted near home
       if (now - e.lastSeen > 4.0) continue;
       if (fog && !isWorldVis(fog, e.x, e.z) && now - e.lastSeen > 2.0) continue;
@@ -2774,7 +2778,7 @@ export class AIPerception {
       if (!bestThreat) {
         for (let i = 0; i < myUnits.length; i++) {
           const u = myUnits[i];
-          if (u.type !== 'harvester') continue;
+          if (u.type !== 'harvester' && u.type !== 'salvager') continue;
           const d = Math.hypot(e.x - u.x, e.z - u.z);
           if (d < 16 && d < bestDist) {
             bestDist = d;

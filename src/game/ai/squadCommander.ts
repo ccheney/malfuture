@@ -942,6 +942,10 @@ export class AISquadCommander {
     return { units, buildings };
   }
 
+  _availableForCombatOrder(u: AIUnitState): boolean {
+    return u.state === 'IDLE' || (!u._engagedTargetId && !!this.sim.strategy?.ugvPatrol?.isOnPatrol(u.id));
+  }
+
   _isUnitReserved(unitId: number, options: ReserveCheckOptions = {}): boolean {
     if (this.retreatingUnitIds.has(unitId)) return true;
     if (!options.allowDefending && this.activeDefendingIds.has(unitId)) return true;
@@ -1986,7 +1990,7 @@ export class AISquadCommander {
       .filter(
         (u) =>
           (!bestTarget!.flying || u.weapon?.canHitAir) &&
-          (u.state === 'IDLE' || this.sallyUnitIds.has(u.id)) &&
+          (this._availableForCombatOrder(u) || this.sallyUnitIds.has(u.id)) &&
           !this._isUnitReserved(u.id, { allowSally: true })
       )
       .sort((a, b) => {
@@ -2146,7 +2150,11 @@ export class AISquadCommander {
       if (!isCombatUnit(u)) continue;
       if (this.retreatingUnitIds.has(u.id) || this.sallyUnitIds.has(u.id) || u.hasRelicId != null) continue;
       if (threat.flying && !u.weapon?.canHitAir) continue;
-      if (u.state === 'IDLE' || this.activeDefendingIds.has(u.id) || this.ambushUnitIds.has(u.id)) {
+      if (
+        this._availableForCombatOrder(u) ||
+        this.activeDefendingIds.has(u.id) ||
+        this.ambushUnitIds.has(u.id)
+      ) {
         defenders.push(u);
       }
     }
@@ -4069,7 +4077,7 @@ export class AISquadCommander {
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
       if (!this.coverUnitIds.has(u.id)) continue;
-      if (u.hasRelicId != null || this._isUnitReserved(u.id)) {
+      if (u.hasRelicId != null || this._isUnitReserved(u.id) || this.sim.strategy?.ugvPatrol?.isOnPatrol(u.id)) {
         this.coverUnitIds.delete(u.id);
         continue;
       }
@@ -4089,6 +4097,7 @@ export class AISquadCommander {
           !u.isAir &&
           u.hasRelicId == null &&
           !this.coverUnitIds.has(u.id) &&
+          !this.sim.strategy?.ugvPatrol?.isOnPatrol(u.id) &&
           !this._isUnitReserved(u.id)
       );
       idleCombat.sort((a, b) => dist2D(a.x, a.z, home.x, home.z) - dist2D(b.x, b.z, home.x, home.z) || a.id - b.id);
@@ -4453,7 +4462,7 @@ export class AISquadCommander {
       if (this.retreatingUnitIds.has(u.id)) continue;
       if (!crisisMobilizing && this._isUnitReserved(u.id, { allowEscort: true })) continue;
       if (crisisMobilizing && this.activeDefendingIds.has(u.id)) continue;
-      if (u.state === 'IDLE') {
+      if (this._availableForCombatOrder(u)) {
         readyUnits.push(u);
       } else if (
         crisisMobilizing &&

@@ -851,7 +851,7 @@ export class StrategySystem {
   activeTows: TowEntry[];
   /** Human teams' tow rigs fetching wrecks and guarding harvesters on their own. */
   towAuto: TowRigAutomation;
-  /** Human teams' UGVs patrolling the base on their own. */
+  /** Idle combat UGVs patrolling the base between commander orders. */
   ugvPatrol: UgvPatrolAutomation;
   lockdowns: Record<string, LockdownState>;
   sabotages: Record<string, SabotageState>;
