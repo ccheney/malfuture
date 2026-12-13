@@ -4,6 +4,7 @@
  * Vitrix crystal clusters, and their G-Buffer draw pass.
  */
 
+import { CHUNK_GRID, ChunkMask } from './chunkMask.js';
 import { indexGroundCover, releaseGroundCover } from './groundCover.js';
 import { variantSource, softScenery } from '../../assets/environment/catalog.js';
 import { ClipPlanes, frameViews, packVisibleProps, propRadius } from './propCulling.js';
@@ -32,6 +33,8 @@ import {
 } from './programsAndBuffers.js';
 
 export { DEAD_COLOR_STYLE, isDeadPropColorStyle };
+
+const chunkMask = new ChunkMask();
 
 interface DebrisPackItem {
   bornAt?: number;
@@ -216,7 +219,6 @@ export const instancedBatchesMethods = {
     const verKnown = crystalVersion !== undefined;
     const needsRebuild = !(sameRef && verKnown && crystalVersion === this._lastCrystalVersion);
 
-    const CHUNK_GRID = 8;
     let chunks = (this as { _crystalChunks?: CrystalSpatialChunk[] })._crystalChunks;
     if (!chunks) {
       chunks = [];
@@ -353,25 +355,7 @@ export const instancedBatchesMethods = {
       }
     }
 
-    let maskLo = 0xffffffff;
-    let maskHi = 0xffffffff;
-    const camBounds = this._ambientCullBounds;
-    if (camBounds && camBounds.maxX > camBounds.minX && camBounds.maxZ > camBounds.minZ) {
-      const cx0 = clamp(Math.floor(camBounds.minX / chunkSize), 0, CHUNK_GRID - 1);
-      const cx1 = clamp(Math.floor(camBounds.maxX / chunkSize), 0, CHUNK_GRID - 1);
-      const cz0 = clamp(Math.floor(camBounds.minZ / chunkSize), 0, CHUNK_GRID - 1);
-      const cz1 = clamp(Math.floor(camBounds.maxZ / chunkSize), 0, CHUNK_GRID - 1);
-      maskLo = 0;
-      maskHi = 0;
-      for (let cz = cz0; cz <= cz1; cz++) {
-        for (let cx = cx0; cx <= cx1; cx++) {
-          const cid = cz * CHUNK_GRID + cx;
-          if (cid < 32) maskLo = (maskLo | (1 << cid)) >>> 0;
-          else maskHi = (maskHi | (1 << (cid - 32))) >>> 0;
-        }
-      }
-    }
-
+    const { lo: maskLo, hi: maskHi } = chunkMask.set(this._ambientCullBounds, chunkSize, 0xffffffff);
     const lastMask = this as { _crystalMaskLo?: number; _crystalMaskHi?: number };
     if (!needsRebuild && lastMask._crystalMaskLo === maskLo && lastMask._crystalMaskHi === maskHi) {
       return;
@@ -457,7 +441,6 @@ export const instancedBatchesMethods = {
     }
 
     let objCounter = 40;
-    const CHUNK_GRID = 8;
     const chunkSize = Math.max(1, this.mapWorldSize / CHUNK_GRID);
 
     for (const [type, list] of groups.entries()) {
@@ -614,26 +597,7 @@ export const instancedBatchesMethods = {
     shadowBounds: CullBounds,
     camera?: CameraLike
   ): void {
-    const CHUNK_GRID = 8;
     const chunkSize = Math.max(1, this.mapWorldSize / CHUNK_GRID);
-
-    const computeChunkMask = (b: CullBounds | null | undefined): [number, number] => {
-      if (!b || !(b.maxX > b.minX) || !(b.maxZ > b.minZ)) return [0, 0];
-      const cx0 = clamp(Math.floor(b.minX / chunkSize), 0, CHUNK_GRID - 1);
-      const cx1 = clamp(Math.floor(b.maxX / chunkSize), 0, CHUNK_GRID - 1);
-      const cz0 = clamp(Math.floor(b.minZ / chunkSize), 0, CHUNK_GRID - 1);
-      const cz1 = clamp(Math.floor(b.maxZ / chunkSize), 0, CHUNK_GRID - 1);
-      let lo = 0;
-      let hi = 0;
-      for (let cz = cz0; cz <= cz1; cz++) {
-        for (let cx = cx0; cx <= cx1; cx++) {
-          const cid = cz * CHUNK_GRID + cx;
-          if (cid < 32) lo = (lo | (1 << cid)) >>> 0;
-          else hi = (hi | (1 << (cid - 32))) >>> 0;
-        }
-      }
-      return [lo, hi];
-    };
 
     let views = frameViews.get(this);
     let viewsChanged = false;
@@ -652,8 +616,8 @@ export const instancedBatchesMethods = {
       viewsChanged = true;
     }
     if (this._propBatches.length === 0) return;
-    const [camMaskLo, camMaskHi] = computeChunkMask(camBounds);
-    const [rawShadowLo, rawShadowHi] = computeChunkMask(shadowBounds);
+    const { lo: camMaskLo, hi: camMaskHi } = chunkMask.set(camBounds, chunkSize);
+    const { lo: rawShadowLo, hi: rawShadowHi } = chunkMask.set(shadowBounds, chunkSize);
     const unionMaskLo = (camMaskLo | rawShadowLo) >>> 0;
     const unionMaskHi = (camMaskHi | rawShadowHi) >>> 0;
 
