@@ -304,6 +304,21 @@ The isolated test sampled 311 updates from a duel, a reinforced battle and late 
 
 An extra shortcut for identical arrays was faster in isolation. It made the full six-player run slower, primarily in reconstruction. With the existing row comparison and shared arrays, four Node trials gave median packing time of 313 → 290 ms and total measured networking time of 770 → 755 ms. This includes an encoding increase of 55 → 60 ms. Three Bun trials per scenario showed a 6% networking improvement with a crowded buffered guest, a 1% increase in the ordinary six-player match and a 2% increase in the duel. These small differences are sensitive to compiler and garbage collection timing.
 
+### Numeric snapshot fields
+
+In the 375 recorded battle packets, small integers, signed 16-bit values and exact hundredths accounted for 1,805,983 of 2,492,067 values. The writer now separates numbers from recursive records. The reader handles those three frequent tags together before dispatching the rest. The format, depth limit, size limits and exact round-trip check for hundredths stay the same.
+
+The following replay compares the codec just before `f73c9fc4` with `fd98de3c`. Each cell gives milliseconds for the entire recording, using the fifth ordered time of eight alternating passes after two warmups. The small Bun duel gave back 0.22 ms on decoding.
+
+| Packets | Node encode | Node decode | Bun encode | Bun decode |
+| --- | ---: | ---: | ---: | ---: |
+| Duel, 750 | 4.47 → 4.09 | 4.69 → 4.20 | 5.44 → 4.12 | 3.82 → 4.04 |
+| Battle, 375 | 24.72 → 23.05 | 23.46 → 19.43 | 76.82 → 40.79 | 21.97 → 19.23 |
+
+Both engines reproduced the original bytes and values for the recordings. A separate comparison on each engine checked 24,388 encodes and 72,651 decodes, including nested containers, views with nonzero offsets, Unicode, numeric boundaries, truncated packets and bit changes. The same 139 encodes and 34,074 decodes were rejected in each version.
+
+In six alternating pairs per match, Node decoding took 4–19% less time across the duel, six-player, Blackout, battle, playback and late scenarios. Total snapshot processing ranged from 1.5% faster in playback to 0.8% slower in Blackout. In four Bun pairs, the largest gain came in the 600-tick Helios battle. Encoding and framing took 77.1 → 37.7 ms, bringing total snapshot processing from 440.4 to 395.3 ms. The other five Bun comparisons ranged from 2.9% faster to 0.2% slower overall. Encoding alone took 3.7% longer in Bun playback in all four pairs, while the combined time fell 1.9%. The change saves processing time without reducing packet sizes.
+
 ### Unit and building records
 
 In a sample of 8,741 battle unit records, 6,746 had optional data. The [unit packer](../src/game/sim/netCommands.ts) builds a dense array with room for status at index 33. It removes the last slot when unused, keeping the explicit null if airlift data follows at index 34. Building and unit status objects are created on their first field. [V8's explanation of element storage](https://v8.dev/blog/elements-kinds) motivated testing several array layouts. The timings include moving the unit loop out of the general snapshot routine, so they cannot isolate the effect of array growth.
