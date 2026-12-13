@@ -2,13 +2,15 @@ import type { TextureChanges } from '../../game/sim/textureChanges.js';
 import type { GroundDirtyRect } from './groundLayers.js';
 import type { RendererContext } from './programsAndBuffers.js';
 
-/** Partial updates need exactly the previous image, even after a rewind or a skipped frame. */
+const pending: GroundDirtyRect = { x0: 0, z0: 0, x1: 0, z1: 0 };
+
+/** Consume the result immediately. Replaced sources and expired history require a full upload. */
 export function nextMapRect(
   changes: Readonly<TextureChanges> | undefined,
   lastRef: unknown,
   lastRevision: number
 ): GroundDirtyRect | null {
-  return changes && changes === lastRef && changes.revision === lastRevision + 1 ? changes : null;
+  return changes && changes === lastRef && changes.boundsSince(lastRevision, pending) ? pending : null;
 }
 
 /** WebGL 2 can read the rectangle directly from the full RGBA grid. */

@@ -66,7 +66,7 @@ function textureRecorder(size: number) {
   };
 }
 
-test('fog patches are local to each renderer and only apply to the immediate predecessor', () => {
+test('fog patches merge skipped revisions independently per renderer until history expires', () => {
   const first = textureRecorder(12);
   const second = textureRecorder(12);
   const fog = new FogOfWar(12);
@@ -82,8 +82,21 @@ test('fog patches are local to each renderer and only apply to the immediate pre
   assert.deepEqual(first.draw(fog), []);
   fog.grid[5 * 12 + 7] = 0;
   fog.syncTexData();
-  assert.deepEqual(second.draw(fog), [full]);
+  assert.deepEqual(second.draw(fog), [[4, 2, 4, 4]]);
   assert.deepEqual(first.draw(fog), [[4, 5, 4, 1]]);
+  for (let i = 0; i < 8; i++) {
+    fog.grid[12 * (i + 1) + (i === 0 ? 11 : 1)] = 1;
+    fog.syncTexData();
+  }
+  for (let i = 8; i < 40; i++) {
+    fog.grid[12 * 8 + 1] = i % 2 ? 1 : 2;
+    fog.syncTexData();
+  }
+  assert.deepEqual(first.draw(fog), [[0, 1, 12, 8]]);
+  fog.grid[0] = 2;
+  fog.syncTexData();
+  assert.deepEqual(second.draw(fog), [full]);
+  assert.deepEqual(first.draw(fog), [[0, 0, 4, 1]]);
   const other = new FogOfWar(12);
   other.grid[93] = 2;
   other.syncTexData();
@@ -147,7 +160,7 @@ test('root patches follow quantized colors through harvests, guest removals and 
   assert.deepEqual(draw(), [[29, 9, 1, 1]]);
   cs.applyNet({ version: 3, tiles: [next], seepReserves: [] });
   cs.applyNet({ version: 4, tiles: [[index, 1, CRYSTAL_STARFIRE, 90]], seepReserves: [] });
-  assert.deepEqual(draw(), [full]);
+  assert.deepEqual(draw(), [[29, 7, 3, 3]]);
   cs.rootTexData = cs.rootTexData.slice();
   cs.rebuildRenderData();
   assert.deepEqual(draw(), [full]);
