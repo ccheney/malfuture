@@ -394,6 +394,31 @@ test('nearest walkable search reuses frontiers across radius changes and stamp w
   }
 });
 
+test('target searches see mid-tick reinforcements, live alliances and restored cells', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const scout = must(sim.spawnUnit(0, 'scout', 105, 105));
+  sim._rebuildUnitSpatialGrid();
+  const frame = sim.captureKeyframe();
+  const query = () => sim._findBestTarget(scout.x, scout.z, 0, 9);
+  const across = must(sim.spawnUnit(1, 'droid', 111, 105));
+  assert.equal(query(), across);
+  const nearby = must(sim.spawnUnit(1, 'droid', 106, 105));
+  assert.equal(query(), nearby);
+  const treaty = must(sim.strategy.diplomacy?.['0:1']);
+  treaty.stance = 'ally';
+  sim._rebuildDiplomacyMatrices();
+  assert.equal(query(), null);
+  treaty.stance = 'war';
+  sim._rebuildDiplomacyMatrices();
+  assert.equal(query(), nearby);
+  nearby.hp = 0;
+  assert.equal(query(), across);
+  assert.ok(sim.restoreKeyframe(frame));
+  assert.equal(query(), null);
+  const replacement = must(sim.spawnUnit(1, 'scout', 107, 105));
+  assert.equal(query(), replacement);
+});
+
 test('spatial combat preserves cross-cell ties and uses current positions for separation', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   const first = must(sim.spawnUnit(1, 'droid', 105, 100));

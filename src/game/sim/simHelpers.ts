@@ -110,6 +110,14 @@ export function forEachSpatialUnitInBox(
   return forEachGridCellRange(dim, minCx, maxCx, minCz, maxCz, grid, visitor);
 }
 
+// Derived from the current cell membership. Only reject empty cells and
+// cells belonging to the querying team. Diplomacy and visibility stay live.
+export const unitGridTeamMasks = new WeakMap<SimUnitState[][], Uint8Array>();
+
+export function unitTeamBit(team: number): number {
+  return Number.isInteger(team) && team >= 0 && team < 8 ? 1 << team : 0;
+}
+
 export function ensureUnitSpatialGrid(sim: Simulation): void {
   if (sim._unitGridBuiltTick !== sim.tick && sim.units.length > 0) {
     sim._rebuildUnitSpatialGrid();

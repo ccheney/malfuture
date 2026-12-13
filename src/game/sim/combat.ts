@@ -20,6 +20,8 @@ import {
   forEachGridCellRange,
   forEachSpatialBuildingInRadius,
   forEachSpatialUnitInRadius,
+  unitGridTeamMasks,
+  unitTeamBit,
 } from './simHelpers.js';
 
 function forEachCell3x3<T>(
@@ -181,6 +183,13 @@ export const combatMethods = {
   _rebuildUnitSpatialGrid(this: Simulation): void {
     const dirty = this._unitGridDirtyCells;
     const allCells = this._unitGridCells;
+    let teams = unitGridTeamMasks.get(allCells);
+    if (!teams) {
+      teams = new Uint8Array(allCells.length);
+      unitGridTeamMasks.set(allCells, teams);
+    } else {
+      teams.fill(0);
+    }
     const gCells = this._unitGridGroundCells;
     const aCells = this._unitGridAirCells;
     for (let i = 0; i < dirty.length; i++) {
@@ -203,6 +212,7 @@ export const combatMethods = {
       const cz = clamp(Math.floor(u.z * invCell) || 0, 0, maxC);
       const cIdx = cz * dim + cx;
       const cell = allCells[cIdx];
+      teams[cIdx] |= unitTeamBit(u.team) || 0xff;
       if (cell.length === 0) dirty.push(cIdx);
       cell.push(u);
       if (u.flying) aCells[cIdx].push(u);
@@ -1301,6 +1311,8 @@ export const combatMethods = {
     // Only visit the movement layers this weapon can hit. Preserve the
     // simulation-index tie break even when units span multiple grid cells.
     const cells = airOnly ? this._unitGridAirCells : canHitAir ? this._unitGridCells : this._unitGridGroundCells;
+    const teams = unitGridTeamMasks.get(this._unitGridCells);
+    const otherTeams = ~unitTeamBit(team);
     const invCell = 1 / this._unitGridCellSize;
     const dim = this._unitGridDim;
     const radius = maxRange + 1.5;
@@ -1310,7 +1322,9 @@ export const combatMethods = {
     const z1 = clamp(Math.floor((z + radius) * invCell), 0, dim - 1);
     for (let cz = z0; cz <= z1; cz++) {
       for (let cx = x0; cx <= x1; cx++) {
-        const cell = cells[cz * dim + cx];
+        const cellIdx = cz * dim + cx;
+        if (teams && !(teams[cellIdx] & otherTeams)) continue;
+        const cell = cells[cellIdx];
         for (let i = 0; i < cell.length; i++) {
           const u = cell[i];
           if (!u || u.team === team || u.hp <= 0 || !this.isEnemyTeam(team, u.team)) continue;

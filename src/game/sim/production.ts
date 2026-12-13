@@ -28,6 +28,7 @@ import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import type { AirPassenger, CommandFailure } from '../types.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
+import { unitGridTeamMasks, unitTeamBit } from './simHelpers.js';
 
 function initializeUnitStatus(unit: SimUnitState): void {
   // Reserve the existing optional properties in a consistent order. Otherwise
@@ -1175,6 +1176,8 @@ export const productionMethods = {
       const cIdx = cz * dim + cx;
       const cell = this._unitGridCells?.[cIdx];
       if (cell) {
+        const teams = unitGridTeamMasks.get(this._unitGridCells);
+        if (teams) teams[cIdx] |= unitTeamBit(unit.team) || 0xff;
         if (cell.length === 0) this._unitGridDirtyCells.push(cIdx);
         cell.push(unit);
         if (unit.flying) this._unitGridAirCells[cIdx].push(unit);
