@@ -15,6 +15,7 @@ const scenarios = {
   city: [2, 3600, 'blackout_megaplex', 0, '--binary', '--seed', 31781],
   battle: [6, 600, 'helios_commons', 80, '--binary'],
   battle2: [6, 1200, 'helios_commons', 80, '--binary', '--seed', 31781],
+  playback: [6, 1200, 'helios_commons', 80, '--binary', '--playback', '--seed', 31781],
   ring: [6, 1200, 'six_sector_ring', 80, '--binary', '--seed', 8675309],
   late: [6, 12000, 'helios_commons', 0, '--binary'],
 };
@@ -42,6 +43,7 @@ function median(values) {
 function metrics(times) {
   const result = Object.fromEntries(Object.entries(times).map(([name, entry]) => [name, entry.total]));
   for (const key of ['median', 'p95', 'p99', 'max', 'overBudget']) result[key] = times.step[key];
+  if (times.client) result.clientP95 = times.client.p95;
   if (times.pack) result.network = result.pack + result.rebuild + result.encode + result.decode + result.receive;
   for (const [key, value] of Object.entries(result)) {
     if (!Number.isFinite(value)) throw new Error('Missing or invalid measurement for ' + key);
@@ -61,6 +63,7 @@ for (const name of selected) {
       const raw = execFileSync(process.execPath, [bundles[side], ...args], { encoding: 'utf8' });
       const { milliseconds, ...outcome } = JSON.parse(raw);
       if (!outcome.save || !outcome.crystals || !outcome.ambient ||
+          (args.includes('--playback') && (!outcome.guestVisuals || !outcome.clientFrames || !milliseconds.client)) ||
           (!outcome.offline && (!outcome.binary || !outcome.guestSave || !outcome.guestCrystals || !outcome.wire))) {
         throw new Error('Both bundles must use the same current benchmark driver');
       }

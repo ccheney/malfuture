@@ -22,10 +22,12 @@ cp tools/measure-match.mjs "$trial/tools/"
 bun build "$trial/tools/measure-match.mjs" --target=node --outfile="$trial/before.mjs"
 bun build tools/measure-match.mjs --target=node --outfile="$trial/after.mjs"
 node tools/compare-matches.mjs "$trial/before.mjs" "$trial/after.mjs" \
-  --runs 5 --scenarios offline,duel,six,city,battle,battle2,ring,late --json > "$trial/results.json"
+  --runs 6 --scenarios offline,duel,six,city,battle,battle2,playback,ring,late --json > "$trial/results.json"
 ```
 
 The comparison alternates process order and checks all untimed results on every run. It stops at the first divergence. Compare each engine against its own baseline. Replace `node` with `bun` to exercise JavaScriptCore. The binary run includes application framing, reconstruction and guest application on one computer. It does not measure WebRTC latency. `--offline` omits replication. A direct run without either mode retains the historical JSON path.
+
+The packet-only scenarios feed snapshots to the guest without running its frame loop. This stresses receipt and can fill the effect queues. The `playback` scenario uses the same army and seed as `battle2` and polls the send throttle at 60 Hz. It retains snapshot history, runs the real guest buffer and interpolation, ages visual effects and checks guest visuals. All arrivals are immediate and acknowledgments are assumed to succeed. The `client` and `clientP95` metrics measure total and p95 guest update time excluding rendering and receipt. The fixed frame clock changes the packet schedule, so compare each scenario with itself.
 
 For a separate correctness pass, run each bundle with matching inputs such as `node "$trial/after.mjs" 6 1200 helios_commons 80 --seed 31781 --binary --hash-every 100`. Checkpoints serialize the host between timed steps and can affect GC, so leave them out of timing runs.
 

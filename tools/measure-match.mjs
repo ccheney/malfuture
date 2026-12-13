@@ -3,6 +3,7 @@
  * Build with bun build tools/measure-match.mjs --target=node --outfile=/tmp/match.mjs.
  * node /tmp/match.mjs [players] [ticks] [mapId] [reinforcements per team] [--seed N] [--binary | --offline]
  * Add --hash-every N on separate correctness runs to locate intermediate divergences.
+ * Add --playback to run the guest interpolation buffer and visuals at a fixed 60 Hz.
  * Default to JSON for historical comparisons. --binary exercises the shipped codec and framing.
  * Offline runs use one idle local human slot and no guest or snapshot work.
  * For a V8 profile, add --cpu-prof before the script name.
@@ -13,6 +14,7 @@ import { matchConfig, deployArmies } from './bench/scenarios.mjs';
 import { Simulation } from '../src/game/simulation.js';
 import { SIM_DT } from '../src/game/config.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
+import { NetSession, SNAPSHOT_HISTORY_SIZE, SNAPSHOT_INTERVAL_MS } from '../src/net/netSync.js';
 import { encodeBinarySnapshot, decodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 import { snapshotFrames, SnapshotAssembler } from '../src/net/snapshotFrames.js';
 
@@ -23,9 +25,11 @@ const { values, positionals: args } = parseArgs({
     'hash-every': { type: 'string', default: '0' },
     binary: { type: 'boolean', default: false },
     offline: { type: 'boolean', default: false },
+    playback: { type: 'boolean', default: false },
   },
 });
-const { offline, binary } = values;
+const { offline, binary, playback } = values;
+if (offline && playback) throw new Error('Guest playback requires a networked run');
 const seed = Number(values.seed);
 const interval = Number(values['hash-every']);
 if (args.length > 4 || (offline && binary)) throw new Error('Expected four positional options at most and one mode');
@@ -59,6 +63,9 @@ const host = new Simulation(config);
 record('init', start);
 if (host.teams.length !== players) throw new Error('Map does not support requested player count');
 const guest = offline ? null : new Simulation({ ...config, isNetClient: true, localTeam: 1 });
+const session = playback ? new NetSession() : null;
+const history = [];
+const framesPerTick = Math.round(60 * SIM_DT);
 // Dense, converging armies exercise movement, target acquisition and large snapshots.
 const orderStart = performance.now();
 deployArmies(host, players, reinforcements);
@@ -77,11 +84,26 @@ for (let i = 0; i < ticks && !host.gameOver; i++) {
   record('step', t);
   maxUnits = Math.max(maxUnits, host.units.length);
   if (interval && host.tick % interval === 0) checkpoints.push([host.tick, stateHash(host.serializeState())]);
-  if (!guest || i * SIM_DT * 1000 < nextSend) continue;
-  nextSend += 80;
+  if (session) {
+    // Poll the host throttle once per frame. Let effects expire and
+    // advance interpolation even on frames with no new packets.
+    for (let frame = 0; frame < framesPerTick; frame++) {
+      const now = Math.round((i + frame / framesPerTick) * SIM_DT * 1000);
+      if (now >= nextSend) sendSnapshot(now);
+      const frameStart = performance.now();
+      guest.stepNetClient(SIM_DT / framesPerTick, session.getSnapshotBuffer());
+      record('client', frameStart);
+    }
+  } else if (guest && i * SIM_DT * 1000 >= nextSend) {
+    sendSnapshot();
+  }
+}
+function sendSnapshot(arrivalMs) {
+  nextSend = (arrivalMs ?? nextSend) + SNAPSHOT_INTERVAL_MS;
   const packStart = performance.now();
   const packet = host.packNetSnapshot(hostBase?.eventSeq ?? 0, hostBase);
   packet.netSeq = ++snapshots;
+  if (session) packet.serverTime = arrivalMs;
   record('pack', packStart);
   const rebuildStart = performance.now();
   hostBase = reconstructFullNetSnapshot(hostBase, packet);
@@ -112,8 +134,11 @@ for (let i = 0; i < ticks && !host.gameOver; i++) {
   }
   const applyStart = performance.now();
   guestBase = reconstructFullNetSnapshot(guestBase, incoming);
+  session?._pushSnapshotToBuffer(guestBase, arrivalMs);
   if (!guest.applyNetSnapshot(guestBase)) throw new Error('Rejected snapshot');
   record('receive', applyStart);
+  // Keep the same number of full snapshots live as the host and guest.
+  if (session) history[snapshots % SNAPSHOT_HISTORY_SIZE] = [hostBase, guestBase];
 }
 const saveStart = performance.now();
 const save = JSON.stringify(host.serializeState());
@@ -155,6 +180,13 @@ const result = {
   guestCrystals: guest ? crystalHash(guest) : null,
   save: createHash('sha256').update(save).digest('hex'),
   guestSave: guest ? stateHash(guest.serializeState()) : null,
+  ...(playback && {
+    clientFrames: samples.get('client').length,
+    guestVisuals: stateHash([
+      guest.time, guest.hoverTraffic, guest.groundTraffic, guest.civilians,
+      guest.effects, guest.beams, guest.projectiles, guest.lights,
+    ]),
+  }),
   ambient: stateHash([host.hoverTraffic, host.groundTraffic, host.civilians]),
   milliseconds,
 };
