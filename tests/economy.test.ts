@@ -61,6 +61,32 @@ function createRustbasinBaseSim(credits = 8000, alloy?: number) {
 }
 
 // 2. Crystal Spread, 2.2x Moisture Boost (Voltaic) & Zero Viridian Regrowth
+test('saturated empty roots can sprout and occupied neighbors still absorb growth below saturation', () => {
+  const map = generateMap('caldera');
+  map.biomes.fill(BIOME.DIRT);
+  map.walkGrid.fill(1);
+  map.initialCrystals.length = 0;
+  map.seepNodes.length = 0;
+  for (const tx of [31, 63]) {
+    map.initialCrystals.push({ tx, tz: 9, amount: 80, variant: CRYSTAL_VOLTAIC });
+    map.initialCrystals.push({ tx: tx - 1, tz: 9, amount: 50, variant: CRYSTAL_VIRIDIAN });
+  }
+  const cs = createCrystalSim(map as unknown as CrystalMapLike);
+  const source = 9 * MAP_SIZE + 31;
+  cs.roots[source - 1] = 1;
+  cs.roots[source + 1] = 1;
+  cs.roots[source + 31] = 0.5;
+  cs.roots[source + 33] = 1;
+  map.walkGrid[source + 33] = 0;
+  updateCrystalSim({ map, crystalSim: cs, units: [] } as unknown as CrystalSimLike, 0.25);
+  assert.equal(cs.roots[source - 1], 1);
+  assert.equal(cs.amount[source - 1], 50);
+  assert.equal(cs.amount[source + 1], 8);
+  assert.equal(cs.variant[source + 1], CRYSTAL_VOLTAIC);
+  assert.ok(cs.roots[source + 31] > 0.5);
+  assert.equal(cs.amount[source + 33], 0);
+});
+
 test('Crystal root spread, sprouting, 2.2x moisture acceleration (Voltaic), and zero Viridian regrowth', () => {
   const map = generateMap('caldera');
   map.moisture.fill(0.0);

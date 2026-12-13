@@ -395,14 +395,14 @@ export class CrystalSim {
   ): boolean {
     if (!this.map.inBounds(tx, tz)) return false;
     const idx = tz * MAP_SIZE + tx;
+    if (!ignoreFieldMask && this.fieldMask && this.map.seepNodes.length > 0 && this.fieldMask[idx] === 0) {
+      return false;
+    }
     if (this.loose[idx] || this.map.walkGrid[idx] !== 1) return false;
     const biome = this.map.biomes[idx];
     if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) return false;
     if (buildingGrid && buildingGrid[idx]) return false;
     if (propGrid && propGrid[idx]) return false;
-    if (!ignoreFieldMask && this.fieldMask && this.map.seepNodes.length > 0 && this.fieldMask[idx] === 0) {
-      return false;
-    }
     return true;
   }
 
@@ -1379,10 +1379,10 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
             : 1.0;
         const baseVariantMult = v === CRYSTAL_VOLTAIC ? 0.65 * ionVoltaicMult : v === CRYSTAL_STARFIRE ? 0.85 : 1.0;
         const variantMult = baseVariantMult * surgeBloomMult;
-        const selfMoistMult = getMoistureFactor(moisture[idx]);
 
         // Grow existing surface crystal up to maxAmount (suppressed in Nomadic Protocol so deposits remain strictly finite)
         if (!suppressRegrowth && amt < CRYSTAL_CONFIG.maxAmount) {
+          const selfMoistMult = getMoistureFactor(moisture[idx]);
           amountFrac[idx] += baseMaturationRate * selfMoistMult * variantMult * stepDt;
           if (amountFrac[idx] >= 1.0) {
             const add = Math.floor(amountFrac[idx]);
@@ -1412,11 +1412,14 @@ export function updateCrystalSim(sim: CrystalSimLike | null | undefined, dt: num
           const nz = tz + dz;
           if (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE) continue;
           const nIdx = nz * MAP_SIZE + nx;
+          // A saturated, occupied neighbor can neither absorb roots nor sprout.
+          // An empty one still needs the normal eligibility and reserve checks.
+          if (roots[nIdx] >= 1 && amount[nIdx] !== 0) continue;
           if (!cs.canTileGrowCrystal(nx, nz, buildingGrid, obstructGrid)) continue;
 
-          const nMoistMult = getMoistureFactor(moisture[nIdx]);
-          const deltaRoot = emitStrength * weight * nMoistMult;
           if (roots[nIdx] < 1.0) {
+            const nMoistMult = getMoistureFactor(moisture[nIdx]);
+            const deltaRoot = emitStrength * weight * nMoistMult;
             roots[nIdx] = Math.min(1.0, roots[nIdx] + deltaRoot);
             if (!rootVariant[nIdx]) rootVariant[nIdx] = v;
             needsRebuild = true;
