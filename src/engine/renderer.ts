@@ -1537,7 +1537,7 @@ export class ComicRenderer {
       if (this.rtgi) this._drawRayTracePass(time, camera);
     }
     this._drawCompositePass(camera, time);
-    this._drawUnitZoomOutlines(drawList, sim, camera, time);
+    this._drawUnitZoomOutlines(drawList, sim, camera, time, uiState?.canvasCssWidth);
 
     this._buildFxBatch(sim, camera, uiState, time, alpha);
     this.expansionRenderer?.renderFx?.(sim, {

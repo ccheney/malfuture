@@ -1209,6 +1209,7 @@ export interface RenderHoverWorld {
 }
 
 export interface RenderUiStateLike {
+  canvasCssWidth?: number;
   reducedMotion?: boolean;
   paused?: boolean;
   modalOpen?: boolean;
@@ -1455,7 +1456,8 @@ export interface RendererContext
     drawList: RenderableItem[],
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike,
-    time: number
+    time: number,
+    cssWidth?: number
   ) => void;
   _getBuildingModel: (type: string, faction?: string) => ModelEntryLike | null;
   _getUnitModel: (type: string, faction?: string) => ModelEntryLike | null;

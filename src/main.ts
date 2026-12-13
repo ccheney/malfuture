@@ -1407,6 +1407,7 @@ async function main(): Promise<void> {
     placement: null,
     hoverWorld: null,
     modalOpen: false,
+    canvasCssWidth: 0,
   };
   let cachedLocalStorageCallsign: string | null =
     typeof localStorage !== 'undefined' ? localStorage.getItem('malfuture_callsign') : null;
@@ -8510,6 +8511,9 @@ async function main(): Promise<void> {
       renderUiStateObj.placement = uiState.placement.active ? uiState.placement : null;
       renderUiStateObj.hoverWorld = hoverWorld;
       renderUiStateObj.modalOpen = modalOpen;
+      // The canvas has no border or padding. Match clientWidth's integer
+      // CSS pixels without forcing layout between the render passes.
+      renderUiStateObj.canvasCssWidth = Math.round(cachedCanvasCssW);
       const alpha = uiState.paused ? 1 : clamp(accumulator / SIM_DT, 0, 1);
 
       let hasBreakingEvent = false;

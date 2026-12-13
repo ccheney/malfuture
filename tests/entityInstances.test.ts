@@ -48,6 +48,7 @@ interface InstanceBuffer {
   data: Float32Array;
   used: number;
 }
+
 interface Attribute {
   buffer: InstanceBuffer;
   stride: number;
@@ -229,6 +230,36 @@ function renderer(sourceIndexType = 5123) {
     },
   };
 }
+
+test('the outline pass uses the observed CSS width and preserves the standalone canvas fallback', () => {
+  const { ctx } = renderer();
+  let reads = 0;
+  Object.assign(ctx, {
+    canvas: {
+      get clientWidth() {
+        reads++;
+        return 640;
+      },
+    },
+  });
+  const sizes: number[][] = [];
+  Object.assign(ctx.programs.unitOutlineInstanced!._uniforms, { uOutlineRadiusNdc: 1 });
+  Object.assign(ctx.gl, { uniform2f: (_: unknown, x: number, y: number) => sizes.push([x, y]) });
+  const list = [item(1, mesh())];
+  for (const width of [640, 1280, 640]) {
+    entityPassMethods._drawUnitZoomOutlines.call(ctx, list, null, camera, 1, width);
+  }
+  assert.equal(reads, 0);
+  entityPassMethods._drawUnitZoomOutlines.call(ctx, list, null, camera, 1);
+  assert.equal(reads, 1);
+  assert.equal(sizes.length, 4);
+  assert.deepEqual(sizes[0], sizes[3]);
+  assert.deepEqual(
+    sizes[1].map((v) => v * 2),
+    sizes[3]
+  );
+  assert.deepEqual(sizes[2], sizes[3]);
+});
 
 test('outline indices preserve position bits across seams and allocate only on first outline use', () => {
   const vertices = new Float32Array(4 * 14 + 3).subarray(3);

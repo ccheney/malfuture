@@ -1737,7 +1737,8 @@ export const entityPassMethods = {
     drawList: RenderableItem[],
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike,
-    time: number
+    time: number,
+    cssWidth?: number
   ): void {
     if (drawList.length === 0 || !this.gbuffer?.rt1) return;
     const camH = camera.height ?? camera.eye?.[1] ?? 48;
@@ -1758,7 +1759,7 @@ export const entityPassMethods = {
     gl.disable(gl.CULL_FACE);
     setStandardAlphaBlend(gl);
 
-    const cssW = Math.max(1, this.canvas?.clientWidth || this.width);
+    const cssW = Math.max(1, cssWidth || this.canvas?.clientWidth || this.width);
     const dpr = clamp(this.width / cssW, 1.0, 3.0);
     const radiusPx = lerp(0.55, 2.85, zoomT) * dpr;
     const radNdcX = (radiusPx * 2.0) / Math.max(1, this.width);
