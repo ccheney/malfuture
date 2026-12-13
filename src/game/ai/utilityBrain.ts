@@ -13,7 +13,8 @@
 
 import { FACTIONS, resolveUnitDef } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
-import { DOCTRINES, DIRECTIVES, getWonderStageCost } from '../strategySystem.js';
+import { DOCTRINES, DIRECTIVES, MARKET_BASE_PRICE, getWonderStageCost } from '../strategySystem.js';
+import { vitrixRecovery } from './workforce.js';
 import { evaluateCrisisState, type AICrisisStage, type AICrisisState } from './crisisResponse.js';
 import { getSiegeProtocolDirective } from './modeAdapters.js';
 import type { AIInfluenceMap } from './influenceMap.js';
@@ -1384,10 +1385,15 @@ export class AIUtilityBrain {
       const creditBuyFloor = ddActive ? 1600 : siegeRole ? 1150 : 1400;
       const alloySellFloor = ddActive ? 1600 : siegeRole === 'defender' ? 1100 : 800;
       const emergencyRefSell = Boolean(nom?.active && nom.hasYard && !hasRefinery && credits < 2000 && alloy >= 300);
+      const recovery = !crisisActive && vitrixRecovery(sim, this.teamId, myBuildings, this._getOwnUnits(sim, snap));
+      const processing = teamState.vtxProcessRate ? (teamState.rawVtx ?? 0) : 0;
+      const shortfall = recovery ? Math.max(0, recovery.credits - credits - processing) : 0;
+      const price = sim.strategy?.marketPrice || MARKET_BASE_PRICE;
+      const sale = Math.min(350, Math.ceil((shortfall * 100) / price));
       const crisisSellAlloy = Boolean(crisisActive && alloy >= 250 && credits < 600 && credits < creditCap - 100);
       const crisisBuyAlloy = Boolean(crisisActive && credits >= 900 && alloy < 220 && alloy < alloyCap - 40);
-      if (emergencyRefSell || crisisSellAlloy) {
-        const sellAlloy = Math.min(crisisSellAlloy ? 400 : 350, Math.max(120, Math.round((alloy - 100) * 0.6)));
+      if (emergencyRefSell || crisisSellAlloy || (sale > 0 && alloy >= sale)) {
+        const sellAlloy = sale || Math.min(crisisSellAlloy ? 400 : 350, Math.max(120, Math.round((alloy - 100) * 0.6)));
         if (sim.executeNetCommand(this.teamId, 'tradeMarket', { action: 'sell_alloy', amount: sellAlloy })) {
           actions.marketTrade = { action: 'sell_alloy', amount: sellAlloy };
           this._marketCooldown = crisisSellAlloy ? 5.0 : 6.0;
@@ -1400,9 +1406,14 @@ export class AIUtilityBrain {
         }
       } else if (
         !(nom?.active && (goal.shouldRelocate || !hasRefinery)) &&
+        !recovery &&
         credits > creditBuyFloor &&
         alloy < alloyBuyFloor &&
-        alloy < alloyCap - 40
+        alloy < alloyCap - 40 &&
+        // Keep the opening credits for the first smelter and its included crawler.
+        (sim.gameMode !== 'skirmish' ||
+          !isHighMacroDiff ||
+          myBuildings.some((b) => (b.type === 'extractor' || b.type === 'factory') && (b.buildProgress ?? 1) >= 1))
       ) {
         const spendCap = ddActive ? 800 : 500;
         const spendVtx = Math.min(spendCap, Math.max(200, Math.round((credits - 900) * 0.5)));

@@ -484,6 +484,7 @@ export interface AISimulationLike {
   } | null;
   pathfinder?: {
     buildingGrid?: Uint8Array;
+    hasLineOfSight?: (ax: number, az: number, bx: number, bz: number, options: { teamId: number }) => boolean;
     isWorldWalkable?: (wx: number, wz: number, opts?: { teamAlliance?: number; movementClass?: string }) => boolean;
   } | null;
   relics?: {
@@ -598,6 +599,7 @@ export interface AISimulationLike {
     skydropCooldowns?: Record<number, number>;
   } | null;
   strategy?: {
+    marketPrice?: number;
     ugvPatrol?: { isOnPatrol: (unitId: number) => boolean };
     doctrines?: Record<number, unknown>;
     directives?: Record<number, { activeTimer: number; cooldownTimer: number } | undefined>;
