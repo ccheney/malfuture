@@ -217,7 +217,17 @@ function isAsphaltTile(
   return biomes[idx] === BIOME.ASPHALT && walkGrid[idx] === 1 && buildingGrid[idx] === 0 && !occupied[idx];
 }
 
-const _dirtyAmbientMaskCache = new WeakMap<Simulation, { maskRef: Uint8Array; tiles: Int32Array; count: number }>();
+// Track one center per ground unit. An overlapping footprint can be cleared
+// twice because the entire previous tick is erased before any new writes.
+const _dirtyAmbientMaskCache = new WeakMap<Simulation, { maskRef: Uint8Array; centers: Uint32Array; count: number }>();
+
+function markTrafficFootprint(mask: Uint8Array, center: number, value: 0 | 1): void {
+  mask[center] = value;
+  mask[center - 1] = value;
+  mask[center + 1] = value;
+  mask[center - MAP_SIZE] = value;
+  mask[center + MAP_SIZE] = value;
+}
 
 export const cityAmbientMethods = {
   _initAmbientCity(this: Simulation): void {
@@ -726,42 +736,34 @@ export const cityAmbientMethods = {
     const rng = this._ambientRng;
     const unitMask = this._ambientUnitMask;
 
-    // Clear only tiles stamped last tick (per Simulation instance, plus fallback full zero if mask instance changed)
+    // For very large formations a single fill is cheaper than extending
+    // the scratch list. The limit only affects how the next tick clears.
     let dirtyState = _dirtyAmbientMaskCache.get(this);
     if (!dirtyState) {
-      dirtyState = { maskRef: unitMask, tiles: new Int32Array(MAP_SIZE * MAP_SIZE), count: 0 };
+      dirtyState = { maskRef: unitMask, centers: new Uint32Array(512), count: 0 };
       _dirtyAmbientMaskCache.set(this, dirtyState);
       unitMask.fill(0);
-    } else if (dirtyState.maskRef !== unitMask) {
+    } else if (dirtyState.maskRef !== unitMask || dirtyState.count > dirtyState.centers.length) {
       unitMask.fill(0);
       dirtyState.maskRef = unitMask;
-      dirtyState.count = 0;
     } else {
       for (let k = 0; k < dirtyState.count; k++) {
-        unitMask[dirtyState.tiles[k]] = 0;
+        markTrafficFootprint(unitMask, dirtyState.centers[k], 0);
       }
-      dirtyState.count = 0;
     }
-    const stampMask = (idx: number): void => {
-      if (unitMask[idx] === 0) {
-        unitMask[idx] = 1;
-        if (dirtyState.count < dirtyState.tiles.length) {
-          dirtyState.tiles[dirtyState.count++] = idx;
-        }
-      }
-    };
+    const centers = dirtyState.centers;
+    let count = 0;
     for (let uIdx = 0; uIdx < this.units.length; uIdx++) {
       const u = this.units[uIdx];
       if (!u || u.hp <= 0 || u.flying) continue;
       const utx = clamp(Math.floor(u.x / TILE_SIZE), 1, MAP_SIZE - 2);
       const utz = clamp(Math.floor(u.z / TILE_SIZE), 1, MAP_SIZE - 2);
       const base = utz * MAP_SIZE + utx;
-      stampMask(base);
-      stampMask(base - 1);
-      stampMask(base + 1);
-      stampMask(base - MAP_SIZE);
-      stampMask(base + MAP_SIZE);
+      if (count < centers.length) centers[count] = base;
+      count++;
+      markTrafficFootprint(unitMask, base, 1);
     }
+    dirtyState.count = count;
 
     stepHoverTraffic(this, dt);
     stepGroundTraffic(this, dt);

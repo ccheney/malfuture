@@ -29,6 +29,33 @@ test('match comparisons keep run pairs intact across outliers, ties and zero bas
   assert.throws(() => summarizePairs([1], [NaN]));
 });
 
+test('traffic footprints clear overlaps, replacement masks and oversized formations', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const ground = { ...must(sim.units[0]), x: 0, z: 0, hp: 1, flying: false };
+  const far = { ...ground, x: MAP_SIZE * TILE_SIZE, z: MAP_SIZE * TILE_SIZE };
+  const step = (...centers: number[]) => {
+    const expected = new Uint8Array(MAP_SIZE * MAP_SIZE);
+    for (const index of centers) {
+      for (const offset of [0, 1, -1, MAP_SIZE, -MAP_SIZE]) expected[index + offset] = 1;
+    }
+    sim._updateAmbientCity(0.05);
+    assert.deepEqual(sim._ambientUnitMask, expected);
+  };
+  const nearCenter = MAP_SIZE + 1;
+  const farCenter = MAP_SIZE * MAP_SIZE - MAP_SIZE - 2;
+  sim.units = [ground, { ...ground, x: 2 * TILE_SIZE }];
+  step(nearCenter, nearCenter + 1);
+  sim.units = [far, { ...ground, flying: true }, { ...ground, hp: 0 }];
+  step(farCenter);
+  sim._ambientUnitMask = new Uint8Array(MAP_SIZE * MAP_SIZE).fill(1);
+  sim.units = [...Array.from({ length: 512 }, () => ground), far];
+  step(nearCenter, farCenter);
+  sim.units = [ground];
+  step(nearCenter);
+  sim.units = [];
+  step();
+});
+
 test('crystal patches retain historical rows and remove depleted roots without changing the terrain channels', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   const cs = sim.crystalSim;
