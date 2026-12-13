@@ -242,8 +242,7 @@ export class Pathfinder {
   propGrid: Uint8Array;
   _gScore: Float32Array;
   _cameFrom: Int32Array;
-  _openStamp: Uint32Array;
-  _closedStamp: Uint32Array;
+  _visitStamp: Uint16Array;
   _stamp: number;
   _heap: MinHeap;
   _gridVersion: number;
@@ -263,9 +262,8 @@ export class Pathfinder {
     // Pre-allocated A* scratch buffers (stamp-based, zero per-query allocations)
     this._gScore = new Float32Array(N);
     this._cameFrom = new Int32Array(N);
-    this._openStamp = new Uint32Array(N);
-    this._closedStamp = new Uint32Array(N);
-    this._stamp = 1;
+    this._visitStamp = new Uint16Array(N);
+    this._stamp = 0;
     this._heap = new MinHeap();
     this._gridVersion = 1;
   }
@@ -764,20 +762,22 @@ export class Pathfinder {
     }
 
     if (prior) prior.stamp = 0; // The scratch predecessor buffer is about to be overwritten.
-    this._stamp = (this._stamp + 1) >>> 0;
+    // Two consecutive values per search. Open is odd, closed is even,
+    // and every earlier search is below both until we clear on wrap.
+    this._stamp = (this._stamp + 2) & 0xfffe;
     if (this._stamp === 0) {
-      this._openStamp.fill(0);
-      this._closedStamp.fill(0);
-      this._stamp = 1;
+      this._visitStamp.fill(0);
+      this._stamp = 2;
     }
-    const stamp = this._stamp;
+    const open = this._stamp - 1;
+    const closed = this._stamp;
 
     const heap = this._heap;
     heap.clear();
 
     this._gScore[startIdx] = 0;
     this._cameFrom[startIdx] = -1;
-    this._openStamp[startIdx] = stamp;
+    this._visitStamp[startIdx] = open;
     heap.push(startIdx, octileHeuristic(sx, sz, gx, gz));
 
     let found = false;
@@ -796,7 +796,7 @@ export class Pathfinder {
         // Rule out only proven disconnections. Overestimating reachability
         // just gives a looser bound and A* continues in its original order.
         partialBound = closestPossibleDistance(gx, gz, (idx, x, z) => {
-          if (this._openStamp[idx] === stamp) return true;
+          if (this._visitStamp[idx] >= open) return true;
           return (
             this._isTileWalkableFast(x, z, teamAlliance, moveCode, teamId) &&
             // Cap the work on maps filled with many small islands. Further
@@ -805,7 +805,7 @@ export class Pathfinder {
               !this.sealedGoal(startIdx, idx, teamAlliance, moveCode, teamId))
           );
         });
-        if (closestH === partialBound && this._closedStamp[closestIdx] === stamp) {
+        if (closestH === partialBound && this._visitStamp[closestIdx] === closed) {
           return this._tracePath(startIdx, closestIdx, smooth, resolvedOpts);
         }
       }
@@ -819,8 +819,8 @@ export class Pathfinder {
       if (curIdx === closestIdx && closestH === partialBound) {
         return this._tracePath(startIdx, closestIdx, smooth, resolvedOpts);
       }
-      if (this._closedStamp[curIdx] === stamp) continue;
-      this._closedStamp[curIdx] = stamp;
+      if (this._visitStamp[curIdx] === closed) continue;
+      this._visitStamp[curIdx] = closed;
 
       const cx = curIdx % MAP_SIZE;
       const cz = (curIdx - cx) / MAP_SIZE;
@@ -839,18 +839,19 @@ export class Pathfinder {
         if (i < 4 && (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE)) continue;
 
         const nIdx = nz * MAP_SIZE + nx;
-        if (i >= 4 && this._closedStamp[nIdx] === stamp) continue;
+        const state = this._visitStamp[nIdx];
+        if (i >= 4 && state === closed) continue;
 
         // Every tile already opened during this search is walkable for the
         // same team and movement class. Height clearance still depends on the edge.
-        const opened = this._openStamp[nIdx] === stamp;
+        const opened = state >= open;
         if (!opened && !this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
         // A non-finite height fails the same positive step test as line of sight.
         if (checkHeight && biomes[nIdx] !== RAMP && !(Math.abs(heights[nIdx] - height) <= GROUND_STEP_THRESHOLD))
           continue;
         if (i < 4) {
           cardinalOk |= 1 << i;
-          if (this._closedStamp[nIdx] === stamp) continue;
+          if (state === closed) continue;
         }
 
         const cost = NB_COST[i];
@@ -859,7 +860,7 @@ export class Pathfinder {
         if (!opened || tentativeG < this._gScore[nIdx]) {
           this._cameFrom[nIdx] = curIdx;
           this._gScore[nIdx] = tentativeG;
-          this._openStamp[nIdx] = stamp;
+          this._visitStamp[nIdx] = open;
           const h = octileHeuristic(nx, nz, gx, gz);
           if (h < closestH) {
             closestH = h;
@@ -871,14 +872,14 @@ export class Pathfinder {
     }
 
     if (!found) {
-      const visited = prior?.visited ?? new Uint8Array(this._closedStamp.length);
-      for (let i = 0; i < visited.length; i++) visited[i] = this._closedStamp[i] === stamp ? 1 : 0;
+      const visited = prior?.visited ?? new Uint8Array(this._visitStamp.length);
+      for (let i = 0; i < visited.length; i++) visited[i] = this._visitStamp[i] === closed ? 1 : 0;
       exhaustedSearches.set(this, {
         visited,
         teamAlliance,
         teamId,
         moveCode,
-        stamp,
+        stamp: closed,
         start: startIdx,
         goal: goalIdx,
         closest: closestIdx,

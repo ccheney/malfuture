@@ -298,6 +298,28 @@ test('A* heap preserves tie order for siblings and replacement nodes at float pr
   assert.deepEqual(popOrder([0, 1.00000001, 1, 0.2, 4, 2, -1, 1, 1.0000000001]), [6, 0, 3, 2, 7, 1, 8, 5, 4]);
 });
 
+test('A* clears both open and closed markers when the search counter rolls over', () => {
+  const pf = new Pathfinder({
+    walkGrid: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(1),
+    worldToTile: (tx, tz) => ({ tx, tz }),
+    tileToWorld: (x, z) => ({ x, z }),
+  });
+  pf.setBuildingFootprint(13, 7, 1, 9);
+  const find = () => pf.findPath(10, 11, 20, 11, { smooth: false });
+  const reference = find();
+  assert.ok(reference.length > 11);
+  pf._stamp = 0xfffc;
+  assert.deepEqual(find(), reference);
+  assert.equal(pf._stamp, 0xfffe);
+  // Stale first-generation marks must not suppress a detour on reuse.
+  pf._visitStamp.fill(2);
+  pf._visitStamp.fill(1, 0, MAP_SIZE * 10);
+  pf._gScore.fill(0);
+  assert.deepEqual(find(), reference);
+  assert.equal(pf._stamp, 2);
+  assert.equal(pf._visitStamp[0], 0);
+});
+
 test('exhausted searches preserve partial path choice and invalidate when an obstacle opens', () => {
   const grid = new Uint8Array(MAP_SIZE * MAP_SIZE);
   for (let z = 1; z < 32; z++) grid.fill(1, z * MAP_SIZE + 1, z * MAP_SIZE + 40);
@@ -408,7 +430,7 @@ test('long orders reject enclosed goals early without changing partial paths or 
   pf.gateTeamGrid[gate] = 1;
   const order = { teamAlliance: 2, smooth: false };
   assert.deepEqual(pf.findPath(2, 96, 96, 96, order), []);
-  assert.ok(pf._closedStamp.filter((stamp) => stamp === pf._stamp).length < 100, 'avoid exhausting the open board');
+  assert.ok(pf._visitStamp.filter((stamp) => stamp === pf._stamp).length < 100, 'avoid exhausting the open board');
   const partial = pf.findPath(2, 96, 96, 96, { ...order, allowPartial: true });
   assert.deepEqual(partial.at(-1), { tx: 94, tz: 96 });
   assert.deepEqual(pf.findPath(2, 96, 96, 96, { teamAlliance: 1 }).at(-1), { tx: 96, tz: 96 });
@@ -433,7 +455,7 @@ test('partial orders skip adjacent sealed pockets but preserve the original path
     route,
     Array.from({ length: 88 }, (_, i) => ({ tx: i + 5, tz: 96 }))
   );
-  assert.ok(pf._closedStamp.filter((stamp) => stamp === pf._stamp).length < 500);
+  assert.ok(pf._visitStamp.filter((stamp) => stamp === pf._stamp).length < 500);
   pf.setBuildingFootprint(93, 96, 1, 1, false);
   assert.deepEqual(pf.findPath(5, 96, 96, 96, opts).at(-1), { tx: 94, tz: 96 });
   pf.setBuildingFootprint(95, 96, 1, 1, false);
