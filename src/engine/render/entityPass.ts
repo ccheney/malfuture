@@ -418,6 +418,8 @@ function prepareEntityFrame(
       material[outline + 3] = item.objectId;
     }
     const parts = item.model.parts;
+    let batches = frame.byRig.get(parts);
+    if (!batches) frame.byRig.set(parts, (batches = []));
     for (let j = 0; j < parts.length; j++) {
       const m = matrices[j];
       if (!m) continue;
@@ -431,10 +433,11 @@ function prepareEntityFrame(
         continue;
       }
       const visible = views && geometry.bounds ? visiblePartPasses(views, geometry.bounds, m, flags) : flags;
-      let batch = map.get(geometry);
-      if (!batch) {
-        batch = new EntityPartBatch(geometry);
+      let batch = batches[j];
+      if (batch?.part !== geometry) {
+        batch = map.get(geometry) ?? new EntityPartBatch(geometry);
         map.set(geometry, batch);
+        batches[j] = batch;
       }
       const row = frame.append(batch, flags, visible);
       if (row < 0) continue;

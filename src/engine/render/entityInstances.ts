@@ -205,6 +205,9 @@ interface Fallback {
 
 export class EntityFrame {
   readonly material = new Float32Array(ENTITY_INSTANCE_FLOATS - ENTITY_SHADOW_STRIDE_FLOATS);
+  // The same rig can appear hundreds of times. Keep these indices local to
+  // the renderer so two contexts can use the same models with different VAOs.
+  readonly byRig = new WeakMap<ModelPartLike[], EntityPartBatch[]>();
   private seq = 0;
   private consumed = 0;
   private list?: RenderableItem[];

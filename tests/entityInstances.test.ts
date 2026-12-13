@@ -318,6 +318,30 @@ test('only cargo gets the load tint, and reusing material storage clears the pre
   assert.deepEqual(uploads[0].slice(24, 27), new Float32Array([1, 1, 1]));
 });
 
+test('rig batch lookups stay local to the renderer and follow geometry replacement', () => {
+  const a = renderer(),
+    b = renderer();
+  const geometry = mesh();
+  const unit = item(5, { ...geometry, _batchGeometry: geometry });
+  a.frame([unit]);
+  b.frame([unit]);
+  assert.equal(a.uploads.length, 1);
+  assert.equal(b.uploads.length, 1);
+  unit.model.parts[0]._batchGeometry = mesh(15);
+  a.frame([unit]);
+  assert.deepEqual(
+    a.draws.map((draw) => draw.indices),
+    [15, 15, 15]
+  );
+  unit.model.parts[0]._batchGeometry = geometry;
+  a.frame([unit]);
+  assert.deepEqual(
+    a.draws.map((draw) => draw.indices),
+    [6, 6, 6]
+  );
+  assert.equal(a.uploads.length, 0);
+});
+
 test('mixed visibility preserves the first geometry and row order independently in each pass', () => {
   const { frame, draws, ensured, uploads } = renderer();
   const a = mesh(6),
