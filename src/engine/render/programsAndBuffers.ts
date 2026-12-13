@@ -1333,6 +1333,7 @@ export interface RendererContext
   _lastCraterTexVersion: number;
   _lastSnowTrackVersion: number;
   _lastInfluenceSim: unknown;
+  _lastInfluenceRevision?: number;
   _lastCraterHeatRefresh: number;
   _lastFogRef: unknown;
   _lastRootRef: unknown;

@@ -19,6 +19,7 @@ import { CRYSTAL_NONE } from '../crystalSim.js';
 import type { PlacementFailureReason } from '../types.js';
 import type { InfluenceSource, SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import { PROP_HASH_CELL, isUrbanBuildingProp } from './propsAndCraters.js';
+import { publishInfluenceField } from './textureChanges.js';
 import {
   forEachFootprintTile,
   forEachIntactPropInCellRange,
@@ -147,10 +148,6 @@ export const placementMethods = {
     const field = this.influenceField;
     const sources = this.getInfluenceSources(this.localTeam ?? 0);
     field.fill(0);
-    if (sources.length === 0) {
-      this.influenceDirty = true;
-      return;
-    }
     const sCount = sources.length;
     for (let s = 0; s < sCount; s++) {
       const src = sources[s];
@@ -184,7 +181,7 @@ export const placementMethods = {
         }
       }
     }
-    this.influenceDirty = true;
+    publishInfluenceField(this);
   },
 
   getWallTier(this: Simulation, team: number): number {

@@ -4,6 +4,7 @@
  */
 
 import { visitTerrainChanges } from '../../game/sim/terrainChanges.js';
+import { influenceFieldRevision } from '../../game/sim/textureChanges.js';
 import { uploadBufferSlice } from './partBatchPool.js';
 import { uploadMapRect } from './mapTextureUpload.js';
 import { drawTerrainRelief } from './terrainRelief.js';
@@ -698,7 +699,10 @@ export const terrainPassMethods = {
     const hasFreshCraters = craters.length > 0 && simTime - (craters[craters.length - 1]?.bornAt ?? -99) < 24.0;
     const heatTick = hasFreshCraters && simTime - this._lastCraterHeatRefresh >= 1.5;
 
-    const infDirty = Boolean(sim.influenceDirty) || sim !== this._lastInfluenceSim;
+    const revision = influenceFieldRevision(sim.influenceField);
+    const infDirty =
+      sim !== this._lastInfluenceSim ||
+      (revision === undefined ? Boolean(sim.influenceDirty) : revision !== this._lastInfluenceRevision);
     const craterDirty = sim.terrainVersion !== undefined && sim.terrainVersion !== this._lastCraterTexVersion;
 
     if (!infDirty && !craterDirty && !heatTick) return;
@@ -746,10 +750,7 @@ export const terrainPassMethods = {
     }
 
     this._uploadMapTex(this.influenceTex, pix, size, size);
-    if (infDirty) {
-      sim.influenceDirty = false;
-      sim._influenceVersion = (sim._influenceVersion || 0) + 1;
-    }
+    this._lastInfluenceRevision = revision;
     this._lastInfluenceSim = sim;
     if (sim.terrainVersion !== undefined) {
       this._lastCraterTexVersion = sim.terrainVersion;

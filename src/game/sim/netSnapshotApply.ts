@@ -677,6 +677,9 @@ export const netSnapshotApplyMethods = {
     // their new owners before influence, sleepers and strategy read them.
     this._rebuildEntityIndexMaps();
     if (localInfluenceChanged) {
+      // Invalidate guest source and district tint caches on receipt, even
+      // when multiple snapshots arrive between frames.
+      this._influenceVersion++;
       this._rebuildInfluenceField();
     }
 

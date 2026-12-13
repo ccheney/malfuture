@@ -4,6 +4,7 @@
  * alert ping rings, and live white camera frustum trapezoid.
  */
 import { vortex, meteor, METEORS, fieldProgress } from '../game/sim/fieldDisasters.js';
+import { influenceFieldRevision } from '../game/sim/textureChanges.js';
 import type { GauntletCheckpoint, GauntletObjective, SimulationLike, WaveSurvivalSnapshot } from '../game/types.js';
 import { traceOrderTicks } from './unitGlints.js';
 import { satScanField } from '../engine/render/satScan.js';
@@ -1346,8 +1347,12 @@ export class MinimapController {
     // Unified Base Influence Frontier contour (subtle unless actively placing a structure; hidden in ALL MAP observer view)
     const infField = !ignoreFog && playerTeam >= 0 ? sim.influenceField : null;
     if (infField && infField.length >= MAP_SIZE * MAP_SIZE) {
-      const infVer = sim._influenceVersion ?? (sim.buildings?.length || 0);
-      const needsInfRebuild = this._lastInfSim !== sim || this._lastInfVer !== infVer || Boolean(sim.influenceDirty);
+      const revision = influenceFieldRevision(infField);
+      const infVer = revision ?? sim._influenceVersion ?? (sim.buildings?.length || 0);
+      const needsInfRebuild =
+        this._lastInfSim !== sim ||
+        this._lastInfVer !== infVer ||
+        (revision === undefined && Boolean(sim.influenceDirty));
 
       if (needsInfRebuild) {
         const iData32 = this._influenceImage32;

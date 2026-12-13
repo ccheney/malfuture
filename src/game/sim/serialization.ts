@@ -51,6 +51,7 @@ import type {
   Simulation,
 } from '../simulation.js';
 import { createTeamState } from './economy.js';
+import { publishInfluenceField } from './textureChanges.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
@@ -906,7 +907,7 @@ export const serializationMethods = {
     this.fog?.syncTexData?.();
     for (const f of (this.teamFogs || []) as Array<{ syncTexData?: () => void } | null>) f?.syncTexData?.();
     this.crystalSim?.rebuildRenderData?.();
-    this.influenceDirty = true;
+    publishInfluenceField(this);
     self.propsDirty = true;
     self._minimapDirty = true;
     this.terrainFullDirty = true;
