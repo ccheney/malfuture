@@ -56,6 +56,39 @@ test('traffic footprints clear overlaps, replacement masks and oversized formati
   step();
 });
 
+test('traffic targets stay on the current or adjacent tile across portals, reversals and respawns', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 1337, enableAI: false });
+  const adjacent = (c: (typeof sim.groundTraffic)[number]) => Math.abs(c.nextTx - c.tx) + Math.abs(c.nextTz - c.tz);
+  assert.ok(sim.groundTraffic.every((c) => adjacent(c) <= 1));
+  const car = must(sim.groundTraffic.find((c) => adjacent(c) === 1));
+  const other = must(sim.groundTraffic.find((c) => adjacent(c) === 1 && Math.abs(c.tx - car.tx) > 10));
+  sim.groundTraffic = [car];
+  sim.units.length = 0;
+  sim.map.biomes.fill(BIOME.DIRT);
+  sim.pathfinder.buildingGrid.fill(0);
+  for (const c of [car, other]) {
+    sim.map.biomes[c.tz * MAP_SIZE + c.tx] = BIOME.ASPHALT;
+    sim.map.biomes[c.nextTz * MAP_SIZE + c.nextTx] = BIOME.ASPHALT;
+  }
+  // Arrive at a dead end with just one possible destination portal.
+  const from = { tx: car.nextTx, tz: car.nextTz };
+  const to = { tx: other.tx, tz: other.tz };
+  Object.assign(sim.map, { edgePortals: [from, to] });
+  car.laneOffset = 0.75;
+  car.x = (from.tx + 0.5) * TILE_SIZE - (from.tz - car.tz) * car.laneOffset;
+  car.z = (from.tz + 0.5) * TILE_SIZE + (from.tx - car.tx) * car.laneOffset;
+  sim._updateAmbientCity(0.05);
+  assert.deepEqual([car.tx, car.tz, car.nextTx, car.nextTz], [to.tx, to.tz, other.nextTx, other.nextTz]);
+  sim.pathfinder.buildingGrid[car.nextTz * MAP_SIZE + car.nextTx] = 1;
+  sim._updateAmbientCity(0.05);
+  assert.deepEqual([car.tx, car.tz, car.nextTx, car.nextTz], [other.nextTx, other.nextTz, to.tx, to.tz]);
+  car.alive = false;
+  car.respawnTimer = 0;
+  sim._updateAmbientCity(0.05);
+  assert.equal(car.alive, true);
+  assert.ok(adjacent(car) <= 1);
+});
+
 test('crystal patches retain historical rows and remove depleted roots without changing the terrain channels', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   const cs = sim.crystalSim;

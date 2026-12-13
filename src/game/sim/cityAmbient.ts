@@ -17,6 +17,8 @@ export const ROAD_WEIGHT_ARTERIAL = 4;
 export const ROAD_WEIGHT_DISTRICT = 5;
 export const ROAD_WEIGHT_HIGHWAY = 18;
 
+// A car's target is its current tile or one cardinal step away. Portals
+// replace both tiles together, and reversing only swaps the pair.
 const CARDINAL_DIRS: ReadonlyArray<[number, number]> = [
   [1, 0],
   [-1, 0],
@@ -551,8 +553,8 @@ export const cityAmbientMethods = {
       speed: number,
       colorStyle: number
     ): void => {
-      const dtx = Math.sign(nextTx - tx);
-      const dtz = Math.sign(nextTz - tz);
+      const dtx = nextTx - tx;
+      const dtz = nextTz - tz;
       const wx = clamp((tx + 0.5 + dtx * stagger) * TILE_SIZE - dtz * laneOffset, 2.0, WORLD_SIZE - 2.0);
       const wz = clamp((tz + 0.5 + dtz * stagger) * TILE_SIZE + dtx * laneOffset, 2.0, WORLD_SIZE - 2.0);
       this.groundTraffic.push({
@@ -622,8 +624,8 @@ export const cityAmbientMethods = {
 
       // Spawn small highway convoy followers on major highway corridors
       if (i + 1 < groundCount && tileWeight >= ROAD_WEIGHT_HIGHWAY && isRoadTile(nextTx, nextTz) && rng.next() < 0.35) {
-        const dtx = Math.sign(nextTx - tx);
-        const dtz = Math.sign(nextTz - tz);
+        const dtx = nextTx - tx;
+        const dtz = nextTz - tz;
         const aheadTx = nextTx + dtx;
         const aheadTz = nextTz + dtz;
         const followNextTx = isRoadTile(aheadTx, aheadTz) ? aheadTx : nextTx;
@@ -927,8 +929,8 @@ function stepGroundTraffic(sim: Simulation, dt: number): void {
             break;
           }
         }
-        const dtx = Math.sign(car.nextTx - car.tx);
-        const dtz = Math.sign(car.nextTz - car.tz);
+        const dtx = car.nextTx - car.tx;
+        const dtz = car.nextTz - car.tz;
         const laneOff = car.laneOffset ?? GROUND_LANE_OFFSET;
         car.x = clamp((rtx + 0.5) * TILE_SIZE - dtz * laneOff, 2.0, WORLD_SIZE - 2.0);
         car.z = clamp((rtz + 0.5) * TILE_SIZE + dtx * laneOff, 2.0, WORLD_SIZE - 2.0);
@@ -969,8 +971,8 @@ function stepGroundTraffic(sim: Simulation, dt: number): void {
       continue;
     }
 
-    const dirX = Math.sign(car.nextTx - car.tx);
-    const dirZ = Math.sign(car.nextTz - car.tz);
+    const dirX = car.nextTx - car.tx;
+    const dirZ = car.nextTz - car.tz;
     const laneOff = car.laneOffset ?? GROUND_LANE_OFFSET;
     const targetX = clamp((car.nextTx + 0.5) * TILE_SIZE - dirZ * laneOff, 2.0, WORLD_SIZE - 2.0);
     const targetZ = clamp((car.nextTz + 0.5) * TILE_SIZE + dirX * laneOff, 2.0, WORLD_SIZE - 2.0);
