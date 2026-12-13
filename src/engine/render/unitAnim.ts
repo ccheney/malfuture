@@ -202,6 +202,17 @@ function poseFeed(out: Float32Array, base: Float32Array, local: Float32Array, pa
 
 const ORIGIN = [0, 0, 0];
 /** Normalized models cache their parent references. The array lookup also handles raw preview meshes. */
+export function resolvePartParent(part: ModelPartLike, parts?: ModelPartLike[] | null): ModelPartLike | null {
+  if (!part.parent) return null;
+  if (part._parentPart !== undefined) return part._parentPart;
+  if (parts) {
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i].role === part.parent) return parts[i];
+    }
+  }
+  return null;
+}
+
 export function composeUnitPart(
   out: Float32Array,
   root: Float32Array,
@@ -215,12 +226,24 @@ export function composeUnitPart(
 ): void {
   let base = root;
   if (part.parent && depth < 6) {
-    const parent = part._parentPart === undefined ? parts?.find((p) => p.role === part.parent) : part._parentPart;
+    const parent = resolvePartParent(part, parts);
     if (parent) {
       composeUnitPart(out, root, local, parent, u, pose, sm, parts, depth + 1);
       base = out;
     }
   }
+  applyUnitJoint(out, base, local, part, u, pose, sm);
+}
+
+export function applyUnitJoint(
+  out: Float32Array,
+  base: Float32Array,
+  local: Float32Array,
+  part: ModelPartLike,
+  u: RenderEntityData,
+  pose: UnitPose,
+  sm: UnitSecondaryMotion
+): void {
   const r = part.role || 'body';
   if (part.feedPath) {
     poseFeed(out, base, local, part, pose);

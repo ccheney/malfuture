@@ -7,7 +7,7 @@ import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
 import { entityPassMethods } from '../src/engine/render/entityPass.js';
 import { CAMERA_DEFAULTS, RTSCamera } from '../src/engine/camera.js';
 import { Mat4, projectToScreen } from '../src/engine/math.js';
-import { getUnitVisualScale } from '../src/engine/render/programsAndBuffers.js';
+import { getUnitVisualScale, programsAndBuffersMethods } from '../src/engine/render/programsAndBuffers.js';
 import {
   cargoFraction,
   cargoTint,
@@ -515,6 +515,70 @@ test('the brake strip opens from the center when stopped and collapses inward at
   assert.equal(lights(4, 0.25).bar, 0);
   assert.equal(lights(0, 0.1, true).bar, 1);
   assert.equal(lights(3, 0.1, true).bar, 0);
+});
+
+test('a prepared joint agrees with raw rig traversal after its parent disappears or uses a different root', () => {
+  function draw(normalized: boolean) {
+    const ctx = {
+      ...entityPassMethods,
+      _modelMat: Mat4.create(),
+      _localPartMat: Mat4.create(),
+      _setupCrystalInstancing() {},
+      _rebuildPropBatches() {},
+      _setupAmbientBatches() {},
+      _setupDebrisBatches() {},
+    } as unknown as RendererContext;
+    const joint = (role: string, parent?: string): ModelPartLike => ({
+      role,
+      parent,
+      vao: {} as WebGLVertexArrayObject,
+      indexCount: 3,
+      pivot: [0.23, 0.8, -0.5],
+    });
+    const parts = [
+      joint('torso'),
+      joint('turret', 'torso'),
+      joint('barrel', 'turret'),
+      joint('radar', 'dish'),
+      joint('dish'),
+      joint('cargo'),
+      joint('beacon', 'cargo'),
+      joint('axle0', 'torso'),
+      joint('crystal', 'missing'),
+    ];
+    if (normalized) {
+      programsAndBuffersMethods.setModelLibrary.call(ctx, { units: { scout: { parts } } });
+      assert.deepEqual(
+        parts.map((p) => p._parentIndex),
+        [-1, 0, -1, -1, -1, -1, 5, 0, -1]
+      );
+    }
+    const item = {
+      model: { parts },
+      entity: { type: 'scout', id: 42, cargo: 12, turretYaw: 1, vx: 2, vz: 3 },
+      isBuilding: false,
+      wx: 10,
+      wy: 1.5,
+      wz: 8,
+      yaw: 0.34,
+      pitch: 0.07,
+      roll: -0.25,
+      sx: 0.62,
+      sy: 0.7,
+      sz: 0.68,
+    } as RenderableItem;
+    return [0, 1, 2].map((frame) => {
+      item.entity.cargo = frame === 1 ? 0 : 12;
+      item.model.independentSuspension = frame === 2;
+      item._matsReady = false;
+      entityPassMethods._ensurePartMats.call(ctx, item, frame / 60, null);
+      return item._partMats!.map((m) => m?.slice() ?? null);
+    });
+  }
+  const reference = draw(false);
+  assert.equal(reference[1][5], null);
+  assert.ok(reference[1][6]);
+  assert.deepEqual(draw(true), reference);
 });
 
 test('the lifted scout keeps both axle centers fixed to the road throughout a turn and stop', () => {

@@ -5,7 +5,16 @@
 
 import { prepareBreakups, resetStructureDebris } from './structuralDebris.js';
 import { disposeMeshSections } from './fractureMesh.js';
-import { composeUnitPart, sampleUnitPose, isCollecting, cargoTint, feedVisible, type UnitPose } from './unitAnim.js';
+import {
+  applyUnitJoint,
+  composeUnitPart,
+  resolvePartParent,
+  sampleUnitPose,
+  isCollecting,
+  cargoTint,
+  feedVisible,
+  type UnitPose,
+} from './unitAnim.js';
 import { prepareSwarmFlight } from './swarmFlight.js';
 import { frameViews } from './propCulling.js';
 import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
@@ -149,6 +158,7 @@ const GRANDPARENT_TF_SCRATCH: BuildingPartTransform = {
 };
 
 const _gpTmpMat = Mat4.create();
+const ORIGIN = [0, 0, 0];
 const groundedAxles = Mat4.create();
 
 function computeUnitBodyMotion(
@@ -652,19 +662,16 @@ export const entityPassMethods = {
       composeUnitPart(out, parentMat, this._localPartMat, part, entity, pose, sm, allParts);
       return;
     }
-    const pivot = part.pivot || [0, 0, 0];
+    const pivot = part.pivot || ORIGIN;
     computeBuildingPartTransform(part, entity, sim, time, liveTelemetryAllowed, PART_TF_SCRATCH, drive);
     const { rx, ry, rz, tx, ty, tz, sx, sy, sz } = PART_TF_SCRATCH;
-    const [px, py, pz] = pivot;
-    if (part.parent && (part._parentPart !== undefined || allParts)) {
-      const parentPart =
-        part._parentPart !== undefined
-          ? part._parentPart
-          : allParts
-            ? (allParts.find((p) => p.role === part.parent) ?? null)
-            : null;
+    const px = pivot[0],
+      py = pivot[1],
+      pz = pivot[2];
+    if (part.parent) {
+      const parentPart = resolvePartParent(part, allParts);
       if (parentPart) {
-        const pPivot = parentPart.pivot || [0, 0, 0];
+        const pPivot = parentPart.pivot || ORIGIN;
         const tmpA = this._tmpMatA;
         const tmpB = this._tmpMatB;
         const tmpC = this._tmpMatC;
@@ -681,15 +688,10 @@ export const entityPassMethods = {
           PARENT_TF_SCRATCH.sy,
           PARENT_TF_SCRATCH.sz
         );
-        if (parentPart.parent && (parentPart._parentPart !== undefined || allParts)) {
-          const gpPart =
-            parentPart._parentPart !== undefined
-              ? parentPart._parentPart
-              : allParts
-                ? (allParts.find((p) => p.role === parentPart.parent) ?? null)
-                : null;
+        if (parentPart.parent) {
+          const gpPart = resolvePartParent(parentPart, allParts);
           if (gpPart) {
-            const gpPivot = gpPart.pivot || [0, 0, 0];
+            const gpPivot = gpPart.pivot || ORIGIN;
             computeBuildingPartTransform(
               gpPart,
               entity,
@@ -750,7 +752,6 @@ export const entityPassMethods = {
 
     let sm: UnitSecondaryMotion | null = null;
     let unitPose: UnitPose | undefined;
-    let stateLower: string | null = null;
     let bodyRx = item.pitch || 0;
     let bodyRz = item.roll || 0;
     let bodyTy = item.wy;
@@ -762,7 +763,7 @@ export const entityPassMethods = {
             )?._unitMotion?.get(item.entity.id) ?? null)
           : null;
       sm = getUnitSecondaryMotion(item.entity, time, motionState, SEC_MOTION_SCRATCH);
-      stateLower = String(item.entity?.state || '').toLowerCase();
+      const stateLower = String(item.entity?.state || '').toLowerCase();
       const walkPhase = numVal(item.entity?.walkPhase, 0);
       const spd = motionState ? motionState.speed : Math.hypot(numVal(item.entity?.vx, 0), numVal(item.entity?.vz, 0));
       const moving = motionState
@@ -823,23 +824,33 @@ export const entityPassMethods = {
         pool[cursor] = out;
       }
       cursor++;
-      this._computePartMatrix(
-        out,
-        !item.isBuilding && item.model.independentSuspension && part.role?.startsWith('axle')
-          ? groundedAxles
-          : this._modelMat,
-        part,
-        item.entity,
-        item.isBuilding,
-        time,
-        sim,
-        parts,
-        sm,
-        stateLower,
-        liveTelemetry,
-        drive,
-        unitPose
-      );
+      if (unitPose && sm) {
+        const independent = item.model.independentSuspension;
+        const root = independent && part.role?.startsWith('axle') ? groundedAxles : this._modelMat;
+        const pi = part._parentIndex ?? -1;
+        // Skipped parents have a null slot. Axles may use a different root from the chassis.
+        const parent = !independent && pi >= 0 && pi < p && parts[pi] === part._parentPart ? pMats[pi] : null;
+        if (parent || !part.parent) {
+          applyUnitJoint(out, parent || root, this._localPartMat, part, item.entity, unitPose, sm);
+        } else {
+          composeUnitPart(out, root, this._localPartMat, part, item.entity, unitPose, sm, parts);
+        }
+      } else {
+        this._computePartMatrix(
+          out,
+          this._modelMat,
+          part,
+          item.entity,
+          item.isBuilding,
+          time,
+          sim,
+          parts,
+          null,
+          null,
+          liveTelemetry,
+          drive
+        );
+      }
       pMats[p] = out;
       // Cache only live, visible firing poses. The final matrix includes the
       // mount, extension, aim, suspension and recoil seen in this frame.

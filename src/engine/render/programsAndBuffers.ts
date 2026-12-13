@@ -177,6 +177,7 @@ export interface ModelPartLike {
   pivot?: [number, number, number] | number[];
   parent?: string | null;
   _parentPart?: ModelPartLike | null;
+  _parentIndex?: number;
   _batchGeometry?: UploadedMeshLike;
   bounds?: MeshBounds | null;
   vertices?: Float32Array | number[] | null;
@@ -2004,15 +2005,19 @@ export const programsAndBuffersMethods = {
     };
 
     const resolveParentRefs = (parts: ModelPartLike[]): void => {
-      const byRole = new Map<string, ModelPartLike>();
+      const byRole = new Map<string, number>();
       for (let i = 0; i < parts.length; i++) {
         const pr = parts[i];
-        if (pr && pr.role) byRole.set(pr.role, pr);
+        if (pr && pr.role) byRole.set(pr.role, i);
       }
       for (let i = 0; i < parts.length; i++) {
         const pr = parts[i];
         if (pr) {
-          pr._parentPart = pr.parent ? (byRole.get(pr.parent) ?? null) : null;
+          const parentIndex = pr.parent ? (byRole.get(pr.parent) ?? -1) : -1;
+          pr._parentPart = parentIndex >= 0 ? parts[parentIndex] : null;
+          // Only direct links to earlier roots can reuse a pose without walking
+          // a chain or changing the depth limit on malformed rigs.
+          pr._parentIndex = parentIndex < i && !pr._parentPart?.parent ? parentIndex : -1;
         }
       }
     };
