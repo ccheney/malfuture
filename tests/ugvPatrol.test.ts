@@ -312,35 +312,40 @@ test('patrolling UGVs attack an enemy that walks into the base, stay on patrol, 
   const sentry = pack[0];
   for (let i = 0; i < 400 && !(entryOf(sim, sentry)?.mode === 'dwell' && sentry.state === 'IDLE'); i++)
     sim.step(SIM_DT);
-  must(entryOf(sim, sentry)).until = sim.time + 120;
+  const post = must(entryOf(sim, sentry));
+  const resumeAt = post.until;
+  post.until = sim.time + 120;
   const start = pointOutside(sim, 4);
   const enemy = must(sim.spawnUnit(1, 'droid', start.x, start.z, 0));
   enemy.hp = enemy.maxHp = 1400;
   sim.issueMove([enemy.id], sentry.x, sentry.z);
   const firing = new Set<string>();
-  let lastHp = enemy.hp;
+  const fire = sim._fireWeapon.bind(sim);
+  sim._fireWeapon = (attacker, weapon, target) => {
+    const shooter = pack.find((u) => u.id === attacker.id);
+    if (shooter && target.id === enemy.id) firing.add(must(entryOf(sim, shooter)).mode);
+    fire(attacker, weapon, target);
+  };
   let twin: Simulation | null = null;
   for (let i = 0; i < Math.round(60 / SIM_DT) && enemy.hp > 0; i++) {
     sim.step(SIM_DT);
-    if (enemy.hp < lastHp) {
-      for (const u of pack.filter((p) => p.hp > 0)) {
-        if (Math.hypot(u.x - enemy.x, u.z - enemy.z) <= 11.5) firing.add(entryOf(sim, u)?.mode ?? 'none');
-      }
-      if (!twin) {
-        twin = makeSim();
-        twin.restoreState(JSON.parse(JSON.stringify(sim.serializeState())));
-        assertLockstep(sim, twin, 6, [...pack.map((u) => u.id), enemy.id]);
-      }
+    if (!twin && enemy.hp < enemy.maxHp) {
+      twin = makeSim();
+      assert.ok(twin.restoreState(JSON.parse(JSON.stringify(sim.serializeState()))));
+      assertLockstep(sim, twin, 6, [...pack.map((u) => u.id), enemy.id]);
     }
-    lastHp = enemy.hp;
     for (const u of pack) {
       if (u.hp > 0) assert.equal(entryOf(sim, u)?.manual, false, 'a fight is not a player order');
     }
   }
+  assert.ok(twin, 'the save was replayed during combat');
   assert.ok(enemy.hp <= 0, 'the intruder was destroyed');
   assert.ok(firing.has('travel') && firing.has('dwell'), `units fought from patrol drives and stops: ${[...firing]}`);
   const alive = pack.filter((u) => u.hp > 0);
   assert.ok(alive.length > 0);
+  // If the sentry survived, release the test's forced pause before checking
+  // that every surviving unit resumes choosing its own destinations.
+  if (post.mode === 'dwell') post.until = resumeAt;
   const seqAfterFight = alive.map((u) => must(entryOf(sim, u)).seq);
   run(sim, 15);
   alive.forEach((u, i) => assert.ok(must(entryOf(sim, u)).seq > seqAfterFight[i], 'it picked a new patrol point'));

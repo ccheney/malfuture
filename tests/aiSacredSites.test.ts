@@ -108,6 +108,37 @@ test('allied rivals count together and the approach avoids known broken crossing
   assert.equal(new Set(cmd.sacredCaptureAssignments.values()).size, 1);
 });
 
+test('a lone hostile spire leaves the base strike intact until its owner takes a second', () => {
+  const { snap, units, plan, moves } = setup();
+  units.length = 7;
+  snap.knownSacredSites[2].owner = 3;
+  plan();
+  assert.equal(moves.length, 0);
+  snap.knownSacredSites[2].owner = 1;
+  plan();
+  assert.equal(moves[0]?.x, 130);
+  assert.ok(moves[0]?.ids.length >= 4);
+});
+
+test('a public timer can direct the defense to a previously neutral site without revealing new locations', () => {
+  const { sim, clock, cmd, home, units, moves } = setup();
+  sim.fog = { isWorldVisible: () => false, isWorldExplored: (x) => x === 130 };
+  const fresh = new AIPerception(sim, 0);
+  const snap = fresh.perceive()!;
+  assert.equal(snap.knownSacredSites.length, 1);
+  assert.equal(snap.knownSacredSites[0].owner, -1);
+  clock.active = true;
+  clock.team = 1;
+  const urgency = evaluateCrisisState(sim, 0, snap);
+  assert.deepEqual(urgency.targetPos, { x: 130, z: 60 });
+  cmd._handleSacredSites({}, units, [], snap, null, null, home);
+  assert.deepEqual(
+    moves.map((m) => m.x),
+    [130]
+  );
+  assert.equal(snap.knownSacredSites[0].owner, -1, 'planning cannot rewrite the last sighting');
+});
+
 test('a blocked capture force switches sites, and a new owner keeps guards at the ring', () => {
   const { cmd, units, snap, home, moves, plan } = setup();
   plan();
