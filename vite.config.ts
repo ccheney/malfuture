@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import type { Plugin } from 'vite';
 import { relative, resolve, sep } from 'node:path';
 import { defineConfig } from 'vite-plus';
 import { localizeHtmlDocument, localizeManifest } from './src/i18n/buildHtml.js';
@@ -172,6 +174,40 @@ const BANNED_FRAMEWORK_PATTERNS = [
   { group: ['@babylonjs/*'], message: 'Preserve the custom WebGL2 MRT renderer in src/engine/.' },
 ];
 
+/** The licensed mesh lives outside the project. Never expose it to LAN clients or builds. */
+export function localCharacterPreview(): Plugin {
+  return {
+    name: 'local-character-preview',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__sandbox/genesis9', (req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+        if (
+          req.method !== 'GET' ||
+          req.headers['sec-fetch-site'] !== 'same-origin' ||
+          !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(req.headers.host || '') ||
+          !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '')
+        ) {
+          res.statusCode = 403;
+          res.end();
+          return;
+        }
+        const file = resolve(homedir(), '.cache/malfuture/genesis9.bin');
+        if (!existsSync(file)) {
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+        res.setHeader('Content-Type', 'application/octet-stream');
+        createReadStream(file)
+          .on('error', () => res.destroy())
+          .pipe(res);
+      });
+    },
+  };
+}
+
 export default defineConfig(({ command }) => {
   const buildId = resolveBuildId(command);
   const bundleLocale = resolveBundleLocale();
@@ -205,7 +241,11 @@ export default defineConfig(({ command }) => {
         },
       },
     },
-    plugins: [pruneNonBundledLocales(bundleLocale), copyStaticRuntimeAssets(buildId, bundleLocale)],
+    plugins: [
+      localCharacterPreview(),
+      pruneNonBundledLocales(bundleLocale),
+      copyStaticRuntimeAssets(buildId, bundleLocale),
+    ],
     fmt: {
       singleQuote: true,
       semi: true,
