@@ -1483,3 +1483,42 @@ for (const [kind, makeRig] of Object.entries(CAPTURE_POINT_RIGS)) {
     });
   }
 }
+
+test('a captured structure drops old attack orders and is safe from a closing friendly shot', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 31781, enableAI: false });
+  const site = must(placeNearSpawn(sim, 1, 'wonder'));
+  const tank = must(sim.spawnUnit(0, 'tank', site.x + 11, site.z));
+  const runner = must(sim.spawnUnit(0, 'engineer', site.x + site.w + 1, site.z));
+  sim.issueAttack([tank.id], site.id);
+  sim.issueAttack([tank.id], site.id, { queue: true });
+  assert.equal(tank.attackTargetId, site.id);
+  assert.equal(tank.waypoints.length, 1);
+  assert.ok(sim.issueEngineerAction([runner.id], site.id));
+  sim._updateEngineer(runner, SIM_DT);
+  assert.equal(site.team, 0);
+  const hp = site.hp;
+  sim._updateCombatUnit(tank, SIM_DT);
+  assert.equal(tank.attackTargetId, null);
+  assert.equal(tank.state, 'IDLE');
+  assert.equal(tank.waypoints.length, 0);
+  sim.issueAttack([tank.id], site.id);
+  assert.equal(tank.attackTargetId, null);
+  const shell = {
+    type: 'shell',
+    team: 0,
+    attackerId: tank.id,
+    targetId: site.id,
+    tx: site.x,
+    ty: site.y,
+    tz: site.z,
+    damage: 650,
+    splash: 1.2,
+  } as SimProjectile;
+  sim._detonateProjectile(shell);
+  assert.equal(site.hp, hp);
+  const repairer = must(sim.spawnUnit(0, 'engineer', site.x + site.w + 1, site.z));
+  site.hp -= 10;
+  sim.issueAttack([repairer.id], site.id);
+  sim._updateEngineer(repairer, SIM_DT);
+  assert.ok(site.hp > hp - 10, 'friendly engineering orders still repair a captured building');
+});

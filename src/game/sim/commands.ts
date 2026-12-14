@@ -355,6 +355,7 @@ export const commandsMethods = {
         this.issueEngineerAction([u.id], target.id, { queue });
         return;
       }
+      if (target.kind === 'building' && this.isAllyTeam(u.team, target.team)) return;
       if (!u.weapon || !canAttackLayer(u.weapon, target.flying)) return;
       if (typeof target.team === 'number' && this.isEnemyTeam(u.team, target.team)) {
         const concealed =

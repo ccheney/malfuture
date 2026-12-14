@@ -17,7 +17,10 @@ export function trackVictoryClocks(sim, seconds) {
     let event = active.get(kind);
     if (event && (!clock?.active || clock.team !== event.team || buildingId !== event.buildingId)) {
       const endedByMatch = sim.gameOver && !clock?.active && kind !== 'wonder';
-      close(kind, event.destroyedAt != null ? 'destroyed' : endedByMatch ? 'other-win' : 'interrupted');
+      const prior = kind === 'wonder' ? sim.buildingById.get(event.buildingId) : null;
+      const captured = prior && prior.hp > 0 && prior.team !== event.team;
+      if (captured) event.capturedBy = prior.team;
+      close(kind, event.destroyedAt != null ? 'destroyed' : captured ? 'captured' : endedByMatch ? 'other-win' : 'interrupted');
       event = null;
     }
     if (!clock?.active) return;

@@ -765,7 +765,7 @@ export const weaponsAndProjectilesMethods = {
       }
     }
 
-    if (target && target.hp > 0) {
+    if (target && target.hp > 0 && !(target.kind === 'building' && this.isAllyTeam(p.team, target.team))) {
       const d = Math.hypot(target.x - p.tx, target.z - p.tz);
       if (d <= 2.2) {
         this._applyWeaponDamage(target, p.damage, p, attacker);

@@ -678,6 +678,7 @@ export const combatMethods = {
           u.stuckTimer = 0;
           return true;
         }
+        if (target.kind === 'building' && this.isAllyTeam(u.team, target.team)) continue;
         if (!u.weapon || !canAttackLayer(u.weapon, target.flying)) {
           continue;
         }
@@ -1012,7 +1013,16 @@ export const combatMethods = {
         : target.kind === 'building'
           ? isEnemySleeperHiddenToViewer(target, this, u.team, false)
           : false);
-    if (target && (target.hp <= 0 || !weapon || !canAttackLayer(weapon, target.flying) || targetConcealed)) {
+    // A Sapper may have captured the building while the column was moving.
+    // Its ID is unchanged and the structure can still have full health.
+    if (
+      target &&
+      (target.hp <= 0 ||
+        !weapon ||
+        !canAttackLayer(weapon, target.flying) ||
+        targetConcealed ||
+        (target.kind === 'building' && this.isAllyTeam(u.team, target.team)))
+    ) {
       u.attackTargetId = null;
       target = null;
     }
