@@ -654,6 +654,9 @@ test('Encounter Director is deterministic and preserves sectors, patrols, alarms
   }
   assert.equal(checkpointHash(restored), checkpointHash(simA));
 
+  assert.equal(restored.teams[1].upkeepPerMinute, 0, 'scripted forces remain exempt after a billing cycle');
+  assert.ok(restored.teams[0].upkeepPerMinute > 0, 'the player still pays for the deployed column');
+
   // Replay v2 keyframe before power blackout -> restore back
   const kf = simA.captureKeyframe();
   const expectedSectors = deepClone(simA.tacticalGauntlet.getAllSectors());

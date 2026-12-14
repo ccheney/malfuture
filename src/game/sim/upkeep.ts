@@ -42,7 +42,10 @@ export function updateUpkeep(sim: Simulation, dt: number): void {
   }
 
   for (const team of teams) {
-    if (team.defeated || team.isWaveDirector || team.isHostileTeam || !team.upkeepPerMinute) {
+    // Scripted forces have no operating economy. Use the saved encounter
+    // roster here because lobby slot flags are absent after loading.
+    const scripted = sim.tacticalGauntlet?.active && sim.tacticalGauntlet.isHostileTeam(team.id);
+    if (team.defeated || team.isWaveDirector || scripted || !team.upkeepPerMinute) {
       team.upkeepPerMinute = team.upkeepShortfallSec = 0;
       continue;
     }
