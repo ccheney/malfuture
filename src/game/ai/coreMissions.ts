@@ -104,10 +104,12 @@ function hasRoute(unit: AIUnitState): boolean {
 // Failed paths belong to this unit and this core. A blocked ground runner
 // must not monopolize an objective that a hover unit can reach.
 export class CoreRunHistory {
-  private readonly retries = new WeakMap<AIUnitState, Map<number, number>>();
+  // Replay keyframes clone Maps and recreate units. Track each core's
+  // cooldowns by stable unit ID so a rewind preserves outstanding retries.
+  private readonly retries = new Map<number, Map<number, number>>();
 
   canTry(unit: AIUnitState, core: KnownRelic, now: number): boolean {
-    return (this.retries.get(unit)?.get(core.id) ?? 0) <= now || distance(unit, core) <= pickupRange(unit);
+    return (this.retries.get(core.id)?.get(unit.id) ?? 0) <= now || distance(unit, core) <= pickupRange(unit);
   }
 
   active(
@@ -128,9 +130,10 @@ export class CoreRunHistory {
       (!unit.moveGoal || distance(unit.moveGoal, core) <= radius)
     )
       return true;
-    const retryAt = this.retries.get(unit) ?? new Map<number, number>();
-    retryAt.set(core.id, now + 10);
-    this.retries.set(unit, retryAt);
+    const retryAt = this.retries.get(core.id) ?? new Map<number, number>();
+    for (const [id, until] of retryAt) if (until <= now) retryAt.delete(id);
+    retryAt.set(unit.id, now + 10);
+    this.retries.set(core.id, retryAt);
     return false;
   }
 }

@@ -5,6 +5,7 @@ import { AIPerception, type AISimulationLike, type AIUnitState, type KnownRelic 
 import { AISquadCommander } from '../src/game/ai/squadCommander.js';
 import { AI_DIFFICULTIES, SIM_DT, UNITS } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
+import { cloneSimGraph } from '../src/game/sim/serialization.js';
 
 function scenario() {
   const home = { id: 50, type: 'yard', team: 0, tx: 18, tz: 23, w: 4, h: 4, x: 40, z: 50, hp: 3000, maxHp: 3000 };
@@ -150,6 +151,23 @@ test('a partial route within real pickup range works and a blocked approach cool
   assert.equal(history.canTry(u, core, 25), true);
   u.type = 'engineer';
   assert.equal(history.active(u, core, order, 25), true);
+});
+
+test('a replay rewind restores a blocked core run without keeping later retries', () => {
+  const { units, relics, release } = scenario();
+  release(4, 86);
+  const unit = units[0],
+    core = relics[4];
+  const order = { role: 'collector' as const, assignedAt: 10, relicId: core.id };
+  const history = new CoreRunHistory();
+  assert.equal(history.active(unit, core, order, 12), false);
+  const frame = cloneSimGraph({ history, unit });
+  assert.equal(history.active(unit, core, order, 23), false);
+  const restored = cloneSimGraph(frame);
+  assert.notEqual(restored.unit, unit);
+  assert.equal(restored.history.canTry(restored.unit, core, 21), false);
+  assert.equal(restored.history.canTry(restored.unit, core, 22), true);
+  assert.equal(history.canTry(unit, core, 24), false);
 });
 
 test('one Sapper steals the lone remaining core and actually starts Ascendance on return', () => {
