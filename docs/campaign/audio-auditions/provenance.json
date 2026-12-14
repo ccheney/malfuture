@@ -1,0 +1,180 @@
+{
+  "schemaVersion": 1,
+  "issue": "#328",
+  "generatedAt": "2026-12-14T03:38:00Z",
+  "musicalTuning": {
+    "key": "C minor / C modal",
+    "tempoBpm": 85,
+    "note1": {
+      "pitch": "C5",
+      "hz": 523.25,
+      "intervalRole": "First civic departure tone (open tonic)"
+    },
+    "note2": {
+      "pitch": "G5",
+      "hz": 783.99,
+      "intervalRole": "Second civic departure tone (unresolved perfect fifth, +7 semitones)"
+    },
+    "note3FractureOnly": {
+      "pitch": "C6",
+      "hz": 1046.5,
+      "intervalRole": "Fracture-only resolution struck on forged steel rim (+12 semitones); strictly forbidden prior to the-fracture-last-lift",
+      "unlockGate": "fracture_only"
+    }
+  },
+  "mcpSources": [
+    {
+      "sourceId": "suno:4dc9c2b4-c98e-4238-925c-92e6979d92e0",
+      "provider": "suno_mcp",
+      "model": "v6",
+      "clipId": "4dc9c2b4-c98e-4238-925c-92e6979d92e0",
+      "pairedSiblingClipId": "78934e48-eadd-432e-823b-ba9b7b676fa9",
+      "title": "Vesper Morning - Number Nine Approach",
+      "songUrl": "https://suno.com/song/4dc9c2b4-c98e-4238-925c-92e6979d92e0",
+      "idempotencyKey": "malfuture-328-vesper-street-score-audition-01",
+      "style": "atmospheric cyberpunk noir civic score, 84 BPM, wet harbor morning, warm analog synth pads, muted electric piano chords, subtle bowed cello undertone, restrained brush pulse, sparse midrange headroom for dialogue and transit chimes, rain-soaked industrial railway station, melancholic and grounded",
+      "negativeStyle": "vocals, choir, harsh metal distortion, dubstep drop, frantic drums, EDM risers, loud brass fanfare",
+      "auditionNotes": "Selected via Suno audio-listen (85 BPM, C minor, hasVocals=false, midrangeHeadroom=good, streetMixRating=8/10). Single paid download credit spent (18 remaining for #346).",
+      "downloadedFormat": "mp3",
+      "durationSec": 60.76,
+      "createdAt": "2026-12-14T03:33:46Z"
+    },
+    {
+      "sourceId": "elevenlabs:EAoytenktPcG7ODzLT0X:Wf4jFCiNJT6t7NSrb6vB",
+      "provider": "elevenlabs_mcp",
+      "model": "eleven_text_to_sound_v2",
+      "flowId": "EAoytenktPcG7ODzLT0X",
+      "nodeId": "s2kNulqhFEy0LOoC2NqZ",
+      "sessionId": "NB7Caj9sTEaVtnqFHJ41",
+      "generationId": "Wf4jFCiNJT6t7NSrb6vB",
+      "prompt": "Single resonant strike of a large cast-bronze civic station bell, warm metallic overtones, clean mallet transient, long natural open-air decay, no voices, no background noise",
+      "measuredFundamentalHz": 954,
+      "durationSec": 3.48,
+      "creditsSpent": 5.83,
+      "createdAt": "2026-12-14T03:36:29Z"
+    },
+    {
+      "sourceId": "elevenlabs:f5spG78aY2jRDBfM04A7:iXgPiZq1bTRhtaJVaqMA",
+      "provider": "elevenlabs_mcp",
+      "model": "eleven_text_to_sound_v2",
+      "flowId": "f5spG78aY2jRDBfM04A7",
+      "nodeId": "FXCeVmigTV5hUx2HqTOe",
+      "sessionId": "qMYArRpDJDXAorXfcS5M",
+      "generationId": "iXgPiZq1bTRhtaJVaqMA",
+      "prompt": "Single clear metallic strike on the forged rim of a large thick steel bell ring, bright pure harmonic overtone shimmer, long open-air decay, clean solo recording, no background noise",
+      "measuredFundamentalHz": 934,
+      "durationSec": 2.0,
+      "creditsSpent": 8.33,
+      "createdAt": "2026-12-14T03:34:14Z"
+    },
+    {
+      "sourceId": "elevenlabs:MNvRZKArv7dilUnvtX9C:DAfZ7xxseC71xW6ATtCJ",
+      "provider": "elevenlabs_mcp",
+      "model": "eleven_text_to_sound_v2",
+      "flowId": "MNvRZKArv7dilUnvtX9C",
+      "nodeId": "JpHzsgpVt195yvamId6o",
+      "sessionId": "tCTG0Q8PIVWWls9jYU1e",
+      "generationId": "DAfZ7xxseC71xW6ATtCJ",
+      "prompt": "Busy rain-wet industrial city street ambience, tires rolling over wet asphalt, electric tram passing on steel rails, distant low machinery hum and muted urban traffic wash, steady field recording, no speech",
+      "loop": true,
+      "durationSec": 18.0,
+      "creditsSpent": 30.0,
+      "createdAt": "2026-12-14T03:36:24Z"
+    }
+  ],
+  "auditionFiles": [
+    {
+      "id": "chime_2note_ironbloom",
+      "path": "docs/campaign/audio-auditions/chime/chime_2note_ironbloom.mp3",
+      "role": "faction_2note_chime",
+      "command": "ironbloom",
+      "noteCount": 2,
+      "unlockGate": "campaign_open",
+      "sources": [
+        "elevenlabs:EAoytenktPcG7ODzLT0X:Wf4jFCiNJT6t7NSrb6vB",
+        "assets/sfx/amb_flare.mp3"
+      ],
+      "perspectiveNotes": "Foundry hears the pitch of a good casting: warm low-mid resonance (262/523 Hz), foundry hall reflection, subtle kiln warmth under C5->G5; stops strictly on note 2."
+    },
+    {
+      "id": "chime_2note_glassbone",
+      "path": "docs/campaign/audio-auditions/chime/chime_2note_glassbone.mp3",
+      "role": "faction_2note_chime",
+      "command": "glassbone",
+      "noteCount": 2,
+      "unlockGate": "campaign_open",
+      "sources": [
+        "elevenlabs:EAoytenktPcG7ODzLT0X:Wf4jFCiNJT6t7NSrb6vB"
+      ],
+      "perspectiveNotes": "Glassbone hears a missing interval: crystalline bandpass and glass reflections on C5->G5 followed by a held 2.2s expectant pause where note 3 fails to arrive."
+    },
+    {
+      "id": "chime_2note_chitin",
+      "path": "docs/campaign/audio-auditions/chime/chime_2note_chitin.mp3",
+      "role": "faction_2note_chime",
+      "command": "chitin",
+      "noteCount": 2,
+      "unlockGate": "campaign_open",
+      "sources": [
+        "elevenlabs:EAoytenktPcG7ODzLT0X:Wf4jFCiNJT6t7NSrb6vB"
+      ],
+      "perspectiveNotes": "Brood feels it through the teeth: steep 820 Hz low-pass bone conduction layered with octave-down sub-harmonic resonance and subterranean cavity reflection; stops on note 2."
+    },
+    {
+      "id": "chime_2note_aurelia",
+      "path": "docs/campaign/audio-auditions/chime/chime_2note_aurelia.mp3",
+      "role": "faction_2note_chime",
+      "command": "aurelia",
+      "noteCount": 2,
+      "unlockGate": "campaign_open",
+      "sources": [
+        "elevenlabs:EAoytenktPcG7ODzLT0X:Wf4jFCiNJT6t7NSrb6vB"
+      ],
+      "perspectiveNotes": "Orbital station recordings have no outdoor sound: dry comms bandpass (340-2600 Hz), crisp level-meter telemetry onset blips synced to C5 and G5, gated dry tail."
+    },
+    {
+      "id": "chime_2note_rustborn",
+      "path": "docs/campaign/audio-auditions/chime/chime_2note_rustborn.mp3",
+      "role": "faction_2note_chime",
+      "command": "rustborn",
+      "noteCount": 2,
+      "unlockGate": "campaign_open",
+      "sources": [
+        "elevenlabs:EAoytenktPcG7ODzLT0X:Wf4jFCiNJT6t7NSrb6vB",
+        "assets/sfx/convoy.mp3",
+        "assets/sfx/turbine.mp3",
+        "assets/sfx/click.mp3",
+        "assets/sfx/amb_wind.mp3"
+      ],
+      "perspectiveNotes": "Rustborn switches off an idling diesel cab and fan belt to hear it: 1.5s cab+belt idle, ignition click + spin-down into roadside hush, then distant highway-carried C5->G5."
+    },
+    {
+      "id": "chime_3note_fracture_only",
+      "path": "docs/campaign/audio-auditions/chime/chime_3note_fracture_only.mp3",
+      "role": "fracture_3note_chime",
+      "command": null,
+      "noteCount": 3,
+      "unlockGate": "fracture_only",
+      "sources": [
+        "elevenlabs:EAoytenktPcG7ODzLT0X:Wf4jFCiNJT6t7NSrb6vB",
+        "elevenlabs:f5spG78aY2jRDBfM04A7:iXgPiZq1bTRhtaJVaqMA"
+      ],
+      "perspectiveNotes": "FRACTURE ONLY: clean uncolored open-air C5 -> G5 followed by the forged steel rim C6 third note as the ice parts and Vesper opens."
+    },
+    {
+      "id": "vesper-street-scored-sample",
+      "path": "docs/campaign/audio-auditions/vesper-street-scored-sample.mp3",
+      "role": "scored_street_audition",
+      "command": null,
+      "noteCount": 2,
+      "unlockGate": "campaign_open",
+      "sources": [
+        "suno:4dc9c2b4-c98e-4238-925c-92e6979d92e0",
+        "elevenlabs:MNvRZKArv7dilUnvtX9C:DAfZ7xxseC71xW6ATtCJ",
+        "elevenlabs:EAoytenktPcG7ODzLT0X:Wf4jFCiNJT6t7NSrb6vB",
+        "assets/sfx/amb_rain_metal.mp3"
+      ],
+      "perspectiveNotes": "28s busy wet Vesper street audition mixing Suno v6 score (2.35 kHz midrange pocket + dynamic ducking at 11.8-17.6s), ElevenLabs wet asphalt + tram loop, rain-metal air, and strictly two-note departure chime."
+    }
+  ]
+}
