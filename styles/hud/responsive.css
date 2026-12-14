@@ -544,13 +544,13 @@
   :where(:root:not([data-ui-auto-scale])) #app:has(> #ascendance-banner:not([hidden])) #holo-comms-panel,
   :where(:root[data-ui-narrow-w='true']) #app:has(> #ascendance-banner:not([hidden])) #holo-comms-panel {
     right: 312px;
-    top: 204px;
+    top: var(--below-ascendance, 228px);
   }
 
   :where(:root:not([data-ui-auto-scale])) #app:has(> #ascendance-banner:not([hidden])):has(> .doomsday-stack:not([hidden])) #holo-comms-panel,
   :where(:root[data-ui-narrow-w='true']) #app:has(> #ascendance-banner:not([hidden])):has(> .doomsday-stack:not([hidden])) #holo-comms-panel {
     right: 312px;
-    top: 344px;
+    top: calc(var(--below-ascendance, 228px) + 140px);
   }
 
   /* The first-match coach sits above Holo-Comms in the same column, so it narrows the same way and

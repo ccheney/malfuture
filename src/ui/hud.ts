@@ -3228,6 +3228,7 @@ export class HUDController {
     this.expansionHud = new ExpansionHud({
       callbacks: {
         onUiClick: () => this.cb.onUiClick?.(),
+        onDispatchCommand: (cmd, payload) => !this.readOnlyMode && Boolean(this.cb.onDispatchCommand?.(cmd, payload)),
         onCallDropBunker: () => this.cb.onCallDropBunker?.(),
         onCallSkyDrop: () => this.cb.onCallSkyDrop?.(),
         onJumpToTarget: (pos) => this.cb.onJumpToTarget?.(pos),
