@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+    <title>Sandbox · MALFUTURE</title>
+    <link rel="stylesheet" href="/src/dev/sandbox/sandbox.css" />
+  </head>
+  <body>
+    <main>
+      <canvas id="field" tabindex="-1" aria-label="Battlefield"></canvas>
+      <div id="marquee" hidden></div>
+      <nav aria-label="Simulation">
+        <button id="run" title="Space">▶ Run</button>
+        <button id="step" title="Advance one tick">Step</button>
+        <select id="speed" aria-label="Speed">
+          <option>0.25×</option><option selected>1×</option><option>2×</option><option>4×</option>
+        </select>
+        <output id="time"></output>
+      </nav>
+      <section id="radar">
+        <canvas id="minimap-canvas" aria-label="Minimap"></canvas>
+        <button id="fit">Full map</button>
+      </section>
+      <div id="readout"><b id="active-map"></b><output id="counts"></output></div>
+    </main>
+    <aside>
+      <header><h1>Sandbox</h1><span>Local dev</span></header>
+      <form id="maps">
+        <select id="map" aria-label="Map"></select>
+        <div id="generator" hidden>
+          <label>Theme<select id="theme"></select></label>
+          <label>Spawns<select id="players"></select></label>
+          <label>Resources<select id="resources"></select></label>
+          <label>Density<select id="density"></select></label>
+          <label>Water<select id="water"></select></label>
+        </div>
+        <div class="row">
+          <input id="seed" type="number" min="0" max="4294967295" placeholder="Seed" aria-label="Seed" />
+          <button type="button" id="roll" title="Generate with a new seed">Reroll</button>
+          <button id="load">Load map</button>
+        </div>
+      </form>
+      <section id="owner">
+        <div id="factions" role="group" aria-label="Faction"></div>
+        <div class="row"><strong id="name"></strong><button id="base">Place base</button></div>
+      </section>
+      <div class="row" id="tools">
+        <button id="command" title="Esc">Command</button>
+        <button id="erase">Erase</button>
+        <button id="rotate" title="Rotate placement">↻ 0°</button>
+      </div>
+      <div class="row" id="kinds">
+        <button value="unit">Units</button><button value="building">Buildings</button>
+        <button value="prop">Props</button><button value="resource">Resources</button>
+      </div>
+      <input type="search" id="filter" aria-label="Filter items" />
+      <div id="items"></div>
+      <footer><output id="status"></output></footer>
+    </aside>
+    <div id="loading" role="status">Loading battlefield…</div>
+    <script type="module">
+      const loading = document.querySelector('#loading');
+      if (import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+        import('/src/dev/sandbox/editor.ts').then(({ boot }) => boot()).then(() => loading.remove()).catch(error => {
+          loading.textContent = error.message;
+          console.error(error);
+        });
+      } else {
+        loading.textContent = 'Sandbox is available only on the local development server.';
+      }
+    </script>
+  </body>
+</html>

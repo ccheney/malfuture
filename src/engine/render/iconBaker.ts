@@ -181,6 +181,12 @@ function poseUnitIconPart(out: Float32Array, part: ModelPartLike, parts: readonl
   }
 }
 
+export interface IconEntry {
+  id: string;
+  isBuilding: boolean;
+  model: { parts: ModelPartLike[]; bounds?: MeshBounds | null };
+}
+
 export const iconBakerMethods = {
   /**
    * Live 3D Cel-Shaded Isometric Icon Baker (cached per modelLibrary & faction).
@@ -205,13 +211,7 @@ export const iconBakerMethods = {
       return {};
     }
 
-    const ICON_SIZE = 96;
-    const ATLAS_COLS = 6;
-    const entries: Array<{
-      id: string;
-      isBuilding: boolean;
-      model: { parts: ModelPartLike[]; bounds?: MeshBounds | null };
-    }> = [];
+    const entries: IconEntry[] = [];
     for (const id of Object.keys(BUILDINGS)) {
       const model = this._getBuildingModel(id, fac);
       if (model && Array.isArray(model.parts) && model.parts.length > 0) {
@@ -229,6 +229,23 @@ export const iconBakerMethods = {
       return {};
     }
 
+    const result = iconBakerMethods.bakeModelIcons.call(this, fac, entries);
+    this._iconCache[fac] = result;
+    if (modelLib && typeof modelLib === 'object') {
+      let shared = SHARED_FACTION_ICON_CACHE.get(modelLib);
+      if (!shared) {
+        shared = Object.create(null) as Record<string, Record<string, string>>;
+        SHARED_FACTION_ICON_CACHE.set(modelLib, shared);
+      }
+      shared[fac] = result;
+    }
+    return result;
+  },
+
+  bakeModelIcons(this: RendererContext, fac: string, entries: IconEntry[]): Record<string, string> {
+    const gl = this.gl;
+    const ICON_SIZE = 96;
+    const ATLAS_COLS = 6;
     const ATLAS_ROWS = Math.max(5, Math.ceil(entries.length / ATLAS_COLS));
     const ATLAS_W = ATLAS_COLS * ICON_SIZE;
     const ATLAS_H = ATLAS_ROWS * ICON_SIZE;
@@ -511,15 +528,6 @@ export const iconBakerMethods = {
       result[entries[i].id] = iconCanvas.toDataURL('image/png');
     }
 
-    this._iconCache[fac] = result;
-    if (modelLib && typeof modelLib === 'object') {
-      let shared = SHARED_FACTION_ICON_CACHE.get(modelLib);
-      if (!shared) {
-        shared = Object.create(null) as Record<string, Record<string, string>>;
-        SHARED_FACTION_ICON_CACHE.set(modelLib, shared);
-      }
-      shared[fac] = result;
-    }
     return result;
   },
 };
