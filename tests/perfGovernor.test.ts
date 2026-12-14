@@ -72,6 +72,20 @@ test('isolated long frames cannot accumulate across gaps, but sustained fallback
   });
 });
 
+test('visible rendering near one FPS still receives emergency relief on the next confirmed slow frame', () => {
+  exercise((gov) => {
+    let now = 0;
+    for (const ms of [900, 1100, 900, 1100]) {
+      now += ms;
+      gov.recordFrameMs(ms, now);
+      assert.equal(gov.getReliefState().level, 0, 'ignored gaps cannot trigger relief on their own');
+    }
+    gov.recordFrameMs(900, now + 900);
+    assert.equal(gov.getReliefState().level, 4);
+    assert.equal(gov.getReliefState().source, 'frame-time');
+  });
+});
+
 test('compute pressure stays authoritative without frames and cannot promote a stale frame spike', () => {
   exercise((gov, longFrame) => {
     longFrame(130);

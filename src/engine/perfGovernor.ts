@@ -586,8 +586,20 @@ export class PerfGovernor {
   private _expireFrames(now: number, source = this._frameSource, duration = 0): void {
     if (!this._hasFrameSample) return;
     const maxGap = FRAME_GRACE_MS + (source === 'frame-time' ? this._ignoreDtAboveMs : duration);
-    if (source === this._frameSource && duration <= this._ignoreDtAboveMs && now - this._lastFrameSampleMs <= maxGap) {
-      return;
+    if (source === this._frameSource && now - this._lastFrameSampleMs <= maxGap) {
+      if (duration <= this._ignoreDtAboveMs) return;
+      // At roughly 1 FPS, alternating just above and below the suspension
+      // cutoff must not keep resetting an already critical run. The outlier
+      // itself is still excluded from the average and cannot raise relief.
+      if (
+        source === 'frame-time' &&
+        duration <= maxGap &&
+        this._emaFrameMs >= this._l4FrameMs &&
+        (typeof document === 'undefined' || !document.hidden)
+      ) {
+        this._lastFrameSampleMs = now;
+        return;
+      }
     }
     // A loading frame, a suspended tab or a switch back to RAF starts a new
     // series. CPU pressure persists independently until its observer changes it.
