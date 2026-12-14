@@ -1542,7 +1542,7 @@ export const lightingMethods = {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.shadowDepthTex);
       gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, this.procTex.hatchTex);
+      gl.bindTexture(gl.TEXTURE_2D, camera?.hatchTexture ?? this.procTex.hatchTex);
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, this.fogTex);
       gl.activeTexture(gl.TEXTURE3);

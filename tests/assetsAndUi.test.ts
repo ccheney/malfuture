@@ -2082,6 +2082,7 @@ test('CommonLighting UBO uploads once per frame and entity G-buffer, shadow, and
   let uboUploads = 0;
   let uniform3fvCalls = 0;
   let uniformMat4Calls = 0;
+  const textures: unknown[] = [];
   let samplerSetCalls = 0;
   const bindBaseCalls: Array<{ target: number; index: number; buf: unknown }> = [];
   const divisors = new Map<number, number>();
@@ -2135,7 +2136,9 @@ test('CommonLighting UBO uploads once per frame and entity G-buffer, shadow, and
     },
     useProgram() {},
     activeTexture() {},
-    bindTexture() {},
+    bindTexture(_target: number, texture: unknown) {
+      textures.push(texture);
+    },
     uniform1i() {
       samplerSetCalls++;
     },
@@ -2285,6 +2288,15 @@ test('CommonLighting UBO uploads once per frame and entity G-buffer, shadow, and
   assert.equal(ctx._commonLightingData[86], 2);
   assert.equal(ctx._commonLightingData[88], 10);
   assert.equal(ctx._commonLightingData[187], 1.5);
+
+  assert.equal(textures[1], ctx.procTex.hatchTex);
+  const neutral = {} as WebGLTexture;
+  for (const hatchTexture of [neutral, undefined]) {
+    textures.length = 0;
+    rCtx._commonTexturesBoundSeq = 0;
+    lightingMethods._bindCommonLightingUniforms.call(rCtx, progA, { ...cam, hatchTexture }, 12.5);
+    assert.equal(textures[1], hatchTexture ?? ctx.procTex.hatchTex);
+  }
 
   // 3 units sharing 1 mesh part -> 1 G-buffer draw, 1 shadow draw, 1 zoom-outline draw (3*8=24 instances)
   const sharedPart = { vbo: {}, ebo: {}, vao: {}, indexCount: 12, indexType: mockGl.UNSIGNED_INT };

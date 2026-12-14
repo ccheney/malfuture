@@ -1,5 +1,5 @@
 import { Mat4, Vec3 } from '../math.js';
-import { acquireProgram, VERTEX_STRIDE_FLOATS } from '../gl.js';
+import { acquireProgram, createTexture2D, VERTEX_STRIDE_FLOATS } from '../gl.js';
 import type { ComicRenderer } from '../renderer.js';
 import { poseUnitIconPart } from './iconBaker.js';
 import { frameViews } from './propCulling.js';
@@ -166,7 +166,12 @@ export function prepareModel(
 export function createModelStudio(r: ComicRenderer) {
   const gl = r.gl;
   let bg = acquireProgram(gl, quad, backdrop);
+  // The map's world-space hatch strokes span entire limbs in close-ups.
+  // White is the neutral mask, preserving cel bands, shadows and contour ink.
+  const neutralHatch = () =>
+    createTexture2D(gl, 1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, Uint8Array.of(255, 255, 255, 255));
   const camera = {
+    hatchTexture: neutralHatch(),
     view: Mat4.create(),
     proj: Mat4.create(),
     viewProj: Mat4.create(),
@@ -180,7 +185,10 @@ export function createModelStudio(r: ComicRenderer) {
   return function draw(model: StudioFrame, v: StudioView) {
     const gb = r.gbuffer;
     if (!gb || !r._shadersReady || r._contextLost) return;
-    if (!gl.isProgram(bg)) bg = acquireProgram(gl, quad, backdrop);
+    if (!gl.isProgram(bg)) {
+      bg = acquireProgram(gl, quad, backdrop);
+      camera.hatchTexture = neutralHatch();
+    }
     const { sin, cos } = Math;
     const aspect = r.width / r.height;
     const d = model.distance / Math.min(aspect, 1) / v.zoom;
