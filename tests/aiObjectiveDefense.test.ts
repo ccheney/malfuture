@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { AIEconomicSolver } from '../src/game/ai/economicSolver.js';
 import { defendObjectives, friendlyCountdown, friendlyObjectives } from '../src/game/ai/objectiveDefense.js';
 import {
   AIPerception,
@@ -8,8 +9,10 @@ import {
   type AIUnitState,
 } from '../src/game/ai/perception.js';
 import { AISquadCommander } from '../src/game/ai/squadCommander.js';
-import { AI_DIFFICULTIES, SIM_DT, UNITS } from '../src/game/config.js';
+import { AI_DIFFICULTIES, REPAIR_CONFIG, SIM_DT, UNITS } from '../src/game/config.js';
+import { SAPPER_REACH } from '../src/game/sim/structureRepair.js';
 import { Simulation } from '../src/game/simulation.js';
+import { getBuildingEdgeDist } from '../src/game/worldSystemHelpers.js';
 import { placeNearSpawn } from './helpers.js';
 import { aiOf, strat } from './simBatchHelpers.js';
 
@@ -94,6 +97,7 @@ test('defend the earliest enabled clock, switching to contest a tie or an earlie
 
 test('a Wonder builder recalls the marching army, keeps core runners and workers safe and repairs the Wonder', () => {
   const { ai, sim, troops, orders, tick, wonder, sappers, repairs, clock } = arena();
+  sim.teams![0].alloy = 50;
   wonder.hp *= 0.9;
   troops[0].hasRelicId = 123;
   sim.relics = { relics: [{ id: 123, carrierTeam: 0, carrierId: 1, x: 35, z: 80 }] };
@@ -111,7 +115,7 @@ test('a Wonder builder recalls the marching army, keeps core runners and workers
   assert.equal(ai.relicAssignments.get(4)?.role, 'escort');
   assert.deepEqual(new Set(recalled.flatMap((o) => o.ids)), new Set(troops.slice(4).map((u) => u.id)));
   assert.equal(ai.lastWaveIds.size, 0);
-  assert.deepEqual(repairs, [wonder.id]);
+  assert.deepEqual(repairs, [], 'a Wonder cannot be repaired by the generic toggle');
   assert.deepEqual(sappers, [3]);
   assert.ok(!ai.activeDefendingIds.has(1) && !ai.activeDefendingIds.has(2));
   const count = orders.length;
@@ -137,6 +141,147 @@ test('an allied Wonder receives a detachment and only visible enemies are attack
   assert.ok(fired.some((a) => a.id === 200 && a.ids.includes(fighter.id)));
   assert.ok(fired.every((a) => a.id === 200));
   assert.ok(orders.some((o) => o.x > wonder.x));
+});
+
+test('the builder stations one available Sapper during construction and leaves its paid order alone during shortages', () => {
+  const { sim, clock, troops, wonder, tick, orders, repairs, sappers } = arena();
+  clock.active = false;
+  wonder.buildProgress = 0.4;
+  wonder.hp *= 0.4;
+  const [carrier, worker] = troops;
+  for (const u of [carrier, worker]) Object.assign(u, { type: 'engineer', isEngineer: true, weapon: null });
+  Object.assign(carrier, { hasRelicId: 49, x: wonder.x - 4 });
+  sim.relics = { relics: [{ id: 49, carrierTeam: 0, carrierId: carrier.id, x: carrier.x, z: carrier.z }] };
+  const moves = () => orders.filter((o) => o.x === wonder.x && o.z === wonder.z);
+  tick();
+  tick();
+  assert.deepEqual(
+    moves().map((o) => o.ids),
+    [[worker.id]],
+    'keep the inbound order and leave the Core carrier alone'
+  );
+  Object.assign(worker, { x: wonder.x - 5, state: 'IDLE', moveGoal: null });
+  Object.assign(wonder, { buildProgress: 1, hp: wonder.maxHp });
+  clock.active = true;
+  tick();
+  assert.deepEqual(sappers, []);
+  assert.equal(moves().length, 1);
+  wonder.hp -= 20;
+  sim.teams![0].alloy = 1;
+  tick();
+  assert.deepEqual(sappers, [worker.id], 'start as soon as there is damage');
+  Object.assign(worker, { state: 'ENGINEER_ACTION', engineerTargetId: wonder.id });
+  sim.teams![0].alloy = 0;
+  wonder.hp *= 0.7;
+  tick();
+  assert.deepEqual(sappers, [worker.id]);
+  assert.deepEqual(repairs, []);
+  assert.equal(worker.state, 'ENGINEER_ACTION');
+});
+
+test('a Hard builder pays for one Sapper, repairs with Alloy and replaces a casualty under the live clock', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 92, aiFaction: 'ironbloom', enableAI: false });
+  const team = sim.teams[1];
+  for (const name of ['power', 'power', 'power', 'droidbay', 'radar', 'extractor', 'factory'])
+    assert.ok(placeNearSpawn(sim, 1, name));
+  const wonder = placeNearSpawn(sim, 1, 'wonder')!;
+  Object.assign(wonder, { buildProgress: 0.6, hp: wonder.maxHp * 0.6 });
+  const config = AI_DIFFICULTIES.hard;
+  const solver = new AIEconomicSolver(sim, 1, config);
+  const ours = sim.buildings.filter((b) => b.team === 1);
+  const choose = () =>
+    solver.chooseNextUnit(
+      'droid',
+      team,
+      ours,
+      sim.units.filter((u) => u.team === 1 && u.hp > 0)
+    );
+  Object.assign(team, { credits: 5000, alloy: 1500 });
+  assert.notEqual(
+    solver.chooseNextUnit('droid', team, ours, []),
+    'engineer',
+    'a foundation needs actual defenders first'
+  );
+  for (const type of ['harvester', 'harvester', 'salvager', 'salvager'])
+    sim.spawnUnit(1, type, wonder.x - 14, wonder.z + 6);
+  for (let i = 0; i < 4; i++) sim.spawnUnit(1, 'tank', wonder.x - 8 - i, wonder.z);
+  team.credits = sim.getEffectiveCost(1, UNITS.engineer.cost, 'unit');
+  team.alloy = sim.getEffectiveCost(1, UNITS.engineer.alloyCost ?? 0, 'unit') - 1;
+  assert.notEqual(choose(), 'engineer', 'no free production');
+  team.alloy++;
+  assert.equal(choose(), 'engineer');
+  solver.update(1);
+  assert.deepEqual(
+    team.queues.droid.map((q) => q.type),
+    ['engineer']
+  );
+  assert.equal(team.credits, 0);
+  assert.equal(team.alloy, 0);
+  Object.assign(team, { credits: 12000, alloy: 5000 });
+  assert.notEqual(choose(), 'engineer', 'a paid order covers the position');
+  sim._updateProduction(30);
+  const worker = sim.units.find((u) => u.team === 1 && u.type === 'engineer')!;
+  assert.ok(worker);
+  const commander = new AISquadCommander(sim, 1, config);
+  const perception = new AIPerception(sim, 1, config);
+  const dispatch = () => commander.update(0.7, perception.perceive(true));
+  dispatch();
+  for (let i = 0; i < 380 && getBuildingEdgeDist(worker.x, worker.z, wonder) > SAPPER_REACH; i++) sim.step(SIM_DT);
+  assert.ok(getBuildingEdgeDist(worker.x, worker.z, wonder) <= SAPPER_REACH, 'on site before activation');
+  Object.assign(wonder, { buildProgress: 1, hp: wonder.maxHp });
+  for (let i = 0; i < 2; i++) assert.ok(sim.executeNetCommand(1, 'advanceWonder', { buildingId: wonder.id }));
+  wonder.hp -= 240;
+  dispatch();
+  assert.equal(worker.engineerTargetId, wonder.id);
+  const startHp = wonder.hp,
+    stock = team.alloy,
+    credits = team.credits;
+  sim._updateEngineer(worker, 1);
+  assert.equal(wonder.hp - startHp, REPAIR_CONFIG.wonderSapperRate);
+  assert.equal(team.credits, credits);
+  assert.ok(Math.abs(stock - team.alloy - REPAIR_CONFIG.wonderSapperRate * REPAIR_CONFIG.wonderAlloyPerHp) < 0.00001);
+  assert.notEqual(choose(), 'engineer');
+  worker.hp = 0;
+  assert.equal(choose(), 'engineer');
+});
+
+test('an earlier hostile clock takes precedence over staffing an otherwise eligible Wonder', () => {
+  const { sim, troops, wonder, tick, sappers, repairs } = arena();
+  wonder.hp *= 0.65;
+  Object.assign(troops[0], { type: 'engineer', weapon: null, isEngineer: true });
+  sim.teams![0].alloy = 1000;
+  sim.relics = { ascendance: { team: 2, active: true, timeLeft: 32 } };
+  tick();
+  assert.deepEqual(sappers, []);
+  assert.deepEqual(repairs, []);
+  sim.relics.ascendance!.active = false;
+  tick();
+  assert.deepEqual(sappers, [troops[0].id]);
+});
+
+test('a damaged Core vault receives the usual repair toggle only when Alloy is available', () => {
+  const { sim, yard, troops, repairs } = arena();
+  yard.hp *= 0.5;
+  const orders = () =>
+    defendObjectives(
+      sim,
+      0,
+      { kind: 'relic', team: 0, timeLeft: 100 },
+      [{ team: 0, x: yard.x, z: yard.z, building: yard }],
+      troops,
+      [],
+      null
+    );
+  Object.assign(sim.teams![0], { credits: 25000, alloy: 0 });
+  orders();
+  sim.teams![0].alloy = 9;
+  orders();
+  assert.deepEqual(repairs, []);
+  Object.assign(sim.teams![0], { credits: 0, alloy: 10 });
+  orders();
+  yard.repairing = true;
+  orders();
+  assert.deepEqual(repairs, [yard.id]);
 });
 
 test('defenders turn back from an unseen attacker, clear a queued raid and cover the scouted approach', () => {

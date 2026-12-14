@@ -13,6 +13,7 @@
  * `unfair` ('Insane (Unfair 1.4x)') preset enables asymmetric bonuses in simulation.js.
  */
 
+import { AUTO_REPAIR_ALLOY_FLOOR } from './ai/objectiveDefense.js';
 import { MAP_SIZE, TILE_SIZE, clamp } from '../engine/math.js';
 import { AI_DIFFICULTIES, BUILDINGS, SIM_DT } from './config.js';
 import {
@@ -612,19 +613,20 @@ export class AICommander implements AIControllerState {
     }
   }
 
-  /** Toggles structure auto-repair on damaged key buildings when credits allow. */
+  /** Toggles structure auto-repair on damaged key buildings when Alloy allows. */
   _repairDamagedBuildings(snap: Partial<AIPerceptionSnapshot> | null | undefined): void {
     if (this.difficulty === 'easy') return;
     const ts = this.sim?.teams?.[this.team];
-    if (!ts || (ts.credits || 0) < 180) return;
+    if (!ts) return;
     const siegeCtx = getMonolithSiegeContext(this.sim, this.team);
-    const preserveDefenderCredits = siegeCtx?.role === 'defender' && (ts.credits || 0) < 450;
+    const protectAlloy = (ts.alloy ?? 0) < AUTO_REPAIR_ALLOY_FLOOR;
+    const preserveDefenderAlloy = siegeCtx?.role === 'defender' && (ts.alloy || 0) < 50;
     const myBuildings = snap?.myBuildings || [];
     for (let i = 0; i < myBuildings.length; i++) {
       const b = myBuildings[i];
-      if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
+      if (!b || b.type === 'wonder' || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
       const isWall = Boolean((BUILDINGS as Record<string, { isWall?: boolean } | undefined>)[b.type]?.isWall);
-      if (preserveDefenderCredits && isWall) {
+      if (protectAlloy || (preserveDefenderAlloy && isWall)) {
         if (b.repairing) this.sim.repairBuilding?.(this.team, b.id);
         continue;
       }

@@ -24,6 +24,7 @@ import {
   BUILD_RADIUS_TILES,
   SALVAGE_INFLUENCE_RADIUS,
   LAUNCHPAD_CONFIG,
+  REPAIR_CONFIG,
   isAllowedForFaction,
   resolveBuildingDef,
   resolveUnitDef,
@@ -52,6 +53,7 @@ import {
 } from './counterProduction.js';
 import { isCoreCombatUnit, nextCombatPurchase } from './combatProduction.js';
 import { canPrepareSapper, noteSapperOrder, wonderAssault } from './wonderCapture.js';
+import { needsWonderSapper } from './objectiveDefense.js';
 import {
   canFundSoon,
   payForUpgrade,
@@ -1742,7 +1744,7 @@ export class AIEconomicSolver {
     brainState: AIBrainState | null = null,
     forQueue = false,
     productionReserve: SavingTarget | null = null,
-    counters = assessCounters(this.sim, this.team, perceptionSnap, brainState, this.usesCounters)
+    counters = assessCounters(this.sim, this.team, perceptionSnap, brainState, this.usesCounters, myBuildings)
   ): BuildingPlan | null {
     if (!this._hasBuilding(myBuildings, 'yard')) return null;
 
@@ -2774,7 +2776,7 @@ export class AIEconomicSolver {
     myUnits: AIUnitState[],
     perceptionSnap: Partial<AIPerceptionSnapshot> | null = null,
     brainState: AIBrainState | null = null,
-    counters = assessCounters(this.sim, this.team, perceptionSnap, brainState, this.usesCounters)
+    counters = assessCounters(this.sim, this.team, perceptionSnap, brainState, this.usesCounters, myBuildings)
   ): string | null {
     const ts = teamState || this.sim?.teams?.[this.team];
     if (!ts) return null;
@@ -2861,7 +2863,19 @@ export class AIEconomicSolver {
       return null;
     }
 
-    if (atCombatLimit && (category !== 'vehicle' || !hasFactory || !workforce.next)) return null;
+    const { homeWonder } = counters;
+    const hireSapper =
+      !isPopCapped &&
+      !workforce.replace &&
+      !counters.finalVault &&
+      !counters.assaultSeconds &&
+      needsWonderSapper(this.team, homeWonder, myUnits, myBuildings, ts.queues?.droid);
+    if (
+      atCombatLimit &&
+      (category !== 'vehicle' || !hasFactory || !workforce.next) &&
+      !(category === 'droid' && hireSapper)
+    )
+      return null;
     const activeSaving = this._savingForYard || this._savingForBuilding || this._savingForResearch;
     const savingWorker = Boolean(
       workforce.next && activeSaving?.type === workforce.next && (workforce.replace || !defendingEmptyBase)
@@ -2945,7 +2959,14 @@ export class AIEconomicSolver {
       isSavingTarget && activeSaving && (!crisisMobilizing || activeSaving.type === 'power' || response)
         ? activeSaving.credits || 0
         : 0;
-    const alloyReserve = activeSaving && !suppressAlloyReserve ? activeSaving.alloy || 0 : 0;
+    // Keep enough metal for a short stretch of welding between deliveries.
+    // Never delay an emergency tower, a replacement worker or the Sapper itself.
+    const repairStock =
+      homeWonder && !hireSapper && counts.engineer && (homeWonder.buildProgress ?? 1) >= 1
+        ? Math.max(0, Math.min(homeWonder.maxHp - homeWonder.hp, REPAIR_CONFIG.wonderSapperRate * 15)) *
+          REPAIR_CONFIG.wonderAlloyPerHp
+        : 0;
+    const alloyReserve = Math.max(activeSaving && !suppressAlloyReserve ? activeSaving.alloy || 0 : 0, repairStock);
     const availCredits = Math.max(0, (ts.credits || 0) - Math.max(easyReserve, creditReserve));
     const availAlloy = Math.max(0, (ts.alloy || 0) - Math.max(alloyReserve, defenderAlloyReserve));
 
@@ -2996,7 +3017,10 @@ export class AIEconomicSolver {
     const armySize = combatCount + queuedCombatCount;
     const reinforceClock = counters.assaultSeconds > 0;
     const localEmergency = counters.defense.air >= 1 || counters.raids;
+    const crewCost = hireSapper && this._getEffectiveCost(resolveUnitDef('engineer', factionId));
+    const fundCrew = crewCost && canFundSoon(ts, crewCost.credits, crewCost.alloy);
     const buildArmy =
+      !fundCrew &&
       (advanced || (this.difficulty === 'normal' && (hasRadar || localEmergency || reinforceClock))) &&
       hasFactory &&
       !siegeRole &&
@@ -3014,7 +3038,7 @@ export class AIEconomicSolver {
       : income
         ? Infinity
         : availCredits;
-    const combatPriority = buildArmy
+    const armyOrder = buildArmy
       ? nextCombatPurchase({
           counts,
           size: (armySize + 1) * (advanced ? 1 : 0.75),
@@ -3043,10 +3067,14 @@ export class AIEconomicSolver {
           cost: (def) => this._getEffectiveCost(def),
         })
       : null;
+    const combatPriority = fundCrew
+      ? { type: 'engineer', lane: 'droid', population: UNITS.engineer.popCost ?? 1, ...crewCost }
+      : armyOrder;
     // Cover a first air raid immediately, even if the only other money is
     // reserved for radar or a future SAM. Count paid orders to avoid a rush of rockets.
     if (
       category === 'droid' &&
+      !atCombatLimit &&
       hasDroidBay &&
       counters.defense.air >= 2 &&
       !workforce.replace &&
@@ -3076,7 +3104,12 @@ export class AIEconomicSolver {
       const eff = this._getEffectiveCost(uDef);
       const effAvailAlloy = ignoreDefenderBuffer ? Math.max(0, (ts.alloy || 0) - alloyReserve) : availAlloy;
       if (!urgentWorker && (availCredits < eff.credits || effAvailAlloy < eff.alloy)) return false;
-      if (combatPriority && combatPriority.type !== uType && !isEconWorker && !mcvPopExempt) {
+      if (
+        combatPriority &&
+        combatPriority.type !== uType &&
+        (!isEconWorker || (fundCrew && !urgentWorker)) &&
+        !mcvPopExempt
+      ) {
         if (
           availCredits - eff.credits < combatPriority.credits ||
           (eff.alloy > 0 && effAvailAlloy - eff.alloy < combatPriority.alloy) ||
@@ -3376,6 +3409,7 @@ export class AIEconomicSolver {
 
     if (category === 'droid') {
       if (!hasDroidBay || needHarvUrgent) return null;
+      if (atCombatLimit) return hireSapper && canAffordType('engineer') ? 'engineer' : null;
       if (combatPriority?.lane === 'droid' && canAffordType(combatPriority.type)) return combatPriority.type;
 
       const openStrongpointSlots = isDef
@@ -3441,7 +3475,7 @@ export class AIEconomicSolver {
         }
       }
       const engCap =
-        easy || plannedHeist || wonderClock
+        easy || plannedHeist || wonderClock || homeWonder
           ? 0
           : isAtk
             ? 3
@@ -3459,6 +3493,7 @@ export class AIEconomicSolver {
       if (
         !easy &&
         !wonderClock &&
+        !homeWonder &&
         hasRadar &&
         lowPowerUrgency &&
         hasKnownPowerLandmark &&
@@ -3772,7 +3807,7 @@ export class AIEconomicSolver {
     // roster then, or that worker would be absent from both counts this tick.
     const staleRoster = sim.units && perceptionSnap?.time !== undefined && perceptionSnap.time !== sim.time;
     const myUnits = this._getOwnUnits(staleRoster ? null : perceptionSnap);
-    const counters = assessCounters(sim, this.team, perceptionSnap, brainState, this.usesCounters);
+    const counters = assessCounters(sim, this.team, perceptionSnap, brainState, this.usesCounters, myBuildings);
     const easy = this.difficulty === 'easy';
     const crisisStage = brainState?.crisisStage ?? 'none';
     const crisisMobilizing =
@@ -3872,13 +3907,21 @@ export class AIEconomicSolver {
       !reserveWorker &&
       !crisisMobilizing &&
       canSupportHeist(counters, brainState, ts, myBuildings, myUnits);
-    const reserveType = reserveWorker || (recoverCore ? 'engineer' : reinforce ? (hasTech ? 'railgun' : 'tank') : null);
+    const crewPop = counters.homeWonder && sim.getPopUsage?.(this.team);
+    const hireSapper =
+      recoverCore ||
+      (!reserveWorker &&
+        !crisisMobilizing &&
+        !counters.finalVault &&
+        (!crewPop || (crewPop.used ?? 0) + (crewPop.queued ?? 0) < (crewPop.cap ?? Infinity)) &&
+        needsWonderSapper(this.team, counters.homeWonder, myUnits, myBuildings, ts.queues?.droid));
+    const reserveType = reserveWorker || (hireSapper ? 'engineer' : reinforce ? (hasTech ? 'railgun' : 'tank') : null);
     const recovery =
       !crisisMobilizing || counters.assaultSeconds > 90 ? vitrixRecovery(sim, this.team, myBuildings, myUnits) : null;
     const orderCost = reserveType && this._getEffectiveCost(resolveUnitDef(reserveType, this._getFactionId(ts)));
     const productionReserve =
       recovery ??
-      (reserveType && orderCost && (!recoverCore || canFundSoon(ts, orderCost.credits, orderCost.alloy))
+      (reserveType && orderCost && (!hireSapper || canFundSoon(ts, orderCost.credits, orderCost.alloy))
         ? { type: reserveType, ...orderCost }
         : null);
 
@@ -3938,7 +3981,7 @@ export class AIEconomicSolver {
           ts,
           myBuildings,
           myUnits,
-          coreCount === 0 || reserveWorker || recoverCore ? productionReserve : null,
+          coreCount === 0 || reserveWorker || hireSapper ? productionReserve : null,
           canInvest && !yardResult && !productionReserve
         );
         if (typeof result === 'object') savingUpgrade = result;

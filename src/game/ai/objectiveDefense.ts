@@ -1,12 +1,16 @@
 /** Hold the objective that will win this match first. All clocks are public. */
 import { WORLD_SIZE, clamp } from '../../engine/math.js';
 import { UNITS } from '../config.js';
+import { getBuildingEdgeDist } from '../worldSystemHelpers.js';
+import { operationalSapper, SAPPER_REACH } from '../sim/structureRepair.js';
 import { isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
 import type { AIBuildingState, AIPerceptionSnapshot, AISimulationLike, AIUnitState } from './perception.js';
 import type { VisibleEnemyLike } from './squadCommander.js';
 
 type Point = { x: number; z: number };
 type Snapshot = Partial<AIPerceptionSnapshot> | null | undefined;
+
+export const AUTO_REPAIR_ALLOY_FLOOR = 10;
 
 export interface FriendlyCountdown {
   kind: 'wonder' | 'relic' | 'sacred';
@@ -105,6 +109,120 @@ export function friendlyObjectives(
 
 function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.z - b.z);
+}
+
+/** Begin staffing the foundation before the clock. An earlier win or an
+ * urgent enemy clock takes precedence, as does a live mission for a Core. */
+export function ownWonderSite(
+  sim: AISimulationLike,
+  team: number,
+  buildings: readonly AIBuildingState[],
+  winning: FriendlyCountdown | null
+): AIBuildingState | undefined {
+  if (sim.mutators?.wonders === false) return;
+  const clock = sim.strategy?.wonderVictory;
+  if (winning) {
+    if (winning.kind !== 'wonder' || winning.team !== team) return;
+    return buildings.find(
+      (b) =>
+        b.team === team && b.type === 'wonder' && (clock?.buildingId == null || b.id === clock.buildingId) && b.hp > 0
+    );
+  }
+  if (
+    clock?.active ||
+    (sim.mutators?.relicVictory !== false && sim.relics?.ascendance?.active) ||
+    (sim.mutators?.sacredVictory !== false && sim.worldMechanics?.sacredVictory?.active)
+  )
+    return;
+  return buildings.find(
+    (b) =>
+      b.team === team &&
+      b.type === 'wonder' &&
+      b.hp > 0 &&
+      (sim.strategy?.wonderStages?.[b.id] ?? b.wonderStage ?? 1) < 3
+  );
+}
+
+function availableBuilder(u: AIUnitState, team: number, wonder: AIBuildingState): boolean {
+  return (
+    u.team === team &&
+    operationalSapper(u) &&
+    u.hasRelicId == null &&
+    !u.morphing &&
+    (u.state !== 'ENGINEER_ACTION' || u.engineerTargetId === wonder.id)
+  );
+}
+
+/** Reserve one paid crew member, including the order already in the bay.
+ * A carrier or an engineer committed to another site keeps its mission. */
+export function needsWonderSapper(
+  team: number,
+  site: AIBuildingState | undefined,
+  units: readonly AIUnitState[],
+  buildings: readonly AIBuildingState[],
+  queue: readonly { type: string }[] | undefined
+): boolean {
+  if (!site || queue?.some((q) => q.type === 'engineer')) return false;
+  let soldiers = 0,
+    engineers = 0;
+  for (const u of units) {
+    if (u.team !== team || u.hp <= 0 || u.isDecoy) continue;
+    if (u.type === 'engineer') {
+      engineers++;
+      if (availableBuilder(u, team, site) || engineers >= 2) return false;
+    } else if (
+      u.weapon &&
+      !u.weapon.airOnly &&
+      u.garrisonedIn == null &&
+      u.hasRelicId == null &&
+      !u.isBroodling &&
+      !u.morphing &&
+      u.boardTargetId == null &&
+      (u.empTimer ?? 0) <= 1.5
+    )
+      soldiers++;
+  }
+  if (soldiers < 3) return false;
+  const online = (type: string) =>
+    buildings.some(
+      (b) =>
+        b.type === type && b.team === team && b.hp > 0 && !b.packing && !b.poweredOff && (b.buildProgress ?? 1) >= 1
+    );
+  return online('droidbay') && online('radar');
+}
+
+/** Dedicate one Sapper to the building edge. Standing by at full HP is
+ * a movement order, and repairing uses the same paid action as a player. */
+export function guardWonder(
+  sim: AISimulationLike,
+  team: number,
+  wonder: AIBuildingState,
+  available: readonly AIUnitState[]
+): AIUnitState | undefined {
+  let worker: AIUnitState | undefined;
+  let nearest = Infinity;
+  for (const u of available) {
+    if (!availableBuilder(u, team, wonder)) continue;
+    if (u.state === 'ENGINEER_ACTION') return u;
+    const d = getBuildingEdgeDist(u.x, u.z, wonder);
+    if (d < nearest) {
+      worker = u;
+      nearest = d;
+    }
+  }
+  if (!worker) return;
+  if ((wonder.buildProgress ?? 1) >= 1 && wonder.hp < wonder.maxHp) {
+    sim.issueEngineerAction?.([worker.id], wonder.id);
+  } else {
+    const stationed = worker.state === 'IDLE' && nearest <= SAPPER_REACH;
+    const inbound =
+      worker.state === 'MOVING' &&
+      worker.moveGoal &&
+      getBuildingEdgeDist(worker.moveGoal.x, worker.moveGoal.z, wonder) <= SAPPER_REACH;
+    if (worker.waypoints?.length || (!stationed && !inbound))
+      sim.issueMove?.([worker.id], wonder.x, wonder.z, { attackMove: false });
+  }
+  return worker;
 }
 
 /** Gather on the approach seen by this commander. A remembered direction
@@ -217,7 +335,14 @@ export function defendObjectives(
       const building = site.building;
       const damaged = building && building.hp < building.maxHp * 0.98;
       const need = 1 + Math.min(5, contacts.length) + (damaged ? 1 : 0);
-      if (damaged && site.team === team && !building.repairing) sim.repairBuilding?.(team, building.id);
+      if (
+        damaged &&
+        site.team === team &&
+        building.type !== 'wonder' &&
+        !building.repairing &&
+        (sim.teams?.[team]?.alloy ?? 0) >= AUTO_REPAIR_ALLOY_FLOOR
+      )
+        sim.repairBuilding?.(team, building.id);
       return { site, contacts, need, damaged };
     })
     .sort((a, b) => b.need - a.need);
@@ -239,16 +364,14 @@ export function defendObjectives(
     rally ??= post;
     remaining -= count;
     totalNeed -= need;
-    if (site.building && (damaged || defendingWonder)) {
-      const builder = site.building;
-      const engineers = support.splice(0, defendingWonder ? support.length : 1);
-      for (const u of engineers) {
-        guards.add(u.id);
-        if (u.state === 'ENGINEER_ACTION' && u.engineerTargetId === builder.id) continue;
-        if (damaged) sim.issueEngineerAction?.([u.id], builder.id);
-        else if (distance(u, site) > 16 && (!u.moveGoal || distance(u.moveGoal, site) > 16))
-          sim.issueMove?.([u.id], post.x, post.z, { attackMove: false });
-      }
+    if (site.building?.type === 'wonder' && defendingWonder) {
+      const worker = guardWonder(sim, team, site.building, support);
+      if (worker) guards.add(worker.id);
+    } else if (site.building && damaged && support.length) {
+      const u = support.shift()!;
+      guards.add(u.id);
+      if (!(u.state === 'ENGINEER_ACTION' && u.engineerTargetId === site.building.id))
+        sim.issueEngineerAction?.([u.id], site.building.id);
     }
   }
   return { guards, rally };

@@ -14,7 +14,7 @@ import type { BuildingDef, UnitDef, WeaponDef } from '../types.js';
 import { isEnemyTeamFor } from './aiHelpers.js';
 import { canFundSoon } from './buildingUpgrades.js';
 import { finalCoreVault } from './coreMissions.js';
-import { friendlyCountdown, friendlyObjectives, type FriendlyCountdown } from './objectiveDefense.js';
+import { friendlyCountdown, friendlyObjectives, ownWonderSite, type FriendlyCountdown } from './objectiveDefense.js';
 import { UNIT_MEMORY_DECAY_SEC } from './perception.js';
 import type {
   AIBuildingState,
@@ -40,6 +40,7 @@ export interface CounterPlan {
   raids: boolean;
   air: number;
   hold: FriendlyCountdown | null;
+  homeWonder?: AIBuildingState;
   assaultSeconds: number;
   target: Point | null;
   targetRadius?: number;
@@ -115,7 +116,8 @@ export function assessCounters(
   team: number,
   snap: Snapshot,
   goal: AIBrainState | null,
-  enabled: boolean
+  enabled: boolean,
+  myBuildings = snap?.myBuildings ?? []
 ): CounterPlan {
   const intel =
     enabled &&
@@ -126,7 +128,8 @@ export function assessCounters(
   const fallback = (enabled && snap?.observedThreats) || quiet;
   const defense = intel?.defense ?? (snap?.underAttack ? fallback : quiet);
   const skirmish = enabled && sim.gameMode === 'skirmish';
-  const hold = skirmish ? friendlyCountdown(sim, team) : null;
+  const winning = friendlyCountdown(sim, team);
+  const hold = skirmish ? winning : null;
   const seconds = goal?.crisisTimeLeft ?? goal?.crisisState?.timeLeft;
   const kind = goal?.contestKind ?? goal?.crisisState?.kind;
   const assaultSeconds =
@@ -173,6 +176,7 @@ export function assessCounters(
     raids,
     air: air >= 1 ? air : 0,
     hold,
+    homeWonder: ownWonderSite(sim, team, myBuildings, winning),
     assaultSeconds,
     target,
     // Combat measures reach from the center plus a portion of the footprint.

@@ -70,6 +70,17 @@ test('a friendly lead protects banked cores and the shortest live enemy timer wi
   assert.equal(relicsOf(sim).getTeamCoreCount(2), 0);
 });
 
+test('a leading hostile Core countdown must be contested directly, even when a Wonder also threatens', () => {
+  const { sim, wonder, teams } = race();
+  const store = relicsOf(sim);
+  wonder.timeLeft = 18;
+  Object.assign(store.ascendance, { active: true, team: 0, timeLeft: 9 });
+  assert.equal(teams[0].act().delayedVictory, undefined);
+  assert.equal(store.getTeamCoreCount(1), 1);
+  assert.equal(store.ascendance.timeLeft, 9);
+  assert.equal(wonder.timeLeft, 18);
+});
+
 test('a fourth banked core cannot buy a fourth delay, and another seat keeps its own allowance', () => {
   const { sim, wonder, teams } = race();
   const store = relicsOf(sim);

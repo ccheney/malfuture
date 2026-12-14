@@ -37,7 +37,13 @@ import {
 } from './countdownPassage.js';
 import { canFocusObjective, clearApproach, planTimedAssault } from './timedAssault.js';
 import { openingAt } from './battleOpenings.js';
-import { defendObjectives, friendlyCountdown, friendlyObjectives } from './objectiveDefense.js';
+import {
+  defendObjectives,
+  friendlyCountdown,
+  friendlyObjectives,
+  guardWonder,
+  ownWonderSite,
+} from './objectiveDefense.js';
 import { sendWonderSapper } from './wonderCapture.js';
 import { chooseSacredSite, occupySacredSite, sacredLeader } from './sacredSites.js';
 import {
@@ -1401,7 +1407,8 @@ export class AISquadCommander {
     // First cover the objective that will end the match. Units already
     // evacuating a blast or returning a core keep their orders.
     let protection: ReturnType<typeof defendObjectives> | undefined;
-    if (winning || crisisMobilizing) {
+    const worksite = !winning && !crisisMobilizing ? ownWonderSite(this.sim, this.team, myBuildings, null) : undefined;
+    if (winning || crisisMobilizing || worksite) {
       const evacuating = new Set([
         ...crash.evacuatedIds,
         ...strikes.scatteredUnitIds,
@@ -1409,6 +1416,13 @@ export class AISquadCommander {
         ...disasterRes.recalledAirIds,
       ]);
       if (evacuating.size) myUnits = myUnits.filter((u) => !evacuating.has(u.id));
+    }
+    if (worksite && !finalCoreVault(this.sim, this.team, perceptionSnap)) {
+      const worker = guardWonder(this.sim, this.team, worksite, myUnits);
+      if (worker) {
+        this._releaseUnitFromNonCriticalRoles(worker.id);
+        myUnits = myUnits.filter((u) => u !== worker);
+      }
     }
     if (winning) {
       if (winning.kind === 'sacred') {
@@ -3157,6 +3171,7 @@ export class AISquadCommander {
     const repairTargets = myBuildings
       .filter(
         (b) =>
+          b.type !== 'wonder' &&
           b.hp < b.maxHp * (isDefender ? 0.9 : 0.85) &&
           (b.buildProgress ?? 1.0) >= 1.0 &&
           (CRITICAL_LOCKDOWN_TYPES.has(b.type) || DEFENDER_BREACH_LOCKDOWN_TYPES.has(b.type))
