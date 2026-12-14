@@ -516,7 +516,10 @@ export function computeCrisisWavePolicy(
     return {
       active: true,
       stage: 'alert',
-      minWaveSize: Math.max(floor, safeBase),
+      // A confirmed clock can start while a column is already marching
+      // elsewhere. Redirect a full attack group without waiting for the
+      // late-game army quota used during a pre-countdown warning.
+      minWaveSize: Number.isFinite(crisis.timeLeft) && crisis.targetPos ? floor : Math.max(floor, safeBase),
       waveCooldownSec: diffId === 'brutal' || diffId === 'unfair' ? 26 : 30,
       garrisonReserve: null,
       commitFraction: 0.8,

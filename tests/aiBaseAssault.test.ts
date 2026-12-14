@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { AI_DIFFICULTIES, SIM_DT, UNITS } from '../src/game/config.js';
 import { assaultPower, chooseBaseAssault } from '../src/game/ai/baseAssault.js';
+import { AIInfluenceMap } from '../src/game/ai/influenceMap.js';
 import {
   AIPerception,
   type AIBuildingState,
@@ -14,6 +15,8 @@ import { Simulation } from '../src/game/simulation.js';
 import { handleInteractiveMapPlays } from '../src/game/ai/mapTactics.js';
 import { AISquadCommander } from '../src/game/ai/squadCommander.js';
 import { AIUtilityBrain } from '../src/game/ai/utilityBrain.js';
+import { placeNearSpawn } from './helpers.js';
+import { aiOf, strat } from './simBatchHelpers.js';
 
 function building(id: number, team: number, x: number, type = 'yard'): AIBuildingState {
   return { id, type, team, x, z: 40, tx: x / 2, tz: 20, w: 4, h: 4, hp: 900, maxHp: 900 };
@@ -91,6 +94,90 @@ test('a visible second-stage Wonder is a more urgent objective than a nearby ord
   assert.equal(chooseBaseAssault(sim, 0, snap, home, assaultPower(army), 'hard')?.target.id, wonder.id);
   sim.mutators = { wonders: false };
   assert.equal(chooseBaseAssault(sim, 0, snap, home, assaultPower(army), 'hard')?.target.id, 22);
+});
+
+test('a countdown approach can bypass a fortified front but cannot consume the remaining clock', () => {
+  const field = new AIInfluenceMap(360);
+  field._walkable.fill(1);
+  const from = { x: 60, z: 180 },
+    target = { x: 300, z: 180 };
+  const direct = field.findCountdownApproach(from, target, 180)!;
+  assert.ok(Math.abs(direct.z - target.z) < 10);
+  field._forEachGridCell((_gx, _gz, idx, x, z) => {
+    if (x > 183 && x < 292 && Math.abs(z - target.z) < 20) field.threat[idx] = 18;
+  });
+  const flank = field.findCountdownApproach(from, target, 180)!;
+  assert.ok(Math.abs(flank.z - target.z) > 42);
+  assert.ok(Math.hypot(flank.x - from.x, flank.z - from.z) + Math.hypot(flank.x - target.x, flank.z - target.z) <= 294);
+  assert.equal(field.findCountdownApproach(from, target, 8), null);
+  field._walkable.fill(0);
+  assert.equal(field.findCountdownApproach(from, target, 100), null);
+});
+
+test('the final approach targets the visible countdown structure while leaving carriers out', () => {
+  const { sim, home, army, cmd, perception, brain, attacks } = battlefield();
+  const wonder = { ...building(7, 1, 93, 'wonder'), wonderStage: 3 };
+  const distraction = building(8, 1, 59, 'turret');
+  const launcher = building(9, 0, 42, 'superweapon');
+  sim.strategy = { wonderVictory: { team: 1, active: true, buildingId: 7, timeLeft: 220 } };
+  sim.buildings = [home, wonder, distraction, launcher];
+  sim.units = army;
+  const snap = perception.perceive()!;
+  const threat = brain.evaluate(sim, snap).crisisState!;
+  assert.equal(threat.targetBuildingId, wonder.id);
+  cmd._activeCrisisState = threat;
+  for (const u of army) {
+    u.state = 'MOVING';
+    cmd.lastWaveIds.add(u.id);
+  }
+  army[0].hasRelicId = 2;
+  const focus = (seen: AIBuildingState[]) =>
+    cmd._handleFocusFireAndKiting(army, { units: [], buildings: seen }, null, home, snap);
+  focus([distraction]);
+  assert.equal(attacks.length, 0, 'a location alone is insufficient for a direct order');
+  focus([distraction, wonder]);
+  assert.deepEqual(attacks, [{ ids: army.slice(1).map((u) => u.id), target: wonder.id }]);
+  const powers: string[] = [];
+  sim.castPower = (_team, id, x, z) => {
+    powers.push([id, x, z].join('/'));
+    return true;
+  };
+  cmd._handleTacticalAbilitiesAndPowers(
+    { powerCooldowns: { recon_sweep: 12, emp_shockwave: 12, catalyst_strike: 0 } },
+    [home, launcher],
+    [],
+    sim.fog ?? null,
+    snap,
+    home,
+    [distraction, wonder],
+    army,
+    threat
+  );
+  assert.deepEqual(powers, ['catalyst_strike/93/40']);
+});
+
+test('Hard can break a live Wonder timer with the column already on the way', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', difficulty: 'hard', seed: 31781 });
+  const ai = aiOf(sim);
+  sim.teams[0].credits = 20000;
+  sim.teams[0].alloy = 8000;
+  const wonder = placeNearSpawn(sim, 0, 'wonder', { free: true, instant: true }, 5, 0)!;
+  assert.ok(wonder);
+  for (let stage = 2; stage <= 3; stage++)
+    assert.ok(sim.executeNetCommand(0, 'advanceWonder', { buildingId: wonder.id }));
+  assert.ok(strat(sim).wonderVictory.active);
+  const units = [];
+  for (let i = 0; i < 12; i++) {
+    const u = sim.spawnUnit(ai.team, 'tank', wonder.x + 27 + (i % 4) * 2, wonder.z + Math.floor(i / 4) * 2)!;
+    units.push(u.id);
+    ai.squads.lastWaveIds.add(u.id);
+  }
+  sim.issueMove(units, wonder.x + 12, wonder.z);
+  sim._updateFog();
+  for (let i = 0; i < 1200 && strat(sim).wonderVictory.active; i++) sim.step(SIM_DT);
+  assert.ok(wonder.hp <= 0);
+  assert.equal(strat(sim).wonderVictory.active, false);
+  assert.equal(sim.gameOver, false);
 });
 
 test('an imminent Wonder win redirects a marching wave once, without giving away a hidden target', () => {

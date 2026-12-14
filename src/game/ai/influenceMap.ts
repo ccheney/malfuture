@@ -1241,6 +1241,41 @@ export class AIInfluenceMap {
     return { ...this._buildFallbackCell(cx, cz), score: 0 };
   }
 
+  /** Compare the last approach to a countdown building, including both
+   * sides of the turn. An apparently safe tile behind the base can still
+   * send the squad straight through its defenses. */
+  findCountdownApproach(
+    from: { x: number; z: number },
+    target: { x: number; z: number },
+    secondsLeft: number
+  ): { x: number; z: number } | null {
+    const direct = Math.hypot(target.x - from.x, target.z - from.z);
+    const allowance = Math.min(54, secondsLeft);
+    if (direct < 72 || allowance < 10) return null;
+    let best: { x: number; z: number } | null = null;
+    let lowest = Infinity;
+    this._forEachGridCell((_gx, _gz, idx, x, z) => {
+      if (this._walkable[idx] < 0.5) return;
+      const dx = x - target.x,
+        dz = z - target.z;
+      const radius2 = dx * dx + dz * dz;
+      if (radius2 < 46 * 46 || radius2 > 62 * 62) return;
+      const extra = Math.hypot(from.x - x, from.z - z) + Math.sqrt(radius2) - direct;
+      if (extra > allowance || extra >= lowest) return;
+      let risk = this.threat[idx];
+      for (const fraction of [0.25, 0.5, 0.75]) {
+        risk += this.sample('threat', target.x + dx * fraction, target.z + dz * fraction);
+        risk += this.sample('threat', x + (from.x - x) * fraction, z + (from.z - z) * fraction);
+      }
+      const cost = extra + 2 * risk;
+      if (cost < lowest) {
+        lowest = cost;
+        best = { x, z };
+      }
+    });
+    return best;
+  }
+
   findBestAttackEntry(targetX: number, targetZ: number, preferFlank = false, preferCover = false): AttackEntryResult {
     const tx = Number.isFinite(targetX) ? targetX : this.worldSize * 0.5;
     const tz = Number.isFinite(targetZ) ? targetZ : this.worldSize * 0.5;

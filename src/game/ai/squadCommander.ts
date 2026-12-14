@@ -128,6 +128,21 @@ export interface VisibleEnemyLike {
   harpoonedTimer?: number;
 }
 
+// A public timer may supply a location without revealing the structure.
+// Direct orders still require an actual building in this commander's sight.
+function visibleCountdownTarget(
+  visible: readonly VisibleEnemyLike[],
+  crisis: AICrisisState | null | undefined,
+  snap: Partial<AIPerceptionSnapshot> | null | undefined
+): VisibleEnemyLike | undefined {
+  if (!crisis || !Number.isFinite(crisis.timeLeft) || crisis.targetBuildingId == null) return;
+  const target = visible.find((b) => b.id === crisis.targetBuildingId && b.team === crisis.enemyTeam);
+  if (!target) return;
+  if (crisis.kind === 'wonder' && target.type === 'wonder') return target;
+  if (crisis.kind === 'relic' && (snap?.exposedRelics ?? []).some((r) => r.socketBuildingId === target.id))
+    return target;
+}
+
 export interface ChokeAssignment {
   kind: 'bridge' | 'choke';
   id: number | string;
@@ -2518,19 +2533,24 @@ export class AISquadCommander {
           const tb = this.sim?.teams?.[b]?.allianceTeam;
           return ta !== undefined && tb !== undefined && ta === tb;
         };
-        const plan = pickFactionCatalystTarget({
-          factionId,
-          team: this.team,
-          knownEnemyBuildings: knownBlds,
-          visibleUnits,
-          myUnits,
-          readyCannons,
-          doomsdayIntel: dd ?? null,
-          perceptionSnap,
-          home,
-          isAllyFn,
-          pendingStrikes: this.sim.doomsday?.pendingStrikes || [],
-        });
+        // In skirmish a running victory clock outranks unrelated clusters
+        // of buildings. Doomsday retains its own shield and salvo planning.
+        const objective = !doomsdayActive && visibleCountdownTarget(visibleBuildings, crisisState, perceptionSnap);
+        const plan = objective
+          ? { x: objective.x, z: objective.z, salvoCount: 1 }
+          : pickFactionCatalystTarget({
+              factionId,
+              team: this.team,
+              knownEnemyBuildings: knownBlds,
+              visibleUnits,
+              myUnits,
+              readyCannons,
+              doomsdayIntel: dd ?? null,
+              perceptionSnap,
+              home,
+              isAllyFn,
+              pendingStrikes: this.sim.doomsday?.pendingStrikes || [],
+            });
         if (plan) {
           for (let s = 0; s < plan.salvoCount; s++) {
             if (!this.sim.castPower?.(this.team, 'catalyst_strike', plan.x, plan.z)) break;
@@ -5029,7 +5049,11 @@ export class AISquadCommander {
     const crisisAssault = allInPush && !siegeCtx && (!this.sim.gameMode || this.sim.gameMode === 'skirmish');
     if ((objective || crisisAssault) && distSq2D(cx, cz, target.x, target.z) > 50 * 50) {
       const distance = dist2D(cx, cz, target.x, target.z);
-      const entry = {
+      const detour =
+        crisisAssault && crisis?.targetBuildingId != null && (crisis.kind === 'wonder' || crisis.kind === 'relic')
+          ? influenceMap?.findCountdownApproach?.({ x: cx, z: cz }, target, crisis.timeLeft)
+          : null;
+      const entry = detour ?? {
         x: target.x + ((cx - target.x) * 29) / distance,
         z: target.z + ((cz - target.z) * 29) / distance,
       };
@@ -5253,6 +5277,31 @@ export class AISquadCommander {
   ): void {
     const allVisible = [...visible.units, ...visible.buildings];
     if (allVisible.length === 0) return;
+
+    // On the last approach, keep the column focused on the structure
+    // ending the match. Local threat scoring would otherwise redirect the
+    // entire force to pickets or turrets at the edge of the base.
+    const objective = visibleCountdownTarget(visible.buildings, this._activeCrisisState, perceptionSnap);
+    if (objective) {
+      const close = new Set<number>();
+      const attack: number[] = [];
+      for (const u of myUnits) {
+        if (
+          !this.lastWaveIds.has(u.id) ||
+          !isCombatUnit(u) ||
+          u.hasRelicId != null ||
+          this.retreatingUnitIds.has(u.id) ||
+          this.activeDefendingIds.has(u.id)
+        )
+          continue;
+        const d = dist2D(u.x, u.z, objective.x, objective.z);
+        if (d > 45 || d < (u.weapon?.minRange ?? 0)) continue;
+        close.add(u.id);
+        if (u.attackTargetId !== objective.id) attack.push(u.id);
+      }
+      if (attack.length) this.sim.issueAttack?.(attack, objective.id);
+      if (close.size) myUnits = myUnits.filter((u) => !close.has(u.id));
+    }
 
     const combatPool = myUnits.filter(
       (u) =>
