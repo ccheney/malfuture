@@ -48,7 +48,6 @@ import {
   getRememberedWaystation,
 } from './fogMemory.js';
 import type {
-  CoverField,
   MapObjectDescription,
   MapObjectKind,
   MapObjectStub,
@@ -96,33 +95,10 @@ interface MapGeoEdgePortal {
   label?: string;
 }
 
-interface MapGeoVignette {
-  id?: number | string;
-  x?: number;
-  y?: number;
-  z?: number;
-  cx?: number;
-  cz?: number;
-  tx?: number;
-  tz?: number;
-  kind?: string;
-  name?: string;
-  label?: string;
-  description?: string;
-  aiLore?: string;
-}
-
 interface MapGeoData {
   bridges?: MapGeoBridge[];
   tunnels?: MapGeoTunnel[];
   edgePortals?: MapGeoEdgePortal[];
-  vignettes?: MapGeoVignette[];
-  sceneSites?: Array<SceneSite & { aiLore?: string }>;
-  coverFields?: CoverField[];
-  worldGraph?: {
-    places?: Array<{ id: number; kind: string; tx: number; tz: number; name: string }>;
-  };
-  aiSiteLore?: Record<string, string>;
 }
 
 function resolveCryoLeakEntry(sim: SimulationLike, id: string | number, localTeam: number) {
@@ -583,19 +559,6 @@ export const SCENE_KIT_LORE: Readonly<Record<string, SceneKitLoreEntry>> = {
     ringBadge: 'CRYSTAL WEIR · GARDEN TERRACE',
   },
 };
-
-function sanitizeCosmeticLore(raw: unknown, maxLen = 220): string {
-  if (typeof raw !== 'string') return '';
-  const cleaned = raw
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/[<>]/g, '')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\x00-\x1f\x7f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!cleaned) return '';
-  return cleaned.length > maxLen ? `${cleaned.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…` : cleaned;
-}
 
 /**
  * Resolve bespoke authored lore for a SceneKit ID, with optional state/zone flavor fallback.
@@ -1253,49 +1216,8 @@ export function getInspectableMapObjects(sim: SimulationLike | null | undefined,
     });
   }
 
-  // 19. Urban Diorama Vignettes & Sector Landmarks (decorative only; lowest picking priority)
-  const vignettes = Array.isArray(mapGeo.vignettes) ? mapGeo.vignettes : [];
-  const vignettePositions: Array<{ x: number; z: number }> = [];
-  for (let i = 0; i < vignettes.length; i++) {
-    const vg = vignettes[i];
-    if (!vg || (typeof vg.kind === 'string' && vg.kind.startsWith('rule_'))) continue;
-    const vx = typeof vg.x === 'number' ? vg.x : typeof vg.cx === 'number' ? vg.cx : ((vg.tx ?? 0) + 0.5) * TILE_SIZE;
-    const vz = typeof vg.z === 'number' ? vg.z : typeof vg.cz === 'number' ? vg.cz : ((vg.tz ?? 0) + 0.5) * TILE_SIZE;
-    if (!isExploredOrVisible(sim, localTeam, vx, vz)) continue;
-    vignettePositions.push({ x: vx, z: vz });
-    items.push({
-      kind: 'vignette',
-      id: vg.id ?? 4000 + i,
-      x: vx,
-      y: groundY(sim, vx, vz, vg.y),
-      z: vz,
-      hitRadiusPx: 26,
-      worldRadius: 5.5,
-      // Below every objective (lowest is 2), so a click at an objective never opens a scene card (#51).
-      priority: 1,
-    });
-  }
-
-  const sceneSites = Array.isArray(mapGeo.sceneSites) ? mapGeo.sceneSites : [];
-  for (let i = 0; i < sceneSites.length; i++) {
-    const site = sceneSites[i];
-    if (!site || site.rule || site.hazardKind || site.kitId.startsWith('rule_') || site.kitId.startsWith('hazard_')) {
-      continue;
-    }
-    if (vignettePositions.some((p) => Math.hypot(p.x - site.x, p.z - site.z) <= 2.5)) continue;
-    if (!isExploredOrVisible(sim, localTeam, site.x, site.z)) continue;
-    items.push({
-      kind: 'vignette',
-      id: site.id,
-      x: site.x,
-      y: groundY(sim, site.x, site.z),
-      z: site.z,
-      hitRadiusPx: 26,
-      worldRadius: 5.5,
-      priority: 1,
-    });
-  }
-
+  // Scene sites and vignettes supply the artwork only. When a site
+  // hosts a real objective or cover field, its rule owns the hitbox.
   if (simTick > 0) {
     const cacheKey = `${localTeam}:${simTick}:${fogVer}:${sim.caches?.caches?.length ?? 0}:${sim.relics?.relics?.length ?? 0}:${sim.mutators?.sceneRules === false ? 0 : 1}:${sim.map?.coverFields?.length ?? 0}`;
     _inspectableMapObjCache.set(sim, { key: cacheKey, items });
@@ -1362,7 +1284,7 @@ function pickDistance(
     dz = (worldPos?.wz ?? Infinity) - z;
   const distance2 = dx * dx + dz * dz;
   const area = kind === 'cover_field' || kind === 'stealth_park' || kind === 'cryo_leak';
-  const reach = area || kind === 'bridge' || kind === 'vignette' ? radius : Math.min(radius, 3.3);
+  const reach = area || kind === 'bridge' ? radius : Math.min(radius, 3.3);
   let distance = distance2 <= reach * reach ? Math.sqrt(distance2) : Infinity;
   if (viewProj && w > 0 && h > 0) {
     // Only project nearby candidates. Screen radius is a small fallback
@@ -1387,8 +1309,8 @@ function pickDistance(
     }
   }
   // A direct hit always wins over a nearby halo, even for hazards.
-  // Priority only breaks very close ties, including decorative scenery.
-  return distance - priority * 0.023 + (kind === 'vignette' ? 0.48 : 0);
+  // Priority only breaks very close ties.
+  return distance - priority * 0.023;
 }
 
 function pickCrystalNearScreen(
@@ -1929,11 +1851,11 @@ export function describeMapObject(
     };
   }
 
-  if ((kind as string) === 'cover_field') {
+  if (kind === 'cover_field') {
     if (sim.mutators?.sceneRules === false) return null;
     const coverFields = Array.isArray(sim.map?.coverFields) ? sim.map.coverFields : [];
     const cf = coverFields.find((item) => item && (item.id === id || String(item.id) === String(id))) || null;
-    if (!cf) return null;
+    if (!cf || !isExploredOrVisible(sim, localTeam, cf.x, cf.z)) return null;
     const sceneSites = (sim.map as { sceneSites?: SceneSite[] } | undefined)?.sceneSites;
     const site = Array.isArray(sceneSites) ? sceneSites.find((s) => s && s.id === cf.siteId) || null : null;
     const rad = Math.round((cf.radius || 6.5) * 10) / 10;
@@ -2402,124 +2324,6 @@ export function describeMapObject(
       y: groundY(sim, ch.x, ch.z, ch.y),
       z: ch.z,
       worldRadius: 5.0,
-    };
-  }
-
-  if (kindStr === 'vignette') {
-    const vignettes = Array.isArray(mapGeo.vignettes) ? mapGeo.vignettes : [];
-    const sceneSites = Array.isArray(mapGeo.sceneSites) ? mapGeo.sceneSites : [];
-    const idx = typeof id === 'number' && id >= 4000 ? id - 4000 : -1;
-    const vg = vignettes.find((item) => item && item.id === id) || (idx >= 0 ? vignettes[idx] : undefined) || null;
-    const directSite = sceneSites.find((s) => s && s.id === id) || null;
-    if (!vg && !directSite) return null;
-
-    const vx =
-      directSite?.x ??
-      (typeof vg?.x === 'number' ? vg.x : typeof vg?.cx === 'number' ? vg.cx : ((vg?.tx ?? 0) + 0.5) * TILE_SIZE);
-    const vz =
-      directSite?.z ??
-      (typeof vg?.z === 'number' ? vg.z : typeof vg?.cz === 'number' ? vg.cz : ((vg?.tz ?? 0) + 0.5) * TILE_SIZE);
-
-    let site = directSite;
-    if (!site && sceneSites.length > 0) {
-      let bestDist = 5.0;
-      for (let i = 0; i < sceneSites.length; i++) {
-        const cand = sceneSites[i];
-        if (!cand) continue;
-        const d = Math.hypot(cand.x - vx, cand.z - vz);
-        const sameKit = vg?.kind && cand.kitId === vg.kind;
-        const effectiveDist = sameKit ? d : d + 0.5;
-        if (d <= 5.0 && effectiveDist < bestDist) {
-          bestDist = effectiveDist;
-          site = cand;
-        }
-      }
-    }
-
-    const kitId = site?.kitId || vg?.kind;
-    const kitDef = kitId ? getSceneKitById(kitId) : undefined;
-
-    let graphPlaceName: string | undefined;
-    const graphPlaces = mapGeo.worldGraph?.places;
-    if (Array.isArray(graphPlaces)) {
-      if (site?.placeId != null) {
-        graphPlaceName = graphPlaces.find((p) => p && p.id === site!.placeId)?.name;
-      }
-      if (!graphPlaceName) {
-        const vtx = vx / TILE_SIZE;
-        const vtz = vz / TILE_SIZE;
-        let bestPlaceDist = 4.0;
-        for (let i = 0; i < graphPlaces.length; i++) {
-          const p = graphPlaces[i];
-          if (!p || !p.name) continue;
-          const d = Math.hypot(p.tx - vtx, p.tz - vtz);
-          if (d <= bestPlaceDist) {
-            bestPlaceDist = d;
-            graphPlaceName = p.name;
-          }
-        }
-      }
-    }
-
-    const canonicalName = String(
-      site?.name || graphPlaceName || vg?.label || vg?.name || kitDef?.name || kitId || 'Sector Installation'
-    ).trim();
-    const kitLore = getSceneKitLore(kitId, site?.state, site?.zone);
-
-    const simRecord = sim as unknown as { aiSiteLore?: Record<string, string> };
-    const aiOverride = sanitizeCosmeticLore(
-      site?.aiLore ??
-        vg?.aiLore ??
-        (site?.id ? (mapGeo.aiSiteLore?.[site.id] ?? simRecord.aiSiteLore?.[site.id]) : undefined) ??
-        mapGeo.aiSiteLore?.[canonicalName] ??
-        simRecord.aiSiteLore?.[canonicalName]
-    );
-    const loreText = aiOverride || kitLore.lore;
-
-    const kitLabel = String(kitDef?.name || (kitId ? kitId.replace(/_/g, ' ') : 'SECTOR SITE')).toUpperCase();
-    const zoneLabel = site?.zone ? site.zone.replace(/_/g, ' ').toUpperCase() : '';
-    const stateLabel = site?.state ? site.state.toUpperCase() : 'ACTIVE';
-    const subPrefix = vg?.description ? String(vg.description).toUpperCase() : kitLore.subtitle;
-
-    const sceneRulesOn = sim.mutators?.sceneRules !== false;
-    const coverFields = Array.isArray(mapGeo.coverFields) ? mapGeo.coverFields : [];
-    const matchedCover =
-      coverFields.find(
-        (cf) =>
-          cf && ((site?.id != null && cf.siteId === site.id) || Math.hypot(cf.x - vx, cf.z - vz) <= (cf.radius || 6.5))
-      ) || null;
-    // Only a generated field counts: a host kit whose field was dropped for fairness shows no cover
-    const coverRadius = matchedCover?.radius ?? 0;
-    const coverDamageMult = matchedCover?.damageMult ?? 1;
-    const coverExplored =
-      coverRadius > 0 && isExploredOrVisible(sim, localTeam, matchedCover?.x ?? vx, matchedCover?.z ?? vz);
-    const hasVisibleCoverRule = sceneRulesOn && coverExplored && coverRadius > 0 && coverDamageMult < 1;
-    const coverDrPct = hasVisibleCoverRule ? Math.round((1 - coverDamageMult) * 100) : 0;
-    const coverBadge = hasVisibleCoverRule ? [`INFANTRY COVER (-${coverDrPct}% DMG)`] : [];
-    const coverRuleLine = hasVisibleCoverRule
-      ? ` Cover Field: Ground infantry within ${Math.round(coverRadius * 10) / 10}u take -${coverDrPct}% damage from every source except radiation, including splash, support powers and hazards; it does not stack with wall cover (the stronger applies) and gives vehicles and aircraft nothing.`
-      : '';
-
-    return {
-      kind: 'vignette',
-      id,
-      title: canonicalName,
-      cover: hasVisibleCoverRule ? (matchedCover ?? undefined) : undefined,
-      subtitle: zoneLabel ? `${subPrefix} · ${zoneLabel}` : subPrefix,
-      ringBadge: kitLore.ringBadge || 'SECTOR INSTALLATION · LANDMARK',
-      accentColor: site?.state === 'abandoned' ? '#8c9ab0' : site?.state === 'ruined' ? '#ff8a33' : '#3ce8ff',
-      emblemKey: 'tech_landmark',
-      barLabel: 'SITE',
-      barRatio: 1,
-      barText: stateLabel,
-      barClass: site?.state === 'abandoned' || site?.state === 'ruined' ? 'cargo-fill' : 'hp-fill',
-      badges: [kitLabel, ...(zoneLabel ? [zoneLabel] : []), stateLabel, ...coverBadge],
-      howToUse: hasVisibleCoverRule ? coverRuleLine.trim() : 'Local scenery with no capture or pickup.',
-      benefit: loreText,
-      x: vx,
-      y: groundY(sim, vx, vz, vg?.y),
-      z: vz,
-      worldRadius: 5.5,
     };
   }
 

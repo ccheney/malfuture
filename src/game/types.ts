@@ -2045,7 +2045,6 @@ export type MapObjectKind =
   | 'waystation'
   | 'tunnel'
   | 'edge_portal'
-  | 'vignette'
   | 'geovent'
   | 'transformer'
   | 'crashed_hulk'

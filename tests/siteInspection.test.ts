@@ -11,6 +11,61 @@ import { siteReadout } from '../src/ui/siteReadout.js';
 import { HUDController } from '../src/ui/hud.js';
 import { installFrontHarness } from './uiBatchHelpers.js';
 
+function mapInput(sim: SimulationLike, screenToWorld: () => { wx: number; wz: number }) {
+  const cam = new Camera({ targetX: 50, targetZ: 50, height: 48, aspect: 1.6 });
+  cam.update(0.1);
+  return Object.assign(Object.create(InputController.prototype), {
+    camera: cam,
+    getSim: () => sim,
+    uiState: { mode: 'normal', marquee: { active: false } },
+    pointerClientX: 640,
+    pointerClientY: 400,
+    _mapHoverQueued: true,
+    _mapHoverCamera: new Float32Array(16),
+    _pickUnitAtScreen: () => null,
+    _pickBuildingAtScreen: () => null,
+    _getCanvasRect: () => ({ width: 1280, height: 800 }),
+    screenToWorld,
+  });
+}
+
+test('scenery gets no hover, click or stale readout and leaves nearby objectives pickable', () => {
+  const sim = {
+    localTeam: 0,
+    map: {
+      size: 192,
+      sceneSites: [{ id: 'pump', kitId: 'pump_station', name: 'Marrow Pump', x: 50, z: 50 }],
+      vignettes: [{ id: 4000, kind: 'geothermal_flare_station', name: 'Cobalt Cache', x: 70, z: 50 }],
+    },
+    worldMechanics: { techLandmarks: [{ id: 5, type: 'geo_reactor', x: 73, z: 50, owner: -1 }] },
+  };
+  let clicks = 0;
+  const input = mapInput(sim, () => ({ wx: 50, wz: 50 }));
+  input.audio = { playClick: () => clicks++ };
+  input._refreshMapHover(200);
+  input._finishLeftClick({});
+  assert.equal(input.uiState.hoveredMapObject, null);
+  assert.equal(input.uiState.selectedMapObject, null);
+  assert.equal(clicks, 0);
+  for (const id of ['pump', 4000]) {
+    const stale = { kind: 'vignette', id };
+    assert.equal(siteReadout(sim, stale, 0), null);
+    assert.equal(siteReadout(sim, stale, -1, true), null);
+  }
+
+  // The reactor is within picking distance even when the cursor sits
+  // directly on the nearer decorative flare station.
+  input.camera.jumpTo(70, 50, true);
+  input.screenToWorld = () => ({ wx: 70, wz: 50 });
+  input._refreshMapHover(300);
+  input._finishLeftClick({});
+  const reactor = { kind: 'tech_landmark', id: 5 };
+  assert.deepEqual(input.uiState.hoveredMapObject, reactor);
+  assert.deepEqual(input.uiState.selectedMapObject, reactor);
+  assert.equal(clicks, 1);
+  assert.equal(siteReadout(sim, reactor, 0)?.owner, -1);
+});
+
 test('a direct spill pick beats an adjacent higher-priority pump, and a tall spire has a clickable crown', () => {
   const sim: SimulationLike = {
     hazards: { cryoLeaks: [{ id: 'cold', x: 70, z: 70, pumpX: 73, pumpZ: 70, radius: 6 }] },
@@ -97,27 +152,13 @@ test('a selected occupied strongpoint ejects by string id and a read-only observ
 });
 
 test('map hover samples the trailing move, follows a pan and respects a replay POV', () => {
-  const cam = new Camera({ targetX: 50, targetZ: 50, height: 48, aspect: 1.6 });
-  cam.update(0.1);
   const sim = {
     localTeam: 0,
     getTeamFog: (team: number) => ({ isWorldExplored: () => team === 0 }),
     hazards: { geoVents: [{ id: 'heat', x: 50, z: 50 }] },
   };
   let wx = 50;
-  const input = Object.assign(Object.create(InputController.prototype), {
-    camera: cam,
-    getSim: () => sim,
-    uiState: { mode: 'normal', marquee: { active: false } },
-    pointerClientX: 640,
-    pointerClientY: 400,
-    _mapHoverQueued: true,
-    _mapHoverCamera: new Float32Array(16),
-    _pickUnitAtScreen: () => null,
-    _pickBuildingAtScreen: () => null,
-    _getCanvasRect: () => ({ width: 1280, height: 800 }),
-    screenToWorld: () => ({ wx, wz: 50 }),
-  });
+  const input = mapInput(sim, () => ({ wx, wz: 50 }));
   input._refreshMapHover(200);
   assert.equal(input.uiState.hoveredMapObject.id, 'heat');
   input._mapHoverQueued = true;
@@ -127,7 +168,7 @@ test('map hover samples the trailing move, follows a pan and respects a replay P
   assert.equal(input._mapHoverQueued, true);
   input._refreshMapHover(270);
   assert.equal(input.uiState.hoveredMapObject, null);
-  cam.jumpTo(40, 50, true);
+  input.camera.jumpTo(40, 50, true);
   input.pointerClientX = 640;
   wx = 50;
   input._refreshMapHover(340);
