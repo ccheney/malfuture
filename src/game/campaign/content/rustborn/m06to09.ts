@@ -735,6 +735,7 @@ export const RUSTBORN_MISSION_08: AuthoredCampaignMission = rbMission({
       'Reach Mine door with 1 surviving tractor (90s / 1 bell)',
       'Deflect school off Payroll, endure eight tractor losses down to one working axle, preserve 1-tractor count for Day 12, and reveal Coil’s axle.',
       {
+        'rustborn.surviving_tractors': 1,
         'rustborn.m8_surviving_tractors': 1,
         'rustborn.m8_bell_count': 1,
         'rustborn.m8_day12_crossing_window_sec': 90,
@@ -748,6 +749,7 @@ export const RUSTBORN_MISSION_08: AuthoredCampaignMission = rbMission({
       'Match attendance voices, wake mechanics, finish with 5 tractors (114s)',
       'Pick up crossing guard at Bus yard, match teapot/goose/classroom recordings to restore disabled drive assemblies, arrive with 5 tractors.',
       {
+        'rustborn.surviving_tractors': 5,
         'rustborn.m8_surviving_tractors': 5,
         'rustborn.m8_bell_count': 5,
         'rustborn.m8_day12_crossing_window_sec': 114,
@@ -762,6 +764,7 @@ export const RUSTBORN_MISSION_08: AuthoredCampaignMission = rbMission({
       'Deliver all 9 working tractors to Mine door (138s / 9 bells)',
       'Block Cheap lane immediately, clear foremen’s wrecks via driver’s lounge, keep every tractor alive for maximum Day 12 crossing window.',
       {
+        'rustborn.surviving_tractors': 9,
         'rustborn.m8_surviving_tractors': 9,
         'rustborn.m8_bell_count': 9,
         'rustborn.m8_day12_crossing_window_sec': 138,
@@ -802,6 +805,7 @@ export const RUSTBORN_MISSION_08: AuthoredCampaignMission = rbMission({
     ]),
     emittedFlags: Object.freeze({
       'rustborn.m8_school_at_mine_door': true,
+      'rustborn.surviving_tractors': 1,
       'rustborn.m8_surviving_tractors': 1,
       'rustborn.m8_bell_count': 1,
       'rustborn.m8_day12_crossing_window_sec': 90,
@@ -1164,6 +1168,7 @@ export function rehearseRustborn08SchoolPull(options?: {
     coilMakerPlateRevealed: true as const,
     carryForwardFlags: Object.freeze({
       'rustborn.m8_school_at_mine_door': convoyReport.arrivedAtMineDoor,
+      'rustborn.surviving_tractors': convoyReport.finalWorkingTractors,
       'rustborn.m8_surviving_tractors': convoyReport.finalWorkingTractors,
       'rustborn.m8_bell_count': convoyReport.finalBellCount,
       'rustborn.m8_day12_crossing_window_sec': convoyReport.finalCrossingWindowSec,
