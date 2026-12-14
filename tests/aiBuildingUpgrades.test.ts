@@ -68,26 +68,19 @@ test('a short processing backlog can fund an upgrade without waiting on a missin
   );
 });
 
+function placeTechBase(sim: Simulation, powerPlants: number, extras: string[]) {
+  for (let i = 0; i < powerPlants; i++) assert.ok(placeNearSpawn(sim, 1, 'power'));
+  for (const type of ['refinery', 'extractor', 'factory', 'factory', ...extras]) {
+    assert.ok(placeNearSpawn(sim, 1, type), type);
+  }
+  return sim.buildings.find((b) => b.team === 1 && b.type === 'yard')!;
+}
+
 test('a mature Hard base builds both stores and pays for all five upgrade paths while training', () => {
   const sim = new Simulation({ mapId: 'rustbasin', seed: 31781, aiFaction: 'chitin', enableAI: false });
   const team = sim.teams[1];
   const solver = new AIEconomicSolver(sim, 1, AI_DIFFICULTIES.hard);
-  for (const type of [
-    'power',
-    'power',
-    'power',
-    'power',
-    'refinery',
-    'extractor',
-    'factory',
-    'factory',
-    'droidbay',
-    'radar',
-    'tech',
-  ]) {
-    assert.ok(placeNearSpawn(sim, 1, type), type);
-  }
-  const yard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard')!;
+  const yard = placeTechBase(sim, 4, ['droidbay', 'radar', 'tech']);
   for (const type of ['harvester', 'harvester', 'salvager', 'salvager', 'tank', 'tank', 'tank', 'tank']) {
     assert.ok(sim.spawnUnit(1, type, yard.x + 9, yard.z));
   }
@@ -148,24 +141,7 @@ test('a two-core warning allows a funded Wonder race, while a running enemy cloc
     crisisStage: 'alert' as const,
     contestKind: 'relic' as const,
   };
-  for (const type of [
-    'power',
-    'power',
-    'power',
-    'power',
-    'power',
-    'refinery',
-    'extractor',
-    'factory',
-    'factory',
-    'radar',
-    'tech',
-    'silo',
-    'alloysilo',
-  ]) {
-    assert.ok(placeNearSpawn(sim, 1, type), type);
-  }
-  const yard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard')!;
+  const yard = placeTechBase(sim, 5, ['radar', 'tech', 'silo', 'alloysilo']);
   for (let i = 0; i < 6; i++) assert.ok(sim.spawnUnit(1, 'tank', yard.x + 9, yard.z));
   const buildings = () => sim.buildings.filter((b) => b.team === 1);
   const units = sim.units.filter((u) => u.team === 1);
