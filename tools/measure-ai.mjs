@@ -1,5 +1,5 @@
 /**
- * bun tools/measure-ai.mjs [--difficulty hard] [--map six_sector_ring] [--seed 31781] [--random] [--idle]
+ * bun tools/measure-ai.mjs [--difficulty hard] [--map six_sector_ring] [--seed 31781] [--random] [--idle] [--credits 1000] [--rotate 2] [--chaos]
  * bun tools/measure-ai.mjs --stress --ticks 2400
  *
  * Six-way skirmish at 20 Hz, ending at victory or 40 minutes by default. The optional
@@ -7,7 +7,9 @@
  */
 import { parseArgs } from 'node:util';
 import { SeededRNG } from '../src/engine/math.js';
-import { AI_DIFFICULTIES, FACTION_ORDER, SIM_DT, SIM_TICK_HZ } from '../src/game/config.js';
+import { AI_DIFFICULTIES, FACTION_ORDER, SIM_DT, SIM_TICK_HZ, STARTING_CREDITS } from '../src/game/config.js';
+import { MUTATOR_DEFAULTS } from '../src/game/expansionConfig.js';
+import { trackVictoryClocks } from './bench/victoryClocks.mjs';
 import { Simulation } from '../src/game/simulation.js';
 import { deployBattlefronts, matchConfig } from './bench/scenarios.mjs';
 
@@ -20,6 +22,9 @@ const { values } = parseArgs({
     random: { type: 'boolean' },
     idle: { type: 'boolean' },
     stress: { type: 'boolean' },
+    credits: { type: 'string', default: String(STARTING_CREDITS) },
+    rotate: { type: 'string', default: '0' },
+    chaos: { type: 'boolean' },
   },
 });
 const { difficulty, map } = values;
@@ -31,16 +36,31 @@ if (!Number.isSafeInteger(ticks) || ticks <= 0) throw new Error('Expected a posi
 
 const config = matchConfig(6, map, !!values.idle);
 config.seed = seed;
+config.startingCredits = Number(values.credits);
+if (![1000, 1500, 3000, 7500].includes(config.startingCredits)) throw new Error('Use a lobby starting credit option');
+const rotation = Number(values.rotate);
+if (!Number.isSafeInteger(rotation) || rotation < 0 || (rotation && values.random)) {
+  throw new Error('Use a nonnegative faction rotation or --random');
+}
+config.mutators = {
+  ...MUTATOR_DEFAULTS,
+  ...(values.chaos ? { caches: 'chaos', disasters: 'chaos' } : {}),
+};
 // Spectate all-AI games so the elimination of seat zero does not end the match.
 config.localTeam = values.idle ? 0 : -1;
 const rng = new SeededRNG(seed);
-for (const slot of config.slots) {
+for (const [i, slot] of config.slots.entries()) {
   slot.difficulty = difficulty;
-  if (values.random) slot.faction = FACTION_ORDER[rng.int(0, FACTION_ORDER.length - 1)];
+  slot.faction = FACTION_ORDER[values.random ? rng.int(0, FACTION_ORDER.length - 1) : (i + rotation) % FACTION_ORDER.length];
 }
 const sim = new Simulation(config);
 if (sim.teams.length !== 6 || sim.aiControllers.length !== (values.idle ? 5 : 6)) {
   throw new Error('Expected a six-player skirmish');
+}
+if (sim.teams.some((team) => team.credits !== config.startingCredits) ||
+    Object.values(config.mutators).some((v) => v === false || v === 'off') ||
+    Object.entries(config.mutators).some(([key, v]) => sim.mutators[key] !== v)) {
+  throw new Error('Expected all features and the requested starting balance');
 }
 if (values.stress) deployBattlefronts(sim);
 
@@ -62,6 +82,7 @@ const teams = sim.teams.map(({ id, faction, isHuman }) => ({
 }));
 const armor = new Set(['tank', 'siege', 'railgun', 'leviathan']);
 const seconds = () => Math.round(sim.tick * SIM_DT * 100) / 100;
+const clocks = trackVictoryClocks(sim, seconds);
 
 // Free discoveries at guarded vaults also appear in the team's research set.
 // Track actual investment separately from the time a bonus becomes active.
@@ -110,10 +131,12 @@ sim._updateSalvager = (unit, dt) => {
 const damage = sim.damageBuilding.bind(sim);
 sim.damageBuilding = (building, amount, attacker, meta) => {
   const hp = building?.hp;
-  damage(building, amount, attacker, meta);
+  const result = damage(building, amount, attacker, meta);
+  if (building?.type === 'wonder' && building.hp < hp) clocks.recordDamage(building, attacker, hp);
   if (building?.type === 'yard' && building.hp < hp && teams[attacker?.team] && attacker.team !== building.team) {
     teams[attacker.team].firstYardHitSec ??= seconds();
   }
+  return result;
 };
 
 const timing = [];
@@ -187,6 +210,7 @@ while (sim.tick < ticks && !sim.gameOver) {
   const start = performance.now();
   sim.step(SIM_DT);
   timing.push(performance.now() - start);
+  clocks.update(sim.tick % SIM_TICK_HZ === 0);
   peakUnits = Math.max(peakUnits, sim.units.length);
   peakProjectiles = Math.max(peakProjectiles, sim.projectiles.length);
   // Losing the local yard can end the game between whole-second observations.
@@ -204,6 +228,7 @@ timing.sort((a, b) => a - b);
 const percentile = (p) => timing[Math.ceil(timing.length * p) - 1];
 const result = {
   map, seed, difficulty, stress: !!values.stress, ticks: sim.tick, seconds: seconds(),
+  startingCredits: config.startingCredits, mutators: sim.mutators, clocks: clocks.finish(),
   gameOver: sim.gameOver, winningTeam: sim.winningTeam, victoryReason: sim.victoryReason,
   peakUnits, peakProjectiles, contestedSiteSeconds,
   stepMs: {
