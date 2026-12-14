@@ -662,6 +662,13 @@
   box-shadow: none;
 }
 
+/* The disabled dispatch also reports a Sapper's location. */
+.inspector-card #cmd-repair:disabled {
+  opacity: 1;
+  color: #afc1d2;
+  border-color: #40576a;
+}
+
 .cmd-btn[hidden] {
   display: none;
 }

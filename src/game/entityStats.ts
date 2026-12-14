@@ -5,11 +5,13 @@
 // so clicking any unit or building shows real base -> boosted stats.
 // ============================================================================
 
+import { upkeepFactor } from './sim/upkeep.js';
 import {
   BUILDINGS,
   CHITIN_ACID_SURGE_HP_MULT,
   FACILITY_TIERS,
   FACTIONS,
+  REPAIR_CONFIG,
   RESEARCH,
   SALVAGE_SMELTER_RATE,
   SILO_TIER2_UPGRADE,
@@ -32,7 +34,7 @@ import {
 } from './config.js';
 import { clamp } from '../engine/math.js';
 import { getLocalizedFactionDesc, getLocalizedFactionName, getLocalizedFactionShort } from '../i18n/catalogFormat.js';
-import { formatInteger, t } from '../i18n/format.js';
+import { formatInteger, formatNumber, t } from '../i18n/format.js';
 import { formatPathBlockedReason } from '../i18n/simFormat.js';
 import type { BonusIconKind } from '../ui/bonusIcons.js';
 import { coverFieldMultiplierAfterWall, getCoverDamageMultiplier } from './sim/combat.js';
@@ -57,6 +59,33 @@ import type {
 } from './types.js';
 
 export type { EntityInspectorData, EntityStatBadge, EntityStatRow, MultiSelectionSummary };
+
+/** Cost and rate copy is shared between the production and selection panels. */
+export function sapperRepairDetails(): string {
+  return t(
+    'uiHud.inspector.engineerDesc',
+    {
+      rate: REPAIR_CONFIG.sapperRate,
+      hp: Math.round(1 / REPAIR_CONFIG.sapperAlloyPerHp),
+      wonderRate: REPAIR_CONFIG.wonderSapperRate,
+      wonderHp: Math.round(1 / REPAIR_CONFIG.wonderAlloyPerHp),
+    },
+    'Structures · {rate} HP/s, 1 Alloy per {hp} HP. Wonders · {wonderRate} HP/s, 1 Alloy per {wonderHp} HP. The Sapper’s owner pays.'
+  );
+}
+
+export function wonderRepairDetails(factionId: string): string {
+  return t(
+    'uiHud.repair.wonder',
+    {
+      name: getDefName(UNITS.engineer, factionId),
+      rate: REPAIR_CONFIG.wonderSapperRate,
+      drone: formatNumber((BUILDINGS.repairbay.healRate ?? 0) * REPAIR_CONFIG.wonderDroneMult),
+      hp: Math.round(1 / REPAIR_CONFIG.wonderAlloyPerHp),
+    },
+    'The wrench sends an idle {name} ({rate} HP/s). Depot drones repair independently at {drone} HP/s each. Both cost 1 Alloy per {hp} HP.'
+  );
+}
 
 const STARSHIP_PHASE_FALLBACKS: Readonly<Record<string, string>> = Object.freeze({
   liftoff: 'LIFTOFF',
@@ -218,6 +247,7 @@ export function getEntityInspectorData(
   const isBuilding = entity.kind === 'building' || Boolean(BUILDINGS[entity.type] && !UNITS[entity.type]);
   const buildingEntity = isBuilding ? (entity as BuildingState) : null;
   const unitEntity = !isBuilding ? (entity as UnitState) : null;
+  const maintenance = unitEntity ? upkeepFactor(ts?.upkeepShortfallSec) : 1;
   const buildingDef: BuildingDef | undefined = isBuilding
     ? resolveBuildingDef(entity.type, factionId) || BUILDINGS[entity.type]
     : undefined;
@@ -710,7 +740,7 @@ export function getEntityInspectorData(
     const relicDefRateMult = isBuilding ? (relicBonuses?.defenseFireRateMult ?? 1.0) : 1.0;
     const scrapRateMult = unitEntity && (unitEntity.scrapTier ?? 0) >= 1 ? 1.15 : 1.0;
     const stratRateMult = (stratDir?.rofMult ?? 1.0) * (stratAdj?.bastionFireRateMult ?? 1.0);
-    const totalRateMult = obeliskRateMult * aiRateMult * relicDefRateMult * scrapRateMult * stratRateMult;
+    const totalRateMult = maintenance * obeliskRateMult * aiRateMult * relicDefRateMult * scrapRateMult * stratRateMult;
     const effCd = Math.max(0.05, (curW.cooldown || 1) / totalRateMult);
     const hasSwarmUpgrade = research.has('upg_swarm_ai');
     const baseSortie =
@@ -934,7 +964,16 @@ export function getEntityInspectorData(
     const anchorMult = unitEntity.anchored || (unitEntity.morphProgress ?? 0) > 0 ? 0 : 1.0;
     const curBase = unitEntity.speed ?? baseSpeed * (faction.speedMult ?? 1.0);
     const effSpeed = round1(
-      curBase * empMult * craterMult * disMult * terMult * docSpdMult * dirSpdMult * harpoonMult * anchorMult
+      curBase *
+        maintenance *
+        empMult *
+        craterMult *
+        disMult *
+        terMult *
+        docSpdMult *
+        dirSpdMult *
+        harpoonMult *
+        anchorMult
     );
     const spdDelta = effSpeed - baseSpeed;
     stats.push({
@@ -2128,9 +2167,15 @@ export function getEntityInspectorData(
     );
   }
 
+  const description = getDefDesc(def, factionId) || def.desc || '';
+  const repair = unitDef?.isEngineer
+    ? sapperRepairDetails()
+    : entity.type === 'wonder'
+      ? wonderRepairDetails(factionId)
+      : '';
   return {
     role,
-    description: getDefDesc(def, factionId) || def.desc || '',
+    description: repair ? `${description} ${repair}` : description,
     maxHp,
     baseHp,
     hpDelta,

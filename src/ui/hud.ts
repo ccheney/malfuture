@@ -63,12 +63,16 @@ import { listAmbientSoundtrackTracks } from '../engine/music.js';
 import { PICK_HEIGHT } from '../game/mapObjects.js';
 import { paintSiteReadout, siteReadout } from './siteReadout.js';
 import { airliftActions, drawAirliftRange, passengerManifest } from './airliftHud.js';
+import { repairControl, repairModeLabel } from './repairControl.js';
 import { DROPSHIP_CAPACITY } from '../game/sim/airliftRules.js';
+import { UPKEEP_GRACE_SEC, upkeepFactor } from '../game/sim/upkeep.js';
 import {
   getEntityBadgeIcon,
   getEntityInspectorData,
   getMultiSelectionSummary,
+  sapperRepairDetails,
   STARSHIP_PHASE_LABELS,
+  wonderRepairDetails,
 } from '../game/entityStats.js';
 import {
   getLocalizedFactionDesc,
@@ -78,7 +82,7 @@ import {
   getLocalizedTrackTag,
   getLocalizedTrackTitle,
 } from '../i18n/catalogFormat.js';
-import { formatInteger, formatList, t } from '../i18n/format.js';
+import { formatInteger, formatList, formatNumber, t } from '../i18n/format.js';
 import {
   formatGauntletCheckpointLabel,
   formatGauntletObjectiveLabel,
@@ -5354,11 +5358,12 @@ export class HUDController {
         bonuses.push(
           t(
             'uiHud.info.bonus.repairbay',
-            { count: droneMax },
-            `Maintains ${droneMax} destroyable base-wide repair drones (26 HP/s each, drains Alloy; lost drones regenerate).`
+            { count: droneMax, rate: def.healRate },
+            'Maintains {count} repair drones ({rate} HP/s each). Repairs cost Alloy. Lost drones regenerate.'
           )
         );
       }
+      if (def.id === 'wonder') bonuses.push(wonderRepairDetails(factionId));
       if (def.id === 'hive') {
         bonuses.push(
           t(
@@ -5431,6 +5436,7 @@ export class HUDController {
       }
       if (def.isEngineer) {
         bonuses.push(t('uiHud.info.bonus.engineer', undefined, 'Captures Salvage Relays & enemy structures instantly'));
+        bonuses.push(sapperRepairDetails());
       }
       if (factionDef) {
         const facName = getLocalizedFactionName(factionDef.id);
@@ -6805,13 +6811,46 @@ export class HUDController {
     const alloyNet = alloyRate - alloyDrain;
     const isVtxFull = credits >= storage;
     const isAlloyFull = alloy >= alloyCap;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    // HudV2 samples gross earnings after this pass. Never reuse the
+    // previous viewpoint's estimate on the first frame after switching.
+    const previous = this._domCache.vtxTeam;
+    this._domCache.vtxTeam = playerTeam;
+    const gross =
+      playerTeam < 0 || (previous !== undefined && previous !== playerTeam) ? null : (this.hudV2?.lastVtxPerMin ?? 0);
+    const upkeep = Number(team.upkeepPerMinute ?? 0);
+    const shortfall = playerTeam < 0 ? 0 : Number(team.upkeepShortfallSec ?? 0);
+    let upkeepStatus = '';
+    let upkeepDetail = '';
+    if (shortfall > 0) {
+      const penalty = 1 - upkeepFactor(shortfall);
+      if (penalty > 0) {
+        const loss = formatNumber(Math.max(0.1, penalty * 100), { maximumFractionDigits: 1 });
+        upkeepStatus = t('uiHud.econ.upkeepPenalty', { loss }, `MOVE / FIRE −${loss}%`);
+        upkeepDetail = t(
+          'uiHud.econ.upkeepPenaltyTip',
+          { loss },
+          `Unit speed and fire rate −${loss}%. Both recover as upkeep is paid.`
+        );
+      } else {
+        const grace = UPKEEP_GRACE_SEC;
+        const used = Math.ceil(shortfall);
+        upkeepStatus = t('uiHud.econ.upkeepGrace', { used, grace }, `UPKEEP ${used}/${grace}s`);
+        upkeepDetail = t(
+          'uiHud.econ.upkeepGraceTip',
+          { grace },
+          `Unit speed and fire rate drop after ${grace}s of missed upkeep.`
+        );
+      }
+    }
 
     if (this.creditsEl) {
       this._setText('credits', this.creditsEl, formatInteger(credits));
     }
     if (this.resVtxModEl) {
       this.resVtxModEl.classList.toggle('is-full', isVtxFull);
-      const vtxTip =
+      this.resVtxModEl.classList.toggle('is-deficit', shortfall > 0);
+      let vtxTip =
         rawVtxCap > 0
           ? t(
               'uiHud.econ.storageRawTip',
@@ -6819,9 +6858,17 @@ export class HUDController {
               `Storage ${credits} / ${storage} · Raw ${Math.round(rawVtx)} / ${Math.round(rawVtxCap)}`
             )
           : t('uiHud.econ.storageTip', { credits, storage }, `Storage ${credits} / ${storage}`);
+      if (gross != null && team.upkeepPerMinute != null) {
+        const income = formatInteger(gross);
+        const cost = formatNumber(upkeep, { maximumFractionDigits: 1 });
+        vtxTip +=
+          ' · ' + t('uiHud.econ.upkeepTip', { income, cost }, `Income +${income} VTX/min · Upkeep −${cost} VTX/min`);
+      }
+      if (upkeepDetail) vtxTip += ' · ' + upkeepDetail;
       if (this._domCache.vtxTip !== vtxTip) {
         this._domCache.vtxTip = vtxTip;
         this.resVtxModEl.dataset.tipDetail = vtxTip;
+        if (this.resVtxModEl.classList.contains('interest-source')) refreshActiveTooltip(this.hudTooltipPopover);
       }
     }
     const fullLabel = t('uiHud.econ.full', undefined, 'FULL');
@@ -6829,18 +6876,24 @@ export class HUDController {
       this._setText(
         'ribbonVtxRate',
         this.vtxRateEl,
-        isVtxFull ? fullLabel : formatRatePerMin(this.hudV2?.lastVtxPerMin ?? 0)
+        isVtxFull ? fullLabel : gross == null ? '—' : formatRatePerMin(gross - upkeep)
       );
     }
-    this._updateRawBadge(
-      'vtxRaw',
-      this.vtxRawBadgeEl,
-      t('uiHud.econ.rawBadge', undefined, 'RAW'),
-      rawVtx,
-      rawVtxCap,
-      vtxProcessRate,
-      0
-    );
+    if (upkeepStatus) {
+      // Keep the shortage legible even when an empty raw buffer would dim the badge.
+      this._setText('vtxRaw', this.vtxRawBadgeEl, upkeepStatus);
+      this._setClass('vtxRawCls', this.vtxRawBadgeEl, 'nm res-raw');
+    } else {
+      this._updateRawBadge(
+        'vtxRaw',
+        this.vtxRawBadgeEl,
+        t('uiHud.econ.rawBadge', undefined, 'RAW'),
+        rawVtx,
+        rawVtxCap,
+        vtxProcessRate,
+        0
+      );
+    }
     if (this.alloyEl) {
       this._setText('alloy', this.alloyEl, formatInteger(alloy));
     }
@@ -6903,7 +6956,6 @@ export class HUDController {
     }
     this._setText('alloyStorageText', this.alloyStorageTextEl, `${alloy}/${alloyCap}`);
 
-    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const popUsage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     if (popUsage && (this.popValEl || this.popRowEl)) {
       const used = Math.max(0, Math.round(popUsage.used || 0));
@@ -7356,6 +7408,7 @@ export class HUDController {
     if (this.btnRepair && this._domCache.repPressed !== repPressed) {
       this._domCache.repPressed = repPressed;
       this.btnRepair.setAttribute('aria-pressed', repPressed);
+      this.btnRepair.title = repairModeLabel();
     }
     const sellPressed = String(mode === 'sell');
     if (this.btnSell && this._domCache.sellPressed !== sellPressed) {
@@ -7455,7 +7508,7 @@ export class HUDController {
         modeTone = 'cyan';
         modeIconKey = 'rally';
       } else if (mode === 'repair') {
-        bannerText = t('uiHud.mode.repair', undefined, 'REPAIR STRUCTURE');
+        bannerText = repairModeLabel();
         modeTone = 'lime';
         modeIconKey = 'repair';
       } else if (mode === 'sell') {
@@ -7472,6 +7525,7 @@ export class HUDController {
         }
         if (this.modeBannerIconEl && this._domCache.modeIcon !== modeIconKey) {
           this._domCache.modeIcon = modeIconKey;
+          this.modeBanner.dataset.modeIcon = modeIconKey;
           this.modeBannerIconEl.innerHTML = MODE_ICONS[modeIconKey] || '';
         }
       } else {
@@ -7894,19 +7948,14 @@ export class HUDController {
           `${statsData.role.toUpperCase()} · ${this._formatEntityState(primary, isBuilding, true)}`
         );
       }
+      const fullDesc = multi && hasEngineer ? sapperRepairDetails() : statsData.description;
       const statsKey =
-        `${statsData.description}|` +
+        `${fullDesc}|` +
         statsData.stats.map((s) => `${s.id}:${s.value}:${s.delta}:${s.state}`).join(',') +
         '|' +
         statsData.buffs.map((b) => `${b.kind}:${b.tone || ''}:${b.label}`).join(',');
       if (statsKey !== this._lastStatsKey) {
         this._lastStatsKey = statsKey;
-        const engineerNote = t('uiHud.inspector.engineerDesc', undefined, 'Captures enemy or repairs ally structures.');
-        const fullDesc = hasEngineer
-          ? statsData.description
-            ? `${statsData.description} · ${engineerNote}`
-            : engineerNote
-          : statsData.description;
         this._inspectorBaseDesc = fullDesc || '';
         if (fullDesc) {
           this.inspectorDesc.textContent = fullDesc;
@@ -8078,17 +8127,24 @@ export class HUDController {
     this._setHidden('cmdReturnHidden', this.cmdReturn, !hasHarv);
     this._setHidden('cmdRallyHidden', this.cmdRally, !hasProdBuilding);
     if (this.cmdRepair) {
-      const damaged = finishedOwnBuildings.some((b) => (b.hp ?? 0) < (b.maxHp ?? 0) || b.repairing);
-      this._setHidden('cmdRepairHidden', this.cmdRepair, !hasOwnBuilding || !damaged);
-      const repairing = finishedOwnBuildings.some((b) => Boolean(b.repairing));
-      this._setText(
-        'cmdRepairText',
-        this.cmdRepair,
-        repairing ? t('uiHud.cmd.repairing', undefined, 'REPAIRING') : t('uiHud.cmd.repair', undefined, 'REPAIR')
-      );
-      if (this._domCache.cmdRepairPressed !== repairing) {
-        this._domCache.cmdRepairPressed = repairing;
-        this.cmdRepair.setAttribute('aria-pressed', String(repairing));
+      const action = hasOwnBuilding
+        ? repairControl(
+            sim as unknown as Parameters<typeof repairControl>[0],
+            playerTeam,
+            finishedOwnBuildings as unknown as Parameters<typeof repairControl>[2],
+            ownerFactionId
+          )
+        : null;
+      this._setHidden('cmdRepairHidden', this.cmdRepair, !action);
+      if (action) {
+        this._setText('cmdRepairText', this.cmdRepair, action.label);
+        if (this.cmdRepair.disabled !== action.disabled) this.cmdRepair.disabled = action.disabled;
+        if (this.cmdRepair.title !== action.title) this.cmdRepair.title = action.title;
+        if (this._domCache.cmdRepairPressed !== action.pressed) {
+          this._domCache.cmdRepairPressed = action.pressed;
+          if (action.pressed === null) this.cmdRepair.removeAttribute('aria-pressed');
+          else this.cmdRepair.setAttribute('aria-pressed', String(action.pressed));
+        }
       }
     }
     if (this.cmdSell) {
@@ -9490,7 +9546,7 @@ export class HUDController {
       if (entity.powerDisabled || entity.poweredOff) {
         return `${tierPrefix}${t('uiHud.entityState.poweredDown', undefined, 'POWERED DOWN')}`;
       }
-      if (entity.repairing) {
+      if (entity.type !== 'wonder' && entity.repairing) {
         return `${tierPrefix}${t('uiHud.entityState.repairing', undefined, 'REPAIRING')}`;
       }
       if (entity.lowPower) {

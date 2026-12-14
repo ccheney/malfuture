@@ -211,7 +211,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       repairbay: {
         name: 'Union Crane-Depot',
         short: 'CRANE DPK',
-        desc: 'Dispatches 6 destroyable repair drones (26 HP/s each, costs Alloy) across your entire base influence to mend rigs, Blast Walls, and structures.',
+        desc: 'Dispatches 6 destroyable repair drones (44 HP/s each, costs Alloy) across your entire base influence to mend rigs, Blast Walls, and structures.',
       },
       radar: {
         name: 'Steel Radar-Array',
@@ -273,7 +273,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       engineer: {
         name: 'Arc-Welder Spider',
         short: 'WELDER RIG',
-        desc: 'Four-legged utility spider. Welds friendly structures or CAPTURES enemy buildings on contact.',
+        desc: 'Four-legged utility spider. Uses Alloy to weld friendly structures or captures enemy buildings on contact.',
       },
       purge: {
         name: 'Slag-Burner UGV',
@@ -635,7 +635,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       repairbay: {
         name: 'Magnetic Nano-Cradle',
         short: 'NANO CRDL',
-        desc: 'Dispatches 6 nanite repair drones (26 HP/s each, costs Alloy) across your build zone to restore frames and barriers.',
+        desc: 'Dispatches 6 nanite repair drones (44 HP/s each, costs Alloy) across your build zone to restore frames and barriers.',
       },
       radar: {
         name: 'Telemetry Needle-Spire',
@@ -697,7 +697,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       engineer: {
         name: 'Prism Gyro-Node',
         short: 'GYRO-NODE',
-        desc: 'Autonomous gyroscopic node repairing friendly structures or hijacking enemy facilities.',
+        desc: 'Autonomous gyroscopic node. Repairs friendly structures with Alloy or hijacks enemy facilities.',
       },
       purge: {
         name: 'Cauterizer Hex',
@@ -1059,7 +1059,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       repairbay: {
         name: 'Symbiont Mend-Cradle',
         short: 'MEND CRDL',
-        desc: 'Releases 6 symbiont mend-drones (26 HP/s each, costs Alloy) to knit damaged beasts, Ramparts, and bio-structures.',
+        desc: 'Releases 6 symbiont mend-drones (44 HP/s each, costs Alloy) to knit damaged beasts, Ramparts, and bio-structures.',
       },
       radar: {
         name: 'Neural Cortex-Spire',
@@ -1121,7 +1121,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       engineer: {
         name: 'Weaver Mite',
         short: 'WEAVER',
-        desc: 'Symbiont utility mite knitting friendly bio-structures or INFESTING enemy facilities.',
+        desc: 'Symbiotic mite. Uses Alloy to mend friendly bio-structures or infests enemy facilities.',
       },
       purge: {
         name: 'Bile Ravager',
@@ -1483,7 +1483,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       repairbay: {
         name: 'Nanite Dockyard',
         short: 'NANODOCK',
-        desc: 'Dispatches 6 gold-trimmed nanite repair drones (26 HP/s each, costs Alloy) across the base perimeter.',
+        desc: 'Dispatches 6 gold-trimmed nanite repair drones (44 HP/s each, costs Alloy) across the base perimeter.',
       },
       radar: {
         name: 'Orbital Telemetry Spire',
@@ -1545,7 +1545,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       engineer: {
         name: 'Hostile Auditor',
         short: 'AUDITOR',
-        desc: 'Field systems auditor capable of rapid structural repair or hostile asset acquisition.',
+        desc: 'Field systems auditor. Repairs friendly structures with Alloy or seizes enemy assets.',
       },
       purge: {
         name: 'Compliance Sterilizer',
@@ -1907,7 +1907,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       repairbay: {
         name: 'Grease-Pit Crane Yard',
         short: 'CRANE YD',
-        desc: 'Dispatches 6 welding repair drones (26 HP/s each, costs Alloy) across your convoy perimeter.',
+        desc: 'Dispatches 6 welding repair drones (44 HP/s each, costs Alloy) across your convoy perimeter.',
       },
       radar: {
         name: 'Rig-Mast Dish Tower',
@@ -1969,7 +1969,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       engineer: {
         name: 'Wrench-Rat',
         short: 'WRENCH-RAT',
-        desc: 'Nimble field mechanic patching Nomad structures or hotwiring enemy buildings.',
+        desc: 'Nimble field mechanic. Patches Nomad structures with Alloy or hotwires enemy buildings.',
       },
       purge: {
         name: 'Tar-Spitter',
