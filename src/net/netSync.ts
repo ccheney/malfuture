@@ -70,8 +70,16 @@ import {
   type BufferedNetSnapshot,
   type NetDeltaSnapshot,
 } from '../game/sim/netCommands.js';
+import {
+  CAMPAIGN_NET_COMMAND_LIST,
+  CAMPAIGN_NET_COMMANDS,
+  sanitizeCampaignCommandPayload,
+  type CampaignNetCommandName,
+} from '../game/campaign/checkpoints.js';
 
-export type { BufferedNetSnapshot, NetDeltaSnapshot };
+export type { BufferedNetSnapshot, CampaignNetCommandName, NetDeltaSnapshot };
+export { CAMPAIGN_NET_COMMAND_LIST };
+export type SupportedNetCommandName = NetCommandName | CampaignNetCommandName;
 
 export {
   P2PRoom,
@@ -140,7 +148,7 @@ interface ReplayRxBuffer {
   meta: Record<string, unknown>;
 }
 
-export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
+export const SUPPORTED_COMMAND_LIST: readonly SupportedNetCommandName[] = Object.freeze([
   'move',
   'attackTarget',
   'attackProp',
@@ -194,6 +202,7 @@ export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'packFacility',
   'deployTrailer',
   'harpoonTarget',
+  ...CAMPAIGN_NET_COMMAND_LIST,
 ] as const);
 
 export const SUPPORTED_COMMANDS: Set<string> = new Set(SUPPORTED_COMMAND_LIST);
@@ -215,13 +224,16 @@ function extractSanitizedIntIds(raw: unknown, maxLen = 64): number[] {
 }
 
 /**
- * Validates and strips guest command payloads for faction-asymmetry commands before they
- * reach the authoritative host handler.
+ * Validates and strips guest command payloads for faction-asymmetry and campaign commands
+ * before they reach the authoritative host handler.
  */
-function sanitizeGuestCommandPayload(
-  cmd: NetCommandName,
+export function sanitizeGuestCommandPayload(
+  cmd: SupportedNetCommandName,
   raw: Record<string, unknown>
 ): { ok: true; payload: Record<string, unknown> } | { ok: false; reason: string } {
+  if (CAMPAIGN_NET_COMMANDS.has(cmd)) {
+    return sanitizeCampaignCommandPayload(cmd as CampaignNetCommandName, raw);
+  }
   switch (cmd) {
     case 'loadDropship':
     case 'unloadDropship': {
@@ -3647,7 +3659,7 @@ export class NetSession {
 
     this.stats.commandsReceived++;
     const rawPayload = msg.payload && typeof msg.payload === 'object' ? (msg.payload as Record<string, unknown>) : {};
-    const sanitized = sanitizeGuestCommandPayload(cmd as NetCommandName, rawPayload);
+    const sanitized = sanitizeGuestCommandPayload(cmd as SupportedNetCommandName, rawPayload);
     if (!sanitized.ok) {
       sendReject(sanitized.reason);
       return;
@@ -3660,7 +3672,7 @@ export class NetSession {
       if (seq) this.room.send(peerId, { t: 'cmd_ack', ...heldAck });
       return;
     }
-    const ack = commandResultToAck(seq, this.onCommand(slotIndex, cmd as NetCommandName, payload, peerId));
+    const ack = commandResultToAck(seq, this.onCommand(slotIndex, cmd as SupportedNetCommandName, payload, peerId));
     if (ack) {
       const stamped: NetCommandAck = requestId ? { ...ack, requestId } : ack;
       if (requestId) this._recordHostRequestOutcome(slotIndex, requestId, stamped);
