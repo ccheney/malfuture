@@ -2,6 +2,14 @@
  * Unit spatial grid, separation steering, unit update loop, engineer actions, combat targeting, and path following.
  */
 
+import {
+  COLUMN_NEIGHBOR_RADIUS,
+  marchingToObjective,
+  passageObjective,
+  passingRival,
+  reinforcesPassage,
+  type Passage,
+} from '../ai/countdownPassage.js';
 import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
 import { EMP_FIRE_THRESHOLD, RECOIL_DECAY, REPAIR_CONFIG, BUILDINGS, UNITS, VETERANCY } from '../config.js';
@@ -24,6 +32,26 @@ import {
   unitGridTeamMasks,
   unitTeamBit,
 } from './simHelpers.js';
+
+function ignorePassingColumn(sim: Simulation, team: number, goal: Passage, unit: SimUnitState): boolean {
+  const fog = sim.teamFogs[team];
+  if (!fog?.isWorldVisible?.(unit.x, unit.z) || isEnemyUnitConcealedToViewer(unit, sim, team)) return false;
+  return passingRival(sim, team, goal, unit, () =>
+    forEachSpatialUnitInRadius(
+      sim,
+      unit.x,
+      unit.z,
+      COLUMN_NEIGHBOR_RADIUS,
+      sim._unitGridCells,
+      (peer) =>
+        peer.team === unit.team &&
+        peer.hp > 0 &&
+        !!fog.isWorldVisible?.(peer.x, peer.z) &&
+        !isEnemyUnitConcealedToViewer(peer, sim, team) &&
+        reinforcesPassage(goal, unit, peer)
+    )
+  );
+}
 
 function forEachCell3x3<T>(
   sim: Simulation,
@@ -964,7 +992,7 @@ export const combatMethods = {
       if (stance === 'guard' && u.guardAnchor && u.state === 'IDLE') {
         target = this._findBestTarget(u.guardAnchor.x, u.guardAnchor.z, u.team, scanRange, weapon);
       } else {
-        target = this._findBestTarget(u.x, u.z, u.team, scanRange, weapon);
+        target = this._findBestTarget(u.x, u.z, u.team, scanRange, weapon, u);
       }
     }
 
@@ -975,7 +1003,7 @@ export const combatMethods = {
         this._advanceWaypointOrPatrol(u);
       }
       if (weapon) {
-        const opp = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon);
+        const opp = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon, u);
         if (opp) this._aimAndFire(u, opp, dt);
         else u.turretYaw = lerpAngle(u.turretYaw, u.yaw, clamp(u.turnRate * dt, 0, 1));
       }
@@ -995,7 +1023,7 @@ export const combatMethods = {
         if (stance === 'hold') u.attackTargetId = null;
         target =
           minWeaponRange > 0 && dist < minWeaponRange
-            ? this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon)
+            ? this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon, u)
             : null;
       } else if (stance === 'guard' && u.guardAnchor && dist > effectiveRange && u.state !== 'ATTACKING') {
         const anchorDist = Math.hypot(target.x - u.guardAnchor.x, target.z - u.guardAnchor.z);
@@ -1012,7 +1040,7 @@ export const combatMethods = {
 
       if (minWeaponRange > 0 && dist < minWeaponRange) {
         // Enemy is inside minimum range blind spot: prefer another valid target outside minRange, or back up if able.
-        const alt = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon);
+        const alt = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon, u);
         if (alt && (u.attackTargetId == null || stance === 'hold' || isAnchored)) {
           target = alt;
           u._engagedTargetId = typeof target.id === 'number' ? target.id : null;
@@ -1320,8 +1348,10 @@ export const combatMethods = {
     z: number,
     team: number,
     maxRange: number,
-    weapon: WeaponDef | null = null
+    weapon: WeaponDef | null = null,
+    actor?: SimUnitState
   ): SimTarget | null {
+    let passage: Passage | null | undefined;
     const canHitAir = Boolean(weapon?.canHitAir);
     const airOnly = Boolean(weapon?.airOnly);
     const minRange = weapon?.minRange ?? 0;
@@ -1367,6 +1397,13 @@ export const combatMethods = {
             if (!this.isEnemyTeam(team, u.team)) continue;
             if (airOnly ? isEnemyUnitConcealedToViewer(u, this, team) : this.hazards?.isUnitConcealed?.(u, team))
               continue;
+            if (actor && (actor.state === 'MOVING' || actor.state === 'ATTACK_MOVE')) {
+              if (passage === undefined) {
+                const goal = passageObjective(this, team);
+                passage = goal && marchingToObjective(actor, goal) ? goal : null;
+              }
+              if (passage && ignorePassingColumn(this, team, passage, u)) continue;
+            }
             bestScore = score;
             bestUnitIdx = uIdx;
             best = u;
