@@ -12,6 +12,11 @@ import { MAPS, getMapsForMode, type FactionId } from '../game/config.js';
 import { getLocalizedMapName } from '../i18n/catalogFormat.js';
 import { formatDurationClock, formatNumber, t, tPlural } from '../i18n/format.js';
 import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
+import {
+  FrontCampaignController,
+  type CampaignLaunchRequest,
+  type CampaignProfileStorageLike,
+} from './frontCampaign.js';
 import { getModeBrief, type LobbyBriefContext, type LobbyGameMode } from './lobbyModeBriefs.js';
 import { TutorialFactionPicker } from './tutorialFaction.js';
 
@@ -117,6 +122,9 @@ export interface FrontMenuCallbacks {
   onOpenMultiplayer: () => void;
   onGuidedSkirmish: (faction: FactionId) => void;
   onOpenSettings: () => void;
+  onOpenCampaign?: () => void;
+  onLaunchCampaign?: (request: CampaignLaunchRequest) => void | Promise<void>;
+  campaignStorage?: CampaignProfileStorageLike | null;
   getBriefContext?: (mode: LobbyGameMode) => LobbyBriefContext;
   renderMapThumbnail?: (mapId: string, canvas: HTMLCanvasElement, mode: LobbyGameMode) => void;
 }
@@ -281,7 +289,9 @@ export class FrontMenuController {
   btnContinueGo: HTMLButtonElement | null;
   btnContinueDiscard: HTMLButtonElement | null;
   modeList: HTMLElement | null;
+  btnCampaign: HTMLButtonElement | null;
   btnMultiplayer: HTMLButtonElement | null;
+  campaignDesk: FrontCampaignController | null;
   briefPanel: HTMLElement | null;
   briefKind: HTMLElement | null;
   briefName: HTMLElement | null;
@@ -317,6 +327,20 @@ export class FrontMenuController {
     this.btnContinueDiscard = byId('btn-discard-autosave') as HTMLButtonElement | null;
     this.modeList = byId('front-mode-list');
     this.btnMultiplayer = byId('btn-front-multiplayer') as HTMLButtonElement | null;
+    this.btnCampaign = this._ensureCampaignRow();
+    this.campaignDesk =
+      this.root && typeof document !== 'undefined'
+        ? new FrontCampaignController(this.root, {
+            storage: callbacks.campaignStorage,
+            onLaunch: callbacks.onLaunchCampaign,
+            onBack: () => {
+              if (this.root?.dataset) delete this.root.dataset.campaignOpen;
+            },
+            onStoreChange: () => {
+              this._syncCampaignEntryBadge();
+            },
+          })
+        : null;
     this.briefPanel = byId('front-brief');
     this.briefKind = byId('front-brief-kind');
     this.briefName = byId('front-brief-name');
@@ -351,9 +375,29 @@ export class FrontMenuController {
   }
 
   selectOpeningMode(mode: LobbyGameMode, faction?: string): void {
+    this.closeCampaign({ restoreFocus: false });
     this._picker?.select(faction);
     this._choosingFaction = false;
     this.setSelectedMode(this._tutorialRow && !this._tutorialRow.hidden ? 'guided' : mode);
+  }
+
+  isCampaignOpen(): boolean {
+    return Boolean(this.campaignDesk?.isOpen);
+  }
+
+  async openCampaign(returnFocusTo?: HTMLElement | null): Promise<void> {
+    if (!this.campaignDesk) return;
+    this._choosingFaction = false;
+    if (this.root?.dataset) this.root.dataset.campaignOpen = 'true';
+    this._cb.onOpenCampaign?.();
+    await this.campaignDesk.open({ returnFocusTo: returnFocusTo ?? this.btnCampaign });
+    this._syncCampaignEntryBadge();
+  }
+
+  closeCampaign(options: { restoreFocus?: boolean } = {}): void {
+    if (!this.campaignDesk?.isOpen) return;
+    this.campaignDesk.close(options);
+    if (this.root?.dataset) delete this.root.dataset.campaignOpen;
   }
 
   // The paused battlefield behind the menu, replay playback and spectators aren't games played.
@@ -565,6 +609,9 @@ export class FrontMenuController {
 
   /** Moves focus to the currently selected mode row (`.fm-mr.on`) or the first enabled mode row. */
   focusSelectedModeRow(): HTMLElement | null {
+    if (this.campaignDesk?.isOpen) {
+      return this.campaignDesk.focusPrimaryControl();
+    }
     if (!this.modeList) return null;
     const rows = [...this.modeList.querySelectorAll<HTMLButtonElement>('[data-front-mode]')].filter(
       (b) => !b.hidden && !b.disabled
@@ -572,6 +619,91 @@ export class FrontMenuController {
     const target = rows.find((b) => b.dataset.frontMode === this._selectedMode) ?? rows[0] ?? null;
     target?.focus?.();
     return target;
+  }
+
+  private _ensureCampaignRow(): HTMLButtonElement | null {
+    if (typeof document === 'undefined') return null;
+    const existing =
+      (document.getElementById('btn-front-campaign') as HTMLButtonElement | null) ??
+      this.root?.querySelector<HTMLButtonElement>('#btn-front-campaign') ??
+      null;
+    if (existing) return existing;
+    if (!this.root) return null;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'btn-front-campaign';
+    btn.className = 'fm-mr fm-camp';
+    btn.style.setProperty('--a', 'var(--amber)');
+
+    const ico = document.createElement('span');
+    ico.className = 'fm-ico';
+    if (typeof document.createElementNS === 'function') {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', 'M2.5 3.5h4.2L8 4.8l1.3-1.3h4.2v9H9.3L8 13.5l-1.3-1H2.5zM8 4.8v8.7');
+      svg.appendChild(path);
+      ico.appendChild(svg);
+    }
+
+    const labelWrap = document.createElement('span');
+    const mn = document.createElement('span');
+    mn.className = 'fm-mn';
+    mn.textContent = t('uiFront.campaign.menuTitle', undefined, 'CAMPAIGN');
+    const kd = document.createElement('span');
+    kd.className = 'fm-kd';
+    kd.textContent = t('uiFront.campaign.menuSubtitle', undefined, 'THE LAST DISTRICT · 5 COMMANDS');
+    labelWrap.append(mn, kd);
+    ico.appendChild(labelWrap);
+
+    const badge = document.createElement('span');
+    badge.className = 'nm fm-pc fm-camp-badge';
+    badge.textContent = t('uiFront.campaign.commandsBadge', undefined, '5 COMMANDS');
+
+    const go = document.createElement('span');
+    go.className = 'fm-go';
+    go.setAttribute('aria-hidden', 'true');
+    go.textContent = '›';
+
+    btn.append(ico, badge, go);
+
+    const mpParent = this.btnMultiplayer?.parentNode as HTMLElement | null;
+    if (mpParent && this.btnMultiplayer) {
+      if (typeof mpParent.insertBefore === 'function') {
+        mpParent.insertBefore(btn, this.btnMultiplayer);
+      } else {
+        const siblings = [...(mpParent.children as unknown as HTMLElement[])];
+        const mpIdx = siblings.indexOf(this.btnMultiplayer);
+        if (mpIdx >= 0 && typeof mpParent.replaceChildren === 'function') {
+          siblings.splice(mpIdx, 0, btn);
+          mpParent.replaceChildren(...siblings);
+        } else {
+          mpParent.appendChild(btn);
+        }
+      }
+      return btn;
+    }
+
+    const navRoot = this.root.querySelector<HTMLElement>('.fm-ml');
+    (navRoot ?? this.root).appendChild(btn);
+    return btn;
+  }
+
+  private _syncCampaignEntryBadge(): void {
+    if (!this.btnCampaign || !this.campaignDesk) return;
+    const badge = this.btnCampaign.querySelector<HTMLElement>('.fm-camp-badge');
+    if (!badge) return;
+    const vm = this.campaignDesk.viewModel;
+    if (vm.commands.some((c) => c.hasInterruptedRun)) {
+      badge.textContent = t('uiFront.campaign.interruptedBadge', undefined, 'RESUME OBJECTIVE');
+    } else if (vm.hasAnyProgress) {
+      badge.textContent = vm.selectedCommand.statusBadge;
+    } else {
+      badge.textContent = t('uiFront.campaign.commandsBadge', undefined, '5 COMMANDS');
+    }
   }
 
   private _chooseFaction(): void {
@@ -653,6 +785,10 @@ export class FrontMenuController {
 
     this.btnHostOnline?.addEventListener('click', () => {
       if (this._selectedMode !== 'guided') this._cb.onHostOnline(this._selectedMode);
+    });
+
+    this.btnCampaign?.addEventListener('click', () => {
+      void this.openCampaign(this.btnCampaign);
     });
 
     this.btnMultiplayer?.addEventListener('click', () => {
