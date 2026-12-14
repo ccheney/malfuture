@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { TILE_SIZE } from '../src/engine/math.js';
 import { AIEconomicSolver } from '../src/game/ai/economicSolver.js';
 import { AIUtilityBrain, type AIBrainState } from '../src/game/ai/utilityBrain.js';
+import type { CounterIntel, RivalIntel } from '../src/game/ai/enemyIntel.js';
 import type { ObservedThreats } from '../src/game/ai/perception.js';
-import { AI_DIFFICULTIES, SIM_DT, UNITS } from '../src/game/config.js';
+import { AI_DIFFICULTIES, BUILDINGS, FACTION_ORDER, SIM_DT, UNITS } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
 import { placeNearSpawn } from './helpers.js';
 
-function trainingBase(difficulty: 'hard' | 'brutal') {
-  const sim = new Simulation({ mapId: 'rustbasin', seed: 2925, aiFaction: 'ironbloom', enableAI: false });
+function trainingBase(difficulty: 'normal' | 'hard' | 'brutal' | 'unfair', aiFaction = 'ironbloom', advanced = true) {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 2925, aiFaction, enableAI: false });
   const solver = new AIEconomicSolver(sim, 1, AI_DIFFICULTIES[difficulty]);
-  for (const type of ['power', 'power', 'power', 'droidbay', 'factory', 'radar', 'tech', 'helipad']) {
+  const types = ['power', 'power', 'power', 'droidbay', 'factory', 'radar'];
+  if (advanced) types.push('tech', 'helipad');
+  for (const type of types) {
     assert.ok(placeNearSpawn(sim, 1, type));
   }
   const buildings = sim.buildings.filter((b) => b.team === 1);
@@ -19,18 +23,24 @@ function trainingBase(difficulty: 'hard' | 'brutal') {
   for (let i = 0; i < 6; i++) train('harvester');
   const team = sim.teams[1];
   team.alloy = 1000;
-  const choose = (lane: string, threats: Partial<ObservedThreats> = {}, goal: AIBrainState | null = null) =>
+  const choose = (
+    lane: string,
+    threats: Partial<ObservedThreats> = {},
+    goal: AIBrainState | null = null,
+    counterIntel?: CounterIntel
+  ) =>
     solver.chooseNextUnit(
       lane,
       team,
       buildings,
       sim.units.filter((u) => u.team === 1),
       {
+        counterIntel,
         observedThreats: { air: 0, heavy: 0, walls: 0, infantry: 0, swarm: 0, hover: 0, sleepers: 0, ...threats },
       },
       goal
     );
-  return { sim, solver, team, train, choose, yard };
+  return { sim, solver, team, train, choose, yard, buildings };
 }
 
 test('Hard saves through cheaper purchases and reserves only what can be produced', () => {
@@ -154,4 +164,183 @@ test('AI recovers a destroyed yard even with two held orders in the foundry', ()
   assert.ok(sim.enableAIForTeam(1, 'hard'));
   for (let i = 0; i < 60 / SIM_DT && sim.getPopCap(1) === 0; i++) sim.step(SIM_DT);
   assert.ok(sim.getPopCap(1) > 0, 'the AI deploys the replacement yard');
+});
+
+function scouting(threat: Partial<ObservedThreats>, extra: Partial<RivalIntel> = {}): CounterIntel {
+  const pressure = { air: 0, heavy: 0, walls: 0, infantry: 0, swarm: 0, hover: 0, sleepers: 0, ...threat };
+  const rival: RivalIntel = {
+    team: 0,
+    faction: 'rustborn',
+    lastSeen: 0,
+    priority: 1,
+    antiAir: 0,
+    fortifications: 0,
+    harassment: 0,
+    pressure,
+    defense: pressure,
+    ...extra,
+  };
+  return { pressure, defense: rival.defense, focusTeam: rival.team, rivals: new Map([[rival.team, rival]]) };
+}
+
+test('each faction counters screened artillery on the ground and answers mass aircraft even on a tight budget', () => {
+  const column = scouting({ heavy: 12, siege: 8 }, { antiAir: 5 });
+  const wing = scouting({ air: 16 }, { faction: 'aurelia' });
+  const harassment = scouting({ infantry: 2 }, { faction: 'chitin', harassment: 0.6 });
+  for (const faction of FACTION_ORDER) {
+    const { sim, team, train, choose } = trainingBase('hard', faction);
+    for (let i = 0; i < 3; i++) train('tank');
+    team.credits = 4000;
+    team.alloy = 1600;
+    assert.ok(['railgun', 'skimmer'].includes(choose('vehicle', { air: 20 }, null, column)!), faction);
+    assert.equal(choose('helipad', { air: 20 }, null, column), null, 'avoid massed air defenses');
+    assert.equal(choose('vehicle', {}, null, harassment), 'flamer', faction);
+    assert.equal(choose('helipad', {}, null, wing), 'interceptor', faction);
+    team.credits = sim.getEffectiveCost(1, UNITS.rocket.cost, 'unit');
+    team.alloy = sim.getEffectiveCost(1, UNITS.rocket.alloyCost!, 'unit');
+    assert.equal(choose('droid', {}, null, wing), 'rocket');
+    assert.ok(sim.queueProduction(1, 'droid', 'rocket'));
+    assert.equal(team.credits + team.alloy, 0);
+  }
+});
+
+test('a clock changes the mix from a protected siege line to fast aircraft that can still arrive', () => {
+  const { team, choose, train, yard } = trainingBase('brutal');
+  for (let i = 0; i < 3; i++) train('tank');
+  const goal: AIBrainState = {
+    ...new AIUtilityBrain(1, 'ironbloom', AI_DIFFICULTIES.brutal).lastGoal,
+    contestKind: 'wonder',
+    allInPush: true,
+    crisisStage: 'mobilize',
+    crisisTimeLeft: 150,
+    crisisTargetPos: { x: yard.x - 190, z: yard.z },
+  };
+  const defended = scouting({}, { fortifications: 6, antiAir: 5 });
+  team.credits = UNITS.siege.cost;
+  assert.equal(choose('vehicle', {}, goal, defended), 'siege');
+  assert.equal(choose('helipad', {}, goal, defended), null);
+  goal.crisisTimeLeft = 45;
+  goal.crisisStage = 'desperation';
+  goal.crisisTargetPos = { x: yard.x - 230, z: yard.z };
+  assert.equal(choose('helipad', {}, goal, defended), 'gunship', 'fly when the armor cannot arrive in time');
+  const exposed = scouting({}, { fortifications: 5 });
+  assert.equal(choose('helipad', {}, goal, exposed), 'gunship');
+  assert.notEqual(choose('vehicle', {}, goal, exposed), 'siege');
+});
+
+test('a long core countdown can fund a lab but a short clock leaves the cash for field units', () => {
+  const { sim, solver, team, train, buildings, yard } = trainingBase('unfair', 'ironbloom', false);
+  for (let i = 0; i < 4; i++) train('tank');
+  const goal: AIBrainState = {
+    ...new AIUtilityBrain(1, 'ironbloom', AI_DIFFICULTIES.unfair).lastGoal,
+    contestKind: 'relic',
+    allInPush: true,
+    crisisStage: 'mobilize',
+    crisisTimeLeft: 170,
+    crisisTargetPos: { x: yard.x - 130, z: yard.z },
+  };
+  const snap = { counterIntel: scouting({ walls: 8 }, { antiAir: 4 }), knownScrapFields: [] };
+  Object.assign(team, { credits: 1650, alloy: 550, vtxProcessRate: 80, alloyIncome: 25 });
+  const units = sim.units.filter((u) => u.team === 1);
+  const plan = () => solver.chooseNextBuilding(team, buildings, units, snap, null, goal);
+  assert.equal(plan()?.type, 'tech');
+  solver.update(1, snap, null, goal);
+  assert.equal(solver._savingForBuilding?.type, 'tech');
+  assert.equal(team.queues.droid.length + team.queues.vehicle.length, 0);
+  goal.crisisTimeLeft = 35;
+  assert.notEqual(plan()?.type, 'tech');
+  solver.update(1, snap, null, goal);
+  assert.equal(solver._savingForBuilding, null);
+  assert.ok(team.queues.droid.length + team.queues.vehicle.length > 0);
+});
+
+test('air defense protects the winning Wonder and falls back to power or a cheaper dual-purpose turret', () => {
+  const { sim, solver, team, buildings } = trainingBase('brutal');
+  const wonder = placeNearSpawn(sim, 1, 'wonder', { free: true, instant: true }, 14, 2)!;
+  buildings.push(wonder);
+  Object.assign(sim.strategy.wonderVictory!, { active: true, team: 1, buildingId: wonder.id, timeLeft: 130 });
+  const snap = { counterIntel: scouting({ air: 12 }), knownScrapFields: [] };
+  const plan = () =>
+    solver.chooseNextBuilding(
+      team,
+      buildings,
+      sim.units.filter((u) => u.team === 1),
+      snap
+    );
+  Object.assign(team, { credits: 3000, alloy: 1000, powerProduced: 500, powerConsumed: 180, lowPower: false });
+  const sam = plan();
+  assert.equal(sam?.type, 'sam');
+  const noFoundry = buildings.filter((b) => b.type !== 'factory');
+  assert.equal(
+    solver.chooseNextBuilding(
+      team,
+      noFoundry,
+      sim.units.filter((u) => u.team === 1),
+      snap
+    )?.type,
+    'sam'
+  );
+  assert.ok(sam?.spot);
+  const b = BUILDINGS.sam;
+  assert.ok(
+    Math.hypot((sam.spot.tx + b.w / 2) * TILE_SIZE - wonder.x, (sam.spot.tz + b.h / 2) * TILE_SIZE - wonder.z) <=
+      b.weapon!.range
+  );
+  team.powerProduced = team.powerConsumed;
+  assert.equal(plan()?.type, 'power');
+  Object.assign(team, { powerProduced: 500, credits: 580, alloy: 120, alloyIncome: 0, vtxProcessRate: 0 });
+  assert.equal(plan()?.type, 'turret');
+});
+
+test('on a public 220-second timer, Normal and Hard fund an assault before the final alarm', () => {
+  for (const difficulty of ['normal', 'hard'] as const) {
+    const { sim, solver, team, yard } = trainingBase(difficulty);
+    const goal: AIBrainState = {
+      ...new AIUtilityBrain(1, 'ironbloom', AI_DIFFICULTIES[difficulty]).lastGoal,
+      contestKind: 'wonder',
+      crisisStage: 'alert',
+      crisisTimeLeft: 220,
+      crisisTargetPos: { x: yard.x - 140, z: yard.z },
+    };
+    const snap = { counterIntel: scouting({}, { fortifications: 5, antiAir: 1 }), knownScrapFields: [] };
+    Object.assign(team, { credits: 0, alloy: 0, vtxProcessRate: 90, alloyIncome: 24 });
+    const counts = (type: string) => sim.units.filter((u) => u.team === 1 && u.type === type).length;
+    for (let t = 0; t < 160; t++) {
+      goal.crisisTimeLeft = 220 - t;
+      if (t >= 40) goal.crisisStage = 'mobilize';
+      sim.depositCredits(1, 90);
+      sim.depositAlloy(1, 24);
+      solver.update(1, snap, null, goal);
+      sim.time++;
+      sim._updateProduction(1);
+      if (t === 39) assert.ok(counts('tank') + counts('siege') + counts('gunship') > 0, 'mobilize before 180 seconds');
+    }
+    const result = sim.units
+      .filter((u) => u.team === 1)
+      .map((u) => u.type)
+      .join(', ');
+    assert.ok(counts('siege') >= 2 && counts('tank') >= 2 && counts('gunship') >= 1, result);
+    assert.ok(counts('droid') <= 5, result);
+  }
+});
+
+test('an early warning at a 1,000-credit start keeps smelter savings when a guard remains', () => {
+  const sim = new Simulation({
+    mapId: 'rustbasin',
+    seed: 14951,
+    aiFaction: 'rustborn',
+    startingCredits: 1000,
+    enableAI: false,
+  });
+  const solver = new AIEconomicSolver(sim, 1, AI_DIFFICULTIES.hard);
+  const team = sim.teams[1];
+  solver.update(1);
+  assert.equal(team.credits, 1000 - BUILDINGS.power.cost);
+  sim._updateBuildings(10);
+  const goal = new AIUtilityBrain(1, team.faction, AI_DIFFICULTIES.hard).lastGoal;
+  goal.shouldDefend = true;
+  goal.readyCombatCount = 1;
+  solver.update(1, { underAttack: true, fog: sim.updateTeamFog(1) }, null, goal);
+  assert.equal(solver._savingForBuilding?.type, 'extractor');
+  assert.equal(team.credits, 1000 - BUILDINGS.power.cost);
 });

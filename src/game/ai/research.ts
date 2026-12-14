@@ -8,6 +8,7 @@ import {
 } from './perception.js';
 import type { AIBrainState } from './utilityBrain.js';
 import { canFundSoon } from './buildingUpgrades.js';
+import type { CounterPlan } from './counterProduction.js';
 
 const DEFAULT_RESEARCH_PRIORITY = [
   'upg_harv_boost',
@@ -203,7 +204,8 @@ export function planResearch(
   units: readonly AIUnitState[],
   brainState: AIBrainState | null,
   allowTech: boolean,
-  reserve: { type?: string; tier?: number; credits: number; alloy: number } | null
+  reserve: { type?: string; tier?: number; credits: number; alloy: number } | null,
+  counters?: CounterPlan
 ): ResearchPlan | null {
   const factionId = ts.faction || ts.factionId || 'ironbloom';
   const siegeRole = getMonolithSiegeContext(sim, team)?.role ?? null;
@@ -280,6 +282,21 @@ export function planResearch(
     const score = (id: string) => {
       if (ts.lowPower && id === 'upg_power_grid') return 5;
       if (processing.has(id)) return 4;
+      if (soldiers >= 3 && counters) {
+        // Range and spotting help a column survive the trip into static fire.
+        if (
+          (counters.fortifications >= 2 ||
+            (counters.pressure.siege ?? 0) >= 2 ||
+            counters.air >= 3 ||
+            counters.pressure.heavy >= 5) &&
+          id === 'upg_sat_optics'
+        )
+          return 3.8;
+        if (counters.raids && id === 'upg_armor_hp') return 3.8;
+        if (counters.air >= 3 && id === 'upg_ai_telemetry') return 3.6;
+        if (swarm >= 2 && counters.air >= 3 && id === 'upg_swarm_ai') return 3.5;
+        if (counters.hold && (id === 'upg_wall_t2' || id === 'upg_wall_t3')) return 3.4;
+      }
       if (soldiers >= 3 && fieldUpgrades.has(id)) return 3;
       if (workers >= 4 && id === 'upg_logistics_net') return 2;
       if (swarm >= 2 && id === 'upg_swarm_ai') return 2;
