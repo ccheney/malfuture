@@ -461,8 +461,9 @@ export class UgvPatrolAutomation {
       const tx = Math.floor(x / TILE_SIZE);
       const tz = Math.floor(z / TILE_SIZE);
       if (!this.isOpenTile(area, u.team, movementClass, tx, tz)) continue;
-      // The tile centre, so the goal the unit stores matches the one kept here.
-      return { x: (tx + 0.5) * TILE_SIZE, z: (tz + 0.5) * TILE_SIZE };
+      // The pathfinder preserves exact destinations on open ground. Keep
+      // each unit's sampled point so different draws in one tile stay distinct.
+      return { x, z };
     }
     return null;
   }
