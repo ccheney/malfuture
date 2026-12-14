@@ -1,0 +1,2472 @@
+{
+  "schemaVersion": 1,
+  "issue": "#348",
+  "generatedAt": "2026-12-14T04:37:24.607114Z",
+  "elevenLabsFlowId": "pRUcXEmpdNppwtKXbNm2",
+  "modelId": "eleven_flash_v2_5",
+  "sourcePermissionSummary": "All 34 voice masters synthesized via authenticated ElevenLabs MCP Starter account using verified premade & library voice IDs with commercial synthesis rights; local packaging explicitly approved by Issue #348 with zero remote runtime playback.",
+  "totalNewElevenLabsMasters": 34,
+  "totalPackagedMp3Files": 40,
+  "creditsSpent348": 1814.5,
+  "creditsRemainingAfter348": 23819,
+  "mcpSources": [
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:9VuWl6MwYjGhyZWjGYxK",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "nine_driver_opening_baths",
+      "speakerId": "nine-driver",
+      "voiceId": "cjVigY5qzO86Huf0OWal",
+      "voiceName": "Eric - Smooth, Trustworthy",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "lVmbvLaTERtUkZprLPTP",
+      "sessionId": "itNkxQUxCeh9666G1P75",
+      "generationId": "9VuWl6MwYjGhyZWjGYxK",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Anyone for the baths?",
+      "rawDurationSec": 1.115,
+      "creditsSpent": 10.5,
+      "createdAt": "2026-12-14T04:31:32.702000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:j3bk0uiN9P2N2TxUITqF",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "nine_driver_white_line_fare",
+      "speakerId": "nine-driver",
+      "voiceId": "cjVigY5qzO86Huf0OWal",
+      "voiceName": "Eric - Smooth, Trustworthy",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "Z4r2OlSChJ9VcMoCHqby",
+      "sessionId": "UMWckSQAQ9GlmO5pIrM2",
+      "generationId": "j3bk0uiN9P2N2TxUITqF",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "I've got a fare for the inspection shop. Thirty-one kilos, with the case. Everybody says front seat the first time.",
+      "rawDurationSec": 6.455,
+      "creditsSpent": 57.5,
+      "createdAt": "2026-12-14T04:31:34.110000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:9L6xKX7pwLIWPZRgcCnc",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "broadcast1_missing_note_salvager",
+      "speakerId": "salvager-orange-cab",
+      "voiceId": "CwhRBWXzGAHq8TQ4Fs17",
+      "voiceName": "Roger - Laid-Back, Casual, Resonant",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "ZVGLWPlE4bVDmZwZmykX",
+      "sessionId": "DmrBVzxfXPwY2jLUZ2AE",
+      "generationId": "9L6xKX7pwLIWPZRgcCnc",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "You listen for the Bell. Well, it wouldn't be much of a job if we knew where it was.",
+      "rawDurationSec": 4.365,
+      "creditsSpent": 42.0,
+      "createdAt": "2026-12-14T04:31:34.797000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:OD8pKDU3qHU0LeJvs5pi",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "sweeper_night_service_call",
+      "speakerId": "sweeper",
+      "voiceId": "SAz9YHcvj6GT2YYXdXww",
+      "voiceName": "River - Relaxed, Neutral, Informative",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "KBEHGCPHFcWIBVrKgfce",
+      "sessionId": "VcjGCNkH2HBPCAs4lV5g",
+      "generationId": "OD8pKDU3qHU0LeJvs5pi",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "It says every twenty minutes. Where's the open section? Going down's all right. Can you leave your face?",
+      "rawDurationSec": 5.387,
+      "creditsSpent": 52.0,
+      "createdAt": "2026-12-14T04:31:35.521000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:fEJCnXY9Q0atGjLp6gar",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "june_night_service_stop_number",
+      "speakerId": "june",
+      "voiceId": "EXAVITQu4vr4xnSDxMaL",
+      "voiceName": "Sarah - Mature, Reassuring, Confident",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "dU3G84CsF6VaCQMTDUpC",
+      "sessionId": "9j7xrynxhHihOch4aTCm",
+      "generationId": "fEJCnXY9Q0atGjLp6gar",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Can you leave the brush? Give me the stop number.",
+      "rawDurationSec": 2.276,
+      "creditsSpent": 24.5,
+      "createdAt": "2026-12-14T04:31:36.155000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:bpp6m9T4UIL9A8gcKwQS",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "orris_hearing_sunday_count",
+      "speakerId": "orris",
+      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+      "voiceName": "George - Warm, Captivating Storyteller",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "FbSNeiQoB1HDLoMEd7rH",
+      "sessionId": "FDubR8oxuxCQ0GIDuAab",
+      "generationId": "bpp6m9T4UIL9A8gcKwQS",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Madam Mayor, how many people live in Sunday today? I have places for six hundred. Tell me how many you want.",
+      "rawDurationSec": 6.827,
+      "creditsSpent": 54.0,
+      "createdAt": "2026-12-14T04:31:37.459000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:Fgr7SK4B1Ok6eVYu9NbJ",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "sunday_hearing_ticket_601",
+      "speakerId": "sunday",
+      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
+      "voiceName": "Bella - Professional, Bright, Warm",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "qbOjDx6fjPoD8aVAMM95",
+      "sessionId": "mELL0AuzJkCz9oxOiu3u",
+      "generationId": "Fgr7SK4B1Ok6eVYu9NbJ",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Set your heel on Helios. Now tap. Can you look me in the eye and tell me what you'll do with ticket six hundred and one?",
+      "rawDurationSec": 6.641,
+      "creditsSpent": 60.0,
+      "createdAt": "2026-12-14T04:31:38.145000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:zKxLmKpiv06wjRl2uSt0",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "sweeper_hearing_missed_visit",
+      "speakerId": "sweeper",
+      "voiceId": "SAz9YHcvj6GT2YYXdXww",
+      "voiceName": "River - Relaxed, Neutral, Informative",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "Caxyytk1xJwIlNabWV9r",
+      "sessionId": "oMFmKP1YQoDZ0yYNbdKo",
+      "generationId": "zKxLmKpiv06wjRl2uSt0",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Somebody sent a very big car. The hotel attendant told me she sent it.",
+      "rawDurationSec": 3.669,
+      "creditsSpent": 35.0,
+      "createdAt": "2026-12-14T04:31:38.820000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:kFfibbR70p75SFoDl9SE",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "sweeper_hearing_visited_by_june",
+      "speakerId": "sweeper",
+      "voiceId": "SAz9YHcvj6GT2YYXdXww",
+      "voiceName": "River - Relaxed, Neutral, Informative",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "PuoMrZpv8Jg0b95GDE3m",
+      "sessionId": "HLM0mP0p5L5OGkjKyYKj",
+      "generationId": "kFfibbR70p75SFoDl9SE",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Somebody sent a very big car. I know your voice from the viaduct, Director. Keep walking, I'll clear the carpet to the microphone.",
+      "rawDurationSec": 6.223,
+      "creditsSpent": 65.0,
+      "createdAt": "2026-12-14T04:31:39.494000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:gf3PooYtepsf3HovfgRo",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "noreen_radio_884_blue_soap",
+      "speakerId": "noreen-fruit",
+      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
+      "voiceName": "Alice - Clear, Engaging Educator",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "gxPXMBkWYi3rfrIYgyaS",
+      "sessionId": "2dhp1SIhhFEUCij031Vo",
+      "generationId": "gf3PooYtepsf3HovfgRo",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "No commercial time after this. The fellow on Kite called about the bright green soap in the window. I'm told it's a blue soap. I do beg your pardon.",
+      "rawDurationSec": 8.824,
+      "creditsSpent": 74.0,
+      "createdAt": "2026-12-14T04:31:51.226000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:dqqiB1XwN9dpl12BD6It",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "venn_ib01_second_shift",
+      "speakerId": "venn",
+      "voiceId": "pqHfZKP75CvOlQylNhV4",
+      "voiceName": "Bill - Wise, Mature, Balanced",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "WdNs06qq2NO95JZf63sm",
+      "sessionId": "Sv1XcRbqgqf5wJNLzzed",
+      "generationId": "dqqiB1XwN9dpl12BD6It",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Gate Forty-Seven. Excuse me, Marshal. Something came out of the baths this morning with our stamp on the paper. Bring May and Brother in.",
+      "rawDurationSec": 9.056,
+      "creditsSpent": 68.5,
+      "createdAt": "2026-12-14T04:31:52.006000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:uzuxaXwovfzPlO00xqN9",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "venn_ib08_had_the_floor",
+      "speakerId": "venn",
+      "voiceId": "pqHfZKP75CvOlQylNhV4",
+      "voiceName": "Bill - Wise, Mature, Balanced",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "i1p64Z0Y5KICtV3Zx0uB",
+      "sessionId": "8nfoMowX2uh0JkLusqyP",
+      "generationId": "uzuxaXwovfzPlO00xqN9",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Do you remember what I told you when you fell down? You had the floor. Thought that was pretty good.",
+      "rawDurationSec": 7.384,
+      "creditsSpent": 50.0,
+      "createdAt": "2026-12-14T04:31:52.787000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:eboUVan4Y1joIeGrwC0t",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "gate47_ib01_scale_ten_tons",
+      "speakerId": "gate-scale",
+      "voiceId": "nPczCjzI2devNBz1zQrb",
+      "voiceName": "Brian - Deep, Resonant and Comforting",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "az2qFpet3DI4SC5N06KF",
+      "sessionId": "hnKEpGGnXAgBBO5WvJts",
+      "generationId": "eboUVan4Y1joIeGrwC0t",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Ten tons even. Gate Forty-Seven threshold cleared.",
+      "rawDurationSec": 3.158,
+      "creditsSpent": 25.0,
+      "createdAt": "2026-12-14T04:31:53.456000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:AF3EQYjol1YRUQBTvkWI",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "gate47_ib09_pleasant_day",
+      "speakerId": "forge-marshal",
+      "voiceId": "nPczCjzI2devNBz1zQrb",
+      "voiceName": "Brian - Deep, Resonant and Comforting",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "4rFDsc2sAV6nYCO67WfF",
+      "sessionId": "OR6FGxENVhGIvM0ZSRX5",
+      "generationId": "AF3EQYjol1YRUQBTvkWI",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Thirty-one degrees and rising. Light traffic. Have a pleasant day in Pentad. Please stand clear of the leaf.",
+      "rawDurationSec": 7.291,
+      "creditsSpent": 54.0,
+      "createdAt": "2026-12-14T04:31:54.213000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:42RZVfHWzzMBgo9ljl5U",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "tack_ib01_hello_47",
+      "speakerId": "tack",
+      "voiceId": "iP95p4xoKVk53GoZ742B",
+      "voiceName": "Chris - Charming, Down-to-Earth",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "84C35tr7wZ0fWU3zJtha",
+      "sessionId": "dK5cCyA1CUQ9mFTTnMOr",
+      "generationId": "42RZVfHWzzMBgo9ljl5U",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Plus lunch. Hello, Forty-Seven. Brought the spare ring with me. Will you let me in?",
+      "rawDurationSec": 5.108,
+      "creditsSpent": 41.5,
+      "createdAt": "2026-12-14T04:31:55.063000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:hHV9tt4pf1zVYELsU96Y",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "tack_optional_weld_bark",
+      "speakerId": "tack",
+      "voiceId": "iP95p4xoKVk53GoZ742B",
+      "voiceName": "Chris - Charming, Down-to-Earth",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "LEoZt6gyUhaqlPqJIto8",
+      "sessionId": "8shOIr2x43X4xhojTCJT",
+      "generationId": "hHV9tt4pf1zVYELsU96Y",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Hold still four seconds while I hammer this flat spot out of the rim. If you missed band practice, thirty fists on steel will do fine.",
+      "rawDurationSec": 7.245,
+      "creditsSpent": 67.0,
+      "createdAt": "2026-12-14T04:31:55.748000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:qRm9OosrTq27WTm8fEy8",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "radio_announcer_ib07_recall",
+      "speakerId": "radio-announcer",
+      "voiceId": "onwK4e9ZLuTAKqWW03F9",
+      "voiceName": "Daniel - Steady Broadcaster",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "BEUab0LWzGmd5HBHqatO",
+      "sessionId": "qnuVQsJcii92qcqLh6TD",
+      "generationId": "qRm9OosrTq27WTm8fEy8",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "All hands interested in retaining the present chair may stay home. All hands interested in a change are asked to attend their workplace, which is closed.",
+      "rawDurationSec": 10.495,
+      "creditsSpent": 76.5,
+      "createdAt": "2026-12-14T04:31:56.495000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:LDz5AKBm1tSPzQ3FSpxz",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "pell_gb01_good_job",
+      "speakerId": "pell",
+      "voiceId": "XrExE9yKIg1WjnnlVkGX",
+      "voiceName": "Matilda - Knowledgable, Professional",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "AxhupQzqPH8TbjLD1kDZ",
+      "sessionId": "jPmuH4uYo76Tb6vvMWDB",
+      "generationId": "LDz5AKBm1tSPzQ3FSpxz",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "She'll say she doesn't need the medicine. The glue in her chest has gone dark. Be kind to yourself. Tell her you've got a good job.",
+      "rawDurationSec": 7.57,
+      "creditsSpent": 65.5,
+      "createdAt": "2026-12-14T04:31:57.149000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:1GJnU5jVsCR9L0qI5eN1",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "pell_gb05_confession",
+      "speakerId": "pell",
+      "voiceId": "XrExE9yKIg1WjnnlVkGX",
+      "voiceName": "Matilda - Knowledgable, Professional",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "lMCwGP9qFziQGoVYKyKt",
+      "sessionId": "xF7HsQYT9utCH9Hneq8I",
+      "generationId": "1GJnU5jVsCR9L0qI5eN1",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "I signed for a bell I never touched. I asked them to wait till breakfast. I was going to get one hour's sleep. I'd been up the whole week.",
+      "rawDurationSec": 8.173,
+      "creditsSpent": 69.0,
+      "createdAt": "2026-12-14T04:32:09.050000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:3kNEh2vcOUfidYqzL6Tz",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "pell_gb09_handover_witness",
+      "speakerId": "pell",
+      "voiceId": "XrExE9yKIg1WjnnlVkGX",
+      "voiceName": "Matilda - Knowledgable, Professional",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "JEBiHvtJwcFVsjLym0Gg",
+      "sessionId": "Ibrz5sXSZoScAvyoXqm8",
+      "generationId": "3kNEh2vcOUfidYqzL6Tz",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Can you see that it has it? Would you say it again, please, with my name? Thank you. I'm going to get my friend out of here.",
+      "rawDurationSec": 7.059,
+      "creditsSpent": 62.0,
+      "createdAt": "2026-12-14T04:32:09.706000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:5jKh6fUq1VMYaoK1ymDO",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "pell_optional_route_bark",
+      "speakerId": "pell",
+      "voiceId": "XrExE9yKIg1WjnnlVkGX",
+      "voiceName": "Matilda - Knowledgable, Professional",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "oRqY7Lau8EqnWpiHLQ5Q",
+      "sessionId": "3coNYutoQEoog2j0m7KC",
+      "generationId": "5jKh6fUq1VMYaoK1ymDO",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "If you skipped the dead-letter chute, I left Asta's glass ticket on the sill. Keep level with the train windows and clear the strip.",
+      "rawDurationSec": 7.384,
+      "creditsSpent": 66.0,
+      "createdAt": "2026-12-14T04:32:10.531000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:x6ix3G12UQlFIIeUCrbe",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "tik_ch01_get_out",
+      "speakerId": "tik",
+      "voiceId": "cgSgspJ2msm6clMCkdW9",
+      "voiceName": "Jessica - Playful, Bright, Warm",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "zDOiPVg0K4Z0W6ZAxKrh",
+      "sessionId": "2MXvUK66i0Sx3qO0jYk2",
+      "generationId": "x6ix3G12UQlFIIeUCrbe",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Will you please get out of my room? I think there's a hole where I am when you come looking. Could I stay out here and hold the end?",
+      "rawDurationSec": 6.548,
+      "creditsSpent": 66.0,
+      "createdAt": "2026-12-14T04:32:11.278000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:O618JpUl0BVqDN72VZDq",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "tik_optional_spoon_bark",
+      "speakerId": "tik",
+      "voiceId": "cgSgspJ2msm6clMCkdW9",
+      "voiceName": "Jessica - Playful, Bright, Warm",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "h3Wyxgn198iTKBPxOrGg",
+      "sessionId": "6MUZy85ceIrKsdSS5t8J",
+      "generationId": "O618JpUl0BVqDN72VZDq",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "One tap on the empty tin cup means it's just me, not the whole choir. Walk quiet over the yellow moss.",
+      "rawDurationSec": 6.827,
+      "creditsSpent": 51.0,
+      "createdAt": "2026-12-14T04:32:12.493000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:RNIJQ1Ul129t53LLkAHs",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "long_mother_ch02_feed_doors",
+      "speakerId": "long-mother",
+      "voiceId": "xlicDQTKpL4FQEp0IehJ",
+      "voiceName": "Autumn - Velvet Authority",
+      "voiceCategory": "professional",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "8VQqhRdFTX0APOtbiebl",
+      "sessionId": "kxZu6aE3CKCIDTVnnhoj",
+      "generationId": "RNIJQ1Ul129t53LLkAHs",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "You remember the sound before they opened the feed doors. You can tell me which one. I've had some practice at not telling.",
+      "rawDurationSec": 5.851,
+      "creditsSpent": 61.5,
+      "createdAt": "2026-12-14T04:32:14.668000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:hh3T4V3tlAWCHL85iISX",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "director_pre_change_gale_mic",
+      "speakerId": "orbital-director",
+      "voiceId": "pFZP5JQG7iQjIQuC4Bku",
+      "voiceName": "Lily - Velvety Actress",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "93isq4RDKxQqSMYHyACC",
+      "sessionId": "C3ZZX04uZCp6VzeqRy4f",
+      "generationId": "hh3T4V3tlAWCHL85iISX",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Will the weather be allowed to see the report? Transmitting the sea-gate order and June's photograph to every terminal on Vesper.",
+      "rawDurationSec": 6.687,
+      "creditsSpent": 64.5,
+      "createdAt": "2026-12-14T04:32:16.285000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:a9MAwwhIDi6XZFQOXXPv",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "director_post_change_native",
+      "speakerId": "orbital-director",
+      "voiceId": "lx89UDneDIMTZMGHnvS1",
+      "voiceName": "Bloom - Soft, Sweet & Feminine",
+      "voiceCategory": "professional",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "9DGv2F0sVKqCwDvZpj8C",
+      "sessionId": "aA2Jd8hpKUs9N9wme1iK",
+      "generationId": "a9MAwwhIDi6XZFQOXXPv",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Will the weather be allowed to see the report? Hold steady on the gold roof, twelve feet left. Come in slow, I've got the light.",
+      "rawDurationSec": 14.257,
+      "creditsSpent": 64.0,
+      "createdAt": "2026-12-14T04:32:16.952000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:9pjnOeEQETzaJhKlz9m8",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "june_au08_borrow_face",
+      "speakerId": "june",
+      "voiceId": "EXAVITQu4vr4xnSDxMaL",
+      "voiceName": "Sarah - Mature, Reassuring, Confident",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "cvCbXDoHM3WO2q5uEQCK",
+      "sessionId": "iWM9TSkLZMpX17GGST6O",
+      "generationId": "9pjnOeEQETzaJhKlz9m8",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Can I have half an hour with mine? I need to go into an office where they've never seen me without it.",
+      "rawDurationSec": 4.83,
+      "creditsSpent": 51.0,
+      "createdAt": "2026-12-14T04:32:17.832000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:5JFLCpnqjpCOEwLHXqSR",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "june_optional_missed_visit_audit",
+      "speakerId": "june",
+      "voiceId": "EXAVITQu4vr4xnSDxMaL",
+      "voiceName": "Sarah - Mature, Reassuring, Confident",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "Bu4xFjHaDkXeHWmwYwqA",
+      "sessionId": "dmCKg16KL65wcR9ULuVG",
+      "generationId": "5JFLCpnqjpCOEwLHXqSR",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "The attendant sent a company car down to the viaduct while we were in briefing. Let's keep the second column open.",
+      "rawDurationSec": 6.641,
+      "creditsSpent": 57.0,
+      "createdAt": "2026-12-14T04:32:27.759000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:LSfkCAlVpKhhO7izmSjg",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "orris_au08_act_of_nature",
+      "speakerId": "orris",
+      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+      "voiceName": "George - Warm, Captivating Storyteller",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "Jhcbm6oncx6JHhIjIpUb",
+      "sessionId": "OHRhgwx2viuHt6tg6LUb",
+      "generationId": "LSfkCAlVpKhhO7izmSjg",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "I can still make this an act of nature. If it works, you can have my office.",
+      "rawDurationSec": 4.365,
+      "creditsSpent": 38.0,
+      "createdAt": "2026-12-14T04:32:28.448000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:uDS3nfs1Ycxn8VXX9hCH",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "coil_rb01_two_features",
+      "speakerId": "aunt-coil",
+      "voiceId": "cVOjvbxC2c4mOyGcx3AH",
+      "voiceName": "Jessica- Engaging, textured, grounded",
+      "voiceCategory": "professional",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "9I7jH4ZxcRUfvBblGsZP",
+      "sessionId": "zchRmLVsc1AK8Sq0obUV",
+      "generationId": "uDS3nfs1Ycxn8VXX9hCH",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "You've got that noise again. Good, you've got two features. Thirty-one kilos. We'll put it on the front seat.",
+      "rawDurationSec": 6.502,
+      "creditsSpent": 54.5,
+      "createdAt": "2026-12-14T04:32:29.109000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:TYu00nHwcQcWMFDqp1Ck",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "coil_rb04_original_kite",
+      "speakerId": "aunt-coil",
+      "voiceId": "cVOjvbxC2c4mOyGcx3AH",
+      "voiceName": "Jessica- Engaging, textured, grounded",
+      "voiceCategory": "professional",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "3LjQ7RuKTfWz6vdbjXpF",
+      "sessionId": "KKlqAXoPyZlLk84OCuoh",
+      "generationId": "TYu00nHwcQcWMFDqp1Ck",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "They can have the office. We have the original original. It used to be a very good kite. And you go on the floor.",
+      "rawDurationSec": 7.802,
+      "creditsSpent": 56.5,
+      "createdAt": "2026-12-14T04:32:30.008000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:Wv23alGy4FlHH7orMmUL",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "coil_optional_missed_visit_bark",
+      "speakerId": "aunt-coil",
+      "voiceId": "cVOjvbxC2c4mOyGcx3AH",
+      "voiceName": "Jessica- Engaging, textured, grounded",
+      "voiceCategory": "professional",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "zCe9FPhRgkO0xTrB6NWs",
+      "sessionId": "PRAozjySTjROndr6B0HM",
+      "generationId": "Wv23alGy4FlHH7orMmUL",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "If we skipped the photo strip on the frontage road, we're paying full toll at the claims tent. Watch the loose axle.",
+      "rawDurationSec": 5.991,
+      "creditsSpent": 58.0,
+      "createdAt": "2026-12-14T04:32:30.794000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:8Zl6i5ak8GdwqQt9d5Qe",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "day12_yard_clerk_helios_away",
+      "speakerId": "yard-clerk",
+      "voiceId": "onwK4e9ZLuTAKqWW03F9",
+      "voiceName": "Daniel - Steady Broadcaster",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "jo5o5APVHDViuE0rUJs7",
+      "sessionId": "S6DbtejIQkPfjr5hgUIb",
+      "generationId": "8Zl6i5ak8GdwqQt9d5Qe",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Helios away. Next, Triad. Can you put somebody on who can see the street?",
+      "rawDurationSec": 5.433,
+      "creditsSpent": 36.5,
+      "createdAt": "2026-12-14T04:32:31.546000Z"
+    },
+    {
+      "sourceId": "elevenlabs:pRUcXEmpdNppwtKXbNm2:OGkiILZaMUh3Ms7tXgHm",
+      "provider": "elevenlabs_mcp",
+      "masterKey": "sunday_last_lift_making_room",
+      "speakerId": "sunday",
+      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
+      "voiceName": "Bella - Professional, Bright, Warm",
+      "voiceCategory": "premade",
+      "sourcePermission": {
+        "status": "approved_local_synthesis",
+        "licenseBasis": "ElevenLabs Starter paid-tier commercial synthesis rights; local campaign downloads approved by Issue #348.",
+        "remotePlaybackRequired": false
+      },
+      "flowId": "pRUcXEmpdNppwtKXbNm2",
+      "nodeId": "SpupXB3nqBlt9F96GI0d",
+      "sessionId": "XH3jPU3kfT9Wt8iymwLt",
+      "generationId": "OGkiILZaMUh3Ms7tXgHm",
+      "modelId": "eleven_flash_v2_5",
+      "prompt": "Room. Bet you a tire that's the first time that gold boat's had curtains.",
+      "rawDurationSec": 4.412,
+      "creditsSpent": 36.5,
+      "createdAt": "2026-12-14T04:32:32.262000Z"
+    }
+  ],
+  "files": [
+    {
+      "id": "nine_driver_opening_baths",
+      "lineId": "shared-opening-film-baths",
+      "speakerId": "nine-driver",
+      "voiceId": "cjVigY5qzO86Huf0OWal",
+      "medium": "public_tannoy",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/nine_driver_opening_baths.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:9VuWl6MwYjGhyZWjGYxK"
+      ],
+      "derivedFromMasters": [
+        "nine_driver_opening_baths"
+      ],
+      "durationSec": 1.254,
+      "durationMs": 1254,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 15047,
+      "integratedLufs": -16.8,
+      "loudnessRangeLu": 0.0,
+      "truePeakDbfs": -2.6,
+      "spectralCentroidHz": 1438,
+      "lowBandRatioPct": 62.3,
+      "presenceBandRatioPct": 37.2,
+      "highBandRatioPct": 0.5,
+      "speechSpansMs": [
+        [
+          0,
+          947
+        ]
+      ]
+    },
+    {
+      "id": "nine_driver_white_line_fare",
+      "lineId": "shared-white-line-thirty-one-kilos",
+      "speakerId": "nine-driver",
+      "voiceId": "cjVigY5qzO86Huf0OWal",
+      "medium": "radio_unreliable",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/nine_driver_white_line_fare.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:j3bk0uiN9P2N2TxUITqF"
+      ],
+      "derivedFromMasters": [
+        "nine_driver_white_line_fare"
+      ],
+      "durationSec": 6.505,
+      "durationMs": 6505,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 78054,
+      "integratedLufs": -17.2,
+      "loudnessRangeLu": 1.7,
+      "truePeakDbfs": -1.8,
+      "spectralCentroidHz": 1779,
+      "lowBandRatioPct": 46.7,
+      "presenceBandRatioPct": 52.0,
+      "highBandRatioPct": 1.3,
+      "speechSpansMs": [
+        [
+          0,
+          1726
+        ],
+        [
+          2414,
+          3958
+        ],
+        [
+          4495,
+          6200
+        ]
+      ]
+    },
+    {
+      "id": "broadcast1_missing_note_salvager",
+      "lineId": "shared-b1-listen-for-bell",
+      "speakerId": "salvager-orange-cab",
+      "voiceId": "CwhRBWXzGAHq8TQ4Fs17",
+      "medium": "street_witness",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/broadcast1_missing_note_salvager.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:9L6xKX7pwLIWPZRgcCnc"
+      ],
+      "derivedFromMasters": [
+        "broadcast1_missing_note_salvager"
+      ],
+      "durationSec": 4.467,
+      "durationMs": 4467,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 53603,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 0.7,
+      "truePeakDbfs": -2.1,
+      "spectralCentroidHz": 1351,
+      "lowBandRatioPct": 84.1,
+      "presenceBandRatioPct": 15.7,
+      "highBandRatioPct": 0.3,
+      "speechSpansMs": [
+        [
+          0,
+          1233
+        ],
+        [
+          1533,
+          4228
+        ]
+      ]
+    },
+    {
+      "id": "sweeper_night_service_call",
+      "lineId": "shared-b2-closed-section",
+      "speakerId": "sweeper",
+      "voiceId": "SAz9YHcvj6GT2YYXdXww",
+      "medium": "radio_unreliable",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/sweeper_night_service_call.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:OD8pKDU3qHU0LeJvs5pi"
+      ],
+      "derivedFromMasters": [
+        "sweeper_night_service_call"
+      ],
+      "durationSec": 5.434,
+      "durationMs": 5434,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 65202,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 0.9,
+      "truePeakDbfs": -2.0,
+      "spectralCentroidHz": 1755,
+      "lowBandRatioPct": 47.9,
+      "presenceBandRatioPct": 51.5,
+      "highBandRatioPct": 0.6,
+      "speechSpansMs": [
+        [
+          0,
+          1299
+        ],
+        [
+          1650,
+          2595
+        ],
+        [
+          3006,
+          3797
+        ],
+        [
+          4213,
+          5157
+        ]
+      ]
+    },
+    {
+      "id": "june_night_service_stop_number",
+      "lineId": "shared-b2-leave-your-face",
+      "speakerId": "june",
+      "voiceId": "EXAVITQu4vr4xnSDxMaL",
+      "medium": "radio_unreliable",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/june_night_service_stop_number.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:fEJCnXY9Q0atGjLp6gar"
+      ],
+      "derivedFromMasters": [
+        "june_night_service_stop_number"
+      ],
+      "durationSec": 2.325,
+      "durationMs": 2325,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 27899,
+      "integratedLufs": -17.1,
+      "loudnessRangeLu": 0.0,
+      "truePeakDbfs": -2.1,
+      "spectralCentroidHz": 1515,
+      "lowBandRatioPct": 75.3,
+      "presenceBandRatioPct": 24.2,
+      "highBandRatioPct": 0.5,
+      "speechSpansMs": [
+        [
+          0,
+          2325
+        ]
+      ]
+    },
+    {
+      "id": "orris_hearing_sunday_count",
+      "lineId": "shared-b3-how-many-in-sunday",
+      "speakerId": "orris",
+      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+      "medium": "public_tannoy",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/orris_hearing_sunday_count.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:bpp6m9T4UIL9A8gcKwQS"
+      ],
+      "derivedFromMasters": [
+        "orris_hearing_sunday_count"
+      ],
+      "durationSec": 6.975,
+      "durationMs": 6975,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 83696,
+      "integratedLufs": -17.0,
+      "loudnessRangeLu": 1.8,
+      "truePeakDbfs": -1.7,
+      "spectralCentroidHz": 1533,
+      "lowBandRatioPct": 76.5,
+      "presenceBandRatioPct": 22.7,
+      "highBandRatioPct": 0.9,
+      "speechSpansMs": [
+        [
+          0,
+          2837
+        ],
+        [
+          3388,
+          4994
+        ],
+        [
+          5365,
+          6638
+        ]
+      ]
+    },
+    {
+      "id": "sunday_hearing_ticket_601",
+      "lineId": "shared-b3-porcelain-switch-601",
+      "speakerId": "sunday",
+      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
+      "medium": "public_tannoy",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/sunday_hearing_ticket_601.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:Fgr7SK4B1Ok6eVYu9NbJ"
+      ],
+      "derivedFromMasters": [
+        "sunday_hearing_ticket_601"
+      ],
+      "durationSec": 6.766,
+      "durationMs": 6766,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 81189,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 2.3,
+      "truePeakDbfs": -2.1,
+      "spectralCentroidHz": 1500,
+      "lowBandRatioPct": 86.4,
+      "presenceBandRatioPct": 12.6,
+      "highBandRatioPct": 1.0,
+      "speechSpansMs": [
+        [
+          0,
+          1492
+        ],
+        [
+          1931,
+          2595
+        ],
+        [
+          2970,
+          6499
+        ]
+      ]
+    },
+    {
+      "id": "sweeper_hearing_missed_visit",
+      "lineId": "shared-b3-very-big-car",
+      "speakerId": "sweeper",
+      "voiceId": "SAz9YHcvj6GT2YYXdXww",
+      "medium": "street_witness",
+      "variantTag": "missed_visit_default",
+      "path": "assets/sfx/voices/en/campaign/sweeper_hearing_missed_visit.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:zKxLmKpiv06wjRl2uSt0"
+      ],
+      "derivedFromMasters": [
+        "sweeper_hearing_missed_visit"
+      ],
+      "durationSec": 3.788,
+      "durationMs": 3788,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 45453,
+      "integratedLufs": -17.3,
+      "loudnessRangeLu": 1.0,
+      "truePeakDbfs": -1.8,
+      "spectralCentroidHz": 2204,
+      "lowBandRatioPct": 63.8,
+      "presenceBandRatioPct": 30.9,
+      "highBandRatioPct": 5.3,
+      "speechSpansMs": [
+        [
+          0,
+          1442
+        ],
+        [
+          1773,
+          3447
+        ]
+      ]
+    },
+    {
+      "id": "sweeper_hearing_visited_by_june",
+      "lineId": "shared-b3-june-drove-limo",
+      "speakerId": "sweeper",
+      "voiceId": "SAz9YHcvj6GT2YYXdXww",
+      "medium": "street_witness",
+      "variantTag": "visit_completed_alt",
+      "path": "assets/sfx/voices/en/campaign/sweeper_hearing_visited_by_june.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:kFfibbR70p75SFoDl9SE"
+      ],
+      "derivedFromMasters": [
+        "sweeper_hearing_visited_by_june"
+      ],
+      "durationSec": 6.322,
+      "durationMs": 6322,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 75860,
+      "integratedLufs": -17.1,
+      "loudnessRangeLu": 1.1,
+      "truePeakDbfs": -1.9,
+      "spectralCentroidHz": 1711,
+      "lowBandRatioPct": 56.8,
+      "presenceBandRatioPct": 42.0,
+      "highBandRatioPct": 1.3,
+      "speechSpansMs": [
+        [
+          0,
+          1394
+        ],
+        [
+          1936,
+          3627
+        ],
+        [
+          4017,
+          5992
+        ]
+      ]
+    },
+    {
+      "id": "noreen_radio_884_blue_soap",
+      "lineId": "radio-884-last-request",
+      "speakerId": "noreen-fruit",
+      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
+      "medium": "radio_unreliable",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/noreen_radio_884_blue_soap.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:gf3PooYtepsf3HovfgRo"
+      ],
+      "derivedFromMasters": [
+        "noreen_radio_884_blue_soap"
+      ],
+      "durationSec": 8.855,
+      "durationMs": 8855,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 106266,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 1.2,
+      "truePeakDbfs": -1.9,
+      "spectralCentroidHz": 1458,
+      "lowBandRatioPct": 65.0,
+      "presenceBandRatioPct": 34.8,
+      "highBandRatioPct": 0.2,
+      "speechSpansMs": [
+        [
+          0,
+          8855
+        ]
+      ]
+    },
+    {
+      "id": "venn_ib01_second_shift",
+      "lineId": "ib-01-brief-second-shift",
+      "speakerId": "venn",
+      "voiceId": "pqHfZKP75CvOlQylNhV4",
+      "medium": "public_tannoy",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/venn_ib01_second_shift.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:dqqiB1XwN9dpl12BD6It"
+      ],
+      "derivedFromMasters": [
+        "venn_ib01_second_shift"
+      ],
+      "durationSec": 9.195,
+      "durationMs": 9195,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 110341,
+      "integratedLufs": -17.0,
+      "loudnessRangeLu": 1.6,
+      "truePeakDbfs": -2.1,
+      "spectralCentroidHz": 1891,
+      "lowBandRatioPct": 63.8,
+      "presenceBandRatioPct": 35.0,
+      "highBandRatioPct": 1.2,
+      "speechSpansMs": [
+        [
+          0,
+          1045
+        ],
+        [
+          1645,
+          2676
+        ],
+        [
+          3160,
+          6729
+        ],
+        [
+          7404,
+          8861
+        ]
+      ]
+    },
+    {
+      "id": "venn_ib08_had_the_floor",
+      "lineId": "ib-08-you-had-the-floor",
+      "speakerId": "venn",
+      "voiceId": "pqHfZKP75CvOlQylNhV4",
+      "medium": "public_tannoy",
+      "variantTag": "open_speaker",
+      "path": "assets/sfx/voices/en/campaign/venn_ib08_had_the_floor.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:uzuxaXwovfzPlO00xqN9"
+      ],
+      "derivedFromMasters": [
+        "venn_ib08_had_the_floor"
+      ],
+      "durationSec": 7.523,
+      "durationMs": 7523,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 90279,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 2.7,
+      "truePeakDbfs": -2.0,
+      "spectralCentroidHz": 1331,
+      "lowBandRatioPct": 82.9,
+      "presenceBandRatioPct": 17.0,
+      "highBandRatioPct": 0.1,
+      "speechSpansMs": [
+        [
+          0,
+          2818
+        ],
+        [
+          3631,
+          4864
+        ],
+        [
+          5690,
+          7207
+        ]
+      ]
+    },
+    {
+      "id": "gate47_ib01_scale_ten_tons",
+      "lineId": "ib-01-gate-scale-lunch",
+      "speakerId": "gate-scale",
+      "voiceId": "nPczCjzI2devNBz1zQrb",
+      "medium": "gate_megaphone",
+      "variantTag": "gate_scale",
+      "path": "assets/sfx/voices/en/campaign/gate47_ib01_scale_ten_tons.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:eboUVan4Y1joIeGrwC0t"
+      ],
+      "derivedFromMasters": [
+        "gate47_ib01_scale_ten_tons"
+      ],
+      "durationSec": 3.396,
+      "durationMs": 3396,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 40751,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 20.3,
+      "truePeakDbfs": -1.6,
+      "spectralCentroidHz": 1767,
+      "lowBandRatioPct": 54.7,
+      "presenceBandRatioPct": 44.1,
+      "highBandRatioPct": 1.2,
+      "speechSpansMs": [
+        [
+          0,
+          910
+        ],
+        [
+          1334,
+          3115
+        ]
+      ]
+    },
+    {
+      "id": "gate47_ib09_pleasant_day",
+      "lineId": "ib-09-brief-let-me-in",
+      "speakerId": "forge-marshal",
+      "voiceId": "nPczCjzI2devNBz1zQrb",
+      "medium": "gate_megaphone",
+      "variantTag": "gate_present",
+      "path": "assets/sfx/voices/en/campaign/gate47_ib09_pleasant_day.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:AF3EQYjol1YRUQBTvkWI"
+      ],
+      "derivedFromMasters": [
+        "gate47_ib09_pleasant_day"
+      ],
+      "durationSec": 7.549,
+      "durationMs": 7549,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 90593,
+      "integratedLufs": -17.0,
+      "loudnessRangeLu": 1.4,
+      "truePeakDbfs": -1.9,
+      "spectralCentroidHz": 1617,
+      "lowBandRatioPct": 55.3,
+      "presenceBandRatioPct": 43.9,
+      "highBandRatioPct": 0.9,
+      "speechSpansMs": [
+        [
+          0,
+          1940
+        ],
+        [
+          2196,
+          3087
+        ],
+        [
+          3434,
+          5167
+        ],
+        [
+          5605,
+          7172
+        ]
+      ]
+    },
+    {
+      "id": "tack_ib01_hello_47",
+      "lineId": "ib-01-gate-scale-lunch",
+      "speakerId": "tack",
+      "voiceId": "iP95p4xoKVk53GoZ742B",
+      "medium": "street_witness",
+      "variantTag": "tack_reply",
+      "path": "assets/sfx/voices/en/campaign/tack_ib01_hello_47.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:42RZVfHWzzMBgo9ljl5U"
+      ],
+      "derivedFromMasters": [
+        "tack_ib01_hello_47"
+      ],
+      "durationSec": 5.224,
+      "durationMs": 5224,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 62694,
+      "integratedLufs": -17.5,
+      "loudnessRangeLu": 2.9,
+      "truePeakDbfs": -1.8,
+      "spectralCentroidHz": 1522,
+      "lowBandRatioPct": 82.6,
+      "presenceBandRatioPct": 16.5,
+      "highBandRatioPct": 0.9,
+      "speechSpansMs": [
+        [
+          0,
+          652
+        ],
+        [
+          1603,
+          2509
+        ],
+        [
+          3099,
+          4881
+        ]
+      ]
+    },
+    {
+      "id": "tack_optional_weld_bark",
+      "lineId": "ib-bark-tack-weld",
+      "speakerId": "tack",
+      "voiceId": "iP95p4xoKVk53GoZ742B",
+      "medium": "private_close",
+      "variantTag": "optional_missed_visit_bark",
+      "path": "assets/sfx/voices/en/campaign/tack_optional_weld_bark.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:hHV9tt4pf1zVYELsU96Y"
+      ],
+      "derivedFromMasters": [
+        "tack_optional_weld_bark"
+      ],
+      "durationSec": 7.288,
+      "durationMs": 7288,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 87458,
+      "integratedLufs": -17.4,
+      "loudnessRangeLu": 1.3,
+      "truePeakDbfs": -1.8,
+      "spectralCentroidHz": 1697,
+      "lowBandRatioPct": 79.4,
+      "presenceBandRatioPct": 19.2,
+      "highBandRatioPct": 1.4,
+      "speechSpansMs": [
+        [
+          0,
+          3042
+        ],
+        [
+          3694,
+          4847
+        ],
+        [
+          5317,
+          7015
+        ]
+      ]
+    },
+    {
+      "id": "radio_announcer_ib07_recall",
+      "lineId": "ib-07-brief-grammar",
+      "speakerId": "radio-announcer",
+      "voiceId": "onwK4e9ZLuTAKqWW03F9",
+      "medium": "public_tannoy",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/radio_announcer_ib07_recall.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:qRm9OosrTq27WTm8fEy8"
+      ],
+      "derivedFromMasters": [
+        "radio_announcer_ib07_recall"
+      ],
+      "durationSec": 10.632,
+      "durationMs": 10632,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 127582,
+      "integratedLufs": -17.0,
+      "loudnessRangeLu": 1.9,
+      "truePeakDbfs": -1.9,
+      "spectralCentroidHz": 1874,
+      "lowBandRatioPct": 82.7,
+      "presenceBandRatioPct": 15.3,
+      "highBandRatioPct": 2.0,
+      "speechSpansMs": [
+        [
+          0,
+          2872
+        ],
+        [
+          3243,
+          4324
+        ],
+        [
+          4980,
+          10334
+        ]
+      ]
+    },
+    {
+      "id": "pell_gb01_good_job",
+      "lineId": "gb-01-brief-good-job",
+      "speakerId": "pell",
+      "voiceId": "XrExE9yKIg1WjnnlVkGX",
+      "medium": "private_close",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/pell_gb01_good_job.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:LDz5AKBm1tSPzQ3FSpxz"
+      ],
+      "derivedFromMasters": [
+        "pell_gb01_good_job"
+      ],
+      "durationSec": 7.602,
+      "durationMs": 7602,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 91220,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 2.2,
+      "truePeakDbfs": -1.7,
+      "spectralCentroidHz": 2125,
+      "lowBandRatioPct": 76.2,
+      "presenceBandRatioPct": 20.6,
+      "highBandRatioPct": 3.3,
+      "speechSpansMs": [
+        [
+          0,
+          1739
+        ],
+        [
+          2336,
+          3964
+        ],
+        [
+          4733,
+          5785
+        ],
+        [
+          6015,
+          7329
+        ]
+      ]
+    },
+    {
+      "id": "pell_gb05_confession",
+      "lineId": "gb-05-pell-confession",
+      "speakerId": "pell",
+      "voiceId": "XrExE9yKIg1WjnnlVkGX",
+      "medium": "private_close",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/pell_gb05_confession.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:1GJnU5jVsCR9L0qI5eN1"
+      ],
+      "derivedFromMasters": [
+        "pell_gb05_confession"
+      ],
+      "durationSec": 8.202,
+      "durationMs": 8202,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 98429,
+      "integratedLufs": -17.1,
+      "loudnessRangeLu": 1.5,
+      "truePeakDbfs": -1.7,
+      "spectralCentroidHz": 2075,
+      "lowBandRatioPct": 65.1,
+      "presenceBandRatioPct": 32.0,
+      "highBandRatioPct": 2.9,
+      "speechSpansMs": [
+        [
+          0,
+          1720
+        ],
+        [
+          2412,
+          4014
+        ],
+        [
+          4642,
+          6169
+        ],
+        [
+          6824,
+          7969
+        ]
+      ]
+    },
+    {
+      "id": "pell_gb09_handover_witness",
+      "lineId": "gb-09-witness-handover-chitin",
+      "speakerId": "pell",
+      "voiceId": "XrExE9yKIg1WjnnlVkGX",
+      "medium": "street_witness",
+      "variantTag": "direct_witness",
+      "path": "assets/sfx/voices/en/campaign/pell_gb09_handover_witness.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:3kNEh2vcOUfidYqzL6Tz"
+      ],
+      "derivedFromMasters": [
+        "pell_gb09_handover_witness"
+      ],
+      "durationSec": 7.158,
+      "durationMs": 7158,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 85891,
+      "integratedLufs": -17.1,
+      "loudnessRangeLu": 0.9,
+      "truePeakDbfs": -1.9,
+      "spectralCentroidHz": 2112,
+      "lowBandRatioPct": 81.0,
+      "presenceBandRatioPct": 15.9,
+      "highBandRatioPct": 3.1,
+      "speechSpansMs": [
+        [
+          0,
+          1401
+        ],
+        [
+          1973,
+          3975
+        ],
+        [
+          4629,
+          6829
+        ]
+      ]
+    },
+    {
+      "id": "pell_optional_route_bark",
+      "lineId": "gb-bark-pell-route",
+      "speakerId": "pell",
+      "voiceId": "XrExE9yKIg1WjnnlVkGX",
+      "medium": "private_close",
+      "variantTag": "optional_missed_visit_bark",
+      "path": "assets/sfx/voices/en/campaign/pell_optional_route_bark.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:5jKh6fUq1VMYaoK1ymDO"
+      ],
+      "derivedFromMasters": [
+        "pell_optional_route_bark"
+      ],
+      "durationSec": 7.419,
+      "durationMs": 7419,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 89025,
+      "integratedLufs": -17.0,
+      "loudnessRangeLu": 1.2,
+      "truePeakDbfs": -1.3,
+      "spectralCentroidHz": 2510,
+      "lowBandRatioPct": 67.7,
+      "presenceBandRatioPct": 24.6,
+      "highBandRatioPct": 7.7,
+      "speechSpansMs": [
+        [
+          0,
+          1541
+        ],
+        [
+          1929,
+          3993
+        ],
+        [
+          4748,
+          7160
+        ]
+      ]
+    },
+    {
+      "id": "tik_ch01_get_out",
+      "lineId": "ch-01-opening-get-out",
+      "speakerId": "tik",
+      "voiceId": "cgSgspJ2msm6clMCkdW9",
+      "medium": "private_close",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/tik_ch01_get_out.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:x6ix3G12UQlFIIeUCrbe"
+      ],
+      "derivedFromMasters": [
+        "tik_ch01_get_out"
+      ],
+      "durationSec": 6.583,
+      "durationMs": 6583,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 78994,
+      "integratedLufs": -17.0,
+      "loudnessRangeLu": 1.0,
+      "truePeakDbfs": -1.8,
+      "spectralCentroidHz": 1538,
+      "lowBandRatioPct": 73.1,
+      "presenceBandRatioPct": 25.9,
+      "highBandRatioPct": 1.0,
+      "speechSpansMs": [
+        [
+          0,
+          1447
+        ],
+        [
+          1960,
+          4143
+        ],
+        [
+          4781,
+          6313
+        ]
+      ]
+    },
+    {
+      "id": "tik_optional_spoon_bark",
+      "lineId": "ch-bark-tik-spoon",
+      "speakerId": "tik",
+      "voiceId": "cgSgspJ2msm6clMCkdW9",
+      "medium": "private_close",
+      "variantTag": "optional_bark",
+      "path": "assets/sfx/voices/en/campaign/tik_optional_spoon_bark.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:O618JpUl0BVqDN72VZDq"
+      ],
+      "derivedFromMasters": [
+        "tik_optional_spoon_bark"
+      ],
+      "durationSec": 6.87,
+      "durationMs": 6870,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 82442,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 2.3,
+      "truePeakDbfs": -1.8,
+      "spectralCentroidHz": 1822,
+      "lowBandRatioPct": 59.7,
+      "presenceBandRatioPct": 38.2,
+      "highBandRatioPct": 2.2,
+      "speechSpansMs": [
+        [
+          0,
+          2618
+        ],
+        [
+          3201,
+          4049
+        ],
+        [
+          5061,
+          6586
+        ]
+      ]
+    },
+    {
+      "id": "long_mother_ch02_feed_doors",
+      "lineId": "ch-02-brief-feed-doors",
+      "speakerId": "long-mother",
+      "voiceId": "xlicDQTKpL4FQEp0IehJ",
+      "medium": "street_witness",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/long_mother_ch02_feed_doors.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:RNIJQ1Ul129t53LLkAHs"
+      ],
+      "derivedFromMasters": [
+        "long_mother_ch02_feed_doors"
+      ],
+      "durationSec": 5.956,
+      "durationMs": 5956,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 71471,
+      "integratedLufs": -17.2,
+      "loudnessRangeLu": 1.0,
+      "truePeakDbfs": -2.4,
+      "spectralCentroidHz": 1766,
+      "lowBandRatioPct": 85.8,
+      "presenceBandRatioPct": 12.7,
+      "highBandRatioPct": 1.5,
+      "speechSpansMs": [
+        [
+          0,
+          5956
+        ]
+      ]
+    },
+    {
+      "id": "director_pre_change_gale_mic",
+      "lineId": "au-08-act-of-nature",
+      "speakerId": "orbital-director",
+      "voiceId": "pFZP5JQG7iQjIQuC4Bku",
+      "medium": "orbital_telemetry",
+      "variantTag": "director_borrowed_gale",
+      "path": "assets/sfx/voices/en/campaign/director_pre_change_gale_mic.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:hh3T4V3tlAWCHL85iISX"
+      ],
+      "derivedFromMasters": [
+        "director_pre_change_gale_mic"
+      ],
+      "durationSec": 6.713,
+      "durationMs": 6713,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 80562,
+      "integratedLufs": -17.0,
+      "loudnessRangeLu": 1.4,
+      "truePeakDbfs": -1.9,
+      "spectralCentroidHz": 1350,
+      "lowBandRatioPct": 73.5,
+      "presenceBandRatioPct": 26.2,
+      "highBandRatioPct": 0.3,
+      "speechSpansMs": [
+        [
+          0,
+          2029
+        ],
+        [
+          2532,
+          6434
+        ]
+      ]
+    },
+    {
+      "id": "director_post_change_native",
+      "lineId": "au-08-director-voice-change",
+      "speakerId": "orbital-director",
+      "voiceId": "lx89UDneDIMTZMGHnvS1",
+      "medium": "private_close",
+      "variantTag": "director_native_unfiltered",
+      "path": "assets/sfx/voices/en/campaign/director_post_change_native.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:a9MAwwhIDi6XZFQOXXPv"
+      ],
+      "derivedFromMasters": [
+        "director_post_change_native"
+      ],
+      "durationSec": 11.494,
+      "durationMs": 11494,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 137927,
+      "integratedLufs": -16.5,
+      "loudnessRangeLu": 1.7,
+      "truePeakDbfs": -2.2,
+      "spectralCentroidHz": 730,
+      "lowBandRatioPct": 97.9,
+      "presenceBandRatioPct": 2.0,
+      "highBandRatioPct": 0.0,
+      "speechSpansMs": [
+        [
+          0,
+          1057
+        ],
+        [
+          1496,
+          3679
+        ],
+        [
+          4000,
+          5089
+        ],
+        [
+          5599,
+          6728
+        ],
+        [
+          6988,
+          7908
+        ],
+        [
+          8145,
+          8390
+        ],
+        [
+          8672,
+          9797
+        ],
+        [
+          10348,
+          11494
+        ]
+      ]
+    },
+    {
+      "id": "june_au08_borrow_face",
+      "lineId": "au-08-brief-borrow-face",
+      "speakerId": "june",
+      "voiceId": "EXAVITQu4vr4xnSDxMaL",
+      "medium": "private_close",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/june_au08_borrow_face.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:9pjnOeEQETzaJhKlz9m8"
+      ],
+      "derivedFromMasters": [
+        "june_au08_borrow_face"
+      ],
+      "durationSec": 4.859,
+      "durationMs": 4859,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 58305,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 0.3,
+      "truePeakDbfs": -3.5,
+      "spectralCentroidHz": 1373,
+      "lowBandRatioPct": 86.6,
+      "presenceBandRatioPct": 13.0,
+      "highBandRatioPct": 0.4,
+      "speechSpansMs": [
+        [
+          0,
+          1553
+        ],
+        [
+          1867,
+          4622
+        ]
+      ]
+    },
+    {
+      "id": "june_optional_missed_visit_audit",
+      "lineId": "au-bark-june-missed-visit",
+      "speakerId": "june",
+      "voiceId": "EXAVITQu4vr4xnSDxMaL",
+      "medium": "orbital_telemetry",
+      "variantTag": "optional_missed_visit_bark",
+      "path": "assets/sfx/voices/en/campaign/june_optional_missed_visit_audit.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:5JFLCpnqjpCOEwLHXqSR"
+      ],
+      "derivedFromMasters": [
+        "june_optional_missed_visit_audit"
+      ],
+      "durationSec": 6.687,
+      "durationMs": 6687,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 80248,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 1.6,
+      "truePeakDbfs": -2.2,
+      "spectralCentroidHz": 1215,
+      "lowBandRatioPct": 81.5,
+      "presenceBandRatioPct": 18.3,
+      "highBandRatioPct": 0.2,
+      "speechSpansMs": [
+        [
+          0,
+          4031
+        ],
+        [
+          4758,
+          6404
+        ]
+      ]
+    },
+    {
+      "id": "orris_au08_act_of_nature",
+      "lineId": "au-08-act-of-nature",
+      "speakerId": "orris",
+      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+      "medium": "orbital_telemetry",
+      "variantTag": "orris_orbital",
+      "path": "assets/sfx/voices/en/campaign/orris_au08_act_of_nature.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:LSfkCAlVpKhhO7izmSjg"
+      ],
+      "derivedFromMasters": [
+        "orris_au08_act_of_nature"
+      ],
+      "durationSec": 4.415,
+      "durationMs": 4415,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 52976,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 0.8,
+      "truePeakDbfs": -1.9,
+      "spectralCentroidHz": 1427,
+      "lowBandRatioPct": 76.5,
+      "presenceBandRatioPct": 23.0,
+      "highBandRatioPct": 0.5,
+      "speechSpansMs": [
+        [
+          0,
+          2043
+        ],
+        [
+          2372,
+          4174
+        ]
+      ]
+    },
+    {
+      "id": "coil_rb01_two_features",
+      "lineId": "rb-01-brief-two-features",
+      "speakerId": "aunt-coil",
+      "voiceId": "cVOjvbxC2c4mOyGcx3AH",
+      "medium": "private_close",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/coil_rb01_two_features.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:uDS3nfs1Ycxn8VXX9hCH"
+      ],
+      "derivedFromMasters": [
+        "coil_rb01_two_features"
+      ],
+      "durationSec": 6.531,
+      "durationMs": 6531,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 78367,
+      "integratedLufs": -17.0,
+      "loudnessRangeLu": 0.9,
+      "truePeakDbfs": -3.6,
+      "spectralCentroidHz": 1417,
+      "lowBandRatioPct": 84.4,
+      "presenceBandRatioPct": 15.3,
+      "highBandRatioPct": 0.4,
+      "speechSpansMs": [
+        [
+          0,
+          1382
+        ],
+        [
+          1753,
+          3377
+        ],
+        [
+          3629,
+          4762
+        ],
+        [
+          4984,
+          6275
+        ]
+      ]
+    },
+    {
+      "id": "coil_rb04_original_kite",
+      "lineId": "rb-04-brief-original-kite",
+      "speakerId": "aunt-coil",
+      "voiceId": "cVOjvbxC2c4mOyGcx3AH",
+      "medium": "radio_unreliable",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/coil_rb04_original_kite.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:TYu00nHwcQcWMFDqp1Ck"
+      ],
+      "derivedFromMasters": [
+        "coil_rb04_original_kite"
+      ],
+      "durationSec": 7.837,
+      "durationMs": 7837,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 94041,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 1.3,
+      "truePeakDbfs": -2.1,
+      "spectralCentroidHz": 1321,
+      "lowBandRatioPct": 61.7,
+      "presenceBandRatioPct": 38.1,
+      "highBandRatioPct": 0.1,
+      "speechSpansMs": [
+        [
+          0,
+          1477
+        ],
+        [
+          1703,
+          3958
+        ],
+        [
+          4188,
+          7616
+        ]
+      ]
+    },
+    {
+      "id": "coil_optional_missed_visit_bark",
+      "lineId": "rb-bark-coil-missed-visit",
+      "speakerId": "aunt-coil",
+      "voiceId": "cVOjvbxC2c4mOyGcx3AH",
+      "medium": "private_close",
+      "variantTag": "optional_missed_visit_bark",
+      "path": "assets/sfx/voices/en/campaign/coil_optional_missed_visit_bark.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:Wv23alGy4FlHH7orMmUL"
+      ],
+      "derivedFromMasters": [
+        "coil_optional_missed_visit_bark"
+      ],
+      "durationSec": 6.034,
+      "durationMs": 6034,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 72411,
+      "integratedLufs": -16.9,
+      "loudnessRangeLu": 1.0,
+      "truePeakDbfs": -3.3,
+      "spectralCentroidHz": 1620,
+      "lowBandRatioPct": 79.9,
+      "presenceBandRatioPct": 19.1,
+      "highBandRatioPct": 1.0,
+      "speechSpansMs": [
+        [
+          0,
+          4241
+        ],
+        [
+          4479,
+          5798
+        ]
+      ]
+    },
+    {
+      "id": "day12_yard_clerk_helios_away",
+      "lineId": "shared-fracture-triad-underneath",
+      "speakerId": "yard-clerk",
+      "voiceId": "onwK4e9ZLuTAKqWW03F9",
+      "medium": "public_tannoy",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/day12_yard_clerk_helios_away.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:8Zl6i5ak8GdwqQt9d5Qe"
+      ],
+      "derivedFromMasters": [
+        "day12_yard_clerk_helios_away"
+      ],
+      "durationSec": 5.564,
+      "durationMs": 5564,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 66769,
+      "integratedLufs": -16.8,
+      "loudnessRangeLu": 1.3,
+      "truePeakDbfs": -1.9,
+      "spectralCentroidHz": 2155,
+      "lowBandRatioPct": 71.4,
+      "presenceBandRatioPct": 24.7,
+      "highBandRatioPct": 3.9,
+      "speechSpansMs": [
+        [
+          0,
+          1012
+        ],
+        [
+          1506,
+          2765
+        ],
+        [
+          3224,
+          5244
+        ]
+      ]
+    },
+    {
+      "id": "sunday_last_lift_making_room",
+      "lineId": "shared-last-lift-school-road",
+      "speakerId": "sunday",
+      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
+      "medium": "street_witness",
+      "variantTag": "default",
+      "path": "assets/sfx/voices/en/campaign/sunday_last_lift_making_room.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:OGkiILZaMUh3Ms7tXgHm"
+      ],
+      "derivedFromMasters": [
+        "sunday_last_lift_making_room"
+      ],
+      "durationSec": 4.519,
+      "durationMs": 4519,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 54230,
+      "integratedLufs": -17.1,
+      "loudnessRangeLu": 0.6,
+      "truePeakDbfs": -2.0,
+      "spectralCentroidHz": 1340,
+      "lowBandRatioPct": 91.1,
+      "presenceBandRatioPct": 8.3,
+      "highBandRatioPct": 0.6,
+      "speechSpansMs": [
+        [
+          0,
+          485
+        ],
+        [
+          1049,
+          4221
+        ]
+      ]
+    },
+    {
+      "id": "orris_hearing_aurelia_breakup",
+      "lineId": "shared-b3-aurelia-signal-break",
+      "speakerId": "orris",
+      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+      "medium": "radio_unreliable",
+      "variantTag": "aurelia_spire_breakup",
+      "path": "assets/sfx/voices/en/campaign/orris_hearing_aurelia_breakup.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:bpp6m9T4UIL9A8gcKwQS"
+      ],
+      "derivedFromMasters": [
+        "orris_hearing_sunday_count"
+      ],
+      "durationSec": 6.87,
+      "durationMs": 6870,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 82442,
+      "integratedLufs": -17.2,
+      "loudnessRangeLu": 2.2,
+      "truePeakDbfs": -1.7,
+      "spectralCentroidHz": 1348,
+      "lowBandRatioPct": 51.9,
+      "presenceBandRatioPct": 47.9,
+      "highBandRatioPct": 0.2,
+      "speechSpansMs": [
+        [
+          0,
+          2802
+        ],
+        [
+          3389,
+          4937
+        ],
+        [
+          5373,
+          6586
+        ]
+      ]
+    },
+    {
+      "id": "venn_ib08_cab_thin",
+      "lineId": "ib-08-venn-cab-captured",
+      "speakerId": "venn",
+      "voiceId": "pqHfZKP75CvOlQylNhV4",
+      "medium": "radio_unreliable",
+      "variantTag": "thin_cab_mic",
+      "path": "assets/sfx/voices/en/campaign/venn_ib08_cab_thin.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:uzuxaXwovfzPlO00xqN9"
+      ],
+      "derivedFromMasters": [
+        "venn_ib08_had_the_floor"
+      ],
+      "durationSec": 7.445,
+      "durationMs": 7445,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 89339,
+      "integratedLufs": -17.0,
+      "loudnessRangeLu": 2.6,
+      "truePeakDbfs": -2.1,
+      "spectralCentroidHz": 1253,
+      "lowBandRatioPct": 58.1,
+      "presenceBandRatioPct": 41.9,
+      "highBandRatioPct": 0.0,
+      "speechSpansMs": [
+        [
+          0,
+          2812
+        ],
+        [
+          3633,
+          4837
+        ],
+        [
+          5693,
+          7169
+        ]
+      ]
+    },
+    {
+      "id": "gate47_ib09_archival_decade",
+      "lineId": "ib-09-gate-archival-tape",
+      "speakerId": "forge-marshal",
+      "voiceId": "nPczCjzI2devNBz1zQrb",
+      "medium": "gate_megaphone",
+      "variantTag": "gate_archival_decades_apart",
+      "path": "assets/sfx/voices/en/campaign/gate47_ib09_archival_decade.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:AF3EQYjol1YRUQBTvkWI"
+      ],
+      "derivedFromMasters": [
+        "gate47_ib09_pleasant_day"
+      ],
+      "durationSec": 7.575,
+      "durationMs": 7575,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 90906,
+      "integratedLufs": -17.3,
+      "loudnessRangeLu": 1.7,
+      "truePeakDbfs": -1.8,
+      "spectralCentroidHz": 1382,
+      "lowBandRatioPct": 53.8,
+      "presenceBandRatioPct": 45.9,
+      "highBandRatioPct": 0.2,
+      "speechSpansMs": [
+        [
+          0,
+          1965
+        ],
+        [
+          2201,
+          3127
+        ],
+        [
+          3438,
+          5208
+        ],
+        [
+          5611,
+          7198
+        ]
+      ]
+    },
+    {
+      "id": "pell_gb09_radio_relay",
+      "lineId": "ch-09-handoff-we-have-it",
+      "speakerId": "pell",
+      "voiceId": "XrExE9yKIg1WjnnlVkGX",
+      "medium": "radio_unreliable",
+      "variantTag": "brass_radio_relay",
+      "path": "assets/sfx/voices/en/campaign/pell_gb09_radio_relay.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:3kNEh2vcOUfidYqzL6Tz"
+      ],
+      "derivedFromMasters": [
+        "pell_gb09_handover_witness"
+      ],
+      "durationSec": 7.131,
+      "durationMs": 7131,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 85577,
+      "integratedLufs": -17.1,
+      "loudnessRangeLu": 1.0,
+      "truePeakDbfs": -1.8,
+      "spectralCentroidHz": 1677,
+      "lowBandRatioPct": 65.9,
+      "presenceBandRatioPct": 33.3,
+      "highBandRatioPct": 0.8,
+      "speechSpansMs": [
+        [
+          0,
+          1397
+        ],
+        [
+          1975,
+          3964
+        ],
+        [
+          4640,
+          6798
+        ]
+      ]
+    },
+    {
+      "id": "tik_gb08_radio_fading",
+      "lineId": "gb-08-brief-tik-skin-map",
+      "speakerId": "tik",
+      "voiceId": "cgSgspJ2msm6clMCkdW9",
+      "medium": "radio_unreliable",
+      "variantTag": "bathhouse_shaft_fading",
+      "path": "assets/sfx/voices/en/campaign/tik_gb08_radio_fading.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:x6ix3G12UQlFIIeUCrbe"
+      ],
+      "derivedFromMasters": [
+        "tik_ch01_get_out"
+      ],
+      "durationSec": 6.713,
+      "durationMs": 6713,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 80562,
+      "integratedLufs": -17.2,
+      "loudnessRangeLu": 2.2,
+      "truePeakDbfs": -1.7,
+      "spectralCentroidHz": 1482,
+      "lowBandRatioPct": 49.3,
+      "presenceBandRatioPct": 50.3,
+      "highBandRatioPct": 0.3,
+      "speechSpansMs": [
+        [
+          0,
+          1519
+        ],
+        [
+          1961,
+          4200
+        ],
+        [
+          4782,
+          6354
+        ]
+      ]
+    },
+    {
+      "id": "director_au08_midbreath_shift",
+      "lineId": "au-08-director-voice-change",
+      "speakerId": "orbital-director",
+      "voiceId": "pFZP5JQG7iQjIQuC4Bku->lx89UDneDIMTZMGHnvS1",
+      "medium": "private_close",
+      "variantTag": "director_midbreath_shift",
+      "path": "assets/sfx/voices/en/campaign/director_au08_midbreath_shift.mp3",
+      "sourceIds": [
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:hh3T4V3tlAWCHL85iISX",
+        "elevenlabs:pRUcXEmpdNppwtKXbNm2:a9MAwwhIDi6XZFQOXXPv"
+      ],
+      "derivedFromMasters": [
+        "director_pre_change_gale_mic",
+        "director_post_change_native"
+      ],
+      "durationSec": 9.822,
+      "durationMs": 9822,
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "bitRateKbps": 96,
+      "sizeBytes": 117865,
+      "integratedLufs": -17.8,
+      "loudnessRangeLu": 12.3,
+      "truePeakDbfs": -1.7,
+      "spectralCentroidHz": 1124,
+      "lowBandRatioPct": 88.0,
+      "presenceBandRatioPct": 11.9,
+      "highBandRatioPct": 0.2,
+      "speechSpansMs": [
+        [
+          0,
+          3452
+        ],
+        [
+          3989,
+          5099
+        ],
+        [
+          5351,
+          6236
+        ],
+        [
+          6514,
+          6740
+        ],
+        [
+          7018,
+          8121
+        ],
+        [
+          8717,
+          9822
+        ]
+      ]
+    }
+  ]
+}
