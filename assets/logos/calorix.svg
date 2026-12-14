@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    <radialGradient id="cx-bg" cx="50%" cy="50%" r="54%">
+      <stop offset="0%" stop-color="#221504"/>
+      <stop offset="56%" stop-color="#080401"/>
+      <stop offset="100%" stop-color="#010100"/>
+    </radialGradient>
+    <linearGradient id="cx-gold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffea38"/>
+      <stop offset="55%" stop-color="#ffd416"/>
+      <stop offset="100%" stop-color="#f2aa0c"/>
+    </linearGradient>
+    
+    <filter id="cx-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.4" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="7.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.85"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="cx-scan" width="4" height="2.8" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1.23" fill="#000000" fill-opacity="0.2"/>
+    </pattern>
+  </defs>
+
+  <rect width="512" height="256" fill="url(#cx-bg)"/>
+
+  <g transform="translate(-2.0, 0.8)" opacity="0.62">
+    <g fill="none" stroke="#ff2814" stroke-width="6.4" stroke-linecap="butt" stroke-linejoin="round">
+      <path d="M 148 78 H 94 A 34 34 0 0 0 60 112 V 148 A 30 30 0 0 0 90 178 H 385.34"/>
+      <path d="M 148 86.6 H 94 A 25.4 25.4 0 0 0 68.6 112 V 148 A 21.4 21.4 0 0 0 90 169.4 H 385.34"/>
+      <path d="M 148 95.2 H 94 A 16.8 16.8 0 0 0 77.2 112 V 148 A 12.8 12.8 0 0 0 90 160.8 H 385.34"/>
+    </g>
+    <path d="M 158 110 A 24 24 0 1 0 206 110 A 24 24 0 1 0 158 110 Z M 171.2 110 A 10.8 10.8 0 1 0 192.8 110 A 10.8 10.8 0 1 0 171.2 110 Z M 228.93 110 A 24 24 0 1 0 276.93 110 A 24 24 0 1 0 228.93 110 Z M 242.13 110 A 10.8 10.8 0 1 0 263.73 110 A 10.8 10.8 0 1 0 242.13 110 Z" fill="#ff2814" fill-rule="evenodd"/>
+      <path d="M 192.8 86 H 206 V 134 H 192.8 Z M 210.6 70 H 224.33 V 134 H 210.6 Z M 281.53 86 H 294.73 V 94.18 Q 301.78 86 312.25 86 V 98.94 Q 296.47 98.94 294.73 106.16 V 134 H 281.53 Z M 316.85 86 H 330.58 V 134 H 316.85 Z M 316.06 73.06 A 7.66 7.66 0 1 0 331.37 73.06 A 7.66 7.66 0 1 0 316.06 73.06 Z M 335.18 86 H 350.22 L 357.26 104.98 L 364.29 86 H 379.34 L 364.78 110 L 379.34 134 H 364.29 L 357.26 115.02 L 350.22 134 H 335.18 L 349.73 110 Z" fill="#ff2814" fill-rule="nonzero"/>
+  </g>
+  <g transform="translate(1.8, -0.6)" opacity="0.45">
+    <g fill="none" stroke="#62ff48" stroke-width="5.6" stroke-linecap="butt" stroke-linejoin="round">
+      <path d="M 148 78 H 94 A 34 34 0 0 0 60 112 V 148 A 30 30 0 0 0 90 178 H 385.34"/>
+      <path d="M 148 86.6 H 94 A 25.4 25.4 0 0 0 68.6 112 V 148 A 21.4 21.4 0 0 0 90 169.4 H 385.34"/>
+      <path d="M 148 95.2 H 94 A 16.8 16.8 0 0 0 77.2 112 V 148 A 12.8 12.8 0 0 0 90 160.8 H 385.34"/>
+    </g>
+    <path d="M 158 110 A 24 24 0 1 0 206 110 A 24 24 0 1 0 158 110 Z M 171.2 110 A 10.8 10.8 0 1 0 192.8 110 A 10.8 10.8 0 1 0 171.2 110 Z M 228.93 110 A 24 24 0 1 0 276.93 110 A 24 24 0 1 0 228.93 110 Z M 242.13 110 A 10.8 10.8 0 1 0 263.73 110 A 10.8 10.8 0 1 0 242.13 110 Z" fill="#62ff48" fill-rule="evenodd"/>
+      <path d="M 192.8 86 H 206 V 134 H 192.8 Z M 210.6 70 H 224.33 V 134 H 210.6 Z M 281.53 86 H 294.73 V 94.18 Q 301.78 86 312.25 86 V 98.94 Q 296.47 98.94 294.73 106.16 V 134 H 281.53 Z M 316.85 86 H 330.58 V 134 H 316.85 Z M 316.06 73.06 A 7.66 7.66 0 1 0 331.37 73.06 A 7.66 7.66 0 1 0 316.06 73.06 Z M 335.18 86 H 350.22 L 357.26 104.98 L 364.29 86 H 379.34 L 364.78 110 L 379.34 134 H 364.29 L 357.26 115.02 L 350.22 134 H 335.18 L 349.73 110 Z" fill="#62ff48" fill-rule="nonzero"/>
+  </g>
+
+  <g filter="url(#cx-glow)" fill="none" stroke="url(#cx-gold)" stroke-width="5.4" stroke-linecap="butt" stroke-linejoin="round">
+    <path d="M 148 78 H 94 A 34 34 0 0 0 60 112 V 148 A 30 30 0 0 0 90 178 H 385.34"/>
+      <path d="M 148 86.6 H 94 A 25.4 25.4 0 0 0 68.6 112 V 148 A 21.4 21.4 0 0 0 90 169.4 H 385.34"/>
+      <path d="M 148 95.2 H 94 A 16.8 16.8 0 0 0 77.2 112 V 148 A 12.8 12.8 0 0 0 90 160.8 H 385.34"/>
+  </g>
+
+  <g filter="url(#cx-glow)">
+    <path d="M 158 110 A 24 24 0 1 0 206 110 A 24 24 0 1 0 158 110 Z M 171.2 110 A 10.8 10.8 0 1 0 192.8 110 A 10.8 10.8 0 1 0 171.2 110 Z M 228.93 110 A 24 24 0 1 0 276.93 110 A 24 24 0 1 0 228.93 110 Z M 242.13 110 A 10.8 10.8 0 1 0 263.73 110 A 10.8 10.8 0 1 0 242.13 110 Z" fill="url(#cx-gold)" fill-rule="evenodd"/>
+      <path d="M 192.8 86 H 206 V 134 H 192.8 Z M 210.6 70 H 224.33 V 134 H 210.6 Z M 281.53 86 H 294.73 V 94.18 Q 301.78 86 312.25 86 V 98.94 Q 296.47 98.94 294.73 106.16 V 134 H 281.53 Z M 316.85 86 H 330.58 V 134 H 316.85 Z M 316.06 73.06 A 7.66 7.66 0 1 0 331.37 73.06 A 7.66 7.66 0 1 0 316.06 73.06 Z M 335.18 86 H 350.22 L 357.26 104.98 L 364.29 86 H 379.34 L 364.78 110 L 379.34 134 H 364.29 L 357.26 115.02 L 350.22 134 H 335.18 L 349.73 110 Z" fill="url(#cx-gold)" fill-rule="nonzero"/>
+    <path d="M 158 110 A 24 24 0 1 0 206 110 A 24 24 0 1 0 158 110 Z M 171.2 110 A 10.8 10.8 0 1 0 192.8 110 A 10.8 10.8 0 1 0 171.2 110 Z M 228.93 110 A 24 24 0 1 0 276.93 110 A 24 24 0 1 0 228.93 110 Z M 242.13 110 A 10.8 10.8 0 1 0 263.73 110 A 10.8 10.8 0 1 0 242.13 110 Z" fill="url(#cx-scan)" fill-rule="evenodd"/>
+      <path d="M 192.8 86 H 206 V 134 H 192.8 Z M 210.6 70 H 224.33 V 134 H 210.6 Z M 281.53 86 H 294.73 V 94.18 Q 301.78 86 312.25 86 V 98.94 Q 296.47 98.94 294.73 106.16 V 134 H 281.53 Z M 316.85 86 H 330.58 V 134 H 316.85 Z M 316.06 73.06 A 7.66 7.66 0 1 0 331.37 73.06 A 7.66 7.66 0 1 0 316.06 73.06 Z M 335.18 86 H 350.22 L 357.26 104.98 L 364.29 86 H 379.34 L 364.78 110 L 379.34 134 H 364.29 L 357.26 115.02 L 350.22 134 H 335.18 L 349.73 110 Z" fill="url(#cx-scan)" fill-rule="nonzero"/>
+  </g>
+
+  <g filter="url(#cx-glow)">
+    <rect x="154" y="139" width="231.34" height="16.5" rx="1.5" fill="#e41814"/>
+    <text x="269.67" y="151.2" text-anchor="middle" font-family="'Arial Black', 'Arial', sans-serif" font-size="11.2" font-weight="900" letter-spacing="1.05" fill="#ffe62e">GLOBAL NUTRITION SYSTEMS</text>
+  </g>
+
+  <rect x="44" y="64" width="424" height="128" fill="url(#cx-scan)" opacity="0.4"/>
+</svg>

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b42-void" cx="48%" cy="46%" r="62%">
+      <stop offset="0%" stop-color="#064864" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#064864" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b42-ice" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="56%" stop-color="#a8f6ff"/>
+      <stop offset="100%" stop-color="#28b8ff"/>
+    </linearGradient>
+    
+    <pattern id="b42-smask-pat" width="8" height="3.6" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.09" fill="#ffffff"/>
+    </pattern>
+    <mask id="b42-smask">
+      <rect width="512" height="256" fill="url(#b42-smask-pat)"/>
+    </mask>
+    
+    <filter id="b42-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b42-vbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.2 26" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.45"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b42-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#010408"/>
+  <rect width="512" height="256" fill="url(#b42-void)"/>
+  <!-- Vertical glacial phosphor icicle bleed -->
+  <g filter="url(#b42-vbleed)">
+    <circle cx="246" cy="116" r="34" fill="#3cf4ff"/>
+  </g>
+  <!-- Sculptural CRY [ICE-CRYSTAL-O] VEX unified lockup -->
+  <g filter="url(#b42-cg)">
+    <path d="M 86 105.12 V 95.04 Q 86 84 74.96 84 H 51.04 Q 40 84 40 95.04 V 136.96 Q 40 148 51.04 148 H 74.96 Q 86 148 86 136.96 V 126.88 H 74 V 133.6 Q 74 136 71.6 136 H 54.4 Q 52 136 52 133.6 V 98.4 Q 52 96 54.4 96 H 71.6 Q 74 96 74 98.4 V 105.12 Z M 94 84 H 124.36 Q 140 84 140 99.64 V 104.2 Q 140 119.84 130.62 119.84 L 140 148 H 126.2 L 118.4 119.84 H 106 V 148 H 94 Z M 113.04 94.56 H 121.56 Q 128.6 94.56 128.6 101.6 V 102.24 Q 128.6 109.28 121.56 109.28 H 113.04 Q 106 109.28 106 102.24 V 101.6 Q 106 94.56 113.04 94.56 Z M 148 84 H 160.6 L 171 110.37 L 181.4 84 H 194 L 177.55 118.56 V 148 H 164.45 V 118.56 Z M 306 84 H 319.44 L 329 134.2 L 338.56 84 H 352 L 335.72 148 H 322.28 Z M 360 84 H 406 V 96 H 372 V 110.48 H 401.4 V 121.52 H 372 V 136 H 406 V 148 H 360 Z M 414 84 H 427.44 L 437 110.96 L 446.56 84 H 460 L 443.99 116 L 460 148 H 446.56 L 437 121.04 L 427.44 148 H 414 L 430.01 116 Z" fill="url(#b42-ice)" mask="url(#b42-smask)" fill-rule="evenodd"/>
+    <path d="M 86 105.12 V 95.04 Q 86 84 74.96 84 H 51.04 Q 40 84 40 95.04 V 136.96 Q 40 148 51.04 148 H 74.96 Q 86 148 86 136.96 V 126.88 H 74 V 133.6 Q 74 136 71.6 136 H 54.4 Q 52 136 52 133.6 V 98.4 Q 52 96 54.4 96 H 71.6 Q 74 96 74 98.4 V 105.12 Z M 94 84 H 124.36 Q 140 84 140 99.64 V 104.2 Q 140 119.84 130.62 119.84 L 140 148 H 126.2 L 118.4 119.84 H 106 V 148 H 94 Z M 113.04 94.56 H 121.56 Q 128.6 94.56 128.6 101.6 V 102.24 Q 128.6 109.28 121.56 109.28 H 113.04 Q 106 109.28 106 102.24 V 101.6 Q 106 94.56 113.04 94.56 Z M 148 84 H 160.6 L 171 110.37 L 181.4 84 H 194 L 177.55 118.56 V 148 H 164.45 V 118.56 Z M 306 84 H 319.44 L 329 134.2 L 338.56 84 H 352 L 335.72 148 H 322.28 Z M 360 84 H 406 V 96 H 372 V 110.48 H 401.4 V 121.52 H 372 V 136 H 406 V 148 H 360 Z M 414 84 H 427.44 L 437 110.96 L 446.56 84 H 460 L 443.99 116 L 460 148 H 446.56 L 437 121.04 L 427.44 148 H 414 L 430.01 116 Z" fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.4" fill-rule="evenodd"/>
+    <polygon points="246,60 295,88 295,144 246,172 197,144 197,88" fill="#041c2c" fill-opacity="0.7" stroke="#6cf8ff" stroke-width="2.6"/>
+    <line x1="246" y1="116" x2="291.03" y2="90" stroke="#6cf8ff" stroke-width="3.2"/><line x1="273.71" y1="100" x2="287.6" y2="101.76" stroke="#ffffff" stroke-width="2.2"/><line x1="273.71" y1="100" x2="279.13" y2="87.09" stroke="#ffffff" stroke-width="2.2"/><line x1="246" y1="116" x2="291.03" y2="142" stroke="#6cf8ff" stroke-width="3.2"/><line x1="273.71" y1="132" x2="279.13" y2="144.91" stroke="#ffffff" stroke-width="2.2"/><line x1="273.71" y1="132" x2="287.6" y2="130.24" stroke="#ffffff" stroke-width="2.2"/><line x1="246" y1="116" x2="246" y2="168" stroke="#6cf8ff" stroke-width="3.2"/><line x1="246" y1="148" x2="237.53" y2="159.15" stroke="#ffffff" stroke-width="2.2"/><line x1="246" y1="148" x2="254.47" y2="159.15" stroke="#ffffff" stroke-width="2.2"/><line x1="246" y1="116" x2="200.97" y2="142" stroke="#6cf8ff" stroke-width="3.2"/><line x1="218.29" y1="132" x2="204.4" y2="130.24" stroke="#ffffff" stroke-width="2.2"/><line x1="218.29" y1="132" x2="212.87" y2="144.91" stroke="#ffffff" stroke-width="2.2"/><line x1="246" y1="116" x2="200.97" y2="90" stroke="#6cf8ff" stroke-width="3.2"/><line x1="218.29" y1="100" x2="212.87" y2="87.09" stroke="#ffffff" stroke-width="2.2"/><line x1="218.29" y1="100" x2="204.4" y2="101.76" stroke="#ffffff" stroke-width="2.2"/><line x1="246" y1="116" x2="246" y2="64" stroke="#6cf8ff" stroke-width="3.2"/><line x1="246" y1="84" x2="254.47" y2="72.85" stroke="#ffffff" stroke-width="2.2"/><line x1="246" y1="84" x2="237.53" y2="72.85" stroke="#ffffff" stroke-width="2.2"/>
+    <circle cx="246" cy="116" r="8" fill="#ffffff"/>
+    <text x="256" y="206" text-anchor="middle" font-family="'Arial', sans-serif" font-size="12" font-weight="800" letter-spacing="5" fill="#7cf6ff">SUSPENDED ANIMATION VAULTS</text>
+    <text x="256" y="228" text-anchor="middle" font-family="'Courier New', monospace" font-size="10.5" font-weight="700" letter-spacing="3.2" fill="#d8faff">-196°C GUARANTEED · WAKE UP RICHER</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b42-crt)"/>
+</svg>

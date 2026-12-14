@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    <clipPath id="b29-a"><rect x="0" y="0" width="512" height="72"/></clipPath>
+    <clipPath id="b29-b"><rect x="0" y="72" width="512" height="184"/></clipPath>
+    
+    <filter id="b29-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-3" dy="-0.4" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="3" dy="0.4" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="7.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b29-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.38"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.25"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#06020e"/>
+  <g><rect x="0" y="62" width="512" height="4" fill="#ff1e90" fill-opacity="0.45"/><rect x="40" y="74" width="180" height="3" fill="#52ff42" fill-opacity="0.6"/><rect x="290" y="82" width="222" height="3" fill="#42f6ff" fill-opacity="0.5"/><rect x="0" y="186" width="512" height="2" fill="#ffffff" fill-opacity="0.25"/></g>
+  <!-- Horizontally VHS-glitched giant WIPED? headline -->
+  <g filter="url(#b29-cg)">
+    <g clip-path="url(#b29-a)" transform="translate(-8 0)"><path d="M 81.69 42 H 93.73 L 98.89 92.15 L 108.49 63.76 H 118.61 L 128.21 92.15 L 133.37 42 H 145.41 L 134.47 106 H 121.94 L 113.55 78.81 L 105.16 106 H 92.63 Z M 157.02 42 H 172.7 V 106 H 157.02 Z M 184.31 42 H 221.98 Q 238.31 42 238.31 58.33 V 62.79 Q 238.31 79.12 221.98 79.12 H 198.31 V 106 H 184.31 Z M 204.55 54.32 H 218.77 Q 225.01 54.32 225.01 60.56 V 60.56 Q 225.01 66.8 218.77 66.8 H 204.55 Q 198.31 66.8 198.31 60.56 V 60.56 Q 198.31 54.32 204.55 54.32 Z M 248.31 42 H 302.31 V 56 H 262.31 V 67.56 H 296.91 V 80.44 H 262.31 V 92 H 302.31 V 106 H 248.31 Z M 312.31 42 H 340.39 Q 366.31 42 366.31 67.92 V 80.08 Q 366.31 106 340.39 106 H 312.31 Z M 326.31 56 H 338.29 Q 352.31 56 352.31 70.02 V 77.98 Q 352.31 92 338.29 92 H 326.31 Z M 376.31 61.2 V 46.32 Q 376.31 42 380.63 42 H 425.99 Q 430.31 42 430.31 46.32 V 75.68 Q 430.31 77.84 425.99 77.84 H 410.31 V 82.9 H 396.31 V 63.84 H 414.37 Q 416.31 63.84 416.31 61.9 V 57.94 Q 416.31 56 414.37 56 H 392.25 Q 390.31 56 390.31 57.94 V 61.2 Z M 396.31 92 H 410.31 V 106 H 396.31 Z" fill="#52ff42" fill-rule="evenodd"/></g>
+    <g clip-path="url(#b29-b)" transform="translate(10 0)"><path d="M 81.69 42 H 93.73 L 98.89 92.15 L 108.49 63.76 H 118.61 L 128.21 92.15 L 133.37 42 H 145.41 L 134.47 106 H 121.94 L 113.55 78.81 L 105.16 106 H 92.63 Z M 157.02 42 H 172.7 V 106 H 157.02 Z M 184.31 42 H 221.98 Q 238.31 42 238.31 58.33 V 62.79 Q 238.31 79.12 221.98 79.12 H 198.31 V 106 H 184.31 Z M 204.55 54.32 H 218.77 Q 225.01 54.32 225.01 60.56 V 60.56 Q 225.01 66.8 218.77 66.8 H 204.55 Q 198.31 66.8 198.31 60.56 V 60.56 Q 198.31 54.32 204.55 54.32 Z M 248.31 42 H 302.31 V 56 H 262.31 V 67.56 H 296.91 V 80.44 H 262.31 V 92 H 302.31 V 106 H 248.31 Z M 312.31 42 H 340.39 Q 366.31 42 366.31 67.92 V 80.08 Q 366.31 106 340.39 106 H 312.31 Z M 326.31 56 H 338.29 Q 352.31 56 352.31 70.02 V 77.98 Q 352.31 92 338.29 92 H 326.31 Z M 376.31 61.2 V 46.32 Q 376.31 42 380.63 42 H 425.99 Q 430.31 42 430.31 46.32 V 75.68 Q 430.31 77.84 425.99 77.84 H 410.31 V 82.9 H 396.31 V 63.84 H 414.37 Q 416.31 63.84 416.31 61.9 V 57.94 Q 416.31 56 414.37 56 H 392.25 Q 390.31 56 390.31 57.94 V 61.2 Z M 396.31 92 H 410.31 V 106 H 396.31 Z" fill="#52ff42" fill-rule="evenodd"/></g>
+  </g>
+  <!-- Skewed screaming hot-magenta chyron slash -->
+  <g transform="rotate(-2 256 144)" filter="url(#b29-cg)">
+    <rect x="-12" y="122" width="536" height="44" fill="#ff1a8c"/>
+    <text x="256" y="152" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="22" font-weight="900" letter-spacing="2.4" fill="#ffffff">WRONGFUL MEMORY WIPE</text>
+  </g>
+  <g filter="url(#b29-cg)">
+    <text x="256" y="200" text-anchor="middle" font-family="'Courier New', monospace" font-size="16" font-weight="900" letter-spacing="3.5" fill="#ffe644">PING //LAW.SLYDE</text>
+    <text x="256" y="226" text-anchor="middle" font-family="'Arial', sans-serif" font-size="11" font-weight="800" letter-spacing="2.6" fill="#a8ff9e">WE RECOVER YOUR PAST — OR SETTLE FOR CASH</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b29-crt)"/>
+</svg>

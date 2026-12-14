@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b57-void" cx="78%" cy="46%" r="62%">
+      <stop offset="0%" stop-color="#5c1e0c" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#5c1e0c" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b57-planet" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe674"/>
+      <stop offset="52%" stop-color="#ff7820"/>
+      <stop offset="100%" stop-color="#b81c38"/>
+    </linearGradient>
+    
+    <pattern id="b57-smask-pat" width="8" height="4" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.24" fill="#ffffff"/>
+    </pattern>
+    <mask id="b57-smask">
+      <rect width="512" height="256" fill="url(#b57-smask-pat)"/>
+    </mask>
+    
+    <filter id="b57-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b57-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#030512"/>
+  <rect width="512" height="256" fill="url(#b57-void)"/>
+  <!-- Cropped colossal ringed off-world planet bleeding off right edge -->
+  <g filter="url(#b57-cg)">
+    <circle cx="442" cy="118" r="92" fill="url(#b57-planet)" mask="url(#b57-smask)"/>
+    <ellipse cx="442" cy="118" rx="146" ry="34" fill="none" stroke="#5cf6ff" stroke-width="3.6" transform="rotate(-22 442 118)"/>
+    <path d="M 264 218 Q 312 162 346 86" fill="none" stroke="#ffe448" stroke-width="2.6" stroke-dasharray="10 6"/>
+    <polygon points="354,74 334,82 344,90 346,102" fill="#ffffff"/>
+  </g>
+  <g transform="skewX(-8) translate(12 0)" filter="url(#b57-cg)">
+    <path d="M 28 52 H 66 V 62.5 H 38.5 V 71.17 H 62.2 V 80.83 H 38.5 V 89.5 H 66 V 100 H 28 Z M 111 65.44 V 61.12 Q 111 52 101.88 52 H 82.12 Q 73 52 73 61.12 V 76.27 Q 73 80.83 82.12 80.83 H 96.4 Q 100.5 80.83 100.5 84.93 V 85.4 Q 100.5 89.5 96.4 89.5 H 87.6 Q 83.5 89.5 83.5 85.4 V 86.56 H 73 V 90.88 Q 73 100 82.12 100 H 101.88 Q 111 100 111 90.88 V 75.73 Q 111 71.17 101.88 71.17 H 87.6 Q 83.5 71.17 83.5 67.07 V 66.6 Q 83.5 62.5 87.6 62.5 H 96.4 Q 100.5 62.5 100.5 66.6 V 65.44 Z M 156 67.84 V 61.12 Q 156 52 146.88 52 H 127.12 Q 118 52 118 61.12 V 90.88 Q 118 100 127.12 100 H 146.88 Q 156 100 156 90.88 V 84.16 H 145.5 V 87.94 Q 145.5 89.5 143.94 89.5 H 130.06 Q 128.5 89.5 128.5 87.94 V 64.06 Q 128.5 62.5 130.06 62.5 H 143.94 Q 145.5 62.5 145.5 64.06 V 67.84 Z M 175.96 52 H 188.04 L 201 100 H 189.66 L 185.1 91 H 178.9 L 174.34 100 H 163 Z M 180.5 64.39 H 183.5 L 185.99 81.76 H 178.01 Z M 208 52 H 233.75 Q 246 52 246 64.25 V 67.59 Q 246 79.84 233.75 79.84 H 218.5 V 100 H 208 Z M 223.18 61.24 H 231.34 Q 236.03 61.24 236.03 65.92 V 65.92 Q 236.03 70.6 231.34 70.6 H 223.18 Q 218.5 70.6 218.5 65.92 V 65.92 Q 218.5 61.24 223.18 61.24 Z M 253 52 H 291 V 62.5 H 263.5 V 71.17 H 287.2 V 80.83 H 263.5 V 89.5 H 291 V 100 H 253 Z" fill="#782208" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-5 6)"/>
+    <path d="M 28 52 H 66 V 62.5 H 38.5 V 71.17 H 62.2 V 80.83 H 38.5 V 89.5 H 66 V 100 H 28 Z M 111 65.44 V 61.12 Q 111 52 101.88 52 H 82.12 Q 73 52 73 61.12 V 76.27 Q 73 80.83 82.12 80.83 H 96.4 Q 100.5 80.83 100.5 84.93 V 85.4 Q 100.5 89.5 96.4 89.5 H 87.6 Q 83.5 89.5 83.5 85.4 V 86.56 H 73 V 90.88 Q 73 100 82.12 100 H 101.88 Q 111 100 111 90.88 V 75.73 Q 111 71.17 101.88 71.17 H 87.6 Q 83.5 71.17 83.5 67.07 V 66.6 Q 83.5 62.5 87.6 62.5 H 96.4 Q 100.5 62.5 100.5 66.6 V 65.44 Z M 156 67.84 V 61.12 Q 156 52 146.88 52 H 127.12 Q 118 52 118 61.12 V 90.88 Q 118 100 127.12 100 H 146.88 Q 156 100 156 90.88 V 84.16 H 145.5 V 87.94 Q 145.5 89.5 143.94 89.5 H 130.06 Q 128.5 89.5 128.5 87.94 V 64.06 Q 128.5 62.5 130.06 62.5 H 143.94 Q 145.5 62.5 145.5 64.06 V 67.84 Z M 175.96 52 H 188.04 L 201 100 H 189.66 L 185.1 91 H 178.9 L 174.34 100 H 163 Z M 180.5 64.39 H 183.5 L 185.99 81.76 H 178.01 Z M 208 52 H 233.75 Q 246 52 246 64.25 V 67.59 Q 246 79.84 233.75 79.84 H 218.5 V 100 H 208 Z M 223.18 61.24 H 231.34 Q 236.03 61.24 236.03 65.92 V 65.92 Q 236.03 70.6 231.34 70.6 H 223.18 Q 218.5 70.6 218.5 65.92 V 65.92 Q 218.5 61.24 223.18 61.24 Z M 253 52 H 291 V 62.5 H 263.5 V 71.17 H 287.2 V 80.83 H 263.5 V 89.5 H 291 V 100 H 253 Z" fill="#782208" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-3.75 4.5)"/>
+    <path d="M 28 52 H 66 V 62.5 H 38.5 V 71.17 H 62.2 V 80.83 H 38.5 V 89.5 H 66 V 100 H 28 Z M 111 65.44 V 61.12 Q 111 52 101.88 52 H 82.12 Q 73 52 73 61.12 V 76.27 Q 73 80.83 82.12 80.83 H 96.4 Q 100.5 80.83 100.5 84.93 V 85.4 Q 100.5 89.5 96.4 89.5 H 87.6 Q 83.5 89.5 83.5 85.4 V 86.56 H 73 V 90.88 Q 73 100 82.12 100 H 101.88 Q 111 100 111 90.88 V 75.73 Q 111 71.17 101.88 71.17 H 87.6 Q 83.5 71.17 83.5 67.07 V 66.6 Q 83.5 62.5 87.6 62.5 H 96.4 Q 100.5 62.5 100.5 66.6 V 65.44 Z M 156 67.84 V 61.12 Q 156 52 146.88 52 H 127.12 Q 118 52 118 61.12 V 90.88 Q 118 100 127.12 100 H 146.88 Q 156 100 156 90.88 V 84.16 H 145.5 V 87.94 Q 145.5 89.5 143.94 89.5 H 130.06 Q 128.5 89.5 128.5 87.94 V 64.06 Q 128.5 62.5 130.06 62.5 H 143.94 Q 145.5 62.5 145.5 64.06 V 67.84 Z M 175.96 52 H 188.04 L 201 100 H 189.66 L 185.1 91 H 178.9 L 174.34 100 H 163 Z M 180.5 64.39 H 183.5 L 185.99 81.76 H 178.01 Z M 208 52 H 233.75 Q 246 52 246 64.25 V 67.59 Q 246 79.84 233.75 79.84 H 218.5 V 100 H 208 Z M 223.18 61.24 H 231.34 Q 236.03 61.24 236.03 65.92 V 65.92 Q 236.03 70.6 231.34 70.6 H 223.18 Q 218.5 70.6 218.5 65.92 V 65.92 Q 218.5 61.24 223.18 61.24 Z M 253 52 H 291 V 62.5 H 263.5 V 71.17 H 287.2 V 80.83 H 263.5 V 89.5 H 291 V 100 H 253 Z" fill="#782208" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-2.5 3)"/>
+    <path d="M 28 52 H 66 V 62.5 H 38.5 V 71.17 H 62.2 V 80.83 H 38.5 V 89.5 H 66 V 100 H 28 Z M 111 65.44 V 61.12 Q 111 52 101.88 52 H 82.12 Q 73 52 73 61.12 V 76.27 Q 73 80.83 82.12 80.83 H 96.4 Q 100.5 80.83 100.5 84.93 V 85.4 Q 100.5 89.5 96.4 89.5 H 87.6 Q 83.5 89.5 83.5 85.4 V 86.56 H 73 V 90.88 Q 73 100 82.12 100 H 101.88 Q 111 100 111 90.88 V 75.73 Q 111 71.17 101.88 71.17 H 87.6 Q 83.5 71.17 83.5 67.07 V 66.6 Q 83.5 62.5 87.6 62.5 H 96.4 Q 100.5 62.5 100.5 66.6 V 65.44 Z M 156 67.84 V 61.12 Q 156 52 146.88 52 H 127.12 Q 118 52 118 61.12 V 90.88 Q 118 100 127.12 100 H 146.88 Q 156 100 156 90.88 V 84.16 H 145.5 V 87.94 Q 145.5 89.5 143.94 89.5 H 130.06 Q 128.5 89.5 128.5 87.94 V 64.06 Q 128.5 62.5 130.06 62.5 H 143.94 Q 145.5 62.5 145.5 64.06 V 67.84 Z M 175.96 52 H 188.04 L 201 100 H 189.66 L 185.1 91 H 178.9 L 174.34 100 H 163 Z M 180.5 64.39 H 183.5 L 185.99 81.76 H 178.01 Z M 208 52 H 233.75 Q 246 52 246 64.25 V 67.59 Q 246 79.84 233.75 79.84 H 218.5 V 100 H 208 Z M 223.18 61.24 H 231.34 Q 236.03 61.24 236.03 65.92 V 65.92 Q 236.03 70.6 231.34 70.6 H 223.18 Q 218.5 70.6 218.5 65.92 V 65.92 Q 218.5 61.24 223.18 61.24 Z M 253 52 H 291 V 62.5 H 263.5 V 71.17 H 287.2 V 80.83 H 263.5 V 89.5 H 291 V 100 H 253 Z" fill="#782208" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-1.25 1.5)"/>
+    <path d="M 28 52 H 66 V 62.5 H 38.5 V 71.17 H 62.2 V 80.83 H 38.5 V 89.5 H 66 V 100 H 28 Z M 111 65.44 V 61.12 Q 111 52 101.88 52 H 82.12 Q 73 52 73 61.12 V 76.27 Q 73 80.83 82.12 80.83 H 96.4 Q 100.5 80.83 100.5 84.93 V 85.4 Q 100.5 89.5 96.4 89.5 H 87.6 Q 83.5 89.5 83.5 85.4 V 86.56 H 73 V 90.88 Q 73 100 82.12 100 H 101.88 Q 111 100 111 90.88 V 75.73 Q 111 71.17 101.88 71.17 H 87.6 Q 83.5 71.17 83.5 67.07 V 66.6 Q 83.5 62.5 87.6 62.5 H 96.4 Q 100.5 62.5 100.5 66.6 V 65.44 Z M 156 67.84 V 61.12 Q 156 52 146.88 52 H 127.12 Q 118 52 118 61.12 V 90.88 Q 118 100 127.12 100 H 146.88 Q 156 100 156 90.88 V 84.16 H 145.5 V 87.94 Q 145.5 89.5 143.94 89.5 H 130.06 Q 128.5 89.5 128.5 87.94 V 64.06 Q 128.5 62.5 130.06 62.5 H 143.94 Q 145.5 62.5 145.5 64.06 V 67.84 Z M 175.96 52 H 188.04 L 201 100 H 189.66 L 185.1 91 H 178.9 L 174.34 100 H 163 Z M 180.5 64.39 H 183.5 L 185.99 81.76 H 178.01 Z M 208 52 H 233.75 Q 246 52 246 64.25 V 67.59 Q 246 79.84 233.75 79.84 H 218.5 V 100 H 208 Z M 223.18 61.24 H 231.34 Q 236.03 61.24 236.03 65.92 V 65.92 Q 236.03 70.6 231.34 70.6 H 223.18 Q 218.5 70.6 218.5 65.92 V 65.92 Q 218.5 61.24 223.18 61.24 Z M 253 52 H 291 V 62.5 H 263.5 V 71.17 H 287.2 V 80.83 H 263.5 V 89.5 H 291 V 100 H 253 Z" fill="#ffe668" fill-rule="evenodd"/>
+    <path d="M 28 112 H 38.08 L 44 145.65 L 49.92 112 H 60 L 49.04 156 H 38.96 Z M 66 112 H 98 V 121 H 75 V 129.86 H 94.8 V 138.14 H 75 V 147 H 98 V 156 H 66 Z M 104 112 H 113 V 147 H 136 V 156 H 104 Z M 149.68 112 H 166.32 Q 174 112 174 119.68 V 148.32 Q 174 156 166.32 156 H 149.68 Q 142 156 142 148.32 V 119.68 Q 142 112 149.68 112 Z M 152.5 121 H 163.5 Q 165 121 165 122.5 V 145.5 Q 165 147 163.5 147 H 152.5 Q 151 147 151 145.5 V 122.5 Q 151 121 152.5 121 Z M 212 126.52 V 119.68 Q 212 112 204.32 112 H 187.68 Q 180 112 180 119.68 V 148.32 Q 180 156 187.68 156 H 204.32 Q 212 156 212 148.32 V 141.48 H 203 V 145.5 Q 203 147 201.5 147 H 190.5 Q 189 147 189 145.5 V 122.5 Q 189 121 190.5 121 H 201.5 Q 203 121 203 122.5 V 126.52 Z M 219.03 112 H 229.12 V 156 H 219.03 Z M 236.15 112 H 268.15 V 121 H 256.83 V 156 H 247.47 V 121 H 236.15 Z M 274.15 112 H 283.6 L 290.15 129.62 L 296.7 112 H 306.15 L 295.06 135.76 V 156 H 285.24 V 135.76 Z" fill="#ffffff" fill-rule="evenodd"/>
+  </g>
+  <g filter="url(#b57-cg)">
+    <text x="30" y="38" font-family="'Courier New', monospace" font-size="11.5" font-weight="800" letter-spacing="3.5" fill="#5cf6ff">OFF-WORLD RELOCATION</text>
+    <text x="30" y="192" font-family="'Arial Black', sans-serif" font-size="13.5" font-weight="900" letter-spacing="1.6" fill="#ff9848">ONE-WAY TO LAGRANGE-4</text>
+    <text x="30" y="218" font-family="'Courier New', monospace" font-size="11" font-weight="700" letter-spacing="2" fill="#9cf8ff">CLEAN AIR · ZERO ACID</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b57-crt)"/>
+</svg>

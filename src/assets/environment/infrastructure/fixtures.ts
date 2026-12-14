@@ -10,19 +10,46 @@ export type Designs = Record<string, (m: Workshop) => void>;
 // Keep the lit face just forward of the fallback enamel. These mounts used to
 // sit well outside the sign housings, most visibly above the old toll canopy.
 export const infrastructureScreens: Record<string, SignageMount[]> = {
-  highwayGantrySpan: [0, Math.PI].map((yaw) => ({
-    x: 0,
-    y: 2.55,
-    z: yaw ? -0.316 : 0.316,
-    w: 3.21,
-    h: 0.61,
-    yaw,
-    slotType: 'highway',
-  })),
-  cantileverSignMast: [{ x: 0.12, y: 2.59, z: 0.224, w: 1.56, h: 0.49, yaw: 0, slotType: 'highway' }],
+  highwayGantrySpan: [
+    ...[0, Math.PI].map((yaw) => ({
+      x: 0,
+      y: 2.55,
+      z: yaw ? -0.316 : 0.316,
+      w: 3.21,
+      h: 0.61,
+      yaw,
+      slotType: 'highway',
+    })),
+    ...[0, Math.PI].map((yaw) => ({
+      x: 0,
+      y: 3.74,
+      z: yaw ? -0.22 : 0.22,
+      w: 2.76,
+      h: 1.38,
+      yaw,
+      slotType: 'billboard',
+    })),
+  ],
+  cantileverSignMast: [
+    { x: 0.12, y: 2.59, z: 0.224, w: 1.56, h: 0.49, yaw: 0, slotType: 'highway' },
+    { x: 0.12, y: 3.48, z: 0.18, w: 1.96, h: 0.98, yaw: 0, slotType: 'billboard' },
+    { x: 0.12, y: 3.48, z: -0.18, w: 1.96, h: 0.98, yaw: Math.PI, slotType: 'billboard' },
+  ],
+  highwaySoundWall: [
+    { x: 0, y: 2.58, z: 0.18, w: 2.44, h: 1.22, yaw: 0, slotType: 'billboard' },
+    { x: 0, y: 2.58, z: -0.18, w: 2.44, h: 1.22, yaw: Math.PI, slotType: 'billboard' },
+  ],
+  bridgeSuspensionPylon: [
+    { x: 0, y: 4.16, z: 0.28, w: 1.24, h: 0.22, yaw: 0, slotType: 'highway' },
+    { x: 0, y: 3.16, z: 0.22, w: 1.68, h: 0.84, yaw: 0, slotType: 'billboard' },
+    { x: 0, y: 3.16, z: -0.22, w: 1.68, h: 0.84, yaw: Math.PI, slotType: 'billboard' },
+  ],
   highwayTollBooth: [{ x: 0.035, y: 1.385, z: 0.858, w: 2.15, h: 0.33, yaw: 0, slotType: 'toll' }],
   fuelCanopyBay: [{ x: 0, y: 1.966, z: 1.034, w: 2.56, h: 0.36, yaw: 0, slotType: 'fuel' }],
-  tunnelPortalArch: [{ x: 0, y: 2.55, z: 0.804, w: 2.64, h: 0.455, yaw: 0, slotType: 'tunnel' }],
+  tunnelPortalArch: [
+    { x: 0, y: 2.55, z: 0.804, w: 2.64, h: 0.455, yaw: 0, slotType: 'tunnel' },
+    { x: 0, y: 3.52, z: 0.56, w: 2.16, h: 1.08, yaw: 0, slotType: 'billboard' },
+  ],
 };
 
 // The inlaid route arrow and bars stay visible when the live sign atlas is off.

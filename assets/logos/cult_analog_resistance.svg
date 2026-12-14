@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <filter id="b67-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.6" dy="-0.35" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.6" dy="0.35" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="1.8" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="7.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b67-crt" width="2.8" height="2.8" patternUnits="userSpaceOnUse">
+      <rect width="2.8" height="1.06" fill="#000000" fill-opacity="0.42"/>
+      <rect width="0.78" height="2.8" fill="#000000" fill-opacity="0.27"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#080606"/>
+  <!-- Jagged brutalist punk paint slash cutting across frame -->
+  <polygon points="0,124 512,96 512,174 0,200" fill="#d81020"/>
+  <!-- Snapped glowing cable spraying jagged amber sparks on left -->
+  <g filter="url(#b67-cg)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 18 228 C 46 218 58 170 78 148" stroke="#f6f2e8" stroke-width="7"/>
+    <rect x="66" y="106" width="44" height="38" rx="4" transform="rotate(-36 88 125)" fill="#080606" stroke="#f6f2e8" stroke-width="5"/>
+    <line x1="102" y1="98" x2="120" y2="84" stroke="#f6f2e8" stroke-width="5"/>
+    <line x1="114" y1="114" x2="132" y2="100" stroke="#f6f2e8" stroke-width="5"/>
+    <polyline points="134,70 150,84 140,104 156,114" stroke="#ffe438" stroke-width="3.6"/>
+  </g>
+  <g transform="rotate(-2.4 334 118)" filter="url(#b67-cg)">
+    <path d="M 162 58 H 175.5 V 109 Q 175.5 110.5 177 110.5 H 193 Q 194.5 110.5 194.5 109 V 58 H 208 V 120.32 Q 208 124 204.32 124 H 165.68 Q 162 124 162 120.32 Z M 216 58 H 230.75 L 249.18 105.52 V 58 H 262 V 124 H 247.25 L 228.82 76.48 V 124 H 216 Z M 270 58 H 300.36 Q 316 58 316 73.64 V 80.64 Q 316 96.28 300.36 96.28 H 283.5 V 124 H 270 Z M 290.54 69.88 H 296.14 Q 303.18 69.88 303.18 76.92 V 77.36 Q 303.18 84.4 296.14 84.4 H 290.54 Q 283.5 84.4 283.5 77.36 V 76.92 Q 283.5 69.88 290.54 69.88 Z M 324 58 H 337.5 V 110.5 H 370 V 124 H 324 Z M 378 58 H 391.5 V 109 Q 391.5 110.5 393 110.5 H 409 Q 410.5 110.5 410.5 109 V 58 H 424 V 120.32 Q 424 124 420.32 124 H 381.68 Q 378 124 378 120.32 Z M 478 80.44 V 61.68 Q 478 58 474.32 58 H 435.68 Q 432 58 432 61.68 V 120.32 Q 432 124 435.68 124 H 474.32 Q 478 124 478 120.32 V 88.97 H 453.65 V 100.85 H 464.5 V 109 Q 464.5 110.5 463 110.5 H 447 Q 445.5 110.5 445.5 109 V 73 Q 445.5 71.5 447 71.5 H 463 Q 464.5 71.5 464.5 73 V 80.44 Z" fill="#f8f4ea" fill-rule="evenodd"/>
+    <text x="334" y="164" text-anchor="middle" font-family="'Impact', 'Arial Black', sans-serif" font-size="38" font-weight="900" letter-spacing="4" fill="#080606">YOUR SKULL</text>
+  </g>
+  <g filter="url(#b67-cg)">
+    <text x="276" y="218" text-anchor="middle" font-family="'Courier New', monospace" font-size="13.5" font-weight="900" letter-spacing="3.5" fill="#f8f4ea">BURN THE GRID · REMAIN HUMAN</text>
+    <text x="276" y="240" text-anchor="middle" font-family="'Courier New', monospace" font-size="10" font-weight="700" letter-spacing="3" fill="#ff4852">ANALOG FRONT // ZERO IMPLANTS</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b67-crt)"/>
+</svg>

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b39-void" cx="42%" cy="50%" r="60%">
+      <stop offset="0%" stop-color="#641c06" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#641c06" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b39-steel" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="56%" stop-color="#ffd4a8"/>
+      <stop offset="100%" stop-color="#ff621c"/>
+    </linearGradient>
+    
+    <pattern id="b39-smask-pat" width="8" height="4" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.4" fill="#ffffff"/>
+    </pattern>
+    <mask id="b39-smask">
+      <rect width="512" height="256" fill="url(#b39-smask-pat)"/>
+    </mask>
+    
+    <filter id="b39-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b39-hbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="26 1.2" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.5"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b39-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.36"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.23"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#030201"/>
+  <rect width="512" height="256" fill="url(#b39-void)"/>
+  <!-- Brutalist interlocking triple-jaw industrial chevron emblem on left (NO card border!) -->
+  <g filter="url(#b39-cg)">
+    <polygon points="40,78 96,78 134,116 96,154 40,154 78,116" fill="#ff4814" mask="url(#b39-smask)"/>
+    <polygon points="40,78 96,78 134,116 96,154 40,154 78,116" fill="none" stroke="#ffaa70" stroke-width="2.4"/>
+    <polygon points="28,116 56,90 70,90 44,116 70,142 56,142" fill="#ffe668"/>
+  </g>
+  <g transform="skewX(-8) translate(16 0)" filter="url(#b39-hbleed)">
+    <path d="M 150 84 H 164 V 110.62 L 181.16 84 H 196 L 175.52 117.2 L 196 150 H 179.97 L 169.12 122.52 L 164 125.32 V 150 H 150 Z M 204 84 H 218 V 134.5 Q 218 136 219.5 136 H 234.5 Q 236 136 236 134.5 V 84 H 250 V 146.32 Q 250 150 246.32 150 H 207.68 Q 204 150 204 146.32 Z M 258 84 H 288.36 Q 304 84 304 99.64 V 105.32 Q 304 120.96 294.62 120.96 L 304 150 H 287.9 L 278.8 120.96 H 272 V 150 H 258 Z M 278.16 96.32 H 284.54 Q 290.7 96.32 290.7 102.48 V 102.48 Q 290.7 108.64 284.54 108.64 H 278.16 Q 272 108.64 272 102.48 V 102.48 Q 272 96.32 278.16 96.32 Z M 315.68 84 H 354.32 Q 358 84 358 87.68 V 146.32 Q 358 150 354.32 150 H 315.68 Q 312 150 312 146.32 V 87.68 Q 312 84 315.68 84 Z M 327.5 98 H 342.5 Q 344 98 344 99.5 V 134.5 Q 344 136 342.5 136 H 327.5 Q 326 136 326 134.5 V 99.5 Q 326 98 327.5 98 Z M 366 84 H 389.92 Q 412 84 412 106.08 V 127.92 Q 412 150 389.92 150 H 366 Z M 380 98 H 387.82 Q 398 98 398 108.18 V 125.82 Q 398 136 387.82 136 H 380 Z M 434.72 84 H 451.28 L 466 150 H 450.88 L 445.36 137.24 H 440.64 L 435.12 150 H 420 Z M 441.5 100.52 H 444.5 L 446.97 124.92 H 439.03 Z" fill="#ff4814" fill-rule="evenodd"/>
+  </g>
+  <!-- Heavy forged industrial KURODA slab letters with crimson extrusion -->
+  <g transform="skewX(-8) translate(16 0)" filter="url(#b39-cg)">
+    <path d="M 150 84 H 164 V 110.62 L 181.16 84 H 196 L 175.52 117.2 L 196 150 H 179.97 L 169.12 122.52 L 164 125.32 V 150 H 150 Z M 204 84 H 218 V 134.5 Q 218 136 219.5 136 H 234.5 Q 236 136 236 134.5 V 84 H 250 V 146.32 Q 250 150 246.32 150 H 207.68 Q 204 150 204 146.32 Z M 258 84 H 288.36 Q 304 84 304 99.64 V 105.32 Q 304 120.96 294.62 120.96 L 304 150 H 287.9 L 278.8 120.96 H 272 V 150 H 258 Z M 278.16 96.32 H 284.54 Q 290.7 96.32 290.7 102.48 V 102.48 Q 290.7 108.64 284.54 108.64 H 278.16 Q 272 108.64 272 102.48 V 102.48 Q 272 96.32 278.16 96.32 Z M 315.68 84 H 354.32 Q 358 84 358 87.68 V 146.32 Q 358 150 354.32 150 H 315.68 Q 312 150 312 146.32 V 87.68 Q 312 84 315.68 84 Z M 327.5 98 H 342.5 Q 344 98 344 99.5 V 134.5 Q 344 136 342.5 136 H 327.5 Q 326 136 326 134.5 V 99.5 Q 326 98 327.5 98 Z M 366 84 H 389.92 Q 412 84 412 106.08 V 127.92 Q 412 150 389.92 150 H 366 Z M 380 98 H 387.82 Q 398 98 398 108.18 V 125.82 Q 398 136 387.82 136 H 380 Z M 434.72 84 H 451.28 L 466 150 H 450.88 L 445.36 137.24 H 440.64 L 435.12 150 H 420 Z M 441.5 100.52 H 444.5 L 446.97 124.92 H 439.03 Z" fill="#681208" fill-rule="evenodd" fill-opacity="1" transform="translate(-6 8)"/>
+    <path d="M 150 84 H 164 V 110.62 L 181.16 84 H 196 L 175.52 117.2 L 196 150 H 179.97 L 169.12 122.52 L 164 125.32 V 150 H 150 Z M 204 84 H 218 V 134.5 Q 218 136 219.5 136 H 234.5 Q 236 136 236 134.5 V 84 H 250 V 146.32 Q 250 150 246.32 150 H 207.68 Q 204 150 204 146.32 Z M 258 84 H 288.36 Q 304 84 304 99.64 V 105.32 Q 304 120.96 294.62 120.96 L 304 150 H 287.9 L 278.8 120.96 H 272 V 150 H 258 Z M 278.16 96.32 H 284.54 Q 290.7 96.32 290.7 102.48 V 102.48 Q 290.7 108.64 284.54 108.64 H 278.16 Q 272 108.64 272 102.48 V 102.48 Q 272 96.32 278.16 96.32 Z M 315.68 84 H 354.32 Q 358 84 358 87.68 V 146.32 Q 358 150 354.32 150 H 315.68 Q 312 150 312 146.32 V 87.68 Q 312 84 315.68 84 Z M 327.5 98 H 342.5 Q 344 98 344 99.5 V 134.5 Q 344 136 342.5 136 H 327.5 Q 326 136 326 134.5 V 99.5 Q 326 98 327.5 98 Z M 366 84 H 389.92 Q 412 84 412 106.08 V 127.92 Q 412 150 389.92 150 H 366 Z M 380 98 H 387.82 Q 398 98 398 108.18 V 125.82 Q 398 136 387.82 136 H 380 Z M 434.72 84 H 451.28 L 466 150 H 450.88 L 445.36 137.24 H 440.64 L 435.12 150 H 420 Z M 441.5 100.52 H 444.5 L 446.97 124.92 H 439.03 Z" fill="#681208" fill-rule="evenodd" fill-opacity="1" transform="translate(-4.8 6.4)"/>
+    <path d="M 150 84 H 164 V 110.62 L 181.16 84 H 196 L 175.52 117.2 L 196 150 H 179.97 L 169.12 122.52 L 164 125.32 V 150 H 150 Z M 204 84 H 218 V 134.5 Q 218 136 219.5 136 H 234.5 Q 236 136 236 134.5 V 84 H 250 V 146.32 Q 250 150 246.32 150 H 207.68 Q 204 150 204 146.32 Z M 258 84 H 288.36 Q 304 84 304 99.64 V 105.32 Q 304 120.96 294.62 120.96 L 304 150 H 287.9 L 278.8 120.96 H 272 V 150 H 258 Z M 278.16 96.32 H 284.54 Q 290.7 96.32 290.7 102.48 V 102.48 Q 290.7 108.64 284.54 108.64 H 278.16 Q 272 108.64 272 102.48 V 102.48 Q 272 96.32 278.16 96.32 Z M 315.68 84 H 354.32 Q 358 84 358 87.68 V 146.32 Q 358 150 354.32 150 H 315.68 Q 312 150 312 146.32 V 87.68 Q 312 84 315.68 84 Z M 327.5 98 H 342.5 Q 344 98 344 99.5 V 134.5 Q 344 136 342.5 136 H 327.5 Q 326 136 326 134.5 V 99.5 Q 326 98 327.5 98 Z M 366 84 H 389.92 Q 412 84 412 106.08 V 127.92 Q 412 150 389.92 150 H 366 Z M 380 98 H 387.82 Q 398 98 398 108.18 V 125.82 Q 398 136 387.82 136 H 380 Z M 434.72 84 H 451.28 L 466 150 H 450.88 L 445.36 137.24 H 440.64 L 435.12 150 H 420 Z M 441.5 100.52 H 444.5 L 446.97 124.92 H 439.03 Z" fill="#681208" fill-rule="evenodd" fill-opacity="1" transform="translate(-3.6 4.8)"/>
+    <path d="M 150 84 H 164 V 110.62 L 181.16 84 H 196 L 175.52 117.2 L 196 150 H 179.97 L 169.12 122.52 L 164 125.32 V 150 H 150 Z M 204 84 H 218 V 134.5 Q 218 136 219.5 136 H 234.5 Q 236 136 236 134.5 V 84 H 250 V 146.32 Q 250 150 246.32 150 H 207.68 Q 204 150 204 146.32 Z M 258 84 H 288.36 Q 304 84 304 99.64 V 105.32 Q 304 120.96 294.62 120.96 L 304 150 H 287.9 L 278.8 120.96 H 272 V 150 H 258 Z M 278.16 96.32 H 284.54 Q 290.7 96.32 290.7 102.48 V 102.48 Q 290.7 108.64 284.54 108.64 H 278.16 Q 272 108.64 272 102.48 V 102.48 Q 272 96.32 278.16 96.32 Z M 315.68 84 H 354.32 Q 358 84 358 87.68 V 146.32 Q 358 150 354.32 150 H 315.68 Q 312 150 312 146.32 V 87.68 Q 312 84 315.68 84 Z M 327.5 98 H 342.5 Q 344 98 344 99.5 V 134.5 Q 344 136 342.5 136 H 327.5 Q 326 136 326 134.5 V 99.5 Q 326 98 327.5 98 Z M 366 84 H 389.92 Q 412 84 412 106.08 V 127.92 Q 412 150 389.92 150 H 366 Z M 380 98 H 387.82 Q 398 98 398 108.18 V 125.82 Q 398 136 387.82 136 H 380 Z M 434.72 84 H 451.28 L 466 150 H 450.88 L 445.36 137.24 H 440.64 L 435.12 150 H 420 Z M 441.5 100.52 H 444.5 L 446.97 124.92 H 439.03 Z" fill="#681208" fill-rule="evenodd" fill-opacity="1" transform="translate(-2.4 3.2)"/>
+    <path d="M 150 84 H 164 V 110.62 L 181.16 84 H 196 L 175.52 117.2 L 196 150 H 179.97 L 169.12 122.52 L 164 125.32 V 150 H 150 Z M 204 84 H 218 V 134.5 Q 218 136 219.5 136 H 234.5 Q 236 136 236 134.5 V 84 H 250 V 146.32 Q 250 150 246.32 150 H 207.68 Q 204 150 204 146.32 Z M 258 84 H 288.36 Q 304 84 304 99.64 V 105.32 Q 304 120.96 294.62 120.96 L 304 150 H 287.9 L 278.8 120.96 H 272 V 150 H 258 Z M 278.16 96.32 H 284.54 Q 290.7 96.32 290.7 102.48 V 102.48 Q 290.7 108.64 284.54 108.64 H 278.16 Q 272 108.64 272 102.48 V 102.48 Q 272 96.32 278.16 96.32 Z M 315.68 84 H 354.32 Q 358 84 358 87.68 V 146.32 Q 358 150 354.32 150 H 315.68 Q 312 150 312 146.32 V 87.68 Q 312 84 315.68 84 Z M 327.5 98 H 342.5 Q 344 98 344 99.5 V 134.5 Q 344 136 342.5 136 H 327.5 Q 326 136 326 134.5 V 99.5 Q 326 98 327.5 98 Z M 366 84 H 389.92 Q 412 84 412 106.08 V 127.92 Q 412 150 389.92 150 H 366 Z M 380 98 H 387.82 Q 398 98 398 108.18 V 125.82 Q 398 136 387.82 136 H 380 Z M 434.72 84 H 451.28 L 466 150 H 450.88 L 445.36 137.24 H 440.64 L 435.12 150 H 420 Z M 441.5 100.52 H 444.5 L 446.97 124.92 H 439.03 Z" fill="#681208" fill-rule="evenodd" fill-opacity="1" transform="translate(-1.2 1.6)"/>
+    <path d="M 150 84 H 164 V 110.62 L 181.16 84 H 196 L 175.52 117.2 L 196 150 H 179.97 L 169.12 122.52 L 164 125.32 V 150 H 150 Z M 204 84 H 218 V 134.5 Q 218 136 219.5 136 H 234.5 Q 236 136 236 134.5 V 84 H 250 V 146.32 Q 250 150 246.32 150 H 207.68 Q 204 150 204 146.32 Z M 258 84 H 288.36 Q 304 84 304 99.64 V 105.32 Q 304 120.96 294.62 120.96 L 304 150 H 287.9 L 278.8 120.96 H 272 V 150 H 258 Z M 278.16 96.32 H 284.54 Q 290.7 96.32 290.7 102.48 V 102.48 Q 290.7 108.64 284.54 108.64 H 278.16 Q 272 108.64 272 102.48 V 102.48 Q 272 96.32 278.16 96.32 Z M 315.68 84 H 354.32 Q 358 84 358 87.68 V 146.32 Q 358 150 354.32 150 H 315.68 Q 312 150 312 146.32 V 87.68 Q 312 84 315.68 84 Z M 327.5 98 H 342.5 Q 344 98 344 99.5 V 134.5 Q 344 136 342.5 136 H 327.5 Q 326 136 326 134.5 V 99.5 Q 326 98 327.5 98 Z M 366 84 H 389.92 Q 412 84 412 106.08 V 127.92 Q 412 150 389.92 150 H 366 Z M 380 98 H 387.82 Q 398 98 398 108.18 V 125.82 Q 398 136 387.82 136 H 380 Z M 434.72 84 H 451.28 L 466 150 H 450.88 L 445.36 137.24 H 440.64 L 435.12 150 H 420 Z M 441.5 100.52 H 444.5 L 446.97 124.92 H 439.03 Z" fill="url(#b39-steel)" fill-rule="evenodd"/>
+  </g>
+  <!-- Industrial rail underlines + stark foundry designation -->
+  <g filter="url(#b39-cg)">
+    <rect x="44" y="168" width="424" height="5" fill="#ff4814"/>
+    <rect x="44" y="177" width="212" height="2.5" fill="#ffe668"/>
+    <text x="256" y="206" text-anchor="middle" font-family="'Courier New', monospace" font-size="12" font-weight="900" letter-spacing="4.5" fill="#ffb880">HEAVY ROBOTICS &amp; EXOMECH FOUNDRY</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b39-crt)"/>
+</svg>

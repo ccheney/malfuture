@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    <radialGradient id="nl-bg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0b286c"/>
+      <stop offset="46%" stop-color="#030b24"/>
+      <stop offset="100%" stop-color="#000105"/>
+    </radialGradient>
+    
+    <filter id="nl-blue-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="3.2" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="10.5" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.95"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="nl-txt-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.8" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="5.5" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.78"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="nl-crt" width="2.6" height="2.8" patternUnits="userSpaceOnUse">
+      <rect width="2.6" height="1.15" fill="#000" fill-opacity="0.24"/>
+      <rect width="0.9" height="2.8" fill="#000" fill-opacity="0.14"/>
+    </pattern>
+  </defs>
+
+  <rect width="512" height="256" fill="url(#nl-bg)"/>
+
+  <g transform="translate(46.21, 0) skewX(-15)">
+    <g filter="url(#nl-blue-glow)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 253.08 82 H 110 Q 94 82 94 98 V 154 Q 94 170 110 170 H 379.58 Q 393.58 170 393.58 156 V 138 Q 393.58 126 381.58 126 H 383.58 V 84" stroke="#146eff" stroke-width="6.4"/>
+      <path d="M 253.08 91 H 113 Q 103 91 103 101 V 151 Q 103 161 113 161 H 376.58 Q 384.58 161 384.58 153 V 141 Q 384.58 135 378.58 135 H 375.58 V 84" stroke="#146eff" stroke-width="6.0"/>
+      <path d="M 253.08 82 H 110 Q 94 82 94 98 V 154 Q 94 170 110 170 H 379.58 Q 393.58 170 393.58 156 V 138 Q 393.58 126 381.58 126 H 383.58 V 84" stroke="#4cc8ff" stroke-width="3.2"/>
+      <path d="M 253.08 91 H 113 Q 103 91 103 101 V 151 Q 103 161 113 161 H 376.58 Q 384.58 161 384.58 153 V 141 Q 384.58 135 378.58 135 H 375.58 V 84" stroke="#4cc8ff" stroke-width="3.0"/>
+      <path d="M 276.66 82 H 301.86" stroke="#146eff" stroke-width="5.6"/>
+      <path d="M 276.66 91 H 301.86" stroke="#146eff" stroke-width="5.6"/>
+      <path d="M 276.66 82 H 301.86" stroke="#4cc8ff" stroke-width="2.8"/>
+      <path d="M 276.66 91 H 301.86" stroke="#4cc8ff" stroke-width="2.8"/>
+      <circle cx="253.08" cy="82" r="3.6" fill="#061430" stroke="#4cc8ff" stroke-width="1.8"/>
+      <circle cx="253.08" cy="91" r="3.6" fill="#061430" stroke="#4cc8ff" stroke-width="1.8"/>
+      <circle cx="276.66" cy="82" r="3.6" fill="#061430" stroke="#4cc8ff" stroke-width="1.8"/>
+      <circle cx="276.66" cy="91" r="3.6" fill="#061430" stroke="#4cc8ff" stroke-width="1.8"/>
+      <circle cx="301.86" cy="82" r="3.6" fill="#061430" stroke="#4cc8ff" stroke-width="1.8"/>
+      <circle cx="301.86" cy="91" r="3.6" fill="#061430" stroke="#4cc8ff" stroke-width="1.8"/>
+      <circle cx="383.58" cy="84" r="3.6" fill="#061430" stroke="#4cc8ff" stroke-width="1.8"/>
+      <circle cx="375.58" cy="84" r="3.6" fill="#061430" stroke="#4cc8ff" stroke-width="1.8"/>
+    </g>
+
+    <g filter="url(#nl-txt-glow)">
+      <path d="M 112 106 H 124.2 V 152 H 112 Z M 112 127.62 A 21.62 21.62 0 0 1 155.24 127.62 V 152 H 143.04 V 127.62 A 9.42 9.42 0 0 0 124.2 127.62 Z M 206.44 129 A 23 23 0 1 0 202.68 141.6 L 192.47 134.92 A 10.8 10.8 0 1 1 194.24 129 Z M 167.76 124.49 H 206.44 V 133.51 H 167.76 Z M 211.64 106 H 223.84 V 130.38 A 9.42 9.42 0 0 0 242.68 130.38 V 106 H 254.88 V 130.38 A 21.62 21.62 0 0 1 211.64 130.38 Z M 242.68 106 H 254.88 V 152 H 242.68 Z M 260.08 86 H 272.77 V 152 H 260.08 Z M 277.97 106 H 290.66 V 152 H 277.97 Z M 277.24 94.04 A 7.08 7.08 0 1 0 291.39 94.04 A 7.08 7.08 0 1 0 277.24 94.04 Z M 303.36 90.4 H 315.56 V 106 H 327.14 V 116.74 H 315.56 V 141.57 Q 315.56 141.63 327.14 141.63 V 152 H 314.95 Q 303.36 152 303.36 140.41 V 116.74 H 295.86 V 106 H 303.36 Z M 332.34 86 H 344.54 V 152 H 332.34 Z M 332.34 127.62 A 21.62 21.62 0 0 1 375.58 127.62 V 152 H 363.38 V 127.62 A 9.42 9.42 0 0 0 344.54 127.62 Z" fill="#f7fbff" fill-rule="nonzero"/>
+      <path d="M 112 106 H 124.2 V 152 H 112 Z M 112 127.62 A 21.62 21.62 0 0 1 155.24 127.62 V 152 H 143.04 V 127.62 A 9.42 9.42 0 0 0 124.2 127.62 Z M 206.44 129 A 23 23 0 1 0 202.68 141.6 L 192.47 134.92 A 10.8 10.8 0 1 1 194.24 129 Z M 167.76 124.49 H 206.44 V 133.51 H 167.76 Z M 211.64 106 H 223.84 V 130.38 A 9.42 9.42 0 0 0 242.68 130.38 V 106 H 254.88 V 130.38 A 21.62 21.62 0 0 1 211.64 130.38 Z M 242.68 106 H 254.88 V 152 H 242.68 Z M 260.08 86 H 272.77 V 152 H 260.08 Z M 277.97 106 H 290.66 V 152 H 277.97 Z M 277.24 94.04 A 7.08 7.08 0 1 0 291.39 94.04 A 7.08 7.08 0 1 0 277.24 94.04 Z M 303.36 90.4 H 315.56 V 106 H 327.14 V 116.74 H 315.56 V 141.57 Q 315.56 141.63 327.14 141.63 V 152 H 314.95 Q 303.36 152 303.36 140.41 V 116.74 H 295.86 V 106 H 303.36 Z M 332.34 86 H 344.54 V 152 H 332.34 Z M 332.34 127.62 A 21.62 21.62 0 0 1 375.58 127.62 V 152 H 363.38 V 127.62 A 9.42 9.42 0 0 0 344.54 127.62 Z" fill="url(#nl-crt)" fill-rule="nonzero"/>
+    </g>
+  </g>
+
+  <g filter="url(#nl-blue-glow)">
+    <text x="256" y="200" text-anchor="middle" font-family="'Arial', 'Helvetica Neue', sans-serif" font-size="12.5" font-weight="700" letter-spacing="1.65" fill="#eaf6ff" stroke="#1884ff" stroke-width="0.45" paint-order="stroke">COGNITIVE PROCESSING INDUSTRIES</text>
+  </g>
+</svg>

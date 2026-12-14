@@ -11,6 +11,7 @@ in vec3 vFlags;
 
 uniform sampler2D uSignageTex;
 uniform sampler2D uWayfindingTex;
+uniform sampler2D uCorpSignageTex;
 uniform float uDeadSignBrightness;
 uniform vec4 uIntroPowerWave;
 
@@ -182,8 +183,10 @@ void main() {
   float modeVal = max(0.0, vFlags.x);
   float animMode = floor(modeVal / 100.0 + 0.001);
   float rem100 = modeVal - animMode * 100.0;
-  float isDeadSign = step(19.5, rem100);
-  float rem20 = rem100 - isDeadSign * 20.0;
+  float isBrand = step(39.5, rem100);
+  float rem40 = rem100 - isBrand * 40.0;
+  float isDeadSign = step(19.5, rem40);
+  float rem20 = rem40 - isDeadSign * 20.0;
   float isWayfinding = step(9.5, rem20);
   bool isSolarpunk = uSolarpunkMode > 0.5;
   float glitch = isSolarpunk ? 0.0 : clamp(rem20 - isWayfinding * 10.0, 0.0, 1.0);
@@ -193,7 +196,10 @@ void main() {
 
   vec2 uv = vUv;
   float flicker = isSolarpunk ? 1.0 : (0.96 + 0.04 * sin(uTime * 2.4 + seed * 17.3));
-  vec4 tileRect = getSignageTileRect(vUv);
+  vec2 corpCell = vec2(340.0 / 2048.0, 170.0 / 2048.0);
+  vec4 tileRect = isBrand > 0.5
+    ? vec4(floor(vUv.x / corpCell.x) * corpCell.x, floor(vUv.y / corpCell.y) * corpCell.y, corpCell.x, corpCell.y)
+    : getSignageTileRect(vUv);
   vec2 tileLocal = clamp((vUv - tileRect.xy) / max(tileRect.zw, vec2(0.001)), 0.0, 1.0);
   float animWipeBoost = 0.0;
   float flipPhaseBoost = 1.0;
@@ -233,17 +239,30 @@ void main() {
     flicker *= mix(0.18, 1.0, dropMask);
   }
 
-  // Subtle CRT micro-scanline modulation (disabled on Solarpunk enamel/stained-glass boards)
-  float scanline = isSolarpunk ? 1.0 : (0.92 + 0.08 * sin(gl_FragCoord.y * 1.45 + uTime * 4.0));
+  // Subtle CRT micro-scanline modulation (disabled on Solarpunk enamel boards & SVG billboards that already bake CRT scanlines)
+  float scanline = (isSolarpunk || isBrand > 0.5) ? 1.0 : (0.92 + 0.08 * sin(gl_FragCoord.y * 1.45 + uTime * 4.0));
 
   vec2 clampedUv = clamp(uv, 0.001, 0.999);
-  vec4 texSample = isWayfinding > 0.5 ? texture(uWayfindingTex, clampedUv) : texture(uSignageTex, clampedUv);
+  // Negative mipmap LOD bias keeps oblique RTS billboard typography & retro-CRT phosphor grids razor sharp
+  vec4 texSample = isBrand > 0.5
+    ? texture(uCorpSignageTex, clampedUv, -0.75)
+    : isWayfinding > 0.5
+      ? texture(uWayfindingTex, clampedUv, -0.45)
+      : texture(uSignageTex, clampedUv);
   if (glitch > 0.12) {
     float chromaShift = 0.0035 * glitch;
     vec2 uvR = clamp(uv + vec2(chromaShift, 0.0), 0.001, 0.999);
     vec2 uvB = clamp(uv - vec2(chromaShift, 0.0), 0.001, 0.999);
-    float rSplit = isWayfinding > 0.5 ? texture(uWayfindingTex, uvR).r : texture(uSignageTex, uvR).r;
-    float bSplit = isWayfinding > 0.5 ? texture(uWayfindingTex, uvB).b : texture(uSignageTex, uvB).b;
+    float rSplit = isBrand > 0.5
+      ? texture(uCorpSignageTex, uvR, -0.75).r
+      : isWayfinding > 0.5
+        ? texture(uWayfindingTex, uvR, -0.45).r
+        : texture(uSignageTex, uvR).r;
+    float bSplit = isBrand > 0.5
+      ? texture(uCorpSignageTex, uvB, -0.75).b
+      : isWayfinding > 0.5
+        ? texture(uWayfindingTex, uvB, -0.45).b
+        : texture(uSignageTex, uvB).b;
     texSample.r = mix(texSample.r, rSplit, 0.65);
     texSample.b = mix(texSample.b, bSplit, 0.65);
   }
@@ -253,7 +272,9 @@ void main() {
   // Apply subtle territory influence tinting without washing out signage contrast
   vec3 signCol = isSolarpunk
     ? mix(texSample.rgb, texSample.rgb * (vec3(0.76) + vColor * 0.34), 0.16)
-    : mix(texSample.rgb, texSample.rgb * (vec3(0.55) + vColor * 0.72), 0.28);
+    : isBrand > 0.5
+      ? mix(texSample.rgb, texSample.rgb * (vec3(0.90) + vColor * 0.14), 0.04)
+      : mix(texSample.rgb, texSample.rgb * (vec3(0.55) + vColor * 0.72), 0.28);
   if (!isSolarpunk && animWipeBoost > 0.001) {
     signCol += (vec3(0.20, 0.85, 1.0) + vColor * 0.35) * animWipeBoost;
   }
@@ -289,13 +310,26 @@ void main() {
 
   vec3 spWarmBacklight = isSolarpunk ? mix(vec3(1.0), vec3(1.04, 0.96, 0.84), uWeatherNight) : vec3(1.0);
   vec3 litColor = signCol * spWarmBacklight * scanline * flicker * mix(0.55, 1.0, fogMasks.y) * mix(1.0, clamp(introWave, 0.22, 1.35), clamp(uIntroPowerWave.w, 0.0, 1.0));
-  litColor = applyAtmosphericHaze(litColor, vViewPos);
+  vec3 hazedLit = applyAtmosphericHaze(litColor, vViewPos, vWorldPos.y);
+  litColor = isBrand > 0.5 ? mix(litColor, hazedLit, 0.45) : hazedLit;
 
   vec3 cloudEmissive = vec3(0.0);
   vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
   litColor = mix(fogCloudCol, litColor, fogMasks.x);
 
-  vec3 outGlow = signCol * spWarmBacklight * glowStrength * fogVis * (isSolarpunk ? 0.62 : 0.95) + cloudEmissive * (1.0 - fogMasks.x);
+  vec3 rawGlow;
+  if (isBrand > 0.5) {
+    // Crisp backlit CRT/LED billboard: vivid artwork stays legible in RT0 while only a selective,
+    // saturation-preserving neon halo feeds Bloom & RT-GI so bright text never washes out to blurry white.
+    vec3 selectiveNeon = pow(max(signCol, vec3(0.0)), vec3(1.65));
+    float brandGlowGain = isSolarpunk
+      ? mix(0.08, 0.24, uWeatherNight)
+      : mix(0.14, 0.34, uWeatherNight);
+    rawGlow = selectiveNeon * spWarmBacklight * emBoost * brandGlowGain * flicker * deadGlowScale * introWave * fogVis;
+  } else {
+    rawGlow = signCol * spWarmBacklight * glowStrength * fogVis * (isSolarpunk ? 0.62 : 0.95);
+  }
+  vec3 outGlow = rawGlow + cloudEmissive * (1.0 - fogMasks.x);
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;

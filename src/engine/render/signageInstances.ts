@@ -84,7 +84,7 @@ export class SignageBatch extends SignageStream {
       if (viewProj && !clip.intersectsQuad(xL, yT, zL, xR, yT, zR, xR, yB, zR, xL, yB, zL)) continue;
       const packedFlagsX =
         clamp(q.glitchAmt, 0, 1) +
-        (q.atlas === 'wayfinding' ? 10 : 0) +
+        (q.atlas === 'corp' ? 40 : q.atlas === 'wayfinding' ? 10 : 0) +
         (q.dead ? 20 : 0) +
         Math.max(0, Math.floor(q.animMode ?? 0)) * 100;
 

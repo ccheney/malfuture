@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b63-void" cx="52%" cy="50%" r="62%">
+      <stop offset="0%" stop-color="#064e3e" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#064e3e" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b63-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.4" dy="-0.3" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.4" dy="0.3" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b63-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.36"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.23"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#02080a"/>
+  <rect width="512" height="256" fill="url(#b63-void)"/>
+  <!-- Left: Crossed-out massive debt figure dissolving through vertical data-shredder -->
+  <g filter="url(#b63-cg)">
+    <text x="84" y="88" text-anchor="middle" font-family="'Courier New', monospace" font-size="24" font-weight="900" fill="#ff2868">999K</text>
+    <line x1="28" y1="80" x2="140" y2="80" stroke="#ffe844" stroke-width="4"/>
+    <rect x="20" y="102" width="124" height="12" fill="#4eff72"/>
+    <rect x="24" y="114" width="4" height="64" fill="#44f6ff" fill-opacity="0.35"/><rect x="31.5" y="114" width="4" height="82" fill="#44f6ff" fill-opacity="0.55"/><rect x="39" y="114" width="4" height="100" fill="#44f6ff" fill-opacity="0.75"/><rect x="46.5" y="114" width="4" height="118" fill="#44f6ff" fill-opacity="0.35"/><rect x="54" y="114" width="4" height="64" fill="#44f6ff" fill-opacity="0.55"/><rect x="61.5" y="114" width="4" height="82" fill="#44f6ff" fill-opacity="0.75"/><rect x="69" y="114" width="4" height="100" fill="#44f6ff" fill-opacity="0.35"/><rect x="76.5" y="114" width="4" height="118" fill="#44f6ff" fill-opacity="0.55"/><rect x="84" y="114" width="4" height="64" fill="#44f6ff" fill-opacity="0.75"/><rect x="91.5" y="114" width="4" height="82" fill="#44f6ff" fill-opacity="0.35"/><rect x="99" y="114" width="4" height="100" fill="#44f6ff" fill-opacity="0.55"/><rect x="106.5" y="114" width="4" height="118" fill="#44f6ff" fill-opacity="0.75"/><rect x="114" y="114" width="4" height="64" fill="#44f6ff" fill-opacity="0.35"/><rect x="121.5" y="114" width="4" height="82" fill="#44f6ff" fill-opacity="0.55"/><rect x="129" y="114" width="4" height="100" fill="#44f6ff" fill-opacity="0.75"/><rect x="136.5" y="114" width="4" height="118" fill="#44f6ff" fill-opacity="0.35"/>
+  </g>
+  <!-- Monumental blazing cyan 0.00 VTX wipe -->
+  <g filter="url(#b63-cg)">
+    <text x="164" y="64" font-family="'Impact', 'Arial Black', sans-serif" font-size="32" font-weight="900" letter-spacing="2" fill="#52ff74">ERASE YOUR DEBT!</text>
+    <path d="M 162.8 84 H 213.2 Q 218 84 218 88.8 V 163.2 Q 218 168 213.2 168 H 162.8 Q 158 168 158 163.2 V 88.8 Q 158 84 162.8 84 Z M 176 100.5 H 200 Q 201.5 100.5 201.5 102 V 150 Q 201.5 151.5 200 151.5 H 176 Q 174.5 151.5 174.5 150 V 102 Q 174.5 100.5 176 100.5 Z M 230.3 152.32 H 245.97 V 168 H 230.3 Z M 263.07 84 H 313.47 Q 318.27 84 318.27 88.8 V 163.2 Q 318.27 168 313.47 168 H 263.07 Q 258.27 168 258.27 163.2 V 88.8 Q 258.27 84 263.07 84 Z M 276.27 100.5 H 300.27 Q 301.77 100.5 301.77 102 V 150 Q 301.77 151.5 300.27 151.5 H 276.27 Q 274.77 151.5 274.77 150 V 102 Q 274.77 100.5 276.27 100.5 Z M 332.07 84 H 382.47 Q 387.27 84 387.27 88.8 V 163.2 Q 387.27 168 382.47 168 H 332.07 Q 327.27 168 327.27 163.2 V 88.8 Q 327.27 84 332.07 84 Z M 345.27 100.5 H 369.27 Q 370.77 100.5 370.77 102 V 150 Q 370.77 151.5 369.27 151.5 H 345.27 Q 343.77 151.5 343.77 150 V 102 Q 343.77 100.5 345.27 100.5 Z" fill="#44f6ff" fill-rule="evenodd"/>
+    <text x="434" y="168" font-family="'Arial Black', sans-serif" font-size="22" font-weight="900" fill="#ffe844">VTX</text>
+    <text x="330" y="206" text-anchor="middle" font-family="'Courier New', monospace" font-size="15.5" font-weight="900" letter-spacing="2.4" fill="#ffffff">PING //GHOST.LEDGER</text>
+    <text x="330" y="230" text-anchor="middle" font-family="'Courier New', monospace" font-size="10" font-weight="700" letter-spacing="2" fill="#98ffd8">CLEAN BIOMETRICS · UNTRACEABLE · CASH</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b63-crt)"/>
+</svg>

@@ -351,6 +351,7 @@ test('runtime asset loaders route relative ./assets/ URLs through resolveAssetUr
     'src/engine/audio.ts',
     'src/engine/music.ts',
     'src/engine/ambienceAudio.ts',
+    'src/engine/corpBillboardAtlas.ts',
     'src/ui/holoPortrait.ts',
   ]) {
     const src = readFileSync(join(ROOT, rel), 'utf8');

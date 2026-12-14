@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b44-void" cx="50%" cy="38%" r="64%">
+      <stop offset="0%" stop-color="#2e0c68" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#2e0c68" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b44-bell" cx="50%" cy="32%" r="64%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="35%" stop-color="#ff3ce0" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#28f4ff" stop-opacity="0.32"/>
+    </radialGradient>
+    
+    <pattern id="b44-smask-pat" width="8" height="3.8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.13" fill="#ffffff"/>
+    </pattern>
+    <mask id="b44-smask">
+      <rect width="512" height="256" fill="url(#b44-smask-pat)"/>
+    </mask>
+    
+    <filter id="b44-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.2" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.2" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.4" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="9.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b44-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.32"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.21"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#010208"/>
+  <rect width="512" height="256" fill="url(#b44-void)"/>
+  <!-- Deep sonar depth rings & floating bioluminescent plankton orbs -->
+  <g fill="none" stroke="#38f4ff" stroke-opacity="0.22" stroke-width="1.2">
+    <circle cx="256" cy="96" r="104" stroke-dasharray="16 10"/>
+    <circle cx="256" cy="96" r="154" stroke-dasharray="6 14"/>
+    <circle cx="256" cy="96" r="204" stroke-dasharray="20 18"/>
+  </g>
+  <g filter="url(#b44-cg)">
+    <g><path d="M 194 134 Q 168 194 148 256" fill="none" stroke="#3cf6ff" stroke-width="3" stroke-linecap="round"/><path d="M 216 138 Q 200 198 196 256" fill="none" stroke="#ff2ec8" stroke-width="2.8" stroke-linecap="round"/><path d="M 238 140 Q 226 200 236 256" fill="none" stroke="#a448ff" stroke-width="2.6" stroke-linecap="round"/><path d="M 256 142 Q 260 198 254 256" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/><path d="M 274 140 Q 286 200 276 256" fill="none" stroke="#a448ff" stroke-width="2.6" stroke-linecap="round"/><path d="M 296 138 Q 312 198 316 256" fill="none" stroke="#ff2ec8" stroke-width="2.8" stroke-linecap="round"/><path d="M 318 134 Q 344 194 364 256" fill="none" stroke="#3cf6ff" stroke-width="3" stroke-linecap="round"/></g>
+    <!-- Translucent scanline-ribbed holographic medusa bell -->
+    <path d="M 164 134 C 164 46 204 20 256 20 C 308 20 348 46 348 134 C 318 148 286 128 256 142 C 226 128 194 148 164 134 Z" fill="url(#b44-bell)" mask="url(#b44-smask)"/>
+    <path d="M 164 134 C 164 46 204 20 256 20 C 308 20 348 46 348 134 C 318 148 286 128 256 142 C 226 128 194 148 164 134 Z" fill="none" stroke="#64f8ff" stroke-width="3"/>
+    <!-- Inner geometric wireframe dome ribs -->
+    <ellipse cx="256" cy="76" rx="46" ry="30" fill="none" stroke="#ff74e8" stroke-width="1.8" stroke-dasharray="6 5"/>
+    <path d="M 256 20 V 140 M 222 28 Q 204 78 212 138 M 290 28 Q 308 78 300 138" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1.4"/>
+    <circle cx="256" cy="74" r="10" fill="#ffffff"/>
+    <!-- Floating bokeh spore rings -->
+    <circle cx="96" cy="74" r="16" fill="none" stroke="#38f4ff" stroke-width="2.2"/>
+    <circle cx="422" cy="84" r="20" fill="none" stroke="#c858ff" stroke-width="2.2"/>
+    <circle cx="116" cy="182" r="8" fill="none" stroke="#ffe448" stroke-width="2.2"/>
+    <circle cx="394" cy="188" r="12" fill="none" stroke="#ff3ca8" stroke-width="2.2"/>
+  </g>
+  <rect width="512" height="256" fill="url(#b44-crt)"/>
+</svg>

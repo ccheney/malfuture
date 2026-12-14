@@ -44,14 +44,15 @@ cityScreens.neonBillboardStack = [
   staticSign(3.011, 1.8, 1.01, 0.38, 'roster', 0.12),
   staticSign(4.01, 1.57, 0.52, 0.31, 'wide', -0.04),
 ];
-cityScreens.holoBillboard = [staticSign(2.3, 1.91, 0.956, 0.22, 'roster')];
+cityScreens.holoBillboard = [
+  staticSign(2.52, 2.68, 1.34, 0.24, 'billboard'),
+  { ...staticSign(2.52, 2.68, 1.34, -0.24, 'billboard'), yaw: Math.PI },
+];
 cityScreens.neonSign = [staticSign(1.68, 0.637, 1.29, 0.21, 'tall')];
 for (const id of streetVariants.holoBillboard) {
-  const front = staticSign(3.32, 3.37, 1.69, 0.336, id === 'guestMarquee' ? 'roster' : 'wide');
-  cityScreens[id] = [
-    front,
-    { ...front, yaw: Math.PI, z: -front.z, slotType: id === 'guestMarquee' ? 'roster' : 'wide' },
-  ];
+  const slotType = id === 'guestMarquee' ? 'roster' : 'billboard';
+  const front = staticSign(3.32, 3.37, 1.69, 0.336, slotType);
+  cityScreens[id] = [front, { ...front, yaw: Math.PI, z: -front.z, slotType }];
 }
 function sign(m: Workshop, id: string) {
   const signs = cityScreens[id],

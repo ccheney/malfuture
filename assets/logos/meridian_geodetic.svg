@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    <radialGradient id="mg-bg" cx="50%" cy="48%" r="58%">
+      <stop offset="0%" stop-color="#1b1804"/>
+      <stop offset="56%" stop-color="#070601"/>
+      <stop offset="100%" stop-color="#010100"/>
+    </radialGradient>
+    <linearGradient id="mg-vstreak" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffe824" stop-opacity="0"/>
+      <stop offset="25%" stop-color="#ffe824" stop-opacity="0.7"/>
+      <stop offset="75%" stop-color="#ffe824" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#ffe824" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="mg-frame-cutout">
+      <rect width="512" height="256" fill="#ffffff"/>
+      <!-- Clean cutout behind the Meridian globe & inner text area so frames never cross the globe or letters -->
+      <circle cx="412" cy="138" r="28" fill="#000000"/>
+      <rect x="111" y="64" width="290" height="98" fill="#000000"/>
+    </mask>
+    <clipPath id="mg-globe-clip"><circle cx="412" cy="138" r="23.5"/></clipPath>
+    
+    <filter id="mg-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="6.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.8"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="mg-crt" width="2.6" height="2.8" patternUnits="userSpaceOnUse">
+      <rect width="2.6" height="1.15" fill="#000" fill-opacity="0.28"/>
+      <rect width="0.9" height="2.8" fill="#000" fill-opacity="0.17"/>
+    </pattern>
+  </defs>
+
+  <rect width="512" height="256" fill="url(#mg-bg)"/>
+  <rect x="47" y="6" width="6" height="244" fill="url(#mg-vstreak)" opacity="0.2"/>
+  <rect x="71" y="6" width="6" height="244" fill="url(#mg-vstreak)" opacity="0.2"/>
+  <rect x="95" y="6" width="6" height="244" fill="url(#mg-vstreak)" opacity="0.2"/>
+  <rect x="379" y="6" width="6" height="244" fill="url(#mg-vstreak)" opacity="0.2"/>
+  <rect x="409" y="6" width="6" height="244" fill="url(#mg-vstreak)" opacity="0.2"/>
+  <rect x="455" y="6" width="6" height="244" fill="url(#mg-vstreak)" opacity="0.2"/>
+
+  <!-- Triple Offset Frames (masked cleanly behind globe & wordmark) -->
+  <g mask="url(#mg-frame-cutout)">
+    <g opacity="0.62">
+      <rect x="47.6" y="63.8" width="332" height="132" fill="none" stroke="#1a9cff" stroke-width="6.2" stroke-opacity="0.85"/>
+    <rect x="71.6" y="49.8" width="338" height="132" fill="none" stroke="#1a9cff" stroke-width="6.2" stroke-opacity="0.85"/>
+    <rect x="95.6" y="35.8" width="360" height="138" fill="none" stroke="#1a9cff" stroke-width="6.2" stroke-opacity="0.85"/>
+      <rect x="52.2" y="60.8" width="332" height="132" fill="none" stroke="#ff3018" stroke-width="6.2" stroke-opacity="0.65"/>
+    <rect x="76.2" y="46.8" width="338" height="132" fill="none" stroke="#ff3018" stroke-width="6.2" stroke-opacity="0.65"/>
+    <rect x="100.2" y="32.8" width="360" height="138" fill="none" stroke="#ff3018" stroke-width="6.2" stroke-opacity="0.65"/>
+    </g>
+    <g filter="url(#mg-glow)">
+      <rect x="50" y="62" width="332" height="132" fill="none" stroke="#f8ea26" stroke-width="6.2" stroke-opacity="1"/>
+    <rect x="74" y="48" width="338" height="132" fill="none" stroke="#f8ea26" stroke-width="6.2" stroke-opacity="1"/>
+    <rect x="98" y="34" width="360" height="138" fill="none" stroke="#f8ea26" stroke-width="6.2" stroke-opacity="1"/>
+    </g>
+  </g>
+
+  <!-- RGB Chromatic Ghosts for Stacked Typography -->
+  <g transform="translate(-2.2, 1.4)" opacity="0.58">
+    <path d="M 118 68 H 126.65 L 135.5 85.6 L 144.35 68 H 153 V 108 H 145.67 V 79.2 L 138.14 95.2 H 132.86 L 125.33 79.2 V 108 H 118 Z M 158.2 68 H 188.7 V 75.8 H 166 V 84.41 H 185.65 V 91.59 H 166 V 100.2 H 188.7 V 108 H 158.2 Z M 193.9 68 H 214.54 Q 224.4 68 224.4 77.86 V 80.54 Q 224.4 90.4 218.49 90.4 L 224.4 108 H 215.43 L 210.36 90.4 H 201.7 V 108 H 193.9 Z M 206.04 74.86 H 212.65 Q 216.99 74.86 216.99 79.2 V 79.2 Q 216.99 83.54 212.65 83.54 H 206.04 Q 201.7 83.54 201.7 79.2 V 79.2 Q 201.7 74.86 206.04 74.86 Z M 229.73 68 H 238.47 V 108 H 229.73 Z M 243.8 68 H 259.66 Q 274.3 68 274.3 82.64 V 93.36 Q 274.3 108 259.66 108 H 243.8 Z M 251.6 75.8 H 258.49 Q 266.5 75.8 266.5 83.81 V 92.19 Q 266.5 100.2 258.49 100.2 H 251.6 Z M 279.63 68 H 288.37 V 108 H 279.63 Z M 304.46 68 H 313.43 L 324.2 108 H 315.78 L 312.12 99.66 H 305.78 L 302.12 108 H 293.7 Z M 307.45 77.2 H 310.45 L 312.62 92.8 H 305.28 Z M 329.4 68 H 337.92 L 352.49 96.8 V 68 H 359.9 V 108 H 351.38 L 336.81 79.2 V 108 H 329.4 Z M 148.5 131.6 V 125.32 Q 148.5 118 141.18 118 H 125.32 Q 118 118 118 125.32 V 150.68 Q 118 158 125.32 158 H 141.18 Q 148.5 158 148.5 150.68 V 136.83 H 132.47 V 143.69 H 140.7 V 148.5 Q 140.7 150.2 139 150.2 H 127.5 Q 125.8 150.2 125.8 148.5 V 127.5 Q 125.8 125.8 127.5 125.8 H 139 Q 140.7 125.8 140.7 127.5 V 131.6 Z M 153.7 118 H 184.2 V 125.8 H 161.5 V 134.41 H 181.15 V 141.59 H 161.5 V 150.2 H 184.2 V 158 H 153.7 Z M 196.72 118 H 212.58 Q 219.9 118 219.9 125.32 V 150.68 Q 219.9 158 212.58 158 H 196.72 Q 189.4 158 189.4 150.68 V 125.32 Q 189.4 118 196.72 118 Z M 198.9 125.8 H 210.4 Q 212.1 125.8 212.1 127.5 V 148.5 Q 212.1 150.2 210.4 150.2 H 198.9 Q 197.2 150.2 197.2 148.5 V 127.5 Q 197.2 125.8 198.9 125.8 Z M 225.1 118 H 240.96 Q 255.6 118 255.6 132.64 V 143.36 Q 255.6 158 240.96 158 H 225.1 Z M 232.9 125.8 H 239.79 Q 247.8 125.8 247.8 133.81 V 142.19 Q 247.8 150.2 239.79 150.2 H 232.9 Z M 260.8 118 H 291.3 V 125.8 H 268.6 V 134.41 H 288.25 V 141.59 H 268.6 V 150.2 H 291.3 V 158 H 260.8 Z M 296.5 118 H 327 V 125.8 H 315.81 V 158 H 307.69 V 125.8 H 296.5 Z M 332.33 118 H 341.07 V 158 H 332.33 Z" fill="#24a4ff" fill-rule="evenodd"/>
+  </g>
+  <g transform="translate(2.0, -1.0)" opacity="0.5">
+    <path d="M 118 68 H 126.65 L 135.5 85.6 L 144.35 68 H 153 V 108 H 145.67 V 79.2 L 138.14 95.2 H 132.86 L 125.33 79.2 V 108 H 118 Z M 158.2 68 H 188.7 V 75.8 H 166 V 84.41 H 185.65 V 91.59 H 166 V 100.2 H 188.7 V 108 H 158.2 Z M 193.9 68 H 214.54 Q 224.4 68 224.4 77.86 V 80.54 Q 224.4 90.4 218.49 90.4 L 224.4 108 H 215.43 L 210.36 90.4 H 201.7 V 108 H 193.9 Z M 206.04 74.86 H 212.65 Q 216.99 74.86 216.99 79.2 V 79.2 Q 216.99 83.54 212.65 83.54 H 206.04 Q 201.7 83.54 201.7 79.2 V 79.2 Q 201.7 74.86 206.04 74.86 Z M 229.73 68 H 238.47 V 108 H 229.73 Z M 243.8 68 H 259.66 Q 274.3 68 274.3 82.64 V 93.36 Q 274.3 108 259.66 108 H 243.8 Z M 251.6 75.8 H 258.49 Q 266.5 75.8 266.5 83.81 V 92.19 Q 266.5 100.2 258.49 100.2 H 251.6 Z M 279.63 68 H 288.37 V 108 H 279.63 Z M 304.46 68 H 313.43 L 324.2 108 H 315.78 L 312.12 99.66 H 305.78 L 302.12 108 H 293.7 Z M 307.45 77.2 H 310.45 L 312.62 92.8 H 305.28 Z M 329.4 68 H 337.92 L 352.49 96.8 V 68 H 359.9 V 108 H 351.38 L 336.81 79.2 V 108 H 329.4 Z M 148.5 131.6 V 125.32 Q 148.5 118 141.18 118 H 125.32 Q 118 118 118 125.32 V 150.68 Q 118 158 125.32 158 H 141.18 Q 148.5 158 148.5 150.68 V 136.83 H 132.47 V 143.69 H 140.7 V 148.5 Q 140.7 150.2 139 150.2 H 127.5 Q 125.8 150.2 125.8 148.5 V 127.5 Q 125.8 125.8 127.5 125.8 H 139 Q 140.7 125.8 140.7 127.5 V 131.6 Z M 153.7 118 H 184.2 V 125.8 H 161.5 V 134.41 H 181.15 V 141.59 H 161.5 V 150.2 H 184.2 V 158 H 153.7 Z M 196.72 118 H 212.58 Q 219.9 118 219.9 125.32 V 150.68 Q 219.9 158 212.58 158 H 196.72 Q 189.4 158 189.4 150.68 V 125.32 Q 189.4 118 196.72 118 Z M 198.9 125.8 H 210.4 Q 212.1 125.8 212.1 127.5 V 148.5 Q 212.1 150.2 210.4 150.2 H 198.9 Q 197.2 150.2 197.2 148.5 V 127.5 Q 197.2 125.8 198.9 125.8 Z M 225.1 118 H 240.96 Q 255.6 118 255.6 132.64 V 143.36 Q 255.6 158 240.96 158 H 225.1 Z M 232.9 125.8 H 239.79 Q 247.8 125.8 247.8 133.81 V 142.19 Q 247.8 150.2 239.79 150.2 H 232.9 Z M 260.8 118 H 291.3 V 125.8 H 268.6 V 134.41 H 288.25 V 141.59 H 268.6 V 150.2 H 291.3 V 158 H 260.8 Z M 296.5 118 H 327 V 125.8 H 315.81 V 158 H 307.69 V 125.8 H 296.5 Z M 332.33 118 H 341.07 V 158 H 332.33 Z" fill="#ff3618" fill-rule="evenodd"/>
+  </g>
+
+  <!-- Main Golden Stacked Type + Cleanly Seated Wireframe Globe -->
+  <g filter="url(#mg-glow)">
+    <path d="M 118 68 H 126.65 L 135.5 85.6 L 144.35 68 H 153 V 108 H 145.67 V 79.2 L 138.14 95.2 H 132.86 L 125.33 79.2 V 108 H 118 Z M 158.2 68 H 188.7 V 75.8 H 166 V 84.41 H 185.65 V 91.59 H 166 V 100.2 H 188.7 V 108 H 158.2 Z M 193.9 68 H 214.54 Q 224.4 68 224.4 77.86 V 80.54 Q 224.4 90.4 218.49 90.4 L 224.4 108 H 215.43 L 210.36 90.4 H 201.7 V 108 H 193.9 Z M 206.04 74.86 H 212.65 Q 216.99 74.86 216.99 79.2 V 79.2 Q 216.99 83.54 212.65 83.54 H 206.04 Q 201.7 83.54 201.7 79.2 V 79.2 Q 201.7 74.86 206.04 74.86 Z M 229.73 68 H 238.47 V 108 H 229.73 Z M 243.8 68 H 259.66 Q 274.3 68 274.3 82.64 V 93.36 Q 274.3 108 259.66 108 H 243.8 Z M 251.6 75.8 H 258.49 Q 266.5 75.8 266.5 83.81 V 92.19 Q 266.5 100.2 258.49 100.2 H 251.6 Z M 279.63 68 H 288.37 V 108 H 279.63 Z M 304.46 68 H 313.43 L 324.2 108 H 315.78 L 312.12 99.66 H 305.78 L 302.12 108 H 293.7 Z M 307.45 77.2 H 310.45 L 312.62 92.8 H 305.28 Z M 329.4 68 H 337.92 L 352.49 96.8 V 68 H 359.9 V 108 H 351.38 L 336.81 79.2 V 108 H 329.4 Z M 148.5 131.6 V 125.32 Q 148.5 118 141.18 118 H 125.32 Q 118 118 118 125.32 V 150.68 Q 118 158 125.32 158 H 141.18 Q 148.5 158 148.5 150.68 V 136.83 H 132.47 V 143.69 H 140.7 V 148.5 Q 140.7 150.2 139 150.2 H 127.5 Q 125.8 150.2 125.8 148.5 V 127.5 Q 125.8 125.8 127.5 125.8 H 139 Q 140.7 125.8 140.7 127.5 V 131.6 Z M 153.7 118 H 184.2 V 125.8 H 161.5 V 134.41 H 181.15 V 141.59 H 161.5 V 150.2 H 184.2 V 158 H 153.7 Z M 196.72 118 H 212.58 Q 219.9 118 219.9 125.32 V 150.68 Q 219.9 158 212.58 158 H 196.72 Q 189.4 158 189.4 150.68 V 125.32 Q 189.4 118 196.72 118 Z M 198.9 125.8 H 210.4 Q 212.1 125.8 212.1 127.5 V 148.5 Q 212.1 150.2 210.4 150.2 H 198.9 Q 197.2 150.2 197.2 148.5 V 127.5 Q 197.2 125.8 198.9 125.8 Z M 225.1 118 H 240.96 Q 255.6 118 255.6 132.64 V 143.36 Q 255.6 158 240.96 158 H 225.1 Z M 232.9 125.8 H 239.79 Q 247.8 125.8 247.8 133.81 V 142.19 Q 247.8 150.2 239.79 150.2 H 232.9 Z M 260.8 118 H 291.3 V 125.8 H 268.6 V 134.41 H 288.25 V 141.59 H 268.6 V 150.2 H 291.3 V 158 H 260.8 Z M 296.5 118 H 327 V 125.8 H 315.81 V 158 H 307.69 V 125.8 H 296.5 Z M 332.33 118 H 341.07 V 158 H 332.33 Z" fill="#f6e624" fill-rule="evenodd"/>
+    <!-- Subtle warm radial glow behind globe -->
+    <circle cx="412" cy="138" r="23.5" fill="#ffe828" fill-opacity="0.12"/>
+    
+      <g>
+        <circle cx="412" cy="138" r="23.5" fill="#1c1802"/>
+        <g clip-path="url(#mg-globe-clip)">
+          <path d="M 393.69 123.27 Q 412 120.45 430.31 123.27" fill="none" stroke="#f8ec28" stroke-width="1.49"/>
+          <path d="M 389.68 130.64 Q 412 129.23 434.32 130.64" fill="none" stroke="#f8ec28" stroke-width="1.49"/>
+          <path d="M 388.5 138 Q 412 138 435.5 138" fill="none" stroke="#f8ec28" stroke-width="1.49"/>
+          <path d="M 389.68 145.36 Q 412 146.77 434.32 145.36" fill="none" stroke="#f8ec28" stroke-width="1.49"/>
+          <path d="M 393.69 152.73 Q 412 155.55 430.31 152.73" fill="none" stroke="#f8ec28" stroke-width="1.49"/>
+          <path d="M 412 114.5 A 16.92 23.5 0 0 0 412 161.5" fill="none" stroke="#f8ec28" stroke-width="1.49"/>
+          <path d="M 412 114.5 A 8.46 23.5 0 0 0 412 161.5" fill="none" stroke="#f8ec28" stroke-width="1.49"/>
+          <line x1="412" y1="114.5" x2="412" y2="161.5" stroke="#f8ec28" stroke-width="1.49"/>
+          <path d="M 412 114.5 A 8.46 23.5 0 0 1 412 161.5" fill="none" stroke="#f8ec28" stroke-width="1.49"/>
+          <path d="M 412 114.5 A 16.92 23.5 0 0 1 412 161.5" fill="none" stroke="#f8ec28" stroke-width="1.49"/>
+        </g>
+        <circle cx="412" cy="138" r="23.5" fill="none" stroke="#f8ec28" stroke-width="2.06"/>
+      </g>
+  </g>
+
+  <rect x="40" y="28" width="434" height="174" fill="url(#mg-crt)"/>
+
+  <g filter="url(#mg-glow)">
+    <text x="256" y="220" text-anchor="middle" font-family="'Arial', 'Helvetica Neue', sans-serif" font-size="11.5" font-weight="600" letter-spacing="2.2" fill="#e8dc2a">PLANETARY OBSERVATION NETWORK</text>
+  </g>
+</svg>

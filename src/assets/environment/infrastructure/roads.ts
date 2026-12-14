@@ -36,6 +36,9 @@ function gantry(m: Workshop, express = false) {
   m.box(0, 2.55, 0, 3.43, 0.69, 0.359, hull);
   m.box(0, 2.926, 0, 3.59, 0.08, 0.544, express ? trim : iron);
   m.box(0, 2.213, 0, 3.11, 0.082, 0.48, express ? secondary : primary);
+  // Steel mounting struts supporting the double-sided overhead billboard crown
+  for (const sx of [-0.98, 0.98]) m.box(sx, 3.12, 0, 0.11, 0.48, 0.16, steel);
+  m.box(0, 3.74, 0, 2.86, 1.48, 0.22, ink);
   for (const screen of infrastructureScreens.highwayGantrySpan) display(m, screen, express ? secondary : primary);
   if (express) {
     for (const x of [-1.05, 0, 1.05]) {
@@ -95,7 +98,8 @@ function suspension(m: Workshop, arched = false) {
   m.box(0, 2.45, 0, 2.16, 0.256, 0.584, iron);
   m.box(0, 2.546, 0, 2.18, 0.08, 0.604, arched ? secondary : trim);
   m.box(0, 4.16, 0, 2.075, 0.433, 0.3, trim);
-  display(m, { x: 0, y: 4.16, z: 0.28, w: 1.24, h: 0.22, slotType: 'highway' }, secondary);
+  m.box(0, 3.16, 0, 1.78, 0.94, 0.22, ink);
+  for (const screen of infrastructureScreens.bridgeSuspensionPylon) display(m, screen, secondary);
 }
 
 export const roads: Designs = {
@@ -143,6 +147,10 @@ export const roads: Designs = {
     }
     m.box(0, 1.833, 0.067, 2.525, 0.177, 0.57, trim, 0, 0, 0.257);
     m.box(0, 1.786, 0.328, 2.42, 0.055, 0.066, primary);
+    // Double-sided roadside highway billboard bolted atop the acoustic wall stanchions
+    for (const sx of [-0.84, 0.84]) m.box(sx, 2.02, 0, 0.1, 0.44, 0.14, iron);
+    m.box(0, 2.58, 0, 2.54, 1.32, 0.16, ink);
+    for (const screen of infrastructureScreens.highwaySoundWall) display(m, screen, primary);
   },
   cantileverSignMast(m) {
     m.course(-0.95, 0, 0, 0.72, 0.268, 0.72, 0.116, concrete);
@@ -153,8 +161,9 @@ export const roads: Designs = {
     m.box(-0.055, 2.903, 0, 1.961, 0.123, 0.315, trim);
     m.box(0.117, 2.604, -0.023, 1.647, 0.657, 0.268, hull);
     m.box(0.117, 2.472, -0.165, 1.425, 0.089, 0.056, secondary);
-    display(m, infrastructureScreens.cantileverSignMast[0]);
-    for (const x of [-0.836, 0.74]) m.box(x, 3.007, 0, 0.206, 0.129, 0.143, primary);
+    m.box(0.12, 3.48, 0, 2.06, 1.08, 0.16, ink);
+    for (const screen of infrastructureScreens.cantileverSignMast) display(m, screen);
+    for (const x of [-0.836, 0.74]) m.box(x, 4.06, 0, 0.206, 0.129, 0.143, primary);
   },
   roadsideGuardrail(m) {
     for (const x of [-1.05, -0.35, 0.35, 1.05]) {
@@ -230,7 +239,9 @@ export const roads: Designs = {
       m.plate(0.727 * s, 2.88, 0, 0.094, 1.031, secondary, true);
     }
     m.box(0, 2.146, 0, 2.634, 0.064, 0.956, amber);
-    display(m, infrastructureScreens.tunnelPortalArch[0], secondary);
+    for (const sx of [-0.84, 0.84]) m.box(sx, 3.04, 0.48, 0.11, 0.42, 0.14, iron);
+    m.box(0, 3.52, 0.48, 2.26, 1.18, 0.16, ink);
+    for (const screen of infrastructureScreens.tunnelPortalArch) display(m, screen, secondary);
   },
   tunnelRoofVentDeck(m) {
     m.course(0, 0, 0, 2.85, 0.134, 2.45, 0.242, concrete);

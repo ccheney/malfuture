@@ -468,14 +468,14 @@ export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): v
     const skirtLamp = solarpunk ? 'spArtNouveauLamp' : 'streetLamp';
 
     let skirtPlaced = 0;
-    const skirtTarget = 10;
+    const skirtTarget = 14;
     for (let si = 0; si < sectorCount && skirtPlaced < skirtTarget && map.props.length < ctx.maxPropCap; si++) {
       const cands = sectorBuckets[si];
       if (cands.length === 0) continue;
       // Prefer road-adjacent tiles for car parks & billboards
       cands.sort((a, b) => Number(b.adjRoad) - Number(a.adjRoad) || a.tz * gridSize + a.tx - (b.tz * gridSize + b.tx));
 
-      const mode = si % 3; // 0 = car park, 1 = outward-facing billboard, 2 = depot
+      const mode = si % 3; // 0 = car park, 1 = outward-facing billboard, 2 = depot/billboard mix
       for (let ci = 0; ci < cands.length; ci++) {
         const c = cands[ci];
         let prop: MapProp | null = null;
@@ -506,16 +506,16 @@ export function placeDistrictSkirtsAndGateways(ctx: VignettePlacementContext): v
             ? si % 6 === 1
               ? 'spCivicMosaicArch'
               : si % 6 === 4
-                ? 'spSundialTotem'
+                ? 'spNoticeBoard'
                 : 'spNoticeBoard'
             : si % 6 === 1
               ? 'holoBillboard'
               : si % 6 === 4
                 ? 'neonBillboardStack'
-                : 'neonSign';
+                : 'holoBillboard';
           prop = tryPlaceDressingProp(ctx, bbType, c.tx, c.tz, 'land', 0.95, 1.14, c.outYaw, {
             minSpawnDist: 11.5,
-            minPeerDist: 4.5,
+            minPeerDist: 4.0,
             stage: 'district_skirt',
           });
         } else {
@@ -846,13 +846,30 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
   let guardrailCount = 0;
   let soundWallCount = 0;
   let signMastCount = 0;
+  let hwBillboardCount = 0;
   let barrierCount = 0;
   let reflectorCount = 0;
   for (let i = 0; i < hwShoulderSamples.length && map.props.length < ctx.maxPropCap; i++) {
     const [tx, tz, yaw] = hwShoulderSamples[i];
     if (districtTileIndex[tz * gridSize + tx] >= 0) continue;
     const roll = rng.next();
-    if (lightCount < 32 && roll < 0.3) {
+    if (hwBillboardCount < 18 && roll < 0.22) {
+      const bbType = solarpunk
+        ? hwBillboardCount % 3 === 0
+          ? 'spCivicMosaicArch'
+          : 'spNoticeBoard'
+        : hwBillboardCount % 3 === 0
+          ? 'neonBillboardStack'
+          : 'holoBillboard';
+      if (
+        tryPlaceDressingProp(ctx, bbType, tx, tz, 'land', 0.98, 1.14, yaw + Math.PI * 0.5, {
+          minPeerDist: 13.0,
+          stage: 'highway_dressing',
+        })
+      ) {
+        hwBillboardCount++;
+      }
+    } else if (lightCount < 30 && roll < 0.42) {
       if (
         tryPlaceDressingProp(ctx, pHwLight, tx, tz, 'land', 0.96, 1.1, yaw + Math.PI * 0.5, {
           minPeerDist: 14.0,
@@ -861,7 +878,7 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       ) {
         lightCount++;
       }
-    } else if (guardrailCount < 22 && roll < 0.48) {
+    } else if (guardrailCount < 20 && roll < 0.56) {
       if (
         tryPlaceDressingProp(ctx, pHwGuardrail, tx, tz, 'land', 0.95, 1.08, yaw, {
           minPeerDist: 12.0,
@@ -870,7 +887,7 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       ) {
         guardrailCount++;
       }
-    } else if (reflectorCount < 14 && roll < 0.62) {
+    } else if (reflectorCount < 12 && roll < 0.66) {
       if (
         tryPlaceDressingProp(ctx, pReflectorRow, tx, tz, 'land', 0.95, 1.05, yaw, {
           minPeerDist: 14.0,
@@ -879,25 +896,25 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
       ) {
         reflectorCount++;
       }
-    } else if (soundWallCount < 16 && roll < 0.76) {
+    } else if (soundWallCount < 22 && roll < 0.8) {
       if (
         tryPlaceDressingProp(ctx, pHwSoundWall, tx, tz, 'land', 0.96, 1.1, yaw, {
-          minPeerDist: 15.0,
+          minPeerDist: 13.0,
           stage: 'highway_dressing',
         })
       ) {
         soundWallCount++;
       }
-    } else if (signMastCount < 14 && roll < 0.88) {
+    } else if (signMastCount < 20 && roll < 0.92) {
       if (
         tryPlaceDressingProp(ctx, pHwSignMast, tx, tz, 'land', 0.98, 1.12, yaw, {
-          minPeerDist: 22.0,
+          minPeerDist: 16.0,
           stage: 'highway_dressing',
         })
       ) {
         signMastCount++;
       }
-    } else if (barrierCount < 16) {
+    } else if (barrierCount < 14) {
       if (
         tryPlaceDressingProp(ctx, pHwBarrier, tx, tz, 'land', 0.94, 1.06, yaw, {
           minPeerDist: 16.0,
@@ -914,16 +931,16 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
   let rampCount = 0;
   for (let i = 0; i < hwOverheadSamples.length && map.props.length < ctx.maxPropCap; i++) {
     const [tx, tz, yaw] = hwOverheadSamples[i];
-    if (gantryCount < 10) {
+    if (gantryCount < 16) {
       if (
         tryPlaceDressingProp(ctx, pHwGantry, tx, tz, 'asphalt_overhead', 1.0, 1.12, yaw, {
-          minPeerDist: 26.0,
+          minPeerDist: 20.0,
           stage: 'highway_dressing',
         })
       ) {
         gantryCount++;
       }
-    } else if (lanternCount < 8 && (lanternCount < 3 || rng.next() < 0.35)) {
+    } else if (lanternCount < 10 && (lanternCount < 4 || rng.next() < 0.35)) {
       if (
         tryPlaceDressingProp(ctx, pHwLantern, tx, tz, 'asphalt_overhead', 0.98, 1.1, yaw, {
           minPeerDist: 22.0,
@@ -970,10 +987,11 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
           ) {
             distLanternCount++;
           }
-        } else if (crosswalkCount < 12) {
+        } else if (crosswalkCount < 16) {
+          const overheadType = crosswalkCount % 2 === 0 ? pHwGantry : pCrosswalk;
           if (
-            tryPlaceDressingProp(ctx, pCrosswalk, tx, tz, 'asphalt_overhead', 0.98, 1.08, yaw, {
-              minPeerDist: 18.0,
+            tryPlaceDressingProp(ctx, overheadType, tx, tz, 'asphalt_overhead', 0.98, 1.08, yaw, {
+              minPeerDist: 16.0,
               stage: 'highway_dressing',
             })
           ) {
@@ -1014,7 +1032,15 @@ export function populateHighwayAndBridgeDressing(ctx: VignettePlacementContext):
         if (placedLamp) break;
       }
 
-      const signType = ji % 2 === 0 ? pHwSignMast : pAltSign;
+      const signType = solarpunk
+        ? ji % 2 === 0
+          ? pHwSignMast
+          : pAltSign
+        : ji % 3 === 0
+          ? 'holoBillboard'
+          : ji % 3 === 1
+            ? pHwSignMast
+            : pAltSign;
       let placedSign = false;
       for (const side of [-1, 1]) {
         for (const lat of [2, 3]) {

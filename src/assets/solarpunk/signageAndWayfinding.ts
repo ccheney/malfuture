@@ -105,12 +105,15 @@ export const SIGNAGE_WAYFINDING_LIGHT_EMITTERS: Record<string, CityLightEmitter>
 
 export const SIGNAGE_WAYFINDING_SIGNAGE_MOUNTS: Record<string, Wave7SignageMount[]> = {
   spCivicMosaicArch: [
-    { x: 0, y: 2.66, z: 0.24, w: 1.64, h: 0.38, yaw: 0, slotType: 'marquee' },
-    { x: 0, y: 2.66, z: -0.24, w: 1.64, h: 0.38, yaw: Math.PI, slotType: 'marquee' },
+    { x: 0, y: 2.66, z: 0.24, w: 1.64, h: 0.44, yaw: 0, slotType: 'billboard' },
+    { x: 0, y: 2.66, z: -0.24, w: 1.64, h: 0.44, yaw: Math.PI, slotType: 'billboard' },
   ],
   spBotanicalSignpost: [{ x: 0.36, y: 1.88, z: 0.14, w: 0.96, h: 0.28, yaw: 0, slotType: 'highway' }],
   spSundialTotem: [{ x: 0, y: 1.32, z: 0.42, w: 0.56, h: 0.56, yaw: 0, slotType: 'monument' }],
-  spNoticeBoard: [{ x: 0, y: 1.24, z: 0.16, w: 1.24, h: 0.64, yaw: 0, slotType: 'news' }],
+  spNoticeBoard: [
+    { x: 0, y: 1.24, z: 0.16, w: 1.24, h: 0.64, yaw: 0, slotType: 'billboard' },
+    { x: 0, y: 1.24, z: -0.16, w: 1.24, h: 0.64, yaw: Math.PI, slotType: 'billboard' },
+  ],
 };
 
 export function buildSolarpunkSignageAndWayfindingProps({

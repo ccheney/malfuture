@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    <radialGradient id="px-bg" cx="44%" cy="50%" r="52%">
+      <stop offset="0%" stop-color="#082252"/>
+      <stop offset="48%" stop-color="#020818"/>
+      <stop offset="100%" stop-color="#000104"/>
+    </radialGradient>
+    <linearGradient id="px-body-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60c8ff"/>
+      <stop offset="48%" stop-color="#2c92ff"/>
+      <stop offset="100%" stop-color="#1c6cff"/>
+    </linearGradient>
+    <linearGradient id="px-ghost-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#48b8ff"/>
+      <stop offset="100%" stop-color="#1b74ff"/>
+    </linearGradient>
+    <clipPath id="px-ghost-clip">
+      <path d="M 164 40 C 136 42 120 56 114 78 L 108 94 L 116 104 L 94 136 L 112 140 L 108 151 L 118 155 L 110 164 L 118 172 L 110 192 C 110 206 122 214 140 214 L 190 214 L 190 40 Z"/>
+    </clipPath>
+    <clipPath id="px-inner-clip">
+      <path d="M 202 40 C 174 42 158 56 152 78 L 146 94 L 154 104 L 132 136 L 150 140 L 146 151 L 156 155 L 148 164 L 156 172 L 148 192 C 148 206 160 214 178 214 L 234 214 V 144 H 282 Q 304 144 304 122 V 62 Q 304 40 282 40 Z M 234 78 H 264 V 106 H 234 Z" clip-rule="evenodd"/>
+    </clipPath>
+    
+    <filter id="px-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="7.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.88"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="px-crt" width="2.6" height="2.8" patternUnits="userSpaceOnUse">
+      <rect width="2.6" height="1.15" fill="#000" fill-opacity="0.36"/>
+      <rect width="0.9" height="2.8" fill="#000" fill-opacity="0.22"/>
+    </pattern>
+    
+    <pattern id="px-scan" width="4" height="2.8" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1.23" fill="#000000" fill-opacity="0.25"/>
+    </pattern>
+  </defs>
+
+  <rect width="512" height="256" fill="url(#px-bg)"/>
+
+  <g filter="url(#px-glow)">
+    <g clip-path="url(#px-ghost-clip)">
+      <rect x="88" y="41" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="45.2" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="49.4" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="53.6" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="57.8" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="62" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="66.2" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="70.4" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="74.6" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="78.8" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="83" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="87.2" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="91.4" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="95.6" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="99.8" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="104" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="108.2" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="112.4" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="116.6" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="120.8" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="125" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="129.2" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="133.4" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="137.6" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="141.8" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="146" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="150.2" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="154.4" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="158.6" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="162.8" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="167" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="171.2" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="175.4" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="179.6" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="183.8" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="188" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="192.2" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="196.4" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="200.6" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="204.8" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="209" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <rect x="88" y="213.2" width="112" height="2.35" fill="url(#px-ghost-grad)"/>
+      <path d="M 116 96 L 146 96 L 142 112 L 122 112 Z" fill="#030d24" fill-opacity="0.88"/>
+      <path d="M 112 154 L 142 154 L 138 161 L 116 161 Z" fill="#05173c" fill-opacity="0.72"/>
+    </g>
+  </g>
+
+  <g filter="url(#px-glow)">
+    <path d="M 202 40 C 174 42 158 56 152 78 L 146 94 L 154 104 L 132 136 L 150 140 L 146 151 L 156 155 L 148 164 L 156 172 L 148 192 C 148 206 160 214 178 214 L 234 214 V 144 H 282 Q 304 144 304 122 V 62 Q 304 40 282 40 Z M 234 78 H 264 V 106 H 234 Z" fill="url(#px-body-grad)" fill-rule="evenodd"/>
+    <g clip-path="url(#px-inner-clip)">
+      <path d="M 130 40 H 188 C 176 92 178 158 190 214 H 130 Z" fill="#0d388a" fill-opacity="0.26"/>
+      <path d="M 156 96 C 170 94 188 97 196 106 C 186 113 166 113 158 108 Z" fill="#051842" fill-opacity="0.9"/>
+      <path d="M 146 139 L 172 141 L 166 146 L 148 144 Z" fill="#061e52" fill-opacity="0.72"/>
+      <path d="M 152 156 C 166 155 178 158 184 164 L 178 166 C 170 162 160 161 150 162 Z" fill="#051842" fill-opacity="0.82"/>
+      <rect x="120" y="36" width="194" height="184" fill="url(#px-crt)"/>
+    </g>
+  </g>
+
+  <g filter="url(#px-glow)">
+    <path d="M 244 168 H 260.12 Q 266.5 168 266.5 174.38 V 176.12 Q 266.5 182.5 260.12 182.5 H 250.2 V 193 H 244 Z M 251.99 173.46 H 258.82 Q 260.61 173.46 260.61 175.25 V 175.25 Q 260.61 177.04 258.82 177.04 H 251.99 Q 250.2 177.04 250.2 175.25 V 175.25 Q 250.2 173.46 251.99 173.46 Z M 275.1 168 H 286.8 Q 292.2 168 292.2 173.4 V 187.6 Q 292.2 193 286.8 193 H 275.1 Q 269.7 193 269.7 187.6 V 173.4 Q 269.7 168 275.1 168 Z M 277.4 174.2 H 284.5 Q 286 174.2 286 175.7 V 185.3 Q 286 186.8 284.5 186.8 H 277.4 Q 275.9 186.8 275.9 185.3 V 175.7 Q 275.9 174.2 277.4 174.2 Z M 295.4 168 H 311.52 Q 317.9 168 317.9 174.38 V 176.12 Q 317.9 182.5 311.52 182.5 H 301.6 V 193 H 295.4 Z M 303.39 173.46 H 310.22 Q 312.01 173.46 312.01 175.25 V 175.25 Q 312.01 177.04 310.22 177.04 H 303.39 Q 301.6 177.04 301.6 175.25 V 175.25 Q 301.6 173.46 303.39 173.46 Z M 321.1 168 H 327.3 V 185.3 Q 327.3 186.8 328.8 186.8 H 335.9 Q 337.4 186.8 337.4 185.3 V 168 H 343.6 V 187.6 Q 343.6 193 338.2 193 H 326.5 Q 321.1 193 321.1 187.6 Z M 346.8 168 H 353 V 186.8 H 369.3 V 193 H 346.8 Z M 372.78 168 H 379.72 V 193 H 372.78 Z M 383.2 168 H 390.14 L 394.45 177.9 L 398.76 168 H 405.7 L 398.06 180.5 L 405.7 193 H 398.76 L 394.45 183.1 L 390.14 193 H 383.2 L 390.84 180.5 Z" fill="url(#px-body-grad)" fill-rule="evenodd"/>
+    <path d="M 244 168 H 260.12 Q 266.5 168 266.5 174.38 V 176.12 Q 266.5 182.5 260.12 182.5 H 250.2 V 193 H 244 Z M 251.99 173.46 H 258.82 Q 260.61 173.46 260.61 175.25 V 175.25 Q 260.61 177.04 258.82 177.04 H 251.99 Q 250.2 177.04 250.2 175.25 V 175.25 Q 250.2 173.46 251.99 173.46 Z M 275.1 168 H 286.8 Q 292.2 168 292.2 173.4 V 187.6 Q 292.2 193 286.8 193 H 275.1 Q 269.7 193 269.7 187.6 V 173.4 Q 269.7 168 275.1 168 Z M 277.4 174.2 H 284.5 Q 286 174.2 286 175.7 V 185.3 Q 286 186.8 284.5 186.8 H 277.4 Q 275.9 186.8 275.9 185.3 V 175.7 Q 275.9 174.2 277.4 174.2 Z M 295.4 168 H 311.52 Q 317.9 168 317.9 174.38 V 176.12 Q 317.9 182.5 311.52 182.5 H 301.6 V 193 H 295.4 Z M 303.39 173.46 H 310.22 Q 312.01 173.46 312.01 175.25 V 175.25 Q 312.01 177.04 310.22 177.04 H 303.39 Q 301.6 177.04 301.6 175.25 V 175.25 Q 301.6 173.46 303.39 173.46 Z M 321.1 168 H 327.3 V 185.3 Q 327.3 186.8 328.8 186.8 H 335.9 Q 337.4 186.8 337.4 185.3 V 168 H 343.6 V 187.6 Q 343.6 193 338.2 193 H 326.5 Q 321.1 193 321.1 187.6 Z M 346.8 168 H 353 V 186.8 H 369.3 V 193 H 346.8 Z M 372.78 168 H 379.72 V 193 H 372.78 Z M 383.2 168 H 390.14 L 394.45 177.9 L 398.76 168 H 405.7 L 398.06 180.5 L 405.7 193 H 398.76 L 394.45 183.1 L 390.14 193 H 383.2 L 390.84 180.5 Z" fill="url(#px-scan)" fill-rule="evenodd"/>
+    <text x="244" y="208" font-family="'Arial', 'Helvetica Neue', sans-serif" font-size="8.6" font-weight="600" letter-spacing="0.45" fill="#6ec2ff">CIVILIAN NETWORK / SOCIAL DATA SYSTEMS</text>
+  </g>
+</svg>

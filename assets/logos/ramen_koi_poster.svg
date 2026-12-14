@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b22-void" cx="50%" cy="50%" r="62%">
+      <stop offset="0%" stop-color="#420c1c" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#420c1c" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b22-redkoi" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe848"/>
+      <stop offset="50%" stop-color="#ff4c24"/>
+      <stop offset="100%" stop-color="#ff1a68"/>
+    </linearGradient>
+    <linearGradient id="b22-cyankoi" x1="100%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="48%" stop-color="#3cf6ff"/>
+      <stop offset="100%" stop-color="#1858ff"/>
+    </linearGradient>
+    
+    <pattern id="b22-smask-pat" width="8" height="4" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.32" fill="#ffffff"/>
+    </pattern>
+    <mask id="b22-smask">
+      <rect width="512" height="256" fill="url(#b22-smask-pat)"/>
+    </mask>
+    
+    <filter id="b22-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b22-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.32"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.21"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#020306"/>
+  <rect width="512" height="256" fill="url(#b22-void)"/>
+  <g><circle cx="0" cy="256" r="34" fill="none" stroke="#36f4ff" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="0" cy="256" r="20" fill="none" stroke="#ff5238" stroke-opacity="0.28" stroke-width="1.4"/><circle cx="64" cy="256" r="34" fill="none" stroke="#36f4ff" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="64" cy="256" r="20" fill="none" stroke="#ff5238" stroke-opacity="0.28" stroke-width="1.4"/><circle cx="128" cy="256" r="34" fill="none" stroke="#36f4ff" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="128" cy="256" r="20" fill="none" stroke="#ff5238" stroke-opacity="0.28" stroke-width="1.4"/><circle cx="192" cy="256" r="34" fill="none" stroke="#36f4ff" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="192" cy="256" r="20" fill="none" stroke="#ff5238" stroke-opacity="0.28" stroke-width="1.4"/><circle cx="256" cy="256" r="34" fill="none" stroke="#36f4ff" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="256" cy="256" r="20" fill="none" stroke="#ff5238" stroke-opacity="0.28" stroke-width="1.4"/><circle cx="320" cy="256" r="34" fill="none" stroke="#36f4ff" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="320" cy="256" r="20" fill="none" stroke="#ff5238" stroke-opacity="0.28" stroke-width="1.4"/><circle cx="384" cy="256" r="34" fill="none" stroke="#36f4ff" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="384" cy="256" r="20" fill="none" stroke="#ff5238" stroke-opacity="0.28" stroke-width="1.4"/><circle cx="448" cy="256" r="34" fill="none" stroke="#36f4ff" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="448" cy="256" r="20" fill="none" stroke="#ff5238" stroke-opacity="0.28" stroke-width="1.4"/><circle cx="512" cy="256" r="34" fill="none" stroke="#36f4ff" stroke-opacity="0.34" stroke-width="1.6"/><circle cx="512" cy="256" r="20" fill="none" stroke="#ff5238" stroke-opacity="0.28" stroke-width="1.4"/></g>
+  <g filter="url(#b22-cg)">
+    <circle cx="256" cy="128" r="52" fill="none" stroke="#36f4ff" stroke-opacity="0.45" stroke-width="1.6" stroke-dasharray="22 14"/><circle cx="256" cy="128" r="78" fill="none" stroke="#ff3858" stroke-opacity="0.37" stroke-width="1.6" stroke-dasharray="22 14"/><circle cx="256" cy="128" r="106" fill="none" stroke="#36f4ff" stroke-opacity="0.29" stroke-width="1.6" stroke-dasharray="22 14"/><circle cx="256" cy="128" r="136" fill="none" stroke="#ff3858" stroke-opacity="0.21" stroke-width="1.6" stroke-dasharray="22 14"/>
+    <!-- Sweeping Crimson-Gold Koi curving across top arc -->
+    <path d="M 114 114 C 134 42 264 26 352 72 C 378 86 392 104 414 96 C 398 118 394 128 418 144 C 374 136 352 116 322 102 C 254 70 174 86 146 130 Z" fill="url(#b22-redkoi)" mask="url(#b22-smask)"/>
+    <path d="M 114 114 C 134 42 264 26 352 72 C 378 86 392 104 414 96 C 398 118 394 128 418 144 C 374 136 352 116 322 102 C 254 70 174 86 146 130 Z" fill="none" stroke="#ffe864" stroke-width="2.2"/>
+    <circle cx="152" cy="94" r="4.5" fill="#ffffff"/>
+    <!-- Twin Glacial-Cyan Koi curving symmetrically along bottom arc -->
+    <path d="M 398 142 C 378 214 248 230 160 184 C 134 170 120 152 98 160 C 114 138 118 128 94 112 C 138 120 160 140 190 154 C 258 186 338 170 366 126 Z" fill="url(#b22-cyankoi)" mask="url(#b22-smask)"/>
+    <path d="M 398 142 C 378 214 248 230 160 184 C 134 170 120 152 98 160 C 114 138 118 128 94 112 C 138 120 160 140 190 154 C 258 186 338 170 366 126 Z" fill="none" stroke="#98faff" stroke-width="2.2"/>
+    <circle cx="360" cy="162" r="4.5" fill="#ffffff"/>
+    <!-- Luminous golden-red sun core & crossing chopsticks -->
+    <circle cx="256" cy="128" r="24" fill="#ff2442" fill-opacity="0.72" stroke="#ffe852" stroke-width="2.4"/>
+    <line x1="176" y1="146" x2="346" y2="96" stroke="#ffe852" stroke-width="3.2" stroke-linecap="round"/>
+    <line x1="178" y1="158" x2="348" y2="112" stroke="#ffe852" stroke-width="3.2" stroke-linecap="round"/>
+  </g>
+  <rect width="512" height="256" fill="url(#b22-crt)"/>
+</svg>

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b19-void" cx="30%" cy="50%" r="56%">
+      <stop offset="0%" stop-color="#064e36" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#064e36" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <pattern id="b19-smask-pat" width="8" height="4.2" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.35" fill="#ffffff"/>
+    </pattern>
+    <mask id="b19-smask">
+      <rect width="512" height="256" fill="url(#b19-smask-pat)"/>
+    </mask>
+    
+    <filter id="b19-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.8" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.8" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.88"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b19-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#010302"/>
+  <rect width="512" height="256" fill="url(#b19-void)"/>
+  <!-- Scanline-carved monumental emerald spade split by a razor gold laser slash -->
+  <g filter="url(#b19-cg)">
+    <path d="M 142 36 C 142 36 62 108 62 152 C 62 184 88 200 112 194 C 124 191 132 184 136 178 C 134 202 124 218 108 228 H 176 C 160 218 150 202 148 178 C 152 184 160 191 172 194 C 196 200 222 184 222 152 C 222 108 142 36 142 36 Z" fill="#14f49c" mask="url(#b19-smask)"/>
+    <path d="M 142 36 C 142 36 62 108 62 152 C 62 184 88 200 112 194 C 124 191 132 184 136 178 C 134 202 124 218 108 228 H 176 C 160 218 150 202 148 178 C 152 184 160 191 172 194 C 196 200 222 184 222 152 C 222 108 142 36 142 36 Z" fill="none" stroke="#88ffd0" stroke-width="2.4"/>
+    <!-- Razor gold slash cutting cleanly across the spade and between OBSIDIAN / ACE -->
+    <line x1="22" y1="222" x2="490" y2="102" stroke="#ffe264" stroke-width="3.2"/>
+    <line x1="22" y1="228" x2="490" y2="108" stroke="#14f49c" stroke-opacity="0.45" stroke-width="1.2"/>
+  </g>
+  <g filter="url(#b19-cg)">
+    <text x="356" y="92" text-anchor="middle" font-family="'Georgia', serif" font-size="32" font-weight="700" letter-spacing="6" fill="#ffe678">OBSIDIAN</text>
+    <text x="356" y="168" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="48" font-weight="900" letter-spacing="14" fill="#ffffff">ACE</text>
+    <text x="356" y="212" text-anchor="middle" font-family="'Courier New', monospace" font-size="11" font-weight="700" letter-spacing="3.2" fill="#4effb8">PRIVATE ODDS · SECTOR 09</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b19-crt)"/>
+</svg>

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b48-void" cx="50%" cy="50%" r="58%">
+      <stop offset="0%" stop-color="#4c0a24" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#4c0a24" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="b48-s1"><rect x="0" y="0" width="512" height="114"/></clipPath>
+    <clipPath id="b48-s2"><rect x="0" y="114" width="512" height="36"/></clipPath>
+    <clipPath id="b48-s3"><rect x="0" y="150" width="512" height="106"/></clipPath>
+    
+    <pattern id="b48-smask-pat" width="8" height="3.8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.13" fill="#ffffff"/>
+    </pattern>
+    <mask id="b48-smask">
+      <rect width="512" height="256" fill="url(#b48-smask-pat)"/>
+    </mask>
+    
+    <filter id="b48-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-3.4" dy="-0.35" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="3.4" dy="0.35" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b48-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.36"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.23"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#020103"/>
+  <rect width="512" height="256" fill="url(#b48-void)"/>
+  <!-- VHS horizontal glitch bars -->
+  <rect x="0" y="114" width="512" height="2.5" fill="#32f6ff" fill-opacity="0.72"/>
+  <rect x="0" y="150" width="512" height="2.5" fill="#ff2058" fill-opacity="0.72"/>
+  <rect x="34" y="76" width="96" height="4" fill="#ff2058" fill-opacity="0.7"/>
+  <rect x="382" y="176" width="102" height="4" fill="#32f6ff" fill-opacity="0.7"/>
+  <!-- 3-slice VHS-torn scanline skull with massive RGB aberration -->
+  <g filter="url(#b48-cg)">
+    <g clip-path="url(#b48-s1)" transform="translate(0 0)">
+      <path d="M 256 26 C 324 26 364 68 360 124 C 358 152 340 166 322 178 L 314 226 H 198 L 190 178 C 172 166 154 152 152 124 C 148 68 188 26 256 26 Z" fill="#eaf8ff" mask="url(#b48-smask)"/>
+      <path d="M 256 26 C 324 26 364 68 360 124 C 358 152 340 166 322 178 L 314 226 H 198 L 190 178 C 172 166 154 152 152 124 C 148 68 188 26 256 26 Z" fill="none" stroke="#ffffff" stroke-width="3.2"/>
+      <polygon points="184,104 238,116 232,148 190,144" fill="#020103" stroke="#ff2454" stroke-width="3"/>
+      <polygon points="328,104 274,116 280,148 322,144" fill="#020103" stroke="#32f6ff" stroke-width="3"/>
+      <polygon points="256,144 270,174 242,174" fill="#020103" stroke="#ffffff" stroke-width="2.4"/>
+      <line x1="222" y1="194" x2="222" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <line x1="244" y1="194" x2="244" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <line x1="268" y1="194" x2="268" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <line x1="290" y1="194" x2="290" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <polyline points="256,28 256,64 234,82" fill="none" stroke="#52ff6e" stroke-width="2.4"/>
+      <polyline points="256,64 278,82" fill="none" stroke="#52ff6e" stroke-width="2.4"/>
+    </g><g clip-path="url(#b48-s2)" transform="translate(14 0)">
+      <path d="M 256 26 C 324 26 364 68 360 124 C 358 152 340 166 322 178 L 314 226 H 198 L 190 178 C 172 166 154 152 152 124 C 148 68 188 26 256 26 Z" fill="#eaf8ff" mask="url(#b48-smask)"/>
+      <path d="M 256 26 C 324 26 364 68 360 124 C 358 152 340 166 322 178 L 314 226 H 198 L 190 178 C 172 166 154 152 152 124 C 148 68 188 26 256 26 Z" fill="none" stroke="#ffffff" stroke-width="3.2"/>
+      <polygon points="184,104 238,116 232,148 190,144" fill="#020103" stroke="#ff2454" stroke-width="3"/>
+      <polygon points="328,104 274,116 280,148 322,144" fill="#020103" stroke="#32f6ff" stroke-width="3"/>
+      <polygon points="256,144 270,174 242,174" fill="#020103" stroke="#ffffff" stroke-width="2.4"/>
+      <line x1="222" y1="194" x2="222" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <line x1="244" y1="194" x2="244" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <line x1="268" y1="194" x2="268" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <line x1="290" y1="194" x2="290" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <polyline points="256,28 256,64 234,82" fill="none" stroke="#52ff6e" stroke-width="2.4"/>
+      <polyline points="256,64 278,82" fill="none" stroke="#52ff6e" stroke-width="2.4"/>
+    </g><g clip-path="url(#b48-s3)" transform="translate(-6 0)">
+      <path d="M 256 26 C 324 26 364 68 360 124 C 358 152 340 166 322 178 L 314 226 H 198 L 190 178 C 172 166 154 152 152 124 C 148 68 188 26 256 26 Z" fill="#eaf8ff" mask="url(#b48-smask)"/>
+      <path d="M 256 26 C 324 26 364 68 360 124 C 358 152 340 166 322 178 L 314 226 H 198 L 190 178 C 172 166 154 152 152 124 C 148 68 188 26 256 26 Z" fill="none" stroke="#ffffff" stroke-width="3.2"/>
+      <polygon points="184,104 238,116 232,148 190,144" fill="#020103" stroke="#ff2454" stroke-width="3"/>
+      <polygon points="328,104 274,116 280,148 322,144" fill="#020103" stroke="#32f6ff" stroke-width="3"/>
+      <polygon points="256,144 270,174 242,174" fill="#020103" stroke="#ffffff" stroke-width="2.4"/>
+      <line x1="222" y1="194" x2="222" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <line x1="244" y1="194" x2="244" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <line x1="268" y1="194" x2="268" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <line x1="290" y1="194" x2="290" y2="226" stroke="#020103" stroke-width="4.5"/>
+      <polyline points="256,28 256,64 234,82" fill="none" stroke="#52ff6e" stroke-width="2.4"/>
+      <polyline points="256,64 278,82" fill="none" stroke="#52ff6e" stroke-width="2.4"/>
+    </g>
+  </g>
+  <rect width="512" height="256" fill="url(#b48-crt)"/>
+</svg>

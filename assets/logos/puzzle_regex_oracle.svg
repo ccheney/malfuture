@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b71-void" cx="50%" cy="50%" r="56%">
+      <stop offset="0%" stop-color="#3a0e78" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#3a0e78" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b71-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.8" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.8" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b71-hbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="26 1" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.45"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b71-crt" width="2.8" height="2.8" patternUnits="userSpaceOnUse">
+      <rect width="2.8" height="1.06" fill="#000000" fill-opacity="0.4"/>
+      <rect width="0.78" height="2.8" fill="#000000" fill-opacity="0.26"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#020105"/>
+  <rect width="512" height="256" fill="url(#b71-void)"/>
+  <g><circle cx="256" cy="128" r="64" fill="none" stroke="#9848ff" stroke-opacity="0.24" stroke-width="1.2" stroke-dasharray="10 11"/><circle cx="256" cy="128" r="92" fill="none" stroke="#9848ff" stroke-opacity="0.2" stroke-width="1.2" stroke-dasharray="15 11"/><circle cx="256" cy="128" r="126" fill="none" stroke="#9848ff" stroke-opacity="0.16" stroke-width="1.2" stroke-dasharray="20 11"/><circle cx="256" cy="128" r="168" fill="none" stroke="#9848ff" stroke-opacity="0.12" stroke-width="1.2" stroke-dasharray="25 11"/></g>
+  <!-- Pure haunting mathematical regex floating in open void -->
+  <text x="256" y="132" text-anchor="middle" font-family="'Courier New', monospace" font-size="31" font-weight="700" fill="#58f4ff" filter="url(#b71-hbleed)">^1?$|^(11+?)\1+$</text>
+  <g filter="url(#b71-cg)" font-family="'Courier New', monospace">
+    <text x="256" y="132" text-anchor="middle" font-size="31" font-weight="700" letter-spacing="1" fill="#ffffff">^1?$|^(11+?)\1+$</text>
+    <text x="256" y="196" text-anchor="middle" font-size="12" font-weight="700" letter-spacing="4" fill="#58f4ff">IF FALSE --&gt; //PRIMES.SYS</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b71-crt)"/>
+</svg>

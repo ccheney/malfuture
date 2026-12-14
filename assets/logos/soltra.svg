@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    <radialGradient id="st-bg" cx="50%" cy="50%" r="54%">
+      <stop offset="0%" stop-color="#1e1004"/>
+      <stop offset="56%" stop-color="#070301"/>
+      <stop offset="100%" stop-color="#010100"/>
+    </radialGradient>
+    <linearGradient id="st-arrow-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff260c"/>
+      <stop offset="48%" stop-color="#ff7410"/>
+      <stop offset="100%" stop-color="#ffe028"/>
+    </linearGradient>
+    <linearGradient id="st-bar-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff9c14"/>
+      <stop offset="55%" stop-color="#ffd424"/>
+      <stop offset="100%" stop-color="#ffaa16"/>
+    </linearGradient>
+    
+    <filter id="st-warm-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.6" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="8.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="st-txt-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="6.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.82"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="st-vscan" width="2.4" height="3" patternUnits="userSpaceOnUse">
+      <rect width="2.4" height="1.15" fill="#000" fill-opacity="0.25"/>
+      <rect width="0.9" height="3" fill="#000" fill-opacity="0.15"/>
+    </pattern>
+  </defs>
+
+  <rect width="512" height="256" fill="url(#st-bg)"/>
+
+  <g transform="rotate(-6.2 256 128)">
+    <g filter="url(#st-warm-glow)">
+      <path d="M 64 150 C 104 172 162 174 218 148 L 216 141 L 234 143 L 223 162 L 219 156 C 162 184 102 184 64 153 Z" fill="url(#st-arrow-grad)"/>
+      <path d="M 64 150 C 104 172 162 174 218 148 L 216 141 L 234 143 L 223 162 L 219 156 C 162 184 102 184 64 153 Z" fill="url(#st-vscan)"/>
+    </g>
+
+    <g filter="url(#st-warm-glow)">
+      <polygon points="240,142 426,142 423.4,146.1 237.4,146.1" fill="url(#st-bar-grad)"/>
+      <polygon points="237.8,148.4 422.3,148.4 419.7,152.5 235.2,152.5" fill="url(#st-bar-grad)"/>
+      <polygon points="235.6,154.8 418.6,154.8 416,158.9 233,158.9" fill="url(#st-bar-grad)"/>
+      <polygon points="233.4,161.2 414.9,161.2 412.3,165.3 230.8,165.3" fill="url(#st-bar-grad)"/>
+    </g>
+
+    <g transform="translate(36, 0) skewX(-18)">
+      <path d="M 134 98.56 V 95.44 Q 134 84 122.56 84 H 93.44 Q 82 84 82 95.44 V 110.44 Q 82 116.16 93.44 116.16 H 115.45 Q 120.6 116.16 120.6 121.31 V 117.45 Q 120.6 122.6 115.45 122.6 H 100.55 Q 95.4 122.6 95.4 117.45 V 121.44 H 82 V 124.56 Q 82 136 93.44 136 H 122.56 Q 134 136 134 124.56 V 109.56 Q 134 103.84 122.56 103.84 H 100.55 Q 95.4 103.84 95.4 98.69 V 102.55 Q 95.4 97.4 100.55 97.4 H 115.45 Q 120.6 97.4 120.6 102.55 V 98.56 Z M 153.68 84 H 180.72 Q 193.2 84 193.2 96.48 V 123.52 Q 193.2 136 180.72 136 H 153.68 Q 141.2 136 141.2 123.52 V 96.48 Q 141.2 84 153.68 84 Z M 157.43 97.4 H 176.97 Q 179.8 97.4 179.8 100.23 V 119.77 Q 179.8 122.6 176.97 122.6 H 157.43 Q 154.6 122.6 154.6 119.77 V 100.23 Q 154.6 97.4 157.43 97.4 Z M 200.4 84 H 213.8 V 122.6 H 252.4 V 136 H 200.4 Z M 248.6 84 H 300.6 V 97.4 H 281.57 V 136 H 267.63 V 97.4 H 248.6 Z M 305.8 84 H 344.99 Q 357.8 84 357.8 96.81 V 100.31 Q 357.8 113.12 350.11 113.12 L 357.8 136 H 342.39 L 333.68 113.12 H 319.2 V 136 H 305.8 Z M 321.97 95.79 H 342.3 Q 345.07 95.79 345.07 98.56 V 98.56 Q 345.07 101.33 342.3 101.33 H 321.97 Q 319.2 101.33 319.2 98.56 V 98.56 Q 319.2 95.79 321.97 95.79 Z M 383.29 84 H 398.7 L 417 136 H 402.53 L 396.29 128.03 H 385.71 L 379.47 136 H 365 Z M 389.5 99.81 H 392.5 L 397.18 116.24 H 384.82 Z" transform="translate(-2.4, 0.8)" fill="#ff6614" fill-opacity="0.7" fill-rule="evenodd"/>
+      <path d="M 134 98.56 V 95.44 Q 134 84 122.56 84 H 93.44 Q 82 84 82 95.44 V 110.44 Q 82 116.16 93.44 116.16 H 115.45 Q 120.6 116.16 120.6 121.31 V 117.45 Q 120.6 122.6 115.45 122.6 H 100.55 Q 95.4 122.6 95.4 117.45 V 121.44 H 82 V 124.56 Q 82 136 93.44 136 H 122.56 Q 134 136 134 124.56 V 109.56 Q 134 103.84 122.56 103.84 H 100.55 Q 95.4 103.84 95.4 98.69 V 102.55 Q 95.4 97.4 100.55 97.4 H 115.45 Q 120.6 97.4 120.6 102.55 V 98.56 Z M 153.68 84 H 180.72 Q 193.2 84 193.2 96.48 V 123.52 Q 193.2 136 180.72 136 H 153.68 Q 141.2 136 141.2 123.52 V 96.48 Q 141.2 84 153.68 84 Z M 157.43 97.4 H 176.97 Q 179.8 97.4 179.8 100.23 V 119.77 Q 179.8 122.6 176.97 122.6 H 157.43 Q 154.6 122.6 154.6 119.77 V 100.23 Q 154.6 97.4 157.43 97.4 Z M 200.4 84 H 213.8 V 122.6 H 252.4 V 136 H 200.4 Z M 248.6 84 H 300.6 V 97.4 H 281.57 V 136 H 267.63 V 97.4 H 248.6 Z M 305.8 84 H 344.99 Q 357.8 84 357.8 96.81 V 100.31 Q 357.8 113.12 350.11 113.12 L 357.8 136 H 342.39 L 333.68 113.12 H 319.2 V 136 H 305.8 Z M 321.97 95.79 H 342.3 Q 345.07 95.79 345.07 98.56 V 98.56 Q 345.07 101.33 342.3 101.33 H 321.97 Q 319.2 101.33 319.2 98.56 V 98.56 Q 319.2 95.79 321.97 95.79 Z M 383.29 84 H 398.7 L 417 136 H 402.53 L 396.29 128.03 H 385.71 L 379.47 136 H 365 Z M 389.5 99.81 H 392.5 L 397.18 116.24 H 384.82 Z" transform="translate(2.4, -0.8)" fill="#28e4ff" fill-opacity="0.7" fill-rule="evenodd"/>
+      <g filter="url(#st-txt-glow)">
+        <path d="M 134 98.56 V 95.44 Q 134 84 122.56 84 H 93.44 Q 82 84 82 95.44 V 110.44 Q 82 116.16 93.44 116.16 H 115.45 Q 120.6 116.16 120.6 121.31 V 117.45 Q 120.6 122.6 115.45 122.6 H 100.55 Q 95.4 122.6 95.4 117.45 V 121.44 H 82 V 124.56 Q 82 136 93.44 136 H 122.56 Q 134 136 134 124.56 V 109.56 Q 134 103.84 122.56 103.84 H 100.55 Q 95.4 103.84 95.4 98.69 V 102.55 Q 95.4 97.4 100.55 97.4 H 115.45 Q 120.6 97.4 120.6 102.55 V 98.56 Z M 153.68 84 H 180.72 Q 193.2 84 193.2 96.48 V 123.52 Q 193.2 136 180.72 136 H 153.68 Q 141.2 136 141.2 123.52 V 96.48 Q 141.2 84 153.68 84 Z M 157.43 97.4 H 176.97 Q 179.8 97.4 179.8 100.23 V 119.77 Q 179.8 122.6 176.97 122.6 H 157.43 Q 154.6 122.6 154.6 119.77 V 100.23 Q 154.6 97.4 157.43 97.4 Z M 200.4 84 H 213.8 V 122.6 H 252.4 V 136 H 200.4 Z M 248.6 84 H 300.6 V 97.4 H 281.57 V 136 H 267.63 V 97.4 H 248.6 Z M 305.8 84 H 344.99 Q 357.8 84 357.8 96.81 V 100.31 Q 357.8 113.12 350.11 113.12 L 357.8 136 H 342.39 L 333.68 113.12 H 319.2 V 136 H 305.8 Z M 321.97 95.79 H 342.3 Q 345.07 95.79 345.07 98.56 V 98.56 Q 345.07 101.33 342.3 101.33 H 321.97 Q 319.2 101.33 319.2 98.56 V 98.56 Q 319.2 95.79 321.97 95.79 Z M 383.29 84 H 398.7 L 417 136 H 402.53 L 396.29 128.03 H 385.71 L 379.47 136 H 365 Z M 389.5 99.81 H 392.5 L 397.18 116.24 H 384.82 Z" fill="#ffffff" fill-rule="evenodd"/>
+      </g>
+    </g>
+
+    <g filter="url(#st-txt-glow)">
+      <text x="326" y="182" text-anchor="middle" font-family="'Arial', 'Helvetica Neue', sans-serif" font-size="11.2" font-weight="700" font-style="italic" letter-spacing="1.0" fill="#eef9ff">WORLD DISTRIBUTION GROUP</text>
+    </g>
+  </g>
+</svg>

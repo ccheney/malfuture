@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    <radialGradient id="vx-bg" cx="50%" cy="52%" r="52%">
+      <stop offset="0%" stop-color="#0d3416"/>
+      <stop offset="44%" stop-color="#041207"/>
+      <stop offset="100%" stop-color="#010202"/>
+    </radialGradient>
+    <linearGradient id="vx-liz-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38e858"/>
+      <stop offset="55%" stop-color="#6cff88"/>
+      <stop offset="100%" stop-color="#4aff6e"/>
+    </linearGradient>
+    <linearGradient id="vx-txt-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#b4ffc2"/>
+      <stop offset="48%" stop-color="#6cff86"/>
+      <stop offset="100%" stop-color="#40e662"/>
+    </linearGradient>
+    <clipPath id="vx-liz-clip">
+      <path d="M 96 128 L 114 96 C 122 83 142 75 170 72 C 202 68 242 66 286 63 C 298 62 308 59 316 54 C 312 63 302 70 286 73 C 248 79 204 79 168 85 C 158 87 156 91 168 91 C 198 90 236 85 268 86 C 292 87 308 93 324 91 C 334 89 342 82 356 82 C 368 82 376 86 386 87 C 398 88 410 85 418 89 C 421 91 419 96 413 98 L 404 97 L 400 100 L 392 98 L 386 101 L 372 100 C 362 100 356 102 356 104 C 356 106 362 108 374 108 L 396 108 L 408 106 L 414 110 L 406 116 C 394 120 374 120 354 119 L 344 121 L 408 121 L 412 128 Z"/>
+    </clipPath>
+    
+    <filter id="vx-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.6" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="8.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="vx-eye-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.4" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.95"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="vx-scan" width="4" height="3.2" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1.41" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+
+  <rect width="512" height="256" fill="url(#vx-bg)"/>
+
+  <g filter="url(#vx-glow)">
+    <g clip-path="url(#vx-liz-clip)">
+      <rect x="82" y="52" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="56.3" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="60.6" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="64.9" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="69.2" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="73.5" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="77.8" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="82.1" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="86.4" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="90.7" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="95" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="99.3" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="103.6" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="107.9" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="112.2" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="116.5" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="120.8" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="125.1" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+      <rect x="82" y="129.4" width="356" height="2.75" fill="url(#vx-liz-grad)"/>
+    </g>
+    <polygon points="354,88 367,88 364,92 352,92" fill="#ff1e2e" filter="url(#vx-eye-glow)"/>
+    <rect x="356" y="89" width="7" height="1.6" fill="#ff9ca4"/>
+  </g>
+
+  <g filter="url(#vx-glow)">
+    <g transform="translate(26, 0) skewX(-17)">
+      <path d="M 88 136 H 98.53 L 109.25 167.19 L 119.97 136 H 130.5 L 114.51 178 H 103.99 Z M 151.54 136 H 162.35 L 178.2 178 H 168.05 L 162.95 170.31 H 150.95 L 145.85 178 H 135.7 Z M 155.45 147.09 H 158.45 L 163.15 162.04 H 150.75 Z M 183.4 136 H 215.55 Q 225.9 136 225.9 146.35 V 149.17 Q 225.9 159.52 219.69 159.52 L 225.9 178 H 215.09 L 208.98 159.52 H 192.8 V 178 H 183.4 Z M 196.29 144.27 H 213.48 Q 216.97 144.27 216.97 147.76 V 147.76 Q 216.97 151.25 213.48 151.25 H 196.29 Q 192.8 151.25 192.8 147.76 V 147.76 Q 192.8 144.27 196.29 144.27 Z M 246.94 136 H 257.75 L 273.6 178 H 263.45 L 258.35 170.31 H 246.35 L 241.25 178 H 231.1 Z M 250.85 147.09 H 253.85 L 258.55 162.04 H 246.15 Z M 278.8 136 H 289.07 L 312.37 166.24 V 136 H 321.3 V 178 H 311.03 L 287.73 147.76 V 178 H 278.8 Z M 326.5 136 H 369 V 145.4 H 335.9 V 152.68 H 364.75 V 161.32 H 335.9 V 168.6 H 369 V 178 H 326.5 Z M 374.2 136 H 384.73 L 395.45 153.05 L 406.17 136 H 416.7 L 400.92 157 L 416.7 178 H 406.17 L 395.45 160.95 L 384.73 178 H 374.2 L 389.98 157 Z" fill="url(#vx-txt-grad)" fill-rule="evenodd"/>
+      <path d="M 88 136 H 98.53 L 109.25 167.19 L 119.97 136 H 130.5 L 114.51 178 H 103.99 Z M 151.54 136 H 162.35 L 178.2 178 H 168.05 L 162.95 170.31 H 150.95 L 145.85 178 H 135.7 Z M 155.45 147.09 H 158.45 L 163.15 162.04 H 150.75 Z M 183.4 136 H 215.55 Q 225.9 136 225.9 146.35 V 149.17 Q 225.9 159.52 219.69 159.52 L 225.9 178 H 215.09 L 208.98 159.52 H 192.8 V 178 H 183.4 Z M 196.29 144.27 H 213.48 Q 216.97 144.27 216.97 147.76 V 147.76 Q 216.97 151.25 213.48 151.25 H 196.29 Q 192.8 151.25 192.8 147.76 V 147.76 Q 192.8 144.27 196.29 144.27 Z M 246.94 136 H 257.75 L 273.6 178 H 263.45 L 258.35 170.31 H 246.35 L 241.25 178 H 231.1 Z M 250.85 147.09 H 253.85 L 258.55 162.04 H 246.15 Z M 278.8 136 H 289.07 L 312.37 166.24 V 136 H 321.3 V 178 H 311.03 L 287.73 147.76 V 178 H 278.8 Z M 326.5 136 H 369 V 145.4 H 335.9 V 152.68 H 364.75 V 161.32 H 335.9 V 168.6 H 369 V 178 H 326.5 Z M 374.2 136 H 384.73 L 395.45 153.05 L 406.17 136 H 416.7 L 400.92 157 L 416.7 178 H 406.17 L 395.45 160.95 L 384.73 178 H 374.2 L 389.98 157 Z" fill="url(#vx-scan)" fill-rule="evenodd"/>
+    </g>
+  </g>
+
+  <g filter="url(#vx-glow)">
+    <text x="256" y="196" text-anchor="middle" font-family="'Arial', 'Helvetica Neue', sans-serif" font-size="11.2" font-weight="700" font-style="italic" letter-spacing="1.4" fill="#6eff88">ENGINEERED BIOLOGY <tspan fill="#ff2638" font-weight="900">/</tspan> VARANEX GENETIC SYSTEMS</text>
+  </g>
+
+  <rect width="512" height="256" fill="url(#vx-scan)" opacity="0.42"/>
+</svg>

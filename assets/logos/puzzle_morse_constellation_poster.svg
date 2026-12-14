@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b36-void" cx="50%" cy="50%" r="62%">
+      <stop offset="0%" stop-color="#0a2a54" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#0a2a54" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b36-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.8" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.8" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b36-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.32"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.21"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#01030a"/>
+  <rect width="512" height="256" fill="url(#b36-void)"/>
+  <g filter="url(#b36-cg)">
+    <!-- Celestial declination arcs & concentric Morse-code cipher rings -->
+    <circle cx="256" cy="128" r="102" fill="none" stroke="#ffe458" stroke-width="3.2" stroke-dasharray="16 8 4 8 16 12 4 6"/>
+    <circle cx="256" cy="128" r="82" fill="none" stroke="#5ef4ff" stroke-opacity="0.42" stroke-width="1.4" stroke-dasharray="4 6"/>
+    <ellipse cx="256" cy="128" rx="198" ry="52" fill="none" stroke="#5ef4ff" stroke-opacity="0.34" stroke-width="1.4" transform="rotate(-14 256 128)"/>
+    <ellipse cx="256" cy="128" rx="198" ry="52" fill="none" stroke="#ff52b8" stroke-opacity="0.28" stroke-width="1.4" transform="rotate(16 256 128)"/>
+    <line x1="24" y1="128" x2="488" y2="128" stroke="#5ef4ff" stroke-opacity="0.2" stroke-width="1"/>
+    <line x1="256" y1="12" x2="256" y2="244" stroke="#5ef4ff" stroke-opacity="0.2" stroke-width="1"/>
+    <line x1="256" y1="128" x2="454.91" y2="156.57" stroke="#5ef4ff" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="8 4 2 4"/><circle cx="454.91" cy="156.57" r="4.8" fill="#ffe662"/><line x1="256" y1="128" x2="365.61" y2="184.85" stroke="#5ef4ff" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="2 5 10 4"/><circle cx="365.61" cy="184.85" r="3.2" fill="#ffffff"/><line x1="256" y1="128" x2="279.91" y2="192.79" stroke="#5ef4ff" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="8 4 2 4"/><circle cx="279.91" cy="192.79" r="3.2" fill="#ffffff"/><line x1="256" y1="128" x2="177.36" y2="213.19" stroke="#5ef4ff" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="2 5 10 4"/><circle cx="177.36" cy="213.19" r="4.8" fill="#ffe662"/><line x1="256" y1="128" x2="59.54" y2="188.17" stroke="#5ef4ff" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="8 4 2 4"/><circle cx="59.54" cy="188.17" r="3.2" fill="#ffffff"/><line x1="256" y1="128" x2="79.47" y2="117.31" stroke="#5ef4ff" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="2 5 10 4"/><circle cx="79.47" cy="117.31" r="3.2" fill="#ffffff"/><line x1="256" y1="128" x2="142.01" y2="83.71" stroke="#5ef4ff" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="8 4 2 4"/><circle cx="142.01" cy="83.71" r="4.8" fill="#ffe662"/><line x1="256" y1="128" x2="211.05" y2="63.91" stroke="#5ef4ff" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="2 5 10 4"/><circle cx="211.05" cy="63.91" r="3.2" fill="#ffffff"/><line x1="256" y1="128" x2="313.17" y2="26.66" stroke="#5ef4ff" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="8 4 2 4"/><circle cx="313.17" cy="26.66" r="3.2" fill="#ffffff"/><line x1="256" y1="128" x2="430.1" y2="60.36" stroke="#5ef4ff" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="2 5 10 4"/><circle cx="430.1" cy="60.36" r="4.8" fill="#ffe662"/><line x1="256" y1="128" x2="405.17" y2="109.74" stroke="#5ef4ff" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="8 4 2 4"/><circle cx="405.17" cy="109.74" r="3.2" fill="#ffffff"/>
+    <!-- Central blinding binary pulsar origin -->
+    <circle cx="256" cy="128" r="10" fill="#ffe662"/>
+    <circle cx="256" cy="128" r="4.5" fill="#ffffff"/>
+  </g>
+  <rect width="512" height="256" fill="url(#b36-crt)"/>
+</svg>

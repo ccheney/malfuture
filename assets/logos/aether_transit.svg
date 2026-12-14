@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b41-void" cx="45%" cy="50%" r="64%">
+      <stop offset="0%" stop-color="#083278" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#083278" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <pattern id="b41-smask-pat" width="8" height="3.6" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.09" fill="#ffffff"/>
+    </pattern>
+    <mask id="b41-smask">
+      <rect width="512" height="256" fill="url(#b41-smask-pat)"/>
+    </mask>
+    
+    <filter id="b41-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.4" dy="-0.3" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.4" dy="0.3" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b41-hbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="38 1.2" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.65"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b41-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#010510"/>
+  <rect width="512" height="256" fill="url(#b41-void)"/>
+  <!-- Blazing Shinkansen horizontal speed rails streaking across entire canvas -->
+  <g filter="url(#b41-hbleed)">
+    <polygon points="0,148 486,148 456,164 0,164" fill="#62ff48"/>
+    <polygon points="0,170 434,170 412,180 0,180" fill="#36e8ff"/>
+  </g>
+  <g filter="url(#b41-cg)">
+    <polygon points="0,148 476,148 448,162 0,162" fill="#62ff48" mask="url(#b41-smask)"/>
+    <polygon points="0,168 424,168 402,178 0,178" fill="#36e8ff"/>
+    <polygon points="0,184 360,184 344,190 0,190" fill="#ffffff" fill-opacity="0.82"/>
+    <!-- Aerodynamic bullet-train prow silhouette integrated cleanly on left -->
+    <path d="M 16 142 C 28 96 64 78 106 78 H 116 L 98 142 Z" fill="#ffffff"/>
+    <path d="M 40 116 C 48 98 66 90 92 90 H 104 L 98 116 Z" fill="#061a44"/>
+  </g>
+  <!-- Forward-leaning velocity wordmark MAGLINE -->
+  <g transform="skewX(-16) translate(38 0)" filter="url(#b41-cg)">
+    <path d="M 118 74 H 131.31 L 142.78 99.52 L 154.25 74 H 167.56 V 132 H 156.28 V 90.24 L 146.84 113.44 H 138.72 L 129.28 90.24 V 132 H 118 Z M 189.66 74 H 203.46 L 217.56 132 H 204.6 L 199.56 120.52 H 193.56 L 188.52 132 H 175.56 Z M 195.06 88.16 H 198.06 L 200.68 109.96 H 192.44 Z M 267.56 93.72 V 84.08 Q 267.56 74 257.48 74 H 235.64 Q 225.56 74 225.56 84.08 V 121.92 Q 225.56 132 235.64 132 H 257.48 Q 267.56 132 267.56 121.92 V 101.2 H 245.36 V 111.76 H 255.56 V 118.5 Q 255.56 120 254.06 120 H 239.06 Q 237.56 120 237.56 118.5 V 87.5 Q 237.56 86 239.06 86 H 254.06 Q 255.56 86 255.56 87.5 V 93.72 Z M 275.56 74 H 287.56 V 120 H 317.56 V 132 H 275.56 Z M 326.94 74 H 340.38 V 132 H 326.94 Z M 349.76 74 H 362.87 L 380.36 115.76 V 74 H 391.76 V 132 H 378.65 L 361.16 90.24 V 132 H 349.76 Z M 399.76 74 H 441.76 V 86 H 411.76 V 97.48 H 437.56 V 108.52 H 411.76 V 120 H 441.76 V 132 H 399.76 Z" fill="#0b3288" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-8 6)"/>
+    <path d="M 118 74 H 131.31 L 142.78 99.52 L 154.25 74 H 167.56 V 132 H 156.28 V 90.24 L 146.84 113.44 H 138.72 L 129.28 90.24 V 132 H 118 Z M 189.66 74 H 203.46 L 217.56 132 H 204.6 L 199.56 120.52 H 193.56 L 188.52 132 H 175.56 Z M 195.06 88.16 H 198.06 L 200.68 109.96 H 192.44 Z M 267.56 93.72 V 84.08 Q 267.56 74 257.48 74 H 235.64 Q 225.56 74 225.56 84.08 V 121.92 Q 225.56 132 235.64 132 H 257.48 Q 267.56 132 267.56 121.92 V 101.2 H 245.36 V 111.76 H 255.56 V 118.5 Q 255.56 120 254.06 120 H 239.06 Q 237.56 120 237.56 118.5 V 87.5 Q 237.56 86 239.06 86 H 254.06 Q 255.56 86 255.56 87.5 V 93.72 Z M 275.56 74 H 287.56 V 120 H 317.56 V 132 H 275.56 Z M 326.94 74 H 340.38 V 132 H 326.94 Z M 349.76 74 H 362.87 L 380.36 115.76 V 74 H 391.76 V 132 H 378.65 L 361.16 90.24 V 132 H 349.76 Z M 399.76 74 H 441.76 V 86 H 411.76 V 97.48 H 437.56 V 108.52 H 411.76 V 120 H 441.76 V 132 H 399.76 Z" fill="#0b3288" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-6.4 4.8)"/>
+    <path d="M 118 74 H 131.31 L 142.78 99.52 L 154.25 74 H 167.56 V 132 H 156.28 V 90.24 L 146.84 113.44 H 138.72 L 129.28 90.24 V 132 H 118 Z M 189.66 74 H 203.46 L 217.56 132 H 204.6 L 199.56 120.52 H 193.56 L 188.52 132 H 175.56 Z M 195.06 88.16 H 198.06 L 200.68 109.96 H 192.44 Z M 267.56 93.72 V 84.08 Q 267.56 74 257.48 74 H 235.64 Q 225.56 74 225.56 84.08 V 121.92 Q 225.56 132 235.64 132 H 257.48 Q 267.56 132 267.56 121.92 V 101.2 H 245.36 V 111.76 H 255.56 V 118.5 Q 255.56 120 254.06 120 H 239.06 Q 237.56 120 237.56 118.5 V 87.5 Q 237.56 86 239.06 86 H 254.06 Q 255.56 86 255.56 87.5 V 93.72 Z M 275.56 74 H 287.56 V 120 H 317.56 V 132 H 275.56 Z M 326.94 74 H 340.38 V 132 H 326.94 Z M 349.76 74 H 362.87 L 380.36 115.76 V 74 H 391.76 V 132 H 378.65 L 361.16 90.24 V 132 H 349.76 Z M 399.76 74 H 441.76 V 86 H 411.76 V 97.48 H 437.56 V 108.52 H 411.76 V 120 H 441.76 V 132 H 399.76 Z" fill="#0b3288" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-4.8 3.6)"/>
+    <path d="M 118 74 H 131.31 L 142.78 99.52 L 154.25 74 H 167.56 V 132 H 156.28 V 90.24 L 146.84 113.44 H 138.72 L 129.28 90.24 V 132 H 118 Z M 189.66 74 H 203.46 L 217.56 132 H 204.6 L 199.56 120.52 H 193.56 L 188.52 132 H 175.56 Z M 195.06 88.16 H 198.06 L 200.68 109.96 H 192.44 Z M 267.56 93.72 V 84.08 Q 267.56 74 257.48 74 H 235.64 Q 225.56 74 225.56 84.08 V 121.92 Q 225.56 132 235.64 132 H 257.48 Q 267.56 132 267.56 121.92 V 101.2 H 245.36 V 111.76 H 255.56 V 118.5 Q 255.56 120 254.06 120 H 239.06 Q 237.56 120 237.56 118.5 V 87.5 Q 237.56 86 239.06 86 H 254.06 Q 255.56 86 255.56 87.5 V 93.72 Z M 275.56 74 H 287.56 V 120 H 317.56 V 132 H 275.56 Z M 326.94 74 H 340.38 V 132 H 326.94 Z M 349.76 74 H 362.87 L 380.36 115.76 V 74 H 391.76 V 132 H 378.65 L 361.16 90.24 V 132 H 349.76 Z M 399.76 74 H 441.76 V 86 H 411.76 V 97.48 H 437.56 V 108.52 H 411.76 V 120 H 441.76 V 132 H 399.76 Z" fill="#0b3288" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-3.2 2.4)"/>
+    <path d="M 118 74 H 131.31 L 142.78 99.52 L 154.25 74 H 167.56 V 132 H 156.28 V 90.24 L 146.84 113.44 H 138.72 L 129.28 90.24 V 132 H 118 Z M 189.66 74 H 203.46 L 217.56 132 H 204.6 L 199.56 120.52 H 193.56 L 188.52 132 H 175.56 Z M 195.06 88.16 H 198.06 L 200.68 109.96 H 192.44 Z M 267.56 93.72 V 84.08 Q 267.56 74 257.48 74 H 235.64 Q 225.56 74 225.56 84.08 V 121.92 Q 225.56 132 235.64 132 H 257.48 Q 267.56 132 267.56 121.92 V 101.2 H 245.36 V 111.76 H 255.56 V 118.5 Q 255.56 120 254.06 120 H 239.06 Q 237.56 120 237.56 118.5 V 87.5 Q 237.56 86 239.06 86 H 254.06 Q 255.56 86 255.56 87.5 V 93.72 Z M 275.56 74 H 287.56 V 120 H 317.56 V 132 H 275.56 Z M 326.94 74 H 340.38 V 132 H 326.94 Z M 349.76 74 H 362.87 L 380.36 115.76 V 74 H 391.76 V 132 H 378.65 L 361.16 90.24 V 132 H 349.76 Z M 399.76 74 H 441.76 V 86 H 411.76 V 97.48 H 437.56 V 108.52 H 411.76 V 120 H 441.76 V 132 H 399.76 Z" fill="#0b3288" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-1.6 1.2)"/>
+    <path d="M 118 74 H 131.31 L 142.78 99.52 L 154.25 74 H 167.56 V 132 H 156.28 V 90.24 L 146.84 113.44 H 138.72 L 129.28 90.24 V 132 H 118 Z M 189.66 74 H 203.46 L 217.56 132 H 204.6 L 199.56 120.52 H 193.56 L 188.52 132 H 175.56 Z M 195.06 88.16 H 198.06 L 200.68 109.96 H 192.44 Z M 267.56 93.72 V 84.08 Q 267.56 74 257.48 74 H 235.64 Q 225.56 74 225.56 84.08 V 121.92 Q 225.56 132 235.64 132 H 257.48 Q 267.56 132 267.56 121.92 V 101.2 H 245.36 V 111.76 H 255.56 V 118.5 Q 255.56 120 254.06 120 H 239.06 Q 237.56 120 237.56 118.5 V 87.5 Q 237.56 86 239.06 86 H 254.06 Q 255.56 86 255.56 87.5 V 93.72 Z M 275.56 74 H 287.56 V 120 H 317.56 V 132 H 275.56 Z M 326.94 74 H 340.38 V 132 H 326.94 Z M 349.76 74 H 362.87 L 380.36 115.76 V 74 H 391.76 V 132 H 378.65 L 361.16 90.24 V 132 H 349.76 Z M 399.76 74 H 441.76 V 86 H 411.76 V 97.48 H 437.56 V 108.52 H 411.76 V 120 H 441.76 V 132 H 399.76 Z" fill="#ffffff" fill-rule="evenodd"/>
+  </g>
+  <text x="256" y="222" text-anchor="middle" font-family="'Courier New', monospace" font-size="11.5" font-weight="800" letter-spacing="4.2" fill="#9cf8ff">CONTINENTAL HYPER-RAIL · 880 KM/H</text>
+  <rect width="512" height="256" fill="url(#b41-crt)"/>
+</svg>

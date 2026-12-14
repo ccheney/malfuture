@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <filter id="b65-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.6" dy="-0.35" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.6" dy="0.35" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="1.8" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="7.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b65-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.38"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.25"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#0d0202"/>
+  <!-- Screaming yellow vertical block on left with monumental cropped 0% -->
+  <rect x="0" y="0" width="176" height="256" fill="#ffe422"/>
+  <path d="M 21.76 24 H 82.24 Q 88 24 88 29.76 V 182.24 Q 88 188 82.24 188 H 21.76 Q 16 188 16 182.24 V 29.76 Q 16 24 21.76 24 Z M 37.5 44 H 66.5 Q 68 44 68 45.5 V 166.5 Q 68 168 66.5 168 H 37.5 Q 36 168 36 166.5 V 45.5 Q 36 44 37.5 44 Z M 145 24 H 166 L 115 188 H 94 Z M 104.08 24 H 109.84 Q 119.92 24 119.92 34.08 V 66.4 Q 119.92 76.48 109.84 76.48 H 104.08 Q 94 76.48 94 66.4 V 34.08 Q 94 24 104.08 24 Z M 150.16 135.52 H 155.92 Q 166 135.52 166 145.6 V 177.92 Q 166 188 155.92 188 H 150.16 Q 140.08 188 140.08 177.92 V 145.6 Q 140.08 135.52 150.16 135.52 Z" fill="#d80c14" fill-rule="evenodd"/>
+  <text x="88" y="228" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="26" font-weight="900" letter-spacing="2" fill="#0d0202">DOWN!</text>
+  <!-- Aggressive payday-loan broadcast copy on right -->
+  <g filter="url(#b65-cg)">
+    <text x="194" y="34" font-family="'Courier New', monospace" font-size="13" font-weight="900" letter-spacing="4.2" fill="#ffe422">FAST CHROME //</text>
+    <path d="M 196 42 H 210 V 92 H 246 V 106 H 196 Z M 258 42 H 300 Q 304 42 304 46 V 102 Q 304 106 300 106 H 258 Q 254 106 254 102 V 46 Q 254 42 258 42 Z M 269.5 56 H 288.5 Q 290 56 290 57.5 V 90.5 Q 290 92 288.5 92 H 269.5 Q 268 92 268 90.5 V 57.5 Q 268 56 269.5 56 Z M 328 42 H 346 L 362 106 H 346.88 L 340.88 94 H 333.12 L 327.12 106 H 312 Z M 335.5 58.52 H 338.5 L 342.48 81.68 H 331.52 Z M 370 42 H 385.3 L 406.7 88.08 V 42 H 420 V 106 H 404.7 L 383.3 59.92 V 106 H 370 Z M 478 59.92 V 46 Q 478 42 474 42 H 432 Q 428 42 428 46 V 78.44 Q 428 80.44 432 80.44 H 462.2 Q 464 80.44 464 82.24 V 90.2 Q 464 92 462.2 92 H 443.8 Q 442 92 442 90.2 V 88.08 H 428 V 102 Q 428 106 432 106 H 474 Q 478 106 478 102 V 69.56 Q 478 67.56 474 67.56 H 443.8 Q 442 67.56 442 65.76 V 57.8 Q 442 56 443.8 56 H 462.2 Q 464 56 464 57.8 V 59.92 Z" fill="#ffffff" fill-rule="evenodd"/>
+    <g transform="rotate(-1.8 342 142)">
+      <rect x="190" y="122" width="304" height="36" fill="#ee141c"/>
+      <text x="342" y="146" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="14.5" font-weight="900" letter-spacing="1.2" fill="#ffe624">499% APR · INSTANT IMPLANT</text>
+    </g>
+    <text x="344" y="192" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="12.5" font-weight="900" letter-spacing="0.8" fill="#52ff6e">BAD CREDIT? NO PULSE? APPROVED!</text>
+    <text x="344" y="226" text-anchor="middle" font-family="'Courier New', monospace" font-size="8.8" font-weight="700" fill="#ff9494">DEFAULT TRIGGERS REPO-DRONE DISPATCH</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b65-crt)"/>
+</svg>

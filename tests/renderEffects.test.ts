@@ -814,14 +814,16 @@ test('#96: dead signs on abandoned kits (zero new atlas cells) and FoW-gated rea
     camTargetZ: 60,
     ignoreFog: true,
   });
-  assert.equal(abandonedQuads.length, 1, 'Abandoned scene kit prop must emit 1 dead sign quad');
-  assert.equal(abandonedQuads[0].dead, true);
-  assert.ok(abandonedQuads[0].emissive <= 0.25, 'Dead sign quad must use low brightness');
-  const abandonedSlot = abandonedQuads[0].slotIndex;
-  assert.ok(
-    abandonedSlot !== undefined && abandonedSlot >= 0 && abandonedSlot < SIGNAGE_SLOTS.length,
-    'Dead sign must reuse existing atlas slots with zero new atlas cells'
-  );
+  assert.equal(abandonedQuads.length, 2, 'Double-sided abandoned holoBillboard must emit 2 dead sign quads');
+  for (const q of abandonedQuads) {
+    assert.equal(q.dead, true);
+    assert.ok(q.emissive <= 0.25, 'Dead sign quad must use low brightness');
+    const abandonedSlot = q.slotIndex;
+    assert.ok(
+      abandonedSlot !== undefined && abandonedSlot >= 0 && abandonedSlot < SIGNAGE_SLOTS.length,
+      'Dead sign must reuse existing atlas slots with zero new atlas cells'
+    );
+  }
 
   // 2. FoW-gated reactive signs: strictly read-only on sim. Each sign copies reactive values only
   // while its own tile is visible; the zone flag and countdown only while the landmark or impact is.

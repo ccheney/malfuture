@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    <radialGradient id="kg-bg" cx="50%" cy="52%" r="52%">
+      <stop offset="0%" stop-color="#361603"/>
+      <stop offset="46%" stop-color="#0b0501"/>
+      <stop offset="100%" stop-color="#010100"/>
+    </radialGradient>
+    <linearGradient id="kg-amber" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff6a10"/>
+      <stop offset="38%" stop-color="#ffa824"/>
+      <stop offset="76%" stop-color="#ffe474"/>
+      <stop offset="100%" stop-color="#fff8d6"/>
+    </linearGradient>
+    <radialGradient id="kg-globe-fill" cx="42%" cy="38%" r="60%">
+      <stop offset="0%" stop-color="#ffdc54" stop-opacity="0.72"/>
+      <stop offset="65%" stop-color="#ff7e14" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#c83804" stop-opacity="0.45"/>
+    </radialGradient>
+    <clipPath id="kg-globe-clip"><circle cx="328.05" cy="119" r="26"/></clipPath>
+    
+    <filter id="kg-orange-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="3.2" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="10.5" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.95"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="kg-arrow-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.4" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="7.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.95"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="kg-scan" width="4" height="3" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1.32" fill="#000000" fill-opacity="0.24"/>
+    </pattern>
+  </defs>
+
+  <rect width="512" height="256" fill="url(#kg-bg)"/>
+
+  <g filter="url(#kg-orange-glow)">
+    <g transform="translate(26.25, 0)">
+      <path d="M 129.2 119 A 25 25 0 1 0 179.2 119 A 25 25 0 1 0 129.2 119 Z M 143.2 119 A 11 11 0 1 0 165.2 119 A 11 11 0 1 0 143.2 119 Z M 221.6 119 A 25 25 0 1 0 271.6 119 A 25 25 0 1 0 221.6 119 Z M 235.6 119 A 11 11 0 1 0 257.6 119 A 11 11 0 1 0 235.6 119 Z" fill="url(#kg-amber)" fill-rule="evenodd"/>
+      <path d="M 78 78 H 92 V 118.2 L 107.9 94 H 124 L 102.88 121 L 124 144 H 106.92 L 95.84 125.48 L 92 127.44 V 144 H 78 Z M 165.2 94 H 179.2 V 144 H 165.2 Z M 184.4 94 H 198.4 V 102.68 Q 205.75 94 216.4 94 V 107.72 Q 200.15 107.72 198.4 115 V 144 H 184.4 Z M 257.6 94 H 271.6 V 146.72 A 25 14.28 0 0 1 227.1 161 L 230.6 149.24 A 11 2.52 0 0 0 257.6 146.72 Z" fill="url(#kg-amber)" fill-rule="nonzero"/>
+      <path d="M 334.5 94 H 348.5 V 144 H 334.5 Z M 334.5 117.5 A 23.5 23.5 0 0 1 381.5 117.5 V 144 H 367.5 V 117.5 A 9.5 9.5 0 0 0 348.5 117.5 Z" fill="url(#kg-amber)"/>
+      <path d="M 129.2 119 A 25 25 0 1 0 179.2 119 A 25 25 0 1 0 129.2 119 Z M 143.2 119 A 11 11 0 1 0 165.2 119 A 11 11 0 1 0 143.2 119 Z M 221.6 119 A 25 25 0 1 0 271.6 119 A 25 25 0 1 0 221.6 119 Z M 235.6 119 A 11 11 0 1 0 257.6 119 A 11 11 0 1 0 235.6 119 Z" fill="url(#kg-scan)" fill-rule="evenodd"/>
+      <path d="M 78 78 H 92 V 118.2 L 107.9 94 H 124 L 102.88 121 L 124 144 H 106.92 L 95.84 125.48 L 92 127.44 V 144 H 78 Z M 165.2 94 H 179.2 V 144 H 165.2 Z M 184.4 94 H 198.4 V 102.68 Q 205.75 94 216.4 94 V 107.72 Q 200.15 107.72 198.4 115 V 144 H 184.4 Z M 257.6 94 H 271.6 V 146.72 A 25 14.28 0 0 1 227.1 161 L 230.6 149.24 A 11 2.52 0 0 0 257.6 146.72 Z" fill="url(#kg-scan)" fill-rule="nonzero"/>
+      <path d="M 334.5 94 H 348.5 V 144 H 334.5 Z M 334.5 117.5 A 23.5 23.5 0 0 1 381.5 117.5 V 144 H 367.5 V 117.5 A 9.5 9.5 0 0 0 348.5 117.5 Z" fill="url(#kg-scan)"/>
+    </g>
+    
+      <g transform="rotate(-16 328.05 119)">
+        <circle cx="328.05" cy="119" r="26" fill="url(#kg-globe-fill)"/>
+        <g clip-path="url(#kg-globe-clip)">
+          <path d="M 307.79 102.71 Q 328.05 99.59 348.31 102.71" fill="none" stroke="#fff4c4" stroke-width="1.49"/>
+          <path d="M 303.36 110.85 Q 328.05 109.29 352.74 110.85" fill="none" stroke="#fff4c4" stroke-width="1.49"/>
+          <path d="M 302.05 119 Q 328.05 119 354.05 119" fill="none" stroke="#fff4c4" stroke-width="1.49"/>
+          <path d="M 303.36 127.15 Q 328.05 128.71 352.74 127.15" fill="none" stroke="#fff4c4" stroke-width="1.49"/>
+          <path d="M 307.79 135.29 Q 328.05 138.41 348.31 135.29" fill="none" stroke="#fff4c4" stroke-width="1.49"/>
+          <path d="M 328.05 93 A 18.72 26 0 0 0 328.05 145" fill="none" stroke="#fff4c4" stroke-width="1.49"/>
+          <path d="M 328.05 93 A 9.36 26 0 0 0 328.05 145" fill="none" stroke="#fff4c4" stroke-width="1.49"/>
+          <line x1="328.05" y1="93" x2="328.05" y2="145" stroke="#fff4c4" stroke-width="1.49"/>
+          <path d="M 328.05 93 A 9.36 26 0 0 1 328.05 145" fill="none" stroke="#fff4c4" stroke-width="1.49"/>
+          <path d="M 328.05 93 A 18.72 26 0 0 1 328.05 145" fill="none" stroke="#fff4c4" stroke-width="1.49"/>
+        </g>
+        <circle cx="328.05" cy="119" r="26" fill="none" stroke="#fff4c4" stroke-width="2.06"/>
+      </g>
+  </g>
+
+  <g filter="url(#kg-arrow-glow)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 106.25 135 C 68.25 137 68.25 160 118.25 160 H 441.75" stroke="#ff6e10" stroke-width="6.4"/>
+    <path d="M 419.75 147 L 441.75 160 L 419.75 173" stroke="#ff6e10" stroke-width="6.4"/>
+    <path d="M 106.25 135 C 68.25 137 68.25 160 118.25 160 H 441.75" stroke="#fff5cc" stroke-width="2.6"/>
+    <path d="M 419.75 147 L 441.75 160 L 419.75 173" stroke="#fff5cc" stroke-width="2.6"/>
+  </g>
+
+  <g filter="url(#kg-arrow-glow)">
+    <text x="256" y="182" text-anchor="middle" font-family="'Arial', 'Helvetica Neue', sans-serif" font-size="11.4" font-weight="700" letter-spacing="1.4" fill="#eef8ff">PLANETARY DISTRIBUTION NETWORK</text>
+  </g>
+
+  <rect x="34" y="68" width="444" height="126" fill="url(#kg-scan)" opacity="0.4"/>
+</svg>

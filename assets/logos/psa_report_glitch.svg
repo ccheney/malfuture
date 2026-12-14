@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b26-void" cx="74%" cy="50%" r="58%">
+      <stop offset="0%" stop-color="#640610" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#640610" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="b26-top"><rect x="0" y="0" width="512" height="101"/></clipPath>
+    <clipPath id="b26-bot"><rect x="0" y="101" width="512" height="155"/></clipPath>
+    
+    <pattern id="b26-smask-pat" width="8" height="4" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.24" fill="#ffffff"/>
+    </pattern>
+    <mask id="b26-smask">
+      <rect width="512" height="256" fill="url(#b26-smask-pat)"/>
+    </mask>
+    
+    <filter id="b26-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.4" dy="-0.3" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.4" dy="0.3" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b26-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.36"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.23"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#040102"/>
+  <rect width="512" height="256" fill="url(#b26-void)"/>
+  <!-- Monumental cropped surveillance iris bleeding off right edge -->
+  <g filter="url(#b26-cg)">
+    <circle cx="446" cy="128" r="118" fill="#180206" stroke="#ff2032" stroke-width="4"/>
+    <circle cx="446" cy="128" r="88" fill="#ff1e30" fill-opacity="0.34" mask="url(#b26-smask)"/>
+    <circle cx="446" cy="128" r="88" fill="none" stroke="#ff5c68" stroke-width="2" stroke-dasharray="18 10"/>
+    <circle cx="446" cy="128" r="38" fill="#040102" stroke="#ffffff" stroke-width="3"/>
+    <circle cx="446" cy="128" r="14" fill="#ff2032"/>
+    <circle cx="384" cy="36" r="5" fill="#ff2032"/>
+    <text x="396" y="40" font-family="'Courier New', monospace" font-size="11.5" font-weight="900" letter-spacing="2.4" fill="#ff5460">REC ● LIVE</text>
+  </g>
+  <!-- Horizontally VHS-torn GLITCH? headline -->
+  <g filter="url(#b26-cg)">
+    <text x="32" y="54" font-family="'Courier New', monospace" font-size="12" font-weight="800" letter-spacing="3.5" fill="#ff4858">SECTOR SECURITY // SEE A</text>
+    <g clip-path="url(#b26-top)"><path d="M 68 93.04 V 77.04 Q 68 74 64.96 74 H 33.04 Q 30 74 30 77.04 V 126.96 Q 30 130 33.04 130 H 64.96 Q 68 130 68 126.96 V 100.42 H 47.95 V 109.66 H 57.5 V 118 Q 57.5 119.5 56 119.5 H 42 Q 40.5 119.5 40.5 118 V 86 Q 40.5 84.5 42 84.5 H 56 Q 57.5 84.5 57.5 86 V 93.04 Z M 75 74 H 85.5 V 119.5 H 113 V 130 H 75 Z M 121.21 74 H 132.97 V 130 H 121.21 Z M 141.18 74 H 179.18 V 84.5 H 165.64 V 130 H 154.72 V 84.5 H 141.18 Z M 224.18 92.48 V 77.04 Q 224.18 74 221.14 74 H 189.22 Q 186.18 74 186.18 77.04 V 126.96 Q 186.18 130 189.22 130 H 221.14 Q 224.18 130 224.18 126.96 V 111.52 H 213.68 V 118 Q 213.68 119.5 212.18 119.5 H 198.18 Q 196.68 119.5 196.68 118 V 86 Q 196.68 84.5 198.18 84.5 H 212.18 Q 213.68 84.5 213.68 86 V 92.48 Z M 231.18 74 H 241.68 V 97.17 H 258.68 V 74 H 269.18 V 130 H 258.68 V 106.83 H 241.68 V 130 H 231.18 Z M 276.18 90.8 V 77.04 Q 276.18 74 279.22 74 H 311.13 Q 314.18 74 314.18 77.04 V 103.84 Q 314.18 105.36 311.13 105.36 H 300.43 V 112.67 H 289.93 V 94.86 H 302.18 Q 303.68 94.86 303.68 93.36 V 86 Q 303.68 84.5 302.18 84.5 H 288.18 Q 286.68 84.5 286.68 86 V 90.8 Z M 289.93 119.5 H 300.43 V 130 H 289.93 Z" fill="#ffffff" fill-rule="evenodd"/></g>
+    <g clip-path="url(#b26-bot)" transform="translate(9 0)"><path d="M 68 93.04 V 77.04 Q 68 74 64.96 74 H 33.04 Q 30 74 30 77.04 V 126.96 Q 30 130 33.04 130 H 64.96 Q 68 130 68 126.96 V 100.42 H 47.95 V 109.66 H 57.5 V 118 Q 57.5 119.5 56 119.5 H 42 Q 40.5 119.5 40.5 118 V 86 Q 40.5 84.5 42 84.5 H 56 Q 57.5 84.5 57.5 86 V 93.04 Z M 75 74 H 85.5 V 119.5 H 113 V 130 H 75 Z M 121.21 74 H 132.97 V 130 H 121.21 Z M 141.18 74 H 179.18 V 84.5 H 165.64 V 130 H 154.72 V 84.5 H 141.18 Z M 224.18 92.48 V 77.04 Q 224.18 74 221.14 74 H 189.22 Q 186.18 74 186.18 77.04 V 126.96 Q 186.18 130 189.22 130 H 221.14 Q 224.18 130 224.18 126.96 V 111.52 H 213.68 V 118 Q 213.68 119.5 212.18 119.5 H 198.18 Q 196.68 119.5 196.68 118 V 86 Q 196.68 84.5 198.18 84.5 H 212.18 Q 213.68 84.5 213.68 86 V 92.48 Z M 231.18 74 H 241.68 V 97.17 H 258.68 V 74 H 269.18 V 130 H 258.68 V 106.83 H 241.68 V 130 H 231.18 Z M 276.18 90.8 V 77.04 Q 276.18 74 279.22 74 H 311.13 Q 314.18 74 314.18 77.04 V 103.84 Q 314.18 105.36 311.13 105.36 H 300.43 V 112.67 H 289.93 V 94.86 H 302.18 Q 303.68 94.86 303.68 93.36 V 86 Q 303.68 84.5 302.18 84.5 H 288.18 Q 286.68 84.5 286.68 86 V 90.8 Z M 289.93 119.5 H 300.43 V 130 H 289.93 Z" fill="#ffffff" fill-rule="evenodd"/></g>
+    <line x1="20" y1="101" x2="348" y2="101" stroke="#42f6ff" stroke-width="2"/>
+    <rect x="30" y="150" width="234" height="36" fill="#ff2032"/>
+    <text x="147" y="174.5" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="22" font-weight="900" letter-spacing="3" fill="#ffffff">REPORT IT.</text>
+    <text x="32" y="218" font-family="'Courier New', monospace" font-size="11.5" font-weight="700" letter-spacing="2" fill="#ffb8c0">ANOMALY TIPS PAY 50 VTX</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b26-crt)"/>
+</svg>
