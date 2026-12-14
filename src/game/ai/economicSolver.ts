@@ -17,7 +17,6 @@ import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import {
   BUILDINGS,
   UNITS,
-  RESEARCH,
   FACTIONS,
   FACILITY_TIERS,
   SILO_TIER2_UPGRADE,
@@ -28,7 +27,6 @@ import {
   isAllowedForFaction,
   resolveBuildingDef,
   resolveUnitDef,
-  resolveResearchDef,
 } from '../config.js';
 import { GEOTAP_SUPPRESS_RADIUS } from '../hazardSystem.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
@@ -44,6 +42,7 @@ import {
   RAW_SATURATION,
   vitrixRecovery,
 } from './workforce.js';
+import { planResearch } from './research.js';
 import { isCoreCombatUnit, nextCombatPurchase } from './combatProduction.js';
 import {
   payForUpgrade,
@@ -182,180 +181,6 @@ const MACRO_SAVING_TYPES = new Set([
   'superweapon',
 ]);
 
-const DEFAULT_RESEARCH_PRIORITY = [
-  'upg_harv_boost',
-  'upg_crystal_cracking',
-  'upg_scrap_smelting',
-  'upg_armor_hp',
-  'upg_wall_t2',
-  'upg_rad_shield',
-  'upg_logistics_net',
-  'upg_sat_optics',
-  'upg_edict_overdrive',
-  'upg_edict_silent_grid',
-  'upg_voltaic_ammo',
-  'upg_sensors',
-  'upg_ai_telemetry',
-  'upg_swarm_ai',
-  'upg_edict_scorched',
-  'upg_power_grid',
-  'upg_wall_t3',
-];
-
-const IRONBLOOM_RESEARCH_PRIORITY = [
-  'upg_harv_boost',
-  'upg_scrap_smelting',
-  'upg_crystal_cracking',
-  'upg_armor_hp',
-  'upg_wall_t2',
-  'upg_wall_t3',
-  'upg_logistics_net',
-  'upg_voltaic_ammo',
-  'upg_rad_shield',
-  'upg_sat_optics',
-  'upg_edict_overdrive',
-  'upg_power_grid',
-  'upg_ai_telemetry',
-  'upg_sensors',
-  'upg_edict_scorched',
-  'upg_swarm_ai',
-  'upg_edict_silent_grid',
-];
-
-const CHITIN_RESEARCH_PRIORITY = [
-  'upg_harv_boost',
-  'upg_crystal_cracking',
-  'upg_rad_shield',
-  'upg_scrap_smelting',
-  'upg_swarm_ai',
-  'upg_armor_hp',
-  'upg_logistics_net',
-  'upg_edict_overdrive',
-  'upg_wall_t2',
-  'upg_voltaic_ammo',
-  'upg_edict_silent_grid',
-  'upg_ai_telemetry',
-  'upg_sat_optics',
-  'upg_sensors',
-  'upg_edict_scorched',
-  'upg_power_grid',
-];
-
-const GLASSBONE_RESEARCH_PRIORITY = [
-  'upg_crystal_cracking',
-  'upg_harv_boost',
-  'upg_sensors',
-  'upg_edict_silent_grid',
-  'upg_scrap_smelting',
-  'upg_voltaic_ammo',
-  'upg_sat_optics',
-  'upg_ai_telemetry',
-  'upg_power_grid',
-  'upg_logistics_net',
-  'upg_armor_hp',
-  'upg_rad_shield',
-  'upg_edict_overdrive',
-  'upg_wall_t2',
-  'upg_swarm_ai',
-  'upg_edict_scorched',
-];
-
-const AURELIA_RESEARCH_PRIORITY = [
-  'upg_harv_boost',
-  'upg_sat_optics',
-  'upg_power_grid',
-  'upg_crystal_cracking',
-  'upg_scrap_smelting',
-  'upg_ai_telemetry',
-  'upg_sensors',
-  'upg_edict_silent_grid',
-  'upg_armor_hp',
-  'upg_logistics_net',
-  'upg_voltaic_ammo',
-  'upg_edict_overdrive',
-  'upg_rad_shield',
-  'upg_wall_t2',
-  'upg_edict_scorched',
-  'upg_swarm_ai',
-];
-
-const RUSTBORN_RESEARCH_PRIORITY = [
-  'upg_scrap_smelting',
-  'upg_harv_boost',
-  'upg_crystal_cracking',
-  'upg_edict_overdrive',
-  'upg_voltaic_ammo',
-  'upg_edict_scorched',
-  'upg_logistics_net',
-  'upg_armor_hp',
-  'upg_rad_shield',
-  'upg_wall_t2',
-  'upg_sensors',
-  'upg_ai_telemetry',
-  'upg_sat_optics',
-  'upg_swarm_ai',
-  'upg_power_grid',
-  'upg_edict_silent_grid',
-];
-
-const ATTACKER_RESEARCH_PRIORITY = [
-  'upg_harv_boost',
-  'upg_crystal_cracking',
-  'upg_scrap_smelting',
-  'upg_sensors',
-  'upg_sat_optics',
-  'upg_armor_hp',
-  'upg_logistics_net',
-  'upg_edict_scorched',
-  'upg_voltaic_ammo',
-  'upg_edict_overdrive',
-  'upg_ai_telemetry',
-  'upg_rad_shield',
-  'upg_power_grid',
-  'upg_swarm_ai',
-  'upg_edict_silent_grid',
-];
-
-const DEFENDER_RESEARCH_PRIORITY = [
-  'upg_wall_t2',
-  'upg_wall_t3',
-  'upg_armor_hp',
-  'upg_power_grid',
-  'upg_edict_overdrive',
-  'upg_harv_boost',
-  'upg_scrap_smelting',
-  'upg_crystal_cracking',
-  'upg_logistics_net',
-  'upg_voltaic_ammo',
-  'upg_ai_telemetry',
-  'upg_rad_shield',
-  'upg_sensors',
-  'upg_sat_optics',
-  'upg_swarm_ai',
-  'upg_edict_silent_grid',
-  'upg_edict_scorched',
-];
-
-const DOOMSDAY_RESEARCH_PRIORITY = [
-  'upg_harv_boost',
-  'upg_crystal_cracking',
-  'upg_scrap_smelting',
-  'upg_power_grid',
-  'upg_logistics_net',
-  'upg_sat_optics',
-  'upg_sensors',
-  'upg_armor_hp',
-  'upg_edict_silent_grid',
-  'upg_rad_shield',
-  'upg_voltaic_ammo',
-  'upg_ai_telemetry',
-  'upg_swarm_ai',
-  'upg_edict_overdrive',
-  'upg_edict_scorched',
-  'upg_wall_t2',
-  'upg_wall_t3',
-];
-
 // Adjacent anchors repeatedly score the same offsets. Keep the original
 // double-precision hypot values because the last bit can break a score tie.
 const DISTANCE_SIDE = 32;
@@ -482,10 +307,6 @@ export class AIEconomicSolver {
 
   _isUnitAllowed(type: string, factionId: string): boolean {
     return isAllowedForFaction(UNITS[type], factionId);
-  }
-
-  _isResearchAllowed(id: string, factionId: string): boolean {
-    return isAllowedForFaction(RESEARCH[id], factionId);
   }
 
   _getEffectiveCost(def: Pick<BuildingDef | UnitDef, 'cost' | 'alloyCost'> | null | undefined): {
@@ -2789,148 +2610,23 @@ export class AIEconomicSolver {
     myUnits: AIUnitState[],
     brainState: AIBrainState | null = null
   ): string | null {
+    this._savingForResearch = null;
     const ts = teamState || this.sim?.teams?.[this.team];
     if (!ts || !ts.queues?.research || ts.queues.research.length > 0) return null;
     if (!this.allowTech && this.difficulty === 'easy' && (this.sim?.time || 0) < 180) return null;
-
-    const factionId = ts.faction || ts.factionId || 'ironbloom';
-    const siegeRole = getMonolithSiegeContext(this.sim, this.team)?.role ?? null;
-    const isDoomsday = this.sim?.gameMode === 'superweapon_race';
-    const factionBaseList =
-      factionId === 'chitin'
-        ? CHITIN_RESEARCH_PRIORITY
-        : factionId === 'glassbone'
-          ? GLASSBONE_RESEARCH_PRIORITY
-          : factionId === 'aurelia'
-            ? AURELIA_RESEARCH_PRIORITY
-            : factionId === 'rustborn'
-              ? RUSTBORN_RESEARCH_PRIORITY
-              : factionId === 'ironbloom'
-                ? IRONBLOOM_RESEARCH_PRIORITY
-                : DEFAULT_RESEARCH_PRIORITY;
-    const baseList =
-      siegeRole === 'attacker'
-        ? ATTACKER_RESEARCH_PRIORITY
-        : siegeRole === 'defender'
-          ? DEFENDER_RESEARCH_PRIORITY
-          : isDoomsday
-            ? DOOMSDAY_RESEARCH_PRIORITY
-            : factionBaseList;
-    const rawPriority = !this.allowTech
-      ? ['upg_rad_shield', 'upg_harv_boost', 'upg_crystal_cracking', 'upg_scrap_smelting', 'upg_wall_t2']
-      : baseList;
-    const priority = rawPriority.filter((id) => this._isResearchAllowed(id, factionId));
-
-    // Modulate research priority by seeded opener & personality so matches vary naturally across all 17 techs
-    const promoteTech = (id: string, targetIdx: number): void => {
-      const cur = priority.indexOf(id);
-      if (cur > targetIdx) {
-        priority.splice(cur, 1);
-        priority.splice(Math.min(targetIdx, priority.length), 0, id);
-      }
-    };
-    const opener = brainState?.opener;
-    const pers = brainState?.personality;
-    if (this.allowTech && !siegeRole && !isDoomsday) {
-      if (opener === 'raider_tempo' || pers === 'harass') {
-        promoteTech('upg_edict_overdrive', 3);
-        promoteTech('upg_voltaic_ammo', 4);
-      } else if (opener === 'fortress' || pers === 'turtle') {
-        promoteTech('upg_wall_t2', 3);
-        promoteTech('upg_armor_hp', 4);
-        promoteTech('upg_power_grid', 5);
-      } else if (opener === 'air_striker') {
-        promoteTech('upg_sensors', 3);
-        promoteTech('upg_sat_optics', 4);
-        promoteTech('upg_ai_telemetry', 5);
-      } else if (opener === 'tech_boom') {
-        promoteTech('upg_edict_silent_grid', 3);
-        promoteTech('upg_power_grid', 4);
-      } else if (pers === 'siege') {
-        promoteTech('upg_edict_scorched', 3);
-        promoteTech('upg_ai_telemetry', 4);
-      }
-    }
-    // Bump catalytic cracking or induction smelting when raw hoppers are filling up or smelting backlog >= 30s.
-    const rawVtxHigh = (ts.rawVtxCap || 0) > 0 && (ts.rawVtx || 0) > (ts.rawVtxCap || 0) * 0.45;
-    const scrapCapRate = ts.scrapProcessCap || 0;
-    const rawScrapBacklogSec = scrapCapRate > 0 ? (ts.rawScrap || 0) / scrapCapRate : 0;
-    const rawScrapHigh =
-      ((ts.rawScrapCap || 0) > 0 && (ts.rawScrap || 0) > (ts.rawScrapCap || 0) * 0.45) || rawScrapBacklogSec >= 30;
-    if (rawScrapHigh) {
-      const idx = priority.indexOf('upg_scrap_smelting');
-      if (idx > 0) {
-        priority.splice(idx, 1);
-        priority.unshift('upg_scrap_smelting');
-      }
-    }
-    if (rawVtxHigh) {
-      const idx = priority.indexOf('upg_crystal_cracking');
-      if (idx > 0) {
-        priority.splice(idx, 1);
-        priority.unshift('upg_crystal_cracking');
-      }
-    }
-
-    for (let i = 0; i < priority.length; i++) {
-      const id = priority[i];
-      if (!this.sim?.canQueueResearch?.(this.team, id)) continue;
-      const rDef = resolveResearchDef(id, factionId) || RESEARCH[id];
-      const saveTarget = this._savingForYard || this._savingForBuilding;
-      const allowEarlyEcoResearch =
-        this.difficulty !== 'easy' &&
-        (id === 'upg_harv_boost' || id === 'upg_crystal_cracking' || id === 'upg_scrap_smelting') &&
-        !isDoomsday &&
-        (ts.research?.size ?? 0) < 2 &&
-        saveTarget?.type !== 'power' &&
-        saveTarget?.type !== 'droidbay' &&
-        saveTarget?.type !== 'harvester' &&
-        !(saveTarget?.type === 'refinery' && this._countBuildings(myBuildings, 'refinery') === 0) &&
-        !(saveTarget?.type === 'factory' && this._countBuildings(myBuildings, 'factory') === 0);
-      if (saveTarget && rDef && !allowEarlyEcoResearch) {
-        const afterC = (ts.credits || 0) - (rDef.cost || 0);
-        const afterA = (ts.alloy || 0) - (rDef.alloyCost || 0);
-        if (afterC < (saveTarget.credits || 0) || afterA < (saveTarget.alloy || 0)) {
-          continue;
-        }
-      }
-      return id;
-    }
-
-    const combatCount = myUnits.filter(
-      (u) => u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv'
-    ).length;
-    const saveType = this._savingForBuilding?.type;
-    const blockingCoreSave =
-      saveType === 'power' ||
-      saveType === 'droidbay' ||
-      saveType === 'harvester' ||
-      (saveType === 'refinery' && this._countBuildings(myBuildings, 'refinery') === 0) ||
-      (saveType === 'factory' && this._countBuildings(myBuildings, 'factory') === 0);
-    const needInitialResearchSave = this.difficulty !== 'easy' && (ts.research?.size ?? 0) < 2 && !blockingCoreSave;
-    if (
-      (!this._savingForBuilding || needInitialResearchSave) &&
-      !this._savingForYard &&
-      this.allowTech &&
-      combatCount >= 5 &&
-      this._hasBuilding(myBuildings, 'factory', true)
-    ) {
-      for (let i = 0; i < priority.length; i++) {
-        const id = priority[i];
-        if (ts.research?.has?.(id)) continue;
-        const rDef = resolveResearchDef(id, factionId) || RESEARCH[id];
-        if (rDef && isAllowedForFaction(rDef, factionId) && this.sim?.hasPrereqs?.(this.team, rDef.prereq)) {
-          this._savingForResearch = {
-            id,
-            credits: rDef.cost || 0,
-            alloy: rDef.alloyCost || 0,
-          };
-          break;
-        }
-      }
-    } else if (!this._savingForBuilding) {
-      this._savingForResearch = null;
-    }
+    const choice = planResearch(
+      this.sim,
+      this.team,
+      ts,
+      myBuildings,
+      myUnits,
+      brainState,
+      this.allowTech,
+      this._savingForYard || this._savingForBuilding
+    );
+    if (!choice) return null;
+    if (choice.ready) return choice.id;
+    this._savingForResearch = { id: choice.id, credits: choice.credits, alloy: choice.alloy };
     return null;
   }
 
@@ -3934,8 +3630,10 @@ export class AIEconomicSolver {
         ? workforce.next
         : null;
     const hasTech = this._hasBuilding(myBuildings, 'tech', true);
-    // Hold one purchase against discretionary spending. Once that order is
-    // placed, its queued unit counts toward the field strength immediately.
+    // Even a base replacing processors and researching continuously needs
+    // reinforcements. After a quiet production window, budget for one more
+    // vehicle unless the current column is already well supplied.
+    const stalledFactory = hasTech && this._unitProdTimer >= 40 && !ts.queues?.vehicle?.length;
     const reinforce =
       this.maxFactories >= 2 &&
       sim.gameMode === 'skirmish' &&
@@ -3943,7 +3641,7 @@ export class AIEconomicSolver {
       harvesters >= 2 &&
       !crisisMobilizing &&
       !urgentDefense &&
-      coreCount < (hasTech ? 4 : 2);
+      coreCount < (stalledFactory ? 8 : hasTech ? 4 : 2);
     const reserveType = reserveWorker || (reinforce ? (hasTech ? 'railgun' : 'tank') : null);
     const recovery = !crisisMobilizing ? vitrixRecovery(sim, this.team, myBuildings, myUnits) : null;
     const productionReserve =
@@ -4097,7 +3795,7 @@ export class AIEconomicSolver {
         this._savingForBuilding.type === 'radar' ||
         (this._savingForBuilding.type === 'refinery' && refCountNow < 2))
     );
-    if (!migratingHold && !crisisMobilizing && !deferResearchForCore && !productionReserve) {
+    if (!migratingHold && !crisisMobilizing && !deferResearchForCore && !productionReserve && !urgentDefense) {
       const nextTech = this.chooseNextResearch(ts, myBuildings, myUnits, brainState);
       if (nextTech && sim.canQueueResearch?.(this.team, nextTech)) {
         this._savingForResearch = null;
@@ -4162,7 +3860,7 @@ export class AIEconomicSolver {
         if (!hasFactory) this._preFactoryDroidsQueued++;
         if (easy) break;
       }
-      if (queued && effectiveProdCooldown > 0) this._unitProdTimer = 0;
+      if (queued) this._unitProdTimer = 0;
     }
 
     // 5. Operate Orbital Launchpads (build_rocket -> build_sat -> launch)

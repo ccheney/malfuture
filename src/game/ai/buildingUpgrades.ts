@@ -62,6 +62,18 @@ export function planYardUpgrade(
   return price ? { b: yard, priority: 0, price, canSave: true, nearPopCap: nearCap } : null;
 }
 
+/** Bound discretionary saving to thirty seconds of current processing and relay income. */
+export function canFundSoon(team: AITeamState, credits: number, alloy: number): boolean {
+  const refining = (team.vtxProcessRate ?? 0) + (team.vtxRelayIncome ?? 0);
+  const smelting = Math.max(team.alloyIncome ?? 0, team.scrapProcessRate ?? 0);
+  return (
+    credits <= (team.storageCap ?? Infinity) &&
+    alloy <= (team.alloyStorageCap ?? Infinity) &&
+    (team.credits ?? 0) + 30 * refining >= credits &&
+    (team.alloy ?? 0) + 30 * smelting >= alloy
+  );
+}
+
 /**
  * Upgrades use the listed tier price. Recheck funding on each decision.
  * Outside a population shortage, only hold funds when current processing
@@ -90,10 +102,7 @@ export function payForUpgrade(
       price.alloyCost > (team.alloyStorageCap ?? Infinity)
     )
       continue;
-    const refining = (team.vtxProcessRate ?? 0) + (team.vtxRelayIncome ?? 0);
-    const smelting = Math.max(team.alloyIncome ?? 0, team.scrapProcessRate ?? 0);
-    if (!candidate.nearPopCap && (credits + 30 * refining < price.cost || alloy + 30 * smelting < price.alloyCost))
-      continue;
+    if (!candidate.nearPopCap && !canFundSoon(team, price.cost, price.alloyCost)) continue;
     return { type, tier: price.tier, credits: price.cost, alloy: price.alloyCost };
   }
   return false;
