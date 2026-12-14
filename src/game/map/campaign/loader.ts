@@ -581,7 +581,7 @@ function seedCampaignCrystalDeposit(
   usedTiles: Set<number>,
   rng: SeededRNG
 ): void {
-  const candidates: Array<{ tx: number; tz: number; idx: number; d2: number }> = [];
+  const candidates: Array<{ tx: number; tz: number; idx: number; d2: number; paved: number }> = [];
   const rad = 3;
   for (let dz = -rad; dz <= rad; dz++) {
     const nz = tz + dz;
@@ -594,15 +594,21 @@ function seedCampaignCrystalDeposit(
       const idx = nz * MAP_SIZE + nx;
       if (usedTiles.has(idx) || arrays.walkGrid[idx] !== 1) continue;
       const b = arrays.biomes[idx];
-      if (b === BIOME.CLIFF || b === BIOME.WATER || b === BIOME.SEEP || b === BIOME.RAMP) continue;
-      candidates.push({ tx: nx, tz: nz, idx, d2 });
+      if (b === BIOME.CLIFF || b === BIOME.WATER || b === BIOME.SEEP || b === BIOME.RAMP || b === BIOME.FORD) continue;
+      const paved = b === BIOME.CONCRETE || b === BIOME.ASPHALT ? 1 : 0;
+      candidates.push({ tx: nx, tz: nz, idx, d2, paved });
     }
   }
-  candidates.sort((a, b) => a.d2 - b.d2 || a.idx - b.idx);
+  candidates.sort((a, b) => a.paved - b.paved || a.d2 - b.d2 || a.idx - b.idx);
   const chosen = candidates.slice(0, Math.max(1, targetTiles));
   for (let i = 0; i < chosen.length; i++) {
     const c = chosen[i];
     usedTiles.add(c.idx);
+    // Vitrix crystal veins break through pavement into cracked earth so Simulation
+    // and CrystalSim never prune authored starter deposits on urban districts.
+    if (arrays.biomes[c.idx] === BIOME.CONCRETE || arrays.biomes[c.idx] === BIOME.ASPHALT) {
+      arrays.biomes[c.idx] = BIOME.DIRT;
+    }
     arrays.buildGrid[c.idx] = 0;
     arrays.noBuildMask[c.idx] = 1;
     const jitter = 0.9 + rng.next() * 0.2;
@@ -1088,6 +1094,7 @@ export function loadCampaignMap(spec: CampaignMapSpec, options: CampaignMapLoadO
       const p = cellProps[pi];
       const pt = resolveCellPoint(rect, { du: p.u - 0.5, dv: p.v - 0.5 });
       const idx = pt.tz * MAP_SIZE + pt.tx;
+      if (usedResourceTiles.has(idx)) continue;
       props.push({
         id: deriveStablePropId('campaign_cell', idx, pi),
         stage: 'campaign_cell',

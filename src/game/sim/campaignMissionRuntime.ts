@@ -14,11 +14,12 @@
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { getCampaignMission } from '../campaign/catalog.js';
 import {
+  isCampaignHomeVisitId,
   objectiveCoordVisitedFlag,
   objectiveDoneFlag,
   resolveCampaignCellWorldCenter,
 } from '../campaign/runtime/liveMissionBuilder.js';
-import type { SurveyGridCoord } from '../campaign/types.js';
+import { CAMPAIGN_ENDING_ID, type CampaignBasePreset, type SurveyGridCoord } from '../campaign/types.js';
 import { BUILDINGS } from '../config.js';
 import type { CampaignGameMap } from '../map/campaign/types.js';
 import type { Simulation, SimUnitState } from '../simulation.js';
@@ -91,27 +92,91 @@ function tryPlaceStructureNear(
   team: number,
   type: string,
   anchorTx: number,
-  anchorTz: number
+  anchorTz: number,
+  opts: { yardTier?: number; maxRadius?: number } = {}
 ): boolean {
   const def = BUILDINGS[type];
   const bw = def?.w || 3;
   const bh = def?.h || 3;
+  const maxR = opts.maxRadius ?? 14;
+  const placeOpts = {
+    free: true,
+    instant: true,
+    ...(opts.yardTier !== undefined ? { yardTier: opts.yardTier } : {}),
+  };
   const baseTx = clamp(anchorTx - Math.floor(bw / 2), 2, MAP_SIZE - bw - 2);
   const baseTz = clamp(anchorTz - Math.floor(bh / 2), 2, MAP_SIZE - bh - 2);
-  if (sim.placeBuilding(team, type, baseTx, baseTz, { free: true, instant: true })) return true;
-  for (let r = 1; r <= 10; r++) {
+  if (sim.placeBuilding(team, type, baseTx, baseTz, placeOpts)) return true;
+  for (let r = 1; r <= maxR; r++) {
     for (let dz = -r; dz <= r; dz++) {
       for (let dx = -r; dx <= r; dx++) {
         if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
         const tx = clamp(baseTx + dx, 2, MAP_SIZE - bw - 2);
         const tz = clamp(baseTz + dz, 2, MAP_SIZE - bh - 2);
-        if (sim.placeBuilding(team, type, tx, tz, { free: true, instant: true })) return true;
+        if (sim.placeBuilding(team, type, tx, tz, placeOpts)) return true;
       }
     }
   }
   return false;
 }
 
+function getStarterYardTier(preset: CampaignBasePreset | undefined): number {
+  switch (preset) {
+    case 'works':
+      return 2;
+    case 'district':
+    case 'citadel':
+      return 3;
+    case 'citadel_t4':
+      return 4;
+    default:
+      return 1;
+  }
+}
+
+function getStarterPowerCount(preset: CampaignBasePreset | undefined): number {
+  switch (preset) {
+    case 'working_yard':
+      return 1;
+    case 'works':
+    case 'district':
+      return 2;
+    case 'citadel':
+    case 'citadel_t4':
+      return 3;
+    default:
+      return 0;
+  }
+}
+
+const STARTER_BASE_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  [5, 0],
+  [-6, 0],
+  [5, -5],
+  [-6, -5],
+  [0, -6],
+  [0, 6],
+  [7, 5],
+  [-7, 5],
+  [9, -2],
+  [-9, -2],
+  [4, 8],
+  [-4, 8],
+];
+
+function maybeCaptureNextAuthoredCheckpoint(sim: Simulation): void {
+  const engine = sim.campaignRuntime;
+  if (!engine) return;
+  const defs = engine.definition.checkpoints ?? [];
+  if (defs.length === 0) return;
+  const savedIds = new Set(engine.getState().checkpoints.map((cp) => cp.checkpointId));
+  for (const cp of defs) {
+    if (!savedIds.has(cp.id)) {
+      engine.requestCheckpoint(cp.id, sim as unknown as Parameters<typeof engine.requestCheckpoint>[1]);
+      return;
+    }
+  }
+}
 function emitCampaignNotice(sim: Simulation, text: string, x: number, z: number, color = '#2cf6ff'): void {
   const y = (sim.map?.getHeightAtWorld?.(x, z) ?? 0) + 3.2;
   sim.popups?.push({
@@ -184,13 +249,14 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
   const startYaw = playerSpawn?.facingYaw ?? 0;
 
   // Apply authored chapter starting resources (clean 0/0 on zero-production Chapter 1).
-  // All five Chapter 2 bare-yard starts include a prepaid/waived first power structure (+550 VTX + 100 reserve)
-  // so placing power before the $2000 refinery never softlocks the player at $1950 with zero income.
+  // All five Chapter 2 bare-yard starts include a startup infrastructure grant (+1000 VTX -> 3500 VTX)
+  // so placing Power (550), Refinery (2000), and Barracks/Bunker (900) flows cleanly without softlocks
+  // or a 2-minute idle stall waiting for the first harvester dropoff.
   if (sim.teams[0]) {
     if (mission) {
-      const ch2PowerWaiver =
-        mission.index === 2 && mission.economy.basePreset === 'yard' ? (BUILDINGS.power?.cost ?? 550) + 100 : 0;
-      sim.teams[0].credits = mission.economy.credits + ch2PowerWaiver;
+      const ch2StartupGrant =
+        mission.index === 2 && mission.economy.basePreset === 'yard' ? (BUILDINGS.power?.cost ?? 550) + 450 : 0;
+      sim.teams[0].credits = mission.economy.credits + ch2StartupGrant;
       sim.teams[0].alloy = mission.economy.alloy;
     } else if (!cmap.campaign.starterBase) {
       sim.teams[0].credits = 0;
@@ -200,9 +266,19 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
 
   const starterBase = cmap.campaign.starterBase;
 
-  // Case 1: Zero-production chapters (all Chapter 1 missions) & walkable homes
+  // Case 0: Day-12 Finale ("The Fracture & The Last Lift") — ceremonial Core delivery detachment
+  if (scenarioId === CAMPAIGN_ENDING_ID) {
+    if (sim.teams[0]) {
+      sim.teams[0].credits = 0;
+      sim.teams[0].alloy = 0;
+    }
+    spawnDetachmentFormation(sim, 0, ['scout', 'droid', 'droid', 'tank'], startX, startZ, startYaw);
+    return true;
+  }
+
+  // Case 1: Zero-production chapters (all Chapter 1 missions, detachment chapters) & walkable homes
   if (!starterBase) {
-    if (scenarioId.includes(':home:')) {
+    if (isCampaignHomeVisitId(scenarioId)) {
       spawnDetachmentFormation(sim, 0, ['scout'], startX, startZ, startYaw);
       return true;
     }
@@ -248,15 +324,30 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
   }
 
   // Case 2: Base-building chapters (Chapters 2–9)
-  tryPlaceStructureNear(sim, 0, 'yard', starterBase.anchorTx, starterBase.anchorTz);
-  if (mission && mission.index >= 3) {
-    if (starterBase.promisedStructures.includes('power')) {
-      tryPlaceStructureNear(sim, 0, 'power', starterBase.anchorTx + 5, starterBase.anchorTz);
+  const preset = mission?.economy.basePreset;
+  const yardTier = getStarterYardTier(preset);
+  tryPlaceStructureNear(sim, 0, 'yard', starterBase.anchorTx, starterBase.anchorTz, { yardTier, maxRadius: 16 });
+  let placedNonYard = 0;
+  if (mission && mission.index >= 3 && preset !== 'yard') {
+    const promised = starterBase.promisedStructures.filter((s) => s !== 'yard');
+    const desiredPower = Math.max(promised.filter((s) => s === 'power').length, getStarterPowerCount(preset));
+    const toPlace: string[] = [];
+    for (let p = 0; p < desiredPower; p++) toPlace.push('power');
+    for (const s of promised) {
+      if (s !== 'power') toPlace.push(s);
     }
-    if (starterBase.promisedStructures.includes('refinery')) {
-      tryPlaceStructureNear(sim, 0, 'refinery', starterBase.anchorTx - 5, starterBase.anchorTz);
+    for (let i = 0; i < toPlace.length; i++) {
+      const [ox, oz] = STARTER_BASE_OFFSETS[i % STARTER_BASE_OFFSETS.length];
+      if (
+        tryPlaceStructureNear(sim, 0, toPlace[i], starterBase.anchorTx + ox, starterBase.anchorTz + oz, {
+          maxRadius: 18,
+        })
+      ) {
+        placedNonYard++;
+      }
     }
   }
+  engine.setFlag('campaign:starter_building_count', placedNonYard);
   spawnDetachmentFormation(sim, 0, ['droid', 'droid', 'scout'], startX, startZ + TILE_SIZE * 3, startYaw);
 
   // Rival outpost for Chapters 2–9
@@ -484,13 +575,29 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
   stepCampaignDiscoveries(sim);
 
   // Home visits
-  if (engine.definition.id.includes(':home:')) {
-    const firstTarget = cmap.campaign.accessTargets[0];
-    if (firstTarget) {
-      const pos = resolveCampaignCellWorldCenter(cmap, firstTarget.coord);
+  if (isCampaignHomeVisitId(engine.definition.id)) {
+    const objCoord = engine.definition.objectives[0]?.targetCoords?.[0];
+    const targetCoord = objCoord ?? cmap.campaign.accessTargets[0]?.coord;
+    if (targetCoord) {
+      const pos = resolveCampaignCellWorldCenter(cmap, targetCoord);
       if (pos && findFriendlyUnitsNear(sim, pos.x, pos.z, 9.5).length > 0) {
         engine.setFlag(`${engine.definition.id}:completed`, true);
+        emitCampaignNotice(sim, `HOME VISIT COMPLETE [${targetCoord}]`, pos.x, pos.z, '#9eff38');
       }
+    }
+    return;
+  }
+
+  // Day-12 Finale ("The Fracture & The Last Lift")
+  if (engine.definition.id === CAMPAIGN_ENDING_ID) {
+    const dockCoord =
+      engine.definition.objectives[0]?.targetCoords?.[0] ??
+      cmap.campaign.accessTargets[cmap.campaign.accessTargets.length - 1]?.coord ??
+      'C1';
+    const pos = resolveCampaignCellWorldCenter(cmap, dockCoord);
+    if (pos && findFriendlyUnitsNear(sim, pos.x, pos.z, 10.5).length > 0) {
+      engine.setFlag(`${CAMPAIGN_ENDING_ID}:docked`, true);
+      emitCampaignNotice(sim, `WHITE LINE CROSSED [${dockCoord}] · SINGULARITY CORE DOCKED`, pos.x, pos.z, '#9eff38');
     }
     return;
   }
@@ -503,21 +610,56 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
     if (state.flags[doneFlag] === true) continue;
 
     if (def.kind === 'build') {
-      const completed = sim.buildings.filter(
-        (b) => b && b.hp > 0 && b.team === 0 && b.type !== 'yard' && (b.buildProgress ?? 1) >= 1
-      );
-      const isIb02Online = def.id === 'ironbloom-02:bring-foundry-online';
-      const hasPower = completed.some((b) => b.type === 'power');
-      const hasRefinery = completed.some((b) => b.type === 'refinery');
-      const hasDroidbay = completed.some((b) => b.type === 'droidbay');
-      if (isIb02Online) {
-        if (hasPower !== Boolean(state.flags['ib02:has_power'])) engine.setFlag('ib02:has_power', hasPower);
-        if (hasRefinery !== Boolean(state.flags['ib02:has_refinery'])) engine.setFlag('ib02:has_refinery', hasRefinery);
-        if (hasDroidbay !== Boolean(state.flags['ib02:has_droidbay'])) engine.setFlag('ib02:has_droidbay', hasDroidbay);
+      const allCompleted = sim.buildings.filter((b) => b && b.hp > 0 && b.team === 0 && (b.buildProgress ?? 1) >= 1);
+      const completed = allCompleted.filter((b) => b.type !== 'yard');
+      const countType = (t: string): number => allCompleted.filter((b) => b.type === t).length;
+      const isCh2BareYard =
+        def.id === 'ironbloom-02:bring-foundry-online' ||
+        def.id === 'glassbone-02:open-pavilion' ||
+        def.id === 'chitin-02:graft-nursery' ||
+        def.id === 'aurelia-02:power-glasshouses' ||
+        def.id === 'rustborn-02:open-turnout';
+
+      let satisfied = false;
+      if (isCh2BareYard) {
+        const hasPower = countType('power') >= 1;
+        const hasRefinery = countType('refinery') >= 1;
+        const hasDroidbay = countType('droidbay') >= 1;
+        if (hasPower !== Boolean(state.flags['ch2:has_power'])) engine.setFlag('ch2:has_power', hasPower);
+        if (hasRefinery !== Boolean(state.flags['ch2:has_refinery'])) engine.setFlag('ch2:has_refinery', hasRefinery);
+        if (hasDroidbay !== Boolean(state.flags['ch2:has_droidbay'])) engine.setFlag('ch2:has_droidbay', hasDroidbay);
+        satisfied = hasPower && hasRefinery && hasDroidbay;
+      } else if (
+        def.id === 'ironbloom-04:scan-escort' ||
+        def.id === 'glassbone-04:scan-archive-car' ||
+        def.id === 'chitin-04:echo-shafts' ||
+        def.id === 'aurelia-04:scan-deed-office'
+      ) {
+        satisfied = countType('radar') >= 1;
+      } else if (
+        def.id === 'glassbone-05:lab-and-doctrine' ||
+        def.id === 'chitin-05:power-cathedral' ||
+        def.id === 'aurelia-05:fit-platforms' ||
+        def.id === 'rustborn-05:choose-doctrine-pack'
+      ) {
+        satisfied = countType('tech') >= 1;
+      } else if (def.id === 'aurelia-06:launch-starshields') {
+        satisfied = countType('launchpad') >= 1;
+      } else if (def.id === 'aurelia-07:build-sovereign-spire') {
+        satisfied = countType('wonder') >= 1;
+      } else if (def.id === 'ironbloom-07:power-halls') {
+        satisfied = countType('relay_pylon') >= 2;
+      } else if (def.id === 'chitin-07:establish-twin-nests' || def.id === 'rustborn-07:claim-middle-island') {
+        satisfied = countType('refinery') >= 2 || countType('yard') >= 2;
+      } else if (def.id === 'rustborn-08:barricade-cheap-lane') {
+        satisfied = countType('wall') + countType('wallgate') + countType('wallturret') >= 3;
+      } else {
+        const starterCount = Number(state.flags['campaign:starter_building_count'] ?? 0);
+        satisfied = completed.length >= starterCount + 2;
       }
-      const satisfied = isIb02Online ? hasPower && hasRefinery && hasDroidbay : completed.length >= 2;
       if (satisfied) {
         engine.setFlag(doneFlag, true);
+        maybeCaptureNextAuthoredCheckpoint(sim);
         const homePos = sim.buildings.find((b) => b.team === 0 && b.hp > 0);
         emitCampaignNotice(
           sim,
@@ -551,6 +693,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
         engine.setCounter(key, Math.round(dt * 1000), 'add');
         if ((engine.getState().counters[key] ?? 0) >= 12000) {
           engine.setFlag(doneFlag, true);
+          maybeCaptureNextAuthoredCheckpoint(sim);
           const pos = resolveCampaignCellWorldCenter(cmap, coords[0]);
           emitCampaignNotice(sim, `HOLD COMPLETE: ${def.title.toUpperCase()}`, pos?.x ?? 0, pos?.z ?? 0, '#9eff38');
         }
@@ -577,6 +720,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
     }
     if (allSatisfied) {
       engine.setFlag(doneFlag, true);
+      maybeCaptureNextAuthoredCheckpoint(sim);
       const pos = resolveCampaignCellWorldCenter(cmap, coords[0]);
       emitCampaignNotice(sim, `OBJECTIVE COMPLETE: ${def.title.toUpperCase()}`, pos?.x ?? 0, pos?.z ?? 0, '#9eff38');
     }
@@ -635,6 +779,11 @@ export function stepCampaignMissionRuntime(sim: Simulation, dt: number): void {
     stepIronbloom01(sim);
   } else {
     stepGenericCampaignMission(sim, dt);
+  }
+
+  // Capture initial authored mission checkpoint once starter forces have settled on tick 2
+  if (sim.tick === 2 && engine.getState().checkpoints.length === 0) {
+    maybeCaptureNextAuthoredCheckpoint(sim);
   }
 
   // Defeat condition check: all friendly units & buildings eliminated after match starts

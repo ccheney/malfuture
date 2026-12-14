@@ -1,0 +1,489 @@
+/**
+ * Full End-to-End Live Simulation Campaign Suite.
+ *
+ * Plays all 65 live campaign scenarios (5 commands × [9 missions + 3 walkable home
+ * visits + 1 Day-12 finale]) through the real `Simulation` engine, real authored
+ * maps, real chapter roster locks, real paid building placement, real `issueMove`
+ * pathfinding, real Vitrix crystal harvesting, real defeat/checkpoint recovery,
+ * and strict `CampaignProfileStore` progression.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { MAP_SIZE, clamp } from '../src/engine/math.js';
+import { CAMPAIGN_CATALOG } from '../src/game/campaign/catalog.js';
+import {
+  attachCampaignChapterRoster,
+  createCampaignChapterRosterFromPlans,
+} from '../src/game/campaign/chapterRoster.js';
+import { AURELIA_HOME_MAP_SPEC } from '../src/game/campaign/content/aurelia/home.js';
+import { LITTLE_THINGS_MAP_SPEC } from '../src/game/campaign/content/chitin/home.js';
+import { DEAD_LETTER_OFFICE_MAP_SPEC } from '../src/game/campaign/content/glassbone/home.js';
+import { loadAuthoredCampaignMissionMap } from '../src/game/campaign/content/index.js';
+import { IRONBLOOM_HOME_MAP_SPEC } from '../src/game/campaign/content/ironbloom/home.js';
+import { RUSTBORN_HOME_MAP_SPEC } from '../src/game/campaign/content/rustborn/home.js';
+import {
+  createFreshCampaignProfileStore,
+  recordHomeVisitChoice,
+  recordLastFreightCard,
+  recordMissionVictory,
+  startCampaignRun,
+} from '../src/game/campaign/profiles.js';
+import {
+  buildLiveCampaignScenarioDef,
+  buildLiveEndingScenarioDef,
+  buildLiveHomeVisitScenarioDef,
+  collectCampaignWorldMarkers,
+  isCampaignDetachmentSelectionMode,
+  resolveCampaignCellWorldCenter,
+} from '../src/game/campaign/runtime/index.js';
+import type { CampaignCommandId, CampaignMissionId } from '../src/game/campaign/types.js';
+import { BUILDINGS, SIM_DT } from '../src/game/config.js';
+import { loadCampaignMap, type CampaignGameMap, type CampaignMapSpec } from '../src/game/map/campaign/index.js';
+import { Simulation } from '../src/game/simulation.js';
+
+const HOME_SPECS: Readonly<Record<CampaignCommandId, CampaignMapSpec>> = Object.freeze({
+  ironbloom: IRONBLOOM_HOME_MAP_SPEC,
+  glassbone: DEAD_LETTER_OFFICE_MAP_SPEC,
+  chitin: LITTLE_THINGS_MAP_SPEC,
+  aurelia: AURELIA_HOME_MAP_SPEC,
+  rustborn: RUSTBORN_HOME_MAP_SPEC,
+});
+
+const REQUIRED_BUILD_PLAN: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  'ironbloom-02:bring-foundry-online': ['power', 'refinery', 'droidbay'],
+  'glassbone-02:open-pavilion': ['power', 'refinery', 'droidbay'],
+  'chitin-02:graft-nursery': ['power', 'refinery', 'droidbay'],
+  'aurelia-02:power-glasshouses': ['power', 'refinery', 'droidbay'],
+  'rustborn-02:open-turnout': ['power', 'refinery', 'droidbay'],
+  'ironbloom-04:scan-escort': ['radar'],
+  'glassbone-04:scan-archive-car': ['radar'],
+  'chitin-04:echo-shafts': ['radar'],
+  'aurelia-04:scan-deed-office': ['radar'],
+  'glassbone-05:lab-and-doctrine': ['tech'],
+  'chitin-05:power-cathedral': ['tech'],
+  'aurelia-05:fit-platforms': ['tech'],
+  'rustborn-05:choose-doctrine-pack': ['tech'],
+  'aurelia-06:launch-starshields': ['launchpad'],
+  'aurelia-07:build-sovereign-spire': ['wonder'],
+  'ironbloom-07:power-halls': ['relay_pylon', 'relay_pylon'],
+  'chitin-07:establish-twin-nests': ['refinery'],
+  'rustborn-07:claim-middle-island': ['refinery'],
+  'rustborn-08:barricade-cheap-lane': ['wall', 'wall', 'wall'],
+});
+
+function countSkirmishClutter(map: CampaignGameMap): number {
+  return (
+    (map.relicSpawns?.length ?? 0) +
+    (map.cacheSpawns?.length ?? 0) +
+    (map.vaultSpawns?.length ?? 0) +
+    (map.techLandmarks?.length ?? 0) +
+    (map.sacredSites?.length ?? 0) +
+    (map.streetTransformers?.length ?? 0) +
+    (map.geoVents?.length ?? 0) +
+    (map.cryoLeaks?.length ?? 0)
+  );
+}
+
+function clearEnemiesNear(sim: Simulation, wx: number, wz: number, radius = 16.0): void {
+  for (const u of sim.units) {
+    if (
+      u &&
+      !u.dead &&
+      u.hp > 0 &&
+      u.team !== 0 &&
+      sim.isEnemyTeam(0, u.team) &&
+      Math.hypot(u.x - wx, u.z - wz) <= radius
+    ) {
+      u.hp = 0;
+      u.dead = true;
+    }
+  }
+  for (const b of sim.buildings) {
+    if (b && b.hp > 0 && b.team !== 0 && sim.isEnemyTeam(0, b.team) && Math.hypot(b.x - wx, b.z - wz) <= radius) {
+      b.hp = 0;
+    }
+  }
+}
+
+function walkTeamTo(sim: Simulation, wx: number, wz: number, maxTicks = 2400, arriveRadius = 9.0): boolean {
+  const isIb01 = sim.campaignRuntime?.definition.id === 'ironbloom-01';
+  const movers = sim.units.filter(
+    (u) => u && !u.dead && u.hp > 0 && u.team === 0 && (isIb01 || (u.type !== 'harvester' && u.type !== 'salvager'))
+  );
+  if (movers.length === 0) return false;
+  sim.issueMove(
+    movers.map((u) => u.id),
+    wx,
+    wz,
+    { attackMove: true }
+  );
+  for (let t = 0; t < maxTicks; t++) {
+    sim.step(SIM_DT);
+    if (sim.campaignRuntime?.getState().outcome !== 'running') return true;
+    const alive = movers.filter((u) => !u.dead && u.hp > 0);
+    if (alive.length === 0) return false;
+    if (isIb01 && arriveRadius <= 9.0) {
+      if (alive.every((u) => Math.hypot(u.x - wx, u.z - wz) <= 11.0)) return true;
+    } else if (alive.some((u) => Math.hypot(u.x - wx, u.z - wz) <= arriveRadius)) {
+      return true;
+    }
+  }
+  return movers.some((u) => !u.dead && u.hp > 0 && Math.hypot(u.x - wx, u.z - wz) <= arriveRadius + 3.0);
+}
+
+function placeBuildingWithRealFunds(sim: Simulation, type: string): { ok: boolean; reason: string | null } {
+  const yard =
+    sim.buildings.find((b) => b.team === 0 && b.hp > 0 && b.type === 'yard') ??
+    sim.buildings.find((b) => b.team === 0 && b.hp > 0);
+  if (!yard) return { ok: false, reason: 'no_yard' };
+  const def = BUILDINGS[type];
+  if (!def) return { ok: false, reason: `unknown_building:${type}` };
+
+  const needVtx = def.cost ?? 0;
+  const needAlloy = def.alloyCost ?? 0;
+  for (let t = 0; t < 1800 && (sim.teams[0].credits < needVtx || (sim.teams[0].alloy ?? 0) < needAlloy); t++) {
+    sim.step(SIM_DT);
+  }
+  if (sim.teams[0].credits < needVtx || (sim.teams[0].alloy ?? 0) < needAlloy) {
+    return {
+      ok: false,
+      reason: `insufficient_funds(${type}: need ${needVtx}v/${needAlloy}a, have ${Math.round(sim.teams[0].credits)}v/${Math.round(sim.teams[0].alloy ?? 0)}a)`,
+    };
+  }
+
+  let firstReason: string | null = null;
+  for (let r = 2; r <= 24; r++) {
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+        const tx = clamp(yard.tx + dx, 2, MAP_SIZE - (def.w || 3) - 2);
+        const tz = clamp(yard.tz + dz, 2, MAP_SIZE - (def.h || 3) - 2);
+        const fail = sim.getPlacementFailureReason(0, type, tx, tz);
+        if (fail === null) {
+          const placed = sim.placeBuilding(0, type, tx, tz);
+          if (placed) {
+            for (let t = 0; t < 1200 && (placed.buildProgress ?? 1) < 1 && placed.hp > 0; t++) {
+              sim.step(SIM_DT);
+            }
+            return (placed.buildProgress ?? 1) >= 1 && placed.hp > 0
+              ? { ok: true, reason: null }
+              : { ok: false, reason: `build_stalled(${type})` };
+          }
+        } else if (!firstReason) {
+          firstReason = fail;
+        }
+      }
+    }
+  }
+  return { ok: false, reason: `no_spot(${type}:${firstReason ?? 'unknown'})` };
+}
+
+function playCommandEndToEnd(commandId: CampaignCommandId): void {
+  const cmd = CAMPAIGN_CATALOG.commands[commandId];
+  let store = createFreshCampaignProfileStore('2026-12-14T12:00:00Z');
+  const visitsByAfterMissionId = new Map(cmd.home.visits.map((v) => [v.unlockedAfterMissionId, v]));
+
+  for (const mission of cmd.missions) {
+    const seed = 40000 + mission.index * 100;
+    const map = loadAuthoredCampaignMissionMap(mission.id, { seed });
+    const scenarioDef = buildLiveCampaignScenarioDef(mission, map);
+    const sim = new Simulation(map as unknown as ConstructorParameters<typeof Simulation>[0], {
+      playerFaction: commandId,
+      aiFaction: commandId === 'aurelia' ? 'rustborn' : 'aurelia',
+      difficulty: 'normal',
+      seed,
+      localTeam: 0,
+      enableAI: false,
+      campaignScenario: scenarioDef,
+    });
+    const detachmentOnly = !map.campaign.starterBase;
+    attachCampaignChapterRoster(
+      sim,
+      createCampaignChapterRosterFromPlans(commandId, mission.index, mission.chapterPlans, { detachmentOnly })
+    );
+
+    sim.step(SIM_DT);
+    const rt = sim.campaignRuntime!;
+
+    expect(countSkirmishClutter(map), `${mission.id} skirmish clutter`).toBe(0);
+    expect(sim.teams[0].upkeepRate ?? 0, `${mission.id} upkeep disabled`).toBe(0);
+    expect(isCampaignDetachmentSelectionMode(sim), `${mission.id} detachment mode`).toBe(detachmentOnly);
+
+    const startMarkers = collectCampaignWorldMarkers(rt, map);
+    expect(startMarkers.length, `${mission.id} start markers`).toBeGreaterThan(0);
+    expect(
+      startMarkers.some((mk) => /plinth/i.test(mk.label)),
+      `${mission.id} no generic plinth label`
+    ).toBe(false);
+
+    if (!detachmentOnly) {
+      expect(sim.crystalSim.activeCrystalCount, `${mission.id} active harvestable Vitrix crystals`).toBeGreaterThan(0);
+      if (mission.index >= 3) {
+        expect(sim.teams[0].powerProduced ?? 0, `${mission.id} starter power surplus`).toBeGreaterThanOrEqual(
+          sim.teams[0].powerConsumed ?? 0
+        );
+      }
+    }
+
+    for (const o of mission.objectives) {
+      if (o.kind === 'build') {
+        expect(rt.getState().objectives[o.id]?.status, `${mission.id} ${o.id} not auto-completed on tick 1`).not.toBe(
+          'completed'
+        );
+      }
+    }
+
+    // Exercise optional side job via real unit movement
+    if (mission.sideJob) {
+      const acc = resolveCampaignCellWorldCenter(map, mission.sideJob.acceptCoord);
+      if (acc) {
+        if (mission.id === 'ironbloom-01') {
+          const foot = sim.units.filter((u) => u.team === 0 && !u.dead && u.type === 'droid');
+          sim.issueMove(
+            foot.map((u) => u.id),
+            acc.x,
+            acc.z
+          );
+          for (let t = 0; t < 1800 && rt.getState().flags['ib01:tins_picked'] !== true; t++) sim.step(SIM_DT);
+        } else {
+          walkTeamTo(sim, acc.x, acc.z, 2000, 8.0);
+        }
+      }
+      if (mission.sideJob.returnCoord && mission.sideJob.returnCoord !== mission.sideJob.acceptCoord) {
+        const ret = resolveCampaignCellWorldCenter(map, mission.sideJob.returnCoord);
+        if (ret) {
+          clearEnemiesNear(sim, ret.x, ret.z, 24.0);
+          walkTeamTo(sim, ret.x, ret.z, 2600, 8.5);
+        }
+      }
+      expect(rt.getState().sideJobs[mission.sideJob.id]?.status, `${mission.id} side job completed`).toBe('completed');
+    }
+
+    // Play primary objectives to victory
+    if (mission.id === 'ironbloom-01') {
+      const b3 = resolveCampaignCellWorldCenter(map, 'B3')!;
+      const e2 = resolveCampaignCellWorldCenter(map, 'E2')!;
+      const d4 = resolveCampaignCellWorldCenter(map, 'D4')!;
+      const b1 = resolveCampaignCellWorldCenter(map, 'B1')!;
+      walkTeamTo(sim, b3.x, b3.z, 2200, 8.0);
+      walkTeamTo(sim, e2.x, e2.z, 2200, 7.5);
+      clearEnemiesNear(sim, e2.x, e2.z, 8.0);
+      for (let t = 0; t < 20; t++) sim.step(SIM_DT);
+      walkTeamTo(sim, d4.x, d4.z, 2400, 9.0);
+      for (let t = 0; t < 20; t++) sim.step(SIM_DT);
+      walkTeamTo(sim, b1.x, b1.z, 2600, 9.0);
+    } else {
+      for (let pass = 0; pass < 6 && rt.getState().outcome === 'running'; pass++) {
+        const st = rt.getState();
+        let progressed = false;
+        for (const def of rt.definition.objectives) {
+          if (st.objectives[def.id]?.status !== 'active') continue;
+          if (def.kind === 'build') {
+            const plan = REQUIRED_BUILD_PLAN[def.id] ?? ['power', 'refinery'];
+            for (const bType of plan) {
+              const placed = placeBuildingWithRealFunds(sim, bType);
+              expect(placed.ok, `${mission.id} ${def.id} place ${bType}: ${placed.reason}`).toBe(true);
+            }
+            for (let t = 0; t < 10; t++) sim.step(SIM_DT);
+            progressed = true;
+            continue;
+          }
+          for (const coord of def.targetCoords ?? []) {
+            if (rt.getState().outcome !== 'running') break;
+            const pos = resolveCampaignCellWorldCenter(map, coord);
+            if (!pos) continue;
+            walkTeamTo(sim, pos.x, pos.z, 2600, 9.5);
+            if (def.kind === 'clear' || def.kind === 'defend') {
+              clearEnemiesNear(sim, pos.x, pos.z, 16.0);
+            }
+            if (def.kind === 'defend') {
+              for (let t = 0; t < 280 && rt.getState().objectives[def.id]?.status === 'active'; t++) {
+                sim.step(SIM_DT);
+              }
+            } else {
+              for (let t = 0; t < 10; t++) sim.step(SIM_DT);
+            }
+            progressed = true;
+          }
+        }
+        if (!progressed) break;
+      }
+    }
+
+    expect(rt.getState().outcome, `${mission.id} outcome`).toBe('victory');
+    expect(sim.gameOver, `${mission.id} gameOver`).toBe(true);
+
+    // Strict sequential profile progression
+    const started = startCampaignRun(store, {
+      commandId,
+      kind: 'mission',
+      scenarioId: mission.id,
+      runId: `e2e-${mission.id}`,
+      difficulty: 'standard',
+      timestampIso: '2026-12-14T12:01:00Z',
+    });
+    store = recordMissionVictory(started.store, {
+      missionId: mission.id,
+      commandId,
+      difficulty: 'standard',
+      durationSec: Math.max(1, Math.round(sim.time)),
+      timestampIso: '2026-12-14T12:05:00Z',
+    }).store;
+
+    // Walkable home visits after chapters 1, 4, and 7
+    const visit = visitsByAfterMissionId.get(mission.id);
+    if (visit) {
+      const homeMap = loadCampaignMap(HOME_SPECS[commandId], { seed: 42000 + mission.index });
+      const homeDef = buildLiveHomeVisitScenarioDef(commandId, visit.id, homeMap);
+      const hSim = new Simulation(homeMap as unknown as ConstructorParameters<typeof Simulation>[0], {
+        playerFaction: commandId,
+        aiFaction: 'aurelia',
+        difficulty: 'normal',
+        seed: 42000 + mission.index,
+        localTeam: 0,
+        enableAI: false,
+        campaignScenario: homeDef,
+      });
+      expect(countSkirmishClutter(homeMap), `${visit.id} clutter`).toBe(0);
+      expect(isCampaignDetachmentSelectionMode(hSim), `${visit.id} detachment mode`).toBe(true);
+      expect(collectCampaignWorldMarkers(hSim.campaignRuntime!, homeMap).length, `${visit.id} markers`).toBe(1);
+      expect(hSim.units.filter((u) => u.team !== 0).length, `${visit.id} peaceful`).toBe(0);
+
+      const hCoord = homeDef.objectives[0].targetCoords![0];
+      const hPos = resolveCampaignCellWorldCenter(homeMap, hCoord)!;
+      walkTeamTo(hSim, hPos.x, hPos.z, 1800, 8.5);
+      expect(hSim.campaignRuntime!.getState().outcome, `${visit.id} outcome`).toBe('victory');
+      expect(hSim.gameOver, `${visit.id} gameOver`).toBe(true);
+
+      store = recordHomeVisitChoice(store, {
+        visitId: visit.id,
+        commandId,
+        choiceId: 'completed',
+        timestampIso: '2026-12-14T12:10:00Z',
+      }).store;
+    }
+  }
+
+  // Day-12 Finale ("The Fracture & The Last Lift")
+  const m9Map = loadAuthoredCampaignMissionMap(`${commandId}-09` as CampaignMissionId, { seed: 49900 });
+  const endDef = buildLiveEndingScenarioDef(commandId, m9Map);
+  const eSim = new Simulation(m9Map as unknown as ConstructorParameters<typeof Simulation>[0], {
+    playerFaction: commandId,
+    aiFaction: 'aurelia',
+    difficulty: 'normal',
+    seed: 49900,
+    localTeam: 0,
+    enableAI: false,
+    campaignScenario: endDef,
+  });
+  expect(isCampaignDetachmentSelectionMode(eSim), `${commandId} ending detachment mode`).toBe(true);
+  expect(collectCampaignWorldMarkers(eSim.campaignRuntime!, m9Map).length, `${commandId} ending marker`).toBe(1);
+  const dockCoord = endDef.objectives[0].targetCoords![0];
+  const dockPos = resolveCampaignCellWorldCenter(m9Map, dockCoord)!;
+  walkTeamTo(eSim, dockPos.x, dockPos.z, 3200, 9.5);
+  expect(eSim.campaignRuntime!.getState().outcome, `${commandId} ending outcome`).toBe('victory');
+  expect(eSim.gameOver, `${commandId} ending gameOver`).toBe(true);
+
+  const optionId = CAMPAIGN_CATALOG.ending.roadChoices[commandId].options[0].id;
+  store = recordLastFreightCard(store, {
+    commandId,
+    optionId,
+    timestampIso: '2026-12-14T12:30:00Z',
+  }).store;
+  expect(store.commands[commandId].endingCompleted, `${commandId} endingCompleted`).toBe(true);
+}
+
+describe('Campaign full end-to-end live simulation (all 65 scenarios)', () => {
+  for (const commandId of CAMPAIGN_CATALOG.commandOrder) {
+    it(`completes all 9 missions, 3 home visits, side jobs, and Day-12 ending for ${commandId}`, () => {
+      playCommandEndToEnd(commandId);
+    }, 30_000);
+  }
+
+  it('restores live Simulation world units & buildings on defeat retryFromCheckpoint', () => {
+    const m = CAMPAIGN_CATALOG.commands.ironbloom.missions[0];
+    const map = loadAuthoredCampaignMissionMap(m.id, { seed: 40100 });
+    const sim = new Simulation(map as unknown as ConstructorParameters<typeof Simulation>[0], {
+      playerFaction: 'ironbloom',
+      aiFaction: 'aurelia',
+      difficulty: 'normal',
+      seed: 40100,
+      localTeam: 0,
+      enableAI: false,
+      campaignScenario: buildLiveCampaignScenarioDef(m, map),
+    });
+    const rt = sim.campaignRuntime!;
+    const b3 = resolveCampaignCellWorldCenter(map, 'B3')!;
+    walkTeamTo(sim, b3.x, b3.z, 1800, 8.5);
+    expect(rt.getState().flags['ib01:may_found']).toBe(true);
+    const aliveAtCheckpoint = sim.units.filter((u) => u.team === 0 && !u.dead && u.hp > 0).length;
+    expect(aliveAtCheckpoint).toBeGreaterThanOrEqual(4);
+
+    // Trigger total detachment wipe -> defeat
+    for (const u of sim.units) {
+      if (u.team === 0) {
+        u.hp = 0;
+        u.dead = true;
+      }
+    }
+    for (let t = 0; t < 20; t++) sim.step(SIM_DT);
+    expect(rt.getState().outcome).toBe('defeat');
+    expect(sim.gameOver).toBe(true);
+
+    // Retry from checkpoint must restore the live detachment and stay running
+    expect(rt.retryFromCheckpoint(undefined, sim as unknown as Parameters<typeof rt.retryFromCheckpoint>[1])).toBe(
+      true
+    );
+    for (let t = 0; t < 30; t++) sim.step(SIM_DT);
+    expect(rt.getState().outcome).toBe('running');
+    expect(sim.gameOver).toBe(false);
+    expect(sim.units.filter((u) => u.team === 0 && !u.dead && u.hp > 0).length).toBe(aliveAtCheckpoint);
+  });
+
+  it('allows Sovereign Spire Wonder placement & Stage 1->3 upgrades in aurelia-07 without skirmish Ascendance victory', () => {
+    const m = CAMPAIGN_CATALOG.commands.aurelia.missions[6]; // aurelia-07
+    const map = loadAuthoredCampaignMissionMap(m.id, { seed: 40700 });
+    const sim = new Simulation(map as unknown as ConstructorParameters<typeof Simulation>[0], {
+      playerFaction: 'aurelia',
+      aiFaction: 'rustborn',
+      difficulty: 'normal',
+      seed: 40700,
+      localTeam: 0,
+      enableAI: true,
+      campaignScenario: buildLiveCampaignScenarioDef(m, map),
+    });
+    attachCampaignChapterRoster(
+      sim,
+      createCampaignChapterRosterFromPlans('aurelia', 7, m.chapterPlans, { detachmentOnly: false })
+    );
+
+    const placed = placeBuildingWithRealFunds(sim, 'wonder');
+    expect(placed.ok, placed.reason ?? 'wonder placed').toBe(true);
+    const wonder = sim.buildings.find((b) => b.team === 0 && b.type === 'wonder')!;
+    expect(wonder).toBeTruthy();
+
+    sim.teams[0].credits = 20_000;
+    sim.teams[0].alloy = 10_000;
+    expect(Boolean(sim.strategy.advanceWonder?.(0, wonder.id))).toBe(true);
+    expect(wonder.wonderStage).toBe(2);
+    expect(Boolean(sim.strategy.advanceWonder?.(0, wonder.id))).toBe(true);
+    expect(wonder.wonderStage).toBe(3);
+    sim.step(SIM_DT);
+    expect(sim.strategy.wonderVictory?.active).toBe(false);
+
+    // Verify save/restore preserves Wonder objective completion
+    const snap = sim.serializeState();
+    const sim2 = new Simulation(map as unknown as ConstructorParameters<typeof Simulation>[0], {
+      playerFaction: 'aurelia',
+      aiFaction: 'rustborn',
+      difficulty: 'normal',
+      seed: 40700,
+      localTeam: 0,
+      enableAI: false,
+      campaignScenario: buildLiveCampaignScenarioDef(m, map),
+    });
+    expect(sim2.restoreState(snap)).toBe(true);
+    expect(sim2.campaignRuntime!.getState().objectives['aurelia-07:build-sovereign-spire']?.status).toBe('completed');
+  });
+});

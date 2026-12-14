@@ -25,8 +25,11 @@ export {
 } from './commandLog.js';
 export {
   buildLiveCampaignScenarioDef,
+  buildLiveEndingScenarioDef,
+  buildLiveHomeVisitScenarioDef,
   collectCampaignWorldMarkers,
   isCampaignDetachmentSelectionMode,
+  isCampaignHomeVisitId,
   objectiveCoordVisitedFlag,
   objectiveDoneFlag,
   resolveCampaignCellWorldCenter,

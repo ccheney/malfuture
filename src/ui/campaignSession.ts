@@ -35,6 +35,7 @@ import { RUSTBORN_HOME_MAP_SPEC } from '../game/campaign/content/rustborn/home.j
 import {
   createFreshCampaignProfileStore,
   recordHomeVisitChoice,
+  recordLastFreightCard,
   recordMissionVictory,
   startCampaignRun,
   type CampaignProfileStore,
@@ -42,6 +43,8 @@ import {
 import {
   CampaignScenarioEngine,
   buildLiveCampaignScenarioDef,
+  buildLiveEndingScenarioDef,
+  buildLiveHomeVisitScenarioDef,
   type CampaignScenarioRuntimeDef,
   type CampaignSimAdapter,
 } from '../game/campaign/runtime/index.js';
@@ -156,65 +159,6 @@ function resolveBroadcastsBeforeLaunch(
   return due;
 }
 
-function buildHomeVisitRuntimeDef(
-  commandId: CampaignCommandId,
-  visitId: CampaignHomeVisitId
-): CampaignScenarioRuntimeDef {
-  const visit = getCampaignHomeVisit(visitId);
-  const home = CAMPAIGN_CATALOG.commands[commandId].home;
-  const title = visit ? `${home.title} · ${visit.title}` : home.title;
-  return {
-    id: visitId,
-    title,
-    commandId,
-    objectives: [
-      {
-        id: `${visitId}:obj:visit`,
-        title: visit ? `${visit.title} at ${home.title}` : `Walk ${home.title}`,
-        priority: 'primary',
-        kind: 'deliver',
-        completeWhen: { kind: 'flag_equals', flag: `${visitId}:completed`, value: true },
-      },
-    ],
-    checkpoints: [
-      {
-        id: `${visitId}:cp:arrival`,
-        label: `Arrival at ${home.title}`,
-        beforeIrreversibleEventId: `${visitId}:departed`,
-        preservedFields: ['road_state', 'civilians', 'attached_parcels'],
-        preventDuplicateFavorPayout: true,
-      },
-    ],
-  };
-}
-
-function buildEndingRuntimeDef(commandId: CampaignCommandId): CampaignScenarioRuntimeDef {
-  const road = CAMPAIGN_CATALOG.ending.roadChoices[commandId];
-  return {
-    id: CAMPAIGN_ENDING_ID,
-    title: `${CAMPAIGN_CATALOG.ending.title} · ${road.roadName}`,
-    commandId,
-    objectives: [
-      {
-        id: `${CAMPAIGN_ENDING_ID}:obj:dock`,
-        title: `Bring the Singularity Core across the white line on ${road.roadName}`,
-        priority: 'primary',
-        kind: 'deliver',
-        completeWhen: { kind: 'flag_equals', flag: `${CAMPAIGN_ENDING_ID}:docked`, value: true },
-      },
-    ],
-    checkpoints: [
-      {
-        id: `${CAMPAIGN_ENDING_ID}:cp:white-line`,
-        label: 'Pentad Joint Yard · White Line',
-        beforeIrreversibleEventId: `${CAMPAIGN_ENDING_ID}:docked`,
-        preservedFields: ['road_state', 'civilians', 'attached_parcels'],
-        preventDuplicateFavorPayout: true,
-      },
-    ],
-  };
-}
-
 function buildCampaignMapAndScenario(
   request: CampaignLaunchRequest,
   seed: number
@@ -247,7 +191,7 @@ function buildCampaignMapAndScenario(
   if (request.kind === 'home_visit') {
     const visitId = request.scenarioId as CampaignHomeVisitId;
     const map = loadCampaignMap(HOME_MAP_BY_COMMAND[request.commandId], { seed });
-    const scenarioDef = buildHomeVisitRuntimeDef(request.commandId, visitId);
+    const scenarioDef = buildLiveHomeVisitScenarioDef(request.commandId, visitId, map);
     return {
       map,
       scenarioDef,
@@ -260,7 +204,7 @@ function buildCampaignMapAndScenario(
   const map = loadAuthoredCampaignMissionMap(finalMissionId, { seed });
   return {
     map,
-    scenarioDef: buildEndingRuntimeDef(request.commandId),
+    scenarioDef: buildLiveEndingScenarioDef(request.commandId, map),
     missionDef: null,
     nextMissionTitle: null,
   };
@@ -480,6 +424,17 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
             return;
           }
         }
+        if (currentReq && currentReq.kind === 'mission' && currentReq.chapterIndex === 9) {
+          void launch({
+            ...currentReq,
+            kind: 'ending',
+            scenarioId: CAMPAIGN_ENDING_ID,
+            chapterIndex: 9,
+            mode: 'continue_briefing',
+            isReplay: false,
+          });
+          return;
+        }
         void host.openCampaignDesk();
       },
       onReplay: () => {
@@ -546,7 +501,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         : request.activePlans);
     const detachmentOnly =
       request.kind === 'home_visit' ||
-      (request.kind === 'mission' && request.chapterIndex === 1 && resolvedPlans.maxYardTier === 0);
+      request.kind === 'ending' ||
+      (request.kind === 'mission' && !map.campaign.starterBase);
     const rosterPolicy = createCampaignChapterRosterFromPlans(request.commandId, request.chapterIndex, resolvedPlans, {
       detachmentOnly,
     });
@@ -583,6 +539,21 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
             visitId: req.scenarioId as CampaignHomeVisitId,
             commandId: req.commandId,
             choiceId: 'completed',
+            timestampIso: ts,
+          });
+          await persistStoreSafe(res.store);
+        } else if (req.kind === 'ending') {
+          const road = CAMPAIGN_CATALOG.ending.roadChoices[req.commandId];
+          const chosenFlag = sim.campaignRuntime?.getState().flags['lift:selected_option_id'];
+          const optionId =
+            typeof chosenFlag === 'string' && road.options.some((o) => o.id === chosenFlag)
+              ? chosenFlag
+              : road.options[0].id;
+          const res = recordLastFreightCard(store, {
+            commandId: req.commandId,
+            optionId,
+            isReplay: req.isReplay,
+            allowBeforeMissionNine: true,
             timestampIso: ts,
           });
           await persistStoreSafe(res.store);

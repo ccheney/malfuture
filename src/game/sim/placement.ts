@@ -339,7 +339,17 @@ export const placementMethods = {
     const def = resolveBuildingDef(type, factionId);
     if (!def) return 'BLOCKED_TERRAIN';
     if (!options.free && !isAllowedForFaction(def, factionId)) return 'BLOCKED_TERRAIN';
-    if (type === 'wonder' && !options.free && this.mutators?.wonders === false) return 'BLOCKED_TERRAIN';
+    const wonderAllowedByCampaign =
+      type === 'wonder' &&
+      Boolean(
+        this.campaignRuntime &&
+        getCampaignChapterRosterForTeam(this as unknown as CampaignRosterSimLike, team)?.allowedBuildableBuildings.has(
+          'wonder'
+        )
+      );
+    if (type === 'wonder' && !options.free && this.mutators?.wonders === false && !wonderAllowedByCampaign) {
+      return 'BLOCKED_TERRAIN';
+    }
     if (this.tacticalGauntlet?.active && !options.free) return 'ZERO_BASE_MODE';
     const rosterPlaceFail = getCampaignPlacementFailureReason(
       this as unknown as CampaignRosterSimLike,
@@ -533,7 +543,15 @@ export const placementMethods = {
     if (!def) return null;
     const free = !!options.free;
     if (!free && (!def.buildable || !isAllowedForFaction(def, ts?.faction))) return null;
-    if (!free && type === 'wonder' && this.mutators?.wonders === false) return null;
+    const wonderAllowedByCampaign =
+      type === 'wonder' &&
+      Boolean(
+        this.campaignRuntime &&
+        getCampaignChapterRosterForTeam(this as unknown as CampaignRosterSimLike, team)?.allowedBuildableBuildings.has(
+          'wonder'
+        )
+      );
+    if (!free && type === 'wonder' && this.mutators?.wonders === false && !wonderAllowedByCampaign) return null;
     if (this.tacticalGauntlet?.active && !free) return null;
     if (getCampaignBuildingFailureReason(this as unknown as CampaignRosterSimLike, team, type, { free }) !== null) {
       return null;

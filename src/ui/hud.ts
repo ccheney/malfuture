@@ -4824,7 +4824,9 @@ export class HUDController {
 
     const items: Array<{ kind: 'building' | 'unit' | 'research'; def: HudEntityDef }> = [];
     if (tab === 'structures') {
-      const wondersDisabled = this._lastSim?.mutators?.wonders === false;
+      const wondersDisabled =
+        this._lastSim?.mutators?.wonders === false &&
+        !(rosterView.restricted && rosterView.itemsByTab.structures.includes('wonder'));
       const ids = rosterView.restricted ? rosterView.itemsByTab.structures : getFactionBuildingOrder(activeFactionId);
       for (const id of ids) {
         if (id === 'wonder' && wondersDisabled) continue;

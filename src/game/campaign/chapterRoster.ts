@@ -1214,7 +1214,7 @@ export function getCampaignHudRosterView(
   const resolvedFaction = factionId || sim?.teams?.[team]?.faction || policy?.commandId || 'ironbloom';
   return buildChapterRosterHudView(policy, {
     factionId: resolvedFaction,
-    wondersDisabled: sim?.mutators?.wonders === false,
+    wondersDisabled: sim?.mutators?.wonders === false && !policy?.allowedBuildableBuildings.has('wonder'),
   });
 }
 

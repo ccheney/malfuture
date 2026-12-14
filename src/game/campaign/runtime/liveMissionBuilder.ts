@@ -12,7 +12,15 @@
 
 import { TILE_SIZE } from '../../../engine/math.js';
 import type { CampaignGameMap } from '../../map/campaign/types.js';
-import { type CampaignMissionDef, type SurveyGridCoord, SURVEY_GRID_COORDS } from '../types.js';
+import { CAMPAIGN_CATALOG, getCampaignHomeVisit } from '../catalog.js';
+import {
+  CAMPAIGN_ENDING_ID,
+  type CampaignCommandId,
+  type CampaignHomeVisitId,
+  type CampaignMissionDef,
+  type SurveyGridCoord,
+  SURVEY_GRID_COORDS,
+} from '../types.js';
 import { createRuntimeScenarioFromMission, type CampaignScenarioEngine } from './scenarioEngine.js';
 import type {
   CampaignDiscoveryDef,
@@ -44,6 +52,31 @@ export function objectiveCoordVisitedFlag(objectiveId: string, coord: SurveyGrid
   return `obj:${objectiveId}:coord:${coord}`;
 }
 
+export function isCampaignHomeVisitId(scenarioId: string): boolean {
+  return scenarioId.includes(':home:') || /-visit-\d+$/.test(scenarioId);
+}
+
+function resolveHomeVisitTargetCoord(
+  visitId: CampaignHomeVisitId,
+  map?: CampaignGameMap | null
+): { readonly coord: SurveyGridCoord; readonly name: string } | null {
+  const targets = map?.campaign?.accessTargets ?? [];
+  if (targets.length === 0) return null;
+  const match = /-visit-(\d+)$/.exec(visitId);
+  const idx = match ? Math.max(0, Number(match[1]) - 1) : 0;
+  const chosen = targets[idx % targets.length] ?? targets[0];
+  return chosen ? { coord: chosen.coord, name: chosen.name } : null;
+}
+
+function resolveEndingDockTarget(
+  map?: CampaignGameMap | null
+): { readonly coord: SurveyGridCoord; readonly name: string } | null {
+  const targets = map?.campaign?.accessTargets ?? [];
+  if (targets.length === 0) return null;
+  const chosen = targets[targets.length - 1];
+  return chosen ? { coord: chosen.coord, name: chosen.name } : null;
+}
+
 /**
  * True during zero-production / detachment-only campaign chapters (e.g. Chapter 1 and
  * walkable homes) where the player operates a small squad with no base economy, upkeep,
@@ -51,10 +84,12 @@ export function objectiveCoordVisitedFlag(objectiveId: string, coord: SurveyGrid
  */
 export function isCampaignDetachmentSelectionMode(sim: unknown): boolean {
   const s = sim as {
-    campaignRuntime?: unknown;
+    campaignRuntime?: { definition?: { id?: string } } | null;
     map?: { isCampaignMap?: boolean; campaign?: { starterBase?: unknown } } | null;
   } | null;
-  return Boolean(s?.campaignRuntime && s.map?.isCampaignMap && !s.map.campaign?.starterBase);
+  if (!s?.campaignRuntime || !s.map?.isCampaignMap) return false;
+  const id = s.campaignRuntime.definition?.id ?? '';
+  return !s.map.campaign?.starterBase || id === CAMPAIGN_ENDING_ID || isCampaignHomeVisitId(id);
 }
 
 export function resolveCampaignCellWorldCenter(
@@ -122,6 +157,52 @@ function buildGenericDiscoveries(mission: CampaignMissionDef): CampaignDiscovery
   return out;
 }
 
+const CH2_STARTER_BUILD_NAMES: Readonly<
+  Record<
+    CampaignCommandId,
+    { readonly yard: string; readonly power: string; readonly refinery: string; readonly droidbay: string }
+  >
+> = Object.freeze({
+  ironbloom: {
+    yard: 'UNION FOUNDRY-YARD',
+    power: 'BLAST-STACK TURBINE',
+    refinery: 'SMELTER REFINERY',
+    droidbay: 'UGV BUNKER',
+  },
+  glassbone: {
+    yard: 'STEALTH ARCOLOGY',
+    power: 'TORUS PRISM-CELL',
+    refinery: 'PRISM SIPHON-TERMINAL',
+    droidbay: 'DELTA-FRAME PAVILION',
+  },
+  chitin: {
+    yard: 'BROOD NEXUS',
+    power: 'VITRIX BIO-SAC',
+    refinery: 'VITRIX ASSIMILATOR',
+    droidbay: 'LARVAL INCUBATOR',
+  },
+  aurelia: {
+    yard: 'DIRECTORATE CITADEL',
+    power: 'HELIOS MICRO-REACTOR',
+    refinery: 'ORBITAL ASSAY REFINERY',
+    droidbay: 'SECURITY CHASSIS BAY',
+  },
+  rustborn: {
+    yard: 'CONVOY RIG-CITADEL',
+    power: 'DIESEL DYNAMO STACK',
+    refinery: 'SLAG & ORE CRUSHER',
+    droidbay: 'JUNK-FORGE BARRACKS',
+  },
+});
+
+const CH2_BUILD_OBJECTIVE_IDS = new Set<string>([
+  'ironbloom-02:bring-foundry-online',
+  'glassbone-02:open-pavilion',
+  'chitin-02:graft-nursery',
+  'aurelia-02:power-glasshouses',
+  'rustborn-02:open-turnout',
+]);
+
 export function buildLiveCampaignScenarioDef(
   mission: CampaignMissionDef,
   _map?: CampaignGameMap | null
@@ -129,6 +210,7 @@ export function buildLiveCampaignScenarioDef(
   const objectiveOverrides: Record<string, Partial<CampaignRuntimeObjectiveDef>> = {};
   const initialFlags: Record<string, boolean | string | number> = {
     'campaign:all_friendly_lost': false,
+    'campaign:starter_building_count': 0,
   };
 
   for (const obj of mission.objectives) {
@@ -152,10 +234,10 @@ export function buildLiveCampaignScenarioDef(
     initialFlags['ib01:tack_unit_id'] = 0;
   }
 
-  if (mission.id === 'ironbloom-02') {
-    initialFlags['ib02:has_power'] = false;
-    initialFlags['ib02:has_refinery'] = false;
-    initialFlags['ib02:has_droidbay'] = false;
+  if (mission.index === 2 && mission.economy.basePreset === 'yard') {
+    initialFlags['ch2:has_power'] = false;
+    initialFlags['ch2:has_refinery'] = false;
+    initialFlags['ch2:has_droidbay'] = false;
   }
 
   const sideJobs: CampaignSideJobRuntimeDef[] = [];
@@ -220,6 +302,127 @@ export function buildLiveCampaignScenarioDef(
   };
 
   return createRuntimeScenarioFromMission(mission, extensions);
+}
+
+export function buildLiveHomeVisitScenarioDef(
+  commandId: CampaignCommandId,
+  visitId: CampaignHomeVisitId,
+  map?: CampaignGameMap | null
+): CampaignScenarioRuntimeDef {
+  const visit = getCampaignHomeVisit(visitId);
+  const home = CAMPAIGN_CATALOG.commands[commandId].home;
+  const title = visit ? `${home.title} · ${visit.title}` : home.title;
+  const target = resolveHomeVisitTargetCoord(visitId, map);
+  const objectiveId = `${visitId}:obj:visit`;
+  const completedFlag = `${visitId}:completed`;
+  return {
+    id: visitId,
+    title,
+    commandId,
+    objectives: [
+      {
+        id: objectiveId,
+        title: visit ? `${visit.title} at ${home.title}` : `Walk ${home.title}`,
+        priority: 'primary',
+        kind: 'deliver',
+        ...(target ? { targetCoords: [target.coord] } : {}),
+        completeWhen: { kind: 'flag_equals', flag: completedFlag, value: true },
+      },
+    ],
+    checkpoints: [
+      {
+        id: `${visitId}:cp:arrival`,
+        label: `Arrival at ${home.title}`,
+        beforeIrreversibleEventId: `${visitId}:departed`,
+        preservedFields: ['road_state', 'civilians', 'attached_parcels'],
+        preventDuplicateFavorPayout: true,
+      },
+    ],
+    victoryRules: [
+      {
+        id: `${visitId}:victory:visited`,
+        priority: 10,
+        reason: `${title} complete`,
+        when: { kind: 'objective_status', objectiveId, status: 'completed' },
+      },
+    ],
+    defeatRules: [
+      {
+        id: `${visitId}:defeat:forces-lost`,
+        priority: 20,
+        reason: 'Escort unit lost',
+        when: { kind: 'flag_equals', flag: 'campaign:all_friendly_lost', value: true },
+      },
+    ],
+    endingRules: { replaceSkirmishEndings: true },
+    initialState: {
+      phaseId: 'phase-home-visit',
+      flags: {
+        [completedFlag]: false,
+        'campaign:all_friendly_lost': false,
+      },
+      counters: {},
+    },
+  };
+}
+
+export function buildLiveEndingScenarioDef(
+  commandId: CampaignCommandId,
+  map?: CampaignGameMap | null
+): CampaignScenarioRuntimeDef {
+  const road = CAMPAIGN_CATALOG.ending.roadChoices[commandId];
+  const dock = resolveEndingDockTarget(map);
+  const objectiveId = `${CAMPAIGN_ENDING_ID}:obj:dock`;
+  const dockedFlag = `${CAMPAIGN_ENDING_ID}:docked`;
+  return {
+    id: CAMPAIGN_ENDING_ID,
+    title: `${CAMPAIGN_CATALOG.ending.title} · ${road.roadName}`,
+    commandId,
+    objectives: [
+      {
+        id: objectiveId,
+        title: `Bring the Singularity Core across the white line on ${road.roadName}`,
+        priority: 'primary',
+        kind: 'deliver',
+        targetCoords: [dock?.coord ?? 'C1'],
+        completeWhen: { kind: 'flag_equals', flag: dockedFlag, value: true },
+      },
+    ],
+    checkpoints: [
+      {
+        id: `${CAMPAIGN_ENDING_ID}:cp:white-line`,
+        label: 'Pentad Joint Yard · White Line',
+        beforeIrreversibleEventId: dockedFlag,
+        preservedFields: ['road_state', 'civilians', 'attached_parcels'],
+        preventDuplicateFavorPayout: true,
+      },
+    ],
+    victoryRules: [
+      {
+        id: `${CAMPAIGN_ENDING_ID}:victory:docked`,
+        priority: 10,
+        reason: `Singularity Core docked on ${road.roadName}`,
+        when: { kind: 'objective_status', objectiveId, status: 'completed' },
+      },
+    ],
+    defeatRules: [
+      {
+        id: `${CAMPAIGN_ENDING_ID}:defeat:forces-lost`,
+        priority: 20,
+        reason: 'All friendly forces lost',
+        when: { kind: 'flag_equals', flag: 'campaign:all_friendly_lost', value: true },
+      },
+    ],
+    endingRules: { replaceSkirmishEndings: true },
+    initialState: {
+      phaseId: 'phase-last-lift',
+      flags: {
+        [dockedFlag]: false,
+        'campaign:all_friendly_lost': false,
+      },
+      counters: {},
+    },
+  };
 }
 
 function cellLabel(map: CampaignGameMap, coord: SurveyGridCoord): string {
@@ -292,28 +495,84 @@ export function collectCampaignWorldMarkers(
     return markers;
   }
 
-  // Tailored faction-authentic build guidance for Ironbloom 02 ("Keeping heat")
-  if (engine.definition.id === 'ironbloom-02') {
-    const buildObj = state.objectives['ironbloom-02:bring-foundry-online'];
+  // Walkable home visits (single landmark marker)
+  if (isCampaignHomeVisitId(engine.definition.id)) {
+    const objCoord = engine.definition.objectives[0]?.targetCoords?.[0];
+    const target =
+      (objCoord ? map.campaign?.accessTargets?.find((t) => t.coord === objCoord) : null) ??
+      map.campaign?.accessTargets?.[0];
+    const coord = objCoord ?? target?.coord;
+    if (coord) {
+      pushMarker(
+        `home:${engine.definition.id}:${coord}`,
+        coord,
+        `${coord} · ${(target?.name ?? cellLabel(map, coord)).toUpperCase()}`,
+        'WALK HOME',
+        'primary',
+        true
+      );
+    }
+    return markers;
+  }
+
+  // Day 12 Finale ("The Fracture & The Last Lift")
+  if (engine.definition.id === CAMPAIGN_ENDING_ID) {
+    const objCoord =
+      engine.definition.objectives[0]?.targetCoords?.[0] ??
+      map.campaign?.accessTargets?.[map.campaign.accessTargets.length - 1]?.coord ??
+      'C1';
+    pushMarker(
+      `ending:white-line:${objCoord}`,
+      objCoord,
+      `${objCoord} · ${cellLabel(map, objCoord)}`,
+      'WHITE LINE · DOCK CORE',
+      'extract',
+      true
+    );
+    return markers;
+  }
+
+  // Tailored faction-authentic build guidance for all five Chapter 2 bare-yard starts
+  const ch2BuildDef = engine.definition.objectives.find((o) => CH2_BUILD_OBJECTIVE_IDS.has(o.id));
+  if (ch2BuildDef) {
+    const buildObj = state.objectives[ch2BuildDef.id];
     if (buildObj && buildObj.status === 'active') {
-      const hasPower = Boolean(state.flags['ib02:has_power']);
-      const hasRef = Boolean(state.flags['ib02:has_refinery']);
-      const hasBay = Boolean(state.flags['ib02:has_droidbay']);
+      const names = CH2_STARTER_BUILD_NAMES[engine.definition.commandId];
+      const hasPower = Boolean(state.flags['ch2:has_power']);
+      const hasRef = Boolean(state.flags['ch2:has_refinery']);
+      const hasBay = Boolean(state.flags['ch2:has_droidbay']);
+      const coords = ch2BuildDef.targetCoords ?? [];
+      const yardCoord = map.campaign?.starterBase?.anchorCoord ?? coords[0] ?? 'C4';
+      const powerCoord = coords.find((c) => c !== yardCoord) ?? yardCoord;
       if (!hasPower) {
-        pushMarker('ib02:power', 'D4', 'D4 · BLAST-STACK TURBINE', 'BUILD HERE', 'primary', true);
+        pushMarker(
+          `ch2:${engine.definition.id}:power`,
+          powerCoord,
+          `${powerCoord} · ${names.power}`,
+          'BUILD HERE',
+          'primary',
+          true
+        );
       }
       const yardRemaining: string[] = [];
-      if (!hasRef) yardRemaining.push('SMELTER REFINERY');
-      if (!hasBay) yardRemaining.push('UGV BUNKER');
+      if (!hasRef) yardRemaining.push(names.refinery);
+      if (!hasBay) yardRemaining.push(names.droidbay);
       if (yardRemaining.length > 0) {
-        pushMarker('ib02:yard', 'C4', 'C4 · UNION FOUNDRY-YARD', `BUILD ${yardRemaining.join(' & ')}`, 'primary', true);
+        pushMarker(
+          `ch2:${engine.definition.id}:yard`,
+          yardCoord,
+          `${yardCoord} · ${names.yard}`,
+          `BUILD ${yardRemaining.join(' & ')}`,
+          'primary',
+          true
+        );
       }
     }
   }
 
-  // Generic active objectives for all other 44 missions, 5 homes, and Day 12 finale
+  // Generic active objectives for all other missions
   for (const def of engine.definition.objectives) {
-    if (engine.definition.id === 'ironbloom-02' && def.id === 'ironbloom-02:bring-foundry-online') continue;
+    if (CH2_BUILD_OBJECTIVE_IDS.has(def.id)) continue;
     const st = state.objectives[def.id];
     if (!st || st.status !== 'active') continue;
     const coords = def.targetCoords && def.targetCoords.length > 0 ? def.targetCoords : [];
@@ -356,21 +615,6 @@ export function collectCampaignWorldMarkers(
       'side_job',
       false
     );
-  }
-
-  // Walkable home visits (single landmark marker)
-  if (markers.length === 0 && engine.definition.id.includes(':home:')) {
-    const firstTarget = map.campaign?.accessTargets?.[0];
-    if (firstTarget) {
-      pushMarker(
-        `home:${firstTarget.id}`,
-        firstTarget.coord,
-        `${firstTarget.coord} · ${firstTarget.name.toUpperCase()}`,
-        'WALK HOME',
-        'primary',
-        true
-      );
-    }
   }
 
   return markers;

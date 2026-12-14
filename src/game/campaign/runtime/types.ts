@@ -630,6 +630,8 @@ export interface CampaignSimAdapter {
   strategy?: { wonderVictory?: { active: boolean; team: number; alliance: number; buildingId: number | null } } | null;
   relics?: { ascendance?: { active?: boolean } | null } | null;
   worldMechanics?: { sacredVictory?: { active?: boolean } | null } | null;
+  serializeState?: () => Record<string, unknown>;
+  restoreState?: (snapshot: Record<string, unknown>) => boolean;
 }
 
 export interface CampaignMissionRuntimeExtensions extends CampaignScenarioRuntimeLayers {

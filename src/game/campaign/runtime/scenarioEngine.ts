@@ -374,6 +374,7 @@ export class CampaignScenarioEngine {
   private _counters: Record<string, number>;
 
   private _checkpoints: Map<string, StoredCheckpointRecord>;
+  private _checkpointSimSnapshots: Map<string, Record<string, unknown>>;
   private _checkpointOrder: string[];
   private _latestCheckpointId: string | null;
 
@@ -484,6 +485,7 @@ export class CampaignScenarioEngine {
     this._counters = {};
 
     this._checkpoints = new Map();
+    this._checkpointSimSnapshots = new Map();
     this._checkpointOrder = [];
     this._latestCheckpointId = null;
 
@@ -1033,7 +1035,7 @@ export class CampaignScenarioEngine {
     return { granted: true, alreadyPaid: false, rewardId };
   }
 
-  requestCheckpoint(checkpointId: string): CampaignCheckpointSnapshot | null {
+  requestCheckpoint(checkpointId: string, sim?: CampaignSimAdapter | null): CampaignCheckpointSnapshot | null {
     const spec: CampaignCheckpointSpec = this._checkpointById.get(checkpointId) ?? {
       id: checkpointId,
       label: checkpointId,
@@ -1080,6 +1082,10 @@ export class CampaignScenarioEngine {
       this._checkpointOrder.push(spec.id);
     }
     this._latestCheckpointId = spec.id;
+    const captureSim = sim ?? this._activeSim;
+    if (captureSim?.serializeState) {
+      this._checkpointSimSnapshots.set(spec.id, captureSim.serializeState());
+    }
     this._checkpoints.set(spec.id, {
       snapshot,
       runtimeState: this.serializeState(),
@@ -1121,7 +1127,14 @@ export class CampaignScenarioEngine {
     const monotonicTick = this._simTick;
     const monotonicMs = this._simMs;
     const existingCheckpoints = new Map(this._checkpoints);
+    const existingSimSnapshots = new Map(this._checkpointSimSnapshots);
     const existingOrder = [...this._checkpointOrder];
+    const targetSim = sim ?? this._activeSim;
+
+    const savedSimSnap = existingSimSnapshots.get(targetId);
+    if (savedSimSnap && targetSim?.restoreState) {
+      targetSim.restoreState(savedSimSnap);
+    }
 
     this.restoreState(record.runtimeState);
 
@@ -1131,6 +1144,7 @@ export class CampaignScenarioEngine {
     this._outcome = 'running';
     this._outcomeReason = null;
     this._checkpoints = existingCheckpoints;
+    this._checkpointSimSnapshots = existingSimSnapshots;
     this._checkpointOrder = existingOrder;
     this._latestCheckpointId = targetId;
     this._paidRewardIds = preservedPaid;
@@ -1139,7 +1153,7 @@ export class CampaignScenarioEngine {
       if (sj) sj.rewardPaid = this._paidRewardIds.has(def.spec.rewardId);
     }
 
-    this._clearSimOutcome(sim ?? this._activeSim);
+    this._clearSimOutcome(targetSim);
 
     this.bus.publish(
       'retry.restored_checkpoint',
@@ -1159,6 +1173,7 @@ export class CampaignScenarioEngine {
       this._paidRewardIds.clear();
     }
     this._checkpoints.clear();
+    this._checkpointSimSnapshots.clear();
     this._checkpointOrder = [];
     this._latestCheckpointId = null;
     this._resetAttemptState();
