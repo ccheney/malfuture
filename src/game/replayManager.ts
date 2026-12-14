@@ -56,8 +56,9 @@ export const REPLAY_VERSION = 2;
  * with diminishing-returns facility slots, T1-T3 Refinery & Scrap Smelter upgrades, and economy
  * processing research. 2.9.0: field disasters, sectional salvage, air transport and aircraft
  * crashes. 2.10.0: commander scheduling, base patrols, automatic worker recovery and AI strategy.
+ * 2.11.0: crossing movement, faction responses and coordinated victory objectives.
  */
-export const REPLAY_SIM_VERSION = '2.10.0';
+export const REPLAY_SIM_VERSION = '2.11.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
