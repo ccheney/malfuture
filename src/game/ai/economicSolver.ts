@@ -46,6 +46,13 @@ import {
 } from './workforce.js';
 import { isCoreCombatUnit, nextCombatPurchase } from './combatProduction.js';
 import {
+  payForUpgrade,
+  planYardUpgrade,
+  storageTurnover,
+  type UpgradeCandidate,
+  type UpgradeSaving,
+} from './buildingUpgrades.js';
+import {
   getMonolithSiegeContext,
   type AIBuildingState,
   type AIDifficultyConfig,
@@ -98,11 +105,6 @@ export interface SavingTarget {
   tier?: number;
   credits: number;
   alloy: number;
-}
-
-interface UpgradeCandidate {
-  b: AIBuildingState;
-  priority: number;
 }
 
 export interface InfluenceAnchor {
@@ -162,6 +164,8 @@ const MACRO_SAVING_TYPES = new Set([
   'droidbay',
   'extractor',
   'refinery',
+  'silo',
+  'alloysilo',
   'geotap',
   'factory',
   'radar',
@@ -556,10 +560,17 @@ export class AIEconomicSolver {
       else if (t === 'salvager' || UNITS[t]?.isSalvager) salvCount++;
     }
     const facPowMult = FACTIONS[this._getFactionId(ts)]?.powerOutputMult ?? 1.0;
-    const pendingPower = myBuildings
-      .filter((b) => (b.type === 'power' || b.type === 'geotap') && (b.buildProgress ?? 1.0) < 1.0)
-      .reduce((acc, b) => acc + Math.round((BUILDINGS[b.type]?.power || 100) * facPowMult), 0);
-    const powerMargin = (ts.powerProduced || 0) + pendingPower - (ts.powerConsumed || 0);
+    let pendingPower = 0;
+    let pendingDraw = 0;
+    for (const b of myBuildings) {
+      if ((b.type === 'power' || b.type === 'geotap') && (b.buildProgress ?? 1) < 1) {
+        pendingPower += Math.round((BUILDINGS[b.type]?.power || 100) * facPowMult);
+      } else if ((b.type === 'refinery' || b.type === 'extractor') && b.upgradingTier && !b.poweredOff) {
+        // The grid does not include this cost until the upgrade finishes.
+        pendingDraw -= FACILITY_TIERS[b.type][b.upgradingTier]?.powerDelta ?? 0;
+      }
+    }
+    const powerMargin = (ts.powerProduced || 0) + pendingPower - (ts.powerConsumed || 0) - pendingDraw;
     return { harvCount, salvCount, pendingPower, powerMargin };
   }
 
@@ -2118,17 +2129,18 @@ export class AIEconomicSolver {
       Boolean(BUILDINGS.artillery) &&
       this._isBuildingAllowed('artillery', factionId) &&
       Boolean(this.sim?.hasPrereqs?.(this.team, BUILDINGS.artillery.prereq));
-    const hasUpgradableSilo = (type: 'silo' | 'alloysilo'): boolean => {
-      if (typeof this.sim?.upgradeSilo !== 'function') return false;
-      for (let i = 0; i < myBuildings.length; i++) {
-        const b = myBuildings[i];
-        if (!b || b.type !== type || (b.buildProgress ?? 1.0) < 1.0 || b.packing || b.poweredOff) continue;
-        if ((b.yardTier || 1) < 2 && !((b.upgradingTier ?? 0) > 0)) return true;
-      }
-      return false;
-    };
-    const preferUpgradeSilo = siloCount >= 1 && hasUpgradableSilo('silo');
-    const preferUpgradeAlloySilo = alloySiloCount >= 1 && hasUpgradableSilo('alloysilo');
+    // A store under construction or upgrading will add capacity shortly.
+    // Give that investment time to finish before buying another building.
+    const expandingStorage = (type: 'silo' | 'alloysilo'): boolean =>
+      myBuildings.some(
+        (b) =>
+          b.type === type &&
+          !b.packing &&
+          !b.poweredOff &&
+          ((b.buildProgress ?? 1) < 1 ||
+            b.upgradingTier ||
+            ((b.yardTier || 1) < 2 && typeof this.sim.upgradeSilo === 'function'))
+      );
     const opener = brainState?.opener || 'balanced';
     const leanEarlyWalls =
       opener === 'raider_tempo' ||
@@ -2161,6 +2173,7 @@ export class AIEconomicSolver {
 
     const fastEconomy = this.maxFactories >= 2 && this.sim.gameMode === 'skirmish';
     const matureEconomy = fastEconomy && hasRadarComplete && refCount >= 2 && hasFactory;
+    const expandStorage = matureEconomy && !(brainState?.shouldDefend && brainState.readyCombatCount < 3);
 
     const wantSecondFactory =
       factoryCount === 1 &&
@@ -2238,11 +2251,11 @@ export class AIEconomicSolver {
       }
     } else if (
       (rates.vtxStoragePct >= 0.8 ||
-        (matureEconomy &&
+        (expandStorage &&
           siloCount === 0 &&
-          rates.vtxStoragePct >= 0.45 &&
-          rates.vtxPerMin >= rates.targetVtxPerMin)) &&
-      !preferUpgradeSilo &&
+          ((rates.vtxStoragePct >= 0.45 && rates.vtxPerMin >= rates.targetVtxPerMin) ||
+            (hasTechComplete && storageTurnover(this.sim, this.team, 'silo'))))) &&
+      !expandingStorage('silo') &&
       siloCount < maxSilos &&
       this.sim?.hasPrereqs?.(this.team, BUILDINGS.silo.prereq)
     ) {
@@ -2251,11 +2264,11 @@ export class AIEconomicSolver {
     } else if (
       hasFactory &&
       (rates.alloyStoragePct >= 0.8 ||
-        (matureEconomy &&
+        (expandStorage &&
           alloySiloCount === 0 &&
-          rates.alloyStoragePct >= 0.55 &&
-          rates.alloyPerMin >= rates.targetAlloyPerMin)) &&
-      !preferUpgradeAlloySilo &&
+          ((rates.alloyStoragePct >= 0.55 && rates.alloyPerMin >= rates.targetAlloyPerMin) ||
+            (hasTechComplete && storageTurnover(this.sim, this.team, 'alloysilo'))))) &&
+      !expandingStorage('alloysilo') &&
       alloySiloCount < maxSilos &&
       this.sim?.hasPrereqs?.(this.team, BUILDINGS.alloysilo.prereq)
     ) {
@@ -2744,7 +2757,7 @@ export class AIEconomicSolver {
         const price = this._getEffectiveCost(resolveBuildingDef(desired, factionId) || BUILDINGS[desired]);
         if (
           (ts.credits || 0) < price.credits + productionReserve.credits ||
-          (ts.alloy || 0) < price.alloy + productionReserve.alloy
+          (desired !== 'silo' && desired !== 'alloysilo' && (ts.alloy || 0) < price.alloy + productionReserve.alloy)
         )
           return null;
       }
@@ -3027,7 +3040,7 @@ export class AIEconomicSolver {
         (!easy &&
           refCountForSave < 2 &&
           (combatCount >= 3 || (advanced && !perceptionSnap?.underAttack && !brainState?.shouldDefend))));
-    const savingYard = Boolean(this._savingForYard);
+    const savingUpgrade = Boolean(activeSaving?.tier);
     const savingFactory = activeSaving?.type === 'factory';
     const nearBuildingGoal =
       this._savingForBuilding && (ts.credits || 0) >= (this._savingForBuilding.credits || 0) * 0.5 && combatCount >= 2;
@@ -3053,7 +3066,7 @@ export class AIEconomicSolver {
       (activeSaving?.type === 'radar' || activeSaving?.type === 'tech' || activeSaving?.type === 'helipad');
     const isSavingTarget =
       activeSaving &&
-      (savingYard ||
+      (savingUpgrade ||
         savingWorker ||
         savingProduction ||
         savingRefinery ||
@@ -3080,7 +3093,9 @@ export class AIEconomicSolver {
       !easy && (crisisStage === 'mobilize' || crisisStage === 'desperation' || Boolean(brainState?.allInPush));
     const crisisDesperation = !easy && crisisStage === 'desperation';
     const crisisAlert = !easy && crisisStage === 'alert';
-    const suppressAlloyReserve = Boolean((brainState?.shouldDefend && !savingProduction) || crisisMobilizing);
+    const suppressAlloyReserve = Boolean(
+      (brainState?.shouldDefend && !savingProduction && !savingUpgrade) || crisisMobilizing
+    );
     const creditReserve =
       isSavingTarget && activeSaving && (!crisisMobilizing || activeSaving.type === 'power')
         ? activeSaving.credits || 0
@@ -3937,46 +3952,37 @@ export class AIEconomicSolver {
         ? { type: reserveType, ...this._getEffectiveCost(resolveUnitDef(reserveType, this._getFactionId(ts))) }
         : null);
 
-    // 0. Prioritize Construction Yard tier upgrade when near pop cap (skipped during crisis mobilization)
+    // 0. Buy capacity before production spends the next delivery. A mature
+    // skirmish base can briefly save for one upgrade, but must release the
+    // funds immediately when its workers or defenders need replacing.
+    let savingUpgrade: UpgradeSaving | null = null;
     this._savingForYard = null;
-    if (crisisMobilizing) {
+    if (crisisMobilizing || migratingHold) {
       this._savingForResearch = null;
     } else {
-      const popUsage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(this.team) : null;
-      const maxYardTierPopCap = YARD_TIERS?.[4]?.popCap ?? 280;
-      const curPopCap = popUsage?.cap ?? maxYardTierPopCap;
-      const maxAllowedPopCap = Math.min(maxYardTierPopCap, popUsage?.maxCap ?? maxYardTierPopCap);
-      const popUsedTotal = (popUsage?.used || 0) + (popUsage?.queued || 0);
-      if (popUsage && curPopCap < maxAllowedPopCap && (!recovery || popUsedTotal >= curPopCap)) {
-        const upgradeTrigger = Math.max(1, Math.min(curPopCap - 14, Math.floor(curPopCap * 0.78)));
-        if (popUsedTotal >= upgradeTrigger) {
-          const yard = myBuildings.find(
-            (b) =>
-              b &&
-              b.type === 'yard' &&
-              (b.buildProgress ?? 1.0) >= 1.0 &&
-              !b.packing &&
-              (b.yardTier || 1) < 4 &&
-              !((b.upgradingTier ?? 0) > 0)
-          );
-          if (yard) {
-            const nextTier = (yard.yardTier || 1) + 1;
-            const tierDef = YARD_TIERS?.[nextTier];
-            const upgraded = typeof sim.upgradeYard === 'function' ? sim.upgradeYard(this.team, yard.id) : false;
-            if (!upgraded && tierDef) {
-              const eff = this._getEffectiveCost(tierDef);
-              this._savingForYard = {
-                type: 'yard_upgrade',
-                tier: nextTier,
-                credits: Math.max(eff.credits, tierDef.cost || 0),
-                alloy: Math.max(eff.alloy, tierDef.alloyCost || 0),
-              };
-            }
-          }
-        }
-      }
+      const established =
+        this._countBuildings(myBuildings, 'factory') >= 2 &&
+        harvesters >= 2 &&
+        refCountNow >= 2 &&
+        !reserveWorker &&
+        coreCount > 0;
+      const canInvest =
+        established &&
+        this.maxFactories >= 2 &&
+        sim.gameMode === 'skirmish' &&
+        !urgentDefense &&
+        !ts.lowPower &&
+        !recovery &&
+        !myBuildings.some((b) => b.upgradingTier);
+      const developing = canInvest && hasTech && coreCount >= 2;
+      const yard = planYardUpgrade(sim, this.team, myBuildings, developing, !!recovery);
+      const yardResult =
+        yard &&
+        payForUpgrade(ts, [yard], 'yard_upgrade', yard.nearPopCap ? null : productionReserve, (id) =>
+          sim.upgradeYard!(this.team, id)
+        );
+      if (yardResult && typeof yardResult === 'object') this._savingForYard = yardResult;
 
-      // 0b. Upgrade Refineries & Scrap Smelters (T1 -> T2 -> T3) when not actively saving for a core macro building
       const savingCoreMacro = Boolean(
         !easy &&
         this._savingForBuilding &&
@@ -3986,29 +3992,20 @@ export class AIEconomicSolver {
           this._savingForBuilding.type === 'power' ||
           this._savingForBuilding.type === 'extractor')
       );
-      const established =
-        this._countBuildings(myBuildings, 'factory') >= 2 &&
-        harvesters >= 2 &&
-        refCountNow >= 2 &&
-        !reserveWorker &&
-        coreCount > 0;
-      if (
-        !recovery &&
-        !this._savingForYard &&
-        (!savingCoreMacro || established) &&
-        typeof sim.upgradeFacility === 'function'
-      ) {
-        this._tryUpgradeFacilities(
+      if (!recovery && !this._savingForYard && !urgentDefense && (!savingCoreMacro || established)) {
+        const result = this._tryUpgradeFacilities(
           ts,
           myBuildings,
           myUnits,
-          coreCount === 0 || reserveWorker ? productionReserve : null
+          coreCount === 0 || reserveWorker ? productionReserve : null,
+          canInvest && !yardResult && !productionReserve
         );
+        if (typeof result === 'object') savingUpgrade = result;
       }
 
-      // 0c. Upgrade VTX Silos & Alloy Vaults to Tier 2 when storage nears capacity
-      if (!this._savingForYard && !savingCoreMacro && typeof sim.upgradeSilo === 'function') {
-        this._tryUpgradeSilos(ts, myBuildings, myUnits, productionReserve);
+      if (!recovery && !this._savingForYard && !savingUpgrade && !urgentDefense && !savingCoreMacro) {
+        const result = this._tryUpgradeSilos(ts, myBuildings, myUnits, productionReserve, developing && !yardResult);
+        if (typeof result === 'object') savingUpgrade = result;
       }
     }
 
@@ -4018,7 +4015,9 @@ export class AIEconomicSolver {
       : ((this._plannedSpot = null), false);
 
     // 2. Queue next structure if building queue is empty, and immediately place in the SAME tick on Normal+ (zero placement drag)
-    if (!migratingHold && !ts.readyBuilding && ts.queues?.building?.length === 0) {
+    if (savingUpgrade) {
+      this._savingForBuilding = savingUpgrade;
+    } else if (!migratingHold && !ts.readyBuilding && ts.queues?.building?.length === 0) {
       const plan = this.chooseNextBuilding(
         ts,
         myBuildings,
@@ -4033,8 +4032,10 @@ export class AIEconomicSolver {
         const allowDuringYardSave =
           plan.type === 'power' ||
           plan.type === 'geotap' ||
+          (urgentDefense && plan.reason === 'urgent_defense') ||
           plan.type === 'silo' ||
           plan.type === 'alloysilo' ||
+          (plan.type === 'extractor' && !this._hasBuilding(myBuildings, 'extractor')) ||
           (plan.type === 'refinery' && refCountNow === 0);
         const blockedByYardSave = Boolean(this._savingForYard) && !allowDuringYardSave;
 
@@ -4165,7 +4166,7 @@ export class AIEconomicSolver {
     }
 
     // 5. Operate Orbital Launchpads (build_rocket -> build_sat -> launch)
-    if (!recovery) this._manageLaunchpads(ts, myBuildings, perceptionSnap);
+    if (!recovery && !savingUpgrade) this._manageLaunchpads(ts, myBuildings, perceptionSnap);
 
     // 6. Keep production rally points pointed toward a safe forward staging zone facing the enemy
     this._manageRallyPoints(myBuildings, perceptionSnap, dt, isDefenderRole);
@@ -4181,8 +4182,9 @@ export class AIEconomicSolver {
     ts: AITeamState,
     myBuildings: AIBuildingState[],
     myUnits: AIUnitState[],
-    reserve: SavingTarget | null = null
-  ): boolean {
+    reserve: SavingTarget | null = null,
+    canInvest = false
+  ): boolean | UpgradeSaving {
     const sim = this.sim;
     if (!sim || typeof sim.upgradeFacility !== 'function' || ts.lowPower) return false;
     const time = sim.time || 0;
@@ -4234,38 +4236,21 @@ export class AIEconomicSolver {
               ? salvCount >= 2 || (salvCount >= 1 && extCount === 1 && time >= 150 && (ts.alloy || 0) < 700)
               : salvCount >= 3 || (salvCount >= 2 && time >= 260)));
       if (!backlogTriggered && !workerTriggered) continue;
-      if (
-        (ts.credits || 0) < spec.cost + (reserve?.credits || 0) ||
-        (ts.alloy || 0) < spec.alloyCost + (reserve?.alloy || 0)
-      )
-        continue;
-
       const pct = isRef ? rawVtxPct : rawScrapPct;
       // Prefer highest-tier facility first (DR slot 0 gets 100% weight) and more heavily backlogged resource.
       const priority = (backlogTriggered ? 100 + pct * 50 : 20) + curTier * 15;
-      candidates.push({ b, priority });
+      candidates.push({ b, priority, price: spec, canSave: canInvest && backlogTriggered });
     }
-
-    return this._executeTopBuildingUpgrade(candidates, (id) => sim.upgradeFacility!(this.team, id));
-  }
-
-  _executeTopBuildingUpgrade(candidates: UpgradeCandidate[], upgradeFn: (buildingId: number) => boolean): boolean {
-    if (candidates.length === 0) return false;
-    candidates.sort((a, b) => b.priority - a.priority || a.b.id - b.b.id);
-    for (let i = 0; i < candidates.length; i++) {
-      if (upgradeFn(candidates[i].b.id)) {
-        return true;
-      }
-    }
-    return false;
+    return payForUpgrade(ts, candidates, 'facility_upgrade', reserve, (id) => sim.upgradeFacility!(this.team, id));
   }
 
   _tryUpgradeSilos(
     ts: AITeamState,
     myBuildings: AIBuildingState[],
     _myUnits: AIUnitState[],
-    reserve: SavingTarget | null = null
-  ): boolean {
+    reserve: SavingTarget | null = null,
+    developing = false
+  ): boolean | UpgradeSaving {
     const sim = this.sim;
     if (!sim || typeof sim.upgradeSilo !== 'function' || ts.lowPower) return false;
     const credits = ts.credits || 0;
@@ -4273,23 +4258,22 @@ export class AIEconomicSolver {
     const vtxPct = credits / Math.max(1, ts.storageCap || 2000);
     const alloyPct = alloy / Math.max(1, ts.alloyStorageCap || 1000);
 
-    if (vtxPct < 0.72 && alloyPct < 0.72) return false;
+    if (!developing && vtxPct < 0.72 && alloyPct < 0.72) return false;
     const candidates: UpgradeCandidate[] = [];
     for (const b of myBuildings) {
       if (!b || (b.type !== 'silo' && b.type !== 'alloysilo')) continue;
       if ((b.buildProgress ?? 1.0) < 1.0 || b.packing || b.poweredOff) continue;
       if ((b.yardTier || 1) >= 2 || (b.upgradingTier ?? 0) > 0) continue;
 
-      const isVtxSilo = b.type === 'silo';
-      const spec = SILO_TIER2_UPGRADE[b.type as 'silo' | 'alloysilo'];
-      if (!spec) continue;
-      if (credits < spec.cost + (reserve?.credits || 0) || alloy < spec.alloyCost + (reserve?.alloy || 0)) continue;
-      const pct = isVtxSilo ? vtxPct : alloyPct;
-      if (pct < 0.72) continue;
-      candidates.push({ b, priority: pct * 100 + (isVtxSilo ? 5 : 0) });
+      const pct = b.type === 'silo' ? vtxPct : alloyPct;
+      if (pct < 0.72) {
+        if (!developing || !storageTurnover(sim, this.team, b.type)) continue;
+        if (myBuildings.some((s) => s.type === b.type && (s.yardTier || 1) >= 2)) continue;
+      }
+      const price = SILO_TIER2_UPGRADE[b.type];
+      candidates.push({ b, priority: pct * 100 + (b.type === 'silo' ? 5 : 0), price, canSave: developing });
     }
-
-    return this._executeTopBuildingUpgrade(candidates, (id) => sim.upgradeSilo!(this.team, id));
+    return payForUpgrade(ts, candidates, 'storage_upgrade', reserve, (id) => sim.upgradeSilo!(this.team, id));
   }
 
   _manageLaunchpads(
