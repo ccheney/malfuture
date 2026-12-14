@@ -56,7 +56,13 @@ Run `bun run sandbox` to start a loopback-only dev server and open the editor. W
 
 Open `/sandbox.html#models` or switch from **Map** to **Models**. Switching pauses the simulation and keeps the current map edits. Choose a character, unit, building, prop or resource. The faction selector changes unit and building variants. Drag to orbit, use the wheel to zoom, and Shift-drag or right-drag to pan. **Portrait** frames the character’s head and shoulders. **Turntable** rotates the camera around a static pose.
 
-To add another character, create a builder in `src/assets/characters/` that returns a named group of `MeshBuilder` parts including `body`. Author the standing pose facing +Z with Y up, using the same origin for all parts. Register the builder with a unique ID, name and role in `buildCharacters()` in `src/assets/characters/index.ts`. Relay uses centimetres. The viewer fits the complete mesh automatically. The sandbox uploads these parts to the game renderer and uses its cel shading, shadows, bloom and ink. Character assets stay outside skirmish and multiplayer.
+To add another character, create a builder in `src/assets/characters/` that returns a named group of `MeshBuilder` parts including `body`. Author the standing pose facing +Z with Y up, using the same origin for all parts. Register the builder with a unique ID, name and role in `buildCharacters()` in `src/assets/characters/index.ts`. The viewer fits the complete mesh automatically. The sandbox uploads these parts to the game renderer and uses its cel shading, shadows, bloom and ink. Character assets stay outside skirmish and multiplayer.
+
+#### Scene rehearsal
+
+Open `/sandbox.html#scene` for **Vitrix Hall**, a silent 26-second test with Echo in two roles. The transcript and shot list in `src/dev/sandbox/scenes/hall.ts` use seconds from the same clock. Select a line to jump to it. Space pauses or plays, the arrow keys step at 24 fps, and Home and End go to the limits. **Cinema** hides the controls. Click the picture or press Escape to return. **Wide** holds a steady camera. Reduced motion starts paused in that view.
+
+The demonstration is independent of campaign progress and does not issue game commands. Treat the dialogue as a rehearsal script. The story connection and localized text still need to be authored for a campaign mission.
 
 ### Commands (`package.json`)
 

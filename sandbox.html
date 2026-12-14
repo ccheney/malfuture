@@ -32,12 +32,29 @@
         <button id="portrait">Portrait</button>
       </section>
       <div id="caption" class="model-ui"><strong id="model-name"></strong><span id="model-detail"></span></div>
+      <div id="dialogue" class="scene-ui"><span id="speaker"></span><span id="line"></span></div>
     </main>
     <aside>
       <header><h1>Sandbox</h1><span>Local dev</span></header>
       <div id="modes" class="row">
-        <button id="map-mode">Map</button><button id="model-mode">Models</button>
+        <button id="map-mode">Map</button><button id="model-mode">Models</button><button id="scene-mode">Scene</button>
       </div>
+      <section class="scene-ui" id="screening">
+        <div class="row"><h2>Vitrix Hall</h2><button id="cinema" title="Escape to return">Cinema</button></div>
+        <div class="row" id="transport">
+          <button id="play-scene">Pause</button>
+          <button id="restart-scene">Replay</button><button id="skip-scene">End</button>
+          <output id="timecode"></output>
+        </div>
+        <input type="range" id="scrub" step="0.01" min="0" aria-label="Scene time">
+        <div class="row">
+          <select id="camera-cut" aria-label="Camera"><option>Director</option><option>Wide</option></select>
+          <select id="rate" aria-label="Playback speed"><option>0.5×</option><option selected>1×</option><option>1.5×</option></select>
+        </div>
+        <div class="row"><button id="subtitles" aria-pressed="false">Subtitles</button><button id="repeat-scene" aria-pressed="true">Loop</button></div>
+        <h3>Transcript</h3>
+        <div id="script"></div>
+      </section>
       <section id="library" class="model-ui">
         <div class="row" id="categories">
           <button value="characters">Characters</button><button value="units">Units</button>

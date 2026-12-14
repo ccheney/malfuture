@@ -44,7 +44,14 @@ void main(){
   glow=vec4(0.);
 }`;
 
+export interface StudioFrame {
+  list: RenderableItem[];
+  crystal: number;
+  distance: number;
+  floorY: number;
+}
 export interface StudioView {
+  target?: [number, number, number];
   yaw: number;
   pitch: number;
   zoom: number;
@@ -168,14 +175,14 @@ export function createModelStudio(r: ComicRenderer) {
   const light = Mat4.create(),
     ortho = Mat4.ortho(Mat4.create(), -10, 10, -10, 10, 0.1, 40);
   const clear = new Float32Array([1]);
-  return function draw(model: ReturnType<typeof prepareModel>, v: StudioView) {
+  return function draw(model: StudioFrame, v: StudioView) {
     const gb = r.gbuffer;
     if (!gb || !r._shadersReady || r._contextLost) return;
     if (!gl.isProgram(bg)) bg = acquireProgram(gl, quad, backdrop);
     const { sin, cos } = Math;
     const aspect = r.width / r.height;
     const d = model.distance / Math.min(aspect, 1) / v.zoom;
-    const center: [number, number, number] = [cos(v.yaw) * v.panX, v.panY, -sin(v.yaw) * v.panX];
+    const center: [number, number, number] = v.target ?? [cos(v.yaw) * v.panX, v.panY, -sin(v.yaw) * v.panX];
     camera.eye.set([
       center[0] + d * sin(v.yaw) * cos(v.pitch),
       center[1] + d * sin(v.pitch),

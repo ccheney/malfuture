@@ -35,9 +35,18 @@ function facePoint(x: number, y: number, lift: number): P {
 }
 
 type Curve = [number, number, number][];
-function drawFace() {
+export interface FaceRegions {
+  skinEnd: number;
+  eyes: [number, number][];
+  irises: [number, number][];
+  brows: [number, number][];
+  lips: number;
+}
+
+export function drawFace(regions?: FaceRegions) {
   const f = new Sculpt();
   f.loft(peach, skull, 64);
+  if (regions) regions.skinEnd = f.vertexCount;
   function brush(mat: MeshBuildOpts, s: number, lift: number, points: Curve) {
     const first = f.vertexCount;
     const pt = ([x, top, bottom]: Curve[number], up: boolean) => facePoint(s * x, up ? top : bottom, lift);
@@ -54,6 +63,7 @@ function drawFace() {
     }
   }
   for (const s of [-1, 1]) {
+    const eyeStart = f.vertexCount;
     brush(paint('be7069'), s, 1, [
       [10, 0, -7],
       [17, 11, -5],
@@ -75,6 +85,7 @@ function drawFace() {
       [42, 3, -3],
       [48, 5, 5],
     ]);
+    const irisStart = f.vertexCount;
     for (const [radius, mat, lift, dx, dy] of [
       [7.5, outline, 2.8, 0, 0],
       [6.2, paint('98603b'), 3.2, 0, 0],
@@ -91,6 +102,7 @@ function drawFace() {
       });
       brush(mat, s, lift, disc);
     }
+    regions?.irises.push([irisStart, f.vertexCount]);
     brush(outline, s, 4.7, [
       [10, -6, -7],
       [17, 3, -0.3],
@@ -107,12 +119,15 @@ function drawFace() {
       [45, 0, -2],
       [51, 6, 6],
     ]);
+    const browStart = f.vertexCount;
     brush(edge, s, 1.8, [
       [10, 17, 11],
       [23, 21, 15],
       [39, 23, 19.6],
       [54, 18, 18],
     ]);
+    regions?.eyes.push([eyeStart, browStart]);
+    regions?.brows.push([browStart, f.vertexCount]);
     for (let i = 0; i < 3; i++)
       brush(outline, s, 3, [
         [38 + i * 4, -4 + i * 2, -5 + i * 2],
@@ -167,6 +182,30 @@ function drawFace() {
       [7, -28, -30],
       [10, -29, -29],
     ]);
+  if (regions) {
+    // The lips, teeth, mouth interior and tongue share a curved surface.
+    // Keep a fixed topology across speech shapes, including the closed pose.
+    regions.lips = f.vertexCount;
+    const rows = [
+      [-0.1, -0.04, paint('d75561')],
+      [-0.04, 0.02, outline],
+      [0.02, 0.18, paint('ffe3c9')],
+      [0.18, 0.65, outline],
+      [0.65, 0.9, paint('a84358')],
+      [0.9, 1, outline],
+      [1, 1.14, paint('ec796d')],
+    ] as const;
+    for (const [top, bottom, mat] of rows) {
+      const curve: Curve = [];
+      for (let i = -12; i <= 12; i++) {
+        const x = i * 1.65,
+          h = Math.sqrt(1 - (i / 12.1) ** 2);
+        curve.push([x, -45 - (top - 0.5) * 18 * h, -45 - (bottom - 0.5) * 18 * h]);
+      }
+      brush(mat, 1, 2.8, curve);
+    }
+    return f;
+  }
   brush(paint('d75561'), 1, 2, [
     [-16, -47, -47],
     [-10, -43, -49],
@@ -244,10 +283,12 @@ function lock(m: Figure, mat: MeshBuildOpts, path: Knot[], shine = true) {
   }
 }
 
-export function echoHead() {
+export function echoHead(hairOnly = false) {
   const m = new Figure();
-  const turned = new Sculpt().merge(drawFace(), { rot: [0, -0.57, 0] });
-  m.merge(turned, { pos: point([414, 123, 11]), rot: [0, 0, 0.49] });
+  if (!hairOnly) {
+    const turned = new Sculpt().merge(drawFace(), { rot: [0, -0.57, 0] });
+    m.merge(turned, { pos: point([414, 123, 11]), rot: [0, 0, 0.49] });
+  }
   // Indigo undercut and the turned-out ends at the nape.
   m.shape(deep, [
     [21, 406, 447, 27, -17],
@@ -427,6 +468,19 @@ export function echoHead() {
   m.plate(red, [394, 30, 83], [36, 4, 2], -0.29);
   m.plate(outline, [335, 75, 34], [17, 53, 15], 0.65, -0.4);
   m.plate(steel, [330, 75, 43], [9, 41, 9], 0.65, -0.42);
+  if (hairOnly) {
+    // The actor is seen in reverse angles, including the hidden ear.
+    lock(m, navy, [
+      [387, 45, 34, 8],
+      [342, 64, 34, 17],
+      [323, 102, 31, 18],
+      [322, 144, 25, 10],
+      [340, 167, 17, 0.5],
+    ]);
+    m.oval(deep, point([335, 103, 23]), 24, 38, 25);
+    m.oval(steel, point([318, 105, 27]), 12, 28, 18);
+    return m;
+  }
   m.oval(paint('c75352'), point([397, 189, 81]), 5, 5, 6);
   m.seam(outline, 2.55, [397, 188, 79], [389, 227, 104]);
   m.seam(paint('dfdbcc'), 1.85, [397, 188, 81], [389, 227, 106]);

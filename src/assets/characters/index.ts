@@ -1,7 +1,6 @@
 import type { MeshBuilder } from '../../engine/meshBuilder.js';
 import type { ModelDef } from '../models.js';
 import { buildEcho } from './echo.js';
-import { buildRelay } from './relay.js';
 
 export interface CharacterModel extends ModelDef {
   kind: 'character';
@@ -24,8 +23,5 @@ function character(
 }
 
 export function buildCharacters(): CharacterModel[] {
-  return [
-    character('echo', 'Echo', 'Street runner', buildEcho()),
-    character('relay', 'Relay', 'Signal courier', buildRelay()),
-  ];
+  return [character('echo', 'Echo', 'Street runner', buildEcho())];
 }

@@ -471,3 +471,115 @@ body.studio #field:active {
     gap: 8px;
   }
 }
+.scene-ui,
+body.scene aside > :not(.scene-ui, header, #modes),
+body.scene main > :not(.scene-ui, #field) {
+  display: none;
+}
+.scene #screening {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 400px;
+}
+#screening h2,
+#screening h3 {
+  font-family: Chakra, sans-serif;
+  margin: 4px 0;
+}
+#screening h3 {
+  padding-top: 14px;
+  border-top: 1px solid var(--edge);
+}
+#screening button,
+#screening select {
+  flex: auto;
+}
+#scrub {
+  padding: 0;
+  accent-color: var(--aqua);
+  cursor: pointer;
+}
+#play-scene {
+  background: var(--aqua);
+  color: #06121a;
+  min-width: 61px;
+}
+#timecode {
+  font-variant-numeric: tabular-nums;
+  min-width: 60px;
+  text-align: right;
+}
+#script {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#script button {
+  text-align: left;
+  flex: none;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  padding: 9px 10px;
+  color: #c2ced6;
+}
+#script button:is(:hover, [aria-current='true']) {
+  background: var(--metal);
+  border-color: var(--aqua);
+  color: white;
+}
+#script button b {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+#script b,
+#speaker {
+  color: var(--aqua);
+}
+#script [data-actor='1'] b,
+#dialogue[data-actor='1'] #speaker {
+  color: var(--gold);
+}
+.scene #dialogue:not([hidden]) {
+  display: block;
+  position: absolute;
+  bottom: 5%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #06121ae8;
+  padding: 9px 16px;
+  font-size: clamp(15px, 1.68vw, 26px);
+  text-align: center;
+  width: max-content;
+  max-width: 90%;
+  pointer-events: none;
+}
+#speaker {
+  margin-right: 0.5em;
+}
+.scene #field {
+  cursor: default !important;
+}
+#screening #cinema {
+  flex: none;
+  margin-left: auto;
+}
+body.scene.cinema {
+  background: #020405;
+  place-items: center;
+  grid-template-rows: 1fr;
+  grid-template-columns: 1fr;
+}
+body.scene.cinema aside {
+  display: none;
+}
+
+body.scene.cinema main {
+  width: min(100vw, 177.77778dvh);
+  aspect-ratio: 16/9;
+}

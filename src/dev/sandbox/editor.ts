@@ -1,4 +1,5 @@
 import { buildCharacters } from '../../assets/characters/index.js';
+import { installCast } from './scenes/stage.js';
 import { createViewer } from './viewer.js';
 import { createModelLibrary } from '../../assets/models.js';
 import { RTSCamera } from '../../engine/camera.js';
@@ -27,6 +28,7 @@ export async function boot() {
     return gpu;
   };
   const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, upload);
+  const cast = installCast(gl, models.features);
   const characters = buildCharacters();
   for (const { id, parts } of characters) {
     const rig = Object.fromEntries(
@@ -54,7 +56,7 @@ export async function boot() {
   };
   let sim: SandboxWorld;
   let running = false;
-  let inStudio = location.hash === '#models';
+  let inStudio = ['#models', '#scene'].includes(location.hash);
   let overview = false;
 
   function play(value: boolean) {
@@ -95,7 +97,12 @@ export async function boot() {
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = canvas;
     // Give fine ink and facial details two samples per axis at desktop sizes.
-    const ratio = inStudio ? Math.min(2, Math.sqrt(5_000_000 / Math.max(1, w * h))) : Math.min(1.5, devicePixelRatio);
+    const ratio =
+      location.hash === '#scene'
+        ? Math.min(1.5, Math.sqrt(1800000 / Math.max(1, w * h)))
+        : inStudio
+          ? Math.min(2, Math.sqrt(5_000_000 / Math.max(1, w * h)))
+          : Math.min(1.5, devicePixelRatio);
     renderer.resize(Math.round(w * ratio), Math.round(h * ratio));
     camera.setAspect(w, h);
     if (overview) view(WORLD_SIZE / 2, WORLD_SIZE / 2, true);
@@ -147,7 +154,7 @@ export async function boot() {
   });
 
   const mapSignage = renderer.liveSignageEnabled;
-  const viewer = createViewer(renderer, characters, propIcons, (active) => {
+  const viewer = createViewer(renderer, characters, propIcons, cast(renderer), (active) => {
     inStudio = active;
     renderer.setLiveSignageEnabled(!active && mapSignage);
     resize();

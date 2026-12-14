@@ -1,9 +1,10 @@
 import type { CharacterModel } from '../../assets/characters/index.js';
 import { clamp } from '../../engine/math.js';
 import type { ComicRenderer } from '../../engine/renderer.js';
-import type { ModelEntryLike } from '../../engine/render/programsAndBuffers.js';
+import type { ModelEntryLike, RenderableItem } from '../../engine/render/programsAndBuffers.js';
 import { createModelStudio, prepareModel, type StudioView } from '../../engine/render/modelStudio.js';
 import { BUILDINGS, UNITS, FACTION_ORDER, FACTIONS, getDefName } from '../../game/config.js';
+import { screening } from './scenes/playback.js';
 import { el, humanize } from './palette.js';
 
 const paper = [
@@ -16,9 +17,11 @@ export function createViewer(
   renderer: ComicRenderer,
   characters: CharacterModel[],
   propIcons: () => Record<string, string>,
+  stage: (time: number) => RenderableItem[],
   changeMode: (active: boolean) => void
 ) {
   const canvas = el<HTMLCanvasElement>('field');
+  const scene = screening(stage);
   const variant = el<HTMLSelectElement>('variant');
   const search = el<HTMLInputElement>('find-model');
   const zoom = el<HTMLInputElement>('zoom');
@@ -196,10 +199,14 @@ export function createViewer(
   });
   function sync() {
     active = location.hash === '#models';
+    const inScene = location.hash === '#scene';
     document.body.classList.toggle('studio', active);
-    el('map-mode').setAttribute('aria-pressed', String(!active));
+    document.body.classList.toggle('scene', inScene);
+    scene.setActive(inScene);
+    el('scene-mode').setAttribute('aria-pressed', String(inScene));
+    el('map-mode').setAttribute('aria-pressed', String(!active && !inScene));
     el('model-mode').setAttribute('aria-pressed', String(active));
-    changeMode(active);
+    changeMode(active || inScene);
     if (active && !pose) tabs[0].click();
     dirty = true;
   }
@@ -209,11 +216,20 @@ export function createViewer(
   el('model-mode').onclick = () => {
     location.hash = 'models';
   };
+  el('scene-mode').onclick = () => {
+    location.hash = 'scene';
+  };
   window.addEventListener('hashchange', sync);
   sync();
   return {
     frame(dt: number) {
-      if (!pose || !renderer._shadersReady || renderer._contextLost || (!dirty && !spin)) return;
+      if (!renderer._shadersReady || renderer._contextLost) return;
+      if (!active) {
+        draw ??= createModelStudio(renderer);
+        scene.frame(dt, draw);
+        return;
+      }
+      if (!pose || (!dirty && !spin)) return;
       if (spin) view.yaw += dt * 0.56;
       draw ??= createModelStudio(renderer);
       for (const thumb of catalog.querySelectorAll<HTMLCanvasElement>('button canvas:not([data-drawn])')) {

@@ -10,7 +10,6 @@ import { BUILDINGS, UNITS } from '../src/game/config.js';
 test('the character catalog builds complete, finite game meshes independently of the playable roster', () => {
   const models = buildCharacters();
   assert.equal(models[0].id, 'echo');
-  assert.ok(models.some((c) => c.id === 'relay'));
   assert.equal(new Set(models.map((c) => c.id)).size, models.length);
   for (const c of models) {
     assert.equal(c.kind, 'character');

@@ -6,7 +6,7 @@ const pants = paint('795053'),
   shade = paint('492e39'),
   leather = paint('784339'),
   tank = paint('48323f');
-function torso(m: Figure) {
+export function torso(m: Figure) {
   m.shape(
     peach,
     [
@@ -115,7 +115,7 @@ function torso(m: Figure) {
   m.stud(peach, [450, 485, 64], 6.8, 3);
 }
 
-function cargo(m: Figure) {
+export function cargo(m: Figure) {
   // Hip line and the long gathered left trouser leg.
   m.shape(fabric, [
     [546, 256, 474, 108, 0, 33],
@@ -202,7 +202,7 @@ function cargo(m: Figure) {
   for (let j = 0; j < 7; j++) m.plate(edge, [213, 711 + j * 4, 112], [j % 2 ? 12 : 19, 1.8, 2], 0.06, -0.49);
 }
 
-function belt(m: Figure) {
+export function belt(m: Figure) {
   m.shape(dark, [
     [543, 257, 468, 108, 6, 32],
     [600, 218, 495, 121, 5, 34],
@@ -236,7 +236,7 @@ function belt(m: Figure) {
   m.stud(edge, [194, 613, 151], 6, 5);
 }
 
-function boots(m: Figure) {
+export function boots(m: Figure) {
   m.shape(peach, [
     [961, 211, 304, 50, 9],
     [1029, 201, 294, 48, 2],
