@@ -1,0 +1,507 @@
+/* ============================================================================
+ * Campaign Opening Film & Public Broadcast Stage Overlay (#343)
+ * Intact-Vesper horizon framing, verbatim subtitles, transcript drawer,
+ * briefing handoff card, and reduced-motion static overrides.
+ * ============================================================================ */
+
+.cb-live-region {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.campaign-broadcast-stage {
+  --cb-sky-zenith: #63809a;
+  --cb-sky-horizon: #b4cec6;
+  --cb-sky-haze: #9cc6b4;
+  --cb-ocean: #4b635b;
+  --cb-polar-cap: #ebf1ef;
+  --cb-accent: var(--voltaic, #2cf6ff);
+
+  position: fixed;
+  inset: 0;
+  z-index: 86;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  gap: 12px;
+  padding: clamp(16px, 2.4vh, 28px) clamp(20px, 3vw, 48px);
+  background: var(--void, #05080d);
+  color: var(--chalk, #e3ebf5);
+  overflow: hidden;
+}
+
+.campaign-broadcast-stage[hidden] {
+  display: none;
+}
+
+/* Intact Vesper Horizon Backdrop — continuous tea sea, polar ice cap, ring-city haze (zero stars/abyss) */
+.cb-horizon-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.cb-horizon-sky {
+  position: absolute;
+  inset: 0 0 38% 0;
+  background: linear-gradient(
+    180deg,
+    var(--cb-sky-zenith) 0%,
+    var(--cb-sky-haze) 58%,
+    var(--cb-sky-horizon) 100%
+  );
+  opacity: 0.42;
+}
+
+.cb-horizon-polar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 59%;
+  height: 5px;
+  background: linear-gradient(90deg, transparent 8%, var(--cb-polar-cap) 45%, var(--cb-polar-cap) 55%, transparent 92%);
+  opacity: 0.48;
+}
+
+.cb-horizon-skyline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 56%;
+  height: 24px;
+  background: linear-gradient(180deg, transparent 0%, rgba(12, 20, 30, 0.72) 100%);
+  border-bottom: 1px solid rgba(235, 241, 239, 0.16);
+}
+
+.cb-horizon-ocean {
+  position: absolute;
+  inset: 62% 0 0 0;
+  background: linear-gradient(180deg, var(--cb-ocean) 0%, #101b24 44%, #060b11 100%);
+  opacity: 0.88;
+}
+
+/* Header */
+.cb-header,
+.cb-stage-body,
+.cb-subtitles,
+.cb-controls {
+  position: relative;
+  z-index: 2;
+}
+
+.cb-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+}
+
+.cb-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(18px, 2vw, 28px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f3f7fc;
+}
+
+.cb-subtitle {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.cb-header-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cb-overlay-chip[hidden] {
+  display: none;
+}
+
+/* Main Beat & Briefing Cards */
+.cb-stage-body {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  overflow: auto;
+}
+
+.cb-beat-card,
+.cb-briefing-card {
+  width: min(820px, 100%);
+  padding: 20px 24px;
+  --c: 12px;
+  --ln: var(--cb-accent);
+  transition: opacity 0.28s ease;
+}
+
+.cb-beat-card[hidden],
+.cb-briefing-card[hidden] {
+  display: none;
+}
+
+.cb-beat-header,
+.cb-briefing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.cb-beat-counter {
+  font-size: 11px;
+  color: var(--cb-accent);
+}
+
+.cb-beat-title,
+.cb-briefing-title {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: clamp(16px, 1.6vw, 22px);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #f3f7fc;
+}
+
+.cb-beat-narration {
+  margin: 0;
+  font-size: clamp(14px, 1.15vw, 16px);
+  line-height: 1.55;
+  color: var(--chalk, #e3ebf5);
+}
+
+.cb-briefing-order {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #ffffff;
+}
+
+.cb-briefing-stakes {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #cddbeb;
+}
+
+.cb-section-lb {
+  margin: 12px 0 6px;
+}
+
+.cb-briefing-addresses,
+.cb-briefing-clues {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cb-briefing-item {
+  font-size: 13px;
+  line-height: 1.42;
+  color: var(--chalk, #e3ebf5);
+}
+
+.cb-briefing-board-note {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-left: 2px solid var(--amber, #f5b93b);
+  background: rgba(245, 185, 59, 0.1);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #f8dfa2;
+}
+
+.cb-briefing-board-note[hidden] {
+  display: none;
+}
+
+.cb-briefing-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* Verbatim Subtitles & Plain Audio Description Bar */
+.cb-subtitles {
+  width: min(920px, 100%);
+  margin: 0 auto;
+  padding: 12px 16px;
+  background: rgba(5, 9, 15, 0.9);
+  border: 1px solid var(--line-mid, rgba(124, 178, 218, 0.36));
+  border-left: 3px solid var(--cb-accent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cb-subtitles[hidden] {
+  display: none;
+}
+
+.cb-subtitle-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cb-subtitle-turn {
+  margin: 0;
+  font-size: clamp(13px, 1.1vw, 15px);
+  line-height: 1.45;
+  color: #f3f7fc;
+}
+
+.cb-subtitle-speaker {
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
+  color: var(--cb-accent);
+}
+
+.cb-audio-desc {
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.cb-audio-desc[hidden] {
+  display: none;
+}
+
+/* Transcript Drawer */
+.cb-transcript-drawer {
+  position: absolute;
+  top: 72px;
+  right: clamp(16px, 2.5vw, 36px);
+  bottom: 92px;
+  width: min(460px, calc(100vw - 32px));
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  --c: 10px;
+  --ln: var(--voltaic, #2cf6ff);
+}
+
+.cb-transcript-drawer[hidden] {
+  display: none;
+}
+
+.cb-transcript-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line-dim);
+  padding-bottom: 8px;
+}
+
+.cb-transcript-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: var(--voltaic, #2cf6ff);
+}
+
+.cb-transcript-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 4px;
+}
+
+.cb-transcript-entry {
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(124, 178, 218, 0.16);
+}
+
+.cb-transcript-stamp {
+  font-size: 11px;
+  color: var(--voltaic, #2cf6ff);
+  margin-bottom: 4px;
+}
+
+.cb-transcript-narration,
+.cb-transcript-turn,
+.cb-transcript-sound {
+  margin: 3px 0;
+  font-size: 12px;
+  line-height: 1.42;
+}
+
+.cb-transcript-turn {
+  color: #f3f7fc;
+}
+
+.cb-transcript-sound {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-txt, #9db0c6);
+}
+
+/* Timeline & Controls Footer */
+.cb-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-dim);
+}
+
+.cb-timeline-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.cb-progress-bar {
+  height: 6px;
+}
+
+.cb-progress-fill {
+  background: var(--voltaic, #2cf6ff);
+}
+
+.cb-beat-steps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cb-beat-step {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid rgba(132, 190, 228, 0.36);
+  background: rgba(10, 17, 26, 0.86);
+  color: var(--chalk, #e3ebf5);
+  cursor: pointer;
+}
+
+.cb-beat-step.is-active {
+  background: var(--voltaic, #2cf6ff);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #06121a;
+}
+
+.cb-beat-step.is-passed {
+  border-color: rgba(44, 246, 255, 0.55);
+  color: var(--voltaic, #2cf6ff);
+}
+
+.cb-time-readout {
+  font-size: 11px;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.cb-control-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Guarantee #06121a dark ink on cyan primary buttons */
+.campaign-broadcast-stage .bt.pr {
+  background: var(--voltaic, #2cf6ff);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #06121a;
+}
+
+/* Subtle Camera Motion Curves (suppressed completely in reduced-motion mode) */
+@keyframes cb-pull-up {
+  from {
+    transform: translateY(10px);
+  }
+  to {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes cb-tram-sway {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(6px);
+  }
+}
+
+@keyframes cb-signal-drop {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 0.72;
+  }
+  55% {
+    opacity: 0.94;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .campaign-broadcast-stage:not(.is-reduced-motion)[data-motion='pull_up_over_intact_vesper'] .cb-horizon-backdrop {
+    animation: cb-pull-up 8s ease-out both;
+  }
+
+  .campaign-broadcast-stage:not(.is-reduced-motion)[data-motion='tram_bend_sway'] .cb-beat-card {
+    animation: cb-tram-sway 5s ease-in-out infinite;
+  }
+
+  .campaign-broadcast-stage:not(.is-reduced-motion)[data-motion='signal_static_dropout'] .cb-beat-card {
+    animation: cb-signal-drop 1.4s steps(2, end) infinite;
+  }
+}
+
+/* Reduced-Motion Overrides: zero camera sweep, zero shake, static cards & gentle crossfade */
+.campaign-broadcast-stage.is-reduced-motion .cb-horizon-backdrop,
+.campaign-broadcast-stage.is-reduced-motion .cb-beat-card,
+:root[data-reduced-motion='true'] .campaign-broadcast-stage .cb-horizon-backdrop,
+:root[data-reduced-motion='true'] .campaign-broadcast-stage .cb-beat-card {
+  animation: none !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) .campaign-broadcast-stage .cb-horizon-backdrop,
+  :where(:root:not([data-reduced-motion='false'])) .campaign-broadcast-stage .cb-beat-card {
+    animation: none !important;
+    transform: none !important;
+  }
+}
