@@ -1,0 +1,2749 @@
+/**
+ * Campaign Briefing, Concise Live HUD, Briefing Book, Captioned Sound Strip,
+ * Defeat Retry Choices, and Spoiler-Safe Debrief UI (#337).
+ *
+ * - Pre-play Briefing Panel shows objective order, explicit stakes, named
+ *   irreversible losses (people, buildings, deadlines), and known surveyed
+ *   addresses while pausing `CampaignScenarioEngine` until Deploy.
+ * - Live Battlefield HUD stays strictly concise: status badges, numeric counts,
+ *   active clocks, delivery/witness markers, and side-job strip with one-click
+ *   Abandon — zero instructional copy.
+ * - Briefing Book Drawer remains toggleable anytime during play and retains
+ *   mandatory orders, stakes, addresses, clues, and caption logs even when an
+ *   opening film or public broadcast was skipped (#343).
+ * - Labels beyond color: every state pairs a geometric glyph, explicit text
+ *   label, and distinct border/shape styling; cyan fills always use `#06121a`.
+ * - Strict FoW compliance: live markers and sound captions consume ONLY
+ *   `projectCampaignHudObservation` and `projectCampaignCaptionObservation` (#332).
+ * - Spoiler-safe Debrief: displays ONLY newly earned next-chapter plans (#333).
+ *
+ * Zero runtime dependencies, direct DOM only, strict `.textContent` escaping.
+ */
+
+import {
+  CampaignBroadcastPlayer,
+  type BroadcastBriefingRecord,
+  type BroadcastKnownAddress,
+} from '../game/campaign/broadcasts/index.js';
+import { getCampaignCommand, getCampaignHomeVisit, getCampaignMission } from '../game/campaign/catalog.js';
+import { createCampaignChapterRosterFromPlans, type CampaignHudRosterView } from '../game/campaign/chapterRoster.js';
+import {
+  projectCampaignCaptionObservation,
+  projectCampaignHudObservation,
+  type CampaignCaptionObservation,
+  type CampaignGatedCaption,
+  type CampaignHudObservation,
+  type CampaignKnowledgeSimLike,
+  type CampaignKnowledgeViewer,
+  type CampaignKnowledgeWorld,
+  type CampaignObservationTier,
+} from '../game/campaign/knowledgeGate.js';
+import {
+  computePlanGrantDelta,
+  isPlanGrantDeltaEmpty,
+  type CampaignPlanGrantDelta,
+} from '../game/campaign/profiles.js';
+import { CampaignScenarioEngine } from '../game/campaign/runtime/scenarioEngine.js';
+import type {
+  CampaignHoldStatus,
+  CampaignObjectiveStatus,
+  CampaignRuntimeStateSnapshot,
+  CampaignScenarioOutcome,
+  CampaignSideJobStatus,
+  CampaignSimAdapter,
+  CampaignTimerStatus,
+} from '../game/campaign/runtime/types.js';
+import {
+  buildChapterPlansForMission,
+  makeMissionId,
+  type CampaignCommandId,
+  type CampaignDifficultyId,
+  type CampaignMissionDef,
+  type CampaignMissionIndex,
+  type CampaignObjectiveKind,
+  type CampaignObjectivePriority,
+  type SurveyGridCoord,
+} from '../game/campaign/types.js';
+import { getDirectiveText, getFactionCallsign, getYardTierName, lookupFactionDefEntry } from '../game/factionLore.js';
+import { DOCTRINES } from '../game/strategySystem.js';
+import { formatCeilClockMmSs, formatClockMmSs } from './domUtils.js';
+import {
+  bindRovingGroup,
+  focusFirstInteractive,
+  isElementDisabled,
+  isElementHidden,
+  syncRovingTabindex,
+} from './frontKeyboard.js';
+import { prefersReducedMotion } from './introSettings.js';
+
+export type CampaignHudSurface = 'briefing' | 'live' | 'defeat' | 'debrief' | 'hidden';
+export type CampaignBookTabId = 'orders' | 'discoveries' | 'log';
+export type CampaignBadgeTone = 'info' | 'ok' | 'warn' | 'alert' | 'neutral' | 'cyan';
+export type CampaignBadgeShape =
+  | 'diamond'
+  | 'hollow_diamond'
+  | 'check'
+  | 'cross'
+  | 'triangle'
+  | 'circle'
+  | 'ring'
+  | 'flag'
+  | 'box'
+  | 'clock'
+  | 'pause'
+  | 'slash';
+
+export interface CampaignStatusBadge {
+  readonly glyph: string;
+  readonly label: string;
+  readonly tone: CampaignBadgeTone;
+  readonly shape: CampaignBadgeShape;
+}
+
+export type CampaignIrreversibleLossKind = 'person' | 'building' | 'deadline' | 'parcel' | 'condition';
+
+export interface CampaignIrreversibleLossEntry {
+  readonly id: string;
+  readonly kind: CampaignIrreversibleLossKind;
+  readonly name: string;
+  readonly detail: string;
+  readonly coord?: SurveyGridCoord;
+}
+
+export interface CampaignObjectiveView {
+  readonly id: string;
+  readonly title: string;
+  readonly priority: CampaignObjectivePriority;
+  readonly kind: CampaignObjectiveKind;
+  readonly status: CampaignObjectiveStatus;
+  readonly badge: CampaignStatusBadge;
+  readonly countText: string | null;
+  readonly coord: SurveyGridCoord | null;
+  readonly irreversible: boolean;
+  readonly irreversibleBadge: CampaignStatusBadge | null;
+}
+
+export interface CampaignTimerView {
+  readonly id: string;
+  readonly label: string;
+  readonly status: CampaignTimerStatus;
+  readonly clockText: string;
+  readonly remainingSec: number;
+  readonly badge: CampaignStatusBadge;
+  readonly defeatOnExpire: boolean;
+  readonly irreversibleBadge: CampaignStatusBadge | null;
+  readonly coord: SurveyGridCoord | null;
+}
+
+export interface CampaignHoldView {
+  readonly id: string;
+  readonly label: string;
+  readonly status: CampaignHoldStatus;
+  readonly percentText: string;
+  readonly presenceText: string;
+  readonly badge: CampaignStatusBadge;
+  readonly coord: SurveyGridCoord;
+}
+
+export interface CampaignDeliveryMarkerView {
+  readonly id: string;
+  readonly category: 'depot' | 'parcel' | 'sight' | 'scan' | 'memory' | 'survey' | 'dispatch';
+  readonly tier: CampaignObservationTier | 'depot';
+  readonly badge: CampaignStatusBadge;
+  readonly label: string;
+  readonly coord: SurveyGridCoord | null;
+  readonly stale: boolean;
+  readonly detail: string | null;
+}
+
+export interface CampaignSideJobView {
+  readonly id: string;
+  readonly title: string;
+  readonly status: CampaignSideJobStatus;
+  readonly badge: CampaignStatusBadge;
+  readonly countText: string | null;
+  readonly coord: SurveyGridCoord;
+  readonly returnCoord: SurveyGridCoord | null;
+  readonly canAbandon: boolean;
+  readonly rewardPaid: boolean;
+  readonly rewardSummary: string;
+  readonly physicalRule: string;
+}
+
+export interface CampaignAddressView {
+  readonly id: string;
+  readonly label: string;
+  readonly district: string | null;
+  readonly coord: SurveyGridCoord | null;
+  readonly source: string;
+  readonly badge: CampaignStatusBadge;
+  readonly stale: boolean;
+  readonly claim: string | null;
+}
+
+export interface CampaignDiscoveryLogEntry {
+  readonly id: string;
+  readonly kind: 'witnessed' | 'archive' | 'dispatch';
+  readonly title: string;
+  readonly summary: string;
+  readonly coord: SurveyGridCoord | null;
+  readonly witnessLabel: string | null;
+  readonly badge: CampaignStatusBadge;
+}
+
+export interface CampaignCaptionItemView {
+  readonly id: string;
+  readonly tier: CampaignObservationTier;
+  readonly channel: CampaignGatedCaption['channel'];
+  readonly badge: CampaignStatusBadge;
+  readonly staleBadge: CampaignStatusBadge | null;
+  readonly speaker: string | null;
+  readonly verbatimText: string | null;
+  readonly soundDescription: string;
+  readonly coord: SurveyGridCoord | null;
+  readonly timeText: string;
+}
+
+export interface CampaignCheckpointChoiceView {
+  readonly id: string;
+  readonly label: string;
+  readonly savedAtText: string;
+  readonly paidFavorCount: number;
+}
+
+export interface CampaignEarnedPlanEntry {
+  readonly id: string;
+  readonly category: 'yard_tier' | 'building' | 'unit' | 'research' | 'doctrine' | 'directive' | 'power' | 'special';
+  readonly badge: CampaignStatusBadge;
+  readonly name: string;
+}
+
+export interface CampaignBriefingView {
+  readonly commandId: CampaignCommandId;
+  readonly commandName: string;
+  readonly callsign: string;
+  readonly missionTitle: string;
+  readonly chapterLabel: string;
+  readonly locationLabel: string;
+  readonly difficulty: CampaignDifficultyId;
+  readonly difficultyBadge: CampaignStatusBadge;
+  readonly detachmentOnly: boolean;
+  readonly order: string;
+  readonly stakes: string;
+  readonly irreversibleLosses: readonly (CampaignIrreversibleLossEntry & { readonly badge: CampaignStatusBadge })[];
+  readonly objectives: readonly CampaignObjectiveView[];
+  readonly knownAddresses: readonly CampaignAddressView[];
+  readonly broadcastRecords: readonly BroadcastBriefingRecord[];
+  readonly checkpointNote: string | null;
+}
+
+export interface CampaignLiveHudView {
+  readonly missionTitle: string;
+  readonly statusBadge: CampaignStatusBadge;
+  readonly detachmentOnly: boolean;
+  readonly objectives: readonly CampaignObjectiveView[];
+  readonly timers: readonly CampaignTimerView[];
+  readonly holds: readonly CampaignHoldView[];
+  readonly deliveryMarkers: readonly CampaignDeliveryMarkerView[];
+  readonly sideJob: CampaignSideJobView | null;
+  readonly discoveryCountBadge: CampaignStatusBadge | null;
+  readonly bookBadgeCount: number;
+}
+
+export interface CampaignDefeatView {
+  readonly title: string;
+  readonly badge: CampaignStatusBadge;
+  readonly missionTitle: string;
+  readonly reasonText: string;
+  readonly attemptText: string;
+  readonly elapsedText: string;
+  readonly hasCheckpoint: boolean;
+  readonly checkpoint: CampaignCheckpointChoiceView | null;
+  readonly recoveryNotes: string | null;
+}
+
+export interface CampaignDebriefView {
+  readonly title: string;
+  readonly badge: CampaignStatusBadge;
+  readonly missionTitle: string;
+  readonly difficultyBadge: CampaignStatusBadge;
+  readonly elapsedText: string;
+  readonly attemptText: string;
+  readonly objectives: readonly CampaignObjectiveView[];
+  readonly discoveries: readonly CampaignDiscoveryLogEntry[];
+  readonly sideJobOutcome: CampaignSideJobView | null;
+  readonly earnedPlans: readonly CampaignEarnedPlanEntry[];
+  readonly earnedPlansNote: string | null;
+  readonly proceedLabel: string;
+}
+
+export interface CampaignHudKnowledgeContext {
+  readonly sim: CampaignKnowledgeSimLike | null | undefined;
+  readonly world: CampaignKnowledgeWorld;
+  readonly viewer: CampaignKnowledgeViewer;
+}
+
+export interface CampaignHudViewModelInput {
+  readonly engine: CampaignScenarioEngine;
+  readonly mission?: CampaignMissionDef | null;
+  readonly hudObservation?: CampaignHudObservation | null;
+  readonly captionObservation?: CampaignCaptionObservation | null;
+  readonly knowledgeContext?: CampaignHudKnowledgeContext | null;
+  readonly broadcastBriefings?: readonly BroadcastBriefingRecord[];
+  readonly stakes?: string;
+  readonly irreversibleLosses?: readonly CampaignIrreversibleLossEntry[];
+  readonly briefingAddresses?: readonly BroadcastKnownAddress[];
+  readonly newlyGrantedPlans?: CampaignPlanGrantDelta | null;
+  readonly isReplay?: boolean;
+  readonly wasAlreadyCompleted?: boolean;
+  readonly nextMissionTitle?: string | null;
+  readonly rosterView?: CampaignHudRosterView | null;
+  readonly surface?: CampaignHudSurface;
+  readonly briefingBookOpen?: boolean;
+  readonly captionsEnabled?: boolean;
+}
+
+export interface CampaignHudViewModel {
+  readonly surface: CampaignHudSurface;
+  readonly outcome: CampaignScenarioOutcome;
+  readonly briefingPaused: boolean;
+  readonly briefingBookOpen: boolean;
+  readonly captionsEnabled: boolean;
+  readonly briefing: CampaignBriefingView;
+  readonly live: CampaignLiveHudView;
+  readonly discoveries: readonly CampaignDiscoveryLogEntry[];
+  readonly captions: readonly CampaignCaptionItemView[];
+  readonly defeat: CampaignDefeatView;
+  readonly debrief: CampaignDebriefView;
+}
+
+const COMMAND_ACCENT_HEX: Readonly<Record<CampaignCommandId, string>> = Object.freeze({
+  ironbloom: '#e84c3d',
+  glassbone: '#2cf6ff',
+  chitin: '#6df28a',
+  aurelia: '#f5b93b',
+  rustborn: '#ff8b3d',
+});
+
+const BOOK_TAB_ORDER: readonly CampaignBookTabId[] = Object.freeze(['orders', 'discoveries', 'log']);
+const MAX_LIVE_DELIVERY_MARKERS = 6;
+const MAX_LIVE_CAPTIONS = 3;
+
+function makeBadge(
+  glyph: string,
+  label: string,
+  tone: CampaignBadgeTone,
+  shape: CampaignBadgeShape
+): CampaignStatusBadge {
+  return Object.freeze({ glyph, label, tone, shape });
+}
+
+const BADGE_IRREVERSIBLE_FULL = makeBadge('▲', 'IRREVERSIBLE', 'alert', 'triangle');
+const BADGE_IRREVERSIBLE_LIVE = makeBadge('▲', 'FINAL', 'alert', 'triangle');
+const BADGE_STALE = makeBadge('▲', 'STALE', 'alert', 'triangle');
+
+const DIFFICULTY_BADGES: Readonly<Record<CampaignDifficultyId, CampaignStatusBadge>> = Object.freeze({
+  gentle: makeBadge('◇', 'GENTLE', 'ok', 'hollow_diamond'),
+  standard: makeBadge('◆', 'STANDARD', 'info', 'diamond'),
+  hard: makeBadge('▲', 'HARD', 'warn', 'triangle'),
+});
+
+const IRREVERSIBLE_KIND_BADGES: Readonly<Record<CampaignIrreversibleLossKind, CampaignStatusBadge>> = Object.freeze({
+  person: makeBadge('▲', 'PERSON', 'alert', 'triangle'),
+  building: makeBadge('▲', 'BUILDING', 'alert', 'triangle'),
+  deadline: makeBadge('◷', 'DEADLINE', 'warn', 'clock'),
+  parcel: makeBadge('▣', 'CARGO', 'warn', 'box'),
+  condition: BADGE_IRREVERSIBLE_FULL,
+});
+
+const PLAN_CATEGORY_BADGES: Readonly<Record<CampaignEarnedPlanEntry['category'], CampaignStatusBadge>> = Object.freeze({
+  yard_tier: makeBadge('◆', 'YARD TIER', 'cyan', 'diamond'),
+  building: makeBadge('▣', 'STRUCTURE', 'info', 'box'),
+  unit: makeBadge('◉', 'UNIT', 'ok', 'circle'),
+  research: makeBadge('◈', 'TECH', 'info', 'diamond'),
+  doctrine: makeBadge('⚑', 'DOCTRINE', 'warn', 'flag'),
+  directive: makeBadge('▲', 'DIRECTIVE', 'warn', 'triangle'),
+  power: makeBadge('◎', 'POWER', 'cyan', 'ring'),
+  special: makeBadge('◇', 'FIELD RULE', 'ok', 'hollow_diamond'),
+});
+
+const SPECIAL_RULE_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  chitin_mantis_to_purge_morph: 'Field Morph: Mantis → Bile Ravager',
+  chitin_crusher_morphs_unlocked: 'Field Morph: Crusher → Spore-Mortar / Maw-Titan',
+  rustborn_packable_barracks_garage_yard: 'Mobile Pack: Barracks, Garage & Yard',
+});
+
+function objectiveStatusBadge(
+  status: CampaignObjectiveStatus,
+  priority: CampaignObjectivePriority
+): CampaignStatusBadge {
+  switch (status) {
+    case 'active':
+      return priority === 'optional'
+        ? makeBadge('◇', 'OPT', 'neutral', 'hollow_diamond')
+        : makeBadge('◆', 'ACTIVE', 'info', 'diamond');
+    case 'completed':
+      return makeBadge('✓', 'DONE', 'ok', 'check');
+    case 'failed':
+      return makeBadge('✕', 'LOST', 'alert', 'cross');
+    case 'superseded':
+      return makeBadge('⊘', 'VOID', 'neutral', 'slash');
+    case 'pending':
+      return makeBadge('○', 'NEXT', 'neutral', 'ring');
+  }
+}
+
+function timerStatusBadge(status: CampaignTimerStatus, remainingSec: number, hasWarning: boolean): CampaignStatusBadge {
+  if (status === 'paused') return makeBadge('⏸', 'HELD', 'neutral', 'pause');
+  if (status === 'expired') return makeBadge('✕', 'EXPIRED', 'alert', 'cross');
+  if (status === 'completed') return makeBadge('✓', 'MET', 'ok', 'check');
+  if (status === 'cancelled') return makeBadge('⊘', 'STOPPED', 'neutral', 'slash');
+  if (remainingSec <= 15) return makeBadge('▲', 'CRIT', 'alert', 'triangle');
+  if (hasWarning) return makeBadge('▲', 'WARN', 'warn', 'triangle');
+  return makeBadge('◷', 'LIVE', 'info', 'clock');
+}
+
+function holdStatusBadge(status: CampaignHoldStatus): CampaignStatusBadge {
+  switch (status) {
+    case 'holding':
+      return makeBadge('◆', 'HOLDING', 'info', 'diamond');
+    case 'contested':
+      return makeBadge('▲', 'CONTESTED', 'alert', 'triangle');
+    case 'reverted':
+      return makeBadge('⊘', 'REVERTED', 'warn', 'slash');
+    case 'completed':
+      return makeBadge('✓', 'HELD', 'ok', 'check');
+    case 'paused':
+      return makeBadge('⏸', 'PAUSED', 'neutral', 'pause');
+    default:
+      return makeBadge('○', 'IDLE', 'neutral', 'ring');
+  }
+}
+
+function sideJobStatusBadge(status: CampaignSideJobStatus): CampaignStatusBadge {
+  switch (status) {
+    case 'active':
+      return makeBadge('◆', 'SIDE LIVE', 'cyan', 'diamond');
+    case 'completed':
+      return makeBadge('✓', 'SIDE DONE', 'ok', 'check');
+    case 'abandoned':
+      return makeBadge('⊘', 'ABANDONED', 'warn', 'slash');
+    default:
+      return makeBadge('◇', 'SIDE OPEN', 'neutral', 'hollow_diamond');
+  }
+}
+
+function captionChannelBadge(channel: CampaignGatedCaption['channel']): CampaignStatusBadge {
+  switch (channel) {
+    case 'public_broadcast':
+      return makeBadge('◈', 'BROADCAST', 'info', 'diamond');
+    case 'phone_call':
+      return makeBadge('⚑', 'PHONE', 'warn', 'flag');
+    case 'voice_line':
+      return makeBadge('◉', 'VOICE', 'ok', 'circle');
+    case 'shutter_latch':
+      return makeBadge('▲', 'LATCH', 'warn', 'triangle');
+    case 'local_light':
+      return makeBadge('◎', 'LIGHT', 'info', 'ring');
+    case 'sign_change':
+      return makeBadge('▣', 'SIGN', 'neutral', 'box');
+    default:
+      return makeBadge('♪', 'SOUND', 'neutral', 'circle');
+  }
+}
+
+function inferIrreversibleKind(text: string): CampaignIrreversibleLossKind {
+  const lower = text.toLowerCase();
+  if (/\b(lamp|timer|clock|window|deadline|fade|cool|minute|second|expire|tide|brine)\b/.test(lower)) {
+    return 'deadline';
+  }
+  if (/\b(yard|foundry|refinery|facility|spire|cathedral|tower|power|building|bridge|depot)\b/.test(lower)) {
+    return 'building';
+  }
+  if (/\b(core|bell|packet|parcel|bus|buses|cargo|freight|manifest)\b/.test(lower)) {
+    return 'parcel';
+  }
+  if (/\b(unit|units|crew|driver|courier|bike|bikes|vehicle|vehicles|escort|squad|striker|rig|person)\b/.test(lower)) {
+    return 'person';
+  }
+  return 'condition';
+}
+
+function formatParcelName(raw: string): string {
+  return raw
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    .trim();
+}
+
+export function formatCampaignOutcomeReason(
+  reason: string | null,
+  mission?: CampaignMissionDef | null,
+  engine?: CampaignScenarioEngine
+): string {
+  if (!reason) {
+    return mission?.retry.defeatConditions[0] ?? 'Objective failed.';
+  }
+  if (reason.startsWith('timer_expired:')) {
+    const timerId = reason.slice('timer_expired:'.length);
+    const timerDef = engine?.definition.timers?.find((t) => t.id === timerId);
+    return timerDef ? `Deadline expired: ${timerDef.label}` : 'Operation deadline expired.';
+  }
+  if (reason.startsWith('objective_failed:')) {
+    const objId = reason.slice('objective_failed:'.length);
+    const objDef = engine?.definition.objectives.find((o) => o.id === objId);
+    return objDef ? `Order failed: ${objDef.title}` : 'Primary order failed.';
+  }
+  if (reason === 'campaign_defeat') {
+    return mission?.retry.defeatConditions[0] ?? 'Operation ended before completion.';
+  }
+  if (reason === 'campaign_victory') {
+    return 'All primary orders completed.';
+  }
+  return reason;
+}
+
+function resolvePlanItemName(
+  commandId: CampaignCommandId,
+  category: CampaignEarnedPlanEntry['category'],
+  id: string
+): string {
+  if (category === 'directive') {
+    return getDirectiveText(id, commandId).name;
+  }
+  if (category === 'doctrine') {
+    const doc = (DOCTRINES as Record<string, { readonly name?: string }>)[id];
+    return doc?.name ?? formatParcelName(id);
+  }
+  if (category === 'special') {
+    return SPECIAL_RULE_LABELS[id] ?? formatParcelName(id);
+  }
+  return lookupFactionDefEntry(id, commandId)?.name ?? formatParcelName(id);
+}
+
+/**
+ * Resolves ONLY the newly earned next-chapter plans for the Debrief Modal.
+ * Strictly spoiler-safe (#333): never lists future chapters beyond `mission.index + 1`,
+ * never displays locked silhouettes, and never leaks counts of unearned items.
+ */
+export function resolveNextChapterEarnedPlans(options: {
+  readonly commandId: CampaignCommandId;
+  readonly mission?: CampaignMissionDef | null;
+  readonly newlyGrantedPlans?: CampaignPlanGrantDelta | null;
+  readonly isReplay?: boolean;
+  readonly wasAlreadyCompleted?: boolean;
+}): { readonly items: readonly CampaignEarnedPlanEntry[]; readonly note: string | null } {
+  if (options.isReplay || options.wasAlreadyCompleted) {
+    return Object.freeze({
+      items: Object.freeze([]),
+      note: 'Replay complete — field book plans unchanged.',
+    });
+  }
+
+  let delta: CampaignPlanGrantDelta | null = options.newlyGrantedPlans ?? null;
+  let nextIndex: CampaignMissionIndex | null = null;
+
+  if (!delta && options.mission) {
+    if (options.mission.index >= 9) {
+      return Object.freeze({
+        items: Object.freeze([]),
+        note: 'The Last Lift is now open at the Command Desk.',
+      });
+    }
+    nextIndex = (options.mission.index + 1) as CampaignMissionIndex;
+    const prevPlans = buildChapterPlansForMission(options.commandId, options.mission.index);
+    const nextPlans = buildChapterPlansForMission(options.commandId, nextIndex);
+    delta = computePlanGrantDelta(prevPlans, nextPlans);
+  }
+
+  if (!delta || isPlanGrantDeltaEmpty(delta)) {
+    return Object.freeze({
+      items: Object.freeze([]),
+      note: options.mission?.index === 9 ? 'The Last Lift is now open at the Command Desk.' : null,
+    });
+  }
+
+  // Validate against next chapter's roster policy when known so faction & prereq closures hold 100%.
+  const nextRoster =
+    nextIndex !== null
+      ? createCampaignChapterRosterFromPlans(
+          options.commandId,
+          nextIndex,
+          buildChapterPlansForMission(options.commandId, nextIndex)
+        )
+      : null;
+
+  const entries: CampaignEarnedPlanEntry[] = [];
+  const pushEntry = (category: CampaignEarnedPlanEntry['category'], id: string, name?: string) => {
+    entries.push(
+      Object.freeze({
+        id: `${category}:${id}`,
+        category,
+        badge: PLAN_CATEGORY_BADGES[category],
+        name: name ?? resolvePlanItemName(options.commandId, category, id),
+      })
+    );
+  };
+
+  if (delta.maxYardTierChanged && delta.nextMaxYardTier > 0) {
+    pushEntry(
+      'yard_tier',
+      `tier-${delta.nextMaxYardTier}`,
+      `${getYardTierName(delta.nextMaxYardTier, options.commandId)} (Tier ${delta.nextMaxYardTier})`
+    );
+  }
+  for (const id of delta.buildings) {
+    if (nextRoster && !nextRoster.allowedBuildings.has(id)) continue;
+    pushEntry('building', id);
+  }
+  for (const id of delta.units) {
+    if (nextRoster && !nextRoster.allowedUnits.has(id)) continue;
+    pushEntry('unit', id);
+  }
+  for (const id of delta.research) {
+    if (nextRoster && !nextRoster.allowedResearch.has(id)) continue;
+    pushEntry('research', id);
+  }
+  for (const id of delta.doctrines) {
+    if (nextRoster && !nextRoster.allowedDoctrines.has(id)) continue;
+    pushEntry('doctrine', id);
+  }
+  for (const id of delta.directives) {
+    if (nextRoster && !nextRoster.allowedDirectives.has(id)) continue;
+    pushEntry('directive', id);
+  }
+  for (const id of delta.powers) {
+    if (nextRoster && !nextRoster.allowedPowers.has(id)) continue;
+    pushEntry('power', id);
+  }
+  for (const ruleId of delta.specialRules) {
+    pushEntry('special', ruleId);
+  }
+
+  return Object.freeze({
+    items: Object.freeze(entries),
+    note: null,
+  });
+}
+
+function buildIrreversibleLossList(
+  input: CampaignHudViewModelInput,
+  mission: CampaignMissionDef | null
+): readonly (CampaignIrreversibleLossEntry & { readonly badge: CampaignStatusBadge })[] {
+  const out: Array<CampaignIrreversibleLossEntry & { readonly badge: CampaignStatusBadge }> = [];
+  const seen = new Set<string>();
+
+  const add = (entry: CampaignIrreversibleLossEntry) => {
+    const normKey = `${entry.kind}:${entry.name.trim().toLowerCase()}`;
+    if (!entry.name.trim() || seen.has(normKey)) return;
+    seen.add(normKey);
+    out.push(Object.freeze({ ...entry, badge: IRREVERSIBLE_KIND_BADGES[entry.kind] }));
+  };
+
+  for (const explicit of input.irreversibleLosses ?? []) {
+    add(explicit);
+  }
+
+  for (const timer of input.engine.definition.timers ?? []) {
+    if (!timer.defeatOnExpire) continue;
+    add({
+      id: `timer:${timer.id}`,
+      kind: 'deadline',
+      name: timer.label,
+      detail: formatCampaignOutcomeReason(
+        timer.expireDefeatReason ?? `timer_expired:${timer.id}`,
+        mission,
+        input.engine
+      ),
+      ...(timer.coord ? { coord: timer.coord } : {}),
+    });
+  }
+
+  for (const obj of input.engine.definition.objectives) {
+    if (!obj.irreversible || obj.priority === 'hidden') continue;
+    add({
+      id: `obj:${obj.id}`,
+      kind: 'condition',
+      name: obj.title,
+      detail: obj.failDefeatReason
+        ? formatCampaignOutcomeReason(obj.failDefeatReason, mission, input.engine)
+        : 'Irreversible milestone — cannot be undone once committed.',
+      ...(obj.targetCoords?.[0] ? { coord: obj.targetCoords[0] } : {}),
+    });
+  }
+
+  for (let i = 0; i < (mission?.retry.defeatConditions.length ?? 0); i++) {
+    const cond = mission!.retry.defeatConditions[i];
+    add({
+      id: `defeat:${i}`,
+      kind: inferIrreversibleKind(cond),
+      name: cond,
+      detail: 'Ends attempt — recover from checkpoint or fresh restart.',
+    });
+  }
+
+  return Object.freeze(out);
+}
+
+function buildKnownAddresses(
+  input: CampaignHudViewModelInput,
+  mission: CampaignMissionDef | null,
+  hudObs: CampaignHudObservation | null,
+  broadcasts: readonly BroadcastBriefingRecord[]
+): readonly CampaignAddressView[] {
+  const out: CampaignAddressView[] = [];
+  const seen = new Set<string>();
+
+  const add = (entry: CampaignAddressView) => {
+    const key = `${entry.coord ?? ''}:${entry.label.trim().toLowerCase()}`;
+    if (!entry.label.trim() || seen.has(key)) return;
+    seen.add(key);
+    out.push(Object.freeze(entry));
+  };
+
+  for (let i = 0; i < (input.briefingAddresses?.length ?? 0); i++) {
+    const a = input.briefingAddresses![i];
+    add({
+      id: `brief-addr:${i}`,
+      label: a.label,
+      district: a.district,
+      coord: a.coord ?? null,
+      source: a.visibility === 'public_destination' ? 'Public Directory' : 'Briefing Survey',
+      badge: makeBadge('⚑', a.visibility === 'public_destination' ? 'PUBLIC' : 'SURVEY', 'info', 'flag'),
+      stale: false,
+      claim: null,
+    });
+  }
+
+  for (const b of broadcasts) {
+    for (let i = 0; i < b.knownAddresses.length; i++) {
+      const a = b.knownAddresses[i];
+      add({
+        id: `bcast-addr:${b.broadcastId}:${i}`,
+        label: a.label,
+        district: a.district,
+        coord: a.coord ?? null,
+        source: b.title,
+        badge: makeBadge('⚑', a.visibility === 'public_destination' ? 'PUBLIC' : 'SURVEY', 'info', 'flag'),
+        stale: false,
+        claim: null,
+      });
+    }
+  }
+
+  // Only expose rumors/addresses projected by the FoW knowledge gate (#332).
+  for (const r of hudObs?.knownAddressesAndRumors ?? []) {
+    const badge =
+      r.verificationStatus === 'confirmed'
+        ? makeBadge('✓', 'VERIFIED', 'ok', 'check')
+        : r.stale || r.verificationStatus === 'contradicted'
+          ? BADGE_STALE
+          : r.kind === 'briefing_survey' || r.kind === 'public_destination'
+            ? makeBadge('⚑', 'SURVEY', 'info', 'flag')
+            : makeBadge('⚑', 'REPORT', 'warn', 'flag');
+    add({
+      id: `rumor:${r.id}`,
+      label: r.label,
+      district: null,
+      coord: r.coord,
+      source: r.source,
+      badge,
+      stale: r.stale,
+      claim: r.claim,
+    });
+  }
+
+  // Only resolve survey names for coords explicitly cited by visible (non-hidden) opening objectives.
+  if (mission) {
+    for (const obj of mission.objectives) {
+      if (obj.priority === 'hidden' || !obj.targetCoords) continue;
+      for (const coord of obj.targetCoords) {
+        const landmark = mission.map.grid[coord];
+        if (!landmark) continue;
+        add({
+          id: `obj-coord:${coord}`,
+          label: landmark,
+          district: mission.map.districtTitle,
+          coord,
+          source: 'Briefing Survey',
+          badge: makeBadge('⚑', 'SURVEY', 'info', 'flag'),
+          stale: false,
+          claim: null,
+        });
+      }
+    }
+  }
+
+  return Object.freeze(out);
+}
+
+function buildDeliveryMarkers(
+  state: CampaignRuntimeStateSnapshot,
+  hudObs: CampaignHudObservation | null
+): readonly CampaignDeliveryMarkerView[] {
+  const markers: CampaignDeliveryMarkerView[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (item: CampaignDeliveryMarkerView) => {
+    if (seen.has(item.id)) return;
+    seen.add(item.id);
+    markers.push(Object.freeze(item));
+  };
+
+  // Depot overflow deliveries held safely at depot
+  for (const d of state.pendingDepotDeliveries) {
+    const parts: string[] = [];
+    if (d.remainingCredits > 0) parts.push(`+${d.remainingCredits} VTX`);
+    if (d.remainingAlloy > 0) parts.push(`+${d.remainingAlloy} ALLOY`);
+    if (parts.length === 0) continue;
+    pushUnique({
+      id: `depot:${d.grantId}`,
+      category: 'depot',
+      tier: 'depot',
+      badge: makeBadge('▣', 'DEPOT', 'cyan', 'box'),
+      label: parts.join(' · '),
+      coord: null,
+      stale: false,
+      detail: formatParcelName(d.grantId),
+    });
+  }
+
+  // Attached parcels currently carried by units
+  for (const [holderId, parcelId] of Object.entries(state.attachedParcels)) {
+    if (!parcelId) continue;
+    pushUnique({
+      id: `parcel:${holderId}:${parcelId}`,
+      category: 'parcel',
+      tier: 'current_sight',
+      badge: makeBadge('▣', 'PARCEL', 'cyan', 'box'),
+      label: formatParcelName(parcelId),
+      coord: null,
+      stale: false,
+      detail: formatParcelName(holderId),
+    });
+  }
+
+  if (!hudObs) return Object.freeze(markers);
+
+  // Strictly project ONLY FoW-approved contacts, clues, remembered scenes, rumors, and public dispatches.
+  for (const c of hudObs.currentSight.contacts) {
+    const isWitnessed = c.discoveryMode === 'witnessed_discovery';
+    pushUnique({
+      id: `contact:${c.id}`,
+      category: isWitnessed ? 'sight' : 'scan',
+      tier: 'current_sight',
+      badge: isWitnessed ? makeBadge('◉', 'SIGHT', 'ok', 'circle') : makeBadge('◎', 'SCAN', 'info', 'ring'),
+      label: isWitnessed ? c.displayLabel : c.shapeLabel,
+      coord: c.coord,
+      stale: false,
+      detail: isWitnessed ? (c.parcelSummary ?? c.passengerIdentity ?? null) : null,
+    });
+  }
+
+  for (const clue of hudObs.currentSight.clues) {
+    const isWitnessed = clue.discoveryMode === 'witnessed_discovery';
+    pushUnique({
+      id: `clue:${clue.id}`,
+      category: isWitnessed ? 'sight' : 'scan',
+      tier: 'current_sight',
+      badge: isWitnessed ? makeBadge('◉', 'WITNESS', 'ok', 'circle') : makeBadge('◎', 'SCAN', 'info', 'ring'),
+      label: isWitnessed ? (clue.witnessedTitle ?? clue.shapeLabel) : clue.shapeLabel,
+      coord: clue.coord,
+      stale: false,
+      detail: isWitnessed ? (clue.parcelSummary ?? clue.witnessedSummary ?? null) : null,
+    });
+  }
+
+  for (const s of hudObs.rememberedScene.structures) {
+    pushUnique({
+      id: `mem-structure:${s.id}`,
+      category: 'memory',
+      tier: 'remembered_scene',
+      badge: makeBadge('◇', 'MEMORY', 'neutral', 'hollow_diamond'),
+      label: s.label,
+      coord: s.coord,
+      stale: false,
+      detail: formatParcelName(s.status),
+    });
+  }
+
+  for (const b of hudObs.rememberedScene.bridges) {
+    pushUnique({
+      id: `mem-bridge:${b.id}`,
+      category: 'memory',
+      tier: 'remembered_scene',
+      badge: makeBadge('◇', 'MEMORY', 'neutral', 'hollow_diamond'),
+      label: b.label,
+      coord: b.coord,
+      stale: false,
+      detail: formatParcelName(b.state),
+    });
+  }
+
+  for (const r of hudObs.knownAddressesAndRumors) {
+    const isSurvey = r.kind === 'briefing_survey' || r.kind === 'public_destination';
+    const badge =
+      r.verificationStatus === 'confirmed'
+        ? makeBadge('✓', 'VERIFIED', 'ok', 'check')
+        : r.stale || r.verificationStatus === 'contradicted'
+          ? BADGE_STALE
+          : isSurvey
+            ? makeBadge('⚑', 'SURVEY', 'info', 'flag')
+            : makeBadge('⚑', 'REPORT', 'warn', 'flag');
+    pushUnique({
+      id: `rumor:${r.id}`,
+      category: 'survey',
+      tier: 'known_address_or_rumor',
+      badge,
+      label: r.label,
+      coord: r.coord,
+      stale: r.stale,
+      detail: r.source,
+    });
+  }
+
+  for (const d of hudObs.publicDispatches) {
+    pushUnique({
+      id: `dispatch:${d.id}`,
+      category: 'dispatch',
+      tier: 'public_dispatch',
+      badge: makeBadge('◈', 'DISPATCH', 'info', 'diamond'),
+      label: d.headline,
+      coord: null,
+      stale: false,
+      detail: d.districtArea,
+    });
+  }
+
+  return Object.freeze(markers);
+}
+
+function buildDiscoveryLog(
+  engine: CampaignScenarioEngine,
+  state: CampaignRuntimeStateSnapshot,
+  hudObs: CampaignHudObservation | null
+): readonly CampaignDiscoveryLogEntry[] {
+  const entries: CampaignDiscoveryLogEntry[] = [];
+  const seen = new Set<string>();
+  const defById = new Map((engine.definition.discoveries ?? []).map((d) => [d.id, d]));
+
+  const pushEntry = (entry: CampaignDiscoveryLogEntry) => {
+    if (seen.has(entry.id)) return;
+    seen.add(entry.id);
+    entries.push(Object.freeze(entry));
+  };
+
+  for (const discId of state.discoveryOrder) {
+    const st = state.discoveries[discId];
+    const def = defById.get(discId);
+    if (!st?.discovered || !def) continue;
+    pushEntry({
+      id: `disc:${discId}`,
+      kind: 'witnessed',
+      title: def.title,
+      summary: def.summary,
+      coord: def.coord,
+      witnessLabel: st.witnessLabel,
+      badge: makeBadge('◉', 'WITNESSED', 'ok', 'circle'),
+    });
+  }
+
+  for (const clue of [...(hudObs?.currentSight.clues ?? []), ...(hudObs?.rememberedScene.witnessedClues ?? [])]) {
+    if (clue.discoveryMode !== 'witnessed_discovery' || !clue.witnessedTitle) continue;
+    const summaryParts = [clue.witnessedSummary, clue.noteText, clue.passengerIdentity, clue.parcelSummary].filter(
+      (s): s is string => Boolean(s)
+    );
+    pushEntry({
+      id: `clue:${clue.id}`,
+      kind: 'witnessed',
+      title: clue.witnessedTitle,
+      summary: summaryParts.join(' · ') || clue.witnessedTitle,
+      coord: clue.coord,
+      witnessLabel: clue.witnessUnitType ? formatParcelName(clue.witnessUnitType) : null,
+      badge: makeBadge('◉', 'WITNESSED', 'ok', 'circle'),
+    });
+  }
+
+  for (const key of state.publicKnowledgeIds) {
+    if (!key.startsWith('archive:')) continue;
+    const archiveId = key.slice('archive:'.length);
+    pushEntry({
+      id: `archive:${archiveId}`,
+      kind: 'archive',
+      title: formatParcelName(archiveId),
+      summary: 'Archived field record.',
+      coord: null,
+      witnessLabel: null,
+      badge: makeBadge('▣', 'ARCHIVE', 'info', 'box'),
+    });
+  }
+
+  for (const d of hudObs?.publicDispatches ?? []) {
+    pushEntry({
+      id: `dispatch:${d.id}`,
+      kind: 'dispatch',
+      title: d.headline,
+      summary: d.soundDescription ? `${d.verbatimText} [${d.soundDescription}]` : d.verbatimText,
+      coord: null,
+      witnessLabel: d.channel,
+      badge: makeBadge('◈', 'DISPATCH', 'info', 'diamond'),
+    });
+  }
+
+  return Object.freeze(entries);
+}
+
+function buildCaptionViews(captionObs: CampaignCaptionObservation | null): readonly CampaignCaptionItemView[] {
+  if (!captionObs) return Object.freeze([]);
+  return Object.freeze(
+    captionObs.captions.map((c) =>
+      Object.freeze({
+        id: c.id,
+        tier: c.tier,
+        channel: c.channel,
+        badge: captionChannelBadge(c.channel),
+        staleBadge: c.stale ? BADGE_STALE : null,
+        speaker: c.speaker ?? c.source,
+        verbatimText: c.verbatimText,
+        soundDescription: c.soundDescription,
+        coord: c.coord,
+        timeText: formatClockMmSs(c.emittedAtSimSec),
+      })
+    )
+  );
+}
+
+/**
+ * Pure, deterministic, zero-mutation view-model builder for the entire Campaign HUD (#337).
+ * Consumes ONLY FoW-projected `CampaignHudObservation` / `CampaignCaptionObservation` when
+ * knowledge-gated world data is supplied.
+ */
+export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): CampaignHudViewModel {
+  const { engine } = input;
+  const state = engine.serializeState();
+  const mission = input.mission ?? getCampaignMission(engine.scenarioId) ?? null;
+  const commandDef = getCampaignCommand(engine.definition.commandId);
+  const broadcasts = input.broadcastBriefings ?? [];
+
+  const hudObs: CampaignHudObservation | null =
+    input.hudObservation !== undefined
+      ? input.hudObservation
+      : input.knowledgeContext
+        ? projectCampaignHudObservation(
+            input.knowledgeContext.sim,
+            input.knowledgeContext.world,
+            input.knowledgeContext.viewer
+          )
+        : null;
+
+  const captionObs: CampaignCaptionObservation | null =
+    input.captionObservation !== undefined
+      ? input.captionObservation
+      : input.knowledgeContext
+        ? projectCampaignCaptionObservation(
+            input.knowledgeContext.sim,
+            input.knowledgeContext.world,
+            input.knowledgeContext.viewer
+          )
+        : null;
+
+  const holdById = new Map((engine.definition.holds ?? []).map((h) => [h.id, h]));
+
+  const objectives: CampaignObjectiveView[] = [];
+  for (const def of engine.definition.objectives) {
+    const st = state.objectives[def.id];
+    if (!st) continue;
+    // Never reveal hidden objectives while pending or active (only once resolved/discovered).
+    if (def.priority === 'hidden' && (st.status === 'pending' || st.status === 'active')) continue;
+    let countText: string | null = null;
+    if (def.holdId && state.holds[def.holdId]) {
+      const holdPct = Math.round(state.holds[def.holdId].progressRatio * 100);
+      countText = `${holdPct}%`;
+    } else if (st.target > 1) {
+      countText = `${Math.min(st.target, Math.floor(st.progress))}/${st.target}`;
+    }
+    objectives.push(
+      Object.freeze({
+        id: def.id,
+        title: def.title,
+        priority: def.priority,
+        kind: def.kind,
+        status: st.status,
+        badge: objectiveStatusBadge(st.status, def.priority),
+        countText,
+        coord: def.targetCoords?.[0] ?? null,
+        irreversible: Boolean(def.irreversible),
+        irreversibleBadge: def.irreversible ? BADGE_IRREVERSIBLE_LIVE : null,
+      })
+    );
+  }
+
+  const timers: CampaignTimerView[] = [];
+  for (const def of engine.definition.timers ?? []) {
+    const st = state.timers[def.id];
+    if (!st || st.status === 'dormant') continue;
+    timers.push(
+      Object.freeze({
+        id: def.id,
+        label: def.label,
+        status: st.status,
+        clockText: formatCeilClockMmSs(st.remainingSec),
+        remainingSec: st.remainingSec,
+        badge: timerStatusBadge(st.status, st.remainingSec, st.firedWarningThresholdsSec.length > 0),
+        defeatOnExpire: Boolean(def.defeatOnExpire),
+        irreversibleBadge: def.defeatOnExpire ? BADGE_IRREVERSIBLE_LIVE : null,
+        coord: def.coord ?? null,
+      })
+    );
+  }
+
+  const holds: CampaignHoldView[] = [];
+  for (const def of engine.definition.holds ?? []) {
+    const st = state.holds[def.id];
+    if (!st || st.status === 'idle') continue;
+    const presenceText = st.hostileCount > 0 ? `${st.friendlyCount}F · ${st.hostileCount}H` : `${st.friendlyCount}`;
+    holds.push(
+      Object.freeze({
+        id: def.id,
+        label: holdById.get(def.id)?.label ?? def.label,
+        status: st.status,
+        percentText: `${Math.round(st.progressRatio * 100)}%`,
+        presenceText,
+        badge: holdStatusBadge(st.status),
+        coord: def.coord,
+      })
+    );
+  }
+
+  const firstSideDef = engine.definition.sideJobs?.[0] ?? null;
+  let sideJob: CampaignSideJobView | null = null;
+  if (firstSideDef) {
+    const st = state.sideJobs[firstSideDef.spec.id];
+    if (st) {
+      sideJob = Object.freeze({
+        id: firstSideDef.spec.id,
+        title: firstSideDef.spec.title,
+        status: st.status,
+        badge: sideJobStatusBadge(st.status),
+        countText: st.targetProgress > 1 || st.status === 'active' ? `${st.progress}/${st.targetProgress}` : null,
+        coord: firstSideDef.spec.acceptCoord,
+        returnCoord: firstSideDef.spec.returnCoord ?? null,
+        canAbandon: st.status === 'active',
+        rewardPaid: st.rewardPaid,
+        rewardSummary: firstSideDef.spec.rewardSummary,
+        physicalRule: firstSideDef.spec.physicalRule,
+      });
+    }
+  }
+
+  const deliveryMarkers = buildDeliveryMarkers(state, hudObs);
+  const discoveries = buildDiscoveryLog(engine, state, hudObs);
+  const captions = buildCaptionViews(captionObs);
+  const knownAddresses = buildKnownAddresses(input, mission, hudObs, broadcasts);
+  const irreversibleLosses = buildIrreversibleLossList(input, mission);
+
+  const primaryTitles = objectives.filter((o) => o.priority === 'primary').map((o) => o.title);
+  const latestBroadcast = broadcasts.length > 0 ? broadcasts[broadcasts.length - 1] : null;
+  const orderText =
+    primaryTitles.length > 0 ? primaryTitles.join(' · ') : (latestBroadcast?.order ?? engine.definition.title);
+  const stakesText =
+    input.stakes ??
+    latestBroadcast?.stakes ??
+    mission?.narrative.openingCue ??
+    mission?.retry.defeatConditions[0] ??
+    'Complete primary orders before operational loss.';
+
+  const detachmentOnly =
+    input.rosterView != null
+      ? !input.rosterView.hasAnyProduction
+      : mission
+        ? mission.economy.basePreset === 'none' && mission.chapterPlans.maxYardTier === 0
+        : false;
+
+  const checkpointSpec = engine.definition.checkpoints?.[0] ?? mission?.retry.checkpoints[0] ?? null;
+  const latestCpSnapshot = state.latestCheckpointId
+    ? (state.checkpoints.find((c) => c.checkpointId === state.latestCheckpointId) ??
+      state.checkpoints[state.checkpoints.length - 1] ??
+      null)
+    : (state.checkpoints[state.checkpoints.length - 1] ?? null);
+
+  const checkpointChoice: CampaignCheckpointChoiceView | null = latestCpSnapshot
+    ? Object.freeze({
+        id: latestCpSnapshot.checkpointId,
+        label:
+          engine.definition.checkpoints?.find((c) => c.id === latestCpSnapshot.checkpointId)?.label ??
+          mission?.retry.checkpoints.find((c) => c.id === latestCpSnapshot.checkpointId)?.label ??
+          formatParcelName(latestCpSnapshot.checkpointId),
+        savedAtText: formatClockMmSs(latestCpSnapshot.savedAtSimSec),
+        paidFavorCount: latestCpSnapshot.paidFavorIds.length,
+      })
+    : null;
+
+  const diffBadge = DIFFICULTY_BADGES[state.difficulty];
+  const liveStatusBadge =
+    state.outcome === 'victory'
+      ? makeBadge('✓', 'CLEARED', 'ok', 'check')
+      : state.outcome === 'defeat'
+        ? makeBadge('✕', 'FAILED', 'alert', 'cross')
+        : state.briefingPaused
+          ? makeBadge('⏸', 'BRIEFING', 'warn', 'pause')
+          : makeBadge('◆', 'ACTIVE', 'cyan', 'diamond');
+
+  const resolvedSurface: CampaignHudSurface =
+    input.surface ??
+    (state.outcome === 'defeat'
+      ? 'defeat'
+      : state.outcome === 'victory'
+        ? 'debrief'
+        : state.briefingPaused
+          ? 'briefing'
+          : 'live');
+
+  const nextPlans = resolveNextChapterEarnedPlans({
+    commandId: engine.definition.commandId,
+    mission,
+    newlyGrantedPlans: input.newlyGrantedPlans,
+    isReplay: input.isReplay,
+    wasAlreadyCompleted: input.wasAlreadyCompleted,
+  });
+
+  let proceedLabel = 'PROCEED';
+  if (input.nextMissionTitle) {
+    proceedLabel = `NEXT · ${input.nextMissionTitle.toUpperCase()}`;
+  } else if (mission) {
+    if (mission.unlocksHomeVisitId) {
+      const visit = getCampaignHomeVisit(mission.unlocksHomeVisitId);
+      proceedLabel = visit ? `HOME · ${visit.title.toUpperCase()}` : 'CONTINUE';
+    } else if (mission.index < 9) {
+      const nextMission = getCampaignMission(
+        makeMissionId(mission.commandId, (mission.index + 1) as CampaignMissionIndex)
+      );
+      proceedLabel = nextMission ? `NEXT · ${nextMission.title.toUpperCase()}` : 'NEXT CHAPTER';
+    } else {
+      proceedLabel = 'THE LAST LIFT';
+    }
+  }
+
+  const missionTitle = mission?.title ?? engine.definition.title;
+  const elapsedText = formatClockMmSs(state.sceneMs / 1000);
+  const attemptText = `ATTEMPT ${state.attemptNumber}`;
+
+  const briefing: CampaignBriefingView = Object.freeze({
+    commandId: engine.definition.commandId,
+    commandName: commandDef.name,
+    callsign: getFactionCallsign(engine.definition.commandId),
+    missionTitle,
+    chapterLabel: mission ? `CHAPTER ${mission.index} · DAY ${mission.day}` : 'FIELD OPERATION',
+    locationLabel: mission ? `${mission.map.location} · ${mission.map.districtTitle}` : commandDef.name,
+    difficulty: state.difficulty,
+    difficultyBadge: diffBadge,
+    detachmentOnly,
+    order: orderText,
+    stakes: stakesText,
+    irreversibleLosses,
+    objectives: Object.freeze(objectives),
+    knownAddresses,
+    broadcastRecords: Object.freeze([...broadcasts]),
+    checkpointNote: checkpointSpec ? `Checkpoint before ${checkpointSpec.label}` : null,
+  });
+
+  const live: CampaignLiveHudView = Object.freeze({
+    missionTitle,
+    statusBadge: liveStatusBadge,
+    detachmentOnly,
+    objectives: Object.freeze(objectives),
+    timers: Object.freeze(timers),
+    holds: Object.freeze(holds),
+    deliveryMarkers: Object.freeze(deliveryMarkers.slice(0, MAX_LIVE_DELIVERY_MARKERS)),
+    sideJob,
+    discoveryCountBadge: discoveries.length > 0 ? makeBadge('◉', `${discoveries.length} LOGGED`, 'ok', 'circle') : null,
+    bookBadgeCount: discoveries.length + broadcasts.length,
+  });
+
+  const defeat: CampaignDefeatView = Object.freeze({
+    title: 'OPERATION FAILED',
+    badge: makeBadge('✕', 'DEFEAT', 'alert', 'cross'),
+    missionTitle,
+    reasonText: formatCampaignOutcomeReason(state.outcomeReason, mission, engine),
+    attemptText,
+    elapsedText,
+    hasCheckpoint: checkpointChoice !== null,
+    checkpoint: checkpointChoice,
+    recoveryNotes: mission?.retry.recoveryNotes ?? null,
+  });
+
+  const debrief: CampaignDebriefView = Object.freeze({
+    title: 'OPERATION COMPLETE',
+    badge: makeBadge('✓', 'CLEARED', 'ok', 'check'),
+    missionTitle,
+    difficultyBadge: diffBadge,
+    elapsedText,
+    attemptText,
+    objectives: Object.freeze(objectives),
+    discoveries,
+    sideJobOutcome: sideJob,
+    earnedPlans: nextPlans.items,
+    earnedPlansNote: nextPlans.note,
+    proceedLabel,
+  });
+
+  return Object.freeze({
+    surface: resolvedSurface,
+    outcome: state.outcome,
+    briefingPaused: state.briefingPaused,
+    briefingBookOpen: Boolean(input.briefingBookOpen),
+    captionsEnabled: input.captionsEnabled !== false,
+    briefing,
+    live,
+    discoveries,
+    captions,
+    defeat,
+    debrief,
+  });
+}
+
+// ============================================================================
+// Direct-DOM Rendering Helpers (Strict `.textContent`, Labels Beyond Color)
+// ============================================================================
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  doc: Document,
+  tag: K,
+  className: string,
+  text?: string,
+  attrs?: Readonly<Record<string, string>>
+): HTMLElementTagNameMap[K] {
+  const element = doc.createElement(tag);
+  element.className = className;
+  if (text !== undefined) {
+    element.textContent = text;
+  }
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      element.setAttribute(k, v);
+    }
+  }
+  return element;
+}
+
+function makeBtn(doc: Document, className: string, label: string, ariaLabel?: string): HTMLButtonElement {
+  const attrs = ariaLabel ? { 'aria-label': ariaLabel } : undefined;
+  const button = el(doc, 'button', className, label, attrs);
+  button.type = 'button';
+  return button;
+}
+
+function createBadgeNode(doc: Document, badge: CampaignStatusBadge, extraClass = ''): HTMLSpanElement {
+  const cls = `chud-badge chud-tone-${badge.tone} chud-shape-${badge.shape}${extraClass ? ` ${extraClass}` : ''}`;
+  const span = el(doc, 'span', cls);
+  span.setAttribute('data-tone', badge.tone);
+  span.setAttribute('data-shape', badge.shape);
+  const glyph = el(doc, 'span', 'chud-glyph', badge.glyph);
+  glyph.setAttribute('aria-hidden', 'true');
+  const label = el(doc, 'span', 'chud-badge-label', badge.label);
+  span.appendChild(glyph);
+  span.appendChild(label);
+  return span;
+}
+
+function createObjectiveRowNode(doc: Document, obj: CampaignObjectiveView, compact: boolean): HTMLLIElement {
+  const li = el(doc, 'li', `chud-obj-row is-${obj.status}${compact ? ' is-compact' : ''}`);
+  li.setAttribute('data-objective-id', obj.id);
+  li.setAttribute('data-status', obj.status);
+
+  li.appendChild(createBadgeNode(doc, obj.badge));
+  li.appendChild(el(doc, 'span', 'chud-obj-title', obj.title));
+
+  const meta = el(doc, 'span', 'chud-obj-meta');
+  if (obj.countText) {
+    meta.appendChild(el(doc, 'span', 'chud-count nm', obj.countText));
+  }
+  if (obj.coord) {
+    meta.appendChild(el(doc, 'span', 'chud-coord nm', obj.coord));
+  }
+  if (obj.irreversibleBadge) {
+    meta.appendChild(
+      createBadgeNode(doc, compact ? obj.irreversibleBadge : BADGE_IRREVERSIBLE_FULL, 'chud-irrev-chip')
+    );
+  }
+  if (meta.children.length > 0) li.appendChild(meta);
+  return li;
+}
+
+function createCaptionEntryNode(doc: Document, item: CampaignCaptionItemView): HTMLElement {
+  const row = el(doc, 'div', `chud-caption-item is-${item.channel}`);
+  row.setAttribute('data-caption-id', item.id);
+  row.setAttribute('data-tier', item.tier);
+
+  const head = el(doc, 'div', 'chud-caption-head');
+  head.appendChild(createBadgeNode(doc, item.badge));
+  if (item.staleBadge) head.appendChild(createBadgeNode(doc, item.staleBadge));
+  if (item.speaker) head.appendChild(el(doc, 'strong', 'chud-caption-speaker', item.speaker));
+  if (item.coord) head.appendChild(el(doc, 'span', 'chud-coord nm', item.coord));
+  head.appendChild(el(doc, 'span', 'chud-caption-time nm', item.timeText));
+  row.appendChild(head);
+
+  if (item.verbatimText) {
+    row.appendChild(el(doc, 'p', 'chud-caption-verbatim', item.verbatimText));
+  }
+  row.appendChild(el(doc, 'p', 'chud-caption-sound', `[${item.soundDescription}]`));
+  return row;
+}
+
+function collectVisibleFocusables(container: HTMLElement): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const walk = (node: HTMLElement) => {
+    for (const child of (node.children || []) as unknown as HTMLElement[]) {
+      if (!child || isElementHidden(child, container)) continue;
+      const tag = String(child.tagName || '').toUpperCase();
+      const isControl = tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+      if (isControl && !isElementDisabled(child) && child.tabIndex >= 0) {
+        out.push(child);
+      }
+      walk(child);
+    }
+  };
+  walk(container);
+  return out;
+}
+
+function trapTabFocus(e: KeyboardEvent, container: HTMLElement, doc: Document): void {
+  const items = collectVisibleFocusables(container);
+  if (items.length === 0) return;
+  const active = doc.activeElement as HTMLElement | null;
+  const idx = active ? items.indexOf(active) : -1;
+  e.preventDefault();
+  if (e.shiftKey) {
+    const prevIdx = idx <= 0 ? items.length - 1 : idx - 1;
+    items[prevIdx]?.focus?.();
+  } else {
+    const nextIdx = idx < 0 || idx >= items.length - 1 ? 0 : idx + 1;
+    items[nextIdx]?.focus?.();
+  }
+}
+
+// ============================================================================
+// Direct-DOM CampaignHudController
+// ============================================================================
+
+export interface CampaignHudControllerOptions {
+  readonly engine: CampaignScenarioEngine;
+  readonly sim?: CampaignSimAdapter | null;
+  readonly mission?: CampaignMissionDef | null;
+  readonly parentEl?: HTMLElement | null;
+  readonly broadcastPlayer?: CampaignBroadcastPlayer | null;
+  readonly broadcastBriefings?: readonly BroadcastBriefingRecord[];
+  readonly hudObservation?: CampaignHudObservation | null;
+  readonly captionObservation?: CampaignCaptionObservation | null;
+  readonly knowledgeContext?: CampaignHudKnowledgeContext | null;
+  readonly stakes?: string;
+  readonly irreversibleLosses?: readonly CampaignIrreversibleLossEntry[];
+  readonly briefingAddresses?: readonly BroadcastKnownAddress[];
+  readonly newlyGrantedPlans?: CampaignPlanGrantDelta | null;
+  readonly rosterView?: CampaignHudRosterView | null;
+  readonly isReplay?: boolean;
+  readonly wasAlreadyCompleted?: boolean;
+  readonly nextMissionTitle?: string | null;
+  readonly startInBriefing?: boolean;
+  readonly reopenBriefingOnFreshRestart?: boolean;
+  readonly reducedMotion?: boolean;
+  readonly captionsEnabled?: boolean;
+  readonly onDeploy?: () => void;
+  readonly onAbandonSideJob?: (sideJobId: string) => void;
+  readonly onRetryCheckpoint?: (checkpointId: string) => void;
+  readonly onFreshRestart?: () => void;
+  readonly onProceed?: () => void;
+  readonly onReplay?: () => void;
+  readonly onReturnToDesk?: (fromSurface: 'briefing' | 'defeat' | 'debrief') => void;
+}
+
+export interface CampaignHudSyncOverrides {
+  readonly hudObservation?: CampaignHudObservation | null;
+  readonly captionObservation?: CampaignCaptionObservation | null;
+  readonly knowledgeContext?: CampaignHudKnowledgeContext | null;
+  readonly broadcastBriefings?: readonly BroadcastBriefingRecord[];
+  readonly newlyGrantedPlans?: CampaignPlanGrantDelta | null;
+  readonly rosterView?: CampaignHudRosterView | null;
+  readonly nextMissionTitle?: string | null;
+}
+
+export class CampaignHudController {
+  readonly root: HTMLElement;
+  readonly liveRegion: HTMLElement;
+  readonly liveRail: HTMLElement;
+  readonly captionStrip: HTMLElement;
+  readonly briefingBackdrop: HTMLElement;
+  readonly briefingModal: HTMLElement;
+  readonly bookDrawer: HTMLElement;
+  readonly defeatBackdrop: HTMLElement;
+  readonly defeatModal: HTMLElement;
+  readonly debriefBackdrop: HTMLElement;
+  readonly debriefModal: HTMLElement;
+
+  readonly btnDeploy: HTMLButtonElement;
+  readonly btnBriefingDesk: HTMLButtonElement;
+  readonly btnBookToggle: HTMLButtonElement;
+  readonly btnBookClose: HTMLButtonElement;
+  readonly btnCaptionsToggle: HTMLButtonElement;
+  readonly btnSideJobAbandon: HTMLButtonElement;
+  readonly btnBookSideJobAbandon: HTMLButtonElement;
+  readonly btnRetryCheckpoint: HTMLButtonElement;
+  readonly btnFreshRestart: HTMLButtonElement;
+  readonly btnDefeatDesk: HTMLButtonElement;
+  readonly btnDebriefProceed: HTMLButtonElement;
+  readonly btnDebriefReplay: HTMLButtonElement;
+  readonly btnDebriefDesk: HTMLButtonElement;
+
+  private readonly _doc: Document;
+  private readonly _engine: CampaignScenarioEngine;
+  private readonly _sim: CampaignSimAdapter | null;
+  private readonly _mission: CampaignMissionDef | null;
+  private readonly _broadcastPlayer: CampaignBroadcastPlayer | null;
+  private readonly _options: CampaignHudControllerOptions;
+
+  private _surface: CampaignHudSurface = 'live';
+  private _bookOpen = false;
+  private _bookTab: CampaignBookTabId = 'orders';
+  private _captionsEnabled: boolean;
+  private _reducedMotion: boolean;
+  private _activeSideJobId: string | null = null;
+  private _latestCheckpointId: string | null = null;
+  private _lastViewModel: CampaignHudViewModel;
+  private _retainedCaptions = new Map<string, CampaignCaptionItemView>();
+
+  private _hudObservation: CampaignHudObservation | null | undefined;
+  private _captionObservation: CampaignCaptionObservation | null | undefined;
+  private _knowledgeContext: CampaignHudKnowledgeContext | null;
+  private _extraBroadcastBriefings: readonly BroadcastBriefingRecord[];
+  private _newlyGrantedPlans: CampaignPlanGrantDelta | null;
+  private _rosterView: CampaignHudRosterView | null;
+  private _nextMissionTitle: string | null;
+
+  private _prevFocusBeforeModal: HTMLElement | null = null;
+  private _prevFocusBeforeBook: HTMLElement | null = null;
+  private _unsubEngine: (() => void) | null = null;
+  private _unsubBroadcast: (() => void) | null = null;
+  private readonly _handledKeyEvents = new WeakSet<Event>();
+  private readonly _onKeyDownBound: (raw: Event) => void;
+
+  // Dynamic DOM refs
+  private readonly _liveTitleEl: HTMLElement;
+  private readonly _liveStatusSlot: HTMLElement;
+  private readonly _liveDetachmentChip: HTMLElement;
+  private readonly _liveObjList: HTMLUListElement;
+  private readonly _liveTimerList: HTMLUListElement;
+  private readonly _liveHoldList: HTMLUListElement;
+  private readonly _liveMarkerList: HTMLUListElement;
+  private readonly _liveSideJobBox: HTMLElement;
+  private readonly _liveSideJobBadgeSlot: HTMLElement;
+  private readonly _liveSideJobTitle: HTMLElement;
+  private readonly _liveSideJobMeta: HTMLElement;
+  private readonly _liveDiscSlot: HTMLElement;
+  private readonly _captionList: HTMLElement;
+
+  // Briefing modal refs
+  private readonly _briefChapterEl: HTMLElement;
+  private readonly _briefTitleEl: HTMLElement;
+  private readonly _briefLocEl: HTMLElement;
+  private readonly _briefBadgesSlot: HTMLElement;
+  private readonly _briefOrderEl: HTMLElement;
+  private readonly _briefStakesEl: HTMLElement;
+  private readonly _briefLossesList: HTMLUListElement;
+  private readonly _briefObjList: HTMLUListElement;
+  private readonly _briefAddrList: HTMLUListElement;
+  private readonly _briefBcastSection: HTMLElement;
+  private readonly _briefBcastList: HTMLElement;
+  private readonly _briefCpNote: HTMLElement;
+
+  // Book drawer refs
+  private readonly _bookTabButtons: Record<CampaignBookTabId, HTMLButtonElement>;
+  private readonly _bookTabPanels: Record<CampaignBookTabId, HTMLElement>;
+  private readonly _bookOrderEl: HTMLElement;
+  private readonly _bookStakesEl: HTMLElement;
+  private readonly _bookLossesList: HTMLUListElement;
+  private readonly _bookObjList: HTMLUListElement;
+  private readonly _bookSideJobBox: HTMLElement;
+  private readonly _bookSideJobHead: HTMLElement;
+  private readonly _bookSideJobRule: HTMLElement;
+  private readonly _bookSideJobReward: HTMLElement;
+  private readonly _bookBcastList: HTMLElement;
+  private readonly _bookAddrList: HTMLUListElement;
+  private readonly _bookDiscList: HTMLUListElement;
+  private readonly _bookCaptionList: HTMLElement;
+
+  // Defeat modal refs
+  private readonly _defeatBadgeSlot: HTMLElement;
+  private readonly _defeatMissionEl: HTMLElement;
+  private readonly _defeatReasonEl: HTMLElement;
+  private readonly _defeatMetaEl: HTMLElement;
+  private readonly _defeatCpLabel: HTMLElement;
+  private readonly _defeatCpMeta: HTMLElement;
+  private readonly _defeatRecoveryEl: HTMLElement;
+
+  // Debrief modal refs
+  private readonly _debriefBadgeSlot: HTMLElement;
+  private readonly _debriefMissionEl: HTMLElement;
+  private readonly _debriefMetaEl: HTMLElement;
+  private readonly _debriefObjList: HTMLUListElement;
+  private readonly _debriefDiscList: HTMLUListElement;
+  private readonly _debriefSideJobEl: HTMLElement;
+  private readonly _debriefPlansList: HTMLUListElement;
+  private readonly _debriefPlansNote: HTMLElement;
+
+  constructor(options: CampaignHudControllerOptions) {
+    const doc = options.parentEl?.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (!doc) {
+      throw new Error('CampaignHudController requires a DOM document');
+    }
+    this._doc = doc;
+    this._options = options;
+    this._engine = options.engine;
+    this._sim = options.sim ?? null;
+    this._mission = options.mission ?? getCampaignMission(options.engine.scenarioId) ?? null;
+    this._broadcastPlayer = options.broadcastPlayer ?? null;
+    this._hudObservation = options.hudObservation;
+    this._captionObservation = options.captionObservation;
+    this._knowledgeContext = options.knowledgeContext ?? null;
+    this._extraBroadcastBriefings = options.broadcastBriefings ?? [];
+    this._newlyGrantedPlans = options.newlyGrantedPlans ?? null;
+    this._rosterView = options.rosterView ?? null;
+    this._nextMissionTitle = options.nextMissionTitle ?? null;
+    this._captionsEnabled = options.captionsEnabled !== false;
+    this._reducedMotion = options.reducedMotion !== undefined ? Boolean(options.reducedMotion) : prefersReducedMotion();
+
+    const mountTarget = options.parentEl || doc.getElementById('app') || doc.body;
+    const prevRoot = doc.getElementById('campaign-hud-root');
+    if (prevRoot) prevRoot.remove();
+    const prevLive = doc.getElementById('campaign-hud-live-region');
+    if (prevLive) prevLive.remove();
+
+    this.liveRegion = el(doc, 'div', 'chud-sr-live');
+    this.liveRegion.id = 'campaign-hud-live-region';
+    this.liveRegion.setAttribute('role', 'status');
+    this.liveRegion.setAttribute('aria-live', 'polite');
+    this.liveRegion.setAttribute('aria-atomic', 'true');
+
+    this.root = el(doc, 'div', 'campaign-hud-root');
+    this.root.id = 'campaign-hud-root';
+    this.root.setAttribute('data-command', options.engine.definition.commandId);
+    this.root.style.setProperty('--chud-accent', COMMAND_ACCENT_HEX[options.engine.definition.commandId]);
+
+    // -----------------------------------------------------------------------
+    // 1. Live Battlefield Concise HUD Rail (zero instructional copy)
+    // -----------------------------------------------------------------------
+    this.liveRail = el(doc, 'aside', 'chud-rail pl');
+    this.liveRail.setAttribute('role', 'region');
+    this.liveRail.setAttribute('aria-label', 'Operation Orders');
+
+    const railHead = el(doc, 'div', 'chud-rail-head');
+    const railTitleCol = el(doc, 'div', 'chud-rail-title-col');
+    this._liveTitleEl = el(doc, 'h2', 'chud-rail-title');
+    this._liveStatusSlot = el(doc, 'div', 'chud-rail-status-slot');
+    railTitleCol.appendChild(this._liveStatusSlot);
+    railTitleCol.appendChild(this._liveTitleEl);
+
+    const railBtns = el(doc, 'div', 'chud-rail-actions');
+    this.btnBookToggle = makeBtn(doc, 'bt chud-book-btn', 'BOOK', 'Toggle Briefing Book');
+    this.btnBookToggle.setAttribute('aria-expanded', 'false');
+    this.btnCaptionsToggle = makeBtn(doc, 'bt chud-cc-btn', 'CC', 'Toggle Sound Captions');
+    this.btnCaptionsToggle.setAttribute('aria-pressed', String(this._captionsEnabled));
+    railBtns.appendChild(this.btnBookToggle);
+    railBtns.appendChild(this.btnCaptionsToggle);
+    railHead.appendChild(railTitleCol);
+    railHead.appendChild(railBtns);
+
+    this._liveDetachmentChip = el(doc, 'div', 'chud-detachment-strip');
+    this._liveDetachmentChip.hidden = true;
+    this._liveDetachmentChip.appendChild(
+      createBadgeNode(doc, makeBadge('◇', 'DETACHMENT', 'neutral', 'hollow_diamond'))
+    );
+
+    this._liveObjList = el(doc, 'ul', 'chud-list chud-obj-list');
+    this._liveTimerList = el(doc, 'ul', 'chud-list chud-timer-list');
+    this._liveTimerList.hidden = true;
+    this._liveHoldList = el(doc, 'ul', 'chud-list chud-hold-list');
+    this._liveHoldList.hidden = true;
+    this._liveMarkerList = el(doc, 'ul', 'chud-list chud-marker-list');
+    this._liveMarkerList.hidden = true;
+
+    this._liveSideJobBox = el(doc, 'div', 'chud-sidejob-bar');
+    this._liveSideJobBox.hidden = true;
+    const sjRow = el(doc, 'div', 'chud-sidejob-row');
+    this._liveSideJobBadgeSlot = el(doc, 'span', 'chud-sidejob-badge-slot');
+    this._liveSideJobTitle = el(doc, 'span', 'chud-sidejob-title');
+    this._liveSideJobMeta = el(doc, 'span', 'chud-sidejob-meta nm');
+    this.btnSideJobAbandon = makeBtn(doc, 'bt dg chud-sidejob-abandon', 'ABANDON', 'Abandon Side Job');
+    this.btnSideJobAbandon.hidden = true;
+    sjRow.appendChild(this._liveSideJobBadgeSlot);
+    sjRow.appendChild(this._liveSideJobTitle);
+    sjRow.appendChild(this._liveSideJobMeta);
+    sjRow.appendChild(this.btnSideJobAbandon);
+    this._liveSideJobBox.appendChild(sjRow);
+
+    this._liveDiscSlot = el(doc, 'div', 'chud-rail-foot');
+    this._liveDiscSlot.hidden = true;
+
+    this.liveRail.appendChild(railHead);
+    this.liveRail.appendChild(this._liveDetachmentChip);
+    this.liveRail.appendChild(this._liveObjList);
+    this.liveRail.appendChild(this._liveTimerList);
+    this.liveRail.appendChild(this._liveHoldList);
+    this.liveRail.appendChild(this._liveMarkerList);
+    this.liveRail.appendChild(this._liveSideJobBox);
+    this.liveRail.appendChild(this._liveDiscSlot);
+
+    // -----------------------------------------------------------------------
+    // 2. FoW-Gated Sound Caption Strip
+    // -----------------------------------------------------------------------
+    this.captionStrip = el(doc, 'section', 'chud-caption-strip pl');
+    this.captionStrip.setAttribute('role', 'log');
+    this.captionStrip.setAttribute('aria-live', 'polite');
+    this.captionStrip.setAttribute('aria-label', 'Sound Captions');
+    this.captionStrip.hidden = true;
+    this._captionList = el(doc, 'div', 'chud-caption-list');
+    this.captionStrip.appendChild(this._captionList);
+
+    // -----------------------------------------------------------------------
+    // 3. Pre-Play Briefing Panel (Stakes & Irreversible Losses BEFORE Play)
+    // -----------------------------------------------------------------------
+    this.briefingBackdrop = el(doc, 'div', 'chud-modal-backdrop chud-briefing-backdrop');
+    this.briefingBackdrop.hidden = true;
+    this.briefingModal = el(doc, 'section', 'chud-modal chud-briefing-modal pl');
+    this.briefingModal.setAttribute('role', 'dialog');
+    this.briefingModal.setAttribute('aria-modal', 'true');
+    this.briefingModal.setAttribute('aria-label', 'Mission Briefing');
+
+    const briefHead = el(doc, 'header', 'chud-modal-head');
+    const briefHeadCol = el(doc, 'div', 'chud-modal-title-col');
+    this._briefChapterEl = el(doc, 'div', 'lb chud-kicker');
+    this._briefTitleEl = el(doc, 'h2', 'chud-modal-title');
+    this._briefLocEl = el(doc, 'div', 'chud-modal-sub');
+    briefHeadCol.appendChild(this._briefChapterEl);
+    briefHeadCol.appendChild(this._briefTitleEl);
+    briefHeadCol.appendChild(this._briefLocEl);
+    this._briefBadgesSlot = el(doc, 'div', 'chud-head-badges');
+    briefHead.appendChild(briefHeadCol);
+    briefHead.appendChild(this._briefBadgesSlot);
+
+    const briefBody = el(doc, 'div', 'chud-modal-body chud-briefing-grid');
+    const briefLeft = el(doc, 'div', 'chud-brief-col');
+    briefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'CURRENT ORDER'));
+    this._briefOrderEl = el(doc, 'p', 'chud-order-copy');
+    briefLeft.appendChild(this._briefOrderEl);
+
+    briefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'STAKES'));
+    this._briefStakesEl = el(doc, 'p', 'chud-stakes-copy');
+    briefLeft.appendChild(this._briefStakesEl);
+
+    briefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb chud-sec-alert', 'IRREVERSIBLE LOSSES'));
+    this._briefLossesList = el(doc, 'ul', 'chud-list chud-losses-list');
+    briefLeft.appendChild(this._briefLossesList);
+
+    const briefRight = el(doc, 'div', 'chud-brief-col');
+    briefRight.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'OBJECTIVES'));
+    this._briefObjList = el(doc, 'ul', 'chud-list chud-brief-obj-list');
+    briefRight.appendChild(this._briefObjList);
+
+    briefRight.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'KNOWN SURVEYED ADDRESSES'));
+    this._briefAddrList = el(doc, 'ul', 'chud-list chud-addr-list');
+    briefRight.appendChild(this._briefAddrList);
+
+    this._briefBcastSection = el(doc, 'div', 'chud-bcast-section');
+    this._briefBcastSection.hidden = true;
+    this._briefBcastSection.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'BROADCAST RECORD'));
+    this._briefBcastList = el(doc, 'div', 'chud-bcast-list');
+    this._briefBcastSection.appendChild(this._briefBcastList);
+    briefRight.appendChild(this._briefBcastSection);
+
+    this._briefCpNote = el(doc, 'div', 'chud-cp-note');
+    this._briefCpNote.hidden = true;
+    briefRight.appendChild(this._briefCpNote);
+
+    briefBody.appendChild(briefLeft);
+    briefBody.appendChild(briefRight);
+
+    const briefFoot = el(doc, 'footer', 'chud-modal-foot');
+    this.btnBriefingDesk = makeBtn(doc, 'bt chud-btn-desk', 'COMMAND DESK');
+    this.btnDeploy = makeBtn(doc, 'bt pr chud-btn-deploy', 'DEPLOY');
+    briefFoot.appendChild(this.btnBriefingDesk);
+    briefFoot.appendChild(this.btnDeploy);
+    bindRovingGroup(briefFoot, { itemSelector: 'button', orientation: 'horizontal', activateOnMove: false });
+
+    this.briefingModal.appendChild(briefHead);
+    this.briefingModal.appendChild(briefBody);
+    this.briefingModal.appendChild(briefFoot);
+    this.briefingBackdrop.appendChild(this.briefingModal);
+
+    // -----------------------------------------------------------------------
+    // 4. Briefing Book Drawer (Orders, Addresses, Discoveries, Caption Log)
+    // -----------------------------------------------------------------------
+    this.bookDrawer = el(doc, 'aside', 'chud-book-drawer pl');
+    this.bookDrawer.setAttribute('role', 'dialog');
+    this.bookDrawer.setAttribute('aria-modal', 'false');
+    this.bookDrawer.setAttribute('aria-label', 'Briefing Book');
+    this.bookDrawer.hidden = true;
+
+    const bookHead = el(doc, 'header', 'chud-book-head');
+    bookHead.appendChild(el(doc, 'h2', 'chud-book-title', 'BRIEFING BOOK'));
+    this.btnBookClose = makeBtn(doc, 'bt chud-book-close', 'CLOSE', 'Close Briefing Book');
+    bookHead.appendChild(this.btnBookClose);
+
+    const bookTablist = el(doc, 'div', 'chud-book-tabs');
+    bookTablist.setAttribute('role', 'tablist');
+    bookTablist.setAttribute('aria-label', 'Briefing Book Sections');
+
+    const tabLabels: Readonly<Record<CampaignBookTabId, string>> = {
+      orders: 'ORDERS',
+      discoveries: 'DISCOVERIES',
+      log: 'AUDIO LOG',
+    };
+    const tabButtons = {} as Record<CampaignBookTabId, HTMLButtonElement>;
+    const tabPanels = {} as Record<CampaignBookTabId, HTMLElement>;
+
+    for (const tabId of BOOK_TAB_ORDER) {
+      const btn = makeBtn(doc, 'bt chud-book-tab', tabLabels[tabId]);
+      btn.id = `chud-tab-${tabId}`;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('data-book-tab', tabId);
+      btn.setAttribute('aria-controls', `chud-panel-${tabId}`);
+      btn.setAttribute('aria-selected', tabId === this._bookTab ? 'true' : 'false');
+      btn.addEventListener('click', () => this.selectBookTab(tabId));
+      bookTablist.appendChild(btn);
+      tabButtons[tabId] = btn;
+
+      const panel = el(doc, 'div', `chud-book-panel chud-book-panel-${tabId}`);
+      panel.id = `chud-panel-${tabId}`;
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', btn.id);
+      panel.hidden = tabId !== this._bookTab;
+      tabPanels[tabId] = panel;
+    }
+    this._bookTabButtons = tabButtons;
+    this._bookTabPanels = tabPanels;
+    bindRovingGroup(bookTablist, {
+      itemSelector: 'button',
+      orientation: 'horizontal',
+      activateOnMove: true,
+      onActivate: (node) => {
+        const nextTab = node.getAttribute('data-book-tab') as CampaignBookTabId | null;
+        if (nextTab && BOOK_TAB_ORDER.includes(nextTab)) {
+          this.selectBookTab(nextTab);
+        }
+      },
+    });
+
+    // Book Orders panel
+    const ordersPanel = tabPanels.orders;
+    ordersPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'ORDER & STAKES'));
+    this._bookOrderEl = el(doc, 'p', 'chud-order-copy');
+    this._bookStakesEl = el(doc, 'p', 'chud-stakes-copy');
+    ordersPanel.appendChild(this._bookOrderEl);
+    ordersPanel.appendChild(this._bookStakesEl);
+
+    ordersPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb chud-sec-alert', 'IRREVERSIBLE LOSSES'));
+    this._bookLossesList = el(doc, 'ul', 'chud-list chud-losses-list');
+    ordersPanel.appendChild(this._bookLossesList);
+
+    ordersPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'OBJECTIVES'));
+    this._bookObjList = el(doc, 'ul', 'chud-list');
+    ordersPanel.appendChild(this._bookObjList);
+
+    this._bookSideJobBox = el(doc, 'div', 'chud-book-sidejob');
+    this._bookSideJobBox.hidden = true;
+    this._bookSideJobBox.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'SIDE STREET'));
+    this._bookSideJobHead = el(doc, 'div', 'chud-book-sj-head');
+    this._bookSideJobRule = el(doc, 'p', 'chud-book-sj-rule');
+    this._bookSideJobReward = el(doc, 'p', 'chud-book-sj-reward');
+    this.btnBookSideJobAbandon = makeBtn(doc, 'bt dg chud-book-sj-abandon', 'ABANDON SIDE JOB');
+    this.btnBookSideJobAbandon.hidden = true;
+    this._bookSideJobBox.appendChild(this._bookSideJobHead);
+    this._bookSideJobBox.appendChild(this._bookSideJobRule);
+    this._bookSideJobBox.appendChild(this._bookSideJobReward);
+    this._bookSideJobBox.appendChild(this.btnBookSideJobAbandon);
+    ordersPanel.appendChild(this._bookSideJobBox);
+
+    ordersPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'BROADCAST BRIEFINGS'));
+    this._bookBcastList = el(doc, 'div', 'chud-bcast-list');
+    ordersPanel.appendChild(this._bookBcastList);
+
+    // Book Discoveries panel
+    const discPanel = tabPanels.discoveries;
+    discPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'KNOWN ADDRESSES & REPORTS'));
+    this._bookAddrList = el(doc, 'ul', 'chud-list chud-addr-list');
+    discPanel.appendChild(this._bookAddrList);
+
+    discPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'WITNESSED DISCOVERIES'));
+    this._bookDiscList = el(doc, 'ul', 'chud-list chud-disc-list');
+    discPanel.appendChild(this._bookDiscList);
+
+    // Book Audio Log panel
+    const logPanel = tabPanels.log;
+    logPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'CAPTIONED SOUNDS & TRANSMISSIONS'));
+    this._bookCaptionList = el(doc, 'div', 'chud-caption-log');
+    logPanel.appendChild(this._bookCaptionList);
+
+    const bookBody = el(doc, 'div', 'chud-book-body');
+    bookBody.appendChild(ordersPanel);
+    bookBody.appendChild(discPanel);
+    bookBody.appendChild(logPanel);
+
+    this.bookDrawer.appendChild(bookHead);
+    this.bookDrawer.appendChild(bookTablist);
+    this.bookDrawer.appendChild(bookBody);
+
+    // -----------------------------------------------------------------------
+    // 5. Defeat / Retry Choice Modal (Checkpoint vs Fresh Mission Restart)
+    // -----------------------------------------------------------------------
+    this.defeatBackdrop = el(doc, 'div', 'chud-modal-backdrop chud-defeat-backdrop');
+    this.defeatBackdrop.hidden = true;
+    this.defeatModal = el(doc, 'section', 'chud-modal chud-defeat-modal pl');
+    this.defeatModal.setAttribute('role', 'dialog');
+    this.defeatModal.setAttribute('aria-modal', 'true');
+    this.defeatModal.setAttribute('aria-label', 'Operation Failed — Retry Choices');
+
+    const defeatHead = el(doc, 'header', 'chud-modal-head');
+    const defeatTitleCol = el(doc, 'div', 'chud-modal-title-col');
+    defeatTitleCol.appendChild(el(doc, 'h2', 'chud-modal-title', 'OPERATION FAILED'));
+    this._defeatMissionEl = el(doc, 'div', 'chud-modal-sub');
+    defeatTitleCol.appendChild(this._defeatMissionEl);
+    this._defeatBadgeSlot = el(doc, 'div', 'chud-head-badges');
+    defeatHead.appendChild(defeatTitleCol);
+    defeatHead.appendChild(this._defeatBadgeSlot);
+
+    const defeatBody = el(doc, 'div', 'chud-modal-body chud-defeat-body');
+    this._defeatReasonEl = el(doc, 'p', 'chud-defeat-reason');
+    this._defeatMetaEl = el(doc, 'div', 'chud-meta-row nm');
+
+    const retryChoicesGrid = el(doc, 'div', 'chud-retry-grid');
+    const cpCard = el(doc, 'div', 'chud-choice-card chud-choice-checkpoint');
+    cpCard.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'CHECKPOINT'));
+    this._defeatCpLabel = el(doc, 'div', 'chud-choice-title');
+    this._defeatCpMeta = el(doc, 'div', 'chud-choice-sub');
+    this.btnRetryCheckpoint = makeBtn(doc, 'bt pr chud-btn-checkpoint', 'RETRY CHECKPOINT');
+    cpCard.appendChild(this._defeatCpLabel);
+    cpCard.appendChild(this._defeatCpMeta);
+    cpCard.appendChild(this.btnRetryCheckpoint);
+
+    const freshCard = el(doc, 'div', 'chud-choice-card chud-choice-fresh');
+    freshCard.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'CLEAN START'));
+    freshCard.appendChild(el(doc, 'div', 'chud-choice-title', 'Fresh Mission Restart'));
+    freshCard.appendChild(el(doc, 'div', 'chud-choice-sub', 'Starts from opening position and clears checkpoints.'));
+    this.btnFreshRestart = makeBtn(doc, 'bt chud-btn-fresh', 'FRESH MISSION RESTART');
+    freshCard.appendChild(this.btnFreshRestart);
+
+    retryChoicesGrid.appendChild(cpCard);
+    retryChoicesGrid.appendChild(freshCard);
+
+    this._defeatRecoveryEl = el(doc, 'p', 'chud-recovery-note');
+    this._defeatRecoveryEl.hidden = true;
+
+    defeatBody.appendChild(this._defeatReasonEl);
+    defeatBody.appendChild(this._defeatMetaEl);
+    defeatBody.appendChild(retryChoicesGrid);
+    defeatBody.appendChild(this._defeatRecoveryEl);
+
+    const defeatFoot = el(doc, 'footer', 'chud-modal-foot');
+    this.btnDefeatDesk = makeBtn(doc, 'bt chud-btn-desk', 'RETURN TO COMMAND DESK');
+    defeatFoot.appendChild(this.btnDefeatDesk);
+
+    this.defeatModal.appendChild(defeatHead);
+    this.defeatModal.appendChild(defeatBody);
+    this.defeatModal.appendChild(defeatFoot);
+    this.defeatBackdrop.appendChild(this.defeatModal);
+    bindRovingGroup(this.defeatModal, { itemSelector: 'button', orientation: 'both', activateOnMove: false });
+
+    // -----------------------------------------------------------------------
+    // 6. Debrief Modal (Summary, Discoveries, Side Job, Earned Plans ONLY)
+    // -----------------------------------------------------------------------
+    this.debriefBackdrop = el(doc, 'div', 'chud-modal-backdrop chud-debrief-backdrop');
+    this.debriefBackdrop.hidden = true;
+    this.debriefModal = el(doc, 'section', 'chud-modal chud-debrief-modal pl');
+    this.debriefModal.setAttribute('role', 'dialog');
+    this.debriefModal.setAttribute('aria-modal', 'true');
+    this.debriefModal.setAttribute('aria-label', 'Operation Debrief');
+
+    const debriefHead = el(doc, 'header', 'chud-modal-head');
+    const debriefTitleCol = el(doc, 'div', 'chud-modal-title-col');
+    debriefTitleCol.appendChild(el(doc, 'h2', 'chud-modal-title', 'OPERATION COMPLETE'));
+    this._debriefMissionEl = el(doc, 'div', 'chud-modal-sub');
+    debriefTitleCol.appendChild(this._debriefMissionEl);
+    this._debriefBadgeSlot = el(doc, 'div', 'chud-head-badges');
+    debriefHead.appendChild(debriefTitleCol);
+    debriefHead.appendChild(this._debriefBadgeSlot);
+
+    const debriefBody = el(doc, 'div', 'chud-modal-body chud-debrief-grid');
+    const debriefLeft = el(doc, 'div', 'chud-brief-col');
+    this._debriefMetaEl = el(doc, 'div', 'chud-meta-row nm');
+    debriefLeft.appendChild(this._debriefMetaEl);
+    debriefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'OBJECTIVES'));
+    this._debriefObjList = el(doc, 'ul', 'chud-list');
+    debriefLeft.appendChild(this._debriefObjList);
+    debriefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'SIDE STREET OUTCOME'));
+    this._debriefSideJobEl = el(doc, 'div', 'chud-debrief-sidejob');
+    debriefLeft.appendChild(this._debriefSideJobEl);
+
+    const debriefRight = el(doc, 'div', 'chud-brief-col');
+    debriefRight.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'DISCOVERIES LOGGED'));
+    this._debriefDiscList = el(doc, 'ul', 'chud-list chud-disc-list');
+    debriefRight.appendChild(this._debriefDiscList);
+    debriefRight.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'NEW CHAPTER PLANS'));
+    this._debriefPlansList = el(doc, 'ul', 'chud-list chud-plans-list');
+    this._debriefPlansNote = el(doc, 'p', 'chud-plans-note');
+    this._debriefPlansNote.hidden = true;
+    debriefRight.appendChild(this._debriefPlansList);
+    debriefRight.appendChild(this._debriefPlansNote);
+
+    debriefBody.appendChild(debriefLeft);
+    debriefBody.appendChild(debriefRight);
+
+    const debriefFoot = el(doc, 'footer', 'chud-modal-foot');
+    this.btnDebriefDesk = makeBtn(doc, 'bt chud-btn-desk', 'COMMAND DESK');
+    this.btnDebriefReplay = makeBtn(doc, 'bt chud-btn-replay', 'REPLAY MISSION');
+    this.btnDebriefProceed = makeBtn(doc, 'bt pr chud-btn-proceed', 'PROCEED');
+    debriefFoot.appendChild(this.btnDebriefDesk);
+    debriefFoot.appendChild(this.btnDebriefReplay);
+    debriefFoot.appendChild(this.btnDebriefProceed);
+    bindRovingGroup(debriefFoot, { itemSelector: 'button', orientation: 'horizontal', activateOnMove: false });
+
+    this.debriefModal.appendChild(debriefHead);
+    this.debriefModal.appendChild(debriefBody);
+    this.debriefModal.appendChild(debriefFoot);
+    this.debriefBackdrop.appendChild(this.debriefModal);
+
+    // Mount all surfaces into root
+    this.root.appendChild(this.liveRail);
+    this.root.appendChild(this.captionStrip);
+    this.root.appendChild(this.bookDrawer);
+    this.root.appendChild(this.briefingBackdrop);
+    this.root.appendChild(this.defeatBackdrop);
+    this.root.appendChild(this.debriefBackdrop);
+
+    if (mountTarget) {
+      mountTarget.appendChild(this.root);
+      mountTarget.appendChild(this.liveRegion);
+    }
+
+    // Wire button handlers
+    this.btnDeploy.addEventListener('click', () => this.deploy());
+    this.btnBriefingDesk.addEventListener('click', () => this._options.onReturnToDesk?.('briefing'));
+    this.btnBookToggle.addEventListener('click', () => this.toggleBriefingBook());
+    this.btnBookClose.addEventListener('click', () => this.closeBriefingBook());
+    this.btnCaptionsToggle.addEventListener('click', () => this.toggleCaptions());
+    this.btnSideJobAbandon.addEventListener('click', () => this.abandonSideJob());
+    this.btnBookSideJobAbandon.addEventListener('click', () => this.abandonSideJob());
+    this.btnRetryCheckpoint.addEventListener('click', () => this.retryCheckpoint());
+    this.btnFreshRestart.addEventListener('click', () => this.freshRestart());
+    this.btnDefeatDesk.addEventListener('click', () => this._options.onReturnToDesk?.('defeat'));
+    this.btnDebriefProceed.addEventListener('click', () => this._options.onProceed?.());
+    this.btnDebriefReplay.addEventListener('click', () => {
+      this.freshRestart();
+      this._options.onReplay?.();
+    });
+    this.btnDebriefDesk.addEventListener('click', () => this._options.onReturnToDesk?.('debrief'));
+
+    // Subscribe to scenario engine & broadcast player events
+    this._unsubEngine = this._engine.subscribeRuntimeEvents((evt) => {
+      if (evt.kind === 'outcome.resolved') {
+        if (evt.payload.outcome === 'defeat') {
+          this.openDefeat();
+        } else {
+          this.openDebrief();
+        }
+        return;
+      }
+      if (
+        evt.kind === 'discovery.recorded' ||
+        evt.kind === 'checkpoint.requested' ||
+        evt.kind === 'timer.warning' ||
+        evt.kind === 'timer.expired'
+      ) {
+        this.sync();
+      }
+    });
+
+    if (this._broadcastPlayer) {
+      this._unsubBroadcast = this._broadcastPlayer.subscribe((evt) => {
+        if (evt.kind === 'briefing.recorded' || evt.kind === 'playback.skipped' || evt.kind === 'playback.completed') {
+          this.sync();
+        }
+      });
+    }
+
+    this._onKeyDownBound = (raw: Event) => this._handleKeyDown(raw);
+    this.root.addEventListener('keydown', this._onKeyDownBound);
+    doc.addEventListener('keydown', this._onKeyDownBound);
+
+    this._lastViewModel = this._buildCurrentViewModel();
+    if (options.startInBriefing !== false && this._engine.outcome === 'running') {
+      this.openBriefing();
+    } else if (this._engine.outcome === 'defeat') {
+      this.openDefeat();
+    } else if (this._engine.outcome === 'victory') {
+      this.openDebrief();
+    } else {
+      this._surface = 'live';
+      this.sync();
+    }
+  }
+
+  get surface(): CampaignHudSurface {
+    return this._surface;
+  }
+
+  get briefingBookOpen(): boolean {
+    return this._bookOpen;
+  }
+
+  get activeBookTab(): CampaignBookTabId {
+    return this._bookTab;
+  }
+
+  get viewModel(): CampaignHudViewModel {
+    return this._lastViewModel;
+  }
+
+  setReducedMotion(enabled: boolean): void {
+    this._reducedMotion = Boolean(enabled);
+    this.sync();
+  }
+
+  toggleCaptions(force?: boolean): boolean {
+    this._captionsEnabled = force !== undefined ? Boolean(force) : !this._captionsEnabled;
+    this.sync();
+    return this._captionsEnabled;
+  }
+
+  openBriefing(): void {
+    this._captureModalReturnFocus();
+    this._bookOpen = false;
+    this._surface = 'briefing';
+    this._engine.setBriefingPaused(true, 'campaign_hud:briefing');
+    this.sync();
+    focusFirstInteractive(this.briefingModal, '.chud-btn-deploy');
+    this._announce(`Mission briefing: ${this._lastViewModel.briefing.missionTitle}.`);
+  }
+
+  deploy(): void {
+    if (this._surface === 'briefing') {
+      this._surface = 'live';
+    }
+    this._engine.setBriefingPaused(false, 'campaign_hud:deploy');
+    this.sync();
+    this._restoreModalFocus(this.btnBookToggle);
+    this._announce(`Deployed: ${this._lastViewModel.live.missionTitle}.`);
+    this._options.onDeploy?.();
+  }
+
+  openBriefingBook(tab?: CampaignBookTabId): void {
+    if (tab && BOOK_TAB_ORDER.includes(tab)) {
+      this._bookTab = tab;
+    }
+    if (!this._bookOpen) {
+      const cur = this._doc.activeElement as HTMLElement | null;
+      this._prevFocusBeforeBook = cur ?? this.btnBookToggle;
+    }
+    this._bookOpen = true;
+    this.sync();
+    this._bookTabButtons[this._bookTab]?.focus?.();
+  }
+
+  closeBriefingBook(): void {
+    if (!this._bookOpen) return;
+    this._bookOpen = false;
+    this.sync();
+    const restore = this._prevFocusBeforeBook ?? this.btnBookToggle;
+    this._prevFocusBeforeBook = null;
+    if (restore && !isElementHidden(restore, this.root)) {
+      restore.focus?.();
+    } else {
+      this.btnBookToggle.focus?.();
+    }
+  }
+
+  toggleBriefingBook(force?: boolean): boolean {
+    const next = force !== undefined ? Boolean(force) : !this._bookOpen;
+    if (next) this.openBriefingBook();
+    else this.closeBriefingBook();
+    return this._bookOpen;
+  }
+
+  selectBookTab(tabId: CampaignBookTabId): void {
+    if (!BOOK_TAB_ORDER.includes(tabId)) return;
+    this._bookTab = tabId;
+    this.sync();
+  }
+
+  abandonSideJob(sideJobId?: string): boolean {
+    const targetId = sideJobId ?? this._activeSideJobId;
+    if (!targetId) return false;
+    const abandoned = this._engine.abandonSideJob(targetId, 'cancelled');
+    if (abandoned) {
+      this._options.onAbandonSideJob?.(targetId);
+      this.sync();
+      this._announce('Side job abandoned.');
+    }
+    return abandoned;
+  }
+
+  openDefeat(): void {
+    this._captureModalReturnFocus();
+    this._bookOpen = false;
+    this._surface = 'defeat';
+    this.sync();
+    const preferred = this._lastViewModel.defeat.hasCheckpoint ? '.chud-btn-checkpoint' : '.chud-btn-fresh';
+    focusFirstInteractive(this.defeatModal, preferred);
+    this._announce(`Operation failed. ${this._lastViewModel.defeat.reasonText}`);
+  }
+
+  retryCheckpoint(checkpointId?: string): boolean {
+    const targetId = checkpointId ?? this._latestCheckpointId;
+    if (!targetId) return false;
+    const ok = this._engine.retryFromCheckpoint(targetId, this._sim);
+    if (!ok) return false;
+    this._surface = 'live';
+    this._bookOpen = false;
+    this.sync();
+    this._restoreModalFocus(this.btnBookToggle);
+    this._announce('Restored last checkpoint.');
+    this._options.onRetryCheckpoint?.(targetId);
+    return true;
+  }
+
+  freshRestart(): void {
+    this._engine.cleanRestart({ clearPaidRewards: false }, this._sim);
+    this._retainedCaptions.clear();
+    this._bookOpen = false;
+    if (this._options.reopenBriefingOnFreshRestart) {
+      this.openBriefing();
+    } else {
+      this._surface = 'live';
+      this.sync();
+      this._restoreModalFocus(this.btnBookToggle);
+    }
+    this._announce('Fresh mission restart started.');
+    this._options.onFreshRestart?.();
+  }
+
+  openDebrief(): void {
+    this._captureModalReturnFocus();
+    this._bookOpen = false;
+    this._surface = 'debrief';
+    this.sync();
+    focusFirstInteractive(this.debriefModal, '.chud-btn-proceed');
+    this._announce(`Operation complete: ${this._lastViewModel.debrief.missionTitle}.`);
+  }
+
+  sync(overrides?: CampaignHudSyncOverrides): CampaignHudViewModel {
+    if (overrides) {
+      if ('hudObservation' in overrides) this._hudObservation = overrides.hudObservation;
+      if ('captionObservation' in overrides) this._captionObservation = overrides.captionObservation;
+      if ('knowledgeContext' in overrides) this._knowledgeContext = overrides.knowledgeContext ?? null;
+      if ('broadcastBriefings' in overrides) this._extraBroadcastBriefings = overrides.broadcastBriefings ?? [];
+      if ('newlyGrantedPlans' in overrides) this._newlyGrantedPlans = overrides.newlyGrantedPlans ?? null;
+      if ('rosterView' in overrides) this._rosterView = overrides.rosterView ?? null;
+      if ('nextMissionTitle' in overrides) this._nextMissionTitle = overrides.nextMissionTitle ?? null;
+    }
+
+    // Auto-transition to defeat/debrief if outcome resolved externally before sync.
+    if (this._engine.outcome === 'defeat' && this._surface !== 'defeat') {
+      this._surface = 'defeat';
+      this._bookOpen = false;
+    } else if (this._engine.outcome === 'victory' && this._surface !== 'debrief') {
+      this._surface = 'debrief';
+      this._bookOpen = false;
+    }
+
+    const vm = this._buildCurrentViewModel();
+    this._lastViewModel = vm;
+    this._activeSideJobId = vm.live.sideJob?.canAbandon ? vm.live.sideJob.id : null;
+    this._latestCheckpointId = vm.defeat.checkpoint?.id ?? null;
+
+    // Retain gated captions seen during this attempt for the Briefing Book audio log.
+    for (const c of vm.captions) {
+      this._retainedCaptions.set(c.id, c);
+    }
+
+    this._renderAll(vm);
+    return vm;
+  }
+
+  dispose(): void {
+    this._unsubEngine?.();
+    this._unsubEngine = null;
+    this._unsubBroadcast?.();
+    this._unsubBroadcast = null;
+    this.root.removeEventListener('keydown', this._onKeyDownBound);
+    this._doc.removeEventListener('keydown', this._onKeyDownBound);
+    this.root.remove();
+    this.liveRegion.remove();
+  }
+
+  private _collectBroadcastBriefings(): readonly BroadcastBriefingRecord[] {
+    const merged: BroadcastBriefingRecord[] = [];
+    const seen = new Set<string>();
+    const addList = (list: readonly BroadcastBriefingRecord[]) => {
+      for (const rec of list) {
+        const key = `${rec.broadcastId}:${rec.commandId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(rec);
+      }
+    };
+    if (this._broadcastPlayer) {
+      addList(this._broadcastPlayer.getBriefingBook());
+    }
+    addList(this._extraBroadcastBriefings);
+    return merged;
+  }
+
+  private _buildCurrentViewModel(): CampaignHudViewModel {
+    return buildCampaignHudViewModel({
+      engine: this._engine,
+      mission: this._mission,
+      hudObservation: this._hudObservation,
+      captionObservation: this._captionObservation,
+      knowledgeContext: this._knowledgeContext,
+      broadcastBriefings: this._collectBroadcastBriefings(),
+      stakes: this._options.stakes,
+      irreversibleLosses: this._options.irreversibleLosses,
+      briefingAddresses: this._options.briefingAddresses,
+      newlyGrantedPlans: this._newlyGrantedPlans,
+      isReplay: this._options.isReplay,
+      wasAlreadyCompleted: this._options.wasAlreadyCompleted,
+      nextMissionTitle: this._nextMissionTitle,
+      rosterView: this._rosterView,
+      surface: this._surface,
+      briefingBookOpen: this._bookOpen,
+      captionsEnabled: this._captionsEnabled,
+    });
+  }
+
+  private _announce(text: string): void {
+    this.liveRegion.textContent = text;
+  }
+
+  private _captureModalReturnFocus(): void {
+    if (this._surface === 'live' || this._surface === 'hidden') {
+      const cur = this._doc.activeElement as HTMLElement | null;
+      this._prevFocusBeforeModal = cur;
+    }
+  }
+
+  private _restoreModalFocus(fallback: HTMLElement): void {
+    const target = this._prevFocusBeforeModal;
+    this._prevFocusBeforeModal = null;
+    if (target && !isElementHidden(target, this.root) && !isElementDisabled(target)) {
+      target.focus?.();
+    } else {
+      fallback.focus?.();
+    }
+  }
+
+  private _getActiveModalElement(): HTMLElement | null {
+    if (this._surface === 'briefing') return this.briefingModal;
+    if (this._surface === 'defeat') return this.defeatModal;
+    if (this._surface === 'debrief') return this.debriefModal;
+    return null;
+  }
+
+  private _handleKeyDown(raw: Event): void {
+    if (this._handledKeyEvents.has(raw)) return;
+    this._handledKeyEvents.add(raw);
+    const e = raw as KeyboardEvent;
+    const key = e.key;
+
+    const activeModal = this._getActiveModalElement();
+    if (activeModal) {
+      if (key === 'Tab') {
+        trapTabFocus(e, activeModal, this._doc);
+        return;
+      }
+      if (key === 'Escape') {
+        e.preventDefault();
+        if (this._surface === 'briefing') {
+          this.deploy();
+        } else if (this._surface === 'defeat') {
+          this.btnDefeatDesk.focus?.();
+        } else if (this._surface === 'debrief') {
+          this.btnDebriefDesk.focus?.();
+        }
+      }
+      return;
+    }
+
+    if (this._bookOpen) {
+      if (key === 'Escape') {
+        e.preventDefault();
+        this.closeBriefingBook();
+        return;
+      }
+      if (key === 'Tab') {
+        trapTabFocus(e, this.bookDrawer, this._doc);
+        return;
+      }
+    }
+
+    if (this._surface === 'live' && (key === 'b' || key === 'B') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const targetTag = String((e.target as HTMLElement | null)?.tagName || '').toUpperCase();
+      if (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT') return;
+      e.preventDefault();
+      this.toggleBriefingBook();
+    }
+  }
+
+  private _renderAll(vm: CampaignHudViewModel): void {
+    this.root.classList.toggle('is-reduced-motion', this._reducedMotion);
+    this.root.setAttribute('data-reduced-motion', this._reducedMotion ? 'true' : 'false');
+    this.root.setAttribute('data-surface', vm.surface);
+    this.root.setAttribute('data-book-open', vm.briefingBookOpen ? 'true' : 'false');
+
+    const showLive = vm.surface === 'live';
+    this.liveRail.hidden = !showLive;
+    this.briefingBackdrop.hidden = vm.surface !== 'briefing';
+    this.defeatBackdrop.hidden = vm.surface !== 'defeat';
+    this.debriefBackdrop.hidden = vm.surface !== 'debrief';
+    this.bookDrawer.hidden = !vm.briefingBookOpen || vm.surface !== 'live';
+
+    this.btnBookToggle.setAttribute('aria-expanded', vm.briefingBookOpen ? 'true' : 'false');
+    this.btnCaptionsToggle.setAttribute('aria-pressed', vm.captionsEnabled ? 'true' : 'false');
+
+    this._renderLiveHud(vm);
+    this._renderCaptions(vm);
+    this._renderBriefingModal(vm.briefing);
+    this._renderBookDrawer(vm);
+    this._renderDefeatModal(vm.defeat);
+    this._renderDebriefModal(vm.debrief);
+  }
+
+  private _renderLiveHud(vm: CampaignHudViewModel): void {
+    const doc = this._doc;
+    const { live } = vm;
+
+    this._liveTitleEl.textContent = live.missionTitle;
+    this._liveStatusSlot.replaceChildren(createBadgeNode(doc, live.statusBadge));
+    this._liveDetachmentChip.hidden = !live.detachmentOnly;
+
+    this._liveObjList.replaceChildren(...live.objectives.map((o) => createObjectiveRowNode(doc, o, true)));
+
+    // Timers (only active/non-dormant)
+    this._liveTimerList.hidden = live.timers.length === 0;
+    this._liveTimerList.replaceChildren(
+      ...live.timers.map((t) => {
+        const li = el(doc, 'li', `chud-timer-row is-${t.status}`);
+        li.setAttribute('data-timer-id', t.id);
+        li.appendChild(createBadgeNode(doc, t.badge));
+        li.appendChild(el(doc, 'span', 'chud-timer-label', t.label));
+        li.appendChild(el(doc, 'span', 'chud-timer-clock nm', t.clockText));
+        if (t.irreversibleBadge) li.appendChild(createBadgeNode(doc, t.irreversibleBadge, 'chud-irrev-chip'));
+        return li;
+      })
+    );
+
+    // Holds (only non-idle)
+    this._liveHoldList.hidden = live.holds.length === 0;
+    this._liveHoldList.replaceChildren(
+      ...live.holds.map((h) => {
+        const li = el(doc, 'li', `chud-hold-row is-${h.status}`);
+        li.setAttribute('data-hold-id', h.id);
+        li.appendChild(createBadgeNode(doc, h.badge));
+        li.appendChild(el(doc, 'span', 'chud-hold-label', h.label));
+        li.appendChild(el(doc, 'span', 'chud-count nm', h.percentText));
+        li.appendChild(el(doc, 'span', 'chud-coord nm', h.coord));
+        return li;
+      })
+    );
+
+    // Concise delivery & witness markers (strictly FoW-projected)
+    this._liveMarkerList.hidden = live.deliveryMarkers.length === 0;
+    this._liveMarkerList.replaceChildren(
+      ...live.deliveryMarkers.map((m) => {
+        const li = el(doc, 'li', `chud-marker-row is-${m.category}`);
+        li.setAttribute('data-marker-id', m.id);
+        li.setAttribute('data-tier', m.tier);
+        li.appendChild(createBadgeNode(doc, m.badge));
+        li.appendChild(el(doc, 'span', 'chud-marker-label', m.label));
+        if (m.coord) li.appendChild(el(doc, 'span', 'chud-coord nm', m.coord));
+        return li;
+      })
+    );
+
+    // Concise side-job strip + Abandon action (no instructional copy)
+    const sj = live.sideJob;
+    this._liveSideJobBox.hidden = !sj;
+    if (sj) {
+      this._liveSideJobBox.setAttribute('data-sidejob-status', sj.status);
+      this._liveSideJobBadgeSlot.replaceChildren(createBadgeNode(doc, sj.badge));
+      this._liveSideJobTitle.textContent = sj.title;
+      const metaParts = [sj.countText, sj.coord].filter((p): p is string => Boolean(p));
+      this._liveSideJobMeta.textContent = metaParts.join(' · ');
+      this.btnSideJobAbandon.hidden = !sj.canAbandon;
+      this.btnSideJobAbandon.disabled = !sj.canAbandon;
+    }
+
+    this._liveDiscSlot.hidden = !live.discoveryCountBadge;
+    if (live.discoveryCountBadge) {
+      this._liveDiscSlot.replaceChildren(createBadgeNode(doc, live.discoveryCountBadge));
+    }
+  }
+
+  private _renderCaptions(vm: CampaignHudViewModel): void {
+    const doc = this._doc;
+    const recent = vm.captions.slice(-MAX_LIVE_CAPTIONS);
+    const visible = vm.surface === 'live' && vm.captionsEnabled && recent.length > 0;
+    this.captionStrip.hidden = !visible;
+    if (!visible) {
+      this._captionList.replaceChildren();
+      return;
+    }
+    this._captionList.replaceChildren(...recent.map((c) => createCaptionEntryNode(doc, c)));
+  }
+
+  private _renderIrreversibleLossList(
+    target: HTMLUListElement,
+    losses: CampaignBriefingView['irreversibleLosses']
+  ): void {
+    const doc = this._doc;
+    if (losses.length === 0) {
+      target.replaceChildren(el(doc, 'li', 'chud-empty-row', 'No irreversible loss flags listed.'));
+      return;
+    }
+    target.replaceChildren(
+      ...losses.map((loss) => {
+        const li = el(doc, 'li', 'chud-loss-row');
+        li.setAttribute('data-loss-id', loss.id);
+        li.setAttribute('data-loss-kind', loss.kind);
+        li.appendChild(createBadgeNode(doc, loss.badge));
+        const body = el(doc, 'div', 'chud-loss-body');
+        body.appendChild(el(doc, 'strong', 'chud-loss-name', loss.name));
+        body.appendChild(el(doc, 'span', 'chud-loss-detail', loss.detail));
+        li.appendChild(body);
+        if (loss.coord) li.appendChild(el(doc, 'span', 'chud-coord nm', loss.coord));
+        return li;
+      })
+    );
+  }
+
+  private _renderAddressList(target: HTMLUListElement, addresses: readonly CampaignAddressView[]): void {
+    const doc = this._doc;
+    if (addresses.length === 0) {
+      target.replaceChildren(el(doc, 'li', 'chud-empty-row', 'No surveyed addresses logged yet.'));
+      return;
+    }
+    target.replaceChildren(
+      ...addresses.map((addr) => {
+        const li = el(doc, 'li', `chud-addr-row${addr.stale ? ' is-stale' : ''}`);
+        li.setAttribute('data-address-id', addr.id);
+        li.appendChild(createBadgeNode(doc, addr.badge));
+        const body = el(doc, 'div', 'chud-addr-body');
+        const headText = addr.district ? `${addr.label} — ${addr.district}` : addr.label;
+        body.appendChild(el(doc, 'strong', 'chud-addr-name', headText));
+        const subText = addr.claim ? `${addr.source}: ${addr.claim}` : addr.source;
+        body.appendChild(el(doc, 'span', 'chud-addr-source', subText));
+        li.appendChild(body);
+        if (addr.coord) li.appendChild(el(doc, 'span', 'chud-coord nm', addr.coord));
+        return li;
+      })
+    );
+  }
+
+  private _renderBroadcastRecords(target: HTMLElement, records: readonly BroadcastBriefingRecord[]): void {
+    const doc = this._doc;
+    if (records.length === 0) {
+      target.replaceChildren(el(doc, 'p', 'chud-empty-row', 'No broadcast records attached.'));
+      return;
+    }
+    target.replaceChildren(
+      ...records.map((rec) => {
+        const card = el(doc, 'article', 'chud-bcast-card');
+        card.setAttribute('data-broadcast-id', rec.broadcastId);
+        card.appendChild(el(doc, 'h4', 'chud-bcast-title', rec.title));
+        card.appendChild(el(doc, 'p', 'chud-bcast-line', `Order: ${rec.order}`));
+        card.appendChild(el(doc, 'p', 'chud-bcast-line', `Stakes: ${rec.stakes}`));
+        if (rec.mandatoryClues.length > 0) {
+          const ul = el(doc, 'ul', 'chud-bcast-clues');
+          for (const clue of rec.mandatoryClues) {
+            ul.appendChild(el(doc, 'li', 'chud-bcast-clue', clue.text));
+          }
+          card.appendChild(ul);
+        }
+        if (rec.dispatchBoardNote) {
+          card.appendChild(el(doc, 'p', 'chud-bcast-note', rec.dispatchBoardNote));
+        }
+        return card;
+      })
+    );
+  }
+
+  private _renderDiscoveryList(target: HTMLUListElement, list: readonly CampaignDiscoveryLogEntry[]): void {
+    const doc = this._doc;
+    if (list.length === 0) {
+      target.replaceChildren(el(doc, 'li', 'chud-empty-row', 'No discoveries witnessed yet.'));
+      return;
+    }
+    target.replaceChildren(
+      ...list.map((d) => {
+        const li = el(doc, 'li', 'chud-disc-row');
+        li.setAttribute('data-discovery-id', d.id);
+        li.appendChild(createBadgeNode(doc, d.badge));
+        const body = el(doc, 'div', 'chud-disc-body');
+        body.appendChild(el(doc, 'strong', 'chud-disc-title', d.title));
+        body.appendChild(el(doc, 'span', 'chud-disc-summary', d.summary));
+        if (d.witnessLabel) {
+          body.appendChild(el(doc, 'span', 'chud-disc-witness', `Witness: ${d.witnessLabel}`));
+        }
+        li.appendChild(body);
+        if (d.coord) li.appendChild(el(doc, 'span', 'chud-coord nm', d.coord));
+        return li;
+      })
+    );
+  }
+
+  private _renderBriefingModal(brief: CampaignBriefingView): void {
+    const doc = this._doc;
+    this._briefChapterEl.textContent = `${brief.commandName} · ${brief.callsign} · ${brief.chapterLabel}`;
+    this._briefTitleEl.textContent = brief.missionTitle;
+    this._briefLocEl.textContent = brief.locationLabel;
+
+    const headBadges: HTMLElement[] = [createBadgeNode(doc, brief.difficultyBadge)];
+    if (brief.detachmentOnly) {
+      headBadges.push(createBadgeNode(doc, makeBadge('◇', 'DETACHMENT', 'neutral', 'hollow_diamond')));
+    }
+    if (brief.irreversibleLosses.length > 0) {
+      headBadges.push(createBadgeNode(doc, BADGE_IRREVERSIBLE_FULL));
+    }
+    this._briefBadgesSlot.replaceChildren(...headBadges);
+
+    this._briefOrderEl.textContent = brief.order;
+    this._briefStakesEl.textContent = brief.stakes;
+    this._renderIrreversibleLossList(this._briefLossesList, brief.irreversibleLosses);
+    this._briefObjList.replaceChildren(...brief.objectives.map((o) => createObjectiveRowNode(doc, o, false)));
+    this._renderAddressList(this._briefAddrList, brief.knownAddresses);
+
+    this._briefBcastSection.hidden = brief.broadcastRecords.length === 0;
+    if (brief.broadcastRecords.length > 0) {
+      this._renderBroadcastRecords(this._briefBcastList, brief.broadcastRecords);
+    }
+
+    this._briefCpNote.hidden = !brief.checkpointNote;
+    this._briefCpNote.textContent = brief.checkpointNote ?? '';
+  }
+
+  private _renderBookDrawer(vm: CampaignHudViewModel): void {
+    const doc = this._doc;
+    for (const tabId of BOOK_TAB_ORDER) {
+      const selected = tabId === this._bookTab;
+      const btn = this._bookTabButtons[tabId];
+      btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+      btn.classList.toggle('on', selected);
+      this._bookTabPanels[tabId].hidden = !selected;
+    }
+    const tablist = this._bookTabButtons.orders.parentElement;
+    if (tablist) {
+      syncRovingTabindex(tablist, 'button', (node) => node.getAttribute('aria-selected') === 'true');
+    }
+
+    this._bookOrderEl.textContent = vm.briefing.order;
+    this._bookStakesEl.textContent = vm.briefing.stakes;
+    this._renderIrreversibleLossList(this._bookLossesList, vm.briefing.irreversibleLosses);
+    this._bookObjList.replaceChildren(...vm.live.objectives.map((o) => createObjectiveRowNode(doc, o, false)));
+
+    const sj = vm.live.sideJob;
+    this._bookSideJobBox.hidden = !sj;
+    if (sj) {
+      this._bookSideJobHead.replaceChildren(
+        createBadgeNode(doc, sj.badge),
+        el(doc, 'strong', 'chud-book-sj-title', sj.title),
+        el(doc, 'span', 'chud-coord nm', sj.returnCoord ? `${sj.coord} → ${sj.returnCoord}` : sj.coord)
+      );
+      this._bookSideJobRule.textContent = sj.physicalRule;
+      this._bookSideJobReward.textContent = sj.rewardPaid ? `Paid: ${sj.rewardSummary}` : `Favor: ${sj.rewardSummary}`;
+      this.btnBookSideJobAbandon.hidden = !sj.canAbandon;
+      this.btnBookSideJobAbandon.disabled = !sj.canAbandon;
+    }
+
+    this._renderBroadcastRecords(this._bookBcastList, vm.briefing.broadcastRecords);
+    this._renderAddressList(this._bookAddrList, vm.briefing.knownAddresses);
+    this._renderDiscoveryList(this._bookDiscList, vm.discoveries);
+
+    const allCaptions = [...this._retainedCaptions.values()];
+    if (allCaptions.length === 0) {
+      this._bookCaptionList.replaceChildren(el(doc, 'p', 'chud-empty-row', 'No captioned sounds received yet.'));
+    } else {
+      this._bookCaptionList.replaceChildren(...allCaptions.map((c) => createCaptionEntryNode(doc, c)));
+    }
+  }
+
+  private _renderDefeatModal(defeat: CampaignDefeatView): void {
+    const doc = this._doc;
+    this._defeatBadgeSlot.replaceChildren(createBadgeNode(doc, defeat.badge));
+    this._defeatMissionEl.textContent = defeat.missionTitle;
+    this._defeatReasonEl.textContent = defeat.reasonText;
+    this._defeatMetaEl.textContent = `${defeat.attemptText} · ${defeat.elapsedText}`;
+
+    if (defeat.checkpoint) {
+      this._defeatCpLabel.textContent = defeat.checkpoint.label;
+      const favorSuffix =
+        defeat.checkpoint.paidFavorCount > 0 ? ` · ${defeat.checkpoint.paidFavorCount} one-time favor locked` : '';
+      this._defeatCpMeta.textContent = `Saved at ${defeat.checkpoint.savedAtText}${favorSuffix}`;
+      this.btnRetryCheckpoint.disabled = false;
+      this.btnRetryCheckpoint.classList.add('pr');
+      this.btnFreshRestart.classList.remove('pr');
+    } else {
+      this._defeatCpLabel.textContent = 'No Checkpoint Saved';
+      this._defeatCpMeta.textContent = 'Unavailable before first milestone.';
+      this.btnRetryCheckpoint.disabled = true;
+      this.btnRetryCheckpoint.classList.remove('pr');
+      this.btnFreshRestart.classList.add('pr');
+    }
+
+    this._defeatRecoveryEl.hidden = !defeat.recoveryNotes;
+    this._defeatRecoveryEl.textContent = defeat.recoveryNotes ?? '';
+  }
+
+  private _renderDebriefModal(debrief: CampaignDebriefView): void {
+    const doc = this._doc;
+    this._debriefBadgeSlot.replaceChildren(
+      createBadgeNode(doc, debrief.badge),
+      createBadgeNode(doc, debrief.difficultyBadge)
+    );
+    this._debriefMissionEl.textContent = debrief.missionTitle;
+    this._debriefMetaEl.textContent = `${debrief.elapsedText} · ${debrief.attemptText}`;
+    this._debriefObjList.replaceChildren(...debrief.objectives.map((o) => createObjectiveRowNode(doc, o, false)));
+    this._renderDiscoveryList(this._debriefDiscList, debrief.discoveries);
+
+    if (debrief.sideJobOutcome) {
+      const sj = debrief.sideJobOutcome;
+      this._debriefSideJobEl.replaceChildren(
+        createBadgeNode(doc, sj.badge),
+        el(doc, 'strong', 'chud-debrief-sj-title', sj.title),
+        el(
+          doc,
+          'span',
+          'chud-debrief-sj-detail',
+          sj.status === 'completed' ? sj.rewardSummary : 'Optional — not completed'
+        )
+      );
+    } else {
+      this._debriefSideJobEl.replaceChildren(el(doc, 'span', 'chud-empty-row', 'None on this operation.'));
+    }
+
+    this._debriefPlansList.hidden = debrief.earnedPlans.length === 0;
+    this._debriefPlansList.replaceChildren(
+      ...debrief.earnedPlans.map((plan) => {
+        const li = el(doc, 'li', 'chud-plan-row');
+        li.setAttribute('data-plan-id', plan.id);
+        li.appendChild(createBadgeNode(doc, plan.badge));
+        li.appendChild(el(doc, 'span', 'chud-plan-name', plan.name));
+        return li;
+      })
+    );
+
+    this._debriefPlansNote.hidden = !debrief.earnedPlansNote;
+    this._debriefPlansNote.textContent = debrief.earnedPlansNote ?? '';
+    this.btnDebriefProceed.textContent = debrief.proceedLabel;
+  }
+}
+
+export function createCampaignHudController(options: CampaignHudControllerOptions): CampaignHudController {
+  return new CampaignHudController(options);
+}

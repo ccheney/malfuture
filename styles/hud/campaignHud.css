@@ -1,0 +1,917 @@
+/* ============================================================================
+ * Campaign Briefing, Concise Live HUD, Briefing Book, Captioned Sound Strip,
+ * Defeat Retry Choices & Spoiler-Safe Debrief (#337)
+ *
+ * - Strictly clears top resource bar (#tactical-strip), right command sidebar
+ *   and minimap (#command-sidebar), bottom-left inspector (.bottom-left-stack),
+ *   and bottom command dock (.tactical-dock) across narrow and wide viewports.
+ * - `#06121a` foreground ink on every cyan fill.
+ * - Distinct geometric shapes, borders, and explicit text labels beyond color.
+ * - Full `prefers-reduced-motion` and explicit reduced-motion overrides.
+ * ============================================================================ */
+
+.chud-sr-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.campaign-hud-root {
+  --chud-accent: var(--voltaic, #2cf6ff);
+  --chud-ink-on-cyan: #06121a;
+  pointer-events: none;
+  zoom: var(--hud-scale, 1);
+}
+
+/* Guarantee author display rules never override the native [hidden] attribute. */
+.campaign-hud-root [hidden],
+.chud-rail[hidden],
+.chud-caption-strip[hidden],
+.chud-book-drawer[hidden],
+.chud-modal-backdrop[hidden],
+.chud-book-panel[hidden],
+.chud-sidejob-bar[hidden],
+.chud-detachment-strip[hidden],
+.chud-bcast-section[hidden],
+.chud-cp-note[hidden],
+.chud-recovery-note[hidden],
+.chud-plans-note[hidden] {
+  display: none !important;
+}
+
+/* Cyan fills ALWAYS carry #06121a dark foreground ink for maximum readability. */
+.campaign-hud-root .bt.pr,
+.campaign-hud-root .chud-book-tab.on,
+.campaign-hud-root .chud-book-tab[aria-selected='true'],
+.campaign-hud-root .chud-badge.chud-tone-cyan {
+  background: var(--voltaic, #2cf6ff);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #06121a;
+  font-weight: 700;
+}
+
+.campaign-hud-root .bt.pr:hover:not(:disabled),
+.campaign-hud-root .bt.pr:focus-visible:not(:disabled),
+.campaign-hud-root .chud-book-tab.on:hover:not(:disabled) {
+  background: #9ffbff;
+  border-color: #9ffbff;
+  color: #06121a;
+}
+
+.campaign-hud-root button:focus-visible {
+  outline: 2px solid var(--voltaic, #2cf6ff);
+  outline-offset: 2px;
+}
+
+/* ============================================================================
+ * Accessible Badges (Labels + Geometric Glyphs + Shape/Border Styles Beyond Color)
+ * ============================================================================ */
+
+.chud-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 19px;
+  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid rgba(132, 190, 228, 0.36);
+  background: rgba(8, 14, 22, 0.9);
+  color: var(--chalk, #e3ebf5);
+}
+
+.chud-glyph {
+  font-size: 10px;
+  line-height: 1;
+}
+
+.chud-badge.chud-tone-info {
+  border-color: rgba(44, 246, 255, 0.64);
+  color: var(--voltaic, #2cf6ff);
+}
+
+.chud-badge.chud-tone-ok {
+  border-color: rgba(158, 255, 56, 0.66);
+  color: var(--acid-lime, #9eff38);
+}
+
+.chud-badge.chud-tone-warn {
+  border-color: rgba(245, 185, 59, 0.74);
+  color: var(--amber, #f5b93b);
+}
+
+.chud-badge.chud-tone-alert {
+  border-color: rgba(255, 90, 69, 0.85);
+  background: rgba(255, 90, 69, 0.16);
+  color: #ffc2b8;
+}
+
+.chud-badge.chud-tone-neutral {
+  border-color: rgba(132, 190, 228, 0.38);
+  color: var(--muted-txt, #9db0c6);
+}
+
+/* Non-color border & geometry signatures so grayscale / colorblind views stay distinct */
+.chud-badge.chud-shape-triangle {
+  border-width: 1px 1px 1px 3px;
+  border-style: solid;
+}
+
+.chud-badge.chud-shape-hollow_diamond,
+.chud-badge.chud-shape-ring {
+  border-style: dashed;
+}
+
+.chud-badge.chud-shape-check {
+  border-style: double;
+  border-width: 3px;
+}
+
+.chud-badge.chud-shape-cross {
+  border-width: 1px 1px 1px 3px;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 90, 69, 0.12) 0 4px,
+    transparent 4px 8px
+  );
+}
+
+.chud-badge.chud-shape-slash {
+  border-style: dotted;
+}
+
+.chud-badge.chud-shape-box {
+  clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
+}
+
+.chud-count,
+.chud-coord {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid rgba(132, 190, 228, 0.32);
+  background: rgba(6, 12, 20, 0.88);
+  color: var(--chalk, #e3ebf5);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.chud-coord {
+  color: var(--voltaic, #2cf6ff);
+  border-color: rgba(44, 246, 255, 0.42);
+}
+
+/* ============================================================================
+ * 1. Concise Live Battlefield HUD Rail (Top-Left, Below Topbar & Status Chips)
+ * ============================================================================ */
+
+.chud-rail {
+  position: fixed;
+  top: 100px;
+  left: 12px;
+  width: 296px;
+  max-width: calc(var(--ui-vw, 100vw) - 368px);
+  max-height: calc(var(--ui-vh, 100vh) - 244px - var(--inspector-card-h, 0px));
+  overflow-y: auto;
+  z-index: 23;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  --c: 10px;
+  --ln: var(--chud-accent);
+  pointer-events: auto;
+  color: var(--chalk, #e3ebf5);
+}
+
+.chud-rail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+}
+
+.chud-rail-title-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.chud-rail-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #f3f7fc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chud-rail-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.chud-book-btn,
+.chud-cc-btn {
+  min-height: 24px;
+  padding: 2px 7px;
+  font-size: 10px;
+}
+
+.chud-detachment-strip {
+  display: flex;
+  align-items: center;
+}
+
+.chud-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chud-obj-row,
+.chud-timer-row,
+.chud-hold-row,
+.chud-marker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  background: rgba(10, 17, 27, 0.8);
+  border: 1px solid rgba(124, 178, 218, 0.22);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.chud-obj-row.is-completed {
+  border-color: rgba(158, 255, 56, 0.34);
+  opacity: 0.84;
+}
+
+.chud-obj-row.is-failed {
+  border-color: rgba(255, 90, 69, 0.62);
+}
+
+.chud-obj-title,
+.chud-timer-label,
+.chud-hold-label,
+.chud-marker-label {
+  flex: 1 1 130px;
+  min-width: 0;
+  color: var(--chalk, #e3ebf5);
+}
+
+.chud-obj-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.chud-timer-clock {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f3f7fc;
+  margin-left: auto;
+}
+
+.chud-sidejob-bar {
+  padding-top: 6px;
+  border-top: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+}
+
+.chud-sidejob-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chud-sidejob-title {
+  flex: 1 1 100px;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #f3f7fc;
+}
+
+.chud-sidejob-meta {
+  font-size: 10px;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.chud-sidejob-abandon {
+  min-height: 22px;
+  padding: 2px 7px;
+  font-size: 9.5px;
+  margin-left: auto;
+}
+
+.chud-rail-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 4px;
+  border-top: 1px solid rgba(124, 178, 218, 0.16);
+}
+
+/* ============================================================================
+ * 2. FoW-Gated Sound Caption Strip (Bottom-Center, Clearing Command Dock)
+ * ============================================================================ */
+
+.chud-caption-strip {
+  position: fixed;
+  bottom: 108px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(540px, calc(var(--ui-vw, 100vw) - 380px));
+  z-index: 34;
+  padding: 8px 12px;
+  --c: 8px;
+  --ln: rgba(124, 178, 218, 0.48);
+  pointer-events: none;
+  color: var(--chalk, #e3ebf5);
+}
+
+.chud-caption-list,
+.chud-caption-log {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chud-caption-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px;
+  background: rgba(5, 10, 17, 0.9);
+  border-left: 2px solid var(--chud-accent);
+}
+
+.chud-caption-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chud-caption-speaker {
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--voltaic, #2cf6ff);
+}
+
+.chud-caption-time {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.chud-caption-verbatim {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.38;
+  color: #f3f7fc;
+}
+
+.chud-caption-sound {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted-txt, #9db0c6);
+}
+
+/* ============================================================================
+ * 3. Toggleable Briefing Book Drawer (Left Overlay Clearing Minimap/Sidebar)
+ * ============================================================================ */
+
+.chud-book-drawer {
+  position: fixed;
+  top: 68px;
+  left: 12px;
+  bottom: 108px;
+  width: min(440px, calc(var(--ui-vw, 100vw) - 368px));
+  z-index: 54;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  --c: 12px;
+  --ln: var(--voltaic, #2cf6ff);
+  pointer-events: auto;
+  color: var(--chalk, #e3ebf5);
+}
+
+.chud-book-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+}
+
+.chud-book-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #f3f7fc;
+}
+
+.chud-book-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.chud-book-tab {
+  min-height: 30px;
+  font-size: 10.5px;
+}
+
+.chud-book-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.chud-book-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chud-book-sidejob {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: rgba(12, 22, 34, 0.85);
+  border: 1px solid rgba(44, 246, 255, 0.34);
+}
+
+.chud-book-sj-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chud-book-sj-rule,
+.chud-book-sj-reward {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--chalk, #e3ebf5);
+}
+
+.chud-book-sj-reward {
+  color: var(--muted-txt, #9db0c6);
+}
+
+/* ============================================================================
+ * 4. Modals: Pre-Play Briefing, Defeat Retry Choices & Debrief
+ * ============================================================================ */
+
+.chud-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 82;
+  display: grid;
+  place-items: center;
+  padding: clamp(12px, 2.2vh, 28px);
+  background: rgba(4, 7, 13, 0.82);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+
+.chud-modal {
+  width: min(880px, calc(var(--ui-vw, 100vw) - 24px));
+  max-height: calc(var(--ui-vh, 100vh) - 28px);
+  display: flex;
+  flex-direction: column;
+  --c: 14px;
+  --ln: var(--chud-accent);
+  color: var(--chalk, #e3ebf5);
+  overflow: hidden;
+}
+
+.chud-defeat-modal {
+  width: min(680px, calc(var(--ui-vw, 100vw) - 24px));
+  --ln: var(--vermilion, #ff5a45);
+}
+
+.chud-debrief-modal {
+  --ln: var(--acid-lime, #9eff38);
+}
+
+.chud-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+}
+
+.chud-modal-title-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.chud-kicker {
+  color: var(--chud-accent);
+}
+
+.chud-modal-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(18px, 2vw, 24px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f3f7fc;
+}
+
+.chud-modal-sub {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.chud-head-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.chud-modal-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+}
+
+.chud-briefing-grid,
+.chud-debrief-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.chud-brief-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chud-sec-lb {
+  margin-top: 4px;
+}
+
+.chud-sec-alert {
+  color: #ffb3a8;
+}
+
+.chud-order-copy {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #ffffff;
+}
+
+.chud-stakes-copy {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #cddbeb;
+}
+
+.chud-loss-row,
+.chud-addr-row,
+.chud-disc-row,
+.chud-plan-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  background: rgba(10, 17, 27, 0.86);
+  border: 1px solid rgba(124, 178, 218, 0.24);
+}
+
+.chud-loss-row {
+  border-left: 3px solid var(--vermilion, #ff5a45);
+  background: rgba(255, 90, 69, 0.08);
+}
+
+.chud-addr-row.is-stale {
+  border-style: dashed;
+  border-color: rgba(255, 90, 69, 0.56);
+}
+
+.chud-loss-body,
+.chud-addr-body,
+.chud-disc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.chud-loss-name,
+.chud-addr-name,
+.chud-disc-title,
+.chud-plan-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f3f7fc;
+}
+
+.chud-loss-detail,
+.chud-addr-source,
+.chud-disc-summary,
+.chud-disc-witness {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.chud-bcast-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chud-bcast-card {
+  padding: 9px 11px;
+  background: rgba(9, 16, 26, 0.88);
+  border: 1px solid rgba(44, 246, 255, 0.3);
+  border-left: 3px solid var(--chud-accent);
+}
+
+.chud-bcast-title {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  letter-spacing: 0.05em;
+  color: #f3f7fc;
+}
+
+.chud-bcast-line,
+.chud-bcast-note {
+  margin: 3px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--chalk, #e3ebf5);
+}
+
+.chud-bcast-clues {
+  margin: 5px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.chud-bcast-clue {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: #cddbeb;
+}
+
+.chud-cp-note,
+.chud-recovery-note,
+.chud-plans-note,
+.chud-empty-row {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted-txt, #9db0c6);
+}
+
+/* Defeat retry choice cards */
+.chud-defeat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chud-defeat-reason {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--vermilion, #ff5a45);
+  background: rgba(255, 90, 69, 0.12);
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffe0da;
+}
+
+.chud-meta-row {
+  font-size: 11px;
+  color: var(--muted-txt, #9db0c6);
+  letter-spacing: 0.06em;
+}
+
+.chud-retry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.chud-choice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: rgba(10, 17, 27, 0.88);
+  border: 1px solid rgba(124, 178, 218, 0.3);
+}
+
+.chud-choice-checkpoint {
+  border-color: rgba(44, 246, 255, 0.45);
+}
+
+.chud-choice-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: #f3f7fc;
+}
+
+.chud-choice-sub {
+  font-size: 12px;
+  line-height: 1.38;
+  color: var(--muted-txt, #9db0c6);
+  flex: 1;
+}
+
+.chud-debrief-sidejob {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(10, 17, 27, 0.86);
+  border: 1px solid rgba(124, 178, 218, 0.24);
+}
+
+.chud-debrief-sj-title {
+  font-size: 12.5px;
+  color: #f3f7fc;
+}
+
+.chud-debrief-sj-detail {
+  font-size: 11.5px;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.chud-modal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+}
+
+.chud-modal-foot .bt {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 12px;
+}
+
+/* ============================================================================
+ * Responsive Layout Rules (Small & Wide Viewports, Zero HUD Overlap)
+ * ============================================================================ */
+
+@media (max-width: 1120px) {
+  .chud-rail {
+    width: 264px;
+    max-width: calc(var(--ui-vw, 100vw) - 324px);
+  }
+
+  .chud-book-drawer {
+    width: min(380px, calc(var(--ui-vw, 100vw) - 324px));
+  }
+
+  .chud-caption-strip {
+    width: min(460px, calc(var(--ui-vw, 100vw) - 328px));
+  }
+}
+
+@media (max-width: 900px) {
+  .chud-rail {
+    top: 92px;
+    width: min(256px, calc(var(--ui-vw, 100vw) - 24px));
+    max-width: calc(var(--ui-vw, 100vw) - 24px);
+    max-height: calc(var(--ui-vh, 100vh) - 220px);
+  }
+
+  .chud-book-drawer {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: 12px;
+  }
+
+  .chud-caption-strip {
+    left: 12px;
+    right: 12px;
+    bottom: 104px;
+    transform: none;
+    width: auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .chud-briefing-grid,
+  .chud-debrief-grid,
+  .chud-retry-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chud-modal-head {
+    flex-direction: column;
+  }
+
+  .chud-modal-foot {
+    justify-content: stretch;
+  }
+
+  .chud-modal-foot .bt {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-height: 760px) {
+  .chud-rail {
+    top: 88px;
+    max-height: calc(var(--ui-vh, 100vh) - 208px);
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .chud-caption-strip {
+    bottom: 100px;
+    padding: 6px 10px;
+  }
+}
+
+/* ============================================================================
+ * Reduced-Motion Overrides
+ * ============================================================================ */
+
+.campaign-hud-root.is-reduced-motion,
+.campaign-hud-root.is-reduced-motion *,
+:root[data-reduced-motion='true'] .campaign-hud-root,
+:root[data-reduced-motion='true'] .campaign-hud-root * {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) .campaign-hud-root,
+  :where(:root:not([data-reduced-motion='false'])) .campaign-hud-root * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
