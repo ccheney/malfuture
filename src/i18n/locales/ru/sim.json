@@ -46,6 +46,7 @@
   "sim.economy.relayOnlineAlert": "РЕТРАНСЛЯТОР В СЕТИ (+{aly} СПЛАВ, +{scrap} ЛОМ/с, +{vtx} VTX, +{raw} СЫР/с)",
   "sim.economy.relayLostPopup": "РЕТРАНСЛЯТОР ПОТЕРЯН",
   "sim.economy.useMcvRelocate": "ИСПОЛЬЗУЙТЕ МСЦ [U] ДЛЯ ПЕРЕНОСА",
+  "sim.alert.coreSacrificed": "Ядро пожертвовано · +60 с",
   "sim.alert.underAttack": "ПОД АТАКОЙ!",
   "sim.alert.baseUnderAttack": "БАЗА ПОД АТАКОЙ!",
   "sim.alert.baseUnderAttackPing": "БАЗА ПОД АТАКОЙ",

@@ -46,6 +46,7 @@
   "sim.economy.relayOnlineAlert": "RELÉ EN LÍNEA (+{aly} ALE y +{scrap} CHAT/s, +{vtx} VTX y +{raw} BRUTO/s)",
   "sim.economy.relayLostPopup": "RELÉ PERDIDO",
   "sim.economy.useMcvRelocate": "USA VCM [U] PARA REUBICAR",
+  "sim.alert.coreSacrificed": "Núcleo sacrificado · +60 s",
   "sim.alert.underAttack": "¡BAJO ATAQUE!",
   "sim.alert.baseUnderAttack": "¡BASE BAJO ATAQUE!",
   "sim.alert.baseUnderAttackPing": "BASE BAJO ATAQUE",

@@ -46,6 +46,7 @@
   "sim.economy.relayOnlineAlert": "BERGUNGSRELAIS ONLINE (+{aly} ALY & +{scrap} SCHROTT/s, +{vtx} VTX & +{raw} ROH/s)",
   "sim.economy.relayLostPopup": "RELAIS VERLOREN",
   "sim.economy.useMcvRelocate": "MBF [U] ZUM VERLEGEN NUTZEN",
+  "sim.alert.coreSacrificed": "Kern geopfert · +60 s",
   "sim.alert.underAttack": "UNTER BESCHUSS!",
   "sim.alert.baseUnderAttack": "BASIS WIRD ANGEGRIFFEN!",
   "sim.alert.baseUnderAttackPing": "BASIS ANGEGRIFFEN",

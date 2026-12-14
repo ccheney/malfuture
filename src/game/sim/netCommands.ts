@@ -12,6 +12,7 @@ import {
   UNITS,
   normalizeGauntletConfig,
 } from '../config.js';
+import { coreDelayAllowed, executeCoreDelay } from '../coreDelay.js';
 import {
   MAPGEN_VERSION,
   type CommandFailure,
@@ -1029,6 +1030,8 @@ export const netCommandsMethods = {
         }
         return null;
       }
+      case 'sacrificeCore':
+        return coreDelayAllowed(this, team, p) ? null : { code: 'REJECTED' };
       case 'stop':
       case 'setStance':
       case 'pickupRelic':
@@ -1423,6 +1426,9 @@ export const netCommandsMethods = {
         }
         return dropped;
       }
+
+      case 'sacrificeCore':
+        return executeCoreDelay(this, team, p);
 
       case 'loadDropship':
         return typeof p.dropshipId === 'number' && this.loadDropship(team, ownUnitIds(p.unitIds), p.dropshipId);

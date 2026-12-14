@@ -46,6 +46,7 @@
   "sim.economy.relayOnlineAlert": "РЕЛЕ БРУХТУ В МЕРЕЖІ (+{aly} СПЛ і +{scrap} БРУХТ/с, +{vtx} VTX і +{raw} СИР./с)",
   "sim.economy.relayLostPopup": "РЕЛЕ ВТРАЧЕНО",
   "sim.economy.useMcvRelocate": "ВИКОРИСТАЙТЕ МБЦ [U] ДЛЯ ПЕРЕДИСЛОКАЦІЇ",
+  "sim.alert.coreSacrificed": "Ядро пожертвувано · +60 с",
   "sim.alert.underAttack": "ПІД АТАКОЮ!",
   "sim.alert.baseUnderAttack": "БАЗА ПІД АТАКОЮ!",
   "sim.alert.baseUnderAttackPing": "БАЗА ПІД АТАКОЮ",

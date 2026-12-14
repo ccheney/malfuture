@@ -46,6 +46,7 @@
   "sim.economy.relayOnlineAlert": "SALVAGE RELAY ONLINE (+{aly} ALY & +{scrap} SCRAP/s, +{vtx} VTX & +{raw} RAW/s)",
   "sim.economy.relayLostPopup": "RELAY LOST",
   "sim.economy.useMcvRelocate": "USE MCV [U] TO RELOCATE",
+  "sim.alert.coreSacrificed": "Core sacrificed · +60s",
   "sim.alert.underAttack": "UNDER ATTACK!",
   "sim.alert.baseUnderAttack": "BASE UNDER ATTACK!",
   "sim.alert.baseUnderAttackPing": "BASE UNDER ATTACK",

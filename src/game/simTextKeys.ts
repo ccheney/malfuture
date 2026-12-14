@@ -188,6 +188,7 @@ export const SIM_TEXT_TEMPLATES: Readonly<Record<string, string>> = Object.freez
 
   // Combat & general alerts
   'alert.underAttack': 'UNDER ATTACK!',
+  'alert.coreSacrificed': 'Core sacrificed · +60s',
   'alert.baseUnderAttack': 'BASE UNDER ATTACK!',
   'alert.baseUnderAttackPing': 'BASE UNDER ATTACK',
   'alert.unitUnderAttack': 'UNIT UNDER ATTACK',

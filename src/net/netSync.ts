@@ -35,6 +35,7 @@ import {
   safeEmitStatus,
   type SendFrameOptions,
 } from './p2p.js';
+import { validDelayPayload } from '../game/coreDelay.js';
 import {
   MAPGEN_VERSION,
   type CommandFailure,
@@ -170,6 +171,7 @@ export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'surrender',
   'pickupRelic',
   'dropRelic',
+  'sacrificeCore',
   'loadDropship',
   'unloadDropship',
   'garrison',
@@ -215,7 +217,7 @@ function extractSanitizedIntIds(raw: unknown, maxLen = 64): number[] {
 }
 
 /**
- * Validates and strips guest command payloads for faction-asymmetry commands before they
+ * Validates and strips guest command payloads for sensitive orders before they
  * reach the authoritative host handler.
  */
 function sanitizeGuestCommandPayload(
@@ -223,6 +225,11 @@ function sanitizeGuestCommandPayload(
   raw: Record<string, unknown>
 ): { ok: true; payload: Record<string, unknown> } | { ok: false; reason: string } {
   switch (cmd) {
+    case 'sacrificeCore': {
+      if (!validDelayPayload(raw)) return { ok: false, reason: 'REJECTED' };
+      const { kind, coreId, targetTeam, buildingId } = raw;
+      return { ok: true, payload: { kind, coreId, targetTeam, buildingId } };
+    }
     case 'loadDropship':
     case 'unloadDropship': {
       const { dropshipId, x, z } = raw;

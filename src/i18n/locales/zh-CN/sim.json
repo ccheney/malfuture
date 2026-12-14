@@ -46,6 +46,7 @@
   "sim.economy.relayOnlineAlert": "打捞中继站上线（+{aly} 合金、+{scrap} 废料/秒，+{vtx} VTX、+{raw} 原矿/秒）",
   "sim.economy.relayLostPopup": "中继站失守",
   "sim.economy.useMcvRelocate": "按 [U] 打包基地车迁移",
+  "sim.alert.coreSacrificed": "已献祭核心 · +60秒",
   "sim.alert.underAttack": "正在遭受攻击！",
   "sim.alert.baseUnderAttack": "基地正在遭受攻击！",
   "sim.alert.baseUnderAttackPing": "基地遇袭",

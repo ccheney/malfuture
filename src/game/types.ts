@@ -1557,6 +1557,7 @@ export type NetCommandName =
   | 'surrender'
   | 'pickupRelic'
   | 'dropRelic'
+  | 'sacrificeCore'
   | 'loadDropship'
   | 'unloadDropship'
   | 'garrison'

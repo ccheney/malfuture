@@ -57,8 +57,9 @@ export const REPLAY_VERSION = 2;
  * processing research. 2.9.0: field disasters, sectional salvage, air transport and aircraft
  * crashes. 2.10.0: commander scheduling, base patrols, automatic worker recovery and AI strategy.
  * 2.11.0: crossing movement, faction responses and coordinated victory objectives.
+ * 2.12.0: teams can sacrifice banked Cores to delay hostile victory clocks and neutral Cores replenish.
  */
-export const REPLAY_SIM_VERSION = '2.11.0';
+export const REPLAY_SIM_VERSION = '2.12.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
@@ -831,8 +832,12 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
       h = Math.imul(h, 0x01000193);
     }
   };
+  type DelayClock = { active?: boolean; team?: number; timeLeft?: number; buildingId?: number | null };
   const simAny = sim as ReplaySimLike & {
     nextId?: number;
+    relics?: { sacrifices?: number[]; replenishAt?: number } | null;
+    strategy?: { wonderVictory?: DelayClock };
+    worldMechanics?: { sacredVictory?: DelayClock };
     salvageNodes?: Array<{ id?: number; remaining?: number; amount?: number }>;
     craters?: Array<unknown>;
     wreckage?: Array<unknown>;
@@ -841,6 +846,23 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
   };
   feedInt(sim.tick ?? 0);
   feedInt(simAny.nextId ?? 0);
+
+  // Keep earlier recordings comparable until the first Core is spent.
+  const { sacrifices = [], replenishAt = 0 } = simAny.relics ?? {};
+  if (replenishAt || sacrifices.some((count) => count > 0)) {
+    feedStr('coreDelay');
+    feedInt(sacrifices.length);
+    for (const count of sacrifices) feedInt(count);
+    feedInt(Math.round(replenishAt * 1000));
+    // The same spend on a different clock must diverge too. Monolith's own checksum covers relief.
+    for (const clock of [simAny.strategy?.wonderVictory, simAny.worldMechanics?.sacredVictory]) {
+      feedInt(clock?.active ? 1 : 0);
+      if (!clock?.active) continue;
+      feedInt(clock.team ?? -1);
+      feedInt(clock.buildingId ?? 0);
+      feedInt(Math.round((clock.timeLeft ?? 0) * 1000));
+    }
+  }
 
   const teams = Array.isArray(sim.teams) ? sim.teams : [];
   feedInt(teams.length);

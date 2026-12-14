@@ -1191,6 +1191,10 @@ export interface SimSerializableSubsystem {
 }
 
 export interface SimRelicSystem extends SimSerializableSubsystem {
+  sacrifices: number[];
+  replenishAt: number;
+  sacrificeCore: (team: number, id: number) => boolean;
+  markNetDirty: () => void;
   relics: SimRelicEntry[];
   cores: Array<{ socketBuildingId?: number | null; [key: string]: unknown }>;
   ascendance?: { active?: boolean; [key: string]: unknown } | null;
@@ -1228,6 +1232,7 @@ export interface SimCacheVaultSystem extends SimSerializableSubsystem {
 }
 
 export interface SimWorldMechanics extends SimSerializableSubsystem {
+  markNetDirty: () => void;
   sacredSites: Array<Record<string, unknown>>;
   techLandmarks: Array<{
     id: number | string;
@@ -1342,6 +1347,7 @@ export interface SimHazardSystem extends SimSerializableSubsystem {
 }
 
 export interface SimStrategySystem extends SimSerializableSubsystem {
+  markNetDirty: () => void;
   diplomacy?: Record<string, { stance: string; [key: string]: unknown }>;
   update: (dt: number) => void;
   getTeamPowerBonus?: (team: number) => number;
