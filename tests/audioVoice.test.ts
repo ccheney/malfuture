@@ -2023,6 +2023,164 @@ test('A queued cue that expires unplayed leaves no cooldown or suppression behin
   );
 });
 
+test('core swaps stay quiet until the fighting stops, even across teams and suppressed map pings', async () => {
+  await withVoiceTestAudio(async (h) => {
+    h.ai._playSample = () => 'played';
+    assert.equal(h.audio.playExpansionSfx('relic_pickup'), true);
+    assert.equal(h.audio.playAnnouncement('enemy_relic'), true);
+    await h.tick(1);
+    assert.equal(h.audio.playExpansionSfx('relic_dropped'), false, 'pickup and drop effects share a gap');
+    // In this fight only every fourth exchange gets a voiced map ping.
+    // The intervening sound events must keep the announcer quiet too.
+    for (let i = 0; i < 16; i++) {
+      await h.tick(6, 0.2);
+      assert.equal(h.audio.playExpansionSfx(i % 2 ? 'relic_dropped' : 'relic_pickup'), true);
+      if (i % 4 === 3) assert.equal(h.audio.playAnnouncement('relic_dropped'), false);
+    }
+    assert.deepEqual(
+      h.starts.map((s) => s.cue),
+      ['enemy_relic']
+    );
+    assert.equal(h.audio.playAnnouncement('relic_secured'), true, 'securing the prize still gets a callout');
+    await h.tick(21, 0.2);
+    assert.equal(h.audio.playAnnouncement('relic_picked_up'), true, 'a fresh fight can be announced');
+    await h.tick(0);
+    assert.deepEqual(
+      h.starts.map((s) => s.cue),
+      ['enemy_relic', 'relic_secured', 'relic_picked_up']
+    );
+  });
+});
+
+test('a core changing hands invalidates a pending report and releases the music duck', async () => {
+  await withVoiceTestAudio(async (h) => {
+    assert.equal(h.audio.playAnnouncement('under_attack'), true);
+    await h.tick(0.5);
+    assert.equal(h.audio.playAnnouncement('enemy_relic'), true);
+    await h.tick(lineSec() - 0.3);
+    assert.equal(h.ai._voiceQueue.length, 1);
+    h.audio.playExpansionSfx('relic_dropped');
+    await h.tick(2);
+    assert.deepEqual(
+      h.starts.map((s) => s.cue),
+      ['under_attack']
+    );
+    assert.equal(h.audio.getAudioTelemetry().voiceDucking, false);
+  });
+});
+
+test('a drop before the pickup clip finishes loading cancels the obsolete line', async () => {
+  await withVoiceTestAudio(async (h) => {
+    assert.equal(h.audio.playAnnouncement('enemy_relic'), true);
+    h.audio.playExpansionSfx('relic_dropped');
+    assert.equal(h.audio.playAnnouncement('relic_secured'), true);
+    await h.tick(5);
+    assert.deepEqual(
+      h.starts.map((s) => s.cue),
+      ['relic_secured']
+    );
+  });
+});
+
+test('mixed routine chatter has a shared limit while combat escalations and signoffs still get through', async () => {
+  await withVoiceTestAudio(async (h) => {
+    assert.equal(h.audio.playAnnouncement('construction_complete'), true);
+    await h.tick(4);
+    assert.equal(h.audio.playAnnouncement('unit_ready'), false, 'production cues share their cooldown');
+    assert.equal(h.audio.playAnnouncement('silos_full'), true);
+    await h.tick(5);
+    assert.equal(h.audio.playAnnouncement('research_complete'), false, 'mixed chatter limited');
+    assert.equal(h.audio.playAnnouncement('voice_cmd_ack'), false);
+    assert.equal(h.audio.playAnnouncement('harvester_under_attack'), true);
+    await h.tick(6.5);
+    assert.equal(h.audio.playAnnouncement('insufficient_funds'), false, 'resources share their cooldown');
+    assert.equal(h.audio.playAnnouncement('research_complete'), true, 'a routine slot opened');
+    await h.tick(0.5);
+    assert.equal(h.audio.playAnnouncement('victory_signoff'), true);
+    await h.tick(0);
+    assert.deepEqual(
+      h.starts.map((s) => s.cue),
+      ['construction_complete', 'silos_full', 'harvester_under_attack', 'research_complete', 'victory_signoff']
+    );
+  });
+});
+
+test('disabling voices stops the active announcement and queue while effects and push-to-talk stay independent', async () => {
+  await withVoiceTestAudio(async (h) => {
+    h.audio.setInputDucking(true);
+    assert.equal(h.audio.playAnnouncement('enemy_relic'), true, 'speech defaults to enabled');
+    await h.tick(0.3);
+    const active = h.activeVoice();
+    assert.ok(active);
+    assert.equal(h.audio.playAnnouncement('ion_storm'), true);
+    assert.equal(h.audio.getAudioTelemetry().voiceDucking, true);
+    h.audio.setVoicesDisabled(true);
+    assert.equal(h.ai._voiceQueue.length, 0);
+    assert.equal(h.ai._voiceSafetyTimer, null);
+    assert.equal(h.audio.getAudioTelemetry().voiceDucking, false);
+    assert.equal(h.audio.getAudioTelemetry().inputDucking, true);
+    assert.equal(h.audio.isMuted(), false);
+    assert.equal(h.audio.isCaptionsEnabled(), true);
+    assert.equal(h.audio.playAnnouncement('yard_lost'), false, 'even signoffs use the HUD instead');
+    h.ai._playSample = () => 'played';
+    assert.equal(h.audio.playExpansionSfx('relic_dropped'), true, 'effects still play');
+    await h.tick(6);
+    assert.equal(active.ended, true);
+    assert.equal(h.starts.length, 1);
+    h.audio.setCaptionsEnabled(false);
+    h.audio.resetMixAfterDefeat();
+    assert.equal(h.audio.playAnnouncement('enemy_relic'), false, 'match reset keeps the preference');
+    h.audio.setVoicesDisabled(false);
+    assert.equal(h.audio.playAnnouncement('enemy_relic'), true);
+    await h.tick(0);
+    assert.ok(h.activeVoice());
+    assert.equal(h.starts.length, 2);
+  });
+});
+
+test('muting a loading voice prevents late playback or a fallback chirp after re-enabling', async () => {
+  await withVoiceTestAudio(async (h) => {
+    let finishLoad!: (clip: AudioBuffer | null) => void;
+    const clip = new Promise<AudioBuffer | null>((resolve) => {
+      finishLoad = resolve;
+    });
+    h.ai._loadVoiceBuffer = () => clip;
+    const chirp = vi.spyOn(h.ai, '_playVoiceChirp');
+    assert.equal(h.audio.playAnnouncement('enemy_relic'), true);
+    h.audio.setVoicesDisabled(true);
+    assert.equal(h.audio.playAnnouncement('relic_dropped'), false);
+    h.audio.setVoicesDisabled(false);
+    finishLoad(null);
+    await h.tick(1);
+    assert.equal(chirp.mock.calls.length, 0);
+    assert.deepEqual(h.starts, []);
+    assert.equal(h.audio.getAudioTelemetry().voiceDucking, false);
+  });
+});
+
+test('launching with voices disabled skips the voice pack while still preloading effects', async () => {
+  const urls: string[] = [];
+  const restore = installMockAudioGlobals(undefined, {
+    fetch: async (url: string) => {
+      urls.push(String(url));
+      return { ok: false };
+    },
+  });
+  try {
+    const audio = new AudioEngine();
+    audio.setVoicesDisabled(true);
+    audio.unlock();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.ok(urls.some((url) => url.endsWith('sfx/alert.mp3')));
+    assert.ok(!urls.some((url) => url.includes('/voices/')));
+    audio.setVoicesDisabled(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.ok(urls.some((url) => url.includes('/voices/')));
+  } finally {
+    restore();
+  }
+});
+
 test('Fatigue backoff reaches 2.0x for combat_alert, recon and relic_transit and returns to 1.0x after 30 s calm (#127)', async () => {
   const buckets: ReadonlyArray<{
     cat: VoiceCategory;
