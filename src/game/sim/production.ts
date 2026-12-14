@@ -29,6 +29,12 @@ import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.j
 import type { AirPassenger, CommandFailure } from '../types.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { DOUBLE_ZERO, initialDouble, unitGridTeamMasks, unitTeamBit } from './simHelpers.js';
+import {
+  getCampaignBuildingFailureReason,
+  getCampaignProductionFailureReason,
+  getCampaignResearchFailureReason,
+  type CampaignRosterSimLike,
+} from '../campaign/chapterRoster.js';
 
 function initializeUnitStatus(unit: SimUnitState): void {
   // Reserve the existing optional properties in a consistent order. Otherwise
@@ -314,6 +320,13 @@ export const productionMethods = {
     const ts = this.teams[team];
     if (!ts) return { code: 'REJECTED' };
     if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
+    const rosterFail = getCampaignProductionFailureReason(
+      this as unknown as CampaignRosterSimLike,
+      team,
+      category,
+      type
+    );
+    if (rosterFail) return rosterFail;
 
     if (category === 'building') {
       const def = resolveBuildingDef(type, ts.faction);
@@ -369,6 +382,8 @@ export const productionMethods = {
     if (!ts) return { code: 'REJECTED' };
     const def = resolveBuildingDef(type, ts.faction);
     if (this.tacticalGauntlet?.active) return { code: 'ZERO_BASE_MODE' };
+    const rosterFail = getCampaignBuildingFailureReason(this as unknown as CampaignRosterSimLike, team, type);
+    if (rosterFail) return rosterFail;
     if (!def || !def.buildable || !isAllowedForFaction(def, ts.faction)) return { code: 'UNKNOWN_TYPE' };
     if (ts.readyBuilding === type) return null;
     const capFail =
@@ -381,6 +396,9 @@ export const productionMethods = {
   queueProduction(this: Simulation, team: number, category: string, type: string): boolean {
     if (!this.canQueueProduction(team, category, type)) {
       if (this.tacticalGauntlet?.active) return false;
+      if (getCampaignProductionFailureReason(this as unknown as CampaignRosterSimLike, team, category, type) !== null) {
+        return false;
+      }
       const tsCheck = this.teams[team];
       const defCheck =
         category === 'building' ? resolveBuildingDef(type, tsCheck?.faction) : resolveUnitDef(type, tsCheck?.faction);
@@ -498,6 +516,8 @@ export const productionMethods = {
   getResearchFailureReason(this: Simulation, team: number, researchId: string): CommandFailure | null {
     const ts = this.teams[team];
     if (!ts) return { code: 'REJECTED' };
+    const rosterFail = getCampaignResearchFailureReason(this as unknown as CampaignRosterSimLike, team, researchId);
+    if (rosterFail) return rosterFail;
     const def = resolveResearchDef(researchId, ts.faction);
     if (!def || !isAllowedForFaction(def, ts.faction)) return { code: 'UNKNOWN_TYPE' };
     if (ts.research.has(researchId)) return { code: 'ALREADY_RESEARCHED' };
@@ -515,6 +535,9 @@ export const productionMethods = {
   queueResearch(this: Simulation, team: number, researchId: string): boolean {
     const resMult = this.strategy?.getDirectiveBonuses?.(team)?.researchCostMult ?? 1.0;
     if (!this.canQueueResearch(team, researchId)) {
+      if (getCampaignResearchFailureReason(this as unknown as CampaignRosterSimLike, team, researchId) !== null) {
+        return false;
+      }
       const tsCheck = this.teams[team];
       const defCheck = resolveResearchDef(researchId, tsCheck?.faction);
       const creditCost = defCheck ? Math.round(defCheck.cost * resMult) : 0;

@@ -63,6 +63,17 @@ import { listAmbientSoundtrackTracks } from '../engine/music.js';
 import { PICK_HEIGHT } from '../game/mapObjects.js';
 import { paintSiteReadout, siteReadout } from './siteReadout.js';
 import { airliftActions, drawAirliftRange, passengerManifest } from './airliftHud.js';
+import {
+  formatCampaignSafeDescription,
+  getCampaignChapterRosterForTeam,
+  getCampaignHudRosterView,
+  isChitinMorphEarned,
+  type CampaignHudRosterView,
+  type CampaignPowerId,
+  type CampaignProductionTabId,
+  type CampaignRosterSimLike,
+  type RustbornPackableFacilityType,
+} from '../game/campaign/chapterRoster.js';
 import { DROPSHIP_CAPACITY } from '../game/sim/airliftRules.js';
 import {
   getEntityBadgeIcon,
@@ -2641,6 +2652,25 @@ export function getRibbonTip(data: { tip?: string; tipDetail?: string; tipKeys?:
   };
 }
 
+function formatHudCampaignDesc(
+  sim: HudSimLike | null | undefined,
+  kind: string,
+  defId: string,
+  rawDesc: string,
+  factionId: string
+): string {
+  const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+  const policy = getCampaignChapterRosterForTeam(sim as unknown as CampaignRosterSimLike, playerTeam);
+  if (!policy || !policy.hasHiddenFuturePlans) return rawDesc;
+  return formatCampaignSafeDescription(policy, kind, defId, rawDesc, {
+    getBuildingName: (id) => getDefName(BUILDINGS[id], factionId) || id,
+    getUnitName: (id) => getDefName(UNITS[id], factionId) || id,
+    getResearchName: (id) => getDefName(RESEARCH[id], factionId) || id,
+    getPowerName: (id) => getDefName(POWERS[id], factionId) || id,
+    getYardTierName: (tier) => getYardTierName(tier, factionId),
+  });
+}
+
 export class HUDController {
   overlayCanvas: HTMLCanvasElement;
   overlayCtx: CanvasRenderingContext2D | null;
@@ -2928,6 +2958,8 @@ export class HUDController {
   _lastHudUpdateMs: number = 0;
   _lastHudSelKey: string = '';
   _lastProducerTabSelKey: string = '';
+  _builtRosterKey: string = '';
+  _wasCampaignRosterRestricted: boolean = false;
   _lastBuildInfoKey: string = '';
   _buildInfoVtxChip: HTMLElement | null = null;
   _buildInfoAlloyChip: HTMLElement | null = null;
@@ -4388,6 +4420,17 @@ export class HUDController {
   }
 
   private _handlePowerClick(powerId: string, btn: HTMLButtonElement | null): void {
+    if (this._lastSim) {
+      const playerTeam = this._lastSim.localTeam ?? this._lastSim.playerTeam ?? 0;
+      const rosterView = getCampaignHudRosterView(
+        this._lastSim as unknown as CampaignRosterSimLike,
+        playerTeam,
+        this._lastSim.teams?.[playerTeam]?.faction || this._activeFaction
+      );
+      if (rosterView.restricted && !rosterView.visiblePowers.includes(powerId as CampaignPowerId)) {
+        return;
+      }
+    }
     if (btn?.classList.contains('lk') && this._lastSim) {
       const def = (POWERS as Record<string, PowerDef | undefined>)[powerId];
       const playerTeam = this._lastSim.localTeam ?? this._lastSim.playerTeam ?? 0;
@@ -4450,6 +4493,18 @@ export class HUDController {
 
     if (reqKind && reqUnlocked && (reqKind === 'research' || reqDef?.buildable !== false)) {
       this._highlightDockCard(reqKind, missingId, t('uiHud.prereq.requires', { name: reqName }, `Requires ${reqName}`));
+      return;
+    }
+
+    const guideRoster = getCampaignHudRosterView(sim as unknown as CampaignRosterSimLike, playerTeam, factionId);
+    if (guideRoster.restricted && !guideRoster.showTechTreeButton) {
+      if (reqKind) {
+        this._highlightDockCard(
+          reqKind,
+          missingId,
+          t('uiHud.prereq.requires', { name: reqName }, `Requires ${reqName}`)
+        );
+      }
       return;
     }
 
@@ -4628,6 +4683,61 @@ export class HUDController {
     this._lastInspectorKey = '';
   }
 
+  private _syncCampaignRosterChrome(sim: HudSimLike, playerTeam: number, isGauntlet: boolean): CampaignHudRosterView {
+    const activeFaction =
+      (playerTeam >= 0 ? sim.teams?.[playerTeam]?.faction : null) || this._activeFaction || 'ironbloom';
+    const view = getCampaignHudRosterView(sim as unknown as CampaignRosterSimLike, playerTeam, activeFaction);
+    if (isGauntlet) return view;
+
+    const tabBtns =
+      typeof document !== 'undefined' ? Array.from(document.querySelectorAll<HTMLElement>('.build-tab')) : [];
+
+    if (view.restricted) {
+      this._wasCampaignRosterRestricted = true;
+      if (this.buildTabsEl) this.buildTabsEl.hidden = !view.hasAnyProduction;
+      if (this.productionGrid) this.productionGrid.hidden = !view.hasAnyProduction;
+      if (this.sidebarFooterEl) this.sidebarFooterEl.hidden = !view.showSidebarFooter;
+      if (this.btnTech) this.btnTech.hidden = !view.showTechTreeButton;
+      if (this.btnHome) this.btnHome.hidden = !view.showHomeButton;
+      if (this.btnHarv) this.btnHarv.hidden = !view.showHarvButton;
+      if (this.powersBarEl) this.powersBarEl.hidden = view.visiblePowers.length === 0;
+
+      for (const btn of tabBtns) {
+        const tabId = btn.dataset.tab as CampaignProductionTabId;
+        const visible = view.visibleTabs.includes(tabId);
+        btn.hidden = !visible;
+        btn.setAttribute('aria-hidden', String(!visible));
+        btn.tabIndex = visible ? 0 : -1;
+      }
+
+      if (view.visibleTabs.length > 0 && !view.visibleTabs.includes(this.activeTab as CampaignProductionTabId)) {
+        this.setTab(view.visibleTabs[0]);
+      } else if (this.productionGrid && this._builtRosterKey !== view.key) {
+        this._builtTab = null;
+        this._rebuildTabGrid(this.activeTab);
+      }
+    } else if (this._wasCampaignRosterRestricted) {
+      this._wasCampaignRosterRestricted = false;
+      if (this.buildTabsEl) this.buildTabsEl.hidden = false;
+      if (this.productionGrid) this.productionGrid.hidden = false;
+      if (this.sidebarFooterEl) this.sidebarFooterEl.hidden = false;
+      if (this.btnTech) this.btnTech.hidden = false;
+      if (this.btnHome) this.btnHome.hidden = false;
+      if (this.btnHarv) this.btnHarv.hidden = false;
+      if (this.powersBarEl) this.powersBarEl.hidden = false;
+      for (const btn of tabBtns) {
+        btn.hidden = false;
+        btn.removeAttribute('aria-hidden');
+        btn.tabIndex = 0;
+      }
+      if (this.productionGrid && this._builtRosterKey !== view.key) {
+        this._builtTab = null;
+        this._rebuildTabGrid(this.activeTab);
+      }
+    }
+    return view;
+  }
+
   /**
    * Opens the build tab of a producer when the player selects it, such as Vehicles for a War Foundry. It acts once per
    * new selection, so a tab the player picks while the building stays selected is kept.
@@ -4639,10 +4749,24 @@ export class HUDController {
     this._lastProducerTabSelKey = key;
     if (this.readOnlyMode || uiState.placement?.active) return;
     const tab = getProducerTabForSelection(ids, sim.units || [], sim.buildings || [], localTeam);
-    if (tab && tab !== this.activeTab) this.setTab(tab);
+    if (!tab || tab === this.activeTab) return;
+    const view = getCampaignHudRosterView(sim as unknown as CampaignRosterSimLike, localTeam);
+    if (view.restricted && !view.visibleTabs.includes(tab as CampaignProductionTabId)) return;
+    this.setTab(tab);
   }
 
   setTab(tab: string): void {
+    if (this._lastSim) {
+      const playerTeam = this._lastSim.localTeam ?? this._lastSim.playerTeam ?? 0;
+      const view = getCampaignHudRosterView(this._lastSim as unknown as CampaignRosterSimLike, playerTeam);
+      if (view.restricted) {
+        if (view.visibleTabs.length === 0) return;
+        if (!view.visibleTabs.includes(tab as CampaignProductionTabId)) {
+          if (view.visibleTabs.includes(this.activeTab as CampaignProductionTabId)) return;
+          tab = view.visibleTabs[0];
+        }
+      }
+    }
     this.activeTab = tab;
     for (const btn of document.querySelectorAll<HTMLElement>('.build-tab')) {
       const isMatch = btn.dataset.tab === tab;
@@ -4656,9 +4780,20 @@ export class HUDController {
     const simTeamIdx = this._lastSim ? (this._lastSim.localTeam ?? this._lastSim.playerTeam ?? 0) : 0;
     const activeFactionId =
       (simTeamIdx >= 0 ? this._lastSim?.teams?.[simTeamIdx]?.faction : null) || this._activeFaction || 'ironbloom';
-    if (!this.productionGrid || (this._builtTab === tab && this._builtFaction === activeFactionId)) return;
+    const rosterView = getCampaignHudRosterView(
+      this._lastSim as unknown as CampaignRosterSimLike,
+      simTeamIdx,
+      activeFactionId
+    );
+    if (
+      !this.productionGrid ||
+      (this._builtTab === tab && this._builtFaction === activeFactionId && this._builtRosterKey === rosterView.key)
+    ) {
+      return;
+    }
     this._builtTab = tab;
     this._builtFaction = activeFactionId;
+    this._builtRosterKey = rosterView.key;
     for (const cleanup of this._cardTooltipCleanups) {
       cleanup();
     }
@@ -4670,23 +4805,31 @@ export class HUDController {
     const items: Array<{ kind: 'building' | 'unit' | 'research'; def: HudEntityDef }> = [];
     if (tab === 'structures') {
       const wondersDisabled = this._lastSim?.mutators?.wonders === false;
-      for (const id of getFactionBuildingOrder(activeFactionId)) {
+      const ids = rosterView.restricted ? rosterView.itemsByTab.structures : getFactionBuildingOrder(activeFactionId);
+      for (const id of ids) {
         if (id === 'wonder' && wondersDisabled) continue;
         const def = (resolveBuildingDef(id, activeFactionId) || BUILDINGS[id]) as unknown as HudEntityDef | undefined;
         if (def && def.buildable !== false) items.push({ kind: 'building', def });
       }
     } else if (tab === 'research') {
-      for (const id of getFactionResearchOrder(activeFactionId)) {
+      const ids = rosterView.restricted ? rosterView.itemsByTab.research : getFactionResearchOrder(activeFactionId);
+      for (const id of ids) {
         const def = (resolveResearchDef(id, activeFactionId) || RESEARCH[id]) as unknown as HudEntityDef | undefined;
         if (def) items.push({ kind: 'research', def });
       }
     } else {
       const wantCat = tab === 'droids' ? 'droid' : 'vehicle';
-      for (const id of getFactionUnitOrder(activeFactionId)) {
+      const ids = rosterView.restricted
+        ? tab === 'droids'
+          ? rosterView.itemsByTab.droids
+          : rosterView.itemsByTab.vehicles
+        : getFactionUnitOrder(activeFactionId);
+      for (const id of ids) {
         const def = (resolveUnitDef(id, activeFactionId) || UNITS[id]) as unknown as HudEntityDef | undefined;
         if (def && def.category === wantCat) items.push({ kind: 'unit', def });
       }
     }
+    if (rosterView.restricted && items.length === 0) return;
 
     const cats = (UI_CATEGORIES as Record<string, Array<{ id: string; label: string; accent?: string }>>)[tab] || [];
     const grouped = new Map<string, Array<{ kind: 'building' | 'unit' | 'research'; def: HudEntityDef }>>();
@@ -4885,11 +5028,14 @@ export class HUDController {
           popCapTag.className = 'prod-pop-cap-tag';
           const popCapPill = document.createElement('span');
           popCapPill.className = 'nm prod-popcap-pill';
-          popCapPill.textContent = t(
-            'uiHud.prod.popCapUpgradeYard',
-            { yard: getDefShort(BUILDINGS.yard, activeFactionId).toUpperCase() },
-            `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, activeFactionId).toUpperCase()}`
-          );
+          popCapPill.textContent =
+            rosterView.restricted && rosterView.maxYardTier <= 1
+              ? 'POP CAP'
+              : t(
+                  'uiHud.prod.popCapUpgradeYard',
+                  { yard: getDefShort(BUILDINGS.yard, activeFactionId).toUpperCase() },
+                  `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, activeFactionId).toUpperCase()}`
+                );
           popCapTag.appendChild(popCapPill);
           popCapTag.hidden = true;
         }
@@ -5006,7 +5152,10 @@ export class HUDController {
     this._lastSim = sim;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const selIds = uiState.selectedIds as number[] | undefined;
-    const selKey = `${selIds?.length || 0}:${selIds?.[0] ?? ''}:${uiState.selectedMapObject?.id ?? ''}:${uiState.mode || ''}:${uiState.placement?.active ? uiState.placement.type : ''}:${uiState.paused ? 1 : 0}:${uiState.simSpeed || 1}:${uiState.muted ? 1 : 0}:${uiState.musicMuted ? 1 : 0}`;
+    const rosterKey =
+      getCampaignChapterRosterForTeam(sim as unknown as CampaignRosterSimLike, sim.localTeam ?? sim.playerTeam ?? 0)
+        ?.key ?? '';
+    const selKey = `${selIds?.length || 0}:${selIds?.[0] ?? ''}:${uiState.selectedMapObject?.id ?? ''}:${uiState.mode || ''}:${uiState.placement?.active ? uiState.placement.type : ''}:${uiState.paused ? 1 : 0}:${uiState.simSpeed || 1}:${uiState.muted ? 1 : 0}:${uiState.musicMuted ? 1 : 0}:${rosterKey}`;
     const tick = sim.tick;
     const infoOpen = Boolean(this._activeInfoTrigger && this._activeInfoMeta && isPopoverOpen(this.buildInfoCard));
     if (!infoOpen) {
@@ -5057,6 +5206,7 @@ export class HUDController {
     const isGauntlet =
       sim.gameMode === 'tactical_gauntlet' || Boolean((sim as Record<string, any>).tacticalGauntlet?.active);
     this._updateGauntletModeChrome(isGauntlet);
+    const campaignRosterView = this._syncCampaignRosterChrome(sim, playerTeam, isGauntlet);
     if (!isGauntlet) {
       this._followSelectedProducerTab(sim, uiState, playerTeam);
     }
@@ -5065,7 +5215,9 @@ export class HUDController {
     if (!isGauntlet) {
       this._updateCommanderPowers(sim, team, uiState);
       this._updateEconomyAndPower(sim, team);
-      this._updateProductionCards(sim, team, uiState);
+      if (campaignRosterView.hasAnyProduction) {
+        this._updateProductionCards(sim, team, uiState);
+      }
     }
     this._updateCursorAndModeBanner(uiState, sim);
     const hudUiState = this.readOnlyMode || playerTeam < 0 ? { ...uiState, readOnly: true, isObserver: true } : uiState;
@@ -5097,17 +5249,21 @@ export class HUDController {
     if (kind === 'dock') {
       const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
       const factionId = sim?.teams?.[playerTeam]?.faction || this._activeFaction || 'ironbloom';
+      const dockRoster = getCampaignHudRosterView(sim as unknown as CampaignRosterSimLike, playerTeam, factionId);
       let title = def.name;
       let desc = def.desc || '';
       if (def.id === 'dock_home') {
         const yardName = getDefName(BUILDINGS.yard, factionId);
         const mcvShort = getDefShort(UNITS.mcv, factionId);
         title = t('uiHud.dock.jumpToYardTitle', { yard: yardName }, `Jump to ${yardName}`);
-        desc = t(
-          'uiHud.dock.jumpToYardDesc',
-          { yard: yardName, mcv: mcvShort },
-          `Centers the tactical camera on your primary ${yardName} (or ${mcvShort}).`
-        );
+        desc =
+          dockRoster.restricted && !dockRoster.canPackYard && !dockRoster.itemsByTab.vehicles.includes('mcv')
+            ? `Centers the tactical camera on your primary ${yardName}.`
+            : t(
+                'uiHud.dock.jumpToYardDesc',
+                { yard: yardName, mcv: mcvShort },
+                `Centers the tactical camera on your primary ${yardName} (or ${mcvShort}).`
+              );
       } else if (def.id === 'dock_harv') {
         const harvName = getDefName(UNITS.harvester, factionId);
         title = t('uiHud.dock.cycleHarvTitle', { harv: harvName }, `Cycle ${harvName}s`);
@@ -5119,14 +5275,17 @@ export class HUDController {
       } else if (def.id === 'dock_army') {
         const droidsTab = getUiTabLabel('droids', factionId).toLowerCase();
         const vehTab = getUiTabLabel('vehicles', factionId).toLowerCase();
-        desc = t(
-          'uiHud.dock.armyDynamicDesc',
-          { droids: droidsTab, vehicles: vehTab },
-          `Selects all combat-capable ${droidsTab}, ${vehTab}, and air units under your command.`
-        );
+        desc =
+          dockRoster.restricted && dockRoster.hasHiddenFuturePlans
+            ? 'Selects all combat units under your command.'
+            : t(
+                'uiHud.dock.armyDynamicDesc',
+                { droids: droidsTab, vehicles: vehTab },
+                `Selects all combat-capable ${droidsTab}, ${vehTab}, and air units under your command.`
+              );
       }
       const liveKey = this._getHotkeyForDefId(def.id) || hotkey;
-      const dockKey = `dock:${def.id}:${factionId}:${title}:${liveKey || def.tierText || ''}`;
+      const dockKey = `dock:${def.id}:${factionId}:${dockRoster.key}:${title}:${liveKey || def.tierText || ''}`;
       if (this._lastBuildInfoKey === dockKey) return;
       this._lastBuildInfoKey = dockKey;
       this._buildInfoVtxChip = null;
@@ -5147,6 +5306,10 @@ export class HUDController {
       const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
       const team = sim?.teams?.[playerTeam] || {};
       const factionId = team.faction || this._activeFaction || 'ironbloom';
+      const powerRoster = getCampaignHudRosterView(sim as unknown as CampaignRosterSimLike, playerTeam, factionId);
+      if (powerRoster.restricted && !powerRoster.visiblePowers.includes(def.id as CampaignPowerId)) {
+        return;
+      }
       const { ownedTypes, onlineTypes } = this._collectCompletedBuildingSets(sim, playerTeam);
       const prereqs: string[] = def.prereq || [];
       const prereqsMet = prereqs.every((p) => ownedTypes.has(p));
@@ -5217,6 +5380,7 @@ export class HUDController {
       if (b && !b.dead && b.hp > 0 && b.team === playerTeam) ownedTypes.add(b.type);
     }
     const factionId = factionDef?.id || team.faction || this._activeFaction || 'ironbloom';
+    const infoRosterView = getCampaignHudRosterView(sim as unknown as CampaignRosterSimLike, playerTeam, factionId);
     const isResearchDone = (id: string): boolean => {
       if (sim && typeof sim.hasResearch === 'function') return Boolean(sim.hasResearch(playerTeam, id));
       const r = team.research;
@@ -5254,7 +5418,7 @@ export class HUDController {
     const lackVtx = credits < effCost;
     const lackAlloy = alloy < effAlloy;
     const canToggleInPlace = typeof card.querySelector === 'function';
-    const cardKey = `${kind}:${def.id}:${hotkey}:${factionId}:${effCost}:${effAlloy}:${effBuildTime}:${capFailure ? `${capFailure.have}/${capFailure.need}` : ''}:${prereqMask}:${doneItem ? 1 : 0}:${isReady ? 1 : 0}:${popBlocked ? 1 : 0}:${yardTier}${canToggleInPlace ? '' : `:${lackVtx ? 1 : 0}:${lackAlloy ? 1 : 0}`}`;
+    const cardKey = `${kind}:${def.id}:${hotkey}:${factionId}:${infoRosterView.key}:${effCost}:${effAlloy}:${effBuildTime}:${capFailure ? `${capFailure.have}/${capFailure.need}` : ''}:${prereqMask}:${doneItem ? 1 : 0}:${isReady ? 1 : 0}:${popBlocked ? 1 : 0}:${yardTier}${canToggleInPlace ? '' : `:${lackVtx ? 1 : 0}:${lackAlloy ? 1 : 0}`}`;
     if (this._lastBuildInfoKey === cardKey) {
       if (canToggleInPlace) {
         this._buildInfoVtxChip?.classList?.toggle('lack', lackVtx);
@@ -5312,11 +5476,13 @@ export class HUDController {
       }
       if (def.id === 'refinery') {
         bonuses.push(
-          t(
-            'uiHud.info.bonus.refinery',
-            { rate: FACILITY_TIERS.refinery[1].processRate },
-            `Refines Raw Vitrix into Credits (${FACILITY_TIERS.refinery[1].processRate}/s base, upgradable T1–T3).`
-          )
+          infoRosterView.restricted && infoRosterView.maxFacilityTier < 3
+            ? `Refines Raw Vitrix into Credits (${FACILITY_TIERS.refinery[1].processRate}/s base).`
+            : t(
+                'uiHud.info.bonus.refinery',
+                { rate: FACILITY_TIERS.refinery[1].processRate },
+                `Refines Raw Vitrix into Credits (${FACILITY_TIERS.refinery[1].processRate}/s base, upgradable T1–T3).`
+              )
         );
       }
       if (def.id === 'extractor') {
@@ -5327,14 +5493,16 @@ export class HUDController {
                 { rate: SALVAGE_SMELTER_RATE },
                 `+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`
               )
-            : t(
-                'uiHud.info.bonus.extractorSalvager',
-                {
-                  name: getDefName(UNITS.salvager, factionId),
-                  rate: FACILITY_TIERS.extractor[1].processRate.toFixed(1),
-                },
-                `Includes 1 free ${getDefName(UNITS.salvager, factionId)} & smelts Raw Scrap into Alloy (${FACILITY_TIERS.extractor[1].processRate.toFixed(1)}/s base, upgradable T1–T3).`
-              )
+            : infoRosterView.restricted && infoRosterView.maxFacilityTier < 3
+              ? `Includes 1 free ${getDefName(UNITS.salvager, factionId)} & smelts Raw Scrap into Alloy (${FACILITY_TIERS.extractor[1].processRate.toFixed(1)}/s base).`
+              : t(
+                  'uiHud.info.bonus.extractorSalvager',
+                  {
+                    name: getDefName(UNITS.salvager, factionId),
+                    rate: FACILITY_TIERS.extractor[1].processRate.toFixed(1),
+                  },
+                  `Includes 1 free ${getDefName(UNITS.salvager, factionId)} & smelts Raw Scrap into Alloy (${FACILITY_TIERS.extractor[1].processRate.toFixed(1)}/s base, upgradable T1–T3).`
+                )
         );
         bonuses.push(
           t(
@@ -5490,11 +5658,13 @@ export class HUDController {
       );
     } else if (popBlocked) {
       bonuses.unshift(
-        t(
-          'uiHud.prod.popCapUpgradeYard',
-          { yard: getDefShort(BUILDINGS.yard, factionId).toUpperCase() },
-          `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, factionId).toUpperCase()}`
-        )
+        infoRosterView.restricted && yardTier >= infoRosterView.maxYardTier
+          ? 'POP CAP'
+          : t(
+              'uiHud.prod.popCapUpgradeYard',
+              { yard: getDefShort(BUILDINGS.yard, factionId).toUpperCase() },
+              `POP CAP — UPGRADE ${getDefShort(BUILDINGS.yard, factionId).toUpperCase()}`
+            )
       );
     }
 
@@ -5513,6 +5683,13 @@ export class HUDController {
 
     const reqLabel = t('uiHud.info.reqLabel', undefined, 'REQ:');
     const reqNone = t('uiHud.info.reqNone', undefined, 'NONE');
+    const safeInfoDesc = formatHudCampaignDesc(
+      sim,
+      kind,
+      def.id,
+      getDefDesc(def, factionDef?.id || team.faction || 'ironbloom'),
+      factionId
+    );
     card.innerHTML = `
       <div class="info-card-head">
         <h3 class="info-card-title">${getDefName(def, factionDef?.id || team.faction || 'ironbloom')}</h3>
@@ -5525,7 +5702,7 @@ export class HUDController {
         ${pwrChip}
         <span class="ch info-cost-chip time">${effBuildTime}s</span>
       </div>
-      <p class="info-card-desc">${getDefDesc(def, factionDef?.id || team.faction || 'ironbloom')}</p>
+      <p class="info-card-desc">${safeInfoDesc}</p>
       ${stats.length ? `<div class="info-card-stats">${stats.map(([k, v]) => `<div class="info-stat"><span>${k}</span><span>${v}</span></div>`).join('')}</div>` : ''}
       ${bonuses.length ? `<div class="info-card-bonus">${bonuses.join(' · ')}</div>` : ''}
       <div class="info-card-req nm ${prereqsMet ? 'met' : 'locked'}">${reqLabel} ${prereqNames.length ? prereqNames.join(' + ') : reqNone}</div>
@@ -5552,6 +5729,15 @@ export class HUDController {
   _updateCommanderPowers(sim: HudSimLike, team: Record<string, any>, uiState: Record<string, any>): void {
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const { ownedTypes, onlineTypes } = this._collectCompletedBuildingSets(sim, playerTeam);
+    const factionId = team.faction || this._activeFaction || 'ironbloom';
+    const rosterView = getCampaignHudRosterView(sim as unknown as CampaignRosterSimLike, playerTeam, factionId);
+    if (this.powersBarEl) {
+      this._setHidden(
+        'powersBarRosterHide',
+        this.powersBarEl,
+        rosterView.restricted && rosterView.visiblePowers.length === 0
+      );
+    }
 
     const getCooldown = (powerId: string): number => {
       if (typeof sim.getPowerCooldown === 'function') return Math.max(0, sim.getPowerCooldown(playerTeam, powerId));
@@ -5568,6 +5754,17 @@ export class HUDController {
       lockedLabel: string
     ): void => {
       if (!btn || !statusEl) return;
+      const hiddenByRoster = rosterView.restricted && !rosterView.visiblePowers.includes(powerId as CampaignPowerId);
+      this._setHidden(`pwrHide:${powerId}`, btn, hiddenByRoster);
+      if (hiddenByRoster) {
+        btn.setAttribute('aria-hidden', 'true');
+        btn.tabIndex = -1;
+        return;
+      }
+      if (btn.getAttribute('aria-hidden') === 'true') {
+        btn.removeAttribute('aria-hidden');
+        btn.tabIndex = 0;
+      }
       const def = (POWERS as Record<string, PowerDef>)[powerId];
       const prereqs = def?.prereq || [];
       const owned = prereqs.every((p) => ownedTypes.has(p));
@@ -5618,7 +5815,6 @@ export class HUDController {
       this._setText(`pwrText:${powerId}`, statusEl, statusText);
     };
 
-    const factionId = team.faction || this._activeFaction || 'ironbloom';
     const reqTag = (shortName: string): string => t('uiHud.power.reqShort', { name: shortName }, `${shortName} REQ`);
     syncPowerBtn(
       this.btnPowerEmp,
@@ -7107,16 +7303,24 @@ export class HUDController {
     };
 
     const localFactionId = (team.faction || team.factionId || 'ironbloom') as FactionId;
+    const cardRosterView = getCampaignHudRosterView(
+      sim as unknown as CampaignRosterSimLike,
+      playerTeam,
+      localFactionId
+    );
     const popUsage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     const popUsedQueued = popUsage ? (popUsage.used || 0) + (popUsage.queued || 0) : 0;
     const popCap = popUsage ? (popUsage.cap ?? YARD_TIERS?.[4]?.popCap ?? 280) : (YARD_TIERS?.[4]?.popCap ?? 280);
     // With no yard the cap is 0, but the one MCV that rebuilds it stays trainable (sim rule).
     const mcvPopExempt = Boolean(sim.isMcvPopCapExempt?.(playerTeam, 'mcv'));
 
+    const expectedWonder =
+      sim.mutators?.wonders !== false &&
+      (!cardRosterView.restricted || cardRosterView.itemsByTab.structures.includes('wonder'));
     if (
       this.activeTab === 'structures' &&
       this.productionGrid &&
-      this._cards.has('building:wonder') !== (sim.mutators?.wonders !== false)
+      this._cards.has('building:wonder') !== expectedWonder
     ) {
       this._builtTab = null;
       this._rebuildTabGrid(this.activeTab);
@@ -7893,8 +8097,22 @@ export class HUDController {
           `${statsData.role.toUpperCase()} · ${this._formatEntityState(primary, isBuilding, true)}`
         );
       }
+      const inspRosterView = getCampaignHudRosterView(
+        sim as unknown as CampaignRosterSimLike,
+        playerTeam,
+        ownerFactionId
+      );
+      const safePrimaryDesc = !multi
+        ? formatHudCampaignDesc(
+            sim,
+            isBuilding ? 'building' : 'unit',
+            primary.type,
+            statsData.description || '',
+            ownerFactionId
+          )
+        : statsData.description;
       const statsKey =
-        `${statsData.description}|` +
+        `${inspRosterView.key}|${safePrimaryDesc}|` +
         statsData.stats.map((s) => `${s.id}:${s.value}:${s.delta}:${s.state}`).join(',') +
         '|' +
         statsData.buffs.map((b) => `${b.kind}:${b.tone || ''}:${b.label}`).join(',');
@@ -7902,10 +8120,10 @@ export class HUDController {
         this._lastStatsKey = statsKey;
         const engineerNote = t('uiHud.inspector.engineerDesc', undefined, 'Captures enemy or repairs ally structures.');
         const fullDesc = hasEngineer
-          ? statsData.description
-            ? `${statsData.description} · ${engineerNote}`
+          ? safePrimaryDesc
+            ? `${safePrimaryDesc} · ${engineerNote}`
             : engineerNote
-          : statsData.description;
+          : safePrimaryDesc;
         this._inspectorBaseDesc = fullDesc || '';
         if (fullDesc) {
           this.inspectorDesc.textContent = fullDesc;
@@ -8018,9 +8236,15 @@ export class HUDController {
     }
     this._setHidden('cmdStopHidden', this.cmdStop, !hasUnits);
     const teamFaction = ownerFactionId;
+    const inspectorRosterView = getCampaignHudRosterView(
+      sim as unknown as CampaignRosterSimLike,
+      playerTeam,
+      teamFaction
+    );
     if (this.cmdPackYard) {
-      this._setHidden('cmdPackHidden', this.cmdPackYard, !selectedYard);
-      if (selectedYard) {
+      const canShowPackYard = Boolean(selectedYard && (inspectorRosterView.canPackYard || selectedYard.packing));
+      this._setHidden('cmdPackHidden', this.cmdPackYard, !canShowPackYard);
+      if (canShowPackYard && selectedYard) {
         const isPacking = Boolean(selectedYard.packing);
         const mcvShort = getDefShort(UNITS.mcv, teamFaction).toUpperCase();
         const packText = isPacking
@@ -8181,11 +8405,12 @@ export class HUDController {
       if (selectedYard) {
         const yardTier = clamp(Math.round(selectedYard.yardTier || 1), 1, 4);
         const upgradingTier = Math.round(selectedYard.upgradingTier || 0);
+        const maxYardTier = inspectorRosterView.maxYardTier;
         if (upgradingTier > 0) {
           const pct = Math.round(clamp(selectedYard.upgradeProgress || 0, 0, 1) * 100);
           yardCtrl = { mode: 'upgrading', yardId: selectedYard.id, upgradingTier, pct };
           yardKey = `yard:${selectedYard.id}:${teamFaction}:upg:${upgradingTier}`;
-        } else if (yardTier < 4) {
+        } else if (yardTier < maxYardTier) {
           const nextTier = yardTier + 1;
           const baseTierDef = YARD_TIERS?.[nextTier] || {
             tier: nextTier,
@@ -8213,10 +8438,12 @@ export class HUDController {
             canAfford,
             packing: Boolean(selectedYard.packing),
           };
-          yardKey = `yard:${selectedYard.id}:${teamFaction}:idle:${yardTier}:${canAfford ? 1 : 0}:${effCost}:${effAlloy}`;
-        } else {
+          yardKey = `yard:${selectedYard.id}:${teamFaction}:idle:${yardTier}:${maxYardTier}:${canAfford ? 1 : 0}:${effCost}:${effAlloy}`;
+        } else if (maxYardTier >= 4) {
           yardCtrl = { mode: 'max', yardId: selectedYard.id };
           yardKey = `yard:${selectedYard.id}:${teamFaction}:max:4`;
+        } else {
+          yardKey = `yard:${selectedYard.id}:${teamFaction}:cap:${maxYardTier}`;
         }
       }
 
@@ -8300,11 +8527,12 @@ export class HUDController {
         const cap = isAlloy ? SILO_TIER2_UPGRADE.alloysilo.alloyStorage : SILO_TIER2_UPGRADE.silo.storage;
         const siloTier = clamp(Math.round(selectedSilo.yardTier || 1), 1, 2);
         const upgradingTier = Math.round(selectedSilo.upgradingTier || 0);
+        const maxSiloTier = inspectorRosterView.maxSiloTier;
         if (upgradingTier > 0) {
           const pct = Math.round(clamp(selectedSilo.upgradeProgress || 0, 0, 1) * 100);
           siloCtrl = { mode: 'upgrading', buildingId: selectedSilo.id, pct, isAlloy };
           siloKey = `silo:${selectedSilo.id}:upg:2`;
-        } else if (siloTier < 2) {
+        } else if (siloTier < maxSiloTier) {
           const teamObj = sim.teams?.[playerTeam] || {};
           const canAfford = (teamObj.credits ?? 0) >= spec.cost && (teamObj.alloy ?? 0) >= spec.alloyCost;
           siloCtrl = {
@@ -8317,9 +8545,11 @@ export class HUDController {
             canAfford,
           };
           siloKey = `silo:${selectedSilo.id}:idle:1:${canAfford ? 1 : 0}`;
-        } else {
+        } else if (maxSiloTier >= 2) {
           siloCtrl = { mode: 'max', buildingId: selectedSilo.id, isAlloy, cap };
           siloKey = `silo:${selectedSilo.id}:max:2`;
+        } else {
+          siloKey = `silo:${selectedSilo.id}:cap:${maxSiloTier}`;
         }
       }
 
@@ -8356,11 +8586,12 @@ export class HUDController {
         const tierTable = FACILITY_TIERS[facType];
         const facTier = clamp(Math.round(selectedFacility.yardTier || 1), 1, 3);
         const upgradingTier = Math.round(selectedFacility.upgradingTier || 0);
+        const maxFacilityTier = inspectorRosterView.maxFacilityTier;
         if (upgradingTier > 0) {
           const pct = Math.round(clamp(selectedFacility.upgradeProgress || 0, 0, 1) * 100);
           facilityCtrl = { mode: 'upgrading', buildingId: selectedFacility.id, upgradingTier, pct };
           facilityKey = `fac:${selectedFacility.id}:upg:${upgradingTier}`;
-        } else if (facTier < 3) {
+        } else if (facTier < maxFacilityTier) {
           const nextTier = facTier + 1;
           const nextSpec = tierTable[nextTier];
           const hasPrereq =
@@ -8392,8 +8623,8 @@ export class HUDController {
             missingReqs,
             canAfford,
           };
-          facilityKey = `fac:${selectedFacility.id}:idle:${facTier}:${hasPrereq ? 1 : 0}:${canAfford ? 1 : 0}`;
-        } else {
+          facilityKey = `fac:${selectedFacility.id}:idle:${facTier}:${maxFacilityTier}:${hasPrereq ? 1 : 0}:${canAfford ? 1 : 0}`;
+        } else if (maxFacilityTier >= 3) {
           facilityCtrl = {
             mode: 'max',
             buildingId: selectedFacility.id,
@@ -8401,6 +8632,8 @@ export class HUDController {
             processRate: tierTable[3].processRate,
           };
           facilityKey = `fac:${selectedFacility.id}:max:3`;
+        } else {
+          facilityKey = `fac:${selectedFacility.id}:cap:${maxFacilityTier}`;
         }
       }
 
@@ -8975,6 +9208,7 @@ export class HUDController {
     }
 
     // 2. Chitin [M] MORPH buttons for selected droid (-> purge) and tank (-> siege / railgun)
+    const rosterPolicy = getCampaignChapterRosterForTeam(sim as unknown as CampaignRosterSimLike, playerTeam);
     if (factionId === 'chitin' && ownUnits.length > 0) {
       const teamObj = sim.teams?.[playerTeam] || {};
       const credits = Number(teamObj.credits ?? 0);
@@ -8990,10 +9224,22 @@ export class HUDController {
         const dAly = Math.max(0, effCost(toDef?.alloyCost ?? 0) - effCost(fromDef?.alloyCost ?? 0));
         return { ok: credits >= dVtx && alloy >= dAly, dVtx, dAly };
       };
+      const hasTech = Boolean(
+        (sim.buildings || []).some(
+          (b: any) =>
+            b &&
+            b.team === playerTeam &&
+            b.type === 'tech' &&
+            b.hp > 0 &&
+            (b.buildProgress === undefined || b.buildProgress >= 1)
+        )
+      );
+      const techName = getDefName(BUILDINGS.tech, 'chitin');
 
       const morphDroids = ownUnits.filter((u) => u && u.type === 'droid' && u.hp > 0 && !(u.morphProgress > 0));
-      if (morphDroids.length > 0) {
+      if (morphDroids.length > 0 && isChitinMorphEarned(rosterPolicy, 'droid', 'purge')) {
         const { ok, dVtx, dAly } = canAffordMorph('droid', 'purge');
+        const ready = rosterPolicy ? ok && hasTech : ok;
         const unitIds = morphDroids.map((u) => u.id);
         const purgeShort = getDefShort(UNITS.purge, 'chitin').toUpperCase();
         const purgeName = getDefName(UNITS.purge, 'chitin');
@@ -9004,51 +9250,53 @@ export class HUDController {
           keyHint: 'M',
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
-          title: t(
-            'uiHud.factionAction.morphTooltip',
-            { name: purgeName, cost: purgeCostStr },
-            `Morph into ${purgeName} (${purgeCostStr})`
-          ),
-          disabled: !ok,
-          accentCyan: ok,
+          title:
+            rosterPolicy && !hasTech
+              ? t('uiHud.prereq.requires', { name: techName }, `Requires ${techName}`)
+              : t(
+                  'uiHud.factionAction.morphTooltip',
+                  { name: purgeName, cost: purgeCostStr },
+                  `Morph into ${purgeName} (${purgeCostStr})`
+                ),
+          disabled: !ready,
+          accentCyan: ready,
           onClick: () => this._dispatchFactionAction(sim, playerTeam, 'morphUnit', { unitIds, morphType: 'purge' }),
         });
       }
 
       const morphTanks = ownUnits.filter((u) => u && u.type === 'tank' && u.hp > 0 && !(u.morphProgress > 0));
       if (morphTanks.length > 0) {
-        const hasTech = Boolean(
-          (sim.buildings || []).some(
-            (b: any) =>
-              b &&
-              b.team === playerTeam &&
-              b.type === 'tech' &&
-              b.hp > 0 &&
-              (b.buildProgress === undefined || b.buildProgress >= 1)
-          )
-        );
         const unitIds = morphTanks.map((u) => u.id);
-        const siegeCost = canAffordMorph('tank', 'siege');
-        const siegeShort = getDefShort(UNITS.siege, 'chitin').toUpperCase();
-        const siegeName = getDefName(UNITS.siege, 'chitin');
-        const siegeCostStr = siegeCost.dAly > 0 ? `$${siegeCost.dVtx} · ${siegeCost.dAly} ALY` : `$${siegeCost.dVtx}`;
-        actions.push({
-          id: 'faction-morph-siege',
-          label: t('uiHud.factionAction.morphLabel', { target: siegeShort }, `MORPH ${siegeShort}`),
-          keyHint: hasTech ? null : 'M',
-          className: 'comic-btn cmd-btn faction-action-btn',
-          tone: 'cyan',
-          title: t(
-            'uiHud.factionAction.morphTooltip',
-            { name: siegeName, cost: siegeCostStr },
-            `Morph into ${siegeName} (${siegeCostStr})`
-          ),
-          disabled: !siegeCost.ok,
-          accentCyan: siegeCost.ok && !hasTech,
-          onClick: () => this._dispatchFactionAction(sim, playerTeam, 'morphUnit', { unitIds, morphType: 'siege' }),
-        });
-        if (hasTech) {
+        const siegeEarned = isChitinMorphEarned(rosterPolicy, 'tank', 'siege');
+        const railEarned = isChitinMorphEarned(rosterPolicy, 'tank', 'railgun') && (Boolean(rosterPolicy) || hasTech);
+        if (siegeEarned) {
+          const siegeCost = canAffordMorph('tank', 'siege');
+          const siegeReady = rosterPolicy ? siegeCost.ok && hasTech : siegeCost.ok;
+          const siegeShort = getDefShort(UNITS.siege, 'chitin').toUpperCase();
+          const siegeName = getDefName(UNITS.siege, 'chitin');
+          const siegeCostStr = siegeCost.dAly > 0 ? `$${siegeCost.dVtx} · ${siegeCost.dAly} ALY` : `$${siegeCost.dVtx}`;
+          actions.push({
+            id: 'faction-morph-siege',
+            label: t('uiHud.factionAction.morphLabel', { target: siegeShort }, `MORPH ${siegeShort}`),
+            keyHint: railEarned ? null : 'M',
+            className: 'comic-btn cmd-btn faction-action-btn',
+            tone: 'cyan',
+            title:
+              rosterPolicy && !hasTech
+                ? t('uiHud.prereq.requires', { name: techName }, `Requires ${techName}`)
+                : t(
+                    'uiHud.factionAction.morphTooltip',
+                    { name: siegeName, cost: siegeCostStr },
+                    `Morph into ${siegeName} (${siegeCostStr})`
+                  ),
+            disabled: !siegeReady,
+            accentCyan: siegeReady && !railEarned,
+            onClick: () => this._dispatchFactionAction(sim, playerTeam, 'morphUnit', { unitIds, morphType: 'siege' }),
+          });
+        }
+        if (railEarned) {
           const railCost = canAffordMorph('tank', 'railgun');
+          const railReady = rosterPolicy ? railCost.ok && hasTech : railCost.ok;
           const railShort = getDefShort(UNITS.railgun, 'chitin').toUpperCase();
           const railName = getDefName(UNITS.railgun, 'chitin');
           const railCostStr = railCost.dAly > 0 ? `$${railCost.dVtx} · ${railCost.dAly} ALY` : `$${railCost.dVtx}`;
@@ -9058,13 +9306,16 @@ export class HUDController {
             keyHint: 'M',
             className: 'comic-btn cmd-btn faction-action-btn',
             tone: 'cyan',
-            title: t(
-              'uiHud.factionAction.morphTooltip',
-              { name: railName, cost: railCostStr },
-              `Morph into ${railName} (${railCostStr})`
-            ),
-            disabled: !railCost.ok,
-            accentCyan: railCost.ok,
+            title:
+              rosterPolicy && !hasTech
+                ? t('uiHud.prereq.requires', { name: techName }, `Requires ${techName}`)
+                : t(
+                    'uiHud.factionAction.morphTooltip',
+                    { name: railName, cost: railCostStr },
+                    `Morph into ${railName} (${railCostStr})`
+                  ),
+            disabled: !railReady,
+            accentCyan: railReady,
             onClick: () => this._dispatchFactionAction(sim, playerTeam, 'morphUnit', { unitIds, morphType: 'railgun' }),
           });
         }
@@ -9074,7 +9325,11 @@ export class HUDController {
     // 3. Rustborn [U] PACK RIG (factory/droidbay), [U] DEPLOY (packed trailer), and HARPOON (towrig)
     if (factionId === 'rustborn') {
       const packable = finishedOwnBuildings.find(
-        (b) => b && (b.type === 'factory' || b.type === 'droidbay') && !b.packing
+        (b) =>
+          b &&
+          (b.type === 'factory' || b.type === 'droidbay') &&
+          !b.packing &&
+          (!rosterPolicy || rosterPolicy.packableFacilities.has(b.type as RustbornPackableFacilityType))
       );
       if (packable) {
         const bId = packable.id;
